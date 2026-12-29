@@ -12,10 +12,12 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace examples {
+namespace examples
+{
 
 /// One atom of a molecule: atomic number, mass [amu], position [Å].
-struct Atom {
+struct Atom
+{
     int number;
     double mass;
     double x, y, z;
@@ -23,9 +25,11 @@ struct Atom {
 
 /// Build a frame from atoms in a cubic vacuum box of side `box` [Å].
 template <std::size_t N>
-ATV::cpu::Frame molecule(const std::array<Atom, N>& atoms, double box = 20.0) {
+ATV::cpu::Frame molecule(const std::array<Atom, N>& atoms, double box = 20.0)
+{
     ATV::cpu::Frame f(static_cast<int>(N));
-    for (std::size_t i = 0; i < N; ++i) {
+    for (std::size_t i = 0; i < N; ++i)
+    {
         f.span(ATV::kAtom_atomic_number)[i] = atoms[i].number;
         f.span(ATV::kAtom_mass)[i] = atoms[i].mass;
         f.span(ATV::kAtom_x)[i] = atoms[i].x;
@@ -37,21 +41,19 @@ ATV::cpu::Frame molecule(const std::array<Atom, N>& atoms, double box = 20.0) {
 }
 
 /// H2 along x with bond length `bond` [Å].
-inline ATV::cpu::Frame h2(double bond = 0.74) {
-    return molecule<2>(
-        {{{1, 1.008, 0.0, 0.0, 0.0}, {1, 1.008, bond, 0.0, 0.0}}});
+inline ATV::cpu::Frame h2(double bond = 0.74)
+{
+    return molecule<2>({{{1, 1.008, 0.0, 0.0, 0.0}, {1, 1.008, bond, 0.0, 0.0}}});
 }
 
 /// A single hydrogen atom (doublet).
-inline ATV::cpu::Frame hydrogen_atom() {
-    return molecule<1>({{{1, 1.008, 0.0, 0.0, 0.0}}});
-}
+inline ATV::cpu::Frame hydrogen_atom() { return molecule<1>({{{1, 1.008, 0.0, 0.0, 0.0}}}); }
 
 /// Water at the experimental geometry (O–H 0.9572 Å, H–O–H 104.5°).
-inline ATV::cpu::Frame water() {
-    return molecule<3>({{{8, 15.999, 0.0, 0.0, 0.0},
-                         {1, 1.008, 0.7572, 0.0, -0.5860},
-                         {1, 1.008, -0.7572, 0.0, -0.5860}}});
+inline ATV::cpu::Frame water()
+{
+    return molecule<3>(
+        {{{8, 15.999, 0.0, 0.0, 0.0}, {1, 1.008, 0.7572, 0.0, -0.5860}, {1, 1.008, -0.7572, 0.0, -0.5860}}});
 }
 
 } // namespace examples

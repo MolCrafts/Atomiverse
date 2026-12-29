@@ -1,23 +1,22 @@
 /// @file cpu/longrange/pme.h
-/// @brief Smooth Particle-Mesh Ewald reciprocal sum (LAMMPS `kspace_style
-/// pppm`/`pme`) — CPU. Requires `ATV_BUILD_KSPACE` (FFTW3).
+/// @brief Smooth Particle-Mesh Ewald reciprocal sum — CPU. Requires
+/// `ATV_BUILD_KSPACE`.
 ///
-/// Thin Frame/MPI/FFTW wrapper over `atomiverse/cpu/longrange/{pme_spline,
-/// pme_influence}`. A drop-in replacement for `KSpaceEwald`: same real-space
-/// `CoulLong`, same self / net-charge terms, but the O(N²) reciprocal sum is
-/// replaced by B-spline charge spreading → FFT → influence-function multiply →
-/// inverse FFT → force interpolation, giving O(N log N) scaling.
+/// Frame/MPI/FFT wrapper over `atomiverse/cpu/longrange/{pme_spline, pme_influence}`. It takes the
+/// place of `KSpaceEwald`, with the same real-space `CoulLong` and the same self and net-charge terms;
+/// the reciprocal sum is B-spline charge spreading → FFT → influence-function multiply → inverse FFT →
+/// force interpolation, which scales as O(N log N).
 ///
 /// Smooth PME of Essmann et al., J. Chem. Phys. 103, 8577 (1995):
 ///   E_recip = qqrd2e/(2πV) · Σ_{m≠0} exp(−π²m²/α²)/m² · B(m) · |F(Q)(m)|²
 /// with Q the spline-interpolated charge grid and B(m) the Euler spline
 /// modulus. DOI: 10.1063/1.470117.
 ///
-/// **Performance.** Influence geometry tables are rebuilt only when the mesh
-/// or cell changes (not every step). FFTW plans use `FFTW_ESTIMATE` (deterministic across processes). Under MPI
-/// (replicated grid) only rank 0 runs FFT + influence + iFFT; the force grid
-/// is broadcast — every rank still spreads owned charges and interpolates.
-/// (Distributed slab FFT is a future scalability refinement.)
+/// **Performance.** Influence geometry tables are rebuilt only when the mesh or
+/// cell changes (not every step). FFT plans are estimated, not measured
+/// (deterministic across processes). Under MPI (replicated grid) only rank 0
+/// runs FFT + influence + iFFT; the force grid is broadcast. Every rank spreads its owned charges
+/// and interpolates its own forces.
 #pragma once
 
 #include <complex>
@@ -32,11 +31,12 @@
 #include "atomiverse/cpu/longrange/kspace.h"
 #include "atomiverse/cpu/longrange/pme_influence.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Smooth Particle-Mesh Ewald reciprocal-space electrostatics.
-class KSpacePME : public cpu::KSpace {
+class KSpacePME : public cpu::KSpace
+{
   public:
     /// @param alpha        Ewald splitting parameter α [1/Å]. Must match the
     ///                     real-space `CoulLong` α.
@@ -52,17 +52,19 @@ class KSpacePME : public cpu::KSpace {
     KSpacePME(KSpacePME&& other) noexcept;
     KSpacePME& operator=(KSpacePME&&) = delete;
 
-    std::string name() const override { return "pme"; }
-    LongRangeContract long_range_contract() const override {
-        return {LongRangeRole::ReciprocalSpace, alpha_, AccReal(0), AccReal(0)};
+    [[nodiscard]] std::string name() const override { return "pme"; }
+    [[nodiscard]] LongRangeContract long_range_contract() const override
+    {
+        return {LongRangeRole::ReciprocalSpace, alpha_, static_cast<AccReal>(0), static_cast<AccReal>(0)};
     }
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::force, 100)};
     }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
-    std::size_t memory_bytes() const override;
+    [[nodiscard]] std::size_t memory_bytes() const override;
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -84,8 +86,8 @@ class KSpacePME : public cpu::KSpace {
     // Euler spline moduli per grid line, |b_d(m)|².
     std::vector<double> bsp_mod_[3];
 
-    // Charge / convolution grid (complex, size K0·K1·K2) and FFTW plans
-    // (opaque to keep fftw3.h out of this header).
+    // Charge / convolution grid (complex, size K0·K1·K2) and FFT plans (opaque
+    // to keep the FFT header out of this one).
     std::vector<std::complex<double>> grid_;
     void* plan_fwd_ = nullptr;
     void* plan_bwd_ = nullptr;
@@ -100,5 +102,4 @@ class KSpacePME : public cpu::KSpace {
     std::vector<double> dtheta_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

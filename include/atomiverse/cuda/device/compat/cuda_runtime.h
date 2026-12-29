@@ -6,14 +6,10 @@
 #define cudaDeviceCanAccessPeer hipDeviceCanAccessPeer
 #define cudaDeviceEnablePeerAccess hipDeviceEnablePeerAccess
 #define cudaDeviceGetAttribute hipDeviceGetAttribute
-#define cudaDeviceGetDefaultMemPool hipDeviceGetDefaultMemPool
 #define cudaDeviceProp hipDeviceProp_t
 #define cudaDeviceSynchronize hipDeviceSynchronize
-#define cudaDevAttrMaxSharedMemoryPerBlockOptin                                \
-    hipDeviceAttributeMaxSharedMemoryPerBlock
 #define cudaDevAttrMultiProcessorCount hipDeviceAttributeMultiprocessorCount
 #define cudaDriverGetVersion hipDriverGetVersion
-#define cudaError hipError_t
 #define cudaErrorNotReady hipErrorNotReady
 #define cudaErrorPeerAccessAlreadyEnabled hipErrorPeerAccessAlreadyEnabled
 #define cudaError_t hipError_t
@@ -29,11 +25,7 @@
 #define cudaEventSynchronize hipEventSynchronize
 #define cudaEvent_t hipEvent_t
 #define cudaFree hipFree
-#define cudaFreeAsync hipFreeAsync
 #define cudaFreeHost hipHostFree
-#define cudaFuncAttributeMaxDynamicSharedMemorySize                            \
-    hipFuncAttributeMaxDynamicSharedMemorySize
-#define cudaFuncAttributes hipFuncAttributes
 #define cudaGetDevice hipGetDevice
 #define cudaGetDeviceCount hipGetDeviceCount
 #define cudaGetDeviceProperties hipGetDeviceProperties
@@ -58,13 +50,8 @@
 #define cudaHostAlloc hipHostMalloc
 #define cudaHostAllocMapped hipHostMallocMapped
 #define cudaMalloc hipMalloc
-#define cudaMallocAsync hipMallocAsync
 #define cudaMallocHost hipHostMalloc
 #define cudaMemGetInfo hipMemGetInfo
-#define cudaMemPoolAttrReleaseThreshold hipMemPoolAttrReleaseThreshold
-#define cudaMemPoolSetAttribute hipMemPoolSetAttribute
-#define cudaMemPoolTrimTo hipMemPoolTrimTo
-#define cudaMemPool_t hipMemPool_t
 #define cudaMemcpy hipMemcpy
 #define cudaMemcpyAsync hipMemcpyAsync
 #define cudaMemcpyDefault hipMemcpyDefault
@@ -75,8 +62,7 @@
 #define cudaMemcpyPeerAsync hipMemcpyPeerAsync
 #define cudaMemset hipMemset
 #define cudaMemsetAsync hipMemsetAsync
-#define cudaOccupancyMaxActiveBlocksPerMultiprocessor                          \
-    hipOccupancyMaxActiveBlocksPerMultiprocessor
+#define cudaOccupancyMaxActiveBlocksPerMultiprocessor hipOccupancyMaxActiveBlocksPerMultiprocessor
 #define cudaProfilerStart hipProfilerStart
 #define cudaProfilerStop hipProfilerStop
 #define cudaRuntimeGetVersion hipRuntimeGetVersion
@@ -103,23 +89,9 @@
 #define cudaSuccess hipSuccess
 
 template <class T>
-inline hipError_t cudaHostGetDevicePointer(T** device, void* host,
-                                           unsigned flags) {
-    return hipHostGetDevicePointer(reinterpret_cast<void**>(device), host,
-                                   flags);
-}
-
-template <class Kernel>
-inline hipError_t cudaFuncGetAttributes(hipFuncAttributes* attrs,
-                                        Kernel kernel) {
-    return hipFuncGetAttributes(attrs, reinterpret_cast<const void*>(kernel));
-}
-
-template <class Kernel>
-inline hipError_t cudaFuncSetAttribute(Kernel kernel, hipFuncAttribute attr,
-                                       int value) {
-    return hipFuncSetAttribute(reinterpret_cast<const void*>(kernel), attr,
-                               value);
+inline hipError_t cudaHostGetDevicePointer(T** device, void* host, unsigned flags)
+{
+    return hipHostGetDevicePointer(reinterpret_cast<void**>(device), host, flags);
 }
 #else
 #include <cuda_runtime.h>

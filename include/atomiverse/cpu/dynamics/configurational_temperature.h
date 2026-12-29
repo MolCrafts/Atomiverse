@@ -39,11 +39,12 @@
 #include "atomiverse/cpu/component/curvature_protocol.h"
 #include "atomiverse/cpu/component/observer.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief One evaluation of \(T_{C1}\).
-struct ConfigurationalSample {
+struct ConfigurationalSample
+{
     double force_sq = 0.0;    ///< \(N = \sum_i |F_i|^2\) [force²]
     double laplacian = 0.0;   ///< \(D = \sum_i \nabla_i^2 U\) [energy/length²]
     double temperature = 0.0; ///< \(T_{C1} = N/(k_B D)\) [K]
@@ -56,11 +57,11 @@ struct ConfigurationalSample {
 /// the sources run, and the sources' ghost-row accumulations return to their
 /// owners by reverse communication, as forces do. Single process (serial or
 /// full replica) only.
-class CurvatureAssembly : public ForwardPacker, public ReversePacker {
+class CurvatureAssembly : public ForwardPacker, public ReversePacker
+{
   public:
     /// @brief The run's force terms (from `CurvatureConsumer`).
-    void set_terms(std::vector<CurvatureSource*> sources,
-                   std::vector<const ExternalDrive*> drives);
+    void set_terms(std::vector<CurvatureSource*> sources, std::vector<const ExternalDrive*> drives);
 
     /// @brief Evaluate at the frame's positions and forces.
     /// @return \(N\), \(D\) and \(T_{C1}\) (meaningful only for
@@ -73,20 +74,18 @@ class CurvatureAssembly : public ForwardPacker, public ReversePacker {
     /// @brief Owned-row results of the last `evaluate` (layout `d·n + i`
     ///        for the vectors): the interaction force, \(HF\),
     ///        \(\nabla_i^2 U\) and \(\nabla_i D\).
-    int n_owned() const { return n_owned_; }
-    const std::vector<double>& force() const { return u_; }
-    const std::vector<double>& hessian_force() const { return h_; }
-    const std::vector<double>& laplacian() const { return lap_; }
-    const std::vector<double>& laplacian_gradient() const { return g_; }
+    [[nodiscard]] int n_owned() const { return n_owned_; }
+    [[nodiscard]] const std::vector<double>& force() const { return u_; }
+    [[nodiscard]] const std::vector<double>& hessian_force() const { return h_; }
+    [[nodiscard]] const std::vector<double>& laplacian() const { return lap_; }
+    [[nodiscard]] const std::vector<double>& laplacian_gradient() const { return g_; }
 
-    int comm_forward() const override { return 3; }
-    int pack_forward_comm(int n, const int* list, double* buf, int pbc_flag,
-                          const int* pbc) override;
+    [[nodiscard]] int comm_forward() const override { return 3; }
+    int pack_forward_comm(int n, const int* list, double* buf, int pbc_flag, const int* pbc) override;
     void unpack_forward_comm(int n, int first, const double* buf) override;
-    int comm_reverse() const override { return 7; }
+    [[nodiscard]] int comm_reverse() const override { return 7; }
     int pack_reverse_comm(int n, int first, double* buf) override;
-    void unpack_reverse_comm(int n, const int* list,
-                             const double* buf) override;
+    void unpack_reverse_comm(int n, const int* list, const double* buf) override;
 
   private:
     std::vector<CurvatureSource*> sources_;
@@ -110,34 +109,35 @@ class CurvatureAssembly : public ForwardPacker, public ReversePacker {
 /// continued run starts a new average, as on CUDA) give the paper's
 /// \(T_\mathrm{CONF}\) (eq. 5) as \(\langle N\rangle / (k_B\langle
 /// D\rangle)\) (`mean()`), which is not the mean of \(T_{C1}\).
-class ConfigurationalTemperature : public Observer, public CurvatureConsumer {
+class ConfigurationalTemperature : public Observer, public CurvatureConsumer
+{
   public:
     /// @param every Evaluate every `every` steps (> 0).
     explicit ConfigurationalTemperature(int every = 1);
 
-    std::string name() const override { return "configurational_temperature"; }
-    int frequency() const override { return every_; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::string name() const override { return "configurational_temperature"; }
+    [[nodiscard]] int frequency() const override { return every_; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, 200)};
     }
     CurvatureConsumer* as_curvature_consumer() override { return this; }
-    void set_curvature_terms(std::vector<CurvatureSource*> sources,
-                             std::vector<const ExternalDrive*> drives) override;
+    void set_curvature_terms(std::vector<CurvatureSource*> sources, std::vector<const ExternalDrive*> drives) override;
     /// @brief Start of every `run()`: clear the averages, a new average.
     void setup_output(const LaunchContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
     /// @brief The last evaluation.
-    const ConfigurationalSample& last() const { return last_; }
+    [[nodiscard]] const ConfigurationalSample& last() const { return last_; }
     /// @brief Run averages \(\langle N\rangle\), \(\langle D\rangle\) and
     ///        \(T_\mathrm{CONF} = \langle N\rangle / (k_B\langle
     ///        D\rangle)\) over the `samples()` evaluations since the
     ///        current `run()` began (all zero before the first).
-    const ConfigurationalSample& mean() const { return mean_; }
+    [[nodiscard]] const ConfigurationalSample& mean() const { return mean_; }
     /// @brief Number of evaluations in `mean()`.
-    long long samples() const { return samples_; }
+    [[nodiscard]] long long samples() const { return samples_; }
     /// @brief Per-atom data of the last evaluation.
-    const CurvatureAssembly& assembly() const { return assembly_; }
+    [[nodiscard]] const CurvatureAssembly& assembly() const { return assembly_; }
 
   private:
     int every_;
@@ -148,5 +148,4 @@ class ConfigurationalTemperature : public Observer, public CurvatureConsumer {
     long long samples_ = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

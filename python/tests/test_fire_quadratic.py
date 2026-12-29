@@ -1,4 +1,4 @@
-"""Public Minimize.run checkpoints from regressions/minimizer/fire-quadratic."""
+"""Public Minimize.run checkpoints on harmonic bonds, in closed form."""
 
 import molpy
 import numpy as np
@@ -7,12 +7,11 @@ from atomiverse._binding import _cpp
 from atomiverse.minimizer import FIRE, ForceConverged, Minimize
 from atomiverse.potentials.bond import Harmonic
 
-
 # Keep the irrational checkpoint on every FP64 backend. Also run the
 # binary fractions on CPU so both sets of reference values are checked.
 fp64 = [
     ("capped-drift", 1 / 8, 1, 1, 3 / 8, [1], [7 / 8]),
-    ("first-reset", 0, 4, 4, 3 / 8, [1], [-7315 / 16384]),
+    ("first-reset", None, 4, 4, 3 / 8, [1], [-7315 / 16384]),
     (
         "global-mixing",
         15 / 16,
@@ -26,10 +25,10 @@ fp64 = [
 exact = [
     ("binary-cap", 1 / 16, 1, 1, 3 / 8, [1], [15 / 16]),
     # M(1/4)^3 gives q = -13/64, then the reset multiplies by 15/16.
-    ("binary-reset", 0, 4, 4, 1 / 4, [1], [-195 / 1024]),
+    ("binary-reset", None, 4, 4, 1 / 4, [1], [-195 / 1024]),
     # Only the stiff bond clips. u=(-1,-6), F=(-3,-1/2) give |u|/|F|=2.
     ("binary-mixing", 47 / 32, 2, 2, 3 / 8, [1, 3 / 2], [-5 / 16, -7 / 8]),
-    ("early-stop", 0, 2**40, 2, 3 / 8, [1], [5 / 16]),
+    ("early-stop", None, 2**40, 2, 3 / 8, [1], [5 / 16]),
 ]
 cases = {"cpu": fp64 + exact}
 if hasattr(_cpp, "_CudaMinimize"):
@@ -104,9 +103,7 @@ def test_run_fire_quadratic(device, cap, budget, steps, dt_max, initial, offsets
 
     right = -4 * np.array([1, 4][: len(offsets)]) * offsets
     stored = right if precision == "double" else _stored_force(right)
-    np.testing.assert_allclose(
-        frame.meta["energy"], -right @ offsets, rtol=1e-9, atol=0
-    )
+    np.testing.assert_allclose(frame.meta["energy"], -right @ offsets, rtol=1e-9, atol=0)
     np.testing.assert_allclose(
         frame["atoms"]["fx"],
         np.column_stack((-stored, stored)).ravel(),

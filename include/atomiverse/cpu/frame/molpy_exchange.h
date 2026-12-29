@@ -1,9 +1,8 @@
 /// @file cpu/frame/molpy_exchange.h
 /// @brief cpu::from_molpy / cpu::to_molpy -- molpy.Frame <-> cpu::Frame.
 ///
-/// `molpy.Frame` is the canonical exchange layer; `cpu::Frame` is the CPU
-/// backend's execution frame. The materializer belongs to the CPU `frame/`
-/// pillar and runs once per `run()` -- never inside a step loop.
+/// `molpy.Frame` is the exchange format; `cpu::Frame` is the CPU execution frame. The conversion
+/// runs once per `run()`, never inside a step loop.
 ///
 /// `from_molpy()` accepts only the canonical
 /// atoms/bonds/angles/dihedrals/impropers blocks and their declared columns.
@@ -11,6 +10,8 @@
 /// immediately. Required fields (positions) fail with a named exception;
 /// optional state defaults to zero/empty, except the two identity columns,
 /// which are left OUT of the Frame when the source does not carry them.
+/// An absent v, f, mass, charge, image or tag column is marked
+/// `Block::unset`, and stays off the source Frame until the run writes it.
 /// `to_molpy()` pushes mutable atom state, the simulation box, and every
 /// serializable exact-dtype metadata entry back into the same molpy.Frame.
 /// The box is in the write-back set because a barostat or a cell relaxation
@@ -27,8 +28,8 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/molpy.hpp"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Materialize a molpy.Frame into a new cpu::Frame.
 ///
@@ -62,8 +63,7 @@ namespace cpu {
 /// @return Newly constructed cpu::Frame with all available fields filled.
 /// @throws std::runtime_error if a required field is missing, or a column
 /// has another dtype than this boundary reads (named by molpy).
-Frame from_molpy(const molrs::FrameRef& src,
-                 std::span<const std::string_view> elsewhere = {});
+Frame from_molpy(const molrs::FrameRef& src, std::span<const std::string_view> elsewhere = {});
 
 /// Unit-aware import: requires source units and prepares a private copy in
 /// target_profile. Export to the original Frame restores its original units.
@@ -73,25 +73,25 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile);
 /// @param src Input frame. Unannotated values use run units.
 /// @param target_profile Run unit style.
 /// @param elsewhere Blocks handled by another importer.
-/// @param reflecting Axes with a registered wall that may be nonperiodic.
+/// @param reflecting Axes with a reflecting wall that must be nonperiodic.
+/// @param wall_axes Axes with a confining potential that may be nonperiodic.
 /// @return Private execution frame in run units.
-Frame from_molpy_for_run(const molrs::FrameRef& src,
-                         std::string_view target_profile,
-                         std::span<const std::string_view> elsewhere = {},
-                         std::array<bool, 3> reflecting = {});
+Frame from_molpy_for_run(const molrs::FrameRef& src, std::string_view target_profile,
+                         std::span<const std::string_view> elsewhere = {}, std::array<bool, 3> reflecting = {},
+                         std::array<bool, 3> wall_axes = {});
 
 /// @brief Export a cpu::Frame into an existing molpy.Frame.
 ///
-/// Round-trip field contract (arch-refactor-06-frame; the golden test in
-/// tests/cpu/test_molpy_exchange.cpp asserts both directions):
+/// Fields (checked by tests/cpu/frame/test_molpy_exchange.cpp):
 ///
 /// | field | from_molpy (molpy→cpu) | to_molpy (cpu→molpy) |
 /// |---|---|---|
 /// | x/y/z [Å]              | required (throws)       | written |
-/// | vx/vy/vz, fx/fy/fz     | optional (zero default) | written |
-/// | charge [e]             | optional (zero default) | written |
-/// | image (ix/iy/iz)       | optional (i32→int8)     | written (int8→i32) |
-/// | tag                    | optional (i32→TagInt)   | written (checked i32 narrowing; overflow throws, no silent truncation) |
+/// | vx/vy/vz, fx/fy/fz     | optional (zero default) | written unless unset |
+/// | charge [e]             | optional (zero default) | written unless unset |
+/// | induced_dipole_x/y/z [charge × length] | optional (f64) | written when present |
+/// | image (ix/iy/iz)       | optional (i32)          | written unless unset |
+/// | tag                    | optional (i32→TagInt)   | written unless unset (checked i32 narrowing; overflow throws, no silent truncation) |
 /// | atomic_number (Z)      | optional (u64 → `kAtom_atomic_number`; absent ⇒ column removed) | NOT written (per-run immutable input) |
 /// | type_id (FF type)      | optional (u64 → `kAtom_type`; absent ⇒ column removed) | NOT written (per-run immutable input) |
 /// | type, element          | allow-listed, not imported | NOT written |
@@ -109,17 +109,13 @@ Frame from_molpy_for_run(const molrs::FrameRef& src,
 /// default-constructed `Box` has): it is skipped, because molpy rejects a
 /// singular cell matrix and a frame that never carried a box must not
 /// acquire one from the export.
-/// Metadata is part of the Frame boundary itself.  Energy, kinetic energy,
-/// conserved energy, step, and the two six-component stress tensors retain
-/// their exact typed values in `Frame::meta`; there is no string side channel
-/// and no synthetic one-row scalar/stress block.
+/// Energy, kinetic energy, conserved energy, step and the two six-component stress tensors keep
+/// their exact typed values in `Frame::meta`.
 ///
 /// @param src cpu::Frame whose state is exported.
 /// @param dst molpy.Frame to update in place (must be the same frame that
 ///            was materialized, or any frame with a compatible atom count).
 /// @throws std::runtime_error when an atom tag does not fit i32.
-void to_molpy(const Frame& src, molrs::FrameRef& dst,
-              bool restore_original_units = true);
+void to_molpy(const Frame& src, molrs::FrameRef& dst, bool restore_original_units = true);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

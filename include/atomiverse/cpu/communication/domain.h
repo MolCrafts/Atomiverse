@@ -25,17 +25,19 @@
 #include <mpi.h>
 #endif
 
-namespace ATV {
+namespace ATV
+{
 
-struct Mat3;
+class Mat3;
 
-namespace cpu {
+namespace cpu
+{
 
 class Frame;
 class Box;
 
-namespace md {
-namespace mpi {
+namespace md::mpi
+{
 
 /// @brief MD spatial domain decomposition state for a single rank.
 ///
@@ -43,32 +45,21 @@ namespace mpi {
 /// (c) generation counters that consumers (neighbor lists, halo lists)
 /// rebuild against, and (d) the tag→local map.
 ///
-/// It does **not** hold the halo's derived indices: the per-swap send lists
-/// and ghost-slot layout live on `comm::Halo`, private to `comm::CommBrick`
-/// and published as `ctx.md.comm`. Atom-sort cadence lives on
+/// The per-swap send lists and the ghost-slot layout are in `comm::Halo`, private to
+/// `comm::CommBrick` and published as `ctx.md.comm`. The atom-sort cadence is in
 /// `md::AtomSortState`, published as `ctx.md.atom_sort`.
 ///
-/// **Periodicity.** The brick is periodic on every axis. `init_topology`
-/// wraps face neighbours through the Cartesian grid; `Halo::derive_hops`
-/// constructs explicit periodic images on every axis, including self copies. There is no non-periodic
-/// decomposition path — a shrink-wrapped / open-boundary run is a
-/// different problem and is not silently half-supported.
+/// **Periodicity.** The brick is periodic on every axis: `init_topology` wraps the face neighbours and
+/// `Halo::derive_hops` constructs explicit periodic images, including self copies. Open boundaries
+/// are not supported.
 ///
-/// **Who may write these fields from outside `cpu/communication/`.**
-/// Production writers:
-///   * `md::notify_sorted` (`cpu/dynamics/atom_sort.h`) — owner half of
-///     `tag_to_local`, `ghost_tags` when `clear_ghosts`, and
-///     both generation counters. A spatial reorder of owned rows
-///     invalidates every cached row index; that is its job.
-///   * `CommBrick` (this directory) — ghost bookkeeping, `ghost_shell_width`,
-///     `halo_generation`.
-/// Readers outside this directory (not writers): `CellList` pads its grid
-/// from `ghost_shell_width`; three regressions feed `Halo::derive_uniform_rounds`
-/// with it. Do not add a new writer without extending this comment.
+/// Outside `cpu/communication/` only `md::notify_sorted` (`cpu/dynamics/atom_sort.h`) writes these
+/// fields: the owner half of `tag_to_local`, `ghost_tags` when `clear_ghosts`, and both generation
+/// counters, because a reorder of the owned rows invalidates every cached row index.
 ///
-/// Frame alone owns nlocal, nghost and capacity. Domain state describes
-/// spatial ownership and derived tag lookup, never mirrors Frame row extents.
-struct DomainDecomposition {
+/// Frame alone owns nlocal, nghost and capacity.
+struct DomainDecomposition
+{
 #ifdef ATV_HAS_MPI
     /// @brief Borrowed communicator for the brick topology.
     MPI_Comm cart_comm = MPI_COMM_NULL;
@@ -82,17 +73,13 @@ struct DomainDecomposition {
 
     /// @brief Rank owning grid cell (cx, cy, cz): x-slowest row-major brick
     /// (periodic wrap NOT applied — caller wraps). The single source of
-    /// truth for the rank ↔ coords convention; `dest_rank_for` and the
-    /// benchmark-side ownership pre-filters use it. (A LAMMPS-twolevel
-    /// node-aware mapping was evaluated here and measured indistinguishable
-    /// from row-major on this fabric at 1024 ranks — latency-bound, not
-    /// inter-node-bandwidth-bound — so the simple mapping stays.)
-    int rank_of(int cx, int cy, int cz) const noexcept {
-        return cx * (dims[1] * dims[2]) + cy * dims[2] + cz;
-    }
+    /// truth for the rank ↔ coords convention; `owner_of` and the
+    /// benchmark-side ownership pre-filters use it. (A two-level node
+    int rank_of(int cx, int cy, int cz) const noexcept { return cx * (dims[1] * dims[2]) + cy * dims[2] + cz; }
 
     /// @brief Inverse of `rank_of`: grid coords of `rank`.
-    void coords_of(int rank, int out[3]) const noexcept {
+    void coords_of(int rank, int out[3]) const noexcept
+    {
         out[0] = rank / (dims[1] * dims[2]);
         out[1] = (rank / dims[2]) % dims[1];
         out[2] = rank % dims[2];
@@ -115,9 +102,9 @@ struct DomainDecomposition {
     /// halo-list consumers rebuild when they observe a bump.
     std::uint64_t neighbor_generation = 0;
 
-    /// @brief Set by `Rebalance` after cut planes change. `NeighborList::
-    ///        decide_reneighbor` ORs this into nflag so the next Verlet
-    ///        step runs `exchange` + `borders`. Cleared at the start of
+    /// @brief Set by `Rebalance` after cut planes change.
+    ///        `NeighborList:: decide_reneighbor` ORs this into nflag so the
+    ///        next MD step runs `exchange` + `borders`. Cleared at the start of
     ///        `CommBrick::exchange`. Not `neighbor_generation`: exchange
     ///        itself bumps that counter, so keying nflag on it would
     ///        reneighbor every subsequent step.
@@ -143,19 +130,13 @@ struct DomainDecomposition {
     /// @brief Depth [Angstrom] of the ghost shell the halo actually builds:
     /// how far beyond `sublo` / `subhi` a legitimate ghost may sit.
     ///
-    /// Written by `CommBrick` (`max(pair cutoff, bonded extension)`) at every
-    /// full rebuild. `0.0` means no halo has been built yet — the first
-    /// `NeighborList::build()` precedes the first `CommBrick::build()`, and
-    /// single-rank runs never write it at all — in which case consumers use
-    /// their own reach and behave exactly as before this field existed.
+    /// Written by `CommBrick` (`max(pair cutoff, bonded extension)`) at every full rebuild. `0.0` means
+    /// that no halo has been built (single rank, or the first `NeighborList::build()`); consumers then
+    /// use their own reach.
     ///
-    /// Consumed by `CellList::compute_grid`, which pads every decomposed
-    /// axis by `max(cutoff + skin, ghost_shell_width)`. Under a multi-hop
-    /// halo (subdomain thinner than the shell) or a bonded extension wider
-    /// than `cutoff + skin`, ghosts land deeper than the Verlet reach; a
-    /// grid padded only by `cutoff + skin` lets `bin_atoms` clamp them into
-    /// the edge cell — silently, with no missing atom and no error, only
-    /// wrong cell membership and therefore wrong pairs.
+    /// `CellList::compute_grid` pads every decomposed axis by `max(cutoff + skin, ghost_shell_width)`.
+    /// In a multi-hop halo, or with a bonded extension wider than `cutoff + skin`, ghosts lie deeper
+    /// than the Verlet reach; a narrower grid would clamp them into the edge cell and give wrong pairs.
     double ghost_shell_width = 0.0;
 
     /// @brief Map from global atom tag to local row index.
@@ -182,13 +163,12 @@ struct DomainDecomposition {
     /// `cuts[d]` has either size `0` (uniform partition along axis `d`, default)
     /// or size `dims[d] + 1` with `cuts[d].front() == 0.0` and `cuts[d].back() == 1.0`.
     /// When non-empty, `compute_sublo_subhi()` reads from these instead of the
-    /// uniform `coord[d] / dims[d]` formula, and `Comm::exchange dest_rank_for`
+    /// uniform `coord[d] / dims[d]` formula, and `owner_of`
     /// binary-searches the cuts to decide each owner's destination rank.
     ///
     /// Stored as fractions so the partition survives NPT box rescaling without
-    /// needing to be recomputed every step. Populated by `Rebalance` or any
-    /// future load-balance component; left empty in the default uniform-brick
-    /// decomposition.
+    /// needing to be recomputed every step. Populated by `Rebalance`; empty in the default
+    /// uniform-brick decomposition.
     ///
     /// All ranks must agree on these values for migration to be consistent.
     /// `Rebalance` derives them from a global atom histogram via
@@ -202,7 +182,7 @@ struct DomainDecomposition {
 #ifdef ATV_HAS_MPI
     /// @brief Release the Cartesian sub-communicator if still alive.
     ///
-    /// Called by `Backend::shutdown()` before `MPI_Finalize` so OpenMPI
+    /// Called by `Runtime::shutdown()` before `MPI_Finalize` so the MPI library
     /// does not segfault trying to clean up a user comm that outlived the
     /// runtime. Safe to call when `cart_comm == MPI_COMM_NULL`.
     /// @param mpi_is_finalizing If true, the MPI runtime is shutting
@@ -213,14 +193,9 @@ struct DomainDecomposition {
 
     /// @brief Rank that owns position `(x, y, z)` under this decomposition.
     ///
-    /// The single owner-lookup of the engine: `Comm::exchange` homes atoms
-    /// with it and the benchmark-side pre-filters agree with it by
-    /// construction. Coordinates are wrapped into the box first, then
+    /// `Comm::exchange` homes atoms with it. Coordinates are wrapped into the box first, then
     /// resolved per axis — against `cuts[d]` when the axis carries a
     /// non-uniform partition, against equal-width slabs otherwise.
-    ///
-    /// Flat coordinates deliberately: this used to exist as three separate
-    /// file-local copies (two in the communication directory, one here).
     /// @param x Position along x [Angstrom].
     /// @param y Position along y [Angstrom].
     /// @param z Position along z [Angstrom].
@@ -234,36 +209,28 @@ struct DomainDecomposition {
     void compute_sublo_subhi(const ATV::cpu::Box& box);
 
 #ifdef ATV_HAS_MPI
-    /// @brief Build the 3D Cartesian topology for `world` and discover the
-    /// 6 face neighbors.
+    /// @brief Set up the 3D process grid on `world` and find the 6 face neighbors.
     ///
-    /// `MPI_Dims_create` chooses a balanced `dims` factorization of the
-    /// world size; `MPI_Cart_create` produces `cart_comm` with periodic
-    /// boundaries on all axes; `MPI_Cart_coords` populates `coords`;
-    /// `MPI_Cart_shift` populates `face_neighbors` in the order
-    /// `{-x, +x, -y, +y, -z, +z}`.
+    /// `dims` is the box-aware factorization of the world size with the smallest halo surface;
+    /// `coords` and `face_neighbors` (order `{-x, +x, -y, +y, -z, +z}`, periodic on all axes) follow by
+    /// rank arithmetic. `cart_comm` is `world` itself.
     ///
     /// Single-rank world (`world_size == 1`): the call is a no-op and
     /// `dims` stays `{1,1,1}`.
-    ///
-    /// Calling this twice is allowed; the existing `cart_comm` (if any)
-    /// is freed before the new one is created.
     /// @param world Parent communicator (typically `MPI_COMM_WORLD`).
     /// @param lx Box edge along x [Angstrom]; pass 0 when the box is not
     ///        yet known (falls back to a near-cubic factorization).
     /// @param ly Box edge along y [Angstrom].
     /// @param lz Box edge along z [Angstrom].
-    void init_topology(MPI_Comm world, double lx = 0.0, double ly = 0.0,
-                       double lz = 0.0);
+    void init_topology(MPI_Comm world, double lx = 0.0, double ly = 0.0, double lz = 0.0);
 
     /// @brief Pick the processor grid `dims_out[3]` (product == world_size)
     /// that minimizes the per-rank halo surface for a box of edge lengths
-    /// `lx, ly, lz` — LAMMPS ProcMap-style: more cuts along longer axes.
-    /// With `MPI_Dims_create`-style blind factorization an anisotropic box
-    /// (e.g. the PE melt at 1:1:4) gets its finest cuts on the SHORTEST
-    /// axis, producing sub-cutoff-thin slabs whose ghost shells dominate
-    /// the step at high rank counts (measured: PE strong-1024 Comm 63% of
-    /// the loop, negative 512→1024 scaling).
+    /// `lx, ly, lz`: more cuts along longer axes. With `MPI_Dims_create`-style
+    /// blind factorization an anisotropic box (e.g. the PE melt at 1:1:4) gets
+    /// its finest cuts on the SHORTEST axis, producing sub-cutoff-thin slabs
+    /// whose ghost shells dominate the step at high rank counts (measured: PE
+    /// strong-1024 Comm 63% of the loop, negative 512→1024 scaling).
     ///
     /// Honors the `ATV_FORCE_DIMS=Nx,Ny,Nz` env override (shared by every
     /// caller so builder-side pre-filtering and the DD always agree).
@@ -275,8 +242,7 @@ struct DomainDecomposition {
     /// @param ly Box edge along y [Angstrom].
     /// @param lz Box edge along z [Angstrom].
     /// @param dims_out Chosen factorization {dx, dy, dz}, dx*dy*dz == P.
-    static void choose_dims(int world_size, double lx, double ly, double lz,
-                            int dims_out[3]);
+    static void choose_dims(int world_size, double lx, double ly, double lz, int dims_out[3]);
 
     /// @brief Partition atoms across ranks by spatial position.
     ///
@@ -289,9 +255,7 @@ struct DomainDecomposition {
     ///
     /// **Initial-partition contract:** every rank starts with the same
     /// `frame` and claims its spatial subset. Owners that later drift across
-    /// a slab boundary are re-homed by `ctx.md.comm->exchange()`, so long
-    /// runs where atoms move between slabs are handled correctly (see the
-    /// MSU-PE multi-rank NPT validation).
+    /// a slab boundary are re-homed by `ctx.md.comm->exchange()`.
     ///
     /// Single-rank: behaves like `bind(frame)`.
     /// @param frame Frame whose atoms this rank's slab claims a subset of.
@@ -299,7 +263,7 @@ struct DomainDecomposition {
 #endif
 };
 
-} // namespace mpi
-} // namespace md
+} // namespace md::mpi
+
 } // namespace cpu
 } // namespace ATV

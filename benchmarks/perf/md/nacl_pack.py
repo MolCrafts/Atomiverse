@@ -91,10 +91,7 @@ def rock_salt(state: StatePoint, seed: int) -> molpy.Frame:
     sodium = idx.sum(axis=1) % 2 == 0
     pos = (idx + 0.25) * (state.length / SIDE)
     mass = np.where(sodium, MASS_NA, MASS_CL)
-    vel = (
-        rng.normal(size=pos.shape)
-        * np.sqrt(BOLTZ * state.temperature / (mass * MVV2E))[:, None]
-    )
+    vel = rng.normal(size=pos.shape) * np.sqrt(BOLTZ * state.temperature / (mass * MVV2E))[:, None]
     vel -= (mass[:, None] * vel).sum(axis=0) / mass.sum()
     atoms = molpy.Block()
     for axis, name in enumerate("xyz"):
@@ -119,7 +116,7 @@ def make_md(state: StatePoint, thermostat: str, device: str, field: float) -> MD
         law = ConfigurationalThermostat(state.temperature, CONFIGURATIONAL_Q)
     cutoff = 0.5 * state.length
     alpha = 1.8 * math.pi / state.length
-    columns = list(zip(*TOSI_FUMI))
+    columns = list(zip(*TOSI_FUMI, strict=True))
     sim = MD(units="metal", device=device)
     sim.set_integrator(GearPC(state.dt, law, device=device))
     sim.set_neighbor(NeighborList(cutoff, SKIN))
@@ -197,16 +194,13 @@ def run_pack(args: argparse.Namespace) -> None:
     """K workers on K cores, timed over one common interval."""
     cores = sorted(os.sched_getaffinity(0))
     if args.pack > len(cores):
-        raise SystemExit(
-            f"--pack {args.pack} needs one core per process; this process "
-            f"may use {len(cores)}"
-        )
+        raise SystemExit(f"--pack {args.pack} needs one core per process; this process may use {len(cores)}")
     base = [sys.executable, os.path.abspath(__file__), args.state, args.thermostat]
     for key in ("device", "steps", "warm", "melt", "field"):
         base += [f"--{key}", str(getattr(args, key))]
     workers = [
         subprocess.Popen(
-            base + ["--barrier", "--core", str(cores[k]), "--seed", str(args.seed + k)],
+            [*base, "--barrier", "--core", str(cores[k]), "--seed", str(args.seed + k)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
@@ -221,9 +215,7 @@ def run_pack(args: argparse.Namespace) -> None:
                 worker.kill()
     rates = [1e3 / float(r["ms_per_step"]) for r in results]
     # The interval every worker was inside its timed run.
-    common = min(float(r["stop"]) for r in results) - max(
-        float(r["start"]) for r in results
-    )
+    common = min(float(r["stop"]) for r in results) - max(float(r["start"]) for r in results)
     longest = max(float(r["stop"]) - float(r["start"]) for r in results)
     print(
         f"PACK device={args.device} state={args.state} "

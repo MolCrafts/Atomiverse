@@ -8,18 +8,23 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-class DefaultPacker : public cpu::ForwardPacker {};
+class DefaultPacker : public cpu::ForwardPacker
+{
+};
 
 } // namespace
 
-TEST(ForwardPacker, CommForwardDefaultsToZero) {
+TEST(ForwardPacker, CommForwardDefaultsToZero)
+{
     DefaultPacker p;
     EXPECT_EQ(p.comm_forward(), 0);
 }
 
-TEST(ForwardPacker, PackForwardCommDefaultWritesNothing) {
+TEST(ForwardPacker, PackForwardCommDefaultWritesNothing)
+{
     DefaultPacker p;
     int list[] = {0};
     int pbc[] = {1, 0, 0};
@@ -28,7 +33,8 @@ TEST(ForwardPacker, PackForwardCommDefaultWritesNothing) {
     EXPECT_DOUBLE_EQ(buf[0], 1.0);
 }
 
-TEST(ForwardPacker, UnpackForwardCommDefaultIsNoOp) {
+TEST(ForwardPacker, UnpackForwardCommDefaultIsNoOp)
+{
     DefaultPacker p;
     double buf[3] = {9.0, 8.0, 7.0};
     p.unpack_forward_comm(1, 0, buf);

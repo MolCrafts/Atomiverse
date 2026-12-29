@@ -5,24 +5,16 @@
 /// etc.) avoids D2H transfers during the simulation loop.
 /// CUDA-free header (contains only pointer declarations).
 ///
-/// One backend, one Frame type: this is `cuda::Frame`, not a shared layout
-/// with CPU. The SEMANTIC field set mirrors `cpu::Frame`
-/// (same physical quantities), but the topology REPRESENTATION is
-/// deliberately dual on this backend: the single-GPU path uses the flat
-/// `BondList/AngleList/DihedralList` device arrays (transfer-friendly;
-/// the CUDA kernels have not been ported to per-atom topology, so
-/// `cpu::to_cuda` re-flattens from the CPU per-atom layout on every
-/// H2D transfer), while the multi-GPU domain-decomposition path carries
-/// the per-atom SoA (global-tag partners) needed for migration. CPU is
-/// blocks+meta+box with per-atom topology columns only. Per the
-/// docs/developer/project-contract.md Frame purity rule the frame carries only fundamental physical
-/// quantities: method-specific scratch (the SCF workspace, the neighbor
-/// pair list) is owned by the components that compute it, not by the frame.
+/// The field set mirrors `cpu::Frame` (same physical quantities), but there are two topology forms: the
+/// single-GPU path uses the flat `BondList/AngleList/DihedralList` device arrays, which `cpu::to_cuda`
+/// fills from the CPU per-atom layout on every H2D transfer, and the multi-GPU domain decomposition
+/// carries the per-atom SoA (global-tag partners) needed for migration. Method-specific scratch (the
+/// SCF workspace, the neighbor pair list) is owned by the components that compute it.
 ///
 /// @see cpu::Frame for the host-side counterpart
 /// @see core/system_scalars.h for the shared system-scalar bundle
-/// @see cuda/scf/scf_workspace.cuh for the relocated SCF scratch
-/// @see cuda/neighbor_list.cuh for the relocated neighbor pair list
+/// @see cuda/scf/scf_workspace.cuh for the SCF scratch
+/// @see cuda/neighbor/neighbor_list.cuh for the neighbor pair list
 /// @see cpu::to_cuda / cuda::to_cpu for transfer
 #pragma once
 
@@ -32,11 +24,12 @@
 #include "atomiverse/core/system_scalars.h"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV::cuda
+{
 
 /// @brief Bond topology list -- all arrays on device, molcrafts naming.
-struct BondList {
+struct BondList
+{
     int* atomi = nullptr;   ///< First atom index [device].
     int* atomj = nullptr;   ///< Second atom index [device].
     int* type = nullptr;    ///< Bond type index [device].
@@ -44,7 +37,8 @@ struct BondList {
 };
 
 /// @brief Angle topology list -- all arrays on device, molcrafts naming.
-struct AngleList {
+struct AngleList
+{
     int* atomi = nullptr;    ///< First atom index [device].
     int* atomj = nullptr;    ///< Center atom index [device].
     int* atomk = nullptr;    ///< Third atom index [device].
@@ -53,7 +47,8 @@ struct AngleList {
 };
 
 /// @brief Dihedral topology list -- all arrays on device, molcrafts naming.
-struct DihedralList {
+struct DihedralList
+{
     int* atomi = nullptr;       ///< First atom index [device].
     int* atomj = nullptr;       ///< Second atom index [device].
     int* atomk = nullptr;       ///< Third atom index [device].
@@ -64,7 +59,8 @@ struct DihedralList {
 
 /// @brief Improper topology list -- all arrays on device, molcrafts naming.
 ///        Atom order and owner (atom j) as in `DihedralList`.
-struct ImproperList {
+struct ImproperList
+{
     int* atomi = nullptr;       ///< First atom index [device].
     int* atomj = nullptr;       ///< Second (owner) atom index [device].
     int* atomk = nullptr;       ///< Third atom index [device].
@@ -84,11 +80,12 @@ struct ImproperList {
 /// `kConstraint`. The first integrator refusal or the end of setup or stepping
 /// stamps `step` and that row's global `tag`. State writers stop at the fault, so
 /// the device state stays at the faulting step until `cuda::to_cpu` throws.
-struct ForceFault {
+struct ForceFault
+{
     static constexpr unsigned kConversion = 1u;   ///< Encode out of range.
     static constexpr unsigned kAccumulation = 2u; ///< Fixed-point sum wrapped.
     static constexpr unsigned kBond = 4u;         ///< FENE bond reached R0.
-    static constexpr unsigned kCapacity = 8u; ///< Neighbor reserve overflowed.
+    static constexpr unsigned kCapacity = 8u;     ///< Neighbor reserve overflowed.
     /// A holonomic constraint (SETTLE / RATTLE) could not be satisfied.
     static constexpr unsigned kConstraint = 16u;
     /// A multi-GPU halo or migration reserve overflowed (`required` rows).
@@ -104,16 +101,14 @@ struct ForceFault {
     static constexpr unsigned kScc = 512u;
     /// NDDO pair derivatives or orbital response failed.
     static constexpr unsigned kNddoForce = 1024u;
-    static constexpr unsigned kFeneExpandInvalid =
-        2048u; ///< Invalid type or geometry.
-    static constexpr unsigned kFeneExpandStretch =
-        4096u; ///< |r - delta| >= 2 R0.
+    static constexpr unsigned kFeneExpandInvalid = 2048u; ///< Invalid type or geometry.
+    static constexpr unsigned kFeneExpandStretch = 4096u; ///< |r - delta| >= 2 R0.
     /// Fourier bending requires two nonzero minimum-image legs.
     static constexpr unsigned kFourierAngle = 8192u;
-    unsigned kinds = 0;  ///< Bitwise OR of fault kinds.
-    int row = -1;        ///< First offending local row, -1 if unknown.
-    long long step = -1; ///< Step at which integration was refused, -1 if none.
-    long long tag = -1;  ///< Global tag of `row` at that step, -1 if unknown.
+    unsigned kinds = 0;      ///< Bitwise OR of fault kinds.
+    int row = -1;            ///< First offending local row, -1 if unknown.
+    long long step = -1;     ///< Step at which integration was refused, -1 if none.
+    long long tag = -1;      ///< Global tag of `row` at that step, -1 if unknown.
     long long required = -1; ///< Entries a `kCapacity` fault needed.
     int scc_status = 0;      ///< First device SCC error, retained until retry.
 };
@@ -125,7 +120,8 @@ struct ForceFault {
 /// D2H transfers.
 ///
 /// Created by cpu::to_cuda() / cuda::from_molpy(), freed by cuda::destroy().
-struct Frame {
+struct Frame
+{
     // -- Per-atom arrays (device pointers, molcrafts "atoms" block) --
 
     /// @brief Per-atom data block matching molpy atoms namespace.
@@ -136,7 +132,8 @@ struct Frame {
     /// value only, integrators and every host conversion use both. Forces are
     /// signed fixed point (`precision.cuh`): writers encode, readers
     /// decode, and a failed encode raises `Frame::force_fault`.
-    struct Atoms {
+    struct Atoms
+    {
         pos_t* x = nullptr; ///< x positions [Angstrom, device].
         pos_t* y = nullptr; ///< y positions [Angstrom, device].
         pos_t* z = nullptr; ///< z positions [Angstrom, device].
@@ -152,8 +149,8 @@ struct Frame {
         /// x forces [fixed-point eV/Angstrom, device]. fx, fy, fz are one
         /// allocation: fy = fx + capacity, fz = fx + 2 capacity.
         fixed_t* fx = nullptr;
-        fixed_t* fy = nullptr; ///< y forces [fixed-point eV/Angstrom, device].
-        fixed_t* fz = nullptr; ///< z forces [fixed-point eV/Angstrom, device].
+        fixed_t* fy = nullptr;     ///< y forces [fixed-point eV/Angstrom, device].
+        fixed_t* fz = nullptr;     ///< z forces [fixed-point eV/Angstrom, device].
         mixed_t* mass = nullptr;   ///< Masses [amu, device].
         force_t* charge = nullptr; ///< Partial charges [e, device].
         /// Optional FP64 charge result [run units, device], borrowed from the
@@ -194,36 +191,26 @@ struct Frame {
         // (`bond_per_atom` / `angle_per_atom` / `dihedral_per_atom` /
         // `maxspecial`), captured below at materialize time; arrays are sized
         // to `capacity` rows (ghost headroom).
-        int* num_bond = nullptr; ///< [capacity] owner-filtered bond count.
-        std::int64_t* bond_atom =
-            nullptr; ///< [capacity*bond_per_atom] partner GLOBAL tags.
-        int* bond_type = nullptr; ///< [capacity*bond_per_atom] bond type ids.
-        int* num_angle =
-            nullptr; ///< [capacity] owner(center)-filtered angle count.
-        std::int64_t* angle_atom =
-            nullptr; ///< [capacity*2*angle_per_atom] non-center tags.
-        int* angle_type =
-            nullptr; ///< [capacity*angle_per_atom] angle type ids.
-        int* num_dihedral =
-            nullptr; ///< [capacity] owner(2nd-atom)-filtered count.
-        std::int64_t* dihedral_atom =
-            nullptr; ///< [capacity*3*dihedral_per_atom] non-owner tags.
-        int* dihedral_type =
-            nullptr; ///< [capacity*dihedral_per_atom] dihedral type ids.
-        int* nspecial =
-            nullptr; ///< [capacity*3] special-bond tier prefix counts.
-        std::int64_t* special =
-            nullptr; ///< [capacity*maxspecial] special-bond partner tags.
+        int* num_bond = nullptr;               ///< [capacity] owner-filtered bond count.
+        std::int64_t* bond_atom = nullptr;     ///< [capacity*bond_per_atom] partner GLOBAL tags.
+        int* bond_type = nullptr;              ///< [capacity*bond_per_atom] bond type ids.
+        int* num_angle = nullptr;              ///< [capacity] owner(center)-filtered angle count.
+        std::int64_t* angle_atom = nullptr;    ///< [capacity*2*angle_per_atom] non-center tags.
+        int* angle_type = nullptr;             ///< [capacity*angle_per_atom] angle type ids.
+        int* num_dihedral = nullptr;           ///< [capacity] owner(2nd-atom)-filtered count.
+        std::int64_t* dihedral_atom = nullptr; ///< [capacity*3*dihedral_per_atom] non-owner tags.
+        int* dihedral_type = nullptr;          ///< [capacity*dihedral_per_atom] dihedral type ids.
+        int* nspecial = nullptr;               ///< [capacity*3] special-bond tier prefix counts.
+        std::int64_t* special = nullptr;       ///< [capacity*maxspecial] special-bond partner tags.
 
         // Host-cached runtime strides of the wide arrays above (copied from
         // the source cpu::Atom at materialize time; 0 until then). Kernel
         // launches and D2D/peer copies must use these, never a compile-time
         // constant.
-        int bond_per_atom = 0;  ///< Columns of bond_atom / bond_type.
-        int angle_per_atom = 0; ///< angle_atom has 2x this; angle_type this.
-        int dihedral_per_atom =
-            0;              ///< dihedral_atom has 3x this; dihedral_type this.
-        int maxspecial = 0; ///< Columns of special.
+        int bond_per_atom = 0;     ///< Columns of bond_atom / bond_type.
+        int angle_per_atom = 0;    ///< angle_atom has 2x this; angle_type this.
+        int dihedral_per_atom = 0; ///< dihedral_atom has 3x this; dihedral_type this.
+        int maxspecial = 0;        ///< Columns of special.
     } atoms;
 
     // -- System scalars (device-resident SystemScalars) --
@@ -241,35 +228,32 @@ struct Frame {
     /// writer of this Frame reports into it; see `ForceFault`.
     ForceFault* force_fault = nullptr;
 
-    geom_t* box =
-        nullptr; ///< Simulation cell 3x3 row-major [Angstrom, device, 9].
+    geom_t* box = nullptr; ///< Simulation cell 3x3 row-major [Angstrom, device, 9].
 
     // -- Topology sub-structures --
 
-    BondList bonds;   ///< Bond topology (transferred by cpu::to_cuda).
-    AngleList angles; ///< Angle topology (transferred by cpu::to_cuda).
-    DihedralList
-        dihedrals; ///< Dihedral topology (transferred by cpu::to_cuda).
-    ImproperList
-        impropers; ///< Improper topology (transferred by cpu::to_cuda).
+    BondList bonds;         ///< Bond topology (transferred by cpu::to_cuda).
+    AngleList angles;       ///< Angle topology (transferred by cpu::to_cuda).
+    DihedralList dihedrals; ///< Dihedral topology (transferred by cpu::to_cuda).
+    ImproperList impropers; ///< Improper topology (transferred by cpu::to_cuda).
 
     // -- Host-cached metadata (set at materialize, avoids D2H in loop) --
 
     /// @brief Number of atoms cached on the host side.
     /// @return Atom count.
-    int n_atoms() const { return n_atoms_; }
+    [[nodiscard]] int n_atoms() const { return n_atoms_; }
     /// @brief Number of bonds cached on the host side.
     /// @return Bond count.
-    int n_bonds() const { return n_bonds_; }
+    [[nodiscard]] int n_bonds() const { return n_bonds_; }
     /// @brief Number of angles cached on the host side.
     /// @return Angle count.
-    int n_angles() const { return n_angles_; }
+    [[nodiscard]] int n_angles() const { return n_angles_; }
     /// @brief Number of dihedrals cached on the host side.
     /// @return Dihedral count.
-    int n_dihedrals() const { return n_dihedrals_; }
+    [[nodiscard]] int n_dihedrals() const { return n_dihedrals_; }
     /// @brief Number of impropers cached on the host side.
     /// @return Improper count.
-    int n_impropers() const { return n_impropers_; }
+    [[nodiscard]] int n_impropers() const { return n_impropers_; }
 
     int n_atoms_ = 0;     ///< Host-cached atom count.
     int n_bonds_ = 0;     ///< Host-cached bond count.
@@ -286,13 +270,13 @@ struct Frame {
     // kernels that read n_atoms() are unchanged.
 
     /// Owned atoms this subdomain integrates (force kernels write [0,n_local)).
-    int n_local() const { return n_local_; }
+    [[nodiscard]] int n_local() const { return n_local_; }
     /// Ghost atoms received from peer GPUs (read-only halo copies).
-    int n_ghost() const { return n_ghost_; }
+    [[nodiscard]] int n_ghost() const { return n_ghost_; }
     /// Owned + ghost — the range force kernels must READ positions over.
-    int n_all() const { return n_local_ + n_ghost_; }
+    [[nodiscard]] int n_all() const { return n_local_ + n_ghost_; }
     /// Allocated per-atom array length (headroom for ghosts).
-    int capacity() const { return capacity_; }
+    [[nodiscard]] int capacity() const { return capacity_; }
 
     int n_local_ = 0;
     int n_ghost_ = 0;
@@ -309,5 +293,4 @@ struct Frame {
     const int* row_counts = nullptr;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

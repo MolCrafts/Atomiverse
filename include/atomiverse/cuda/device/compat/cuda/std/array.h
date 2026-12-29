@@ -3,7 +3,8 @@
 #ifdef ATV_GPU_HIP
 #include <array>
 
-namespace cuda::std {
+namespace cuda::std
+{
 using ::std::array;
 }
 #else

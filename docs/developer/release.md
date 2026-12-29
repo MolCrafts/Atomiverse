@@ -24,7 +24,8 @@ checkout selected by `ATV_MOLPY_PATH` (default `../molpy`). Capsule
 validation remains required. CI builds against `MOLPY_COMMIT` from
 `.github/ci.toml`.
 
-Because pip installs the native wheel, `_atomiverse*.so` and the
+Because pip installs the native wheel, `_atomiverse*.so`, the type stub
+`_atomiverse.pyi` that nanobind's `stubgen` writes from it, and the
 `_build_info.json` CMake writes beside it are RECORD-tracked files of the
 distribution: `pip uninstall` removes them and a `pip install -U` replaces
 them. Nothing is copied into site-packages behind pip's back. The only
@@ -54,28 +55,25 @@ from the installed package) depends on this being the only copy.
 
 ## Cutting a release
 
-1. On `dev`, bump `__version__`, keep the CMake project version consistent,
-   and build and test it with the `cpu-unit-all` preset and the GPU job
-   (`tools/gpu_job.sh`) before landing it.
-2. Merge `dev` into `master` (never commit to `master` directly).
-3. Tag `master` and push the tag:
-   ```bash
-   git tag -a vX.Y.Z -m "atomiverse X.Y.Z" master
-   git push upstream vX.Y.Z
-   ```
-4. There is no release workflow in the repository. Build the sdist and wheel
-   from the tag with `python -m build python --outdir dist && twine check --strict dist/*`, upload them to PyPI and
-   create the GitHub release for the tag with the same files.
-
-Native builds require a local molpy checkout.
-
-### One-time setup
-
-- PyPI: register project `atomiverse` and give the publishing maintainer an
-  upload token.
+The steps are in the
+[`atomiverse-release` skill](https://github.com/MolCrafts/Atomiverse/blob/dev/.agents/skills/atomiverse-release/SKILL.md):
+bump the version on `dev`, bring `dev` into `master` with a pull request, tag `master`,
+build from the tag and upload by hand.
 
 ## Checking a release locally
 
+Run from the repository root with Python 3.12+, build, Twine and uv.
+Use a fresh directory for each build so files from older versions cannot
+enter the release. Local checks do not require a tag or an upload.
+
 ```bash
-python -m build python --outdir dist && twine check --strict dist/*
+python3 .github/check.py versions &&
+  out=$(mktemp -d) &&
+  python -m build --installer uv python --outdir "$out" &&
+  python -m twine check --strict "$out"/* &&
+  ls -1 "$out"
 ```
+
+Expect only `atomiverse-X.Y.Z-py3-none-any.whl` and `atomiverse-X.Y.Z.tar.gz`
+for the checked version. Investigate build warnings separately from Twine's
+metadata check.

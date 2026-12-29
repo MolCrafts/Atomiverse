@@ -8,10 +8,8 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
 
-namespace ATV {
-namespace cuda {
-namespace pw {
-namespace internal {
+namespace ATV::cuda::pw::internal
+{
 
 /// @brief Scatter a sparse G-space array onto the dense r2c half-complex grid.
 ///
@@ -29,8 +27,7 @@ namespace internal {
 /// cell with *conjugate* values, making the winner nondeterministic (the CPU
 /// pad loop is deterministic last-wins, so the backends could disagree).
 /// Unreachable on the plane-wave path: the FFT grid spans ~2× the G-sphere
-/// extent, so |h| never reaches nx/2. Any future caller with a tighter grid
-/// must revisit this.
+/// extent, so |h| never reaches nx/2. A tighter grid breaks this.
 ///
 /// @param d_gspace      n_g complex G-space values (device).
 /// @param d_h,d_k,d_l   n_g Miller indices each (device).
@@ -38,10 +35,8 @@ namespace internal {
 /// @param d_halfcomplex Output dense half-complex grid, nc complex (device).
 /// @param nx,ny,nz      FFT grid dimensions (x fastest).
 /// @param stream        CUDA stream (default stream if null).
-void scatter_g_to_halfcomplex(const cufftDoubleComplex* d_gspace,
-                              const int* d_h, const int* d_k, const int* d_l,
-                              int n_g, cufftDoubleComplex* d_halfcomplex,
-                              int nx, int ny, int nz,
+void scatter_g_to_halfcomplex(const cufftDoubleComplex* d_gspace, const int* d_h, const int* d_k, const int* d_l,
+                              int n_g, cufftDoubleComplex* d_halfcomplex, int nx, int ny, int nz,
                               cudaStream_t stream = nullptr);
 
 /// @brief Gather from the dense half-complex grid back to the sparse G-space
@@ -58,13 +53,8 @@ void scatter_g_to_halfcomplex(const cufftDoubleComplex* d_gspace,
 /// @param nx,ny,nz      FFT grid dimensions (x fastest).
 /// @param scale         Uniform factor applied to every gathered value.
 /// @param stream        CUDA stream (default stream if null).
-void gather_halfcomplex_to_g(const cufftDoubleComplex* d_halfcomplex,
-                             const int* d_h, const int* d_k, const int* d_l,
-                             int n_g, cufftDoubleComplex* d_gspace, int nx,
-                             int ny, int nz, double scale = 1.0,
+void gather_halfcomplex_to_g(const cufftDoubleComplex* d_halfcomplex, const int* d_h, const int* d_k, const int* d_l,
+                             int n_g, cufftDoubleComplex* d_gspace, int nx, int ny, int nz, double scale = 1.0,
                              cudaStream_t stream = nullptr);
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal

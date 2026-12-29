@@ -8,20 +8,16 @@
 
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV::cpu::pw::internal
+{
 
 /// @brief Solves V_H(G) = 4π ρ(G) / G² with the G=0 term zeroed.
-class PoissonSolver {
+class PoissonSolver
+{
   public:
     /// @brief Compute the Hartree potential from `ws.rho_G` into `ws.V_H_G`.
     /// @param ws Plane-wave workspace [densities in Bohr⁻³, V in Hartree].
     void step(PWWorkspace& ws);
 };
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

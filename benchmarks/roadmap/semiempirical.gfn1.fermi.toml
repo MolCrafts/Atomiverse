@@ -1,7 +1,0 @@
-chapter = "semiempirical.md"
-label = "GFN1-xTB closed-shell free energy and analytic forces"
-scope = "Isolated H/C/N/O molecules. Public free energies, forces and thermal diagnostics against native xtb 6.8.0. Native formamide timing cases cover both drivers."
-rows = []
-cpu = "pending_migration"
-cuda = "pending_migration"
-reason = "Public thermal cases need independent verification and benchmark migration."

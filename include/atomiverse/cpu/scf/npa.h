@@ -6,8 +6,10 @@
 #include "atomiverse/cpu/scf/internal/npa_basis.h"
 #include "atomiverse/cpu/scf/npa_columns.h"
 
-namespace ATV::cpu::scf {
-namespace internal {
+namespace ATV::cpu::scf
+{
+namespace internal
+{
 inline constexpr std::array npa_columns{kNpaPopulation, kNpaCharge, kNpaSpin};
 }
 
@@ -18,7 +20,8 @@ class UHF;
 /// Requires an all-electron basis through f without ghost centers.
 /// HF references with g or higher shells are unsupported.
 template <class Method>
-class NPA {
+class NPA
+{
     static_assert(std::is_same_v<Method, RHF> || std::is_same_v<Method, UHF>);
 
   public:

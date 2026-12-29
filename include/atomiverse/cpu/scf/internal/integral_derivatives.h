@@ -22,21 +22,18 @@
 #include "atomiverse/cpu/scf/slater_determinant.h" // SlaterDeterminant
 #include "atomiverse/cpu/xc/xc_functional.h"       // xc::XCType
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
 /// @brief Derivatives of all molecular integrals w.r.t. nuclear positions.
 ///
 /// Each derivative tensor is indexed as [atom_index, cart_component, mu, nu]
 /// where cart_component = 0,1,2 for x,y,z. All in Hartree/Bohr.
-struct IntegralDerivPack {
-    xt::xtensor<double, 4>
-        dS; ///< dS/dR [n_atoms, 3, n_basis, n_basis] [1/Bohr].
-    xt::xtensor<double, 4>
-        dT; ///< dT/dR [n_atoms, 3, n_basis, n_basis] [Hartree/Bohr].
-    xt::xtensor<double, 4>
-        dV; ///< dV/dR [n_atoms, 3, n_basis, n_basis] [Hartree/Bohr].
+struct IntegralDerivPack
+{
+    xt::xtensor<double, 4> dS;     ///< dS/dR [n_atoms, 3, n_basis, n_basis] [1/Bohr].
+    xt::xtensor<double, 4> dT;     ///< dT/dR [n_atoms, 3, n_basis, n_basis] [Hartree/Bohr].
+    xt::xtensor<double, 4> dV;     ///< dV/dR [n_atoms, 3, n_basis, n_basis] [Hartree/Bohr].
     xt::xtensor<double, 2> dV_nuc; ///< dV_nuc/dR [n_atoms, 3] [Hartree/Bohr].
     int n_atoms = 0;               ///< Number of atoms.
     int n_basis = 0;               ///< Number of basis functions.
@@ -49,7 +46,7 @@ struct IntegralDerivPack {
     ///
     /// The returned dS / dT / dV tensors have the same n_basis dimension as
     /// `pack.S`, so gradient contractions align regardless of basis.
-    /// CoreDerivatives shares the Cartesian recurrence for overlap, kinetic
+    /// `core_derivative_pair` shares the Cartesian recurrence for overlap, kinetic
     /// and attraction derivatives for all orbital shells through kMaxL.
     ///
     /// For a spherical-convention pack (`pack.spherical()`, def2 family) the
@@ -69,12 +66,11 @@ struct IntegralDerivPack {
 /// in memory. The contraction is performed on the fly using the same analytic
 /// primitive derivative formulas as IntegralDerivPack's constructor.
 ///
-/// Works for any basis: the libcint engine handles STO-3G (when compiled in)
-/// and the native Rys-quadrature block-derivative engine handles all l ≤ kMaxL.
-/// For a spherical-convention pack the density is back-transformed to Cartesian
-/// (`P^cart = c2s · P^sph · c2sᵀ`, reusing `integrals.c2s`) before the Cartesian
-/// on-the-fly contraction — the density dual of the operator sandwich, so no
-/// dERI tensor is ever materialized.
+/// Works for any basis: the Rys-quadrature block-derivative engine handles all
+/// l ≤ kMaxL. For a spherical-convention pack the density is back-transformed
+/// to Cartesian (`P^cart = c2s · P^sph · c2sᵀ`, reusing `integrals.c2s`) before
+/// the Cartesian on-the-fly contraction — the density dual of the operator
+/// sandwich, so no dERI tensor is ever materialized.
 ///
 /// Both engines assemble the Coulomb (J) channel always and the exchange (K)
 /// channel scaled by the exact-exchange fraction `alpha_hf`: `1.0` for pure
@@ -94,15 +90,13 @@ struct IntegralDerivPack {
 /// @param method         HF or KS mean field (selects the exchange fraction).
 /// @param spin           Restricted or unrestricted spin treatment.
 /// @param xc_type        XC functional (KS hybrid exact-exchange fraction).
-void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
-                                      const internal::IntegralView& integrals,
-                                      const xt::xtensor<double, 2>& P_total,
-                                      const SlaterDeterminant& det,
-                                      MeanFieldType method, SpinType spin,
-                                      xc::XCType xc_type);
+void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
+                                      const xt::xtensor<double, 2>& P_total, const SlaterDeterminant& det,
+                                      MeanFieldType method, SpinType spin, xc::XCType xc_type);
 
-namespace internal {
-struct CisDerivative;
+namespace internal
+{
+struct ResponseDerivative;
 }
 
 /// @brief Same contraction from explicit spin densities (no determinant).
@@ -121,16 +115,14 @@ struct CisDerivative;
 /// @param method    HF or KS mean field (selects the exchange fraction).
 /// @param spin      Restricted or unrestricted spin treatment.
 /// @param xc_type   XC functional (KS hybrid exact-exchange fraction).
-/// @param cis Optional extra densities for the restricted singlet CIS gradient.
+/// @param response Optional extra densities for a response gradient.
 /// @throws std::invalid_argument when `spin == SpinType::Generalized`.
-void accumulate_two_electron_gradient(
-    xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
-    const xt::xtensor<double, 2>& P_total,
-    const xt::xtensor<double, 2>& P_alpha, const xt::xtensor<double, 2>& P_beta,
-    MeanFieldType method, SpinType spin, xc::XCType xc_type,
-    const internal::CisDerivative* cis = nullptr);
+void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
+                                      const xt::xtensor<double, 2>& P_total, const xt::xtensor<double, 2>& P_alpha,
+                                      const xt::xtensor<double, 2>& P_beta, MeanFieldType method, SpinType spin,
+                                      xc::XCType xc_type, const internal::ResponseDerivative* response = nullptr);
 
-// ── Second derivatives (hf-capability-gaps-13-cphf) ──────────────────
+// ── Second derivatives ──────────────────
 
 /// @brief Second derivatives of the one-electron integrals and the nuclear
 ///        repulsion w.r.t. nuclear positions.
@@ -146,7 +138,8 @@ void accumulate_two_electron_gradient(
 ///
 /// All values in atomic units: d2S in 1/Bohr², d2T/d2V/d2V_nuc in
 /// Hartree/Bohr².
-struct IntegralSecondDerivPack {
+struct IntegralSecondDerivPack
+{
     /// d²S/dR_{A,i}dR_{B,j} [n_atoms, 3, n_atoms, 3, n_basis, n_basis]
     /// [1/Bohr²].
     xt::xtensor<double, 6> d2S;
@@ -165,8 +158,7 @@ struct IntegralSecondDerivPack {
     /// @brief Compute all one-electron second-derivative integrals from the
     ///        shells already resolved inside `pack`.
     /// @param pack Integral pack (atoms in Bohr + resolved Cartesian shells).
-    /// @throws std::runtime_error on a spherical-convention pack (the
-    ///         derivative c2s sandwich is a follow-up link — no fallback).
+    /// @throws std::runtime_error on a spherical-convention pack.
     explicit IntegralSecondDerivPack(const internal::IntegralView& pack);
 };
 
@@ -186,9 +178,8 @@ struct IntegralSecondDerivPack {
 /// @param alpha_hf    Exact-exchange fraction in [0, 1]: 1 for pure HF,
 ///                    0 for pure semi-local KS, xc::hybrid_exchange_fraction(xc)
 ///                    for global hybrids. Scales the −½K channel only.
-void accumulate_two_electron_fock_derivative(
-    xt::xtensor<double, 4>& dF, const internal::IntegralView& integrals,
-    const xt::xtensor<double, 2>& P_total, double alpha_hf = 1.0);
+void accumulate_two_electron_fock_derivative(xt::xtensor<double, 4>& dF, const internal::IntegralView& integrals,
+                                             const xt::xtensor<double, 2>& P_total, double alpha_hf = 1.0);
 
 /// @brief Unrestricted skeleton Fock derivatives into separate α/β
 ///        accumulators: F^{α(x)} += J^{(x)}[P] − K^{(x)}[P^α] and
@@ -203,10 +194,9 @@ void accumulate_two_electron_fock_derivative(
 /// @param integrals   Integral pack for the current geometry.
 /// @param Pa          α density (factor-1, dimensionless).
 /// @param Pb          β density (factor-1, dimensionless).
-void accumulate_two_electron_fock_derivative_uhf(
-    xt::xtensor<double, 4>& dFa, xt::xtensor<double, 4>& dFb,
-    const internal::IntegralView& integrals, const xt::xtensor<double, 2>& Pa,
-    const xt::xtensor<double, 2>& Pb);
+void accumulate_two_electron_fock_derivative_uhf(xt::xtensor<double, 4>& dFa, xt::xtensor<double, 4>& dFb,
+                                                 const internal::IntegralView& integrals,
+                                                 const xt::xtensor<double, 2>& Pa, const xt::xtensor<double, 2>& Pb);
 
 /// @brief Accumulate the skeleton two-electron second-derivative energy
 ///        contraction  ½ Σ_{μνλσ} P_{μν} P_{λσ} [(μν|λσ)^{xy}
@@ -226,10 +216,8 @@ void accumulate_two_electron_fock_derivative_uhf(
 /// @param alpha_hf    Exact-exchange fraction in [0, 1] (see
 ///                    `accumulate_two_electron_fock_derivative`); scales the
 ///                    exchange second-derivative channel only.
-void accumulate_two_electron_hessian(xt::xtensor<double, 2>& hess,
-                                     const internal::IntegralView& integrals,
-                                     const xt::xtensor<double, 2>& P_total,
-                                     double alpha_hf = 1.0);
+void accumulate_two_electron_hessian(xt::xtensor<double, 2>& hess, const internal::IntegralView& integrals,
+                                     const xt::xtensor<double, 2>& P_total, double alpha_hf = 1.0);
 
 /// @brief Unrestricted skeleton two-electron second-derivative energy
 ///        contraction into `hess`:
@@ -242,19 +230,17 @@ void accumulate_two_electron_hessian(xt::xtensor<double, 2>& hess,
 /// @param integrals   Integral pack for the current geometry.
 /// @param Pa          α density (factor-1, dimensionless).
 /// @param Pb          β density (factor-1, dimensionless).
-void accumulate_two_electron_hessian_uhf(
-    xt::xtensor<double, 2>& hess, const internal::IntegralView& integrals,
-    const xt::xtensor<double, 2>& Pa, const xt::xtensor<double, 2>& Pb);
+void accumulate_two_electron_hessian_uhf(xt::xtensor<double, 2>& hess, const internal::IntegralView& integrals,
+                                         const xt::xtensor<double, 2>& Pa, const xt::xtensor<double, 2>& Pb);
 
 /// @brief Nuclear derivative of the spin-free pVp matrix
 ///        W_μν = ⟨∇μ|V|∇ν⟩ [Hartree/Bohr²].
 ///
 /// Layout matches `IntegralDerivPack::dV`: [n_atoms, 3, n_basis, n_basis]
 /// in the working AO basis. A spherical pack is sandwiched with the stored
-/// `c2s`, the same transform the undifferentiated W received. This is the
-/// symmetrized `w1cc` block of `pyscf.x2c.sfx2c1e_grad._gen_h1_s1`
-/// (`int1e_ippnucp` bra derivative plus the per-nucleus `int1e_ipprinvp`
-/// operator derivative).
+/// `c2s`, the same transform the undifferentiated W received. The block is
+/// symmetrized: the bra derivative of p·Vp plus the derivative of the operator
+/// for each nucleus.
 ///
 /// @param pack Integral pack (atoms in Bohr + resolved shells). `W` itself
 ///             is not read — the derivative is rebuilt from the shells.
@@ -273,10 +259,8 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& pack);
 /// @param B Center B [Bohr].
 /// @param C Nuclear / charge position [Bohr].
 /// @param[out] dV_dA dV/dA [3] (bare integral; no −Z).
-void nuclear_deriv_prim_center_general(const int a_ang[3], const int b_ang[3],
-                                       double alpha_a, const double A[3],
-                                       double alpha_b, const double B[3],
-                                       const double C[3], double dV_dA[3]);
+void nuclear_deriv_prim_center_general(const int a_ang[3], const int b_ang[3], double alpha_a, const double A[3],
+                                       double alpha_b, const double B[3], const double C[3], double dV_dA[3]);
 
 /// @brief d/dC of primitive nuclear attraction via translational invariance.
 /// @param a_ang Cartesian angular momenta on A [3].
@@ -287,11 +271,7 @@ void nuclear_deriv_prim_center_general(const int a_ang[3], const int b_ang[3],
 /// @param B Center B [Bohr].
 /// @param C Nuclear / charge position [Bohr].
 /// @param[out] dV_dC dV/dC [3] (bare integral; no −Z).
-void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3],
-                                    double alpha_a, const double A[3],
-                                    double alpha_b, const double B[3],
-                                    const double C[3], double dV_dC[3]);
+void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3], double alpha_a, const double A[3],
+                                    double alpha_b, const double B[3], const double C[3], double dV_dC[3]);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

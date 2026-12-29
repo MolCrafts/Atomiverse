@@ -18,9 +18,11 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-cpu::Frame two_ions() {
+cpu::Frame two_ions()
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 1.0;
     f.span(kAtom_y)[0] = 0.0;
@@ -43,7 +45,8 @@ cpu::Frame two_ions() {
 
 } // namespace
 
-TEST(FixOscillatingEfield, FieldZFollowsCosineSchedule) {
+TEST(FixOscillatingEfield, FieldZFollowsCosineSchedule)
+{
     // T = 1000 fs, dt = 1 fs → period in steps = 1000
     cpu::md::FixOscillatingEfield osc(/*Ex0=*/0.0, /*Ey0=*/0.0, /*Ez0=*/0.2,
                                       /*period=*/1000.0, /*dt=*/1.0);
@@ -52,11 +55,31 @@ TEST(FixOscillatingEfield, FieldZFollowsCosineSchedule) {
     EXPECT_NEAR(osc.field_z(500), -0.2, 1e-15); // T/2
     EXPECT_NEAR(osc.field_z(750), 0.0, 1e-12);  // 3T/4
     EXPECT_NEAR(osc.field_z(1000), 0.2, 1e-15); // T
-    EXPECT_NEAR(osc.field_z(125), 0.2 * std::cos(2.0 * M_PI * 125.0 / 1000.0),
-                1e-15);
+    EXPECT_NEAR(osc.field_z(125), 0.2 * std::cos(2.0 * M_PI * 125.0 / 1000.0), 1e-15);
 }
 
-TEST(FixOscillatingEfield, LaunchAppliesForceAndEnergyOfStepField) {
+TEST(FixOscillatingEfield, FieldQueriesProjectFixedStepsWhileLastFieldUsesElapsedTime)
+{
+    auto f = two_ions();
+    cpu::Context ctx;
+    cpu::md::FixOscillatingEfield osc(1., -2., 3., 2., 0.5);
+    osc.launch({ctx, f, slot_of(md::Phase::post_force), 0});
+    ctx.md.clock = {1, 0.5};
+    osc.set_timestep(0.4);
+    // The applied field at T/4 stays zero. Fixed-step projections use the new interval.
+    EXPECT_NEAR(osc.last_Ex(), 0., 1e-15);
+    EXPECT_NEAR(osc.last_Ey(), 0., 1e-15);
+    EXPECT_NEAR(osc.last_Ez(), 0., 1e-15);
+    const double projected = std::cos(0.4 * M_PI);
+    EXPECT_NEAR(osc.field_x(1), projected, 1e-15);
+    EXPECT_NEAR(osc.field_y(1), -2 * projected, 1e-15);
+    EXPECT_NEAR(osc.field_z(1), 3 * projected, 1e-15);
+    osc.launch({ctx, f, slot_of(md::Phase::post_force), 1});
+    EXPECT_NEAR(osc.last_Ex(), std::cos(0.9 * M_PI), 1e-15);
+}
+
+TEST(FixOscillatingEfield, LaunchAppliesForceAndEnergyOfStepField)
+{
     auto f = two_ions();
     // Place charges on z so U is non-trivial with Ez only.
     f.span(kAtom_z)[0] = 2.0;
@@ -65,8 +88,7 @@ TEST(FixOscillatingEfield, LaunchAppliesForceAndEnergyOfStepField) {
     const double period = 1000.0;
     const double dt = 1.0;
     const int step = 125;
-    const double Ez =
-        Ez0 * std::cos(2.0 * M_PI * static_cast<double>(step) * dt / period);
+    const double Ez = Ez0 * std::cos(2.0 * M_PI * static_cast<double>(step) * dt / period);
 
     cpu::Context ctx;
     cpu::md::FixOscillatingEfield osc(0.0, 0.0, Ez0, period, dt);
@@ -81,7 +103,8 @@ TEST(FixOscillatingEfield, LaunchAppliesForceAndEnergyOfStepField) {
     EXPECT_NEAR(osc.last_energy(), 2.0 * Ez, 1e-15);
 }
 
-TEST(FixOscillatingEfield, FieldZAppliesPhaseShift) {
+TEST(FixOscillatingEfield, FieldZAppliesPhaseShift)
+{
     cpu::md::FixOscillatingEfield osc(0.0, 0.0, 1.0, 1000.0, 1.0,
                                       /*phase=*/M_PI / 2.0);
     // cos(0 + π/2) = 0 at step 0
@@ -90,8 +113,8 @@ TEST(FixOscillatingEfield, FieldZAppliesPhaseShift) {
     EXPECT_NEAR(osc.field_z(250), -1.0, 1e-12);
 }
 
-TEST(FixOscillatingEfield,
-     LaunchPreparesRealUnitAmplitudeButExposesInputField) {
+TEST(FixOscillatingEfield, LaunchPreparesRealUnitAmplitudeButExposesInputField)
+{
     auto f = two_ions();
     cpu::Context ctx;
     ctx.units = units::from_style("real");
@@ -101,25 +124,25 @@ TEST(FixOscillatingEfield,
     EXPECT_DOUBLE_EQ(osc.last_Ex(), .03);
     EXPECT_NEAR(f.span(kAtom_fx)[0], .6918164349185708, 1e-14);
     EXPECT_NEAR(osc.last_energy(), 1.3836328698371416, 1e-14);
-    osc.Ex0 = .06;
+    osc.set_field(.06, 0., 0.);
     osc.launch({ctx, f, 0, 50});
     EXPECT_NEAR(osc.last_Ex(), -.06, 1e-14);
     EXPECT_NEAR(osc.last_energy(), -2.767265739674283, 1e-13);
 }
 
-TEST(FixOscillatingEfield, SetTimestepReplacesConstructorTimestep) {
+TEST(FixOscillatingEfield, SetTimestepReplacesConstructorTimestep)
+{
     atv_test::dynamics::expect_consumer_uses_published_timestep(
-        [](double dt) {
-            return cpu::md::FixOscillatingEfield(1, 2, 3, 10, dt);
-        },
-        md::Phase::post_force);
+        [](double dt) { return cpu::md::FixOscillatingEfield(1, 2, 3, 10, dt); }, md::Phase::post_force);
 }
 
-TEST(FixOscillatingEfield, LaunchAdvancesOnlyAfterDrift) {
+TEST(FixOscillatingEfield, LaunchAdvancesOnlyAfterDrift)
+{
     auto f = two_ions();
     cpu::Context ctx;
     cpu::md::FixOscillatingEfield osc(1., -2., 3., 4., 1., M_PI / 6);
-    for (auto phase : {md::Phase::force, md::Phase::post_force}) {
+    for (auto phase : {md::Phase::force, md::Phase::post_force})
+    {
         ctx.exec.initializing_forces = true;
         osc.launch({ctx, f, slot_of(phase), 0});
         EXPECT_NEAR(osc.last_Ex(), std::sqrt(3.) / 2, 1e-15);
@@ -131,7 +154,8 @@ TEST(FixOscillatingEfield, LaunchAdvancesOnlyAfterDrift) {
     }
 }
 
-TEST(FixOscillatingEfield, LaunchUnwrapsSignedImagesWithoutWritingForces) {
+TEST(FixOscillatingEfield, LaunchUnwrapsSignedImagesWithoutWritingForces)
+{
     auto f = two_ions();
     f.span(kAtom_image)(0, 0) = -1;
     f.span(kAtom_image)(1, 1) = 2;
@@ -141,33 +165,32 @@ TEST(FixOscillatingEfield, LaunchUnwrapsSignedImagesWithoutWritingForces) {
     osc.launch({ctx, f, 0, 0, false});
     EXPECT_DOUBLE_EQ(osc.last_energy(), 22. - 80. - 60.);
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < 2; ++i)
             EXPECT_DOUBLE_EQ(f.span(key)[i], 0.);
+    }
 }
 
-TEST(FixOscillatingEfield, LaunchRejectsInvalidSchedule) {
-    auto f = two_ions();
-    cpu::Context ctx;
+TEST(FixOscillatingEfield, SettersRejectInvalidSchedule)
+{
     cpu::md::FixOscillatingEfield osc(1., 2., 3., 4., 1.);
-    for (auto* param :
-         {&osc.Ex0, &osc.Ey0, &osc.Ez0, &osc.period, &osc.dt, &osc.phase}) {
-        const double saved = *param;
-        for (double value : {std::numeric_limits<double>::infinity(),
-                             std::numeric_limits<double>::quiet_NaN()}) {
-            *param = value;
-            EXPECT_THROW(osc.launch({ctx, f, 0, 0}), std::invalid_argument);
-        }
-        *param = saved;
+    for (double bad : {std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+    {
+        EXPECT_THROW(osc.set_field(bad, 0., 0.), std::invalid_argument);
+        EXPECT_THROW(osc.set_field(0., bad, 0.), std::invalid_argument);
+        EXPECT_THROW(osc.set_field(0., 0., bad), std::invalid_argument);
+        EXPECT_THROW(osc.set_waveform(bad, 0.), std::invalid_argument);
+        EXPECT_THROW(osc.set_waveform(4., bad), std::invalid_argument);
+        EXPECT_THROW(osc.set_timestep(bad), std::invalid_argument);
+        EXPECT_THROW(cpu::md::FixOscillatingEfield(1., 2., 3., bad, 1.), std::invalid_argument);
     }
-    for (auto* param : {&osc.period, &osc.dt}) {
-        const double saved = *param;
-        *param = 0.;
-        EXPECT_THROW(osc.launch({ctx, f, 0, 0}), std::invalid_argument);
-        *param = saved;
-    }
+    EXPECT_THROW(osc.set_waveform(0., 0.), std::invalid_argument);
+    EXPECT_THROW(osc.set_timestep(0.), std::invalid_argument);
+    EXPECT_EQ(osc.period(), 4.);
 }
 
-TEST(FixOscillatingEfield, LaunchRejectsTiltedCell) {
+TEST(FixOscillatingEfield, LaunchRejectsTiltedCell)
+{
     auto f = two_ions();
     auto cell = f.box.cell();
     cell(0, 1) = 1.;
@@ -177,9 +200,10 @@ TEST(FixOscillatingEfield, LaunchRejectsTiltedCell) {
     EXPECT_THROW(osc.launch({ctx, f, 0, 0}), std::runtime_error);
 }
 
-TEST(FixOscillatingEfield, ForceRevisionTracksAmplitudeAndClockEdits) {
+TEST(FixOscillatingEfield, ForceRevisionTracksAmplitudeAndClockEdits)
+{
     cpu::md::FixOscillatingEfield osc(1., 2., 3., 4., 1., .37);
-    atv_test::check_force_revision(osc, osc.Ex0, osc.Ey0, osc.Ez0);
+    atv_test::check_force_revision(osc, {1, 2, 3}, [](auto& f, double x, double y, double z) { f.set_field(x, y, z); });
     auto previous = osc.force_revision();
     auto check = [&] {
         const auto current = osc.force_revision();
@@ -187,22 +211,13 @@ TEST(FixOscillatingEfield, ForceRevisionTracksAmplitudeAndClockEdits) {
         EXPECT_EQ(current, osc.force_revision());
         previous = current;
     };
-    osc.period *= 2;
+    osc.set_waveform(8., .37);
     check();
-    osc.phase *= -1;
+    osc.set_waveform(8., -.37);
     check();
     osc.set_timestep(.5);
     check();
-    osc.Ex0 = 1.;
-    osc.period = 4.;
+    osc.set_field(1., 2., 3.);
+    osc.set_waveform(4., -.37);
     check();
-}
-
-TEST(FixOscillatingEfield, ForceRevisionRejectsInvalidEditBeforeSetup) {
-    cpu::md::FixOscillatingEfield osc(1., 2., 3., 4., 1.);
-    const auto current = osc.force_revision();
-    osc.period = 0.;
-    EXPECT_THROW(osc.force_revision(), std::invalid_argument);
-    osc.period = 4.;
-    EXPECT_EQ(current, osc.force_revision());
 }

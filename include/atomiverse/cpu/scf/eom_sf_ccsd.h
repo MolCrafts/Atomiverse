@@ -3,19 +3,19 @@
 ///
 /// User path: `CCSD<UHF>{uhf}.eom_sf_ccsd(frame, n_states, guess)` — drives high-spin UHF,
 /// unrestricted spin-orbital CCSD (UCCSD), then EOM spin-flip on the
-/// similarity-transformed Hamiltonian (Krylov / Krylov & Sherrill SF-EOM-CC;
-/// PySCF `cc.UCCSD(...).eomsf_ccsd()`). Targets ΔMs = −1 (or +1) from a
-/// high-spin reference (e.g. O₂ triplet → Ms = 0 singlets/triplets).
+/// similarity-transformed Hamiltonian (Krylov / Krylov & Sherrill SF-EOM-CC).
+/// Targets ΔMs = −1 (or +1) from a high-spin reference (e.g. O₂ triplet → Ms =
+/// 0 singlets/triplets).
 #pragma once
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
 /// @brief Spin-flip EOM-CCSD excitation energies on a UHF → UCCSD reference.
-struct EOMSFCCSDResult {
+struct EOMSFCCSDResult
+{
     /// @brief SF excitation energies ω [eV], ascending (dense non-symmetric
     ///        eigen-solve of the spin-orbital EOM Jacobian, SF-selected).
     std::vector<double> energy_ev;
@@ -30,6 +30,4 @@ struct EOMSFCCSDResult {
     bool converged = false;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

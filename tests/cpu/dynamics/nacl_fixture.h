@@ -12,7 +12,8 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/pair_born.h"
 
-namespace nacl_fixture {
+namespace nacl_fixture
+{
 
 inline constexpr int kNa = 0; ///< type of Na⁺
 inline constexpr int kCl = 1; ///< type of Cl⁻
@@ -32,7 +33,8 @@ inline constexpr double kMassCl = 35.453;    ///< [g/mol]
 /// 0.8, 13.9, 233 × 1e-76 erg cm⁸ (Na–Na, Na–Cl, Cl–Cl). In eV and Å
 /// (1 eV = 1.602176634e-12 erg, 1 cm = 1e8 Å) every coefficient is its cgs
 /// mantissa / 1.602176634.
-inline std::vector<ATV::cpu::BornTypeCoeff> tosi_fumi() {
+inline std::vector<ATV::cpu::BornTypeCoeff> tosi_fumi()
+{
     constexpr double rho = 0.317; // [Å]
     return {
         {kNa, kNa, 0.2637038, rho, 2.340, 1.0485735, -0.4993207},
@@ -52,8 +54,8 @@ inline std::vector<ATV::cpu::BornTypeCoeff> tosi_fumi() {
 /// those one seed was one melt under libc++ (macOS) and another under
 /// libstdc++ (Linux), and a bound measured on one platform was never checked
 /// on the other's configuration.
-inline ATV::cpu::Frame nacl(double temperature, unsigned seed,
-                            double jitter = 0.25, int side = kSide) {
+inline ATV::cpu::Frame nacl(double temperature, unsigned seed, double jitter = 0.25, int side = kSide)
+{
     using namespace ATV;
     cpu::md::internal::GaussStream rng{seed};
     const auto shift = [&] { return jitter * (2.0 * rng.next_u01() - 1.0); };
@@ -62,16 +64,21 @@ inline ATV::cpu::Frame nacl(double temperature, unsigned seed,
     const int n = side * side * side;
     cpu::Frame f(n);
     int idx = 0;
-    double px = 0, py = 0, pz = 0, mass_sum = 0;
+    double px = 0;
+    double py = 0;
+    double pz = 0;
+    double mass_sum = 0;
     for (int i = 0; i < side; ++i)
+    {
         for (int j = 0; j < side; ++j)
-            for (int k = 0; k < side; ++k, ++idx) {
+        {
+            for (int k = 0; k < side; ++k, ++idx)
+            {
                 const int row = n - 1 - idx;
                 const bool na = (i + j + k) % 2 == 0;
                 const double m = na ? kMassNa : kMassCl;
                 const double sd =
-                    std::sqrt(metal.boltzmann_constant() * temperature
-                              / (m * metal.kinetic_energy.scale()));
+                    std::sqrt(metal.boltzmann_constant() * temperature / (m * metal.kinetic_energy.scale()));
                 f.span(kAtom_x)[row] = i * kSpacing + shift();
                 f.span(kAtom_y)[row] = j * kSpacing + shift();
                 f.span(kAtom_z)[row] = k * kSpacing + shift();
@@ -87,7 +94,10 @@ inline ATV::cpu::Frame nacl(double temperature, unsigned seed,
                 pz += m * f.span(kAtom_vz)[row];
                 mass_sum += m;
             }
-    for (int i = 0; i < n; ++i) {
+        }
+    }
+    for (int i = 0; i < n; ++i)
+    {
         f.span(kAtom_vx)[i] -= px / mass_sum;
         f.span(kAtom_vy)[i] -= py / mass_sum;
         f.span(kAtom_vz)[i] -= pz / mass_sum;

@@ -7,13 +7,15 @@
 
 #include "atomiverse/cpu/scf/cart.h"
 
-TEST(Cart, NCartOfCountsDAndFComponents) {
+TEST(Cart, NCartOfCountsDAndFComponents)
+{
     EXPECT_EQ(ATV::cpu::scf::n_cart_of(2), 6);
     EXPECT_EQ(ATV::cpu::scf::n_cart_of(3), 10);
 }
 
 // Device cart_ang_device(L) must follow fill_cart_comps.
-TEST(Cart, FillCartCompsEnumeratesDAndFInLibcintOrder) {
+TEST(Cart, FillCartCompsEnumeratesDAndFInLibcintOrder)
+{
     int d[6][3];
     ATV::cpu::scf::fill_cart_comps(2, d);
     EXPECT_EQ(d[0][0], 2);

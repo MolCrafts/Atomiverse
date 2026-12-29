@@ -3,7 +3,7 @@
 ///        spreading (no Frame / Component / MPI / FFT engine).
 ///
 /// Smooth PME of Essmann et al., *J. Chem. Phys.* **103**, 8577 (1995).
-/// DOI: 10.1063/1.470117 — cardinal B-spline weights (`fill_bspline` appendix),
+/// DOI: 10.1063/1.470117 — cardinal B-spline weights (appendix),
 /// Euler spline moduli, FFT-friendly grid sizing, and Q-grid charge spreading.
 /// Units: positions [Å], charges [e], fractional coords dimensionless.
 #pragma once
@@ -12,6 +12,7 @@
 #include <omp.h>
 #endif
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <vector>
@@ -20,32 +21,31 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/units.h"
 
-namespace ATV {
-namespace longrange {
+namespace ATV::longrange
+{
 
 /// @brief Cardinal B-spline weights and derivatives on the n-point stencil.
 ///
 /// For fractional offset @p frac ∈ [0, 1), fills @p theta[k] = M_n(frac+k) and
-/// @p dtheta[k] = dM_n/d(frac) at frac+k, k = 0..n−1. Canonical Essmann/Amber
-/// `fill_bspline` (J. Chem. Phys. 103, 8577 (1995), appendix).
+/// @p dtheta[k] = dM_n/d(frac) at frac+k, k = 0..n−1 (J. Chem. Phys. 103, 8577 (1995), appendix).
 ///
 /// @param frac   Fractional offset in [0, 1).
 /// @param n      B-spline order, ≥ 3 (the recursion seeds order 2 and
 ///               raises it at least once).
 /// @param[out] theta  Length @p n.
 /// @param[out] dtheta Length @p n.
-inline void bspline(double frac, int n, double* theta, double* dtheta) {
+inline void bspline(double frac, int n, double* theta, double* dtheta)
+{
     theta[n - 1] = 0.0;
     theta[1] = frac;
     theta[0] = 1.0 - frac;
     // Standard B-spline up-recursion to order n-1.
-    for (int k = 3; k < n; ++k) {
+    for (int k = 3; k < n; ++k)
+    {
         const double div = 1.0 / (k - 1);
         theta[k - 1] = div * frac * theta[k - 2];
         for (int j = 1; j < k - 1; ++j)
-            theta[k - 1 - j] = div
-                               * ((frac + j) * theta[k - 2 - j]
-                                  + (k - j - frac) * theta[k - 1 - j]);
+            theta[k - 1 - j] = div * ((frac + j) * theta[k - 2 - j] + (k - j - frac) * theta[k - 1 - j]);
         theta[0] = div * (1.0 - frac) * theta[0];
     }
     // Derivative taken from the order n-1 values.
@@ -56,9 +56,7 @@ inline void bspline(double frac, int n, double* theta, double* dtheta) {
     const double div = 1.0 / (n - 1);
     theta[n - 1] = div * frac * theta[n - 2];
     for (int j = 1; j < n - 1; ++j)
-        theta[n - 1 - j] = div
-                           * ((frac + j) * theta[n - 2 - j]
-                              + (n - j - frac) * theta[n - 1 - j]);
+        theta[n - 1 - j] = div * ((frac + j) * theta[n - 2 - j] + (n - j - frac) * theta[n - 1 - j]);
     theta[0] = div * (1.0 - frac) * theta[0];
 }
 
@@ -69,17 +67,21 @@ inline void bspline(double frac, int n, double* theta, double* dtheta) {
 /// @param K Grid dimension (points along one axis).
 /// @param n B-spline order.
 /// @return Length-@p K moduli (dimensionless).
-inline std::vector<double> spline_moduli(int K, int n) {
+inline std::vector<double> spline_moduli(int K, int n)
+{
     // Spline values at integers: data[k] = M_n(k), k=0..n-1 (frac=0).
-    std::vector<double> data(static_cast<std::size_t>(n), 0.0),
-        ddummy(static_cast<std::size_t>(n), 0.0);
+    std::vector<double> data(static_cast<std::size_t>(n), 0.0);
+    std::vector<double> ddummy(static_cast<std::size_t>(n), 0.0);
     bspline(0.0, n, data.data(), ddummy.data());
     // fill_bspline(0) returns [M_n(1), M_n(2), …, M_n(n-1), 0], so the spline
     // value M_n(k+1) used in the Euler modulus is data[k].
     std::vector<double> mod(static_cast<std::size_t>(K), 0.0);
-    for (int i = 0; i < K; ++i) {
-        double sr = 0, si = 0;
-        for (int k = 0; k < n - 1; ++k) {
+    for (int i = 0; i < K; ++i)
+    {
+        double sr = 0;
+        double si = 0;
+        for (int k = 0; k < n - 1; ++k)
+        {
             const double arg = 2.0 * ATV::units::pi * i * k / K;
             sr += data[static_cast<std::size_t>(k)] * std::cos(arg);
             si += data[static_cast<std::size_t>(k)] * std::sin(arg);
@@ -88,8 +90,10 @@ inline std::vector<double> spline_moduli(int K, int n) {
         mod[static_cast<std::size_t>(i)] = denom > 1e-12 ? 1.0 / denom : 0.0;
     }
     // Fix exact zeros (even orders at i=K/2) by neighbour averaging.
-    for (int i = 0; i < K; ++i) {
-        if (mod[static_cast<std::size_t>(i)] == 0.0) {
+    for (int i = 0; i < K; ++i)
+    {
+        if (mod[static_cast<std::size_t>(i)] == 0.0)
+        {
             const double lo = mod[static_cast<std::size_t>((i - 1 + K) % K)];
             const double hi = mod[static_cast<std::size_t>((i + 1) % K)];
             mod[static_cast<std::size_t>(i)] = 0.5 * (lo + hi);
@@ -101,15 +105,17 @@ inline std::vector<double> spline_moduli(int K, int n) {
 /// @brief Smallest m ≥ max(n, 4) that factorises into {2, 3, 5, 7}.
 /// @param n Requested grid size (points).
 /// @return FFT-friendly size ≥ 4.
-inline int good_fft_size(int n) {
+inline int good_fft_size(int n)
+{
     auto ok = [](int m) {
         for (int p : {2, 3, 5, 7})
+        {
             while (m % p == 0)
                 m /= p;
+        }
         return m == 1;
     };
-    if (n < 4)
-        n = 4;
+    n = std::max(n, 4);
     while (!ok(n))
         ++n;
     return n;
@@ -127,24 +133,24 @@ inline int good_fft_size(int n) {
 /// @param[out] theta  Length 3·order·n_atoms; θ for atom i, dim d at
 ///                    &theta[(3·i+d)·order].
 /// @param[out] dtheta Same layout as @p theta (dM/d frac).
-inline void pme_fill_atom_splines(const StorageReal* x, const StorageReal* y,
-                                  const StorageReal* z, int n_atoms,
-                                  const Mat3& inv_cell, const int K[3],
-                                  int order, int* base, double* theta,
-                                  double* dtheta) {
+inline void pme_fill_atom_splines(const StorageReal* x, const StorageReal* y, const StorageReal* z, int n_atoms,
+                                  const Mat3& inv_cell, const int K[3], int order, int* base, double* theta,
+                                  double* dtheta)
+{
     const int n = order;
 #pragma omp parallel for schedule(static)
-    for (int i = 0; i < n_atoms; ++i) {
+    for (int i = 0; i < n_atoms; ++i)
+    {
         double s[3];
         for (int d = 0; d < 3; ++d)
-            s[d] = inv_cell(d, 0) * x[i] + inv_cell(d, 1) * y[i]
-                   + inv_cell(d, 2) * z[i];
-        for (int d = 0; d < 3; ++d) {
+            s[d] = inv_cell(d, 0) * x[i] + inv_cell(d, 1) * y[i] + inv_cell(d, 2) * z[i];
+        for (int d = 0; d < 3; ++d)
+        {
             double u = s[d] * K[d];
             u -= std::floor(u / K[d]) * K[d]; // wrap into [0,K)
             const int u0 = static_cast<int>(std::floor(u));
             const double frac = u - u0;
-            bspline(frac, n, &theta[(3 * i + d) * n], &dtheta[(3 * i + d) * n]);
+            bspline(frac, n, &theta[(3 * std::ptrdiff_t{i} + d) * n], &dtheta[(3 * std::ptrdiff_t{i} + d) * n]);
             base[3 * i + d] = u0;
         }
     }
@@ -154,7 +160,8 @@ inline void pme_fill_atom_splines(const StorageReal* x, const StorageReal* y,
 /// @param g Candidate grid index, at most one period outside [0, K).
 /// @param K Grid extent along this axis.
 /// @return The index folded into [0, K).
-inline int pme_wrap(int g, int K) {
+inline int pme_wrap(int g, int K)
+{
     // base ∈ [0,K), offset ∈ [-(n-1), n-1] → at most one wrap either side
     // for typical order ≤ 8; fall back to while for safety.
     if (g >= K)
@@ -180,11 +187,12 @@ inline int pme_wrap(int g, int K) {
 /// @param base    Per-atom base indices (length 3·n_atoms).
 /// @param theta   Per-atom B-spline weights (length 3·order·n_atoms).
 /// @param[in,out] grid Complex charge grid, length K0·K1·K2.
-inline void pme_spread_charges(const StorageReal* q, int n_atoms, int order,
-                               const int K[3], const int* base,
-                               const double* theta,
-                               std::complex<double>* grid) {
-    const int K0 = K[0], K1 = K[1], K2 = K[2];
+inline void pme_spread_charges(const StorageReal* q, int n_atoms, int order, const int K[3], const int* base,
+                               const double* theta, std::complex<double>* grid)
+{
+    const int K0 = K[0];
+    const int K1 = K[1];
+    const int K2 = K[2];
     const int n = order;
     const int nm1 = n - 1;
     // Threads own disjoint slabs of k0 planes and each walks every atom, so
@@ -192,40 +200,42 @@ inline void pme_spread_charges(const StorageReal* q, int n_atoms, int order,
     // result) without private grids.
 #pragma omp parallel
     {
-        int tid = 0, team = 1;
+        int tid = 0;
+        int team = 1;
 #ifdef _OPENMP
         tid = omp_get_thread_num();
         team = omp_get_num_threads();
 #endif
-        const int lo =
-            static_cast<int>(static_cast<long long>(K0) * tid / team);
-        const int hi =
-            static_cast<int>(static_cast<long long>(K0) * (tid + 1) / team);
-        for (int i = 0; i < n_atoms; ++i) {
+        const int lo = static_cast<int>(static_cast<long long>(K0) * tid / team);
+        const int hi = static_cast<int>(static_cast<long long>(K0) * (tid + 1) / team);
+        for (int i = 0; i < n_atoms; ++i)
+        {
             const double qi = q[i];
             if (qi == 0.0)
                 continue;
-            const double* thx = &theta[(3 * i + 0) * n];
-            const double* thy = &theta[(3 * i + 1) * n];
-            const double* thz = &theta[(3 * i + 2) * n];
+            const double* thx = &theta[(3 * std::ptrdiff_t{i} + 0) * n];
+            const double* thy = &theta[(3 * std::ptrdiff_t{i} + 1) * n];
+            const double* thz = &theta[(3 * std::ptrdiff_t{i} + 2) * n];
             const int b0 = base[3 * i + 0] - nm1;
             const int b1 = base[3 * i + 1] - nm1;
             const int b2 = base[3 * i + 2] - nm1;
             // theta[k] = M_n(frac + n-1-k) pairs with grid point u0 - (n-1) + k.
-            for (int a = 0; a < n; ++a) {
+            for (int a = 0; a < n; ++a)
+            {
                 const int g0 = pme_wrap(b0 + a, K0);
                 if (g0 < lo || g0 >= hi)
                     continue;
                 const double wa = qi * thx[a];
-                for (int b = 0; b < n; ++b) {
+                for (int b = 0; b < n; ++b)
+                {
                     const int g1 = pme_wrap(b1 + b, K1);
                     const double wab = wa * thy[b];
                     const int plane = K2 * (g1 + K1 * g0);
-                    for (int c = 0; c < n; ++c) {
+                    for (int c = 0; c < n; ++c)
+                    {
                         const int g2 = pme_wrap(b2 + c, K2);
                         // Charge is real — write only .real to cut complex ops.
-                        grid[plane + g2].real(grid[plane + g2].real()
-                                              + wab * thz[c]);
+                        grid[plane + g2].real(grid[plane + g2].real() + wab * thz[c]);
                     }
                 }
             }
@@ -233,5 +243,4 @@ inline void pme_spread_charges(const StorageReal* q, int n_atoms, int order,
     } // omp parallel
 }
 
-} // namespace longrange
-} // namespace ATV
+} // namespace ATV::longrange

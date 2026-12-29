@@ -10,7 +10,8 @@
 #include <gtest/gtest.h>
 #include <mpi.h>
 
-TEST(InitVelocity, BuildSetsGlobalComAndTemperatureWithOneAtomPerRank) {
+TEST(InitVelocity, BuildSetsGlobalComAndTemperatureWithOneAtomPerRank)
+{
     int rank, size;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
@@ -35,9 +36,7 @@ TEST(InitVelocity, BuildSetsGlobalComAndTemperatureWithOneAtomPerRank) {
     MPI_Allreduce(local, global, 4, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
     for (int d = 0; d < 3; ++d)
         EXPECT_NEAR(global[d], 0, 1e-12);
-    const double temperature =
-        global[3] * ATV::units::UnitSystem::lj().kinetic_energy.scale()
-        / (context.md.n_dof_global
-           * ATV::units::UnitSystem::lj().boltzmann_constant());
+    const double temperature = global[3] * ATV::units::UnitSystem::lj().kinetic_energy.scale() /
+                               (context.md.n_dof_global * ATV::units::UnitSystem::lj().boltzmann_constant());
     EXPECT_NEAR(temperature, 300, 1e-9);
 }

@@ -2,8 +2,6 @@
 /// @brief internal::DensityFitting — RI-J / RI-JK workspace over the def2
 ///        universal JKFIT auxiliary basis.
 ///
-/// **Internal SCF helper.** Does NOT inherit `cpu::Component`.
-///
 /// Robust Coulomb-metric density fitting (resolution of the identity):
 ///   (μν|λσ) ≈ Σ_PQ (μν|P) [V⁻¹]_PQ (Q|λσ),   V_PQ = (P|Q),
 /// which makes the Coulomb-metric fit error in J second order in the
@@ -17,9 +15,8 @@
 /// `ShellBlockPairList` works in): the constructor builds
 ///   * (μν|P): 3-center Coulomb integrals via `rys_eri_block` with a
 ///     unit zero-exponent s dummy shell on the 4th center (coefficient 1,
-///     unnormalized — a zero-exponent s Gaussian is the constant 1, so
-///     the 4-center kernel collapses to the 3-center integral; the same
-///     trick PySCF/libint use),
+///     unnormalized — a zero-exponent s Gaussian is the constant 1, so the
+///     4-center kernel collapses to the 3-center integral),
 ///   * V_PQ: the 2-center Coulomb metric (dummy shells on both sides),
 ///   * the Cholesky factorization V = L·Lᵀ and its whitening factor
 ///     W = L⁻¹ (W·V·Wᵀ = I, V⁻¹ = Wᵀ·W) — the "V^{-1/2}" of the RI-K
@@ -32,27 +29,30 @@
 /// aux Cartesian overlap exactly like the orbital `internal::IntegralWorkspace::c2s`).
 /// This matters beyond bookkeeping: a Cartesian d/f/g aux shell spans
 /// extra lower-l functions (e.g. the x²+y²+z² combination of a d shell),
-/// so fitting in the raw Cartesian aux span — while still variational —
-/// would NOT reproduce PySCF's def2-universal-jkfit numbers. The orbital
-/// indices μν stay Cartesian; `HamiltonianBuilder` bridges the fitted
-/// J/K back to the working (possibly spherical) AO dimension through its
-/// existing `to_ao` sandwich.
+/// so fitting in the raw Cartesian aux span — while still variational — would
+/// NOT be the def2-universal-jkfit approximation. The orbital indices μν stay
+/// Cartesian; `HamiltonianBuilder` bridges the fitted J/K back to the working
+/// (possibly spherical) AO dimension through its existing `to_ao` sandwich.
 ///
 /// All quantities in atomic units (Bohr, Hartree).
 #pragma once
 
+#include <utility>
 #include <vector>
+
+#include "atomiverse/cpu/scf/internal/basis_workspace.h"
 
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
-class DensityFitting {
+struct IntegralView;
+
+class DensityFitting
+{
   public:
     /// @brief Build the full RI workspace: (μν|P), V_PQ, Cholesky
     ///        whitening factor, and the contracted B tensor.
@@ -67,21 +67,20 @@ class DensityFitting {
     ///        (dimensionless): the Cholesky of V throws when
     ///        min(diag L)² < lindep_threshold · max(diag L)² (pivot² is
     ///        the metric-eigenvalue scale).
-    DensityFitting(const std::vector<native::Shell>& orbital_shells,
-                   const std::vector<native::Atom>& atoms, AuxBasis aux,
-                   double lindep_threshold = 1e-10);
+    DensityFitting(const std::vector<native::Shell>& orbital_shells, const std::vector<native::Atom>& atoms,
+                   AuxBasis aux, double lindep_threshold = 1e-10);
 
     /// @brief Cartesian engine AO dimension of the orbital index.
     /// @return n_ao (dimensionless count).
-    int n_ao() const { return n_ao_; }
+    [[nodiscard]] int n_ao() const { return n_ao_; }
 
     /// @brief Spherical auxiliary dimension (Σ 2l+1 over aux shells).
     /// @return n_aux (dimensionless count).
-    int n_aux() const { return n_aux_; }
+    [[nodiscard]] int n_aux() const { return n_aux_; }
 
     /// @brief The 2-center Coulomb metric V_PQ = (P|Q) in the spherical
     ///        auxiliary basis [Hartree].
-    const RealMatrix& metric() const { return V_; }
+    [[nodiscard]] const RealMatrix& metric() const { return V_; }
 
     /// @brief The W-contracted 3-center tensor B^P_μν, stored
     ///        (n_ao² × n_aux) with the (μ·n_ao + ν) pair index on the
@@ -89,13 +88,13 @@ class DensityFitting {
     ///        auxiliary column is one contiguous n_ao² slice (the M_P
     ///        matrix). Σ_P B_{μν,P} B_{λσ,P} is the fitted (μν|λσ).
     ///        Borrowed by RI-MP2 after SCF convergence.
-    const RealMatrix& b_tensor() const { return B_; }
+    [[nodiscard]] const RealMatrix& b_tensor() const { return B_; }
 
     /// @brief The whitening factor W = L⁻¹ of V = L·Lᵀ: lower-triangular,
     ///        W·V·Wᵀ = I and V⁻¹ = Wᵀ·W [Hartree^-1/2]. This is the
     ///        Cholesky realization of "V^{-1/2}" in the RI-K B route —
     ///        any factor with W·V·Wᵀ = I yields the identical fit.
-    const RealMatrix& v_inv_sqrt() const { return W_; }
+    [[nodiscard]] const RealMatrix& v_inv_sqrt() const { return W_; }
 
     /// @brief Fitted Coulomb matrix J[P] via the γ_P route:
     ///        γ = V⁻¹·((μν|Q)·P), J_μν = Σ_P (μν|P) γ_P — evaluated as
@@ -104,7 +103,7 @@ class DensityFitting {
     ///        space [n_ao × n_ao, dimensionless] (RHF: includes the
     ///        factor 2).
     /// @return Fitted Coulomb matrix [n_ao × n_ao, Hartree].
-    RealMatrix j_fitted(const RealMatrix& P_total) const;
+    [[nodiscard]] RealMatrix j_fitted(const RealMatrix& P_total) const;
 
     /// @brief Fitted exchange matrix via the B half-transform:
     ///        B^P_μi = Σ_ν B^P_μν C_νi, K_μν = Σ_{P,i} B^P_μi B^P_νi.
@@ -114,7 +113,7 @@ class DensityFitting {
     ///         total RHF density factorization (C√occ scaling included)
     ///         this matches `ExactJK`'s normalization
     ///         (F = Hcore + J − 0.5·K for RHF).
-    RealMatrix k_fitted(const RealMatrix& C_occ) const;
+    [[nodiscard]] RealMatrix k_fitted(const RealMatrix& C_occ) const;
 
     /// @brief Fitted exchange for a density without factor form: P is
     ///        eigen-decomposed P = Σ_i λ_i v_i v_iᵀ and K accumulates
@@ -125,19 +124,40 @@ class DensityFitting {
     /// @param P Symmetric density matrix in the Cartesian engine AO
     ///        space [n_ao × n_ao, dimensionless].
     /// @return Fitted exchange K[P] [n_ao × n_ao, Hartree].
-    RealMatrix k_fitted_from_density(const RealMatrix& P) const;
+    [[nodiscard]] RealMatrix k_fitted_from_density(const RealMatrix& P) const;
+
+    /// @brief Fixed-orbital RI-JK energy derivative, including auxiliary response.
+    /// @param ints Integral view of the geometry used to build the fit.
+    /// @param alpha Unit-occupation columns in working AO order.
+    /// @param beta Null for restricted spin, otherwise beta columns (possibly empty).
+    /// @return Nuclear gradient of the two-electron energy [Hartree/Bohr].
+    [[nodiscard]] xt::xtensor<double, 2> jk_gradient(const IntegralView& ints, const RealMatrix& alpha,
+                                                     const RealMatrix* beta) const;
 
   private:
+    // Rebuild block views from owned shells after any move. Reuse precisely
+    // the same (orbital pair, auxiliary shell) screen for T and dT.
+    static constexpr double kSchwarzThr = 1e-11;
+    ShellList aux_list_;
+    std::vector<RealMatrix> aux_c2s_;
+    std::vector<int> aux_sph_start_;
+    std::vector<std::pair<int, int>> pairs_;
+    std::vector<double> q_pair_, q_aux_;
+
     /// K[C₊] − K[C₋] in one pass over B: columns [0, n_pos) of C enter with
     /// +1, the rest with −1 (level-3 BLAS per auxiliary block).
-    RealMatrix k_signed_(const RealMatrix& C, int n_pos) const;
+    [[nodiscard]] RealMatrix k_signed_(const RealMatrix& C, int n_pos) const;
 
     // Half-open ν support of each μ tile across all auxiliary slices.
-    struct Support {
+    struct Support
+    {
         int begin, end;
     };
     static constexpr int kTile = 32;
     std::vector<Support> support_;
+    // Coulomb uses the screened block triangle before expansion for exchange.
+    std::vector<std::pair<int, int>> pair_rows_;
+    RealMatrix packed_B_;
     int n_ao_ = 0;
     int n_aux_ = 0;
     double lindep_threshold_;
@@ -148,7 +168,4 @@ class DensityFitting {
                    ///< slices.
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

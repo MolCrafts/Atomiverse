@@ -54,35 +54,19 @@ Use a small molecular ion to test the predicted origin shift, and compare
 supported population schemes at a common geometry and basis. Keep the
 charge sum, molecular dipole, and individual populations distinct in the report.
 
-## Setup fragments
-
-These original fragments and build notes are retained for reference.
-They may omit initialization; use the complete model example when running code.
-
-> **Build flag.** Everything in this chapter lives behind `ATV_BUILD_HF`, which
-> is **OFF by default** — with it off the `cpu::scf::…` headers, sources, tests
-> and regressions are excluded from the build entirely.
->
-> ``bash
-> cmake -B build -DCMAKE_BUILD_TYPE=Release \
->       -DATV_BUILD_HF=ON -DBLA_VENDOR=OpenBLAS
-> cmake --build build -j$(nproc)
-> ``
+> **Build flag.** The molecular examples in this chapter need a CPU build with
+> `-DATV_BUILD_HF=ON`.
 
 ## Multipole moments
 
 ### Theory
 
-For a single determinant, \(\langle\hat O\rangle=\operatorname{Tr}(P O)\). Dipole
-and traceless quadrupole (Buckingham):
+The quadrupole is traceless (Buckingham):
 
 \[
-\boldsymbol\mu = \sum_A Z_A \mathbf R_A - \operatorname{Tr}(P\,\mathbf r),\qquad
 \Theta_{ab}=\tfrac12\sum q\,(3r_ar_b-r^2\delta_{ab}).
 \]
 
-Origin shift \(\mathbf d\): \(\boldsymbol\mu'=\boldsymbol\mu-q_{\mathrm{tot}}\mathbf d\).
-A neutral molecule’s dipole is independent of the origin. Its quadrupole can still change when the dipole is nonzero. For an ion, both moments depend on the origin.
 This engine uses the **centre of nuclear charge** (`kMultipoleOrigin`).
 
 ### Practice
@@ -105,12 +89,11 @@ In Python, request both moments from one all-electron RHF evaluator.
 The driver keeps the method alive. It clears previous moments on each call
 and publishes new values only after convergence. Ghost centres, explicit
 ECPs and bases with default ECPs are unsupported.
-RHF and the observer use the nearest image of each nucleus relative to the
-first atom. For an isolated molecule, choose a box large enough to keep the
-intended geometry within half a box length of that atom along each axis.
+RHF and the observer treat the molecule in open space, whatever the cell. The
+image flags `ix`, `iy`, `iz` join a molecule that a run wrapped across a face.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -124,14 +107,14 @@ atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
 atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
 frame["atoms"] = atoms
 
-rhf = av.RHF("6-31G*", tol=1e-12, max_iter=200)
-driver = av.Evaluate(units="metal").set_evaluator(rhf, multipoles=True)
+rhf = atv.scf.RHF("6-31G*", tol=1e-12, max_iter=200)
+driver = atv.Evaluate(units="metal").set_evaluator(rhf, multipoles=True)
 driver.run(frame)
 if not rhf.converged():
     raise RuntimeError("RHF did not converge")
 print(frame.meta["multipole_origin"])  # Å
-print(frame.meta["dipole"])           # e Å, x y z
-print(frame.meta["quadrupole"])       # e Å², xx xy xz yy yz zz
+print(frame.meta["dipole"])  # e Å, x y z
+print(frame.meta["quadrupole"])  # e Å², xx xy xz yy yz zz
 ```
 
 ### Results
@@ -141,7 +124,7 @@ print(frame.meta["quadrupole"])       # e Å², xx xy xz yy yz zz
 | H₂O RHF/6-31G* | \(\mu_z\) / a.u. | −0.87578587 | −0.87578587 | \(10^{-6}\) |
 
 HF overestimates the water dipole vs experiment (~2.23 D vs ~1.85 D)—method
-error, not an implementation bug. Regression: `h2o_rhf_dipole`.
+error. See the [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/properties/REFERENCE.md).
 
 ---
 
@@ -168,7 +151,7 @@ eigenvectors of the symmetric constrained system.
 After a converged `RHF` or `UHF` calculation, use the same Frame with
 unchanged species and positions. Both methods read the retained density
 without running SCF again or changing the Frame. A failed or unconverged
-`run` or `forces` call makes the populations unavailable until the next
+`calc_energy` or `calc_forces` call makes the populations unavailable until the next
 successful solve.
 
 For an effective core potential (ECP), `lowdin_charge` subtracts the
@@ -196,10 +179,10 @@ atoms.insert("z", np.array([0.0, 0.96966]))
 frame["atoms"] = atoms
 
 hf = UHF("STO-3G", 5, 4, tol=1e-12, max_iter=200)
-hf.conv_tol_grad = 1e-12
-hf.run(frame)
+hf.set_convergence(hf.tol, residual=1e-12)
+hf.calc_energy(frame)
 print(hf.lowdin_charge(frame))  # [-0.10959715, 0.10959715] e
-print(hf.lowdin_spin(frame))    # [1.05591487, -0.05591487] electrons
+print(hf.lowdin_spin(frame))  # [1.05591487, -0.05591487] electrons
 ```
 
 Each call returns an independent one-dimensional NumPy float64 array in
@@ -243,8 +226,8 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
 rhf = scf.RHF("6-31G*", tol=1e-12, max_iter=200)
-rhf.conv_tol_grad = 1e-11
-rhf.run(frame)
+rhf.set_convergence(rhf.tol, residual=1e-11)
+rhf.calc_energy(frame)
 if not rhf.converged():
     raise RuntimeError("RHF did not converge")
 
@@ -263,7 +246,7 @@ Keep the geometry, species and atom order unchanged between the solve
 and the fit. The fit does not check that they match the density. Rerun RHF
 after any change. A failed or unconverged run makes the fit unavailable.
 
-With HF and CUDA enabled, pass the RHF method itself to `fit`. The method
+With a CUDA build and `-DATV_BUILD_HF=ON`, pass the RHF method itself to `fit`. The method
 runs once and evaluates the potential from the density on the device.
 This C++20 example fits neutral H₂ and prints both charges in units of e.
 
@@ -302,10 +285,10 @@ the orbital gradient norm must reach `1e-11` or less within the iteration budget
 After a successful fit, `method.energy()` (Hartree) and `method.iterations()`
 describe the RHF calculation used for the fit. The fit clears the method’s
 previous Löwdin populations and standalone RHF reference without retaining
-replacements. Even if you enabled `with_lowdin()`, `method.result_handle()`
-throws after fitting. Run `method.run(frame)` separately after the fit to
+replacements. Even if you enabled `set_lowdin()`, `method.result_handle()`
+throws after fitting. Run `method.calc_energy(frame)` separately after the fit to
 retain a reference. To obtain populations too, use
-`method.with_lowdin().run(frame)` and then call `method.result_handle()`.
+`method.set_lowdin()` before `method.calc_energy(frame)` and then call `method.result_handle()`.
 
 For an external potential, evaluate one sample
 per point in the order returned by `auto points = mk.grid(frame)`, then call
@@ -324,7 +307,7 @@ H₂O RHF/6-31G* (oxygen charge / \(e\)):
 | MK | −0.8071 | −0.8071 | \(10^{-3}\) |
 | CHELPG | −0.8050 | −0.8050 | \(10^{-3}\) |
 
-Regression: `h2o_charges_pyscf`.
+The [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/properties/REFERENCE.md) has the geometry and the PySCF input.
 
 ### Restrained ESP charges from samples
 
@@ -386,7 +369,7 @@ and want partial charges without an electronic density. Register each
 types. This example uses illustrative parameters in metal units (Å, eV, e).
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -399,8 +382,9 @@ atoms.insert("z", np.zeros(2))
 atoms.insert("type_id", np.array([1, 2], dtype=np.uint64))
 frame["atoms"] = atoms
 
-model = av.QEq(cutoff=2.0, qtot=0.25)
-model.set_type(1, chi=50.0, eta=120.0).set_type(2, chi=70.0, eta=140.0)
+model = atv.md.QEq(cutoff=2.0, qtot=0.25)
+model.set_type(1, chi=50.0, eta=120.0)
+model.set_type(2, chi=70.0, eta=140.0)
 model.run(frame, units="metal")
 print(model.charges, model.net_charge, model.qeq_energy)
 print(model.pcg_iterations)
@@ -408,10 +392,10 @@ print(np.asarray(frame["atoms"]["charge"]))
 ```
 
 To run this example on one CUDA device, change the constructor to
-`av.QEq(cutoff=2.0, qtot=0.25, device="cuda")`. The default is
+`atv.md.QEq(cutoff=2.0, qtot=0.25, device="cuda")`. The default is
 `device="cpu"`. Both accept a fixed geometry without an MD driver.
 For a separate charge-only Evaluate pass, replace `model.run(frame, units="metal")`
-with `av.Evaluate(device="cuda", units="metal").set_evaluator(model).run(frame)`
+with `atv.Evaluate(device="cuda", units="metal").set_evaluator(model).run(frame)`
 for the CUDA model. Use `device="cpu"` for the CPU model. This replaces
 existing charges or adds the charge column. Read the objective from
 `model.qeq_energy` and run force evaluators in a separate pass.
@@ -426,10 +410,12 @@ is the Coulomb constant divided by minimum-image distance through the
 inclusive cutoff and zero beyond it. When Frame and run units differ,
 QEq finds the minimum-image displacement in Frame units and converts it
 to run units before checking the cutoff. The complete hardness matrix must
-be positive definite. Avoid coincident sites. For eligible periodic cells where spatial
-bins can exclude distant pairs and each sum of off-diagonal couplings
-is at most 90% of the site's hardness, QEq uses a sparse iterative solve.
-Other geometries use dense Cholesky (quadratic storage, cubic time).
+be positive definite. Avoid coincident sites. On the CPU, `run` finds the pairs
+with a cell list. More than 16 atoms, each with a sum of off-diagonal
+couplings of at most 90% of its hardness, use a sparse iterative solve. Other
+systems use dense Cholesky (quadratic storage, cubic time). Under `MD` or
+`Minimize` the CPU model walks the neighbor list of the driver, which must
+cover the cutoff, and always solves iteratively.
 Read `model.pcg_iterations` for the number of conjugate-gradient updates
 for the electronegativity and charge-constraint equations, in that order.
 A direct solve reports two zeros. The counts reset on each solve.
@@ -437,17 +423,52 @@ A direct solve reports two zeros. The counts reset on each solve.
 Each call replaces only `atoms.charge` in the Frame's units and row
 order. The model reports charges and the full minimized energy in the
 run units, including electronegativity and hardness contributions.
-Omitting `units` selects `av.units_style()`. Repeat the call after editing
+Omitting `units` selects `atv.units.units_style()`. Repeat the call after editing
 the geometry. A zero-row Frame clears the population and energy when
 the target is zero. A nonzero target requires at least one site.
 The call evaluates neither forces nor an MD step.
 
 ### Hirshfeld charges from a density grid
 
-CMake installs the Hirshfeld headers only with `ATV_BUILD_HF=ON`. The CUDA
-header also requires a GPU build. Link this C++20 example to `atomiverse`.
 Two hydrogen atoms share one electron equally by symmetry. The single sample represents
 a voxel of one cubic bohr at the midpoint, so each charge is +0.5 e.
+
+With `ATV_BUILD_HF=ON`, pass a molpy Frame and a C-contiguous NumPy
+`float64` array of shape `(nx, ny, nz)` to
+`atv.scf.hirshfeld_charge(frame, rho, origin, lengths, beta)`.
+The Frame must declare `units_style` and supply `x`, `y`, `z` and
+`atomic_number`. The function returns a new one-dimensional array in
+Frame order and charge units. It leaves the Frame unchanged.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+bohr = 1 / 1.8897261245650618  # Å
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([-bohr, bohr]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+frame["atoms"] = atoms
+
+rho = np.ones((1, 1, 1))  # e/bohr³
+q = atv.scf.hirshfeld_charge(frame, rho, (0, 0, 0), (bohr, bohr, bohr), beta=[0, 1])
+np.testing.assert_allclose(q, [0.5, 0.5], rtol=0, atol=1e-10)
+```
+
+The grid is nonperiodic, independent of the Frame box. For each
+species supply a positive finite `beta[Z]` in bohr⁻². Index zero is
+unused. The [Hirshfeld partition](https://doi.org/10.1007/BF00549096)
+assigns each atom the fraction of the density contributed by its neutral
+Gaussian in the sum of proatom densities.
+
+CMake installs the Hirshfeld headers only with `ATV_BUILD_HF=ON`. The CUDA
+header also requires a GPU build. Link this C++20 example to `atomiverse`.
 
 ```cpp
 #include "atomiverse/core/unit_constants.h"
@@ -472,9 +493,8 @@ int main() {
 
 For the device call, include `atomiverse/cuda/observe/hirshfeld.cuh` and
 use `ATV::cuda::hirshfeld_charge` with the same arguments. Both return
-charges in local Frame order and Frame charge units. Unannotated Frames
-use Å and e. Supply all atoms of one molecule and a positive exponent
-`beta[Z]` in bohr⁻² for each species. Index zero is unused.
+charges in local Frame order and Frame charge units. Unannotated C++ Frames
+use Å and e. Supply all atoms of one molecule.
 
 For a molecular calculation supply finite, nonnegative spin-summed
 samples in e/bohr³, with z varying fastest. Each axis starts at its
@@ -502,11 +522,15 @@ from atomiverse.scf import UHF
 frame = molpy.Frame()
 frame.box = molpy.Box.cube(40.0)
 frame.meta["units_style"] = "electronic"
-frame["atoms"] = molpy.Block(dict(
-    x=np.zeros(2), y=np.zeros(2), z=np.array([0.0, 0.96966]),
-    mass=np.array([15.999, 1.008]),
-    atomic_number=np.array([8, 1], dtype=np.uint32),
-))
+frame["atoms"] = molpy.Block(
+    dict(
+        x=np.zeros(2),
+        y=np.zeros(2),
+        z=np.array([0.0, 0.96966]),
+        mass=np.array([15.999, 1.008]),
+        atomic_number=np.array([8, 1], dtype=np.uint32),
+    )
+)
 hf = UHF("STO-3G", 5, 4, tol=1e-12)
 hf.npa(frame)
 atoms = frame["atoms"]
@@ -527,7 +551,7 @@ Population and spin count electrons. Charge uses the Frame charge unit
 (elementary charges here). Repeating `npa` replaces these three columns
 and preserves the force columns. For a different calculation keep a copy
 of the input Frame before calling `npa`, since the general Frame importer
-does not accept property columns. With `CudaUHF`, call `run` again on that
+does not accept property columns. With `CudaUHF`, call `calc_energy` again on that
 input before a response calculation because NPA releases the UHF reference.
 
 ## Further reading
@@ -538,7 +562,7 @@ input before a response calculation because NPA releases the UHF reference.
 - Solvent references accompany [Molecules and Environment](molecular-environment.md).
 - Scalar-relativistic references accompany [Basis Sets](ch04-basis-sets.md).
 
-External pinning rules: [Appendix](appendix-pyscf-oracle.md).
+How to compare with other programs: [Appendix](appendix-pyscf-oracle.md).
 
 ## Questions for reflection
 

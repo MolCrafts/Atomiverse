@@ -8,28 +8,32 @@
 #include <cublas_v2.h>
 #include <cusolverDn.h>
 
-namespace ATV::cuda {
-class Context;
+namespace ATV::cuda
+{
+struct Context;
 }
 
-namespace ATV::cuda::scf::internal {
+namespace ATV::cuda::scf::internal
+{
 struct FciPacket;
 
-class FCIDevice {
+class FCIDevice
+{
   public:
     explicit FCIDevice(SolverContext ctx) : ctx_(ctx) {}
     ~FCIDevice();
     FCIDevice(const FCIDevice&) = delete;
     FCIDevice& operator=(const FCIDevice&) = delete;
 
-    void prepare_device_(const SCFWorkspace&, cuda::Context&, cuda::Frame&,
-                         bool);
-    void evaluate_device_(const SCFWorkspace&, cuda::Context&, cuda::Frame&,
-                          bool);
-    double retrieve_result_(cuda::Context&);
-    cpu::scf::FCIResult result{};
+    void prepare_device_(const SCFWorkspace& /*ws*/, cuda::Context& /*unused*/, cuda::Frame& /*frame*/,
+                         bool /*unused*/);
+    void evaluate_device_(const SCFWorkspace& /*ws*/, cuda::Context& /*unused*/, cuda::Frame& /*frame*/,
+                          bool /*unused*/);
+    double retrieve_result_(cuda::Context& /*unused*/);
+    [[nodiscard]] const cpu::scf::FCIResult& result() const { return result_; }
 
   private:
+    cpu::scf::FCIResult result_{};
     SolverContext ctx_;
     SCFWorkspace ci_;
     EigenSolver solver_;

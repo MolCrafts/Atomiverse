@@ -4,18 +4,22 @@
 #include <cmath>
 #include <gtest/gtest.h>
 
-namespace {
+namespace
+{
 using namespace ATV;
 using ATV::cuda::path::Pimd;
-TEST(Pimd, ConstructorRejectsInvalidParameters) {
+TEST(Pimd, ConstructorRejectsInvalidParameters)
+{
     EXPECT_THROW(Pimd(1), std::invalid_argument);
     EXPECT_THROW(Pimd(2, NAN), std::invalid_argument);
     EXPECT_THROW(Pimd(2, 1, INFINITY), std::invalid_argument);
     EXPECT_THROW(Pimd(2, 1, 1, 0), std::invalid_argument);
     EXPECT_THROW(Pimd(2, 1, 1, 1, 1, -1), std::invalid_argument);
 }
-TEST(Pimd, RunRejectsInvalidInputAndChangedPolymer) {
-    cpu::Frame f(2), other(2);
+TEST(Pimd, RunRejectsInvalidInputAndChangedPolymer)
+{
+    cpu::Frame f(2);
+    cpu::Frame other(2);
     Pimd d;
     f.span(kAtom_mass)[0] = 1;
     f.span(kAtom_mass)[1] = 2;
@@ -39,10 +43,10 @@ TEST(Pimd, RunRejectsInvalidInputAndChangedPolymer) {
     f.span(kAtom_vx)[0] = 1;
     EXPECT_THROW(d.run(f, 1), std::invalid_argument);
     f.span(kAtom_vx)[0] = 0;
-    d.units = units::from_style(units::Style::metal);
-    EXPECT_THROW(d.run(f, 1), std::invalid_argument);
+    EXPECT_THROW(d.set_units("metal"), std::logic_error);
 }
-TEST(Pimd, RunContinuesFreeCentroid) {
+TEST(Pimd, RunContinuesFreeCentroid)
+{
     cpu::Frame f(1);
     f.span(kAtom_mass)[0] = 1;
     f.span(kAtom_vx)[0] = .25;

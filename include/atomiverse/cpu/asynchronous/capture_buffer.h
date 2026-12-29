@@ -33,14 +33,15 @@
 #include "atomiverse/core/capture_ledger.h"
 #include "atomiverse/cpu/asynchronous/frame_snapshot.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 class Frame;
 class AsyncConsumer;
 
 /// @brief One driver's shared capture buffer (host memory).
-class CaptureBuffer {
+class CaptureBuffer
+{
   public:
     CaptureBuffer();
     ~CaptureBuffer();
@@ -81,8 +82,7 @@ class CaptureBuffer {
     ///        or joins the open one of the same step; may wait for space.
     /// @throws std::runtime_error carrying a consumer failure, or when the
     ///         frame grew past the atom count the buffer was laid out for.
-    void capture(AsyncConsumer& consumer, const Frame& frame, BigInt step,
-                 CaptureKind kind);
+    void capture(AsyncConsumer& consumer, const Frame& frame, BigInt step, CaptureKind kind);
 
     /// @brief View of a captured slot (worker side).
     FrameSnapshot view(const CaptureTicket& ticket) const;
@@ -100,9 +100,10 @@ class CaptureBuffer {
     CaptureColumns columns() const noexcept { return columns_; }
 
   private:
-    struct Layout {
-        std::size_t cell = 0, positions = 0, velocities = 0, forces = 0,
-                    charges = 0, masses = 0, types = 0, tags = 0, images = 0;
+    struct Layout
+    {
+        std::size_t cell = 0, positions = 0, velocities = 0, forces = 0, charges = 0, masses = 0, types = 0, tags = 0,
+                    images = 0;
         std::size_t bytes = 0;
     };
     static Layout make_layout_(int n, CaptureColumns columns);
@@ -120,5 +121,4 @@ class CaptureBuffer {
     std::atomic<std::uint64_t> published_{0};
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

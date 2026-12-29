@@ -1,7 +1,0 @@
-chapter = "hartree-fock.md"
-label = "CFMM-J"
-scope = "CFMM accuracy/resource/scaling rows not migrated."
-rows = []
-cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "CFMM accuracy/resource/scaling rows not migrated."

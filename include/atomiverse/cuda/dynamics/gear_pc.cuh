@@ -21,7 +21,7 @@
 /// parameters are the CPU backend's (`cpu/dynamics/gauss_thermostat.h`).
 ///
 /// Every step launch only enqueues kernels: the multiplier, the projection
-/// scale and \(\xi\) are device scalars (iron law 10). The Nordsieck start
+/// scale and \(\xi\) are device scalars. The Nordsieck start
 /// runs at the backend's initial force evaluation, so a run on unchanged
 /// inputs continues the history and \(\xi\) of the previous run on both
 /// backends. An input edit restarts them. Diagnostics are read back when
@@ -42,14 +42,12 @@
 #include "atomiverse/cuda/component/timestep_protocol.cuh"
 #include "atomiverse/cuda/dynamics/configurational_temperature.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV::cuda::md
+{
 
 /// @brief Gear predictor–corrector integrator, optionally thermostatted.
-class GearPC : public cuda::Integrator,
-               public cuda::TimestepProvider,
-               public cuda::CurvatureConsumer {
+class GearPC : public cuda::Integrator, public cuda::TimestepProvider, public cuda::CurvatureConsumer
+{
   public:
     /// @brief Unthermostatted (NVE) integration.
     /// @param dt Time step [time unit of the run's unit system] (> 0).
@@ -63,32 +61,33 @@ class GearPC : public cuda::Integrator,
     /// @param thermostat Target temperature and thermostat mass.
     GearPC(double dt, cpu::md::ConfigurationalThermostat thermostat);
     ~GearPC() override;
+    GearPC(const GearPC&) = delete;
+    GearPC& operator=(const GearPC&) = delete;
     GearPC(GearPC&&) noexcept;
     GearPC& operator=(GearPC&&) noexcept;
 
-    std::string name() const override { return "gear_pc"; }
-    const cuda::TimestepProvider* as_timestep_provider() const override {
-        return this;
-    }
-    double timestep() const override { return dt_; }
-    bool graph_capturable() const override { return true; }
-    std::uint64_t graph_epoch() const override;
-    CurvatureConsumer* as_curvature_consumer() override {
-        return configurational_ ? this : nullptr;
-    }
-    void set_curvature_terms(std::vector<CurvatureSource*> sources,
-                             std::vector<const ExternalDrive*> drives) override;
+    [[nodiscard]] std::string name() const override { return "gear_pc"; }
+    [[nodiscard]] const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
+    [[nodiscard]] double timestep() const override { return dt_; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::uint64_t graph_epoch() const override;
+    CurvatureConsumer* as_curvature_consumer() override { return configurational_ ? this : nullptr; }
+    void set_curvature_terms(std::vector<CurvatureSource*> sources, std::vector<const ExternalDrive*> drives) override;
 
     /// Predictor, the Nordsieck start (after every force term of the
     /// initial evaluation), corrector.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::post_force, 1000),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0)};
     }
 
-    void invalidate_inputs(InputChange changes,
-                           const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
+    /// @brief Refuse atoms without a usable mass before the upload.
+    /// @throws std::invalid_argument naming the first offending atom.
+    void check_frame(const cpu::Frame& frame, int massless_sites) const override;
+
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
     /// @brief Start the Nordsieck history from the frame's state and the
@@ -103,14 +102,14 @@ class GearPC : public cuda::Integrator,
     /// @brief \(|\sum m w^2 / K_0 - 1|\) the last corrector left before the
     ///        projection (0 without a Gaussian thermostat), as of the last
     ///        returned run.
-    double constraint_drift() const { return drift_; }
+    [[nodiscard]] double constraint_drift() const { return drift_; }
     /// @brief Gauss multiplier \(\alpha\) of the last step [1/time].
-    double gauss_multiplier() const { return alpha_; }
+    [[nodiscard]] double gauss_multiplier() const { return alpha_; }
     /// @brief Configurational thermostat variable \(\xi\)
     ///        [length²/(energy·time)].
-    double xi() const { return xi_; }
+    [[nodiscard]] double xi() const { return xi_; }
     /// @brief \(T_{C1}\) of the last corrector evaluation [K].
-    double configurational_temperature() const { return t_c1_; }
+    [[nodiscard]] double configurational_temperature() const { return t_c1_; }
 
   private:
     void start_(const LaunchContext& ctx);
@@ -134,6 +133,4 @@ class GearPC : public cuda::Integrator,
     std::unique_ptr<State> state_;
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

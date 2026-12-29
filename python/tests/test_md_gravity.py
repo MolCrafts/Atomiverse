@@ -4,13 +4,12 @@ import gc
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse import NeighborList
 from atomiverse.md import MD, FixGravity
+from atomiverse.neighbor import NeighborList
 
 
 def test_gravity_lifetime_and_continuation(argon_frame):
@@ -33,8 +32,12 @@ def test_gravity_requires_explicit_mass_on_each_run(argon_frame, n_atoms):
         sim.run(argon_frame, 0)
 
     argon_frame["atoms"].insert("mass", np.zeros(n_atoms))
+    with pytest.raises(ValueError, match="atom 0 has mass 0"):
+        sim.run(argon_frame, 0)
+    del argon_frame["atoms"]["mass"]
+    argon_frame["atoms"].insert("mass", np.ones(n_atoms))
     sim.run(argon_frame, 0)
-    np.testing.assert_array_equal(argon_frame["atoms"]["fz"], 0)
+    np.testing.assert_array_equal(argon_frame["atoms"]["fz"], -0.25)
     del argon_frame["atoms"]["mass"]
     with pytest.raises(RuntimeError, match=r"FixGravity requires atoms\.mass"):
         sim.run(argon_frame, 0)

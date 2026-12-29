@@ -11,10 +11,11 @@
 #include <memory>
 #include <vector>
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
-/// @brief Single-GPU LAMMPS `lj/class2/coul/long`, the CUDA twin of
-///        `cpu::PairLJClass2CoulLong` (same constructor arguments).
+/// @brief Single-GPU class2 9-6 pair with Ewald real-space Coulomb, the CUDA
+///        twin of `cpu::PairLJClass2CoulLong` (same constructor arguments).
 ///
 /// Every pair reads its record from a device copy of
 /// `LJClass2TypeTable` (sixthpower mixing, explicit IJ rows win). A pair
@@ -22,9 +23,10 @@ namespace ATV::cuda {
 /// tiles and evaluated by the shared exception pass. The tail adds
 /// etail/V and ptail/V with V read on the device from the live cell.
 /// Reciprocal space is a separate component at the same α.
-class PairLJClass2CoulLong final : public Pair, public LongRangeParticipant {
+class PairLJClass2CoulLong final : public Pair, public LongRangeParticipant
+{
   public:
-    /// @brief Construct a LAMMPS lj/class2/coul/long pair.
+    /// @brief Construct a class2 9-6 pair with Ewald real-space Coulomb.
     /// @param rows Diagonal and optional explicit IJ rows (ε [energy], σ at
     ///        the minimum [length], optional LJ cutoff [length]).
     /// @param alpha Ewald splitting parameter [inverse length].
@@ -34,25 +36,23 @@ class PairLJClass2CoulLong final : public Pair, public LongRangeParticipant {
     /// @param tail Include the homogeneous LJ energy and virial tails.
     /// @throws std::invalid_argument on a bad row, a non-positive α or
     ///         cutoff, or a weight outside [0, 1].
-    PairLJClass2CoulLong(std::vector<LJTypeCoeff> rows, double alpha,
-                         double cutoff, std::array<double, 3> lj_weights,
+    PairLJClass2CoulLong(std::vector<LJTypeCoeff> rows, double alpha, double cutoff, std::array<double, 3> lj_weights,
                          std::array<double, 3> coul_weights, bool tail);
     ~PairLJClass2CoulLong() override;
+    PairLJClass2CoulLong(const PairLJClass2CoulLong&) = delete;
+    PairLJClass2CoulLong& operator=(const PairLJClass2CoulLong&) = delete;
     PairLJClass2CoulLong(PairLJClass2CoulLong&&) noexcept;
     PairLJClass2CoulLong& operator=(PairLJClass2CoulLong&&) noexcept;
 
-    std::string name() const override { return "lj/class2/coul/long"; }
-    bool graph_capturable() const override { return true; }
-    const LongRangeParticipant* as_long_range_participant() const override {
-        return this;
-    }
-    LongRangeContract long_range_contract() const override {
-        return {LongRangeRole::RealSpace, AccReal(alpha_), AccReal(cut_coul_),
-                0};
+    [[nodiscard]] std::string name() const override { return "lj/class2/coul/long"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] const LongRangeParticipant* as_long_range_participant() const override { return this; }
+    [[nodiscard]] LongRangeContract long_range_contract() const override
+    {
+        return {LongRangeRole::RealSpace, static_cast<AccReal>(alpha_), static_cast<AccReal>(cut_coul_), 0};
     }
     void build(const BuildContext& ctx) override;
-    void invalidate_inputs(InputChange changes,
-                           const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
 
   protected:

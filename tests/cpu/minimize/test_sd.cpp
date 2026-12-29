@@ -5,42 +5,46 @@ using namespace ATV;
 using cpu::minimizer::SteepestDescent;
 using minimizer::Phase;
 
-TEST(SteepestDescent, ConstructorRejectsInvalidStepAndBound) {
-    for (double v : {-1., 0., std::numeric_limits<double>::infinity(),
-                     std::numeric_limits<double>::quiet_NaN()}) {
+TEST(SteepestDescent, ConstructorRejectsInvalidStepAndBound)
+{
+    for (double v : {-1., 0., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+    {
         EXPECT_THROW(SteepestDescent{v}, std::invalid_argument);
         EXPECT_THROW(SteepestDescent(1, v), std::invalid_argument);
     }
 }
 
-TEST(SteepestDescent, BuildValidatesMobileMassAndMask) {
+TEST(SteepestDescent, BuildValidatesMobileMassAndMask)
+{
     SteepestDescent sd(1);
     cpu::Frame f(1);
     cpu::Context ctx;
-    for (double v : {0., -1., std::numeric_limits<double>::infinity(),
-                     std::numeric_limits<double>::quiet_NaN()}) {
+    for (double v : {0., -1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+    {
         f.span(kAtom_mass)[0] = v;
         EXPECT_THROW(sd.build({ctx, f}), std::invalid_argument);
     }
-    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
-                                      kColNone, kDynamicFieldId});
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     f.span(minimizer::kAtomFixed)[0] = 1;
     EXPECT_NO_THROW(sd.build({ctx, f}));
     f.span(minimizer::kAtomFixed)[0] = 2;
     EXPECT_THROW(sd.build({ctx, f}), std::invalid_argument);
 }
 
-TEST(SteepestDescent, LaunchRejectsNonfiniteForces) {
+TEST(SteepestDescent, LaunchRejectsNonfiniteForces)
+{
     SteepestDescent sd(1);
     atv_test::minimize::expect_nonfinite_force_rejected(sd);
 }
 
-TEST(SteepestDescent, LaunchFirstMeasurementHasNoEnergyDifference) {
+TEST(SteepestDescent, LaunchFirstMeasurementHasNoEnergyDifference)
+{
     SteepestDescent sd(1);
     atv_test::minimize::expect_first_measurement_has_no_energy_difference(sd);
 }
 
-TEST(SteepestDescent, LaunchUsesConvertedAccelerationWithoutHistory) {
+TEST(SteepestDescent, LaunchUsesConvertedAccelerationWithoutHistory)
+{
     cpu::Context ctx;
     ctx.units = units::from_style("metal");
     cpu::Frame f(2);
@@ -70,7 +74,8 @@ TEST(SteepestDescent, LaunchUsesConvertedAccelerationWithoutHistory) {
     EXPECT_EQ(f.span(kAtom_vx)[0], 7);
 }
 
-TEST(SteepestDescent, LaunchPreservesDirectionWhenStepSquaredOverflows) {
+TEST(SteepestDescent, LaunchPreservesDirectionWhenStepSquaredOverflows)
+{
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(10);
     cpu::Context ctx;
@@ -85,7 +90,8 @@ TEST(SteepestDescent, LaunchPreservesDirectionWhenStepSquaredOverflows) {
     EXPECT_EQ(f.span(kAtom_z)[0], 0);
 }
 
-TEST(SteepestDescent, LaunchClipsWhenStepNormExceedsDoubleRange) {
+TEST(SteepestDescent, LaunchClipsWhenStepNormExceedsDoubleRange)
+{
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(10);
     cpu::Context ctx;
@@ -96,20 +102,20 @@ TEST(SteepestDescent, LaunchClipsWhenStepNormExceedsDoubleRange) {
     SteepestDescent sd(1.3e308, 0.25);
     sd.build({ctx, f});
     sd.launch({ctx, f, slot_of(Phase::search_direction), 0});
-    const double expected = 3 - 0.25 / std::sqrt(2.);
+    const double expected = 3 - 0.25 / std::numbers::sqrt2;
     EXPECT_DOUBLE_EQ(f.span(kAtom_x)[0], expected);
     EXPECT_DOUBLE_EQ(f.span(kAtom_y)[0], expected);
     EXPECT_EQ(f.span(kAtom_z)[0], 0);
 }
 
-TEST(SteepestDescent, LaunchBoundsBeforeWrappingAndProjectsMetrics) {
+TEST(SteepestDescent, LaunchBoundsBeforeWrappingAndProjectsMetrics)
+{
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(10);
     cpu::Context ctx;
     ConvergenceMetrics m;
     ctx.loop.metrics = &m;
-    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
-                                      kColNone, kDynamicFieldId});
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     f.span(minimizer::kAtomFixed)[0] = 1;
     f.span(kAtom_mass)[1] = 1;
     f.span(kAtom_x)[0] = f.span(kAtom_x)[1] = 9.75;
@@ -118,7 +124,8 @@ TEST(SteepestDescent, LaunchBoundsBeforeWrappingAndProjectsMetrics) {
     f.span(kAtom_fx)[1] = 3;
     f.span(kAtom_fy)[1] = -4;
     SteepestDescent sd(1, 1.25);
-    for (int fixed : {0, 1}) {
+    for (int fixed : {0, 1})
+    {
         f.span(minimizer::kAtomFixed)[1] = fixed;
         sd.build({ctx, f});
         sd.launch({ctx, f, slot_of(Phase::search_direction), 0});
@@ -137,7 +144,8 @@ TEST(SteepestDescent, LaunchBoundsBeforeWrappingAndProjectsMetrics) {
     }
 }
 
-TEST(SteepestDescent, LaunchAcceptsUphillStepsAndReportsEnergyChange) {
+TEST(SteepestDescent, LaunchAcceptsUphillStepsAndReportsEnergyChange)
+{
     cpu::Frame f(1);
     cpu::Context ctx;
     f.box = cpu::Box::cubic(20);
@@ -145,7 +153,8 @@ TEST(SteepestDescent, LaunchAcceptsUphillStepsAndReportsEnergyChange) {
     f.span(kAtom_x)[0] = 6;
     SteepestDescent sd(3);
     sd.build({ctx, f});
-    for (double expected : {3., 9.}) {
+    for (double expected : {3., 9.})
+    {
         f.span(kAtom_fx)[0] = 5 - f.span(kAtom_x)[0];
         sd.launch({ctx, f, slot_of(Phase::search_direction), 0});
         EXPECT_EQ(f.span(kAtom_x)[0], expected);
@@ -157,11 +166,13 @@ TEST(SteepestDescent, LaunchAcceptsUphillStepsAndReportsEnergyChange) {
     EXPECT_EQ(sd.metrics().energy_change, 6);
 }
 
-TEST(SteepestDescent, LaunchClipsEachAtomAfterMassWeighting) {
+TEST(SteepestDescent, LaunchClipsEachAtomAfterMassWeighting)
+{
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(10);
     cpu::Context ctx;
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_mass)[i] = i + 1;
         f.span(kAtom_fx)[i] = 3;
         f.span(kAtom_fy)[i] = 4;
@@ -174,4 +185,71 @@ TEST(SteepestDescent, LaunchClipsEachAtomAfterMassWeighting) {
     EXPECT_NEAR(f.span(kAtom_y)[0], 3, 1e-12);
     EXPECT_NEAR(f.span(kAtom_x)[1], 1.5, 1e-12);
     EXPECT_NEAR(f.span(kAtom_y)[1], 2, 1e-12);
+}
+
+TEST(SteepestDescent, LaunchProjectsBeforeClippingAndMeasuresOnlyFreeAxes)
+{
+    cpu::minimizer::SteepestDescent optimizer(1., 0.025);
+
+    atv_test::minimize::expect_axis_step(optimizer, 0.025, false);
+}
+
+TEST(SteepestDescent, BuildRejectsZeroMassAndCoupledWrappingOnPartiallyMobileRows)
+{
+    cpu::Context ctx;
+    cpu::Frame frame(1);
+    atv_test::minimize::lock_y(frame);
+    SteepestDescent sd(1);
+    frame.span(kAtom_mass)[0] = 0;
+    EXPECT_THROW(sd.build({ctx, frame}), std::invalid_argument);
+    frame.span(kAtom_mass)[0] = 1;
+    auto h = cpu::Box::cubic(10).cell();
+    h(0, 1) = 1;
+    frame.box.set_cell(h);
+    EXPECT_THROW(sd.build({ctx, frame}), std::invalid_argument);
+}
+
+TEST(SteepestDescent, LaunchWrapsOnlyFreeComponents)
+{
+    cpu::Context ctx;
+    ctx.units = units::from_style("lj");
+    cpu::Frame frame(1);
+    frame.box = cpu::Box::cubic(10);
+    atv_test::minimize::lock_y(frame);
+    frame.span(kAtom_mass)[0] = 1;
+    frame.block("atoms").mark_unset("image");
+    frame.span(kAtom_y)[0] = 11;
+    frame.span(kAtom_fx)[0] = -1;
+    SteepestDescent sd(1);
+    sd.build({ctx, frame});
+    sd.launch({ctx, frame, slot_of(Phase::search_direction), 0});
+    EXPECT_FALSE(frame.block("atoms").unset("image"));
+    EXPECT_EQ(frame.span(kAtom_y)[0], 11);
+    EXPECT_EQ(frame.span(kAtom_image)(0, 1), 0);
+    EXPECT_EQ(frame.span(kAtom_x)[0], 9);
+    EXPECT_EQ(frame.span(kAtom_image)(0, 0), -1);
+}
+
+TEST(SteepestDescent, LaunchRetainsInteriorImagesAndCountsAnExactFaceCrossing)
+{
+    cpu::Context ctx;
+    ctx.units = units::from_style("lj");
+    cpu::Frame frame(1);
+    frame.box = cpu::Box::orthorhombic(8, 9, 10);
+    atv_test::minimize::lock_y(frame);
+    frame.span(kAtom_mass)[0] = 1;
+    frame.span(kAtom_x)[0] = 6;
+    frame.span(kAtom_y)[0] = 7;
+    frame.span(kAtom_z)[0] = 9;
+    frame.span(kAtom_fx)[0] = 1;
+    frame.span(kAtom_image)(0, 0) = -2;
+    SteepestDescent sd(1);
+    sd.build({ctx, frame});
+    sd.launch({ctx, frame, slot_of(Phase::search_direction), 0});
+    EXPECT_EQ(frame.span(kAtom_x)[0], 7);
+    EXPECT_EQ(frame.span(kAtom_y)[0], 7);
+    EXPECT_EQ(frame.span(kAtom_image)(0, 0), -2);
+    sd.launch({ctx, frame, slot_of(Phase::search_direction), 1});
+    EXPECT_EQ(frame.span(kAtom_x)[0], 0);
+    EXPECT_EQ(frame.span(kAtom_image)(0, 0), -1);
 }

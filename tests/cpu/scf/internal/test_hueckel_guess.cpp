@@ -22,10 +22,12 @@ using namespace ATV;
 using namespace ATV::cpu::scf;
 using internal::HueckelGuess;
 
-namespace {
+namespace
+{
 
 /// @brief H2O frame (experimental-ish geometry, Å).
-cpu::Frame make_h2o() {
+cpu::Frame make_h2o()
+{
     cpu::Frame frame(3);
     frame.span(kAtom_atomic_number)[0] = 8;
     frame.span(kAtom_x)[0] = 0.0;
@@ -44,13 +46,15 @@ cpu::Frame make_h2o() {
 }
 
 /// @brief Tr(P·S).
-double trace_ps(const RealMatrix& P, const RealMatrix& S) {
+double trace_ps(const RealMatrix& P, const RealMatrix& S)
+{
     return xt::sum(P * S)(); // both symmetric
 }
 
 } // namespace
 
-TEST(HueckelGuess, ConstructorPutsVsipOnDiagonal) {
+TEST(HueckelGuess, ConstructorPutsVsipOnDiagonal)
+{
     cpu::Frame frame = make_h2o();
     internal::IntegralWorkspace ints{frame, BasisSet::STO3G};
     HueckelGuess hg(ints.shells, ints.S, ints.atoms);
@@ -65,43 +69,47 @@ TEST(HueckelGuess, ConstructorPutsVsipOnDiagonal) {
         EXPECT_DOUBLE_EQ(hg.F(i, i), want[i]) << "AO " << i;
 }
 
-TEST(HueckelGuess, ConstructorFillsOffDiagonalByWolfsbergHelmholz) {
+TEST(HueckelGuess, ConstructorFillsOffDiagonalByWolfsbergHelmholz)
+{
     cpu::Frame frame = make_h2o();
     internal::IntegralWorkspace ints{frame, BasisSet::STO3G};
     HueckelGuess hg(ints.shells, ints.S, ints.atoms);
 
     const double K = internal::kWolfsbergHelmholz;
     for (int i = 0; i < ints.n_basis; ++i)
-        for (int j = 0; j < ints.n_basis; ++j) {
+    {
+        for (int j = 0; j < ints.n_basis; ++j)
+        {
             if (i == j)
                 continue;
-            const double want =
-                0.5 * K * (hg.F(i, i) + hg.F(j, j)) * ints.S(i, j);
+            const double want = 0.5 * K * (hg.F(i, i) + hg.F(j, j)) * ints.S(i, j);
             EXPECT_NEAR(hg.F(i, j), want, 1e-14) << i << "," << j;
         }
+    }
     // Symmetry follows from the formula.
     EXPECT_NEAR(hg.F(0, 5), hg.F(5, 0), 0.0);
 }
 
-TEST(HueckelGuess, ConstructorUsesSphericalWorkingDimension) {
+TEST(HueckelGuess, ConstructorUsesSphericalWorkingDimension)
+{
     cpu::Frame frame = make_h2o();
-    internal::IntegralWorkspace ints{frame,
-                                     BasisSet::Def2SVP}; // spherical convention
+    internal::IntegralWorkspace ints{frame, BasisSet::Def2SVP}; // spherical convention
     ASSERT_TRUE(ints.spherical());
     HueckelGuess hg(ints.shells, ints.S, ints.atoms);
     ASSERT_EQ(static_cast<int>(hg.F.shape()[0]), ints.n_basis);
     // Every diagonal entry is one of the element's tabulated s/p/d VSIPs.
-    for (int i = 0; i < ints.n_basis; ++i) {
+    for (int i = 0; i < ints.n_basis; ++i)
+    {
         const double d = hg.F(i, i);
-        const bool known =
-            d == HueckelGuess::vsip(8, 0) || d == HueckelGuess::vsip(8, 1)
-            || d == HueckelGuess::vsip(8, 2) || d == HueckelGuess::vsip(1, 0)
-            || d == HueckelGuess::vsip(1, 1);
+        const bool known = d == HueckelGuess::vsip(8, 0) || d == HueckelGuess::vsip(8, 1) ||
+                           d == HueckelGuess::vsip(8, 2) || d == HueckelGuess::vsip(1, 0) ||
+                           d == HueckelGuess::vsip(1, 1);
         EXPECT_TRUE(known) << "AO " << i << " diag " << d;
     }
 }
 
-TEST(HueckelGuess, ConstructorGivesFockWhoseAufbauDensityHoldsAllElectrons) {
+TEST(HueckelGuess, ConstructorGivesFockWhoseAufbauDensityHoldsAllElectrons)
+{
     cpu::Frame frame = make_h2o();
     internal::IntegralWorkspace ints{frame, BasisSet::STO3G};
     HueckelGuess hg(ints.shells, ints.S, ints.atoms);
@@ -114,16 +122,17 @@ TEST(HueckelGuess, ConstructorGivesFockWhoseAufbauDensityHoldsAllElectrons) {
     EXPECT_NEAR(trace_ps(P, ints.S), ints.n_electrons, 1e-8);
 }
 
-TEST(HueckelGuess, VsipRejectsUnsupportedElementOrShell) {
+TEST(HueckelGuess, VsipRejectsUnsupportedElementOrShell)
+{
     EXPECT_THROW(HueckelGuess::vsip(19, 0), std::invalid_argument);
     EXPECT_THROW(HueckelGuess::vsip(0, 0), std::invalid_argument);
     EXPECT_THROW(HueckelGuess::vsip(1, 3), std::invalid_argument);
 }
 
-TEST(HueckelGuess, ConstructorRejectsElementBeyondVsipTable) {
+TEST(HueckelGuess, ConstructorRejectsElementBeyondVsipTable)
+{
     cpu::Frame frame = make_h2o();
     internal::IntegralWorkspace ints{frame, BasisSet::STO3G};
     ints.atoms[0].Z = 105; // beyond the VSIP table
-    EXPECT_THROW(HueckelGuess(ints.shells, ints.S, ints.atoms),
-                 std::invalid_argument);
+    EXPECT_THROW(HueckelGuess(ints.shells, ints.S, ints.atoms), std::invalid_argument);
 }

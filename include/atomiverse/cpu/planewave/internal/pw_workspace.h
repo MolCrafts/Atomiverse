@@ -18,12 +18,11 @@
 #include <vector>
 #include <xtensor/containers/xarray.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV::cpu::pw::internal
+{
 
-struct PWWorkspace {
+struct PWWorkspace
+{
     int n_g = 0;
     int nr = 0, nc = 0; // real and complex FFT grid sizes
     int fft_nx = 0, fft_ny = 0, fft_nz = 0;
@@ -43,7 +42,8 @@ struct PWWorkspace {
     /// @brief Restricted XC input density ρ_v(G) + ρ_c(G).
     /// @param index Density-sphere index.
     /// @return Valence plus core density [Bohr⁻³].
-    std::complex<AccReal> xc_density(int index) const {
+    [[nodiscard]] std::complex<AccReal> xc_density(int index) const
+    {
         return core_G.empty() ? rho_G[index] : rho_G[index] + core_G[index];
     }
 
@@ -51,28 +51,25 @@ struct PWWorkspace {
     /// @param index Density-sphere index.
     /// @param spin Channel 0 (↑) or 1 (↓).
     /// @return Channel valence plus half the core density [Bohr⁻³].
-    std::complex<AccReal> xc_density(int index, int spin) const {
+    [[nodiscard]] std::complex<AccReal> xc_density(int index, int spin) const
+    {
         const auto valence = rho_spin_G[spin][index];
-        return core_G.empty() ? valence
-                              : valence + AccReal(0.5) * core_G[index];
+        return core_G.empty() ? valence : valence + static_cast<AccReal>(0.5) * core_G[index];
     }
 
-    void bind(PWKPointView point) {
+    void bind(PWKPointView point)
+    {
         gvec = &point.modes;
         n_g = gvec->count();
         kb_proj = point.projectors;
         atom_wfc = point.orbitals;
     }
 
-    PWKPointView point() const { return {*gvec, kb_proj, atom_wfc}; }
+    [[nodiscard]] PWKPointView point() const { return {*gvec, kb_proj, atom_wfc}; }
 
-    PWProjectorView projectors() const {
-        return {*gvec, kb_proj, atom_pos_bohr, omega};
-    }
+    [[nodiscard]] PWProjectorView projectors() const { return {*gvec, kb_proj, atom_pos_bohr, omega}; }
 
-    PWDensityView density() const {
-        return {{rho_G.data(), rho_G.size()}, rho_spin_G, nspin};
-    }
+    [[nodiscard]] PWDensityView density() const { return {{rho_G.data(), rho_G.size()}, rho_spin_G, nspin}; }
 
     // FFT plan for r2c / c2r transforms
     std::unique_ptr<FFTPlan3D> fft;
@@ -85,7 +82,7 @@ struct PWWorkspace {
     xt::xarray<AccReal> rho_r;                   // real-space density
     xt::xarray<AccReal> V_xc_r;                  // real-space XC potential
     xt::xarray<AccReal> eigenvalues;             // per-band eigenvalues
-    xt::xarray<AccReal> V_eff_r; // V_eff on real-space grid [Hartree]
+    xt::xarray<AccReal> V_eff_r;                 // V_eff on real-space grid [Hartree]
 
     // Wavefunctions: wfc[b][ig] for band b, G-vector ig
     xt::xarray<std::complex<AccReal>> wfc;
@@ -103,26 +100,20 @@ struct PWWorkspace {
     std::vector<xt::xarray<std::complex<AccReal>>> V_xc_spin_G;
     /// Real-space Vxc for the active spin channel (Davidson / Veff).
     xt::xarray<AccReal> V_xc_spin_r[2];
-    /// Wavefunctions per spin (owned copies after each spin solve when needed).
-    std::vector<xt::xarray<std::complex<AccReal>>> wfc_spin;
-    std::vector<xt::xarray<AccReal>> eigenvalues_spin;
     /// Double-counting ∫(ρ↑ Vxc↑ + ρ↓ Vxc↓) [Hartree] for spin energy.
-    AccReal e_xc_int_spin = AccReal(0);
+    AccReal e_xc_int_spin = static_cast<AccReal>(0);
 
     // Cell volume [Bohr³] for real-space integration
-    AccReal omega = AccReal(0);
+    AccReal omega = static_cast<AccReal>(0);
 
     // Accumulated XC energy [Hartree]
-    AccReal E_xc = AccReal(0);
+    AccReal E_xc = static_cast<AccReal>(0);
 
     // Pulay mixer history (managed by internal::DensityBuilder)
     std::vector<xt::xarray<std::complex<AccReal>>> pulay_res;
     std::vector<xt::xarray<std::complex<AccReal>>> pulay_rho;
     int pulay_depth = 5;
-    AccReal mix_beta = AccReal(0.4);
+    AccReal mix_beta = static_cast<AccReal>(0.4);
 };
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

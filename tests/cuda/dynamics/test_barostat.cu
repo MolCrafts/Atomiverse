@@ -25,7 +25,8 @@
 using namespace ATV;
 using atv_test::dynamics::StreamDeviceInput;
 
-TEST(Barostat, LaunchDilatesBoxAndCoordinatesByBerendsenFactor) {
+TEST(Barostat, LaunchDilatesBoxAndCoordinatesByBerendsenFactor)
+{
     constexpr int n = 8195; // multiple blocks must use the same dilation
     cpu::Frame host(n);
     host.box = cpu::Box::cubic(10);
@@ -36,20 +37,16 @@ TEST(Barostat, LaunchDilatesBoxAndCoordinatesByBerendsenFactor) {
     StreamDeviceInput input(host);
     ATV::cuda::md::Barostat barostat(1, 10, 1, 2);
     barostat.build({input.context, input.frame});
-    barostat.launch(
-        {input.context, input.frame, slot_of(md::Phase::end_of_step), 0});
+    barostat.launch({input.context, input.frame, slot_of(md::Phase::end_of_step), 0});
     ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
     ATV::cuda::to_cpu(input.frame, host);
     const double mu = md::berendsen_dilation(3.0, 1.0, 1.0, 10.0, 2.0);
     // Pressure scaling, dilation and storage round at the 10 Å cell scale.
-    constexpr double tolerance =
-        atv_test::tolerance<ATV::cuda::mixed_t>(1e-12, 4 * 10);
+    constexpr double tolerance = atv_test::tolerance<ATV::cuda::mixed_t>(1e-12, 4 * 10);
     EXPECT_NEAR(host.box.length(0), 10 * mu, tolerance);
     for (int i = 0; i < n; ++i)
         EXPECT_NEAR(host.span(kAtom_x)[i], mu, tolerance);
     barostat.destroy({input.context, input.frame});
 }
 
-TEST(Barostat, LaunchMatchesCpuAfterOneMdStep) {
-    atv_test::dynamics::expect_one_step_matches_cpu("BerendsenBarostat");
-}
+TEST(Barostat, LaunchMatchesCpuAfterOneMdStep) { atv_test::dynamics::expect_one_step_matches_cpu("BerendsenBarostat"); }

@@ -2,15 +2,18 @@
 #include "atomiverse/cpu/minimize/internal/escape_minimum.h"
 #include <gtest/gtest.h>
 
-namespace ATV::cpu::minimizer {
-TEST(EscapeMinimum, VerdictCountsConfirmedValleysAndSavesLastPlateauSample) {
+namespace ATV::cpu::minimizer
+{
+TEST(EscapeMinimum, VerdictCountsConfirmedValleysAndSavesLastPlateauSample)
+{
     Frame f(1);
     Context ctx{};
     ConvergenceMetrics metrics{};
     LoopState state{0, f, ctx, metrics};
     f.meta.get(kEnergy) = 3;
     internal::EscapeMinimum stop(2, f);
-    for (double energy : {2., 1., 2., 2., 1., 2., 3., 1., 1.}) {
+    for (double energy : {2., 1., 2., 2., 1., 2., 3., 1., 1.})
+    {
         f.meta.get(kEnergy) = energy;
         f.span(kAtom_x)[0] = ++state.iteration;
         EXPECT_EQ(stop.verdict(state), Verdict::Continue);

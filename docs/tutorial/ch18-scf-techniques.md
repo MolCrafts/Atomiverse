@@ -55,18 +55,17 @@ time step as though it were a validated reference.
 
 ## Setup fragments
 
-These original fragments and build notes are retained for reference.
-They may omit initialization; use the complete model example when running code.
+The fragments may omit initialization.
 
 > **Build flag.** Everything in this chapter lives behind `ATV_BUILD_HF`, which
-> is **OFF by default** — with it off the `cpu::scf::…` headers, sources, tests
-> and regressions are excluded from the build entirely.
+> is **OFF by default**; with it off the `cpu::scf::…` sources and tests are
+> not built.
 >
-> ``bash
+> ```bash
 > cmake -B build -DCMAKE_BUILD_TYPE=Release \
 >       -DATV_BUILD_HF=ON -DBLA_VENDOR=OpenBLAS
 > cmake --build build -j$(nproc)
-> ``
+> ```
 
 ## Why iterations fail
 
@@ -83,7 +82,7 @@ Two common failure modes:
 Classical remedies:
 
 - **Damping** \(P\leftarrow(1-\alpha)P_{\mathrm{new}}+\alpha P_{\mathrm{old}}\)
-  (`damping_factor`; \(\alpha\) = fraction of *old* density kept).
+  (`set_damping`; \(\alpha\) = fraction of *old* density kept).
 - **Level shift** (Saunders–Hillier): raise virtual levels by \(\lambda\). After
   convergence the engine re-diagonalises the unshifted Fock matrix.
 
@@ -96,9 +95,9 @@ final convergence criteria rather than treating this sequence as universal.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.damping_factor = 0.5;  // retain half the previous density
-rhf.level_shift = 0.2;     // Hartree; 0 disables
-rhf.run(frame);
+rhf.set_damping(0.5); // retain half the previous density
+rhf.set_level_shift(0.2);     // Hartree; 0 disables
+rhf.calc_energy(frame);
 ```
 
 ### Results
@@ -111,14 +110,14 @@ once the iteration is stable enough for CDIIS.
 
 ## Initial guesses
 
-UHF defaults to Hcore. To inspect the energy of a MINAO start, run one
+RHF, RKS and ROKS default to MINAO; UHF, UKS, ROHF and GHF default to Hcore. To inspect the energy of a MINAO start, run one
 iteration with zero damping. The first energy uses the input density.
 The orbitals have already advanced when the call returns.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse.scf import UHF
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -129,22 +128,39 @@ atoms.insert("atomic_number", np.array([11], dtype=np.uint32))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 
-method = UHF("6-31G", n_alpha=6, n_beta=5, max_iter=1)
-method.init_guess = "minao"
+method = atv.scf.UHF("6-31G", n_alpha=6, n_beta=5, max_iter=1)
+method.set_init_guess("minao")
 alpha, beta, overlap = method.initial_density(frame, with_overlap=True)
 print(np.trace((alpha + beta) @ overlap))  # about 10.99944 electrons
-method.damping = 0.0
-method.run(frame)
+method.set_damping(0.0)
+method.calc_energy(frame)
 print(method.energy())  # about -161.78346344 Ha for neutral Na
 ```
 
 By default, `alpha, beta = method.initial_density(frame)` returns two
 independent arrays in native AO order. Add `with_overlap=True` to get
-the metric for electron counts. Like `run`, `initial_density` reads the
+the metric for electron counts. Like `calc_energy`, `initial_density` reads the
 geometry in the Frame’s declared units. It ignores previous densities and
 leaves the Frame and any previous SCF result unchanged.
 
-UHF projects occupied MINAO (ANO-RCC) orbitals onto a full-rank
+For RHF, `method.initial_density(frame)` returns one array containing the total
+density. To compare the two guesses on the same geometry, use the sodium
+Frame above with charge +1 (ten electrons).
+
+```python
+ion = atv.scf.RHF("def2-SVP", charge=1)
+for guess in ("minao", "hcore"):
+    ion.set_init_guess(guess)
+    density, overlap = ion.initial_density(frame, with_overlap=True)
+    print(guess, np.trace(density @ overlap))
+```
+
+Hcore fills the lowest eigenvectors of \(H C = S C \varepsilon\) with two
+electrons each for RHF. UHF fills the two spin populations separately and
+rotates the alpha frontier pair by 20 degrees for equal populations when
+a virtual orbital is available.
+
+Molecular RHF and UHF project occupied MINAO (ANO-RCC) orbitals onto a full-rank
 Cartesian or spherical all-electron basis. Each populated UHF spin
 channel starts with half the
 projected density. Ghosts contribute only target orbitals. Projection can
@@ -167,7 +183,7 @@ uses spherical def2-SVP and the equal-spin MINAO start of PySCF UHF with
 ```python
 import molpy
 import numpy as np
-from atomiverse.scf import UHF
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -179,13 +195,12 @@ atoms.insert("y", np.zeros(10))
 atoms.insert("z", np.tile([0.0, 0.96966], 5))
 frame["atoms"] = atoms
 
-method = UHF("def2-SVP", 25, 20, tol=1e-12, max_iter=200)
-method.init_guess = "minao"
-method.damping = 0.0
-method.diis_start_cycle = 1
-method.diis_space = 6
-method.conv_tol_grad = 1e-10
-method.run(frame)
+method = atv.scf.UHF("def2-SVP", 25, 20, tol=1e-12, max_iter=200)
+method.set_init_guess("minao")
+method.set_damping(0.0)
+method.set_diis(6, start=1)
+method.set_convergence(method.tol, residual=1e-10)
+method.calc_energy(frame)
 if not method.converged():
     raise RuntimeError("OH chain did not converge")
 charges, spins = method.mulliken()
@@ -212,23 +227,17 @@ spin-symmetric guess.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP, /*charge=*/0, /*tol=*/1e-9};
-rhf.init_guess = cpu::scf::InitGuess::Hueckel; // or SAP, MINAO, Hcore
-rhf.run(frame);
+rhf.set_init_guess(cpu::scf::InitGuess::Hueckel); // or SAP, MINAO, Hcore
+rhf.calc_energy(frame);
 ```
 
-### Results
+### Comparing guesses
 
-Water / def2-SVP / RHF / \(10^{-9}\):
-
-| Guess | Iterations (this engine) | Note |
-|---|---:|---|
-| Hcore | 16 | baseline |
-| MINAO | 16 | default density guess |
-| Hückel | 14 | fewer than Hcore |
-| SAP | 14 | fewer than Hcore |
-
-Compare *ordering* across codes, not absolute iteration counts (Hückel
-parameterisations differ). Regression: `h2o_scf_convergence`.
+For a spherical water calculation, start a fresh RHF object for each
+guess. A compatible converged density can otherwise take priority.
+Compare the initial energy with zero damping and one iteration, then
+check convergence with the same thresholds and DIIS settings. Different
+initial densities can lead to different stationary states.
 
 ---
 
@@ -245,16 +254,62 @@ Far from SCF, large coefficients can overshoot.
 near \(10^{-4}\) residual. Intended use: ADIIS/EDIIS first, then **permanent**
 switch to CDIIS when \(\max|e|\) falls below a threshold.
 
+### Checking the RHF residual
+
+For RHF, `residual_tol` bounds the Frobenius norm of $e_i$ above.
+Both the threshold and `diis_error` use Hartree regardless of the Frame unit style.
+The read-only property `diis_error` gives the value measured at the last
+accepted convergence check, before the final density update is reflected
+in a new Fock matrix. Reading it before a solve or after a failed or
+unconverged call raises `RuntimeError`.
+
+For a closed-shell projector the occupied–virtual and virtual–occupied
+blocks contribute equally, so $\|e_i\|_F = \sqrt{2}\,\|2 C_{\rm vir}^T F_i C_{\rm occ}\|_F$.
+Use this factor when comparing to an orbital gradient at the same density.
+A further diagonalization can change that density.
+
+This example moves the second oxygen of eight parallel waters by
+$10^{-4}$ Bohr along $z$. The energy should be about −599.694935923 Ha.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(52.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1] * 8, dtype=np.uint32))
+atoms.insert("mass", np.tile([15.999, 1.008, 1.008], 8))
+atoms.insert("x", np.repeat(4.0 * np.arange(8), 3))
+atoms.insert("y", np.tile([0.0, 0.7572, -0.7572], 8))
+z = np.tile([0.1173, -0.4692, -0.4692], 8)
+z[3] += 1e-4 / 1.8897261245650618
+atoms.insert("z", z)
+frame["atoms"] = atoms
+
+mf = atv.scf.RHF("STO-3G", charge=0, tol=1e-11, max_iter=200)
+mf.set_init_guess("minao")
+mf.set_diis(8, start=1)
+mf.set_damping(0.0)
+mf.set_level_shift(0.0)
+mf.set_convergence(mf.tol, residual=1e-8)
+result = mf.calc_energy(frame)
+if not result.converged:
+    raise RuntimeError("Water chain did not converge")
+print(result.energy_ha, result.iterations, mf.diis_error)
+```
+
 ### Practice
 
 ```cpp
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/5};
-uhf.mixer = cpu::scf::MixerKind::ADIIS_CDIIS;
-uhf.mixer_switch_tol = 1e-2;
-uhf.run(frame);
+uhf.set_mixer(cpu::scf::MixerKind::ADIIS_CDIIS, 1e-2);
+uhf.calc_energy(frame);
 ```
 
-Default `MixerKind::CDIIS` leaves the historical path unchanged.
+The default is `MixerKind::CDIIS`.
 
 ### Results
 
@@ -280,18 +335,15 @@ an augmented eigenproblem with matrix-free \(\sigma\)-products (Sun). Trust
 radius and energy backtracking stabilise the macro-iterations.
 
 Cost per Newton step exceeds one CDIIS extrapolation. Staging: DIIS until
-\(\max|e|<\texttt{soscf\_start}\), then SOSCF. Implemented for RHF/UHF only
+\(\max|e|\) falls below the `start` argument of `set_soscf`, then SOSCF. Implemented for RHF/UHF only
 (not KS).
 
 ### Practice
 
 ```cpp
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/5};
-uhf.soscf = true;
-uhf.soscf_start = 0.25;
-uhf.soscf_max_micro = 12;
-uhf.soscf_trust = 0.4;
-uhf.run(frame);
+uhf.set_soscf(true, 0.25);
+uhf.calc_energy(frame);
 // uhf.soscf_iterations() — Newton macro-steps (diagnostic)
 ```
 

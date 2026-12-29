@@ -9,15 +9,17 @@ almost every public surface:
 | **Component** | One step of work (force, integrate, observe, write) | Construct and register |
 | **Driver** | The loop (stages + plan + when to stop) | Pick a preset, call `run` |
 
-A fourth idea — **Runtime** (`cpu::Runtime`, `cpu/driver/runtime.h`) — is shared
-infrastructure (frame binding, MPI, profiling). One Runtime per run; nested drivers
-borrow it.
+Behind them, one **Runtime** per run holds the shared infrastructure (frame
+binding, MPI, profiling). Nested drivers borrow it. You never create it.
 
 ## Frame
 
-`cpu::Frame` is the system. Positions in Å, energies on
-`frame.meta.get(kEnergy)` in eV (SCF/PW also report Hartree/Ry on their
-result objects). There is no separate "system" object beside the frame.
+`cpu::Frame` is the system: positions, box, topology and results. Its numbers
+are in the unit style of the run, which you choose with
+`driver.set_units("metal")` (eV, Å, ps), `"real"` (kcal/mol, Å, fs) and so on.
+The default is `lj`, reduced units. An electronic method called on its own
+(`rhf.calc_energy(frame)`) reads Å and writes eV; its own getters report
+Hartree. There is no separate "system" object beside the frame.
 
 ```cpp
 cpu::Frame frame(n);
@@ -37,7 +39,7 @@ A component does **one** thing at a **typed stage** of the plan:
   concrete Gaussian methods), `cpu::pw::PW`, …
 - dynamics: `VelocityVerlet`, thermostats, barostats
 - optimizers / movers: `LBFGS`, `TranslateMove`
-- observers / recorders: RDF, Thermo, XYZ
+- observers / recorders: `RDF`, `Thermo`, `XyzRecorder`
 
 Lifecycle: `build()` once → `launch()` every iteration → `destroy()`.
 No allocation in `launch()`.
@@ -45,9 +47,10 @@ No allocation in `launch()`.
 Registration is ownership-explicit:
 
 ```cpp
-sim.set_evaluator(cpu::PairLJCut{eps, sigma, rcut});  // owns a copy
-sim.on(md::Phase::force).add(cpu::scf::RHF{cpu::scf::BasisSet::STO3G});         // owns a copy
-sim.on(md::Phase::force).add_ref(my_component);       // borrows
+sim.set_evaluator(cpu::PairLJCut{eps, sigma, rcut});  // takes ownership
+sim.on(md::Phase::force).add(cpu::scf::RHF{cpu::scf::BasisSet::STO3G});  // takes ownership
+cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+sim.on(md::Phase::force).add_ref(rhf);                // borrows
 ```
 
 ## Driver (presets)
@@ -66,9 +69,10 @@ You do not subclass `Driver<>` for ordinary work. You construct a **preset**
 
 ```cpp
 cpu::md::MD sim;
-sim.set_integrator(cpu::md::VelocityVerlet{0.5});
+sim.set_units("metal");                               // eV, Å, ps
+sim.set_integrator(cpu::md::VelocityVerlet{0.0005});  // 0.5 fs
 sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.8});
-sim.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});
+sim.set_neighbor(cpu::NeighborList<>{6.8, 0.3});
 sim.build();
 sim.run(frame, 1000);
 ```
@@ -91,9 +95,9 @@ sim.set_evaluator(cpu::PairLJCut{eps, sigma, rcut});
 sim.set_evaluator(cpu::scf::RHF{cpu::scf::BasisSet::STO3G});
 ```
 
-PW and Born–Oppenheimer GPW also mount their concrete methods directly.
-`cpu::gpw::GPWEvaluator` remains for electronic propagators and callers
-awaiting migration. See [Methods](methods.md) for the current binding contract.
+`PW` and `GpwDft` mount the same way. `cpu::gpw::GPWEvaluator` wraps a `GpwDft`
+for the electronic propagators (Car–Parrinello, second-generation CP, XL-BOMD).
+See [Methods](methods.md).
 
 ## When the loop stops
 
@@ -103,7 +107,7 @@ Termination is a **policy**, not a hard-coded `if` inside a driver class.
   once per iteration. Compose with
   `add_criterion(...)`. Severity: **Stop > Converged > Continue**.
   Built-ins: `ForceConverged`, `StopOnNaN`, `AllReplicasConverged`.
-  You can write your own outside the library (LAMMPS-style `fix halt`).
+  You can write your own outside the library.
 - **`OutcomePolicy`** (singular) — *does this iteration count?*
   `Commit` / `Rollback`. MC attaches `Metropolis`; reject undoes the trial.
 

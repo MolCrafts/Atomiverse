@@ -13,10 +13,11 @@
 
 #include <initializer_list>
 
-namespace atv_test {
+namespace atv_test
+{
 
-inline ::testing::AssertionResult
-world_size_is(std::initializer_list<int> sizes) {
+inline ::testing::AssertionResult world_size_is(std::initializer_list<int> sizes)
+{
     int size = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     for (const int s : sizes)

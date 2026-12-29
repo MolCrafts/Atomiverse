@@ -3,10 +3,12 @@
 #include "atomiverse/cpu/scf/adc.h"
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV::cpu::scf::internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// Strict EA operator and transition moments in orthonormal coordinates.
-class EaAdc {
+class EaAdc
+{
   public:
     using Matrix = xt::xtensor<double, 2>;
     using Tensor = xt::xtensor<double, 4>;
@@ -17,11 +19,20 @@ class EaAdc {
     /// Apply the symmetric operator to a panel of column vectors.
     void apply(const double* x, double* y, int count) const;
     /// Spin-summed pole strengths for orthonormal Ritz vectors (one per row).
-    std::vector<double> strengths(const Matrix& vectors) const;
+    [[nodiscard]] std::vector<double> strengths(const Matrix& vectors) const;
     /// Lowest signed energies and paired strengths.
-    EAADC2Result solve(int count) const;
+    [[nodiscard]] EAADC2Result solve(int count) const;
 
   private:
+    /// The same roots by diagonalization of the whole matrix.
+    [[nodiscard]] EAADC2Result solve_dense_(int count) const;
+    /// The first `count` doubles coordinates whose diagonal is below `cutoff`.
+    [[nodiscard]] std::vector<int> low_doubles_(double cutoff, int count) const;
+    /// Singles and the doubles below `cutoff` (`size` rows, lower triangle),
+    /// with the other doubles eliminated at `shift`. `scaled` receives their
+    /// coupling over D - shift.
+    [[nodiscard]] Matrix shifted_schur_(double shift, double cutoff, int size, Matrix& scaled) const;
+
     int o_, v_, n_;
     Matrix singles_, coupling_, occupied_, virtual_;
     std::vector<double> diagonal_;

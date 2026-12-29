@@ -6,17 +6,19 @@
 
 #include <chrono>
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
-ATV_PERF_CASE(s, {"cuda-ccsd.energy",
+ATV_PERF_CASE(s, {"scf.ccsd-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "RHF + restricted CCSD, STO-3G water chain",
                   {"diis"},
                   0.03,
-                  1e-4}) {
+                  1e-4})
+{
     const int waters = s.size(4);
     if (waters < 1 || waters > 215 / 7)
         throw UsageError("--size must be in [1, 30]");
@@ -24,26 +26,24 @@ ATV_PERF_CASE(s, {"cuda-ccsd.energy",
     constexpr auto basis = cpu::scf::BasisSet::STO3G;
     cuda::scf::RHF hf{basis, 0, 1e-12, water_chain::kMaxIterations};
     cuda::scf::CCSD cc{hf};
-    s.warmup([&] { cc.run(frame); });
+    s.warmup([&] { cc.calc_energy(frame); });
     cpu::scf::CCSDResult result;
-    s.measure(1, "call", [&] { result = cc.run(frame); });
+    s.measure(1, "call", [&] { result = cc.calc_energy(frame); });
     s.metric("nao", 7 * waters, "count");
     s.metric("iterations", result.iterations, "count");
     s.metric("e_corr", result.e_corr, "Ha");
     s.metric("e_tot", result.e_tot, "Ha");
-    if (s.param_number("twin", 1)) {
+    if (s.param_number("twin", 1) != 0.0)
+    {
         cpu::scf::RHF reference{basis, 0, 1e-12, water_chain::kMaxIterations};
-        reference.conv_tol_grad = 1e-11;
+        reference.set_convergence(1e-12, 1e-11);
         cpu::scf::CCSD<cpu::scf::RHF> twin{reference};
         const auto start = std::chrono::steady_clock::now();
-        const auto ref = twin.run(frame);
-        const std::chrono::duration<double> elapsed =
-            std::chrono::steady_clock::now() - start;
+        const auto ref = twin.calc_energy(frame);
+        const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
         s.metric("cpu_seconds", elapsed.count(), "s");
-        s.check_cpu_twin("e_corr", result.e_corr, ref.e_corr, 0, 1e-9, "Ha",
-                         "CPU RHF + CCSD");
-        s.check_cpu_twin("e_tot", result.e_tot, ref.e_tot, 0, 1e-9, "Ha",
-                         "CPU RHF + CCSD");
+        s.check_cpu_twin("e_corr", result.e_corr, ref.e_corr, 0, 1e-9, "Ha", "CPU RHF + CCSD");
+        s.check_cpu_twin("e_tot", result.e_tot, ref.e_tot, 0, 1e-9, "Ha", "CPU RHF + CCSD");
     }
 }
 } // namespace

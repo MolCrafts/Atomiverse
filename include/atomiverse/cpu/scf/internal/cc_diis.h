@@ -1,18 +1,11 @@
 /// @file cpu/scf/internal/cc_diis.h
 /// @brief internal::CcAmplitudeDiis — Pulay DIIS accelerator for CC amplitudes.
 ///
-/// **Internal post-HF helper.** Does NOT inherit `cpu::Component` and is not
-/// registered into any Driver Plan. Owned by the CCSD amplitude loop (spatial
-/// closed-shell `ccsd_energy_spatial` and the spin-orbital `so_ccsd_kernel`)
-/// and by tests, via direct include of this header.
+/// Used by the CCSD amplitude loops (spatial closed-shell and spin-orbital). Not a Component.
 ///
-/// Where `internal::DIISMixer` extrapolates spin-resolved Fock **matrices** for
-/// the SCF loop, this class extrapolates the FLATTENED coupled-cluster
-/// amplitude vector `T = [t1; t2]` from a short history, with the DIIS error
-/// vector the Jacobi increment `e = Δt = R/D`. Naming, construction, and the
-/// `step`/`reset`/`size` surface deliberately mirror `DIISMixer` so the two
-/// accelerators read alike. The constrained coefficient solve is shared through
-/// cpu/linalg/pulay.h; CC history truncation remains owned here.
+/// Extrapolates the flattened coupled-cluster amplitude vector `T = [t1; t2]` from a short history,
+/// with the Jacobi increment `e = Δt = R/D` as the DIIS error vector. The constrained coefficient
+/// solve is that of cpu/linalg/pulay.h.
 ///
 /// References:
 ///   - Scuseria, Lee, Schaefer, Chem. Phys. Lett. 130, 236 (1986)
@@ -23,10 +16,8 @@
 #include <stdexcept>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// @brief Pulay DIIS accelerator over flattened CC amplitude vectors.
 ///
@@ -39,15 +30,16 @@ namespace internal {
 /// \f$T = \sum_i c_i\,T_i\f$. Beyond `max_vectors` the oldest pair is dropped;
 /// a near-singular \f$B\f$ (near-parallel error vectors) is handled by dropping
 /// the oldest history vector until the solve returns a finite extrapolant.
-class CcAmplitudeDiis {
+class CcAmplitudeDiis
+{
   public:
     /// @brief Construct with a bounded history depth.
     /// @param max_vectors Maximum number of stored `(amp, err)` pairs
     ///        (dimensionless; oldest dropped beyond it).
-    explicit CcAmplitudeDiis(int max_vectors = 8) : max_vectors_(max_vectors) {
+    explicit CcAmplitudeDiis(int max_vectors = 8) : max_vectors_(max_vectors)
+    {
         if (max_vectors < 1)
-            throw std::invalid_argument(
-                "CcAmplitudeDiis: history depth must be positive");
+            throw std::invalid_argument("CcAmplitudeDiis: history depth must be positive");
     }
 
     /// @brief Store a new `(amp, err)` pair and return the extrapolated amp.
@@ -61,15 +53,15 @@ class CcAmplitudeDiis {
     ///        DIIS error vector (dimensionless).
     /// @return The extrapolated flattened amplitude vector (same length as
     ///         `amp`), always finite.
-    std::vector<double> step(const std::vector<double>& amp,
-                             const std::vector<double>& err);
+    std::vector<double> step(const std::vector<double>& amp, const std::vector<double>& err);
 
     /// @brief Number of stored `(amp, err)` pairs.
     /// @return History length (dimensionless).
-    int size() const { return static_cast<int>(amp_hist_.size()); }
+    [[nodiscard]] int size() const { return static_cast<int>(amp_hist_.size()); }
 
     /// @brief Clear all stored history.
-    void reset() {
+    void reset()
+    {
         amp_hist_.clear();
         err_hist_.clear();
     }
@@ -80,7 +72,4 @@ class CcAmplitudeDiis {
     std::deque<std::vector<double>> err_hist_;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

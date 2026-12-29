@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <memory>
+#include <numbers>
 #include <vector>
 
 #include "atomiverse/core/units.h"
@@ -24,39 +25,41 @@ using cpu::scf::MeanFieldOutputs;
 using cpu::scf::SlaterDeterminant;
 using cpu::scf::native::Shell;
 
-namespace {
+namespace
+{
 
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 
 /// One normalized single-primitive s AO per given center [Bohr].
-struct SyntheticSystem {
+struct SyntheticSystem
+{
     std::vector<double> storage; // [alpha, coeff] shared by every shell
     std::shared_ptr<std::vector<Shell>> shells;
     std::shared_ptr<SlaterDeterminant> det;
     std::shared_ptr<bool> ready;
 
-    explicit SyntheticSystem(
-        const std::vector<std::array<double, 3>>& centers) {
+    explicit SyntheticSystem(const std::vector<std::array<double, 3>>& centers)
+    {
         const double alpha = 1.0;
         const double norm = std::pow(2.0 * alpha / kPi, 0.75);
         storage = {alpha, norm};
         shells = std::make_shared<std::vector<Shell>>();
         for (const auto& c : centers)
-            shells->push_back(
-                Shell{1, &storage[0], &storage[1], {c[0], c[1], c[2]}, 0, 0});
+            shells->push_back(Shell{1, storage.data(), &storage[1], {c[0], c[1], c[2]}, 0, 0});
         ready = std::make_shared<bool>(true);
     }
 
-    MeanFieldOutputs handle() const {
-        return {det, shells, ready,
-                std::make_shared<const xt::xtensor<double, 2>>()};
+    [[nodiscard]] MeanFieldOutputs handle() const
+    {
+        return {det, shells, ready, std::make_shared<const xt::xtensor<double, 2>>()};
     }
 };
 
-cpu::Frame frame_at(const std::vector<std::array<double, 3>>& pos_ang,
-                    const std::vector<int>& z) {
+cpu::Frame frame_at(const std::vector<std::array<double, 3>>& pos_ang, const std::vector<int>& z)
+{
     cpu::Frame f(static_cast<int>(pos_ang.size()));
-    for (std::size_t i = 0; i < pos_ang.size(); ++i) {
+    for (std::size_t i = 0; i < pos_ang.size(); ++i)
+    {
         f.span(kAtom_x)[static_cast<int>(i)] = pos_ang[i][0];
         f.span(kAtom_y)[static_cast<int>(i)] = pos_ang[i][1];
         f.span(kAtom_z)[static_cast<int>(i)] = pos_ang[i][2];
@@ -67,17 +70,18 @@ cpu::Frame frame_at(const std::vector<std::array<double, 3>>& pos_ang,
 }
 
 // At 12 bohr S12 = exp(-72). Only the second alpha MO is occupied.
-struct PromotedOccupation {
+struct PromotedOccupation
+{
     SyntheticSystem sys{{{0, 0, 0}, {0, 0, 12}}};
-    cpu::Frame frame =
-        frame_at({{0, 0, 0}, {0, 0, 12 * units::kBohrInAngstrom}}, {1, 1});
+    cpu::Frame frame = frame_at({{0, 0, 0}, {0, 0, 12 * units::kBohrInAngstrom}}, {1, 1});
 
-    PromotedOccupation() {
+    PromotedOccupation()
+    {
         cpu::linalg::RealMatrix C = {{1., 0.}, {0., 1.}};
         cpu::linalg::RealVector eps = {-1., 1.};
-        cpu::linalg::RealVector alpha = {0., 1.}, beta = {1., 0.};
-        sys.det = std::make_shared<SlaterDeterminant>(C, eps, alpha, 1, C, eps,
-                                                      beta, 1);
+        cpu::linalg::RealVector alpha = {0., 1.};
+        cpu::linalg::RealVector beta = {1., 0.};
+        sys.det = std::make_shared<SlaterDeterminant>(C, eps, alpha, 1, C, eps, beta, 1);
     }
 };
 
@@ -85,12 +89,12 @@ struct PromotedOccupation {
 
 /// Single s AO: S = 1 exactly, so q = Z − P_00 to 1e-12. Restricted
 /// determinant with one doubly occupied orbital ⇒ P_00 = 2.
-TEST(Lowdin, LowdinChargeIsZMinusP00ForSingleSOrbital) {
+TEST(Lowdin, LowdinChargeIsZMinusP00ForSingleSOrbital)
+{
     SyntheticSystem sys{{{0.0, 0.0, 0.0}}};
-    cpu::linalg::RealMatrix C =
-        xt::ones<double>({std::size_t(1), std::size_t(1)});
-    cpu::linalg::RealVector eps = xt::zeros<double>({std::size_t(1)});
-    cpu::linalg::RealVector occ = xt::ones<double>({std::size_t(1)});
+    cpu::linalg::RealMatrix C = xt::ones<double>({static_cast<std::size_t>(1), static_cast<std::size_t>(1)});
+    cpu::linalg::RealVector eps = xt::zeros<double>({static_cast<std::size_t>(1)});
+    cpu::linalg::RealVector occ = xt::ones<double>({static_cast<std::size_t>(1)});
     sys.det = std::make_shared<SlaterDeterminant>(C, eps, occ, 1);
 
     auto frame = frame_at({{0.0, 0.0, 0.0}}, {2}); // He
@@ -101,7 +105,8 @@ TEST(Lowdin, LowdinChargeIsZMinusP00ForSingleSOrbital) {
 
 /// Two identical atoms with a symmetric bonding-MO density: equal charges,
 /// and Σq = ΣZ − N_electrons (charge conservation).
-TEST(Lowdin, LowdinChargeSplitsSymmetricDensityEvenlyAndConservesCharge) {
+TEST(Lowdin, LowdinChargeSplitsSymmetricDensityEvenlyAndConservesCharge)
+{
     const double d_bohr = 1.4;
     SyntheticSystem sys{{{0.0, 0.0, 0.0}, {0.0, 0.0, d_bohr}}};
 
@@ -112,12 +117,11 @@ TEST(Lowdin, LowdinChargeSplitsSymmetricDensityEvenlyAndConservesCharge) {
     // only exact when c is S-normalized, so build it from the analytic S12.
     const double s12 = std::exp(-0.5 * d_bohr * d_bohr);
     const double n = 1.0 / std::sqrt(2.0 * (1.0 + s12));
-    cpu::linalg::RealMatrix C =
-        xt::zeros<double>({std::size_t(2), std::size_t(1)});
+    cpu::linalg::RealMatrix C = xt::zeros<double>({static_cast<std::size_t>(2), static_cast<std::size_t>(1)});
     C(0, 0) = n;
     C(1, 0) = n;
-    cpu::linalg::RealVector eps = xt::zeros<double>({std::size_t(1)});
-    cpu::linalg::RealVector occ = xt::ones<double>({std::size_t(1)});
+    cpu::linalg::RealVector eps = xt::zeros<double>({static_cast<std::size_t>(1)});
+    cpu::linalg::RealVector occ = xt::ones<double>({static_cast<std::size_t>(1)});
     sys.det = std::make_shared<SlaterDeterminant>(C, eps, occ, 1); // 2 e⁻ total
 
     const double d_ang = d_bohr * units::kBohrInAngstrom;
@@ -131,7 +135,8 @@ TEST(Lowdin, LowdinChargeSplitsSymmetricDensityEvenlyAndConservesCharge) {
 // Rescale just the second AO by 3 and its MO coefficient by 1/3.
 // The normalized bonding orbital still has one electron on each H.
 // Taking the square root of the raw metric would break that symmetry.
-TEST(Lowdin, LowdinChargeIsInvariantUnderUnequalAoScaling) {
+TEST(Lowdin, LowdinChargeIsInvariantUnderUnequalAoScaling)
+{
     constexpr double r = 1.4;
     SyntheticSystem sys{{{0, 0, 0}, {0, 0, r}}};
     const double scaled = 3.0 * sys.storage[1];
@@ -142,8 +147,7 @@ TEST(Lowdin, LowdinChargeIsInvariantUnderUnequalAoScaling) {
     cpu::linalg::RealVector occ = {1.0};
     sys.det = std::make_shared<SlaterDeterminant>(C, eps, occ, 1);
 
-    const auto frame =
-        frame_at({{0, 0, 0}, {0, 0, r * units::kBohrInAngstrom}}, {1, 1});
+    const auto frame = frame_at({{0, 0, 0}, {0, 0, r * units::kBohrInAngstrom}}, {1, 1});
     const auto q = cpu::lowdin_charge(sys.handle(), frame);
     ASSERT_EQ(q.size(), 2u);
     EXPECT_NEAR(q[0], 0.0, 1e-12);
@@ -152,18 +156,18 @@ TEST(Lowdin, LowdinChargeIsInvariantUnderUnequalAoScaling) {
 
 /// Unrestricted determinant: the α-only electron gives σ_A = 0.5 per atom
 /// (symmetric), and the restricted form gives exact zeros.
-TEST(Lowdin, LowdinSpinSplitsUnpairedElectronAndVanishesWhenRestricted) {
+TEST(Lowdin, LowdinSpinSplitsUnpairedElectronAndVanishesWhenRestricted)
+{
     const double d_bohr = 1.4;
     SyntheticSystem sys{{{0.0, 0.0, 0.0}, {0.0, 0.0, d_bohr}}};
     const double s12 = std::exp(-0.5 * d_bohr * d_bohr);
     const double n = 1.0 / std::sqrt(2.0 * (1.0 + s12));
-    cpu::linalg::RealMatrix C =
-        xt::zeros<double>({std::size_t(2), std::size_t(1)});
+    cpu::linalg::RealMatrix C = xt::zeros<double>({static_cast<std::size_t>(2), static_cast<std::size_t>(1)});
     C(0, 0) = n;
     C(1, 0) = n;
-    cpu::linalg::RealVector eps = xt::zeros<double>({std::size_t(1)});
-    cpu::linalg::RealVector f_a = xt::ones<double>({std::size_t(1)});
-    cpu::linalg::RealVector f_b = xt::zeros<double>({std::size_t(1)});
+    cpu::linalg::RealVector eps = xt::zeros<double>({static_cast<std::size_t>(1)});
+    cpu::linalg::RealVector f_a = xt::ones<double>({static_cast<std::size_t>(1)});
+    cpu::linalg::RealVector f_b = xt::zeros<double>({static_cast<std::size_t>(1)});
     sys.det = std::make_shared<SlaterDeterminant>(C, eps, f_a, 1, C, eps, f_b,
                                                   0); // H2⁺-like: 1 α, 0 β
 
@@ -175,7 +179,7 @@ TEST(Lowdin, LowdinSpinSplitsUnpairedElectronAndVanishesWhenRestricted) {
     EXPECT_NEAR(sigma[1], 0.5, 1e-10);
 
     // Restricted form: P^α = P^β ⇒ exact zeros.
-    cpu::linalg::RealVector occ = xt::ones<double>({std::size_t(1)});
+    cpu::linalg::RealVector occ = xt::ones<double>({static_cast<std::size_t>(1)});
     sys.det = std::make_shared<SlaterDeterminant>(C, eps, occ, 1);
     const auto zero = cpu::lowdin_spin(sys.handle(), frame);
     EXPECT_NEAR(zero[0], 0.0, 1e-14);
@@ -184,23 +188,23 @@ TEST(Lowdin, LowdinSpinSplitsUnpairedElectronAndVanishesWhenRestricted) {
 
 /// A shell centered away from every atom position must throw (no silent
 /// mis-assignment), and a not-ready handle throws invalid_argument.
-TEST(Lowdin, LowdinChargeRejectsUnmatchedShellAndNotReadyOutputs) {
+TEST(Lowdin, LowdinChargeRejectsUnmatchedShellAndNotReadyOutputs)
+{
     SyntheticSystem sys{{{0.0, 0.0, 5.0}}}; // center matches no atom below
-    cpu::linalg::RealMatrix C =
-        xt::ones<double>({std::size_t(1), std::size_t(1)});
-    cpu::linalg::RealVector eps = xt::zeros<double>({std::size_t(1)});
-    cpu::linalg::RealVector occ = xt::ones<double>({std::size_t(1)});
+    cpu::linalg::RealMatrix C = xt::ones<double>({static_cast<std::size_t>(1), static_cast<std::size_t>(1)});
+    cpu::linalg::RealVector eps = xt::zeros<double>({static_cast<std::size_t>(1)});
+    cpu::linalg::RealVector occ = xt::ones<double>({static_cast<std::size_t>(1)});
     sys.det = std::make_shared<SlaterDeterminant>(C, eps, occ, 1);
 
     auto frame = frame_at({{0.0, 0.0, 0.0}}, {2});
     EXPECT_THROW(cpu::lowdin_charge(sys.handle(), frame), std::runtime_error);
 
     *sys.ready = false;
-    EXPECT_THROW(cpu::lowdin_charge(sys.handle(), frame),
-                 std::invalid_argument);
+    EXPECT_THROW(cpu::lowdin_charge(sys.handle(), frame), std::invalid_argument);
 }
 
-TEST(Lowdin, LowdinChargeFollowsPromotedOccupation) {
+TEST(Lowdin, LowdinChargeFollowsPromotedOccupation)
+{
     PromotedOccupation state;
     const auto q = cpu::lowdin_charge(state.sys.handle(), state.frame);
     ASSERT_EQ(q.size(), 2u);
@@ -208,7 +212,8 @@ TEST(Lowdin, LowdinChargeFollowsPromotedOccupation) {
     EXPECT_NEAR(q[1], 0., 1e-12);
 }
 
-TEST(Lowdin, LowdinSpinFollowsPromotedOccupation) {
+TEST(Lowdin, LowdinSpinFollowsPromotedOccupation)
+{
     PromotedOccupation state;
     const auto spin = cpu::lowdin_spin(state.sys.handle(), state.frame);
     ASSERT_EQ(spin.size(), 2u);

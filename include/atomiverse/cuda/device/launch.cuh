@@ -10,7 +10,8 @@
 
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 
 /// @brief Default thread block size for 1D CUDA kernels.
 ///
@@ -21,7 +22,8 @@ inline constexpr int kDefaultBlock = 256;
 
 /// @brief Compute 1D grid dimension for @p n_elements.
 /// @return At least 1 block, even when @p n_elements is 0.
-inline int grid_size(int n_elements, int block = kDefaultBlock) {
+inline int grid_size(int n_elements, int block = kDefaultBlock)
+{
     int g = (n_elements + block - 1) / block;
     return g < 1 ? 1 : g;
 }
@@ -30,14 +32,15 @@ inline int grid_size(int n_elements, int block = kDefaultBlock) {
 /// @tparam T Accumulation scalar type.
 /// @tparam N Number of independent components; components never mix.
 template <typename T, std::size_t N>
-struct SumComponents {
+struct SumComponents
+{
     /// @brief Add corresponding components, preserving their scalar precision.
     /// @param a First contribution.
     /// @param b Second contribution.
     /// @return Component-wise sum.
-    __host__ __device__ ::cuda::std::array<T, N>
-    operator()(const ::cuda::std::array<T, N>& a,
-               const ::cuda::std::array<T, N>& b) const {
+    __host__ __device__::cuda::std::array<T, N> operator()(const ::cuda::std::array<T, N>& a,
+                                                           const ::cuda::std::array<T, N>& b) const
+    {
         ::cuda::std::array<T, N> result;
 #pragma unroll
         for (std::size_t i = 0; i < N; ++i)
@@ -53,13 +56,14 @@ struct SumComponents {
 /// comparison, so the integer `atomicMax` on the reinterpreted bits is
 /// exact. Callers must guarantee `val >= 0` and that the accumulator
 /// was initialized to a non-negative value (a zeroed buffer is fine).
-__device__ __forceinline__ void atomic_max_nonneg(double* addr, double val) {
-    atomicMax(reinterpret_cast<unsigned long long*>(addr),
-              static_cast<unsigned long long>(__double_as_longlong(val)));
+__device__ __forceinline__ void atomic_max_nonneg(double* addr, double val)
+{
+    atomicMax(reinterpret_cast<unsigned long long*>(addr), static_cast<unsigned long long>(__double_as_longlong(val)));
 }
 
 /// @overload
-__device__ __forceinline__ void atomic_max_nonneg(float* addr, float val) {
+__device__ __forceinline__ void atomic_max_nonneg(float* addr, float val)
+{
     atomicMax(reinterpret_cast<unsigned int*>(addr), __float_as_uint(val));
 }
 

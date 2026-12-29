@@ -4,9 +4,8 @@
 
 #include "atomiverse/cpu/scf/nevpt2.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
 struct CasscfCycle;
 
@@ -15,13 +14,10 @@ struct CasscfCycle;
 /// Evaluates the
 /// eight SC-NEVPT2 perturber classes (Sr, Si, Sij, Srs, Sir, Sijr, Srsi, Sijrs).
 /// When ncore = nvirt = 0 every class contributes identically zero (no external
-/// correlation space), matching PySCF `mrpt.NEVPT` on full-valence CAS(2,2)
-/// H₂/STO-3G.
+/// correlation space), as for full-valence CAS(2,2) H₂/STO-3G.
 ///
 /// @param cycle Accepted CASSCF state. Expands the ERIs for external orbitals.
 /// @return NEVPT2 total / PT2 correlation [Hartree] and bookkeeping.
 NEVPT2Result nevpt2_energy(CasscfCycle& cycle);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

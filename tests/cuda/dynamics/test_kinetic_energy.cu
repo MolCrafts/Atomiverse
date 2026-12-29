@@ -23,12 +23,16 @@
 using namespace ATV;
 using atv_test::dynamics::StreamDeviceInput;
 
-TEST(KineticEnergy, LaunchSumsKineticEnergyAndSixStressComponents) {
+TEST(KineticEnergy, LaunchSumsKineticEnergyAndSixStressComponents)
+{
     cpu::Frame host(259);
     double expected[7] = {};
-    for (int i = 0; i < host.nlocal(); ++i) {
-        const double m = 1 + i % 3, x = (i % 5 - 2) * 0.125;
-        const double y = (i % 7 - 3) * 0.25, z = (i % 11 - 5) * 0.5;
+    for (int i = 0; i < host.nlocal(); ++i)
+    {
+        const double m = 1 + i % 3;
+        const double x = (i % 5 - 2) * 0.125;
+        const double y = (i % 7 - 3) * 0.25;
+        const double z = (i % 11 - 5) * 0.5;
         host.span(kAtom_mass)[i] = m;
         host.span(kAtom_vx)[i] = x;
         host.span(kAtom_vy)[i] = y;
@@ -49,11 +53,9 @@ TEST(KineticEnergy, LaunchSumsKineticEnergyAndSixStressComponents) {
     ATV::cuda::to_cpu(input.frame, host);
     // Bound products of uploaded masses and velocities relative to the tensor
     // magnitude.
-    constexpr double relative =
-        atv_test::tolerance<ATV::cuda::mixed_t>(2e-13, 16);
+    constexpr double relative = atv_test::tolerance<ATV::cuda::mixed_t>(2e-13, 16);
     EXPECT_NEAR(host.meta.get(kKinetic), expected[0], relative * expected[0]);
     const auto stress = host.meta.get(kStressKinetic);
     for (int d = 0; d < 6; ++d)
-        EXPECT_NEAR(stress[d], expected[d + 1],
-                    relative * std::max(1.0, std::abs(expected[d + 1])));
+        EXPECT_NEAR(stress[d], expected[d + 1], relative * std::max(1.0, std::abs(expected[d + 1])));
 }

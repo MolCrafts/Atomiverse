@@ -5,13 +5,14 @@
 #ifdef ATV_GPU_HIP
 #include <hipcub/block/block_scan.hpp>
 
-namespace ATV::cuda::md::nlist {
+namespace ATV::cuda::md::nlist
+{
 
 // Scan each contiguous block-sized chunk in order, carrying the sum across
 // chunks. The two callers scan cluster counts, not per-atom data.
 template <int Block>
-__global__ void gated_exclusive_sum(const int* counts, int* offsets, int count,
-                                    const int* rebuild_gate) {
+__global__ void gated_exclusive_sum(const int* counts, int* offsets, int count, const int* rebuild_gate)
+{
     ATV_REBUILD_GATE_RETURN;
     using Scan = hipcub::BlockScan<int, Block>;
     __shared__ typename Scan::TempStorage storage;
@@ -19,7 +20,8 @@ __global__ void gated_exclusive_sum(const int* counts, int* offsets, int count,
     if (threadIdx.x == 0)
         carry = 0;
     __syncthreads();
-    for (int base = 0; base < count; base += Block) {
+    for (int base = 0; base < count; base += Block)
+    {
         const int i = base + threadIdx.x;
         const int input = i < count ? counts[i] : 0;
         int offset;

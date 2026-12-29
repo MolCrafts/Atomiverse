@@ -1,7 +1,0 @@
-chapter = "electrodes.md"
-label = "Vacuum displacement field"
-scope = "Uniform xyz field with fixed point charges and orthorhombic periodic images in LJ, real and metal units."
-rows = []
-cpu = "pending_migration"
-cuda = "pending_migration"
-reason = "The public MD vacuum replay in md/electric-fields/dfield.cpp has no benchmark row."

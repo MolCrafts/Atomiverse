@@ -5,10 +5,17 @@ part=LJPart.full, special=(1, 1, 1))`` uses dispersion PPPM without a
 charge column. Install it once with a NeighborList in Evaluate or local
 MD. Use ``LJPart.real`` or ``LJPart.reciprocal`` to inspect one contribution.
 Select the device on the driver, for example
-``av.Evaluate(device="cuda", units="lj")`` or
-``av.MD(device="cuda", units="lj", dt=1e-5)``. The same parameters can
+``atv.Evaluate(device="cuda", units="lj")`` or
+``atv.md.MD(device="cuda", units="lj", dt=1e-5)``. The same parameters can
 be shared across drivers. Keep the mesh and atom types fixed in a
-periodic orthorhombic box. See the Python guide for a two-type example.
+fully periodic cell. During shear or dilation, every perpendicular distance
+between opposite faces must stay above twice the cutoff. See the Python
+guide for a tilted two-type example.
+
+``EwaldGroupGroup(alpha, cutoff, accuracy=1e-5, *, boundary=True, screening="exact")``
+measures the 3D periodic interaction of atoms.group_mask bits 1 and 2.
+Use Evaluate.set_observer with a half neighbor list. Read ewald_group_energy
+and ewald_group_force (on bit 1 from bit 2) in run units from Frame metadata.
 
 ``Ewald2D(alpha, cutoff, accuracy=1e-16, *, device="cpu")`` is the complete Coulomb term
 for a neutral orthorhombic slab periodic in xy and open in z. Use it alone
@@ -29,7 +36,7 @@ boundary between them falls:
     weight. The reciprocal term is unchanged.
 
     Real space — ``erfc(alpha·r) q_i q_j / r`` over the neighbor list
-    (``cpu::CoulLong``, LAMMPS ``pair_style coul/long``). ``erfc`` is the
+    (``cpu::CoulLong``). ``erfc`` is the
     complementary error function: 1 at ``r = 0``, decaying to 0 as
     ``alpha·r`` grows, so this half is the bare Coulomb interaction with a
     screen that switches it off before the cutoff.
@@ -44,32 +51,41 @@ boundary between them falls:
     (``cpu::KSpacePME``).
 
 ``KSpaceEwald``
-    Reciprocal space — the direct Ewald k-space sum (``cpu::KSpaceEwald``,
-    LAMMPS ``kspace_style ewald``) with a spherical cutoff set by
+    Reciprocal space — the direct Ewald k-space sum (``cpu::KSpaceEwald``)
+    with a spherical cutoff set by
     ``accuracy``, conducting boundary. O(N·k) and FFT-free, so it is part
     of every build; it is also the reciprocal half that supplies the
     second derivatives the configurational temperature and thermostat need
     (``ConfigurationalTemperature``, ``GearPC`` with
     ``ConfigurationalThermostat``). ``KSpaceEwald.recommend_alpha(cutoff,
-    accuracy)`` is the LAMMPS heuristic for ``alpha``.
+    accuracy)`` is a heuristic for ``alpha``.
 
 ``KSpacePPPM``
-    The same split with Hockney–Eastwood PPPM and ik differentiation, the
-    LAMMPS ``pppm`` default. The mesh Green's function is the alias-sum
+    The same split with Hockney–Eastwood PPPM and ik
+    differentiation. The mesh Green's function is the alias-sum
     G(k), the energy scale is ``coulomb / (2V)``, and the force is the
-    Cartesian field ``i·k·V`` gathered with the spreading weights. It is
-    not the Essmann solver and it is not carried by the MPI task wire.
+    Cartesian field ``i·k·V`` gathered with the spreading weights. The MD task wire
+    carries the mesh and optional ``charge_threshold`` in run charge units.
+    Only sites with ``abs(q) > abs(charge_threshold)`` contribute to the mesh.
+    The default ``None`` includes all sites. Pair interactions, self energy and
+    the uniform background always use all charges.
+    Both staggered grids use the same selection. The task wire and
+    accuracy estimator support ordinary PPPM only. For local periodic
+    orthorhombic point charges,
+    ``staggered=True`` averages two grids displaced by half a step on all
+    three axes (orders 3–7). The neutralizing background contributes to
+    energy only in this mode. Choose alpha and mesh or spacing explicitly.
 
 Neither half is a Hamiltonian on its own. The driver enforces exactly one
 matched real/reciprocal pair at ``build()``, so installing one without the
 other raises there rather than running half an electrostatic model, and
 both must be given the *same* ``alpha``::
 
-    # LAMMPS rule of thumb: at alpha·cutoff = 3.5 the screened pair term
+    # Rule of thumb: at alpha·cutoff = 3.5 the screened pair term
     # has fallen to erfc(3.5) ~ 7e-7 of the bare one by the cutoff.
     alpha = 3.5 / cutoff
-    sim.set_evaluator(av.CoulLong(alpha, cutoff))
-    sim.set_evaluator(av.KSpacePME(alpha, grid_spacing=0.5, order=6))
+    sim.set_evaluator(atv.longrange.CoulLong(alpha, cutoff))
+    sim.set_evaluator(atv.longrange.KSpacePME(alpha, grid_spacing=0.5, order=6))
 
 ``CoulLong`` reads the neighbor list, so the run also needs a
 ``NeighborList`` built with a cutoff at least as large as the ``CoulLong``
@@ -84,7 +100,7 @@ If all atoms are uncharged, supply an explicit column of zeros.
 
 ``CoulLong`` comes with the ``potentials`` module: without it, importing
 this module raises ``MissingDomainError`` naming ``ATV_BUILD_POTENTIALS``.
-The mesh solvers need FFTW3 and are their own module, ``kspace``: on an
+The mesh solvers need an FFT library and are their own module, ``kspace``: on an
 extension built without ``ATV_BUILD_KSPACE=ON`` this module still exports
 ``Ewald2D``, ``CoulLong`` and ``KSpaceEwald``. Asking for a mesh solver or LJ-PME enum
 raises ``AttributeError`` naming the flag.
@@ -113,11 +129,11 @@ CoulLong = _cpp.CoulLong
 #: ``cpu::KSpaceEwald(alpha [1/Å], accuracy = 1e-5)``. Not carried by the MPI
 #: task wire.
 KSpaceEwald = _cpp.KSpaceEwald
+EwaldGroupGroup = _cpp.EwaldGroupGroup
+PeriodicFMM = _cpp.PeriodicFMM
 
 
-def Ewald2D(
-    alpha: float, cutoff: float, accuracy: float = 1e-16, *, device: str = "cpu"
-):
+def Ewald2D(alpha: float, cutoff: float, accuracy: float = 1e-16, *, device: str = "cpu"):
     """Compute the complete Coulomb term for a neutral orthorhombic slab.
 
     Use the same device ("cpu" or "cuda") as Evaluate or fixed-cell MD.
@@ -130,8 +146,8 @@ def Ewald2D(
     return backend_type(device, "Ewald2D", "_CudaEwald2D")(alpha, cutoff, accuracy)
 
 
-__all__ = ["CoulLong", "Ewald2D", "KSpaceEwald"]
-_KSPACE_EXPORTS = ("KSpacePME", "KSpacePPPM", "LJMix", "LJPart", "PairLJPME")
+__all__ = ["CoulLong", "Ewald2D", "EwaldGroupGroup", "KSpaceEwald", "PeriodicFMM"]
+_KSPACE_EXPORTS = ("KSpacePME", "KSpacePPPM", "KSpacePPPMTip4p", "LJMix", "LJPart", "PairLJPME")
 
 if has_domain("kspace"):
     #: Reciprocal-space Ewald/PME half —
@@ -139,12 +155,16 @@ if has_domain("kspace"):
     KSpacePME = _cpp.KSpacePME
     #: ik PPPM reciprocal half —
     #: ``cpu::KSpacePPPM(alpha [1/Å], grid_spacing [Å] = 1.0, order = 6,
-    #: mesh = None)``; ``KSpacePPPM.from_accuracy(frame, accuracy, cutoff,
-    #: order=6, alpha=None, mesh=None, units=None)`` is LAMMPS ``kspace_style
-    #: pppm <accuracy>`` (alpha and mesh for this frame's cell and charges;
-    #: ``units`` is the run's LAMMPS style, default
-    #: :func:`atomiverse.units_style`).
+    #: mesh=None, charge_threshold=None, staggered=False)``. Use
+    #: ``KSpacePPPM.from_accuracy(frame, accuracy=None, cutoff=None, order=6,
+    #: alpha=None, mesh=None, units=None, charge_threshold=None, *,
+    #: absolute_force=None, return_estimate=False)`` with a cutoff and either
+    #: a relative accuracy or an absolute RMS force target in run units.
+    #: The run style defaults to :func:`atomiverse.units.units_style`.
+    #: Selection and the optional RMS estimate use all charges, even when
+    #: ``charge_threshold`` limits mesh assignment.
     KSpacePPPM = _cpp.KSpacePPPM
+    KSpacePPPMTip4p = _cpp.KSpacePPPMTip4p
     LJMix = _cpp.LJMix
     LJPart = _cpp.LJPart
     PairLJPME = _cpp.PairLJPME

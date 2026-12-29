@@ -1,7 +1,5 @@
 # Plane-wave variable-cell relaxation
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Isotropic cell relaxation (CELL_OPT) on top of the periodic plane-wave KS-DFT
 engine. After each force-phase SCF the directly mounted `cpu::pw::PW` writes the
 Nielsen–Martin analytic stress to `kStress` (the plan consumes stress, so one
@@ -11,7 +9,7 @@ terminates on the residual hydrostatic stress. The section covers the CPU
 backend: relaxed lattice constant, residual stress and Frame energy of diamond
 Si.
 
-Case: `ctest -R '^pw/variable-cell$'` — sources and oracle record in [`regressions/pw/variable-cell/`](../../../regressions/pw/variable-cell/). One section of the case per `##` heading below: `atv_regressions --case pw/variable-cell --section <name>`.
+Record of the comparison with the reference program: [`regressions/pw/variable-cell/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/variable-cell).
 
 Roadmap: [optimization.md](../../roadmap/optimization.md) § cell relax;
 [dft.md](../../roadmap/dft.md) § PW CELL_OPT.
@@ -24,7 +22,7 @@ Diamond Si (2-atom fcc primitive), ONCVPSP-LDA NC-UPF, incomplete tutorial
 basis (\(E_\mathrm{cut}=15\) Ry, \(2\times2\times2\) MP). The expanded start
 \(a_0=5.58\) Å shrinks toward the ATV zero-stress basin \(a^\*=5.510\) Å.
 Absolute \(a^\*\) / energy are **not** a CP2K Quickstep GTH twin — the CP2K
-run is methodology input only. Performance: **`perf_exempt`**.
+run is methodology input only.
 
 ### Method
 
@@ -66,11 +64,11 @@ zero). The conventional cubic lattice constant is \(a = 2\,\mathrm{cell}_{01}\)
 | Piece | Role |
 | ----- | ---- |
 | `IsotropicCellRelax(P_target, alpha)` | steepest-descent scale toward \(P_\mathrm{target}\) |
-| `bulk_mod`, `max_scale` | soft \(B\) and per-step \(\lvert s-1\rvert\) cap (damp flat incomplete-basis EOS) |
+| `set_cell_step(alpha0, max_scale, bulk_mod)` | gain, soft \(B\) and per-step \(\lvert s-1\rvert\) cap (damp flat incomplete-basis EOS) |
 | `StressConverged{0, stol}` | stop when \(\max_d\lvert\sigma_{dd}-\sigma^\*\rvert \le \mathrm{stol}\) |
 
 **XC / spin / occupations.** `XCType::LSDA`; restricted closed shell; no metallic
-smearing. **BZ sampling.** Uniform Monkhorst–Pack `k_mesh`³ (\(2\times2\times2\)).
+smearing. **BZ sampling.** Uniform Monkhorst–Pack mesh (\(2\times2\times2\)).
 
 **Observables.**
 
@@ -88,19 +86,29 @@ smearing. **BZ sampling.** Uniform Monkhorst–Pack `k_mesh`³ (\(2\times2\times
 constexpr double kA0 = 5.58;      // start expanded [Å]
 constexpr double kStol = 1.5e-2;  // residual stress gate [eV/Å³]
 
-cpu::Frame frame(2);
-set_diamond_si(frame, kA0);       // fcc primitive: type 14, mass 28.0855,
-                                  // atom 1 at (a/4.0)(1,1,1), cell (a/2)(0,1,1)…
+cpu::Frame frame(2);               // fcc primitive cell, two Si atoms
+for (int i = 0; i < 2; ++i) {
+    frame.span(kAtom_atomic_number)[i] = 14;
+    frame.span(kAtom_mass)[i] = 28.0855;
+    frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = i * kA0 / 4.0;
+}
+const double h = kA0 / 2.0;
+Mat3 lattice;                      // (0,h,h), (h,0,h), (h,h,0)
+lattice(0, 0) = 0; lattice(0, 1) = h; lattice(0, 2) = h;
+lattice(1, 0) = h; lattice(1, 1) = 0; lattice(1, 2) = h;
+lattice(2, 0) = h; lattice(2, 1) = h; lattice(2, 2) = 0;
+frame.box.set_cell(lattice);
 
-PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
-          /*k_mesh 2×2×2*/ 2, cpu::scf::XCType::LSDA};
-method.tol = 1e-6;
-method.max_iter = 40;
+PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
+          cpu::xc::XCType::LSDA};
+method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
+method.set_convergence(1e-6);
+method.set_max_iter(40);
 
 cpu::minimizer::Minimize opt;
-cpu::minimizer::IsotropicCellRelax cell(/*P_target*/ 0.0, /*alpha*/ 1.0);
-cell.bulk_mod = 3.5;           // eV/Å³ — soft B damps incomplete-basis EOS
-cell.max_scale = 0.012;        // |s−1| cap per step
+cpu::minimizer::IsotropicCellRelax cell(/*P_target*/ 0.0);
+cell.set_cell_step(/*alpha0*/ 1.0, /*max_scale*/ 0.012,  // |s−1| cap per step
+                   /*bulk_mod*/ 3.5);  // eV/Å³ — soft B damps incomplete-basis EOS
 opt.set_optimizer_ref(cell);
 opt.add_criterion(cpu::StressConverged{0.0, kStol});
 opt.on(minimizer::Phase::force).add(std::move(method));  // stress: the plan consumes it
@@ -114,7 +122,7 @@ const double e_ev = frame.meta.get(kEnergy);  // eV
 
 Headers: `cpu/minimize/minimize.h`, `cpu/minimize/cell_relax.h`
 (`IsotropicCellRelax`), `cpu/driver/criteria.h` (`StressConverged`),
-`cpu/planewave/pw_solver.h` (`PW`). The UPF is the in-tree
+`cpu/planewave/pw.h` (`PW`). The UPF is the in-tree
 `tests/data/pw/Si_lda_nc.upf`.
 
 ### Validation
@@ -140,7 +148,7 @@ an offline **CELL_OPT methodology** twin only (GTH ≠ ONCV).
 | Basis atoms | \((0,0,0)\), \((a/4,a/4,a/4)\) |
 | Cell | \((a/2)(0,1,1)\), \((a/2)(1,0,1)\), \((a/2)(1,1,0)\) |
 | \(E_\mathrm{cut}\) | 15 Ry (tutorial; ONCV production ~60 Ry) |
-| k-mesh | \(2\times 2\times 2\) (`k_mesh = 2`) |
+| k-mesh | \(2\times 2\times 2\), centered on Γ |
 | SCF tol / `max_iter` | \(10^{-6}\) / 40 |
 | XC | LSDA |
 | Relax | α=1, `bulk_mod`=3.5 eV/Å³, `max_scale`=0.012, budget 3 |
@@ -160,18 +168,7 @@ an offline **CELL_OPT methodology** twin only (GTH ≠ ONCV).
 
 **CP2K note.** Quickstep bulk-Si CELL_OPT uses **GTH-PADE + DZVP-GTH**, not
 ONCV plane-wave, so absolute \(a^\*\) / energy are **not** comparable to this
-NC-UPF twin. Methodology input (KEEP_ANGLES / KEEP_SYMMETRY / FIXED_ATOMS,
-\(2\times2\times2\), start \(a_0=5.55\) Å), offline wall / workflow only:
-
-```bash
-module load buildenv-gcc/2026.03-mpich
-export CP2KROOT=…/CP2K/2026.1-…   # site install
-export CP2K_DATA_DIR=$CP2KROOT/share/cp2k/data
-export PATH=$CP2KROOT/bin:$PATH
-export OMP_NUM_THREADS=4
-mpirun -np 1 cp2k.psmp -i si_cellopt.inp -o cellopt.out
-# wall only — absolute a* not comparable to NC-UPF
-```
+NC-UPF twin.
 
 **EOS context (not the hard \(a^\*\) pin).**
 
@@ -183,10 +180,7 @@ mpirun -np 1 cp2k.psmp -i si_cellopt.inp -o cellopt.out
 
 ### Performance
 
-**`perf_exempt`**: there is no fair NC-UPF PW CELL_OPT twin (CP2K Quickstep
-GTH-PADE ≠ ONCV PW; absolute \(a^\*\) is not a CP2K digit twin), so
-\(T_\mathrm{cp2k}\), the ratio and the ≤10× check are n/a. ATV wall
-(informative, ≤3 force launches): **50.2 s** (Release, OMP=8), inside the
+ATV wall (informative, ≤3 force launches): **50.2 s** (Release, OMP=8), inside the
 ≤ 60 s single-rank CPU budget.
 
 ### Limitations

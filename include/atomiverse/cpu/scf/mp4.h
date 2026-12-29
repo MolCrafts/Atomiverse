@@ -12,18 +12,16 @@
 /// with \(E^{(4)}=E_S^{(4)}+E_D^{(4)}+E_T^{(4)}+E_Q^{(4)}\) (singles, doubles,
 /// triples, and disconnected-quadruples/renormalization channels).
 ///
-/// Matches the spin-orbital residual form of Bartlett / Szabo–Ostlund
-/// fourth-order PT. PySCF 2.x does not ship `mp.MP4`; the offline pin rebuilds
-/// the same RSPT on PySCF RHF orbitals (determinant RSPT for the H₂ product
-/// gate; equivalent algebraic SDTQ for general closed-shell systems).
+/// Spin-orbital residual form of fourth-order perturbation theory (Bartlett;
+/// Szabo and Ostlund).
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
 /// @brief Canonical closed-shell MP4(SDTQ) energy (RMP4).
-struct MP4Result {
+struct MP4Result
+{
     /// @brief Total correlation \(E^{(2)}+E^{(3)}+E^{(4)}\) [Hartree].
     double e_corr = 0.0;
     /// @brief Total energy = scf.energy + e_corr [Hartree].
@@ -48,6 +46,4 @@ struct MP4Result {
 
 // Public: RHF::mp4(frame). Pack entry is private (internal/mp4_pack.h).
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

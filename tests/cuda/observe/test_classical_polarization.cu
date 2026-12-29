@@ -11,20 +11,24 @@
 
 using namespace ATV;
 
-namespace {
-class ClassicalPolarization : public ::testing::Test {
-  protected:
+namespace
+{
+class ClassicalPolarization : public ::testing::Test
+{
+  public:
     ATV::cuda::Context runtime;
     ATV::cuda::Frame empty{};
     ATV::cuda::md::ClassicalPolarization observer;
     cpu::Frame host{513};
     ATV::cuda::Frame device;
     cpu::md::ClassicalPolarization ref;
-    void SetUp() override {
+    void SetUp() override
+    {
         const ATV::cuda::geom_t cell[] = {8, 0, 0, 0, 12, 0, 0, 0, 16};
         runtime.host_box.assign_cell(cell);
         host.box = cpu::Box::orthorhombic(8, 12, 16);
-        for (int i = 0; i < 513; ++i) {
+        for (int i = 0; i < 513; ++i)
+        {
             host.span(kAtom_tag)[i] = i + 1;
             host.span(kAtom_mass)[i] = 1;
             host.span(kAtom_charge)[i] = i % 2 ? -.5 : 1;
@@ -40,14 +44,16 @@ class ClassicalPolarization : public ::testing::Test {
         cpu::Context ctx;
         ref.launch({ctx, host, 0, 0});
     }
-    void TearDown() override {
+    void TearDown() override
+    {
         observer.destroy({runtime, empty});
         ATV::cuda::destroy(device);
     }
 };
 } // namespace
 
-TEST_F(ClassicalPolarization, LaunchReturnsZeroForEmptyFrame) {
+TEST_F(ClassicalPolarization, LaunchReturnsZeroForEmptyFrame)
+{
     observer.build({runtime, empty});
     observer.launch({runtime, empty, 0, 0});
     observer.on_retrieve({runtime, empty});
@@ -55,7 +61,8 @@ TEST_F(ClassicalPolarization, LaunchReturnsZeroForEmptyFrame) {
         EXPECT_EQ(v, 0);
 }
 
-TEST_F(ClassicalPolarization, LaunchMatchesCpuAfterEmptyFrameGrows) {
+TEST_F(ClassicalPolarization, LaunchMatchesCpuAfterEmptyFrameGrows)
+{
     observer.build({runtime, empty});
     observer.launch({runtime, empty, 0, 0});
     observer.invalidate_inputs(InputChange::Identity, {runtime, device});
@@ -71,8 +78,8 @@ TEST_F(ClassicalPolarization, LaunchMatchesCpuAfterEmptyFrameGrows) {
     EXPECT_EQ(observer.P(), ref.P());
 }
 
-TEST_F(ClassicalPolarization,
-       ConstructorCopyKeepsSampleAndOwnsSeparateStorage) {
+TEST_F(ClassicalPolarization, ConstructorCopyKeepsSampleAndOwnsSeparateStorage)
+{
     observer.build({runtime, device});
     observer.launch({runtime, device, 0, 0});
     observer.on_retrieve({runtime, device});
@@ -86,7 +93,8 @@ TEST_F(ClassicalPolarization,
     EXPECT_EQ(observer.P(), ref.P());
 }
 
-TEST_F(ClassicalPolarization, DestroyPreservesOtherRuntimePendingSample) {
+TEST_F(ClassicalPolarization, DestroyPreservesOtherRuntimePendingSample)
+{
     ATV::cuda::Context other;
     other.host_box = runtime.host_box;
     observer.build({runtime, device});
@@ -98,7 +106,8 @@ TEST_F(ClassicalPolarization, DestroyPreservesOtherRuntimePendingSample) {
     EXPECT_EQ(observer.P(), ref.P());
 }
 
-TEST_F(ClassicalPolarization, ConstructorMoveTransfersPendingSample) {
+TEST_F(ClassicalPolarization, ConstructorMoveTransfersPendingSample)
+{
     observer.build({runtime, device});
     observer.launch({runtime, device, 0, 0});
     observer.on_retrieve({runtime, device});
@@ -106,6 +115,7 @@ TEST_F(ClassicalPolarization, ConstructorMoveTransfersPendingSample) {
     copy.build({runtime, empty});
     copy.launch({runtime, empty, 0, 0});
     auto moved = std::move(copy);
+    // NOLINTNEXTLINE(bugprone-use-after-move): a moved-from observer must still accept this call
     copy.destroy({runtime, empty});
     moved.on_retrieve({runtime, empty});
     for (double v : moved.P())
@@ -113,14 +123,14 @@ TEST_F(ClassicalPolarization, ConstructorMoveTransfersPendingSample) {
     moved.destroy({runtime, empty});
 }
 
-TEST_F(ClassicalPolarization, OnRetrieveReportsTransientVolumeFailureOnce) {
+TEST_F(ClassicalPolarization, OnRetrieveReportsTransientVolumeFailureOnce)
+{
     observer.build({runtime, empty});
     // A valid later sample must not mask a failed device-side deformation.
     ATV::cuda::Box* resident = nullptr;
     ASSERT_EQ(cudaMalloc(&resident, sizeof(*resident)), cudaSuccess);
     const ATV::cuda::Box zero{};
-    ASSERT_EQ(cudaMemcpy(resident, &zero, sizeof(zero), cudaMemcpyHostToDevice),
-              cudaSuccess);
+    ASSERT_EQ(cudaMemcpy(resident, &zero, sizeof(zero), cudaMemcpyHostToDevice), cudaSuccess);
     runtime.host_box.resident = resident;
     observer.launch({runtime, empty, 0, 0});
     runtime.host_box.resident = nullptr;
@@ -131,12 +141,14 @@ TEST_F(ClassicalPolarization, OnRetrieveReportsTransientVolumeFailureOnce) {
     EXPECT_NO_THROW(observer.on_retrieve({runtime, empty}));
 }
 
-TEST_F(ClassicalPolarization, BuildRejectsInvalidCell) {
+TEST_F(ClassicalPolarization, BuildRejectsInvalidCell)
+{
     runtime.host_box.cell[0] = 0;
     EXPECT_THROW(observer.build({runtime, empty}), std::runtime_error);
 }
 
-TEST_F(ClassicalPolarization, LaunchUsesLatestTiltForSignedImages) {
+TEST_F(ClassicalPolarization, LaunchUsesLatestTiltForSignedImages)
+{
     thrust::device_vector<ATV::cuda::Box> resident(1, runtime.host_box);
     runtime.host_box.resident = resident.data().get();
     observer.build({runtime, device});
@@ -153,7 +165,8 @@ TEST_F(ClassicalPolarization, LaunchUsesLatestTiltForSignedImages) {
     runtime.host_box.resident = nullptr;
     // Net charge 129, mean image (-1, 0, 1), wrapped position (1, 2, 3).
     constexpr double position[] = {-8, 4, 19};
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         EXPECT_EQ(observer.dipole()[d], 129 * position[d]);
         EXPECT_DOUBLE_EQ(observer.P()[d], 129 * position[d] / 1536);
     }

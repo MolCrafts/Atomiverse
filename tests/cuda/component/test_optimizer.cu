@@ -10,16 +10,16 @@
 
 #include "atomiverse/cuda/component/optimizer.cuh"
 
-namespace {
+namespace
+{
 
-class ProbeStub : public ATV::cuda::Optimizer {
+class ProbeStub : public ATV::cuda::Optimizer
+{
   public:
-    std::string name() const override { return "probe_stub"; }
+    [[nodiscard]] std::string name() const override { return "probe_stub"; }
     void launch(const ATV::cuda::LaunchContext& ctx) override { (void)ctx; }
 };
 
 } // namespace
 
-TEST(Optimizer, ProfileCategoryIsModify) {
-    EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::modify);
-}
+TEST(Optimizer, ProfileCategoryIsModify) { EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::modify); }

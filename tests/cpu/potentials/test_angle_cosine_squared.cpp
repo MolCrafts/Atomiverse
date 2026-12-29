@@ -8,16 +8,19 @@
 
 using namespace ATV;
 
-namespace {
-class AngleCosineSquared : public ::testing::Test {
-  protected:
+namespace
+{
+struct AngleCosineSquared : testing::Test
+{
     cpu::Frame f{3};
     cpu::Context ctx;
     cpu::AngleCosineSquared angle{{0.5, 2.0}, {1.0, 0.0}};
 
-    void SetUp() override {
+    void SetUp() override
+    {
         f.box = cpu::Box::cubic(10.);
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 3; ++i)
+        {
             f.span(kAtom_tag)[i] = i;
             f.span(kAtom_x)[i] = i == 0 ? 9. : 0.;
             f.span(kAtom_y)[i] = i == 2 ? 2. : 0.;
@@ -34,34 +37,33 @@ class AngleCosineSquared : public ::testing::Test {
     void TearDown() override { angle.destroy({ctx, f}); }
 };
 
-TEST_F(AngleCosineSquared, ConstructorRejectsInvalidCoefficients) {
+TEST_F(AngleCosineSquared, ConstructorRejectsInvalidCoefficients)
+{
     EXPECT_THROW(cpu::AngleCosineSquared({}, {}), std::invalid_argument);
-    EXPECT_THROW(cpu::AngleCosineSquared({1.}, {1., 2.}),
-                 std::invalid_argument);
+    EXPECT_THROW(cpu::AngleCosineSquared({1.}, {1., 2.}), std::invalid_argument);
     EXPECT_THROW(cpu::AngleCosineSquared({NAN}, {1.}), std::invalid_argument);
-    EXPECT_THROW(cpu::AngleCosineSquared({1.}, {INFINITY}),
-                 std::invalid_argument);
+    EXPECT_THROW(cpu::AngleCosineSquared({1.}, {INFINITY}), std::invalid_argument);
 }
 
-TEST_F(AngleCosineSquared, ProfileCategoryReportsBondedWork) {
+TEST_F(AngleCosineSquared, ProfileCategoryReportsBondedWork)
+{
     EXPECT_EQ(angle.profile_category(), ProfileCategory::bond);
 }
 
-TEST_F(AngleCosineSquared, RespaTermSelectsAngleLevel) {
-    EXPECT_EQ(angle.respa_term(), ATV::md::RespaTerm::angle);
-}
+TEST_F(AngleCosineSquared, RespaTermSelectsAngleLevel) { EXPECT_EQ(angle.respa_term(), ATV::md::RespaTerm::angle); }
 
-TEST_F(AngleCosineSquared, TrialInvariantReturnsTrue) {
-    EXPECT_TRUE(angle.trial_invariant());
-}
+TEST_F(AngleCosineSquared, TrialInvariantReturnsTrue) { EXPECT_TRUE(angle.trial_invariant()); }
 
-TEST_F(AngleCosineSquared, LaunchUsesPeriodicArmsAndSecondCoefficientPair) {
+TEST_F(AngleCosineSquared, LaunchUsesPeriodicArmsAndSecondCoefficientPair)
+{
     // u=(-1,0,0), v=(0,2,0). dU/dcos = -4.
     angle.launch({ctx, f, 0, 0, true, true});
     EXPECT_EQ(f.meta.get(kEnergy), 2.);
     EXPECT_EQ(f.meta.get(kEnergyAngle), 2.);
-    const double fx[] = {0, 2, -2}, fy[] = {4, -4, 0};
-    for (int i = 0; i < 3; ++i) {
+    const double fx[] = {0, 2, -2};
+    const double fy[] = {4, -4, 0};
+    for (int i = 0; i < 3; ++i)
+    {
         EXPECT_EQ(f.span(kAtom_fx)[i], fx[i]);
         EXPECT_EQ(f.span(kAtom_fy)[i], fy[i]);
         EXPECT_EQ(f.span(kAtom_fz)[i], 0.);
@@ -70,7 +72,8 @@ TEST_F(AngleCosineSquared, LaunchUsesPeriodicArmsAndSecondCoefficientPair) {
         EXPECT_EQ(f.meta.get(kStress)[i], i == 3 ? -4. : 0.);
 }
 
-TEST_F(AngleCosineSquared, LaunchHonorsIndependentRequests) {
+TEST_F(AngleCosineSquared, LaunchHonorsIndependentRequests)
+{
     angle.launch({ctx, f, 0, 0, false, true});
     EXPECT_EQ(f.span(kAtom_fy)[0], 0.);
     EXPECT_EQ(f.meta.get(kStress)[3], -4.);
@@ -81,14 +84,17 @@ TEST_F(AngleCosineSquared, LaunchHonorsIndependentRequests) {
     EXPECT_EQ(f.meta.get(kEnergy), 6.);
 }
 
-TEST_F(AngleCosineSquared, LaunchIsRegularAtCollinearLimits) {
-    for (double x : {2., 8.}) {
+TEST_F(AngleCosineSquared, LaunchIsRegularAtCollinearLimits)
+{
+    for (double x : {2., 8.})
+    {
         f.span(kAtom_x)[2] = x;
         f.span(kAtom_y)[2] = 0.;
         f.meta.get(kEnergy) = 0;
         angle.launch({ctx, f, 0, 0, true, true});
         EXPECT_EQ(f.meta.get(kEnergy), x == 2. ? 8. : 0.);
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 3; ++i)
+        {
             EXPECT_EQ(f.span(kAtom_fx)[i], 0.);
             EXPECT_EQ(f.span(kAtom_fy)[i], 0.);
         }
@@ -99,21 +105,19 @@ TEST_F(AngleCosineSquared, LaunchIsRegularAtCollinearLimits) {
     EXPECT_NEAR(f.span(kAtom_fy)[0], 4.e-5, 1.e-14);
 }
 
-TEST_F(AngleCosineSquared, LaunchRejectsCoincidentArm) {
+TEST_F(AngleCosineSquared, LaunchRejectsCoincidentArm)
+{
     f.span(kAtom_x)[0] = 0.;
     EXPECT_THROW(angle.launch({ctx, f, 0, 0}), std::runtime_error);
 }
 
-TEST_F(AngleCosineSquared, LaunchRejectsUnknownType) {
+TEST_F(AngleCosineSquared, LaunchRejectsUnknownType)
+{
     f.span(kAtom_angle_type)(1, 0) = 2;
     EXPECT_THROW(angle.launch({ctx, f, 0, 0}), std::runtime_error);
 }
 } // namespace
 
-TEST_F(AngleCosineSquared, KReturnsStiffnessByType) {
-    EXPECT_EQ(angle.K(), (std::vector<double>{0.5, 2.0}));
-}
+TEST_F(AngleCosineSquared, KReturnsStiffnessByType) { EXPECT_EQ(angle.K(), (std::vector<double>{0.5, 2.0})); }
 
-TEST_F(AngleCosineSquared, Theta0PreservesRadians) {
-    EXPECT_EQ(angle.theta0(), (std::vector<double>{1.0, 0.0}));
-}
+TEST_F(AngleCosineSquared, Theta0PreservesRadians) { EXPECT_EQ(angle.theta0(), (std::vector<double>{1.0, 0.0})); }

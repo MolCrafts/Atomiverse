@@ -1,52 +1,125 @@
 # Polarizable and fluctuating-charge models
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Classical polarization and charge-response models for electrolytes, molten
 salts and electrode cells. Each is a Component on `cpu::md::MD` (or
-`cpu::Evaluate` for a single point) — never a new Driver category and never a
-charge solve inside `KSpace*`. Parameters are constructor arguments and public
-members; there is no `*Config` bag and no factory. Frame is the only I/O token.
+`cpu::Evaluate` for a single point). A constructor takes the model; `set_*`
+calls tune it.
 
-- `cpu::PimInducedDipole{cutoff, alpha_by_type, thole_a, pol_tol, pol_max_iter}`
+- `cpu::PimInducedDipole{cutoff, alpha_by_type}` with `set_damping(thole_a, tt_b)`,
+  `set_convergence(tol)` and `set_max_iter(n)`
   — `Potential`: Polarizable Ion Model (PIM) self-consistent induced dipoles,
   polarization energy, Hellmann–Feynman forces and virial (into `kStress`).
-- `cpu::PimXlDipole{cutoff, alpha_by_type, thole_a, xl_order, pol_tol,
-  pol_max_iter}` — `Potential`: the same PIM with an extended-Lagrangian
+- `cpu::PimXlDipole{cutoff, alpha_by_type, xl_order}` — `Potential`: the same PIM with an extended-Lagrangian
   (iEL/SCF) warm start for the SCC.
 - `cpu::md::QEq(cutoff)` + `set_type(type, chi, eta)` — charge equilibration,
-  default `pre_force` order −50 (LAMMPS `fix qeq/point`).
+  default `pre_force` order −50.
 - `cpu::md::ConstPotMaZe(eta)` — mass-zero constrained (MaZe) electrode-charge
   dynamics, default `pre_force` order −50.
 
-See the [electrode roadmap](../../roadmap/electrodes.md#3-polarizable-coupling) for backend coverage. The archive also contains
-`maze-molten-salt-al` (molten NaCl between Al walls with MaZe charges,
-`REQUIRES KSPACE MD`), which has no section on this page.
+See the [electrode roadmap](../../roadmap/electrodes.md#3-polarizable-coupling) for backend coverage.
 
-Case: `ctest -R '^md/polarizable$'` — sources and oracle record in [`regressions/md/polarizable/`](../../../regressions/md/polarizable/). One section of the case per `##` heading below: `atv_regressions --case md/polarizable --section <name>`.
+Record of the comparison with the reference program: [`regressions/md/polarizable/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/polarizable).
 
 ## Common setup
 
-- **Build:** the sections below require the `MD` module
-  (`extended-lagrangian-dipoles` also `KSPACE`); CPU login shell with
-  `buildenv-gcc/2026.03-mpich`, as in the top-level build instructions.
-- **Oracle policy.** LAMMPS is the binding oracle when it implements the same
-  algorithm (`qeq-fluctuating-charge`, QEQ package). Bulk SCF PIM and MaZe
-  charge dynamics are MetalWalls-only physics; LAMMPS's polarizable paths
-  (Drude oscillators, permanent multipoles, QEq) are a different algorithm.
-  MetalWalls sections pin against the MetalWalls binary, **git c8ad175d**
-  (release branch, `mpirun -n 1 mw`), where MetalWalls can express the model,
-  and against closed-form literature evaluations where it cannot. Offline pins
-  only — never live MetalWalls or LAMMPS in ctest.
+- **Build:** `-DATV_BUILD_MD=ON`.
+- **References.** QEq is compared with the LAMMPS QEQ package. Bulk PIM and
+  MaZe charge dynamics are compared with MetalWalls, **git c8ad175d** (release
+  branch), where MetalWalls can express the model, and with closed-form
+  literature evaluations where it cannot.
 - **Unit bridge** (MetalWalls is atomic units, Atomiverse metal units):
   1 Bohr = 0.529177210903 Å; 1 Ha = 27.211386245988 eV;
   1 Ha/a₀ = 51.42208619083 eV/Å; 1 Eh/e = 27.211386245988 V;
   1 fs = 41.341373335182 a.u. (CODATA-2018, the constants MetalWalls prints in
   its own headers).
-- **Coulomb conversion.** The archived gates used 14.399645 eV·Å/e².
-  Current metal units use `units::coulomb` (14.399645478487878 eV·Å/e²).
-  The dimer replay rescales the Gate B energy and force to the archived
-  constant and checks the unscaled results separately.
+- **Run units.** Select `metal` on the driver (its default is `lj`): the
+  Coulomb constant is then `units::coulomb`, 14.3996454784879 eV·Å/e², and times
+  are in ps.
+
+### Self-consistent dipoles in Python
+
+Use `atv.potentials.pair.PimInducedDipole` with a local driver that holds the
+whole frame. This example uses `metal` units. It evaluates the polarization of a pair, then
+takes one 1 fs step under its polarization forces alone. For a full ion
+model, add permanent charge–charge Coulomb and short-range interactions
+as separate evaluators.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(50)
+atoms = molpy.Block()
+for axis, offset in zip("xyz", (1, -2, 2), strict=True):
+    atoms.insert(axis, np.array([10.0, 10.0 + offset]))
+    atoms.insert("v" + axis, np.zeros(2))
+atoms.insert("mass", np.full(2, 12.0))
+atoms.insert("tag", np.array([17, 3], dtype=np.int32))
+atoms.insert("charge", np.array([1.0, -1.0]))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+frame["atoms"] = atoms
+
+pim = atv.potentials.pair.PimInducedDipole(20.0, [1.0, 1.5])
+pim.set_damping(0.39, tt_b=1.5)
+pim.set_convergence(1e-14)
+pim.set_max_iter(500)
+
+single = atv.Evaluate(units="metal")
+single.set_neighbor(atv.neighbor.NeighborList(pim.cutoff, 0.5))
+single.set_evaluator(pim)
+single.run(frame)
+print(pim.last_pol_energy)  # about -0.05083657 eV
+moments = np.column_stack([frame["atoms"]["induced_dipole_" + axis] for axis in "xyz"])
+print(moments[0])  # e·Å for the first input atom (tag 17)
+
+md = atv.md.MD(units="metal")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+md.set_neighbor(atv.neighbor.NeighborList(pim.cutoff, 0.5))
+md.set_evaluator(pim)
+md.run(frame, 1)
+print(pim.last_pol_iters, pim.last_pol_energy)
+```
+
+Supply `charge` and an unsigned `type_id` for each atom. Types index
+`alpha_by_type` starting at zero. A site with zero or unlisted polarizability
+contributes its charge to the field and has zero induced dipole. The neighbor
+list must cover the cutoff. Only the nearest image of each other atom inside
+the cutoff contributes, even in small boxes.
+
+Choose the parameters in the driver's units, even when the input Frame uses
+a different style.
+
+| Quantity | Run unit | `metal` example | `nano` |
+| --- | --- | --- | --- |
+| Cutoff | length | Å | nm |
+| Polarizability | length³ | Å³ | nm³ |
+| Tang–Toennies inverse range `tt_b` | inverse length | Å⁻¹ | nm⁻¹ |
+| Tolerance `tol` and moments `last_mu` | charge × length | e·Å | e·nm |
+
+The default Thole factor is 0.39 (dimensionless). Tang–Toennies damping
+is off by default. Use `set_damping(None, 1.5)` for Tang–Toennies alone
+or `set_damping(None)` for bare interactions. Thole screening requires
+two polarizable sites. After a damping or convergence change, MD recomputes
+the initial forces before the next velocity update.
+
+The iteration stops when every dipole component changes by less than
+`tol` (default 10⁻¹⁰ in run units). A nonfinite update or failure to converge
+within `max_iter` (default 100) raises `RuntimeError`. A failed solve
+leaves `last_pol_converged` false and the snapshot arrays empty.
+
+Both drivers write `induced_dipole_x`, `induced_dipole_y` and
+`induced_dipole_z` to `frame["atoms"]` in the original atom order and the
+Frame's charge × length units. The evaluator returns independent copies
+of `last_mu` and `dipole_tags` in solver order, which may differ after
+neighbor sorting. For example, a `nano` run on a `metal` Frame returns
+`last_mu` in e·nm and writes the atom columns in e·Å.
+
+In the example, `last_pol_energy` is the polarization contribution in eV.
+The Frame accumulates total energy, forces in eV/Å and the virial
+in `frame.meta["stress"]` in eV, ordered xx, yy, zz, xy, xz, yz.
 
 ### Evaluate an induced dipole pair
 
@@ -77,8 +150,10 @@ int main() {
         frame.span(kAtom_y)[i] = 10 - 2 * i;
         frame.span(kAtom_z)[i] = 10 + 2 * i;
     }
-    ATV::cuda::PimInducedDipole pim(20, {0, 1, 1.5}, 0.39, 1e-12, 500);
-    pim.tt_b = 1.5;
+    ATV::cuda::PimInducedDipole pim(20, {0, 1, 1.5});
+    pim.set_damping(/*thole_a=*/0.39, /*tt_b [1/Å]=*/1.5);
+    pim.set_convergence(1e-12);  // [e·Å]
+    pim.set_max_iter(500);
     ATV::cuda::Evaluate eval;
     eval.set_units("metal");
     eval.set_neighbor(ATV::cuda::NeighborList{20, 0.5});
@@ -91,7 +166,7 @@ int main() {
 
 After the run, match the xyz triples in `last_mu()` to `dipole_tags()`.
 The solver stops at the first update whose largest absolute component
-change is below `pol_tol` in e·Å. A nonfinite update or exhausted
+change is below `tol()` in e·Å. A nonfinite update or exhausted
 iteration budget raises an error at retrieval.
 
 ### PIM physics (shared by the three PIM sections)
@@ -109,7 +184,7 @@ polarizability \(\alpha\) [Å³]; for sites \(i\):
 \[
 E_{\mathrm{pol}}
   =-\tfrac12\sum_i\boldsymbol{\mu}_i\cdot\mathbf{E}_i^{\mathrm{perm}}
-  \quad\text{[eV via `units::coulomb`]}
+  \quad\text{[eV]}
 \]
 
 The permanent field \(\mathbf{E}^{\mathrm{perm}}\) is the Coulomb field of Frame
@@ -117,7 +192,7 @@ point charges (min-image, real-space cutoff). Mutual induction uses the dipole
 interaction tensor with optional **Thole** exponential screening
 (\(u = a\,r/(\alpha_i\alpha_j)^{1/6}\), factors \(\lambda_3,\lambda_5,\lambda_7\);
 Thole 1981, van Duijnen–Swart form). Optional **Tang–Toennies** damping
-\(f_n(br)\) multiplies the same kernels when `tt_b > 0`. Forces are
+\(f_n(br)\) multiplies the same kernels when `tt_b` is set. Forces are
 Hellmann–Feynman at converged SCC (charge–dipole + dipole–dipole). Permanent
 charge–charge Coulomb is **not** included — pair it with `PairCoulCut` / PME;
 double-counting is a user composition error. The SCC throws on any unconverged
@@ -127,21 +202,20 @@ stationary point equals \(U_{qq} - \tfrac12\sum\mu\cdot E^{\mathrm{perm}}\), so
 \(E_{\mathrm{pol}}^{\mathrm{MW}}\) = Coulomb(polarizable run) − Coulomb(same
 geometry, \(\alpha = 0\)).
 
-What MetalWalls cannot express: it has **no Thole damping** (`grep -ri thole`
-over the c8ad175d tree returns zero hits; its only multipole screening is
-Tang–Toennies on the charge→dipole field with a per-pair intensity, a different
-form from `tt_b`), and it is always Ewald-periodic (no truncated-Coulomb mode).
-MetalWalls-comparable configurations therefore use `thole_a = 0`, `tt_b = 0`
-and an isolated-limit extrapolation.
+What MetalWalls cannot express: it has **no Thole damping** (its only multipole
+screening is Tang–Toennies on the charge→dipole field with a per-pair
+intensity, a different form from `tt_b`), and it is always Ewald-periodic (no truncated-Coulomb mode).
+MetalWalls-comparable configurations therefore use no damping
+(`set_damping(std::nullopt)`) and an isolated-limit extrapolation.
 
-**Cost per SCC iteration.** The CPU solver scans all atom pairs, so the
-work grows as \(O(N^2)\) even with a cutoff. The CUDA solver visits the
-cluster pairs in the neighbor list. At fixed density and cutoff, the
-average number of neighboring clusters stays bounded, so the expected
-work grows as \(O(N)\).
+**Cost per SCC iteration.** Both solvers visit the pairs of the mounted
+neighbor list and refuse to run without one: the CPU solver atom pairs, the
+CUDA solver cluster pairs. At fixed density and cutoff the number of
+neighbors stays bounded, so the work grows as \(O(N)\).
 
-**Shared PIM limitations.** Bulk only (no electrode charge solve or joint
-dipole⊕electrode coupling, E5 `dipole-electrode-joint`);
+**Shared PIM limitations.** Bulk only; for dipoles coupled to electrode
+charges see
+[`dipole-electrode-joint`](md-constant-potential.md#dipole-electrode-joint);
 isotropic \(\alpha\) by type (no Drude
 oscillators, no permanent multipoles beyond Frame charges); real-space cutoff
 only — there is no long-range path for the induced-dipole field (pairing with
@@ -152,7 +226,144 @@ only — there is no long-range path for the induced-dipole field (pairing with
 - A. Marin-Laflèche et al., *J. Open Source Softw.* **5**(53), 2373 (2020) (MetalWalls), DOI [10.21105/joss.02373](https://doi.org/10.21105/joss.02373)
 - B. T. Thole, *Chem. Phys.* **59**, 341 (1981); van Duijnen & Swart, *J. Phys. Chem. A* **102**, 2399 (1998) (exponential damping)
 - J. Applequist, J. R. Carl, K.-K. Fung, *J. Am. Chem. Soc.* **94**, 2952 (1972) (isotropic damped point-dipole SCC)
-- Capability map: [metalwalls-capability-map.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/metalwalls-capability-map.md) (E4, §1, §2, §9)
+- Capability map: [metalwalls-capability-map.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/metalwalls-capability-map.md)
+
+## Aspherical ion models (AIM and DAIM)
+
+Use `atv.potentials.pair.AsphericalIon` to relax the short-range shape of
+one deformable species in a cage of rigid ligands. Each oxygen has a signed
+radius change $s$ and a vector $\boldsymbol\nu$ pointing toward extension.
+Omit `eta` for the dipolar model (DAIM). Supply a positive finite `eta`
+in inverse bohr for AIM, which also relaxes a symmetric traceless tensor
+$\kappa$ of lengths. Charges and electric dipoles require separate terms.
+
+For a ligand at displacement $r\mathbf u$ from oxygen, set
+$\rho=r-s-\mathbf u\cdot\boldsymbol\nu-(3\mathbf u\mathbf u^T-I):\kappa$.
+For DAIM set $\kappa=0$. In atomic units the unlike pair
+contributes $P(\rho)+V(r)$, where
+
+$$
+\begin{aligned}
+P(\rho)&=A e^{-a\rho}+B e^{-k\rho},\\
+V(r)&=H e^{-hr}-\sum_{l=6,8} C_l f_l(m_l r)/r^l,\\
+f_l(x)&=1-e^{-x}\sum_{j=0}^l x^j/j!.
+\end{aligned}
+$$
+
+Oxygen pairs use only their own $V$. Rigid pairs contribute zero. Each
+oxygen contributes the absolute self energy
+
+$$
+2D\cosh(\beta s)+\exp(\zeta^2|\boldsymbol\nu|^2)-1
++\exp(\eta^2\kappa:\kappa)-1.
+$$
+
+The quadrupolar self energy vanishes for DAIM. The double contraction counts
+both entries of each off-diagonal pair. An isolated oxygen contributes $2D$.
+See [Jahn and Madden, Eqs. 5–6](https://doi.org/10.1016/j.pepi.2007.04.002).
+Use the nearest periodic image on a single process and a strict cutoff
+with no shift or tail correction.
+
+Each gap depends on one oxygen, so the minimization splits into independent
+Newton solves with four variables for DAIM and nine for AIM. Write
+$\kappa=\sum_m x_m E_m$ in a Frobenius-orthonormal basis consisting of
+$\mathrm{diag}(1,-1,0)/\sqrt{2}$, $\mathrm{diag}(-1,-1,2)/\sqrt{6}$ and
+three symmetric off-diagonal pairs with entries $1/\sqrt{2}$. Then
+$\kappa:\kappa=\sum_m x_m^2$. Append the five components
+$3\mathbf u^T E_m \mathbf u$ to $w=(1,\mathbf u)$ for AIM. With $S=-P'(\rho)$,
+each ligand adds $S w$ to the gradient and $P'' w w^T$ to the Hessian.
+Adding the positive self curvature gives a positive definite block.
+For a vector of dipole or tensor coordinates $y$ with squared inverse length
+$\lambda=\zeta^2$ or $\eta^2$, the self gradient is
+$2\lambda\exp(\lambda|y|^2)y$ and its Hessian is
+$2\lambda\exp(\lambda|y|^2)(I+2\lambda yy^T)$.
+Each iteration costs linear time in the local neighbor count. Backtracking
+controls the step. The default limit is 50 steps and the maximum absolute
+gradient must reach $10^{-13}$ Ha/bohr. Set `max_iter` and `tol` at construction.
+Failure raises an exception and preserves the last successful shape results.
+
+At stationarity the ligand force includes a transverse contribution from
+rotation of $\mathbf u$,
+
+$$
+\mathbf F=(S-V'(r))\mathbf u-
+\frac{S}{r}(I-\mathbf u\mathbf u^T)(\boldsymbol\nu+6\kappa\mathbf u).
+$$
+
+The opposite force acts on oxygen. The pair adds $r\mathbf u\otimes\mathbf F$
+to the configurational virial, stored without volume division as xx, yy, zz, xy, xz, yz in
+`frame.meta["stress"]`.
+
+### A distorted Si cage
+
+This example uses [Serva et al., Eqs. 6–10 and Tables I and III](https://doi.org/10.1063/5.0029702).
+Supply the coefficients in atomic units and the cutoff in run length units.
+Use nonnegative type indices and a nonempty ligand table with one row per
+distinct rigid `type_id`. Exclude the deformable `ion_type` from this table.
+
+All coefficients must be finite. The self parameters `D`, `beta`, `zeta`
+and both gap pairs `A`, `a`, `B`, `k` must be positive. In every radial
+interaction, `H`, `C6` and `C8` must be nonnegative. Zero disables that
+term, but `h`, `m6` and `m8` must still be positive. Use a positive finite
+`cutoff` and `tol` and a positive integer `max_iter`.
+
+Read the constructor settings through properties of the same names.
+`term.ligands` returns a copy. With metal units the Frame reports eV and
+eV/Å. The shape properties return copies in bohr in Frame order, with
+zeros on the rigid sites. `shape_tensors` has shape `(N, 6)` in the same
+order as the virial and returns zeros for DAIM.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+bohr = 1 / 1.8897261245650618  # Å
+n, p, q = np.array([[2, 2, 1], [1, -2, 2], [2, -1, -2]]) / 3
+xyz = np.array([[0, 0, 0], 2.9 * n, -3.6 * n, 3.2 * p, -3.2 * p, 3.2 * q, -3.2 * q])
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(24 * bohr)
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([0] + [1] * 6, dtype=np.uint64))
+for key, col in zip("xyz", xyz.T, strict=True):
+    atoms.insert(key, (12 + col) * bohr)
+frame["atoms"] = atoms
+
+pair = atv.potentials.pair
+oxygen = pair.DipolarShape(0.5287, 1.5723, 1.6838)
+oo = pair.IonRadial(970.7, 2.674, 68.2, 783, 1, 1)
+sio = pair.IonRadial(2930.9, 3.906, 2, 25, 2.2, 2.2)
+silicon = pair.IonLigand(37.15, 1.499, 47863, 9.921, sio)
+term = pair.AsphericalIon(4 * bohr, 0, oxygen, oo, {1: silicon})
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy"], term.radius_changes[0], term.shape_vectors[0])
+```
+
+The radius contracts by about 0.47645 bohr. The vector points away
+from the closest Si, with components approximately
+$(-0.023902,-0.023902,-0.011951)$ bohr.
+
+### Adding quadrupolar deformation
+
+Continue with the same Frame and use illustrative atomic-unit parameters.
+Here both radial terms are disabled so that the deformation controls the
+entire pair interaction. These coefficients demonstrate the API and do
+not represent a fit to silica.
+
+```python
+radial = pair.IonRadial(0, 1, 0, 0, 1, 1)
+ligand = pair.IonLigand(1, 1, 1, 2, radial)
+aim = pair.AsphericalIon(4 * bohr, 0, pair.DipolarShape(1, 1, 1), radial, {1: ligand}, eta=2)
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(aim.cutoff, 0.3))
+driver.set_evaluator(aim)
+driver.run(frame)
+print(frame.meta["energy"], aim.shape_tensors[0])
+```
 
 ## pim-induced-dipole-bulk — Bulk PIM induced dipoles, two-site ion pair {#pim-induced-dipole-bulk}
 
@@ -161,10 +372,10 @@ only — there is no long-range path for the induced-dipole field (pairing with
 The base PIM pin: a two-site charged ion pair evaluated by
 `cpu::PimInducedDipole` on `cpu::Evaluate` (`add_ref` at
 `evaluate::Phase::evaluate`). Gate A compares the undamped model
-(`thole_a = 0`) against the real MetalWalls binary extrapolated to the isolated
+(no Thole damping) with MetalWalls extrapolated to the isolated
 limit; Gate B pins the Thole-damped model (`thole_a = 0.39`) against the
 closed-form Applequist/Thole solution (a literature pin, not a MetalWalls
-number). Fair wall vs MetalWalls on a 512-ion melt: ratio 0.77.
+number).
 
 ### System
 
@@ -175,14 +386,14 @@ number). Fair wall vs MetalWalls on a 512-ion melt: ratio 0.77.
 | Types / \(\alpha\) | type 1 → \(\alpha=1.0\) Å³; type 2 → \(\alpha=1.5\) Å³ (`alpha_by_type={0,1.0,1.5}`) |
 | Box | cubic \(L=50\) Å (min-image ≡ free space at this spacing) |
 | Cutoff | 20 Å |
-| Gate A | `thole_a = 0`, `tt_b = 0`, `pol_tol = 1e-14` e·Å, `pol_max_iter = 500` |
-| Gate B | Thole \(a = 0.39\), Tang–Toennies \(b = 0\) (off), `pol_tol = 10^{-12}` e·Å, `pol_max_iter = 200`; converges in 8 iterations |
+| Gate A | no damping, tolerance 1e-14 e·Å, at most 500 iterations |
+| Gate B | Thole \(a = 0.39\), no Tang–Toennies damping, tolerance \(10^{-12}\) e·Å, at most 200 iterations; converges in 8 iterations |
 
 MetalWalls twin (atomic units): r = 5.669178373877311 a₀, L =
 94.486306231288509 a₀, α(A) = 6.748334494600375 a₀³, α(B) =
 10.122501741900562 a₀³, `coulomb_rcut 47.0` a₀ (Ewald, rtol = ktol = 1e-15),
-`dipoles_minimization cg 1.0e-14 500`. MetalWalls' `damping` block is mandatory
-whenever `polarizability > 0` (omitting it segfaults), so the twin declares
+`dipoles_minimization cg 1.0e-14 500`. MetalWalls requires a `damping` block
+when `polarizability > 0`; the twin declares
 `tt_pair … c = 0.0`, which is exactly undamped. MetalWalls was run over
 L = 50, 100, 200, 400, 800, 1600, 3200 Å and Richardson-extrapolated in
 \(1/L^3\) (the neutralising-background term \(-\tfrac{2\pi}{3V}r^2\) is the only
@@ -207,16 +418,16 @@ frame.span(kAtom_mass)[0] = frame.span(kAtom_mass)[1] = 1.0;
 frame.span(kAtom_tag)[0] = 1;
 frame.span(kAtom_tag)[1] = 2;
 frame.box = cpu::Box::cubic(50.0);
-frame.meta.get(kEnergy) = 0;
 
 cpu::PimInducedDipole pim(/*cutoff [Å]=*/20.0,
-                          /*alpha_by_type=*/{0.0, 1.0, 1.5},
-                          /*thole_a=*/0.39,
-                          /*pol_tol [e·Å]=*/1e-12,
-                          /*pol_max_iter=*/200);
-// optional: pim.tt_b = 0.0;  // Tang–Toennies off by default
+                          /*alpha_by_type=*/{0.0, 1.0, 1.5});
+pim.set_convergence(1e-12);  // [e·Å]
+pim.set_max_iter(200);
+// Thole damping with a = 0.39 is the default; set_damping(0.39, b) adds Tang–Toennies.
 
 cpu::Evaluate eval;
+eval.set_units("metal");
+eval.set_neighbor(cpu::NeighborList<>{20.0, 0.5});
 eval.on(evaluate::Phase::evaluate).add_ref(pim);
 eval.build();
 eval.run(frame);
@@ -228,29 +439,19 @@ const bool ok = pim.last_pol_converged();
 // induced dipoles: pim.last_mu() packed xyz [e·Å]; forces: kAtom_fx/fy/fz
 ```
 
-Files: `pim_induced_dipole.h`, `src/cpu/potentials/pim_induced_dipole.cpp`
-(SCC, Thole/TT, \(E_{\mathrm{pol}}\), HF forces); unit tests in
-`tests/cpu/potentials/test_pim_induced_dipole.cpp` (undamped two-site SCC
-against the closed-form Applequist solution, FD of \(E_{\mathrm{pol}}\) against
-analytic \(F\) within \(5\times 10^{-6}\) eV/Å, Thole).
-
 ### Validation
 
-**Gate A — MetalWalls c8ad175d, `thole_a = 0`, isolated limit.** The section
-converts Atomiverse output to atomic units and compares there, so the pinned
-digits are MetalWalls' own output.
+**Gate A — MetalWalls c8ad175d, no Thole damping, isolated limit.**
 
-| Observable | MetalWalls pin (a.u.) | eV / Å units | Tol | Measured |
-| ---------- | --------------------- | ------------ | --- | -------- |
-| μ_A | **+2.3523561717334e-01** e·a₀ | +1.2448132780408e-01 e·Å | 1e-9 rel | 2.6e-14 |
-| μ_B | **+3.4109164490134e-01** e·a₀ | +1.8049792531618e-01 e·Å | 1e-9 rel | 2.7e-14 |
-| E_pol | **−8.9660039191731e-03** Ha | −2.4397739572766e-01 eV | 1e-7 rel | 3.32e-08 |
-| F_A,x = −F_B,x | **+6.7922032485569e-03** Ha/a₀ | +3.4926913376021e-01 eV/Å | 1e-7 rel | 3.32e-08 |
+| Observable | MetalWalls pin (a.u.) | eV / Å units | Tol |
+| ---------- | --------------------- | ------------ | --- |
+| μ_A | **+2.3523561717334e-01** e·a₀ | +1.2448132780408e-01 e·Å | 1e-9 rel |
+| μ_B | **+3.4109164490134e-01** e·a₀ | +1.8049792531618e-01 e·Å | 1e-9 rel |
+| E_pol | **−8.9660039191731e-03** Ha | −2.4397739572766e-01 eV | 1e-7 rel |
+| F_A,x = −F_B,x | **+6.7922032485569e-03** Ha/a₀ | +3.4926913376021e-01 eV/Å | 1e-7 rel |
 
-In the archived comparison the dipoles matched to machine precision (14 SCC iterations). The energy and force differences reflect the historical Coulomb conversion. Rescaling
-MetalWalls by `14.399645 / 14.399645478456` reproduces the Atomiverse energy to
-6e-14 and the force to 2e-14. The 1e-7 tolerance is one decade above that
-floor.
+The closed-form two-site solution with `units::coulomb` agrees with these numbers to
+better than 1e-10 relative.
 
 **Gate B — Thole/Applequist closed form, `thole_a = 0.39` (literature pin).**
 Two-site Applequist SCC with van Duijnen/Swart exponential λ:
@@ -262,27 +463,27 @@ the paper formulae.
 
 | Quantity | Atomiverse / pin | Tol | Notes |
 | -------- | ---------------: | --- | ----- |
-| \(E_{\mathrm{pol}}\) [eV] | **−0.12040946414707571** | \(\lvert\Delta E\rvert < 10^{-9}\) | `kEnergy` and `last_pol_energy()` |
-| \(F_{A,x}\) [eV/Å] | **+0.040341072868572643** | \(\lvert\Delta F_x\rvert < 10^{-8}\) | action–reaction with \(B\) |
-| \(F_{B,x}\) [eV/Å] | **−0.040341072868572643** | \(\lvert\Delta F_x\rvert < 10^{-8}\) | \(F_{A,x}+F_{B,x}=0\) |
+| \(E_{\mathrm{pol}}\) [eV] | **−0.120409468148179** | \(\lvert\Delta E\rvert < 10^{-9}\) | `kEnergy` and `last_pol_energy()` |
+| \(F_{A,x}\) [eV/Å] | **+0.040341074209072** | \(\lvert\Delta F_x\rvert < 10^{-8}\) | action–reaction with \(B\) |
+| \(F_{B,x}\) [eV/Å] | **−0.040341074209072** | \(\lvert\Delta F_x\rvert < 10^{-8}\) | \(F_{A,x}+F_{B,x}=0\) |
 | \(F_{*,y}\), \(F_{*,z}\) [eV/Å] | 0 | \(\lvert F\rvert < 10^{-12}\) | collinear geometry |
 | \(\mu_{A,x}\) [e·Å] | 0.082882545215708481 | diagnostic | packed in `last_mu()` |
 | \(\mu_{B,x}\) [e·Å] | 0.12342697961661356 | diagnostic | packed in `last_mu()` |
-| SCC iterations | 8 | converged | `pol_tol = 10^{-12}` e·Å |
+| SCC iterations | 8 | converged | tolerance \(10^{-12}\) e·Å |
 | \(E_{\mathrm{pol}} < 0\) | true | exact | polarization stabilizes for \(\alpha\ge 0\) |
 
 ### Performance
 
-The two-site case is below timer resolution, so the wall twin is a 512-ion
+The two-site case is below timer resolution, so the timing uses a 512-ion
 disordered rocksalt PIM single point with the same species (q = ±1,
 α = 1.0 / 1.5 Å³, L = 22.56 Å); single rank, single thread, best of 7 cold runs.
 
 | | wall | iterations |
 | --- | --- | --- |
 | MetalWalls c8ad175d (`Melt dipoles computation` timer) | 8.0124e-02 s | 17 (preconditioned CG, Ewald) |
-| Atomiverse `PimInducedDipole` launch | 6.17e-02 s | 35 (Jacobi, cutoff O(N²)) |
+| Atomiverse `PimInducedDipole` launch | 6.17e-02 s | 35 (Jacobi, cutoff, scan over all pairs) |
 
-`ratio_atv_over_mw = 0.77` (gate ≤ 10). Not an equal-accuracy benchmark: the
+The ratio is 0.77. This is not an equal-accuracy benchmark: the
 two E_pol differ by 3.0 % because Atomiverse truncates at 11 Å with no
 reciprocal-space dipole path while MetalWalls does the full Ewald sum, so 0.77
 is a lower bound on the cost of real parity.
@@ -302,9 +503,8 @@ W=\tfrac12\sum_{i\neq j}\mathbf r_{ij}\otimes\mathbf f_{ij}
 
 and sums it into `kStress`, the stress meta every barostat reads — so
 `cpu::md::NoseHooverNH` (MTK, LAMMPS `fix npt iso` convention) sees
-\(P_{\mathrm{pol}}=\mathrm{tr}(W)/(3V)\) alongside the LJ / Coulomb pair virials
-with no PIM-specific plumbing. No new class: the section composes existing
-Components. Three legs:
+\(P_{\mathrm{pol}}=\mathrm{tr}(W)/(3V)\) alongside the LJ / Coulomb pair virials.
+The check has three legs:
 
 1. **PIM pin** — \(E_{\mathrm{pol}}\), all six Voigt virial components and
    \(P_{\mathrm{pol}}\) against an offline independent numpy implementation of
@@ -321,7 +521,7 @@ Components. Three legs:
 | Geometry | 4×4×4 simple-cubic rock-salt toy IL, \(d=2.35\) Å (compressed start), cubic \(L=9.4\) Å, \(N=64\) |
 | Charges / types | \((-1)^{i_x+i_y+i_z}\): +1 cation (type 0, \(\alpha=0\)), −1 anion (type 1, \(\alpha=3.0\) Å³) |
 | Symmetry breaking | `disp[a] = 0.15·sin(1.7·(i+1) + 2.3·a)` Å (a perfect rock-salt lattice has \(E_{\mathrm{pol}}\equiv 0\)) |
-| PIM | cutoff 4.0 Å (min-image), `thole_a = 0.39`, `tt_b = 0`, `pol_tol = 10^{-13}` e·Å, `pol_max_iter = 1000` (pin converges in 25 Jacobi iterations); \(k = 14.399645\) eV·Å/e² |
+| PIM | cutoff 4.0 Å (min-image), `thole_a = 0.39`, no Tang–Toennies damping, tolerance \(10^{-13}\) e·Å, at most 1000 iterations (converges in 25 Jacobi iterations); \(k = 14.3996454784879\) eV·Å/e² |
 | NPT leg | lattice **stretched** to \(d=2.9\) Å (\(L = 11.6\) Å, start tension \(P_0\approx-0.12\) eV/Å³); `PairLJCut{0.01 eV, 3.0 Å}` + `PairCoulCut` + PIM (`pol_tol` 1e-10, 500 iterations); `NoseHooverNH{T=800 K, τ_T=100 fs, P=0, τ_P=500 fs, dt=1 fs}` + `InitVelocity`, 250 steps |
 
 The NPT leg starts stretched: a stretched ionic melt contracts onto the stiff
@@ -335,34 +535,35 @@ Pin leg — PIM alone, virial read from `kStress`:
 
 ```cpp
 cpu::PimInducedDipole pim(/*cutoff [Å]=*/4.0,
-                          /*alpha_by_type [Å³]=*/{0.0, 3.0},
-                          /*thole_a=*/0.39,
-                          /*pol_tol [e·Å]=*/1e-13,
-                          /*pol_max_iter=*/1000);
+                          /*alpha_by_type [Å³]=*/{0.0, 3.0});
+pim.set_convergence(1e-13);  // [e·Å]
+pim.set_max_iter(1000);
 cpu::Evaluate eval;
+eval.set_units("metal");
+eval.set_neighbor(cpu::NeighborList<>{4.0, 0.3});
 eval.on(evaluate::Phase::evaluate).add_ref(pim);
 eval.build();
 eval.run(f);
 
 const double E_pol = f.meta.get(kEnergy);         // [eV]
-const double* W = f.meta.get(kStress);            // Voigt virial [eV]
+const auto& W = f.meta.get(kStress);              // Voigt virial [eV]
 const double P_pol = (W[0] + W[1] + W[2]) / (3.0 * f.box.volume());
 ```
 
-NPT product composition (the section adds an out-of-library `TrackVolume`
-Criterion via `add_criterion_ref`):
+NPT run of a frame `f2` holding the stretched lattice:
 
 ```cpp
-cpu::PimInducedDipole pim2(4.0, {0.0, 3.0}, 0.39,
-                           /*pol_tol=*/1e-10, /*max_iter=*/500);
+cpu::PimInducedDipole pim2(4.0, {0.0, 3.0});
+pim2.set_max_iter(500);
 cpu::md::MD sim;
+sim.set_units("metal");
 sim.set_evaluator(cpu::PairLJCut{0.01, 3.0, 4.0});
 sim.set_evaluator(cpu::PairCoulCut{4.0});
 sim.set_evaluator_ref(pim2);
-sim.set_neighbor(cpu::md::NeighborList<>{4.0, 0.3});
+sim.set_neighbor(cpu::NeighborList<>{4.0, 0.3});
 sim.set_integrator(cpu::md::NoseHooverNH{
-    /*T_target [K]=*/800.0, /*tau_T [fs]=*/100.0,
-    /*P_target [eV/Å³]=*/0.0, /*tau_P [fs]=*/500.0, /*dt [fs]=*/1.0});
+    /*T_target [K]=*/800.0, /*tau_T [ps]=*/0.1,
+    /*P_target [bar]=*/0.0, /*tau_P [ps]=*/0.5, /*dt [ps]=*/0.001});
 sim.set_observer(cpu::md::InitVelocity{800.0, 20260727u});
 sim.build();
 sim.run(f2, 250);
@@ -371,28 +572,27 @@ const double H = f2.meta.get(kConserved);    // MTK conserved quantity [eV]
 const double V1 = f2.box.volume();           // [Å³]
 ```
 
-### Validation (oracle: literature, MetalWalls-form-validated)
+### Validation (reference: literature)
 
-Pins come from an independent numpy implementation
-(`pim_npt_polarizable_il_pin.py`, numpy 2.5.1) of the truncated Hamiltonian
-`PimInducedDipole` implements, evaluated on the deterministic start
-configuration — not a golden dump of Atomiverse output.
+Pins come from an independent numpy implementation of the truncated
+Hamiltonian `PimInducedDipole` implements, evaluated on the deterministic start
+configuration.
 
-| Quantity | Oracle pin | Tol | Notes |
+| Quantity | Pin | Tol | Notes |
 | -------- | ---------: | --- | ----- |
-| \(E_{\mathrm{pol}}\) [eV] | **−8.695749870555906** | \(\lvert\Delta E\rvert \le 10^{-8}\) | `kEnergy` and `last_pol_energy()` |
-| \(W_{xx}\) [eV] | **−10.66184373345355** | \(\lvert\Delta W\rvert \le 10^{-7}\) | Voigt on `kStress` |
-| \(W_{yy}\) [eV] | **−12.125914211727187** | \(\le 10^{-7}\) | |
-| \(W_{zz}\) [eV] | **−9.657852793291474** | \(\le 10^{-7}\) | |
-| \(W_{xy}\) [eV] | **−0.2325271422922529** | \(\le 10^{-7}\) | full off-diagonal, not just trace |
-| \(W_{xz}\) [eV] | **−2.2469237837238** | \(\le 10^{-7}\) | |
-| \(W_{yz}\) [eV] | **+1.375774440282161** | \(\le 10^{-7}\) | |
-| \(P_{\mathrm{pol}}=\mathrm{tr}(W)/(3V)\) [eV/Å³] | **−0.013021203851134545** | \(\lvert\Delta P\rvert \le 10^{-10}\) | the pressure the barostat sees |
+| \(E_{\mathrm{pol}}\) [eV] | **−8.69575015950823** | \(\lvert\Delta E\rvert \le 10^{-8}\) | `kEnergy` and `last_pol_energy()` |
+| \(W_{xx}\) [eV] | **−10.6618440877375** | \(\lvert\Delta W\rvert \le 10^{-7}\) | Voigt on `kStress` |
+| \(W_{yy}\) [eV] | **−12.1259146146609** | \(\le 10^{-7}\) | |
+| \(W_{zz}\) [eV] | **−9.65785311421366** | \(\le 10^{-7}\) | |
+| \(W_{xy}\) [eV] | **−0.232527150018931** | \(\le 10^{-7}\) | full off-diagonal, not just trace |
+| \(W_{xz}\) [eV] | **−2.24692385838715** | \(\le 10^{-7}\) | |
+| \(W_{yz}\) [eV] | **+1.37577448599797** | \(\le 10^{-7}\) | |
+| \(P_{\mathrm{pol}}=\mathrm{tr}(W)/(3V)\) [eV/Å³] | **−0.0130212042838180** | \(\lvert\Delta P\rvert \le 10^{-10}\) | the pressure the barostat sees |
 | Stress additivity [eV] | pinned PIM trace | \(\le 10^{-6}\) | PIM shares the barostat's `kStress` |
-| SCC | converged (25 iters) | `pol_tol = 10^{-13}` e·Å | throws on non-convergence |
+| SCC | converged (25 iters) | tolerance \(10^{-13}\) e·Å | throws on non-convergence |
 
 Tolerances cover `std::sin` vs `np.sin` position ulps, summation order, and the
-\(10^{-13}\) SCC tail; Atomiverse reproduces the pins to < 1e-14 eV.
+\(10^{-13}\) SCC tail.
 
 **NPT leg invariants (not pins):** per-step SCC convergence, finite conserved
 quantity \(H\), final \(E_{\mathrm{pol}} < 0\), contraction
@@ -403,15 +603,15 @@ quantity \(H\), final \(E_{\mathrm{pol}} < 0\), contraction
 no damping, so both codes evaluate the same kernel), MetalWalls' Ewald,
 Richardson-extrapolated in \(1/L^3\), gives
 \(E_{\mathrm{pol}} = -0.708234375674\) eV against the exact isolated value
-\(-\tfrac12 k\alpha/d^4 = -0.708225558187103\) eV (1.2e-05, the two-point
+\(-\tfrac12 k\alpha/d^4 = -0.708225581720832\) eV (1.2e-05, the two-point
 extrapolation residual) — confirming the convention (sign, factor ½,
 prefactor). On the 64-ion start configuration MetalWalls (full Ewald,
 undamped) gives \(E_{\mathrm{pol}} = -1.682169167852\) eV and
 \(P_{\mathrm{pol}} = -3.2121326023\times10^{-3}\) eV/Å³: the pin is **not
 MetalWalls-expressible** (no Thole damping, no truncated-Coulomb mode in
-MetalWalls), and the gap is the real-space truncation — the numpy oracle at
-rc = 4.7 Å = L/2 already moves \(E_{\mathrm{pol}}\) to −4.892485851954 eV
-(undamped) or −2.668325687238 eV (Thole), while Thole damping alone moves the
+MetalWalls), and the gap is the real-space truncation — the numpy result at
+rc = 4.7 Å = L/2 already moves \(E_{\mathrm{pol}}\) to −4.892486014527 eV
+(undamped) or −2.668325775904 eV (Thole), while Thole damping alone moves the
 rc = 4.0 Å number by only 0.9 %. The truncated \(E_{\mathrm{pol}}\) of a
 rock-salt lattice is not a converged physical quantity.
 
@@ -430,17 +630,16 @@ ktol 1e-7, CG dipoles 1e-7), `mpirun -n 1` vs ATV single rank,
 
 The ratio flatters ATV: MetalWalls does a full Ewald sum over charges,
 charge–dipole and dipole–dipole plus a CG dipole solve, ATV a 4.0 Å-truncated
-\(O(N^2)\) Jacobi SCC plus LJ + coul/cut. A throughput datapoint, not a
-like-for-like kernel benchmark. Runtime ≪ 60 s.
+Jacobi SCC over all pairs plus LJ + coul/cut. This is not a
+like-for-like kernel benchmark.
 
 ### Limitations
 
 - **Toy IL, not a force field.** 64-ion rock-salt lattice with generic
   LJ + coul/cut; a production polarizable-IL parameterization (CL&Pol,
-  Fumi–Tosi + PIM) is downstream usage. The 4.0 Å cutoff is a deterministic
-  pin choice, not production electrostatics.
-- **Isotropic NPT** (`NoseHooverNH` iso convention); no anisotropic /
-  triclinic cell dynamics in this pin.
+  Fumi–Tosi + PIM) needs its own
+  force field. The 4.0 Å cutoff is not production electrostatics.
+- **Isotropic NPT** (`NoseHooverNH` iso convention).
 
 ### References
 
@@ -459,9 +658,7 @@ classical-polarization analogue of XL-BOMD: an auxiliary dipole set
 dynamics and warm-starts the SCC each step. Energy and forces written to the
 Frame are always the owned `PimInducedDipole`'s SCC-converged Hellmann–Feynman
 values — the scheme changes the guess dynamics, never the physics, so the fixed
-point at a stationary geometry **is** the plain SCF PIM answer. MetalWalls'
-own mass-zero route for dipoles (MaZe, SHAKE-like constrained propagation) is
-not implemented.
+point at a stationary geometry **is** the plain SCF PIM answer.
 
 ### Method
 
@@ -475,19 +672,17 @@ coefficients, default order K = 5):
 \]
 
 Each MD step: (1) the SCC of the owned `PimInducedDipole` is warm-started from
-\(\boldsymbol{\mu}^{aux}\) and converged to `pol_tol`; (2) \(E_{\mathrm{pol}}\)
+\(\boldsymbol{\mu}^{aux}\) and converged to its tolerance; (2) \(E_{\mathrm{pol}}\)
 [eV] and Hellmann–Feynman forces land on the Frame; (3) the auxiliary dynamics
-advances with the converged \(\boldsymbol{\mu}^{SCC}\). The implementation
-composes `cpu::PimInducedDipole` (SCC + forces) and `cpu::electronic::XlBomd`
-(Niklasson recursion) element-wise on the nlocal×3 dipole array. The defining
-iEL/SCF properties are the dynamics gates: the XL trajectory tracks the
+advances with the converged \(\boldsymbol{\mu}^{SCC}\). The
+iEL/SCF properties checked below are: the XL trajectory tracks the
 Born–Oppenheimer (cold-SCF) dipole surface, warm starts are strictly cheaper
 than cold SCC, and \(\mathrm{KE} + E_{\mathrm{pol}}\) is conserved as well as by
-the SCF twin.
+the cold-SCF run.
 
 ### Usage
 
-`solver()` reaches the owned SCC solver (`thole_a`, `tt_b`, `pol_tol`, …);
+`solver()` reaches the owned SCC solver, to set its damping, tolerance and iteration cap;
 `propagator()` the Niklasson propagator; `reset()` drops the auxiliary history
 at a geometry discontinuity. If the local atom count changes, XL automatically
 discards its history on the next regular MD step and uses a cold start.
@@ -501,13 +696,14 @@ the driver rebuilds the workspace.
 ```cpp
 cpu::PimXlDipole xl(/*cutoff [Å]=*/10.0,
                     /*alpha_by_type=*/{0.0, 1.0, 1.5},
-                    /*thole_a=*/0.39,
-                    /*xl_order=*/5,          // Niklasson K ∈ [3, 9]
-                    /*pol_tol [e·Å]=*/1e-12,
-                    /*pol_max_iter=*/200);
+                    /*xl_order=*/5);         // Niklasson K ∈ [3, 9]
+xl.solver().set_convergence(1e-12);  // [e·Å]
+xl.solver().set_max_iter(200);
 
 cpu::md::MD sim;
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.5});
+sim.set_units("metal");
+sim.set_neighbor(cpu::NeighborList<>{10.0, 0.5});
+sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.0005});
 sim.set_evaluator_ref(xl);             // permanent q–q Coulomb added separately
 sim.build();
 sim.run(frame, 150);
@@ -519,18 +715,13 @@ xl.last_aux_error();     // max|μ_aux − μ_scc| [e·Å] — distance to BO su
 xl.last_mu();            // converged dipoles, packed xyz [e·Å]
 ```
 
-The section runs the XL twin and the cold-SCF Born–Oppenheimer twin
-(`PimInducedDipole{10.0, {0,1.0,1.5}, 0.39, 1e-12, 200}`) on identical
-trajectories through `cpu::md::MD` (`VelocityVerlet`, `set_evaluator_ref`),
-seeding \(F(t=0)\) with a single-point `cpu::Evaluate` before the first
-half-kick, and differences them step by step. Files: `pim_xl_dipole.h`,
-`pim_induced_dipole.h`, `xl_bomd.h`; unit tests in
-`tests/cpu/potentials/test_pim_xl_dipole.cpp`.
+The dynamics check runs `PimXlDipole` and a cold-SCF `PimInducedDipole` with
+the same parameters on identical trajectories and compares them step by step.
 
 ### Validation
 
 **Gate A — stationary two-site fixed point, MetalWalls c8ad175d
-(`thole_a = 0`).** Geometry of
+(no Thole damping).** Geometry of
 [`pim-induced-dipole-bulk`](#pim-induced-dipole-bulk) (q = ±1 e,
 α = 1.0/1.5 Å³, r = 3 Å, L = 50 Å), driven by `cpu::md::MD` with
 `VelocityVerlet{0.0}` so the auxiliary state persists between launches:
@@ -543,10 +734,9 @@ half-kick, and differences them step by step. Files: `pim_xl_dipole.h`,
 | warm aux deviation [e·Å] | < 1e-10 | — | `last_aux_error()`, 0 at a fixed point |
 
 The Thole two-site values of `pim-induced-dipole-bulk` Gate B
-(\(E_{\mathrm{pol}} = -0.12040946414707571\) eV,
-\(F_{A,x} = \pm 0.040341072868572643\) eV/Å at `thole_a = 0.39`) are the same
-fixed point under damping; an independent closed-form re-derivation agrees to
-~1e-14 relative.
+(\(E_{\mathrm{pol}} = -0.120409468148179\) eV,
+\(F_{A,x} = 0.040341074209072\) eV/Å at `thole_a = 0.39`) are the same
+fixed point under damping.
 
 **Gate B — dynamics** (8-ion perturbed 2×2×2 rocksalt-parity toy, L = 20 Å,
 150 × 0.5 fs velocity Verlet from rest, cutoff 10 Å, SCC tol 1e-12 in both
@@ -563,18 +753,10 @@ twins, shared `thole_a = 0.39`; \(E_{tot} = \mathrm{KE} + E_{\mathrm{pol}}\)
 Both twins start from the identical state
 (\(\lvert E_0^{XL} - E_0^{SCF}\rvert < 10^{-10}\) eV).
 
-### Performance
-
-`perf_exempt` until a fair XL / mass-zero dipole wall twin is timed; LAMMPS has
-no iEL/SCF induced-dipole twin (`ratio_atv_over_oracle` n/a, `within_10x`
-exempt). The algorithmic speed claim gated today: total warm SCC iterations
-strictly below the cold-SCF twin's on the same trajectory.
-
 ### Limitations
 
 - **Guess dynamics only.** Forces/energy are always SCC-converged
-  Hellmann–Feynman; the truncated-SCC ("SCF-less") iEL/0-SCF mode is not
-  exposed.
+  Hellmann–Feynman; there is no truncated-SCC ("SCF-less") iEL/0-SCF mode.
 - **Not MaZe.** MetalWalls' mass-zero SHAKE-constrained dipole propagation is
   not implemented (the MaZe route exists for electrode charges:
   [`maze-symplectic-charge-dynamics`](#maze-symplectic-charge-dynamics)).
@@ -586,7 +768,7 @@ strictly below the cold-SCF twin's on the same trajectory.
 - Niklasson, *Phys. Rev. Lett.* **100**, 123004 (2008) — time-reversible XL
 - Coretti, Bonella & Ciccotti, *J. Chem. Phys.* **149**, 191102 (2018) — MaZe for polarizable models (MetalWalls' route)
 
-## qeq-fluctuating-charge — QEq fluctuating-charge equilibration (LAMMPS `fix qeq/point`) {#qeq-fluctuating-charge}
+## qeq-fluctuating-charge — QEq fluctuating-charge equilibration {#qeq-fluctuating-charge}
 
 ### Summary
 
@@ -599,36 +781,40 @@ charges), QEq equilibrates **every parameterized atom** against its own
 electronegativity. `cpu::md::QEq` binds at `md::Phase::pre_force` (order −50,
 the slot of the electrode solvers) and writes `kAtom_charge` before the pair /
 k-space forces run, so downstream Coulomb styles see equilibrated charges every
-step. The section pins per-atom charges, the QEq objective and the downstream
-`coul/cut` energy against an offline LAMMPS run, plus a 1000-solve perf twin
-(ratio 0.45).
+step. The check compares per-atom charges, the QEq objective and the downstream
+Coulomb energy with LAMMPS `fix qeq/point`.
 
 ### Method
 
-Rappé & Goddard (1991). The energy model is the LAMMPS `fix qeq/point` identity
-(verified against `src/QEQ/fix_qeq_point.cpp`):
+Rappé & Goddard (1991):
 
 \[
 E(q)=\sum_i\Bigl(\chi_i q_i+\tfrac12\eta_i q_i^2\Bigr)
- +\sum_{i<j,\;r_{ij}\le r_c}\frac{q_i q_j}{r_{ij}},
+ +\sum_{i<j,\;r_{ij}\le r_c}k_C\,\frac{q_i q_j}{r_{ij}},
 \qquad \sum_i q_i = q_{\mathrm{tot}}
 \]
 
-with LAMMPS's **bare** \(1/r\) coupling: no qqrd2e prefactor on the
-off-diagonal (`compute_H` fills `0.5/r` on a full neighbor list). The physical
-Coulomb energy of the resulting charges is computed downstream by the pair
-style with \(k_e = 14.399645\) eV·Å/e². Stationarity gives
+\(k_C\) is the Coulomb constant of the run units: 14.3996454784879 eV·Å/e² in
+`metal`, 1 in `lj`. **LAMMPS `fix qeq/point` uses a bare \(1/r\) coupling
+instead**, also in its `metal` units. To use LAMMPS `qeq/point` parameters, solve in
+`lj` units, where \(k_C=1\) and the numbers keep their Å, e and eV meaning. In
+`metal` units the hardness \(\eta\) must be large enough for the
+matrix with \(k_C/r\) to be positive definite; otherwise the solve throws.
+The parameters below fail this test.
+
+Stationarity gives
 
 \[
-(\eta_i\delta_{ij}+J_{ij})\,q=-\chi+\lambda\mathbf 1,
+(\eta_i\delta_{ij}+J_{ij})\,q=-\chi+\lambda\mathbf 1,\qquad J_{ij}=k_C/r_{ij},
 \]
 
-solved with the two-vector scheme of LAMMPS `calculate_Q`: \(Hs=-\chi\),
+solved with two right-hand sides: \(Hs=-\chi\),
 \(Ht=-\mathbf 1\), \(q=s-((\Sigma s-q_{\mathrm{tot}})/\Sigma t)\,t\) — so
-\(\Sigma q = q_{\mathrm{tot}}\) holds exactly. Atomiverse factors the dense
-matrix once per launch (Cholesky) and substitutes both right-hand sides;
-distances use the box minimum image; the matrix is rebuilt every launch, so
-charges follow the moving geometry.
+\(\Sigma q = q_{\mathrm{tot}}\) holds exactly. With a neighbor list that covers
+the cutoff and a box wider than twice the cutoff, Atomiverse solves both by
+Jacobi-preconditioned conjugate gradient on the pairs; otherwise it factors the
+dense matrix (Cholesky). Distances use the box minimum image and are refreshed
+every launch, so charges follow the moving geometry.
 
 Formaldehyde-like 4-atom cluster, LAMMPS `boundary f f f`, 40 Å cube,
 `units metal`:
@@ -646,12 +832,11 @@ Formaldehyde-like 4-atom cluster, LAMMPS `boundary f f f`, 40 Å cube,
 | 2 (O) | 8.741 | 13.364 |
 | 3 (H) | 4.528 | 13.8904 |
 
-Oracle command: `fix q all qeq/point 1 10.0 1.0e-10 500 param.qeq` with
-`pair_style coul/cut 10.0`, `run 0` (setup equilibrates charges before output);
-inputs `in.qeq_point`, `in.qeq_perf`, `param.qeq`.
+LAMMPS command: `fix q all qeq/point 1 10.0 1.0e-10 500 param.qeq` with
+`pair_style coul/cut 10.0`, `run 0` (setup equilibrates charges before output).
 
 **Out of scope:** shielded / Slater kernels (`qeq/shielded`, `qeq/slater`,
-`qeq/dynamic`); Ewald-summed QEq; a sparse / CG solve path.
+`qeq/dynamic`); Ewald-summed QEq.
 
 ### Usage
 
@@ -663,10 +848,11 @@ cpu::md::QEq qeq(/*cutoff [Å]=*/10.0);
 qeq.set_type(/*type=*/1, /*chi [eV]=*/5.343, /*eta [eV/e²]=*/10.126); // C
 qeq.set_type(2, 8.741, 13.364);                                      // O
 qeq.set_type(3, 4.528, 13.8904);                                     // H
-// qeq.qtot = 0.0;  // constrained total charge [e] (default 0, LAMMPS behavior)
+qeq.set_total_charge(0.0);  // [e], the default
 
 cpu::md::MD sim;
-sim.set_neighbor(cpu::md::NeighborList<>{10.0, 0.5});
+sim.set_units("lj");             // k_C = 1: the LAMMPS qeq/point coupling
+sim.set_neighbor(cpu::NeighborList<>{10.0, 0.5});
 sim.set_evaluator(cpu::PairCoulCut{/*cutoff [Å]=*/10.0});  // sees equilibrated q
 sim.set_integrator(cpu::md::VelocityVerlet{0.0});
 sim.set_observer_ref(qeq);       // pre_force −50
@@ -674,61 +860,52 @@ sim.build();
 sim.run(frame, /*nsteps=*/1);   // charges re-equilibrated every step
 
 const auto& q = qeq.charges();   // [e], frame-row order (also on kAtom_charge)
-const double e_qeq = qeq.qeq_energy();   // [eV], bare-1/r kernel objective
+const double e_qeq = qeq.qeq_energy();   // [eV] with these parameters
 const double net = qeq.net_charge();     // [e], equals qtot exactly
 ```
 
-No fallback: every atom type in the frame must be registered via `set_type` —
-`build()` throws on an unparameterized type; `cutoff ≤ 0` and `eta ≤ 0` throw.
-Files: `qeq.h`, `src/cpu/dynamics/qeq.cpp` (dense \(H=\eta\delta+1/r\) +
-Cholesky + two-vector constraint); unit tests in
-`tests/cpu/dynamics/test_qeq.cpp` pin the two-atom closed form
-\(q=(\chi_2-\chi_1)/(\eta_1+\eta_2-2/r)\), constraint conservation,
-beyond-cutoff decoupling, the energy closed form and the throw contracts.
+Every atom type in the frame must be registered via `set_type` —
+`build()` throws on an unparameterized type or without a neighbor
+list that covers the cutoff; `cutoff ≤ 0` and `eta ≤ 0` throw.
+For one solve at a fixed geometry without MD, call `qeq.run(frame, "lj")`.
+For two atoms the closed form is
+\(q=(\chi_2-\chi_1)/(\eta_1+\eta_2-2k_C/r)\).
 
-### Validation (oracle: LAMMPS)
+### Validation (reference: LAMMPS)
 
-LAMMPS 30 Mar 2026 development (patch_30Mar2026-1074-g7f680de296), QEQ package.
+LAMMPS 30 Mar 2026 - Development, QEQ package; Atomiverse in `lj` units.
 
-| Quantity | Atomiverse gate | LAMMPS pin | Tol | Notes |
+| Quantity | Atomiverse | LAMMPS pin | Tol | Notes |
 | -------- | --------------: | ---------: | --- | ----- |
 | \(q(\mathrm C)\) [e] | `charges()[0]` | **+0.046279970820** | abs ≤ **1e-6** | |
 | \(q(\mathrm O)\) [e] | `charges()[1]` | **−0.230795571743** | abs ≤ **1e-6** | |
 | \(q(\mathrm H)\) ×2 [e] | `charges()[2..3]` | **+0.092257800461** | abs ≤ **1e-6** | symmetric H pair |
 | \(\Sigma q\) [e] | two-vector constraint | **0** | abs ≤ **1e-12** | exact by construction |
-| \(E_{\mathrm{QEq}}\) [eV] | `qeq_energy()` | **−0.467311783767** | abs ≤ **1e-6** | bare-1/r objective, derived from pinned q |
-| \(E_{\mathrm{coul}}\) (`coul/cut`) [eV] | `PairCoulCut` on equilibrated q | **−0.254699311955** | abs ≤ **1e-6** | LAMMPS thermo `ecoul`, qqr2e = 14.399645 |
-
-Offline repro: `lmp -in in.qeq_point` (charges + ecoul pins), `lmp -in
-in.qeq_perf` (1000-solve wall).
+| \(E_{\mathrm{QEq}}\) [eV] | `qeq_energy()` | **−0.467311783767** | abs ≤ **1e-6** | derived from the charges |
+| \(E_{\mathrm{coul}}\) (`coul/cut`) [eV] | `PairCoulCut` × 14.399645 | **−0.254699311955** | abs ≤ **1e-6** | LAMMPS thermo `ecoul`; the `lj` run gives −0.0176878883 |
 
 ### Performance
 
-`in.qeq_perf`: 1000 repeated `fix qeq/point` solves (dt = 0) vs 1000 `QEq`
-equilibrations (dense rebuild + Cholesky each launch, continuable
-`MD::run(f, 1)` with a zero `FixAddForce` as energy source) on the same
-geometry, x86_64 epyc login node, 1 thread / 1 proc. The section prints the
-ratio; it is reported, not asserted.
+1000 repeated `fix qeq/point` solves (dt = 0) vs 1000 `QEq` equilibrations with
+the dense solver on the same geometry, one thread.
 
-| Twin | \(T_{\mathrm{LAMMPS}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{LAMMPS}}\) | ≤10× | Caveat |
-| ---- | --------------------------: | -----------------------: | -------------------------------------------: | ---- | ------ |
-| 1000 QEq solves, H₂CO N=4 | 0.000610 | 0.000275 | **0.45** | yes | micro-workload (both sides sub-ms) |
+| Twin | \(T_{\mathrm{LAMMPS}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(T_{\mathrm{ATV}}/T_{\mathrm{LAMMPS}}\) |
+| ---- | --------------------------: | -----------------------: | -------------------------------------------: |
+| 1000 QEq solves, H₂CO N=4 | 0.000610 | 0.000275 | **0.45** |
 
-`perf_exempt` false. At N = 4 a dense factor + two substitutions beats LAMMPS's
-warm-started CG; do not extrapolate 0.45 to production N (dense is
-\(O(N^3)\)).
+Both times are below 1 ms; do not extrapolate the ratio to larger N.
 
 ### Limitations
 
-- **Dense Cholesky** rebuilt every launch — small-N scope (≤ a few hundred
-  atoms), matching the constant-potential dense path.
-- **Point kernel only** (`qeq/point`).
+- **Dense Cholesky**, \(O(N^3)\), when the box is not wider than twice the cutoff
+  or no neighbor list covers the cutoff.
+- **Point kernel only.**
 - **Primary-image minimum-image coupling**; no Ewald-summed QEq.
 
 ### References
 
 - A. K. Rappé, W. A. Goddard III, *J. Phys. Chem.* **95**, 3358 (1991), DOI [10.1021/j100161a070](https://doi.org/10.1021/j100161a070)
-- LAMMPS QEQ package, `src/QEQ/fix_qeq_point.cpp`
+- LAMMPS `fix qeq/point`: <https://docs.lammps.org/fix_qeq.html>
 - Related electrode family: [`const-pot-bo-parallel-plate`](md-constant-potential.md#const-pot-bo-parallel-plate)
 
 ## maze-symplectic-charge-dynamics — Mass-zero constrained (MaZe) electrode charge dynamics {#maze-symplectic-charge-dynamics}
@@ -739,7 +916,7 @@ MaZe evolves constant-potential electrode charges as auxiliary degrees of
 freedom with zero mass, constrained every step to the constant-potential
 condition — the SHAKE-like formulation of Coretti, Scalfi, Bacon, Rotenberg,
 Vuilleumier, Salanne, Ciccotti, Bonella (2020). `cpu::md::ConstPotMaZe`
-(members `symplectic` (default `true`), `maze_tol` [V], `max_maze_iters`;
+(`set_symplectic` (default `true`), `set_convergence(tol)` [V], `set_max_iter`;
 accessors `constraint_residual()`, `last_maze_iters()`, `max_dQ()`, `solver()`)
 runs the symplectic mass-zero dynamics:
 
@@ -747,7 +924,7 @@ runs the symplectic mass-zero dynamics:
   initial state;
 - SHAKE corrections along the constraint gradients
   (\(Q_{n+1} = \tilde Q + A\gamma\), CG on \(A^2\gamma = -\sigma(\tilde Q)\))
-  drive the constraint \(\sigma_i = (AQ - (\Psi - b))_i - \chi\) to `maze_tol`
+  drive the constraint \(\sigma_i = (AQ - (\Psi - b))_i - \chi\) to `tol`
   every step (\(\chi\) = uniform potential shift of the simultaneous
   electroneutrality constraint, along the cached \(u = A^{-1}\mathbf 1\));
 - the CG residual of the SHAKE system **is** the constraint violation, so the
@@ -755,9 +932,9 @@ runs the symplectic mass-zero dynamics:
 
 Solved tightly, the electrode charges are a function of the ionic positions
 only: NVE ionic dynamics is time-reversible and the grand energy
-\(KE + U - \sum_i\Psi_iQ_i\) shows no secular drift. `symplectic = false`
+\(KE + U - \sum_i\Psi_iQ_i\) shows no secular drift. `set_symplectic(false)`
 selects the CG + Kolafa ASPC adiabatic path on `ConstPotBO` (the
-"loose twin" below). `max_maze_iters` is a hard cap — the constraint CG throws
+loose run below). `max_iter` is a hard cap — the constraint CG throws
 if exceeded.
 
 ### Method
@@ -767,7 +944,7 @@ linear solve driven to near machine precision (Coretti 2020 §II.C), giving
 three algorithmic invariants:
 
 1. **Constraint at solver precision every step:**
-   \(\lVert AQ-(\Psi-b)-\chi\mathbf 1\rVert_\infty \le\) `maze_tol`.
+   \(\lVert AQ-(\Psi-b)-\chi\mathbf 1\rVert_\infty \le\) `tol`.
 2. **Time reversibility** (§II.B, §III): an NVE velocity-flip palindrome
    retraces the ionic trajectory, unlike dissipative predictor / loose-SCF
    adiabatic propagation.
@@ -775,16 +952,14 @@ three algorithmic invariants:
    eq. 6), while a loose-tolerance adiabatic twin drifts (Fig. 2 discussion).
 
 The converged charges themselves (MaZe = dense BO solution of the same KKT
-system) are pinned in the unit tests against dense Cholesky `ConstPotBO`, which
-[`const-pot-bo-parallel-plate`](md-constant-potential.md#const-pot-bo-parallel-plate)
-pins against the plate-capacitor algebra. LAMMPS ELECTRODE ships conp/conq
-matrix and CG solvers but no mass-zero charge dynamics.
+system) equal those of the dense
+[`ConstPotBO`](md-constant-potential.md#const-pot-bo-parallel-plate) solve.
 
 **System.** Parallel-plate capacitor as an isolated 10-atom cluster in an
 orthorhombic 30 × 30 × 40 Å cell, `PairGaussianCoul` cutoff 14 Å (> 12.73 Å
 cluster diameter, < half of every cell edge, so every pair interacts exactly
 once — the minimum-image model `ConstPotBO`'s elastance uses with
-`xy_image_range = 0`):
+`xy_image_range()` 0, the default):
 
 | Region | type | N | z [Å] | η [1/Å] | Ψ [V] | mass [amu] |
 | ------ | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -797,14 +972,11 @@ Plate sites at xy ∈ {1.5, 4.5}²; ions ±0.5 e at (2.1, 2.1, 8.5) and
 (4.2, 4.2, 11.5) Å (lateral separation 2.97 Å), zero initial velocity. NVE
 velocity Verlet, dt = 0.25 fs, 400 steps forward, velocity flip, 400 steps back
 (palindrome); grand-energy drift sampled after a 5-step settle. The dissipative
-contrast is the identical trajectory with `symplectic = false`, `cg_tol = 1e-3`
+contrast is the identical trajectory with `set_symplectic(false)`, a CG tolerance of 1e-3
 and ASPC order 2. MetalWalls' twins were also run on the periodic
 6 × 6 × 20 Å cell this cluster was cut from (maximum min-image distance
 10.9 Å); a 12 Å cutoff there would count up to two images per direction while
 the elastance counts one, so that cell is not used for the dynamics.
-
-**Out of scope:** full electrode Ewald / MetalWalls reciprocal matrix;
-electrolyte beyond the two probe ions; thermostat (NVE by design).
 
 ### Usage
 
@@ -812,36 +984,32 @@ electrolyte beyond the two probe ions; thermostat (NVE by design).
 cpu::md::ConstPotMaZe maze(/*eta [1/Å]=*/2.0);
 maze.add_electrode(/*type=*/1, /*Psi [V]=*/0.0);
 maze.add_electrode(/*type=*/2, /*Psi [V]=*/1.0);
-maze.maze_tol = 1e-10;          // ‖σ‖∞ constraint tolerance [V]
-// maze.symplectic = false;     // CG+ASPC adiabatic path
+maze.set_convergence(1e-10);    // ‖σ‖∞ constraint tolerance [V]
+// maze.set_symplectic(false);  // CG+ASPC adiabatic path
 
 std::vector<double> etas = {0.0, 2.0, 2.0, 0.0};   // walls Gaussian, ions point
 cpu::PairGaussianCoul pg(/*cutoff=*/14.0, etas, /*include_self=*/true);
 
 cpu::md::MD sim;
-sim.set_neighbor(cpu::md::NeighborList<>{14.0, 0.5});
+sim.set_units("metal");
+sim.set_neighbor(cpu::NeighborList<>{14.0, 0.5});
 sim.set_evaluator_ref(pg);
-sim.set_integrator(cpu::md::VelocityVerlet{0.25});
+sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.00025});
 sim.set_observer_ref(maze);     // pre_force −50
 sim.set_observer(cpu::md::FixFreeze{1});
 sim.set_observer(cpu::md::FixFreeze{2});
 sim.build();
 sim.run(frame, 400);
-maze.constraint_residual();     // ≤ maze_tol [V]
+maze.constraint_residual();     // ≤ maze.tol() [V]
 maze.last_maze_iters();         // 0 when the Verlet guess already satisfies σ
 maze.max_dQ();                  // max |Q_i(t) − Q_i(t−1)| [e]
 ```
 
-MD sorts rows spatially, so the section resolves the ions by tag. The
+MD sorts rows spatially, so find the ions by tag. The
 underlying BO machinery (electrode registration, eta, images, neutrality,
-`cg_tol`, `predictor_order`) is reached through `solver()`. Files:
-`const_pot_maze.h`, `src/cpu/dynamics/const_pot_maze.cpp` (Verlet
-extrapolation + SHAKE constraint CG + χ neutrality shift); unit tests in
-`tests/cpu/dynamics/test_const_pot_maze_symplectic.cpp` (dense-BO match per
-site, neutrality, zero-iteration re-solve, warm start, adiabatic twin
-unchanged, validation).
+CG tolerance, predictor) is reached through `solver()`.
 
-### Validation (oracle: MetalWalls c8ad175d + Coretti 2020 invariants)
+### Validation (reference: MetalWalls c8ad175d + Coretti 2020 invariants)
 
 Theory: Coretti et al. 2020, DOI 10.1063/5.0007192; MetalWalls JOSS 2020.
 
@@ -860,10 +1028,9 @@ Pin: Q_top = +0.1267076937357 e, rel ≤ 1e-4 (MetalWalls' own image residual).
 The grand energies agree to 7.473e-6 relative at L = 200 Å (MW −0.9831291093381
 eV vs ATV −0.9831217623464 eV), 4e-7 after 1/L³ extrapolation.
 
-**Invariants** (gates carry 10×+ margins over the measurements; Release, GCC
-14.3, x86_64 epyc):
+**Invariants** (Release build):
 
-| Quantity | Atomiverse (MaZe, measured) | MetalWalls (same invariant) | Tol (gate) | Notes |
+| Quantity | Atomiverse (MaZe, measured) | MetalWalls (same invariant) | Tol | Notes |
 | -------- | --------------------------: | --------------------------: | ---------- | ----- |
 | Constraint residual \(\lVert\sigma\rVert_\infty\), every step [V] | **9.99e−11** (max) | 2.83e-16 | ≤ **1e−10** | CG stop rule bounds it directly |
 | Electrode electroneutrality \(\lvert\sum Q\rvert\), every step [e] | **5.6e−17** (max) | exact | ≤ **1e−9** | χ shift along \(u=A^{-1}\mathbf 1\) |
@@ -879,25 +1046,16 @@ MetalWalls' palindrome figure is an upper bound (its text restart file carries
 15 significant digits); its constraint holds with `maze inversion` in one exact
 solve, and MaZe ≡ Born–Oppenheimer there to 1e-17 e per site.
 
-### Performance
-
-`perf_exempt` with a technical reason: MetalWalls needs 7.6–9.0 s for the
-800-step run against ≈ 0.015 s for Atomiverse's MaZe leg (raw ratio ≈ 0.002),
-but the codes do different work per step — MetalWalls converges a full 3D Ewald
-sum with a very fine k-mesh (the 6 Å lateral cell caps the real-space cutoff),
-Atomiverse 45 minimum-image pairs and no reciprocal space. The ratio is not an
-engine benchmark. The section's 2 × 800-step NVE on the 10-atom cell (8×8
-elastance) plus the dilute solve takes 0.03 s (< 1 s).
-
 ### Limitations
 
-- **Minimum-image elastance** on a small textbook cell; no full electrode Ewald.
+- **Minimum-image elastance** on a small textbook cell; no electrode Ewald sum.
 - **Two probe ions, NVE, static walls** — no electrolyte bath, thermostat or
-  piston (compose with `const-pot-il-edl-box`, `piston-electrode-pz`).
+  piston (see [`const-pot-il-edl-box`](md-constant-potential.md#const-pot-il-edl-box) and
+  [`piston-electrode-pz`](md-constant-potential.md#piston-electrode-pz)).
 - **Dense \(O(N_{\mathrm{elec}}^2)\) mat-vecs** in the constraint CG (\(A^2\gamma\)
   via two applications of \(A\)); large-electrode scaling:
   [`const-pot-cg-large-electrode`](md-constant-potential.md#const-pot-cg-large-electrode).
-- The CG+ASPC adiabatic path (`symplectic = false`) is documented under
+- The CG+ASPC adiabatic path (`set_symplectic(false)`) is documented under
   [`electrode-charge-predictor`](md-constant-potential.md#electrode-charge-predictor).
 
 ### References

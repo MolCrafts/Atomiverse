@@ -20,25 +20,27 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
 template <typename Method>
-DirectRPA<Method>::DirectRPA(const Method& mf) : mf_(&mf) {}
+DirectRPA<Method>::DirectRPA(const Method& mf) : mf_(&mf)
+{
+}
 
 template <typename Method>
-DirectRPAResult DirectRPA<Method>::run() const {
+DirectRPAResult DirectRPA<Method>::run() const
+{
     const Method& mf = *mf_;
     if (!mf.has_result())
-        throw std::runtime_error(
-            "DirectRPA::run: no SCF result — call run(frame) first");
+        throw std::runtime_error("DirectRPA::run: no SCF result — call calc_energy(frame) first");
 
     const SlaterDeterminant& det = mf.determinant();
     if (!det.restricted() || det.generalized())
-        throw std::runtime_error(
-            "DirectRPA::run: closed-shell RHF reference required "
-            "(no fallback)");
+    {
+        throw std::runtime_error("DirectRPA::run: closed-shell RHF reference required "
+                                 "(no fallback)");
+    }
 
     using Spin = SlaterDeterminant::Spin;
     const RealMatrix& C = det.coefficients(Spin::alpha);
@@ -48,22 +50,30 @@ DirectRPAResult DirectRPA<Method>::run() const {
     if (n_mo != static_cast<int>(eps_raw.size()))
         throw std::runtime_error("DirectRPA::run: MO dimension mismatch");
 
-    std::vector<int> occ, virt;
-    for (int p = 0; p < n_mo; ++p) {
+    std::vector<int> occ;
+    std::vector<int> virt;
+    for (int p = 0; p < n_mo; ++p)
+    {
         const double f = occupations(p);
         if (f == 1.0)
+        {
             occ.push_back(p);
+        }
         else if (f == 0.0)
+        {
             virt.push_back(p);
+        }
         else
-            throw std::invalid_argument(
-                "DirectRPA::run: fractional occupation — integer "
-                "occupations only");
+        {
+            throw std::invalid_argument("DirectRPA::run: fractional occupation — integer "
+                                        "occupations only");
+        }
     }
     if (occ.empty() || virt.empty())
-        throw std::invalid_argument(
-            "DirectRPA::run: need at least one occupied and one virtual "
-            "orbital (no fallback)");
+    {
+        throw std::invalid_argument("DirectRPA::run: need at least one occupied and one virtual "
+                                    "orbital (no fallback)");
+    }
 
     // Transform the smaller block first on both AO pairs. (ai|bj) = (ia|jb),
     // so the same permutation of gaps and K preserves the spectrum.
@@ -73,15 +83,20 @@ DirectRPAResult DirectRPA<Method>::run() const {
     xt::xtensor<double, 2> ordered(C.shape());
     std::size_t col = 0;
     for (const auto* block : {&first, &second})
-        for (int p : *block) {
+    {
+        for (int p : *block)
+        {
             for (std::size_t mu = 0; mu < C.shape()[0]; ++mu)
                 ordered(mu, col) = C(mu, p);
             ++col;
         }
+    }
 
     const auto n = first.size() * second.size();
-    std::vector<double> gap(n), root_gap(n);
-    for (std::size_t p = 0; p < n; ++p) {
+    std::vector<double> gap(n);
+    std::vector<double> root_gap(n);
+    for (std::size_t p = 0; p < n; ++p)
+    {
         const int a = first[p / second.size()];
         const int b = second[p % second.size()];
         gap[p] = occ_first ? eps_raw(b) - eps_raw(a) : eps_raw(a) - eps_raw(b);
@@ -99,23 +114,21 @@ DirectRPAResult DirectRPA<Method>::run() const {
         // below roundoff for the spectrum, replacing the larger dense ERI.
         internal::ExactJK pairs;
         constexpr double eps = std::numeric_limits<double>::epsilon();
-        pairs.prepare(pack, std::numeric_limits<double>::max(), false, 0.0,
-                      eps * eps);
-        const xt::xtensor<double, 2> co =
-            xt::view(ordered, xt::all(), xt::range(0, split));
-        const xt::xtensor<double, 2> cv =
-            xt::view(ordered, xt::all(), xt::range(split, n_mo));
+        pairs.prepare(pack, std::numeric_limits<double>::max(), false, 0.0, eps * eps);
+        const xt::xtensor<double, 2> co = xt::view(ordered, xt::all(), xt::range(0, split));
+        const xt::xtensor<double, 2> cv = xt::view(ordered, xt::all(), xt::range(split, n_mo));
         return ao2mo_cached_ov(pairs, co, cv, co, cv);
     }();
     // A-B = D is diagonal. Replace the lower triangle of K in place by
     // sqrt(D) (D + 4K) sqrt(D). No exchange block or amplitudes are needed.
     long double trace = 0;
-    for (std::size_t p = 0; p < n; ++p) {
+    for (std::size_t p = 0; p < n; ++p)
+    {
         double* row = K.data() + p * n;
         trace += gap[p] + 2 * row[p];
-        for (std::size_t q = 0; q <= p; ++q) {
-            row[q] = root_gap[p] * (4 * row[q] + (p == q ? gap[p] : 0))
-                     * root_gap[q];
+        for (std::size_t q = 0; q <= p; ++q)
+        {
+            row[q] = root_gap[p] * (4 * row[q] + (p == q ? gap[p] : 0)) * root_gap[q];
             if (!std::isfinite(row[q]))
                 throw std::runtime_error("DirectRPA::run: nonfinite response");
         }
@@ -125,10 +138,10 @@ DirectRPAResult DirectRPA<Method>::run() const {
     out.tr_A = static_cast<double>(trace);
     out.omega_ha.resize(n);
     long double sum = 0;
-    for (std::size_t p = 0; p < n; ++p) {
+    for (std::size_t p = 0; p < n; ++p)
+    {
         if (!std::isfinite(squared(p)) || squared(p) <= internal::kOmega2Tol)
-            throw std::runtime_error(
-                "DirectRPA::run: invalid squared excitation energy");
+            throw std::runtime_error("DirectRPA::run: invalid squared excitation energy");
         out.omega_ha[p] = std::sqrt(squared(p));
         sum += out.omega_ha[p];
     }
@@ -139,6 +152,4 @@ DirectRPAResult DirectRPA<Method>::run() const {
 
 template class DirectRPA<RHF>;
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -1,20 +1,19 @@
 /// @file cpu/scf/ccsd.h
 /// @brief Canonical CCSD / restricted CCSD(T) correlation energy (public API).
 ///
-/// User path: `CCSD{mf}.run(frame)` with RHF or UHF and
-/// `CCSD{rhf}.ccsd_t(frame)` with RHF. Spin-orbital Gauss–Stanton intermediates
-/// (J. Chem. Phys. **103**, 3561 (1995); Stanton et al., J. Chem. Phys.
-/// **94**, 4334 (1991)); (T) from Raghavachari et al., Chem. Phys. Lett.
+/// User path: `CCSD{mf}.calc_energy(frame)` with RHF or UHF and
+/// `CCSD{rhf}.ccsd_t(frame)` with RHF. Restricted amplitudes and triples
+/// use spatial orbitals. (T) from Raghavachari et al., Chem. Phys. Lett.
 /// **157**, 479 (1989) / Watts, Gauss, Bartlett, J. Chem. Phys. **98**, 8718
-/// (1993). Matches PySCF `cc.CCSD` / `ccsd_t()` on the same RHF orbitals.
+/// (1993).
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
 /// @brief CCSD energy on a converged RHF or UHF reference.
-struct CCSDResult {
+struct CCSDResult
+{
     /// @brief CCSD correlation energy E_CCSD − E_HF [Hartree] (≤ 0).
     double e_corr = 0.0;
     /// @brief Total energy E_HF + E_corr [Hartree].
@@ -29,7 +28,8 @@ struct CCSDResult {
 ///
 /// \f$E_{\mathrm{corr}} = E_{\mathrm{CCSD}} + E_{(T)}\f$, with
 /// \f$E_{(T)}\f$ the non-iterative triples correction (Raghavachari 1989).
-struct CCSDTResult {
+struct CCSDTResult
+{
     /// @brief Total correlation E_CCSD + E_(T) [Hartree] (≤ 0).
     double e_corr = 0.0;
     /// @brief Total energy E_HF + e_corr [Hartree].
@@ -44,10 +44,4 @@ struct CCSDTResult {
     bool converged = false;
 };
 
-namespace internal {
-void validate_uccsd(int frozen, double tol, int max_iter);
-} // namespace internal
-
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -2,9 +2,11 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/scf/rt_td.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 class Frame;
-namespace scf {
+namespace scf
+{
 class RHF;
 /// @brief Closed-shell real-time TDHF after a length-gauge impulse at fixed nuclei.
 /// Use converged, field-free molecular RHF in vacuum with integral Aufbau
@@ -13,7 +15,8 @@ class RHF;
 /// RHF::max_memory_mb (4000 MB by default) covers the dense ERIs, complex
 /// work matrices, samples and saved densities. Set it before run(), for
 /// example to 22000 MB for the 30-water STO-3G replay.
-class RTTDHF {
+class RTTDHF
+{
   public:
     /// @brief Configure exponential midpoint propagation.
     /// @param reference Borrowed molecular RHF, run anew for each Frame.
@@ -22,8 +25,8 @@ class RTTDHF {
     /// @param kick Integrated electric field [atomic units], electron potential +E·r.
     /// @param frozen Keep the initial canonical Fock operator fixed.
     /// @param stride Steps between complex density snapshots.
-    RTTDHF(RHF& reference, double timestep, BigInt steps,
-           std::array<double, 3> kick, bool frozen = false, BigInt stride = 1);
+    RTTDHF(RHF& reference, double timestep, BigInt steps, std::array<double, 3> kick, bool frozen = false,
+           BigInt stride = 1);
     /// @brief Solve RHF and propagate the occupied orbitals.
     /// Reference preparation caps the gradient tolerance at 1e-12 Hartree
     /// and restores the borrowed setting on return or exception.

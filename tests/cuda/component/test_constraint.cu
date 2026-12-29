@@ -10,16 +10,16 @@
 
 #include "atomiverse/cuda/component/constraint.cuh"
 
-namespace {
+namespace
+{
 
-class ProbeStub : public ATV::cuda::Constraint {
+class ProbeStub : public ATV::cuda::Constraint
+{
   public:
-    std::string name() const override { return "probe_stub"; }
+    [[nodiscard]] std::string name() const override { return "probe_stub"; }
     void launch(const ATV::cuda::LaunchContext& ctx) override { (void)ctx; }
 };
 
 } // namespace
 
-TEST(Constraint, ProfileCategoryIsModify) {
-    EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::modify);
-}
+TEST(Constraint, ProfileCategoryIsModify) { EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::modify); }

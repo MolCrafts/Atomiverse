@@ -6,9 +6,8 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV {
-namespace cuda {
-namespace xc {
+namespace ATV::cuda::xc
+{
 
 /// @brief Evaluate a closed-shell PBE-family XC potential (local part), energy
 ///        density, and GGA flux on the real grid.
@@ -19,22 +18,18 @@ namespace xc {
 /// ρ/2, σ/4, σ/4, σ/4)` with σ = |∇ρ|² — PBE exchange (κ = 0.804,
 /// μ = 0.21951…) over a PW92 LSDA correlation base plus the PBE H gradient
 /// correction. PBEsol changes mu/beta, revPBE changes kappa and RPBE uses
-/// exponential exchange. PW86PBE uses original PW86 exchange, including
-/// the QE small-density and small-gradient masks.
-/// The `ρ < 1e-12` cutoff zeroes every output.
-/// Spin-unpolarized (ζ = 0 exactly, since ρ_α = ρ_β = ρ/2 bitwise): the spin
-/// interpolation f(ζ), its derivative, ζ⁴ and dφ/dρ_σ all vanish identically
-/// in IEEE arithmetic, so only the paramagnetic PW92 channel and the φ = 1
-/// PBE correlation survive — the same exact collapse the ζ = 0 VWN5 kernel
-/// documents in xc_lda.cuh, applied to the CPU's PBE branch term for term.
+/// exponential exchange. PW86PBE uses original PW86 exchange, including the
+/// small-density and small-gradient masks. The `ρ < 1e-12` cutoff zeroes every
+/// output. Spin-unpolarized (ζ = 0 exactly, since ρ_α = ρ_β = ρ/2 bitwise): the
+/// spin interpolation f(ζ), its derivative, ζ⁴ and dφ/dρ_σ all vanish
+/// identically in IEEE arithmetic, so only the paramagnetic PW92 channel and
+/// the φ = 1 PBE correlation survive.
 ///
 /// The kernel fuses the two per-point pieces of `XCBuilder::step`'s GGA grid
 /// loop: the `evaluate_xc` call and the flux assembly
 /// `flux_d = (vσ_aa + ½ vσ_ab) ∂_d ρ`. The gradient arrays are OVERWRITTEN
 /// in place with the flux (each thread reads its own three gradient values
-/// before writing them), because after this kernel the divergence pass needs
-/// only the flux — mirroring how the CPU reuses its scratch lifetime, with
-/// three fewer nr-sized device buffers.
+/// before writing them), because after this kernel the divergence pass needs only the flux.
 ///
 /// The output `d_vxc_r` is the LOCAL part v_ρ only; the caller subtracts the
 /// divergence of the flux (`v_xc = v_ρ − ∇·flux`) after its own FFT pass,
@@ -50,14 +45,18 @@ namespace xc {
 /// @param d_exc_r  Output ε_xc(r) per electron, nr reals [Hartree].
 /// @param nr       Number of real-space grid points.
 /// @param stream   CUDA stream (default stream if null).
-void xc_pbe_grid(cpu::xc::XCType type, const double* d_rho_r, double* d_gx_r,
-                 double* d_gy_r, double* d_gz_r, double* d_vxc_r,
-                 double* d_exc_r, int nr, cudaStream_t stream = nullptr);
+void xc_pbe_grid(cpu::xc::XCType type, const double* d_rho_r, double* d_gx_r, double* d_gy_r, double* d_gz_r,
+                 double* d_vxc_r, double* d_exc_r, int nr, cudaStream_t stream = nullptr);
 
 /// PW differentiates the positive part of each spin density. RawFunctional
-/// evaluates the supplied densities directly and returns both local derivatives.
-/// GPW supplies CP2K-prepared point densities and gradients of the physical fields.
-enum class SpinDensityPolicy { PositivePart, RawFunctional };
+/// evaluates the supplied densities directly and returns both local
+/// derivatives. GPW supplies prepared point densities and gradients of the
+/// physical fields.
+enum class SpinDensityPolicy
+{
+    PositivePart,
+    RawFunctional
+};
 
 /// @brief Collinear spin-GGA PBE family on ρ_α(r), ρ_β(r) and spectral ∇ρ_σ.
 ///
@@ -70,7 +69,7 @@ enum class SpinDensityPolicy { PositivePart, RawFunctional };
 /// policy floors each spin density to 0 (PW FFT ringing), masks the local
 /// derivative at nonpositive raw spins, and retains raw-gradient fluxes.
 /// RawFunctional uses its inputs as supplied with unmasked local derivatives.
-/// Native screens totals below 1e-12. Libxc722Analytic screens below 1e-15.
+/// Native screens totals below 1e-12. LowDensity screens below 1e-15.
 /// @param type PBE, PBEsol, RevPBE, RPBE or PW86PBE, checked before device work.
 /// @param d_rho_a   Real-space α density [electrons/Bohr³].
 /// @param d_rho_b   Real-space β density [electrons/Bohr³].
@@ -86,16 +85,11 @@ enum class SpinDensityPolicy { PositivePart, RawFunctional };
 /// @param nr        Number of real-space grid points.
 /// @param stream    CUDA stream (default stream if null).
 /// @param policy    PW positive-part default or the GPW raw-functional contract.
-/// @param endpoint Analytic point convention. Libxc722Analytic requires PBE.
-void xc_pbe_spin_grid(
-    cpu::xc::XCType type, const double* d_rho_a, const double* d_rho_b,
-    double* d_gax_r, double* d_gay_r, double* d_gaz_r, double* d_gbx_r,
-    double* d_gby_r, double* d_gbz_r, double* d_vxc_a, double* d_vxc_b,
-    double* d_exc_r, int nr, cudaStream_t stream = nullptr,
-    SpinDensityPolicy policy = SpinDensityPolicy::PositivePart,
-    ATV::electronic::PbeEndpoint endpoint =
-        ATV::electronic::PbeEndpoint::Native);
+/// @param endpoint Analytic point convention. LowDensity requires PBE.
+void xc_pbe_spin_grid(cpu::xc::XCType type, const double* d_rho_a, const double* d_rho_b, double* d_gax_r,
+                      double* d_gay_r, double* d_gaz_r, double* d_gbx_r, double* d_gby_r, double* d_gbz_r,
+                      double* d_vxc_a, double* d_vxc_b, double* d_exc_r, int nr, cudaStream_t stream = nullptr,
+                      SpinDensityPolicy policy = SpinDensityPolicy::PositivePart,
+                      ATV::electronic::PbeEndpoint endpoint = ATV::electronic::PbeEndpoint::Native);
 
-} // namespace xc
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::xc

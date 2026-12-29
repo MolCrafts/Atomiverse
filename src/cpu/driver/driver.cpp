@@ -5,7 +5,8 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/driver/backend_traits.h"
 
-namespace ATV {
+namespace ATV
+{
 
 template class Driver<md::Phase, cpu::device_tag>;
 template class Driver<minimizer::Phase, cpu::device_tag>;

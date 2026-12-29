@@ -1,6 +1,6 @@
 # Finite elements
 
-A static problem on a mesh, and the three interfaces it is assembled from.
+Static problems and elastic vibration modes share the same mesh, elements and weak forms.
 
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
@@ -16,6 +16,18 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::fem::StaticProblem::unknowns
 
 ::: ATV::cpu::fem::StaticProblem::run
+
+::: ATV::cpu::fem::ElasticModes
+
+::: ATV::cpu::fem::ElasticModes::density
+
+::: ATV::cpu::fem::ElasticModes::set_element
+
+::: ATV::cpu::fem::ElasticModes::set_weak_form
+
+::: ATV::cpu::fem::ElasticModes::unknowns
+
+::: ATV::cpu::fem::ElasticModes::run
 
 ::: ATV::cpu::fem::Element
 
@@ -45,11 +57,17 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::LinearSegment
 
+::: ATV::cpu::fem::LinearTriangle
+
 ::: ATV::cpu::fem::LinearTetrahedron
 
 ::: ATV::cpu::fem::QuadraticTetrahedron
 
+::: ATV::cpu::fem::HexahedronStrain
+
 ::: ATV::cpu::fem::LinearHexahedron
+
+::: ATV::cpu::fem::LinearHexahedron::strain
 
 ::: ATV::cpu::fem::QuadraticHexahedron
 
@@ -63,9 +81,29 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::WeakForm::add
 
+::: ATV::cpu::fem::VolumetricStrain
+
 ::: ATV::cpu::fem::Elasticity
 
+::: ATV::cpu::fem::Elasticity::volumetric_strain
+
+::: ATV::cpu::fem::Elasticity::bulk_modulus
+
+::: ATV::cpu::fem::ThinShell
+
+::: ATV::cpu::fem::ThinShell::youngs_modulus
+
+::: ATV::cpu::fem::ThinShell::poisson_ratio
+
+::: ATV::cpu::fem::ThinShell::thickness
+
 ::: ATV::cpu::fem::AxialBar
+
+::: ATV::cpu::fem::EulerBernoulliBeam
+
+::: ATV::cpu::fem::EulerBernoulliBeam::axial_stiffness
+
+::: ATV::cpu::fem::EulerBernoulliBeam::flexural_rigidity
 
 ::: ATV::cpu::fem::Conduction
 
@@ -78,6 +116,8 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::fem::ConjugateGradient
 
 ::: ATV::cpu::fem::BandCholesky
+
+::: ATV::cpu::fem::SparseCholesky
 
 ::: ATV::cpu::fem::SparseMatrix
 
@@ -92,6 +132,20 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::fem::to_molpy
 
 ## Atoms tied to a solid
+
+::: ATV::cpu::StaticContinuumTie
+
+::: ATV::cpu::StaticContinuumTie::problem
+
+::: ATV::cpu::StaticContinuumTie::stiffness
+
+::: ATV::cpu::StaticContinuumTie::calc_energy
+
+::: ATV::cpu::StaticContinuumTie::calc_forces
+
+::: ATV::cpu::kStoredEnergy
+
+::: ATV::cpu::kNodeReaction
 
 ::: ATV::cpu::ContinuumTie
 

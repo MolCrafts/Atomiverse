@@ -1,7 +1,0 @@
-chapter = "molecular-dynamics.md"
-label = "Brownian dynamics"
-scope = "Single-rank Python MD with isotropic Gaussian translation and a uniform field in reduced units. Positions only."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "LAMMPS 20250722 drift and Gaussian moments plus Einstein diffusion in regressions/md/brownian. The existing CUDA kernel lacks this Python entry point."

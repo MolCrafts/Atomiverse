@@ -12,9 +12,11 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-cpu::Frame two_atoms(double x0, double x1) {
+cpu::Frame two_atoms(double x0, double x1)
+{
     cpu::Frame f(2);
     f.span(ATV::kAtom_x)[0] = x0;
     f.span(ATV::kAtom_y)[0] = 0.0;
@@ -37,15 +39,15 @@ cpu::Frame two_atoms(double x0, double x1) {
 /// If a component could write convergence straight onto a single shared status, the
 /// first image to settle would have stopped the entire chain, leaving the rest of the
 /// band wherever it happened to be.
-TEST(ReplicaSet, ConvergedFractionStaysBelowOneWhileAnyReplicaIsUnconverged) {
+TEST(ReplicaSet, ConvergedFractionStaysBelowOneWhileAnyReplicaIsUnconverged)
+{
     cpu::Frame initial = two_atoms(0.0, 1.0);
     cpu::Frame final_state = two_atoms(0.0, 5.0);
     cpu::LinearInterpolation expand{final_state, 5};
     cpu::ReplicaSet band{initial, expand};
 
     ASSERT_EQ(band.size(), 5);
-    EXPECT_DOUBLE_EQ(band.converged_fraction(), 0.0)
-        << "a fresh band cannot already be converged";
+    EXPECT_DOUBLE_EQ(band.converged_fraction(), 0.0) << "a fresh band cannot already be converged";
 
     for (int i = 0; i < 5; ++i)
         band.set_converged(i, true);
@@ -59,7 +61,8 @@ TEST(ReplicaSet, ConvergedFractionStaysBelowOneWhileAnyReplicaIsUnconverged) {
     EXPECT_DOUBLE_EQ(band.converged_fraction(), 1.0);
 }
 
-TEST(ReplicaSet, FrameIsolatesCoordinatesForcesAndMetadata) {
+TEST(ReplicaSet, FrameIsolatesCoordinatesForcesAndMetadata)
+{
     auto initial = two_atoms(0, 1);
     initial.span(kAtom_fx)[0] = 7;
     initial.meta.get(kEnergy) = 3;
@@ -68,7 +71,8 @@ TEST(ReplicaSet, FrameIsolatesCoordinatesForcesAndMetadata) {
     band.frame(1).span(kAtom_fx)[0] = -1;
     band.frame(1).meta.get(kEnergy) = 4;
 
-    for (int i : {0, 2}) {
+    for (int i : {0, 2})
+    {
         EXPECT_EQ(band.frame(i).span(kAtom_x)[1], 1);
         EXPECT_EQ(band.frame(i).span(kAtom_fx)[0], 7);
         EXPECT_EQ(band.frame(i).meta.get(kEnergy), 3);

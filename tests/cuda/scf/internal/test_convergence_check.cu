@@ -9,29 +9,30 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/convergence_check.cuh"
 
-namespace {
+namespace
+{
 
-class ConvergenceCheck : public ::testing::Test {
-  protected:
+class ConvergenceCheck : public ::testing::Test
+{
+  public:
     static constexpr double tolerance = 1e-10;
     ATV::cuda::Frame frame;
     ATV::cuda::scf::SCFWorkspace ws;
-    ATV::cuda::scf::internal::ConvergenceCheck check{tolerance, false};
+    ATV::cuda::scf::internal::ConvergenceCheck check{tolerance};
     cudaStream_t stream = nullptr;
     double* alpha_error = nullptr;
     double* beta_error = nullptr;
     double* beta_density = nullptr;
     double* beta_old = nullptr;
 
-    void SetUp() override {
-        ATV_CUDA_CHECK(
-            cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
+    void SetUp() override
+    {
+        ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
         ws.n = 2;
-        for (auto ptr : {&ws.P, &ws.P_old, &alpha_error, &beta_error,
-                         &beta_density, &beta_old}) {
+        for (auto* ptr : {&ws.P, &ws.P_old, &alpha_error, &beta_error, &beta_density, &beta_old})
+        {
             ATV_CUDA_CHECK(cudaMalloc(ptr, 4 * sizeof(double)));
-            ATV_CUDA_CHECK(
-                cudaMemsetAsync(*ptr, 0, 4 * sizeof(double), stream));
+            ATV_CUDA_CHECK(cudaMemsetAsync(*ptr, 0, 4 * sizeof(double), stream));
         }
         ATV_CUDA_CHECK(cudaMalloc(&ws.d_residual, sizeof(double)));
         ATV_CUDA_CHECK(cudaMalloc(&ws.d_converged, sizeof(int)));
@@ -40,47 +41,45 @@ class ConvergenceCheck : public ::testing::Test {
         check.build({stream, frame, 0}, ws);
     }
 
-    void TearDown() override {
+    void TearDown() override
+    {
         cudaStreamSynchronize(stream);
-        check.destroy({stream, frame, 0}, ws);
-        for (auto ptr : {ws.P, ws.P_old, alpha_error, beta_error, beta_density,
-                         beta_old, ws.d_residual})
+        check.destroy();
+        for (auto* ptr : {ws.P, ws.P_old, alpha_error, beta_error, beta_density, beta_old, ws.d_residual})
             cudaFree(ptr);
         cudaFree(ws.d_converged);
         cudaFree(frame.scalars);
         cudaStreamDestroy(stream);
     }
 
-    void set_energy(double hartree) {
+    void set_energy(double hartree) const
+    {
         ATV::SystemScalars scalars{};
         scalars.energy = hartree * ATV::units::kHartreeInEv;
-        ATV_CUDA_CHECK(cudaMemcpyAsync(frame.scalars, &scalars, sizeof(scalars),
-                                       cudaMemcpyHostToDevice, stream));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(frame.scalars, &scalars, sizeof(scalars), cudaMemcpyHostToDevice, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     }
 
-    void set_entry(double* destination, double value) {
+    void set_entry(double* destination, double value) const
+    {
         std::array<double, 4> values{value, 0.0, 0.0, 0.0};
-        ATV_CUDA_CHECK(cudaMemcpyAsync(destination, values.data(),
-                                       sizeof(values), cudaMemcpyHostToDevice,
-                                       stream));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(destination, values.data(), sizeof(values), cudaMemcpyHostToDevice, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     }
 
-    int step(int iteration, bool unrestricted = false) {
-        check.step_hf({stream, frame, iteration}, ws, alpha_error,
-                      unrestricted ? beta_error : nullptr,
-                      unrestricted ? beta_density : nullptr,
-                      unrestricted ? beta_old : nullptr);
+    int step(int iteration, bool unrestricted = false)
+    {
+        check.step({stream, frame, iteration}, ws, alpha_error, unrestricted ? beta_error : nullptr,
+                   unrestricted ? beta_density : nullptr, unrestricted ? beta_old : nullptr);
         int flag = -1;
-        ATV_CUDA_CHECK(cudaMemcpyAsync(&flag, ws.d_converged, sizeof(flag),
-                                       cudaMemcpyDeviceToHost, stream));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&flag, ws.d_converged, sizeof(flag), cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         return flag;
     }
 };
 
-TEST_F(ConvergenceCheck, ResetScopesRhfGradientLimitToOneSolve) {
+TEST_F(ConvergenceCheck, ResetScopesRhfGradientLimitToOneSolve)
+{
     check.reset(stream, 1e-11);
     set_entry(alpha_error, 1.5e-11);
     EXPECT_EQ(step(0), 0);
@@ -93,9 +92,10 @@ TEST_F(ConvergenceCheck, ResetScopesRhfGradientLimitToOneSolve) {
     EXPECT_EQ(step(1), 1);
 }
 
-TEST_F(ConvergenceCheck, StepHfRejectsStationaryDensityWithOrbitalError) {
+TEST_F(ConvergenceCheck, StepRejectsStationaryDensityWithOrbitalError)
+{
     // Delta P is exactly zero, while the pre-extrapolation physical Fock
-    // commutator is not. Density-only convergence used to accept this state.
+    // commutator is not. A density-only check would accept this state.
     set_entry(alpha_error, 1e-2);
     EXPECT_EQ(step(0), 0);
     EXPECT_EQ(step(1), 0);
@@ -103,14 +103,16 @@ TEST_F(ConvergenceCheck, StepHfRejectsStationaryDensityWithOrbitalError) {
     EXPECT_EQ(step(2), 1);
 }
 
-TEST_F(ConvergenceCheck, StepHfRequiresEnergyChangeInHartree) {
+TEST_F(ConvergenceCheck, StepRequiresEnergyChangeInHartree)
+{
     EXPECT_EQ(step(0), 0);
     set_energy(-75.0 + 1e-6);
     EXPECT_EQ(step(1), 0);
     EXPECT_EQ(step(2), 1);
 }
 
-TEST_F(ConvergenceCheck, StepHfRequiresDensityResidual) {
+TEST_F(ConvergenceCheck, StepRequiresDensityResidual)
+{
     EXPECT_EQ(step(0), 0);
     set_entry(ws.P, 1e-6);
     EXPECT_EQ(step(1), 0);
@@ -118,7 +120,8 @@ TEST_F(ConvergenceCheck, StepHfRequiresDensityResidual) {
     EXPECT_EQ(step(2), 1);
 }
 
-TEST_F(ConvergenceCheck, StepHfCombinesBothSpinOrbitalErrors) {
+TEST_F(ConvergenceCheck, StepCombinesBothSpinOrbitalErrors)
+{
     set_entry(alpha_error, 8e-6);
     set_entry(beta_error, 8e-6);
     EXPECT_EQ(step(0, true), 0);
@@ -129,7 +132,8 @@ TEST_F(ConvergenceCheck, StepHfCombinesBothSpinOrbitalErrors) {
     EXPECT_EQ(step(2, true), 1);
 }
 
-TEST_F(ConvergenceCheck, ResetDiscardsAcceptedEnergyHistory) {
+TEST_F(ConvergenceCheck, ResetDiscardsAcceptedEnergyHistory)
+{
     EXPECT_EQ(step(0), 0);
     EXPECT_EQ(step(1), 1);
     check.reset(stream);
@@ -137,7 +141,8 @@ TEST_F(ConvergenceCheck, ResetDiscardsAcceptedEnergyHistory) {
     EXPECT_EQ(step(3), 1);
 }
 
-TEST_F(ConvergenceCheck, StepHfRejectsNonfiniteOrbitalError) {
+TEST_F(ConvergenceCheck, StepRejectsNonfiniteOrbitalError)
+{
     EXPECT_EQ(step(0), 0);
     set_entry(alpha_error, std::numeric_limits<double>::quiet_NaN());
     EXPECT_EQ(step(1), 0);

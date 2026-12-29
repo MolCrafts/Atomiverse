@@ -4,7 +4,8 @@
 
 using ATV::cpu::scf::internal::ip_adc_matrix;
 
-TEST(IpAdc, IpAdcMatrixRetainsSignedMixedCouplingsAndExchangeMetric) {
+TEST(IpAdc, IpAdcMatrixRetainsSignedMixedCouplingsAndExchangeMetric)
+{
     const xt::xtensor<double, 2> m = {{-5., 1.}, {1., -2.}};
     const xt::xtensor<double, 1> eps = {-4., -1., 2.};
     xt::xtensor<double, 4> b = xt::zeros<double>({2, 1, 2, 2});
@@ -21,15 +22,16 @@ TEST(IpAdc, IpAdcMatrixRetainsSignedMixedCouplingsAndExchangeMetric) {
     EXPECT_EQ(h(0, 2), 1.);
     EXPECT_EQ(h(0, 3), -11.);
     // Multiplying B by S and the upper block by S^-1 gives transposes.
-    const double t = std::sqrt(3.);
-    for (int i : {2, 3}) {
+    const double t = std::numbers::sqrt3;
+    for (int i : {2, 3})
+    {
         int j = 5 - i;
-        EXPECT_NEAR((1 + t) * h(i, 0) + (1 - t) * h(j, 0),
-                    (1 + 1 / t) * h(0, i) + (1 - 1 / t) * h(0, j), 1e-13);
+        EXPECT_NEAR((1 + t) * h(i, 0) + (1 - t) * h(j, 0), (1 + 1 / t) * h(0, i) + (1 - 1 / t) * h(0, j), 1e-13);
     }
 }
 
-TEST(IpAdc, IpAdcMatrixMatchesGatherAfterZeroExtension) {
+TEST(IpAdc, IpAdcMatrixMatchesGatherAfterZeroExtension)
+{
     const xt::xtensor<double, 2> m = {{-5., 1.}, {1., -2.}};
     const xt::xtensor<double, 1> eps = {-4., -1., 2., 3.};
     xt::xtensor<double, 4> b = xt::arange<double>(16).reshape({2, 2, 2, 2});
@@ -38,11 +40,14 @@ TEST(IpAdc, IpAdcMatrixMatchesGatherAfterZeroExtension) {
     // Compare every basis vector. Drop hole 1 and both (a,1,1) rows.
     constexpr int keep[] = {0, 2, 3, 4, 6, 7, 8};
     for (int i = 0; i < 7; ++i)
+    {
         for (int j = 0; j < 7; ++j)
             EXPECT_EQ(cvs(i, j), full(keep[i], keep[j]));
+    }
 }
 
-TEST(IpAdc, IpAdcRootsCountsMixedExchangeRootsAndRepeatedSatellites) {
+TEST(IpAdc, IpAdcRootsCountsMixedExchangeRootsAndRepeatedSatellites)
+{
     const xt::xtensor<double, 2> m = {{-5., 0.}, {0., -2.}};
     const xt::xtensor<double, 1> eps = {-3., -3., 1., 2., 3., 4., 5., 6.};
     xt::xtensor<double, 4> b = xt::zeros<double>({2, 6, 2, 2});

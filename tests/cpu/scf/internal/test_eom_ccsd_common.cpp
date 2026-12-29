@@ -10,10 +10,9 @@
 ///                          - (t1_ib t1_ja - t1_jb t1_ia)]
 /// which collapses (equal products) to  fac*(t1_ia t1_jb - t1_ib t1_ja).
 ///
-/// NOTE: EomImds construction is intentionally NOT unit-tested here. Its
-/// hoisted form is the computing constructor `EomImds(const CCSDSolution&)`,
-/// which needs a full converged CCSDSolution (e2e territory). That path is
-/// gated by the eom-ee / eom-ea / eom-ip regressions, not by this unit tier.
+/// EomImds construction is not tested here: its constructor
+/// `EomImds(const CCSDSolution&)` needs a converged CCSDSolution. The eom-ee /
+/// eom-ea / eom-ip regressions cover it.
 
 #include <gtest/gtest.h>
 
@@ -21,13 +20,15 @@
 
 #include "atomiverse/cpu/scf/internal/eom_ccsd_common.h"
 
-namespace {
+namespace
+{
 
 namespace scf = ATV::cpu::scf;
 
 // Hand case: no = nv = 2. Distinct t1 so every t1t1 product is distinct:
 //   t1(0,0)=0.1  t1(0,1)=0.2  t1(1,0)=0.3  t1(1,1)=0.4
-xt::xtensor<double, 2> make_t1() {
+xt::xtensor<double, 2> make_t1()
+{
     xt::xtensor<double, 2> t1 = xt::zeros<double>({2, 2});
     t1(0, 0) = 0.1;
     t1(0, 1) = 0.2;
@@ -39,7 +40,8 @@ xt::xtensor<double, 2> make_t1() {
 // t2 base (make_tau adds the correction onto a copy of t2, element-wise):
 //   (0,0,0,0)=1.0  (0,1,0,1)=0.5  (1,0,1,0)=2.0
 //   (0,1,1,0)=0.6  (1,0,0,1)=0.9  (0,1,0,0)=0.4
-xt::xtensor<double, 4> make_t2() {
+xt::xtensor<double, 4> make_t2()
+{
     xt::xtensor<double, 4> t2 = xt::zeros<double>({2, 2, 2, 2});
     t2(0, 0, 0, 0) = 1.0; // i==j  -> P(ij) kills the correction
     t2(0, 1, 0, 1) = 0.5;
@@ -53,7 +55,8 @@ xt::xtensor<double, 4> make_t2() {
 } // namespace
 
 // fac = 1.0 -> tau (full amplitude).
-TEST(EomCcsdCommon, MakeTauAddsFullDisconnectedTermForFacOne) {
+TEST(EomCcsdCommon, MakeTauAddsFullDisconnectedTermForFacOne)
+{
     const auto tau = scf::make_tau(make_t2(), make_t1(), 1.0);
 
     // Hand computation, correction = fac*(t1_ia t1_jb - t1_ib t1_ja):
@@ -72,7 +75,8 @@ TEST(EomCcsdCommon, MakeTauAddsFullDisconnectedTermForFacOne) {
 }
 
 // fac = 0.5 -> tau-tilde (half correction).
-TEST(EomCcsdCommon, MakeTauAddsHalfDisconnectedTermForFacHalf) {
+TEST(EomCcsdCommon, MakeTauAddsHalfDisconnectedTermForFacHalf)
+{
     const auto tau = scf::make_tau(make_t2(), make_t1(), 0.5);
 
     // Same correction scaled by fac=0.5 -> +/- 0.01.

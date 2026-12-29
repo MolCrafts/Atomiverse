@@ -1,5 +1,5 @@
 /// @file cuda/longrange/ewald.cuh
-/// @brief Reciprocal-space Ewald summation (LAMMPS `kspace_style ewald`) — CUDA.
+/// @brief Reciprocal-space Ewald summation — CUDA.
 ///
 /// GPU mirror of `cpu::KSpaceEwald`. Adds the long-range reciprocal sum, the
 /// self-energy and the neutralizing background of a charged cell on top of
@@ -21,11 +21,12 @@
 #include "atomiverse/cuda/component/curvature_protocol.cuh"
 #include "atomiverse/cuda/longrange/kspace.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV::cuda
+{
 
 /// @brief Reciprocal-space Ewald summation for periodic electrostatics (CUDA).
-class KSpaceEwald : public KSpace, public CurvatureSource {
+class KSpaceEwald : public KSpace, public CurvatureSource
+{
   public:
     /// @brief Set the Ewald split and reciprocal cutoff.
     /// @param alpha Splitting parameter [1/length], `alpha > 0`. Match CoulLong.
@@ -34,28 +35,26 @@ class KSpaceEwald : public KSpace, public CurvatureSource {
     explicit KSpaceEwald(double alpha, double accuracy = 1e-5);
     ~KSpaceEwald() override;
 
-    std::string name() const override { return "ewald"; }
+    [[nodiscard]] std::string name() const override { return "ewald"; }
 
-    bool graph_capturable() const override { return true; }
-    LongRangeContract long_range_contract() const override {
-        return {LongRangeRole::ReciprocalSpace, AccReal(alpha_), AccReal(0),
-                AccReal(accuracy_)};
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] LongRangeContract long_range_contract() const override
+    {
+        return {LongRangeRole::ReciprocalSpace, static_cast<AccReal>(alpha_), static_cast<AccReal>(0),
+                static_cast<AccReal>(accuracy_)};
     }
 
     /// @brief Record whether a consumer reads stress (enables the virial).
     /// @param required True iff a downstream consumer reads stress.
 
-    // Charge-dependent background data (PME also captures it in a graph)
-    // is fixed at build; reject edits until that cache has an update path.
-    bool supports_input_changes(InputChange changes) const override {
-        return !has_input_change(changes, InputChange::Identity)
-               && !has_input_change(changes, InputChange::Charge);
-    }
+    /// @brief Renew the neutralizing background after a change of the charges.
+    /// @param changes Input fields that changed since the last run.
+    /// @param ctx Live context and device frame.
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
     CurvatureSource* as_curvature_source() override { return this; }
     /// @brief Reciprocal-space \(H u\), Laplacian and Laplacian gradient
     ///        from the structure factor of the step's force launch.
-    void add_curvature(const LaunchContext& ctx,
-                       const CurvatureRows& rows) override;
+    void add_curvature(const LaunchContext& ctx, const CurvatureRows& rows) override;
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
@@ -66,8 +65,6 @@ class KSpaceEwald : public KSpace, public CurvatureSource {
   private:
     double alpha_;
     double accuracy_;
-    /// Background energy times volume, k_e π Q² / (2α²) [eV·Å³].
-    double background_coef_ = 0;
 
     int ng_ = 0;                 ///< Number of reciprocal vectors.
     int* d_modes_ = nullptr;     ///< Integer modes (m0, m1, m2) per vector.
@@ -84,5 +81,4 @@ class KSpaceEwald : public KSpace, public CurvatureSource {
     double* d_ti_ = nullptr; ///< Im T(k).
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

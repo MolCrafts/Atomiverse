@@ -13,7 +13,8 @@ using namespace ATV;
 using cpu::scf::RealMatrix;
 using cpu::scf::internal::EigenSolver;
 
-TEST(EigenSolver, StepSolvesStandardEigenproblemForIdentityOverlap) {
+TEST(EigenSolver, StepSolvesStandardEigenproblemForIdentityOverlap)
+{
     // F = diag(2, 1), S = I ⇒ the generalized eigenproblem F C = S C ε reduces
     // to the standard one; eigenvalues are returned ascending {1, 2}.
     RealMatrix F = xt::eye<double>(2);

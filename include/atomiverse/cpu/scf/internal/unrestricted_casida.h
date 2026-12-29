@@ -4,17 +4,21 @@
 #include "atomiverse/cpu/scf/internal/tdhf_pack.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV::cpu::scf::internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// Dense occupied-major singles, alpha followed by beta. LSDA adds its
 /// grid kernel to the Coulomb matrix after construction.
-struct UnrestrictedCasida {
-    enum class Kernel { Coulomb, HartreeFock };
-    UnrestrictedCasida(const SlaterDeterminant& det, const IntegralView& pack,
-                       int n_states, Kernel kernel);
-    TDHFPack::Roots tda() const;
-    static RealMatrix transition_dipoles(const TDHFPack::Roots& roots,
-                                         const RealMatrix& position);
+struct UnrestrictedCasida
+{
+    enum class Kernel
+    {
+        Coulomb,
+        HartreeFock
+    };
+    UnrestrictedCasida(const SlaterDeterminant& det, const IntegralView& pack, int n_states, Kernel interaction);
+    [[nodiscard]] TDHFPack::Roots tda() const;
+    static RealMatrix transition_dipoles(const TDHFPack::Roots& roots, const RealMatrix& position);
 
     RealMatrix A;
     int noa, nva, nob, nvb, na, nb, nov;

@@ -31,22 +31,21 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
 /// @brief Orbital-energy observer component.
 ///
 /// No default bindings: user chooses `end_of_step` of whichever driver hosts
 /// the method (MD, Minimize, or Evaluate).
-class OrbitalInfoObserver : public cpu::Component {
+class OrbitalInfoObserver : public cpu::Component
+{
   public:
     /// @brief Construct.
     /// @param handle        Shared view of the method's latest state.
     /// @param filename      Output TSV path. Empty string disables file output.
     /// @param also_stdout   If true, mirror each row to stdout.
-    OrbitalInfoObserver(MeanFieldOutputs handle, std::string filename = "",
-                        bool also_stdout = false);
+    explicit OrbitalInfoObserver(MeanFieldOutputs handle, std::string filename = "", bool also_stdout = false);
 
     std::string name() const override { return "orbital_info_observer"; }
 
@@ -55,7 +54,7 @@ class OrbitalInfoObserver : public cpu::Component {
     void destroy(const cpu::DestroyContext& ctx) override;
 
     /// @brief Number of rows written (excluding header).
-    int n_rows() const { return n_rows_; }
+    BigInt n_rows() const { return n_rows_; }
 
     /// @brief HOMO energy [eV] from the last launch (undefined before first launch).
     double homo_eV() const { return homo_eV_; }
@@ -75,11 +74,9 @@ class OrbitalInfoObserver : public cpu::Component {
     std::string filename_;
     bool also_stdout_;
     std::ofstream os_;
-    int n_rows_ = 0;
+    BigInt n_rows_ = 0;
     double homo_eV_ = 0;
     double lumo_eV_ = 0;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

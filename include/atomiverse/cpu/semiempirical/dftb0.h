@@ -2,46 +2,74 @@
 /// @brief Non-SCC DFTB (DFTB0) method — static in-tree SK tables, CPU.
 #pragma once
 
-#include <limits>
+#include <array>
 #include <memory>
-#include <span>
 #include <string>
+#include <vector>
 
+#include "atomiverse/cpu/component/neighbor_protocol.h"
+#include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/semiempirical/dftb2.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV::cpu::semiempirical
+{
 
 /// @brief Non-SCC DFTB / DFTB0 energy (+ optional forces) for H/C/N/O.
 ///
 /// Electronic tight-binding without self-consistent charge: Slater–Koster
 /// H0/S from static in-tree tables, generalized eigen, band energy + pair
-/// repulsive. Forces, when requested, are the closed-form non-SCC gradient
-/// (Hellmann–Feynman + Pulay + repulsive) — not a finite difference, and
+/// repulsive. Forces are the closed-form non-SCC gradient (Hellmann–Feynman + Pulay + repulsive),
 /// with no Hubbard / γ / Δq term (contrast @ref DFTB2). Tables:
 /// all ordered H/C/N/O pairs from transcribed DFTB.org mio-1-1
 /// (`basis_data/dftb_mio_sk_tables.h` via `internal/mio_sk_table.h` /
 /// `MioSketchPair`). Supported Z: 1, 6, 7, 8; any other element throws.
 ///
-/// Oracle for pins: **DFTB+** 24.1 (non-SCC / DFTB0 path). For a homonuclear
-/// diatomic the Mulliken fluctuations vanish by symmetry, so DFTB2 reduces to
-/// DFTB0 and both pin the same DFTB+ number — see
-/// `regressions/semiempirical/dftb0/`. Units on the public surface:
-/// energy [eV], positions [Å], forces [eV/Å].
+/// For a homonuclear diatomic the Mulliken fluctuations vanish by symmetry, so
+/// DFTB2 reduces to DFTB0 and both give the same energy. Frame values and
+/// `last_energy()` use the units of the Frame [eV, Å without units].
 ///
 /// @code
 ///   cpu::semiempirical::DFTB0 dftb0;
-///   dftb0.forces(frame);
+///   dftb0.calc_forces(frame);
 ///   eval.on(evaluate::Phase::evaluate).add_ref(dftb0);
 /// @endcode
-class DFTB0 : public cpu::Semiempirical {
+class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::NeighborConsumer
+{
   public:
     /// @brief Construct the neutral closed-shell mio-1-1 method.
-    DFTB0();
+    /// @param boundary Minimum-image molecule (default) or a three-dimensional insulating lattice.
+    explicit DFTB0(DftbBoundary boundary = DftbBoundary::cluster);
+    /// @brief Boundary treatment of the two-centre integrals.
+    /// @return Cluster or lattice.
+    [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
+    /// @brief Select the Brillouin-zone mesh and discard previous results.
+    /// @param points Positive mesh dimensions. Only Gamma is allowed for a cluster.
+    void set_k_points(const ATV::electronic::MonkhorstPack& points);
+    /// @brief Mesh used by subsequent evaluations.
+    /// @return Monkhorst-Pack settings, Gamma by default.
+    [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return mesh_; }
+    /// @brief Spectrum of the last evaluation.
+    /// @return Sampled k points by ascending band in Frame energy units, empty without a result.
+    [[nodiscard]] std::vector<std::vector<double>> last_eigenvalues() const;
+    /// @brief Overwrite energy, charges and extensive virial for a lattice.
+    /// @param frame Periodic geometry and result destination.
+    /// @return Compression-positive tensor xx, yy, zz, xy, xz, yz in Frame pressure units.
+    std::array<double, 6> calc_stress(Frame& frame);
+    /// @brief Intensive stress, zero when unrequested.
+    /// @return Same convention as calc_stress.
+    [[nodiscard]] std::array<double, 6> last_stress() const { return stress_; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override;
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    /// @brief Interaction reach in run length units once the Frame is bound.
+    /// @return Required mio cutoff or zero before build and for clusters.
+    [[nodiscard]] AccReal neighbor_cutoff() const override;
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
     /// @brief Release the retained numerical workspace.
     ~DFTB0() override;
+    DFTB0(const DFTB0&) = delete;
+    DFTB0& operator=(const DFTB0&) = delete;
     /// @brief Transfer the method and its retained workspace.
     /// @param other Source method.
     DFTB0(DFTB0&& other) noexcept;
@@ -50,45 +78,40 @@ class DFTB0 : public cpu::Semiempirical {
     /// @return This method.
     DFTB0& operator=(DFTB0&& other) noexcept;
 
-    /// @brief Overwrite energy [eV] and charges [e]; preserve existing forces.
+    /// @brief Overwrite energy and charges; preserve existing forces.
     /// @param frame Input geometry and result destination.
-    void run(Frame& frame);
+    /// @return Total energy [Hartree]; no iterations.
+    ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
     /// @brief Evaluate energy and charges without modifying the input Frame.
     /// @param frame Input geometry; results remain on the method.
-    void run(const Frame& frame);
-    /// @brief Overwrite energy [eV], charges [e] and analytic forces [eV/Å].
+    /// @return As above.
+    ATV::electronic::EnergyResult calc_energy(const Frame& frame) override;
+    /// @brief Overwrite energy, charges and analytic forces.
     /// @param frame Input geometry and result destination.
-    void forces(Frame& frame);
+    void calc_forces(Frame& frame) override;
 
-    std::string name() const override { return "dftb0"; }
-    /// @brief Declare the Mulliken charge publication to the parent Runtime.
-    /// @return True.
-    bool updates_owned_charges() const override { return true; }
-
+    [[nodiscard]] std::string name() const override { return "dftb0"; }
     /// @brief Allocate or rebuild scratch for the Frame's atom identities.
     /// @param ctx Parent build context.
     void build(const BuildContext& ctx) override;
     /// @brief Accumulate energy and requested forces; overwrite atomic charges.
     /// @param ctx Parent launch context.
+    /// @throws std::invalid_argument if atom, orbital or occupied counts changed since build.
     void launch(const LaunchContext& ctx) override;
 
-    /// @brief Last electronic+repulsive energy [eV]; NaN before success or after failure.
-    /// @return Total energy [eV].
-    double last_energy() const { return energy_; }
-
-    /// @brief Last successful Mulliken charges; empty before a solve or after failure.
-    /// @return Charges [e], in Frame atom order, valid until the next evaluation.
-    std::span<const double> last_charges() const;
+    [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
+    void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
+    void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
 
   private:
+    DftbBoundary boundary_;
+    ATV::electronic::MonkhorstPack mesh_;
+    std::array<double, 6> stress_{};
     struct Workspace;
     std::unique_ptr<Workspace> workspace_;
-    double energy_ = std::numeric_limits<double>::quiet_NaN();
-    void prepare(const Frame& frame);
-    void evaluate(const Frame& frame, bool want_forces);
-    void publish(Frame& frame, bool want_forces, bool accumulate) const;
+    void prepare_(const Frame& frame, bool allow_resize);
+    void evaluate_(const Frame& frame, bool want_forces, bool stress = false, const LaunchContext* run = nullptr);
+    void publish_(Frame& frame, bool want_forces, bool accumulate, bool stress = false) const;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

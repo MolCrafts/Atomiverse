@@ -1,6 +1,6 @@
 # Units across the project
 
-A run chooses one LAMMPS style with `set_units` (Python: `units=`). Bare
+A run chooses one unit style with `set_units` (Python: `units=`). Bare
 component parameters use that style. Frame stores numeric data and serializable
 source-unit metadata; it has no unit algorithms or unit setters.
 
@@ -14,7 +14,7 @@ pressure, electric field, voltage and Coulomb coupling. There is no separate
 hand-maintained table of equation factors.
 
 Electric potential and electric field have independent declarations. In
-particular, LAMMPS `electron` uses V/cm for fields and V for potential. Pressure
+particular, `electron` uses V/cm for fields and V for potential. Pressure
 uses each style's declared pressure unit; Frame virial and kinetic stress remain
 extensive quantities with energy dimensions.
 
@@ -45,24 +45,19 @@ void FixEfield::build(const BuildContext& ctx) {
     field_units_ = ctx.runtime.units.electric_field;
 }
 void FixEfield::launch(const LaunchContext& ctx) {
-    const double ex = field_units_(Ex);
+    const double ex = field_units_(Ex_);
     // The atom loop uses ex directly: fx[i] += charge[i] * ex.
 }
 ```
 
-Public field edits remain effective on the next launch. CUDA kernel argument
+A value changed by a setter is effective on the next launch. CUDA kernel argument
 blocks carry prepared numeric coefficients. Numerical loops do not parse names,
 query a registry, allocate quantities or check dimensions.
 
-`python3 tools/check_unit_codegen.py --compiler /path/to/g++` compares optimized
-assembly with handwritten arithmetic for dynamic scaling, identity conversion
-and compile-time dimension conversion. Identity conversion disappears; the other
-two cases have the same instructions as their handwritten equivalents.
-Actual transformation of arrays still requires reading, scaling and writing
-those arrays. CUDA's fixed-point force representation retains its finite
-resolution; unit conversion does not remove representation error.
+An identity conversion costs nothing: the compiler removes it. CUDA's fixed-point force
+representation keeps its finite resolution; unit conversion does not remove its error.
 
-## Data and solver boundaries
+## Data and method boundaries
 
 Free operations in `cpu/units/frame.h` handle Frame exchange:
 
@@ -83,7 +78,7 @@ from atomiverse import units
 from atomiverse.md import MD, FixEfield
 from atomiverse.md.integrator import VelocityVerlet
 
-units.annotate(frame, "real")       # existing data: Angstrom, fs, amu, e
+units.annotate(frame, "real")  # existing data: Angstrom, fs, amu, e
 sim = MD(units="real")
 sim.set_integrator(VelocityVerlet(0.5))
 sim.set_evaluator(FixEfield(0.02, 0.0, 0.0))  # V/Angstrom
@@ -117,16 +112,16 @@ remain integer data. Unknown floating fields fail at conversion boundaries;
 new physical outputs must add an explicit schema declaration.
 
 Electronic kernels keep their documented native convention (`electronic`:
-Angstrom, eV, fs, amu, e), distinct from LAMMPS `electron` (Bohr, Hartree, fs).
-Solver boundaries prepare native geometry and publish energies, forces, charges
+Angstrom, eV, fs, amu, e), distinct from the `electron` style (Bohr, Hartree, fs).
+A method prepares native geometry and publishes energies, forces, charges
 and extensive stress back in the outer run's units. Publication preserves parent
 array allocations and cached column handles. Molecular mean field, post-HF,
-semiempirical, PW/GPW and QM/MM paths use these boundaries. Native wavefunction
+semiempirical, PW/GPW and QM/MM paths work this way. Native wavefunction
 and spectroscopic result objects retain their explicitly documented units;
 Frame results follow the run. Vibrational finalization converts its workspace
 into the units declared by the spectroscopic result before mass weighting.
 
-CUDA nested electronic solvers use a persistent private device buffer only when
+CUDA nested electronic methods use a persistent private device buffer only when
 physical scales differ. One fused import and export surrounds the solve; SCF
 iterations do not perform conversions. Compatible physical scales borrow the
 parent Frame directly. Input and output stay on the device. The integrator owns
@@ -137,13 +132,10 @@ context temporarily uses native units. Asynchronous output caches its prepared
 unit coefficients at build time, so a later native solve cannot change the
 meaning of already captured data.
 
-## Numerical compatibility
+## Fixed points
 
-The physical definitions replace historical rounded equation constants. Small
-changes from old golden outputs are expected and must be explained where those
-goldens are compared. Electric fields follow the declared V/um and V/nm units in
-micro/nano styles; their force conversions are respectively 1000 and
-160.2176634, replacing the inconsistent historical factors of one. QEq uses the
+Electric fields follow the declared V/µm and V/nm units in the micro and nano styles; their
+force conversions are 1000 and 160.2176634. QEq uses the
 run's Coulomb prefactor; electrode solvers convert public voltage before forming
-their energy/charge equations. There is no legacy unannotated external-input
-fallback.
+their energy/charge equations. External input without a unit declaration is
+refused.

@@ -13,7 +13,8 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/frame/frame.cuh"
 
-namespace ATV::cuda::pw::internal {
+namespace ATV::cuda::pw::internal
+{
 
 /// @brief Device dispersion evaluator owned by one `cuda::pw::PW` across
 ///        calls; one evaluator serves every `pw::Dispersion` model.
@@ -26,7 +27,8 @@ namespace ATV::cuda::pw::internal {
 /// D3 device memory is O(N²/2 · S + T + N) for N atoms, S translations
 /// inside the 40 Bohr coordination box and T pair translations (D2: O(T +
 /// N)); `enqueue` of a too large problem throws instead of allocating.
-class PeriodicDispersion {
+class PeriodicDispersion
+{
   public:
     PeriodicDispersion();
     ~PeriodicDispersion();
@@ -42,8 +44,7 @@ class PeriodicDispersion {
     ///         without volume; std::length_error when the buffers would
     ///         exceed the free device memory; std::logic_error for
     ///         `std::monostate`.
-    void enqueue(const cpu::Frame& frame, const ATV::pw::Dispersion& model,
-                 cudaStream_t stream);
+    void enqueue(const cpu::Frame& frame, const ATV::pw::Dispersion& model, cudaStream_t stream);
 
     /// @brief Add the enqueued term to a device frame (asynchronous).
     /// @param target Frame whose forces [eV/Å], energy [eV] and virial [eV]

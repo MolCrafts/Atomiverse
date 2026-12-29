@@ -11,27 +11,28 @@
 
 using namespace atv_test::potentials;
 
-TEST(BondHarmonic, ComputeMatchesBruteForceAcrossRankCutsOnOneOrEightRanks) {
-    expect_bonded_term_matches_brute_force(
-        cpu::BondHarmonic{{bond_K_eV()}, {kBondR0}}, ATV::kEnergyBond,
-        &BondedEnergies::bond, "bond");
+TEST(BondHarmonic, ComputeMatchesBruteForceAcrossRankCutsOnOneOrEightRanks)
+{
+    expect_bonded_term_matches_brute_force(cpu::BondHarmonic{{bond_K_eV()}, {kBondR0}}, ATV::kEnergyBond,
+                                           &BondedEnergies::bond, "bond");
 }
 
-TEST(BondHarmonic, ComputeRejectsOneUncoveredBondOnEightRanks) {
+TEST(BondHarmonic, ComputeRejectsOneUncoveredBondOnEightRanks)
+{
     ASSERT_TRUE(atv_test::world_size_is({8}));
     auto frame = make_axis_crossing_chains(24.0);
     // Only the rank owning atom 0 will encounter this type after partitioning.
     frame.span(ATV::kAtom_bond_type)(0, 0) = 1;
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::VelocityVerlet{0.0});
-    sim.set_neighbor(cpu::md::NeighborList<>{6.0});
-    sim.on(ATV::md::Phase::force)
-        .add(cpu::BondHarmonic{{bond_K_eV()}, {kBondR0}});
+    sim.set_neighbor(cpu::NeighborList<>{6.0});
+    sim.on(ATV::md::Phase::force).add(cpu::BondHarmonic{{bond_K_eV()}, {kBondR0}});
     sim.build();
     EXPECT_THROW(sim.run(frame, 1), std::invalid_argument);
 }
 
-TEST(BondHarmonic, ComputeRejectsInvalidTypeOnOneOwnerOnEightRanks) {
+TEST(BondHarmonic, ComputeRejectsInvalidTypeOnOneOwnerOnEightRanks)
+{
     ASSERT_TRUE(atv_test::world_size_is({8}));
     cpu::Context ctx;
     MPI_Comm_rank(MPI_COMM_WORLD, &ctx.mpi_rank);
@@ -45,7 +46,8 @@ TEST(BondHarmonic, ComputeRejectsInvalidTypeOnOneOwnerOnEightRanks) {
     bond.build({ctx, f});
     bond.launch({ctx, f, 0, 0});
     // Only rank zero rebuilds. All ranks must still enter the same collectives.
-    if (ctx.mpi_rank == 0) {
+    if (ctx.mpi_rank == 0)
+    {
         f.span(kAtom_bond_type)(0, 0) = 1;
         f.rebuild_tag_index(0, 2);
     }

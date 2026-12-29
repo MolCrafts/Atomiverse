@@ -1,9 +1,0 @@
-chapter = "dft.md"
-label = "ROKS molecular energy"
-scope = "Triplet O2 alone and beside 16 waters with Cartesian STO-3G and LSDA (VWN5), matched level-3 grid and determinant spin check."
-rows = ["roks.lsda.sto3g.energy"]
-cpu_rows = ["roks.lsda.sto3g.energy"]
-cuda_rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Public ROKS against live PySCF. No CUDA ROKS binding."

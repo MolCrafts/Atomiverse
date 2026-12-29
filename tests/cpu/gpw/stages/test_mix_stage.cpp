@@ -10,9 +10,10 @@
 
 using ATV::cpu::gpw::MixStage;
 
-TEST(MixStage, DefaultBindingsTargetMixPhase) {
+TEST(MixStage, DefaultBindingsTargetMixPhase)
+{
     bool skip = false;
-    auto nop = []() {};
+    auto nop = [] {};
     MixStage stage(nop, skip);
     const auto bindings = stage.default_bindings();
     ASSERT_EQ(bindings.size(), 1u);
@@ -20,9 +21,10 @@ TEST(MixStage, DefaultBindingsTargetMixPhase) {
     EXPECT_EQ(bindings[0].phase, ATV::slot_of(ATV::gpw::Phase::mix));
 }
 
-TEST(MixStage, NameIsGpwMixStage) {
+TEST(MixStage, NameIsGpwMixStage)
+{
     bool skip = false;
-    auto nop = []() {};
+    auto nop = [] {};
     MixStage stage(nop, skip);
     EXPECT_EQ(stage.name(), "gpw_mix_stage");
 }

@@ -1,8 +1,5 @@
 /// @file cpu/potentials/angle_cosine_squared.h
-/// @brief LAMMPS cosine/squared angle potential.
-/// Port of src/MOLECULE/angle_cosine_squared.cpp (coeff and compute) and
-/// src/angle.cpp (ev_tally), c7ae612a9497437412cb787b78769570f48653dd.
-/// Copyright (2003) Sandia Corporation. GNU General Public License.
+/// @brief Cosine-squared angle potential.
 #pragma once
 
 #include <string>
@@ -12,12 +9,13 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Per-type energy K (cos θ − cos θ₀)² on Frame angle triples.
 /// Nonzero collinear arms have zero force. A zero-length arm is invalid.
-class AngleCosineSquared : public Potential {
+class AngleCosineSquared : public Potential
+{
   public:
     /// @brief Store one finite coefficient pair per zero-based type.
     /// @param K Stiffnesses in run energy units.
@@ -27,14 +25,14 @@ class AngleCosineSquared : public Potential {
 
     /// @brief Read the stiffness table.
     /// @return Per-type energies in run units.
-    const std::vector<double>& K() const { return K_; }
+    [[nodiscard]] const std::vector<double>& K() const { return K_; }
     /// @brief Read the original angles before cosine projection.
     /// @return Per-type equilibrium angles in radians.
-    const std::vector<double>& theta0() const { return theta0_; }
+    [[nodiscard]] const std::vector<double>& theta0() const { return theta0_; }
 
     /// @brief Identify the angle style.
     /// @return Component name.
-    std::string name() const override { return "cosine_squared_angle"; }
+    [[nodiscard]] std::string name() const override { return "cosine_squared_angle"; }
 
     /// @brief Reserve force scratch.
     /// @param ctx Frame and execution services.
@@ -45,17 +43,13 @@ class AngleCosineSquared : public Potential {
 
     /// @brief Group angle work with other bonded interactions.
     /// @return The bonded profiling category.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::bond;
-    }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief Select the angle level for rRESPA.
     /// @return The angle force term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::angle;
-    }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::angle; }
     /// @brief The interaction depends only on geometry.
     /// @return True for every trial.
-    bool trial_invariant() const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
 
     /// @brief Accumulate the requested angle energy, forces and virial.
     /// @param ctx Frame and execution services.
@@ -63,9 +57,7 @@ class AngleCosineSquared : public Potential {
 
   private:
     std::vector<double> K_, theta0_, cos0_;
-    md::DropTally drops_;
     md::BondedTupleCache cache_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

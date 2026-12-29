@@ -1,0 +1,341 @@
+/// @file src/cpu/semiempirical/dftb2_3ob.cpp
+/// @brief Cluster and periodic Γ DFTB2 on the 3ob set: charge loop and launch.
+#include "dftb2_workspace.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <stdexcept>
+#include <vector>
+
+#include "atomiverse/core/units.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
+
+namespace ATV::cpu::semiempirical
+{
+using basis_data::Dftb3obElement;
+using internal::analytic_forces_3ob;
+using internal::fill_sk_block_3ob;
+using internal::pair_3ob;
+using internal::ps_diagonal;
+using internal::rep_3ob;
+using internal::trace_product;
+using internal::dftb2::apply_shift;
+using internal::dftb2::EnergyTerms;
+using internal::dftb2::require_scc_converged;
+using internal::dftb2::Scc3obResult;
+
+void DFTB2::Workspace::prepare_3ob(const Frame& frame)
+{
+    const int n = frame.nlocal();
+    const auto species = frame.span(kAtom_atomic_number);
+    owner->mutable_charges_().reserve(n);
+    elements_3ob.resize(n);
+    offsets_3ob.resize(n + 1);
+    for (auto& axis : coordinates_3ob)
+        axis.resize(n);
+    for (int a = 0; a < n; ++a)
+    {
+        elements_3ob[a] = &internal::element_3ob(species[a]);
+        offsets_3ob[a + 1] = offsets_3ob[a] + elements_3ob[a]->n_ao;
+    }
+    prepare_gamma(n, offsets_3ob.back(), false);
+    mixer.reset(n, owner->mix_beta());
+    owner->last_dq_.reserve(n);
+    owner->last_spin_.reserve(n);
+    for (auto& axis : force)
+        axis.reserve(n);
+    if (owner->boundary_ == DftbBoundary::lattice)
+    {
+        if (!(frame.box.volume() > 0) || !std::isfinite(frame.box.volume()) ||
+            frame.box.periodic() != std::array{true, true, true})
+            throw std::invalid_argument("DFTB2: ThreeOb needs a fully periodic cell of finite positive volume");
+        if (!gamma_3ob || gamma_3ob->size() != n)
+            gamma_3ob.emplace(n, owner->ewald_cutoff_, owner->ewald_accuracy_);
+        for (int a = 0; a < n; ++a)
+            dV[a] = elements_3ob[a]->hubbard_u * units::kHartreeInEv;
+        gamma_3ob->prepare_screened(dV.data(), cell_in_angstrom(frame));
+        block_h.resize({8, 8});
+        block_s.resize({8, 8});
+    }
+}
+
+double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images)
+{
+    const auto& el = elements_3ob;
+    const auto& ao0 = offsets_3ob;
+    const auto& Z = spin_species;
+    const int n_at = gamma_atoms;
+    const auto& [x_b, y_b, z_b] = coordinates_3ob;
+    auto dist = [&](int i, int j, double& dx, double& dy, double& dz) {
+        dx = x_b[static_cast<std::size_t>(j)] - x_b[static_cast<std::size_t>(i)];
+        dy = y_b[static_cast<std::size_t>(j)] - y_b[static_cast<std::size_t>(i)];
+        dz = z_b[static_cast<std::size_t>(j)] - z_b[static_cast<std::size_t>(i)];
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    };
+
+    double e_repulsive = 0.;
+    H0.fill(0.0);
+    S.fill(0.0);
+
+    for (int a = 0; a < n_at; ++a)
+    {
+        const auto& ea = *el[static_cast<std::size_t>(a)];
+        const int ia = ao0[static_cast<std::size_t>(a)];
+        H0(ia, ia) = ea.e_s;
+        S(ia, ia) = 1.0;
+        if (ea.n_ao == 4)
+        {
+            for (int p = 1; p < 4; ++p)
+            {
+                H0(ia + p, ia + p) = ea.e_p;
+                S(ia + p, ia + p) = 1.0;
+            }
+        }
+        if (images)
+        {
+            images->bonds(a, [&](int b, double dx, double dy, double dz, double r) {
+                if (!(r > 1e-12))
+                    throw std::invalid_argument("DFTB2: coincident periodic atoms");
+                const auto& eb = *el[b];
+                e_repulsive += 0.5 * rep_3ob(pair_3ob(Z[a], Z[b]), r);
+                if (r > internal::sk_cutoff_3ob(Z[a], Z[b]))
+                    return;
+                // The SK writer sets both transposes. Separate the scratch
+                // blocks even for a self-image, and sum only this direction.
+                fill_sk_block_3ob(ea, eb, Z[a], Z[b], dx, dy, dz, r, block_h, block_s, 0, 4);
+                for (int j = 0; j < eb.n_ao; ++j)
+                {
+                    for (int i = 0; i < ea.n_ao; ++i)
+                    {
+                        H0(ia + i, ao0[b] + j) += block_h(i, 4 + j);
+                        S(ia + i, ao0[b] + j) += block_s(i, 4 + j);
+                    }
+                }
+            });
+            continue;
+        }
+        for (int b = a + 1; b < n_at; ++b)
+        {
+            const auto& eb = *el[static_cast<std::size_t>(b)];
+            double dx = 0;
+            double dy = 0;
+            double dz = 0;
+            const double r = dist(a, b, dx, dy, dz);
+            e_repulsive += rep_3ob(pair_3ob(Z[a], Z[b]), r);
+            if (r > internal::sk_cutoff_3ob(Z[a], Z[b]))
+                continue;
+            fill_sk_block_3ob(ea, eb, Z[static_cast<std::size_t>(a)], Z[static_cast<std::size_t>(b)], dx, dy, dz, r, H0,
+                              S, ia, ao0[static_cast<std::size_t>(b)]);
+        }
+    }
+
+    if (images)
+    {
+        if (!gamma_3ob)
+            throw std::logic_error("DFTB2: periodic 3ob kernel was not prepared");
+        gamma_3ob->refresh_points(x_b.data(), y_b.data(), z_b.data(), images->box(), images);
+    }
+    return e_repulsive;
+}
+
+Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, double mix_beta, Runtime* host,
+                                       const internal::DftbImages* images, const double* guess)
+{
+    const auto& el = elements_3ob;
+    const auto& ao0 = offsets_3ob;
+    const int n_at = gamma_atoms;
+    const int n_ao = ao0.back();
+    pairs = n_occ;
+    const double e_repulsive = assemble_3ob(images);
+    const auto n = static_cast<std::size_t>(n_at);
+    auto& dq = mix_in;
+    auto& dq_out = mix_out;
+    if (guess)
+    {
+        std::copy_n(guess, n, dq.begin());
+    }
+    else
+    {
+        std::ranges::fill(dq, 0.);
+    }
+    eigen->factor(S);
+    const auto& C = H;
+    double e_scc = 0;
+    double scc_residual = 0;
+    int iterations = 0;
+    mixer.reset(n, mix_beta);
+
+    auto potentials = [&] {
+        if (gamma_3ob)
+        {
+            for (int a = 0; a < n_at; ++a)
+                dV[a] = gamma_3ob->potential(dq, a) * units::kEvInHartree;
+            return;
+        }
+        const auto& [x, y, z] = coordinates_3ob;
+        for (int a = 0; a < n_at; ++a)
+        {
+            double shift = 0.;
+            for (int b = 0; b < n_at; ++b)
+            {
+                const double dx = x[b] - x[a];
+                const double dy = y[b] - y[a];
+                const double dz = z[b] - z[a];
+                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+                const double g =
+                    a == b ? el[a]->hubbard_u : internal::dftb_gamma::gamma_au(r, el[a]->hubbard_u, el[b]->hubbard_u);
+                shift += g * dq[b];
+            }
+            dV[a] = shift;
+        }
+    };
+    auto& scc = *this;
+    const SccOutcome outcome = scc.solve(
+        host, max_iter, tol,
+        [&] {
+            potentials();
+            for (int a = 0; a < n_at; ++a)
+                std::fill(shift_a.begin() + ao0[a], shift_a.begin() + ao0[a + 1], dV[a]);
+            apply_shift(H0, S, shift_a, H);
+        },
+        [&] {
+            eigen->diagonalize(H, eps);
+            restricted_density(n_ao, n_occ, 1.);
+        },
+        [&] {
+            ps_diagonal(P, S, n_ao, ps_diag);
+            scc_residual = 0;
+            for (int a = 0; a < n_at; ++a)
+            {
+                double qa = 0;
+                const int ia = ao0[static_cast<std::size_t>(a)];
+                const int na = el[static_cast<std::size_t>(a)]->n_ao;
+                for (int i = 0; i < na; ++i)
+                    qa += ps_diag[static_cast<std::size_t>(ia) + i];
+                dq_out[static_cast<std::size_t>(a)] = qa - el[static_cast<std::size_t>(a)]->n_val;
+                scc_residual = std::max(
+                    scc_residual, std::abs(dq_out[static_cast<std::size_t>(a)] - dq[static_cast<std::size_t>(a)]));
+            }
+            scc.set_residual(scc_residual);
+        },
+        [&] { dq = dq_out; }, [&] { dq = mixer.next(dq, dq_out); });
+    iterations = outcome.iterations;
+    scc_residual = outcome.residual;
+    require_scc_converged(outcome.converged, scc_residual, tol, max_iter);
+
+    potentials();
+    for (int a = 0; a < n_at; ++a)
+        e_scc += 0.5 * dq[a] * dV[a];
+    const double e_h0 = trace_product(P, H0);
+
+    double e_band = 0;
+    for (int o = 0; o < (filling ? n_ao : n_occ); ++o)
+        e_band += (filling ? filling->occupations()[o] : 2.) * eps(o);
+
+    Scc3obResult out;
+    out.energy_ha = e_h0 + e_scc + e_repulsive;
+    out.e_band_ha = e_band;
+    out.e_scc_ha = e_scc;
+    out.e_rep_ha = e_repulsive;
+    out.residual = scc_residual;
+    out.iterations = iterations;
+    out.C = &C;
+    out.eps = &eps;
+    out.n_occ = n_occ;
+    return out;
+}
+
+double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
+                                    bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
+                                    double& out_residual, int& out_iterations, EnergyTerms& out_terms, Runtime* host,
+                                    const LaunchContext* launch_ctx, const double* guess)
+{
+    std::optional<FramePairs> standalone;
+    std::optional<internal::DftbImages> rows;
+    if (owner->boundary_ == DftbBoundary::lattice)
+    {
+        const double reach = owner->neighbor_cutoff();
+        if (launch_ctx)
+        {
+            // ScopedFrame converts coordinates, but the borrowed list retains the parent units.
+            const auto& runtime = launch_ctx->runtime;
+            const auto* parent = runtime.exec.inherited_units;
+            rows.emplace(*launch_ctx, owner->cutoff_conversion(parent ? *parent : runtime.units)(reach));
+        }
+        else
+        {
+            rows.emplace(standalone.emplace(f, reach, NeighborListMode::Full).context(), reach);
+        }
+    }
+    const auto* images = rows ? &*rows : nullptr;
+    const int n_at = f.nlocal();
+    AccReal* fx = force[0].data();
+    AccReal* fy = force[1].data();
+    AccReal* fz = force[2].data();
+    out_stress.fill(0.0);
+
+    const auto& el = elements_3ob;
+    const auto& ao0 = offsets_3ob;
+    const auto& Z = spin_species;
+    auto& [xb, yb, zb] = coordinates_3ob;
+    const std::array xyz{f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z)};
+    // Periodic bonds are already in Bohr, while the screened kernel needs Å.
+    const double scale = images ? 1. : units::kAngstromInBohr;
+    for (int k = 0; k < 3; ++k)
+    {
+        for (int a = 0; a < n_at; ++a)
+            coordinates_3ob[k][a] = xyz[k][a] * scale;
+    }
+    double n_elec = 0.;
+    for (const auto* element : el)
+        n_elec += element->n_val;
+    const int n_ao = ao0[static_cast<std::size_t>(n_at)];
+    if (n_ao < 1)
+        throw std::runtime_error("DFTB2(ThreeOb): no basis functions");
+    if (std::fabs(n_elec - std::round(n_elec)) > 1e-9 || static_cast<int>(std::lround(n_elec)) % 2 != 0)
+        throw std::runtime_error("DFTB2(ThreeOb): odd/non-integer valence electron count");
+    const int n_occ = static_cast<int>(std::lround(n_elec)) / 2;
+
+    auto res = scc_3ob(n_occ, tol, max_iter, mix_beta, host, images, guess);
+    const double energy = res.energy_ha * units::kHartreeInEv;
+    out_terms = {res.e_band_ha * units::kHartreeInEv, res.e_scc_ha * units::kHartreeInEv,
+                 res.e_rep_ha * units::kHartreeInEv};
+    out_residual = res.residual;
+    out_iterations = res.iterations;
+    out_dq = mix_in;
+
+    // One post-SCC pair contraction serves both F and σ: the virial is the
+    // same bond terms as the gradient (no multi-SCC strain-FD product path).
+    if (with_forces || with_stress)
+    {
+        if (!force_3ob || !force_3ob->fits(n_ao, res.n_occ))
+        {
+            throw std::invalid_argument("DFTB2(ThreeOb): rebuild after "
+                                        "changing the basis or occupation");
+        }
+        if (filling)
+            filling->density(*res.C, force_3ob->W, true);
+        analytic_forces_3ob(*force_3ob, n_at, n_ao, res.n_occ, el, ao0, Z, xb, yb, zb, out_dq, *res.C, *res.eps, fx, fy,
+                            fz, with_forces, with_stress ? out_stress.data() : nullptr, f.box.volume(), nullptr, dV, P,
+                            nullptr, filling.has_value(), images);
+        if (gamma_3ob)
+        {
+            // Bond stress is already intensive. The charge kernel adds a
+            // strain derivative in eV with the same paired shear convention.
+            std::array<double, 6> strain{};
+            gamma_3ob->add_gradient(out_dq.data(), with_forces ? fx : nullptr, fy, fz,
+                                    with_stress ? strain.data() : nullptr, images);
+            if (with_stress)
+            {
+                for (int v = 0; v < 6; ++v)
+                    out_stress[v] -= strain[v] / f.box.volume();
+            }
+        }
+    }
+    return energy;
+}
+
+} // namespace ATV::cpu::semiempirical

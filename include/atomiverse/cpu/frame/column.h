@@ -16,13 +16,13 @@
 
 #include "atomiverse/core/frame_schema.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
-inline constexpr std::size_t kResolveBudgetPerLaunch =
-    static_cast<std::size_t>(kAtomFieldCount) * 2;
+inline constexpr std::size_t kResolveBudgetPerLaunch = static_cast<std::size_t>(kAtomFieldCount) * 2;
 
-struct ResolutionWindow {
+struct ResolutionWindow
+{
     std::size_t count = 0;
     std::size_t budget = kResolveBudgetPerLaunch;
     bool active = false;
@@ -31,34 +31,36 @@ struct ResolutionWindow {
 /// Debug/performance instrumentation shared by MetaMap and all Blocks in one
 /// Frame. It is bookkeeping owned by the typed-meta pillar, never a fourth
 /// physical Frame field.
-class ResolutionState {
+class ResolutionState
+{
   public:
-    void note() noexcept {
+    void note() noexcept
+    {
         if (active_.load(std::memory_order_relaxed))
             count_.fetch_add(1, std::memory_order_relaxed);
     }
 
-    void begin(std::size_t budget) noexcept {
+    void begin(std::size_t budget) noexcept
+    {
         count_.store(0, std::memory_order_relaxed);
         budget_.store(budget, std::memory_order_relaxed);
         active_.store(true, std::memory_order_relaxed);
     }
 
-    ResolutionWindow snapshot() const noexcept {
-        return ResolutionWindow{count_.load(std::memory_order_relaxed),
-                                budget_.load(std::memory_order_relaxed),
+    [[nodiscard]] ResolutionWindow snapshot() const noexcept
+    {
+        return ResolutionWindow{count_.load(std::memory_order_relaxed), budget_.load(std::memory_order_relaxed),
                                 active_.load(std::memory_order_relaxed)};
     }
 
-    void restore(ResolutionWindow window) noexcept {
+    void restore(ResolutionWindow window) noexcept
+    {
         count_.store(window.count, std::memory_order_relaxed);
         budget_.store(window.budget, std::memory_order_relaxed);
         active_.store(window.active, std::memory_order_relaxed);
     }
 
-    void deactivate() noexcept {
-        active_.store(false, std::memory_order_relaxed);
-    }
+    void deactivate() noexcept { active_.store(false, std::memory_order_relaxed); }
 
   private:
     std::atomic<std::size_t> count_{0};
@@ -66,12 +68,14 @@ class ResolutionState {
     std::atomic<bool> active_{false};
 };
 
-class stale_handle_error : public std::logic_error {
+class stale_handle_error : public std::logic_error
+{
   public:
     using std::logic_error::logic_error;
 };
 
-class column_error : public std::runtime_error {
+class column_error : public std::runtime_error
+{
   public:
     using std::runtime_error::runtime_error;
 };
@@ -81,44 +85,44 @@ class column_error : public std::runtime_error {
 /// once at launch entry and iterate the returned pointer; no check occurs per
 /// particle after that explicit boundary.
 template <typename T>
-class Span {
+class Span
+{
   public:
-    using element_type = T;
-
     Span() = default;
-    Span(T* ptr, int cols, const std::uint64_t* generation,
-         std::uint64_t captured) noexcept
-        : ptr_(ptr), cols_(cols), generation_(generation), captured_(captured) {
+    Span(T* ptr, int cols, const std::uint64_t* generation, std::uint64_t captured) noexcept
+        : ptr_(ptr), cols_(cols), generation_(generation), captured_(captured)
+    {
     }
 
-    void validate() const {
+    void validate() const
+    {
         if (generation_ != nullptr && *generation_ != captured_)
-            throw stale_handle_error(
-                "resolved Frame span is stale after a structural mutation");
+            throw stale_handle_error("resolved Frame span is stale after a structural mutation");
     }
 
-    bool stale() const noexcept {
-        return generation_ != nullptr && *generation_ != captured_;
-    }
+    [[nodiscard]] bool stale() const noexcept { return generation_ != nullptr && *generation_ != captured_; }
 
-    T* data() const {
+    [[nodiscard]] T* data() const
+    {
         validate();
         return ptr_;
     }
 
-    int cols() const noexcept { return cols_; }
+    [[nodiscard]] int cols() const noexcept { return cols_; }
     explicit operator bool() const noexcept { return ptr_ != nullptr; }
+    // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): a span passes as its pointer
     operator T*() const { return data(); }
 
-    T& operator[](std::size_t i) const {
+    T& operator[](std::size_t i) const
+    {
         validate();
         return ptr_[i];
     }
 
-    T& operator()(int row, int col) const {
+    T& operator()(int row, int col) const
+    {
         validate();
-        return ptr_[static_cast<std::size_t>(row) * cols_
-                    + static_cast<std::size_t>(col)];
+        return ptr_[static_cast<std::size_t>(row) * cols_ + static_cast<std::size_t>(col)];
     }
 
   private:
@@ -128,7 +132,8 @@ class Span {
     std::uint64_t captured_ = 0;
 };
 
-struct ColumnSpec {
+struct ColumnSpec
+{
     ColDType dtype = ColDType::Storage;
     int cols = 1;
     ColGroup group = ColGroup::Core;
@@ -140,7 +145,8 @@ struct ColumnSpec {
 /// Native, type-erased resolved descriptor used to compile structural plans.
 /// It never widens through double.  read_data and write_data point at the same
 /// native contiguous storage; write_data is null for a const resolution.
-struct ColumnRef {
+struct ColumnRef
+{
     std::string_view key;
     ColDType dtype = ColDType::Storage;
     ColGroup group = ColGroup::Core;
@@ -155,45 +161,48 @@ struct ColumnRef {
     const std::uint64_t* generation = nullptr;
     std::uint64_t captured_generation = 0;
 
-    void validate() const {
+    void validate() const
+    {
         if (generation != nullptr && *generation != captured_generation)
+        {
             throw stale_handle_error("resolved Frame column plan is stale "
                                      "after a structural mutation");
+        }
     }
 
-    const std::byte* bytes() const {
+    [[nodiscard]] const std::byte* bytes() const
+    {
         validate();
         return static_cast<const std::byte*>(read_data);
     }
 
-    std::byte* mutable_bytes() const {
+    [[nodiscard]] std::byte* mutable_bytes() const
+    {
         validate();
         if (!writable)
             throw column_error("attempt to write through a const ColumnRef");
         return static_cast<std::byte*>(write_data);
     }
 
-    std::size_t row_bytes() const noexcept {
-        return static_cast<std::size_t>(cols) * element_size;
-    }
+    [[nodiscard]] std::size_t row_bytes() const noexcept { return static_cast<std::size_t>(cols) * element_size; }
 };
 
 template <typename T, ColDType DType>
-struct ColumnBuffer {
+struct ColumnBuffer
+{
     using value_type = T;
     static constexpr ColDType dtype = DType;
     xt::xtensor<T, 2> values;
 };
 
-/// One owning CPU column.  All columns are rank-2 `[capacity, cols]`; a scalar
-/// column simply has `cols == 1`.  That uniform layout makes structural
-/// traversal independent of a named C++ member or xtensor rank.
-class Column {
+/// One owning CPU column. All columns are rank-2 `[capacity, cols]`; a scalar
+/// column simply has `cols == 1`. That uniform layout makes structural
+/// traversal independent of a named C++ member or array rank.
+class Column
+{
   public:
-    using Storage = std::variant<ColumnBuffer<StorageReal, ColDType::Storage>,
-                                 ColumnBuffer<AccReal, ColDType::Acc>,
-                                 ColumnBuffer<TagInt, ColDType::Tag>,
-                                 ColumnBuffer<int, ColDType::Int>,
+    using Storage = std::variant<ColumnBuffer<StorageReal, ColDType::Storage>, ColumnBuffer<AccReal, ColDType::Acc>,
+                                 ColumnBuffer<TagInt, ColDType::Tag>, ColumnBuffer<int, ColDType::Int>,
                                  ColumnBuffer<ImageInt, ColDType::Image>>;
 
     Column() = default;
@@ -206,13 +215,23 @@ class Column {
     unsigned flags() const noexcept { return spec_.flags; }
     std::uint16_t wire_id() const noexcept { return spec_.wire_id; }
     ColumnSpec spec() const noexcept { return spec_; }
-    std::size_t element_size() const noexcept {
-        return col_dtype_size(spec_.dtype);
-    }
-    std::size_t memory_bytes() const noexcept;
+    std::size_t element_size() const noexcept { return col_dtype_size(spec_.dtype); }
+    std::size_t memory_bytes() const;
+
+    /// @brief True while the column only holds the zeros an import left for
+    ///        a column its source lacks, and no one has asked to write it.
+    ///        `to_molpy` keeps such a column off the caller's Frame.
+    bool unset() const noexcept { return std::atomic_ref<bool>(unset_).load(std::memory_order_relaxed); }
 
   private:
     friend class Block;
+
+    /// Threads may resolve the same column at once, hence the atomic access.
+    void set_unset(bool value) noexcept
+    {
+        if (unset() != value)
+            std::atomic_ref<bool>(unset_).store(value, std::memory_order_relaxed);
+    }
 
     void resize_rows(int old_rows, int new_rows);
     void restride(int rows, int new_cols);
@@ -223,7 +242,7 @@ class Column {
 
     ColumnSpec spec_{};
     Storage storage_{};
+    mutable bool unset_ = false; ///< mutable only for atomic_ref
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

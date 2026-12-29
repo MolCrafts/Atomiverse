@@ -146,8 +146,7 @@ compatible; their absolute energy zeros need not match all-electron results.
 
 ## Setup fragments
 
-These original fragments and build notes are retained for reference.
-They may omit initialization; use the complete model example when running code.
+The fragments may omit initialization. Ionization energies in eV:
 
 | System | Koopmans 6-31G | Experiment |
 |--------|---------------:|-----------:|
@@ -171,15 +170,22 @@ cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
 
 Atomiverse names each basis with an enum and resolves it to concrete shells
 inside the method's private integral workspace. From
-[`basis_set.h`cpp
+[`basis_set.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/basis_set.h):
+
+```cpp
 enum class BasisSet {
-    STO3G,       // minimal (H–O). The production baseline.
+    STO3G,       // minimal (H–Ar). The production baseline.
     Pople631G,   // 6-31G  split-valence, no polarization
     Pople631Gs,  // 6-31G* d-polarization on heavy atoms
     Pople631pGs, // 6-31+G* heavy-atom diffuse sp + d-polarization
     Def2SVP,     // def2-SVP  Ahlrichs split-valence polarized
     Def2TZVP,    // def2-TZVP triple-zeta
     AugCcPVDZ,   // aug-cc-pVDZ Dunning DZ + diffuse augmentation
+    CcPVDZ,      // cc-pVDZ Dunning DZ (H and O only)
+    Def2TZVPPD,  // def2-TZVPPD diffuse triple-zeta with polarization
+    Def2TZVPPDCartesian, // the same contractions with Cartesian functions
+    MINIX,       // spherical minimal basis for HF-3c
+    Def2MSVP,    // def2-mSVP modified split-valence basis
 };
 ```
 
@@ -188,13 +194,13 @@ Under the hood a `BasisSet` + the frame's atoms is resolved into a
 is why the machine handles mixed contractions (6-31G's 6/3/1, def2-SVP's up
 to 7) without special-casing. You do not touch `ShellList` directly for a
 normal calculation; the method rebuilds it from the Frame on every
-`run(frame)`. The AO count surfaces on the wavefunction — it is the row
+`calc_energy(frame)`. The AO count surfaces on the wavefunction — it is the row
 dimension of the MO coefficient matrix:
 
 ```cpp
 using Spin = cpu::scf::SlaterDeterminant::Spin;
 
-rhf.run(frame);
+rhf.calc_energy(frame);
 const auto& det = rhf.determinant();
 int n_ao    = static_cast<int>(det.coefficients(Spin::alpha).shape()[0]);
 int n_alpha = det.n_electrons(Spin::alpha);   // (Σ Z − charge) split by spin;
@@ -208,17 +214,55 @@ wider window.
 
 ### Element and basis coverage — the no-fallback rule
 
-STO-3G is implemented for **H through O (Z = 1–8)**; the larger Pople and
-def2/cc families extend the range through the **third period (Na–Ar, Z =
-11–18)**, with the Pople sets additionally carrying K/Ca. Coverage is
-honest: if you ask for a
+Each header in `cpu/scf/basis_data/` lists its elements:
+
+| Basis | Elements |
+|---|---|
+| STO-3G | H–Ar (Z = 1–18) |
+| 6-31G | H, He, C–F, Na–Ar, K, Ca |
+| 6-31G\*, 6-31+G\* | H, C–F, Na–Ar, K, Ca |
+| def2-SVP | H, C–F, Na–Ar, Rb–Rn (without Ce–Lu) |
+| MINIX | H–Kr all-electron, Rb–Xe with def2-ECP |
+| def2-mSVP | H–Kr all-electron, Rb–La and Hf–Rn with def2-ECP |
+| def2-TZVP, aug-cc-pVDZ | H, C–F, Na–Ar |
+| cc-pVDZ | H, O |
+| def2-TZVPPD | H–Rn (without Ce–Lu) |
+
+If you ask for a
 basis/element combination that is not tabulated, the shell-list build inside
-`run(frame)` **throws** `std::runtime_error` rather than
+`calc_energy(frame)` **throws** `std::runtime_error` rather than
 silently substituting a nearby basis. There are *no fallback values* by
 design — a wrong answer that runs is worse than an exception that stops you.
-Among the shipped sets, STO-3G through def2-SVP are production-ready;
-def2-TZVP is partial (its f-shells outrun the current XC-grid basis
-evaluation), so treat it as experimental for KS-DFT.
+
+### HCl in STO-3G
+
+Hydrogen contributes one Cartesian orbital. Chlorine contributes nine
+from its 1s, 2s, 3s, 2p and 3p shells. Each contraction uses three
+primitives. The core Hamiltonian guess uses the orbital basis alone.
+A MINAO guess also needs separate auxiliary data.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([17, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([35.453, 1.008]))
+for axis, displacement in zip("xyz", (0.27, -0.19, 1.26), strict=True):
+    atoms.insert(axis, np.array([0.0, displacement]))  # Å
+frame["atoms"] = atoms
+
+rhf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
+rhf.set_convergence(1e-11, residual=1e-8)
+rhf.set_init_guess("hcore")
+forces = rhf.calc_forces(frame)
+assert rhf.converged()
+print(frame.meta["energy"], forces)  # eV and eV/Å, in Cl, H order
+```
 
 ## A basis-set study
 
@@ -230,14 +274,14 @@ enum:
 using namespace ATV;
 using Spin = cpu::scf::SlaterDeterminant::Spin;
 
-cpu::Frame frame = /* fixed H2O geometry, positions in Å, type = Z */;
+cpu::Frame frame(3); // fixed H2O geometry: positions in Å, atomic numbers
 
 for (auto basis : {cpu::scf::BasisSet::STO3G,
                    cpu::scf::BasisSet::Pople631G,
                    cpu::scf::BasisSet::Pople631Gs,
                    cpu::scf::BasisSet::Def2SVP}) {
     cpu::scf::RHF rhf{basis, /*charge=*/0, /*tol=*/1e-9, /*max_iter=*/100};
-    rhf.run(frame);
+    rhf.calc_energy(frame);
 
     const int n_ao = static_cast<int>(
         rhf.determinant().coefficients(Spin::alpha).shape()[0]);
@@ -247,7 +291,7 @@ for (auto basis : {cpu::scf::BasisSet::STO3G,
 }
 ```
 
-`run(frame)` writes the eV total energy to `frame.meta.get(kEnergy)`;
+`calc_energy(frame)` writes the eV total energy to `frame.meta.get(kEnergy)`;
 `energy()` reports the same total (electronic + nuclear) energy in
 **Hartree**, alongside `converged()` and `iterations()` on the method, with
 the spin-resolved orbital eigenvalues on `determinant()`. `basis_set_name`
@@ -257,9 +301,9 @@ Pass the basis to the constructor and run — there is no separate integral or
 config step:
 
 ```cpp
-// Restricted HF, MINAO guess
+// Restricted HF
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP};
-rhf.run(frame);                               // rhf.energy() in Ha
+rhf.calc_energy(frame);                               // rhf.energy() in Ha
 ```
 
 The electron counts (`n_alpha`, `n_beta`) are resolved from the Frame
@@ -292,7 +336,7 @@ unit spherical overlap.
 ```cpp
 // def2-SVP is spherical by definition
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP};
-rhf.run(frame); // H2O: 24 spherical AOs (25 Cartesian)
+rhf.calc_energy(frame); // H2O: 24 spherical AOs (25 Cartesian)
 ```
 
 Water RHF/def2-SVP energies agree with PySCF to \(\sim10^{-13}\,\mathrm{Ha}\)
@@ -321,8 +365,8 @@ engine rejects that combination element-wise.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP};
-rhf.ecp = "def2-ECP";
-rhf.run(i2_frame); // I2, r = 2.666 Å → E ≈ −593.316 Ha
+rhf.set_ecp("def2-ECP");
+rhf.calc_energy(i2_frame); // I2, r = 2.666 Å → E ≈ −593.316 Ha
 ```
 
 For def2-SVP, select the family explicitly before the solve. Use the
@@ -346,14 +390,14 @@ atoms.insert("z", np.array([0.0, 2.666]))  # Å
 frame["atoms"] = atoms
 
 rhf = RHF("def2-SVP", tol=1e-12, max_iter=200)
-rhf.ecp = "def2-ECP"
-rhf.run(frame)
+rhf.set_ecp("def2-ECP")
+rhf.calc_energy(frame)
 assert rhf.converged() and rhf.electron_count == 50
 print(rhf.energy(), frame.meta["energy"])  # Hartree, eV
 ```
 
-Setting `rhf.ecp = ""` restores the basis default. Both def2-TZVPPD
-variants select def2-ECP automatically. Atoms without a family entry,
+`rhf.set_ecp("")` restores the basis default. MINIX, def2-mSVP and both
+def2-TZVPPD variants select def2-ECP automatically. Atoms without a family entry,
 such as hydrogen in AuH, retain all electrons. The orbital basis still
 needs data for every element. For open shells, specify spin counts
 after core removal and molecular charge. The read-only `electron_count`
@@ -366,6 +410,45 @@ comparisons below test total energies only.
 |---|---:|---:|
 | \(E\)(I₂, def2-SVP+ECP) / Ha | −593.31618188 | −593.31618188 |
 | \(E\)(AuH, def2-SVP+ECP) / Ha | −135.34256701 | −135.34256701 |
+
+### The modified split-valence basis
+
+[Grimme et al. (2015)](https://doi.org/10.1063/1.4927476) introduced
+def2-mSVP for PBEh-3c. Hydrogen has two s shells with modified exponents
+and no p shell. B through Ne use refitted [4s, 2p, 1d] contractions.
+The other rows follow the def2-SVP family. The Ba row includes an additional
+contracted f shell compared with the built-in def2-SVP table. Ce through Lu
+have no rows and raise `RuntimeError`.
+
+For example, a PBE calculation on HI keeps 26 electrons after removing
+the 28 iodine core electrons. Selecting the basis alone leaves the
+functional unchanged and adds neither dispersion nor the geometrical
+counterpoise correction of the full PBEh-3c method.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([53, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([126.90, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.609]))  # Å
+frame["atoms"] = atoms
+
+mf = atv.scf.RKS("def2-mSVP", "PBE", tol=1e-11, max_iter=200)
+mf.set_init_guess("hcore")
+mf.set_grid("Fine")
+mf.set_convergence(1e-11, residual=1e-8)
+result = mf.calc_energy(frame)
+assert mf.converged() and mf.electron_count == 26
+print(result.energy_ha)
+```
 
 ## Basis-set superposition error
 
@@ -390,24 +473,91 @@ The BSSE estimate used here is
 
 \[
 \mathrm{bsse}
-  = (E_A^{AB}-E_A^A)+(E_B^{AB}-E_B^B)\le 0;
+  = (E_A^{AB}-E_A^A)+(E_B^{AB}-E_B^B).
 \]
 
-its magnitude is the superposition error. Three limitations are standard:
+The magnitude is the superposition error. Three limitations are standard:
 small bases often **overcorrect**; site–site recipes for clusters are not
 size-consistent with a full-cluster CP; and monomer **deformation** from
 isolated to dimer geometry is a separate correction not included in a
 fixed-geometry CP.
 
-Ghost indices are method members (`ghost_atoms`), not Frame columns.
-`Counterpoise` orchestrates five SCF runs on a configured method object:
+Set each atom’s `atoms.group_mask` to exactly 1 for A or 2 for B. Supply
+atomic numbers from 1 through 118 and coordinates in Å. Both groups must
+contain atoms. For two neutral fragments, call `run(frame, rhf)`. The
+defaults are `charges=(0, 0)` and `multiplicities=(1, 1)`.
+
+For ions, give the integer fragment charges in (A, B) order. They must sum
+to `rhf.charge`. RHF requires two singlets with positive even electron counts
+(sum of atomic numbers minus fragment charge for all-electron calculations).
+Each monomer keeps its own charge in both bases. The ghost partner supplies
+only basis functions.
+
+In this fixed geometry, the fifth atom belongs to hydronium (A). Hydroxide
+(B) contains the fourth and sixth atoms.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+xyz = np.array(
+    [
+        [0.0, 0.0, 0.1173],
+        [0.0, 0.7572, -0.4692],
+        [0.0, -0.7572, -0.4692],
+        [4.0, 0.0, 0.1173],
+        [0.95, 0.0, 0.3673],
+        [4.0, -0.7572, -0.4692],
+    ]
+)
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(30)
+atoms = molpy.Block()
+for key, column in zip("xyz", xyz.T):
+    atoms.insert(key, column.copy())
+atoms.insert("atomic_number", np.array([8, 1, 1] * 2, dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008] * 2))
+atoms.insert("group_mask", np.array([1, 1, 1, 2, 1, 2], dtype=np.uint64))
+frame["atoms"] = atoms
+rhf = atv.scf.RHF("STO-3G", charge=0, tol=1e-11, max_iter=200)
+rhf.set_convergence(rhf.tol, residual=1e-8)
+rhf.set_diis(8, 1)
+r = atv.scf.Counterpoise().run(frame, rhf, charges=(1, -1))
+print(r.e_int_raw, r.e_int_cp, r.bsse)  # Hartree
+```
+
+The read-only result contains `e_dimer`, `e_a`, `e_b`, `e_a_ghost` and
+`e_b_ghost` in Hartree, including nuclear repulsion. The five entries of
+`iterations` follow this order. The signed `bsse` is normally negative and
+retains its sign even at roundoff. Here `e_int_cp = e_int_raw - bsse`
+gives approximately −0.15370156 Hartree.
+The input Frame stays unchanged. Each leg starts without density history.
+The method restores its original charge and `ghost_atoms` even when a leg fails.
+Reading `ghost_atoms` gives a copy of the zero-based indices. Call
+`set_ghost_atoms` to change them. RHF diagnostics describe the last attempted leg.
+Run RHF again on the desired system before requesting populations.
+To inspect hydronium in the dimer basis, construct
+`a = atv.scf.RHF("STO-3G", charge=1)`, call `a.set_ghost_atoms([3, 5])`
+and `a.calc_energy(frame)`, then read `a.mulliken()[0]` for charges in atom order.
+Löwdin charges and the MK and CHELPG fits use the nuclear charges from
+the Frame, so these Python calls raise `ValueError` for ghost centers.
+Löwdin spin populations remain available.
+
+For a six-row C++ dimer Frame in the same order, the group mask is a Frame
+column.
 
 ```cpp
-cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs, /*charge=*/0, /*tol=*/1e-10};
-
-cpu::scf::Counterpoise cp({0, 1, 2}, {3, 4, 5}); // water dimer
-auto r = cp.run(dimer_frame, rhf);
-// r.e_int_cp, r.bsse [Hartree]
+using namespace ATV;
+dimer_frame.block("atoms").insert(cpu::kAtomGroupMask.key,
+    cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+for (int i = 0; i < 6; ++i)
+    dimer_frame.span(cpu::kAtomGroupMask)[i] = (i < 3 || i == 4) ? 1 : 2;
+cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, 0, 1e-11, 200};
+rhf.set_convergence(1e-11, 1e-8);
+rhf.set_diis(8, 1);
+auto r = cpu::scf::Counterpoise{}.run(dimer_frame, rhf, {1, -1});
 ```
 
 Ghosts with Kohn–Sham methods are not supported. For the water dimer at
@@ -424,7 +574,7 @@ two-component operator built from \(\{S,T,V,W\}\)
 (\(W_{\mu\nu}=\langle\nabla\mu|V|\nabla\nu\rangle\)). Two-electron integrals
 stay non-relativistic. **Mutually exclusive with ECP** (double-counting).
 Property operators are not picture-change transformed. Analytic nuclear
-forces with `x2c=true` use the spin-free x2c-1e core gradient (picture
+forces with `set_x2c(true)` use the spin-free x2c-1e core gradient (picture
 change of \(h^{\mathrm{X2C}}\)); two-electron integrals stay
 non-relativistic.
 
@@ -450,11 +600,11 @@ atoms.insert("z", np.array([0.0, 1.35]))
 frame["atoms"] = atoms
 
 rhf = scf.RHF("6-31G", tol=1e-12, max_iter=200, x2c=True)
-forces = rhf.forces(frame)
+forces = rhf.calc_forces(frame)
 print(rhf.x2c, rhf.converged(), rhf.energy(), forces)
 ```
 
-Use `rhf.run(frame)` for energy alone. Both calls write the total in eV to
+Use `rhf.calc_energy(frame)` for energy alone. Both calls write the total in eV to
 `frame.meta["energy"]` and expose it in Hartree through `rhf.energy()`.
 The force array and the `fx`, `fy`, `fz` columns contain the negative energy
 gradient in eV/Å. The basis must be all-electron on every center. For
@@ -464,19 +614,19 @@ In C++, set the flag before the calculation.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2TZVP};
-rhf.x2c = true;
-rhf.run(ar_frame); // kEnergy [eV]; rhf.energy() [Hartree]
+rhf.set_x2c(true);
+rhf.calc_energy(ar_frame); // kEnergy [eV]; rhf.energy() [Hartree]
 ```
 
 ### Nuclear forces
 
-`RHF::forces(Frame&)` with `RHF::x2c = true` runs that same SCF and
+`RHF::calc_forces(Frame&)` after `set_x2c(true)` runs that same SCF and
 replaces the core derivative: the trace is \(\mathrm{Tr}[P\,dh^{\mathrm{X2C}}]\),
 not \(\mathrm{Tr}[P\,(dT+dV)]\). Two-electron integrals and the overlap
 Pulay term stay non-relativistic. The call returns `GradientResult`
 (`forces` [eV/Å], `energy` [eV]) and writes the same numbers onto the
 Frame (`kAtom_fx/fy/fz`, `kEnergy`). `energy()` remains Hartree.
-`Hessian<RHF>::run` and `Hessian<UHF>::run` throw when `x2c` is true.
+`Hessian<RHF>::run` and `Hessian<UHF>::run` throw with X2C.
 
 ```cpp
 cpu::Frame frame(2);
@@ -491,32 +641,26 @@ frame.span(kAtom_atomic_number)[1] = 1;
 frame.box = cpu::Box::cubic(30.0);
 
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-12};
-rhf.x2c = true;
-cpu::scf::GradientResult g = rhf.forces(frame); // kAtom_fx/fy/fz [eV/Å]
+rhf.set_x2c(true);
+cpu::scf::GradientResult g = rhf.calc_forces(frame); // kAtom_fx/fy/fz [eV/Å]
 // frame.meta.get(kEnergy) [eV]; rhf.energy() [Hartree]; g.energy [eV]
 ```
 
 ### Results
 
-| System | Quantity | Engine | PySCF `x2c1e` (`xuncontract=False`) | Tol. |
-|---|---|---:|---:|---|
-| Ar def2-TZVP | \(E_{\mathrm{x2c}}\) / Ha | (reg) | −528.64422317 | \(10^{-5}\) |
-| Ar def2-TZVP | \(E_{\mathrm{x2c}}-E_{\mathrm{nr}}\) / Ha | \(\approx -1.84\) | −1.84146 | sign + 5% |
+| System | Quantity | PySCF `x2c1e` (`xuncontract=False`) | Tol. |
+|---|---|---:|---|
+| Ar def2-TZVP | \(E_{\mathrm{x2c}}\) / Ha | −528.64422317 | \(10^{-5}\) |
+| Ar def2-TZVP | \(E_{\mathrm{x2c}}-E_{\mathrm{nr}}\) / Ha | −1.84146 | sign + 5% |
 
-Regression: `x2c_argon`.
-
----
-
-The following numerical material is retained from the source snapshot.
-It was not rerun for this editorial revision; match its input and provenance
-before using it as a validation target.
+Inputs and commands are in this [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/relativistic).
 
 ## Interpreting basis convergence
 
 At fixed geometry and Hamiltonian, a fully minimized RHF energy cannot
 increase through nested basis spaces. Arbitrary basis families need not
-be nested, and decreasing increments are not guaranteed. The retained
-water values below illustrate one historical comparison, not a universal
+be nested, and decreasing increments are not guaranteed. The
+water values below illustrate one comparison, not a universal
 convergence law:
 
 ```text
@@ -548,34 +692,30 @@ Basis-set convergence and code correctness are two different things, and
 Atomiverse keeps them separate. Correctness is pinned by comparing the
 Atomiverse energy at a given basis against a genuine PySCF run *at the same
 basis and geometry*, to tight numerical tolerance (RHF energy vs PySCF
-**1e-7 Ha**). The reference numbers are generated by PySCF and checked into
-the test as headers, so the parity test runs in CI without PySCF installed.
+**1e-7 Ha**). The reference numbers in the unit tests are stored there, so the
+tests run without PySCF.
 
 That separation is what lets the convergence table above mean something: each
-row is independently certified to be the *right* energy for its basis, so the
+row is checked to be the *right* energy for its basis, so the
 *differences* between rows genuinely measure basis incompleteness and not a
 bug that happens to cancel.
 
 The production recommendation follows directly: construct the method with `BasisSet::Def2SVP` for real closed-shell work (`BasisSet::Pople631G` for
-quick tests), knowing STO-3G exists for pedagogy and fast regressions, and
-def2-TZVP for pushing toward the basis-set limit where its f-shell support
-allows.
+quick tests), knowing STO-3G exists for pedagogy and fast checks, and
+def2-TZVP or def2-TZVPPD for pushing toward the basis-set limit.
 
 ## Reference provenance
 
-Basis-set correctness is pinned by the RHF/DFT-vs-PySCF parity suite,
-`test_cpu_scf_basis_vs_pyscf` (Atomiverse energy vs a checked-in genuine
-PySCF reference at the same basis, **1e-7 Ha**), with the reference
-generators and provenance under
-[`/* benchmarks removed; re-add later */ rhf`](https://github.com/MolCrafts/Atomiverse/blob/master//* benchmarks removed; re-add later */ rhf). The basis-convergence
-benchmark case (energy series with committed near-CBS references) is part of
-the manual build-out plan; until it lands, the parity tests plus the sweep
-recipe above are the way to certify a convergence study.
+The basis tables are checked row by row in
+[`tests/cpu/scf/basis_data/`](https://github.com/MolCrafts/Atomiverse/tree/dev/tests/cpu/scf/basis_data).
+The comparison of RHF energies with PySCF at the same basis is kept as a
+[record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf). Use the sweep
+recipe above for a convergence study.
 
 ## Further reading on effective Hamiltonians
 
 Peng & Reiher, *Theor. Chem. Acc.* **131**, 1081 (2012), provides the
-scalar-relativistic reference formerly grouped with environmental properties.
+scalar-relativistic reference.
 This is a choice of electronic Hamiltonian, distinct from solvent response.
 
 ## Questions for reflection

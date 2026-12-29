@@ -5,10 +5,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/bias.h"
 
-namespace ATV::cpu::md {
+namespace ATV::cpu::md
+{
 
 /// @brief Uniform gravity on all owned atoms, using stored positions for energy.
-class FixGravity final : public Bias {
+class FixGravity final : public Bias
+{
   public:
     /// @brief Normalize a finite nonzero direction once.
     /// @param magnitude Signed field strength [run force / mass].
@@ -23,15 +25,14 @@ class FixGravity final : public Bias {
 
     /// @brief Schedule after the ordinary force evaluation.
     /// @return MD phase and order.
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
 
     /// @brief Detect assignment to a borrowed field.
     /// @return Generation of the effective force per mass.
-    std::uint64_t force_revision() const override {
-        return revision_.observe(bx_, by_, bz_);
-    }
+    std::uint64_t force_revision() const override { return revision_.observe(bx_, by_, bz_); }
 
     /// @brief Seed the first Verlet kick.
     /// @param ctx Initial force evaluation.

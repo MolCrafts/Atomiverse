@@ -13,8 +13,8 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Dissipative particle dynamics pair force (Groot–Warren 1997).
 ///
@@ -39,26 +39,24 @@ namespace cpu {
 /// **Random stream:** \(F^R\) is redrawn every loop step from the pairwise
 /// stream \(\{\text{seed}, \text{step}, i, j\}\), and the step is the one the
 /// launch carries (`LaunchContext::step`, plus the `set_step` shift that is 0
-/// by default) — the only step a Component sees when a Driver owns the loop. A
-/// stream frozen at one draw would turn the thermostat into a constant,
-/// position-independent kick: \(F^R\) is what injects the energy \(F^D\)
-/// removes, so the system would heat or cool monotonically instead of sampling
-/// `temperature`.
+/// by default). A stream frozen at one draw would make \(F^R\) a constant kick, and the
+/// temperature would drift.
 ///
 /// The pair key uses the sorted global atom tags, so sorting and spatial
 /// decomposition preserve the stochastic realization.
-class PairDpd : public Pair, public cpu::TimestepConsumer {
+class PairDpd : public Pair, public cpu::TimestepConsumer
+{
   public:
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     void set_timestep(double dt) override;
     /// @brief DPD's dissipative term is \(v_j - v_i\), so ghost rows carry
     /// velocities. This is the ONLY style in the tree that reads a neighbour
     /// velocity; a run without it does not ship them.
     ///
-    /// `each_step`, not `stable`: what DPD needs is not "send velocities
+    /// `read_each_step`, not `read_stable`: what DPD needs is not "send velocities
     /// once per rebuild" but "\(v_j\) is the owner's current value when I
-    /// compute \(F^D\)". Under a `stable` guarantee it would be up to
+    /// compute \(F^D\)". With `read_stable` it would be up to
     /// `every` steps old for the whole reneighbour interval — a
     /// systematically wrong friction that no energy-conservation check
     /// catches, because DPD is not energy-conserving by construction.
@@ -72,13 +70,12 @@ class PairDpd : public Pair, public cpu::TimestepConsumer {
     /// @brief The per-type `a_matrix` form also reads the neighbour's
     /// force-field type.
     static constexpr std::array kTypedGhosts = {
-        GhostField::read_stable(kAtom_tag, "PairDpd"),
-        GhostField::read_each_step(kAtom_vx, "PairDpd"),
-        GhostField::read_each_step(kAtom_vy, "PairDpd"),
-        GhostField::read_each_step(kAtom_vz, "PairDpd"),
+        GhostField::read_stable(kAtom_tag, "PairDpd"),   GhostField::read_each_step(kAtom_vx, "PairDpd"),
+        GhostField::read_each_step(kAtom_vy, "PairDpd"), GhostField::read_each_step(kAtom_vz, "PairDpd"),
         GhostField::read_stable(kAtom_type, "PairDpd"),
     };
-    std::span<const GhostField> declare_ghosts() const override {
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
+    {
         if (!a_mat_.empty())
             return kTypedGhosts;
         return kGhosts;
@@ -99,8 +96,7 @@ class PairDpd : public Pair, public cpu::TimestepConsumer {
     /// @param seed        Random-stream seed (dimensionless).
     /// @throws std::invalid_argument on `cutoff <= 0`, `dt <= 0`,
     ///         `temperature <= 0` or `gamma < 0`.
-    PairDpd(double a, double gamma, double temperature, double cutoff,
-            double dt, std::uint64_t seed = 1);
+    PairDpd(double a, double gamma, double temperature, double cutoff, double dt, std::uint64_t seed = 1);
 
     /// @brief Multi-component: a per-type-pair amplitude matrix.
     ///
@@ -121,11 +117,10 @@ class PairDpd : public Pair, public cpu::TimestepConsumer {
     /// @throws std::invalid_argument on the same parameter ranges as the
     ///         single-type constructor, on an empty `a_matrix`, or on a
     ///         non-square one.
-    PairDpd(std::vector<std::vector<double>> a_matrix, double gamma,
-            double temperature, double cutoff, double dt,
+    PairDpd(std::vector<std::vector<double>> a_matrix, double gamma, double temperature, double cutoff, double dt,
             std::uint64_t seed = 1);
 
-    std::string name() const override { return "dpd"; }
+    [[nodiscard]] std::string name() const override { return "dpd"; }
 
     /// @brief Shift the random stream so loop step 0 draws at `step`.
     ///
@@ -140,17 +135,11 @@ class PairDpd : public Pair, public cpu::TimestepConsumer {
     /// @param step Signed stream offset [steps].
     void set_step(BigInt step) { stream_origin_ = step; }
 
-    const NeighborConsumer* as_neighbor_consumer() const final {
-        return nullptr;
-    }
-
     /// @brief Forget the walk's cached row partition.
-    void build(const BuildContext&) override { loop_.reset(); }
+    void build(const BuildContext& /*ctx*/) override { loop_.reset(); }
 
     /// @brief Restore the constructor noise scale for the next single point.
-    void destroy(const DestroyContext&) override {
-        inv_sqrt_dt_ = single_point_scale_;
-    }
+    void destroy(const DestroyContext& /*ctx*/) override { inv_sqrt_dt_ = single_point_scale_; }
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -169,5 +158,4 @@ class PairDpd : public Pair, public cpu::TimestepConsumer {
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

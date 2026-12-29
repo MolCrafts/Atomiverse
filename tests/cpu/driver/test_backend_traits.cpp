@@ -40,18 +40,22 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// Minimal loop over md::Phase — the parent of a nested node.
-class OuterLoop : public cpu::Driver<md::Phase> {
+class OuterLoop : public cpu::Driver<md::Phase>
+{
   protected:
     void validate_components() const override {}
 };
 
 /// Minimal loop over minimizer::Phase — a nested child with its own enum.
-class InnerLoop : public cpu::Driver<minimizer::Phase> {
+// NOLINTNEXTLINE(bugprone-exception-escape): the move constructor of the driver may throw
+class InnerLoop : public cpu::Driver<minimizer::Phase>
+{
   public:
-    int default_budget() const override { return 10; }
+    BigInt default_budget() const override { return 10; }
 
   protected:
     void validate_components() const override {}
@@ -59,10 +63,12 @@ class InnerLoop : public cpu::Driver<minimizer::Phase> {
 
 /// @brief A parent MD loop whose lifecycle is opened by hand, so a test can
 ///        replay one phase (`Runtime::run_stage`) while the Runtime is live.
-class ReplayableLoop : public cpu::Driver<md::Phase> {
+class ReplayableLoop : public cpu::Driver<md::Phase>
+{
   public:
     void begin(cpu::Frame& frame) { setup_pass(frame); }
-    void one_step(int s) {
+    void one_step(int s)
+    {
         mutable_outer_status().reset();
         step_once(s);
     }
@@ -74,7 +80,8 @@ class ReplayableLoop : public cpu::Driver<md::Phase> {
 };
 
 /// @brief The node shape a Gaussian method presents to an outer driver.
-class MethodLoop : public cpu::Driver<scf::Phase> {
+class MethodLoop : public cpu::Driver<scf::Phase>
+{
   protected:
     void validate_components() const override {}
 };
@@ -82,45 +89,53 @@ class MethodLoop : public cpu::Driver<scf::Phase> {
 /// `Driver<scf::Phase>` plus the pure `HF` kind tag — simultaneously an
 /// energy source and a nesting boundary with its OWN plan slots. `cpu::scf::RHF`
 /// is this plus physics.
-struct StubMethodNode final : cpu::Driver<scf::Phase>, cpu::HF {
+struct StubMethodNode final : cpu::Driver<scf::Phase>, cpu::HF
+{
     void validate_components() const override {}
 };
 
 /// Records `LaunchContext::forces_requested` on every launch.
-class ForcesFlagProbe final : public cpu::Component {
+class ForcesFlagProbe final : public cpu::Component
+{
   public:
     explicit ForcesFlagProbe(std::string tag) : tag_(std::move(tag)) {}
-    std::string name() const override { return tag_; }
-    void launch(const cpu::LaunchContext& ctx) override {
+    [[nodiscard]] std::string name() const override { return tag_; }
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         ++launches;
         if (ctx.forces_requested)
+        {
             ++true_launches;
+        }
         else
+        {
             ++false_launches;
+        }
     }
     int launches = 0;       ///< Total launches seen.
     int true_launches = 0;  ///< Launches that requested forces.
     int false_launches = 0; ///< Launches that were energy-only.
 
-  private:
     std::string tag_;
 };
 
 /// Counts its launches; never initializes forces.
-class LaunchCounter : public cpu::Component {
+class LaunchCounter : public cpu::Component
+{
   public:
     explicit LaunchCounter(std::string label) : label_(std::move(label)) {}
-    std::string name() const override { return label_; }
-    void launch(const cpu::LaunchContext&) override { ++n_launch; }
+    [[nodiscard]] std::string name() const override { return label_; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override { ++n_launch; }
     int n_launch = 0;
 
-  private:
     std::string label_;
 };
 
-cpu::Frame two_atoms() {
+cpu::Frame two_atoms()
+{
     cpu::Frame f(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_x)[i] = 0.5 * i;
         f.span(kAtom_y)[i] = 0.0;
         f.span(kAtom_z)[i] = 0.0;
@@ -132,19 +147,36 @@ cpu::Frame two_atoms() {
 }
 
 /// A bare DriverNode whose concrete type also inherits the timestep protocol.
-struct ClockNode : cpu::DriverNode, cpu::TimestepConsumer {
-    void build_on(cpu::Runtime&) override {}
-    void destroy_on(cpu::Runtime&) override {}
-    int run_nested_erased(cpu::Context&, cpu::Frame&, int) override {
+struct ClockNode : cpu::DriverNode, cpu::TimestepConsumer
+{
+    void build_on(cpu::Runtime& /*rt*/) override {}
+    void destroy_on(cpu::Runtime& /*rt*/) override {}
+    BigInt run_nested_erased(cpu::Context& /*ctx*/, cpu::Frame& /*f*/, BigInt /*budget*/) override
+    {
         throw std::runtime_error("nested failure");
     }
-    bool timestep_required() const override { return true; }
+    [[nodiscard]] bool timestep_required() const override { return true; }
     void set_timestep(double value) override { dt = value; }
     double dt = 0;
 };
 
+/// Records the budget it is given and returns it as its iteration count.
+struct BudgetNode : cpu::DriverNode
+{
+    void build_on(cpu::Runtime& /*rt*/) override {}
+    void destroy_on(cpu::Runtime& /*rt*/) override {}
+    BigInt run_nested_erased(cpu::Context& /*ctx*/, cpu::Frame& /*f*/, BigInt budget) override
+    {
+        given = budget;
+        return budget;
+    }
+    [[nodiscard]] bool provides_force() const override { return true; }
+    BigInt given = 0;
+};
+
 template <typename PhaseEnum>
-void fill_slots(Plan<cpu::Component>& plan) {
+void fill_slots(Plan<cpu::Component>& plan)
+{
     plan.slots.resize(static_cast<std::size_t>(slot_count<PhaseEnum>()));
     for (int p = 0; p < slot_count<PhaseEnum>(); ++p)
         plan.slots[static_cast<std::size_t>(p)].phase = p;
@@ -157,38 +189,36 @@ void fill_slots(Plan<cpu::Component>& plan) {
 /// Borrowed (`add_ref`) or owned (`add`), a nested loop occupies its parent's
 /// slot as a Component adapter, never as the bare `DriverNode`; a loop that
 /// declares no output publishes none.
-TEST(BackendTraits, NestedSlotWrapsNodeAsComponent) {
+TEST(BackendTraits, NestedSlotWrapsNodeAsComponent)
+{
     {
         InnerLoop inner;
         OuterLoop outer;
         outer.on(md::Phase::end_of_step).add_ref(inner);
         outer.build();
-        const auto& ops =
-            outer.plan().slots[slot_of(md::Phase::end_of_step)].ops;
+        const auto& ops = outer.plan().slots[slot_of(md::Phase::end_of_step)].ops;
         ASSERT_EQ(ops.size(), 1u);
         ASSERT_NE(ops.front().component, nullptr);
-        EXPECT_EQ(dynamic_cast<cpu::DriverNode*>(ops.front().component),
-                  nullptr);
+        EXPECT_EQ(dynamic_cast<cpu::DriverNode*>(ops.front().component), nullptr);
         EXPECT_FALSE(ops.front().component->provides_energy());
         EXPECT_FALSE(ops.front().component->provides_force());
     }
     {
         OuterLoop outer;
-        outer.on(md::Phase::end_of_step)
-            .add(InnerLoop{}, /*order=*/0, /*budget=*/4);
+        outer.on(md::Phase::end_of_step).add(InnerLoop{}, /*order=*/0, /*budget=*/4);
         outer.build();
-        const auto& ops =
-            outer.plan().slots[slot_of(md::Phase::end_of_step)].ops;
+        const auto& ops = outer.plan().slots[slot_of(md::Phase::end_of_step)].ops;
         ASSERT_EQ(ops.size(), 1u);
         ASSERT_NE(ops.front().component, nullptr);
-        EXPECT_EQ(dynamic_cast<cpu::DriverNode*>(ops.front().component),
-                  nullptr);
+        EXPECT_EQ(dynamic_cast<cpu::DriverNode*>(ops.front().component), nullptr);
     }
 }
 
 /// An `HF`-tagged node answers through the tag, keeping its overrides.
-TEST(BackendTraits, NodeOutputsReadsHfTagOverrides) {
-    class HfInner : public cpu::Driver<scf::Phase>, public cpu::HF {
+TEST(BackendTraits, NodeOutputsReadsHfTagOverrides)
+{
+    class HfInner : public cpu::Driver<scf::Phase>, public cpu::HF
+    {
       protected:
         void validate_components() const override {}
         bool provides_force() const override { return false; }
@@ -204,8 +234,10 @@ TEST(BackendTraits, NodeOutputsReadsHfTagOverrides) {
 
 /// The adapter asks the node on every query, so it tracks a node configured
 /// after mounting; its whole-frame requirement reaches the parent's Plan.
-TEST(BackendTraits, NestedSlotForwardsLiveNodeCapabilities) {
-    class ConfiguredMethod : public cpu::Driver<scf::Phase> {
+TEST(BackendTraits, NestedSlotForwardsLiveNodeCapabilities)
+{
+    class ConfiguredMethod : public cpu::Driver<scf::Phase>
+    {
       public:
         bool provides_energy() const override { return true; }
         bool provides_force() const override { return gradient; }
@@ -220,8 +252,10 @@ TEST(BackendTraits, NestedSlotForwardsLiveNodeCapabilities) {
     parent.build();
     const cpu::Component* nested = nullptr;
     for (const auto* c : parent.plan().components())
+    {
         if (c->requires_full_frame())
             nested = c;
+    }
     ASSERT_NE(nested, nullptr);
     EXPECT_FALSE(nested->provides_force());
     method.gradient = true;
@@ -231,10 +265,10 @@ TEST(BackendTraits, NestedSlotForwardsLiveNodeCapabilities) {
 
 /// A concrete node type that inherits `TimestepConsumer` is reached through
 /// the slot's `as_timestep_consumer()` and receives the timestep.
-TEST(BackendTraits, NestedSlotExposesInheritedTimestepConsumer) {
+TEST(BackendTraits, NestedSlotExposesInheritedTimestepConsumer)
+{
     ClockNode node;
-    auto slot = backend_traits<cpu::device_tag>::nested_slot(
-        std::unique_ptr<ClockNode>{}, &node, 1, false, false);
+    auto slot = backend_traits<cpu::device_tag>::nested_slot(std::unique_ptr<ClockNode>{}, &node, 1, false, false);
     auto* clock = slot->as_timestep_consumer();
     ASSERT_NE(clock, nullptr);
     EXPECT_TRUE(clock->timestep_required());
@@ -251,7 +285,8 @@ TEST(BackendTraits, NestedSlotExposesInheritedTimestepConsumer) {
 /// into the child's slots, and be restored for the outer phases after it.
 /// The slot counts the nested loop's iterations (SCF cycles of an
 /// electronic node) on its own profile site.
-TEST(BackendTraits, NestedSlotLaunchCountsIterationsOnItsSite) {
+TEST(BackendTraits, NestedSlotLaunchCountsIterationsOnItsSite)
+{
     cpu::Frame frame = atv_test::make_trivial_frame(2);
     MethodLoop method;
     ForcesFlagProbe probe{"probe_fock"};
@@ -268,17 +303,20 @@ TEST(BackendTraits, NestedSlotLaunchCountsIterationsOnItsSite) {
     const Profile& profile = outer.profile();
     std::uint64_t iterations = 0;
     for (std::size_t i = 0; i < profile.size(); ++i)
+    {
         if (profile.key(static_cast<SiteId>(i)).component == "nested_driver")
-            iterations += profile.metrics(static_cast<SiteId>(
-                i))[static_cast<std::size_t>(Metric::iterations)];
+            iterations += profile.metrics(static_cast<SiteId>(i))[static_cast<std::size_t>(Metric::iterations)];
+    }
     EXPECT_EQ(iterations, 8u);     // two profiled steps, four iterations each
     EXPECT_EQ(probe.launches, 16); // plus the untimed setup and replay
 }
 
-TEST(BackendTraits, NestedSlotLaunchAndsForcesVetoIntoNestedPlan) {
-    struct StubMover final : cpu::Mover {
-        std::string name() const override { return "stub_mover"; }
-        void launch(const cpu::LaunchContext&) override {}
+TEST(BackendTraits, NestedSlotLaunchAndsForcesVetoIntoNestedPlan)
+{
+    struct StubMover final : cpu::Mover
+    {
+        [[nodiscard]] std::string name() const override { return "stub_mover"; }
+        void launch(const cpu::LaunchContext& /*ctx*/) override {}
     };
     cpu::Frame frame = atv_test::make_trivial_frame(2);
 
@@ -297,33 +335,30 @@ TEST(BackendTraits, NestedSlotLaunchAndsForcesVetoIntoNestedPlan) {
     d.on(sampling::Phase::energy).add_ref(outer_probe, /*order=*/10);
     d.on(sampling::Phase::end_of_step).add_ref(end_probe, /*order=*/10);
     d.build();
-    d.run(frame, /*n_sweeps=*/1);
+    d.run(frame, /*budget=*/1);
 
-    ASSERT_GT(inner_probe.launches, 0)
-        << "the nested node never ran its own plan — budget wiring, not the "
-           "flag, is what this case would be measuring";
+    ASSERT_GT(inner_probe.launches, 0) << "the nested node never ran its own plan — budget wiring, not the "
+                                          "flag, is what this case would be measuring";
     ASSERT_GT(outer_probe.launches, 0);
     ASSERT_GT(end_probe.launches, 0);
 
-    EXPECT_EQ(outer_probe.true_launches, 0)
-        << "outer MC energy slot still requested forces";
-    EXPECT_EQ(inner_probe.true_launches, 0)
-        << "the nested driver launched its own slots with forces_requested = "
-           "true on "
-        << inner_probe.true_launches << " of " << inner_probe.launches
-        << " launches — the outer energy-only veto stopped at the node "
-           "boundary";
+    EXPECT_EQ(outer_probe.true_launches, 0) << "outer MC energy slot still requested forces";
+    EXPECT_EQ(inner_probe.true_launches, 0) << "the nested driver launched its own slots with forces_requested = "
+                                               "true on "
+                                            << inner_probe.true_launches << " of " << inner_probe.launches
+                                            << " launches — the outer energy-only veto stopped at the node "
+                                               "boundary";
     // The channel is saved/restored around the nested dispatch, so a LATER
     // outer phase in the same sweep is unaffected.
-    EXPECT_EQ(end_probe.false_launches, 0)
-        << "the nested dispatch left the veto set on the Context — every "
-           "phase after it in the same sweep went energy-only";
+    EXPECT_EQ(end_probe.false_launches, 0) << "the nested dispatch left the veto set on the Context — every "
+                                              "phase after it in the same sweep went energy-only";
 }
 #endif
 
 /// The propagation is an AND with the outer slot, never "nested ⇒
 /// energy-only": the same node under MD's force phase requests forces.
-TEST(BackendTraits, NestedSlotLaunchKeepsForcesUnderForcePhase) {
+TEST(BackendTraits, NestedSlotLaunchKeepsForcesUnderForcePhase)
+{
     cpu::Frame frame = atv_test::make_trivial_frame(2);
 
     ForcesFlagProbe inner_probe{"probe_nested_fock_md"};
@@ -338,19 +373,21 @@ TEST(BackendTraits, NestedSlotLaunchKeepsForcesUnderForcePhase) {
     sim.run(frame, /*n_steps=*/1);
 
     ASSERT_GT(inner_probe.launches, 0);
-    EXPECT_EQ(inner_probe.false_launches, 0)
-        << "a nested method under MD was launched energy-only — AIMD would "
-           "integrate on forces the method was told not to compute";
+    EXPECT_EQ(inner_probe.false_launches, 0) << "a nested method under MD was launched energy-only — AIMD would "
+                                                "integrate on forces the method was told not to compute";
     EXPECT_EQ(inner_probe.true_launches, inner_probe.launches);
 }
 
 /// The stress veto travels independently of the force request, and is
 /// restored for the outer phases after the nested replay.
-TEST(BackendTraits, NestedSlotLaunchAndsStressVetoAndRestoresIt) {
-    class Probe : public cpu::Component {
+TEST(BackendTraits, NestedSlotLaunchAndsStressVetoAndRestoresIt)
+{
+    class Probe : public cpu::Component
+    {
       public:
-        std::string name() const override { return "derivative_probe"; }
-        void launch(const cpu::LaunchContext& ctx) override {
+        [[nodiscard]] std::string name() const override { return "derivative_probe"; }
+        void launch(const cpu::LaunchContext& ctx) override
+        {
             forces = ctx.forces_requested;
             stress = ctx.stress_requested;
         }
@@ -358,10 +395,9 @@ TEST(BackendTraits, NestedSlotLaunchAndsStressVetoAndRestoresIt) {
         bool stress = true;
     } probe;
     Probe following;
-    class ForceOnly : public ReplayableLoop {
-        bool phase_wants_stress(md::Phase phase) const override {
-            return phase != md::Phase::force;
-        }
+    class ForceOnly : public ReplayableLoop
+    {
+        bool phase_wants_stress(md::Phase phase) const override { return phase != md::Phase::force; }
     } outer;
     MethodLoop inner;
     inner.on(scf::Phase::fock).add_ref(probe);
@@ -382,15 +418,17 @@ TEST(BackendTraits, NestedSlotLaunchAndsStressVetoAndRestoresIt) {
 /// A nested MD refuses an energy-only request (it cannot integrate without
 /// forces) before running anything, and the adapter hands the caller back
 /// its force channel and resolution window.
-TEST(BackendTraits, NestedSlotLaunchRestoresCallerStateWhenNestedMdThrows) {
-    class NestedMd : public cpu::Driver<md::Phase> {
+TEST(BackendTraits, NestedSlotLaunchRestoresCallerStateWhenNestedMdThrows)
+{
+    class NestedMd : public cpu::Driver<md::Phase>
+    {
         void validate_components() const override {}
     } child;
-    LaunchCounter force("force"), integrate("integrate");
+    LaunchCounter force("force");
+    LaunchCounter integrate("integrate");
     child.on(md::Phase::force).add_ref(force);
     child.on(md::Phase::initial_integrate).add_ref(integrate);
-    auto node = backend_traits<cpu::device_tag>::nested_slot(
-        std::unique_ptr<NestedMd>{}, &child, 1, true, true);
+    auto node = backend_traits<cpu::device_tag>::nested_slot(std::unique_ptr<NestedMd>{}, &child, 1, true, true);
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(10.0);
     Plan<cpu::Component> parent;
@@ -415,4 +453,19 @@ TEST(BackendTraits, NestedSlotLaunchRestoresCallerStateWhenNestedMdThrows) {
     EXPECT_EQ(after.budget, before.budget);
     EXPECT_EQ(after.count, before.count);
     node->destroy({runtime.context(), frame});
+}
+
+/// More steps than an `int` holds reach the nested loop and come back.
+TEST(BackendTraits, NestedSlotLaunchKeepsBudgetsAboveIntRange)
+{
+    constexpr BigInt budget = BigInt{1} << 40;
+    BudgetNode child;
+    cpu::Frame frame = atv_test::make_trivial_frame(2);
+    atv_test::StubIntegrator integrator;
+    cpu::md::MD sim;
+    sim.on(md::Phase::initial_integrate).add_ref(integrator);
+    sim.on(md::Phase::force).add_ref(child, /*order=*/0, budget);
+    sim.build();
+    sim.run(frame, /*n_steps=*/1);
+    EXPECT_EQ(child.given, budget);
 }

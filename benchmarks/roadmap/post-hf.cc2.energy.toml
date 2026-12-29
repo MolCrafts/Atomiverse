@@ -1,9 +1,0 @@
-chapter = "post-hf.md"
-label = "Restricted CC2 energy"
-scope = "Fresh RHF and all-electron CC2 in Cartesian STO-3G on H2, water and water chains, with DIIS and Jacobi updates."
-rows = ["cc2.sto3g.diis.energy", "cc2.sto3g.jacobi.energy"]
-cpu_rows = ["cc2.sto3g.diis.energy", "cc2.sto3g.jacobi.energy"]
-cuda_rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "The live PySCF reference uses pyscf.cc.rccsd.RCCSD with cc2=True."

@@ -1,7 +1,0 @@
-chapter = "hartree-fock.md"
-label = "ROHF finite-difference Hessian"
-scope = "No native PySCF ROHF Hessian; numerical-oracle scope must be explicit in future rows."
-rows = []
-cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "No native PySCF ROHF Hessian; numerical-oracle scope must be explicit in future rows."

@@ -16,18 +16,16 @@
 
 using namespace ATV;
 
-TEST(DihedralMultiHarmonic, LaunchReportsEnergyInDihedralTermLikeCpu) {
-    const std::vector<std::vector<double>> cpu_coeffs = {
-        {0.1, -0.2, 0.3, 0.05, -0.04}, {0.2, 0.1, -0.15, 0.02, 0.01}};
-    const std::vector<std::array<double, 5>> cuda_coeffs = {
-        {0.1, -0.2, 0.3, 0.05, -0.04}, {0.2, 0.1, -0.15, 0.02, 0.01}};
-    atv_test::potentials::expect_bonded_term(
-        cpu::DihedralMultiHarmonic(cpu_coeffs),
-        cuda::DihedralMultiHarmonic(cuda_coeffs), kEnergyDihedral);
+TEST(DihedralMultiHarmonic, LaunchReportsEnergyInDihedralTermLikeCpu)
+{
+    const std::vector<std::vector<double>> cpu_coeffs = {{0.1, -0.2, 0.3, 0.05, -0.04}, {0.2, 0.1, -0.15, 0.02, 0.01}};
+    const std::vector<std::array<double, 5>> cuda_coeffs = {{0.1, -0.2, 0.3, 0.05, -0.04},
+                                                            {0.2, 0.1, -0.15, 0.02, 0.01}};
+    atv_test::potentials::expect_bonded_term(cpu::DihedralMultiHarmonic(cpu_coeffs),
+                                             cuda::DihedralMultiHarmonic(cuda_coeffs), kEnergyDihedral);
 }
 
-TEST(DihedralMultiHarmonic,
-     LaunchWithHarmonicBondsAndAnglesMatchesCpuAfterOneMdStep) {
-    atv_test::dynamics::expect_one_step_matches_cpu(
-        "BondAngleDihedralHarmonic");
+TEST(DihedralMultiHarmonic, LaunchWithHarmonicBondsAndAnglesMatchesCpuAfterOneMdStep)
+{
+    atv_test::dynamics::expect_one_step_matches_cpu("BondAngleDihedralHarmonic");
 }

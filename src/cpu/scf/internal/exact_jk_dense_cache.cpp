@@ -9,21 +9,24 @@
 
 #include <omp.h>
 
-namespace ATV::cpu::scf::internal::exact_jk_detail {
+namespace ATV::cpu::scf::internal::exact_jk_detail
+{
 
-namespace {
+namespace
+{
 template <int M>
-void contract_dense(int n, int rank, int ranks, std::span<const double> eri,
-                    int mk, const double* pj, const double* pk,
-                    const double* sk, std::vector<std::vector<double>>& js,
-                    std::vector<std::vector<double>>& ks) {
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel over the packed integrals
+void contract_dense(int n, int rank, int ranks, std::span<const double> eri, int mk, const double* pj, const double* pk,
+                    const double* sk, std::vector<std::vector<double>>& js, std::vector<std::vector<double>>& ks)
+{
     const std::size_t stride = M ? M : mk;
     const auto nn = static_cast<std::size_t>(n) * n;
     const auto np = static_cast<std::size_t>(n) * (n + 1) / 2;
     // Fold both orientations even when the Coulomb density is nonsymmetric.
     std::vector<double> p(np);
     std::size_t index = 0;
-    for (int a = 0; a < n; ++a) {
+    for (int a = 0; a < n; ++a)
+    {
         for (int b = 0; b < a; ++b, ++index)
             p[index] = pj[a + b * n] + pj[b + a * n];
         p[index++] = pj[a + a * n];
@@ -41,62 +44,64 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri,
         // Cyclic chunks balance the triangular rows without letting worker
         // timing change the summation order of small Fock contributions.
 #pragma omp for schedule(static, 4) nowait
-        for (std::int64_t ab = rank; ab < static_cast<std::int64_t>(np);
-             ab += ranks) {
+        for (std::int64_t ab = rank; ab < static_cast<std::int64_t>(np); ab += ranks)
+        {
             const int a = static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);
-            const int b = ab - static_cast<std::int64_t>(a) * (a + 1) / 2;
+            const int b = static_cast<int>(ab - static_cast<std::int64_t>(a) * (a + 1) / 2);
             const double* const row = eri.data() + ab * (ab + 1) / 2;
             const double p_ab = p[ab];
-            if constexpr (M == 1) {
+            if constexpr (M == 1)
+            {
                 // Accumulate oriented exchange rows. Pair interchange supplies
                 // their transposes after all rows have been consumed. This keeps
                 // both density reads and exchange updates contiguous in d.
                 using V = xsimd::batch<double>;
-                const double* pa = pk + a * n;
-                const double* pb = pk + b * n;
-                double* ka = k + a * n;
-                double* kb = k + b * n;
+                const double* pa = pk + static_cast<std::ptrdiff_t>(a) * n;
+                const double* pb = pk + static_cast<std::ptrdiff_t>(b) * n;
+                double* ka = k + static_cast<std::ptrdiff_t>(a) * n;
+                double* kb = k + static_cast<std::ptrdiff_t>(b) * n;
                 // The literal J/K comparison bounds SIMD rounding at 2e-10.
-                auto contract = [&]<bool OffDiagonal>() {
+                auto contract = [&]<bool OffDiagonal> {
                     double j_ab = 0.0;
                     V sum(0.);
                     std::size_t cd = 0;
-                    for (int c = 0; c <= a; ++c) {
+                    for (int c = 0; c <= a; ++c)
+                    {
                         const int end = c == a ? b : c;
-                        V ac(0.), bc(0.);
+                        V ac(0.);
+                        V bc(0.);
                         int d = 0;
-                        for (; d + V::size <= static_cast<std::size_t>(end);
-                             d += V::size, cd += V::size) {
+                        for (; d + V::size <= static_cast<std::size_t>(end); d += V::size, cd += V::size)
+                        {
                             const V v = V::load_unaligned(row + cd);
                             sum += v * V::load_unaligned(p.data() + cd);
-                            (V::load_unaligned(j + cd) + v * V(p_ab))
-                                .store_unaligned(j + cd);
+                            (V::load_unaligned(j + cd) + v * V(p_ab)).store_unaligned(j + cd);
                             const V w = v * V(sk[0]);
                             ac += w * V::load_unaligned(pb + d);
-                            (V::load_unaligned(ka + d) + w * V(pb[c]))
-                                .store_unaligned(ka + d);
-                            if constexpr (OffDiagonal) {
+                            (V::load_unaligned(ka + d) + w * V(pb[c])).store_unaligned(ka + d);
+                            if constexpr (OffDiagonal)
+                            {
                                 bc += w * V::load_unaligned(pa + d);
-                                (V::load_unaligned(kb + d) + w * V(pa[c]))
-                                    .store_unaligned(kb + d);
+                                (V::load_unaligned(kb + d) + w * V(pa[c])).store_unaligned(kb + d);
                             }
                         }
                         ka[c] += xsimd::reduce_add(ac);
                         if constexpr (OffDiagonal)
                             kb[c] += xsimd::reduce_add(bc);
-                        for (; d <= end; ++d, ++cd) {
+                        for (; d <= end; ++d, ++cd)
+                        {
                             const double v = row[cd];
                             j_ab += v * p[cd];
                             // The self-pair has no second J update and its K
                             // contributions already include their transposes.
                             if (c != a || d != b)
                                 j[cd] += v * p_ab;
-                            const double w =
-                                v * sk[0] * (c == a && d == b ? 0.5 : 1.);
+                            const double w = v * sk[0] * (c == a && d == b ? 0.5 : 1.);
                             ka[c] += w * pb[d];
                             if constexpr (OffDiagonal)
                                 kb[c] += w * pa[d];
-                            if (c != d) {
+                            if (c != d)
+                            {
                                 ka[d] += w * pb[c];
                                 if constexpr (OffDiagonal)
                                     kb[d] += w * pa[c];
@@ -107,14 +112,22 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri,
                     j[ab] += j_ab;
                 };
                 if (a == b)
+                {
                     contract.template operator()<false>();
+                }
                 else
+                {
                     contract.template operator()<true>();
-            } else {
+                }
+            }
+            else
+            {
                 double j_ab = 0.0;
                 std::size_t cd = 0;
                 for (int c = 0; c <= a; ++c)
-                    for (int d = 0; d < (c == a ? b : c + 1); ++d, ++cd) {
+                {
+                    for (int d = 0; d < (c == a ? b : c + 1); ++d, ++cd)
+                    {
                         const double v = row[cd];
                         if (v == 0.0)
                             continue;
@@ -122,8 +135,10 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri,
                         j[cd] += v * p_ab;
                         contract_k_n<M>(n, mk, pk, k, sk, a, b, c, d, v);
                     }
+                }
                 const double diagonal = row[ab];
-                if (diagonal != 0.0) {
+                if (diagonal != 0.0)
+                {
                     j_ab += diagonal * p_ab;
                     contract_k_n<M>(n, mk, pk, k, sk, a, b, a, b, diagonal);
                 }
@@ -135,40 +150,176 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri,
         // Each destination is at or above its packed source index.
         std::size_t ab = np;
         for (int a = n - 1; a >= 0; --a)
+        {
             for (int b = a; b >= 0; --b)
                 j[b + a * n] = j[--ab];
+        }
         for (int a = 0; a < n; ++a)
-            for (int b = 0; b <= a; ++b) {
+        {
+            for (int b = 0; b <= a; ++b)
+            {
                 j[a + b * n] = j[b + a * n];
                 if constexpr (M == 1)
                     k[b + a * n] = k[a + b * n] = k[b + a * n] + k[a + b * n];
             }
+        }
+    }
+}
+
+// Accumulate just the (ab|cd) orientation for cd < ab. Interchanging
+// pairs gives the transpose of the same operation on P^T. For skew P
+// the second pass therefore costs only a subtraction. SIMD regrouping
+// is covered by the literal exchange comparison at 2e-10 absolute.
+void oriented_exchange(int n, int rank, int ranks, std::span<const double> eri, std::span<const double> bounds,
+                       const double* p, double* k)
+{
+    using V = xsimd::batch<double>;
+    const auto np = static_cast<std::int64_t>(n) * (n + 1) / 2;
+#pragma omp for schedule(static, 4) nowait
+    for (std::int64_t ab = rank; ab < np; ab += ranks)
+    {
+        // An excluded bra pair leaves the whole packed row zero, for both
+        // orientations. Keep each surviving row contiguous for SIMD.
+        if (!bounds.empty() && bounds[ab] == 0.)
+            continue;
+        const int a = static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);
+        const int b = static_cast<int>(ab - static_cast<std::int64_t>(a) * (a + 1) / 2);
+        const double* const row = eri.data() + ab * (ab + 1) / 2;
+        const auto update = [&](int i, int j) {
+            const double* const in = p + static_cast<std::ptrdiff_t>(j) * n;
+            double* const out = k + static_cast<std::ptrdiff_t>(i) * n;
+            std::size_t cd = 0;
+            for (int c = 0; c <= a; ++c)
+            {
+                const int stop = c == a ? b : c;
+                int d = 0;
+                V sum(0.);
+                for (; d + V::size <= static_cast<std::size_t>(stop); d += V::size, cd += V::size)
+                {
+                    const V v = V::load_unaligned(row + cd);
+                    sum += v * V::load_unaligned(in + d);
+                    (V::load_unaligned(out + d) + v * V(in[c])).store_unaligned(out + d);
+                }
+                double value = xsimd::reduce_add(sum);
+                for (; d < stop; ++d, ++cd)
+                {
+                    value += row[cd] * in[d];
+                    out[d] += row[cd] * in[c];
+                }
+                if (c != a)
+                    value += row[cd++] * in[c];
+                out[c] += value;
+            }
+        };
+        update(a, b);
+        if (a != b)
+            update(b, a);
+    }
+}
+
+void exchange_only(int n, int rank, int ranks, std::span<const double> eri, std::span<const double> bounds, int mk,
+                   const double* pk, const double* sk, std::vector<std::vector<double>>& ks)
+{
+    const auto nn = static_cast<std::size_t>(n) * n;
+    for (auto& part : ks)
+        part.resize(nn * mk);
+    std::vector<double> p(nn);
+    std::vector<double> pt(nn);
+    for (int t = 0; t < mk; ++t)
+    {
+        for (std::size_t i = 0; i < nn; ++i)
+            pt[i % n * n + i / n] = p[i] = sk[t] * pk[i * mk + t];
+        const bool skew = std::equal(p.begin(), p.end(), pt.begin(), [](double x, double y) { return x == -y; });
+#pragma omp parallel
+        {
+            auto& out = ks[omp_get_thread_num()];
+            std::vector<double> k(nn);
+            std::vector<double> kt;
+            oriented_exchange(n, rank, ranks, eri, bounds, p.data(), k.data());
+            if (!skew)
+            {
+                kt.resize(nn);
+                oriented_exchange(n, rank, ranks, eri, bounds, pt.data(), kt.data());
+            }
+            for (std::size_t i = 0; i < nn; ++i)
+            {
+                const auto j = i % n * n + i / n;
+                out[i * mk + t] = k[i] + (skew ? -k[j] : kt[j]);
+            }
+        }
+    }
+    // Equal pairs occur once, including the diagonal AO boundaries.
+    const auto np = static_cast<std::int64_t>(n) * (n + 1) / 2;
+#pragma omp parallel for schedule(static, 4)
+    for (std::int64_t ab = rank; ab < np; ab += ranks)
+    {
+        const int a = static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);
+        const int b = static_cast<int>(ab - static_cast<std::int64_t>(a) * (a + 1) / 2);
+        contract_k_n<0>(n, mk, pk, ks[omp_get_thread_num()].data(), sk, a, b, a, b, eri[ab * (ab + 1) / 2 + ab]);
     }
 }
 } // namespace
 
-bool try_contract_dense_cache(int n, int rank, int ranks,
-                              std::span<const double> eri, int mj, int mk,
-                              const double* pj, const double* pk,
-                              const double* sk,
-                              std::vector<std::vector<double>>& js,
-                              std::vector<std::vector<double>>& ks) {
+bool try_contract_dense_cache(int n, int rank, int ranks, std::span<const double> eri, std::span<const double> bounds,
+                              int mj, int mk, const double* pj, const double* pk, const double* sk,
+                              std::vector<std::vector<double>>& js, std::vector<std::vector<double>>& ks)
+{
+    if (mj == 0 && mk > 0)
+    {
+        exchange_only(n, rank, ranks, eri, bounds, mk, pk, sk, ks);
+        return true;
+    }
     if (mj != 1 || mk == 0)
         return false;
 
-    // Only the single symmetric exchange folds K with its transpose. Multiple
-    // densities share the folded J but retain both orientations of each K.
-    if (mk == 1)
-        for (int a = 0; a < n; ++a)
-            for (int b = 0; b < a; ++b)
-                if (pk[a + b * n] != pk[b + a * n])
+    // Pair interchange gives K^T only for symmetric densities. Keep the
+    // interleaved, fully oriented contraction for a mixed batch.
+    for (int a = 0; a < n; ++a)
+    {
+        for (int b = 0; b < a; ++b)
+        {
+            const auto ab = static_cast<std::size_t>(a + b * n) * mk;
+            const auto ba = static_cast<std::size_t>(b + a * n) * mk;
+            if (!std::equal(pk + ab, pk + ab + mk, pk + ba))
+            {
+                if (mk == 1)
                     return false;
+                const auto worker = mk == 2 ? contract_dense<2> : mk == 4 ? contract_dense<4> : contract_dense<0>;
+                worker(n, rank, ranks, eri, mk, pj, pk, sk, js, ks);
+                return true;
+            }
+        }
+    }
+    if (mk == 1)
+    {
+        contract_dense<1>(n, rank, ranks, eri, mk, pj, pk, sk, js, ks);
+        return true;
+    }
 
-    const auto worker = mk == 1   ? contract_dense<1>
-                        : mk == 2 ? contract_dense<2>
-                        : mk == 4 ? contract_dense<4>
-                                  : contract_dense<0>;
-    worker(n, rank, ranks, eri, mk, pj, pk, sk, js, ks);
+    // A contiguous panel per exchange lets the SIMD loop fold the eight
+    // permutations into four updates and a final transpose. Each pass
+    // overwrites J from the same density, independent of the exchange scale.
+    const auto nn = static_cast<std::size_t>(n) * n;
+    std::vector<double> panel(nn);
+    std::vector<std::vector<double>> partial(ks.size());
+    for (auto& matrix : ks)
+        matrix.resize(nn * mk);
+    for (int t = 0; t < mk; ++t)
+    {
+        for (std::size_t i = 0; i < nn; ++i)
+            panel[i] = pk[i * mk + t];
+        // A dynamic OpenMP team may shrink between passes.
+        for (auto& matrix : js)
+            matrix.assign(nn, 0.0);
+        for (auto& matrix : partial)
+            matrix.clear();
+        contract_dense<1>(n, rank, ranks, eri, 1, pj, panel.data(), sk + t, js, partial);
+        for (std::size_t tid = 0; tid < ks.size(); ++tid)
+        {
+            for (std::size_t i = 0; i < partial[tid].size(); ++i)
+                ks[tid][i * mk + t] = partial[tid][i];
+        }
+    }
     return true;
 }
 

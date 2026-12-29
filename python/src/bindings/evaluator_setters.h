@@ -1,27 +1,17 @@
 /// @file python/src/bindings/evaluator_setters.h
-/// @brief Evaluator registration shared by MD, Minimize and MC.
+/// @brief Evaluator registration shared by MD, Minimize and MC, and in part by
+///        the vibrational Hessian.
 ///
-/// A force source is a force source: whatever drives molecular dynamics drives
-/// a geometry optimization, so both handles expose the SAME eighteen method
-/// names with the same argument types and the same construction — that is what
-/// lets `atomiverse/_dispatch.py` be one table keyed by component type rather
-/// than two. Registering them from one place is what keeps the two facades from
-/// drifting apart when a nineteenth force source lands.
+/// MD and Minimize expose the same method names with the same argument types, so that
+/// `atomiverse/_dispatch.py` is one table keyed by component type. The `#ifdef` arms follow the
+/// build (`ATV_HAS_KSPACE` / `ATV_HAS_SEMIEMPIRICAL` / `ATV_HAS_PW`), not the driver.
 ///
-/// The `#ifdef` arms live here too, for the same reason: which of the eighteen
-/// exist is a property of the build (`ATV_HAS_KSPACE` / `ATV_HAS_SEMIEMPIRICAL`
-/// / `ATV_HAS_PW`), never of the driver.
+/// `Handle` needs one member template, `set_categorical(const char* setter, const Params&,
+/// Component)`: it registers the component on the driver's evaluator slot and records the TaskSpec
+/// mirror entry.
 ///
-/// The requirement on `Handle` is one member template,
-/// `set_categorical(const char* setter, const Params&, Component)`, which both
-/// `MdHandle` and `MinimizeHandle` satisfy: it registers the component on the
-/// driver's plural evaluator slot and records the TaskSpec mirror entry.
-///
-/// The plane-wave docstring belongs to the caller: plane-wave DFT
-/// cost one self-consistent-field solve per *step* under MD and per *iteration*
-/// under a minimizer, and only an MD run also needs a per-atom mass column, so
-/// that guidance cannot be written once. The sixteen classical setters describe
-/// pair styles and topology terms, whose story does not change with the loop.
+/// The caller gives the plane-wave docstring: the cost is one self-consistent-field solve per step
+/// under MD and per iteration under a minimizer, and only MD needs a mass column.
 #pragma once
 
 #include <nanobind/nanobind.h>
@@ -40,7 +30,7 @@
 #include "atomiverse/cpu/longrange/pppm.h"
 #endif
 #ifdef ATV_HAS_PW
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #endif
 #include "atomiverse/cpu/potentials/angle_cosine.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
@@ -52,7 +42,6 @@
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
 #include "atomiverse/cpu/potentials/improper_cvff.h"
 #include "atomiverse/cpu/potentials/improper_harmonic.h"
-#include "atomiverse/cpu/potentials/improper_umbrella.h"
 #include "atomiverse/cpu/potentials/pair_born.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
@@ -63,11 +52,11 @@
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
 #ifdef ATV_HAS_SEMIEMPIRICAL
-#include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
-#include "atomiverse/cpu/semiempirical/mndo_solver.h"
-#include "atomiverse/cpu/semiempirical/pm3_solver.h"
-#include "atomiverse/cpu/semiempirical/rm1_solver.h"
+#include "atomiverse/cpu/semiempirical/mndo.h"
+#include "atomiverse/cpu/semiempirical/pm3.h"
+#include "atomiverse/cpu/semiempirical/rm1.h"
 #endif
 // The one params-mirror-to-component factory of the catalogue: the Born table
 // crosses as parallel vectors and has to be transposed back into coefficient
@@ -87,48 +76,43 @@ namespace nb = nanobind;
 /// @param pw_doc     Docstring for `set_evaluator_pw`, likewise. Unused on a
 ///                   build without `ATV_HAS_PW`.
 template <bool Direct>
-constexpr const char* evaluator_setter_name(const char* name) {
+constexpr const char* evaluator_setter_name(const char* name)
+{
     return Direct ? "set_evaluator" : name;
 }
 
-template <bool Direct = false, typename Handle>
-void bind_evaluator_setters(nb::class_<Handle>& cls,
-                            [[maybe_unused]] const char* pw_doc) {
+/// @brief Register `set_evaluator` for live components and nested methods. The
+///        driver borrows the object and Python keeps it alive.
+/// @tparam Handle Anything with `set_local_evaluator(Evaluator&, const char*)`.
+/// @param cls The bound handle class.
+template <typename Handle>
+void bind_live_evaluators(nb::class_<Handle>& cls)
+{
 #ifdef ATV_HAS_SEMIEMPIRICAL
     // Concrete casts preserve the nonzero DriverNode base offset. The driver
     // still borrows the original method and owns the normal nested adapter.
     cls.def(
            "set_evaluator",
-           [](Handle& self, ATV::cpu::semiempirical::AM1& method) {
-               self.set_local_evaluator(method, "AM1");
-           },
+           [](Handle& self, ATV::cpu::semiempirical::AM1& method) { self.set_local_evaluator(method, "AM1"); },
            nb::arg("comp"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
-            [](Handle& self, ATV::cpu::semiempirical::RM1& method) {
-                self.set_local_evaluator(method, "RM1");
-            },
+            [](Handle& self, ATV::cpu::semiempirical::RM1& method) { self.set_local_evaluator(method, "RM1"); },
             nb::arg("comp"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
-            [](Handle& self, ATV::cpu::semiempirical::MNDO& method) {
-                self.set_local_evaluator(method, "MNDO");
-            },
+            [](Handle& self, ATV::cpu::semiempirical::MNDO& method) { self.set_local_evaluator(method, "MNDO"); },
             nb::arg("comp"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
-            [](Handle& self, ATV::cpu::semiempirical::PM3& method) {
-                self.set_local_evaluator(method, "PM3");
-            },
+            [](Handle& self, ATV::cpu::semiempirical::PM3& method) { self.set_local_evaluator(method, "PM3"); },
             nb::arg("comp"), nb::keep_alive<1, 2>())
         // DFTB2 leads with its Driver<scc::Phase> base, so its Component
         // base sits at a nonzero offset too: convert in C++, never through
-        // a Python inheritance cast (nanobind applies no base offset).
+        // a Python inheritance cast (which applies no base offset).
         .def(
             "set_evaluator",
-            [](Handle& self, ATV::cpu::semiempirical::DFTB2& method) {
-                self.set_local_evaluator(method, "DFTB2");
-            },
+            [](Handle& self, ATV::cpu::semiempirical::DFTB2& method) { self.set_local_evaluator(method, "DFTB2"); },
             nb::arg("comp"), nb::keep_alive<1, 2>());
 #endif
     cls.def(
@@ -143,12 +127,17 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
                 self.set_local_evaluator(evaluator, "nested electronic method");
             },
             nb::arg("comp"), nb::keep_alive<1, 2>());
+}
+
+template <bool Direct = false, typename Handle>
+void bind_evaluator_setters(nb::class_<Handle>& cls, [[maybe_unused]] const char* pw_doc)
+{
+    bind_live_evaluators(cls);
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_pair_lj_cut"),
         [](Handle& self, const ATV::cpu::task::PairLJCutParams& p) {
-            self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::task::internal::make_pair_lj_cut(p));
+            self.set_categorical("set_evaluator", p, ATV::cpu::task::internal::make_pair_lj_cut(p));
         },
         nb::arg("comp"),
         "Append the Lennard-Jones 12-6 pair evaluator (single-type or per-type "
@@ -158,17 +147,15 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_pair_lj_cut_coul_long"),
         [](Handle& self, const ATV::cpu::task::PairLJCutCoulLongParams& p) {
-            self.set_categorical(
-                "set_evaluator", p,
-                ATV::cpu::task::internal::make_pair_lj_cut_coul_long(p));
+            self.set_categorical("set_evaluator", p, ATV::cpu::task::internal::make_pair_lj_cut_coul_long(p));
         },
         nb::arg("comp"),
-        "Append the fused typed LJ + Ewald real-space evaluator (LAMMPS "
-        "lj/cut/coul/long). The real-space half of an Ewald split: build() "
-        "requires exactly one reciprocal-space partner (KSpacePME) at the "
-        "SAME alpha [1/A]. Needs a NeighborList whose cutoff is >= the "
-        "largest LJ / r^-4 / Coulomb cutoff, and a per-atom 'charge' column "
-        "[e] on the frame handed to run().");
+        "Append the fused typed LJ + Ewald real-space evaluator. The "
+        "real-space half of an Ewald split: build() requires exactly one "
+        "reciprocal-space partner (KSpacePME) at the SAME alpha [1/A]. Needs "
+        "a NeighborList whose cutoff is >= the largest LJ / r^-4 / Coulomb "
+        "cutoff, and a per-atom 'charge' column [e] on the frame handed to "
+        "run().");
 
     if constexpr (!Direct)
         ATV::python::bind_damped_pairs<false>(cls);
@@ -176,9 +163,7 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_pair_coul_cut"),
         [](Handle& self, const ATV::cpu::task::PairCoulCutParams& p) {
-            self.set_categorical(
-                "set_evaluator", p,
-                ATV::cpu::task::internal::make_pair_coul_cut(p));
+            self.set_categorical("set_evaluator", p, ATV::cpu::task::internal::make_pair_coul_cut(p));
         },
         nb::arg("comp"),
         "Append the truncated Coulomb pair evaluator. Self-contained — it "
@@ -190,8 +175,7 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_coul_long"),
         [](Handle& self, const ATV::cpu::task::CoulLongParams& p) {
-            self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::task::internal::make_coul_long(p));
+            self.set_categorical("set_evaluator", p, ATV::cpu::task::internal::make_coul_long(p));
         },
         nb::arg("comp"),
         "Append the real-space half of an Ewald/PME split. Half a Hamiltonian "
@@ -203,25 +187,14 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_dihedral_fourier"),
         [](Handle& self, const ATV::python::DihedralFourierParams& p) {
-            self.set_unmirrored_evaluator(ATV::cpu::DihedralFourier{p.terms},
-                                          "DihedralFourier", false);
+            self.set_unmirrored_evaluator(ATV::cpu::DihedralFourier{p.terms}, "DihedralFourier", false);
         },
-        nb::arg("comp"),
-        "Append a local multi-term Fourier dihedral indexed by type_id.");
-
-    cls.def(
-        evaluator_setter_name<Direct>("set_evaluator_improper_umbrella"),
-        [](Handle& self, const ATV::python::ImproperUmbrellaParams& p) {
-            self.set_unmirrored_evaluator(ATV::cpu::ImproperUmbrella{p.K, p.w0},
-                                          "ImproperUmbrella", false);
-        },
-        nb::arg("comp"));
+        nb::arg("comp"), "Append a local multi-term Fourier dihedral indexed by type_id.");
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_improper_cvff"),
         [](Handle& self, const ATV::cpu::task::ImproperCvffParams& p) {
-            self.set_unmirrored_evaluator(ATV::cpu::ImproperCvff{p.K, p.d, p.n},
-                                          "ImproperCvff", false);
+            self.set_unmirrored_evaluator(ATV::cpu::ImproperCvff{p.K, p.d, p.n}, "ImproperCvff", false);
         },
         nb::arg("comp"),
         "Append the Amber/GAFF improper V = K(1 + d cos(n phi)). Reads the "
@@ -231,9 +204,7 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_kspace_ewald"),
         [](Handle& self, const ATV::cpu::task::KSpaceEwaldParams& p) {
-            self.set_unmirrored_evaluator(
-                ATV::cpu::KSpaceEwald{p.alpha, p.accuracy}, "KSpaceEwald",
-                true);
+            self.set_unmirrored_evaluator(ATV::cpu::KSpaceEwald{p.alpha, p.accuracy}, "KSpaceEwald", true);
         },
         nb::arg("comp"),
         "Append the direct reciprocal-space Ewald sum. build() requires "
@@ -244,11 +215,9 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_kspace_pme"),
         [](Handle& self, const ATV::cpu::task::KSpacePmeParams& p) {
-            // Move-only (it owns FFTW plans): the prvalue goes straight into
+            // Move-only (it owns FFT plans): the prvalue goes straight into
             // the sink parameter, no named local to move from.
-            self.set_categorical(
-                "set_evaluator", p,
-                ATV::cpu::KSpacePME{p.alpha, p.grid_spacing, p.order});
+            self.set_categorical("set_evaluator", p, ATV::cpu::KSpacePME{p.alpha, p.grid_spacing, p.order});
         },
         nb::arg("comp"),
         "Append the reciprocal-space half of the same Ewald/PME split. build() "
@@ -257,8 +226,14 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_kspace_pppm"),
         [](Handle& self, const ATV::cpu::task::KSpacePppmParams& p) {
-            self.set_categorical("set_evaluator", p,
-                                 p.component<ATV::cpu::KSpacePPPM>());
+            if (p.staggered)
+            {
+                self.set_unmirrored_evaluator(p.component<ATV::cpu::KSpacePPPM>(), "Staggered PPPM", true);
+            }
+            else
+            {
+                self.set_categorical("set_evaluator", p, p.component<ATV::cpu::KSpacePPPM>());
+            }
         },
         nb::arg("comp"),
         "Append ik PPPM, the Hockney-Eastwood reciprocal half. build() "
@@ -269,17 +244,14 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
 #ifdef ATV_HAS_PW
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_pw"),
-        [](Handle& self, ATV::cpu::pw::PW& method) {
-            self.set_local_evaluator(method, "PW");
-        },
-        nb::arg("comp"), nb::keep_alive<1, 2>(), pw_doc);
+        [](Handle& self, ATV::cpu::pw::PW& method) { self.set_local_evaluator(method, "PW"); }, nb::arg("comp"),
+        nb::keep_alive<1, 2>(), pw_doc);
 #endif
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_bond_harmonic"),
         [](Handle& self, const ATV::cpu::task::BondHarmonicParams& p) {
-            self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::BondHarmonic{p.K, p.r0});
+            self.set_categorical("set_evaluator", p, ATV::cpu::BondHarmonic{p.K, p.r0});
         },
         nb::arg("comp"),
         "Append the harmonic bond evaluator. Reads the frame's bond topology; "
@@ -288,8 +260,7 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_angle_harmonic"),
         [](Handle& self, const ATV::cpu::task::AngleHarmonicParams& p) {
-            self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::AngleHarmonic{p.K, p.theta0});
+            self.set_categorical("set_evaluator", p, ATV::cpu::AngleHarmonic{p.K, p.theta0});
         },
         nb::arg("comp"),
         "Append the harmonic angle evaluator. Reads the frame's angle "
@@ -298,34 +269,30 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_angle_cosine"),
         [](Handle& self, const ATV::cpu::task::AngleCosineParams& p) {
-            self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::AngleCosine{p.K});
+            self.set_categorical("set_evaluator", p, ATV::cpu::AngleCosine{p.K});
         },
         nb::arg("comp"),
-        "Append the cosine angle evaluator V = K(1 + cos theta) (LAMMPS "
-        "`angle_style cosine`). Reads the frame's angle topology; K [eV] is "
-        "indexed by angle type.");
+        "Append the cosine angle evaluator V = K(1 + cos theta). Reads the "
+        "frame's angle topology; K [eV] is indexed by angle type.");
 
 #ifdef ATV_HAS_MD
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_fix_efield"),
         [](Handle& self, const ATV::cpu::task::FixEfieldParams& p) {
-            self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::md::FixEfield{p.Ex, p.Ey, p.Ez});
+            self.set_categorical("set_evaluator", p, ATV::cpu::md::FixEfield{p.Ex, p.Ey, p.Ez});
         },
         nb::arg("comp"),
-        "Append a constant uniform electric field (LAMMPS `fix efield`): "
-        "F_i += q_i E with E in V/A, so F is eV/A for charges in e. Adds "
-        "U = -sum_i q_i E . r_i^u (unwrapped through the image flags) to the "
-        "energy and nothing to the virial. Reads the per-atom 'charge' "
-        "column; run() refuses a frame without one.");
+        "Append a constant uniform electric field: F_i += q_i E with E in "
+        "V/A, so F is eV/A for charges in e. Adds U = -sum_i q_i E . r_i^u "
+        "(unwrapped through the image flags) to the energy and nothing to "
+        "the virial. Reads the per-atom 'charge' column; run() refuses a "
+        "frame without one.");
 #endif
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_dihedral_multi_harmonic"),
         [](Handle& self, const ATV::cpu::task::DihedralMultiHarmonicParams& p) {
-            self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::DihedralMultiHarmonic{p.Cn});
+            self.set_categorical("set_evaluator", p, ATV::cpu::DihedralMultiHarmonic{p.Cn});
         },
         nb::arg("comp"),
         "Append the multi-harmonic dihedral evaluator. Reads the frame's "
@@ -339,9 +306,7 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_pair_morse"),
         [](Handle& self, const ATV::cpu::task::PairMorseParams& p) {
-            self.set_categorical(
-                "set_evaluator", p,
-                ATV::cpu::PairMorse{p.D, p.alpha, p.r0, p.cutoff});
+            self.set_categorical("set_evaluator", p, ATV::cpu::PairMorse{p.D, p.alpha, p.r0, p.cutoff});
         },
         nb::arg("comp"),
         "Append the Morse pair evaluator, V = D(1 - exp(-alpha(r - r0)))^2, "
@@ -351,33 +316,30 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_pair_buck"),
         [](Handle& self, const ATV::cpu::task::PairBuckParams& p) {
-            self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::PairBuck{p.A, p.rho, p.C, p.cutoff});
+            self.set_categorical("set_evaluator", p, ATV::cpu::PairBuck{p.A, p.rho, p.C, p.cutoff});
         },
         nb::arg("comp"),
         "Append the Buckingham pair evaluator, U = A exp(-r/rho) - C/r^6, "
-        "shifted to zero at the cutoff (LAMMPS `pair_style buck` with "
-        "`pair_modify shift yes`). Single-type: one (A, rho, C) applies to "
-        "every pair. Mind the r -> 0 limit — the Born-Mayer wall is finite "
-        "while the -C/r^6 term is not, so Buckingham has a spurious "
+        "shifted to zero at the cutoff. Single-type: one (A, rho, C) applies "
+        "to every pair. Mind the r -> 0 limit — the Born-Mayer wall is "
+        "finite while the -C/r^6 term is not, so Buckingham has a spurious "
         "attractive collapse at very short range that Born's +D/r^8 term "
         "cures.");
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_pair_born"),
         [](Handle& self, const ATV::cpu::task::PairBornParams& p) {
-            self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::task::internal::make_pair_born(p));
+            self.set_categorical("set_evaluator", p, ATV::cpu::task::internal::make_pair_born(p));
         },
         nb::arg("comp"),
-        "Append the Born-Mayer-Huggins pair evaluator, "
-        "U = A exp((sigma - r)/rho) - C/r^6 + D/r^8, shifted at the cutoff "
-        "(LAMMPS `pair_style born`) — the Fumi-Tosi short-range half of a "
-        "molten-salt model; add the Coulomb term as a separate evaluator.\n\n"
+        "Append the Born-Mayer-Huggins pair evaluator, U = A exp((sigma - "
+        "r)/rho) - C/r^6 + D/r^8, shifted at the cutoff — the Fumi-Tosi "
+        "short-range half of a molten-salt model; add the Coulomb term as a "
+        "separate evaluator.\n\n"
         "The table is keyed by FORCE-FIELD TYPE: the frame's per-atom type "
         "column is filled from the molpy `atoms.type_id` column (u64), not "
-        "from `atomic_number` (the species), and the keys are used as-is. "
-        "A frame without `type_id` is refused with a how-to.\n\n"
+        "from `atomic_number` (the species), and the keys are used as-is. A "
+        "frame without `type_id` is refused with a how-to.\n\n"
         "Every interacting type pair must be listed, and the table is "
         "symmetric in (i, j). An unlisted pair does NOT interact: Fumi-Tosi "
         "parameters are not Lorentz-Berthelot, so there is no mixing rule to "
@@ -385,14 +347,12 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
         "zero.\n\n"
         "The seven sequences are one table seen column-wise and are "
         "transposed into coefficient rows HERE, so a length mismatch raises "
-        "ValueError from this call rather than from the PairBorn "
-        "constructor.");
+        "ValueError from this call rather than from the PairBorn constructor.");
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_pair_yukawa"),
         [](Handle& self, const ATV::cpu::task::PairYukawaParams& p) {
-            self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::PairYukawa{p.A, p.kappa, p.cutoff});
+            self.set_categorical("set_evaluator", p, ATV::cpu::PairYukawa{p.A, p.kappa, p.cutoff});
         },
         nb::arg("comp"),
         "Append the screened-Coulomb (Yukawa) pair evaluator, "
@@ -405,8 +365,7 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_pair_wca"),
         [](Handle& self, const ATV::cpu::task::PairWcaParams& p) {
-            self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::PairWCA{p.epsilon, p.sigma});
+            self.set_categorical("set_evaluator", p, ATV::cpu::PairWCA{p.epsilon, p.sigma});
         },
         nb::arg("comp"),
         "Append the Weeks-Chandler-Andersen pair evaluator: Lennard-Jones "
@@ -421,8 +380,7 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
         evaluator_setter_name<Direct>("set_evaluator_pair_dpd"),
         [](Handle& self, const ATV::cpu::task::PairDpdParams& p) {
             self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::PairDpd{p.a, p.gamma, p.temperature,
-                                                   p.cutoff, p.dt, p.seed});
+                                 ATV::cpu::PairDpd{p.a, p.gamma, p.temperature, p.cutoff, p.dt, p.seed});
         },
         nb::arg("comp"),
         "Append a PairDpd evaluator. See PairDpd for thermostat and timestep "
@@ -431,8 +389,7 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_bond_fene"),
         [](Handle& self, const ATV::cpu::task::BondFeneParams& p) {
-            self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::BondFene{p.K, p.R0});
+            self.set_categorical("set_evaluator", p, ATV::cpu::BondFene{p.K, p.R0});
         },
         nb::arg("comp"),
         "Append the Kremer-Grest FENE bond evaluator, "
@@ -446,12 +403,10 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_dihedral_charmm"),
         [](Handle& self, const ATV::cpu::task::DihedralCharmmParams& p) {
-            self.set_categorical(
-                "set_evaluator", p,
-                p.weights.empty() && p.lj14.empty()
-                    ? ATV::cpu::DihedralCharmm{p.K, p.n, p.delta}
-                    : ATV::cpu::DihedralCharmm{p.K, p.n, p.delta, p.weights,
-                                               p.lj14});
+            self.set_categorical("set_evaluator", p,
+                                 p.weights.empty() && p.lj14.empty()
+                                     ? ATV::cpu::DihedralCharmm{p.K, p.n, p.delta}
+                                     : ATV::cpu::DihedralCharmm{p.K, p.n, p.delta, p.weights, p.lj14});
         },
         nb::arg("comp"),
         "Append the CHARMM periodic torsion evaluator, "
@@ -466,14 +421,13 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_improper_harmonic"),
         [](Handle& self, const ATV::cpu::task::ImproperHarmonicParams& p) {
-            self.set_categorical("set_evaluator", p,
-                                 ATV::cpu::ImproperHarmonic{p.K, p.chi0});
+            self.set_categorical("set_evaluator", p, ATV::cpu::ImproperHarmonic{p.K, p.chi0});
         },
         nb::arg("comp"),
-        "Append the harmonic improper-torsion evaluator, V = K(chi - chi0)^2 "
-        "(LAMMPS `improper_style harmonic`), where chi is the angle between "
-        "the two planes of the 4-tuple. Reads the frame's IMPROPER topology — "
-        "a separate block from `dihedrals`, holding the out-of-plane tuples "
-        "that keep a group planar (an sp2 centre, an aromatic ring); "
-        "parameters are indexed by improper type.");
+        "Append the harmonic improper-torsion evaluator, V = K(chi - "
+        "chi0)^2, where chi is the angle between the two planes of the "
+        "4-tuple. Reads the frame's IMPROPER topology — a separate block "
+        "from `dihedrals`, holding the out-of-plane tuples that keep a group "
+        "planar (an sp2 centre, an aromatic ring); parameters are indexed by "
+        "improper type.");
 }

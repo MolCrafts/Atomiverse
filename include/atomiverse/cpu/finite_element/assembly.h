@@ -11,7 +11,8 @@
 #include "atomiverse/cpu/finite_element/weak_form.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV::cpu::fem {
+namespace ATV::cpu::fem
+{
 
 /// @brief Visit every element of a mesh.
 /// @param frame   The mesh (see mesh.h).
@@ -21,8 +22,7 @@ namespace ATV::cpu::fem {
 /// @throws std::invalid_argument if the mesh has another number of nodes per
 ///         element, or an element names a node that does not exist.
 void for_each_element(const Frame& frame, const Element& element,
-                      const std::function<void(int, std::span<const int>,
-                                               std::span<const Vec3>)>& visit);
+                      const std::function<void(int, std::span<const int>, std::span<const Vec3>)>& visit);
 
 /// @brief The stiffness K of a whole mesh, held unknowns included.
 /// @param frame     The mesh.
@@ -31,8 +31,7 @@ void for_each_element(const Frame& frame, const Element& element,
 /// @return Unknown i of node n is row `n * unknowns + i`.
 /// @throws std::invalid_argument for an unusable mesh, naming the element or
 ///         the node.
-SparseMatrix stiffness(const Frame& frame, const Element& element,
-                       const WeakForm& weak_form);
+SparseMatrix stiffness(const Frame& frame, const Element& element, const WeakForm& weak_form);
 
 /// @brief The mass of each node: the mass of an element is divided in
 ///        proportion to ∫ N² of its nodes. Unlike row sums, this stays
@@ -44,7 +43,6 @@ SparseMatrix stiffness(const Frame& frame, const Element& element,
 ///                positive.
 /// @return Mass of each node [kg].
 /// @throws std::invalid_argument for an unusable mesh or density.
-std::vector<double> lumped_mass(const Frame& frame, const Element& element,
-                                double density);
+std::vector<double> lumped_mass(const Frame& frame, const Element& element, double density);
 
 } // namespace ATV::cpu::fem

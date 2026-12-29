@@ -1,15 +1,8 @@
-// SPDX-License-Identifier: MPL-2.0
-// Copyright (C) 2015 Narbe Mardirossian and Susi Lehtola
-// From libxc 7.1.2, src/maple2c/mgga_exc/hyb_mgga_xc_wb97mv.c.
-// Upstream SHA256: b712f5d08b86339a308d222eee8f2e19a00b50aa0d13a28172948c943a7d64e7
-// Generated upstream by python/libxc_codegen.py from
-// python/mgga_exc/hyb_mgga_xc_wb97mv.py. Only EXC and VXC retained.
-// Unused parameters and forwarding helpers removed after specialization.
-// Literal xc_powr calls use the oracle compiler's folded hex values.
-// Local changes: generic over real_t (binary64 and double-double, see
-// kernels.inc); the derivatives of b97_u*, b97mv_p, b97mv_ww and b97mv_wx_os
-// use cancellation-free closed forms (exact as tau -> 0 and at tiny density).
-// MPL 2.0 terms: see MPL-2.0.txt alongside this file.
+// Helper functions of the omegaB97M energy and potential, generic over real_t
+// (binary64 and double-double, see kernels.inc). Fractional powers of constants
+// are folded to hex values. The derivatives of b97_u*, b97mv_p, b97mv_ww and
+// b97mv_wx_os use cancellation-free closed forms (exact as tau -> 0 and at tiny
+// density).
 
 static inline void XC_CAT(opz_pow_n_4_3_k, _KMAX)(const xc_func_type *p, real_t z, real_t *out) {
 

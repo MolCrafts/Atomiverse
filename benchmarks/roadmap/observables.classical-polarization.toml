@@ -1,7 +1,0 @@
-chapter = "observables.md"
-label = "Classical polarization"
-scope = "End-of-step itinerant dipole and polarization on all three axes for orthorhombic and triclinic periodic cells."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Exact charge moments via public MD in regressions/md/classical-polarization. No live benchmark row."

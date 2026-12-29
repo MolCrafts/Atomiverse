@@ -10,32 +10,36 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/observer.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
-namespace md {
+namespace md
+{
 class ConstPotBO;
 }
 
 /// @brief Samples \(\kappa(A)\) and integral \(C=|Q|/|\Delta\Psi|\) from ConstPotBO.
-class ElastanceObserver : public cpu::Observer {
+class ElastanceObserver : public cpu::Observer
+{
   public:
     /// @brief Observe a solver registered earlier on the driver.
     /// @param conp Borrowed solver that outlives this observer.
-    explicit ElastanceObserver(md::ConstPotBO* conp) : conp_(conp) {
+    explicit ElastanceObserver(md::ConstPotBO* conp) : conp_(conp)
+    {
         if (!conp_)
             throw std::invalid_argument("ElastanceObserver: null ConstPotBO");
     }
 
-    std::string name() const override { return "elastance_observer"; }
+    [[nodiscard]] std::string name() const override { return "elastance_observer"; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +25)};
     }
 
     /// @brief Identify the borrowed charge source for driver registration.
     /// @return Solver that must be registered on the same driver.
-    const md::ConstPotBO* solver() const { return conp_; }
+    [[nodiscard]] const md::ConstPotBO* solver() const { return conp_; }
 
     /// @brief Reserve workspace after the solver has assembled its matrix.
     /// @param ctx Driver setup state.
@@ -44,10 +48,10 @@ class ElastanceObserver : public cpu::Observer {
 
     /// @brief Spectral condition of elastance, restricted to neutral modes for slabs.
     /// @return Largest over smallest eigenvalue, dimensionless.
-    double last_condition() const { return last_cond_; }
+    [[nodiscard]] double last_condition() const { return last_cond_; }
     /// @brief Last integral capacitance.
     /// @return Absolute last-group charge over absolute voltage difference [e/V].
-    double last_capacitance() const { return last_C_; }
+    [[nodiscard]] double last_capacitance() const { return last_C_; }
 
   private:
     md::ConstPotBO* conp_ = nullptr;
@@ -57,5 +61,4 @@ class ElastanceObserver : public cpu::Observer {
     double last_C_ = 0.0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

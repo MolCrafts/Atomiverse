@@ -2,7 +2,7 @@
 
 import gc
 
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
@@ -15,7 +15,7 @@ from atomiverse.md.integrator import NVELimit
 
 @pytest.mark.parametrize("bad", [0.0, -1.0, np.inf, np.nan])
 def test_constructor_rejects_invalid_parameters(bad):
-    assert av.NVELimit is NVELimit
+    assert atv.md.integrator.NVELimit is NVELimit
     with pytest.raises(ValueError, match="dt"):
         NVELimit(dt=bad, xmax=0.002)
     with pytest.raises(ValueError, match="xmax"):
@@ -23,27 +23,25 @@ def test_constructor_rejects_invalid_parameters(bad):
 
 
 def test_set_integrator_rejects_competing_style():
-    sim = av.MD(device="cpu", units="lj")
-    sim.set_integrator(av.NVELimit(0.01, 0.002))
+    sim = atv.md.MD(device="cpu", units="lj")
+    sim.set_integrator(atv.md.integrator.NVELimit(0.01, 0.002))
     with pytest.raises(ValueError, match="already configured"):
-        sim.set_integrator(av.VelocityVerlet(0.01))
+        sim.set_integrator(atv.md.integrator.VelocityVerlet(0.01))
 
 
 def test_run_keeps_temporary_alive_across_continuation():
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     atoms = molpy.Block()
-    for name, value in zip(
-        ("x", "y", "z", "vx", "vy", "vz", "mass"), (2, 2, 2, 3, 4, 0, 1)
-    ):
+    for name, value in zip(("x", "y", "z", "vx", "vy", "vz", "mass"), (2, 2, 2, 3, 4, 0, 1), strict=True):
         atoms.insert(name, np.array([value], dtype=float))
     atoms.insert("type_id", np.ones(1, dtype=np.uint32))
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(10.0)
-    sim = av.MD(device="cpu", units="lj")
-    sim.set_integrator(av.NVELimit(dt=0.01, xmax=0.002))
-    sim.set_neighbor(av.NeighborList(2.5, 0.3))
-    sim.set_evaluator(av.PairLJCut(1.0, 1.0, 2.5))
+    sim = atv.md.MD(device="cpu", units="lj")
+    sim.set_integrator(atv.md.integrator.NVELimit(dt=0.01, xmax=0.002))
+    sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    sim.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
     gc.collect()
     for step in (1, 2):
         sim.run(frame, 1)

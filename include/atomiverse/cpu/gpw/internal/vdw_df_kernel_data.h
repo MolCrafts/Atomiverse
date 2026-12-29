@@ -2,10 +2,8 @@
 /// @brief Accessors for RPS vdW-DF kernel tables (float32, inflate-on-first-use).
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
-namespace vdw_df_data {
+namespace ATV::cpu::gpw::vdw_df_data
+{
 
 constexpr int kNAlpha = 20;
 constexpr int kNRegions = 19;
@@ -20,7 +18,4 @@ const float* kernel_kaa();
 /// @brief p_α(q) cubic spline coefs, layout [β][region][c0..c3], length kNAlpha*kNRegions*kNPCoef.
 const float* splines_arc();
 
-} // namespace vdw_df_data
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::vdw_df_data

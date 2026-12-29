@@ -1,12 +1,10 @@
 /// @file cpu/potentials/pair_born.h
 /// @brief Born–Mayer–Huggins pair: U = A exp((σ−r)/ρ) − C/r⁶ + D/r⁸ (CPU).
 ///
-/// Matches LAMMPS `pair_style born` with energy shift at cutoff
-/// (`pair_modify shift yes`, the default here; `set_energy_shift(false)` is
-/// `shift no`) and, optionally, the analytic tail correction (`pair_modify
-/// tail yes`, `set_tail_correction`). Units: energy [eV], length [Å].
-/// Multi-type tables enable Fumi–Tosi molten-salt short-range (compose with
-/// `PairCoulCut` / `coul/long` for the Coulomb term).
+/// The energy is shifted to zero at the cutoff by default (`set_energy_shift`);
+/// the analytic tail correction is optional (`set_tail_correction`). Units:
+/// energy [eV], length [Å]. Multi-type tables enable Fumi–Tosi molten-salt
+/// short-range (compose with `PairCoulCut` / `coul/long` for the Coulomb term).
 #pragma once
 
 #include <array>
@@ -19,8 +17,8 @@
 #include "atomiverse/cpu/potentials/pair_curvature.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief One Born–Mayer–Huggins type-pair coefficient entry.
 ///
@@ -30,7 +28,8 @@ namespace cpu {
 /// while the atomic number lives in `kAtom_atomic_number`. A Na–Cl row keys
 /// whatever type ids the frame gives Na and Cl, e.g. `{0, 1}`. Symmetric
 /// table: (i,j) and (j,i) share the same parameters.
-struct BornTypeCoeff {
+struct BornTypeCoeff
+{
     int type_i;   ///< first atom type (frame `kAtom_type`)
     int type_j;   ///< second atom type
     double A;     ///< Born–Mayer prefactor [eV]
@@ -54,9 +53,9 @@ struct BornTypeCoeff {
 /// \(\mathrm{d}U/\mathrm{d}r=-(A/\rho)\,e^{(\sigma-r)/\rho}+6C/r^{7}-8D/r^{9}\)
 /// (unshifted; shift is constant).
 ///
-/// **Tail correction** (`set_tail_correction(true)`, LAMMPS `pair_modify tail
-/// yes`): with a homogeneous fluid beyond the cutoff (g(r) = 1) every ordered
-/// type pair (i, j) with global counts \(N_i, N_j\) adds
+/// **Tail correction** (`set_tail_correction(true)`): with a homogeneous fluid
+/// beyond the cutoff (g(r) = 1) every ordered type pair (i, j) with global
+/// counts \(N_i, N_j\) adds
 /// \(e_{ij}/V\) to the energy and \(p_{ij}/V\) to each diagonal virial
 /// component, where
 /// \(e_{ij}=2\pi N_iN_j\int_{r_c}^{\infty}r^2U(r)\,\mathrm{d}r\) and
@@ -68,13 +67,9 @@ struct BornTypeCoeff {
 ///   +6\rho^2r_c+6\rho^3)+2C/r_c^3-8D/(5r_c^5)]\). The single-type form
 /// counts every atom as its one type. Independent of the energy shift.
 ///
-/// Two walks: both arms take the published half list `ctx.md.pair_list` when
-/// it covers the cutoff (`PairList::cutoff`, set by `NeighborList`; the
-/// production bulk path, the partner's type read from the ghost rows), and
-/// fall back to an O(N²) all-pairs walk at minimum image otherwise. A list
-/// that does not cover the cutoff is never walked: `as_neighbor_consumer()`
-/// returns null, so no run is ever REQUIRED to install a `NeighborList` for
-/// this style and no build-time check compares the two radii.
+/// Both arms walk the published half list `ctx.md.pair_list`, so the driver
+/// needs a `NeighborList` that covers the cutoff. The partner's type is read
+/// from the ghost rows.
 ///
 /// Coulomb is a separate component (`PairCoulCut` / `CoulLong` + a reciprocal
 /// partner).
@@ -91,22 +86,18 @@ struct BornTypeCoeff {
 /// volume only and adds nothing.
 ///
 /// Writes energy to `kEnergy` + `kEnergyPair` and the pair virial
-/// \(\sum \Delta r \otimes f\) to `kStress` (Voigt xx yy zz xy xz yz [eV],
-/// LAMMPS sign). The virial is what makes this style usable under a barostat:
-/// in a molten/crystalline salt the Born–Mayer wall is the entire repulsive
-/// half of the pressure, and a constant-pressure run without it collapses the
-/// cell onto the Madelung attraction.
-class PairBorn : public Pair, public CurvatureSource {
+/// \(\sum \Delta r \otimes f\) to `kStress` (Voigt xx yy zz xy xz yz [eV]).
+class PairBorn : public Pair, public CurvatureSource
+{
   public:
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @param A      Born–Mayer prefactor [eV] (must be ≥ 0).
     /// @param rho    Softness length [Å] (must be > 0).
     /// @param sigma  Ionic-pair radius parameter [Å].
     /// @param C      Dispersion coefficient [eV·Å⁶] (must be ≥ 0).
     /// @param D      \(r^{-8}\) coefficient [eV·Å⁸].
     /// @param cutoff Pair cutoff [Å] (must be > 0).
-    PairBorn(double A, double rho, double sigma, double C, double D,
-             double cutoff);
+    PairBorn(double A, double rho, double sigma, double C, double D, double cutoff);
 
     /// @brief Multi-type Fumi–Tosi table constructor.
     ///
@@ -117,53 +108,44 @@ class PairBorn : public Pair, public CurvatureSource {
     /// @param coeffs Type-pair coefficients; must not be empty.
     /// @param cutoff Interaction cutoff [Å] (> 0).
     /// @throws std::invalid_argument if `coeffs` is empty or a parameter is invalid.
-    PairBorn(std::vector<BornTypeCoeff> coeffs, double cutoff);
+    PairBorn(const std::vector<BornTypeCoeff>& coeffs, double cutoff);
 
-    std::string name() const override { return "born"; }
+    [[nodiscard]] std::string name() const override { return "born"; }
 
-    /// @brief LAMMPS `pair_modify shift`: subtract \(U(r_c)\) from every
-    ///        counted pair so the energy is continuous at the cutoff.
-    ///        Forces are unaffected. Default on.
+    /// @brief Energy shift: subtract \(U(r_c)\) from every counted pair so the
+    ///        energy is continuous at the cutoff. Forces are unaffected.
+    ///        Default on.
     /// @param on Whether the shift is subtracted.
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
-    PairBorn& set_energy_shift(bool on) &;
-    PairBorn set_energy_shift(bool on) &&;
+    void set_energy_shift(bool on);
 
-    /// @brief LAMMPS `pair_modify tail yes` — analytic homogeneous-fluid tail
-    ///        energy and pressure beyond the cutoff (see the class comment).
-    ///        Type counts are taken on the first evaluation after `build()`;
-    ///        every evaluation adds them at the current box volume. Default
-    ///        off.
+    /// @brief Analytic homogeneous-fluid tail energy and pressure beyond the
+    ///        cutoff (see the class comment). Type counts are taken on the
+    ///        first evaluation after `build()`; every evaluation adds them at
+    ///        the current box volume. Default off.
     /// @param on Whether the tail is added.
-    /// @return `*this` (lvalue) or the moved evaluator (rvalue).
-    PairBorn& set_tail_correction(bool on) &;
-    PairBorn set_tail_correction(bool on) &&;
+    void set_tail_correction(bool on);
 
     CurvatureSource* as_curvature_source() override { return this; }
-    void add_curvature(const LaunchContext& ctx,
-                       const CurvatureRows& rows) override;
+    void add_curvature(const LaunchContext& ctx, const CurvatureRows& rows) override;
 
     /// @brief True when a per-type coefficient table is active.
-    bool is_multi_type() const { return multi_; }
+    [[nodiscard]] bool is_multi_type() const { return multi_; }
 
     /// @brief The per-type table reads the neighbour's force-field type.
     static constexpr std::array kTypedGhosts = {
         GhostField::read_stable(kAtom_type, "PairBorn"),
     };
-    std::span<const GhostField> declare_ghosts() const override {
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
+    {
         if (multi_)
             return kTypedGhosts;
         return {};
     }
 
-    /// @brief O(N²) path: withdraw neighbor-list gate.
-    const NeighborConsumer* as_neighbor_consumer() const final {
-        return nullptr;
-    }
-
     /// @brief Forget the walks' cached row partitions and the tail's type
     ///        counts (they belong to the frame of this build).
-    void build(const BuildContext&) override {
+    void build(const BuildContext& /*ctx*/) override
+    {
         loop_.reset();
         curvature_.reset();
         tail_ready_ = false;
@@ -173,7 +155,8 @@ class PairBorn : public Pair, public CurvatureSource {
     void compute(const LaunchContext& ctx) override;
 
   private:
-    struct Entry {
+    struct Entry
+    {
         double A = 0;
         double inv_rho = 0;
         double sigma = 0;
@@ -183,12 +166,11 @@ class PairBorn : public Pair, public CurvatureSource {
         bool set = false;
     };
 
-    const Entry& entry_for_(int ti, int tj) const;
+    [[nodiscard]] const Entry& entry_for_(int ti, int tj) const;
     /// @brief Gather the type counts and set `etail_pref_` / `ptail_pref_`.
     void prepare_tail_(const Frame& frame);
     // Single-type path
     double A_ = 0;
-    double rho_ = 0;
     double sigma_ = 0;
     double C_ = 0;
     double D_ = 0;
@@ -202,15 +184,14 @@ class PairBorn : public Pair, public CurvatureSource {
 
     double cutoff_sq_ = 0;
 
-    bool energy_shift_ = true; ///< `pair_modify shift` (set_energy_shift).
-    bool tail_ = false;        ///< `pair_modify tail` (set_tail_correction).
+    bool energy_shift_ = true; ///< See set_energy_shift.
+    bool tail_ = false;        ///< See set_tail_correction.
     bool tail_ready_ = false;
     /// E_tail = etail_pref_/V; each diagonal virial += ptail_pref_/V.
     double etail_pref_ = 0.0, ptail_pref_ = 0.0;
 
-    md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
+    md::PairLoop loop_;           ///< shared CPU pair walk (cached row partition)
     md::CurvatureLoop curvature_; ///< its curvature twin (`add_curvature`)
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -8,15 +8,16 @@
 using namespace ATV;
 using cpu::md::FixSpringSelf;
 
-TEST(FixSpringSelf, ConstructorRejectsInvalidParameters) {
-    for (double k : {0., -1., std::numeric_limits<double>::infinity(),
-                     std::numeric_limits<double>::quiet_NaN()})
+TEST(FixSpringSelf, ConstructorRejectsInvalidParameters)
+{
+    for (double k : {0., -1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
         EXPECT_THROW((FixSpringSelf{k}), std::invalid_argument);
-    for (auto dir : {"", "xx", "yx", "XYZ", "qx"})
+    for (const auto* dir : {"", "xx", "yx", "XYZ", "qx"})
         EXPECT_THROW((FixSpringSelf{1, dir}), std::invalid_argument);
 }
 
-TEST(FixSpringSelf, BuildRejectsDuplicateTags) {
+TEST(FixSpringSelf, BuildRejectsDuplicateTags)
+{
     cpu::Context ctx;
     cpu::Frame f(2);
     f.span(kAtom_tag)[1] = f.span(kAtom_tag)[0];
@@ -25,7 +26,8 @@ TEST(FixSpringSelf, BuildRejectsDuplicateTags) {
     EXPECT_THROW(spring.build({ctx, f}), std::invalid_argument);
 }
 
-TEST(FixSpringSelf, InitializeForcesUsesInitialImages) {
+TEST(FixSpringSelf, InitializeForcesUsesInitialImages)
+{
     cpu::Context ctx;
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(8);
@@ -38,7 +40,8 @@ TEST(FixSpringSelf, InitializeForcesUsesInitialImages) {
     EXPECT_EQ(f.span(kAtom_fx)[0], 0);
 }
 
-TEST(FixSpringSelf, LaunchAddsProjectedForceAndEnergyByTag) {
+TEST(FixSpringSelf, LaunchAddsProjectedForceAndEnergyByTag)
+{
     cpu::Context ctx;
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(8);
@@ -70,7 +73,8 @@ TEST(FixSpringSelf, LaunchAddsProjectedForceAndEnergyByTag) {
     EXPECT_EQ(f.meta.get(kStress)[0], 9);
 }
 
-TEST(FixSpringSelf, LaunchRespectsEnergyOnlyRequest) {
+TEST(FixSpringSelf, LaunchRespectsEnergyOnlyRequest)
+{
     cpu::Context ctx;
     cpu::Frame f(1);
     f.rebuild_tag_index(0, 1);
@@ -82,7 +86,8 @@ TEST(FixSpringSelf, LaunchRespectsEnergyOnlyRequest) {
     EXPECT_EQ(spring.last_energy(), 8);
 }
 
-TEST(FixSpringSelf, LaunchRejectsMissingTag) {
+TEST(FixSpringSelf, LaunchRejectsMissingTag)
+{
     cpu::Context ctx;
     cpu::Frame f(1);
     f.rebuild_tag_index(0, 1);

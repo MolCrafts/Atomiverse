@@ -33,12 +33,13 @@ using ATV::test::zero_force_energy_stress;
 
 namespace lr_test = atv_test::longrange;
 
-namespace {
+namespace
+{
 
 // Reciprocal-only PME: isolates self + recip + net from the real-space half.
 // Returns energy; leaves system virial in f.meta.get(kStress).
-double pme_reciprocal(cpu::Frame& f, double alpha, double spacing = 0.5,
-                      int order = 6) {
+double pme_reciprocal(cpu::Frame& f, double alpha, double spacing = 0.5, int order = 6)
+{
     zero_force_energy_stress(f);
     cpu::Context ctx;
     cpu::KSpacePME pme(alpha, spacing, order);
@@ -50,26 +51,42 @@ double pme_reciprocal(cpu::Frame& f, double alpha, double spacing = 0.5,
 
 // Affine uniaxial strain along axis a: L_a and r_a scale by (1+eps).
 // Fractional coordinates stay fixed → ∂E/∂ε_a = virial_aa.
-void apply_uniaxial_strain(cpu::Frame& f, int axis, double eps) {
+void apply_uniaxial_strain(cpu::Frame& f, int axis, double eps)
+{
     const double s = 1.0 + eps;
     auto x = f.span(ATV::kAtom_x);
     auto y = f.span(ATV::kAtom_y);
     auto z = f.span(ATV::kAtom_z);
-    for (int i = 0; i < f.nlocal(); ++i) {
+    for (int i = 0; i < f.nlocal(); ++i)
+    {
         if (axis == 0)
+        {
             x[i] *= s;
+        }
         else if (axis == 1)
+        {
             y[i] *= s;
+        }
         else
+        {
             z[i] *= s;
+        }
     }
-    double sx = 1.0, sy = 1.0, sz = 1.0;
+    double sx = 1.0;
+    double sy = 1.0;
+    double sz = 1.0;
     if (axis == 0)
+    {
         sx = s;
+    }
     else if (axis == 1)
+    {
         sy = s;
+    }
     else
+    {
         sz = s;
+    }
     f.box.scale_diagonal(sx, sy, sz);
 }
 
@@ -79,51 +96,51 @@ void apply_uniaxial_strain(cpu::Frame& f, int axis, double eps) {
 
 /// Rock-salt NaCl at moderate α (the grid resolves k-space): the total
 /// energy matches the Madelung constant and the direct Ewald sum.
-TEST(KSpacePME, LaunchMatchesNaClMadelungAndEwaldEnergy) {
+TEST(KSpacePME, LaunchMatchesNaClMadelungAndEwaldEnergy)
+{
     const double d = 2.82;
     const int n = 4;
     const double cutoff = 1.9 * d;
     PeriodicRockSalt rs(d, n, cutoff);
 
     const double alpha = 3.5 / cutoff;
-    const double e_pme = electrostatic_energy(
-        rs.frame, rs.context, alpha, cutoff, cpu::KSpacePME(alpha, 0.5, 6));
+    const double e_pme = electrostatic_energy(rs.frame, rs.context, alpha, cutoff, cpu::KSpacePME(alpha, 0.5, 6));
 
     const double e_expected = lr_test::nacl_madelung_energy(d, n);
-    EXPECT_NEAR(e_pme / e_expected, 1.0, 5e-4)
-        << "E=" << e_pme << " expected=" << e_expected;
+    EXPECT_NEAR(e_pme / e_expected, 1.0, 5e-4) << "E=" << e_pme << " expected=" << e_expected;
 
-    const double e_ewald = electrostatic_energy(
-        rs.frame, rs.context, alpha, cutoff, cpu::KSpaceEwald(alpha, 1e-8));
-    EXPECT_NEAR(e_pme / e_ewald, 1.0, 5e-4)
-        << "ewald=" << e_ewald << " pme=" << e_pme;
+    const double e_ewald = electrostatic_energy(rs.frame, rs.context, alpha, cutoff, cpu::KSpaceEwald(alpha, 1e-8));
+    EXPECT_NEAR(e_pme / e_ewald, 1.0, 5e-4) << "ewald=" << e_ewald << " pme=" << e_pme;
 }
 
-TEST(KSpacePME, LaunchForcesMatchFiniteDifferenceEnergy) {
-    lr_test::expect_forces_match_finite_difference(
-        [] { return cpu::KSpacePME(0.45, 0.7, 6); }, 2e-3);
+TEST(KSpacePME, LaunchForcesMatchFiniteDifferenceEnergy)
+{
+    lr_test::expect_forces_match_finite_difference([] { return cpu::KSpacePME(0.45, 0.7, 6); }, 2e-3);
 }
 
-TEST(KSpacePME, LaunchHonoursForceAndStressRequestsIndependently) {
-    lr_test::expect_force_and_stress_requests_independent(
-        cpu::KSpacePME{0.5, 0.7, 6});
+TEST(KSpacePME, LaunchHonoursForceAndStressRequestsIndependently)
+{
+    lr_test::expect_force_and_stress_requests_independent(cpu::KSpacePME{0.5, 0.7, 6});
 }
 
 #ifdef _OPENMP
-TEST(KSpacePME, LaunchIsBitReproduciblePerThreadCount) {
+TEST(KSpacePME, LaunchIsBitReproduciblePerThreadCount)
+{
     lr_test::expect_launch_bit_reproducible_per_thread_count(
-        [] { return cpu::KSpacePME(0.35, /*spacing=*/0.47, /*order=*/5); });
+        [] { return cpu::KSpacePME(0.35, /*grid_spacing=*/0.47, /*order=*/5); });
 }
 #endif
 
 // ── launch: reciprocal virial ────────────────────────────────────────────
 
-TEST(KSpacePME, LaunchVirialTraceIsNegativeAffineEnergyDerivative) {
+TEST(KSpacePME, LaunchVirialTraceIsNegativeAffineEnergyDerivative)
+{
     lr_test::expect_virial_trace_is_negative_affine_energy_derivative(
         [](double s) { return cpu::KSpacePME{0.5, 0.7 * s, 6}; });
 }
 
-TEST(KSpacePME, LaunchStressMatchesEwaldOnRockSalt) {
+TEST(KSpacePME, LaunchStressMatchesEwaldOnRockSalt)
+{
     const double d = 2.82;
     const int n = 4;
     const double cutoff = 1.9 * d;
@@ -133,24 +150,23 @@ TEST(KSpacePME, LaunchStressMatchesEwaldOnRockSalt) {
 
     // Full electrostatics (real + reciprocal) so the comparison is what NPT
     // would actually see: pair virial + reciprocal virial.
-    electrostatic_energy(pme_rs.frame, pme_rs.context, alpha, cutoff,
-                         cpu::KSpacePME(alpha, 0.5, 6));
-    electrostatic_energy(ew_rs.frame, ew_rs.context, alpha, cutoff,
-                         cpu::KSpaceEwald(alpha, 1e-8));
+    electrostatic_energy(pme_rs.frame, pme_rs.context, alpha, cutoff, cpu::KSpacePME(alpha, 0.5, 6));
+    electrostatic_energy(ew_rs.frame, ew_rs.context, alpha, cutoff, cpu::KSpaceEwald(alpha, 1e-8));
 
-    for (int s = 0; s < 6; ++s) {
+    for (int s = 0; s < 6; ++s)
+    {
         const double p = pme_rs.frame.meta.get(ATV::kStress)[s];
         const double e = ew_rs.frame.meta.get(ATV::kStress)[s];
         // Rock-salt: diagonal ~ equal magnitude, off-diagonal ~ 0. Grid
         // discretization dominates; 1% relative on the large diagonal, and
         // an absolute floor for the near-zero shear components.
         const double scale = std::max(1.0, std::fabs(e));
-        EXPECT_NEAR(p, e, 5e-3 * scale)
-            << "Voigt component " << s << " pme=" << p << " ewald=" << e;
+        EXPECT_NEAR(p, e, 5e-3 * scale) << "Voigt component " << s << " pme=" << p << " ewald=" << e;
     }
 }
 
-TEST(KSpacePME, LaunchStressMatchesFiniteStrainEnergyDerivative) {
+TEST(KSpacePME, LaunchStressMatchesFiniteStrainEnergyDerivative)
+{
     // Reciprocal-only: self is volume-independent and the cell is neutral.
     // Affine uniaxial strain at fixed fractional coordinates gives the
     // force-virial convention used by CoulLong / barostats:
@@ -161,17 +177,16 @@ TEST(KSpacePME, LaunchStressMatchesFiniteStrainEnergyDerivative) {
     const double alpha = 3.5 / (1.9 * d);
 
     pme_reciprocal(frame0, alpha, 0.5, 6);
-    double vir[3] = {frame0.meta.get(ATV::kStress)[0],
-                     frame0.meta.get(ATV::kStress)[1],
+    double vir[3] = {frame0.meta.get(ATV::kStress)[0], frame0.meta.get(ATV::kStress)[1],
                      frame0.meta.get(ATV::kStress)[2]};
 
     // Off-diagonal reciprocal virial vanishes by cubic symmetry.
     for (int s = 3; s < 6; ++s)
-        EXPECT_NEAR(frame0.meta.get(ATV::kStress)[s], 0.0, 1e-4)
-            << "Voigt shear " << s;
+        EXPECT_NEAR(frame0.meta.get(ATV::kStress)[s], 0.0, 1e-4) << "Voigt shear " << s;
 
     const double h = 1e-5;
-    for (int axis = 0; axis < 3; ++axis) {
+    for (int axis = 0; axis < 3; ++axis)
+    {
         auto fp = make_rocksalt(d, 4);
         auto fm = make_rocksalt(d, 4);
         apply_uniaxial_strain(fp, axis, +h);
@@ -182,14 +197,13 @@ TEST(KSpacePME, LaunchStressMatchesFiniteStrainEnergyDerivative) {
         const double fd_virial = -dE_deps;
         // Grid+spline discretization + finite-h truncation; 1% of |virial|.
         const double tol = 1e-2 * std::max(1.0, std::fabs(vir[axis]));
-        EXPECT_NEAR(vir[axis], fd_virial, tol)
-            << "axis " << axis << " virial=" << vir[axis]
-            << " -dE/dε=" << fd_virial;
+        EXPECT_NEAR(vir[axis], fd_virial, tol) << "axis " << axis << " virial=" << vir[axis] << " -dE/dε=" << fd_virial;
     }
 }
 
-TEST(KSpacePME, LaunchAfterCellScaleMatchesFreshBuild) {
-    // ac-003: cell refresh must recompute energy/force/stress to match a
+TEST(KSpacePME, LaunchAfterCellScaleMatchesFreshBuild)
+{
+    // Cell refresh must recompute energy/force/stress to match a
     // freshly built component at the new cell (no stale influence data).
     const double d = 2.82;
     auto frame = make_rocksalt(d, /*n=*/4);
@@ -212,7 +226,8 @@ TEST(KSpacePME, LaunchAfterCellScaleMatchesFreshBuild) {
 
     // Uniform scale that keeps the FFT shape (same grid dimensions).
     frame.box.scale_isotropic(0.99);
-    for (int i = 0; i < frame.nlocal(); ++i) {
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
         frame.span(ATV::kAtom_x)[i] *= 0.99;
         frame.span(ATV::kAtom_y)[i] *= 0.99;
         frame.span(ATV::kAtom_z)[i] *= 0.99;
@@ -225,7 +240,8 @@ TEST(KSpacePME, LaunchAfterCellScaleMatchesFreshBuild) {
     // Fresh component at the scaled cell.
     auto fresh = make_rocksalt(d, 4);
     fresh.box.scale_isotropic(0.99);
-    for (int i = 0; i < fresh.nlocal(); ++i) {
+    for (int i = 0; i < fresh.nlocal(); ++i)
+    {
         fresh.span(ATV::kAtom_x)[i] *= 0.99;
         fresh.span(ATV::kAtom_y)[i] *= 0.99;
         fresh.span(ATV::kAtom_z)[i] *= 0.99;
@@ -234,13 +250,15 @@ TEST(KSpacePME, LaunchAfterCellScaleMatchesFreshBuild) {
 
     EXPECT_NE(e_reused, e0); // cell change must move the energy
     EXPECT_NEAR(e_reused, e_fresh, 1e-10 * std::max(1.0, std::fabs(e_fresh)));
-    for (int s = 0; s < 6; ++s) {
-        EXPECT_NEAR(s_reused[s], fresh.meta.get(ATV::kStress)[s],
-                    1e-10 * std::max(1.0, std::fabs(s_reused[s])))
+    for (int s = 0; s < 6; ++s)
+    {
+        EXPECT_NEAR(s_reused[s], fresh.meta.get(ATV::kStress)[s], 1e-10 * std::max(1.0, std::fabs(s_reused[s])))
             << "Voigt " << s;
         // And stress itself must have changed under the scale.
         if (s < 3)
+        {
             EXPECT_NE(s_reused[s], s0[s]);
+        }
     }
     EXPECT_EQ(pme.lifecycle_stats().cell_refreshes, 1u);
     pme.destroy({ctx, frame});
@@ -248,7 +266,8 @@ TEST(KSpacePME, LaunchAfterCellScaleMatchesFreshBuild) {
 
 // ── build / launch / destroy lifecycle ───────────────────────────────────
 
-TEST(KSpacePME, BuildRecordsOneBuildAndAllocatesMesh) {
+TEST(KSpacePME, BuildRecordsOneBuildAndAllocatesMesh)
+{
     cpu::Frame frame(0);
     frame.box = cpu::Box::cubic(8.0);
     cpu::Context ctx;
@@ -265,7 +284,8 @@ TEST(KSpacePME, BuildRecordsOneBuildAndAllocatesMesh) {
 /// An unchanged Box revision is a no-op; a cell change that keeps the FFT
 /// shape is a cell refresh; a larger cell crosses the mesh capacity and
 /// replans once.
-TEST(KSpacePME, LaunchSeparatesCellRefreshFromCapacityRebuild) {
+TEST(KSpacePME, LaunchSeparatesCellRefreshFromCapacityRebuild)
+{
     cpu::Frame frame(0);
     frame.box = cpu::Box::cubic(8.0);
     cpu::Context ctx;
@@ -291,15 +311,18 @@ TEST(KSpacePME, LaunchSeparatesCellRefreshFromCapacityRebuild) {
     pme.destroy({ctx, frame});
 }
 
-// ac-008: after warmup, same-shape cell refresh is replan-free and does not
+// After warmup, same-shape cell refresh is replan-free and does not
 // grow KSpace-owned storage. Capacity rebuild is a separate, counted event.
-TEST(KSpacePME, LaunchKeepsMemoryOnStableGridRefresh) {
+TEST(KSpacePME, LaunchKeepsMemoryOnStableGridRefresh)
+{
     cpu::Frame frame(8);
     // Nonzero charges so the hot path is real (not a zero-charge no-op).
-    for (int i = 0; i < 8; ++i) {
+    for (int i = 0; i < 8; ++i)
+    {
         frame.span(ATV::kAtom_x)[i] = 0.5 * (i % 2);
         frame.span(ATV::kAtom_y)[i] = 0.5 * ((i / 2) % 2);
-        frame.span(ATV::kAtom_z)[i] = 0.5 * (i / 4);
+        const int layer = i / 4;
+        frame.span(ATV::kAtom_z)[i] = 0.5 * layer;
         frame.span(ATV::kAtom_charge)[i] = (i % 2 == 0) ? 1.0 : -1.0;
         frame.span(ATV::kAtom_mass)[i] = 1.0;
         frame.span(ATV::kAtom_type)[i] = 0;
@@ -321,7 +344,8 @@ TEST(KSpacePME, LaunchKeepsMemoryOnStableGridRefresh) {
 
     // Same FFT shape: 10 → 9.9 Å keeps mesh; only cell_refresh.
     frame.box.scale_isotropic(0.99);
-    for (int i = 0; i < frame.nlocal(); ++i) {
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
         frame.span(ATV::kAtom_x)[i] *= 0.99;
         frame.span(ATV::kAtom_y)[i] *= 0.99;
         frame.span(ATV::kAtom_z)[i] *= 0.99;
@@ -333,8 +357,7 @@ TEST(KSpacePME, LaunchKeepsMemoryOnStableGridRefresh) {
     EXPECT_EQ(after_refresh.builds, 1u);
     EXPECT_EQ(after_refresh.capacity_rebuilds, 0u);
     EXPECT_GE(after_refresh.cell_refreshes, 1u);
-    EXPECT_EQ(pme.memory_bytes(), bytes_warm)
-        << "stable-grid refresh must not grow KSpace storage";
+    EXPECT_EQ(pme.memory_bytes(), bytes_warm) << "stable-grid refresh must not grow KSpace storage";
 
     // Intentional mesh crossing: capacity_rebuild increments; plans recreated.
     frame.box.scale_isotropic(2.0);
@@ -345,7 +368,8 @@ TEST(KSpacePME, LaunchKeepsMemoryOnStableGridRefresh) {
     pme.destroy({ctx, frame});
 }
 
-TEST(KSpacePME, LaunchRefreshesCellForOtherFrameWithEqualBoxRevision) {
+TEST(KSpacePME, LaunchRefreshesCellForOtherFrameWithEqualBoxRevision)
+{
     cpu::Frame first(0);
     cpu::Frame second(0);
     first.box = cpu::Box::cubic(8.0);
@@ -363,7 +387,8 @@ TEST(KSpacePME, LaunchRefreshesCellForOtherFrameWithEqualBoxRevision) {
 }
 
 /// Also after a cell refresh and a capacity rebuild replanned the mesh.
-TEST(KSpacePME, DestroyReleasesAllMemory) {
+TEST(KSpacePME, DestroyReleasesAllMemory)
+{
     cpu::Frame frame(0);
     frame.box = cpu::Box::cubic(8.0);
     cpu::Context ctx;
@@ -379,7 +404,8 @@ TEST(KSpacePME, DestroyReleasesAllMemory) {
     EXPECT_EQ(pme.memory_bytes(), 0u);
 }
 
-TEST(KSpacePME, MoveConstructorTransfersBuiltPlansToOneOwner) {
+TEST(KSpacePME, MoveConstructorTransfersBuiltPlansToOneOwner)
+{
     cpu::Frame frame(0);
     frame.box = cpu::Box::cubic(8.0);
     cpu::Context ctx;
@@ -397,11 +423,11 @@ TEST(KSpacePME, MoveConstructorTransfersBuiltPlansToOneOwner) {
 /// The reciprocal half of the long-range pair, at its own alpha: what the
 /// driver's long-range contract check pairs with CoulLong (a mismatch with
 /// CoulLong's alpha is refused there).
-TEST(KSpacePME, AsLongRangeParticipantDeclaresReciprocalRoleAndAlpha) {
+TEST(KSpacePME, AsLongRangeParticipantDeclaresReciprocalRoleAndAlpha)
+{
     cpu::KSpacePME pme(0.4, 1.0, 6);
     const auto* lr = pme.as_long_range_participant();
     ASSERT_NE(lr, nullptr);
-    EXPECT_EQ(lr->long_range_contract().role,
-              cpu::LongRangeRole::ReciprocalSpace);
+    EXPECT_EQ(lr->long_range_contract().role, cpu::LongRangeRole::ReciprocalSpace);
     EXPECT_DOUBLE_EQ(lr->long_range_contract().alpha, 0.4);
 }

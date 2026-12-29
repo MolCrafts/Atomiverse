@@ -6,14 +6,14 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV::cpu::vib
+{
 
 /// @brief Finite-displacement phonon result at the supercell Γ point.
 ///
 /// Frame purity: frequencies and force constants live here, not on Frame.
-struct PhononResult {
+struct PhononResult
+{
     /// @brief Wavenumbers [cm⁻¹], length `3 * n_atoms`, ascending.
     ///        Imaginary modes (λ < 0) are negative.
     xt::xtensor<double, 1> frequencies;
@@ -35,6 +35,9 @@ struct PhononResult {
     int nb = 1;
     int nc = 1;
 
+    /// @brief True if the driver projected out translations before mass weighting.
+    bool acoustic_sum_rule = false;
+
     /// @brief Unit tag for `frequencies`.
     std::string frequency_units = "cm^-1";
 
@@ -42,6 +45,4 @@ struct PhononResult {
     std::string hessian_units = "eV/Angstrom^2";
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

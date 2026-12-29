@@ -1,11 +1,8 @@
 /// @file tests/cpu/multiscale/test_qmmm_electrostatic.cpp
 /// @brief Unit tests of `cpu::QmmmElectrostatic`
-///        (cpu/multiscale/qmmm_electrostatic.h): build with its engine slot
-///        (esmm-qmmm-03). Engine / mask validation is QmSubsystem's
+///        (cpu/multiscale/qmmm_electrostatic.h): build with its engine slot.
+///        Engine / mask validation is QmSubsystem's
 ///        (internal/test_qm_subsystem.cpp).
-///
-/// Multi-iter RHF/RKS launch energy/force pins: regressions/multiscale/*
-/// (e2e-in-tests wave-2).
 
 #ifdef ATV_HAS_HF
 
@@ -23,15 +20,17 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-void insert_qm_mask(cpu::Frame& f) {
-    f.blocks.at("atoms").insert(
-        "qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone,
-                              kDynamicFieldId});
+void insert_qm_mask(cpu::Frame& f)
+{
+    f.blocks.at("atoms").insert("qm",
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
 }
 
-cpu::Frame make_embed_h2o() {
+cpu::Frame make_embed_h2o()
+{
     cpu::Frame f(5);
     f.span(kAtom_atomic_number)[0] = 8;
     f.span(kAtom_type)[0] = 8;
@@ -67,22 +66,32 @@ cpu::Frame make_embed_h2o() {
 
 // Build hands the engine to QmSubsystem with the embed cutoff and rank
 // count of the component; both Gaussian embedding engines are accepted.
-TEST(QmmmElectrostatic, BuildAcceptsRhfAndRksEngines) {
+TEST(QmmmElectrostatic, BuildAcceptsRhfAndRksEngines)
+{
     auto f = make_embed_h2o();
     cpu::Context ctx;
     {
         cpu::QmmmElectrostatic qmmm{{}, 10.0, 20.0};
         cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-        qmmm.set_engine(std::move(rhf));
+        qmmm.set_evaluator(std::move(rhf));
         EXPECT_NO_THROW(qmmm.build({ctx, f}));
     }
     {
         auto f2 = make_embed_h2o();
         cpu::QmmmElectrostatic qmmm{{}, 10.0, 20.0};
         cpu::scf::RKS rks{cpu::scf::BasisSet::STO3G, cpu::xc::XCType::PBE};
-        qmmm.set_engine(std::move(rks));
+        qmmm.set_evaluator(std::move(rks));
         EXPECT_NO_THROW(qmmm.build({ctx, f2}));
     }
+}
+
+TEST(QmmmElectrostatic, AsNeighborConsumerCoversBothCutoffs)
+{
+    EXPECT_EQ((cpu::QmmmElectrostatic{{}, 10.0, 20.0}.neighbor_cutoff()), 20.0);
+    const cpu::QmmmElectrostatic qmmm{{}, 10.0, 8.0};
+    ASSERT_NE(qmmm.as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(qmmm.neighbor_cutoff(), 10.0);
+    EXPECT_EQ(qmmm.neighbor_list_mode(), cpu::NeighborListMode::Full);
 }
 
 #endif // ATV_HAS_HF

@@ -3,8 +3,8 @@
 What these samplers do
 ----------------------
 Molecular dynamics moves atoms by integrating Newton's equations. Monte
-Carlo does not: it produces configurations by a guided random walk, and
-never computes a force. The walk is a *Markov chain* — each configuration
+Carlo proposes configurations by a random walk. Acceptance uses energies.
+The walk is a *Markov chain* — each configuration
 is proposed from the previous one and from nothing else — and one step of
 it is called a **trial**:
 
@@ -28,7 +28,7 @@ reachable. Read ``wang_landau_log_dos`` for relative log densities and
 is true, subsequent trials sample at fixed weights.
 
 An *ensemble* is the set of macroscopic quantities held fixed. Configure
-``MC(seed=...)`` with ``set_nvt(T)``, ``set_npt(T, P)`` or
+``MC(seed=...)`` with ``set_nvt(T)``, ``set_npt(T, P)``, ``set_semigrand(T, delta_mu)`` or
 ``set_gcmc(T, mu, m)``. The following constructors configure the same driver:
 
 ===========================  =================================================
@@ -36,6 +36,7 @@ An *ensemble* is the set of macroscopic quantities held fixed. Configure
 ``NptMC(T, P, seed)``        isothermal-isobaric — fixed N, P, T; V sampled
 ``GCMC(T, mu, m, seed)``     grand-canonical muVT — fixed mu, V, T; N sampled
 ``TranslateMove(delta)``     displace one random atom in [-delta, delta]^3
+``TransmutationMove(a,b)``   flip one force-field label at fixed N and V
 ``VolumeMove(dv_max)``       isotropic volume change (NPT)
 ``InsertDeleteMove(t,z,m)``  insert / delete one atom: type t, species z
 ``MoveSelector()``           weighted mix — fires exactly ONE child per trial
@@ -50,24 +51,28 @@ and T fixed and samples N, treating the cell as being in contact with an
 infinite particle reservoir at that mu — the ensemble for adsorption and
 vapour problems, where the average population is the answer.
 
-Canonical deep paths are ``atomiverse.montecarlo.<Name>``; the top-level
-``atomiverse.<Name>`` are the same objects. They exist on an extension built
+For two periodic boxes at fixed volumes use ``Gibbs(T, seed, units=...)``.
+Register a neighbor list and LJCut for each box (0 and 1). Continue with
+``a, b = chain.run(a, b, n_trials)``. The returned copies carry the accepted
+energies and forces. The inputs remain unchanged.
+
+Use ``atv.montecarlo.<Name>`` on an extension built
 with the ``mc`` module (``ATV_BUILD_MC=ON``). On one built without it,
 importing this module raises ``MissingDomainError`` (an ``ImportError``)
-naming the flag, and ``atomiverse.MC`` raises ``AttributeError`` with the
+naming the flag, and ``atomiverse.montecarlo.MC`` raises ``AttributeError`` with the
 same message.
 
 The equilibrium ``MC`` constructors run on the CPU and take no ``device``
 argument. For kinetic Monte Carlo on CUDA, use ``KMC(device="cuda")``
-with fixed ``StateTransitions`` and ``LinearKineticSolver``. The ``Widom``
+with fixed ``StateTransitions`` and ``LinearEventSelector``. The ``Widom``
 estimator also accepts ``device="cuda"``.
 
 Units
 -----
-Equilibrium MC uses the selected LAMMPS ``units_style`` for temperature,
+Equilibrium MC uses the selected ``units_style`` for temperature,
 pressure, chemical potential, mass, displacement, volume and energy.
 The ``units=`` argument selects the style, with the default taken from
-``atomiverse.units_style()`` (initially reduced ``lj``). For example,
+``atomiverse.units.units_style()`` (initially reduced ``lj``). For example,
 ``metal`` uses K, bar, eV, g/mol and Å. Pressure is positive in compression.
 Chemical potential
 includes the ideal part. Kinetic rates and the KMC clock use ps-based
@@ -81,19 +86,19 @@ and the frame is still the only I/O currency. That is the whole handle
 surface: there is no ``set_thermostat`` / ``set_thermo`` / ``set_record``
 and no explicit ``build()``; the first ``run()`` compiles the plan::
 
-    import atomiverse as av
+    import atomiverse as atv
 
-    sim = av.MC(300.0, seed=42)
+    sim = atv.montecarlo.MC(300.0, seed=42)
     sim.set_units("metal")
-    sim.set_evaluator(av.PairLJCut(0.0104, 3.4, 8.5))
-    sim.set_neighbor(av.NeighborList(8.5, 1.0))
-    sim.set_mover(av.TranslateMove(0.3))
+    sim.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
+    sim.set_neighbor(atv.neighbor.NeighborList(8.5, 1.0))
+    sim.set_mover(atv.montecarlo.TranslateMove(0.3))
     sim.run(frame, 100_000)
     print(sim.acceptance_ratio(), sim.current_energy())
 
 ``set_neighbor`` takes the ordinary ``NeighborList(cutoff, skin)``, but
 builds it in the MC-correct form (``every=1, delay=0, check=yes``, the
-LAMMPS defaults MD uses too): an accepted trial move can cross the skin at
+defaults MD uses too): an accepted trial move can cross the skin at
 any trial, so the rebuild check must never be deferred.
 
 Two sizing rules are the caller's, not the engine's: the neighbor cutoff
@@ -106,11 +111,15 @@ checked.
 
 Acceptance rules
 ----------------
-One symbol set for all three: ``dE`` in run energy units is the trial energy minus the
+Common notation: ``dE`` in run energy units is the trial energy minus the
 last accepted energy, ``beta = 1/(k_B T)``, ``N`` the particle
 count, ``V`` the cell volume and ``V'`` the trial volume.
 
 * NVT displacement — ``min(1, exp(-beta dE))``.
+* Semigrand transmutation — ``min(1, exp(-beta (dE - s delta_mu)))``,
+  where ``delta_mu = mu_B - mu_A`` and s is +1 for A to B or -1 for B to A.
+  Register the move directly with equal-mass A and B sites, an unbonded
+  frame, a neighbor list and LJCut without tails. Other types are spectators.
 * NPT volume move —
   ``min(1, exp(-beta [dE + P (V' - V) - N k_B T ln(V'/V)]))``. The middle
   term is the work done against the external pressure P converted to energy per volume; the last
@@ -145,9 +154,7 @@ rules only through the *activity* z (a letter clash: the ``z`` argument of
 of a free particle of mass m at temperature T in the run unit system; it is what
 carries the "per unit volume" in z. For an ideal gas z *is* the number
 density, so ``mu = k_B T ln(z Lambda**3)`` converts a target density into
-the argument to pass. This is the convention of Frenkel & Smit eq. (5.6.9)
-and of ``regressions/mc/metropolis/REFERENCE.md``, which pins <N>(z) against
-the Mayer activity expansion using exactly this relation.
+the argument to pass. This is the convention of Frenkel & Smit eq. (5.6.9).
 
 Because ``GCMC(T, mu, m, seed)`` builds ``Lambda`` from its ``m``, the
 ``InsertDeleteMove(type, atomic_number, m)`` that actually stamps atoms into
@@ -176,21 +183,21 @@ particle" sweeps.
 Statistics are handle accessors, not frame metadata (the C++ loop keeps no
 acceptance keys): ``attempts()``, ``accepts()`` and ``acceptance_ratio()``
 take an optional *verb* — the kind of move a trial turned out to be:
-``"displace"``, ``"box"``, ``"insert"``, ``"delete"`` — and aggregate over
+``"displace"``, ``"box"``, ``"insert"``, ``"delete"``, ``"a_to_b"``, ``"b_to_a"`` — and aggregate over
 every verb when called with none. An unknown name raises ``ValueError``.
 The aggregate also counts the trials that ended with no verb at all (a
 deletion drawn on an empty cell, a volume draw that would take V <= 0;
 both always rejected), so ``attempts()`` is exactly the number of trials
-run while the four named verbs can sum to less.
+run while the named verbs can sum to less.
 
 What comes back on the frame
 ---------------------------
-After every ``run()`` the same ``molpy.Frame`` holds the current
+After a single-box ``MC.run()``, the same ``molpy.Frame`` holds the current
 configuration: positions [A], the box, and the last accepted energy in
 ``frame.meta["energy"]`` in run energy units (bit-identical to ``current_energy()`` — a
-rejected trial's energy never survives). Because the sampler scores
-energies and never assembles a gradient, ``fx``/``fy``/``fz`` come back
-**zeroed**; they are not physical forces. Velocities are left untouched
+rejected trial's energy never survives). Semigrand sampling writes back ``type_id`` and physical
+forces, including after a rejection. NVT, NPT and muVT return
+zeroed ``fx``/``fy``/``fz``. Velocities are left untouched
 (an inserted atom gets zero velocity), since nothing here moves in time.
 
 Variable particle number
@@ -200,8 +207,7 @@ existing block. After a ``GCMC.run()`` that inserted or deleted atoms, the
 frame's ``atoms`` block is therefore *rebuilt* at the new N — every column
 comes back, including ``mass`` and whichever identity columns the frame
 carried (``atomic_number`` for the species, ``type_id`` for the force-field
-type), which the fixed-N path treats as immutable inputs and does not
-write. An identity column the input frame lacked is not invented. Accumulate ``n_atoms()``
+type), which are otherwise inputs except for semigrand label flips. An identity column the input frame lacked is not invented. Accumulate ``n_atoms()``
 along the chain for <N>.
 
 Single rank
@@ -214,7 +220,7 @@ per rank.
 Kinetic Monte Carlo
 -------------------
 Configure ``KMC(seed=...)`` with ``set_event(StateTransitions(edges))`` and
-``set_solver(LinearKineticSolver())``.
+``set_selector(LinearEventSelector())``.
 Each edge is ``(source, destination, rate)`` with a rate in inverse picoseconds.
 On a ``molpy.Frame``, set the integer initial label in ``meta["kmc_state"]``.
 After a run, Frame metadata holds the clock ``kmc_time_ps`` and the last
@@ -233,10 +239,6 @@ receives a freshly enumerated rate vector on each step. CUDA requires a
 fixed ``StateTransitions`` table. It builds cumulative rates per state in
 ``set_event`` and selects each channel by prefix search. Use ``run_history``
 on CUDA to collect every transition for a single trajectory.
-
-The quantitative ensemble physics is pinned in ``regressions/mc/`` —
-``npt_lj`` for <V> and its exact NPT width, ``gcmc_lj`` for <N>(z) against
-the Mayer activity expansion.
 """
 
 from __future__ import annotations
@@ -248,7 +250,7 @@ require_domain(__name__, "mc")
 MC = _cpp.MC
 WidomPotential = _cpp.WidomPotential
 StateTransitions = _cpp.StateTransitions
-LinearKineticSolver = _cpp.LinearKineticSolver
+LinearEventSelector = _cpp.LinearEventSelector
 
 
 class KMC(_cpp.KMC):
@@ -256,7 +258,7 @@ class KMC(_cpp.KMC):
 
     KMC(seed=0, units=None, *, device="cpu") keeps the random stream across
     run calls. Attach an event model and a solver before the first run.
-    CUDA accepts StateTransitions and LinearKineticSolver only. Use
+    CUDA accepts StateTransitions and LinearEventSelector only. Use
     run_history(frame, n_events) for a scalar trace or run_ensemble(frames,
     n_events) for independent chains in fixed order. Philox streams differ
     from CPU streams. An unavailable device raises ValueError.
@@ -274,10 +276,21 @@ class KMC(_cpp.KMC):
 class Widom(_cpp.Widom):
     """Sample a periodic orthorhombic snapshot in reduced LJ units.
 
+    Every model requires a finite, strictly positive temperature.
     Use (temperature, epsilon, sigma, cutoff, n_trials=1000, seed=1)
     for shifted LJ or (temperature, diameter, n_trials, seed,
     WidomPotential.hard_sphere) for exclusion. Pass device="cuda" for
     GPU insertion or omit device for CPU. Use one estimator per thread.
+
+    For a mixture use (temperature, probe_type, coeffs, cutoff,
+    n_trials=1000, seed=1) with one explicit LJTypeCoeff per occupied
+    host type_id. The read-only properties probe_type and coeffs preserve
+    the probe ID, row order and optional cutoff overrides.
+    Call set_neighbor with a NeighborList covering every
+    pair cutoff. sample(host) draws uniform sites. sample(host, sites)
+    reads positions from a second Frame in the same box without drawing.
+    Both update the running mean and replace trial_energies, trial_weights
+    and trial_forces in site order. reset() clears both and rewinds the RNG.
     """
 
     def __new__(cls, *args, device="cpu", **kwargs):
@@ -289,27 +302,26 @@ class Widom(_cpp.Widom):
         super().__init__(*args, **kwargs)
 
 
-def NptMC(
-    temperature: float, pressure: float, seed: int, units: str | None = None
-) -> MC:
+def NptMC(temperature: float, pressure: float, seed: int, units: str | None = None) -> MC:
     """Construct an MC driver configured for isothermal-isobaric sampling."""
     driver = MC(seed=seed, units=units)
     driver.set_npt(temperature, pressure)
     return driver
 
 
-def GCMC(
-    temperature: float, mu: float, mass: float, seed: int, units: str | None = None
-) -> MC:
+def GCMC(temperature: float, mu: float, mass: float, seed: int, units: str | None = None) -> MC:
     """Construct an MC driver configured for grand-canonical sampling."""
     driver = MC(seed=seed, units=units)
     driver.set_gcmc(temperature, mu, mass)
     return driver
 
 
+Gibbs = _cpp.Gibbs
+
 #: Single-particle displacement Mover —
 #: ``cpu::mc::TranslateMove(delta [A])``.
 TranslateMove = _cpp.TranslateMove
+TransmutationMove = _cpp.TransmutationMove
 
 #: Isotropic volume-change Mover — ``cpu::mc::VolumeMove(dv_max [A^3])``.
 VolumeMove = _cpp.VolumeMove
@@ -323,6 +335,7 @@ InsertDeleteMove = _cpp.InsertDeleteMove
 MoveSelector = _cpp.MoveSelector
 
 ConRotMove = _cpp.ConRotMove
+InterphaseRotationMove = _cpp.InterphaseRotationMove
 ParallelRotationMove = _cpp.ParallelRotationMove
 TorsionMove = _cpp.TorsionMove
 AtomIdentityExchangeMove = _cpp.AtomIdentityExchangeMove
@@ -332,32 +345,37 @@ DimerFlipMove = _cpp.DimerFlipMove
 PivotMove = _cpp.PivotMove
 ReptationMove = _cpp.ReptationMove
 GeneralizedReptationMove = _cpp.GeneralizedReptationMove
+InterchainBridgeMove = _cpp.InterchainBridgeMove
 CBMCMove = _cpp.CBMCMove
 ExtendedCBMCMove = _cpp.ExtendedCBMCMove
 
 __all__ = [
-    "MC",
-    "KMC",
-    "Widom",
-    "WidomPotential",
-    "NptMC",
     "GCMC",
-    "TranslateMove",
-    "VolumeMove",
-    "InsertDeleteMove",
-    "MoveSelector",
-    "ConRotMove",
-    "ParallelRotationMove",
-    "TorsionMove",
+    "KMC",
+    "MC",
     "AtomIdentityExchangeMove",
-    "EndMerRotationMove",
-    "LibrationMove",
+    "CBMCMove",
+    "ConRotMove",
     "DimerFlipMove",
+    "EndMerRotationMove",
+    "ExtendedCBMCMove",
+    "GeneralizedReptationMove",
+    "Gibbs",
+    "InsertDeleteMove",
+    "InterchainBridgeMove",
+    "InterphaseRotationMove",
+    "LibrationMove",
+    "LinearEventSelector",
+    "MoveSelector",
+    "NptMC",
+    "ParallelRotationMove",
     "PivotMove",
     "ReptationMove",
-    "GeneralizedReptationMove",
-    "CBMCMove",
-    "ExtendedCBMCMove",
     "StateTransitions",
-    "LinearKineticSolver",
+    "TorsionMove",
+    "TranslateMove",
+    "TransmutationMove",
+    "VolumeMove",
+    "Widom",
+    "WidomPotential",
 ]

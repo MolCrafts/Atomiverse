@@ -4,33 +4,39 @@
 
 #include "atomiverse/cuda/driver/driver.cuh"
 
-namespace ATV::cuda {
+namespace ATV::cuda
+{
 /// @brief Both the neighbor refresh and the score belong to the trial.
 template <>
-struct PhaseTraits<sampling::Phase> {
+struct PhaseTraits<sampling::Phase>
+{
     static constexpr auto eval_phase = sampling::Phase::energy;
     static constexpr auto neighbor_phase = sampling::Phase::energy;
     static constexpr auto end_phase = sampling::Phase::end_of_step;
 };
 
-namespace mc {
-namespace internal {
+namespace mc
+{
+namespace internal
+{
 struct Transaction;
-struct Trial {
+struct Trial
+{
     int row; // -1 means an empty proposal
     double displacement[3], uniform;
 };
 } // namespace internal
 
 /// @brief Uniform single-atom displacement in a cube.
-class TranslateMove : public Component {
+class TranslateMove : public Component
+{
   public:
     /// @brief Construct a translation proposal.
     /// @param delta Positive half-width in run length units.
     explicit TranslateMove(double delta);
     /// @brief Identify the move.
     /// @return Component name.
-    std::string name() const override { return "translate"; }
+    [[nodiscard]] std::string name() const override { return "translate"; }
     /// @brief Enqueue a proposal and save the touched row.
     /// @param ctx Resident frame and stream.
     void launch(const LaunchContext& ctx) final;
@@ -38,7 +44,7 @@ class TranslateMove : public Component {
   protected:
     /// @brief Optional prescribed proposals for a deterministic replay.
     /// @return One trial per attempt in this run, or empty for Philox.
-    virtual std::span<const internal::Trial> trials() const { return {}; }
+    [[nodiscard]] virtual std::span<const internal::Trial> trials() const { return {}; }
 
   private:
     friend class MC;
@@ -47,30 +53,29 @@ class TranslateMove : public Component {
 };
 
 /// @brief Single-device canonical Metropolis sampling with shifted PairLJCut.
-class MC final : public Driver<sampling::Phase> {
+class MC final : public Driver<sampling::Phase>
+{
   public:
     /// @brief Construct a chain with a persistent Philox stream.
     /// @param temperature Positive run temperature (K or reduced).
     /// @param seed Random stream seed.
     MC(double temperature, std::uint64_t seed);
     ~MC() override;
+    MC(const MC&) = delete;
+    MC& operator=(const MC&) = delete;
 
     /// @brief Install the translation component.
     /// @param move Owned single-row proposer.
-    /// @return This chain.
     template <class M>
-    MC& set_mover(M&& move) {
-        this->set_singular_at_owned_(std::forward<M>(move), mover_, "set_mover",
-                                     sampling::Phase::propose, 0);
-        return *this;
+    void set_mover(M&& move)
+    {
+        this->set_singular_at_owned_(std::forward<M>(move), mover_, "set_mover", sampling::Phase::propose, 0);
     }
     /// @brief Borrow a translation component for the lifetime of its binding.
     /// @param move Single-row proposer.
-    /// @return This chain.
-    MC& set_mover_ref(TranslateMove& move) {
-        set_singular_at_ref_(move, mover_, "set_mover_ref",
-                             sampling::Phase::propose, 0);
-        return *this;
+    void set_mover_ref(TranslateMove& move)
+    {
+        set_singular_at_ref_(move, mover_, "set_mover_ref", sampling::Phase::propose, 0);
     }
     /// @brief Score the input and resolve a fixed number of proposals.
     /// @param frame Host state updated with the last accepted geometry and results.
@@ -88,13 +93,12 @@ class MC final : public Driver<sampling::Phase> {
     double current_energy() const { return energy_; }
     /// @brief Fraction of committed trials.
     /// @return Zero before the first trial.
-    double acceptance_ratio() const {
-        return attempts_ ? double(accepts_) / attempts_ : 0.;
-    }
+    double acceptance_ratio() const { return attempts_ ? static_cast<double>(accepts_) / attempts_ : 0.; }
 
   private:
     void validate_components() const override;
-    void clear_singular_on_unfix_(std::string_view id) override {
+    void clear_singular_on_unfix_(std::string_view id) override
+    {
         if (mover_ && *mover_ == id)
             mover_.reset();
     }

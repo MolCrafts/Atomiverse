@@ -10,7 +10,8 @@
 
 using namespace ATV::cpu::semiempirical::basis_data;
 
-TEST(Dftb3obHubbardDerivs, HubbardDerivsHaMatchPublishedHcno) {
+TEST(Dftb3obHubbardDerivs, HubbardDerivsHaMatchPublishedHcno)
+{
     EXPECT_EQ(k3obHubbardDerivsHa.size(), 96u);
     EXPECT_EQ(k3obHubbardDerivsHa[1], -0.1857);
     EXPECT_EQ(k3obHubbardDerivsHa[6], -0.1492);
@@ -18,11 +19,12 @@ TEST(Dftb3obHubbardDerivs, HubbardDerivsHaMatchPublishedHcno) {
     EXPECT_EQ(k3obHubbardDerivsHa[8], -0.1575);
 }
 
-TEST(Dftb3obHubbardDerivs, HubbardDerivsHaAreZeroOutsideHcno) {
-    for (int z = 0; z <= 95; ++z) {
+TEST(Dftb3obHubbardDerivs, HubbardDerivsHaAreZeroOutsideHcno)
+{
+    for (int z = 0; z <= 95; ++z)
+    {
         if (z == 1 || z == 6 || z == 7 || z == 8)
             continue;
-        EXPECT_EQ(k3obHubbardDerivsHa[static_cast<std::size_t>(z)], 0.0)
-            << "Z=" << z;
+        EXPECT_EQ(k3obHubbardDerivsHa[static_cast<std::size_t>(z)], 0.0) << "Z=" << z;
     }
 }

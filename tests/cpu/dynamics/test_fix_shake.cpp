@@ -22,24 +22,25 @@ using namespace ATV;
 
 namespace dyn_test = atv_test::dynamics;
 
-TEST(FixShake, ConstructorRejectsInfiniteTimestep) {
-    EXPECT_THROW((cpu::md::FixShake{std::numeric_limits<double>::infinity()}),
-                 std::invalid_argument);
+TEST(FixShake, ConstructorRejectsInfiniteTimestep)
+{
+    EXPECT_THROW((cpu::md::FixShake{std::numeric_limits<double>::infinity()}), std::invalid_argument);
 }
 
-TEST(FixShake, ConstrainBondRejectsNanLength) {
+TEST(FixShake, ConstrainBondRejectsNanLength)
+{
     cpu::md::FixShake shake(1);
-    EXPECT_THROW(
-        shake.constrain_bond(0, std::numeric_limits<double>::quiet_NaN()),
-        std::invalid_argument);
+    EXPECT_THROW(shake.constrain_bond(0, std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
 }
 
-TEST(FixShake, NameIsShake) {
+TEST(FixShake, NameIsShake)
+{
     cpu::md::FixShake shake(1);
     EXPECT_EQ(shake.name(), "shake");
 }
 
-TEST(FixShake, DefaultBindingsCheckDriftBeforeVerletAndPredictAfterForces) {
+TEST(FixShake, DefaultBindingsCheckDriftBeforeVerletAndPredictAfterForces)
+{
     cpu::md::FixShake shake(1);
     const auto bindings = shake.default_bindings();
     ASSERT_EQ(bindings.size(), 2u);
@@ -49,18 +50,21 @@ TEST(FixShake, DefaultBindingsCheckDriftBeforeVerletAndPredictAfterForces) {
     EXPECT_EQ(bindings[1].order, 120);
 }
 
-TEST(FixShake, InitializeForcesWritesReactionVirialInEveryUnitStyle) {
+TEST(FixShake, InitializeForcesWritesReactionVirialInEveryUnitStyle)
+{
     for (const char* u : {"lj", "real", "metal"})
         dyn_test::expect_initial_reaction_virial<cpu::md::FixShake>(u);
 }
 
-TEST(FixShake, LaunchHoldsRigidRotorWithZeroMolecularPressure) {
+TEST(FixShake, LaunchHoldsRigidRotorWithZeroMolecularPressure)
+{
     dyn_test::expect_rigid_rotor_molecular_pressure<cpu::md::FixShake>();
 }
 
 // The SHAKE force stage sends one forward pass: each owner's predicted next
 // position (LAMMPS xshake), image-shifted like a coordinate.
-TEST(FixShake, PackForwardCommSendsPredictedPositionWithImageShift) {
+TEST(FixShake, PackForwardCommSendsPredictedPositionWithImageShift)
+{
     cpu::Context ctx;
     ctx.units = units::from_style("lj");
     auto f = dyn_test::rotor();
@@ -70,8 +74,10 @@ TEST(FixShake, PackForwardCommSendsPredictedPositionWithImageShift) {
     fix.initialize_forces({ctx, f, slot_of(md::Phase::post_force), 0});
     fix.set_comm_mode(cpu::md::FixShake::CommMode::PREDICTED);
     const int list[2] = {0, 1};
-    const int none[3] = {0, 0, 0}, image[3] = {1, 0, -2};
-    double plain[6], shifted[6];
+    const int none[3] = {0, 0, 0};
+    const int image[3] = {1, 0, -2};
+    double plain[6];
+    double shifted[6];
     ASSERT_EQ(fix.pack_forward_comm(2, list, plain, 0, none), 6);
     ASSERT_EQ(fix.pack_forward_comm(2, list, shifted, 1, image), 6);
     // The solved prediction holds the bond at its constrained length.
@@ -93,7 +99,8 @@ TEST(FixShake, PackForwardCommSendsPredictedPositionWithImageShift) {
 }
 
 // A velocity rescale after the force solve invalidates its prediction.
-TEST(FixShake, LaunchRepairsRescaledDriftWithoutRetallyingReaction) {
+TEST(FixShake, LaunchRepairsRescaledDriftWithoutRetallyingReaction)
+{
     constexpr double dt = 0.1;
     cpu::Context ctx;
     ctx.units = units::from_style("lj");
@@ -108,20 +115,22 @@ TEST(FixShake, LaunchRepairsRescaledDriftWithoutRetallyingReaction) {
     const ColKey<AccReal> force[] = {kAtom_fx, kAtom_fy, kAtom_fz};
     auto drift2 = [&] {
         double d2 = 0;
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             auto pos = f.span(x[d]);
             auto vel = f.span(v[d]);
             auto a = f.span(force[d]);
-            const double r = pos[0] - pos[1] + dt * (vel[0] - vel[1])
-                             + 0.5 * dt * dt * (a[0] - a[1] / 3);
+            const double r = pos[0] - pos[1] + dt * (vel[0] - vel[1]) + 0.5 * dt * dt * (a[0] - a[1] / 3);
             d2 += r * r;
         }
         return d2;
     };
     EXPECT_NEAR(drift2(), 1, 1e-12);
     for (auto key : v)
+    {
         for (int i = 0; i < 2; ++i)
             f.span(key)[i] *= 2;
+    }
     // Tangential speed doubles from 0.1 to 0.2.
     EXPECT_NEAR(drift2() - 1, 3e-4, 1e-12);
     const auto fx = f.span(kAtom_fx)[0];

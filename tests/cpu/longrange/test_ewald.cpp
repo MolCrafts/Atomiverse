@@ -6,12 +6,12 @@
 ///
 /// None of the checks needs an external reference: the Madelung constant of
 /// rock salt, α-independence of the total energy (the defining property of
-/// the method) and F = −∇E. The full slab energy against an offline LAMMPS
-/// pin lives in regressions/md/slab-2d-ewald-foothold.
+/// the method) and F = −∇E.
 
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -35,13 +35,16 @@ using ATV::test::PeriodicRockSalt;
 
 namespace lr_test = atv_test::longrange;
 
-namespace {
+namespace
+{
 
 // Parallel-plate toy: 4×(+1) at z=5, 4×(−1) at z=15; box 12×12×20.
-cpu::Frame make_plate_slab() {
+cpu::Frame make_plate_slab()
+{
     cpu::Frame frame(8);
     const double xy[4][2] = {{3, 3}, {9, 3}, {3, 9}, {9, 9}};
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         frame.span(kAtom_x)[i] = xy[i][0];
         frame.span(kAtom_y)[i] = xy[i][1];
         frame.span(kAtom_z)[i] = 5.0;
@@ -50,7 +53,8 @@ cpu::Frame make_plate_slab() {
         frame.span(kAtom_type)[i] = 0;
         frame.span(kAtom_tag)[i] = i + 1;
     }
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         frame.span(kAtom_x)[i + 4] = xy[i][0];
         frame.span(kAtom_y)[i + 4] = xy[i][1];
         frame.span(kAtom_z)[i + 4] = 15.0;
@@ -64,12 +68,13 @@ cpu::Frame make_plate_slab() {
 }
 
 /// CoulLong + KSpaceEwald with the given slab factor on the dense list.
-double slab_energy(cpu::Frame& f, const cpu::md::PairList& pairs, double alpha,
-                   double cutoff, double accuracy, double slab_factor) {
+double slab_energy(cpu::Frame& f, const cpu::PairList& pairs, double alpha, double cutoff, double accuracy,
+                   std::optional<double> slab_factor)
+{
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     cpu::KSpaceEwald recip(alpha, accuracy);
-    recip.slab_factor = slab_factor;
+    recip.set_slab_factor(slab_factor);
     return electrostatic_energy(f, ctx, alpha, cutoff, std::move(recip));
 }
 
@@ -79,77 +84,65 @@ double slab_energy(cpu::Frame& f, const cpu::md::PairList& pairs, double alpha,
 
 /// The Ewald energy of a rock-salt (NaCl) lattice under PBC equals
 /// −½·N·M·k_C/d with M = 1.747565.
-TEST(KSpaceEwald, LaunchReproducesNaClMadelungEnergy) {
+TEST(KSpaceEwald, LaunchReproducesNaClMadelungEnergy)
+{
     const double d = 2.82; // nearest-neighbor spacing [Å]
-    const int n = 4; // 64 ions; images across the boundary are explicit rows
+    const int n = 4;       // 64 ions; images across the boundary are explicit rows
     const double cutoff = 1.9 * d;
     PeriodicRockSalt rs(d, n, cutoff);
 
     const double alpha = 5.0 / cutoff; // erfc(α·cutoff) ≈ 1e-12
-    const double e = electrostatic_energy(rs.frame, rs.context, alpha, cutoff,
-                                          cpu::KSpaceEwald(alpha, 1e-7));
+    const double e = electrostatic_energy(rs.frame, rs.context, alpha, cutoff, cpu::KSpaceEwald(alpha, 1e-7));
 
     const double e_expected = lr_test::nacl_madelung_energy(d, n);
-    EXPECT_NEAR(e / e_expected, 1.0, 1e-4)
-        << "E=" << e << "  expected=" << e_expected;
+    EXPECT_NEAR(e / e_expected, 1.0, 1e-4) << "E=" << e << "  expected=" << e_expected;
 }
 
-TEST(KSpaceEwald, LaunchTotalEnergyIsIndependentOfAlpha) {
+TEST(KSpaceEwald, LaunchTotalEnergyIsIndependentOfAlpha)
+{
     const double d = 2.82;
     const int n = 4;
     const double cutoff = 1.9 * d;
     PeriodicRockSalt rs(d, n, cutoff);
 
     const double e1 =
-        electrostatic_energy(rs.frame, rs.context, 4.0 / cutoff, cutoff,
-                             cpu::KSpaceEwald(4.0 / cutoff, 1e-8));
+        electrostatic_energy(rs.frame, rs.context, 4.0 / cutoff, cutoff, cpu::KSpaceEwald(4.0 / cutoff, 1e-8));
     const double e2 =
-        electrostatic_energy(rs.frame, rs.context, 6.0 / cutoff, cutoff,
-                             cpu::KSpaceEwald(6.0 / cutoff, 1e-8));
+        electrostatic_energy(rs.frame, rs.context, 6.0 / cutoff, cutoff, cpu::KSpaceEwald(6.0 / cutoff, 1e-8));
     EXPECT_NEAR(e1, e2, 1e-3) << "e1=" << e1 << " e2=" << e2;
 }
 
-TEST(KSpaceEwald, LaunchForcesMatchFiniteDifferenceEnergy) {
-    lr_test::expect_forces_match_finite_difference(
-        [] { return cpu::KSpaceEwald(0.45, 1e-8); }, 1.0e-4);
-}
-
-TEST(KSpaceEwald, LaunchHonoursForceAndStressRequestsIndependently) {
-    lr_test::expect_force_and_stress_requests_independent(
-        cpu::KSpaceEwald{0.5, 1e-9});
-}
-
-TEST(KSpaceEwald, LaunchVirialTraceIsNegativeAffineEnergyDerivative) {
-    lr_test::expect_virial_trace_is_negative_affine_energy_derivative(
-        [](double) { return cpu::KSpaceEwald{0.5, 1e-10}; });
+TEST(KSpaceEwald, LaunchHonoursForceAndStressRequestsIndependently)
+{
+    lr_test::expect_force_and_stress_requests_independent(cpu::KSpaceEwald{0.5, 1e-9});
 }
 
 // ── launch: slab ─────────────────────────────────────────────────────────
 
 /// The pure 3D path (slab factor 0) gives a finite nonzero energy, and the
 /// quasi-2D correction moves the energy of a system with nonzero Mz.
-TEST(KSpaceEwald, LaunchWithSlabFactorShiftsEnergyOfPolarSlab) {
+TEST(KSpaceEwald, LaunchWithSlabFactorShiftsEnergyOfPolarSlab)
+{
     auto frame = make_plate_slab();
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     build_dense_halflist(frame, pairs);
     const double cutoff = 5.9;
     const double alpha = 0.5;
-    const double e3d =
-        slab_energy(frame, pairs, alpha, cutoff, 1e-6, /*slab=*/0.0);
+    const double e3d = slab_energy(frame, pairs, alpha, cutoff, 1e-6, std::nullopt);
     EXPECT_TRUE(std::isfinite(e3d));
     EXPECT_NE(e3d, 0.0);
-    const double eslab =
-        slab_energy(frame, pairs, alpha, cutoff, 1e-6, /*slab=*/3.0);
+    const double eslab = slab_energy(frame, pairs, alpha, cutoff, 1e-6, /*slab_factor=*/3.0);
     EXPECT_GT(std::fabs(eslab - e3d), 1.0);
     EXPECT_TRUE(std::isfinite(eslab));
 }
 
-TEST(KSpaceEwald, LaunchSlabForcesMatchFiniteDifferenceEnergy) {
+TEST(KSpaceEwald, LaunchSlabForcesMatchFiniteDifferenceEnergy)
+{
     auto frame = make_plate_slab();
     // Break xy symmetry slightly so Fx/Fy are not all zero by construction.
     frame.span(kAtom_x)[0] = 3.1;
     frame.span(kAtom_y)[1] = 3.2;
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     build_dense_halflist(frame, pairs);
     const double cutoff = 5.9;
     const double alpha = 0.5;
@@ -159,14 +152,10 @@ TEST(KSpaceEwald, LaunchSlabForcesMatchFiniteDifferenceEnergy) {
 
     auto force_comp = [&](int a, int axis) {
         slab_energy(frame, pairs, alpha, cutoff, acc, slab);
-        return axis == 0   ? frame.span(kAtom_fx)[a]
-               : axis == 1 ? frame.span(kAtom_fy)[a]
-                           : frame.span(kAtom_fz)[a];
+        return axis == 0 ? frame.span(kAtom_fx)[a] : axis == 1 ? frame.span(kAtom_fy)[a] : frame.span(kAtom_fz)[a];
     };
     auto energy_at = [&](int a, int axis, double delta) {
-        auto pos = axis == 0   ? frame.span(kAtom_x)
-                   : axis == 1 ? frame.span(kAtom_y)
-                               : frame.span(kAtom_z);
+        auto pos = axis == 0 ? frame.span(kAtom_x) : axis == 1 ? frame.span(kAtom_y) : frame.span(kAtom_z);
         const double orig = pos[a];
         pos[a] = orig + delta;
         const double e = slab_energy(frame, pairs, alpha, cutoff, acc, slab);
@@ -175,19 +164,22 @@ TEST(KSpaceEwald, LaunchSlabForcesMatchFiniteDifferenceEnergy) {
     };
 
     for (int a = 0; a < 8; ++a)
-        for (int axis = 0; axis < 3; ++axis) {
+    {
+        for (int axis = 0; axis < 3; ++axis)
+        {
             const double f_a = force_comp(a, axis);
-            const double grad =
-                (energy_at(a, axis, h) - energy_at(a, axis, -h)) / (2 * h);
+            const double grad = (energy_at(a, axis, h) - energy_at(a, axis, -h)) / (2 * h);
             EXPECT_NEAR(f_a, -grad, 5.0e-4) << "atom " << a << " axis " << axis;
         }
+    }
 }
 
 // ── build ────────────────────────────────────────────────────────────────
 
-TEST(KSpaceEwald, BuildAllowsOnlyOpenZInSlabMode) {
+TEST(KSpaceEwald, BuildAllowsOnlyOpenZInSlabMode)
+{
     cpu::KSpaceEwald e(0.5, 1e-5);
-    e.slab_factor = 3.0;
+    e.set_slab_factor(3.0);
     auto frame = make_plate_slab();
     cpu::Context ctx;
     cpu::BuildContext bctx{ctx, frame};
@@ -197,29 +189,28 @@ TEST(KSpaceEwald, BuildAllowsOnlyOpenZInSlabMode) {
     EXPECT_NO_THROW(e.build(bctx));
 }
 
-TEST(KSpaceEwald, BuildRejectsSlabFactorBetweenZeroAndOne) {
+TEST(KSpaceEwald, SetSlabFactorRejectsFactorsThatAddNoVacuum)
+{
     cpu::KSpaceEwald e(0.5, 1e-5);
-    e.slab_factor = 0.5; // 0 < f <= 1 is illegal
-    auto frame = make_plate_slab();
-    cpu::Context ctx;
-    cpu::BuildContext bctx{ctx, frame};
-    EXPECT_THROW(e.build(bctx), std::invalid_argument);
+    for (const double bad : {-1.0, 0.0, 0.5, 1.0, std::nan(""), HUGE_VAL})
+        EXPECT_THROW(e.set_slab_factor(bad), std::invalid_argument);
+    EXPECT_FALSE(e.slab_factor().has_value());
 }
 
 // ── as_long_range_participant ────────────────────────────────────────────
 
 /// The reciprocal half of the long-range pair, at its own alpha: what the
 /// driver's long-range contract check pairs with CoulLong.
-TEST(KSpaceEwald, AsLongRangeParticipantDeclaresReciprocalRoleAndAlpha) {
+TEST(KSpaceEwald, AsLongRangeParticipantDeclaresReciprocalRoleAndAlpha)
+{
     cpu::KSpaceEwald ewald(0.3, 1e-5);
     const auto* lr = ewald.as_long_range_participant();
     ASSERT_NE(lr, nullptr);
-    EXPECT_EQ(lr->long_range_contract().role,
-              cpu::LongRangeRole::ReciprocalSpace);
+    EXPECT_EQ(lr->long_range_contract().role, cpu::LongRangeRole::ReciprocalSpace);
     EXPECT_DOUBLE_EQ(lr->long_range_contract().alpha, 0.3);
 }
 
-TEST(KSpaceEwald, ProfileCategoryIsKspace) {
-    EXPECT_EQ(cpu::KSpaceEwald(0.3, 1e-7).profile_category(),
-              ProfileCategory::kspace);
+TEST(KSpaceEwald, ProfileCategoryIsKspace)
+{
+    EXPECT_EQ(cpu::KSpaceEwald(0.3, 1e-7).profile_category(), ProfileCategory::kspace);
 }

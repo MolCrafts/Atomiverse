@@ -8,8 +8,7 @@ import pytest
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
-from atomiverse import CapacitanceChargeFluctuation
-from atomiverse.md import MD, FixEfield
+from atomiverse.md import MD, CapacitanceChargeFluctuation, FixEfield
 from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.pair import LJCut
@@ -30,7 +29,7 @@ def test_set_observer_rejects_duplicate_and_wrong_device():
     sim = MD(units="metal").set_observer(obs)
     with pytest.raises(ValueError, match="already registered"):
         sim.set_observer(obs)
-    sim.device = "cuda"
+    sim._device = "cuda"
     with pytest.raises(ValueError, match="device"):
         sim.set_observer(obs)
 
@@ -59,9 +58,7 @@ def test_set_observer_keeps_temporary_alive_without_integral():
 
 def test_reset_clears_history_and_preserves_registration():
     frame = cell([1, 2], [0.5, -0.5])
-    obs = CapacitanceChargeFluctuation(
-        electrode_types=[2, 1], temperature_K=300, delta_psi_V=2
-    )
+    obs = CapacitanceChargeFluctuation(electrode_types=[2, 1], temperature_K=300, delta_psi_V=2)
     sim = MD(units="metal").set_observer(obs)
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))

@@ -10,8 +10,9 @@
 
 using ATV::cpu::gpw::KsBuildStage;
 
-TEST(KsBuildStage, DefaultBindingsTargetKsBuildPhase) {
-    auto nop = []() {};
+TEST(KsBuildStage, DefaultBindingsTargetKsBuildPhase)
+{
+    auto nop = [] {};
     KsBuildStage stage(nop);
     const auto bindings = stage.default_bindings();
     ASSERT_EQ(bindings.size(), 1u);
@@ -19,8 +20,9 @@ TEST(KsBuildStage, DefaultBindingsTargetKsBuildPhase) {
     EXPECT_EQ(bindings[0].phase, ATV::slot_of(ATV::gpw::Phase::ks_build));
 }
 
-TEST(KsBuildStage, NameIsGpwKsBuildStage) {
-    auto nop = []() {};
+TEST(KsBuildStage, NameIsGpwKsBuildStage)
+{
+    auto nop = [] {};
     KsBuildStage stage(nop);
     EXPECT_EQ(stage.name(), "gpw_ks_build_stage");
 }

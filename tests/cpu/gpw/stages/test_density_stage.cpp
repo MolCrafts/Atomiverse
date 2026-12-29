@@ -12,9 +12,10 @@
 
 using ATV::cpu::gpw::DensityStage;
 
-TEST(DensityStage, DefaultBindingsTargetDensityPhase) {
+TEST(DensityStage, DefaultBindingsTargetDensityPhase)
+{
     bool skip = false;
-    auto nop = []() {};
+    auto nop = [] {};
     DensityStage stage(nop, skip);
     const auto bindings = stage.default_bindings();
     ASSERT_EQ(bindings.size(), 1u);
@@ -22,14 +23,16 @@ TEST(DensityStage, DefaultBindingsTargetDensityPhase) {
     EXPECT_EQ(bindings[0].phase, ATV::slot_of(ATV::gpw::Phase::density));
 }
 
-TEST(DensityStage, NameIsGpwDensityStage) {
+TEST(DensityStage, NameIsGpwDensityStage)
+{
     bool skip = false;
-    auto nop = []() {};
+    auto nop = [] {};
     DensityStage stage(nop, skip);
     EXPECT_EQ(stage.name(), "gpw_density_stage");
 }
 
-TEST(DensityStage, LaunchPreservesAcceptedDensityWhenGateHolds) {
+TEST(DensityStage, LaunchPreservesAcceptedDensityWhenGateHolds)
+{
     bool skip = false;
     int updates = 0;
     DensityStage stage([&] { ++updates; }, skip);
@@ -38,7 +41,7 @@ TEST(DensityStage, LaunchPreservesAcceptedDensityWhenGateHolds) {
     const int phase = ATV::slot_of(ATV::gpw::Phase::density);
     stage.launch({context, frame, phase, 0});
     ASSERT_EQ(updates, 1);
-    skip = true;
+    skip = true; // NOLINT(clang-analyzer-deadcode.DeadStores): the stage reads it through a reference
     stage.launch({context, frame, phase, 1});
     EXPECT_EQ(updates, 1);
 }

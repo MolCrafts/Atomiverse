@@ -6,24 +6,29 @@
 
 using namespace ATV;
 
-TEST(ElectrodeChargeObserver, BuildRejectsMissingOwnedAtomTypes) {
+TEST(ElectrodeChargeObserver, BuildRejectsMissingOwnedAtomTypes)
+{
     ATV::cuda::Frame frame;
     frame.n_local_ = frame.n_atoms_ = 1;
     ATV::cuda::Context ctx;
     ATV::cuda::ElectrodeChargeObserver obs({1});
-    try {
+    try
+    {
         obs.build({ctx, frame});
         FAIL() << "Accepted owned atoms without types";
-    } catch (const std::invalid_argument& error) {
-        EXPECT_NE(std::string(error.what()).find(atom_field_how_to("type")),
-                  std::string::npos);
+    }
+    catch (const std::invalid_argument& error)
+    {
+        EXPECT_NE(std::string(error.what()).find(atom_field_how_to("type")), std::string::npos);
     }
 }
 
-TEST(ElectrodeChargeObserver, LaunchMatchesOwnedCpuTotalsAfterChargeChange) {
+TEST(ElectrodeChargeObserver, LaunchMatchesOwnedCpuTotalsAfterChargeChange)
+{
     cpu::Frame host(514);
     host.box = cpu::Box::cubic(20);
-    for (int i = 0; i < 514; ++i) {
+    for (int i = 0; i < 514; ++i)
+    {
         host.span(kAtom_type)[i] = 1 + i % 4;
         host.span(kAtom_charge)[i] = 0.25;
         host.span(kAtom_mass)[i] = 1;
@@ -43,7 +48,8 @@ TEST(ElectrodeChargeObserver, LaunchMatchesOwnedCpuTotalsAfterChargeChange) {
     thrust::device_vector<long long> clock(1);
     ctx.device_step = clock.data().get();
     obs.build({ctx, frame});
-    for (int step = 0; step < 2; ++step) {
+    for (int step = 0; step < 2; ++step)
+    {
         cpu_obs.prepare(1, step != 0);
         obs.prepare(1, step != 0);
         clock[0] = step;

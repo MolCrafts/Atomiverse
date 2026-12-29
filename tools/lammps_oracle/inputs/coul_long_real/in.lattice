@@ -1,9 +1,0 @@
-units lj
-atom_style charge
-atom_modify map array
-region world block 0 {box} 0 {box} 0 {box} units box
-create_box 2 world
-mass * 1
-neighbor 0.3 bin
-neigh_modify every 1 delay 0 check yes
-timestep 0.001

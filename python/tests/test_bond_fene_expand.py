@@ -39,9 +39,7 @@ def test_run_uses_signed_shift(driver, device):
 
 @pytest.mark.parametrize("device", DEVICES)
 def test_evaluate_selects_per_type_coefficients(device):
-    frame = _frame(
-        [(0, 0, 0), (1, 0, 0), (2.25, 0, 0)], [0] * 3, None, bonds=[(0, 1), (1, 2)]
-    )
+    frame = _frame([(0, 0, 0), (1, 0, 0), (2.25, 0, 0)], [0] * 3, None, bonds=[(0, 1), (1, 2)])
     frame["bonds"].insert("type_id", np.array([0, 1], dtype=np.uint64))
     sim = Evaluate(device=device, units="lj")
     sim.set_evaluator(FeneExpand([30, 12], [1.5, 2], [1, 0], [1, 1], [0, 0.25]))

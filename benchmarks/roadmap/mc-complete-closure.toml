@@ -1,7 +1,0 @@
-chapter = "sampling.md"
-label = "Uniform complete ConRot and parallel rotation closure"
-scope = "Regular isolated roots on fixed bonded paths with periodic image screening and reverse counting."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Cartesian elimination, directed fluxes and public MC replays in regressions/mc/metropolis/complete_closure."

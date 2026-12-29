@@ -9,17 +9,20 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.mark.parametrize("method,kwargs,default", [
-    ("RKS", {"basis": "STO-3G", "xc": "PBE"}, "MatchPySCF"),
-    ("ROKS", {"basis": "STO-3G", "n_alpha": 1, "n_beta": 0}, "MatchPySCF"),
-    ("UKS", {"basis": "STO-3G", "n_alpha": 1, "n_beta": 0}, "SG0"),
-])
-def test_ks_grid_policy(method, kwargs, default):
+@pytest.mark.parametrize(
+    "method,kwargs",
+    [
+        ("RKS", {"basis": "STO-3G", "xc": "PBE"}),
+        ("ROKS", {"basis": "STO-3G", "n_alpha": 1, "n_beta": 0}),
+        ("UKS", {"basis": "STO-3G", "n_alpha": 1, "n_beta": 0}),
+    ],
+)
+def test_ks_grid_policy(method, kwargs):
     solver = getattr(_cpp, method)(**kwargs)
-    assert solver.grid == default
-    for policy in ["MatchPySCF", "SG0", "SG1"]:
-        solver.grid = policy
+    assert solver.grid == "Fine"
+    for policy in ["Fine", "SG0", "SG1"]:
+        solver.set_grid(policy)
         assert solver.grid == policy
-    with pytest.raises(ValueError, match="SG0, SG1 or MatchPySCF"):
-        solver.grid = "unknown"
+    with pytest.raises(ValueError, match="SG0, SG1 or Fine"):
+        solver.set_grid("unknown")
     assert solver.grid == "SG1"

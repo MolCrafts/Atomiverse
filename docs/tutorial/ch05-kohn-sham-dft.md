@@ -149,12 +149,9 @@ Use helium before a molecular scan: one alpha and one beta electron make
 the electron count transparent. At fixed basis refine the radial and angular
 grid, then tighten SCF. Only afterward compare functionals or enlarge the basis.
 
-The retained local C++ fragment mixes undeclared solver objects and repeated
-UKS declarations. It is historical interface material, **not a runnable
-program**. The runnable `examples/cpp/02_open_shell.cpp` solves the hydrogen
-atom with the concrete UHF and UKS (LSDA) methods. Start from that complete
-example rather than trying to infer missing declarations from the fragment. No numerical result was rerun for
-this prose revision.
+The runnable `examples/cpp/02_open_shell.cpp` solves the hydrogen
+atom with the UHF and UKS (LSDA) methods. Start from that complete
+example.
 
 ## Live Atomic and H₂ Numbers
 
@@ -197,7 +194,7 @@ encoding:
     - {field: E, type: quantitative, format: ".6f"}
 ```
 
-In this retained small-basis comparison, LSDA lies slightly below UHF near
+In this small-basis comparison, LSDA lies slightly below UHF near
 equilibrium. The difference reflects a change of functional and density,
 not an independently measured exact correlation energy. At large separation,
 the approximate local functional does not recover the same separated-atom
@@ -209,12 +206,6 @@ The move from RHF to UHF changed the spin structure of the SCF problem but kept
 the Hartree-Fock mean field. The move from UHF to UKS changes something deeper:
 it keeps the same spin-resolved SCF skeleton, but it replaces explicit
 Hartree-Fock exchange with an exchange-correlation functional of the density.
-
-The retained results concern closed-shell helium, open-shell hydrogen and
-lithium, and an H₂ dissociation comparison. They illustrate how spin-resolved
-KS changes the energy model while retaining a coupled SCF structure.
-The local code fragment does not constitute a complete runnable reproduction;
-the practice plan explains how to find the complete upstream helium example.
 
 ## Numerical quadrature
 
@@ -241,25 +232,81 @@ $\varepsilon_{\mathrm{xc}}$ and its derivatives, accumulates the scalar
 $E_{\mathrm{xc}}$, and assembles the matrices
 $V_{\mathrm{xc}}^\alpha$ and $V_{\mathrm{xc}}^\beta$.
 
+## Molecular XDM dispersion
+
+The exchange-hole dipole moment (XDM) model estimates dispersion from the
+occupied orbitals. For isolated neutral closed-shell molecules containing
+only H and O, evaluate the two-body Becke–Johnson correction after a
+converged STO-3G calculation. The example uses PBE and illustrative damping
+parameters $a_1$ (dimensionless) and $a_2$ (Å). The read-only properties
+`basis`, `a1` and `a2` report the RKS basis and damping parameters in the same units.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.0, 0.0, 0.0]))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-12)
+ks.calc_energy(frame)
+xdm = atv.scf.XDM(ks, a1=0.754, a2=1.102)
+print(xdm.basis, xdm.a1, xdm.a2)
+correction = xdm.calc_energy(frame)
+print(correction, xdm.atoms[0].volume, xdm.pair(0, 1).c6)
+```
+
+The return value is the dispersion correction alone in Hartree. The Frame
+retains its SCF energy. XDM keeps the RKS object alive and reads its latest
+result. Keep the geometry and atom order fixed between the SCF and XDM calls.
+
+To supply the reference at evaluation time, construct
+`xdm = atv.scf.XDM("STO-3G", 0.754, 1.102)` and call `xdm.calc_energy(frame, ks)`.
+For a saved determinant, use `xdm.calc_energy(frame, occupied, energies)` with
+one column per doubly occupied spatial orbital and its energy in Hartree.
+Use the raw STO-3G contractions in Frame order, with O rows 1s, 2s, 2px,
+2py, 2pz and one H 1s row. Each column must be normalized and orthogonal
+to the others in the AO overlap metric.
+
+The atomic snapshots give squared moments (`m1`, `m2`, `m3` in Bohr², Bohr⁴,
+Bohr⁶), volume and polarizability (`alpha`) in Bohr³ and population in
+electrons. Pair indices start at zero. Each pair reports `c6`, `c8`, `c10`
+in Ha Bohrⁿ and the damping `radius` in Bohr. Only distinct pairs contribute
+to the energy. The correction excludes density response and supplies no
+relaxed forces.
+
+Hirshfeld partitioning uses natural cubic interpolation of $r^2 \rho^0$
+on a compact radial mesh. The H and O shell populations come from the
+[numerical neutral-atom observations](https://github.com/aoterodelaroza/postg/blob/1c227da0fa5490e44e3b2a5b0c9156d5aaf22cc5/atomicdata.f90)
+of Otero de la Roza and collaborators (source distributed under GPL-3.0-or-later).
+The [PBE free volumes](https://github.com/aoterodelaroza/postg/blob/1c227da0fa5490e44e3b2a5b0c9156d5aaf22cc5/param.f90#L267-L269)
+scale the CRC Handbook (88th ed.) polarizabilities independently of that mesh.
+See Becke and Roussel, *Phys. Rev. A* **39**, 3761 (1989), and Becke and
+Johnson, *J. Chem. Phys.* **127**, 154108 (2007).
+
 ## Example configuration
 
-In the scan, the
-basic call looks like this:
+The basic call looks like this:
 
 ```cpp
-auto ints = /* use RHF{basis}.run(frame) */;
-cpu::scf::UKS uks{cpu::scf::BasisSet::STO3G, n_alpha, n_beta, XCType::LSDA};
-config.n_radial = 50;
-config.n_angular = 110;
-config.max_iter = max_iter;
-cpu::scf::UKS uks{cpu::scf::BasisSet::STO3G, n_alpha, n_beta, cpu::scf::XCType::LSDA};
-solver.build(ints);
-const auto& uks = solver.run(ints);
+cpu::scf::UKS uks{cpu::scf::BasisSet::STO3G, n_alpha, n_beta,
+                  cpu::xc::XCType::LSDA};
+uks.set_max_iter(max_iter);
+uks.calc_energy(frame);
+const double energy = frame.meta.get(kEnergy);
 ```
 
 > **Element coverage:** like the other Gaussian-basis tutorials, STO-3G here
-> supports elements **H through O (Z = 1–8)**; heavier atoms throw at
-> the method constructor path by design rather than returning a wrong number.
+> supports elements **H through O (Z = 1–8)**; heavier atoms throw in
+> `calc_energy` rather than returning a wrong number.
 
 The spin counts play the same role they did in UHF. The new ingredient is the
 choice of exchange-correlation functional and the numerical grid used to

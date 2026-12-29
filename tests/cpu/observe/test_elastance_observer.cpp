@@ -6,14 +6,17 @@
 
 using namespace ATV;
 
-TEST(ElastanceObserver, ConstructorRejectsNullSolver) {
+TEST(ElastanceObserver, ConstructorRejectsNullSolver)
+{
     EXPECT_THROW(cpu::ElastanceObserver(nullptr), std::invalid_argument);
 }
 
-TEST(ElastanceObserver, LaunchTracksCoupledSpectrumAndIntegralCapacitance) {
+TEST(ElastanceObserver, LaunchTracksCoupledSpectrumAndIntegralCapacitance)
+{
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(40);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_type)[i] = i + 1;
         f.span(kAtom_z)[i] = 18 + 4 * i;
@@ -21,7 +24,8 @@ TEST(ElastanceObserver, LaunchTracksCoupledSpectrumAndIntegralCapacitance) {
     cpu::Context ctx;
     ctx.units = units::from_style(units::Style::metal);
     cpu::md::ConstPotBO bo(1);
-    bo.add_electrode(1, 0).add_electrode(2, 1, 1.5);
+    bo.add_electrode(1, 0);
+    bo.add_electrode(2, 1, 1.5);
     cpu::ElastanceObserver obs(&bo);
     bo.build({ctx, f});
     obs.build({ctx, f});
@@ -29,7 +33,7 @@ TEST(ElastanceObserver, LaunchTracksCoupledSpectrumAndIntegralCapacitance) {
     obs.launch({ctx, f, 0, 0});
     EXPECT_NEAR(obs.last_condition(), 1.944092713109559, 1e-12);
     EXPECT_NEAR(obs.last_capacitance(), 0.04646120690863767, 1e-13);
-    bo.rebuild_matrix_every_step = true;
+    bo.set_rebuild_matrix_every_step(true);
     f.span(kAtom_z)[1] = 21;
     bo.launch({ctx, f, 0, 1});
     obs.launch({ctx, f, 0, 1});
@@ -37,17 +41,20 @@ TEST(ElastanceObserver, LaunchTracksCoupledSpectrumAndIntegralCapacitance) {
     EXPECT_GT(obs.last_capacitance(), 0.04646120690863767);
 }
 
-TEST(ElastanceObserver, LaunchRestrictsIndefiniteSlabToNeutralMode) {
+TEST(ElastanceObserver, LaunchRestrictsIndefiniteSlabToNeutralMode)
+{
     cpu::Frame f(2);
     f.box = cpu::Box::orthorhombic(6, 7, 40);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_type)[i] = i + 1;
         f.span(kAtom_z)[i] = 10 * i;
     }
     cpu::Context ctx;
     cpu::md::ConstPotBO bo(1, .5, 10, 1e-16);
-    bo.add_electrode(1, 0).add_electrode(2, 1, 1.5);
+    bo.add_electrode(1, 0);
+    bo.add_electrode(2, 1, 1.5);
     cpu::ElastanceObserver obs(&bo);
     bo.build({ctx, f});
     obs.build({ctx, f});

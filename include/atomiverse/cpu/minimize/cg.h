@@ -1,28 +1,20 @@
 /// @file cpu/minimize/cg.h
 /// @brief CG — Nonlinear conjugate-gradient Optimizer component.
 ///
-/// Pluggable alternative to `cpu::minimizer::LBFGS` inside
-/// `cpu::minimizer::Minimize`. Same outer contract: binds
-/// `search_direction` (computes the step) and `convergence_check`
-/// (publishes force / displacement / energy metrics onto `ConvergenceMetrics`,
-/// where a `Criterion` — by default `cpu::ForceConverged` — judges them).
-/// The component measures; it never declares convergence.
+/// Alternative to `cpu::minimizer::LBFGS` inside `cpu::minimizer::Minimize`. Binds
+/// `search_direction` (computes the step) and `convergence_check` (publishes force / displacement /
+/// energy metrics onto `ConvergenceMetrics`). A `Criterion`, by default `cpu::ForceConverged`, judges
+/// them.
 ///
 /// Start along -g. Subsequent directions use d = -g + β d_prev with
 /// β from ATV::minimizer::CGFormula. Restart along -g after a zero
 /// previous gradient or whenever the proposed direction fails g·d < 0.
 ///
-/// Convergence is not this class's business: `CG` and `LBFGS` publish the
-/// identical `ConvergenceMetrics`, and one `Criterion` (`cpu::ForceConverged`)
-/// judges both. That is what makes the optimizer hot-swap test
-/// (`tests/cpu/minimize/test_minimize_swap_optimizer.cpp`) meaningful — the two
-/// classes are judged by the same criterion component, not by two copies of the
-/// same five tolerances.
-///
 /// References:
 ///   Polak & Ribière, ESAIM Math. Modelling Numer. Anal. 3, 35 (1969)
 ///   Nocedal & Wright, Numerical Optimization, Ch. 5
 #pragma once
+#include "atomiverse/cpu/minimize/internal/search_axes.h"
 
 #include <cstdint>
 #include <optional>
@@ -37,12 +29,12 @@
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/minimize/line_search.h"
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV::cpu::minimizer
+{
 
 /// @brief Nonlinear conjugate-gradient Optimizer.
-class CG : public cpu::Optimizer {
+class CG : public cpu::Optimizer
+{
   public:
     /// @brief Construct CG optimizer.
     ///
@@ -50,31 +42,29 @@ class CG : public cpu::Optimizer {
     /// `cpu::ForceConverged` criterion (`opt.add_criterion(...)`).
     /// @param alpha0    Step size [Å²/eV] (default 0.01).
     /// @param formula Direction recurrence (default Polak–Ribière+).
-    explicit CG(double alpha0 = 0.01,
-                ATV::minimizer::CGFormula formula =
-                    ATV::minimizer::CGFormula::PolakRibierePlus);
+    explicit CG(double alpha0 = 0.01, ATV::minimizer::CGFormula formula = ATV::minimizer::CGFormula::PolakRibierePlus);
 
     /// @brief Select the line-search policy used at the `line_search` phase.
     ///
     /// `StrongWolfe` (default) enforces N&W 3.7a+3.7b along the CG direction;
     /// a small `c2` (0.1) keeps the conjugate direction a descent direction
     /// (N&W §5.2). `Armijo` enforces only sufficient decrease; `Fixed`
-    /// reproduces the legacy `x += alpha0 * d` step. Must be called before
+    /// takes the step `x += alpha0 * d`. Must be called before
     /// `opt.build()`.
     /// @param mode      Fixed / Armijo / StrongWolfe (default StrongWolfe).
     /// @param c1        Sufficient-decrease constant (default 1e-4).
     /// @param c2        Wolfe curvature constant (default 0.1 for CG).
     /// @param max_step  Max trial displacement [Å]; caps alpha (default 0.2).
     /// @param min_alpha Alpha floor (default 1e-8).
-    /// @return Reference to self for chaining.
-    CG& line_search(LineSearchMode mode = LineSearchMode::StrongWolfe,
-                    double c1 = 1e-4, double c2 = 0.1, double max_step = 0.2,
-                    double min_alpha = 1e-8);
+    /// @throws std::invalid_argument when a value is out of range.
+    void set_line_search(LineSearchMode mode = LineSearchMode::StrongWolfe, double c1 = 1e-4, double c2 = 0.1,
+                         double max_step = 0.2, double min_alpha = 1e-8);
 
-    std::string name() const override { return "cg"; }
+    [[nodiscard]] std::string name() const override { return "cg"; }
     /* role via Optimizer base */
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::line_search, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
@@ -83,22 +73,19 @@ class CG : public cpu::Optimizer {
     void build(const cpu::BuildContext& ctx) override;
     void launch(const cpu::LaunchContext& ctx) override;
 
-    double max_force() const { return max_force_; }
-    const std::vector<ATV::minimizer::OptRecord>& trace() const {
-        return trace_;
-    }
+    [[nodiscard]] double max_force() const { return max_force_; }
+    [[nodiscard]] const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
-    std::optional<int> mobile_;
+    internal::SearchAxes mask_;
     internal::FixedReactions reactions_;
     double alpha0_;
     ATV::minimizer::CGFormula formula_;
 
     /// @brief `d = -g` over `[0, dim)`; returns the local partial `gᵀg`.
-    static double steepest_descent_(const std::vector<double>& g,
-                                    std::vector<double>& d, int dim);
+    static double steepest_descent_(const std::vector<double>& g, std::vector<double>& d, int dim);
 
-    // Line search. Default StrongWolfe (c2=0.1 for CG); `line_search()` overrides.
+    // Line search. Default StrongWolfe (c2=0.1 for CG); `set_line_search()` overrides.
     LineSearchMode ls_mode_ = LineSearchMode::StrongWolfe;
     double ls_c1_ = 1e-4;        // Sufficient-decrease constant.
     double ls_c2_ = 0.1;         // Wolfe curvature constant (small for CG).
@@ -131,8 +118,9 @@ class CG : public cpu::Optimizer {
     std::uint64_t last_generation_ = ~std::uint64_t{0};
 
     std::vector<ATV::minimizer::OptRecord> trace_;
+
+    /// @brief Choose the step length along the stored direction and move.
+    void line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& rows);
 };
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

@@ -6,16 +6,12 @@
 ///        tile engine. `Repulsion` selects the LJ form (`tile::typed_lj`).
 ///
 /// A pair whose nearest bond-graph shell (1, 2, 3) has weights ≠ (1, 1)
-/// (or any weights when the ordinary LJ interaction is switched)
-/// leaves the tiles and is evaluated here, with minimum image, as LAMMPS
-/// `PairLJCutCoulLong::compute` / `PairLJClass2CoulLong::compute` do with a
-/// kspace partner (`src/KSPACE/pair_lj_cut_coul_long.cpp`,
-/// `src/CLASS2/pair_lj_class2_coul_long.cpp`, checkout `e8c4c278a8`):
-/// factor_lj · LJ inside the pair's LJ cutoff and, inside the Coulomb cutoff
-/// only, qq (factor_coul − erf(αr))/r — the unscaled erfc part minus the
-/// (1 − factor_coul) plain share the reciprocal sum added. A bonded pair
-/// beyond every cutoff contributes nothing, as on the CPU, whose neighbor
-/// list never offers it.
+/// (or any weights when the ordinary LJ interaction is switched) leaves the
+/// tiles and is evaluated here, with minimum image: factor_lj · LJ inside the
+/// pair's LJ cutoff and, inside the Coulomb cutoff only, qq (factor_coul −
+/// erf(αr))/r — the unscaled erfc part minus the (1 − factor_coul) plain share
+/// the reciprocal sum added. A bonded pair beyond every cutoff contributes
+/// nothing, as on the CPU, whose neighbor list never offers it.
 #pragma once
 
 #include "atomiverse/core/frame_schema.h"
@@ -40,71 +36,82 @@
 #include <type_traits>
 #include <vector>
 
-namespace ATV::cuda::internal {
-namespace {
+namespace ATV::cuda::internal
+{
+// NOLINTNEXTLINE(misc-anonymous-namespace-in-header): every file that includes it compiles its own kernels.
+namespace
+{
 
-struct ScreenedException {
+struct ScreenedException
+{
     int i, j, ab; // atom rows and table index of (type_i, type_j)
     force_t lj_scale, coul_scale;
 };
 
 template <bool Energy, bool Virial, class Repulsion, class Coeff>
-__global__ void
-screened_exceptions(const ScreenedException* pairs, int count, const pos_t* x,
-                    const pos_t* y, const pos_t* z, const force_t* q,
-                    const Coeff* table, Box box_arg, force_t alpha,
-                    force_t qqrd2e, force_t coul_cut2, fixed_t* fx, fixed_t* fy,
-                    fixed_t* fz, ForceFault* fault, acc_t* partial,
-                    int partial_stride, int partial_offset) {
+__global__ void screened_exceptions(const ScreenedException* pairs, int count, const pos_t* x, const pos_t* y,
+                                    const pos_t* z, const force_t* q, const Coeff* table, Box box_arg, force_t alpha,
+                                    force_t qqrd2e, force_t coul_cut2, fixed_t* fx, fixed_t* fy, fixed_t* fz,
+                                    ForceFault* fault, acc_t* partial, int partial_stride, int partial_offset)
+{
     const BoxGeometry<force_t> box = box_arg.current().as<force_t>();
     const int p = blockIdx.x * blockDim.x + threadIdx.x;
-    acc_t e = 0, v[6] = {};
+    acc_t e = 0;
+    acc_t v[6] = {};
     DeferredForceAdds<6> adds;
-    if (p < count) {
+    if (p < count)
+    {
         const ScreenedException t = pairs[p];
-        const int i = t.i, j = t.j;
-        force_t dx = x[j] - x[i], dy = y[j] - y[i], dz = z[j] - z[i];
+        const int i = t.i;
+        const int j = t.j;
+        force_t dx = x[j] - x[i];
+        force_t dy = y[j] - y[i];
+        force_t dz = z[j] - z[i];
         box.min_image(dx, dy, dz);
         const force_t r2 = dx * dx + dy * dy + dz * dz;
-        if (r2 > 0) {
-            force_t fr = 0, en = 0;
-            if constexpr (requires {
-                              Repulsion::screened(r2, alpha, t.lj_scale,
-                                                  table[t.ab]);
-                          }) {
+        if (r2 > 0)
+        {
+            force_t fr = 0;
+            force_t en = 0;
+            if constexpr (requires { Repulsion::screened(r2, alpha, t.lj_scale, table[t.ab]); })
+            {
                 // Even scale zero must subtract the bare attraction supplied
                 // by the dispersion mesh. No electrostatic term in this style.
-                if (r2 < coul_cut2) {
-                    const auto lj =
-                        Repulsion::screened(r2, alpha, t.lj_scale, table[t.ab]);
+                if (r2 < coul_cut2)
+                {
+                    const auto lj = Repulsion::screened(r2, alpha, t.lj_scale, table[t.ab]);
                     fr = lj.fpair;
                     en = lj.energy;
                 }
-            } else {
-                if (t.lj_scale != 0) {
-                    const tile::Contribution lj =
-                        tile::typed_lj<Repulsion>(table + t.ab, r2, t.lj_scale);
+            }
+            else
+            {
+                if (t.lj_scale != 0)
+                {
+                    const tile::Contribution lj = tile::typed_lj<Repulsion>(table + t.ab, r2, t.lj_scale);
                     fr = lj.fpair;
                     en = lj.energy;
                 }
-                if (r2 < coul_cut2) {
-                    if (t.coul_scale == 1) {
+                if (r2 < coul_cut2)
+                {
+                    if (t.coul_scale == 1)
+                    {
                         // Match the ordinary tile even when erf(alpha*r) rounds to one.
-                        const potentials::CoulKernel coul{qqrd2e, alpha,
-                                                          coul_cut2};
+                        const potentials::CoulKernel coul{qqrd2e, alpha, coul_cut2};
                         const auto c = coul.raw(r2, q[i], q[j]);
                         fr += c.fpair;
                         en += c.energy;
-                    } else {
-                        const force_t inv2 = 1 / r2, inv = 1 / sqrt(r2),
-                                      ar = alpha / inv;
+                    }
+                    else
+                    {
+                        const force_t inv2 = 1 / r2;
+                        const force_t inv = 1 / sqrt(r2);
+                        const force_t ar = alpha / inv;
                         const force_t qq = qqrd2e * q[i] * q[j] * inv;
                         const force_t screened = t.coul_scale - erf(ar);
-                        fr += qq
-                              * (screened
-                                 + force_t(potentials::CoulKernel::kEwaldF) * ar
-                                       * exp(-ar * ar))
-                              * inv2;
+                        fr += qq *
+                              (screened + static_cast<force_t>(potentials::CoulKernel::kEwaldF) * ar * exp(-ar * ar)) *
+                              inv2;
                         en += qq * screened;
                     }
                 }
@@ -117,41 +124,43 @@ screened_exceptions(const ScreenedException* pairs, int count, const pos_t* x,
             adds.add(4, fy, j, f[1], fault);
             adds.add(5, fz, j, f[2], fault);
             if constexpr (Energy)
-                e = acc_t(en);
-            if constexpr (Virial) {
-                v[0] = acc_t(fr * dx * dx);
-                v[1] = acc_t(fr * dy * dy);
-                v[2] = acc_t(fr * dz * dz);
-                v[3] = acc_t(fr * dx * dy);
-                v[4] = acc_t(fr * dx * dz);
-                v[5] = acc_t(fr * dy * dz);
+                e = static_cast<acc_t>(en);
+            if constexpr (Virial)
+            {
+                v[0] = static_cast<acc_t>(fr * dx * dx);
+                v[1] = static_cast<acc_t>(fr * dy * dy);
+                v[2] = static_cast<acc_t>(fr * dz * dz);
+                v[3] = static_cast<acc_t>(fr * dx * dy);
+                v[4] = static_cast<acc_t>(fr * dx * dz);
+                v[5] = static_cast<acc_t>(fr * dy * dz);
             }
         }
     }
     if constexpr (Energy || Virial)
-        internal::tally<Virial, kDefaultBlock>(e, v, partial, partial_stride,
-                                               partial_offset + blockIdx.x);
+        internal::tally<Virial, kDefaultBlock>(e, v, partial, partial_stride, partial_offset + blockIdx.x);
     adds.check(fault);
 }
 
 template <class T>
-void upload_rows(T*& device, const std::vector<T>& host) {
+void upload_rows(T*& device, const std::vector<T>& host)
+{
     if (host.empty())
         return;
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&device, host.size() * sizeof(T)));
-    ATV_CUDA_CHECK(cudaMemcpy(device, host.data(), host.size() * sizeof(T),
-                              cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(device, host.data(), host.size() * sizeof(T), cudaMemcpyHostToDevice));
 }
 
 /// @brief The exception pairs of one build and the neighbor-list exclusion
 ///        CSR (every exception partner of each row) that masks them out of
 ///        the tiles.
-class ScreenedExceptions {
+class ScreenedExceptions
+{
   public:
     ScreenedExceptions() = default;
     ScreenedExceptions(const ScreenedExceptions&) = delete;
     ScreenedExceptions& operator=(const ScreenedExceptions&) = delete;
-    ~ScreenedExceptions() {
+    ~ScreenedExceptions()
+    {
         cudaFree(offsets_);
         cudaFree(partners_);
         cudaFree(pairs_);
@@ -165,69 +174,79 @@ class ScreenedExceptions {
     /// @param coul Coulomb weight by graph distance; index 0 unused.
     /// @param who Style name for error messages.
     /// @param list_all Keep even unit-weight bonded pairs unswitched.
-    void build(const Frame& f, const std::vector<int>& types, int n_types,
-               const double (&lj)[4], const double (&coul)[4],
-               const std::string& who, bool list_all) {
+    void build(const Frame& f, const std::vector<int>& types, int n_types, const double (&lj)[4],
+               const double (&coul)[4], const std::string& who, bool list_all)
+    {
         const int n = f.n_atoms();
         bool any_special = list_all;
         for (int d = 1; d <= 3; ++d)
             any_special = any_special || lj[d] != 1.0 || coul[d] != 1.0;
         std::vector<std::vector<int>> graph(n);
-        if (any_special) {
+        if (any_special)
+        {
             const int nb = f.n_bonds();
-            std::vector<int> bi(nb), bj(nb);
-            if (nb) {
-                ATV_CUDA_CHECK(cudaMemcpy(bi.data(), f.bonds.atomi,
-                                          nb * sizeof(int),
-                                          cudaMemcpyDeviceToHost));
-                ATV_CUDA_CHECK(cudaMemcpy(bj.data(), f.bonds.atomj,
-                                          nb * sizeof(int),
-                                          cudaMemcpyDeviceToHost));
+            std::vector<int> bi(nb);
+            std::vector<int> bj(nb);
+            if (nb)
+            {
+                ATV_CUDA_CHECK(cudaMemcpy(bi.data(), f.bonds.atomi, nb * sizeof(int), cudaMemcpyDeviceToHost));
+                ATV_CUDA_CHECK(cudaMemcpy(bj.data(), f.bonds.atomj, nb * sizeof(int), cudaMemcpyDeviceToHost));
             }
-            for (int b = 0; b < nb; ++b) {
+            for (int b = 0; b < nb; ++b)
+            {
                 if (bi[b] < 0 || bj[b] < 0 || bi[b] >= n || bj[b] >= n)
-                    throw std::invalid_argument(who
-                                                + ": bond index outside Frame");
+                    throw std::invalid_argument(who + ": bond index outside Frame");
                 graph[bi[b]].push_back(bj[b]);
                 graph[bj[b]].push_back(bi[b]);
             }
         }
-        std::vector<int> offsets(n + 1), partners;
+        std::vector<int> offsets(n + 1);
+        std::vector<int> partners;
         std::vector<ScreenedException> pairs;
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             std::map<int, int> depth;
             depth[i] = 0;
             std::vector<int> queue{i};
-            for (std::size_t p = 0; p < queue.size(); ++p) {
-                const int u = queue[p], d = depth[u];
+            for (std::size_t p = 0; p < queue.size(); ++p)
+            {
+                const int u = queue[p];
+                const int d = depth[u];
                 if (d == 3)
                     continue;
                 for (int j : graph[u])
-                    if (!depth.count(j)) {
+                {
+                    if (!depth.contains(j))
+                    {
                         depth[j] = d + 1;
                         queue.push_back(j);
                     }
+                }
             }
             depth.erase(i);
-            for (auto [j, d] : depth) {
+            for (auto [j, d] : depth)
+            {
                 if (!list_all && lj[d] == 1.0 && coul[d] == 1.0)
                     continue; // an ordinary pair: stays in the tiles
                 partners.push_back(j);
                 if (i < j)
-                    pairs.push_back({i, j, types[i] * n_types + types[j],
-                                     force_t(lj[d]), force_t(coul[d])});
+                {
+                    pairs.push_back({i, j, types[i] * n_types + types[j], static_cast<force_t>(lj[d]),
+                                     static_cast<force_t>(coul[d])});
+                }
             }
-            offsets[i + 1] = int(partners.size());
+            offsets[i + 1] = static_cast<int>(partners.size());
         }
         upload_rows(offsets_, offsets);
         upload_rows(partners_, partners);
         upload_rows(pairs_, pairs);
-        count_ = int(pairs.size());
+        count_ = static_cast<int>(pairs.size());
         blocks_ = count_ > 0 ? grid_size(count_) : 0;
     }
 
     /// @brief Hand the exclusion CSR to the neighbor list rebuild.
-    void publish(const BuildContext& ctx) const {
+    void publish(const BuildContext& ctx) const
+    {
         ctx.runtime.md.excl_offsets = offsets_;
         ctx.runtime.md.excl_partners = partners_;
         ctx.runtime.md.s_excl = 0.0;
@@ -235,8 +254,10 @@ class ScreenedExceptions {
     }
 
     /// @brief Detach the exclusion CSR if this object published it.
-    void retract(const DestroyContext& ctx) const {
-        if (offsets_ && ctx.runtime.md.excl_offsets == offsets_) {
+    void retract(const DestroyContext& ctx) const
+    {
+        if (offsets_ && ctx.runtime.md.excl_offsets == offsets_)
+        {
             ctx.runtime.md.excl_offsets = nullptr;
             ctx.runtime.md.excl_partners = nullptr;
             ctx.runtime.md.s_excl = 1.0;
@@ -245,24 +266,21 @@ class ScreenedExceptions {
     }
 
     /// @brief Partial slots the pass writes after the tiles.
-    int blocks() const { return blocks_; }
+    [[nodiscard]] int blocks() const { return blocks_; }
 
     /// @brief Enqueue the pass into the engine's extra partial slots.
-    template <bool Energy, bool Virial, class Repulsion, class Engine,
-              class Coeff>
-    void launch(const LaunchContext& ctx, const Engine& engine,
-                const Coeff* table, double alpha, force_t coul_cut2) const {
+    template <bool Energy, bool Virial, class Repulsion, class Engine, class Coeff>
+    void launch(const LaunchContext& ctx, const Engine& engine, const Coeff* table, double alpha,
+                force_t coul_cut2) const
+    {
         if (!count_)
             return;
         auto& f = ctx.frame;
         screened_exceptions<Energy, Virial, Repulsion>
-            <<<blocks_, kDefaultBlock, 0,
-               static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
-                pairs_, count_, f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.charge,
-                table, ctx.runtime.host_box, force_t(alpha),
-                force_t(ctx.runtime.units.coulomb_constant()), coul_cut2,
-                f.atoms.fx, f.atoms.fy, f.atoms.fz, f.force_fault,
-                engine.partial(), engine.partial_stride(),
+            <<<blocks_, kDefaultBlock, 0, static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
+                pairs_, count_, f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.charge, table, ctx.runtime.host_box,
+                static_cast<force_t>(alpha), static_cast<force_t>(ctx.runtime.units.coulomb_constant()), coul_cut2,
+                f.atoms.fx, f.atoms.fy, f.atoms.fz, f.force_fault, engine.partial(), engine.partial_stride(),
                 engine.extra_offset());
     }
 
@@ -276,36 +294,41 @@ class ScreenedExceptions {
 
 /// @brief Host copy of the frame's type column, refused when absent or
 ///        negative.
-inline std::vector<int> host_types(const Frame& f, const std::string& who) {
+inline std::vector<int> host_types(const Frame& f, const std::string& who)
+{
     const int n = f.n_atoms();
     if (f.n_ghost() != 0)
         throw std::invalid_argument(who + ": single GPU required");
     if (n > 0 && !f.atoms.type)
-        throw std::invalid_argument(who
-                                    + ": the per-type LJ table needs the "
-                                      "force-field type column; "
-                                    + atom_field_how_to("type"));
+    {
+        throw std::invalid_argument(who +
+                                    ": the per-type LJ table needs the "
+                                    "force-field type column; " +
+                                    atom_field_how_to("type"));
+    }
     std::vector<int> types(n);
     if (n)
-        ATV_CUDA_CHECK(cudaMemcpy(types.data(), f.atoms.type, n * sizeof(int),
-                                  cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(types.data(), f.atoms.type, n * sizeof(int), cudaMemcpyDeviceToHost));
     for (int t : types)
+    {
         if (t < 0)
             throw std::invalid_argument(who + ": atom types must be >= 0");
+    }
     return types;
 }
 
 /// @brief Largest type in `types` plus one (0 when empty).
-inline int type_span(const std::vector<int>& types) {
+inline int type_span(const std::vector<int>& types)
+{
     int max_type = -1;
     for (int t : types)
         max_type = std::max(max_type, t);
     return max_type + 1;
 }
 
-/// @brief Global atom count of each type, for the LAMMPS init_one tail.
-inline std::vector<double> type_counts(const std::vector<int>& types,
-                                       int n_types) {
+/// @brief Global atom count of each type, for the tail correction.
+inline std::vector<double> type_counts(const std::vector<int>& types, int n_types)
+{
     std::vector<double> counts(static_cast<std::size_t>(n_types), 0.0);
     for (int t : types)
         counts[static_cast<std::size_t>(t)] += 1.0;
@@ -316,7 +339,8 @@ inline std::vector<double> type_counts(const std::vector<int>& types,
 ///        pair. `Term` is the tile term; the exceptions evaluate the table
 ///        with `tile::typed_lj<Repulsion>`.
 template <class Term, class Repulsion>
-class ScreenedTiles {
+class ScreenedTiles
+{
   public:
     ScreenedTiles() = default;
     ScreenedTiles(const ScreenedTiles&) = delete;
@@ -328,25 +352,24 @@ class ScreenedTiles {
     /// @param make_term Callable `(const tile::TypedPairCoeff*) -> Term`
     ///        given the device table.
     template <class MakeTerm>
-    void build(const BuildContext& ctx, const LJTypeTable& table,
-               const std::vector<int>& types, const double (&lj)[4],
-               const double (&coul)[4], const std::string& who,
-               MakeTerm make_term, bool list_all = false) {
+    void build(const BuildContext& ctx, const LJTypeTable& table, const std::vector<int>& types, const double (&lj)[4],
+               const double (&coul)[4], const std::string& who, MakeTerm make_term, bool list_all = false)
+    {
         std::vector<tile::TypedPairCoeff> host(table.pairs().size());
-        for (std::size_t k = 0; k < host.size(); ++k) {
+        for (std::size_t k = 0; k < host.size(); ++k)
+        {
             const LJPairCoeff& c = table.pairs()[k];
-            host[k] = tile::TypedPairCoeff{
-                force_t(c.lj1),  force_t(c.lj2),      force_t(c.lj3),
-                force_t(c.lj4),  force_t(c.cut_ljsq), force_t(c.offset),
-                force_t(c.r4_a), force_t(c.r4_cutsq), force_t(c.r4_rc5inv),
-                force_t(c.r4_e0)};
+            host[k] = tile::TypedPairCoeff{static_cast<force_t>(c.lj1),       static_cast<force_t>(c.lj2),
+                                           static_cast<force_t>(c.lj3),       static_cast<force_t>(c.lj4),
+                                           static_cast<force_t>(c.cut_ljsq),  static_cast<force_t>(c.offset),
+                                           static_cast<force_t>(c.r4_a),      static_cast<force_t>(c.r4_cutsq),
+                                           static_cast<force_t>(c.r4_rc5inv), static_cast<force_t>(c.r4_e0)};
         }
         upload_rows(table_, host);
         // Exceptions: the nearest bond-graph shell (1, 2, 3) of a pair
         // decides its weights; a force switch also distinguishes
         // unit-weight listed pairs from ordinary pairs.
-        exceptions_.build(ctx.frame, types, table.n_types(), lj, coul, who,
-                          list_all);
+        exceptions_.build(ctx.frame, types, table.n_types(), lj, coul, who, list_all);
         tiles_.build(ctx, make_term(table_), exceptions_.blocks());
         exceptions_.publish(ctx);
     }
@@ -357,36 +380,44 @@ class ScreenedTiles {
     /// @brief Tiles, then the exception pass into the extra partial slots,
     ///        then the reduction into the pair energy and virial, for this
     ///        step's energy / virial requests.
-    void compute(const LaunchContext& ctx, force_t cut2, double alpha,
-                 force_t coul_cut2) {
+    void compute(const LaunchContext& ctx, force_t cut2, double alpha, force_t coul_cut2)
+    {
         auto& f = ctx.frame;
         auto run = [&](auto e, auto v) {
-            constexpr bool E = decltype(e)::value, V = decltype(v)::value;
+            constexpr bool E = decltype(e)::value;
+            constexpr bool V = decltype(v)::value;
             tiles_.template tiles<E, V>(ctx, cut2);
-            exceptions_.template launch<E, V, Repulsion>(ctx, tiles_, table_,
-                                                         alpha, coul_cut2);
-            tiles_.template reduce<E, V>(
-                ctx, energy_term(f.scalars, EnergyKind::Pair, E),
-                V ? f.scalars->stress : nullptr);
+            exceptions_.template launch<E, V, Repulsion>(ctx, tiles_, table_, alpha, coul_cut2);
+            tiles_.template reduce<E, V>(ctx, energy_term(f.scalars, EnergyKind::Pair, E),
+                                         V ? f.scalars->stress : nullptr);
         };
         using T = std::true_type;
         using F = std::false_type;
-        const bool energy = ctx.energy_requested, virial = ctx.stress_requested;
+        const bool energy = ctx.energy_requested;
+        const bool virial = ctx.stress_requested;
         if (energy && virial)
+        {
             run(T{}, T{});
+        }
         else if (energy)
+        {
             run(T{}, F{});
+        }
         else if (virial)
+        {
             run(F{}, T{});
+        }
         else
+        {
             run(F{}, F{});
+        }
     }
 
     /// @brief Detach the exception masks while the neighbor list is alive.
     void retract(const DestroyContext& ctx) const { exceptions_.retract(ctx); }
 
-    int packed_tiles() const { return tiles_.packed_tiles(); }
-    int valid_tiles() const { return tiles_.valid_tiles(); }
+    [[nodiscard]] int packed_tiles() const { return tiles_.packed_tiles(); }
+    [[nodiscard]] int valid_tiles() const { return tiles_.valid_tiles(); }
 
   private:
     tile::TypedPairCoeff* table_ = nullptr;
@@ -396,19 +427,21 @@ class ScreenedTiles {
 
 /// @brief Refuse a force evaluation before the neighbor list ran and baked
 ///        the exception masks; false when there is nothing to evaluate.
-inline bool screened_pair_ready(const LaunchContext& ctx,
-                                const std::string& who) {
+inline bool screened_pair_ready(const LaunchContext& ctx, const std::string& who)
+{
     const PairList* p = ctx.runtime.md.pair_list;
     if (!p || p->num_clusters == 0)
         return false;
     if (p->cl_row_ptr == nullptr || p->generation == nullptr)
-        throw std::runtime_error(who
-                                 + ": run NeighborList before force "
-                                   "evaluation");
+    {
+        throw std::runtime_error(who + ": run NeighborList before force "
+                                       "evaluation");
+    }
     if (!ctx.runtime.md.exclusions_baked)
-        throw std::runtime_error(who
-                                 + ": NeighborList must bake exception masks "
-                                   "before force evaluation");
+    {
+        throw std::runtime_error(who + ": NeighborList must bake exception masks "
+                                       "before force evaluation");
+    }
     return true;
 }
 

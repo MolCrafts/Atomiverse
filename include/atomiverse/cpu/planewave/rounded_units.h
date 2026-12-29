@@ -1,0 +1,14 @@
+/// @file cpu/planewave/rounded_units.h
+/// @brief Rounded unit factors of the PW method.
+#pragma once
+
+namespace ATV::cpu::pw::rounded_units
+{
+
+/// Exact Rydberg-to-Hartree factor.
+inline constexpr double rydberg_to_hartree = 0.5;
+
+/// Rounded Rydberg-to-eV factor.
+inline constexpr double rydberg_to_ev = 13.605693;
+
+} // namespace ATV::cpu::pw::rounded_units

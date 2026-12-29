@@ -29,10 +29,12 @@
 
 #include <vector>
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief One Cartesian term c * x^lx y^ly z^lz of a real harmonic.
-struct HarmTerm {
+struct HarmTerm
+{
     int lx;       ///< power of x.
     int ly;       ///< power of y.
     int lz;       ///< power of z.

@@ -11,33 +11,35 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/bias.h"
 
-namespace ATV::cpu::md {
+namespace ATV::cpu::md
+{
 
 /// @brief Harmonic springs to individual initial unwrapped positions.
 ///
 /// Selection and origins persist across continued Verlet runs. Each spring
 /// contributes K |d|² / 2 to potential energy and no virial, where d is the
 /// displacement projected onto the requested Cartesian axes.
-class FixSpringSelf final : public cpu::Bias {
+class FixSpringSelf final : public cpu::Bias
+{
   public:
     /// @brief Define the springs for one live trajectory.
     /// @param K Positive stiffness [run energy / length²].
     /// @param direction Cartesian axes (xyz, xy, xz, yz, x, y or z).
     /// @param type_id Initial Frame atom type, or all atoms if omitted.
-    FixSpringSelf(double K, std::string direction = "xyz",
-                  std::optional<int> type_id = std::nullopt);
+    explicit FixSpringSelf(double K, const std::string& direction = "xyz", std::optional<int> type_id = std::nullopt);
 
     /// @brief Identify the component.
     /// @return Diagnostic name.
-    std::string name() const override { return "fix_spring_self"; }
+    [[nodiscard]] std::string name() const override { return "fix_spring_self"; }
     /// @brief Schedule after physical forces.
     /// @return Verlet post-force binding.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, 100)};
     }
     /// @brief Request stable atom identity across spatial sorting.
     /// @return True for every selection.
-    bool requires_tag_index() const override { return true; }
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
     /// @brief Snapshot selected unwrapped positions.
     /// @param ctx Initial Frame and runtime.
     void build(const BuildContext& ctx) override;
@@ -52,7 +54,7 @@ class FixSpringSelf final : public cpu::Bias {
     void destroy(const DestroyContext& ctx) override;
     /// @brief Read the latest spring contribution.
     /// @return Energy in run units.
-    double last_energy() const noexcept { return energy_; }
+    [[nodiscard]] double last_energy() const noexcept { return energy_; }
 
   private:
     const double k_;

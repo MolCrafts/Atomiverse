@@ -1,10 +1,10 @@
 /// @file cpu/multiscale/qm_mask.h
 /// @brief Per-atom QM region mask column for multiscale couplings.
 ///
-/// **How to declare a QM region (v1 runtime column):**
+/// **How to declare a QM region:**
 /// @code
 ///   frame.block("atoms").insert(
-///       "qm", ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone,
+///       "qm", ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate,
 ///                        kDynamicFieldId});
 ///   auto qm = frame.span(cpu::kAtomQm);
 ///   qm[0] = 1;  // QM
@@ -21,25 +21,22 @@
 /// **Covalent QM/MM links** are not a separate user list: at
 /// `Qmmm*::build`, cuts are derived from this mask × existing
 /// `num_bond`/`bond_atom` topology. No bonds ⇒ zero links (valid for LJ
-/// particle QM/MM). See harness `frame-region-fields`.
+/// particle QM/MM).
 #pragma once
 
 #include "atomiverse/core/frame_schema.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Per-atom QM region mask on the `atoms` block (0 = MM, 1 = QM).
 ///
 /// Dynamic runtime field (`wire_id = kDynamicFieldId`). Insert before
 /// `QmmmElectrostatic::build()`; missing, all-zero or a value other than
 /// 0 / 1 throws with a how-to. Species come from `kAtom_atomic_number`.
-inline constexpr ColKey<int> kAtomQm{"atoms", "qm", kDynamicFieldId,
-                                     ColDType::Int};
+inline constexpr ColKey<int> kAtomQm{"atoms", "qm", kDynamicFieldId, ColDType::Int};
 
 /// @brief Binary intermediate membership for three-layer ONIOM, including all QM rows.
-inline constexpr ColKey<int> kAtomQmIntermediate{
-    "atoms", "qm_intermediate", kDynamicFieldId, ColDType::Int};
+inline constexpr ColKey<int> kAtomQmIntermediate{"atoms", "qm_intermediate", kDynamicFieldId, ColDType::Int};
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

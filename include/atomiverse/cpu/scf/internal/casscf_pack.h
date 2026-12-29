@@ -6,15 +6,19 @@
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV::cpu::scf {
+namespace ATV::cpu::scf
+{
 struct CasscfCycle;
 
-namespace internal {
-struct CasscfBfgs {
+namespace internal
+{
+struct CasscfBfgs
+{
     explicit CasscfBfgs(std::size_t m, std::size_t active, double tolerance)
         : inverse(xt::zeros<double>({m, m})), previous(m), step(m), y(m), hy(m),
-          last_density(xt::zeros<double>({active, active})),
-          energy_tol(tolerance) {}
+          last_density(xt::zeros<double>({active, active})), energy_tol(tolerance)
+    {
+    }
 
     void update(CasscfCycle& cycle);
 

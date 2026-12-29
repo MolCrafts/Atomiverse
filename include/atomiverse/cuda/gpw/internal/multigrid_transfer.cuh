@@ -4,8 +4,7 @@
 /// Mirrors CPU `prolong_fft` / `restrict_fft` (c2c band-limited embedding with
 /// Nyquist half/half split; prolong scales by N_fine/N_coarse; restrict is the
 /// exact adjoint w.r.t. grid inner products, inverse-normalized by 1/N_fine).
-/// Orthorhombic + periodic only. Stage foothold for multi-grid product
-/// collocate/integrate — not a full GPW method product.
+/// Orthorhombic + periodic only.
 #pragma once
 
 #include "atomiverse/cuda/gpw/internal/product_collocate.cuh"
@@ -15,30 +14,30 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cuda {
-namespace gpw {
-namespace internal {
+namespace ATV::cuda::gpw::internal
+{
 
 /// @brief Multigrid level list (finest first), matching CPU `MultiGrid::levels`.
 ///
 /// All levels share the same orthorhombic box `L` and origin; coarser levels
 /// have fewer points. Level 0 is the reference grid for Poisson + XC.
-struct MultigridDesc {
+struct MultigridDesc
+{
     std::vector<CollocateGridDesc> levels; ///< finest first.
 
-    int nlevels() const { return static_cast<int>(levels.size()); }
-    const CollocateGridDesc& fine() const { return levels.at(0); }
-    const CollocateGridDesc& level(int l) const {
-        return levels.at(static_cast<std::size_t>(l));
-    }
+    bool operator==(const MultigridDesc&) const = default;
+
+    [[nodiscard]] int nlevels() const { return static_cast<int>(levels.size()); }
+    [[nodiscard]] const CollocateGridDesc& fine() const { return levels.at(0); }
+    [[nodiscard]] const CollocateGridDesc& level(int l) const { return levels.at(static_cast<std::size_t>(l)); }
 };
 
 /// @brief Device spectral transfer between one coarse and one fine grid.
 ///
 /// Owns c2c cuFFT plans + complex scratch for both shapes. Caller owns real
 /// field buffers. All scientific work stays on device after construction.
-class MultigridTransferDevice {
+class MultigridTransferDevice
+{
     int nc0_ = 0, nc1_ = 0, nc2_ = 0;
     int nf0_ = 0, nf1_ = 0, nf2_ = 0;
     long ntot_c_ = 0, ntot_f_ = 0;
@@ -59,8 +58,7 @@ class MultigridTransferDevice {
     /// @param coarse Coarse collocate grid (n_coarse ≤ n_fine per axis).
     /// @param fine   Fine collocate grid.
     /// @param stream CUDA stream (default stream if null).
-    MultigridTransferDevice(const CollocateGridDesc& coarse,
-                            const CollocateGridDesc& fine,
+    MultigridTransferDevice(const CollocateGridDesc& coarse, const CollocateGridDesc& fine,
                             cudaStream_t stream = nullptr);
     ~MultigridTransferDevice();
 
@@ -77,20 +75,13 @@ class MultigridTransferDevice {
     /// @param d_coarse Device coarse field out, length coarse.npts() (overwritten).
     void restrict(const double* d_fine, double* d_coarse);
 
-    long ntot_coarse() const { return ntot_c_; }
-    long ntot_fine() const { return ntot_f_; }
-    cudaStream_t stream() const { return stream_; }
+    [[nodiscard]] cudaStream_t stream() const { return stream_; }
 };
 
 /// @brief Add two device fields: y[i] += x[i] for i in [0, n).
-void device_axpy_add(const double* d_x, double* d_y, long n,
-                     cudaStream_t stream = nullptr);
+void device_axpy_add(const double* d_x, double* d_y, long n, cudaStream_t stream = nullptr);
 
 /// @brief Copy device field x → y (length n).
-void device_copy_field(const double* d_x, double* d_y, long n,
-                       cudaStream_t stream = nullptr);
+void device_copy_field(const double* d_x, double* d_y, long n, cudaStream_t stream = nullptr);
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

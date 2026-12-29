@@ -1,14 +1,16 @@
 /// @file cpu/planewave/internal/dfpt.cpp
-/// @brief Γ-point DFPT force constants for the plane-wave method.
+/// @brief DFPT force constants of the plane-wave method at Γ and at any q.
 ///
-/// Implements the q = 0 dynamical-matrix assembly of
-/// Baroni–de Gironcoli–Dal Corso–Giannozzi, Rev. Mod. Phys. 73, 515 (2001):
+/// Implements the dynamical-matrix assembly of
+/// Baroni–de Gironcoli–Dal Corso–Giannozzi, Rev. Mod. Phys. 73, 515 (2001),
+/// with ψ at k and Δψ at k + q:
 ///
 ///   C[Iα][Jβ] = C_ion (analytic Ewald Hessian)
 ///             + Σ_{k,i} w f ⟨ψ_i|∂²V_ext^{(I)}/∂R_α∂R_β|ψ_i⟩ δ_IJ
-///             + Σ_{k,i} w f · 2 Re⟨Δψ_i^{(Jβ)}|∂V_ext^{(Iα)}|ψ_i⟩,
+///             + Σ_{k,i} w f p ⟨Δψ_i^{(Jβ)}|∂V_ext^{(Iα)}|ψ_i⟩,
 ///
-/// with the self-consistent Sternheimer response
+/// p = 2 at Γ, where Δψ also stands for its time-reversed partner and the
+/// result is real, else 1. Δψ solves the self-consistent Sternheimer response
 /// `P_c (H − ε_i) P_c |Δψ⟩ = −P_c (ΔV_bare + ΔV_H[Δn] + K_xc[Δn])|ψ_i⟩`
 /// solved by conduction-space projected preconditioned CG. Pure LDA uses a
 /// local \(f_{\mathrm{xc}}\) table; pure GGA applies \(K_{\mathrm{xc}}\) by
@@ -20,10 +22,6 @@
 /// being applied on the FFT grid, so the DFPT Hessian is the exact second
 /// derivative of the *discretized* total energy the analytic forces
 /// differentiate once (FD-vs-DFPT gate in `reg_dfpt-phonon-si`).
-///
-/// The KB projector loops intentionally mirror `davidson.cpp` /
-/// `pw_forces.cpp` (per-G Y_lm evaluation on q = k+G); folding all three
-/// into one shared skeleton is a deliberate follow-up, not a drive-by.
 
 #include "atomiverse/cpu/planewave/internal/dfpt.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"
@@ -33,117 +31,129 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
-#include "atomiverse/cpu/planewave/internal/density_builder.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
+#include "atomiverse/cpu/planewave/internal/ground_state.h"
 #include "atomiverse/cpu/planewave/internal/metallic_response.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
-#include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cpu/planewave/internal/response_mixer.h"
-#include "atomiverse/cpu/planewave/internal/scf_loop.h"
-#include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
+#include "atomiverse/cpu/planewave/rounded_units.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/electronic/smearing.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
-#include <cstring>
 #include <exception>
+#include <functional>
 #include <limits>
+#include <memory>
+#include <optional>
+#include <span>
 #include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace pw {
-namespace internal {
+namespace ATV::cpu::pw::internal
+{
 
-namespace {
+namespace
+{
 
 using Cx = std::complex<AccReal>;
 
 // ── G-sphere ↔ full c2c FFT-grid staging (density_builder conventions) ──
 
-void pad_sphere_to_grid(const PWWorkspace& ws, const GVectorList& gv, int ng,
-                        const Cx* f, fftw_complex* grid) {
-    const int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz, nr = ws.nr;
+void pad_sphere_to_grid(const PWWorkspace& ws, const GVectorList& gv, int ng, const Cx* f, fftw_complex* grid)
+{
+    const int nx = ws.fft_nx;
+    const int ny = ws.fft_ny;
+    const int nz = ws.fft_nz;
+    const int nr = ws.nr;
     for (int i = 0; i < nr; ++i)
         grid[i][0] = grid[i][1] = 0;
-    for (int ig = 0; ig < ng; ++ig) {
+    for (int ig = 0; ig < ng; ++ig)
+    {
         const int ix = ((gv.h[ig] % nx) + nx) % nx;
         const int iy = ((gv.k[ig] % ny) + ny) % ny;
         const int iz = ((gv.l[ig] % nz) + nz) % nz;
         const int idx = ix + nx * (iy + ny * iz);
-        if (idx >= 0 && idx < nr) {
-            grid[idx][0] = static_cast<double>(f[ig].real());
-            grid[idx][1] = static_cast<double>(f[ig].imag());
+        if (idx >= 0 && idx < nr)
+        {
+            grid[idx][0] = f[ig].real();
+            grid[idx][1] = f[ig].imag();
         }
     }
 }
 
-void extract_sphere_from_grid(const PWWorkspace& ws, const GVectorList& gv,
-                              int ng, const fftw_complex* grid, Cx* f) {
-    const int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
-    for (int ig = 0; ig < ng; ++ig) {
+void extract_sphere_from_grid(const PWWorkspace& ws, const GVectorList& gv, int ng, const fftw_complex* grid, Cx* f)
+{
+    const int nx = ws.fft_nx;
+    const int ny = ws.fft_ny;
+    const int nz = ws.fft_nz;
+    for (int ig = 0; ig < ng; ++ig)
+    {
         const int ix = ((gv.h[ig] % nx) + nx) % nx;
         const int iy = ((gv.k[ig] % ny) + ny) % ny;
         const int iz = ((gv.l[ig] % nz) + nz) % nz;
         const int idx = ix + nx * (iy + ny * iz);
-        f[ig] = Cx(static_cast<AccReal>(grid[idx][0]),
-                   static_cast<AccReal>(grid[idx][1]));
+        f[ig] = Cx(static_cast<AccReal>(grid[idx][0]), static_cast<AccReal>(grid[idx][1]));
     }
 }
 
-/// Real-space field V(r) = Σ_G V(G) e^{iGr} from Γ-sphere coefficients
-/// (Hermitian input ⇒ real output; the residual imaginary part is rounding).
-void sphere_to_real(const PWWorkspace& ws, const GVectorList& gv0, const Cx* vg,
-                    AccReal* vr, fftw_complex* work) {
-    pad_sphere_to_grid(ws, gv0, gv0.count(), vg, work);
+/// A complex value as the field type of the assembly: its real part at q = 0,
+/// the value itself at finite q.
+template <class Scalar>
+Scalar component(Cx z)
+{
+    if constexpr (std::is_same_v<Scalar, AccReal>)
+    {
+        return z.real();
+    }
+    else
+    {
+        return z;
+    }
+}
+AccReal conjugate(AccReal x) { return x; }
+Cx conjugate(Cx z) { return std::conj(z); }
+
+/// Field f(r) = Σ_G f(G) e^{iGr} of density-sphere coefficients. A real field
+/// drops the imaginary part, which is rounding noise for Hermitian
+/// coefficients.
+template <class Scalar>
+void sphere_to_grid(const PWWorkspace& ws, const GVectorList& gv0, const Cx* fg, Scalar* fr, fftw_complex* work)
+{
+    pad_sphere_to_grid(ws, gv0, gv0.count(), fg, work);
     ws.fft->c2c_bwd(work);
     for (int i = 0; i < ws.nr; ++i)
-        vr[i] = static_cast<AccReal>(work[i][0]);
+        fr[i] = component<Scalar>(Cx(work[i][0], work[i][1]));
 }
 
-/// Γ-sphere coefficients f(G) = (1/N) Σ_r f(r) e^{−iGr} of a real field.
-void real_to_sphere(const PWWorkspace& ws, const GVectorList& gv0,
-                    const AccReal* fr, Cx* fg, fftw_complex* work) {
-    const int nr = ws.nr;
-    for (int i = 0; i < nr; ++i) {
-        work[i][0] = static_cast<double>(fr[i]);
-        work[i][1] = 0.0;
+/// Density-sphere coefficients f(G) = (1/N) Σ_r f(r) e^{−iGr}.
+template <class Scalar>
+void grid_to_sphere(const PWWorkspace& ws, const GVectorList& gv0, const Scalar* fr, Cx* fg, fftw_complex* work)
+{
+    for (int i = 0; i < ws.nr; ++i)
+    {
+        work[i][0] = std::real(fr[i]);
+        work[i][1] = std::imag(fr[i]);
     }
     ws.fft->c2c_fwd(work);
-    std::vector<Cx> full(static_cast<std::size_t>(gv0.count()));
-    extract_sphere_from_grid(ws, gv0, gv0.count(), work, full.data());
-    const AccReal inv_nr = AccReal(1) / AccReal(nr);
+    extract_sphere_from_grid(ws, gv0, gv0.count(), work, fg);
+    const AccReal inv_nr = static_cast<AccReal>(1) / static_cast<AccReal>(ws.nr);
     for (int ig = 0; ig < gv0.count(); ++ig)
-        fg[ig] = full[static_cast<std::size_t>(ig)] * inv_nr;
+        fg[ig] *= inv_nr;
 }
 
-/// (V·ψ)(G) on the bound k-sphere from a real-space multiplicative V(r)
-/// (apply_hamiltonian's local step: bwd FFT, multiply, fwd FFT, 1/N).
-void apply_mult_potential(const PWWorkspace& ws, const AccReal* vr,
-                          const Cx* psi, Cx* out, fftw_complex* work) {
-    const auto& gv = *ws.gvec;
-    pad_sphere_to_grid(ws, gv, ws.n_g, psi, work);
-    ws.fft->c2c_bwd(work);
-    for (int i = 0; i < ws.nr; ++i) {
-        const double v = static_cast<double>(vr[i]);
-        work[i][0] *= v;
-        work[i][1] *= v;
-    }
-    ws.fft->c2c_fwd(work);
-    extract_sphere_from_grid(ws, gv, ws.n_g, work, out);
-    const AccReal inv_nr = AccReal(1) / AccReal(ws.nr);
-    for (int ig = 0; ig < ws.n_g; ++ig)
-        out[ig] *= inv_nr;
-}
-
-std::complex<AccReal> im_l_factor(int l) {
+std::complex<AccReal> im_l_factor(int l)
+{
     const auto phase = minus_i_power(l); // (−i)^l, throws for l > 3
     return {phase.re, phase.im};
 }
@@ -151,7 +161,8 @@ std::complex<AccReal> im_l_factor(int l) {
 /// Per-(band, atom, projector, m) KB contraction bundle on the bound
 /// k-sphere: c = ⟨β|ψ⟩, s_α = Σ q_α β*ψ (∂c/∂R_α = i s_α) and the six
 /// second-moment sums t_αβ = Σ q_α q_β β*ψ (∂²c/∂R_α∂R_β = −t_αβ).
-struct KbMoments {
+struct KbMoments
+{
     Cx c;
     Cx s[3];
     Cx t[3][3];
@@ -159,13 +170,14 @@ struct KbMoments {
 
 /// Evaluate KB moments of `psi` for every (m) of one projector of one atom.
 /// `want_t` skips the second moments when only c/s are needed.
-void kb_moments(PWProjectorView ws, std::size_t ia, std::size_t ip,
-                const Cx* psi, bool want_t, std::vector<KbMoments>& out) {
+void kb_moments(PWProjectorView ws, std::size_t ia, std::size_t ip, const Cx* psi, bool want_t,
+                std::vector<KbMoments>& out)
+{
     const auto& gv = ws.modes;
     const auto& proj = ws.projectors[ia][ip];
     const int l = proj.l;
     const int nm = n_m_for_l(l);
-    const AccReal pref = AccReal(4.0 * M_PI) / std::sqrt(ws.volume);
+    const AccReal pref = static_cast<AccReal>(4.0 * M_PI) / std::sqrt(ws.volume);
     const auto im_l = im_l_factor(l);
     const AccReal ax = ws.positions[ia][0];
     const AccReal ay = ws.positions[ia][1];
@@ -174,168 +186,138 @@ void kb_moments(PWProjectorView ws, std::size_t ia, std::size_t ip,
     out.assign(static_cast<std::size_t>(nm), KbMoments{});
     std::vector<AccReal> ylm(static_cast<std::size_t>(nm));
 
-    for (int ig = 0; ig < ws.modes.count(); ++ig) {
+    for (int ig = 0; ig < ws.modes.count(); ++ig)
+    {
         const AccReal fl = proj.f_G[ig];
-        if (fl == AccReal(0))
+        if (fl == static_cast<AccReal>(0))
             continue;
         const AccReal qx = gv.g[ig][0] + gv.kvec[0];
         const AccReal qy = gv.g[ig][1] + gv.kvec[1];
         const AccReal qz = gv.g[ig][2] + gv.kvec[2];
         const AccReal qr = std::sqrt(qx * qx + qy * qy + qz * qz);
         const AccReal phase = qx * ax + qy * ay + qz * az;
-        const AccReal cos_p = std::cos(phase), sin_p = std::sin(phase);
+        const AccReal cos_p = std::cos(phase);
+        const AccReal sin_p = std::sin(phase);
         compute_ylm(qx, qy, qz, qr, l, ylm.data());
         const AccReal q[3] = {qx, qy, qz};
 
-        for (int m = 0; m < nm; ++m) {
-            const Cx beta = pref * im_l * ylm[static_cast<std::size_t>(m)] * fl
-                            * Cx(cos_p, -sin_p);
+        for (int m = 0; m < nm; ++m)
+        {
+            const Cx beta = pref * im_l * ylm[static_cast<std::size_t>(m)] * fl * Cx(cos_p, -sin_p);
             const Cx bp = std::conj(beta) * psi[ig];
             auto& mo = out[static_cast<std::size_t>(m)];
             mo.c += bp;
             for (int a = 0; a < 3; ++a)
                 mo.s[a] += q[a] * bp;
             if (want_t)
+            {
                 for (int a = 0; a < 3; ++a)
+                {
                     for (int b = a; b < 3; ++b)
                         mo.t[a][b] += q[a] * q[b] * bp;
+                }
+            }
         }
     }
     if (want_t)
+    {
         for (auto& mo : out)
+        {
             for (int a = 0; a < 3; ++a)
+            {
                 for (int b = 0; b < a; ++b)
                     mo.t[a][b] = mo.t[b][a];
-}
-
-/// Accumulate (∂V_nl^{(I,α)} ψ)(G) for atom `ia`, axis `alpha` into `out`:
-/// Σ_{p,m} i D β(G) (s_α − q_α c).
-void add_dnl_psi(PWProjectorView ws, std::size_t ia, int alpha, const Cx* psi,
-                 Cx* out) {
-    if (ws.projectors.empty() || ia >= ws.projectors.size())
-        return;
-    const auto& gv = ws.modes;
-    const AccReal pref = AccReal(4.0 * M_PI) / std::sqrt(ws.volume);
-    const AccReal ax = ws.positions[ia][0];
-    const AccReal ay = ws.positions[ia][1];
-    const AccReal az = ws.positions[ia][2];
-
-    std::vector<KbMoments> mo;
-    for (std::size_t ip = 0; ip < ws.projectors[ia].size(); ++ip) {
-        const auto& proj = ws.projectors[ia][ip];
-        const AccReal D = proj.d;
-        if (D == AccReal(0))
-            continue;
-        const int l = proj.l;
-        const int nm = n_m_for_l(l);
-        const auto im_l = im_l_factor(l);
-        kb_moments(ws, ia, ip, psi, /*want_t=*/false, mo);
-
-        std::vector<AccReal> ylm(static_cast<std::size_t>(nm));
-        for (int ig = 0; ig < ws.modes.count(); ++ig) {
-            const AccReal fl = proj.f_G[ig];
-            if (fl == AccReal(0))
-                continue;
-            const AccReal qx = gv.g[ig][0] + gv.kvec[0];
-            const AccReal qy = gv.g[ig][1] + gv.kvec[1];
-            const AccReal qz = gv.g[ig][2] + gv.kvec[2];
-            const AccReal qr = std::sqrt(qx * qx + qy * qy + qz * qz);
-            const AccReal q[3] = {qx, qy, qz};
-            const AccReal phase = qx * ax + qy * ay + qz * az;
-            const AccReal cos_p = std::cos(phase), sin_p = std::sin(phase);
-            compute_ylm(qx, qy, qz, qr, l, ylm.data());
-            for (int m = 0; m < nm; ++m) {
-                const Cx beta = pref * im_l * ylm[static_cast<std::size_t>(m)]
-                                * fl * Cx(cos_p, -sin_p);
-                const auto& mm = mo[static_cast<std::size_t>(m)];
-                out[ig] +=
-                    Cx(0, 1) * D * beta * (mm.s[alpha] - q[alpha] * mm.c);
             }
         }
     }
 }
 
-AccReal lda_fxc_at(AccReal rho, cpu::xc::XCType xc) {
-    if (rho < AccReal(1e-10))
-        return AccReal(0);
-    const double r = static_cast<double>(rho);
+/// Accumulate ∂V_nl^{(I,α)} ψ for atom `ia`, axis `alpha`, from a band on the
+/// k sphere to the k + q sphere: Σ_{p,m} i D β(k+q+G) (s_α − (k+q+G)_α c), with
+/// the moments c and s taken at k. The two spheres are one at q = 0.
+void add_dnl_psi(PWProjectorView ws_k, PWProjectorView ws_kq, std::size_t ia, int alpha, const Cx* psi_k, Cx* out_kq)
+{
+    if (ws_k.projectors.empty() || ia >= ws_k.projectors.size())
+        return;
+    if (ws_kq.projectors.empty() || ia >= ws_kq.projectors.size())
+        return;
+    const auto& gv_kq = ws_kq.modes;
+    const AccReal pref = static_cast<AccReal>(4.0 * M_PI) / std::sqrt(ws_kq.volume);
+    const AccReal ax = ws_kq.positions[ia][0];
+    const AccReal ay = ws_kq.positions[ia][1];
+    const AccReal az = ws_kq.positions[ia][2];
+
+    std::vector<KbMoments> mo;
+    const std::size_t nproj = std::min(ws_k.projectors[ia].size(), ws_kq.projectors[ia].size());
+    for (std::size_t ip = 0; ip < nproj; ++ip)
+    {
+        const auto& proj_k = ws_k.projectors[ia][ip];
+        const auto& proj_kq = ws_kq.projectors[ia][ip];
+        const AccReal D = proj_k.d;
+        if (D == static_cast<AccReal>(0))
+            continue;
+        const int l = proj_k.l;
+        const int nm = n_m_for_l(l);
+        const auto im_l = im_l_factor(l);
+        kb_moments(ws_k, ia, ip, psi_k, /*want_t=*/false, mo);
+
+        std::vector<AccReal> ylm(static_cast<std::size_t>(nm));
+        for (int ig = 0; ig < ws_kq.modes.count(); ++ig)
+        {
+            const AccReal fl = proj_kq.f_G[ig];
+            if (fl == static_cast<AccReal>(0))
+                continue;
+            const AccReal qx = gv_kq.g[ig][0] + gv_kq.kvec[0];
+            const AccReal qy = gv_kq.g[ig][1] + gv_kq.kvec[1];
+            const AccReal qz = gv_kq.g[ig][2] + gv_kq.kvec[2];
+            const AccReal qr = std::sqrt(qx * qx + qy * qy + qz * qz);
+            const AccReal q[3] = {qx, qy, qz};
+            const AccReal phase = qx * ax + qy * ay + qz * az;
+            const AccReal cos_p = std::cos(phase);
+            const AccReal sin_p = std::sin(phase);
+            compute_ylm(qx, qy, qz, qr, l, ylm.data());
+            for (int m = 0; m < nm; ++m)
+            {
+                const Cx beta = pref * im_l * ylm[static_cast<std::size_t>(m)] * fl * Cx(cos_p, -sin_p);
+                const auto& mm = mo[static_cast<std::size_t>(m)];
+                out_kq[ig] += Cx(0, 1) * D * beta * (mm.s[alpha] - q[alpha] * mm.c);
+            }
+        }
+    }
+}
+
+AccReal lda_fxc_at(AccReal rho, cpu::xc::XCType xc)
+{
+    if (rho < static_cast<AccReal>(1e-10))
+        return static_cast<AccReal>(0);
+    const auto r = static_cast<double>(rho);
     const double h = std::max(1e-6 * r, 1e-12);
-    const double vp =
-        cpu::xc::evaluate_xc(xc, (r + h) / 2.0, (r + h) / 2.0).vrho_alpha;
-    const double vm =
-        cpu::xc::evaluate_xc(xc, (r - h) / 2.0, (r - h) / 2.0).vrho_alpha;
+    const double vp = cpu::xc::evaluate_xc(xc, (r + h) / 2.0, (r + h) / 2.0).vrho_alpha;
+    const double vm = cpu::xc::evaluate_xc(xc, (r - h) / 2.0, (r - h) / 2.0).vrho_alpha;
     return static_cast<AccReal>((vp - vm) / (2.0 * h));
 }
 
-/// @brief Pure semi-local XC only (LSDA + pure GGA). Hybrids need HF-X response.
-bool dfpt_xc_supported(cpu::xc::XCType xc) {
-    return cpu::xc::hybrid_exchange_fraction(xc) == 0.0;
-}
-
-/// @brief \(K_{\mathrm{xc}}[\Delta n]\) via central FD of `XCBuilder::step`.
-///
-/// Matches the discrete ground-state \(V_{\mathrm{xc}}[n]\) operator (spectral
-/// \(\nabla\rho\) + GGA flux for pure GGA; local for LSDA). Output is
-/// sphere-filtered like the ground-state \(V_{\mathrm{xc}}\) path.
-/// Leaves the accepted workspace state unchanged. `dn_r` must be real-valued
-/// total density response [e/Bohr³].
-void apply_xc_kernel_fd(XCBuilder& xc, PWWorkspace& ws, const GVectorList& gv0,
-                        const std::vector<Cx>& rho0_G, cpu::xc::XCType xc_type,
-                        const AccReal* dn_r, AccReal* dv_xc_r,
-                        fftw_complex* work, AccReal eps) {
-    const int ng0 = gv0.count();
-    const int nr = ws.nr;
-    std::vector<Cx> dn_g(static_cast<std::size_t>(ng0));
-    real_to_sphere(ws, gv0, dn_r, dn_g.data(), work);
-
-    // Scale ε so the density step is not vanishing on quiet grids and not
-    // huge on strong responses: target max |ε Δn| ≈ 1e-5 e/Bohr³.
-    AccReal max_abs = AccReal(0);
-    for (int i = 0; i < nr; ++i)
-        max_abs = std::max(max_abs, std::abs(dn_r[i]));
-    AccReal eps_use = eps;
-    if (max_abs > AccReal(1e-20)) {
-        const AccReal target = AccReal(1e-5);
-        eps_use = std::min(eps, target / max_abs);
-        eps_use = std::max(eps_use, AccReal(1e-8));
-    }
-
-    const XCBuilder::ResponseChannel channels[] = {
-        {rho0_G, dn_g, {dv_xc_r, static_cast<std::size_t>(nr)}}};
-    xc.response(ws, xc_type, channels, eps_use);
-}
-
-/// @brief Add \(K_{\mathrm{xc}}[\Delta n]\) into `dv_hxc_r` (Γ, real Δn).
-///
-/// Pure LDA: local \(f_{\mathrm{xc}}\Delta n\) + sphere filter (fast path).
-/// Pure GGA: FD of `XCBuilder` (true gradient kernel).
-void add_xc_kernel_gamma(bool use_gga, XCBuilder& xc, PWWorkspace& ws,
-                         const GVectorList& gv0, const std::vector<Cx>& rho0_G,
-                         cpu::xc::XCType xc_type, const AccReal* fxc_r,
-                         const AccReal* dn_mixed, AccReal* dv_hxc_r,
-                         std::vector<Cx>& scratch_g, fftw_complex* work) {
-    const int nr = ws.nr;
-    if (!use_gga) {
-        std::vector<AccReal> tmp(static_cast<std::size_t>(nr));
-        for (int i = 0; i < nr; ++i)
-            tmp[static_cast<std::size_t>(i)] = fxc_r[i] * dn_mixed[i];
-        real_to_sphere(ws, gv0, tmp.data(), scratch_g.data(), work);
-        std::vector<AccReal> tmp2(static_cast<std::size_t>(nr));
-        sphere_to_real(ws, gv0, scratch_g.data(), tmp2.data(), work);
-        for (int i = 0; i < nr; ++i)
-            dv_hxc_r[i] += tmp2[static_cast<std::size_t>(i)];
-        return;
-    }
-    std::vector<AccReal> dv_xc(static_cast<std::size_t>(nr));
-    apply_xc_kernel_fd(xc, ws, gv0, rho0_G, xc_type, dn_mixed, dv_xc.data(),
-                       work, AccReal(1e-3));
-    for (int i = 0; i < nr; ++i)
-        dv_hxc_r[i] += dv_xc[static_cast<std::size_t>(i)];
+/// Local collinear LSDA kernel ∂v_σ/∂n_σ' at one grid point: ↑↑, ↑↓, ↓↑, ↓↓.
+std::array<AccReal, 4> lda_spin_fxc(AccReal rho_up, AccReal rho_dn, cpu::xc::XCType xc)
+{
+    const double ru = std::max(static_cast<double>(rho_up), 1e-14);
+    const double rd = std::max(static_cast<double>(rho_dn), 1e-14);
+    const double h = std::max(1e-6 * std::max(ru, rd), 1e-12);
+    const auto vpu = cpu::xc::evaluate_xc(xc, ru + h, rd);
+    const auto vmu = cpu::xc::evaluate_xc(xc, ru - h, rd);
+    const auto vpd = cpu::xc::evaluate_xc(xc, ru, rd + h);
+    const auto vmd = cpu::xc::evaluate_xc(xc, ru, rd - h);
+    return {static_cast<AccReal>((vpu.vrho_alpha - vmu.vrho_alpha) / (2.0 * h)),
+            static_cast<AccReal>((vpd.vrho_alpha - vmd.vrho_alpha) / (2.0 * h)),
+            static_cast<AccReal>((vpu.vrho_beta - vmu.vrho_beta) / (2.0 * h)),
+            static_cast<AccReal>((vpd.vrho_beta - vmd.vrho_beta) / (2.0 * h))};
 }
 
 /// Project out the occupied manifold: x ← x − Σ_j ψ_j ⟨ψ_j|x⟩.
-void project_conduction(const Cx* occ_wfc, int n_occ, int ng, Cx* x) {
-    for (int j = 0; j < n_occ; ++j) {
+void project_conduction(const Cx* occ_wfc, int n_occ, int ng, Cx* x)
+{
+    for (int j = 0; j < n_occ; ++j)
+    {
         const Cx* psi = occ_wfc + static_cast<std::ptrdiff_t>(j) * ng;
         Cx ovlp(0, 0);
         for (int ig = 0; ig < ng; ++ig)
@@ -345,441 +327,283 @@ void project_conduction(const Cx* occ_wfc, int n_occ, int ng, Cx* x) {
     }
 }
 
+/// Square matrix over Cartesian atomic coordinates 3·atom + axis, row-major.
+template <class Scalar>
+struct CoordinateMatrix
+{
+    explicit CoordinateMatrix(int dimension) : dim(dimension), values(static_cast<std::size_t>(dimension) * dimension)
+    {
+    }
+    CoordinateMatrix(int dimension, std::vector<Scalar> rows) : dim(dimension), values(std::move(rows)) {}
+    Scalar& operator()(int row, int column) { return values[static_cast<std::size_t>(row) * dim + column]; }
+
+    int dim;
+    std::vector<Scalar> values;
+};
+
+/// Hermitian projection C ← (C + C†)/2.
+/// @return Largest |C − C†|/2 before it.
+template <class Scalar>
+AccReal symmetrize(CoordinateMatrix<Scalar>& C)
+{
+    AccReal asymmetry = 0;
+    for (int i = 0; i < C.dim; ++i)
+    {
+        for (int j = i; j < C.dim; ++j)
+        {
+            const Scalar upper = C(i, j);
+            const Scalar lower = conjugate(C(j, i));
+            asymmetry = std::max(std::abs(upper - lower) * static_cast<AccReal>(0.5), asymmetry);
+            const Scalar average = static_cast<AccReal>(0.5) * (upper + lower);
+            C(i, j) = average;
+            C(j, i) = conjugate(average);
+        }
+    }
+    return asymmetry;
+}
+
+/// Cartesian wavevector [1/Bohr] of reciprocal-lattice coordinates.
+Vec3 cartesian_q(const cpu::Box& box_bohr, const Vec3& q_frac)
+{
+    const auto recip = box_bohr.recip_cell();
+    return {recip(0, 0) * q_frac[0] + recip(0, 1) * q_frac[1] + recip(0, 2) * q_frac[2],
+            recip(1, 0) * q_frac[0] + recip(1, 1) * q_frac[1] + recip(1, 2) * q_frac[2],
+            recip(2, 0) * q_frac[0] + recip(2, 1) * q_frac[1] + recip(2, 2) * q_frac[2]};
+}
+
 } // namespace
 
 // ── Ewald force constants ────────────────────────────────────────────
 
-std::vector<AccReal> ewald_dynamical_matrix(const std::vector<Vec3>& pos_ang,
-                                            const std::vector<AccReal>& charges,
-                                            const cpu::Box& cell) {
-    const EwaldSummation ewald(pos_ang, charges, cell);
-    const AccReal a2b = AccReal(1.8897259886);
-    cpu::Box cell_bohr;
-    cell_bohr.set_cell(cell.cell() * a2b);
-    const Mat3& cb = cell_bohr.cell();
+namespace
+{
 
-    const int n = static_cast<int>(charges.size());
-    const int dim = 3 * n;
-    std::vector<AccReal> D(static_cast<std::size_t>(dim) * dim, AccReal(0));
-    if (n == 0)
-        return D;
-
-    const auto pos = ewald.positions_bohr();
-
-    const AccReal vol = cell_bohr.volume();
-    if (vol <= 0)
-        return D;
-
-    // Canonical ion-ion precision domains, independent of electronic cutoff.
-    const AccReal alpha = ewald.alpha();
-    const AccReal two_alpha_over_sqrt_pi =
-        AccReal(2) * alpha / std::sqrt(AccReal(units::pi));
-
-    auto at = [&](int i, int a, int j, int b) -> AccReal& {
-        return D[static_cast<std::size_t>((3 * i + a) * dim) + 3 * j + b];
-    };
-
-    // ── Real space ──
-    const AccReal r_cut = ewald.real_cutoff();
-    const auto lens = Vec3{cell_bohr.face_height(0), cell_bohr.face_height(1),
-                           cell_bohr.face_height(2)};
-    const int ncell_r = static_cast<int>(std::ceil(
-                            r_cut / std::min({lens[0], lens[1], lens[2]})))
-                        + 1;
-
-    for (int i = 0; i < n; ++i) {
-        for (int j = i + 1; j < n; ++j) {
-            const AccReal zz = charges[static_cast<std::size_t>(i)]
-                               * charges[static_cast<std::size_t>(j)];
-            for (int hx = -ncell_r; hx <= ncell_r; ++hx)
-                for (int hy = -ncell_r; hy <= ncell_r; ++hy)
-                    for (int hz = -ncell_r; hz <= ncell_r; ++hz) {
-                        // L = hx a + hy b + hz c (columns of cb = lattice vectors).
-                        const AccReal Lx = AccReal(hx) * cb(0, 0)
-                                           + AccReal(hy) * cb(0, 1)
-                                           + AccReal(hz) * cb(0, 2);
-                        const AccReal Ly = AccReal(hx) * cb(1, 0)
-                                           + AccReal(hy) * cb(1, 1)
-                                           + AccReal(hz) * cb(1, 2);
-                        const AccReal Lz = AccReal(hx) * cb(2, 0)
-                                           + AccReal(hy) * cb(2, 1)
-                                           + AccReal(hz) * cb(2, 2);
-                        const Vec3 dr = {
-                            pos[static_cast<std::size_t>(i)][0]
-                                - pos[static_cast<std::size_t>(j)][0] + Lx,
-                            pos[static_cast<std::size_t>(i)][1]
-                                - pos[static_cast<std::size_t>(j)][1] + Ly,
-                            pos[static_cast<std::size_t>(i)][2]
-                                - pos[static_cast<std::size_t>(j)][2] + Lz};
-                        const AccReal r = dr.norm();
-                        if (!(r > AccReal(0)) || r >= r_cut)
-                            continue;
-                        const AccReal inv_r = AccReal(1) / r;
-                        const AccReal inv_r2 = inv_r * inv_r;
-                        const AccReal erfc_ar = std::erfc(alpha * r);
-                        const AccReal gauss = std::exp(-alpha * alpha * r * r);
-                        // φ = erfc(αr)/r; φ′ and φ″ analytic.
-                        const AccReal phi1 =
-                            -erfc_ar * inv_r2
-                            - two_alpha_over_sqrt_pi * gauss * inv_r;
-                        const AccReal phi2 =
-                            AccReal(2) * erfc_ar * inv_r2 * inv_r
-                            + two_alpha_over_sqrt_pi * gauss
-                                  * (AccReal(2) * inv_r2
-                                     + AccReal(2) * alpha * alpha);
-                        for (int a = 0; a < 3; ++a)
-                            for (int b = 0; b < 3; ++b) {
-                                const AccReal ra = dr[a] * inv_r;
-                                const AccReal rb = dr[b] * inv_r;
-                                const AccReal hab =
-                                    phi2 * ra * rb
-                                    + phi1 * inv_r
-                                          * ((a == b ? AccReal(1) : AccReal(0))
-                                             - ra * rb);
-                                const AccReal val = zz * hab;
-                                at(i, a, i, b) += val;
-                                at(j, a, j, b) += val;
-                                at(i, a, j, b) -= val;
-                                at(j, a, i, b) -= val;
-                            }
-                    }
-        }
+/// Ions of one cell with the split Coulomb sum of the ground state [Bohr].
+struct IonLattice
+{
+    IonLattice(const std::vector<Vec3>& pos_ang, const std::vector<AccReal>& ionic_charges, const cpu::Box& cell)
+        : ewald(pos_ang, ionic_charges, cell), charges(ionic_charges)
+    {
+        box.set_cell(cell.cell() * static_cast<AccReal>(units::kAngstromInBohr));
     }
 
-    // ── Reciprocal space ──
-    const AccReal g_cut = ewald.reciprocal_cutoff();
-    const auto recip = cell_bohr.recip_cell();
-    const Vec3 b0{recip(0, 0), recip(1, 0), recip(2, 0)};
-    const Vec3 b1{recip(0, 1), recip(1, 1), recip(2, 1)};
-    const Vec3 b2{recip(0, 2), recip(1, 2), recip(2, 2)};
-    const int gmax = static_cast<int>(g_cut
-                                      * std::max({cell_bohr.lengths()[0],
-                                                  cell_bohr.lengths()[1],
-                                                  cell_bohr.lengths()[2]})
-                                      / (AccReal(2) * units::pi))
-                     + 1;
-    const AccReal alpha_sq_4 = AccReal(4) * alpha * alpha;
-    const AccReal two_pi_over_vol = AccReal(2) * AccReal(units::pi) / vol;
+    [[nodiscard]] int count() const { return static_cast<int>(charges.size()); }
+    [[nodiscard]] AccReal charge_product(int i, int j) const { return charges[i] * charges[j]; }
+    [[nodiscard]] Vec3 separation(int i, int j) const { return ewald.positions_bohr()[i] - ewald.positions_bohr()[j]; }
+    /// Images per direction that hold every pair inside the real-space cutoff.
+    [[nodiscard]] int image_range() const
+    {
+        const auto narrowest = std::min({box.face_height(0), box.face_height(1), box.face_height(2)});
+        return static_cast<int>(std::ceil(ewald.real_cutoff() / narrowest)) + 1;
+    }
+    /// Index range that holds every reciprocal vector up to a cutoff.
+    [[nodiscard]] int reciprocal_range(AccReal cutoff) const
+    {
+        const auto widest = std::max({box.lengths()[0], box.lengths()[1], box.lengths()[2]});
+        return static_cast<int>(cutoff * widest / (static_cast<AccReal>(2) * units::pi)) + 1;
+    }
 
-    for (int hx = -gmax; hx <= gmax; ++hx)
-        for (int hy = -gmax; hy <= gmax; ++hy)
-            for (int hz = -gmax; hz <= gmax; ++hz) {
-                if (hx == 0 && hy == 0 && hz == 0)
-                    continue;
-                const Vec3 g =
-                    b0 * AccReal(hx) + b1 * AccReal(hy) + b2 * AccReal(hz);
-                const AccReal g2 = g.norm_squared();
-                if (g2 > g_cut * g_cut)
-                    continue;
-                const AccReal coeff =
-                    two_pi_over_vol * std::exp(-g2 / alpha_sq_4) / g2;
-                for (int i = 0; i < n; ++i)
-                    for (int j = i + 1; j < n; ++j) {
-                        const AccReal phase =
-                            g[0]
-                                * (pos[static_cast<std::size_t>(i)][0]
-                                   - pos[static_cast<std::size_t>(j)][0])
-                            + g[1]
-                                  * (pos[static_cast<std::size_t>(i)][1]
-                                     - pos[static_cast<std::size_t>(j)][1])
-                            + g[2]
-                                  * (pos[static_cast<std::size_t>(i)][2]
-                                     - pos[static_cast<std::size_t>(j)][2]);
-                        const AccReal zz =
-                            charges[static_cast<std::size_t>(i)]
-                            * charges[static_cast<std::size_t>(j)];
-                        const AccReal fac =
-                            coeff * AccReal(2) * zz * std::cos(phase);
-                        for (int a = 0; a < 3; ++a)
-                            for (int b = 0; b < 3; ++b) {
-                                const AccReal val = fac * g[a] * g[b];
-                                at(i, a, j, b) += val;
-                                at(j, a, i, b) += val;
-                                at(i, a, i, b) -= val;
-                                at(j, a, j, b) -= val;
-                            }
-                    }
-            }
+    EwaldSummation ewald;
+    std::span<const AccReal> charges;
+    cpu::Box box;
+};
 
-    return D;
+/// Cartesian second derivatives of erfc(αr)/r at separation @p d, or nothing
+/// outside (0, r_cut).
+std::optional<std::array<AccReal, 9>> screened_coulomb_curvature(const EwaldSummation& ewald, const Vec3& d)
+{
+    const AccReal r = d.norm();
+    if (!(r > static_cast<AccReal>(0)) || r >= ewald.real_cutoff())
+        return std::nullopt;
+    const AccReal alpha = ewald.alpha();
+    const AccReal two_alpha_over_sqrt_pi = static_cast<AccReal>(2) * alpha / std::sqrt(static_cast<AccReal>(units::pi));
+    const AccReal inv_r = static_cast<AccReal>(1) / r;
+    const AccReal inv_r2 = inv_r * inv_r;
+    const AccReal erfc_ar = std::erfc(alpha * r);
+    const AccReal gauss = std::exp(-alpha * alpha * r * r);
+    const AccReal phi1 = -erfc_ar * inv_r2 - two_alpha_over_sqrt_pi * gauss * inv_r;
+    const AccReal phi2 =
+        static_cast<AccReal>(2) * erfc_ar * inv_r2 * inv_r +
+        two_alpha_over_sqrt_pi * gauss * (static_cast<AccReal>(2) * inv_r2 + static_cast<AccReal>(2) * alpha * alpha);
+    std::array<AccReal, 9> curvature{};
+    for (int a = 0; a < 3; ++a)
+    {
+        for (int b = 0; b < 3; ++b)
+        {
+            const AccReal ra = d[a] * inv_r;
+            const AccReal rb = d[b] * inv_r;
+            const AccReal delta = a == b ? 1 : 0;
+            curvature[3 * a + b] = phi2 * ra * rb + phi1 * inv_r * (delta - ra * rb);
+        }
+    }
+    return curvature;
 }
 
-std::vector<std::complex<AccReal>>
-ewald_dynamical_matrix_q(const std::vector<Vec3>& pos_ang,
-                         const std::vector<AccReal>& charges,
-                         const cpu::Box& cell, const Vec3& q_frac) {
+/// Pairs i < j in real space. The image L of atom i carries e^{−iq·L} between
+/// the two atoms. The same-atom blocks do not depend on q.
+template <class Scalar>
+void add_real_space_pairs(CoordinateMatrix<Scalar>& C, const IonLattice& ions, const Vec3& q)
+{
+    for (int i = 0; i < ions.count(); ++i)
+    {
+        for (int j = i + 1; j < ions.count(); ++j)
+        {
+            const AccReal zz = ions.charge_product(i, j);
+            for_each_image(ions.image_range(), [&](int h, int k, int l) {
+                const Vec3 L = lattice_vector(ions.box.cell(), h, k, l);
+                const auto curvature = screened_coulomb_curvature(ions.ewald, ions.separation(i, j) + L);
+                if (!curvature)
+                    return;
+                const AccReal angle = -q.dot(L);
+                const auto phase = component<Scalar>(Cx(std::cos(angle), std::sin(angle)));
+                for (int ab = 0; ab < 9; ++ab)
+                {
+                    const int a = ab / 3;
+                    const int b = ab % 3;
+                    const AccReal val = zz * (*curvature)[ab];
+                    C(3 * i + a, 3 * i + b) += val;
+                    C(3 * j + a, 3 * j + b) += val;
+                    C(3 * i + a, 3 * j + b) -= val * phase;
+                    C(3 * j + a, 3 * i + b) -= val * conjugate(phase);
+                }
+            });
+        }
+    }
+}
+
+/// An atom and its own images: Σ_{L≠0} Φ(L)(e^{iq·L} − 1), zero at q = 0.
+void add_real_space_self(CoordinateMatrix<Cx>& C, const IonLattice& ions, const Vec3& q)
+{
+    for (int i = 0; i < ions.count(); ++i)
+    {
+        const AccReal zz = ions.charge_product(i, i);
+        for_each_image(ions.image_range(), [&](int h, int k, int l) {
+            const Vec3 L = lattice_vector(ions.box.cell(), h, k, l);
+            const auto curvature = screened_coulomb_curvature(ions.ewald, L);
+            if (!curvature)
+                return;
+            const AccReal angle = q.dot(L);
+            const Cx change = Cx(std::cos(angle), std::sin(angle)) - Cx(1, 0);
+            for (int ab = 0; ab < 9; ++ab)
+                C(3 * i + ab / 3, 3 * i + ab % 3) += zz * (*curvature)[ab] * change;
+        });
+    }
+}
+
+/// Reciprocal space over K = G + q ≠ 0 with |K| below the ionic cutoff:
+/// (4π/Ω) e^{−K²/4α²}/K² Z_i Z_j K_a K_b e^{iK·(R_i−R_j)}. The same-atom blocks
+/// follow from the acoustic sum rule.
+template <class Scalar>
+void add_reciprocal_space(CoordinateMatrix<Scalar>& C, const IonLattice& ions, const Vec3& q)
+{
+    const AccReal cutoff = ions.ewald.reciprocal_cutoff();
+    const AccReal alpha = ions.ewald.alpha();
+    const AccReal four_alpha2 = static_cast<AccReal>(4) * alpha * alpha;
+    const AccReal scale = static_cast<AccReal>(4) * static_cast<AccReal>(units::pi) / ions.box.volume();
+    const auto recip = ions.box.recip_cell();
+    for_each_image(ions.reciprocal_range(cutoff + q.norm()), [&](int h, int k, int l) {
+        const Vec3 K = lattice_vector(recip, h, k, l) + q;
+        const AccReal k2 = K.norm_squared();
+        if (k2 < static_cast<AccReal>(1e-16) || k2 > cutoff * cutoff)
+            return;
+        const AccReal coeff = scale * std::exp(-k2 / four_alpha2) / k2;
+        for (int i = 0; i < ions.count(); ++i)
+        {
+            for (int j = i + 1; j < ions.count(); ++j)
+            {
+                const AccReal angle = K.dot(ions.separation(i, j));
+                const Scalar fac =
+                    coeff * ions.charge_product(i, j) * component<Scalar>(Cx(std::cos(angle), std::sin(angle)));
+                for (int a = 0; a < 3; ++a)
+                {
+                    for (int b = 0; b < 3; ++b)
+                    {
+                        const Scalar val = fac * K[a] * K[b];
+                        C(3 * i + a, 3 * j + b) += val;
+                        C(3 * j + a, 3 * i + b) += conjugate(val);
+                        C(3 * i + a, 3 * i + b) -= val;
+                        C(3 * j + a, 3 * j + b) -= conjugate(val);
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// The lattice sums used primary-cell representatives. Restore the gauge of the
+/// electronic perturbations e^{−i(G+q)·R} at the given positions:
+/// C_ij(raw) = e^{iq·(T_i−T_j)} C_ij(primary).
+void restore_atomic_gauge(CoordinateMatrix<Cx>& C, const IonLattice& ions, const std::vector<Vec3>& pos_ang,
+                          const Vec3& q)
+{
+    const auto a2b = static_cast<AccReal>(units::kAngstromInBohr);
+    std::vector<Cx> image_phase;
+    for (int i = 0; i < ions.count(); ++i)
+    {
+        AccReal angle = 0;
+        for (int d = 0; d < 3; ++d)
+            angle += q[d] * (pos_ang[i][d] * a2b - ions.ewald.positions_bohr()[i][d]);
+        image_phase.emplace_back(std::cos(angle), std::sin(angle));
+    }
+    for (int row = 0; row < C.dim; ++row)
+    {
+        for (int column = 0; column < C.dim; ++column)
+            C(row, column) *= image_phase[row / 3] * std::conj(image_phase[column / 3]);
+    }
+}
+
+} // namespace
+
+std::vector<AccReal> ewald_dynamical_matrix(const std::vector<Vec3>& pos_ang, const std::vector<AccReal>& charges,
+                                            const cpu::Box& cell)
+{
+    CoordinateMatrix<AccReal> C(3 * static_cast<int>(charges.size()));
+    if (charges.empty())
+        return C.values;
+    const IonLattice ions(pos_ang, charges, cell);
+    if (ions.box.volume() <= 0)
+        return C.values;
+    add_real_space_pairs(C, ions, Vec3::zeros());
+    add_reciprocal_space(C, ions, Vec3::zeros());
+    return C.values;
+}
+
+std::vector<std::complex<AccReal>> ewald_dynamical_matrix_q(const std::vector<Vec3>& pos_ang,
+                                                            const std::vector<AccReal>& charges, const cpu::Box& cell,
+                                                            const Vec3& q_frac)
+{
     for (int d = 0; d < 3; ++d)
+    {
         if (!std::isfinite(q_frac[d]))
             throw std::invalid_argument("Ewald Hessian: q must be finite");
+    }
     // Γ uses the identical accumulation and needs no second Ewald assembly.
-    if (std::abs(q_frac[0]) < AccReal(1e-14)
-        && std::abs(q_frac[1]) < AccReal(1e-14)
-        && std::abs(q_frac[2]) < AccReal(1e-14)) {
+    if (std::abs(q_frac[0]) < static_cast<AccReal>(1e-14) && std::abs(q_frac[1]) < static_cast<AccReal>(1e-14) &&
+        std::abs(q_frac[2]) < static_cast<AccReal>(1e-14))
+    {
         const auto gamma = ewald_dynamical_matrix(pos_ang, charges, cell);
         return {gamma.begin(), gamma.end()};
     }
-    const EwaldSummation ewald(pos_ang, charges, cell);
-    using Cx = std::complex<AccReal>;
-    const AccReal a2b = AccReal(1.8897259886);
-    cpu::Box cell_bohr;
-    cell_bohr.set_cell(cell.cell() * a2b);
-    const Mat3& cb = cell_bohr.cell();
-
-    const int n = static_cast<int>(charges.size());
-    const int dim = 3 * n;
-    std::vector<Cx> D(static_cast<std::size_t>(dim) * dim, Cx(0, 0));
-    if (n == 0)
-        return D;
-
-    const auto pos = ewald.positions_bohr();
-
-    const AccReal vol = cell_bohr.volume();
-    if (vol <= 0)
-        return D;
-
-    // Cartesian q [1/Bohr]; recip_cell includes 2π.
-    const auto recip = cell_bohr.recip_cell();
-    const Vec3 b0{recip(0, 0), recip(1, 0), recip(2, 0)};
-    const Vec3 b1{recip(0, 1), recip(1, 1), recip(2, 1)};
-    const Vec3 b2{recip(0, 2), recip(1, 2), recip(2, 2)};
-    const Vec3 q_cart = b0 * q_frac[0] + b1 * q_frac[1] + b2 * q_frac[2];
-    const AccReal alpha = ewald.alpha();
-    const AccReal two_alpha_over_sqrt_pi =
-        AccReal(2) * alpha / std::sqrt(AccReal(units::pi));
-
-    auto at = [&](int i, int a, int j, int b) -> Cx& {
-        return D[static_cast<std::size_t>((3 * i + a) * dim) + 3 * j + b];
-    };
-
-    // Mirror the Γ real-space pair loop (i < j) with lattice phase e^{iq·L}.
-    // Same φ′′ kernel and L = h a + k b + l c (columns) as ewald_dynamical_matrix.
-    const AccReal r_cut = ewald.real_cutoff();
-    const auto lens = Vec3{cell_bohr.face_height(0), cell_bohr.face_height(1),
-                           cell_bohr.face_height(2)};
-    const int ncell_r = static_cast<int>(std::ceil(
-                            r_cut / std::min({lens[0], lens[1], lens[2]})))
-                        + 1;
-
-    for (int i = 0; i < n; ++i) {
-        for (int j = i + 1; j < n; ++j) {
-            const AccReal zz = charges[static_cast<std::size_t>(i)]
-                               * charges[static_cast<std::size_t>(j)];
-            for (int hx = -ncell_r; hx <= ncell_r; ++hx)
-                for (int hy = -ncell_r; hy <= ncell_r; ++hy)
-                    for (int hz = -ncell_r; hz <= ncell_r; ++hz) {
-                        const AccReal Lx = AccReal(hx) * cb(0, 0)
-                                           + AccReal(hy) * cb(0, 1)
-                                           + AccReal(hz) * cb(0, 2);
-                        const AccReal Ly = AccReal(hx) * cb(1, 0)
-                                           + AccReal(hy) * cb(1, 1)
-                                           + AccReal(hz) * cb(1, 2);
-                        const AccReal Lz = AccReal(hx) * cb(2, 0)
-                                           + AccReal(hy) * cb(2, 1)
-                                           + AccReal(hz) * cb(2, 2);
-                        const Vec3 dr = {
-                            pos[static_cast<std::size_t>(i)][0]
-                                - pos[static_cast<std::size_t>(j)][0] + Lx,
-                            pos[static_cast<std::size_t>(i)][1]
-                                - pos[static_cast<std::size_t>(j)][1] + Ly,
-                            pos[static_cast<std::size_t>(i)][2]
-                                - pos[static_cast<std::size_t>(j)][2] + Lz};
-                        const AccReal r = dr.norm();
-                        if (!(r > AccReal(0)) || r >= r_cut)
-                            continue;
-                        const AccReal inv_r = AccReal(1) / r;
-                        const AccReal inv_r2 = inv_r * inv_r;
-                        const AccReal erfc_ar = std::erfc(alpha * r);
-                        const AccReal gauss = std::exp(-alpha * alpha * r * r);
-                        const AccReal phi1 =
-                            -erfc_ar * inv_r2
-                            - two_alpha_over_sqrt_pi * gauss * inv_r;
-                        const AccReal phi2 =
-                            AccReal(2) * erfc_ar * inv_r2 * inv_r
-                            + two_alpha_over_sqrt_pi * gauss
-                                  * (AccReal(2) * inv_r2
-                                     + AccReal(2) * alpha * alpha);
-                        // L here is the cell shift on atom i relative to the
-                        // pair vector; dynamical-matrix phase uses the cell of
-                        // j, i.e. −L in the +L convention of dr = ri−rj+L.
-                        const AccReal ph =
-                            -(q_cart[0] * Lx + q_cart[1] * Ly + q_cart[2] * Lz);
-                        const Cx phase(std::cos(ph), std::sin(ph));
-                        const Cx cphase = std::conj(phase);
-                        for (int a = 0; a < 3; ++a)
-                            for (int b = 0; b < 3; ++b) {
-                                const AccReal ra = dr[a] * inv_r;
-                                const AccReal rb = dr[b] * inv_r;
-                                const AccReal hab =
-                                    phi2 * ra * rb
-                                    + phi1 * inv_r
-                                          * ((a == b ? AccReal(1) : AccReal(0))
-                                             - ra * rb);
-                                const AccReal val = zz * hab;
-                                // Diagonals are q-independent (self ASR-like).
-                                at(i, a, i, b) += val;
-                                at(j, a, j, b) += val;
-                                at(i, a, j, b) -= val * phase;
-                                at(j, a, i, b) -= val * cphase;
-                            }
-                    }
-        }
-    }
-
-    // Also same-atom images L≠0 (self pair under lattice translation).
-    for (int i = 0; i < n; ++i) {
-        const AccReal zz = charges[static_cast<std::size_t>(i)]
-                           * charges[static_cast<std::size_t>(i)];
-        for (int hx = -ncell_r; hx <= ncell_r; ++hx)
-            for (int hy = -ncell_r; hy <= ncell_r; ++hy)
-                for (int hz = -ncell_r; hz <= ncell_r; ++hz) {
-                    if (hx == 0 && hy == 0 && hz == 0)
-                        continue;
-                    const AccReal Lx = AccReal(hx) * cb(0, 0)
-                                       + AccReal(hy) * cb(0, 1)
-                                       + AccReal(hz) * cb(0, 2);
-                    const AccReal Ly = AccReal(hx) * cb(1, 0)
-                                       + AccReal(hy) * cb(1, 1)
-                                       + AccReal(hz) * cb(1, 2);
-                    const AccReal Lz = AccReal(hx) * cb(2, 0)
-                                       + AccReal(hy) * cb(2, 1)
-                                       + AccReal(hz) * cb(2, 2);
-                    const AccReal r = std::sqrt(Lx * Lx + Ly * Ly + Lz * Lz);
-                    if (!(r > AccReal(0)) || r >= r_cut)
-                        continue;
-                    const AccReal inv_r = AccReal(1) / r;
-                    const AccReal inv_r2 = inv_r * inv_r;
-                    const AccReal erfc_ar = std::erfc(alpha * r);
-                    const AccReal gauss = std::exp(-alpha * alpha * r * r);
-                    const AccReal phi1 =
-                        -erfc_ar * inv_r2
-                        - two_alpha_over_sqrt_pi * gauss * inv_r;
-                    const AccReal phi2 = AccReal(2) * erfc_ar * inv_r2 * inv_r
-                                         + two_alpha_over_sqrt_pi * gauss
-                                               * (AccReal(2) * inv_r2
-                                                  + AccReal(2) * alpha * alpha);
-                    const AccReal ph =
-                        q_cart[0] * Lx + q_cart[1] * Ly + q_cart[2] * Lz;
-                    const Cx phase(std::cos(ph), std::sin(ph));
-                    // Self: C_ii(q) += Φ(L) (e^{iqL} − 1) + Φ(L) for ASR at Γ;
-                    // equivalent to Γ self (=0 for no same-atom L in gamma pair
-                    // loop) plus finite-q Fourier. Use
-                    //   C_ii += Φ(L) * (1 − e^{iqL})  with Φ = zz*hab on the
-                    // image vector L (same structure as off-diag with j image).
-                    for (int a = 0; a < 3; ++a)
-                        for (int b = 0; b < 3; ++b) {
-                            const AccReal ua =
-                                (a == 0 ? Lx : (a == 1 ? Ly : Lz)) * inv_r;
-                            const AccReal ub =
-                                (b == 0 ? Lx : (b == 1 ? Ly : Lz)) * inv_r;
-                            const AccReal hab =
-                                phi2 * ua * ub
-                                + phi1 * inv_r
-                                      * ((a == b ? AccReal(1) : AccReal(0))
-                                         - ua * ub);
-                            const AccReal val = zz * hab;
-                            // Σ_{L≠0} Φ(L)(e^{iqL} − 1) → 0 at q = 0.
-                            at(i, a, i, b) += val * (phase - Cx(1, 0));
-                        }
-                }
-    }
-
-    // Reciprocal: Γ uses (2π/Ω)·2·cos for i<j + ASR on diagonals.
-    // Finite q: (4π/Ω) Σ_{G+q≠0} e^{-…}/|G+q|² (G+q)_α(G+q)_β
-    //   × Z_i Z_j exp(i(G+q)·(R_i−R_j)) for i≤j with Hermitian completion.
-    const AccReal g_cut = ewald.reciprocal_cutoff();
-    const AccReal qn = q_cart.norm();
-    const AccReal g_cut_eff = g_cut + qn;
-    const int gmax = static_cast<int>(g_cut_eff
-                                      * std::max({cell_bohr.lengths()[0],
-                                                  cell_bohr.lengths()[1],
-                                                  cell_bohr.lengths()[2]})
-                                      / (AccReal(2) * units::pi))
-                     + 1;
-    const AccReal alpha_sq_4 = AccReal(4) * alpha * alpha;
-    const AccReal four_pi_over_vol = AccReal(4) * AccReal(units::pi) / vol;
-
-    for (int hx = -gmax; hx <= gmax; ++hx)
-        for (int hy = -gmax; hy <= gmax; ++hy)
-            for (int hz = -gmax; hz <= gmax; ++hz) {
-                const Vec3 G =
-                    b0 * AccReal(hx) + b1 * AccReal(hy) + b2 * AccReal(hz);
-                const Vec3 Gq = {G[0] + q_cart[0], G[1] + q_cart[1],
-                                 G[2] + q_cart[2]};
-                const AccReal gq2 = Gq.norm_squared();
-                if (gq2 < AccReal(1e-16) || gq2 > g_cut * g_cut)
-                    continue;
-                const AccReal coeff =
-                    four_pi_over_vol * std::exp(-gq2 / alpha_sq_4) / gq2;
-                for (int i = 0; i < n; ++i)
-                    for (int j = i + 1; j < n; ++j) {
-                        const AccReal phase_arg =
-                            Gq[0]
-                                * (pos[static_cast<std::size_t>(i)][0]
-                                   - pos[static_cast<std::size_t>(j)][0])
-                            + Gq[1]
-                                  * (pos[static_cast<std::size_t>(i)][1]
-                                     - pos[static_cast<std::size_t>(j)][1])
-                            + Gq[2]
-                                  * (pos[static_cast<std::size_t>(i)][2]
-                                     - pos[static_cast<std::size_t>(j)][2]);
-                        const Cx phase(std::cos(phase_arg),
-                                       std::sin(phase_arg));
-                        const AccReal zz =
-                            charges[static_cast<std::size_t>(i)]
-                            * charges[static_cast<std::size_t>(j)];
-                        const Cx fac = coeff * zz * phase;
-                        const Cx cfac = std::conj(fac);
-                        for (int a = 0; a < 3; ++a)
-                            for (int b = 0; b < 3; ++b) {
-                                const Cx val = fac * Gq[a] * Gq[b];
-                                const Cx cval = cfac * Gq[a] * Gq[b];
-                                at(i, a, j, b) += val;
-                                at(j, a, i, b) += cval;
-                                // ASR-style diagonal (same as Γ recip).
-                                at(i, a, i, b) -= val;
-                                at(j, a, j, b) -= cval;
-                            }
-                    }
-            }
-
-    // The lattice sums used primary-cell representatives. Restore the raw
-    // atomic-basis gauge used by electronic exp[-i(G+q)R] perturbations:
-    // C_ij(raw)=exp[i q.(T_i-T_j)] C_ij(primary).
-    std::vector<Cx> image_phase(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i) {
-        AccReal angle = 0;
-        for (int d = 0; d < 3; ++d)
-            angle += q_cart[d]
-                     * (pos_ang[static_cast<std::size_t>(i)][d] * a2b
-                        - pos[static_cast<std::size_t>(i)][d]);
-        image_phase[static_cast<std::size_t>(i)] = {std::cos(angle),
-                                                    std::sin(angle)};
-    }
-    for (int row = 0; row < dim; ++row)
-        for (int column = 0; column < dim; ++column)
-            D[static_cast<std::size_t>(row) * dim + column] *=
-                image_phase[static_cast<std::size_t>(row / 3)]
-                * std::conj(image_phase[static_cast<std::size_t>(column / 3)]);
-
-    // Hermitian projection (numerical noise).
-    for (int p = 0; p < dim; ++p)
-        for (int q = p; q < dim; ++q) {
-            const Cx s =
-                AccReal(0.5)
-                * (D[static_cast<std::size_t>(p) * dim + q]
-                   + std::conj(D[static_cast<std::size_t>(q) * dim + p]));
-            D[static_cast<std::size_t>(p) * dim + q] = s;
-            D[static_cast<std::size_t>(q) * dim + p] = std::conj(s);
-        }
-
-    return D;
+    CoordinateMatrix<Cx> C(3 * static_cast<int>(charges.size()));
+    if (charges.empty())
+        return C.values;
+    const IonLattice ions(pos_ang, charges, cell);
+    if (ions.box.volume() <= 0)
+        return C.values;
+    const Vec3 q = cartesian_q(ions.box, q_frac);
+    add_real_space_pairs(C, ions, q);
+    add_real_space_self(C, ions, q);
+    add_reciprocal_space(C, ions, q);
+    restore_atomic_gauge(C, ions, pos_ang, q);
+    symmetrize(C);
+    return C.values;
 }
 
 // ── Sternheimer conduction-space CG ─────────────────────────────────
 
-int sternheimer_cg(const PWWorkspace& ws, const Cx* occ_wfc, int n_occ,
-                   AccReal eps, const Cx* rhs, Cx* x, AccReal tol, int max_iter,
-                   fftw_complex* work_buf) {
+int sternheimer_cg(const PWWorkspace& ws, const Cx* occ_wfc, int n_occ, AccReal eps, const Cx* rhs, Cx* x, AccReal tol,
+                   int max_iter, fftw_complex* work_buf)
+{
     const int ng = ws.n_g;
 
     auto apply_A = [&](const Cx* in, Cx* out) {
@@ -789,10 +613,10 @@ int sternheimer_cg(const PWWorkspace& ws, const Cx* occ_wfc, int n_occ,
         project_conduction(occ_wfc, n_occ, ng, out);
     };
     auto precond = [&](const Cx* r, Cx* z) {
-        for (int ig = 0; ig < ng; ++ig) {
+        for (int ig = 0; ig < ng; ++ig)
+        {
             AccReal denom = ws.gvec->ekin[ig] - eps;
-            if (denom < AccReal(0.35))
-                denom = AccReal(0.35);
+            denom = std::max(denom, static_cast<AccReal>(0.35));
             z[ig] = r[ig] / denom;
         }
         project_conduction(occ_wfc, n_occ, ng, z);
@@ -809,46 +633,48 @@ int sternheimer_cg(const PWWorkspace& ws, const Cx* occ_wfc, int n_occ,
     project_conduction(occ_wfc, n_occ, ng, b.data());
     project_conduction(occ_wfc, n_occ, ng, x);
 
-    const AccReal b_norm =
-        std::sqrt(std::max(dot_re(b.data(), b.data()), AccReal(0)));
-    if (b_norm < AccReal(1e-300)) {
+    const AccReal b_norm = std::sqrt(std::max(dot_re(b.data(), b.data()), static_cast<AccReal>(0)));
+    if (b_norm < static_cast<AccReal>(1e-300))
+    {
         std::fill(x, x + ng, Cx(0, 0));
         return 0;
     }
     const AccReal stop = tol * b_norm;
 
-    std::vector<Cx> r(static_cast<std::size_t>(ng)),
-        z(static_cast<std::size_t>(ng)), p(static_cast<std::size_t>(ng)),
-        Ap(static_cast<std::size_t>(ng));
+    std::vector<Cx> r(static_cast<std::size_t>(ng));
+    std::vector<Cx> z(static_cast<std::size_t>(ng));
+    std::vector<Cx> p(static_cast<std::size_t>(ng));
+    std::vector<Cx> Ap(static_cast<std::size_t>(ng));
 
     apply_A(x, Ap.data());
     for (int ig = 0; ig < ng; ++ig)
-        r[static_cast<std::size_t>(ig)] =
-            b[static_cast<std::size_t>(ig)] - Ap[static_cast<std::size_t>(ig)];
-    if (std::sqrt(std::max(dot_re(r.data(), r.data()), AccReal(0))) <= stop)
+        r[static_cast<std::size_t>(ig)] = b[static_cast<std::size_t>(ig)] - Ap[static_cast<std::size_t>(ig)];
+    if (std::sqrt(std::max(dot_re(r.data(), r.data()), static_cast<AccReal>(0))) <= stop)
         return 0; // The projected initial guess already satisfies this solve.
     precond(r.data(), z.data());
     p = z;
     AccReal rz = dot_re(r.data(), z.data());
 
-    for (int it = 1; it <= max_iter; ++it) {
+    for (int it = 1; it <= max_iter; ++it)
+    {
         apply_A(p.data(), Ap.data());
         const AccReal pAp = dot_re(p.data(), Ap.data());
-        if (!(pAp > AccReal(0))) {
+        if (!(pAp > static_cast<AccReal>(0)))
+        {
             ATV_WARN("[pw][dfpt] sternheimer CG lost positive-definiteness "
                      "(pAp={}); returning current iterate",
                      pAp);
             return max_iter + 1;
         }
         const AccReal a = rz / pAp;
-        for (int ig = 0; ig < ng; ++ig) {
+        for (int ig = 0; ig < ng; ++ig)
+        {
             x[ig] += a * p[static_cast<std::size_t>(ig)];
-            r[static_cast<std::size_t>(ig)] -=
-                a * Ap[static_cast<std::size_t>(ig)];
+            r[static_cast<std::size_t>(ig)] -= a * Ap[static_cast<std::size_t>(ig)];
         }
-        const AccReal r_norm =
-            std::sqrt(std::max(dot_re(r.data(), r.data()), AccReal(0)));
-        if (r_norm <= stop) {
+        const AccReal r_norm = std::sqrt(std::max(dot_re(r.data(), r.data()), static_cast<AccReal>(0)));
+        if (r_norm <= stop)
+        {
             project_conduction(occ_wfc, n_occ, ng, x);
             return it;
         }
@@ -857,3099 +683,1010 @@ int sternheimer_cg(const PWWorkspace& ws, const Cx* occ_wfc, int n_occ,
         const AccReal beta = rz_new / rz;
         rz = rz_new;
         for (int ig = 0; ig < ng; ++ig)
-            p[static_cast<std::size_t>(ig)] =
-                z[static_cast<std::size_t>(ig)]
-                + beta * p[static_cast<std::size_t>(ig)];
+            p[static_cast<std::size_t>(ig)] = z[static_cast<std::size_t>(ig)] + beta * p[static_cast<std::size_t>(ig)];
     }
     project_conduction(occ_wfc, n_occ, ng, x);
     return max_iter + 1;
 }
 
-// ── Collinear-spin Γ DFPT (fixed occupations) ───────────────────────
+// ── Response assembly ────────────────────────────────────────────────
 
-namespace {
+namespace
+{
 
-/// Local collinear LSDA kernel \(f_{\mathrm{xc}}^{\sigma\sigma'}\) at one grid point.
-void lda_spin_fxc(AccReal rho_up, AccReal rho_dn, cpu::xc::XCType xc,
-                  AccReal& fuu, AccReal& fud, AccReal& fdu, AccReal& fdd) {
-    const double ru = std::max(static_cast<double>(rho_up), 1e-14);
-    const double rd = std::max(static_cast<double>(rho_dn), 1e-14);
-    const double h = std::max(1e-6 * std::max(ru, rd), 1e-12);
-    const auto vpu = cpu::xc::evaluate_xc(xc, ru + h, rd);
-    const auto vmu = cpu::xc::evaluate_xc(xc, ru - h, rd);
-    const auto vpd = cpu::xc::evaluate_xc(xc, ru, rd + h);
-    const auto vmd = cpu::xc::evaluate_xc(xc, ru, rd - h);
-    fuu = static_cast<AccReal>((vpu.vrho_alpha - vmu.vrho_alpha) / (2.0 * h));
-    fdu = static_cast<AccReal>((vpu.vrho_beta - vmu.vrho_beta) / (2.0 * h));
-    fud = static_cast<AccReal>((vpd.vrho_alpha - vmd.vrho_alpha) / (2.0 * h));
-    fdd = static_cast<AccReal>((vpd.vrho_beta - vmd.vrho_beta) / (2.0 * h));
-}
+/// Pure semi-local XC only (LSDA + pure GGA). Hybrids need an exact-exchange
+/// response.
+bool dfpt_xc_supported(cpu::xc::XCType xc) { return cpu::xc::hybrid_exchange_fraction(xc) == 0.0; }
 
-/// \(K_{\mathrm{xc}}^{\sigma}\) via FD of `XCBuilder::step_spin` (pure GGA).
-void apply_xc_kernel_spin_fd(XCBuilder& xc, PWWorkspace& ws,
-                             const GVectorList& gv0,
-                             const std::vector<Cx> rho0_spin[2],
-                             cpu::xc::XCType xc_type, const AccReal* dn_up,
-                             const AccReal* dn_dn, AccReal* dv_xc_up,
-                             AccReal* dv_xc_dn, fftw_complex* work,
-                             AccReal eps) {
-    const int ng0 = gv0.count();
-    const int nr = ws.nr;
-    std::vector<Cx> dng_u(static_cast<std::size_t>(ng0));
-    std::vector<Cx> dng_d(static_cast<std::size_t>(ng0));
-    real_to_sphere(ws, gv0, dn_up, dng_u.data(), work);
-    real_to_sphere(ws, gv0, dn_dn, dng_d.data(), work);
-
-    AccReal max_abs = AccReal(0);
-    for (int i = 0; i < nr; ++i) {
-        max_abs = std::max(max_abs, std::abs(dn_up[i]));
-        max_abs = std::max(max_abs, std::abs(dn_dn[i]));
-    }
-    AccReal eps_use = eps;
-    if (max_abs > AccReal(1e-20)) {
-        eps_use = std::min(eps, AccReal(1e-5) / max_abs);
-        eps_use = std::max(eps_use, AccReal(1e-8));
-    }
-
-    const XCBuilder::ResponseChannel channels[] = {
-        {rho0_spin[0], dng_u, {dv_xc_up, static_cast<std::size_t>(nr)}},
-        {rho0_spin[1], dng_d, {dv_xc_dn, static_cast<std::size_t>(nr)}}};
-    xc.response(ws, xc_type, channels, eps_use);
-}
-
-DfptGammaOutput dfpt_gamma_spin_impl(const cpu::Frame& frame, const PW& method,
-                                     AccReal response_tol,
-                                     int response_max_iter, AccReal cg_tol,
-                                     int cg_max_iter, AccReal mix_beta) {
-    const int n = frame.nlocal();
-    const int dim = 3 * n;
-
-    const int n_elec =
-        internal::assign_nc_species(frame, method.potentials).n_elec;
-    if (method.multiplicity < 1)
-        throw std::invalid_argument(
-            "dfpt_gamma_force_constants: multiplicity must be >= 1 when "
-            "spin_polarized");
-    const int mag = method.multiplicity - 1;
-    if ((n_elec + mag) % 2 != 0 || mag > n_elec)
-        throw std::invalid_argument(
-            "dfpt_gamma_force_constants: n_elec and multiplicity have "
-            "incompatible parity");
-    const int n_alpha = (n_elec + mag) / 2;
-    const int n_beta = (n_elec - mag) / 2;
-    const int n_occ_fixed[2] = {n_alpha, n_beta};
-    const bool use_smear = (method.smearing != ATV::electronic::Smearing::none);
-    if (use_smear && !(method.degauss > 0.0))
-        throw std::invalid_argument(
-            "dfpt_gamma_force_constants: degauss must be > 0 [Ry] when "
-            "smearing is enabled");
-    ATV::electronic::Smearing smear_kind =
-        ATV::electronic::Smearing::fermi_dirac;
-    if (method.smearing == ATV::electronic::Smearing::methfessel_paxton)
-        smear_kind = ATV::electronic::Smearing::methfessel_paxton;
-    else if (method.smearing == ATV::electronic::Smearing::gaussian)
-        smear_kind = ATV::electronic::Smearing::gaussian;
-    const AccReal degauss_ha =
-        static_cast<AccReal>(method.degauss) * AccReal(0.5);
-    const int mp_order = method.mp_order;
-    constexpr AccReal kOccThr = AccReal(1e-8);
-    // Davidson bands: fixed uses max(N↑,N↓); smear adds empty states near E_F.
-    int n_bands = std::max(std::max(n_alpha, n_beta), 1);
-    if (use_smear) {
-        const int n_occ_ceil = std::max((n_elec + 1) / 2, 1);
-        n_bands =
-            std::max(n_occ_ceil + std::max(method.extra_bands, 0), n_bands);
-    }
-
-    PoissonSolver poisson;
-    XCBuilder xc(method.qe_pw92);
-    VeffBuilder veff;
-    DensityBuilder density;
-    DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
-
-    DfptGammaOutput out;
-    PWSetup prob;
-    PWWorkspace ws;
-    setup_pw_problem(frame, method.potentials, method.ecut_ry, method.k_mesh,
-                     prob, ws, method.fft_grid, method.ecutrho_ry);
-    auto& gv0 = prob.gv0;
-    const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
-    const AccReal omega = ws.omega;
-    const int nr = ws.nr;
-    const int ng0 = gv0.count();
-    const AccReal dV = omega / AccReal(nr);
-    ws.mix_beta = AccReal(method.mix_beta);
-    ws.pulay_depth = method.pulay_depth;
-    ws.nspin = 2;
-
-    // Spin density channels.
-    const std::size_t ngs = static_cast<std::size_t>(ng0);
-    ws.rho_spin_G.resize(2);
-    ws.rho_spin_G_old.resize(2);
-    ws.V_xc_spin_G.resize(2);
-    for (int s = 0; s < 2; ++s) {
-        ws.rho_spin_G[s].resize({ngs});
-        ws.rho_spin_G_old[s].resize({ngs});
-        ws.V_xc_spin_G[s].resize({ngs});
-    }
-    const AccReal fa =
-        (n_elec > 0) ? AccReal(n_alpha) / AccReal(n_elec) : AccReal(0.5);
-    const AccReal fb =
-        (n_elec > 0) ? AccReal(n_beta) / AccReal(n_elec) : AccReal(0.5);
-    for (int ig = 0; ig < ng0; ++ig) {
-        ws.rho_spin_G[0][ig] = fa * ws.rho_G[ig];
-        ws.rho_spin_G[1][ig] = fb * ws.rho_G[ig];
-        ws.rho_spin_G_old[0][ig] = ws.rho_spin_G[0][ig];
-        ws.rho_spin_G_old[1][ig] = ws.rho_spin_G[1][ig];
-    }
-
-    xc.prepare(ws);
-    veff.prepare(ws);
-    density.prepare(ws);
-    density.reset(ws);
-    davidson.prepare(ws);
-
-    // ── Collinear SCF (fixed N↑/N↓ from multiplicity) ──
-    // Metallic smearing is applied on the frozen eigenstates used for the
-    // Sternheimer weights and optional δμ (de Gironcoli). For gapped fill
-    // (this product twin) FD occupations snap to {0,1} and the path matches
-    // fixed-occ spin DFPT. Self-consistent Mermin spin-density for open
-    // metals reuses the same response; a fully fractional GS density loop is
-    // available via PW::run (spin+smear) when needed as a follow-on.
-    // Both spin channels share the canonical joint-density Pulay history.
-    bool scf_ok = false;
-    for (int iter = 0; iter < method.max_iter; ++iter) {
-        for (int ig = 0; ig < ng0; ++ig)
-            ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
-        poisson.step(ws);
-        xc.step_spin(ws, method.xc);
-
-        xt::xarray<std::complex<AccReal>> rho_out[2];
-        const auto saved_point = ws.point();
-        for (int s = 0; s < 2; ++s) {
-            for (int ig = 0; ig < ng0; ++ig)
-                ws.V_xc_G[ig] = ws.V_xc_spin_G[s][ig];
-            veff.step(ws);
-            density.begin(ws);
-            for (int ik = 0; ik < n_kpts; ++ik) {
-                ws.bind(prob.mesh.point(static_cast<std::size_t>(ik)));
-                davidson.step(ws);
-                const AccReal weight =
-                    prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                // Integer channel fill for GS density (multiplicity constraint).
-                density.accumulate_kpoint(ws, weight, n_occ_fixed[s],
-                                          AccReal(1));
-                ws.bind(saved_point);
-            }
-            density.extract(ws, rho_out[s]);
-        }
-        const AccReal rms = density.mix_spin(ws, rho_out[0], rho_out[1]);
-        if ((iter + 1) % 20 == 0 || rms < AccReal(method.tol))
-            ATV_DEBUG("[pw][dfpt] spin SCF iter={} dens_rms={:.3e}", iter + 1,
-                      rms);
-        if (rms < AccReal(method.tol)) {
-            scf_ok = true;
-            break;
-        }
-    }
-    out.scf_converged = scf_ok;
-    if (!scf_ok)
-        ATV_WARN("[pw][dfpt] collinear ground-state SCF not converged; "
-                 "response uses last density");
-
-    // Freeze total density + spin XC / Veff for each channel.
-    for (int ig = 0; ig < ng0; ++ig)
-        ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
-    poisson.step(ws);
-    xc.step_spin(ws, method.xc);
-
-    const bool use_gga = cpu::xc::is_gga(method.xc);
-    std::vector<Cx> rho0_spin[2];
-    for (int s = 0; s < 2; ++s) {
-        rho0_spin[s].resize(ngs);
-        for (int ig = 0; ig < ng0; ++ig)
-            rho0_spin[s][static_cast<std::size_t>(ig)] = ws.rho_spin_G[s][ig];
-    }
-    std::vector<AccReal> rho_up_r(static_cast<std::size_t>(nr));
-    std::vector<AccReal> rho_dn_r(static_cast<std::size_t>(nr));
-    FFTWBuffer<fftw_complex> work_buf(static_cast<std::size_t>(nr));
-    FFTWBuffer<fftw_complex> work_buf2(static_cast<std::size_t>(nr));
-    sphere_to_real(ws, gv0, rho0_spin[0].data(), rho_up_r.data(),
-                   work_buf.data());
-    sphere_to_real(ws, gv0, rho0_spin[1].data(), rho_dn_r.data(),
-                   work_buf.data());
-
-    // Local f_xc table for pure LDA (4 channels per grid point).
-    std::vector<AccReal> fuu(static_cast<std::size_t>(nr), AccReal(0));
-    std::vector<AccReal> fud(static_cast<std::size_t>(nr), AccReal(0));
-    std::vector<AccReal> fdu(static_cast<std::size_t>(nr), AccReal(0));
-    std::vector<AccReal> fdd(static_cast<std::size_t>(nr), AccReal(0));
-    if (!use_gga) {
-        for (int i = 0; i < nr; ++i)
-            lda_spin_fxc(
-                std::max(rho_up_r[static_cast<std::size_t>(i)], AccReal(0)),
-                std::max(rho_dn_r[static_cast<std::size_t>(i)], AccReal(0)),
-                method.xc, fuu[static_cast<std::size_t>(i)],
-                fud[static_cast<std::size_t>(i)],
-                fdu[static_cast<std::size_t>(i)],
-                fdd[static_cast<std::size_t>(i)]);
-    }
-
-    // Frozen V_eff_r per spin.
-    std::vector<AccReal> veff_r[2];
-    for (int s = 0; s < 2; ++s) {
-        for (int ig = 0; ig < ng0; ++ig)
-            ws.V_xc_G[ig] = ws.V_xc_spin_G[s][ig];
-        veff.step(ws);
-        veff_r[s].assign(ws.V_eff_r.begin(), ws.V_eff_r.begin() + nr);
-    }
-
-    // Eigenstates per (spin, k) with spinor occupations f in [0,1].
-    struct KState {
-        std::vector<Cx> wfc;      // n_bands x ng
-        std::vector<AccReal> eps; // n_bands
-        std::vector<AccReal> occ; // n_bands, f in [0,1]
-        int ng = 0;
-    };
-    std::vector<KState> kstates(static_cast<std::size_t>(2 * n_kpts));
-    auto bind_k = [&](int ik) {
-        ws.bind(prob.mesh.point(static_cast<std::size_t>(ik)));
-    };
-    for (int s = 0; s < 2; ++s) {
-        // Bind frozen H_σ.
-        for (int i = 0; i < nr; ++i)
-            ws.V_eff_r[i] = veff_r[s][static_cast<std::size_t>(i)];
-        for (int ik = 0; ik < n_kpts; ++ik) {
-            bind_k(ik);
-            davidson.step(ws);
-            auto& ks = kstates[static_cast<std::size_t>(s * n_kpts + ik)];
-            ks.ng = ws.n_g;
-            ks.eps.assign(ws.eigenvalues.begin(),
-                          ws.eigenvalues.begin() + n_bands);
-            ks.wfc.resize(static_cast<std::size_t>(n_bands)
-                          * static_cast<std::size_t>(ws.n_g));
-            for (int b = 0; b < n_bands; ++b)
-                for (int ig = 0; ig < ws.n_g; ++ig)
-                    ks.wfc[static_cast<std::size_t>(b) * ws.n_g + ig] =
-                        ws.wfc(b, ig);
-            ks.occ.assign(static_cast<std::size_t>(n_bands), AccReal(0));
-            if (!use_smear) {
-                for (int b = 0; b < n_occ_fixed[s]; ++b)
-                    ks.occ[static_cast<std::size_t>(b)] = AccReal(1);
-            }
-        }
-    }
-    AccReal mu_ha = AccReal(0);
-    if (use_smear) {
-        std::vector<AccReal> all_evals;
-        std::vector<AccReal> all_weights;
-        all_evals.reserve(static_cast<std::size_t>(2 * n_kpts * n_bands));
-        all_weights.reserve(static_cast<std::size_t>(2 * n_kpts * n_bands));
-        for (int s = 0; s < 2; ++s) {
-            for (int ik = 0; ik < n_kpts; ++ik) {
-                const AccReal w =
-                    prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                const auto& ks =
-                    kstates[static_cast<std::size_t>(s * n_kpts + ik)];
-                for (int b = 0; b < n_bands; ++b) {
-                    all_evals.push_back(ks.eps[static_cast<std::size_t>(b)]);
-                    all_weights.push_back(w);
-                }
-            }
-        }
-        mu_ha = find_fermi_level(all_evals, all_weights, AccReal(n_elec),
-                                 degauss_ha, smear_kind, mp_order, AccReal(1));
-        for (int s = 0; s < 2; ++s) {
-            for (int ik = 0; ik < n_kpts; ++ik) {
-                auto& ks = kstates[static_cast<std::size_t>(s * n_kpts + ik)];
-                for (int b = 0; b < n_bands; ++b)
-                    ks.occ[static_cast<std::size_t>(b)] =
-                        smear_f_spinor(ks.eps[static_cast<std::size_t>(b)],
-                                       mu_ha, degauss_ha, smear_kind, mp_order);
-            }
-        }
-    }
-    ws.bind({prob.gv0});
-
-    const auto vg = nc_vloc_to_gspace(prob.ions.species, gv0, omega);
-
-    std::vector<Vec3> pos_ang_v(static_cast<std::size_t>(n));
+/// Refuse partially filled bands, which respond through transitions between
+/// them. Only the restricted Γ assembly has that term (`MetallicResponse`).
+void require_whole_occupations(std::span<const AccReal> occ, AccReal full)
+{
+    for (const auto f : occ)
     {
-        const StorageReal* sx = frame.span(kAtom_x);
-        const StorageReal* sy = frame.span(kAtom_y);
-        const StorageReal* sz = frame.span(kAtom_z);
-        for (int i = 0; i < n; ++i)
-            pos_ang_v[static_cast<std::size_t>(i)] = {
-                static_cast<AccReal>(sx[i]), static_cast<AccReal>(sy[i]),
-                static_cast<AccReal>(sz[i])};
-    }
-
-    std::vector<std::vector<AccReal>> dvloc_r(
-        static_cast<std::size_t>(dim),
-        std::vector<AccReal>(static_cast<std::size_t>(nr), AccReal(0)));
-    {
-        std::vector<Cx> dvg(static_cast<std::size_t>(ng0));
-        for (int ia = 0; ia < n; ++ia) {
-            const AccReal ax =
-                ws.atom_pos_bohr[static_cast<std::size_t>(ia)][0];
-            const AccReal ay =
-                ws.atom_pos_bohr[static_cast<std::size_t>(ia)][1];
-            const AccReal az =
-                ws.atom_pos_bohr[static_cast<std::size_t>(ia)][2];
-            for (int a = 0; a < 3; ++a) {
-                for (int ig = 0; ig < ng0; ++ig) {
-                    const AccReal ga = gv0.g[ig][a];
-                    const AccReal phase = gv0.g[ig][0] * ax + gv0.g[ig][1] * ay
-                                          + gv0.g[ig][2] * az;
-                    const Cx eir(std::cos(phase), -std::sin(phase));
-                    dvg[static_cast<std::size_t>(ig)] =
-                        Cx(0, -1) * ga * vg[prob.ions.atom_species[ia]][ig]
-                        * eir;
-                }
-                sphere_to_real(
-                    ws, gv0, dvg.data(),
-                    dvloc_r[static_cast<std::size_t>(3 * ia + a)].data(),
-                    work_buf.data());
-            }
-        }
-    }
-
-    std::vector<AccReal> C =
-        ewald_dynamical_matrix(pos_ang_v, prob.ions.ionic_charges, frame.box);
-    auto Cat = [&](int mu, int nu) -> AccReal& {
-        return C[static_cast<std::size_t>(mu) * dim + nu];
-    };
-
-    // Expectation: local ∂²V_loc + KB ∂² (sum spins, weight f_sigma).
-    for (int ia = 0; ia < n; ++ia) {
-        const AccReal ax = ws.atom_pos_bohr[static_cast<std::size_t>(ia)][0];
-        const AccReal ay = ws.atom_pos_bohr[static_cast<std::size_t>(ia)][1];
-        const AccReal az = ws.atom_pos_bohr[static_cast<std::size_t>(ia)][2];
-        for (int ig = 0; ig < ng0; ++ig) {
-            const AccReal phase =
-                gv0.g[ig][0] * ax + gv0.g[ig][1] * ay + gv0.g[ig][2] * az;
-            const Cx eir(std::cos(phase), -std::sin(phase));
-            const AccReal re = (std::conj(ws.rho_G[ig])
-                                * (vg[prob.ions.atom_species[ia]][ig] * eir))
-                                   .real();
-            for (int a = 0; a < 3; ++a)
-                for (int b = 0; b < 3; ++b)
-                    Cat(3 * ia + a, 3 * ia + b) -=
-                        omega * gv0.g[ig][a] * gv0.g[ig][b] * re;
-        }
-    }
-    {
-        std::vector<KbMoments> mo;
-        for (int s = 0; s < 2; ++s) {
-            for (int i = 0; i < nr; ++i)
-                ws.V_eff_r[i] = veff_r[s][static_cast<std::size_t>(i)];
-            for (int ik = 0; ik < n_kpts; ++ik) {
-                bind_k(ik);
-                const auto& ks =
-                    kstates[static_cast<std::size_t>(s * n_kpts + ik)];
-                const AccReal w =
-                    prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                for (int b = 0; b < n_bands; ++b) {
-                    const AccReal f_b = ks.occ[static_cast<std::size_t>(b)];
-                    if (f_b < kOccThr)
-                        continue;
-                    const Cx* psi =
-                        ks.wfc.data() + static_cast<std::ptrdiff_t>(b) * ks.ng;
-                    for (std::size_t ia = 0; ia < ws.kb_proj.size(); ++ia) {
-                        for (std::size_t ip = 0; ip < ws.kb_proj[ia].size();
-                             ++ip) {
-                            const AccReal Dc = ws.kb_proj[ia][ip].d;
-                            if (Dc == AccReal(0))
-                                continue;
-                            kb_moments(ws.projectors(), ia, ip, psi,
-                                       /*want_t=*/true, mo);
-                            for (const auto& mm : mo) {
-                                for (int a = 0; a < 3; ++a)
-                                    for (int bb = 0; bb < 3; ++bb) {
-                                        const AccReal term =
-                                            w * f_b * Dc
-                                            * (AccReal(-2)
-                                                   * (mm.t[a][bb]
-                                                      * std::conj(mm.c))
-                                                         .real()
-                                               + AccReal(2)
-                                                     * (mm.s[a]
-                                                        * std::conj(mm.s[bb]))
-                                                           .real());
-                                        Cat(3 * static_cast<int>(ia) + a,
-                                            3 * static_cast<int>(ia) + bb) +=
-                                            term;
-                                    }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        ws.bind({prob.gv0});
-    }
-
-    // Response: Δn↑, Δn↓; weight spinor occupations f in [0,1].
-    bool all_responses_converged = true;
-    // dpsi[s * n_kpts * n_bands + ik * n_bands + b]
-    const int n_bmax = n_bands;
-    std::vector<std::vector<Cx>> dpsi(
-        static_cast<std::size_t>(2 * n_kpts * n_bmax));
-
-    std::vector<AccReal> dn_mixed_u(static_cast<std::size_t>(nr));
-    std::vector<AccReal> dn_mixed_d(static_cast<std::size_t>(nr));
-    std::vector<AccReal> dn_new_u(static_cast<std::size_t>(nr));
-    std::vector<AccReal> dn_new_d(static_cast<std::size_t>(nr));
-    std::vector<AccReal> dv_h_r(static_cast<std::size_t>(nr));
-    std::vector<AccReal> dv_xc_u(static_cast<std::size_t>(nr));
-    std::vector<AccReal> dv_xc_d(static_cast<std::size_t>(nr));
-    std::vector<AccReal> dv_scr_u(static_cast<std::size_t>(nr));
-    std::vector<AccReal> dv_scr_d(static_cast<std::size_t>(nr));
-    std::vector<Cx> dn_g(static_cast<std::size_t>(ng0));
-    std::vector<Cx> rhs, hpsi_tmp;
-
-    ResponseMixer response_mixer(static_cast<std::size_t>(nr), 2, mix_beta,
-                                 method.pulay_depth);
-
-    for (int mu = 0; mu < dim; ++mu) {
-        response_mixer.reset();
-        std::fill(dn_mixed_u.begin(), dn_mixed_u.end(), AccReal(0));
-        std::fill(dn_mixed_d.begin(), dn_mixed_d.end(), AccReal(0));
-        std::fill(dv_h_r.begin(), dv_h_r.end(), AccReal(0));
-        std::fill(dv_xc_u.begin(), dv_xc_u.end(), AccReal(0));
-        std::fill(dv_xc_d.begin(), dv_xc_d.end(), AccReal(0));
-        for (auto& v : dpsi)
-            v.clear();
-        const int atom_mu = mu / 3;
-        const int axis_mu = mu % 3;
-
-        bool converged = false;
-        for (int rit = 0; rit < response_max_iter; ++rit) {
-            for (int i = 0; i < nr; ++i) {
-                const AccReal dvl = dvloc_r[static_cast<std::size_t>(mu)]
-                                           [static_cast<std::size_t>(i)];
-                dv_scr_u[static_cast<std::size_t>(i)] =
-                    dvl + dv_h_r[static_cast<std::size_t>(i)]
-                    + dv_xc_u[static_cast<std::size_t>(i)];
-                dv_scr_d[static_cast<std::size_t>(i)] =
-                    dvl + dv_h_r[static_cast<std::size_t>(i)]
-                    + dv_xc_d[static_cast<std::size_t>(i)];
-            }
-
-            std::fill(dn_new_u.begin(), dn_new_u.end(), AccReal(0));
-            std::fill(dn_new_d.begin(), dn_new_d.end(), AccReal(0));
-
-            for (int s = 0; s < 2; ++s) {
-                AccReal* dn_new = (s == 0) ? dn_new_u.data() : dn_new_d.data();
-                const AccReal* dv_scr =
-                    (s == 0) ? dv_scr_u.data() : dv_scr_d.data();
-                for (int i = 0; i < nr; ++i)
-                    ws.V_eff_r[i] = veff_r[s][static_cast<std::size_t>(i)];
-
-                for (int ik = 0; ik < n_kpts; ++ik) {
-                    bind_k(ik);
-                    const auto& ks =
-                        kstates[static_cast<std::size_t>(s * n_kpts + ik)];
-                    const int ngk = ks.ng;
-                    const AccReal w =
-                        prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                    rhs.resize(static_cast<std::size_t>(ngk));
-
-                    // Projector: bands with f >= thr.
-                    int n_proj = 0;
-                    for (int b = 0; b < n_bands; ++b)
-                        if (ks.occ[static_cast<std::size_t>(b)] >= kOccThr)
-                            ++n_proj;
-                    if (n_proj < 1)
-                        n_proj = 1;
-                    std::vector<Cx> proj_wfc(static_cast<std::size_t>(n_proj)
-                                             * static_cast<std::size_t>(ngk));
-                    {
-                        int ip = 0;
-                        for (int b = 0; b < n_bands && ip < n_proj; ++b) {
-                            if (ks.occ[static_cast<std::size_t>(b)] < kOccThr)
-                                continue;
-                            const Cx* psi =
-                                ks.wfc.data()
-                                + static_cast<std::ptrdiff_t>(b) * ngk;
-                            std::copy(psi, psi + ngk,
-                                      proj_wfc.begin()
-                                          + static_cast<std::ptrdiff_t>(ip)
-                                                * ngk);
-                            ++ip;
-                        }
-                        n_proj = std::max(ip, 1);
-                    }
-
-                    for (int b = 0; b < n_bands; ++b) {
-                        const AccReal f_b = ks.occ[static_cast<std::size_t>(b)];
-                        if (f_b < kOccThr)
-                            continue;
-                        const Cx* psi = ks.wfc.data()
-                                        + static_cast<std::ptrdiff_t>(b) * ngk;
-                        apply_mult_potential(ws, dv_scr, psi, rhs.data(),
-                                             work_buf.data());
-                        add_dnl_psi(ws.projectors(),
-                                    static_cast<std::size_t>(atom_mu), axis_mu,
-                                    psi, rhs.data());
-                        for (int ig = 0; ig < ngk; ++ig)
-                            rhs[static_cast<std::size_t>(ig)] =
-                                -rhs[static_cast<std::size_t>(ig)];
-
-                        auto& x = dpsi[static_cast<std::size_t>(
-                            (s * n_kpts + ik) * n_bmax + b)];
-                        if (static_cast<int>(x.size()) != ngk)
-                            x.assign(static_cast<std::size_t>(ngk), Cx(0, 0));
-                        const int its = sternheimer_cg(
-                            ws, proj_wfc.data(), n_proj, ks.eps[b], rhs.data(),
-                            x.data(), cg_tol, cg_max_iter, work_buf2.data());
-                        if (its > cg_max_iter)
-                            ATV_WARN("[pw][dfpt] spin CG not converged "
-                                     "(mu={} s={} ik={} band={})",
-                                     mu, s, ik, b);
-
-                        // Δn_σ += w · f · 2 Re[ψ* Δψ] / Ω
-                        pad_sphere_to_grid(ws, *ws.gvec, ngk, psi,
-                                           work_buf.data());
-                        ws.fft->c2c_bwd(work_buf.data());
-                        pad_sphere_to_grid(ws, *ws.gvec, ngk, x.data(),
-                                           work_buf2.data());
-                        ws.fft->c2c_bwd(work_buf2.data());
-                        const AccReal pref = w * f_b * AccReal(2) / omega;
-                        for (int i = 0; i < nr; ++i) {
-                            const AccReal re =
-                                static_cast<AccReal>(work_buf.data()[i][0])
-                                    * static_cast<AccReal>(
-                                        work_buf2.data()[i][0])
-                                + static_cast<AccReal>(work_buf.data()[i][1])
-                                      * static_cast<AccReal>(
-                                          work_buf2.data()[i][1]);
-                            dn_new[i] += pref * re;
-                        }
-                    }
-                }
-            }
-            ws.bind({prob.gv0});
-
-            // Metallic Gamma: shared-mu Fermi shift so ∫(Δn↑+Δn↓)=0.
-            if (use_smear && degauss_ha > AccReal(0)) {
-                AccReal q_dn = AccReal(0);
-                for (int i = 0; i < nr; ++i)
-                    q_dn += (dn_new_u[static_cast<std::size_t>(i)]
-                             + dn_new_d[static_cast<std::size_t>(i)])
-                            * dV;
-                AccReal dN_dmu = AccReal(0);
-                std::vector<AccReal> rho_mu_u(static_cast<std::size_t>(nr),
-                                              AccReal(0));
-                std::vector<AccReal> rho_mu_d(static_cast<std::size_t>(nr),
-                                              AccReal(0));
-                for (int s = 0; s < 2; ++s) {
-                    AccReal* rho_mu =
-                        (s == 0) ? rho_mu_u.data() : rho_mu_d.data();
-                    for (int ik = 0; ik < n_kpts; ++ik) {
-                        bind_k(ik);
-                        const auto& ks =
-                            kstates[static_cast<std::size_t>(s * n_kpts + ik)];
-                        const int ngk = ks.ng;
-                        const AccReal w =
-                            prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                        for (int b = 0; b < n_bands; ++b) {
-                            const AccReal f_b =
-                                ks.occ[static_cast<std::size_t>(b)];
-                            AccReal df_dmu = AccReal(0);
-                            const AccReal x =
-                                (ks.eps[static_cast<std::size_t>(b)] - mu_ha)
-                                / degauss_ha;
-                            if (smear_kind
-                                == ATV::electronic::Smearing::fermi_dirac) {
-                                if (f_b > AccReal(1e-14)
-                                    && f_b < AccReal(1) - AccReal(1e-14))
-                                    df_dmu =
-                                        f_b * (AccReal(1) - f_b) / degauss_ha;
-                            } else {
-                                constexpr AccReal kSqrtPi =
-                                    AccReal(1.77245385090551602729);
-                                AccReal xx = x * x;
-                                if (xx > AccReal(200))
-                                    xx = AccReal(200);
-                                df_dmu = std::exp(-xx) / (degauss_ha * kSqrtPi);
-                            }
-                            if (std::abs(df_dmu) < AccReal(1e-20))
-                                continue;
-                            dN_dmu += w * df_dmu;
-                            const Cx* psi =
-                                ks.wfc.data()
-                                + static_cast<std::ptrdiff_t>(b) * ngk;
-                            pad_sphere_to_grid(ws, *ws.gvec, ngk, psi,
-                                               work_buf.data());
-                            ws.fft->c2c_bwd(work_buf.data());
-                            const AccReal pref = w * df_dmu / omega;
-                            for (int i = 0; i < nr; ++i) {
-                                const AccReal re =
-                                    static_cast<AccReal>(work_buf.data()[i][0]);
-                                const AccReal im =
-                                    static_cast<AccReal>(work_buf.data()[i][1]);
-                                rho_mu[i] += pref * (re * re + im * im);
-                            }
-                        }
-                    }
-                }
-                ws.bind({prob.gv0});
-                if (dN_dmu > AccReal(1e-8)) {
-                    const AccReal dmu = -q_dn / dN_dmu;
-                    for (int i = 0; i < nr; ++i) {
-                        dn_new_u[static_cast<std::size_t>(i)] +=
-                            dmu * rho_mu_u[static_cast<std::size_t>(i)];
-                        dn_new_d[static_cast<std::size_t>(i)] +=
-                            dmu * rho_mu_d[static_cast<std::size_t>(i)];
-                    }
-                }
-            }
-
-            AccReal diff2 = 0;
-            for (int i = 0; i < nr; ++i) {
-                const AccReal du = dn_new_u[static_cast<std::size_t>(i)]
-                                   - dn_mixed_u[static_cast<std::size_t>(i)];
-                const AccReal dd = dn_new_d[static_cast<std::size_t>(i)]
-                                   - dn_mixed_d[static_cast<std::size_t>(i)];
-                diff2 += du * du + dd * dd;
-            }
-            const AccReal delta = std::sqrt(diff2 * dV);
-            const bool this_converged = (delta < response_tol);
-            if (this_converged) {
-                std::copy(dn_new_u.begin(), dn_new_u.end(), dn_mixed_u.begin());
-                std::copy(dn_new_d.begin(), dn_new_d.end(), dn_mixed_d.begin());
-                converged = true;
-                ATV_DEBUG("[pw][dfpt] spin response mu={} converged iter={} "
-                          "delta={:.3e}",
-                          mu, rit + 1, delta);
-                break;
-            }
-            response_mixer.mix<AccReal>(
-                {{dn_mixed_u, dn_new_u}, {dn_mixed_d, dn_new_d}});
-
-            // ΔV_H from total Δn.
-            std::vector<AccReal> dn_tot(static_cast<std::size_t>(nr));
-            for (int i = 0; i < nr; ++i)
-                dn_tot[static_cast<std::size_t>(i)] =
-                    dn_mixed_u[static_cast<std::size_t>(i)]
-                    + dn_mixed_d[static_cast<std::size_t>(i)];
-            real_to_sphere(ws, gv0, dn_tot.data(), dn_g.data(),
-                           work_buf.data());
-            for (int ig = 0; ig < ng0; ++ig) {
-                const AccReal g2 = gv0.g[ig].norm_squared();
-                if (g2 < AccReal(1e-16))
-                    dn_g[static_cast<std::size_t>(ig)] = Cx(0, 0);
-                else
-                    dn_g[static_cast<std::size_t>(ig)] *=
-                        AccReal(4) * AccReal(units::pi) / g2;
-            }
-            sphere_to_real(ws, gv0, dn_g.data(), dv_h_r.data(),
-                           work_buf.data());
-
-            // Spin XC kernel.
-            if (!use_gga) {
-                std::vector<AccReal> tmp_u(static_cast<std::size_t>(nr));
-                std::vector<AccReal> tmp_d(static_cast<std::size_t>(nr));
-                for (int i = 0; i < nr; ++i) {
-                    tmp_u[static_cast<std::size_t>(i)] =
-                        fuu[static_cast<std::size_t>(i)]
-                            * dn_mixed_u[static_cast<std::size_t>(i)]
-                        + fud[static_cast<std::size_t>(i)]
-                              * dn_mixed_d[static_cast<std::size_t>(i)];
-                    tmp_d[static_cast<std::size_t>(i)] =
-                        fdu[static_cast<std::size_t>(i)]
-                            * dn_mixed_u[static_cast<std::size_t>(i)]
-                        + fdd[static_cast<std::size_t>(i)]
-                              * dn_mixed_d[static_cast<std::size_t>(i)];
-                }
-                real_to_sphere(ws, gv0, tmp_u.data(), dn_g.data(),
-                               work_buf.data());
-                sphere_to_real(ws, gv0, dn_g.data(), dv_xc_u.data(),
-                               work_buf.data());
-                real_to_sphere(ws, gv0, tmp_d.data(), dn_g.data(),
-                               work_buf.data());
-                sphere_to_real(ws, gv0, dn_g.data(), dv_xc_d.data(),
-                               work_buf.data());
-            } else {
-                apply_xc_kernel_spin_fd(xc, ws, gv0, rho0_spin, method.xc,
-                                        dn_mixed_u.data(), dn_mixed_d.data(),
-                                        dv_xc_u.data(), dv_xc_d.data(),
-                                        work_buf.data(), AccReal(1e-3));
-            }
-        }
-        if (!converged) {
-            all_responses_converged = false;
-            ATV_WARN("[pw][dfpt] spin response mu={} not converged after {} "
-                     "iters",
-                     mu, response_max_iter);
-        }
-
-        // Local: ∫ Δn_tot ΔV_loc
-        for (int nu = 0; nu < dim; ++nu) {
-            AccReal ssum = 0;
-            const auto& dvl = dvloc_r[static_cast<std::size_t>(nu)];
-            for (int i = 0; i < nr; ++i)
-                ssum += (dn_mixed_u[static_cast<std::size_t>(i)]
-                         + dn_mixed_d[static_cast<std::size_t>(i)])
-                        * dvl[static_cast<std::size_t>(i)];
-            Cat(nu, mu) += ssum * dV;
-        }
-
-        // Nonlocal: Σ_{σ,k,i} w · f · 2 Re⟨Δψ|∂V_nl|ψ⟩
+        if (std::abs(f) > 1e-6 * full && std::abs(f - full) > 1e-6 * full)
         {
-            std::vector<KbMoments> mo_psi, mo_dpsi;
-            for (int s = 0; s < 2; ++s) {
-                for (int i = 0; i < nr; ++i)
-                    ws.V_eff_r[i] = veff_r[s][static_cast<std::size_t>(i)];
-                for (int ik = 0; ik < n_kpts; ++ik) {
-                    bind_k(ik);
-                    const auto& ks =
-                        kstates[static_cast<std::size_t>(s * n_kpts + ik)];
-                    const AccReal w =
-                        prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                    for (int b = 0; b < n_bands; ++b) {
-                        const AccReal f_b = ks.occ[static_cast<std::size_t>(b)];
-                        if (f_b < kOccThr)
-                            continue;
-                        const Cx* psi =
-                            ks.wfc.data()
-                            + static_cast<std::ptrdiff_t>(b) * ks.ng;
-                        const auto& x = dpsi[static_cast<std::size_t>(
-                            (s * n_kpts + ik) * n_bmax + b)];
-                        if (x.empty())
-                            continue;
-                        for (std::size_t ja = 0; ja < ws.kb_proj.size(); ++ja) {
-                            for (std::size_t ip = 0; ip < ws.kb_proj[ja].size();
-                                 ++ip) {
-                                const AccReal Dc = ws.kb_proj[ja][ip].d;
-                                if (Dc == AccReal(0))
-                                    continue;
-                                kb_moments(ws.projectors(), ja, ip, psi, false,
-                                           mo_psi);
-                                kb_moments(ws.projectors(), ja, ip, x.data(),
-                                           false, mo_dpsi);
-                                for (std::size_t m = 0; m < mo_psi.size();
-                                     ++m) {
-                                    const Cx cP = mo_psi[m].c;
-                                    const Cx cD = mo_dpsi[m].c;
-                                    for (int bb = 0; bb < 3; ++bb) {
-                                        const Cx el =
-                                            Cx(0, 1) * Dc
-                                            * (std::conj(cD) * mo_psi[m].s[bb]
-                                               - std::conj(mo_dpsi[m].s[bb])
-                                                     * cP);
-                                        Cat(3 * static_cast<int>(ja) + bb,
-                                            mu) +=
-                                            w * f_b * AccReal(2) * el.real();
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            ws.bind({prob.gv0});
+            throw std::invalid_argument("DFPT: a band is partially filled. This is supported for "
+                                        "spin_polarized = false at Gamma or at a q that fits a "
+                                        "supercell of at most 8 cells. Otherwise lower degauss until "
+                                        "every band is full or empty");
         }
     }
-    out.response_converged = all_responses_converged;
+}
 
-    AccReal max_asym = 0;
-    for (int i = 0; i < dim; ++i)
-        for (int j = i + 1; j < dim; ++j) {
-            const AccReal d = std::abs(Cat(i, j) - Cat(j, i)) * AccReal(0.5);
-            if (d > max_asym)
-                max_asym = d;
-            const AccReal avg = AccReal(0.5) * (Cat(i, j) + Cat(j, i));
-            Cat(i, j) = avg;
-            Cat(j, i) = avg;
+/// How many bands one spin channel needs, and how many of them fixed
+/// occupations fill.
+struct BandCount
+{
+    int electrons;
+    int bands;
+    std::array<int, 2> filled;
+};
+
+BandCount count_bands(const cpu::Frame& frame, const PW& method, const char* where)
+{
+    const int electrons = internal::assign_nc_species(frame, method.potentials()).n_elec;
+    const bool smeared = method.smearing() != ATV::electronic::Smearing::none;
+    const int with_empty = std::max((electrons + 1) / 2, 1) + method.extra_bands();
+    if (method.spin_polarized())
+    {
+        const auto filled = collinear_occupations(electrons, method.multiplicity(), where);
+        const int bands = std::max({filled[0], filled[1], 1});
+        return {electrons, smeared ? std::max(with_empty, bands) : bands, filled};
+    }
+    if (smeared)
+        return {electrons, with_empty, {}};
+    if (electrons % 2 != 0)
+        throw std::invalid_argument(std::string(where) + ": odd electron count needs spin/smearing");
+    const int bands = std::max(electrons / 2, 1);
+    return {electrons, bands, {bands, bands}};
+}
+
+/// Bands of one Bloch Hamiltonian in ascending energy, kept while the
+/// workspace moves on to other k-points.
+struct BandBlock
+{
+    std::vector<Cx> wfc;      ///< Coefficients, n_bands × ng, row-major.
+    std::vector<AccReal> eps; ///< Eigenvalues [Ha].
+    std::vector<AccReal> occ; ///< Electrons per band; signed for Methfessel–Paxton.
+    int ng = 0;
+
+    [[nodiscard]] int count() const { return static_cast<int>(eps.size()); }
+    [[nodiscard]] const Cx* band(int b) const { return wfc.data() + static_cast<std::ptrdiff_t>(b) * ng; }
+    /// Filled bands when every band is full or empty: the lowest ones.
+    [[nodiscard]] int filled() const
+    {
+        return static_cast<int>(std::ranges::count_if(occ, [](AccReal f) { return f >= static_cast<AccReal>(0.5); }));
+    }
+};
+
+/// Diagonalize the frozen Hamiltonian of @p ws at one k-point.
+BandBlock solve_bands(DavidsonSolver& davidson, PWWorkspace& ws, PWKPointView point, int n_bands)
+{
+    ws.bind(point);
+    davidson.step(ws);
+    BandBlock block;
+    block.ng = ws.n_g;
+    block.eps.assign(ws.eigenvalues.begin(), ws.eigenvalues.begin() + n_bands);
+    block.wfc.reserve(static_cast<std::size_t>(n_bands) * ws.n_g);
+    for (int b = 0; b < n_bands; ++b)
+    {
+        for (int ig = 0; ig < ws.n_g; ++ig)
+            block.wfc.push_back(ws.wfc(b, ig));
+    }
+    return block;
+}
+
+/// Fixed or smeared occupations of all blocks of one calculation.
+class Filling
+{
+  public:
+    explicit Filling(const PW& method)
+        : kind_(method.smearing()),
+          width_(static_cast<AccReal>(method.degauss()) * static_cast<AccReal>(rounded_units::rydberg_to_hartree)),
+          order_(method.mp_order()), full_(method.spin_polarized() ? 1 : 2)
+    {
+    }
+    [[nodiscard]] bool smeared() const { return kind_ != ATV::electronic::Smearing::none; }
+    /// Electrons in a full band: 2 restricted, 1 per spin channel.
+    [[nodiscard]] AccReal full() const { return full_; }
+
+    /// Fermi level shared by all blocks, ordered by spin channel, then k-point.
+    void find_level(std::span<const BandBlock> blocks, std::span<const AccReal> k_weights, int electrons)
+    {
+        std::vector<AccReal> energies;
+        std::vector<AccReal> weights;
+        for (std::size_t i = 0; i < blocks.size(); ++i)
+        {
+            energies.insert(energies.end(), blocks[i].eps.begin(), blocks[i].eps.end());
+            weights.insert(weights.end(), blocks[i].eps.size(), k_weights[i % k_weights.size()]);
         }
-    out.max_asymmetry = max_asym;
-    out.force_constants = std::move(C);
+        mu_ = find_fermi_level(energies, weights, static_cast<AccReal>(electrons), width_, kind_, order_, full_);
+    }
+    /// Occupy a block at the shared level, or its lowest @p filled bands.
+    void fill(BandBlock& block, int filled) const
+    {
+        for (int b = 0; b < block.count(); ++b)
+        {
+            const AccReal share =
+                smeared() ? smear_f_spinor(block.eps[b], mu_, width_, kind_, order_) : static_cast<AccReal>(b < filled);
+            block.occ.push_back(full_ * share);
+        }
+    }
+    /// Response of the partially filled bands of one block.
+    [[nodiscard]] MetallicResponse metallic_response(const BandBlock& block) const
+    {
+        return {block.eps, block.occ, mu_, width_, kind_, order_};
+    }
+
+  private:
+    ATV::electronic::Smearing kind_;
+    AccReal width_; // [Ha]
+    int order_;
+    AccReal full_;
+    AccReal mu_ = 0; // [Ha]
+};
+
+/// Exchange-correlation response kernel K_xc of the ground-state density:
+/// one channel for the total density, or two for α and β.
+///
+/// LDA uses a local table. GGA takes the central difference of the discrete
+/// ground-state potential of `XCBuilder`, gradients included.
+class XcKernel
+{
+  public:
+    XcKernel(const PWWorkspace& ws, const GVectorList& gv0, cpu::xc::XCType functional, int channels)
+        : functional_(functional), channels_(channels), density_(channels)
+    {
+        for (int s = 0; s < channels; ++s)
+        {
+            const auto& rho = channels == 1 ? ws.rho_G : ws.rho_spin_G[s];
+            density_[s].assign(rho.begin(), rho.begin() + gv0.count());
+        }
+        if (!cpu::xc::is_gga(functional))
+            tabulate_(ws, gv0);
+    }
+
+    /// Set @p dv to K_xc[Δn] of every channel. The caller owns @p builder,
+    /// which GGA needs prepared, and the scratch.
+    template <class Scalar>
+    void apply(XCBuilder& builder, const PWWorkspace& ws, const GVectorList& gv0,
+               std::span<const std::vector<Scalar>> dn, std::span<std::vector<Scalar>> dv, std::vector<Cx>& dn_g,
+               fftw_complex* work) const
+    {
+        if (!table_.empty())
+        {
+            for (int s = 0; s < channels_; ++s)
+            {
+                for (std::size_t i = 0; i < dn[s].size(); ++i)
+                {
+                    dv[s][i] = channels_ == 1 ? table_[0][i] * dn[0][i]
+                                              : table_[2 * static_cast<std::size_t>(s)][i] * dn[0][i] +
+                                                    table_[2 * static_cast<std::size_t>(s) + 1][i] * dn[1][i];
+                }
+                grid_to_sphere(ws, gv0, dv[s].data(), dn_g.data(), work);
+                sphere_to_grid(ws, gv0, dn_g.data(), dv[s].data(), work);
+            }
+        }
+        else if constexpr (std::is_same_v<Scalar, AccReal>)
+        {
+            differentiate_(builder, ws, gv0, dn, dv, work);
+        }
+        else
+        {
+            // The kernel is real: the two parts respond separately.
+            std::vector<std::vector<AccReal>> part(dn.size(), std::vector<AccReal>(dn[0].size()));
+            auto image = part;
+            for (const bool imaginary : {false, true})
+            {
+                for (int s = 0; s < channels_; ++s)
+                {
+                    std::ranges::transform(dn[s], part[s].begin(),
+                                           [&](Cx z) { return imaginary ? z.imag() : z.real(); });
+                }
+                differentiate_(builder, ws, gv0, part, image, work);
+                for (int s = 0; s < channels_; ++s)
+                {
+                    for (std::size_t i = 0; i < dn[s].size(); ++i)
+                        dv[s][i] = imaginary ? Cx(dv[s][i].real(), image[s][i]) : Cx(image[s][i], 0);
+                }
+            }
+        }
+    }
+
+  private:
+    void tabulate_(const PWWorkspace& ws, const GVectorList& gv0)
+    {
+        const auto nr = static_cast<std::size_t>(ws.nr);
+        device::FftBuffer<fftw_complex> work(nr);
+        std::vector<std::vector<AccReal>> rho(channels_, std::vector<AccReal>(nr));
+        for (int s = 0; s < channels_; ++s)
+        {
+            sphere_to_grid(ws, gv0, density_[s].data(), rho[s].data(), work.data());
+            for (auto& value : rho[s])
+                value = std::max(value, static_cast<AccReal>(0));
+        }
+        table_.assign(static_cast<std::size_t>(channels_) * channels_, std::vector<AccReal>(nr));
+        for (std::size_t i = 0; i < nr; ++i)
+        {
+            if (channels_ == 1)
+            {
+                table_[0][i] = lda_fxc_at(rho[0][i], functional_);
+                continue;
+            }
+            const auto kernel = lda_spin_fxc(rho[0][i], rho[1][i], functional_);
+            for (std::size_t c = 0; c < kernel.size(); ++c)
+                table_[c][i] = kernel[c];
+        }
+    }
+
+    /// Central difference of the potential along a real Δn. The step keeps the
+    /// largest density change near 1e-5 e/Bohr³.
+    void differentiate_(XCBuilder& builder, const PWWorkspace& ws, const GVectorList& gv0,
+                        std::span<const std::vector<AccReal>> dn, std::span<std::vector<AccReal>> dv,
+                        fftw_complex* work) const
+    {
+        std::vector<std::vector<Cx>> dn_g(dn.size(), std::vector<Cx>(static_cast<std::size_t>(gv0.count())));
+        std::vector<XCBuilder::ResponseChannel> channels;
+        AccReal largest = 0;
+        for (std::size_t s = 0; s < dn.size(); ++s)
+        {
+            grid_to_sphere(ws, gv0, dn[s].data(), dn_g[s].data(), work);
+            for (const auto value : dn[s])
+                largest = std::max(largest, std::abs(value));
+            channels.push_back({density_[s], dn_g[s], dv[s]});
+        }
+        auto step = static_cast<AccReal>(1e-3);
+        if (largest > static_cast<AccReal>(1e-20))
+            step = std::max(std::min(step, static_cast<AccReal>(1e-5) / largest), static_cast<AccReal>(1e-8));
+        builder.response(ws, functional_, channels, step);
+    }
+
+    cpu::xc::XCType functional_;
+    int channels_;
+    std::vector<std::vector<Cx>> density_;    // ρ_σ(G)
+    std::vector<std::vector<AccReal>> table_; // ∂v_σ/∂n_σ'(r) of LDA, row-major in (σ, σ'); empty for GGA
+};
+
+/// Density sphere with every vector shifted to G + q; Miller indices stay.
+GVectorList shifted_sphere(const GVectorList& gv0, const Vec3& q)
+{
+    GVectorList out = gv0;
+    for (auto& g : out.g)
+        g = g + q;
     return out;
 }
 
-} // namespace
-
-// ── Γ-point DFPT assembly ───────────────────────────────────────────
-
-DfptGammaOutput
-dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
-                           AccReal response_tol, int response_max_iter,
-                           AccReal cg_tol, int cg_max_iter, AccReal mix_beta) {
-    if (!dfpt_xc_supported(method.xc))
-        throw std::invalid_argument(
-            "dfpt_gamma_force_constants: hybrid XC unsupported "
-            "(pure LSDA / pure GGA only; no exact-exchange response)");
-    const bool use_smear = (method.smearing != ATV::electronic::Smearing::none);
-    if (use_smear && !(method.degauss > 0.0))
-        throw std::invalid_argument(
-            "dfpt_gamma_force_constants: degauss must be > 0 [Ry] when "
-            "smearing is enabled");
-    if (!(response_tol > 0) || !(cg_tol > 0) || response_max_iter < 1
-        || cg_max_iter < 1 || !(mix_beta > 0) || mix_beta > 1)
-        throw std::invalid_argument(
-            "dfpt_gamma_force_constants: invalid response/CG parameters");
-
-    const int n = frame.nlocal();
-    if (n <= 0)
-        throw std::invalid_argument(
-            "dfpt_gamma_force_constants: frame has no atoms");
-    const int dim = 3 * n;
-
-    // Collinear spin path (fixed occ or metallic smear; pure LSDA / GGA).
-    if (method.spin_polarized)
-        return dfpt_gamma_spin_impl(frame, method, response_tol,
-                                    response_max_iter, cg_tol, cg_max_iter,
-                                    mix_beta);
-
-    // ── Ground-state SCF (fixed or metallic occupations) ──
-    const int n_elec =
-        internal::assign_nc_species(frame, method.potentials).n_elec;
-    const int n_valence = std::max((n_elec + 1) / 2, 1); // ceil(N_e/2)
-    const int n_bands = use_smear ? n_valence + std::max(method.extra_bands, 0)
-                                  : std::max(n_elec / 2, 1);
-    if (!use_smear && n_elec % 2 != 0)
-        throw std::invalid_argument(
-            "dfpt_gamma_force_constants: odd electron count needs "
-            "spin/smearing");
-
-    ATV::electronic::Smearing smear_kind =
-        ATV::electronic::Smearing::fermi_dirac;
-    if (method.smearing == ATV::electronic::Smearing::methfessel_paxton)
-        smear_kind = ATV::electronic::Smearing::methfessel_paxton;
-    else if (method.smearing == ATV::electronic::Smearing::gaussian)
-        smear_kind = ATV::electronic::Smearing::gaussian;
-    const AccReal degauss_ha =
-        static_cast<AccReal>(method.degauss) * AccReal(0.5);
-    const int mp_order = method.mp_order;
-    constexpr AccReal kOccThr = AccReal(1e-8);
-
-    PoissonSolver poisson;
-    XCBuilder xc(method.qe_pw92);
-    VeffBuilder veff;
-    DensityBuilder density;
-    DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
-
-    DfptGammaOutput out;
-    PWSetup prob;
-    PWWorkspace ws;
-    const PWResult scf =
-        use_smear
-            ? run_scf_smear_restricted(frame, method, prob, ws, poisson, xc,
-                                       veff, density, davidson, n_bands, "dfpt")
-            : run_scf_fixed_occ(frame, method, prob, ws, poisson, xc, veff,
-                                density, davidson, "dfpt");
-    out.scf_converged = scf.converged;
-    if (!scf.converged)
-        ATV_WARN("[pw][dfpt] ground-state SCF not converged after {} iters; "
-                 "response uses last density",
-                 scf.iterations);
-
-    const GVectorList& gv0 = prob.gv0;
-    ws.bind({prob.gv0});
-    const int ng0 = gv0.count();
-    const int nr = ws.nr;
-    const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
-    const AccReal omega = ws.omega;
-    const AccReal dV = omega / AccReal(nr);
-
-    FFTWBuffer<fftw_complex> work_buf(static_cast<std::size_t>(nr));
-
-    // ── Freeze the ground-state H: V_eff from the final mixed density ──
-    poisson.step(ws);
-    xc.step(ws, method.xc);
-    veff.step(ws);
-
-    // Ground-state density (real + G) for the XC kernel.
-    const bool use_gga = cpu::xc::is_gga(method.xc);
-    std::vector<Cx> rho0_G(static_cast<std::size_t>(ng0));
-    for (int ig = 0; ig < ng0; ++ig)
-        rho0_G[static_cast<std::size_t>(ig)] = ws.rho_G[ig];
-    std::vector<AccReal> rho_real(static_cast<std::size_t>(nr));
-    sphere_to_real(ws, gv0, rho0_G.data(), rho_real.data(), work_buf.data());
-    // Local f_xc table only for the pure-LDA fast path.
-    std::vector<AccReal> fxc_r(static_cast<std::size_t>(nr), AccReal(0));
-    if (!use_gga) {
-        for (int i = 0; i < nr; ++i)
-            fxc_r[static_cast<std::size_t>(i)] = lda_fxc_at(
-                std::max(rho_real[static_cast<std::size_t>(i)], AccReal(0)),
-                method.xc);
-    }
-
-    // ── Eigenstates of the frozen H at every k (all ranks, all k) ──
-    struct KState {
-        std::vector<Cx> wfc;      // n_bands × ng_k (row-major)
-        std::vector<AccReal> eps; // n_bands
-        int ng = 0;
-    };
-    std::vector<KState> kstates(static_cast<std::size_t>(n_kpts));
-    for (int ik = 0; ik < n_kpts; ++ik) {
-        ws.bind(prob.mesh.point(ik));
-        davidson.step(ws);
-        auto& ks = kstates[static_cast<std::size_t>(ik)];
-        ks.ng = ws.n_g;
-        ks.eps.assign(ws.eigenvalues.begin(), ws.eigenvalues.begin() + n_bands);
-        ks.wfc.resize(static_cast<std::size_t>(n_bands) * ws.n_g);
-        for (int b = 0; b < n_bands; ++b)
-            for (int ig = 0; ig < ws.n_g; ++ig)
-                ks.wfc[static_cast<std::size_t>(b) * ws.n_g + ig] =
-                    ws.wfc(b, ig);
-    }
-    ws.bind({prob.gv0});
-
-    // Per-(k, band) occupations (signed for MP): fixed f=2 or metallic smear fill.
-    std::vector<std::vector<AccReal>> occ_kb(
-        static_cast<std::size_t>(n_kpts),
-        std::vector<AccReal>(static_cast<std::size_t>(n_bands), AccReal(2)));
-    AccReal mu_ha = AccReal(0);
-    if (use_smear) {
-        std::vector<AccReal> all_evals;
-        std::vector<AccReal> all_weights;
-        all_evals.reserve(static_cast<std::size_t>(n_kpts * n_bands));
-        all_weights.reserve(static_cast<std::size_t>(n_kpts * n_bands));
-        for (int ik = 0; ik < n_kpts; ++ik) {
-            const AccReal w =
-                prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-            const auto& ks = kstates[static_cast<std::size_t>(ik)];
-            for (int b = 0; b < n_bands; ++b) {
-                all_evals.push_back(ks.eps[static_cast<std::size_t>(b)]);
-                all_weights.push_back(w);
-            }
-        }
-        mu_ha = find_fermi_level(all_evals, all_weights, AccReal(n_elec),
-                                 degauss_ha, smear_kind, mp_order);
-        for (int ik = 0; ik < n_kpts; ++ik) {
-            const auto& ks = kstates[static_cast<std::size_t>(ik)];
-            for (int b = 0; b < n_bands; ++b)
-                occ_kb[static_cast<std::size_t>(ik)]
-                      [static_cast<std::size_t>(b)] =
-                          smear_f_band(ks.eps[static_cast<std::size_t>(b)],
-                                       mu_ha, degauss_ha, smear_kind, mp_order);
-        }
-    }
-
-    const bool spectral =
-        method.smearing == electronic::Smearing::gaussian
-        || method.smearing == electronic::Smearing::methfessel_paxton;
-    std::vector<MetallicResponse> response;
-    if (spectral)
-        for (int ik = 0; ik < n_kpts; ++ik)
-            response.emplace_back(
-                kstates[ik].eps, occ_kb[ik], mu_ha, degauss_ha,
-                method.smearing == electronic::Smearing::gaussian ? 0
-                                                                  : mp_order);
-
-    // ── Per-atom radial form factor v(G) on the density sphere ──
-    const auto vg = nc_vloc_to_gspace(prob.ions.species, gv0, omega);
-
-    std::vector<Vec3> pos_ang_v(static_cast<std::size_t>(n));
+/// Bare local perturbations, one field per coordinate Iα [Ha/Bohr]:
+/// ΔV(r) = Σ_G −i K_α v(K) e^{−iK·R_I} e^{iG·r} with K = G + q.
+template <class Scalar>
+std::vector<std::vector<Scalar>> bare_local_perturbations(const PWWorkspace& ws, const GVectorList& gv0,
+                                                          const GVectorList& shifted, const PWIons& ions,
+                                                          std::span<const std::vector<AccReal>> form_factors)
+{
+    device::FftBuffer<fftw_complex> work(static_cast<std::size_t>(ws.nr));
+    std::vector<std::vector<Scalar>> out;
+    std::vector<Cx> dv_g(static_cast<std::size_t>(gv0.count()));
+    for (std::size_t ia = 0; ia < ions.atom_species.size(); ++ia)
     {
-        const StorageReal* sx = frame.span(kAtom_x);
-        const StorageReal* sy = frame.span(kAtom_y);
-        const StorageReal* sz = frame.span(kAtom_z);
-        for (int i = 0; i < n; ++i)
-            pos_ang_v[static_cast<std::size_t>(i)] = {
-                static_cast<AccReal>(sx[i]), static_cast<AccReal>(sy[i]),
-                static_cast<AccReal>(sz[i])};
-    }
-
-    // Bare local perturbation potentials ΔV_loc^{(I,α)}(r) [Ha/Bohr].
-    std::vector<std::vector<AccReal>> dvloc_r(
-        static_cast<std::size_t>(dim),
-        std::vector<AccReal>(static_cast<std::size_t>(nr), AccReal(0)));
-    {
-        std::vector<Cx> dvg(static_cast<std::size_t>(ng0));
-        for (int ia = 0; ia < n; ++ia) {
-            const AccReal ax =
-                ws.atom_pos_bohr[static_cast<std::size_t>(ia)][0];
-            const AccReal ay =
-                ws.atom_pos_bohr[static_cast<std::size_t>(ia)][1];
-            const AccReal az =
-                ws.atom_pos_bohr[static_cast<std::size_t>(ia)][2];
-            for (int a = 0; a < 3; ++a) {
-                for (int ig = 0; ig < ng0; ++ig) {
-                    const AccReal ga = gv0.g[ig][a];
-                    const AccReal phase = gv0.g[ig][0] * ax + gv0.g[ig][1] * ay
-                                          + gv0.g[ig][2] * az;
-                    // −i G_α v(G) e^{−iG·R_I}
-                    const Cx eir(std::cos(phase), -std::sin(phase));
-                    dvg[static_cast<std::size_t>(ig)] =
-                        Cx(0, -1) * ga * vg[prob.ions.atom_species[ia]][ig]
-                        * eir;
-                }
-                sphere_to_real(
-                    ws, gv0, dvg.data(),
-                    dvloc_r[static_cast<std::size_t>(3 * ia + a)].data(),
-                    work_buf.data());
-            }
-        }
-    }
-
-    // ── Ion–ion Ewald Hessian ──
-    std::vector<AccReal> C =
-        ewald_dynamical_matrix(pos_ang_v, prob.ions.ionic_charges, frame.box);
-
-    auto Cat = [&](int mu, int nu) -> AccReal& {
-        return C[static_cast<std::size_t>(mu) * dim + nu];
-    };
-
-    // ── Expectation terms (same atom): local ∂²V_loc + KB ∂² ──
-    for (int ia = 0; ia < n; ++ia) {
-        const AccReal ax = ws.atom_pos_bohr[static_cast<std::size_t>(ia)][0];
-        const AccReal ay = ws.atom_pos_bohr[static_cast<std::size_t>(ia)][1];
-        const AccReal az = ws.atom_pos_bohr[static_cast<std::size_t>(ia)][2];
-        for (int ig = 0; ig < ng0; ++ig) {
-            const AccReal phase =
-                gv0.g[ig][0] * ax + gv0.g[ig][1] * ay + gv0.g[ig][2] * az;
-            const Cx eir(std::cos(phase), -std::sin(phase));
-            const AccReal re = (std::conj(ws.rho_G[ig])
-                                * (vg[prob.ions.atom_species[ia]][ig] * eir))
-                                   .real();
-            for (int a = 0; a < 3; ++a)
-                for (int b = 0; b < 3; ++b)
-                    Cat(3 * ia + a, 3 * ia + b) -=
-                        omega * gv0.g[ig][a] * gv0.g[ig][b] * re;
-        }
-    }
-
-    {
-        std::vector<KbMoments> mo;
-        for (int ik = 0; ik < n_kpts; ++ik) {
-            ws.bind(prob.mesh.point(ik));
-            const auto& ks = kstates[static_cast<std::size_t>(ik)];
-            const AccReal w =
-                prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-            for (int b = 0; b < n_bands; ++b) {
-                const AccReal f_b = occ_kb[static_cast<std::size_t>(ik)]
-                                          [static_cast<std::size_t>(b)];
-                if (spectral ? f_b == 0 : f_b < kOccThr)
-                    continue;
-                const Cx* psi =
-                    ks.wfc.data() + static_cast<std::ptrdiff_t>(b) * ks.ng;
-                for (std::size_t ia = 0; ia < ws.kb_proj.size(); ++ia) {
-                    for (std::size_t ip = 0; ip < ws.kb_proj[ia].size(); ++ip) {
-                        const AccReal Dc = ws.kb_proj[ia][ip].d;
-                        if (Dc == AccReal(0))
-                            continue;
-                        kb_moments(ws.projectors(), ia, ip, psi,
-                                   /*want_t=*/true, mo);
-                        for (const auto& mm : mo) {
-                            for (int a = 0; a < 3; ++a)
-                                for (int bb = 0; bb < 3; ++bb) {
-                                    const AccReal term =
-                                        w * f_b * Dc
-                                        * (AccReal(-2)
-                                               * (mm.t[a][bb] * std::conj(mm.c))
-                                                     .real()
-                                           + AccReal(2)
-                                                 * (mm.s[a]
-                                                    * std::conj(mm.s[bb]))
-                                                       .real());
-                                    Cat(3 * static_cast<int>(ia) + a,
-                                        3 * static_cast<int>(ia) + bb) += term;
-                                }
-                        }
-                    }
-                }
-            }
-        }
-        ws.bind({prob.gv0});
-    }
-
-    // Each perturbation writes just column mu. Share the frozen eigenstates
-    // and projectors, but keep the active k binding, FFT scratch, XC cache
-    // and Pulay history on the worker that owns the column.
-    const int workers = std::min(dim, device::max_team());
-    auto solve_columns = [&](int worker, PWWorkspace& ws, XCBuilder& xc,
-                             FFTWBuffer<fftw_complex>& work_buf) {
-        bool success = true;
-        FFTWBuffer<fftw_complex> work_buf2(static_cast<std::size_t>(nr));
-        // Persistent Δψ storage: per (k, band) for the current μ.
-        std::vector<std::vector<Cx>> dpsi(static_cast<std::size_t>(n_kpts)
-                                          * static_cast<std::size_t>(n_bands));
-
-        std::vector<AccReal> dn_mixed(static_cast<std::size_t>(nr));
-        std::vector<AccReal> dn_new(static_cast<std::size_t>(nr));
-        std::vector<AccReal> dv_hxc_r(static_cast<std::size_t>(nr));
-        std::vector<AccReal> dv_scr_r(static_cast<std::size_t>(nr));
-        std::vector<Cx> dn_g(static_cast<std::size_t>(ng0));
-        std::vector<Cx> rhs;
-
-        // Each column owns its VU and half of the density-matrix derivative.
-        std::vector<std::vector<Cx>> vu, weighted, overlaps;
-        if (spectral) {
-            for (const auto& ks : kstates) {
-                vu.emplace_back(ks.wfc.size());
-                weighted.emplace_back(ks.wfc.size());
-                overlaps.emplace_back(static_cast<std::size_t>(n_bands)
-                                      * n_bands);
-            }
-        }
-
-        ResponseMixer response_mixer(static_cast<std::size_t>(nr), 1, mix_beta,
-                                     method.pulay_depth);
-
-        for (int mu = worker; mu < dim; mu += workers) {
-            response_mixer.reset();
-            std::fill(dn_mixed.begin(), dn_mixed.end(), AccReal(0));
-            std::fill(dv_hxc_r.begin(), dv_hxc_r.end(), AccReal(0));
-            for (auto& v : dpsi)
-                v.clear();
-            const int atom_mu = mu / 3;
-            const int axis_mu = mu % 3;
-
-            bool converged = false;
-            for (int rit = 0; rit < response_max_iter; ++rit) {
-                // Screened perturbation on the grid.
-                for (int i = 0; i < nr; ++i)
-                    dv_scr_r[static_cast<std::size_t>(i)] =
-                        dvloc_r[static_cast<std::size_t>(mu)]
-                               [static_cast<std::size_t>(i)]
-                        + dv_hxc_r[static_cast<std::size_t>(i)];
-
-                std::fill(dn_new.begin(), dn_new.end(), AccReal(0));
-
-                auto perturb = [&](const Cx* psi, Cx* out) {
-                    apply_mult_potential(ws, dv_scr_r.data(), psi, out,
-                                         work_buf.data());
-                    add_dnl_psi(ws.projectors(),
-                                static_cast<std::size_t>(atom_mu), axis_mu, psi,
-                                out);
-                };
-                ChargeConstraint charge;
-                if (spectral) {
-                    for (int ik = 0; ik < n_kpts; ++ik) {
-                        ws.bind(prob.mesh.point(ik));
-                        const auto& ks = kstates[ik];
-                        for (int b = 0; b < n_bands; ++b)
-                            perturb(ks.wfc.data() + b * ks.ng,
-                                    vu[ik].data() + b * ks.ng);
-                        response[ik].project(ks.ng, ks.wfc.data(),
-                                             vu[ik].data(), overlaps[ik].data(),
-                                             prob.mesh.kg.weights[ik], charge);
-                    }
-                }
-                const auto shift = charge.shift();
-                for (int ik = 0; ik < n_kpts; ++ik) {
-                    ws.bind(prob.mesh.point(ik));
-                    const auto& ks = kstates[ik];
-                    const int ngk = ks.ng;
-                    const AccReal w = prob.mesh.kg.weights[ik];
-                    rhs.resize(ngk);
-
-                    // Fixed and FD occupations have an occupied prefix.
-                    // Signed fillings need the whole computed subspace, including empty bands.
-                    int n_proj = n_bands;
-                    if (spectral)
-                        response[ik].apply(ngk, ks.wfc.data(),
-                                           overlaps[ik].data(), shift,
-                                           weighted[ik].data());
-                    else
-                        while (n_proj > 1 && occ_kb[ik][n_proj - 1] < kOccThr)
-                            --n_proj;
-
-                    for (int b = 0; b < n_bands; ++b) {
-                        const AccReal f_b = occ_kb[ik][b];
-                        if (!spectral && f_b < kOccThr)
-                            continue;
-                        const Cx* psi = ks.wfc.data() + b * ngk;
-                        if (spectral)
-                            std::copy_n(vu[ik].data() + b * ngk, ngk,
-                                        rhs.data());
-                        else
-                            perturb(psi, rhs.data());
-                        for (int ig = 0; ig < ngk; ++ig)
-                            rhs[static_cast<std::size_t>(ig)] =
-                                -rhs[static_cast<std::size_t>(ig)];
-
-                        auto& x = dpsi[static_cast<std::size_t>(ik) * n_bands
-                                       + static_cast<std::size_t>(b)];
-                        if (static_cast<int>(x.size()) != ngk)
-                            x.assign(static_cast<std::size_t>(ngk), Cx(0, 0));
-                        // Tail below roundoff has no measurable complement term.
-                        // Its transitions within U still enter the divided differences.
-                        if (!spectral
-                            || std::abs(f_b)
-                                   > std::numeric_limits<AccReal>::epsilon()) {
-                            const int its = sternheimer_cg(
-                                ws, ks.wfc.data(), n_proj, ks.eps[b],
-                                rhs.data(), x.data(), cg_tol, cg_max_iter,
-                                work_buf2.data());
-                            if (its > cg_max_iter) {
-                                if (spectral)
-                                    success = false;
-                                ATV_WARN("[pw][dfpt] CG not converged (mu={} "
-                                         "ik={} band={})",
-                                         mu, ik, b);
-                            }
-                        }
-
-                        // Both density and nonlocal Hessian use y_i=f_i x_i+(U δf)_i/2.
-                        const Cx* y = x.data();
-                        if (spectral) {
-                            Cx* column = weighted[ik].data() + b * ngk;
-                            for (int ig = 0; ig < ngk; ++ig)
-                                column[ig] += f_b * x[ig];
-                            y = column;
-                        }
-
-                        // Δn(r) += w f 2 Re[ψ*(r) Δψ(r)] / Ω  (FFT-grid ψ).
-                        pad_sphere_to_grid(ws, *ws.gvec, ngk, psi,
-                                           work_buf.data());
-                        ws.fft->c2c_bwd(work_buf.data());
-                        pad_sphere_to_grid(ws, *ws.gvec, ngk, y,
-                                           work_buf2.data());
-                        ws.fft->c2c_bwd(work_buf2.data());
-                        const AccReal pref =
-                            w * (spectral ? 1 : f_b) * AccReal(2) / omega;
-                        for (int i = 0; i < nr; ++i) {
-                            const AccReal re =
-                                static_cast<AccReal>(work_buf.data()[i][0])
-                                    * static_cast<AccReal>(
-                                        work_buf2.data()[i][0])
-                                + static_cast<AccReal>(work_buf.data()[i][1])
-                                      * static_cast<AccReal>(
-                                          work_buf2.data()[i][1]);
-                            dn_new[static_cast<std::size_t>(i)] += pref * re;
-                        }
-                    }
-                }
-                ws.bind({prob.gv0});
-
-                // Metallic Γ: restore charge neutrality with a Fermi-level shift
-                // δμ so ∫(Δn_Sternheimer + Δn_δμ) = 0 (de Gironcoli). For a
-                // gapped fill dN/dμ ≈ 0 and the correction is skipped.
-                if (method.smearing == electronic::Smearing::fermi_dirac) {
-                    AccReal q_dn = AccReal(0);
-                    for (int i = 0; i < nr; ++i)
-                        q_dn += dn_new[static_cast<std::size_t>(i)] * dV;
-
-                    AccReal dN_dmu = AccReal(0);
-                    // DOS weight density ρ_μ(r) = Σ w (df_b/dμ) |ψ_b|²/Ω
-                    std::vector<AccReal> rho_mu(static_cast<std::size_t>(nr),
-                                                AccReal(0));
-                    for (int ik = 0; ik < n_kpts; ++ik) {
-                        ws.bind(prob.mesh.point(ik));
-                        const auto& ks = kstates[static_cast<std::size_t>(ik)];
-                        const int ngk = ks.ng;
-                        const AccReal w =
-                            prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                        for (int b = 0; b < n_bands; ++b) {
-                            const AccReal f_b =
-                                occ_kb[static_cast<std::size_t>(ik)]
-                                      [static_cast<std::size_t>(b)];
-                            const AccReal f_s = f_b * AccReal(0.5);
-                            if (f_s <= 1e-14 || f_s >= 1 - 1e-14)
-                                continue;
-                            const AccReal df_dmu =
-                                2 * f_s * (1 - f_s) / degauss_ha;
-                            if (std::abs(df_dmu) < AccReal(1e-20))
-                                continue;
-                            dN_dmu += w * df_dmu;
-                            const Cx* psi =
-                                ks.wfc.data()
-                                + static_cast<std::ptrdiff_t>(b) * ngk;
-                            pad_sphere_to_grid(ws, *ws.gvec, ngk, psi,
-                                               work_buf.data());
-                            ws.fft->c2c_bwd(work_buf.data());
-                            const AccReal pref = w * df_dmu / omega;
-                            for (int i = 0; i < nr; ++i) {
-                                const AccReal re =
-                                    static_cast<AccReal>(work_buf.data()[i][0]);
-                                const AccReal im =
-                                    static_cast<AccReal>(work_buf.data()[i][1]);
-                                rho_mu[static_cast<std::size_t>(i)] +=
-                                    pref * (re * re + im * im);
-                            }
-                        }
-                    }
-                    ws.bind({prob.gv0});
-                    if (dN_dmu > AccReal(1e-8)) {
-                        const AccReal dmu = -q_dn / dN_dmu;
-                        for (int i = 0; i < nr; ++i)
-                            dn_new[static_cast<std::size_t>(i)] +=
-                                dmu * rho_mu[static_cast<std::size_t>(i)];
-                    }
-                }
-
-                // Convergence on ‖Δn_new − Δn_mixed‖ (grid L2, volume weight).
-                AccReal diff2 = 0;
-                for (int i = 0; i < nr; ++i) {
-                    const AccReal d = dn_new[static_cast<std::size_t>(i)]
-                                      - dn_mixed[static_cast<std::size_t>(i)];
-                    diff2 += d * d;
-                }
-                const AccReal delta = std::sqrt(diff2 * dV);
-                const bool this_converged = (delta < response_tol);
-                if (this_converged) {
-                    std::copy(dn_new.begin(), dn_new.end(), dn_mixed.begin());
-                    converged = true;
-                    ATV_DEBUG("[pw][dfpt] response mu={} converged iter={} "
-                              "delta={:.3e}",
-                              mu, rit + 1, delta);
-                    break;
-                }
-
-                // Joint Pulay update, then rebuild the next response potential.
-                response_mixer.mix<AccReal>({{dn_mixed, dn_new}});
-
-                real_to_sphere(ws, gv0, dn_mixed.data(), dn_g.data(),
-                               work_buf.data());
-                // ΔV_H(G) = 4π Δρ(G)/G² (G = 0 → 0).
-                for (int ig = 0; ig < ng0; ++ig) {
-                    const AccReal g2 = gv0.g[ig].norm_squared();
-                    if (g2 < AccReal(1e-16))
-                        dn_g[static_cast<std::size_t>(ig)] = Cx(0, 0);
-                    else
-                        dn_g[static_cast<std::size_t>(ig)] *=
-                            AccReal(4) * AccReal(units::pi) / g2;
-                }
-                sphere_to_real(ws, gv0, dn_g.data(), dv_hxc_r.data(),
-                               work_buf.data());
-                // + K_xc[Δn]: local f_xc for LDA; XCBuilder FD for pure GGA.
-                add_xc_kernel_gamma(use_gga, xc, ws, gv0, rho0_G, method.xc,
-                                    fxc_r.data(), dn_mixed.data(),
-                                    dv_hxc_r.data(), dn_g, work_buf.data());
-            }
-            if (!converged) {
-                success = false;
-                ATV_WARN(
-                    "[pw][dfpt] response mu={} not converged after {} iters",
-                    mu, response_max_iter);
-            }
-
-            // ── Response contributions C[ν][μ] ──
-            // Local: ∫ Δn^{(μ)}(r) ΔV_loc^{(ν)}(r) dr.
-            for (int nu = 0; nu < dim; ++nu) {
-                AccReal s = 0;
-                const auto& dvl = dvloc_r[static_cast<std::size_t>(nu)];
-                for (int i = 0; i < nr; ++i)
-                    s += dn_mixed[static_cast<std::size_t>(i)]
-                         * dvl[static_cast<std::size_t>(i)];
-                Cat(nu, mu) += s * dV;
-            }
-
-            // Nonlocal: Σ_{k,i} w f 2 Re⟨Δψ^{(μ)}|∂V_nl^{(ν)}|ψ⟩.
+        const auto& v = form_factors[ions.atom_species[ia]];
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            for (int ig = 0; ig < gv0.count(); ++ig)
             {
-                std::vector<KbMoments> mo_psi, mo_dpsi;
-                for (int ik = 0; ik < n_kpts; ++ik) {
-                    ws.bind(prob.mesh.point(ik));
-                    const auto& ks = kstates[static_cast<std::size_t>(ik)];
-                    const AccReal w =
-                        prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                    for (int b = 0; b < n_bands; ++b) {
-                        const AccReal f_b = occ_kb[static_cast<std::size_t>(ik)]
-                                                  [static_cast<std::size_t>(b)];
-                        if (!spectral && f_b < kOccThr)
-                            continue;
-                        const Cx* psi =
-                            ks.wfc.data()
-                            + static_cast<std::ptrdiff_t>(b) * ks.ng;
-                        const auto& x =
-                            dpsi[static_cast<std::size_t>(ik) * n_bands
-                                 + static_cast<std::size_t>(b)];
-                        if (x.empty())
-                            continue;
-                        for (std::size_t ja = 0; ja < ws.kb_proj.size(); ++ja) {
-                            for (std::size_t ip = 0; ip < ws.kb_proj[ja].size();
-                                 ++ip) {
-                                const AccReal Dc = ws.kb_proj[ja][ip].d;
-                                if (Dc == AccReal(0))
-                                    continue;
-                                kb_moments(ws.projectors(), ja, ip, psi, false,
-                                           mo_psi);
-                                kb_moments(ws.projectors(), ja, ip,
-                                           spectral
-                                               ? weighted[ik].data() + b * ks.ng
-                                               : x.data(),
-                                           false, mo_dpsi);
-                                for (std::size_t m = 0; m < mo_psi.size();
-                                     ++m) {
-                                    const Cx cP = mo_psi[m].c;
-                                    const Cx cD = mo_dpsi[m].c;
-                                    for (int bb = 0; bb < 3; ++bb) {
-                                        // i D (conj(cΔ) s_b − conj(sΔ_b) c)
-                                        const Cx el =
-                                            Cx(0, 1) * Dc
-                                            * (std::conj(cD) * mo_psi[m].s[bb]
-                                               - std::conj(mo_dpsi[m].s[bb])
-                                                     * cP);
-                                        Cat(3 * static_cast<int>(ja) + bb,
-                                            mu) += w * (spectral ? 1 : f_b)
-                                                   * AccReal(2) * el.real();
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                ws.bind({prob.gv0});
+                const AccReal phase = shifted.g[ig].dot(ws.atom_pos_bohr[ia]);
+                dv_g[ig] = Cx(0, -1) * shifted.g[ig][axis] * v[ig] * Cx(std::cos(phase), -std::sin(phase));
+            }
+            sphere_to_grid(ws, gv0, dv_g.data(), out.emplace_back(static_cast<std::size_t>(ws.nr)).data(), work.data());
+        }
+    }
+    return out;
+}
+
+/// Same-atom second derivative of the local potential in the ground-state
+/// density: −Ω Σ_G K_a K_b ρ*(G) v(K) e^{−iK·R}.
+template <class Scalar>
+void add_local_curvature(CoordinateMatrix<Scalar>& C, const PWWorkspace& ws, const GVectorList& shifted,
+                         const PWIons& ions, std::span<const std::vector<AccReal>> form_factors)
+{
+    for (std::size_t ia = 0; ia < ions.atom_species.size(); ++ia)
+    {
+        const auto& v = form_factors[ions.atom_species[ia]];
+        const int first = 3 * static_cast<int>(ia);
+        for (int ig = 0; ig < shifted.count(); ++ig)
+        {
+            const Vec3& K = shifted.g[ig];
+            const AccReal phase = K.dot(ws.atom_pos_bohr[ia]);
+            const auto term =
+                component<Scalar>(std::conj(Cx(ws.rho_G[ig])) * (v[ig] * Cx(std::cos(phase), -std::sin(phase))));
+            for (int a = 0; a < 3; ++a)
+            {
+                for (int b = 0; b < 3; ++b)
+                    C(first + a, first + b) -= ws.omega * K[a] * K[b] * term;
             }
         }
-        return success;
-    };
+    }
+}
 
-    bool all_responses_converged = true;
-    std::vector<std::exception_ptr> failures(workers);
-#ifdef _OPENMP
-#pragma omp parallel for num_threads(workers) if (workers > 1)                 \
-    reduction(&& : all_responses_converged)
-#endif
-    for (int worker = 0; worker < workers; ++worker) {
-#ifdef _OPENMP
-        // Keep nested FFT planning and applications within the outer team.
-        if (workers > 1)
-            omp_set_num_threads(1);
-#endif
-        try {
-            if (worker == 0) {
-                all_responses_converged &=
-                    solve_columns(worker, ws, xc, work_buf);
+/// Same-atom second derivative of the projectors in one band.
+template <class Scalar>
+void add_nonlocal_curvature(CoordinateMatrix<Scalar>& C, const PWProjectorView& kb, const Cx* psi, AccReal weight)
+{
+    std::vector<KbMoments> moments;
+    for (std::size_t ia = 0; ia < kb.projectors.size(); ++ia)
+    {
+        const int first = 3 * static_cast<int>(ia);
+        for (std::size_t ip = 0; ip < kb.projectors[ia].size(); ++ip)
+        {
+            const AccReal coupling = kb.projectors[ia][ip].d;
+            if (coupling == static_cast<AccReal>(0))
+                continue;
+            kb_moments(kb, ia, ip, psi, /*want_t=*/true, moments);
+            for (const auto& m : moments)
+            {
+                for (int a = 0; a < 3; ++a)
+                {
+                    for (int b = 0; b < 3; ++b)
+                    {
+                        C(first + a, first + b) += weight * coupling *
+                                                   (static_cast<AccReal>(-2) * (m.t[a][b] * std::conj(m.c)).real() +
+                                                    static_cast<AccReal>(2) * (m.s[a] * std::conj(m.s[b])).real());
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Column @p mu of the projector response of one band:
+/// w ⟨Δψ^{(μ)}|∂V_nl^{(ν)}|ψ⟩ for every coordinate ν.
+template <class Scalar>
+void add_nonlocal_response(CoordinateMatrix<Scalar>& C, int mu, const PWProjectorView& kb, const PWProjectorView& kb_q,
+                           const Cx* psi, const Cx* dpsi, AccReal weight)
+{
+    std::vector<KbMoments> moments;
+    std::vector<KbMoments> response;
+    for (std::size_t ia = 0; ia < std::min(kb.projectors.size(), kb_q.projectors.size()); ++ia)
+    {
+        const std::size_t n_proj = std::min(kb.projectors[ia].size(), kb_q.projectors[ia].size());
+        for (std::size_t ip = 0; ip < n_proj; ++ip)
+        {
+            const AccReal coupling = kb.projectors[ia][ip].d;
+            if (coupling == static_cast<AccReal>(0))
+                continue;
+            kb_moments(kb, ia, ip, psi, false, moments);
+            kb_moments(kb_q, ia, ip, dpsi, false, response);
+            for (std::size_t m = 0; m < moments.size(); ++m)
+            {
+                for (int b = 0; b < 3; ++b)
+                {
+                    // i D (conj(c_Δ) s_b − conj(s_Δb) c)
+                    const Cx element =
+                        Cx(0, 1) * coupling *
+                        (std::conj(response[m].c) * moments[m].s[b] - std::conj(response[m].s[b]) * moments[m].c);
+                    C(3 * static_cast<int>(ia) + b, mu) += weight * component<Scalar>(element);
+                }
+            }
+        }
+    }
+}
+
+/// The method on every point of its mesh. A perturbation of finite q
+/// treats k and −k differently, so a folded mesh would lose half its response.
+PW with_full_mesh(const PW& method)
+{
+    PW full = copy_pw_params(method);
+    auto mesh = method.k_points();
+    mesh.time_reversal = false;
+    full.set_k_points(mesh);
+    return full;
+}
+
+/// What all perturbations share: the ground state, its bands at k and k + q
+/// and the bare perturbations. Read-only while they are solved. A real Scalar
+/// is the assembly at Γ, where the bands at k serve both ends.
+template <class Scalar>
+class FrozenGroundState
+{
+    static constexpr bool at_gamma = std::is_same_v<Scalar, AccReal>;
+
+  public:
+    FrozenGroundState(const cpu::Frame& frame, const PW& method, const Vec3& q_frac, const char* where)
+        : count(count_bands(frame, method, where)),
+          ground(at_gamma ? solve_ground_state(frame, method) : solve_ground_state(frame, with_full_mesh(method))),
+          channels(method.spin_polarized() ? 2 : 1), kernel(*ground.workspace, ground.setup->gv0, method.xc(), channels)
+    {
+        auto& ws = *ground.workspace;
+        cpu::Box box;
+        box.set_cell(frame.box.cell() * static_cast<AccReal>(units::kAngstromInBohr));
+        const Vec3 q = cartesian_q(box, q_frac);
+        // Δψ at q = 0 also stands for its time-reversed partner. At finite q
+        // the partner is the separate perturbation −q.
+        partner = q.norm_squared() < static_cast<AccReal>(1e-20) ? 2 : 1;
+
+        DavidsonSolver davidson{count.bands, band_residual_target(method.tol()), 40};
+        davidson.prepare(ws);
+        Filling filling(method);
+        bands = solve_mesh_(davidson, mesh());
+        if (filling.smeared())
+            filling.find_level(bands, mesh().kg.weights, count.electrons);
+        const bool with_transitions = at_gamma && channels == 1 && filling.smeared();
+        occupy_(bands, filling, !with_transitions);
+        if (with_transitions)
+        {
+            for (const auto& block : bands)
+                metallic.push_back(filling.metallic_response(block));
+        }
+        if constexpr (!at_gamma)
+        {
+            std::vector<Vec3> points;
+            for (const auto& k : mesh().kg.kpoints)
+                points.push_back(k + q_frac);
+            shifted_mesh = make_pw_k_mesh(ground.setup->ions, frame.box, method.ecut_ry(), points);
+            shifted_bands = solve_mesh_(davidson, shifted_mesh);
+            occupy_(shifted_bands, filling, true);
+        }
+
+        ws.bind({modes()});
+        shifted = shifted_sphere(modes(), q);
+        form_factors = nc_vloc_to_gspace(ground.setup->ions.species, shifted, ws.omega);
+        bare = bare_local_perturbations<Scalar>(ws, modes(), shifted, ground.setup->ions, form_factors);
+    }
+
+    [[nodiscard]] const GVectorList& modes() const { return ground.setup->gv0; }
+    [[nodiscard]] const PWKMesh& mesh() const { return ground.setup->mesh; }
+    /// Spheres, projectors and bands at k + q.
+    [[nodiscard]] const PWKMesh& mesh_q() const { return at_gamma ? mesh() : shifted_mesh; }
+    [[nodiscard]] const std::vector<BandBlock>& bands_q() const { return at_gamma ? bands : shifted_bands; }
+    [[nodiscard]] std::size_t k_points() const { return mesh().kg.kpoints.size(); }
+    [[nodiscard]] PWProjectorView projectors(const PWKMesh& at, std::size_t ik) const
+    {
+        const auto point = at.point(ik);
+        return {point.modes, point.projectors, ground.workspace->atom_pos_bohr, ground.workspace->omega};
+    }
+
+    /// Second derivatives in the unperturbed density and bands.
+    void add_curvature(CoordinateMatrix<Scalar>& C) const
+    {
+        add_local_curvature(C, *ground.workspace, shifted, ground.setup->ions, form_factors);
+        for (std::size_t i = 0; i < bands.size(); ++i)
+        {
+            const auto ik = i % k_points();
+            const int last = metallic.empty() ? bands[i].filled() : bands[i].count();
+            for (int b = 0; b < last; ++b)
+            {
+                add_nonlocal_curvature(C, projectors(mesh(), ik), bands[i].band(b),
+                                       mesh().kg.weights[ik] * bands[i].occ[b]);
+            }
+        }
+    }
+
+    BandCount count;
+    GroundState ground;
+    int channels; ///< Spin channels of the density.
+    XcKernel kernel;
+    AccReal partner = 1;
+    std::vector<BandBlock> bands; ///< By spin channel, then k-point.
+    /// Transitions between the bands of each block; empty unless a restricted
+    /// calculation at Γ has smearing.
+    std::vector<MetallicResponse> metallic;
+    GVectorList shifted; ///< G + q on the density sphere.
+    std::vector<std::vector<AccReal>> form_factors;
+    std::vector<std::vector<Scalar>> bare;
+
+    PWKMesh shifted_mesh; ///< Points k + q; empty at Γ, like `shifted_bands`.
+    std::vector<BandBlock> shifted_bands;
+
+  private:
+    std::vector<BandBlock> solve_mesh_(DavidsonSolver& davidson, const PWKMesh& points)
+    {
+        auto& ws = *ground.workspace;
+        std::vector<BandBlock> blocks;
+        for (int s = 0; s < channels; ++s)
+        {
+            ws.V_eff_r = ground.v_eff_r[s];
+            for (std::size_t ik = 0; ik < k_points(); ++ik)
+                blocks.push_back(solve_bands(davidson, ws, points.point(ik), count.bands));
+        }
+        return blocks;
+    }
+    void occupy_(std::vector<BandBlock>& blocks, const Filling& filling, bool whole) const
+    {
+        for (std::size_t i = 0; i < blocks.size(); ++i)
+        {
+            filling.fill(blocks[i], count.filled[i / k_points()]);
+            if (whole)
+                require_whole_occupations(blocks[i].occ, filling.full());
+        }
+    }
+};
+
+/// Stopping rules of the response and of its inner linear solves.
+struct ResponseLimits
+{
+    AccReal tol;
+    int max_iter;
+    AccReal cg_tol;
+    int cg_max_iter;
+
+    void check(const char* where) const
+    {
+        if (!(tol > 0) || !(cg_tol > 0) || max_iter < 1 || cg_max_iter < 1)
+            throw std::invalid_argument(std::string(where) + ": invalid response/CG parameters");
+    }
+};
+
+/// Self-consistent response to one coordinate at a time, with the scratch of
+/// one worker.
+template <class Scalar>
+class PerturbationSolver
+{
+    using Fields = std::vector<std::vector<Scalar>>;
+
+  public:
+    /// @param ws Workspace of this worker on the frozen potential.
+    PerturbationSolver(const FrozenGroundState<Scalar>& state, PWWorkspace& ws, const PW& method, ResponseLimits limits,
+                       AccReal mix_beta)
+        : state_(state), ws_(ws), limits_(limits), point_volume_(ws.omega / static_cast<AccReal>(ws.nr)),
+          builder_(method.rounded_pw92()),
+          mixer_(static_cast<std::size_t>(ws.nr), static_cast<std::size_t>(state.channels), mix_beta,
+                 method.pulay_depth()),
+          orbital_(static_cast<std::size_t>(ws.nr)), response_(static_cast<std::size_t>(ws.nr)),
+          dn_(state.channels, std::vector<Scalar>(static_cast<std::size_t>(ws.nr))), dn_new_(dn_), dv_(dn_),
+          dv_xc_(dn_), dv_hartree_(dn_[0]), dn_total_(dn_[0]), dn_g_(static_cast<std::size_t>(state.modes().count())),
+          dpsi_(state.bands.size() * state.count.bands)
+    {
+        if (cpu::xc::is_gga(method.xc()))
+            builder_.prepare(ws);
+        if (!state.metallic.empty())
+        {
+            for (const auto& block : state.bands)
+            {
+                perturbed_.emplace_back(block.wfc.size());
+                weighted_.emplace_back(block.wfc.size());
+                overlaps_.emplace_back(static_cast<std::size_t>(block.count()) * block.count());
+            }
+        }
+    }
+
+    /// Solve coordinate @p mu.
+    /// @return True when the density converged and, with smearing at Γ, every
+    ///         linear solve too.
+    bool solve(int mu)
+    {
+        reset_();
+        bool complete = true;
+        for (int iteration = 1; iteration <= limits_.max_iter; ++iteration)
+        {
+            screen_(mu);
+            const int stalled = state_.metallic.empty() ? respond_(mu) : respond_with_transitions_(mu);
+            ws_.bind({state_.modes()});
+            if (stalled > 0)
+            {
+                ATV_WARN("[pw][dfpt] {} CG solves not converged (mu={} iter={})", stalled, mu, iteration);
+                complete = complete && state_.metallic.empty();
+            }
+            const AccReal delta = std::sqrt(squared_change_() * point_volume_);
+            if (delta < limits_.tol)
+            {
+                dn_ = dn_new_;
+                ATV_DEBUG("[pw][dfpt] response mu={} converged iter={} delta={:.3e}", mu, iteration, delta);
+                return complete;
+            }
+            mix_();
+            update_induced_potential_();
+        }
+        ATV_WARN("[pw][dfpt] response mu={} not converged after {} iters", mu, limits_.max_iter);
+        return false;
+    }
+
+    /// Add the response terms of the solved coordinate to column @p mu.
+    void add_response(CoordinateMatrix<Scalar>& C, int mu)
+    {
+        sum_channels_();
+        for (int nu = 0; nu < C.dim; ++nu)
+        {
+            Scalar sum = 0;
+            for (std::size_t i = 0; i < dn_total_.size(); ++i)
+                sum += dn_total_[i] * conjugate(state_.bare[nu][i]);
+            C(nu, mu) += sum * point_volume_;
+        }
+        for (std::size_t i = 0; i < state_.bands.size(); ++i)
+        {
+            const auto& block = state_.bands[i];
+            const auto ik = i % state_.k_points();
+            const auto kb = state_.projectors(state_.mesh(), ik);
+            const auto kb_q = state_.projectors(state_.mesh_q(), ik);
+            const AccReal weight = state_.mesh().kg.weights[ik];
+            if (!state_.metallic.empty())
+            {
+                for (int b = 0; b < block.count(); ++b)
+                    add_nonlocal_response(C, mu, kb, kb_q, block.band(b), column_(weighted_[i], block, b), weight * 2);
                 continue;
             }
-            PWWorkspace local;
-            local.bind({gv0});
-            local.omega = omega;
-            local.atom_pos_bohr = ws.atom_pos_bohr;
-            local.nr = nr;
-            local.nc = ws.nc;
-            local.fft_nx = ws.fft_nx;
-            local.fft_ny = ws.fft_ny;
-            local.fft_nz = ws.fft_nz;
-            local.fft =
-                std::make_unique<FFTPlan3D>(ws.fft_nx, ws.fft_ny, ws.fft_nz);
-            local.V_eff_r = ws.V_eff_r;
-            XCBuilder kernel(method.qe_pw92);
-            if (use_gga)
-                kernel.prepare(local);
-            FFTWBuffer<fftw_complex> grid(static_cast<std::size_t>(nr));
-            all_responses_converged &=
-                solve_columns(worker, local, kernel, grid);
-        } catch (...) {
+            for (int b = 0; b < block.filled(); ++b)
+            {
+                add_nonlocal_response(C, mu, kb, kb_q, block.band(b), dpsi_[i * block.count() + b].data(),
+                                      weight * block.occ[b] * state_.partner);
+            }
+        }
+    }
+
+  private:
+    static Cx* column_(std::vector<Cx>& matrix, const BandBlock& block, int b)
+    {
+        return matrix.data() + static_cast<std::ptrdiff_t>(b) * block.ng;
+    }
+
+    void reset_()
+    {
+        mixer_.reset();
+        for (auto* fields : {&dn_, &dv_xc_})
+        {
+            for (auto& field : *fields)
+                std::ranges::fill(field, 0);
+        }
+        std::ranges::fill(dv_hartree_, 0);
+        for (auto& x : dpsi_)
+            x.clear();
+    }
+
+    /// ΔV = ΔV_bare + ΔV_H + ΔV_xc.
+    void screen_(int mu)
+    {
+        const auto& bare = state_.bare[mu];
+        for (int s = 0; s < state_.channels; ++s)
+        {
+            for (std::size_t i = 0; i < bare.size(); ++i)
+            {
+                // The Hartree and XC terms of a restricted response are one field.
+                dv_[s][i] = state_.channels == 1 ? bare[i] + (dv_hartree_[i] + dv_xc_[s][i])
+                                                 : bare[i] + dv_hartree_[i] + dv_xc_[s][i];
+            }
+        }
+    }
+
+    /// (ΔV_scr + ∂V_nl) ψ of a band at k on the sphere at k + q.
+    void perturb_(std::size_t ik, const Cx* psi, const std::vector<Scalar>& dv, int mu, Cx* out)
+    {
+        const auto kb = state_.projectors(state_.mesh(), ik);
+        const auto kb_q = state_.projectors(state_.mesh_q(), ik);
+        auto* grid = orbital_.data();
+        pad_sphere_to_grid(ws_, kb.modes, kb.modes.count(), psi, grid);
+        ws_.fft->c2c_bwd(grid);
+        for (int i = 0; i < ws_.nr; ++i)
+        {
+            const Cx value = dv[i] * Cx(grid[i][0], grid[i][1]);
+            grid[i][0] = value.real();
+            grid[i][1] = value.imag();
+        }
+        ws_.fft->c2c_fwd(grid);
+        extract_sphere_from_grid(ws_, kb_q.modes, kb_q.modes.count(), grid, out);
+        const AccReal inv_nr = static_cast<AccReal>(1) / static_cast<AccReal>(ws_.nr);
+        for (int ig = 0; ig < kb_q.modes.count(); ++ig)
+            out[ig] *= inv_nr;
+        add_dnl_psi(kb, kb_q, static_cast<std::size_t>(mu / 3), mu % 3, psi, out);
+    }
+
+    /// Solve (H − ε) x = −P_c rhs at the bound point.
+    /// @return 1 when the solve stopped early, else 0.
+    int solve_band_(const BandBlock& bands_q, int projected, AccReal eps, std::vector<Cx>& rhs, std::vector<Cx>& x)
+    {
+        for (auto& value : rhs)
+            value = -value;
+        const int iterations = sternheimer_cg(ws_, bands_q.wfc.data(), projected, eps, rhs.data(), x.data(),
+                                              limits_.cg_tol, limits_.cg_max_iter, response_.data());
+        return iterations > limits_.cg_max_iter ? 1 : 0;
+    }
+
+    /// Δn(r) += w ψ*(r) Δψ(r).
+    void add_density_(std::size_t ik, const Cx* psi, const Cx* dpsi, AccReal weight, std::vector<Scalar>& dn)
+    {
+        const auto& modes = state_.mesh().gv_k[ik];
+        const auto& modes_q = state_.mesh_q().gv_k[ik];
+        auto* orbital = orbital_.data();
+        auto* response = response_.data();
+        pad_sphere_to_grid(ws_, modes, modes.count(), psi, orbital);
+        ws_.fft->c2c_bwd(orbital);
+        pad_sphere_to_grid(ws_, modes_q, modes_q.count(), dpsi, response);
+        ws_.fft->c2c_bwd(response);
+        for (int i = 0; i < ws_.nr; ++i)
+        {
+            if constexpr (std::is_same_v<Scalar, AccReal>)
+            {
+                dn[i] += weight * (orbital[i][0] * response[i][0] + orbital[i][1] * response[i][1]);
+            }
+            else
+            {
+                dn[i] += weight * std::conj(Cx(orbital[i][0], orbital[i][1])) * Cx(response[i][0], response[i][1]);
+            }
+        }
+    }
+
+    /// Δψ and Δn of bands that are all full or empty.
+    /// @return Linear solves that stopped early.
+    int respond_(int mu)
+    {
+        int stalled = 0;
+        for (std::size_t i = 0; i < state_.bands.size(); ++i)
+        {
+            const auto s = i / state_.k_points();
+            const auto ik = i % state_.k_points();
+            if (ik == 0)
+            {
+                ws_.V_eff_r = state_.ground.v_eff_r[s];
+                std::ranges::fill(dn_new_[s], 0);
+            }
+            const auto& block = state_.bands[i];
+            const auto& block_q = state_.bands_q()[i];
+            std::vector<Cx> rhs(static_cast<std::size_t>(block_q.ng));
+            ws_.bind(state_.mesh_q().point(ik));
+            for (int b = 0; b < block.filled(); ++b)
+            {
+                auto& x = dpsi_[i * block.count() + b];
+                x.resize(rhs.size());
+                perturb_(ik, block.band(b), dv_[s], mu, rhs.data());
+                stalled += solve_band_(block_q, block_q.filled(), block.eps[b], rhs, x);
+                add_density_(ik, block.band(b), x.data(),
+                             state_.mesh().kg.weights[ik] * block.occ[b] * state_.partner / ws_.omega, dn_new_[s]);
+            }
+        }
+        return stalled;
+    }
+
+    /// The same for partially filled bands. The linear solves cover what lies
+    /// outside the computed bands; transitions between those are explicit.
+    int respond_with_transitions_(int mu)
+    {
+        std::ranges::fill(dn_new_[0], 0);
+        ChargeConstraint charge;
+        for (std::size_t ik = 0; ik < state_.bands.size(); ++ik)
+        {
+            const auto& block = state_.bands[ik];
+            for (int b = 0; b < block.count(); ++b)
+                perturb_(ik, block.band(b), dv_[0], mu, column_(perturbed_[ik], block, b));
+            state_.metallic[ik].project(block.ng, block.wfc.data(), perturbed_[ik].data(), overlaps_[ik].data(),
+                                        state_.mesh().kg.weights[ik], charge);
+        }
+        const auto shift = charge.shift();
+        int stalled = 0;
+        for (std::size_t ik = 0; ik < state_.bands.size(); ++ik)
+        {
+            const auto& block = state_.bands[ik];
+            ws_.bind(state_.mesh().point(ik));
+            state_.metallic[ik].apply(block.ng, block.wfc.data(), overlaps_[ik].data(), shift, weighted_[ik].data());
+            for (int b = 0; b < block.count(); ++b)
+            {
+                auto& x = dpsi_[ik * block.count() + b];
+                x.resize(static_cast<std::size_t>(block.ng));
+                // A tail below roundoff has no measurable complement term. Its
+                // transitions between the bands still enter.
+                if (std::abs(block.occ[b]) > std::numeric_limits<AccReal>::epsilon())
+                {
+                    const Cx* vu = column_(perturbed_[ik], block, b);
+                    std::vector<Cx> rhs(vu, vu + block.ng);
+                    stalled += solve_band_(block, block.count(), block.eps[b], rhs, x);
+                }
+                // Density and projector terms use y_i = f_i x_i + (U δf)_i/2.
+                Cx* y = column_(weighted_[ik], block, b);
+                for (int ig = 0; ig < block.ng; ++ig)
+                    y[ig] += block.occ[b] * x[ig];
+                add_density_(ik, block.band(b), y, state_.mesh().kg.weights[ik] * 2 / ws_.omega, dn_new_[0]);
+            }
+        }
+        return stalled;
+    }
+
+    /// Σ_r Σ_σ |Δn_new − Δn|².
+    [[nodiscard]] AccReal squared_change_() const
+    {
+        AccReal sum = 0;
+        for (std::size_t i = 0; i < dn_[0].size(); ++i)
+        {
+            AccReal point = 0;
+            for (std::size_t s = 0; s < dn_.size(); ++s)
+                point += std::norm(dn_new_[s][i] - dn_[s][i]);
+            sum += point;
+        }
+        return sum;
+    }
+
+    void mix_()
+    {
+        if (state_.channels == 1)
+        {
+            mixer_.template mix<Scalar>({{dn_[0], dn_new_[0]}});
+        }
+        else
+        {
+            mixer_.template mix<Scalar>({{dn_[0], dn_new_[0]}, {dn_[1], dn_new_[1]}});
+        }
+    }
+
+    void sum_channels_()
+    {
+        dn_total_ = dn_[0];
+        if (state_.channels == 2)
+            std::ranges::transform(dn_[0], dn_[1], dn_total_.begin(), std::plus{});
+    }
+
+    /// ΔV_H(G) = 4π Δn(G)/|G + q|² without the uniform mode, and ΔV_xc = K_xc[Δn].
+    void update_induced_potential_()
+    {
+        sum_channels_();
+        const auto& modes = state_.modes();
+        grid_to_sphere(ws_, modes, dn_total_.data(), dn_g_.data(), orbital_.data());
+        for (int ig = 0; ig < modes.count(); ++ig)
+        {
+            const AccReal k2 = state_.shifted.g[ig].norm_squared();
+            if (k2 < static_cast<AccReal>(1e-16))
+            {
+                dn_g_[ig] = 0;
+            }
+            else
+            {
+                dn_g_[ig] *= static_cast<AccReal>(4) * static_cast<AccReal>(units::pi) / k2;
+            }
+        }
+        sphere_to_grid(ws_, modes, dn_g_.data(), dv_hartree_.data(), orbital_.data());
+        state_.kernel.template apply<Scalar>(builder_, ws_, modes, dn_, dv_xc_, dn_g_, orbital_.data());
+    }
+
+    const FrozenGroundState<Scalar>& state_;
+    PWWorkspace& ws_;
+    ResponseLimits limits_;
+    AccReal point_volume_;
+    XCBuilder builder_;
+    ResponseMixer mixer_;
+    device::FftBuffer<fftw_complex> orbital_, response_;
+    Fields dn_, dn_new_, dv_, dv_xc_; // one field per spin channel
+    std::vector<Scalar> dv_hartree_, dn_total_;
+    std::vector<Cx> dn_g_;
+    std::vector<std::vector<Cx>> dpsi_; // Δψ by block and band, kept as the next initial guess
+    // With transitions between the bands, by k-point: ΔV U, y and U†ΔV U.
+    std::vector<std::vector<Cx>> perturbed_, weighted_, overlaps_;
+};
+
+/// Workspace of another worker on the same frozen potential, without orbitals.
+PWWorkspace clone_frozen(const GroundState& ground)
+{
+    const auto& ws = *ground.workspace;
+    PWWorkspace out;
+    out.bind({ground.setup->gv0});
+    out.omega = ws.omega;
+    out.atom_pos_bohr = ws.atom_pos_bohr;
+    out.nr = ws.nr;
+    out.nc = ws.nc;
+    out.fft_nx = ws.fft_nx;
+    out.fft_ny = ws.fft_ny;
+    out.fft_nz = ws.fft_nz;
+    out.fft = std::make_unique<FFTPlan3D>(ws.fft_nx, ws.fft_ny, ws.fft_nz);
+    out.V_eff_r = ground.v_eff_r[0];
+    return out;
+}
+
+/// Solve every coordinate and add its column of the matrix.
+/// @return True when all of them converged.
+template <class Scalar>
+bool add_all_responses(CoordinateMatrix<Scalar>& C, const FrozenGroundState<Scalar>& state, const PW& method,
+                       ResponseLimits limits, AccReal mix_beta)
+{
+    // A restricted calculation at Γ solves its coordinates in parallel: each
+    // writes only its own column, on scratch of the worker. The others leave
+    // the threads to the transforms.
+    const bool parallel = std::is_same_v<Scalar, AccReal> && state.channels == 1;
+    const int workers = parallel ? std::min(C.dim, device::max_team()) : 1;
+    const auto solve_columns = [&](int worker, PWWorkspace& ws) {
+        PerturbationSolver<Scalar> solver(state, ws, method, limits, mix_beta);
+        bool converged = true;
+        for (int mu = worker; mu < C.dim; mu += workers)
+        {
+            converged = solver.solve(mu) && converged;
+            solver.add_response(C, mu);
+        }
+        return converged;
+    };
+    if (workers == 1)
+        return solve_columns(0, *state.ground.workspace);
+
+    bool converged = true;
+    std::vector<std::exception_ptr> failures(static_cast<std::size_t>(workers));
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(workers) reduction(&& : converged)
+#endif
+    for (int worker = 0; worker < workers; ++worker)
+    {
+#ifdef _OPENMP
+        // Keep nested FFT planning and applications within the outer team.
+        omp_set_num_threads(1);
+#endif
+        try
+        {
+            if (worker == 0)
+            {
+                converged = solve_columns(worker, *state.ground.workspace) && converged;
+                continue;
+            }
+            auto ws = clone_frozen(state.ground);
+            converged = solve_columns(worker, ws) && converged;
+        }
+        catch (...)
+        {
             failures[worker] = std::current_exception();
         }
     }
     for (const auto& failure : failures)
+    {
         if (failure)
             std::rethrow_exception(failure);
-    out.response_converged = all_responses_converged;
-
-    // ── Symmetrize; record the raw asymmetry as a diagnostic ──
-    AccReal max_asym = 0;
-    for (int i = 0; i < dim; ++i)
-        for (int j = i + 1; j < dim; ++j) {
-            const AccReal d = std::abs(Cat(i, j) - Cat(j, i)) * AccReal(0.5);
-            if (d > max_asym)
-                max_asym = d;
-            const AccReal avg = AccReal(0.5) * (Cat(i, j) + Cat(j, i));
-            Cat(i, j) = avg;
-            Cat(j, i) = avg;
-        }
-    out.max_asymmetry = max_asym;
-    out.force_constants = std::move(C);
-    return out;
+    }
+    return converged;
 }
 
-// ── Finite-q DFPT assembly ──────────────────────────────────────────
-
-namespace {
-
-/// First-order nonlocal KB at finite phonon q: writes into the k+q sphere.
-/// Moments of ψ are taken on the k sphere; projectors for the ket on k+q.
-/// Reduces to `add_dnl_psi` when kq == k (same sphere / same projectors).
-void add_dnl_psi_q(PWProjectorView ws_k, PWProjectorView ws_kq, std::size_t ia,
-                   int alpha, const Cx* psi_k, Cx* out_kq) {
-    if (ws_k.projectors.empty() || ia >= ws_k.projectors.size())
-        return;
-    if (ws_kq.projectors.empty() || ia >= ws_kq.projectors.size())
-        return;
-    const auto& gv_kq = ws_kq.modes;
-    const AccReal pref = AccReal(4.0 * M_PI) / std::sqrt(ws_kq.volume);
-    const AccReal ax = ws_kq.positions[ia][0];
-    const AccReal ay = ws_kq.positions[ia][1];
-    const AccReal az = ws_kq.positions[ia][2];
-
-    std::vector<KbMoments> mo;
-    const std::size_t nproj =
-        std::min(ws_k.projectors[ia].size(), ws_kq.projectors[ia].size());
-    for (std::size_t ip = 0; ip < nproj; ++ip) {
-        const auto& proj_k = ws_k.projectors[ia][ip];
-        const auto& proj_kq = ws_kq.projectors[ia][ip];
-        const AccReal D = proj_k.d;
-        if (D == AccReal(0))
-            continue;
-        const int l = proj_k.l;
-        const int nm = n_m_for_l(l);
-        const auto im_l = im_l_factor(l);
-        // Moments of ψ at k (bra projectors).
-        {
-            kb_moments(ws_k, ia, ip, psi_k, /*want_t=*/false, mo);
-        }
-
-        std::vector<AccReal> ylm(static_cast<std::size_t>(nm));
-        for (int ig = 0; ig < ws_kq.modes.count(); ++ig) {
-            const AccReal fl = proj_kq.f_G[ig];
-            if (fl == AccReal(0))
-                continue;
-            const AccReal qx = gv_kq.g[ig][0] + gv_kq.kvec[0];
-            const AccReal qy = gv_kq.g[ig][1] + gv_kq.kvec[1];
-            const AccReal qz = gv_kq.g[ig][2] + gv_kq.kvec[2];
-            const AccReal qr = std::sqrt(qx * qx + qy * qy + qz * qz);
-            const AccReal q[3] = {qx, qy, qz};
-            const AccReal phase = qx * ax + qy * ay + qz * az;
-            const AccReal cos_p = std::cos(phase), sin_p = std::sin(phase);
-            compute_ylm(qx, qy, qz, qr, l, ylm.data());
-            for (int m = 0; m < nm; ++m) {
-                const Cx beta = pref * im_l * ylm[static_cast<std::size_t>(m)]
-                                * fl * Cx(cos_p, -sin_p);
-                const auto& mm = mo[static_cast<std::size_t>(m)];
-                // i D β_kq (s_α^k − (k+q+G)_α c^k) — Γ-matching two-term form.
-                out_kq[ig] +=
-                    Cx(0, 1) * D * beta * (mm.s[alpha] - q[alpha] * mm.c);
-            }
-        }
-    }
-}
-
-/// Complex field on the density sphere → complex real-space grid.
-void sphere_to_complex_grid(const PWWorkspace& ws, const GVectorList& gv0,
-                            const Cx* vg, Cx* vr, fftw_complex* work) {
-    pad_sphere_to_grid(ws, gv0, gv0.count(), vg, work);
-    ws.fft->c2c_bwd(work);
-    for (int i = 0; i < ws.nr; ++i)
-        vr[i] = Cx(static_cast<AccReal>(work[i][0]),
-                   static_cast<AccReal>(work[i][1]));
-}
-
-/// Complex real-space field → density-sphere Fourier coefficients (1/N).
-void complex_grid_to_sphere(const PWWorkspace& ws, const GVectorList& gv0,
-                            const Cx* fr, Cx* fg, fftw_complex* work) {
-    for (int i = 0; i < ws.nr; ++i) {
-        work[i][0] = static_cast<double>(fr[i].real());
-        work[i][1] = static_cast<double>(fr[i].imag());
-    }
-    ws.fft->c2c_fwd(work);
-    extract_sphere_from_grid(ws, gv0, gv0.count(), work, fg);
-    const AccReal inv_nr = AccReal(1) / AccReal(ws.nr);
-    for (int ig = 0; ig < gv0.count(); ++ig)
-        fg[ig] *= inv_nr;
-}
-
-} // namespace
-
-// ── Collinear-spin finite-q DFPT (fixed occupations) ─────────────────
-
-namespace {
-
-DfptQOutput dfpt_q_spin_impl(const cpu::Frame& frame, const PW& method,
-                             const Vec3& q_frac, AccReal response_tol,
-                             int response_max_iter, AccReal cg_tol,
-                             int cg_max_iter, AccReal mix_beta) {
-    const int n = frame.nlocal();
-    const int dim = 3 * n;
-
-    const int n_elec =
-        internal::assign_nc_species(frame, method.potentials).n_elec;
-    if (method.multiplicity < 1)
-        throw std::invalid_argument(
-            "dfpt_q_force_constants: multiplicity must be >= 1 when "
-            "spin_polarized");
-    const int mag = method.multiplicity - 1;
-    if ((n_elec + mag) % 2 != 0 || mag > n_elec)
-        throw std::invalid_argument(
-            "dfpt_q_force_constants: n_elec and multiplicity have "
-            "incompatible parity");
-    const int n_alpha = (n_elec + mag) / 2;
-    const int n_beta = (n_elec - mag) / 2;
-    const int n_occ_fixed[2] = {n_alpha, n_beta};
-    const bool use_smear = (method.smearing != ATV::electronic::Smearing::none);
-    if (use_smear && !(method.degauss > 0.0))
-        throw std::invalid_argument(
-            "dfpt_q_force_constants: degauss must be > 0 [Ry] when "
-            "smearing is enabled");
-    ATV::electronic::Smearing smear_kind =
-        ATV::electronic::Smearing::fermi_dirac;
-    if (method.smearing == ATV::electronic::Smearing::methfessel_paxton)
-        smear_kind = ATV::electronic::Smearing::methfessel_paxton;
-    else if (method.smearing == ATV::electronic::Smearing::gaussian)
-        smear_kind = ATV::electronic::Smearing::gaussian;
-    const AccReal degauss_ha =
-        static_cast<AccReal>(method.degauss) * AccReal(0.5);
-    const int mp_order = method.mp_order;
-    constexpr AccReal kOccThr = AccReal(1e-8);
-    // Davidson bands: fixed uses max(N↑,N↓); smear adds empty states near E_F.
-    int n_bands = std::max(std::max(n_alpha, n_beta), 1);
-    if (use_smear) {
-        const int n_occ_ceil = std::max((n_elec + 1) / 2, 1);
-        n_bands =
-            std::max(n_occ_ceil + std::max(method.extra_bands, 0), n_bands);
-    }
-
-    PoissonSolver poisson;
-    XCBuilder xc(method.qe_pw92);
-    VeffBuilder veff;
-    DensityBuilder density;
-    DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
-
-    DfptQOutput out;
-    PWSetup prob;
-    PWWorkspace ws;
-    setup_pw_problem(frame, method.potentials, method.ecut_ry, method.k_mesh,
-                     prob, ws, method.fft_grid, method.ecutrho_ry);
-    auto& gv0 = prob.gv0;
-    const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
-    const AccReal omega = ws.omega;
-    const int nr = ws.nr;
-    const int ng0 = gv0.count();
-    const AccReal dV = omega / AccReal(nr);
-    ws.mix_beta = AccReal(method.mix_beta);
-    ws.pulay_depth = method.pulay_depth;
-    ws.nspin = 2;
-
-    const std::size_t ngs = static_cast<std::size_t>(ng0);
-    ws.rho_spin_G.resize(2);
-    ws.rho_spin_G_old.resize(2);
-    ws.V_xc_spin_G.resize(2);
-    for (int s = 0; s < 2; ++s) {
-        ws.rho_spin_G[s].resize({ngs});
-        ws.rho_spin_G_old[s].resize({ngs});
-        ws.V_xc_spin_G[s].resize({ngs});
-    }
-    const AccReal fa =
-        (n_elec > 0) ? AccReal(n_alpha) / AccReal(n_elec) : AccReal(0.5);
-    const AccReal fb =
-        (n_elec > 0) ? AccReal(n_beta) / AccReal(n_elec) : AccReal(0.5);
-    for (int ig = 0; ig < ng0; ++ig) {
-        ws.rho_spin_G[0][ig] = fa * ws.rho_G[ig];
-        ws.rho_spin_G[1][ig] = fb * ws.rho_G[ig];
-        ws.rho_spin_G_old[0][ig] = ws.rho_spin_G[0][ig];
-        ws.rho_spin_G_old[1][ig] = ws.rho_spin_G[1][ig];
-    }
-
-    xc.prepare(ws);
-    veff.prepare(ws);
-    density.prepare(ws);
-    density.reset(ws);
-    davidson.prepare(ws);
-
-    // ── Collinear fixed-occupation ground-state SCF ──
-    // Both spin channels share the canonical joint-density Pulay history.
-    bool scf_ok = false;
-    for (int iter = 0; iter < method.max_iter; ++iter) {
-        for (int ig = 0; ig < ng0; ++ig)
-            ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
-        poisson.step(ws);
-        xc.step_spin(ws, method.xc);
-
-        xt::xarray<std::complex<AccReal>> rho_out[2];
-        const auto saved_point = ws.point();
-        for (int s = 0; s < 2; ++s) {
-            for (int ig = 0; ig < ng0; ++ig)
-                ws.V_xc_G[ig] = ws.V_xc_spin_G[s][ig];
-            veff.step(ws);
-            density.begin(ws);
-            for (int ik = 0; ik < n_kpts; ++ik) {
-                ws.bind(prob.mesh.point(static_cast<std::size_t>(ik)));
-                davidson.step(ws);
-                const AccReal weight =
-                    prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                // Integer channel fill for GS density (multiplicity constraint).
-                density.accumulate_kpoint(ws, weight, n_occ_fixed[s],
-                                          AccReal(1));
-                ws.bind(saved_point);
-            }
-            density.extract(ws, rho_out[s]);
-        }
-        const AccReal rms = density.mix_spin(ws, rho_out[0], rho_out[1]);
-        if ((iter + 1) % 20 == 0 || rms < AccReal(method.tol))
-            ATV_DEBUG("[pw][dfpt_q] spin SCF iter={} dens_rms={:.3e}", iter + 1,
-                      rms);
-        if (rms < AccReal(method.tol)) {
-            scf_ok = true;
-            break;
-        }
-    }
-    out.scf_converged = scf_ok;
-    if (!scf_ok)
-        ATV_WARN("[pw][dfpt_q] collinear ground-state SCF not converged; "
-                 "response uses last density");
-
-    for (int ig = 0; ig < ng0; ++ig)
-        ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
-    poisson.step(ws);
-    xc.step_spin(ws, method.xc);
-
-    const bool use_gga = cpu::xc::is_gga(method.xc);
-    std::vector<Cx> rho0_spin[2];
-    for (int s = 0; s < 2; ++s) {
-        rho0_spin[s].resize(ngs);
-        for (int ig = 0; ig < ng0; ++ig)
-            rho0_spin[s][static_cast<std::size_t>(ig)] = ws.rho_spin_G[s][ig];
-    }
-
-    FFTWBuffer<fftw_complex> work_buf(static_cast<std::size_t>(nr));
-    FFTWBuffer<fftw_complex> work_buf2(static_cast<std::size_t>(nr));
-
-    std::vector<AccReal> rho_up_r(static_cast<std::size_t>(nr));
-    std::vector<AccReal> rho_dn_r(static_cast<std::size_t>(nr));
-    sphere_to_real(ws, gv0, rho0_spin[0].data(), rho_up_r.data(),
-                   work_buf.data());
-    sphere_to_real(ws, gv0, rho0_spin[1].data(), rho_dn_r.data(),
-                   work_buf.data());
-
-    std::vector<AccReal> fuu(static_cast<std::size_t>(nr), AccReal(0));
-    std::vector<AccReal> fud(static_cast<std::size_t>(nr), AccReal(0));
-    std::vector<AccReal> fdu(static_cast<std::size_t>(nr), AccReal(0));
-    std::vector<AccReal> fdd(static_cast<std::size_t>(nr), AccReal(0));
-    if (!use_gga) {
-        for (int i = 0; i < nr; ++i)
-            lda_spin_fxc(
-                std::max(rho_up_r[static_cast<std::size_t>(i)], AccReal(0)),
-                std::max(rho_dn_r[static_cast<std::size_t>(i)], AccReal(0)),
-                method.xc, fuu[static_cast<std::size_t>(i)],
-                fud[static_cast<std::size_t>(i)],
-                fdu[static_cast<std::size_t>(i)],
-                fdd[static_cast<std::size_t>(i)]);
-    }
-
-    // Frozen V_eff_r per spin.
-    std::vector<AccReal> veff_r[2];
-    for (int s = 0; s < 2; ++s) {
-        for (int ig = 0; ig < ng0; ++ig)
-            ws.V_xc_G[ig] = ws.V_xc_spin_G[s][ig];
-        veff.step(ws);
-        veff_r[s].assign(ws.V_eff_r.begin(), ws.V_eff_r.begin() + nr);
-    }
-
-    // Cartesian q [1/Bohr].
-    cpu::Box cell_bohr;
-    cell_bohr.set_cell(frame.box.cell() * AccReal(1.8897259886));
-    const auto recip = cell_bohr.recip_cell();
-    const Vec3 q_cart{recip(0, 0) * q_frac[0] + recip(0, 1) * q_frac[1]
-                          + recip(0, 2) * q_frac[2],
-                      recip(1, 0) * q_frac[0] + recip(1, 1) * q_frac[1]
-                          + recip(1, 2) * q_frac[2],
-                      recip(2, 0) * q_frac[0] + recip(2, 1) * q_frac[1]
-                          + recip(2, 2) * q_frac[2]};
-    const AccReal q2 =
-        q_cart[0] * q_cart[0] + q_cart[1] * q_cart[1] + q_cart[2] * q_cart[2];
-    const AccReal tr_factor = (q2 < AccReal(1e-20)) ? AccReal(2) : AccReal(1);
-
-    struct KState {
-        std::vector<Cx> wfc;
-        std::vector<AccReal> eps;
-        std::vector<AccReal> occ; ///< spinor f in [0,1]
-        int ng = 0;
-    };
-
-    auto bind_state = [&](PWKPointView point, int spin) {
-        ws.bind(point);
-        for (int i = 0; i < nr; ++i)
-            ws.V_eff_r[i] = veff_r[spin][static_cast<std::size_t>(i)];
-    };
-
-    // Eigenstates at every ground-state k for both spins (n_bands).
-    std::vector<KState> kstates(static_cast<std::size_t>(2 * n_kpts));
-    for (int s = 0; s < 2; ++s) {
-        for (int ik = 0; ik < n_kpts; ++ik) {
-            auto& ks = kstates[static_cast<std::size_t>(s * n_kpts + ik)];
-            bind_state(prob.mesh.point(ik), s);
-            davidson.step(ws);
-            ks.ng = ws.n_g;
-            ks.eps.assign(ws.eigenvalues.begin(),
-                          ws.eigenvalues.begin() + n_bands);
-            ks.wfc.resize(static_cast<std::size_t>(n_bands)
-                          * static_cast<std::size_t>(ws.n_g));
-            for (int b = 0; b < n_bands; ++b)
-                for (int ig = 0; ig < ws.n_g; ++ig)
-                    ks.wfc[static_cast<std::size_t>(b) * ws.n_g + ig] =
-                        ws.wfc(b, ig);
-            ks.occ.assign(static_cast<std::size_t>(n_bands), AccReal(0));
-            if (!use_smear) {
-                for (int b = 0; b < n_occ_fixed[s]; ++b)
-                    ks.occ[static_cast<std::size_t>(b)] = AccReal(1);
-            }
-        }
-    }
-    const auto& k_weights = prob.mesh.kg.weights;
-
-    // Shared μ for spinor occupations when metallic smearing is on.
-    AccReal mu_ha = AccReal(0);
-    if (use_smear) {
-        std::vector<AccReal> all_evals;
-        std::vector<AccReal> all_weights;
-        all_evals.reserve(static_cast<std::size_t>(2 * n_kpts * n_bands));
-        all_weights.reserve(static_cast<std::size_t>(2 * n_kpts * n_bands));
-        for (int s = 0; s < 2; ++s) {
-            for (int ik = 0; ik < n_kpts; ++ik) {
-                const AccReal w = k_weights[static_cast<std::size_t>(ik)];
-                const auto& ks =
-                    kstates[static_cast<std::size_t>(s * n_kpts + ik)];
-                for (int b = 0; b < n_bands; ++b) {
-                    all_evals.push_back(ks.eps[static_cast<std::size_t>(b)]);
-                    all_weights.push_back(w);
-                }
-            }
-        }
-        mu_ha = find_fermi_level(all_evals, all_weights, AccReal(n_elec),
-                                 degauss_ha, smear_kind, mp_order, AccReal(1));
-        for (int s = 0; s < 2; ++s) {
-            for (int ik = 0; ik < n_kpts; ++ik) {
-                auto& ks = kstates[static_cast<std::size_t>(s * n_kpts + ik)];
-                for (int b = 0; b < n_bands; ++b)
-                    ks.occ[static_cast<std::size_t>(b)] =
-                        smear_f_spinor(ks.eps[static_cast<std::size_t>(b)],
-                                       mu_ha, degauss_ha, smear_kind, mp_order);
-            }
-        }
-    }
-
-    // Eigenstates at k+q for both spins (P_c^{k+q} manifold).
-    std::vector<Vec3> kq_frac(static_cast<std::size_t>(n_kpts));
-    for (int ik = 0; ik < n_kpts; ++ik) {
-        const auto& kf = prob.mesh.kg.kpoints[static_cast<std::size_t>(ik)];
-        kq_frac[static_cast<std::size_t>(ik)] = {
-            kf[0] + q_frac[0], kf[1] + q_frac[1], kf[2] + q_frac[2]};
-    }
-    const auto mesh_q =
-        make_pw_k_mesh(prob.ions, frame.box, method.ecut_ry, kq_frac);
-    std::vector<KState> kqstates(static_cast<std::size_t>(2 * n_kpts));
-    for (int s = 0; s < 2; ++s) {
-        for (int ik = 0; ik < n_kpts; ++ik) {
-            auto& ks = kqstates[static_cast<std::size_t>(s * n_kpts + ik)];
-            bind_state(mesh_q.point(ik), s);
-            davidson.step(ws);
-            ks.ng = ws.n_g;
-            ks.eps.assign(ws.eigenvalues.begin(),
-                          ws.eigenvalues.begin() + n_bands);
-            ks.wfc.resize(static_cast<std::size_t>(n_bands)
-                          * static_cast<std::size_t>(ws.n_g));
-            for (int b = 0; b < n_bands; ++b)
-                for (int ig = 0; ig < ws.n_g; ++ig)
-                    ks.wfc[static_cast<std::size_t>(b) * ws.n_g + ig] =
-                        ws.wfc(b, ig);
-            ks.occ.assign(static_cast<std::size_t>(n_bands), AccReal(0));
-            if (!use_smear) {
-                for (int b = 0; b < n_occ_fixed[s]; ++b)
-                    ks.occ[static_cast<std::size_t>(b)] = AccReal(1);
-            } else {
-                for (int b = 0; b < n_bands; ++b)
-                    ks.occ[static_cast<std::size_t>(b)] =
-                        smear_f_spinor(ks.eps[static_cast<std::size_t>(b)],
-                                       mu_ha, degauss_ha, smear_kind, mp_order);
-            }
-        }
-    }
-
-    ws.bind({prob.gv0});
-
-    // v(|G+q|) on the density sphere.
-    GVectorList gv_qp = gv0;
-    for (int ig = 0; ig < ng0; ++ig) {
-        gv_qp.g[static_cast<std::size_t>(ig)] = {gv0.g[ig][0] + q_cart[0],
-                                                 gv0.g[ig][1] + q_cart[1],
-                                                 gv0.g[ig][2] + q_cart[2]};
-    }
-    const auto vg_qp = nc_vloc_to_gspace(prob.ions.species, gv_qp, omega);
-
-    std::vector<Vec3> pos_ang_v(static_cast<std::size_t>(n));
+template <class Scalar>
+CoordinateMatrix<Scalar> ionic_matrix(const cpu::Frame& frame, const PWIons& ions, const Vec3& q_frac)
+{
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    std::vector<Vec3> positions;
+    positions.reserve(frame.nlocal());
+    for (int i = 0; i < frame.nlocal(); ++i)
+        positions.emplace_back(static_cast<AccReal>(x[i]), static_cast<AccReal>(y[i]), static_cast<AccReal>(z[i]));
+    if constexpr (std::is_same_v<Scalar, AccReal>)
     {
-        const StorageReal* sx = frame.span(kAtom_x);
-        const StorageReal* sy = frame.span(kAtom_y);
-        const StorageReal* sz = frame.span(kAtom_z);
-        for (int i = 0; i < n; ++i)
-            pos_ang_v[static_cast<std::size_t>(i)] = {
-                static_cast<AccReal>(sx[i]), static_cast<AccReal>(sy[i]),
-                static_cast<AccReal>(sz[i])};
+        return {3 * frame.nlocal(), ewald_dynamical_matrix(positions, ions.ionic_charges, frame.box)};
     }
-
-    // Bare local ΔV^{Iα}_q(r) — complex lattice-periodic part.
-    std::vector<std::vector<Cx>> dvloc_r(
-        static_cast<std::size_t>(dim),
-        std::vector<Cx>(static_cast<std::size_t>(nr), Cx(0, 0)));
+    else
     {
-        std::vector<Cx> dvg(static_cast<std::size_t>(ng0));
-        for (int ia = 0; ia < n; ++ia) {
-            const AccReal ax =
-                ws.atom_pos_bohr[static_cast<std::size_t>(ia)][0];
-            const AccReal ay =
-                ws.atom_pos_bohr[static_cast<std::size_t>(ia)][1];
-            const AccReal az =
-                ws.atom_pos_bohr[static_cast<std::size_t>(ia)][2];
-            for (int a = 0; a < 3; ++a) {
-                for (int ig = 0; ig < ng0; ++ig) {
-                    const AccReal gqa = gv0.g[ig][a] + q_cart[a];
-                    const AccReal phase = (gv0.g[ig][0] + q_cart[0]) * ax
-                                          + (gv0.g[ig][1] + q_cart[1]) * ay
-                                          + (gv0.g[ig][2] + q_cart[2]) * az;
-                    const Cx eir(std::cos(phase), -std::sin(phase));
-                    dvg[static_cast<std::size_t>(ig)] =
-                        Cx(0, -1) * gqa * vg_qp[prob.ions.atom_species[ia]][ig]
-                        * eir;
-                }
-                sphere_to_complex_grid(
-                    ws, gv0, dvg.data(),
-                    dvloc_r[static_cast<std::size_t>(3 * ia + a)].data(),
-                    work_buf.data());
-            }
-        }
+        return {3 * frame.nlocal(), ewald_dynamical_matrix_q(positions, ions.ionic_charges, frame.box, q_frac)};
     }
+}
 
-    std::vector<Cx> C = ewald_dynamical_matrix_q(
-        pos_ang_v, prob.ions.ionic_charges, frame.box, q_frac);
-
-    auto Cat = [&](int mu, int nu) -> Cx& {
-        return C[static_cast<std::size_t>(mu) * dim + nu];
-    };
-
-    // Bare local second derivative (same atom) with total ground-state ρ.
-    for (int ia = 0; ia < n; ++ia) {
-        const AccReal ax = ws.atom_pos_bohr[static_cast<std::size_t>(ia)][0];
-        const AccReal ay = ws.atom_pos_bohr[static_cast<std::size_t>(ia)][1];
-        const AccReal az = ws.atom_pos_bohr[static_cast<std::size_t>(ia)][2];
-        for (int ig = 0; ig < ng0; ++ig) {
-            const AccReal gqx = gv0.g[ig][0] + q_cart[0];
-            const AccReal gqy = gv0.g[ig][1] + q_cart[1];
-            const AccReal gqz = gv0.g[ig][2] + q_cart[2];
-            const AccReal gq[3] = {gqx, gqy, gqz};
-            const AccReal phase = gqx * ax + gqy * ay + gqz * az;
-            const Cx eir(std::cos(phase), -std::sin(phase));
-            const Cx term = std::conj(Cx(ws.rho_G[ig]))
-                            * (vg_qp[prob.ions.atom_species[ia]][ig] * eir);
-            for (int a = 0; a < 3; ++a)
-                for (int b = 0; b < 3; ++b)
-                    Cat(3 * ia + a, 3 * ia + b) -= omega * gq[a] * gq[b] * term;
-        }
-    }
-
-    // KB second-derivative diagonal, both spins, weight f_σ.
+/// Force constants at Γ (real) or q (complex): ionic, frozen-density and
+/// response terms, projected on a Hermitian matrix.
+template <class Scalar, class Output>
+Output assemble_force_constants(const cpu::Frame& frame, const PW& method, const Vec3& q_frac, ResponseLimits limits,
+                                AccReal mix_beta, const char* where)
+{
+    if (!dfpt_xc_supported(method.xc()))
     {
-        std::vector<KbMoments> mo;
-        for (int s = 0; s < 2; ++s) {
-            for (int ik = 0; ik < n_kpts; ++ik) {
-                auto& ks = kstates[static_cast<std::size_t>(s * n_kpts + ik)];
-                bind_state(prob.mesh.point(ik), s);
-                const AccReal w = k_weights[static_cast<std::size_t>(ik)];
-                for (int b = 0; b < n_bands; ++b) {
-                    const AccReal f_b = ks.occ[static_cast<std::size_t>(b)];
-                    if (f_b < kOccThr)
-                        continue;
-                    const Cx* psi =
-                        ks.wfc.data() + static_cast<std::ptrdiff_t>(b) * ks.ng;
-                    for (std::size_t ia = 0; ia < ws.kb_proj.size(); ++ia) {
-                        for (std::size_t ip = 0; ip < ws.kb_proj[ia].size();
-                             ++ip) {
-                            const AccReal Dc = ws.kb_proj[ia][ip].d;
-                            if (Dc == AccReal(0))
-                                continue;
-                            kb_moments(ws.projectors(), ia, ip, psi,
-                                       /*want_t=*/true, mo);
-                            for (const auto& mm : mo) {
-                                for (int a = 0; a < 3; ++a)
-                                    for (int bb = 0; bb < 3; ++bb) {
-                                        const AccReal term =
-                                            w * f_b * Dc
-                                            * (AccReal(-2)
-                                                   * (mm.t[a][bb]
-                                                      * std::conj(mm.c))
-                                                         .real()
-                                               + AccReal(2)
-                                                     * (mm.s[a]
-                                                        * std::conj(mm.s[bb]))
-                                                           .real());
-                                        Cat(3 * static_cast<int>(ia) + a,
-                                            3 * static_cast<int>(ia) + bb) +=
-                                            term;
-                                    }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        ws.bind({prob.gv0});
+        throw std::invalid_argument(std::string(where) + ": hybrid XC unsupported (pure LSDA / pure GGA only; no "
+                                                         "exact-exchange response)");
     }
+    limits.check(where);
+    if (!(mix_beta > 0) || mix_beta > 1)
+        throw std::invalid_argument(std::string(where) + ": mix_beta must be in (0, 1]");
+    if (frame.nlocal() <= 0)
+        throw std::invalid_argument(std::string(where) + ": frame has no atoms");
 
-    // Self-consistent response: complex Δn↑, Δn↓.
-    bool all_responses_converged = true;
-    const int n_bmax = n_bands;
-    std::vector<std::vector<Cx>> dpsi(
-        static_cast<std::size_t>(2 * n_kpts * n_bmax));
-    std::vector<Cx> dn_mixed_u(static_cast<std::size_t>(nr), Cx(0, 0));
-    std::vector<Cx> dn_mixed_d(static_cast<std::size_t>(nr), Cx(0, 0));
-    std::vector<Cx> dn_new_u(static_cast<std::size_t>(nr));
-    std::vector<Cx> dn_new_d(static_cast<std::size_t>(nr));
-    std::vector<Cx> dv_h_r(static_cast<std::size_t>(nr), Cx(0, 0));
-    std::vector<Cx> dv_xc_u(static_cast<std::size_t>(nr), Cx(0, 0));
-    std::vector<Cx> dv_xc_d(static_cast<std::size_t>(nr), Cx(0, 0));
-    std::vector<Cx> dv_scr_u(static_cast<std::size_t>(nr));
-    std::vector<Cx> dv_scr_d(static_cast<std::size_t>(nr));
-    std::vector<Cx> dn_g(static_cast<std::size_t>(ng0));
-    std::vector<Cx> rhs;
-
-    ResponseMixer response_mixer(static_cast<std::size_t>(nr), 2, mix_beta,
-                                 method.pulay_depth);
-
-    for (int mu = 0; mu < dim; ++mu) {
-        response_mixer.reset();
-        std::fill(dn_mixed_u.begin(), dn_mixed_u.end(), Cx(0, 0));
-        std::fill(dn_mixed_d.begin(), dn_mixed_d.end(), Cx(0, 0));
-        std::fill(dv_h_r.begin(), dv_h_r.end(), Cx(0, 0));
-        std::fill(dv_xc_u.begin(), dv_xc_u.end(), Cx(0, 0));
-        std::fill(dv_xc_d.begin(), dv_xc_d.end(), Cx(0, 0));
-        for (auto& v : dpsi)
-            v.clear();
-        const int atom_mu = mu / 3;
-        const int axis_mu = mu % 3;
-        bool converged = false;
-
-        for (int rit = 0; rit < response_max_iter; ++rit) {
-            for (int i = 0; i < nr; ++i) {
-                const Cx dvl = dvloc_r[static_cast<std::size_t>(mu)]
-                                      [static_cast<std::size_t>(i)];
-                dv_scr_u[static_cast<std::size_t>(i)] =
-                    dvl + dv_h_r[static_cast<std::size_t>(i)]
-                    + dv_xc_u[static_cast<std::size_t>(i)];
-                dv_scr_d[static_cast<std::size_t>(i)] =
-                    dvl + dv_h_r[static_cast<std::size_t>(i)]
-                    + dv_xc_d[static_cast<std::size_t>(i)];
-            }
-            std::fill(dn_new_u.begin(), dn_new_u.end(), Cx(0, 0));
-            std::fill(dn_new_d.begin(), dn_new_d.end(), Cx(0, 0));
-
-            for (int s = 0; s < 2; ++s) {
-                std::vector<Cx>& dn_new = (s == 0) ? dn_new_u : dn_new_d;
-                const std::vector<Cx>& dv_scr = (s == 0) ? dv_scr_u : dv_scr_d;
-
-                for (int ik = 0; ik < n_kpts; ++ik) {
-                    auto& ks =
-                        kstates[static_cast<std::size_t>(s * n_kpts + ik)];
-                    auto& kqs =
-                        kqstates[static_cast<std::size_t>(s * n_kpts + ik)];
-                    const AccReal w = k_weights[static_cast<std::size_t>(ik)];
-                    const int ngk = ks.ng;
-                    const int ngkq = kqs.ng;
-
-                    // Projector at k+q: bands with f >= thr.
-                    int n_proj = 0;
-                    for (int b = 0; b < n_bands; ++b)
-                        if (kqs.occ[static_cast<std::size_t>(b)] >= kOccThr)
-                            ++n_proj;
-                    if (n_proj < 1)
-                        n_proj = 1;
-                    std::vector<Cx> proj_wfc(static_cast<std::size_t>(n_proj)
-                                             * static_cast<std::size_t>(ngkq));
-                    {
-                        int ip = 0;
-                        for (int b = 0; b < n_bands && ip < n_proj; ++b) {
-                            if (kqs.occ[static_cast<std::size_t>(b)] < kOccThr)
-                                continue;
-                            const Cx* psi_q =
-                                kqs.wfc.data()
-                                + static_cast<std::ptrdiff_t>(b) * ngkq;
-                            std::copy(psi_q, psi_q + ngkq,
-                                      proj_wfc.begin()
-                                          + static_cast<std::ptrdiff_t>(ip)
-                                                * ngkq);
-                            ++ip;
-                        }
-                        n_proj = std::max(ip, 1);
-                    }
-
-                    for (int b = 0; b < n_bands; ++b) {
-                        const AccReal f_b = ks.occ[static_cast<std::size_t>(b)];
-                        if (f_b < kOccThr)
-                            continue;
-                        const Cx* psi = ks.wfc.data()
-                                        + static_cast<std::ptrdiff_t>(b) * ngk;
-
-                        // ΔV_scr ψ on real grid from ψ_k → k+q sphere.
-                        rhs.assign(static_cast<std::size_t>(ngkq), Cx(0, 0));
-                        {
-                            ws.bind(prob.mesh.point(ik));
-                            pad_sphere_to_grid(ws, *ws.gvec, ngk, psi,
-                                               work_buf.data());
-                            ws.fft->c2c_bwd(work_buf.data());
-                            for (int i = 0; i < nr; ++i) {
-                                const Cx p(
-                                    static_cast<AccReal>(work_buf.data()[i][0]),
-                                    static_cast<AccReal>(
-                                        work_buf.data()[i][1]));
-                                const Cx vp =
-                                    dv_scr[static_cast<std::size_t>(i)] * p;
-                                work_buf2.data()[i][0] =
-                                    static_cast<double>(vp.real());
-                                work_buf2.data()[i][1] =
-                                    static_cast<double>(vp.imag());
-                            }
-                            ws.fft->c2c_fwd(work_buf2.data());
-                            ws.bind(mesh_q.point(ik));
-                            extract_sphere_from_grid(ws, *ws.gvec, ngkq,
-                                                     work_buf2.data(),
-                                                     rhs.data());
-                            const AccReal inv_nr = AccReal(1) / AccReal(nr);
-                            for (int ig = 0; ig < ngkq; ++ig)
-                                rhs[static_cast<std::size_t>(ig)] *= inv_nr;
-                        }
-
-                        // + ΔV_nl (cross k → k+q).
-                        {
-                            ws.bind(prob.mesh.point(ik));
-                            const auto shifted = mesh_q.point(ik);
-                            const PWProjectorView projectors_kq{
-                                shifted.modes, shifted.projectors,
-                                ws.atom_pos_bohr, omega};
-                            add_dnl_psi_q(ws.projectors(), projectors_kq,
-                                          static_cast<std::size_t>(atom_mu),
-                                          axis_mu, psi, rhs.data());
-                        }
-
-                        for (int ig = 0; ig < ngkq; ++ig)
-                            rhs[static_cast<std::size_t>(ig)] =
-                                -rhs[static_cast<std::size_t>(ig)];
-
-                        // Sternheimer at k+q with H_σ; project out occupied
-                        // manifold (f ≥ thr) at k+q.
-                        ws.bind(mesh_q.point(ik));
-                        for (int i = 0; i < nr; ++i)
-                            ws.V_eff_r[i] =
-                                veff_r[s][static_cast<std::size_t>(i)];
-
-                        auto& x = dpsi[static_cast<std::size_t>(
-                            (s * n_kpts + ik) * n_bmax + b)];
-                        if (static_cast<int>(x.size()) != ngkq)
-                            x.assign(static_cast<std::size_t>(ngkq), Cx(0, 0));
-                        const AccReal eps_b =
-                            ks.eps[static_cast<std::size_t>(b)];
-                        const int its = sternheimer_cg(
-                            ws, proj_wfc.data(), n_proj, eps_b, rhs.data(),
-                            x.data(), cg_tol, cg_max_iter, work_buf2.data());
-                        if (its > cg_max_iter)
-                            ATV_WARN("[pw][dfpt_q] spin CG not converged "
-                                     "(mu={} s={} ik={} band={})",
-                                     mu, s, ik, b);
-
-                        // Lattice-periodic Δñ_{qσ}(r), weight f_b.
-                        {
-                            ws.bind(prob.mesh.point(ik));
-                            pad_sphere_to_grid(ws, *ws.gvec, ngk, psi,
-                                               work_buf.data());
-                            ws.fft->c2c_bwd(work_buf.data());
-                            ws.bind(mesh_q.point(ik));
-                            pad_sphere_to_grid(ws, *ws.gvec, ngkq, x.data(),
-                                               work_buf2.data());
-                            ws.fft->c2c_bwd(work_buf2.data());
-                            const AccReal pref = w * f_b * tr_factor / omega;
-                            for (int i = 0; i < nr; ++i) {
-                                const Cx pk(
-                                    static_cast<AccReal>(work_buf.data()[i][0]),
-                                    static_cast<AccReal>(
-                                        work_buf.data()[i][1]));
-                                const Cx dk(static_cast<AccReal>(
-                                                work_buf2.data()[i][0]),
-                                            static_cast<AccReal>(
-                                                work_buf2.data()[i][1]));
-                                dn_new[static_cast<std::size_t>(i)] +=
-                                    pref * std::conj(pk) * dk;
-                            }
-                        }
-                    }
-                }
-            }
-            ws.bind({prob.gv0});
-
-            AccReal diff2 = 0;
-            for (int i = 0; i < nr; ++i) {
-                const Cx du = dn_new_u[static_cast<std::size_t>(i)]
-                              - dn_mixed_u[static_cast<std::size_t>(i)];
-                const Cx dd = dn_new_d[static_cast<std::size_t>(i)]
-                              - dn_mixed_d[static_cast<std::size_t>(i)];
-                diff2 +=
-                    (du * std::conj(du)).real() + (dd * std::conj(dd)).real();
-            }
-            const AccReal delta = std::sqrt(diff2 * dV);
-            const bool this_converged = (delta < response_tol);
-            if (this_converged) {
-                std::copy(dn_new_u.begin(), dn_new_u.end(), dn_mixed_u.begin());
-                std::copy(dn_new_d.begin(), dn_new_d.end(), dn_mixed_d.begin());
-                converged = true;
-                ATV_DEBUG("[pw][dfpt_q] spin response mu={} converged "
-                          "iter={} delta={:.3e}",
-                          mu, rit + 1, delta);
-                break;
-            }
-
-            response_mixer.mix<Cx>(
-                {{dn_mixed_u, dn_new_u}, {dn_mixed_d, dn_new_d}});
-
-            // ΔV_H from total Δn with |G+q| kernel.
-            std::vector<Cx> dn_tot(static_cast<std::size_t>(nr));
-            for (int i = 0; i < nr; ++i)
-                dn_tot[static_cast<std::size_t>(i)] =
-                    dn_mixed_u[static_cast<std::size_t>(i)]
-                    + dn_mixed_d[static_cast<std::size_t>(i)];
-            complex_grid_to_sphere(ws, gv0, dn_tot.data(), dn_g.data(),
-                                   work_buf.data());
-            for (int ig = 0; ig < ng0; ++ig) {
-                const AccReal gqx = gv0.g[ig][0] + q_cart[0];
-                const AccReal gqy = gv0.g[ig][1] + q_cart[1];
-                const AccReal gqz = gv0.g[ig][2] + q_cart[2];
-                const AccReal gq2 = gqx * gqx + gqy * gqy + gqz * gqz;
-                if (gq2 < AccReal(1e-16))
-                    dn_g[static_cast<std::size_t>(ig)] = Cx(0, 0);
-                else
-                    dn_g[static_cast<std::size_t>(ig)] *=
-                        AccReal(4) * AccReal(units::pi) / gq2;
-            }
-            sphere_to_complex_grid(ws, gv0, dn_g.data(), dv_h_r.data(),
-                                   work_buf.data());
-
-            // Spin XC kernel on complex lattice-periodic response.
-            if (!use_gga) {
-                std::vector<Cx> tmp_u(static_cast<std::size_t>(nr));
-                std::vector<Cx> tmp_d(static_cast<std::size_t>(nr));
-                for (int i = 0; i < nr; ++i) {
-                    tmp_u[static_cast<std::size_t>(i)] =
-                        fuu[static_cast<std::size_t>(i)]
-                            * dn_mixed_u[static_cast<std::size_t>(i)]
-                        + fud[static_cast<std::size_t>(i)]
-                              * dn_mixed_d[static_cast<std::size_t>(i)];
-                    tmp_d[static_cast<std::size_t>(i)] =
-                        fdu[static_cast<std::size_t>(i)]
-                            * dn_mixed_u[static_cast<std::size_t>(i)]
-                        + fdd[static_cast<std::size_t>(i)]
-                              * dn_mixed_d[static_cast<std::size_t>(i)];
-                }
-                complex_grid_to_sphere(ws, gv0, tmp_u.data(), dn_g.data(),
-                                       work_buf.data());
-                sphere_to_complex_grid(ws, gv0, dn_g.data(), dv_xc_u.data(),
-                                       work_buf.data());
-                complex_grid_to_sphere(ws, gv0, tmp_d.data(), dn_g.data(),
-                                       work_buf.data());
-                sphere_to_complex_grid(ws, gv0, dn_g.data(), dv_xc_d.data(),
-                                       work_buf.data());
-            } else {
-                // FD of step_spin on Re and Im of (Δn↑, Δn↓) separately.
-                std::vector<AccReal> re_u(static_cast<std::size_t>(nr));
-                std::vector<AccReal> re_d(static_cast<std::size_t>(nr));
-                std::vector<AccReal> im_u(static_cast<std::size_t>(nr));
-                std::vector<AccReal> im_d(static_cast<std::size_t>(nr));
-                std::vector<AccReal> dvre_u(static_cast<std::size_t>(nr));
-                std::vector<AccReal> dvre_d(static_cast<std::size_t>(nr));
-                std::vector<AccReal> dvim_u(static_cast<std::size_t>(nr));
-                std::vector<AccReal> dvim_d(static_cast<std::size_t>(nr));
-                for (int i = 0; i < nr; ++i) {
-                    re_u[static_cast<std::size_t>(i)] =
-                        dn_mixed_u[static_cast<std::size_t>(i)].real();
-                    re_d[static_cast<std::size_t>(i)] =
-                        dn_mixed_d[static_cast<std::size_t>(i)].real();
-                    im_u[static_cast<std::size_t>(i)] =
-                        dn_mixed_u[static_cast<std::size_t>(i)].imag();
-                    im_d[static_cast<std::size_t>(i)] =
-                        dn_mixed_d[static_cast<std::size_t>(i)].imag();
-                }
-                apply_xc_kernel_spin_fd(xc, ws, gv0, rho0_spin, method.xc,
-                                        re_u.data(), re_d.data(), dvre_u.data(),
-                                        dvre_d.data(), work_buf.data(),
-                                        AccReal(1e-3));
-                apply_xc_kernel_spin_fd(xc, ws, gv0, rho0_spin, method.xc,
-                                        im_u.data(), im_d.data(), dvim_u.data(),
-                                        dvim_d.data(), work_buf.data(),
-                                        AccReal(1e-3));
-                for (int i = 0; i < nr; ++i) {
-                    dv_xc_u[static_cast<std::size_t>(i)] =
-                        Cx(dvre_u[static_cast<std::size_t>(i)],
-                           dvim_u[static_cast<std::size_t>(i)]);
-                    dv_xc_d[static_cast<std::size_t>(i)] =
-                        Cx(dvre_d[static_cast<std::size_t>(i)],
-                           dvim_d[static_cast<std::size_t>(i)]);
-                }
-            }
-        }
-        if (!converged) {
-            all_responses_converged = false;
-            ATV_WARN("[pw][dfpt_q] spin response mu={} not converged after {} "
-                     "iters",
-                     mu, response_max_iter);
-        }
-
-        // Local: ∫ Δn_tot (ΔV_loc)*
-        for (int nu = 0; nu < dim; ++nu) {
-            Cx s(0, 0);
-            const auto& dvl = dvloc_r[static_cast<std::size_t>(nu)];
-            for (int i = 0; i < nr; ++i)
-                s += (dn_mixed_u[static_cast<std::size_t>(i)]
-                      + dn_mixed_d[static_cast<std::size_t>(i)])
-                     * std::conj(dvl[static_cast<std::size_t>(i)]);
-            Cat(nu, mu) += s * dV;
-        }
-
-        // Nonlocal response (both spins, weight f_σ).
-        {
-            std::vector<KbMoments> mo_psi, mo_dpsi;
-            for (int s = 0; s < 2; ++s) {
-                for (int ik = 0; ik < n_kpts; ++ik) {
-                    auto& ks =
-                        kstates[static_cast<std::size_t>(s * n_kpts + ik)];
-                    const AccReal w = k_weights[static_cast<std::size_t>(ik)];
-                    const int ngk = ks.ng;
-                    for (int b = 0; b < n_bands; ++b) {
-                        const AccReal f_b = ks.occ[static_cast<std::size_t>(b)];
-                        if (f_b < kOccThr)
-                            continue;
-                        const Cx* psi = ks.wfc.data()
-                                        + static_cast<std::ptrdiff_t>(b) * ngk;
-                        const auto& x = dpsi[static_cast<std::size_t>(
-                            (s * n_kpts + ik) * n_bmax + b)];
-                        if (x.empty())
-                            continue;
-                        ws.bind(prob.mesh.point(ik));
-                        const auto shifted = mesh_q.point(ik);
-                        const PWProjectorView projectors_kq{
-                            shifted.modes, shifted.projectors, ws.atom_pos_bohr,
-                            omega};
-                        for (std::size_t ja = 0;
-                             ja < std::min(ws.kb_proj.size(),
-                                           projectors_kq.projectors.size());
-                             ++ja) {
-                            const std::size_t nproj =
-                                std::min(ws.kb_proj[ja].size(),
-                                         projectors_kq.projectors[ja].size());
-                            for (std::size_t ip = 0; ip < nproj; ++ip) {
-                                const AccReal Dc = ws.kb_proj[ja][ip].d;
-                                if (Dc == AccReal(0))
-                                    continue;
-                                kb_moments(ws.projectors(), ja, ip, psi, false,
-                                           mo_psi);
-                                kb_moments(projectors_kq, ja, ip, x.data(),
-                                           false, mo_dpsi);
-                                for (std::size_t m = 0; m < mo_psi.size();
-                                     ++m) {
-                                    const Cx cP = mo_psi[m].c;
-                                    const Cx cD = mo_dpsi[m].c;
-                                    for (int bb = 0; bb < 3; ++bb) {
-                                        const Cx el =
-                                            Cx(0, 1) * Dc
-                                            * (std::conj(cD) * mo_psi[m].s[bb]
-                                               - std::conj(mo_dpsi[m].s[bb])
-                                                     * cP);
-                                        Cat(3 * static_cast<int>(ja) + bb,
-                                            mu) += w * f_b * tr_factor * el;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            ws.bind({prob.gv0});
-        }
-    }
-    out.response_converged = all_responses_converged;
-
-    AccReal max_asym = 0;
-    for (int i = 0; i < dim; ++i)
-        for (int j = i; j < dim; ++j) {
-            const Cx cij = Cat(i, j);
-            const Cx cji = Cat(j, i);
-            const Cx avg = AccReal(0.5) * (cij + std::conj(cji));
-            const AccReal d = std::abs(cij - std::conj(cji)) * AccReal(0.5);
-            if (d > max_asym)
-                max_asym = d;
-            Cat(i, j) = avg;
-            Cat(j, i) = std::conj(avg);
-        }
-    out.max_asymmetry = max_asym;
-    out.force_constants = std::move(C);
+    const FrozenGroundState<Scalar> state(frame, method, q_frac, where);
+    auto C = ionic_matrix<Scalar>(frame, state.ground.setup->ions, q_frac);
+    state.add_curvature(C);
+    Output out;
+    out.scf_converged = state.ground.scf.converged;
+    out.response_converged = add_all_responses(C, state, method, limits, mix_beta);
+    out.max_asymmetry = symmetrize(C);
+    out.force_constants = std::move(C.values);
     return out;
 }
 
 } // namespace
 
-DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method,
-                                   const Vec3& q_frac, AccReal response_tol,
-                                   int response_max_iter, AccReal cg_tol,
-                                   int cg_max_iter, AccReal mix_beta) {
-    if (!dfpt_xc_supported(method.xc))
-        throw std::invalid_argument(
-            "dfpt_q_force_constants: hybrid XC unsupported "
-            "(pure LSDA / pure GGA only; no exact-exchange response)");
-    const bool use_smear = (method.smearing != ATV::electronic::Smearing::none);
-    if (use_smear && !(method.degauss > 0.0))
-        throw std::invalid_argument(
-            "dfpt_q_force_constants: degauss must be > 0 [Ry] when "
-            "smearing is enabled");
-    // Collinear spin (fixed occ or metallic smear) — shared μ, no δμ at q≠0.
-    if (method.spin_polarized)
-        return dfpt_q_spin_impl(frame, method, q_frac, response_tol,
-                                response_max_iter, cg_tol, cg_max_iter,
-                                mix_beta);
-    if (!(response_tol > 0) || !(cg_tol > 0) || response_max_iter < 1
-        || cg_max_iter < 1 || !(mix_beta > 0) || mix_beta > 1)
-        throw std::invalid_argument(
-            "dfpt_q_force_constants: invalid response/CG parameters");
-
-    const int n = frame.nlocal();
-    if (n <= 0)
-        throw std::invalid_argument(
-            "dfpt_q_force_constants: frame has no atoms");
-    const int dim = 3 * n;
-
-    const int n_elec =
-        internal::assign_nc_species(frame, method.potentials).n_elec;
-    const int n_valence = std::max((n_elec + 1) / 2, 1);
-    const int n_bands = use_smear ? n_valence + std::max(method.extra_bands, 0)
-                                  : std::max(n_elec / 2, 1);
-    if (!use_smear && n_elec % 2 != 0)
-        throw std::invalid_argument(
-            "dfpt_q_force_constants: odd electron count needs "
-            "spin/smearing (unsupported)");
-
-    ATV::electronic::Smearing smear_kind =
-        ATV::electronic::Smearing::fermi_dirac;
-    if (method.smearing == ATV::electronic::Smearing::methfessel_paxton)
-        smear_kind = ATV::electronic::Smearing::methfessel_paxton;
-    else if (method.smearing == ATV::electronic::Smearing::gaussian)
-        smear_kind = ATV::electronic::Smearing::gaussian;
-    const AccReal degauss_ha =
-        static_cast<AccReal>(method.degauss) * AccReal(0.5);
-    const int mp_order = method.mp_order;
-    constexpr AccReal kOccThr = AccReal(1e-8);
-
-    PoissonSolver poisson;
-    XCBuilder xc(method.qe_pw92);
-    VeffBuilder veff;
-    DensityBuilder density;
-    DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
-
-    DfptQOutput out;
-    PWSetup prob;
-    PWWorkspace ws;
-    const PWResult scf =
-        use_smear ? run_scf_smear_restricted(frame, method, prob, ws, poisson,
-                                             xc, veff, density, davidson,
-                                             n_bands, "dfpt_q")
-                  : run_scf_fixed_occ(frame, method, prob, ws, poisson, xc,
-                                      veff, density, davidson, "dfpt_q");
-    out.scf_converged = scf.converged;
-    if (!scf.converged)
-        ATV_WARN("[pw][dfpt_q] ground-state SCF not converged after {} iters; "
-                 "response uses last density",
-                 scf.iterations);
-
-    const GVectorList& gv0 = prob.gv0;
-    ws.bind({prob.gv0});
-    const int ng0 = gv0.count();
-    const int nr = ws.nr;
-    const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
-    const AccReal omega = ws.omega;
-    const AccReal dV = omega / AccReal(nr);
-
-    // Cartesian q [1/Bohr].
-    cpu::Box cell_bohr;
-    cell_bohr.set_cell(frame.box.cell() * AccReal(1.8897259886));
-    const auto recip = cell_bohr.recip_cell();
-    const Vec3 q_cart{recip(0, 0) * q_frac[0] + recip(0, 1) * q_frac[1]
-                          + recip(0, 2) * q_frac[2],
-                      recip(1, 0) * q_frac[0] + recip(1, 1) * q_frac[1]
-                          + recip(1, 2) * q_frac[2],
-                      recip(2, 0) * q_frac[0] + recip(2, 1) * q_frac[1]
-                          + recip(2, 2) * q_frac[2]};
-
-    FFTWBuffer<fftw_complex> work_buf(static_cast<std::size_t>(nr));
-    FFTWBuffer<fftw_complex> work_buf2(static_cast<std::size_t>(nr));
-
-    poisson.step(ws);
-    xc.step(ws, method.xc);
-    veff.step(ws);
-
-    // Ground-state density for the XC kernel (real Δn split for GGA).
-    const bool use_gga = cpu::xc::is_gga(method.xc);
-    std::vector<Cx> rho0_G(static_cast<std::size_t>(ng0));
-    for (int ig = 0; ig < ng0; ++ig)
-        rho0_G[static_cast<std::size_t>(ig)] = ws.rho_G[ig];
-    std::vector<AccReal> rho_real(static_cast<std::size_t>(nr));
-    sphere_to_real(ws, gv0, rho0_G.data(), rho_real.data(), work_buf.data());
-    std::vector<AccReal> fxc_r(static_cast<std::size_t>(nr), AccReal(0));
-    if (!use_gga) {
-        for (int i = 0; i < nr; ++i)
-            fxc_r[static_cast<std::size_t>(i)] = lda_fxc_at(
-                std::max(rho_real[static_cast<std::size_t>(i)], AccReal(0)),
-                method.xc);
-    }
-
-    // Freeze V_eff_r for all subsequent Davidson / Sternheimer calls.
-    std::vector<AccReal> veff_frozen(static_cast<std::size_t>(nr));
-    for (int i = 0; i < nr; ++i)
-        veff_frozen[static_cast<std::size_t>(i)] = ws.V_eff_r[i];
-
-    struct KState {
-        std::vector<Cx> wfc;
-        std::vector<AccReal> eps;
-        int ng = 0;
-    };
-
-    auto bind_state = [&](PWKPointView point) {
-        ws.bind(point);
-        for (int i = 0; i < nr; ++i)
-            ws.V_eff_r[i] = veff_frozen[static_cast<std::size_t>(i)];
-    };
-
-    // Eigenstates at every ground-state k; their mesh stays live beside k+q.
-    std::vector<KState> kstates(static_cast<std::size_t>(n_kpts));
-    for (int ik = 0; ik < n_kpts; ++ik) {
-        auto& ks = kstates[static_cast<std::size_t>(ik)];
-        bind_state(prob.mesh.point(ik));
-        davidson.step(ws);
-        ks.ng = ws.n_g;
-        ks.eps.assign(ws.eigenvalues.begin(), ws.eigenvalues.begin() + n_bands);
-        ks.wfc.resize(static_cast<std::size_t>(n_bands) * ws.n_g);
-        for (int b = 0; b < n_bands; ++b)
-            for (int ig = 0; ig < ws.n_g; ++ig)
-                ks.wfc[static_cast<std::size_t>(b) * ws.n_g + ig] =
-                    ws.wfc(b, ig);
-    }
-    const auto& k_weights = prob.mesh.kg.weights;
-
-    // Per-(k, band) occupations [0, 2]: fixed f=2 or metallic smear fill.
-    std::vector<std::vector<AccReal>> occ_kb(
-        static_cast<std::size_t>(n_kpts),
-        std::vector<AccReal>(static_cast<std::size_t>(n_bands), AccReal(2)));
-    AccReal mu_ha = AccReal(0);
-    if (use_smear) {
-        std::vector<AccReal> all_evals;
-        std::vector<AccReal> all_weights;
-        all_evals.reserve(static_cast<std::size_t>(n_kpts * n_bands));
-        all_weights.reserve(static_cast<std::size_t>(n_kpts * n_bands));
-        for (int ik = 0; ik < n_kpts; ++ik) {
-            const AccReal w = k_weights[static_cast<std::size_t>(ik)];
-            const auto& ks = kstates[static_cast<std::size_t>(ik)];
-            for (int b = 0; b < n_bands; ++b) {
-                all_evals.push_back(ks.eps[static_cast<std::size_t>(b)]);
-                all_weights.push_back(w);
-            }
-        }
-        mu_ha = find_fermi_level(all_evals, all_weights, AccReal(n_elec),
-                                 degauss_ha, smear_kind, mp_order);
-        for (int ik = 0; ik < n_kpts; ++ik) {
-            const auto& ks = kstates[static_cast<std::size_t>(ik)];
-            for (int b = 0; b < n_bands; ++b)
-                occ_kb[static_cast<std::size_t>(ik)]
-                      [static_cast<std::size_t>(b)] =
-                          smear_f_band(ks.eps[static_cast<std::size_t>(b)],
-                                       mu_ha, degauss_ha, smear_kind, mp_order);
-        }
-    }
-
-    // Eigenstates at k+q (occupied manifold for P_c^{k+q}).
-    std::vector<Vec3> kq_frac(static_cast<std::size_t>(n_kpts));
-    for (int ik = 0; ik < n_kpts; ++ik) {
-        const auto& kf = prob.mesh.kg.kpoints[static_cast<std::size_t>(ik)];
-        kq_frac[static_cast<std::size_t>(ik)] = {
-            kf[0] + q_frac[0], kf[1] + q_frac[1], kf[2] + q_frac[2]};
-    }
-    const auto mesh_q =
-        make_pw_k_mesh(prob.ions, frame.box, method.ecut_ry, kq_frac);
-    std::vector<KState> kqstates(static_cast<std::size_t>(n_kpts));
-    for (int ik = 0; ik < n_kpts; ++ik) {
-        auto& ks = kqstates[static_cast<std::size_t>(ik)];
-        bind_state(mesh_q.point(ik));
-        davidson.step(ws);
-        ks.ng = ws.n_g;
-        ks.eps.assign(ws.eigenvalues.begin(), ws.eigenvalues.begin() + n_bands);
-        ks.wfc.resize(static_cast<std::size_t>(n_bands) * ws.n_g);
-        for (int b = 0; b < n_bands; ++b)
-            for (int ig = 0; ig < ws.n_g; ++ig)
-                ks.wfc[static_cast<std::size_t>(b) * ws.n_g + ig] =
-                    ws.wfc(b, ig);
-    }
-
-    // Occupations at k+q from the same μ (projector manifold).
-    std::vector<std::vector<AccReal>> occ_kq(
-        static_cast<std::size_t>(n_kpts),
-        std::vector<AccReal>(static_cast<std::size_t>(n_bands), AccReal(2)));
-    if (use_smear) {
-        for (int ik = 0; ik < n_kpts; ++ik) {
-            const auto& ks = kqstates[static_cast<std::size_t>(ik)];
-            for (int b = 0; b < n_bands; ++b)
-                occ_kq[static_cast<std::size_t>(ik)]
-                      [static_cast<std::size_t>(b)] =
-                          smear_f_band(ks.eps[static_cast<std::size_t>(b)],
-                                       mu_ha, degauss_ha, smear_kind, mp_order);
-        }
-    }
-
-    // Density sphere / V_eff stay on Γ; k-sphere tables are the owned copies.
-    ws.bind({prob.gv0});
-
-    // v(|G+q|) on the density sphere: shift g → G+q for the radial transform.
-    GVectorList gv_qp = gv0;
-    for (int ig = 0; ig < ng0; ++ig) {
-        gv_qp.g[static_cast<std::size_t>(ig)] = {gv0.g[ig][0] + q_cart[0],
-                                                 gv0.g[ig][1] + q_cart[1],
-                                                 gv0.g[ig][2] + q_cart[2]};
-    }
-    const auto vg_qp = nc_vloc_to_gspace(prob.ions.species, gv_qp, omega);
-
-    std::vector<Vec3> pos_ang_v(static_cast<std::size_t>(n));
-    {
-        const StorageReal* sx = frame.span(kAtom_x);
-        const StorageReal* sy = frame.span(kAtom_y);
-        const StorageReal* sz = frame.span(kAtom_z);
-        for (int i = 0; i < n; ++i)
-            pos_ang_v[static_cast<std::size_t>(i)] = {
-                static_cast<AccReal>(sx[i]), static_cast<AccReal>(sy[i]),
-                static_cast<AccReal>(sz[i])};
-    }
-
-    // Bare local ΔV^{Iα}_q(r) — complex lattice-periodic part.
-    std::vector<std::vector<Cx>> dvloc_r(
-        static_cast<std::size_t>(dim),
-        std::vector<Cx>(static_cast<std::size_t>(nr), Cx(0, 0)));
-    {
-        std::vector<Cx> dvg(static_cast<std::size_t>(ng0));
-        for (int ia = 0; ia < n; ++ia) {
-            const AccReal ax =
-                ws.atom_pos_bohr[static_cast<std::size_t>(ia)][0];
-            const AccReal ay =
-                ws.atom_pos_bohr[static_cast<std::size_t>(ia)][1];
-            const AccReal az =
-                ws.atom_pos_bohr[static_cast<std::size_t>(ia)][2];
-            for (int a = 0; a < 3; ++a) {
-                for (int ig = 0; ig < ng0; ++ig) {
-                    const AccReal gqa = gv0.g[ig][a] + q_cart[a];
-                    const AccReal phase = (gv0.g[ig][0] + q_cart[0]) * ax
-                                          + (gv0.g[ig][1] + q_cart[1]) * ay
-                                          + (gv0.g[ig][2] + q_cart[2]) * az;
-                    const Cx eir(std::cos(phase), -std::sin(phase));
-                    dvg[static_cast<std::size_t>(ig)] =
-                        Cx(0, -1) * gqa * vg_qp[prob.ions.atom_species[ia]][ig]
-                        * eir;
-                }
-                sphere_to_complex_grid(
-                    ws, gv0, dvg.data(),
-                    dvloc_r[static_cast<std::size_t>(3 * ia + a)].data(),
-                    work_buf.data());
-            }
-        }
-    }
-
-    // Ion–ion Ewald C(q).
-    std::vector<Cx> C = ewald_dynamical_matrix_q(
-        pos_ang_v, prob.ions.ionic_charges, frame.box, q_frac);
-
-    auto Cat = [&](int mu, int nu) -> Cx& {
-        return C[static_cast<std::size_t>(mu) * dim + nu];
-    };
-
-    // Bare local second-derivative (same atom): −Ω (G+q)_a (G+q)_b Re/complex
-    // contraction with ρ*(G) v(|G+q|) e^{-i(G+q)·R}.
-    for (int ia = 0; ia < n; ++ia) {
-        const AccReal ax = ws.atom_pos_bohr[static_cast<std::size_t>(ia)][0];
-        const AccReal ay = ws.atom_pos_bohr[static_cast<std::size_t>(ia)][1];
-        const AccReal az = ws.atom_pos_bohr[static_cast<std::size_t>(ia)][2];
-        for (int ig = 0; ig < ng0; ++ig) {
-            const AccReal gqx = gv0.g[ig][0] + q_cart[0];
-            const AccReal gqy = gv0.g[ig][1] + q_cart[1];
-            const AccReal gqz = gv0.g[ig][2] + q_cart[2];
-            const AccReal gq[3] = {gqx, gqy, gqz};
-            const AccReal phase = gqx * ax + gqy * ay + gqz * az;
-            const Cx eir(std::cos(phase), -std::sin(phase));
-            // Use ground-state ρ(G); contract as conj(ρ)*v*eir (complex).
-            const Cx term = std::conj(Cx(ws.rho_G[ig]))
-                            * (vg_qp[prob.ions.atom_species[ia]][ig] * eir);
-            for (int a = 0; a < 3; ++a)
-                for (int b = 0; b < 3; ++b)
-                    Cat(3 * ia + a, 3 * ia + b) -= omega * gq[a] * gq[b] * term;
-        }
-    }
-
-    // KB second-derivative diagonal (evaluated at each k; q-independent body).
-    {
-        std::vector<KbMoments> mo;
-        for (int ik = 0; ik < n_kpts; ++ik) {
-            auto& ks = kstates[static_cast<std::size_t>(ik)];
-            bind_state(prob.mesh.point(ik));
-            const AccReal w = k_weights[static_cast<std::size_t>(ik)];
-            for (int b = 0; b < n_bands; ++b) {
-                const AccReal f_b = occ_kb[static_cast<std::size_t>(ik)]
-                                          [static_cast<std::size_t>(b)];
-                if (f_b < kOccThr)
-                    continue;
-                const Cx* psi =
-                    ks.wfc.data() + static_cast<std::ptrdiff_t>(b) * ks.ng;
-                for (std::size_t ia = 0; ia < ws.kb_proj.size(); ++ia) {
-                    for (std::size_t ip = 0; ip < ws.kb_proj[ia].size(); ++ip) {
-                        const AccReal Dc = ws.kb_proj[ia][ip].d;
-                        if (Dc == AccReal(0))
-                            continue;
-                        kb_moments(ws.projectors(), ia, ip, psi,
-                                   /*want_t=*/true, mo);
-                        for (const auto& mm : mo) {
-                            for (int a = 0; a < 3; ++a)
-                                for (int bb = 0; bb < 3; ++bb) {
-                                    const AccReal term =
-                                        w * f_b * Dc
-                                        * (AccReal(-2)
-                                               * (mm.t[a][bb] * std::conj(mm.c))
-                                                     .real()
-                                           + AccReal(2)
-                                                 * (mm.s[a]
-                                                    * std::conj(mm.s[bb]))
-                                                       .real());
-                                    Cat(3 * static_cast<int>(ia) + a,
-                                        3 * static_cast<int>(ia) + bb) += term;
-                                }
-                        }
-                    }
-                }
-            }
-        }
-        ws.bind({prob.gv0});
-    }
-
-    // Self-consistent response, one perturbation μ = (J,β) at a time.
-    bool all_responses_converged = true;
-    std::vector<std::vector<Cx>> dpsi(static_cast<std::size_t>(n_kpts)
-                                      * static_cast<std::size_t>(n_bands));
-    std::vector<Cx> dn_mixed(static_cast<std::size_t>(nr), Cx(0, 0));
-    std::vector<Cx> dn_new(static_cast<std::size_t>(nr));
-    std::vector<Cx> dv_hxc_r(static_cast<std::size_t>(nr), Cx(0, 0));
-    std::vector<Cx> dv_scr_r(static_cast<std::size_t>(nr));
-    std::vector<Cx> dn_g(static_cast<std::size_t>(ng0));
-    std::vector<Cx> rhs;
-
-    ResponseMixer response_mixer(static_cast<std::size_t>(nr), 1, mix_beta,
-                                 method.pulay_depth);
-
-    for (int mu = 0; mu < dim; ++mu) {
-        response_mixer.reset();
-        std::fill(dn_mixed.begin(), dn_mixed.end(), Cx(0, 0));
-        std::fill(dv_hxc_r.begin(), dv_hxc_r.end(), Cx(0, 0));
-        for (auto& v : dpsi)
-            v.clear();
-        const int atom_mu = mu / 3;
-        const int axis_mu = mu % 3;
-        bool converged = false;
-
-        for (int rit = 0; rit < response_max_iter; ++rit) {
-            for (int i = 0; i < nr; ++i)
-                dv_scr_r[static_cast<std::size_t>(i)] =
-                    dvloc_r[static_cast<std::size_t>(mu)]
-                           [static_cast<std::size_t>(i)]
-                    + dv_hxc_r[static_cast<std::size_t>(i)];
-            std::fill(dn_new.begin(), dn_new.end(), Cx(0, 0));
-
-            for (int ik = 0; ik < n_kpts; ++ik) {
-                auto& ks = kstates[static_cast<std::size_t>(ik)];
-                auto& kqs = kqstates[static_cast<std::size_t>(ik)];
-                const AccReal w = k_weights[static_cast<std::size_t>(ik)];
-                const int ngk = ks.ng;
-                const int ngkq = kqs.ng;
-
-                // Projector at k+q: bands with f ≥ thr (empty extras stay
-                // in the conduction space for CG under metallic smear).
-                int n_proj = 0;
-                for (int b = 0; b < n_bands; ++b)
-                    if (occ_kq[static_cast<std::size_t>(ik)]
-                              [static_cast<std::size_t>(b)]
-                        >= kOccThr)
-                        ++n_proj;
-                if (n_proj < 1)
-                    n_proj = 1;
-                std::vector<Cx> proj_wfc(static_cast<std::size_t>(n_proj)
-                                         * static_cast<std::size_t>(ngkq));
-                {
-                    int ip = 0;
-                    for (int b = 0; b < n_bands && ip < n_proj; ++b) {
-                        if (occ_kq[static_cast<std::size_t>(ik)]
-                                  [static_cast<std::size_t>(b)]
-                            < kOccThr)
-                            continue;
-                        const Cx* pkq = kqs.wfc.data()
-                                        + static_cast<std::ptrdiff_t>(b) * ngkq;
-                        std::copy(pkq, pkq + ngkq,
-                                  proj_wfc.begin()
-                                      + static_cast<std::ptrdiff_t>(ip) * ngkq);
-                        ++ip;
-                    }
-                    n_proj = std::max(ip, 1);
-                }
-
-                for (int b = 0; b < n_bands; ++b) {
-                    const AccReal f_b = occ_kb[static_cast<std::size_t>(ik)]
-                                              [static_cast<std::size_t>(b)];
-                    if (f_b < kOccThr)
-                        continue;
-                    const Cx* psi =
-                        ks.wfc.data() + static_cast<std::ptrdiff_t>(b) * ngk;
-
-                    // ΔV_scr ψ on real grid from ψ_k, extract on k+q sphere.
-                    rhs.assign(static_cast<std::size_t>(ngkq), Cx(0, 0));
-                    {
-                        ws.bind(prob.mesh.point(ik));
-                        pad_sphere_to_grid(ws, *ws.gvec, ngk, psi,
-                                           work_buf.data());
-                        ws.fft->c2c_bwd(work_buf.data());
-                        for (int i = 0; i < nr; ++i) {
-                            const Cx p(
-                                static_cast<AccReal>(work_buf.data()[i][0]),
-                                static_cast<AccReal>(work_buf.data()[i][1]));
-                            const Cx vp =
-                                dv_scr_r[static_cast<std::size_t>(i)] * p;
-                            work_buf2.data()[i][0] =
-                                static_cast<double>(vp.real());
-                            work_buf2.data()[i][1] =
-                                static_cast<double>(vp.imag());
-                        }
-                        ws.fft->c2c_fwd(work_buf2.data());
-                        ws.bind(mesh_q.point(ik));
-                        extract_sphere_from_grid(ws, *ws.gvec, ngkq,
-                                                 work_buf2.data(), rhs.data());
-                        const AccReal inv_nr = AccReal(1) / AccReal(nr);
-                        for (int ig = 0; ig < ngkq; ++ig)
-                            rhs[static_cast<std::size_t>(ig)] *= inv_nr;
-                    }
-
-                    // + ΔV_nl (cross k → k+q).
-                    {
-                        ws.bind(prob.mesh.point(ik));
-                        const auto shifted = mesh_q.point(ik);
-                        const PWProjectorView projectors_kq{
-                            shifted.modes, shifted.projectors, ws.atom_pos_bohr,
-                            omega};
-                        add_dnl_psi_q(ws.projectors(), projectors_kq,
-                                      static_cast<std::size_t>(atom_mu),
-                                      axis_mu, psi, rhs.data());
-                    }
-
-                    for (int ig = 0; ig < ngkq; ++ig)
-                        rhs[static_cast<std::size_t>(ig)] =
-                            -rhs[static_cast<std::size_t>(ig)];
-
-                    // Sternheimer at k+q.
-                    ws.bind(mesh_q.point(ik));
-                    for (int i = 0; i < nr; ++i)
-                        ws.V_eff_r[i] =
-                            veff_frozen[static_cast<std::size_t>(i)];
-
-                    auto& x = dpsi[static_cast<std::size_t>(ik) * n_bands
-                                   + static_cast<std::size_t>(b)];
-                    if (static_cast<int>(x.size()) != ngkq)
-                        x.assign(static_cast<std::size_t>(ngkq), Cx(0, 0));
-                    const int its = sternheimer_cg(
-                        ws, proj_wfc.data(), n_proj, ks.eps[b], rhs.data(),
-                        x.data(), cg_tol, cg_max_iter, work_buf2.data());
-                    if (its > cg_max_iter)
-                        ATV_WARN("[pw][dfpt_q] CG not converged (mu={} ik={} "
-                                 "band={})",
-                                 mu, ik, b);
-
-                    // Lattice-periodic Δñ_q(r) += w f [×2 if q=0] ψ_k* Δψ_{k+q}/Ω.
-                    // At finite q the TR partner is the independent −q channel
-                    // (no extra ×2). At q = 0 recover the Γ 2 Re[ψ*Δψ] weight.
-                    {
-                        ws.bind(prob.mesh.point(ik));
-                        pad_sphere_to_grid(ws, *ws.gvec, ngk, psi,
-                                           work_buf.data());
-                        ws.fft->c2c_bwd(work_buf.data());
-                        ws.bind(mesh_q.point(ik));
-                        pad_sphere_to_grid(ws, *ws.gvec, ngkq, x.data(),
-                                           work_buf2.data());
-                        ws.fft->c2c_bwd(work_buf2.data());
-                        const AccReal tr =
-                            (q_cart[0] * q_cart[0] + q_cart[1] * q_cart[1]
-                             + q_cart[2] * q_cart[2])
-                                    < AccReal(1e-20)
-                                ? AccReal(2)
-                                : AccReal(1);
-                        const AccReal pref = w * f_b * tr / omega;
-                        for (int i = 0; i < nr; ++i) {
-                            const Cx pk(
-                                static_cast<AccReal>(work_buf.data()[i][0]),
-                                static_cast<AccReal>(work_buf.data()[i][1]));
-                            const Cx dk(
-                                static_cast<AccReal>(work_buf2.data()[i][0]),
-                                static_cast<AccReal>(work_buf2.data()[i][1]));
-                            dn_new[static_cast<std::size_t>(i)] +=
-                                pref * std::conj(pk) * dk;
-                        }
-                    }
-                }
-            }
-            ws.bind({prob.gv0});
-
-            AccReal diff2 = 0;
-            for (int i = 0; i < nr; ++i) {
-                const Cx d = dn_new[static_cast<std::size_t>(i)]
-                             - dn_mixed[static_cast<std::size_t>(i)];
-                diff2 += (d * std::conj(d)).real();
-            }
-            const AccReal delta = std::sqrt(diff2 * dV);
-            const bool this_converged = (delta < response_tol);
-            if (this_converged) {
-                std::copy(dn_new.begin(), dn_new.end(), dn_mixed.begin());
-                converged = true;
-                ATV_DEBUG("[pw][dfpt_q] response mu={} converged iter={} "
-                          "delta={:.3e}",
-                          mu, rit + 1, delta);
-                break;
-            }
-
-            response_mixer.mix<Cx>({{dn_mixed, dn_new}});
-
-            complex_grid_to_sphere(ws, gv0, dn_mixed.data(), dn_g.data(),
-                                   work_buf.data());
-            for (int ig = 0; ig < ng0; ++ig) {
-                const AccReal gqx = gv0.g[ig][0] + q_cart[0];
-                const AccReal gqy = gv0.g[ig][1] + q_cart[1];
-                const AccReal gqz = gv0.g[ig][2] + q_cart[2];
-                const AccReal gq2 = gqx * gqx + gqy * gqy + gqz * gqz;
-                if (gq2 < AccReal(1e-16))
-                    dn_g[static_cast<std::size_t>(ig)] = Cx(0, 0);
-                else
-                    dn_g[static_cast<std::size_t>(ig)] *=
-                        AccReal(4) * AccReal(units::pi) / gq2;
-            }
-            sphere_to_complex_grid(ws, gv0, dn_g.data(), dv_hxc_r.data(),
-                                   work_buf.data());
-            // + K_xc[Δn]: local f_xc for LDA; Re/Im FD of XCBuilder for GGA.
-            if (!use_gga) {
-                std::vector<Cx> tmp(static_cast<std::size_t>(nr));
-                for (int i = 0; i < nr; ++i)
-                    tmp[static_cast<std::size_t>(i)] =
-                        fxc_r[static_cast<std::size_t>(i)]
-                        * dn_mixed[static_cast<std::size_t>(i)];
-                complex_grid_to_sphere(ws, gv0, tmp.data(), dn_g.data(),
-                                       work_buf.data());
-                std::vector<Cx> tmp2(static_cast<std::size_t>(nr));
-                sphere_to_complex_grid(ws, gv0, dn_g.data(), tmp2.data(),
-                                       work_buf.data());
-                for (int i = 0; i < nr; ++i)
-                    dv_hxc_r[static_cast<std::size_t>(i)] +=
-                        tmp2[static_cast<std::size_t>(i)];
-            } else {
-                std::vector<AccReal> re(static_cast<std::size_t>(nr));
-                std::vector<AccReal> im(static_cast<std::size_t>(nr));
-                std::vector<AccReal> dvre(static_cast<std::size_t>(nr));
-                std::vector<AccReal> dvim(static_cast<std::size_t>(nr));
-                for (int i = 0; i < nr; ++i) {
-                    re[static_cast<std::size_t>(i)] =
-                        dn_mixed[static_cast<std::size_t>(i)].real();
-                    im[static_cast<std::size_t>(i)] =
-                        dn_mixed[static_cast<std::size_t>(i)].imag();
-                }
-                apply_xc_kernel_fd(xc, ws, gv0, rho0_G, method.xc, re.data(),
-                                   dvre.data(), work_buf.data(), AccReal(1e-3));
-                apply_xc_kernel_fd(xc, ws, gv0, rho0_G, method.xc, im.data(),
-                                   dvim.data(), work_buf.data(), AccReal(1e-3));
-                for (int i = 0; i < nr; ++i)
-                    dv_hxc_r[static_cast<std::size_t>(i)] +=
-                        Cx(dvre[static_cast<std::size_t>(i)],
-                           dvim[static_cast<std::size_t>(i)]);
-            }
-        }
-        if (!converged) {
-            all_responses_converged = false;
-            ATV_WARN("[pw][dfpt_q] response mu={} not converged after {} iters",
-                     mu, response_max_iter);
-        }
-
-        // Local response contribution C[ν][μ] += ∫ Δn^{(μ)} (ΔV_loc^{(ν)})*
-        for (int nu = 0; nu < dim; ++nu) {
-            Cx s(0, 0);
-            const auto& dvl = dvloc_r[static_cast<std::size_t>(nu)];
-            for (int i = 0; i < nr; ++i)
-                s += dn_mixed[static_cast<std::size_t>(i)]
-                     * std::conj(dvl[static_cast<std::size_t>(i)]);
-            Cat(nu, mu) += s * dV;
-        }
-
-        // Nonlocal response.
-        {
-            std::vector<KbMoments> mo_psi, mo_dpsi;
-            for (int ik = 0; ik < n_kpts; ++ik) {
-                auto& ks = kstates[static_cast<std::size_t>(ik)];
-                const AccReal w = k_weights[static_cast<std::size_t>(ik)];
-                const int ngk = ks.ng;
-                for (int b = 0; b < n_bands; ++b) {
-                    const AccReal f_b = occ_kb[static_cast<std::size_t>(ik)]
-                                              [static_cast<std::size_t>(b)];
-                    if (f_b < kOccThr)
-                        continue;
-                    const Cx* psi =
-                        ks.wfc.data() + static_cast<std::ptrdiff_t>(b) * ngk;
-                    const auto& x = dpsi[static_cast<std::size_t>(ik) * n_bands
-                                         + static_cast<std::size_t>(b)];
-                    const auto shifted = mesh_q.point(ik);
-                    if (static_cast<int>(x.size()) != shifted.modes.count())
-                        continue;
-                    ws.bind(prob.mesh.point(ik));
-                    const PWProjectorView projectors_kq{
-                        shifted.modes, shifted.projectors, ws.atom_pos_bohr,
-                        omega};
-                    for (std::size_t ja = 0;
-                         ja < std::min(ws.kb_proj.size(),
-                                       projectors_kq.projectors.size());
-                         ++ja) {
-                        const std::size_t nproj =
-                            std::min(ws.kb_proj[ja].size(),
-                                     projectors_kq.projectors[ja].size());
-                        for (std::size_t ip = 0; ip < nproj; ++ip) {
-                            const AccReal Dc = ws.kb_proj[ja][ip].d;
-                            if (Dc == AccReal(0))
-                                continue;
-                            kb_moments(ws.projectors(), ja, ip, psi, false,
-                                       mo_psi);
-                            kb_moments(projectors_kq, ja, ip, x.data(), false,
-                                       mo_dpsi);
-                            for (std::size_t m = 0; m < mo_psi.size(); ++m) {
-                                const Cx cP = mo_psi[m].c;
-                                const Cx cD = mo_dpsi[m].c;
-                                for (int bb = 0; bb < 3; ++bb) {
-                                    const AccReal tr = (q_cart[0] * q_cart[0]
-                                                        + q_cart[1] * q_cart[1]
-                                                        + q_cart[2] * q_cart[2])
-                                                               < AccReal(1e-20)
-                                                           ? AccReal(2)
-                                                           : AccReal(1);
-                                    const Cx el =
-                                        Cx(0, 1) * Dc
-                                        * (std::conj(cD) * mo_psi[m].s[bb]
-                                           - std::conj(mo_dpsi[m].s[bb]) * cP);
-                                    Cat(3 * static_cast<int>(ja) + bb, mu) +=
-                                        w * f_b * tr * el;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            ws.bind({prob.gv0});
-        }
-    }
-    out.response_converged = all_responses_converged;
-
-    // Hermitian projection.
-    AccReal max_asym = 0;
-    for (int i = 0; i < dim; ++i)
-        for (int j = i; j < dim; ++j) {
-            const Cx cij = Cat(i, j);
-            const Cx cji = Cat(j, i);
-            const Cx avg = AccReal(0.5) * (cij + std::conj(cji));
-            const AccReal d = std::abs(cij - std::conj(cji)) * AccReal(0.5);
-            if (d > max_asym)
-                max_asym = d;
-            Cat(i, j) = avg;
-            Cat(j, i) = std::conj(avg);
-        }
-    out.max_asymmetry = max_asym;
-    out.force_constants = std::move(C);
-    return out;
+DfptGammaOutput dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method, AccReal response_tol,
+                                           int response_max_iter, AccReal cg_tol, int cg_max_iter, AccReal mix_beta)
+{
+    return assemble_force_constants<AccReal, DfptGammaOutput>(frame, method, Vec3::zeros(),
+                                                              {response_tol, response_max_iter, cg_tol, cg_max_iter},
+                                                              mix_beta, "dfpt_gamma_force_constants");
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method, const Vec3& q_frac, AccReal response_tol,
+                                   int response_max_iter, AccReal cg_tol, int cg_max_iter, AccReal mix_beta)
+{
+    return assemble_force_constants<Cx, DfptQOutput>(frame, method, q_frac,
+                                                     {response_tol, response_max_iter, cg_tol, cg_max_iter}, mix_beta,
+                                                     "dfpt_q_force_constants");
+}
+
+} // namespace ATV::cpu::pw::internal

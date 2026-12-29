@@ -11,7 +11,8 @@
 
 using namespace ATV;
 
-TEST(ChargePacker, CommForwardIsOneDoublePerAtom) {
+TEST(ChargePacker, CommForwardIsOneDoublePerAtom)
+{
     cpu::Frame frame(1);
     frame.span(kAtom_charge)[0] = 0.25;
     frame.box = cpu::Box::cubic(10.0);
@@ -19,7 +20,8 @@ TEST(ChargePacker, CommForwardIsOneDoublePerAtom) {
     EXPECT_EQ(packer.comm_forward(), 1);
 }
 
-TEST(ChargePacker, PackForwardCommIgnoresPbcShift) {
+TEST(ChargePacker, PackForwardCommIgnoresPbcShift)
+{
     cpu::Frame frame(1);
     frame.span(kAtom_charge)[0] = 0.25;
     frame.box = cpu::Box::cubic(10.0);
@@ -31,7 +33,8 @@ TEST(ChargePacker, PackForwardCommIgnoresPbcShift) {
     EXPECT_DOUBLE_EQ(buf[0], 0.25);
 }
 
-TEST(ChargePacker, UnpackForwardCommWritesGhostCharge) {
+TEST(ChargePacker, UnpackForwardCommWritesGhostCharge)
+{
     cpu::Frame frame(2);
     frame.span(kAtom_charge)[0] = 0.25;
     frame.span(kAtom_charge)[1] = 0.0;

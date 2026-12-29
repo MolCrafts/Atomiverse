@@ -17,12 +17,8 @@
 /// Löwdin populations are not invariant under per-AO rescaling, and
 /// Cartesian d/f normalization conventions differ across engines in exactly
 /// such diagonal factors — normalizing first makes the numbers
-/// convention-independent (and matches the oracle protocol in
-/// `tools/pin_charges_oracle.py`). The AO → atom map is derived per call by
-/// matching
-/// shell centers against the Frame's atom positions (Bohr, 1e-8), following
-/// the `mulliken_charge` precedent — nothing is cached on Frame and no
-/// transitional debt type appears in the signature.
+/// convention-independent. The AO → atom map is found per call by matching shell centers with the
+/// Frame's atom positions (Bohr, 1e-8).
 ///
 /// Reference: Löwdin, J. Chem. Phys. 18, 365 (1950), DOI 10.1063/1.1747632.
 #pragma once
@@ -32,8 +28,8 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Löwdin net charges q_A = Z_A − Σ_{μ∈A}(S^{1/2} P S^{1/2})_{μμ}
 ///        with P the total density P^α + P^β of the handle's determinant.
@@ -45,8 +41,7 @@ namespace cpu {
 /// @return Per-atom Löwdin net charges in Frame charge units, indexed by Frame atom order.
 /// @throws std::invalid_argument when the handle is null or not ready.
 /// @throws std::runtime_error when a shell center matches no atom position.
-std::vector<double> lowdin_charge(const scf::MeanFieldOutputs& outputs,
-                                  const Frame& frame);
+std::vector<double> lowdin_charge(const scf::MeanFieldOutputs& outputs, const Frame& frame);
 
 /// @brief Löwdin spin densities σ_A = Σ_{μ∈A}(S^{1/2}(P^α−P^β)S^{1/2})_{μμ}.
 ///
@@ -57,8 +52,6 @@ std::vector<double> lowdin_charge(const scf::MeanFieldOutputs& outputs,
 /// @return Per-atom Löwdin spin populations [electrons], indexed by Frame atom order.
 /// @throws std::invalid_argument when the handle is null or not ready.
 /// @throws std::runtime_error when a shell center matches no atom position.
-std::vector<double> lowdin_spin(const scf::MeanFieldOutputs& outputs,
-                                const Frame& frame);
+std::vector<double> lowdin_spin(const scf::MeanFieldOutputs& outputs, const Frame& frame);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

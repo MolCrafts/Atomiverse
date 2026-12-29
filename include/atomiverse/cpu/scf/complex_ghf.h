@@ -2,14 +2,12 @@
 /// @brief Complex two-component Hartree–Fock (spin-orbital X2C-1e or
 ///        non-relativistic GHF).
 ///
-/// The SCF loop is `cpu::Driver<scf::Phase>` (`fock → mix → diagonalize →
-/// density → check`), the same preset shape as `cpu::md::MD`. PySCF 2.14.0
-/// `pyscf/scf/ghf.py` (`GHF.get_hcore`, `get_ovlp`, `get_jk`, `get_veff`,
-/// `get_occ`, `x2c1e`) and `pyscf/scf/hf.py` (`kernel`, `energy_elec`,
-/// `energy_tot`) are that loop. It is not a `MeanFieldMethod` (that class
-/// stores real matrices).
+/// The SCF loop is `cpu::Driver<scf::Phase>`
+/// (`fock → mix → diagonalize → density → check`), the same preset shape as
+/// `cpu::md::MD`. It is not a `MeanFieldMethod` (that class stores real
+/// matrices).
 ///
-/// `run(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
+/// `calc_energy(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
 /// Analytic nuclear gradients are not this product — `forces` throws
 /// `complex_ghf_nuclear_forces` (`GHF.nuc_grad_method` /
 /// `x2c.SCF.nuc_grad_method` raise NotImplementedError).
@@ -23,10 +21,10 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
+#include "atomiverse/electronic/energy_result.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
 /// @brief Complex generalized Hartree–Fock in the spin-orbital basis.
 ///
@@ -35,23 +33,24 @@ namespace scf {
 /// relativity and spin–orbit). `x2c == false` is non-relativistic
 /// complex GHF (`get_hcore` = block-diagonal T+V). Two-electron
 /// integrals stay non-relativistic (`ghf.get_jk` on the dense ERI).
-/// `run` writes `kEnergy` and `kEnergyElectronic` [eV]. `energy()` is
+/// `calc_energy` writes `kEnergy` and `kEnergyElectronic` [eV]. `energy()` is
 /// Hartree. l > 3 on the X2C path throws `complex_ghf_ao_lgt3`.
-class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF {
+class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF
+{
   public:
     bool uses_electronic_frame() const override { return true; }
-    /// @brief Basis set. Fixed at construction.
-    const BasisSet basis;
+    /// @brief Basis set.
+    [[nodiscard]] BasisSet basis() const { return basis_; }
     /// @brief Molecular charge [e]. Electrons = ΣZ − charge.
-    const int charge;
+    [[nodiscard]] int charge() const { return charge_; }
     /// @brief |ΔE| convergence threshold [Hartree], two successive steps.
-    const double tol;
+    [[nodiscard]] double tol() const { return tol_; }
     /// @brief Maximum SCF iterations.
-    const int max_iter;
+    [[nodiscard]] int max_iter() const { return max_iter_; }
     /// @brief Exact-two-component one-electron core when true.
     ///        False keeps the non-relativistic spin-orbital core.
-    ///        Fixed at construction.
-    const bool x2c;
+    ///
+    [[nodiscard]] bool x2c() const { return x2c_; }
 
     /// @brief Construct complex GHF.
     /// @param basis_in Gaussian basis.
@@ -59,15 +58,15 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF {
     /// @param tol_in Energy change [Hartree].
     /// @param max_iter_in Iteration cap.
     /// @param x2c_in True: `GHF.x2c1e`. False: non-relativistic `GHF`.
-    ComplexGHF(BasisSet basis_in, int charge_in = 0, double tol_in = 1e-10,
-               int max_iter_in = 80, bool x2c_in = true);
+    explicit ComplexGHF(BasisSet basis_in, int charge_in = 0, double tol_in = 1e-10, int max_iter_in = 80,
+                        bool x2c_in = true);
 
     /// @brief Release a live SCF workspace. Defined in the .cpp where the
     ///        stage loop is complete.
     ~ComplexGHF() override;
 
     /// @brief Move. Stage pointers address a heap loop and stay valid.
-    ComplexGHF(ComplexGHF&&) noexcept;
+    ComplexGHF(ComplexGHF&& /*other*/) noexcept;
     ComplexGHF& operator=(ComplexGHF&&) = delete;
     ComplexGHF(const ComplexGHF&) = delete;
     ComplexGHF& operator=(const ComplexGHF&) = delete;
@@ -82,39 +81,40 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF {
     bool requires_full_frame() const override { return true; }
 
     /// @brief Nested budget is the SCF iteration cap.
-    /// @return `max_iter` [dimensionless].
-    int default_budget() const override { return max_iter; }
+    /// @return `max_iter()` [dimensionless].
+    BigInt default_budget() const override { return max_iter_; }
 
     /// @brief One SCF on the parent's Runtime. Accumulates `kEnergy` [eV].
     /// @param ctx Parent context. Loop status is restored on exit.
     /// @param frame Parent frame.
-    /// @param budget SCF iterations; `<= 0` uses `max_iter`.
+    /// @param budget SCF iterations; `<= 0` uses `max_iter()`.
     /// @return Iterations executed.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
-                          int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget) override;
 
     /// @brief Drop a cycle left open when a nested solve is interrupted.
     void destroy_on(cpu::Runtime& rt) override;
 
     /// @brief Run SCF. Overwrites `kEnergy` and `kEnergyElectronic` [eV].
     /// @param frame Positions [Å], species in `kAtom_atomic_number`.
-    void run(Frame& frame);
+    /// @return Total energy [Hartree] and iterations of the converged SCF.
+    ATV::electronic::EnergyResult calc_energy(Frame& frame);
 
     /// @brief Run SCF without writing the Frame.
     /// @param frame Geometry (read only).
-    void run(const Frame& frame);
+    /// @return Total energy [Hartree] and iterations of the converged SCF.
+    ATV::electronic::EnergyResult calc_energy(const Frame& frame);
 
     /// @brief Analytic forces are not implemented.
     /// @param frame Unused.
     /// @return Never returns.
     /// @throws std::runtime_error naming `complex_ghf_nuclear_forces`.
-    GradientResult forces(Frame& frame);
+    GradientResult calc_forces(Frame& frame);
 
     /// @brief Last total energy [Hartree].
     /// @return Total energy [Hartree], nuclear repulsion included.
     double energy() const { return energy_ha_; }
 
-    /// @brief SCF iterations of the last `run`.
+    /// @brief SCF iterations of the last `calc_energy`.
     /// @return Iteration count [dimensionless].
     int iterations() const { return iterations_; }
 
@@ -124,7 +124,12 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF {
 
   private:
     struct Loop;
-    enum class Write { None, Overwrite, Accumulate };
+    enum class Write
+    {
+        None,
+        Overwrite,
+        Accumulate
+    };
 
     /// @brief Standalone SCF on this driver's Runtime.
     /// @param frame Geometry in. Energy [eV] is written when `write` says so.
@@ -139,11 +144,14 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF {
     /// @throws std::runtime_error when the criterion did not accept the solve.
     void commit(Frame& frame, int executed, int cap, Write write);
 
+    BasisSet basis_;
+    int charge_;
+    double tol_;
+    int max_iter_;
+    bool x2c_;
     std::unique_ptr<Loop> loop_;
     double energy_ha_ = 0.0;
     int iterations_ = 0;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -1,7 +1,0 @@
-chapter = "hartree-fock.md"
-label = "Canonical orthogonalization"
-scope = "Linear-dependence threshold/canonical pruning rows not migrated."
-rows = []
-cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "Linear-dependence threshold/canonical pruning rows not migrated."

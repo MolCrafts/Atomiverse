@@ -3,9 +3,8 @@
 ///
 /// Transcribed once from the published table and committed as plain C++ data.
 /// **Nothing is parsed at build, test, or run time** — no setfl / .eam.alloy /
-/// funcfl reader exists anywhere in the tree, per the binding precedent set by
-/// the GPW data tables (docs/developer/project-contract.md, "GPW data (in-tree static .h tables, no
-/// parsing)"). Consumed only by the `EAMPotential(molrs::Element, name)` lookup
+/// funcfl reader exists anywhere in the tree,
+/// like the GPW data tables. Consumed only by the `EAMPotential(molrs::Element, name)` lookup
 /// constructor, which throws on an unsupported element or name.
 ///
 /// Provenance: A. P. Sutton and J. Chen, "Long-range Finnis-Sinclair potentials",
@@ -13,14 +12,12 @@
 /// Parameters as published in that paper's table (n, m dimensionless;
 /// eps [eV]; c dimensionless; a [Angstrom], the fcc lattice constant).
 ///
-/// Unlike the GPW tables there is no generator under tools/: these are five
-/// numbers per element read off a printed table, so a generator would be a
-/// program with no second caller (docs/developer/project-contract.md: do not extract single-use code).
+/// Unlike the GPW tables there is no generator: these are five
+/// numbers per element read off a printed table.
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace eam_data {
+namespace ATV::cpu::eam_data
+{
 
 /// @brief One analytic-EAM (Sutton-Chen) entry.
 ///
@@ -32,7 +29,8 @@ namespace eam_data {
 /// i.e. an EAM with pair term phi(r) = eps*(a/r)^n, density f(r) = (a/r)^m, and
 /// embedding F(rho) = -eps*c*sqrt(rho). The square root is what makes it
 /// many-body: it cannot be decomposed into a sum over independent pairs.
-struct SuttonChenRow {
+struct SuttonChenRow
+{
     int z;              ///< atomic number
     const char* symbol; ///< element symbol (documentation only)
     const char* name;   ///< parameterization name
@@ -55,9 +53,4 @@ inline constexpr SuttonChenRow kSuttonChen[] = {
     {79, "Au", "sutton-chen", 10, 8, 1.2793e-2, 34.408, 4.08},
 };
 
-inline constexpr unsigned long kSuttonChenCount =
-    sizeof(kSuttonChen) / sizeof(kSuttonChen[0]);
-
-} // namespace eam_data
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::eam_data

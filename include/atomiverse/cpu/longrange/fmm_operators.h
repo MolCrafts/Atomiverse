@@ -18,20 +18,21 @@
 
 #include "atomiverse/cpu/longrange/multipole_expansion.h"
 
-namespace ATV {
-namespace longrange {
+namespace ATV::longrange
+{
 
 /// @brief Multipole-to-multipole translation (child → parent centre).
 ///
 /// Exact within order p. Shift vector is taken as
 /// t = src.center() − dst.center() (child minus parent).
-class M2M {
+class M2M
+{
   public:
     /// @param order Truncation order p ≥ 0 (must match expansions).
     /// @throws std::invalid_argument if order < 0.
     explicit M2M(int order);
 
-    int order() const { return order_; }
+    [[nodiscard]] int order() const { return order_; }
 
     /// @brief Add the translated source multipole into dst (does not clear dst).
     ///
@@ -48,13 +49,14 @@ class M2M {
 ///
 /// Truncation error decays geometrically with p for separation ratio c > 1
 /// (Greengard–Rokhlin bound ∼ (1/(c−1)) (1/c)^p).
-class M2L {
+class M2L
+{
   public:
     /// @param order Truncation order p ≥ 0.
     /// @throws std::invalid_argument if order < 0.
     explicit M2L(int order);
 
-    int order() const { return order_; }
+    [[nodiscard]] int order() const { return order_; }
 
     /// @brief Add the local expansion of src's multipole into dst.
     ///
@@ -73,13 +75,14 @@ class M2L {
 ///
 /// Exact within order p. Shift t = dst.center() − src.center() (child minus
 /// parent).
-class L2L {
+class L2L
+{
   public:
     /// @param order Truncation order p ≥ 0.
     /// @throws std::invalid_argument if order < 0.
     explicit L2L(int order);
 
-    int order() const { return order_; }
+    [[nodiscard]] int order() const { return order_; }
 
     /// @brief Add the translated parent local expansion into dst.
     ///
@@ -91,5 +94,4 @@ class L2L {
     int order_;
 };
 
-} // namespace longrange
-} // namespace ATV
+} // namespace ATV::longrange

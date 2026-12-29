@@ -3,14 +3,16 @@
 /// CUDA-free header.
 #pragma once
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief Execution scheduling trait for a stage binding.
 ///
 /// The Backend maps this trait to execution streams:
 /// - **blocking** -- main stream (serialized with other blocking ops)
 /// - **deferrable** -- secondary stream (may overlap with main stream work)
-enum class Scheduling {
+enum class Scheduling
+{
     blocking,  ///< Execute on main stream (serialized).
     deferrable ///< Execute on secondary stream (may overlap).
 };

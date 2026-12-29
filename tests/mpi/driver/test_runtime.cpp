@@ -15,8 +15,10 @@
 
 using namespace ATV;
 
-namespace {
-class InputCache : public cpu::Component {
+namespace
+{
+class InputCache : public cpu::Component
+{
   public:
     bool reject_identity = false;
     bool throw_preflight = false;
@@ -25,14 +27,14 @@ class InputCache : public cpu::Component {
     InputChange seen = InputChange::None;
 
     std::string name() const override { return "mpi_input_cache"; }
-    bool supports_input_changes(InputChange changes) const override {
+    bool supports_input_changes(InputChange changes) const override
+    {
         if (throw_preflight)
             throw std::runtime_error("local preflight failure");
-        return !reject_identity
-               || !has_input_change(changes, InputChange::Identity);
+        return !reject_identity || !has_input_change(changes, InputChange::Identity);
     }
-    void invalidate_inputs(InputChange changes,
-                           const cpu::BuildContext&) override {
+    void invalidate_inputs(InputChange changes, const cpu::BuildContext&) override
+    {
         ++invalidations;
         seen = changes;
         if (throw_invalidation)
@@ -43,7 +45,8 @@ class InputCache : public cpu::Component {
 
 /// Two lifecycle-only InputCache components on a Runtime whose Context
 /// borrows MPI_COMM_WORLD as a spatial cart_comm; inputs checkpointed.
-struct InputUpdates {
+struct InputUpdates
+{
     cpu::Frame frame{1};
     InputCache first, second;
     Plan<cpu::Component> plan;
@@ -51,7 +54,8 @@ struct InputUpdates {
     cpu::Runtime runtime;
     int rank = 0;
 
-    InputUpdates() {
+    InputUpdates()
+    {
         auto& context = runtime.context();
         MPI_Comm_rank(MPI_COMM_WORLD, &rank);
         context.mpi_rank = rank;
@@ -63,14 +67,16 @@ struct InputUpdates {
         runtime.set_frame(frame);
         runtime.checkpoint_inputs();
     }
-    ~InputUpdates() {
+    ~InputUpdates()
+    {
         runtime.context().md.dd = nullptr;
         dd.cart_comm = MPI_COMM_NULL;
     }
 };
 } // namespace
 
-TEST(Runtime, RefreshExternalInputsCombinesOwnedEditsAcrossRanks) {
+TEST(Runtime, RefreshExternalInputsCombinesOwnedEditsAcrossRanks)
+{
     InputUpdates t;
     auto& [frame, first, second, plan, dd, runtime, rank] = t;
     EXPECT_EQ(runtime.refresh_external_inputs(), InputChange::None);
@@ -86,7 +92,8 @@ TEST(Runtime, RefreshExternalInputsCombinesOwnedEditsAcrossRanks) {
     EXPECT_EQ(runtime.refresh_external_inputs(), InputChange::None);
 }
 
-TEST(Runtime, RefreshExternalInputsRejectsPeerIdentityVetoBeforeHooks) {
+TEST(Runtime, RefreshExternalInputsRejectsPeerIdentityVetoBeforeHooks)
+{
     InputUpdates t;
     auto& [frame, first, second, plan, dd, runtime, rank] = t;
     if (rank == 0)
@@ -100,7 +107,8 @@ TEST(Runtime, RefreshExternalInputsRejectsPeerIdentityVetoBeforeHooks) {
     EXPECT_EQ(first.invalidations, 1);
 }
 
-TEST(Runtime, RefreshExternalInputsPropagatesPeerPreflightException) {
+TEST(Runtime, RefreshExternalInputsPropagatesPeerPreflightException)
+{
     InputUpdates t;
     auto& [frame, first, second, plan, dd, runtime, rank] = t;
     if (rank == 0)
@@ -112,7 +120,8 @@ TEST(Runtime, RefreshExternalInputsPropagatesPeerPreflightException) {
     EXPECT_EQ(runtime.refresh_external_inputs(), InputChange::Geometry);
 }
 
-TEST(Runtime, RefreshExternalInputsRejectsPeerMalformedInputBeforePreflight) {
+TEST(Runtime, RefreshExternalInputsRejectsPeerMalformedInputBeforePreflight)
+{
     InputUpdates t;
     auto& [frame, first, second, plan, dd, runtime, rank] = t;
     const auto saved_meta = frame.meta;
@@ -124,7 +133,8 @@ TEST(Runtime, RefreshExternalInputsRejectsPeerMalformedInputBeforePreflight) {
     EXPECT_EQ(runtime.refresh_external_inputs(), InputChange::None);
 }
 
-TEST(Runtime, RefreshExternalInputsRetainsPendingChangesAfterPeerHookFailure) {
+TEST(Runtime, RefreshExternalInputsRetainsPendingChangesAfterPeerHookFailure)
+{
     InputUpdates t;
     auto& [frame, first, second, plan, dd, runtime, rank] = t;
     const auto original_type = frame.span(kAtom_type)[0];
@@ -141,14 +151,16 @@ TEST(Runtime, RefreshExternalInputsRetainsPendingChangesAfterPeerHookFailure) {
     EXPECT_EQ(runtime.refresh_external_inputs(), InputChange::None);
 }
 
-TEST(Runtime, RefreshExternalInputsStaysLocalOnSerialReplica) {
+TEST(Runtime, RefreshExternalInputsStaysLocalOnSerialReplica)
+{
     InputUpdates t;
     auto& [frame, first, second, plan, dd, runtime, rank] = t;
     runtime.context().exec.serial_on_replica = true;
     dd.cart_comm = MPI_COMM_NULL;
     // Only rank zero calls refresh. A mistaken WORLD reduction would conflict
     // with the other ranks' barrier instead of completing this local operation.
-    if (rank == 0) {
+    if (rank == 0)
+    {
         frame.span(kAtom_x)[0] = 1;
         EXPECT_EQ(runtime.refresh_external_inputs(), InputChange::Geometry);
         EXPECT_EQ(first.invalidations, 1);

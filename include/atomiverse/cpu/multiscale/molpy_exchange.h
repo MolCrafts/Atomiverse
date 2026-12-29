@@ -23,11 +23,11 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/molpy.hpp"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 
 /// @brief The blocks read here, for `from_molpy_for_run` to pass over.
-inline constexpr std::array<std::string_view, 3> kSolidBlocks{
-    "nodes", "elements", "ties"};
+inline constexpr std::array<std::string_view, 3> kSolidBlocks{"nodes", "elements", "ties"};
 
 /// @brief Read a solid and its ties.
 /// @param src The molpy.Frame.

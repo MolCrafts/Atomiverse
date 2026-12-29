@@ -6,10 +6,8 @@
 /// finite-difference (central-difference) molecular Hessian and exposes the
 /// result via `run()` / `last_result()`.
 ///
-/// Usage — register any force/energy kind (`Potential` / `Bias` / `HF` /
-/// `Semiempirical` / `PlaneWave` / `GPW`) on `vib::Phase::force` (an FF
-/// evaluator or a concrete SCF method such as `cpu::scf::RHF`), exactly as
-/// AIMD registers a force evaluator into `cpu::md::MD`:
+/// Register a force/energy source (`Potential` / `Bias` / `HF` / `Semiempirical` / `GPW`) on
+/// `vib::Phase::force`:
 ///
 /// @code{.cpp}
 ///   cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
@@ -20,11 +18,6 @@
 ///   driver.build();
 ///   cpu::vib::HessianResult H = driver.run(frame);   // [3N,3N] eV/Angstrom^2
 /// @endcode
-///
-/// Layering: this header includes no `cpu/scf/` header. The force
-/// evaluator is supplied entirely by user code through
-/// `on(vib::Phase::force).add(...)`; no domain-to-domain header edge is
-/// created.
 #pragma once
 
 #include <memory>
@@ -38,7 +31,6 @@
 #include "atomiverse/cpu/component/gpw.h"
 #include "atomiverse/cpu/component/hf.h"
 #include "atomiverse/cpu/component/path_coupling.h"
-#include "atomiverse/cpu/component/plane_wave.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/driver/driver.h"
@@ -51,9 +43,8 @@
 #include "atomiverse/cpu/vibration/symmetrize.h"
 #include "atomiverse/cpu/vibration/thermochem.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV::cpu::vib
+{
 
 /// @brief Finite-difference numerical-Hessian preset.
 ///
@@ -63,8 +54,8 @@ namespace vib {
 /// never passed in. The budget is the loop bound; no criterion is attached.
 ///
 /// Inheritance: Hessian → Driver<vib::Phase> → Driver<vib::Phase, cpu::device_tag>.
-/// There is no `ResponseDriver` category in between any more.
-class Hessian : public Driver<ATV::vib::Phase> {
+class Hessian : public Driver<ATV::vib::Phase>
+{
   public:
     bool requires_full_frame() const override { return true; }
     /// @brief Tag type to construct a driver WITHOUT the HessianAccumulator.
@@ -72,7 +63,9 @@ class Hessian : public Driver<ATV::vib::Phase> {
     /// Exists only so tests can verify `validate_components()` throws when no
     /// `HessianAccumulator` is present. Production code uses the default
     /// constructor.
-    struct WithoutAccumulator {};
+    struct WithoutAccumulator
+    {
+    };
 
     /// @brief Construct a fully-wired numerical-Hessian driver.
     ///
@@ -94,8 +87,7 @@ class Hessian : public Driver<ATV::vib::Phase> {
     /// @param pressure Pressure in the run units.
     /// @param multiplicity Spin multiplicity `2S+1`.
     /// @param symmetry_number Rotational sigma.
-    Hessian(double temperature, double pressure, int multiplicity,
-            int symmetry_number);
+    Hessian(double temperature, double pressure, int multiplicity, int symmetry_number);
 
     /// @brief Construct with thermochemistry inputs and Recorder paths.
     ///
@@ -106,9 +98,8 @@ class Hessian : public Driver<ATV::vib::Phase> {
     /// @param frequency_tsv Path for the `FrequencyReport` TSV.
     /// @param mode_xyz_prefix Prefix for `NormalModeWriter` XYZ files
     ///        (mode `k` → `"<prefix>_mode<k>.xyz"`).
-    Hessian(double temperature, double pressure, int multiplicity,
-            int symmetry_number, std::string frequency_tsv,
-            std::string mode_xyz_prefix);
+    Hessian(double temperature, double pressure, int multiplicity, int symmetry_number,
+            const std::string& frequency_tsv, const std::string& mode_xyz_prefix);
 
     /// @brief Construct a driver WITHOUT the HessianAccumulator (test-only).
     ///
@@ -142,17 +133,12 @@ class Hessian : public Driver<ATV::vib::Phase> {
     /// `last_result()` like `run()`.
     ///
     /// @param frame Equilibrium geometry [Å].
-    /// @param hessian_ev_ang2 Dense symmetric `[3N,3N]` Hessian [eV/Å²].
-    /// @return Frequencies [cm⁻¹], normal modes, etc. on `HessianResult`
-    ///         (Cartesian `hessian` field copies the input). This path runs
-    ///         no `thermochem` pass, so EVERY thermochemistry field comes
-    ///         back 0.0 — `zpe`, `u_tot`, `h_tot`, `g_tot`, `g_thermal` and
-    ///         all four entropies. Those are not physical zeros; use the
-    ///         full `run()` (or a driver constructed with thermochemistry
-    ///         inputs) when they are wanted.
-    /// @throws std::invalid_argument on empty frame or shape mismatch.
-    HessianResult run_from_cartesian(cpu::Frame& frame,
-                                     xt::xtensor<double, 2> hessian_ev_ang2);
+    /// @param hessian_ev_ang2 Finite symmetric `[3N,3N]` Hessian [eV/Å²].
+    /// @return Supplied Hessian, masses [amu], signed frequencies [cm⁻¹] and mass-weighted modes.
+    ///         Energy and entropy fields remain zero. Use Thermochem::heat_capacities
+    ///         with the projected spectrum for heat capacities.
+    /// @throws std::invalid_argument on an empty frame, wrong shape, nonfinite entry or asymmetric matrix.
+    HessianResult run_from_cartesian(cpu::Frame& frame, xt::xtensor<double, 2> hessian_ev_ang2);
 
     /// @brief Most recent `HessianResult` produced by `run()` /
     ///        `run_from_cartesian()`.
@@ -162,19 +148,18 @@ class Hessian : public Driver<ATV::vib::Phase> {
 
   private:
     /// @brief Register the full vib component chain via bind_defaults / on().
-    void wire_full_chain_(HessianWorkspace* ws, double temperature,
-                          double pressure, int multiplicity,
-                          int symmetry_number, const std::string& frequency_tsv,
-                          const std::string& mode_xyz_prefix);
+    void wire_full_chain_(HessianWorkspace* ws, double temperature, double pressure, int multiplicity,
+                          int symmetry_number, const std::string& frequency_tsv, const std::string& mode_xyz_prefix);
 
   protected:
     /// @brief Keep the caller's row order for the whole FD pass.
-    void install_defaults() override {
+    void install_defaults() override
+    {
         // The workspace (R0, Hessian rows/columns, normal modes) is indexed
         // by the row order the caller handed in, and DisplaceStep restores R0
-        // by row. `atom_modify sort` at the setup rebuild or a later one
-        // would scramble that map silently. Drop sorting for the provider's
-        // life, as Minimize and MC do for their row-indexed state.
+        // by row. An atom sort at the setup rebuild or a later one would
+        // scramble that map silently. Drop sorting for the provider's life, as
+        // Minimize and MC do for their row-indexed state.
         this->for_each_pending_mut([](cpu::Component& c) {
             if (cpu::NeighborProvider* np = c.neighbor_provider())
                 np->forbid_row_reordering();
@@ -182,7 +167,8 @@ class Hessian : public Driver<ATV::vib::Phase> {
     }
 
     /// @brief A force evaluator to displace against, and an accumulator to build into.
-    void validate_components() const override {
+    void validate_components() const override
+    {
         this->require_force();
         this->require_hessian();
     }
@@ -192,13 +178,10 @@ class Hessian : public Driver<ATV::vib::Phase> {
     ///
     /// Heap-allocated so its address is stable across any driver move —
     /// the components hold raw pointers into it.
-    std::unique_ptr<HessianWorkspace> workspace_{
-        std::make_unique<HessianWorkspace>()};
+    std::unique_ptr<HessianWorkspace> workspace_{std::make_unique<HessianWorkspace>()};
 
     /// @brief Cached result of the most recent `run()`.
     HessianResult last_result_;
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

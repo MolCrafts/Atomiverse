@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <numbers>
 
 #include <gtest/gtest.h>
 
@@ -19,9 +20,11 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-cpu::Frame h2() {
+cpu::Frame h2()
+{
     cpu::Frame f(2);
     f.span(kAtom_atomic_number)[0] = 1;
     f.span(kAtom_atomic_number)[1] = 1;
@@ -35,8 +38,9 @@ cpu::Frame h2() {
     return f;
 }
 
-cpu::Frame h2o() {
-    constexpr double kPi = 3.14159265358979323846;
+cpu::Frame h2o()
+{
+    constexpr double kPi = std::numbers::pi;
     const double r_oh = 0.95;
     const double half = 0.5 * 104.5 * kPi / 180.0;
     const double hx = r_oh * std::sin(half);
@@ -58,7 +62,8 @@ cpu::Frame h2o() {
     return f;
 }
 
-cpu::scf::internal::ComplexMatrix hcore_x2c(const cpu::Frame& frame) {
+cpu::scf::internal::ComplexMatrix hcore_x2c(const cpu::Frame& frame)
+{
     using namespace cpu::scf;
     internal::IntegralWorkspace pack{frame,
                                      BasisSet::STO3G,
@@ -79,7 +84,8 @@ cpu::scf::internal::ComplexMatrix hcore_x2c(const cpu::Frame& frame) {
 
 } // namespace
 
-TEST(ComplexGhf, SigmaDotPlacesScalarAndVectorPartsInPauliBlocks) {
+TEST(ComplexGhf, SigmaDotPlacesScalarAndVectorPartsInPauliBlocks)
+{
     using cpu::scf::internal::sigma_dot;
     // Antisymmetric vector part: a symmetric 1x1 is not a cross product
     // and is removed by the Hermitian projection.
@@ -108,22 +114,25 @@ TEST(ComplexGhf, SigmaDotPlacesScalarAndVectorPartsInPauliBlocks) {
     EXPECT_NEAR(Wy(3, 0).real(), 1.0, 1e-15);
 }
 
-TEST(ComplexGhf, Int1eSpnucspScalarPartMatchesPvp) {
+TEST(ComplexGhf, Int1eSpnucspScalarPartMatchesPvp)
+{
     const cpu::Frame frame = h2();
-    cpu::scf::internal::IntegralWorkspace pack{
-        frame, cpu::scf::BasisSet::STO3G, 0, false, {}, {}, true};
+    cpu::scf::internal::IntegralWorkspace pack{frame, cpu::scf::BasisSet::STO3G, 0, false, {}, {}, true};
     cpu::scf::AtomList atoms{frame, 0};
     cpu::scf::ShellList shells{atoms, cpu::scf::BasisSet::STO3G};
     const auto q = cpu::scf::internal::int1e_spnucsp(shells, atoms);
     ASSERT_EQ(q.s.shape(0), pack.W.shape(0));
     double max = 0.0;
     for (int i = 0; i < static_cast<int>(q.s.shape(0)); ++i)
+    {
         for (int j = 0; j < static_cast<int>(q.s.shape(1)); ++j)
             max = std::max(max, std::abs(q.s(i, j) - pack.W(i, j)));
+    }
     EXPECT_LT(max, 1e-10);
 }
 
-TEST(ComplexGhf, X2c1eGetHcoreMatchesPyscfForWater) {
+TEST(ComplexGhf, X2c1eGetHcoreMatchesPyscfForWater)
+{
     // PySCF 2.14.0 GHF(mol).x2c1e(); with_x2c.xuncontract = False;
     // H2O STO-3G, r(OH)=0.95 Å, angle 104.5°.
     const auto h = hcore_x2c(h2o());
@@ -136,8 +145,10 @@ TEST(ComplexGhf, X2c1eGetHcoreMatchesPyscfForWater) {
     double frob2 = 0.0;
     const int n = static_cast<int>(h.shape(0));
     EXPECT_EQ(n, 14);
-    for (int i = 0; i < n; ++i) {
-        for (int j = 0; j < n; ++j) {
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = 0; j < n; ++j)
+        {
             imag = std::max(imag, std::abs(h(i, j).imag()));
             frob2 += std::norm(h(i, j));
         }

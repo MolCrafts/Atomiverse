@@ -12,32 +12,36 @@
 #include <string>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
-void accumulate_two_electron_fock_derivative(
-    xt::xtensor<double, 4>& dF, const internal::IntegralView& integrals,
-    const xt::xtensor<double, 2>& P_total, double alpha_hf) {
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over a shell quartet and its centers
+void accumulate_two_electron_fock_derivative(xt::xtensor<double, 4>& dF, const internal::IntegralView& integrals,
+                                             const xt::xtensor<double, 2>& P_total, double alpha_hf)
+{
     const auto t_total = LogClock::now();
     const int natm = static_cast<int>(integrals.atoms.size());
     const int n = integrals.n_basis;
     if (alpha_hf < 0.0 || alpha_hf > 1.0 + 1e-14)
-        throw std::invalid_argument(
-            "accumulate_two_electron_fock_derivative: alpha_hf = "
-            + std::to_string(alpha_hf) + " outside [0, 1]");
+    {
+        throw std::invalid_argument("accumulate_two_electron_fock_derivative: alpha_hf = " + std::to_string(alpha_hf) +
+                                    " outside [0, 1]");
+    }
 
     const ShellBlockPairList bpl{integrals, /*thr=*/1e-12};
     const int n_blocks = static_cast<int>(bpl.blocks.size());
 
     std::vector<int> block_to_atom(bpl.blocks.size(), -1);
-    for (std::size_t b = 0; b < bpl.blocks.size(); ++b) {
+    for (std::size_t b = 0; b < bpl.blocks.size(); ++b)
+    {
         const auto& Bl = bpl.blocks[b];
-        for (int a = 0; a < natm; ++a) {
+        for (int a = 0; a < natm; ++a)
+        {
             const double dx = Bl.center[0] - integrals.atoms[a].pos[0];
             const double dy = Bl.center[1] - integrals.atoms[a].pos[1];
             const double dz = Bl.center[2] - integrals.atoms[a].pos[2];
-            if (dx * dx + dy * dy + dz * dz < 1e-20) {
+            if (dx * dx + dy * dy + dz * dz < 1e-20)
+            {
                 block_to_atom[b] = a;
                 break;
             }
@@ -45,11 +49,9 @@ void accumulate_two_electron_fock_derivative(
     }
 
     const int nT = omp_get_max_threads();
-    std::vector<xt::xtensor<double, 4>> dF_local(
-        nT, xt::zeros<double>({natm, 3, n, n}));
+    std::vector<xt::xtensor<double, 4>> dF_local(nT, xt::zeros<double>({natm, 3, n, n}));
 
-    ATV_DEBUG("[hessian] two_e fock-derivative start blocks={} basis={}",
-              n_blocks, n);
+    ATV_DEBUG("[hessian] two_e fock-derivative start blocks={} basis={}", n_blocks, n);
 
     // Full ORDERED block-quartet enumeration: every AO quartet (ij|kl)
     // appears exactly once, so no permutational multiplicities are needed.
@@ -58,68 +60,69 @@ void accumulate_two_electron_fock_derivative(
     // O(n_blocks⁴) without Schwarz screening — Hessian-assembly scale,
     // executed once per Hessian<RHF>::run() call.
 #pragma omp parallel for schedule(dynamic)
-    for (int bi = 0; bi < n_blocks; ++bi) {
+    for (int bi = 0; bi < n_blocks; ++bi)
+    {
         const int tid = omp_get_thread_num();
         auto& dFl = dF_local[tid];
         const auto& BA = bpl.blocks[bi];
         std::vector<double> deriv(0);
-        for (int bj = 0; bj < n_blocks; ++bj) {
+        for (int bj = 0; bj < n_blocks; ++bj)
+        {
             const auto& BB = bpl.blocks[bj];
-            for (int bk = 0; bk < n_blocks; ++bk) {
+            for (int bk = 0; bk < n_blocks; ++bk)
+            {
                 const auto& BC = bpl.blocks[bk];
-                for (int bl = 0; bl < n_blocks; ++bl) {
+                for (int bl = 0; bl < n_blocks; ++bl)
+                {
                     const auto& BD = bpl.blocks[bl];
-                    const int na = BA.n_cart, nb = BB.n_cart, nc = BC.n_cart,
-                              nd = BD.n_cart;
+                    const int na = BA.n_cart;
+                    const int nb = BB.n_cart;
+                    const int nc = BC.n_cart;
+                    const int nd = BD.n_cart;
                     const int block_n = na * nb * nc * nd;
-                    const int atom_of[4] = {
-                        block_to_atom[bi], block_to_atom[bj], block_to_atom[bk],
-                        block_to_atom[bl]};
+                    const int atom_of[4] = {block_to_atom[bi], block_to_atom[bj], block_to_atom[bk], block_to_atom[bl]};
 
-                    deriv.assign(static_cast<std::size_t>(4) * 3 * block_n,
-                                 0.0);
+                    deriv.assign(static_cast<std::size_t>(4) * 3 * block_n, 0.0);
                     for (int ctr = 0; ctr < 3; ++ctr)
-                        native::rys_eri_block_deriv(
-                            BA, BB, BC, BD, ctr,
-                            deriv.data()
-                                + static_cast<std::size_t>(ctr) * 3 * block_n);
+                    {
+                        native::rys_eri_block_deriv(BA, BB, BC, BD, ctr,
+                                                    deriv.data() + static_cast<std::size_t>(ctr) * 3 * block_n);
+                    }
                     // ∂/∂R_D = −(∂A + ∂B + ∂C).
                     for (int k = 0; k < 3 * block_n; ++k)
+                    {
                         deriv[static_cast<std::size_t>(3) * 3 * block_n + k] =
-                            -(deriv[k]
-                              + deriv[static_cast<std::size_t>(1) * 3 * block_n
-                                      + k]
-                              + deriv[static_cast<std::size_t>(2) * 3 * block_n
-                                      + k]);
+                            -(deriv[k] + deriv[static_cast<std::size_t>(1) * 3 * block_n + k] +
+                              deriv[static_cast<std::size_t>(2) * 3 * block_n + k]);
+                    }
 
-                    for (int ia = 0; ia < na; ++ia) {
+                    for (int ia = 0; ia < na; ++ia)
+                    {
                         const int i = BA.ao_start + ia;
-                        for (int ib = 0; ib < nb; ++ib) {
+                        for (int ib = 0; ib < nb; ++ib)
+                        {
                             const int j = BB.ao_start + ib;
-                            for (int ic = 0; ic < nc; ++ic) {
+                            for (int ic = 0; ic < nc; ++ic)
+                            {
                                 const int k = BC.ao_start + ic;
-                                for (int id = 0; id < nd; ++id) {
+                                for (int id = 0; id < nd; ++id)
+                                {
                                     const int l = BD.ao_start + id;
-                                    const int ao =
-                                        ((ia * nb + ib) * nc + ic) * nd + id;
+                                    const int ao = ((ia * nb + ib) * nc + ic) * nd + id;
                                     const double pj = P_total(k, l);
                                     const double pk = P_total(j, l);
-                                    for (int ctr = 0; ctr < 4; ++ctr) {
+                                    for (int ctr = 0; ctr < 4; ++ctr)
+                                    {
                                         const int X = atom_of[ctr];
-                                        for (int ax = 0; ax < 3; ++ax) {
+                                        for (int ax = 0; ax < 3; ++ax)
+                                        {
                                             const double dg =
-                                                deriv[(static_cast<std::size_t>(
-                                                           ctr)
-                                                           * 3
-                                                       + ax)
-                                                          * block_n
-                                                      + ao];
+                                                deriv[(static_cast<std::size_t>(ctr) * 3 + ax) * block_n + ao];
                                             if (dg == 0.0)
                                                 continue;
                                             dFl(X, ax, i, j) += pj * dg;
                                             if (alpha_hf != 0.0)
-                                                dFl(X, ax, i, k) -=
-                                                    0.5 * alpha_hf * pk * dg;
+                                                dFl(X, ax, i, k) -= 0.5 * alpha_hf * pk * dg;
                                         }
                                     }
                                 }
@@ -134,14 +137,14 @@ void accumulate_two_electron_fock_derivative(
     for (const auto& dFl : dF_local)
         dF += dFl;
 
-    ATV_DEBUG("[hessian] two_e fock-derivative done ms={:.1f}",
-              elapsed_ms(t_total));
+    ATV_DEBUG("[hessian] two_e fock-derivative done ms={:.1f}", elapsed_ms(t_total));
 }
 
-void accumulate_two_electron_fock_derivative_uhf(
-    xt::xtensor<double, 4>& dFa, xt::xtensor<double, 4>& dFb,
-    const internal::IntegralView& integrals, const xt::xtensor<double, 2>& Pa,
-    const xt::xtensor<double, 2>& Pb) {
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over a shell quartet and its centers
+void accumulate_two_electron_fock_derivative_uhf(xt::xtensor<double, 4>& dFa, xt::xtensor<double, 4>& dFb,
+                                                 const internal::IntegralView& integrals,
+                                                 const xt::xtensor<double, 2>& Pa, const xt::xtensor<double, 2>& Pb)
+{
     const auto t_total = LogClock::now();
     const int natm = static_cast<int>(integrals.atoms.size());
     const int n = integrals.n_basis;
@@ -151,13 +154,16 @@ void accumulate_two_electron_fock_derivative_uhf(
     const int n_blocks = static_cast<int>(bpl.blocks.size());
 
     std::vector<int> block_to_atom(bpl.blocks.size(), -1);
-    for (std::size_t b = 0; b < bpl.blocks.size(); ++b) {
+    for (std::size_t b = 0; b < bpl.blocks.size(); ++b)
+    {
         const auto& Bl = bpl.blocks[b];
-        for (int a = 0; a < natm; ++a) {
+        for (int a = 0; a < natm; ++a)
+        {
             const double dx = Bl.center[0] - integrals.atoms[a].pos[0];
             const double dy = Bl.center[1] - integrals.atoms[a].pos[1];
             const double dz = Bl.center[2] - integrals.atoms[a].pos[2];
-            if (dx * dx + dy * dy + dz * dz < 1e-20) {
+            if (dx * dx + dy * dy + dz * dz < 1e-20)
+            {
                 block_to_atom[b] = a;
                 break;
             }
@@ -165,74 +171,73 @@ void accumulate_two_electron_fock_derivative_uhf(
     }
 
     const int nT = omp_get_max_threads();
-    std::vector<xt::xtensor<double, 4>> dFa_local(
-        nT, xt::zeros<double>({natm, 3, n, n}));
-    std::vector<xt::xtensor<double, 4>> dFb_local(
-        nT, xt::zeros<double>({natm, 3, n, n}));
+    std::vector<xt::xtensor<double, 4>> dFa_local(nT, xt::zeros<double>({natm, 3, n, n}));
+    std::vector<xt::xtensor<double, 4>> dFb_local(nT, xt::zeros<double>({natm, 3, n, n}));
 
-    ATV_DEBUG("[hessian] two_e fock-derivative UHF start blocks={} basis={}",
-              n_blocks, n);
+    ATV_DEBUG("[hessian] two_e fock-derivative UHF start blocks={} basis={}", n_blocks, n);
 
     // Full ordered block-quartet enumeration. Coulomb with total density;
     // exchange with factor-1 spin densities (F^σ = h + J[P] − K[P^σ]).
 #pragma omp parallel for schedule(dynamic)
-    for (int bi = 0; bi < n_blocks; ++bi) {
+    for (int bi = 0; bi < n_blocks; ++bi)
+    {
         const int tid = omp_get_thread_num();
         auto& dFal = dFa_local[tid];
         auto& dFbl = dFb_local[tid];
         const auto& BA = bpl.blocks[bi];
         std::vector<double> deriv(0);
-        for (int bj = 0; bj < n_blocks; ++bj) {
+        for (int bj = 0; bj < n_blocks; ++bj)
+        {
             const auto& BB = bpl.blocks[bj];
-            for (int bk = 0; bk < n_blocks; ++bk) {
+            for (int bk = 0; bk < n_blocks; ++bk)
+            {
                 const auto& BC = bpl.blocks[bk];
-                for (int bl = 0; bl < n_blocks; ++bl) {
+                for (int bl = 0; bl < n_blocks; ++bl)
+                {
                     const auto& BD = bpl.blocks[bl];
-                    const int na = BA.n_cart, nb = BB.n_cart, nc = BC.n_cart,
-                              nd = BD.n_cart;
+                    const int na = BA.n_cart;
+                    const int nb = BB.n_cart;
+                    const int nc = BC.n_cart;
+                    const int nd = BD.n_cart;
                     const int block_n = na * nb * nc * nd;
-                    const int atom_of[4] = {
-                        block_to_atom[bi], block_to_atom[bj], block_to_atom[bk],
-                        block_to_atom[bl]};
+                    const int atom_of[4] = {block_to_atom[bi], block_to_atom[bj], block_to_atom[bk], block_to_atom[bl]};
 
-                    deriv.assign(static_cast<std::size_t>(4) * 3 * block_n,
-                                 0.0);
+                    deriv.assign(static_cast<std::size_t>(4) * 3 * block_n, 0.0);
                     for (int ctr = 0; ctr < 3; ++ctr)
-                        native::rys_eri_block_deriv(
-                            BA, BB, BC, BD, ctr,
-                            deriv.data()
-                                + static_cast<std::size_t>(ctr) * 3 * block_n);
+                    {
+                        native::rys_eri_block_deriv(BA, BB, BC, BD, ctr,
+                                                    deriv.data() + static_cast<std::size_t>(ctr) * 3 * block_n);
+                    }
                     for (int k = 0; k < 3 * block_n; ++k)
+                    {
                         deriv[static_cast<std::size_t>(3) * 3 * block_n + k] =
-                            -(deriv[k]
-                              + deriv[static_cast<std::size_t>(1) * 3 * block_n
-                                      + k]
-                              + deriv[static_cast<std::size_t>(2) * 3 * block_n
-                                      + k]);
+                            -(deriv[k] + deriv[static_cast<std::size_t>(1) * 3 * block_n + k] +
+                              deriv[static_cast<std::size_t>(2) * 3 * block_n + k]);
+                    }
 
-                    for (int ia = 0; ia < na; ++ia) {
+                    for (int ia = 0; ia < na; ++ia)
+                    {
                         const int i = BA.ao_start + ia;
-                        for (int ib = 0; ib < nb; ++ib) {
+                        for (int ib = 0; ib < nb; ++ib)
+                        {
                             const int j = BB.ao_start + ib;
-                            for (int ic = 0; ic < nc; ++ic) {
+                            for (int ic = 0; ic < nc; ++ic)
+                            {
                                 const int k = BC.ao_start + ic;
-                                for (int id = 0; id < nd; ++id) {
+                                for (int id = 0; id < nd; ++id)
+                                {
                                     const int l = BD.ao_start + id;
-                                    const int ao =
-                                        ((ia * nb + ib) * nc + ic) * nd + id;
+                                    const int ao = ((ia * nb + ib) * nc + ic) * nd + id;
                                     const double pj = P(k, l);
                                     const double pka = Pa(j, l);
                                     const double pkb = Pb(j, l);
-                                    for (int ctr = 0; ctr < 4; ++ctr) {
+                                    for (int ctr = 0; ctr < 4; ++ctr)
+                                    {
                                         const int X = atom_of[ctr];
-                                        for (int ax = 0; ax < 3; ++ax) {
+                                        for (int ax = 0; ax < 3; ++ax)
+                                        {
                                             const double dg =
-                                                deriv[(static_cast<std::size_t>(
-                                                           ctr)
-                                                           * 3
-                                                       + ax)
-                                                          * block_n
-                                                      + ao];
+                                                deriv[(static_cast<std::size_t>(ctr) * 3 + ax) * block_n + ao];
                                             if (dg == 0.0)
                                                 continue;
                                             dFal(X, ax, i, j) += pj * dg;
@@ -255,10 +260,7 @@ void accumulate_two_electron_fock_derivative_uhf(
     for (const auto& dFl : dFb_local)
         dFb += dFl;
 
-    ATV_DEBUG("[hessian] two_e fock-derivative UHF done ms={:.1f}",
-              elapsed_ms(t_total));
+    ATV_DEBUG("[hessian] two_e fock-derivative UHF done ms={:.1f}", elapsed_ms(t_total));
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

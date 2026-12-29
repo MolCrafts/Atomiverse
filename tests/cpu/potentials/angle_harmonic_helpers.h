@@ -5,10 +5,12 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace atv_test::potentials {
+namespace atv_test::potentials
+{
 
 template <class Angle>
-void expect_invalid_angle_tables() {
+void expect_invalid_angle_tables()
+{
     EXPECT_THROW(Angle({}, {}), std::invalid_argument);
     EXPECT_THROW(Angle({1}, {1, 2}), std::invalid_argument);
     EXPECT_THROW(Angle({NAN}, {1}), std::invalid_argument);

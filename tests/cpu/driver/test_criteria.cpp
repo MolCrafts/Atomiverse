@@ -20,18 +20,19 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// Minimal LoopState plumbing — a criterion needs nothing but these four
 /// references.
-struct Harness {
+struct Harness
+{
     cpu::Frame frame{1};
     cpu::Context ctx;
     ConvergenceMetrics metrics;
 
-    cpu::LoopState state(int iteration) {
-        return cpu::LoopState{iteration, frame, ctx, metrics};
-    }
+    // NOLINTNEXTLINE(readability-make-member-function-const): the state refers to the members for writing
+    cpu::LoopState state(int iteration) { return cpu::LoopState{iteration, frame, ctx, metrics}; }
 };
 
 } // namespace
@@ -39,7 +40,8 @@ struct Harness {
 // ── ForceConverged ──────────────────────────────────────────────────────────
 
 /// ForceConverged judges the METRICS, never the iteration counter.
-TEST(ForceConverged, VerdictRequiresEveryTolerance) {
+TEST(ForceConverged, VerdictRequiresEveryTolerance)
+{
     Harness h;
     cpu::ForceConverged crit{/*ftol=*/0.05, /*rms_ftol=*/0.03,
                              /*max_dtol=*/0.002,
@@ -67,7 +69,8 @@ TEST(ForceConverged, VerdictRequiresEveryTolerance) {
 /// because the criterion counted iterations. Driver-iteration 0 is not the
 /// optimizer's first step; skipping the displacement test there once declared
 /// an untouched lattice converged, having moved nothing.
-TEST(ForceConverged, VerdictSkipsDisplacementOnlyWhenNotMeaningful) {
+TEST(ForceConverged, VerdictSkipsDisplacementOnlyWhenNotMeaningful)
+{
     Harness h;
     cpu::ForceConverged crit{};
 
@@ -77,8 +80,7 @@ TEST(ForceConverged, VerdictSkipsDisplacementOnlyWhenNotMeaningful) {
     h.metrics.energy_change = 1e-9;
     h.metrics.max_displacement = 999.0; // garbage — and it must be IGNORED
     h.metrics.rms_displacement = 999.0;
-    h.metrics.has_displacement =
-        false; // ... because the component says it is meaningless
+    h.metrics.has_displacement = false; // ... because the component says it is meaningless
 
     EXPECT_EQ(crit.verdict(h.state(0)), Verdict::Converged);
 
@@ -89,23 +91,25 @@ TEST(ForceConverged, VerdictSkipsDisplacementOnlyWhenNotMeaningful) {
 
 // ── PressureConverged ───────────────────────────────────────────────────────
 
-TEST(PressureConverged, ConstructorRejectsNonfiniteParameters) {
+TEST(PressureConverged, ConstructorRejectsNonfiniteParameters)
+{
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const double inf = std::numeric_limits<double>::infinity();
-    for (double invalid : {nan, inf, -inf}) {
-        EXPECT_THROW((void)cpu::PressureConverged{invalid},
-                     std::invalid_argument);
+    for (double invalid : {nan, inf, -inf})
+    {
+        EXPECT_THROW((void)cpu::PressureConverged{invalid}, std::invalid_argument);
         EXPECT_THROW(cpu::PressureConverged(0, invalid), std::invalid_argument);
     }
 }
 
-TEST(PressureConverged, VerdictStopsOnNonfiniteStress) {
+TEST(PressureConverged, VerdictStopsOnNonfiniteStress)
+{
     Harness h;
     h.frame.box = cpu::Box::cubic(10);
     cpu::PressureConverged pressure;
     auto& virial = h.frame.meta.get(kStress);
-    for (double invalid : {std::numeric_limits<double>::quiet_NaN(),
-                           std::numeric_limits<double>::infinity()}) {
+    for (double invalid : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+    {
         virial = {};
         virial[1] = invalid;
         EXPECT_EQ(pressure.verdict(h.state(0)), Verdict::Stop);
@@ -119,26 +123,28 @@ TEST(PressureConverged, VerdictStopsOnNonfiniteStress) {
 // ── StressConverged ─────────────────────────────────────────────────────────
 
 /// The name is the stop reason the driver reports for this criterion.
-TEST(StressConverged, NameIsStressConverged) {
+TEST(StressConverged, NameIsStressConverged)
+{
     cpu::StressConverged sc(0.0, 1e-4);
     EXPECT_EQ(sc.name(), "stress_converged");
 }
 
-TEST(StressConverged, ConstructorRejectsInvalidParameters) {
+TEST(StressConverged, ConstructorRejectsInvalidParameters)
+{
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const double inf = std::numeric_limits<double>::infinity();
-    for (double invalid : {nan, inf, -inf}) {
-        EXPECT_THROW((void)cpu::StressConverged{invalid},
-                     std::invalid_argument);
+    for (double invalid : {nan, inf, -inf})
+    {
+        EXPECT_THROW((void)cpu::StressConverged{invalid}, std::invalid_argument);
         EXPECT_THROW(cpu::StressConverged(0, invalid), std::invalid_argument);
     }
     // A zero tolerance, and a criterion that judges no axis at all.
     EXPECT_THROW(cpu::StressConverged(0.0, 0.0), std::invalid_argument);
-    EXPECT_THROW(cpu::StressConverged(0.0, 1e-4, false, false, false),
-                 std::invalid_argument);
+    EXPECT_THROW(cpu::StressConverged(0.0, 1e-4, false, false, false), std::invalid_argument);
 }
 
-TEST(StressConverged, VerdictIgnoresMaskedAxes) {
+TEST(StressConverged, VerdictIgnoresMaskedAxes)
+{
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(10.0);
     const double V = frame.box.volume(); // 1000 Å³
@@ -163,14 +169,15 @@ TEST(StressConverged, VerdictIgnoresMaskedAxes) {
     EXPECT_EQ(x_only.verdict(s), Verdict::Continue);
 }
 
-TEST(StressConverged, VerdictStopsOnNonfiniteStress) {
+TEST(StressConverged, VerdictStopsOnNonfiniteStress)
+{
     Harness h;
     h.frame.box = cpu::Box::cubic(10);
     cpu::StressConverged stress;
     cpu::StressConverged x_only(0, 1e-4, true, false, false);
     auto& virial = h.frame.meta.get(kStress);
-    for (double invalid : {std::numeric_limits<double>::quiet_NaN(),
-                           std::numeric_limits<double>::infinity()}) {
+    for (double invalid : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+    {
         virial = {};
         virial[1] = invalid;
         EXPECT_EQ(stress.verdict(h.state(0)), Verdict::Stop);
@@ -185,7 +192,8 @@ TEST(StressConverged, VerdictStopsOnNonfiniteStress) {
 // ── AllReplicasConverged ────────────────────────────────────────────────────
 
 /// A chain is converged when EVERY replica is — never when the first one is.
-TEST(AllReplicasConverged, VerdictRequiresEveryReplica) {
+TEST(AllReplicasConverged, VerdictRequiresEveryReplica)
+{
     Harness h;
     cpu::AllReplicasConverged crit;
 
@@ -205,7 +213,8 @@ TEST(AllReplicasConverged, VerdictRequiresEveryReplica) {
 // ── StopOnNaN ───────────────────────────────────────────────────────────────
 
 /// A blown-up run Stops. It does NOT converge.
-TEST(StopOnNaN, VerdictStopsOnNonfiniteEnergy) {
+TEST(StopOnNaN, VerdictStopsOnNonfiniteEnergy)
+{
     Harness h;
     cpu::StopOnNaN crit;
 

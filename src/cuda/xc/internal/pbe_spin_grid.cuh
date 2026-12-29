@@ -3,32 +3,33 @@
 #pragma once
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
-#include "atomiverse/electronic/internal/pbe_libxc722.h"
+#include "atomiverse/electronic/internal/pbe_low_density.h"
 
-namespace ATV::cuda::xc::internal {
+namespace ATV::cuda::xc::internal
+{
 template <SpinDensityPolicy Policy, class Pbe>
-__global__ void
-xc_pbe_spin_kernel(const double* __restrict__ rho_a,
-                   const double* __restrict__ rho_b, double* __restrict__ gax,
-                   double* __restrict__ gay, double* __restrict__ gaz,
-                   double* __restrict__ gbx, double* __restrict__ gby,
-                   double* __restrict__ gbz, double* __restrict__ vxc_a,
-                   double* __restrict__ vxc_b, double* __restrict__ exc_r,
-                   int nr, Pbe pbe) {
+__global__ void xc_pbe_spin_kernel(const double* __restrict__ rho_a, const double* __restrict__ rho_b,
+                                   double* __restrict__ gax, double* __restrict__ gay, double* __restrict__ gaz,
+                                   double* __restrict__ gbx, double* __restrict__ gby, double* __restrict__ gbz,
+                                   double* __restrict__ vxc_a, double* __restrict__ vxc_b, double* __restrict__ exc_r,
+                                   int nr, Pbe pbe)
+{
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= nr)
         return;
 
     double ra = rho_a[i];
     double rb = rho_b[i];
-    if constexpr (Policy == SpinDensityPolicy::PositivePart) {
+    if constexpr (Policy == SpinDensityPolicy::PositivePart)
+    {
         // PW step_spin differentiates positive-part spin densities.
         const electronic::internal::ProjectedSpinDensity density(ra, rb);
         ra = density.alpha;
         rb = density.beta;
     }
 
-    if (ra + rb < Pbe::cutoff) {
+    if (ra + rb < Pbe::cutoff)
+    {
         vxc_a[i] = 0.0;
         vxc_b[i] = 0.0;
         exc_r[i] = 0.0;
@@ -49,11 +50,14 @@ xc_pbe_spin_kernel(const double* __restrict__ rho_a,
     double sab = gax_i * gbx_i + gay_i * gby_i + gaz_i * gbz_i;
     const auto [epsilon, va, vb, v_aa, v_ab, v_bb] = pbe(ra, rb, saa, sab, sbb);
     exc_r[i] = epsilon;
-    if constexpr (Policy == SpinDensityPolicy::PositivePart) {
+    if constexpr (Policy == SpinDensityPolicy::PositivePart)
+    {
         // Mask local derivatives only. Both fluxes use the raw gradients.
         vxc_a[i] = rho_a[i] > 0 ? va : 0.;
         vxc_b[i] = rho_b[i] > 0 ? vb : 0.;
-    } else {
+    }
+    else
+    {
         vxc_a[i] = va;
         vxc_b[i] = vb;
     }
@@ -68,7 +72,8 @@ xc_pbe_spin_kernel(const double* __restrict__ rho_a,
     gbz[i] = cbb * gbz_i + cab * gaz_i;
 }
 
-struct PbeSpinGrid {
+struct PbeSpinGrid
+{
     const double *a, *b;
     double *ax, *ay, *az, *bx, *by, *bz, *va, *vb, *energy;
     int nr;
@@ -76,21 +81,26 @@ struct PbeSpinGrid {
     SpinDensityPolicy policy;
 
     template <class Pbe>
-    void launch(Pbe pbe) const {
+    void launch(Pbe pbe) const
+    {
         constexpr int block = ATV::cuda::kDefaultBlock;
-        const auto run = [&]<SpinDensityPolicy Policy>() {
-            xc_pbe_spin_kernel<Policy>
-                <<<ATV::cuda::grid_size(nr, block), block, 0, stream>>>(
-                    a, b, ax, ay, az, bx, by, bz, va, vb, energy, nr, pbe);
+        const auto run = [&]<SpinDensityPolicy Policy> {
+            xc_pbe_spin_kernel<Policy><<<ATV::cuda::grid_size(nr, block), block, 0, stream>>>(
+                a, b, ax, ay, az, bx, by, bz, va, vb, energy, nr, pbe);
         };
         if (policy == SpinDensityPolicy::PositivePart)
+        {
             run.template operator()<SpinDensityPolicy::PositivePart>();
+        }
         else if (policy == SpinDensityPolicy::RawFunctional)
+        {
             run.template operator()<SpinDensityPolicy::RawFunctional>();
+        }
         else
-            throw std::invalid_argument(
-                "xc_pbe_spin_grid: unsupported density policy");
+        {
+            throw std::invalid_argument("xc_pbe_spin_grid: unsupported density policy");
+        }
     }
-    void launch_libxc722() const;
+    void launch_low_density() const;
 };
 } // namespace ATV::cuda::xc::internal

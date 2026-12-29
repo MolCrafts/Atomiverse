@@ -1,15 +1,11 @@
 /// @file cpu/potentials/pair_yukawa.cpp
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
-PairYukawa::PairYukawa(double A, double kappa, double cutoff)
-    : Pair(cutoff), law_(A, kappa, cutoff) {}
+PairYukawa::PairYukawa(double A, double kappa, double cutoff) : Pair(cutoff), law_(A, kappa, cutoff) {}
 
-void PairYukawa::compute(const LaunchContext& ctx) {
-    loop_.run_radial(ctx, cutoff_, law_, "PairYukawa");
-}
+void PairYukawa::compute(const LaunchContext& ctx) { loop_.run_radial(ctx, pair_cutoff(), law_, "PairYukawa"); }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

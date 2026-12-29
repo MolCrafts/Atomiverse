@@ -27,15 +27,17 @@ serves them all, and *when the loop stops* is a policy object you can replace.
 | `cpu::PathDriver` | transition path (CI-NEB) | every replica of the band has converged |
 
 `cuda::Evaluate`, `cuda::md::MD`, and `cuda::minimizer::Minimize` mirror the
-first three on the GPU with the same API.
+first three on the GPU with the same API. `cuda::mc::MC`, `cuda::vib::Hessian`
+and `cuda::PathDriver` cover the narrower cases listed in the
+[roadmap](../roadmap/index.md).
 
 Two policy slots let you change *when* a run ends without writing a driver:
 
 - `driver.add_criterion(c)` — **plural**. A `cpu::Criterion` is a Component the
   driver polls once per
   iteration; it returns `Continue`, `Converged`, or `Stop`; several compose,
-  most-severe-wins. In-tree: `ForceConverged`, `AllReplicasConverged`,
-  `StopOnNaN`. Writing your own (LAMMPS's `fix halt`: "stop above 2000 K") is
+  most-severe-wins. In-tree: `ForceConverged`, `PressureConverged`,
+  `StressConverged`, `AllReplicasConverged`, `StopOnNaN`. Writing your own (LAMMPS's `fix halt`: "stop above 2000 K") is
   about ten lines, from outside the library. Ask the driver for the outcome:
   `driver.converged()`, `driver.stop_reason()`.
 - `driver.set_outcome(p)` — **singular**. A `cpu::OutcomePolicy` decides
@@ -52,36 +54,45 @@ Two policy slots let you change *when* a run ends without writing a driver:
 | Gaussian SCF — Hartree-Fock and Kohn-Sham | `cpu::scf::RHF` / `UHF` / `ROHF` / `GHF` / `RKS` / `UKS` / `ROKS` (`HF`) | `ATV_BUILD_HF` |
 | Plane-wave DFT | `cpu::pw::PW` (nested `Driver<pw::Phase>`) | `ATV_BUILD_PW` |
 | Gaussian-and-plane-waves DFT | `cpu::gpw::GpwDft` (nested `Driver<gpw::Phase>`) | `ATV_BUILD_GPW` |
-| NDDO semiempirics | `cpu::semiempirical::AM1` / `RM1`; CUDA counterparts provide CHNO molecular E/q/analytic F (nested `Driver<nddo::Phase>`) | `ATV_BUILD_SEMIEMPIRICAL`; CUDA additionally `ATV_BUILD_CUDA` |
+| NDDO semiempirics | `cpu::semiempirical::AM1` / `RM1` / `MNDO` / `PM3` (nested `Driver<nddo::Phase>`) | `ATV_BUILD_SEMIEMPIRICAL` |
 | DFTB | `cpu::semiempirical::DFTB0` / `DFTB3` (`Semiempirical`); `DFTB2` is also a nested `Driver<scc::Phase>` | `ATV_BUILD_SEMIEMPIRICAL` |
 | Extended tight binding | `cpu::semiempirical::GFN0` / `GFN1` / `GFN2` / `IPEA` (`Semiempirical`) | `ATV_BUILD_SEMIEMPIRICAL` |
 
 Most methods are a **concrete type** carrying its parameters as constructor
-arguments and public members, with `run(frame)` as the entry point —
+arguments and checked `set_*` calls, with `calc_energy(frame)` as the entry point —
 `cpu::scf::RHF`/`UHF`/`RKS`/`UKS` (`cpu/scf/methods.h`), `cpu::pw::PW`
-(`cpu/planewave/pw_solver.h`), `cpu::gpw::GpwDft` (`cpu/gpw/gpw_solver.h`),
-`cpu::semiempirical::AM1`/`RM1` (`cpu/semiempirical/am1_solver.h`). `PW` and
-`GpwDft` want one `build(reference)` before the first `run()`; Gaussian SCF
+(`cpu/planewave/pw.h`), `cpu::gpw::GpwDft` (`cpu/gpw/gpw.h`),
+`cpu::semiempirical::AM1`/`RM1` (`cpu/semiempirical/am1.h`). `PW` and
+`GpwDft` want one `build(reference)` before the first `calc_energy()`; Gaussian SCF
 and AM1/RM1 build themselves on first use. AM1/RM1 also permit explicit
 `build(reference)` to prepare their workspace.
 
 `GpwDft` takes one `Kind` (element + contracted Gaussian basis + GTH
 pseudopotential) per element and reads positions [Å], Z (`kAtom_atomic_number`) and the
-orthorhombic box from the Frame; `run(frame)` writes the energy [eV] and
-`forces(frame)` also writes `kAtom_f*` [eV/Å]. For Born–Oppenheimer work,
+orthorhombic box from the Frame; `calc_energy(frame)` writes the energy [eV] and
+`calc_forces(frame)` also writes `kAtom_f*` [eV/Å]. For Born–Oppenheimer work,
 mount the method directly on the outer Driver:
 
 ```cpp
-cpu::gpw::GpwDft dft{{O, H}, 400.0, cpu::gpw::XcKind::PBE};          // cpu::gpw::Kind per element
+using namespace ATV;
+using molrs::Element;
+
+cpu::gpw::Kind O{Element::O, cpu::gpw::GaussianBasis{Element::O, "DZVP-MOLOPT-GTH"},
+                 cpu::gpw::GthPotential{Element::O, "GTH-PBE-q6"}};
+cpu::gpw::Kind H{Element::H, cpu::gpw::GaussianBasis{Element::H, "DZVP-MOLOPT-GTH"},
+                 cpu::gpw::GthPotential{Element::H, "GTH-PBE-q1"}};
+cpu::gpw::GpwDft dft{{O, H}, 400.0, cpu::xc::XCType::PBE};  // density cutoff (Ry)
+
 cpu::Evaluate driver;
+driver.set_units("metal");
 driver.on(evaluate::Phase::evaluate).add_ref(dft);
 driver.run(frame);
 ```
 
 The parent phase requests energy/forces; stress is assembled when the plan
 consumes it. The borrowed method must outlive the Driver.
-`cpu::gpw::GPWEvaluator` remains for electronic propagators (CPMD,
-second-gen CP, XL-BOMD) and callers awaiting migration.
+`cpu::gpw::GPWEvaluator` wraps the method for the electronic propagators (CPMD,
+second-gen CP, XL-BOMD).
 
 ## Classical molecular dynamics
 
@@ -98,10 +109,11 @@ with LAMMPS-shaped categorical setters.
 using namespace ATV;
 
 cpu::md::MD sim;
+sim.set_units("metal");                                  // eV, Å, ps, K
 sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.8});     // eps (eV), sigma (Å), rcut (Å)
-sim.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});     // cutoff (Å), skin (Å)
-sim.set_integrator(cpu::md::VelocityVerlet{0.01});       // dt (fs)
-sim.set_thermostat(cpu::md::NoseHoover{300.0, 100.0, 0.01});  // T (K), tau_T (fs), dt (fs)
+sim.set_neighbor(cpu::NeighborList<>{6.8, 0.3});     // cutoff (Å), skin (Å)
+sim.set_integrator(cpu::md::VelocityVerlet{0.001});      // dt (ps)
+sim.set_thermostat(cpu::md::NoseHoover{300.0, 0.1, 0.001});  // T (K), tau_T (ps), dt (ps)
 sim.set_thermo(100);
 sim.build();
 sim.run(frame, 1000);
@@ -115,11 +127,11 @@ See [Chapter 10](../tutorial/ch10-classical-md.md) and
 
 ## Gaussian-basis SCF
 
-RHF, UHF, and Kohn-Sham DFT (LSDA, PBE, B3LYP, PBE0) for molecules, with
-analytic gradients. Basis sets: `STO3G`, `Pople631G`, `Pople631Gs`, `Def2SVP`,
-`Def2TZVP`.
+Hartree-Fock and Kohn-Sham DFT for molecules, with analytic gradients. Basis
+sets include `STO3G`, `Pople631G`, `Pople631Gs`, `Def2SVP` and `Def2TZVP`;
+functionals include `LSDA`, `PBE`, `B3LYP` and `PBE0`. The `BasisSet` and
+`XCType` enumerations list them all.
 
-There is **no** public freestanding integral bag / `SCFConfig` / `SCFSolver`.
 Construct a **concrete method** with its parameters as constructor arguments and
 pass a `Frame`:
 
@@ -129,18 +141,17 @@ using namespace ATV;
 
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10,
                   /*max_iter=*/100};
-rhf.run(frame);                  // returns void — results land on the object
-                                 // and on the Frame
-double e_ha = rhf.energy();                  // total energy [Hartree]
+const auto result = rhf.calc_energy(frame);  // also on the object and on the Frame
+double e_ha = result.energy_ha;              // total energy [Hartree]
 double e_ev = frame.meta.get(ATV::kEnergy);  // the same energy [eV]
-bool ok = rhf.converged();
+bool ok = result.converged;
 
 // forces:
-// cpu::scf::GradientResult g = rhf.forces(frame);  // eV/Å, also written to
+// cpu::scf::GradientResult g = rhf.calc_forces(frame);  // eV/Å, also written to
 //                                                  // the fx/fy/fz columns
 ```
 
-`run()` writes eV to `frame.meta[kEnergy]`; the Hartree internals stay on the
+`calc_energy()` writes eV to `frame.meta[kEnergy]`; the Hartree internals stay on the
 method (`energy()`, `converged()`, `iterations()`, `determinant()`).
 
 Open-shell and KS:
@@ -150,17 +161,83 @@ Open-shell and KS:
 using namespace ATV;
 
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/4, /*charge=*/1};
-uhf.run(frame);
+uhf.calc_energy(frame);
 
-cpu::scf::RKS rks{cpu::scf::BasisSet::STO3G, cpu::scf::XCType::PBE};
-rks.run(frame);
+cpu::scf::RKS rks{cpu::scf::BasisSet::STO3G, cpu::xc::XCType::PBE};
+rks.calc_energy(frame);
 
-cpu::scf::UKS uks{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1, /*n_beta=*/1, cpu::scf::XCType::LSDA};
-uks.run(frame);
+cpu::scf::UKS uks{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1, /*n_beta=*/1, cpu::xc::XCType::LSDA};
+uks.calc_energy(frame);
 ```
 
 Chapters [2](../tutorial/ch02-rhf.md)–[7](../tutorial/ch07-correlation.md)
 cover this arc, from a bare fixed-point loop to hybrid functionals.
+
+### HF-3c molecular energies
+
+[Sure and Grimme's HF-3c](https://doi.org/10.1002/jcc.23317) adds three
+geometry terms to exact Hartree–Fock in the spherical MINIX basis. The
+following example evaluates an isolated water molecule.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([0.0, 0.757, -0.757]))
+atoms.insert("y", np.zeros(3))
+atoms.insert("z", np.array([0.0, 0.586, 0.586]))
+frame["atoms"] = atoms
+result = atv.scf.HF3c(tol=1e-10).calc_energy(frame)
+print(result.e_hf, result.e_d3, result.e_gcp, result.e_srb, result.e_tot)
+print(result.iterations, frame.meta["energy"])
+```
+
+The five result energies are in Hartree. On success, `calc_energy` writes the
+same total to `frame.meta["energy"]` and `frame.meta["energy_electronic"]`
+in Frame units (eV for `electronic`). The reference includes nuclear
+repulsion. The corrections are pairwise
+D3 with Becke–Johnson damping, geometric counterpoise (gCP) and the short-range
+basis correction (SRB). Compare a combined gCP/SRB value with
+`result.e_gcp + result.e_srb`. For frozen binding, subtract the two isolated
+fragment energies from the dimer energy, keeping the fragment coordinates
+fixed and using each fragment's own basis.
+
+The dispersion and counterpoise terms retain the original fit’s rounded
+element tables and coordinate conversion of 0.52917726 Å per Bohr. The
+short-range pair radii use 0.5291772083 Å per Bohr. These conventions
+can affect the last digits compared with standalone corrections.
+
+For comparisons with archived gCP output, use the coordinates that the
+XYZ reader actually read. The legacy reader truncates each coordinate
+toward zero after ten decimal places in Å. For example, in the centered
+S22-16 acetylene fragment this shortens the C–C distance from 1.207263 Å
+to 1.2072629999 Å and changes the last printed digit of gCP + SRB.
+`HF3c` uses the coordinates supplied in the Frame without this truncation.
+
+HF-3c uses fixed distance cutoffs of 40 Bohr for D3 coordination numbers,
+60 Bohr for gCP and SRB, and $\sqrt{9000}$ Bohr (about 94.87 Bohr) for
+D3 pair energies. If every distance between atoms on different fragments
+exceeds the last cutoff, the interfragment dispersion is exactly zero.
+The cutoffs do not truncate the HF/MINIX energy.
+
+Use `charge` in elementary charges. The default reference is restricted.
+For an unrestricted doublet water cation use
+`atv.scf.HF3c(charge=1, occupations=(5, 4))`, where the counts are alpha
+and beta electrons. The method covers H through Xe, uses def2 effective
+cores for Rb through Xe and the lighter homologues for their gCP parameters.
+Only H through Ar contribute to SRB. The basis is also available separately
+as `atv.scf.RHF("MINIX")`.
+
+HF-3c evaluates energies only, with no periodic images, ghost centers,
+density fitting or adjustable corrections. A failed SCF raises an exception
+and leaves both Frame energies unchanged. Set `tol` in Hartree and `max_iter`
+to control convergence.
 
 ## Ab-initio MD
 
@@ -174,7 +251,8 @@ the whole point of the architecture: nothing about the loop changes.
 using namespace ATV;
 
 cpu::md::MD aimd;
-aimd.set_integrator(cpu::md::VelocityVerlet{0.5});
+aimd.set_units("metal");
+aimd.set_integrator(cpu::md::VelocityVerlet{0.0005});  // dt (ps)
 aimd.on(md::Phase::force).add(cpu::scf::RHF{cpu::scf::BasisSet::STO3G});  // concrete method as force component
 aimd.build();
 aimd.run(frame, 100);
@@ -189,20 +267,20 @@ the CP2K-style hybrid — Gaussian orbitals with a plane-wave density — carryi
 in-tree GTH pseudopotentials, MOLOPT basis sets, and DFT-D3 dispersion, so it
 needs no external data files.
 
-A plane-wave run takes a `shared_ptr<const electronic::NormConservingPotential>`.
-Use `GthPseudopotential(element, name)`, `UpfPseudopotential(path)`, or derive
-the public physical interface in an independent project. The built-ins and
+A plane-wave run takes a list of
+`shared_ptr<const electronic::NormConservingPotential>`, one per species. Use
+`GthPseudopotential(element, name)`, `UpfPseudopotential(path)`, or derive the public physical interface in an independent project. The built-ins and
 custom providers use the same CPU NC operators; every Frame atom must match
 the provider's explicit element. See the [independent extension](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/nc/README.md).
 
 ```cpp
 #include "atomiverse/cpu/evaluate/single_point.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 using namespace ATV;
 
-cpu::pw::PW pw{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4"),  // in-tree analytic GTH (Si, 4 valence e⁻)
-               30.0,                                       // wavefunction cutoff [Ry]
-               4};                                         // Monkhorst-Pack mesh per dimension
+// in-tree analytic GTH (Si, 4 valence e⁻), wavefunction cutoff [Ry]
+cpu::pw::PW pw{{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4")}, 30.0};
+pw.set_k_points({{4, 4, 4}, /*gamma_centered=*/true});
 cpu::single_point(frame, pw);             // frame.meta.get(ATV::kEnergy) (eV)
 ```
 
@@ -222,10 +300,11 @@ over *any* force provider — classical or quantum.
 using namespace ATV;
 
 cpu::minimizer::Minimize opt;
+opt.set_units("metal");
 opt.set_optimizer(cpu::minimizer::LBFGS{5, 0.01, 10});  // memory, alpha0, max_ls
 // Convergence is the criterion's, not the optimizer's. Omit it and Minimize
 // attaches cpu::ForceConverged{} with its defaults.
-opt.add_criterion(cpu::ForceConverged{/*ftol=*/0.05});
+opt.add_criterion(cpu::ForceConverged{/*ftol=*/0.05});  // eV/Å
 opt.on(minimizer::Phase::force).add(cpu::scf::RHF{cpu::scf::BasisSet::STO3G});
 opt.build();
 opt.run(frame, 100);
@@ -288,8 +367,7 @@ ATV::BigInt relax(ATV::cpu::Frame& frame) {
     opt.set_units("metal");
     opt.set_neighbor(ATV::cuda::NeighborList{8.5});
     opt.set_evaluator(ATV::cuda::PairLJCut{0.0103, 3.4, 8.5});
-    ATV::cuda::minimizer::LBFGS method{5, 0.01, 10};
-    method.line_search();
+    ATV::cuda::minimizer::LBFGS method;
     opt.set_optimizer_ref(method);
     opt.add_criterion(ATV::cuda::ForceConverged{0.01});
     opt.add_criterion(ATV::cuda::StopOnNaN{});
@@ -300,18 +378,19 @@ ATV::BigInt relax(ATV::cpu::Frame& frame) {
 
 With FIRE, CG, steepest descent, internal coordinates or L-BFGS and
 predicate-aware forces (`BondHarmonic`, `AngleHarmonic`, `DihedralFourier`
-or `PairLJCut`), the driver submits up to 32 moves at a time
+or `PairLJCut`), the driver submits moves in chunks that grow from one to 32
 and keeps at most two chunks in flight. The device decides after every
 move. Once a completed chunk reports a stop, the driver submits no more
 chunks. For example, convergence at move 35 returns 35 even with a budget
-of `BigInt{1} << 40`, with at most 96 moves submitted. CG, steepest descent
+of `BigInt{1} << 40`, with at most 95 moves submitted. CG, steepest descent
 and L-BFGS stream trace records through fixed-size buffers. Host trace
 storage grows with completed moves. FIRE and internal coordinates keep only
 the latest metrics.
 The first terminal vote freezes the state. Only completed moves count toward
 the return value, trace and output cadence. A zero budget evaluates the
-initial forces without polling criteria. Armijo backtracking preserves the
-first accepted trial and restores the origin before reporting a failed search.
+initial forces without polling criteria. CG and L-BFGS search along their
+direction in a loop that the device controls: it evaluates as many trials as the
+search needs and keeps the forces of the accepted one for the next move.
 
 A custom CUDA criterion can override `device_policy()` to bind a callback
 once per run. Enqueue a kernel on the supplied stream that reads the metrics
@@ -335,9 +414,11 @@ rejected moves.
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 using namespace ATV;
 
+const double eps = 0.0104, sigma = 3.4, cutoff = 6.8, skin = 0.3;  // eV, Å
 cpu::mc::MC mc{/*T (K)=*/300.0, /*seed=*/12345u};
+mc.set_units("metal");
 mc.set_evaluator(cpu::PairLJCut{eps, sigma, cutoff});
-mc.set_neighbor(cpu::md::NeighborList<>{cutoff, skin, 1, 0, true});
+mc.set_neighbor(cpu::NeighborList<>{cutoff, skin, 1, 0, true});
 mc.set_mover(cpu::mc::TranslateMove{/*delta (Å)=*/0.2});
 mc.build();
 mc.run(frame, 100000);                    // 100k trial moves
@@ -393,29 +474,40 @@ for coverage.
 ## Semiempirical and tight binding
 
 These parameterized electronic models have distinct accuracy and coverage
-limits. All three families have CPU implementations; native CUDA currently
-adds a restricted AM1/RM1 energy/charge/analytic-force path:
+limits. All three families have CPU implementations. CUDA has AM1, RM1, MNDO,
+PM3, DFTB0, GFN0 and GFN1.
 
-- **NDDO** — `AM1` and `RM1`, with analytic nuclear forces from three-direction
-  Cartesian derivatives of the pair integrals, contracted with the converged
-  density. CPU convergence requires both density and energy tolerances. Model
-  parameters are unchanged; executed OpenMOPAC 23.2.5 pins cover energy, heat
-  of formation, charges and full forces for distorted H₂O, CO and NH₃.
+- **NDDO** — `AM1`, `RM1`, `MNDO` and `PM3`, with analytic nuclear forces from
+  three-direction Cartesian derivatives of the pair integrals, contracted with
+  the converged density. Convergence requires both the density and the energy
+  tolerance.
 - **DFTB** — `DFTB0` (non-SCC), `DFTB2` (SCC) and `DFTB3` (third order) on the
-  shipped Slater-Koster tables for H/C/N/O. DFTB2 supports mio-1-1 and
-  molecular 3ob-3-1. Its implemented variants carry
-  analytic forces and analytic cell stress for closed and open shell, at Gamma
-  and on a k-mesh. Additional capabilities include two-body D3 dispersion,
-  energy-only DFTB+U (no +U forces/stress), and
+  shipped Slater-Koster tables for H/C/N/O. For insulating cells, see
+  [periodic DFTB0 and bands](../tutorial/methods/semiempirical-dftb0.md#periodic-cells-and-bands).
+  DFTB2 supports mio-1-1 and
+  [3ob-3-1 for molecules and crystals](../tutorial/methods/semiempirical-dftb2.md#periodic-3ob).
+  Choose a neutral closed shell for 3ob and use Γ at 0 K for its periodic
+  energy, charges, analytic forces and cell stress. Use mio for open
+  shells or a k mesh. Additional capabilities include two-body D3 dispersion,
+  DFTB+U (forces by finite differences, no stress), and
   [TD-DFTB excitation energies and oscillator strengths](../tutorial/methods/semiempirical-td-dftb.md)
-  through `DFTB2.td_casida(frame, n_states)`.
-  DFTB0/2 have external DFTB+ pins within the documented variants; multi-k
-  external evidence remains open. For [molecular DFTB3](../tutorial/methods/semiempirical-dftb3.md),
+  through `DFTB2.td_casida(frame, n_states)`. For a closed-shell mio insulator,
+  call `set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))` first to
+  couple vertical transitions across the grid. Oscillator strengths and
+  dipoles are available only at Γ.
+  For [DFTB3](../tutorial/methods/semiempirical-dftb3.md),
   select `DftbSkSet.threeob` and supply `k3obHubbardDerivsHa` for neutral
-  closed-shell energy, gross charges and nuclear forces. The separate
-  mixed-set MioSketch calculation remains undamped.
+  closed-shell energy, gross charges and nuclear forces. Cluster and periodic
+  3ob calculations damp short-range H–X and H–H screening with exponent 4.0
+  by default. Call `method.set_hydrogen_damping(3.5)` to change it or
+  `method.set_hydrogen_damping(None)` to keep full third order without
+  damping. Read `method.hydrogen_damping` to check the setting. The
+  mixed-set MioSketch calculation accepts only `None`.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
-  analytic forces and an FD Hessian. For an isolated closed-shell H/C/N/O
+  analytic forces and an FD Hessian. For an isolated H/C/N/O radical with one
+  unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
+  [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
+  For an isolated closed-shell H/C/N/O
   molecule, `GFN1{0, 1, 10000}` sets a 10000 K electronic temperature.
   The default is 0 K. The device constructor uses the same arguments.
   For GFN1, `mix_beta` controls the net atomic charge update. Neutral
@@ -424,34 +516,29 @@ adds a restricted AM1/RM1 energy/charge/analytic-force path:
   Pair `cuda::semiempirical::GFN1` with `cuda::Evaluate` for a device-resident SCC loop.
   Read free energy from the Frame and internal energy
   in eV from `last_internal_energy()`. See the [thermal example](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature).
-  Existing xtb cases pass; GFN2 still needs
-  tight external full-force-vector validation before its CUDA migration.
+  GFN2 also accepts fluorine in isolated, closed-shell molecules with
+  integer occupations. See the [hydrogen fluoride example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
+  for energy, charges and signed forces in input order.
 
-Mount CPU AM1/RM1 directly in the parent phase; their SCF uses the parent's
-Runtime. Standalone `run(Frame&)` overwrites E/q and preserves forces;
-`run(const Frame&)` updates only the method result; `forces(Frame&)` overwrites
-E/q/F. Mounted evaluation adds energy and requested forces and writes charges.
-Both SCF residual criteria must pass, and failed/trial/initial-force solves do
-not replace the accepted electronic guess. CPU methods remain molecular and
-closed shell, with existing charged and s/p-element support; RM1's shipped
-parameters cover H/C/N/O/P/S. Neither supplies periodic NDDO stress or UHF.
+Mount an NDDO method directly in the parent phase; its SCF uses the parent's
+Runtime. Standalone `calc_energy(Frame&)` overwrites energy and charges and
+preserves forces; `calc_energy(const Frame&)` updates only the method result;
+`calc_forces(Frame&)` also overwrites the forces. Mounted evaluation adds energy
+and requested forces and writes charges. Failed solves and rejected trials do
+not replace the accepted electronic guess. The CPU methods treat isolated
+molecules without stress. Charged species are supported, and RM1's parameters
+cover H/C/N/O/P/S. `AM1` also solves open shells standalone: pass the
+multiplicity as its second argument.
 
-`cuda::semiempirical::AM1` and `RM1` expose the same standalone E/q/F semantics
-for neutral closed-shell CHNO isolated molecules in FP64, including heat of
-formation and analytic forces. They explicitly reject stress, nonzero charge,
-open shells, non-CHNO elements and periodic cells. CUDA Evaluate mounts these
-methods directly; standalone/mounted results, additive contributions and
-failure/retry are verified. Both methods pass CUDA MD initial-force preparation,
-2+2 versus four-step continuation and CPU/CUDA four-step agreement at `0.01 fs`.
-Three steepest-descent steps lower energy, without establishing optimization
-convergence. Line-search trial/rejection, host edits between chunks and longer
-NVE/time-step convergence remain unverified.
-Python exposes CPU AM1; RM1 and CUDA NDDO Python parity remain open.
+The classes in `cuda::semiempirical` have the same standalone calls for neutral
+closed-shell CHNO molecules in FP64, including heat of formation and analytic
+forces. They reject stress, nonzero charge, other elements and periodic cells.
+CUDA `AM1` also solves open shells standalone with at most 32 orbitals. In
+Python, pass `device="cuda"` to the same constructors.
 
 See [Chapter 17](../tutorial/ch17-semiempirical-am1.md) for usage and the
-[method-by-method roadmap](../roadmap/semiempirical.md) for executed evidence
-and variant limits. AM1/RM1 support is not completion of the full SQM method
-set or input compatibility.
+[method-by-method roadmap](../roadmap/semiempirical.md) for coverage and
+variant limits.
 
 ### AM1-BCC charges (GAFF / GAFF2)
 
@@ -462,8 +549,7 @@ The correction family is independent of the GAFF generation.
 2. It averages those charges over topologically equivalent atoms.
 3. It adds the AM1-BCC (`"bcc"`) or ABCG2 (`"abcg2"`) bond charge increments.
 
-The fixed-geometry benchmark compares the result with AmberTools
-`antechamber -c bcc` / `-c abcg2`. The graph must carry the molecule's bonds
+The graph must carry the molecule's bonds
 and coordinates; the net charge is the `AM1` constructor argument `charge`.
 
 ```cpp
@@ -494,26 +580,77 @@ distribution functions, virial stress, Mulliken populations, and electron
 densities. Writing them out is a separate **Recorder** component (XYZ, cube,
 thermo). See [Chapter 13](../tutorial/ch13-observables.md).
 
+## Following an intrinsic reaction coordinate
+
+`Irc` starts at a saddle point and follows the steepest descent of all atoms
+in mass-weighted coordinates $q_i=\sqrt{m_i}\,x_i$ to both sides, with the
+constrained steps of Gonzalez and Schlegel (J. Chem. Phys. 90, 2154, 1989).
+The direction away from the saddle is the imaginary mode of a `Hessian`
+run. This example inverts ammonia through its planar saddle.
+
+```python
+import molpy
+import numpy as np
+import atomiverse as atv
+from atomiverse.path import Irc
+
+angle = 2 * np.pi / 3 * np.arange(3)
+columns = {
+    "x": np.concatenate([[0.0], 0.98 * np.cos(angle)]),
+    "y": np.concatenate([[0.0], 0.98 * np.sin(angle)]),
+    "z": np.zeros(4),
+    "mass": np.array([14.007, 1.008, 1.008, 1.008]),
+    "atomic_number": np.array([7, 1, 1, 1], dtype=np.uint32),
+}
+saddle = molpy.Frame()
+saddle.meta["units_style"] = "metal"
+saddle.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+for key, value in columns.items():
+    atoms.insert(key, value)
+saddle["atoms"] = atoms
+
+planar = atv.minimizer.Minimize(units="metal")
+planar.set_evaluator(atv.semiempirical.AM1())
+planar.set_optimizer(atv.minimizer.LBFGS())
+planar.run(saddle, 200)  # the symmetric start stays planar
+
+hessian = atv.vibration.Hessian()
+hessian.set_units("metal")
+hessian.set_evaluator(atv.semiempirical.AM1())
+modes = hessian.run(saddle)
+
+irc = Irc(step=0.05, f_tol=0.02)
+irc.set_evaluator(atv.semiempirical.AM1())
+irc.run(saddle, modes)
+print(irc.forward_converged, irc.backward_converged)
+print(irc.saddle_energy - irc.forward_final_energy)  # barrier, eV
+end = irc.forward_image(irc.forward_updates)
+```
+
+Pass 3N mass-weighted numbers instead of the Hessian result to choose the
+direction yourself. Reverse them to exchange the two branches. `run` raises
+`ValueError` if the energy rises along the direction, because the start is
+then no saddle for it. A branch ends when the largest atomic force falls
+below `f_tol`, or after `max_steps`. Check each convergence flag and read the
+residual with `forward_final_max_force` and `backward_final_max_force`.
+`forward_coordinates` holds the path length from the saddle at every image.
+
 ## Following a fixed-image string
 
 Use `StringMethod` to relax a fixed number of Cartesian images between
 two endpoints. Use the same cell, units and atom order at both ends.
 Match tags, species and force-field types when present. Unwrap periodic
-coordinates first. This example follows the dimensionless Müller–Brown
-surface between two wells. The Frame unit label serves only for exchange.
-The model uses x and y and sets the z force to zero.
-
-For CUDA, replace the import below with
-`from atomiverse.path import CudaStringMethod as StringMethod`. Both native
-surfaces use FP64 path arithmetic. Müller–Brown requires one particle.
-The double well accepts multiple particles. Python force callbacks require
-the CPU class. The product of image and particle counts must fit within
-715827882 entries on CUDA.
+coordinates first. Mount the forces with `set_evaluator`, as in the other
+drivers. A Python function also works: it writes the energy and all three
+force columns on the Frame it receives. This example follows the
+dimensionless Müller–Brown surface between two wells. The Frame unit label
+serves only for exchange.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse.path import StringMethod
+import atomiverse as atv
 
 
 def well(x, y):
@@ -526,23 +663,24 @@ def well(x, y):
     return frame
 
 
-path = StringMethod(n_images=21, step=0.002, max_iter=80, f_tol=0.2)
-path.use_muller_brown()
+def muller_brown(frame):
+    atoms = frame["atoms"]
+    dx = atoms["x"][0] - np.array([1.0, 0.0, -0.5, -1.0])
+    dy = atoms["y"][0] - np.array([0.0, 0.5, 1.5, 1.0])
+    a, b, c = np.array([[-1, -1, -6.5, 0.7], [0, 0, 11, 0.6], [-10, -10, -6.5, 0.7]])
+    v = np.array([-200, -100, -170, 15]) * np.exp(a * dx**2 + b * dx * dy + c * dy**2)
+    frame.meta["energy"] = float(v.sum())
+    atoms["fx"] = np.array([-v @ (2 * a * dx + b * dy)])
+    atoms["fy"] = np.array([-v @ (2 * c * dy + b * dx)])
+    atoms["fz"] = np.zeros(1)
+
+
+path = atv.path.StringMethod(n_images=21, step=0.002, max_iter=80, f_tol=0.2)
+path.set_evaluator(muller_brown)
 updates = path.run(well(-0.558, 1.442), well(0.623, 0.028))
 peak = max(range(path.n_images), key=path.energy)
 print(updates, path.converged, path.max_energy(), path.image(peak)["atoms"]["x"])
-```
-
-To see the difference between a search direction and the final physical
-force, reuse `well` above with a transverse displacement. The double well
-adds $(x^2-1)^2+(y^2+z^2)/2$ for each particle.
-
-```python
-path = StringMethod(n_images=5, step=0.125, max_iter=1, f_tol=1.0)
-path.use_double_well()
-path.run(well(-1.0, 1.0), well(1.0, 1.0))
-print(path.projected_force(2))       # [0, -1, 0] before the update
-print(path.image(2)["atoms"]["fy"])  # [-0.875] after redistribution
+print(path.projected_force(peak))
 ```
 
 Each update moves interior images along the perpendicular physical force,
@@ -551,13 +689,15 @@ neighbors when that distance is positive. It then redistributes the images
 at equal arc intervals along the resulting polyline. The endpoints stay
 fixed. The method stops after the first update whose input forces have
 maximum perpendicular norm below `f_tol`, or at `max_iter`. It reevaluates
-the final coordinates in either case. This example reaches the budget.
-Its peak is a sampled energy near the saddle. Locating a stationary point
-requires further refinement.
+the final coordinates in either case. `projected_force` returns the search
+direction of the last update, `image` the physical force. This example
+reaches the budget. Its peak is a sampled energy near the saddle. Locating a
+stationary point requires further refinement.
 
-For another potential, call [`set_force_fn`](../api/dynamics.md#fixed-image-strings)
-with a function that writes the energy and all three force columns on each
-Frame it receives.
+`CudaStringMethod` keeps the band and its forces on the device. It takes
+`BondHarmonic` and the device evaluators of a CUDA build that support graph
+capture. Python functions require the CPU class. The product of image and
+particle counts must fit within 715827882 entries on CUDA.
 
 ## Finding a barrier with climbing-image NEB
 
@@ -568,19 +708,19 @@ Build with `ATV_BUILD_PATH` and `ATV_BUILD_CLASS2` for this example.
 ```python
 import molpy
 import numpy as np
-from atomiverse import BondClass2, BondClass2Coeff
-from atomiverse.path import NEB
+
+import atomiverse as atv
 
 
-def endpoint(r):
+def endpoint(r, y=0.0):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     frame.box = molpy.Box.cube(20.0)
     atoms = molpy.Block()
     atoms.insert("tag", np.array([41, 7], dtype=np.int32))
-    atoms.insert("x", np.array([-r / 2, r / 2]))
-    atoms.insert("y", np.zeros(2))
-    atoms.insert("z", np.zeros(2))
+    atoms.insert("x", 10 + np.array([-r / 2, r / 2]))
+    atoms.insert("y", 10 + np.array([-y / 2, y / 2]))
+    atoms.insert("z", np.full(2, 10.0))
     atoms.insert("mass", np.ones(2))
     frame["atoms"] = atoms
     bonds = molpy.Block()
@@ -590,8 +730,10 @@ def endpoint(r):
     return frame
 
 
-band = NEB(endpoint(3), n_images=6, spring_k=2.0, ftol=1e-8)
-band.set_evaluator(BondClass2([BondClass2Coeff(1, 2.0, -2.0, 0.0, 1.0)]))
+band = atv.path.NEB(endpoint(3), n_images=6, spring_k=2.0, ftol=1e-8)
+bond = atv.potentials.bond
+potential = bond.Class2([bond.Class2Coeff(1, 2.0, -2.0, 0.0, 1.0)])
+band.set_evaluator(potential)
 band.run(endpoint(1), max_iter=250)
 if not band.converged:
     raise RuntimeError("The band needs more iterations")
@@ -599,7 +741,156 @@ saddle = band.images[band.climbing_image]
 print(saddle.meta["energy"] - band.images[0].meta["energy"])  # 1 eV
 ```
 
+To steer the starting path away from the straight line, use the same
+bond and supply three interior Frames in path order. The band now has
+five images. Inspect the first evaluation with a budget of one iteration.
+
+```python
+interior = [endpoint(1, 0.75), endpoint(1.875, 1), endpoint(2, 1.5)]
+curved = atv.path.NEB(endpoint(2.875), interior_images=interior, spring_k=2.0, climbing=False)
+curved.set_evaluator(potential)
+curved.run(endpoint(1), max_iter=1)
+print(curved.images[2].meta["energy"])  # -0.031005859375 eV
+print(curved.images[2]["atoms"]["fx"])  # projected forces in eV/Å
+```
+
+The constructor copies the final and interior Frames. Each run starts
+from those coordinates and the supplied initial Frame. Use finite Cartesian
+positions in Å for `metal` units and a spring constant in eV/Å². Choose the
+periodic copies yourself and keep adjacent images distinct. Match tags,
+types, species, bond topology, cell and units throughout. Atom rows can
+change order because the band follows tags.
+
 The endpoints stay fixed. Each image contains the physical energy and
 **projected** forces at the last evaluated positions. Inspect `converged`
 even when `run` returns the full budget. With `climbing=False` the band
 can converge with the saddle between images, underestimating the barrier.
+
+### Using a callable or a pair potential
+
+A band can also start from tagged Frames without bonds. In the first
+example a function evaluates the double well $V=(x^2-1)^2$ on the
+$x$ axis. It writes the physical energy and all three force components
+to a private Frame on every call. The second example uses a periodic
+Lennard-Jones pair potential. Two anchors remain fixed as the mobile
+atom passes between them. The energy at the saddle includes the
+interaction between the anchors.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+
+def sites(xyz, fixed=None):
+    f = molpy.Frame()
+    f.meta["units_style"] = "metal"
+    f.box = molpy.Box.cube(8.0)
+    atoms = molpy.Block()
+    n = len(xyz)
+    atoms.insert("tag", np.arange(1, n + 1, dtype=np.int32))
+    atoms.insert("type_id", np.zeros(n, dtype=np.uint32))
+    atoms.insert("mass", np.ones(n))
+    for key, values in zip("xyz", np.asarray(xyz, float).T, strict=True):
+        atoms.insert(key, values.copy())
+    if fixed is not None:
+        atoms.insert("fixed", np.array(fixed, np.int32))
+    f["atoms"] = atoms
+    return f
+
+
+def well(frame):
+    atoms = frame["atoms"]
+    x = np.asarray(atoms["x"])
+    frame.meta["energy"] = float(np.sum((x**2 - 1) ** 2))
+    atoms["fx"] = 4 * x * (1 - x**2)
+    atoms["fy"] = np.zeros_like(x)
+    atoms["fz"] = np.zeros_like(x)
+
+
+def barrier(band, start):
+    band.run(start, max_iter=10)
+    if not band.converged:
+        raise RuntimeError("Band did not converge")
+    return band.images[band.climbing_image].meta["energy"] - band.images[0].meta["energy"]
+
+
+band = atv.path.NEB(sites([[1, 0, 0]]), 5, spring_k=2.0, climb_after=0)
+band.set_evaluator(well)
+print(barrier(band, sites([[-1, 0, 0]])))  # 1 eV
+
+a = np.sqrt(2 ** (1 / 3) - 1)
+start, end = [sites([[0.25, 3, 4], [0.25, 5, 4], [0.25 + t, 4, 4]], [1, 1, 0]) for t in (-a, a)]
+band = atv.path.NEB(end, 5, spring_k=2.0, climb_after=0)
+band.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
+band.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+print(barrier(band, start))  # 2 eV
+```
+
+Each mobile–anchor distance changes from $2^{1/6}$ Å to 1 Å.
+The energy shift cancels in the difference. Choose continuous endpoint
+coordinates for interpolation, even across a periodic boundary.
+If you add a callable to the pair example, it sees the same working
+positions as the pair term. When the neighbor list rebuilds, the callback
+sees the first image’s mobile atom at `8.25 - a` Å, while `band.images[0]`
+keeps `0.25 - a` Å. The callback inherits any `ix`, `iy`, `iz` flags from
+the initial Frame. Use a periodic function of position here because
+those flags do not record the wrap.
+
+## Locking a substrate
+
+For a fixed-cell path on one rank, put an int32 `fixed` column on
+both endpoints and every supplied interior image. Use 1 for an anchor and
+0 for a mobile atom. Keep at least one mobile atom. Omit the column everywhere to move
+all atoms. The mask locks all three coordinates together. Supply finite,
+bit-identical anchor positions, including the sign of zero. For a neighbor
+list, choose anchors that stay unchanged under periodic wrapping.
+
+In this example the first atom stays at 4 Å as the second crosses a
+quartic barrier. The string samples the saddle at its middle image.
+The six-image climbing band starts with the saddle between images.
+Build with `ATV_BUILD_PATH` and `ATV_BUILD_CLASS2`.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+start = molpy.Frame()
+start.meta["units_style"] = "metal"
+start.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([41, 7], dtype=np.int32))
+atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
+atoms.insert("x", np.array([4.0, 5.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("mass", np.ones(2))
+start["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 1)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+start["bonds"] = bonds
+end = start.copy()
+end["atoms"]["x"] = np.array([4.0, 7.0])
+bond = atv.potentials.bond
+term = bond.Class2([bond.Class2Coeff(1, 2.0, -2.0, 0.0, 1.0)])
+
+string = atv.path.StringMethod(9, f_tol=1e-10)
+string.set_evaluator(term)
+string.run(start, end)
+band = atv.path.NEB(end, 6, spring_k=2.0, ftol=1e-10)
+band.set_evaluator(term)
+band.run(start, 250)
+assert string.converged and band.converged
+print(string.max_energy() - string.energy(0))  # 1 eV
+print(band.images[band.climbing_image].meta["energy"] - band.images[0].meta["energy"])
+```
+
+The string requires matching row order and tags. NEB matches the mask
+and positions by tag and returns images in start order. Both methods
+use all atoms for energy and only mobile coordinates for path geometry.
+For the string, `f_tol` bounds each image's full perpendicular force
+norm. Inspect `image(i)` for physical reactions and `projected_force(i)`
+for the last search force. For NEB, `ftol` bounds the largest individual
+mobile atom's projected force norm. Its images report zero force on anchors.

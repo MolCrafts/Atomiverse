@@ -6,17 +6,14 @@
 
 #include <stdexcept>
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV::cuda::md
+{
 
-void Brownian::launch(const LaunchContext& ctx) {
+void Brownian::launch(const LaunchContext& ctx)
+{
     if (!ctx.at(ATV::md::Phase::initial_integrate))
         return;
-    throw std::runtime_error(
-        "cuda::md::Brownian: kernel brownian_integrate does not exist");
+    throw std::runtime_error("cuda::md::Brownian: kernel brownian_integrate does not exist");
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

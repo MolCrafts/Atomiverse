@@ -20,9 +20,11 @@
 #endif
 #include "atomiverse/cpu/task/task_spec.h"
 
-namespace ATV::cpu::task {
+namespace ATV::cpu::task
+{
 
-class TaskMaterializer {
+class TaskMaterializer
+{
   public:
     /// @throws std::runtime_error if the task kind's domain (MD, MINIMIZER,
     ///         SEMIEMPIRICAL) was compiled out.

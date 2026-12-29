@@ -1,9 +1,0 @@
-[
-  {"id":"water","geom":"water","basis":"sto-3g","cart":true,"charge":0,"spin":0},
-  {"id":"polarized","geom":"water","basis":"6-31g*","cart":true,"charge":0,"spin":0},
-  {"id":"spherical","geom":"water","basis":"def2-svp","cart":false,"charge":0,"spin":0},
-  {"id":"oh","geom":"oh","basis":"sto-3g","cart":true,"charge":0,"spin":1},
-  {"id":"cation","geom":"water","basis":"sto-3g","cart":true,"charge":1,"spin":1},
-  {"id":"asymmetric","geom":"O 0 0 0; H 0 0.76 -0.58; H 0 -0.83 -0.55","basis":"6-31g*","cart":true,"charge":0,"spin":0},
-  {"id":"permuted","geom":"H 0 -0.83 -0.55; O 0 0 0; H 0 0.76 -0.58","basis":"6-31g*","cart":true,"charge":0,"spin":0}
-]

@@ -1,8 +1,7 @@
 /// @file tests/cpu/minimize/test_anisotropic_cell_relax.cpp
 /// @brief Unit tests of `cpu::minimizer::AnisotropicCellRelax`
 ///        (cpu/minimize/anisotropic_cell_relax.h): axis mask, stress
-///        convention, step clamp, guards and published metrics. GPW-driven
-///        e2e lives in regressions/gpw/variable-cell/.
+///        convention, step clamp, guards and published metrics.
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -22,9 +21,11 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-cpu::Frame one_atom_box(double L) {
+cpu::Frame one_atom_box(double L)
+{
     cpu::Frame f(1);
     f.span(kAtom_x)[0] = f.span(kAtom_y)[0] = f.span(kAtom_z)[0] = 0.25 * L;
     f.span(kAtom_mass)[0] = 1.0;
@@ -36,12 +37,14 @@ cpu::Frame one_atom_box(double L) {
 
 } // namespace
 
-TEST(AnisotropicCellRelax, NameReturnsAnisotropicCellRelax) {
+TEST(AnisotropicCellRelax, NameReturnsAnisotropicCellRelax)
+{
     cpu::minimizer::AnisotropicCellRelax a(0.0, 0.05);
     EXPECT_EQ(a.name(), "anisotropic_cell_relax");
 }
 
-TEST(AnisotropicCellRelax, LaunchScalesOnlyUnmaskedAxisByIntensiveStress) {
+TEST(AnisotropicCellRelax, LaunchScalesOnlyUnmaskedAxisByIntensiveStress)
+{
     // relax_x only: the scale step is exactly 1 + alpha0*sxx/bulk_mod;
     // frozen y/z stay
     // bit-identical even though syy/szz are nonzero.
@@ -49,17 +52,14 @@ TEST(AnisotropicCellRelax, LaunchScalesOnlyUnmaskedAxisByIntensiveStress) {
     auto frame = one_atom_box(L0);
 
     cpu::Context context;
-    cpu::minimizer::AnisotropicCellRelax cell(0.0, /*alpha*/ 0.5);
-    cell.bulk_mod = 1.0;
-    cell.max_scale = 0.05;
-    cell.relax_y = false;
-    cell.relax_z = false;
+    cpu::minimizer::AnisotropicCellRelax cell(0.0);
+    cell.set_cell_step(0.5, 0.05, 1.0);
+    cell.set_relaxed_axes(true, false, false);
     frame.meta.get(kStress)[0] = 0.02 * frame.box.volume();
     frame.meta.get(kStress)[1] = 0.04 * frame.box.volume();
     frame.meta.get(kStress)[2] = -0.04 * frame.box.volume();
     cell.build({context, frame});
-    cell.launch(
-        {context, frame, slot_of(minimizer::Phase::search_direction), 0});
+    cell.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
     cell.launch({context, frame, slot_of(minimizer::Phase::line_search), 0});
 
     const double expected = L0 * (1.0 + 0.5 * 0.02 / 1.0); // 10.1, unclamped
@@ -70,67 +70,61 @@ TEST(AnisotropicCellRelax, LaunchScalesOnlyUnmaskedAxisByIntensiveStress) {
     EXPECT_NEAR(cell.pressure_residual(), 0.02, 1e-15);
 }
 
-TEST(AnisotropicCellRelax, LaunchClampsScaleStepToMaxScale) {
+TEST(AnisotropicCellRelax, LaunchClampsScaleStepToMaxScale)
+{
     const double L0 = 10.0;
     auto frame = one_atom_box(L0);
 
     cpu::Context context;
-    cpu::minimizer::AnisotropicCellRelax cell(0.0, /*alpha*/ 1.0);
-    cell.bulk_mod = 1.0;
-    cell.max_scale = 0.03;
-    cell.relax_y = false;
-    cell.relax_z = false;
+    cpu::minimizer::AnisotropicCellRelax cell(0.0);
+    cell.set_cell_step(1.0, 0.03, 1.0);
+    cell.set_relaxed_axes(true, false, false);
     frame.meta.get(kStress)[0] = -5.0 * frame.box.volume();
     cell.build({context, frame});
-    cell.launch(
-        {context, frame, slot_of(minimizer::Phase::search_direction), 0});
+    cell.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
     cell.launch({context, frame, slot_of(minimizer::Phase::line_search), 0});
 
     EXPECT_NEAR(frame.box.length(0), L0 * (1.0 - 0.03), 1e-12 * L0);
 }
 
-TEST(AnisotropicCellRelax, BuildRejectsAllAxesMasked) {
-    auto frame = one_atom_box(10.0);
-    cpu::Context context;
-    cpu::minimizer::AnisotropicCellRelax cell(0.0, 0.05);
-    cell.relax_x = cell.relax_y = cell.relax_z = false;
-    EXPECT_THROW(cell.build({context, frame}), std::invalid_argument);
+TEST(AnisotropicCellRelax, SetRelaxedAxesRejectsFrozenCell)
+{
+    cpu::minimizer::AnisotropicCellRelax cell;
+    EXPECT_THROW(cell.set_relaxed_axes(false, false, false), std::invalid_argument);
 }
 
-TEST(AnisotropicCellRelax,
-     LaunchRejectsNonfinitePressureOrParameterBeforeGeometryChange) {
-    for (bool bad_pressure : {false, true}) {
-        for (double bad : {std::numeric_limits<double>::quiet_NaN(),
-                           std::numeric_limits<double>::infinity()}) {
-            auto frame = one_atom_box(10);
-            cpu::Context context;
-            ConvergenceMetrics metrics;
-            metrics.max_displacement = 123;
-            context.loop.metrics = &metrics;
-            cpu::minimizer::AnisotropicCellRelax cell;
-            cell.build({context, frame});
-            cell.launch({context, frame,
-                         slot_of(minimizer::Phase::search_direction), 0});
-            if (bad_pressure)
-                frame.meta.get(kStress)[0] = bad;
-            else
-                cell.alpha0 = bad;
-            for (auto phase : {minimizer::Phase::search_direction,
-                               minimizer::Phase::line_search,
-                               minimizer::Phase::convergence_check}) {
-                EXPECT_THROW(cell.launch({context, frame, slot_of(phase), 0}),
-                             std::runtime_error);
-                EXPECT_EQ(frame.span(kAtom_x)[0], 2.5);
-                EXPECT_EQ(frame.box.volume(), 1000);
-                EXPECT_EQ(metrics.max_displacement, 123);
-                EXPECT_EQ(cell.pressure(), 0);
-            }
+TEST(AnisotropicCellRelax, SetCellStepRejectsValuesOutOfRange)
+{
+    atv_test::minimize::expect_cell_step_rejects_bad_values<cpu::minimizer::AnisotropicCellRelax>();
+}
+
+TEST(AnisotropicCellRelax, LaunchRejectsNonfinitePressureBeforeGeometryChange)
+{
+    for (double bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+    {
+        auto frame = one_atom_box(10);
+        cpu::Context context;
+        ConvergenceMetrics metrics;
+        metrics.max_displacement = 123;
+        context.loop.metrics = &metrics;
+        cpu::minimizer::AnisotropicCellRelax cell;
+        cell.build({context, frame});
+        cell.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
+        frame.meta.get(kStress)[0] = bad;
+        for (auto phase :
+             {minimizer::Phase::search_direction, minimizer::Phase::line_search, minimizer::Phase::convergence_check})
+        {
+            EXPECT_THROW(cell.launch({context, frame, slot_of(phase), 0}), std::runtime_error);
+            EXPECT_EQ(frame.span(kAtom_x)[0], 2.5);
+            EXPECT_EQ(frame.box.volume(), 1000);
+            EXPECT_EQ(metrics.max_displacement, 123);
+            EXPECT_EQ(cell.pressure(), 0);
         }
     }
 }
 
-TEST(AnisotropicCellRelax,
-     LaunchPublishesPhysicalMetricsAndInvalidatesNeighbors) {
+TEST(AnisotropicCellRelax, LaunchPublishesPhysicalMetricsAndInvalidatesNeighbors)
+{
     auto frame = one_atom_box(10);
     frame.span(kAtom_x)[0] = 2;
     frame.span(kAtom_y)[0] = 3;
@@ -145,13 +139,11 @@ TEST(AnisotropicCellRelax,
     ConvergenceMetrics metrics;
     context.loop.metrics = &metrics;
     cpu::minimizer::AnisotropicCellRelax cell;
-    cell.relax_z = false;
+    cell.set_relaxed_axes(true, true, false);
     cell.build({context, frame});
-    cell.launch(
-        {context, frame, slot_of(minimizer::Phase::search_direction), 0});
+    cell.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
     cell.launch({context, frame, slot_of(minimizer::Phase::line_search), 0});
-    cell.launch(
-        {context, frame, slot_of(minimizer::Phase::convergence_check), 0});
+    cell.launch({context, frame, slot_of(minimizer::Phase::convergence_check), 0});
     EXPECT_NEAR(frame.span(kAtom_x)[0], 2.1, 1e-14);
     EXPECT_NEAR(frame.span(kAtom_y)[0], 2.85, 1e-14);
     EXPECT_EQ(frame.span(kAtom_z)[0], 4);
@@ -166,7 +158,8 @@ TEST(AnisotropicCellRelax,
     EXPECT_TRUE(metrics.has_displacement);
 }
 
-TEST(AnisotropicCellRelax, LaunchRejectsTriclinicCellBeforeAffineUpdate) {
+TEST(AnisotropicCellRelax, LaunchRejectsTriclinicCellBeforeAffineUpdate)
+{
     auto frame = one_atom_box(10);
     Mat3 cell = Mat3::diagonal(10, 10, 10);
     cell(0, 1) = 1;
@@ -174,29 +167,28 @@ TEST(AnisotropicCellRelax, LaunchRejectsTriclinicCellBeforeAffineUpdate) {
     cpu::Context context;
     cpu::minimizer::AnisotropicCellRelax optimizer;
     optimizer.build({context, frame});
-    EXPECT_THROW(optimizer.launch({context, frame,
-                                   slot_of(minimizer::Phase::line_search), 0}),
-                 std::runtime_error);
+    EXPECT_THROW(optimizer.launch({context, frame, slot_of(minimizer::Phase::line_search), 0}), std::runtime_error);
     EXPECT_EQ(frame.span(kAtom_x)[0], 2.5);
     EXPECT_EQ(frame.box.volume(), 1000);
 }
 
-TEST(AnisotropicCellRelax, BuildRejectsFixedCartesianAtoms) {
-    atv_test::minimize::expect_cell_rejects_fixed<
-        cpu::minimizer::AnisotropicCellRelax>();
+TEST(AnisotropicCellRelax, BuildRejectsFixedCartesianAtoms)
+{
+    atv_test::minimize::expect_cell_rejects_fixed<cpu::minimizer::AnisotropicCellRelax>();
 }
 
-TEST(AnisotropicCellRelax, LaunchRejectsNonfiniteForcesBeforeUpdate) {
+TEST(AnisotropicCellRelax, LaunchRejectsNonfiniteForcesBeforeUpdate)
+{
     cpu::minimizer::AnisotropicCellRelax cell;
     atv_test::minimize::expect_nonfinite_force_rejected(cell);
 }
 
-TEST(AnisotropicCellRelax, LaunchRejectsNonfiniteCellStateBeforeRemapping) {
-    atv_test::minimize::expect_invalid_cell_state_rejected<
-        cpu::minimizer::AnisotropicCellRelax>();
+TEST(AnisotropicCellRelax, LaunchRejectsNonfiniteCellStateBeforeRemapping)
+{
+    atv_test::minimize::expect_invalid_cell_state_rejected<cpu::minimizer::AnisotropicCellRelax>();
 }
 
-TEST(AnisotropicCellRelax, LaunchMeasuresEnergyChangeFromSecondSample) {
-    atv_test::minimize::expect_cell_energy_change<
-        cpu::minimizer::AnisotropicCellRelax>();
+TEST(AnisotropicCellRelax, LaunchMeasuresEnergyChangeFromSecondSample)
+{
+    atv_test::minimize::expect_cell_energy_change<cpu::minimizer::AnisotropicCellRelax>();
 }

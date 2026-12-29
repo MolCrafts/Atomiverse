@@ -2,20 +2,17 @@
 /// @brief Static DFTB 3ob-3-1 SK tables for organic H/C/N/O (SCC-DFTB2 path).
 ///
 /// **GENERATED** — do not edit by hand.
-/// Regenerate: python3 tools/gen_dftb_3ob_tables.py --out include/atomiverse/cpu/semiempirical/basis_data/dftb_3ob_tables.h
 ///
 /// Transcribed offline from DFTB.org 3ob-3-1 `.skf` files (CC-BY-SA 4.0;
 /// Gaus, Goez, Elstner, J. Chem. Theory Comput. 2013, 9, 338–354;
 /// DOI 10.1021/ct300849w). In-tree data only — nothing is parsed at
 /// build, test, or run time.
 ///
-/// Units inside this header: length [Bohr], energy [Ha] as in the original
-/// SKF; DFTB2 converts to eV/Å on the public surface. Grid convention
-/// matches DFTB+ (nGrid = fileN − 1 points at r = i * gridDist).
+/// Units inside this header: length [Bohr], energy [Ha] as in the original SKF;
+/// DFTB2 converts to eV/Å on the public surface. Grid: nGrid = fileN − 1 points
+/// at r = i * gridDist.
 ///
-/// Deferred layout: 3ob stays point-major (`Dftb3obSkPoint`); mio stays
-/// channel-major. Unifying the two is postponed to spec 1 (runtime SKF
-/// reader). Do not "fix" the layouts in passing.
+/// 3ob is point-major (`Dftb3obSkPoint`), unlike mio, which is channel-major.
 #pragma once
 
 #include <cstddef>
@@ -61,9 +58,6 @@ inline constexpr Dftb3obElement kDftb3obElements[] = {
     {7, "N", 4, 5.0, -6.6000000000000003e-01, -2.6072798000000003e-01, 4.3090000000000001e-01, 9.9800000000000004e+00},
     {8, "O", 4, 6.0, -8.7883246000000004e-01, -3.3213166999999999e-01, 4.9540000000000001e-01, 8.9800000000000004e+00},
 };
-inline constexpr std::size_t kDftb3obNElements =
-    sizeof(kDftb3obElements) / sizeof(kDftb3obElements[0]);
-
 inline constexpr Dftb3obSkPoint kDftb3obSk_HH[] = {
     {-5.8561907684890002e-01, 0.0000000000000000e+00, 0.0000000000000000e+00, 0.0000000000000000e+00, 9.9989865435820002e-01, 0.0000000000000000e+00, 0.0000000000000000e+00, 0.0000000000000000e+00},
     {-5.8506951603970003e-01, 0.0000000000000000e+00, 0.0000000000000000e+00, 0.0000000000000000e+00, 9.9959475000849995e-01, 0.0000000000000000e+00, 0.0000000000000000e+00, 0.0000000000000000e+00},
@@ -9970,9 +9964,6 @@ inline constexpr Dftb3obPair kDftb3obPairs[] = {
     {7, 8, 2.0000000000000000e-02, 549, kDftb3obSk_NO, 3.8999999999999999e+00, 5.8207648476292686e+00, 1.0691756318204931e+01, 3.5690258915459183e-02, 40, kDftb3obRep_NO},
     {8, 7, 2.0000000000000000e-02, 549, kDftb3obSk_ON, 3.8999999999999999e+00, 5.8207648476292686e+00, 1.0691756318204931e+01, 3.5690258915459183e-02, 40, kDftb3obRep_ON},
 };
-inline constexpr std::size_t kDftb3obNPairs =
-    sizeof(kDftb3obPairs) / sizeof(kDftb3obPairs[0]);
-
 } // namespace basis_data
 } // namespace semiempirical
 } // namespace cpu

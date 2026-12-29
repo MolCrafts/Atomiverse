@@ -2,10 +2,8 @@
 /// @brief CUDA backend precision contract: one type per physical role.
 ///
 /// `ATV_CUDA_PREC_MODE` (double | mixed | single) selects the mode at configure
-/// time; there is no other precision knob. Classical MD follows OpenMM's mixed
-/// strategy (reference: openmm `platforms/common/src/kernels/verlet.cc`,
-/// commit 3a2326d0dd091229eaa4c0d7b5ad1001d5fe376e); bit identity with OpenMM is
-/// not a goal.
+/// time; there is no other precision knob. Mixed keeps forces in float and
+/// coordinates, accumulation and integration in higher precision.
 ///
 /// | role | type | double | mixed | single |
 /// |------|------|--------|-------|--------|
@@ -28,13 +26,18 @@
 
 #include <type_traits>
 
-namespace ATV {
-namespace cuda {
+namespace ATV::cuda
+{
 
 /// @brief Configured CUDA precision mode.
-enum class PrecisionMode { Double, Mixed, Single };
+enum class PrecisionMode
+{
+    Double,
+    Mixed,
+    Single
+};
 
-#if defined(ATV_CUDA_PRECISION_MIXED)
+#ifdef ATV_CUDA_PRECISION_MIXED
 inline constexpr PrecisionMode kPrecisionMode = PrecisionMode::Mixed;
 #elif defined(ATV_CUDA_PRECISION_SINGLE)
 inline constexpr PrecisionMode kPrecisionMode = PrecisionMode::Single;
@@ -43,34 +46,31 @@ inline constexpr PrecisionMode kPrecisionMode = PrecisionMode::Double;
 #endif
 
 /// Force math, splines, grids, FFT, charges and force-path coordinates.
-using force_t =
-    std::conditional_t<kPrecisionMode == PrecisionMode::Double, double, float>;
+using force_t = std::conditional_t<kPrecisionMode == PrecisionMode::Double, double, float>;
 /// Stored coordinate primary value (and correction, when present).
 using pos_t = force_t;
 /// Integration state: reconstructed coordinates, velocities, masses, dt,
 /// thermostat and barostat variables.
-using mixed_t =
-    std::conditional_t<kPrecisionMode == PrecisionMode::Single, float, double>;
+using mixed_t = std::conditional_t<kPrecisionMode == PrecisionMode::Single, float, double>;
 /// Cell matrix and its derived geometry (volume, inverse, lengths).
 using geom_t = double;
 /// Energy, virial, kinetic energy and every global reduction.
 using acc_t = double;
 /// @brief Independent coarse and fractional tick sums (see kResidualScale).
-struct alignas(16) ForceWords {
+struct alignas(16) ForceWords
+{
     long long coarse;
     long long residual;
     bool operator==(const ForceWords&) const = default;
 };
 
 /// Classical force storage. Only FP64 force math needs the residual.
-using fixed_t = std::conditional_t<kPrecisionMode == PrecisionMode::Double,
-                                   ForceWords, long long>;
+using fixed_t = std::conditional_t<kPrecisionMode == PrecisionMode::Double, ForceWords, long long>;
 
 /// True when stored coordinates carry a separate correction column.
 inline constexpr bool kPositionCorrection = !std::is_same_v<pos_t, mixed_t>;
 
-static_assert(sizeof(force_t) <= sizeof(mixed_t),
-              "integration state must not be narrower than force math");
+static_assert(sizeof(force_t) <= sizeof(mixed_t), "integration state must not be narrower than force math");
 static_assert(sizeof(long long) == 8 && sizeof(ForceWords) == 16);
 static_assert(std::is_trivially_copyable_v<ForceWords>);
 
@@ -83,5 +83,4 @@ using work_t = double;
 using prec_t = double;
 /// @}
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

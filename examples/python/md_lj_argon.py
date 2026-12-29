@@ -37,10 +37,9 @@ from __future__ import annotations
 
 import sys
 
+import atomiverse as atv
 import molpy
 import numpy as np
-
-import atomiverse as av
 from atomiverse import units
 
 # ── Lennard-Jones argon, the parameters of examples/cpp/08_md_lj.cpp ──
@@ -81,7 +80,7 @@ _KB_EV_PER_K: float = units.from_style("metal").boltzmann_constant
 _MIN_DISPLACEMENT: float = 0.01  # [Å]
 
 
-def build_argon_frame() -> "molpy.Frame":
+def build_argon_frame() -> molpy.Frame:
     """Simple-cubic argon lattice as a ``molpy.Frame``.
 
     @return A 64-atom frame with x/y/z [Å], ``mass`` [amu] and
@@ -105,7 +104,7 @@ def build_argon_frame() -> "molpy.Frame":
     return frame
 
 
-def positions(frame: "molpy.Frame") -> "np.ndarray":
+def positions(frame: molpy.Frame) -> np.ndarray:
     """Read the x/y/z columns of *frame* as an (N, 3) array [Å].
 
     @param frame: Any molpy.Frame carrying an ``atoms`` block.
@@ -126,12 +125,12 @@ def main() -> int:
     print(f"=== NVT Lennard-Jones argon: {n_atoms} atoms, {_N_STEPS} × {_DT} ps ===")
 
     # Categorical setters, same vocabulary as cpu::md::MD in C++.
-    sim = av.MD(units="metal")
-    sim.set_integrator(av.VelocityVerlet(_DT))
-    sim.set_observer(av.InitVelocity(_TEMPERATURE, _SEED))
-    sim.set_thermostat(av.Langevin(_TEMPERATURE, _TEMPERATURE, _DAMP, _DT, _SEED))
-    sim.set_neighbor(av.NeighborList(_CUTOFF, _SKIN))
-    sim.set_evaluator(av.PairLJCut(_EPS, _SIGMA, _CUTOFF))
+    sim = atv.md.MD(units="metal")
+    sim.set_integrator(atv.md.integrator.VelocityVerlet(_DT))
+    sim.set_observer(atv.md.InitVelocity(_TEMPERATURE, _SEED))
+    sim.set_thermostat(atv.md.thermostat.Langevin(_TEMPERATURE, _TEMPERATURE, _DAMP, _DT, _SEED))
+    sim.set_neighbor(atv.neighbor.NeighborList(_CUTOFF, _SKIN))
+    sim.set_evaluator(atv.potentials.pair.LJCut(_EPS, _SIGMA, _CUTOFF))
     sim.set_thermo(_THERMO_EVERY)
 
     sim.run(frame, _N_STEPS)
@@ -161,10 +160,7 @@ def main() -> int:
     if not kinetic > 0.0:
         failures.append(f"kinetic energy is not positive: {kinetic!r} eV")
     if not displacement > _MIN_DISPLACEMENT:
-        failures.append(
-            f"atoms did not move: max displacement {displacement!r} Å "
-            f"<= {_MIN_DISPLACEMENT} Å"
-        )
+        failures.append(f"atoms did not move: max displacement {displacement!r} Å <= {_MIN_DISPLACEMENT} Å")
 
     for failure in failures:
         print(f"FAIL: {failure}", file=sys.stderr)

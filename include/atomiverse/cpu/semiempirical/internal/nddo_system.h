@@ -12,30 +12,29 @@
 #include "atomiverse/semiempirical/am1_parameters.h"
 #include "atomiverse/semiempirical/nddo_parameters.h"
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV::cpu::semiempirical
+{
 
-struct NDDOAtom {
+struct NDDOAtom
+{
     int atomic_number = 0;
-    int first_ao = 0; ///< 0-based analogue of NDDO reference nfirst(i)-1.
-    int last_ao = -1; ///< 0-based analogue of NDDO reference nlast(i)-1.
+    int first_ao = 0; ///< 0-based first orbital of the atom
+    int last_ao = -1; ///< 0-based last orbital of the atom
     int n_orbitals = 0;
-    double core_charge =
-        0.0; ///< NDDO reference `tore`: valence electron/core charge.
+    double core_charge = 0.0; ///< valence electron/core charge.
     /// Non-owning pointer into the static method parameter table.
     const ATV::semiempirical::AM1Parameter* params = nullptr;
 };
 
-struct NDDOSystem {
+struct NDDOSystem
+{
     std::vector<NDDOAtom> atoms;
     int n_orbitals = 0;
     int n_electrons = 0;
     int n_alpha = 0;
     int n_beta = 0;
     int charge = 0;
-    ATV::semiempirical::SemiEmpiricalMethod method =
-        ATV::semiempirical::SemiEmpiricalMethod::AM1;
+    ATV::semiempirical::SemiEmpiricalMethod method = ATV::semiempirical::SemiEmpiricalMethod::AM1;
 
     /// @brief Empty system (fields filled by the caller).
     NDDOSystem() = default;
@@ -50,38 +49,29 @@ struct NDDOSystem {
     /// @param charge        Molecular charge.
     /// @param multiplicity  Spin multiplicity M = 2S + 1 (>= 1).
     /// @param method        NDDO parameter table.
-    /// @param sqm Use SQM conventions for AM1 on H, C, N and O.
+    /// @param sto6g Use STO-6G conventions for AM1 on H, C, N and O.
     NDDOSystem(const cpu::Frame& frame, int charge, int multiplicity,
-               ATV::semiempirical::SemiEmpiricalMethod method =
-                   ATV::semiempirical::SemiEmpiricalMethod::AM1,
-               bool sqm = false);
+               ATV::semiempirical::SemiEmpiricalMethod method = ATV::semiempirical::SemiEmpiricalMethod::AM1,
+               bool sto6g = false);
 };
-
-/// @brief Number of AM1 valence orbitals for atomic number `z`.
-int am1_orbital_count(int z) noexcept;
-
-/// @brief NDDO reference AM1 valence/core charge (`tore`) for atomic number `z`.
-double am1_core_charge(int z) noexcept;
 
 /// @brief Packed lower-triangle index for 0-based AO indices.
 /// Inline: every Fock, density and force contraction indexes through it.
-inline std::size_t packed_index(int i, int j) noexcept {
-    const std::size_t hi = static_cast<std::size_t>(i < j ? j : i);
-    const std::size_t lo = static_cast<std::size_t>(i < j ? i : j);
+inline std::size_t packed_index(int i, int j) noexcept
+{
+    const auto hi = static_cast<std::size_t>(i < j ? j : i);
+    const auto lo = static_cast<std::size_t>(i < j ? i : j);
     return hi * (hi + 1) / 2 + lo;
 }
 
-/// @brief Net Mulliken charges from the NDDO reference `chrge` diagonal sum.
+/// @brief Net Mulliken charges from the diagonal of the density.
 /// @param system Atom and orbital ranges.
 /// @param packed_density Total lower-triangle density [e].
 /// @param charges Output charge per atom [e].
-void atomic_charges_from_packed_density(
-    const NDDOSystem& system, const std::vector<double>& packed_density,
-    std::span<double> charges);
+void atomic_charges_from_packed_density(const NDDOSystem& system, const std::vector<double>& packed_density,
+                                        std::span<double> charges);
 
-/// @brief NDDO reference initial diagonal density guess (`pdiag`) for AM1 RHF setup.
+/// @brief Initial diagonal density guess for AM1 RHF.
 std::vector<double> initial_diagonal_density_guess(const NDDOSystem& system);
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

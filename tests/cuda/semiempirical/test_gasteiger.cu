@@ -8,7 +8,8 @@
 
 using namespace ATV;
 
-TEST(GasteigerCharges, LaunchTransfersChargeToFluorine) {
+TEST(GasteigerCharges, LaunchTransfersChargeToFluorine)
+{
     cpu::Frame frame(2);
     auto types = frame.span(kAtom_type);
     types[0] = cpu::semiempirical::GasteigerCharges::type_id("h");
@@ -28,10 +29,12 @@ TEST(GasteigerCharges, LaunchTransfersChargeToFluorine) {
     EXPECT_EQ(q[0], -q[1]);
 }
 
-TEST(GasteigerCharges, LaunchMatchesCpuOnFullAndPartialBlocks) {
+TEST(GasteigerCharges, LaunchMatchesCpuOnFullAndPartialBlocks)
+{
     using cpu::semiempirical::GasteigerCharges;
     // A terminal fluorine breaks symmetry on 2048 and 2051 atom chains.
-    for (int carbons : {682, 683}) {
+    for (int carbons : {682, 683})
+    {
         const int n = 3 * carbons + 2;
         SCOPED_TRACE(n);
         cpu::Frame frame(n);
@@ -41,11 +44,10 @@ TEST(GasteigerCharges, LaunchMatchesCpuOnFullAndPartialBlocks) {
         frame.rebuild_tag_index(0, n);
         auto types = frame.span(kAtom_type);
         for (int i = 0; i < n; ++i)
-            types[i] = GasteigerCharges::type_id(i < carbons  ? "c3"
-                                                 : i == n - 1 ? "f"
-                                                              : "h");
+            types[i] = GasteigerCharges::type_id(i < carbons ? "c3" : i == n - 1 ? "f" : "h");
         int hydrogen = carbons + 1;
-        for (int carbon = 1; carbon <= carbons; ++carbon) {
+        for (int carbon = 1; carbon <= carbons; ++carbon)
+        {
             if (carbon > 1)
                 frame.add_bond(carbon - 1, carbon, 0);
             frame.add_bond(carbon, hydrogen++, 0);
@@ -67,12 +69,11 @@ TEST(GasteigerCharges, LaunchMatchesCpuOnFullAndPartialBlocks) {
         const auto actual = frame.span(kAtom_charge);
         ASSERT_LT(expected[n - 1], 0);
         for (int i = 0; i < n; ++i)
-            EXPECT_NEAR(actual[i], expected[i], 1e-9 * std::abs(expected[i]))
-                << i;
+            EXPECT_NEAR(actual[i], expected[i], 1e-9 * std::abs(expected[i])) << i;
     }
 }
 
-TEST(GasteigerCharges, LaunchResolvesReorderedAtomsAfterBondChange) {
-    atv_test::check_gasteiger_reorder<
-        ATV::cuda::Evaluate, ATV::cuda::semiempirical::GasteigerCharges>();
+TEST(GasteigerCharges, LaunchResolvesReorderedAtomsAfterBondChange)
+{
+    atv_test::check_gasteiger_reorder<ATV::cuda::Evaluate, ATV::cuda::semiempirical::GasteigerCharges>();
 }

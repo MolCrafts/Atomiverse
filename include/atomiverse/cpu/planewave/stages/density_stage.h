@@ -11,16 +11,16 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
+namespace ATV::cpu::pw
+{
 
 /// @brief Density stage for the plane-wave Driver loop.
 ///
 /// Fixed-occupation paths: pre-mix bookkeeping (accumulation often done
 /// in DiagonalizeStage). Metallic-smear paths: Fermi search, occupations,
 /// and density accumulate. Path-local step is supplied at wire time.
-class DensityStage : public cpu::Component {
+class DensityStage : public cpu::Component
+{
   public:
     /// @brief Zero-arg step body for one density bookkeeping pass.
     using StepFn = std::function<void()>;
@@ -30,17 +30,19 @@ class DensityStage : public cpu::Component {
 
     /// @brief Component name.
     /// @return `"pw_density_stage"`.
-    std::string name() const override { return "pw_density_stage"; }
+    [[nodiscard]] std::string name() const override { return "pw_density_stage"; }
 
     /// @brief Default binding: `pw::Phase::density` @ 0.
     /// @return Single binding vector.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::pw::Phase::density, 0)};
     }
 
     /// @brief Run density bookkeeping.
     /// @param ctx Launch context; self-guards on `pw::Phase::density`.
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         if (!ctx.at(ATV::pw::Phase::density))
             return;
         step_();
@@ -50,6 +52,4 @@ class DensityStage : public cpu::Component {
     StepFn step_;
 };
 
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

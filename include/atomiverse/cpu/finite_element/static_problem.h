@@ -5,14 +5,19 @@
 
 #include <memory>
 #include <span>
-#include <vector>
 
 #include "atomiverse/cpu/finite_element/element.h"
 #include "atomiverse/cpu/finite_element/linear_solver.h"
 #include "atomiverse/cpu/finite_element/weak_form.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV::cpu::fem {
+namespace ATV::cpu::fem
+{
+
+namespace internal
+{
+class ReducedEquations;
+}
 
 /// @brief A linear static problem on the mesh of a Frame (see mesh.h).
 ///
@@ -23,7 +28,8 @@ namespace ATV::cpu::fem {
 /// problem.set_linear_solver(std::make_shared<BandCholesky>());
 /// problem.run(frame);
 /// @endcode
-class StaticProblem {
+class StaticProblem
+{
   public:
     /// @param tol Largest ‖f − K u‖ / ‖f‖ accepted from a solver, positive. A
     ///            direct solver can return numbers for a body that is free to
@@ -40,7 +46,7 @@ class StaticProblem {
 
     /// @return The unknowns of the weak form.
     /// @throws std::logic_error without a weak form.
-    std::span<const Unknown> unknowns() const;
+    [[nodiscard]] std::span<const Unknown> unknowns() const;
 
     /// @brief Solve for every unknown that is not held and write it to the
     ///        Frame. Held unknowns keep the value the Frame gives them.
@@ -53,12 +59,8 @@ class StaticProblem {
     double run(Frame& frame) const;
 
   private:
-    struct System {
-        SparseMatrix k;
-        linalg::RealVector f;
-    };
-    System assemble_(const Frame& frame,
-                     const std::vector<int>& equation) const;
+    friend class internal::ReducedEquations;
+    [[nodiscard]] std::span<const Unknown> require_parts_() const;
 
     double tol_;
     std::shared_ptr<const Element> element_;

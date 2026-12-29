@@ -1,6 +1,6 @@
 # The `atomiverse` driver
 
-The compiled `atomiverse` binary is a **LAMMPS-shaped CLI**. Native input
+The compiled `atomiverse` binary runs input files in the LAMMPS style. Native input
 needs no Python:
 
 ```bash
@@ -8,13 +8,31 @@ atomiverse -in examples/cli/in.lj
 atomiverse -in examples/cli/in.lj -log log.atv
 ```
 
+A native input describes one Lennard-Jones run on a simple cubic lattice, in
+the units of its `units` line. Lattice constant and region bounds are plain
+lengths. These forms are accepted:
+
+```text
+units <style>                     atom_style atomic
+dimension 3                       boundary p p p
+lattice sc <a>                    region <id> block <xlo> <xhi> <ylo> <yhi> <zlo> <zhi>
+create_box <ntypes> <region id>   create_atoms <type> box
+mass <type or *> <mass>           pair_style lj/cut <cutoff>
+pair_coeff <type or *> <type or *> <eps> <sigma>
+neighbor <skin> bin               timestep <dt>
+velocity all create <T> <seed>    thermo <every>
+run <steps>                       (once, as the last command)
+```
+
+Any other command, keyword or value stops with its line number: a line that
+the run would not honour is never skipped.
+
 Python scripts (after a native wheel / `python -m atomiverse install`):
 
 ```bash
 python -m atomiverse run atv.py        # serial, no MPI
 python -m atomiverse atv.py
 mpirun -np 128 atomiverse atv.py       # MPI host (ATV_BUILD_LAUNCHER)
-srun  -n  128 atomiverse atv.py
 ```
 
 Under the launcher every rank starts the native `atomiverse` executable.
@@ -30,16 +48,15 @@ intermediate file and no visible IR.
 Semantics to know:
 
 - **The script is unchanged** between hostings; results agree to
-  domain-decomposition summation order (the shipped parity regression
-  pins LJ MD at ~1e-15 relative and AM1 bitwise).
+  domain-decomposition summation order.
 - **Each `run()` is one stateless task**: a fresh driver is materialized
   per dispatch, so seed-based components (`InitVelocity`) re-fire per
   `run()` — do one `run(frame, n)` per equilibration/production stage,
   not a Python-side per-step loop (that would pay one broadcast+gather
   per iteration anyway).
-- **`ev.last_result()` is serial-path only** for AM1: under the launcher
-  the solve happens inside per-rank materializers; energy (eV) and
-  Mulliken charges (e) come back through the Frame.
+- **The `last_*()` results are serial-path only** for AM1: under the launcher
+  the solve happens inside per-rank materializers; energy and
+  Mulliken charges (e) come back through the Frame, `last_energy()` is NaN.
 - **Minimize returns control metadata separately from state**:
   `iterations`, `converged`, and `stop_reason` are the returned
   `MinimizeResult`; coordinates, forces, energy, box, and topology remain in
@@ -54,7 +71,7 @@ the build machine:
 
 1. `ATV_PYTHON=/path/to/python` if set (the explicit override);
 2. otherwise the first `python3` on `PATH` (an activated venv or conda
-   env, or an Lmod-loaded Python, puts its interpreter first);
+   environment puts its interpreter first);
 3. otherwise `python` on `PATH`;
 4. otherwise a fatal error naming this search order.
 
@@ -65,10 +82,9 @@ resolved interpreter's own semantics — a venv's `pyvenv.cfg` is
 honoured, so `import atomiverse` finds the package installed in that
 environment.
 
-**libpython visibility:** the binary carries `RPATH $ORIGIN/../lib`
-(covers venv/conda layouts where `bin/atomiverse` sits beside
-`lib/libpython3.X.so`). With a module-loaded Python (Lmod), the module's
-`LD_LIBRARY_PATH` supplies libpython — load the module before running.
+**libpython visibility:** the binary searches `$ORIGIN/../lib`, where venv and
+conda keep `libpython3.X.so`, and the library directory of the Python it was
+built with. For any other layout, add the directory of libpython to `LD_LIBRARY_PATH`.
 
 ## Installing
 

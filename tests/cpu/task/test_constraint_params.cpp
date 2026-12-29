@@ -11,12 +11,14 @@
 
 using namespace ATV::cpu::task;
 
-TEST(DistanceConstraintParams, ConstrainBondRejectsDuplicateType) {
+TEST(DistanceConstraintParams, ConstrainBondRejectsDuplicateType)
+{
     FixShakeParams shake{0.5, 1e-7, 371};
     shake.constrain_bond(2, 1.09);
     EXPECT_THROW(shake.constrain_bond(2, 1.2), std::invalid_argument);
 }
 
-TEST(FixLincsParams, ConstructorRejectsZeroExpansionOrder) {
+TEST(FixLincsParams, ConstructorRejectsZeroExpansionOrder)
+{
     EXPECT_THROW((FixLincsParams{0.125, 1e-9, 77, 0}), std::invalid_argument);
 }

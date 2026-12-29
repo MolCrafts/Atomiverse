@@ -15,22 +15,21 @@ import math
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
+from _precision import tolerance
 
 skip_module_unless("ATV_BUILD_MD")
 
-import molpy  # noqa: E402
-
-from atomiverse import forcefield as avff  # noqa: E402
-from atomiverse._binding import _cpp  # noqa: E402
-from atomiverse.driver import Evaluate  # noqa: E402
-from atomiverse.forcefield import ForceFieldError  # noqa: E402
-from atomiverse.md import MD  # noqa: E402
-from atomiverse.md.integrator import VelocityVerlet  # noqa: E402
-from atomiverse.neighbor import NeighborList  # noqa: E402
-from atomiverse.potentials.improper import Cvff  # noqa: E402
-from atomiverse.potentials.pair import CoulCut, LJCut  # noqa: E402
+import molpy
+from atomiverse import forcefield as avff
+from atomiverse._binding import _cpp
+from atomiverse.driver import Evaluate
+from atomiverse.forcefield import ForceFieldError
+from atomiverse.md import MD
+from atomiverse.md.integrator import VelocityVerlet
+from atomiverse.neighbor import NeighborList
+from atomiverse.potentials.improper import Cvff
+from atomiverse.potentials.pair import CoulCut, LJCut
 
 BOX = 40.0
 CUTOFF = 10.0
@@ -68,9 +67,7 @@ def _forcefield(
         ff.def_style("dihedral", "periodic").def_type("a-a-a-a", a, a, a, a, **params)
     if improper is not None:
         k, n, phase = improper
-        ff.def_style("improper", "periodic").def_type(
-            "a-a-a-a", a, a, a, a, k=k, periodicity=n, phase=phase
-        )
+        ff.def_style("improper", "periodic").def_type("a-a-a-a", a, a, a, a, k=k, periodicity=n, phase=phase)
     return ff
 
 
@@ -86,15 +83,15 @@ def _frame(xyz, types, charges, *, bonds=(), angles=(), dihedrals=(), impropers=
     atoms.insert("type", np.array(types))
     atoms.insert("charge", np.asarray(charges, dtype=np.float64))
     frame["atoms"] = atoms
-    for name, rows, label in (
+    for name, table, label in (
         ("bonds", bonds, "a-a"),
         ("angles", angles, "a-a-a"),
         ("dihedrals", dihedrals, "a-a-a-a"),
         ("impropers", impropers, "a-a-a-a"),
     ):
-        if not rows:
+        if not table:
             continue
-        rows = np.asarray(rows, dtype=np.uint64)
+        rows = np.asarray(table, dtype=np.uint64)
         block = molpy.Block()
         for col, end in enumerate(("atomi", "atomj", "atomk", "atoml")[: rows.shape[1]]):
             block.insert(end, rows[:, col].copy())
@@ -140,7 +137,7 @@ def test_force_field_parameters_are_converted_to_the_run_style():
     assert metal.frame.meta["units_style"] == "metal"
     assert _energy(real) / 23.060547830619 == pytest.approx(_energy(metal), rel=1e-10)
     assert frame.meta["units_style"] == "real"
-    np.testing.assert_array_equal(np.asarray(frame["atoms"]["x"]), [0.,5.])
+    np.testing.assert_array_equal(np.asarray(frame["atoms"]["x"]), [0.0, 5.0])
 
 
 def test_like_kinds_split_by_type_not_element():
@@ -171,18 +168,13 @@ def test_bonded_pair_is_excluded_and_bond_energy_is_k_dr_squared():
 
 
 def test_opls_preserves_negative_coefficients_and_constant_energy():
-    frame = _frame(_chain(4), ["a"] * 4, [0.0] * 4,
-                   bonds=[(0, 1), (1, 2), (2, 3)], dihedrals=[(0, 1, 2, 3)])
+    frame = _frame(_chain(4), ["a"] * 4, [0.0] * 4, bonds=[(0, 1), (1, 2), (2, 3)], dihedrals=[(0, 1, 2, 3)])
     ff = _forcefield()
     a = next(atom for atom in ff.get_style("atom", "full").get_types() if atom.name == "a")
-    ff.def_style("dihedral", "opls").def_type(
-        "a-a-a-a", a, a, a, a, k1=1.0, k2=-2.0, k3=-3.0, k4=4.0
-    )
+    ff.def_style("dihedral", "opls").def_type("a-a-a-a", a, a, a, a, k1=1.0, k2=-2.0, k3=-3.0, k4=4.0)
     zero = _forcefield(dihedral_terms=[(0.0, 1, 0.0)])
     # For a right-angle torsion, U = (k1 + 2*k2 + k3)/2.
-    difference = _energy(avff.compile(ff, frame, units="real")) - _energy(
-        avff.compile(zero, frame, units="real")
-    )
+    difference = _energy(avff.compile(ff, frame, units="real")) - _energy(avff.compile(zero, frame, units="real"))
     assert difference == pytest.approx(-3.0)
 
 
@@ -249,11 +241,16 @@ def test_compile_torsion_cuda_matches_cpu(style, coefficients, reflect):
         np.testing.assert_array_equal(np.asarray(atoms["tag"])[order], np.sort(tags))
         forces.append(np.column_stack([atoms[k] for k in ("fx", "fy", "fz")])[order])
 
-    for key in ("energy", "stress"):
-        np.testing.assert_allclose(
-            actual.meta[key], reference.meta[key], rtol=1e-9, equal_nan=False
-        )
-    np.testing.assert_allclose(forces[1], forces[0], rtol=1e-9, equal_nan=False)
+    # A coordinate below 8 Å rounds, and turns a bond of at least 0.9 Å. The
+    # torsion k cos(n phi) has derivatives k n and k n^2.
+    turn = 8 / 0.9
+    amplitude = sum(abs(v) for name, v in coefficients.items() if name.startswith("k"))
+    order = 4 if style == "opls" else 3
+    energy_bound = tolerance("cuda", 0.0, amplitude * order * turn)
+    force_bound = tolerance("cuda", 0.0, amplitude * order**2 * turn / 0.9)
+    for key, bound in (("energy", energy_bound), ("stress", force_bound)):
+        np.testing.assert_allclose(actual.meta[key], reference.meta[key], rtol=1e-9, atol=bound, equal_nan=False)
+    np.testing.assert_allclose(forces[1], forces[0], rtol=1e-9, atol=force_bound, equal_nan=False)
 
 
 def test_compile_rejects_charmm_pair_weight():
@@ -279,13 +276,11 @@ def test_multi_term_dihedral_becomes_one_charmm_row_per_term():
     # Right angles everywhere: angle energy is 2 k (90° - 110°)², the
     # torsion φ = 90° gives k1 (1 + cos 90°) + k2 (1 + cos(270° - 180°)).
     angle = 2 * 50.0 * math.radians(20.0) ** 2
-    torsion = 1.0 * (1 + math.cos(math.radians(90.0))) + 0.5 * (
-        1 + math.cos(math.radians(3 * 90.0 - 180.0))
-    )
+    torsion = 1.0 * (1 + math.cos(math.radians(90.0))) + 0.5 * (1 + math.cos(math.radians(3 * 90.0 - 180.0)))
     # 1-4 pair (atoms 0 and 3, r = 1.5·√3) at half weight; charges are zero.
     r14 = 1.5 * math.sqrt(3.0)
     lj14 = 0.5 * 4 * 0.1 * ((3.4 / r14) ** 12 - (3.4 / r14) ** 6)
-    expected = (angle + torsion + lj14)
+    expected = angle + torsion + lj14
     assert _energy(system) == pytest.approx(expected, rel=1e-8)
 
 
@@ -437,7 +432,7 @@ Atoms # full
     np.testing.assert_array_equal(out["type_id"], [90, 90])
     np.testing.assert_array_equal(out["tag"], [712, 35])
     np.testing.assert_array_equal(out["ix"], [-1, 2])
-    assert "atomic_number" not in out.keys()
+    assert "atomic_number" not in out
     assert _energy(system) == pytest.approx(4 * 0.1 * ((3 / 4) ** 12 - (3 / 4) ** 6))
     frame["atoms"].insert("id", np.array([2**32 + 712, 35], dtype=np.uint64))
     with pytest.raises(ForceFieldError, match="i32 tag range"):

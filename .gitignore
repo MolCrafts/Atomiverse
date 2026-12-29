@@ -174,9 +174,6 @@ pyrightconfig.json
 build_*/
 build-*/
 
-# Ad-hoc SCF debug dumps
-tools/*.npy
-tools/dump_*.txt
 # LAMMPS run artifacts (regenerable)
 log.lammps
 **/log.lammps
@@ -184,12 +181,6 @@ jobs/
 
 # SLURM job logs
 slurm-*.out
-
-# TB oracle structure twins (offline pin inputs)
-!tools/tb_oracle/**/*.xyz
-
-# AM1-BCC oracle transcripts (sqm.out carries the pinned base charges)
-!tools/bcc_oracle/outputs/*/sqm.out
 
 # local bench/job scratch (datasets and cluster scripts, not source)
 .molq/

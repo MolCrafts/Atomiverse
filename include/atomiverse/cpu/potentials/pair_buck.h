@@ -1,8 +1,8 @@
 /// @file cpu/potentials/pair_buck.h
 /// @brief Buckingham (Born–Mayer + dispersion) pair: U = A exp(−r/ρ) − C/r⁶ (CPU).
 ///
-/// Matches LAMMPS `pair_style buck` with energy shift at cutoff
-/// (`pair_modify shift yes`): \(U(r_c)=0\). Units: energy [eV], length [Å].
+/// The energy is shifted to zero at the cutoff: \(U(r_c)=0\). Units: energy
+/// [eV], length [Å].
 #pragma once
 
 #include <string>
@@ -11,8 +11,8 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Buckingham pair potential (single-type, shifted at cutoff).
 ///
@@ -24,7 +24,8 @@ namespace cpu {
 /// Force: \(F=-\nabla U\) with
 /// \(\mathrm{d}U/\mathrm{d}r=-(A/\rho)\,e^{-r/\rho}+6C/r^{7}\) (unshifted;
 /// shift is constant).
-class PairBuck : public Pair {
+class PairBuck : public Pair
+{
   public:
     /// @param A      Born–Mayer prefactor [eV] (must be ≥ 0).
     /// @param rho    Softness length [Å] (must be > 0).
@@ -32,15 +33,10 @@ class PairBuck : public Pair {
     /// @param cutoff Pair cutoff [Å] (must be > 0).
     PairBuck(double A, double rho, double C, double cutoff);
 
-    std::string name() const override { return "buck"; }
-
-    /// @brief Use a covering half list when available or all owned pairs.
-    const NeighborConsumer* as_neighbor_consumer() const final {
-        return nullptr;
-    }
+    [[nodiscard]] std::string name() const override { return "buck"; }
 
     /// @brief Forget the walk's cached row partition.
-    void build(const BuildContext&) override { loop_.reset(); }
+    void build(const BuildContext& /*ctx*/) override { loop_.reset(); }
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -50,5 +46,4 @@ class PairBuck : public Pair {
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

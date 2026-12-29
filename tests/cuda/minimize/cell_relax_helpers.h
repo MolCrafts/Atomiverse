@@ -4,10 +4,12 @@
 #include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include "cuda/minimize/image_flag_helpers.h"
 
-namespace atv_test::minimize {
+namespace atv_test::minimize
+{
 
 template <class Cell>
-void expect_cell_update(Cell& cell, double x, double z_length) {
+void expect_cell_update(Cell& cell, double x, double z_length)
+{
     using namespace ATV;
     auto host = edge_atom(1);
     EdgeDevice dev(host);
@@ -15,12 +17,10 @@ void expect_cell_update(Cell& cell, double x, double z_length) {
     cuda::minimizer::internal::Batch batch;
     batch.prepare(false, nullptr);
     cuda::minimizer::internal::State state{};
-    ATV_CUDA_CHECK(cudaMemcpy(batch.device, &state, sizeof(state),
-                              cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(batch.device, &state, sizeof(state), cudaMemcpyHostToDevice));
     dev.context.opt.batch = &batch;
     // Zero virial and target -1 give a positive strain capped at 1/8.
-    cell.bulk_mod = 1;
-    cell.max_scale = 0.125;
+    cell.set_cell_step(1, 0.125, 1);
     cell.build({dev.context, dev.frame});
     cell.launch(dev.at(minimizer::Phase::search_direction));
     cell.launch(dev.at(minimizer::Phase::line_search));

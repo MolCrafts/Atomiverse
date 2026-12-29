@@ -18,11 +18,13 @@
 using namespace ATV;
 using cpu::ElectrodeChargeObserver;
 
-namespace {
+namespace
+{
 
 /// Parallel-plate toy: 4 left (type 1, q=+0.125), 4 right (type 2, q=-0.125),
 /// 2 electrolyte (type 3, q=1) that must not enter electrode totals.
-cpu::Frame parallel_plate_toy() {
+cpu::Frame parallel_plate_toy()
+{
     cpu::Frame f(10);
     auto x = f.span(kAtom_x);
     auto y = f.span(kAtom_y);
@@ -33,7 +35,8 @@ cpu::Frame parallel_plate_toy() {
     auto tag = f.span(kAtom_tag);
 
     const double left_x[4] = {2, 6, 10, 14};
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         x[i] = left_x[i];
         y[i] = 2.0;
         z[i] = 1.0;
@@ -42,7 +45,8 @@ cpu::Frame parallel_plate_toy() {
         mass[i] = 12.0;
         tag[i] = i + 1;
     }
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         const int j = 4 + i;
         x[j] = left_x[i];
         y[j] = 2.0;
@@ -75,7 +79,8 @@ cpu::Frame parallel_plate_toy() {
 
 // The electrolyte (type 3, q = +1 each) is not an electrode: the totals
 // are the walls' own ±0.5.
-TEST(ElectrodeChargeObserver, LaunchSumsChargePerElectrodeType) {
+TEST(ElectrodeChargeObserver, LaunchSumsChargePerElectrodeType)
+{
     auto frame = parallel_plate_toy();
     ElectrodeChargeObserver obs({1, 2});
 
@@ -105,23 +110,22 @@ TEST(ElectrodeChargeObserver, LaunchSumsChargePerElectrodeType) {
     frame.span(kAtom_type)[4] = 7;
     ElectrodeChargeObserver many({2, 11, 1, 9, 7});
     many.launch(lc);
-    EXPECT_EQ(many.total_charges(),
-              (std::vector<double>{-0.375, 0, 0.375, 0.125, -0.125}));
+    EXPECT_EQ(many.total_charges(), (std::vector<double>{-0.375, 0, 0.375, 0.125, -0.125}));
     EXPECT_EQ(pack, (MetaF64x3{-0.375, 0, 0.375}));
     frame.span(kAtom_charge)[0] = 0.75;
     many.launch(lc);
-    EXPECT_EQ(many.total_charges(),
-              (std::vector<double>{-0.375, 0, 0.375, 0.75, -0.125}));
+    EXPECT_EQ(many.total_charges(), (std::vector<double>{-0.375, 0, 0.375, 0.75, -0.125}));
 }
 
-TEST(ElectrodeChargeObserver, ConstructorRejectsEmptyTypes) {
+TEST(ElectrodeChargeObserver, ConstructorRejectsEmptyTypes)
+{
     EXPECT_THROW(ElectrodeChargeObserver({1, 1}), std::invalid_argument);
     EXPECT_THROW(ElectrodeChargeObserver({1}, -1), std::invalid_argument);
-    EXPECT_THROW(ElectrodeChargeObserver(std::vector<int>{}),
-                 std::invalid_argument);
+    EXPECT_THROW(ElectrodeChargeObserver(std::vector<int>{}), std::invalid_argument);
 }
 
-TEST(ElectrodeChargeObserver, LaunchRetainsOnlyOrderedCadenceRows) {
+TEST(ElectrodeChargeObserver, LaunchRetainsOnlyOrderedCadenceRows)
+{
     auto frame = parallel_plate_toy();
     cpu::Context ctx;
     ElectrodeChargeObserver obs({3, 2, 7, 1}, 2);
@@ -132,17 +136,17 @@ TEST(ElectrodeChargeObserver, LaunchRetainsOnlyOrderedCadenceRows) {
     EXPECT_EQ(obs.total_charge(3), 1.);
     obs.launch({ctx, frame, 0, 2});
     EXPECT_EQ(obs.sample_steps(), (std::vector<BigInt>{0, 2}));
-    EXPECT_EQ(obs.sample_charges(),
-              (std::vector<double>{2, -.5, 0, .5, 2, -.5, 0, 1}));
+    EXPECT_EQ(obs.sample_charges(), (std::vector<double>{2, -.5, 0, .5, 2, -.5, 0, 1}));
 }
 
-TEST(ElectrodeChargeObserver, PrepareRejectsOversizedHistory) {
+TEST(ElectrodeChargeObserver, PrepareRejectsOversizedHistory)
+{
     ElectrodeChargeObserver obs({1, 2}, 1);
-    EXPECT_THROW(obs.prepare(std::numeric_limits<BigInt>::max(), false),
-                 std::length_error);
+    EXPECT_THROW(obs.prepare(std::numeric_limits<BigInt>::max(), false), std::length_error);
 }
 
-TEST(ElectrodeChargeObserver, LaunchRejectsUnreservedSample) {
+TEST(ElectrodeChargeObserver, LaunchRejectsUnreservedSample)
+{
     auto frame = parallel_plate_toy();
     cpu::Context ctx;
     ElectrodeChargeObserver obs({1}, 1);

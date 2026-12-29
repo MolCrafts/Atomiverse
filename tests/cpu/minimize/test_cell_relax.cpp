@@ -20,41 +20,40 @@
 
 using namespace ATV;
 
-TEST(IsotropicCellRelax,
-     LaunchRejectsNonfinitePressureOrParameterBeforeGeometryChange) {
-    for (bool bad_pressure : {false, true}) {
-        for (double bad : {std::numeric_limits<double>::quiet_NaN(),
-                           std::numeric_limits<double>::infinity()}) {
-            cpu::Frame frame(1);
-            frame.box = cpu::Box::cubic(10);
-            frame.span(kAtom_x)[0] = 2;
-            cpu::Context context;
-            ConvergenceMetrics metrics;
-            metrics.max_displacement = 123;
-            context.loop.metrics = &metrics;
-            cpu::minimizer::IsotropicCellRelax cell;
-            cell.build({context, frame});
-            cell.launch({context, frame,
-                         slot_of(minimizer::Phase::search_direction), 0});
-            if (bad_pressure)
-                frame.meta.get(kStress)[0] = bad;
-            else
-                cell.bulk_mod = bad;
-            for (auto phase : {minimizer::Phase::search_direction,
-                               minimizer::Phase::line_search,
-                               minimizer::Phase::convergence_check}) {
-                EXPECT_THROW(cell.launch({context, frame, slot_of(phase), 0}),
-                             std::runtime_error);
-                EXPECT_EQ(frame.span(kAtom_x)[0], 2);
-                EXPECT_EQ(frame.box.volume(), 1000);
-                EXPECT_EQ(metrics.max_displacement, 123);
-                EXPECT_EQ(cell.pressure(), 0);
-            }
+TEST(IsotropicCellRelax, SetCellStepRejectsValuesOutOfRange)
+{
+    atv_test::minimize::expect_cell_step_rejects_bad_values<cpu::minimizer::IsotropicCellRelax>();
+}
+
+TEST(IsotropicCellRelax, LaunchRejectsNonfinitePressureBeforeGeometryChange)
+{
+    for (double bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+    {
+        cpu::Frame frame(1);
+        frame.box = cpu::Box::cubic(10);
+        frame.span(kAtom_x)[0] = 2;
+        cpu::Context context;
+        ConvergenceMetrics metrics;
+        metrics.max_displacement = 123;
+        context.loop.metrics = &metrics;
+        cpu::minimizer::IsotropicCellRelax cell;
+        cell.build({context, frame});
+        cell.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
+        frame.meta.get(kStress)[0] = bad;
+        for (auto phase :
+             {minimizer::Phase::search_direction, minimizer::Phase::line_search, minimizer::Phase::convergence_check})
+        {
+            EXPECT_THROW(cell.launch({context, frame, slot_of(phase), 0}), std::runtime_error);
+            EXPECT_EQ(frame.span(kAtom_x)[0], 2);
+            EXPECT_EQ(frame.box.volume(), 1000);
+            EXPECT_EQ(metrics.max_displacement, 123);
+            EXPECT_EQ(cell.pressure(), 0);
         }
     }
 }
 
-TEST(IsotropicCellRelax, LaunchRejectsNonfiniteForceBeforeUpdatingState) {
+TEST(IsotropicCellRelax, LaunchRejectsNonfiniteForceBeforeUpdatingState)
+{
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(10);
     frame.span(kAtom_x)[0] = 2;
@@ -65,13 +64,10 @@ TEST(IsotropicCellRelax, LaunchRejectsNonfiniteForceBeforeUpdatingState) {
     cpu::minimizer::IsotropicCellRelax cell;
     atv_test::minimize::expect_nonfinite_force_rejected(cell);
     cell.build({context, frame});
-    cell.launch(
-        {context, frame, slot_of(minimizer::Phase::search_direction), 0});
+    cell.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
     frame.meta.get(kStress)[0] = 3000;
     frame.span(kAtom_fx)[0] = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_THROW(cell.launch({context, frame,
-                              slot_of(minimizer::Phase::convergence_check), 0}),
-                 std::runtime_error);
+    EXPECT_THROW(cell.launch({context, frame, slot_of(minimizer::Phase::convergence_check), 0}), std::runtime_error);
     EXPECT_EQ(cell.pressure(), 0);
     EXPECT_EQ(cell.pressure_residual(), 0);
     EXPECT_EQ(metrics.max_force, 123);
@@ -79,8 +75,8 @@ TEST(IsotropicCellRelax, LaunchRejectsNonfiniteForceBeforeUpdatingState) {
     EXPECT_EQ(frame.box.volume(), 1000);
 }
 
-TEST(IsotropicCellRelax,
-     LaunchPublishesPhysicalMetricsAndInvalidatesNeighbors) {
+TEST(IsotropicCellRelax, LaunchPublishesPhysicalMetricsAndInvalidatesNeighbors)
+{
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(10);
     frame.span(kAtom_x)[0] = 2;
@@ -94,11 +90,9 @@ TEST(IsotropicCellRelax,
     context.loop.metrics = &metrics;
     cpu::minimizer::IsotropicCellRelax cell;
     cell.build({context, frame});
-    cell.launch(
-        {context, frame, slot_of(minimizer::Phase::search_direction), 0});
+    cell.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
     cell.launch({context, frame, slot_of(minimizer::Phase::line_search), 0});
-    cell.launch(
-        {context, frame, slot_of(minimizer::Phase::convergence_check), 0});
+    cell.launch({context, frame, slot_of(minimizer::Phase::convergence_check), 0});
     EXPECT_NEAR(frame.span(kAtom_x)[0], 2.1, 1e-14);
     EXPECT_NEAR(frame.span(kAtom_y)[0], 3.15, 1e-14);
     EXPECT_NEAR(frame.box.length(0), 10.5, 1e-14);
@@ -111,17 +105,17 @@ TEST(IsotropicCellRelax,
     EXPECT_NEAR(cell.pressure(), 1000 / frame.box.volume(), 1e-14);
 }
 
-TEST(IsotropicCellRelax, BuildRejectsFixedCartesianAtoms) {
-    atv_test::minimize::expect_cell_rejects_fixed<
-        cpu::minimizer::IsotropicCellRelax>();
+TEST(IsotropicCellRelax, BuildRejectsFixedCartesianAtoms)
+{
+    atv_test::minimize::expect_cell_rejects_fixed<cpu::minimizer::IsotropicCellRelax>();
 }
 
-TEST(IsotropicCellRelax, LaunchRejectsNonfiniteCellStateBeforeRemapping) {
-    atv_test::minimize::expect_invalid_cell_state_rejected<
-        cpu::minimizer::IsotropicCellRelax>();
+TEST(IsotropicCellRelax, LaunchRejectsNonfiniteCellStateBeforeRemapping)
+{
+    atv_test::minimize::expect_invalid_cell_state_rejected<cpu::minimizer::IsotropicCellRelax>();
 }
 
-TEST(IsotropicCellRelax, LaunchMeasuresEnergyChangeFromSecondSample) {
-    atv_test::minimize::expect_cell_energy_change<
-        cpu::minimizer::IsotropicCellRelax>();
+TEST(IsotropicCellRelax, LaunchMeasuresEnergyChangeFromSecondSample)
+{
+    atv_test::minimize::expect_cell_energy_change<cpu::minimizer::IsotropicCellRelax>();
 }

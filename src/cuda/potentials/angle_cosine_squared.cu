@@ -1,5 +1,3 @@
-/// Port of LAMMPS src/MOLECULE/angle_cosine_squared.cpp and src/angle.cpp
-/// (c7ae612a9497437412cb787b78769570f48653dd). Copyright (2003) Sandia Corporation. GNU GPL.
 #include "atomiverse/core/internal/angle_cosine_squared.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine_squared.cuh"
@@ -7,20 +5,26 @@
 #include "internal/topology_types.cuh"
 #include <cmath>
 
-namespace ATV::cuda {
-struct AngleCosineSquared::State {
+namespace ATV::cuda
+{
+struct AngleCosineSquared::State
+{
     std::vector<force_t> coefficients;
     force_t* device = nullptr;
-    int types;
-    ~State() {
+    int types = 0;
+    State() = default;
+    ~State()
+    {
         if (device)
             cudaFree(device);
     }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 };
 
-AngleCosineSquared::AngleCosineSquared(std::vector<double> K,
-                                       std::vector<double> theta0)
-    : state_(std::make_unique<State>()) {
+AngleCosineSquared::AngleCosineSquared(std::vector<double> K, const std::vector<double>& theta0)
+    : state_(std::make_unique<State>())
+{
     ATV::internal::validate_angle_cosine_squared(K, theta0);
     state_->types = static_cast<int>(K.size());
     auto& table = state_->coefficients;
@@ -31,25 +35,25 @@ AngleCosineSquared::AngleCosineSquared(std::vector<double> K,
 }
 AngleCosineSquared::~AngleCosineSquared() = default;
 AngleCosineSquared::AngleCosineSquared(AngleCosineSquared&&) noexcept = default;
-AngleCosineSquared&
-AngleCosineSquared::operator=(AngleCosineSquared&&) noexcept = default;
+AngleCosineSquared& AngleCosineSquared::operator=(AngleCosineSquared&&) noexcept = default;
 
-void AngleCosineSquared::build(const BuildContext& ctx) {
-    internal::require_topology_types(name().c_str(), ctx.frame.angles.type,
-                                     ctx.frame.n_angles(), state_->types);
+void AngleCosineSquared::build(const BuildContext& ctx)
+{
+    internal::require_topology_types(name().c_str(), ctx.frame.angles.type, ctx.frame.n_angles(), state_->types);
     const auto bytes = state_->coefficients.size() * sizeof(force_t);
     ATV_CUDA_CHECK(device_malloc(&state_->device, bytes));
-    ATV_CUDA_CHECK(cudaMemcpy(state_->device, state_->coefficients.data(),
-                              bytes, cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(state_->device, state_->coefficients.data(), bytes, cudaMemcpyHostToDevice));
 }
 
-void AngleCosineSquared::launch(const LaunchContext& ctx) {
+void AngleCosineSquared::launch(const LaunchContext& ctx)
+{
     const auto* K = state_->device;
     const int n = state_->types;
     internal::launch_harmonic_angle<false, true>(ctx, K, K + n);
 }
 
-void AngleCosineSquared::destroy(const DestroyContext&) {
+void AngleCosineSquared::destroy(const DestroyContext& /*ctx*/)
+{
     ATV_CUDA_CHECK(cudaFree(state_->device));
     state_->device = nullptr;
 }

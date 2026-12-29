@@ -1,6 +1,6 @@
 /// @file cpu/gpw/internal/gth_integrals.h
 /// @brief Analytic GTH pseudopotential matrix elements over primitive Cartesian
-///        Gaussians (GPW spec D3).
+///        Gaussians.
 ///
 /// The GPW Kohn-Sham matrix keeps the analytic ("hard") pseudopotential terms in
 /// the Gaussian basis. This header provides those matrix elements between
@@ -22,8 +22,7 @@
 ///
 /// All integrals are evaluated by the separable Gaussian-product / polynomial-
 /// moment method (Gaussian product theorem + 1D moment integrals), exact for any
-/// angular momentum. The implementation is validated by closed forms and the
-/// Gaussian-product symmetry in the unit test.
+/// angular momentum.
 ///
 /// References:
 ///   - Goedecker, Teter, Hutter, Phys. Rev. B 54, 1703 (1996) — GTH form & norms.
@@ -34,12 +33,12 @@
 
 #include "atomiverse/cpu/gpw/gth_potential.h" // GthNonlocalChannel
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV::cpu::gpw
+{
 
 /// @brief A primitive Cartesian Gaussian.
-struct Prim {
+struct Prim
+{
     double alpha = 0.0;           ///< exponent.
     double center[3] = {0, 0, 0}; ///< center A [Bohr].
     int l[3] = {0, 0, 0};         ///< Cartesian powers (lx, ly, lz).
@@ -55,8 +54,7 @@ struct Prim {
 /// @param rloc     Local Gaussian radius [Bohr].
 /// @param c        Local coefficients C_1..C_nexp.
 /// @return The integral over R^3 [Hartree-consistent].
-double gth_local_sr(const Prim& a, const Prim& b, const double pp_center[3],
-                    double rloc, const std::vector<double>& c);
+double gth_local_sr(const Prim& a, const Prim& b, const double pp_center[3], double rloc, const std::vector<double>& c);
 
 /// @brief Overlap <g | P_{i l m}> of a primitive Gaussian with one GTH projector.
 ///
@@ -71,8 +69,7 @@ double gth_local_sr(const Prim& a, const Prim& b, const double pp_center[3],
 /// @param r_l      Projector radius [Bohr].
 /// @param m        0-based real-harmonic component, m in [0, 2l].
 /// @return <g | P_{ilm}>.
-double gth_projector_overlap(const Prim& g, const double pp_center[3], int l,
-                             int iproj, double r_l, int m);
+double gth_projector_overlap(const Prim& g, const double pp_center[3], int l, int iproj, double r_l, int m);
 
 /// @brief Nonlocal pseudopotential matrix element for one l-channel:
 ///        sum_m sum_{ij} h_ij <g_a|p_i^l Y_lm><p_j^l Y_lm|g_b>.
@@ -82,9 +79,6 @@ double gth_projector_overlap(const Prim& g, const double pp_center[3], int l,
 /// @param pp_center Projector/atom center D [Bohr].
 /// @param ch       One nonlocal channel (l, r_l, nproj, h matrix).
 /// @return The channel's contribution to <g_a | V_nl | g_b>.
-double gth_nonlocal(const Prim& a, const Prim& b, const double pp_center[3],
-                    const GthNonlocalChannel& ch);
+double gth_nonlocal(const Prim& a, const Prim& b, const double pp_center[3], const GthNonlocalChannel& ch);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

@@ -25,7 +25,8 @@ using atv_test::basis_data::n_cart;
 
 // ── 6-31+G* table structure vs PySCF gto.basis.load("6-31+g*", El) ────
 
-TEST(Pople631pgs, Pople631pgsMatchesPyscfShellStructure) {
+TEST(Pople631pgs, Pople631pgsMatchesPyscfShellStructure)
+{
     const auto& t = cpu::scf::basis_data::pople_631pgs();
     ASSERT_GE(static_cast<int>(t.size()), 21); // Z=0..20 (K/Ca included)
 
@@ -64,6 +65,7 @@ TEST(Pople631pgs, Pople631pgsMatchesPyscfShellStructure) {
 
 // ── Third period (Z = 11–18) and K/Ca (defined in PySCF's 6-31G family) ──
 
-TEST(Pople631pgs, Pople631pgsCarriesThirdPeriodAndKCaRows) {
+TEST(Pople631pgs, Pople631pgsCarriesThirdPeriodAndKCaRows)
+{
     expect_rows_non_empty(cpu::scf::basis_data::pople_631pgs(), 11, 20);
 }
