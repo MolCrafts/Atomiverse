@@ -129,7 +129,10 @@ their relative weight. Pass the raw coefficients once. For exponent
 $\alpha$ in Bohr$^{-2}$ the basis expansion already multiplies each primitive
 by $(2\alpha/\pi)^{3/4}(4\alpha)^{l/2}$. Rescaling a whole column by a
 nonzero constant preserves its span and transforms the Hamiltonian and
-overlap together. Changing one relative weight changes that span.
+overlap together. For a given shell, rows with the same exponent contribute
+the sum of their coefficients. Splitting one coefficient across such rows
+leaves the overlap and kinetic integrals unchanged at fixed image limits.
+Changing the relative weights of distinct primitives can change the span.
 
 For the local Gaussian polynomial use the coefficients in Ha multiplying
 successive powers of $(r/r_{\rm loc})^2$, with the radius in Bohr.
