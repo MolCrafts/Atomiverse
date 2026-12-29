@@ -7,6 +7,11 @@ namespace
 using namespace atv_perf;
 using namespace ATV::cpu::scf;
 
+// atv_perf run --case scf.uadc3-ee-cpu --size 32 --threads 1 --repeats 5
+// H32+ (16 alpha, 15 beta), fresh MINAO UHF + four EE roots, Cartesian STO-3G.
+// Python calls on AMD EPYC 9655, one busy thread each, best of five alternating
+// samples after warm-up. Atomiverse 63.8473 s, PySCF 2.15.1 37.3691 s
+// (UADCEE.gen_matvec, davidson1 lindep=1e-22, full residual <= 1e-9 Ha).
 ATV_PERF_CASE(s, {"scf.uadc3-ee-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
