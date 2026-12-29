@@ -9,6 +9,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/induced_dipole.h"
 #include "atomiverse/cpu/neighbor/nearest_pairs.h"
 #include "atomiverse/potentials/internal/pim.h"
 
@@ -24,6 +25,12 @@ PimInducedDipole::PimInducedDipole(double cutoff, std::vector<double> alpha_by_t
 
 void PimInducedDipole::build(const BuildContext& ctx)
 {
+    auto& atoms = ctx.frame.block("atoms");
+    for (const auto& key : kAtomInducedDipole)
+    {
+        if (!atoms.contains(key.key))
+            atoms.insert(key.key, kInducedDipoleColumn);
+    }
     // Match Frame::grow's initial allocation for small, growing systems.
     const auto capacity = static_cast<std::size_t>(std::max(64, ctx.frame.capacity()));
     alpha_.resize(capacity);
@@ -79,10 +86,19 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
         any_pol |= site.alpha > 0;
     }
 
+    const auto publish = [&] {
+        tags_.assign(tags, tags + count);
+        for (std::size_t axis = 0; axis < kAtomInducedDipole.size(); ++axis)
+        {
+            auto* values = f.span(kAtomInducedDipole[axis]).data();
+            for (std::size_t i = 0; i < count; ++i)
+                values[i] = last_mu_[3 * i + axis];
+        }
+    };
     if (!any_pol)
     {
         last_mu_.assign(3 * count, 0.0);
-        tags_.assign(tags, tags + count);
+        publish();
         guess_.clear();
         last_pol_converged_ = true;
         return;
@@ -195,7 +211,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
         last_mu_.clear();
         throw std::runtime_error("PimInducedDipole: induced-dipole SCC did not converge");
     }
-    tags_.assign(tags, tags + count);
+    publish();
 
     // E_pol = −½ Σ μ · E^perm  [eV]
     double e = 0.0;

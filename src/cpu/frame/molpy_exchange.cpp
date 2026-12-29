@@ -5,6 +5,7 @@
 #include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/frame/group_mask.h"
+#include "atomiverse/cpu/frame/induced_dipole.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/units/frame.h"
 
@@ -58,6 +59,8 @@ Columns validate_columns(const molrs::FrameRef& src, const char* block, std::ini
         if (fixed == internal::FixedAtoms::import_mask && column == "fixed")
             continue;
         if (mask && column == mask->key)
+            continue;
+        if (std::string_view(block) == "atoms" && internal::is_induced_dipole(column))
             continue;
         if (!(intermediate && column == "qm_intermediate") && !(qm_mask && column == "qm") &&
             !contains(column, allowed))
@@ -293,6 +296,16 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         copy_real(key);
 
+    for (const auto& key : kAtomInducedDipole)
+    {
+        if (has_column(columns, key.key))
+        {
+            if (!frame.has(key.block, key.key))
+                frame.block(key.block).insert(key.key, kInducedDipoleColumn);
+            copy_real(key);
+        }
+    }
+
     // molpy stores ix/iy/iz as i32 (`DType::Int`, core/schema `IX`), the
     // exact width of ATV's per-component `ImageInt`, so images cross with no
     // narrowing; `frame_column_i32` rejects any other column dtype.
@@ -330,6 +343,8 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
 bool can_reuse_storage(const molrs::FrameRef& src, const Columns& columns, const internal::AtomViews& views)
 {
     if (!views.integer.contains("tag") || has_column(columns, "group_mask") || has_column(columns, "pw_species"))
+        return false;
+    if (std::ranges::any_of(kAtomInducedDipole, [&](const auto& key) { return has_column(columns, key.key); }))
         return false;
     const auto unborrowed = [&](const auto& borrowed) {
         return [&](const char* key) { return has_column(columns, key) && !borrowed.contains(key); };

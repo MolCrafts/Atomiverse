@@ -39,7 +39,7 @@ Record of the comparison with the reference program: [`regressions/md/polarizabl
 ### Self-consistent dipoles in Python
 
 Use `atv.potentials.PimInducedDipole` with a local driver that holds the
-whole frame. This example evaluates the polarization of a pair, then
+whole frame. This example uses `metal` units. It evaluates the polarization of a pair, then
 takes one 1 fs step under its polarization forces alone. For a full ion
 model, add permanent charge–charge Coulomb and short-range interactions
 as separate evaluators.
@@ -72,8 +72,8 @@ single.set_neighbor(atv.neighbor.NeighborList(pim.cutoff, 0.5))
 single.set_evaluator(pim)
 single.run(frame)
 print(pim.last_pol_energy)  # about -0.05083657 eV
-moments = dict(zip(pim.dipole_tags, pim.last_mu, strict=True))
-print(moments[17])  # e·Å
+moments = np.column_stack([frame["atoms"]["induced_dipole_" + axis] for axis in "xyz"])
+print(moments[0])  # e·Å for the first input atom (tag 17)
 
 md = atv.md.MD(units="metal")
 md.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
@@ -83,25 +83,42 @@ md.run(frame, 1)
 print(pim.last_pol_iters, pim.last_pol_energy)
 ```
 
-Supply `charge` in e and an unsigned `type_id` for each atom. The type
-indexes `alpha_by_type` in Å³ starting at zero. A site with zero or
-unlisted polarizability still contributes its charge to the field.
-The neighbor list must cover the cutoff in Å. Only the nearest image
-of each other atom inside the cutoff contributes, even in small boxes.
+Supply `charge` and an unsigned `type_id` for each atom. Types index
+`alpha_by_type` starting at zero. A site with zero or unlisted polarizability
+contributes its charge to the field and has zero induced dipole. The neighbor
+list must cover the cutoff. Only the nearest image of each other atom inside
+the cutoff contributes, even in small boxes.
+
+Choose the parameters in the driver's units, even when the input Frame uses
+a different style.
+
+| Quantity | Run unit | `metal` example | `nano` |
+| --- | --- | --- | --- |
+| Cutoff | length | Å | nm |
+| Polarizability | length³ | Å³ | nm³ |
+| Tang–Toennies inverse range `tt_b` | inverse length | Å⁻¹ | nm⁻¹ |
+| Tolerance `tol` and moments `last_mu` | charge × length | e·Å | e·nm |
 
 The default Thole factor is 0.39 (dimensionless). Tang–Toennies damping
-is off by default and takes an inverse range in Å⁻¹. Use
-`set_damping(None, 1.5)` for Tang–Toennies alone or `set_damping(None)`
-for bare interactions. Thole screening requires two polarizable sites.
+is off by default. Use `set_damping(None, 1.5)` for Tang–Toennies alone
+or `set_damping(None)` for bare interactions. Thole screening requires
+two polarizable sites. After a damping or convergence change, MD recomputes
+the initial forces before the next velocity update.
 
 The iteration stops when every dipole component changes by less than
-`tol` (default 10⁻¹⁰ e·Å). A nonfinite update or failure to converge
+`tol` (default 10⁻¹⁰ in run units). A nonfinite update or failure to converge
 within `max_iter` (default 100) raises `RuntimeError`. A failed solve
-leaves `last_pol_converged` false and the dipole arrays empty.
-On success, `last_mu` and `dipole_tags` return independent copies in
-solver order. Use tags to identify rows after neighbor sorting.
-In metal units, `last_pol_energy` is the polarization contribution in eV.
-The frame accumulates total energy, forces in eV/Å and the virial
+leaves `last_pol_converged` false and the snapshot arrays empty.
+
+Both drivers write `induced_dipole_x`, `induced_dipole_y` and
+`induced_dipole_z` to `frame["atoms"]` in the original atom order and the
+Frame's charge × length units. The evaluator returns independent copies
+of `last_mu` and `dipole_tags` in solver order, which may differ after
+neighbor sorting. For example, a `nano` run on a `metal` Frame returns
+`last_mu` in e·nm and writes the atom columns in e·Å.
+
+In the example, `last_pol_energy` is the polarization contribution in eV.
+The Frame accumulates total energy, forces in eV/Å and the virial
 in `frame.meta["stress"]` in eV, ordered xx, yy, zz, xy, xz, yz.
 
 ### Evaluate an induced dipole pair

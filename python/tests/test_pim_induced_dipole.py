@@ -5,11 +5,14 @@ import gc
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
-skip_module_unless("ATV_BUILD_POTENTIALS", "ATV_BUILD_MD")
+skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
+from atomiverse._binding import _cpp
+
+needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 
 # Applequist, Carl & Fung (1972), Thole (1981). Python 3.12.3, git b8e7e3a61,
 # tools/metalwalls_oracle/inputs/metalwalls/pim-induced-dipole-bulk/closed_form_check.py.
@@ -100,7 +103,9 @@ def _dimer(delta=_AXIAL, missing=None, charge=1.0):
     return frame
 
 
-@pytest.fixture(params=["evaluate", "md"])
+@pytest.fixture(
+    params=[pytest.param("evaluate", marks=needs_neighbor), pytest.param("md", marks=needs("ATV_BUILD_MD"))]
+)
 def driver(request):
     if request.param == "md":
         return atv.md.MD(units="metal").set_integrator(atv.md.integrator.VelocityVerlet(0.001)), (0,)
@@ -132,6 +137,8 @@ def test_run_matches_longitudinal_solution(driver, delta, alpha, a, b, m0, m1, e
     _check(pim.last_mu[np.argsort(pim.dipole_tags)], np.outer([m1, m0], delta) / 3)
     force = np.asarray(delta) * (fx / delta[0])
     atoms = frame["atoms"]
+    np.testing.assert_array_equal(atoms["tag"], [17, 3])
+    _check(np.column_stack([atoms["induced_dipole_" + axis] for axis in "xyz"]), np.outer([m0, m1], delta) / 3)
     forces = np.column_stack([atoms["f" + axis] for axis in "xyz"])
     _check(forces[np.argsort(atoms["tag"])], [-force, force])
     virial = -np.outer(delta, force)
@@ -202,16 +209,50 @@ def test_run_refreshes_solution_and_preserves_snapshots(driver):
     np.testing.assert_array_equal(moments, saved)
 
 
+@needs_neighbor
+def test_evaluate_converts_dipoles_between_run_and_frame_units():
+    frame = _dimer()
+    pim = atv.potentials.PimInducedDipole(2, [0.001, 0])
+    sim = atv.Evaluate(units="nano")
+    sim.set_neighbor(atv.neighbor.NeighborList(2, 0.05)).set_evaluator(pim).run(frame)
+    # One active site, alpha / r² in e·nm on the evaluator and e·Å on the input frame.
+    _check(pim.last_mu[pim.dipole_tags == 17], [[0.001 / 0.3**2, 0, 0]])
+    assert frame.meta["units_style"] == "metal"
+    _check(frame["atoms"]["induced_dipole_x"], [1 / 9, 0])
+    _check(atv.units.convert(frame, "nano")["atoms"]["induced_dipole_x"], [1 / 90, 0])
+
+
+@needs("ATV_BUILD_MD")
+def test_set_damping_refreshes_first_verlet_kick():
+    continued, fresh = _dimer(), _dimer()
+    for frame in (continued, fresh):
+        pim = atv.potentials.PimInducedDipole(20, _ALPHA)
+        md = atv.md.MD(units="metal").set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+        md.set_neighbor(atv.neighbor.NeighborList(20, 0.5)).set_evaluator(pim)
+        if frame is continued:
+            md.run(frame, 0)
+        pim.set_damping(None)
+        md.run(frame, 1)
+    for field in ("x", "vx", "fx", "induced_dipole_x"):
+        _check(continued["atoms"][field], fresh["atoms"][field])
+
+
+@needs("ATV_BUILD_MD")
 def test_md_step_updates_induced_dipoles():
     md = atv.md.MD(units="metal").set_integrator(atv.md.integrator.VelocityVerlet(0.001))
     pim = atv.potentials.PimInducedDipole(20, [1, 0])
     md.set_neighbor(atv.neighbor.NeighborList(20, 0.5)).set_evaluator(pim)
-    frame = _dimer()
+    # Reverse the spatial order across a bin boundary to exercise molpy row restoration.
+    frame = _dimer((-3, 0, 0))
+    frame["atoms"]["x"][:] += 2.75
     md.run(frame, 1)
+    np.testing.assert_array_equal(pim.dipole_tags, [3, 17])
+    np.testing.assert_array_equal(frame["atoms"]["tag"], [17, 3])
     distance = np.ptp(frame["atoms"]["x"])
     assert 0 < distance < 3
     # One active site has mu = alpha / r² at the final separation.
-    _check(pim.last_mu[pim.dipole_tags == 17], [[1 / distance**2, 0, 0]])
+    _check(pim.last_mu[pim.dipole_tags == 17], [[-1 / distance**2, 0, 0]])
+    _check(frame["atoms"]["induced_dipole_x"], [-1 / distance**2, 0])
 
 
 @pytest.mark.parametrize("missing", ["charge", "type_id"])

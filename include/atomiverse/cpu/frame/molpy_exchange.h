@@ -87,6 +87,7 @@ Frame from_molpy_for_run(const molrs::FrameRef& src, std::string_view target_pro
 /// | x/y/z [Å]              | required (throws)       | written |
 /// | vx/vy/vz, fx/fy/fz     | optional (zero default) | written unless unset |
 /// | charge [e]             | optional (zero default) | written unless unset |
+/// | induced_dipole_x/y/z [charge × length] | optional (f64) | written when present |
 /// | image (ix/iy/iz)       | optional (i32)          | written unless unset |
 /// | tag                    | optional (i32→TagInt)   | written unless unset (checked i32 narrowing; overflow throws, no silent truncation) |
 /// | atomic_number (Z)      | optional (u64 → `kAtom_atomic_number`; absent ⇒ column removed) | NOT written (per-run immutable input) |
