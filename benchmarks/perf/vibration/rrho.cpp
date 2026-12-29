@@ -1,11 +1,13 @@
-// Connected carbon spring network. Each zero-rest bond has Hessian kI,
+// Connected spring network. Each zero-rest bond has Hessian kI,
 // so only translations are null before projection of the rigid motions.
 #include "../core/timer.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cpu/vibration/atomic_masses.h"
 #include "atomiverse/cpu/vibration/hessian.h"
 #include "atomiverse/cpu/vibration/ir_intensities.h"
+#include "atomiverse/cpu/vibration/mass_weighting.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
 #include "atomiverse/cpu/vibration/thermochem.h"
 #ifdef ATV_HAS_CUDA
@@ -65,7 +67,7 @@ void network(cpu::Frame& frame, AddBond add_bond)
     }
 }
 
-template <class Driver>
+template <bool Weighting = false, class Driver>
 void measure(Session& s, Driver& driver)
 {
     const int n = network_size(s, 512);
@@ -77,7 +79,35 @@ void measure(Session& s, Driver& driver)
     });
     frame.build_special_list();
     driver.build();
-    Timer timer(s, driver, frame, 1);
+    auto timer = [&] {
+        if constexpr (Weighting)
+        {
+            constexpr std::array numbers{26, 29, 35, 53, 79};
+            for (int i = 0; i < n; ++i)
+            {
+                const int z = numbers[i % numbers.size()];
+                frame.span(kAtom_atomic_number)[i] = z;
+                frame.span(kAtom_mass)[i] = cpu::vib::mass_amu(z);
+            }
+            const cpu::vib::MassWeighting* weighting = nullptr;
+            for (const auto& binding : driver.mounted())
+            {
+                if (const auto* component = dynamic_cast<const cpu::vib::MassWeighting*>(binding.component))
+                {
+                    if (weighting)
+                        throw std::logic_error("Multiple mass weighting components");
+                    weighting = component;
+                }
+            }
+            if (!weighting)
+                throw std::logic_error("Missing mass weighting component");
+            return Timer(s, driver, *weighting, frame, 1);
+        }
+        else
+        {
+            return Timer(s, driver, frame, 1);
+        }
+    }();
     timer.warmup();
     timer.measure();
     const auto& result = driver.last_result();
@@ -104,6 +134,18 @@ ATV_PERF_CASE(s,
     driver.on(vib::Phase::force).add(cpu::BondHarmonic{{2}, {0}});
     driver.set_threads(s.threads());
     measure(s, driver);
+}
+
+// atv_perf run --case vibration.mass-weighting-cpu --variant mixed-heavy --size 256 --threads 1 --warmup 1 --repeats 5
+// One weighting includes the component's early returns during finite displacements.
+// Reference: IUPAC 2013 weights and the closed-form harmonic stretch.
+ATV_PERF_CASE(s,
+              {"vibration.mass-weighting-cpu", Backend::cpu, Scope::kernel, "Hessian mass weighting", {"mixed-heavy"}})
+{
+    cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
+    driver.on(vib::Phase::force).add(cpu::BondHarmonic{{2}, {0}});
+    driver.set_threads(s.threads());
+    measure<true>(s, driver);
 }
 
 cpu::vib::HessianResult network_modes(cpu::Frame& frame)

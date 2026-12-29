@@ -389,12 +389,10 @@ void bind_vib(nb::module_& m)
                                   "the semiempirical methods. There is "
                                   "no default — a run with nothing registered raises RuntimeError, "
                                   "because a Hessian of no potential is not a physical zero.\n\n"
-                                  "MASSES COME FROM THE ATOMIC NUMBER, not from the frame's `mass` "
-                                  "column: the analysis reads the `atomic_number` column [Z] and looks "
-                                  "the IUPAC-2013 standard atomic weight up per element, so editing "
-                                  "`mass` cannot move a frequency. The table covers Z = 1..18 (H..Ar) "
-                                  "and has no fallback; anything else raises ValueError naming the "
-                                  "atomic number.\n\n"
+                                  "Mass weighting ignores `mass` and uses isotope-averaged IUPAC 2013 "
+                                  "weights from `atomic_number` (Z = 1–42, 44–60, 62–83 or 90–92). "
+                                  "Unsupported numbers raise ValueError naming Z. Force models may "
+                                  "cover fewer elements.\n\n"
                                   "Configure the driver fully before the first run(): the execution "
                                   "plan is compiled exactly once, so every setter raises RuntimeError "
                                   "afterwards. A different configuration means a new Hessian object.\n\n"
@@ -502,8 +500,8 @@ void bind_vib(nb::module_& m)
             "every setter raises RuntimeError from here on. Running again is "
             "still allowed and repeats the analysis.\n\n"
             "Raises RuntimeError when no force source was registered, and "
-            "ValueError naming the atomic number when an atom's Z is outside "
-            "the mass table's 1..18 range.")
+            "ValueError naming the atomic number when an atom lacks an "
+            "IUPAC 2013 standard weight.")
         .def(
             "last_result", [](const VibHandle& self) { return self.last_result(); },
             "The HessianResult of the most recent analysis — the same values, "

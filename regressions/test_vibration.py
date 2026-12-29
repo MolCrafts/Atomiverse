@@ -47,6 +47,11 @@ def _lj_dimer():
     return System(np.array([1, 8]), np.array([[0.0, 0, 0], [3.2, 2.1, 1.3]]), units="metal")
 
 
+def _heavy_dimer():
+    r = 2 ** (1 / 6) * _LJ_SIGMA
+    return System(np.array([26, 79]), np.array([[0.0, 0, 0], [r, 0, 0]]), units="metal")
+
+
 def _mode_properties(system):
     result = _lj_vibrations(atv.vibration.Hessian(), system)
     masses = np.repeat([MASS[z] for z in system.numbers], 3)
@@ -105,6 +110,14 @@ ROWS = [
     # and directional stencils together cost h² (√6 + (√2)^3) / 6
     # < 9e-7 eV/Å² for h = 0.001 Å.
     Curvature("mode-properties", _lj_dimer, _mode_properties, "lj", ("ATV_BUILD_VIB",), 1.5e-6),
+    Curvature(
+        "lj-heavy-modes",
+        _heavy_dimer,
+        lambda s: _lj_vibrations(atv.vibration.Hessian(), s).hessian,
+        "lj",
+        ("ATV_BUILD_VIB",),
+        1e-5,
+    ),
     Curvature("lj-phonon", argon_crystal, _phonon, "lj", ("ATV_BUILD_VIB",), 1e-5),
     Curvature(
         "lj-phonon-asr", argon_crystal, lambda s: _phonon(s, acoustic_sum_rule=True), "lj", ("ATV_BUILD_VIB",), 1e-5
