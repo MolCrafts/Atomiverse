@@ -158,6 +158,33 @@ constexpr std::array<std::pair<const char*, ATV::md::ElectrodeNeutrality>, 3> kN
      {"electrodes", ATV::md::ElectrodeNeutrality::Electrodes},
      {"system", ATV::md::ElectrodeNeutrality::System}}};
 
+using ElectrodeSolver = cpu::md::ConstPotBO::Solver;
+constexpr std::array<std::pair<const char*, ElectrodeSolver>, 2> kElectrodeSolverNames{
+    {{"cholesky", ElectrodeSolver::Cholesky}, {"cg", ElectrodeSolver::ConjugateGradient}}};
+
+void set_electrode_solver(cpu::md::ConstPotBO& bo, const std::string& solver)
+{
+    for (const auto& [name, value] : kElectrodeSolverNames)
+    {
+        if (solver == name)
+        {
+            bo.set_solver(value);
+            return;
+        }
+    }
+    throw std::invalid_argument("ConstPotBO: solver must be 'cholesky' or 'cg'");
+}
+
+const char* electrode_solver_name(const cpu::md::ConstPotBO& bo)
+{
+    for (const auto& [name, value] : kElectrodeSolverNames)
+    {
+        if (bo.solver() == value)
+            return name;
+    }
+    throw std::logic_error("ConstPotBO: unnamed solver");
+}
+
 /// The profile lives on this process's driver; under the MPI launcher each
 /// run() is a task on fresh rank drivers, which this handle cannot read.
 void require_local_profile()
@@ -1377,8 +1404,6 @@ void bind_md(nb::module_& m)
         .def_prop_ro("last_joint_converged", &Joint::last_joint_converged)
         .def_prop_ro("n_electrode", &Joint::n_electrode);
     using BO = cpu::md::ConstPotBO;
-    static constexpr std::array<std::pair<const char*, BO::Solver>, 2> kSolverNames{
-        {{"cholesky", BO::Solver::Cholesky}, {"cg", BO::Solver::ConjugateGradient}}};
     nb::class_<BO, cpu::Component>(m, "ConstPotBO",
                                    "CPU Gaussian electrode solve before forces at fixed potential or "
                                    "charge. "
@@ -1391,29 +1416,9 @@ void bind_md(nb::module_& m)
              "Neutral xy-periodic slab with open z. Width and split in inverse "
              "Å, minimum real radius in Å, dimensionless Gaussian tail. "
              "Includes all electrostatics.")
-        .def(
-            "set_solver",
-            [](BO& bo, const std::string& solver) {
-                for (const auto& [name, value] : kSolverNames)
-                {
-                    if (solver == name)
-                    {
-                        bo.set_solver(value);
-                        return;
-                    }
-                }
-                throw std::invalid_argument("ConstPotBO: solver must be 'cholesky' or 'cg'");
-            },
-            nb::arg("solver"), "Select 'cholesky' (default) or 'cg'. Both solve in the neutral subspace for slabs.")
-        .def_prop_ro("solver",
-                     [](const BO& bo) {
-                         for (const auto& [name, value] : kSolverNames)
-                         {
-                             if (bo.solver() == value)
-                                 return name;
-                         }
-                         throw std::logic_error("ConstPotBO: unnamed solver");
-                     })
+        .def("set_solver", &set_electrode_solver, nb::arg("solver"),
+             "Select 'cholesky' (default) or 'cg'. Both solve in the neutral subspace for slabs.")
+        .def_prop_ro("solver", &electrode_solver_name, "Selected linear solver.")
         .def("set_convergence", &BO::set_convergence, nb::arg("tol"),
              "Set the relative CG residual tolerance. Slabs also cap the reduced residual at 1e-12 in run potential "
              "units.")
