@@ -124,13 +124,13 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
         throw std::invalid_argument("Invalid CVS-IP-ADC(2)-x root count");
     auto action = [this](const Vector& x) { return apply(x); };
     DavidsonBasis basis(action);
-    const int limit = static_cast<int>(std::min<long long>(d, std::max(48LL, 8LL * count)));
+    const int limit = static_cast<int>(std::min<long long>(d, std::max({96LL, 8LL * count, 4LL * space_.core()})));
     std::vector<int> order(d);
     std::iota(order.begin(), order.end(), 0);
     std::ranges::sort(order, [&](int i, int j) { return diagonal_[i] < diagonal_[j]; });
     // Span the full space when the requested subspace already costs as much.
     // Otherwise seed extra low coordinates for satellites and tied roots.
-    int seeds = limit == d ? d : std::min(limit / 2, 2 * count + 4);
+    int seeds = limit == d ? d : std::max(space_.core(), 2 * count + 4);
     while (seeds < limit / 2 && diagonal_[order[seeds]] == diagonal_[order[seeds - 1]])
         ++seeds;
     for (int k = 0; k < seeds; ++k)
@@ -161,6 +161,10 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
             return Vector(values.data(), values.data() + count);
         if (basis.size() + static_cast<int>(corrections.size()) > limit)
         {
+            // Retain neighbours too. In a cluster of equivalent core
+            // orbitals the identity of the lowest poles can change.
+            for (int k = count; k < seeds; ++k)
+                retained.push_back(basis.combine(vectors, k).first);
             basis.clear();
             for (auto& x : retained)
                 basis.append(std::move(x));
