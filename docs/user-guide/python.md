@@ -3367,6 +3367,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `pair.UhlenbeckFord(epsilon, sigma, cutoff)` | [Repulsive reference fluid](#uhlenbeckford-reference-fluid) with geometric mixing and optional energy shift |
 | `set_evaluator` | `pair.Table(radii, energy, force, length)` | [Linear or cubic pair tables](#pair-tables) with independent energy and radial force columns |
 | `set_evaluator` | `pair.Morse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
+| `set_evaluator` | `pair.MorseSmoothLinear(D, alpha, r0, cutoff)` | [Force-shifted Morse pairs](#force-shifted-morse-pairs) with optional type-specific cutoffs |
 | `set_evaluator` | `pair.Buck(A, rho, C, cutoff)` | Buckingham `A e^{−r/ρ} − C/r⁶`, shifted at the cutoff. `A` [eV], `rho` [Å], `C` [eV·Å⁶], `cutoff` [Å] |
 | `set_evaluator` | `pair.BornGauss(A0, alpha, A1, beta, r0, cutoff)` | [Born repulsion and a Gaussian well](#born-repulsion-and-a-gaussian-well) with optional energy shift |
 | `set_evaluator` | `pair.Born(type_i, type_j, A, rho, sigma, C, D, cutoff)` | Born-Mayer-Huggins / Fumi-Tosi table, one entry per row across the parallel sequences; type keys are **force-field types** (the frame's `type_id`), unlisted pairs do not interact. `A` [eV], `rho` [Å], `sigma` [Å], `C` [eV·Å⁶], `D` [eV·Å⁸], `cutoff` [Å] |
@@ -3821,6 +3822,69 @@ driver.set_evaluator(pair)
 driver.run(frame)
 print(frame.meta["energy_pair"])  # about -0.129278 eV
 ```
+
+#### Force-shifted Morse pairs
+
+Use `atv.potentials.pair.MorseSmoothLinear(D, alpha, r0, cutoff)` when a
+pair crossing the cutoff should contribute zero energy and zero force.
+The ordinary `pair.Morse` subtracts a constant from the energy. This
+variant subtracts the tangent to the Morse curve at the cutoff $c$.
+
+With $x=\exp[-\alpha(r-r_0)]$, $U(r)=D x(x-2)$ and $q=x(c)$,
+the cutoff slope is $g=2D\alpha q(1-q)$. For $0<r<c$ the energy and
+outward radial force at unit weight are
+
+$$
+E(r)=U(r)-U(c)-(r-c)g,\qquad F_r=2D\alpha x(x-1)+g.
+$$
+
+Both are zero for $r\ge c$. At the bare equilibrium separation $r_0$
+the shifted force is $g$. For $D>0$ and $q<1/2$ the minimum moves to
+$r_*=r_0-\log(1-q)/\alpha$. A shorter cutoff with $q\ge1/2$ leaves no
+interior minimum.
+
+Supply a nonnegative depth in energy units, a positive inverse width
+in inverse length, and positive distances in the run's length units.
+For several types, give one row per unordered pair of zero-based
+`atoms.type_id` values, including every cross interaction. The fourth
+entry overrides the default cutoff. The example uses eV and Å.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.ortho([24.0, 24.0, 24.0])
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("mass", np.array([39.948, 39.948]))
+atoms.insert("x", np.array([2.0, 6.0]))
+atoms.insert("y", np.array([3.0, 3.0]))
+atoms.insert("z", np.array([4.0, 4.0]))
+frame["atoms"] = atoms
+
+coeffs = {
+    (0, 0): (0.0104, 1.4, 3.8, 8.0),
+    (1, 0): (0.0124, 1.3, 3.9),
+    (1, 1): (0.009, 1.5, 3.7, 7.75),
+}
+pair = atv.potentials.pair.MorseSmoothLinear(coeffs, cutoff=8.5)
+ev = atv.Evaluate(device="cpu", units="metal")
+ev.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
+ev.set_evaluator(pair)
+ev.run(frame)
+print(frame.meta["energy_pair"], frame["atoms"]["fx"])
+```
+
+Register a neighbor list covering `pair.cutoff`, the largest resolved
+radius. Inspect the rows with `pair.coeffs`. The uniform constructor
+reports its row under `(0, 0)` and needs no type column. Both constructors
+accept `special=(1, 1, 1)` for 1–2, 1–3 and 1–4 weights in $[0,1]$.
+A zero depth or weight disables the interaction. Other coincident sites
+raise `RuntimeError` because the radial direction is undefined.
 
 #### Born repulsion and a Gaussian well
 
