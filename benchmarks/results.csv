@@ -44,6 +44,7 @@ component.pair.lj-class2-soft,cpu,"46,656 atoms, density 0.8, 50 NVE steps",1,AM
 component.pair.lj-expand,cpu,"48,668 atoms",,,,LAMMPS 20250722,,1.08,,2026-12-27
 component.pair.mie-cut,cpu,,,,,LAMMPS,,1.80,,2026-12-28
 component.pair.mie-cut,cuda,,,,,LAMMPS,,22.73,,2026-12-28
+component.pair.sdk,cpu,"46656 atoms, mixed SDK liquid, 100 steps",1,AMD EPYC 9655 96-Core Processor,1.18109,LAMMPS 20250722,1.5984,1.35,288770e9e,2026-12-29
 component.pair.table,cpu,"46,656 atoms",,,,LAMMPS 20250722,,1.02,,2026-12-28
 component.pair.tersoff,cpu,,,,,LAMMPS,,1.38,,2026-12-28
 component.pair.tip4p-cut,cpu,"49,152 atoms",,,,LAMMPS,,1.22,,2026-12-27

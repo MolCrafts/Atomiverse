@@ -386,6 +386,11 @@ def switching_work(frame, _want):
     frame.meta["energy"] = result.total_work
 
 
+def _sdk_mixture():
+    system = argon()
+    return replace(system, types=np.arange(len(system.numbers)) % 3)
+
+
 # The minimum of the pair energy at half coupling: a pair that crosses the cutoff there feels no force.
 _SOFT_CUT = 1.75 ** (1 / 6) * 3.4
 # J. Tersoff, Phys. Rev. B 38, 9902 (1988), the set Si(C).
@@ -439,6 +444,10 @@ METHODS = [
             "dpd": lambda: atv.potentials.pair.Dpd(0.2, 1e-30, 1e-30, 5.0, 0.001),  # without its friction and noise
         }.items()
     ),
+    Method("sdk-mixed", _sdk_mixture, classical(8.5, lambda: atv.potentials.pair.SDK({
+        (0, 0): (0.0104, 3.4), (0, 1): ("lj12_4", 0.011, 3.3), (0, 2): ("lj12_5", 0.009, 3.5),
+        (1, 1): ("lj12_6", 0.012, 3.4), (1, 2): ("lj12_6", 0.008, 3.2), (2, 2): ("lj12_4", 0.010, 3.3),
+    }, 8.5, shift=True)), _CRYSTAL, _PAIRS),
     *(
         Method(name, branched_chain, classical(4.0, term), _ISOLATED, _PAIRS)
         for name, term in {

@@ -45,6 +45,7 @@
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"
 #include "atomiverse/cpu/potentials/pair_morse.h"
+#include "atomiverse/cpu/potentials/pair_sdk.h"
 #include "atomiverse/cpu/potentials/pair_table.h"
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
@@ -63,6 +64,18 @@
 #define ATV_COMPONENT_SUFFIX "-cpu"
 #include "catalog.h"
 #include "pore.h"
+
+namespace atv_perf::component
+{
+constexpr Workload kSdkLiquid{[](int side) {
+                                  auto frame = liquid(side);
+                                  auto types = values(frame, kAtom_type);
+                                  for (int i = 0; i < frame.nlocal(); ++i)
+                                      types[i] = i % 3;
+                                  return frame;
+                              },
+                              36, 100, 0.002};
+} // namespace atv_perf::component
 
 // The rows below run on the CPU only. Move a row to catalog.h, and its header to
 // both files, once it runs on CUDA too.
@@ -116,6 +129,14 @@ ATV_COMPONENT("pair.lj-class2-soft", kLiquid, backend::PairLJClass2Soft{1, 1, 3,
 #endif
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
 ATV_COMPONENT("pair.mie-cut", kLattice, backend::PairMieCut{1, 1, 14, 7, 2.5});
+ATV_COMPONENT("pair.sdk", kSdkLiquid,
+              backend::PairSDK{{{{0, 0}, {"lj9_6", 0.85, 1.00}},
+                                {{0, 1}, {"lj12_4", 1.10, 0.97}},
+                                {{0, 2}, {"lj12_5", 0.93, 1.04}},
+                                {{1, 1}, {"lj12_6", 1.20, 1.01}},
+                                {{1, 2}, {"lj12_6", 0.78, 0.96}},
+                                {{2, 2}, {"lj12_4", 1.03, 0.99}}},
+                               2.5});
 ATV_COMPONENT("pair.table", kNoGradientLattice, tabulated_pair());
 
 // Bonded terms
