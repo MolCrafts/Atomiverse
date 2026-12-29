@@ -167,7 +167,7 @@ using namespace atv_perf::component;
 
 // atv_perf run --case component.angle.mwlc-cpu --size 36 --steps 200 --threads 1 --warmup 1 --repeats 1 --json -
 // 46,656 atoms, 23,328 angles, density 0.8. Five alternating samples on AMD EPYC 9655, one thread each.
-// Best component time 0.264811 s vs LAMMPS 22 Jul 2025 Update 4 Bond 0.24778 s (mwlc only, thermo 1).
+// Best component time 0.256939 s vs LAMMPS 22 Jul 2025 Update 4 Bond 0.25328 s (mwlc only, thermo 1).
 ATV_PERF_CASE(s, {"component.angle.mwlc-cpu", Backend::cpu, Scope::kernel, "Meltable chain bending", {"default"}})
 {
     const auto bend = [] { return cpu::AngleMWLC{{5.}, {0.8}, {4.2}, {1.}}; };
