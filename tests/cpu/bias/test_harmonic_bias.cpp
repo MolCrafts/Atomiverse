@@ -109,7 +109,7 @@ TEST(HarmonicWindows, ConstructorRejectsOverriddenLaunch)
     struct Custom : HarmonicBias
     {
         using HarmonicBias::HarmonicBias;
-        void launch(const cpu::LaunchContext&) override {}
+        void launch(const cpu::LaunchContext& /*ctx*/) override {}
     };
     auto custom = std::make_shared<Custom>(std::make_unique<DistanceCV>(1, 2), 2, 1);
     EXPECT_THROW(HarmonicWindows({custom}), std::invalid_argument);
