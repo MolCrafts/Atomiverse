@@ -176,6 +176,14 @@ Constructors
     force units. No Frame fields change. With analytic=False the central
     difference step h uses Frame length units.
 
+``AdiabaticPropagation(evaluator, initial_amplitudes).run(frames, times_fs)``
+    Return an owned complex array with one row per sample, starting in the first
+    Frame's gauge. Supply ordered atoms with velocities and a normalized vector.
+    Use ``TDA(rhf)`` for isolated singlet excitations or a callable returning
+    energies in eV, a skew velocity coupling in inverse fs and real orthonormal
+    state columns in a fixed basis. Each root must have a unique absolute overlap
+    above 0.8. The path is prescribed and no surface hops occur.
+
 ``TDHF(rhf).solve(n_states, channel=ExcitationChannel.singlet)``
     Full response including de-excitations on the retained RHF reference.
     Request 1 through the number of occupied–virtual pairs. The result uses

@@ -1224,6 +1224,78 @@ void fix_pair_phase(std::vector<double>& d)
 } // namespace
 
 template <>
+internal::CisSnapshot TDA<RHF>::snapshot(Frame& work, int hi, const internal::CisSnapshot* center) const
+{
+    const RHF& src = *mf_;
+    if (src.periodic() || src.density_fitting() != RI::None || src.coulomb() != Coulomb::Direct ||
+        src.mom() != MomStyle::Off || src.is_cpmd() || src.is_xl_bomd() || src.solvent_eps_ != 0 || src.mpi())
+        throw std::invalid_argument("TDA NAC requires molecular exact-integral Aufbau RHF");
+
+    auto owner = std::make_unique<RHF>(src.basis(), src.charge());
+    auto& r = *owner;
+    if (center)
+        r.central_jk_ = center->owner->post_hf_coulomb_cache_();
+    r.copy_settings_(src);
+    r.set_compute_force(false);
+    r.calc_energy(work);
+    if (!r.converged())
+        throw std::runtime_error("TDA NAC: RHF did not converge");
+    // Use the same packed Coulomb integrals as this geometry's RHF
+    // solve. Direct builds without a cache still need the dense ERIs.
+    const auto* cache = r.post_hf_coulomb_cache_();
+    if (!cache)
+        r.materialize_eri_();
+    const auto pack = r.integral_view_();
+    const auto& det = r.determinant();
+    const internal::OrbitalHessian hessian{det, pack.ERI, cache};
+    if (hi >= hessian.n_ov())
+        throw std::invalid_argument("TDA NAC: root out of range");
+    const int occupied = hessian.n_occ();
+    const internal::TDHFPack solver{hessian, internal::Channel::singlet};
+    auto roots = solver.tda(hi + 1 + std::min(2, hessian.n_ov() - hi - 1));
+    for (size_t k = 0; k < roots.omega.size(); ++k)
+    {
+        if (!(roots.omega(k) > 0.001) || (k && !(roots.omega(k) - roots.omega(k - 1) > 1e-6)))
+            throw std::runtime_error("TDA NAC: unstable or unresolved roots");
+    }
+    const auto spin = SlaterDeterminant::Spin::alpha;
+    const auto& f = det.occupations(spin);
+    const auto& c = det.coefficients(spin);
+    RealMatrix ordered = xt::empty_like(c);
+    int i = 0;
+    int a = occupied;
+    for (size_t k = 0; k < f.size(); ++k)
+    {
+        int col = f(k) > 0 ? i++ : a++;
+        for (size_t mu = 0; mu < c.shape()[0]; ++mu)
+            ordered(mu, col) = c(mu, k);
+    }
+    if (pack.spherical())
+        ordered = xt::linalg::dot(pack.c2s, ordered);
+    return {std::move(owner), occupied, std::move(ordered), std::move(roots.X), std::move(roots.omega)};
+}
+
+template <>
+RealMatrix TDA<RHF>::overlap(const internal::CisSnapshot& left, const internal::CisSnapshot& right)
+{
+    if (left.occupied != right.occupied)
+        throw std::runtime_error("TDA NAC: occupations changed");
+    if (left.orbitals.shape() != right.orbitals.shape())
+        throw std::runtime_error("TDA NAC: basis changed");
+    const auto central = left.owner->integral_view_();
+    const auto pack = right.owner->integral_view_();
+    RealMatrix cross = xt::empty<double>({central.shells.size(), pack.shells.size()});
+    for (size_t i = 0; i < central.shells.size(); ++i)
+    {
+        for (size_t j = 0; j < pack.shells.size(); ++j)
+            cross(i, j) = native::overlap(central.shells[i], pack.shells[j]);
+    }
+    const RealMatrix m =
+        xt::linalg::dot(xt::transpose(left.orbitals), RealMatrix(xt::linalg::dot(cross, right.orbitals)));
+    return internal::cis_overlap(m, left.occupied, left.amplitudes, right.amplitudes);
+}
+
+template <>
 std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i, int state_j) const
 {
     if (units::needs_conversion(frame, "electronic"))
@@ -1239,81 +1311,17 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i, int st
             value = inverse_length(value);
         return result;
     }
-    const RHF& src = *mf_;
-
     const int lo = std::min(state_i, state_j);
     const int hi = std::max(state_i, state_j);
     const bool swap = state_i > state_j;
     if (lo < 0 || lo == hi)
         throw std::invalid_argument("TDA NAC: distinct nonnegative roots required");
-    if (src.periodic() || src.density_fitting() != RI::None || src.coulomb() != Coulomb::Direct ||
-        src.mom() != MomStyle::Off || src.is_cpmd() || src.is_xl_bomd() || src.solvent_eps_ != 0 || src.mpi())
-        throw std::invalid_argument("TDA NAC requires molecular exact-integral Aufbau RHF");
-
-    // Keep the central shell storage alive. Each displaced solve owns its
-    // history, so neither a failed solve nor a prior run affects the next.
     Frame work(frame);
-    int occupied = 0;
-    auto solve = [&](RHF& r) {
-        r.copy_settings_(src);
-        r.set_compute_force(false);
-        r.calc_energy(work);
-        if (!r.converged())
-            throw std::runtime_error("TDA NAC: RHF did not converge");
-        // Use the same packed Coulomb integrals as this geometry's RHF
-        // solve. Direct builds without a cache still need the dense ERIs.
-        const auto* cache = r.post_hf_coulomb_cache_();
-        if (!cache)
-            r.materialize_eri_();
-        const auto pack = r.integral_view_();
-        const auto& det = r.determinant();
-        const internal::OrbitalHessian hessian{det, pack.ERI, cache};
-        if (hi >= hessian.n_ov())
-            throw std::invalid_argument("TDA NAC: root out of range");
-        if (occupied && occupied != hessian.n_occ())
-            throw std::runtime_error("TDA NAC: occupations changed");
-        occupied = hessian.n_occ();
-        const internal::TDHFPack solver{hessian, internal::Channel::singlet};
-        const auto roots = solver.tda(hi + 1 + std::min(2, hessian.n_ov() - hi - 1));
-        for (size_t k = 0; k < roots.omega.size(); ++k)
-        {
-            if (!(roots.omega(k) > 0.001) || (k && !(roots.omega(k) - roots.omega(k - 1) > 1e-6)))
-                throw std::runtime_error("TDA NAC: unstable or unresolved roots");
-        }
-        const auto spin = SlaterDeterminant::Spin::alpha;
-        const auto& f = det.occupations(spin);
-        const auto& c = det.coefficients(spin);
-        RealMatrix ordered = xt::empty_like(c);
-        int i = 0;
-        int a = occupied;
-        for (size_t k = 0; k < f.size(); ++k)
-        {
-            int col = f(k) > 0 ? i++ : a++;
-            for (size_t mu = 0; mu < c.shape()[0]; ++mu)
-                ordered(mu, col) = c(mu, k);
-        }
-        if (pack.spherical())
-            ordered = xt::linalg::dot(pack.c2s, ordered);
-        return std::pair{std::move(ordered), roots.X};
-    };
-    RHF center{src.basis(), src.charge()};
-    const auto [c, x] = solve(center);
-    const auto central = center.integral_view_();
+    const auto center = snapshot(work, hi);
     auto difference = [&] {
-        RHF displaced{src.basis(), src.charge()};
-        displaced.central_jk_ = center.post_hf_coulomb_cache_();
-        const auto [other, y] = solve(displaced);
-        const auto pack = displaced.integral_view_();
-        RealMatrix cross = xt::empty<double>({central.shells.size(), pack.shells.size()});
-        for (size_t i = 0; i < central.shells.size(); ++i)
-        {
-            for (size_t j = 0; j < pack.shells.size(); ++j)
-                cross(i, j) = native::overlap(central.shells[i], pack.shells[j]);
-        }
-        const RealMatrix m = xt::linalg::dot(xt::transpose(c), RealMatrix(xt::linalg::dot(cross, other)));
-        return internal::aligned_difference(internal::cis_overlap(m, occupied, x, y), lo, hi);
+        return internal::aligned_difference(overlap(center, snapshot(work, hi, &center)), lo, hi);
     };
-    constexpr double h = 0.002;
+    constexpr double h = internal::nac_step;
     std::vector<double> d;
     d.reserve(std::size_t{3} * work.nlocal());
     for (int atom = 0; atom < work.nlocal(); ++atom)

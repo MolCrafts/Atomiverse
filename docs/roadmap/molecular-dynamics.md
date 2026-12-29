@@ -150,6 +150,7 @@ cluster hardware.
 | PIMD skeleton | ✓ | ✓ | Ring springs and IdentityReplication. Exact free and per-bead harmonic modes, equal masses, centroid positions and finite-P squared gyration radius. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/pimd) |
 | Periodic Lennard-Jones RPMD | ✓ | ○ | One or several types, bonded terms and the mesh Coulomb sum (`Rpmd::set_evaluator` takes any evaluator). Fixed orthorhombic cell; explicit images or unambiguous shortest links. [evidence](../../python/tests/test_rpmd.py) [evidence](../../tests/cpu/path/test_rpmd.cpp) Also supports fixed fully periodic triclinic cells. Inferred Cartesian links must close without winding. |
 | RPMD / PILE / contraction | ◐ | ○ | `Pimd`: local PILE for equal-mass free and harmonically trapped modes. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/pimd) `Rpmd`: microcanonical, for free or trapped particles or, without a trap, any evaluator; `set_slow_evaluator` contracts an evaluator to an odd number of beads. No thermostat. |
+| Prescribed-path nonadiabatic state propagation | ✓ | ○ | Real singlet TDA or fixed-basis model, prescribed velocities [evidence](../../python/tests/test_adiabatic_propagation.py) |
 | FSSH / Ehrenfest | ○ | ○ | NAC vectors ship; no dynamics consumer |
 
 ## 7. Vibrations
