@@ -1449,6 +1449,15 @@ means more beta than alpha
 electrons on that atom. Mulliken populations depend on the basis set, so
 compare results at the same basis and geometry.
 
+### Hirshfeld charges
+
+With a sampled electron density, use
+`atv.scf.hirshfeld_charge(frame, rho, origin, lengths, beta)` to obtain
+one net charge per atom without an SCF solve. The charges preserve the
+electron count on the supplied grid, including any loss from truncating
+the density. See the [Gaussian proatom example](../tutorial/ch20-hf-properties-environment.md#hirshfeld-charges-from-a-density-grid)
+for the array layout, grid units and species exponents.
+
 ### Spin-conserving UHF excitations
 
 After `mf.calc_energy(frame)` converges a UHF reference, call

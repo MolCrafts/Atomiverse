@@ -38,6 +38,7 @@ G0W0 = _cpp.G0W0
 G0W0Result = _cpp.G0W0Result
 GHF = _cpp.GHF
 Hessian = _cpp.ScfHessian
+hirshfeld_charge = _cpp.hirshfeld_charge
 IPADC2Result = _cpp.IPADC2Result
 MKCharges = _cpp.MKCharges
 MomStyle = _cpp.MomStyle
