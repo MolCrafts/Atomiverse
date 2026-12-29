@@ -120,29 +120,28 @@ void MC::install_defaults()
 void MC::validate_components() const
 {
     this->require_mover();
-    const auto& bindings = this->mounted();
-    const auto generators = std::count_if(bindings.begin(), bindings.end(), [](const auto& binding) {
-        return binding.phase == ATV::slot_of(Phase::propose) &&
-               dynamic_cast<const cpu::Mover*>(binding.component) != nullptr;
-    });
-    if (generators != 1)
-        throw std::runtime_error("MC requires exactly one proposer; use MoveSelector to mix movers");
     const bool semigrand = semigrand_();
-    for (const auto& binding : bindings)
+    int generators = 0;
+    for (const auto& binding : this->mounted())
     {
         const auto& component = *binding.component;
         if (binding.phase == ATV::slot_of(Phase::energy) && component.frequency() > 1)
             throw std::runtime_error("MC energy components must run at every trial: " + component.name());
-        if (dynamic_cast<const cpu::Mover*>(&component) != nullptr &&
-            semigrand != (dynamic_cast<const TransmutationMove*>(&component) != nullptr))
-            throw std::invalid_argument("MC requires set_semigrand and a direct TransmutationMove together");
         if (semigrand && (component.provides_energy() || component.provides_force()))
         {
             const auto* lj = dynamic_cast<const cpu::PairLJCut*>(&component);
             if (!lj || lj->tail_correction())
                 throw std::invalid_argument("Semigrand MC requires LJCut without tail correction");
         }
+        if (binding.phase == ATV::slot_of(Phase::propose) && dynamic_cast<const cpu::Mover*>(&component) != nullptr)
+        {
+            ++generators;
+            if (semigrand != (dynamic_cast<const TransmutationMove*>(&component) != nullptr))
+                throw std::invalid_argument("MC requires set_semigrand and a direct TransmutationMove together");
+        }
     }
+    if (generators != 1)
+        throw std::runtime_error("MC requires exactly one proposer; use MoveSelector to mix movers");
     this->require_energy();
     if (!this->outcome_)
     {
