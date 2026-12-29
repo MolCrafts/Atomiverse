@@ -35,8 +35,6 @@
 namespace ATV::cpu::semiempirical::internal::dftb2
 {
 
-struct BlochOrbitals;
-
 inline constexpr const char* kDftbSpinHowto = "; call set_spin(basis_data::kDftbSpinConstantsPbeHa)";
 
 /// Retained iterates in the Anderson charge mixer (dimensionless).

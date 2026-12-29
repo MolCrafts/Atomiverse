@@ -1,7 +1,6 @@
 /// @file src/cpu/semiempirical/dftb2_scc_kmesh.cpp
 /// @brief Charge loop of DFTB2 on a Monkhorst-Pack mesh: Bloch H0(k), S(k), densities.
 #include "dftb2_workspace.h"
-#include "td_dftb2_kmesh.h"
 
 #include <algorithm>
 #include <cmath>

@@ -210,8 +210,9 @@ separately from the OpenMOPAC comparison.
   truncates γ at the Slater–Koster cutoff.
 - Periodic D3 needs an orthorhombic cell. The on-site correction
   (DFTB+ `OnSiteCorrection`) is open.
-- TD-DFTB Casida is closed-shell MioSketch at Γ; 3ob and a collinear
-  reference are open.
+- TD-DFTB Casida supports closed-shell MioSketch at Γ and on insulating
+  k-point meshes. Mesh optical properties, 3ob and open-shell references
+  remain open.
 - Analytic (closed-form) Hessians anywhere in this chapter — all FD via
   `cpu::vib::Hessian`. xtb `--hess` is numerical too.
 - CUDA AM1/RM1/MNDO/PM3 molecular E/q/ΔHf/analytic F and Evaluate composition are
