@@ -248,6 +248,9 @@ def solvation_windows(
     0 to 1 (hydrate in reverse). Supply one stream of (ID, Frame) per state,
     sharing the (0, 1) join. Keep the box, atom order, charges, tags and uint64
     group_mask (1 neutral solute, 2 solvent) fixed. Use a covering NeighborList.
+    Each measurement requires all atoms on one rank. Domain-decomposed
+    frames are unsupported.
+
     Uniform epsilon, sigma, sigma_c and cutoff use run units. The dimensionless
     alpha and power pairs are in charge, LJ order. No bonds, switching or tails.
 

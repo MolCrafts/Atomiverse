@@ -1400,10 +1400,11 @@ the cutoff. The dimensionless `alpha` and `power` pairs are ordered charge,
 LJ and default to (0.5, 0.5) and (2, 2). Powers must be at least one.
 Use a fixed box with periodic face heights at least twice the cutoff, unique
 atom tags, unchanged charges and atom order, and uint64 `group_mask`
-values 1 (solute) and 2 (solvent). Both groups must be present. Coincident
-sites are singular at the hard endpoint. This direct cutoff model excludes
-bonded topology, special pair exclusions, switching, tails and reciprocal
-terms.
+values 1 (solute) and 2 (solvent). Both groups must be present. Each
+measurement requires all atoms on one rank. Domain-decomposed frames are
+unsupported. Coincident sites are singular at the hard endpoint.
+This direct cutoff model excludes bonded topology, special pair exclusions,
+switching, tails and reciprocal terms.
 
 This small example reuses a geometry to show the record layout. For an
 estimate, replace each stream with samples equilibrated at its source state.

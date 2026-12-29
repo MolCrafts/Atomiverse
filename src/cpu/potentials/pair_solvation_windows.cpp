@@ -13,12 +13,13 @@ PairSolvationWindows::PairSolvationWindows(double epsilon, double sigma, double 
                                            const std::vector<std::array<double, 2>>& targets,
                                            std::array<double, 2> alpha, std::array<double, 2> power)
     : Pair(cutoff), lj_(epsilon, sigma, cutoff, alpha[1], power[1]), coul_(cutoff, sigma_c, alpha[0], power[0]),
-      results_(targets.size())
+      alpha_c_(alpha[0]), results_(targets.size())
 {
     if (targets.empty() || !std::isnormal(cutoff * cutoff) || !std::isfinite(lj_.eps4) || !std::isnormal(lj_.sigma6) ||
         !std::isfinite(lj_.shift) || !std::isnormal(lj_.alpha_sigma6) || !std::isnormal(coul_.alpha_sigma6) ||
         !std::isfinite(power[0]) || !std::isfinite(power[1]) || power[0] < 1 || power[1] < 1)
         throw std::invalid_argument("Supply solvation targets, finite coefficients and powers >= 1");
+    laws_.reserve(targets.size());
     for (const auto& target : targets)
     {
         auto law = [&](int leg, double scale) {
@@ -30,6 +31,15 @@ PairSolvationWindows::PairSolvationWindows(double epsilon, double sigma, double 
         };
         laws_.push_back({law(0, coul_.alpha_sigma6), law(1, lj_.alpha_sigma6)});
     }
+}
+
+std::vector<std::array<double, 2>> PairSolvationWindows::targets() const
+{
+    std::vector<std::array<double, 2>> couplings;
+    couplings.reserve(laws_.size());
+    for (const auto& law : laws_)
+        couplings.push_back({law[0].lambda, law[1].lambda});
+    return couplings;
 }
 
 void PairSolvationWindows::set_source(std::size_t index)

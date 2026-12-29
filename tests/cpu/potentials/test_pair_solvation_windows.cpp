@@ -17,6 +17,21 @@ TEST(PairSolvationWindows, ConstructorRejectsInvalidTargets)
     EXPECT_THROW(PairSolvationWindows(1, 1, 1, 2, {{1, 0}}, {1, 1}, {1, .5}), std::invalid_argument);
 }
 
+TEST(PairSolvationWindows, ConstructorPreservesHamiltonianAndTargetOrder)
+{
+    const std::vector<std::array<double, 2>> targets{{0, .3}, {.7, 1}, {0, .3}};
+    const std::array<double, 2> power{1.5, 3};
+    const PairSolvationWindows pair(.75, 3.2, 2.8, 8, targets, {.4, .6}, power);
+    EXPECT_EQ(pair.targets(), targets);
+    EXPECT_DOUBLE_EQ(pair.epsilon(), .75);
+    EXPECT_DOUBLE_EQ(pair.sigma(), 3.2);
+    EXPECT_DOUBLE_EQ(pair.sigma_c(), 2.8);
+    EXPECT_DOUBLE_EQ(pair.pair_cutoff(), 8);
+    EXPECT_DOUBLE_EQ(pair.alpha()[0], .4);
+    EXPECT_DOUBLE_EQ(pair.alpha()[1], .6);
+    EXPECT_EQ(pair.power(), power);
+}
+
 TEST(PairSolvationWindows, ResultsRetainZeroAmplitudeDerivative)
 {
     cpu::Frame frame(2);
