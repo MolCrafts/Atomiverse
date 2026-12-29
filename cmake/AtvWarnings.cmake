@@ -32,5 +32,8 @@ if(ATV_SANITIZE)
     add_compile_options(
         "$<$<COMPILE_LANGUAGE:CXX>:-fsanitize=${ATV_SANITIZE};-fno-sanitize=pointer-overflow;-fno-sanitize-recover=all;-fno-omit-frame-pointer;-g1>"
     )
+    # The instrumented code makes GCC warn about sound code of the standard library, and its manual advises against
+    # -Werror here. The build without sanitizers fails on the warnings of the same sources.
+    add_compile_options("$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wno-error>")
     add_link_options("-fsanitize=${ATV_SANITIZE}")
 endif()
