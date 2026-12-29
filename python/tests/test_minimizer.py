@@ -10,7 +10,7 @@ claimed CPU minimize domain:
   optimizer publishes metrics, a criterion judges them).
 * the four variable-cell relaxers plus ``PressureConverged`` /
   ``StressConverged``.
-* ac-003: ``Minimize.set_evaluator`` accepts every component type
+* ``Minimize.set_evaluator`` accepts every component type
   ``MD.set_evaluator`` accepts, because both facades read ONE dispatch
   table.
 * the late-setter contract already pinned for MD
@@ -180,7 +180,7 @@ def _lj_dimer_minimize(optimizer: object, criterion: object) -> Minimize:
     return opt
 
 
-# ── ac-001: CG and FIRE reach the analytic LJ minimum ───────────────
+# ── CG and FIRE reach the analytic LJ minimum ───────────────
 
 
 @pytest.mark.parametrize("replace_fixed", [False, True])
@@ -481,7 +481,7 @@ def test_fire_minimizes_dimer_to_rmin() -> None:
     assert "force_converged" in result.stop_reason
 
 
-# ── ac-002: variable-cell relaxation ────────────────────────────────
+# ── variable-cell relaxation ────────────────────────────────
 #
 # Two Ar atoms 3.0 A apart in a
 # 6.0 A cubic cell — compressed well inside the LJ minimum, so the virial
@@ -700,7 +700,7 @@ def test_joint_isotropic_relax_scales_the_atomic_step(device) -> None:
     np.testing.assert_array_equal(frame.meta["stress"], np.zeros(6))
 
 
-# ── ac-003: ONE evaluator dispatch table ────────────────────────────
+# ── ONE evaluator dispatch table ────────────────────────────
 #
 # Both facades read ONE table (`atomiverse._dispatch`), so every force
 # source MD accepts, Minimize accepts. A second copy would be free to
@@ -710,8 +710,7 @@ def test_joint_isotropic_relax_scales_the_atomic_step(device) -> None:
 # `atomiverse.md._EVALUATOR_DISPATCH is atomiverse.minimizer._EVALUATOR_DISPATCH`
 # — both facade attributes already exist under those names today, so the
 # assertion adds no new naming, and it holds for ANY internal module the
-# shared table ends up living in (spec says python/src/atomiverse/
-# _dispatch.py). Importing the internal module by name and pinning the
+# shared table ends up living in. Importing the internal module by name and pinning the
 # table's name there would overfit a private detail the spec leaves to
 # the implementer.
 
@@ -732,7 +731,7 @@ def test_evaluator_dispatch_is_one_shared_table() -> None:
 
 @needs("ATV_BUILD_MD")
 def test_minimize_dispatch_covers_every_md_type() -> None:
-    """The behavioral half of ac-003, including capability-gated types.
+    """Including capability-gated types.
 
     ``KSpacePME`` / ``AM1`` / ``PW`` join MD's table only
     on an extension that carries them; asserting key-set equality covers
@@ -753,21 +752,9 @@ def test_set_evaluator_still_rejects_unknown_type() -> None:
 
 # ── A chargeless frame under a Coulomb model is refused ─────────────
 #
-# ONE dispatch table (ac-003 above) means Minimize accepts every force
-# source MD accepts — including the three Coulomb styles. It does NOT yet
-# mean Minimize *guards* them: `MdHandle::require_charge_column`
-# (python/src/bindings/bind_md.cpp) rejects a molpy Frame with no `charge`
-# column before an electrostatic MD run, and `MinimizeHandle::run`
-# (python/src/bindings/bind_minimizer.cpp:215) has no equivalent. The
-# consequence is the exact failure mode that guard was written for:
-# `cpu::from_molpy` allocates the optional `charge` column and zero-fills
-# it, so a forgotten charge column and a deliberately neutral system are
-# indistinguishable by the time the optimizer runs — the geometry relaxes
-# under LJ (or under nothing) while the electrostatics the caller asked
-# for is silently absent, and the result looks plausible.
-#
-# The refusal belongs to the SAME boundary for both drivers: the molpy
-# Frame is the last place where a column's absence is visible.
+# `cpu::from_molpy` fills an absent `charge` column with zeros, so the molpy
+# Frame is the last place where a forgotten column differs from a neutral
+# system.
 
 
 class TestMinimizeFailsLoud:
@@ -818,7 +805,7 @@ class TestMinimizeLateSetters:
     """Reconfiguring a Minimize after its first ``run()`` fails loud.
 
     Re-running an UNCHANGED configuration stays legal — Minimize is
-    re-runnable by contract (spec py-minimize-full, DECIDED 2026-08-15),
+    re-runnable by contract,
     and chunked optimization is the normal way to interleave analysis.
     """
 

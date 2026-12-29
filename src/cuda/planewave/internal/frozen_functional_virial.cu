@@ -1290,8 +1290,7 @@ struct FrozenFunctionalWorkspace::Impl
         ATV_CUDA_CHECK(cudaMemcpyAsync(&host_certificate, device_certificate, sizeof(host_certificate),
                                        cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-        // The symmetric nine lanes above are reconstructed from legacy six
-        // sigma, not qualification of a native nine-component derivative.
+        // The nine lanes above are reconstructed from the six components of the symmetric tensor.
         require((host_certificate.finite != 0) && (host_certificate.reference_unchanged != 0) &&
                     std::isfinite(host_certificate.density_mismatch_squared),
                 "fallback finite/reference certificate failed");

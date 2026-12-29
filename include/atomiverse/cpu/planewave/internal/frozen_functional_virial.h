@@ -26,7 +26,7 @@ struct FrozenFunctionalVirial
 // does not assert a global insulating gap.
 // Fixed LSDA at actual Gamma additionally admits declared Na>0, Nb=0 with
 // canonical zero-row beta blocks and exactly zero beta densities. Other empty
-// fixed/Gaussian channels retain the earlier public path.
+// fixed/Gaussian channels use the finite-difference path of `PW::calc_stress`.
 // The explicit
 // orbital_density_G in bands is used consistently with its C/f/w for every
 // electronic term. The accepted problem, density, operators and result remain

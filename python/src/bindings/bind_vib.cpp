@@ -1,6 +1,6 @@
 /// @file python/src/bindings/bind_vib.cpp
-/// @brief Harmonic vibrational analysis (spec py-vib): the central
-///        finite-difference Hessian driver `cpu::vib::Hessian` and its result.
+/// @brief Harmonic vibrational analysis: the central finite-difference Hessian driver
+///        `cpu::vib::Hessian` and its result.
 ///
 /// Public surface mirrors the C++ preset:
 ///
@@ -12,24 +12,13 @@
 ///   result.frequencies                       # [cm^-1], 3N-6 / 3N-5 entries
 /// @endcode
 ///
-/// Three properties of this binding are worth stating up front.
-///
-///  1. **No file output by default.** The C++ preset defaults to
-///     `"frequencies.tsv"` / prefix `"mode"`, which writes into whatever
-///     directory the process happens to sit in. The Python defaults are the
-///     empty path and the empty prefix — the explicit "disabled" spelling the
-///     two Recorders now honour (`frequency_report.cpp`,
-///     `normal_mode_writer.cpp`). Pass a path to opt in.
-///  2. **No launcher gate.** There is no vibration task in the MPI launcher
-///     protocol and no `LauncherGate` probe here: like the Gaussian SCF
-///     methods (`bind_scf.cpp`) a Hessian run is simply local to this process.
-///     The 6N displacement loop is deterministic, so N ranks each running it
-///     would agree rather than silently diverge the way N Markov chains do —
-///     which is why MC refuses and this does not.
-///  3. **Lazy build.** `Driver::validate_components()` needs the force source
-///     to be registered already, so the plan is compiled on the first `run()`,
-///     not in the constructor. As in MC that makes the plan a
-///     compile-exactly-once affair, so the setters refuse to run afterwards.
+/// 1. **No file output by default.** The C++ preset writes `"frequencies.tsv"` and
+///    mode files with the prefix `"mode"`; the Python defaults are the empty path and prefix, which
+///    disable the two Recorders (`frequency_report.cpp`, `normal_mode_writer.cpp`).
+/// 2. **No launcher task.** A Hessian run is local to this process; the displacement loop is
+///    deterministic, so ranks that each run it agree.
+/// 3. **Lazy build.** `Driver::validate_components()` needs the force source, so the plan is
+///    compiled on the first `run()`, and the setters refuse to run afterwards.
 ///
 /// Whole body gated on `ATV_HAS_VIB` (emitted by `AtvProductModules.cmake` for
 /// `ATV_BUILD_VIB=ON`), matching the `bind.cpp` dispatch line.
@@ -131,12 +120,9 @@ struct VibHandle final : python::HessianHandle<cpu::vib::Hessian>
 #ifdef ATV_HAS_NEIGHBOR
     /// @brief Install the neighbor list in its finite-difference form.
     ///
-    /// `every=1, delay=0, check=yes`, spelled out because a deferred check
-    /// is wrong here for the same reason it is wrong for Monte Carlo: the
-    /// displacement loop is not a trajectory, so "N steps since the last
-    /// rebuild" bounds nothing. With the check ON the half-skin test
-    /// still decides, so a +/-1e-3 A displacement pattern pays for exactly one
-    /// build rather than 6N of them.
+    /// `every=1, delay=0, check=yes`: the displacement loop is not a trajectory, so a number of steps
+    /// since the last rebuild bounds nothing. The half-skin test still decides, so displacements of
+    /// ±1e-3 Å cost one build, not 6N.
     ///
     /// @param p Cutoff [A] and skin [A], as the shared task mirror.
     void set_neighbor(const cpu::task::NeighborListParams& p)
@@ -187,10 +173,9 @@ void bind_vib(nb::module_& m)
                               "and `g_thermal` carry the same number.\n\n"
                               "Every array property returns a FRESH numpy array that owns its "
                               "buffer, so it is unaffected by a later run() on the same driver.")
-        // `nb::rv_policy::move` on every array property: the default for a
-        // property getter is `reference_internal`, which the binding refuses for
-        // an ndarray that already carries its own capsule owner — and these
-        // deliberately do, since they are copies that outlive the driver.
+        // `nb::rv_policy::move` on every array property: the default for a property getter,
+        // `reference_internal`, is refused for an ndarray that has its own capsule owner, as these
+        // copies do.
         .def_prop_ro(
             "frequencies", [](const HessianResult& r) { return to_vector_array(tensor_span(r.frequencies)); },
             nb::rv_policy::move,

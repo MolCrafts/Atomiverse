@@ -19,8 +19,7 @@ namespace ATV::cpu::md
 /// final_integrate:   v(t+dt)   = v(t+dt/2) + (dt/2)*f(t+dt)/m
 ///
 /// The run's `ftm2v` is folded into the half-kick (`dtf = 0.5·dt·ftm2v`,
-///`v += dtf·f/m`). Point masses only; rotational degrees of freedom are out of
-///scope.
+/// `v += dtf·f/m`). Point masses only.
 class VelocityVerlet : public cpu::Integrator, public cpu::TimestepProvider
 {
   public:

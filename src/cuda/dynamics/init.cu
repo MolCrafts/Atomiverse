@@ -254,7 +254,7 @@ void InitVelocity::launch(const LaunchContext& /*ctx*/)
 
 // ── ZeroMomentum ────────────────────────────────────────────────────
 //
-// CUDA sibling of `cpu::md::ZeroLinearMomentum`. Drops the net COM
+// CUDA sibling of `cpu::md::ZeroMomentum`. Drops the net COM
 // linear momentum every `freq` `end_of_step` invocations. Same kernels
 // as `InitVelocity::build`'s helpers (`accumulate_momentum`,
 // `remove_com` in the anonymous namespace above) — they are file-local
@@ -272,7 +272,7 @@ void ZeroMomentum::build(const BuildContext& /*ctx*/)
 
 void ZeroMomentum::launch(const LaunchContext& ctx)
 {
-    // Frequency gate matches `cpu::md::ZeroLinearMomentum`: skip every
+    // Frequency gate matches `cpu::md::ZeroMomentum`: skip every
     // step that is not a multiple of `freq_`. step counter is local so
     // a shared lvalue ZeroMomentum can be re-registered into successive
     // per-stage drivers without the gate getting confused by out-of-band

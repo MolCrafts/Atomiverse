@@ -17,16 +17,9 @@
 ///     d_xx and d_xy — the classic pitfall). Sandwiching the unit-normalized
 ///     Cartesian overlap with block(l) yields exactly the spherical overlap.
 ///
-/// The matrices are a static data table (l ≤ 4; the g rows are needed by
-/// def2-TZVPPD orbitals and the def2-JKFIT auxiliary basis), not generated at
-/// run time: published coefficients and densities depend on the common
-/// m-ordering/phase convention, and `core/real_harmonics.h`'s generator
-/// deliberately leaves m-ordering unspecified. The unit test cross-checks the
-/// spanned space against the closed-form overlap identity instead.
-///
-/// Why a table and not the `real_solid_harmonics(l)` generator: that
-/// generator deliberately leaves the m-ordering unspecified, which makes a
-/// convention-pinned transform from it ill-defined; the constants are therefore
+/// The matrices are a static data table (l ≤ 4; the g rows are needed by def2-TZVPPD orbitals and the
+/// def2-JKFIT auxiliary basis). Published coefficients and densities depend on the common
+/// m-ordering and phase convention, which the generator in `core/real_harmonics.h` leaves unspecified.
 /// tabulated in the common convention.
 #pragma once
 

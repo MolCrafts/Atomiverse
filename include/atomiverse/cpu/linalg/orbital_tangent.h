@@ -3,29 +3,13 @@
 ///        projection, and Löwdin re-orthonormalization of an occupied
 ///        coefficient block under a non-unit overlap metric `S`.
 ///
-/// **Why a metric appears at all.** Atom-centred basis functions are not
-/// mutually orthogonal, so their overlap matrix `S` (entries
-/// \(S_{\mu\nu} = \int \chi_\mu^{*}\chi_\nu\,d\mathbf{r}\), dimensionless,
-/// symmetric/Hermitian and positive definite) is not the identity. Orbitals
-/// expanded in such a basis are orthonormal only in the sense
-/// `C^T S C = I` (real coefficients, Γ-point — the single \(k = 0\) sampling
-/// point of a periodic cell) or `C† S C = I` (complex Bloch states at a sampled
-/// reciprocal-space wavevector \(k\), with `†` the conjugate transpose). Here
-/// `C` is the [nb x no] coefficient block, `nb` = number of basis functions,
-/// `no` = number of occupied (or otherwise active) orbitals. Everything in this
-/// header is one piece of the algebra of that constraint surface: the projector
-/// onto its tangent directions, the constrained gradient of the band energy,
-/// and the projection back onto it after roundoff.
-///
-/// Method-agnostic dense algebra — no method, basis or unit system is assumed.
-/// Consumed today by the GPW orbital-transformation (OT) minimizer
-/// (`cpu/gpw/internal/ot.h`, which adds the OT parameterization, the
-/// preconditioners and the fixed-H minimizers on top of these) and by the
-/// Car–Parrinello electronic propagators `cpu::electronic::Cpmd` /
-/// `cpu::electronic::CpmdCplx`, which integrate the same constrained manifold
-/// in time. (`cpu::electronic::XlBomd` does **not** use these primitives: it
-/// propagates a density matrix and never touches the overlap metric.) Extracted
-/// from `cpu/gpw/internal/ot` so a propagator needs no GPW dependency.
+/// Atom-centred basis functions are not mutually orthogonal: their overlap matrix `S` (entries
+/// \(S_{\mu\nu} = \int \chi_\mu^{*}\chi_\nu\,d\mathbf{r}\), dimensionless, Hermitian, positive
+/// definite) is not the identity. Orbitals are orthonormal in the sense `C^T S C = I` (real, Γ point)
+/// or `C† S C = I` (complex Bloch states at a k-point), with `C` the [nb x no] coefficient block,
+/// `nb` the number of basis functions and `no` the number of occupied orbitals. This header holds the
+/// projector onto the tangent directions of that constraint, the constrained gradient of the band
+/// energy, and the projection back onto the constraint. No method, basis or unit system is assumed.
 ///
 /// References:
 ///   - VandeVondele & Hutter, J. Chem. Phys. 118, 4365 (2003)
@@ -52,14 +36,9 @@ namespace ATV::cpu::linalg
 /// @brief Apply a scalar function through a symmetric eigendecomposition:
 ///        `f(G) = V diag(f(θ)) V^T` for `G = V diag(θ) V^T`.
 ///
-/// A *matrix function* is defined by acting on the spectrum: eigendecompose the
-/// symmetric input `G` into eigenvalues θ (a vector of length n, ascending) and
-/// orthonormal eigenvectors `V` (columns), apply the scalar `f` to each θ, and
-/// reassemble. This is how `cos(U)`, `sinc(U)`, `M^{-1}` and `M^{-1/2}` are
-/// formed on the small symmetric blocks of the OT manifold — `x^T S x` and
-/// `C^T S C` (dimensionless overlap blocks), `T + S` and `H + a S` (the
-/// preconditioner blocks in `cpu/gpw/internal/ot.h`).
-/// Header-inline free math with no owning type.
+/// The spectral definition: eigendecompose `G` into eigenvalues θ (ascending) and orthonormal
+/// eigenvectors `V` (columns), apply `f` to each θ, and reassemble. Forms `cos(U)`, `sinc(U)`,
+/// `M^{-1}` and `M^{-1/2}` on small symmetric blocks.
 ///
 /// @param G Real symmetric matrix [n x n] (units are matrix-dependent:
 ///          dimensionless for overlap blocks, Hartree for Hamiltonian blocks).
@@ -164,7 +143,7 @@ RealMatrix s_tangent(const RealMatrix& C, const RealMatrix& S, const RealMatrix&
 /// This is the self-consistent-field (SCF) error vector: `||g|| -> 0` at the
 /// self-consistent ground state of a gapped system, where
 /// `H C = S C (C^T H C)` holds — substituting it makes the two terms cancel
-/// identically. Closed-shell default `occ=2` recovers the historical factor 4;
+/// identically. The closed-shell default `occ=2` gives the factor 4;
 /// unrestricted Kohn–Sham (UKS) spin channels use `occ=1` (single occupation,
 /// `P = C C^T`).
 ///

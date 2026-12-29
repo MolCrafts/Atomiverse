@@ -24,7 +24,7 @@ static_assert(kClusterSize == warp::kSubgroupSize, "One GPU subgroup processes e
 
 /// @brief uint64 words of interaction mask per CSR cluster-pair.
 ///
-/// Layout (locked for force kernels, phase 02–03):
+/// Layout, shared with the force kernels:
 ///   For CSR entry `p` (cluster pair ci→cj), bits live in
 ///   `mask + p * kMaskWords` … `+ kMaskWords - 1`.
 ///   Bit for (i_slot, j_slot) is at linear index `i_slot * kClusterSize + j_slot`

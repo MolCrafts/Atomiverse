@@ -758,7 +758,7 @@ inline std::vector<Case> cases()
                    [](cuda::md::MD& s, const Style& u) {
                        s.set_integrator(cuda::md::NoseHooverNH{u.T(kT), u.time(40.0), 0.0, 0.0, u.time(kDt)});
                    }});
-    // A temperature ramp over the run span (host-side target today).
+    // A temperature ramp over the run span (host-side target).
     out.push_back(
         {"NoseHooverNHRamp", System::lj,
          [](cpu::md::MD& s, const Style& u) {

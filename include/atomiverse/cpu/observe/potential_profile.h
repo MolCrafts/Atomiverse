@@ -1,10 +1,9 @@
 /// @file cpu/observe/potential_profile.h
 /// @brief PotentialProfile — planar slab electrostatic potential \(\Psi(z)\).
 ///
-/// E10 map: post-process / on-the-fly electrostatic potential profile for
-/// classical electrode / EDL slabs. Frame-immutable Observer that bins
-/// `kAtom_charge` along \(z\) into \(\rho(z)\) and integrates the planar
-/// Poisson equation in MD metal units:
+/// Electrostatic potential profile for classical electrode / double-layer slabs, on the fly or as
+/// post-processing. The Observer does not change the Frame; it bins `kAtom_charge` along \(z\) into
+/// \(\rho(z)\) and integrates the planar Poisson equation in MD metal units:
 ///
 /// \[
 ///   \frac{\mathrm{d} E_z}{\mathrm{d} z}
@@ -18,7 +17,7 @@
 /// capacitor / vacuum left of the left wall).
 ///
 /// Does **not** solve constant-potential charges — it measures whatever is
-/// already on the Frame. Axis is \(z\) only in this foothold.
+/// already on the Frame. The axis is \(z\).
 ///
 /// Refs: Jackson Classical Electrodynamics (planar Poisson); Marin-Laflèche et
 /// al., JOSS 5, 2373 (2020); Scalfi et al. PCCP 22, 10480 (2020) EDL profiles.

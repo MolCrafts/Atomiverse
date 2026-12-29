@@ -408,7 +408,7 @@ ForceScratch3ob::ForceScratch3ob(int orbitals, int occupied) : scaled(static_cas
 /// SCC-DFTB2/3 on 3ob tables. Internally Ha/Bohr; writes Frame forces in eV/Å and
 /// stress in eV/Å³ Voigt (xx,yy,zz,xy,xz,yz), mechanical convention
 /// σ = −(1/Ω)∂E/∂ε — same assembly and same sign as the restricted MioSketch
-/// path (`analytic_forces_restricted`).
+/// path.
 ///
 /// `scc_3ob` is a raw-distance **cluster** sum (no lattice images, no
 /// min-image), so E depends on geometry only through the pair bond vectors and

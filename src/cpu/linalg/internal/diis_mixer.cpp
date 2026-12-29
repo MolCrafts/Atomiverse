@@ -232,9 +232,8 @@ RealMatrix DIISMixer::step(const RealMatrix& F, const RealMatrix& e, const RealM
 std::pair<RealMatrix, RealMatrix> DIISMixer::update_chronological_(const RealMatrix& f, const RealMatrix& e,
                                                                    const RealMatrix* b, const RealMatrix* eb)
 {
-    // Existing GPW matrix-mixer contract: duplicated restricted residuals,
-    // chronological history and latest-Fock fallback. It deliberately does
-    // not share the Gaussian policy above.
+    // The policy of the GPW matrix mixer: the restricted residual counts twice, the history is
+    // chronological and the fallback is the latest Fock matrix. The Gaussian policy above differs.
     legacy_fa_.push_back(f);
     legacy_fb_.push_back(b ? *b : f);
     legacy_ea_.push_back(e);

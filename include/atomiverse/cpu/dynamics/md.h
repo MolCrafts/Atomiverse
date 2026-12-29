@@ -44,39 +44,22 @@ namespace ATV::cpu::md
 
 /// @brief CPU MD simulation driver.
 ///
-/// Convenience class that auto-adds always-on infrastructure components in the
-/// constructor, exposes a categorical setter API (set_evaluator, set_evaluator,
-/// set_neighbor, set_integrator, set_thermostat, set_barostat, set_observer,
-/// set_record, set_thermo — the first six are inherited from Driver), and runs
-/// `install_defaults()` at `build()` time to derive opt-in infrastructure from
-/// declared component requirements:
+/// Adds the always-on components in the constructor and, in `install_defaults()` at `build()`
+/// time, those that the declared component requirements need:
 ///
 ///   - The kinetic stress `kStressKinetic` is written with the kinetic
 ///     energy by the always-on `KineticEnergy` (end_of_step), from the
 ///     velocities of the state the step leaves.
 ///   - Halo / exchange live on `ctx.md.comm` (`CommBrick`); the Plan
 ///     does not mount `CommBrick` / `Comm::exchange` / `CommBrick::forward_comm`.
-///   - A `NeighborConsumer` (pair evaluator / real-space Coulomb) was
-///     registered without a corresponding `set_neighbor()` →
-///     `build()` throws naming the offending component.
+/// A `NeighborConsumer` (pair evaluator, real-space Coulomb) without a `set_neighbor()` makes
+/// `build()` throw, naming the component.
 ///
-/// Inheritance: MD → Driver<md::Phase> → Driver<md::Phase, cpu::device_tag>.
-/// There is no `DynamicsDriver` category in between any more: "run a step budget" is a
-/// loop bound, not a taxonomy.
-/// Driver provides the shared categorical setter API (set_evaluator,
-/// set_evaluator, set_angle, set_dihedral, set_neighbor, set_observer,
-/// set_record, set_thermo) and the slot variables. MD adds
-/// driver-specific setters (set_integrator, set_thermostat, set_barostat).
+/// The shared setters (set_evaluator, set_neighbor, set_observer, set_record, set_thermo) come
+/// from Driver; MD adds set_integrator, set_thermostat and set_barostat. A run ends with its step
+/// budget. A criterion may stop it earlier: `sim.add_criterion(cpu::StopOnNaN{})`.
 ///
-/// **No default criterion.** The step budget IS the termination, and time evolution has
-/// no convergence success path. But MD is a loop like any other, so a user can
-/// now attach one: `sim.add_criterion(cpu::StopOnNaN{})`, or their own
-/// `StopWhenTooHot{2000}`.
-///
-/// `on(phase).add()` from the underlying `Driver<>` remains public — it
-/// is the documented escape hatch for user-defined hooks (custom
-/// observers, recorders, etc.) that do not yet have a categorical
-/// setter. There is no bare `add()`: the phase is always explicit.
+/// `on(phase).add()` binds any other component; the phase is always explicit.
 ///
 /// Phase skeleton: after `initial_integrate`, `nflag = neighbor->decide()`;
 /// `nflag==0` → `comm->forward_comm()`; else `comm->exchange()` +
@@ -240,9 +223,7 @@ class MD : public Driver<ATV::md::Phase>
     /// Expands the `NVT` config into the existing `VelocityVerlet` integrator
     /// plus the chosen thermostat, each registered with its own validated phase
     /// bindings (Nose-Hoover half-steps on initial/final integrate; CSVR rescale
-    /// on end_of_step). Equivalent to the explicit two-call form, so it composes
-    /// with `set_evaluator`/`set_neighbor`/`on(force).add(<DFT evaluator>)` exactly as
-    /// before.
+    /// on end_of_step). Equivalent to the explicit two-call form.
     ///
     /// @param cfg NVT configuration (dt, T, tau, thermostat kind, seed, ramp).
     void set_nvt(const NVT& cfg)
@@ -300,17 +281,13 @@ class MD : public Driver<ATV::md::Phase>
         scalar_reduce_every_ = every;
     }
 
-    /// @brief Hand off the spatial `DomainDecomposition` from a previously-
-    ///        torn-down MD instance.
+    /// @brief Take over the spatial `DomainDecomposition` that another MD released.
     ///
-    /// Call BEFORE `build()` to make the new MD reuse the partition state
-    /// (`n_local`, `tag_to_local`, `sublo/subhi`, `cuts`) of the prior
-    /// stage's DD. The companion `release_dd()` is invoked on the prior
-    /// MD just before its destructor; the orchestrator (e.g.
-    /// polyethylene_tension's per-stage loop) shuttles the unique_ptr
-    /// through. Without this, every new MD ⇒ new Backend ⇒ new DD ⇒
-    /// `first_partition=true` re-scan that misinterprets the previous
-    /// stage's stale frame tail as owned atoms.
+    /// Call BEFORE `build()`. The new MD then reuses the partition state (`n_local`,
+    /// `tag_to_local`, `sublo/subhi`, `cuts`) of the previous stage, whose `release_dd()` returned it.
+    /// Without this a new MD partitions from scratch (`first_partition = true`) and takes the ghost
+    /// rows
+    /// left in the frame for owned atoms.
     void adopt_dd(std::unique_ptr<cpu::md::mpi::DomainDecomposition> dd)
     {
         if (!this->backend_)
@@ -370,11 +347,9 @@ class MD : public Driver<ATV::md::Phase>
         if (!this->pending_named_("reduce"))
             this->bind_defaults(mpi::Reduce{scalar_reduce_every_});
 
-        // Force styles accumulate the virial into `kStress` on every force
-        // phase, consumer or not, and the Frame exports it (to_molpy, the
-        // XYZ comment, *.mrec meta). Never carry the previous virial through
-        // another force evaluation or MPI scalar reduction: without this
-        // zeroing an unconsumed `stress` was a running sum over all steps.
+        // Force styles accumulate the virial into `kStress` on every force phase, whether or not a
+        // component reads it, and the Frame exports it (to_molpy, the XYZ comment, *.mrec meta). It is
+        // therefore zeroed before each evaluation, or it would sum over all steps.
         if (!this->pending_named_("zero_stress"))
             this->on(ATV::md::Phase::pre_force).add(ZeroStress{}, -998);
 

@@ -86,11 +86,7 @@ struct BornTypeCoeff
 /// volume only and adds nothing.
 ///
 /// Writes energy to `kEnergy` + `kEnergyPair` and the pair virial
-/// \(\sum \Delta r \otimes f\) to `kStress` (Voigt xx yy zz xy xz yz [eV]). The
-/// virial is what makes this style usable under a barostat: in a
-/// molten/crystalline salt the Born–Mayer wall is the entire repulsive half of
-/// the pressure, and a constant-pressure run without it collapses the cell onto
-/// the Madelung attraction.
+/// \(\sum \Delta r \otimes f\) to `kStress` (Voigt xx yy zz xy xz yz [eV]).
 class PairBorn : public Pair, public CurvatureSource
 {
   public:

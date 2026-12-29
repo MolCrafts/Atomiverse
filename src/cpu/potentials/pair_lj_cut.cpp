@@ -264,18 +264,12 @@ struct LJCutKernel
 /// partial special weights — the gathered loop, then the scalar tail
 /// (`LJCutKernel::term`).
 ///
-/// Track B.2 — SIMD ket-loop vectorization of the inner pair loop.
+/// SIMD inner loop: pack W=batch_t::size neighbors into vector registers and run distance,
+/// cutoff, polynomial and force in SIMD. Excluded and out-of-cutoff lanes are masked to zero by a
+/// lane select, without branches.
 ///
-/// Strategy: pack W=batch_t::size neighbors into vector registers,
-/// run all distance / cutoff / polynomial / force math through
-/// SIMD (NEON64 W=2 on Apple silicon, AVX2 W=4, AVX-512 W=8).
-/// Excluded / out-of-cutoff lanes are masked to zero contributions via a lane
-/// select — branch-free.
-///
-/// Force sums are reduced per atom. Energy and virial are reduced per
-/// chunk, with scalar tails accumulated separately. The changed summation order
-/// is checked at 1e-8 relative tolerance. The lattice-sum virial test in
-/// test_pair_lj_cut.cpp checks the stress specialization.
+/// Forces are reduced per atom, energy and virial per chunk, with the scalar tails accumulated
+/// separately.
 struct LJCutSimdKernel : LJCutKernel
 {
     const StorageReal* px = nullptr;

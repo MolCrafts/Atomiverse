@@ -2,12 +2,10 @@
 /// @brief cuda::minimizer::CG — Polak-Ribière+ or Fletcher–Reeves conjugate-gradient
 ///        Optimizer component.
 ///
-/// CUDA mirror of `cpu::minimizer::CG`: a hot-swappable alternative to
-/// `cuda::minimizer::LBFGS` / `SteepestDescent` inside
-/// `cuda::minimizer::Minimize`. Same outer contract as the CPU class —
-/// binds `search_direction`, `line_search` (picks the step and moves) and
-/// `convergence_check` (PUBLISHES its metrics into `ctx.runtime.loop.metrics`;
-/// a `cuda::Criterion` judges them — the component decides nothing).
+/// CUDA mirror of `cpu::minimizer::CG`: an alternative to `cuda::minimizer::LBFGS` /
+/// `SteepestDescent` inside `cuda::minimizer::Minimize`. Binds `search_direction`, `line_search` (picks
+/// the step and moves) and `convergence_check`, which publishes its metrics into
+/// `ctx.runtime.loop.metrics` for the `cuda::Criterion`.
 ///
 /// Default algorithm (Polak-Ribière+):
 ///   d_0 = -g_0
@@ -26,12 +24,9 @@
 /// line search is a loop the device controls (`internal/line_search.cuh`).
 /// The shared `ConvCheck` publishes metrics for device or host policies.
 ///
-/// **Tolerances are not here.** They belong to the termination policy —
-/// `cuda::ForceConverged`, which `cuda::minimizer::Minimize` attaches by default and
-/// which the user replaces with `min.add_criterion(cuda::ForceConverged{ftol, …})`. This
-/// component measures; it does not decide. That is why it no longer carries five of its
-/// six constructor arguments, and why `CG::converged()` is gone: ask the loop
-/// (`min.converged()`), which is the thing that actually knows.
+/// The tolerances belong to the criterion: `cuda::ForceConverged` by default, replaced with
+/// `min.add_criterion(cuda::ForceConverged{ftol, …})`. Ask the loop for the verdict
+/// (`min.converged()`).
 ///
 /// A search that finds no lower energy restarts along steepest descent. If that
 /// fails too, the atoms stay at the origin and the loop stops without

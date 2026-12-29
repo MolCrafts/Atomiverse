@@ -25,7 +25,7 @@ class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer
     /// @param r0 Nonnegative offset added to the target [length].
     /// @param type_id Select this initial atom type instead of a group mask.
     /// @param group_mask Select atoms sharing any of these positive bits in kAtomGroupMask. Omit both selectors for all atoms.
-    /// @param mode Steering law, currently only "cvel".
+    /// @param mode Steering law, must be "cvel".
     FixSmdCvel(double K, double velocity, std::array<std::optional<double>, 3> anchor, double r0 = 0,
                std::optional<int> type_id = std::nullopt, std::optional<int> group_mask = std::nullopt,
                const std::string& mode = "cvel");

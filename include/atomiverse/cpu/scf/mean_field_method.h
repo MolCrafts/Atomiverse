@@ -3,28 +3,19 @@
 ///        concrete Gaussian mean-field methods: `MeanFieldMethod<D>` (base of
 ///        RHF / ROHF / UHF / RKS / UKS).
 ///
-/// There is no bag named `SCFSolver` / freestanding integral bag / `SCFConfig`.
-/// Each method is a concrete class; its identity is a set of **constructor
-/// arguments** (e.g. `RHF{BasisSet::STO3G, charge, tol}`) and its settings go
-/// through `set_*`. The only I/O currency is `Frame`. Integral
-/// **fields** live as method-private members; engines take
-/// `internal::IntegralView` (non-owning refs).
+/// A concrete method takes its identity as constructor arguments (e.g. `RHF{BasisSet::STO3G, charge,
+/// tol}`) and its settings through `set_*`. Integrals and AO workspaces are private members; the
+/// engines take `internal::IntegralView` (non-owning refs).
 ///
-/// SCF self-consistency is a **Driver loop**: `MeanFieldMethod<D>` derives
-/// `cpu::Driver<ATV::scf::Phase>` and the pure tag `HF` (not a Component).
-/// Post-HF (`post_hf.h`), CIS(D) (`cisd.h`), spectral G0W0 (`g0w0.h`),
-/// ADC (`adc.h`), direct RPA (`rpa.h`), BSE (`bse.h`), one-shot GF2
-/// (`gf2.h`), TDHF (`tdhf.h`), continuum solvent (`solvent.h`), the nuclear
-/// FD Hessian (`nuclear_hessian.h`), and CPHF response (`response.h`) are
-/// separate types — not methods here.
-/// Nested under an outer MD/Evaluate/Minimize force or energy phase it runs
-/// via `run_nested` → `drive_scf_`. Standalone entry is `calc_energy(frame)`. Integrals
-/// and AO workspaces are private. The concrete methods live in `rhf.h` /
-/// `uhf.h` / `rks.h` / `uks.h`; `methods.h` is their umbrella.
+/// `MeanFieldMethod<D>` derives from `cpu::Driver<ATV::scf::Phase>`, so the SCF is a driver loop, and
+/// from the tag `HF`; it is not a Component. Standalone entry is `calc_energy(frame)`; under the force
+/// or energy phase of an outer MD/Evaluate/Minimize it runs via `run_nested` → `drive_scf_`. Methods
+/// that start from a converged reference (`post_hf.h`, `cisd.h`, `g0w0.h`, `adc.h`, `rpa.h`, `bse.h`,
+/// `gf2.h`, `tdhf.h`, `solvent.h`, `nuclear_hessian.h`, `response.h`) are separate types.
 ///
 /// @code
-///   cpu::scf::RHF rhf{BasisSet::STO3G};           // preferred
-///   // or: RHF{BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10, /*max_iter=*/100};
+/// cpu::scf::RHF rhf{BasisSet::STO3G};
+/// // or: RHF{BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10, /*max_iter=*/100};
 ///   rhf.calc_energy(frame);                              // eV on frame.meta[kEnergy]
 ///   GradientResult g = rhf.calc_forces(frame);     // or bind rhf at a force phase
 /// @endcode
@@ -531,7 +522,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @return Const reference to the republished site forces.
     const std::vector<cpu::EmbeddingForce>& embedding_site_forces() const override { return embed_site_forces_; }
 
-    // ── QmEvaluator / EmbeddingEvaluator (esmm-qmmm-02) ─────────────────────
+    // ── QmEvaluator / EmbeddingEvaluator ─────────────────────
     std::string qm_evaluator_name() const override;
     void prepare(const cpu::BuildContext& qm_ctx) override;
     void evaluate(const cpu::LaunchContext& qm_ctx) override;
@@ -559,7 +550,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     MeanFieldMethod(MeanFieldMethod&&) noexcept;
 
     int requested_threads_ = 0;
-    // ── Car–Parrinello molecular dynamics (esmm-cpmd-04) ──────────────
+    // ── Car–Parrinello molecular dynamics ──────────────
     /// @brief Propagate the occupied orbitals with a fictitious mass instead
     ///        of re-converging the SCF at every nuclear step (Car &
     ///        Parrinello, PRL **55**, 2471 (1985)).
@@ -568,20 +559,19 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// trajectory, so there is nothing to propagate outside an MD loop:
     /// standalone `calc_energy()` / `calc_forces()` throw
     /// `std::logic_error`. Bind the method at `md::Phase::force` and let the
-    /// integrator publish the timestep (`TimestepConsumer`; there is
-    /// deliberately no `cpmd_dt` member).
+    /// integrator publish the timestep (`TimestepConsumer`).
     ///
     /// The first nested step is a cold seed: one full SCF (+ Born–Oppenheimer
     /// forces) whose converged occupied coefficients seed the propagator.
     /// Every later step is a fixed-density evaluation plus one electronic
-    /// velocity-Verlet/RATTLE advance — `iterations()` is 0 forever after.
+    /// velocity-Verlet/RATTLE advance; `iterations()` is then 0.
     /// RHF/RKS propagate one channel at occ = 2; UHF/UKS propagate α and β
     /// independently at occ = 1 each. ROHF/ROKS/GHF are refused, as are the
     /// configuration rows listed on `validate_cpmd_config_`.
     ///
     /// `determinant()` is NOT refreshed on production steps: propagated
     /// orbitals have no canonical eigenvalues, so the published wavefunction
-    /// stays the seed SCF's — a documented limitation, not an oversight.
+    /// stays that of the seed SCF.
     bool cpmd_ = false;
 
     /// @brief Fictitious electronic mass μ [a.u., electron-mass units].
@@ -594,27 +584,21 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///        (1992)). Empty (default) = NVE electrons.
     std::optional<electronic::ElectronicThermostat> cpmd_thermostat_;
 
-    // ── Extended-Lagrangian BOMD (esmm-cpmd-05) ───────────────────────
+    // ── Extended-Lagrangian BOMD ───────────────────────
     /// @brief Propagate an auxiliary density with its own equation of motion
     ///        and hand it to the SCF as the initial guess instead of reusing
     ///        the previous step's converged one (Niklasson et al.,
     ///        J. Chem. Phys. **130**, 214109 (2009)).
     ///
-    /// Reusing the last density is not time-reversible — the guess always lags
-    /// the nuclei — and the one-sided error pumps energy into the trajectory.
-    /// The auxiliary density has its own (almost time-reversible) dynamics, so
-    /// warm steps converge in a few iterations without ASPC's corrector bias.
+    /// Reusing the last density is not time-reversible, and the one-sided error pumps energy into the
+    /// trajectory. The auxiliary density has its own (almost time-reversible) dynamics.
     /// Dimensionless flag; default false = plain Born–Oppenheimer.
     ///
     /// **Nested-MD state.** The auxiliary density is a dynamical variable on
     /// the nuclear clock: it advances exactly once per **converged nested**
-    /// run, so bind the method at `md::Phase::force`. Standalone `calc_energy()` /
-    /// `calc_forces()` are allowed (XL is a guess strategy,
-    /// not a propagator of the SCF state) but a single point is somewhere else
-    /// in configuration space, so a standalone entry leaves the auxiliary
-    /// history **untouched** — the same line GPW takes. An unconverged nested
-    /// run drops the history instead of propagating an SCF residual into every
-    /// later guess.
+    /// `calc_forces()` are allowed but leave the auxiliary history **untouched**, since a single
+    /// point is
+    /// not a step of the trajectory. An unconverged nested run drops the history.
     ///
     /// **Exclusive with the other guess owners.** `set_predictor(...)` (ASPC
     /// extrapolates the density) and `cpmd_` (Car–Parrinello propagates the
@@ -681,7 +665,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @brief Nested build is deferred to first `drive_scf_` (needs geometry).
     void build_on(cpu::Runtime& rt) override;
 
-    /// @brief Drop the method's private Plan / Backend wiring.
+    /// @brief Drop the method's private Plan and Runtime wiring.
     void destroy_on(cpu::Runtime& rt) override;
 
     /// @brief Run SCF on `frame` (driver loop). Integrals are private

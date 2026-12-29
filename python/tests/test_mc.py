@@ -394,8 +394,7 @@ class TestNvtMc:
 
 
 class TestChainContinuation:
-    """Consecutive ``run()`` calls on ONE handle extend ONE Markov chain
-    (spec py-mc DECIDED #1) — the standard
+    """Consecutive ``run()`` calls on ONE handle extend ONE Markov chain — the standard
     ``run(equilibrate); run(sample)`` pattern. A per-call reset would show
     up as halved tallies."""
 
@@ -533,7 +532,7 @@ class TestGcmc:
     """μVT: variable N and the atoms-block rebuild on write-back."""
 
     def test_atoms_block_rebuilt_at_the_new_population(self, gcmc_frame: molpy.Frame) -> None:
-        """Write-back contract (spec py-mc DECIDED #2): ``to_molpy``
+        """Write-back contract: ``to_molpy``
         rejects a changed row count, so the binding rebuilds the molpy
         ``atoms`` block. Every column must come back at the new N.
 

@@ -62,25 +62,16 @@ namespace ATV::cpu::md
 /// full-step drift (dt^2/2); RATTLE solves differentiated constraints to seed
 /// the reaction virial when no position impulse exists yet.
 ///
-/// ## Why it is not tied to water
+/// ## Constraints and degrees of freedom
 ///
-/// SETTLE solves the same problem *analytically*, but only for a three-atom rigid
-/// body. RATTLE is iterative and general: it holds any set of distances rigid. A
-/// rigid water is simply three distance constraints — the two O-H bonds plus the
-/// H-H distance, which is what encodes the H-O-H angle. Hence
-/// `constrain_bond()` + `constrain_angle()`: an angle constraint is a distance
-/// constraint between the 1 and 3 atoms of the triplet.
+/// SETTLE solves the same problem analytically for a three-atom rigid body; this solver holds any set
+/// of distances. A rigid water is three distance constraints: the two O-H bonds and the H-H distance,
+/// which fixes the H-O-H angle. Hence `constrain_bond()` + `constrain_angle()`: an angle constraint is
+/// a distance constraint between atoms 1 and 3 of the triplet.
 ///
-/// ## Degrees of freedom
-///
-/// Each constraint removes one. Rigid water: 9 - 3 = 6 DOF per molecule. The
-/// component reports this through `ConstraintProvider::n_constraints()`, and the
-/// driver folds it into `ctx.md.n_dof_global` **before any thermostat builds** —
-/// without which `T = 2 KE/(Ndof kB)` is computed against 9N/3 too many DOF and a
-/// rigid-water run sits ~33 % below its setpoint while the thermostat happily drives
-/// it there.
-///
-/// ## Ordering, and the shadow array
+/// Each constraint removes one degree of freedom (rigid water: 9 - 3 = 6 per molecule), reported
+/// through `ConstraintProvider::n_constraints()` and folded into `ctx.md.n_dof_global` before any
+/// thermostat builds.
 ///
 /// Bindings:
 ///
@@ -91,12 +82,9 @@ namespace ATV::cpu::md
 /// | `post_force` | +120 | apply constraints after site redistribution and publish virial |
 /// | `final_integrate` | +200 | RATTLE velocity stage only |
 ///
-/// The snapshot is not optional. SHAKE/RATTLE corrects along the **reference** bond
-/// vector — the one from before the unconstrained move — and `VelocityVerlet` fuses
-/// the half-kick and the drift into a single `launch()`. By the time any `+order`
-/// component runs, the pre-move positions are gone. So the component keeps the
-/// reference bond vectors of its local constraints, taken at `initial_integrate`
-/// @ −500, ahead of every integrator.
+/// SHAKE/RATTLE corrects along the reference bond vector, from before the unconstrained move.
+/// `VelocityVerlet` does the half-kick and the drift in one `launch()`, so the vectors of the local
+/// constraints are taken at `initial_integrate` @ −500, ahead of every integrator.
 ///
 /// ## Clusters
 ///
@@ -110,25 +98,19 @@ namespace ATV::cpu::md
 ///
 /// ## Multi-rank
 ///
-/// Works by redundancy: **every rank holding any atom of a cluster solves that
-/// cluster redundantly** and applies the corrections to its own rows. Identical inputs
-/// give identical Lagrange multipliers, so each owner ends up with exactly the
-/// correction its owning rank computed, and no reverse exchange is needed.
+/// Every rank holding any atom of a cluster solves that cluster and applies the corrections to its own
+/// rows. Identical inputs give identical Lagrange multipliers, so no reverse exchange is needed. This
+/// requires:
 ///
-/// Two things that route needs, and that the engine did not have:
+/// 1. **A global constraint table.** The topology of a water is on the oxygen (smallest tag / centre
+///    atom), so a rank that owns only an H does not see the cluster. The table is gathered once at
+///    `build()`, with the inverse masses, because ghost rows have no `mass`.
 ///
-/// 1. **A global constraint table.** A water's bonds and angle all live on the oxygen
-///    (smallest tag / centre atom), so the rank owning the O discovers the cluster and
-///    a rank owning only an H discovers *nothing* — yet that rank is the one
-///    responsible for correcting that H. The table is therefore gathered once at
-///    `build()`; it is tiny and static. Inverse masses ride along, because a ghost row
-///    carries x/y/z/tag/charge only and its `mass` is never communicated.
-///
-/// 2. **Fresh ghost positions AND velocities at the two stages.** The engine's single
-///    forward halo fires at `pre_neighbor` and carries positions only, so at
-///    `post_integrate` the ghost data is a step stale and ghost velocities never exist
-///    at all. After the integrator dirties owned rows this component posts
+/// 2. **Fresh ghost positions and velocities at the two stages.** The forward halo at
+///    `pre_neighbor` carries positions only. After the integrator has moved the owned rows this
+///    component posts
 ///    `ctx.md.comm->forward_comm(*this)`: XSHAKE at `post_integrate` (PBC shift
+///    \(p_d L_d\) [Å]), VP at `final_integrate` (velocities [Å/fs], no shift).
 ///    \(p_d L_d\) [Å]), VP at `final_integrate` (velocities [Å/fs], no shift).
 class DistanceConstraints : public cpu::Constraint,
                             public cpu::ConstraintProvider,

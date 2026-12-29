@@ -3,9 +3,7 @@
 ///        ρ(G), V_H, V_xc, V_eff, the Pulay history and the per-iteration
 ///        energy/residual reductions.
 ///
-/// Owned by `cuda::pw::PW`, never registered in any Driver Plan (same
-/// internal-helper contract as `cuda::scf::internal::*`). One method per CPU
-/// stage helper — the SCF order is composed by `PW::calc_energy`, not hidden here.
+/// Owned by `cuda::pw::PW`. One method per CPU stage helper; `PW::calc_energy` composes the SCF order.
 ///
 /// A mounted method keeps this object between evaluations and refills it with
 /// `reset` while the shape stays the same.
@@ -26,19 +24,19 @@
 /// solver borrows the same stream via `stream()` so density and band work
 /// stay strictly ordered without events.
 ///
-/// NUMERICAL PARITY CONTRACT vs `cpu::pw::PW`
-/// ------------------------------------------
+/// NUMERICAL DIFFERENCES FROM `cpu::pw::PW`
+/// ----------------------------------------
 /// The device path is algorithmically identical to the CPU stage helpers
 /// (`PoissonSolver`, `XCBuilder` with LSDA or a pure PBE-family functional,
 /// `VeffBuilder`, `DensityBuilder::finish`, `pulay_mix`, `ConvergenceCheck`,
 /// `iteration_energy`), including every cutoff, floor and G = 0 special case.
-/// It is deliberately NOT bit-exact against the CPU:
+/// The results are not bit-exact against the CPU:
 ///   * cuFFT and the CPU FFT use different butterfly orders, so ρ(r) / V_eff(r)
 ///     and everything downstream differ at the ~1e-15 relative level.
 ///   * Reductions here are fixed-geometry trees; the CPU sums serially. Tree
 ///     summation carries √N·ε error against the CPU's N·ε, i.e. the device is
 ///     slightly MORE accurate, not less.
-///   * libdevice and libm transcendentals differ by ≲ 1 ulp (see xc_lda.cu).
+///   * libdevice and libm transcendentals differ by ≲ 1 ulp (see xc_lsda.cu).
 /// Each device reduction IS bitwise reproducible run-to-run for a fixed
 /// `nr` / `n_g`, because the launch geometry and therefore the summation
 /// partition are fixed constants, not functions of the problem size.

@@ -14,12 +14,10 @@
 /// launch sequence does not depend on device state. The line search is a loop
 /// the device controls (`internal/line_search.cuh`).
 ///
-/// **Tolerances are not here.** They belong to the termination policy —
-/// `cuda::ForceConverged`, which `cuda::minimizer::Minimize` attaches by default and
-/// which the user replaces with `min.add_criterion(cuda::ForceConverged{ftol, …})`. This
-/// component measures (all five metrics: max/RMS force, max/RMS displacement, energy
-/// change) and publishes them; it does not decide. Hence five fewer constructor
-/// arguments, and no `LBFGS::converged()` — ask the loop (`min.converged()`).
+/// The tolerances belong to the criterion: `cuda::ForceConverged` by default, replaced with
+/// `min.add_criterion(cuda::ForceConverged{ftol, …})`. This component publishes the five metrics
+/// (max/RMS force, max/RMS displacement, energy change). Ask the loop for the verdict
+/// (`min.converged()`).
 ///
 /// At step 0: steepest descent (no history). From step 1: L-BFGS direction. A
 /// search that finds no lower energy clears the history and retries along

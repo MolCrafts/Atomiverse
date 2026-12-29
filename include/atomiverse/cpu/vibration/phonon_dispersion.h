@@ -16,7 +16,7 @@
 ///
 /// \(\Phi\) is converted eV/Å² → Hartree/Bohr² with the same NIST factors as
 /// `MassWeighting` / `PhononDiagonalizer`; eigenvalues become wavenumbers
-/// [cm⁻¹]. Parameters are members — no public `*Config` bag.
+/// [cm⁻¹].
 ///
 /// @code
 ///   cpu::vib::Phonon phonon(/*na=*/2, /*nb=*/2, /*nc=*/2);

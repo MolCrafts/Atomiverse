@@ -101,7 +101,7 @@ EwaldSetting ewald_setting(std::string_view name, double length)
     if (name == "paper")
     {
         // κ = 1.8π/L and |k| ≤ 6·2π/L: 2κ·sqrt(−ln δ) = 12π/L ⇔ δ = e^{−100/9}
-        // (the repro decision rounds it to 1.4947e-5).
+        // (rounded to 1.4947e-5).
         return {"paper", 0.5 * length, 1.8 * units::pi / length, 1.4947e-5, 2.0};
     }
     if (name == "accuracy")

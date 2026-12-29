@@ -2,8 +2,7 @@
 /// @brief Device-resident plane-wave band solver (block Davidson) and
 ///        density accumulator used by `cuda::pw::PW`.
 ///
-/// Owned by the CUDA PW method object, never registered in any Driver Plan
-/// (same internal-helper contract as `cuda::scf::internal::*`). All
+/// Owned by the CUDA PW method object. All
 /// per-band hot loops run on the GPU: H·ψ via cuFFT Z2Z + V_eff(r)
 /// multiply + Kleinman-Bylander projector GEMMs, subspace algebra via
 /// cuBLAS ZGEMM, and the dense subspace eigenproblem via bounded device
@@ -135,9 +134,7 @@ class DeviceBandSolver
     /// Everything this uploads is a pure function of the geometry — the
     /// G→FFT index map, T(G), q = k+G, the KB projector descriptors and
     /// radial f_G, and the initial Davidson subspace (`init_subspace`, which
-    /// reads the k-point operators, ionic positions and any trial orbitals). None of it depends
-    /// on V_eff or ρ, so rebuilding it per SCF iteration — as the loop did
-    /// before — was repeating identical work `max_iter` times.
+    /// on V_eff or ρ.
     ///
     /// Device cost is \f$\sum_k\f$ over the k-spheres; `bind_kpoint` then
     /// allocates nothing and copies nothing across PCIe. The total is checked
@@ -286,7 +283,7 @@ class DeviceBandSolver
     /// @param point k-point index (0-based).
     /// @param spin Cache channel (0 restricted or α, 1 β).
     /// @return n_bands column-major bands of that point's sphere length,
-    ///         valid until the next `stash_ritz` or `upload_kpoints`.
+    ///         valid until the next `stash_ritz` or `build_kpoints`.
     /// @throws std::logic_error before `ensure_ritz_cache` covers `spin` or
     ///         for an out-of-range point.
     [[nodiscard]] const cufftDoubleComplex* cached_ritz(std::size_t point, int spin) const

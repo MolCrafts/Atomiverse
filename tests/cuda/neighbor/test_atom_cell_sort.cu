@@ -1,8 +1,7 @@
 /// @file tests/cuda/neighbor/test_atom_cell_sort.cu
 /// @brief Unit tests of the device-side owned-atom cell-sort primitives
 ///        `cell_sort_owned` / `apply_permutation_owned`
-///        (src/cuda/neighbor/atom_cell_sort.cuh)
-///        (spec multi-gpu-atom-cell-sort-01-permute).
+///        (src/cuda/neighbor/atom_cell_sort.cuh).
 ///
 /// Criteria:
 ///   (a) every per-atom array (LJ + full bonded SoA) is reordered by the
@@ -43,7 +42,7 @@ namespace
 {
 
 // Fixture topology strides — set on the frame via reserve_topology
-// (per-atom topology column widths are runtime values now).
+// (per-atom topology column widths are runtime values).
 constexpr int MB = 6;
 constexpr int MA = 6;
 constexpr int MD = 8;
@@ -172,8 +171,8 @@ std::vector<T> read_back(const T* d_ptr, std::size_t count)
     return h;
 }
 
-// Compute the host-side cell index using the SAME convention as the primitive
-// (and nlist_direct.cu::cell_of): cell = (cx*dy + cy)*dz + cz.
+// Compute the host-side cell index using the SAME convention as the primitive:
+// cell = (cx*dy + cy)*dz + cz.
 int host_cell_of(double x, double y, double z, double L, int dim)
 {
     auto comp = [&](double q) {

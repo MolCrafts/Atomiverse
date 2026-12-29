@@ -26,13 +26,10 @@ class ExactJK;
 
 /// @brief Const view of integral state owned by a concrete method.
 ///
-/// Parameter group for engines (Fock, gradient, post-HF). Field names match
-/// the historical pack surface so call sites read `ints.S` / `ints.shells`
-/// without a bag type.
+/// Parameter group for engines (Fock, gradient, post-HF).
 ///
-/// **Every** storage field is a const reference (or ref-like) into method
-/// (or fill-temp) members so a view taken before environment writes still
-/// observes later mutations of Hcore / V_nuc / embed_charges / etc.
+/// Every storage field is a const reference into members of the method, so a view taken before the
+/// environment is written still sees later changes of Hcore / V_nuc / embed_charges.
 struct IntegralView
 {
     const xt::xtensor<double, 2>& S;

@@ -15,7 +15,7 @@ namespace ATV::cpu
 {
 
 /// @brief True multi-rank spatial decomposition (not "MPI linked, 1 rank").
-/// @param rt Launch/Build `Context` (field name is historically `runtime`).
+/// @param rt Launch/Build `Context`.
 inline bool multi_rank_dd(const cpu::Context& rt) noexcept
 {
 #ifdef ATV_HAS_MPI

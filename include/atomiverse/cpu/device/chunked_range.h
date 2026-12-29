@@ -2,22 +2,13 @@
 /// @brief `cpu::device::ChunkedRange` — a thread-count-independent partition of
 ///        an index range, the unit of a **reproducible** OpenMP reduction.
 ///
-/// **Why this exists.** Floating-point addition is not associative, so a sum
-/// split across threads depends on *how* it was split. OpenMP's own
-/// `reduction(+ : x)` and the hand-rolled "per-thread buffer + `#pragma omp
-/// critical` merge" both leave that split to the runtime: with a dynamic
-/// schedule the chunk→thread assignment varies between two runs of the same
-/// binary, and the merge order of the partials varies with thread completion
-/// order. The result is a sum that differs run to run at a fixed thread count,
-/// and again between thread counts.
+/// Floating-point addition is not associative, so a sum split across threads depends on the split.
+/// OpenMP's `reduction(+ : x)` and a merge of per-thread buffers leave the split to the runtime, and
+/// the result varies with the thread count and from run to run.
 ///
-/// A `ChunkedRange` fixes the split. The range `[0, n)` is cut into `chunks()`
-/// contiguous pieces whose boundaries are a function of `n` alone — never of
-/// `omp_get_num_threads()`. Each chunk accumulates into its own slot, and the
-/// caller then folds the slots in ascending chunk order. The schedule may stay
-/// `dynamic` for load balance: which thread runs a chunk no longer influences
-/// the arithmetic, because a chunk's partial is never mixed with another's
-/// until the fixed-order fold.
+/// A `ChunkedRange` cuts `[0, n)` into `chunks()` contiguous pieces whose boundaries depend on `n`
+/// alone. Each chunk accumulates into its own slot, and the caller folds the slots in ascending chunk
+/// order, so the schedule may stay `dynamic`.
 ///
 /// ```cpp
 /// const cpu::device::ChunkedRange r(ng, 64);
@@ -34,11 +25,7 @@
 ///     total += p;
 /// ```
 ///
-/// The sum this produces is *not* the sequential left-to-right sum — it is the
-/// fold of `chunks()` partial sums. That is intended: it is one specific,
-/// reproducible order, which is what a regression gate can hold still. It is
-/// also, for large `n`, more accurate than the sequential sum, for the same
-/// reason pairwise summation is.
+/// The result is the fold of `chunks()` partial sums, not the sequential sum.
 #pragma once
 
 #include <algorithm>

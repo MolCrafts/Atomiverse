@@ -1,13 +1,12 @@
 /// @file cuda/gpw/internal/product_collocate.cuh
-/// @brief Thin CUDA foothold: collocate product Gaussians onto a uniform grid.
+/// @brief Collocate product Gaussians onto a uniform grid.
 ///
 /// Mirrors the continuous product density that CPU product collocation
 /// samples on `UniformGrid`:
 ///   shape(r) = weight · (r−ra)^{la} (r−rb)^{lb} · exp(−p |r−pc|²)
-/// Periodic orthorhombic cells use a **sphere-window** collocate as on the CPU: evaluate at unwrapped r near the product
-/// center, wrap the storage index. Device
-/// kernels; non-periodic foothold still walks the full primary grid. Not a
-/// full GPW SCF product: no multigrid, no P-scatter, no geometry batching.
+/// Periodic orthorhombic cells use a **sphere-window** collocate as on the CPU: evaluate at unwrapped r
+/// near the product center, wrap the storage index. Non-periodic cells walk the full primary grid. No
+/// multigrid, no P-scatter, no geometry batching.
 #pragma once
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -42,9 +41,8 @@ struct CollocateGridDesc
 /// @brief One primitive-pair product Gaussian for device collocation.
 ///
 /// Same fields as `cpu::gpw::GridProduct` that enter the collint shape, plus
-/// a caller-resolved density weight (P·coeffs·k folded in). Angular powers
-/// supported for the foothold are modest (l ≤ 2 per axis in tests); the
-/// kernel is general for non-negative la/lb.
+/// a caller-resolved density weight (P·coeffs·k folded in). The
+/// kernel is general for non-negative la/lb; the tests cover l ≤ 2 per axis.
 struct DeviceProduct
 {
     double p = 0.0;           ///< combined exponent α_a + α_b.
@@ -55,7 +53,7 @@ struct DeviceProduct
     int lb[3] = {0, 0, 0};    ///< ket Cartesian powers.
     double weight = 0.0;      ///< density weight (includes k · P · coeffs).
     /// @brief Window magnitude for sphere radius (collint group max\|w\|).
-    /// Zero ⇒ collocate falls back to \|weight\| (foothold / unit tests).
+    /// Zero ⇒ collocate falls back to \|weight\| (unit tests).
     double mag = 0.0;
     /// @brief Angular L for sphere radius (collint group max Ltot).
     /// Pack sets monom L; `apply_group_max_mag` lifts to group max (collint

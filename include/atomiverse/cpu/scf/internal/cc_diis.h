@@ -1,18 +1,11 @@
 /// @file cpu/scf/internal/cc_diis.h
 /// @brief internal::CcAmplitudeDiis — Pulay DIIS accelerator for CC amplitudes.
 ///
-/// **Internal post-HF helper.** Does NOT inherit `cpu::Component` and is not
-/// registered into any Driver Plan. Owned by the CCSD amplitude loop (spatial
-/// closed-shell `ccsd_energy_spatial` and the spin-orbital `so_ccsd_kernel`)
-/// and by tests, via direct include of this header.
+/// Used by the CCSD amplitude loops (spatial closed-shell and spin-orbital). Not a Component.
 ///
-/// Where `internal::DIISMixer` extrapolates spin-resolved Fock **matrices** for
-/// the SCF loop, this class extrapolates the FLATTENED coupled-cluster
-/// amplitude vector `T = [t1; t2]` from a short history, with the DIIS error
-/// vector the Jacobi increment `e = Δt = R/D`. Naming, construction, and the
-/// `step`/`reset`/`size` surface deliberately mirror `DIISMixer` so the two
-/// accelerators read alike. The constrained coefficient solve is shared through
-/// cpu/linalg/pulay.h; CC history truncation remains owned here.
+/// Extrapolates the flattened coupled-cluster amplitude vector `T = [t1; t2]` from a short history,
+/// with the Jacobi increment `e = Δt = R/D` as the DIIS error vector. The constrained coefficient
+/// solve is that of cpu/linalg/pulay.h.
 ///
 /// References:
 ///   - Scuseria, Lee, Schaefer, Chem. Phys. Lett. 130, 236 (1986)

@@ -1,6 +1,6 @@
 /// @file tests/cpu/potentials/test_pair_gaussian_coul.cpp
 /// @brief Unit tests of `cpu::PairGaussianCoul`
-///        (cpu/potentials/pair_gaussian_coul.h), the E2 electrode pair style:
+///        (cpu/potentials/pair_gaussian_coul.h), the electrode pair style:
 ///        analytic Gaussian/point dimers, the width table, the virial
 ///        (`pair_virial_helpers.h`), the force/stress requests and the ghost
 ///        contract.

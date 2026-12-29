@@ -2,7 +2,7 @@
 /// @brief Analytic ionic forces for plane-wave DFT (local HF + Ewald + KB).
 ///
 /// After one SCF, F_I = F_I^loc + F_I^nl + F_I^Ewald. Plane waves are
-/// cell-fixed (no AO Pulay). See `pw-breadth-01-analytic-forces` spec.
+/// cell-fixed (no AO Pulay).
 #pragma once
 
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"

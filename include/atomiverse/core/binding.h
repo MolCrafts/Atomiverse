@@ -51,12 +51,9 @@ constexpr const char* phase_kind_name(PhaseKind k)
 
 /// @brief Default stage binding declared by a component.
 ///
-/// Construct via `ATV::make_binding(phase, order)` (core/stage.h) — it
-/// derives `kind` from the enum type so the discriminant can never disagree
-/// with the phase index. `kind` is deliberately the first field and carries
-/// no default member initializer: any legacy two-field `{phase, order}`
-/// aggregate initializer fails to compile, which is the migration
-/// completeness gate.
+/// Construct via `ATV::make_binding(phase, order)` (core/stage.h): it
+/// derives `kind` from the enum type, so `kind` cannot disagree
+/// with the phase index.
 struct DefaultBinding
 {
     PhaseKind kind; ///< Workflow whose Phase enum `phase` indexes into.

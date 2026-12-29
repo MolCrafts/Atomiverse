@@ -1,8 +1,7 @@
 /// @file cuda/gpw/internal/product_weight_pack.cu
 /// @brief Device kernels for GPW product density weight + V_AO scatter.
 ///
-/// Twins of host `product_density_weight` / `scatter_product_acc` in
-/// `gpw.cu`. All product loops run on device; P is column-major
+/// All product loops run on device; P is column-major
 /// matching `cpu::linalg::RealMatrix` / `AoDiisEigenDevice::d_P()`.
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"

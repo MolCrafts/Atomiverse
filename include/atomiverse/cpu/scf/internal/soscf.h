@@ -19,18 +19,15 @@
 ///   4. the CIAH augmented-Hessian eigenproblem
 ///        [[0, gᵀ], [g, H]] (1; κ) = λ (1; κ)
 ///      solved matrix-free by a deterministic Davidson — H is NEVER built:
-///      RHF products go through the 08-link `OrbitalHessian` σ-kernel
-///      (H = 4·¹(A+B), the true second derivative of the closed-shell
-///      energy under real rotations); UHF products contract the
-///      unrestricted MO-ERI blocks held here (the 08 kernel is
-///      restricted-only — see the audit note in the spec),
+/// RHF products use the `OrbitalHessian` σ-kernel (H = 4·¹(A+B), the second derivative of the
+///      closed-shell energy under real rotations); UHF products contract the unrestricted MO-ERI
+///      blocks held here,
 ///   5. trust-region clipping ‖κ‖₂ ≤ radius, and
 ///   6. the unitary update C ← C·exp(κ) (scaling-and-squaring exponential
 ///      of the antisymmetric generator; CᵀSC = I is preserved to 1e-12).
 ///
-/// Follows the `DIISMixer` precedent: an internal workspace class wired into
-/// the stage components — NOT a `cpu::Component`, never in a Plan. All state
-/// arrives as named constructor references onto the method driver's members.
+/// Wired into the stage components; all state arrives as constructor references onto the method's
+/// members.
 ///
 /// References: Sun, arXiv:1610.08423 (2016) — CIAH; Helgaker, Jørgensen,
 /// Olsen, *Molecular Electronic-Structure Theory* (Wiley, 2000), ch. 10 —

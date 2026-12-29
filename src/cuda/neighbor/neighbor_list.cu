@@ -8,7 +8,7 @@
 ///            device whether the current positions and cell (reduced by the
 ///            box-corner motion) need a rebuild and sets a conditional node
 ///            whose body is the full Hilbert → CSR → mask pipeline. No host
-///            readback (iron law 10).
+///            readback.
 /// destroy(): frees PairList, graph and buffers.
 
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"

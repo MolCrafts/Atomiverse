@@ -1,7 +1,7 @@
 /// @file tests/cpu/multiscale/test_qmmm_electrostatic.cpp
 /// @brief Unit tests of `cpu::QmmmElectrostatic`
-///        (cpu/multiscale/qmmm_electrostatic.h): build with its engine slot
-///        (esmm-qmmm-03). Engine / mask validation is QmSubsystem's
+///        (cpu/multiscale/qmmm_electrostatic.h): build with its engine slot.
+///        Engine / mask validation is QmSubsystem's
 ///        (internal/test_qm_subsystem.cpp).
 
 #ifdef ATV_HAS_HF

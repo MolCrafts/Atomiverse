@@ -16,7 +16,7 @@
 using namespace ATV::cpu::scf;
 
 // ── Level shift (internal::apply_level_shift) ────────────────────────
-// hf-robust-03 ac-002: spectral contract of the Saunders–Hillier shift.
+// Spectral contract of the Saunders–Hillier shift.
 // Synthetic generalized-eigenproblem fixture: pick SPD S and target
 // eigenvalues ε, build C = L^{-T} Q (so CᵀSC = I) and F = S C diag(ε) Cᵀ S;
 // then F C = S C ε holds by construction and the fixture is self-checking.

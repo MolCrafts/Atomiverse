@@ -3,53 +3,22 @@
 ///        Born–Oppenheimer molecular dynamics (XL-BOMD) auxiliary-density
 ///        propagators (Niklasson's scheme).
 ///
-/// **The problem.** In Born–Oppenheimer molecular dynamics (BOMD) the electrons
-/// are re-converged at every nuclear step by a self-consistent-field (SCF)
-/// iteration, which needs a starting guess for the electron density. Reusing the
-/// previous step's converged density is the obvious guess, but it is *not* a
-/// time-reversible operation — the guess always lags the nuclei — and the
-/// resulting one-sided error pumps energy into the trajectory, so the total
-/// energy drifts steadily over a long run. XL-BOMD removes the drift by giving
-/// the guess its own reversible dynamics.
-///
-/// **The scheme.** An auxiliary density matrix \(P\) is propagated alongside the
-/// nuclei and handed to the SCF as the initial guess each molecular-dynamics
-/// (MD) step. With \(n\) the MD step index, \(P_n\) the auxiliary density at
-/// step \(n\), \(D_n\) the SCF-converged density at step \(n\), and \(K\) the
-/// dissipation order (history depth \(K+1\)):
+/// An auxiliary density matrix \(P\) is propagated alongside the nuclei and handed to the SCF as
+/// the initial guess of each MD step. Reusing the previous converged density instead is not time
+/// reversible and makes the total energy drift. With \(P_n\) the auxiliary and \(D_n\) the converged
+/// density at step \(n\), and \(K\) the dissipation order (history depth \(K+1\)):
 ///
 ///   P_{n+1} = 2 P_n − P_{n−1} + κ (D_n − P_n) + α Σ_{k=0}^{K} c_k P_{n−k}
 ///
-/// The first three terms are the Verlet discretization of a harmonic equation
-/// of motion \(\ddot P = \omega^2 (D[P] - P)\) — the auxiliary density behaves
-/// like a mass on a spring whose equilibrium position is the true SCF density,
-/// with \(\kappa = \omega^2 \Delta t^2\) the (dimensionless) Verlet coupling.
-/// That part is exactly time-reversible. The last term is a weak dissipation
-/// (strength \(\alpha \ll 1\), integer weights \(c_k\), both dimensionless) that
-/// damps the numerical noise the SCF injects; it is the *only* time-irreversible
-/// piece, of size \(O(\alpha)\). \((\kappa, \alpha, c_k)\) are the tabulated
-/// rows of Table I in Niklasson et al., J. Chem. Phys. 130, 214109 (2009);
-/// the underlying reversible scheme is Niklasson,
-/// Phys. Rev. Lett. 100, 123004 (2008).
+/// The first three terms are the time-reversible Verlet step of \(\ddot P = \omega^2 (D[P] - P)\),
+/// \(\kappa = \omega^2 \Delta t^2\). The last term is a weak dissipation (\(\alpha \ll 1\), integer
+/// weights \(c_k\)) that damps the numerical noise of the SCF. \((\kappa, \alpha, c_k)\) are the rows
+/// of Table I in Niklasson et al., J. Chem. Phys. 130, 214109 (2009); the reversible scheme is
+/// Niklasson, Phys. Rev. Lett. 100, 123004 (2008).
 ///
-/// Contrast with the Kolafa always-stable predictor-corrector
-/// (`cpu::electronic::ASPCPredictor`): that one *extrapolates* a polynomial
-/// through past densities, whereas here the auxiliary density is a dynamical
-/// variable with its own equation of motion.
-///
-/// **Units.** All matrices are one-particle density matrices in the
-/// atomic-orbital (AO) basis — dimensionless — and the coefficients are
-/// dimensionless, so this file carries no physical units: it is dense linear
-/// algebra usable by any mean-field method that can hand over a converged
-/// density. Consumed today by `cpu::gpw::GPWEvaluator` in `XlBomdForce`, for
-/// each spin/k-sampling combination it supports (Γ = the single \(k = 0\)
-/// sampling point, where the density is real; RKS = restricted Kohn–Sham, one
-/// orbital set for both spins; UKS = unrestricted Kohn–Sham, independent
-/// \(\alpha\) and \(\beta\) spin channels):
-/// - **Γ RKS:** total real \(P\) via `XlBomd`
-/// - **Γ UKS:** one `XlBomd` per spin channel
-/// - **multi-k RKS:** one `XlBomdCplx` per sampled \(k\) (complex \(P_k\))
-/// - **multi-k UKS:** dual `XlBomdCplx` per \(k\) (\(P_k^\alpha, P_k^\beta\))
+/// All matrices are dimensionless AO density matrices and all coefficients are dimensionless. The
+/// caller keeps one `XlBomd` per real density (Γ; one per spin channel for UKS) and one `XlBomdCplx`
+/// per sampled \(k\) (and spin channel) for complex \(P_k\).
 #pragma once
 
 #include <complex>

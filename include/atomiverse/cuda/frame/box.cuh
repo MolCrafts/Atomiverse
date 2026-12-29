@@ -179,8 +179,7 @@ struct BoxGeometry
 /// @brief Plain device-uploadable cell + cached inverse + ortho fast-path scalars.
 struct Box : BoxGeometry<geom_t>
 {
-    /// @brief Floating-point tolerance used by `Backend::materialize`
-    ///        (and any future setter) to classify an off-diagonal cell
+    /// @brief Floating-point tolerance used to classify an off-diagonal cell
     ///        as orthorhombic. Must match `cpu::Box`'s ortho threshold
     ///        so a borderline-triclinic frame doesn't get classified
     ///        differently on the two backends.

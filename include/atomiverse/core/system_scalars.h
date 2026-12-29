@@ -22,30 +22,29 @@ struct SystemScalars
 
     /// @brief Pair (non-bonded) potential energy [run energy].
     ///
-    /// Accumulated by `cpu::PairLJCut` (and any future pair evaluator)
+    /// Accumulated by the pair evaluators
     /// alongside `energy`; cleared by `ZeroEnergy` each step. Thermo column
     /// `epair`.
     double energy_pair = 0;
 
     /// @brief Bond (2-body bonded) potential energy [run energy].
     ///
-    /// Accumulated by `cpu::BondHarmonic` (and any future bond evaluator)
+    /// Accumulated by the bond evaluators
     /// alongside `energy`. Thermo column `ebond`.
     double energy_bond = 0;
 
     /// @brief Angle (3-body bonded) potential energy [run energy].
     ///
-    /// Accumulated by `cpu::AngleHarmonic` (and any future angle evaluator)
+    /// Accumulated by the angle evaluators
     /// alongside `energy`. Thermo column `eangle`.
     double energy_angle = 0;
 
     /// @brief Dihedral (4-body bonded) potential energy [run energy].
     ///
-    /// Accumulated by `cpu::DihedralMultiHarmonic` (and any future dihedral
-    /// evaluator) alongside `energy`. Thermo column `edihed`.
+    /// Accumulated by the dihedral evaluators alongside `energy`. Thermo column `edihed`.
     ///
     /// Invariant: `energy ≈ energy_pair + energy_bond + energy_angle +
-    /// energy_dihedral + energy_improper` (plus any future per-term fields)
+    /// energy_dihedral + energy_improper`
     /// to round-off precision, when every contributing evaluator writes both
     /// `energy` and its term-specific field on the same `+=` line.
     double energy_dihedral = 0;

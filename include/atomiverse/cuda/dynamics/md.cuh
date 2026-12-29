@@ -2,20 +2,13 @@
 /// @brief cuda::md::MD -- molecular dynamics preset with a fixed phase
 /// sequence.
 ///
-/// `MD` is the CUDA molecular-dynamics preset: a `cuda::Driver<md::Phase>` that owns
-/// a continuable `run(frame, n_steps)` and a build-time `validate_components()` contract
-/// (≥ 1 `Integrator` and ≥ 1 plugin that `provides_force()`).
+/// A `cuda::Driver<md::Phase>` with a continuable `run(frame, n_steps)` and a build-time
+/// `validate_components()` (≥ 1 `Integrator` and ≥ 1 plugin that `provides_force()`). A run ends
+/// with its
+/// step budget; a criterion may stop it earlier (`sim.add_criterion(cuda::StopOnNaN{})`).
 ///
-/// There is no `cuda::DynamicsDriver` category above it any more. **The step budget IS
-/// the termination**, so MD attaches no default `Criterion` — but it honours every
-/// handler the user attaches (`sim.add_criterion(cuda::StopOnNaN{})`, a wall-clock guard,
-/// a temperature halt), which is a thing that could not be expressed at all while "stop
-/// or not" was a private `if` inside a driver class.
-///
-/// The constructor adds only infrastructure components — it contributes
-/// no runtime behaviour beyond the base. The Zero* initializers are
-/// phase-agnostic (`cuda/dynamics/init.cuh`); `MD` binds them explicitly to
-/// `md::Phase` via `on(phase).add()`:
+/// The constructor adds the infrastructure components; the Zero* initializers are in
+/// `cuda/component/zero.cuh`:
 /// - ZeroForces at pre_force (order -1000) -- zeros fx, fy, fz.
 /// - ZeroScalars at pre_force (order -999) -- zeros every per-step system
 ///   scalar (energies, kinetic energy and stress, virial) in one memset;
@@ -29,19 +22,13 @@
 /// even when empty. This single-GPU driver binds work to `neighbor`
 /// (NeighborList), `pre_force` (Zero*), `force` (pair/bonded),
 /// `post_force` (Virial), `initial_integrate`/`final_integrate`
-/// (integrator), and `end_of_step` (KE, thermo, observers). The
-/// communication phases `pre_exchange` (atom migration) and
-/// `pre_neighbor` (ghost-atom halo send), plus `post_integrate`, carry
-/// no component on a single GPU — multi-GPU halo/migration is out of
-/// scope per `msu-pe-validation.md` decision #1 — but the phases still
-/// exist as documented "nothing happens here" slots, ready for a
-/// future multi-GPU arm without a phase-skeleton change.
+/// (integrator), and `end_of_step` (KE, thermo, observers). `pre_exchange`, `pre_neighbor` and
+/// `post_integrate` carry no built-in component on a single GPU.
 ///
 /// ## Categorical setter API
 ///
-/// `MD` exposes the same 11-method categorical surface as
-/// `cpu::md::MD` (chain link `msu-pe-cuda-components-02`, Phase G.4):
-/// `set_evaluator / set_evaluator / set_angle / set_dihedral / set_neighbor`
+/// The same setters as `cpu::md::MD`, plus `set_angle` / `set_dihedral`:
+/// `set_evaluator / set_angle / set_dihedral / set_neighbor`
 /// (singular: a same-name re-call replaces the first, a
 /// different-name re-call throws), `set_integrator` (singular via the
 /// component's own `default_bindings()`), `set_thermostat /
@@ -54,21 +41,14 @@
 ///
 /// `MD::install_defaults()` runs *before* `validate_components()` (the order
 /// `Driver::build()` fixes), so auto-injected components count toward validation.
-/// Single-GPU subset of the CPU rules, keyed on the neighbor protocol
-/// accessors:
+/// Keyed on the neighbor protocol accessors:
 ///
 /// - **NeighborList missing** — if any pending component reports
 ///   itself as a `NeighborConsumer` (pair-style evaluators do, via
 ///   `cuda::Pair`) without a registered `cuda::NeighborList`,
 ///   `build()` throws naming the offending evaluator.
 ///
-/// Multi-GPU halo exchange auto-injection is **out of scope** for the
-/// CUDA arm per `msu-pe-validation.md` fixed-scope decision #1.
-///
-/// Plan registration primitive is only `on(phase).add` — it is the
-/// documented escape hatch for components without a categorical slot,
-/// and the additive setter surface must not break the existing
-/// `tests/cuda/dynamics/test_md.cu` paths that use it directly.
+/// `on(phase).add` binds components without a categorical slot.
 ///
 /// Usage:
 /// @code{.cpp}
@@ -136,12 +116,9 @@ class MD : public cuda::Driver<ATV::md::Phase>
     /// trajectory — components are built once on the first call, and the step index
     /// passed to components is cumulative across calls. This matches `cpu::md::MD` so
     /// that:
-    ///   - `FixLangevin`'s per-step RNG keying (which mixes the cumulative `ctx.step`
-    ///     into `base_seed`) does NOT repeat the same z-stream every `run()` call — a
-    ///     critical FDT-correctness requirement; if `s` reset to 0 each call, the
-    ///     Gaussian impulse sequence repeats with period `n_steps`, breaking
-    ///     equipartition (T_eq diverges to ~3.5× target observed in the `Thermalises`
-    ///     test).
+    /// - `FixLangevin`'s random stream, which is keyed by the cumulative `ctx.step`, does not
+    ///   repeat from
+    ///     one `run()` to the next. A repeated stream breaks equipartition.
     ///   - `NoseHoover`/`NoseHooverNH` extended variables persist.
     ///   - Recorder cadence keys (modulo `frequency`) stay continuous, and a
     ///     recorder's step axis continues: each run first writes the current

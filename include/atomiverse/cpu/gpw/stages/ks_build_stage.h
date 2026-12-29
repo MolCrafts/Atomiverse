@@ -18,7 +18,7 @@ namespace ATV::cpu::gpw
 /// Invokes a **path-local** Op (Γ RKS, Γ UKS, multi-k RKS/UKS, …) supplied
 /// by the method at wire time. The Op owns residual/DIIS-error evaluation and
 /// publishes the energy; `GpwConverged` decides whether Mix/Diag/Density leave
-/// the raw H for `store_converged_state` (break-before-mix semantics).
+/// the raw H to be stored as the converged state (break-before-mix semantics).
 class KsBuildStage : public cpu::Component
 {
   public:

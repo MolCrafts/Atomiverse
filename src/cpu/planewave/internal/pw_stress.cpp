@@ -15,8 +15,7 @@
 ///
 /// Oracle path (`pw_stress_fd`): full multi-SCF strain-FD of E_tot (12 SCFs).
 ///
-/// Sign convention (productization 2026-07-25): **mechanical**
-/// \(\sigma = -(1/\Omega)\,\partial E/\partial\varepsilon\), matching
+/// Sign convention (mechanical): \(\sigma = -(1/\Omega)\,\partial E/\partial\varepsilon\), matching
 /// GPW `gpw_stress` and `AnisotropicCellRelax` / `IsotropicCellRelax`
 /// (positive diagonal stress when the cell is compressed → expand).
 

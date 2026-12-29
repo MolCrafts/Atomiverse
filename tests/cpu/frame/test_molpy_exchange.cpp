@@ -470,7 +470,7 @@ TEST(MolpyExchange, FromMolpyRejectsInvalidTopology)
 
 // Extend the fully-populated frame with per-axis PBC image columns
 // (i32 in molpy, ImageInt = int32 [n,3] in cpu::Frame) for the to_molpy
-// contract tests. Values beyond the old int8 range (|image| > 127) prove the
+// contract tests. Values beyond the int8 range (|image| > 127) prove the
 // round trip is exact, not a narrowing.
 
 ::rust::Box<molrs::FrameRef> make_contract_frame()
@@ -1085,8 +1085,8 @@ TEST(MolpyExchange, ToMolpyWritesImageAndTagExactly)
     EXPECT_EQ(rtag[1], 11);
     EXPECT_EQ(rtag[2], 10) << "permuted tag must reach molpy atoms.tag";
 
-    // System results stay a typed-metadata write channel. Synthetic scalar
-    // blocks are forbidden by the v2 exchange schema.
+    // System results stay a typed-metadata write channel. The exchange schema forbids synthetic scalar
+    // blocks.
     std::vector<molrs::KeyedMetaValue> meta;
     for (const rust::String& key : molrs::frame_meta_keys(*fr))
         meta.push_back(molrs::frame_get_meta(*fr, {key.data(), key.size()}));
@@ -1163,7 +1163,7 @@ TEST(MolpyExchange, ToMolpyLeavesNonContractFieldsUntouched)
     EXPECT_EQ(dl[0], 2);
 }
 
-// py-md-npt ac-002: a barostatted cell is an OUTPUT of a run, so a Box
+// A barostatted cell is an OUTPUT of a run, so a Box
 // mutated on the cpu::Frame must reach the molpy.Frame through to_molpy —
 // exact doubles, no rescaling, no rounding.
 TEST(MolpyExchange, ToMolpyWritesMutatedBox)

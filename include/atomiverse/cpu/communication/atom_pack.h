@@ -47,13 +47,8 @@ constexpr const char* pack_kind_name(PackKind kind) noexcept
 /// @brief A wire plan compiled from a Frame's schema, and the verbs that
 ///        drive it.
 ///
-/// This is a **compiled artifact**, the sibling of `PairList` — not a
-/// parameter bag. It is produced once per schema change by `make_*_plan` and
-/// replayed for the rest of the interval.
-///
-/// It carries its own `PackKind`, so the caller never selects a kind-specific
-/// entry point and no method has to re-check that the caller selected the
-/// right one. That check used to be the first line of six near-identical free
+/// Compiled once per schema change by `make_*_plan` and replayed for the rest of the interval. It
+/// carries its own `PackKind`, so the caller does not select an entry point by kind.
 /// functions.
 struct PackPlan
 {
@@ -170,8 +165,7 @@ struct PackPlan
 
 /// @brief Compile a wire plan from the folded ghost contract.
 ///
-/// **This is the compile step**, and the only place that maps a
-/// data-lifetime contract onto a communication pass:
+/// The only place that maps a data-lifetime contract onto a communication pass:
 ///
 /// | `PackKind` | carries |
 /// | --- | --- |
@@ -179,11 +173,8 @@ struct PackPlan
 /// | `Comm` | reads at `Freshness::step` |
 /// | `Reverse` | every reduction |
 ///
-/// Nothing above this function names a wire, and nothing below it names a
-/// freshness. `make_exchange_plan` stays flag-driven — migration carries
-/// what an atom IS, a property of the Frame rather than of whoever happens
-/// to be mounted, which is a different question and not a second answer to
-/// this one.
+/// `make_exchange_plan` uses the column flags instead: what migrates with an atom is a property of
+/// the Frame.
 /// @param frame Frame to resolve against.
 /// @param kind Which wire.
 /// @param contract Folded ghost contract naming the fields this wire carries.
@@ -197,16 +188,12 @@ PackPlan make_exchange_plan(Frame& frame);
 /// @brief Digest of a resolved column set — key, dtype, group, entries/item,
 ///        flags, and (for core / count columns) stride.
 ///
-/// The rank-agreement value for a collective that ships whole atoms without
-/// compiling a wire plan: `bcast_frame` and `gather_to_root` enumerate the
-/// Block's own columns (`Block::resolve_columns`) and Bcast/Gatherv them
-/// column-major, so they need the schema digest without any of `PackPlan`'s
-/// per-row pack verbs. `PackPlan::fingerprint` folds the same digest under
-/// its `PackKind`.
+/// The rank-agreement value for `bcast_frame` and `gather_to_root`, which send the Block's own
+/// columns (`Block::resolve_columns`) column by column without a wire plan. `PackPlan::fingerprint`
+/// folds the same digest under its `PackKind`.
 ///
-/// A variable-length topology column's local reserve stride is deliberately
-/// absent: two ranks may hold different `bond_per_atom` and still agree on
-/// the schema.
+/// The local reserve stride of a variable-length topology column is not included: two ranks may
+/// hold different `bond_per_atom` and still agree on the schema.
 /// @param fields Resolved columns, in the order the payload uses them.
 /// @return 64-bit digest, identical on every rank with the same schema.
 std::uint64_t column_schema_fingerprint(const std::vector<ColumnRef>& fields);

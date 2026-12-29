@@ -27,38 +27,24 @@ namespace ATV::cpu::md
 /// Constructor takes OH and HH target distances [Å]. Add waters by O/H tags
 /// via `add_water(tag_O, tag_H1, tag_H2)`.
 ///
-/// ## What SETTLE actually is
+/// The closed-form solution of the SHAKE equations for a three-site rigid body (Miyamoto & Kollman).
+/// It depends on the *reference* triangle at time `t`, which satisfies the constraints, as well as on
+/// the unconstrained triangle at `t + dt`: the reference is rotated about the unconstrained centre of
+/// mass by three analytic angles (φ about the body x′ axis, ψ about y′, θ about z′).
 ///
-/// SETTLE is the closed-form solution of the SHAKE equations for a three-site
-/// rigid body. It is **not** "snap the triangle back to its ideal shape": the
-/// answer depends on the *reference* (constraint-satisfying) triangle at time
-/// `t` as well as on the unconstrained triangle at `t + dt`. Miyamoto &
-/// Kollman rotate the reference triangle, about the unconstrained
-/// configuration's centre of mass, onto the orientation SHAKE would have
-/// converged to — three rotations (φ about the body x′ axis, ψ about y′, θ
-/// about z′), each with an analytic sine.
+/// Rebuilding the ideal triangle from the unconstrained geometry alone would keep the bond lengths
+/// but may mirror the molecule. Hence the reference snapshot at `initial_integrate` @ −500, ahead of
+/// every integrator, as in `FixRattle`.
 ///
-/// Reconstructing the ideal triangle from the *unconstrained* geometry alone
-/// reproduces the bond lengths and nothing else: with no memory of where the
-/// molecule was, the reconstruction is free to mirror it, and the molecule
-/// teleports every step while the geometry check stays perfectly green. Hence
-/// the reference snapshot at `initial_integrate` @ −500, ahead of every
-/// integrator — the same shadow-array discipline `FixRattle` uses, and for the
-/// same reason.
+/// ## Rows
 ///
-/// ## Rows are not stable
-///
-/// Tags are the identity; rows are a per-rebuild accident (the atom sort
-/// reorders owned atoms at reneighbour). Rows are therefore refreshed from the
-/// Frame tag index when the row revision changes, including before the final
-/// velocity projection.
+/// Waters are stored by tag, because the atom sort reorders rows. Rows are refreshed from the
+/// Frame tag index when the row revision changes, including before the final velocity projection.
 ///
 /// ## Assumptions
 ///
-/// Three sites, isosceles: the two hydrogens must carry the same mass, which
-/// is what makes the closed form exist. A water whose H masses differ throws
-/// at `build()` rather than being silently mis-constrained — use `FixRattle`,
-/// which is iterative and general.
+/// Three sites, isosceles: the two hydrogens must carry the same mass, which is what makes the
+/// closed form exist. Otherwise `build()` throws; use `FixRattle` there.
 class FixSettle : public Constraint, public ConstraintProvider, public ForwardPacker, public cpu::TimestepConsumer
 {
   public:

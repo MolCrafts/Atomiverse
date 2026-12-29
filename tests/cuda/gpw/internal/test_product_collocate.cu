@@ -200,7 +200,7 @@ TEST(ProductCollocate, CollocateProductsMatchesContinuousShapeAndCollintForSS)
     const double max_h = max_abs_diff(rho_dev, rho_host);
     EXPECT_LE(max_h, 1e-14) << "device vs continuous host max|Δρ|=" << max_h;
 
-    // Collint sphere/pol path vs continuous: tol stated for foothold.
+    // Collint sphere/pol path vs continuous.
     const double peak = max_abs(rho_cpu);
     ASSERT_GT(peak, 1e-6);
     const double max_c = max_abs_diff(rho_dev, rho_cpu);

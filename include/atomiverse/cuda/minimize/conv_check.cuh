@@ -2,10 +2,7 @@
 /// @brief ConvCheck — the shared convergence-METRIC reduction for the CUDA Optimizer
 ///        components (`SteepestDescent` / `CG` / `LBFGS`).
 ///
-/// **It measures. It does not decide.** It used to do both: it carried the five
-/// tolerances and wrote `outer_status.converged = true` itself. So the criteria could
-/// not be changed without touching the algorithm, and — the part that shipped as a bug
-/// on the CPU twice — an inner loop's convergence stopped the loop above it.
+/// It measures; the criterion decides.
 ///
 /// The device reduces and normalizes the metrics and retains the previous
 /// energy. Host criteria still require a pinned record and a stream wait per

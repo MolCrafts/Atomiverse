@@ -10,8 +10,8 @@
 ///
 /// The default is the RI-GPW plane-wave
 /// resolution-of-identity assembly of \((ia|jb)\) (Del Ben, Hutter,
-/// VandeVondele, J. Chem. Theory Comput. 8, 4177 (2012)). Γ foothold Poisson
-/// path remains with `ri = false`. Pair densities are neutral
+/// VandeVondele, J. Chem. Theory Comput. 8, 4177 (2012)). `ri = false` selects the direct Γ-point
+/// Poisson path. Pair densities are neutral
 /// (\(S_{ia}=0\)), so the G=0-dropped periodic Coulomb is divergence-free.
 ///
 /// This header exposes only the `Mp2Result` value type; kernels live in

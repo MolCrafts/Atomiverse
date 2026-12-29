@@ -25,7 +25,7 @@ namespace ATV::cpu::md
 /// same deterministic scaling, so the box stays consistent across ranks without
 /// any explicit collective.
 ///
-/// **Reference length `L0` (load-bearing).** `Deform` snapshots `L0` for the
+/// **Reference length `L0`.** `Deform` snapshots `L0` for the
 /// deformed axis on the *first* `launch()` (Deform activation) and records that
 /// step as the time origin. Strain is therefore referenced to the box at Deform
 /// activation, even if earlier MD stages (e.g. an NPT compression) changed the

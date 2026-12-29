@@ -3,10 +3,8 @@
 ///        harmonic bonds and angles, multi/harmonic dihedrals) velocity-
 ///        Verlet NVE steps on CUDA.
 ///
-/// --param input=PATH reads the prepared system written by that compare's
-/// compare.py (prepare()): eV / Å / e / amu, times in fs; the default is
-/// md/gaff_fragment.input, the two-chain fragment of the compare (its
-/// fragment.data / fragment.ff at alpha 0.35, cutoff 9, spacing 1, order 5,
+/// --param input=PATH reads a prepared system in eV / Å / e / amu, times in fs. The default is
+/// md/gaff_fragment.input, a two-chain fragment (alpha 0.35, cutoff 9, spacing 1, order 5,
 /// dt 0.25 fs). The variant selects the force terms (all, nonbonded, bond,
 /// angle, dihedral). One warm-up run and one sample are --steps steps
 /// (default 100). --param drift_every=K (default 0: off) adds an untimed

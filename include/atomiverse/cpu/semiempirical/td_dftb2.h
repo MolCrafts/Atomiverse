@@ -41,9 +41,7 @@ enum class TdDftbChannel
 /// @brief Vertical excitation energies and the assembled Casida quantities of
 ///        one TD-DFTB linear-response solve.
 ///
-/// Vertical excitation energies, Casida matrix, and oscillator strengths.
-/// Excited-state gradients are still out of scope. Every field is a plain
-/// value type; nothing here is an input parameter bag.
+/// Excited-state gradients are not available.
 struct TdDftbResult
 {
     /// @brief Excitation energies \(\omega_n\) [eV], ascending,

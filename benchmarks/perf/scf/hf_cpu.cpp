@@ -11,8 +11,7 @@
 /// (collective J/K when atv_perf runs under mpiexec). SCF: Hcore guess,
 /// energy 1e-10, gradient 1e-8, DIIS 8 from iteration 1 (GHF: damping
 /// off, spin rotation 2π/3). With ATV_LOG_LEVEL=debug the engine logs its
-/// exact-J/K build, J/K and SCF-loop phases (scf/profile_hf_cpu.py reads
-/// them). Artifact `samples.jsonl`: energy, iterations and forces
+/// exact-J/K build, J/K and SCF-loop phases. Artifact `samples.jsonl`: energy, iterations and forces
 /// [Ha/Bohr] of every sample.
 ///
 /// Checks: the energy (and, with forces=1, the worst force component)

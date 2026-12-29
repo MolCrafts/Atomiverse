@@ -1,22 +1,11 @@
 /// @file cpu/driver/criteria.h
-/// @brief The built-in termination Criteria — the loop node's stock verdicts.
+/// @brief The built-in termination criteria.
 ///
-/// Each of these used to BE a driver category, then a non-component policy
-/// object. They are now ~10 lines apiece of verdict-only `Criterion`, and they
-/// compose: a
-/// Minimize run that must also give up on numerical insanity is
-/// `add_criterion(ForceConverged{}) + add_criterion(StopOnNaN{})`, which needed
-/// a new class twice over before.
-///
-/// They live in `cpu/driver/` — not `cpu/component/` — because they are the
-/// loop node's built-in termination defaults (`Minimize` attaches
-/// `ForceConverged` as a build-time default in `install_defaults()`,
-/// `PathDriver` attaches `AllReplicasConverged` in its constructor), and
-/// because their whole point is cross-workflow
-/// generality: `StopOnNaN` serves MD, Minimize, Path and MC alike. The
-/// `Criterion` base (the component KIND) is `cpu/component/criterion.h`;
-/// domain-specific criteria stay in their domain (SCF's `ScfConverged` is in
-/// `cpu/scf/stages/`).
+/// They serve every workflow and compose: `add_criterion(ForceConverged{})` with
+/// `add_criterion(StopOnNaN{})`. `Minimize` attaches `ForceConverged` by default in
+/// `install_defaults()`, `PathDriver` attaches `AllReplicasConverged` in its constructor. The
+/// `Criterion` base is in `cpu/component/criterion.h`; criteria of one domain stay there (SCF's
+/// `ScfConverged` is in `cpu/scf/stages/`).
 ///
 /// ## Writing your own
 ///
@@ -36,8 +25,6 @@
 ///
 ///   sim.add_criterion(StopWhenTooHot{2000.0});
 /// @endcode
-///
-/// This is a halt condition written from OUTSIDE the library.
 #pragma once
 
 #include <algorithm>
@@ -128,10 +115,8 @@ class ForceConverged : public Criterion
 /// eV/Å³ (16 bar, 15.8 atm) in the run's style (`units::kStyleDefault`,
 /// resolved per run; 1e-5 in lj).
 ///
-/// The kinetic (ideal-gas) term is deliberately not included — it lives on
-/// its own key `kStressKinetic` — which is what makes this the right test for
-/// a 0 K `IsotropicCellRelax` / `JointIsotropicRelax` run, where the atoms
-/// have no velocities to speak of.
+/// The kinetic (ideal-gas) term is not included (it has its own key `kStressKinetic`), as fits a 0 K
+/// `IsotropicCellRelax` / `JointIsotropicRelax` run.
 ///
 /// `StressConverged` is the per-axis sibling: it reads the same extensive key
 /// and divides by the same volume, but judges each diagonal component on its
@@ -295,10 +280,9 @@ class StressConverged : public Criterion
     bool check_[3]{};
 };
 
-/// @brief A coupled chain is converged when EVERY replica is — never when the first is.
+/// @brief A coupled chain is converged when every replica is.
 ///
-/// The AND that `PathDriver` used to spell out inline. Reads
-/// `ConvergenceMetrics::replicas_converged`, which the band optimizer publishes
+/// Reads `ConvergenceMetrics::replicas_converged`, which the band optimizer publishes
 /// as a fraction.
 class AllReplicasConverged : public Criterion
 {

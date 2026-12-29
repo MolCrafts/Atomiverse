@@ -2,35 +2,21 @@
 /// @brief `GhostField` / `GhostContract` — what a component needs of the
 ///        ghost copies it uses, and the folded union of every such need.
 ///
-/// **A data-lifetime contract, not a communication detail.** A component
-/// states two orthogonal facts about each field it touches on a ghost row:
+/// A component states two independent facts about each field it touches on a ghost row:
 ///
 /// | Axis | Question | Constructor |
 /// | --- | --- | --- |
 /// | freshness (owner → ghost) | how current must this be when I read it? | `read_stable` / `read_each_step` |
 /// | data flow (ghost → owner) | what do I tally that has to reach the owner? | `reduce_to_owner` |
 ///
-/// Nothing here names a wire, a pass, or a timestep. The mapping from a
-/// contract to the halo's creation / refresh / reverse passes lives once, in
-/// the communication layer that owns those passes
-/// (`cpu/communication/atom_pack.cpp`). `read_each_step` is a **freshness
-/// level**, not a lifecycle event: a component that wants to *act* at a
-/// point in the loop binds to a `Phase` instead.
+/// Nothing here names a wire or a pass: the communication layer maps a contract to the halo's
+/// creation / refresh / reverse passes (`cpu/communication/atom_pack.cpp`). `read_each_step` is a
+/// freshness level, not an event; to act at a point in the loop a component binds to a `Phase`.
 ///
-/// **This is a Component-author surface, not a user surface.** Nobody
-/// writing a simulation script constructs a `GhostField`; it is declared
-/// once, `static constexpr`, alongside the style that reads the data — the
-/// same side of the fence as `launch()` and `default_bindings()`.
+/// For component authors, not for users. A style returns a `std::span` over its own
+/// `static constexpr` table, so `build()` only forms the union over the mounted components.
 ///
-/// **The per-component declaration is a compile-time constant.** A style
-/// hands back a `std::span` over its own `static constexpr` table, so the
-/// only work at `build()` is the union across mounted components — no
-/// allocation per component, no builder object, and no way to hand back a
-/// half-stated field, because the named constructors are the only way to
-/// make one.
-///
-/// The relationship to `Frame` is **validation, not construction**. A Frame
-/// arrives with whatever its source gave it (a data file, `Block::insert`,
+/// A Frame is validated against the contract, not constructed from it.
 /// another rank); nothing builds a Frame from a contract.
 #pragma once
 

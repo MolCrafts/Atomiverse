@@ -2,24 +2,11 @@
 /// @brief cpu::md::NVT — canonical-ensemble setup that bundles velocity-Verlet
 ///        integration with a selectable thermostat.
 ///
-/// One call, `sim.set_nvt(cpu::md::NVT(dt, T, tau))`,
-/// configures the canonical ensemble; no separate `set_integrator` +
-/// `set_thermostat` is needed.
+/// `sim.set_nvt(cpu::md::NVT(dt, T, tau))` configures the canonical ensemble in one call.
 ///
-/// `NVT` is a configuration carrier, not a component: `MD::set_nvt` expands it
-/// into the existing `VelocityVerlet` integrator + the chosen thermostat
-/// (`NoseHoover` or `FixCSVR`), each registered with its own validated phase
-/// bindings. This is deliberate — a single bundled component cannot reproduce
-/// Nose-Hoover's operator splitting (its thermostat half-steps bind to BOTH
-/// `initial_integrate` and `final_integrate` at order +100, interleaved with
-/// the integrator at order 0; a lone component sees only the phase, not the
-/// order, so it cannot drive integrator-then-thermostat within one phase).
-/// Composing the proven components keeps each thermostat's physics exactly as
-/// validated standalone.
-///
-/// @note `NVT` holds both thermostat choices under one abstraction; the
-/// standalone `VelocityVerlet` / `NoseHoover` / `FixCSVR` components plus the
-/// `set_integrator` + `set_thermostat` model remain available.
+/// `NVT` is a configuration, not a component: `MD::set_nvt` expands it into `VelocityVerlet` and the
+/// chosen thermostat (`NoseHoover` or `FixCSVR`), each with its own phase bindings. The same
+/// components can be registered one by one with `set_integrator` and `set_thermostat`.
 #pragma once
 
 #include <cmath>

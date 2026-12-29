@@ -109,9 +109,9 @@ class FrozenFunctionalWorkspace
     FrozenFinishResult finish(DeviceDensity& /*den*/, DeviceBandSolver& /*solver*/, const cpu::pw::PWResult& /*r*/,
                               std::vector<std::array<double, 3>>* host_force, std::array<double, 6>* host_stress,
                               cuda::Frame* parent, std::span<const AccReal> occupations);
-    // Finite unsupported domains use the inherited numerical epilogues with
-    // the same accepted solve. Stage all completed legacy candidates first;
-    // this method validates and commits them together, never another SCF.
+    // Finite domains without a closed form use the finite-difference paths on the same accepted solve.
+    // Stage all completed candidates first; this method validates and commits them together and runs no
+    // SCF.
     void commit_fallback(DeviceDensity& /*den*/, const cpu::pw::PWResult& /*result*/,
                          const std::vector<std::array<double, 3>>& force_ev, const std::array<double, 6>& sigma_ev_ang3,
                          cuda::Frame* parent);

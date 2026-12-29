@@ -1,9 +1,8 @@
 /// @file cpu/vibration/mass_weighting.h
 /// @brief cpu::vib::MassWeighting — mass-weights the assembled Hessian.
 ///
-/// Bound at `vib::Phase::diagonalize` immediately after link 1's
-/// `Symmetrize` (which runs at order -1) at the default order 0. On the
-/// finalize pass it (a) converts the workspace Hessian from the link-1
+/// Bound at `vib::Phase::diagonalize` at order 0, after `Symmetrize` (order -1). On the
+/// finalize pass it (a) converts the workspace Hessian from the
 /// working units (eV/Angstrom^2) to atomic units (Hartree/Bohr^2), and
 /// (b) divides element-wise by `sqrt(m_i * m_j)` to form the
 /// mass-weighted Hessian `H^mw` in place.
@@ -31,8 +30,7 @@ namespace ATV::cpu::vib
 
 /// @brief Structural component that mass-weights the assembled Hessian.
 ///
-/// `role() == None` and `capabilities()` empty — it is a structural
-/// transform on the shared workspace, not a frame-field writer.
+/// `role() == None`; it is a transform on the shared workspace, not a frame-field writer.
 class MassWeighting : public cpu::Component
 {
   public:

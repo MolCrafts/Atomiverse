@@ -4,9 +4,8 @@
 ///        one bonded term == independent brute force, at 1 and 8 ranks.
 ///
 /// A conserving integrator can still be systematically wrong if a rank
-/// silently drops a bonded tuple whose partner lives across a domain cut (the
-/// stale-ghost / O(n_total) class of defect the ResolveView +
-/// BondedForceScratch rework addressed). The check pins the *absolute*
+/// silently drops a bonded tuple whose partner lives across a domain cut. The
+/// check pins the *absolute*
 /// energy of one bonded term on a fixed configuration against an
 /// O(Σtuples) min-image brute force computed from a pristine copy of the
 /// global topology — decomposition-independent, so the same oracle is checked

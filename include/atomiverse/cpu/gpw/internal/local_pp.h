@@ -8,15 +8,12 @@
 /// against the density is shared with the Hartree/XC potential — O(grid) instead
 /// of the O(nb²·natoms) per-basis-pair analytic route.
 ///
-/// The two functions here MUST stay together. The energy takes V_loc^SR from
-/// `ionic_density`, so the gradient of that same energy needs (a) the grid V_eff
-/// to carry V_loc^SR (which makes the ∂χ/∂R grid term cover the basis-derivative
-/// part) and (b) `add_ionic_grid_forces` for the term where the potential itself
-/// moves with its atom. Assembling the force from the *analytic* per-pair
-/// derivative instead differentiates a different (undiscretized) functional than
-/// the SCF converged: the two agree only up to the grid discretization error of
-/// V_loc^SR, which for a hard semicore PP is enormous. That mismatch was a real
-/// bug (ZnO analytic-vs-FD 0.53 Ha/Bohr) — hence one shared kernel, not two.
+/// Use the two functions together. The energy takes V_loc^SR from `ionic_density`, so its gradient
+/// needs (a) V_loc^SR in the grid V_eff, which makes the ∂χ/∂R grid term cover the basis-derivative
+/// part, and (b) `add_ionic_grid_forces` for the potential that moves with its atom. The analytic
+/// per-pair derivative belongs to the undiscretized functional: it differs from the gradient of the
+/// grid energy by the discretization error of V_loc^SR, which is large for a hard semicore
+/// pseudopotential.
 #pragma once
 
 #include <array>

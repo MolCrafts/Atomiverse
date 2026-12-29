@@ -1,6 +1,6 @@
 /// @file cpu/multiscale/internal/qm_subsystem.h
 /// @brief Private QM subsystem: mask resolve, persistent frame, engine slot,
-///        site collection, force scatter (esmm-qmmm-03).
+///        site collection, force scatter.
 #pragma once
 
 #include <array>
@@ -77,8 +77,8 @@ class QmSubsystem
     ///        frame, prepare engine.
     /// @param ctx Parent build context with `kAtomQm` filled. Covalent QM/MM cuts are
     ///        **derived** from `num_bond`/`bond_atom` × mask (no bonds ⇒ zero
-    ///        links). There is no `set_links` / `links()` user API.
-    /// @param mpi_size Communicator size (v1 requires 1).
+    ///        links).
+    /// @param mpi_size Communicator size (must be 1).
     /// @param require_embedding When true (electrostatic/polarizable), the
     ///        engine must implement `as_embedding()` and QM charges must be 0.
     ///        When false (mechanical), any `QmEvaluator` is accepted and QM

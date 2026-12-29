@@ -91,9 +91,8 @@ TEST(FockStage, LaunchReproducesHamiltonianBuilderForRestrictedHf)
     DensityBuilder db;
     RealMatrix P = db.step(C0, ints.n_occ(), ints.n_basis, 2.0);
 
-    // Oracle: the surviving discrete prepare/step entries, called with the same
-    // parameters the FockStage ctor forwards. The discrete and (retired) config
-    // entries share one private core, so this is bit-identical by construction.
+    // Oracle: the prepare/step entries called with the parameters the FockStage ctor
+    // forwards, so the results are bit-identical.
     HamiltonianBuilder hb;
     hb.prepare(ints, /*is_hf=*/true, cpu::xc::XCType::LSDA, -1.0, cpu::scf::GridLevel::SG0,
                /*n_radial=*/50, /*n_angular=*/110, /*fixed_grid=*/nullptr);
@@ -139,9 +138,8 @@ TEST(FockStage, LaunchReproducesHamiltonianBuilderForRestrictedKs)
     DensityBuilder db;
     RealMatrix P = db.step(C0, ints.n_occ(), ints.n_basis, 2.0);
 
-    // Oracle: the surviving discrete prepare/step entries with the SG0 grid, the
-    // same parameters the FockStage ctor forwards. The discrete and (retired) KS
-    // config entries share one private core, so this is bit-identical.
+    // Oracle: the prepare/step entries with the SG0 grid, called with the parameters
+    // the FockStage ctor forwards, so the results are bit-identical.
     HamiltonianBuilder hb;
     hb.prepare(ints, /*is_hf=*/false, cpu::xc::XCType::LSDA, -1.0, cpu::scf::GridLevel::SG0,
                /*n_radial=*/50, /*n_angular=*/110, /*fixed_grid=*/nullptr);

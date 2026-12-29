@@ -17,10 +17,9 @@ namespace ATV::cuda::md
 
 /// @brief Removes net linear COM momentum every `freq` steps.
 ///
-/// CUDA sibling of `cpu::md::ZeroLinearMomentum` (`cpu::md::ZeroMomentum`
-/// alias). Subtracts `P_cm / M_tot` from every atom's velocity so the net
-/// translational drift stays zero — required on stages 2/3/4 of the MSU PE
-/// protocol where Langevin + NPT coupling otherwise lets the COM walk away.
+/// CUDA sibling of `cpu::md::ZeroMomentum`. Subtracts `P_cm / M_tot` from every atom's velocity so
+/// the net
+/// translational drift stays zero, for example under Langevin and NPT coupling.
 ///
 /// Auto-binds to `end_of_step @ +25` (same slot as the CPU sibling, so
 /// it runs after `KineticEnergy(-100)`, `NoseHooverNH(-40)`, the
@@ -28,15 +27,10 @@ namespace ATV::cuda::md
 /// `+20`, but before any user-added end_of_step observer that needs to
 /// see drift-corrected velocities).
 ///
-/// Single-GPU scope (no multi-GPU sync). The 4-double D2H of
-/// `{Σ mv_x, Σ mv_y, Σ mv_z, Σ m}` at every active step is the
-/// dominant cost; for cheap operation use `freq > 1`. The host scalars
-/// are computed on the host stream synchronously and the subtract
-/// kernel re-launched on the compute stream — this is a deliberate
-/// host barrier and is excluded from the Phase H zero-sync recorder
-/// contract (integrity components are exempt).
+/// Single GPU only. The momentum sum and the subtraction run on the compute stream; nothing is read
+/// back to the host.
 ///
-/// @see cpu::md::ZeroLinearMomentum for the CPU reference implementation.
+/// @see cpu::md::ZeroMomentum for the CPU reference implementation.
 class ZeroMomentum : public Component
 {
   public:
@@ -103,11 +97,8 @@ class ZeroMomentum : public Component
 /// build(), once per trajectory: a continued run and an input edit keep the
 /// velocities. launch() is a no-op.
 ///
-/// `role()` stays `None` — it is a one-shot setup component, not a loop slot
-/// (Integrator / Thermostat / …).
-///
-/// One-shot setup: seeds Maxwell velocities in `build()`. It is not an
-/// energy/force plugin (`provides_energy()` / `provides_force()` stay false).
+/// One-shot setup, not a loop slot: `role()` is `None`, and `provides_energy()` /
+/// `provides_force()` are false.
 ///
 /// @par Units
 /// Temperature in Kelvin. Velocities in Angstrom/fs.

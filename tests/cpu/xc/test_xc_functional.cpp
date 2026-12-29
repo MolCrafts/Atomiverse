@@ -496,7 +496,7 @@ TEST(XcFunctional, EvaluateXcPadeEnergyMatchesPadeFormula)
 
 TEST(XcFunctional, EvaluateXcCamB3lypMatchesLibxcPins)
 {
-    // Preserve the historical normal-domain reference independently.
+    // Independent reference for the normal domain.
     for (const auto& [x, pin] : cam_b3lyp_pin::points)
     {
         atv_test::xc::compare_pin(evaluate_xc(XCType::CAMB3LYP, x[0], x[1], x[2], x[3], x[4]), pin, "historical CAM",

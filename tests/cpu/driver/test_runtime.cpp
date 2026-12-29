@@ -404,7 +404,7 @@ class TagNamingPotential : public cpu::Potential
     bool declares_;
 };
 
-/// @brief A component that breaks the 13.7x rule on purpose: resolves a key
+/// @brief A component that breaks the resolve-once rule on purpose: resolves a key
 ///        per "atom" inside its loop. Kind is Potential so Evaluate accepts it.
 class KeyLookupInALoop : public cpu::Potential
 {

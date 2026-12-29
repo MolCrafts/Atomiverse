@@ -1,19 +1,16 @@
 /// @file cuda/gpw/internal/ks_chain.cuh
 /// @brief Composed Γ-point device KS stage: products → ρ → Poisson → XC → V_eff → integrate.
 ///
-/// Stage unit reusing landed footholds (`product_collocate`, `PoissonFftDevice`,
+/// Composes `product_collocate`, `PoissonFftDevice`,
 /// Padé LDA/LSD and restricted/collinear PBE-family GGA (PBE/PBEsol/RevPBE/RPBE) via
 /// spectral spin gradients/flux divergences and shared device XC point laws,
-/// `product_integrate`, spectral multigrid prolong/restrict). Mirrors the
+/// `product_integrate`, spectral multigrid prolong/restrict. Mirrors the
 /// fine-grid paths of CPU `ks_grid_build_rks/uks` (Padé or PBE-family GGA,
 /// periodic Poisson) plus collocate/integrate bookends, and the multi-level
 /// product density assembly of CPU Γ multigrid (collocate per level → spectral
 /// prolong to fine → KS on fine → spectral restrict → integrate per level).
-/// **Not** a full GPW method product: no k-points, no vdW, no public
-/// `GpwDft` surface. Collinear UKS is an optional stage API (`run_uks`)
-/// composed under the product. Full CUDA GPW product public shape is frozen
-/// to equal CPU `GpwDft`; this
-/// stage unit is never promoted to user API.
+/// Internal stage unit: no k-points, no vdW, no public
+/// `GpwDft` surface. Collinear UKS is an optional stage API (`run_uks`).
 #pragma once
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
@@ -239,8 +236,7 @@ class KsChainDevice
 ///   (V_eff, energies) = KS(ρ_fine) on finest grid
 ///   for l: V_l = (l==0 ? V_eff : restrict_fft(V_eff)); integrate prods_l vs V_l
 ///
-/// Stage unit only — continuous product shapes (same footholds as single-grid
-/// chain), not full collint screening / P-scatter / public `GpwDft`.
+/// Continuous product shapes, not the full collint screening / P-scatter of `GpwDft`.
 class KsMultiGridChainDevice
 {
     MultigridDesc mg_{};

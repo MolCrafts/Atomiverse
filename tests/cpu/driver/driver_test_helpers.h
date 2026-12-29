@@ -66,7 +66,7 @@ class StubBareInfra : public ATV::cpu::Component
     void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
 };
 
-/// Probe-only energy source: not on the old kind list.
+/// Probe-only energy source: no component kind.
 class StubProbeEnergy : public ATV::cpu::Component
 {
   public:
@@ -75,7 +75,7 @@ class StubProbeEnergy : public ATV::cpu::Component
     void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
 };
 
-/// Probe-only force source: not on the old kind list.
+/// Probe-only force source: no component kind.
 class StubProbeForce : public ATV::cpu::Component
 {
   public:

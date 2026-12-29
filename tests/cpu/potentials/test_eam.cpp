@@ -5,9 +5,7 @@
 ///        `cpu::EAMPotential` has its own test (test_eam_potential.cpp).
 ///
 /// The FD oracle is the hard gate. Energy-only tests cannot see a force that is
-/// the gradient of a DIFFERENT functional than the one the energy evaluates —
-/// that exact bug hid in the GPW path for 17 commits. Every force this engine
-/// grows gets differenced against its own energy.
+/// the gradient of a DIFFERENT functional than the one the energy evaluates.
 
 #include <cmath>
 #include <limits>

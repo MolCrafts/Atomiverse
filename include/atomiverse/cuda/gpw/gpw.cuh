@@ -1,11 +1,11 @@
 /// @file cuda/gpw/gpw.cuh
 /// @brief `cuda::gpw::GpwDft` — concrete GPW DFT method on CUDA (product).
 ///
-/// Public twin of `cpu::gpw::GpwDft` for periodic Γ and multi-k DIIS with
+/// Twin of `cpu::gpw::GpwDft` for periodic Γ and multi-k DIIS with
 /// fixed occupations, Padé or PBE-family XC (PBE, PBEsol, RevPBE, RPBE), and
 /// Monkhorst–Pack or explicit k points. RKS supports single-grid and
 /// REL_CUTOFF multigrid, and collinear UKS supports single-grid. Stages under
-/// `cuda/gpw/internal/` are composed inside `calc_energy()` and are never the user API.
+/// `cuda/gpw/internal/` are composed inside `calc_energy()`.
 ///
 /// The SCF iterates on the device in every supported case. The host computes:
 ///   * geometry setup, once per geometry: Γ S, T and nonlocal matrices, basis
@@ -24,7 +24,7 @@
 /// SCF setup rejects additional phase components and criteria without a
 /// device_policy(). Energy and residual tolerances are in Ha.
 ///
-/// Unsupported parameters throw with a how-to (no silent CPU-SCF fallback).
+/// Unsupported parameters throw.
 ///
 /// @code
 ///   cuda::gpw::GpwDft m({{el, basis, pot}}, /*cutoff_ry=*/100.0,

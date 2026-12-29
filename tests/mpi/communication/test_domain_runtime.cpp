@@ -3,7 +3,7 @@
 ///        (`allocate`, `bind_frame`, `adopt`), driven through `cpu::Runtime`.
 ///
 /// Launched under `mpirun -n N`. Runs at N=1, 2, 4, 8. Covers the
-/// serial-on-replica seam (mpi-launcher-embedded-python-04): with the flag
+/// serial-on-replica mode: with the flag
 /// set, `allocate` skips `init_topology` (cart_comm stays MPI_COMM_NULL), so
 /// `bind_frame` never partitions and every rank keeps the full replica.
 

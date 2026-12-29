@@ -1,8 +1,5 @@
 /// @file cpu/frame/frame.h
 /// @brief CPU Frame physical mapping: blocks + typed meta + box.
-///
-/// This is the hard-cutover representation.  There is no Atom aggregate,
-/// SystemScalars mirror, `simbox` alias, or compatibility accessor.
 #pragma once
 
 #include <cstddef>
@@ -154,8 +151,7 @@ class Frame
     [[nodiscard]] const Block& atoms_block_() const { return block("atoms"); }
 };
 
-/// @brief Validate a Frame against the folded ghost contract, pydantic
-///        `model_validate` style: report EVERY problem, not the first.
+/// @brief Validate a Frame against the folded ghost contract: report EVERY problem, not the first.
 ///
 /// The contract-to-Frame relationship is validation, not construction. A
 /// Frame is a mapping and arrives with whatever its source gave it (a data

@@ -179,9 +179,8 @@ TEST(SpinOrbitalEri, MpDenominatorRejectsNonNegativeGap)
     // Δ = −0.5 − 0.4 − (−1.0) − (−1.0) = +1.1 (≥ 0): degenerate / non-aufbau.
     EXPECT_THROW(scf::mp_denominator(-0.5, -0.4, -1.0, -1.0), std::invalid_argument);
 
-    // Pin the shared guard text: acceptance ac-003 expects the literal
-    // "non-negative orbital-energy denominator" as the single authoritative
-    // phrase (matches the current mp2/mp3/mp4 guard wording).
+    // Pin the shared guard text "non-negative orbital-energy denominator", used by
+    // MP2, MP3 and MP4.
     bool threw = false;
     try
     {

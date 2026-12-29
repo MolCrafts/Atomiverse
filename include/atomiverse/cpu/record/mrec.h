@@ -15,8 +15,8 @@
 /// header pulls neither `rust/cxx.h` nor the generated bridge.
 ///
 /// @see cpu::MrecRecorder (cpu/record/mrec_recorder.h) for the MD Recorder.
-/// @see cpu::write_mrec_frame (cpu/io/frame_writer.h) for the single-frame
-///      checkpoint door; molpy `read_mrec_trajectory_frame` reads a frame of
+/// @see cpu::write_mrec_frame (cpu/io/frame_writer.h) for a single-frame
+/// checkpoint; molpy `read_mrec_trajectory_frame` reads a frame of
 ///      this trajectory back.
 #pragma once
 
@@ -59,7 +59,7 @@ struct MrecBufferStatus
 /// refuses further appends — one writer records one run.
 ///
 /// **Run status.** `close()` ends a minted store with the molrec `status`
-/// section (spec `molrec/docs/spec/status.md`, group attributes):
+/// section (group attributes):
 /// `state` = `"succeeded"`, or `"failed"` with an `error` object (`type`
 /// `"WriteError"`, `message`) when an append or a commit of this writer
 /// failed or the producer reported a failure (`set_failed`);
@@ -68,16 +68,15 @@ struct MrecBufferStatus
 /// `buffer` object — `budget_bytes`, `frame_bytes`, `peak_bytes`,
 /// `blocked_episodes`, `blocked_seconds`. The frames that did land stay
 /// readable; a failed final commit still writes the status when it can.
-/// molcxx has no door for a record's `status` yet, so this one group is
-/// written here, in the spec's reference binding (a Zarr v3 group whose
-/// attributes are the document); molpy `MrecFile::status` reads it back.
+/// The section is a Zarr v3 group whose attributes are the document; molpy `MrecFile::status` reads
+/// it back.
 class MrecWriter
 {
   public:
     /// @brief Construct; nothing touches the filesystem until `append`.
     /// @param path        Output store path. Must end in `.mrec` — molpy
     ///                    identifies a scientific record by that suffix and
-    ///                    refuses the retired `.zarr` brand.
+    ///                    refuses the `.zarr` suffix.
     /// @param flush_every Automatic landing cadence [frames]; every this many
     ///                    appended frames molpy commits the buffer on its own.
     ///                    `0` leaves the cadence to molpy (one inner chunk).

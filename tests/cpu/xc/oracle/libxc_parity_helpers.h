@@ -2,8 +2,7 @@
 /// @brief Shared battery and channel comparison of the native-vs-libxc parity
 ///        tests (`oracle/test_xc_functional.cpp`, `oracle/test_xc_internal.cpp`).
 ///
-/// Iron rule (from libxc-xc-fix-03-native-parity spec): native XC output must
-/// match libxc to 1e-12 at every point of the curated battery, on every
+/// Native XC output must match libxc to 1e-12 at every point of the battery, on every
 /// output channel (energy_density, vrho_alpha, vrho_beta; GGAs add vsigma_aa,
 /// vsigma_ab, vsigma_bb). Any larger discrepancy is a bug in the native code --
 /// not a "numerical difference".
@@ -35,13 +34,12 @@ struct DensityPoint
     const char* label;
 };
 
-// Battery from the spec, adjusted: the original (1.0, 0.0) "fully polarized"
-// point is replaced with (1.0, 0.05) "highly polarized". Exact zero spin
-// density combined with non-zero spin gradient is physically unreachable
+// Battery. The most polarized point is (1.0, 0.05), not (1.0, 0.0): exact zero
+// spin density combined with non-zero spin gradient is physically unreachable
 // (the gradient is computed from the density itself), and the chain-rule
 // derivative dphi/drho_beta diverges as zb^{-1/3}*za at zb=0 -- libxc's
 // Maple-generated symbolic derivative has cancellations our chain-rule
-// expression cannot replicate without a full symbolic refactor. (1.0, 0.05)
+// expression cannot replicate. (1.0, 0.05)
 // is well-polarized (zeta ~ 0.91) and exercises the same numerical regime
 // without the unphysical singularity.
 inline constexpr DensityPoint kPoints[] = {

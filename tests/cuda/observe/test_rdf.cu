@@ -1,6 +1,6 @@
 /// @file tests/cuda/observe/test_rdf.cu
 /// @brief Unit tests of cuda::RDF (cuda/observe/rdf.cuh) on the molpy
-/// streaming accumulator (arch-refactor-07-molpy): static-trajectory g(r)
+/// streaming accumulator: static-trajectory g(r)
 /// parity vs a host-fed cpu::compute::RDFAccumulator (with a non-empty
 /// nearest-neighbor lattice peak), fail-fast constructor edges, and
 /// lossless capture: behind a one-frame budget and a slow consumer the curve
@@ -41,8 +41,8 @@ constexpr int kNSide = 5;
 constexpr double kDensity = 0.8; // atoms/Å³
 constexpr double kRMax = 1.7;    // Å — < L/2, ≥ 3 link cells per dimension
 constexpr int kNBins = 50;       // bin width 0.034 Å
-constexpr double kCutoff = 2.5;  // Å — LJ force path only; the migrated RDF
-                                 // no longer reads the pair list
+constexpr double kCutoff = 2.5;  // Å — LJ force path only; the RDF
+                                 // does not read the pair list
 
 /// Create a simple-cubic lattice of LJ particles with ZERO velocities
 /// (static trajectory under a dt = 0 integrator). Positions in Å.

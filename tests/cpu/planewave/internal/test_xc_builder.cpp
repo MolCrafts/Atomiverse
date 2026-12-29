@@ -984,7 +984,7 @@ TEST(XCBuilder, StepSpinContractsSignedMp1GgaWithOriginalValence)
         method.set_smearing(electronic::Smearing::methfessel_paxton);
         builder.configure_spin(method);
         builder.step_spin(ws, type);
-        // Uniform field, QE 7.6 point.cpp local row.
+        // Uniform field, QE 7.6 local row.
         constexpr double energy = -.013726600509598378;
         constexpr double integral = -.05 * .45276250200344215 + .01 * .19279332738966373;
         EXPECT_NEAR(ws.E_xc / ws.omega, energy, 1e-13);

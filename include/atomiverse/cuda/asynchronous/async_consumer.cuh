@@ -11,7 +11,7 @@
 /// naming the consumer and the cause. Capture is lossless: a full buffer
 /// makes the run wait, never skips a step.
 ///
-/// **Iron law 10.** `before_launch` is host-only (ledger admission: no
+/// `before_launch` is host-only (ledger admission: no
 /// device read; a wait only when the byte budget is exhausted), `launch`
 /// enqueues device work only and is graph-capturable (the label comes from
 /// the device step), and the frame reaches the host through pinned mapped

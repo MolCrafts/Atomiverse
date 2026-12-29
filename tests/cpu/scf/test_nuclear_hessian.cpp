@@ -2,9 +2,8 @@
 /// @brief Unit tests of cpu/scf/nuclear_hessian.h. The central-difference
 ///        nuclear-Hessian skeleton is the free function
 ///        central_difference_nuclear_hessian(Frame&, forces_at).
-///        It is not a MeanFieldMethod member (PySCF cphf.solve is not an
-///        SCF method). This unit pins it with an analytic quadratic mock
-///        force field — no SCF, microseconds.
+///        It is pinned with an analytic quadratic mock force field — no SCF,
+///        microseconds.
 ///
 /// Mock physics: F(R) = -K.(R - R0), forces in eV/Angstrom, R in Angstrom,
 /// K in eV/Angstrom^2. This is the force field of E = 1/2 (R-R0)^T K (R-R0),

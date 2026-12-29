@@ -32,20 +32,10 @@ namespace ATV::cpu::md
 /// with \f$T\f$ the instantaneous temperature from the global kinetic energy
 /// over \f$N_f\f$ degrees of freedom.
 ///
-/// ## This is not a canonical thermostat
-///
-/// Berendsen suppresses the kinetic-energy fluctuations that the canonical
-/// ensemble requires, and the suppression is not uniform across degrees of
-/// freedom — the "flying ice cube", where energy drains into translation.
-/// **`FixCSVR` is the same weak-coupling idea done right** (Bussi's stochastic
-/// term restores the correct fluctuations and yields a genuine conserved
-/// quantity) and is the better choice for new work.
-///
-/// This class exists because published protocols specify Berendsen and a
-/// reproduction has to run the thermostat the protocol names, not a better one
-/// — for instance the NPT/NVT equilibration in Hooven et al., *J. Chem. Theory
-/// Comput.* **22**, 6917 (2026). Use it to match a protocol; do not use it to
-/// sample.
+/// This is not a canonical thermostat: Berendsen suppresses the kinetic-energy fluctuations of the
+/// canonical ensemble, and not uniformly across degrees of freedom (the "flying ice cube", where
+/// energy drains into translation). Use `FixCSVR` (Bussi) for sampling; use this class to follow a
+/// published protocol that names Berendsen.
 ///
 /// ## Units
 ///

@@ -126,8 +126,7 @@ TEST(GridMap, ScatterGToHalfcomplexMatchesHostFold)
 
 // The scatter is race-free ONLY because a Hermitian pair (G, −G) folds to the
 // same half-complex cell with identical STORED values. Every list above is
-// collision-free, so none of them exercises that claim — and after the W2
-// device-residency wave this scatter runs four times per SCF iteration on
+// collision-free, so none of them exercises that claim, while the SCF scatters
 // lists that do contain (G, −G) pairs.
 //
 // Caveat, deliberately not exercised: at the Nyquist plane kx == nx/2 the

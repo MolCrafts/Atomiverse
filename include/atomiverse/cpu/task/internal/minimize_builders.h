@@ -55,15 +55,11 @@ cpu::minimizer::JointIsotropicRelax tuned_joint_isotropic_relax(const JointIsotr
 
 /// @brief Attach the task's single stop policy to the minimizer.
 ///
-/// `Minimize::install_defaults` supplies its own `ForceConverged` only when no
-/// criterion was added, so naming one here replaces it — which is the whole
-/// point of the criterion variant: a variable-cell run terminates on pressure or
-/// stress, never on forces.
+/// `Minimize::install_defaults` adds its own `ForceConverged` only when no criterion was added, so the
+/// one named here replaces it: a variable-cell run stops on pressure or stress, not on forces.
 ///
-/// The criterion is CONSTRUCTED here, so its own invariants (`ptol > 0`,
-/// `stol > 0`, at least one unmasked axis) throw at this call rather than at
-/// `build()` — which is what lets the Python handle report them at the
-/// `add_criterion(...)` line that caused them.
+/// The criterion is constructed here, so its own checks (`ptol > 0`, `stol > 0`, at least one unmasked
+/// axis) throw at this call rather than at `build()`.
 ///
 /// @param driver    Target minimizer driver, still unbuilt.
 /// @param criterion The typed stop policy carried by the `MinimizeTask`.

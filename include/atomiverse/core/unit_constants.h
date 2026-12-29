@@ -1,13 +1,9 @@
 /// @file core/unit_constants.h
-/// @brief Central unit / physical-constant registry — the single source
-///        of truth for every conversion factor used in ATV.
+/// @brief Unit conversions and physical constants.
 ///
 /// Each physical dimension is an enum with one value per supported unit.
-/// A single `convert(x, from, to)` overload per dimension performs any
-/// conversion in that dimension. Internally one factor per unit is
-/// stored (value of `1 [unit]` measured in the dimension's base unit);
-/// conversion reduces to `x * factor(from) / factor(to)` — O(N)
-/// constants, O(1) call, O(N²) pair support "for free".
+/// `convert(x, from, to)` has one overload per dimension; it stores one factor per unit (the value
+/// of `1 [unit]` in the dimension's base unit) and returns `x * factor(from) / factor(to)`.
 ///
 /// @code
 ///   using namespace ATV::units;
@@ -20,8 +16,7 @@
 ///   Length: Bohr      Energy: Hartree      Angle: Rad      Force: Hartree/Bohr
 ///
 /// The Bohr radius of CODATA 2010 (0.52917721092 Å) and the Hartree energy of
-/// CODATA 2018 (27.211386245988 eV) are pinned: every reference integral was
-/// made with them.
+/// CODATA 2018 (27.211386245988 eV): the reference integrals were made with them.
 #pragma once
 
 #include "atomiverse/core/quantity.h"
@@ -41,9 +36,8 @@ inline constexpr double planck_si = 6.62607015e-34;
 
 // ── Named factors (value of "1 X" in the dimension's base unit) ─────
 //
-// These are the single source of truth for every numeric conversion.
-// Both the enum-dispatched convert() below and the legacy ATV::k*
-// aliases at the bottom of this header read from these constants.
+// Used by the enum-dispatched convert() below and by the ATV::k*
+// aliases at the bottom of this header.
 
 inline constexpr double kAngstromInBohr = 1.8897261245650618;
 inline constexpr double kEvInHartree = 1.0 / 27.211386245988;

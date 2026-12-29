@@ -1,20 +1,11 @@
 /// @file tests/cpu/scf/test_two_electron.cpp
-/// @brief Equivalence guard for internal::IntegralWorkspace::eri_dense (src/cpu/scf/two_electron.cpp).
+/// @brief Equivalence test of internal::IntegralWorkspace::eri_dense (src/cpu/scf/two_electron.cpp).
 ///
-/// Spec scf-review-07-posthf-perf, item 17: the dense N⁴ AO ERI tensor is
-/// re-implemented from a per-AO scalar `native::eri` double shell-pair loop to a
-/// `native::eri_block` shell-block assembly (amortized Boys/R-table + OpenMP,
-/// 8-fold-symmetry scatter into disjoint cells). Both paths are independently
-/// benchmarked element-wise against libcint (McMurchie–Davidson scalar vs
-/// Rys/xsimd block), so on s+p bases they must agree to ≤1e-12 per element —
-/// that is the equivalence judge here.
-///
-/// These tests pass TODAY on the scalar implementation (the reference tensor is
-/// built from the same `native::eri` the current body calls, so the delta is
-/// pure FP round-off ~1e-16) and must still pass AFTER the block/GEMM rewrite:
-/// they are equivalence guards, not compile-RED. The anchor literals were
-/// captured from the current scalar implementation on 2026-07-24 and guard
-/// same-direction drift of BOTH implementations.
+/// The dense N⁴ AO ERI tensor is assembled from `native::eri_block` shell blocks
+/// (8-fold-symmetry scatter into disjoint cells). It is compared with a tensor
+/// built from the scalar `native::eri` (McMurchie–Davidson); on s+p bases the two
+/// must agree to ≤1e-12 per element. The frozen anchor literals catch a drift
+/// that both implementations share.
 
 #ifdef ATV_HAS_HF
 
@@ -71,9 +62,8 @@ cpu::Frame make_h2o()
 }
 
 /// @brief Reference dense ERI tensor, assembled DIRECTLY from per-AO
-///        `native::eri` calls over the pack's shell list — the still-present,
-///        libcint-benchmarked scalar kernel. This is deliberately NOT the
-///        (about-to-be-rewritten) `eri_dense`; it is the independent judge.
+///        `native::eri` calls over the pack's shell list: the independent
+///        reference for `eri_dense`.
 /// @param pack internal::IntegralWorkspace built with compute_eri=true on a Cartesian basis.
 /// @return (n × n × n × n) chemist-notation tensor [Hartree].
 xt::xtensor<double, 4> reference_eri(const cpu::scf::internal::IntegralWorkspace& pack)

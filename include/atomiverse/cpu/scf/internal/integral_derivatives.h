@@ -122,7 +122,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
                                       const xt::xtensor<double, 2>& P_beta, MeanFieldType method, SpinType spin,
                                       xc::XCType xc_type, const internal::CisDerivative* cis = nullptr);
 
-// ── Second derivatives (hf-capability-gaps-13-cphf) ──────────────────
+// ── Second derivatives ──────────────────
 
 /// @brief Second derivatives of the one-electron integrals and the nuclear
 ///        repulsion w.r.t. nuclear positions.
@@ -158,8 +158,7 @@ struct IntegralSecondDerivPack
     /// @brief Compute all one-electron second-derivative integrals from the
     ///        shells already resolved inside `pack`.
     /// @param pack Integral pack (atoms in Bohr + resolved Cartesian shells).
-    /// @throws std::runtime_error on a spherical-convention pack (the
-    ///         derivative c2s sandwich is a follow-up link — no fallback).
+    /// @throws std::runtime_error on a spherical-convention pack.
     explicit IntegralSecondDerivPack(const internal::IntegralView& pack);
 };
 

@@ -93,10 +93,9 @@ struct XyzFrame
 
 /// @brief Parse every frame of an XYZ trajectory, strictly.
 ///
-/// Strict on purpose: a malformed count line, a truncated frame or an atom
-/// line that does not read as `symbol x y z` throws rather than silently
-/// yielding fewer frames — a recorder that half-writes must not read as a
-/// recorder that wrote fewer frames.
+/// A malformed count line, a truncated frame or an atom line that does not read
+/// as `symbol x y z` throws, so a half-written file does not pass as a shorter
+/// trajectory.
 std::vector<XyzFrame> parse_xyz(const std::string& path)
 {
     std::ifstream is(path);

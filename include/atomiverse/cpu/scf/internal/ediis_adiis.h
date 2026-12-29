@@ -3,17 +3,12 @@
 ///        Fock mixers (energy-DIIS and augmented-Roothaan-Hall DIIS),
 ///        siblings of `internal::DIISMixer`.
 ///
-/// **Internal SCF helpers.** Neither inherits `cpu::Component`; both are
-/// owned by the mix stage inside the driver-ized RHF/UHF/RKS/UKS loop (and
-/// by tests, via direct include of this header).
-///
 /// Both mixers store a short history of iterates and return the Fock
 /// combination F̃ = Σ_i c_i F_i whose simplex-constrained coefficients
 /// (Σ c_i = 1, c_i ≥ 0) minimize an energy-model objective — unlike Pulay's
 /// CDIIS, whose unconstrained least-squares coefficients are only valid near
-/// self-consistency. EDIIS/ADIIS are FAR-FIELD mixers: used to the end they
-/// stall at ~1e-4 in the DIIS error, so production use escalates
-/// EDIIS/ADIIS → CDIIS (see `MixStage`).
+/// self-consistency. EDIIS and ADIIS stall at ~1e-4 in the DIIS error, so the SCF switches to CDIIS
+/// near convergence (see `MixStage`).
 ///
 /// - **EDIIS** (K. N. Kudin, G. E. Scuseria, E. Cancès, J. Chem. Phys. 116,
 ///   8255 (2002), DOI 10.1063/1.1470195):

@@ -76,7 +76,7 @@ vib::HessianResult Hessian<Method>::run(Frame& frame, const SCFInitialGuess* gue
     // materialized tensor when the run kept one, else rebuild.
     const xt::xtensor<double, 4> eri = (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
 
-    // The shared link-08 kernel — throws std::invalid_argument when
+    // The shared kernel throws std::invalid_argument when
     // n_virt = 0 (no occ→virt response exists, e.g. He/STO-3G).
     const internal::OrbitalHessian oh{det, eri};
 
@@ -161,7 +161,7 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const
     const internal::IntegralView pack = mf.integral_view_();
     const xt::xtensor<double, 4> eri = (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
 
-    // Link-08 singlet (A+B) — throws std::invalid_argument when n_virt = 0.
+    // Singlet (A+B) — throws std::invalid_argument when n_virt = 0.
     const internal::OrbitalHessian oh{det, eri};
 
     const RealMatrix& C = det.coefficients(SlaterDeterminant::Spin::alpha);

@@ -1,6 +1,5 @@
 /// @file cpu/communication/domain_runtime.cpp
-/// @brief cpu::communication::DomainRuntime implementation (moved out of the
-///        former CPU execution engine by backend-mirror-05-dissolve).
+/// @brief cpu::communication::DomainRuntime implementation.
 
 #include "atomiverse/cpu/communication/domain_runtime.h"
 
@@ -156,11 +155,8 @@ void DomainRuntime::bind_frame(cpu::Frame& frame, Context& ctx, bool tag_index_r
 
 void DomainRuntime::release_tag_maps_if_unused(cpu::Frame& frame, bool tag_index_required)
 {
-    // `has_bonded()` alone was the predicate, and it is not the question. A
-    // component can name atoms by global tag and carry no topology whatsoever
-    // — `FixSettle` is handed water triples as tags — so "no bonds" does not
-    // imply "nothing resolves tags". Ask the driver tree instead; bonded
-    // topology remains a sufficient reason on its own.
+    // Bonded topology needs the tag index, and so does a component that names atoms by global tag
+    // without any topology (`FixSettle` gets water triples as tags), so the driver tree is asked too.
     if (tag_index_required || frame.has_bonded())
         return;
     // Nothing resolves global tags at run time. The loaders may have populated

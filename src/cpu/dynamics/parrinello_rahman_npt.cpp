@@ -343,7 +343,7 @@ void ParrinelloRahmanNPT::update_eps_dot(const cpu::LaunchContext& ctx, double h
     }
 
     // MTK kinetic coupling — isotropic form (pdim=3): mtk_term = 2·KE/N
-    // enters each diagonal G with the historical 3·f_omega scaling.
+    // enters each diagonal G with a factor 3·f_omega.
     const double KE = ke_axis[0] + ke_axis[1] + ke_axis[2];
     const int N_atoms = (n_dof_ + 3) / 3;
     const double mtk_term = (N_atoms > 0) ? 2.0 * KE / static_cast<double>(N_atoms) : 0.0;

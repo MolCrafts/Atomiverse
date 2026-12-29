@@ -46,9 +46,7 @@ namespace ATV::cpu::md
 /// after drift samples the next step, including across continued runs. Bound by
 /// default at `md::Phase::post_force`.
 ///
-/// ── Not in scope (see spec `oscillating-efield-md`) ───────────────────
-/// atom-style spatial fields, region keyword, dipole torque, arbitrary
-/// equal-style expression engine beyond AC cosine.
+/// Spatially varying fields, regions and dipole torques are not supported.
 class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer
 {
   public:

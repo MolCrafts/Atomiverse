@@ -36,12 +36,10 @@ namespace gpw
 /// @brief GPW energy / force / stress source for CPU drivers — the bind shell
 ///        around one `GpwDft`.
 ///
-/// The method is the concrete `GpwDft` with its kinds and SCF parameters;
-/// this component only adapts it to a Driver slot: it re-reads the
-/// Frame each launch, accumulates energy / forces / stress onto the Frame,
-/// and hosts the AIMD propagators (XL-BOMD, CPMD, second-gen CP) that
-/// `electronic::XlBomdForce` / `CarParrinello` / `SecondGenCp` switch on.
-/// There is no second copy of the method parameters here.
+/// The method is a `GpwDft` with its kinds and SCF parameters. This component re-reads the Frame
+/// at each launch, accumulates energy, forces and stress onto it, and hosts the AIMD propagators
+/// (XL-BOMD, CPMD, second-generation CP) that `electronic::XlBomdForce` / `CarParrinello` /
+/// `SecondGenCp` switch on.
 ///
 /// ```cpp
 /// cpu::gpw::GpwDft dft{kinds, /*cutoff_ry=*/280.0, cpu::xc::XCType::PBE};
@@ -55,10 +53,9 @@ namespace gpw
 /// drivers may rescale `frame.box` between launches. The MO warm start
 /// survives a cell change (the AO basis is geometry-independent in size).
 ///
-/// **Timestep:** under `electronic::CarParrinello` the electronic propagation shares the
-/// nuclear clock, so the evaluator is a `cpu::TimestepConsumer` — `cpu::md::MD`
-/// pushes the integrator's dt [fs] at build time. There is no duplicated
-/// timestep member to keep in sync (and no way to run CPMD outside an MD loop).
+/// **Timestep:** under `electronic::CarParrinello` the electrons share the nuclear clock, so the
+/// evaluator is a `cpu::TimestepConsumer`: `cpu::md::MD` passes the integrator's dt [fs] at build
+/// time.
 class GPWEvaluator : public cpu::GPW, public cpu::TimestepConsumer
 {
   public:

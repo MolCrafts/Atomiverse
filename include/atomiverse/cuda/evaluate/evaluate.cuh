@@ -12,12 +12,7 @@
 /// Validation rule (build-time): at least one plugin that
 /// `provides_energy()`, `provides_force()` or `updates_owned_charges()`.
 ///
-/// **No handler.** One pass is not a termination policy — there is no loop to terminate.
-///
-/// Inheritance: Evaluate → cuda::Driver<evaluate::Phase> →
-/// Driver<evaluate::Phase, cuda::device_tag>. There is no `cuda::EvaluateDriver`
-/// category in between any more — a class whose whole contribution was "loop exactly
-/// once" is a *budget of one*, not a taxonomy.
+/// No criterion: it runs exactly one pass.
 ///
 /// @code{.cpp}
 ///   cuda::Evaluate eval;

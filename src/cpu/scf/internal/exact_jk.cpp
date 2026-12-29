@@ -343,8 +343,8 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
     screened_ = {};
     pairs_ = {};
     c2s_ = {};
-    // Explicit dense inputs are used by periodic/post-HF callers and synthetic
-    // unit fixtures. Compress them; never select the old dense J/K algorithm.
+    // Explicit dense inputs come from periodic/post-HF callers and synthetic unit fixtures.
+    // Compress them.
     const bool dense = ints.ERI.size() != 0 && ints.shells.empty();
     n_ = ints.n_basis;
     if (n_ <= 0)
@@ -471,7 +471,7 @@ void ExactJK::fill_cache(const IntegralView& ints, double previous_threshold, do
             stationary.push_back(static_cast<char>(std::equal(block.center, block.center + 3, old.center)));
         }
     }
-    // The old list retained a pair only above its cutoff. A quartet
+    // The previous list retained a pair only above its cutoff. A quartet
     // of retained pairs was computed at or above the product cutoff.
     const auto missing = [this, previous_threshold](const ShellBlockPair& bra, const ShellBlockPair& ket) {
         if (bra.schwarz * ket.schwarz < pairs_.threshold)

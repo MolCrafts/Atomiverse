@@ -1,16 +1,8 @@
 /// @file cpu/path/neb.h
 /// @brief Nudged elastic band: the coupling component and the band optimizer.
 ///
-/// The directory is `cpu/path/`, not `cpu/neb/` — a domain directory is named for its
-/// domain, never for one algorithm in it (`minimizer/` holds LBFGS; `mc/` holds
-/// TranslateMove). Calling it `neb/` would leave the next path method — a string method,
-/// a dimer — with nowhere to live but a directory named after its rival.
-///
-/// Both classes here are **components**. Nothing about NEB is in `PathDriver`, which
-/// knows only "advance N coupled replicas until all converge". The tangent estimator,
-/// the spring, and the climbing-image flip are things you *plug in* — so that PIMD, when
-/// it arrives, plugs its ring-polymer spring into the very same `couple` slot without
-/// the driver learning a thing about beads.
+/// Both classes are components of `PathDriver`, which only advances N coupled replicas until all
+/// converge: `NebCoupling` binds to its `couple` slot.
 ///
 /// References:
 ///   G. Henkelman, B. P. Uberuaga, H. Jónsson, "A climbing image nudged elastic band
@@ -36,25 +28,20 @@ namespace ATV::cpu::path
 /// @brief The NEB force: project out, spring back, and let one image climb.
 ///
 /// Reads every replica's *true* force (whatever evaluator ran at the `force` phase) and
-/// **overwrites** it with the NEB force. That is the whole trick of the method, and it
-/// is worth being blunt about what it means: after this component runs, the forces in
-/// the frames are no longer the gradient of any energy. They are a construction designed
-/// so that its zero is a minimum energy path.
+/// **overwrites** it with the NEB force. After this component the forces in the frames are not the
+/// gradient of any energy; their zero is a minimum energy path.
 ///
 /// For interior image `i`, with unit tangent `τ`:
 /// @code
 ///   F = F_true - (F_true·τ)τ        (perpendicular part of the true force)
 ///     + k(|R_{i+1}-R_i| - |R_i-R_{i-1}|) τ    (spring, parallel only)
 /// @endcode
-/// Mixing the two projections up is the classic NEB failure: keep the *parallel* true
-/// force and the band slides down into the minima; keep the *perpendicular* spring force
-/// and the band corner-cuts around the saddle.
+/// Keeping the *parallel* true force would let the band slide down into the minima; keeping the
+/// *perpendicular* spring force would cut the corner around the saddle.
 ///
-/// The **climbing image** — the highest-energy one — instead gets
-/// `F = F_true - 2(F_true·τ)τ`: its parallel force is *inverted*, so it walks uphill
-/// along the path while still relaxing perpendicular to it, and it feels no spring at
-/// all. That is what drives it onto the saddle. A plain band does not sit on the saddle;
-/// it straddles it, and the barrier you read off is an interpolation error.
+/// The **climbing image**, the one with the highest energy, gets `F = F_true - 2(F_true·τ)τ` and no
+/// spring: it moves uphill along the path while relaxing perpendicular to it, onto the saddle. Without
+/// it the band straddles the saddle and the barrier is an interpolation.
 ///
 /// The two **endpoints are frozen** (force zeroed): they are the reactant and product,
 /// given, not searched for.

@@ -12,11 +12,10 @@
 /// walks the force slot: Zero* → evaluator → reduce (`Runtime::run_stage` →
 /// `Runtime::run_slot_`). A nested method node (`Driver<scf::Phase>` + the
 /// pure `HF` kind tag, the shape `cpu::scf::RHF` presents) sits in that slot
-/// as a driver op, and `run_slot_` once skipped driver ops — so each trial saw
-/// the zeroed frame, E = 0 and f = 0, and the line search was degenerate. The
-/// witness is a call counter on the node: with a working replay the node is
+/// as a driver op. If `run_slot_` skipped it, each trial would see the zeroed
+/// frame, E = 0 and f = 0. The witness is a call counter on the node: it is
 /// entered once per iteration (from `Runtime::step`) PLUS once per trial. The
-/// physics is a closed-form harmonic well, so the case is a unit, not an SCF.
+/// physics is a closed-form harmonic well, so no SCF runs.
 ///
 /// Output convention: see `minimize_output_helpers.h`.
 

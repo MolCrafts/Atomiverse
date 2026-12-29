@@ -191,8 +191,7 @@ TEST(XcLsda, XcLsdaGridDiffersFromPw92Correlation)
     double max_gap = 0;
     for (int i = 0; i < nr; ++i)
     {
-        // PBE at sigma = 0 is Slater + PW92 — the functional this kernel used
-        // to implement.
+        // PBE at sigma = 0 is Slater + PW92.
         const double exc_pw92 = evaluate_xc(XCType::PBE, rho[i] / 2.0, rho[i] / 2.0).energy_density / rho[i];
         max_gap = std::max(max_gap, std::abs(exc[i] - exc_pw92));
     }
@@ -223,8 +222,7 @@ TEST(XcLsda, XcEnergyMatchesHostKahanSum)
     }
     double E_ref = sum * EnergyCase::dV;
 
-    // Tightened from 1e-10 now that the reduction is a deterministic tree
-    // rather than an atomicAdd race.
+    // The reduction is a deterministic tree, so the bound is tight.
     EXPECT_NEAR(E_dev, E_ref, 1e-13 * std::abs(E_ref));
 }
 

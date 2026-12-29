@@ -35,17 +35,13 @@ inline void tally_constraints(std::vector<BigInt>& by_type, int type, BigInt n)
 /// @brief A component that constrains the system, and therefore removes degrees
 ///        of freedom from it.
 ///
-/// **Why the engine has to know.** Temperature is `T = 2 KE / (Ndof kB)`. A rigid
-/// water molecule has 6 degrees of freedom, not 9 — SETTLE removes 3 (two O-H bond
-/// lengths and the H-O-H angle). If the engine keeps assuming `3N - 3`, a rigid-water
-/// run reports a temperature ~33 % too low, AND every thermostat drives the system to
-/// the wrong setpoint, because the thermostat's target kinetic energy is
-/// `Ndof kB T / 2`. The bug is silent: nothing crashes, the trajectory just
-/// equilibrates to the wrong temperature.
+/// Temperature is `T = 2 KE / (Ndof kB)`. A rigid
+/// water molecule has 6 degrees of freedom, not 9: SETTLE removes 3 (two O-H bond
+/// lengths and the H-O-H angle). With `3N - 3` instead, the reported temperature and the target
+/// kinetic energy `Ndof kB T / 2` of every thermostat would be wrong.
 ///
-/// The count is per-frame (it scales with the number of constrained molecules), so
-/// the driver asks for it after the frame is bound and before any component builds —
-/// thermostats cache `Ndof` in their own `build()`.
+/// The count depends on the frame, so the driver asks for it after the frame is bound and before
+/// any component builds: thermostats cache `Ndof` in their own `build()`.
 class ConstraintProvider
 {
   public:

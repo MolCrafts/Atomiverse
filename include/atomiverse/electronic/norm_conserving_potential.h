@@ -16,7 +16,7 @@ namespace ATV::electronic
 /// @brief One radial projector. No automatic rescaling or normalization.
 struct NcProjectorView
 {
-    int l; ///< Angular momentum; CPU PW currently admits 0, 1 and 2.
+    int l; ///< Angular momentum; CPU PW admits 0, 1 and 2.
     /// beta(r)=r*p_l(r) [Bohr^-1/2], on an exact prefix of radius.
     /// The span ends at the integration cutoff, including its endpoint.
     std::span<const AccReal> beta;

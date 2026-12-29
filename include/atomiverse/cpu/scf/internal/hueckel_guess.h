@@ -2,10 +2,6 @@
 /// @brief internal::HueckelGuess — extended-Hückel initial-guess Fock matrix
 ///        for the far-from-convergence SCF start.
 ///
-/// **Internal SCF helper.** Does NOT inherit `cpu::Component` and is not
-/// registered into any Plan. Owned transiently by the concrete method's
-/// initial-guess dispatch (`MeanFieldMethod::drive_scf_core_`) and by tests.
-///
 /// Extended Hückel theory as an SCF starting point (assessed in S. Lehtola,
 /// J. Chem. Theory Comput. 15, 1593 (2019), DOI 10.1021/acs.jctc.8b01089):
 ///
@@ -20,8 +16,8 @@
 /// existing split + HOMO-LUMO-mixing rule at the dispatch site); the guess
 /// cannot break spin symmetry by itself.
 ///
-/// The VSIP (valence-state ionization potential) table is static and inline
-/// below (Hartree); unsupported (Z, l) throws — no fallback values.
+/// The VSIP (valence-state ionization potential) table is inline below (Hartree); an unsupported
+/// (Z, l) throws.
 #pragma once
 
 #include <stdexcept>

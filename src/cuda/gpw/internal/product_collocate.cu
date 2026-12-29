@@ -3,7 +3,7 @@
 ///
 /// Periodic path: sphere-window collocate as on the CPU: evaluate at **unwrapped** r near the product center, wrap
 /// the storage index into the primary cell.
-/// Non-periodic: full-grid raw continuous formula (tests / foothold).
+/// Non-periodic: full-grid raw continuous formula (tests).
 #include "atomiverse/cuda/device/error.cuh"
 #include "product_window.cuh"
 #include "scatter_sum.cuh"
@@ -32,7 +32,7 @@ __device__ __forceinline__ double product_shape_raw(const DeviceProduct& q, cons
     return v;
 }
 
-/// @brief Full-grid continuous (non-periodic / foothold).
+/// @brief Full-grid continuous (non-periodic).
 __global__ void collocate_products_fullgrid_kernel(const DeviceProduct* __restrict__ prods, int nprod, int n0, int n1,
                                                    int n2, double L0, double L1, double L2, double o0, double o1,
                                                    double o2, double* __restrict__ rho)

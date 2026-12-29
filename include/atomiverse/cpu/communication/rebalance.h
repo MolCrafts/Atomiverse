@@ -23,10 +23,8 @@
 /// The component itself does not move atoms -- it only updates the partition.
 /// Migration is `Comm::exchange`, which consults `dd->cuts[]` when populated.
 ///
-/// **Topology constraint.** This is a non-uniform *brick* balance, not full
-/// recursive coordinate bisection (which would produce irregular subdomains
-/// incompatible with the existing 6-face halo). The axis-aligned scheme moves
-/// the cut planes of each axis separately.
+/// The balance is that of a non-uniform brick, not recursive coordinate bisection, whose irregular
+/// subdomains do not fit the 6-face halo.
 #pragma once
 
 #include <string>

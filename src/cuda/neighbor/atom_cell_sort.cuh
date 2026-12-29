@@ -3,10 +3,8 @@
 /// @file cuda/neighbor/atom_cell_sort.cuh
 /// @brief Device-side cell-sort of one device Frame's OWNED atoms.
 ///
-/// Spec multi-gpu-atom-cell-sort-01-permute. Reorders the owned atoms
-/// ([0, n_local)) of a `cuda::Frame` by their neighbor-grid cell index — the
-/// SAME cell convention `atom cell_of convention` uses to bin atoms for the
-/// per-atom Verlet build — permuting EVERY per-atom array consistently:
+/// Reorders the owned atoms ([0, n_local)) of a `cuda::Frame` by their neighbor-grid cell index,
+/// with the cell convention of the per-atom Verlet build, permuting every per-atom array:
 ///   - LJ SoA:  x y z [x_corr y_corr z_corr] vx vy vz fx fy fz mass charge
 ///              type tag image (correction columns only when non-null, i.e.
 ///              `kPositionCorrection`; every column keeps its contract type)
@@ -93,12 +91,11 @@ struct AtomCellSortBuffers
 /// @brief Cell-sort the owned atoms of `frame` in place.
 ///
 /// Computes a cell key per owned atom from the primary (x,y,z) using the
-/// orthorhombic grid (Lx,Ly,Lz, dims dx*dy*dz) — identical to nlist_direct.cu's
-/// `cell_of`, with the edge lengths narrowed once to force_t —
+/// orthorhombic grid (Lx,Ly,Lz, dims dx*dy*dz), with the edge lengths narrowed once to force_t —
 /// cub-radix-sorts row indices by key into `buf.perm_out`, then gathers
 /// every (non-null) per-atom array through `perm_out` and writes it back so
-/// row k holds what was row `perm_out[k]`. `buf.inverse` is filled so a
-/// subsequent `apply_inverse_permutation` restores the original order.
+/// row k holds what was row `perm_out[k]`. `buf.inverse` is filled so that
+/// `apply_permutation_owned` with it restores the original order.
 ///
 /// @param frame    device Frame (mutated in place, rows [0, n_local) only;
 ///                 with `row_counts` set, every reserved row is sorted and

@@ -8,7 +8,7 @@
 /// one still in flight; `harvest_all` runs after the sanctioned end-of-run
 /// synchronization (`Backend::retrieve`). A full ring first harvests what is
 /// ready, then drops the sample and counts it in
-/// `Profile::dropped_samples` -- it never waits (iron law 10).
+/// `Profile::dropped_samples` -- it never waits.
 ///
 /// Graph replay is timed by event-record nodes: while a step segment is
 /// captured, `begin` / `end` record placeholder events with

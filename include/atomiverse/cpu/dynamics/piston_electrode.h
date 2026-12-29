@@ -1,5 +1,5 @@
 /// @file cpu/dynamics/piston_electrode.h
-/// @brief Rigid electrode piston for constant normal pressure \(P_z\) (E6).
+/// @brief Rigid electrode piston for constant normal pressure \(P_z\).
 ///
 /// Treats one electrode type as a rigid body free only along
 /// \(z\), with external force \(\pm P_{\mathrm{target}} A\). Component on

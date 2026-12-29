@@ -1,7 +1,7 @@
 /// @file cuda/communication/multi_gpu.cu
 /// @brief MultiGpu setup: device frames and counts, partition of a global
 ///        Frame, gather and release. Every count the device decides stays on
-///        the device (iron law 10).
+///        the device.
 ///
 /// The other members are in multi_gpu_halo.cu, multi_gpu_migration.cu,
 /// multi_gpu_bonded.cu and multi_gpu_run.cu.

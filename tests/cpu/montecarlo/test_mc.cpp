@@ -227,8 +227,7 @@ TEST(MC, SetMoverAcceptsSameClassAgain)
 {
     cpu::mc::MC mc{300.0, 1u};
     mc.set_mover(cpu::mc::TranslateMove{0.2});
-    // Singular-by-name: re-setting the same Mover class is a no-op (v1 ships
-    // only TranslateMove, so the different-class throw path is not exercisable).
+    // Singular-by-name: re-setting the same Mover class is a no-op.
     EXPECT_NO_THROW(mc.set_mover(cpu::mc::TranslateMove{0.5}));
 }
 
@@ -251,9 +250,8 @@ TEST(MC, BuildRejectsMissingEnergySource)
     EXPECT_THROW(d.build(), std::runtime_error);
 }
 
-/// ac-001 — a nested HF node IS the energy source. RED today: `build()` throws
-/// "missing required Potential / Bias / HF / Semiempirical / GPW"
-/// because the component-only walk skips driver nodes entirely.
+/// A nested HF node IS the energy source: `build()` must accept it without a
+/// Potential / Bias / Semiempirical / GPW component.
 TEST(MC, BuildAcceptsNestedHfNodeAsEnergySource)
 {
     StubHfNode method;
@@ -265,10 +263,7 @@ TEST(MC, BuildAcceptsNestedHfNodeAsEnergySource)
     EXPECT_NO_THROW(d.build());
 }
 
-/// ac-004 — the walk change adds visibility, never permissiveness: a nested
-/// node that does not carry the `HF` tag is still not an energy source. (Passes
-/// today for the weaker reason that no node is looked at at all; it pins the
-/// GREEN against a `dynamic_cast<const DriverNode*>`-shaped shortcut.)
+/// A nested node that does not carry the `HF` tag is not an energy source.
 TEST(MC, BuildRejectsNestedNodeWithoutHfTag)
 {
     StubBareNode not_a_method;

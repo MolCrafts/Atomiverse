@@ -49,25 +49,16 @@ class PairLJCut : public Pair
 
     /// @brief Per-type constructor: one Lennard-Jones system, fully specified.
     ///
-    /// Use this whenever the system has more than one element. The coefficient table is
-    /// an argument, not something you attach afterwards, so the object is complete the
-    /// moment it is constructed — symmetric with the single-type constructor above, and
-    /// with no state in which a `PairLJCut` exists but cannot be used.
-    ///
-    /// It takes NO system-wide epsilon/sigma, because there is no such thing in a
-    /// multi-element system. Supplying dummy values for the table to override would be
-    /// a fallback value, and this engine does not have those.
+    /// Use this whenever the system has more than one element. It takes no system-wide epsilon/sigma.
     ///
     /// The table is completed by the rules of `core/lj_type_table.h`: a pair
     /// you do NOT give is mixed from the diagonal by **Lorentz-Berthelot**
     /// (geometric epsilon, arithmetic sigma) and gets the arithmetic mean of
     /// the two diagonal cutoffs; an explicit (i,j) row overrides the mix and
     /// uses its own `cutoff` (unset = `cutoff` below). A type with **no
-    /// diagonal to mix from has no LJ site**: every pair involving it that has no
-    /// explicit row gets epsilon = 0 and does not interact. That is deliberate —
-    /// TIP3P's hydrogens have no LJ site, and falling back to some other sigma would
-    /// silently reintroduce the bug this exists to fix. With the energy shift on (the
-    /// default, `set_energy_shift`) every pair is shifted to zero at its own cutoff.
+    /// explicit row gets epsilon = 0 and does not interact (e.g. the hydrogens of TIP3P). With the
+    /// energy shift on (the default, `set_energy_shift`) every pair is shifted to zero at its own
+    /// cutoff.
     /// The neighbor cutoff this style reports is the largest
     /// per-pair cutoff (LJ or r⁻⁴).
     ///
@@ -151,9 +142,7 @@ class PairLJCut : public Pair
 
     /// @brief Energy shift: subtract V(r_c) from every counted pair (per-type
     ///        form: at that pair's own cutoff) so the energy is continuous at
-    ///        the cutoff. Read at `build()`. Forces are unaffected. Default on
-    ///        (the historical behaviour of this style); a force field that
-    ///        states no shift runs it off.
+    /// the cutoff. Read at `build()`. Forces are unaffected. On by default.
     void set_energy_shift(bool on);
 
     /// @brief The per-type table reads the neighbour's force-field type

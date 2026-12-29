@@ -4,7 +4,7 @@
 ///        categorical setters against the raw `on().add()` bindings, the
 ///        `set_integrator()` replace / reject discipline, and the
 ///        infrastructure `build()` mounts (the default per-phase plan, per-step
-///        stress zeroing, the missing-neighbor-list check, no retired halo
+///        stress zeroing, the missing-neighbor-list check, no halo
 ///        ops, a nested HF method driver accepted at the force phase when HF
 ///        is built), the rRESPA schedule, and the units of a run at step 0 in
 ///        every unit style.
@@ -79,9 +79,8 @@ constexpr double kT = 300.0;
 constexpr double kP = 0.0;
 
 /// @brief MD subclass that snapshots the pending component multiset
-/// at the moment `validate_components()` runs (i.e. *after*
-/// `install_infra()` has injected canonical providers but before the
-/// Plan is compiled). The snapshot lets us assert the auto-injection
+/// at the moment `validate_components()` runs (i.e. *after* the
+/// infrastructure components are added but before the
 /// rules through introspection rather than runtime side effects.
 class IntrospectMD : public ATV::cpu::md::MD
 {
@@ -96,8 +95,8 @@ class IntrospectMD : public ATV::cpu::md::MD
     }
 };
 
-/// A component may REQUEST a stop. It may not declare convergence — there is no longer
-/// any field it could write to do so.
+/// A component may REQUEST a stop. It cannot declare convergence: it has no
+/// field to write to do so.
 struct StopAtStep : ATV::cpu::Component
 {
     int stop_at;
@@ -113,8 +112,7 @@ struct StopAtStep : ATV::cpu::Component
     }
 };
 
-/// A user-written criterion, defined outside the library's own vocabulary. THIS is the
-/// thing that was impossible before: "stop or not" was a private `if` inside a driver.
+/// A user-written criterion, defined outside the library's own vocabulary.
 class ConvergeAtIteration : public ATV::cpu::Criterion
 {
   public:
@@ -529,7 +527,7 @@ TEST(MD, BuildMountsDefaultPlanShape)
 }
 
 // With a pair evaluator and a neighbor list the plan keeps `reduce` and
-// mounts none of the retired halo / migration plugins.
+// mounts no halo / migration component.
 TEST(MD, BuildMountsReduceWithoutHaloPluginsForNeighborList)
 {
     ATV::cpu::md::MD sim;
@@ -606,7 +604,7 @@ TEST(MD, BuildRejectsPairPotentialWithoutNeighborList)
     ATV::cpu::md::MD sim;
     sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{kDt});
-    // No set_neighbor → install_infra throws naming the offending evaluator.
+    // No set_neighbor → build() throws naming the offending evaluator.
     try
     {
         sim.build();
@@ -961,7 +959,7 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
                 EXPECT_NEAR(force[d][i], forces[3 * f.span(kAtom_tag)[i] + d], 1e-6 * largest);
         }
 
-        // The reference with the constants of today instead of its rounded ones.
+        // The reference with the engine's constants instead of its rounded ones.
         const auto u = units::from_style(row.style);
         const double kinetic = row.kinetic / row.mass_v2 * u.kinetic_energy(1.0);
         EXPECT_NEAR(f.meta.get(kKinetic), kinetic, 1e-12 * kinetic);

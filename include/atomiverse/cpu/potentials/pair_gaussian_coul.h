@@ -23,9 +23,7 @@
 namespace ATV::cpu
 {
 
-/// @brief Gaussian / point Coulomb pair potential for electrode MD footholds.
-///
-/// Parameters are constructor arguments — no public `*Config` bag.
+/// @brief Gaussian / point Coulomb pair potential for electrode MD.
 class PairGaussianCoul : public Pair
 {
   public:
@@ -78,12 +76,8 @@ class PairGaussianCoul : public Pair
 
     /// @brief Width for one atom type [Å⁻¹].
     ///
-    /// An **empty** table is the documented "every atom is a point charge"
-    /// mode, so it answers 0 for every type. A **non-empty** table that does
-    /// not cover the type is a specification error and throws: the fallback it
-    /// used to return silently reclassified an electrode site as a point
-    /// charge, which changes the energy, the force and the induced charge
-    /// without any sign that a parameter was missing.
+    /// An **empty** table means that every atom is a point charge, so it answers 0 for every type. A
+    /// **non-empty** table must cover the type.
     /// @throws std::out_of_range if the table is non-empty and @p type is
     ///         outside it.
     [[nodiscard]] double eta_of(int type) const

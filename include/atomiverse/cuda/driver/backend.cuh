@@ -134,7 +134,7 @@ class Backend
 
     /// @brief Execute one simulation step (launch all components by phase).
     ///
-    /// Never waits on the device (iron law 10): the step ends with an async
+    /// Never waits on the device: the step ends with an async
     /// copy of the fault word into a pinned ring, observed later by
     /// `fault_observed()`.
     /// @param step_idx Zero-based step index within the simulation.

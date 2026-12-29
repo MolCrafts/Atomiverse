@@ -223,12 +223,10 @@ TEST(PairLJCut, LaunchMixesUnlikePairsByLorentzBerthelot)
     EXPECT_NEAR(energy_of(f11, make(), rc), lj_ref(e2, s2, r, rc), kEnergyTolerance);
 }
 
-/// THE POINT: a type with no LJ site (TIP3P hydrogen) must not interact.
+/// A type with no LJ site (TIP3P hydrogen) must not interact.
 ///
-/// An unset pair with no diagonal to mix from gets eps = 0 — NOT a silent
-/// fallback to the single-sigma value, which would reintroduce the exact bug
-/// this exists to fix (hydrogens wearing the oxygen's sigma, and a
-/// liquid-density water box exploding).
+/// An unset pair with no diagonal to mix from gets eps = 0, NOT a silent
+/// fallback to the single-sigma value (hydrogens wearing the oxygen's sigma).
 TEST(PairLJCut, LaunchSkipsTypeWithoutLJSite)
 {
     const double rc = 9.0;
@@ -236,9 +234,8 @@ TEST(PairLJCut, LaunchSkipsTypeWithoutLJSite)
     // Per-type mode: there IS no system-wide sigma to leak into the hydrogens.
     auto pair = cpu::PairLJCut{{{8, 8, 0.1521 * 0.04336, 3.1507}}, rc};
 
-    // H-H at 0.96 A — an intramolecular distance. Under the old single-sigma
-    // design the hydrogens wore the oxygen's sigma = 3.15 A and this pair was a
-    // catastrophic overlap; that is what tore a liquid-density water box apart.
+    // H-H at 0.96 A — an intramolecular distance. With the oxygen's sigma = 3.15 A
+    // on the hydrogens this pair would be a catastrophic overlap.
     cpu::Frame hh = plain_dimer(1, 1, 0.96);
     EXPECT_NEAR(energy_of(hh, pair, rc), 0.0, 1e-14) << "hydrogens are interacting — they have no LJ site";
 

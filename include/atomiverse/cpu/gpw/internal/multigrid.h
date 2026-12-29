@@ -1,8 +1,8 @@
 /// @file cpu/gpw/internal/multigrid.h
 /// @brief Multigrid with an absolute and a relative cutoff for GPW collocation.
 ///
-/// A single uniform grid forces every Gaussian onto the finest spacing: diffuse
-/// Gaussians then span huge bounding boxes (many points) — slow — and a single
+/// A single uniform grid puts every Gaussian on the finest spacing, where diffuse Gaussians cover
+/// many points, and
 /// grid leaves an O(mHa) discretization residual. The multigrid maps each
 /// Gaussian (by its exponent) to the COARSEST grid level that still resolves it
 /// (relative cutoff), collocates there (compact support, far fewer points for
@@ -11,13 +11,10 @@
 /// to each level to integrate the KS matrix.
 ///
 /// Transfer between levels is real-space trilinear interpolation (prolong) and
-/// its exact transpose (restrict). The two being adjoints (R = c·Pᵀ) keeps the
-/// integrated KS matrix the exact gradient of the collocated energy, so the SCF
-/// stays variational/convergent; the discretization is faithful (energy → the
-/// fine-grid limit as the grids refine), not an uncontrolled approximation.
+/// its exact transpose (restrict). Because the two are adjoints (R = c·Pᵀ), the KS matrix is the
+/// exact gradient of the collocated energy and the SCF stays variational.
 ///
-/// Gated: `ngrids == 1` bypasses all of this and uses the single-grid path
-/// unchanged (bit-identical).
+/// `ngrids == 1` uses the single-grid path.
 #pragma once
 
 #include <array>
@@ -64,8 +61,7 @@ std::vector<double> restrict_transpose(const UniformGrid& fine, const UniformGri
                                        const std::vector<double>& f_fine, bool periodic);
 
 /// @brief Prolong (interpolate) a coarse-grid field onto the fine grid by
-///        SPECTRAL (band-limited / Fourier) interpolation — the shape-exact
-///        replacement for `prolong_trilinear`.
+/// spectral (band-limited Fourier) interpolation.
 ///
 /// Forward-FFT @p f_coarse on the coarse grid, copy every coarse Fourier mode to
 /// the SAME physical frequency on the fine grid (zero-padding the higher fine
@@ -78,8 +74,7 @@ std::vector<double> restrict_transpose(const UniformGrid& fine, const UniformGri
 /// ±n_c/2 on any axis) are split half/half between +n_c/2 and −n_c/2 on the fine
 /// grid so the interpolant stays real and Hermitian.
 ///
-/// Orthorhombic + periodic only (the production multigrid case). For
-/// `periodic == false` it falls back to `prolong_trilinear`.
+/// Orthorhombic and periodic only. For
 /// @param coarse Source grid.
 /// @param fine Target grid (n_fine >= n_coarse per axis, same L).
 /// @param f_coarse Coarse-grid field, length coarse.npts().

@@ -583,7 +583,7 @@ double DipoleElectrodeJoint::scc_mu_(const Spans& s)
     bool any_pol = false;
     for (int i = 0; i < n; ++i)
     {
-        // Electrode sites are never polarizable in the joint foothold.
+        // Electrode sites are never polarizable.
         if (is_elec_[static_cast<std::size_t>(i)])
         {
             alpha[static_cast<std::size_t>(i)] = 0.0;

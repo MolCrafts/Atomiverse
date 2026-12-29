@@ -385,7 +385,7 @@ inline constexpr GaussianBasisSetRow kBas_Ar_DZVP_GTH_PADE_sets[] = {
 inline constexpr GaussianBasisRow kBas_Ar_DZVP_GTH_PADE = {
     18, "Ar", "DZVP-GTH-PADE", kBas_Ar_DZVP_GTH_PADE_sets, 2};
 
-// ── Ni / O PADE (DFT+U NiO foothold: SZV-GTH-PADE + GTH-PADE) ─────────────
+// ── Ni / O PADE (SZV-GTH-PADE + GTH-PADE) ─────────────
 // Provenance: Krack 2005; GTH-PADE.
 
 inline constexpr double kPot_Ni_GTH_PADE_q18_cloc[] = {3.61031072, 0.44963832};

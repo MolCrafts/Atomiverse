@@ -2,15 +2,12 @@
 /// @brief `Swap` / `Halo` — the swap table of the CPU halo.
 ///
 /// A `Halo` is the ordered table of face exchanges a rank performs to
-/// grow its ghost shell: derived **once per full halo rebuild** from the
+/// grow its ghost shell: derived once per full halo rebuild from the
 /// `DomainDecomposition` + `Box` + halo cutoff, then replayed by the halo
-/// components for the rest of the rebuild interval. It replaces the
-/// per-step, per-face geometry re-derivation of the old cascade halo.
+/// components for the rest of the rebuild interval.
 ///
-/// `Halo` is **purely local**: it performs no MPI and does not depend on
-/// `ATV_HAS_MPI`. Count handshakes, `Isend`/`Irecv`, packing and unpacking
-/// stay in `CommBrick` — `Halo` is to the halo what `CellList` /
-/// `PairList` are to `NeighborList`.
+/// It is local: no MPI, no dependence on `ATV_HAS_MPI`. Count handshakes, messages, packing and
+/// unpacking are in `CommBrick`.
 ///
 /// References:
 ///   * S. Plimpton, J. Comput. Phys. **117**, 1 (1995),
@@ -124,18 +121,13 @@ struct Swap
     /// **Rounds 2 and deeper** carry a mid-plane band — a low-face swap takes
     /// `(mid, sublo[dim] + halo_cutoff)` and a high-face swap
     /// `(subhi[dim] - halo_cutoff, mid)`, where `mid` is this rank's own
-    /// mid-plane. *Which* rows are offered is the caller's scan window —
-    /// everything the previous round of this axis delivered, both faces at
-    /// once, never the owners round 1 already shipped. The **mid-plane edge is
-    /// what separates the two faces inside that shared window**: ghosts a face
-    /// received sit past the opposite edge of the subdomain, so they fail their
-    /// own face's band and pass the other's. The far edge clips **depth**: a
+    /// mid-plane. The caller's scan window offers everything that the previous round of this axis
+    /// delivered, from both faces. The mid-plane edge separates the two faces: ghosts that a face
+    /// received lie past the opposite edge of the subdomain, so they fail their
+    /// own face's band and pass the other's. The far edge limits the depth: a
     /// forwarded row only matters to the partner while it is inside the
     /// partner's shell, whose far edge is `sublo[dim] + halo_cutoff` for the
-    /// low face — the chain is still complete because the next hop clips at a
-    /// strictly lower bound again. Leaving it open forwards the whole slab
-    /// instead of the part still in reach, and the surplus compounds once per
-    /// hop.
+    /// low face.
     double slablo = 0.0;
 
     /// @brief High edge of the eligibility band along `dim`.
@@ -240,17 +232,11 @@ class Halo
     /// `slablo <= q <= slabhi`. The list is cleared first (refill, not
     /// append); its heap capacity is preserved.
     ///
-    /// Cascading is the caller's to express through `last`: axis 0 scans
-    /// owners, axis 1 scans owners + axis-0 ghosts, and so on. The swap table
-    /// itself knows nothing about staging. The lower bound is what a
-    /// **forwarding round** needs:
-    /// round `r > 1` of an axis offers exactly the ghost rows round `r - 1`
-    /// delivered — one contiguous slot range covering both of that round's
-    /// faces — and must not re-ship the owners round 1 already sent, which
-    /// would land the same atom twice at the same periodic image on the
-    /// partner. The window picks *which* rows are offered; the `round > 1` band
-    /// then both clips how deep they may be and sorts the shared window between
-    /// the two faces at the mid-plane (see `Swap::slablo`).
+    /// The caller expresses the cascade through `last`: axis 0 scans
+    /// owners, axis 1 scans owners + axis-0 ghosts, and so on. The lower bound serves the forwarding
+    /// rounds: round `r > 1` of an axis offers exactly the ghost rows that round `r - 1`
+    /// delivered (one contiguous range for both faces). Offering the owners again would send the same
+    /// atom twice at the same periodic image.
     ///
     /// @param iswap Swap index in `[0, size())`.
     /// @param frame Frame holding the positions [Angstrom] to scan.
@@ -298,8 +284,8 @@ class Halo
 
     /// @brief Swap **pairs** the table actually holds for one axis.
     ///
-    /// `max(max_hops(d), 1)`: the table keeps one `sendself` placeholder pair
-    /// on an axis that needs no hop, so `size() == 2 * sum_d maxneed(d)` and
+    /// `max(max_hops(d), 1)` on a periodic axis, 0 on an open one. So `size() == 2 * sum_d
+    /// maxneed(d)` and
     /// every axis owns a contiguous run of swaps. Use `nswap(d)` for the
     /// number of rounds that actually transmit.
     ///
@@ -372,7 +358,7 @@ class Halo
     std::vector<Swap> swaps_;
     /// Reduced hops per axis (`max` of the two send directions); 0 = none.
     int hops_[3] = {0, 0, 0};
-    /// Swap pairs per axis, `max(hops_, 1)` after `setup`, 0 before it.
+    /// Swap pairs per axis, `max(hops_, 1)` on a periodic axis after `setup`, else 0.
     int maxneed_[3] = {0, 0, 0};
     /// Ghost shell width [Angstrom] the table was derived against.
     double shell_width_ = 0.0;

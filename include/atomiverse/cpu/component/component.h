@@ -83,8 +83,7 @@ struct DestroyContext
 /// self-initiated — a plugin calls `ctx.md.comm->forward_comm(*this)` when
 /// it has dirtied owned rows (the SETTLE and RATTLE constraints,
 /// `ChargePacker::forward`) — so nothing in the engine scans for a packer
-/// and no probe accessor is needed. Inheriting it here put three empty
-/// virtuals in every component's vtable for the benefit of three classes.
+/// and no accessor is needed.
 /// @brief Liveness flag of one Component object.
 ///
 /// A borrowed component (`add_ref`, `set_*_ref`) may be destroyed before the
@@ -193,18 +192,12 @@ class Component
 
     /// @brief Resolves global tags through the Frame tag index at run time.
     ///
-    /// `DomainRuntime` frees the Frame tag index (and the DD mirror, ~50 B per
-    /// atom each) when nothing needs it. "Nothing needs it" used to mean
-    /// `!frame.has_bonded()`, which is wrong: a component can name atoms by
-    /// **tag** and carry no topology at all. `FixSettle` does exactly that — it
-    /// is handed water triples as tags, and rows are not identity (the spatial
-    /// sort renumbers them at its own cadence). Declaring the need here keeps
-    /// the index alive for the whole run, and under domain decomposition gets
-    /// it rebuilt for the owned rows after the initial partition instead of
-    /// dropped.
-    ///
-    /// A payload-free declaration, so it is a predicate here rather than an
-    /// `as_*` protocol object — same shape as `requires_system_stress()`.
+    /// `DomainRuntime` frees the Frame tag index (and its copy in the domain decomposition) when
+    /// nothing
+    /// needs it. Bonded topology keeps it alive; a component that names atoms by tag without topology
+    /// (`FixSettle`) must declare the need here. Under domain decomposition the index is then
+    /// rebuilt for
+    /// the owned rows after the initial partition.
     [[nodiscard]] virtual bool requires_tag_index() const { return false; }
 
     /// @brief A trial evaluation of this component is as good as a committed one.
@@ -250,10 +243,8 @@ class Component
 
     /// @brief What this component needs of the ghost copies it uses.
     ///
-    /// A **static property of the type**, in the same family as
-    /// `default_bindings()`: hand back a `static constexpr` table and the
-    /// Driver folds every mounted component's answer once at `build()`.
-    /// Nothing here runs during a step and nothing allocates.
+    /// A static property of the type, like `default_bindings()`: return a `static constexpr` table; the
+    /// Driver folds the answers of all mounted components once at `build()`.
     ///
     /// @code{.cpp}
     /// static constexpr std::array kGhosts = {
@@ -266,14 +257,10 @@ class Component
     /// }
     /// @endcode
     ///
-    /// This is a **Component-author** surface, like `launch()` — no user
-    /// script ever writes a `GhostField`. Owned rows need no declaration;
-    /// this is only about what has to travel and what guarantee it carries.
-    ///
-    /// `read_each_step` is a **freshness level**, not a lifecycle event: it
-    /// says the value must be current when this component reads it, not that
-    /// anything happens per step. To *act* at a point in the loop, bind to a
-    /// `Phase` (`on(phase).add(...)`) — that is the engine's event system.
+    /// For component authors. Owned rows need no declaration. `read_each_step` says that the value
+    /// must be
+    /// current when this component reads it; to act at a point in the loop, bind to a
+    /// `Phase` (`on(phase).add(...)`).
     ///
     /// @return This component's declarations; empty by default, because most
     ///         components only touch rows they already own.

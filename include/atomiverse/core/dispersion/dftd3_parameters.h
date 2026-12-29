@@ -6,8 +6,7 @@
 /// Three tables feed the D3 model (Grimme, Antony, Ehrlich, Krieg,
 /// J. Chem. Phys. 132, 154104 (2010)):
 ///   1. The tabulated, coordination-number-resolved reference C6 coefficients
-///      for the supported element set (same encoding as
-///      `qs_dispersion_d3::dftd3_c6_param`).
+///      for the supported element set.
 ///   2. The element covalent radii `rcov` (Pyykkö & Atsumi, Chem. Eur. J. 15,
 ///      2009, 188; metals reduced 10%), pre-scaled by k2 = 4/3 and converted to
 ///      Bohr.

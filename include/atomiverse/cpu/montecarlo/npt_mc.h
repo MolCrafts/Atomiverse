@@ -22,10 +22,8 @@ namespace ATV::cpu::mc
 ///        **uniformly in V** is accepted with
 ///        `min(1, exp(-β[ΔE + P·ΔV − N k_B T ln(V'/V)]))`.
 ///
-/// Owns the energy AND volume of the last accepted configuration; reads the
-/// trial verb off `ctx.mc.proposal` (an `OutcomePolicy` sees a `LoopState`,
-/// and the Context slice is how it learns what kind of move it is judging
-/// without ever touching the frame).
+/// Holds the energy and the volume of the last accepted configuration and reads the trial verb off
+/// `ctx.mc.proposal`.
 class NptMetropolis : public OutcomePolicy
 {
   public:

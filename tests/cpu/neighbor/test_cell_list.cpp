@@ -499,9 +499,9 @@ TEST(CellList, InitExtendedKeepsCellEdgesOnGlobalLattice)
 
 // ── grid_stale ───────────────────────────────────────────────────────────
 
-/// A change to ONLY the y or z edge must stale the grid. Before the fix
-/// `grid_stale` compared `length(0)` alone, so an anisotropic volume move
-/// silently kept a grid sized for the old box and dropped pair candidates.
+/// A change to ONLY the y or z edge must stale the grid. Comparing
+/// `length(0)` alone would, for an anisotropic volume move,
+/// keep a grid sized for the previous box and drop pair candidates.
 TEST(CellList, GridStaleDetectsSingleEdgeStretch)
 {
     for (int axis = 0; axis < 3; ++axis)

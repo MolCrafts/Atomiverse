@@ -1115,8 +1115,7 @@ void DeviceBandSolver::build_kpoints(const cpu::pw::internal::PWKMesh& mesh, std
     k_fgoff_.assign(n_k, 0);
     k_soff_.assign(n_k, 0);
 
-    // Host staging, filled once for every k-point. These are the exact
-    // arrays the old per-iteration set_kpoint() rebuilt from scratch.
+    // Host staging, filled once for every k-point.
     std::vector<int> h_idx;
     std::vector<int> h_cl;
     std::vector<int> h_cm;

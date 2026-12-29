@@ -1,16 +1,14 @@
 /// @file cuda/longrange/kspace.cuh
 /// @brief Abstract base for reciprocal-space (long-range) electrostatics — CUDA.
 ///
-/// Mirror of `cpu::KSpace`. A first-class force *family*, sibling to
-/// `cuda::Pair` / `cuda::Bond` / `cuda::Angle` / `cuda::Dihedral`: the force
-/// engine composes one KSpace alongside them. Concrete styles (`KSpaceEwald`,
+/// Mirror of `cpu::KSpace`, a force family next to `cuda::Pair` / `cuda::Bond` / `cuda::Angle` /
+/// `cuda::Dihedral`. Concrete styles (`KSpaceEwald`,
 /// `KSpacePME`) implement only the reciprocal-space `compute()`; the
 /// short-range real-space coulomb is a `Pair` (`cuda::CoulLong`). The two share
 /// the Ewald splitting parameter α.
 ///
 /// The reciprocal sum needs a *global* structure factor `S(k) = Σ_i q_i e^{ik·r_i}`,
-/// so a multi-GPU KSpace requires a cross-device reduction distinct from the
-/// per-atom halo (force-infra-04 will add that hook on this base). CUDA-free
+/// so on several GPUs it would need a cross-device reduction, which this base does not have. CUDA-free
 /// header except for the component base it extends.
 #pragma once
 

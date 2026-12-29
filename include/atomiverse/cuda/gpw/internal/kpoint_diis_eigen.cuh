@@ -2,8 +2,8 @@
 /// @brief Device multi-k Pulay DIIS + cuSOLVER complex Hermitian eigen.
 ///
 /// CUDA twin of host `cpu::gpw::internal::KDiis` + `diagonalize_k` +
-/// closed-shell density used inside `cuda::gpw::GpwDft` multi-k RKS mid-SCF
-/// (`run_cuda_kpoints_rks`). One shared Pulay system
+/// closed-shell density used inside `cuda::gpw::GpwDft` multi-k RKS mid-SCF.
+/// One shared Pulay system
 /// \(B_{ij}=\sum_k |w_k| \mathrm{Re}\,\mathrm{Tr}((e_i^k)^\dagger e_j^k)\) with
 /// residual \(e^k=X^\dagger(HPS-SPH)X\); per-k advance does \(F'=X^\dagger H X\),
 /// `cusolverDnXsyevBatched`, \(C=X C'\), \(P=2\,C_{\mathrm{occ}} C_{\mathrm{occ}}^\dagger\).

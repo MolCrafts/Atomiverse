@@ -109,7 +109,7 @@ inline Frame make_ch4()
     return f;
 }
 
-/// One fluorine atom (outside the H/C/N/O foothold of the xTB tables).
+/// One fluorine atom (outside the H/C/N/O range of the xTB tables).
 inline Frame make_fluorine_atom()
 {
     using namespace ATV;

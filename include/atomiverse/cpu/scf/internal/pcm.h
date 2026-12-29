@@ -36,8 +36,6 @@
 /// (1993) 799, DOI 10.1039/P29930000799; Cancès, Mennucci & Tomasi,
 /// J. Chem. Phys. 107, 3032 (1997), DOI 10.1063/1.474659; Born, Z. Phys. 1,
 /// 45 (1920).
-///
-/// No free-function factories — construct `Pcm{…}` only.
 #pragma once
 
 #include <array>

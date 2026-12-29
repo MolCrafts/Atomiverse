@@ -198,25 +198,19 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx)
     // Pair virial, Voigt xx yy zz xy xz yz [eV] — Σ Δr ⊗ f, positive under
     // repulsion.
     //
-    // The Coulomb force is measured between M sites and then spread over O,
-    // H1 and H2, so "which separation times which force" is a real question.
-    // It has an exact answer: the redistribution weights are the barycentric
-    // weights that define M,
+    // The Coulomb force acts between M sites and is spread over O, H1 and H2 with the
+    // barycentric weights that define M:
     //     x_M = (1−α) x_O + (α/2)(x_H1 + x_H2),
     //     F_O = (1−α) f,  F_H1 = F_H2 = (α/2) f,
-    // and they sum to one, so the group's contribution
+    // so the group's contribution is
     //     Σ_k x_k ⊗ F_k = [(1−α)x_O + (α/2)(x_H1+x_H2)] ⊗ f = x_M ⊗ f.
-    // Both molecules give (x_M(i) − x_M(j)) ⊗ f, i.e. the M-site separation
-    // times the M-site force — not the O–O separation. Using the real-atom
-    // separation here would be wrong by α·(the intramolecular geometry), a few
-    // per cent of the electrostatic stress, and invisible in the forces.
+    // Both molecules give (x_M(i) − x_M(j)) ⊗ f: the M-site separation times the M-site force, not
+    // the O–O separation.
     md::Voigt6 vir{};
 
-    // Serial path (foothold): TIP4P force partitioning writes H partners of O,
-    // so a simple single-thread walk avoids OMP races on H force rows.
-    // Multi-thread would need atomics or full per-thread buffers + careful
-    // partner coverage; keep serial for correctness of the E9 foothold.
-    // The walk is serial, so it accumulates straight into the frame columns.
+    // TIP4P force partitioning writes the H partners of O, so the walk is serial and accumulates
+    // straight
+    // into the frame columns. Threads would need atomics or per-thread buffers.
     double* __restrict fxt = fx_ptr;
     double* __restrict fyt = fy_ptr;
     double* __restrict fzt = fz_ptr;

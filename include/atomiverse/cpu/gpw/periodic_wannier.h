@@ -23,7 +23,7 @@
 /// spin-independent AO Fourier operators are built once per compute call
 /// and borrowed by both channel contractions.
 ///
-/// Product: closed-shell insulator or collinear UKS insulator, orthorhombic
+/// Scope: closed-shell insulator or collinear UKS insulator, orthorhombic
 /// cell, no metallic smearing / disentanglement.
 ///
 /// @code

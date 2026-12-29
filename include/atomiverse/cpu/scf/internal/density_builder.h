@@ -27,7 +27,7 @@ class DensityBuilder
   public:
     DensityBuilder() = default;
 
-    /// @brief Pre-allocate workspaces sized for `n_basis`. No-op today.
+    /// @brief No-op.
     void prepare(int /*n_basis*/) {}
 
     /// @brief Build the density matrix from MO coefficients.

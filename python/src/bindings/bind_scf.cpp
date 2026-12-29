@@ -2,31 +2,15 @@
 /// @brief Gaussian SCF single-point bindings: the concrete mean-field methods
 ///        `RHF` / `UHF` / `ROHF` / `GHF` / `RKS` / `UKS` / `ROKS`.
 ///
-/// **SCF** = *self-consistent field*. A **mean-field** electronic-structure
-/// model replaces the mutual repulsion of the electrons by an averaged field
-/// that each electron moves in. That averaged field is itself built from the
-/// orbitals it determines, so the equations are solved by iterating —
-/// build the field, diagonalize, rebuild — until the total energy and the
-/// residual stop changing. That loop is the SCF.
+/// Two axes: **R**estricted methods share one set of spatial orbitals between the α and β
+/// electrons, **U**nrestricted ones give each spin its own. **HF** (Hartree–Fock) has exact exchange
+/// and no correlation; **KS** (Kohn–Sham) uses the exchange–correlation functional of the `xc`
+/// argument.
 ///
-/// The four bound methods differ along two axes. **R**estricted means the
-/// spin-up (α) and spin-down (β) electrons share one set of spatial orbitals
-/// (closed shell, every occupied orbital doubly filled); **U**nrestricted
-/// gives α and β their own orbitals, which is what an open-shell system with
-/// unpaired electrons needs. **HF** = Hartree–Fock treats electron exchange
-/// exactly and omits correlation; **KS** = Kohn–Sham density-functional
-/// theory replaces both by an approximate exchange–correlation *functional*
-/// (a recipe mapping the electron density to an energy), named by the
-/// `xc` argument.
-///
-/// One Python class per concrete method — there is no `SCF` facade, no
-/// `SCFConfig` bag and no factory. Parameters are constructor arguments
-/// whose keywords match the C++ parameter names; the identity (basis,
-/// charge, α / β counts, functional) is read-only afterwards. The basis set
-/// (the fixed set of Gaussian functions the orbitals are expanded in) and the
-/// exchange–correlation functional are strings resolved against the C++
-/// enums (unknown names throw `ValueError` listing the supported ones — no
-/// silent fallback).
+/// One Python class per method. Parameters are constructor arguments whose keywords match the C++
+/// parameter names; the identity (basis, charge, α / β counts, functional) is read-only afterwards.
+/// Basis and functional names are strings resolved against the C++ enums; an unknown name throws
+/// `ValueError` listing the supported ones.
 ///
 /// `calc_energy(frame)` writes the total energy [eV] to the borrowed molpy.Frame's
 /// typed meta and leaves fx/fy/fz untouched; `calc_forces(frame)` additionally

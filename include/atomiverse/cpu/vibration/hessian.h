@@ -6,10 +6,8 @@
 /// finite-difference (central-difference) molecular Hessian and exposes the
 /// result via `run()` / `last_result()`.
 ///
-/// Usage — register any force/energy kind (`Potential` / `Bias` / `HF` /
-/// `Semiempirical` / `GPW`) on `vib::Phase::force` (an FF
-/// evaluator or a concrete SCF method such as `cpu::scf::RHF`), exactly as
-/// AIMD registers a force evaluator into `cpu::md::MD`:
+/// Register a force/energy source (`Potential` / `Bias` / `HF` / `Semiempirical` / `GPW`) on
+/// `vib::Phase::force`:
 ///
 /// @code{.cpp}
 ///   cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
@@ -20,11 +18,6 @@
 ///   driver.build();
 ///   cpu::vib::HessianResult H = driver.run(frame);   // [3N,3N] eV/Angstrom^2
 /// @endcode
-///
-/// Layering: this header includes no `cpu/scf/` header. The force
-/// evaluator is supplied entirely by user code through
-/// `on(vib::Phase::force).add(...)`; no domain-to-domain header edge is
-/// created.
 #pragma once
 
 #include <memory>
@@ -61,7 +54,6 @@ namespace ATV::cpu::vib
 /// never passed in. The budget is the loop bound; no criterion is attached.
 ///
 /// Inheritance: Hessian → Driver<vib::Phase> → Driver<vib::Phase, cpu::device_tag>.
-/// There is no `ResponseDriver` category in between any more.
 class Hessian : public Driver<ATV::vib::Phase>
 {
   public:

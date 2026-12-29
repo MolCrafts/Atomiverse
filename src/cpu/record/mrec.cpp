@@ -47,12 +47,9 @@ struct MrecWriter::Impl
 
     /// @brief Push `src` into the exchange frame.
     ///
-    /// `cpu::to_molpy` carries the write-back state (x/y/z, v, f, charge,
-    /// image, tag, box, serializable meta). `atomic_number`, `type_id` and
-    /// `mass` are per-run immutable *inputs* it deliberately leaves alone; a
-    /// trajectory store needs them anyway, and molpy pins sparsity per block,
-    /// not per column, so they are re-sent with every atoms block rather than
-    /// once.
+    /// `cpu::to_molpy` writes the state (x/y/z, v, f, charge, image, tag, box, serializable meta) and
+    /// leaves out the inputs `atomic_number`, `type_id` and `mass`. A trajectory needs them, and molpy
+    /// fixes sparsity per block, not per column, so they are sent with every atoms block.
     void export_from(const Frame& src)
     {
         molrs::FrameRef& dst = *frame;
@@ -169,7 +166,7 @@ std::string json_escape(const std::string& text)
 
 /// @brief Write the record's molrec `status` section: a Zarr v3 group at
 ///        `<store>/status` whose attributes are the status document
-///        (molrec spec status.md, reference binding).
+/// (reference binding of the molrec status document).
 void write_status_group(const std::string& store, std::uint64_t written, const std::string& failure,
                         const MrecBufferStatus* buffer, bool durable)
 {
@@ -226,10 +223,8 @@ bool ends_with_mrec(const std::string& path)
 MrecWriter::MrecWriter(std::string path, std::uint64_t flush_every, bool durable)
     : path_(std::move(path)), flush_every_(flush_every), durable_(durable), impl_(std::make_unique<Impl>())
 {
-    // Loud rather than substituting a suffix: molpy brands a scientific
-    // record by its `*.mrec` path (and refuses the retired `.zarr`), and the
-    // first append below replaces whatever stands at the path — a guard that
-    // only ever deletes a `.mrec` tree is the point of insisting on it here.
+    // Throw instead of appending a suffix: molpy recognizes a record by its `*.mrec` path, and the
+    // first append below replaces whatever stands there.
     if (!ends_with_mrec(path_))
     {
         throw std::invalid_argument("MrecWriter: output path '" + path_ +

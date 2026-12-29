@@ -9,11 +9,10 @@
 /// not to a physics tolerance. A fixed-density evaluation (max_iter == 0)
 /// probes the operators in one KS build with no SCF anywhere.
 ///
-/// Regression guard for the pruned-CSR image-coalescing defect: duplicate
-/// per-image (point, function) entries broke the KS-integrate triangle's
-/// diagonal (cross-image χ_u^{T1}·χ_u^{T2} counted once, not twice), so the
-/// Γ H_KS drifted ~5e-7 off the k={Γ} one and the two SCF fixed points —
-/// and their analytic forces — diverged (~1e-5 Ha/Bohr on this system).
+/// The comparison also guards the pruned-CSR image coalescing: duplicate
+/// per-image (point, function) entries break the KS-integrate triangle's
+/// diagonal (cross-image χ_u^{T1}·χ_u^{T2} counted once, not twice) and shift
+/// the Γ H_KS by ~5e-7 from the k={Γ} one.
 
 #include <algorithm>
 #include <cmath>

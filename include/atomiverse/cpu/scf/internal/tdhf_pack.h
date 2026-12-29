@@ -1,7 +1,5 @@
 /// @file cpu/scf/internal/tdhf_pack.h
-/// @brief **PRIVATE** TDA and TDHF/RPA eigen-solvers over the link-08
-///        `OrbitalHessian` A/B kernel — the kernel's fourth configuration
-///        (after stability analysis, SOSCF, and CPHF).
+/// @brief **PRIVATE** TDA and TDHF/RPA eigen-solvers over the `OrbitalHessian` A/B kernel.
 ///
 /// TDA (Hirata & Head-Gordon 1999, DOI 10.1016/S0009-2614(99)01149-5):
 /// drop B and solve the Hermitian A X = ω X (CIS on an HF reference), with
@@ -12,8 +10,8 @@
 /// Ostlund §7): [[A,B],[−B,−A]](X;Y) = ω(X;Y), solved for real orbitals via
 /// the Hermitian reduced form (A−B)^{1/2}(A+B)(A−B)^{1/2} Z = ω² Z. This
 /// reduction is well-defined only while (A−B) is positive definite; a
-/// negative ω² is exactly the link-08 instability of the channel's (A+B)
-/// block (triplet instability ⇒ imaginary ω) and throws — no fallback.
+/// negative ω² is an instability of the channel's (A+B) block (triplet instability ⇒ imaginary ω) and
+/// throws.
 ///
 /// Small rotation spaces and full RPA spectra solve densely. Other requests
 /// run a deterministic matrix-free Davidson (the RPA
@@ -97,9 +95,8 @@ class TDHFPack
     /// @throws std::invalid_argument when n_states is outside [1, n_ov].
     /// @throws std::runtime_error when (A−B) is not positive definite, when
     ///         a requested ω² is negative beyond the numerical-zero guard
-    ///         (channel instability ⇒ imaginary ω — the link-08 trap; the
-    ///         message carries the offending ω² [Hartree²]), or on Davidson
-    ///         non-convergence. No fallback values.
+    /// (channel instability ⇒ imaginary ω; the message carries the offending ω² [Hartree²]), or on
+    /// Davidson non-convergence.
     [[nodiscard]] Roots rpa(int n_states, std::span<const Transition> pairs = {}) const;
 
   private:

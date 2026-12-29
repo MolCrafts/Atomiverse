@@ -216,11 +216,9 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx)
 
     if (ctx.at(ATV::path::Phase::convergence_check))
     {
-        // Judged on the forces evaluated this iteration — i.e. on the geometry as it was
-        // BEFORE search_direction moved it. Endpoints are frozen and so are converged by
-        // construction; if they were counted by force magnitude they would be converged
-        // anyway (their force is zeroed), but saying it explicitly is cheaper than
-        // making a reader prove it.
+        // Judged on the forces of this iteration, i.e. on the geometry before search_direction
+        // moved it.
+        // The endpoints are frozen and count as converged.
         band.set_converged(0, true);
         band.set_converged(n_img - 1, true);
         for (int im = 1; im < n_img - 1; ++im)

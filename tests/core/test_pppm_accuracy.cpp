@@ -8,10 +8,8 @@
 /// `pair_style coul/long rc`, `pair_modify table 0`, `kspace_style pppm acc`,
 /// `kspace_modify order p` (+ the listed `kspace_modify` overrides), `run 0`,
 /// one MPI rank. The data files hold the charges of `make_sites` below at
-/// r = H s (H the LAMMPS restricted-triclinic cell). LAMMPS binaries: the
-/// GH200 oracle `lab/projects/pzpe/engines/lmp-cu132` (2 Sep 2026, e8c4c278a8)
-/// and the x86_64 `~/.local/x86_64/bin/lmp` (30 Mar 2026 development) print
-/// the same numbers for every case.
+/// r = H s (H the LAMMPS restricted-triclinic cell). Two LAMMPS builds (2 Sep 2026,
+/// e8c4c278a8, and the 30 Mar 2026 development version) print the same numbers for every case.
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -97,7 +95,7 @@ TEST(PppmAccuracy, PppmFromAccuracyMatchesLammpsInitMeshAndAlpha)
         EXPECT_EQ(got.order, c.order);
         // LAMMPS prints 8 significant digits.
         EXPECT_NEAR(got.alpha, c.alpha, 6e-8 * c.alpha);
-        // The printed oracle also uses historical rounded Coulomb
+        // The printed oracle also uses rounded Coulomb
         // constants; physical constants shift the absolute estimate by
         // about 7e-8 relative. Mesh and alpha checks remain independent.
         EXPECT_NEAR(got.accuracy_absolute, c.accuracy_absolute, 2e-7 * c.accuracy_absolute);
@@ -237,8 +235,7 @@ TEST(PppmAccuracy, PppmFromAccuracyKeepsMetalMeshForLjUnitCharges)
 TEST(PppmAccuracy, PppmFromAccuracyMatchesLammpsCgLjProbe)
 {
     // MIL r=0.90, units lj: N=1368, L=12.027562977106312, 1008 charges at
-    // ±√3 (qsqsum=3024), coul cutoff 3, accuracy 1e-4. The GH200 probe
-    // (scratch/gpu-bench/mil-r0.90-lmp.kk.log) is order 5 and prints
+    // ±√3 (qsqsum=3024), coul cutoff 3, accuracy 1e-4. The LAMMPS run is order 5 and prints
     // G=1.0742731, grid 45 45 45. Its absolute RMS 9.5201105e-05 includes
     // the default pair table; this estimate is pair_modify table 0.
     // pzpe asks for order 6, which settles on 36³.
@@ -266,7 +263,7 @@ TEST(PppmAccuracy, PppmFromAccuracyMatchesLammpsCgLjProbe)
     EXPECT_NEAR(o6.alpha, 1.07651986869, 6e-8 * 1.07651986869);
     EXPECT_NEAR(o6.accuracy_absolute, 9.03169756509e-05, 6e-8 * 9.03169756509e-05);
 
-    // The old metal mapping: same geometry, charges shrunk by
+    // Metal mapping: same geometry, charges shrunk by
     // sqrt(ε0/qqr2e), accuracy still 1e-4. That hits the g>=1 branch.
     const double energy = 8.617333262e-5 * 300.0;
     longrange::PppmAccuracyRequest metal = lj;

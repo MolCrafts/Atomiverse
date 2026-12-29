@@ -13,8 +13,8 @@ struct ItyhAttenuation
 };
 
 // A = q P(q), q = a^-2. For q <= 1, the first omitted term in G is at
-// most 11 q^12 / 18282612774666240000. This avoids cancellation
-// in the FP64 closed form below the former switch at a = 1.35. The coefficient of q^n is 2(-1)^(n+1) / (4^n (n+2)! (2n+1)).
+// most 11 q^12 / 18282612774666240000. This avoids the cancellation
+// of the FP64 closed form. The coefficient of q^n is 2(-1)^(n+1) / (4^n (n+2)! (2n+1)).
 // Form G = A + a A'/2 directly because its leading q term cancels.
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__

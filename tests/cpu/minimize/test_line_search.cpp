@@ -94,7 +94,7 @@ LsSample uphill_phi(double alpha, bool /*unused*/) { return LsSample{alpha, -1.0
 
 // ── strong_wolfe ──────────────────────────────────────────────────────────
 
-// ac-001 / ac-008 numerics: strong-Wolfe returns alpha satisfying BOTH 3.7a
+// Strong-Wolfe returns alpha satisfying BOTH 3.7a
 // and 3.7b, with the quasi-Newton constant c2 = 0.9 and with the CG constant
 // c2 = 0.1.
 TEST(LineSearch, StrongWolfeSatisfiesBothConditions)
@@ -131,7 +131,7 @@ TEST(LineSearch, StrongWolfeSatisfiesBothConditions)
     }
 }
 
-// ac-004: a strong-Wolfe step yields a positive curvature pair yᵀs > 0,
+// A strong-Wolfe step yields a positive curvature pair yᵀs > 0,
 // which is what keeps the L-BFGS inverse-Hessian update positive definite.
 TEST(LineSearch, StrongWolfeGivesPositiveCurvaturePair)
 {
@@ -186,7 +186,7 @@ TEST(LineSearch, StrongWolfeExhaustionDoesNotMarkUphillAlphaAcceptable)
 
 // ── armijo_backtrack ──────────────────────────────────────────────────────
 
-// ac-002: Armijo backtracking returns alpha satisfying 3.6a.
+// Armijo backtracking returns alpha satisfying 3.6a.
 TEST(LineSearch, ArmijoBacktrackSatisfiesSufficientDecrease)
 {
     const Vec x0 = {{3.0, 3.0, 3.0}};

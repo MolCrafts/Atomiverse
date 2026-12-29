@@ -10,10 +10,9 @@
 ///                          - (t1_ib t1_ja - t1_jb t1_ia)]
 /// which collapses (equal products) to  fac*(t1_ia t1_jb - t1_ib t1_ja).
 ///
-/// NOTE: EomImds construction is intentionally NOT unit-tested here. Its
-/// hoisted form is the computing constructor `EomImds(const CCSDSolution&)`,
-/// which needs a full converged CCSDSolution (e2e territory). That path is
-/// gated by the eom-ee / eom-ea / eom-ip regressions, not by this unit tier.
+/// EomImds construction is not tested here: its constructor
+/// `EomImds(const CCSDSolution&)` needs a converged CCSDSolution. The eom-ee /
+/// eom-ea / eom-ip regressions cover it.
 
 #include <gtest/gtest.h>
 

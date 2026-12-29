@@ -3,12 +3,8 @@
 ///
 /// A launch of an executable graph is ordered behind the previous launch of
 /// the same instance. Some drivers also make the host call wait for that
-/// launch to retire, which keeps the host at most one step ahead -- a host
-/// synchronization by another name (iron law 10). Rotating over a few
-/// instances of the same graph keeps the stream order (all launches go to one
-/// stream) while the host runs ahead. (Measured on an RTX 5090, driver
-/// 590.48, CUDA 13.0: the call does not wait; 300 back-to-back launches of a
-/// 3-instance ring were all enqueued before the first one retired.)
+/// launch to retire, which keeps the host at most one step ahead. Rotating over a few instances of the
+/// same graph keeps the stream order (all launches go to one stream) while the host runs ahead.
 /// A graph with conditional nodes cannot be instantiated twice; `build()`
 /// captures one graph per slot for those, and keeps each slot's graph alive
 /// so its nodes stay addressable for exec updates (`EventRing::arm`).

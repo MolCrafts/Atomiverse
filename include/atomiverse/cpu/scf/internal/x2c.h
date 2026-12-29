@@ -1,7 +1,7 @@
 /// @file cpu/scf/internal/x2c.h
 /// @brief internal::X2cWorkspace — one-step spin-free x2c-1e decoupling.
 ///
-/// **Internal SCF helper.** Does NOT inherit `cpu::Component`. Builds the
+/// Builds the
 /// exact two-component one-electron core Hamiltonian h^X2C from {S, T, V, W}
 /// in the contracted AO basis (no uncontract refinement). Used only when
 /// `MeanFieldMethod::set_x2c(true)`.
@@ -11,8 +11,6 @@
 /// X = C_S C_L⁻¹ from the positive-energy block; renormalisation
 /// R = S^{−1/2}(S^{−1/2}S̃S^{−1/2})^{−1/2}S^{1/2} with S̃ = S + X†TX/(2c²);
 /// h^X2C = R†(V + TX + X†T + X†(W/(4c²)−T)X)R.
-///
-/// @see hf-capability-gaps-18-x2c
 #pragma once
 
 #include <xtensor/containers/xtensor.hpp>

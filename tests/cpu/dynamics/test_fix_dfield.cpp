@@ -1,6 +1,6 @@
 /// @file tests/cpu/dynamics/test_fix_dfield.cpp
 /// @brief Unit tests of `cpu::md::FixDfield` (cpu/dynamics/fix_dfield.h): one
-///        `launch()` in the vacuum foothold (E ≡ D) and with the Zhang–Sprik
+///        `launch()` in the vacuum coupling (E ≡ D) and with the Zhang–Sprik
 ///        constant-D polarization feedback (E_z = D_z − 4πk_e P_z).
 #include <cmath>
 #include <limits>

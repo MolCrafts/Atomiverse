@@ -1,9 +1,9 @@
 /// @file cpu/observe/capacitance_charge_fluctuation.h
 /// @brief CapacitanceChargeFluctuation — \(C\) from electrode charge moments.
 ///
-/// E10 map: post-process / on-the-fly capacitance estimate for classical
-/// constant-potential electrodes. Frame-immutable Observer that samples total
-/// electrode charge \(Q = \sum_{i\in e_0} q_i\) each launch and estimates
+/// Capacitance estimate for classical constant-potential electrodes, on the fly or as
+/// post-processing. The Observer does not change the Frame; it samples the total electrode charge
+/// \(Q = \sum_{i\in e_0} q_i\) at each launch and estimates
 ///
 /// \[
 /// C_{\mathrm{diff}} = \frac{\langle Q^2\rangle - \langle Q\rangle^2}{k_B T}

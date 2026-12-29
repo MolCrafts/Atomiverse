@@ -172,10 +172,8 @@ TEST(CoulLong, LaunchAppliesForceAndStressRequestsIndependently)
 
 TEST(CoulLong, AsNeighborConsumerReportsRealSpaceCutoff)
 {
-    // CoulLong previously joined the missing-NL gate without
-    // forwarding its cutoff — halo sizing silently skipped it. Under the
-    // protocol it must report its real-space ctor cutoff [Å] (deliberate
-    // behavior delta of arch-refactor-03-neighbor).
+    // CoulLong must report its real-space ctor cutoff [Å] through the neighbor
+    // protocol; halo sizing depends on it.
     constexpr double kAlpha = 0.3;       // Ewald splitting [1/Å]
     constexpr double kCoulCutoff = 10.0; // real-space cutoff [Å]
     cpu::CoulLong coul(kAlpha, kCoulCutoff);

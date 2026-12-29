@@ -156,16 +156,13 @@ TEST(Periodic, PairImageCountsGammaOverlapMatchesSingleHydrogenReferenceSpectrum
     }
 }
 
-// The regression that the single-atom case CANNOT see.
+// The case that a single atom CANNOT see.
 //
 // `image_counts(L, rcut)` covers |T| <= rcut. The pair sum screens on
 // |R_A - R_B - T| <= reach, so it needs |T| <= |R_A - R_B| + reach — and two atoms
 // can sit a full cell edge apart. With one atom at the origin R_A = R_B, the extra
 // shell is empty and the missing images are invisible; put the second atom in the
 // opposite corner and the truncated sum stops being a Gram matrix.
-//
-// This is the shape of the bug that made a large elongated-slab overlap (13726 AOs) come out at
-// s_min = -1.92 (unit-diagonal) where the reference is +1.1e-13.
 // Multi-atom overlap vs PySCF — the check the single-atom case CANNOT make. On one
 // atom the p functions are orthogonal to s and to each other by symmetry, so the
 // intra-atomic spectrum only exercises the s contraction; every INTER-atomic block
@@ -253,10 +250,10 @@ TEST(Periodic, ImageCountsFallsShortOfFullCenterSeparation)
 
 TEST(Periodic, PairImageCountsKeepsOppositeCornerGammaOverlapPositiveDefinite)
 {
-    // Cell sizes matter, and NOT in the direction you would guess: the bug needs the
-    // image count to be SMALL (m = 1-2), i.e. L comparable to 2·rmax (~26 Bohr ≈ 14 Å
-    // for H). In a *tight* cell m is already large and the missing shell is empty —
-    // which is why the small-cell sweep above stays green either way.
+    // The cell size matters: a missing shell only shows when the image count is SMALL
+    // (m = 1-2), i.e. L comparable to 2·rmax (~26 Bohr ≈ 14 Å for H). In a *tight* cell
+    // m is already large and the missing shell is empty, so the small-cell sweep above
+    // cannot detect it.
     const std::vector<std::array<double, 3>> corners = {
         {{0.0, 0.0, 0.0}}, {{0.5, 0.5, 0.5}}, {{0.0, 0.5, 0.5}}, {{0.5, 0.0, 0.5}}};
     for (double L : {14.0, 16.0, 20.0, 24.0})

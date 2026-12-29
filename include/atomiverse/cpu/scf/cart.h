@@ -1,16 +1,8 @@
 /// @file cpu/scf/cart.h
 /// @brief Cartesian-Gaussian enumeration helpers.
 ///
-/// Every shell-level integral kernel needs the same two facts:
-///   * how many Cartesian AOs a shell of angular momentum `l` carries
-///     (1 for s, 3 for p, 6 for d, 10 for f, ...),
-///   * the per-component `(l_x, l_y, l_z)` tuple for each AO.
-///
-/// Before this header, four separate copies of that logic coexisted
-/// (ang_table / cart_exponents / fill_cart_comps / fill_cart_block_1e),
-/// each with subtly different signatures and several written for one
-/// specific l value. Consolidating them here keeps callers honest:
-/// extending to higher l = editing one function.
+/// The number of Cartesian AOs of a shell of angular momentum `l` (1 for s, 3 for p, 6 for d, 10 for
+/// f, ...) and the `(l_x, l_y, l_z)` tuple of each. All shell-level integral kernels use these.
 #pragma once
 
 namespace ATV::cpu::scf

@@ -47,9 +47,9 @@ struct EcpPotential
     ///
     /// Provenance: def2-ECP — Weigend, Ahlrichs, PCCP 7, 3297 (2005);
     /// I ECP28MWB — Bergner et al., Mol. Phys. 80, 1431 (1993); Au ECP60MWB —
-    /// Andrae et al., Theor. Chim. Acta 77, 123 (1990). Throws
-    /// std::runtime_error naming the supported entries when (element, name)
-    /// is not in the table — no fallback.
+    /// Andrae et al., Theor. Chim. Acta 77, 123 (1990).
+    /// @throws std::runtime_error naming the supported entries when (element, name) is not in the
+    ///   table.
     /// @param owner  Chemical element (e.g. `molrs::Element::I`).
     /// @param family Family name (currently "def2-ECP").
     EcpPotential(molrs::Element owner, std::string_view family);
@@ -61,8 +61,7 @@ struct EcpPotential
     /// mark all-electron elements (def2 convention: Z ≤ 36).
     /// @param name Family name (currently "def2-ECP").
     /// @return The Z-indexed static table.
-    /// @throws std::runtime_error naming the supported families for an
-    ///         unknown name — no fallback.
+    /// @throws std::runtime_error naming the supported families for an unknown name.
     static const std::vector<basis_data::AtomEcp>& family_table(std::string_view name);
 
     /// @brief IUPAC element symbol for atomic number `Z` (Z = 1..86).

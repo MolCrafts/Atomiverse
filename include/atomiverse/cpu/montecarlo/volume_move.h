@@ -25,7 +25,7 @@ namespace ATV::cpu::mc
 /// (`Verb::None`) proposal, which the policy rejects without counting a
 /// Boltzmann draw.
 ///
-/// Role `Mover`, capabilities `None`. Bound to `sampling::Phase::propose`.
+/// A `Mover`. Bound to `sampling::Phase::propose`.
 class VolumeMove : public cpu::Mover
 {
   public:
@@ -37,8 +37,6 @@ class VolumeMove : public cpu::Mover
     /// @return "volume".
     [[nodiscard]] std::string name() const override { return "volume"; }
 
-    /// @brief Structural role.
-    /// @return `ComponentRole::Mover`.
     /* role via Mover base */
 
     /// @brief Default binding: the `propose` phase, order 0.

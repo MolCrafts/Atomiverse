@@ -16,9 +16,7 @@
 /// that preset.
 ///
 /// Status is per loop: a nested loop's verdict lands on its own
-/// `IterationStatus` and cannot stop its parent (the bug shipped twice: LBFGS
-/// once wrote the outer `converged` unconditionally, and the first converged
-/// NEB image would have stopped the whole band).
+/// `IterationStatus` and cannot stop its parent.
 
 #include <gtest/gtest.h>
 
@@ -902,9 +900,8 @@ TEST(Driver, BuildRetainsMountsAndRecompilesSamePlan)
     eval.on(evaluate::Phase::evaluate).add_ref(a);
     eval.on(evaluate::Phase::evaluate).add_ref(b);
     eval.build();
-    // 2 user probes + 4 preset-mounted infrastructure components. The halo
-    // adapters stopped being auto-mounted when Comm moved onto the Runtime
-    // (lammps-comm-brick-05), dropping the count from 7.
+    // 2 user probes + 4 preset-mounted infrastructure components. The halo is not
+    // a component: it lives on the Runtime.
     EXPECT_EQ(eval.mounted().size(), 6u);
     EXPECT_TRUE(eval.is_mounted(PluginIdentity{&a}));
     EXPECT_TRUE(eval.is_mounted(PluginIdentity{&b}));

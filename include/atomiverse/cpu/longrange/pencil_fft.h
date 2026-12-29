@@ -3,8 +3,7 @@
 ///
 /// Three sets of 1-D FFTs, each on pencils that hold the whole transform axis,
 /// joined by `GridRemap` plans that permute the storage so the next axis is the
-/// contiguous one; ranks are split over the two non-transformed axes by
-/// `bifactor`.
+/// contiguous one; ranks are split over the two non-transformed axes.
 ///
 /// Two properties keep the transform cheap:
 /// - the first stage is real-to-complex (and the last backward stage

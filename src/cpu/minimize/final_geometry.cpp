@@ -14,9 +14,7 @@ FinalGeometry::FinalGeometry(std::string filename) : filename_(std::move(filenam
 
 void FinalGeometry::launch(const cpu::LaunchContext& /*ctx*/)
 {
-    // Record-only: the contract is "final geometry after run()", so the
-    // gather + write happens exactly once in destroy() (end-of-run hook)
-    // instead of re-gathering and rewriting the file every end_of_step.
+    // The final geometry is gathered and written once, in destroy().
     write_pending_ = true;
 }
 

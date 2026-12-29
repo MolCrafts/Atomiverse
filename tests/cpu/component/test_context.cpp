@@ -1,6 +1,6 @@
 /// @file tests/cpu/component/test_context.cpp
 /// @brief Unit tests of cpu/component/context.h: a default-constructed
-///        `cpu::Context` has today's flat core defaults and every service
+///        `cpu::Context` has flat core defaults and every service
 ///        slice unset ("field unset = service unavailable").
 
 #include <gtest/gtest.h>

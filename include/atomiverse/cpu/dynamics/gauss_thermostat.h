@@ -55,14 +55,9 @@ struct GaussThermostat
 /// \(\sum_i\nabla_i^2 U\) of one configuration may be small or negative
 /// (attractive or Coulomb curvature) without making the dynamics singular.
 ///
-/// The earlier form \(\dot r_i = v_i + (\xi/T_0)\,\partial T_{C1}/\partial
-/// r_i\), \(\dot\xi = -Q (T_{C1}-T_0)/T_0\) (Delhommelle & Evans, Mol.
-/// Phys. 99, 1825 (2001); Petravic & Delhommelle, JCP 118, 7477 (2003),
-/// eqs. 12a–c) divides by the instantaneous Laplacian and is not used: its
-/// position feedback raises \(T_{C1}\) fastest by closing the stiffest
-/// contact, and in a Tosi–Fumi NaCl melt that runs away (one Na–Cl pair
-/// driven from 2.0 Å to 0.8 Å within ten 1 fs steps) a few hundred steps
-/// into the run.
+/// The form \(\dot\xi \propto T_{C1}-T_0\) (Delhommelle & Evans, Mol. Phys. 99, 1825 (2001);
+/// Petravic & Delhommelle, JCP 118, 7477 (2003), eqs. 12a–c) divides by the instantaneous Laplacian
+/// and is not used: its position feedback closes the stiffest contact, and an ionic melt runs away.
 ///
 /// Units (time in the run's unit, ps for `metal`): \(\xi\) is
 /// length²/(energy·time) and `Q` energy³·time²/length⁴ (eV³ ps²/Å⁴ for

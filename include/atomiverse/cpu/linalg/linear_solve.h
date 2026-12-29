@@ -3,10 +3,7 @@
 ///        structure: the Jacobi-preconditioned conjugate gradient used by the
 ///        CPHF / CP-KS (coupled-perturbed) linear-response equations.
 ///
-/// Method-agnostic — a symmetric-positive-definite solver that takes only the
-/// action of A (a matvec closure) plus its diagonal preconditioner, so CPHF
-/// and UCPHF share one implementation instead of each carrying a private copy.
-/// Header-inline free math with no owning type, written in the explicit /
+/// Header-inline: takes the action of A (a matvec closure) and its diagonal preconditioner.
 /// throw-on-failure style of the sibling `eigensolve.h`.
 #pragma once
 
@@ -28,9 +25,7 @@ namespace ATV::cpu::linalg
 /// Starts from x = 0 (so the initial residual is exactly b), applies the
 /// diagonal (Jacobi) preconditioner z = r / diag element-wise, and iterates
 /// the standard PCG recurrence until the residual 2-norm drops below
-/// tol · ||b||₂ (relative convergence) or `max_iter` iterations elapse. There
-/// is no fallback: failing to converge throws (the non-convergence contract
-/// inherited from CphfPack::solve).
+/// tol · ||b||₂ (relative convergence) or `max_iter` iterations elapse, in which case it throws.
 ///
 /// @tparam MatVec Callable `RealVector(const RealVector&)` returning A·p.
 /// @param matvec   The action of A on a vector (matrix-dependent units).

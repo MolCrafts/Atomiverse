@@ -1,6 +1,6 @@
 /// @file cpu/dynamics/fix_dfield.h
 /// @brief Displacement-field finite-field MD (constant-D field): vacuum
-///        foothold and self-consistent constant-D ensemble.
+///        coupling and self-consistent constant-D ensemble.
 #pragma once
 
 #include <cmath>
@@ -22,7 +22,7 @@ namespace ATV::cpu::md
 ///
 /// Fields are in the run's field unit (V/Å for real and metal), as for
 /// `FixEfield`, and every force is \(q\,E\,\texttt{qe2f}\) with the run's
-/// `qe2f`. Default (foothold, vacuum): treat \(\mathbf{E}\equiv\mathbf{D}\)
+/// `qe2f`. Default (vacuum): treat \(\mathbf{E}\equiv\mathbf{D}\)
 /// for force \(F=q E\,\texttt{qe2f}\) on free charges, matching the finite-field electrolyte
 /// path when \(\varepsilon=1\). For const-pot walls compose with
 /// `ConstPotBO::set_field(Dx, Dy, Dz)` so electrode \(Q\) sees the same field.
@@ -36,9 +36,9 @@ namespace ATV::cpu::md
 /// electric-enthalpy term \(U_D = V (\texttt{qe2f}\,E_z)^2 / (8\pi k_e)\)
 /// enters the energy so that
 /// \(F_{i,z} = -\partial U_D/\partial z_i = q_i\,\texttt{qe2f}\,E_z\) exactly
-/// (\(k_e =\) qqrd2e; \(4\pi k_e P/\texttt{qe2f}\) is a field). x,y keep the
-/// foothold coupling (\(D\) acts along the cell normal). Berry-phase /
-/// electronic polarization is out of scope.
+/// (\(k_e =\) qqrd2e; \(4\pi k_e P/\texttt{qe2f}\) is a field). x and y keep the
+/// default coupling (\(D\) acts along the cell normal). Electronic (Berry-phase) polarization is
+/// not included.
 class FixDfield : public cpu::Bias
 {
   public:
@@ -96,7 +96,7 @@ class FixDfield : public cpu::Bias
     ///        [charge/area]
     double last_Pz() const noexcept { return last_.pz; }
     /// @brief Maxwell field applied along z [style field unit]: \(D_z\) on
-    ///        the foothold path, \(D_z - 4\pi k_e P_z/\texttt{qe2f}\) under
+    ///        the vacuum path, \(D_z - 4\pi k_e P_z/\texttt{qe2f}\) under
     ///        polarization feedback.
     double last_Ez() const noexcept { return last_.reported_ez; }
 

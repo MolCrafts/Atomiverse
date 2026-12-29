@@ -30,15 +30,11 @@ enum class BasisSet
 
 /// @brief Identifier for a density-fitting auxiliary basis set.
 ///
-/// Single-table decision: only the def2 **universal JKFIT** family is
-/// shipped — there is deliberately no separate JFIT table. The exchange
-/// fit (RI-K) *requires* the larger JKFIT set (a Coulomb-only JFIT basis
-/// leaves K errors an order of magnitude above the μHa/atom target;
-/// Weigend, PCCP 4, 4285 (2002), DOI 10.1039/B204199P), while using
-/// JKFIT for a pure Coulomb fit (RI-J) merely costs a slightly larger
-/// auxiliary dimension at unchanged accuracy (Weigend, PCCP 8, 1057
-/// (2006), DOI 10.1039/b515623h). One table therefore serves both
-/// `RI::J` and `RI::JK`.
+/// Only the def2 **universal JKFIT** family is available; it serves both `RI::J` and `RI::JK`. The
+/// exchange fit (RI-K) requires it (a Coulomb-only JFIT basis leaves K errors an order of magnitude
+/// above the μHa/atom target; Weigend, PCCP 4, 4285 (2002), DOI 10.1039/B204199P). For the Coulomb fit
+/// alone it costs a slightly larger auxiliary dimension at the same accuracy (Weigend, PCCP 8, 1057
+/// (2006), DOI 10.1039/b515623h).
 enum class AuxBasis
 {
     Def2JKFIT, ///< def2 universal JKFIT (Weigend 2002); spherical, ≤ g.

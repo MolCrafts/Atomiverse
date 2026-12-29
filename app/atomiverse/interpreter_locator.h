@@ -1,11 +1,8 @@
 /// @file app/atomiverse/interpreter_locator.h
-/// @brief InterpreterLocator -- runtime discovery of the Python interpreter
-///        the launcher embeds (mpi-launcher-embedded-python-05).
+/// @brief InterpreterLocator -- runtime discovery of the Python interpreter that the launcher embeds.
 ///
-/// The launcher binary may be installed into any venv/conda/module
-/// environment; the interpreter it embeds must be THAT environment's, not
-/// the build machine's. Resolution order (validating constructor, no
-/// fallback to build-time paths):
+/// The launcher binary may be installed into any venv, conda or module environment and embeds the
+/// interpreter of that environment, not that of the build machine. Resolution order:
 ///   1. `ATV_PYTHON` (path to a python executable) -- the explicit override
 ///      for exotic layouts;
 ///   2. the first executable `python3` on `PATH` (an activated venv/conda
@@ -14,10 +11,8 @@
 ///   4. nothing found -> `std::runtime_error` naming the search order and
 ///      the `ATV_PYTHON` hint.
 ///
-/// Deliberately `Python.h`-free and free of process spawning: pure path
-/// resolution + string comparison, so it is unit-testable in `tests/`
-/// (zero third-party reads). The live-interpreter version probe and the
-/// `PyConfig` calls live in `PythonHost`.
+/// Free of `Python.h` and of process spawning: path resolution and string comparison only. The
+/// interpreter version probe and the `PyConfig` calls are in `PythonHost`.
 #pragma once
 
 #include <string>

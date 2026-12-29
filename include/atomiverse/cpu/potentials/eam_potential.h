@@ -18,21 +18,15 @@ namespace ATV::cpu
 ///     E = sum_i F(rho_i) + 1/2 sum_i sum_{j!=i} phi(r_ij)
 ///     rho_i = sum_{j!=i} f(r_ij)
 ///
-/// The embedding energy `F` is a **nonlinear** function of the local density
-/// `rho_i`, which is what makes EAM many-body: unlike a pair potential, the
-/// energy does not decompose into a sum over independent pairs, and the force on
-/// atom i depends on the environment of its neighbours, not just on the
-/// separations from them. That is the whole point of this class as an
-/// architecture probe — it needs a per-atom intermediate computed in a first pass
-/// before any force can be evaluated in a second.
+/// `F` is a **nonlinear** function of the local density `rho_i`, so the energy is not a sum over
+/// independent pairs: `rho_i` is computed in a first pass and the forces in a second.
 ///
 /// The parameterization is Sutton-Chen (*Philos. Mag. Lett.* **61**, 139 (1990)),
 /// an analytic long-range Finnis-Sinclair form:
 ///
 ///     phi(r) = eps * (a/r)^n         f(r) = (a/r)^m         F(rho) = -eps*c*sqrt(rho)
 ///
-/// Constructed by lookup, never by a factory function; an unsupported element or
-/// parameterization name throws (no fallback).
+/// An unsupported element or parameterization name throws.
 class EAMPotential
 {
   public:

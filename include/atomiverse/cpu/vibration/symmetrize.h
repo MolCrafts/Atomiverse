@@ -2,7 +2,7 @@
 /// @brief cpu::vib::Symmetrize — symmetric-subspace projection of the Hessian.
 ///
 /// Bound at `vib::Phase::diagonalize` with order `-1` (runs on the final
-/// finalize pass, ahead of any future diagonalizer). The row-wise
+/// finalize pass, ahead of `MassWeighting` and `HessianDiagonalizer`). The row-wise
 /// finite-difference Hessian is only approximately symmetric because
 /// each row carries independent gradient noise. The standard treatment is the
 /// orthogonal projection onto the symmetric subspace — the
@@ -38,8 +38,8 @@ class Symmetrize : public cpu::Component
     [[nodiscard]] std::string name() const override { return "vib_symmetrize"; }
     /* role default default role 0 */
 
-    /// @brief Default binding: `vib::Phase::diagonalize` @ -1 (before any
-    ///        future diagonalizer at that phase).
+    /// @brief Default binding: `vib::Phase::diagonalize` @ -1 (before the
+    ///        other components of that phase).
     /// @return Single binding placing this at the diagonalize phase.
     [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {

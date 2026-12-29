@@ -93,8 +93,8 @@ void NDDODiagonalizer::diagonalize_packed(const std::vector<double>& packed,
     }
     NDDOMatrixBuilder{}.packed_to_dense(packed, n_, matrix_);
     const auto n = static_cast<xt::blas_index_t>(n_);
-    // Exactly the former xt::linalg::eigh algorithm, layout, triangle and
-    // queried workspace sizes, without its per-iteration matrix/work copies.
+    // The algorithm, layout, triangle and queried workspace sizes of xt::linalg::eigh, without its
+    // copies of the matrix and the workspace in every iteration.
     const int info = cxxlapack::syevd<xt::blas_index_t>('V', 'L', n, matrix_.data(), n, eigenvalues_.data(),
                                                         work_.data(), static_cast<xt::blas_index_t>(work_.size()),
                                                         iwork_.data(), static_cast<xt::blas_index_t>(iwork_.size()));

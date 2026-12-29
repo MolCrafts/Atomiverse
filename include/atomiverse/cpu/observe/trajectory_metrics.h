@@ -3,31 +3,22 @@
 /// bridge analyses (molpy `compute::{Msd, Vacf, LinearFit, Rdf}`) and their
 /// streaming accumulators (`CorrelatorAccumulator`, `RdfAccumulator`).
 ///
-/// The engine *measures*; molpy *analyzes*. Each analysis takes its
-/// configuration as constructor arguments; `accumulator()` hands out the molpy
-/// streaming accumulator — `push` one frame at a time, `finish()` reads the
-/// result so far without consuming the state. That is the only calling
-/// convention (molpy' MSD / VACF / RDF are accumulator-only): a stored
-/// trajectory is pushed frame by frame. Memory is O(max_lag · n_dof)
-/// (MSD / VACF) or O(n_bins) (RDF) — never O(trajectory).
+/// Each analysis takes its configuration as constructor arguments; `accumulator()` returns the molpy
+/// streaming accumulator: `push` one frame at a time, `finish()` reads the result so far without
+/// consuming the state. Memory is O(max_lag · n_dof) (MSD / VACF) or O(n_bins) (RDF).
 ///
 /// MSD and VACF return a `TimeCorrelation` (one curve, item-averaged). The
 /// Einstein self-diffusion coefficient is not an analysis of its own: it is a
 /// `LinearFit` of the MSD curve composed by the caller, `D = slope / (2·dims)`
 /// (molpy `compute::Msd` docs).
 ///
-/// Every fallible call throws — molpy never answers an error with an empty
-/// curve, a NaN or `false`, and neither does this layer. Constructors throw
-/// `std::invalid_argument` for a configuration molpy refuses; `push` and
+/// Every fallible call throws. Constructors throw
 /// `finish` throw `std::runtime_error` carrying the molpy message (a ragged
 /// buffer, a singular cell, a wrapped trajectory, fewer frames than
 /// `max_lag + 1`, …). A rejected `push` leaves the accumulator unchanged.
 ///
-/// **No analysis math lives in C++** — see molpy crates/molrs/src/compute/.
-///
-/// CUDA-safe: this header exposes only std types (no `rust/cxx.h`); the molpy
-/// objects live behind PIMPLs constructed inside the `.cpp`, so observer
-/// headers that include it stay includable from `.cu`/`.cuh`.
+/// The analysis itself is in molpy. This header exposes only std types (no `rust/cxx.h`), so it can
+/// be included from `.cu`/`.cuh`.
 #pragma once
 
 #include <array>

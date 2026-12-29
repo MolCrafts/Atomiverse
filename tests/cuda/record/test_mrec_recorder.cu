@@ -1,23 +1,19 @@
 /// @file tests/cuda/record/test_mrec_recorder.cu
 /// @brief Unit tests for `cuda::MrecRecorder` — the CUDA `*.mrec` sink.
 ///
-/// One concern per test: constructor guards; captured frame size; frame count with step / time
-/// axis / cell / images on a free-flight trajectory; CPU↔CUDA column parity
-/// of the same two-step LJ run; a held writer never stalls the step loop
-/// while the buffer has room; a run on a closed recorder is refused; the
-/// LAMMPS step convention (frame `s` is the state after `s` steps, checked
-/// against an independent run of exactly `s` steps; steps 0, k, …, n;
-/// time = s·dt; a continued run writes its boundary step once); and the
-/// lossless backpressure of the driver's shared capture buffer — a
-/// deliberately slow writer behind a two-frame and a one-frame budget blocks
-/// the run yet every frame lands, each equal to an independent run; a failing
-/// writer stops the run promptly with an I/O error and a failed status; a
-/// normal run drains completely without blocking; a budget below one frame is
-/// refused when the run starts. The
-/// recorder is driven through a minimal `cuda::md::MD` because its kernels
-/// read the backend's device step and compute stream — there is no smaller
-/// way to drive it. Nothing here is a physics claim. Second-scale, tmp
-/// stores.
+/// Covers the constructor guards; captured frame size; frame count with step /
+/// time axis / cell / images on a free-flight trajectory; CPU↔CUDA column parity
+/// of the same two-step LJ run; a held writer that never stalls the step loop
+/// while the buffer has room; a run on a closed recorder (refused); the LAMMPS
+/// step convention (frame `s` is the state after `s` steps, checked against an
+/// independent run of exactly `s` steps; steps 0, k, …, n; time = s·dt; a
+/// continued run writes its boundary step once); the lossless backpressure of
+/// the driver's shared capture buffer (a slow writer behind a two-frame and a
+/// one-frame budget blocks the run, yet every frame lands); a failing writer
+/// (stops the run with an I/O error and a failed status); a normal run that
+/// drains without blocking; and a budget below one frame (refused at run start).
+/// The recorder is driven through a minimal `cuda::md::MD` because its kernels
+/// read the backend's device step and compute stream. Tmp stores only.
 
 #include <gtest/gtest.h>
 

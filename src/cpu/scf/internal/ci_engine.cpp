@@ -502,7 +502,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
                                 const int s1 = jw_single_sign(Aa, p, q);
                                 const std::uint64_t mid =
                                     (Aa ^ (static_cast<std::uint64_t>(1) << p)) | (static_cast<std::uint64_t>(1) << q);
-                                // r may have moved if r==q impossible (virt).
+                                // Skip if s is already occupied or r is not.
                                 if (mid & (static_cast<std::uint64_t>(1) << s))
                                     continue;
                                 if (!(mid & (static_cast<std::uint64_t>(1) << r)))

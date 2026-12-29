@@ -1,7 +1,7 @@
 /// @file cuda/gpw/internal/poisson_fft.cuh
 /// @brief Γ-point periodic FFT Poisson on the GPW uniform grid — device path.
 ///
-/// Thin CUDA foothold mirroring `cpu::gpw::solve_poisson`: r2c → V(G)=4πρ(G)/|G|²
+/// Mirrors `cpu::gpw::solve_poisson`: r2c → V(G)=4πρ(G)/|G|²
 /// (G=0 zeroed) → c2r / N, plus Hartree energy 0.5 w Σ ρ V. Layout matches the
 /// CPU r2c plan of (n0,n1,n2) (last axis contiguous / Hermitian-halved). All
 /// scientific work stays on device; host only owns the plan object and optional

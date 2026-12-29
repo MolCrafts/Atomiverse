@@ -148,11 +148,8 @@ class CellList
     int cell_of(int row) const { return atom_cell_[row]; }
 
     /// @brief Verlet skin width [Angstrom] currently held by this strategy.
-    /// Used by infrastructure auto-injection (e.g. MD::install_defaults
-    /// extending the halo cutoff by skin so atoms in the skin band stay
-    /// ghosts across full-rebuild boundaries — without this, ghosts
-    /// flicker in/out of the cutoff as atoms drift, injecting per-rebuild
-    /// energy jumps into the NPT extended Hamiltonian).
+    /// MD extends the halo cutoff by it, so that atoms in the skin band stay ghosts between
+    /// rebuilds.
     double skin() const { return skin_; }
 
     /// @brief Resident heap bytes owned by the cell index (per-atom bin
@@ -237,13 +234,9 @@ class CellList
     /// @brief Prefix offsets of the thread arenas in the final public CSR.
     mutable std::vector<int> thread_offsets_;
 
-    /// @brief Per-rebuild bin-scatter cursor: a `std::vector<int>` of
-    /// length `total_cells_` reused across `bin_atoms` calls. Sized
-    /// monotonically in `bin_atoms` itself; the contents are
-    /// overwritten from `cell_offset_` at the start of each call so
-    /// the per-cell scatter offsets stay in lockstep with the prefix
-    /// sum. Replaces the per-call `auto write_ptr = cell_offset_;` array copy
-    /// that previously leaked one heap allocation per neighbor-list rebuild
+    /// @brief Scatter cursor of `bin_atoms`, length `total_cells_`. A member, so that a rebuild
+    ///   does not
+    /// allocate; the contents are overwritten from `cell_offset_` at the start of each call.
     /// into the MD hot loop.
     std::vector<int> bin_write_ptr_;
 

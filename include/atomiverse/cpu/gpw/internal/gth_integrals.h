@@ -1,6 +1,6 @@
 /// @file cpu/gpw/internal/gth_integrals.h
 /// @brief Analytic GTH pseudopotential matrix elements over primitive Cartesian
-///        Gaussians (GPW spec D3).
+///        Gaussians.
 ///
 /// The GPW Kohn-Sham matrix keeps the analytic ("hard") pseudopotential terms in
 /// the Gaussian basis. This header provides those matrix elements between
@@ -22,8 +22,7 @@
 ///
 /// All integrals are evaluated by the separable Gaussian-product / polynomial-
 /// moment method (Gaussian product theorem + 1D moment integrals), exact for any
-/// angular momentum. The implementation is validated by closed forms and the
-/// Gaussian-product symmetry in the unit test.
+/// angular momentum.
 ///
 /// References:
 ///   - Goedecker, Teter, Hutter, Phys. Rev. B 54, 1703 (1996) — GTH form & norms.

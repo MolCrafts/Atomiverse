@@ -21,23 +21,17 @@ namespace ATV::cpu::path
 /// @brief Hamiltonian REMD: outer exchange loop + per-replica MD programs.
 ///
 /// Exchange uses the fixed-T Hamiltonian criterion with dual energy
-/// evaluation U_i(x_j), U_j(x_i) on adjacent λ pairs. Sibling of `Remd`
-/// (temperature ladder); does not replace it.
+/// evaluation U_i(x_j), U_j(x_i) on adjacent λ pairs. `Remd` is the temperature ladder.
 ///
-/// ## Every replica is thermostatted, and that is not optional
+/// ## Thermostat
 ///
 /// The exchange test
 /// `P = min(1, exp[−β((U_i(x_j) + U_j(x_i)) − (U_i(x_i) + U_j(x_j)))])`
-/// is the Metropolis rule for swapping configurations between two systems that
-/// are each sampling the **canonical** ensemble at the same β with different
-/// Hamiltonians. Replicas integrated at constant energy sample nothing of the
-/// sort: each holds whatever energy its initial velocity draw gave it, β is a
-/// constant rather than a property of a distribution, and the acceptance ratio
-/// measures nothing. This is the same defect `Remd` carried — see its class
-/// comment — and it is worth stating twice because the two ladders fail
-/// identically and silently, with a plausible-looking acceptance ratio.
+/// is the Metropolis rule for swapping configurations between two systems that each sample the
+/// **canonical** ensemble at the same β with different Hamiltonians. It is meaningless for replicas at
+/// constant energy.
 ///
-/// So `HRemd` attaches a CSVR thermostat (Bussi–Donadio–Parrinello, *J. Chem.
+/// `HRemd` therefore attaches a CSVR thermostat (Bussi–Donadio–Parrinello, *J. Chem.
 /// Phys.* **126**, 014101 (2007)) at `temperature` to every replica;
 /// `set_thermostat_tau` sets its coupling time.
 class HRemd

@@ -23,9 +23,8 @@ namespace ATV::cuda
 
 // ─── Built-in handlers ──────────────────────────────────────────────────────
 //
-// Each of these used to BE a driver category. They are now ~10 lines apiece, and they
-// compose: a Minimize run that must also give up on a blown-up geometry is
-// `ForceConverged{} + StopOnNaN{}`, which needed a new class before.
+// Criteria compose: a Minimize run that must also stop on a blown-up geometry uses
+// `ForceConverged{} + StopOnNaN{}`.
 
 namespace driver::internal
 {

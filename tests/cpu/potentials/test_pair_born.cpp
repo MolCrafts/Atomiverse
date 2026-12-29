@@ -174,7 +174,7 @@ TEST(PairBorn, LaunchMatchesAnalyticShiftedEnergyAndForce)
         double A, rho, sigma, C, D, rc, r;
     };
     const Case cases[] = {
-        // Offline LAMMPS born dimer foothold coeffs (born-repulsion-foothold).
+        // LAMMPS born dimer coefficients.
         {1000.0, 3.0, 1.0, 50.0, 20.0, 8.0, 2.5},
         {20.3548, 0.317, 2.755, 48.1771, 48.1771, 10.0, 2.8},
     };

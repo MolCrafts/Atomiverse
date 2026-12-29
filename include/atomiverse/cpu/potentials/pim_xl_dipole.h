@@ -1,23 +1,13 @@
 /// @file cpu/potentials/pim_xl_dipole.h
 /// @brief Extended-Lagrangian PIM induced-dipole dynamics (iEL/SCF) — CPU.
 ///
-/// Cold-starting the induced-dipole self-consistent cycle (SCC) from μ = 0
-/// every molecular-dynamics step wastes iterations and — when the SCC is
-/// truncated — pumps energy into the trajectory, because the converged dipole
-/// always lags the nuclei. The extended-Lagrangian cure gives the SCC guess
-/// its own time-reversible dynamics: an auxiliary dipole set is propagated by
-/// the dissipative Niklasson recursion (the classical-polarization analogue of
-/// XL-BOMD) and handed to the SCC as the starting point each step.
-///
-/// This is the iEL/SCF scheme of Albaugh, Demerdash & Head-Gordon,
-/// J. Chem. Phys. **143**, 174104 (2015), built by composing two shipped
-/// pieces: `cpu::PimInducedDipole` (Thole-damped bulk PIM SCC + Hellmann–
-/// Feynman forces) and `cpu::electronic::XlBomd` (Niklasson Table-I
-/// dissipative recursion, JCP **130**, 214109 (2009)) acting element-wise on
-/// the nlocal×3 dipole array. The mass-zero constrained dynamics alternative
-/// (MaZe; Coretti, Bonella & Ciccotti, JCP **149**, 191102 (2018)), a
-/// SHAKE-like constrained propagation, is deferred exactly as `ConstPotMaZe`
-/// defers it for electrode charges. Units: e, Å, eV, eV/Å.
+/// Starting the induced-dipole self-consistent cycle (SCC) from μ = 0 at every MD step wastes
+/// iterations, and a truncated SCC pumps energy into the trajectory. Here an auxiliary dipole set is
+/// propagated by the dissipative Niklasson recursion and handed to the SCC as the starting point of
+/// each step: the iEL/SCF scheme of Albaugh, Demerdash & Head-Gordon, J. Chem. Phys. **143**, 174104
+/// (2015). It combines `cpu::PimInducedDipole` (Thole-damped bulk PIM SCC and Hellmann–Feynman forces)
+/// with `cpu::electronic::XlBomd` (Table I of JCP **130**, 214109 (2009)) acting element-wise on the
+/// nlocal×3 dipole array. Units: e, Å, eV, eV/Å.
 #pragma once
 
 #include <string>

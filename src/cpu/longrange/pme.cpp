@@ -208,8 +208,7 @@ void KSpacePME::compute(const LaunchContext& ctx)
 #endif
 
     // ── FFT + influence + iFFT (rank 0 only under multi-rank) ──────────
-    // Replicated-grid MPI: every rank held a full mesh and ran redundant
-    // FFTs. Now only rank 0 transforms; the force-side grid is broadcast.
+    // Replicated-grid MPI: only rank 0 transforms; the force-side grid is broadcast.
     double e_recip = 0;
     double stress[6] = {0, 0, 0, 0, 0, 0};
     if (first_rank)

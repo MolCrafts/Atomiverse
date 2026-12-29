@@ -364,8 +364,8 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
 // temperature, `cuda/component/curvature_protocol.cuh`): per pair, with
 // e = (r_i − r_j)/r and u = u_i − u_j, h = (U′/r) u + (U″ − U′/r)(e·u) e is
 // added to (Hu)_i and subtracted from (Hu)_j, ∇²U to both Laplacians and
-// 2 (∇²U)′ e to the Laplacian gradient of i (minus that of j), exactly
-// `cpu::md::add_pair_curvature`. Pair math runs in force_t; each lane sums
+// 2 (∇²U)′ e to the Laplacian gradient of i (minus that of j), as in
+// `cpu/potentials/pair_curvature.h`. Pair math runs in force_t; each lane sums
 // its I and J rows in FP64 and issues one atomic per row and field.
 template <class Term, bool Ortho>
 __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curvature(

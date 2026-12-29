@@ -63,11 +63,9 @@ class Block
 
     /// @brief Copy row `src` of `source` into row `dst` of this Block.
     ///
-    /// The cross-Block sibling of `copy_row`, carrying the same
-    /// `kColMigrate` set: whatever an atom IS travels with the row. Used to
-    /// move a whole atom between two structurally identical Blocks — a
-    /// Monte Carlo trial patch and the main Frame — without a serializer
-    /// round trip through bytes.
+    /// The cross-Block form of `copy_row`, with the same `kColMigrate` columns. Moves a whole atom
+    /// between two structurally identical Blocks, for example a Monte Carlo trial patch and the main
+    /// Frame.
     ///
     /// Every `kColMigrate` column of THIS Block must exist in `source` at
     /// the same dtype and stride — a missing column or a divergent width
@@ -124,15 +122,9 @@ class Block
 
     /// @brief Resolve one declared field.
     ///
-    /// The flag overloads above answer "which columns claim to belong on
-    /// wire X" — a property of the Frame, which is what migration carries.
-    /// This answers "give me the column this component asked for", and the
-    /// caller decides which declarations belong on the pass it is building.
-    /// The two selectors are for two different questions and neither is a
-    /// generalisation of the other.
-    ///
-    /// `check_ghosts` has already run at build(), so a declared field being
-    /// absent here is an engine bug, not user error, and throws as such.
+    /// The flag overloads above select the columns that belong on wire X; this one resolves the
+    /// column a component declared. `check_ghosts` has run at build(), so a missing field here is an
+    /// engine error.
     /// @param field The declaration to resolve.
     /// @return ColumnRef for that column.
     /// @throws column_error if the field is not in this Block.

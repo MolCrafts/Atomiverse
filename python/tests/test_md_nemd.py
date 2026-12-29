@@ -1,4 +1,4 @@
-"""Thermostatted NEMD of molten salts from Python (spec nemd-thermostats).
+"""Thermostatted NEMD of molten salts from Python.
 
 J. Petravic and J. Delhommelle, J. Chem. Phys. 118, 7477 (2003): a
 Tosi–Fumi NaCl melt under a uniform electric field, integrated by a

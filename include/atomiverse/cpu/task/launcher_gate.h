@@ -1,6 +1,5 @@
 /// @file cpu/task/launcher_gate.h
-/// @brief LauncherGate -- "am I hosted by the MPI launcher?" probe
-///        (mpi-launcher-embedded-python-04).
+/// @brief LauncherGate -- "am I hosted by the MPI launcher?"
 ///
 /// The launcher executable and the `_atomiverse` extension module each link
 /// their own copy of the static atomiverse library, so a C++ global set on
@@ -8,16 +7,15 @@
 /// wide state that crosses that boundary is the environment and the shared
 /// libmpi: the launcher's `PythonHost` therefore publishes the marker
 /// `ATV_LAUNCHER=<its own PID>` before `Py_Initialize`, and the bindings'
-/// dispatch seam probes it here.
+/// gate reads it here.
 ///
 /// `active()` ⇔ marker present ∧ marker PID == getpid() ∧ MPI initialized
 /// ∧ world size > 1.
 ///
-/// **Never throws; inconsistency degrades to inactive.** A child process
-/// spawned from the user script inherits the marker but has a new PID —
-/// that shape is SILENTLY inactive (a multiprocessing pool must not print
-/// one warning per worker). Marker matching our own PID while MPI is not
-/// initialized is a genuinely inconsistent host; still inactive, but with a
+/// Never throws; an inconsistent state counts as inactive. A child process spawned from the user
+/// script inherits the marker but has a new PID, and is silently inactive. If the marker matches
+/// our own
+/// PID while MPI is not initialized, it warns once on stderr.
 /// one-time stderr warning for diagnosability.
 #pragma once
 

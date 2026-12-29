@@ -208,10 +208,9 @@ std::array<int, 3> Halo::derive_uniform_rounds(const md::mpi::DomainDecompositio
                                                double shell_width)
 {
     std::array<int, 3> rounds{0, 0, 0};
-    // Coords override instead of copying the decomposition per scan point:
-    // a DomainDecomposition carries the tag→local hash and the ghost-tag
-    // log, so the old `scan = dd` deep-copied thousands of entries per
-    // coordinate — measurable at every borders pass on bonded systems.
+    // Coords override instead of copying the decomposition per scan point: a DomainDecomposition
+    // carries the
+    // tag→local hash and the ghost-tag log, thousands of entries on a bonded system.
     const HopNeed local = derive_hops(dd, box, shell_width);
     int coords[3] = {dd.coords[0], dd.coords[1], dd.coords[2]};
     for (int d = 0; d < 3; ++d)
@@ -239,8 +238,7 @@ void Halo::setup(const md::mpi::DomainDecomposition& dd, const Box& box, double 
 {
     check_shell_width(halo_cutoff);
 
-    // Derive every hop count first: a refusal must leave the previous table
-    // intact rather than half-rewritten.
+    // Derive every hop count first, so that a refusal leaves the previous table intact.
     const HopNeed hops = derive_hops(dd, box, halo_cutoff);
 
     int rounds[3];
@@ -371,26 +369,19 @@ void Halo::expand(const md::mpi::DomainDecomposition& dd, const Box& box, double
                 {
                     // Forwarding round: the band is bounded by the mid-plane.
                     //
-                    // Depth bound: the low-going swap hands rows to the
-                    // neighbour whose own high edge is this rank's
-                    // `sublo`, so that neighbour's shell reaches exactly
-                    // `sublo + halo_cutoff`; anything past it is outside
-                    // every shell the chain will ever serve, because the
-                    // next hop clips at a strictly lower bound again. An
-                    // open band ships the whole forwarded slab instead of
-                    // the part that is still in reach, and the surplus
-                    // compounds once per hop: at the bench geometry
-                    // (7.875 A subdomain, 11 A shell) it inflates the
-                    // per-axis ghost span 29.9 -> 39.4 A, i.e. 1.76x the
-                    // ghost rows over three axes — paid again in halo
-                    // bytes, neighbour build and reverse comm.
+                    // Depth bound: the low-going swap sends rows to the neighbour whose high edge
+                    // is this rank's
+                    // `sublo`, so that neighbour's shell reaches `sublo + halo_cutoff`. No later
+                    // hop needs anything
+                    // beyond it. An open band would send the whole forwarded slab, and the surplus
+                    // grows with every
+                    // hop.
                     //
-                    // Mid-plane bound. One window holds the previous round's
-                    // receipts from BOTH faces, and the mid-plane is what sorts
-                    // them — a ghost that arrived across one face sits past the
-                    // opposite edge of this subdomain, so it fails its own
-                    // face's band and passes the other's. That is what keeps a
-                    // row from bouncing straight back to where it came from.
+                    // Mid-plane bound: the window holds the previous round's receipts from both
+                    // faces. A ghost that
+                    // arrived across one face lies past the opposite edge of this subdomain, so it
+                    // fails its own
+                    // face's band and passes the other's, and no row goes back to where it came from.
                     const double mid = 0.5 * (dd.sublo[d] + dd.subhi[d]);
                     if (hi)
                     {

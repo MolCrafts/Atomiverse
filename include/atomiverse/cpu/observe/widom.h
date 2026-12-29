@@ -9,7 +9,7 @@
 /// where the average is over (host configurations × uniform insertion sites)
 /// and ΔU is the interaction of the test particle with the host only.
 ///
-/// v1: single species, cut-and-shifted LJ or hard-sphere ΔU, single-rank.
+/// Single species, cut-and-shifted LJ or hard-sphere ΔU, single-rank.
 /// Snapshot / conditional estimator — average Boltzmann factors, never
 /// average per-insertion μ values (Jensen bias).
 ///

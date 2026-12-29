@@ -45,32 +45,16 @@ void PairDpd::compute(const LaunchContext& ctx)
     // Pair virial, Voigt xx yy zz xy xz yz — Σ Δr ⊗ F^C, positive under
     // repulsion (PairTermX::fvirial below).
     //
-    // CONSERVATIVE FORCE ONLY, deliberately. F^D and F^R are thermostat
-    // forces, not derivatives of the energy this style reports:
-    //   * the DPD thermostat is built so the invariant measure is the Gibbs
-    //     measure of the conservative potential alone (Español & Warren 1995),
-    //     so the thermodynamic pressure a barostat must integrate is
-    //     ρkT + (1/3V)⟨Σ r·F^C⟩ — both other terms average to zero at
-    //     equilibrium (⟨r̂·v_ij⟩ = 0 by symmetry, ⟨θ⟩ = 0 by construction);
-    //   * F^R ∝ 1/√dt, so its instantaneous r·F diverges as the timestep
-    //     shrinks. Tallying it would feed unbounded, timestep-dependent noise
-    //     into every pressure the engine reports.
-    // Tallying the full pair force instead gives the instantaneous mechanical
-    // (Irving–Kirkwood) stress, which agrees with this one on average and not
-    // term by term. The choice here is the one that satisfies tr(σ) = −3V dE/dV
-    // for the energy this style writes, pinned by
-    // tests/cpu/potentials/test_pair_dpd.cpp
-    // (`PairDpd.LaunchVirialExcludesDissipativeAndRandomForces`).
-    // The stream index of THIS launch. `LaunchContext::step` is the only step
-    // a Component sees once a Driver owns the loop, and nothing in the engine
-    // calls `set_step` — so keying the stream on a stored member alone froze
-    // every random force of a driven run at one draw. F^R is what injects the
-    // energy F^D removes, so a frozen stream is a constant kick and the run
-    // heats or cools monotonically instead of sampling `temperature_`.
-    // `stream_origin_` only SHIFTS this, so a chunked run can continue the
-    // stream its predecessor ended on (`set_step`).
-    // Setup uses the preceding draw: at zero this is the reserved -1
-    // stream, and live re-preparation repeats the last completed step.
+    // Conservative force only: F^D and F^R are thermostat forces, not derivatives of the energy that
+    // this style reports. The invariant measure of the DPD thermostat is the Gibbs measure of the
+    // conservative potential (Español & Warren 1995), so the thermodynamic pressure is
+    // ρkT + (1/3V)⟨Σ r·F^C⟩: both other terms average to zero at equilibrium. The instantaneous r·F^R
+    // also diverges as 1/√dt. With this choice tr(σ) = −3V dE/dV for the energy written here.
+    //
+    // The stream index of this launch follows `LaunchContext::step`, so every step has its own random
+    // forces. `stream_origin_` shifts it, so that a chunked run continues the stream of its
+    // predecessor (`set_step`). Setup uses the preceding draw: at zero this is the reserved -1
+    // stream, and a repeated setup repeats the last completed step.
     const std::uint64_t stream_step = static_cast<std::uint64_t>(stream_origin_) +
                                       static_cast<std::uint64_t>(ctx.step) -
                                       (ctx.runtime.exec.initializing_forces ? 1 : 0);

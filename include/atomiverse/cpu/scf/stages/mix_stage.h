@@ -76,10 +76,8 @@ class MixStage : public cpu::Component
     /// @param energy           Running SCF total energy [Hartree] [read] —
     ///                         the EDIIS E_i channel. NOTE: the loop computes
     ///                         the energy in the density stage, so at mix time
-    ///                         this value belongs to the PREVIOUS iterate's
-    ///                         density (one-iteration lag). Acceptable in
-    ///                         EDIIS's far-from-convergence domain; recorded
-    ///                         in the spec's audit note.
+    ///                         density (one-iteration lag), which is acceptable
+    ///                         far from convergence, where EDIIS is used.
     /// @param F_alpha          Alpha Fock matrix [Hartree], in/out [write].
     /// @param F_beta           Beta Fock matrix [Hartree], in/out [write].
     /// @param err_alpha        Alpha DIIS error matrix, output [write].

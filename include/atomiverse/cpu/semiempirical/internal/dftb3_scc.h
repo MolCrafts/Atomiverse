@@ -22,8 +22,8 @@ namespace ATV::cpu::semiempirical::internal
 /// values \f$\gamma_{AA} = U_A\f$, \f$\Gamma_{AA} = U^{\mathrm{d}}_A\f$.
 ///
 /// **\f$\Gamma_{AB}\neq\Gamma_{BA}\f$**, so \f$\partial E^{(3)}/\partial\Delta
-/// q_C\f$ has two distinct contractions and dropping either one silently
-/// breaks the Euler identity \f$\sum_A\Delta q_A V^{(3)}_A = 3E^{(3)}\f$:
+/// q_C\f$ has two distinct contractions, and both are needed for
+/// the Euler identity \f$\sum_A\Delta q_A V^{(3)}_A = 3E^{(3)}\f$:
 ///
 /// \f[ V^{(3)}_C = \tfrac{2}{3}\,\Delta q_C\sum_B \Gamma_{CB}\,\Delta q_B
 ///                + \tfrac{1}{3}\sum_B \Delta q_B^2\,\Gamma_{BC} \f]

@@ -4,13 +4,8 @@
 /// @brief Fractional coordinate transforms + 3x3 inverse helpers for
 ///        neighbor-list internals.
 ///
-/// Cell convention: row-major 3x3 matrix, r_cart = cell * r_frac.
-/// Rows of cell are lattice vectors a, b, c.
-///
-/// **Minimum image:** call `box.min_image(dx, dy, dz)` on
-/// `ATV::cuda::Box` directly. The old raw-pointer / Box-forwarding
-/// `minimum_image` shims were retired in
-/// `cuda-md-review-cleanup-04-box-by-value-pbc` once all pair / fill /
+/// Cell convention: row-major storage, r_cart = cell * r_frac; the columns of cell are the lattice
+/// vectors a, b, c. For the minimum image call `ATV::cuda::Box::min_image`.
 /// export kernels migrated to the by-value-Box signature.
 
 #include <cmath>

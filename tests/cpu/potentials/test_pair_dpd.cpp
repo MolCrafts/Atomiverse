@@ -32,10 +32,8 @@ namespace pot_test = atv_test::potentials;
 TEST(PairDpd, LaunchMatchesGrootWarrenConservativeEnergyAndForce)
 {
     // rc deliberately != 1: the Groot-Warren conservative energy is
-    // U = ½ a r_c (1 − r/r_c)², and the shipped kernel dropped the r_c factor
-    // for a long time without any gate noticing, because every DPD test and
-    // regression in the tree used r_c = 1 Å, where the bug is invisible.
-    // a is a force amplitude [eV/Å], so U must carry one power of length.
+    // U = ½ a r_c (1 − r/r_c)², and a missing r_c factor is invisible at
+    // r_c = 1 Å. a is a force amplitude [eV/Å], so U must carry one power of length.
     const double a = 25.0;
     const double gamma = 0.0;
     const double T = 1.0;

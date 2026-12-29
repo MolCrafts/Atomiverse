@@ -32,7 +32,7 @@ enum class XcSpin
     Restricted,
     Collinear
 };
-/// @brief Requested derivative order; second derivatives are not yet provided.
+/// @brief Requested derivative order; second derivatives are not available.
 enum class XcOrder
 {
     Energy,

@@ -507,8 +507,7 @@ void write(Writer& w, const PairBuckParams& p)
 // The widest parallel-vector payload on the wire: two integer runs (the type
 // keys) followed by five double runs (the row coefficients), then the one
 // shared cutoff. Each run carries its own length, so a table of N rows is
-// seven counts and 7N values — redundant, and deliberately so: the reader
-// checks each run independently instead of trusting one leading N.
+// seven counts and 7N values: the reader checks each run on its own.
 void write(Writer& w, const PairBornParams& p)
 {
     w.vec_i32(p.type_i);

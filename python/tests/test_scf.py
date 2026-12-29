@@ -655,7 +655,7 @@ class TestRKS:
         assert rks_b3lyp_h2o.energy() == pytest.approx(_E_RKS_B3LYP_H2O_DEF2SVP_HA, abs=_TOL_RKS_B3LYP_HA)
 
 
-# ── UKS: open-shell DFT smoke (ac-001's fourth method) ──────────────
+# ── UKS: open-shell DFT smoke ──────────────
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")

@@ -488,8 +488,7 @@ TEST(DeviceDensity, ReduceIsBitwiseReproducible)
     DeviceDensity den(prob.grid(), ws.density().total, kMixBeta, kDepth, XCType::LSDA);
     const auto vol = static_cast<double>(prob.ions.vol_bohr);
 
-    // Re-run the WHOLE XC pass each time so the E_xc reduction is exercised
-    // too — that is the one that used to be an atomicAdd.
+    // Re-run the WHOLE XC pass each time so the E_xc reduction is exercised too.
     den.hartree();
     den.exchange_correlation();
     const auto a = den.reduce(vol);
