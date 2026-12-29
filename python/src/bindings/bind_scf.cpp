@@ -34,6 +34,7 @@
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -839,7 +840,7 @@ void bind_scf(nb::module_& m)
         .def_prop_ro("device", [](const ATV::cpu::scf::D3Zero&) { return "cpu"; });
 
     nb::class_<ATV::cpu::RESPCharges>(m, "RESPCharges",
-                                      "Single-stage RESP on one molecule. qwt is the Amber restraint "
+                                      "One- or two-stage RESP on one molecule. qwt is the first restraint "
                                       "weight in atomic units. ihfree exempts hydrogen.")
         .def(nb::init<double, bool>(), nb::arg("qwt") = 0.0005, nb::arg("ihfree") = true)
         .def(
@@ -855,7 +856,36 @@ void bind_scf(nb::module_& m)
             "Fit one charge per atom with total q_tot in Frame units. "
             "Supply one potential per probe in Frame units (Hartree/e and "
             "angstrom for unannotated frames). Returns charges in Frame "
-            "order.");
+            "order.")
+        .def(
+            "fit_two_stage",
+            [](const ATV::cpu::RESPCharges& fit, const std::vector<double>& values,
+               const std::vector<std::array<double, 3>>& grid, const nb::object& frame, double q_tot,
+               double second_qwt) {
+                using Fit = ATV::cpu::RESPCharges;
+                auto ref = borrow_molpy_frame(frame);
+                constexpr std::array<std::string_view, 1> blocks{"resp"};
+                auto work = ATV::cpu::from_molpy(*ref, blocks);
+                if (!molrs::frame_has_block(*ref, "resp") || molrs::frame_block_columns(*ref, "resp").size() != 4 ||
+                    molrs::frame_block_n_rows(*ref, "resp") != work.nlocal())
+                    throw std::invalid_argument("Supply four resp columns in atom order");
+                auto& block = work.blocks.try_emplace("resp", work.nlocal()).first->second;
+                for (const auto key : {Fit::group_1, Fit::frozen_1, Fit::group_2, Fit::frozen_2})
+                {
+                    auto data = molrs::frame_column_i32(*ref, "resp", key.key);
+                    if (data.size() != static_cast<std::size_t>(work.nlocal()))
+                        throw std::invalid_argument("Supply scalar int32 resp columns");
+                    block.insert(key.key, {.dtype = key.dtype});
+                    std::copy(data.begin(), data.end(), work.span(key).data());
+                }
+                nb::gil_scoped_release release;
+                return fit.fit_two_stage(values, grid, work, q_tot, second_qwt);
+            },
+            nb::arg("values"), nb::arg("grid"), nb::arg("frame"), nb::arg("q_tot"), nb::arg("second_qwt") = .001,
+            "Return both unrounded fits in Frame order and units. Supply int32 resp.group_1, frozen_1, "
+            "group_2 and frozen_2 in atom order. Positive labels tie sites, zero is independent. "
+            "Freeze flags select atoms.charge then the first fit rounded to six decimals in e. "
+            "Unannotated samples use Hartree/e and angstrom. second_qwt is in atomic units.");
 
     m.def(
         "hirshfeld_charge",
