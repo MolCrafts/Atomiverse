@@ -15,7 +15,8 @@ parts, each replaceable on its own::
                       ``LinearHexahedron``, ``QuadraticHexahedron``
 ``set_weak_form``     ``AxialBar``, ``Elasticity``, ``ThinShell``,
                       ``EulerBernoulliBeam``, ``Conduction``
-``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``
+``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``,
+                      ``SparseCholesky``
 ====================  ========================================================
 
 For free vibrations, set the element and elastic weak form on
@@ -93,6 +94,7 @@ Conduction = _cpp.Conduction
 #: Linear solvers — ``cpu::fem::LinearSolver``.
 ConjugateGradient = _cpp.ConjugateGradient
 BandCholesky = _cpp.BandCholesky
+SparseCholesky = _cpp.SparseCholesky
 
 __all__ = [
     "AxialBar",
@@ -109,6 +111,7 @@ __all__ = [
     "LinearTriangle",
     "QuadraticHexahedron",
     "QuadraticTetrahedron",
+    "SparseCholesky",
     "StaticProblem",
     "ThinShell",
     "VolumetricStrain",

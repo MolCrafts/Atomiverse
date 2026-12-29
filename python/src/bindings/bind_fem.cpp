@@ -137,6 +137,12 @@ void bind_fem(nb::module_& m)
         "so number the nodes along the longest side.")
         .def(nb::init<>());
 
+    nb::class_<fem::SparseCholesky, fem::LinearSolver>(
+        m, "SparseCholesky",
+        "Sparse direct LDLᵀ with automatic reordering. Requires a positive-definite reduced stiffness. "
+        "Rejects numerically singular pivots even for zero load.")
+        .def(nb::init<>());
+
     nb::class_<fem::ElasticModes>(
         m, "ElasticModes",
         "Free vibrations with lumped masses. Use density in kg/m for AxialBar or kg/m³ for Elasticity.")

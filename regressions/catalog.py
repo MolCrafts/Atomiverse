@@ -780,7 +780,7 @@ def _euler_bernoulli_beam(frame, want):
     frame["atoms"].insert("fz", np.zeros(3))
 
 
-def _enhanced_hex8(frame, want):
+def _enhanced_hex8(frame, want, solver=None):
     """A clamped brick under an end couple controlled by three y coordinates."""
     weights = np.array([1.0, -2.0, 1.0])
     q = float(weights @ frame["atoms"]["y"])
@@ -805,7 +805,7 @@ def _enhanced_hex8(frame, want):
     problem = fem.StaticProblem()
     problem.set_element(element)
     problem.set_weak_form(fem.Elasticity(young, 0))
-    problem.set_linear_solver(fem.BandCholesky())
+    problem.set_linear_solver(fem.BandCholesky() if solver is None else solver)
     problem.run(frame)
     # For the nodal load q p, the end rotation p^T u is -dV/dq.
     rotation = float(p @ frame["nodes"]["ux"])
@@ -1226,6 +1226,7 @@ METHODS = [
     ), frozenset({FORCE}), ("ATV_BUILD_MD",)),
     Method("tet4-nodal", three_atoms, _tet4_nodal, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("enhanced-hex8", three_atoms, _enhanced_hex8, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
+    Method("sparse-cholesky", three_atoms, lambda frame, want: _enhanced_hex8(frame, want, atv.finite_element.SparseCholesky()), frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("euler-bernoulli-beam", three_atoms, _euler_bernoulli_beam, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("thin-shell", three_atoms, _thin_shell, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("electrode-xy-images", electrode_plates, _electrode_xy_images, frozenset({SYMMETRY}), ("ATV_BUILD_MD",)),

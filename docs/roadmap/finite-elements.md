@@ -35,7 +35,7 @@ CPU-only, and `StaticProblem` is serial. Legend: [Roadmap index](index.md).
 | ---------- | :-: | :--: | ----- |
 | Band Cholesky (LAPACK `dpbsv`) | ✓ | ○ | Memory grows with the bandwidth |
 | Jacobi-preconditioned conjugate gradient | ◐ | ○ | Unit tests only |
-| Sparse direct, multigrid | ○ | ○ | |
+| Sparse direct, multigrid | ◐ | ○ | Sparse direct LDLᵀ implemented. Multigrid remains open. [evidence](../../python/tests/test_sparse_cholesky.py) |
 
 ## Gaps
 

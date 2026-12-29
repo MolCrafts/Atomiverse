@@ -16,7 +16,7 @@ touching the other two.
 |---|---|---|
 | `set_element` | shape functions, quadrature points, faces | `LinearSegment`, `LinearTriangle`, `LinearTetrahedron`, `QuadraticTetrahedron`, `LinearHexahedron`, `QuadraticHexahedron` |
 | `set_weak_form` | unknowns at a node, material | `AxialBar`, `EulerBernoulliBeam`, `Elasticity`, `ThinShell`, `Conduction` |
-| `set_linear_solver` | solution of `K u = f` | `ConjugateGradient`, `BandCholesky` |
+| `set_linear_solver` | solution of `K u = f` | `ConjugateGradient`, `BandCholesky`, `SparseCholesky` |
 
 === "Python"
 
@@ -98,6 +98,55 @@ on the same meshes.
 `BandCholesky` needs memory in proportion to the bandwidth, so number the nodes
 along the longest side of the body. `ConjugateGradient` needs memory for the
 nonzero entries only.
+
+Use `SparseCholesky()` for a direct solve when connected nodes can be far
+apart in the Frame. For example, the middle of this two-segment bar is
+stored last. The end displacements give a linear field, and the unit
+point load adds another 0.5 m at the middle.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+nodes, elements = molpy.Block(), molpy.Block()
+nodes["x"] = np.array([0.0, 2.0, 1.0])
+nodes["y"] = np.zeros(3)
+nodes["z"] = np.zeros(3)
+nodes["ux"] = np.array([2.0, 3.0, 0.0])
+nodes["ux_held"] = np.array([1, 1, 0], dtype=np.int32)
+nodes["ux_load"] = np.array([0.0, 0.0, 1.0])
+elements["nodes"] = np.array([[0, 2], [2, 1]], dtype=np.uint64)
+frame["nodes"], frame["elements"] = nodes, elements
+
+fem = atv.finite_element
+problem = fem.StaticProblem(tol=1e-10)
+problem.set_element(fem.LinearSegment())
+problem.set_weak_form(fem.AxialBar(axial_stiffness=1.0))
+problem.set_linear_solver(fem.SparseCholesky())
+residual = problem.run(frame)
+np.testing.assert_allclose(frame["nodes"]["ux"], [2.0, 3.0, 3.0])
+```
+
+The solver reorders only the free equations. In each connected component
+it eliminates the two sides of a breadth-first level before that level
+(George, 1973, nested dissection). It factors $P K P^T = L D L^T$ with
+unit lower triangular $L$ and diagonal $D$ (Davis, 2005, Algorithm 849).
+Triangular solves and inverse permutation restore the original node order.
+For $n$ equations and $c_j$ entries below the diagonal in factor column
+$j$, storage and substitution cost $O(n + \sum_j c_j)$ and numerical
+factorization costs $O(n + \sum_j c_j^2)$. Elimination can create new
+entries (fill), so a heavily connected mesh can still need substantial memory.
+
+Constrain every component to remove rigid motion or an arbitrary temperature
+offset. The reduced matrix must be positive definite. For example, fixing
+one bar still leaves any disconnected, unsupported bar free to translate.
+`SparseCholesky` accounts for roundoff in earlier pivots when checking each
+diagonal update. A nonpositive pivot or one indistinguishable from roundoff
+raises `RuntimeError` even at zero load and leaves the Frame unchanged.
+The solver applies no regularization. `StaticProblem` checks the reduced
+residual before writing any solution.
 
 ## Nearly incompressible linear tetrahedra
 
