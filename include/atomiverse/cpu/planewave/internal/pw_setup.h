@@ -208,7 +208,8 @@ std::array<int, 3> compact_band_grid(const GVectorList& density, std::span<const
 /// @param compact Fresh scratch borrowing the same geometry.
 /// @param spheres Wavefunction bases for the current geometry.
 /// @return The smaller workspace, or full when no axis can shrink.
-PWWorkspace& prepare_band_workspace(PWWorkspace& full, PWWorkspace& compact, std::span<const GVectorList> spheres);
+PWWorkspace& prepare_band_workspace(PWWorkspace& full, PWWorkspace& compact, std::span<const GVectorList> spheres,
+                                    bool truncate = false);
 
 /// Assemble a separate wavefunction mesh for frozen-density calculations.
 PWKMesh make_pw_k_mesh(const PWIons& ions, const cpu::Box& box, double ecut_ry, const std::vector<Vec3>& kfrac);

@@ -24,7 +24,7 @@ ATV_PERF_CASE(s, {"pw.paw-cpu",
     {
         frame.span(kAtom_atomic_number)[i] = 2;
         frame.span(kAtom_mass)[i] = 4.002602;
-        frame.span(kAtom_x)[i] = (i / (n * n)) * spacing;
+        frame.span(kAtom_x)[i] = static_cast<double>(i / (n * n)) * spacing;
         frame.span(kAtom_y)[i] = (i / n % n) * spacing;
         frame.span(kAtom_z)[i] = (i % n) * spacing;
     }

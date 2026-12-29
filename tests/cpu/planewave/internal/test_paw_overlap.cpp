@@ -10,7 +10,8 @@ TEST(ProjectorPanel, OrthogonalizePreservesProjectedCoefficientsInPositiveMetric
     panel.blocks = blocks;
     panel.beta = {1., 0., 0., {0, 1}};
     panel.coupling.resize(2);
-    std::vector<ProjectorPanel::Scalar> vectors{1., 0., 1., 1.}, metric;
+    std::vector<ProjectorPanel::Scalar> vectors{1., 0., 1., 1.};
+    std::vector<ProjectorPanel::Scalar> metric;
     ASSERT_EQ(panel.orthogonalize(vectors, metric, 2, 0, 2), 2);
     EXPECT_NEAR(vectors[0].real(), .5, 1e-14);
     EXPECT_NEAR(vectors[3].real(), 1. / 3, 1e-14);
@@ -26,6 +27,7 @@ TEST(ProjectorPanel, OrthogonalizeRejectsNegativeMetric)
     panel.blocks = blocks;
     panel.beta = {1.};
     panel.coupling.resize(1);
-    std::vector<ProjectorPanel::Scalar> vectors{1.}, metric;
+    std::vector<ProjectorPanel::Scalar> vectors{1.};
+    std::vector<ProjectorPanel::Scalar> metric;
     EXPECT_THROW(panel.orthogonalize(vectors, metric, 1, 0, 1), std::runtime_error);
 }

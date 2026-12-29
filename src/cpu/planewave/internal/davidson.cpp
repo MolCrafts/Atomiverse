@@ -193,7 +193,7 @@ void ProjectorPanel::prepare(PWKPointView point, int bands, std::span<const PawB
             throw std::invalid_argument("PAW projector count mismatch");
         weighted.resize(total * bands);
         ritz.resize(total * bands);
-        coefficients.reserve(total * std::max<std::size_t>(8 * bands, bands + total));
+        coefficients.reserve(total * std::max<std::size_t>(std::size_t{8} * bands, bands + total));
     }
 }
 

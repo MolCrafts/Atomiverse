@@ -37,6 +37,8 @@ class PawOneCenter
     int nr_, nm_, na_;
     std::vector<double> y_, dt_, dp_, weights_, u_, v_, source_, radial_, rho_, energy_, potential_;
     std::array<std::vector<double>, 3> gradient_, flux_;
+    void angular_grid(int limit);
+    void apply_pairs(std::span<const double> packed, std::span<double> delta, int ps, bool transpose);
     double hartree();
     double xc(bool rounded, const std::vector<double>& core);
 };

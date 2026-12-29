@@ -283,9 +283,13 @@ void PW::build(const cpu::Frame& reference)
     }
 
     if (paw_.empty())
+    {
         internal::assign_nc_species(reference, potentials());
+    }
     else
+    {
         internal::assign_nc_species(reference, radial_);
+    }
     if (!poisson_)
     {
         poisson_ = std::make_unique<internal::PoissonSolver>();
@@ -333,7 +337,7 @@ struct PW::ScfRun
     // even length only if both V and every k-sphere difference fit strictly
     // below Nyquist. Transform the new potential once per SCF sweep.
     internal::PWWorkspace compact;
-    internal::PWWorkspace& band_ws = internal::prepare_band_workspace(ws, compact, prob.mesh.gv_k);
+    internal::PWWorkspace& band_ws = internal::prepare_band_workspace(ws, compact, prob.mesh.gv_k, !pw.paw_.empty());
     internal::DensityBuilder compact_density;
     internal::DensityBuilder& spin_density = pw.spin_polarized() && compact.fft ? compact_density : *pw.density_;
     std::unique_ptr<internal::PawAugmentation> paw;

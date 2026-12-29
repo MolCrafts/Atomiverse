@@ -518,6 +518,35 @@ NcPotentialData::KBProjector read_projector(std::istream& f, const std::string& 
     return kb;
 }
 
+void validate_channels(const NcPotentialData& upf, const PawData& paw)
+{
+    const auto n = upf.kb.size();
+    std::size_t expected = 0;
+    for (int j = 0; j < upf.n_proj(); ++j)
+    {
+        for (int i = 0; i <= j; ++i)
+        {
+            const int a = upf.kb[i].l;
+            const int b = upf.kb[j].l;
+            if (a < 0 || a > 3 || b < 0 || b > 3)
+            {
+                throw std::invalid_argument("UPF: invalid PAW beta l");
+            }
+            for (int l = std::abs(a - b); l <= a + b; l += 2)
+            {
+                ++expected;
+                if (!paw.augmentation.contains({i, j, l}))
+                {
+                    throw std::invalid_argument("UPF: missing PAW pair channel");
+                }
+            }
+        }
+    }
+    if (paw.overlap.size() != n * n || paw.augmentation.size() != expected)
+    {
+        throw std::invalid_argument("UPF: inconsistent PAW overlap or angular selection");
+    }
+}
 void read_augmentation(std::istream& f, const std::string& header, const NcPotentialData& upf, PawData& paw)
 {
     const auto n = upf.kb.size();
@@ -528,24 +557,36 @@ void read_augmentation(std::istream& f, const std::string& header, const NcPoten
         integral_attribute(header, "nqf", false) != 0 || limit != 2 * upf.l_max || limit < 0 || limit > 6 ||
         integral_attribute(header, "nqlc", true) != limit + 1 || epsilon < 0 || points < 3 ||
         static_cast<std::size_t>(points) > upf.r.size() || !n)
+    {
         throw std::invalid_argument("UPF: require a single resolved PAW augmentation on the radial mesh");
+    }
     paw.augmentation_points = points;
     std::string line;
     while (std::getline(f, line))
     {
         if (tag_close(line, "PP_AUGMENTATION"))
+        {
             break;
+        }
         if (line.find("<!--") != std::string::npos)
         {
             while (line.find("-->") == std::string::npos)
+            {
                 if (!std::getline(f, line))
+                {
                     throw std::invalid_argument("UPF: truncated comment");
+                }
+            }
             continue;
         }
         if (tag_open(line, "PP_Q") && paw.overlap.empty())
+        {
             paw.overlap = parse_values(f, "PP_Q");
+        }
         else if (tag_open(line, "PP_MULTIPOLES") && paw.multipoles.empty())
+        {
             paw.multipoles = parse_values(f, "PP_MULTIPOLES");
+        }
         else if (tag_open(line, "PP_QIJL", true))
         {
             line = join_open_tag(f, line);
@@ -556,34 +597,28 @@ void read_augmentation(std::istream& f, const std::string& header, const NcPoten
                 integral_attribute(line, "composite_index", true) !=
                     first + static_cast<long long>(last) * (last - 1) / 2 ||
                 paw.multipoles.size() != n * n * (limit + 1))
+            {
                 throw std::invalid_argument("UPF: PAW pair or multipole index mismatch");
-            const int i = first - 1, j = last - 1;
+            }
+            const int i = first - 1;
+            const int j = last - 1;
             auto values = line.find("/>") == std::string::npos ? parse_values(f, "PP_QIJL") : std::vector<double>{};
             if (std::abs(paw.multipoles[(l * n + j) * n + i]) < epsilon)
+            {
                 values.assign(upf.r.size(), 0);
+            }
             if (values.size() != upf.r.size() ||
                 !paw.augmentation.emplace(std::tuple{i, j, l}, std::move(values)).second)
-                throw std::invalid_argument("UPF: duplicate or invalid PAW augmentation channel");
-        }
-        else if (!trim(line).empty())
-            throw std::invalid_argument("UPF: unsupported PAW augmentation data");
-    }
-    std::size_t expected = 0;
-    for (int j = 0; j < upf.n_proj(); ++j)
-        for (int i = 0; i <= j; ++i)
-        {
-            const int a = upf.kb[i].l, b = upf.kb[j].l;
-            if (a < 0 || a > 3 || b < 0 || b > 3)
-                throw std::invalid_argument("UPF: invalid PAW beta l");
-            for (int l = std::abs(a - b); l <= a + b; l += 2)
             {
-                ++expected;
-                if (!paw.augmentation.contains({i, j, l}))
-                    throw std::invalid_argument("UPF: missing PAW pair channel");
+                throw std::invalid_argument("UPF: duplicate or invalid PAW augmentation channel");
             }
         }
-    if (paw.overlap.size() != n * n || paw.augmentation.size() != expected)
-        throw std::invalid_argument("UPF: inconsistent PAW overlap or angular selection");
+        else if (!trim(line).empty())
+        {
+            throw std::invalid_argument("UPF: unsupported PAW augmentation data");
+        }
+    }
+    validate_channels(upf, paw);
 }
 
 void read_nonlocal(std::istream& f, std::string& line, NcPotentialData& upf, PawData* paw = nullptr)
@@ -597,13 +632,17 @@ void read_nonlocal(std::istream& f, std::string& line, NcPotentialData& upf, Paw
         }
         reject_unsupported(line);
         if (tag_close(line, "PP_NONLOCAL"))
+        {
             break;
+        }
         // Read PP_BETA sections
         if (tag_open(line, "PP_BETA"))
         {
             line = join_open_tag(f, line);
             if (paw && integral_attribute(line, "index", true) != upf.n_proj() + 1)
+            {
                 throw std::invalid_argument("UPF: invalid PAW projector order");
+            }
             upf.kb.push_back(read_projector(f, line, paw != nullptr));
         }
         // Read PP_DIJ (after all betas) — full matrix
@@ -619,6 +658,111 @@ void read_nonlocal(std::istream& f, std::string& line, NcPotentialData& upf, Paw
     }
 }
 
+struct PawHeader
+{
+    int mesh = 0;
+    int projectors = 0;
+    int guesses = 0;
+    bool full = false;
+    bool onsite = false;
+};
+bool read_paw_section(std::istream& f, std::string& line, const NcPotentialData& upf, PawData& paw, PawHeader& header)
+{
+
+    if (tag_open(line, "UPF", true) && !extract_attr(line, "version").starts_with("2."))
+    {
+        throw std::invalid_argument("PAW requires UPF v2");
+    }
+    if (tag_open(line, "PP_FULL_WFC"))
+    {
+        if (header.full || integral_attribute(join_open_tag(f, line), "number_of_wfc", true) != header.projectors)
+        {
+            throw std::invalid_argument("UPF: invalid PAW partial wave count");
+        }
+        header.full = true;
+    }
+    if (tag_open(line, "PP_AEWFC") || line.find("<PP_PSWFC.") != std::string::npos)
+    {
+        line = join_open_tag(f, line);
+        const bool ae = tag_open(line, "PP_AEWFC");
+        auto& waves = ae ? paw.ae : paw.ps;
+        if (!header.full || waves.size() >= upf.kb.size() ||
+            integral_attribute(line, "index", true) != static_cast<int>(waves.size() + 1) ||
+            integral_attribute(line, "l", true) != upf.kb[waves.size()].l)
+        {
+            throw std::invalid_argument("UPF: invalid PAW partial wave order");
+        }
+        waves.push_back(parse_values(f, ae ? "PP_AEWFC" : "PP_PSWFC"));
+        if (waves.back().size() != upf.r.size())
+        {
+            throw std::invalid_argument("UPF: short PAW partial wave");
+        }
+        return true;
+    }
+    if (tag_open(line, "PP_PAW"))
+    {
+        if (header.onsite || integral_attribute(join_open_tag(f, line), "paw_data_format", true) != 2)
+        {
+            throw std::invalid_argument("UPF: expected PAW format 2");
+        }
+        header.onsite = true;
+        return true;
+    }
+    if (tag_open(line, "PP_OCCUPATIONS"))
+    {
+        if (!header.onsite || !paw.occupations.empty())
+        {
+            throw std::invalid_argument("UPF: misplaced PAW occupations");
+        }
+        paw.occupations = parse_values(f, "PP_OCCUPATIONS");
+    }
+    if (tag_open(line, "PP_AE_NLCC"))
+    {
+        if (!header.onsite || !paw.core.empty())
+        {
+            throw std::invalid_argument("UPF: misplaced PAW core");
+        }
+        paw.core = parse_values(f, "PP_AE_NLCC");
+    }
+
+    return false;
+}
+void finish_paw(NcPotentialData& upf, std::shared_ptr<PawData> paw, const PawHeader& header, bool xml_root)
+{
+
+    if (!xml_root || !header.onsite || header.mesh < 3 || header.mesh % 2 == 0 ||
+        header.mesh != static_cast<int>(upf.r.size()) || !paw->augmentation_points ||
+        header.projectors != upf.n_proj() || header.guesses != upf.nwfc || paw->ae.size() != upf.kb.size() ||
+        paw->ps.size() != upf.kb.size() || paw->occupations.size() != upf.kb.size() ||
+        paw->core.size() != upf.r.size() || !(upf.r.front() > 0))
+    {
+        throw std::invalid_argument("UPF: incomplete PAW dataset");
+    }
+    const double dx = upf.rab.front() / upf.r.front();
+    for (int i = 0; i < header.mesh; ++i)
+    {
+        if (std::abs(upf.rab[i] / upf.r[i] - dx) > 1e-10 ||
+            (i && std::abs(std::log(upf.r[i] / upf.r[i - 1]) - dx) > 1e-10))
+        {
+            throw std::invalid_argument("UPF: PAW requires a logarithmic mesh");
+        }
+    }
+    std::size_t support = paw->augmentation_points;
+    for (const auto& beta : upf.kb)
+    {
+        support = std::max(support, beta.radial_points);
+    }
+    for (auto& beta : upf.kb)
+    {
+        if (beta.beta.size() < support)
+        {
+            throw std::invalid_argument("UPF: incomplete PAW beta support");
+        }
+        beta.radial_points = support;
+    }
+    upf.paw = std::move(paw);
+}
+
 NcPotentialData read_upf(const std::string& path, std::shared_ptr<PawData> paw)
 {
     std::ifstream f(path);
@@ -626,8 +770,7 @@ NcPotentialData read_upf(const std::string& path, std::shared_ptr<PawData> paw)
         throw std::runtime_error("UPF: cannot open " + path);
 
     NcPotentialData upf;
-    int mesh = 0, projectors = 0, guesses = 0;
-    bool full = false, onsite = false;
+    PawHeader header;
     bool header_seen = false;
     bool xml_root = false;
     bool core_correction = false;
@@ -641,42 +784,8 @@ NcPotentialData read_upf(const std::string& path, std::shared_ptr<PawData> paw)
             if (trim(line).empty())
                 continue;
         }
-        if (paw)
-        {
-            if (tag_open(line, "UPF", true) && !extract_attr(line, "version").starts_with("2."))
-                throw std::invalid_argument("PAW requires UPF v2");
-            if (tag_open(line, "PP_FULL_WFC"))
-            {
-                if (full || integral_attribute(join_open_tag(f, line), "number_of_wfc", true) != projectors)
-                    throw std::invalid_argument("UPF: invalid PAW partial wave count");
-                full = true;
-            }
-            if (tag_open(line, "PP_AEWFC") || line.find("<PP_PSWFC.") != std::string::npos)
-            {
-                line = join_open_tag(f, line);
-                const bool ae = tag_open(line, "PP_AEWFC");
-                auto& waves = ae ? paw->ae : paw->ps;
-                if (!full || waves.size() >= upf.kb.size() ||
-                    integral_attribute(line, "index", true) != static_cast<int>(waves.size() + 1) ||
-                    integral_attribute(line, "l", true) != upf.kb[waves.size()].l)
-                    throw std::invalid_argument("UPF: invalid PAW partial wave order");
-                waves.push_back(parse_values(f, ae ? "PP_AEWFC" : "PP_PSWFC"));
-                if (waves.back().size() != upf.r.size())
-                    throw std::invalid_argument("UPF: short PAW partial wave");
-                continue;
-            }
-            if (tag_open(line, "PP_PAW"))
-            {
-                if (onsite || integral_attribute(join_open_tag(f, line), "paw_data_format", true) != 2)
-                    throw std::invalid_argument("UPF: expected PAW format 2");
-                onsite = true;
-                continue;
-            }
-            if (tag_open(line, "PP_OCCUPATIONS"))
-                paw->occupations = parse_values(f, "PP_OCCUPATIONS");
-            if (tag_open(line, "PP_AE_NLCC"))
-                paw->core = parse_values(f, "PP_AE_NLCC");
-        }
+        if (paw && read_paw_section(f, line, upf, *paw, header))
+            continue;
         reject_unsupported(line);
         if (tag_open(line, "UPF", true))
             xml_root = true;
@@ -698,9 +807,9 @@ NcPotentialData read_upf(const std::string& path, std::shared_ptr<PawData> paw)
             core_correction = read_header(line, upf, paw != nullptr);
             if (paw)
             {
-                mesh = integral_attribute(line, "mesh_size", true);
-                projectors = integral_attribute(line, "number_of_proj", true);
-                guesses = integral_attribute(line, "number_of_wfc", true);
+                header.mesh = integral_attribute(line, "mesh_size", true);
+                header.projectors = integral_attribute(line, "number_of_proj", true);
+                header.guesses = integral_attribute(line, "number_of_wfc", true);
                 if (upf.l_max < 0 || upf.l_max > 3 || integral_attribute(line, "l_max_rho", true) != 2 * upf.l_max)
                     throw std::invalid_argument("UPF: invalid PAW angular limits");
             }
@@ -754,28 +863,7 @@ NcPotentialData read_upf(const std::string& path, std::shared_ptr<PawData> paw)
         value *= static_cast<AccReal>(0.5);
     upf.validate();
     if (paw)
-    {
-        if (!xml_root || !onsite || mesh < 3 || mesh % 2 == 0 || mesh != static_cast<int>(upf.r.size()) ||
-            !paw->augmentation_points || projectors != upf.n_proj() || guesses != upf.nwfc ||
-            paw->ae.size() != upf.kb.size() || paw->ps.size() != upf.kb.size() ||
-            paw->occupations.size() != upf.kb.size() || paw->core.size() != upf.r.size() || !(upf.r.front() > 0))
-            throw std::invalid_argument("UPF: incomplete PAW dataset");
-        const double dx = upf.rab.front() / upf.r.front();
-        for (int i = 0; i < mesh; ++i)
-            if (std::abs(upf.rab[i] / upf.r[i] - dx) > 1e-10 ||
-                (i && std::abs(std::log(upf.r[i] / upf.r[i - 1]) - dx) > 1e-10))
-                throw std::invalid_argument("UPF: PAW requires a logarithmic mesh");
-        std::size_t support = paw->augmentation_points;
-        for (const auto& beta : upf.kb)
-            support = std::max(support, beta.radial_points);
-        for (auto& beta : upf.kb)
-        {
-            if (beta.beta.size() < support)
-                throw std::invalid_argument("UPF: incomplete PAW beta support");
-            beta.radial_points = support;
-        }
-        upf.paw = std::move(paw);
-    }
+        finish_paw(upf, std::move(paw), header, xml_root);
     return upf;
 }
 } // namespace

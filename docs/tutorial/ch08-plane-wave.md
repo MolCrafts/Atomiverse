@@ -77,7 +77,7 @@ $r_c$, matches the all-electron potential, while inside $r_c$ it
 produces nodeless, norm-conserving pseudo valence wavefunctions with the correct
 scattering properties.
 
-CPU PW consumes an immutable `electronic::NormConservingPotential`.
+The norm-conserving PW path consumes an immutable `electronic::NormConservingPotential`.
 `cpu::pw::UpfPseudopotential(path)` reads scalar norm-conserving UPF data once;
 `cpu::pw::GthPseudopotential(element, name)` supplies published analytic GTH
 parameters. Both use the same local and Kleinman–Bylander operator path.
