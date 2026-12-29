@@ -62,7 +62,7 @@ minimize.cell,optimization/variable-cell-iso-aniso-joint-atom-cell,OpenMM,
 minimize.cell-triclinic,optimization/variable-cell-triclinic,OpenMM,
 minimize.internal-coordinates,optimization/internal-redundant-internals,OpenMM,
 multiscale.qeq,multiscale/qeq-population-analysis,LAMMPS,
-multiscale.qmmm-electrostatic,multiscale/electrostatic-embedding,OpenMM,
+multiscale.qmmm-electrostatic,multiscale/electrostatic-embedding,PySCF,--threads 1
 multiscale.qmmm-mechanical,multiscale/mechanical-embedding,OpenMM,
 pw.berry,dft/berry-polarization,Quantum ESPRESSO,
 pw.blyp-stress,dft/pw-blyp-rks-and-uks-fermi-dirac-stress,Quantum ESPRESSO,

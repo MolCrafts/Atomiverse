@@ -1,4 +1,9 @@
 /// @brief Fresh RHF energy and all forces for a wrapped cluster in a field of point charges.
+/// atv_perf run --case multiscale.qmmm-electrostatic-cpu --size 25 --threads 1
+/// 75 QM atoms, 175 AOs, all 32 charges within 7 Å. Neutral singlet, MINAO, 1e-11 Eh,
+/// sqrt(1e-11) residual, 100 cycles. Best of five alternating calls after warm-up on AMD EPYC 9655.
+/// Atomiverse d2edc77a5 native 101.6404 s, Python Evaluate.run 100.8815 s. PySCF 2.15.1
+/// add_mm_charges with image selection, RHF and analytic QM and site gradients 78.8361 s.
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -49,18 +54,20 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-electrostatic-cpu",
             if (i < qm)
             {
                 const int w = i / 3;
+                const int layer = w / 9;
                 constexpr double dx[] = {0., .7572, -.7572};
                 frame.span(kAtom_x)[i] = 3.1 * (w % 3 - 1) + .21 + .013 * w + dx[i % 3];
                 frame.span(kAtom_y)[i] = 13. + 3.2 * (w / 3 % 3) + .019 * w;
-                frame.span(kAtom_z)[i] = 12. + 3.3 * (w / 9) + .007 * w + (hydrogen ? .5865 : 0.);
+                frame.span(kAtom_z)[i] = 12. + 3.3 * layer + .007 * w + (hydrogen ? .5865 : 0.);
                 frame.span(kAtom_charge)[i] = 0.;
             }
             else
             {
                 const int j = i - qm;
+                const int layer = j / 16;
                 frame.span(kAtom_x)[i] = 1.3 * (j % 8 - 3.5);
                 frame.span(kAtom_y)[i] = 9.5 + 13. * (j / 8 % 2);
-                frame.span(kAtom_z)[i] = 12.4 + 4.3 * (j / 16) + .09 * (j % 8);
+                frame.span(kAtom_z)[i] = 12.4 + 4.3 * layer + .09 * (j % 8);
                 frame.span(kAtom_charge)[i] = j % 2 ? -.12 : .12;
             }
             if (frame.span(kAtom_x)[i] < 0.)
@@ -78,8 +85,10 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-electrostatic-cpu",
         energy = frame.meta.get(kEnergy);
         selected = 0;
         for (int i = qm; i < frame.nlocal(); ++i)
+        {
             if (frame.span(kAtom_fx)[i] != 0. || frame.span(kAtom_fy)[i] != 0. || frame.span(kAtom_fz)[i] != 0.)
                 ++selected;
+        }
         for (const auto& key : {kAtom_fx, kAtom_fy, kAtom_fz})
         {
             double sum = 0;
