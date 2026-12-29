@@ -60,6 +60,7 @@ potentials.sw-phonon,dft/fd-phonons-ω-q
 potentials.tersoff,force-fields/tersoff
 potentials.tip4p,force-fields/implicit-tip4p-cutoff-lj-and-coulomb
 potentials.wca,force-fields/wca-yukawa
+potentials.ufm,force-fields/uhlenbeck-ford-reference-fluid
 potentials.yukawa,force-fields/wca-yukawa
 potentials.zbl,force-fields/zbl-screened-nuclear-repulsion
 pw.cutoff,dft/plane-wave-dft

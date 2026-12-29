@@ -509,6 +509,7 @@ METHODS = [
     *(
         Method(name, argon, classical(8.5, term), _CRYSTAL, _PAIRS)
         for name, term in {
+            "ufm": lambda: atv.potentials.pair.UhlenbeckFord(0.0104, 3.4, 8.5, shift=True),
             "wca": lambda: atv.potentials.pair.WCA(0.0104, 3.4),
             "yukawa": lambda: atv.potentials.pair.Yukawa(2000.0, 3.0, 8.5),
             "morse": lambda: atv.potentials.pair.Morse(0.0124, 1.4, 3.9, 8.5),

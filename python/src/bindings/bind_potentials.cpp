@@ -443,6 +443,26 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<double, double, double, double, bool>(), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"),
              nb::arg("cutoff"), nb::arg("energy_shift") = true);
 
+    using Ufm = cpu::PairUhlenbeckFord;
+    nb::class_<Ufm, cpu::Component>(
+        m, "PairUhlenbeckFord",
+        "Scaled Uhlenbeck–Ford repulsion -epsilon log(1-exp(-(r/sigma)^2)) for r < cutoff. "
+        "Use energy and length in run units. Supply scalar parameters or a mapping from zero-based type "
+        "pairs to [epsilon, sigma, optional cutoff]. Missing cross terms mix geometrically. Shift subtracts "
+        "the cutoff energy. Special weights scale 1-2, 1-3 and 1-4 pairs. Active overlaps are singular.")
+        .def(nb::init<double, double, double, bool, Weights>(), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
+             nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def(nb::init<const Ufm::Coeffs&, double, bool, Weights>(), nb::arg("coeffs"), nb::arg("cutoff"),
+             nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro("epsilon", &Ufm::epsilon, "Uniform strength in energy units or None for typed pairs.")
+        .def_prop_ro("sigma", &Ufm::sigma, "Uniform range in length units or None for typed pairs.")
+        .def_prop_ro("coeffs", &Ufm::coeffs, "Supplied rows in increasing type order.")
+        .def_prop_ro("default_cutoff", &Ufm::default_cutoff, "Input radius in length units before overrides.")
+        .def_prop_ro("shift", &Ufm::shift, "Whether to subtract the cutoff energy.")
+        .def_prop_ro("special", &Ufm::special, "Weights for 1-2, 1-3 and 1-4 pairs.")
+        .def_prop_ro(
+            "cutoff", [](const Ufm& p) { return p.pair_cutoff(); }, "Largest resolved radius in length units.");
+
     using Table = cpu::PairTable;
     using Column = std::vector<double>;
     nb::class_<Table, cpu::Component>(m, "PairTable",

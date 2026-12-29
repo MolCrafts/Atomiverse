@@ -88,6 +88,7 @@
 ::: ATV::cpu::PairSDK::Coefficient
 ::: ATV::cpu::PairTable
 ::: ATV::cpu::PairTable::interpolation
+::: ATV::cpu::PairUhlenbeckFord
 ::: ATV::cpu::PairZBL
 ::: ATV::cpu::PeriodicFMM
 ::: ATV::cpu::path::Dimer
