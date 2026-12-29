@@ -30,8 +30,10 @@ class HRemdSoft
                   const std::vector<double>& ladder)
     {
         for (double v : {epsilon, sigma, cutoff, alpha, power})
+        {
             if (!(std::isfinite(v) && v > 0))
                 throw std::invalid_argument("HRemd: require finite positive LJSoft coefficients");
+        }
         for (double lambda : ladder)
             potentials::internal::checked_coupling("HRemd", lambda, power);
         if (cutoff_ && *cutoff_ < cutoff)
@@ -68,15 +70,19 @@ class HRemdSoft
         {
             const auto v = f.span(key);
             for (int i = 0; i < f.nlocal(); ++i)
+            {
                 if (!std::isfinite(v[i]))
                     throw std::invalid_argument("HRemd: supply finite positions and velocities");
+            }
         }
         for (auto key : {kAtom_num_angle, kAtom_num_dihedral, kAtom_num_improper})
         {
             const auto counts = f.span(key);
             for (int i = 0; i < f.nlocal(); ++i)
+            {
                 if (counts[i])
                     throw std::invalid_argument("HRemd: only harmonic bonds are supported");
+            }
         }
         const auto counts = f.span(kAtom_num_bond);
         const auto types = f.span(kAtom_bond_type);
@@ -99,6 +105,8 @@ class HRemdSoft
     template <class Driver>
     void install(Driver& driver, double lambda, bool bonds) const
     {
+        if (!pair_ || !cutoff_)
+            throw std::logic_error("HRemd: install requires both LJSoft and NeighborList");
         const auto& p = *pair_;
         NeighborList<> list(*cutoff_, skin_);
         if constexpr (std::is_same_v<Driver, Evaluate>)
@@ -135,8 +143,10 @@ class HRemdSoft
     // The common bond terms cancel at each geometry before rounding any totals.
     static Proposal proposal(const Frame& x, const Frame& y, double li_y, double lj_x)
     {
-        const double li_x = x.meta.get(kEnergyPair), lj_y = y.meta.get(kEnergyPair);
-        const double bx = x.meta.get(kEnergyBond), by = y.meta.get(kEnergyBond);
+        const double li_x = x.meta.get(kEnergyPair);
+        const double lj_y = y.meta.get(kEnergyPair);
+        const double bx = x.meta.get(kEnergyBond);
+        const double by = y.meta.get(kEnergyBond);
         return {li_x + bx, lj_y + by, li_y + by, lj_x + bx, (lj_x - li_x) + (li_y - lj_y)};
     }
 };

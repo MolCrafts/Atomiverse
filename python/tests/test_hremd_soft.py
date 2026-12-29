@@ -5,9 +5,12 @@ import numpy as np
 import pytest
 from _domains import skip_module_unless
 
-skip_module_unless("ATV_BUILD_PATH", "ATV_BUILD_MD", "ATV_BUILD_EVALUATE", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
+skip_module_unless("ATV_BUILD_PATH", "ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
+
+# PATH brings NEIGHBOR through MINIMIZER. Replay additionally needs EVALUATE.
+pytestmark = pytest.mark.skipif(not hasattr(atv.path.HRemd, "attempt"), reason="needs ATV_BUILD_EVALUATE")
 
 LAM = (0.2, 0.6, 1.0)
 D = [(0.54, 0.72, 0), (0, 0, 1.3), (0.6, 0, 0.8)]

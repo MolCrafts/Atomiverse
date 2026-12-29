@@ -30,8 +30,10 @@ HRemd::HRemd(std::vector<double> lambdas, double temperature, double dt, BigInt 
         throw std::invalid_argument("HRemd: need ≥ 2 lambdas");
     std::set<double> unique;
     for (double lambda : lambdas_)
+    {
         if (!std::isfinite(lambda) || !unique.insert(lambda).second)
             throw std::invalid_argument("HRemd: lambdas must be finite and distinct");
+    }
     assignment_.resize(lambdas_.size());
     std::iota(assignment_.begin(), assignment_.end(), 0);
     if (!(temperature > 0.0) || !std::isfinite(temperature))
@@ -52,8 +54,10 @@ void require_masses(const Frame& frame)
 {
     const auto mass = frame.span(kAtom_mass);
     for (int i = 0; i < frame.nlocal(); ++i)
+    {
         if (!std::isfinite(mass[i]) || mass[i] <= 0)
             throw std::invalid_argument("HRemd: supply finite positive atoms.mass for every atom");
+    }
 }
 } // namespace
 
@@ -95,7 +99,8 @@ HRemd::Decision HRemd::attempt(Frame& x, Frame& y, int left, double draw) const
         require_masses(*f);
         soft_->validate(*f, units_.style);
     }
-    Frame a(x), b(y);
+    Frame a(x);
+    Frame b(y);
     a.set_nghost(0);
     b.set_nghost(0);
     const int n = x.nlocal();
@@ -115,8 +120,10 @@ HRemd::Decision HRemd::attempt(Frame& x, Frame& y, int left, double draw) const
         const auto partners = f.span(kAtom_bond_atom);
         const auto types = f.span(kAtom_bond_type);
         for (int i = 0; i < f.nlocal(); ++i)
+        {
             for (int k = 0; k < counts[i]; ++k)
                 bonds.emplace_back(std::min(tags[i], partners(i, k)), std::max(tags[i], partners(i, k)), types(i, k));
+        }
         std::ranges::sort(bonds);
         return bonds;
     };
@@ -126,7 +133,8 @@ HRemd::Decision HRemd::attempt(Frame& x, Frame& y, int left, double draw) const
         graph(a) != graph(b))
         throw std::invalid_argument("HRemd: match atom identity, masses, units, box and typed bonds");
 
-    Frame cross_a(a), cross_b(b);
+    Frame cross_a(a);
+    Frame cross_b(b);
     internal::swap_configurations(cross_a, cross_b);
     const auto evaluate = [&](int slot, Frame& local, Frame& incoming) {
         Evaluate eval;
@@ -209,8 +217,10 @@ void HRemd::ensure_built_(cpu::Frame& frame)
     }
     else
 #endif
+    {
         if (!energy_fn_)
-        throw std::runtime_error("HRemd: set_energy_fn required for dual U(λ) exchange");
+            throw std::runtime_error("HRemd: set_energy_fn required for dual U(λ) exchange");
+    }
 
     programs_.clear();
     band_ = std::make_unique<ReplicaSet>(frame, *expansion_);
@@ -352,7 +362,8 @@ void HRemd::run(cpu::Frame& frame, BigInt n_exchanges)
             return internal::HRemdSoft::proposal(x, y, li_y, lj_x);
         }
 #endif
-        const double li = lambdas_[i], lj = lambdas_[i + 1];
+        const double li = lambdas_[i];
+        const double lj = lambdas_[i + 1];
         const double ui_x = energy_fn_(x, li, energy_user_);
         const double uj_y = energy_fn_(y, lj, energy_user_);
         const double ui_y = energy_fn_(y, li, energy_user_);

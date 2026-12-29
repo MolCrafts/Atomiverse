@@ -539,6 +539,9 @@ METHODS = [
 
 
 def _available(flag: str) -> bool:
+    if flag == "ATV_BUILD_EVALUATE":
+        # _Evaluate also serves other domains when the standalone product is off.
+        return getattr(_cpp, "_has_evaluate", False)
     if flag == "ATV_BUILD_NEIGHBOR":
         # NeighborList parameters ship with potentials. The setter needs the neighbor backend.
         return has_domain("potentials") and hasattr(_cpp._Evaluate, "set_neighbor")
