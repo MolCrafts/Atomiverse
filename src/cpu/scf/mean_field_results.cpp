@@ -147,7 +147,7 @@ void MeanFieldMethod<D>::compute_gradient_(const Frame& frame, bool did_converge
     // Contract the physical Fock in the accepted occupied space for the
     // Pulay weight. Shifted and SOSCF finishes already rediagonalize.
     const bool molecular_aufbau = molecular_hf && did_converge && mom_ == MomStyle::Off;
-    if (fitted || (molecular_aufbau && !level_shift_active_() && !soscf_active_()))
+    if (fitted || (molecular_aufbau && !level_shift_active_() && !soscf_active_))
     {
         const auto ints = integral_view_();
         const auto occupied = [&](const RealMatrix& C, int count, const auto& selection) -> RealMatrix {
