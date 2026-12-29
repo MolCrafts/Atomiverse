@@ -143,8 +143,10 @@ struct PairLJPME::State
             {
                 double inv[9];
                 for (int d = 0; d < 3; ++d)
+                {
                     for (int r = 0; r < 3; ++r)
                         inv[3 * d + r] = box.inv_cell()(d, r);
+                }
                 fill_modes<true>(pair, inv);
             }
         }

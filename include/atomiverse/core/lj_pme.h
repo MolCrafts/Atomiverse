@@ -245,8 +245,10 @@ __host__ __device__
     if constexpr (Tilted)
         pppm_wavevector(h[0], h[1], h[2], geometry, k);
     else
+    {
         for (int d = 0; d < 3; ++d)
             k[d] = 2 * units::pi * h[d] / geometry[d];
+    }
     const double denom = pppm_gf_denom_scalar(gf, order, s[0], s[1], s[2]);
     auto mode = lj_cartesian_mode(k, alpha, window, denom);
     if (!ny[0] && !ny[1] && !ny[2])
@@ -272,8 +274,10 @@ __host__ __device__
     {
         // Axis reflection preserves G only for diagonal cells.
         for (int d = 0; d < 3; ++d)
+        {
             if (ny[d])
                 mode.ik[d] = 0;
+        }
         if (ny[0] != ny[1])
             mode.virial[3] = 0;
         if (ny[0] != ny[2])

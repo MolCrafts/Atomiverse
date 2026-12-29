@@ -45,8 +45,15 @@ list from the bonds first. Each occupied type needs a diagonal row. Cross
 rows override mixing. The default `full` sums `real` (unshifted repulsion
 and screened attraction with special corrections) and `reciprocal` (mesh,
 zero mode and self energy). Each selection contributes to the energy, pair
-energy, forces and virial. Keep the mesh, topology and atom set fixed and
-all three periodic orthorhombic lengths above twice the cutoff.
+energy, forces and virial. Keep the mesh, topology and atom set fixed.
+The mesh requires three periodic directions. For an orthorhombic or
+triclinic cell, keep each perpendicular distance between opposite faces
+above twice the cutoff, including after any deformation.
+
+The mesh follows fractional coordinates. When the cell matrix $H$ changes,
+the solver updates the Cartesian wavevectors $2\pi H^{-T} h$ for integer
+modes $h$ and the six virial coefficients. A shear can change both even
+when the volume stays constant.
 
 For standalone real-space electrostatics, use `PairCoulDSF` (damped shifted
 force) or `PairCoulWolf` (separate energy and force shifts). Both take

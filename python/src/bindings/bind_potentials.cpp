@@ -1017,8 +1017,8 @@ void bind_potentials(nb::module_& m)
         .value("real", LJPart::real)
         .value("reciprocal", LJPart::reciprocal);
     nb::class_<python::LJPMEParams>(m, "PairLJPME",
-                                    "Periodic orthorhombic 12-6 LJ with dispersion PPPM for Evaluate or "
-                                    "local MD. "
+                                    "Periodic 12-6 LJ with dispersion PPPM for Evaluate or "
+                                    "local MD. In a tilted cell each face height must exceed twice the cutoff. "
                                     "Supply a diagonal LJTypeCoeff per zero-based type and optional cross "
                                     "overrides. "
                                     "Epsilon mixes geometrically. Use a common cutoff [length], positive "
