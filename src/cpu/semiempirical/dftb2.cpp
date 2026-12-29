@@ -37,8 +37,8 @@ DFTB2::DFTB2(DftbSkSet sk_set, DftbBoundary boundary, int charge, int multiplici
         throw std::invalid_argument("DFTB2: multiplicity must be >= 1");
     if (!std::isfinite(electronic_temperature) || electronic_temperature < 0)
         throw std::invalid_argument("DFTB2: electronic_temperature must be finite and >= 0 K");
-    if (electronic_temperature > 0 && (multiplicity != 1 || boundary != DftbBoundary::cluster))
-        throw std::invalid_argument("DFTB2: a positive electronic_temperature needs a closed-shell cluster");
+    if (electronic_temperature > 0 && multiplicity != 1)
+        throw std::invalid_argument("DFTB2: a positive electronic_temperature needs a closed shell");
     if (sk_set == DftbSkSet::ThreeOb && boundary != DftbBoundary::cluster)
         throw std::invalid_argument("DFTB2: ThreeOb needs boundary=cluster; use MioSketch for a lattice");
     if (sk_set == DftbSkSet::ThreeOb && (multiplicity != 1 || charge != 0))
@@ -84,6 +84,14 @@ void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
     }
     if (boundary_ != DftbBoundary::lattice && beyond_gamma(k_points))
         throw std::invalid_argument("DFTB2: a cluster has no reciprocal cell; a k mesh needs boundary=lattice");
+    if (k_points_ != k_points && electronic_temperature_ > 0)
+    {
+        workspace_->periodic_filling.reset();
+        workspace_->spin_species.clear();
+        occupations_.clear();
+        entropy_ = internal_energy_ = 0;
+        clear_results_();
+    }
     k_points_ = k_points;
     reset_predictor();
 }
@@ -110,7 +118,12 @@ bool DFTB2::has_hubbard_u() const
     return std::ranges::any_of(u_eff_, [](double u) { return u > 0.0; });
 }
 
-double DFTB2::last_electron_count() const { return std::accumulate(occupations_.begin(), occupations_.end(), 0.); }
+double DFTB2::last_electron_count() const
+{
+    if (!occupations_.empty() && workspace_->periodic_filling)
+        return workspace_->periodic_filling->electron_count();
+    return std::accumulate(occupations_.begin(), occupations_.end(), 0.);
+}
 
 std::array<double, 6> DFTB2::last_stress() const
 {
@@ -518,7 +531,13 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     }
 
     internal_energy_ = energy_ev_();
-    if (w.filling)
+    if (w.periodic_filling)
+    {
+        entropy_ = w.periodic_filling->entropy();
+        set_energy_ev_(internal_energy_ - electronic_temperature_ * units::kB_ev_per_k * entropy_);
+        occupations_ = w.periodic_filling->occupations();
+    }
+    else if (w.filling)
     {
         entropy_ = w.filling->entropy();
         set_energy_ev_(energy_ev_() - w.filling->ts_eh() * units::kHartreeInEv);

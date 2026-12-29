@@ -24,6 +24,7 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb2_filling.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_spin.h"
 #include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
@@ -113,6 +114,7 @@ struct DFTB2::Workspace
     }
 
     std::optional<internal::Gfn1Filling> filling;
+    std::optional<internal::Dftb2Filling> periodic_filling;
     std::vector<double> scaled;
     int pairs = -1;
     template <class Lookup>
@@ -128,6 +130,13 @@ struct DFTB2::Workspace
             electrons += element.n_val;
         }
         const int occupied = internal::dftb2::resolve_occupancy(electrons, 1).n_alpha;
+        if (owner->boundary_ == DftbBoundary::lattice)
+        {
+            if (!periodic_filling || periodic_filling->bands() != n)
+                periodic_filling.emplace(owner->k_points_, n, owner->electronic_temperature_ * units::kB_ev_per_k);
+            owner->occupations_.reserve(periodic_filling->occupations().size());
+            return;
+        }
         if (!filling || pairs != occupied || filling->occupations().size() != static_cast<std::size_t>(n))
         {
             filling.emplace(n, occupied,
@@ -138,7 +147,22 @@ struct DFTB2::Workspace
     }
     void restricted_density(int n, int occupied, double to_ha)
     {
-        if (filling)
+        if (periodic_filling)
+        {
+            periodic_filling->set_spectrum(0, {eps.data(), eps.size()});
+            periodic_filling->fill(occupied);
+            const int active = periodic_filling->active_columns(0);
+            eigen->backtransform(H, active);
+            for (int o = 0; o < active; ++o)
+            {
+                const double scale = periodic_filling->scale(0, o);
+                double* column = H.data() + static_cast<std::size_t>(o) * n;
+                for (int mu = 0; mu < n; ++mu)
+                    column[mu] *= scale;
+            }
+            internal::build_density(H, n, active, 2., P);
+        }
+        else if (filling)
         {
             filling->fill(eps, to_ha);
             eigen->backtransform(H, filling->active_columns());

@@ -273,9 +273,11 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     const ATV::electronic::MonkhorstPack& k_points, Runtime* host, internal::dftb2::BlochOrbitals* orbitals)
 {
     if (n_occ > n_ao)
-        throw std::runtime_error("DFTB2 multi-k: n_occ exceeds basis size (no fractional fill)");
+        throw std::runtime_error("DFTB2 multi-k: n_occ exceeds basis size");
 
-    const auto kpts = electronic::sample_kpoints(k_points);
+    const auto fixed_points =
+        periodic_filling ? std::vector<electronic::KPoint>{} : electronic::sample_kpoints(k_points);
+    const auto& kpts = periodic_filling ? periodic_filling->points() : fixed_points;
     const std::size_t nk = kpts.size();
     std::vector<CplxMatrix> H0k(nk);
     std::vector<CplxMatrix> Sk(nk);
@@ -322,7 +324,24 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
                 auto sol = diagonalize_fock_k(Hk, Lk[ik]);
                 eps_k[ik] = std::move(sol.first);
                 Ck[ik] = std::move(sol.second);
-                occupied_product_k(Ck[ik], Ck[ik], n_occ, Pk[ik]);
+                if (periodic_filling)
+                    periodic_filling->set_spectrum(ik, eps_k[ik]);
+            }
+            if (periodic_filling)
+                periodic_filling->fill(n_occ);
+            for (std::size_t ik = 0; ik < nk; ++ik)
+            {
+                int active = n_occ;
+                if (periodic_filling)
+                {
+                    active = periodic_filling->active_columns(ik);
+                    for (int mu = 0; mu < n_ao; ++mu)
+                    {
+                        for (int o = 0; o < active; ++o)
+                            Ck[ik](mu, o) *= periodic_filling->scale(ik, o);
+                    }
+                }
+                occupied_product_k(Ck[ik], Ck[ik], active, Pk[ik]);
                 // Only diag(PS) enters Mulliken populations. Hermiticity
                 // lets both rows stream contiguously.
                 for (int mu = 0; mu < n_ao; ++mu)
@@ -369,20 +388,24 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     // As at Γ, dq is the Mulliken output of the accepted P. Use those
     // same eigenpairs for the band sum and Pulay density. Another solve
     // at dq would produce a different P whose charges were never checked.
-    double e_band_neps = 0;
+    double e_band_neps = periodic_filling ? periodic_filling->band_energy() : 0.;
     std::vector<CplxMatrix> Wk(nk);
     for (std::size_t ik = 0; ik < nk; ++ik)
     {
-        CplxMatrix C = std::move(Ck[ik]);
-        CplxMatrix weighted = C;
+        const int active = periodic_filling ? periodic_filling->active_columns(ik) : n_occ;
+        const auto& C = Ck[ik];
+        auto& weighted = Lk[ik]; // reuse the overlap factor after the last solve
         for (int mu = 0; mu < n_ao; ++mu)
         {
-            for (int o = 0; o < n_occ; ++o)
-                weighted(mu, o) *= eps_k[ik][static_cast<std::size_t>(o)];
+            for (int o = 0; o < active; ++o)
+                weighted(mu, o) = C(mu, o) * eps_k[ik][static_cast<std::size_t>(o)];
         }
-        occupied_product_k(weighted, C, n_occ, Wk[ik]);
-        for (int o = 0; o < n_occ; ++o)
-            e_band_neps += kpts[ik].weight * 2.0 * eps_k[ik][static_cast<std::size_t>(o)];
+        occupied_product_k(weighted, C, active, Wk[ik]);
+        if (!periodic_filling)
+        {
+            for (int o = 0; o < n_occ; ++o)
+                e_band_neps += kpts[ik].weight * 2.0 * eps_k[ik][static_cast<std::size_t>(o)];
+        }
     }
 
     double e_band = 0;

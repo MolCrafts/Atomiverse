@@ -66,7 +66,8 @@ TEST(DFTB2, ConstructorRejectsInvalidElectronicTemperature)
     for (double temperature : {-1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
         EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 1, temperature), std::invalid_argument);
     EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 3, 300), std::invalid_argument);
-    EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 1, 300), std::invalid_argument);
+    EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 3, 300), std::invalid_argument);
+    EXPECT_NO_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 1, 300));
 }
 
 TEST(DFTB2, SetSpinRejectsUnsupportedCombinations)
