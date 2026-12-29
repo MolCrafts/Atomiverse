@@ -113,6 +113,18 @@ void bind_rebo(nb::module_& m)
         .def_prop_ro("device", [](const cpu::REBO&) { return "cpu"; });
 }
 
+void bind_three_body_table(nb::module_& m)
+{
+    nb::class_<cpu::ThreeBodyTable>(m, "ThreeBodyTable",
+                                    "Map type_id to labels and ordered label triples to (cut, N, rmin, rmax, rows). "
+                                    "Supply (f11, f12, f21, f22, f31, f32, U) in run units, angle fastest. "
+                                    "Use 2N angular bins per radial pair and the upper triangle for like neighbours.")
+        .def(nb::init<const std::map<int, std::string>&, cpu::ThreeBodyTable::Tables>(), nb::arg("mapping"),
+             nb::arg("tables"))
+        .def_prop_ro("neighbor_cutoff", &cpu::ThreeBodyTable::neighbor_cutoff)
+        .def_prop_ro("device", [](const cpu::ThreeBodyTable&) { return "cpu"; });
+}
+
 void bind_ewald_group_group(nb::module_& m)
 {
     using Group = cpu::EwaldGroupGroup;
@@ -391,14 +403,7 @@ void bind_potentials(nb::module_& m)
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const cpu::Tersoff&) { return "cpu"; });
 
-    nb::class_<cpu::ThreeBodyTable>(m, "ThreeBodyTable",
-                                    "Map type_id to labels and ordered label triples to (cut, N, rmin, rmax, rows). "
-                                    "Supply (f11, f12, f21, f22, f31, f32, U) in run units, angle fastest. "
-                                    "Use 2N angular bins per radial pair and the upper triangle for like neighbours.")
-        .def(nb::init<const std::map<int, std::string>&, cpu::ThreeBodyTable::Tables>(), nb::arg("mapping"),
-             nb::arg("tables"))
-        .def_prop_ro("neighbor_cutoff", &cpu::ThreeBodyTable::neighbor_cutoff)
-        .def_prop_ro("device", [](const cpu::ThreeBodyTable&) { return "cpu"; });
+    bind_three_body_table(m);
     using Gauss = cpu::PairGauss;
     nb::class_<Gauss, cpu::Component>(
         m, "PairGauss",
