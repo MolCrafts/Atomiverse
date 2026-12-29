@@ -35,6 +35,69 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
   [`mc`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc) and
   [`sampling`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling) records.
 
+## Transfer particles between two boxes
+
+The [Gibbs particle transfer move](https://doi.org/10.1080/00268978700101491)
+keeps both volumes, the temperature and the total particle count fixed.
+Each attempt chooses a direction with equal probability. An empty donor
+counts as a rejection. Otherwise one uniformly chosen atom moves to a
+uniform fractional position in the receiving cell. Its tag, mass, type,
+species, charge and velocity travel with it when present. If the boxes
+track periodic images, the transferred atom’s counters restart at zero.
+
+The forward proposal density is \(1/(2 N_a V_b)\) and the reverse is
+\(1/[2 (N_b + 1) V_a]\), using the populations before the move. The same
+particle appears on both sides, so its thermal wavelength cancels.
+Both boxes accept together with probability
+
+\[
+\min\left(1,\frac{N_a V_b}{(N_b+1)V_a}
+  \exp\left[-\frac{(U'_a-U_a)+(U'_b-U_b)}{k_B T}\right]\right).
+\]
+
+The boxes have no interactions across their boundaries. Each attempt with
+a nonempty donor costs two full evaluations. Accepted energies are reused
+within the batch. A single decision protects both sets of coordinates,
+forces and virials from rejected trials.
+
+Set the well depth to zero to sample an ideal gas. With six atoms and
+volumes 512 and 1024 the population of the first box is binomial with
+probability \(1/3\), mean 2 and variance \(4/3\). Sample at fixed attempt
+intervals, including rejections.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+boxes = []
+for side, tags in [(8.0, [1, 2, 3]), (1024.0 ** (1 / 3), [4, 5, 6])]:
+    f = molpy.Frame()
+    f.meta["units_style"] = "lj"
+    f.box = molpy.Box.cube(side)
+    atoms = molpy.Block()
+    atoms.insert("tag", np.array(tags, dtype=np.int32))
+    atoms.insert("type_id", np.ones(3, dtype=np.uint32))
+    atoms.insert("mass", np.ones(3))
+    for axis in "xyz":
+        atoms.insert(axis, np.array([1.0, 3.0, 5.0]))
+    f["atoms"] = atoms
+    boxes.append(f)
+
+chain = atv.montecarlo.Gibbs(temperature=1.0, seed=19, units="lj")
+for i in (0, 1):
+    chain.set_neighbor(i, atv.neighbor.NeighborList(2.5, 0.3))
+    chain.set_evaluator(i, atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+
+a, b = chain.run(*boxes, 100)
+a, b = chain.run(a, b, 100)
+assert len(a["atoms"]["tag"]) + len(b["atoms"]["tag"]) == 6
+print(chain.accepts, chain.attempts, chain.last)
+```
+
+Only particle exchange is sampled here. For the input schema, continuation
+and limits see [Gibbs transfers](../user-guide/python.md#gibbs-transfers).
+
 ## Estimate the radial mean force
 
 For two unconstrained atoms in three dimensions a complete spherical shell
@@ -212,8 +275,11 @@ Distance, angle, dihedral and aligned RMSD biases contribute to the configuratio
 virial in `frame.meta["stress"]` (xx, yy, zz, xy, xz, yz in energy units).
 Build with `ATV_BUILD_PATH=ON` and `ATV_BUILD_MD=ON` and run without the
 MPI launcher. The bias owns a copy of the coordinate. For `AngleCV` and
-`DihedralCV`, give the width in radians. Torsion differences are unwrapped,
-so avoid crossing the signed angle boundary.
+`DihedralCV`, give the width in radians. The default uses direct subtraction.
+For a torsion that crosses ±π, pass `periodic=True` to measure the shortest
+signed displacement from each hill. The well-tempered height uses the
+sum of those hills before deposition. The new hill adds its full height
+to the energy and contributes zero force at its center.
 
 ```python
 import atomiverse as atv
@@ -326,7 +392,32 @@ torsion lies in (−π, π]. Exactly planar trans gives +π even when the
 plane is tilted or a bond crosses a periodic boundary. Coplanarity is
 judged from the stored coordinates and their lattice translations. A
 small displacement out of the plane can change the sign. A value just above −π can round to −π. The difference from the
-center is direct, so opposite sides of the cut can be nearly 2π apart.
+center is direct by default, so opposite sides of the cut can be nearly 2π apart.
+
+For example, continue with the four tags above and move the last atom
+through trans. The window and hills below use the nearest displacement
+in (−π, π], choosing +π at an exact half turn. The energy has a cusp at
+that tie. If subtraction rounds a nearby displacement to a half turn,
+the force keeps the direction of the shorter arc. For example, with a
+center of π, a small positive torsion gives a negative displacement.
+The measured `last_cv()` still changes sign across trans.
+
+```python
+frame["atoms"]["y"][3] = 1.0
+frame["atoms"]["z"][3] = 2.25
+window = atv.bias.HarmonicBias(cv, k=2.5, center=-3.0, periodic=True)
+atv.Evaluate(units="metal").set_evaluator(window).run(frame)
+print(window.last_cv(), window.last_bias_energy())
+
+hills = atv.bias.Metadynamics1D(cv, 0.1, 0.25, 300, pace=1, periodic=True)
+md = atv.md.MD(dt=0.0, units="metal")
+md.set_evaluator(hills)
+md.run(frame, 2)
+frame["atoms"]["z"][3] = 1.75
+md.run(frame, 0)
+assert hills.n_hills() == 1
+print(hills.last_cv(), hills.last_bias_energy())
+```
 
 Each window copies its CV. Register multiple windows with repeated
 `set_evaluator` calls to add their energies, forces and virials. For dynamics
@@ -954,6 +1045,81 @@ the last valid proposal even if Metropolis rejected it and restored the
 coordinates, images and energy. They return `None` before the first attempt
 and after a failed closure.
 
+### Rotate an anchored loop or tie
+
+Use `InterphaseRotationMove` for a linear polymer between crystalline stems.
+Set `atoms.group_mask` to 0 for mobile beads and to 1 or 2 for the two
+lamellae. These labels describe the material. The move imposes no geometric
+wall. Each uninterrupted mobile segment needs at least four beads, with
+two consecutive frozen beads of the same label at each end. Equal end
+labels make a loop and different labels make a tie.
+
+This example makes one tie. Set the last two labels to 1 to make a loop.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+xyz = np.array(
+    [
+        [4, 4, 4],
+        [5, 4, 4],
+        [5, 5, 4.125],
+        [6, 5, 4],
+        [6, 6, 4],
+        [6, 6, 5],
+        [7, 6, 5],
+        [7, 7, 5],
+    ],
+    dtype=float,
+)
+atoms = molpy.Block()
+for axis, values in zip("xyz", xyz.T):
+    atoms.insert(axis, values.copy())
+atoms.insert("mass", np.ones(8))
+atoms.insert("tag", np.arange(8, dtype=np.int32))
+atoms.insert("group_mask", np.array([1, 1, 0, 0, 0, 0, 2, 2], dtype=np.uint64))
+bonds = molpy.Block()
+bonds.insert("atomi", np.arange(7, dtype=np.uint32))
+bonds.insert("atomj", np.arange(1, 8, dtype=np.uint32))
+bonds.insert("type_id", np.zeros(7, dtype=np.uint32))
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(30.0)
+frame.meta["units_style"] = "lj"
+frame["atoms"], frame["bonds"] = atoms, bonds
+
+mc = atv.montecarlo.MC(1.0, seed=191, units="lj")
+move = atv.montecarlo.InterphaseRotationMove(max_angle=0.35)
+print(move.max_angle)  # Read-only rotation limit in radians
+mc.set_mover(move)
+mc.set_evaluator(atv.potentials.bond.Harmonic([0.75], [1.0]))
+mc.run(frame, 100)
+print(move.loop_count, move.tie_count, mc.accepts("displace"))
+print(move.forward_count, move.reverse_count, move.log_proposal_ratio)
+```
+
+Use a single rank and a fixed NVT ensemble. Give each live sampler its own
+mover. The mover caches windows for the first sampler and raises
+`RuntimeError` if another sampler tries to use it before the first is
+destroyed. Keep tags, labels, box and
+bonds fixed for the run. Branches, rings and unanchored ends are invalid.
+The move preserves stem coordinates and images, strand winding, backbone
+lengths and consecutive bends. It never exchanges chains. A move selector
+rejects combinations with movers that change connectivity.
+
+The mover orders each chain from the endpoint with the smaller tag and
+draws uniformly from all runs of four consecutive mobile beads. A segment
+of $m$ mobile beads contributes $m-3$ choices but counts once in
+`loop_count` or `tie_count`. Two beads on each side stay still for that
+trial. The driver rotates uniformly within ±`max_angle` radians, up to π.
+The target is the Boltzmann distribution in flat torsion measure conditioned
+on fixed endpoint position and outgoing direction. Integrating out the five
+dependent torsions gives the factor $1/D$. Complete closure uses the
+acceptance rule above after excluding roots with incompatible bond images.
+An empty, singular, unresolved or non-invertible closure consumes one
+attempt, leaves the frame unchanged and clears all three proposal diagnostics.
+
 ## Exchange terminal sites
 
 Pass a fixed list of tag pairs. Each tag must identify exactly one owned
@@ -962,13 +1128,25 @@ partially populated index is valid. Each trial draws one entry uniformly and
 swaps the two positions and all three image flags. Tags, types, species,
 masses, charges and bonds stay on their original rows. Each terminal must
 have exactly one bond to the same third atom, with matching bond types.
-Two unbonded atoms also qualify. Neither selected atom may occur in an
-angle, dihedral or improper. An invalid selection raises an error before
-the swap.
+Two unbonded atoms qualify if neither appears in a higher-order term.
 
-Here the two bond lengths exchange places, so the harmonic energy stays
-at 2 eV and the move is accepted. Adding a field or other interactions can
-change the energy and the Metropolis acceptance probability.
+Each affected angle must contain three distinct owned atoms. Each affected
+proper dihedral or improper must contain four. Repeated copies of a valid
+term are allowed if exchanging the two tags preserves the type and number
+of copies of every term.
+
+Terminals can only be endpoints of angles and proper dihedrals. Reading
+either path backwards counts as the same connectivity. Improper slots
+keep their exact order. For example,
+`(17, 41, 5, 6)` needs `(83, 41, 5, 6)` in the same improper list.
+An invalid selection raises an error before either row changes.
+
+Here the angle maps to its own reversal. The bond lengths exchange places,
+so the harmonic energy stays at 2 eV and the move is accepted. The driver
+scores the full trial in the stored term order. Directional coefficients,
+fields or different nonbonded interactions can change the energy. The
+proposal is its own inverse, so the acceptance probability is
+$\min(1, \exp[-\Delta U/(k_B T)])$.
 
 ```python
 import atomiverse as atv
@@ -981,8 +1159,8 @@ frame.meta["units_style"] = "metal"
 atoms = molpy.Block()
 atoms.insert("tag", np.array([17, 41, 83], dtype=np.int32))
 atoms.insert("mass", np.array([1.0, 12.0, 2.0]))
-atoms.insert("x", np.array([2.0, 4.0, 5.0]))
-atoms.insert("y", np.full(3, 4.0))
+atoms.insert("x", np.array([2.0, 4.0, 4.0]))
+atoms.insert("y", np.array([4.0, 4.0, 5.0]))
 atoms.insert("z", np.full(3, 4.0))
 frame["atoms"] = atoms
 bonds = molpy.Block()
@@ -990,12 +1168,19 @@ bonds.insert("atomi", np.array([0, 1], dtype=np.uint32))
 bonds.insert("atomj", np.array([1, 2], dtype=np.uint32))
 bonds.insert("type_id", np.zeros(2, dtype=np.uint32))
 frame["bonds"] = bonds
+angles = molpy.Block()
+for key, value in zip(("atomi", "atomj", "atomk", "type_id"), (0, 1, 2, 0)):
+    angles.insert(key, np.array([value], dtype=np.uint32))
+frame["angles"] = angles
 
 mc = atv.montecarlo.MC(300.0, 42, units="metal")
 mc.set_mover(atv.montecarlo.AtomIdentityExchangeMove(pairs=[(17, 83)]))
 mc.set_evaluator(atv.potentials.bond.Harmonic([2.0], [1.0]))
+mc.set_evaluator(atv.potentials.angle.Harmonic([1.0], [np.pi / 2]))
 mc.run(frame, 1)
-assert list(frame["atoms"]["x"]) == [5.0, 4.0, 2.0]
+assert list(frame["atoms"]["x"]) == [4.0, 4.0, 2.0]
+assert list(frame["atoms"]["y"]) == [5.0, 4.0, 4.0]
+assert np.isclose(mc.current_energy(), 2.0)
 ```
 
 ## Measure bidirectional work
@@ -1191,10 +1376,17 @@ An empty host needs no type column and gives unit weights.
 
 Use `Remd` to sample a cold configuration while allowing exchanges with
 warmer replicas. Each slot starts from the same geometry and has its own
-velocity Verlet integrator, velocity draw and CSVR thermostat. The Python
-interface accepts one `atv.potentials.bond.Harmonic` evaluator. Supply a nonempty bonds block
-with zero-based endpoint rows and positive coefficients for each raw
-`type_id`. Calling `set_evaluator` again replaces the copied tables.
+velocity Verlet integrator, velocity draw and CSVR thermostat. All slots
+share the same physical potential. Choose `atv.potentials.pair.LJCut`,
+`atv.potentials.bond.Harmonic` or both. Each `set_evaluator` copies the
+settings and replaces only the term of that kind. The order is immaterial.
+
+For LJ, call `set_neighbor` with a cutoff covering every pair cutoff.
+Each slot builds its own list. The skin defaults to the run style's value.
+Scalar and typed coefficients, special weights, energy shifts and tail
+corrections have the same meaning as in MD. For harmonic bonds, supply a
+nonempty bonds block with zero-based endpoint rows and positive
+coefficients for each raw `type_id`.
 
 Supply finite positive masses for all atoms. Each bond must have a finite,
 nonzero minimum-image length. Invalid inputs and nonfinite replica energies
@@ -1202,7 +1394,8 @@ abort the call before it writes results to the Frame.
 
 This dimer uses metal units. Both time arguments are in ps, temperatures
 are in K and the energy is in eV. The spring energy is
-\(2.5(r-4)^2\) for a distance in Å.
+\(2.5(r-4)^2\) for a distance in Å. The bonded pair also feels half
+the shifted LJ interaction.
 
 ```python
 import atomiverse as atv
@@ -1226,24 +1419,50 @@ frame["bonds"] = bonds
 
 run = atv.md.Remd([200, 600, 1800, 5400], dt=0.001, steps_per_exchange=800, seed=7, thermostat_tau=0.1, units="metal")
 run.set_evaluator(atv.potentials.bond.Harmonic([2.5], [4.0]))
-run.run(frame, n_exchanges=4)
+run.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5, s12=0.5))
+run.set_neighbor(atv.neighbor.NeighborList(8.5, 0.3))
+run.run(frame, n_exchanges=1)
+run.run(frame, n_exchanges=3, continue_run=True)
 assert run.exchange_attempts == 6
-print(run.exchange_accepts, frame.meta["energy"])
+cold = run.slot_frame(0)
+print(run.exchange_accepts, frame.meta["energy"], cold["atoms"]["fx"])
 ```
 
 Choose at least two strictly increasing positive temperatures. Starting
 with slots (0, 1), (2, 3), …, alternate with (1, 2), (3, 4), … after each
 MD interval. A two-slot ladder has no pair on the second round.
 
-Each call starts fresh from the supplied Frame and restarts the seed.
-The counters describe the last completed call. The Frame receives the
+The [Sugita–Okamoto rule](https://doi.org/10.1016/S0009-2614(99)01123-9)
+accepts with probability
+\(\min(1, \exp[(\beta_i-\beta_j)(U_i-U_j)])\), where
+\(\beta_i=1/(k_B T_i)\) and \(U_i\) is the full potential energy.
+Incoming velocities scale by \(\sqrt{T_{\rm new}/T_{\rm old}}\), so the
+two kinetic contributions to the log probability exchange places and the
+joint Jacobian is one. Forces and images follow the configuration by atom tag.
+
+By default, `run` starts fresh from the supplied Frame and restarts the seed.
+To keep the programs, thermostat states, random streams, alternating schedule
+and cumulative counters, pass `continue_run=True` on the same unchanged output
+Frame. A successful setter or a failure while continuing requires a fresh
+start. A rejected setter leaves the settings, slots and counters intact.
+For example, `set_neighbor` raises `ValueError` for a negative skin and
+`RuntimeError` for a negative or nonfinite cutoff or a nonfinite sum of
+cutoff and skin. For scalar `LJCut`, `set_evaluator` requires nonnegative
+epsilon and positive sigma and cutoff. These values and the special
+weights must be finite or the setter raises `ValueError`. The run checks
+list coverage and the bond types present in the Frame.
+After a successful run, `slot_frame(i)` returns an independent
+copy in input order and units, including the physical velocities and forces.
+Slots are numbered from zero in increasing temperature order.
+
+The input Frame receives the
 coldest slot's coordinates in input order and its serializable metadata,
 including potential energy and the configurational virial (`stress`).
 The kinetic energy and kinetic tensor describe the replica after CSVR and
 exchange rescaling. Accumulated thermostat work stays with its temperature
 slot, so `conserved` is the sum of the final potential, kinetic and bath
 energies and may jump at an exchange. The Frame's velocities, forces and box retain their
-input values. Recompute forces before using them at the returned geometry.
+input values. Use `slot_frame(0)` for the corresponding dynamical state.
 
 
 ## Compare two couplings at fixed coordinates
@@ -1300,6 +1519,62 @@ is singular at 1, so omit that endpoint. To evaluate soft Coulomb instead,
 import `CoulSoft` from the same module, supply `CoulSoft(cutoff=8, sigma_c=3)`
 and include a per-atom `charge` column in elementary charges. Collect the
 energy differences over an ensemble for subsequent free-energy analysis.
+
+## Decouple a solute from its solvent
+
+Pass `cross_only=True` to `LJSoft`, `CoulSoft`, or both on a complete local
+Frame. Set the unsigned integer column `atoms.group_mask` to 1 for each
+solute atom and 2 for each solvent atom. Each atom needs exactly one label.
+The default (`False`) couples every pair and ignores group membership.
+
+Python imports the labels with `kColMigrate` so they follow atoms through
+spatial sorting. When constructing a C++ Frame directly, set this bit in
+`ColumnSpec::flags` when inserting `atoms.group_mask`. Both terms reject
+a column without it in cross-only mode.
+
+At zero coupling the solute and solvent retain their internal interactions.
+Only pairs across the two groups contribute to `dU_dlambda()`, even at full
+coupling. A Frame with just one group therefore has zero derivative.
+Same-group interactions always use the hard potential, so overlapping LJ
+sites or overlapping nonzero charges within a group are singular at any
+coupling. The cutoff applies to the original separation. Subtracting the
+hard potential at the cutoff can leave a jump there for softened pairs.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(8.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([1.0, 2.2, 1.0, 2.2]))
+atoms.insert("y", np.array([1.0, 1.0, 2.3, 2.3]))
+atoms.insert("z", np.ones(4))
+atoms.insert("mass", np.ones(4))
+atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
+atoms.insert("group_mask", np.array([1, 1, 2, 2], dtype=np.uint64))
+atoms.insert("charge", np.array([0.75, -0.75, 0.5, -0.5]))
+frame["atoms"] = atoms
+
+driver = atv.Evaluate(units="lj")
+driver.set_neighbor(atv.neighbor.NeighborList(3, 0.3))
+lj = atv.potentials.pair.LJSoft(0.8, 1, 3, p=2, cross_only=True)
+coul = atv.potentials.pair.CoulSoft(3, 0.875, p=2, cross_only=True)
+driver.set_evaluator(lj)
+driver.set_evaluator(coul)
+for coupling in (0, 0.375, 1):
+    lj.set_lambda(coupling)
+    coul.set_lambda(coupling)
+    driver.run(frame)
+    print(coupling, frame.meta["energy"], lj.dU_dlambda() + coul.dU_dlambda())
+```
+
+Use the same terms with local MD, or give a fresh term to
+`SoftCorePerturbation` for paired endpoints. Keep the labels fixed throughout
+a `switching_work` trajectory. Both `cross_only` and `lambda_` are read-only.
+Change the coupling with `set_lambda` between runs.
 
 ### Thermodynamic integration across windows
 

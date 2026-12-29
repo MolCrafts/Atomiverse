@@ -22,6 +22,11 @@
 #include "atomiverse/cpu/electrodes/charge_aspc.h"
 #include "atomiverse/cpu/electrodes/internal/gaussian_ewald_2d.h"
 
+namespace ATV::python
+{
+struct ConstPotBinding;
+}
+
 namespace ATV::cpu
 {
 class ElastanceObserver;
@@ -337,20 +342,21 @@ class ConstPotBO : public cpu::Component
     /// @brief Thomas–Fermi hardness \(A_{ii}\mathrel{+}= 4\pi k_e
     ///        l_{\mathrm{TF}}^{2}/v_i\) with one volume per site (Scalfi et al. 2020).
     /// @param l_tf Screening length \(l_{\mathrm{TF}}\) [Å], >= 0.
-    /// @param site_volume Static volumes \(v_i\) [Å³] in Frame row order at build.
-    ///        With screening, supply one entry per owned atom. Electrode volumes
-    ///        must be finite and positive and follow tags across sorts. Ion
-    ///        entries are ignored. This replaces the common density.
+    /// @param site_volume Static volumes \(v_i\) [Å³] in owned input-row order.
+    ///        With positive screening, build checks for one entry per owned atom
+    ///        and finite positive electrode volumes. Other rows are ignored.
+    ///        Volumes replace the common density and follow tags across sorts.
     void set_thomas_fermi(double l_tf, std::vector<double> site_volume);
     /// @brief Thomas–Fermi screening length [Å].
     [[nodiscard]] double l_tf() const noexcept { return l_tf_; }
     /// @brief Common site density [1/Å³], 0 with per-site volumes.
     [[nodiscard]] double site_density() const noexcept { return site_density_; }
-    /// @brief Volumes by Frame row at build [Å³], empty with a common density.
+    /// @brief Volumes by owned input row [Å³], empty with a common density.
     [[nodiscard]] const std::vector<double>& site_volume() const noexcept { return site_volume_; }
 
   private:
     friend class cpu::ElastanceObserver;
+    friend struct ATV::python::ConstPotBinding;
     double eta_;
     ATV::md::ElectrodeNeutrality neutrality_ = ATV::md::ElectrodeNeutrality::Electrodes;
     bool write_electrode_forces_ = false;
@@ -364,6 +370,7 @@ class ConstPotBO : public cpu::Component
     double l_tf_ = 0.0;
     double site_density_ = 0.0;
     std::vector<double> site_volume_;
+    TagIndex volume_rows_; ///< Python input rows before the MD handle restores engine order.
     /// @brief Refuse an option that only the finite-cell solve has.
     void require_finite_cell_(const char* option) const;
     [[nodiscard]] bool neutral_() const noexcept { return neutrality_ != ATV::md::ElectrodeNeutrality::None; }
@@ -444,7 +451,7 @@ class ConstPotBO : public cpu::Component
     void build_matrix_(const cpu::Frame& frame);
     void factor_matrix_();
     /// @brief Adds the Thomas-Fermi hardness to the diagonal of the elastance.
-    void add_thomas_fermi_(int nlocal);
+    void add_thomas_fermi_(const Frame& frame);
     void build_rhs_(const cpu::Frame& frame);
     void solve_(bool use_history);
     /// @brief CG solve \(A x = b\) (row-major SPD \(A\)), starting from \(x\).
