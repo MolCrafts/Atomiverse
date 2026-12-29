@@ -5,11 +5,13 @@
 #include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/frame/group_mask.h"
+#include "atomiverse/cpu/frame/point_dipole.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/units/frame.h"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -93,7 +95,9 @@ Columns validate_exchange_schema(const molrs::FrameRef& src, std::span<const std
                                                  "fz",      "mass",        "charge",     "atomic_number",
                                                  "type_id", "type",        "element",    "formal_charge",
                                                  "h_count", "is_aromatic", "tag",        "ix",
-                                                 "iy",      "iz",          "group_mask", "pw_species"},
+                                                 "iy",      "iz",          "group_mask", "pw_species",
+                                                 "mux",     "muy",         "muz",        "tqx",
+                                                 "tqy",     "tqz"},
                                   fixed, qm_mask, intermediate, mask);
     validate_columns(src, "bonds", {"atomi", "atomj", "type_id", "type", "bond_type", "bond_number"});
     validate_columns(src, "angles", {"atomi", "atomj", "atomk", "type_id", "type"});
@@ -293,6 +297,31 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         copy_real(key);
 
+    const auto copy_triple = [&](const auto& keys, ColumnSpec spec) {
+        const auto present = [&](auto key) { return has_column(columns, key.key); };
+        if (!std::ranges::any_of(keys, present))
+        {
+            for (auto key : keys)
+                if (frame.has("atoms", key.key))
+                    frame.block("atoms").erase(key.key);
+            return;
+        }
+        if (!std::ranges::all_of(keys, present))
+            throw std::runtime_error("cpu::from_molpy: supply all three components of atoms." +
+                                     std::string(keys[0].key) + ", " + keys[1].key + ", " + keys[2].key);
+        for (auto key : keys)
+        {
+            if (!frame.has("atoms", key.key))
+                frame.block("atoms").insert(key.key, spec);
+            copy_real(key);
+            const auto* values = frame.span(key).data();
+            if (!std::all_of(values, values + n, [](auto value) { return std::isfinite(value); }))
+                throw std::runtime_error("cpu::from_molpy: expected finite values for atoms." + std::string(key.key));
+        }
+    };
+    copy_triple(kPointMoments, kMomentColumn);
+    copy_triple(kPointTorques, kTorqueColumn);
+
     // molpy stores ix/iy/iz as i32 (`DType::Int`, core/schema `IX`), the
     // exact width of ATV's per-component `ImageInt`, so images cross with no
     // narrowing; `frame_column_i32` rejects any other column dtype.
@@ -329,7 +358,8 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
 /// one could miss: topology, optional dynamic fields and unborrowed columns.
 bool can_reuse_storage(const molrs::FrameRef& src, const Columns& columns, const internal::AtomViews& views)
 {
-    if (!views.integer.contains("tag") || has_column(columns, "group_mask") || has_column(columns, "pw_species"))
+    if (!views.integer.contains("tag") || has_column(columns, "group_mask") || has_column(columns, "pw_species") ||
+        has_column(columns, "mux") || has_column(columns, "tqx"))
         return false;
     const auto unborrowed = [&](const auto& borrowed) {
         return [&](const char* key) { return has_column(columns, key) && !borrowed.contains(key); };

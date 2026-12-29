@@ -83,6 +83,9 @@ class PairRowPartition
         return team * per;
     }
 
+    /// @brief Reserve owner-row prefix storage before the first list is published.
+    void reserve(int rows) { prefix_.reserve(static_cast<std::size_t>(rows) + 1); }
+
     /// @brief Rebuild from a CSR half list.
     /// @param inum       Number of rows walked.
     /// @param ilist      Row index of the ii-th walked row.

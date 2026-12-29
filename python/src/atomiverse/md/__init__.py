@@ -949,6 +949,7 @@ _MD_EVALUATORS = (
     _cpp.FixWallMorse,
     _cpp.FixWallRegion,
     _cpp.PairCoulSoft,
+    _cpp.PairLJDipoleCut,
     _cpp.PairLJCutTip4pLong,
     _cpp.PairLJSoft,
     _cpp.PairMieCut,

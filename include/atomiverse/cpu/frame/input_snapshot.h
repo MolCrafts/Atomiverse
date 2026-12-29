@@ -23,7 +23,8 @@ class FrameInputSnapshot
     static bool state_input(std::string_view block, const ColumnRef& column)
     {
         return ((column.flags & kColMigrate) != 0u) &&
-               !(block == "atoms" && (column.key == "fx" || column.key == "fy" || column.key == "fz"));
+               !(block == "atoms" && (column.key == "fx" || column.key == "fy" || column.key == "fz" ||
+                                      column.key == "tqx" || column.key == "tqy" || column.key == "tqz"));
     }
 
     template <class Select>

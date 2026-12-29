@@ -87,6 +87,9 @@ LJCut = _cpp.PairLJCut
 #: inside the Coulomb cutoff).
 LJCutCoulLong = _cpp.PairLJCutCoulLong
 
+#: Fixed permanent point moments and LJ interactions with independent cutoffs.
+LJDipoleCut = _cpp.PairLJDipoleCut
+
 #: Implicit M site for local Evaluate. See PairLJCutTip4pCut for tag requirements.
 LJCutTip4pCut = _cpp.PairLJCutTip4pCut
 LJCutTip4pLong = _cpp.PairLJCutTip4pLong
@@ -206,6 +209,7 @@ __all__ = [
     "LJCutCoulLong",
     "LJCutTip4pCut",
     "LJCutTip4pLong",
+    "LJDipoleCut",
     "LJExpand",
     "LJSmooth",
     "LJSoft",

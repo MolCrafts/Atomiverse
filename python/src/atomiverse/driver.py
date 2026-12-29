@@ -167,8 +167,8 @@ class Evaluate:
         check_low = self.device == "cpu" and hasattr(_cpp, "QmmmOniom")
         if check_low:
             oniom = isinstance(method, _cpp.QmmmOniom)
-            lj = isinstance(method, (_cpp.PairLJCut, _cpp.PairLJCutCoulLong))
-            coul = isinstance(method, _cpp.PairCoulCut)
+            lj = isinstance(method, (_cpp.PairLJCut, _cpp.PairLJCutCoulLong, _cpp.PairLJDipoleCut))
+            coul = isinstance(method, (_cpp.PairCoulCut, _cpp.PairLJDipoleCut))
             if oniom and self._oniom is not None:
                 raise ValueError("Register QmmmOniom only once")
             if (oniom and (self._has_lj or (method.with_coulomb and self._has_coul_cut))) or (
@@ -203,6 +203,7 @@ class Evaluate:
                         method,
                         (
                             _cpp.PairLJCutCoulLong,
+                            _cpp.PairLJDipoleCut,
                             _cpp.PairLJCutTip4pCut,
                             _cpp.PairLJCutTip4pLong,
                             _cpp.PairCoulCut,

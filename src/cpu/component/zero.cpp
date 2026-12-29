@@ -6,6 +6,8 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/frame/point_dipole.h"
+#include <algorithm>
 
 namespace ATV::cpu
 {
@@ -27,6 +29,9 @@ void ZeroForces::launch(const cpu::LaunchContext& ctx)
     // Single-rank: `owned_count` == atoms.size() and n_ghost == 0, so this is
     // the full (and only) array. See owned_range.h for the row-range contract.
     const int n = owned_count(ctx);
+    for (auto key : kPointTorques)
+        if (f.has("atoms", key.key))
+            std::fill_n(f.span(key).data(), n, 0.);
     // Hoisted once before the OMP region -- never span() inside a parallel
     // region (data race + the runtime resolution-budget assertion).
     AccReal* __restrict sp_fx = f.span(kAtom_fx);
@@ -58,6 +63,9 @@ void ZeroEnergy::launch(const cpu::LaunchContext& ctx)
     // of the terms.
     for (const auto* key : kEnergyAccumulators)
         ctx.frame.meta.get(*key) = 0;
+    for (auto key : kPointEnergies)
+        if (ctx.frame.meta.contains(key.key))
+            ctx.frame.meta.get(key) = 0;
 }
 
 // ── ZeroStress ───────────────────────────────────────────────────
