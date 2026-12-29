@@ -38,8 +38,11 @@ Dftb0Lattice::RealSolve::RealSolve(std::size_t n) : solver(n)
     p.resize({n, n});
 }
 
+// ZHEEVD keeps n reflectors' coefficients and n² tridiagonal eigenvector
+// entries in WORK. Leave ZUNMTR room for a 64-column panel instead of
+// the minimum one column so it can apply reflectors with level-3 BLAS.
 Dftb0Lattice::ComplexSolve::ComplexSolve(std::size_t n)
-    : h(n * n), s(n * n), p(n * n), work(n * n + 2 * n), rwork(1 + 5 * n + 2 * n * n), iwork(3 + 5 * n)
+    : h(n * n), s(n * n), p(n * n), work(n * n + n + 64 * n), rwork(1 + 5 * n + 2 * n * n), iwork(3 + 5 * n)
 {
 }
 
