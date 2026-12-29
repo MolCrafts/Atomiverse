@@ -1,13 +1,14 @@
 """Typed umbrella construction and native driver ownership."""
 
 import gc
-from math import exp, pi, sqrt
+from math import atan2, cos, exp, pi, sin, sqrt, tau
 
 import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
 from _domains import needs
+from _torsion import check_torsion, torsion_frame
 
 
 @pytest.fixture
@@ -263,6 +264,54 @@ def test_rmsd_uniform_dilation_with_unselected_endpoints():
     assert window.last_bias_energy() == pytest.approx(0.5 * np.sum(xyz**2))
     for axis, expected in zip("xyz", xyz.T, strict=True):
         np.testing.assert_allclose(current["atoms"]["f" + axis], np.pad(-expected, 1), atol=1e-12, rtol=1e-12)
+
+
+@needs("ATV_BUILD_PATH")
+@pytest.mark.parametrize("u", [-0.25, 0.25])
+@pytest.mark.parametrize("t", [-0.25, -0.125, 0.0, 0.125, 0.25])
+def test_window_signed_torsion(u, t):
+    frame = torsion_frame(t)
+    cv = atv.bias.DihedralCV(1, 2, 3, 4)
+    for options in ({}, {"periodic": False}, {"periodic": True}):
+        periodic = options.get("periodic", False)
+        for turn in range(-2, 3) if periodic else (0,):
+            center = atan2(u, -1) + turn * tau
+            window = atv.bias.HarmonicBias(cv, 2, center, **options)
+            assert window.periodic is periodic
+            atv.Evaluate(units="metal").set_evaluator(window).run(frame)
+            d = atan2(t, -1) - center
+            if periodic:
+                d = 0.0 if t == u else atan2(sin(d), cos(d))
+            check_torsion(frame, window, t, d * d, -2 * d)
+
+
+@needs("ATV_BUILD_PATH")
+@pytest.mark.parametrize("center", [-pi, pi])
+@pytest.mark.parametrize("z", [-(2**-53), 0.0, 2**-53])
+def test_periodic_window_force_at_rounded_half_turn(center, z):
+    frame = torsion_frame(0)
+    frame["atoms"]["y"][3] = 6
+    frame["atoms"]["z"][:] = [0, 0, 0, z]
+    window = atv.bias.HarmonicBias(atv.bias.DihedralCV(1, 2, 3, 4), 2, center, periodic=True)
+    atv.Evaluate(units="metal").set_evaluator(window).run(frame)
+    # Azimuth from the negative y axis, with ds/dz_1 = -1.
+    d = atan2(-z, -1) if z else pi
+    assert window.last_cv() == z
+    assert frame["atoms"]["fz"][0] == pytest.approx(2 * d, rel=1e-12)
+
+
+@needs("ATV_BUILD_PATH")
+def test_periodic_window_arguments():
+    cv = atv.bias.DihedralCV(1, 2, 3, 4)
+    with pytest.raises(TypeError):
+        atv.bias.HarmonicBias(atv.bias.AngleCV(1, 2, 3), 2, 0, periodic=True)
+    with pytest.raises(TypeError):
+        atv.bias.HarmonicBias(cv, 2, 0, True)
+    with pytest.raises(ValueError, match="finite"):
+        atv.bias.HarmonicBias(cv, 2, np.nan, periodic=True)
+    bias = atv.bias.HarmonicBias(cv, 2, 0, periodic=True)
+    with pytest.raises(AttributeError):
+        bias.periodic = False
 
 
 @needs("ATV_BUILD_PATH", "ATV_BUILD_MD")

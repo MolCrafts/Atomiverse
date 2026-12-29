@@ -207,6 +207,9 @@ class CellList
     xt::xtensor<int, 1> cell_offset_;  ///< Prefix sum [total_cells].
     xt::xtensor<int, 1> binned_atoms_; ///< Sorted atom indices [capacity].
 
+    // Cartesian columns in bin order for the forward runs of refresh_half.
+    mutable std::vector<double> binned_positions_;
+
     // Cartesian stencil offsets: interior rows add the cached flat offset;
     // boundary rows use the triples for per-axis wrapping or clipping.
     /// @brief Stencil offset triple. Used by `build_half`/`build_full`

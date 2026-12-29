@@ -136,7 +136,7 @@ void bind_cell_stress(Class& cls)
         "Write energy, charges and extensive virial in Frame units. "
         "Return intensive stress (xx, yy, zz, xy, xz, yz) in the "
         "Frame pressure unit (eV/A^3 for electronic units). "
-        "Shear components are tensor entries in the symmetric stress tensor.");
+        "Shear components are tensor entries at Gamma and on supported k meshes.");
 }
 
 /// @brief Convergence, iteration cap and mixing of an SCC method.
@@ -159,7 +159,7 @@ template <class Method, class... Base>
 void bind_gfn1(nb::module_& m, const char* name, const char* device)
 {
     nb::class_<Method, Base...> cls(m, name,
-                                    "Molecular GFN1-xTB for H/C/N/O. The energy is "
+                                    "Molecular GFN1-xTB for H/C/N/O, plus P and S on CPU. The energy is "
                                     "the electronic Helmholtz free energy.");
     cls.def_prop_ro("device", [device](const Method&) { return device; })
         .def(nb::init<int, int, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
@@ -354,25 +354,19 @@ void bind_semiempirical(nb::module_& m)
     bind_last_results(ipea);
     bind_last_scc(ipea);
 
-    nb::class_<DFTB0, cpu::Component> dftb0(m, "DFTB0",
-                                            "Non-SCC mio-1-1 tight binding for neutral closed-shell CHNO "
-                                            "molecules.");
-    dftb0.def(nb::init<>());
-    bind_entries(dftb0);
-    bind_last_results(dftb0);
-
     // ── SCC-DFTB2 ─────────────────────────────────────────────────────
     nb::enum_<DftbBoundary>(m, "DftbBoundary",
                             "Cluster or lattice Hamiltonian — an isolated molecule or a "
                             "supercell. These are DIFFERENT Hamiltonians, not an approximation of "
-                            "one another: under `lattice` the second-order term carries the "
+                            "one another: in SCC methods the lattice second-order term carries the "
                             "Ewald-summed 1/R interaction of every periodic image, which does not "
                             "vanish for a neutral cell because the charge distribution still has "
                             "a dipole. A large empty box is therefore NOT a way to get an "
                             "isolated molecule.")
-        .value("cluster", DftbBoundary::cluster, "Isolated molecule: no lattice images anywhere.")
+        .value("cluster", DftbBoundary::cluster,
+               "Molecule without a lattice sum. DFTB0 uses one minimum image per pair in a periodic box.")
         .value("lattice", DftbBoundary::lattice,
-               "3-D lattice: image-summed H0/S/repulsive and an Ewald-summed "
+               "3-D lattice: image-summed H0/S/repulsive and, for SCC only, an Ewald-summed "
                "charge kernel.");
 
     using cpu::semiempirical::GFN2;
@@ -398,9 +392,8 @@ void bind_semiempirical(nb::module_& m)
                "DFTB.org mio-1-1 H/C/N/O — onsite energies, Hubbard U, the "
                "two-centre grids and the spline repulsive.")
         .value("threeob", DftbSkSet::ThreeOb,
-               "DFTB.org 3ob-3-1 organic CHNO. DFTB2 has it for clusters only: it "
-               "has no lattice sum, so it rejects boundary=lattice and any "
-               "k-mesh beyond Gamma.");
+               "DFTB.org 3ob-3-1 organic CHNO. DFTB2 accepts neutral closed-shell "
+               "clusters and fully periodic Gamma cells at zero temperature.");
 
     nb::class_<DftbSpinConstant>(m, "DftbSpinConstant",
                                  "One element's shell-resolved collinear spin constants W^A_ll' "
@@ -465,9 +458,23 @@ void bind_semiempirical(nb::module_& m)
         .def_prop_ro("hydrogen_damping", &DFTB3::hydrogen_damping, "Dimensionless damping exponent or None.")
         .def("set_hubbard_derivatives", &DFTB3::set_hubbard_derivatives, nb::arg("derivatives_ha"),
              "Set the Hubbard derivatives by atomic number [Ha]. Every element of the "
-             "frame needs one; k3obHubbardDerivsHa is the published 3ob table.")
+             "frame needs one. Use k3obHubbardDerivsHa for 3ob. Only a threeob cluster accepts "
+             "an explicit table of 96 zeros for the second-order limit.")
         .def_prop_ro("hubbard_du_ha", &DFTB3::hubbard_du_ha,
-                     "Hubbard derivatives by atomic number [Ha]; 0 for an element without one.")
+                     "Hubbard derivatives by atomic number [Ha], or None until a table is set.")
+        .def(
+            "td_casida",
+            [](const DFTB3& self, nb::object frame_obj, int n_states, int n_occ_window, int n_virt_window) {
+                require_no_launcher();
+                auto fref = borrow_molpy_frame(std::move(frame_obj));
+                auto work = cpu::from_molpy(*fref);
+                nb::gil_scoped_release release;
+                return self.td_casida(work, n_states, n_occ_window, n_virt_window);
+            },
+            nb::arg("frame"), nb::arg("n_states"), nb::arg("n_occ_window") = 0, nb::arg("n_virt_window") = 0,
+            "Return the lowest neutral closed-shell threeob cluster singlets [eV] with the full SCC charge Hessian. "
+            "Uses Frame lengths and preserves the Frame and last results. Windows count frontier orbitals "
+            "(0 means all, 512 pairs maximum). A zero or negative squared excitation energy raises RuntimeError.")
         .def("last_e2", &DFTB3::last_e2, "Quadratic SCC energy in the units of last_energy().")
         .def("last_e3", &DFTB3::last_e3, "Cubic SCC energy in the units of last_energy().");
     bind_scc_controls(dftb3);
@@ -494,6 +501,28 @@ void bind_semiempirical(nb::module_& m)
         .def_ro("a1", &DftbD3::a1, "BJ radius scale (dimensionless).")
         .def_ro("a2", &DftbD3::a2, "BJ radius offset [Bohr].");
     bind_monkhorst_pack(m);
+    nb::class_<DFTB0, cpu::Component> dftb0(
+        m, "DFTB0", "Neutral closed-shell mio-1-1 tight binding. A lattice requires a global gap above 1e-8 Hartree.");
+    dftb0.def(nb::init<DftbBoundary>(), nb::arg("boundary") = DftbBoundary::cluster)
+        .def_prop_ro("boundary", &DFTB0::boundary, "Cluster or lattice Hamiltonian.")
+        .def("set_k_points", &DFTB0::set_k_points, nb::arg("k_points"), "Select a Monkhorst-Pack mesh for a lattice.")
+        .def_prop_ro("k_points", &DFTB0::k_points, nb::rv_policy::copy, "Mesh, Gamma by default.")
+        .def("last_stress", &DFTB0::last_stress, "Intensive tensor in Frame pressure units, zero when unrequested.")
+        .def(
+            "last_eigenvalues",
+            [](const DFTB0& self) {
+                const auto rows = self.last_eigenvalues();
+                const auto cols = rows.empty() ? 0 : rows.front().size();
+                std::vector<double> values;
+                values.reserve(rows.size() * cols);
+                for (const auto& row : rows)
+                    values.insert(values.end(), row.begin(), row.end());
+                return to_matrix_array(values, rows.size(), cols);
+            },
+            "Sampled k points by ascending band, in Frame energy units.");
+    bind_entries(dftb0);
+    bind_last_results(dftb0);
+    bind_cell_stress(dftb0);
 
     // No Python base: DFTB2's cpu::Component base is not its first base
     // (Driver<scc::Phase> is), and the binding's base cast applies no pointer
@@ -517,7 +546,9 @@ void bind_semiempirical(nb::module_& m)
              "spin multiplicity 2S+1 and electronic_temperature [K]. A "
              "declared cell counts as a lattice, so an isolated molecule must "
              "say boundary=cluster. A positive temperature needs a "
-             "closed-shell cluster, and threeob a neutral one.")
+             "closed-shell cluster. Threeob requires a neutral closed shell. Its lattice "
+             "uses undamped second-order SCC at Gamma and needs a NeighborList in a driver.")
+        .def_prop_ro("neighbor_cutoff", &DFTB2::neighbor_cutoff, "Required periodic 3ob neighbor cutoff [Å].")
         .def_prop_ro("sk_set", &DFTB2::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB2::boundary, "Cluster or lattice Hamiltonian (see DftbBoundary).")
         .def_prop_ro("charge", &DFTB2::charge, "Net molecular charge [e].")
@@ -541,7 +572,7 @@ void bind_semiempirical(nb::module_& m)
         .def_prop_ro("u_eff", &DFTB2::u_eff, "Effective Hubbard parameter per atomic number [eV].")
         .def("set_k_points", &DFTB2::set_k_points, nb::arg("k_points"),
              "Sample the Brillouin zone on a MonkhorstPack mesh. More than Gamma "
-             "needs boundary=lattice.")
+             "needs mio with boundary=lattice.")
         .def_prop_ro("k_points", &DFTB2::k_points, nb::rv_policy::copy, "Monkhorst-Pack mesh; Gamma by default.")
         .def("set_dispersion", &DFTB2::set_dispersion, nb::arg("d3").none(),
              "Add the DFT-D3(BJ) correction with the given DftbD3 parameters; None removes it.")
@@ -583,7 +614,7 @@ void bind_semiempirical(nb::module_& m)
             "On insulating meshes only the Bloch arrays carry charges and response. Length-form optics are empty. "
             "Windows count frontier orbitals per k (0 means all, "
             "512 pairs maximum). Scale 0 gives bare gaps. Triplets require "
-            "the constants of set_spin.")
+            "the constants of set_spin. A zero or negative squared excitation energy raises RuntimeError.")
         .def("last_e_band", &DFTB2::last_e_band,
              "Band-structure energy sum(n_i eps_i). This and the other "
              "last_e_* terms use the units of last_energy().")
@@ -594,7 +625,7 @@ void bind_semiempirical(nb::module_& m)
         .def("last_e_disp", &DFTB2::last_e_disp, "D3(BJ) energy including optional ATM; 0 without a correction.")
         .def("last_stress", &DFTB2::last_stress,
              "Intensive cell stress of the last evaluation as returned by "
-             "stress(frame). Zero when stress was not requested.")
+             "calc_stress(frame). Zero when stress was not requested.")
         .def("last_mulliken_spin", &DFTB2::last_mulliken_spin,
              "Per-atom Mulliken spin population m = N_alpha - N_beta [e].");
     bind_scc_controls(dftb2);
