@@ -31,6 +31,7 @@
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_stages.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
+#include "atomiverse/cpu/units/frame.h"
 
 namespace ATV::cpu::semiempirical::internal::dftb2
 {
@@ -63,11 +64,15 @@ struct Scc3obResult
 namespace ATV::cpu::semiempirical
 {
 
-struct DFTB2::Workspace
+struct DFTB2::Workspace : NeighborConsumer
 {
     using Base = cpu::Driver<ATV::scc::Phase>;
     DFTB2* owner;
     gpw::AtmWorkspace atm;
+    gpw::D3PeriodicWorkspace periodic_d3;
+    double length_per_angstrom = 1.;
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return owner->dispersion_->cutoff * length_per_angstrom; }
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
     const dispersion::D3Params* dispersion_params = nullptr;
     void prepare_dispersion(const Frame& frame)
     {
@@ -99,17 +104,29 @@ struct DFTB2::Workspace
             }
             return p;
         }();
-        dispersion_params = &params;
-        if (d3.three_body)
+        double heights[3]{};
+        if (d3.periodic)
         {
-            double cell[3]{};
-            if (d3.periodic)
+            length_per_angstrom = 1.;
+            if (units::has_frame_units(frame))
             {
-                for (int a = 0; a < 3; ++a)
-                    cell[a] = frame.box.length(a) * units::kAngstromInBohr;
+                const auto run =
+                    units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
+                length_per_angstrom =
+                    units::convert(1., units::PhysicalUnits::from_style("electronic").length(), run.length());
             }
-            atm.resize(frame.nlocal(), d3.periodic ? cell : nullptr);
+            for (int a = 0; a < 3; ++a)
+            {
+                heights[a] = frame.box.face_height(a) * units::kAngstromInBohr / length_per_angstrom;
+                if (!frame.box.periodic()[a] || !(heights[a] > 0) || !std::isfinite(heights[a]))
+                    throw std::invalid_argument("DFTB2 D3 requires a finite fully periodic cell");
+            }
+            periodic_d3.resize(frame.nlocal());
         }
+        if (d3.three_body)
+            atm.resize(frame.nlocal(), d3.periodic ? heights : nullptr,
+                       std::min(40., d3.cutoff * units::kAngstromInBohr));
+        dispersion_params = &params;
     }
 
     std::optional<internal::Gfn1Filling> filling;
@@ -326,7 +343,7 @@ struct DFTB2::Workspace
     void record(bool predicted);
     [[nodiscard]] double hubbard_energy(const Frame& f, const std::vector<double>& dq) const;
     void hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host);
-    double add_dispersion(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress);
+    double add_dispersion(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress, const LaunchContext* mounted);
     void require_finite(bool want_forces, bool want_stress) const;
 
     template <class Shift, class Diagonalize, class Charges, class Accept, class Mix>

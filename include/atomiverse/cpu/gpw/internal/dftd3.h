@@ -28,11 +28,17 @@
 
 #include <array>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/core/dispersion/internal/d3_zero.h"
+
+namespace ATV::cpu
+{
+struct LaunchContext;
+}
 
 namespace ATV::cpu::gpw
 {
@@ -77,8 +83,25 @@ struct AtmWorkspace
     std::vector<std::vector<AtmImage>> images;
     std::vector<Partial> partials;
     /// @brief Reserve forward images and reduction buffers.
-    /// @param n Atom count. @param cell Periodic lengths [Bohr], null for molecules.
-    void resize(int n, const double* cell);
+    /// @param n Atom count. @param cell Face heights [Bohr], null for molecules.
+    /// @param cutoff Maximum triangle edge [Bohr].
+    void resize(int n, const double* cell, double cutoff = 40.);
+};
+
+/// @brief Grimme D3(BJ) over a full periodic neighbor list.
+struct D3PeriodicWorkspace
+{
+    D3Result result;
+    std::vector<std::array<double, 7>> weight, derivative;
+    std::vector<double> dedcn;
+
+    /// @brief Allocate per-atom storage before evaluating a geometry.
+    void resize(int n);
+    /// @brief Use explicit images in Å and owned atomic numbers. Cutoff and a2 are in Bohr.
+    /// @return Energy, forces and strain virial in atomic units, valid until the next call.
+    const D3Result& evaluate(const LaunchContext& ctx, std::span<const int> species, const dispersion::D3Params& params,
+                             double cutoff, double s6, double s8, double a1, double a2, AtmWorkspace* atm,
+                             bool gradients);
 };
 
 /// @brief Largest atomic number of the complete reference set.

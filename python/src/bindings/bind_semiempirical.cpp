@@ -445,7 +445,8 @@ void bind_semiempirical(nb::module_& m)
             nb::arg("periodic") = DftbD3{}.periodic, nb::arg("three_body") = DftbD3{}.three_body,
             nb::arg("cutoff") = DftbD3{}.cutoff, nb::arg("s6") = DftbD3{}.s6, nb::arg("s8") = DftbD3{}.s8,
             nb::arg("a1") = DftbD3{}.a1, nb::arg("a2") = DftbD3{}.a2)
-        .def_ro("periodic", &DftbD3::periodic, "Sum over the images of an orthorhombic box.")
+        .def_ro("periodic", &DftbD3::periodic,
+                "Sum all images within the cutoff in a fully periodic cell, including triclinic cells.")
         .def_ro("three_body", &DftbD3::three_body, "Include Axilrod-Teller-Muto triples (s9=1).")
         .def_ro("cutoff", &DftbD3::cutoff, "Pair cutoff [Å]. CN and ATM edges are capped at 40 Bohr.")
         .def_ro("s6", &DftbD3::s6, "C6 scale (dimensionless).")

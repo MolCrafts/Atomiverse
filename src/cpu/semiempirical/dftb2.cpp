@@ -281,7 +281,7 @@ void DFTB2::launch(const LaunchContext& ctx)
     const bool force = ctx.forces_requested;
     const bool stress = ctx.stress_requested && provides_system_stress();
     compute(ctx.frame, force, stress, !(ctx.runtime.exec.initializing_forces || ctx.runtime.exec.trial_evaluation),
-            ctx.runtime.exec.runtime);
+            &ctx);
     publish(ctx.frame, force, stress, true);
 }
 
@@ -391,8 +391,9 @@ void DFTB2::Workspace::require_finite(bool want_forces, bool want_stress) const
     }
 }
 
-void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_step, Runtime* host)
+void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_step, const LaunchContext* mounted)
 {
+    Runtime* host = mounted ? mounted->runtime.exec.runtime : nullptr;
     // A cluster has no lattice sums that would find the wrapped half of a molecule.
     std::optional<cpu::internal::OpenPositions> open;
     if (boundary_ == DftbBoundary::cluster)
@@ -477,10 +478,26 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     }
     else
     {
+        // The SK and Ewald image bounds assume central-cell positions.
+        // Keep the caller's geometry and image counters intact.
+        if (lattice_bc && !mounted)
+        {
+            for (auto& axis : w.probe_positions)
+                axis.resize(n_at_launch);
+            for (int i = 0; i < n_at_launch; ++i)
+            {
+                double x = coordinates[0][i], y = coordinates[1][i], z = coordinates[2][i];
+                f.box.wrap_into(x, y, z, nullptr);
+                w.probe_positions[0][i] = static_cast<StorageReal>(x);
+                w.probe_positions[1][i] = static_cast<StorageReal>(y);
+                w.probe_positions[2][i] = static_cast<StorageReal>(z);
+            }
+        }
         set_energy_ev_(workspace_->launch_mio(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, charge_,
                                               multiplicity_, k_points_, lattice_bc, ewald_cutoff_, ewald_accuracy_,
                                               guess_dq, guess_spin, spin_w_ev, last_dq_, last_spin_, last_stress_,
-                                              scc_residual_, mutable_scc_iterations_(), terms, host));
+                                              scc_residual_, mutable_scc_iterations_(), terms, host,
+                                              lattice_bc && !mounted ? &w.probe_positions : nullptr));
     }
     // Keep the accepted predictor input independent of displaced +U probes.
     if (record)
@@ -505,7 +522,9 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     e_disp_ = 0.0;
     if (dispersion_)
     {
-        e_disp_ = w.add_dispersion(f, *dispersion_, want_forces, want_stress);
+        if (dispersion_->periodic)
+            open.reset(); // Mounted image displacements use wrapped owned rows.
+        e_disp_ = w.add_dispersion(f, *dispersion_, want_forces, want_stress, mounted);
         set_energy_ev_(energy_ev_() + e_disp_);
     }
 
