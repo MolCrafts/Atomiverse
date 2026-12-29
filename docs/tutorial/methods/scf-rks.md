@@ -469,3 +469,34 @@ from atomiverse.xc import evaluate_xc
 
 energy_density, va, vb, *_ = evaluate_xc("PW92", 0.4, 0.1)
 ```
+
+## Semilocal ωB97M spin derivatives
+
+The semilocal part of ωB97M depends on the spin densities, gradient
+products $\sigma_{st}=\nabla\rho_s\cdot\nabla\rho_t$ and positive kinetic
+energy densities $\tau_s=\frac12\sum_i f_{is}|\nabla\psi_{is}|^2$.
+Use atomic units (Bohr⁻³, Bohr⁻⁸ and Bohr⁻⁵, respectively). Supply both
+`tau_a` and `tau_b` as keywords or the point call raises `ValueError`.
+
+```python
+import atomiverse as atv
+import numpy as np
+
+g = np.array([0.125, 0.0625, -0.0625])
+s = g @ g
+point = atv.xc.evaluate_xc("WB97M", 0.25, 0.25, s, s, s, tau_a=0.1875, tau_b=0.1875)
+print(point[0], point[4])  # approximately -0.21128948 Ha/Bohr³ and 0 Ha Bohr⁵
+```
+
+The first value is $f=(\rho_a+\rho_b)\epsilon$. The remaining values
+differentiate $f$ with respect to the two densities, the three products
+(aa, ab, bb) and the two kinetic energy densities. Even at equal spins,
+these are independent collinear derivatives. The mixed product has no
+factor of two and its derivative vanishes for this functional.
+
+For many points use `atv.xc.evaluate_xc("WB97M", grid)` with these seven
+input rows in a C-contiguous `float64` array of shape `(7, N)`, $N>0$.
+Each column of the returned `(8, N)` array follows the tuple order.
+Both calls exclude exact exchange and VV10. See the
+[Python example](../../user-guide/python.md) and the
+[functional roadmap](../../roadmap/dft.md) for coverage.

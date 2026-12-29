@@ -1903,6 +1903,37 @@ result = scf.UKSTDDFT(mf).solve(5)
 print(result.energy_ev)  # approximately 7.621, 7.642, 7.642, 8.386, 8.386 eV
 ```
 
+**Semilocal ωB97M at points.** Use `atv.xc.evaluate_xc` to inspect the local
+energy density and its first derivatives without exact exchange or VV10.
+For spin pairs `aa`, `ab`, `bb`, supply the dot products of density gradients
+in Bohr⁻⁸. Use the mixed product once. Densities are in Bohr⁻³. Both
+kinetic energy densities `tau_a` and `tau_b` (Bohr⁻⁵) are required as
+keywords for a scalar call. Omitting either raises `ValueError`. Zero is
+a supplied value. Only WB97M accepts these keywords and it uses the native
+endpoint.
+
+```python
+import atomiverse as atv
+import numpy as np
+
+point = (0.375, 0.125, 0.08203125, -0.0234375, 0.03515625)
+result = atv.xc.evaluate_xc("WB97M", *point, tau_a=0.25, tau_b=0.09375)
+f, va, vb, v_aa, v_ab, v_bb, vt_a, vt_b = result
+print(f)  # approximately -0.21702519242548646 Ha/Bohr³
+
+grid = np.array([*point, 0.25, 0.09375], dtype=np.float64).reshape(7, 1)
+values = atv.xc.evaluate_xc("WB97M", grid)
+np.testing.assert_allclose(values[:, 0], result, atol=1e-12, rtol=0)
+```
+
+For a grid, pass a C-contiguous `float64` array of shape `(7, N)` with
+one or more columns. The rows are the two densities, three gradient
+products and two kinetic energy densities in the order above. The new
+`(8, N)` array holds the same eight quantities as the tuple. The seven
+derivatives of `f` follow the input order, with units Ha, Ha Bohr⁵
+and Ha Bohr² for the three groups. Other point functionals keep their
+six-value results.
+
 **Molecular ωB97M.** Use `xc="WB97M"` for the range-separated hybrid
 meta-GGA without VV10 or a dispersion correction. The names `WB97M-V`
 and `WB97M_D3BJ` raise `ValueError`; `set_vv10` below adds VV10. This example
