@@ -147,6 +147,19 @@ class Harness
         return r;
     }
 
+    /// @brief Scale every charge by `factor` as an input change between runs does.
+    void scale_charges(double factor)
+    {
+        std::vector<cuda::force_t> charge(kAtoms);
+        for (int i = 0; i < kAtoms; ++i)
+            charge[i] = static_cast<cuda::force_t>(factor * host_.span(kAtom_charge)[i]);
+        ASSERT_EQ(cudaMemcpy(device_.atoms.charge, charge.data(), charge.size() * sizeof(cuda::force_t),
+                             cudaMemcpyHostToDevice),
+                  cudaSuccess);
+        ASSERT_TRUE(solver_.supports_input_changes(InputChange::Charge));
+        solver_.invalidate_inputs(InputChange::Charge, {ctx_, device_});
+    }
+
     /// @brief Build-time discretisation that a rebuild must reproduce.
     [[nodiscard]] std::array<int, 3> mesh() const
     {
@@ -292,6 +305,23 @@ void check_changed_cell()
     expect_same(continuous.evaluate(), first, "restored cell");
     // Replaying with the same revision reuses the tables unchanged.
     expect_same(continuous.evaluate(), first, "graph replay");
+}
+
+/// All charges doubled: four times the energy, virial and forces, with the
+/// background of the charged cell among them.
+template <class Solver>
+void check_changed_charges()
+{
+    Harness<Solver> solver(kEvenTriclinic, false);
+    const Result first = solver.evaluate();
+    solver.scale_charges(2);
+    const Result changed = solver.evaluate();
+    const double tol = atv_test::tolerance<ATV::cuda::force_t>(1.0e-10, 3 * 25);
+    EXPECT_NEAR(changed.energy, 4 * first.energy, tol * std::abs(changed.energy));
+    for (int k = 0; k < 6; ++k)
+        EXPECT_NEAR(changed.virial[k], 4 * first.virial[k], tol * std::abs(changed.energy)) << "virial " << k;
+    for (std::size_t i = 0; i < first.force.size(); ++i)
+        EXPECT_NEAR(changed.force[i], 4 * first.force[i], tol * 40 + 4.0e-9) << "force " << i;
 }
 
 } // namespace atv_test::longrange

@@ -24,6 +24,7 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
+#include "background.cuh"
 
 namespace ATV::cuda
 {
@@ -34,6 +35,7 @@ namespace
 struct EwaldTables
 {
     unsigned long long revision; ///< Box revision of the tables; ~0 at build.
+    double background;           ///< Background energy times volume, k_e π Q² / (2α²).
     int dirty;                   ///< Tables are recomputed on this launch.
 };
 } // namespace
@@ -46,15 +48,15 @@ namespace
 /// @brief Flag the k tables stale when the published cell revision moved;
 ///        add the neutralizing-background energy (and its virial).
 template <bool Virial>
-__global__ void ewald_refresh_tables(Box box_arg, EwaldTables* __restrict__ tables, double background_coef,
-                                     EnergyTerm energy, acc_t* __restrict__ stress)
+__global__ void ewald_refresh_tables(Box box_arg, EwaldTables* __restrict__ tables, EnergyTerm energy,
+                                     acc_t* __restrict__ stress)
 {
     const Box box = box_arg.current();
     EwaldTables& t = *tables;
     t.dirty = box.revision != t.revision;
     t.revision = box.revision;
     // E_bg ∝ 1/V: its virial −∂E/∂ε_aa is E_bg on each diagonal component.
-    const double background = -background_coef / box.volume();
+    const double background = -t.background / box.volume();
     if (energy)
         energy.add(background);
     if constexpr (Virial)
@@ -365,15 +367,13 @@ void KSpaceEwald::build(const BuildContext& ctx)
     // Revision ~0 never matches a published Box: the first launch fills them.
     ATV_CUDA_CHECK(cudaMemset(d_tables_, 0xff, sizeof(EwaldTables)));
 
-    // Net charge of the atom set: −k_e π Q² / (2Vα²) background energy.
-    const int n = ctx.frame.n_local();
-    std::vector<force_t> charge(n);
-    if (n)
-        ATV_CUDA_CHECK(cudaMemcpy(charge.data(), ctx.frame.atoms.charge, n * sizeof(force_t), cudaMemcpyDeviceToHost));
-    double net_charge = 0.0;
-    for (const force_t q : charge)
-        net_charge += static_cast<double>(q);
-    background_coef_ = -longrange::background_energy(net_charge, 1.0, alpha_, ctx.runtime.units.coulomb_constant());
+    upload_background(ctx, alpha_, &static_cast<EwaldTables*>(d_tables_)->background);
+}
+
+void KSpaceEwald::invalidate_inputs(InputChange changes, const BuildContext& ctx)
+{
+    if (has_input_change(changes, InputChange::Charge))
+        upload_background(ctx, alpha_, &static_cast<EwaldTables*>(d_tables_)->background);
 }
 
 void KSpaceEwald::compute(const LaunchContext& ctx)
@@ -397,7 +397,7 @@ void KSpaceEwald::compute(const LaunchContext& ctx)
     const bool virial = ctx.stress_requested;
     const int blk = kDefaultBlock;
     auto run = [&]<bool Virial> {
-        kernels::ewald_refresh_tables<Virial><<<1, 1, 0, stream>>>(box, tables, background_coef_, energy, stress);
+        kernels::ewald_refresh_tables<Virial><<<1, 1, 0, stream>>>(box, tables, energy, stress);
         if (!ng_)
             return;
         kernels::ewald_refresh_k<true><<<grid_size(ng_), blk, 0, stream>>>(tables, box, d_modes_, ng_, inv4a2, d_kx_,

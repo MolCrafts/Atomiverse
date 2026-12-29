@@ -91,12 +91,10 @@ class KSpacePME : public KSpace
     /// @return {K0, K1, K2} [grid points]; zero before build.
     [[nodiscard]] std::array<int, 3> mesh() const { return {K_[0], K_[1], K_[2]}; }
 
-    // Charge-dependent background data (PME also captures it in a graph)
-    // is fixed at build; reject edits until that cache has an update path.
-    [[nodiscard]] bool supports_input_changes(InputChange changes) const override
-    {
-        return !has_input_change(changes, InputChange::Identity) && !has_input_change(changes, InputChange::Charge);
-    }
+    /// @brief Renew the neutralizing background after a change of the charges.
+    /// @param changes Input fields that changed since the last run.
+    /// @param ctx Live context and device frame.
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
 
@@ -118,7 +116,6 @@ class KSpacePME : public KSpace
     std::optional<std::array<int, 3>> fixed_mesh_; ///< Empty: derived from the spacing.
     int order_;
     ReciprocalKind kind_ = ReciprocalKind::Spme;
-    double background_coef_ = 0; ///< k_e π Q² / (2α²) [eV·Å³].
 
     int K_[3] = {0, 0, 0};
     int ntot_ = 0;

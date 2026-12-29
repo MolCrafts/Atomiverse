@@ -15,7 +15,6 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <filesystem>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -61,6 +60,7 @@
 #endif
 
 #include "cpu/driver/driver_test_helpers.h"
+#include "support/data_path.h"
 
 using atv_test::make_trivial_frame;
 using atv_test::NoOpForce;
@@ -901,7 +901,7 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
         if (row.mesh)
             continue;
 #endif
-        const auto dir = std::filesystem::path(__FILE__).parent_path() / "../../data/unit_styles" / row.style;
+        const auto dir = atv_test::data_path("unit_styles") / row.style;
         const auto ff = cpu::load_lammps_coeffs((dir / "system.ff").string());
         const double* sl = ff.special_lj;
         const double* sc = ff.special_coul;

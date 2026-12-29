@@ -245,6 +245,12 @@ void Ewald2D::build(const BuildContext& ctx)
     s.tiles.build(ctx, tile::Coulomb{kernel, a.charge}, grid_size(s.count) + grid_size(n));
 }
 
+void Ewald2D::invalidate_inputs(InputChange changes, const BuildContext& ctx)
+{
+    if (has_input_change(changes, InputChange::Cell | InputChange::Charge))
+        build(ctx);
+}
+
 void Ewald2D::compute(const LaunchContext& ctx)
 {
     const auto& s = *state_;

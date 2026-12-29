@@ -41,6 +41,7 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/longrange/pme.cuh"
+#include "background.cuh"
 #include "pme_stencil.cuh"
 
 namespace ATV::cuda
@@ -64,6 +65,7 @@ struct PmeGeom
 struct PmeTables
 {
     unsigned long long revision; ///< Box revision of the tables; ~0 at build.
+    double background;           ///< Background energy times volume, k_e π Q² / (2α²).
     int dirty;                   ///< Tables are recomputed on this replay.
 };
 } // namespace
@@ -159,15 +161,15 @@ __global__ void pme_spread(const pos_t* __restrict__ x, const pos_t* __restrict_
 /// @brief Flag the coefficient tables stale when the published cell revision
 ///        moved; add the neutralizing-background energy (and its virial).
 template <bool Virial>
-__global__ void pme_refresh_tables(Box box_arg, PmeTables* __restrict__ tables, double background_coef,
-                                   EnergyTerm energy, acc_t* __restrict__ stress)
+__global__ void pme_refresh_tables(Box box_arg, PmeTables* __restrict__ tables, EnergyTerm energy,
+                                   acc_t* __restrict__ stress)
 {
     const Box box = box_arg.current();
     PmeTables& t = *tables;
     t.dirty = box.revision != t.revision;
     t.revision = box.revision;
     // E_bg ∝ 1/V: its virial −∂E/∂ε_aa is E_bg on each diagonal component.
-    const double background = -background_coef / box.volume();
+    const double background = -t.background / box.volume();
     if (energy)
         energy.add(background);
     if constexpr (Virial)
@@ -764,18 +766,7 @@ void KSpacePME::build(const BuildContext& ctx)
     const int half_z = K_[2] / 2 + 1;
     nhalf_ = K_[0] * K_[1] * half_z;
 
-    // Net charge of the fixed atom set sets the neutralizing background.
     built_atoms_ = ctx.frame.n_local();
-    double net_charge = 0.0;
-    if (built_atoms_)
-    {
-        std::vector<force_t> charge(built_atoms_);
-        ATV_CUDA_CHECK(
-            cudaMemcpy(charge.data(), ctx.frame.atoms.charge, charge.size() * sizeof(force_t), cudaMemcpyDeviceToHost));
-        for (const force_t q : charge)
-            net_charge += static_cast<double>(q);
-    }
-    background_coef_ = -longrange::background_energy(net_charge, 1.0, alpha_, ctx.runtime.units.coulomb_constant());
 
     if (pppm)
     {
@@ -794,6 +785,7 @@ void KSpacePME::build(const BuildContext& ctx)
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_tables_, sizeof(PmeTables)));
     // Revision ~0 never matches a published Box: the first replay fills them.
     ATV_CUDA_CHECK(cudaMemset(d_tables_, 0xff, sizeof(PmeTables)));
+    upload_background(ctx, alpha_, &static_cast<PmeTables*>(d_tables_)->background);
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_influence_, std::size_t(nhalf_) * sizeof(double)));
     // Virial coefficients are refreshed with the influence table on every
     // cell change, so a later vflag step never reads a stale table.
@@ -939,7 +931,7 @@ void KSpacePME::enqueue_(const LaunchContext& ctx, bool want_energy, bool want_v
     // Influence and virial coefficients refresh together on a cell change,
     // whatever this variant reports, so every variant reads current tables.
     auto refresh = [&]<bool Virial> {
-        kernels::pme_refresh_tables<Virial><<<1, 1, 0, stream>>>(box, tables, background_coef_, energy, stress);
+        kernels::pme_refresh_tables<Virial><<<1, 1, 0, stream>>>(box, tables, energy, stress);
         if (pppm)
         {
             kernels::pppm_refresh_influence<true><<<grid_size(nhalf_), blk, 0, stream>>>(
@@ -1079,6 +1071,13 @@ void KSpacePME::enqueue_(const LaunchContext& ctx, bool want_energy, bool want_v
         }
     }
     ATV_CUDA_CHECK(cudaGetLastError());
+}
+
+void KSpacePME::invalidate_inputs(InputChange changes, const BuildContext& ctx)
+{
+    // The captured graphs read the background from the tables.
+    if (has_input_change(changes, InputChange::Charge))
+        upload_background(ctx, alpha_, &static_cast<PmeTables*>(d_tables_)->background);
 }
 
 void KSpacePME::destroy(const DestroyContext& ctx)
