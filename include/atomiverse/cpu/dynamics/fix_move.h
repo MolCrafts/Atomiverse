@@ -33,7 +33,7 @@ class FixMove : public cpu::Component, public cpu::TimestepConsumer
     ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @brief Consume the enclosing integrator's timestep [time].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    bool timestep_required() const override { return !timestep_; }
     void set_timestep(double timestep) override
     {
         if (!(timestep > 0.0) || !std::isfinite(timestep))
@@ -46,21 +46,29 @@ class FixMove : public cpu::Component, public cpu::TimestepConsumer
     /// @param vy Velocity y [length/time]
     /// @param vz Velocity z [length/time]
     /// @param type_id Atom type to move
-    /// @param dt Timestep [time] used to advance the imposed trajectory
-    FixMove(double vx, double vy, double vz, int type_id, double dt)
-        : vx_(vx), vy_(vy), vz_(vz), type_id_(type_id), timestep_(dt)
+    /// @param dt Optional timestep [time]. MD supplies the integrator step before build.
+    FixMove(double vx, double vy, double vz, int type_id, std::optional<double> dt = std::nullopt)
+        : vx_(vx), vy_(vy), vz_(vz), type_id_(type_id)
     {
         if (!std::isfinite(vx) || !std::isfinite(vy) || !std::isfinite(vz))
             throw std::invalid_argument("FixMove: velocity vx, vy, vz must be finite");
-        if (!(dt > 0.0) || !std::isfinite(dt))
-            throw std::invalid_argument("FixMove: timestep must be finite and > 0");
+        if (type_id < 0)
+            throw std::invalid_argument("FixMove: use a nonnegative atom type_id");
+        if (dt)
+            set_timestep(*dt);
     }
 
-    [[nodiscard]] double vx() const noexcept { return vx_; }             ///< Velocity along x [length/time].
-    [[nodiscard]] double vy() const noexcept { return vy_; }             ///< Velocity along y [length/time].
-    [[nodiscard]] double vz() const noexcept { return vz_; }             ///< Velocity along z [length/time].
-    [[nodiscard]] int type_id() const noexcept { return type_id_; }      ///< Atom type that moves.
-    [[nodiscard]] double timestep() const noexcept { return timestep_; } ///< Timestep [time].
+    [[nodiscard]] double vx() const noexcept { return vx_; }        ///< Velocity along x [length/time].
+    [[nodiscard]] double vy() const noexcept { return vy_; }        ///< Velocity along y [length/time].
+    [[nodiscard]] double vz() const noexcept { return vz_; }        ///< Velocity along z [length/time].
+    [[nodiscard]] int type_id() const noexcept { return type_id_; } ///< Atom type that moves.
+    [[nodiscard]] std::optional<double> timestep() const noexcept { return timestep_; } ///< Timestep [time].
+
+    /// @brief Origins refer to a fixed cell and fixed identities.
+    bool supports_input_changes(InputChange changes) const override
+    {
+        return Component::supports_input_changes(changes) && !has_input_change(changes, InputChange::Cell);
+    }
 
     /// @brief Origins are local component state; spatial migration is unsupported.
     bool requires_full_frame() const override { return true; }
@@ -84,10 +92,9 @@ class FixMove : public cpu::Component, public cpu::TimestepConsumer
   private:
     double vx_, vy_, vz_;
     int type_id_;
-    double timestep_;
+    std::optional<double> timestep_;
     std::unordered_map<TagInt, std::array<double, 3>> origins_;
     std::optional<BigInt> origin_step_;
-    bool origin_set_ = false;
     double last_z_ = 0.0;
 };
 

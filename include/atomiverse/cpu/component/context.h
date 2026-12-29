@@ -22,6 +22,7 @@
 #include "atomiverse/core/ghost_contract.h"
 #include <functional>
 #include <random>
+#include <span>
 #include <type_traits>
 
 #include "atomiverse/core/iteration_status.h"
@@ -65,6 +66,9 @@ class Comm;
 ///        `NeighborList`, `cpu::md::MD`).
 struct DynamicsServices
 {
+    /// @brief Atom types advanced exclusively by FixMove. MD owns the list.
+    std::span<const int> driven_types{};
+
     /// @brief Non-owning handle to the MD spatial decomposition.
     /// Published by `communication::DomainRuntime`. The full type is not included here, so that
     /// `cpu::Context` stays free of MPI headers.

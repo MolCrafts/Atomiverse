@@ -19,16 +19,16 @@ void FixMove::build(const BuildContext& ctx)
         throw std::runtime_error("FixMove: spatial decomposition is unsupported; "
                                  "trajectory origins are not migrated");
     }
+    if (!timestep_)
+        throw std::runtime_error("FixMove: register VelocityVerlet to supply the timestep");
     origins_.clear();
     origin_step_.reset();
-    origin_set_ = false;
     internal::for_each_move_origin(ctx.frame, owned_count(ctx), type_id_, [&](int, TagInt tag, const auto& origin) {
         if (!origins_.emplace(tag, origin).second)
             throw std::invalid_argument("FixMove: selected atoms must have unique global tags");
     });
     if (origins_.empty())
-        throw std::runtime_error("FixMove: no atoms of requested type");
-    origin_set_ = true;
+        throw std::runtime_error("FixMove: no atoms of requested type, set atoms.type_id to select driven atoms");
 }
 
 void FixMove::initialize_forces(const LaunchContext& ctx)
@@ -41,8 +41,8 @@ void FixMove::initialize_forces(const LaunchContext& ctx)
 
 void FixMove::launch(const LaunchContext& ctx)
 {
-    if (!origin_set_)
-        return;
+    if (!timestep_ || origins_.empty())
+        throw std::runtime_error("FixMove: build the trajectory with a timestep before launch");
     if (multi_rank_dd(ctx.runtime))
     {
         throw std::runtime_error("FixMove: spatial decomposition is unsupported; "
@@ -89,7 +89,10 @@ void FixMove::launch(const LaunchContext& ctx)
     auto vz_a = ctx.frame.span(kAtom_vz);
     const auto image = std::as_const(ctx.frame).span(kAtom_image);
     // The driver numbers the first drift zero.
-    const double t = static_cast<double>(ctx.step - origin_step_.value_or(0) + 1) * timestep_;
+    const double t = static_cast<double>(ctx.step - origin_step_.value_or(0) + 1) * *timestep_;
+    const double dx = vx_ * t;
+    const double dy = vy_ * t;
+    const double dz = vz_ * t;
     bool first = true;
     for (int i = 0; i < n; ++i)
     {
@@ -99,15 +102,15 @@ void FixMove::launch(const LaunchContext& ctx)
         // Leave wrapping to the normal PBC stage. Subtract exactly the
         // translations already counted, even after a neighbor rebuild.
         const auto shift = internal::image_offset(ctx.frame.box, image, i);
-        x[i] = static_cast<StorageReal>(origin[0] + vx_ * t - shift[0]);
-        y[i] = static_cast<StorageReal>(origin[1] + vy_ * t - shift[1]);
-        z[i] = static_cast<StorageReal>(origin[2] + vz_ * t - shift[2]);
+        x[i] = static_cast<StorageReal>(origin[0] + dx - shift[0]);
+        y[i] = static_cast<StorageReal>(origin[1] + dy - shift[1]);
+        z[i] = static_cast<StorageReal>(origin[2] + dz - shift[2]);
         vx_a[i] = static_cast<StorageReal>(vx_);
         vy_a[i] = static_cast<StorageReal>(vy_);
         vz_a[i] = static_cast<StorageReal>(vz_);
         if (first)
         {
-            last_z_ = origin[2] + vz_ * t;
+            last_z_ = origin[2] + dz;
             first = false;
         }
     }
@@ -117,7 +120,6 @@ void FixMove::destroy(const DestroyContext& /*ctx*/)
 {
     origins_.clear();
     origin_step_.reset();
-    origin_set_ = false;
 }
 
 } // namespace ATV::cpu::md

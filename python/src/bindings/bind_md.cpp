@@ -74,6 +74,7 @@
 #include "atomiverse/cpu/dynamics/fix_gravity.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
+#include "atomiverse/cpu/dynamics/fix_move.h"
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/dynamics/fix_setforce.h"
@@ -352,6 +353,14 @@ class MdHandle
             rigid_ = &integrator;
         }
         unmirrored_.push_back(integrator.name());
+    }
+
+    void set_move(const cpu::md::FixMove& move)
+    {
+        require_configurable_("set_evaluator");
+        unmirrored_.push_back(move.name());
+        // Own both bindings and the origins for this trajectory.
+        driver_.set_observer(cpu::md::FixMove{move.vx(), move.vy(), move.vz(), move.type_id()});
     }
 
     void set_settle(const cpu::md::FixSettle& fix)
@@ -1841,6 +1850,18 @@ void bind_md(nb::module_& m)
         "FixPlaneForce", "Remove force parallel to finite nonzero (dx, dy, dz) from the first "
                          "kick. Optional positive type_id selects current rows. Dimensionless "
                          "normal. Velocities are never projected.");
+    using Move = cpu::md::FixMove;
+    nb::class_<Move>(m, "FixMove",
+                     "Prescribe all three Cartesian velocities in run length/time units for one type_id. "
+                     "Register with MD.set_evaluator in fixed-cell VelocityVerlet. Zero fixes an axis.")
+        .def(nb::init<double, double, double, int>(), nb::arg("vx"), nb::arg("vy"), nb::arg("vz"), nb::arg("type_id"))
+        .def_prop_ro("vx", &Move::vx)
+        .def_prop_ro("vy", &Move::vy)
+        .def_prop_ro("vz", &Move::vz)
+        .def_prop_ro("type_id", &Move::type_id)
+        .def_prop_ro("device", [](const Move&) { return "cpu"; });
+    md.def("set_evaluator", &MdHandle::set_move, nb::arg("move"));
+
     using SetForce = cpu::md::FixSetForce;
     using Axis = std::optional<double>;
     nb::class_<SetForce>(m, "FixSetForce",

@@ -630,6 +630,12 @@ class MD:
         unconstrained pair. It reads conservative forces after the force
         phase and applies feedback before drives and Langevin noise.
 
+        ``FixMove(vx, vy, vz, type_id)`` drives one type at constant velocity
+        in run length/time units. Use fixed-cell VelocityVerlet on one rank.
+        The driver copies the parameters, tracks unwrapped positions by tag
+        and zeros the selected forces even at setup. The first drift sets
+        the velocities. Other types still feel all pair interactions.
+
         ``FixSetForce`` replaces selected axes before each Verlet kick. Use
         None to preserve a component and read original_force for the incoming sum.
 
@@ -948,6 +954,7 @@ _MD_EVALUATORS = (
     _cpp.FixDfield,
     _cpp.FixGravity,
     _cpp.FixLineForce,
+    _cpp.FixMove,
     _cpp.FixOscillatingEfield,
     _cpp.FixPlaneForce,
     _cpp.FixSetForce,

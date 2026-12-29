@@ -334,6 +334,9 @@ class MD : public Driver<ATV::md::Phase>
     {
         if (respa_ && context.mpi_size > 1)
             throw std::runtime_error("run_style respa runs on a single rank only");
+        context.md.driven_types = {};
+        resolve_driven_types_();
+        context.md.driven_types = driven_types_;
         context.md.setup_only = setup_only_;
         context.md.respa = respa_ ? &*respa_ : nullptr;
     }
@@ -362,6 +365,8 @@ class MD : public Driver<ATV::md::Phase>
     }
 
   private:
+    void resolve_driven_types_();
+    std::vector<int> driven_types_;
     std::optional<std::string> integrator_set_;
     int scalar_reduce_every_ = 1;
     bool setup_only_ = false;

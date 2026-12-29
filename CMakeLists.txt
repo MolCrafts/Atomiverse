@@ -459,6 +459,7 @@ endif()
 if(ATV_BUILD_MD)
     list(
         APPEND ATOMIVERSE_SRCS
+        src/cpu/dynamics/md.cpp
         src/cpu/dynamics/init.cpp
         src/cpu/dynamics/cpmd_conserved.cpp
         src/cpu/dynamics/velocity_verlet.cpp
