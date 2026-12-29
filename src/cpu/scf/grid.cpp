@@ -475,8 +475,10 @@ std::span<const lebedev::Point> internal::lebedev_grid(int count)
         lebedev::grid_194, lebedev::grid_266, lebedev::grid_302, lebedev::grid_350, lebedev::grid_434,
         lebedev::grid_590, lebedev::grid_770, kLebedev1454};
     for (const auto rule : rules)
+    {
         if (std::ssize(rule) == count)
             return rule;
+    }
     throw std::invalid_argument("Unsupported Lebedev point count " + std::to_string(count));
 }
 
