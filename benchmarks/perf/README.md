@@ -137,12 +137,15 @@ provides the reference without an executable timing.
 ### sampling
 
 `atv_perf run --case sampling.interphase-rotation-cpu --threads 1 --warmup 1 --repeats 5 --json -`
-times 100 NVT trials on 50,000 atoms in 3,125 loops and 3,125 ties. Each
-eight-bead strand has harmonic bonds ($K=0.75$, $r_0=1$), $T=1$ in LJ
-units, seed 191 and a 0.35 radian maximum rotation. On an AMD EPYC 9655
-with one active thread and a one-minute load of 143, the best samples
-were 0.077890 s native and 0.134630 s for Python `MC.run(frame, 100)`.
-The reference is a closed-form constrained measure with no executable timing.
+times 200 NVT proposals on 50,000 beads between two frozen slabs (3,125
+loops and 3,125 ties, density 0.8). Use harmonic bonds ($K=0.75$, $r_0=1$),
+shifted LJ ($ε=1$, $σ=0.8$, cutoff 2.5, skin 0.3), $T=1$, seed 191 and
+`max_angle=0.35` radians. With the [same coordinates](sampling/interphase_rotation_cpu.cpp)
+and one warm-up `mc.run(frame, 200)`, repeat the same Python call five
+times, measuring each call with `time.perf_counter()`.
+On an AMD EPYC 9655 with one active thread (one-minute load 165–176),
+the best samples took 7.066191 s native and 8.446986 s in Python.
+The closed-form constrained measure has no executable timing.
 
 ### scf
 
