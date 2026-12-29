@@ -470,7 +470,7 @@ from atomiverse.xc import evaluate_xc
 energy_density, va, vb, *_ = evaluate_xc("PW92", 0.4, 0.1)
 ```
 
-## Semilocal ωB97M spin derivatives
+## Semilocal WB97M spin derivatives
 
 The semilocal part of ωB97M depends on the spin densities, gradient
 products $\sigma_{st}=\nabla\rho_s\cdot\nabla\rho_t$ and positive kinetic

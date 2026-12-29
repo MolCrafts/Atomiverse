@@ -2230,7 +2230,7 @@ For either call, a total density below 10⁻¹³ Bohr⁻³ gives eight zeros.
 Otherwise WB97M floors each spin density at 10⁻¹³ Bohr⁻³ and each kinetic
 energy density at 10⁻²⁰ Bohr⁻⁵, then bounds the gradient products.
 The energy per volume uses the original total density. The partials are
-evaluated at the [screened point](../tutorial/methods/scf-rks.md#semilocal-ωb97m-spin-derivatives)
+evaluated at the [screened point](../tutorial/methods/scf-rks.md#semilocal-wb97m-spin-derivatives)
 without differentiating the screening, so even a zero `tau_a` can give
 a nonzero `vt_a`.
 
