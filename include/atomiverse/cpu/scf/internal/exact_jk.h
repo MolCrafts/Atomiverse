@@ -43,15 +43,24 @@ class ExactJK
     /// @param threshold Tighter Schwarz cutoff in atomic units.
     ExactJK(const IntegralView& ints, const ExactJK& source, double threshold);
 
-    /// Rebuild for a geometry. Budget is process memory in MB (95% admission);
-    /// zero selects the automatic engine's bounded-memory execution.
+    enum class Budget
+    {
+        process,
+        direct_rows
+    };
+
+    /// Rebuild for a geometry. The process budget admits full storage at 95%.
+    /// A direct row budget limits only the retained shell quartets and keeps
+    /// the incremental contraction even when all rows fit.
+    /// @param memory_mb Memory limit [MB], zero retains no shell quartets.
+    /// @param budget Choose process memory or direct row storage.
     /// @param omega Range-separation parameter [1/Bohr]; 0 is bare Coulomb.
     /// @param threshold Schwarz cutoff for shell pairs and quartets.
     /// @param reserve_lr_cache Leave half the direct cache for erf exchange.
     /// @throws std::invalid_argument for a negative/nonfinite budget, cutoff or
     ///         omega, or omega > 0 with only dense ERIs available.
     void prepare(const IntegralView& ints, double memory_mb = 4000.0, bool mpi = false, double omega = 0.0,
-                 double threshold = 1e-13, bool reserve_lr_cache = false);
+                 double threshold = 1e-13, bool reserve_lr_cache = false, Budget budget = Budget::process);
 
     /// Contract every request in one integral pass. Inputs and outputs are in
     /// the working AO basis, including spherical AOs.

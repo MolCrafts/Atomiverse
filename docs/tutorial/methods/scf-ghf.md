@@ -106,7 +106,11 @@ After the first build the direct engine contracts density changes and adds
 them to the previous potentials. For fixed shell size and thread count,
 pair data, density histories, eight CDIIS pairs and X2C matrices require
 quadratic storage in the spatial AO count. A bounded queue feeds worker
-tiles. The unscreened contraction can still take quartic work.
+tiles. The engine retains frequently needed shell quartets within a byte
+budget equal to the eight CDIIS pairs. It ranks shell pairs by primitive
+work per Cartesian value, weighted by the Schwarz bound, and evaluates
+each retained quartet on first use. Other quartets stream from the shells
+on each pass. The unscreened contraction can still take quartic work.
 
 With the spinor matrices \(F=h+J-K\), the energy is
 \(E=E_{\rm nuc}+\frac12\Re\operatorname{Tr}[P(h+F)]\).

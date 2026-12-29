@@ -8,11 +8,9 @@
 
 namespace ATV::cpu::scf::internal
 {
-SpinorJK::SpinorJK(const IntegralView& ints)
+SpinorJK::SpinorJK(const IntegralView& ints, std::size_t row_bytes)
 {
-    if (ints.shells.empty() || ints.ERI.size() || ints.n_basis <= 0)
-        throw std::invalid_argument("SpinorJK requires AO shells without stored ERIs");
-    engine_.prepare(ints, 0., false, 0., 1e-13);
+    engine_.prepare(ints, static_cast<double>(row_bytes) / 1e6, false, 0., 1e-13, false, ExactJK::Budget::direct_rows);
     const auto n = static_cast<std::size_t>(ints.n_basis);
     for (auto& p : densities_)
         p.resize({n, n});

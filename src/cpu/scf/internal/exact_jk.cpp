@@ -290,7 +290,7 @@ void contract_packed_rows(int n, int rank, int ranks, const double* eri, int mj,
 } // namespace
 
 void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, double omega, double threshold,
-                      bool reserve_lr_cache)
+                      bool reserve_lr_cache, Budget budget)
 {
     if (!std::isfinite(threshold) || threshold < 0)
         throw std::invalid_argument("Schwarz cutoff must be finite and nonnegative");
@@ -352,6 +352,8 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
         throw std::invalid_argument("ExactJK requires a nonempty AO basis");
     if (dense && omega_ > 0)
         throw std::invalid_argument("ExactJK: erf-attenuated exchange needs shells, not dense ERIs");
+    if (budget == Budget::direct_rows && ints.ERI.size())
+        throw std::invalid_argument("Direct row storage requires shells without stored ERIs");
     const bool from_dense = ints.ERI.size() != 0 && omega_ == 0;
     const auto n = static_cast<std::size_t>(n_);
     const auto np = n * (n + 1) / 2;
@@ -367,7 +369,8 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
     // Admission: nbf**4 / 1e6 + current memory < 0.95 * budget, in MB. Use
     // actual s8 bytes as well, since n**4 underestimates tiny s8 arrays.
     const double estimate = std::max(std::pow(static_cast<double>(n), 4), static_cast<double>(count) * sizeof(double));
-    int cache = static_cast<int>(from_dense || estimate / 1e6 + resident_mb() < .95 * memory_mb);
+    int cache =
+        static_cast<int>(budget == Budget::process && (from_dense || estimate / 1e6 + resident_mb() < .95 * memory_mb));
 #ifdef ATV_HAS_MPI
     if (ranks_ > 1)
         MPI_Allreduce(MPI_IN_PLACE, &cache, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
@@ -398,7 +401,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
         n_ = ints.n_ao_cart();
         if (ints.spherical())
             c2s_ = ints.c2s;
-        const double available = (.95 * memory_mb - resident_mb()) * 1e6;
+        const double available = (budget == Budget::direct_rows ? memory_mb : .95 * memory_mb - resident_mb()) * 1e6;
         prepare_direct(reserve_lr_cache ? .5 * available : available);
     }
     ATV_INFO("[exact_jk] cache_bytes={} build_ms={:.3f} mpi_ranks={} omega={}", cache_bytes(), elapsed_ms(start),

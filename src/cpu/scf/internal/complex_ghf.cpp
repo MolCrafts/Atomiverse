@@ -34,6 +34,7 @@ namespace
 
 using Cplx = std::complex<double>;
 using CMat = ComplexMatrix;
+constexpr std::size_t diis_window = 8;
 constexpr double one[] = {1., 0.};
 constexpr double zero[] = {0., 0.};
 
@@ -310,7 +311,7 @@ ComplexMatrix HermitianDiis::next(const ComplexMatrix& fock, const ComplexMatrix
 {
     fock_.push_back(fock);
     error_.push_back(error);
-    if (static_cast<int>(fock_.size()) > 8)
+    if (fock_.size() > diis_window)
     {
         fock_.erase(fock_.begin());
         error_.erase(error_.begin());
@@ -517,7 +518,9 @@ struct ComplexGhfCycle
     ComplexGhfCycle(const Frame& frame, BasisSet basis, int charge, bool x2c)
         : pack(frame, basis, charge, /*compute_eri=*/false, {}, {},
                /*compute_pvp=*/x2c),
-          jk(pack.view())
+          // Budget at most one CDIIS history for reuse across Fock builds.
+          // Each pair holds two complex (2n x 2n) matrices for n spatial AOs.
+          jk(pack.view(), diis_window * 2 * 4 * sizeof(Cplx) * pack.S.size())
     {
         n_elec = pack.n_electrons;
         const int nao = pack.n_basis;

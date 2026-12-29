@@ -35,6 +35,11 @@ TEST(SpinorJK, StepMatchesDirectComplexBlocksAndIncrements)
     spin::SpinorJK jk(pack.view());
     EXPECT_FALSE(jk.engine().cached());
     EXPECT_EQ(jk.engine().cache_bytes(), 0u);
+    constexpr std::size_t budget = 64 * 1024;
+    spin::SpinorJK retained(pack.view(), budget);
+    EXPECT_FALSE(retained.engine().cached());
+    EXPECT_GT(retained.engine().cache_bytes(), 0u);
+    EXPECT_LE(retained.engine().cache_bytes(), budget);
     atv_test::Reference pin("ghf_direct_spinor");
     const int n = pack.n_basis;
     RealMatrix pr;
@@ -73,6 +78,7 @@ TEST(SpinorJK, StepMatchesDirectComplexBlocksAndIncrements)
                 density(i, j) = weight(i, j) * std::complex<double>(pr(i, j), pi(i, j));
         }
         check(jk);
+        check(retained);
     }
     spin::SpinorJK fresh(pack.view());
     check(fresh);
