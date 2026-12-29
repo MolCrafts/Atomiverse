@@ -146,3 +146,12 @@ def test_colloid_run(driver, shift, indices, energies, virial):
     forces = np.column_stack([frame["atoms"]["f" + axis][rows] for axis in "xyz"])
     np.testing.assert_allclose(forces, _FORCES[indices], rtol=1e-8, atol=0)
     np.testing.assert_allclose([frame.meta["energy"], frame.meta["energy_pair"]], energies[shift], rtol=1e-8, atol=0)
+
+
+def test_colloid_resolved_cutoff():
+    pair = atv.potentials.pair.Colloid({(0, 0): (144, 1, 0, 0, 3)}, 4)
+    assert pair.cutoff == 3
+    with pytest.raises(AttributeError):
+        pair.cutoff = 5
+    with pytest.raises(ValueError, match="four or five"):
+        atv.potentials.pair.Colloid({(0, 0): (144, 1, 0)}, 4)
