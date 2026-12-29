@@ -131,6 +131,8 @@ class PairLJCut : public Pair
     /// Default off (same on `cuda::PairLJCut`).
     /// @param on Whether the tail is added.
     void set_tail_correction(bool on);
+    /// @brief Whether analytic tails assume fixed type populations.
+    [[nodiscard]] bool tail_correction() const noexcept { return tail_; }
 
     /// @brief Enable/disable per-pair virial (stress) accumulation.
     ///

@@ -28,8 +28,7 @@ Record of the comparison with the reference program: [`regressions/scf/solvation
   through the smooth switching function of Lange and Herbert
   ([doi:10.1063/1.3511297](https://doi.org/10.1063/1.3511297)), for C-PCM, COSMO and
   IEF-PCM alike, so the energy is smooth in the nuclear coordinates. PySCF uses
-  the same surface. The electrons see point charges here and Gaussian
-  charges in PySCF; for this molecule the difference is about 1e-5 Ha.
+  the same surface with Gaussian charges.
 - Oracle: PySCF **2.14.0** `solvent.PCM`.
 
 ## Vertical nonequilibrium C-PCM {#vertical-cpcm}
@@ -71,13 +70,11 @@ Cholesky factorization, with \(O(M^2)\) work per surface solve.
 
 For the water geometry above with STO-3G, charge 0 to +2 and optical
 dielectric 1.78, the static-plus-penalty expression gives a total of
-−73.872835390326 Hartree and a solvent term of −0.258989060216 Hartree.
+−73.872869970738 Hartree and a solvent term of −0.259023420121 Hartree.
 The independent calculation used PySCF 2.15.1 RHF, the switched surface
-and point-probe integrals, with energy and residual thresholds of \(10^{-11}\).
+and Gaussian surface charges, with energy and residual thresholds of \(10^{-11}\).
 Each energy is checked to \(10^{-9}\) Hartree. The fixed angular grid
-introduces orientation error. For the distorted water symmetry test
-(neutral STO-3G to 6-31G), rotation changes the independent energy by
-0.000046 eV and numerical force components by up to 0.00089 eV/Å.
+introduces orientation error in numerical derivatives.
 
 ## ief-pcm-h2o — IEF-PCM, H₂O / 6-31G* {#ief-pcm-h2o}
 

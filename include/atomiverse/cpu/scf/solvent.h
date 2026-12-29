@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -54,6 +55,15 @@ class WithSolvent
     [[nodiscard]] SolventModel model() const { return model_; }
     /// @brief Dielectric constant ε (dimensionless).
     [[nodiscard]] double eps() const { return eps_; }
+
+    /// @brief Optical dielectric of the frozen solvent state.
+    /// @return Dimensionless dielectric constant, or no value at equilibrium.
+    [[nodiscard]] std::optional<double> eps_optical() const
+    {
+        if (mf_.frozen_polarization_)
+            return mf_.frozen_polarization_->eps_optical;
+        return std::nullopt;
+    }
 
     /// @brief Scale the van der Waals radii of the cavity.
     /// @param scale Factor on the modified Bondi radii (dimensionless), > 0.

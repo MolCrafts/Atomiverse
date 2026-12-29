@@ -2,6 +2,7 @@
 #include "atomiverse/core/dispersion/internal/xdm.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/scf/basis_data/xdm_neutral.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
 #include <algorithm>
@@ -55,23 +56,19 @@ void panels(const native::Shell& s, const Vec& point, double max_c, double* out)
     }
 }
 
-double neutral(const XDM::Reference& ref, double scale, double r)
-{
-    const auto n = ref.spline.size();
-    const double q = r / (r + scale);
-    const auto i = std::min(n - 1, static_cast<std::size_t>(q * n));
-    const double u = q - static_cast<double>(i) / n;
-    const auto& c = ref.spline[i];
-    return std::abs(c[0] + u * (c[1] + u * (c[2] + u * c[3]))) / (r * r);
-}
-
 constexpr int angular = std::size(lebedev::grid_194);
 } // namespace
 
-XDM::XDM(BasisSet basis, double a1, double a2, std::vector<Reference> references)
-    : basis_(basis), a1_(a1), a2_(a2), references_(std::move(references))
+XDM::XDM(BasisSet basis, double a1, double a2) : basis_(basis), a1_(a1), a2_(a2), references_(internal::xdm_neutral())
 {
-    internal::validate_xdm(basis, a1, a2, references_);
+    internal::validate_xdm(basis, a1, a2, *references_);
+}
+
+XDM::XDM(BasisSet basis, double a1, double a2, std::vector<Reference> references)
+    : basis_(basis), a1_(a1), a2_(a2),
+      references_(std::make_shared<const std::vector<Reference>>(std::move(references)))
+{
+    internal::validate_xdm(basis, a1, a2, *references_);
 }
 
 void internal::validate_xdm(BasisSet basis, double a1, double a2, std::span<const XDM::Reference> references)
@@ -103,6 +100,9 @@ void internal::validate_xdm(BasisSet basis, double a1, double a2, std::span<cons
 
 XDM::Pair XDM::pair(std::size_t i, std::size_t j) const
 {
+    // Use the lower triangle as in pair_energy_ so reversed queries round identically.
+    if (i < j)
+        std::swap(i, j);
     return math::xdm_pair<Pair>(atoms_.at(i), atoms_.at(j), a1_, a2_);
 }
 
@@ -201,7 +201,7 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
     // The same image of each atom as in the SCF that made the determinant.
     Frame whole(frame);
     const cpu::internal::OpenPositions open(whole);
-    const auto input = internal::XDMInput(whole, det, basis_, references_);
+    const auto input = internal::XDMInput(whole, det, basis_, *references_);
     const auto quadrature = internal::XDMQuadrature(input, det);
     // Plain names: Apple clang cannot capture a structured binding in OpenMP.
     const auto& shells = input.shells;
@@ -276,7 +276,7 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
                             at_nucleus = true;
                             break;
                         }
-                        density[i] = neutral(*refs[i], scale[i], r[i]);
+                        density[i] = internal::xdm_density(*refs[i], scale[i], r[i]);
                         total += density[i];
                         // Evaluate each pair once. Each lane owns a different
                         // partner and a partial product for the current center.

@@ -7,18 +7,23 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/bias/rmsd_cv.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "compact.h"
+#include "torsion_difference.h"
 
 namespace ATV::cpu::bias
 {
 
 Metadynamics1D::Metadynamics1D(std::unique_ptr<CollectiveVariable> cv, double height, double sigma, double temperature,
-                               double bias_factor, int pace)
-    : cv_(std::move(cv)), h0_(height), sigma_(sigma), temperature_(temperature), gamma_(bias_factor), pace_(pace)
+                               double bias_factor, int pace, bool periodic)
+    : cv_(std::move(cv)), h0_(height), sigma_(sigma), temperature_(temperature), gamma_(bias_factor), pace_(pace),
+      periodic_(periodic)
 {
     if (!cv_)
         throw std::invalid_argument("Metadynamics1D: null CV");
+    if (periodic_)
+        internal::require_dihedral(*cv_);
     if (!std::isfinite(h0_) || !std::isfinite(sigma_) || !std::isfinite(temperature_) || !std::isfinite(gamma_) ||
         !(h0_ > 0.0) || !(sigma_ > 0.0) || !(temperature_ > 0.0) || !(gamma_ >= 1.0) || pace_ < 1)
         throw std::invalid_argument("Metadynamics1D: invalid parameters");
@@ -28,13 +33,16 @@ void Metadynamics1D::build(const BuildContext& ctx)
 {
     if (ctx.runtime.mpi_size > 1)
         throw std::invalid_argument("Metadynamics1D: use a single rank");
+    rmsd_ = dynamic_cast<const RmsdCV*>(cv_.get());
+    if (rmsd_ && (ctx.runtime.units.style == units::Style::lj || ctx.runtime.units.length_from_angstrom.scale() != 1.))
+        throw std::invalid_argument("Metadynamics1D: use angstrom run units such as metal for RMSD");
     cv_->build(ctx.frame);
     if (!internal::BuiltinCV::visit(*cv_, [this]<class CV>(const auto&, std::type_identity<CV>) {
             compact_ = [](const CollectiveVariable& cv, const Frame& f, bool force) {
                 return internal::BuiltinCV::evaluate<CV>(cv, f, force, f.block(kAtom_x.block));
             };
         }))
-        grad_.resize(3ULL * ctx.frame.capacity());
+        grad_.resize(3ULL * (rmsd_ ? rmsd_->rows_.size() : ctx.frame.capacity()));
     hills_.clear();
     step_ = 0;
     last_u_ = last_cv_ = 0;
@@ -51,20 +59,24 @@ void Metadynamics1D::reserve_history(BigInt launches)
 
 void Metadynamics1D::invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx)
 {
-    if (!compact_)
+    if (!compact_ && !rmsd_)
         grad_.resize(3ULL * ctx.frame.capacity());
 }
 
 void Metadynamics1D::launch(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
-    const bool stress = (compact_ != nullptr) && ctx.stress_requested;
+    const bool stress = (compact_ != nullptr || rmsd_ != nullptr) && ctx.stress_requested;
     const bool need_gradient = ctx.forces_requested || stress;
     internal::Tuple tuple{};
     if (compact_)
     {
         tuple = compact_(*cv_, f, need_gradient);
         last_cv_ = tuple.geometry.value;
+    }
+    else if (rmsd_)
+    {
+        last_cv_ = rmsd_->residuals(f, need_gradient ? grad_.data() : nullptr, true);
     }
     else
     {
@@ -75,15 +87,26 @@ void Metadynamics1D::launch(const LaunchContext& ctx)
 
     last_u_ = 0;
     double scale = 0;
-    for (const auto& hill : hills_)
+    auto sum = [&]<bool periodic> {
+        for (const auto& hill : hills_)
+        {
+            // Normalize first so even a width whose square underflows is valid.
+            const double d = periodic ? internal::torsion_difference(last_cv_, hill.center) : last_cv_ - hill.center;
+            const double z = d / sigma_;
+            const double g = hill.height * std::exp(-0.5 * z * z);
+            last_u_ += g;
+            // In the far tail z can be infinite while the Gaussian is zero.
+            if (need_gradient && g != 0)
+                scale += z * g;
+        }
+    };
+    if (periodic_)
     {
-        // Normalize first so even a width whose square underflows is valid.
-        const double z = (last_cv_ - hill.center) / sigma_;
-        const double g = hill.height * std::exp(-0.5 * z * z);
-        last_u_ += g;
-        // In the far tail z can be infinite while the Gaussian is zero.
-        if (need_gradient && g != 0)
-            scale += z * g;
+        sum.template operator()<true>();
+    }
+    else
+    {
+        sum.template operator()<false>();
     }
 
     const bool production = !ctx.runtime.exec.initializing_forces && !ctx.runtime.exec.trial_evaluation;
@@ -104,6 +127,14 @@ void Metadynamics1D::launch(const LaunchContext& ctx)
     if (scale == 0)
         return;
     scale /= sigma_;
+    if (rmsd_)
+    {
+        md::ForceRows out{};
+        if (ctx.forces_requested)
+            out = {f.span(kAtom_fx).data(), f.span(kAtom_fy).data(), f.span(kAtom_fz).data()};
+        rmsd_->add_bias(f, grad_.data(), last_cv_, scale, out, stress ? &f.meta.get(kStress) : nullptr);
+        return;
+    }
     if (stress)
     {
         md::Voigt6 virial;

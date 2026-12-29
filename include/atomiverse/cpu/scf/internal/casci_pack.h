@@ -14,7 +14,7 @@ namespace internal
 class ExactJK;
 }
 
-/// @brief Closed-shell CASCI ground-state energy (dense active-space CI).
+/// @brief Fixed-orbital CASCI roots (dense active-space CI).
 ///
 /// Active orbitals are the contiguous block
 /// `[ncore, ncore+ncas)` with `ncore = n_occ − nelecas/2` (doubly occupied
@@ -26,10 +26,11 @@ class ExactJK;
 /// @param ncas     Number of active spatial orbitals (dimensionless).
 /// @param nelecas  Number of active electrons (even; closed-shell).
 /// @param cached_jk Bare RHF Coulomb cache in the working AO basis.
+/// @param n_states Number of lowest roots in the spin-balanced sector.
 /// @return CASCI total / correlation energies [Hartree].
 /// @throws std::invalid_argument on open-shell, missing ERI, or invalid
 ///         active-space dimensions (no silent fallback).
 CASCIResult casci_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha, int ncas,
-                         int nelecas, const internal::ExactJK* cached_jk = nullptr);
+                         int nelecas, const internal::ExactJK* cached_jk = nullptr, int n_states = 1);
 
 } // namespace ATV::cpu::scf

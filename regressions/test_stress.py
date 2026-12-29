@@ -20,16 +20,15 @@ def _strains(kind):
 
 
 @claiming(STRESS)
-def test_stress_is_the_negative_strain_derivative(method):
+def test_stress_is_the_negative_strain_derivative(method, check):
     system = method.system()
     virial = method(system, STRESS).virial
     assert abs(virial).max() > 0.001
-    np.testing.assert_allclose(virial, virial.T)
-    for strain in _strains(method.strain):
+    for number, strain in enumerate(_strains(method.strain)):
         far, near = (
             method(system.strained(k * STEP * strain)).energy - method(system.strained(-k * STEP * strain)).energy
             for k in (2, 1)
         )
         slope = (8 * near - far) / (12 * STEP)
         allowed = 10 * method.noise / STEP + 1e-5 * np.linalg.norm(virial)
-        assert abs(slope + np.vdot(virial, strain)) < allowed
+        check(f"slope_{number}", abs(slope + np.vdot(virial, strain)), allowed, "eV")

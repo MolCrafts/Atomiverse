@@ -112,9 +112,8 @@ class Pcm
     [[nodiscard]] std::shared_ptr<const FrozenPolarization> freeze(const xt::xtensor<double, 2>& density,
                                                                    double eps_optical) const;
 
-    /// @brief Generate tesserae, factor the PCM kernel, and cache unit-charge
-    ///        AO potential matrices ⟨μ|1/|r−s_k||ν⟩ via `nuclear_block` (Z=1)
-    ///        at each tessera. Call once per geometry / basis.
+    /// @brief Cache the electron attraction −(μν|ρ_k) for each unit Gaussian
+    ///        surface charge. Call once per geometry and basis.
     /// @param shells Cartesian AO shell list (engine convention).
     /// @param c2s    Optional Cartesian→spherical transform (n_cart × n_sph);
     ///               empty ⇒ keep matrices in the Cartesian AO basis.
@@ -167,8 +166,8 @@ class Pcm
     std::vector<double> xi_;                 ///< Lange–Herbert Gaussian ξ.
     xt::xtensor<double, 1> v_nuc_;           ///< Nuclear potential at tesserae
                                              ///< [Hartree/e].
-    xt::xtensor<double, 2> S_;               ///< Single-layer Coulomb matrix
-                                             ///< [Hartree/e²].
+    /// Single-layer Coulomb matrix [Hartree/e²], factored in place for conductors.
+    xt::xtensor<double, 2> S_;
     /// The immutable conductor factor is independent of dielectric and AO basis.
     std::shared_ptr<const xt::xtensor<double, 2>> factor_;
     [[nodiscard]] xt::xtensor<double, 1> conductor_charges_(const xt::xtensor<double, 1>& v, double scale) const;
@@ -176,10 +175,8 @@ class Pcm
     xt::xtensor<double, 2> K_;
     xt::xtensor<double, 2> R_;
 
-    /// Cached unit-charge nuclear-attraction matrices at each tessera
-    /// (nuclear_block Z=1 = −⟨μ|1/r|ν⟩), AO basis after optional c2s
-    /// sandwich [Hartree/e].
-    std::vector<xt::xtensor<double, 2>> V_unit_;
+    /// Column-major (AO pair, tessera) matrix of −(μν|ρ_k) [Hartree/e].
+    std::vector<double> V_unit_;
     int n_ao_ = 0;
 
     mutable std::vector<double> last_q_; ///< Last solved ASC [e].
