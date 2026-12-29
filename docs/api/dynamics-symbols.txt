@@ -10,6 +10,7 @@
 ::: ATV::cpu::bias::DihedralCV
 ::: ATV::cpu::bias::DistanceCV
 ::: ATV::cpu::bias::HarmonicBias
+::: ATV::cpu::bias::Metadynamics
 ::: ATV::cpu::bias::Metadynamics1D
 ::: ATV::cpu::bias::OPES1D
 ::: ATV::cpu::BondFeneExpand

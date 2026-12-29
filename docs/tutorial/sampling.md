@@ -189,6 +189,74 @@ A new Frame starts fresh. Read `weight_sum()` for $W$ and use `centers()`
 and `weights()` for snapshots in deposition order. Storage and work per
 evaluation grow linearly with the kernel count, including repeated centers.
 
+## Deposit joint hills on a distance and an angle
+
+A joint hill is high only where **both** coordinates are near their
+deposited values. Give `atv.bias.Metadynamics` the coordinates in order
+and a width for each. Here the distance width is 0.5 Å and the angle
+width is 30 degrees expressed in radians. The zero timestep holds the
+atoms still. After the first deposit, change the geometry and use a
+zero-step call to measure the tail of that same hill.
+
+```python
+import math
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2, 3], dtype=np.int32))
+atoms.insert("mass", np.ones(3))
+for axis, column in zip("xyz", [[8.0, 8.0, 10.0], [10.0, 8.0, 8.0], [8.0, 8.0, 8.0]], strict=True):
+    atoms.insert(axis, np.array(column))
+    atoms.insert("v" + axis, np.zeros(3))
+frame["atoms"] = atoms
+bias = atv.bias.Metadynamics(
+    [atv.bias.DistanceCV(1, 2), atv.bias.AngleCV(1, 2, 3)],
+    height=0.1,
+    sigma=[0.5, math.pi / 6],
+    temperature=300,
+    bias_factor=10,
+    pace=2,
+)
+md = atv.md.MD(units="metal")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+md.set_evaluator(bias)
+md.run(frame, 3)
+frame["atoms"].insert("y", np.array([10.25, 8.0, 8.0]))
+md.run(frame, 0)
+assert bias.n_hills() == 1
+assert math.isclose(bias.last_bias_energy(), 0.1 * math.exp(-1 / 8))
+md.run(frame, 2)
+assert bias.n_hills() == 2
+print(bias.centers(), bias.heights())
+```
+
+For a stored center $c_k$, let $z_{ka}=(s_a-c_{ka})/\sigma_a$.
+The bias sums $G_k=h_k\exp(-\sum_a z_{ka}^2/2)$. Following
+[Barducci, Bussi and Parrinello (2008), Eq. 3](https://doi.org/10.1103/PhysRevLett.100.020603),
+a deposit at $s$ uses
+$h=h_0\exp[-V_{\rm old}(s)/((\gamma-1)k_BT)]$ for $\gamma>1$.
+Set `bias_factor=1` for constant heights. The new hill adds its full height
+and zero force. At fixed history the force on atom $i$ is
+$\sum_a (\sum_k G_k z_{ka}/\sigma_a)\nabla_i s_a$.
+The evaluator accumulates all moments in one pass, with work and history
+storage proportional to the number of hills times the number of CVs.
+Contributions on shared atoms add, including the configurational virial
+in `frame.meta["stress"]` (xx, yy, zz, xy, xz, yz in energy units).
+
+Use one bias per live top-level, single-rank Verlet driver without rRESPA.
+Register it once. With pace two the deposits occur on production calls
+3, 5, 7 and so on. Setup and trial calls leave the clock unchanged.
+Continue with the same driver and Frame to retain history. A new Frame
+starts empty. Use whole coordinates in an angstrom run style when including
+`RmsdCV`. For `DihedralCV`, avoid crossing the signed angle boundary because
+the Gaussian uses the ordinary difference in radians.
+
 ## Deposit hills on a tagged distance
 
 Use `Metadynamics1D` with a top-level `MD` driver on one rank. Only
