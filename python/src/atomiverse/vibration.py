@@ -169,6 +169,12 @@ including translations. Pass unit reciprocal coordinates to
 ``PhononDispersion().set_qfrac`` and call ``compute(result, frame)`` on that
 path for a ``PhononDispersionResult`` in cm⁻¹.
 
+With a full symmetric float64 Hessian in eV/Å², use
+``path.compute_from_cartesian(unit, supercell, hessian, na, nb, nc, hessian_units="eV/Angstrom^2")``.
+Supply periodic frames in image (ia, ib, ic) then basis order with xyz per atom.
+Masses follow atomic numbers 1–18. The method checks translated blocks, shares
+force constants among shortest images and keeps all signed branches in cm⁻¹.
+
 These names exist on an extension built with the ``vib`` module
 (``ATV_BUILD_VIB=ON``); on one built without it, importing this module raises
 ``MissingDomainError`` (an ``ImportError``) naming the flag.

@@ -6,37 +6,65 @@ from dataclasses import dataclass
 import atomiverse as atv
 import numpy as np
 from catalog import FORCE, Case, cases, method
-from systems import System, argon_crystal, chain, water
+from systems import MASS, System, argon_crystal, chain, water
 
 
-def _rhf(system):
+def _rhf(system, _check):
     return atv.scf.RHFHessian(atv.scf.RHF("6-31G*", tol=1e-12)).run(system.frame())
 
 
-def _mp2(system):
+def _mp2(system, _check):
     return atv.scf.MP2Hessian(atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12))).run(system.frame())
 
 
-def _am1(system):
+def _am1(system, _check):
     driver = atv.vibration.Hessian()
     driver.set_evaluator(atv.semiempirical.AM1())
     return driver.run(system.frame()).hessian
 
 
-def _rrho_springs(system):
+def _rrho_springs(system, _check):
     driver = atv.vibration.Hessian()
     driver.set_evaluator(atv.potentials.bond.Harmonic([0.0, 2.0], [0.0, 0.0]))
     return driver.run(system.frame()).hessian
 
 
-def _phonon(system):
+def _phonon(system, check):
     driver = atv.vibration.Phonon()
     driver.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
     driver.set_neighbor(atv.neighbor.NeighborList(8.5, 0.3))
-    return driver.run(system.frame()).hessian
+    supercell = system.frame()
+    result = driver.run(supercell)
+    h = result.hessian
+    unit = System(system.numbers[:4], system.xyz[:4], system.cell / 4, system.units)
+    cells = np.indices((4, 4, 4)).reshape(3, -1).T
+    path = atv.vibration.PhononDispersion()
+    path.set_qfrac((cells / 4).tolist())
+    bands = path.compute_from_cartesian(unit.frame(), supercell, h, 4, 4, 4, hessian_units=result.hessian_units)
+
+    # The grid Fourier transform unitarily block-diagonalizes the periodic
+    # extension of the home rows. Weyl bounds the effect of displacement
+    # roundoff by the largest absolute row sum of the translation residual
+    # divided by the common mass (also bounds its symmetric part by using
+    # the larger of the row and column sums).
+    offsets = (cells[None, :, :] - cells[:, None, :]) % 4
+    indices = np.ravel_multi_index(offsets.transpose(2, 0, 1), (4, 4, 4))
+    blocks = h.reshape(64, 12, 64, 12)
+    periodic = blocks[0].transpose(1, 0, 2)[indices].transpose(0, 2, 1, 3).reshape(h.shape)
+    residual = abs(h - periodic)
+    bound = max(residual.sum(axis=0).max(), residual.sum(axis=1).max()) / MASS[18]
+    # Include backward error of the two symmetric eigensolves, including
+    # the three translations. Compare signed eigenvalues to avoid sqrt at zero.
+    bound += len(h) * np.finfo(float).eps * np.linalg.norm(h, np.inf) / MASS[18]
+
+    def spectrum(w):
+        return np.sort((w * abs(w)).ravel()) / 521.4709003339824**2
+
+    check("folding", abs(spectrum(bands.frequencies_cm) - spectrum(result.frequencies)), bound, "eV/A^2/amu")
+    return h
 
 
-def _sw_phonon(system):
+def _sw_phonon(system, _check):
     driver = atv.vibration.Phonon()
     sw = atv.potentials.StillingerWeber("Si")
     driver.set_evaluator(sw)
@@ -48,7 +76,7 @@ def _sw_phonon(system):
 class Curvature(Case):
     name: str
     system: Callable[[], System]
-    hessian: Callable[[System], np.ndarray]
+    hessian: Callable[[System, Callable], np.ndarray]
     forces: str  # the row of the catalogue with the same energy
     extra: tuple[str, ...]  # Hessian requirements in addition to those of the force calculation
     error: float  # [eV/Å²]
@@ -74,7 +102,7 @@ ROWS = [
 def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row, baseline, check):
     system, solve = row.system(), method(row.forces)
     n = len(system.numbers)
-    hessian = np.reshape(row.hessian(system), (3 * n, 3 * n))
+    hessian = np.reshape(row.hessian(system, check), (3 * n, 3 * n))
     check("asymmetry", abs(hessian - hessian.T), row.error, "eV/A^2")
 
     direction = np.random.default_rng(19).normal(size=(n, 3))
