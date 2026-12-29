@@ -178,3 +178,4 @@ montecarlo.interphase-rotation,sampling/intra-chain-inter-chain-concerted-rotati
 path.neb-lj,optimization/ci-neb
 scf.hf-3c,dft/hf-3c-pbeh-3c
 potentials.gauss,force-fields/short-range-gaussian-wells
+potentials.lj-phonon-supplied-ifc,dft/fd-phonons-ω-q

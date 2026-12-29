@@ -222,3 +222,4 @@ sampling.gibbs,sampling/gibbs,Closed form (Panagiotopoulos 1987),--threads 1 --w
 sampling.interphase-rotation,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases,Closed-form constrained measure,--threads 1 --steps 200 --warmup 1 --repeats 5
 path.neb-evaluators,optimization/ci-neb,Closed form,--size 23 --threads 1 --warmup 1 --repeats 5
 component.pair.gauss,force-fields/short-range-gaussian-wells,LAMMPS,--size 36 --steps 100 --threads 1
+vibration.phonon-supplied,dft/fd-phonons-ω-q,Closed form,--threads 1 --repeats 5

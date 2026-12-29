@@ -2841,6 +2841,17 @@ before interpolation when projection is enabled. The raw path uses only the
 home cell.
 See the [worked examples](../tutorial/methods/response-phonons.md#crystal-phonons-in-python).
 
+### Crystal phonons from a supplied Hessian
+
+Call `path.compute_from_cartesian(unit, supercell, hessian, na, nb, nc, hessian_units="eV/Angstrom^2")`
+on an `atv.vibration.PhononDispersion` path. Use fully periodic frames
+with atomic numbers 1–18 and a dense symmetric `float64` energy Hessian.
+Order atoms by image then basis, with xyz together for each atom.
+The [carbon chain example](../tutorial/methods/response-phonons.md#supplying-cartesian-force-constants)
+shows the diagonal repeats, units and shortest-image convention.
+The direct call returns all signed branches in cm⁻¹ without acoustic projection
+or diagonalizing the full supercell matrix.
+
 ### Crystal phonons with Stillinger–Weber silicon
 
 For a periodic metal-unit silicon frame, attach
