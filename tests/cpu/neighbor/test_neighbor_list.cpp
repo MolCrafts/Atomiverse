@@ -245,6 +245,35 @@ TEST(NeighborList, LaunchAlwaysRebuilds)
 }
 
 #ifdef ATV_HAS_MC
+TEST(NeighborList, LaunchRetainsSetupCapacityForFirstDeletion)
+{
+    for (bool full : {false, true})
+    {
+        auto frame = two_atoms();
+        cpu::Context ctx;
+        cpu::mc::Transaction proposal;
+        ctx.mc.proposal = &proposal;
+        cpu::NeighborList<> nl(2.0, 0.4);
+        nl.configure_lists(!full, full);
+        nl.build({ctx, frame});
+        nl.launch({ctx, frame, 0, -1});
+        const auto* list = full ? ctx.md.full_pair_list : ctx.md.pair_list;
+        ASSERT_NE(list, nullptr);
+        const auto rows = list->ilist.size();
+        // The serial half list also needs space for speculative writes.
+        const auto arena = list->neighbors.capacity();
+        ASSERT_GT(arena, 0u);
+
+        frame.set_nlocal(1);
+        nl.launch({ctx, frame, 0, 0});
+        EXPECT_EQ(list->total_pairs, 0);
+        EXPECT_GE(list->ilist.capacity(), rows);
+        EXPECT_GE(list->numneigh.capacity(), rows);
+        EXPECT_GE(list->firstneigh.capacity(), rows);
+        EXPECT_GE(list->neighbors.capacity(), arena);
+    }
+}
+
 TEST(NeighborList, LaunchRestoresTrialViewsOnlyForMatchingOwnerAndImageRows)
 {
     auto frame = two_atoms();

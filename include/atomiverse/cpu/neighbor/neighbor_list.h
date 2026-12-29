@@ -388,6 +388,24 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
             pairs_.n_rows = n_active;
             pairs_.inum = n_local;
         }
+        if (track_trials_ && n_rebuilds_ == 0)
+        {
+            // Only the setup enumeration knows the halo size and the scratch
+            // space used for speculative pair writes. Give the first trial
+            // the same room without copying the accepted rows.
+            const auto reserve_like = [](PairList& spare, const PairList& current) {
+                spare.ilist.reserve(current.ilist.capacity());
+                spare.numneigh.reserve(current.numneigh.capacity());
+                spare.firstneigh.reserve(current.firstneigh.capacity());
+                spare.neighbors.reserve(current.neighbors.capacity());
+            };
+            if (want_half_)
+                reserve_like(previous_.half, pairs_);
+            if (want_full_)
+                reserve_like(previous_.full, full_pairs_);
+            previous_.positions.reserve(n_active);
+            previous_.tags.reserve(n_active);
+        }
         lists_stale_ = false;
     }
 
