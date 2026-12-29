@@ -132,6 +132,7 @@ void ConstPotBO::refresh_slab_(const Frame& frame, const Kernel& slab)
             A_[static_cast<size_t>(i) * m + j] = A_[static_cast<size_t>(j) * m + i] = qqrd2e_ * pair.value;
         }
     }
+    add_thomas_fermi_(frame.nlocal());
     if (m > 1)
     {
         project_slab_(A_work_.data(), cg_r_.data());

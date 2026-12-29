@@ -31,7 +31,7 @@ Module                 What it holds
 ``bias``               collective variables and bias potentials
 ``perturbation``       alchemical free-energy work
 ``vibration``          Hessian, normal modes, phonons
-``finite_element``     static finite elements
+``finite_element``     static finite elements and elastic modes
 ``multiscale``         elastic meshes coupled to atoms
 ``neighbor``           the neighbor list
 ``recorder``           trajectory and thermo output

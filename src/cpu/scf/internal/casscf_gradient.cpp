@@ -136,6 +136,7 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
     }
     // Visit each shell quartet once. Translation fixes the fourth centre.
     double* grad = de.data();
+    const native::internal::RysDerivativePairs derivatives{list};
     const int blocks = static_cast<int>(list.pairs.size());
 #pragma omp parallel reduction(+ : grad[ : 3 * atoms])
     {
@@ -171,9 +172,8 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
                 if (ia == ib && ia == ir && ia == is)
                     continue;
                 deriv.assign(std::size_t{9} * stride, 0.);
-                native::internal::rys_eri_block_deriv_abc(A, B, R, S, deriv.data(),
-                                                          deriv.data() + std::ptrdiff_t{3} * stride,
-                                                          deriv.data() + std::ptrdiff_t{6} * stride);
+                derivatives.accumulate_abc(left, right, deriv.data(), deriv.data() + std::ptrdiff_t{3} * stride,
+                                           deriv.data() + std::ptrdiff_t{6} * stride);
                 // Undo the four-centre factor and average both exchange
                 // orientations. Equal blocks already enumerate both AO orders.
                 const double scale = (bi == bj ? 1 : 2) * (ket.si == ket.sj ? 1 : 2) * (left == right ? 1 : 2) / 8.;
