@@ -43,9 +43,10 @@ TEST(DftbImages, ForEachTranslatesAcrossSkewFace)
     // B - A - H[:,1] = (0.25,-0.5,0) Å.
     images.for_each(0, 1., [&](int b, double x, double y, double z, double) {
         EXPECT_EQ(b, 1);
-        EXPECT_DOUBLE_EQ(x, .25);
-        EXPECT_DOUBLE_EQ(y, -.5);
-        EXPECT_DOUBLE_EQ(z, 0.);
+        // Differences of coordinates up to 7 Å: exact to the rounding of those, not of the small result.
+        EXPECT_NEAR(x, .25, 1e-14);
+        EXPECT_NEAR(y, -.5, 1e-14);
+        EXPECT_NEAR(z, 0., 1e-14);
         ++count;
     });
     EXPECT_EQ(count, 1);
