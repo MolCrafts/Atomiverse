@@ -16,8 +16,11 @@ J2Trial radial_return(const Tensor& strain, const Tensor& plastic, double alpha,
     J2Trial trial{{}, plastic, alpha, {}, bulk, 2 * shear, 0};
     const double trace = strain[0] + strain[1] + strain[2];
     Tensor& s = trial.stress;
+    // Project the elastic strain itself so trace roundoff in a restart
+    // cannot feed the flow direction.
+    const double mean = (trace - (plastic[0] + plastic[1] + plastic[2])) / 3;
     for (int i = 0; i < 6; ++i)
-        s[i] = 2 * shear * ((strain[i] - (i < 3 ? trace / 3 : 0)) - plastic[i]);
+        s[i] = 2 * shear * ((strain[i] - plastic[i]) - (i < 3 ? mean : 0));
     const double squared = contract(s, s);
     const double q = std::sqrt(1.5 * squared);
     const double strength = yield + hardening * alpha;

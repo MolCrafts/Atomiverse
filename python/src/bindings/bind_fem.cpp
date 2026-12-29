@@ -189,14 +189,16 @@ void bind_fem(nb::module_& m)
         .def("set_linear_solver", &fem::J2Plasticity::set_linear_solver, nb::arg("linear_solver"))
         .def(
             "run",
-            [](fem::J2Plasticity self, nb::object frame_obj) {
+            [](const fem::J2Plasticity& self, const nb::object& frame_obj) {
+                // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): setters may run without our GIL.
+                const auto problem = self;
                 auto frame = borrow_molpy_frame(frame_obj);
                 auto work = fem::from_molpy(*frame, fem::Elasticity::kUnknowns);
                 fem::internal::read_j2_history(*frame, work);
                 double residual = 0;
                 {
                     nb::gil_scoped_release release;
-                    residual = self.run(work);
+                    residual = problem.run(work);
                 }
                 nb::object points = frame_obj["j2"].attr("copy")();
                 const auto count = static_cast<std::size_t>(work.block("j2").rows());

@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include <cmath>
+#include <numbers>
 
 #include "atomiverse/cpu/finite_element/internal/j2_return.h"
 
@@ -28,11 +28,11 @@ TEST(J2Return, RadialReturnUsesElasticTangentAtYield)
 TEST(J2Return, RadialReturnPureShearSatisfiesConsistency)
 {
     // With G=10, H=10 and τ_trial=2, q_trial=√3 |τ_trial|.
-    const double increment = (2 * std::sqrt(3.0) - 1) / 40;
+    const double increment = (2 * std::numbers::sqrt3 - 1) / 40;
     const auto trial = radial_return({0, 0, 0, 0.1, 0, 0}, {}, 0, 50, 10, 1, 10);
     EXPECT_NEAR(trial.alpha, increment, 1e-15);
-    EXPECT_NEAR(trial.plastic[3], std::sqrt(3.0) * increment / 2, 1e-15);
-    EXPECT_NEAR(std::sqrt(3.0) * trial.stress[3], 1 + 10 * increment, 1e-14);
+    EXPECT_NEAR(trial.plastic[3], std::numbers::sqrt3 * increment / 2, 1e-15);
+    EXPECT_NEAR(std::numbers::sqrt3 * trial.stress[3], 1 + 10 * increment, 1e-14);
 }
 
 TEST(J2Return, TangentActionSeparatesRadialAndTransverseDirections)

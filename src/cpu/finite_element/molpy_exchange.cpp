@@ -57,8 +57,10 @@ void internal::read_j2_history(const molrs::FrameRef& src, Frame& mesh)
     read(kAlpha);
     const auto columns = molrs::frame_block_columns(src, "j2");
     for (const auto& key : kStress)
+    {
         if (std::ranges::any_of(columns, [&](const rust::String& name) { return std::string(name) == key.key; }))
             read(key);
+    }
 }
 
 Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns)

@@ -344,6 +344,13 @@ class TestJ2Plasticity:
             observed = (stresses[b] - stresses[a]) / ((_J2_PATH[b][0] - _J2_PATH[a][0]) * 1e-6)
             assert observed == pytest.approx(slope, rel=1e-8)
 
+    def test_run_checks_equilibrium_after_last_correction(self):
+        element = fe.LinearTetrahedron()
+        frame = _plastic_cube(element)
+        frame["nodes"]["ux_load"] = frame["nodes"]["ux_load"] * 100
+        assert _plastic_problem(element, 1).run(frame) < 1e-10
+        _check_pin(frame, _J2_PATH[0])
+
     def test_run_rolls_back_plastic_trial_and_retries(self):
         element = fe.LinearTetrahedron()
         frame = _plastic_cube(element)

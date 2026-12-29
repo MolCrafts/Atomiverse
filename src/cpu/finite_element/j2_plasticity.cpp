@@ -47,8 +47,10 @@ struct PointFields
 PointFields point_fields(const Block& accepted, Block& trial)
 {
     for (const auto& key : internal::kStress)
+    {
         if (!trial.contains(key.key))
             trial.insert(key.key, {.dtype = key.dtype});
+    }
     PointFields fields{};
     const auto scalar = [](auto& block, const auto& key) {
         const auto values = block.span(key);
@@ -79,8 +81,10 @@ PointFields point_fields(const Block& accepted, Block& trial)
         }
         if (!std::isfinite(fields.alpha[p]) || fields.alpha[p] < 0 ||
             std::abs(trace) > 64 * std::numeric_limits<double>::epsilon() * scale)
+        {
             throw std::invalid_argument(
                 "J2Plasticity: supply deviatoric plastic strain and nonnegative finite equivalent plastic strain");
+        }
     }
     return fields;
 }
@@ -92,6 +96,185 @@ double norm(const linalg::RealVector& values)
         result = std::hypot(result, value);
     return result;
 }
+
+// Geometry, numbering and work arrays live for exactly one target increment.
+class NewtonSystem
+{
+  public:
+    NewtonSystem(const Frame& input, const Element& element, const J2Plasticity& material)
+        : equation_(internal::number_equations(input, kFields)), u_(equation_.size()), size_(element.nodes().size()),
+          width_(3 * size_), points_(element.points().size()),
+          bulk_(Elasticity(material.youngs_modulus(), material.poisson_ratio()).bulk_modulus()),
+          shear_(material.youngs_modulus() / (2 * (1 + material.poisson_ratio()))),
+          rows_(std::count_if(equation_.begin(), equation_.end(), [](int row) { return row >= 0; })),
+          load_(xt::zeros<double>({rows_.size()})), b_(width_), matrix_(width_ * width_)
+    {
+        const int nodes = input.block("nodes").rows();
+        const int elements = input.block("elements").rows();
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto values = input.span(kFields[i].value);
+            const auto forces = input.span(kFields[i].load);
+            const auto positions = input.span(kNodePosition[i]);
+            if (values.cols() != 1 || forces.cols() != 1 || positions.cols() != 1)
+                throw std::invalid_argument("J2Plasticity: each nodal field must be a scalar");
+            for (int n = 0; n < nodes; ++n)
+            {
+                if (!std::isfinite(values[n]) || !std::isfinite(forces[n]) || !std::isfinite(positions[n]))
+                    throw std::invalid_argument("J2Plasticity: supply finite coordinates, displacements and loads");
+                const int dof = 3 * n + i;
+                u_[dof] = values[n];
+                if (equation_[dof] >= 0)
+                    load_(equation_[dof]) = forces[n];
+            }
+        }
+
+        std::vector<bool> used(nodes);
+        gradients_.reserve(size_ * points_ * elements);
+        weights_.reserve(points_ * elements);
+        dofs_.reserve(width_ * elements);
+        double volume = 0;
+        for_each_element(input, element, [&](int, std::span<const int> indices, std::span<const Vec3> position) {
+            for (const int node : indices)
+            {
+                used[node] = true;
+                for (int i = 0; i < 3; ++i)
+                    dofs_.push_back(3 * node + i);
+            }
+            if (!integrate(element, position, [&](std::span<const Vec3> gradient, double weight) {
+                    if (!(weight > 0))
+                        throw std::invalid_argument("J2Plasticity: expected positive quadrature weights");
+                    gradients_.insert(gradients_.end(), gradient.begin(), gradient.end());
+                    weights_.push_back(weight);
+                    volume += weight;
+                }))
+                throw std::invalid_argument("J2Plasticity: flat or inverted solid element");
+        });
+        if (std::ranges::find(used, false) != used.end())
+            throw std::invalid_argument("J2Plasticity: each node must belong to an element");
+        const double applied = norm(load_);
+        scale_ = applied > 0 ? applied : material.yield_stress() * std::pow(volume, 2.0 / 3);
+        if (!std::isfinite(volume) || !(scale_ > 0) || !std::isfinite(scale_))
+            throw std::invalid_argument("J2Plasticity: nonfinite volume or invalid force scale");
+    }
+
+    double assemble(const J2Plasticity& material, const PointFields& fields)
+    {
+        imbalance_ = load_;
+        for (auto& row : rows_)
+        {
+            for (auto& entry : row)
+                entry.second = 0;
+        }
+        for (std::size_t e = 0; e < dofs_.size() / width_; ++e)
+            add_element(e, material, fields);
+        const double residual = norm(imbalance_) / scale_;
+        if (!std::isfinite(residual))
+            throw std::runtime_error("J2Plasticity: nonfinite force residual");
+        return residual;
+    }
+
+    void correct(const LinearSolver& solver)
+    {
+        std::size_t entries = 0;
+        for (const auto& row : rows_)
+        {
+            entries += row.size();
+            if (entries > std::numeric_limits<int>::max() ||
+                !std::ranges::all_of(row, [](const auto& entry) { return std::isfinite(entry.second); }))
+                throw std::runtime_error("J2Plasticity: oversized or nonfinite stiffness matrix");
+        }
+        const auto correction = solver.solve(SparseMatrix(rows_), imbalance_);
+        if (correction.size() != load_.size())
+            throw std::runtime_error("J2Plasticity: wrong correction size");
+        for (std::size_t i = 0; i < u_.size(); ++i)
+        {
+            if (equation_[i] >= 0)
+                u_[i] += correction(equation_[i]);
+            if (!std::isfinite(u_[i]))
+                throw std::runtime_error("J2Plasticity: nonfinite displacement");
+        }
+    }
+
+    void scatter(Frame& frame) const
+    {
+        const int nodes = frame.block("nodes").rows();
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto values = frame.span(kFields[i].value);
+            for (int n = 0; n < nodes; ++n)
+            {
+                if (equation_[3 * n + i] >= 0)
+                    values[n] = u_[3 * n + i];
+            }
+        }
+    }
+
+  private:
+    void add_element(std::size_t e, const J2Plasticity& material, const PointFields& fields)
+    {
+        const auto local = std::span(dofs_).subspan(e * width_, width_);
+        std::ranges::fill(matrix_, 0);
+        for (std::size_t p = e * points_; p < (e + 1) * points_; ++p)
+        {
+            strain_columns(std::span(gradients_).subspan(p * size_, size_), b_);
+            Tensor strain{};
+            Tensor previous{};
+            for (int i = 0; i < 6; ++i)
+            {
+                previous[i] = fields.previous[i][p];
+                for (std::size_t a = 0; a < width_; ++a)
+                    strain[i] += b_[a][i] * u_[local[a]];
+            }
+            const auto state = internal::radial_return(strain, previous, fields.alpha[p], bulk_, shear_,
+                                                       material.yield_stress(), material.hardening_modulus());
+            fields.next_alpha[p] = state.alpha;
+            for (int i = 0; i < 6; ++i)
+            {
+                fields.plastic[i][p] = state.plastic[i];
+                fields.stress[i][p] = state.stress[i];
+            }
+            for (std::size_t a = 0; a < width_; ++a)
+            {
+                const int row = equation_[local[a]];
+                if (row < 0)
+                    continue;
+                imbalance_(row) -= weights_[p] * internal::contract(b_[a], state.stress);
+                const auto action = internal::tangent_action(state, b_[a]);
+                for (std::size_t c = 0; c <= a; ++c)
+                    matrix_[a * width_ + c] += weights_[p] * internal::contract(b_[c], action);
+            }
+        }
+        for (std::size_t a = 0; a < width_; ++a)
+        {
+            const int row = equation_[local[a]];
+            if (row < 0)
+                continue;
+            for (std::size_t c = 0; c <= a; ++c)
+            {
+                const int column = equation_[local[c]];
+                if (column < 0)
+                    continue;
+                const double entry = matrix_[a * width_ + c];
+                rows_[row][column] += entry;
+                if (a != c)
+                    rows_[column][row] += entry;
+            }
+        }
+    }
+
+    std::vector<int> equation_;
+    std::vector<double> u_;
+    std::size_t size_, width_, points_;
+    double bulk_, shear_, scale_{};
+    std::vector<Vec3> gradients_;
+    std::vector<double> weights_;
+    std::vector<int> dofs_;
+    std::vector<std::map<int, double>> rows_;
+    linalg::RealVector load_, imbalance_;
+    std::vector<Tensor> b_;
+    std::vector<double> matrix_;
+};
 
 } // namespace
 
@@ -105,8 +288,10 @@ J2Plasticity::J2Plasticity(double youngs_modulus, double poisson_ratio, double y
     if (!positive(yield_stress) || !positive(hardening_modulus) || !positive(tol) || max_iter <= 0 ||
         !positive(elastic.bulk_modulus()) ||
         !positive(3 * (youngs_modulus / (2 * (1 + poisson_ratio))) + hardening_modulus))
+    {
         throw std::invalid_argument(
             "J2Plasticity: use positive finite moduli, yield stress, tolerance and correction limit");
+    }
 }
 
 void J2Plasticity::set_element(std::shared_ptr<const Element> element)
@@ -137,161 +322,22 @@ double J2Plasticity::run(Frame& frame) const
         points > static_cast<std::size_t>(std::numeric_limits<int>::max() / elements) ||
         static_cast<std::size_t>(input.block("j2").rows()) != elements * points)
         throw std::invalid_argument("J2Plasticity: supply a nonempty solid mesh and one j2 row per integration point");
-    const auto equation = internal::number_equations(input, kFields);
-    const std::size_t free_count = std::count_if(equation.begin(), equation.end(), [](int row) { return row >= 0; });
-    std::vector<double> u(equation.size());
-    linalg::RealVector load = xt::zeros<double>({free_count});
-    for (int i = 0; i < 3; ++i)
-    {
-        const auto values = input.span(kFields[i].value);
-        const auto forces = input.span(kFields[i].load);
-        const auto positions = input.span(kNodePosition[i]);
-        if (values.cols() != 1 || forces.cols() != 1 || positions.cols() != 1)
-            throw std::invalid_argument("J2Plasticity: each nodal field must be a scalar");
-        for (int n = 0; n < nodes; ++n)
-        {
-            if (!std::isfinite(values[n]) || !std::isfinite(forces[n]) || !std::isfinite(positions[n]))
-                throw std::invalid_argument("J2Plasticity: supply finite coordinates, displacements and loads");
-            const int dof = 3 * n + i;
-            u[dof] = values[n];
-            if (equation[dof] >= 0)
-                load(equation[dof]) = forces[n];
-        }
-    }
 
-    // Geometry is fixed for this increment only. Keep physical gradients
-    // instead of the much larger strain matrices at all quadrature points.
     Block trial = input.block("j2");
     const auto fields = point_fields(input.block("j2"), trial);
-    std::vector<Vec3> gradients;
-    std::vector<double> weights;
-    std::vector<int> dofs;
-    std::vector<bool> used(nodes);
-    const std::size_t width = 3 * size;
-    gradients.reserve(size * points * elements);
-    weights.reserve(points * elements);
-    dofs.reserve(width * elements);
-    double volume = 0;
-    for_each_element(input, *element_, [&](int, std::span<const int> indices, std::span<const Vec3> position) {
-        for (const int node : indices)
-        {
-            used[node] = true;
-            for (int i = 0; i < 3; ++i)
-                dofs.push_back(3 * node + i);
-        }
-        if (!integrate(*element_, position, [&](std::span<const Vec3> gradient, double weight) {
-                if (!(weight > 0))
-                    throw std::invalid_argument("J2Plasticity: expected positive quadrature weights");
-                gradients.insert(gradients.end(), gradient.begin(), gradient.end());
-                weights.push_back(weight);
-                volume += weight;
-            }))
-            throw std::invalid_argument("J2Plasticity: flat or inverted solid element");
-    });
-    if (std::ranges::find(used, false) != used.end())
-        throw std::invalid_argument("J2Plasticity: each node must belong to an element");
-    const double applied = norm(load);
-    const double scale = applied > 0 ? applied : yield_stress_ * std::pow(volume, 2.0 / 3);
-    if (!std::isfinite(volume) || !(scale > 0) || !std::isfinite(scale))
-        throw std::invalid_argument("J2Plasticity: nonfinite volume or invalid force scale");
-
-    const double bulk = Elasticity(youngs_modulus_, poisson_ratio_).bulk_modulus();
-    const double shear = youngs_modulus_ / (2 * (1 + poisson_ratio_));
-    std::vector<std::map<int, double>> rows(free_count);
-    std::vector<Tensor> b(width);
-    std::vector<double> matrix(width * width);
-    linalg::RealVector imbalance = load;
+    NewtonSystem system(input, *element_, *this);
     for (int iteration = 0;; ++iteration)
     {
-        imbalance = load;
-        for (auto& row : rows)
-            for (auto& entry : row)
-                entry.second = 0;
-        for (int e = 0; e < elements; ++e)
-        {
-            const auto local = std::span(dofs).subspan(e * width, width);
-            std::ranges::fill(matrix, 0);
-            for (std::size_t p = e * points; p < (e + 1) * points; ++p)
-            {
-                strain_columns(std::span(gradients).subspan(p * size, size), b);
-                Tensor strain{}, previous{};
-                for (int i = 0; i < 6; ++i)
-                {
-                    previous[i] = fields.previous[i][p];
-                    for (std::size_t a = 0; a < width; ++a)
-                        strain[i] += b[a][i] * u[local[a]];
-                }
-                const auto state = internal::radial_return(strain, previous, fields.alpha[p], bulk, shear,
-                                                           yield_stress_, hardening_modulus_);
-                fields.next_alpha[p] = state.alpha;
-                for (int i = 0; i < 6; ++i)
-                {
-                    fields.plastic[i][p] = state.plastic[i];
-                    fields.stress[i][p] = state.stress[i];
-                }
-                for (std::size_t a = 0; a < width; ++a)
-                {
-                    const int row = equation[local[a]];
-                    if (row < 0)
-                        continue;
-                    imbalance(row) -= weights[p] * internal::contract(b[a], state.stress);
-                    const auto action = internal::tangent_action(state, b[a]);
-                    for (std::size_t c = 0; c <= a; ++c)
-                        matrix[a * width + c] += weights[p] * internal::contract(b[c], action);
-                }
-            }
-            for (std::size_t a = 0; a < width; ++a)
-            {
-                const int row = equation[local[a]];
-                if (row < 0)
-                    continue;
-                for (std::size_t c = 0; c <= a; ++c)
-                {
-                    const int column = equation[local[c]];
-                    if (column < 0)
-                        continue;
-                    const double entry = matrix[a * width + c];
-                    rows[row][column] += entry;
-                    if (a != c)
-                        rows[column][row] += entry;
-                }
-            }
-        }
-        const double residual = norm(imbalance) / scale;
-        if (!std::isfinite(residual))
-            throw std::runtime_error("J2Plasticity: nonfinite force residual");
+        const double residual = system.assemble(*this, fields);
         if (residual < tol_)
         {
-            for (int i = 0; i < 3; ++i)
-            {
-                const auto values = frame.span(kFields[i].value);
-                for (int n = 0; n < nodes; ++n)
-                    if (equation[3 * n + i] >= 0)
-                        values[n] = u[3 * n + i];
-            }
+            system.scatter(frame);
             frame.block("j2") = std::move(trial);
             return residual;
         }
         if (iteration == max_iter_)
             throw std::runtime_error("J2Plasticity: Newton correction limit reached before equilibrium");
-        std::size_t entries = 0;
-        for (const auto& row : rows)
-        {
-            entries += row.size();
-            if (entries > std::numeric_limits<int>::max() ||
-                !std::ranges::all_of(row, [](const auto& entry) { return std::isfinite(entry.second); }))
-                throw std::runtime_error("J2Plasticity: oversized or nonfinite stiffness matrix");
-        }
-        const auto correction = linear_solver_->solve(SparseMatrix(rows), imbalance);
-        if (correction.size() != free_count)
-            throw std::runtime_error("J2Plasticity: wrong correction size");
-        for (std::size_t i = 0; i < u.size(); ++i)
-        {
-            if (equation[i] >= 0)
-                u[i] += correction(equation[i]);
-            if (!std::isfinite(u[i]))
-                throw std::runtime_error("J2Plasticity: nonfinite displacement");
-        }
+        system.correct(*linear_solver_);
     }
 }
 
