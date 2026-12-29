@@ -1,0 +1,49 @@
+/// @brief Four translated argon beads in a sheared cell at 0.02071 atoms/Å³.
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/path/rpmd.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#include "lj_liquid.h"
+
+namespace
+{
+using namespace ATV;
+using namespace atv_perf;
+
+ATV_PERF_CASE(s, {"md.rpmd-cpu", Backend::cpu, Scope::warm_e2e, "Four-bead triclinic LJ ring", {"periodic"}})
+{
+    const int side = s.size(37);
+    if (side < 5 || side > 1290)
+        throw UsageError("choose a lattice side in [5,1290]");
+    auto frame = liquid::make_liquid(side, .02071, false);
+    auto shear = Mat3::diagonal(1., 1., 1.);
+    shear(0, 1) = .15;
+    shear(0, 2) = .05;
+    shear(1, 2) = .1;
+    frame.box = cpu::Box(shear * frame.box.length(0));
+    auto x = frame.span(kAtom_x);
+    auto y = frame.span(kAtom_y);
+    auto z = frame.span(kAtom_z);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        const Vec3 q = shear * Vec3{x[i], y[i], z[i]};
+        x[i] = q[0];
+        y[i] = q[1];
+    }
+    std::vector<cpu::Frame> beads(4, frame);
+    for (int b = 0; b < 4; ++b)
+    {
+        auto xb = beads[b].span(kAtom_x);
+        for (int i = 0; i < frame.nlocal(); ++i)
+            xb[i] += .01 * b;
+    }
+    cpu::path::Rpmd ring(4, liquid::kTemperature, .001, 0, liquid::kUnits);
+    ring.set_evaluator(cpu::PairLJCut{liquid::kEps, liquid::kSigma, liquid::kCutoff});
+    ring.set_neighbor(cpu::NeighborList<>{liquid::kCutoff, .3});
+    ring.initialize(std::move(beads), true);
+    const auto steps = s.steps(100);
+    auto advance = [&] { ring.run(frame, steps); };
+    s.warmup(advance);
+    s.measure(static_cast<double>(steps), "step", advance);
+    s.metric("atoms", frame.nlocal(), "count");
+}
+} // namespace
