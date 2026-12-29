@@ -405,9 +405,10 @@ MP2DensityResult MP2<Method>::calc_density(Frame& frame, int order, const SCFIni
     if (n == 0 || n > std::numeric_limits<int>::max() / n / n ||
         n > std::numeric_limits<std::size_t>::max() / sizeof(double) / n / n / n)
         throw std::overflow_error("MP2::calc_density: AO dimensions exceed dense tensor limits");
-    // An energy screening bound alone does not certify individual amplitudes.
-    mf.materialize_eri_();
-    auto result = internal::mp2_density(mf.integral_view_(), det, mf.energy(), order);
+    const auto* cache = mf.post_hf_coulomb_cache_();
+    if (!cache)
+        mf.materialize_eri_();
+    auto result = internal::mp2_density(mf.integral_view_(), det, mf.energy(), order, cache);
     frame.meta.get(kEnergy) = result.energy.e_tot * units::kHartreeInEv;
     return result;
 }

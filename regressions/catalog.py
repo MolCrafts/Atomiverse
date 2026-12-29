@@ -219,6 +219,11 @@ def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
 
+def _mp2_density(frame):
+    atv.scf.MP2(atv.scf.RHF("STO-3G", tol=1e-12)).calc_density(frame, order=2)
+    return frame.meta["energy"]
+
+
 def _linearized_gap(frame):
     rhf = atv.scf.RHF("STO-3G", max_iter=200)
     rhf.set_convergence(1e-11, 1e-9)
@@ -637,6 +642,7 @@ METHODS = [
     Method("rhf-cdiis", displaced_water_chain, _rhf_cdiis, frozenset({FORCE}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("mp2-density", water, energy_only(_mp2_density), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("g0w0-linearized-gap", water, energy_only(_linearized_gap), frozenset({SYMMETRY}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),

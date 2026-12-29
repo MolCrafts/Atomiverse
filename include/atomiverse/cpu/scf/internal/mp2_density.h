@@ -25,5 +25,6 @@ CorrelationBlocks restricted_correlation(const xt::xtensor<double, 4>& t2,
 CorrelationBlocks spin_correlation(const xt::xtensor<double, 4>& same, const xt::xtensor<double, 4>& opposite,
                                    SlaterDeterminant::Spin spin);
 RealMatrix unrelaxed_density(const RealMatrix& doo, const RealMatrix& dvv, double factor);
-MP2DensityResult mp2_density(const IntegralView& ints, const SlaterDeterminant& det, double energy, int order);
+MP2DensityResult mp2_density(const IntegralView& ints, const SlaterDeterminant& det, double energy, int order,
+                             const ExactJK* cache = nullptr);
 } // namespace ATV::cpu::scf::internal

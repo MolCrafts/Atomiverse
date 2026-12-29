@@ -21,6 +21,61 @@ The double-hybrid use of `MP2<RKS>` is [`b2plyp-h2o`](scf-rks.md#b2plyp-h2o).
 Background: [Ch. 7 Correlation](../ch07-correlation.md),
 [Ch. 3 Open shell](../ch03-open-shell.md).
 
+## Unrelaxed MP2 densities
+
+Use `calc_density(frame)` for the one-particle density. Pass `order=2` to
+obtain both densities from one fresh SCF and one doubles calculation.
+Use a molecular RHF or UHF reference with integer Aufbau occupations,
+all electrons, exact integrals and unit spin scales. A failed SCF raises
+an exception. The reference retains its HF energy, and the Frame receives
+the correlated total in its own units.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+mf = atv.scf.RHF("STO-3G", tol=1e-12)
+result = atv.scf.MP2(mf).calc_density(frame, order=2)
+print(result.energy.e_tot, result.energy.e_corr)  # Hartree
+print(result.rdm1.shape, result.rdm2.shape)  # (2, 2) and (2, 2, 2, 2)
+```
+
+`MP2DensityResult` stores dimensionless coefficients in the reference AO
+basis. Each Python array is an independent copy. RHF gives spin sums.
+UHF gives `da, db = result.rdm1` and `aa, ab, bb = result.rdm2` in that order.
+Add `aa + ab + ab.transpose(2, 3, 0, 1) + bb` for the spin sum. Each dense
+pair block takes \(8 n_{\rm AO}^4\) bytes, plus transformation workspace and
+the Python copy. At order 1, `rdm2` is `None`. Both orders may need dense integrals if the SCF cache cannot bound the doubles error.
+
+With chemists’ pair order, the spin sums reproduce the electronic energy
+plus nuclear repulsion as
+\(E = E_{\rm nuc}+\mathrm{tr}(hD)+\tfrac12\sum_{pqrs}(pq|rs)\Gamma_{pqrs}\).
+The one-body correction \(d=D-P\) to the HF density \(P\) contracts the
+first-order doubles with themselves. The pair density keeps the reference
+direct and exchange products and their linear changes in \(d\). Only the
+reference–double transitions need a four-index transformation, costing
+\(O(n^5)\). They contribute both \(ia,jb\) and \(ai,bj\), with no separate
+symmetrization within either pair.
+
+These energy densities omit orbital response, the product \(d\otimes d\)
+and the complete quadratic doubles cumulant. For AO overlap \(S\),
+\(\mathrm{tr}(SD)=N\), but contracting the last pair with \(S\) gives
+\((N-1)P+Nd-c(PSd+dSP)\), generally different from \((N-1)D\).
+Use \(c=1/2\) for RHF and \(c=1\) with the corresponding spin population
+for a like-spin UHF block. The mixed block contracts to
+\(N_\beta D_\alpha\) over the last pair and \(N_\alpha D_\beta\) over the first.
+
 ## Compare UMP2 and ROMP2 on triplet oxygen
 
 Use `scf.UMP2(uhf)` for UHF and `scf.ROMP2(rohf)` for ROHF. The generic

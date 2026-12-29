@@ -187,6 +187,7 @@ struct Channel
 {
     double energy = 0;
     double error = 0;
+    double amplitude_error = 0;
 };
 
 Channel contract_channel(const Matrix& half, const SpinBlock& left, const SpinBlock& right, bool packed,
@@ -239,7 +240,9 @@ Channel contract_channel(const Matrix& half, const SpinBlock& left, const SpinBl
     const double energy = same ? 0.25 * sum : sum;
     // (I - exchange)/2 is an orthogonal projection in the gap-weighted norm.
     const double delta = omitted_norm / std::sqrt(gap);
-    return {energy, delta * (2 * std::sqrt(-energy) + delta)};
+    // Divide the integral error by the minimum gap for the Frobenius
+    // error of t. I - exchange has norm two for like spins.
+    return {energy, delta * (2 * std::sqrt(-energy) + delta), (same ? 2. : 1.) * omitted_norm / gap};
 }
 
 // Transform with alternating coefficient blocks (A,B,A,B). Equal blocks
@@ -513,8 +516,17 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
         return MP2Result{e_corr, e_scf_ha + e_corr, /*ri=*/false, n_frozen, e_os, e_ss};
     };
 
-    if (!doubles && cached_jk && ints.ERI.size() == 0)
+    if (cached_jk && ints.ERI.size() == 0)
     {
+        // Resolve weak quartets before the transform when individual amplitudes
+        // are requested. The weighted error test below still decides reuse.
+        std::optional<internal::ExactJK> refined;
+        const double n = ints.n_ao_cart();
+        if (doubles && n * n * cached_jk->coulomb_cache_screening_bound().value_or(0.) > 1e-12)
+        {
+            refined.emplace(ints, *cached_jk, 1e-16 / (n * n));
+            cached_jk = &*refined;
+        }
         if (const auto ao_error = cached_jk->coulomb_cache_frobenius_bound())
         {
             const xt::xtensor<double, 2> Co = xt::view(C, xt::all(), xt::range(0, n_active));
@@ -558,8 +570,16 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
             const bool reuse = result.e_corr_ss <= 0.0 && error <= screening_budget_ha &&
                                std::isfinite(result.e_corr) && std::isfinite(result.e_corr_ss);
             ATV_DEBUG("[rmp2] jk_cache={} screening_bound_ha={:.3e} ms={:.3f}", reuse, error, elapsed_ms(start));
-            if (reuse)
+            // delta bounds ||δG / sqrt(|Δ|)||. One more inverse square
+            // root bounds ||δt||. A dense retry overwrites every amplitude.
+            if (reuse && !doubles)
                 return result;
+            if (reuse && error <= 1e-10)
+            {
+                const double v = *std::min_element(eps.data() + n_occ, eps.data() + n_mo);
+                if (delta / std::sqrt(-mp_denominator(h, h, v, v)) <= 1e-12)
+                    return result;
+            }
         }
     }
 
@@ -656,10 +676,12 @@ MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminan
             return std::isfinite(value) && bound <= 5e-10 * std::abs(value);
         };
         const bool safe = certified(ss, ss_error) && certified(ab.energy, ab.error) && certified(corr, error) &&
-                          certified(total, error);
+                          certified(total, error) &&
+                          (!doubles || (aa.amplitude_error <= 1e-12 && ab.amplitude_error <= 1e-12 &&
+                                        bb.amplitude_error <= 1e-12 && error <= 1e-10));
         return std::pair{MP2Result{corr, total, false, 0, ab.energy, ss}, safe};
     };
-    if (!doubles && ints.ERI.size() == 0)
+    if (ints.ERI.size() == 0)
     {
         if (const auto schwarz = cached_jk->coulomb_cache_screening_bound())
         {

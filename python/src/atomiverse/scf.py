@@ -187,6 +187,14 @@ Constructors
     units (eV for ``electronic``, kcal/mol for ``real``). ``set_frozen(n)`` excludes the
     ``n`` lowest occupied orbitals from the correlation sum.
 
+``MP2(mf).calc_density(frame, order=1)``
+    Return an ``MP2DensityResult`` for molecular, all-electron canonical RHF
+    or UHF without fitting or scaling. Its ``energy`` is an ``MP2Result`` in Hartree.
+    The dimensionless AO ``rdm1`` is a spin sum or an (alpha, beta) tuple.
+    Order 2 also returns ``rdm2`` in (pq|rs) order, spin-summed or (aa, ab, bb),
+    using 8 n_AO^4 bytes per block. Order 1 leaves it as None. This unrelaxed
+    energy density lacks the full fixed-particle-number pair contraction.
+
 ``MP2Hessian(mp2).run(frame)``
     Differentiate canonical all-electron RHF-MP2 forces at ±0.0001 Bohr
     in a Cartesian basis. Return an unweighted (3N, 3N) matrix in eV/Å²

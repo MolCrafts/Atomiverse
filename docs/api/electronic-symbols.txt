@@ -87,6 +87,7 @@
 ::: ATV::cpu::scf::MeanFieldMethod::set_vv10
 ::: ATV::cpu::scf::MeanFieldType
 ::: ATV::cpu::scf::MP2
+::: ATV::cpu::scf::MP2DensityResult
 ::: ATV::cpu::scf::MP2Result
 ::: ATV::cpu::scf::Polarizability
 ::: ATV::cpu::scf::NEVPT2

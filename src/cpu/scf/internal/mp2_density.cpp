@@ -3,7 +3,7 @@
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
-#include <limits>
+#include <algorithm>
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
 
@@ -137,8 +137,16 @@ Tensor pair_density(const Density& left, const Density& right, const Tensor& t, 
     const auto n = left.p.shape(0);
     Tensor x;
     if (t.size() != 0)
-        x = ao2mo_block(t, xt::transpose(left.o.Co), xt::transpose(right.o.Co), xt::transpose(left.o.Cv),
-                        xt::transpose(right.o.Cv));
+    {
+        // Expand the larger MO pair first to keep intermediates small.
+        // Swapping (ij) with (ab) interchanges the two terms in X + Xᵀ.
+        if (t.shape(0) * t.shape(1) > t.shape(2) * t.shape(3))
+            x = ao2mo_block(xt::transpose(t, {2, 3, 0, 1}), xt::transpose(left.o.Cv), xt::transpose(right.o.Cv),
+                            xt::transpose(left.o.Co), xt::transpose(right.o.Co));
+        else
+            x = ao2mo_block(t, xt::transpose(left.o.Co), xt::transpose(right.o.Co), xt::transpose(left.o.Cv),
+                            xt::transpose(right.o.Cv));
+    }
     auto result = Tensor::from_shape({n, n, n, n});
     const double scale = exchange == 0.5 ? 2. : 1.;
     constexpr std::size_t tile = 32;
@@ -170,7 +178,8 @@ Tensor pair_density(const Density& left, const Density& right, const Tensor& t, 
 }
 } // namespace
 
-MP2DensityResult mp2_density(const IntegralView& ints, const SlaterDeterminant& det, double energy, int order)
+MP2DensityResult mp2_density(const IntegralView& ints, const SlaterDeterminant& det, double energy, int order,
+                             const ExactJK* cache)
 {
     MP2DensityResult result;
     if (order == 2)
@@ -179,7 +188,7 @@ MP2DensityResult mp2_density(const IntegralView& ints, const SlaterDeterminant& 
     if (det.restricted())
     {
         Tensor t, w;
-        result.energy = mp2_energy(ints, det, energy, 0, 1., 1., nullptr, &t);
+        result.energy = mp2_energy(ints, det, energy, 0, 1., 1., cache, &t);
         const Density a(alpha, det.density_total(), restricted_correlation(t, order == 2 ? &w : nullptr), 1.);
         result.rdm1.emplace_back(a.p + a.d);
         if (result.rdm2)
@@ -189,7 +198,7 @@ MP2DensityResult mp2_density(const IntegralView& ints, const SlaterDeterminant& 
     {
         const SpinOrbitals beta(det, Spin::beta);
         std::array<Tensor, 3> t;
-        result.energy = ump2_energy(ints, det, energy, 1., 1., nullptr, &t);
+        result.energy = ump2_energy(ints, det, energy, 1., 1., cache, &t);
         const Density a(alpha, det.density(Spin::alpha), spin_correlation(t[0], t[1], Spin::alpha), 0.5);
         const Density b(beta, det.density(Spin::beta), spin_correlation(t[2], t[1], Spin::beta), 0.5);
         result.rdm1.emplace_back(a.p + a.d);
