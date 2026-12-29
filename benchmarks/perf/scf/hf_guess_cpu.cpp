@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <string>
+#include <utility>
 
 #include "../core/perf.h"
 #include "atomiverse/cpu/scf/rhf.h"
@@ -96,6 +97,20 @@ ATV_PERF_CASE(s, {"scf.hf-guess-cpu",
     {
         s.metric("energy", energy, "Ha");
         s.metric("cycles", cycles, "count");
+
+        // Repeat outside the timed region with (x, y, z) mapped to (z, x, y).
+        const double measured = energy;
+        auto x = frame.span(kAtom_x);
+        auto y = frame.span(kAtom_y);
+        auto z = frame.span(kAtom_z);
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            std::swap(x[i], z[i]);
+            std::swap(y[i], z[i]);
+        }
+        call();
+        s.check_invariant("energy", energy - measured, 1e-8, "Ha",
+                          "A cyclic permutation of the axes preserves the converged RHF energy");
     }
 }
 } // namespace
