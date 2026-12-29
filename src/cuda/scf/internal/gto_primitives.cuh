@@ -431,182 +431,195 @@ __device__ __forceinline__ SpProduct sp_product(work_t a, const work_t A[3], wor
     return pair;
 }
 
-template <bool raised>
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel step, its loops are the recurrence
-__device__ inline work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3], const int c_ang[3],
-                                            const int d_ang[3], const SpProduct& ab, const SpProduct& cd)
+/// Hermite coefficients of the derivative of an s/p pair by the center of its
+/// left or right function (exponent @p alpha): 2 alpha (l + 1) - l (l - 1).
+/// @param E `md_e_l1` of the pair itself.
+__device__ __forceinline__ void md_e_l1_derivative(bool left, int ai, int bj, work_t PA, work_t PB, work_t inv2g,
+                                                   work_t alpha, const work_t E[3], work_t dE[4])
 {
-    const work_t gamma1 = ab.gamma;
-    const work_t gamma2 = cd.gamma;
-    const work_t delta = gamma1 + gamma2;
-    const work_t rho = gamma1 * gamma2 / delta;
-    const work_t inv2g1 = ab.inv2g;
-    const work_t inv2g2 = cd.inv2g;
-    const work_t* PA = ab.left;
-    const work_t* PB = ab.right;
-    const work_t* QC = cd.left;
-    const work_t* QD = cd.right;
-    const work_t K_AB = ab.attenuation;
-    const work_t K_CD = cd.attenuation;
+    const work_t X = left ? PA : PB;
+    const work_t twice = 2 * alpha;
+    dE[0] = twice * (X * E[0] + E[1]);
+    dE[1] = twice * (inv2g * E[0] + X * E[1] + 2 * E[2]);
+    dE[2] = twice * (inv2g * E[1] + X * E[2]);
+    dE[3] = twice * inv2g * E[2];
+    if ((left ? ai : bj) > 0)
+    {
+        work_t lower[3];
+        md_e_l1(left ? 0 : ai, left ? bj : 0, PA, PB, inv2g, lower);
+        for (int t = 0; t < 3; ++t)
+            dE[t] -= lower[t];
+    }
+}
+
+/// Coulomb interaction of two Gaussian products, before any angular momentum.
+struct SpQuartet
+{
+    work_t rho, T, prefactor;
     work_t PQ[3];
+    bool vanishes; ///< Every integral of the quartet is exactly zero.
+};
+
+__device__ __forceinline__ SpQuartet sp_quartet(const SpProduct& ab, const SpProduct& cd)
+{
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): every field is set below
+    SpQuartet q;
+    const work_t delta = ab.gamma + cd.gamma;
+    q.rho = ab.gamma * cd.gamma / delta;
     work_t PQ2 = 0;
     for (int d = 0; d < 3; ++d)
     {
-        PQ[d] = ab.center[d] - cd.center[d];
-        PQ2 += PQ[d] * PQ[d];
+        q.PQ[d] = ab.center[d] - cd.center[d];
+        PQ2 += q.PQ[d] * q.PQ[d];
     }
-    const work_t Tval = rho * PQ2;
+    q.T = q.rho * PQ2;
     const auto pi = static_cast<work_t>(ATV::units::pi);
     // 2 * pi^{5/2} / (g1 g2 sqrt(delta)) * K_AB * K_CD
-    const work_t prefactor =
-        static_cast<work_t>(2) * pi * pi * sqrt(pi) / (gamma1 * gamma2 * sqrt(delta)) * K_AB * K_CD;
-
-    if (prefactor == static_cast<work_t>(0))
+    q.prefactor = static_cast<work_t>(2) * pi * pi * sqrt(pi) / (ab.gamma * cd.gamma * sqrt(delta)) * ab.attenuation *
+                  cd.attenuation;
+    q.vanishes = false;
+    if (q.prefactor == static_cast<work_t>(0))
     {
         // This is an exact-zero shortcut, not near-zero screening. In this
         // bounded domain the Ltot<=5 E/R polynomial is finite; outside it,
         // preserve the original arithmetic (including 0*Inf/NaN failures).
         constexpr auto bound = static_cast<work_t>(1e16);
-        bool finite_domain = Tval >= static_cast<work_t>(0) && isfinite(Tval) && rho > static_cast<work_t>(0) &&
-                             inv2g1 > static_cast<work_t>(0) && inv2g2 > static_cast<work_t>(0) &&
-                             fabs(static_cast<work_t>(2) * rho) <= bound && fabs(inv2g1) <= bound &&
-                             fabs(inv2g2) <= bound;
+        q.vanishes = q.T >= static_cast<work_t>(0) && isfinite(q.T) && q.rho > static_cast<work_t>(0) &&
+                     ab.inv2g > static_cast<work_t>(0) && cd.inv2g > static_cast<work_t>(0) &&
+                     fabs(static_cast<work_t>(2) * q.rho) <= bound && fabs(ab.inv2g) <= bound &&
+                     fabs(cd.inv2g) <= bound;
         for (int d = 0; d < 3; ++d)
         {
             // Each comparison rejects NaN; fmax could silently discard it.
-            finite_domain = finite_domain && fabs(PA[d]) <= bound && fabs(PB[d]) <= bound && fabs(QC[d]) <= bound &&
-                            fabs(QD[d]) <= bound && fabs(PQ[d]) <= bound;
+            q.vanishes = q.vanishes && fabs(ab.left[d]) <= bound && fabs(ab.right[d]) <= bound &&
+                         fabs(cd.left[d]) <= bound && fabs(cd.right[d]) <= bound && fabs(q.PQ[d]) <= bound;
         }
-        if (finite_domain)
-            return static_cast<work_t>(0);
     }
+    return q;
+}
 
-    const int Lx1 = a_ang[0] + b_ang[0];
-    const int Ly1 = a_ang[1] + b_ang[1];
-    const int Lz1 = a_ang[2] + b_ang[2];
-    const int Lx2 = c_ang[0] + d_ang[0];
-    const int Ly2 = c_ang[1] + d_ang[1];
-    const int Lz2 = c_ang[2] + d_ang[2];
-    const int Ltot = Lx1 + Ly1 + Lz1 + Lx2 + Ly2 + Lz2; // ≤5 with force raise
-
+/// Hermite Coulomb integrals R_tuv with t + u + v <= Ltot <= 5, in the box
+/// t <= order[0], u <= order[1], v <= order[2] of at most @p cells entries:
+/// R[0][(t * (order[1] + 1) + u) * (order[2] + 1) + v]. R[1] is scratch.
+template <int cells>
+__device__ __forceinline__ void hermite_coulomb(const SpQuartet& q, int Ltot, const int order[3], work_t R[2][cells])
+{
     work_t Fm[kDeviceREri];
-    ATV::boys_sequence(Ltot, Tval, Fm);
-
-    constexpr int terms = raised ? kDeviceMDEDim : 3;
-    work_t E1[3][terms];
-    work_t E2[3][terms];
-    for (int d = 0; d < 3; ++d)
-    {
-        if constexpr (raised)
-        {
-            md_e_coeffs_device(a_ang[d], b_ang[d], PA[d], PB[d], inv2g1, E1[d]);
-            md_e_coeffs_device(c_ang[d], d_ang[d], QC[d], QD[d], inv2g2, E2[d]);
-        }
-        else
-        {
-            md_e_l1(a_ang[d], b_ang[d], PA[d], PB[d], inv2g1, E1[d]);
-            md_e_l1(c_ang[d], d_ang[d], QC[d], QD[d], inv2g2, E2[d]);
-        }
-    }
-
-    const int Rx_max = Lx1 + Lx2;
-    const int Ry_max = Ly1 + Ly2;
-    const int Rz_max = Lz1 + Lz2;
-
-    // Rx+Ry+Rz=Ltot<=5, so the axis-bounded box needs at most 18 cells
-    // (2+1)*(2+1)*(1+1). Pack that box within each existing m-parity layer.
+    ATV::boys_sequence(Ltot, q.T, Fm);
     // All m+1 sources were written by the previous layer; padding is unread.
-    const int u_stride = Rz_max + 1;
-    const int t_stride = (Ry_max + 1) * u_stride;
-    work_t R_tab[2][18];
-    work_t neg2rho = -static_cast<work_t>(2) * rho;
+    const int u_stride = order[2] + 1;
+    const int t_stride = (order[1] + 1) * u_stride;
+    work_t neg2rho = -static_cast<work_t>(2) * q.rho;
     auto neg2rho_pow = static_cast<work_t>(1);
     for (int m = 0; m <= Ltot; ++m)
     {
         Fm[m] = neg2rho_pow * Fm[m];
         neg2rho_pow *= neg2rho;
     }
-    R_tab[Ltot & 1][0] = Fm[Ltot];
+    R[Ltot & 1][0] = Fm[Ltot];
     for (int m = Ltot - 1; m >= 0; --m)
     {
         const int current = m & 1;
         const int previous = (m + 1) & 1;
         const int max_tuv = Ltot - m;
         // NOLINTNEXTLINE(clang-analyzer-core.uninitialized.Assign): boys_sequence writes Fm[0..Ltot]
-        R_tab[current][0] = Fm[m];
-        for (int t = 1; t <= max_tuv && t <= Rx_max; ++t)
+        R[current][0] = Fm[m];
+        for (int t = 1; t <= max_tuv && t <= order[0]; ++t)
         {
             const int offset = t * t_stride;
-            R_tab[current][offset] = PQ[0] * R_tab[previous][offset - t_stride];
+            R[current][offset] = q.PQ[0] * R[previous][offset - t_stride];
             if (t >= 2)
-                R_tab[current][offset] += static_cast<work_t>(t - 1) * R_tab[previous][offset - 2 * t_stride];
+                R[current][offset] += static_cast<work_t>(t - 1) * R[previous][offset - 2 * t_stride];
         }
-        for (int t = 0; t <= Rx_max && t <= max_tuv; ++t)
+        for (int t = 0; t <= order[0] && t <= max_tuv; ++t)
         {
-            for (int u = 1; u <= Ry_max && t + u <= max_tuv; ++u)
+            for (int u = 1; u <= order[1] && t + u <= max_tuv; ++u)
             {
                 const int offset = t * t_stride + u * u_stride;
-                R_tab[current][offset] = PQ[1] * R_tab[previous][offset - u_stride];
+                R[current][offset] = q.PQ[1] * R[previous][offset - u_stride];
                 if (u >= 2)
-                    R_tab[current][offset] += static_cast<work_t>(u - 1) * R_tab[previous][offset - 2 * u_stride];
+                    R[current][offset] += static_cast<work_t>(u - 1) * R[previous][offset - 2 * u_stride];
             }
         }
-        for (int t = 0; t <= Rx_max && t <= max_tuv; ++t)
+        for (int t = 0; t <= order[0] && t <= max_tuv; ++t)
         {
-            for (int u = 0; u <= Ry_max && t + u <= max_tuv; ++u)
+            for (int u = 0; u <= order[1] && t + u <= max_tuv; ++u)
             {
-                for (int v = 1; v <= Rz_max && t + u + v <= max_tuv; ++v)
+                for (int v = 1; v <= order[2] && t + u + v <= max_tuv; ++v)
                 {
                     const int offset = t * t_stride + u * u_stride + v;
-                    R_tab[current][offset] = PQ[2] * R_tab[previous][offset - 1];
+                    R[current][offset] = q.PQ[2] * R[previous][offset - 1];
                     if (v >= 2)
-                        R_tab[current][offset] += static_cast<work_t>(v - 1) * R_tab[previous][offset - 2];
+                        R[current][offset] += static_cast<work_t>(v - 1) * R[previous][offset - 2];
                 }
             }
         }
     }
+}
 
-    auto eri_val = static_cast<work_t>(0);
-    for (int t = 0; t <= Lx1; ++t)
+/// Sum of the bra and ket Hermite expansions over `hermite_coulomb`.
+/// @param E1,E2 Coefficients per axis, orders 0..L1[axis] and 0..L2[axis].
+/// @param order The box @p R was built with.
+__device__ __forceinline__ work_t hermite_contract(const work_t* const E1[3], const int L1[3],
+                                                   const work_t* const E2[3], const int L2[3], const int order[3],
+                                                   const work_t* R)
+{
+    const int u_stride = order[2] + 1;
+    const int t_stride = (order[1] + 1) * u_stride;
+    auto sum = static_cast<work_t>(0);
+    for (int t = 0; t <= L1[0]; ++t)
     {
-        for (int u = 0; u <= Ly1; ++u)
+        for (int u = 0; u <= L1[1]; ++u)
         {
-            for (int v = 0; v <= Lz1; ++v)
+            for (int v = 0; v <= L1[2]; ++v)
             {
-                // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): each axis is filled up to its order
                 const work_t e1 = E1[0][t] * E1[1][u] * E1[2][v];
-                if (e1 == static_cast<work_t>(0))
-                    continue;
-                for (int tau = 0; tau <= Lx2; ++tau)
+                for (int tau = 0; tau <= L2[0]; ++tau)
                 {
-                    for (int nu = 0; nu <= Ly2; ++nu)
+                    for (int nu = 0; nu <= L2[1]; ++nu)
                     {
-                        for (int phi = 0; phi <= Lz2; ++phi)
+                        for (int phi = 0; phi <= L2[2]; ++phi)
                         {
-                            // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): see e1
                             const work_t e2 = E2[0][tau] * E2[1][nu] * E2[2][phi];
-                            if (e2 == static_cast<work_t>(0))
-                                continue;
-                            work_t sign = ((tau + nu + phi) & 1) ? static_cast<work_t>(-1) : static_cast<work_t>(1);
+                            const work_t sign =
+                                ((tau + nu + phi) & 1) ? static_cast<work_t>(-1) : static_cast<work_t>(1);
                             // NOLINTNEXTLINE(clang-analyzer-core.UndefinedBinaryOperatorResult): the recurrence fills these cells
-                            eri_val += e1 * e2 * sign * R_tab[0][(t + tau) * t_stride + (u + nu) * u_stride + v + phi];
+                            sum += e1 * e2 * sign * R[(t + tau) * t_stride + (u + nu) * u_stride + v + phi];
                         }
                     }
                 }
             }
         }
     }
-    return prefactor * eri_val;
+    return sum;
 }
 
 /// Primitive ERI (ab|cd) for l≤1 — as CPU eri_prim_md.
 __device__ inline work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3], const int c_ang[3],
-                                            const int d_ang[3], work_t alpha_a, const work_t A[3], work_t alpha_b,
-                                            const work_t B[3], work_t alpha_c, const work_t C[3], work_t alpha_d,
-                                            const work_t D[3])
+                                            const int d_ang[3], const SpProduct& ab, const SpProduct& cd)
 {
-    return eri_prim_md_device<true>(a_ang, b_ang, c_ang, d_ang, sp_product(alpha_a, A, alpha_b, B),
-                                    sp_product(alpha_c, C, alpha_d, D));
+    const SpQuartet q = sp_quartet(ab, cd);
+    if (q.vanishes)
+        return static_cast<work_t>(0);
+    work_t E1[3][3];
+    work_t E2[3][3];
+    int L1[3];
+    int L2[3];
+    int order[3];
+    for (int d = 0; d < 3; ++d)
+    {
+        md_e_l1(a_ang[d], b_ang[d], ab.left[d], ab.right[d], ab.inv2g, E1[d]);
+        md_e_l1(c_ang[d], d_ang[d], cd.left[d], cd.right[d], cd.inv2g, E2[d]);
+        L1[d] = a_ang[d] + b_ang[d];
+        L2[d] = c_ang[d] + d_ang[d];
+        order[d] = L1[d] + L2[d];
+    }
+    // The orders add up to at most 4: the largest box is (2+1)*(1+1)*(1+1).
+    work_t R[2][12];
+    hermite_coulomb(q, order[0] + order[1] + order[2], order, R);
+    const work_t* const bra[3] = {E1[0], E1[1], E1[2]};
+    const work_t* const ket[3] = {E2[0], E2[1], E2[2]};
+    return q.prefactor * hermite_contract(bra, L1, ket, L2, order, R[0]);
 }
 
 // Contract one attractive operator. For an external site we also need

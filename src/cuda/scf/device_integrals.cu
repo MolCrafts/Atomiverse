@@ -539,7 +539,7 @@ __global__ void __launch_bounds__(256, 2)
                     if (p.decay + q.decay > cutoff)
                         continue;
                     result += weight * shell_coeff[sc * n_prim + j / n_prim] * shell_coeff[sd * n_prim + j % n_prim] *
-                              eri_prim_md_device<false>(a_ang, b_ang, c_ang, d_ang, p, q);
+                              eri_prim_md_device(a_ang, b_ang, c_ang, d_ang, p, q);
                 }
             }
         }
@@ -726,7 +726,8 @@ __global__ void __launch_bounds__(256, 2)
                             if (vanishes(ar, as, cd))
                                 continue;
                             result += cp * cq * cr * cs *
-                                      eri_prim_md_device(a_ang, b_ang, c_ang, d_ang, ap, A, aq, B, ar, C, as, D);
+                                      eri_prim_md_device(a_ang, b_ang, c_ang, d_ang, sp_product(ap, A, aq, B),
+                                                         sp_product(ar, C, as, D));
                         }
                     }
                 }

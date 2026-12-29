@@ -16,11 +16,18 @@
 using namespace ATV;
 using atv_test::scf::PrimitiveQuartet;
 
-TEST(DeviceForces, LaunchRhfForcesSpMatchesCpuAtHermiteOrderFive)
+namespace
 {
+
+/// The two-electron gradient of four p functions, one component of each, on
+/// four atoms. With both spin densities at half the total, the unrestricted
+/// kernel must give the restricted gradient.
+void expect_cpu_gradient(const std::array<int, 4>& component, bool unrestricted)
+{
+    SCOPED_TRACE(testing::Message() << "components " << testing::PrintToString(component)
+                                    << (unrestricted ? ", UHF" : ", RHF"));
     PrimitiveQuartet input(15);
     const int n = input.n;
-    const int component[4] = {0, 1, 2, 0};
     const double weight[4] = {0.7, -0.4, 0.9, 0.3};
     std::vector<double> density(n * n, 0);
     std::vector<double> zero(n * n, 0);
@@ -35,6 +42,7 @@ TEST(DeviceForces, LaunchRhfForcesSpMatchesCpuAtHermiteOrderFive)
     int* d_charge = input.copy(nuclear_charge);
     double* d_W = input.copy(zero);
     double* d_P = input.copy(density);
+    double* d_half = input.copy(density);
     double* d_force = nullptr;
     input.allocate(d_force, 12);
     std::array<double, 12> even_force{};
@@ -43,11 +51,27 @@ TEST(DeviceForces, LaunchRhfForcesSpMatchesCpuAtHermiteOrderFive)
         std::vector<double> signed_density(density);
         for (double& value : signed_density)
             value *= sign;
-        ATV_CUDA_CHECK(cudaMemcpyAsync(d_P, signed_density.data(), signed_density.size() * sizeof(double),
-                                       cudaMemcpyHostToDevice, input.stream));
-        cuda::scf::launch_rhf_forces_sp(d_force, d_force + 4, d_force + 8, d_P, d_W, input.d_alpha, input.d_coefficient,
-                                        input.d_center, d_atom, input.d_angular, input.d_ao_shell, input.d_ao_cart,
-                                        d_charge, input.d_center, n, 1, 4, input.stream);
+        ATV_CUDA_CHECK(
+            cudaMemcpy(d_P, signed_density.data(), signed_density.size() * sizeof(double), cudaMemcpyHostToDevice));
+        for (double& value : signed_density)
+            value *= 0.5;
+        ATV_CUDA_CHECK(
+            cudaMemcpy(d_half, signed_density.data(), signed_density.size() * sizeof(double), cudaMemcpyHostToDevice));
+        // Pageable copies: on the device before the kernels start on their own stream.
+        ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
+        if (unrestricted)
+        {
+            cuda::scf::launch_uhf_forces_sp(d_force, d_force + 4, d_force + 8, d_P, d_W, d_half, d_half, input.d_alpha,
+                                            input.d_coefficient, input.d_center, d_atom, input.d_angular,
+                                            input.d_ao_shell, input.d_ao_cart, d_charge, input.d_center, n, 1, 4,
+                                            input.stream);
+        }
+        else
+        {
+            cuda::scf::launch_rhf_forces_sp(
+                d_force, d_force + 4, d_force + 8, d_P, d_W, input.d_alpha, input.d_coefficient, input.d_center, d_atom,
+                input.d_angular, input.d_ao_shell, input.d_ao_cart, d_charge, input.d_center, n, 1, 4, input.stream);
+        }
         ATV_CUDA_CHECK(cudaGetLastError());
         std::array<double, 12> got;
         ATV_CUDA_CHECK(cudaMemcpyAsync(got.data(), d_force, sizeof(got), cudaMemcpyDeviceToHost, input.stream));
@@ -97,3 +121,15 @@ TEST(DeviceForces, LaunchRhfForcesSpMatchesCpuAtHermiteOrderFive)
         }
     }
 }
+
+} // namespace
+
+// Unlike components fill the largest Hermite box, equal ones raise one axis
+// to order five.
+TEST(DeviceForces, LaunchRhfForcesSpMatchesCpuAtHermiteOrderFive)
+{
+    for (const auto& component : {std::array{0, 1, 2, 0}, std::array{0, 0, 0, 0}, std::array{1, 1, 2, 2}})
+        expect_cpu_gradient(component, false);
+}
+
+TEST(DeviceForces, LaunchUhfForcesSpMatchesCpuForEqualSpinDensities) { expect_cpu_gradient({0, 1, 2, 0}, true); }

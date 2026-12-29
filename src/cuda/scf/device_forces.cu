@@ -223,104 +223,119 @@ __device__ void sp_1e_deriv_center(int which, // 0 = d/dA, 1 = d/dB
     }
 }
 
-__device__ void sp_eri_deriv_center(int which, // 0..3 = A,B,C,D
-                                    const int a_ang[3], const int b_ang[3], const int c_ang[3], const int d_ang[3],
-                                    const prec_t* aA, const prec_t* cA, const work_t A[3], const prec_t* aB,
-                                    const prec_t* cB, const work_t B[3], const prec_t* aC, const prec_t* cC,
-                                    const work_t C[3], const prec_t* aD, const prec_t* cD, const work_t D[3],
-                                    int n_prim, work_t dERI[3])
+/// Add factor * d(ab|cd)/dR of the four AOs @p ao to the gradient of their
+/// atoms. The Hermite integrals of a primitive quartet do not depend on which
+/// center moves: one table up to the raised order serves them all, and the
+/// fourth center follows from translation.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel step, its loops are the contraction
+__device__ void add_sp_eri_gradient(work_t factor, const int ao[4], const prec_t* __restrict__ shell_alpha,
+                                    const prec_t* __restrict__ shell_coeff, const prec_t* __restrict__ shell_centers,
+                                    const int* __restrict__ shell_atom, const int* __restrict__ shell_L,
+                                    const int* __restrict__ ao_shell, const int* __restrict__ ao_cart, int n_prim,
+                                    real_t* __restrict__ fx, real_t* __restrict__ fy, real_t* __restrict__ fz)
 {
+    int ang[4][3];
+    work_t center[4][3];
+    const prec_t* alpha[4];
+    const prec_t* coeff[4];
+    int atom[4];
+    for (int c = 0; c < 4; ++c)
+    {
+        const int shell = ao_shell[ao[c]];
+        cart_ang_device(shell_L[shell], ao_cart[ao[c]], ang[c]);
+        for (int d = 0; d < 3; ++d)
+            center[c][d] = static_cast<work_t>(shell_centers[shell * 3 + d]);
+        alpha[c] = shell_alpha + shell * n_prim;
+        coeff[c] = shell_coeff + shell * n_prim;
+        atom[c] = shell_atom[shell];
+    }
+    int L1[3];
+    int L2[3];
+    int order[3];
     for (int d = 0; d < 3; ++d)
-        dERI[d] = static_cast<work_t>(0);
+    {
+        L1[d] = ang[0][d] + ang[1][d];
+        L2[d] = ang[2][d] + ang[3][d];
+        order[d] = L1[d] + L2[d] + 1;
+    }
+    const int Ltot = order[0] + order[1] + order[2] - 2;
+
+    work_t gradient[3][3]{};
     for (int p = 0; p < n_prim; ++p)
     {
-        auto ap = static_cast<work_t>(aA[p]);
-        auto cp = static_cast<work_t>(cA[p]);
+        const auto ap = static_cast<work_t>(alpha[0][p]);
         for (int q = 0; q < n_prim; ++q)
         {
-            auto aq = static_cast<work_t>(aB[q]);
-            auto cq = static_cast<work_t>(cB[q]);
+            const auto aq = static_cast<work_t>(alpha[1][q]);
+            const SpProduct ab = sp_product(ap, center[0], aq, center[1]);
+            const work_t cab = static_cast<work_t>(coeff[0][p]) * static_cast<work_t>(coeff[1][q]);
+            work_t E1[3][3];
+            work_t dE1[2][3][4];
+            for (int d = 0; d < 3; ++d)
+            {
+                md_e_l1(ang[0][d], ang[1][d], ab.left[d], ab.right[d], ab.inv2g, E1[d]);
+                md_e_l1_derivative(true, ang[0][d], ang[1][d], ab.left[d], ab.right[d], ab.inv2g, ap, E1[d], dE1[0][d]);
+                md_e_l1_derivative(false, ang[0][d], ang[1][d], ab.left[d], ab.right[d], ab.inv2g, aq, E1[d],
+                                   dE1[1][d]);
+            }
             for (int r = 0; r < n_prim; ++r)
             {
-                auto ar = static_cast<work_t>(aC[r]);
-                auto cr = static_cast<work_t>(cC[r]);
+                const auto ar = static_cast<work_t>(alpha[2][r]);
                 for (int s = 0; s < n_prim; ++s)
                 {
-                    auto as = static_cast<work_t>(aD[s]);
-                    auto cs = static_cast<work_t>(cD[s]);
-                    work_t c4 = cp * cq * cr * cs;
-                    work_t alpha_raise = ap;
-                    const int* ang_ref = a_ang;
-                    if (which == 1)
-                    {
-                        alpha_raise = aq;
-                        ang_ref = b_ang;
-                    }
-                    else if (which == 2)
-                    {
-                        alpha_raise = ar;
-                        ang_ref = c_ang;
-                    }
-                    else if (which == 3)
-                    {
-                        alpha_raise = as;
-                        ang_ref = d_ang;
-                    }
+                    const SpProduct cd = sp_product(ar, center[2], static_cast<work_t>(alpha[3][s]), center[3]);
+                    const SpQuartet quartet = sp_quartet(ab, cd);
+                    if (quartet.vanishes)
+                        continue;
+                    work_t E2[3][3];
+                    work_t dE2[3][4];
                     for (int d = 0; d < 3; ++d)
                     {
-                        int aa[3] = {a_ang[0], a_ang[1], a_ang[2]};
-                        int bb[3] = {b_ang[0], b_ang[1], b_ang[2]};
-                        int cc[3] = {c_ang[0], c_ang[1], c_ang[2]};
-                        int dd[3] = {d_ang[0], d_ang[1], d_ang[2]};
-                        if (which == 0)
+                        md_e_l1(ang[2][d], ang[3][d], cd.left[d], cd.right[d], cd.inv2g, E2[d]);
+                        md_e_l1_derivative(true, ang[2][d], ang[3][d], cd.left[d], cd.right[d], cd.inv2g, ar, E2[d],
+                                           dE2[d]);
+                    }
+                    // The unraised orders add up to at most 4: the largest box is (3+1)*(2+1)*(2+1).
+                    work_t R[2][36];
+                    hermite_coulomb(quartet, Ltot, order, R);
+                    const work_t weight =
+                        cab * static_cast<work_t>(coeff[2][r]) * static_cast<work_t>(coeff[3][s]) * quartet.prefactor;
+                    for (int c = 0; c < 3; ++c)
+                    {
+                        for (int d = 0; d < 3; ++d)
                         {
-                            aa[d] += 1;
-                        }
-                        else if (which == 1)
-                        {
-                            bb[d] += 1;
-                        }
-                        else if (which == 2)
-                        {
-                            cc[d] += 1;
-                        }
-                        else
-                        {
-                            dd[d] += 1;
-                        }
-                        work_t ep = eri_prim_md_device(aa, bb, cc, dd, ap, A, aq, B, ar, C, as, D);
-                        work_t val = static_cast<work_t>(2) * alpha_raise * ep;
-                        if (ang_ref[d] > 0)
-                        {
-                            int aa_m[3] = {a_ang[0], a_ang[1], a_ang[2]};
-                            int bb_m[3] = {b_ang[0], b_ang[1], b_ang[2]};
-                            int cc_m[3] = {c_ang[0], c_ang[1], c_ang[2]};
-                            int dd_m[3] = {d_ang[0], d_ang[1], d_ang[2]};
-                            if (which == 0)
+                            const work_t* bra[3] = {E1[0], E1[1], E1[2]};
+                            const work_t* ket[3] = {E2[0], E2[1], E2[2]};
+                            int bra_order[3] = {L1[0], L1[1], L1[2]};
+                            int ket_order[3] = {L2[0], L2[1], L2[2]};
+                            if (c < 2)
                             {
-                                aa_m[d] -= 1;
-                            }
-                            else if (which == 1)
-                            {
-                                bb_m[d] -= 1;
-                            }
-                            else if (which == 2)
-                            {
-                                cc_m[d] -= 1;
+                                bra[d] = dE1[c][d];
+                                ++bra_order[d];
                             }
                             else
                             {
-                                dd_m[d] -= 1;
+                                ket[d] = dE2[d];
+                                ++ket_order[d];
                             }
-                            val -= static_cast<work_t>(ang_ref[d]) *
-                                   eri_prim_md_device(aa_m, bb_m, cc_m, dd_m, ap, A, aq, B, ar, C, as, D);
+                            gradient[c][d] += weight * hermite_contract(bra, bra_order, ket, ket_order, order, R[0]);
                         }
-                        dERI[d] += c4 * val;
                     }
                 }
             }
         }
     }
+    work_t last[3]{};
+    for (int c = 0; c < 3; ++c)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            gradient[c][d] *= factor;
+            last[d] -= gradient[c][d];
+        }
+        atomic_add_grad3(fx, fy, fz, atom[c], gradient[c][0], gradient[c][1], gradient[c][2]);
+    }
+    atomic_add_grad3(fx, fy, fz, atom[3], last[0], last[1], last[2]);
 }
 
 __global__ void rhf_forces_1e_sp_kernel(real_t* __restrict__ fx, real_t* __restrict__ fy, real_t* __restrict__ fz,
@@ -409,52 +424,9 @@ __global__ void rhf_forces_2e_sp_kernel(real_t* __restrict__ fx, real_t* __restr
         if (fabs(factor) < static_cast<work_t>(1e-18))
             continue;
 
-        const int sa = ao_shell[i];
-        const int sb = ao_shell[j];
-        const int sc = ao_shell[k];
-        const int sd = ao_shell[l];
-        int aa[3];
-        int bb[3];
-        int cc[3];
-        int dd[3];
-        cart_ang_device(shell_L[sa], ao_cart[i], aa);
-        cart_ang_device(shell_L[sb], ao_cart[j], bb);
-        cart_ang_device(shell_L[sc], ao_cart[k], cc);
-        cart_ang_device(shell_L[sd], ao_cart[l], dd);
-
-        work_t Apos[3] = {static_cast<work_t>(shell_centers[sa * 3 + 0]),
-                          static_cast<work_t>(shell_centers[sa * 3 + 1]),
-                          static_cast<work_t>(shell_centers[sa * 3 + 2])};
-        work_t Bpos[3] = {static_cast<work_t>(shell_centers[sb * 3 + 0]),
-                          static_cast<work_t>(shell_centers[sb * 3 + 1]),
-                          static_cast<work_t>(shell_centers[sb * 3 + 2])};
-        work_t Cpos[3] = {static_cast<work_t>(shell_centers[sc * 3 + 0]),
-                          static_cast<work_t>(shell_centers[sc * 3 + 1]),
-                          static_cast<work_t>(shell_centers[sc * 3 + 2])};
-        work_t Dpos[3] = {static_cast<work_t>(shell_centers[sd * 3 + 0]),
-                          static_cast<work_t>(shell_centers[sd * 3 + 1]),
-                          static_cast<work_t>(shell_centers[sd * 3 + 2])};
-        const prec_t* aA = shell_alpha + sa * n_prim;
-        const prec_t* cA = shell_coeff + sa * n_prim;
-        const prec_t* aB = shell_alpha + sb * n_prim;
-        const prec_t* cB = shell_coeff + sb * n_prim;
-        const prec_t* aC = shell_alpha + sc * n_prim;
-        const prec_t* cC = shell_coeff + sc * n_prim;
-        const prec_t* aD = shell_alpha + sd * n_prim;
-        const prec_t* cD = shell_coeff + sd * n_prim;
-
-#pragma unroll
-        for (int which = 0; which < 4; ++which)
-        {
-            work_t dE[3];
-            sp_eri_deriv_center(which, aa, bb, cc, dd, aA, cA, Apos, aB, cB, Bpos, aC, cC, Cpos, aD, cD, Dpos, n_prim,
-                                dE);
-            const int atom = (which == 0)   ? shell_atom[sa]
-                             : (which == 1) ? shell_atom[sb]
-                             : (which == 2) ? shell_atom[sc]
-                                            : shell_atom[sd];
-            atomic_add_grad3(fx, fy, fz, atom, factor * dE[0], factor * dE[1], factor * dE[2]);
-        }
+        const int ao[4] = {i, j, k, l};
+        add_sp_eri_gradient(factor, ao, shell_alpha, shell_coeff, shell_centers, shell_atom, shell_L, ao_shell, ao_cart,
+                            n_prim, fx, fy, fz);
     }
 }
 } // namespace
@@ -565,52 +537,9 @@ __global__ void uhf_forces_2e_sp_kernel(real_t* __restrict__ fx, real_t* __restr
         if (fabs(factor) < static_cast<work_t>(1e-18))
             continue;
 
-        const int sa = ao_shell[i];
-        const int sb = ao_shell[j];
-        const int sc = ao_shell[k];
-        const int sd = ao_shell[l];
-        int aa[3];
-        int bb[3];
-        int cc[3];
-        int dd[3];
-        cart_ang_device(shell_L[sa], ao_cart[i], aa);
-        cart_ang_device(shell_L[sb], ao_cart[j], bb);
-        cart_ang_device(shell_L[sc], ao_cart[k], cc);
-        cart_ang_device(shell_L[sd], ao_cart[l], dd);
-
-        work_t Apos[3] = {static_cast<work_t>(shell_centers[sa * 3 + 0]),
-                          static_cast<work_t>(shell_centers[sa * 3 + 1]),
-                          static_cast<work_t>(shell_centers[sa * 3 + 2])};
-        work_t Bpos[3] = {static_cast<work_t>(shell_centers[sb * 3 + 0]),
-                          static_cast<work_t>(shell_centers[sb * 3 + 1]),
-                          static_cast<work_t>(shell_centers[sb * 3 + 2])};
-        work_t Cpos[3] = {static_cast<work_t>(shell_centers[sc * 3 + 0]),
-                          static_cast<work_t>(shell_centers[sc * 3 + 1]),
-                          static_cast<work_t>(shell_centers[sc * 3 + 2])};
-        work_t Dpos[3] = {static_cast<work_t>(shell_centers[sd * 3 + 0]),
-                          static_cast<work_t>(shell_centers[sd * 3 + 1]),
-                          static_cast<work_t>(shell_centers[sd * 3 + 2])};
-        const prec_t* aA = shell_alpha + sa * n_prim;
-        const prec_t* cA = shell_coeff + sa * n_prim;
-        const prec_t* aB = shell_alpha + sb * n_prim;
-        const prec_t* cB = shell_coeff + sb * n_prim;
-        const prec_t* aC = shell_alpha + sc * n_prim;
-        const prec_t* cC = shell_coeff + sc * n_prim;
-        const prec_t* aD = shell_alpha + sd * n_prim;
-        const prec_t* cD = shell_coeff + sd * n_prim;
-
-#pragma unroll
-        for (int which = 0; which < 4; ++which)
-        {
-            work_t dE[3];
-            sp_eri_deriv_center(which, aa, bb, cc, dd, aA, cA, Apos, aB, cB, Bpos, aC, cC, Cpos, aD, cD, Dpos, n_prim,
-                                dE);
-            const int atom = (which == 0)   ? shell_atom[sa]
-                             : (which == 1) ? shell_atom[sb]
-                             : (which == 2) ? shell_atom[sc]
-                                            : shell_atom[sd];
-            atomic_add_grad3(fx, fy, fz, atom, factor * dE[0], factor * dE[1], factor * dE[2]);
-        }
+        const int ao[4] = {i, j, k, l};
+        add_sp_eri_gradient(factor, ao, shell_alpha, shell_coeff, shell_centers, shell_atom, shell_L, ao_shell, ao_cart,
+                            n_prim, fx, fy, fz);
     }
 }
 } // namespace
