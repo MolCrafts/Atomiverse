@@ -8,6 +8,10 @@ using namespace ATV::cpu::scf;
 using namespace atv_perf;
 namespace wc = atv_perf::water_chain;
 
+// atv_perf run --case scf.romp2-cpu --size 29 --threads 1 (OH + 28 waters, 86 atoms, 202 AOs).
+// Fresh Python calls with the settings below, best of five alternating pairs after warm-up,
+// AMD EPYC 9655, one thread each. Atomiverse 0.1.0 ROMP2.calc_energy took 12.042749 s,
+// PySCF 2.15.1 ROHF.kernel + mp.ROMP2.kernel(with_t2=False) took 106.291700 s.
 ATV_PERF_CASE(s, {"scf.romp2-cpu", Backend::cpu, Scope::warm_e2e, "ROHF + semicanonical ROMP2", {"cold"}, 0.03, 1e-4})
 {
     const int waters = s.size(8);
