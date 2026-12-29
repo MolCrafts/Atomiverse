@@ -683,7 +683,7 @@ def _rigid_chain(move, seed, epsilon=1.0, temperature=1.0):
     return chain
 
 
-def _check_rigid_lj(frame, positions, energy):
+def _rigid_lj_reference(positions):
     # Analytic reduced 12-6 potential shifted at 2.5 and its negative gradient.
     # Only the four intermolecular pairs contribute, each counted once.
     expected = np.zeros((4, 3))
@@ -699,6 +699,11 @@ def _check_rigid_lj(frame, positions, energy):
                 force = 24 * (2 * s**2 - s) * d / q
                 expected[i] += force
                 expected[j] -= force
+    return total, expected
+
+
+def _check_rigid_lj(frame, positions, energy):
+    total, expected = _rigid_lj_reference(positions)
     assert energy == pytest.approx(total, rel=1e-8, abs=1e-10)
     sample = frame.copy()
     atv.Evaluate(units="lj").set_neighbor(NeighborList(2.5, 0.3)).set_evaluator(_rigid_lj()).run(sample)
@@ -727,75 +732,81 @@ def test_rigid_analytic_lj_decks(dimer, energy):
     _check_rigid_lj(frame, points, energy)
 
 
-@pytest.mark.parametrize(
-    "rotate, dimer, energy",
-    [
-        (
-            False,
-            [
-                [10.034910758007111, 3.6144061568625974, 3.944554452362909],
-                [11.034910758007111, 3.6144061568625974, 3.944554452362909],
-            ],
-            -1.0575361575283735,
-        ),
-        (
-            True,
-            [
-                [10.458138946374762, 4.72043720359644, 3.9878174437761764],
-                [10.180620351208413, 3.7598542654678537, 4.004060852074608],
-            ],
-            -0.462213734392293,
-        ),
-    ],
-)
-def test_rigid_downhill_trial(rotate, dimer, energy):
-    # Independent mt19937_64 seed 52 (libstdc++), molecule 0. Apply the
-    # uniform shift or first column of Rodrigues' matrix to (-.75,.25) about C.
+@pytest.mark.parametrize("rotate", [False, True])
+@pytest.mark.parametrize("reject", [False, True], ids=["downhill", "uphill"])
+def test_rigid_crossing_trial(rotate, reject):
+    # The engine is seeded, but the C++ library chooses how to sample its
+    # distributions. Replay with no interactions to observe the proposed move.
     mc = atv.montecarlo
     move = mc.RigidRotateMove(np.pi) if rotate else mc.RigidTranslateMove(1.0)
-    frame = _rigid_frame()
-    chain = _rigid_chain(move, 52)
-    assert chain.run(frame, 1) == chain.attempts("displace") == chain.accepts("displace") == 1
-    positions = np.array([*dimer, (2, 4.25, 4), (2, 5.25, 4)])
-    for j, key in enumerate("xyz"):
-        np.testing.assert_allclose(frame["atoms"][key], positions[:, j] % 10, rtol=1e-8, atol=0)
-        np.testing.assert_array_equal(frame["atoms"]["i" + key], np.floor(positions[:, j] / 10))
-    np.testing.assert_array_equal(frame["bonds"]["atomi"], [0, 2])
-    np.testing.assert_array_equal(frame["bonds"]["atomj"], [1, 3])
-    np.testing.assert_array_equal(frame["atoms"]["tag"], [7, 2, 19, 4])
-    assert chain.current_energy() == frame.meta["energy"]
-    assert chain.current_energy() == pytest.approx(energy, rel=1e-8)
-    _check_rigid_lj(frame, positions, chain.current_energy())
-
-
-@pytest.mark.parametrize(
-    "rotate, seed, trial_energy", [(False, 64, -0.13911501083583266), (True, 63, -0.20326436291494676)]
-)
-def test_rigid_rejected_crossing(rotate, seed, trial_energy):
-    # Same analytic deck and independent draws as above. Both uphill
-    # Boltzmann factors are below exp(-1000) at T*=0.0001.
-    def move():
-        return atv.montecarlo.RigidRotateMove(np.pi) if rotate else atv.montecarlo.RigidTranslateMove(1.0)
-
-    replay = _rigid_frame()
-    _rigid_chain(move(), seed, epsilon=0.0).run(replay, 1)
-    assert replay["atoms"]["ix"][0] == 1
-    trial = np.column_stack([replay["atoms"][k] for k in "xyz"])
+    initial = np.array([(9.5, 4, 4), (10.5, 4, 4), (2, 4.25, 4), (2, 5.25, 4)])
+    start = -0.33554567796824275
+    for seed in range(1, 1025):
+        replay = _rigid_frame()
+        assert _rigid_chain(move, seed, epsilon=0.0).run(replay, 1) == 1
+        atoms = replay["atoms"]
+        trial = np.column_stack([atoms[k] + 10 * atoms["i" + k] for k in "xyz"])
+        moved = np.any(trial != initial, axis=1)
+        assert moved.tolist() in ([True, True, False, False], [False, False, True, True])
+        delta = trial[moved] - initial[moved]
+        if rotate:
+            np.testing.assert_allclose(atoms["mass"][moved] @ delta, 0, rtol=0, atol=1e-12)
+            assert np.linalg.norm(np.diff(trial[moved], axis=0)) == pytest.approx(1, abs=1e-12)
+        else:
+            np.testing.assert_allclose(delta[0], delta[1], rtol=0, atol=1e-12)
+            assert np.max(np.abs(delta)) <= 1.0
+        if atoms["ix"][0] != 1:
+            continue
+        trial_energy, _ = _rigid_lj_reference(trial)
+        # At T*=0.0001 a rise of 0.1 puts the Boltzmann factor below exp(-1000).
+        if (reject and trial_energy > start + 0.1) or (not reject and trial_energy < start):
+            break
+    else:
+        pytest.fail("No crossing trial with the required energy change")
     _check_rigid_lj(replay, trial, trial_energy)
 
     frame = _rigid_frame()
-    chain = _rigid_chain(move(), seed, temperature=0.0001)
+    chain = _rigid_chain(move, seed, temperature=0.0001 if reject else 1.0)
     chain.run(frame, 0)
     before = frame.copy()
     energy = chain.current_energy()
-    assert energy == pytest.approx(-0.33554567796824275, rel=1e-8)
+    assert energy == pytest.approx(start, rel=1e-8)
     assert chain.run(frame, 1) == chain.attempts("displace") == 1
-    assert chain.accepts() == 0
-    assert chain.current_energy() == frame.meta["energy"] == energy
-    for name in ("atoms", "bonds"):
-        for key in before[name]:
-            np.testing.assert_array_equal(frame[name][key], before[name][key])
-    _check_rigid_lj(frame, np.column_stack([before["atoms"][k] for k in "xyz"]), energy)
+    assert chain.current_energy() == frame.meta["energy"]
+    if reject:
+        assert chain.accepts() == 0
+        assert chain.current_energy() == energy
+        for name in ("atoms", "bonds"):
+            for key in before[name]:
+                np.testing.assert_array_equal(frame[name][key], before[name][key])
+        _check_rigid_lj(frame, initial, energy)
+    else:
+        assert chain.accepts("displace") == 1
+        for j, key in enumerate("xyz"):
+            np.testing.assert_allclose(frame["atoms"][key], trial[:, j] % 10, rtol=1e-8, atol=0)
+            np.testing.assert_array_equal(frame["atoms"]["i" + key], np.floor(trial[:, j] / 10))
+        np.testing.assert_array_equal(frame["bonds"]["atomi"], [0, 2])
+        np.testing.assert_array_equal(frame["bonds"]["atomj"], [1, 3])
+        np.testing.assert_array_equal(frame["atoms"]["tag"], [7, 2, 19, 4])
+        assert chain.current_energy() == pytest.approx(trial_energy, rel=1e-8)
+        _check_rigid_lj(frame, trial, chain.current_energy())
+
+
+@pytest.mark.parametrize("rotate", [False, True])
+def test_rigid_mover_belongs_to_one_live_chain(rotate):
+    mc = atv.montecarlo
+    move = mc.RigidRotateMove(np.pi) if rotate else mc.RigidTranslateMove(1.0)
+    first = _rigid_frame()
+    other = _rigid_frame()
+    other["atoms"]["tag"][:] += 100
+    chain = _rigid_chain(move, 11, epsilon=0.0)
+    chain.run(first, 0)
+    with pytest.raises(RuntimeError, match="already active"):
+        _rigid_chain(move, 12, epsilon=0.0).run(other, 0)
+    assert chain.run(first, 1) == chain.accepts("displace") == 1
+    del chain
+    reused = _rigid_chain(move, 12, epsilon=0.0)
+    assert reused.run(other, 1) == reused.accepts("displace") == 1
 
 
 def test_rigid_selector_continues_across_calls():
