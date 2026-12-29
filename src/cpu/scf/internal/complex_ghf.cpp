@@ -25,6 +25,7 @@
 #include "atomiverse/cpu/scf/internal/spinor_jk.h"
 #include "atomiverse/cpu/scf/internal/x2c.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
+#include "energy_sum.h"
 
 namespace ATV::cpu::scf::internal
 {
@@ -189,13 +190,15 @@ void hermitize(CMat& A)
 double real_trace_ji(const CMat& H, const CMat& P)
 {
     const int n = static_cast<int>(H.shape(0));
-    Cplx acc{0.0, 0.0};
+    // Roundoff in the O(n²) terms can exceed the energy-change tolerance
+    // and trigger extra direct Fock builds even at a stationary density.
+    EnergySum acc;
     for (int i = 0; i < n; ++i)
     {
         for (int j = 0; j < n; ++j)
-            acc += H(i, j) * P(j, i);
+            acc.add((H(i, j) * P(j, i)).real());
     }
-    return acc.real();
+    return acc.value();
 }
 
 GenEigen eigh_generalized(const CMat& H_in, const CMat& M_in, double tol)

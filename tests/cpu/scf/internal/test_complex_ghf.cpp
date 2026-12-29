@@ -85,6 +85,23 @@ cpu::scf::internal::ComplexMatrix hcore_x2c(const cpu::Frame& frame)
 
 } // namespace
 
+TEST(ComplexGhf, RealTraceJiRetainsSmallSpinorContributions)
+{
+    using namespace cpu::scf::internal;
+    // The diagonal terms cancel. Each off-diagonal product is 2^-45,
+    // less than half an ulp of the leading core contribution.
+    auto h = zeros(2, 2);
+    auto p = zeros(2, 2);
+    h(0, 0) = 1024.;
+    h(1, 1) = -1024.;
+    h(0, 1) = {0., 0x1p-44};
+    h(1, 0) = std::conj(h(0, 1));
+    p(0, 0) = p(1, 1) = 1.;
+    p(0, 1) = {0., .5};
+    p(1, 0) = std::conj(p(0, 1));
+    EXPECT_DOUBLE_EQ(real_trace_ji(h, p), 0x1p-44);
+}
+
 TEST(ComplexGhf, SigmaDotPlacesScalarAndVectorPartsInPauliBlocks)
 {
     using cpu::scf::internal::sigma_dot;
