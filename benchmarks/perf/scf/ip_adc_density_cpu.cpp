@@ -7,6 +7,10 @@ namespace
 using namespace atv_perf;
 using namespace ATV::cpu::scf;
 
+// atv_perf run --case scf.ip-adc2-density-cpu --size 22 --threads 1 --warmup 0 --repeats 1
+// 22 parallel waters at 4 Angstrom spacing (66 atoms, 154 MOs), one warmup then five
+// alternating samples on AMD EPYC 9655. Best single-thread times were 26.3147 s here
+// and 75.1214 s for PySCF 2.15.1 RADCIP.make_rdm1 with exact transition amplitudes.
 // Fresh MINAO RHF, exact ERIs, energy 1e-11 Ha and gradient 1e-10,
 // two IP roots with residuals <= 1e-9 Ha, unrelaxed spatial densities.
 ATV_PERF_CASE(s, {"scf.ip-adc2-density-cpu",
@@ -15,7 +19,7 @@ ATV_PERF_CASE(s, {"scf.ip-adc2-density-cpu",
                   "RHF + two IP-ADC(2) state densities on parallel STO-3G waters",
                   {"cold"}})
 {
-    const int waters = s.size(23);
+    const int waters = s.size(22);
     if (waters < 1)
         throw UsageError("--size must be a positive number of waters");
     const auto prototype = water_chain::make(waters);
