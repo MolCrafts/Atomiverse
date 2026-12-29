@@ -611,6 +611,12 @@ def _uks_tddft(frame, want):
             frame["atoms"].insert("f" + k, column.copy())
 
 
+def _mol_ts(frame, _want):
+    # Even the displaced energy reads use the joint energy and force solve.
+    frame.box = None
+    atv.scf.TkatchenkoScheffler(rhf_sto3g(), 0.94, 20).calc_forces(frame)
+
+
 def _xdm(frame):
     reference = atv.scf.RKS("STO-3G", "PBE", tol=1e-12)
     reference.calc_energy(frame)
@@ -1767,6 +1773,7 @@ METHODS = [
     Method("uks-tddft-forces", water, _uks_tddft, frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
+    Method("mol-ts", water, _mol_ts, frozenset({FORCE}), (_HF,)),
     Method("xdm", water, energy_only(_xdm), frozenset({SIZE}), (_HF,)),
     # plane waves
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),

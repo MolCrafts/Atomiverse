@@ -227,3 +227,4 @@ scf.gf2,excited-states/one-shot-gf2
 md.electrode-slab-cg,electrodes/full-2d-pbc-ewald-electrochemical-cell
 potentials.rebo,force-fields/rebo
 path.neb-evaluators,optimization/ci-neb
+scf.mol-ts,dft/python-access-to-molecular-ts-volumes-and-forces-with-retained-rhf

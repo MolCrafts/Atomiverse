@@ -45,6 +45,7 @@
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
+#include "bind_tkatchenko_scheffler.h"
 #include "bind_uccsd.h"
 #include "bind_xdm.h"
 #include "method_entry.h"
@@ -2324,6 +2325,7 @@ void bind_scf(nb::module_& m)
         "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
     bind_vv10(rks);
+    bind_tkatchenko_scheffler<MethodHandle<RHF>>(m);
     bind_xdm<MethodHandle<RKS>>(m);
     rks.def(
         "__init__",
