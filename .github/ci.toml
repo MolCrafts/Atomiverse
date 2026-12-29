@@ -11,6 +11,11 @@ rust = true
 rust = false
 run = "python3 .github/check.py versions"
 
+[check.harness]
+rust = false
+paths = ["AGENTS.md", ".agents/skills/*", ".github/check_harness.py", ".pre-commit-config.yaml"]
+run = "uv run --script .github/check_harness.py"
+
 [check.test]
 paths = [
     "include/*", "src/*", "tests/*", "examples/*", "app/*", "benchmarks/*",

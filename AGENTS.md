@@ -245,20 +245,26 @@ registration, presets and reproduction commands.
 
 ## Build and gates
 
-`uvx pre-commit install` once per clone. A commit, a merge included, checks its own files; a push
-runs the checks of `.github/ci.toml` that it affects (`.github/check.py cpp python regressions`,
-incremental, in `build/check`). Nothing else runs before `dev`; `master` runs every
-check on every platform. Do not run the same tests by hand before a push. Never bypass
-the hooks with `--no-verify`. The hooks call `molci`, installed with
-`uv tool install git+https://github.com/MolCrafts/molcrafts-ci@v1`.
+Install `molci` with `uv tool install git+https://github.com/MolCrafts/molcrafts-ci@v1`
+and run `uvx pre-commit install` once per clone. Commits and merges check their
+own files. On push, `python3 .github/check.py push` checks changed C++ lines
+with clang-tidy before calling `molci push`. The [affected checks](.github/ci.toml)
+reuse the CPU build if clang-tidy prepared one for that push.
+C++, Python and physics regressions run together with
+`python3 .github/check.py cpp python regressions` in `build/check`.
+Read the push summary for checks deferred by the local time limit.
+`master` runs every check on its configured platforms. Do not run the same
+tests by hand before a push. Never bypass the hooks with `--no-verify`.
 
-GitHub has no GPU: run `.github/check.py cuda` on a host with one, or the job script of
-the `atomiverse-cluster` skill. A change to CUDA numerics also runs with
-`-DATV_CUDA_PREC_MODE=mixed` and `-DATV_CUDA_PREC_MODE=single`.
+For CUDA, run `python3 .github/check.py cuda` on a GPU host or follow
+[atomiverse-cluster](.agents/skills/atomiverse-cluster/SKILL.md) for a batch job.
+A change to CUDA numerics also runs with `-DATV_CUDA_PREC_MODE=mixed` and
+`-DATV_CUDA_PREC_MODE=single`.
 
 | Tool | Files | When |
 |---|---|---|
 | clang-format, ruff, gersemi, shellcheck, typos | C++/CUDA, Python, CMake, shell, all text | every commit |
+| Agent Skills and local links | guides and their supporting files | commit and merge, with batch selection checks on push and `master` |
 | clang-tidy | C++; the changed lines, on `master` every file | push (`check.py tidy-diff`), `master` (`check.py tidy`) |
 | clang-tidy on CUDA | every `.cu` file, read as clang reads the host side | by hand (`check.py tidy-cuda`; needs the CUDA toolkit, no GPU) |
 | compiler warnings as errors | C++ | every build of `check.py` (`-DATV_WARNINGS_AS_ERRORS=ON`) |
@@ -371,3 +377,14 @@ local package checks and publication.
 Keep shared policy here and task-specific steps in the relevant
 `.agents/skills/<name>/SKILL.md`. Follow the [Agent Skills specification](https://agentskills.io/specification).
 Use relative links from each skill to its scripts and supporting material.
+After changing skills, run the [harness check](.github/check_harness.py)
+and verify the affected examples against the checkout. The check uses
+`skills-ref` to validate each directory and generate the discovery prompt,
+then checks local links and headings. The full check also runs the
+[batch selection tests](.agents/skills/atomiverse-cluster/scripts/check_jobs.sh)
+with Bash and CMake 3.25+ on the local machine.
+
+```bash
+uv run --script .github/check_harness.py --skills-only  # commit and merge
+uv run --script .github/check_harness.py                # full check
+```

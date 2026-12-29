@@ -89,17 +89,16 @@ repos:
         language: system
         pass_filenames: false
         files: ^docs/roadmap/
-      # Only the lines that the push changes, with .clang-tidy; master checks every file.
-      - id: clang-tidy
-        name: clang-tidy
-        entry: python3 .github/check.py tidy-diff
+      - id: agent-skills
+        name: validate Agent Skills and local links
+        entry: uv run --script .github/check_harness.py --skills-only
         language: system
         pass_filenames: false
-        types_or: [c, c++]
-        stages: [pre-push]
+        files: '^(AGENTS\.md$|\.agents/skills/|\.github/check_harness\.py$)'
+        stages: [pre-commit, pre-merge-commit]
       - id: molci
-        name: molci push
-        entry: molci push
+        name: clang-tidy on changed lines and molci push
+        entry: python3 .github/check.py push
         language: system
         pass_filenames: false
         always_run: true
