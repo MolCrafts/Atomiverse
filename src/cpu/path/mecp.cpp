@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/minimize/lbfgs_history.h"
 #include "atomiverse/cpu/minimize/line_search.h"
 #include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/minimize/vector_loop.h"
 #include "atomiverse/cpu/units/frame.h"
 #include <algorithm>
 #include <array>

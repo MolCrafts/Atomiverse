@@ -53,6 +53,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "distance_lj.h"
+#include "fixed_axes.h"
 
 #include "cell_lj.h"
 
@@ -412,13 +413,15 @@ ATV_PERF_CASE(s, {"minimize.optimizers-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "CPU Minimize iterations: Rosenbrock (overhead) or fcc LJ",
-                  {"lj-lbfgs", "lj-cg", "lj-fire", "lj-sd", "rosen-lbfgs", "rosen-cg", "rosen-fire"},
+                  {"lj-lbfgs", "lj-cg", "lj-fire", "lj-sd", "rosen-lbfgs", "rosen-cg", "rosen-fire", "fixed-axes-sd"},
                   0.03,
                   1e-5})
 {
     // The per-step [info] lines would time the console, not the optimizer.
     log_init(LogConfig{.level = spdlog::level::warn});
     const std::string variant(s.variant());
+    if (variant == "fixed-axes-sd")
+        return measure_fixed_axes(s);
     const bool lj = variant.starts_with("lj-");
     const std::string style = variant.substr(variant.find('-') + 1);
     const int size = s.size(lj ? 4 : 1000);
