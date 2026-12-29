@@ -2170,6 +2170,10 @@ void bind_md(nb::module_& m)
         "set_evaluator", [](MdHandle& self, cpu::StillingerWeber& term) { self.set_local_evaluator(term, "sw"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::DispersionD3& term) { self.set_local_evaluator(term, "dispersion/d3"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
         "set_evaluator", [](MdHandle& self, cpu::ReaxFFBonds& term) { self.set_local_evaluator(term, "reaxff/bonds"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(

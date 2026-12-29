@@ -967,6 +967,7 @@ _MD_EVALUATORS = (
     _cpp.PairZBL,
     _cpp.PairSDK,
     _cpp.StillingerWeber,
+    _cpp.DispersionD3,
     _cpp.ReaxFFBonds,
     _cpp.Tersoff,
 )

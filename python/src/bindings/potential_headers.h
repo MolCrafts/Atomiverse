@@ -23,6 +23,7 @@
 #include "atomiverse/cpu/potentials/dihedral_fourier.h"
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
 #include "atomiverse/cpu/potentials/dihedral_table.h"
+#include "atomiverse/cpu/potentials/dispersion_d3.h"
 #include "atomiverse/cpu/potentials/ewald_2d.h"
 #include "atomiverse/cpu/potentials/gb_n.h"
 #include "atomiverse/cpu/potentials/gb_obc1.h"
