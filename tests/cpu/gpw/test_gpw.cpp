@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -32,6 +33,7 @@
 #include "atomiverse/cpu/gpw/gaussian_basis.h"
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
+#include "support/log_capture.h"
 
 using namespace ATV::cpu::gpw;
 using ATV::cpu::gpw::internal::GpwAtom;
@@ -496,4 +498,28 @@ TEST(GpwDft, CalcEnergyWithOrbitalTransformationMinimizesTheEnergyWithPlusUAtKPo
     EXPECT_TRUE(minimized.converged);
     EXPECT_NEAR(minimized.e_total, diagonalized.e_total, 2e-8);
     EXPECT_NEAR(minimized.e_dftu, diagonalized.e_dftu, 1e-6);
+}
+
+TEST(GpwDft, CalcEnergyWarnsAboutUnphysicalFillingsOfAPlusUShell)
+{
+    constexpr const char* kWarning = "has fillings far outside 0 to 1";
+    const auto h = molrs::Element::H;
+    for (const int nz : {1, 2})
+    {
+        const ATV::electronic::MonkhorstPack mesh{{1, 1, nz}};
+        atv_test::LogCapture log;
+        ASSERT_TRUE(oxygen(false, 2.0, mesh, 100).converged);
+        EXPECT_EQ(log.text().find(kWarning), std::string::npos) << nz;
+        // The two s functions of a hydrogen atom reach over the other atom.
+        auto frame = stress_guard_frame();
+        GpwDft method{
+            {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}}, 60.0, ATV::cpu::xc::XCType::PADE};
+        method.set_spin(1, 1);
+        method.set_plus_u({{h, 0, 4.0}});
+        method.set_k_points(mesh);
+        method.set_orbital_transformation(true);
+        method.build(frame);
+        ASSERT_TRUE(method.calc_energy(frame).converged) << nz;
+        EXPECT_NE(log.text().find(kWarning), std::string::npos) << nz;
+    }
 }
