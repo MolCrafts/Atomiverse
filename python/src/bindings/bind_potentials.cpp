@@ -801,9 +801,7 @@ void bind_potentials(nb::module_& m)
              nb::arg("cutoff"), nb::arg("special") = Weights{1, 1, 1})
         .def_prop_ro("coeffs", &SmoothMorse::coeffs, "Copy of the rows with resolved cutoffs, uniform at (0,0).")
         .def_prop_ro("special", &SmoothMorse::special, "Weights for 1-2, 1-3 and 1-4 pairs.")
-        .def_prop_ro(
-            "cutoff", [](const SmoothMorse& pair) { return pair.pair_cutoff(); },
-            "Largest interaction radius in run length units.");
+        .def_prop_ro("cutoff", &SmoothMorse::pair_cutoff, "Largest interaction radius in run length units.");
 
     nb::class_<cpu::PairBornGauss, cpu::Component>(
         m, "PairBornGauss",

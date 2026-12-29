@@ -20,6 +20,7 @@ md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale
 montecarlo.grand-canonical,sampling/gcmc-μvt
 montecarlo.isobaric,sampling/npt-mc
 montecarlo.metropolis,sampling/nvt-metropolis-with-shifted-pairljcut
+montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
 montecarlo.widom-mixtures,sampling/widom-insertion-in-lj-mixtures
 path.fixed-neb,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
@@ -128,7 +129,6 @@ potentials.reaxff-bonds,force-fields/reaxff-corrected-bond-orders-and-bond-energ
 semiempirical.dftb2-3ob-periodic,semiempirical/γ-point-periodic-dftb2
 md.adaptive-timestep,molecular-dynamics/adaptive-timestep
 potentials.pair-born-gauss,force-fields/born-mayer-with-gaussian-attraction
-potentials.pair-morse-smooth-linear,force-fields/force-shifted-morse-morse-smooth-linear
 md.recenter,molecular-dynamics/recenter-an-unwrapped-center-of-mass-fixrecenter
 path.dimer-fixed-axes,optimization/fixed-cartesian-axes-in-dimer-searches
 scf.cpcm-uhf,multiscale/c-pcm-cosmo-ief-pcm
@@ -171,7 +171,6 @@ fem.euler-bernoulli-beam,finite-elements/shells-beams
 potentials.pim-scf,electrodes/pim-self-consistent-dipoles
 md.berendsen,molecular-dynamics/periodic-temperature-rescaling-temprescale
 fem.sparse-cholesky,finite-elements/sparse-direct-multigrid
-montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
 md.deform-wiggle-edge,molecular-dynamics/sinusoidal-cell-deformation-wiggle-flip-free
 md.deform-wiggle-shear,molecular-dynamics/sinusoidal-cell-deformation-wiggle-flip-free
 potentials.electrode-thomas-fermi,electrodes/thomas-fermi-metallicity
@@ -232,3 +231,4 @@ scf.mol-ts,dft/python-access-to-molecular-ts-volumes-and-forces-with-retained-rh
 fem.brick-mesh,finite-elements/structured-brick-meshes
 scf.mp2-density,post-hf/canonical-mp2-reduced-densities
 potentials.angle-mwlc,force-fields/meltable-wormlike-chain-angle-mwlc
+potentials.pair-morse-smooth-linear,force-fields/force-shifted-morse-morse-smooth-linear
