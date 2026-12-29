@@ -104,7 +104,7 @@ TEST(KUHF, SetFftMeshRejectsEvenAndOverflowingAxes)
     method.set_fft_mesh({3, 5, 7});
     EXPECT_THROW(method.set_fft_mesh({2, 3, 5}), std::invalid_argument);
     EXPECT_THROW(method.set_fft_mesh({65537, 65537, 5}), std::invalid_argument);
-    EXPECT_EQ(method.fft_mesh().value(), (std::array<int, 3>{3, 5, 7}));
+    EXPECT_EQ(method.fft_mesh(), (std::array<int, 3>{3, 5, 7}));
 }
 
 TEST(KUHF, RunRejectsWrongMeshTotalWithoutWritingFrame)

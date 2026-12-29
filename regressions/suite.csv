@@ -59,6 +59,8 @@ scf.configurations,post-hf/casscf
 scf.d3,
 scf.d4,
 scf.excited-state,excited-states/cis-tda-analytic-forces
+scf.krhf,hartree-fock/k-point-rhf
+scf.kuhf,hartree-fock/k-point-uhf
 scf.mp2,post-hf/rmp2
 scf.mp2-analytic,post-hf/mp2-hessian
 scf.rhf,hartree-fock/rhf-analytic-gradient

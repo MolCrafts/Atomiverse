@@ -15,6 +15,10 @@ identity parameter is a constructor argument — the identity
 ``xc``) is read-only afterwards, and the only I/O currency is a
 ``molpy.Frame``.
 
+Periodic ``KRHF`` and ``KUHF`` take a full ``MonkhorstPack`` mesh through
+``set_k_points``. Use ``time_reversal=False`` and an orthorhombic Frame.
+``calc_forces(frame)`` gives fixed-cell forces in eV/Å for integer filling.
+
 After a converged molecular ``RHF`` or ``UHF`` call to ``calc_energy(frame)`` or
 ``calc_forces(frame)``, ``charges, spins = method.mulliken()`` returns independent
 float64 arrays in Frame order. Charges are in e and spins count alpha

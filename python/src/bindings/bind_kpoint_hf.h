@@ -19,8 +19,11 @@ void bind_kpoint_operations(nb::class_<Method, ATV::cpu::DriverNode>& cls)
         .def("set_fft_mesh", &Method::set_fft_mesh, nb::arg("mesh"),
              "Fix positive odd FFT dimensions along x, y and z.")
         .def_prop_ro("fft_mesh", &Method::fft_mesh)
-        .def_prop_ro("iterations", &Method::iterations)
-        .def_prop_ro("energy", &Method::energy, "Last total energy per cell [Ha].")
+        .def_prop_ro("basis",
+                     [](const Method& self) { return std::string(ATV::cpu::scf::basis_set_name(self.basis())); })
+        .def("converged", [](const Method& self) { return self.converged(); })
+        .def("iterations", &Method::iterations)
+        .def("energy", &Method::energy, "Last total energy per cell [Ha].")
         .def_prop_ro("charge", &Method::charge)
         .def_prop_ro("tol", &Method::tol)
         .def_prop_ro("max_iter", &Method::max_iter)

@@ -275,6 +275,17 @@ def _pw(frame, want):
     evaluator(make)(frame, want)
 
 
+def _periodic_dimer():
+    """An off-axis dimer with nonzero forces in both singlet and triplet states."""
+    return System(np.ones(2, dtype=int), np.array([[0.12, 0.17, 0.19], [0.32, 0.29, 0.91]]), np.eye(3) * 2.2)
+
+
+def _krhf():
+    method = atv.scf.KRHF("STO-3G", tol=1e-11)
+    method.set_k_points(atv.scf.MonkhorstPack((2, 1, 1), time_reversal=False))
+    return method
+
+
 def _gpw(dispersion=None):
     method = atv.gpw.GpwDft([atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 400, "PBE")
     method.set_convergence(1e-9, residual=1e-8)
@@ -433,6 +444,8 @@ METHODS = [
     # molecular orbitals and densities
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("krhf", _periodic_dimer, evaluator(_krhf), frozenset({FORCE, SYMMETRY}), (_HF,)),
+    Method("kuhf", _periodic_dimer, evaluator(lambda: atv.scf.KUHF("STO-3G", 2, 0, tol=1e-11)), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),

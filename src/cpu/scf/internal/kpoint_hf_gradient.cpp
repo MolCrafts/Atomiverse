@@ -26,7 +26,8 @@ std::vector<BlochDerivative> bloch_derivatives(const std::vector<native::Shell>&
             {
                 if (bra.l > 1 || ket.l > 1)
                     throw std::invalid_argument("Bloch derivatives require s or p shells");
-                double core[14 * 9], overlap[3 * 9];
+                double core[14 * 9];
+                double overlap[3 * 9];
                 core_derivative_pair(bra, ket, {}, core, overlap);
                 const int pairs = bra.n_cart * ket.n_cart;
                 for (int p = 0; p < pairs; ++p)
@@ -53,9 +54,13 @@ void contract_bloch(std::span<const BlochDerivative> derivatives, std::span<cons
     const auto n = owner.size();
     std::vector<std::complex<double>> fd(n * n);
     for (size_t i = 0; i < n; ++i)
+    {
         for (size_t j = 0; j < n; ++j)
+        {
             for (size_t a = 0; a < n; ++a)
                 fd[i * n + j] += fock[i * n + a] * density[a * n + j];
+        }
+    }
     for (size_t i = 0; i < n; ++i)
     {
         for (size_t j = 0; j < n; ++j)
@@ -65,8 +70,10 @@ void contract_bloch(std::span<const BlochDerivative> derivatives, std::span<cons
                 w += density[j * n + a] * fd[a * n + i];
             const auto& entry = derivatives[i * n + j];
             for (int d = 0; d < 3; ++d)
+            {
                 gradient[3 * owner[i] + d] +=
                     2. / nk * std::real(density[j * n + i] * entry.kinetic[d] - w / filling * entry.overlap[d]);
+            }
         }
     }
 }

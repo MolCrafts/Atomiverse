@@ -316,3 +316,19 @@ TEST(KpointHf, KrhfCycleFockKeepsEvaluatedFillingAfterDensityUpdate)
     EXPECT_EQ(snapshot.mu, evaluated.mu);
     EXPECT_EQ(snapshot.entropy, evaluated.entropy);
 }
+
+TEST(KpointHf, EwaldNuclearAddsTheCellGradientOnce)
+{
+    // PySCF 2.15.1 grad.krhf.grad_nuc, H2 in a 4 Bohr cube, precision 1e-8.
+    const double z[] = {1, 1};
+    const double r[][3] = {{.13, .28, .31}, {.42, .51, 1.66}};
+    const double lengths[] = {4, 4, 4};
+    const double expected[] = {.09722363430366084, .07726320286924986, .3764830820263404};
+    double gradient[6] = {1, 1, 1, 1, 1, 1};
+    ewald_nuclear(z, r, 2, lengths, 1e-8, gradient);
+    for (int d = 0; d < 3; ++d)
+    {
+        EXPECT_NEAR(gradient[d], 1 + expected[d], 1e-9);
+        EXPECT_NEAR(gradient[3 + d], 1 - expected[d], 1e-9);
+    }
+}
