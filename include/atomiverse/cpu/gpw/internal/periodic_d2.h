@@ -28,7 +28,7 @@ struct D2Images
     D2Images(const Frame& frame, double cutoff);
     D2Geometry geometry;
     std::vector<Image> rows;
-    md::PairList list;
+    PairList list;
 };
 
 /// @brief Reject nonfinite GPW corrections before either backend publishes them.

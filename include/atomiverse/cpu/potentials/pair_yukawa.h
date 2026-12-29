@@ -25,8 +25,6 @@ class PairYukawa : public Pair
 
     [[nodiscard]] std::string name() const override { return "yukawa"; }
 
-    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const final { return nullptr; }
-
     /// @brief Forget the walk's cached row partition.
     void build(const BuildContext& /*ctx*/) override { loop_.reset(); }
 

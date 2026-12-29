@@ -375,7 +375,7 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64
                 }
                 else if constexpr (std::is_same_v<P, NeighborListParams>)
                 {
-                    bind(cpu::md::NeighborList<>{p.cutoff, p.skin});
+                    bind(cpu::NeighborList<>{p.cutoff, p.skin});
                 }
                 else if constexpr (std::is_same_v<P, BondHarmonicParams>)
                 {
@@ -570,7 +570,7 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64
             }
             else if constexpr (std::is_same_v<P, NeighborListParams>)
             {
-                driver.set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin});
+                driver.set_neighbor(cpu::NeighborList<>{p.cutoff, p.skin});
             }
             else if constexpr (std::is_same_v<P, BondHarmonicParams>)
             {
@@ -781,7 +781,7 @@ void register_minimize_entry(minimizer::Minimize& driver, const MinimizeComponen
                 }
                 else if constexpr (std::is_same_v<P, NeighborListParams>)
                 {
-                    bind(cpu::md::NeighborList<>{p.cutoff, p.skin});
+                    bind(cpu::NeighborList<>{p.cutoff, p.skin});
                 }
                 else if constexpr (std::is_same_v<P, LBFGSParams>)
                 {
@@ -823,7 +823,7 @@ void register_minimize_entry(minimizer::Minimize& driver, const MinimizeComponen
             }
             else if constexpr (std::is_same_v<P, NeighborListParams>)
             {
-                driver.set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin});
+                driver.set_neighbor(cpu::NeighborList<>{p.cutoff, p.skin});
             }
             else if constexpr (std::is_same_v<P, LBFGSParams>)
             {

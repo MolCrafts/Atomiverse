@@ -122,7 +122,7 @@ void mount_cuda_lj(cuda::md::MD& sim)
 
 void mount_cpu_lj(cpu::md::MD& sim)
 {
-    sim.on(md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    sim.on(md::Phase::force).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
 }

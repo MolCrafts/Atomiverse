@@ -196,7 +196,7 @@ conp.set_xy_image_range(250);
 
 cpu::md::MD initial;
 initial.set_units("metal");
-initial.set_neighbor(cpu::md::NeighborList<>{12.0, 0.5});
+initial.set_neighbor(cpu::NeighborList<>{12.0, 0.5});
 initial.set_evaluator(cpu::PairCoulCut{12.0});
 initial.set_integrator(cpu::md::VelocityVerlet{0.0001});
 initial.on(md::Phase::pre_force).add_ref(conp, -50);
@@ -212,7 +212,7 @@ conq.set_rebuild_matrix_every_step(true);   // electrodes move / small twin
 
 cpu::md::MD sim;
 sim.set_units("metal");
-sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff=*/12.0, /*skin=*/0.5});
+sim.set_neighbor(cpu::NeighborList<>{/*cutoff=*/12.0, /*skin=*/0.5});
 sim.set_evaluator(cpu::PairCoulCut{/*cutoff=*/12.0});
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.0001});
 sim.on(md::Phase::pre_force).add_ref(conq, -50);   // default binding: pre_force @ -50

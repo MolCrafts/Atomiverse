@@ -69,7 +69,7 @@ Outcome outcome(bool alone, int steps, bool barostat = false)
     if (alone)
         sim.set_serial_on_replica();
     sim.set_units("lj");
-    sim.set_neighbor(cpu::md::NeighborList<>{3, 0.5});
+    sim.set_neighbor(cpu::NeighborList<>{3, 0.5});
     sim.set_evaluator(cpu::PairLJCut{{0.0}, {1.0}, 3});
     if (barostat)
         sim.set_integrator(cpu::md::NoseHooverNH{/*T=*/0.5, /*tau_T=*/1,
@@ -141,7 +141,7 @@ TEST(ContinuumTieMpi, BuildRejectsAnAtomThatNoRankHas)
     cpu::ContinuumTie tie(3);
     cpu::md::MD sim;
     sim.set_units("lj");
-    sim.set_neighbor(cpu::md::NeighborList<>{3, 0.5});
+    sim.set_neighbor(cpu::NeighborList<>{3, 0.5});
     sim.set_evaluator(cpu::PairLJCut{{0.0}, {1.0}, 3});
     sim.set_integrator(cpu::md::VelocityVerlet{0.02});
     sim.set_observer_ref(tie);

@@ -39,7 +39,7 @@ TEST(Ewald2D, LaunchAccumulatesSheetForceAndExtensiveVirial)
     cpu::Frame f(2);
     f.box = cpu::Box::orthorhombic(10, 10, 100);
     cpu::Context runtime;
-    cpu::md::PairList list;
+    cpu::PairList list;
     list.inum = 2;
     list.ilist = {0, 1};
     list.numneigh = {0, 0};

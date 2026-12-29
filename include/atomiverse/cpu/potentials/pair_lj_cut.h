@@ -193,7 +193,7 @@ class PairLJCut : public Pair
     int n_types_ = 0; ///< Types the resolved table covers (0 before build).
     std::vector<std::uint8_t> active_lj_types_;
     // Neighbor build whose row types were last checked against the table.
-    const md::PairList* types_source_ = nullptr;
+    const PairList* types_source_ = nullptr;
     unsigned long long types_version_ = 0;
     double sigma6_, cutoff_sq_{}, v_shift_;
 
@@ -218,9 +218,9 @@ class PairLJCut : public Pair
     std::vector<std::array<int, 2>> short_pairs_;
     std::vector<std::pair<std::size_t, int>> offsets_;
     std::vector<int> full_rows_;
-    md::PairList inner_;
+    PairList inner_;
     std::array<std::vector<StorageReal>, 3> reference_;
-    const md::PairList* split_source_ = nullptr;
+    const PairList* split_source_ = nullptr;
     unsigned long long split_version_ = 0;
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };

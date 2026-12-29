@@ -37,7 +37,7 @@ TEST(PairCoulCut, LaunchUsesExplicitOwnerIndicesOfFilteredList)
             frame.span(kAtom_charge)[i] = 1.0;
             frame.span(kAtom_tag)[i] = i + 1;
         }
-        cpu::md::PairList pairs;
+        cpu::PairList pairs;
         pairs.inum = 1;
         pairs.ilist = {2};
         pairs.numneigh = {0, 0, 1};
@@ -70,7 +70,7 @@ TEST(PairCoulCut, LaunchKeepsExplicitImageCoordinatesOfFilteredRows)
             frame.span(kAtom_x)[1] = inside ? 3.8 : -3.8;
             frame.span(kAtom_charge)[0] = 1.0;
             frame.span(kAtom_charge)[1] = -1.0;
-            cpu::md::PairList pairs;
+            cpu::PairList pairs;
             pairs.inum = 1;
             pairs.ilist = {0};
             pairs.numneigh = {1, 0};
@@ -106,7 +106,7 @@ TEST(PairCoulCut, LaunchRefreshesFilteredCacheOnSourceAndBuild)
     frame.span(kAtom_charge)[1] = -1.0;
     frame.span(kAtom_tag)[0] = 1;
     frame.span(kAtom_tag)[1] = 2;
-    cpu::md::PairList populated;
+    cpu::PairList populated;
     populated.inum = 2;
     populated.ilist = {0, 1};
     populated.numneigh = {1, 0};
@@ -125,7 +125,7 @@ TEST(PairCoulCut, LaunchRefreshesFilteredCacheOnSourceAndBuild)
     cpu::PairCoulCut coul(8.0);
     coul.set_special_bonds(0.0, 0.0, 0.5);
     coul.build({context, frame});
-    auto evaluate = [&](cpu::md::PairList& source) {
+    auto evaluate = [&](cpu::PairList& source) {
         context.md.pair_list = &source;
         frame.meta.get(kEnergy) = 0;
         coul.launch({context, frame, 0, 0, false, false});
@@ -168,7 +168,7 @@ TEST(PairCoulCut, LaunchMatchesCoulombEnergyAndAttractiveForce)
     f.span(kAtom_tag)[1] = 2;
     f.box = cpu::Box::cubic(20.0);
 
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 1;
     pairs.ilist = {0};
     pairs.numneigh = {1, 0};
@@ -220,7 +220,7 @@ TEST(PairCoulCut, SetSpecialBondsZeroExcludesOneTwoPair)
     f.add_bond(1, 2, 0); // tags, not local indices
     f.build_special_list();
 
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 1;
     pairs.ilist = {0};
     pairs.numneigh = {1, 0};
@@ -265,7 +265,7 @@ TEST(PairCoulCut, SetSpecialBondsKeepsIntermolecularPair)
     f.box = cpu::Box::cubic(20.0);
     f.build_special_list();
 
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 1;
     pairs.ilist = {0};
     pairs.numneigh = {1, 0};

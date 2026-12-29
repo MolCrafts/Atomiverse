@@ -211,7 +211,7 @@ Two practical consequences:
 
 - **Per-step state lives on the component.** The L-BFGS history vectors
   $(s_i, y_i)$ live in `cpu::minimizer::LBFGS` member arrays. The Verlet
-  pair list lives in `cpu::md::NeighborList::pairs_`. The
+  pair list lives in `cpu::NeighborList::pairs_`. The
   predictor-corrector density-matrix history lives in the mean-field
   method's (`RHF`/…) `aspc_alpha_` / `aspc_beta_` members. Drivers and
   the Frame stay stateless across iterations.

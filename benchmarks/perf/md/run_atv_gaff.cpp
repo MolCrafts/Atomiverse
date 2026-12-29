@@ -404,7 +404,7 @@ int main(int argc, char** argv)
         const double skin = 2.0;
         cpu::Evaluate eval;
         eval.set_units("real");
-        eval.set_neighbor(cpu::md::NeighborList<>{cutoff, skin});
+        eval.set_neighbor(cpu::NeighborList<>{cutoff, skin});
         install(eval);
         eval.build();
         eval.run(frame);
@@ -517,8 +517,8 @@ int main(int argc, char** argv)
     // Match paper in.workflow: neighbor 2.0 bin; neigh_modify delay 0 every 1
     // check yes. atom_modify sort: LAMMPS default nfreq=1000 (paper does not
     // set sort 1); every-reneighbor sort thrash-rebuilds BondedTupleCache.
-    auto list = cpu::md::NeighborList<>{cutoff, /*skin=*/2.0, /*every=*/1,
-                                        /*delay=*/0, /*check=*/true};
+    auto list = cpu::NeighborList<>{cutoff, /*skin=*/2.0, /*every=*/1,
+                                    /*delay=*/0, /*check=*/true};
     list.set_atom_sort(/*nfreq=*/1000);
     sim.set_neighbor(std::move(list));
     install(sim);

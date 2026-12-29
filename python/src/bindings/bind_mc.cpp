@@ -161,7 +161,7 @@ class McHandle
     void set_neighbor(const cpu::task::NeighborListParams& p) const
     {
         require_configurable_("set_neighbor");
-        driver_->set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
+        driver_->set_neighbor(cpu::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
     }
 
     void set_mover(std::shared_ptr<cpu::Mover> mover)

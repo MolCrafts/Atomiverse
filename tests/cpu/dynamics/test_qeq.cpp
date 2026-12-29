@@ -262,7 +262,7 @@ TEST(QEq, LaunchRefreshesHalfListWeightsAcrossPeriodicAndOpenCutoffs)
         {
             f.box = cpu::Box{};
         }
-        cpu::md::PairList list;
+        cpu::PairList list;
         list.cutoff = 2;
         list.inum = 2;
         list.ilist = {0, 1};

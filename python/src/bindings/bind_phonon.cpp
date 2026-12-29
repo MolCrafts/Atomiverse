@@ -123,7 +123,7 @@ void bind_phonon(nb::module_& m)
     phonon.def(
         "set_neighbor",
         [](PhononHandle& self, const cpu::task::NeighborListParams& p) {
-            self.configurable().set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
+            self.configurable().set_neighbor(cpu::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
         },
         nb::arg("comp"), "Install a NeighborList checked on every displacement.");
 #endif

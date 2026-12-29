@@ -30,7 +30,7 @@ supply a neighbor list covering the cutoff. For example, with types 0 and 1
 and lengths in the run's units, use
 
 ```cpp
-driver.set_neighbor(ATV::cpu::md::NeighborList<>{5., .3});
+driver.set_neighbor(ATV::cpu::NeighborList<>{5., .3});
 driver.set_evaluator(ATV::cpu::PairLJPME{
     {{0, 0, .7, 1.1}, {1, 1, 1.3, .95}}, 5., .67, {24, 20, 30}, 6,
     ATV::longrange::LJMix::arithmetic, ATV::longrange::LJPart::full,

@@ -357,7 +357,7 @@ cpu::md::MD sim;
 sim.set_evaluator(cpu::PairLJCut{0.01, 3.0, 4.0});
 sim.set_evaluator(cpu::PairCoulCut{4.0});
 sim.set_evaluator_ref(pim2);
-sim.set_neighbor(cpu::md::NeighborList<>{4.0, 0.3});
+sim.set_neighbor(cpu::NeighborList<>{4.0, 0.3});
 sim.set_integrator(cpu::md::NoseHooverNH{
     /*T_target [K]=*/800.0, /*tau_T [fs]=*/100.0,
     /*P_target [eV/Å³]=*/0.0, /*tau_P [fs]=*/500.0, /*dt [fs]=*/1.0});
@@ -663,7 +663,7 @@ qeq.set_type(3, 4.528, 13.8904);                                     // H
 qeq.set_total_charge(0.0);  // [e], the default (LAMMPS behavior)
 
 cpu::md::MD sim;
-sim.set_neighbor(cpu::md::NeighborList<>{10.0, 0.5});
+sim.set_neighbor(cpu::NeighborList<>{10.0, 0.5});
 sim.set_evaluator(cpu::PairCoulCut{/*cutoff [Å]=*/10.0});  // sees equilibrated q
 sim.set_integrator(cpu::md::VelocityVerlet{0.0});
 sim.set_observer_ref(qeq);       // pre_force −50
@@ -816,7 +816,7 @@ std::vector<double> etas = {0.0, 2.0, 2.0, 0.0};   // walls Gaussian, ions point
 cpu::PairGaussianCoul pg(/*cutoff=*/14.0, etas, /*include_self=*/true);
 
 cpu::md::MD sim;
-sim.set_neighbor(cpu::md::NeighborList<>{14.0, 0.5});
+sim.set_neighbor(cpu::NeighborList<>{14.0, 0.5});
 sim.set_evaluator_ref(pg);
 sim.set_integrator(cpu::md::VelocityVerlet{0.25});
 sim.set_observer_ref(maze);     // pre_force −50

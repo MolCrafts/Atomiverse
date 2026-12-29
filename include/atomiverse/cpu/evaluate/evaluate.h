@@ -57,7 +57,7 @@
 ///
 ///   // Force-field force evaluation cpu::Evaluate eval2;
 ///   eval2.set_evaluator(cpu::PairLJCut{eps, sigma, cutoff});
-///   eval2.set_neighbor(cpu::md::NeighborList<>{cutoff, skin});
+///   eval2.set_neighbor(cpu::NeighborList<>{cutoff, skin});
 ///   eval2.build();
 ///   eval2.run(frame);
 /// @endcode
@@ -196,7 +196,7 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
             this->on(ATV::evaluate::Phase::evaluate).add(md::mpi::Reduce{}, +20);
 
         this->throw_if_missing_neighbor_list_(s, "Evaluate",
-                                              "Add `eval.set_neighbor(cpu::md::NeighborList<>{cutoff, skin})`.");
+                                              "Add `eval.set_neighbor(cpu::NeighborList<>{cutoff, skin})`.");
     }
 
     void validate_components() const override

@@ -243,7 +243,7 @@ void write_state(std::ostream& out, const cpu::Frame& f, int rebuilds)
 /// the initial-energy check are assembled by the same code.
 struct CpuFF
 {
-    using NeighborList = cpu::md::NeighborList<>;
+    using NeighborList = cpu::NeighborList<>;
     using PairLJCut = cpu::PairLJCut;
     using PairLJCutCoulLong = cpu::PairLJCutCoulLong;
     using KSpacePME = cpu::KSpacePME;

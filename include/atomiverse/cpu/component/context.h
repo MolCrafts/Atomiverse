@@ -39,6 +39,7 @@ namespace cpu
 {
 
 class CaptureBuffer;
+struct PairList;
 class ReplicaSet;
 class Runtime; ///< The Runtime; published on `Context::exec`. @see ExecServices
 
@@ -46,7 +47,6 @@ namespace md
 {
 class DistanceConstraints;
 class AtomSortState;
-struct PairList;
 class ChunkForces;
 namespace mpi
 {
@@ -93,7 +93,7 @@ struct DynamicsServices
     /// Published by `NeighborList::build()` (address stable across the
     /// run). Kept here — rather than on `cpu::Frame` — so the frame stays
     /// confined to fundamental physical quantities.
-    const md::PairList* pair_list = nullptr;
+    const PairList* pair_list = nullptr;
 
     /// @brief Non-owning handle to the domain communicator (`CommBrick`).
     ///
@@ -106,7 +106,7 @@ struct DynamicsServices
     Comm* comm = nullptr;
 
     /// Independent full CSR for many-body consumers; pair_list always means half.
-    const md::PairList* full_pair_list = nullptr;
+    const PairList* full_pair_list = nullptr;
 
     /// @brief Non-owning handle to the Runtime's per-thread force
     ///        accumulators (`cpu/potentials/force_scratch.h`).

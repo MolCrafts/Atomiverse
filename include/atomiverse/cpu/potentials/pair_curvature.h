@@ -119,13 +119,10 @@ class CurvatureLoop
     /// @brief Add the curvature of every pair to `out`.
     /// @param ctx      Launch context (frame, published list, halo map).
     /// @param out      Accumulators and the vector field `u`.
-    /// @param use_list Walk the published half list; otherwise every owned
-    ///                 pair at minimum image (single process only).
     /// @param style    Style name for error messages.
     /// @param kernel   Radial derivatives (class comment).
     template <class Kernel>
-    void run(const LaunchContext& ctx, const CurvatureRows& out, bool use_list, const char* style,
-             const Kernel& kernel);
+    void run(const LaunchContext& ctx, const CurvatureRows& out, const char* style, const Kernel& kernel);
 
     /// @brief Forget the cached partition (a style's `build` / `destroy`).
     void reset() noexcept { source_ = nullptr; }
@@ -151,84 +148,37 @@ class CurvatureLoop
 
 template <class Kernel>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one parallel loop over the pair rows; its steps share the chunk buffers
-void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, bool use_list, const char* style,
-                        const Kernel& kernel_in)
+void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, const char* style, const Kernel& kernel_in)
 {
     const Frame& f = ctx.frame;
-    const PairList* list = nullptr;
-    if (use_list)
-    {
-        list = ctx.runtime.md.pair_list;
-        if (list == nullptr)
-        {
-            throw std::runtime_error(std::string(style) + ": curvature needs the published "
-                                                          "neighbor list its forces walked");
-        }
-    }
-    else if (multi_rank_dd(ctx.runtime))
-    {
-        throw std::runtime_error(std::string(style) + ": spatial decomposition requires a "
-                                                      "half neighbor list");
-    }
+    const PairList& list = PairLoop::covering_list(ctx, kernel_in.cutoff_sq(), style);
     const int n = f.nlocal();
     const StorageReal* __restrict x = f.span(kAtom_x).data();
     const StorageReal* __restrict y = f.span(kAtom_y).data();
     const StorageReal* __restrict z = f.span(kAtom_z).data();
-    const int* __restrict ilist = list ? list->ilist.data() : nullptr;
-    const int* __restrict numneigh = list ? list->numneigh.data() : nullptr;
-    const int* __restrict firstneigh = list ? list->firstneigh.data() : nullptr;
-    const int* __restrict neighbors = list ? list->neighbors.data() : nullptr;
+    const int* __restrict ilist = list.ilist.data();
+    const int* __restrict numneigh = list.numneigh.data();
+    const int* __restrict firstneigh = list.firstneigh.data();
+    const int* __restrict neighbors = list.neighbors.data();
     const double rc_sq = kernel_in.cutoff_sq();
 
-    // Walked rows and their pair counts: the list's, or rows [0, n) with
-    // the n − 1 − i later rows each.
-    if (list != nullptr && (source_ != list || version_ != list->version))
+    if (source_ != &list || version_ != list.version)
     {
-        partition_.rebuild(list->inum, ilist, numneigh, firstneigh, neighbors);
-        source_ = list;
-        version_ = list->version;
+        partition_.rebuild(list.inum, ilist, numneigh, firstneigh, neighbors);
+        source_ = &list;
+        version_ = list.version;
     }
-    const auto before = [n](std::int64_t i) { return i * n - i * (i + 1) / 2; };
-    const std::int64_t total = list ? partition_.total() : before(n);
     const int* __restrict owner = nullptr;
-    if (list != nullptr && ctx.runtime.md.image_owner != nullptr && ctx.runtime.md.image_owner_rows == f.n_total())
+    if (ctx.runtime.md.image_owner != nullptr && ctx.runtime.md.image_owner_rows == f.n_total())
         owner = ctx.runtime.md.image_owner;
-    const int n_rows = (list == nullptr || owner != nullptr) ? n : std::min(partition_.n_touch(), out.n_total);
-    const int team = PairRowPartition::team_for(total, n_rows, device::max_team());
+    const int n_rows = owner != nullptr ? n : std::min(partition_.n_touch(), out.n_total);
+    const int team = PairRowPartition::team_for(partition_.total(), n_rows, device::max_team());
     // One accumulator per thread, a cache line apart.
     const std::size_t stride = static_cast<std::size_t>(n_rows) * kRow + kRow;
     if (acc_.size() < stride * static_cast<std::size_t>(team))
         acc_.resize(stride * static_cast<std::size_t>(team));
     double* const acc_all = acc_.data();
     const PairRowPartition& part = partition_;
-    // Rows [begin, end) of chunk c out of `chunks`.
-    const auto range = [&](int c, int chunks) -> std::pair<int, int> {
-        if (list != nullptr)
-            return part.range(c, chunks);
-        const auto cut = [&](int k) {
-            if (k <= 0)
-                return 0;
-            if (k >= chunks)
-                return n;
-            const std::int64_t target = total * k / chunks;
-            int lo = 0;
-            int hi = n;
-            while (lo < hi)
-            {
-                const int mid = (lo + hi) / 2;
-                if (before(mid) < target)
-                {
-                    lo = mid + 1;
-                }
-                else
-                {
-                    hi = mid;
-                }
-            }
-            return lo;
-        };
-        return {cut(c), cut(c + 1)};
-    };
 
 #pragma omp parallel num_threads(team) if (team > 1)
     {
@@ -253,18 +203,18 @@ void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, bool
         { // the walk; `acc` is this thread's alone until it ends
             double* __restrict acc = acc_all + stride * rank;
             std::fill_n(acc, static_cast<std::size_t>(n_rows) * kRow, 0.0);
-            const auto [ii_begin, ii_end] = range(rank, size);
+            const auto [ii_begin, ii_end] = part.range(rank, size);
             for (int ii = ii_begin; ii < ii_end; ++ii)
             {
-                const int i = list ? ilist[ii] : ii;
+                const int i = ilist[ii];
                 const auto ri = kernel.row(i);
                 if constexpr (has_skip_<Kernel>)
                 {
                     if (kernel.skip(ri))
                         continue;
                 }
-                const int jnum = list ? numneigh[i] : n - 1 - i;
-                const int off = list ? firstneigh[i] : i + 1;
+                const int jnum = numneigh[i];
+                const int off = firstneigh[i];
                 const double xi = x[i];
                 const double yi = y[i];
                 const double zi = z[i];
@@ -281,35 +231,17 @@ void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, bool
                 for (int base = 0; base < jnum; base += kPairChunk)
                 {
                     const int nc = std::min(kPairChunk, jnum - base);
-                    if (list != nullptr)
+                    // Halo-resolved rows carry their own image.
+                    for (int t = 0; t < nc; ++t)
                     {
-                        // Halo-resolved rows carry their own image.
-                        for (int t = 0; t < nc; ++t)
-                        {
-                            const int j = neighbors[off + base + t];
-                            const double dx = xi - x[j];
-                            const double dy = yi - y[j];
-                            const double dz = zi - z[j];
-                            dxb[t] = dx;
-                            dyb[t] = dy;
-                            dzb[t] = dz;
-                            r2b[t] = dx * dx + dy * dy + dz * dz;
-                        }
-                    }
-                    else
-                    {
-                        for (int t = 0; t < nc; ++t)
-                        {
-                            const int j = off + base + t;
-                            double dx = xi - x[j];
-                            double dy = yi - y[j];
-                            double dz = zi - z[j];
-                            f.box.min_image(dx, dy, dz);
-                            dxb[t] = dx;
-                            dyb[t] = dy;
-                            dzb[t] = dz;
-                            r2b[t] = dx * dx + dy * dy + dz * dz;
-                        }
+                        const int j = neighbors[off + base + t];
+                        const double dx = xi - x[j];
+                        const double dy = yi - y[j];
+                        const double dz = zi - z[j];
+                        dxb[t] = dx;
+                        dyb[t] = dy;
+                        dzb[t] = dz;
+                        r2b[t] = dx * dx + dy * dy + dz * dz;
                     }
                     // Branchless ascending compaction keeps list order.
                     int ns = 0;
@@ -344,7 +276,7 @@ void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, bool
                     }
 #endif
                     for (int k = 0; k < ns; ++k)
-                        js[k] = list ? neighbors[off + base + surv[k]] : off + base + surv[k];
+                        js[k] = neighbors[off + base + surv[k]];
                     if constexpr (has_prepare_<Kernel>)
                         kernel.prepare(ri, js, ns, chunk);
                     for (int k = 0; k < ns; ++k)
@@ -355,7 +287,7 @@ void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, bool
                         const double dy = dyb[slot];
                         const double dz = dzb[slot];
                         const RadialCurvature c =
-                            kernel(ri, PairSite{j, list ? off + base + slot : -1, k, r2b[slot], dx, dy, dz}, chunk);
+                            kernel(ri, PairSite{j, off + base + slot, k, r2b[slot], dx, dy, dz}, chunk);
                         // u is the same on a ghost and its owner.
                         const int jo = owner != nullptr ? owner[j] : j;
                         const double inv_r = chunk.inv_r[k];

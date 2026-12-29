@@ -96,7 +96,7 @@ inline void mount(ATV::cpu::minimizer::Minimize& opt)
 {
     using namespace ATV;
     opt.set_optimizer(cpu::minimizer::LBFGS{5, 0.01, 10});
-    opt.set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin});
+    opt.set_neighbor(cpu::NeighborList<>{kCutoff, kSkin});
     opt.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
     opt.add_criterion(cpu::ForceConverged{1e-30, 1e-30, 1e-30, 1e-30, 1e-30});
 }

@@ -71,7 +71,7 @@ cpu::Frame copper(double a0, int n_cell, double jitter)
 double energy_of(cpu::Frame& f, double cutoff)
 {
     cpu::Evaluate eval;
-    eval.set_neighbor(cpu::md::NeighborList<>{cutoff, 0.3, 1, 0, true});
+    eval.set_neighbor(cpu::NeighborList<>{cutoff, 0.3, 1, 0, true});
     eval.on(evaluate::Phase::evaluate).add(cpu::EAM{cpu::EAMPotential{molrs::Element::Cu, "sutton-chen"}, cutoff});
     eval.build();
     eval.run(f);
@@ -90,7 +90,7 @@ TEST(EAM, LaunchForceMatchesFiniteDifference)
 
     // Analytic forces.
     cpu::Evaluate eval;
-    eval.set_neighbor(cpu::md::NeighborList<>{cutoff, 0.3, 1, 0, true});
+    eval.set_neighbor(cpu::NeighborList<>{cutoff, 0.3, 1, 0, true});
     eval.on(evaluate::Phase::evaluate).add(cpu::EAM{cpu::EAMPotential{molrs::Element::Cu, "sutton-chen"}, cutoff});
     eval.build();
     eval.run(f);
@@ -143,7 +143,7 @@ TEST(EAM, LaunchForcesSumToZero)
     const double cutoff = 7.0;
     cpu::Frame f = copper(3.61, 2, 0.12);
     cpu::Evaluate eval;
-    eval.set_neighbor(cpu::md::NeighborList<>{cutoff, 0.3, 1, 0, true});
+    eval.set_neighbor(cpu::NeighborList<>{cutoff, 0.3, 1, 0, true});
     eval.on(evaluate::Phase::evaluate).add(cpu::EAM{cpu::EAMPotential{molrs::Element::Cu, "sutton-chen"}, cutoff});
     eval.build();
     eval.run(f);
@@ -174,7 +174,7 @@ TEST(EAM, BuildKeepsSharedHalfNeighborListForPairLJCut)
         frame.span(kAtom_mass)[i] = 63.546;
         frame.span(kAtom_type)[i] = 29;
     }
-    cpu::md::NeighborList<> neighbors(5.0, 0.3);
+    cpu::NeighborList<> neighbors(5.0, 0.3);
     cpu::EAM eam(cpu::EAMPotential{molrs::Element::Cu, "sutton-chen"}, 5.0);
     cpu::PairLJCut lj(1.0, 2.0, 5.0);
     PlanBuilder<cpu::Component> builder;
@@ -225,7 +225,7 @@ TEST(EAM, LaunchKeepsResolvedSkinImagesOutsideCutoff)
 #endif
         SCOPED_TRACE(::testing::Message() << "threads=" << threads);
         cpu::Frame frame = pot_test::skin_image_frame();
-        cpu::md::PairList pairs = pot_test::skin_image_pairs();
+        cpu::PairList pairs = pot_test::skin_image_pairs();
         cpu::Context context;
         context.md.pair_list = &pairs;
         cpu::EAM eam{pot, cutoff};
@@ -256,7 +256,7 @@ TEST(EAM, LaunchInSerializedNestedTeamDoesNotReuseStaleThreadBuffers)
     const double cutoff = 5.5;
     ATV::test::PeriodicNeighborFixture fixture(frame, cutoff + 0.3);
     auto& context = fixture.context;
-    cpu::md::NeighborList<> neighbors{cutoff, 0.3, 1, 0, true};
+    cpu::NeighborList<> neighbors{cutoff, 0.3, 1, 0, true};
     neighbors.build({context, frame});
     neighbors.launch({context, frame, 0, 0});
     auto potential = cpu::EAM{cpu::EAMPotential{molrs::Element::Cu, "sutton-chen"}, cutoff};

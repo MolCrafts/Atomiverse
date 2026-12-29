@@ -139,7 +139,7 @@ void run_lj_md_with_recorder(const std::string& path, int freq, int n_steps)
 {
     cpu::Frame frame = make_lj_frame();
     cpu::md::MD sim;
-    sim.on(ATV::md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    sim.on(ATV::md::Phase::force).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
     sim.set_record(cpu::XyzRecorder{path, freq});
@@ -167,7 +167,7 @@ TEST(XyzRecorder, NFramesWrittenCountsFramesOnDisk)
     {
         cpu::Frame frame = make_lj_frame();
         cpu::md::MD sim;
-        sim.on(ATV::md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+        sim.on(ATV::md::Phase::force).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
         sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
         sim.set_integrator(cpu::md::VelocityVerlet{kDt});
         sim.set_record_ref(rec);
@@ -288,7 +288,7 @@ cpu::Frame make_moving_lj_frame()
 
 void mount_lj(cpu::md::MD& sim)
 {
-    sim.on(ATV::md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    sim.on(ATV::md::Phase::force).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
 }

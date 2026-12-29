@@ -183,6 +183,8 @@ def configuration(kind: str) -> dict[str, str]:
             "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
             "BLA_VENDOR": "OpenBLAS",
             "CMAKE_CXX_COMPILER_LAUNCHER": shutil.which("ccache") or "",
+            # Every commit links the module and the benchmarks again: the revision is in them.
+            "CMAKE_LINKER_TYPE": "LLD" if platform.system() == "Linux" and shutil.which("ld.lld") else "DEFAULT",
             "Rust_TOOLCHAIN": rust(),
             "CORROSION_TOOLS_RUST_TOOLCHAIN": rust(),
         },
@@ -448,6 +450,8 @@ def main(names: list[str]) -> None:
     # molpy's release profile (LTO, one codegen unit) is for the published wheel.
     os.environ.update(CARGO_PROFILE_RELEASE_LTO="false", CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16")
     os.environ.setdefault("CCACHE_BASEDIR", str(ROOT))
+    # Without this ccache refuses every file that has a precompiled header, so each new tree compiles all tests.
+    os.environ.setdefault("CCACHE_SLOPPINESS", "pch_defines,time_macros")
     for name in names:
         CHECKS[name]()
 

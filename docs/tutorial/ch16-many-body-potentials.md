@@ -146,7 +146,7 @@ They may omit initialization; use the complete model example when running code.
 sim.set_evaluator(cpu::EAM{/* Sutton-Chen Cu lookup */});
 // or
 sim.set_evaluator(cpu::StillingerWeber{/* Si parameters */});
-sim.set_neighbor(cpu::md::NeighborList<>{cutoff, skin});
+sim.set_neighbor(cpu::NeighborList<>{cutoff, skin});
 ```
 
 ## Embedding energy
@@ -219,7 +219,7 @@ short introductory `set_evaluator` sketch:
 const double cutoff = 10.0;  // (Å)
 
 cpu::md::MD sim;
-sim.set_neighbor(cpu::md::NeighborList<>{cutoff, 0.3});
+sim.set_neighbor(cpu::NeighborList<>{cutoff, 0.3});
 sim.set_integrator(cpu::md::VelocityVerlet{1.0});           // fs
 sim.on(md::Phase::force)
    .add(cpu::EAM{cpu::EAMPotential{molrs::Element::Cu, "sutton-chen"}, cutoff});
@@ -315,7 +315,7 @@ Silicon (`potentials/internal/sw_tables.h`):
 const cpu::SWPotential pot{molrs::Element::Si, "stillinger-weber"};
 
 cpu::md::MD sim;
-sim.set_neighbor(cpu::md::NeighborList<>{pot.cutoff(), 0.3});
+sim.set_neighbor(cpu::NeighborList<>{pot.cutoff(), 0.3});
 sim.set_integrator(cpu::md::VelocityVerlet{1.0});
 sim.on(md::Phase::force).add(cpu::StillingerWeber{pot});
 sim.build();

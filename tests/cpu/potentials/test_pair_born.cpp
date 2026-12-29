@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -65,16 +64,14 @@ struct Sums
 };
 
 /// Tosi–Fumi NaCl (64 jittered ions, L = 11.28 Å) under the multi-type
-/// table alone, with a `NeighborList` of interaction radius `list_cutoff`
-/// or none.
-Sums tosi_fumi_sums(double born_cutoff, std::optional<double> list_cutoff)
+/// table alone, on a `NeighborList` of interaction radius `cutoff`.
+Sums tosi_fumi_sums(double cutoff)
 {
     using namespace nacl_fixture;
     cpu::Frame f = nacl(1500.0, 11);
     cpu::Evaluate eval;
-    if (list_cutoff)
-        eval.set_neighbor(cpu::md::NeighborList<>{*list_cutoff, 0.5, 1, 0, true});
-    eval.set_evaluator(cpu::PairBorn{tosi_fumi(), born_cutoff});
+    eval.set_neighbor(cpu::NeighborList<>{cutoff, 0.5, 1, 0, true});
+    eval.set_evaluator(cpu::PairBorn{tosi_fumi(), cutoff});
     eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
     eval.run(f);
@@ -90,6 +87,42 @@ Sums tosi_fumi_sums(double born_cutoff, std::optional<double> list_cutoff)
     }
     for (int k = 0; k < 6; ++k)
         s.virial[k] = f.meta.get(kStress)[k];
+    return s;
+}
+
+/// The same configuration summed here over every pair at minimum image.
+Sums tosi_fumi_direct_sums(double cutoff)
+{
+    using namespace nacl_fixture;
+    const cpu::Frame f = nacl(1500.0, 11);
+    Sums s;
+    s.f.resize(std::size_t{3} * kN);
+    for (int i = 0; i < kN; ++i)
+    {
+        for (int j = i + 1; j < kN; ++j)
+        {
+            double d[3] = {f.span(kAtom_x)[i] - f.span(kAtom_x)[j], f.span(kAtom_y)[i] - f.span(kAtom_y)[j],
+                           f.span(kAtom_z)[i] - f.span(kAtom_z)[j]};
+            f.box.min_image(d[0], d[1], d[2]);
+            const double r = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            if (r >= cutoff)
+                continue;
+            const cpu::BornTypeCoeff c = tosi_fumi()[f.span(kAtom_type)[i] + f.span(kAtom_type)[j]]; // rows 00, 01, 11
+            s.energy += U_un(c.A, c.rho, c.sigma, c.C, c.D, r) - U_un(c.A, c.rho, c.sigma, c.C, c.D, cutoff);
+            const double fpair = -dUdr(c.A, c.rho, c.sigma, c.C, c.D, r) / r;
+            const auto ti = 3 * static_cast<std::size_t>(f.span(kAtom_tag)[i] - 1);
+            const auto tj = 3 * static_cast<std::size_t>(f.span(kAtom_tag)[j] - 1);
+            for (int k = 0; k < 3; ++k)
+            {
+                s.f[ti + k] += fpair * d[k];
+                s.f[tj + k] -= fpair * d[k];
+                s.virial[k] += fpair * d[k] * d[k];
+            }
+            s.virial[3] += fpair * d[0] * d[1];
+            s.virial[4] += fpair * d[0] * d[2];
+            s.virial[5] += fpair * d[1] * d[2];
+        }
+    }
     return s;
 }
 
@@ -114,7 +147,7 @@ void expect_same_sums(const Sums& got, const Sums& want, double rel)
 TEST(PairBorn, LaunchAcceptsHalfRowPointingToLowerLocalIndex)
 {
     auto frame = dimer(2.5);
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 1;
     pairs.ilist = {1};
     pairs.numneigh = {0, 1};
@@ -163,6 +196,8 @@ TEST(PairBorn, LaunchMatchesAnalyticShiftedEnergyAndForce)
             f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
 
         cpu::Context ctx;
+        const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+        ctx.md.pair_list = &pairs;
         cpu::PairBorn born(A, rho, sigma, C, D, rc);
         born.build({ctx, f});
         born.launch({ctx, f, 0, 0});
@@ -193,6 +228,8 @@ TEST(PairBorn, LaunchEnergyVanishesAtCutoff)
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
 
     cpu::Context ctx;
+    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
     cpu::PairBorn born(A, rho, sigma, C, D, rc);
     born.build({ctx, f});
     born.launch({ctx, f, 0, 0});
@@ -226,6 +263,8 @@ TEST(PairBorn, LaunchSelectsMultiTypePairCoeffs)
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
 
     cpu::Context ctx;
+    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
     born.build({ctx, f});
     born.launch({ctx, f, 0, 0});
 
@@ -250,10 +289,11 @@ TEST(PairBorn, NameIsBorn)
     EXPECT_EQ(born.name(), "born");
 }
 
-TEST(PairBorn, AsNeighborConsumerIsNull)
+TEST(PairBorn, AsNeighborConsumerReportsCutoff)
 {
     cpu::PairBorn born(1.0, 0.3, 1.0, 1.0, 0.0, 5.0);
-    EXPECT_EQ(born.as_neighbor_consumer(), nullptr);
+    ASSERT_NE(born.as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(born.as_neighbor_consumer()->neighbor_cutoff(), born.pair_cutoff());
 }
 
 namespace
@@ -268,6 +308,8 @@ void evaluate_born(cpu::PairBorn& born, cpu::Frame& f)
     for (int i = 0; i < f.nlocal(); ++i)
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
     cpu::Context ctx;
+    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
     born.build({ctx, f});
     born.launch({ctx, f, 0, 0});
     born.destroy({ctx, f});
@@ -413,19 +455,15 @@ TEST(PairBorn, SetTailCorrectionEqualsIntegralOfPotential)
     EXPECT_NEAR(f_on.meta.get(kEnergy) - f_off.meta.get(kEnergy), e1 / vol, 1e-10 * std::abs(e1 / vol));
 }
 
-// The multi-type table walks a NeighborList that covers its cutoff (owned
-// rows and ghost images, the partner's type read from the ghost rows) and
-// gives the all-pairs minimum-image walk's energy, forces and virial to
-// rounding (the sums run in another order; measured below 1e-14). Cutoff
-// 5.6 Å, just inside L/2: every image but the nearest is out of range. A
-// list that stops short of the cutoff is never walked.
-TEST(PairBorn, LaunchMultiTypeOnCoveringListMatchesAllPairs)
+// The walk of the NeighborList (owned rows and ghost images, the partner's
+// type read from the ghost rows) against the direct sum. Cutoff 5.6 Å, just
+// inside L/2: every image but the nearest is out of range.
+TEST(PairBorn, LaunchMultiTypeMatchesDirectSum)
 {
     constexpr double kCut = 5.6;
-    const Sums all_pairs = tosi_fumi_sums(kCut, std::nullopt);
-    ASSERT_NE(all_pairs.energy, 0.0);
-    expect_same_sums(tosi_fumi_sums(kCut, kCut), all_pairs, 1e-12);
-    expect_same_sums(tosi_fumi_sums(kCut, 4.0), all_pairs, 1e-12);
+    const Sums direct = tosi_fumi_direct_sums(kCut);
+    ASSERT_NE(direct.energy, 0.0);
+    expect_same_sums(tosi_fumi_sums(kCut), direct, 1e-12);
 }
 
 // Oracle: Valeriani, Sanz and Frenkel, J. Chem. Phys. 122, 194501 (2005),

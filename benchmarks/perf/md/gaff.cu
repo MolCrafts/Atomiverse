@@ -281,7 +281,7 @@ ATV_PERF_CASE(s, {"md.gaff-pme",
         eval.set_units("metal");
         if (has(term, "nonbonded"))
         {
-            eval.set_neighbor(cpu::md::NeighborList<>{sys.cutoff, 0.08 * sys.cutoff, 1, 0, true});
+            eval.set_neighbor(cpu::NeighborList<>{sys.cutoff, 0.08 * sys.cutoff, 1, 0, true});
             auto shifted2 = cpu::PairLJCutCoulLong{sys.lj, sys.alpha, sys.cutoff};
             shifted2.set_special_bonds_amber();
             shifted2.set_energy_shift(false);

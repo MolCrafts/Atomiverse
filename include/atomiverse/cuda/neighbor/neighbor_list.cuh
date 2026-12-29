@@ -50,7 +50,7 @@ __host__ __device__ inline std::uint32_t cluster_mask_jbits(const std::uint64_t*
 /// docs/developer/project-contract.md Frame purity rule). Owned by `NeighborList` -- allocated in
 /// `build()`, populated in `launch()`, freed in `destroy()` -- and published
 /// to consumers as a non-owning `const PairList*` on `cuda::Context`,
-/// mirroring `cpu::md::NeighborList` / `cpu::Context::pair_list`.
+/// mirroring `cpu::NeighborList` / `cpu::Context::pair_list`.
 ///
 /// @brief Rebuild-time work a consumer attaches to its neighbor list.
 ///

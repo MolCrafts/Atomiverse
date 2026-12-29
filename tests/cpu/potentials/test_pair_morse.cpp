@@ -60,6 +60,8 @@ TEST(PairMorse, LaunchGivesOnlyShiftAndNoForceAtEquilibrium)
     frame.box = ATV::cpu::Box::cubic(50.0);
 
     ATV::cpu::Context ctx;
+    const auto pairs = atv_test::potentials::all_pairs_half(frame.nlocal());
+    ctx.md.pair_list = &pairs;
     ATV::cpu::BuildContext bctx{ctx, frame};
     ATV::cpu::PairMorse morse{D, alpha, r0, rcut};
     morse.build(bctx);
@@ -104,6 +106,8 @@ TEST(PairMorse, LaunchMatchesAnalyticShiftedEnergyAtDisplacement)
     frame.box = ATV::cpu::Box::cubic(50.0);
 
     ATV::cpu::Context ctx;
+    const auto pairs = atv_test::potentials::all_pairs_half(frame.nlocal());
+    ctx.md.pair_list = &pairs;
     ATV::cpu::BuildContext bctx{ctx, frame};
     ATV::cpu::PairMorse morse{D, alpha, r0, rcut};
     morse.build(bctx);
@@ -133,11 +137,12 @@ TEST(PairMorse, LaunchMatchesAnalyticShiftedEnergyAtDisplacement)
     morse.destroy({ctx, frame});
 }
 
-TEST(PairMorse, AsNeighborConsumerIsNull)
+TEST(PairMorse, AsNeighborConsumerReportsCutoff)
 {
     // The covering half list is optional on one rank.
     ATV::cpu::PairMorse morse(1.0, 2.0, 1.2, /*cutoff=*/6.0);
-    EXPECT_EQ(morse.as_neighbor_consumer(), nullptr);
+    ASSERT_NE(morse.as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(morse.as_neighbor_consumer()->neighbor_cutoff(), morse.pair_cutoff());
 }
 
 // ── Virial, requests and threading ───────────────────────────────────────

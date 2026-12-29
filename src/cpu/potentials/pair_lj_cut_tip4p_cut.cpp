@@ -103,7 +103,7 @@ void PairLJCutTip4pCut::build(const BuildContext& ctx)
     filtered_version_ = 0;
 }
 
-void PairLJCutTip4pCut::rebuild_filtered_list_(const Frame& f, const md::PairList& pairs)
+void PairLJCutTip4pCut::rebuild_filtered_list_(const Frame& f, const PairList& pairs)
 {
     const int n = pairs.inum;
     special_.set_weights({s12_, s13_, s14_});

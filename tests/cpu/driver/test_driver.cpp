@@ -1036,6 +1036,7 @@ TEST(Driver, BuildRejectsForceTermWithoutCurvatureSource)
 {
     cpu::Evaluate eval;
     eval.set_units("metal");
+    eval.set_neighbor(cpu::NeighborList<>{nacl_fixture::kCut});
     eval.set_evaluator(cpu::PairBorn{nacl_fixture::tosi_fumi(), nacl_fixture::kCut});
     eval.on(evaluate::Phase::evaluate).add(UndeclaredPush{}, 5);
     cpu::ConfigurationalTemperature observer;
@@ -1464,8 +1465,8 @@ TEST(Driver, SetEvaluatorAcceptsSecondCallOfSameType)
 TEST(Driver, SetNeighborAcceptsSecondCallOfSameType)
 {
     cpu::md::MD sim;
-    EXPECT_NO_THROW(sim.set_neighbor(cpu::md::NeighborList<>{6.0, 0.3}));
-    EXPECT_NO_THROW(sim.set_neighbor(cpu::md::NeighborList<>{6.0, 0.3}));
+    EXPECT_NO_THROW(sim.set_neighbor(cpu::NeighborList<>{6.0, 0.3}));
+    EXPECT_NO_THROW(sim.set_neighbor(cpu::NeighborList<>{6.0, 0.3}));
 }
 #endif
 

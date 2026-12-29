@@ -94,7 +94,7 @@ void MC::install_defaults()
 {
     const auto scan = this->scan_pending_infra_();
     this->throw_if_missing_neighbor_list_(scan, "MC",
-                                          "Add `mc.set_neighbor(cpu::md::NeighborList<>{cutoff, skin, 1, 0, "
+                                          "Add `mc.set_neighbor(cpu::NeighborList<>{cutoff, skin, 1, 0, "
                                           "true})`.");
     // A geometry patch is indexed by row. Scoring must preserve row order
     // until the trial has been committed or rolled back.

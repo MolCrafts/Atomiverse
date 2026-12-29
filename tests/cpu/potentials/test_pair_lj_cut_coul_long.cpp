@@ -114,7 +114,7 @@ TEST(PairLJCutCoulLong, LaunchRealSpaceCoulombMatchesAnalyticErfc)
         frame.span(kAtom_charge)[1] = -0.45;
         frame.span(kAtom_tag)[0] = 1;
         frame.span(kAtom_tag)[1] = 2;
-        cpu::md::PairList pairs;
+        cpu::PairList pairs;
         pairs.inum = 2;
         pairs.ilist = {0, 1};
         pairs.numneigh = {1, 0};
@@ -145,7 +145,7 @@ TEST(PairLJCutCoulLong, LaunchInitializesSpecialScaleCacheAtZeroListVersion)
     frame.span(kAtom_x)[1] = 2.0;
     frame.span(kAtom_tag)[0] = 1;
     frame.span(kAtom_tag)[1] = 2;
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 2;
     pairs.ilist = {0, 1};
     pairs.numneigh = {1, 0};
@@ -181,7 +181,7 @@ TEST(PairLJCutCoulLong, LaunchPreservesPublishedSpecialEntriesAcrossRebuilds)
     }
 
     // Only the first row is published. All six pairs lie inside the style cutoff.
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.cutoff = 1;
     pairs.inum = 4;
     pairs.ilist = {0, 1, 2, 3};

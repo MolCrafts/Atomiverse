@@ -99,7 +99,7 @@ inline cpu::Frame cuda_state_after(int steps)
 inline cpu::Frame cpu_state_after(cpu::Frame frame, int steps)
 {
     cpu::md::MD sim;
-    sim.on(md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    sim.on(md::Phase::force).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
     sim.build();

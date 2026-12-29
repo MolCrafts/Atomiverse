@@ -56,7 +56,7 @@ inline cpu::Frame make_rocksalt(double d, int n)
 
 // Dense owner-only half list (every j > i). Valid only when no periodic image
 // of any pair lies inside the interaction cutoff.
-inline void build_dense_halflist(const cpu::Frame& f, cpu::md::PairList& pairs)
+inline void build_dense_halflist(const cpu::Frame& f, cpu::PairList& pairs)
 {
     const int N = f.nlocal();
     pairs.inum = N;
@@ -96,7 +96,7 @@ struct PeriodicRockSalt
     cpu::Frame frame;
     cpu::CoulLong ghost_probe; ///< supplies `declare_ghosts()` for the fold
     PeriodicNeighborFixture fixture;
-    cpu::md::NeighborList<> neighbors;
+    cpu::NeighborList<> neighbors;
     cpu::Context& context;
 
     PeriodicRockSalt(double d, int n, double cutoff)

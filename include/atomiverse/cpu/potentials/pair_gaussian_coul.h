@@ -6,9 +6,7 @@
 /// [Å⁻¹]: \(\eta>0\) ⇒ Gaussian electrode site; \(\eta\le 0\) ⇒ point charge
 /// (electrolyte). Optional Gaussian self-energy (default on).
 ///
-/// A `NeighborConsumer` through `Pair`: the driver requires a `NeighborList`
-/// rather than letting the style drop, unannounced, onto the O(N²) sweep it
-/// keeps for the no-list case.
+/// A `NeighborConsumer` through `Pair`: the driver requires a `NeighborList`.
 #pragma once
 
 #include <array>
@@ -60,9 +58,6 @@ class PairGaussianCoul : public Pair
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
 
     [[nodiscard]] std::string name() const override { return "gaussian/coul"; }
-
-    // NeighborConsumer via Pair — production depth uses ctx.md.pair_list when
-    // published; falls back to O(N²) if no list (small textbook cells).
 
     /// @brief Whether Gaussian self-energy is included.
     [[nodiscard]] bool include_self() const { return include_self_; }

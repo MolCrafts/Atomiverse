@@ -144,7 +144,7 @@ Components).
 // frame: 108-atom LJ FCC at a=5.1 Å, cubic L0=15.3 Å
 cpu::md::MD sim;
 sim.set_evaluator(cpu::PairLJCut{/*eps=*/0.0104, /*sigma=*/3.4, /*rc=*/8.5});
-sim.set_neighbor(cpu::md::NeighborList<>{8.5, 0.5});
+sim.set_neighbor(cpu::NeighborList<>{8.5, 0.5});
 cpu::md::NoseHooverNH npt{
     /*T [K]=*/100.0,
     /*tau_T [fs]=*/50.0,

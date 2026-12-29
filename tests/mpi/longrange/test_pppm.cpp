@@ -109,7 +109,7 @@ cpu::Frame make_nacl()
 void build_static_pppm(cpu::md::MD& sim)
 {
     sim.set_integrator(cpu::md::VelocityVerlet{0.0});
-    sim.set_neighbor(cpu::md::NeighborList<>{kCutoff, /*skin=*/0.3});
+    sim.set_neighbor(cpu::NeighborList<>{kCutoff, /*skin=*/0.3});
     sim.on(md::Phase::force).add(cpu::CoulLong{kAlpha, kCutoff});
     sim.set_evaluator(cpu::KSpacePPPM{kAlpha, kSpacing, kOrder});
 }
@@ -210,7 +210,7 @@ ArmRun run_arm(std::optional<int> fft_ranks, int order = kOrder)
     cpu::md::MD sim;
     sim.set_units("metal");
     sim.set_integrator(cpu::md::VelocityVerlet{0.0});
-    sim.set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin});
+    sim.set_neighbor(cpu::NeighborList<>{kCutoff, kSkin});
     sim.on(md::Phase::force).add(cpu::CoulLong{kAlpha, kCutoff});
     sim.set_evaluator_ref(kspace);
     sim.build();
@@ -497,9 +497,9 @@ ArmRun run_drift(int axis, int order)
     cpu::md::MD sim;
     sim.set_units("metal");
     sim.set_integrator(cpu::md::VelocityVerlet{kDriftDt});
-    sim.set_neighbor(cpu::md::NeighborList<>{kDriftCutoff, kDriftSkin,
-                                             /*every=*/1, /*delay=*/0,
-                                             /*check=*/true});
+    sim.set_neighbor(cpu::NeighborList<>{kDriftCutoff, kDriftSkin,
+                                         /*every=*/1, /*delay=*/0,
+                                         /*check=*/true});
     sim.on(md::Phase::force).add(cpu::CoulLong{kAlpha, kDriftCutoff});
     sim.set_evaluator_ref(kspace);
     sim.build();
@@ -520,7 +520,7 @@ int cut_axis()
     cpu::md::MD sim;
     sim.set_units("metal");
     sim.set_integrator(cpu::md::VelocityVerlet{0.0});
-    sim.set_neighbor(cpu::md::NeighborList<>{kDriftCutoff, kDriftSkin});
+    sim.set_neighbor(cpu::NeighborList<>{kDriftCutoff, kDriftSkin});
     sim.on(md::Phase::force).add(cpu::CoulLong{kAlpha, kDriftCutoff});
     sim.set_evaluator(cpu::KSpacePPPM{kAlpha, kDriftSpacing, kOrder});
     sim.build();
@@ -611,9 +611,9 @@ TEST(KSpacePPPM, ComputeThrowsEverywhereForOutOfRangeAtomOnTwoOrFourRanks)
     cpu::md::MD sim;
     sim.set_units("metal");
     sim.set_integrator(cpu::md::VelocityVerlet{kDriftDt});
-    sim.set_neighbor(cpu::md::NeighborList<>{kDriftCutoff, /*skin=*/0.2,
-                                             /*every=*/1000, /*delay=*/0,
-                                             /*check=*/false});
+    sim.set_neighbor(cpu::NeighborList<>{kDriftCutoff, /*skin=*/0.2,
+                                         /*every=*/1000, /*delay=*/0,
+                                         /*check=*/false});
     sim.on(md::Phase::force).add(cpu::CoulLong{kAlpha, kDriftCutoff});
     sim.set_evaluator_ref(kspace);
     sim.build();

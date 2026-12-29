@@ -106,7 +106,7 @@ try
     cpu::md::MD sim;
     sim.set_units("metal");
     sim.set_evaluator(cpu::PairLJCut{eps, sigma, cutoff});
-    sim.set_neighbor(cpu::md::NeighborList<>{cutoff, skin});
+    sim.set_neighbor(cpu::NeighborList<>{cutoff, skin});
     sim.set_integrator(cpu::md::VelocityVerlet{dt});
     sim.set_thermo(200); // print a thermo line every 200 steps
     sim.build();

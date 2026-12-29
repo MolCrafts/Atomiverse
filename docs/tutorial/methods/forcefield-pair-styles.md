@@ -39,11 +39,8 @@ Record of the comparison with the reference program: [`regressions/forcefield/pa
 - **Energy shift.** `PairBorn` and `PairBuck` always shift so \(U(r_c)=0\)
   (LAMMPS `pair_modify shift yes`); forces use the unshifted derivative (the
   shift is constant). `PairCoulCut` is unshifted.
-- **Neighbor list.** `as_neighbor_consumer()` returns null on `PairBorn` and
-  `PairBuck`, so no run is required to install a `NeighborList`. Single-type
-  `PairBorn` walks `ctx.md.pair_list` when a `NeighborList` published one and
-  falls back to an O(N²) all-pairs walk otherwise; the multi-type `PairBorn`
-  table and `PairBuck` walk all pairs, O(N²).
+- **Neighbor list.** Every pair style walks the list of the registered
+  `NeighborList`. Without one, `build()` raises an error.
 - **Performance: `perf_exempt`** for every section — each pin is a 1–4-atom
   single point whose wall is dominated by process startup (LAMMPS `run 0`
   ~ms, ATV `Evaluate` ~µs–ms), not the pair kernel (`ratio_atv_over_oracle`
@@ -316,7 +313,7 @@ cpu::PairBorn born(
 cpu::Evaluate eval;
 eval.set_evaluator(std::move(born));
 eval.set_evaluator(cpu::PairCoulCut{rc});
-eval.set_neighbor(cpu::md::NeighborList<>{rc, /*skin=*/0.3});
+eval.set_neighbor(cpu::NeighborList<>{rc, /*skin=*/0.3});
 eval.build();
 eval.run(f);
 ```

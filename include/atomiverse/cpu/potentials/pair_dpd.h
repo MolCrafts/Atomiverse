@@ -138,8 +138,6 @@ class PairDpd : public Pair, public cpu::TimestepConsumer
     /// @param step Signed stream offset [steps].
     void set_step(BigInt step) { stream_origin_ = step; }
 
-    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const final { return nullptr; }
-
     /// @brief Forget the walk's cached row partition.
     void build(const BuildContext& /*ctx*/) override { loop_.reset(); }
 

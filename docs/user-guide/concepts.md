@@ -68,7 +68,7 @@ You do not subclass `Driver<>` for ordinary work. You construct a **preset**
 cpu::md::MD sim;
 sim.set_integrator(cpu::md::VelocityVerlet{0.5});
 sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.8});
-sim.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});
+sim.set_neighbor(cpu::NeighborList<>{6.8, 0.3});
 sim.build();
 sim.run(frame, 1000);
 ```

@@ -77,7 +77,7 @@ void expect_launch_matches_brute_force(int n_cell)
     cpu::md::wrap_owned(frame, n);
     domain.bind_frame(frame, context);
     cpu::EAM eam{cpu::EAMPotential{molrs::Element::Cu, "sutton-chen"}, kCutoff};
-    cpu::md::NeighborList<> neighbors{kCutoff, 0.3, 1, 0, true};
+    cpu::NeighborList<> neighbors{kCutoff, 0.3, 1, 0, true};
     EXPECT_EQ(eam.neighbor_list_mode(), cpu::NeighborListMode::Half);
     EXPECT_DOUBLE_EQ(eam.halo_cutoff(), kCutoff);
     EXPECT_FALSE(eam.requires_ghost_neighbor_rows());

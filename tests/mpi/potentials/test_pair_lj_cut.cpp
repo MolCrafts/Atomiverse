@@ -144,7 +144,7 @@ TEST(PairLJCut, ComputeMatchesBruteForceEnergyOnOneOrEightRanks)
 
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::VelocityVerlet{0.0}); // dt = 0 → positions frozen
-    sim.set_neighbor(cpu::md::NeighborList<>{cutoff});
+    sim.set_neighbor(cpu::NeighborList<>{cutoff});
     sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{eps, sigma, cutoff});
     sim.build();
 

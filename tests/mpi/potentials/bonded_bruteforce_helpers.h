@@ -304,7 +304,7 @@ void expect_bonded_term_matches_brute_force(Potential potential, const Key& key,
 
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::VelocityVerlet{0.0}); // dt = 0 → positions frozen
-    sim.set_neighbor(cpu::md::NeighborList<>{cutoff});
+    sim.set_neighbor(cpu::NeighborList<>{cutoff});
     sim.on(ATV::md::Phase::force).add(std::move(potential));
     sim.build();
 

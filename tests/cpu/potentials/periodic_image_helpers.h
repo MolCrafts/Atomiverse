@@ -52,9 +52,9 @@ inline ATV::cpu::Frame skin_image_frame()
 }
 
 /// @brief Row 0 lists every other row once; the rows are already resolved.
-inline ATV::cpu::md::PairList skin_image_pairs()
+inline ATV::cpu::PairList skin_image_pairs()
 {
-    ATV::cpu::md::PairList pairs;
+    ATV::cpu::PairList pairs;
     pairs.inum = 1;
     pairs.n_rows = kSkinCount;
     pairs.ilist = {0};
@@ -173,10 +173,10 @@ void expect_cell_list_half_matches_explicit_images(const ATV::cpu::Frame& source
         auto frame = source;
         ATV::test::PeriodicNeighborFixture fixture(frame, cutoff + 0.2);
         auto& context = fixture.context;
-        cpu::md::CellList cells(cutoff, 0.2);
+        cpu::CellList cells(cutoff, 0.2);
         cells.init_extended(frame, cutoff + 0.2, context.md.dd, frame.capacity());
         cells.build(frame);
-        cpu::md::PairList half;
+        cpu::PairList half;
         if (derive)
         {
             const auto full = cells.build_full(frame);

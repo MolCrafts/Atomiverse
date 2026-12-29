@@ -199,7 +199,7 @@ class Minimize : public Driver<ATV::minimizer::Phase>
             this->on(ATV::minimizer::Phase::force).add(md::mpi::Reduce{}, +20);
 
         this->throw_if_missing_neighbor_list_(s, "Minimize",
-                                              "Add `opt.set_neighbor(cpu::md::NeighborList<>{cutoff, skin})`.");
+                                              "Add `opt.set_neighbor(cpu::NeighborList<>{cutoff, skin})`.");
         // CG / L-BFGS keep row-indexed histories (x_prev, g_prev, s/y pairs),
         // so a sort at a rebuild or a line-search replay would silently
         // scramble the search direction. Drop sorting for this provider's life,

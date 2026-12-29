@@ -121,7 +121,7 @@ cpu::Frame tip4p_dimer()
 void run_eval(cpu::Frame& f, cpu::PairLJCutTip4pCut pair)
 {
     cpu::Evaluate eval;
-    eval.set_neighbor(cpu::md::NeighborList<>{pair.neighbor_cutoff(), 0.3, 1, 0, true});
+    eval.set_neighbor(cpu::NeighborList<>{pair.neighbor_cutoff(), 0.3, 1, 0, true});
     eval.set_evaluator(std::move(pair));
     eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
@@ -162,7 +162,7 @@ TEST(PairLJCutTip4pCut, ComputeNewsitePlacesMSiteAtQdist)
 TEST(PairLJCutTip4pCut, LaunchMatchesLammpsPinAtZeroListVersion)
 {
     auto frame = tip4p_dimer();
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = frame.nlocal();
     for (int i = 0; i < frame.nlocal(); ++i)
     {
@@ -192,9 +192,9 @@ namespace
 {
 
 /// Every-pair half list over `n` rows, stamped with `version`.
-cpu::md::PairList all_pairs(int n, unsigned long long version)
+cpu::PairList all_pairs(int n, unsigned long long version)
 {
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = n;
     for (int i = 0; i < n; ++i)
     {

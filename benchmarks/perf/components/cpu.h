@@ -26,7 +26,7 @@ struct Cpu
     using MD = ATV::cpu::md::MD;
     using Minimize = ATV::cpu::minimizer::Minimize;
     using ForceConverged = ATV::cpu::ForceConverged;
-    using NeighborList = ATV::cpu::md::NeighborList<>;
+    using NeighborList = ATV::cpu::NeighborList<>;
     using VelocityVerlet = ATV::cpu::md::VelocityVerlet;
     using PairLJCut = ATV::cpu::PairLJCut;
 };

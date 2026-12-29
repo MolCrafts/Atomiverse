@@ -154,7 +154,7 @@ eval.set_evaluator(cpu::CoulLong{alpha, cutoff});
     recip.set_slab_factor(slab_factor);   // LAMMPS kspace_modify slab 3.0
     eval.set_evaluator(std::move(recip));
 }
-eval.set_neighbor(cpu::md::NeighborList<>{cutoff, /*skin=*/0.5});
+eval.set_neighbor(cpu::NeighborList<>{cutoff, /*skin=*/0.5});
 eval.build();
 eval.run(frame);
 // frame.meta.get(kEnergy) [eV]; forces on kAtom_fx/fy/fz [eV/Å]

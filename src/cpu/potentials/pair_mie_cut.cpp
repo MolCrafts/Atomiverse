@@ -53,10 +53,8 @@ void PairMieCut::compute(const LaunchContext& ctx)
         }
     }
     const double rc2 = pair_cutoff() * pair_cutoff();
-    const auto* list = md::PairLoop::covering_list(ctx, rc2);
-    if (!list)
-        throw std::runtime_error("mie/cut requires a NeighborList covering every pair cutoff");
-    const auto view = special_.rows(f, *list);
+    const auto& list = md::PairLoop::covering_list(ctx, rc2, "mie/cut");
+    const auto view = special_.rows(f, list);
     using Entry = potentials::internal::MieCutTable::Entry;
     auto walk = [&]<bool LJ> {
         struct Kernel

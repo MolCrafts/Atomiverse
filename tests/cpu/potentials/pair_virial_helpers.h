@@ -105,9 +105,9 @@ inline ATV::cpu::Frame charged_cluster(double lambda)
 }
 
 /// @brief Dense half list: every ordered pair i < j, exactly once.
-inline ATV::cpu::md::PairList all_pairs_half(int n)
+inline ATV::cpu::PairList all_pairs_half(int n)
 {
-    ATV::cpu::md::PairList p;
+    ATV::cpu::PairList p;
     p.cutoff = std::numeric_limits<double>::infinity(); // complete graph
     p.inum = n;
     p.n_rows = n;
@@ -204,7 +204,7 @@ template <class Style>
 void run_style(Style& style, ATV::cpu::Frame& f, double& energy, Voigt& stress)
 {
     using namespace ATV;
-    cpu::md::PairList pairs = all_pairs_half(f.nlocal());
+    cpu::PairList pairs = all_pairs_half(f.nlocal());
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     style.build({ctx, f});

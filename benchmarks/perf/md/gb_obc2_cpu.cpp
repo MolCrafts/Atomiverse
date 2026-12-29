@@ -30,7 +30,7 @@ ATV_PERF_CASE(
     }
     cpu::Evaluate eval;
     eval.set_units("real");
-    eval.set_neighbor(cpu::md::NeighborList<>{10, 0.5});
+    eval.set_neighbor(cpu::NeighborList<>{10, 0.5});
     eval.set_evaluator(cpu::GbObc2{{1.5, 1.7}, {0.8, 0.9}, cpu::GbObc2::Mode::CutoffPeriodic, 10});
     eval.build();
     Timer timer(s, eval, f, 1);

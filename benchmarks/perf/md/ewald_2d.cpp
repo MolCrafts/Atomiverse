@@ -55,7 +55,7 @@ ATV_PERF_CASE(
     s, {"md.ewald-2d-cpu", Backend::cpu, Scope::warm_e2e, "Open-z point-charge slab through Evaluate", {"planes"}})
 {
     cpu::Evaluate eval;
-    planes<cpu::Ewald2D, cpu::md::NeighborList<>>(s, eval);
+    planes<cpu::Ewald2D, cpu::NeighborList<>>(s, eval);
 }
 #ifdef ATV_HAS_CUDA
 ATV_PERF_CASE(

@@ -76,7 +76,7 @@ double project_cluster(int n, bool star)
     return f.meta.get(kStress)[0];
 }
 constexpr auto cpu_cluster =
-    project_cluster<cpu::md::MD, cpu::md::NeighborList<>, cpu::PairLJCut, cpu::md::VelocityVerlet, cpu::md::FixLincs>;
+    project_cluster<cpu::md::MD, cpu::NeighborList<>, cpu::PairLJCut, cpu::md::VelocityVerlet, cpu::md::FixLincs>;
 constexpr auto gpu_cluster = project_cluster<ATV::cuda::md::MD, ATV::cuda::NeighborList, ATV::cuda::PairLJCut,
                                              ATV::cuda::md::VelocityVerlet, ATV::cuda::md::FixLincs>;
 } // namespace

@@ -56,7 +56,7 @@ use; each has a CUDA counterpart under `cuda/` with the same name):
 
 - [`cpu::md::MD`](dynamics.md)
 - [`cpu::md::VelocityVerlet`](dynamics.md)
-- [`cpu::md::NeighborList`](dynamics.md)
+- [`cpu::NeighborList`](dynamics.md)
 - [`cpu::PairLJCut`](dynamics.md)
 - [`cpu::minimizer::Minimize`](dynamics.md) + `LBFGS` / `CG`
 

@@ -79,7 +79,7 @@ ATV_PERF_CASE(s, {"md.lj-cluster",
     cpu::Frame twin_frame = frame;
     {
         cpu::Evaluate eval;
-        eval.set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin, 1, 0, true});
+        eval.set_neighbor(cpu::NeighborList<>{kCutoff, kSkin, 1, 0, true});
         eval.set_evaluator(cpu::PairLJCut{1.0, 1.0, kCutoff});
         eval.build();
         eval.run(twin_frame);

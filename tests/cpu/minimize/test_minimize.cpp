@@ -302,7 +302,7 @@ TEST(Minimize, UnfixAllowsOptimizerReplacement)
 {
     cpu::minimizer::Minimize opt;
     opt.set_evaluator(cpu::PairLJCut{mo::kEps, mo::kSigma, mo::kCutoff});
-    opt.set_neighbor(cpu::md::NeighborList<>{mo::kCutoff, mo::kSkin});
+    opt.set_neighbor(cpu::NeighborList<>{mo::kCutoff, mo::kSkin});
     opt.set_optimizer(cpu::minimizer::LBFGS{});
     opt.build();
     // Removing the only optimizer reports an incomplete plan, but removes it.
@@ -317,7 +317,7 @@ TEST(Minimize, BuildAcceptsPairPotentialWithNeighborList)
 {
     cpu::minimizer::Minimize opt;
     opt.set_evaluator(cpu::PairLJCut{mo::kEps, mo::kSigma, mo::kCutoff});
-    opt.set_neighbor(cpu::md::NeighborList<>{mo::kCutoff, mo::kSkin});
+    opt.set_neighbor(cpu::NeighborList<>{mo::kCutoff, mo::kSkin});
     opt.set_optimizer(cpu::minimizer::LBFGS{});
     EXPECT_NO_THROW(opt.build());
 }
@@ -690,7 +690,7 @@ TEST(Minimize, RunRejectsNeighborWrapOfFixedAnchor)
     f.span(kAtom_x)[0] = 41;
     cpu::minimizer::Minimize opt;
     opt.set_evaluator(cpu::PairLJCut{mo::kEps, mo::kSigma, mo::kCutoff});
-    opt.set_neighbor(cpu::md::NeighborList<>{mo::kCutoff, mo::kSkin});
+    opt.set_neighbor(cpu::NeighborList<>{mo::kCutoff, mo::kSkin});
     opt.set_optimizer(cpu::minimizer::LBFGS{});
     opt.build();
     EXPECT_THROW(opt.run(f, 0), std::invalid_argument);
@@ -716,7 +716,7 @@ TEST(Minimize, RunProjectsBothSidesOfPeriodicPairAfterReverseCommunication)
     cpu::minimizer::Minimize opt;
     opt.set_units("lj");
     opt.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
-    opt.set_neighbor(cpu::md::NeighborList<>{2.5, 0.3});
+    opt.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
     opt.set_optimizer(cpu::minimizer::ProjectedGradient({{1, 1}}, 0.1));
     opt.add_criterion(cpu::minimizer::DistanceConverged(1e-10));
     opt.build();

@@ -584,7 +584,7 @@ inline double cut_of(System s)
 
 inline void mount_cpu_forces(cpu::md::MD& sim, System s)
 {
-    sim.set_neighbor(cpu::md::NeighborList<>{cut_of(s), kLjSkin, 1, 0, true});
+    sim.set_neighbor(cpu::NeighborList<>{cut_of(s), kLjSkin, 1, 0, true});
     switch (s)
     {
     case System::lj:

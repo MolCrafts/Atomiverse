@@ -2073,7 +2073,7 @@ void bind_md(nb::module_& m)
     md.def(
           "set_neighbor",
           [](MdHandle& self, const cpu::task::NeighborListParams& p) {
-              self.set_categorical("set_neighbor", p, cpu::md::NeighborList<>{p.cutoff, p.skin});
+              self.set_categorical("set_neighbor", p, cpu::NeighborList<>{p.cutoff, p.skin});
           },
           nb::arg("comp"), "Set the neighbor list.")
         .def("set_thermo", &MdHandle::set_thermo, nb::arg("every"), nb::arg("keywords") = std::vector<std::string>{},
@@ -2194,7 +2194,7 @@ void bind_md(nb::module_& m)
         .def(
             "add_neighbor_list",
             [](MdPhaseBuilder& self, const cpu::task::NeighborListParams& p, int order) -> MdPhaseBuilder& {
-                self.handle->add_on_phase(p, cpu::md::NeighborList<>{p.cutoff, p.skin}, MDBinding{self.phase, order});
+                self.handle->add_on_phase(p, cpu::NeighborList<>{p.cutoff, p.skin}, MDBinding{self.phase, order});
                 return self;
             },
             nb::arg("comp"), nb::arg("order") = 0, nb::rv_policy::reference)
