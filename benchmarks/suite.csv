@@ -1,6 +1,6 @@
 case,roadmap,program,options
 component.angle.charmm,force-fields/charmm-angle-with-urey-bradley-coupling,LAMMPS,
-component.angle.cosine-shift,force-fields/displaced-cosine-angle-cosine-shift-and-cosine-delta,LAMMPS,--size 36 --steps 250 --threads 1
+component.angle.cosine-shift,force-fields/displaced-cosine-angle-cosine-shift-and-cosine-delta,LAMMPS,--size 36 --steps 600 --threads 1
 component.angle.cosine-squared,force-fields/squared-cosine-angle-cosine-squared,LAMMPS,
 component.angle.fourier,force-fields/fourier-angle,LAMMPS,
 component.angle.harmonic,force-fields/harmonic-bond-angle,LAMMPS,
