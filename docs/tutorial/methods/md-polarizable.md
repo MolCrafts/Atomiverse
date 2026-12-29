@@ -143,16 +143,18 @@ only — there is no long-range path for the induced-dipole field (pairing with
 - J. Applequist, J. R. Carl, K.-K. Fung, *J. Am. Chem. Soc.* **94**, 2952 (1972) (isotropic damped point-dipole SCC)
 - Capability map: [metalwalls-capability-map.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/metalwalls-capability-map.md)
 
-## Dipole aspherical ion model (DAIM)
+## Aspherical ion models (AIM and DAIM)
 
 Use `atv.potentials.pair.AsphericalIon` to relax the short-range shape of
 one deformable species in a cage of rigid ligands. Each oxygen has a signed
 radius change $s$ and a vector $\boldsymbol\nu$ pointing toward extension.
-These four lengths describe the shape through rank one. The model omits
-quadrupolar deformation. Charges and electric dipoles require separate terms.
+Omit `eta` for the dipolar model (DAIM). Supply a positive finite `eta`
+in inverse bohr for AIM, which also relaxes a symmetric traceless tensor
+$\kappa$ of lengths. Charges and electric dipoles require separate terms.
 
 For a ligand at displacement $r\mathbf u$ from oxygen, set
-$\rho=r-s-\mathbf u\cdot\boldsymbol\nu$. In atomic units the unlike pair
+$\rho=r-s-\mathbf u\cdot\boldsymbol\nu-(3\mathbf u\mathbf u^T-I):\kappa$.
+For DAIM set $\kappa=0$. In atomic units the unlike pair
 contributes $P(\rho)+V(r)$, where
 
 $$
@@ -164,12 +166,26 @@ f_l(x)&=1-e^{-x}\sum_{j=0}^l x^j/j!.
 $$
 
 Oxygen pairs use only their own $V$. Rigid pairs contribute zero. Each
-oxygen also contributes $2D\cosh(\beta s)+\exp(\zeta^2|\boldsymbol\nu|^2)-1$,
-including $2D$ for an isolated oxygen. Use the nearest periodic image on a
+oxygen contributes the absolute self energy
+
+$$
+2D\cosh(\beta s)+\exp(\zeta^2|\boldsymbol\nu|^2)-1
++\exp(\eta^2\kappa:\kappa)-1.
+$$
+
+The last two terms cancel for DAIM. The double contraction counts both
+entries of each off-diagonal pair. An isolated oxygen contributes $2D$.
+See [Jahn and Madden, Eqs. 5–6](https://doi.org/10.1016/j.pepi.2007.04.002).
+Use the nearest periodic image on a
 single process and a strict cutoff with no shift or tail correction.
 
 Each gap depends on one oxygen, so the minimization splits into independent
-four-variable Newton solves. With $w=(1,\mathbf u)$ and $S=-P'(\rho)$,
+Newton solves with four variables for DAIM and nine for AIM. Write
+$\kappa=\sum_m x_m E_m$ in a Frobenius-orthonormal basis consisting of
+$\mathrm{diag}(1,-1,0)/\sqrt{2}$, $\mathrm{diag}(-1,-1,2)/\sqrt{6}$ and
+three symmetric off-diagonal pairs with entries $1/\sqrt{2}$. Then
+$\kappa:\kappa=\sum_m x_m^2$. Append the five components
+$3\mathbf u^T E_m \mathbf u$ to $w=(1,\mathbf u)$ for AIM. With $S=-P'(\rho)$,
 each ligand adds $S w$ to the gradient and $P'' w w^T$ to the Hessian.
 Adding the positive self curvature gives a positive definite block.
 Each iteration costs linear time in the local neighbor count. Backtracking
@@ -182,11 +198,11 @@ rotation of $\mathbf u$,
 
 $$
 \mathbf F=(S-V'(r))\mathbf u-
-\frac{S}{r}(I-\mathbf u\mathbf u^T)\boldsymbol\nu.
+\frac{S}{r}(I-\mathbf u\mathbf u^T)(\boldsymbol\nu+6\kappa\mathbf u).
 $$
 
 The opposite force acts on oxygen. The pair adds $r\mathbf u\otimes\mathbf F$
-to the configurational virial, stored as xx, yy, zz, xy, xz, yz in
+to the configurational virial, stored without volume division as xx, yy, zz, xy, xz, yz in
 `frame.meta["stress"]`.
 
 ### A distorted Si cage
@@ -204,8 +220,9 @@ term, but `h`, `m6` and `m8` must still be positive. Use a positive finite
 
 Read the constructor settings through properties of the same names.
 `term.ligands` returns a copy. With metal units the Frame reports eV and
-eV/Å. The two shape properties return copies in bohr in Frame order, with
-zeros on the rigid sites.
+eV/Å. The shape properties return copies in bohr in Frame order, with
+zeros on the rigid sites. `shape_tensors` has shape `(N, 6)` in the same
+order as the virial and returns zeros for DAIM.
 
 ```python
 import atomiverse as atv
@@ -240,6 +257,24 @@ print(frame.meta["energy"], term.radius_changes[0], term.shape_vectors[0])
 The radius contracts by about 0.47645 bohr. The vector points away
 from the closest Si, with components approximately
 $(-0.023902,-0.023902,-0.011951)$ bohr.
+
+### Adding quadrupolar deformation
+
+Continue with the same Frame and use illustrative atomic-unit parameters.
+Here both radial terms are disabled so that the deformation controls the
+entire pair interaction. These coefficients demonstrate the API and do
+not represent a fit to silica.
+
+```python
+radial = pair.IonRadial(0, 1, 0, 0, 1, 1)
+ligand = pair.IonLigand(1, 1, 1, 2, radial)
+aim = pair.AsphericalIon(4 * bohr, 0, pair.DipolarShape(1, 1, 1), radial, {1: ligand}, eta=2)
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(aim.cutoff, 0.3))
+driver.set_evaluator(aim)
+driver.run(frame)
+print(frame.meta["energy"], aim.shape_tensors[0])
+```
 
 ## pim-induced-dipole-bulk — Bulk PIM induced dipoles, two-site ion pair {#pim-induced-dipole-bulk}
 
