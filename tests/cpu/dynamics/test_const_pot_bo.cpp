@@ -22,6 +22,8 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
+#include "atomiverse/cpu/dynamics/md.h"
+#include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "cpu/dynamics/electrode_registration_helpers.h"
 
@@ -1383,4 +1385,34 @@ TEST(ConstPotBO, LaunchKeepsStaticSlabVolumesWithTagsAcrossRebuilds)
     bo.launch({ctx, f, 0, 3});
     EXPECT_DOUBLE_EQ(bo.last_matrix()[0], bare[0]);
     EXPECT_DOUBLE_EQ(bo.last_matrix()[3], bare[3]);
+}
+
+TEST(ConstPotBO, ForceRevisionRefreshesScreenedSlabBeforeFirstKick)
+{
+    for (bool per_site : {false, true})
+    {
+        auto f = two_site_vacuum(4);
+        auto fresh = two_site_vacuum(4);
+        f.box = fresh.box = cpu::Box::orthorhombic(6, 7, 20);
+        cpu::md::ConstPotBO bo(1, .4, 9, 1e-16);
+        bo.add_electrode(1, 0);
+        bo.add_electrode(2, 1);
+        cpu::md::MD sim;
+        sim.set_units("metal");
+        sim.set_integrator(cpu::md::VelocityVerlet{0.001});
+        sim.set_observer_ref(bo);
+        sim.run(f, 0);
+        const auto bare = bo.total_charge(1);
+
+        if (per_site)
+            bo.set_thomas_fermi(1, std::vector<double>{12, 24});
+        else
+            bo.set_thomas_fermi(1, 1.0 / 16);
+        sim.run(f, 0);
+        // Q = ΔΨ / (A11 + A22 - 2 A12) decreases when the diagonals increase.
+        EXPECT_LT(bo.total_charge(1), bare);
+        sim.run(fresh, 0);
+        EXPECT_EQ(f.span(kAtom_charge)[1], fresh.span(kAtom_charge)[1]);
+        EXPECT_EQ(f.span(kAtom_fz)[1], fresh.span(kAtom_fz)[1]);
+    }
 }
