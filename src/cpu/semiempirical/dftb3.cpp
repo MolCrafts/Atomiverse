@@ -628,6 +628,15 @@ void analytic_forces(int n_at, int n_ao, const std::vector<const DftbElementRow*
 
 } // namespace
 
+void DFTB3::set_hydrogen_damping(std::optional<double> exponent)
+{
+    if (exponent && sk_set_ != DftbSkSet::ThreeOb)
+        throw std::invalid_argument("DFTB3: hydrogen damping requires ThreeOb");
+    if (exponent && (!std::isfinite(*exponent) || *exponent <= 0))
+        throw std::invalid_argument("DFTB3: hydrogen damping exponent must be finite and positive");
+    hydrogen_damping_ = exponent;
+}
+
 void DFTB3::set_hubbard_derivatives(const std::array<double, 96>& derivatives_ha)
 {
     if (!std::ranges::all_of(derivatives_ha, [](double value) { return std::isfinite(value); }))

@@ -7,9 +7,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <numbers>
 #include <numeric>
 #include <random>
 #include <stdexcept>
@@ -21,6 +24,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/montecarlo/mc.h"
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
@@ -583,4 +587,220 @@ TEST(GeneralizedReptationMove, LaunchTransfersBendingCenterAndRestoresTouchedRow
     EXPECT_GT(transfers, 10);
     EXPECT_TRUE(dimer);
     EXPECT_TRUE(positive && negative);
+}
+
+namespace
+{
+using atv_test::montecarlo::limit_for_angle;
+using atv_test::montecarlo::MoverHarness;
+
+void label_interphase(cpu::Frame& frame)
+{
+    frame.block("atoms").insert(cpu::kAtomGroupMask.key,
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
+    auto mask = frame.span(cpu::kAtomGroupMask);
+    for (int i = 0; i < frame.nlocal(); ++i)
+        mask[i] = i < 2 ? 1 : (i < frame.nlocal() - 2 ? 0 : 2);
+}
+} // namespace
+
+// Cartesian distance elimination, SymPy 1.14.0, b8e7e3a61c7e:regressions/mc/metropolis/
+// complete_closure/pins.jsonl, local. Six screw axes give D=(1+s-s^2)/(1+s^2).
+TEST(InterphaseRotationMove, LaunchRecoversBothDirectedClosuresByTag)
+{
+    for (double s : {.125, -.125})
+    {
+        const std::vector<Vec3> points{{4, 4, 4}, {5, 4, 4}, {5, 5, 4 + s}, {6, 5, 4},
+                                       {6, 6, 4}, {6, 6, 5}, {7, 6, 5},     {7, 7, 5}};
+        MoverHarness h(8);
+        initialize_polymer(h.frame, points);
+        label_interphase(h.frame);
+        const int forward = s > 0 ? 10 : 8;
+        const int reverse = s > 0 ? 8 : 10;
+        cpu::mc::InterphaseRotationMove move(limit_for_angle(h.rng, -2 * std::atan(s), forward, s > 0 ? 7 : 5));
+        move.build({h.ctx, h.frame});
+        const std::array<TagInt, 8> shuffled{18, 16, 14, 12, 17, 15, 13, 11};
+        ASSERT_TRUE(h.frame.restore_import_order(shuffled.data(), 8));
+        move.launch(h.launch());
+        ASSERT_EQ(h.txn.size(), 4u);
+        EXPECT_EQ(move.forward_count(), forward);
+        EXPECT_EQ(move.reverse_count(), reverse);
+        const auto log_ratio = move.log_proposal_ratio();
+        ASSERT_TRUE(log_ratio);
+        const double correction = std::exp(*log_ratio);
+        EXPECT_NEAR(correction, s > 0 ? 71. / 44 : 44. / 71, 1e-9);
+        EXPECT_NEAR(correction * reverse / forward, s > 0 ? 71. / 55 : 55. / 71, 1e-9);
+        const std::array<TagInt, 8> ordered{11, 12, 13, 14, 15, 16, 17, 18};
+        ASSERT_TRUE(h.frame.restore_import_order(ordered.data(), 8));
+        atv_test::montecarlo::check_closed_backbone(h.frame, points, s, false);
+    }
+}
+
+TEST(InterphaseRotationMove, MaxAngleReturnsConfiguredRadians)
+{
+    const cpu::mc::InterphaseRotationMove move(.35);
+    EXPECT_EQ(move.max_angle(), .35);
+}
+
+TEST(InterphaseRotationMove, ConstructorRejectsInvalidAngularRange)
+{
+    for (double angle :
+         {0., -1., 3.15, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(cpu::mc::InterphaseRotationMove{angle}, std::invalid_argument);
+}
+
+TEST(InterphaseRotationMove, BuildCountsLongSegmentsOnce)
+{
+    MoverHarness h(15);
+    initialize_polymer(h.frame, std::vector<Vec3>(15));
+    label_interphase(h.frame);
+    auto mask = h.frame.span(cpu::kAtomGroupMask);
+    mask[7] = mask[8] = 1;
+    cpu::mc::InterphaseRotationMove move(.35);
+    move.build({h.ctx, h.frame});
+    EXPECT_EQ(move.loop_count(), 1);
+    EXPECT_EQ(move.tie_count(), 1);
+}
+
+TEST(InterphaseRotationMove, BuildRejectsMissingAmbiguousAndUnanchoredLabels)
+{
+    MoverHarness h(8);
+    initialize_polymer(h.frame, std::vector<Vec3>(8));
+    cpu::mc::InterphaseRotationMove move(.35);
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    label_interphase(h.frame);
+    auto mask = h.frame.span(cpu::kAtomGroupMask);
+    for (int label : {0, 2, 3, -1})
+    {
+        mask[0] = label;
+        EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    }
+    mask[0] = mask[2] = 1;
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    std::fill_n(mask.data(), 8, 1);
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+}
+
+TEST(InterphaseRotationMove, BuildRejectsRingsBranchesAndDuplicateBonds)
+{
+    for (int target : {18, 15, 12})
+    {
+        MoverHarness h(8);
+        initialize_polymer(h.frame, std::vector<Vec3>(8));
+        label_interphase(h.frame);
+        h.frame.add_bond(11, target, 0);
+        cpu::mc::InterphaseRotationMove move(.35);
+        EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    }
+}
+
+TEST(InterphaseRotationMove, BuildRejectsInvalidBondCountsAndDuplicateTags)
+{
+    MoverHarness h(8);
+    initialize_polymer(h.frame, std::vector<Vec3>(8));
+    label_interphase(h.frame);
+    cpu::mc::InterphaseRotationMove move(.35);
+    h.frame.span(kAtom_num_bond)[0] = h.frame.span(kAtom_bond_atom).cols() + 1;
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    h.frame.span(kAtom_num_bond)[0] = 1;
+    h.frame.span(kAtom_tag)[1] = 11;
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::runtime_error);
+}
+
+TEST(InterphaseRotationMove, LaunchRejectsChangedConnectivityOrPopulation)
+{
+    MoverHarness h(8);
+    initialize_polymer(h.frame, std::vector<Vec3>(8));
+    label_interphase(h.frame);
+    cpu::mc::InterphaseRotationMove move(.35);
+    move.build({h.ctx, h.frame});
+    h.frame.span(kAtom_num_bond)[0] = 0;
+    EXPECT_THROW(move.launch(h.launch()), std::invalid_argument);
+    h.frame.set_nlocal(7);
+    EXPECT_THROW(move.launch(h.launch()), std::invalid_argument);
+}
+
+TEST(InterphaseRotationMove, LaunchLeavesNoProposalForSingularOrEmptyClosure)
+{
+    // A planar zigzag is singular. On the regular branch a pi/2 rotation
+    // gives |P2'-P6|^2 = 545/64 > (sqrt(129/64) + sqrt(2))^2 through P4.
+    for (bool singular : {false, true})
+    {
+        MoverHarness h(8);
+        std::vector<Vec3> p{{4, 4, 4}, {5, 4, 4}, {5, 5, 4.125}, {6, 5, 4}, {6, 6, 4}, {6, 6, 5}, {7, 6, 5}, {7, 7, 5}};
+        if (singular)
+        {
+            for (int i = 1; i < 8; ++i)
+                p[i] = p[i - 1] + (i % 2 == 1 ? Vec3::unit_x() : Vec3::unit_y());
+        }
+        initialize_polymer(h.frame, p);
+        label_interphase(h.frame);
+        cpu::mc::InterphaseRotationMove move(limit_for_angle(h.rng, std::numbers::pi / 2, 0, 0));
+        move.build({h.ctx, h.frame});
+        move.launch(h.launch());
+        EXPECT_EQ(h.txn.verb(), cpu::mc::Transaction::Verb::None);
+        EXPECT_FALSE(move.forward_count());
+        EXPECT_FALSE(move.reverse_count());
+        EXPECT_FALSE(move.log_proposal_ratio());
+        for (int i = 0; i < 8; ++i)
+            EXPECT_EQ((polymer_point(h.frame, i) - p[i]).norm(), 0.);
+    }
+}
+
+// SymPy 1.14.0, same elimination as the local pin, record "images".
+// At half-width 1.003 one root on each side violates the bond image.
+TEST(InterphaseRotationMove, LaunchFiltersPeriodicRootsAndRestoresImages)
+{
+    MoverHarness h(8);
+    const std::vector<Vec3> p{{.25, .25, 0},   {1.25, .25, 0},  {1.25, 1.25, .125}, {2.25, 1.25, 0},
+                              {2.25, 2.25, 0}, {2.25, 2.25, 1}, {3.25, 2.25, 1},    {3.25, 3.25, 1}};
+    initialize_polymer(h.frame, p);
+    label_interphase(h.frame);
+    h.frame.box = cpu::Box::cubic(2.006);
+    for (int i = 0; i < 8; ++i)
+    {
+        auto v = p[i];
+        h.frame.box.wrap_into(v.x(), v.y(), v.z(), &h.frame.span(kAtom_image)(i, 0));
+        h.frame.span(kAtom_x)[i] = v.x();
+        h.frame.span(kAtom_y)[i] = v.y();
+    }
+    const cpu::Frame before(h.frame);
+    cpu::mc::InterphaseRotationMove move(limit_for_angle(h.rng, -2 * std::atan(.125), 9, 7));
+    move.build({h.ctx, h.frame});
+    move.launch(h.launch());
+    ASSERT_EQ(move.forward_count(), 9);
+    EXPECT_EQ(move.reverse_count(), 7);
+    EXPECT_EQ(h.frame.span(kAtom_image)(2, 2), -1);
+    EXPECT_NEAR(h.frame.span(kAtom_z)[2], 2.006 - .125, sizeof(StorageReal) == 8 ? 1e-10 : 1e-6);
+    h.txn.rollback(h.frame);
+    for (int i = 0; i < 8; ++i)
+    {
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            EXPECT_EQ(h.frame.span(key)[i], before.span(key)[i]);
+        for (int j = 0; j < 3; ++j)
+            EXPECT_EQ(h.frame.span(kAtom_image)(i, j), before.span(kAtom_image)(i, j));
+    }
+}
+
+// Replay complete_closure/draws.cpp with seed 17. The second window is
+// the local pin, with the first mobile bead itself serving as an anchor.
+TEST(InterphaseRotationMove, LaunchShiftsTheWindowAlongALongerTie)
+{
+    MoverHarness h(9);
+    const std::vector<Vec3> p{{4, 3, 4}, {4, 4, 4}, {5, 4, 4}, {5, 5, 4.125}, {6, 5, 4},
+                              {6, 6, 4}, {6, 6, 5}, {7, 6, 5}, {7, 7, 5}};
+    initialize_polymer(h.frame, p);
+    label_interphase(h.frame);
+    h.rng.seed(17);
+    cpu::mc::InterphaseRotationMove move(.26231095886105216);
+    move.build({h.ctx, h.frame});
+    ASSERT_EQ(move.tie_count(), 1);
+    move.launch(h.launch());
+    ASSERT_EQ(h.txn.size(), 4u);
+    EXPECT_EQ(move.forward_count(), 10);
+    EXPECT_EQ(move.reverse_count(), 8);
+    for (int i = 0; i < 4; ++i)
+        EXPECT_EQ(h.txn.patch().span(kAtom_tag)[i], 14 + i);
+    EXPECT_EQ((polymer_point(h.frame, 2) - p[2]).norm(), 0.);
+    EXPECT_NEAR(h.frame.span(kAtom_z)[3], 3.875, 1e-10);
 }
