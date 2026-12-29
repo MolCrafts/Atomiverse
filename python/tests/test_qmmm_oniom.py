@@ -269,11 +269,23 @@ def test_minimize_rejects_oniom_stress():
 
 
 @needs("ATV_BUILD_MINIMIZER", "ATV_BUILD_HF")
-def test_minimize_imports_both_oniom_masks():
-    frame = hydrogen(np.ones(2, np.uint64))
+@pytest.mark.parametrize("n", [2, 5])
+def test_minimize_imports_both_oniom_masks(n):
+    # Two H2 molecules, the first across the face, and an outer classical H.
+    # The two-site case retains exact cancellation of the middle layers.
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
     frame.box = molpy.Box.cube(16.0)
-    frame["atoms"].insert("x", np.array([0.0, 15.22]))
-    frame["atoms"].insert("qm_intermediate", np.ones(2, np.uint64))
+    atoms = molpy.Block()
+    atoms.insert("x", np.array([0.0, 15.22, 3.0, 2.22, 5.0][:n]))
+    for axis in "yz":
+        atoms.insert(axis, np.zeros(n))
+    for key in ("atomic_number", "type_id"):
+        atoms.insert(key, np.ones(n, np.uint64))
+    atoms.insert("tag", np.arange(1, n + 1, dtype=np.int32))
+    atoms.insert("qm", (np.arange(n) < 2).astype(np.uint64))
+    atoms.insert("qm_intermediate", (np.arange(n) < 4).astype(np.uint64))
+    frame["atoms"] = atoms
     term = coupling().set_evaluator(atv.scf.RHF("STO-3G"))
     driver = atv.minimizer.Minimize(units="metal").set_optimizer(atv.minimizer.LBFGS())
     driver.set_evaluator(term)
@@ -281,8 +293,18 @@ def test_minimize_imports_both_oniom_masks():
     driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
     driver.run(frame, 0)
     assert term.last_high_energy() < 0
-    assert frame.meta["energy"] == pytest.approx(term.last_high_energy(), abs=1e-10)
-    np.testing.assert_array_equal(frame["atoms"]["qm_intermediate"], [1, 1])
+    if n == 2:
+        assert frame.meta["energy"] == pytest.approx(term.last_high_energy(), abs=1e-10)
+    else:
+        # Six minimum-image pairs in the intermediate layer, LJ shifted at 6 Å.
+        r = np.array([0.78, 0.78, 2.22, 3.0, 3.0, 3.78])
+        s6 = (0.69 / r) ** 6
+        cut6 = (0.69 / 6) ** 6
+        expected = 4 * 0.016 * np.sum(s6**2 - s6 - (cut6**2 - cut6))
+        assert term.last_low_intermediate_energy() == pytest.approx(expected, rel=1e-8)
+    order = np.argsort(frame["atoms"]["tag"])
+    np.testing.assert_array_equal(frame["atoms"]["qm"][order], [1, 1, 0, 0, 0][:n])
+    np.testing.assert_array_equal(frame["atoms"]["qm_intermediate"][order], [1, 1, 1, 1, 0][:n])
 
 
 @needs("ATV_BUILD_MINIMIZER")

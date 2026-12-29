@@ -4,9 +4,9 @@
 /// 1e-11 Eh, residual 1e-8, 100 cycles. Energy and forces, two threads, AMD EPYC 9655.
 /// Best of five alternating calls after warm-up at a14f7e2c0: Python Evaluate.run 28.3519 s,
 /// PySCF 2.15.1 + OpenMM 8.6.1.dev-b399af4 CPU (both periodic sums with offsets) 61.1955 s.
-/// Native case in the same job, best of five after warm-up: 33.8970 s.
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -101,11 +101,15 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-oniom-cpu",
         driver.build();
         driver.run(frame);
         energy = frame.meta.get(kEnergy);
+        if (!std::isfinite(energy))
+            throw std::runtime_error("Nonfinite ONIOM energy");
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         {
             double sum = 0;
             for (int i = 0; i < n; ++i)
                 sum += frame.span(key)[i];
+            if (!std::isfinite(sum))
+                throw std::runtime_error("Nonfinite ONIOM net force");
             residual = std::max(residual, std::abs(sum));
         }
     };
