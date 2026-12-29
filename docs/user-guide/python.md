@@ -2754,7 +2754,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
 | `set_evaluator` | `angle.Fourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
-| `set_evaluator` | `angle.MWLC(K1, K2, mu, temperature)` | Meltable wormlike chain bending at a fixed reference temperature |
+| `set_evaluator` | `angle.WormLikeChain(K1, K2, mu, temperature)` | Meltable wormlike chain bending at a fixed reference temperature |
 | `set_evaluator` | `angle.Table(angles_deg, energies, forces_per_degree, points, interpolation="linear", fp=[])` | Tabulated bending with independent signed forces. |
 | `set_evaluator` | `angle.Cosine(K)` | LAMMPS `angle_style cosine` `K(1 + cos θ)`, minimum at θ = π (Kremer–Grest bending). `K` [eV], per angle type. Also on `MD(device="cuda")`, where the angle slot holds one style |
 | `set_evaluator` | `angle.CosineSquared(K, theta0)` | LAMMPS `angle_style cosine/squared` uses `K(cos θ − cos θ₀)²`. Supply K in run energy units and θ₀ in radians per angle type. |
@@ -3025,7 +3025,7 @@ print(frame.meta["energy_angle"])
 
 #### Meltable wormlike chain angles
 
-Use `atv.potentials.angle.MWLC(K1, K2, mu, temperature)` with a local
+Use `atv.potentials.angle.WormLikeChain(K1, K2, mu, temperature)` with a local
 `Evaluate` or `MD` driver to model a chain whose bends can melt.
 Each zero-based `angles.type_id` selects one entry from each of four
 equally long, nonempty tables of finite numbers. The intact and melted
@@ -3068,7 +3068,7 @@ for i, key in enumerate(("atomi", "atomj", "atomk")):
 angles.insert("type_id", np.array([0], dtype=np.uint64))
 frame["angles"] = angles
 
-bend = atv.potentials.angle.MWLC(K1=[5.0], K2=[0.8], mu=[4.2], temperature=[1.0])
+bend = atv.potentials.angle.WormLikeChain(K1=[5.0], K2=[0.8], mu=[4.2], temperature=[1.0])
 driver = atv.Evaluate(device="cpu", units="lj")
 driver.set_evaluator(bend).run(frame)
 print(frame.meta["energy_angle"], frame["atoms"]["fy"])

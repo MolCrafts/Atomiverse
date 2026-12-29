@@ -9,7 +9,7 @@ namespace
 {
 using namespace ATV;
 
-struct AngleMWLC : testing::Test
+struct AngleWormLikeChain : testing::Test
 {
     cpu::Context ctx;
     cpu::Frame f = atv_test::potentials::make_pe_fragment();
@@ -25,39 +25,39 @@ struct AngleMWLC : testing::Test
     }
 };
 
-TEST_F(AngleMWLC, ConstructorRejectsInvalidTables)
+TEST_F(AngleWormLikeChain, ConstructorRejectsInvalidTables)
 {
-    EXPECT_THROW(cpu::AngleMWLC({}, {}, {}, {}), std::invalid_argument);
-    EXPECT_THROW(cpu::AngleMWLC({1}, {1, 2}, {1}, {1}), std::invalid_argument);
-    EXPECT_THROW(cpu::AngleMWLC({1}, {1}, {}, {1}), std::invalid_argument);
-    EXPECT_THROW(cpu::AngleMWLC({1}, {1}, {1}, {}), std::invalid_argument);
-    EXPECT_THROW(cpu::AngleMWLC({INFINITY}, {1}, {1}, {1}), std::invalid_argument);
-    EXPECT_THROW(cpu::AngleMWLC({1}, {NAN}, {1}, {1}), std::invalid_argument);
-    EXPECT_THROW(cpu::AngleMWLC({1}, {1}, {-INFINITY}, {1}), std::invalid_argument);
+    EXPECT_THROW(cpu::AngleWormLikeChain({}, {}, {}, {}), std::invalid_argument);
+    EXPECT_THROW(cpu::AngleWormLikeChain({1}, {1, 2}, {1}, {1}), std::invalid_argument);
+    EXPECT_THROW(cpu::AngleWormLikeChain({1}, {1}, {}, {1}), std::invalid_argument);
+    EXPECT_THROW(cpu::AngleWormLikeChain({1}, {1}, {1}, {}), std::invalid_argument);
+    EXPECT_THROW(cpu::AngleWormLikeChain({INFINITY}, {1}, {1}, {1}), std::invalid_argument);
+    EXPECT_THROW(cpu::AngleWormLikeChain({1}, {NAN}, {1}, {1}), std::invalid_argument);
+    EXPECT_THROW(cpu::AngleWormLikeChain({1}, {1}, {-INFINITY}, {1}), std::invalid_argument);
     for (double t : {0., -1., static_cast<double>(NAN), static_cast<double>(INFINITY)})
-        EXPECT_THROW(cpu::AngleMWLC({1}, {1}, {1}, {t}), std::invalid_argument);
+        EXPECT_THROW(cpu::AngleWormLikeChain({1}, {1}, {1}, {t}), std::invalid_argument);
 }
 
-TEST_F(AngleMWLC, LaunchRejectsUnknownType)
+TEST_F(AngleWormLikeChain, LaunchRejectsUnknownType)
 {
-    cpu::AngleMWLC angle({1}, {1}, {0}, {1});
+    cpu::AngleWormLikeChain angle({1}, {1}, {0}, {1});
     f.span(kAtom_angle_type)(1, 0) = 1;
     angle.build({ctx, f});
     EXPECT_THROW(angle.launch({ctx, f, 0, 0}), std::runtime_error);
 }
 
-TEST_F(AngleMWLC, LaunchRejectsPeriodicCoincidence)
+TEST_F(AngleWormLikeChain, LaunchRejectsPeriodicCoincidence)
 {
-    cpu::AngleMWLC angle({1}, {1}, {0}, {1});
+    cpu::AngleWormLikeChain angle({1}, {1}, {0}, {1});
     f.span(kAtom_y)[2] = 40;
     angle.build({ctx, f});
     EXPECT_THROW(angle.launch({ctx, f, 0, 0}), std::runtime_error);
 }
 
-TEST_F(AngleMWLC, LaunchEqualStiffnessReducesToCosineEnergyOnly)
+TEST_F(AngleWormLikeChain, LaunchEqualStiffnessReducesToCosineEnergyOnly)
 {
     // The two states share K(1 + cos theta), so the mixture cancels.
-    cpu::AngleMWLC angle({3}, {3}, {-2}, {1});
+    cpu::AngleWormLikeChain angle({3}, {3}, {-2}, {1});
     angle.build({ctx, f});
     angle.launch({ctx, f, 0, 0, false, false});
     EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 3);
@@ -66,10 +66,10 @@ TEST_F(AngleMWLC, LaunchEqualStiffnessReducesToCosineEnergyOnly)
     EXPECT_DOUBLE_EQ(f.span(kAtom_fy)[0], 0);
 }
 
-TEST_F(AngleMWLC, LaunchVirialOnlyAtEqualPopulations)
+TEST_F(AngleWormLikeChain, LaunchVirialOnlyAtEqualPopulations)
 {
     // At K1 = K2 + mu both weights coincide and the slope is their mean stiffness.
-    cpu::AngleMWLC angle({5}, {1}, {4}, {1});
+    cpu::AngleWormLikeChain angle({5}, {1}, {4}, {1});
     angle.build({ctx, f});
     angle.launch({ctx, f, 0, 0, false, true});
     EXPECT_DOUBLE_EQ(f.meta.get(kStress)[3], -3);
@@ -77,10 +77,10 @@ TEST_F(AngleMWLC, LaunchVirialOnlyAtEqualPopulations)
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 0);
 }
 
-TEST_F(AngleMWLC, LaunchRetainsLowerStateWhenBothWeightsUnderflow)
+TEST_F(AngleWormLikeChain, LaunchRetainsLowerStateWhenBothWeightsUnderflow)
 {
     // At zero bend the partition sum is 2. At s=1 only the melted state survives.
-    cpu::AngleMWLC angle({3000}, {1000}, {0}, {1});
+    cpu::AngleWormLikeChain angle({3000}, {1000}, {0}, {1});
     angle.build({ctx, f});
     angle.launch({ctx, f, 0, 0, true, false});
     EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 1000 + std::numbers::ln2);
@@ -88,11 +88,11 @@ TEST_F(AngleMWLC, LaunchRetainsLowerStateWhenBothWeightsUnderflow)
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], -1000);
 }
 
-TEST_F(AngleMWLC, LaunchStraightHasZeroEnergyAndForceForStrongMelting)
+TEST_F(AngleWormLikeChain, LaunchStraightHasZeroEnergyAndForceForStrongMelting)
 {
     f.span(kAtom_x)[2] = -1;
     f.span(kAtom_y)[2] = 0;
-    cpu::AngleMWLC angle({5}, {1}, {-2000}, {1});
+    cpu::AngleWormLikeChain angle({5}, {1}, {-2000}, {1});
     angle.build({ctx, f});
     angle.launch({ctx, f, 0, 0, true, true});
     EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 0);
@@ -101,7 +101,7 @@ TEST_F(AngleMWLC, LaunchStraightHasZeroEnergyAndForceForStrongMelting)
     EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], 0);
 }
 
-TEST_F(AngleMWLC, LaunchMatchesTwoStateSumAtPopulationBoundaries)
+TEST_F(AngleWormLikeChain, LaunchMatchesTwoStateSumAtPopulationBoundaries)
 {
     // At a right angle s = 1. Swap the two levels and compare with the
     // Boltzmann sum and its exact derivative on both sides of each boundary.
@@ -111,7 +111,7 @@ TEST_F(AngleMWLC, LaunchMatchesTwoStateSumAtPopulationBoundaries)
         {
             const double k1 = swap ? gap : 0.;
             const double k2 = swap ? 0. : gap;
-            cpu::AngleMWLC angle({k1}, {k2}, {0.}, {1.});
+            cpu::AngleWormLikeChain angle({k1}, {k2}, {0.}, {1.});
             f.meta.get(kEnergy) = f.meta.get(kEnergyAngle) = 0;
             f.meta.get(kStress).fill(0);
             angle.build({ctx, f});
@@ -125,11 +125,11 @@ TEST_F(AngleMWLC, LaunchMatchesTwoStateSumAtPopulationBoundaries)
     }
 }
 
-TEST_F(AngleMWLC, BuildRebindsThermalEnergy)
+TEST_F(AngleWormLikeChain, BuildRebindsThermalEnergy)
 {
     // At s=1, K1=ln 2 and a flat melted state give intact probability
     // 1/3 in reduced units and below representable precision at 1 K in eV.
-    cpu::AngleMWLC angle({std::numbers::ln2}, {0}, {0}, {1});
+    cpu::AngleWormLikeChain angle({std::numbers::ln2}, {0}, {0}, {1});
     angle.build({ctx, f});
     angle.launch({ctx, f, 0, 0, false, true});
     EXPECT_DOUBLE_EQ(f.meta.get(kStress)[3], -std::numbers::ln2 / 3);

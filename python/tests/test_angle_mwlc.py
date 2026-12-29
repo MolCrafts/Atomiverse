@@ -57,7 +57,7 @@ def test_evaluate_bending(index, xyz, coeff, units):
     if units == "metal":
         # Match kB T in eV to the reduced oracle using the exact SI definitions.
         temperature = temperature * (1.602176634e-19 / 1.380649e-23)
-    bend = atv.potentials.angle.MWLC(K1=k1, K2=k2, mu=mu, temperature=temperature)
+    bend = atv.potentials.angle.WormLikeChain(K1=k1, K2=k2, mu=mu, temperature=temperature)
     driver = atv.Evaluate(device="cpu", units=units)
     driver.set_evaluator(bend).run(frame)
     forces = np.column_stack([frame["atoms"]["f" + key] for key in "xyz"])
@@ -72,7 +72,7 @@ def test_evaluate_bending(index, xyz, coeff, units):
 
 
 def test_coefficients_are_read_only():
-    bend = atv.potentials.angle.MWLC(*zip(_A, _B, strict=True))
+    bend = atv.potentials.angle.WormLikeChain(*zip(_A, _B, strict=True))
     for name, values in zip(("K1", "K2", "mu", "temperature"), zip(_A, _B, strict=True), strict=True):
         assert getattr(bend, name) == list(values)
         with pytest.raises(AttributeError):

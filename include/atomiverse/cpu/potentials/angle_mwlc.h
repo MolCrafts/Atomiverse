@@ -11,7 +11,7 @@ namespace ATV::cpu
 {
 /// @brief Two-state bending free energy relative to a straight chain.
 /// Both minimum-image legs must be nonzero. The reference temperature is fixed.
-class AngleMWLC final : public AnglePotential
+class AngleWormLikeChain final : public AnglePotential
 {
   public:
     /// @brief Supply equal, nonempty finite tables indexed by zero-based angle type.
@@ -19,7 +19,8 @@ class AngleMWLC final : public AnglePotential
     /// @param K2 Melted bending stiffness [run energy].
     /// @param mu Melting energy [run energy].
     /// @param temperature Positive reference temperature [run temperature].
-    AngleMWLC(std::vector<double> K1, std::vector<double> K2, std::vector<double> mu, std::vector<double> temperature);
+    AngleWormLikeChain(std::vector<double> K1, std::vector<double> K2, std::vector<double> mu,
+                       std::vector<double> temperature);
 
     /// @return Intact bending stiffnesses [run energy].
     [[nodiscard]] const auto& K1() const noexcept { return k1_; }

@@ -192,7 +192,7 @@ ATV_PERF_CASE(s, {"component.angle.mwlc-cpu", Backend::cpu, Scope::kernel, "Melt
         }
         return frame;
     };
-    const auto bend = [] { return cpu::AngleMWLC{{5., 2.7}, {0.8, 1.3}, {4.2, 0.6}, {1., 1.7}}; };
+    const auto bend = [] { return cpu::AngleWormLikeChain{{5., 2.7}, {0.8, 1.3}, {4.2, 0.6}, {1., 1.7}}; };
     check_gradient<Cpu>(s, {mixed, 36, 200, kChains.dt}, bend);
 
     auto frame = mixed(s.size(36));

@@ -62,29 +62,31 @@ namespace
 }
 } // namespace
 
-AngleMWLC::AngleMWLC(std::vector<double> K1, std::vector<double> K2, std::vector<double> mu,
-                     std::vector<double> temperature)
+AngleWormLikeChain::AngleWormLikeChain(std::vector<double> K1, std::vector<double> K2, std::vector<double> mu,
+                                       std::vector<double> temperature)
     : k1_(std::move(K1)), k2_(std::move(K2)), mu_(std::move(mu)), temperature_(std::move(temperature))
 {
     const auto n = k1_.size();
     if (!n || k2_.size() != n || mu_.size() != n || temperature_.size() != n)
-        throw std::invalid_argument("AngleMWLC: supply four nonempty tables of equal length");
+        throw std::invalid_argument("AngleWormLikeChain: supply four nonempty tables of equal length");
     for (std::size_t t = 0; t < n; ++t)
     {
         if (!std::isfinite(k1_[t]) || !std::isfinite(k2_[t]) || !std::isfinite(mu_[t]) ||
             !std::isfinite(temperature_[t]) || temperature_[t] <= 0)
-            throw std::invalid_argument("AngleMWLC: supply finite coefficients and positive finite temperatures");
+            throw std::invalid_argument(
+                "AngleWormLikeChain: supply finite coefficients and positive finite temperatures");
     }
 }
 
-void AngleMWLC::build(const BuildContext& ctx)
+void AngleWormLikeChain::build(const BuildContext& ctx)
 {
     rows_.resize(k1_.size());
     for (std::size_t t = 0; t < rows_.size(); ++t)
     {
         const double tau = ctx.runtime.units.thermal_energy(temperature_[t]);
         if (!std::isfinite(tau) || tau <= 0)
-            throw std::invalid_argument("AngleMWLC: kB times temperature must be positive and finite in run units");
+            throw std::invalid_argument(
+                "AngleWormLikeChain: kB times temperature must be positive and finite in run units");
         rows_[t] = {
             k1_[t], k2_[t], std::max(0., -mu_[t]), std::max(0., mu_[t]), tau, partition(std::abs(mu_[t]) / tau).first};
     }
@@ -93,12 +95,12 @@ void AngleMWLC::build(const BuildContext& ctx)
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
-void AngleMWLC::compute(const LaunchContext& ctx)
+void AngleWormLikeChain::compute(const LaunchContext& ctx)
 {
     // Farrell et al., Phys. Rev. Lett. 133, 148101 (2024). Subtract min(0, mu)
     // from both states at every bend. Factoring out the lower shifted energy
     // leaves a nonnegative gap for the log partition and its derivative.
-    internal::angle_loop(ctx, cache_, rows_.size(), "AngleMWLC", [&]<bool Gradient>(int type, double cosine) {
+    internal::angle_loop(ctx, cache_, rows_.size(), "AngleWormLikeChain", [&]<bool Gradient>(int type, double cosine) {
         const auto& p = rows_[type];
         const double s = 1 + cosine;
         const double b1 = p.k1 * s + p.offset1;
@@ -116,5 +118,5 @@ void AngleMWLC::compute(const LaunchContext& ctx)
     });
 }
 
-void AngleMWLC::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
+void AngleWormLikeChain::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 } // namespace ATV::cpu

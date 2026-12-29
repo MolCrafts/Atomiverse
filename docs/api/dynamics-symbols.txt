@@ -1,8 +1,8 @@
 ::: ATV::cpu::AngleCharmm
 ::: ATV::cpu::AngleFourier
-::: ATV::cpu::AngleMWLC
 ::: ATV::cpu::AngleSDK
 ::: ATV::cpu::AngleTable
+::: ATV::cpu::AngleWormLikeChain
 ::: ATV::cpu::bias::ABF
 ::: ATV::cpu::bias::AngleCV
 ::: ATV::cpu::bias::DihedralCV
