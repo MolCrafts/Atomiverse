@@ -44,7 +44,8 @@ def water(data):
     return atv.gpw.GapwAugmentation(kinds), frame, energy, np.array(expected)
 
 
-def test_calc_energy_frozen_water():
+@pytest.mark.parametrize("via_gpw", [False, True])
+def test_calc_energy_frozen_water(via_gpw):
     # CP2K 2026.2 (9e9476c), periodic 10 Å cube. O (5.05,5.02,5.11),
     # H (5.03,5.80,4.53), H (4.94,4.28,4.49) Å. GAPW PBE DZVP-ALL/ALL,
     # FORCE_PAW, GC_SIMPLE 160, Lebedev 302, LMAXN0 2, four grids 600/60 Ry.
@@ -56,10 +57,20 @@ def test_calc_energy_frozen_water():
     # ecoul_1c: h,z,s,0. Sum checked against GAPW| local Eh, also at EPS_SCF 1e-11.
     path = Path(__file__).resolve().parents[2] / "tests/data/reference/gapw_water.npy"
     method, frame, energy, pins = water(np.load(path))
-    actual = method.calc_energy(frame)
+    if via_gpw:
+        dft = atv.gpw.GpwDft([], 600, "PBE", density_treatment="GAPW")
+        dft.set_gapw_augmentation(method.kinds, radial_points=160)
+        dft.build(frame)
+        result = dft.calc_energy(frame)
+        assert result.iterations == 0 and not result.converged
+        actual = result.energy_ha
+        centers = result.gapw_centers
+    else:
+        actual = method.calc_energy(frame)
+        centers = method.centers
     assert actual == pytest.approx(energy, abs=1e-5)
     assert frame.meta["energy"] == pytest.approx(energy * 27.211386245988, abs=3e-4)
-    for center, expected, z in zip(method.centers, pins, (8, 1, 1), strict=True):
+    for center, expected, z in zip(centers, pins, (8, 1, 1), strict=True):
         np.testing.assert_allclose(
             [center.hard, center.soft, center.monopole, center.monopole - z], expected[:4], atol=1e-6, rtol=0
         )
@@ -83,4 +94,40 @@ def test_calc_energy_rejects_nonfinite_projection():
     method, frame, _, _ = water(np.load(path))
     frame["gapw"]["soft"] = np.full(len(frame["gapw"]["soft"]), np.nan)
     with pytest.raises(ValueError, match="finite"):
+        method.calc_energy(frame)
+
+
+def test_gpw_frozen_projection_is_separate_from_smooth_energy():
+    path = Path(__file__).resolve().parents[2] / "tests/data/reference/gapw_water.npy"
+    augmentation, frame, energy, pins = water(np.load(path))
+    hydrogen = atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
+    smooth = atv.gpw.GpwDft([hydrogen], 80, "PBE")
+    assert smooth.density_treatment == "GPW"
+    with pytest.raises(ValueError, match="density_treatment"):
+        smooth.build(frame)
+    with pytest.raises(ValueError, match="density_treatment"):
+        atv.gpw.GpwDft([hydrogen], 80, "PBE", density_treatment="invalid")
+
+    method = atv.gpw.GpwDft([hydrogen], 80, "PBE", density_treatment="GAPW")
+    assert method.density_treatment == "GAPW"
+    with pytest.raises(ValueError, match="set_gapw_augmentation"):
+        method.build(frame)
+    method.set_gapw_augmentation(augmentation.kinds)
+    frame.meta["energy"] = -97.5
+    method.build(frame)
+    first = method.calc_energy(frame)
+    assert first.energy_ha == pytest.approx(energy, abs=1e-5)
+    assert frame.meta["energy"] == -97.5
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
+    for derivative in (method.calc_forces, method.calc_stress):
+        with pytest.raises(RuntimeError, match="Frozen GAPW"):
+            derivative(frame)
+    frame["gapw"]["hard"] = np.zeros_like(frame["gapw"]["hard"])
+    method.calc_energy(frame)
+    assert method.last_result.gapw_centers[0].hard == 0
+    assert first.gapw_centers[0].hard == pytest.approx(pins[0, 0], abs=1e-6)
+    assert frame.meta["energy"] == -97.5
+    method.set_gapw_augmentation(augmentation.kinds)
+    with pytest.raises(RuntimeError, match="build"):
         method.calc_energy(frame)

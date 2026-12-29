@@ -500,7 +500,7 @@ For example, `gpw.integrate_dos_to([0, 1, 3], [0, 2, 6], 3)` returns 9.
 
 ## Frozen GAPW one-center electrostatics
 
-Use `atv.gpw.GapwAugmentation` to evaluate the local Hartree correction
+Use `atv.gpw.GpwDft` with `density_treatment="GAPW"` to evaluate the local Hartree correction
 when you already have projected hard and soft density matrices for a real
 Γ-point state. It does not build projectors, solve for orbitals, or evaluate
 forces. Keep this correction separate from a smooth GTH calculation. The
@@ -542,11 +542,27 @@ kind = atv.gpw.GapwKind(
     compensation_exponent=4.0,
     compensation_lmax=0,
 )
-method = atv.gpw.GapwAugmentation([kind], radial_points=160)
-energy_ha = method.calc_energy(frame)
-assert abs(energy_ha + 1 / np.sqrt(2 * np.pi)) < 1e-10
-print(method.centers[0].monopole, frame.meta["energy"])
+method = atv.gpw.GpwDft([], 600, "PBE", density_treatment="GAPW")
+method.set_gapw_augmentation([kind], radial_points=160)
+method.build(frame)
+result = method.calc_energy(frame)
+assert abs(result.energy_ha + 1 / np.sqrt(2 * np.pi)) < 1e-10
+print(result.gapw_centers[0].monopole, frame.meta["energy"])
 ```
+
+The default `density_treatment="GPW"` expects smooth GTH kinds and refuses
+a `gapw` block. For frozen GAPW the GTH list may be empty. The grid cutoff
+and functional are constructor settings for the smooth calculation and
+do not enter this integral. Supply the one-center basis before `build`,
+and build again after changing it or the atom species. Each call reads
+the current projection. The result reports only the local sum in
+`energy_ha`, with `iterations == 0` and `converged == False`. There is no
+SCF reference for orbital properties, forces or stress. This correction
+alone cannot give an all-electron GAPW total energy.
+
+For a standalone evaluation, `atv.gpw.GapwAugmentation([kind])` takes the
+same Frame directly through `calc_energy(frame)` and returns the correction
+as a scalar in Ha. Its `centers` correspond to `result.gapw_centers`.
 
 Supply one `GapwKind` per atomic number. List primitive shells in order
 as $(l,a)$ with $0\le l\le3$ and positive $a$ in bohr$^{-2}$, up to
@@ -562,7 +578,7 @@ For each atom, store the complete lower triangle once, including zeros.
 Each row of `gapw` gives an atom tag and zero-based function indices
 $i\ge j$ (int32), and two float64 coefficients `hard` and `soft`
 in atomic units. Sum spins first and keep off-diagonals undoubled.
-The method matches tags regardless of row order. The `centers` snapshot
+The method matches tags regardless of row order. The `gapw_centers` snapshot
 follows atom order and retains the last successful result if unit conversion
 fails. For reduced LJ units, supply the reference mass, length and energy
 with their identity. Each entry gives the positive-electron populations

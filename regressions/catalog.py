@@ -260,7 +260,10 @@ def _gapw(frame):
     density.insert("soft", z * 0.3)
     frame["gapw"] = density
     kinds = [atv.gpw.GapwKind(number, [(0, 0.5)], number, 2.0, 1.0, 0) for number in (1, 8)]
-    return atv.gpw.GapwAugmentation(kinds).calc_energy(frame) * HARTREE
+    method = atv.gpw.GpwDft([], 600, "PBE", density_treatment="GAPW")
+    method.set_gapw_augmentation(kinds)
+    method.build(frame)
+    return method.calc_energy(frame).energy_ha * HARTREE
 
 
 def _gpw(dispersion=None):
