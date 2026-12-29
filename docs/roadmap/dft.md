@@ -374,7 +374,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | PW same-element species | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/same-element-species) |
 | Frozen GAPW one-center Hartree correction | ✓ | ○ | Projected Γ densities, [local energy and populations](../tutorial/ch09-gpw.md#frozen-gapw-one-center-electrostatics). [evidence](../../python/tests/test_gapw_augmentation.py) |
 | PW BLYP RKS and UKS Fermi–Dirac stress | ✓ | ○ | Γ Si₂, magnetic skew H₃ and Si₃₂ against QE 7.6, including free energy, forces and all six analytic stress components. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/blyp) |
-| Periodic UMP2 / multi-k MP2 | ✓ | ○ | GPW; no external pin, self-pinned cases removed before external validation. PySCF 2.15.1 now pins PBE H₃ (2α, 1β) and H₄ doubles at Γ and on a full three-point mesh to 1e-5 Ha per cell. The unrestricted mesh uses the equivalent folded determinant. [evidence](../../python/tests/test_gpw.py) |
+| Periodic UMP2 / multi-k MP2 | ✓ | ○ | GPW PBE doubles at Γ and on a full three-point mesh agree with PySCF 2.15.1 within 1e-5 Ha per cell for H₃ (2α, 1β) and H₄. The unrestricted mesh reference uses the equivalent folded determinant. [evidence](../../python/tests/test_gpw.py) |
 | Periodic dRPA / URPA | ◐ | ○ | Restricted Γ PBE H₂, H₄ and water pinned to CP2K 2026.2 RI-RPA. URPA, multi-k and finite-q validation remains open. [evidence](../../python/tests/test_gpw.py) |
 | Periodic G0W0 / UGW | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed |
 | Periodic GPW Python energy and forces | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/pbe-family) Python energy and forces for H₂ and displaced Si₄, including full and folded ordinary and Γ-centered meshes against CP2K 2026.2. One Γ RKS solver also reproduces independently pinned translated and displaced PBEsol H₂ energies, forces and diagonal stresses before restoration. Shear is unsupported. |
@@ -421,7 +421,7 @@ of minimizer, functional, spin, grid, dispersion and k-mesh.
 | Dispersion / vdW | ◐ | §3: energy pins for several methods; XDM oracle and public force/stress coverage remain open |
 | Bands / DOS / Berry / MLWF | ✓ | [gpw/bands-dos][gpw-bands], [gpw/berry-phase][gpw-berry], [gpw/wannier][gpw-wannier]; recorded spin/metallic sections |
 | BOMD / CPMD / SGCP / XL-BOMD | ✓ | [dynamics/bomd][bomd], [dynamics/car-parrinello][cpmd], [dynamics/second-gen-cpmd][sgcp], [dynamics/xl-bomd][xlbomd]; see [MD § AIMD](molecular-dynamics.md#5-ab-initio-md) |
-| Periodic correlated | ◐ | RI-MP2, SCS-MP2 and restricted dRPA at Γ pinned. GW, UMP2, URPA and multi-k remain open (§4 table) |
+| Periodic correlated | ◐ | RI-MP2 and UMP2 are validated at Γ and on a full three-point mesh. SCS-MP2 and restricted dRPA are validated at Γ. External validation remains open for URPA, multi-k and finite-q RPA, and G₀W₀ / UGW (§4 table). |
 
 For collinear H₃ UKS, CP2K 2026.2 accepts explicit Γ and (0, 0, ½)
 points with relative weights. The 1:3 input and its normalized form
