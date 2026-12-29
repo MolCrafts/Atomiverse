@@ -28,17 +28,21 @@ Choose one optimizer. For a fixed cell use one of the following.
     Fixed-cell descent using bonds, angles and proper torsions.
     Supply an int32 atoms.fixed column to hold selected sites stationary.
 
-``LBFGS(memory, alpha0, max_ls)``
-    Limited-memory quasi-Newton: reconstructs the curvature of the energy
-    surface from the last ``memory`` steps and searches along the resulting
-    direction under the strong Wolfe conditions. When the search fails, it
-    drops the history and retries along steepest descent; when that fails too,
-    the run stops without convergence.
-``CG(alpha0=0.01, *, fixed_fletcher_reeves=False)``
-    Polak-Ribière⁺ with a strong Wolfe line search by default. For a local
-    CPU or CUDA run, set ``fixed_fletcher_reeves=True`` to use Fletcher–Reeves and
-    advance by ``alpha0`` times the search direction without a line search
-    or displacement cap. Each run starts along the force.
+``LBFGS(memory=5, alpha0=0.01, max_ls=10, *, line_search=..., ...)``
+    Reconstruct inverse curvature from the last ``memory`` steps. Allow
+    ``max_ls`` trials per search. Fixed steps cap each displacement
+    component at 0.1 in the run's length unit.
+``CG(alpha0=0.01, *, formula=CGFormula.polak_ribiere_plus, line_search=..., ...)``
+    Choose Polak–Ribière⁺ or ``CGFormula.fletcher_reeves`` independently
+    of the search. CG allows 20 trials per search. Fixed steps are uncapped.
+
+Both start fresh on each run. Choose ``LineSearchMode.strong_wolfe`` (default),
+``LineSearchMode.armijo`` or ``LineSearchMode.fixed``. Searches take
+``c1=1e-4``, ``max_step=0.2`` in run lengths and ``min_alpha=1e-8``.
+Only strong Wolfe accepts ``c2`` (CG 0.1, LBFGS 0.9). Fixed mode uses
+``alpha0`` and accepts no search constants. A failed search restarts
+along the force if necessary. Exhaustion stops without convergence.
+
 ``FIRE(dt0, dt_max, …)``
     Damped dynamics with no line search — a fictitious unit-mass trajectory
     whose velocity is steered towards the force. Each run starts at rest.
@@ -108,8 +112,8 @@ dispatch table (``atomiverse._dispatch``), exposed on each as
 ``_EVALUATOR_DISPATCH``. One exception applies only when this interpreter is
 hosted by the multi-rank MPI launcher: the configuration is re-sent to the
 worker ranks as a task payload each run, and that payload carries
-``potentials.pair.LJCut``, the ``NeighborList`` and the cell relaxers, LBFGS, FIRE and default CG.
-Steepest descent, fixed Fletcher–Reeves and unsupported evaluators
+``potentials.pair.LJCut``, the ``NeighborList`` and the cell relaxers, FIRE and the default searches for LBFGS and Polak–Ribière⁺ CG.
+Steepest descent, custom searches, Fletcher–Reeves and unsupported evaluators
 raise ``RuntimeError`` naming the components.
 
 Configuration is one-shot: the execution plan is compiled exactly once, so
@@ -198,7 +202,7 @@ class Minimize:
         default :func:`atomiverse.units.units_style`.
     device : str, optional
         Execution backend: ``"cpu"`` or ``"cuda"``. CUDA currently binds
-        harmonic bonds with LBFGS, FIRE, SteepestDescent or fixed-step Fletcher–Reeves
+        harmonic bonds with default searched LBFGS or CG, FIRE, SteepestDescent or fixed-step Fletcher–Reeves
         CG and ForceConverged. AM1, RM1, MNDO and PM3 require SteepestDescent.
         For orthorhombic harmonic bonds, use AnisotropicCellRelax with
         StressConverged. The relax and check masks are independent.
@@ -207,7 +211,7 @@ class Minimize:
         Both cell optimizers require periodic harmonic bonds on CUDA. Combining
         electronic evaluators with CUDA LBFGS, CG, FIRE or either cell optimizer
         raises ValueError in either registration order. For PairLJCut use
-        LBFGS and install a NeighborList with set_neighbor.
+        default searched LBFGS or CG and install a NeighborList with set_neighbor.
     """
 
     def __init__(
@@ -268,7 +272,7 @@ class Minimize:
                 ),
             ):
                 raise TypeError(
-                    "CUDA Minimize accepts LBFGS, FIRE, SteepestDescent, fixed-step CG, AnisotropicCellRelax or JointIsotropicRelax"
+                    "CUDA Minimize accepts LBFGS, FIRE, SteepestDescent, CG, AnisotropicCellRelax or JointIsotropicRelax"
                 )
         elif type(component) not in _OPTIMIZER_TYPES:
             supported = ", ".join(t.__name__ for t in _OPTIMIZER_TYPES)
@@ -400,6 +404,8 @@ def SteepestDescent(alpha: float = 0.01, *, device: str = "cuda", max_step: floa
 InternalCoordinates = _cpp.InternalCoordinates
 LBFGS = _cpp.LBFGS
 CG = _cpp.CG
+CGFormula = _cpp.CGFormula
+LineSearchMode = _cpp.LineSearchMode
 FIRE = _cpp.FIRE
 IsotropicCellRelax = _cpp.IsotropicCellRelax
 AnisotropicCellRelax = _cpp.AnisotropicCellRelax
@@ -444,10 +450,12 @@ __all__ = [
     "LBFGS",
     "AnisotropicCellRelax",
     "BasinHopping",
+    "CGFormula",
     "ForceConverged",
     "InternalCoordinates",
     "IsotropicCellRelax",
     "JointIsotropicRelax",
+    "LineSearchMode",
     "Minimize",
     "MinimizeResult",
     "PhaseBuilder",

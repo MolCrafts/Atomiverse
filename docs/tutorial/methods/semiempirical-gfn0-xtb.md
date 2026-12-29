@@ -9,11 +9,11 @@ successor.
 
 ## Energy, charges and forces in Python
 
-Use `atomiverse.semiempirical.GFN0` for an
-isolated, closed-shell molecule containing H, C, N and O. Occupations are
-integers. The net molecular charge in units of the elementary charge is
-fixed at construction and defaults to zero. Choose a charge that gives a
-positive even valence electron count.
+Use `atv.semiempirical.GFN0(charge=0, multiplicity=1)` for isolated H/C/N/O
+molecules. Set the net molecular charge in elementary charges and the spin
+multiplicity \(M=2S+1\) at construction. The default singlet requires an even
+number of valence electrons. For a radical with one unpaired electron,
+choose a doublet explicitly.
 
 This example evaluates distorted water with coordinates in Å.
 
@@ -47,10 +47,35 @@ the Hamiltonian. D4 uses separate internal charges. Without a driver,
 `(N, 3)` array. `method.last_energy()` returns the most recent total energy
 in the Frame's energy unit.
 
+### Integer open shells
+
+To evaluate the water radical cation on the same Frame, use
+
+```python
+ion = atv.semiempirical.GFN0(charge=1, multiplicity=2)
+forces = ion.calc_forces(frame)
+print(frame.meta["energy"], frame["atoms"]["charge"].sum())
+```
+
+At 0 K, \(N\) valence electrons and \(u=M-1\) unpaired electrons fill
+\(b=(N-u)/2\) orbitals twice and the next \(u\) once on a shared spectrum.
+The method requires \(N>0\), \(0\le u\le N\), an integer \(b\) and room
+for \(a=b+u\) occupied orbitals. At fixed geometry and charge, the EEQ
+charges are independent of spin.
+
+The band energy is \(\sum_i f_i\varepsilon_i\). For fixed occupations
+\(f_i\), its derivative is \(\mathrm{Tr}(P\,dH)-\mathrm{Tr}(W\,dS)\)
+with \(P=C\,\mathrm{diag}(f)C^\top\) and
+\(W=C\,\mathrm{diag}(f\varepsilon)C^\top\). Two symmetric updates
+accumulate the paired and singly occupied contributions to the lower
+triangle of \(P\). A single product forms \(W\). Both contractions cost
+\(O(m^2a)\) for \(m\) basis functions and reuse the Hamiltonian and
+overlap storage after diagonalization.
+
 ## C++ entry points
 
-The concrete method is `cpu::semiempirical::GFN0{charge}` (charge defaults to
-0). Call `calc_energy(frame)` or `calc_forces(frame)`, or mount it on
+The concrete method is `cpu::semiempirical::GFN0{charge, multiplicity}` (defaults
+0 and 1). Call `calc_energy(frame)` or `calc_forces(frame)`, or mount it on
 `cpu::Evaluate` at `evaluate::Phase::evaluate`, and on
 `cpu::vib::Hessian` at `vib::Phase::force` for the finite-difference Hessian.
 Energies land on `kEnergy` [eV], forces on `kAtom_f*` [eV/Å]. The sections
@@ -148,9 +173,9 @@ oracle_version: 6.7.1
 
 - **H/C/N/O tables only.** Unsupported \(Z\) throws with a how-to; not a
   silent skip.
-- **Closed-shell even-electron only.** Odd / non-integer valence count throws.
+- **Restricted integer occupations only.** No spin-dependent potential or thermal smearing.
 - **Water has no SRB**, so the forces and the Hessian below do not test it.
-- **No PBC / spin / solvent (ALPB/GBSA, CPCM-X) / sTDA.** GFN-FF is a
+- **No PBC / solvent (ALPB/GBSA, CPCM-X) / sTDA.** GFN-FF is a
   classical force field and outside this method.
 
 Sibling methods: GFN1 forces are [`gfn1-xtb-forces`](semiempirical-gfn1-xtb.md#gfn1-xtb-forces),
@@ -222,7 +247,7 @@ eval.run(frame);
 
 | Path | Role |
 | ---- | ---- |
-| `gfn0.h` | Public `GFN0` (`charge`) |
+| `gfn0.h` | Public `GFN0` (`charge`, `multiplicity`) |
 | `basis_data/gfn0_tables.h` | Static H/C/N/O GFN0 rows + global scales |
 | `src/cpu/semiempirical/gfn0.cpp` | EEQ + EHT + analytic \(\nabla E\) (HF+Pulay, CN/\(q\), rep, D4, SRB) |
 
