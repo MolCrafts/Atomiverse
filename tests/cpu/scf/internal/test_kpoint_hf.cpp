@@ -73,6 +73,17 @@ TEST(KpointHf, RequireFullMeshNamesTheOwnerAndTheField)
     }
 }
 
+TEST(KpointHf, RequireFullMeshChecksExchangeIndexRangeBeforeSampling)
+{
+    using cpu::scf::internal::require_full_mesh;
+    // With no fixed grid, even a single grid point needs nk² entries.
+    EXPECT_NO_THROW(require_full_mesh({.mesh = {46340, 1, 1}, .time_reversal = false}, "KRHF"));
+    ASSERT_THROW(require_full_mesh({.mesh = {46341, 1, 1}, .time_reversal = false}, "KRHF"), std::invalid_argument);
+    constexpr int limit = std::numeric_limits<int>::max();
+    EXPECT_THROW(require_full_mesh({.mesh = {limit, limit, limit}, .time_reversal = false}, "KUHF"),
+                 std::invalid_argument);
+}
+
 // Forward transform of a constant: all weight in the zero-frequency bin.
 TEST(KpointFft, TransformMapsConstantToZeroFrequency)
 {

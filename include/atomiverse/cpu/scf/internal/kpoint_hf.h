@@ -65,9 +65,11 @@ int fft_grid_size(std::array<int, 3> mesh);
 /// that of the crystal cell repeated by the mesh. Both need every point.
 /// @param mesh Mesh given by the user.
 /// @param owner Class named in the message.
-/// @throws std::invalid_argument when `time_reversal` is set or an axis has
-///         less than one point.
-void require_full_mesh(const ATV::electronic::MonkhorstPack& mesh, const char* owner);
+/// @param fft_mesh Fixed or computed FFT dimensions, if known.
+/// @return Checked grid size, or its lower bound of one until the grid is known.
+/// @throws std::invalid_argument for folded, invalid or unindexable meshes.
+int require_full_mesh(const ATV::electronic::MonkhorstPack& mesh, const char* owner,
+                      std::optional<std::array<int, 3>> fft_mesh = {});
 
 /// @brief In-place 3D FFT, NumPy `fftn` / `ifftn` normalization and
 ///        C-order index `iz + nz*(iy + ny*ix)`.

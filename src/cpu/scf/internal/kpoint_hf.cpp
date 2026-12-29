@@ -600,14 +600,27 @@ int fft_grid_size(std::array<int, 3> mesh)
     return size;
 }
 
-void require_full_mesh(const ATV::electronic::MonkhorstPack& mesh, const char* owner)
+int require_full_mesh(const ATV::electronic::MonkhorstPack& mesh, const char* owner,
+                      std::optional<std::array<int, 3>> fft_mesh)
 {
     if (mesh.time_reversal)
     {
         throw std::invalid_argument(std::string(owner) + ": the exchange needs every k point; set "
                                                          "time_reversal = false in the mesh");
     }
-    (void)electronic::sample_kpoints(mesh);
+    const int ng = fft_mesh ? fft_grid_size(*fft_mesh) : 1;
+    // Exchange stores ng * nk² entries. Divide out both copies of each axis
+    // so even a k-point count that would overflow int is never formed.
+    int capacity = std::numeric_limits<int>::max() / ng;
+    for (int axis : mesh.mesh)
+    {
+        if (axis < 1)
+            throw std::invalid_argument("MonkhorstPack: every axis of the k mesh needs at least one point");
+        capacity = capacity / axis / axis;
+        if (capacity == 0)
+            throw std::invalid_argument("k-point HF grid panels exceed the index range");
+    }
+    return ng;
 }
 
 KpointFft::KpointFft(std::array<int, 3> mesh)
@@ -1049,7 +1062,6 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::Monk
         throw std::runtime_error(std::string(tag) + ": Frame.box must be orthorhombic (triclinic cells are not "
                                                     "supported)");
     }
-    require_full_mesh(k_points, tag);
 
     const double L[3] = {frame.box.length(0) * units::kAngstromInBohr, frame.box.length(1) * units::kAngstromInBohr,
                          frame.box.length(2) * units::kAngstromInBohr};
@@ -1064,6 +1076,9 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::Monk
     const auto prims = grid_primitives(shells.shells, cpu_cycle ? 1 : 0);
     const auto mesh =
         requested ? *requested : fft_mesh_orthorhombic(L, prims.data(), static_cast<int>(prims.size()), kPrecision);
+    const int ng = require_full_mesh(k_points, tag, mesh);
+    if (nao > std::numeric_limits<int>::max() / ng)
+        throw std::invalid_argument("k-point HF grid panels exceed the index range");
     const double rcut = lattice_rcut(prims.data(), static_cast<int>(prims.size()), kPrecision);
     // Bloch integrals pair two shell centers. Collocation pairs a shell
     // with a point on the origin-centered FFT grid, including negative bins.
@@ -1098,10 +1113,6 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::Monk
                                                          : ": electron count across the k-mesh must be positive"));
     }
     const int nocc = restricted ? ne_total / 2 : 0;
-
-    const int ng = fft_grid_size(mesh);
-    if (nk > std::numeric_limits<int>::max() / ng / nk || nao > std::numeric_limits<int>::max() / ng)
-        throw std::invalid_argument("k-point HF grid panels exceed the index range");
 
     // Probe-charge Madelung on the Monkhorst–Pack supercell (tools.madelung).
     const double Ls[3] = {L[0] * k_points.mesh[0], L[1] * k_points.mesh[1], L[2] * k_points.mesh[2]};

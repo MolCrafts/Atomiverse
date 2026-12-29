@@ -187,3 +187,35 @@ def test_mesh_change_invalidates_solution_only_after_validation(unrestricted, ff
     assert method.energy() == 0
     if not unrestricted:
         assert method.occupations == []
+
+
+@pytest.mark.parametrize("unrestricted", [False, True])
+@pytest.mark.parametrize("nk,fft,k_axis", [(1, None, 36), (1, 31, 7), (2, 31, None)])
+def test_unindexable_mesh_preserves_force_solution(unrestricted, nk, fft, k_axis):
+    method = atv.scf.KUHF("STO-3G", nk, nk, tol=1e-11) if unrestricted else atv.scf.KRHF("STO-3G", tol=1e-11)
+    method.set_k_points(atv.scf.MonkhorstPack((nk, 1, 1), time_reversal=False))
+    if fft is not None:
+        method.set_fft_mesh((fft,) * 3)
+    method.calc_forces(_frame(_H2, 4))
+    energy, iterations = method.energy(), method.iterations()
+    assert method.converged() and iterations > 0
+
+    # Exchange needs one grid per ordered pair of k points, even on a one-point grid.
+    if k_axis is None:
+        with pytest.raises(ValueError, match="index range"):
+            method.set_fft_mesh((813,) * 3)
+    else:
+        with pytest.raises(ValueError, match="index range"):
+            method.set_k_points(atv.scf.MonkhorstPack((k_axis,) * 3, time_reversal=False))
+
+    assert tuple(method.k_points.mesh) == (nk, 1, 1)
+    assert not method.k_points.time_reversal
+    if fft is None:
+        assert method.fft_mesh is None
+    else:
+        assert tuple(method.fft_mesh) == (fft,) * 3
+    assert method.converged()
+    assert method.energy() == energy
+    assert method.iterations() == iterations
+    if not unrestricted:
+        assert method.occupations == [[2.0, 0.0]] * nk

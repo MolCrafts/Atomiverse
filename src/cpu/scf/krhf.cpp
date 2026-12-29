@@ -186,7 +186,7 @@ KRHF::KRHF(BasisSet basis_in, int charge_in, double tol_in, int max_iter_in, dou
 
 void KRHF::set_fft_mesh(std::array<int, 3> mesh)
 {
-    internal::fft_grid_size(mesh);
+    internal::require_full_mesh(k_points_, "KRHF", mesh);
     if (mesh != fft_mesh_)
     {
         fft_mesh_ = mesh;
@@ -196,7 +196,7 @@ void KRHF::set_fft_mesh(std::array<int, 3> mesh)
 
 void KRHF::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
 {
-    internal::require_full_mesh(mesh, "KRHF");
+    internal::require_full_mesh(mesh, "KRHF", fft_mesh_);
     if (mesh != k_points_)
     {
         k_points_ = mesh;

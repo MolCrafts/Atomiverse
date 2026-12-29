@@ -178,7 +178,7 @@ KUHF::KUHF(BasisSet basis_in, int n_alpha_in, int n_beta_in, int charge_in, doub
 
 void KUHF::set_fft_mesh(std::array<int, 3> mesh)
 {
-    internal::fft_grid_size(mesh);
+    internal::require_full_mesh(k_points_, "KUHF", mesh);
     if (mesh != fft_mesh_)
     {
         fft_mesh_ = mesh;
@@ -188,7 +188,7 @@ void KUHF::set_fft_mesh(std::array<int, 3> mesh)
 
 void KUHF::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
 {
-    internal::require_full_mesh(mesh, "KUHF");
+    internal::require_full_mesh(mesh, "KUHF", fft_mesh_);
     if (mesh != k_points_)
     {
         k_points_ = mesh;

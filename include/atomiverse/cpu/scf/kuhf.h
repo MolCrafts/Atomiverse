@@ -45,11 +45,13 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF
     ///        so `time_reversal` must be false. An even axis avoids Γ unless
     ///        the mesh is centered on it. A list of points is not accepted:
     ///        the Ewald correction of the exchange needs a uniform mesh.
-    /// @throws std::invalid_argument when `time_reversal` is set or an axis
-    ///         has less than one point.
+    /// @throws std::invalid_argument for a folded mesh, a nonpositive axis or
+    ///         a k-point pair grid that exceeds the index range.
     void set_k_points(const ATV::electronic::MonkhorstPack& mesh);
     /// @brief Fix the FFT quadrature. A change invalidates the last solve.
     /// @param mesh Positive odd point counts along x, y and z.
+    /// @throws std::invalid_argument for invalid dimensions or a grid that
+    ///         exceeds the index range with the current k points.
     void set_fft_mesh(std::array<int, 3> mesh);
     /// @brief Requested FFT grid, absent when estimated from the primitive exponents.
     [[nodiscard]] std::optional<std::array<int, 3>> fft_mesh() const { return fft_mesh_; }

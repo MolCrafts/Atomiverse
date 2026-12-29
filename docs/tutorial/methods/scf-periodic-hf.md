@@ -74,8 +74,15 @@ them from the Gaussian exponents. Tight all-electron cores may need very
 fine meshes. Check convergence by refining the mesh and inspecting the
 raw sum of forces. A finite grid can break translation symmetry.
 
+Exchange stores one FFT grid per ordered pair of k points. Both setters
+require $N_k^2 N_{\mathrm{FFT}} \le 2^{31}-1$, where each count is the
+product of the three mesh dimensions. With automatic quadrature,
+`set_k_points` checks $N_k^2$ alone. Setup checks the estimated grid and
+the basis size once the Frame is available.
+
 Changing either mesh clears the convergence flag, energy, iteration count
-and any restricted occupations. An invalid mesh leaves the last solve intact.
+and any restricted occupations. If a setter rejects a mesh, it raises
+`ValueError` and leaves both meshes and the last solve intact.
 
 The mesh is the `MonkhorstPack` of the other periodic methods. An axis with an
 even number of points avoids Γ unless `gamma_centered` is set. The exchange sums
