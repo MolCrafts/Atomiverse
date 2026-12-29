@@ -39,6 +39,33 @@ class GbN2 final : public Potential, public NeighborConsumer
     GbN2(std::vector<double> radii, std::vector<double> scales, std::vector<double> alpha, std::vector<double> beta,
          std::vector<double> gamma, Mode mode = Mode::NoCutoff, std::optional<double> cutoff = std::nullopt,
          double solute = 1, double solvent = 78.5, bool ace = true);
+    /// @brief Intrinsic radii in run lengths.
+    /// @return A copy in atom type order.
+    [[nodiscard]] std::vector<double> radii() const { return parameters(&Type::radius); }
+    /// @brief Signed screening factors.
+    /// @return A copy in atom type order.
+    [[nodiscard]] std::vector<double> scales() const { return parameters(&Type::screen); }
+    /// @brief Linear transform coefficients.
+    /// @return A copy in atom type order.
+    [[nodiscard]] std::vector<double> alpha() const { return parameters(&Type::alpha); }
+    /// @brief Quadratic transform coefficients.
+    /// @return A copy in atom type order.
+    [[nodiscard]] std::vector<double> beta() const { return parameters(&Type::beta); }
+    /// @brief Cubic transform coefficients.
+    /// @return A copy in atom type order.
+    [[nodiscard]] std::vector<double> gamma() const { return parameters(&Type::gamma); }
+    /// @brief Interaction cutoff in run lengths, absent for NoCutoff.
+    /// @return The value selected at construction.
+    [[nodiscard]] std::optional<double> cutoff() const { return model_.cutoff; }
+    /// @brief Relative solute permittivity.
+    /// @return The value selected at construction.
+    [[nodiscard]] double solute() const { return model_.solute; }
+    /// @brief Relative solvent permittivity.
+    /// @return The value selected at construction.
+    [[nodiscard]] double solvent() const { return model_.solvent; }
+    /// @brief Whether the ACE surface energy is included.
+    /// @return The value selected at construction.
+    [[nodiscard]] bool ace() const { return model_.ace; }
     /// @brief Report the displacement convention.
     /// @return The mode chosen at construction.
     [[nodiscard]] Mode mode() const { return model_.mode; }
@@ -59,7 +86,7 @@ class GbN2 final : public Potential, public NeighborConsumer
     [[nodiscard]] std::string name() const override { return "gb/n2"; }
     /// @brief Report the required neighbor range.
     /// @return Cutoff in run lengths, zero for all pairs.
-    [[nodiscard]] AccReal neighbor_cutoff() const override { return model_.cutoff; }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return model_.cutoff.value_or(0); }
     /// @brief Expose the neighbor requirement.
     /// @return This consumer in every mode.
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
@@ -90,8 +117,10 @@ class GbN2 final : public Potential, public NeighborConsumer
     struct Model
     {
         Mode mode;
-        double cutoff, dielectric_difference;
+        std::optional<double> cutoff;
+        double solute, solvent;
         bool ace;
+        double dielectric_difference{};
     } model_;
     struct Type
     {
@@ -99,6 +128,7 @@ class GbN2 final : public Potential, public NeighborConsumer
         double offset{}, scaled{}, area_energy{};
         size_t grid{};
     };
+    [[nodiscard]] std::vector<double> parameters(double Type::* field) const;
     struct Neck
     {
         double center, amplitude;

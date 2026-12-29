@@ -200,6 +200,15 @@ void bind_potentials(nb::module_& m)
              nb::arg("radii"), nb::arg("scales"), nb::arg("alpha"), nb::arg("beta"), nb::arg("gamma"),
              nb::arg("mode") = Gb::Mode::NoCutoff, nb::arg("cutoff") = nb::none(), nb::arg("solute") = 1.,
              nb::arg("solvent") = 78.5, nb::arg("ace") = true);
+    neck.def_prop_ro("radii", &cpu::GbN2::radii, "Intrinsic radii in run lengths.");
+    neck.def_prop_ro("scales", &cpu::GbN2::scales, "Signed screening factors.");
+    neck.def_prop_ro("alpha", &cpu::GbN2::alpha, "Linear transform coefficients.");
+    neck.def_prop_ro("beta", &cpu::GbN2::beta, "Quadratic transform coefficients.");
+    neck.def_prop_ro("gamma", &cpu::GbN2::gamma, "Cubic transform coefficients.");
+    neck.def_prop_ro("cutoff", &cpu::GbN2::cutoff, "Interaction cutoff in run lengths, absent for NoCutoff.");
+    neck.def_prop_ro("solute", &cpu::GbN2::solute, "Relative solute permittivity.");
+    neck.def_prop_ro("solvent", &cpu::GbN2::solvent, "Relative solvent permittivity.");
+    neck.def_prop_ro("ace", &cpu::GbN2::ace, "Whether the ACE surface energy is included.");
     neck.def_prop_ro("mode", &cpu::GbN2::mode, "Pair displacement convention.");
     python::bind_born_results(neck);
     auto first = nb::class_<cpu::GbObc1>(m, "GbObc1",

@@ -25,12 +25,10 @@ struct ObcWalk
     {
         if (!ctx.frame.has("atoms", kAtom_type.key) || !ctx.frame.has("atoms", kAtom_charge.key))
             throw std::invalid_argument(std::string(name) + ": supply atoms.type and atoms.charge");
+        const auto& units = ctx.runtime.units;
+        self.k_ = units.coulomb_constant() * self.model_.dielectric_difference;
         if constexpr (!std::is_same_v<std::remove_cvref_t<decltype(self)>, GbN2>)
-        {
-            const auto& units = ctx.runtime.units;
-            self.k_ = units.coulomb_constant() * self.model_.dielectric_difference;
             self.types_ = self.model_.types(units, name);
-        }
         const int n = ctx.frame.nlocal();
         if (self.model_.mode == potentials::internal::ObcModel::Mode::CutoffNonPeriodic)
             self.offsets_.resize(n);
@@ -58,7 +56,8 @@ struct ObcWalk
         const int n = f.nlocal();
         if (self.tags_.size() != static_cast<size_t>(n))
             throw std::runtime_error(std::string(name) + ": rebuild after changing atom count");
-        const bool cut = self.model_.cutoff > 0;
+        const double cutoff = self.neighbor_cutoff();
+        const bool cut = cutoff > 0;
         const auto* list = (gbn2 || cut) ? ctx.runtime.md.pair_list : nullptr;
         if ((gbn2 || cut) && !list)
             throw std::runtime_error(std::string(name) + ": install a half neighbor list");
@@ -79,7 +78,7 @@ struct ObcWalk
         {
             for (int d = 0; d < 3; ++d)
             {
-                if (!(f.box.face_height(d) >= 2 * self.model_.cutoff))
+                if (!(f.box.face_height(d) >= 2 * cutoff))
                 {
                     throw std::invalid_argument(std::string(name) +
                                                 ": periodic cell width must cover twice the cutoff");
@@ -92,10 +91,10 @@ struct ObcWalk
             const double outer = list->cutoff + ctx.runtime.md.neighbor_skin;
             if constexpr (obc1)
             {
-                if (!(list->cutoff >= self.model_.cutoff))
+                if (!(list->cutoff >= cutoff))
                     throw std::invalid_argument(std::string(name) + ": neighbor list must cover the cutoff");
             }
-            else if (!(outer > self.model_.cutoff))
+            else if (!(outer > cutoff))
             {
                 throw std::invalid_argument("GbObc2: use a positive neighbor skin or a neighbor cutoff "
                                             "larger than the OBC-II cutoff");
@@ -170,7 +169,7 @@ struct ObcWalk
         const int* image_owner = torn ? ctx.runtime.md.image_owner : nullptr;
         if (torn && f.nghost() > 0 && (!image_owner || ctx.runtime.md.image_owner_rows != f.n_total()))
             throw std::runtime_error(std::string(name) + ": needs all atoms on one process");
-        const double inv_cutoff = cut ? 1 / self.model_.cutoff : 0;
+        const double inv_cutoff = cut ? 1 / cutoff : 0;
         bool coincident = false;
         pass.open(team, team, n);
 #pragma omp parallel num_threads(team) if (team > 1) reduction(|| : coincident)
@@ -227,7 +226,7 @@ struct ObcWalk
                             coincident = true;
                             continue;
                         }
-                        const double rc2 = self.model_.cutoff * self.model_.cutoff;
+                        const double rc2 = cutoff * cutoff;
                         if (cut && (obc1 ? r2 >= rc2 : r2 > rc2))
                             continue;
                         // At half a cell both opposite images can be in the

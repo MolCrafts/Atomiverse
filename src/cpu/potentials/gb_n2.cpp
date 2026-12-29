@@ -6,7 +6,7 @@ namespace ATV::cpu
 {
 GbN2::GbN2(std::vector<double> radii, std::vector<double> scales, std::vector<double> alpha, std::vector<double> beta,
            std::vector<double> gamma, Mode mode, std::optional<double> cutoff, double solute, double solvent, bool ace)
-    : model_{mode, cutoff.value_or(0), 0, ace}
+    : model_{mode, cutoff, solute, solvent, ace}
 {
     if (mode != Mode::NoCutoff && mode != Mode::CutoffNonPeriodic && mode != Mode::CutoffPeriodic)
         throw std::invalid_argument("GbN2: unknown cutoff mode");
@@ -26,13 +26,18 @@ GbN2::GbN2(std::vector<double> radii, std::vector<double> scales, std::vector<do
         types_.push_back({radii[i], scales[i], alpha[i], beta[i], gamma[i]});
 }
 
+std::vector<double> GbN2::parameters(double Type::* field) const
+{
+    std::vector<double> values(types_.size());
+    std::ranges::transform(types_, values.begin(), field);
+    return values;
+}
+
 void GbN2::build(const BuildContext& ctx)
 {
     const auto& u = ctx.runtime.units;
     nm_ = u.length_from_angstrom(10);
-    const double charge = u.charge_from_electron(1);
     const double kj = 1000 / (units::avogadro * u.physical().energy().scale);
-    k_ = 138.935485 * kj * nm_ * model_.dielectric_difference / (charge * charge);
 
     std::vector<double> grid;
     for (auto& a : types_)

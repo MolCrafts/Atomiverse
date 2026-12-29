@@ -48,7 +48,8 @@ TEST(GbN2, LaunchAddsOpenSolventEnergyAndNeutralScreeningForces)
     GbN2 gb({1.17, 1.775, 1.8}, {1.425952, 1.058554, -0.703469}, {0.78844, 0.733756, 0.867814},
             {0.798699, 0.506378, 0.876635}, {0.437334, 0.205844, 0.387882});
     // OpenMM 8.6.1.dev-b399af4 Reference GBSAGBn2Force, NoCutoff, ACE,
-    // kappa=0, eps=1/78.5. Same xyz, q and type parameters as the Python pins.
+    // kappa=0, eps=1/78.5, coupling 138.93545764498222 kJ nm/mol/e².
+    // Same xyz, q and type parameters as the Python pins.
     std::array<double, 22> polar{};
     std::array<double, 22> total{};
     atv_test::Reference pins("gb_n2");
@@ -79,4 +80,12 @@ TEST(GbN2, LaunchAddsOpenSolventEnergyAndNeutralScreeningForces)
             EXPECT_NEAR(f.span(key)[i], force, 1e-8 * std::abs(force));
         }
     }
+
+    // The run dielectric divides only the polar energy, leaving ACE unchanged.
+    ctx.units.dielectric = 2;
+    gb.build({ctx, f});
+    gb.launch({ctx, f, 0, 0});
+    EXPECT_NEAR(gb.polar_energy(), polar[12] / 8.368, 1e-8 * std::abs(polar[12] / 8.368));
+    const double ace = (total[12] - polar[12]) / 4.184;
+    EXPECT_NEAR(gb.ace_energy(), ace, 1e-8 * std::abs(ace));
 }

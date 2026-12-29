@@ -942,13 +942,20 @@ gb = atv.potentials.GbN2(
 )
 driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(6, 0))
 driver.set_evaluator(gb).run(frame)
+print(gb.radii, gb.cutoff, gb.ace)
 print(gb.polar_energy, gb.ace_energy, frame["atoms"]["fx"])
 print(dict(zip(gb.radius_tags, gb.born_radii)))
 ```
 
 Here energies are in kcal/mol, forces in kcal/mol/Å and radii in Å.
 `solute` and `solvent` are relative permittivities, defaulting to 1 and
-78.5. Keep distinct positions inside the open box. The default
+78.5. The polar term uses the run’s Coulomb constant and dielectric.
+Every constructor argument has a read-only property of the same name.
+The five type tables return copies. For example, `radii` gives the
+intrinsic radii by type, while `born_radii` gives the effective radii
+by atom after evaluation. The cutoff is `None` in `NoCutoff` mode.
+
+Keep distinct positions inside the open box. The default
 `NoCutoff` mode requires a neighbor list spanning every pair in the
 solute, so choose a reach larger than its diameter.
 
