@@ -337,8 +337,17 @@ Constructors
 
 ``NEVPT2(rhf).calc_energy(frame, ncas, nelecas)``
     Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
-    orbitals and an even electron count. Returned energies are in Hartree,
+    orbitals and an even electron count. The orbital gradient tolerance
+    is ``max(rhf.tol, 1e-10)`` Hartree. Returned energies are in Hartree,
     with e_corr relative to e_casscf. Frame retains the RHF energy.
+
+``QDNEVPT2(rhf, ncas, nelecas, weights).calc_energy(frame)``
+    Hermitian strongly contracted QD-NEVPT2 with common closed-shell
+    CASSCF orbitals. Nonnegative weights summing to one optimize the
+    orbitals. Read-only ``ncas``, ``nelecas`` and ``weights`` preserve the input,
+    including zeros for roots omitted from the model. Read selected
+    ``root_energies``, ``effective_hamiltonian`` and sorted ``energies``
+    in Hartree. The Frame retains the RHF total.
 
 ``FCI(rhf)`` / ``CudaFCI(rhf)``
     ``FCI`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.

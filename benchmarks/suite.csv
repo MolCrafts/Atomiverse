@@ -250,3 +250,4 @@ pw.dfpt,dft/dfpt,Quantum ESPRESSO,--threads 1
 md.fix-move,molecular-dynamics/constant-velocity-pull-prescribed-motion,LAMMPS,--size 36 --steps 100 --threads 1
 component.pair.coul-soft-cross,force-fields/solute-solvent-soft-core-decoupling,OpenMM,--size 36 --steps 10 --threads 1
 component.pair.lj-soft-cross,force-fields/solute-solvent-soft-core-decoupling,OpenMM,--size 36 --steps 10 --threads 1
+scf.qd-nevpt2,post-hf/caspt2-pc-nevpt2-qd-nevpt2,PySCF,--variant hydrogen --size 6 --threads 1
