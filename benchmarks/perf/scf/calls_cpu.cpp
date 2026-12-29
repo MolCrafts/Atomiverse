@@ -490,7 +490,7 @@ ATV_CALL("ee-adc2", waters, 4, {
 // atv_perf run --case scf.eom-ee-ccsd-cpu --size 9 --threads 1 --warmup 0 --repeats 1
 // Nine waters, Cartesian STO-3G, fresh RHF + CCSD + three singlets, AMD EPYC 9655.
 // After a two-water warmup, best of five alternating calls on one thread,
-// native 31.200 s, Python 31.562 s, PySCF 2.15.1 EOMEESinglet.kernel 47.025 s.
+// native 31.717 s, Python 29.943 s, PySCF 2.15.1 EOMEESinglet.kernel 53.337 s.
 // RHF energy 1e-11 Ha, gradient 1e-9, CCSD amplitudes 1e-10, right residuals <= 1e-9 Ha.
 ATV_CALL("eom-ee-ccsd", waters, 9, {
     auto hf = rhf();
