@@ -41,13 +41,14 @@ ATV_PERF_CASE(s, {"scf.hf-guess-cpu",
         const double a = std::sqrt(1 - z * z);
         const std::array radial{a * std::cos(t), a * std::sin(t), z};
         const std::array tangent{-std::sin(t), std::cos(t), 0.};
+        const int shell = i / 6;
         const int o = 3 * i + 1;
         frame.span(kAtom_atomic_number)[o] = 8;
         frame.span(kAtom_atomic_number)[o + 1] = frame.span(kAtom_atomic_number)[o + 2] = 1;
         for (int d = 0; d < 3; ++d)
         {
             auto x = frame.span(axes[d]);
-            x[o] = (3.15 + 3.2 * (i / 6) + 0.03 * (i % 6)) * radial[d];
+            x[o] = (3.15 + 3.2 * shell + 0.03 * (i % 6)) * radial[d];
             x[o + 1] = x[o] - 0.957 * radial[d];
             x[o + 2] = x[o] + 0.24 * radial[d] + 0.927 * tangent[d];
         }
@@ -65,7 +66,9 @@ ATV_PERF_CASE(s, {"scf.hf-guess-cpu",
         if (s.threads() > 0)
             mf.set_threads(s.threads());
         if (seed)
+        {
             density = mf.initial_density(frame);
+        }
         else
         {
             mf.calc_energy(frame);
@@ -84,8 +87,10 @@ ATV_PERF_CASE(s, {"scf.hf-guess-cpu",
         s.check_invariant("symmetry", xt::amax(xt::abs(density - xt::transpose(density)))(), 1e-14, "e",
                           "The starting AO density is symmetric");
         if (waters == 120 && spherical && guess == "minao")
+        {
             s.check_oracle("chloride_1s", density(0, 0), 2.187211565342868, 1e-9, 0, "e",
                            "PySCF 2.15.1 RHF def2-SVP Cl⁻(H₂O)120 get_init_guess(key='minao')");
+        }
     }
     else
     {

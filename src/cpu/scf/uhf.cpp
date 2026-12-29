@@ -35,7 +35,7 @@ SCFInitialGuess UHF::initial_density(const Frame& frame, RealMatrix* overlap) co
 {
     UHF start{basis_, n_alpha_, n_beta_, charge_};
     start.cold_start_(*this, frame, overlap);
-    return {std::move(start.P_alpha_), std::move(start.P_beta_), true, true};
+    return {start.P_alpha_, start.P_beta_, true, true};
 }
 
 DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style, const SCFInitialGuess* guess)

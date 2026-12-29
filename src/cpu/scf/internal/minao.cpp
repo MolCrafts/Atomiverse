@@ -215,8 +215,10 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals)
     RealMatrix P = xt::empty<double>({n_target, n_target});
     linalg::internal::syrk_lower('N', n_target, n_minao, 1.0, mo.data(), n_target, 0.0, P.data(), n_target);
     for (int j = 0; j < n_target; ++j)
+    {
         for (int i = j + 1; i < n_target; ++i)
             P(j, i) = P(i, j);
+    }
     return P;
 }
 
