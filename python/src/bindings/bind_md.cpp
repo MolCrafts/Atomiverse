@@ -351,8 +351,10 @@ class MdHandle
     static void set_electrode_field(cpu::md::ConstPotBO& solver, double Ex, double Ey, double Ez)
     {
         if (attached_solvers_.contains(&solver))
+        {
             throw std::invalid_argument("ConstPotBO: call set_field before MD.set_observer and use a new MD "
                                         "driver for a different field");
+        }
         solver.set_field(Ex, Ey, Ez);
     }
 
