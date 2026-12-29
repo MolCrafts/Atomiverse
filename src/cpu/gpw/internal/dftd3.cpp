@@ -1055,12 +1055,18 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
     const double cutoff = reach / to_bohr;
     const auto* list = mounted ? mounted->runtime.md.pair_list : nullptr;
     if (list && list->cutoff >= cutoff && list->cutoff + mounted->runtime.md.neighbor_skin > cutoff)
+    {
         candidates.emplace(*mounted, NeighborListMode::Half, cutoff, "Molecular D3");
+    }
     else if (mounted && triples)
+    {
         throw std::runtime_error("Molecular D3 ATM needs a NeighborList covering all cutoffs with positive skin "
                                  "or a larger neighbor cutoff");
+    }
     else
+    {
         neighbors_->refresh(pos, reach);
+    }
     // Every contribution within the independent CN cutoff survives.
     neighbors_->for_each(candidates, pos, cn_cutoff,
                          [&](std::size_t i, int j, const std::array<double, 3>&, double r2) {

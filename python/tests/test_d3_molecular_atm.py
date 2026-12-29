@@ -183,3 +183,15 @@ def test_atm_rejects_exclusive_list_boundary(potential):
         _driver(potential(pair_cutoff=2, s9=1), 40, 0).run(frame)
     with pytest.raises(RuntimeError, match=r"[Nn]eighbor"):
         atv.Evaluate(units="electron").set_evaluator(potential(s9=1e-17)).run(frame)
+
+
+@pytest.mark.parametrize("potential,off,on", _PINS)
+def test_d3_wrapped_coordinates_and_multiple_images(potential, off, on):
+    # A box smaller than twice the cutoff lists several images of each pair.
+    # Both scales must still recover the isolated simple-dftd3 pins above.
+    for scale, (energy, forces) in enumerate((off, on)):
+        frame = _frame(_Z, _XYZ)
+        frame.box = molpy.Box.cube(35)
+        e, f = _result(_driver(potential(s9=scale)), frame)
+        assert e == pytest.approx(energy, abs=1e-10, rel=0)
+        np.testing.assert_allclose(f, forces, atol=1e-9, rtol=0)
