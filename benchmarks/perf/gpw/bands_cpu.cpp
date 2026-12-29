@@ -4,6 +4,12 @@
 /// Hydrogen dimers on a cubic lattice of spacing 7 Bohr. One 320 Ry grid,
 /// analytic local potential, DZV-GTH-PADE/GTH-PBE-q1. All occupied and
 /// virtual levels at 12 points (11 intervals in reciprocal lattice units).
+///
+/// 128 H atoms, AMD EPYC 9655 96-Core Processor, one rank, eight OpenMP
+/// threads, single-threaded BLAS. Alternate Python Bands.compute, cp2k.psmp
+/// -i matched.inp and atv_perf run --case gpw.bands-cpu --threads 8
+/// --warmup 0 --repeats 1. Best of five after one warm-up round, respectively
+/// 6.07581 s, 29.7400 s (CP2K 2026.2) and 7.87813 s.
 
 #include <array>
 #include <stdexcept>

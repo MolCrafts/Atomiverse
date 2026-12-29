@@ -580,7 +580,8 @@ def test_bands_geometry_dispersion(h, model, shift):
     assert method.last_result.e_disp == 0
     assert dispersion != 0
     assert on.energy_ha - off.energy_ha == pytest.approx(dispersion, abs=1e-10, rel=0)
-    assert on.energy_ha - off.energy_ha == pytest.approx(shift, abs=1e-6, rel=0)
+    # Resolve even the 5.67e-10 Ha three-body increment in D4.
+    assert on.energy_ha - off.energy_ha == pytest.approx(shift, abs=1e-10, rel=0)
     assert off.energy_ha == pytest.approx(_BARE_H2_HA, abs=1e-5, rel=0)
     assert on.energy_ha == pytest.approx(_BARE_H2_HA + shift, abs=1e-5, rel=0)
     np.testing.assert_array_equal(on.kfrac, points)
