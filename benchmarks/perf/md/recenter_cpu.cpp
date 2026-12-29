@@ -29,7 +29,7 @@ ATV_PERF_CASE(s, {"md.recenter-cpu", Backend::cpu, Scope::steady_loop, "Shift an
         throw UsageError("Recenter needs a side in [6,1290]");
     auto frame = liquid::make_liquid(side, 0.0177, false);
     frame.block("atoms").insert(cpu::kAtomGroupMask.key,
-                                {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+                                {ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
     auto mask = frame.span(cpu::kAtomGroupMask);
     for (int i = 0; i < frame.nlocal(); ++i)
         mask[i] = 2 + i % 2;
