@@ -1,5 +1,8 @@
 /// @brief A fixed spring on a solute surrounded by a thermal LJ liquid.
 /// atv_perf run --case md.spring-tether-cpu --size 36 --steps 100 --threads 1
+/// Public Python, 46,656 atoms (512 restrained), 10 warm-up steps per start,
+/// best of five alternating MD.run(frame, 100) and LAMMPS 22 Jul 2025 run 100.
+/// AMD EPYC 9655, one thread each. Atomiverse 0.760437 s, LAMMPS 1.356988 s.
 #include "../components/host.h"
 #include "atomiverse/cpu/dynamics/fix_spring_tether.h"
 #include "atomiverse/cpu/frame/group_mask.h"
