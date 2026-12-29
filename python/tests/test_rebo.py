@@ -63,8 +63,46 @@ def test_run_matches_rebo(values, rows, driver):
         md.set_neighbor(neighbors)
         md.set_evaluator(term)
         md.run(frame, 0)
+    _check(frame, values, rows)
+
+
+def _check(frame, values, rows):
     actual = [frame.meta["energy"], frame.meta["energy_pair"], *frame.meta["stress"]]
     np.testing.assert_allclose(actual, values, rtol=1e-8, atol=0)
     atoms = frame["atoms"]
     forces = np.column_stack([atoms["f" + axis] for axis in "xyz"])
     np.testing.assert_allclose(forces[np.argsort(atoms["tag"])], rows[:, 4:], rtol=1e-8, atol=0)
+
+
+def test_run_across_faces_in_reverse_order():
+    values, rows = next(_pins())
+    frame = _frame(rows[::-1], shift=[6.2, 11.1, 12.0])
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
+    driver.set_evaluator(atv.potentials.REBO()).run(frame)
+    _check(frame, values, rows[::-1])
+
+
+@pytest.mark.parametrize("cutoff", [None, 1.99])
+def test_run_requires_neighbor_coverage(cutoff):
+    _, rows = next(_pins())
+    driver = atv.Evaluate(units="metal")
+    if cutoff is not None:
+        driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.3))
+    driver.set_evaluator(atv.potentials.REBO())
+    with pytest.raises(RuntimeError, match=r"neighbor|Neighbor"):
+        driver.run(_frame(rows))
+
+
+@pytest.mark.parametrize("fault", ["units", "absent", "oxygen", "coincident"])
+def test_run_rejects_invalid_inputs(fault):
+    _, rows = next(_pins())
+    style = "real" if fault == "units" else "metal"
+    if fault == "oxygen":
+        rows[0, 0] = 8
+    if fault == "coincident":
+        rows[0, 1:4] = rows[1, 1:4]
+    driver = atv.Evaluate(units=style).set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
+    driver.set_evaluator(atv.potentials.REBO())
+    frame = _frame(rows, style=style, species=fault != "absent")
+    with pytest.raises((ValueError, RuntimeError), match=r"atomic_number|metal|distinct"):
+        driver.run(frame)

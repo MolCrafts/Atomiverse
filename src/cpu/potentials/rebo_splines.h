@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <numbers>
 
 namespace ATV::cpu::internal::rebo
@@ -55,9 +56,9 @@ inline Fit angular(bool hydrogen, double x, double n)
         return Fit{value, slope, 0, 0};
     };
     if (hydrogen)
-        return polynomial(5 + (x >= -.8333333333) + (x >= -.5));
+        return polynomial(x < -.8333333333 ? 5 : x < -.5 ? 6 : 7);
     if (x < -.3333333333)
-        return polynomial((x >= -.6666666667) + (x >= -.5));
+        return polynomial(x < -.6666666667 ? 0 : x < -.5 ? 1 : 2);
     if (n <= 3.2)
         return polynomial(3);
     if (n >= 3.7)

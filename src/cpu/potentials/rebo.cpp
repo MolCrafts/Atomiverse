@@ -65,7 +65,7 @@ class Geometry
   public:
     Geometry(const Frame& f, const PairList& list, std::span<const Counts> counts)
         : list_(list), x_(f.span(kAtom_x).data()), y_(f.span(kAtom_y).data()), z_(f.span(kAtom_z).data()),
-          species_(f.span(kAtom_atomic_number)), counts_(counts)
+          species_(f.span(kAtom_atomic_number).data()), counts_(counts)
     {
     }
 
@@ -75,7 +75,7 @@ class Geometry
         {
             const int j = list_.neighbors[list_.firstneigh[i] + cursor++];
             const bool h = species_[j] == 1;
-            const auto& p = radial[(species_[i] == 1) + h];
+            const auto& p = radial[static_cast<int>(species_[i] == 1) + static_cast<int>(h)];
             const Vec3 d{x_[j] - x_[i], y_[j] - y_[i], z_[j] - z_[i]};
             const double sq = d.norm_squared();
             if (sq >= p.outer * p.outer)
@@ -190,8 +190,10 @@ class Geometry
 
   private:
     const PairList& list_;
-    const StorageReal *x_, *y_, *z_;
-    Span<const int> species_;
+    const StorageReal* x_;
+    const StorageReal* y_;
+    const StorageReal* z_;
+    const int* species_;
     std::span<const Counts> counts_;
 };
 
@@ -229,7 +231,7 @@ class BondPass
     {
         const int j = a.atom;
         const Leg b{i, hydrogen, a.unit * (-1), a.length, a.weight};
-        const int kind = hydrogen + a.hydrogen;
+        const int kind = static_cast<int>(hydrogen) + static_cast<int>(a.hydrogen);
         const auto& p = radial[kind];
         const double rep = p.a * std::exp(-p.alpha * a.length);
         const double vr = rep * (1 + p.q / a.length);
@@ -252,7 +254,9 @@ class BondPass
         const double total = vr + order * va;
         if (forces_ || stress_)
         {
-            const double dvr = -p.alpha * vr - rep * p.q / (a.length * a.length);
+            // Keep the common exponential outside the radial derivative.
+            // At the C-H minimum the two radial forces cancel to nine digits.
+            const double dvr = rep * (-p.alpha - p.q / (a.length * a.length) - p.q * p.alpha / a.length);
             const double dq = attractive * (pi.dq + d * t.dq);
             const auto first = gradient(i, a, left_, attractive, attractive * (pi.dx + d * t.dx), dq);
             const auto second = gradient(j, b, right_, attractive, attractive * (pi.dy + d * t.dy), dq);
@@ -350,7 +354,7 @@ class BondPass
     md::ForceRows rows_;
     md::Voigt6& virial_;
     bool forces_, stress_;
-    Environment left_, right_;
+    Environment left_{}, right_{};
 };
 } // namespace
 
@@ -375,15 +379,15 @@ void REBO::launch(const LaunchContext& ctx)
         throw std::runtime_error("REBO requires a full neighbor list with ghost rows and cutoff >= 2 angstrom");
     if (!frame.has("atoms", kAtom_atomic_number.key))
         throw std::invalid_argument("REBO requires atomic_number on every atom");
-    const auto species = std::as_const(frame).span(kAtom_atomic_number);
-    const auto tags = std::as_const(frame).span(kAtom_tag);
+    const auto* species = std::as_const(frame).span(kAtom_atomic_number).data();
+    const auto* tags = std::as_const(frame).span(kAtom_tag).data();
     for (int i = 0; i < frame.n_total(); ++i)
         if (species[i] != 1 && species[i] != 6)
             throw std::invalid_argument("REBO requires atomic_number 1 or 6");
     const Geometry geometry(frame, *list, coordination_);
     for (int i = 0; i < frame.n_total(); ++i)
     {
-        auto counts = geometry.count(i);
+        const auto counts = geometry.count(i);
         if (i < static_cast<int>(coordination_.size()))
             coordination_[i] = counts;
     }
