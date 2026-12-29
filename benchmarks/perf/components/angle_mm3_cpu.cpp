@@ -1,5 +1,9 @@
 // atv_perf run --case component.angle.mm3-cpu --size 37 --threads 1 --steps 10
-// Use --artifacts snapshots for the frozen melt in tag order after sorting by id.
+// Add --warmup 1 --repeats 1 --artifacts snapshots. Alternate five warmed samples,
+// each with 10 evaluations of 50,653 beads and 47,915 angles at density 0.8.
+// Unshifted LJ cutoff 2.5, skin 0.3, all weights one. One AMD EPYC 9655 thread.
+// LAMMPS 22 Jul 2025 Update 4, run 0 pre yes post no on the frozen snapshot.
+// Native 0.239506 s vs 0.734802 s. Python Evaluate.run 0.502074 s vs 0.803396 s.
 #include "../core/timer.h"
 #include "../md/snapshot.h"
 #include "atomiverse/cpu/dynamics/md.h"
