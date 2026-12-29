@@ -77,7 +77,7 @@ TEST(PairSDK, LaunchWeightsReversedCrossRowWithCachedAndDirectSpecials)
         }
         cpu::Context ctx;
         ctx.md.pair_list = &rows;
-        PairSDK pair({{{0, 0}, {1, 1}}, {{1, 0}, {"lj12_5", 2, 4.5}}, {{1, 1}, {"lj12_4", 1, 1}}}, 9, true,
+        PairSDK pair({{{0, 0}, {0, 1, 3}}, {{1, 0}, {"lj12_5", 2, 4.5}}, {{1, 1}, {"lj12_4", 1, 1}}}, 9, true,
                      {0, 0, 0.5});
         pair.build({ctx, f});
         pair.launch({ctx, f, 0, 0});
@@ -110,6 +110,20 @@ TEST(PairSDK, LaunchRejectsOnlyActiveTypedCoincidences)
         active.build({ctx, f});
         EXPECT_THROW(active.launch({ctx, f, 0, 0, true, stress}), std::runtime_error);
     }
+}
+
+TEST(PairSDK, LaunchKeepsSingleTypedRowInForceOnlyWalk)
+{
+    auto f = pt::four_atom_chain();
+    auto rows = pt::only_14();
+    cpu::Context ctx;
+    ctx.md.pair_list = &rows;
+    PairSDK pair({{{0, 0}, {"lj12_6", 1, 4.5}}}, 5);
+    pair.build({ctx, f});
+    pair.launch({ctx, f, 0, 0, true, false});
+    // At sigma the 12–6 force is 24 epsilon / sigma.
+    EXPECT_NEAR(f.span(kAtom_fx)[0], -24 / 4.5, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_fx)[3], 24 / 4.5, 1e-12);
 }
 
 TEST(PairSDK, LaunchUsesTypedPowersWithIndependentForceAndStressRequests)

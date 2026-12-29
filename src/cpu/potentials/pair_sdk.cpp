@@ -58,11 +58,15 @@ PairSDK::PairSDK(const std::map<std::pair<int, int>, Coefficient>& coeffs, doubl
         const double a = scale * v.epsilon * std::pow(v.sigma, n);
         const double b = scale * v.epsilon * std::pow(v.sigma, m);
         Entry e{rc * rc, a, b, n * a, m * b, 0, power};
-        if (shift && v.epsilon > 0)
-            e.offset = e.radial(1 / e.rc2, 1).energy;
-        if (!std::isnormal(e.rc2) || !std::isfinite(e.offset) || !std::isfinite(e.na) || !std::isfinite(e.mb) ||
+        if (!std::isnormal(e.rc2) || !std::isfinite(e.na) || !std::isfinite(e.mb) ||
             (v.epsilon > 0 && (!std::isnormal(a) || !std::isnormal(b))))
             throw std::invalid_argument("lj/spica cannot represent derived coefficients");
+        if (shift && v.epsilon > 0)
+        {
+            e.offset = e.radial(1 / e.rc2, 1).energy;
+            if (!std::isfinite(e.offset))
+                throw std::invalid_argument("lj/spica cannot represent the energy shift");
+        }
         table_[i * width_ + j] = table_[j * width_ + i] = e;
         cutoff_ = std::max(cutoff_, rc);
     }

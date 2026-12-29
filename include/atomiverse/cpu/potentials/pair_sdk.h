@@ -39,11 +39,13 @@ class PairSDK final : public Potential, public NeighborConsumer
         /// @brief Specify a 9–6 well.
         /// @param depth Well depth [energy].
         /// @param length Zero crossing [length].
+        Coefficient(double depth, double length) : Coefficient("lj9_6", depth, length) {}
+
+        /// @brief Specify a 9–6 well with its own cutoff.
+        /// @param depth Well depth [energy].
+        /// @param length Zero crossing [length].
         /// @param radius Override for the cutoff [length].
-        Coefficient(double depth, double length, std::optional<double> radius = std::nullopt)
-            : Coefficient("lj9_6", depth, length, radius)
-        {
-        }
+        Coefficient(double depth, double length, double radius) : Coefficient("lj9_6", depth, length, radius) {}
 
         /// @brief Choose the powers explicitly.
         /// @param form One of lj9_6, lj12_4, lj12_5 or lj12_6.
@@ -106,7 +108,8 @@ class PairSDK final : public Potential, public NeighborConsumer
             // in both the potential and -U'(r)/r.
             using Power = internal::SDKPower;
             const double q2 = q * q;
-            double r, d;
+            double r = q2 * q;
+            double d = r;
             if (power == Power::lj96)
             {
                 d = q * std::sqrt(q);
@@ -121,10 +124,6 @@ class PairSDK final : public Potential, public NeighborConsumer
             {
                 r = q2 * std::sqrt(q);
                 d = r * q;
-            }
-            else
-            {
-                r = d = q2 * q;
             }
             return {w * q * r * (na * d - mb), w * (r * (a * d - b) - offset)};
         }

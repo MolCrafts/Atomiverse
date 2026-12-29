@@ -127,9 +127,11 @@ void bind_potentials(nb::module_& m)
                 using Coefficient = cpu::PairSDK::Coefficient;
                 std::map<std::pair<int, int>, Coefficient> table;
                 for (const auto& [key, row] : coeffs)
+                {
                     table.emplace(
                         key,
                         std::visit([](const auto& values) { return std::make_from_tuple<Coefficient>(values); }, row));
+                }
                 new (self) cpu::PairSDK(table, cutoff, shift, special);
             },
             nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
