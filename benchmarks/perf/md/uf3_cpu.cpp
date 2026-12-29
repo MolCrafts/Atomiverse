@@ -8,6 +8,7 @@
 
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
+#include "atomiverse/cpu/dynamics/temp_rescale.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -28,35 +29,37 @@ std::string silicon_tables(const cpu::SWPotential& si)
 {
     std::ostringstream out;
     out << std::setprecision(17);
-    auto knots = [&](int radius) {
+    auto knots = [&](int radius, int intervals) {
         out << "0 0 0 ";
-        for (int q = 0; q <= 4 * radius; ++q)
-            out << .25 * q << ' ';
+        for (int q = 0; q <= intervals; ++q)
+            out << static_cast<double>(radius * q) / intervals << ' ';
         out << radius << ' ' << radius << ' ' << radius << '\n';
     };
-    auto distance = [](int i) { return std::max(1., .25 * (i - 1)); };
+    auto distance = [](int i, double h) { return std::max(1., h * (i - 1)); };
     out << "#UF3 POT UNITS: metal\n2B Si Si 0 3 uk\n6 31\n";
-    knots(6);
+    knots(6, 24);
     out << "27\n";
     for (int i = 0; i < 24; ++i)
-        out << .5 * si.phi2(distance(i)) << ' ';
-    out << "0 0 0\n#\n#UF3 POT UNITS: metal\n3B Si Si Si 0 3 uk\n8 4 4 39 23 23\n";
-    knots(8);
-    knots(4);
-    knots(4);
-    out << "19 19 35\n";
-    for (int i = 0; i < 19; ++i)
+        out << .5 * si.phi2(distance(i, .25)) << ' ';
+    out << "0 0 0\n#\n#UF3 POT UNITS: metal\n3B Si Si Si 0 3 uk\n8 4 4 15 15 15\n";
+    // Equal fractional spacing along the three sides, finer sampling for the steep pair core.
+    knots(8, 8);
+    knots(4, 8);
+    knots(4, 8);
+    out << "11 11 11\n";
+    for (int i = 0; i < 11; ++i)
     {
-        for (int j = 0; j < 19; ++j)
+        for (int j = 0; j < 11; ++j)
         {
-            const double a = distance(i);
-            const double b = distance(j);
+            const double a = distance(i, .5);
+            const double b = distance(j, .5);
             const double scale = si.lambda_eps() * (si.g(a) * si.g(b));
-            for (int k = 0; k < 32; ++k)
+            for (int k = 0; k < 8; ++k)
             {
-                const double c = distance(k);
-                const double deviation = (a * a + b * b - c * c) / (2 * a * b) - si.cos_theta0();
-                out << (i < 16 && j < 16 ? scale * deviation * deviation : 0) << ' ';
+                // Project non-triangular grid points onto the nearest collinear angle.
+                const double c = k == 1 ? 1. / 3 : std::max(0, k - 1);
+                const double deviation = std::clamp((a * a + b * b - c * c) / (2 * a * b), -1., 1.) - si.cos_theta0();
+                out << (i < 8 && j < 8 ? scale * deviation * deviation : 0) << ' ';
             }
             out << "0 0 0\n";
         }
@@ -88,8 +91,9 @@ ATV_PERF_CASE(
     melt.set_neighbor(cpu::NeighborList<>{si.cutoff(), .3});
     melt.set_integrator(cpu::md::VelocityVerlet{.002});
     melt.set_evaluator(cpu::StillingerWeber{si});
+    melt.set_thermostat(cpu::md::TempRescale{10, 2500, 2500, 0, .5});
     melt.build();
-    atv_perf::advance(melt, frame, 150);
+    atv_perf::advance(melt, frame, 500);
 
     const auto text = silicon_tables(si);
     cpu::Evaluate eval;
