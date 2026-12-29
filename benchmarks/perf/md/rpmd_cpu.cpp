@@ -1,4 +1,8 @@
 /// @brief Four translated argon beads in a sheared cell at 0.02071 atoms/Å³.
+// atv_perf run --case md.rpmd-cpu --size 37 --threads 4 (100 steps, one warm-up, best of five).
+// AMD EPYC 9655, four active threads, one-minute load 89–97, 50,653 atoms.
+// Native 1.771 s, Python Rpmd.run(frame, 100) 2.307 s. The analytic two-bead
+// solution checks accuracy and has no corresponding bulk execution time.
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/path/rpmd.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
