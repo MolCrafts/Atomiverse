@@ -30,9 +30,6 @@ set(ATV_TEST_THREAD_PROPERTIES
     "OPENBLAS_NUM_THREADS=set:${ATV_TEST_OMP_THREADS}"
 )
 
-# Every test starts in CMAKE_BINARY_DIR, where the compiler ran: ccache can make __FILE__, by
-# which a test finds tests/data, relative to it.
-
 # Layout. tests/<tree>/<path>/test_<stem>.{cpp,cu} tests the source file
 # include/atomiverse/<tree>/<path>/<stem>.* (or src/<tree>/<path>/<stem>.*).
 # tests/mpi/<path>/ holds the multi-rank tests of cpu/<path>/, tests/app/
@@ -252,7 +249,6 @@ function(atv_unit_test file)
         gtest_discover_tests(
             test_${name}
             DISCOVERY_MODE PRE_TEST
-            WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
             PROPERTIES
                 TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
                 LABELS ${labels}
@@ -314,14 +310,12 @@ if(_atv_serial_suites)
     gtest_discover_tests(
         atv_tests
         DISCOVERY_MODE PRE_TEST
-        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
         TEST_FILTER "*-${_atv_serial_filter}"
         PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} ${ATV_TEST_THREAD_PROPERTIES}
     )
     gtest_discover_tests(
         atv_tests
         DISCOVERY_MODE PRE_TEST
-        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
         TEST_FILTER "${_atv_serial_filter}"
         PROPERTIES RUN_SERIAL TRUE TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} ${ATV_TEST_THREAD_PROPERTIES}
     )
@@ -329,7 +323,6 @@ else()
     gtest_discover_tests(
         atv_tests
         DISCOVERY_MODE PRE_TEST
-        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
         PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} ${ATV_TEST_THREAD_PROPERTIES}
     )
 endif()
@@ -380,7 +373,6 @@ if(_atv_unit_cuda_sources)
     gtest_discover_tests(
         atv_tests_cuda
         DISCOVERY_MODE PRE_TEST
-        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
         TEST_FILTER "*-${_atv_multigpu_filter}"
         PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} LABELS cuda ${ATV_TEST_THREAD_PROPERTIES}
     )
@@ -389,7 +381,6 @@ if(_atv_unit_cuda_sources)
         gtest_discover_tests(
             atv_tests_cuda
             DISCOVERY_MODE PRE_TEST
-            WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
             TEST_FILTER "${_atv_covered_filter}"
             PROPERTIES
                 TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
