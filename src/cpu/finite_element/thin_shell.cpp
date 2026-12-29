@@ -8,16 +8,15 @@
 namespace ATV::cpu::fem
 {
 
-ThinShell::ThinShell(double youngs_modulus, double poisson_ratio, double thickness) : poisson_(poisson_ratio)
+ThinShell::ThinShell(double youngs_modulus, double poisson_ratio, double thickness)
+    : youngs_modulus_(youngs_modulus), poisson_ratio_(poisson_ratio), thickness_(thickness)
 {
-    if (!(youngs_modulus > 0 && std::isfinite(youngs_modulus) && poisson_ > -1 && poisson_ < 0.5 && thickness > 0 &&
-          std::isfinite(thickness)))
+    if (!(youngs_modulus > 0 && std::isfinite(youngs_modulus) && poisson_ratio > -1 && poisson_ratio < 0.5 &&
+          thickness > 0 && std::isfinite(thickness)))
     {
         throw std::invalid_argument(
             "ThinShell needs positive finite Young's modulus and thickness and -1 < Poisson's ratio < 0.5");
     }
-    membrane_ = youngs_modulus * thickness / (1 - poisson_ * poisson_);
-    bending_ = membrane_ * thickness * thickness / 12;
 }
 
 void ThinShell::add(std::span<const Vec3> gradient, double area, std::span<double> matrix) const
@@ -52,11 +51,14 @@ void ThinShell::add(std::span<const Vec3> gradient, double area, std::span<doubl
 
     // Both blocks use the plane-stress law with engineering shear.
     // Integrating the odd term in z gives zero membrane/bending coupling.
+    const double nu = poisson_ratio_;
+    const double membrane = youngs_modulus_ * thickness_ / (1 - nu * nu);
+    const double bending = membrane * thickness_ * thickness_ / 12;
     const auto accumulate = [&](const auto& columns, const auto& rows, double weight) {
         for (std::size_t i = 0; i < columns.size(); ++i)
         {
             const Vec3& b = columns[i];
-            const Vec3 stress(b.x() + poisson_ * b.y(), b.y() + poisson_ * b.x(), (1 - poisson_) * b.z() / 2);
+            const Vec3 stress(b.x() + nu * b.y(), b.y() + nu * b.x(), (1 - nu) * b.z() / 2);
             for (std::size_t j = 0; j <= i; ++j)
             {
                 const double entry = weight * stress.dot(columns[j]);
@@ -66,7 +68,7 @@ void ThinShell::add(std::span<const Vec3> gradient, double area, std::span<doubl
             }
         }
     };
-    accumulate(strain, std::array{0, 1, 5, 6, 10, 11}, area * membrane_);
+    accumulate(strain, std::array{0, 1, 5, 6, 10, 11}, area * membrane);
 
     // Discrete Kirchhoff triangle (Batoz, Bathe & Ho, 1980, doi:10.1002/nme.1620151205).
     // Add 6 Li Lj e/|e|² times r = wj - wi - (βi + βj)·e/2 to the linear slope.
@@ -98,7 +100,7 @@ void ThinShell::add(std::span<const Vec3> gradient, double area, std::span<doubl
                     curvature[3 * node + 1 + a] = curvature[3 * node + 1 + a] - slope;
             }
         }
-        accumulate(curvature, std::array{2, 3, 4, 7, 8, 9, 12, 13, 14}, area * bending_ / 3);
+        accumulate(curvature, std::array{2, 3, 4, 7, 8, 9, 12, 13, 14}, area * bending / 3);
     }
 }
 

@@ -109,6 +109,11 @@ stiffness $h^3C/12$. Symmetry cancels the coupling. For an edge with outward
 unit normal $n$, apply the traction $Nn$ and slope-conjugate moment $Mn$ per
 unit length. Split each uniform load equally between the two endpoints.
 
+`StaticProblem` requires at least one held node for each of the five fields.
+Set `slope_x_held` and `slope_y_held` to 1 at one or more nodes each. The two
+supports can be at different nodes. Fully free slopes are unsupported even
+when holding `uz` at three noncollinear nodes prevents both rigid tilts.
+
 This unit square carries tension $N_{xx}=0.225$ and bends cylindrically under
 $M_{xx}=8\times10^{-6}$. The transverse moment $M_{yy}=\nu M_{xx}$ keeps the
 transverse curvature zero. Hold all five unknowns at the origin and `uy` at
@@ -142,12 +147,15 @@ frame["nodes"], frame["elements"] = nodes, elements
 
 problem = fem.StaticProblem(tol=1e-10)
 problem.set_element(fem.LinearTriangle())
-problem.set_weak_form(fem.ThinShell(11250, nu, 0.02))
+shell = fem.ThinShell(11250, nu, 0.02)
+problem.set_weak_form(shell)
 problem.set_linear_solver(fem.BandCholesky())
 residual = problem.run(frame)
 print(frame["nodes"]["ux"][2], frame["nodes"]["uz"][2])  # 0.001, 0.0005
 ```
 
+Read the supplied parameters through the read-only properties
+`shell.youngs_modulus`, `shell.poisson_ratio` and `shell.thickness`.
 Here $u_x=N_{xx}x/(Eh)$ and $u_z=M_{xx}x^2/(2D)$ with
 $D=Eh^3/[12(1-\nu^2)]$. Doubling the thickness halves the extension and
 reduces the deflection by a factor of eight. The discrete Kirchhoff triangle

@@ -85,9 +85,14 @@ void bind_fem(nb::module_& m)
         m, "ThinShell",
         "Isotropic membrane and Kirchhoff bending on LinearTriangle parallel to xy. "
         "Young's modulus [Pa] and thickness [m] must be positive, -1 < poisson_ratio < 0.5. "
-        "Apply forces [N] to ux, uy, uz and moments [N m] to slope_x, slope_y, the positive derivatives of uz.")
+        "Apply forces [N] to ux, uy, uz and moments [N m] to slope_x, slope_y, the positive derivatives of uz. "
+        "StaticProblem requires at least one held node for each slope even when uz supports prevent rigid tilts. "
+        "Fully free slopes are unsupported.")
         .def(nb::init<double, double, double>(), nb::arg("youngs_modulus"), nb::arg("poisson_ratio"),
-             nb::arg("thickness"));
+             nb::arg("thickness"))
+        .def_prop_ro("youngs_modulus", &fem::ThinShell::youngs_modulus, "Young's modulus [Pa].")
+        .def_prop_ro("poisson_ratio", &fem::ThinShell::poisson_ratio, "Poisson's ratio [dimensionless].")
+        .def_prop_ro("thickness", &fem::ThinShell::thickness, "Full shell thickness [m].");
     nb::class_<fem::AxialBar, fem::WeakForm>(m, "AxialBar",
                                              "A straight bar along x that only stretches, for LinearSegment. "
                                              "Unknown: ux [m]; load: force [N]. axial_stiffness is Young's modulus "

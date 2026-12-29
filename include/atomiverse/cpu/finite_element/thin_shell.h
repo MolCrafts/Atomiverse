@@ -10,6 +10,7 @@ namespace ATV::cpu::fem
 /// @brief Small-strain membrane and bending on a LinearTriangle parallel to xy.
 ///        Displacements [m] take forces [N]. The slopes are the positive
 ///        derivatives of uz in x and y and take conjugate moments [N m].
+///        StaticProblem requires at least one held node for each slope.
 class ThinShell final : public WeakForm
 {
   public:
@@ -27,6 +28,16 @@ class ThinShell final : public WeakForm
     /// @throws std::invalid_argument for nonfinite or out-of-range parameters.
     ThinShell(double youngs_modulus, double poisson_ratio, double thickness);
 
+    /// @brief Elastic modulus of the shell material.
+    /// @return Young's modulus [Pa].
+    [[nodiscard]] double youngs_modulus() const { return youngs_modulus_; }
+    /// @brief Transverse contraction under uniaxial tension.
+    /// @return Poisson's ratio [dimensionless].
+    [[nodiscard]] double poisson_ratio() const { return poisson_ratio_; }
+    /// @brief Distance between the two shell faces.
+    /// @return Full thickness [m].
+    [[nodiscard]] double thickness() const { return thickness_; }
+
     /// @return ux, uy, uz, slope_x and slope_y in node order.
     [[nodiscard]] std::span<const Unknown> unknowns() const override { return kUnknowns; }
     /// @brief Add the membrane and bending stiffness of the triangle.
@@ -36,7 +47,7 @@ class ThinShell final : public WeakForm
     void add(std::span<const Vec3> gradient, double area, std::span<double> matrix) const override;
 
   private:
-    double poisson_, membrane_, bending_;
+    double youngs_modulus_, poisson_ratio_, thickness_;
 };
 
 } // namespace ATV::cpu::fem

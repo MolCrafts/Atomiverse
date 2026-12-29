@@ -18,6 +18,15 @@ _TRIANGLES = np.array(
 
 
 @needs("ATV_BUILD_FEM")
+def test_shell_material_properties_are_read_only():
+    shell = atv.finite_element.ThinShell(72.3e9, -0.17, 0.0037)
+    for name, value in (("youngs_modulus", 72.3e9), ("poisson_ratio", -0.17), ("thickness", 0.0037)):
+        assert getattr(shell, name) == value
+        with pytest.raises(AttributeError):
+            setattr(shell, name, 2 * value)
+
+
+@needs("ATV_BUILD_FEM")
 @pytest.mark.parametrize("h, extension, curvature", [(1 / 50, 1 / 1000, 1 / 1000), (1 / 25, 1 / 2000, 1 / 8000)])
 @pytest.mark.parametrize("case", ["extension", "bending", "rotation"])
 @pytest.mark.parametrize("cosine, sine", [(1, 0), (0.8, 0.6)])

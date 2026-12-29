@@ -69,6 +69,12 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::ThinShell
 
+::: ATV::cpu::fem::ThinShell::youngs_modulus
+
+::: ATV::cpu::fem::ThinShell::poisson_ratio
+
+::: ATV::cpu::fem::ThinShell::thickness
+
 ::: ATV::cpu::fem::AxialBar
 
 ::: ATV::cpu::fem::Conduction
