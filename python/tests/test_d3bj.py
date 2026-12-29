@@ -146,11 +146,22 @@ def test_constructor_has_read_only_device():
         term.device = "cuda"
 
 
-@pytest.mark.parametrize("key", ["cn_cutoff", "pair_cutoff"])
-@pytest.mark.parametrize("value", [0, -1, np.nan, np.inf])
-def test_constructor_rejects_invalid_cutoff(key, value):
+@pytest.mark.parametrize("key", ["s6", "s8", "a1", "a2", "cn_cutoff", "pair_cutoff"])
+@pytest.mark.parametrize("value", [-1, np.nan, np.inf])
+def test_constructor_rejects_negative_or_nonfinite_argument(key, value):
     with pytest.raises(ValueError, match="D3BJ"):
         atv.scf.D3BJ(**{key: value})
+
+
+@pytest.mark.parametrize("params", [{"cn_cutoff": 0}, {"pair_cutoff": 0}, {"a1": 0, "a2": 0}])
+def test_constructor_rejects_zero_cutoff_or_damping_radius(params):
+    with pytest.raises(ValueError, match="D3BJ"):
+        atv.scf.D3BJ(**params)
+
+
+@pytest.mark.parametrize("params", [{"a1": 0}, {"a2": 0}])
+def test_constructor_accepts_zero_scales_and_one_zero_damping_coefficient(params):
+    atv.scf.D3BJ(s6=0, s8=0, **params)
 
 
 @pytest.mark.parametrize("numbers", [None, [104]])

@@ -76,11 +76,17 @@ for driver in (correction, total):
 Each run replaces the previous results on the Frame. Supply elemental
 `atomic_number` values from 1 through 103. With `units="electron"`,
 use Bohr for positions and read energy in Hartree and forces in Hartree/Bohr.
-The constructor defaults are `s6=1.0, s8=0.7875, a1=0.4289, a2=4.4407`.
-In every unit style, `a2`, `cn_cutoff=40.0` and `pair_cutoff=60.0` are in
-Bohr. The two positive cutoffs independently limit coordination and
-dispersion pairs. The model excludes periodic images, three-body ATM
-terms and stress. For ωB97M, use `atv.scf.D3BJ(1.0, 0.3908, 0.5660, 3.1280)`.
+The model excludes periodic images, three-body ATM terms and stress.
+
+The PBE defaults are `s6=1.0, s8=0.7875, a1=0.4289, a2=4.4407`.
+For ωB97M, use `atv.scf.D3BJ(1.0, 0.3908, 0.5660, 3.1280)`.
+The cutoffs `cn_cutoff=40.0` and `pair_cutoff=60.0` independently limit
+coordination and dispersion pairs. Both cutoffs and `a2` use Bohr in
+every unit style.
+
+All six arguments must be finite. The coefficients `s6`, `s8`, `a1` and
+`a2` must be nonnegative, and at least one of `a1` and `a2` must be
+positive. Both cutoffs must be positive.
 
 The same composition in C++ uses the original elemental Z even for
 atoms treated with an ECP. Here the Frame positions are in Å.

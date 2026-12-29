@@ -834,7 +834,9 @@ void bind_scf(nb::module_& m)
         "Isolated two-body D3(BJ) with PBE defaults. Mount on Evaluate to add energy "
         "and analytic forces in run units. Requires atomic_number (Z=1..103). "
         "s6, s8 and a1 are dimensionless. a2, cn_cutoff (coordination) and "
-        "pair_cutoff (dispersion) are in Bohr. No ATM, periodic images or stress.")
+        "pair_cutoff (dispersion) are in Bohr. All six arguments must be finite. "
+        "s6, s8, a1 and a2 must be nonnegative. At least one of a1 and a2 must "
+        "be positive. Both cutoffs must be positive. No ATM, periodic images or stress.")
         .def(nb::init<double, double, double, double, double, double>(), nb::arg("s6") = 1.0, nb::arg("s8") = 0.7875,
              nb::arg("a1") = 0.4289, nb::arg("a2") = 4.4407, nb::arg("cn_cutoff") = 40.0, nb::arg("pair_cutoff") = 60.0)
         .def_prop_ro("device", [](const ATV::cpu::scf::D3BJ&) { return "cpu"; });
