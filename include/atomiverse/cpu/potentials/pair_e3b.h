@@ -38,28 +38,35 @@ class PairE3B final : public PairPotential
 
     /// @brief Last oxygen pair contribution.
     /// @return Energy in run units.
-    double two_body_energy() const { return two_body_; }
+    [[nodiscard]] double two_body_energy() const { return two_body_; }
     /// @brief Last double donation contribution.
     /// @return Energy in run units.
-    double donor_energy() const { return donor_; }
+    [[nodiscard]] double donor_energy() const { return donor_; }
     /// @brief Last donor-acceptor chain contribution.
     /// @return Energy in run units.
-    double chain_energy() const { return chain_; }
+    [[nodiscard]] double chain_energy() const { return chain_; }
     /// @brief Last double acceptance contribution.
     /// @return Energy in run units.
-    double acceptor_energy() const { return acceptor_; }
+    [[nodiscard]] double acceptor_energy() const { return acceptor_; }
 
-    std::string name() const override { return "e3b"; }
-    bool requires_tag_index() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "e3b"; }
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
     void build(const BuildContext& ctx) override;
 
   private:
     void compute(const LaunchContext& ctx) override;
+    struct Cursor
+    {
+        int row, offset;
+    };
+    void prepare_sites(const Frame& frame, const PairList& list);
+    template <typename Visit>
+    void for_each_pair(const LaunchContext& ctx, Cursor start, const Visit& visit) const;
     struct Water
     {
         Vec3 bond[2];
-        double accepted;
-        double donated[2];
+        double accepted = 0;
+        double donated[2]{};
     };
     struct Contact
     {
@@ -71,7 +78,7 @@ class PairE3B final : public PairPotential
         std::array<double, 3> displacement;
         Contact forward[2], reverse[2];
     };
-    Contact contact(const Vec3& d) const;
+    [[nodiscard]] Contact contact(const Vec3& d) const;
 
     int oxygen_, hydrogen_;
     double ea_, eb_, ec_, e2_, k3_, k2_, rs_, rc3_, rc2_, bound_;

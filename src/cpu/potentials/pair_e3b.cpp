@@ -28,8 +28,10 @@ PairE3B::PairE3B(int oxygen, int hydrogen, double ea, double eb, double ec, doub
     if (oxygen < 0 || hydrogen < 0 || oxygen == hydrogen)
         throw std::invalid_argument("E3B needs distinct nonnegative oxygen and hydrogen types");
     for (double value : {ea, eb, ec, e2, k3, k2, rs, rc3, rc2, bond_bound, rc3 + bond_bound})
+    {
         if (!std::isfinite(value))
             throw std::invalid_argument("E3B coefficients and reach must be finite");
+    }
     if (k3 < 0 || k2 < 0 || rs <= 0 || rs >= rc3 || rc2 <= 0 || bond_bound <= 0)
         throw std::invalid_argument("E3B needs nonnegative decays, 0 < rs < rc3, positive rc2 and bond_bound");
 }
@@ -42,8 +44,10 @@ void PairE3B::build(const BuildContext& ctx)
     {
         const auto& u = ctx.runtime.units;
         if (u.style != units::Style::real && u.style != units::Style::metal)
+        {
             throw std::invalid_argument(
                 "E3B presets require real or metal units, otherwise supply explicit coefficients");
+        }
         scale_ = (1000. / units::avogadro) / u.physical().energy().scale;
     }
     const int n = ctx.frame.nlocal();
@@ -75,21 +79,13 @@ PairE3B::Contact PairE3B::contact(const Vec3& d) const
     return {w * s, w * (k3_ * s - ds) / q};
 }
 
-void PairE3B::compute(const LaunchContext& ctx)
+void PairE3B::prepare_sites(const Frame& f, const PairList& list)
 {
-    auto& f = ctx.frame;
     const int n = f.nlocal();
-    const auto& mdctx = ctx.runtime.md;
-    if (!mdctx.pair_list || mdctx.pair_list->cutoff < neighbor_cutoff())
-        throw std::runtime_error("E3B needs a NeighborList covering neighbor_cutoff()");
-    if (f.nghost() && (!mdctx.image_owner || mdctx.image_owner_rows != f.n_total()))
-        throw std::runtime_error("E3B needs local owners for periodic images");
-    const auto& list = *mdctx.pair_list;
     tags_.resolve(f, n, oxygen_, hydrogen_, &list, "E3B");
     const auto x = f.span(kAtom_x);
     const auto y = f.span(kAtom_y);
     const auto z = f.span(kAtom_z);
-    auto delta = [&](int i, int j) { return Vec3{x[i] - x[j], y[i] - y[j], z[i] - z[j]}; };
     for (int i = 0; i < n; ++i)
     {
         if (!tags_.is_O_[i])
@@ -100,13 +96,55 @@ void PairE3B::compute(const LaunchContext& ctx)
         {
             w.donated[h] = 0;
             auto& d = w.bond[h];
-            d = delta(h == 0 ? tags_.h1_[i] : tags_.h2_[i], i);
+            const int j = h == 0 ? tags_.h1_[i] : tags_.h2_[i];
+            d = Vec3{x[j] - x[i], y[j] - y[i], z[j] - z[i]};
             f.box.min_image(d.x(), d.y(), d.z());
             if (!(d.norm_squared() > 0 && d.norm_squared() <= bound_ * bound_))
                 throw std::runtime_error("E3B requires 0 < O-H length <= bond_bound, check tags and geometry");
         }
     }
+}
 
+// A half-list entry names a shifted image. Only its owner carries
+// molecular identity. A cursor can start partway through a centre row.
+template <typename Visit>
+void PairE3B::for_each_pair(const LaunchContext& ctx, Cursor start, const Visit& visit) const
+{
+    const auto& f = ctx.frame;
+    const int n = f.nlocal();
+    const auto& mdctx = ctx.runtime.md;
+    const auto& list = *mdctx.pair_list;
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const auto z = f.span(kAtom_z);
+    for (int ii = start.row; ii < list.inum; ++ii)
+    {
+        const int i = list.ilist[ii];
+        if (!tags_.is_O_[i])
+            continue;
+        const int first = list.firstneigh[i];
+        for (int k = ii == start.row ? start.offset : 0; k < list.numneigh[i]; ++k)
+        {
+            const int row = list.neighbors[first + k];
+            const int j = row < n ? row : mdctx.image_owner[row];
+            if (j < 0 || j >= n)
+                throw std::runtime_error("E3B cannot resolve periodic image owner");
+            if (tags_.is_O_[j])
+                visit(Cursor{ii, k}, i, j, Vec3{x[i] - x[row], y[i] - y[row], z[i] - z[row]});
+        }
+    }
+}
+
+void PairE3B::compute(const LaunchContext& ctx)
+{
+    auto& f = ctx.frame;
+    const auto& mdctx = ctx.runtime.md;
+    if (!mdctx.pair_list || mdctx.pair_list->cutoff < neighbor_cutoff())
+        throw std::runtime_error("E3B needs a NeighborList covering neighbor_cutoff()");
+    if (f.nghost() && (!mdctx.image_owner || mdctx.image_owner_rows != f.n_total()))
+        throw std::runtime_error("E3B needs local owners for periodic images");
+    const auto& list = *mdctx.pair_list;
+    prepare_sites(f, list);
     md::PairTotals totals;
     auto fx = f.span(kAtom_fx);
     auto fy = f.span(kAtom_fy);
@@ -150,83 +188,65 @@ void PairE3B::compute(const LaunchContext& ctx)
     };
 
     cache_.clear();
-    int replay_row = list.inum;
-    int replay_entry = 0;
-    const double reach = rc3_ + bound_;
-    auto walk = [&](bool replay) {
-        for (int ii = replay ? replay_row : 0; ii < list.inum; ++ii)
-        {
-            const int i = list.ilist[ii];
-            if (!tags_.is_O_[i])
-                continue;
-            auto& wi = waters_[i];
-            const int start = replay && ii == replay_row ? replay_entry : list.firstneigh[i];
-            const int end = list.firstneigh[i] + list.numneigh[i];
-            for (int k = start; k < end; ++k)
-            {
-                const int row = list.neighbors[k];
-                const int j = row < n ? row : mdctx.image_owner[row];
-                if (j < 0 || j >= n)
-                    throw std::runtime_error("E3B cannot resolve periodic image owner");
-                if (!tags_.is_O_[j])
-                    continue;
-                const auto d = delta(i, row);
-                const double r2 = d.norm_squared();
-                if (!(r2 > 0))
-                    throw std::runtime_error("E3B needs distinct finite oxygen positions");
-                if (!replay && r2 < rc2_ * rc2_)
-                {
-                    const double r = std::sqrt(r2);
-                    const double e = e2_ * scale_ * std::exp(-k2_ * r);
-                    two_body_ += e;
-                    tally(i, j, d, k2_ * e / r);
-                }
-                if (r2 >= reach * reach)
-                    continue;
-                auto& wj = waters_[j];
-                const auto reverse = d * -1;
-                const WaterPair pair{i,
-                                     j,
-                                     {d.x(), d.y(), d.z()},
-                                     {contact(d - wj.bond[0]), contact(d - wj.bond[1])},
-                                     {contact(reverse - wi.bond[0]), contact(reverse - wi.bond[1])}};
-                const double pij = pair.forward[0].weight + pair.forward[1].weight;
-                const double pji = pair.reverse[0].weight + pair.reverse[1].weight;
-                if (pij + pji == 0)
-                    continue;
-                if (replay)
-                {
-                    apply(i, j, d, pair.forward, pair.reverse);
-                    apply(j, i, reverse, pair.reverse, pair.forward);
-                    continue;
-                }
-                wi.accepted += pij;
-                wj.accepted += pji;
-                for (int h = 0; h < 2; ++h)
-                {
-                    wj.donated[h] += pair.forward[h].weight;
-                    wi.donated[h] += pair.reverse[h].weight;
-                }
-                if (cache_.size() < cache_.capacity())
-                    cache_.push_back(pair);
-                else if (replay_row == list.inum)
-                {
-                    replay_row = ii;
-                    replay_entry = k;
-                }
-            }
-        }
-    };
-    walk(false);
-    for (const auto& pair : cache_)
-    {
+    auto scatter = [&](const WaterPair& pair) {
         const auto& r = pair.displacement;
         const Vec3 d{r[0], r[1], r[2]};
         apply(pair.i, pair.j, d, pair.forward, pair.reverse);
         apply(pair.j, pair.i, d * -1, pair.reverse, pair.forward);
+    };
+    Cursor suffix{list.inum, 0};
+    const double reach = rc3_ + bound_;
+    bool replay = false;
+    auto process = [&](Cursor cursor, int i, int j, const Vec3& d) {
+        const double r2 = d.norm_squared();
+        if (!(r2 > 0))
+            throw std::runtime_error("E3B needs distinct finite oxygen positions");
+        auto& wi = waters_[i];
+        if (!replay && r2 < rc2_ * rc2_)
+        {
+            const double r = std::sqrt(r2);
+            const double e = e2_ * scale_ * std::exp(-k2_ * r);
+            two_body_ += e;
+            tally(i, j, d, k2_ * e / r);
+        }
+        if (r2 >= reach * reach)
+            return;
+        auto& wj = waters_[j];
+        const auto reverse = d * -1;
+        const WaterPair pair{i,
+                             j,
+                             {d.x(), d.y(), d.z()},
+                             {contact(d - wj.bond[0]), contact(d - wj.bond[1])},
+                             {contact(reverse - wi.bond[0]), contact(reverse - wi.bond[1])}};
+        const double pij = pair.forward[0].weight + pair.forward[1].weight;
+        const double pji = pair.reverse[0].weight + pair.reverse[1].weight;
+        if (pij + pji == 0)
+            return;
+        if (replay)
+        {
+            scatter(pair);
+            return;
+        }
+        wi.accepted += pij;
+        wj.accepted += pji;
+        for (int h = 0; h < 2; ++h)
+        {
+            wj.donated[h] += pair.forward[h].weight;
+            wi.donated[h] += pair.reverse[h].weight;
+        }
+        if (cache_.size() < cache_.capacity())
+            cache_.push_back(pair);
+        else if (suffix.row == list.inum)
+            suffix = cursor;
+    };
+    for_each_pair(ctx, {0, 0}, process);
+    for (const auto& pair : cache_)
+        scatter(pair);
+    if (suffix.row < list.inum)
+    {
+        replay = true;
+        for_each_pair(ctx, suffix, process);
     }
-    if (replay_row < list.inum)
-        walk(true);
     totals.energy = two_body_ + donor_ + chain_ + acceptor_;
     totals.flush_to(ctx);
 }

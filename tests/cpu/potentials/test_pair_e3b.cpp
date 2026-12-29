@@ -81,7 +81,8 @@ TEST(PairE3B, LaunchCountsEveryTripleBeyondCacheCapacity)
     {
         f.span(kAtom_tag)[i] = i;
         f.span(kAtom_type)[i] = i % 3 == 0 ? 0 : 1;
-        f.span(kAtom_x)[i] = .1 * (i / 3);
+        const int water = i / 3;
+        f.span(kAtom_x)[i] = .1 * water;
         f.span(kAtom_y)[i] = i % 3 == 1 ? .8 : 0;
         f.span(kAtom_z)[i] = i % 3 == 2 ? .8 : 0;
     }

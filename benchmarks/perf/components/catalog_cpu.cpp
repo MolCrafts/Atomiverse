@@ -76,7 +76,8 @@ cpu::Frame water_lattice(int side)
         const double angle = 2.4 * i;
         const double x = (i % side + .5) * spacing + .05 * std::sin(angle);
         const double y = (i / side % side + .5) * spacing + .05 * std::cos(angle);
-        const double z = (i / side / side + .5) * spacing;
+        const int layer = i / side / side;
+        const double z = (layer + .5) * spacing;
         for (int h = 0; h < 3; ++h)
         {
             const int row = 3 * i + h;
