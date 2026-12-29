@@ -83,7 +83,10 @@ void DipoleElectrodeJoint::prepare_periodic_(const BuildContext& ctx)
     A_work_.resize(d * d);
     state_.resize(d);
     b_.resize(d);
-    batch_.resize(std::max(width * d, static_cast<size_t>(2) * n));
+    // After the curvature panels, reuse the workspace for complex site terms
+    // and, in a slab, three rows of reciprocal forces.
+    const size_t wave_rows = boundary() == Boundary::slab ? 5 : 2;
+    batch_.resize(std::max(width * d, wave_rows * n));
     // Reuse unit phases across the solve, bounding extra storage even for
     // many fixed charges. Recompute modes beyond the 8 MiB workspace.
     constexpr size_t capacity = (8 << 20) / sizeof(std::complex<double>);
@@ -152,7 +155,34 @@ void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx)
     const ForceRows rows{f.span(kAtom_fx), f.span(kAtom_fy), f.span(kAtom_fz)};
     const auto* forces = ctx.forces_requested ? &rows : nullptr;
     real_forces_(forces, s, totals);
-    wave_forces_(forces, s, totals);
+    if (s.height && ctx.stress_requested)
+    {
+        // Heights do not depend on the wave. Take their moments once, using
+        // only reciprocal forces, even when the frame already holds forces.
+        const auto n = static_cast<size_t>(s.n);
+        double* fx = batch_.data() + 2 * n;
+        const ForceRows wave{fx, fx + n, fx + 2 * n};
+        std::fill_n(fx, 3 * n, 0.);
+        wave_forces_(&wave, s, totals);
+        auto& virial = totals.virial.v;
+        for (int i = 0; i < s.n; ++i)
+        {
+            const double dz = s.height[i] - s.height[0];
+            virial[2] += dz * wave.fz[i];
+            virial[4] += dz * wave.fx[i];
+            virial[5] += dz * wave.fy[i];
+            if (forces)
+            {
+                forces->fx[i] += wave.fx[i];
+                forces->fy[i] += wave.fy[i];
+                forces->fz[i] += wave.fz[i];
+            }
+        }
+    }
+    else
+    {
+        wave_forces_(forces, s, totals);
+    }
     totals.flush_to(ctx);
     last_joint_iters_ = 1;
     last_joint_converged_ = true;
@@ -514,22 +544,15 @@ void DipoleElectrodeJoint::wave_forces_(const ForceRows* forces, const Spans& s,
             for (int a = 0; a < 3; ++a)
                 dip[a] += phase * mu[a];
         }
-        for (int i = 0; i < s.n; ++i)
+        if (forces)
         {
-            const double amp = w * (batch_[2 * static_cast<size_t>(i) + 1] * sum.real() -
-                                    batch_[2 * static_cast<size_t>(i)] * sum.imag());
-            if (forces)
+            for (int i = 0; i < s.n; ++i)
             {
+                const double amp = w * (batch_[2 * static_cast<size_t>(i) + 1] * sum.real() -
+                                        batch_[2 * static_cast<size_t>(i)] * sum.imag());
                 forces->fx[i] += amp * k[0];
                 forces->fy[i] += amp * k[1];
                 forces->fz[i] += amp * k[2];
-            }
-            if (s.height)
-            {
-                const double dz = s.height[i] - s.height[0];
-                virial[2] += dz * amp * k[2];
-                virial[4] += dz * amp * k[0];
-                virial[5] += dz * amp * k[1];
             }
         }
         for (int a = 0; a < 6; ++a)
