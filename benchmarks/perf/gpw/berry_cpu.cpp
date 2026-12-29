@@ -2,6 +2,11 @@
 /// @brief Longitudinal polarization of 64 periodic hydrogen dimers.
 /// Each site of a simple cubic lattice carries an inversion-symmetric
 /// molecule. Inversion forces the total onto the half-quantum lattice.
+/// Best of five warm alternations on AMD EPYC 9655, 128 H, 160 Ry,
+/// OMP_NUM_THREADS=8 and OPENBLAS_NUM_THREADS=1 for both programs.
+/// atv_perf run --case gpw.berry-cpu --repeats 1 --warmup 0 took 67.946 s.
+/// CP2K 2026.2 cp2k.psmp -i pin.inp took 23.970 s (CP2K total, complex
+/// 1x1x2 grid, occupied Wannier90 links, EPS_SCF 1e-8).
 
 #include <cmath>
 
