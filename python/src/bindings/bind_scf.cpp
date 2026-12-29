@@ -566,9 +566,17 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
             "radial/partition policy).")
         .def(
             "set_grid", [](Handle& self, int radial, int angular) { self.method.set_grid(radial, angular); },
-            nb::arg("radial"), nb::arg("angular"),
-            "Use an unpruned SG0 quadrature with radial shells per atom. The angular budget "
-            "selects the largest tabulated Lebedev rule up to that size (6 to 770 points).");
+            nb::arg("n_radial"), nb::arg("n_angular"),
+            "Use an unpruned SG0 grid with n_radial >= 1 shells per atom and exactly n_angular "
+            "Lebedev points per shell (6, 38, 50, 86, 110, 194, 266, 302, 350, 434, 590, 770 or 1454). "
+            "Invalid counts raise ValueError and leave the grid unchanged. "
+            "Changing the grid requires a fresh SCF before response solves.")
+        .def_prop_ro(
+            "n_radial", [](const Handle& self) { return self.method.n_radial(); },
+            "Number of radial shells per atom for SG0.")
+        .def_prop_ro(
+            "n_angular", [](const Handle& self) { return self.method.n_angular(); },
+            "Number of Lebedev points per shell for SG0.");
 }
 
 template <XCScope Scope, typename Method>

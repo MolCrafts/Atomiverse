@@ -253,15 +253,18 @@ void pw92_correlation(double rho_a, double rho_b, double& fc, double& vc_a, doub
 // subtraction from the total before applying the opposite-spin factor.
 struct M06Spin
 {
-    double n, x, z, dtau, local, potential;
+    double n, x, z, tau, dtau, local, potential;
     double energy, vrho, vsigma, vtau;
+    bool below_bound;
 };
 
 template <bool First>
-M06Spin m06_spin(double n, double sigma, double tau)
+M06Spin m06_spin(double n, double sigma, double kinetic_density)
 {
     using namespace internal::m062x;
-    tau = std::max(tau, sigma / (8 * n));
+    const double tau_w = sigma / (8 * n);
+    const bool below_bound = kinetic_density < tau_w;
+    const double tau = below_bound ? tau_w : kinetic_density;
     const double root = std::cbrt(n);
     const double n53 = n * root * root;
     const double inv53 = 1 / n53;
@@ -292,7 +295,8 @@ M06Spin m06_spin(double n, double sigma, double tau)
     const double ratio = sigma / (8 * n * tau);
     const double d = 1 - ratio;
     const double local = n * ec;
-    M06Spin s{n, x, z, 2 * inv53, local, ec - rs * radial / 3, ex.energy * fit.value + local * h.value * d, 0, 0, 0};
+    M06Spin s{n, x, z, tau,        2 * inv53, local, ec - rs * radial / 3, ex.energy * fit.value + local * h.value * d,
+              0, 0, 0, below_bound};
     if constexpr (First)
     {
         const double dw = ex.energy * fit.slope;
@@ -350,25 +354,23 @@ void m06_batch(const electronic::XcBatch& in, electronic::XcOutput& out)
         if constexpr (First)
         {
             const double v = ec - rs * radial / 3;
-            const auto add_opposite = [&](M06Spin& s, double tau, double sigma, double potential) {
-                const double tau_w = sigma / (8 * s.n);
-                const double t = std::max(tau, tau_w);
+            const auto add_opposite = [&](M06Spin& s, double potential) {
                 s.vrho += (potential - s.potential) * h.value -
-                          opposite * (8 * s.x * h.dx + 5 * t * s.dtau * h.dz) / (3 * s.n);
+                          opposite * (8 * s.x * h.dx + 5 * s.tau * s.dtau * h.dz) / (3 * s.n);
                 s.vsigma += opposite * h.dx * s.dtau / (2 * s.n);
                 s.vtau += opposite * h.dz * s.dtau;
                 // Below the von Weizsäcker bound tau_W replaces tau.
                 // Pull its variation back to rho and sigma in both fits.
-                if (tau < tau_w)
+                if (s.below_bound)
                 {
-                    s.vrho -= s.vtau * tau_w / s.n;
+                    s.vrho -= s.vtau * s.tau / s.n;
                     s.vsigma += s.vtau / (8 * s.n);
                     s.vtau = 0;
                 }
             };
-            add_opposite(a, ta, aa, v + spin.zb * polar);
+            add_opposite(a, v + spin.zb * polar);
             if constexpr (!Restricted)
-                add_opposite(b, tb, bb, v - spin.za * polar);
+                add_opposite(b, v - spin.za * polar);
             out.vrho_alpha[i] = a.vrho;
             out.vrho_beta[i] = Restricted ? a.vrho : b.vrho;
             out.vtau_alpha[i] = a.vtau;

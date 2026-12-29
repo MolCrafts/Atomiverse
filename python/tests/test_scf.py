@@ -660,6 +660,19 @@ class TestRKS:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUKS:
+    def test_grid_reference_validity(self) -> None:
+        method = atv.scf.UKS("STO-3G", 5, 4, "LSDA", charge=1)
+        method.set_grid(50, 110)
+        method.calc_energy(_h2o_pyscf_frame())
+        response = atv.scf.UKSTDA(method)
+        with pytest.raises(ValueError, match="Lebedev"):
+            method.set_grid(99, 700)
+        method.set_grid(50, 110)
+        assert response.solve(1).energy_ev.size == 1
+        method.set_grid(99, 770)
+        with pytest.raises(RuntimeError, match="no SCF result"):
+            response.solve(1)
+
     def test_optb88_molecular_selector(self) -> None:
         method = UKS(basis="STO-3G", xc="OptB88VdW", n_alpha=9, n_beta=7)
         assert method.xc == "OptB88VdW"

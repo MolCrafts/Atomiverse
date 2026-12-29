@@ -100,5 +100,10 @@ def test_m06_2x_uniform_grid():
     method = atv.scf.RKS("def2-SVP", "M06-2X")
     method.set_grid(100, 770)
     assert method.grid == "SG0"
+    method.set_grid(n_radial=99, n_angular=1454)
+    for count in (1, 700):
+        with pytest.raises(ValueError, match="Lebedev"):
+            method.set_grid(100, count)
+        assert (method.n_radial, method.n_angular) == (99, 1454)
     with pytest.raises(ValueError, match="n_radial"):
         method.set_grid(0, 770)
