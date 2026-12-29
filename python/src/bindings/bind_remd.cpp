@@ -7,6 +7,7 @@
 #include <cmath>
 #include <memory>
 #include <nanobind/stl/vector.h>
+#include <type_traits>
 #include <utility>
 
 #include "atomiverse/core/internal/scope_exit.h"
@@ -82,11 +83,18 @@ struct RemdHandle
     }
 
     template <class Params>
-    void replace(std::optional<Params>& term, const Params& value)
+    void replace(std::optional<Params>& term, Params value)
     {
         require_idle();
+        // Apply the same constructor checks as each replica before retiring a live trajectory.
+        if constexpr (std::is_same_v<Params, cpu::task::NeighborListParams>)
+            (void)cpu::NeighborList<>{value.cutoff, value.skin};
+        else if constexpr (std::is_same_v<Params, cpu::task::PairLJCutParams>)
+            (void)cpu::task::internal::make_pair_lj_cut(value);
+        else
+            (void)cpu::BondHarmonic{value.K, value.r0};
+        term = std::move(value);
         trajectory.reset();
-        term = value;
     }
 
     void validate_bonds(const cpu::Frame& work) const
@@ -107,8 +115,8 @@ struct RemdHandle
                 for (int j = 0; j < count[i]; ++j)
                 {
                     const auto t = static_cast<std::size_t>(types(i, j));
-                    if (t >= spring->K.size() || t >= spring->r0.size() || !std::isfinite(spring->K[t]) ||
-                        spring->K[t] <= 0 || !std::isfinite(spring->r0[t]) || spring->r0[t] <= 0)
+                    if (t >= spring->K.size() || !std::isfinite(spring->K[t]) || spring->K[t] <= 0 ||
+                        !std::isfinite(spring->r0[t]) || spring->r0[t] <= 0)
                     {
                         throw std::invalid_argument("Remd: provide finite positive K and r0 for every "
                                                     "bond type_id");
@@ -212,7 +220,8 @@ void bind_remd(nb::module_& m)
              nb::arg("continue_run") = false,
              "Write back cold coordinates and metadata, preserving velocities, forces and box. "
              "Start fresh by default. To continue the schedule and streams, pass the same unchanged output Frame "
-             "and continue_run=True. Changing any settings requires a fresh run.")
+             "and continue_run=True. A successful setter requires a fresh run. A rejected setter preserves the "
+             "trajectory.")
         .def("slot_frame", &RemdHandle::slot_frame, nb::arg("index"),
              "Return a detached Frame for a zero-based temperature slot in input order and units, with velocities and "
              "forces.")

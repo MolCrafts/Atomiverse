@@ -34,7 +34,7 @@ def test_run_requires_evaluator_and_bond_topology_for_spring(bonded_frame, argon
     driver = atv.md.Remd([1, 2], 0.001, units="lj")
     with pytest.raises(ValueError, match="set_evaluator"):
         driver.run(bonded_frame, 1)
-    driver.set_evaluator(atv.potentials.bond.Harmonic([1.0], []))
+    driver.set_evaluator(atv.potentials.bond.Harmonic([], []))
     with pytest.raises(ValueError, match="type_id"):
         driver.run(bonded_frame, 1)
     with pytest.raises(ValueError, match="bonds"):
@@ -203,6 +203,33 @@ def test_run_requires_covered_list_and_copies_typed_settings():
     c = 2.5**-3
     tail = 8 * np.pi * 4 * (c**3 - 3 * c) / (9 * 12**3)
     assert frame.meta["energy"] == pytest.approx(4 * (r**-12 - r**-6) + tail, rel=1e-8, abs=0)
+
+
+def test_rejected_replacements_preserve_trajectory_and_settings():
+    driver = atv.md.Remd([1, 2, 4, 8], 0.001, 1, units="lj")
+    driver.set_neighbor(atv.neighbor.NeighborList(2.5))
+    pair = atv.potentials.pair.LJCut(1, 1, 2.5)
+    driver.set_evaluator(pair)
+    frame = _dimer(False)
+    replay = frame.copy()
+    driver.run(frame, 1)
+    accepts = driver.exchange_accepts
+    hot = driver.slot_frame(3)
+
+    with pytest.raises(ValueError, match="skin"):
+        driver.set_neighbor(atv.neighbor.NeighborList(2.5, -0.1))
+    pair.set_r4_attraction([atv.potentials.pair.R4TypeCoeff(0, 0, 1, 1, 2.5)])
+    with pytest.raises(ValueError, match="per-type"):
+        driver.set_evaluator(pair)
+    with pytest.raises(ValueError, match="same length"):
+        driver.set_evaluator(atv.potentials.bond.Harmonic([1.0], []))
+
+    assert (driver.exchange_attempts, driver.exchange_accepts) == (2, accepts)
+    np.testing.assert_array_equal(driver.slot_frame(3)["atoms"]["x"], hot["atoms"]["x"])
+    driver.run(frame, 1, continue_run=True)
+    assert driver.exchange_attempts == 3
+    driver.run(replay, 2)
+    np.testing.assert_array_equal(replay["atoms"]["x"], frame["atoms"]["x"])
 
 
 def test_slot_frame_is_detached_and_requires_current_trajectory():
