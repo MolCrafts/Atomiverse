@@ -33,6 +33,7 @@ component.kspace.pppm,force-fields/pppm-hockney-eastwood-ik,LAMMPS,
 component.optimizer.cg-fletcher-reeves,optimization/fletcher-reeves-cg,OpenMM,
 component.optimizer.steepest-descent,optimization/steepest-descent,OpenMM,
 component.pair.coul-dsf,force-fields/damped-shifted-force-coulomb,LAMMPS,
+component.pair.e3b,force-fields/e3b-explicit-three-body-water-correction,LAMMPS,--threads 1 --steps 10 --repeats 5
 component.pair.lj-class2-soft,force-fields/soft-core-class-ii-lj-9-6,LAMMPS,--size 36 --steps 50 --threads 1
 component.pair.lj-expand,force-fields/expanded-lennard-jones-lj-expand,LAMMPS,
 component.pair.mie-cut,force-fields/mie-mie-cut,LAMMPS,
@@ -53,11 +54,13 @@ gpw.si-kpoints,dft/k-point-rks,CP2K,
 gpw.smearing,dft/metallic-smearing,CP2K,
 gpw.stress,dft/periodic-cell-stress,CP2K,
 gpw.uks,dft/γ-k-point-uks,CP2K,
+md.agni,force-fields/elemental-agni-force-prediction,LAMMPS,--threads 1 --param input=liquid.data --param model=Al_Batra_2019.agni
 md.gb-n,multiscale/gbn-generalized-born-with-ace,OpenMM,--size 37 --threads 1
 md.gb-obc1,multiscale/obc-i-generalized-born-with-ace,OpenMM,
 md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--size 37
 md.lj-pme,force-fields/lj-pme,LAMMPS,
 md.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality,LAMMPS,--size 36 --steps 100 --threads 1
+md.pair-colloid,force-fields/integrated-colloid-interactions,LAMMPS,--threads 1
 md.pppm,force-fields/pppm-hockney-eastwood-ik,LAMMPS,--size 36 --steps 100 --threads 1
 md.sw,force-fields/stillinger-weber,LAMMPS,
 md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale,LAMMPS,--size 36 --steps 100 --threads 1
@@ -177,9 +180,6 @@ scf.romp2,post-hf/romp2,PySCF,--size 29 --threads 1
 vibration.phonon-asr,dft/translational-acoustic-sum-rule-for-supercell-ifcs,Closed-form spring spectrum,--threads 1
 vibration.phonon-dispersion,dft/translational-acoustic-sum-rule-for-supercell-ifcs,Closed-form spring spectrum,--threads 1
 md.rpmd,molecular-dynamics/periodic-lennard-jones-rpmd,OpenMM,--size 25 --param depth=5 --param beads=16 --threads 1 --warmup 3
-component.pair.e3b,force-fields/e3b-explicit-three-body-water-correction,LAMMPS,--threads 1 --steps 10 --repeats 5
-md.agni,force-fields/elemental-agni-force-prediction,LAMMPS,--threads 1 --param input=liquid.data --param model=Al_Batra_2019.agni
-md.pair-colloid,force-fields/integrated-colloid-interactions,LAMMPS,--threads 1
 scf.rhf,hartree-fock/molecular-sto-3g-h-through-ar,PySCF,--variant chloroalkane-sto3g --size 13 --param forces=1 --threads 1
 md.ewald-group-group,force-fields/ewald-group-interaction-energy-and-force,LAMMPS,--threads 1
 component.kspace.pppm-charge-subset,force-fields/pppm-with-charge-threshold-mesh-assignment,LAMMPS,--threads 1 --size 36 --steps 100 --repeats 5

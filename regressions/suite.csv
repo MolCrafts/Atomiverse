@@ -25,6 +25,7 @@ path.fixed-neb,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.rmsd-metadynamics,sampling/well-tempered-metad-1d
 path.neb-initial-band,optimization/neb-prescribed-initial-band
+potentials.agni,force-fields/elemental-agni-force-prediction
 potentials.angle-cosine,force-fields/cosine-angle-kremer-grest-bending
 potentials.atoms-on-a-solid,multiscale/atoms-tied-to-an-elastic-solid
 potentials.bonded,force-fields/harmonic-bond-angle
@@ -32,10 +33,12 @@ potentials.born,force-fields/born-fumi-tosi
 potentials.born-solvent,multiscale/obc-ii-generalized-born-with-ace
 potentials.born-solvent-obc1,multiscale/obc-i-generalized-born-with-ace
 potentials.class2,force-fields/class2-dihedral-with-all-five-cross-groups
+potentials.colloid,force-fields/integrated-colloid-interactions
 potentials.dihedral-charmm,force-fields/charmm-torsion
 potentials.dihedral-multi-harmonic,force-fields/multi-harmonic-torsion-rb
 potentials.displacement-field,electrodes/constant-d-polarization-feedback
 potentials.dpd,force-fields/dpd
+potentials.e3b,force-fields/e3b-explicit-three-body-water-correction
 potentials.electrode-finite-field,electrodes/finite-field-single-electrode
 potentials.ewald,force-fields/direct-ewald-pme-spme
 potentials.ewald-slab,force-fields/open-z-point-charge-ewald
@@ -114,9 +117,6 @@ md.spring-tether,molecular-dynamics/fixed-point-center-of-mass-spring-tether
 scf.romp2,post-hf/romp2
 potentials.lj-phonon-asr,dft/translational-acoustic-sum-rule-for-supercell-ifcs
 potentials.rpmd-triclinic,molecular-dynamics/periodic-lennard-jones-rpmd
-potentials.agni,force-fields/elemental-agni-force-prediction
-potentials.colloid,force-fields/integrated-colloid-interactions
-potentials.e3b,force-fields/e3b-explicit-three-body-water-correction
 scf.rhf-sto3g-hcl,hartree-fock/molecular-sto-3g-h-through-ar
 md.electrode-xy-images,electrodes/const-pot-bo-cholesky
 potentials.ewald-group-group,force-fields/ewald-group-interaction-energy-and-force
