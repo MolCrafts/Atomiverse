@@ -90,6 +90,19 @@ def test_paw_rejects_derivatives_before_publication(name):
     assert pw.last_result.iterations == 0
 
 
+def test_md_rejects_paw_as_sole_force_source():
+    from atomiverse.md import MD
+    from atomiverse.md.integrator import VelocityVerlet
+
+    frame = helium()
+    frame["atoms"].insert("mass", np.array([4.002602]))
+    sim = MD(units="real")
+    sim.set_integrator(VelocityVerlet(0.1))
+    sim.set_evaluator(atv.pw.PW(potentials=[atv.pw.PawPseudopotential(str(DATA))], ecut_ry=64, ecutrho_ry=600))
+    with pytest.raises(RuntimeError, match="missing required force source"):
+        sim.run(frame, 0)
+
+
 def test_paw_rejects_mixed_providers():
     paw = atv.pw.PawPseudopotential(str(DATA))
     with pytest.raises(TypeError):
