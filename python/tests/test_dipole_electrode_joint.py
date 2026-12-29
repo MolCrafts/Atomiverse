@@ -183,6 +183,17 @@ def test_run_slab_matches_open_green_function(case, options):
     assert joint.dipole_residual <= 1e-12
 
 
+def test_run_slab_virial_matches_open_green_function():
+    # Same Parry sum and inputs as the two-dipole pin above. Complex step
+    # L -> L (1 + i 1e-20) at fixed planar fractions gives -dΩ/dln L.
+    # The three open-axis derivatives are moments of the pinned forces.
+    frame, _ = _slab("two-dipoles")
+    xx, yy, zz, _, xz, yz = frame.meta["stress"]
+    assert xx + yy == pytest.approx(-0.000137605484208865, rel=1e-8, abs=0)
+    moment = np.array([2.0, 14.0, 6.0, 10.0]) @ _PINS["two-dipoles"][3]
+    np.testing.assert_allclose([xz, yz, zz], moment, rtol=1e-8, atol=0)
+
+
 @pytest.mark.parametrize("reach", [None, 4.9])
 def test_run_slab_requires_list_coverage(reach):
     with pytest.raises(RuntimeError, match=r"(?i)neighbor"):

@@ -57,7 +57,7 @@ void DipoleElectrodeJoint::refresh_slab_(const LaunchContext& ctx, Slab& slab, S
             throw std::runtime_error("joint slab requires single-rank image owners");
         s.owner = md.image_owner;
     }
-    if (open_span(ctx.frame, slab.height) > slab.span)
+    if (!slab.grid || open_span(ctx.frame, slab.height) > slab.span)
         throw std::runtime_error("rebuild joint slab after increasing the occupied z span");
     s.height = slab.height.data();
 

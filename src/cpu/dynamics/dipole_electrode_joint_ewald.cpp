@@ -28,11 +28,17 @@ DipoleElectrodeJoint::DipoleElectrodeJoint(double eta, std::vector<double> alpha
 {
     longrange::internal::validate_split(beta, cutoff, accuracy);
     if (boundary == Boundary::conducting)
+    {
         waves_.emplace<longrange::EwaldSum>(beta, accuracy);
+    }
     else if (boundary == Boundary::slab)
+    {
         waves_.emplace<Slab>(accuracy);
+    }
     else
+    {
         throw std::invalid_argument("unknown joint Ewald boundary");
+    }
     beta_ = beta;
     cutoff_ = cutoff;
 }
@@ -87,7 +93,9 @@ void DipoleElectrodeJoint::prepare_periodic_(const BuildContext& ctx)
         phases_.resize(n * std::min(waves->size(), capacity / n));
     }
     else
+    {
         prepare_slab_(frame, std::get<Slab>(waves_));
+    }
 }
 
 double& DipoleElectrodeJoint::curvature_(int i, int j)
@@ -188,6 +196,33 @@ void DipoleElectrodeJoint::index_unknowns_(const Spans& s)
         throw std::invalid_argument("changed polarizable count");
 }
 
+template <class Visit>
+void DipoleElectrodeJoint::for_each_bulk_image_(Vec r, bool self, Visit&& visit) const
+{
+    std::array<int, 3> limit{};
+    for (int a = 0; a < 3; ++a)
+    {
+        r[a] = std::remainder(r[a], cell_[a]);
+        limit[a] = static_cast<int>((cutoff_ + std::abs(r[a])) / cell_[a]);
+    }
+    for (int u = -limit[0]; u <= limit[0]; ++u)
+    {
+        for (int v = -limit[1]; v <= limit[1]; ++v)
+        {
+            for (int w = -limit[2]; w <= limit[2]; ++w)
+            {
+                const Vec t{r[0] + u * cell_[0], r[1] + v * cell_[1], r[2] + w * cell_[2]};
+                const double rr = dot(t, t);
+                if (rr > cutoff_ * cutoff_)
+                    continue;
+                if (rr == 0 && !self)
+                    throw std::invalid_argument("coincident joint Ewald sites");
+                visit(t, std::sqrt(rr));
+            }
+        }
+    }
+}
+
 // Calls visit(i, j, t, weight, radial) for every image t = r_i - r_j inside the
 // cutoff, each unordered pair once and a site with its own images at weight 1/2.
 template <class Visit>
@@ -226,30 +261,13 @@ void DipoleElectrodeJoint::for_each_real_pair_(const Spans& s, Visit&& visit) co
     {
         for (int j = 0; j <= i; ++j)
         {
-            const Vec p = s.position(j);
             Vec r = s.position(i);
-            std::array<int, 3> limit{};
+            const Vec p = s.position(j);
             for (int a = 0; a < 3; ++a)
-            {
-                r[a] = std::remainder(r[a] - p[a], cell_[a]);
-                limit[a] = static_cast<int>((cutoff_ + std::abs(r[a])) / cell_[a]);
-            }
-            for (int u = -limit[0]; u <= limit[0]; ++u)
-            {
-                for (int v = -limit[1]; v <= limit[1]; ++v)
-                {
-                    for (int w = -limit[2]; w <= limit[2]; ++w)
-                    {
-                        const Vec t{r[0] + u * cell_[0], r[1] + v * cell_[1], r[2] + w * cell_[2]};
-                        const double rr = dot(t, t);
-                        if (rr > cutoff_ * cutoff_)
-                            continue;
-                        if (rr == 0 && i != j)
-                            throw std::invalid_argument("coincident joint Ewald sites");
-                        visit(i, j, t, i == j ? .5 : 1., radial(i, j, std::sqrt(rr)));
-                    }
-                }
-            }
+                r[a] -= p[a];
+            for_each_bulk_image_(r, i == j, [&](const Vec& t, double distance) {
+                visit(i, j, t, i == j ? .5 : 1., radial(i, j, distance));
+            });
         }
     }
 }
@@ -319,6 +337,8 @@ void DipoleElectrodeJoint::for_each_wave_(const Spans& s, bool reuse, Visit&& vi
     const auto n = static_cast<size_t>(s.n);
     if (const auto* slab = std::get_if<Slab>(&waves_))
     {
+        if (!slab->grid)
+            throw std::logic_error("joint slab grid must be prepared before the wave sum");
         const auto& grid = *slab->grid;
         for (size_t m = 0; m < grid.modes.size(); ++m)
         {

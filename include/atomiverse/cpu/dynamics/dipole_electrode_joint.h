@@ -289,6 +289,8 @@ class DipoleElectrodeJoint : public cpu::Component, public cpu::NeighborConsumer
     [[nodiscard]] Vec moment_(int i) const;
     template <class Visit>
     void for_each_real_pair_(const Spans& s, Visit&& visit) const;
+    template <class Visit>
+    void for_each_bulk_image_(Vec r, bool self, Visit&& visit) const;
     void real_curvature_(const Spans& s);
     void wave_curvature_(const Spans& s);
     void solve_periodic_();
