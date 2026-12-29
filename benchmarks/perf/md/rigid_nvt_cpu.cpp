@@ -9,8 +9,9 @@
 #include <array>
 #include <cmath>
 
-namespace atv_perf
+namespace
 {
+using namespace atv_perf;
 using namespace ATV;
 
 ATV_PERF_CASE(s, {"md.rigid-nvt-cpu",
@@ -31,7 +32,9 @@ ATV_PERF_CASE(s, {"md.rigid-nvt-cpu",
     constexpr std::array tile{1, 1, 2, 2, 3, 1, 4, 4, 3, 3};
     for (int i = 0; i < n; ++i)
     {
-        const int x = i % side, y = i / side % side, z = i / side / side;
+        const int x = i % side;
+        const int y = i / side % side;
+        const int z = i / side / side;
         frame.span(kAtom_tag)[i] = i + 1;
         frame.span(cpu::kAtomBodyId)[i] =
             4 * ((z * (side / 2) + y / 2) * (side / 5) + x / 5) + tile[(y % 2) * 5 + x % 5];
@@ -62,7 +65,7 @@ ATV_PERF_CASE(s, {"md.rigid-nvt-cpu",
     driver.set_neighbor(cpu::NeighborList<>{2.5, 0.3, 1, 0, true});
     driver.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
     driver.run(frame, 0);
-    Timer timer(s, driver, frame, s.steps(50));
+    Timer timer(s, driver, frame, s.steps(100));
     timer.warmup();
     timer.measure();
     s.metric("atoms", n, "count");
@@ -77,4 +80,4 @@ ATV_PERF_CASE(s, {"md.rigid-nvt-cpu",
     s.check_invariant("kinetic", (kinetic - rigid.translational_energy() - rigid.rotational_energy()) / n, 1e-10,
                       "lj/atom", "Atomic kinetic energy equals the sum over rigid modes");
 }
-} // namespace atv_perf
+} // namespace

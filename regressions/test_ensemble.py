@@ -8,9 +8,10 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 import atomiverse as atv
+import catalog
 import numpy as np
 import pytest
-from catalog import needs, rigid_nvt_samples
+from catalog import needs
 from systems import System, argon
 
 BLOCKS = 40
@@ -262,8 +263,8 @@ ROWS = [
     Sampler("csvr-group-constraints", _rigid_group, 37 / 2, 37 / 2, (_MD,)),
     Sampler("nose-hoover", _dense_argon, (3 * 27 - 3) / 2, (3 * 27 - 3) / 2, (_MD,)),
     # The baths include all three translations per body, even with total momentum zero.
-    Sampler("rigid-nvt-translation", lambda: rigid_nvt_samples(False), 3 * 72 / 2, None, (_MD,), 100),
-    Sampler("rigid-nvt-rotation", lambda: rigid_nvt_samples(True), (2 + 3) * 36 / 2, None, (_MD,), 100),
+    Sampler("rigid-nvt-translation", lambda: catalog.rigid_nvt_samples(False), 3 * 72 / 2, None, (_MD,), 100),
+    Sampler("rigid-nvt-rotation", lambda: catalog.rigid_nvt_samples(True), (2 + 3) * 36 / 2, None, (_MD,), 100),
     Sampler("configurational", _configurational, 1.0, None, (_MD,), 100),
     Sampler("brownian", _diffusion, 1.5, 1.5, (_MD,)),
     Sampler("barostat", _barostat, 32.0, 32.0, (_MD,), 100),

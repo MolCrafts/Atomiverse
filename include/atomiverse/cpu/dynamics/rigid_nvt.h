@@ -68,14 +68,14 @@ class RigidNVT final : public Integrator, public TimestepProvider, public Constr
   private:
     struct Member
     {
-        TagInt tag;
-        int row;
+        TagInt tag{};
+        int row{};
         Vec3 local, arm;
     };
     struct Body
     {
-        int id, begin, end, rank;
-        double mass;
+        int id{}, begin{}, end{}, rank{};
+        double mass{};
         Vec3 center, velocity, momentum, omega, inverse;
         std::array<Vec3, 3> axis;
     };
@@ -97,6 +97,7 @@ class RigidNVT final : public Integrator, public TimestepProvider, public Constr
         final
     };
     void prepare_(const Context& ctx, const Frame& frame) const;
+    void principal_axes_(const Frame& frame) const;
     void chain_(std::vector<Link>& links, double twice_ke, double thermal, int modes) const;
     template <Stage stage>
     void update_(const BuildContext& ctx);

@@ -54,8 +54,9 @@ void RigidNVT::prepare_(const Context& ctx, const Frame& frame) const
     const int n = frame.nlocal();
     const auto ids = frame.span(kAtomBodyId);
     const auto tags = frame.span(kAtom_tag);
-    const auto mass = frame.span(kAtom_mass);
-    const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
     const ImageInt* images = frame.span(kAtom_image);
     std::unordered_set<TagInt> seen;
     seen.reserve(n);
@@ -73,9 +74,21 @@ void RigidNVT::prepare_(const Context& ctx, const Frame& frame) const
             throw std::invalid_argument("RigidNVT requires finite positions");
         members.push_back({tags[i], i, {}, r});
     }
-    std::sort(members.begin(), members.end(), [&](const Member& a, const Member& b) {
+    std::ranges::sort(members, [&](const Member& a, const Member& b) {
         return ids[a.row] == ids[b.row] ? a.tag < b.tag : ids[a.row] < ids[b.row];
     });
+    principal_axes_(frame);
+    prepared_.revision = frame.row_revision();
+    inputs_.capture(frame, physical);
+    source_ = &frame;
+}
+
+void RigidNVT::principal_axes_(const Frame& frame) const
+{
+    const auto ids = frame.span(kAtomBodyId);
+    const auto mass = frame.span(kAtom_mass);
+    const int n = frame.nlocal();
+    auto& members = prepared_.members;
     prepared_.bodies.clear();
     prepared_.rotations = 0;
     xt::xtensor<double, 2> tensor = xt::zeros<double>({3, 3});
@@ -102,8 +115,10 @@ void RigidNVT::prepare_(const Context& ctx, const Frame& frame) const
             r = r - body.center;
             const double rr = r.norm_squared();
             for (int j = 0; j < 3; ++j)
+            {
                 for (int k = 0; k < 3; ++k)
                     tensor(j, k) += mass[members[i].row] * ((j == k ? rr : 0.0) - r[j] * r[k]);
+            }
         }
         auto [moments, axes] = xt::linalg::eigh(tensor);
         if (!(moments(1) > 0) || !std::isfinite(moments(2)))
@@ -113,21 +128,22 @@ void RigidNVT::prepare_(const Context& ctx, const Frame& frame) const
             body.axis[k] = {axes(0, k), axes(1, k), axes(2, k)};
             const double moment = moments(k) < 1.e-7 * moments(2) ? 0 : moments(k);
             body.inverse[k] = moment > 0 ? 1 / moment : 0;
-            body.rank += moment > 0;
-            prepared_.rotations += moment >= 1.e-7;
+            body.rank += moment > 0 ? 1 : 0;
+            prepared_.rotations += moment >= 1.e-7 ? 1 : 0;
         }
         body.axis[2] = body.axis[0].cross(body.axis[1]);
         for (int i = body.begin; i < body.end; ++i)
+        {
             for (int k = 0; k < 3; ++k)
                 members[i].local[k] = members[i].arm.dot(body.axis[k]);
+        }
         prepared_.bodies.push_back(body);
     }
     if (prepared_.rotations == 0)
+    {
         throw std::invalid_argument(
             "RigidNVT has no active rotational thermostat modes. Check masses and length units");
-    prepared_.revision = frame.row_revision();
-    inputs_.capture(frame, physical);
-    source_ = &frame;
+    }
 }
 
 int RigidNVT::n_constraints(const Context& ctx, const Frame& frame) const
@@ -163,9 +179,13 @@ void RigidNVT::build(const BuildContext& ctx)
 void RigidNVT::invalidate_inputs(InputChange changes, const BuildContext& ctx)
 {
     if (has_input_change(changes, InputChange::Geometry) || has_input_change(changes, InputChange::Cell))
+    {
         build(ctx);
+    }
     else if (has_input_change(changes, InputChange::Velocity))
+    {
         update_<Stage::project>(ctx);
+    }
 }
 
 // Hold the two physical kinetic energies fixed for this entire bath advance.
@@ -220,10 +240,16 @@ void RigidNVT::update_(const BuildContext& ctx)
     const double impulse = units.velocity_impulse(0.5 * dt_);
     const double trans = std::exp(-0.5 * dt_ * chains_[0].front().rate);
     const double rot = std::exp(-0.5 * dt_ * chains_[1].front().rate);
-    const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
-    const auto vx = frame.span(kAtom_vx), vy = frame.span(kAtom_vy), vz = frame.span(kAtom_vz);
-    const auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy), fz = frame.span(kAtom_fz);
-    const auto mass = frame.span(kAtom_mass);
+    StorageReal* x = frame.span(kAtom_x);
+    StorageReal* y = frame.span(kAtom_y);
+    StorageReal* z = frame.span(kAtom_z);
+    StorageReal* vx = frame.span(kAtom_vx);
+    StorageReal* vy = frame.span(kAtom_vy);
+    StorageReal* vz = frame.span(kAtom_vz);
+    const AccReal* fx = frame.span(kAtom_fx);
+    const AccReal* fy = frame.span(kAtom_fy);
+    const AccReal* fz = frame.span(kAtom_fz);
+    const StorageReal* mass = frame.span(kAtom_mass);
     const ImageInt* images = std::as_const(frame).span(kAtom_image);
     const int count = static_cast<int>(state_.bodies.size());
     const int team = device::team_for(count, 256);
@@ -232,21 +258,27 @@ void RigidNVT::update_(const BuildContext& ctx)
 #pragma omp parallel for if (team > 1) num_threads(team) schedule(static)
     for (int block = 0; block < blocks; ++block)
     {
-        double kt = 0, kr = 0;
+        double kt = 0;
+        double kr = 0;
         const int end = std::min(count, (block + 1) * kBodiesPerBlock);
         for (int i = block * kBodiesPerBlock; i < end; ++i)
         {
             auto& b = state_.bodies[i];
-            Vec3 linear = Vec3::zeros(), angular = Vec3::zeros();
+            Vec3 linear = Vec3::zeros();
+            Vec3 angular = Vec3::zeros();
             for (int j = b.begin; j < b.end; ++j)
             {
                 const auto& m = state_.members[j];
                 const int r = m.row;
                 Vec3 value;
                 if constexpr (stage == Stage::project)
+                {
                     value = Vec3{vx[r], vy[r], vz[r]} * mass[r];
+                }
                 else
+                {
                     value = {fx[r], fy[r], fz[r]};
+                }
                 linear = linear + value;
                 angular = angular + m.arm.cross(value);
             }
@@ -265,7 +297,8 @@ void RigidNVT::update_(const BuildContext& ctx)
                     if (b.inverse[k] == 0)
                         return;
                     const double angle = delta * b.inverse[k] * b.momentum.dot(axes[k]);
-                    const double c = std::cos(angle), s = std::sin(angle);
+                    const double c = std::cos(angle);
+                    const double s = std::sin(angle);
                     auto& a = axes[(k + 1) % 3];
                     auto& d = axes[(k + 2) % 3];
                     const Vec3 next = a * c + d * s;
@@ -308,7 +341,8 @@ void RigidNVT::update_(const BuildContext& ctx)
         }
         partials_[block] = {kt, kr};
     }
-    double kt = 0, kr = 0;
+    double kt = 0;
+    double kr = 0;
     for (const auto& part : partials_)
     {
         kt += part[0];
@@ -332,14 +366,19 @@ void RigidNVT::update_(const BuildContext& ctx)
 void RigidNVT::launch(const LaunchContext& ctx)
 {
     if (ctx.at(ATV::md::Phase::initial_integrate))
+    {
         update_<Stage::initial>({ctx.runtime, ctx.frame});
+    }
     else if (ctx.at(ATV::md::Phase::final_integrate))
+    {
         update_<Stage::final>({ctx.runtime, ctx.frame});
+    }
 }
 
 std::vector<int> RigidNVT::body_ids() const
 {
     std::vector<int> ids;
+    ids.reserve(state_.bodies.size());
     for (const auto& b : state_.bodies)
         ids.push_back(b.id);
     return ids;
@@ -348,6 +387,7 @@ std::vector<int> RigidNVT::body_ids() const
 std::vector<std::array<double, 3>> RigidNVT::com_velocities() const
 {
     std::vector<std::array<double, 3>> result;
+    result.reserve(state_.bodies.size());
     for (const auto& b : state_.bodies)
         result.push_back({b.velocity[0], b.velocity[1], b.velocity[2]});
     return result;
@@ -356,6 +396,7 @@ std::vector<std::array<double, 3>> RigidNVT::com_velocities() const
 std::vector<std::array<double, 3>> RigidNVT::angular_velocities() const
 {
     std::vector<std::array<double, 3>> result;
+    result.reserve(state_.bodies.size());
     for (const auto& b : state_.bodies)
         result.push_back({b.omega[0], b.omega[1], b.omega[2]});
     return result;
