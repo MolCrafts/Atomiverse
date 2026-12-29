@@ -229,6 +229,8 @@ DftbD3 = _cpp.DftbD3
 
 #: Regular k-point mesh for ``DFTB2.set_k_points``.
 MonkhorstPack = _cpp.MonkhorstPack
+#: Explicit fractional reciprocal coordinates and relative weights.
+KPointList = _cpp.KPointList
 
 #: One element's shell-resolved collinear spin constants \(W^A_{ll'}\) [Ha].
 DftbSpinConstant = _cpp.DftbSpinConstant
@@ -261,6 +263,7 @@ __all__ = [
     "DftbSpinConstant",
     "EnergyResult",
     "GasteigerCharges",
+    "KPointList",
     "MNDOResult",
     "MonkhorstPack",
     "PM3Result",

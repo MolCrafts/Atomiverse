@@ -644,10 +644,7 @@ void DFTB3::set_hubbard_derivatives(const std::array<double, 96>& derivatives_ha
     hubbard_du_ha_ = derivatives_ha;
 }
 
-void DFTB3::launch(const LaunchContext& ctx)
-{
-    evaluate_(ctx.frame, ctx.forces_requested, true, ctx.runtime.exec.runtime);
-}
+void DFTB3::launch(const LaunchContext& ctx) { evaluate_(ctx.frame, ctx.forces_requested, true, &ctx); }
 
 ATV::electronic::EnergyResult DFTB3::calc_energy(Frame& frame)
 {
@@ -657,15 +654,15 @@ ATV::electronic::EnergyResult DFTB3::calc_energy(Frame& frame)
 
 void DFTB3::calc_forces(Frame& frame) { evaluate_(frame, true, false, nullptr); }
 
-void DFTB3::evaluate_(Frame& f, bool want_forces, bool accumulate, Runtime* host)
+void DFTB3::evaluate_(Frame& f, bool want_forces, bool accumulate, const LaunchContext* launch_ctx)
 {
     if (sk_set_ != DftbSkSet::ThreeOb && units::needs_conversion(f, "electronic"))
     {
         units::evaluate_in(f, "electronic", [&](Frame& native) {
             std::optional<Runtime::ScopedFrame> binding;
-            if (host)
-                binding.emplace(*host, native);
-            evaluate_(native, want_forces, accumulate, host);
+            if (launch_ctx && launch_ctx->runtime.exec.runtime)
+                binding.emplace(*launch_ctx->runtime.exec.runtime, native);
+            evaluate_(native, want_forces, accumulate, launch_ctx);
         });
         accept_results_(f);
         return;
@@ -700,7 +697,7 @@ void DFTB3::evaluate_(Frame& f, bool want_forces, bool accumulate, Runtime* host
     };
     if (sk_set_ == DftbSkSet::ThreeOb)
     {
-        publish_energy(molecular(f, want_forces, accumulate));
+        publish_energy(molecular(f, want_forces, accumulate, launch_ctx));
         accept_results_(f);
         return;
     }
