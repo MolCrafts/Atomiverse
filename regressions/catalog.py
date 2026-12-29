@@ -1284,8 +1284,8 @@ METHODS = [
     Method("uks-tddft-forces", water, _uks_tddft, frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
-    Method("hf3c-gcp", water_pair, classical(32.0, lambda: atv.scf.GCP(atv.scf.GCP.Method.HF3c)), _ISOLATED, (_HF, *_PAIRS)),
-    Method("pbeh3c-gcp", water_pair, classical(32.0, lambda: atv.scf.GCP(atv.scf.GCP.Method.PBEh3c)), _ISOLATED, (_HF, *_PAIRS)),
+    Method("hf3c-gcp", water_pair, classical(32.0, lambda: atv.scf.GCP(atv.scf.GCP.Method.HF3c)), _ISOLATED, (_HF,)),
+    Method("pbeh3c-gcp", water_pair, classical(32.0, lambda: atv.scf.GCP(atv.scf.GCP.Method.PBEh3c)), _ISOLATED, (_HF,)),
     Method("xdm", water, energy_only(_xdm), frozenset({SIZE}), (_HF,)),
     # plane waves
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
