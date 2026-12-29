@@ -224,7 +224,6 @@ class GPWEvaluator : public cpu::GPW, public cpu::TimestepConsumer
     /// @brief Forces at the density of a truncated SCF, converged or not.
     [[nodiscard]] std::vector<std::array<double, 3>> forces_at_corrector_() const;
     [[nodiscard]] std::vector<std::array<double, 3>> second_gen_forces_() const;
-    void add_energy_(cpu::Frame& frame) const;
     void add_stress_at_state_(cpu::Frame& frame);
     void publish_electronic_(cpu::Frame& frame, double kinetic_ha, double thermostat_ha);
 

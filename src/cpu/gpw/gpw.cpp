@@ -429,12 +429,7 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
         throw std::invalid_argument("GpwDft: zero nested budget requires max_iter==0 warm "
                                     "fixed-density mode");
     }
-    if (ctx.exec.serial_on_replica && ctx.mpi_size > 1)
-    {
-        throw std::runtime_error("GpwDft: independent serial replicas under "
-                                 "multi-rank MPI are unsupported; GPW "
-                                 "collective execution uses MPI_COMM_WORLD");
-    }
+    internal::refuse_serial_replicas(ctx);
     const bool warm_start = has_reference_();
     result_.converged = false;
     // Variable-cell paths write the cell between launches; re-read it.
@@ -491,33 +486,11 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
             internal::gpw_stress_at_state_impl(*geometry_, *this, res, workspace_, stress_strain_h(), stress_axes());
     }
     // The hosting phase owns zeroing, so every write is `+=`.
-    frame.meta.get(kEnergy) += res.energy_ha * units::kHartreeInEv;
-    frame.meta.get(kEnergyElectronic) += res.energy_ha * units::kHartreeInEv;
+    internal::add_energy_to_frame(frame, res);
     if (ctx.exec.forces_requested)
-    {
-        AccReal* __restrict fx = frame.span(kAtom_fx);
-        AccReal* __restrict fy = frame.span(kAtom_fy);
-        AccReal* __restrict fz = frame.span(kAtom_fz);
-        const int n = frame.nlocal();
-        for (int i = 0; i < n; ++i)
-        {
-            const auto& f = forces[static_cast<std::size_t>(i)];
-            fx[i] += f[0] * units::kHartreePerBohrInEvPerAngstrom;
-            fy[i] += f[1] * units::kHartreePerBohrInEvPerAngstrom;
-            fz[i] += f[2] * units::kHartreePerBohrInEvPerAngstrom;
-        }
-    }
+        internal::add_forces_to_frame(frame, forces);
     if (want_stress)
-    {
-        // kStress is the extensive virial W = σΩ [eV].
-        const double vol = frame.box.volume();
-        auto& st = frame.meta.get(kStress);
-        for (int k = 0; k < 6; ++k)
-        {
-            st[static_cast<std::size_t>(k)] +=
-                sigma[static_cast<std::size_t>(k)] * units::kHartreePerBohr3InEvPerAngstrom3 * vol;
-        }
-    }
+        internal::add_stress_to_frame(frame, sigma);
     return res.iterations;
 }
 
@@ -535,6 +508,43 @@ void require_converged(const GpwResult& result, int max_iter)
                                  "parent loop. Raise max_iter, loosen set_convergence, or "
                                  "change the mixing, level shift or smearing");
     }
+}
+
+void refuse_serial_replicas(const Context& context)
+{
+    if (context.exec.serial_on_replica && context.mpi_size > 1)
+    {
+        throw std::runtime_error("GPW: independent serial replicas under multi-rank MPI are "
+                                 "unsupported; GPW collective execution uses MPI_COMM_WORLD");
+    }
+}
+
+void add_energy_to_frame(Frame& frame, const GpwResult& result)
+{
+    const double energy_ev = result.energy_ha * units::kHartreeInEv;
+    frame.meta.get(kEnergy) += energy_ev;
+    frame.meta.get(kEnergyElectronic) += energy_ev;
+}
+
+void add_forces_to_frame(Frame& frame, const std::vector<std::array<double, 3>>& forces)
+{
+    AccReal* __restrict fx = frame.span(kAtom_fx);
+    AccReal* __restrict fy = frame.span(kAtom_fy);
+    AccReal* __restrict fz = frame.span(kAtom_fz);
+    for (std::size_t i = 0; i < forces.size(); ++i)
+    {
+        fx[i] += forces[i][0] * units::kHartreePerBohrInEvPerAngstrom;
+        fy[i] += forces[i][1] * units::kHartreePerBohrInEvPerAngstrom;
+        fz[i] += forces[i][2] * units::kHartreePerBohrInEvPerAngstrom;
+    }
+}
+
+void add_stress_to_frame(Frame& frame, const std::array<double, 6>& sigma)
+{
+    const double volume = frame.box.volume();
+    auto& virial = frame.meta.get(kStress);
+    for (std::size_t k = 0; k < 6; ++k)
+        virial[k] += sigma[k] * units::kHartreePerBohr3InEvPerAngstrom3 * volume;
 }
 
 std::array<double, 3> cell_from_box(const Box& box)

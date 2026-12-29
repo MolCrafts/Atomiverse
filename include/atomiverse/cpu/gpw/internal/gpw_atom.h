@@ -14,6 +14,7 @@
 #include <variant>
 #include <vector>
 
+#include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/gpw/gaussian_basis.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
@@ -80,6 +81,28 @@ std::array<double, 3> cell_from_box(const Box& box);
 /// @param max_iter Iteration cap of that run, for the message.
 /// @throws std::runtime_error when `result.converged` is false.
 void require_converged(const GpwResult& result, int max_iter);
+
+/// @brief Refuse independent replicas: the k-point collectives of a method run
+///        on every rank of the job.
+/// @param context Context of the launch.
+/// @throws std::runtime_error for a serial replica under several ranks.
+void refuse_serial_replicas(const Context& context);
+
+/// @brief Add the total energy to `kEnergy` and `kEnergyElectronic` [eV].
+/// @param frame Frame to write; the hosting phase zeroes it.
+/// @param result Result of the last solve.
+void add_energy_to_frame(Frame& frame, const GpwResult& result);
+
+/// @brief Add forces to the frame's `kAtom_f*` [eV/Å].
+/// @param frame Frame to write; the hosting phase zeroes it.
+/// @param forces One force per local atom [Hartree/Bohr].
+void add_forces_to_frame(Frame& frame, const std::vector<std::array<double, 3>>& forces);
+
+/// @brief Add a stress to the frame's `kStress`, the extensive virial W = σΩ [eV]
+///        that evaluators accumulate and ranks sum.
+/// @param frame Frame to write; the hosting phase zeroes it.
+/// @param sigma Intensive Voigt stress σ = −(1/Ω)∂E/∂ε [Hartree/Bohr³].
+void add_stress_to_frame(Frame& frame, const std::array<double, 6>& sigma);
 
 /// @brief Atom-level door into `GpwDft` for engine-internal callers.
 ///

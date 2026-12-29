@@ -484,9 +484,7 @@ The order of work is in AGENTS.md, Architecture. Each method slice:
   no conditional graph nodes and launches the whole trial budget behind the predicate.
 - **CUDA multi-GPU.** `cuda::md::MultiGpu` (`cuda/communication/multi_gpu.cuh`: partition,
   halo, `run_nve_pe`) is a second MD stack outside the Plan.
-- **Nested electronic methods.** CPMD, second-generation CP and XL-BOMD run on GPW only
-  through `GPWEvaluator` (`cpu/gpw/gpw_evaluator.h`), which repeats the write-back of a
-  mounted `GpwDft`. QM/MM drives its QM method on a private Context
+- **Nested electronic methods.** QM/MM drives its QM method on a private Context
   (`cpu/multiscale/internal/qm_subsystem.h`).
 - **Residual `int` step counters:** a nested loop takes its budget as `int`
   (`Driver::run_nested`, `run_nested_erased`, the PhaseBuilder budgets).

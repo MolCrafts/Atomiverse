@@ -258,52 +258,6 @@ void advance_or_reset(electronic::XlBomd& propagator, const linalg::RealMatrix& 
     }
 }
 
-/// The k-point collectives of a method run on every rank of the job.
-void refuse_serial_replicas(const cpu::Context& context)
-{
-    if (context.exec.serial_on_replica && context.mpi_size > 1)
-    {
-        throw std::runtime_error("GPWEvaluator: independent serial replicas "
-                                 "under multi-rank MPI are "
-                                 "unsupported; GPW collective execution "
-                                 "currently uses MPI_COMM_WORLD");
-    }
-}
-
-/// Add forces [Hartree/Bohr] to the frame's `kAtom_f*` [eV/Å].
-void add_forces_to_frame(cpu::Frame& frame, const std::vector<std::array<double, 3>>& forces)
-{
-    AccReal* __restrict fx = frame.span(kAtom_fx);
-    AccReal* __restrict fy = frame.span(kAtom_fy);
-    AccReal* __restrict fz = frame.span(kAtom_fz);
-    for (std::size_t i = 0; i < forces.size(); ++i)
-    {
-        fx[i] += forces[i][0] * ATV::units::kHartreePerBohrInEvPerAngstrom;
-        fy[i] += forces[i][1] * ATV::units::kHartreePerBohrInEvPerAngstrom;
-        fz[i] += forces[i][2] * ATV::units::kHartreePerBohrInEvPerAngstrom;
-    }
-}
-
-/// Accumulate a Voigt stress [Hartree/Bohr³] onto the frame's `kStress`
-/// [eV/Å³]. Shared by the converged-SCF stress block and the linearized-XL
-/// shadow-density stress on both warm branches (Γ and multi-k).
-/// @param frame Frame to write. @param sigma_ha Voigt σ [Hartree/Bohr³].
-void add_stress_to_frame(cpu::Frame& frame, const std::array<double, 6>& sigma_ha)
-{
-    // 1 Ha/Bohr³ = kHartreeInEv / (kBohrInAngstrom)³ eV/Å³
-    const double ha_bohr3_to_ev_a3 =
-        ATV::units::kHartreeInEv /
-        (ATV::units::kBohrInAngstrom * ATV::units::kBohrInAngstrom * ATV::units::kBohrInAngstrom);
-    // kStress is the EXTENSIVE Voigt virial [eV] (see core/frame_schema.h): it
-    // is `+=`-accumulated by every evaluator and MPI-summed over ranks, and
-    // both of those are only defined for an extensive quantity. GPW computes
-    // the intensive σ = −(1/Ω)∂E/∂ε, so the volume goes back in here — the
-    // method-level Ha/Bohr³ return stays intensive.
-    const double vol = frame.box.volume();
-    auto& st = frame.meta.get(kStress);
-    for (int k = 0; k < 6; ++k)
-        st[static_cast<std::size_t>(k)] += sigma_ha[static_cast<std::size_t>(k)] * ha_bohr3_to_ev_a3 * vol;
-}
 } // namespace
 
 void GPWEvaluator::set_timestep(double dt_fs)
@@ -361,7 +315,7 @@ void GPWEvaluator::build(const cpu::BuildContext& ctx)
         return;
     }
 
-    refuse_serial_replicas(ctx.runtime);
+    internal::refuse_serial_replicas(ctx.runtime);
     // The method maps the Frame to its atoms and checks its parameters.
     method_.build(ctx.frame);
 
@@ -437,7 +391,7 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
         });
         return;
     }
-    refuse_serial_replicas(ctx.runtime);
+    internal::refuse_serial_replicas(ctx.runtime);
 
     const auto* const xl_mode = std::get_if<XlBomdMode>(&mode_);
     const auto* const cp_mode = std::get_if<CarParrinelloMode>(&mode_);
@@ -493,12 +447,6 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-void GPWEvaluator::add_energy_(cpu::Frame& frame) const
-{
-    frame.meta.get(kEnergy) += last_.energy_ha * ATV::units::kHartreeInEv;
-    frame.meta.get(kEnergyElectronic) += last_.energy_ha * ATV::units::kHartreeInEv;
-}
-
 std::vector<std::array<double, 3>> GPWEvaluator::forces_from_scf_(const GpwResult& scf) const
 {
     return internal::gpw_forces_from_scf(GpwDftAccess::geometry(method_), method_, scf,
@@ -517,7 +465,7 @@ void GPWEvaluator::add_stress_at_state_(cpu::Frame& frame)
     last_stress_ha_ = internal::gpw_stress_at_state_impl(GpwDftAccess::geometry(method_), method_, last_,
                                                          GpwDftAccess::workspace(method_), method_.stress_strain_h(),
                                                          method_.stress_axes());
-    add_stress_to_frame(frame, last_stress_ha_);
+    internal::add_stress_to_frame(frame, last_stress_ha_);
 }
 
 void GPWEvaluator::publish_electronic_(cpu::Frame& frame, double kinetic_ha, double thermostat_ha)
@@ -590,7 +538,7 @@ void GPWEvaluator::car_parrinello_(const Step& step)
         const IterationCap fixed_density(method_, 0);
         last_ = GpwDftAccess::run(method_, step.atoms, /*guess_C=*/nullptr, &P, uks ? &P_beta : nullptr);
     }
-    add_energy_(step.frame);
+    internal::add_energy_to_frame(step.frame, last_);
 
     if (step.want_forces)
     {
@@ -601,11 +549,11 @@ void GPWEvaluator::car_parrinello_(const Step& step)
             throw std::runtime_error("GPWEvaluator: UKS CPMD force path needs H_ks and "
                                      "H_ks_beta from fixed-density eval");
         }
-        add_forces_to_frame(step.frame, uks ? internal::gpw_forces_at_density(geometry, method_, last_.P, alpha.C(),
-                                                                              last_.H_ks, last_.P_beta, C_beta,
-                                                                              last_.H_ks_beta, &last_, workspace)
-                                            : internal::gpw_forces_at_density(geometry, method_, last_.P, alpha.C(),
-                                                                              last_.H_ks, &last_, workspace));
+        internal::add_forces_to_frame(
+            step.frame, uks ? internal::gpw_forces_at_density(geometry, method_, last_.P, alpha.C(), last_.H_ks,
+                                                              last_.P_beta, C_beta, last_.H_ks_beta, &last_, workspace)
+                            : internal::gpw_forces_at_density(geometry, method_, last_.P, alpha.C(), last_.H_ks, &last_,
+                                                              workspace));
     }
 
     if (!step.initializing)
@@ -675,7 +623,7 @@ void GPWEvaluator::car_parrinello_k_(const Step& step)
         throw std::runtime_error("GPWEvaluator: multi-k CPMD fixed-density missing H_ks_k");
     if (uks && last_.H_ks_k_beta.size() != nk)
         throw std::runtime_error("GPWEvaluator: multi-k UKS CPMD fixed-density missing H_ks_k_beta");
-    add_energy_(step.frame);
+    internal::add_energy_to_frame(step.frame, last_);
 
     if (step.want_forces)
     {
@@ -698,7 +646,7 @@ void GPWEvaluator::car_parrinello_k_(const Step& step)
             }
         }
         last_.converged = true;
-        add_forces_to_frame(step.frame, forces_from_scf_(last_));
+        internal::add_forces_to_frame(step.frame, forces_from_scf_(last_));
     }
 
     // Electronic steps: T_e = Σ_k w_k Σ_σ T_e^{(k,σ)}. With the
@@ -836,7 +784,7 @@ void GPWEvaluator::second_gen_k_(const Step& step, const SecondGenMode& mode)
         sgcp_aspc_k_.clear();
         sgcp_aspc_k_beta_.clear();
     }
-    add_energy_(step.frame);
+    internal::add_energy_to_frame(step.frame, last_);
 
     if (step.want_forces)
     {
@@ -852,7 +800,7 @@ void GPWEvaluator::second_gen_k_(const Step& step, const SecondGenMode& mode)
             throw std::runtime_error("GPWEvaluator: multi-k UKS second_gen_cp force path "
                                      "needs dual-spin k payloads from the corrector SCF");
         }
-        add_forces_to_frame(step.frame, forces_at_corrector_());
+        internal::add_forces_to_frame(step.frame, forces_at_corrector_());
     }
 }
 
@@ -914,9 +862,9 @@ void GPWEvaluator::second_gen_(const Step& step, const SecondGenMode& mode)
     record(*sgcp_aspc_, last_.P, guess);
     if (uks && sgcp_aspc_beta_)
         record(*sgcp_aspc_beta_, last_.P_beta, guess_beta);
-    add_energy_(step.frame);
+    internal::add_energy_to_frame(step.frame, last_);
     if (step.want_forces)
-        add_forces_to_frame(step.frame, second_gen_forces_());
+        internal::add_forces_to_frame(step.frame, second_gen_forces_());
 }
 
 std::vector<std::array<double, 3>> GPWEvaluator::second_gen_forces_() const
@@ -1000,17 +948,18 @@ void GPWEvaluator::shadow_(const Step& step)
         if (history_beta)
             history_beta->advance(D_beta);
     }
-    add_energy_(step.frame);
+    internal::add_energy_to_frame(step.frame, last_);
 
     if (step.want_forces)
     {
         // Forces of U(R,n) at fixed n: density D, KS matrix H[n].
         const auto& geometry = GpwDftAccess::geometry(method_);
         const linalg::RealMatrix C_occ = occupied_block(last_.C, n_occ);
-        add_forces_to_frame(step.frame, uks ? internal::gpw_forces_at_density(
-                                                  geometry, method_, D, C_occ, last_.H_ks, D_beta,
+        internal::add_forces_to_frame(
+            step.frame,
+            uks ? internal::gpw_forces_at_density(geometry, method_, D, C_occ, last_.H_ks, D_beta,
                                                   occupied_block(last_.C_beta, method_.n_beta()), last_.H_ks_beta)
-                                            : internal::gpw_forces_at_density(geometry, method_, D, C_occ, last_.H_ks));
+                : internal::gpw_forces_at_density(geometry, method_, D, C_occ, last_.H_ks));
     }
     // The stress of the shadow functional: fixed P = D and W from the
     // eigenpairs of H[n].
@@ -1093,12 +1042,12 @@ void GPWEvaluator::shadow_k_(const Step& step)
     last_.energy_ha += shadow;
     last_.converged = true; // stationary for the shadow functional
     last_.iterations = 0;
-    add_energy_(step.frame);
+    internal::add_energy_to_frame(step.frame, last_);
 
     // The C_k are exact eigenvectors of H_k[n], so the off-BO energy-weighted
     // density W = C (C†HC) C† reduces to the Σ f ε C C† of this assembly.
     if (step.want_forces)
-        add_forces_to_frame(step.frame, forces_from_scf_(last_));
+        internal::add_forces_to_frame(step.frame, forces_from_scf_(last_));
     if (step.want_stress)
         add_stress_at_state_(step.frame);
 }
@@ -1194,9 +1143,9 @@ void GPWEvaluator::solve_(const Step& step)
     if (!step.initializing && xl_mode != nullptr)
         advance_xl_(*xl_mode);
     internal::require_converged(last_, method_.max_iter());
-    add_energy_(step.frame);
+    internal::add_energy_to_frame(step.frame, last_);
     if (step.want_forces)
-        add_forces_to_frame(step.frame, forces_from_scf_(last_));
+        internal::add_forces_to_frame(step.frame, forces_from_scf_(last_));
 
     // The converged orbitals start Car–Parrinello dynamics at rest, so both
     // electronic energies are 0.
@@ -1217,7 +1166,7 @@ void GPWEvaluator::solve_(const Step& step)
     {
         last_stress_ha_ = internal::gpw_stress_fd_impl(step.atoms, method_, method_.stress_strain_h(),
                                                        method_.stress_axes(), last_.C.size() > 0 ? &last_.C : nullptr);
-        add_stress_to_frame(step.frame, last_stress_ha_);
+        internal::add_stress_to_frame(step.frame, last_stress_ha_);
     }
     else if (step.want_stress)
     {
