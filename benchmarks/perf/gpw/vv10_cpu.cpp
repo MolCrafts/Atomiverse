@@ -19,7 +19,9 @@ using namespace atv_perf;
 
 ATV_PERF_CASE(s, {"gpw.vv10-cpu", Backend::cpu, Scope::warm_e2e, "GPW PBE + original VV10, periodic water", {"energy"}})
 {
-    constexpr int nx = 4, ny = 4, nz = 3;
+    constexpr int nx = 4;
+    constexpr int ny = 4;
+    constexpr int nz = 3;
     constexpr int atoms = 3 * nx * ny * nz;
     constexpr double spacing = 3.15; // Å
     constexpr double dx[] = {0., 0.7586, -0.7586};
