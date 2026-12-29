@@ -179,7 +179,9 @@ DhfJK::DhfJK(const IntegralView& ints, Matrix u) : u_(std::move(u)), pairs_(ints
             bra.pair.schwarz *= 9 * scale;
             // Keep primitive products only for rows outside the integral cache.
             if (bytes >= 512ULL * 1024 * 1024)
+            {
                 bra_.push_back(std::move(bra));
+            }
             else
             {
                 auto& row = cache_.emplace_back();
@@ -189,7 +191,9 @@ DhfJK::DhfJK(const IntegralView& ints, Matrix u) : u_(std::move(u)), pairs_(ints
         }
     }
     if (bra_.empty())
+    {
         ket_.reset();
+    }
     else
     {
         // At most one entry per Cartesian quartet, with s or p on each bra.
