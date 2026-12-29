@@ -169,7 +169,7 @@ class AmpStage : public cpu::Component
     const char* who_ = "cpu::scf::CCSD";
 };
 
-/// @brief Judge the amplitude norm and, for UHF, the change in energy.
+/// @brief Judge the amplitude norm and, for UHF or a density solve, the energy change.
 class AmplitudeConverged : public cpu::Criterion
 {
   public:
@@ -199,6 +199,33 @@ class AmplitudeConverged : public cpu::Criterion
     bool check_energy_;
 };
 
+// Re-evaluate the extrapolated amplitudes. The unmixed update writes
+// scratch but leaves the accepted iterate intact.
+double right_increment(CcsdSpatialCycle& cycle)
+{
+    cycle.update();
+    double sum = 0;
+    for (std::size_t k = 0; k < cycle.t1.size(); ++k)
+    {
+        sum += cycle.err[k] * cycle.err[k];
+    }
+    for (int i = 0; i < cycle.no; ++i)
+    {
+        for (int a = 0; a < cycle.nv; ++a)
+        {
+            for (int j = 0; j <= i; ++j)
+            {
+                for (int b = 0; b < (i == j ? a + 1 : cycle.nv); ++b)
+                {
+                    const double d = cycle.t2new(i, j, a, b) - cycle.t2(i, j, a, b);
+                    sum += d * d;
+                }
+            }
+        }
+    }
+    return std::sqrt(sum);
+}
+
 class LambdaUpdate final : public cpu::Component
 {
     internal::CcsdLambda& cycle_;
@@ -213,7 +240,7 @@ class LambdaUpdate final : public cpu::Component
         if (history > 0)
             diis_.emplace(history);
     }
-    std::string name() const override { return "ccsd_lambda_update"; }
+    [[nodiscard]] std::string name() const override { return "ccsd_lambda_update"; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         ctx.runtime.loop.metrics->residual = cycle_.update(singles_, doubles_);
@@ -224,7 +251,7 @@ class LambdaUpdate final : public cpu::Component
 class LambdaIteration final : public cpu::Driver<ATV::cc::Phase>
 {
     bool uses_electronic_frame() const override { return true; }
-    bool phase_wants_forces(ATV::cc::Phase) const override { return false; }
+    bool phase_wants_forces(ATV::cc::Phase /*phase*/) const override { return false; }
     void validate_components() const override {}
 
   public:
@@ -1198,21 +1225,7 @@ CCSDResult CCSD<Method>::walk_amplitudes(Frame& frame, Write write, const PriorE
                     previous = cycle.e_corr;
                     if (cycle.residual() < tol() && !cycle.trivial)
                     {
-                        // Re-evaluate the actual extrapolated amplitudes. The
-                        // update writes scratch but leaves the iterate intact.
-                        cycle.update();
-                        double sum = 0;
-                        for (std::size_t k = 0; k < cycle.t1.size(); ++k)
-                            sum += cycle.err[k] * cycle.err[k];
-                        for (int i = 0; i < cycle.no; ++i)
-                            for (int a = 0; a < cycle.nv; ++a)
-                                for (int j = 0; j <= i; ++j)
-                                    for (int b = 0; b < (i == j ? a + 1 : cycle.nv); ++b)
-                                    {
-                                        const double d = cycle.t2new(i, j, a, b) - cycle.t2(i, j, a, b);
-                                        sum += d * d;
-                                    }
-                        *packed = std::sqrt(sum);
+                        *packed = right_increment(cycle);
                         metrics.residual = *packed;
                     }
                 }

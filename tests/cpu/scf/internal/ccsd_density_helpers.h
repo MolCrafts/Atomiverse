@@ -24,7 +24,7 @@ struct DensityWater
     std::vector<double> overlap, core, eri, coeff, eps;
     DensityPin full, frozen;
     void read(Reference& in) { in(n, electrons, nuclear, hf, overlap, core, eri, coeff, eps, full, frozen); }
-    ATV::cpu::scf::CcsdSpatialCycle cycle(const DensityPin& pin) const
+    [[nodiscard]] ATV::cpu::scf::CcsdSpatialCycle cycle(const DensityPin& pin) const
     {
         using namespace ATV::cpu::scf;
         internal::IntegralWorkspace ints;

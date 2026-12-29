@@ -20,9 +20,13 @@ TEST(CcsdLambda, DensityMatchesBothOrdersAtFixedAmplitudes)
         left.update(l1, l2);
         const auto result = left.density(c, static_cast<int>(pin->energies.at(0)));
         for (std::size_t i = 0; i < result.rdm1.size(); ++i)
+        {
             EXPECT_NEAR(result.rdm1.data()[i], pin->d.at(i), 1e-9);
+        }
         for (std::size_t i = 0; i < result.rdm2.size(); ++i)
+        {
             EXPECT_NEAR(result.rdm2.data()[i], pin->g.at(i), 1e-9);
+        }
     }
 }
 TEST(CcsdLambda, DensityIncludesBothElectronsWithoutVirtuals)

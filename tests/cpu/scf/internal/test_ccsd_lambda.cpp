@@ -17,9 +17,13 @@ TEST(CcsdLambda, UpdateMatchesFirstLeftStep)
         EXPECT_GT(left.update(l1, l2), 0);
         left.mix(l1, l2, nullptr);
         for (std::size_t i = 0; i < l1.size(); ++i)
+        {
             EXPECT_NEAR(l1.data()[i], pin->first1.at(i), 1e-9);
+        }
         for (std::size_t i = 0; i < l2.size(); ++i)
+        {
             EXPECT_NEAR(l2.data()[i], pin->first2.at(i), 1e-9);
+        }
     }
 }
 TEST(CcsdLambda, UpdateRejectsWrongSpace)

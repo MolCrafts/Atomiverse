@@ -15,18 +15,20 @@ class CcsdLambda
     explicit CcsdLambda(const CcsdSpatialCycle& right);
     double update(const Matrix& singles, const Tensor& doubles);
     void mix(Matrix& singles, Tensor& doubles, CcAmplitudeDiis* diis) const;
-    CCSDDensityResult density(const Matrix& coefficients, int frozen) const;
+    [[nodiscard]] CCSDDensityResult density(const Matrix& coefficients, int frozen) const;
 
   private:
     const CcsdSpatialCycle& t_;
     int o_, v_, n_;
     Matrix f_, loo_, lvv_, one_, grad_;
-    Tensor g_, two_, y_, dt_, ladder_, hole_, particle_, virtual_dual_, direct_, crossed_, theta_, pair_, swap_, w_, x_;
+    Tensor g_, two_, y_, dt_, integral_, ladder_, hole_, particle_, virtual_dual_, direct_, crossed_, theta_, pair_,
+        swap_, w_, x_;
     Tensor dual_, exchange_, dw_, dx_, work_, other_;
     std::vector<double> next_, delta_;
     bool evaluated_ = false;
 
     void dress();
+    void dress_ladders();
     void ladders();
     void rings();
     void fock(const Matrix& singles);
