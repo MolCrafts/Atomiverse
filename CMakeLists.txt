@@ -892,6 +892,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/integrals.cpp
             src/cpu/scf/ecp_potential.cpp
             src/cpu/scf/internal/ecp_integrals.cpp
+            src/cpu/scf/internal/f12_integrals.cpp
             src/cpu/scf/native_integrals.cpp
             src/cpu/scf/rys_roots.cpp
             src/cpu/scf/rys_roots_iterative.cpp
@@ -988,6 +989,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/cphf_pack.cpp
             src/cpu/scf/internal/ucphf_pack.cpp
             src/cpu/scf/internal/gradient.cpp
+            src/cpu/scf/f12.cpp
             src/cpu/scf/mp2.cpp
             src/cpu/scf/npa.cpp
             src/cpu/scf/mp3.cpp

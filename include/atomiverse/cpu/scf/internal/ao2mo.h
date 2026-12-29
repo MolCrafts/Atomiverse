@@ -16,6 +16,9 @@ namespace ATV::cpu::scf
 namespace internal
 {
 class ExactJK;
+/// @brief Transform a symmetric matrix of lower-triangular AO pairs on all four legs.
+xt::xtensor<double, 4> ao2mo_packed(const xt::xtensor<double, 2>& pairs, const xt::xtensor<double, 2>& coefficients);
+
 /// @brief Transform chemist ERIs with an independent coefficient block per index.
 xt::xtensor<double, 4> ao2mo_block(const xt::xtensor<double, 4>& eri_ao, const xt::xtensor<double, 2>& C0,
                                    const xt::xtensor<double, 2>& C1, const xt::xtensor<double, 2>& C2,

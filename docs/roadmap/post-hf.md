@@ -20,6 +20,7 @@ non-converged reference. Legend: [Roadmap index](index.md).
 | RI-MP2 | ✓ | ○ | Closed-shell RHF with RI-J or RI-JK, def2-universal-jkfit and optional frozen core. Five energies pinned to PySCF DFRMP2. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/ri-mp2) |
 | SCS-MP2 / SOS-MP2 | ✓ | ✓ | `MP2::set_spin_scaling(opposite, same)`; CUDA canonical RHF energy, SCS water external pins and spin-channel kernel checks. SCS is (1.2, 1/3), SOS (1.3, 0), also in Python. PySCF water pins within 1e-8 Ha. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2) |
 | RMP2 / UMP2 analytic gradient | ✓ | ○ | Lagrangian + Z-vector |
+| Occupied Slater geminal and Yukawa matrix elements | ○ | ○ |  |
 | ROMP2 gradient | ○ | ○ | |
 | MP2 Hessian | ✓ | ○ | Cartesian all-electron RHF-MP2. Hessian<MP2<RHF>> and Python scf.MP2Hessian differentiate analytic forces at ±0.0001 Bohr. Water and distorted water in STO-3G and 6-31G match PySCF 2.15.1 within 1e-5 Ha/Bohr² per element. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2) |
 | RMP3 | ✓ | ○ | Closed-shell. The [scientific benchmark](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/scf/bench_rmp3.py) compares the public CPU entry `scf.MP3(rhf).calc_energy(frame)` against PySCF RHF and NumPy spatial MP3 diagrams on single and eight-water STO-3G systems. |

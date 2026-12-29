@@ -10,7 +10,9 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/esp_integrals.h"
+#include "atomiverse/cpu/scf/internal/f12_integrals.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
+#include "internal/rys_pair.h"
 #include <xtensor-blas/xlinalg.hpp>
 
 #include <algorithm>
@@ -1291,12 +1293,12 @@ struct Raise
     int axis, lower, lower2, factor;
 };
 constexpr auto raises = [] {
-    std::array<Raise, offset(max_order + 1)> table{};
-    for (int t = 0; t <= max_order; ++t)
+    std::array<Raise, offset(2 * max_order + 1)> table{};
+    for (int t = 0; t <= 2 * max_order; ++t)
     {
-        for (int u = 0; u <= max_order - t; ++u)
+        for (int u = 0; u <= 2 * max_order - t; ++u)
         {
-            for (int v = 0; v <= max_order - t - u; ++v)
+            for (int v = 0; v <= 2 * max_order - t - u; ++v)
             {
                 if (!t && !u && !v)
                     continue;
@@ -1359,6 +1361,142 @@ void probe_boys(int order, Batch x, Batch* f)
         f[m] = Batch::load_unaligned(values[m]);
 }
 } // namespace
+
+// One addition table serves every shell shape. Pair derivatives with
+// multi-indices t and u address the same D_(t+u) for both operators.
+namespace
+{
+constexpr int pair_terms = offset(max_order + 1);
+const auto combined = [] {
+    std::array<std::array<int, 3>, pair_terms> tuples{};
+    for (int x = 0; x <= max_order; ++x)
+        for (int y = 0; y <= max_order - x; ++y)
+            for (int z = 0; z <= max_order - x - y; ++z)
+                tuples[hermite_index(x, y, z)] = {x, y, z};
+    std::array<std::array<int, pair_terms>, pair_terms> table{};
+    for (int i = 0; i < pair_terms; ++i)
+        for (int j = 0; j < pair_terms; ++j)
+            table[i][j] =
+                hermite_index(tuples[i][0] + tuples[j][0], tuples[i][1] + tuples[j][1], tuples[i][2] + tuples[j][2]);
+    return table;
+}();
+
+const auto parity = [] {
+    std::array<double, pair_terms> signs{};
+    for (int l = 0; l <= max_order; ++l)
+        std::fill(signs.begin() + offset(l), signs.begin() + offset(l + 1), l % 2 ? -1. : 1.);
+    return signs;
+}();
+} // namespace
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): sparse tensor product of three Hermite expansions
+F12Pair::F12Pair(const native::ShellBlock& a, const native::ShellBlock& b)
+    : order_(a.l + b.l), size_(a.n_cart * b.n_cart)
+{
+    std::vector<double> diagonal(size_ * size_);
+    native::eri_block(a, b, a, b, diagonal.data());
+    for (int i = 0; i < size_; ++i)
+        schwarz_ = std::max(schwarz_, diagonal[i * (size_ + 1)]);
+    schwarz_ = std::sqrt(schwarz_);
+    int ac[kMaxNCart][3]{}, bc[kMaxNCart][3]{};
+    fill_cart_comps(a.l, ac);
+    fill_cart_comps(b.l, bc);
+    // The product center is invariant under the angular ordering of RysPair.
+    const RysPair pair(a, b, 0.);
+    products_.reserve(pair.products.size());
+    for (const auto& p : pair.products)
+    {
+        auto& product = products_.emplace_back();
+        product.exponent = p.exponent;
+        std::copy_n(p.center, 3, product.center.begin());
+        product.start.reserve(size_ + 1);
+        product.start.push_back(0);
+        for (int i = 0; i < a.n_cart; ++i)
+        {
+            for (int j = 0; j < b.n_cart; ++j)
+            {
+                double e[3][native::kMDEDim];
+                for (int d = 0; d < 3; ++d)
+                    native::md_e_coeffs(ac[i][d], bc[j][d], p.center[d] - a.center[d], p.center[d] - b.center[d],
+                                        0.5 / p.exponent, e[d]);
+                for (int x = 0; x <= ac[i][0] + bc[j][0]; ++x)
+                    for (int y = 0; y <= ac[i][1] + bc[j][1]; ++y)
+                        for (int z = 0; z <= ac[i][2] + bc[j][2]; ++z)
+                        {
+                            const double c = p.coefficient / p.exponent * e[0][x] * e[1][y] * e[2][z];
+                            if (c != 0.)
+                                product.terms.push_back({hermite_index(x, y, z), c});
+                        }
+                product.start.push_back(static_cast<int>(product.terms.size()));
+            }
+        }
+    }
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): fused two-operator McMurchie-Davidson contraction
+void F12Pair::block(const F12Pair& ket, double zeta, std::vector<F12Value>& out) const
+{
+    out.assign(size_ * ket.size_, {});
+    const int order = order_ + ket.order_;
+    F12Value d[offset(2 * max_order + 1)];
+    F12Value half[pair_terms];
+    F12Seeds seeds;
+    for (const auto& p : products_)
+    {
+        for (const auto& q : ket.products_)
+        {
+            const double sum = p.exponent + q.exponent;
+            const double rho = p.exponent * q.exponent / sum;
+            const double delta[] = {p.center[0] - q.center[0], p.center[1] - q.center[1], p.center[2] - q.center[2]};
+            f12_seeds(order, rho, rho * native::dist2(p.center.data(), q.center.data()), zeta, seeds);
+            double factor = 2. * units::pi * units::pi * std::sqrt(units::pi / sum);
+            for (int m = 0; m <= order; ++m)
+            {
+                seeds[m].slater *= factor;
+                seeds[m].yukawa *= factor;
+                factor *= -2. * rho;
+            }
+            // Descending degree preserves both lower derivatives of level m+1.
+            for (int m = order; m >= 0; --m)
+            {
+                for (int k = offset(order - m + 1) - 1; k > 0; --k)
+                {
+                    const auto& r = raises[k];
+                    d[k] = {delta[r.axis] * d[r.lower].slater + r.factor * d[r.lower2].slater,
+                            delta[r.axis] * d[r.lower].yukawa + r.factor * d[r.lower2].yukawa};
+                }
+                d[0] = seeds[m];
+            }
+            // Contract the ket first. Each derivative on Q contributes a minus sign.
+            for (int j = 0; j < ket.size_; ++j)
+            {
+                for (int t = 0; t < offset(order_ + 1); ++t)
+                {
+                    F12Value v{};
+                    for (int k = q.start[j]; k < q.start[j + 1]; ++k)
+                    {
+                        const auto& u = q.terms[k];
+                        const auto& value = d[combined[t][u.index]];
+                        const double c = parity[u.index] * u.coefficient;
+                        v.slater += c * value.slater;
+                        v.yukawa += c * value.yukawa;
+                    }
+                    half[t] = v;
+                }
+                for (int i = 0; i < size_; ++i)
+                {
+                    auto& value = out[i * ket.size_ + j];
+                    for (int k = p.start[i]; k < p.start[i + 1]; ++k)
+                    {
+                        const auto& t = p.terms[k];
+                        value.slater += t.coefficient * half[t.index].slater;
+                        value.yukawa += t.coefficient * half[t.index].yukawa;
+                    }
+                }
+            }
+        }
+    }
+}
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): a kernel, its loops are the recurrence
 std::vector<double> electronic_potential(std::span<const native::ShellBlock> blocks, RealMatrix density,

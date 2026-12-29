@@ -1171,6 +1171,30 @@ void bind_scf(nb::module_& m)
              "Analyze the most recent converged determinant without rerunning "
              "RHF.");
 
+    using ATV::cpu::scf::F12PairResult;
+    using ATV::cpu::scf::F12Pairs;
+    const auto pair_array = [](const xt::xtensor<double, 4>& values) {
+        const auto o = values.shape(0);
+        return to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<4>>>(
+            std::span<const double>(values.data(), values.size()), {o, o, o, o});
+    };
+    nb::class_<F12PairResult>(m, "F12PairResult", "Occupied spatial tensors (ij|kl) in chemists' order.")
+        .def_prop_ro(
+            "slater", [pair_array](const F12PairResult& r) { return pair_array(r.slater); },
+            "Read-only exp(-zeta r12) matrix elements, dimensionless.")
+        .def_prop_ro(
+            "yukawa", [pair_array](const F12PairResult& r) { return pair_array(r.yukawa); },
+            "Read-only exp(-zeta r12)/r12 matrix elements in Hartree.");
+    nb::class_<F12Pairs>(m, "F12Pairs", "Retain a molecular RHF reference and a positive zeta in inverse Bohr.")
+        .def(
+            "__init__",
+            [](F12Pairs* self, MethodHandle<RHF>& ref, double zeta) { new (self) F12Pairs(ref.method, zeta); },
+            nb::arg("rhf"), nb::arg("zeta"), nb::keep_alive<1, 2>())
+        .def_prop_ro("zeta", &F12Pairs::zeta)
+        .def("run", &F12Pairs::run, nb::call_guard<nb::gil_scoped_release>(),
+             "Use the latest converged integer occupations. Return two owned (o,o,o,o) tensors without changing "
+             "energy.");
+
     nb::class_<MP2Result>(m, "MP2Result", "Canonical or fitted MP2 energies in Hartree.")
         .def_ro("e_tot", &MP2Result::e_tot)
         .def_ro("e_corr", &MP2Result::e_corr)

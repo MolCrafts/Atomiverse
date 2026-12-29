@@ -299,6 +299,21 @@ xt::xtensor<double, 4> ao2mo_pairs(const xt::xtensor<double, 4>& ERI, const xt::
 
 namespace internal
 {
+Tensor ao2mo_packed(const Matrix& pairs, const Matrix& coefficients)
+{
+    const auto n = coefficients.shape(0);
+    const auto o = coefficients.shape(1);
+    const auto np = n * (n + 1) / 2;
+    if (pairs.shape(0) != np || pairs.shape(1) != np || o > n)
+        throw std::invalid_argument("AO to MO transform: inconsistent packed pair dimensions");
+    auto rows = Matrix::from_shape({np, o * o});
+    transform_pair_rows<true>(np, coefficients, coefficients, rows.data(),
+                              [&](std::size_t pair, double* ao) { restore_pair_row(n, pairs.data() + pair * np, ao); });
+    auto half = Matrix::from_shape({o * o, np});
+    transpose_pairs(rows.data(), half.data(), np, o * o);
+    return finish_ovov(half, o, o, coefficients, coefficients, true);
+}
+
 /// @brief Four-index AO→MO transform to chemist (p q | r s) with independent
 ///        coefficient blocks per index (OrbitalHessian::transform_block_ pattern).
 xt::xtensor<double, 4> ao2mo_block(const xt::xtensor<double, 4>& eri_ao, const xt::xtensor<double, 2>& C0,
