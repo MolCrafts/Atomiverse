@@ -26,6 +26,7 @@ path.fixed-neb,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.rmsd-metadynamics,sampling/well-tempered-metad-1d
 path.neb-initial-band,optimization/neb-prescribed-initial-band
+potentials.agni,force-fields/elemental-agni-force-prediction
 potentials.angle-cosine,force-fields/cosine-angle-kremer-grest-bending
 potentials.atoms-on-a-solid,multiscale/atoms-tied-to-an-elastic-solid
 potentials.bonded,force-fields/harmonic-bond-angle
@@ -37,6 +38,7 @@ potentials.dihedral-charmm,force-fields/charmm-torsion
 potentials.dihedral-multi-harmonic,force-fields/multi-harmonic-torsion-rb
 potentials.displacement-field,electrodes/constant-d-polarization-feedback
 potentials.dpd,force-fields/dpd
+potentials.e3b,force-fields/e3b-explicit-three-body-water-correction
 potentials.electrode-finite-field,electrodes/finite-field-single-electrode
 potentials.ewald,force-fields/direct-ewald-pme-spme
 potentials.ewald-slab,force-fields/open-z-point-charge-ewald
@@ -104,8 +106,6 @@ minimizer.polak-ribiere,optimization/polak-ribière-cg
 scf.g0w0-linearized-gap,excited-states/g0w0-spectral
 semiempirical.dftb3-fractional,semiempirical/dftb3-γ-h-dampxh
 semiempirical.dftb3-undamped,semiempirical/dftb3-γ-h-dampxh
-potentials.agni,force-fields/elemental-agni-force-prediction
-potentials.e3b,force-fields/e3b-explicit-three-body-water-correction
 scf.open-casscf,post-hf/casscf
 potentials.coul-slater-cut,force-fields/cutoff-slater-charge-distributions
 fem.thin-shell,finite-elements/shells-beams
