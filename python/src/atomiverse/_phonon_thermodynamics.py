@@ -11,7 +11,14 @@ def _real_array(values, name):
     array = np.asarray(values)
     if array.dtype.kind not in "iuf":
         raise ValueError(f"{name} must be real")
-    return np.asarray_chkfinite(array, dtype=np.float64, order="C")
+    array = np.asarray(array, dtype=np.float64, order="C")
+    finite = np.isfinite(array)
+    if not finite.all():
+        if name == "frequencies_cm" and array.ndim == 2:
+            i, j = divmod(int(finite.argmin()), array.shape[1])
+            raise ValueError(f"nonfinite frequencies_cm at q={i}, branch={j}")
+        raise ValueError(f"{name} must be finite")
+    return array
 
 
 def phonon_thermodynamics(frequencies_cm, qfrac, weights, temperatures, *, gamma_tolerance_cm=None):
@@ -66,15 +73,15 @@ def phonon_thermodynamics(frequencies_cm, qfrac, weights, temperatures, *, gamma
     free = np.zeros_like(temps)
     cv = np.zeros_like(temps)
     positive = np.flatnonzero(temps)
-    # Bound temporary storage independently of mesh size and temperature count.
+    # Reuse the same three floating-point buffers across temperatures in each block.
     rows = max(1, 32768 // branches)
     for start in range(0, nq, rows):
         block = slice(start, start + rows)
         s, weight = spectrum[block], w[block]
         skip = omitted[block]
-        spacing = s * _HC
-        spacing[skip] = 0
-        free += 0.5 * np.sum(weight * spacing.sum(axis=1))
+        work = s * _HC
+        work[skip] = 0
+        free += 0.5 * np.sum(weight * work.sum(axis=1))
         x, d = np.empty_like(s), np.empty_like(s)
         for index in positive:
             t = temps[index]
@@ -85,20 +92,31 @@ def phonon_thermodynamics(frequencies_cm, qfrac, weights, temperatures, *, gamma
                 x *= _HC / _KB
                 np.minimum(x, 800, out=x)
                 x[skip] = 800
-                tiny = x < np.finfo(float).tiny
-                x[tiny] = np.finfo(float).tiny
-                np.negative(x, out=d)
-                np.expm1(d, out=d)
-                d *= -1
-                np.log(d, out=spacing)
-                if tiny.any():
-                    spacing[tiny] = np.log(s[tiny]) + np.log(_HC / _KB) - np.log(t)
-                free[index] += (_KB * t) * np.sum(weight * spacing.sum(axis=1))
+                # d = 1 - exp(-x). For cold blocks log1p preserves the small
+                # thermal correction. For soft modes expm1 avoids cancellation.
+                minimum = x.min()
+                if minimum >= np.log(2):
+                    np.negative(x, out=d)
+                    np.exp(d, out=d)
+                    d *= -1
+                    np.log1p(d, out=work)
+                    d += 1
+                else:
+                    if minimum < np.finfo(float).tiny:
+                        tiny = x < np.finfo(float).tiny
+                        x[tiny] = np.finfo(float).tiny
+                    np.negative(x, out=d)
+                    np.expm1(d, out=d)
+                    d *= -1
+                    np.log(d, out=work)
+                    if minimum < np.finfo(float).tiny:
+                        work[tiny] = np.log(s[tiny]) + np.log(_HC / _KB) - np.log(t)
+                free[index] += (_KB * t) * np.sum(weight * work.sum(axis=1))
                 # Squaring only after multiplication retains the cold tail of Cv.
-                np.multiply(x, -0.5, out=spacing)
-                np.exp(spacing, out=spacing)
+                np.multiply(x, -0.5, out=work)
+                np.exp(work, out=work)
                 x /= d
-                x *= spacing
+                x *= work
                 np.square(x, out=x)
                 cv[index] += _KB * np.sum(weight * x.sum(axis=1))
     return free, cv

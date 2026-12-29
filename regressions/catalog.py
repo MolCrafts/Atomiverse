@@ -198,6 +198,22 @@ def energy_only(energy: Callable[[object], float]):
     return solve
 
 
+def _phonon_free_energy(frame):
+    """Fold a four-site vector spring ring into a one- or two-site cell."""
+    n = len(frame["atoms"]["x"])
+    row = [4.0, -2.0, 0.0, -2.0]
+    ifcs = np.kron([np.roll(row, i) for i in range(4)], np.eye(3))
+    modes = atv.vibration.Phonon(na=4 // n, acoustic_sum_rule=True).run_from_cartesian(frame, ifcs)
+    qx, weights = ((0, 0.25, 0.5), (1, 2, 1)) if n == 1 else ((0, 0.5), (1, 1))
+    mesh = atv.vibration.PhononDispersion()
+    mesh.set_qfrac([[x, 0, 0] for x in qx])
+    bands = mesh.compute(modes, frame)
+    free, _ = atv.vibration.phonon_thermodynamics(
+        bands.frequencies_cm, bands.qfrac, weights, [300], gamma_tolerance_cm=1e-3
+    )
+    return float(free[0])
+
+
 def _widom_insertion(frame):
     """One deterministic site, with reduced length 1 Å and energy 1 eV."""
     atoms = frame["atoms"]
@@ -651,6 +667,7 @@ _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 
 # fmt: off
 METHODS = [
+    Method("phonon-harmonic-thermodynamics", lambda: argon(1), energy_only(_phonon_free_energy), frozenset({SIZE}), ("ATV_BUILD_VIB",)),
     Method("fixed-string", anchored_well, fixed_band("string"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     Method("fixed-neb", anchored_well, fixed_band("neb"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     # Finite optimization maps preserve independent copies. The final forces

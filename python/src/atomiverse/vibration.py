@@ -175,6 +175,9 @@ With ``acoustic_sum_rule=True`` the driver projects translations out of
 the Cartesian matrix before mass weighting. Pass unit reciprocal coordinates to
 ``PhononDispersion().set_qfrac`` and call ``compute(result, frame)`` on that
 path for a ``PhononDispersionResult`` in cm⁻¹.
+For a weighted mesh, pass its wavenumbers and q points to
+``phonon_thermodynamics`` with weights and temperatures in K to obtain
+harmonic Helmholtz energies and heat capacities per unit cell.
 
 These names exist on an extension built with the ``vib`` module
 (``ATV_BUILD_VIB=ON``); on one built without it, importing this module raises

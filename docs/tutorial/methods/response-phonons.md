@@ -96,6 +96,59 @@ shortest separation between the two basis sites. Equally short images
 share the force constant equally. A finite supercell cannot distinguish
 more distant copies, so check convergence by increasing the repeats.
 
+### Harmonic crystal thermodynamics
+
+Use a Brillouin-zone integration mesh with weights for the full zone.
+The default diamond path samples symmetry lines for plotting and has no
+integration weights. For the spring ring above, the four equally spaced
+points along the chain reduce to three because \(q_x=\pm1/4\) have the
+same frequencies. Reuse `modes` and `unit` from the example.
+
+```python
+mesh = atv.vibration.PhononDispersion()
+mesh.set_qfrac([[0, 0, 0], [0.25, 0, 0], [0.5, 0, 0]])
+bands = mesh.compute(modes, unit)
+free_energy_ev, cv_ev_per_k = atv.vibration.phonon_thermodynamics(
+    bands.frequencies_cm,
+    bands.qfrac,
+    [1, 2, 1],
+    [0, 10, 300, 1200],
+    gamma_tolerance_cm=1e-3,
+)
+print(free_energy_ev, cv_ev_per_k)
+```
+
+For each wavenumber \(s\) in cm⁻¹, let \(E=100hcs\) in joules and
+\(x=E/(k_BT)\). The partition function \(Z=1/[2\sinh(x/2)]\) gives
+
+\[
+F_s = E/2 + k_BT\ln(1-e^{-x}), \qquad
+C_{V,s}=k_B\left[\frac{x e^{-x/2}}{1-e^{-x}}\right]^2 .
+\]
+
+At 0 K use \(F_s=E/2\) and \(C_{V,s}=0\). Sum the branches at each
+point, then average those sums with \(w_q/\sum_q w_q\). Dividing by
+the elementary charge gives eV/cell and eV/(cell K) for the input
+basis, in temperature order. These are purely vibrational contributions
+at fixed volume. They exclude the static lattice energy, gas translation
+and rotation, and pressure corrections.
+
+Pass finite real arrays of shapes `(Q, 3N)`, `(Q, 3)`, `(Q,)` and `(P,)`
+for N basis atoms, Q points and P temperatures in kelvin. Temperatures
+and weights must be nonnegative with at least one positive weight.
+By default every mode must be positive, including at Γ and at points
+of zero weight. This keeps the modes of a pinned crystal.
+
+Set `gamma_tolerance_cm` only when three modes at each Γ represent
+free translations. Frequencies alone cannot establish that assignment.
+At each point within 1e−12 of integers in all fractional coordinates,
+exactly three absolute wavenumbers must be at or below this finite
+nonnegative tolerance. Only these three are omitted, without changing
+the weights. All other modes must be positive, including soft modes
+away from Γ. A monatomic Γ-only mesh with translations removed gives
+zero for both quantities. Check mesh convergence before interpreting
+a finite-grid result.
+
 ### Enforcing translational invariance
 
 `Phonon(na=1, nb=1, nc=1, *, acoustic_sum_rule=False)` keeps the raw
