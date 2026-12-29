@@ -1,3 +1,4 @@
+#include "../../../tests/support/model_surfaces.h"
 #include "../core/perf.h"
 #include "atomiverse/cpu/path/growing_string.h"
 #include "atomiverse/cpu/potentials/class2/bond_class2.h"
@@ -16,8 +17,45 @@ using namespace atv_perf;
 // 0.309094 s native, 0.440353 s for band.run(start, end) in Python with the same prebuilt inputs.
 // Independent dimers stretch symmetrically from 1 to 3 Å. For q=r-2 the
 // synchronized path has energy q^4-2q^2 per bond, with no iterative oracle.
-ATV_PERF_CASE(s, {"path.growing-string-cpu", Backend::cpu, Scope::warm_e2e, "Double-ended growing string", {"class2"}})
+ATV_PERF_CASE(
+    s, {"path.growing-string-cpu", Backend::cpu, Scope::warm_e2e, "Double-ended growing string", {"class2", "relax"}})
 {
+    // --variant relax --size 4096 uses the same V=(x²-1)²+(y²+z²)/2 as the Python callback.
+    if (s.variant() == "relax")
+    {
+        const int n = s.size(4096);
+        if (n < 1)
+            throw UsageError("Expected a positive coordinate count");
+        cpu::Frame start(n);
+        start.box = cpu::Box::cubic(20.);
+        for (int i = 0; i < n; ++i)
+        {
+            start.span(kAtom_tag)[i] = i + 1;
+            start.span(kAtom_x)[i] = -1;
+            start.span(kAtom_y)[i] = .25;
+            start.span(kAtom_z)[i] = -.125;
+        }
+        auto end = start;
+        std::fill_n(end.span(kAtom_x).data(), n, 1.);
+        cpu::path::GrowingString band(std::sqrt(n) / 8, .05, 47, 1e-9);
+        band.set_units("metal");
+        band.set_evaluator(atv_test::double_well_surface());
+        BigInt sweeps = 0;
+        auto run = [&] { sweeps = band.run(start, end); };
+        s.warmup(run);
+        s.measure(1, "path", run);
+        if (!band.joined() || band.n_images() != 17 || sweeps != 47)
+            throw std::runtime_error("Expected seven paired insertions and forty joined updates");
+        s.metric("atoms", n, "count");
+        s.metric("images", band.n_images(), "count");
+        s.metric("updates", sweeps - 7, "count");
+        // Reflection fixes x=0 at the midpoint. Both fronts and then the
+        // midpoint shrink y and z by 1-step on every sweep.
+        const double y = .25 * std::pow(.95, sweeps);
+        s.check_invariant("midpoint", band.energy(8) / n - (1 + .625 * y * y), 1e-8, "eV",
+                          "Transverse harmonic relaxation at the symmetric midpoint");
+        return;
+    }
     const int n = s.size(131072);
     if (n < 2 || n % 2 != 0)
         throw UsageError("Expected a positive even atom count");
