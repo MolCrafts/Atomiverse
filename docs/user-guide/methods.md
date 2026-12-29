@@ -125,6 +125,62 @@ the same clock as the integrator, so pass the same `dt`.
 See [Chapter 10](../tutorial/ch10-classical-md.md) and
 [Chapter 11](../tutorial/ch11-ensembles.md).
 
+### Displaced cosine angles
+
+Use `atv.potentials.angle.CosineShift(scale, theta0, convention="shift")` for
+a bend centered at $\theta_0$. Give one finite scale in run energy units
+and one reference angle in radians for every raw `angles.type_id`. The two
+tables must have the same nonzero length. For types 1 and 3, include unused
+entries at 0 and 2. The middle atom is the vertex. Each minimum-image leg
+must have nonzero length.
+
+| Convention | Scale | Energy away from collinearity | Energy at an interior minimum |
+| --- | --- | --- | --- |
+| `shift` | Well depth $U$ | $-U[1+\cos(\theta-\theta_0)]/2$ | $-U$ |
+| `delta` | Amplitude $K$ | $K[1-\cos(\theta-\theta_0)]$ | $0$ |
+
+For $U=2K$ the forces agree. When $\sin\theta\ge 0.001$, the delta energy
+exceeds the shift energy by $U$. Near a straight or folded angle, both
+conventions use $h=\max(\sin\theta,0.001)$ in the force denominator.
+Shift also replaces $\sin\theta$ by $h$ in the energy term
+$-U\sin\theta\sin\theta_0/2$. Delta keeps the true sine in its energy.
+Below the floor, the regularized forces need not equal the energy gradient.
+
+The first leg in this example crosses the periodic boundary. The angle is
+$90^\circ$, so each evaluation gives the energy at the minimum.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(10.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.25, 0.25, 0.25]))
+atoms.insert("y", np.array([9.75, 9.75, 1.25]))
+atoms.insert("z", np.full(3, 0.5))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for field, value in (("atomi", 0), ("atomj", 1), ("atomk", 2), ("type_id", 0)):
+    angles.insert(field, np.array([value], dtype=np.uint64))
+frame["angles"] = angles
+
+for mode, scale in (("shift", 5.0), ("delta", 2.5)):
+    term = atv.potentials.angle.CosineShift([scale], [np.pi / 2], convention=mode)
+    driver = atv.Evaluate(device="cpu", units="lj")
+    driver.set_evaluator(term)
+    driver.run(frame)
+    print(mode, frame.meta["energy_angle"])  # -5 and 0 to roundoff
+```
+
+For dynamics, pass the same term to `atv.md.MD.set_evaluator` and set a
+time integrator. See the [bonded roadmap](../roadmap/force-fields.md#1-bonded)
+for backend support.
+
 ## Gaussian-basis SCF
 
 Hartree-Fock and Kohn-Sham DFT for molecules, with analytic gradients. Basis
@@ -497,7 +553,9 @@ PM3, DFTB0, GFN0 and GFN1.
   dipoles are available only at Γ.
   For [DFTB3](../tutorial/methods/semiempirical-dftb3.md),
   select `DftbSkSet.threeob` and supply `k3obHubbardDerivsHa` for neutral
-  closed-shell energy, gross charges and nuclear forces. Cluster and periodic
+  closed-shell energy, gross charges and nuclear forces. For an isolated
+  molecule, call [`method.td_casida(frame, n_states)`](../tutorial/methods/semiempirical-td-dftb.md#third-order-singlets)
+  for vertical singlets with the full charge Hessian. Cluster and periodic
   3ob calculations damp short-range H–X and H–H screening with exponent 4.0
   by default. Call `method.set_hydrogen_damping(3.5)` to change it or
   `method.set_hydrogen_damping(None)` to keep full third order without
@@ -701,6 +759,67 @@ particle counts must fit within 715827882 entries on CUDA.
 
 ## Finding a barrier with climbing-image NEB
 
+A band can follow a potential supplied by Python with no bonds. Here
+two callbacks add the terms of \(V=(x^2-1)^2+y^2\). Six images miss the
+saddle in the initial interpolation. After five ordinary steps the
+highest interior image climbs to \(x=0\).
+
+```python
+import molpy
+import numpy as np
+
+import atomiverse as atv
+
+
+def site(x):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.cube(20.0)
+    atoms = molpy.Block()
+    atoms.insert("tag", np.array([1], dtype=np.int32))
+    atoms.insert("mass", np.ones(1))
+    atoms.insert("x", np.array([x], dtype=float))
+    atoms.insert("y", np.zeros(1))
+    atoms.insert("z", np.zeros(1))
+    frame["atoms"] = atoms
+    return frame
+
+
+def well(frame):
+    a = frame["atoms"]
+    x = a["x"]
+    frame.meta["energy"] = float(np.sum((x**2 - 1) ** 2))
+    a["fx"] = 4 * x * (1 - x**2)
+    a["fy"] = np.zeros_like(x)
+    a["fz"] = np.zeros_like(x)
+
+
+def transverse(frame):
+    a = frame["atoms"]
+    y = a["y"]
+    frame.meta["energy"] = float(np.sum(y**2))
+    a["fx"] = np.zeros_like(y)
+    a["fy"] = -2 * y
+    a["fz"] = np.zeros_like(y)
+
+
+band = atv.path.NEB(site(1), 6, 2.0, climb_after=5, ftol=1e-13)
+band.set_evaluator(well, continuous=True)
+band.set_evaluator(transverse, continuous=True)
+band.run(site(-1), 500)
+assert band.converged
+print(band.images[band.climbing_image].meta["energy"] - band.images[0].meta["energy"])  # 1 eV
+```
+
+With `continuous=True` each function sees continuous coordinates in a fresh Frame. Keep the
+atoms, order, positions and units unchanged. Supply energy and all force
+components every time. A six-component virial is optional. For a system
+with LJ interactions, append `atv.potentials.pair.LJCut` with
+`set_evaluator` and call `band.set_neighbor(atv.neighbor.NeighborList(2.5, 0.1))`
+for cutoffs up to 2.5 Å. Wrapping for the list leaves these callbacks
+unchanged. The total energy includes the callbacks, while `energy_pair`
+and `energy_bond` report the native terms alone.
+
 This quartic bond has minima at lengths of 1 and 3 Å. Stretch it about its center
 using six images. The initial interpolation misses the saddle at 2 Å.
 Build with `ATV_BUILD_PATH` and `ATV_BUILD_CLASS2` for this example.
@@ -830,7 +949,7 @@ print(barrier(band, start))  # 2 eV
 Each mobile–anchor distance changes from $2^{1/6}$ Å to 1 Å.
 The energy shift cancels in the difference. Choose continuous endpoint
 coordinates for interpolation, even across a periodic boundary.
-If you add a callable to the pair example, it sees the same working
+By default, a callable added to the pair example sees the same working
 positions as the pair term. When the neighbor list rebuilds, the callback
 sees the first image’s mobile atom at `8.25 - a` Å, while `band.images[0]`
 keeps `0.25 - a` Å. The callback inherits any `ix`, `iy`, `iz` flags from

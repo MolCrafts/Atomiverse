@@ -39,6 +39,7 @@
 #include "atomiverse/cpu/montecarlo/mc.h"
 #include "atomiverse/cpu/montecarlo/move_selector.h"
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
+#include "atomiverse/cpu/montecarlo/rigid_moves.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 #include "atomiverse/cpu/montecarlo/translate_move.h"
 #include "atomiverse/cpu/montecarlo/transmutation_move.h"
@@ -725,6 +726,23 @@ void bind_mc(nb::module_& m)
         "a high acceptance ratio with slow exploration.")
         .def(nb::init<double>(), nb::arg("delta"), "Construct with the displacement half-width delta [length] (> 0).");
 
+    nb::class_<cpu::mc::RigidTranslateMove, cpu::Mover>(
+        m, "RigidTranslateMove",
+        "Select a bonded component uniformly and translate it by independent uniform "
+        "components in [-delta, delta] (run length units). Isolated atoms stay fixed. "
+        "Use a separate instance for each live chain.")
+        .def(nb::init<double>(), nb::arg("delta"))
+        .def_prop_ro("delta", &cpu::mc::RigidTranslateMove::delta);
+
+    nb::class_<cpu::mc::RigidRotateMove, cpu::Mover>(
+        m, "RigidRotateMove",
+        "Select a bonded component uniformly and rotate around its mass center about "
+        "an isotropic axis by a uniform angle in [-max_angle, max_angle] radians. "
+        "Supply positive masses and minimum-image bonds with no periodic winding. "
+        "Use a separate instance for each live chain.")
+        .def(nb::init<double>(), nb::arg("max_angle"))
+        .def_prop_ro("max_angle", &cpu::mc::RigidRotateMove::max_angle);
+
     nb::class_<cpu::mc::VolumeMove, cpu::Mover>(m, "VolumeMove",
                                                 "Isotropic volume change for NPT-MC: draw dV uniformly in [-dv_max, "
                                                 "dv_max], then scale the cell and every atom position by the same "
@@ -832,8 +850,11 @@ void bind_mc(nb::module_& m)
         m, "AtomIdentityExchangeMove",
         "Draw uniformly from fixed tag pairs and swap positions and images. "
         "Both atoms must be unbonded or have a single bond of the same type "
-        "to a common third atom. Neither may occur in an angle, dihedral or "
-        "improper. Identities and topology stay fixed.")
+        "to a common third atom. Only bonded sites may participate in higher terms. "
+        "Each affected term must use distinct owned atoms. Swapping tags must preserve "
+        "term types and multiplicities. Only endpoints of angles and proper dihedrals "
+        "may participate, and either path may reverse. Improper order is exact. "
+        "Identities and topology stay fixed.")
         .def(nb::init<std::vector<std::array<TagInt, 2>>>(), nb::arg("pairs"));
     nb::class_<cpu::mc::ReptationMove, cpu::Mover>(m, "ReptationMove",
                                                    "Slithering-snake proposal on fully flexible linear homopolymers.")

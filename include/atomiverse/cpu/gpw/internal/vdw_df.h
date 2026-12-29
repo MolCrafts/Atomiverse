@@ -19,6 +19,8 @@
 #pragma once
 
 #include <array>
+#include <memory>
+#include <optional>
 #include <vector>
 
 #include "atomiverse/core/gpw/dispersion.h"
@@ -71,16 +73,30 @@ struct NonlocalVdwOnGrid
     std::vector<double> v_r; ///< V_nl [Hartree] (empty if !potential).
 };
 
-/// @brief Evaluate nonlocal vdW (DRSLL / LMKLL / rVV10) energy and optional V_nl.
-///
-/// Spectral |\nablaρ|² is computed inside from `rho`.
-///
-/// @param grid       Uniform grid (Bohr).
-/// @param rho        Total density.
-/// @param functional Nonlocal correlation functional.
-/// @param potential  If true, fill `v_r`.
-/// @return Energy [Ha] and optional real-space potential.
-NonlocalVdwOnGrid nonlocal_vdw_on_grid(const UniformGrid& grid, const std::vector<double>& rho,
-                                       ATV::gpw::NonlocalCorrelation functional, bool potential);
+struct GpwResult;
+namespace internal
+{
+class Vv10;
 
+/// @brief Nonlocal functional and scratch for one SCF grid.
+class NonlocalGrid
+{
+  public:
+    NonlocalGrid(const UniformGrid& grid, std::optional<ATV::gpw::NonlocalCorrelation> functional);
+    ~NonlocalGrid();
+    explicit operator bool() const { return functional_.has_value(); }
+
+    /// Energy [Ha] and optional potential on the total density, valid until the next evaluation.
+    const NonlocalVdwOnGrid& evaluate(const std::vector<double>& rho, bool potential);
+
+    /// Replace the trial energy with the energy of the published density and keep its VV10 fields.
+    void finish(GpwResult& result, std::vector<double> rho);
+
+  private:
+    UniformGrid grid_;
+    std::optional<ATV::gpw::NonlocalCorrelation> functional_;
+    std::unique_ptr<Vv10> vv10_;
+    NonlocalVdwOnGrid result_;
+};
+} // namespace internal
 } // namespace ATV::cpu::gpw
