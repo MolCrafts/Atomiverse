@@ -703,7 +703,10 @@ void InterchainBridgeMove::build(const BuildContext& ctx)
             throw std::invalid_argument(selection);
         if (topology.neighbors[row].size() != 1)
             continue;
-        int p = -1, q = -1, n = 0, previous = -1;
+        int p = -1;
+        int q = -1;
+        int n = 0;
+        int previous = -1;
         TagInt pivot{};
         for (int current = row; current >= 0;)
         {
@@ -719,8 +722,10 @@ void InterchainBridgeMove::build(const BuildContext& ctx)
             ++n;
             int next = -1;
             for (const auto& edge : topology.neighbors[current])
+            {
                 if (edge.first != previous)
                     next = edge.first;
+            }
             previous = current;
             current = next;
         }
@@ -780,7 +785,8 @@ void cross_links(Frame& frame, const std::array<int, 6>& a, const std::array<int
     auto special = frame.span(kAtom_special);
     const auto shell = frame.span(kAtom_nspecial);
     auto replace = [&](const auto& path, const auto& other) {
-        const int p = path[2], q = path[3];
+        const int p = path[2];
+        const int q = path[3];
         bool found = false;
         for (int owner : {p, q})
         {
@@ -830,24 +836,17 @@ void cross_links(Frame& frame, const std::array<int, 6>& a, const std::array<int
 }
 } // namespace
 
-void InterchainBridgeMove::launch(const LaunchContext& ctx)
+void InterchainBridgeMove::resolve_paths(const Frame& frame)
 {
-    if (ctx.step < 0)
-        return;
-    last_.reset();
-    require_mc(ctx);
-    auto& frame = ctx.frame;
     const auto& box = frame.box;
-    const NearestPairs list(ctx, NeighborListMode::Half, radius_, "InterchainBridgeMove");
-    for (int d = 0; d < 3; ++d)
-        if (box.periodic()[d] && box.face_height(d) <= 2 * radius_)
-            throw std::invalid_argument("Use a bridge search radius below half each periodic face height");
-    const auto tags = std::as_const(frame).span(kAtom_tag);
+    const auto tags = frame.span(kAtom_tag);
     const auto& index = frame.meta.get(kTagIndex);
     const auto special = frame.span(kAtom_special);
     const auto shell = frame.span(kAtom_nspecial);
     const auto mask = frame.span(kAtomGroupMask);
-    const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
     auto point = [&](int row) { return Vec3{x[row], y[row], z[row]}; };
     auto onward = [&](int row, int previous) {
         if (shell(row, 0) != 2)
@@ -881,43 +880,69 @@ void InterchainBridgeMove::launch(const LaunchContext& ctx)
         g.r = g.q + mic(box, point(r) - point(q));
         g.t = g.r + mic(box, point(t) - point(r));
     }
-    auto& rng = *ctx.runtime.mc.rng;
-    std::array<int, 2> chosen{};
+}
+
+std::size_t InterchainBridgeMove::count_pairs(const LaunchContext& ctx, std::array<int, 2>& chosen, bool draw) const
+{
+    const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
+    const NearestPairs list(ctx, NeighborListMode::Half, radius_, "InterchainBridgeMove");
     bool inverse = false;
     // A second scan uses the proposed (rounded) paths in scratch. Count
     // sphere-feasible pairs before the angle test, including null proposals.
-    auto count_pairs = [&](bool draw) {
-        std::size_t count = 0;
-        for (const auto& path : paths_)
-        {
-            const int l = path.rows[1];
-            list.for_each(l, [&](int j, double dx, double dy, double dz, double distance2) {
-                if (by_left_[j] < 0 || j == l || !(distance2 < radius_ * radius_))
-                    return;
-                const auto& first = path.geometry;
-                const auto& second = paths_[by_left_[j]].geometry;
-                const Vec3 delta{dx, dy, dz};
-                if (!internal::bridge_closure(first, second.r - delta, second.t - delta).count ||
-                    !internal::bridge_closure(second, first.r + delta, first.t + delta).count)
-                    return;
-                const std::array<int, 2> pair =
-                    tags[l] < tags[j] ? std::array{by_left_[l], by_left_[j]} : std::array{by_left_[j], by_left_[l]};
-                ++count;
-                if (draw && pick(rng, count) == 0)
-                    chosen = pair;
-                if (!draw && pair == chosen)
-                    inverse = true;
-            });
-        }
-        return count;
-    };
+    std::size_t count = 0;
+    for (const auto& path : paths_)
+    {
+        const int l = path.rows[1];
+        list.for_each(l, [&](int j, double dx, double dy, double dz, double distance2) {
+            if (by_left_[j] < 0 || j == l || !(distance2 < radius_ * radius_))
+                return;
+            const auto& first = path.geometry;
+            const auto& second = paths_[by_left_[j]].geometry;
+            const Vec3 delta{dx, dy, dz};
+            if (!internal::bridge_closure(first, second.r - delta, second.t - delta).count ||
+                !internal::bridge_closure(second, first.r + delta, first.t + delta).count)
+                return;
+            const std::array<int, 2> pair =
+                tags[l] < tags[j] ? std::array{by_left_[l], by_left_[j]} : std::array{by_left_[j], by_left_[l]};
+            ++count;
+            if (draw && pick(*ctx.runtime.mc.rng, count) == 0)
+                chosen = pair;
+            if (!draw && pair == chosen)
+                inverse = true;
+        });
+    }
+    return draw || inverse ? count : 0;
+}
+
+void InterchainBridgeMove::launch(const LaunchContext& ctx)
+{
+    if (ctx.step < 0)
+        return;
+    last_.reset();
+    require_mc(ctx);
+    auto& frame = ctx.frame;
+    const auto& box = frame.box;
+    for (int d = 0; d < 3; ++d)
+    {
+        if (box.periodic()[d] && box.face_height(d) <= 2 * radius_)
+            throw std::invalid_argument("Use a bridge search radius below half each periodic face height");
+    }
+    resolve_paths(frame);
+    const auto tags = std::as_const(frame).span(kAtom_tag);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    auto point = [&](int row) { return Vec3{x[row], y[row], z[row]}; };
+    auto& rng = *ctx.runtime.mc.rng;
+    std::array<int, 2> chosen{};
     Proposal stats{};
-    stats.pairs[0] = count_pairs(true);
+    stats.pairs[0] = count_pairs(ctx, chosen, true);
     if (!stats.pairs[0])
         return;
     const std::array old{paths_[chosen[0]], paths_[chosen[1]]};
     std::array<int, 4> mobile{};
-    std::array<Vec3, 4> initial, delta;
+    std::array<Vec3, 4> initial;
+    std::array<Vec3, 4> delta;
     std::array<std::array<ImageInt, 3>, 4> images{};
     const auto image = frame.span(kAtom_image);
     for (int i = 0; i < 2; ++i)
@@ -969,8 +994,8 @@ void InterchainBridgeMove::launch(const LaunchContext& ctx)
         stats.log_ratio += std::log(static_cast<double>(roots.count) / reverse.count) +
                            std::log(stats.old_determinants[i]) - std::log(stats.new_determinants[i]);
     }
-    stats.pairs[1] = count_pairs(false);
-    if (!inverse)
+    stats.pairs[1] = count_pairs(ctx, chosen, false);
+    if (!stats.pairs[1])
         return;
     stats.log_ratio += std::log(static_cast<double>(stats.pairs[0]) / static_cast<double>(stats.pairs[1]));
     if (!std::isfinite(stats.log_ratio))
@@ -978,8 +1003,10 @@ void InterchainBridgeMove::launch(const LaunchContext& ctx)
     auto& txn = *ctx.runtime.mc.proposal;
     txn.begin(Transaction::Verb::Displace, frame, 12);
     for (const auto& path : old)
+    {
         for (int row : path.rows)
             txn.record_touch(frame, row);
+    }
     txn.set_log_proposal_ratio(stats.log_ratio);
     txn.mark_connectivity_changed();
     cross_links(frame, old[0].rows, old[1].rows);

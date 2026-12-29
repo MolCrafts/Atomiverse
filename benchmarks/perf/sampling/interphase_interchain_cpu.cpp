@@ -9,8 +9,9 @@
 #include <cmath>
 #include <numbers>
 
-namespace atv_perf
+namespace
 {
+using namespace atv_perf;
 using namespace ATV;
 // atv_perf run --case sampling.interphase-interchain-cpu --threads 1 --steps 100 --warmup 1 --repeats 5
 // AMD EPYC 9655, 50,004 beads, one thread, best of five blocks of 100 trials after warm-up.
@@ -34,8 +35,10 @@ ATV_PERF_CASE(s, {"sampling.interphase-interchain-cpu",
         {1.5, 0, 0},   {3.5, 0, 1}};
     for (int k = 0; k < pairs; ++k)
     {
-        const Vec3 center = Vec3{.5 + k % side, .5 + k / side % side, .5 + k / side / side} * (length / side);
-        const double c = std::cos(.37 * k), sn = std::sin(.37 * k);
+        const int layer = k / side / side;
+        const Vec3 center = Vec3{.5 + k % side, .5 + k / side % side, .5 + layer} * (length / side);
+        const double c = std::cos(.37 * k);
+        const double sn = std::sin(.37 * k);
         for (int i = 0; i < 12; ++i)
         {
             const int row = k * 12 + i;
@@ -71,7 +74,8 @@ ATV_PERF_CASE(s, {"sampling.interphase-interchain-cpu",
     mc.run(frame, 0);
     Timer timer(s, mc, frame, s.steps(100));
     timer.warmup();
-    const auto accepted = mc.accepts(), attempted = mc.attempts();
+    const auto accepted = mc.accepts();
+    const auto attempted = mc.attempts();
     timer.measure();
     s.metric("atoms", n, "count");
     s.metric("accepted", mc.accepts() - accepted, "count");
@@ -82,9 +86,13 @@ ATV_PERF_CASE(s, {"sampling.interphase-interchain-cpu",
                       "Frame and accepted energy agree");
     double drift = 0;
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
         for (int i = 0; i < n; ++i)
+        {
             if (i % 6 != 2 && i % 6 != 3)
                 drift = std::max(drift, std::abs(frame.span(key)[i] - original.span(key)[i]));
+        }
+    }
     s.check_invariant("anchors", drift, 0, "lj", "Only P and Q move");
 }
-} // namespace atv_perf
+} // namespace

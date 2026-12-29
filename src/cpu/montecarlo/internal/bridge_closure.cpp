@@ -43,7 +43,8 @@ double Bridge::determinant() const
 
 BridgeRoots bridge_closure(const Bridge& source, const Vec3& r, const Vec3& t)
 {
-    std::array<Vec3, 2> ps, qs;
+    std::array<Vec3, 2> ps;
+    std::array<Vec3, 2> qs;
     if (!intersections(source.h, r, source.p.norm_squared(), (source.p - source.h).norm_squared(),
                        (source.p - source.r).norm_squared(), ps))
         return {};

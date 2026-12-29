@@ -44,9 +44,11 @@ class InterchainBridgeMove final : public Mover, public NeighborConsumer
   private:
     struct PathData
     {
-        std::array<int, 6> rows;
+        std::array<int, 6> rows{};
         internal::Bridge geometry;
     };
+    void resolve_paths(const Frame& frame);
+    std::size_t count_pairs(const LaunchContext& ctx, std::array<int, 2>& chosen, bool draw) const;
     double radius_, exit_cos_;
     std::vector<TagInt> pivots_;
     std::vector<PathData> paths_;

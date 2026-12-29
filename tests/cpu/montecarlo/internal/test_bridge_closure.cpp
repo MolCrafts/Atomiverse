@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/montecarlo/internal/bridge_closure.h"
 #include <gtest/gtest.h>
+#include <numbers>
 
 using namespace ATV;
 using cpu::mc::internal::Bridge;
@@ -37,6 +38,6 @@ TEST(BridgeClosure, BridgeClosureFindsAllSignedBranches)
 }
 TEST(BridgeClosure, BridgeClosureRejectsCollinearTangentAndInfeasibleCenters)
 {
-    for (const auto& r : {Vec3{0, 0, 2}, Vec3{1 + std::sqrt(2.), 0, 0}, Vec3{3, 0, 0}})
+    for (const auto& r : {Vec3{0, 0, 2}, Vec3{1 + std::numbers::sqrt2, 0, 0}, Vec3{3, 0, 0}})
         EXPECT_EQ(bridge_closure(straight, r, r + Vec3::unit_z()).count, 0);
 }

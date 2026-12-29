@@ -52,7 +52,7 @@ void mark(cpu::Frame& frame, bool angles = true)
     for (int i = 0; i < 16; ++i)
     {
         if (i % 8 < 7)
-            frame.add_bond(tag(i + (i == 11)), tag(i + 1 - (i == 11)), 2);
+            frame.add_bond(tag(i == 11 ? i + 1 : i), tag(i == 11 ? i : i + 1), 2);
         if (angles && i % 8 < 6)
             frame.add_angle(tag(i + 2), tag(i + 1), tag(i), 3);
     }
