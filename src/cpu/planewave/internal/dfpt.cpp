@@ -30,6 +30,7 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
@@ -563,13 +564,62 @@ AccReal real_overlap(int ng, const Cx* a, const Cx* b)
     return sum;
 }
 
+// The frozen H at k+q is shared by all displacements and screening steps.
+// For occupied eigenvectors U and the remaining eigenvectors V, the inverse
+// on the conduction space is V diag(1/(lambda - eps_b)) V†. The occupied
+// Davidson vectors are approximate, so use this only as a starting guess:
+// project and test the actual residual with the original operator below.
+class SternheimerSpectrum
+{
+  public:
+    void prepare(const PWWorkspace& ws, const WaveFFT& fft, ProjectorPanel& panel, fftw_complex* work)
+    {
+        const auto n = static_cast<std::size_t>(ws.n_g);
+        linalg::CplxMatrix h = xt::empty<Cx>({n, n});
+        {
+            linalg::CplxMatrix basis = xt::eye<Cx>(n);
+            apply_hamiltonian(ws, basis.data(), h.data(), work, ws.n_g, fft, panel);
+        }
+        // H applied to each row stores Hᵀ = conj(H). Its row-major
+        // eigenvector matrix is therefore V† to column-major BLAS.
+        linalg::eigh_hermitian(h, values_, vectors_);
+    }
+
+    void guess(int occupied, std::span<const AccReal> energies, const Cx* rhs, Cx* x, Cx* scratch) const
+    {
+        const int ng = static_cast<int>(values_.size());
+        const int empty = ng - occupied;
+        if (empty <= 0 || values_[occupied] <= energies.back())
+            return;
+        const int bands = static_cast<int>(energies.size());
+        constexpr double one[]{1, 0};
+        constexpr double zero[]{0, 0};
+        const auto* adjoint = reinterpret_cast<const double*>(vectors_.data() + occupied);
+        auto* coefficients = reinterpret_cast<double*>(scratch);
+        zgemm_("N", "N", &empty, &bands, &ng, one, adjoint, &ng, reinterpret_cast<const double*>(rhs), &ng, zero,
+               coefficients, &empty);
+        for (int b = 0; b < bands; ++b)
+        {
+            for (int j = 0; j < empty; ++j)
+                scratch[static_cast<std::size_t>(b) * empty + j] /= values_[occupied + j] - energies[b];
+        }
+        zgemm_("C", "N", &ng, &bands, &empty, one, adjoint, &ng, coefficients, &empty, zero,
+               reinterpret_cast<double*>(x), &ng);
+    }
+
+  private:
+    std::vector<double> values_;
+    linalg::CplxMatrix vectors_;
+};
+
 // Independent CG recurrences with a shared H and occupied projector. Compress
 // the unconverged columns after each sweep so the two BLAS products for
 // X − U(U†X) and the nonlocal operator only see active bands. The work arrays
 // hold O(ng * bands) elements, independent of the iteration limit.
 int solve_sternheimer_block(const PWWorkspace& ws, const Cx* occupied, int n_occ, std::span<const AccReal> energies,
                             std::vector<Cx>& residual, Cx* x, AccReal tol, int max_iter, fftw_complex* work,
-                            const WaveFFT& fft, ProjectorPanel& panel, std::span<int> iterations)
+                            const WaveFFT& fft, ProjectorPanel& panel, std::span<int> iterations,
+                            const SternheimerSpectrum& spectrum = {})
 {
     const int ng = ws.n_g;
     const int bands = static_cast<int>(energies.size());
@@ -592,6 +642,7 @@ int solve_sternheimer_block(const PWWorkspace& ws, const Cx* occupied, int n_occ
     std::vector<AccReal> rz(bands);
     std::vector<int> active(bands);
     project(residual.data(), bands);
+    spectrum.guess(n_occ, energies, residual.data(), x, image.data());
     project(x, bands);
     const auto apply = [&](const Cx* in, int count) {
         apply_hamiltonian(ws, in, image.data(), work, count, fft, panel);
@@ -1105,7 +1156,7 @@ class FrozenGroundState
     static constexpr bool at_gamma = std::is_same_v<Scalar, AccReal>;
 
   public:
-    FrozenGroundState(const cpu::Frame& frame, const PW& method, const Vec3& q_frac, const char* where)
+    FrozenGroundState(const cpu::Frame& frame, const PW& method, const Vec3& q_frac, const char* where, int cg_max_iter)
         : count(count_bands(frame, method, where)),
           ground(at_gamma ? solve_ground_state(frame, method) : solve_ground_state(frame, with_full_mesh(method))),
           channels(method.spin_polarized() ? 2 : 1), kernel(*ground.workspace, ground.setup->gv0, method.xc(), channels)
@@ -1137,6 +1188,8 @@ class FrozenGroundState
             occupy_(shifted_bands, filling, true);
         }
 
+        if (metallic.empty())
+            prepare_spectra_(cg_max_iter);
         ws.bind({modes()});
         shifted = shifted_sphere(modes(), q);
         form_factors = nc_vloc_to_gspace(ground.setup->ions.species, shifted, ws.omega);
@@ -1187,9 +1240,41 @@ class FrozenGroundState
     std::vector<std::vector<Scalar>> bare;
 
     PWKMesh shifted_mesh; ///< Points k + q; empty at Γ, like `shifted_bands`.
+    std::vector<SternheimerSpectrum> spectra;
     std::vector<BandBlock> shifted_bands;
 
   private:
+    void prepare_spectra_(int cg_max_iter)
+    {
+        auto& ws = *ground.workspace;
+        const auto coordinates = 3 * ws.atom_pos_bohr.size();
+        spectra.resize(bands.size());
+        WaveFFT fft;
+        ProjectorPanel panel;
+        device::FftBuffer<fftw_complex> work(ws.nr);
+        for (std::size_t i = 0; i < bands.size(); ++i)
+        {
+            const auto ng = static_cast<std::size_t>(bands_q()[i].ng);
+            const auto filled = static_cast<std::size_t>(bands[i].filled());
+            // O(ng³) setup, O(ng² * filled) per guess. Keep the stored
+            // spectrum within the grid footprint of the occupied orbitals
+            // and this block's share of the perturbations. Building H must
+            // cost fewer applications than one screening sweep's CG budget.
+            // The Hermitian solver also needs 2ng² + 5ng + 17 real entries.
+            if (!filled || ng * ng > (filled + coordinates / bands.size()) * ws.nr ||
+                ng >= coordinates * filled * cg_max_iter || 2 * ng * ng + 5 * ng + 17 > std::numeric_limits<int>::max())
+            {
+                continue;
+            }
+            ws.V_eff_r = ground.v_eff_r[i / k_points()];
+            ws.bind(mesh_q().point(i % k_points()));
+            fft.prepare(ws);
+            fft.bind(ws);
+            panel.prepare(ws.point(), bands[i].filled());
+            spectra[i].prepare(ws, fft, panel, work.data());
+        }
+    }
+
     std::vector<BandBlock> solve_mesh_(DavidsonSolver& davidson, const PWKMesh& points)
     {
         auto& ws = *ground.workspace;
@@ -1450,9 +1535,10 @@ class PerturbationSolver
             }
             for (auto& v : rhs)
                 v = -v;
-            stalled += solve_sternheimer_block(
-                ws_, block_q.wfc.data(), block_q.filled(), std::span(block.eps).first(filled), rhs, solutions.data(),
-                limits_.cg_tol, limits_.cg_max_iter, response_.data(), wave_fft_, panel_, iterations);
+            stalled +=
+                solve_sternheimer_block(ws_, block_q.wfc.data(), block_q.filled(), std::span(block.eps).first(filled),
+                                        rhs, solutions.data(), limits_.cg_tol, limits_.cg_max_iter, response_.data(),
+                                        wave_fft_, panel_, iterations, state_.spectra[i]);
             for (int b = 0; b < filled; ++b)
             {
                 auto& x = dpsi_[i * block.count() + b];
@@ -1692,7 +1778,7 @@ Output assemble_force_constants(const cpu::Frame& frame, const PW& method, const
     if (frame.nlocal() <= 0)
         throw std::invalid_argument(std::string(where) + ": frame has no atoms");
 
-    const FrozenGroundState<Scalar> state(frame, method, q_frac, where);
+    const FrozenGroundState<Scalar> state(frame, method, q_frac, where, limits.cg_max_iter);
     auto C = ionic_matrix<Scalar>(frame, state.ground.setup->ions, q_frac);
     state.add_curvature(C);
     Output out;
