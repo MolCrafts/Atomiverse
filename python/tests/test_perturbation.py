@@ -239,7 +239,8 @@ def test_switching_work_frozen_reversal_and_cycle(switching):
         "Coul": (-0.07675998857706112, 0, -0.41940340073854104, -0.17050327735106452),
     }[kind]
     total = {"LJ": 0.005479441744238777, "Coul": -2 / 3}[kind]
-    forward = window.switching_work((_snapshot(i, trajectory=0) for i in range(4)), _COUPLINGS)
+    frames = [_snapshot(i, trajectory=0) for i in range(4)]
+    forward = window.switching_work(frames, _COUPLINGS)
     reverse = window.switching_work((_snapshot(i, trajectory=1) for i in reversed(range(4))), reversed(_COUPLINGS))
     cycle = window.switching_work((_snapshot(i, trajectory=2) for i in range(8)), _COUPLINGS + _COUPLINGS[-2::-1])
     assert (forward.trajectory_id, reverse.trajectory_id, cycle.trajectory_id) == (0, 1, 2)
@@ -248,6 +249,7 @@ def test_switching_work_frozen_reversal_and_cycle(switching):
     _check_pin([s.increment for s in forward.steps], increments)
     _check_pin([s.increment for s in reverse.steps], -np.array(increments[::-1]))
     _check_pin(forward.total_work, total)
+    _check_pin(forward.total_work, frames[-1].meta["energy"])
     _check_pin(reverse.total_work, -total)
     _check_pin(cycle.total_work, 0)
 
