@@ -119,6 +119,7 @@
 ::: ATV::cpu::PimInducedDipole
 ::: ATV::cpu::ReaxFFBonds
 ::: ATV::cpu::Tersoff
+::: ATV::cpu::ThreeBodyTable
 ::: ATV::cpu::VoronoiVolume
 ::: ATV::cpu::vib::Hessian::run_from_cartesian
 ::: ATV::cpu::vib::Phonon::acoustic_sum_rule

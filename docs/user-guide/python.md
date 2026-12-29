@@ -3078,6 +3078,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `pair.ZBL(inner, outer)` | [Screened nuclear repulsion](#zbl-nuclear-repulsion) from atomic numbers |
 | `set_evaluator` | `pair.MieCut(epsilon, sigma, n, m, cutoff)` | [Normalized Mie potential](#mie-pairs) with optional energy shift and per-type mixing |
 | `set_evaluator` | `pair.Table(radii, energy, force, length)` | [Linear or cubic pair tables](#pair-tables) with independent energy and radial force columns |
+| `set_evaluator` | `pair.ThreeBodyTable(mapping, tables)` | [Tabulated triplets](#tabulated-three-body-interactions) with independent forces and energies |
 | `set_evaluator` | `pair.Morse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
 | `set_evaluator` | `pair.Buck(A, rho, C, cutoff)` | Buckingham `A e^{−r/ρ} − C/r⁶`, shifted at the cutoff. `A` [eV], `rho` [Å], `C` [eV·Å⁶], `cutoff` [Å] |
 | `set_evaluator` | `pair.Born(type_i, type_j, A, rho, sigma, C, D, cutoff)` | Born-Mayer-Huggins / Fumi-Tosi table, one entry per row across the parallel sequences; type keys are **force-field types** (the frame's `type_id`), unlisted pairs do not interact. `A` [eV], `rho` [Å], `sigma` [Å], `C` [eV·Å⁶], `D` [eV·Å⁸], `cutoff` [Å] |
@@ -3565,6 +3566,71 @@ driver.set_evaluator(pair)
 driver.run(frame)
 np.testing.assert_allclose(frame.meta["energy"], 2.25)
 ```
+
+#### Tabulated three-body interactions
+
+Use `atv.potentials.pair.ThreeBodyTable(mapping, tables)` to supply independent
+forces and energies for a centre and two neighbours. The following example
+has one contributing triplet. Its two legs have length 2 Å and their endpoints
+lie 4 Å apart, beyond the 3 Å leg cutoff.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+atoms.insert("x", np.array([6.0, 4.0, 8.0]))
+atoms.insert("y", np.full(3, 6.0))
+atoms.insert("z", np.full(3, 6.0))
+frame["atoms"] = atoms
+
+# N = 2 gives three radial pairs and four angular bins per pair.
+rows = [(0.1, 0.1, -0.1, 0.0, -0.1, 0.0, 0.25)] * 12
+term = atv.potentials.pair.ThreeBodyTable({0: "A"}, {("A", "A", "A"): (3.0, 2, 1.0, 3.0, rows)})
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+assert frame.meta["energy_pair"] == 0.25
+```
+
+Map each nonnegative `type_id` to a label. Labels may repeat. Supply a
+`(cut, N, rmin, rmax, rows)` tuple for every ordered label triple
+`(I, J, K)`, including both orders of unlike neighbours. All lengths are
+in run units. An image of J at centre I enters strictly inside the cutoff
+of `(I, J, J)`. The mixed cutoff contributes to the required list coverage.
+There is no additional cutoff between neighbours or two-body energy.
+
+The lower neighbour tag selects J. Images sharing a tag use lexicographic
+displacement order. For order-sensitive data this can differ from programs
+that follow neighbour-list order. Supply exchange-consistent tables when
+the answer should be invariant to renumbering.
+
+Each radial axis has $N \ge 2$ equally spaced knots from positive `rmin` to
+`rmax`. For each first radial index, enumerate the second index in ascending
+order, starting at the first index for like neighbours and at zero otherwise.
+For each pair supply $2N$ angle midpoints in ascending order from 0° to 180°.
+This takes $N^2(N+1)$ rows for like neighbours and $2N^3$ otherwise.
+The linear table convention selects the nearest sample. Both outer half
+intervals include their endpoints. Beyond them the contribution vanishes.
+Subtracting $10^{-8}$ in length units or degrees before binning assigns
+interior ties to the lower bin.
+
+Each row is `(f11, f12, f21, f22, f31, f32, U)`. With the table already
+selected, order the displacement vectors $a,b$ by increasing length, keeping
+tag order on a tie. Their lengths index the two radial axes. The centre,
+first radial neighbour and second radial neighbour receive respectively
+$a f_{11}+b f_{12}$, $a f_{21}+(b-a) f_{22}$ and $b f_{31}+(b-a) f_{32}$.
+Coefficients have units of energy per length squared. The extensive virial
+uses the outer products of each leg with its neighbour force. Each triplet
+adds $U$ once. Choose balanced coefficients for momentum conservation.
+The tabulated forces need not differentiate the piecewise constant energy.
 
 #### ZBL nuclear repulsion
 

@@ -707,6 +707,11 @@ METHODS = [
         lambda: atv.potentials.pair.CoulCut(12.0, s12=0, s13=0, s14=0.8),
     ), _ISOLATED, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
+    Method("three-body-table", silicon, classical(3.2, lambda: atv.potentials.pair.ThreeBodyTable(
+        {0: "Si"}, {("Si", "Si", "Si"): (3.2, 2, 2., 3., [
+            (0.1, 0.1, -0.1, h * 0.01, -0.1, -h * 0.01, 0.05 * (h + 1)) for h in range(12)
+        ])},
+    )), frozenset({SYMMETRY, SIZE}), _PAIRS),
     Method("soft-core", argon, classical(_SOFT_CUT, lambda: atv.potentials.pair.LJSoft(0.0104, 3.4, _SOFT_CUT, lambda_=0.5)), _CRYSTAL, _PAIRS),
     Method("lj-class2-soft", argon, classical(8.5, lambda: atv.potentials.pair.LJClass2Soft(0.0104, 3.82, 8.5, lambda_=0.75, shift=True)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_CLASS2")),
     Method("switching-work", argon, switching_work, _CRYSTAL, _PAIRS),

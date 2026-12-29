@@ -58,6 +58,7 @@ potentials.sw,force-fields/stillinger-weber
 potentials.switching-work,sampling/nonequilibrium-switching-work
 potentials.sw-phonon,dft/fd-phonons-ω-q
 potentials.tersoff,force-fields/tersoff
+potentials.three-body-table,force-fields/tabulated-three-body-potentials
 potentials.tip4p,force-fields/implicit-tip4p-cutoff-lj-and-coulomb
 potentials.wca,force-fields/wca-yukawa
 potentials.yukawa,force-fields/wca-yukawa

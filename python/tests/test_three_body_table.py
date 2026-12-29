@@ -165,13 +165,13 @@ def _frame(labels, xyz):
     f.meta["units_style"] = "metal"
     f.box = molpy.Box.ortho([12.0, 13.0, 14.0])
     atoms = molpy.Block()
-    atoms.insert("tag", np.arange(1, len(labels) + 1, dtype=np.int32))
-    atoms.insert("mass", np.ones(len(labels)))
+    atoms.insert("tag", np.arange(1, len(xyz) + 1, dtype=np.int32))
+    atoms.insert("mass", np.ones(len(xyz)))
     if labels:
         atoms.insert("type_id", np.array(["AB".index(s) for s in labels], dtype=np.uint64))
     for key, col in zip("xyz", np.asarray(xyz, dtype=float).T, strict=True):
         atoms.insert(key, col.copy())
-        atoms.insert("v" + key, np.zeros(len(labels)))
+        atoms.insert("v" + key, np.zeros(len(xyz)))
     f["atoms"] = atoms
     return f
 
@@ -196,3 +196,38 @@ def test_run_periodic_triplet(driver, labels, xyz, energy, forces, stress):
         np.testing.assert_allclose([f.meta["energy"], f.meta["energy_pair"]], energy, rtol=1e-8, atol=0)
         np.testing.assert_allclose(actual.ravel(), forces, rtol=1e-8, atol=0)
         np.testing.assert_allclose(f.meta["stress"], stress, rtol=1e-8, atol=0)
+
+
+@pytest.mark.parametrize("cutoff", [None, 3.0])
+def test_run_requires_covering_neighbor_list(cutoff):
+    sim = atv.Evaluate(units="metal")
+    if cutoff is not None:
+        sim.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.3))
+    sim.set_evaluator(atv.potentials.pair.ThreeBodyTable({0: "A", 1: "B"}, _tables()))
+    with pytest.raises((ValueError, RuntimeError), match=r"(?i)neighbor|cutoff"):
+        sim.run(_frame(*_PINS[0][:2]))
+
+
+def test_run_requires_mapped_types():
+    sim = atv.Evaluate(units="metal")
+    sim.set_neighbor(atv.neighbor.NeighborList(3.5, 0.3))
+    sim.set_evaluator(atv.potentials.pair.ThreeBodyTable({2: "A", 3: "B"}, _tables()))
+    for labels in ("AAB", None):
+        with pytest.raises((ValueError, RuntimeError, IndexError), match="type_id"):
+            sim.run(_frame(labels, _PINS[0][1]))
+
+
+def test_run_rejects_zero_length_active_leg():
+    sim = atv.Evaluate(units="metal")
+    sim.set_neighbor(atv.neighbor.NeighborList(3.5, 0.3))
+    sim.set_evaluator(atv.potentials.pair.ThreeBodyTable({0: "A", 1: "B"}, _tables()))
+    with pytest.raises(ValueError, match="positive length"):
+        sim.run(_frame("AA", [[4, 5, 6], [4, 5, 6]]))
+
+
+def test_constructor_accepts_aliases_and_exposes_read_only_properties():
+    term = atv.potentials.pair.ThreeBodyTable({0: "A", 1: "A", 2: "B"}, _tables())
+    assert term.neighbor_cutoff == 3.5
+    assert term.device == "cpu"
+    with pytest.raises(AttributeError):
+        term.neighbor_cutoff = 4.0
