@@ -217,3 +217,4 @@ scf.cpcm-uhf,cpu,"O2 triplet + 3 waters, 11 atoms, STO-3G",1,AMD EPYC 9655 96-Co
 component.adp,cpu,48668 Al-Cu atoms 10 steps,1,AMD EPYC 9655 96-Core Processor,0.875637,LAMMPS 20250722 update 4,1.3025,1.49,73cc2e82e,2026-12-29
 sampling.ti-window-records,cpu,"50653 atoms, 12 windows x 8 LJSoft snapshots, cutoff 2.5 sigma",1,AMD EPYC 9655 96-Core Processor,2.72555,OpenMM 8.6.1.dev-b399af4 CPU,6.9232,2.54,605f4585c,2026-12-29
 pw.paw,cpu,"16 displaced diamond Si, PBE PAW, Gamma, 32 bands, 20/180 Ry, 64^3 FFT",1,AMD EPYC 9655 96-Core Processor,12.6504,Quantum ESPRESSO 7.6,17.2795,1.37,a96aa07d5,2026-12-29
+scf.local-cc,cpu,"4 waters, STO-3G, projected RCCSD at 1e-5",1,AMD EPYC 9655 96-Core Processor,0.141337,PySCF 2.15.1,0.39374,2.79,0adad8264,2026-12-29

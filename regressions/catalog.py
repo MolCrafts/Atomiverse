@@ -323,6 +323,15 @@ def _wb97x():
     return method
 
 
+def _local_cc(frame):
+    rhf = atv.scf.RHF("STO-3G")
+    rhf.set_convergence(1e-12, 1e-10)
+    method = atv.scf.CCSD(rhf)
+    # Stable ranks across the finite-difference stencil (173 of 220 retained).
+    method.set_pno_threshold(1e-10)
+    return method.calc_energy(frame).e_tot * HARTREE
+
+
 def _vv10(frame):
     method = atv.scf.RKS("STO-3G", "WB97M", tol=1e-12)
     method.set_grid("SG1")
@@ -916,6 +925,7 @@ METHODS = [
     Method("romp2", lambda: System(np.array([8, 8]), np.array([[0., 0., 0.], [0., 0., 1.2075]])), energy_only(_romp2), frozenset({SYMMETRY}), (_HF,)),
     Method("sf-tda", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDA, 3)), frozenset({SYMMETRY}), (_HF,)),
     Method("sf-tdhf", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDHF, 2)), frozenset({SYMMETRY}), (_HF,)),
+    Method("local-cc", water_pair, energy_only(_local_cc), frozenset({SYMMETRY}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),

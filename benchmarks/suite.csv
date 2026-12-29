@@ -195,3 +195,4 @@ sampling.semigrand-transmutation,sampling/semigrand-transmutation,Closed form,--
 component.adp,force-fields/angular-dependent-potential-adp,LAMMPS,--param table=AlCu.adp --threads 1
 sampling.ti-window-records,sampling/soft-core-λ-ti-du-dλ,OpenMM,--threads 1
 pw.paw,dft/gapw-paw-uspp,Quantum ESPRESSO,--size 2 --threads 1
+scf.local-cc,post-hf/open-shell-df-f12-local-cc,PySCF,--size 4 --threads 1

@@ -47,7 +47,7 @@ CIS excitation energies live under
 | CCSD(T) | ✓ | ○ | Non-iterative triples [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/coupled-cluster) |
 | CCSD nuclear gradient | ✓ | ○ | FD of CCSD energy (no Lagrangian/Z-vector) |
 | CCSD(T) gradient / CCSD Hessian | ○ | ○ | |
-| Open-shell / DF / F12 / local CC | ○ | ○ | |
+| Open-shell / DF / F12 / local CC | ◐ | ○ | [evidence](../../python/tests/test_local_cc.py) |
 
 ## 4. Multireference
 
