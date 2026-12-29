@@ -3781,6 +3781,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
 | `set_evaluator` | `angle.Fourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
+| `set_evaluator` | `angle.WormLikeChain(K1, K2, mu, temperature)` | Meltable wormlike chain bending at a fixed reference temperature |
 | `set_evaluator` | `angle.Table(angles_deg, energies, forces_per_degree, points, interpolation="linear", fp=[])` | Tabulated bending with independent signed forces. |
 | `set_evaluator` | `angle.Cosine(K)` | LAMMPS `angle_style cosine` `K(1 + cos θ)`, minimum at θ = π (Kremer–Grest bending). `K` [eV], per angle type. Also on `MD(device="cuda")`, where the angle slot holds one style |
 | `set_evaluator` | `angle.CosineSquared(K, theta0)` | LAMMPS `angle_style cosine/squared` uses `K(cos θ − cos θ₀)²`. Supply K in run energy units and θ₀ in radians per angle type. |
@@ -4178,6 +4179,57 @@ driver.set_evaluator(
 )
 driver.run(frame)
 print(frame.meta["energy_angle"])
+```
+
+#### Meltable wormlike chain angles
+
+Use `atv.potentials.angle.WormLikeChain(K1, K2, mu, temperature)` with a local
+`Evaluate` or `MD` driver to model a chain whose bends can melt.
+Each zero-based `angles.type_id` selects one entry from each of four
+equally long, nonempty tables of finite numbers. The intact and melted
+stiffnesses $K_1$ and $K_2$ and the melting cost $\mu$ have energy units.
+The positive reference temperature $T$ stays fixed in run temperature
+units, independent of the kinetic temperature.
+
+For the angle $\theta$ at `atomj`, let $s=1+\cos\theta$ and $\tau=k_B T$.
+The [two-state model](https://doi.org/10.1103/PhysRevLett.133.148101) gives
+
+$$
+U=-\tau\log\frac{\exp(-K_1s/\tau)+\exp[-(K_2s+\mu)/\tau]}
+                       {1+\exp(-\mu/\tau)}.
+$$
+
+A straight chain has zero energy. Equal stiffnesses give the cosine law
+$U=K_1s$. Both minimum-image arms must have nonzero length. The example
+uses reduced units and a right angle, where the two states have equal
+weight because $K_1=K_2+\mu$.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([2.0, 1.0, 1.0]))
+atoms.insert("y", np.array([1.0, 1.0, 2.0]))
+atoms.insert("z", np.ones(3))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.array([0], dtype=np.uint64))
+frame["angles"] = angles
+
+bend = atv.potentials.angle.WormLikeChain(K1=[5.0], K2=[0.8], mu=[4.2], temperature=[1.0])
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(bend).run(frame)
+print(frame.meta["energy_angle"], frame["atoms"]["fy"])
 ```
 
 #### Fourier angles

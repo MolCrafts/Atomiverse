@@ -4,6 +4,7 @@
 ::: ATV::cpu::AngleFourier
 ::: ATV::cpu::AngleSDK
 ::: ATV::cpu::AngleTable
+::: ATV::cpu::AngleWormLikeChain
 ::: ATV::cpu::bias::ABF
 ::: ATV::cpu::AsphericalIon
 ::: ATV::cpu::bias::AngleCV
