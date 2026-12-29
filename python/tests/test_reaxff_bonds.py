@@ -13,11 +13,14 @@ from pathlib import Path
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
+from atomiverse._binding import _cpp
+
+pytestmark = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 
 TEXT = (Path(__file__).resolve().parents[2] / "tests/data/reaxff_cho.txt").read_text()
 LABELS = {6: "C", 1: "H", 8: "O"}
@@ -167,6 +170,17 @@ def test_run_reorders_tags_and_clears_dissociated_edges():
             assert frame.meta["energy"] == 0
 
 
+def test_run_checks_edge_limit_after_rebuild():
+    term = atv.potentials.ReaxFFBonds(TEXT, LABELS)
+    # All carbon pairs are within 0.65 Å. A half list has (n - 1) / 2 edges per atom.
+    dense = [[1, 10 + 0.01 * i, 10, 10] for i in range(66)]
+    larger = [[1, 10 + 0.1 * i, 10, 10] for i in range(80)]
+    for previous in (dense[:65], larger):
+        _driver(term).run(_frame(previous))
+        with pytest.raises(ValueError, match="more than 32 retained bonds"):
+            _driver(term).run(_frame(dense))
+
+
 def test_run_requires_covering_neighbor_list():
     term = atv.potentials.ReaxFFBonds(TEXT, LABELS)
     for driver in [
@@ -182,6 +196,7 @@ def test_run_requires_species_mapping():
         _driver(atv.potentials.ReaxFFBonds(TEXT, {6: "C"})).run(_frame(CO))
 
 
+@needs("ATV_BUILD_MD")
 def test_md_retains_borrowed_term():
     frame = _frame(CO)
     for key in ("vx", "vy", "vz"):

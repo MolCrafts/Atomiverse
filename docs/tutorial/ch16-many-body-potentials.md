@@ -426,10 +426,12 @@ extensive virial in energy units, ordered xx, yy, zz, xy, xz, yz.
 Use a single rank and a neighbor list covering 5 Å, also for local MD.
 The reader expects real-unit text with a title, counted general parameters,
 four-line atom records, two-line bond records and off-diagonal records.
-Later sections are ignored. Supply distinct labels for all atomic numbers
-and decaying order parameters for every selected pair. The scratch space
-holds 32 retained half-list edges per atom on average. Denser graphs raise
-an error. See the [force-field roadmap](../roadmap/force-fields.md) for coverage.
+If the title declares units, use `UNITS: real` even after `#` or `!` and
+even for a `metal` run. Later sections are ignored. Supply distinct labels
+for all atomic numbers and decaying order parameters for every selected pair.
+For a frame of $N$ atoms the evaluator retains at most $32N$ half-list edges.
+Denser graphs raise an error even after a larger frame.
+See the [force-field roadmap](../roadmap/force-fields.md) for coverage.
 
 ### From distance to force
 
@@ -448,7 +450,9 @@ $$
 
 For the 1–3 correction use
 $G_k=[1+\exp(p_3(U_k-V'_k-p_4 b^2)+p_5)]^{-1}$,
-with the angular valence $V'_k$ and geometrically mixed parameters.
+with geometrically mixed parameters. For each endpoint $k$, the mass in
+the parameter file selects $V'_k$. Use `Val(angle)` for masses below 21 u
+and `Val(boc)` for masses of 21 u or more.
 Disabled corrections equal one. Set $B=bFG_iG_j$,
 $(P,Q)=(a_\pi,a_{\pi\pi})F^2G_iG_j$ and $S=B-P-Q$.
 The dissociation energy is

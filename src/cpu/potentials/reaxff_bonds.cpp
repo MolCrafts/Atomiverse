@@ -11,6 +11,8 @@
 
 namespace ATV::cpu
 {
+constexpr std::size_t kRetainedEdgesPerAtom = 32;
+
 // A record occupies a fixed number of lines. Do not let a missing value
 // consume the first column of the next record.
 class ReaxFFBonds::Records
@@ -18,7 +20,12 @@ class ReaxFFBonds::Records
   public:
     explicit Records(const std::string& text) : input_(text)
     {
-        auto header = line();
+        std::string title;
+        std::getline(input_, title);
+        // A unit declaration can follow a comment marker on the title line.
+        std::replace(title.begin(), title.end(), '#', ' ');
+        std::replace(title.begin(), title.end(), '!', ' ');
+        std::istringstream header(title);
         std::string token;
         while (header >> token)
         {
@@ -131,7 +138,8 @@ ReaxFFBonds::ReaxFFBonds(const std::string& text, const std::map<int, std::strin
             const double power = std::log(cutoff_order_ / (3 * (1 + cutoff_order_))) / channel.coefficient;
             limit = std::max(limit, std::pow(power, 1 / channel.power) / channel.inv_radius);
         }
-        pair.cutoff_sq = std::min(25., limit * limit);
+        const double cutoff = std::min<double>(neighbor_cutoff(), limit);
+        pair.cutoff_sq = cutoff * cutoff;
     }
 }
 
@@ -222,7 +230,7 @@ void ReaxFFBonds::build(const BuildContext& ctx)
         throw std::invalid_argument("ReaxFFBonds: use a single rank");
     sites_.resize(ctx.frame.nlocal());
     // Reserve address space without touching unused edge records.
-    const auto capacity = 32 * sites_.size();
+    const auto capacity = kRetainedEdgesPerAtom * sites_.size();
     edges_.reserve(capacity);
     orders_.reserve(capacity);
     tags_.reserve(2 * capacity);
@@ -277,7 +285,7 @@ void ReaxFFBonds::correct(Edge& e)
             derivative = -pair.boc3 * (q > 0 ? inv : t * inv);
             return q > 0 ? t * inv : inv;
         };
-        e.scale *= logistic(i.raw - a.val_angle, e.dg_i) * logistic(j.raw - b.val_angle, e.dg_j);
+        e.scale *= logistic(i.raw - a.val_boc, e.dg_i) * logistic(j.raw - b.val_boc, e.dg_j);
         e.dg_b = -2 * pair.boc4 * e.b * (e.dg_i + e.dg_j);
     }
     e.corrected = e.b * e.scale;
@@ -370,6 +378,7 @@ void ReaxFFBonds::launch(const LaunchContext& ctx)
     const auto y = frame.span(kAtom_y);
     const auto z = frame.span(kAtom_z);
     edges_.clear();
+    const auto edge_limit = kRetainedEdgesPerAtom * sites_.size();
     list->for_each_pair([&](int i, int row) {
         const int j = row < owned ? row : runtime.image_owner[row];
         const auto& pair = bonds_[sites_[i].type * elements_.size() + sites_[j].type];
@@ -396,8 +405,9 @@ void ReaxFFBonds::launch(const LaunchContext& ctx)
         const double b = order[0] + order[1] + order[2] - cutoff_order_;
         if (b < 0)
             return;
-        if (edges_.size() == edges_.capacity())
-            throw std::length_error("ReaxFFBonds: more than 32 retained bonds per atom on average (half list)");
+        if (edges_.size() == edge_limit)
+            throw std::length_error("ReaxFFBonds: more than " + std::to_string(kRetainedEdgesPerAtom) +
+                                    " retained bonds per atom on average (half list)");
         auto& e = edges_.emplace_back();
         e.i = i;
         e.j = j;

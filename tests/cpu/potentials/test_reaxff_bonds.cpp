@@ -26,6 +26,13 @@ TEST(ReaxFFBonds, ConstructorRejectsInvalidSelectionsAndRecords)
     EXPECT_THROW(ReaxFFBonds(text, {{1, "H"}, {6, "H"}}), std::invalid_argument);
     EXPECT_THROW(ReaxFFBonds(text, {{7, "N"}}), std::invalid_argument);
     EXPECT_THROW(ReaxFFBonds(text.substr(0, text.size() - 12), {{6, "C"}}), std::invalid_argument);
+    const auto records = text.substr(text.find('\n'));
+    for (const char* prefix : {"", "# ", "! ", "#", "!"})
+    {
+        const auto title = std::string(prefix) + "UNITS: ";
+        EXPECT_NO_THROW(ReaxFFBonds(title + "real" + records, {{6, "C"}}));
+        EXPECT_THROW(ReaxFFBonds(title + "metal" + records, {{6, "C"}}), std::invalid_argument);
+    }
     for (const char* bad : {"nan", "inf", "-1", "0.5 0.2"})
     {
         auto malformed = text;

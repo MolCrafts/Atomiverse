@@ -37,7 +37,7 @@ class ReaxFFBonds final : public Potential, public NeighborConsumer
   private:
     struct Element
     {
-        double val, val_angle, mass, boc3, boc4, boc5;
+        double val, val_boc, mass, boc3, boc4, boc5;
         std::array<double, 3> radius;
     };
     struct Channel
