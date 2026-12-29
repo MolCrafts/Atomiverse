@@ -1439,7 +1439,7 @@ void bind_scf(nb::module_& m)
                 return to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<2>>>(std::span(c.data(), c.size()),
                                                                                          {c.shape(0), c.shape(1)});
             },
-            "Canonical reference orbitals [AO, MO].")
+            nb::rv_policy::move, "Canonical reference orbitals [AO, MO].")
         .def_prop_ro(
             "density_mo",
             [](const IPADC2DensityResult& result) {
@@ -1447,7 +1447,7 @@ void bind_scf(nb::module_& m)
                 return to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<3>>>(
                     std::span(d.data(), d.size()), {d.shape(0), d.shape(1), d.shape(2)});
             },
-            "Spin-summed one-particle densities [root, MO, MO] with trace N-1.");
+            nb::rv_policy::move, "Spin-summed one-particle densities [root, MO, MO] with trace N-1.");
     nb::class_<Adc>(m, "ADC",
                     "ADC using the latest run of a retained closed-shell "
                     "RHF reference.")
