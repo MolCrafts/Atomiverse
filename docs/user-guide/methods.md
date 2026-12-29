@@ -422,13 +422,19 @@ PM3, DFTB0, GFN0 and GFN1.
   and on a k-mesh. Additional capabilities include two-body D3 dispersion,
   DFTB+U (forces by finite differences, no stress), and
   [TD-DFTB excitation energies and oscillator strengths](../tutorial/methods/semiempirical-td-dftb.md)
-  through `DFTB2.td_casida(frame, n_states)`.
+  through `DFTB2.td_casida(frame, n_states)`. For a closed-shell mio insulator,
+  call `set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))` first to
+  couple vertical transitions across the grid. Oscillator strengths and
+  dipoles are available only at Γ.
   For [molecular DFTB3](../tutorial/methods/semiempirical-dftb3.md),
   select `DftbSkSet.threeob` and supply `k3obHubbardDerivsHa` for neutral
   closed-shell energy, gross charges and nuclear forces. The separate
   mixed-set MioSketch calculation remains undamped.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
-  analytic forces and an FD Hessian. For an isolated closed-shell H/C/N/O
+  analytic forces and an FD Hessian. For an isolated H/C/N/O radical with one
+  unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
+  [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
+  For an isolated closed-shell H/C/N/O
   molecule, `GFN1{0, 1, 10000}` sets a 10000 K electronic temperature.
   The default is 0 K. The device constructor uses the same arguments.
   For GFN1, `mix_beta` controls the net atomic charge update. Neutral
@@ -633,15 +639,15 @@ import numpy as np
 import atomiverse as atv
 
 
-def endpoint(r):
+def endpoint(r, y=0.0):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     frame.box = molpy.Box.cube(20.0)
     atoms = molpy.Block()
     atoms.insert("tag", np.array([41, 7], dtype=np.int32))
-    atoms.insert("x", np.array([-r / 2, r / 2]))
-    atoms.insert("y", np.zeros(2))
-    atoms.insert("z", np.zeros(2))
+    atoms.insert("x", 10 + np.array([-r / 2, r / 2]))
+    atoms.insert("y", 10 + np.array([-y / 2, y / 2]))
+    atoms.insert("z", np.full(2, 10.0))
     atoms.insert("mass", np.ones(2))
     frame["atoms"] = atoms
     bonds = molpy.Block()
@@ -652,13 +658,35 @@ def endpoint(r):
 
 
 band = atv.path.NEB(endpoint(3), n_images=6, spring_k=2.0, ftol=1e-8)
-band.set_evaluator(atv.potentials.bond.Class2([atv.potentials.bond.Class2Coeff(1, 2.0, -2.0, 0.0, 1.0)]))
+bond = atv.potentials.bond
+potential = bond.Class2([bond.Class2Coeff(1, 2.0, -2.0, 0.0, 1.0)])
+band.set_evaluator(potential)
 band.run(endpoint(1), max_iter=250)
 if not band.converged:
     raise RuntimeError("The band needs more iterations")
 saddle = band.images[band.climbing_image]
 print(saddle.meta["energy"] - band.images[0].meta["energy"])  # 1 eV
 ```
+
+To steer the starting path away from the straight line, use the same
+bond and supply three interior Frames in path order. The band now has
+five images. Inspect the first evaluation with a budget of one iteration.
+
+```python
+interior = [endpoint(1, 0.75), endpoint(1.875, 1), endpoint(2, 1.5)]
+curved = atv.path.NEB(endpoint(2.875), interior_images=interior, spring_k=2.0, climbing=False)
+curved.set_evaluator(potential)
+curved.run(endpoint(1), max_iter=1)
+print(curved.images[2].meta["energy"])  # -0.031005859375 eV
+print(curved.images[2]["atoms"]["fx"])  # projected forces in eV/Å
+```
+
+The constructor copies the final and interior Frames. Each run starts
+from those coordinates and the supplied initial Frame. Use finite Cartesian
+positions in Å for `metal` units and a spring constant in eV/Å². Choose the
+periodic copies yourself and keep adjacent images distinct. Match tags,
+types, species, bond topology, cell and units throughout. Atom rows can
+change order because the band follows tags.
 
 The endpoints stay fixed. Each image contains the physical energy and
 **projected** forces at the last evaluated positions. Inspect `converged`
@@ -668,8 +696,8 @@ can converge with the saddle between images, underestimating the barrier.
 ## Locking a substrate
 
 For a fixed-cell path on one rank, put an int32 `fixed` column on
-both endpoint atom blocks. Use 1 for an anchor and 0 for a mobile atom.
-Keep at least one mobile atom. Omit the column on both Frames to move
+both endpoints and every supplied interior image. Use 1 for an anchor and
+0 for a mobile atom. Keep at least one mobile atom. Omit the column everywhere to move
 all atoms. The mask locks all three coordinates together. Supply finite,
 bit-identical anchor positions, including the sign of zero. For a neighbor
 list, choose anchors that stay unchanged under periodic wrapping.

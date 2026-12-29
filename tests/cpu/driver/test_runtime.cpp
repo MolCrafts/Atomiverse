@@ -44,6 +44,9 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
+#if defined(ATV_HAS_MD) && defined(ATV_HAS_PATH)
+#include "atomiverse/cpu/bias/abf.h"
+#endif
 #ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cpu/potentials/dihedral_charmm.h"
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
@@ -607,6 +610,25 @@ TEST(Runtime, BuildPlanChecksWeightedEndpointOwnership)
     EXPECT_NO_THROW(check(half, lj));
     frame.add_bond(0, 2, 0);
     EXPECT_THROW(check(half, lj), std::invalid_argument);
+}
+#endif
+
+#if defined(ATV_HAS_MD) && defined(ATV_HAS_PATH)
+TEST(Runtime, BuildPlanRejectsABFInThePhysicalForceSlot)
+{
+    cpu::bias::ABF bias{cpu::bias::DistanceCV{1, 2}, 0, 5, 1, 1, 1};
+    PlanBuilder<cpu::Component> builder;
+    builder.add({slot_of(md::Phase::force), 0, &bias});
+    auto plan = builder.build(slot_of(md::Phase::COUNT));
+    plan.kind = PhaseKind::MD;
+    cpu::Frame frame(2);
+    frame.span(kAtom_tag)[0] = 1;
+    frame.span(kAtom_tag)[1] = 2;
+    cpu::Runtime runtime;
+    runtime.init();
+    runtime.load(plan);
+    runtime.set_frame(frame);
+    EXPECT_THROW(runtime.build_plan(plan), std::invalid_argument);
 }
 #endif
 

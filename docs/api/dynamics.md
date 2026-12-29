@@ -255,7 +255,15 @@ shows the fixed displacement per unit force in metal units.
 `ATV::cuda::minimizer::CG` takes the same arguments, defaults and
 `set_line_search(...)` policy as the CPU class.
 
-## Harmonic RMSD restraint
+## Adaptive biasing force
+
+Attach `atv.bias.ABF(cv, lower, upper, bins, temperature, full_samples)` once
+with `md.set_evaluator(bias)`. In C++ borrow it with
+`md.on(ATV::md::Phase::post_force).add_ref(bias, 50)` so it sees complete forces.
+See the [tagged pair example](../tutorial/sampling.md#estimate-the-radial-mean-force)
+for the sign convention, units and sampling window.
+
+## Aligned RMSD biases
 
 Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.
 The reference tags select the atoms to fit. Supply whole molecules in Cartesian
@@ -269,9 +277,18 @@ Each `atv.bias.HarmonicBias(cv, k, center)` owns its own copy of the CV. Attach
 the window with `driver.set_evaluator(window)`. On one rank, each selected
 tag must occur once in the current Frame. Extra atoms receive no bias force.
 
-In C++, both evaluators take ownership of a `std::unique_ptr<ATV::cpu::bias::RmsdCV>`.
+In C++, both harmonic evaluators take ownership of a `std::unique_ptr<ATV::cpu::bias::RmsdCV>`.
 Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 `last_bias_energy()` after `Evaluate::run` returns.
+
+For [RMSD metadynamics](../tutorial/sampling.md#deposit-hills-on-aligned-rmsd),
+register `atv.bias.Metadynamics1D(cv, height=0.1, sigma=0.25, temperature=300, bias_factor=10, pace=2)`
+once with `md.set_evaluator` on a top-level single-rank MD driver in metal units.
+Here the initial height is 0.1 eV and the width is 0.25 Å. The bias copies
+the CV. Use whole tagged coordinates in a physical run style with Å lengths.
+Read `n_hills()`, `last_cv()` and `last_bias_energy()` after `md.run`.
+With the same Frame, zero steps evaluate the current bias, forces and virial
+without depositing. A different Frame resets the history.
 
 ::: ATV::cpu::bias::RmsdCV
 
@@ -354,6 +371,26 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 ::: ATV::cpu::PairLJClass2CoulLong
 
+::: ATV::cpu::PairLJClass2Soft
+
+::: ATV::cpu::PairLJClass2Soft::epsilon
+
+::: ATV::cpu::PairLJClass2Soft::sigma
+
+::: ATV::cpu::PairLJClass2Soft::lambda
+
+::: ATV::cpu::PairLJClass2Soft::coeffs
+
+::: ATV::cpu::PairLJClass2Soft::default_cutoff
+
+::: ATV::cpu::PairLJClass2Soft::alpha
+
+::: ATV::cpu::PairLJClass2Soft::n
+
+::: ATV::cpu::PairLJClass2Soft::shift
+
+::: ATV::cpu::PairLJClass2Soft::special
+
 ::: ATV::cuda::BondClass2
 
 ::: ATV::cuda::AngleClass2
@@ -408,28 +445,39 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 ## Nudged elastic bands
 
-`atomiverse.path.NEB(final_frame, n_images, spring_k, climbing=True,
-climb_after=5, ftol=0.05, max_step=0.05, memory=8)` snapshots the final
-Frame. Call `set_evaluator` with one `BondHarmonic` or `BondClass2`, then
-`run(initial_frame, max_iter)`. Both Frames need the same declared units,
-box, unique atom tags, atom types and species where supplied, and matching
-bonds. Supply bond topology only. Interpolation follows Cartesian positions
-in initial tag order. Choose periodic images before calling the method.
+`atv.path.NEB(final_frame, n_images, spring_k, climbing=True,
+climb_after=5, ftol=0.05, max_step=0.05, memory=8)` interpolates a
+straight Cartesian band with at least three images including both endpoints.
+For a curved starting path, pass `interior_images` in place of `n_images`.
+This nonempty sequence of Frames runs from the first interior image to
+the last. The total count is `len(interior_images) + 2`. Construction
+snapshots the final Frame and any supplied interiors.
+
+Call `set_evaluator` with one `atv.potentials.bond.Harmonic` or
+`atv.potentials.bond.Class2`, then `run(initial_frame, max_iter)`.
+All Frames need the same nonempty set of unique atom tags, declared units
+(including any reduced reference), cell and periodicity. Atom types and
+species must agree by tag wherever supplied, including column presence.
+Supply only bonds, with the same tag pairs, types and multiplicities.
+Rows and bond orientations may differ. The initial Frame provides the
+common state and output tag order.
+
+Choose periodic images before calling the method. Supplied Cartesian
+coordinates are used as given, without wrapping or redistributing images.
+Coordinates must be finite. Coincident adjacent configurations raise
+`ValueError` with their zero-based image indices.
 At an energy extremum, the tangent uses the ratio of the two energy
 differences. Short image spacing alone does not invalidate the direction.
 An undefined tangent raises `ValueError`, for example when three consecutive
 images have equal energies or the weighted displacements cancel.
 
-To anchor a substrate, put the same scalar int32 `atoms.fixed` on both
+To anchor a substrate, put the same scalar int32 `atoms.fixed` on all
 Frames, matched by tag (0 mobile, 1 locked). Locked Cartesian positions
 must be finite and bit-identical. Use one rank, a fixed cell and at least
 one mobile atom. Per-axis locks are unsupported. Only mobile rows enter
 the tangent, spring distances, L-BFGS history and force criterion.
-The energies in `images` include every atom. The forces are projected,
-with zeros at both endpoints and on locked rows. Each snapshot corresponds
-to the evaluated positions before the last optimizer step.
+Energies include every atom. Locked rows have zero projected force.
 
-The image count includes both endpoints and must be at least three.
 The spring constant has units of energy per squared length. Band L-BFGS
 retains `memory` curvature pairs and limits each Cartesian displacement to
 `max_step` in length units. After `climb_after` ordinary iterations the
@@ -437,7 +485,11 @@ highest interior image climbs. Its zero-based `climbing_image` index is
 −1 while inactive. Convergence requires every interior atomic projected
 force norm below `ftol` (energy per length) and an active climber when
 requested. The return value is `iterations`. Read `converged` and `images`
-for the outcome. See the [quartic bond example](../user-guide/methods.md#finding-a-barrier-with-climbing-image-neb).
+for the outcome. The independent output Frames hold physical energies and
+projected forces at the last evaluated coordinates, before the optimizer
+move. The endpoints stay fixed and have zero projected forces. A new run
+restarts from the snapshots and leaves the caller's Frames unchanged.
+See the [quartic bond example](../user-guide/methods.md#finding-a-barrier-with-climbing-image-neb).
 
 ::: ATV::cpu::PathDriver
 

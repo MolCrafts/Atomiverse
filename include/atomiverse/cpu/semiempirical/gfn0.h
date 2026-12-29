@@ -36,13 +36,19 @@ namespace ATV::cpu::semiempirical
 class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator
 {
   public:
-    /// @brief GFN0-xTB.
+    /// @brief GFN0-xTB with restricted integer occupations at zero temperature.
     /// @param charge Net molecular charge [e].
-    explicit GFN0(int charge = 0) : charge_(charge) {}
+    /// @param multiplicity Spin multiplicity 2S+1 (dimensionless), at least one.
+    /// @throws std::invalid_argument if multiplicity is nonpositive.
+    explicit GFN0(int charge = 0, int multiplicity = 1);
 
     /// @brief Net molecular charge, the constraint of the charge equilibration.
     /// @return Charge [e].
     [[nodiscard]] int charge() const { return charge_; }
+
+    /// @brief Spin multiplicity.
+    /// @return One plus the number of singly occupied orbitals.
+    [[nodiscard]] int multiplicity() const { return multiplicity_; }
 
     [[nodiscard]] std::string name() const override { return "gfn0"; }
 
@@ -59,6 +65,7 @@ class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator
     std::vector<std::array<double, 3>> residual_derivative_;
     std::vector<double> extent_, gradient_, cn_gradient_, lambda_;
     int charge_;
+    int multiplicity_;
 };
 
 } // namespace ATV::cpu::semiempirical

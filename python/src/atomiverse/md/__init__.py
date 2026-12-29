@@ -347,6 +347,9 @@ class MD:
         set on one driver. A thermostat never
         joins ``NvtSllod`` or an NPT integrator, which already thermostat.
 
+        ``TempRescale`` corrects the whole system every N completed steps.
+        It uses no timestep and requires a local CPU run.
+
         On CPU and CUDA, ``NoseHoover``, ``Langevin`` and ``CSVR`` use the
         timestep published by the integrator. Langevin scales its random
         force with the full ``VelocityVerlet`` step or the outer rRESPA step.
@@ -366,8 +369,13 @@ class MD:
                 "set_barostat(BerendsenBarostat) for the split recipe, or "
                 "NoseHooverNH with tau_T = 0 for NPH)"
             )
-        if type(component) not in (_cpp.NoseHoover, _cpp.Langevin, _cpp.CSVR):
-            raise TypeError(f"set_thermostat expects NoseHoover, Langevin, or CSVR, got {type(component).__name__}")
+        if type(component) is _cpp.TempRescale:
+            if self.device != "cpu":
+                raise ValueError("TempRescale requires MD(device='cpu')")
+        elif type(component) not in (_cpp.NoseHoover, _cpp.Langevin, _cpp.CSVR):
+            raise TypeError(
+                f"set_thermostat expects TempRescale, NoseHoover, Langevin, or CSVR, got {type(component).__name__}"
+            )
         self._thermostatted = True
         self._cpp.set_thermostat(component)
         self._built = False
@@ -376,7 +384,7 @@ class MD:
     def set_run_span(self, nfirst: int, nlast: int) -> MD:
         """Fix the temperature ramp to ``[nfirst, nlast]`` before the first chunk.
 
-        Applies to the ``Langevin`` thermostat and the ``NoseHooverNH``
+        Applies to ``TempRescale``, ``Langevin`` and the ``NoseHooverNH``
         ``T_stop`` ramp. Continuation keeps the step counter (both
         devices), so one cool is many ``run(chunk)`` calls on one driver and
         the span is the whole cool. Without it the first ``run(n)`` sets
@@ -600,6 +608,10 @@ class MD:
         pair, bond and electrostatic forces. On CPU, an unsupported component
         raises ``TypeError`` listing the accepted types, including both LJ
         wall styles.
+
+        Register one ``atv.bias.ABF`` to estimate the radial mean force on an
+        unconstrained pair. It reads conservative forces after the force
+        phase and applies feedback before drives and Langevin noise.
 
         ``FixSetForce`` replaces selected axes before each Verlet kick. Use
         None to preserve a component and read original_force for the incoming sum.

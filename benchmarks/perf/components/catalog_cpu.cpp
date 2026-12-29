@@ -1,5 +1,8 @@
 /// @file benchmarks/perf/components/catalog_cpu.cpp
 /// @brief The component cases of the CPU.
+#ifdef ATV_HAS_PATH
+#include "atomiverse/cpu/bias/abf.h"
+#endif
 #include "atomiverse/cpu/dynamics/barostat.h"
 #include "atomiverse/cpu/dynamics/brownian.h"
 #include "atomiverse/cpu/dynamics/fix_aveforce.h"
@@ -31,6 +34,7 @@
 #include "atomiverse/cpu/potentials/bond_fene_expand.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_morse.h"
+#include "atomiverse/cpu/potentials/bond_squared_distance.h"
 #include "atomiverse/cpu/potentials/bond_table.h"
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
 #include "atomiverse/cpu/potentials/dihedral_table.h"
@@ -43,9 +47,13 @@
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"
 #include "atomiverse/cpu/potentials/pair_morse.h"
+#include "atomiverse/cpu/potentials/pair_sdk.h"
 #include "atomiverse/cpu/potentials/pair_table.h"
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
+#ifdef ATV_HAS_CLASS2
+#include "atomiverse/cpu/potentials/class2/pair_lj_class2_soft.h"
+#endif
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/longrange/pme.h"
@@ -74,6 +82,14 @@ constexpr Workload kChargedLiquid{[](int side) {
                                   },
                                   36, 100, 0.002};
 } // namespace
+constexpr Workload kSdkLiquid{[](int side) {
+                                  auto frame = liquid(side);
+                                  auto types = values(frame, kAtom_type);
+                                  for (int i = 0; i < frame.nlocal(); ++i)
+                                      types[i] = i % 3;
+                                  return frame;
+                              },
+                              36, 100, 0.002};
 } // namespace atv_perf::component
 
 // The rows below run on the CPU only. Move a row to catalog.h, and its header to
@@ -126,13 +142,25 @@ cpu::DihedralTable tabulated_dihedral()
 // Compare the pair timer with the Pair line of a one-thread NVE run (dt 0.002, skin 0.3).
 // Use the same thermal velocities, alternating charges and 36³ starting lattice at density 0.8.
 ATV_COMPONENT("pair.coul-slater-cut", kChargedLiquid, backend::PairCoulSlaterCut{0.8, 3});
+#ifdef ATV_HAS_CLASS2
+ATV_COMPONENT("pair.lj-class2-soft", kLiquid, backend::PairLJClass2Soft{1, 1, 3, 0.5, 2, 0.375});
+#endif
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
 ATV_COMPONENT("pair.mie-cut", kLattice, backend::PairMieCut{1, 1, 14, 7, 2.5});
+ATV_COMPONENT("pair.sdk", kSdkLiquid,
+              backend::PairSDK{{{{0, 0}, {"lj9_6", 0.85, 1.00}},
+                                {{0, 1}, {"lj12_4", 1.10, 0.97}},
+                                {{0, 2}, {"lj12_5", 0.93, 1.04}},
+                                {{1, 1}, {"lj12_6", 1.20, 1.01}},
+                                {{1, 2}, {"lj12_6", 0.78, 0.96}},
+                                {{2, 2}, {"lj12_4", 1.03, 0.99}}},
+                               2.5});
 ATV_COMPONENT("pair.table", kNoGradientLattice, tabulated_pair());
 
 // Bonded terms
 ATV_COMPONENT("bond.morse", kLattice, backend::BondMorse{{10.}, {2.}, {1.}});
 ATV_COMPONENT("bond.fene-expand", kLattice, backend::BondFeneExpand{{30.}, {1.5}, {1.}, {1.}, {0.1}});
+ATV_COMPONENT("bond.squared-distance", kLattice, backend::BondSquaredDistance{{2.0}, {1.0}});
 ATV_COMPONENT("bond.table", kNoGradientLattice, tabulated_bond());
 ATV_COMPONENT("angle.harmonic", kChains, backend::AngleHarmonic{{5.}, {1.8}});
 ATV_COMPONENT("angle.charmm", kChains, backend::AngleCharmm{{5.}, {1.8}, {2.}, {1.6}});
@@ -143,6 +171,13 @@ ATV_COMPONENT("dihedral.table", kNoGradientChains, tabulated_dihedral());
 
 // Barostats
 ATV_COMPONENT("barostat.berendsen", kLiquid, backend::md::Barostat{1.0, 1.0, 0.002});
+
+#ifdef ATV_HAS_PATH
+// atv_perf run --case component.bias.abf-cpu --size 36 --steps 100 --threads 1 --warmup 1 --repeats 5
+// 46,656 LJ atoms, density 0.8, cutoff 2.5, skin 0.3, dt 0.002. AMD EPYC 9655, best of five on one thread.
+// ABF took 0.340 ms per 100 steps and Python MD.run took 0.7295 s. The radial shell law has no timed executable.
+ATV_COMPONENT("bias.abf", kLiquid, backend::bias::ABF{backend::bias::DistanceCV{1, 2}, 0.5, 8.5, 80, 1, 10});
+#endif
 
 // Forces, fields and walls on top of a force field
 ATV_COMPONENT("fix.aveforce", kLiquid, backend::md::FixAveForce{std::nullopt, std::nullopt, 0.});

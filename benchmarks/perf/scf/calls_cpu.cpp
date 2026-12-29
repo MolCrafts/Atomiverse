@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/observe/esp_charges.h"
 #include "atomiverse/cpu/observe/lowdin.h"
 #include "atomiverse/cpu/scf/adc.h"
@@ -155,11 +156,62 @@ ATV_CALL("hf-damping", waters, 16, {
     hf.set_damping(0.2);
     return energy(std::move(hf), frame);
 });
-ATV_CALL("hf-diis", waters, 16, {
-    auto hf = rhf();
-    hf.set_diis(8, 1);
-    return energy(std::move(hf), frame);
-});
+
+ATV_PERF_CASE(s, {"scf.hf-diis-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "cold RHF/STO-3G water chain with eight CDIIS slots",
+                  {"default", "plus", "intact", "minus"},
+                  0.03,
+                  1e-4})
+{
+    if (s.variant() == "default")
+    {
+        measure(s, waters, 16, [](Frame& frame) {
+            auto hf = rhf();
+            hf.set_diis(8, 1);
+            return energy(std::move(hf), frame);
+        });
+        return;
+    }
+
+    const int count = s.size(12);
+    if (count < 2)
+        throw UsageError("--size must be at least 2 waters");
+    const double shift = s.variant() == "intact" ? 0.0 : (s.variant() == "plus" ? 1.e-4 : -1.e-4);
+    constexpr double residual = 1.e-8;
+    double energy = 0;
+    double error = 0;
+    int iterations = 0;
+    auto solve = [&] {
+        auto frame = water_chain::make(count);
+        frame.span(kAtom_z)[3] += shift * units::kBohrInAngstrom;
+        RHF method{BasisSet::STO3G, 0, 1.e-11, water_chain::kMaxIterations};
+        method.set_diis(8, 1);
+        method.set_convergence(method.tol(), residual);
+        if (s.threads() > 0)
+            method.set_threads(s.threads());
+        const auto result = method.calc_energy(frame);
+        if (!result.converged || !std::isfinite(result.energy_ha))
+            throw std::runtime_error("RHF water chain did not converge");
+        energy = result.energy_ha;
+        iterations = result.iterations;
+        error = method.diis_error();
+    };
+    s.warmup(solve);
+    s.measure(1, "call", solve);
+    s.metric("scf_iterations", iterations, "count");
+    s.metric("energy", energy, "Ha");
+    s.metric("diis_error", error, "Ha");
+    s.check_invariant("commutator", error, residual, "Ha", "RHF residual at the accepted iteration");
+    if (count == 88 && s.variant() == "plus")
+    {
+        s.check_oracle("energy", energy, -6596.62656420259, 1.e-8, 0, "Ha",
+                       "PySCF 2.15.1 RHF.kernel(), 88 waters, atom 3 z +1e-4 Bohr, Cartesian STO-3G, MINAO, "
+                       "CDIIS(8) from 1 with EVD, energy 1e-11, gradient 1e-8");
+    }
+}
+
 ATV_CALL("hf-level-shift", waters, 10, {
     auto hf = rhf(BasisSet::Def2SVP);
     hf.set_level_shift(0.3);

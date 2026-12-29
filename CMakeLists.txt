@@ -399,6 +399,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2_scc.cpp
         src/cpu/semiempirical/dftb2_scc_kmesh.cpp
         src/cpu/semiempirical/td_dftb2.cpp
+        src/cpu/semiempirical/td_dftb2_kmesh.cpp
         src/cpu/semiempirical/dftb0.cpp
         src/cpu/semiempirical/gfn0.cpp
         src/cpu/semiempirical/dftb_3ob_sk.cpp
@@ -484,6 +485,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_wall_morse.cpp
         src/cpu/dynamics/berendsen.cpp
         src/cpu/dynamics/fix_csvr.cpp
+        src/cpu/dynamics/temp_rescale.cpp
         src/cpu/dynamics/fix_rattle.cpp
         src/cpu/dynamics/fix_lincs.cpp
         src/cpu/dynamics/fix_setforce.cpp
@@ -539,6 +541,7 @@ if(ATV_BUILD_FEM)
     list(
         APPEND ATOMIVERSE_SRCS
         src/cpu/finite_element/element.cpp
+        src/cpu/finite_element/internal/enhanced_strain.cpp
         src/cpu/finite_element/weak_form.cpp
         src/cpu/finite_element/sparse_matrix.cpp
         src/cpu/finite_element/linear_solver.cpp
@@ -618,6 +621,7 @@ if(ATV_BUILD_PATH)
         src/cpu/path/eigenvector_following.cpp
         src/cpu/path/string_method.cpp
         src/cpu/path/irc.cpp
+        $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/bias/abf.cpp>
         src/cpu/bias/distance_cv.cpp
         src/cpu/bias/angle_cv.cpp
         src/cpu/bias/dihedral_cv.cpp
@@ -676,6 +680,7 @@ if(ATV_BUILD_POTENTIALS)
             src/cpu/potentials/class2/dihedral_class2.cpp
             src/cpu/potentials/class2/improper_class2.cpp
             src/cpu/potentials/class2/pair_lj_class2_coul_long.cpp
+            src/cpu/potentials/class2/pair_lj_class2_soft.cpp
             src/potentials/class2/lj_class2_table.cpp
         )
     endif()

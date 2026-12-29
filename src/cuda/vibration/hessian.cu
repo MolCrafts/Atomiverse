@@ -244,6 +244,7 @@ struct Workspace
             xyz[3 * i + 2] = frame.span(kAtom_z)[i];
         }
         cpu::vib::internal::RigidBasis rigid(mass, xyz);
+        output.temperature = t;
         thermal = profile != nullptr;
         if (thermal)
             model.prepare(rigid, *profile, t, p, spin, symmetry);

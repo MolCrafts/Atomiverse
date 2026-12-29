@@ -26,7 +26,7 @@ CPU-only, and `StaticProblem` is serial. Legend: [Roadmap index](index.md).
 | Quadratic hexahedron (20 nodes) | ✓ | ○ | 0.12 % from beam theory with ten elements [evidence](../../examples/python/cantilever.py) |
 | Linear tetrahedron (4 nodes) | ◐ | ○ | Exact for uniform strain; 18 % too stiff in the finest cantilever mesh |
 | Linear segment (2 nodes) | ✓ | ○ | With `AxialBar`; stretch only [evidence](../../examples/cpp/12_continuum_1d.cpp) |
-| Linear hexahedron (8 nodes) | ◐ | ○ | Exact for uniform strain; too stiff in bending, 3 % in the finest cantilever mesh |
+| Linear hexahedron (8 nodes) | ✓ | ○ | Exact for uniform strain; too stiff in bending, 3 % in the finest cantilever mesh with standard strain. Enhanced strain relieves shear locking in elastic bending. [evidence](../../python/tests/test_enhanced_hex8.py) |
 | Shells, beams | ○ | ○ | |
 
 ## 3. Linear solvers
