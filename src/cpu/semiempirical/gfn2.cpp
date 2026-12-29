@@ -1944,7 +1944,16 @@ std::array<double, 6> GFN2::calc_stress(Frame& frame)
         throw std::invalid_argument("GFN2 stress requires lattice boundary");
     evaluate_alone_(frame, false, true);
     auto tensor = frame.meta.get(kStress);
-    const double factor = internal::pressure_per_ev_a3(frame) / (frame.box.volume() * internal::energy_per_ev(frame));
+    double volume = frame.box.volume();
+    if (units::has_frame_units(frame))
+    {
+        const auto origin =
+            units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
+        const auto native = units::PhysicalUnits::from_style("electronic");
+        const double length = units::convert(1., origin.length(), native.length());
+        volume *= length * length * length;
+    }
+    const double factor = internal::pressure_per_ev_a3(frame) / (volume * internal::energy_per_ev(frame));
     for (auto& value : tensor)
         value *= factor;
     return tensor;
@@ -1958,7 +1967,7 @@ void GFN2::build(const BuildContext& ctx)
         if (!(box.volume() > 0) || !std::isfinite(box.volume()) ||
             box.periodic() != std::array<bool, 3>{true, true, true})
             throw std::invalid_argument("GFN2 lattice needs a finite three-dimensional periodic cell");
-        if (!ctx.runtime.md.full_pair_list)
+        if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
             throw std::invalid_argument("GFN2 lattice requires a full NeighborList");
     }
     const int n = ctx.frame.nlocal();
