@@ -170,13 +170,18 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri, int
 // pairs gives the transpose of the same operation on P^T. For skew P
 // the second pass therefore costs only a subtraction. SIMD regrouping
 // is covered by the literal exchange comparison at 2e-10 absolute.
-void oriented_exchange(int n, int rank, int ranks, std::span<const double> eri, const double* p, double* k)
+void oriented_exchange(int n, int rank, int ranks, std::span<const double> eri, std::span<const double> bounds,
+                       const double* p, double* k)
 {
     using V = xsimd::batch<double>;
     const auto np = static_cast<std::int64_t>(n) * (n + 1) / 2;
 #pragma omp for schedule(static, 4) nowait
     for (std::int64_t ab = rank; ab < np; ab += ranks)
     {
+        // An excluded bra pair leaves the whole packed row zero, for both
+        // orientations. Keep each surviving row contiguous for SIMD.
+        if (!bounds.empty() && bounds[ab] == 0.)
+            continue;
         const int a = static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);
         const int b = static_cast<int>(ab - static_cast<std::int64_t>(a) * (a + 1) / 2);
         const double* const row = eri.data() + ab * (ab + 1) / 2;
@@ -212,8 +217,8 @@ void oriented_exchange(int n, int rank, int ranks, std::span<const double> eri, 
     }
 }
 
-void exchange_only(int n, int rank, int ranks, std::span<const double> eri, int mk, const double* pk, const double* sk,
-                   std::vector<std::vector<double>>& ks)
+void exchange_only(int n, int rank, int ranks, std::span<const double> eri, std::span<const double> bounds, int mk,
+                   const double* pk, const double* sk, std::vector<std::vector<double>>& ks)
 {
     const auto nn = static_cast<std::size_t>(n) * n;
     for (auto& part : ks)
@@ -230,11 +235,11 @@ void exchange_only(int n, int rank, int ranks, std::span<const double> eri, int 
             auto& out = ks[omp_get_thread_num()];
             std::vector<double> k(nn);
             std::vector<double> kt;
-            oriented_exchange(n, rank, ranks, eri, p.data(), k.data());
+            oriented_exchange(n, rank, ranks, eri, bounds, p.data(), k.data());
             if (!skew)
             {
                 kt.resize(nn);
-                oriented_exchange(n, rank, ranks, eri, pt.data(), kt.data());
+                oriented_exchange(n, rank, ranks, eri, bounds, pt.data(), kt.data());
             }
             for (std::size_t i = 0; i < nn; ++i)
             {
@@ -255,13 +260,13 @@ void exchange_only(int n, int rank, int ranks, std::span<const double> eri, int 
 }
 } // namespace
 
-bool try_contract_dense_cache(int n, int rank, int ranks, std::span<const double> eri, int mj, int mk, const double* pj,
-                              const double* pk, const double* sk, std::vector<std::vector<double>>& js,
-                              std::vector<std::vector<double>>& ks)
+bool try_contract_dense_cache(int n, int rank, int ranks, std::span<const double> eri, std::span<const double> bounds,
+                              int mj, int mk, const double* pj, const double* pk, const double* sk,
+                              std::vector<std::vector<double>>& js, std::vector<std::vector<double>>& ks)
 {
     if (mj == 0 && mk > 0)
     {
-        exchange_only(n, rank, ranks, eri, mk, pk, sk, ks);
+        exchange_only(n, rank, ranks, eri, bounds, mk, pk, sk, ks);
         return true;
     }
     if (mj != 1 || mk == 0)
