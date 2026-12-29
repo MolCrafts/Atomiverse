@@ -96,33 +96,39 @@ struct PairLJPirani::Kernel
 
         for (int k = 0; k < count; k += lanes)
         {
-            // Inactive lanes have unit reduced distance and zero well depth.
-            alignas(B) double alpha[lanes]{};
-            alignas(B) double beta[lanes]{};
-            alignas(B) double gamma[lanes]{};
+            // Repeat the last pair for padding. Gather without branching on individual cutoffs.
+            alignas(B) double alpha[lanes];
+            alignas(B) double beta[lanes];
+            alignas(B) double gamma[lanes];
             alignas(B) double inv_rm2[lanes];
-            alignas(B) double epsilon[lanes]{};
-            alignas(B) double offset[lanes]{};
+            alignas(B) double epsilon[lanes];
+            alignas(B) double offset[lanes];
+            alignas(B) double rc2[lanes];
             alignas(B) double s[lanes];
             for (int lane = 0; lane < lanes; ++lane)
             {
-                inv_rm2[lane] = s[lane] = 1.;
-                if (k + lane >= count)
-                    continue;
-                const auto& e = ri[type[js[k + lane]]];
-                if (r2[k + lane] >= e.rc2 || e.epsilon == 0)
-                    continue;
+                const int p = std::min(k + lane, count - 1);
+                const auto& e = ri[type[js[p]]];
                 alpha[lane] = e.alpha;
                 beta[lane] = e.beta;
                 gamma[lane] = e.gamma;
                 inv_rm2[lane] = e.inv_rm2;
                 epsilon[lane] = e.epsilon;
                 offset[lane] = e.offset;
-                s[lane] = r2[k + lane];
+                rc2[lane] = e.rc2;
+                s[lane] = r2[p];
             }
+            const B distance_sq = B::load_aligned(s);
+            const B depth = B::load_aligned(epsilon);
+            const auto active = (!(distance_sq >= B::load_aligned(rc2))) & (depth != B(0.));
+            // An inactive lane has zero depth and shift. Choose q = 2, n = 1, g = 0
+            // so it cannot trigger the near-equality series for the whole batch.
             const auto [f, u] =
-                radial(B::load_aligned(s), B::load_aligned(alpha), B::load_aligned(beta), B::load_aligned(gamma),
-                       B::load_aligned(inv_rm2), B::load_aligned(epsilon), B::load_aligned(offset));
+                radial(xsimd::select(active, distance_sq, B(2.)), xsimd::select(active, B::load_aligned(alpha), B(0.)),
+                       xsimd::select(active, B::load_aligned(beta), B(1.)),
+                       xsimd::select(active, B::load_aligned(gamma), B(0.)),
+                       xsimd::select(active, B::load_aligned(inv_rm2), B(1.)), xsimd::select(active, depth, B(0.)),
+                       xsimd::select(active, B::load_aligned(offset), B(0.)));
             f.store_aligned(chunk.a + k);
             u.store_aligned(chunk.b + k);
         }
