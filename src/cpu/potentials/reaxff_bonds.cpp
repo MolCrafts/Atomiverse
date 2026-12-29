@@ -108,7 +108,7 @@ ReaxFFBonds::ReaxFFBonds(const std::string& text, const std::map<int, std::strin
         if (elements_[id].mass != 0 || a[0] <= 0 || a[1] <= 0 || a[2] <= 0)
             throw std::invalid_argument("ReaxFFBonds: duplicate or invalid selected atom");
         selected.push_back(id);
-        elements_[id] = {a[1], a[2] < 21 ? a[27] : a[10], a[2], a[20], a[19], a[21], {a[0], a[6], a[16]}};
+        elements_[id] = {a[1], a[2] < 21 ? a[10] : a[27], a[2], a[20], a[19], a[21], {a[0], a[6], a[16]}};
     }
     for (const auto& e : elements_)
         if (e.mass == 0)
@@ -226,20 +226,35 @@ void ReaxFFBonds::correct(Edge& e)
         const double u = a.val + f2, v = b.val + f2;
         const double x = 1 / (u + f3), y = 1 / (v + f3);
         f = .5 * (u * x + v * y);
-        const double df2 = -.5 * global_[0] * f3 * (x * x + y * y) / f;
-        const double df3 = -.5 * (u * x * x + v * y * y) / (sum * f);
-        e.df_i = df2 * i.exp1 + df3 * i.exp2;
-        e.df_j = df2 * j.exp1 + df3 * j.exp2;
+        // Differentiate the two valence quotients separately. The order
+        // of operations is observable in isolated pi-channel forces.
+        auto response = [&](const Site& site) {
+            const double numerator = -global_[0] * site.exp1;
+            const double denominator = numerator + site.exp2 / sum;
+            const double left = a.val + (f2 + f3);
+            const double right = b.val + (f2 + f3);
+            return .5 *
+                   (numerator / left - u / (left * left) * denominator + numerator / right -
+                    v / (right * right) * denominator) /
+                   f;
+        };
+        e.df_i = response(i);
+        e.df_j = response(j);
     }
     e.scale = f;
     if (pair.correction13)
     {
         const double shift = pair.boc4 * e.b * e.b;
-        const double gi = 1 / (1 + std::exp(pair.boc3 * (i.raw - a.val_angle - shift) + pair.boc5));
-        const double gj = 1 / (1 + std::exp(pair.boc3 * (j.raw - b.val_angle - shift) + pair.boc5));
-        e.scale *= gi * gj;
-        e.dg_i = pair.boc3 * (gi - 1);
-        e.dg_j = pair.boc3 * (gj - 1);
+        // Compute the logistic complement directly. Subtracting a
+        // rounded order factor from one loses small coordination forces.
+        auto logistic = [&](double h, double& derivative) {
+            const double q = pair.boc3 * (h - shift) + pair.boc5;
+            const double t = std::exp(-std::abs(q));
+            const double inv = 1 / (1 + t);
+            derivative = -pair.boc3 * (q > 0 ? inv : t * inv);
+            return q > 0 ? t * inv : inv;
+        };
+        e.scale *= logistic(i.raw - a.val_angle, e.dg_i) * logistic(j.raw - b.val_angle, e.dg_j);
         e.dg_b = -2 * pair.boc4 * e.b * (e.dg_i + e.dg_j);
     }
     e.corrected = e.b * e.scale;

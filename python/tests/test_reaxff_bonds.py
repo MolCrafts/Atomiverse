@@ -36,7 +36,7 @@ def _frame(points):
     frame.box = molpy.Box.cube(28)
     frame.meta["units_style"] = "real"
     atoms = molpy.Block()
-    for key, col in zip("xyz", np.array(points)[:, 1:].T, strict=True):
+    for key, col in zip("xyz", np.array(points, dtype=float)[:, 1:].T, strict=True):
         atoms.insert(key, col.copy())
     atoms.insert("tag", np.arange(1, len(points) + 1, dtype=np.int32))
     atoms.insert("type_id", np.zeros(len(points), dtype=np.uint64))
