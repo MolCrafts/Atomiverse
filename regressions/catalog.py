@@ -1219,6 +1219,30 @@ def fixed_band(method):
     return solve
 
 
+def _fix_move(frame, _want):
+    """Driving supplies external work. Only the separated-copy identity applies."""
+    velocity = np.array([0.4, -0.2, 0.1])
+    dt = 0.005
+    atoms = frame["atoms"]
+    driven = np.asarray(atoms["type_id"]) == 1
+    origin = np.column_stack([atoms[k] for k in "xyz"])[driven]
+    cell = np.asarray(frame.box.matrix)
+    sim = atv.md.MD(units="lj")
+    sim.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+    sim.set_neighbor(atv.neighbor.NeighborList(3, 0.001))
+    sim.set_evaluator(atv.potentials.pair.LJCut(0.8, 1, 3, energy_shift=True))
+    sim.set_observer(atv.md.FixMove(*velocity, type_id=1))
+    elapsed = 0
+    for count in (1, 3):
+        sim.run(frame, count)
+        elapsed += count
+        atoms = frame["atoms"]
+        x, image, v, f = [np.column_stack([atoms[p + k] for k in "xyz"])[driven] for p in ("", "i", "v", "f")]
+        np.testing.assert_allclose(x + image @ cell.T, origin + velocity * (elapsed * dt), rtol=0, atol=1e-12)
+        np.testing.assert_array_equal(v, np.broadcast_to(velocity, v.shape))
+        np.testing.assert_array_equal(f, 0)
+
+
 def _hremd_system():
     return System(
         np.full(2, 18),
@@ -1546,6 +1570,7 @@ METHODS = [
     Method("electrode-thomas-fermi", three_atoms, lambda frame, want: _electrode_finite_field(frame, want, screening=True), frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("electrode-slab-hardness", polar_water, _electrode_slab_hardness, frozenset({FORCE}), (_FF, "ATV_BUILD_MD")),
     Method("spring-tether", salt, _spring_tether, frozenset({FORCE}), ("ATV_BUILD_MD", _FF)),
+    Method("fix-move", lambda: replace(three_atoms(), types=np.array([1, 2, 2])), _fix_move, frozenset({SIZE}), ("ATV_BUILD_MD", *_PAIRS)),
     Method("wall-region", three_atoms, lambda frame, want: _start(
         frame, atv.md.FixWallRegion((6, 5, 5), 2.5, "in", 1, 1.5),
         atv.md.FixWallRegion((6, 3, 5), 1, "out", 1, 1.5, axis=2), units="lj",
