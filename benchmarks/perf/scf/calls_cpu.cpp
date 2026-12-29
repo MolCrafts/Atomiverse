@@ -101,6 +101,28 @@ Frame diatomic(int number, double bond, int count)
     return frame;
 }
 
+/// Cl at the origin and count HCl molecules staggered along z at 4 Å intervals.
+Frame chlorine_cluster(int count)
+{
+    Frame frame(2 * count + 1);
+    frame.box = cpu::Box::cubic(20.0 + 4.0 * count);
+    const auto atom = [&](int i, int number, double x, double y, double z) {
+        frame.span(kAtom_atomic_number)[i] = number;
+        frame.span(kAtom_mass)[i] = number == 17 ? 35.45 : 1.008;
+        frame.span(kAtom_x)[i] = x;
+        frame.span(kAtom_y)[i] = y;
+        frame.span(kAtom_z)[i] = z;
+    };
+    atom(0, 17, 0, 0, 0);
+    for (int j = 0; j < count; ++j)
+    {
+        const double dy = 0.8 * (j % 2);
+        atom(2 * j + 1, 1, 2.27, 0.41 + dy, -0.19 + 4.0 * j);
+        atom(2 * j + 2, 17, 3.42, 0.91 + dy, 0.16 + 4.0 * j);
+    }
+    return frame;
+}
+
 /// OH radical hydrogen bonded to a water, followed by waters 3.7 Å apart.
 Frame hydrated_oh(int count)
 {
@@ -328,6 +350,19 @@ ATV_CALL("hf-x2c", waters, 16, {
     auto hf = rhf();
     hf.set_x2c(true);
     return energy(std::move(hf), frame);
+});
+ATV_CALL("uhf-x2c", chlorine_cluster, 5, {
+    const int up = 9 * (1 + frame.nlocal() / 2);
+    UHF method{BasisSet::Pople631Gs, up, up - 1, 0, 1e-11, 200};
+    method.set_x2c(true);
+    method.set_init_guess(InitGuess::MINAO);
+    method.set_damping(0.0);
+    method.set_diis(8, 1);
+    method.set_convergence(1e-11, 1e-8);
+    const double norm = magnitude(method.calc_forces(frame).forces);
+    if (!method.converged() || !std::isfinite(method.energy()) || !std::isfinite(norm) || norm == 0.0)
+        throw std::runtime_error("Invalid UHF X2C force calculation");
+    return norm;
 });
 ATV_CALL("hf-stability", waters, 8, {
     const auto hf = solved(rhf(), frame);

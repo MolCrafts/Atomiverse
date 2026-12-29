@@ -1781,18 +1781,24 @@ void bind_scf(nb::module_& m)
     uhf.def(
            "__init__",
            [](MethodHandle<UHF>* self, const std::string& basis, int n_alpha, int n_beta, int charge, double tol,
-              int max_iter) {
+              int max_iter, bool x2c) {
                new (self) MethodHandle<UHF>(basis_from_name(basis), n_alpha, n_beta, charge, tol, max_iter);
+               self->method.set_x2c(x2c);
            },
            nb::arg("basis"), nb::arg("n_alpha"), nb::arg("n_beta"), nb::arg("charge") = 0, nb::arg("tol") = 1.0e-8,
-           nb::arg("max_iter") = 100,
+           nb::arg("max_iter") = 100, nb::arg("x2c") = false,
            "Construct with basis-set name, the spin-up (alpha) and spin-down "
            "(beta) electron counts, molecular charge [e], SCF tolerance on "
            "the energy change per iteration [Hartree] and the iteration cap. "
+           "Set x2c=True for contracted spin-free X2C-1e energies and analytic "
+           "forces on all-electron systems. "
            "n_alpha - n_beta = 2 M_s, with either sign allowed. "
            "n_alpha + n_beta must equal N_e = sum(Z - N_core) - charge. "
            "An occupation mismatch raises ValueError at calc_energy(frame) "
            "or calc_forces(frame). An unknown basis name raises ValueError here.")
+        .def_prop_ro(
+            "x2c", [](const MethodHandle<UHF>& self) { return self.method.x2c(); },
+            "Whether both spin channels use the spin-free X2C-1e core Hamiltonian.")
         .def_prop_ro(
             "n_alpha", [](const MethodHandle<UHF>& self) { return self.method.n_alpha(); },
             "Spin-up electron count fixed at construction (read-only).")
