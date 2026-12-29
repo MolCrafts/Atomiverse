@@ -2,7 +2,7 @@
 /// @brief cpu::vib::NormalModeWriter — per-mode XYZ-animation writer.
 ///
 /// Bound at `vib::Phase::end_of_step`, this Recorder fires once on the
-/// finalize pass (`ctx.step == 6N`), after `HessianDiagonalizer` has produced
+/// finalize pass (`ctx.step == 2D` for D mobile coordinates), after `HessianDiagonalizer` has produced
 /// the normal modes. For each real vibrational mode it writes a
 /// multi-frame XYZ file animating the equilibrium geometry displaced
 /// along that normal-mode eigenvector through a sinusoidal sweep —
@@ -20,6 +20,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "atomiverse/core/role.h"
@@ -80,9 +81,13 @@ class NormalModeWriter : public cpu::Recorder
     /// @return `"<prefix>_mode<mode>.xyz"`.
     [[nodiscard]] std::string mode_path(int mode) const { return prefix_ + "_mode" + std::to_string(mode) + ".xyz"; }
 
+    /// @brief Prepare the XYZ output buffers when a prefix is set.
+    /// @param ctx Setup context with this run's atomic numbers.
+    void build(const cpu::BuildContext& ctx) override;
+
     /// @brief Write the per-mode XYZ animations on the finalize pass.
     ///
-    /// Gates on `ctx.step == 6N` so it fires exactly once, after
+    /// Gates on `ctx.step == 2D` so it fires exactly once, after
     /// `HessianDiagonalizer` has run. One XYZ file per real mode; imaginary
     /// modes are skipped, and an empty prefix writes nothing at all.
     ///
@@ -94,6 +99,10 @@ class NormalModeWriter : public cpu::Recorder
     std::string prefix_;   ///< Output file-name prefix.
     double amplitude_;     ///< Sweep peak amplitude [Angstrom].
     int n_frames_;         ///< Frames per animation period.
+    std::vector<std::string_view> symbols_;
+    std::vector<double> displacement_;
+    std::vector<std::string> paths_;
+    std::vector<char> file_buffer_;
 };
 
 } // namespace ATV::cpu::vib

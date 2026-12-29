@@ -25,11 +25,17 @@ expensive by construction.
 
 =========================================  ==============================
 ``Hessian(...)``                           the molecular vibration driver
-``HessianResult``                          the result of either path
+``HessianResult``                          molecular modes
+``PartialHessianResult``                   anchored modes
 =========================================  ==============================
 
-The mode count is the PROJECTED one
------------------------------------
+Mobile and molecular modes
+--------------------------
+``run_partial(frame)`` retains every coordinate left mobile by ``atoms.fixed``
+and ``fixed_axes``. The anchors can resist rigid motion, so this calculation
+keeps all D modes and omits gas-phase thermochemistry.
+
+For a free molecule, ``run()`` and ``run_from_cartesian()`` project out rigid motion.
 Six of the ``3N`` Cartesian directions (five if the molecule is linear) are
 not vibrations at all: they are rigid translations and rotations of the
 whole molecule, which cost no energy and so carry no restoring force. They
@@ -75,9 +81,11 @@ potential is not a physical zero. A pair style additionally needs a
     print(result.frequencies)          # [cm^-1]
     print(result.zpe, result.g_thermal)  # [Hartree]
 
-Configure the driver fully before the first ``run()``: the execution plan is
-compiled exactly once, so every setter raises ``RuntimeError`` afterwards,
-and a different configuration means a new ``Hessian`` object.
+Finish configuring the driver before calling ``run()`` or ``run_partial()``.
+The first call that builds the force plan locks all setters, even if a
+later mask check fails. Setters then raise ``RuntimeError``. Use a new
+``Hessian`` to change the configuration. Calling ``run_from_cartesian()``
+alone leaves the driver configurable.
 
 The harmonic approximation only means anything at a stationary point, so
 MINIMIZE FIRST (:mod:`atomiverse.minimizer`). Running on a non-stationary
@@ -210,6 +218,9 @@ def Hessian(
     Use run_partial(frame) with atoms.fixed or tagged fixed_axes to hold the
     environment fixed. PartialHessianResult retains every mobile mode and
     leaves last_result() unchanged. No gas thermochemistry applies.
+    The first run() or run_partial() that builds the force plan locks the
+    setters even if mask validation later fails. run_from_cartesian() alone
+    leaves them available.
     Both molecular paths provide result.cv_tot and result.cp_tot in Hartree/K per molecule at the
     configured positive temperature. Use result.heat_capacities(temperature) to vary it.
     """

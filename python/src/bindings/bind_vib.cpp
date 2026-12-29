@@ -380,11 +380,11 @@ void bind_vib(nb::module_& m)
                                   "`mass` cannot move a frequency. The table covers Z = 1..18 (H..Ar) "
                                   "and has no fallback; anything else raises ValueError naming the "
                                   "atomic number.\n\n"
-                                  "Configure the driver fully before the first run(): the execution "
-                                  "plan is compiled exactly once, so every setter raises RuntimeError "
-                                  "afterwards. A different configuration means a new Hessian object.\n\n"
-                                  "This is molecular vibrational analysis — free-molecule translations "
-                                  "and rotations are projected out. Use Phonon for "
+                                  "The first run() or run_partial() that builds the force plan locks "
+                                  "all setters, even if mask validation later fails. Calling "
+                                  "run_from_cartesian() alone leaves the driver configurable.\n\n"
+                                  "run_partial(frame) keeps every mobile mode of an anchored system. "
+                                  "Use Phonon for "
                                   "periodic crystals.");
     python::bind_cartesian_modes(hessian);
     hessian.def("set_units", [](VibHandle& self, const std::string& style) {
@@ -474,33 +474,29 @@ void bind_vib(nb::module_& m)
 #endif
 
     hessian
-        .def(
-            "run_partial", [](VibHandle& self, const nb::object& frame) { return self.run_partial(frame); },
-            nb::arg("frame"),
-            "Displace the D coordinates left free by atoms.fixed and fixed_axes on a private Frame. "
-            "Requires 0 < D < 3N. Return PartialHessianResult without projecting rigid motion, "
-            "computing thermochemistry or replacing last_result().")
-        .def(
-            "run", [](VibHandle& self, const nb::object& frame) { return self.run(frame); }, nb::arg("frame"),
-            "Assemble the Hessian at the frame's current geometry and return "
-            "a HessianResult. GIL released during the 6N force loop.\n\n"
-            "Displacements and force evaluations use a private copy. "
-            "Minimize first for physically meaningful harmonic modes. "
-            "Running on a non-stationary geometry does not fail; it silently "
-            "returns the curvature of a slope, usually with spurious "
-            "imaginary modes.\n\n"
-            "The execution plan is compiled on this first call, which is why "
-            "every setter raises RuntimeError from here on. Running again is "
-            "still allowed and repeats the analysis.\n\n"
-            "Raises RuntimeError when no force source was registered, and "
-            "ValueError naming the atomic number when an atom's Z is outside "
-            "the mass table's 1..18 range.")
-        .def(
-            "last_result", [](const VibHandle& self) { return self.last_result(); },
-            "The HessianResult of the most recent run or run_from_cartesian — the same values, "
-            "returned as an independent copy. Raises RuntimeError before the "
-            "first successful analysis: there is no zero-filled placeholder "
-            "result.");
+        .def("run_partial", &VibHandle::run_partial, nb::arg("frame"),
+             "Displace the D coordinates left free by atoms.fixed and fixed_axes on a private Frame. "
+             "Requires 0 < D < 3N. Return PartialHessianResult without projecting rigid motion, "
+             "computing thermochemistry or replacing last_result(). Building the force plan locks "
+             "all setters, even if the mobile coordinate check then fails.")
+        .def("run", &VibHandle::run, nb::arg("frame"),
+             "Assemble the Hessian at the frame's current geometry and return "
+             "a HessianResult. GIL released during the 6N force loop.\n\n"
+             "Displacements and force evaluations use a private copy. "
+             "Minimize first for physically meaningful harmonic modes. "
+             "Running on a non-stationary geometry does not fail; it silently "
+             "returns the curvature of a slope, usually with spurious "
+             "imaginary modes.\n\n"
+             "Once run() or run_partial() builds the force plan, setters raise "
+             "RuntimeError. You can repeat the analysis on another frame.\n\n"
+             "Raises RuntimeError when no force source was registered, and "
+             "ValueError naming the atomic number when an atom's Z is outside "
+             "the mass table's 1..18 range.")
+        .def("last_result", &VibHandle::last_result,
+             "The HessianResult of the most recent run or run_from_cartesian — the same values, "
+             "returned as an independent copy. Raises RuntimeError before the "
+             "first successful analysis: there is no zero-filled placeholder "
+             "result.");
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP) && defined(ATV_HAS_POTENTIALS)
     bind_cuda_vib(m);
 #endif

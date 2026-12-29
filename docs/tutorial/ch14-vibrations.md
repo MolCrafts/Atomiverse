@@ -221,6 +221,12 @@ rigid translation or rotation. Gas-phase thermochemistry does not apply.
 Only the unanchored molecular calls `run` and `run_from_cartesian`
 update `last_result()`.
 
+In Python, configure the driver before calling `run()` or `run_partial()`.
+The first call that builds the force plan locks the setters, even if a
+later mask check fails. You can correct the mask and retry on the same
+driver. To change the evaluator or neighbor list, create a new `Hessian`.
+Calling `run_from_cartesian()` alone leaves the setters available.
+
 ## Using a supplied Cartesian Hessian
 
 Consider a spring with stiffness 4 eV/Å² joining H and O at equilibrium

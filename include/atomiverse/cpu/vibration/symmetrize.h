@@ -58,7 +58,7 @@ class Symmetrize : public cpu::Component
     void launch(const cpu::LaunchContext& ctx) override
     {
         const int dim = ws_->dimension();
-        if (ctx.step < BigInt{2} * dim)
+        if (ctx.step < ws_->final_step())
             return; // not the finalize pass yet.
         for (int i = 0; i < dim; ++i)
         {

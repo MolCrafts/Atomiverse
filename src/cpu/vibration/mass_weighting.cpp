@@ -18,7 +18,7 @@ void MassWeighting::launch(const cpu::LaunchContext& ctx)
 {
     const int n = ws_->n_atoms;
     const int dim = ws_->dimension();
-    if (ctx.step < BigInt{2} * dim)
+    if (ctx.step < ws_->final_step())
         return; // not the finalize pass yet.
 
     const auto& source = ctx.runtime.units.physical();

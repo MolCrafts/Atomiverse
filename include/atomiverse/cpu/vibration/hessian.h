@@ -48,10 +48,9 @@ namespace ATV::cpu::vib
 
 /// @brief Finite-difference numerical-Hessian preset.
 ///
-/// Termination is a **fixed `6N`-displacement budget** followed by one finalize pass —
-/// every displacement must complete for the Hessian to be defined, so there is no
-/// convergence path and no early stop. `6N` is derived from the frame inside `run()`,
-/// never passed in. The budget is the loop bound; no criterion is attached.
+/// Each of D mobile coordinates requires two displacements followed by a
+/// single finalize pass for the whole Hessian. `run()` uses all 3N coordinates
+/// and `run_partial()` derives D from the Frame masks. No criterion is attached.
 ///
 /// Inheritance: Hessian → Driver<vib::Phase> → Driver<vib::Phase, cpu::device_tag>.
 class Hessian : public Driver<ATV::vib::Phase>

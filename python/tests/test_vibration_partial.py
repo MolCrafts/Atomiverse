@@ -10,6 +10,7 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_VIB", "ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
+from atomiverse._binding import _cpp
 
 
 def chain(n, *, order=None, transverse=False, fixed=None, numbers=None, axis_tags=None):
@@ -130,7 +131,15 @@ def test_run_partial_refreshes_mask_and_preserves_molecular_cache(tmp_path):
         h.set_evaluator(atv.potentials.bond.Harmonic([1.0], [0.0]))
     full = h.run(chain(1, fixed=[]))
     assert full.is_linear and full.frequencies.size == 4
-    assert h.run_partial(chain(1, transverse=True)).hessian.shape == (1, 1)
+    assert h.run_partial(chain(1, transverse=True, numbers=[1, 6, 8])).hessian.shape == (1, 1)
+    lines = (tmp_path / "partial_mode0.xyz").read_text().splitlines()
+    # The quarter-period frame moves only the central carbon along x.
+    start = lines[2:5]
+    peak = lines[27:30]
+    assert [row.split()[0] for row in start] == ["H", "C", "O"]
+    assert peak[0] == start[0] and peak[2] == start[2]
+    assert peak[1].split()[2:] == start[1].split()[2:]
+    assert abs(float(peak[1].split()[1]) - float(start[1].split()[1])) == pytest.approx(0.5)
     np.testing.assert_array_equal(h.last_result().frequencies, full.frequencies)
     assert first.hessian.shape == (3, 3)
     np.testing.assert_array_equal(f["atoms"]["x"], [1, 2, 3])
@@ -152,6 +161,18 @@ def test_run_partial_requires_known_unique_axis_tags(tags):
         driver().run_partial(chain(1, transverse=True, axis_tags=tags))
 
 
+def test_run_partial_locks_configuration_before_mobile_count_check():
+    h = atv.vibration.Hessian(device="cpu")
+    h.run_from_cartesian(chain(1, fixed=[]), np.eye(9))
+    bond = atv.potentials.bond.Harmonic([2.0], [0.0])
+    h.set_evaluator(bond)
+    with pytest.raises(ValueError, match="fixed"):
+        h.run_partial(chain(1, fixed=np.zeros(3, dtype=np.int32)))
+    with pytest.raises(RuntimeError, match="already run"):
+        h.set_evaluator(bond)
+
+
+@pytest.mark.skipif(not hasattr(_cpp.Hessian, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 def test_run_partial_rejects_wrapping_a_fixed_atom():
     h = driver()
     h.set_neighbor(atv.neighbor.NeighborList(2.0, 0.2))

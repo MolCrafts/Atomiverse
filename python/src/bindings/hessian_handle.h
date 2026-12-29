@@ -105,22 +105,15 @@ struct HessianHandle
         return driver_.last_result();
     }
 
-    /// @brief Refuse a configuration change once the analysis has run.
-    ///
-    /// `Driver::build()` consumes its pending list, so the plan is compiled
-    /// exactly once (on the first `run()`); a setter called afterwards could
-    /// not reach it. Failing loud beats silently doing nothing.
-    ///
+    /// @brief Lock setters when a finite-difference call builds the force plan.
     /// @param setter Name of the setter being refused, for the message.
-    /// @throws std::runtime_error once `run()` has completed.
+    /// @throws std::runtime_error after plan construction, even if later validation failed.
     void require_configurable_(const char* setter) const
     {
         if (built_)
         {
-            throw std::runtime_error(std::string(setter) + ": this Hessian has already run and the execution plan is "
-                                                           "compiled once, so the change would silently do nothing. "
-                                                           "Configure the driver fully before the first run(); a "
-                                                           "different configuration means a new Hessian object.");
+            throw std::runtime_error(std::string(setter) + ": force plan setup has already run. "
+                                                           "Use a new Hessian to change the configuration.");
         }
     }
 
@@ -129,7 +122,7 @@ struct HessianHandle
     bool requires_charge_ = false;
     bool built_ = false; ///< Has the execution plan been compiled?
 
-    bool ran_ = false; ///< Has either analysis completed successfully?
+    bool ran_ = false; ///< Has a molecular analysis populated last_result()?
 };
 
 template <class Handle>
