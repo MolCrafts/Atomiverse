@@ -117,7 +117,8 @@ void PairSolvationWindows::compute(const LaunchContext& ctx)
         const StorageReal* charge;
         double factor;
         double* scratch;
-        [[nodiscard]] double cutoff_sq() const { return pair.pair_cutoff() * pair.pair_cutoff(); }
+        potentials::LJKernel hard_lj;
+        [[nodiscard]] double cutoff_sq() const { return hard_lj.cutoff(); }
         [[nodiscard]] int row(int i) const { return i; }
         [[nodiscard]] bool singular_at_zero(int i, int j) const
         {
@@ -132,13 +133,11 @@ void PairSolvationWindows::compute(const LaunchContext& ctx)
             const double qq = factor * charge[i] * charge[p.j];
             if (mask[i] == mask[p.j])
             {
-                const double inv2 = 1 / p.r2;
-                // Divide once by r^6 so the rounded reciprocal is not cubed.
-                const double t = lj.sigma6 / (p.r2 * p.r2 * p.r2);
-                const double g = qq * std::sqrt(inv2);
-                const double energy = g - qq * pair.coul_.inv_rc + lj.eps4 * t * (t - 1) - lj.shift;
+                const auto hard = hard_lj.raw(p.r2, 0., 0.);
+                const double g = qq / std::sqrt(p.r2);
+                const double energy = hard.energy + g - qq * pair.coul_.inv_rc;
                 sums[mask[i] - 1] += energy;
-                return {inv2 * (g + 6 * lj.eps4 * t * (2 * t - 1)), energy};
+                return {hard.fpair + g / p.r2, energy};
             }
             // Each leg holds one coupling fixed. Reuse its value AND partial,
             // including the nonzero slope of the zero-amplitude term.
@@ -162,7 +161,8 @@ void PairSolvationWindows::compute(const LaunchContext& ctx)
         }
     };
     std::ranges::fill(scratch_, 0.);
-    const Kernel kernel{*this, mask, charge, ctx.runtime.units.coulomb_constant(), scratch_.data()};
+    const potentials::LJKernel hard_lj{epsilon(), std::cbrt(lj_.sigma6), pair_cutoff() * pair_cutoff(), lj_.shift};
+    const Kernel kernel{*this, mask, charge, ctx.runtime.units.coulomb_constant(), scratch_.data(), hard_lj};
     loop_.run(ctx, kernel, "solvation").flush_to(ctx);
     for (std::size_t k = 0; k < results_.size(); ++k)
     {
