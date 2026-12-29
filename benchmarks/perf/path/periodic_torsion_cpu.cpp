@@ -55,8 +55,9 @@ void measure(Session& s, Params... params)
     if constexpr (std::is_same_v<Bias, Metadynamics1D>)
     {
         s.metric("hills", bias.n_hills(), "count");
-        s.check_invariant("hill_count_error", static_cast<double>(bias.n_hills()) - static_cast<double>(1 + steps / 10),
-                          0., "count", "one initial hill and one per ten production steps");
+        const BigInt expected = 1 + steps / 10;
+        s.check_invariant("hill_count_error", static_cast<double>(bias.n_hills()) - static_cast<double>(expected), 0.,
+                          "count", "one initial hill and one per ten production steps");
     }
 }
 
