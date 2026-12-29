@@ -84,8 +84,20 @@ that runs on one backend only has its row in the file of that backend.
 
 ### md
 
+`atv_perf run --case md.rmsd-metadynamics-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5 --json -`
+took 0.466973 s at best on one AMD EPYC 9655 thread for 50,653 atoms (6,859 fitted, 49 hills).
+
+For a warm history in Python, use the same 37³ liquid and bias parameters with
+240 K velocities from NumPy `default_rng(20261029).normal(size=(50653, 3))` and remove the mean.
+Fit the 2,000 tags nearest the box center, breaking ties by lattice index in C order.
+Run `md.run(frame, 1001)` untimed to deposit 500 hills, then time `md.run(frame, 100)`
+through hill 550 with profiling off. On one AMD EPYC 9655 thread the 50,653-atom run
+took 0.484233 s at best in three warm trials (0.470724 s over five).
+The closed-form dilation and Gaussian reference checks accuracy only.
+
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
+| `md.rmsd-metadynamics-cpu` | `md/rmsd_metadynamics_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `rmsd` | Wall time for `--steps` (100) velocity Verlet steps of a metal-unit LJ liquid with well-tempered RMSD metadynamics on the tagged interior, `--size`³ atoms (37). Each sample starts with the same coordinates and empty history. Setup is untimed. |
 | `md.pair-table-spline-cpu` | `md/pair_table_spline_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Evaluate call on a binary liquid of `--size`³ atoms (37), 0.0177 atoms/Å³, 0.3 Å skin. Checks net force and pair energy. Artifact `snapshot.csv`. |
 | `md.sw-cpu` | `md/sw_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Si evaluation at 0.055 atoms/Å³ with a 0.3 Å skin, `--size`³ atoms (37). Checks net force. |
 | `md.lj-cpu` | `md/lj_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj eam sw-lj` (`eam`, `sw-lj` need MOLPY) | `--steps` (100) CPU MD steps; `--size` is the lattice side (6). LJ fcc (reduced units in metal), EAM Cu Sutton–Chen, SW+LJ Si. `--param tilt=XY,XZ,YZ` (triclinic), `nested=1` (inside an outer Driver). Runs under MPI. Checks (one rank): NVE energy change, final energy and forces against a fresh `cpu::Evaluate`, initial forces against a direct image sum (lj). Artifacts `data`, `eam`, `sw`, `initial.rank<r>.csv`, `final.rank<r>.csv`. |

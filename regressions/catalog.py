@@ -242,6 +242,23 @@ def _start(frame, *evaluators, units="metal", observers=()):
     driver.run(frame, 0)
 
 
+def _rmsd_metadynamics(frame, want):
+    """Hold the same reference and one hill fixed under every displacement and strain."""
+    system = argon(3)
+    center = system.cell.sum(axis=1) / 2
+    reference = system.moved(0.05 * (center - system.xyz)).frame()
+    xyz = np.column_stack([frame["atoms"][axis] for axis in "xyz"])
+    for axis in "xyz":
+        frame["atoms"][axis][:] = reference["atoms"][axis]
+    driver = atv.md.MD(units="metal")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+    driver.set_evaluator(atv.bias.Metadynamics1D(atv.bias.RmsdCV(reference), 0.1, 0.25, 300, pace=1))
+    driver.run(frame, 2)
+    for axis, column in zip("xyz", xyz.T, strict=True):
+        frame["atoms"][axis][:] = column
+    driver.run(frame, 0)
+
+
 def _abf(frame, want):
     driver = atv.md.MD(units="metal")
     driver.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
@@ -443,6 +460,7 @@ METHODS = [
     Method("tip4p", tip4p_pair, classical(12.3, lambda: atv.potentials.pair.LJCutTip4pCut(0, 1, 0.15, 0.9572, 1.8242, 0.0067, 3.154, 12.0)), frozenset({FORCE, SYMMETRY}), _PAIRS),
     Method("born-solvent-obc1", polar_water, classical(None, lambda: atv.potentials.GbObc1([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald-slab", salt_film, classical(5.0, lambda: atv.potentials.pair.Buck(1000.0, 0.3, 0.0, 5.0), lambda: atv.longrange.Ewald2D(0.7, 5.0)), frozenset({FORCE, SYMMETRY, SIZE}), _PAIRS),
+    Method("rmsd-metadynamics", lambda: argon(3), _rmsd_metadynamics, frozenset({FORCE, STRESS}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
     Method("abf", polar_water, _abf, frozenset({SYMMETRY}), ("ATV_BUILD_MD", "ATV_BUILD_PATH")),
     Method("displacement-field", salt, _displacement_field, frozenset({FORCE, SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("widom-mixtures", lambda: replace(three_atoms(), types=np.array([0, 9, 3])), energy_only(_widom_insertion), frozenset({SYMMETRY}), ("ATV_BUILD_MC",)),
