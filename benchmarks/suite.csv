@@ -34,6 +34,7 @@ component.optimizer.cg-fletcher-reeves,optimization/fletcher-reeves-cg,OpenMM,
 component.optimizer.steepest-descent,optimization/steepest-descent,OpenMM,
 component.pair.coul-dsf,force-fields/damped-shifted-force-coulomb,LAMMPS,
 component.pair.lj-class2-soft,force-fields/soft-core-class-ii-lj-9-6,LAMMPS,--size 36 --steps 50 --threads 1
+component.pair.lj-dipole-cut,force-fields/cutoff-point-dipoles-with-lennard-jones-sites,LAMMPS,--size 36 --steps 10 --threads 1
 component.pair.lj-expand,force-fields/expanded-lennard-jones-lj-expand,LAMMPS,
 component.pair.mie-cut,force-fields/mie-mie-cut,LAMMPS,
 component.pair.sdk,force-fields/sdk-mixed-12-4-12-5-and-12-6-pairs,LAMMPS,--size 36 --steps 100 --threads 1

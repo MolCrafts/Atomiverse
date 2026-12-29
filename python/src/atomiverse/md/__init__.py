@@ -670,6 +670,9 @@ class MD:
         cell, ``ecut_ry`` and ``max_iter`` for the number of steps you
         actually want.
 
+        With ``potentials.pair.LJDipoleCut``, local MD keeps ``mux, muy, muz``
+        fixed in the laboratory frame and writes ``tqx, tqy, tqz`` at each force evaluation.
+
         For implicit TIP4P water, register both ``potentials.pair.LJCutTip4pLong`` and
         ``longrange.KSpacePPPMTip4p`` with local CPU MD. Use the pair's
         ``neighbor_cutoff()`` to cover the displaced charge sites.

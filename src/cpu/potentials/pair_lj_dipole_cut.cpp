@@ -97,6 +97,7 @@ void PairLJDipoleCut::destroy(const DestroyContext&)
 // (q_i + p.grad)(q_j - m.grad)s. The coefficients of p and m in
 // -grad U also multiply p cross d and m cross d in -mu cross dU/dmu.
 // This shares a single inverse distance across all terms per neighbour.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one fused half-list walk shares the projections across both derivatives
 void PairLJDipoleCut::compute(const LaunchContext& ctx)
 {
     const double rc2 = pair_cutoff() * pair_cutoff();
@@ -109,8 +110,13 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
         version_ = list.version;
     }
     const auto& f = std::as_const(ctx.frame);
-    const StorageReal *x = f.span(kAtom_x), *y = f.span(kAtom_y), *z = f.span(kAtom_z), *q = f.span(kAtom_charge);
-    const StorageReal *mx = f.span(kPointMoments[0]), *my = f.span(kPointMoments[1]), *mz = f.span(kPointMoments[2]);
+    const StorageReal* x = f.span(kAtom_x);
+    const StorageReal* y = f.span(kAtom_y);
+    const StorageReal* z = f.span(kAtom_z);
+    const StorageReal* q = f.span(kAtom_charge);
+    const StorageReal* mx = f.span(kPointMoments[0]);
+    const StorageReal* my = f.span(kPointMoments[1]);
+    const StorageReal* mz = f.span(kPointMoments[2]);
     const int* types = f.span(kAtom_type);
     const TagInt* tags = f.span(kAtom_tag);
     const double k = ctx.runtime.units.coulomb_constant();
@@ -119,7 +125,9 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
     const bool stress = ctx.stress_requested;
     md::ForcePass forces(ctx);
     const int team = partition_.team(std::min(forces.team(), static_cast<int>(parts_.size())));
-    const int touch = partition_.n_touch();
+    // Only owner rows need slots when the entire halo consists of local images.
+    const int* owner = ctx.runtime.md.image_owner_rows == f.n_total() ? ctx.runtime.md.image_owner : nullptr;
+    const int touch = owner ? f.nlocal() : partition_.n_touch();
     forces.open(team, team, touch);
     md::ForceRows direct{ctx.frame.span(kPointTorques[0]).data(), ctx.frame.span(kPointTorques[1]).data(),
                          ctx.frame.span(kPointTorques[2]).data()};
@@ -131,6 +139,7 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
     bool singular = false;
     const auto walk = [&]<bool Scaled>() {
 #pragma omp parallel for num_threads(team) if (team > 1) schedule(static) reduction(|| : singular)
+        // NOLINTNEXTLINE(openmp-exception-escape): chunk slots are reserved at build, singularities reported after the join
         for (int chunk = 0; chunk < team; ++chunk)
         {
             const auto [begin, end] = partition_.range(chunk, team);
@@ -141,19 +150,34 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
             for (int ii = begin; ii < end; ++ii)
             {
                 const int i = rows.ilist[ii];
-                const double xi = x[i], yi = y[i], zi = z[i], qi = q[i], px = mx[i], py = my[i], pz = mz[i];
+                const double xi = x[i];
+                const double yi = y[i];
+                const double zi = z[i];
+                const double qi = q[i];
+                const double px = mx[i];
+                const double py = my[i];
+                const double pz = mz[i];
                 const auto* coeff = &table_(types[i], 0);
-                double fix = 0, fiy = 0, fiz = 0, tix = 0, tiy = 0, tiz = 0;
+                double fix = 0;
+                double fiy = 0;
+                double fiz = 0;
+                double tix = 0;
+                double tiy = 0;
+                double tiz = 0;
                 const int stop = rows.firstneigh[i] + rows.numneigh[i];
                 for (int entry = rows.firstneigh[i]; entry < stop; ++entry)
                 {
                     const int j = rows.neighbors[entry];
-                    const double dx = xi - x[j], dy = yi - y[j], dz = zi - z[j];
+                    const double dx = xi - x[j];
+                    const double dy = yi - y[j];
+                    const double dz = zi - z[j];
                     const double r2 = dx * dx + dy * dy + dz * dz;
                     if (r2 >= rc2)
                         continue;
+                    const int dest = owner ? owner[j] : j;
                     const auto& lj = coeff[types[j]];
-                    double w = 1, h = k;
+                    double w = 1;
+                    double h = k;
                     if constexpr (Scaled)
                     {
                         w = lj_.scale(tags[i], tags[j]);
@@ -168,7 +192,10 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
                         continue;
                     }
                     const double u = 1 / r2;
-                    double fd = 0, fx = 0, fy = 0, fz = 0;
+                    double fd = 0;
+                    double fx = 0;
+                    double fy = 0;
+                    double fz = 0;
                     if (radial)
                     {
                         const double u3 = u * u * u;
@@ -177,31 +204,41 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
                     }
                     if (electric)
                     {
-                        const double qj = q[j], jx = mx[j], jy = my[j], jz = mz[j];
-                        const double a = px * dx + py * dy + pz * dz, b = jx * dx + jy * dy + jz * dz,
-                                     c = px * jx + py * jy + pz * jz;
-                        const double s = h * std::sqrt(u), s3 = s * u, s5 = s3 * u;
-                        const double qq = qi * qj * s, qmu = (qi * b - qj * a) * s3, ab = 3 * a * b * s5;
+                        const double qj = q[j];
+                        const double jx = mx[j];
+                        const double jy = my[j];
+                        const double jz = mz[j];
+                        const double a = px * dx + py * dy + pz * dz;
+                        const double b = jx * dx + jy * dy + jz * dz;
+                        const double c = px * jx + py * jy + pz * jz;
+                        const double s = h * std::sqrt(u);
+                        const double s3 = s * u;
+                        const double s5 = s3 * u;
+                        const double qq = qi * qj * s;
+                        const double qmu = (qi * b - qj * a) * s3;
+                        const double ab = 3 * a * b * s5;
                         e[1] += qq;
                         e[2] += qmu;
                         e[3] += c * s3 - ab;
                         if (force || stress)
                         {
                             fd += u * (qq + 3 * (qmu + c * s3) - 5 * ab);
-                            const double fp = qj * s3 + 3 * b * s5, fm = -qi * s3 + 3 * a * s5;
+                            const double fp = qj * s3 + 3 * b * s5;
+                            const double fm = -qi * s3 + 3 * a * s5;
                             fx = fp * px + fm * jx;
                             fy = fp * py + fm * jy;
                             fz = fp * pz + fm * jz;
                             if (force)
                             {
-                                const double cx = s3 * (py * jz - pz * jy), cy = s3 * (pz * jx - px * jz),
-                                             cz = s3 * (px * jy - py * jx);
+                                const double cx = s3 * (py * jz - pz * jy);
+                                const double cy = s3 * (pz * jx - px * jz);
+                                const double cz = s3 * (px * jy - py * jx);
                                 tix += fp * (py * dz - pz * dy) - cx;
                                 tiy += fp * (pz * dx - px * dz) - cy;
                                 tiz += fp * (px * dy - py * dx) - cz;
-                                tq.fx[j] += fm * (jy * dz - jz * dy) + cx;
-                                tq.fy[j] += fm * (jz * dx - jx * dz) + cy;
-                                tq.fz[j] += fm * (jx * dy - jy * dx) + cz;
+                                tq.fx[dest] += fm * (jy * dz - jz * dy) + cx;
+                                tq.fy[dest] += fm * (jz * dx - jx * dz) + cy;
+                                tq.fz[dest] += fm * (jx * dy - jy * dx) + cz;
                             }
                         }
                     }
@@ -215,9 +252,9 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
                         fix += fx;
                         fiy += fy;
                         fiz += fz;
-                        tf.fx[j] -= fx;
-                        tf.fy[j] -= fy;
-                        tf.fz[j] -= fz;
+                        tf.fx[dest] -= fx;
+                        tf.fy[dest] -= fy;
+                        tf.fz[dest] -= fz;
                     }
                 }
                 if (force)

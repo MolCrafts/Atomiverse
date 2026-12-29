@@ -10,6 +10,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/input_snapshot.h"
+#include "atomiverse/cpu/frame/point_dipole.h"
 
 using namespace ATV;
 
@@ -28,6 +29,21 @@ cpu::Frame inputs()
     return frame;
 }
 } // namespace
+
+TEST(FrameInputSnapshot, ChangesTracksPermanentMomentsAndIgnoresTorque)
+{
+    auto frame = inputs();
+    for (auto key : cpu::kPointMoments)
+        frame.block("atoms").insert(key.key, cpu::kMomentColumn);
+    for (auto key : cpu::kPointTorques)
+        frame.block("atoms").insert(key.key, cpu::kTorqueColumn);
+    cpu::FrameInputSnapshot snapshot;
+    snapshot.capture(frame, cpu::FrameInputSnapshot::state_input);
+    frame.span(cpu::kPointTorques[2])[0] = 3;
+    EXPECT_EQ(snapshot.changes(frame, cpu::FrameInputSnapshot::state_input), InputChange::None);
+    frame.span(cpu::kPointMoments[2])[0] = 3;
+    EXPECT_NE(snapshot.changes(frame, cpu::FrameInputSnapshot::state_input), InputChange::None);
+}
 
 /// Outputs (forces, energy) are ignored; geometry, velocity, charge and cell
 /// edits are reported.

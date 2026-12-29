@@ -43,6 +43,7 @@
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_damped_coulomb.h"
 #include "atomiverse/cpu/potentials/pair_dpd.h"
+#include "atomiverse/cpu/potentials/pair_lj_dipole_cut.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
 #include "atomiverse/cpu/potentials/pair_lj_smooth.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
@@ -72,6 +73,24 @@ namespace atv_perf::component
 {
 namespace
 {
+constexpr Workload kDipolarLiquid{[](int side) {
+                                      auto frame = liquid(side);
+                                      for (auto key : cpu::kPointMoments)
+                                          frame.block("atoms").insert(key.key, cpu::kMomentColumn);
+                                      auto q = values(frame, kAtom_charge);
+                                      auto x = values(frame, cpu::kPointMoments[0]);
+                                      auto y = values(frame, cpu::kPointMoments[1]);
+                                      auto z = values(frame, cpu::kPointMoments[2]);
+                                      for (int i = 0; i < frame.nlocal(); ++i)
+                                      {
+                                          q[i] = i % 2 ? -.25 : .25;
+                                          x[i] = i % 2 ? -.1 : .12;
+                                          y[i] = i % 2 ? .18 : -.09;
+                                          z[i] = i % 2 ? .07 : .2;
+                                      }
+                                      return frame;
+                                  },
+                                  36, 10, 0.002};
 constexpr Workload kChargedLiquid{[](int side) {
                                       auto frame = liquid(side);
                                       for (int i = 0; i < frame.nlocal(); ++i)
@@ -146,6 +165,7 @@ ATV_COMPONENT("pair.coul-slater-cut", kChargedLiquid, backend::PairCoulSlaterCut
 #ifdef ATV_HAS_CLASS2
 ATV_COMPONENT("pair.lj-class2-soft", kLiquid, backend::PairLJClass2Soft{1, 1, 3, 0.5, 2, 0.375});
 #endif
+ATV_COMPONENT("pair.lj-dipole-cut", kDipolarLiquid, backend::PairLJDipoleCut{{{0, 0, 1, 1}}, 2.5, 3.4});
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
 // atv_perf run --case component.pair.lj-smooth-cpu --size 36 --threads 1
 // Single-type lattice, 46,656 atoms at density 0.8. Best of five alternating trials on AMD EPYC 9655,
