@@ -320,7 +320,7 @@ The same reference gives both valence and core ionizations.
 ```python
 import molpy
 import numpy as np
-from atomiverse.scf import ADC, RHF
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -333,12 +333,12 @@ atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
 atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
 frame["atoms"] = atoms
 
-rhf = RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
 rhf.set_convergence(rhf.tol, residual=1e-12)
 rhf.calc_energy(frame)
 if not rhf.converged():
     raise RuntimeError("RHF did not converge")
-adc = ADC(rhf)
+adc = atv.scf.ADC(rhf)
 ordinary = adc.ip_adc2(n_states=5)
 core = adc.cvs_ip_adc2(n_core=1)
 print(ordinary.energy_ev[0], core.energy_ev[0])  # about 8.277 and 542.551 eV

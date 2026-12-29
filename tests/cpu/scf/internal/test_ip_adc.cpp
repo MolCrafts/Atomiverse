@@ -56,12 +56,44 @@ TEST(IpAdc, IpAdcRootsCountsMixedExchangeRootsAndRepeatedSatellites)
     // B^T(2I-P)B = 14 on the first hole. Its coupled 2-by-2 block
     // has diagonal 5,7 and roots 6 ± sqrt(15).
     using ATV::cpu::scf::internal::ip_adc_roots;
-    const auto low = ip_adc_roots({2, 6, 2}, m, b, eps, 2);
+    ATV::cpu::scf::internal::IpAdcVectors vectors;
+    const auto low = ip_adc_roots({2, 6, 2}, m, b, eps, 2, &vectors);
     EXPECT_NEAR(low.at(0), 2., 1e-12);
     EXPECT_NEAR(low.at(1), 6. - std::sqrt(15.), 1e-12);
-    const auto more = ip_adc_roots({2, 6, 2}, m, b, eps, 5);
+    const double gap = 7 - low.at(1);
+    const double u = vectors.right(1, 0);
+    EXPECT_NEAR(u * u * (1 + 14 / (gap * gap)), 1., 1e-12);
+    EXPECT_NEAR(vectors.right(1, 3), u / gap, 1e-12);
+    EXPECT_NEAR(vectors.right(1, 4), 3 * u / gap, 1e-12);
+    EXPECT_NEAR(std::abs(vectors.right(0, 1)), 1., 1e-12);
+    for (double residual : vectors.residual_norm_ha)
+        EXPECT_LE(residual, 1e-12);
+    const auto more = ip_adc_roots({2, 6, 2}, m, b, eps, 5, &vectors);
     for (int i = 0; i < 2; ++i)
         EXPECT_NEAR(low.at(i), more.at(i), 1e-12);
     for (int i = 2; i < 5; ++i)
         EXPECT_NEAR(more.at(i), 7., 1e-12);
+}
+
+TEST(IpAdc, IpAdcRootsPreservesIndependentColumnsAtRepeatedPoles)
+{
+    // Two equal hole energies and four uncoupled satellites at 2+1+1.
+    const xt::xtensor<double, 2> m = {{-1., 0.}, {0., -1.}};
+    const xt::xtensor<double, 1> eps = {-1., -1., 2.};
+    ATV::cpu::scf::internal::IpAdcVectors vectors;
+    const auto e =
+        ATV::cpu::scf::internal::ip_adc_roots({2, 1, 2}, m, xt::zeros<double>({2, 1, 2, 2}), eps, 6, &vectors);
+    const auto& x = vectors.right;
+    for (int i = 0; i < 6; ++i)
+    {
+        EXPECT_DOUBLE_EQ(e[i], i < 2 ? 1. : 4.);
+        EXPECT_NEAR(vectors.residual_norm_ha[i], 0., 1e-13);
+        for (int j = 0; j < 6; ++j)
+        {
+            double gram = x(i, 3) * (x(j, 3) - x(j, 4)) + x(i, 4) * (x(j, 4) - x(j, 3));
+            for (int k = 0; k < 6; ++k)
+                gram += x(i, k) * x(j, k);
+            EXPECT_NEAR(gram, i == j ? 1. : 0., 1e-13);
+        }
+    }
 }

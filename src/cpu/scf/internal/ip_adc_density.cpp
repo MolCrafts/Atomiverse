@@ -55,20 +55,28 @@ xt::xtensor<double, 3> ip_adc_density(const xt::xtensor<double, 4>& g, const xt:
                 dm(r, j, i) += .5 * ou * u[j];
             }
             for (int a = 0; a < v; ++a)
+            {
                 for (int b = 0; b < v; ++b)
                 {
                     y(i, a, b) = x(r, i, b, a);
                     ax(i, a, b) = 2 * x(r, i, a, b) - y(i, a, b);
                 }
+            }
         }
         // X (2X-Y)^T on holes, minus both virtual contractions.
         const auto* xr = &x(r, 0, 0, 0);
         gemm('T', 'N', o, o, v * v, 1, ax.data(), v * v, xr, v * v, 1, oo, m);
         gemm('N', 'T', v, v, o * v, -1, ax.data(), v, xr, v, 1, vv, m);
         for (int i = 0; i < o; ++i)
+        {
             for (int a = 0; a < v; ++a)
+            {
                 for (int b = 0; b < v; ++b)
+                {
                     ax(i, a, b) = 2 * y(i, a, b) - x(r, i, a, b);
+                }
+            }
+        }
         gemm('N', 'T', v, v, o * v, -1, ax.data(), v, y.data(), v, 1, vv, m);
         for (int a = 0; a < v; ++a)
         {
@@ -77,14 +85,18 @@ xt::xtensor<double, 3> ip_adc_density(const xt::xtensor<double, 4>& g, const xt:
             for (int i = 0; i < o; ++i)
             {
                 for (int j = 0; j < o; ++j)
+                {
                     w(a, i, j) = 2 * za[i * o + j] - za[j * o + i];
+                }
                 p(i, a) = std::inner_product(u, u + o, &w(a, i, 0), 0.);
             }
             // Remove both holes, -Z^T W - Z W^T.
             gemm('N', 'T', o, o, o, -1, wa, o, za, o, 1, oo, m);
             gemm('T', 'N', o, o, o, -1, wa, o, za, o, 1, oo, m);
             for (int b = 0; b < v; ++b)
+            {
                 dm(r, o + a, o + b) += 2 * q * vir(a, b);
+            }
         }
         gemm('T', 'N', v, v, o * o, 1, z, o * o, w.data(), o * o, 1, vv, m);
         // Mixed block p + A p + 2q s - u (u^T s + t:W^T).
@@ -95,14 +107,20 @@ xt::xtensor<double, 3> ip_adc_density(const xt::xtensor<double, 4>& g, const xt:
             {
                 projection += u[j] * s(j, a);
                 for (int k = 0; k < o; ++k)
+                {
                     for (int b = 0; b < v; ++b)
+                    {
                         projection += t(j, k, a, b) * w(b, k, j);
+                    }
+                }
             }
             for (int i = 0; i < o; ++i)
             {
                 double value = p(i, a) + 2 * q * s(i, a) - u[i] * projection;
                 for (int j = 0; j < o; ++j)
+                {
                     value = std::inner_product(&spin(i, j, a, 0), &spin(i, j, a, 0) + v, &p(j, 0), value);
+                }
                 dm(r, i, o + a) = value;
                 dm(r, o + a, i) = value;
             }

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import atomiverse as atv
 import numpy as np
+import pytest
 from test_hf_bindings import water_frame
 
 
@@ -49,3 +50,25 @@ def test_ip_adc2_density_water():
     del result, adc
     gc.collect()
     np.testing.assert_allclose(q @ dm @ q.T, pin[3:], atol=1e-6, rtol=0)
+
+
+def test_ip_adc2_density_reference_and_counts():
+    rhf = atv.scf.RHF("STO-3G")
+    adc = atv.scf.ADC(rhf)
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        adc.ip_adc2_density()
+    rhf.calc_energy(water_frame())
+    for count in (0, 6):
+        with pytest.raises(ValueError, match="n_states"):
+            adc.ip_adc2_density(count)
+    result = adc.ip_adc2_density()
+    assert result.density_mo.shape == (1, 7, 7)
+    with pytest.raises(AttributeError):
+        result.density_mo = None
+
+
+def test_ip_adc2_density_rejects_unconverged_reference():
+    rhf = atv.scf.RHF("STO-3G", max_iter=1)
+    assert not rhf.calc_energy(water_frame()).converged
+    with pytest.raises(RuntimeError, match=r"converged|no SCF result"):
+        atv.scf.ADC(rhf).ip_adc2_density()
