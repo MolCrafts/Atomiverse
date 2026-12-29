@@ -576,6 +576,7 @@ if(ATV_BUILD_FEM)
             APPEND ATOMIVERSE_SRCS
             src/cpu/multiscale/continuum_tie.cpp
             src/cpu/multiscale/elastic_solid.cpp
+            src/cpu/multiscale/static_continuum_tie.cpp
         )
     endif()
     if(ATV_BUILD_MOLPY)
