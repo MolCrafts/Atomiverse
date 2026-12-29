@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/scf/internal/krhf_fermi.h"
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/electronic/k_points.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/basis_workspace.h"
@@ -519,30 +520,14 @@ double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const doub
     return ewovrl + ewself + ewg;
 }
 
-void monkhorst_kpts(const int nmesh[3], const double L_bohr[3], std::vector<std::array<double, 3>>& k_out)
+void require_full_mesh(const ATV::electronic::MonkhorstPack& mesh, const char* owner)
 {
-    for (int d = 0; d < 3; ++d)
+    if (mesh.time_reversal)
     {
-        if (nmesh[d] < 1)
-            throw std::runtime_error("monkhorst_kpts: each mesh count must be >= 1");
+        throw std::invalid_argument(std::string(owner) + ": the exchange needs every k point; set "
+                                                         "time_reversal = false in the mesh");
     }
-    const double b[3] = {2.0 * kPi / L_bohr[0], 2.0 * kPi / L_bohr[1], 2.0 * kPi / L_bohr[2]};
-    k_out.clear();
-    k_out.reserve(static_cast<std::size_t>(nmesh[0]) * nmesh[1] * nmesh[2]);
-    // with_gamma, wrap_around false: s = i/n, k = s * b (row of reciprocal).
-    for (int ix = 0; ix < nmesh[0]; ++ix)
-    {
-        for (int iy = 0; iy < nmesh[1]; ++iy)
-        {
-            for (int iz = 0; iz < nmesh[2]; ++iz)
-            {
-                const double sx = static_cast<double>(ix) / nmesh[0];
-                const double sy = static_cast<double>(iy) / nmesh[1];
-                const double sz = static_cast<double>(iz) / nmesh[2];
-                k_out.push_back({sx * b[0], sy * b[1], sz * b[2]});
-            }
-        }
-    }
+    (void)electronic::sample_kpoints(mesh);
 }
 
 KpointFft::KpointFft(std::array<int, 3> mesh)
@@ -828,19 +813,15 @@ KpointFft& mesh_fft(Setup& s)
     return *s.fft;
 }
 
-Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3], int charge, const char* tag = "KRHF",
-                 bool restricted = true, KrhfGrid* grid = nullptr)
+Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points, int charge,
+                 const char* tag = "KRHF", bool restricted = true, KrhfGrid* grid = nullptr)
 {
     if (!frame.box.is_orthorhombic())
     {
         throw std::runtime_error(std::string(tag) + ": Frame.box must be orthorhombic (triclinic cells are not "
                                                     "supported)");
     }
-    for (int d = 0; d < 3; ++d)
-    {
-        if (k_mesh[d] < 1)
-            throw std::runtime_error(std::string(tag) + ": k_mesh entries must be >= 1");
-    }
+    require_full_mesh(k_points, tag);
 
     const double L[3] = {frame.box.length(0) * units::kAngstromInBohr, frame.box.length(1) * units::kAngstromInBohr,
                          frame.box.length(2) * units::kAngstromInBohr};
@@ -887,8 +868,12 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3], int ch
     }
     const auto images = image_vectors(L, rcut, reach);
 
-    std::vector<std::array<double, 3>> kpts;
-    monkhorst_kpts(k_mesh, L, kpts);
+    std::vector<std::array<double, 3>> kpts; // 1/Bohr
+    for (const auto& point : electronic::sample_kpoints(k_points))
+    {
+        kpts.push_back(
+            {2.0 * kPi * point.frac[0] / L[0], 2.0 * kPi * point.frac[1] / L[1], 2.0 * kPi * point.frac[2] / L[2]});
+    }
     const int nk = static_cast<int>(kpts.size());
 
     // Electrons on the k-mesh = (sum Z)*nk - charge.
@@ -908,7 +893,7 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3], int ch
     const int ng = mesh[0] * mesh[1] * mesh[2];
 
     // Probe-charge Madelung on the Monkhorst–Pack supercell (tools.madelung).
-    const double Ls[3] = {L[0] * k_mesh[0], L[1] * k_mesh[1], L[2] * k_mesh[2]};
+    const double Ls[3] = {L[0] * k_points.mesh[0], L[1] * k_points.mesh[1], L[2] * k_points.mesh[2]};
     const double zprobe = 1.0;
     const double rprobe[1][3] = {{0.0, 0.0, 0.0}};
     const double madelung = -2.0 * ewald_nuclear(&zprobe, rprobe, 1, Ls, kPrecision);
@@ -1029,9 +1014,10 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3], int ch
     return out;
 }
 
-Setup setup_kuhf(const Frame& frame, BasisSet basis, const int k_mesh[3], int n_alpha, int n_beta, int charge)
+Setup setup_kuhf(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points, int n_alpha,
+                 int n_beta, int charge)
 {
-    Setup s = setup_krhf(frame, basis, k_mesh, charge, "KUHF", false);
+    Setup s = setup_krhf(frame, basis, k_points, charge, "KUHF", false);
     if (n_alpha < 0 || n_beta < 0 || n_alpha != s.ne_total - n_beta)
     {
         throw std::runtime_error("KUHF: n_alpha + n_beta must equal the mesh electron count (sum "
@@ -1097,16 +1083,18 @@ KrhfStatic pack_static(Setup s)
 
 } // namespace
 
-KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis, const int k_mesh[3], int charge, KrhfGrid* grid)
+KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points, int charge,
+                         KrhfGrid* grid)
 {
     if (grid)
         *grid = {};
-    return pack_static(setup_krhf(frame, basis, k_mesh, charge, "KRHF", true, grid));
+    return pack_static(setup_krhf(frame, basis, k_points, charge, "KRHF", true, grid));
 }
 
-KrhfStatic kuhf_assemble(const Frame& frame, BasisSet basis, const int k_mesh[3], int n_alpha, int n_beta, int charge)
+KrhfStatic kuhf_assemble(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
+                         int n_alpha, int n_beta, int charge)
 {
-    return pack_static(setup_kuhf(frame, basis, k_mesh, n_alpha, n_beta, charge));
+    return pack_static(setup_kuhf(frame, basis, k_points, n_alpha, n_beta, charge));
 }
 
 namespace
@@ -1180,11 +1168,12 @@ struct KrhfCycle
 
 void krhf_cycle_delete(KrhfCycle* cycle) { std::default_delete<KrhfCycle>{}(cycle); }
 
-KrhfCycleOwner krhf_cycle_open(const Frame& frame, BasisSet basis, const int k_mesh[3], int charge, double sigma)
+KrhfCycleOwner krhf_cycle_open(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
+                               int charge, double sigma)
 {
     KrhfCycleOwner own(new KrhfCycle, &krhf_cycle_delete);
     own->sigma = sigma;
-    own->setup = setup_krhf(frame, basis, k_mesh, charge);
+    own->setup = setup_krhf(frame, basis, k_points, charge);
     // init_guess_by_1e: occupy the core Hamiltonian (hf.kernel dm0).
     const auto& s = own->setup;
     own->work.prepare(s.nk, s.nao, s.ng, 1);
@@ -1291,11 +1280,11 @@ void kuhf_cycle_density(KuhfCycle& c)
     }
 }
 
-KuhfCycleOwner kuhf_cycle_open(const Frame& frame, BasisSet basis, const int k_mesh[3], int n_alpha, int n_beta,
-                               int charge)
+KuhfCycleOwner kuhf_cycle_open(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
+                               int n_alpha, int n_beta, int charge)
 {
     KuhfCycleOwner own(new KuhfCycle, &kuhf_cycle_delete);
-    own->setup = setup_kuhf(frame, basis, k_mesh, n_alpha, n_beta, charge);
+    own->setup = setup_kuhf(frame, basis, k_points, n_alpha, n_beta, charge);
     own->n_alpha = n_alpha;
     own->n_beta = n_beta;
     // init_guess_by_1e: occupy the core Hamiltonian (hf.kernel dm0).

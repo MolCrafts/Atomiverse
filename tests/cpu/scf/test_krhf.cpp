@@ -25,26 +25,51 @@
 
 using namespace ATV;
 
-TEST(KRHF, ConstructorStoresKMeshChargeAndTolerance)
+TEST(KRHF, ConstructorStoresChargeAndTolerance)
 {
-    cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 0, 1e-9, 40};
-    EXPECT_EQ(krhf.k_mesh()[0], 2);
-    EXPECT_EQ(krhf.k_mesh()[1], 1);
-    EXPECT_EQ(krhf.k_mesh()[2], 1);
+    cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, 0, 1e-9, 40};
     EXPECT_EQ(krhf.charge(), 0);
     EXPECT_DOUBLE_EQ(krhf.tol(), 1e-9);
     EXPECT_EQ(krhf.sigma_ha(), 0);
 }
 
+TEST(KRHF, SetKPointsStoresTheMesh)
+{
+    cpu::scf::KRHF method{cpu::scf::BasisSet::STO3G};
+    EXPECT_EQ(method.k_points().mesh, (std::array<int, 3>{1, 1, 1}));
+    const ATV::electronic::MonkhorstPack mesh{{2, 1, 1}, /*gamma_centered=*/true, /*time_reversal=*/false};
+    method.set_k_points(mesh);
+    EXPECT_EQ(method.k_points(), mesh);
+    method.set_k_points(cpu::scf::KRHF{cpu::scf::BasisSet::STO3G}.k_points());
+    EXPECT_EQ(method.k_points().mesh, (std::array<int, 3>{1, 1, 1}));
+}
+
+TEST(KRHF, SetKPointsRefusesAFoldedOrEmptyMesh)
+{
+    cpu::scf::KRHF method{cpu::scf::BasisSet::STO3G};
+    const auto before = method.k_points();
+    try
+    {
+        method.set_k_points({.mesh = {3, 1, 1}});
+        FAIL() << "accepted a folded mesh";
+    }
+    catch (const std::invalid_argument& error)
+    {
+        EXPECT_NE(std::string(error.what()).find("time_reversal = false"), std::string::npos);
+    }
+    EXPECT_THROW(method.set_k_points({.mesh = {2, 0, 1}, .time_reversal = false}), std::invalid_argument);
+    EXPECT_EQ(method.k_points(), before);
+}
+
 TEST(KRHF, ConstructorRejectsInvalidWidth)
 {
     for (double width : {-0.1, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
-        EXPECT_THROW(cpu::scf::KRHF(cpu::scf::BasisSet::STO3G, {1, 1, 1}, 0, 1e-9, 40, width), std::invalid_argument);
+        EXPECT_THROW(cpu::scf::KRHF(cpu::scf::BasisSet::STO3G, 0, 1e-9, 40, width), std::invalid_argument);
 }
 
 TEST(KRHF, DefaultBudgetIsIterationCap)
 {
-    cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 0, 1e-9, 40};
+    cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, 0, 1e-9, 40};
     EXPECT_EQ(krhf.default_budget(), krhf.max_iter());
 }
 
@@ -56,7 +81,7 @@ TEST(KRHF, PlanHoldsOneStagePerScfPhaseAndEnergyCriterion)
     static_assert(std::is_base_of_v<cpu::HF, cpu::scf::KRHF>, "cpu::scf::KRHF must carry the HF tag");
     static_assert(!std::is_base_of_v<cpu::Component, cpu::scf::KRHF>, "cpu::scf::KRHF must not be a Component");
 
-    cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 0, 1e-9, 40};
+    cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, 0, 1e-9, 40};
     atv_test::scf::expect_plan_has_one_stage_per_phase(
         krhf,
         std::array<ATV::scf::Phase, 5>{ATV::scf::Phase::fock, ATV::scf::Phase::mix, ATV::scf::Phase::diagonalize,
@@ -67,7 +92,7 @@ TEST(KRHF, PlanHoldsOneStagePerScfPhaseAndEnergyCriterion)
 
 TEST(KRHF, ForcesThrowsNamingTheMissingKernel)
 {
-    cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 0, 1e-9, 40};
+    cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, 0, 1e-9, 40};
     cpu::Frame frame;
     try
     {

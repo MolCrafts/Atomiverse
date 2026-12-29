@@ -163,10 +163,9 @@ struct KRHF::Loop
     }
 };
 
-KRHF::KRHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int charge_in, double tol_in, int max_iter_in,
-           double sigma_ha_in)
-    : basis_(basis_in), k_mesh_(k_mesh_in), charge_(charge_in), tol_(tol_in), max_iter_(max_iter_in),
-      sigma_ha_(sigma_ha_in), loop_(std::make_unique<Loop>(tol_))
+KRHF::KRHF(BasisSet basis_in, int charge_in, double tol_in, int max_iter_in, double sigma_ha_in)
+    : basis_(basis_in), charge_(charge_in), tol_(tol_in), max_iter_(max_iter_in), sigma_ha_(sigma_ha_in),
+      loop_(std::make_unique<Loop>(tol_))
 {
     if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1)
         throw std::invalid_argument("KRHF: tol must be finite and > 0, max_iter at least 1");
@@ -179,6 +178,12 @@ KRHF::KRHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int charge_in, doubl
     this->add_criterion_ref(loop_->criterion);
     this->set_serial_on_replica();
     this->build();
+}
+
+void KRHF::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
+{
+    internal::require_full_mesh(mesh, "KRHF");
+    k_points_ = mesh;
 }
 
 // NOLINTNEXTLINE(bugprone-exception-escape): destroying a driver while it dispatches has to end the program
@@ -242,7 +247,7 @@ void KRHF::solve(Frame& frame, Write write)
     this->setup_pass(frame);
     try
     {
-        loop_->cycle = internal::krhf_cycle_open(frame, basis_, k_mesh_.data(), charge_, sigma_ha_);
+        loop_->cycle = internal::krhf_cycle_open(frame, basis_, k_points_, charge_, sigma_ha_);
         const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
         this->status_.reset();
         this->metrics_ = ConvergenceMetrics{};
@@ -285,7 +290,7 @@ int KRHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
     }
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::KRHF: nested run has no Runtime");
-    loop_->cycle = internal::krhf_cycle_open(frame, basis_, k_mesh_.data(), charge_, sigma_ha_);
+    loop_->cycle = internal::krhf_cycle_open(frame, basis_, k_points_, charge_, sigma_ha_);
     const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
     const int cap = budget > 0 ? budget : max_iter_;
     const int executed = cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap);

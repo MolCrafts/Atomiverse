@@ -534,10 +534,9 @@ struct KuhfLoop
     explicit KuhfLoop(double tol) : criterion(tol) {}
 };
 
-KUHF::KUHF(cpu::scf::BasisSet basis_in, std::array<int, 3> k_mesh_in, int alpha, int beta, int charge_in, double tol_in,
-           int max_iter_in)
-    : basis_(basis_in), k_mesh_(k_mesh_in), n_alpha_(alpha), n_beta_(beta), charge_(charge_in), tol_(tol_in),
-      max_iter_(max_iter_in), loop_(std::make_unique<KuhfLoop>(tol_))
+KUHF::KUHF(cpu::scf::BasisSet basis_in, int alpha, int beta, int charge_in, double tol_in, int max_iter_in)
+    : basis_(basis_in), n_alpha_(alpha), n_beta_(beta), charge_(charge_in), tol_(tol_in), max_iter_(max_iter_in),
+      loop_(std::make_unique<KuhfLoop>(tol_))
 {
     if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1)
         throw std::invalid_argument("cuda::scf::KUHF: tol must be finite and > 0, max_iter at least 1");
@@ -549,6 +548,12 @@ KUHF::KUHF(cpu::scf::BasisSet basis_in, std::array<int, 3> k_mesh_in, int alpha,
 // NOLINTNEXTLINE(bugprone-exception-escape): moving a method while its loop dispatches has to end the program
 KUHF::KUHF(KUHF&&) noexcept = default;
 KUHF::~KUHF() { release_backend_(); }
+
+void KUHF::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
+{
+    cpu::scf::internal::require_full_mesh(mesh, "cuda::scf::KUHF");
+    k_points_ = mesh;
+}
 
 void KUHF::release_backend_()
 {
@@ -581,7 +586,7 @@ void KUHF::solve(cpu::Frame& frame)
         if (slot.ops.size() != 1)
             throw std::invalid_argument("KUHF: expected exactly one " + stage.name());
     }
-    auto input = cpu::scf::internal::kuhf_assemble(frame, basis_, k_mesh_.data(), n_alpha_, n_beta_, charge_);
+    auto input = cpu::scf::internal::kuhf_assemble(frame, basis_, k_points_, n_alpha_, n_beta_, charge_);
     try
     {
         setup_pass(frame);

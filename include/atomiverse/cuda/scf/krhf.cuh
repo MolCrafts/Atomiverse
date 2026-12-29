@@ -9,7 +9,6 @@
 /// `krhf_nuclear_forces`.
 #pragma once
 
-#include <array>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -21,6 +20,7 @@
 #include "atomiverse/cuda/component/hf.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/driver/driver_node.h"
+#include "atomiverse/electronic/k_points.h"
 
 namespace ATV::cuda::scf
 {
@@ -34,8 +34,16 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publ
     bool uses_electronic_frame() const override { return true; }
     /// @brief Basis set.
     [[nodiscard]] cpu::scf::BasisSet basis() const { return basis_; }
-    /// @brief Monkhorst–Pack divisions. Each entry ≥ 1.
-    [[nodiscard]] const std::array<int, 3>& k_mesh() const { return k_mesh_; }
+    /// @brief k points of the solve. Default Γ alone.
+    /// @param mesh Uniform mesh. The exchange couples every pair of its points,
+    ///        so `time_reversal` must be false. An even axis avoids Γ unless
+    ///        the mesh is centered on it. A list of points is not accepted:
+    ///        the Ewald correction of the exchange needs a uniform mesh.
+    /// @throws std::invalid_argument when `time_reversal` is set or an axis
+    ///         has less than one point.
+    void set_k_points(const ATV::electronic::MonkhorstPack& mesh);
+    /// @brief The sampled k mesh.
+    [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }
     /// @brief Cell charge [e].
     [[nodiscard]] int charge() const { return charge_; }
     /// @brief |ΔE| or |ΔA| threshold [Hartree].
@@ -47,13 +55,12 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publ
 
     /// @brief Construct device k-point RHF.
     /// @param basis_in Gaussian basis (s functions on this path).
-    /// @param k_mesh_in Monkhorst–Pack mesh.
     /// @param charge_in Cell charge [e].
     /// @param tol_in Energy change [Hartree].
     /// @param max_iter_in Iteration cap.
     /// @param sigma_ha_in Thermal width [Ha], finite and nonnegative.
-    KRHF(cpu::scf::BasisSet basis_in, std::array<int, 3> k_mesh_in, int charge_in = 0, double tol_in = 1e-9,
-         int max_iter_in = 40, double sigma_ha_in = 0);
+    explicit KRHF(cpu::scf::BasisSet basis_in, int charge_in = 0, double tol_in = 1e-9, int max_iter_in = 40,
+                  double sigma_ha_in = 0);
 
     /// @brief Release a live device workspace. Defined in the .cu.
     ~KRHF() override;
@@ -156,7 +163,7 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publ
     void release_backend_();
 
     cpu::scf::BasisSet basis_;
-    std::array<int, 3> k_mesh_;
+    ATV::electronic::MonkhorstPack k_points_{{1, 1, 1}, /*gamma_centered=*/false, /*time_reversal=*/false};
     int charge_;
     double tol_;
     int max_iter_;

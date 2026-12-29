@@ -12,7 +12,6 @@
 /// naming `kuhf_nuclear_forces`.
 #pragma once
 
-#include <array>
 #include <memory>
 
 #include "atomiverse/core/stage.h"
@@ -21,6 +20,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
+#include "atomiverse/electronic/k_points.h"
 
 namespace ATV::cpu::scf
 {
@@ -38,9 +38,16 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF
     bool uses_electronic_frame() const override { return true; }
     /// @brief Basis set.
     [[nodiscard]] BasisSet basis() const { return basis_; }
-    /// @brief Monkhorst–Pack divisions along a, b, c. Each entry ≥ 1.
-    ///        `{1,1,1}` is the Γ point alone.
-    [[nodiscard]] const std::array<int, 3>& k_mesh() const { return k_mesh_; }
+    /// @brief k points of the solve. Default Γ alone.
+    /// @param mesh Uniform mesh. The exchange couples every pair of its points,
+    ///        so `time_reversal` must be false. An even axis avoids Γ unless
+    ///        the mesh is centered on it. A list of points is not accepted:
+    ///        the Ewald correction of the exchange needs a uniform mesh.
+    /// @throws std::invalid_argument when `time_reversal` is set or an axis
+    ///         has less than one point.
+    void set_k_points(const ATV::electronic::MonkhorstPack& mesh);
+    /// @brief The sampled k mesh.
+    [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }
     /// @brief α electrons across the k-mesh (`KUHF.nelec` first entry).
     [[nodiscard]] int n_alpha() const { return n_alpha_; }
     /// @brief β electrons across the k-mesh (`KUHF.nelec` second entry).
@@ -55,14 +62,13 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF
 
     /// @brief Construct k-point UHF.
     /// @param basis_in Gaussian basis (s functions only on this path).
-    /// @param k_mesh_in Monkhorst–Pack mesh, each component ≥ 1.
     /// @param n_alpha_in α electrons across the mesh.
     /// @param n_beta_in β electrons across the mesh.
     /// @param charge_in Cell charge [e].
     /// @param tol_in Energy change threshold [Hartree].
     /// @param max_iter_in Iteration cap.
-    KUHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int n_alpha_in, int n_beta_in, int charge_in = 0,
-         double tol_in = 1e-9, int max_iter_in = 40);
+    KUHF(BasisSet basis_in, int n_alpha_in, int n_beta_in, int charge_in = 0, double tol_in = 1e-9,
+         int max_iter_in = 40);
 
     /// @brief Release a live SCF workspace. Defined in the .cpp where the
     ///        stage loop is complete.
@@ -146,7 +152,7 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF
     void commit(Frame& frame, int executed, int cap, Write write);
 
     BasisSet basis_;
-    std::array<int, 3> k_mesh_;
+    ATV::electronic::MonkhorstPack k_points_{{1, 1, 1}, /*gamma_centered=*/false, /*time_reversal=*/false};
     int n_alpha_;
     int n_beta_;
     int charge_;
