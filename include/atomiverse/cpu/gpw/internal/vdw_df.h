@@ -71,7 +71,7 @@ struct NonlocalVdwOnGrid
     std::vector<double> v_r; ///< V_nl [Hartree] (empty if !potential).
 };
 
-/// @brief Evaluate nonlocal vdW (DRSLL / LMKLL / rVV10) energy and optional V_nl.
+/// @brief Evaluate nonlocal vdW (DRSLL / LMKLL / rVV10 / VV10) energy and optional V_nl.
 ///
 /// Spectral |\nablaρ|² is computed inside from `rho`.
 ///
@@ -83,4 +83,12 @@ struct NonlocalVdwOnGrid
 NonlocalVdwOnGrid nonlocal_vdw_on_grid(const UniformGrid& grid, const std::vector<double>& rho,
                                        ATV::gpw::NonlocalCorrelation functional, bool potential);
 
+struct GpwResult;
+namespace internal
+{
+/// Replace the contribution already included in the SCF energy by the
+/// nonlocal energy of the published density. Keep the VV10 grid pair.
+void finish_nonlocal(GpwResult& result, const UniformGrid& grid, std::vector<double> rho,
+                     ATV::gpw::NonlocalCorrelation functional);
+} // namespace internal
 } // namespace ATV::cpu::gpw

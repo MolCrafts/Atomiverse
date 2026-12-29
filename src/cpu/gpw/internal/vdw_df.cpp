@@ -13,11 +13,13 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/grid_fft.h"
 #include "atomiverse/cpu/gpw/internal/nonlocal_convolution.h"
 #include "atomiverse/cpu/gpw/internal/rvv10.h"
 #include "atomiverse/cpu/gpw/internal/stage_timer.h"
 #include "atomiverse/cpu/gpw/internal/vdw_df_kernel_data.h"
+#include "atomiverse/cpu/gpw/internal/vv10.h"
 
 namespace ATV::cpu::gpw
 {
@@ -224,10 +226,27 @@ NonlocalVdwOnGrid nonlocal_vdw_on_grid(const UniformGrid& grid, const std::vecto
         return on_grid(vdw_df_drsll(grid, rho, gxyz, potential));
     case ATV::gpw::NonlocalCorrelation::vdw_df2:
         return on_grid(vdw_df_lmkll(grid, rho, gxyz, potential));
+    case ATV::gpw::NonlocalCorrelation::vv10:
+        return internal::vv10(grid, rho, gxyz, potential);
     case ATV::gpw::NonlocalCorrelation::rvv10:
         return on_grid(rvv10_energy(grid, rho, gxyz, kRvv10B, kRvv10C, potential));
     }
     throw std::invalid_argument("GPW: unknown nonlocal correlation functional");
 }
 
+void internal::finish_nonlocal(GpwResult& result, const UniformGrid& grid, std::vector<double> rho,
+                               ATV::gpw::NonlocalCorrelation functional)
+{
+    const bool snapshot = functional == ATV::gpw::NonlocalCorrelation::vv10;
+    auto final = nonlocal_vdw_on_grid(grid, rho, functional, snapshot);
+    result.energy_ha += final.energy - result.e_disp;
+    result.e_disp = final.energy;
+    if (snapshot)
+    {
+        result.vv10_shape = std::array{static_cast<std::size_t>(grid.n[0]), static_cast<std::size_t>(grid.n[1]),
+                                       static_cast<std::size_t>(grid.n[2])};
+        result.vv10_density = std::move(rho);
+        result.vv10_potential = std::move(final.v_r);
+    }
+}
 } // namespace ATV::cpu::gpw
