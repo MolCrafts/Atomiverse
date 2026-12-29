@@ -14,17 +14,21 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
+// atv_perf run --case 'path.fixed-*-cpu' --threads 1 --warmup 1 --repeats 5
 // Each group has one mobile atom, displaced 0.02 Å off the bond axis,
 // and three anchors. With no transverse offset E = (x²-3/4)²-9/16.
 // The algebraic stationary points have no iterative reference timing.
-struct FixedImages
+const std::vector<BondClass2Coeff> terms{{1, 4, -2, 0, 1}, {2, 2, .25, 0, 0}};
+
+class FixedImages
 {
+  public:
     static constexpr int groups = 256;
     static constexpr int images = 17;
     static constexpr BigInt budget = 12;
-    cpu::Frame start{4 * groups};
-    cpu::Frame end;
-    const std::vector<BondClass2Coeff> terms{{1, 4, -2, 0, 1}, {2, 2, .25, 0, 0}};
+
+    [[nodiscard]] const cpu::Frame& initial() const { return start; }
+    [[nodiscard]] const cpu::Frame& product() const { return end; }
 
     FixedImages()
     {
@@ -34,9 +38,10 @@ struct FixedImages
         for (int i = 0; i < start.nlocal(); ++i)
         {
             const int g = i / 4;
+            const int layer = g / 16;
             start.span(kAtom_x)[i] = x[i % 4];
             start.span(kAtom_y)[i] = 1 + 3 * (g % 16) + (i % 4 == 0 ? .02 : 0.);
-            start.span(kAtom_z)[i] = 1 + 3 * static_cast<double>(g / 16);
+            start.span(kAtom_z)[i] = 1 + 3 * layer;
             start.span(kAtom_tag)[i] = i + 1;
             start.span(kAtom_mass)[i] = 1;
             start.span(kAtom_type)[i] = 1;
@@ -77,15 +82,20 @@ struct FixedImages
         // The two quadratic stretches are O(y²/4), the quartic stretch O(y²/8).
         s.check_invariant("peak", peak.meta.get(kEnergy) / groups, 1e-6, "eV", "Near the zero-energy saddle at x=0");
     }
+
+  private:
+    cpu::Frame start{4 * groups};
+    cpu::Frame end;
 };
+
 ATV_PERF_CASE(s, {"path.fixed-string-cpu", Backend::cpu, Scope::warm_e2e, "String on fixed atoms", {"class2"}})
 {
     FixedImages f;
     cpu::path::StringMethod string(FixedImages::images, .01, FixedImages::budget, 0.);
     string.set_units("metal");
-    string.set_evaluator(cpu::BondClass2(f.terms));
+    string.set_evaluator(cpu::BondClass2(terms));
     BigInt updates = 0;
-    auto run = [&] { updates = string.run(f.start, f.end); };
+    auto run = [&] { updates = string.run(f.initial(), f.product()); };
     s.warmup(run);
     s.measure(FixedImages::budget, "update", run);
     cpu::Frame peak;
@@ -95,11 +105,11 @@ ATV_PERF_CASE(s, {"path.fixed-string-cpu", Backend::cpu, Scope::warm_e2e, "Strin
 ATV_PERF_CASE(s, {"path.fixed-neb-cpu", Backend::cpu, Scope::warm_e2e, "Climbing band on fixed atoms", {"class2"}})
 {
     FixedImages f;
-    cpu::LinearInterpolation expansion(f.end, FixedImages::images);
+    cpu::LinearInterpolation expansion(f.product(), FixedImages::images);
     cpu::PathDriver driver;
     driver.set_units("metal");
     driver.set_threads(s.threads());
-    driver.on(path::Phase::force).add(cpu::ZeroStress{}, -998).add(cpu::BondClass2(f.terms));
+    driver.on(path::Phase::force).add(cpu::ZeroStress{}, -998).add(cpu::BondClass2(terms));
     driver.on(path::Phase::couple).add(cpu::path::NebCoupling(2, true, 5));
     cpu::path::BandLBFGS optimizer(8, .05, 1e-14);
     driver.on(path::Phase::search_direction).add_ref(optimizer);
@@ -109,7 +119,7 @@ ATV_PERF_CASE(s, {"path.fixed-neb-cpu", Backend::cpu, Scope::warm_e2e, "Climbing
     cpu::Frame peak;
     BigInt updates = 0;
     auto run = [&] {
-        peak = f.start;
+        peak = f.initial();
         updates = driver.run(peak, expansion, FixedImages::budget);
     };
     s.warmup(run);

@@ -494,7 +494,7 @@ use only mobile rows. A zero chord retains the full mobile force.
 The stop test uses the Euclidean norm over all mobile components in
 each interior image before limiting and redistribution. Locked entries
 of `projected_force` are zero. Physical forces in `image` retain reactions.
-See the [fixed substrate example](../user-guide/methods.md#locking-a-substrate). See the
+See the [fixed substrate example](../user-guide/methods.md#locking-a-substrate) and the
 [string example](../user-guide/methods.md#following-a-fixed-image-string).
 
 ::: ATV::cpu::path::StringMethod
