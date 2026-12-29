@@ -1880,23 +1880,52 @@ Choose one fixed-cell optimizer.
 | --- | --- | --- |
 | `LBFGS(memory, alpha0, max_ls)` | quasi-Newton with a line search | the default; fastest near a minimum |
 | `CG(alpha0)` | Polak-Ribière⁺ conjugate gradient | low memory, or L-BFGS curvature keeps getting discarded |
-| `CG(alpha0, fixed_fletcher_reeves=True)` | fixed-step Fletcher–Reeves | you know a suitable step for your force scale |
+| `CG(alpha0, formula=CGFormula.fletcher_reeves, line_search=LineSearchMode.fixed)` | fixed-step Fletcher–Reeves | you know a suitable step for your force scale |
 | `SteepestDescent(alpha, device=…, max_step=None)` | mass-weighted fixed step | you want to bound each atom’s move independently |
 | `FIRE(dt0, dt_max, …)` | damped dynamics, no line search | far from the minimum, or the force source is noisy |
 | `InternalCoordinates(inverse_curvature, max_step)` | descent in bonds, angles and torsions | a bonded molecule on CUDA; see [Methods](methods.md#minimizing-in-molecular-coordinates) |
 
-When an `LBFGS` or `CG` line search finds no lower energy within its trial
-budget, the optimizer drops its curvature history (CG restarts) and searches
-once more along steepest descent from the same geometry. If that fails too,
-the run stops at the last accepted geometry with `converged == False` and
-`stop_reason` `"lbfgs_line_search_failed"` / `"cg_line_search_failed"`. Only an evaluator error during a trial is an exception.
+Choose the direction and the step independently. The following example
+constructs Fletcher–Reeves with backtracking and L-BFGS with a tighter
+curvature test. Read the selections back as attributes of the optimizer.
 
-`memory` and `max_ls` are counts; `alpha0` is a step size in Å²/eV for `LBFGS`
-and `CG` — the displacement per unit force of a fixed step — but a dimensionless
-velocity-mixing fraction for `FIRE`, whose own step scale is the
-pseudo-timestep `dt0` / `dt_max`. `FIRE` integrates with unit mass and no unit
-factor (`v += dt·F`, `Δx = dt·v`), so `dt²` is likewise a displacement per
-unit force; it is not a time in the run's units.
+```python
+import atomiverse as atv
+
+m = atv.minimizer
+cg = m.CG(formula=m.CGFormula.fletcher_reeves, line_search=m.LineSearchMode.armijo)
+qn = m.LBFGS(5, 0.01, 12, line_search=m.LineSearchMode.strong_wolfe, c2=0.5)
+assert cg.line_search == m.LineSearchMode.armijo and qn.max_ls == 12
+```
+
+Both searches use `c1=1e-4` for sufficient decrease, `max_step=0.2` in the
+run's length unit for the largest displacement component, and
+`min_alpha=1e-8` for the minimum Armijo multiplier. Strong Wolfe also
+checks curvature with `c2=0.1` for CG or `0.9` for L-BFGS. Choose
+`0 < c1 < c2 < 1`. Omit `c2` with Armijo and all four search keywords
+with `LineSearchMode.fixed`. Fixed CG has no displacement cap. Fixed
+L-BFGS limits each component to 0.1 in the run's length unit.
+
+CG allows 20 trials per search. L-BFGS defaults to `memory=5` and
+`max_ls=10` trials. Strong Wolfe can keep an evaluated endpoint that
+satisfies sufficient decrease if curvature is unreachable. If no trial
+qualifies, the optimizer restores the origin, clears history and tries once
+along the force unless that was already the direction. Exhaustion restores
+coordinates, energy and forces, leaves `converged` false and reports
+`lbfgs_line_search_failed` or `cg_line_search_failed`.
+
+For `CG` and `LBFGS`, `alpha0` sets the displacement per unit force of a
+fixed step (Å²/eV in metal units). Both constructors require a finite,
+positive `alpha0` in every mode, even when a line search chooses the step.
+If supplied, `max_step` and `min_alpha` must also be finite and positive.
+`LBFGS` requires positive integers for `memory` and `max_ls` even with
+fixed steps. Out-of-range values raise `ValueError` at construction.
+
+For `FIRE`, `alpha0` is a dimensionless velocity-mixing fraction.
+The pseudo-timestep `dt0` / `dt_max` sets the step scale. `FIRE` integrates
+with unit mass and no unit factor (`v += dt·F`, `Δx = dt·v`). Here `dt²`
+represents displacement per unit force. The pseudo-timestep has no direct
+interpretation as elapsed time in the run's units.
 
 Tolerances are **not** an optimizer argument. An optimizer publishes force /
 displacement / energy metrics and a *criterion* judges them, which is what
@@ -1959,16 +1988,16 @@ For **fixed-step Fletcher–Reeves**, run locally without the MPI launcher. Each
 weighted by the ratio of successive squared force norms. An uphill or
 flat direction restarts along the force. The update uses `alpha0` directly
 (Å²/eV in metal units), without a line search or displacement cap. Reduce
-it if the energy rises. Omitting the keyword keeps Polak–Ribière⁺ with a
+it if the energy rises. Omitting both keywords keeps Polak–Ribière⁺ with a
 strong Wolfe line search.
 
 This harmonic dimer starts 2 Å beyond equilibrium. Each atom moves 0.25 Å
 toward the other on the first step. To run the same exact check on a double-precision GPU build,
 change the driver to `atv.minimizer.Minimize(device="cuda", units="metal")`. Keep the
-same harmonic bond coefficients and pass `fixed_fletcher_reeves=True`.
+same harmonic bond coefficients and optimizer settings.
 
-On CUDA the optimizer decides which evaluators fit. `LBFGS` and `CG` with its
-line search take `bond.Harmonic` and `pair.LJCut`. `FIRE`, fixed-step `CG`,
+On CUDA use the default strong Wolfe settings with `LBFGS` or Polak–Ribière⁺
+`CG`. Both take `bond.Harmonic` and `pair.LJCut`. `FIRE`, fixed-step `CG`,
 `AnisotropicCellRelax` and `JointIsotropicRelax` take harmonic bonds only.
 Electronic evaluators such as AM1 need `SteepestDescent`. A combination outside
 this list raises `ValueError` at the second setter, whichever component you
@@ -1996,7 +2025,13 @@ for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
 frame["bonds"] = bonds
 
 opt = atv.minimizer.Minimize(device="cpu", units="metal")
-opt.set_optimizer(atv.minimizer.CG(alpha0=0.25, fixed_fletcher_reeves=True))
+opt.set_optimizer(
+    atv.minimizer.CG(
+        alpha0=0.25,
+        formula=atv.minimizer.CGFormula.fletcher_reeves,
+        line_search=atv.minimizer.LineSearchMode.fixed,
+    )
+)
 opt.set_evaluator(Harmonic([0.25], [8.0]))
 opt.run(frame, 1)
 np.testing.assert_array_equal(frame["atoms"]["x"], [15.25, 24.75])
@@ -2204,8 +2239,9 @@ iterations generously and check `result.converged`.
 
 The multi-rank MPI launcher sends the configuration to the workers on
 every `run()`. Its payload supports `atv.potentials.pair.LJCut`, `NeighborList` and the
-cell relaxers, LBFGS, FIRE and default CG.
-Steepest descent, fixed Fletcher–Reeves and unsupported evaluators raise `RuntimeError`
+cell relaxers, FIRE, and LBFGS or Polak–Ribière⁺ CG with the default strong
+Wolfe settings. Explicit defaults work too. Custom searches, fixed steps,
+Fletcher–Reeves, steepest descent and unsupported evaluators raise `RuntimeError`
 naming the components. Run these configurations locally. Before the first
 run, `opt.set_optimizer(CG())` replaces fixed-step CG and restores launcher
 support if the other components are supported. A rejected optimizer change

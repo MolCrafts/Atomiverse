@@ -1538,10 +1538,12 @@ void bind_cuda(nb::module_& m)
             nb::arg("optimizer"))
         .def(
             "set_optimizer",
-            [](CudaMinimizeHandle& self, const cpu::task::LBFGSParams& p) {
+            [](CudaMinimizeHandle& self, const ATV::python::PythonLBFGS& p) {
                 self.require_configurable();
                 CudaMinimizeHandle::require_compatible(self.has_electronic);
-                self.driver.set_optimizer(cuda::minimizer::LBFGS{p.memory, p.alpha0, p.max_ls});
+                if (!p.uses_default_search())
+                    throw nb::value_error("CUDA LBFGS requires the default strong Wolfe search");
+                self.driver.set_optimizer(cuda::minimizer::LBFGS{p.params.memory, p.params.alpha0, p.params.max_ls});
                 self.plan = CudaMinimizeHandle::Plan::Searching;
             },
             nb::arg("optimizer"))
@@ -1565,12 +1567,16 @@ void bind_cuda(nb::module_& m)
             [](CudaMinimizeHandle& self, const ATV::python::PythonCG& p) {
                 self.require_configurable();
                 CudaMinimizeHandle::require_compatible(self.has_electronic);
-                if (!p.fixed_fletcher_reeves)
+                if (p.uses_default_search())
                 {
                     self.driver.set_optimizer(cuda::minimizer::CG{p.params.alpha0});
                     self.plan = CudaMinimizeHandle::Plan::Searching;
                     return;
                 }
+                if (p.formula != ATV::minimizer::CGFormula::FletcherReeves ||
+                    p.search.mode != cpu::minimizer::LineSearchMode::Fixed)
+                    throw nb::value_error(
+                        "CUDA CG requires default Polak-Ribiere+ with strong Wolfe or fixed Fletcher-Reeves");
                 self.require_no_pair();
                 cuda::minimizer::CG cg{p.params.alpha0, ATV::minimizer::CGFormula::FletcherReeves};
                 cg.set_line_search(cuda::minimizer::LineSearchMode::Fixed);
