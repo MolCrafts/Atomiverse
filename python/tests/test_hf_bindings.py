@@ -407,11 +407,77 @@ def test_cpu_mp3_publishes_correlated_total_and_retains_rhf_energy():
         np.testing.assert_array_equal(np.asarray(frame["atoms"][key]), np.full(2, value))
 
 
+# PySCF 2.15.1, neutral singlet water_frame in Å × 1.8897261245650618,
+# Cartesian STO-3G, RHF settings below, conv_tol_grad=1e-8. Apply
+# direct_spin1.contract_2e with h1e_for_cas after freezing 0 or 1 MO.
+# For t=RH|0>, u=(H-H00+Δ)t, R=1/Δ off reference, sum u²/Δ by
+# excitation rank and subtract E2 ||t||² from Q. The independent
+# third-order wavefunction recurrence gives the same fourth-order sum.
+@pytest.mark.parametrize(
+    "frozen, expected",
+    [
+        (
+            0,
+            {
+                "e_corr_mp2": -0.03554565167143409,
+                "e_corr_mp3": -0.009606664175377394,
+                "e_corr_mp4": -0.002912485363608571,
+                "e_corr_s": -0.00009642375288808278,
+                "e_corr_d": -0.00301429253442037,
+                "e_corr_t": -0.00004764767056618751,
+                "e_corr_q": 0.0002458785942660878,
+                "e_corr": -0.04806480121042006,
+                "e_tot": -75.0110879396733,
+            },
+        ),
+        (
+            1,
+            {
+                "e_corr_mp2": -0.035445941221914946,
+                "e_corr_mp3": -0.00962435655453976,
+                "e_corr_mp4": -0.002915358759073048,
+                "e_corr_s": -0.00009556112037985099,
+                "e_corr_d": -0.003017110083550228,
+                "e_corr_t": -0.00004765626551868116,
+                "e_corr_q": 0.00024496871037570534,
+                "e_corr": -0.047985656535527756,
+                "e_tot": -75.01100879499842,
+            },
+        ),
+    ],
+)
+def test_cpu_mp4_water_channels(frozen, expected):
+    frame = water_frame()
+    rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    rhf.set_threads(1)
+    rhf.set_init_guess("hcore")
+    rhf.set_diis(8, start=1)
+    rhf.set_damping(0.0)
+    rhf.set_convergence(1e-12, residual=1e-8)
+    method = atv.scf.MP4(rhf)
+    method.set_frozen(frozen)
+    result = method.calc_energy(frame)
+    assert isinstance(result, atv.scf.MP4Result)
+    assert rhf.converged() and method.frozen == result.frozen == frozen
+    assert rhf.energy() == pytest.approx(-74.96302313846289, abs=1e-8, rel=0)
+    for field, value in expected.items():
+        assert getattr(result, field) == pytest.approx(value, abs=1e-8, rel=0), field
+    for field in (*expected, "frozen"):
+        with pytest.raises(AttributeError):
+            setattr(result, field, 0)
+    channels = result.e_corr_s + result.e_corr_d + result.e_corr_t + result.e_corr_q
+    assert result.e_corr_mp4 == pytest.approx(channels, abs=1e-12)
+    assert result.e_corr == pytest.approx(result.e_corr_mp2 + result.e_corr_mp3 + channels, abs=1e-12)
+    assert result.e_tot == pytest.approx(rhf.energy() + result.e_corr, abs=1e-12)
+    assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, abs=1e-8, rel=0)
+
+
 @pytest.mark.parametrize(
     "name, components",
     [
         ("MP2", ("e_corr_os", "e_corr_ss")),
         ("MP3", ("e_corr_mp2", "e_corr_mp3")),
+        ("MP4", ("e_corr_mp2", "e_corr_mp3", "e_corr_mp4")),
     ],
 )
 def test_cpu_correlation_keeps_reference_alive_and_checks_frozen_occupation(name, components):
@@ -943,6 +1009,7 @@ def test_fci_leaves_reference_energy_on_frame(fci_classes):
         ("CCSD", ()),
         ("MP2", ()),
         ("MP3", ()),
+        ("MP4", ()),
         ("RTTDHF", ()),
     ],
 )

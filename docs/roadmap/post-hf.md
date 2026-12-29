@@ -23,7 +23,7 @@ non-converged reference. Legend: [Roadmap index](index.md).
 | ROMP2 gradient | ○ | ○ | |
 | MP2 Hessian | ✓ | ○ | Cartesian all-electron RHF-MP2. Hessian<MP2<RHF>> and Python scf.MP2Hessian differentiate analytic forces at ±0.0001 Bohr. Water and distorted water in STO-3G and 6-31G match PySCF 2.15.1 within 1e-5 Ha/Bohr² per element. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2) |
 | RMP3 | ✓ | ○ | Closed-shell. The [scientific benchmark](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/scf/bench_rmp3.py) compares the public CPU entry `scf.MP3(rhf).calc_energy(frame)` against PySCF RHF and NumPy spatial MP3 diagrams on single and eight-water STO-3G systems. |
-| RMP4(SDTQ) | ✓ | ○ | Closed-shell |
+| RMP4(SDTQ) | ✓ | ○ | Closed-shell Canonical atv.scf.MP4(rhf) with optional frozen orbitals. All four channels on water in STO-3G agree with the PySCF 2.15.1 determinant Hamiltonian recurrence within 1e-8 Ha. [evidence](../../python/tests/test_hf_bindings.py) |
 | Local / DLPNO / F12 MP2 | ○ | ○ | |
 
 ## 2. Configuration interaction

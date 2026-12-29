@@ -259,6 +259,14 @@ Constructors
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
     in eV. ``set_frozen(n)`` excludes the lowest occupied orbitals as in ``MP2``.
 
+``MP4(rhf)``
+    Run fresh closed-shell RHF and canonical MP4(SDTQ) with ``calc_energy(frame)``.
+    Use full integrals. ``set_frozen(n)`` excludes the lowest n occupied spatial
+    orbitals after RHF (default 0). The read-only ``MP4Result`` reports total,
+    correlation, order increments and S, D, T, Q channels in Hartree. Q includes
+    normalization. The Frame receives the correlated total in its own units.
+    ``rhf.energy()`` retains the reference energy. No gradients are computed.
+
 ``CASSCF(rhf, ncas, nelecas[, weights])``
     Optimize common spatial orbitals and active-space CI coefficients.
     The method keeps the RHF or ROHF reference alive and solves it afresh on each
