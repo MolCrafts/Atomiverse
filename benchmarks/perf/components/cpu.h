@@ -9,8 +9,10 @@
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
+#include "atomiverse/cpu/longrange/kspace.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/potentials/coul_long.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
 namespace atv_perf::component
@@ -29,5 +31,7 @@ struct Cpu
     using NeighborList = ATV::cpu::NeighborList<>;
     using VelocityVerlet = ATV::cpu::md::VelocityVerlet;
     using PairLJCut = ATV::cpu::PairLJCut;
+    using KSpace = ATV::cpu::KSpace;
+    using CoulLong = ATV::cpu::CoulLong;
 };
 } // namespace atv_perf::component

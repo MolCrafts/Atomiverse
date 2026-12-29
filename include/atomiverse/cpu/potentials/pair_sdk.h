@@ -1,24 +1,27 @@
-/// @brief SDK 9-6 pair potential with a hard radial cutoff.
+/// @brief SDK pair potential with a hard radial cutoff.
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/potential.h"
+#include "atomiverse/cpu/potentials/internal/sdk_form.h"
 #include "atomiverse/cpu/potentials/internal/special_pair_rows.h"
 
 namespace ATV::cpu
 {
 
-/// @brief 6.75 ε [(σ/r)^9 − (σ/r)^6], normalized to minimum −ε before shifting.
+/// @brief C ε [(σ/r)^n − (σ/r)^m], normalized to minimum −ε before shifting.
 class PairSDK final : public Potential, public NeighborConsumer
 {
   public:
-    /// @brief Uniform coefficients, independent of atom type.
+    /// @brief Uniform 9–6 coefficients, independent of atom type.
     /// @param epsilon Well depth [energy].
     /// @param sigma Zero crossing [length].
     /// @param cutoff Interaction radius [length].
@@ -26,13 +29,42 @@ class PairSDK final : public Potential, public NeighborConsumer
     /// @param special Dimensionless 1-2, 1-3 and 1-4 weights in [0,1].
     PairSDK(double epsilon, double sigma, double cutoff, bool shift = false, std::array<double, 3> special = {1, 1, 1});
 
+    /// @brief One SDK well in run units, with an optional pair-specific cutoff.
+    struct Coefficient
+    {
+        std::string label;
+        double epsilon, sigma;
+        std::optional<double> cutoff;
+
+        /// @brief Specify a 9–6 well.
+        /// @param depth Well depth [energy].
+        /// @param length Zero crossing [length].
+        Coefficient(double depth, double length) : Coefficient("lj9_6", depth, length) {}
+
+        /// @brief Specify a 9–6 well with its own cutoff.
+        /// @param depth Well depth [energy].
+        /// @param length Zero crossing [length].
+        /// @param radius Override for the cutoff [length].
+        Coefficient(double depth, double length, double radius) : Coefficient("lj9_6", depth, length, radius) {}
+
+        /// @brief Choose the powers explicitly.
+        /// @param form One of lj9_6, lj12_4, lj12_5 or lj12_6.
+        /// @param depth Well depth [energy].
+        /// @param length Zero crossing [length].
+        /// @param radius Override for the cutoff [length].
+        Coefficient(std::string form, double depth, double length, std::optional<double> radius = std::nullopt)
+            : label(std::move(form)), epsilon(depth), sigma(length), cutoff(radius)
+        {
+        }
+    };
+
     /// @brief Symmetric type table with no mixing.
-    /// @param coeffs (i,j) to ε [energy], σ [length] and optional
+    /// @param coeffs (i,j) to optional label, ε [energy], σ [length] and optional
     /// radius [length]. Supply every unordered pair for types 0 through the largest id.
     /// @param cutoff Default radius [length].
     /// @param shift Subtract each pair's cutoff energy.
     /// @param special Dimensionless 1-2, 1-3 and 1-4 weights in [0,1].
-    PairSDK(const std::map<std::pair<int, int>, std::vector<double>>& coeffs, double cutoff, bool shift = false,
+    PairSDK(const std::map<std::pair<int, int>, Coefficient>& coeffs, double cutoff, bool shift = false,
             std::array<double, 3> special = {1, 1, 1});
 
     /// @brief Identify the pair style.
@@ -69,10 +101,31 @@ class PairSDK final : public Potential, public NeighborConsumer
     struct Entry
     {
         double rc2, a, b, na, mb, offset;
-        [[nodiscard]] md::PairTerm radial(double q, double t, double w) const
+        internal::SDKPower power;
+        [[nodiscard]] md::PairTerm radial(double q, double w) const
         {
-            const double s = t * t;
-            return {w * q * s * (na * t - mb), w * (s * (a * t - b) - offset)};
+            // q = r^-2. Factor out R = r^-m and reuse D = r^-(n-m)
+            // in both the potential and -U'(r)/r.
+            using Power = internal::SDKPower;
+            const double q2 = q * q;
+            double r = q2 * q;
+            double d = r;
+            if (power == Power::lj96)
+            {
+                d = q * std::sqrt(q);
+                r = d * d;
+            }
+            else if (power == Power::lj124)
+            {
+                r = q2;
+                d = q2 * q2;
+            }
+            else if (power == Power::lj125)
+            {
+                r = q2 * std::sqrt(q);
+                d = r * q;
+            }
+            return {w * q * r * (na * d - mb), w * (r * (a * d - b) - offset)};
         }
     };
     AccReal cutoff_ = 0;

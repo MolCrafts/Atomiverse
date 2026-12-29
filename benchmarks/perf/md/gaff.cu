@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/md/gaff.cu
-/// @brief md.gaff-pme: GAFF (LJ + PME Coulomb with Amber 1-4 scaling,
+/// @brief md.gaff-pme-cuda: GAFF (LJ + PME Coulomb with Amber 1-4 scaling,
 ///        harmonic bonds and angles, multi/harmonic dihedrals) velocity-
 ///        Verlet NVE steps on CUDA.
 ///
@@ -218,10 +218,10 @@ double largest(const std::vector<double>& v)
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one case reads best from setup to result.
-ATV_PERF_CASE(s, {"md.gaff-pme",
+ATV_PERF_CASE(s, {"md.gaff-pme-cuda",
                   Backend::cuda,
                   Scope::steady_loop,
-                  "GAFF + PME velocity-Verlet NVE steps (compare/gaff-peo-openmm)",
+                  "GAFF + PME velocity-Verlet NVE steps",
                   {"all", "nonbonded", "bond", "angle", "dihedral"},
                   0.03,
                   2e-5})
@@ -398,7 +398,7 @@ ATV_PERF_CASE(s, {"md.gaff-pme",
     {
         if (!std::isfinite(f.span(kAtom_x)[i]) || !std::isfinite(f.span(kAtom_y)[i]) ||
             !std::isfinite(f.span(kAtom_z)[i]))
-            throw std::runtime_error("md.gaff-pme: non-finite final position");
+            throw std::runtime_error("md.gaff-pme-cuda: non-finite final position");
     }
     s.artifact("final", [&](std::ostream& out) {
         out << std::setprecision(17);
