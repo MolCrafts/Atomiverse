@@ -288,6 +288,7 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size, bool require_embe
     {
         const auto capacity = frame.nlocal() - n_qm_real_;
         site_user_rows_.reserve(capacity);
+        site_hosts_.reserve(frame.nlocal());
         embedding_->embedding_sites(capacity).clear();
     }
     engine_->prepare(bctx);

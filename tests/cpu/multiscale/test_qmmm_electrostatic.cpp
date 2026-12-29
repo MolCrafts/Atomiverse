@@ -94,4 +94,18 @@ TEST(QmmmElectrostatic, AsNeighborConsumerCoversBothCutoffs)
     EXPECT_EQ(qmmm.neighbor_list_mode(), cpu::NeighborListMode::Full);
 }
 
+TEST(QmmmElectrostatic, TrialInvariantRequiresAnInvariantEngineAndNoHistoryReset)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    cpu::QmmmElectrostatic coupling{{}, 6.0, 6.0};
+    EXPECT_FALSE(coupling.trial_invariant());
+    coupling.set_evaluator_ref(rhf);
+    EXPECT_TRUE(coupling.trial_invariant());
+    coupling.set_reset_history_each_launch(true);
+    EXPECT_FALSE(coupling.trial_invariant());
+    coupling.set_reset_history_each_launch(false);
+    rhf.set_predictor();
+    EXPECT_FALSE(coupling.trial_invariant());
+}
+
 #endif // ATV_HAS_HF
