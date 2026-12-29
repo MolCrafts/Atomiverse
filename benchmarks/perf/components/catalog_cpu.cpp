@@ -109,6 +109,13 @@ cpu::DihedralTable tabulated_dihedral()
 }
 
 // Pair terms
+// For style=lj and style=coul, run
+// atv_perf run --case component.pair.$style-soft-cross-cpu --size 36 --steps 10 --threads 1 --warmup 1 --repeats 5
+// 46,656 sites, density 0.8, every eighth solute, charges ±0.75, cutoff 3, skin 0.75, p=2, lambda=0.375.
+// AMD EPYC 9655, one thread. Native LJ and Coulomb took 0.15349 and 0.30654 s for ten steps.
+// OpenMM 8.6.1.dev-b399af4 CPU CustomNonbondedForce, binary flag, ten energy/force/derivative calls took
+// 1.98953 and 2.89324 s. Single Python Evaluate calls took 0.04957 and 0.07867 s, or 0.10636 s together,
+// against 0.14407, 0.26493 and 0.50409 s respectively, best of five alternating runs.
 ATV_COMPONENT("pair.lj-soft-cross", kMixedLiquid, [] {
     backend::PairLJSoft pair{0.8, 1, 3, 0.5, 2, true};
     pair.set_lambda(0.375);
