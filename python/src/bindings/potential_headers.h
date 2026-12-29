@@ -52,6 +52,7 @@
 #include "atomiverse/cpu/potentials/pair_lj_cubic.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
 #include "atomiverse/cpu/potentials/pair_lj_pirani.h"
+#include "atomiverse/cpu/potentials/pair_lj_sf_dipole_sf.h"
 #include "atomiverse/cpu/potentials/pair_lj_smooth.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"

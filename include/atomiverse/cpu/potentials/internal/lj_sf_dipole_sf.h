@@ -47,6 +47,41 @@ class LJSFDipoleSFKernel
         edge_force_ = edge.fpair;
     }
 
+    [[nodiscard]] double edge_force() const { return edge_force_; }
+
+    // Scalar and SIMD lanes share the angular derivatives. The coefficients
+    // along each moment also multiply its cross product with the displacement.
+    template <class T>
+    struct Angular
+    {
+        T qq, qmu, mumu, radial, along_u, along_v, couple;
+    };
+
+    template <class T>
+    [[nodiscard]] static Angular<T> multipoles(T t, T inv2, T k1, T qi, T qj, T a, T b, T dot)
+    {
+        const T gap = 1 - t;
+        const T gap2 = gap * gap;
+        const T h = gap * (1 + t);
+        const T p = gap2 * (1 + 2 * t);
+        const T b_shift = gap2 * (1 + 2 * t + 3 * t * t);
+        const T a_shift = h * (1 + t * t);
+        const T projection = a * b * inv2;
+        const T tensor = dot - 3 * projection;
+        const T mixed = qi * b - qj * a;
+        const T k3 = k1 * inv2;
+        const T k5 = 3 * k3 * inv2;
+        // Only the radial dipole derivative takes A. Differentiating the
+        // direction leaves the energy shift B on the transverse force.
+        return {k1 * qi * qj * gap2,
+                k3 * p * mixed,
+                k3 * b_shift * tensor,
+                k3 * h * qi * qj + k5 * (h * mixed + a_shift * tensor - 2 * b_shift * projection),
+                k3 * p * qj + k5 * b_shift * b,
+                -k3 * p * qi + k5 * b_shift * a,
+                k3 * b_shift};
+    }
+
     /// @brief Evaluate an image pair, with the force on j equal to -force_i.
     /// @param d Image displacement x_i - x_j [length].
     /// @param qi Charge of i [charge].
@@ -86,34 +121,12 @@ class LJSFDipoleSFKernel
         const double inv2 = 1 / r2;
         const double inv = std::sqrt(inv2);
         const double t = r2 * inv * inv_coul_;
-        const double t2 = t * t;
-        const double gap = 1 - t;
-        const double gap2 = gap * gap;
-        const double h = gap * (1 + t);
-        const double p = gap2 * (1 + 2 * t);
-        const double b_shift = gap2 * (1 + 2 * t + 3 * t2);
-        const double a_shift = h * (1 + t2);
-
-        const double a = u.dot(d);
-        const double b = v.dot(d);
-        const double projection = a * b * inv2;
-        const double tensor = u.dot(v) - 3 * projection;
-        const double mixed = qi * b - qj * a;
-        const double k3 = coul_factor * inv * inv2;
-        const double k5 = 3 * k3 * inv2;
-        result.electrostatic = coul_factor * inv * qi * qj * gap2 + k3 * (p * mixed + b_shift * tensor);
-
-        // Differentiating the direction leaves the energy shift B on the
-        // transverse force. Only the radial dipole derivative takes A.
-        radial += k3 * h * qi * qj + k5 * (h * mixed + a_shift * tensor - 2 * b_shift * projection);
-        const double along_u = k3 * p * qj + k5 * b_shift * b;
-        const double along_v = -k3 * p * qi + k5 * b_shift * a;
-        result.force_i = d * radial + u * along_u + v * along_v;
-
-        // -mu x dU/dmu shares both transverse coefficients with the force.
-        const Vec3 couple = u.cross(v) * (k3 * b_shift);
-        result.torque_i = u.cross(d) * along_u - couple;
-        result.torque_j = v.cross(d) * along_v + couple;
+        const auto m = multipoles(t, inv2, coul_factor * inv, qi, qj, u.dot(d), v.dot(d), u.dot(v));
+        result.electrostatic = m.qq + m.qmu + m.mumu;
+        result.force_i = d * (radial + m.radial) + u * m.along_u + v * m.along_v;
+        const Vec3 couple = u.cross(v) * m.couple;
+        result.torque_i = u.cross(d) * m.along_u - couple;
+        result.torque_j = v.cross(d) * m.along_v + couple;
         return result;
     }
 

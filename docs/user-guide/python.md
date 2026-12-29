@@ -1053,6 +1053,37 @@ the displacement–force outer product in xx, yy, zz, xy, xz, yz order.
 For example, xy uses the x displacement times the y force without averaging
 with yx.
 
+### Force-shifted permanent dipoles
+
+Use `LJSFDipoleSF` when the energy, force and torque must approach zero
+continuously at each cutoff. With the same two-site frame as above, run
+
+```python
+term = pair.LJSFDipoleSF([pair.LJTypeCoeff(1, 1, 0.36, 1.05)], 2.5, 3.0, scale=0.81)
+driver = atv.Evaluate(units="lj")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy_pair"], frame["atoms"]["tqz"])
+```
+
+The frame columns, units, energy breakdown, bonded weights and restrictions
+on local MD, rotations and ONIOM are the same as for `LJDipoleCut`.
+A single radius sets both cutoffs. An explicit `LJTypeCoeff` cutoff also
+sets both radii for that pair. Missing cross rows mix both radii and
+diameters arithmetically and well depths geometrically. The dimensionless
+`scale` (default 1) multiplies all electrostatic terms. Before registration,
+`term.set_electrostatics(i, j, scale, cut_coul=None)` overrides the scale
+for both type orders and optionally replaces the electrostatic radius.
+
+For the LJ cutoff $L$, subtract the tangent in squared distance,
+$U(L)+U'(L)(r^2-L^2)/(2L)$. For each multipole interaction proportional
+to $r^{-n}$ at fixed orientation, multiply the energy by
+$1-(n+1)t^n+nt^{n+1}$ with $t=r/C$ and electrostatic cutoff $C$.
+The exponents are 1 for two charges, 2 for a charge and dipole and 3 for
+two dipoles. Differentiation includes the direction of the separation.
+There is no tail correction.
+
 ### Implicit TIP4P water with cutoff electrostatics
 
 Give each oxygen tag `t` and its hydrogens tags `t+1` and `t+2`. Put

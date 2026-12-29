@@ -52,6 +52,7 @@
 #include "atomiverse/cpu/potentials/pair_lj_dipole_cut.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
 #include "atomiverse/cpu/potentials/pair_lj_pirani.h"
+#include "atomiverse/cpu/potentials/pair_lj_sf_dipole_sf.h"
 #include "atomiverse/cpu/potentials/pair_lj_smooth.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"
@@ -314,6 +315,7 @@ ATV_COMPONENT("pair.lj-cut-soft", kSoftDimers,
 // On one core with the same cutoffs and a common liquid snapshot after 320 steps at dt 0.003, Python
 // Evaluate.run(frame) took 0.0972765 s and run 0 took 0.279397 s including setup (load 131).
 ATV_COMPONENT("pair.lj-dipole-cut", kDipolarLiquid, backend::PairLJDipoleCut{{{0, 0, 1, 1}}, 2.5, 3.4});
+ATV_COMPONENT("pair.lj-sf-dipole-sf", kDipolarLiquid, backend::PairLJSFDipoleSF{{{0, 0, 1, 1}}, 2.5, 3.0});
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
 // atv_perf run --case component.pair.lj-pirani-cpu --size 36 --threads 1
 // AMD EPYC 9655, 46,656 sites, density 0.8, 100 Verlet steps, one thread each.
