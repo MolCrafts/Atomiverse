@@ -722,6 +722,62 @@ check convergence. Smaller positive `leaf_capacity` reduces mean
 occupancy and increases storage for translations. The power-of-two
 grid controls mean occupancy, so individual boxes can hold more atoms.
 
+### Energy and net force between two groups
+
+Use `Evaluate.set_observer` with `atv.longrange.EwaldGroupGroup` to measure
+the electrostatic interaction of two selections in a conducting, fully
+periodic 3D cell. Set `atoms.group_mask` to a `uint64` column with values
+up to \(2^{31}-1\). The two lowest bits select A and B. Use 0 for neither,
+1 for A, 2 for B and 3 for both. Higher bits are ignored.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(24.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+atoms.insert("mass", np.ones(3))
+atoms.insert("charge", np.array([1.0, -0.5, -0.5]))
+atoms.insert("group_mask", np.array([1, 3, 2], dtype=np.uint64))
+atoms.insert("x", np.array([0.8, 4.0, 23.1]))
+atoms.insert("y", np.array([2.0, 3.3, 4.1]))
+atoms.insert("z", np.array([3.0, 2.4, 5.6]))
+frame["atoms"] = atoms
+
+sim = atv.Evaluate(units="lj")
+sim.set_neighbor(atv.neighbor.NeighborList(10.0, 0.5))
+sim.set_observer(atv.longrange.EwaldGroupGroup(0.3, 10.0, accuracy=1e-8))
+sim.run(frame)
+print(frame.meta["ewald_group_energy"])
+print(frame.meta["ewald_group_force"])  # x, y, z on A from B
+```
+
+Each `Evaluate` driver accepts one `EwaldGroupGroup` observer. With the
+observer installed, `run(frame)` clears both results from `frame.meta`
+before validating the input. If validation fails, both keys remain
+absent. Save any values you need before running the driver again.
+
+The observer uses one split `alpha` (inverse length) for real pairs inside
+`cutoff` (length) and the direct reciprocal sum. The latter keeps modes
+with Gaussian weight at least `accuracy` (default `1e-5`). The default
+`screening="exact"` uses analytic erfc. Choose `screening="as26"` for
+Abramowitz–Stegun 7.1.26 with the rounded force coefficient 1.12837917.
+All pairs have unit weight, including bonded pairs. Use one rank and a
+half neighbor list covering the cutoff. Slab corrections are unavailable.
+
+The outputs use the run's units of energy and force. Swapping A and B
+reverses the force. A pair shared by both groups contributes once to
+energy and zero net force. Identical selections give their subsystem
+energy, including periodic images and the self correction. An empty
+selection gives zero. Set `boundary=False` to omit only the uniform
+background energy. The observer adds nothing to the system energy,
+atomic forces or stress. To compute these too, mount physical evaluators
+on the same driver. Use a separate pass for charge equilibration.
+
 ### A slab periodic in x and y
 
 Use `atv.longrange.Ewald2D` once for the complete Coulomb interaction of a neutral

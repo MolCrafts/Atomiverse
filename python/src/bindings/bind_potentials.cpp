@@ -63,6 +63,33 @@ void validate_coulomb_weights(double s12, double s13, double s14)
     if (!std::isfinite(s12) || !std::isfinite(s13) || !std::isfinite(s14))
         throw nb::value_error("Coulomb shell weights must be finite");
 }
+
+void bind_ewald_group_group(nb::module_& m)
+{
+    using Group = cpu::EwaldGroupGroup;
+    nb::class_<Group>(m, "EwaldGroupGroup",
+                      "Direct Ewald interaction of atoms.group_mask bits 1 and 2. Mount with Evaluate.set_observer. "
+                      "Writes ewald_group_energy and ewald_group_force (on bit 1 from bit 2) in run units. "
+                      "Use a periodic 3D box and a covering half list. boundary includes background energy. "
+                      "screening selects analytic erfc ('exact') or Abramowitz-Stegun 7.1.26 ('as26').")
+        .def(
+            "__init__",
+            [](Group* self, double alpha, double cutoff, double accuracy, bool boundary, const std::string& screening) {
+                if (screening != "exact" && screening != "as26")
+                    throw nb::value_error("screening must be 'exact' or 'as26'");
+                new (self) Group(alpha, cutoff, accuracy, boundary,
+                                 screening == "exact" ? Group::Screening::exact : Group::Screening::as26);
+            },
+            nb::arg("alpha"), nb::arg("cutoff"), nb::arg("accuracy") = 1e-5, nb::kw_only(), nb::arg("boundary") = true,
+            nb::arg("screening") = "exact")
+        .def_prop_ro("alpha", &Group::alpha)
+        .def_prop_ro("cutoff", &Group::neighbor_cutoff)
+        .def_prop_ro("accuracy", &Group::accuracy)
+        .def_prop_ro("boundary", &Group::boundary)
+        .def_prop_ro("screening",
+                     [](const Group& g) { return g.screening() == Group::Screening::exact ? "exact" : "as26"; })
+        .def_prop_ro("device", [](const Group&) { return "cpu"; });
+}
 } // namespace
 
 namespace ATV::python
@@ -1198,6 +1225,8 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<int, int, std::array<double, 3>, int>(), nb::arg("order") = 32, nb::arg("shells") = 4,
              nb::arg("special") = std::array<double, 3>{1, 1, 1}, nb::arg("leaf_capacity") = 96)
         .def_prop_ro("device", [](const cpu::PeriodicFMM&) { return "cpu"; });
+    bind_ewald_group_group(m);
+
     nb::class_<cpu::Ewald2D>(m, "Ewald2D",
                              "Complete Coulomb interaction for a neutral orthorhombic slab, "
                              "periodic in xy and open in z. Use once with a half neighbor list "

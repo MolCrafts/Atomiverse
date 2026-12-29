@@ -536,6 +536,13 @@ NB_MODULE(_atomiverse, m)
         },
         nb::arg("evaluator"));
     evaluate.def(
+        "set_observer",
+        [](EvaluateHandle& self, ATV::cpu::EwaldGroupGroup& observer) {
+            self.driver.set_observer_ref(observer);
+            self.requires_charge = true;
+        },
+        nb::arg("observer"), nb::keep_alive<1, 2>());
+    evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::Ewald2D& slab) {
             self.driver.set_evaluator_ref(slab);

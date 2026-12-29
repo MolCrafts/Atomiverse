@@ -155,6 +155,28 @@ def ionic(reciprocal: Callable[[], object], repulsion=lambda: atv.potentials.pai
     return classical(5.0, repulsion, lambda: atv.longrange.CoulLong(0.7, 5.0), reciprocal)
 
 
+def _ewald_group_group(frame, want):
+    """Cation–anion interaction. Each singleton sees the opposite species."""
+    sim = atv.Evaluate(units="metal")
+    sim.set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
+    sim.set_observer(atv.longrange.EwaldGroupGroup(0.7, 5.0, 1e-10))
+    positive = np.asarray(frame["atoms"]["charge"]) > 0
+    frame["atoms"].insert("group_mask", np.where(positive, 1, 2).astype(np.uint64))
+    sim.run(frame)
+    energy = frame.meta["ewald_group_energy"]
+    if FORCE in want:
+        forces = np.empty((len(positive), 3))
+        for i, sign in enumerate(positive):
+            mask = np.where(positive != sign, 2, 0).astype(np.uint64)
+            mask[i] = 1
+            frame["atoms"]["group_mask"] = mask
+            sim.run(frame)
+            forces[i] = frame.meta["ewald_group_force"]
+        for axis, values in zip("xyz", forces.T, strict=True):
+            frame["atoms"]["f" + axis] = values.copy()
+    frame.meta["energy"] = energy
+
+
 def energy_only(energy: Callable[[object], float]):
     """A method without forces: ``energy(frame)`` [eV]. The forces are its central differences."""
 
@@ -734,6 +756,7 @@ METHODS = [
     Method("electrode-xy-images", electrode_plates, _electrode_xy_images, frozenset({SYMMETRY}), ("ATV_BUILD_MD",)),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
+    Method("ewald-group-group", salt, _ewald_group_group, frozenset({FORCE, SYMMETRY}), _PAIRS),
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),
     Method("pme", salt, ionic(lambda: atv.longrange.KSpacePME(0.7, 0.35, 6)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-4),
     Method("pppm", salt, ionic(lambda: atv.longrange.KSpacePPPM(0.7, 0.35, 7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-5),
