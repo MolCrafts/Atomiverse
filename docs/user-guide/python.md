@@ -570,10 +570,16 @@ energy, forces and virial as follows.
 ```python
 sim = atv.Evaluate(units="lj")
 sim.set_neighbor(atv.neighbor.NeighborList(7, 0.5))
-sim.set_evaluator(atv.potentials.pair.CoulSlaterCut(decay_length=1.2, cutoff=7))
+pair = atv.potentials.pair.CoulSlaterCut(decay_length=1.2, cutoff=7)
+print(pair.special_bonds, pair.coulomb)  # (1.0, 1.0, 1.0) None
+sim.set_evaluator(pair)
 sim.run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
 ```
+
+The read-only `special_bonds` tuple contains the 1–2, 1–3 and 1–4 weights,
+in order. The read-only `coulomb` property keeps the explicit override or
+`None` even after a run.
 
 The same evaluator works with local MD. Supply a neighbor list covering the
 cutoff and an explicit `charge` column. Use `coulomb=None` for the run

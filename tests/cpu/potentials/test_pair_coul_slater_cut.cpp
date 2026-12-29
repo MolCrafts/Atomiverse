@@ -1,3 +1,4 @@
+#include <array>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -74,11 +75,15 @@ TEST(PairCoulSlaterCut, SettersRejectChangesDuringContinuedMD)
         sim.run(frame, 1);
         EXPECT_THROW(pair.set_coulomb_constant(2), std::logic_error);
         EXPECT_THROW(pair.set_special_bonds(1, 1, 0), std::logic_error);
+        EXPECT_FALSE(pair.coulomb_constant().has_value());
+        EXPECT_EQ(pair.special_bonds(), (std::array<double, 3>{1, 1, 1}));
         sim.run(frame, 1);
         EXPECT_LT(frame.meta.get(kEnergyPair), 0);
     }
     EXPECT_NO_THROW(pair.set_coulomb_constant(2));
     EXPECT_NO_THROW(pair.set_special_bonds(1, 1, 0));
+    EXPECT_EQ(pair.coulomb_constant(), 2);
+    EXPECT_EQ(pair.special_bonds(), (std::array<double, 3>{1, 1, 0}));
 }
 #endif
 

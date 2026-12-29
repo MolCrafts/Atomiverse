@@ -845,7 +845,11 @@ void bind_potentials(nb::module_& m)
              "Positive finite decay length and cutoff in run lengths. Shell weights in [0,1] scale the full "
              "interaction. Supply a positive Coulomb constant or None for run units.")
         .def_ro("decay_length", &Slater::alpha)
-        .def_ro("cutoff", &Slater::cutoff);
+        .def_ro("cutoff", &Slater::cutoff)
+        .def_prop_ro(
+            "special_bonds", [](const Slater& p) { return nb::make_tuple(p.s12, p.s13, p.s14); },
+            "Shell weights in 1–2, 1–3, 1–4 order.")
+        .def_ro("coulomb", &Slater::coulomb, "Explicit Coulomb constant or None for run units.");
 
     nb::class_<cpu::task::PairCoulCutParams>(m, "PairCoulCut",
                                              "Truncated Coulomb pair style.\n\n"

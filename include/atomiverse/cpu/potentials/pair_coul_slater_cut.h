@@ -24,13 +24,22 @@ class PairCoulSlaterCut final : public PairPotential
     /// @return Exclusive pair cutoff [run length].
     [[nodiscard]] double cutoff() const { return pair_cutoff(); }
 
+    /// @brief Read the configured shell weights.
+    /// @return Dimensionless 1–2, 1–3 and 1–4 factors, in that order.
+    [[nodiscard]] std::array<double, 3> special_bonds() const { return weights_; }
+    /// @brief Read the explicit Coulomb override.
+    /// @return Constant [energy length / charge²], or no value when using run units.
+    [[nodiscard]] std::optional<double> coulomb_constant() const { return coulomb_; }
+
     /// @brief Scale the complete screened interaction within each bonded shell.
     /// @param s12 Dimensionless 1–2 weight in [0,1].
     /// @param s13 Dimensionless 1–3 weight in [0,1].
     /// @param s14 Dimensionless 1–4 weight in [0,1].
+    /// @throws std::logic_error if a live run owns the resolved interaction.
     void set_special_bonds(double s12, double s13, double s14);
     /// @brief Override the run's Coulomb constant, including any dielectric divisor.
     /// @param k Positive constant [energy length / charge²].
+    /// @throws std::logic_error if a live run owns the resolved interaction.
     void set_coulomb_constant(double k);
 
     [[nodiscard]] std::string name() const override { return "coul/slater/cut"; }
@@ -50,7 +59,7 @@ class PairCoulSlaterCut final : public PairPotential
     double decay_length_;
     std::array<double, 3> weights_{1, 1, 1};
     std::optional<double> coulomb_;
-    double constant_{};
+    std::optional<double> resolved_constant_;
     internal::SpecialPairRows special_;
     md::PairLoop loop_;
 };

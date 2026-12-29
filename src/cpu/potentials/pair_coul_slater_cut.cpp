@@ -84,6 +84,8 @@ PairCoulSlaterCut::PairCoulSlaterCut(double decay_length, double cutoff)
 void PairCoulSlaterCut::set_special_bonds(double s12, double s13, double s14)
 {
     potentials::internal::DampedCoulomb<false>::validate_weights(s12, s13, s14);
+    if (resolved_constant_)
+        throw std::logic_error("Configure Slater electrostatics before starting the run");
     weights_ = {s12, s13, s14};
 }
 
@@ -91,6 +93,8 @@ void PairCoulSlaterCut::set_coulomb_constant(double k)
 {
     if (!std::isfinite(k) || k <= 0)
         throw std::invalid_argument("Coulomb constant must be finite and positive");
+    if (resolved_constant_)
+        throw std::logic_error("Configure Slater electrostatics before starting the run");
     coulomb_ = k;
 }
 
@@ -109,9 +113,9 @@ void PairCoulSlaterCut::build(const BuildContext& ctx)
                 throw std::invalid_argument("Call Frame::build_special_list() after adding bonds");
         }
     }
-    constant_ = coulomb_.value_or(ctx.runtime.units.coulomb_constant());
     special_.build(frame, weights_[0], weights_[1], weights_[2]);
     loop_.build(ctx);
+    resolved_constant_ = coulomb_.value_or(ctx.runtime.units.coulomb_constant());
 }
 
 void PairCoulSlaterCut::compute(const LaunchContext& ctx)
@@ -120,7 +124,7 @@ void PairCoulSlaterCut::compute(const LaunchContext& ctx)
     const double rc_sq = cutoff() * cutoff();
     const auto& pairs = md::PairLoop::covering_list(ctx, rc_sq, "coul/slater/cut");
     const auto [rows, scales, direct] = special_.rows(frame, pairs);
-    const SlaterKernel kernel{frame.span(kAtom_charge).data(), scales, rc_sq, constant_, decay_length_};
+    const SlaterKernel kernel{frame.span(kAtom_charge).data(), scales, rc_sq, *resolved_constant_, decay_length_};
     const auto sums = direct ? loop_.run(ctx, rows, internal::SpecialPairRows::Direct{kernel, special_.topology(frame)})
                              : loop_.run(ctx, rows, kernel);
     sums.flush_to(ctx);
@@ -128,6 +132,7 @@ void PairCoulSlaterCut::compute(const LaunchContext& ctx)
 
 void PairCoulSlaterCut::destroy(const DestroyContext& /*ctx*/)
 {
+    resolved_constant_.reset();
     special_ = {};
     loop_.reset();
 }
