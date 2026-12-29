@@ -478,6 +478,27 @@ def _rmsd_metadynamics(frame, want):
     driver.run(frame, 0)
 
 
+def _electrode_slab():
+    return System(
+        np.array([6, 6, 11, 17]),
+        np.array([[3.3, 4.1, 1.2], [4.1, 3.8, 8.9], [3.4, 3.1, 4.4], [5.0, 4.3, 6.1]]),
+        np.diag([8.0, 9.0, 12.0]),
+        "metal",
+        types=np.arange(1, 5),
+        columns={"charge": [0.0, 0.0, 0.3, -0.2]},
+    )
+
+
+def _joint_slab(frame, want):
+    joint = atv.md.DipoleElectrodeJoint(
+        1.8, [0, 0, 0, 0.8, 0.65], 1.2, 5.0, 1e-17, boundary=atv.md.DipoleElectrodeJoint.Boundary.slab
+    )
+    joint.add_electrode(1, -0.35)
+    joint.add_electrode(2, 0.6)
+    joint.set_thole(0.65)
+    _start(frame, observers=(joint,))
+
+
 def _abf(frame, want):
     driver = atv.md.MD(units="metal")
     driver.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
@@ -939,6 +960,7 @@ METHODS = [
     Method("born-solvent-gbn", polar_water, classical(12.0, lambda: atv.potentials.GbN([1.5, 1.2], [0.85, 0.85])), frozenset({FORCE, SYMMETRY}), _PAIRS),
     Method("born-solvent-obc1", polar_water, classical(None, lambda: atv.potentials.GbObc1([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald-slab", salt_film, classical(5.0, lambda: atv.potentials.pair.Buck(1000.0, 0.3, 0.0, 5.0), lambda: atv.longrange.Ewald2D(0.7, 5.0)), frozenset({FORCE, SYMMETRY, SIZE}), _PAIRS),
+    Method("electrode-joint-slab", _electrode_slab, _joint_slab, frozenset({FORCE, SYMMETRY}), (*_PAIRS, "ATV_BUILD_MD")),
     Method("wall-harmonic", argon, classical(None, lambda: atv.md.FixWallHarmonic(0, -1, 0.0, 0.5, 3.0)), frozenset({FORCE, STRESS}), ("ATV_BUILD_MD",), strain="axes"),
     Method("opes-1d", three_atoms, _opes_1d, frozenset({FORCE, STRESS}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
     Method("rmsd-metadynamics", lambda: argon(3), _rmsd_metadynamics, frozenset({FORCE, STRESS}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),

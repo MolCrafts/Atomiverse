@@ -1332,25 +1332,31 @@ void bind_md(nb::module_& m)
                      "Right minus left edge potential, also in Frame metadata.");
 
     using Joint = cpu::md::DipoleElectrodeJoint;
-    nb::class_<Joint>(m, "DipoleElectrodeJoint",
-                      "Joint electrode charges and induced dipoles. Supply beta, cutoff and "
-                      "accuracy for periodic forces and energy including work.")
-        .def(nb::init<double, std::vector<double>>(), nb::arg("eta"), nb::arg("alpha_by_type"))
-        .def(nb::init<double, std::vector<double>, double, double, double>(), nb::arg("eta"), nb::arg("alpha_by_type"),
-             nb::arg("beta"), nb::arg("cutoff"), nb::arg("accuracy"))
+    auto joint_class = nb::class_<Joint>(m, "DipoleElectrodeJoint",
+                                         "Joint electrode charges and induced dipoles. Supply beta, cutoff and "
+                                         "accuracy for neutral Ewald forces and energy including applied work. "
+                                         "Boundary.slab opens z and needs a NeighborList covering cutoff.");
+    nb::enum_<Joint::Boundary>(joint_class, "Boundary")
+        .value("conducting", Joint::Boundary::conducting)
+        .value("slab", Joint::Boundary::slab);
+    joint_class.def(nb::init<double, std::vector<double>>(), nb::arg("eta"), nb::arg("alpha_by_type"))
+        .def(nb::init<double, std::vector<double>, double, double, double, Joint::Boundary>(), nb::arg("eta"),
+             nb::arg("alpha_by_type"), nb::arg("beta"), nb::arg("cutoff"), nb::arg("accuracy"),
+             nb::arg("boundary") = Joint::Boundary::conducting)
         .def("add_electrode", &Joint::add_electrode, nb::arg("type"), nb::arg("psi"))
         .def("total_charge", &Joint::total_charge)
         .def("set_thole", &Joint::set_thole, nb::arg("a"), "Set the dimensionless Thole damping (zero disables it).")
         .def("set_convergence", &Joint::set_convergence, nb::arg("tol"), nb::arg("dipole_tol") = nb::none(),
-             "Bound absolute changes in charge [e] and dipole [e·Å], or stationarity errors in periodic mode. "
-             "The inner dipole tolerance defaults to tol.")
+             "Bound absolute changes in charge [e] and dipole [e·Å]. The inner dipole tolerance defaults to tol. "
+             "Direct Ewald uses tol for both potential and field stationarity errors.")
         .def("set_max_iter", &Joint::set_max_iter, nb::arg("max_iter"), nb::arg("dipole_max_iter") = nb::none(),
              "Set the limit of the outer iteration. The dipole solve gets twice as many unless dipole_max_iter is "
              "given.")
         .def("set_electroneutrality", &Joint::set_electroneutrality, nb::arg("on"),
-             "Project the total electrode charge to zero.")
+             "Project electrode charge to zero in finite mode. Ewald always neutralizes the entire system.")
         .def("set_xy_image_range", &Joint::set_xy_image_range, nb::arg("range"),
              "Sum this many periodic images on each side along x and y.")
+        .def_prop_ro("boundary", &Joint::boundary, "Ewald boundary, or None for the finite-cell iteration.")
         .def("set_rebuild_matrix_every_step", &Joint::set_rebuild_matrix_every_step, nb::arg("rebuild"),
              "Enable for moving electrodes with the two-argument constructor. The periodic solve always rebuilds.")
         .def_prop_ro("rebuild_matrix_every_step", &Joint::rebuild_matrix_every_step,
