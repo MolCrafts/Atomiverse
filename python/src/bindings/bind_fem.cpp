@@ -21,6 +21,7 @@
 
 #include "atomiverse/cpu/finite_element/molpy_exchange.h"
 #include "atomiverse/cpu/finite_element/static_problem.h"
+#include "atomiverse/cpu/finite_element/thin_shell.h"
 
 namespace fem = ATV::cpu::fem;
 
@@ -54,6 +55,9 @@ void bind_fem(nb::module_& m)
             "flux) pairs.");
     nb::class_<fem::LinearSegment, fem::Element>(m, "LinearSegment", "Two nodes on a line; the gradient is constant.")
         .def(nb::init<>());
+    nb::class_<fem::LinearTriangle, fem::Element>(
+        m, "LinearTriangle", "Three corners with constant surface gradients and equal shares of each edge.")
+        .def(nb::init<>());
     nb::class_<fem::LinearTetrahedron, fem::Element>(m, "LinearTetrahedron", "Four nodes; the gradient is constant.")
         .def(nb::init<>());
     nb::class_<fem::QuadraticTetrahedron, fem::Element>(
@@ -77,6 +81,13 @@ void bind_fem(nb::module_& m)
                                                "Small-strain isotropic elasticity. Unknowns: ux, uy, uz [m]; loads: "
                                                "forces [N].")
         .def(nb::init<double, double>(), nb::arg("youngs_modulus"), nb::arg("poisson_ratio"));
+    nb::class_<fem::ThinShell, fem::WeakForm>(
+        m, "ThinShell",
+        "Isotropic membrane and Kirchhoff bending on LinearTriangle parallel to xy. "
+        "Young's modulus [Pa] and thickness [m] must be positive, -1 < poisson_ratio < 0.5. "
+        "Apply forces [N] to ux, uy, uz and moments [N m] to slope_x, slope_y, the positive derivatives of uz.")
+        .def(nb::init<double, double, double>(), nb::arg("youngs_modulus"), nb::arg("poisson_ratio"),
+             nb::arg("thickness"));
     nb::class_<fem::AxialBar, fem::WeakForm>(m, "AxialBar",
                                              "A straight bar along x that only stretches, for LinearSegment. "
                                              "Unknown: ux [m]; load: force [N]. axial_stiffness is Young's modulus "

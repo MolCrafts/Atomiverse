@@ -45,6 +45,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::LinearSegment
 
+::: ATV::cpu::fem::LinearTriangle
+
 ::: ATV::cpu::fem::LinearTetrahedron
 
 ::: ATV::cpu::fem::QuadraticTetrahedron
@@ -64,6 +66,8 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::fem::WeakForm::add
 
 ::: ATV::cpu::fem::Elasticity
+
+::: ATV::cpu::fem::ThinShell
 
 ::: ATV::cpu::fem::AxialBar
 

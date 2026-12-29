@@ -538,6 +538,7 @@ if(ATV_BUILD_FEM)
         APPEND ATOMIVERSE_SRCS
         src/cpu/finite_element/element.cpp
         src/cpu/finite_element/weak_form.cpp
+        src/cpu/finite_element/thin_shell.cpp
         src/cpu/finite_element/sparse_matrix.cpp
         src/cpu/finite_element/linear_solver.cpp
         src/cpu/finite_element/assembly.cpp

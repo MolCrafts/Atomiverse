@@ -234,6 +234,37 @@ def _tied_atoms(frame, want):
     )
 
 
+def _thin_shell(frame, want):
+    """Minimize qᵀ K q / 2 − fᵀ q with f = P (R − R0) on a clamped strip."""
+    fem = atv.finite_element
+    atoms = frame["atoms"]
+    position = np.column_stack([atoms[k] for k in "xyz"])
+    # Consistent reduced units. P has units of force per length.
+    coupling = np.array([5.0, 5.0, 0.25])
+    load = coupling * (position - [[4, 5, 5], [6, 5, 5], [8, 5, 5]])
+    nodes, elements = molpy.Block(), molpy.Block()
+    nodes["x"] = np.repeat([0.0, 1.0], 3)
+    nodes["y"] = np.tile([0.0, 0.5, 1.0], 2)
+    nodes["z"] = np.zeros(6)
+    for j, name in enumerate(("ux", "uy", "uz", "slope_x", "slope_y")):
+        nodes[name] = np.zeros(6)
+        nodes[name + "_held"] = np.array([1, 1, 1, 0, 0, 0], dtype=np.int32)
+        nodes[name + "_load"] = np.r_[np.zeros(3), load[:, j]] if j < 3 else np.zeros(6)
+    elements["nodes"] = np.array([[0, 3, 4], [0, 4, 1], [1, 4, 5], [1, 5, 2]], dtype=np.uint64)
+    frame["nodes"], frame["elements"] = nodes, elements
+    problem = fem.StaticProblem(tol=1e-10)
+    problem.set_element(fem.LinearTriangle())
+    problem.set_weak_form(fem.ThinShell(11250, 0.25, 0.1))
+    problem.set_linear_solver(fem.BandCholesky())
+    problem.run(frame)
+    # At equilibrium Kq = f, so the potential is −fᵀq/2 and stationarity gives F = Pᵀq.
+    q = np.column_stack([frame["nodes"]["u" + k][3:] for k in "xyz"])
+    frame.meta["energy"] = float(-0.5 * np.vdot(load, q))
+    if FORCE in want:
+        for k, column in zip("xyz", (coupling * q).T, strict=True):
+            atoms.insert("f" + k, column.copy())
+
+
 def _pw(frame, want):
     """The cutoff follows the volume: a uniform strain changes no plane wave of the basis."""
 
@@ -336,6 +367,7 @@ METHODS = [
     Method("gfn1", water, evaluator(lambda: atv.semiempirical.GFN1()), _ISOLATED, (_SQM,)),
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
+    Method("thin-shell", three_atoms, _thin_shell, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     # molecular orbitals and densities
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),

@@ -1,0 +1,102 @@
+#include "atomiverse/cpu/finite_element/thin_shell.h"
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <stdexcept>
+
+namespace ATV::cpu::fem
+{
+
+ThinShell::ThinShell(double youngs_modulus, double poisson_ratio, double thickness) : poisson_(poisson_ratio)
+{
+    if (!(youngs_modulus > 0 && std::isfinite(youngs_modulus) && poisson_ > -1 && poisson_ < 0.5 && thickness > 0 &&
+          std::isfinite(thickness)))
+        throw std::invalid_argument(
+            "ThinShell needs positive finite Young's modulus and thickness and -1 < Poisson's ratio < 0.5");
+    membrane_ = youngs_modulus * thickness / (1 - poisson_ * poisson_);
+    bending_ = membrane_ * thickness * thickness / 12;
+}
+
+void ThinShell::add(std::span<const Vec3> gradient, double area, std::span<double> matrix) const
+{
+    constexpr std::size_t kSize = 3 * kUnknowns.size();
+    if (gradient.size() != 3 || matrix.size() != kSize * kSize || !(area > 0 && std::isfinite(area)))
+        throw std::invalid_argument("ThinShell needs a LinearTriangle of positive area and a 15 by 15 matrix");
+    for (const Vec3& g : gradient)
+    {
+        if (g.z() != 0 || !std::isfinite(g.x()) || !std::isfinite(g.y()))
+            throw std::invalid_argument("ThinShell needs a finite triangle parallel to the xy plane");
+    }
+
+    // The edge from i to j is perpendicular to the opposite barycentric gradient.
+    const double det = gradient[1].cross(gradient[2]).z();
+    if (det == 0 || !std::isfinite(det))
+        throw std::invalid_argument("ThinShell needs independent barycentric gradients");
+    std::array<Vec3, 3> edge, direction;
+    std::array<Vec3, 6> strain;
+    for (int i = 0; i < 3; ++i)
+    {
+        const Vec3& opposite = gradient[(i + 2) % 3];
+        edge[i] = Vec3(opposite.y(), -opposite.x(), 0) / det;
+        const double squared = edge[i].norm_squared();
+        if (!(squared > 0 && std::isfinite(squared)))
+            throw std::invalid_argument("ThinShell needs three finite edges of positive length");
+        direction[i] = edge[i] * (6 / squared);
+        strain[2 * i] = {gradient[i].x(), 0, gradient[i].y()};
+        strain[2 * i + 1] = {0, gradient[i].y(), gradient[i].x()};
+    }
+
+    // Both blocks use the plane-stress law with engineering shear.
+    // Integrating the odd term in z gives zero membrane/bending coupling.
+    const auto accumulate = [&](const auto& columns, const auto& rows, double weight) {
+        for (std::size_t i = 0; i < columns.size(); ++i)
+        {
+            const Vec3& b = columns[i];
+            const Vec3 stress(b.x() + poisson_ * b.y(), b.y() + poisson_ * b.x(), (1 - poisson_) * b.z() / 2);
+            for (std::size_t j = 0; j <= i; ++j)
+            {
+                const double entry = weight * stress.dot(columns[j]);
+                matrix[rows[i] * kSize + rows[j]] += entry;
+                if (i != j)
+                    matrix[rows[j] * kSize + rows[i]] += entry;
+            }
+        }
+    };
+    accumulate(strain, std::array{0, 1, 5, 6, 10, 11}, area * membrane_);
+
+    // Discrete Kirchhoff triangle (Batoz, Bathe & Ho, 1980, doi:10.1002/nme.1620151205).
+    // Add 6 Li Lj e/|e|² times r = wj - wi - (βi + βj)·e/2 to the linear slope.
+    // This enforces the cubic edge's tangential derivative at its midpoint
+    // and leaves the normal slope linear. For quadratic w every r vanishes.
+    // Curvatures are linear, so the three edge midpoints integrate their products exactly.
+    for (int opposite = 0; opposite < 3; ++opposite)
+    {
+        std::array<double, 3> l{0.5, 0.5, 0.5};
+        l[opposite] = 0;
+        std::array<Vec3, 9> curvature{};
+        for (int i = 0; i < 3; ++i)
+        {
+            curvature[3 * i + 1] = strain[2 * i];
+            curvature[3 * i + 2] = strain[2 * i + 1];
+        }
+        for (int i = 0; i < 3; ++i)
+        {
+            const int j = (i + 1) % 3;
+            const Vec3 g = gradient[j] * l[i] + gradient[i] * l[j];
+            const Vec3& d = direction[i];
+            const Vec3 correction(d.x() * g.x(), d.y() * g.y(), d.x() * g.y() + d.y() * g.x());
+            curvature[3 * i] = curvature[3 * i] - correction;
+            curvature[3 * j] = curvature[3 * j] + correction;
+            for (int a = 0; a < 2; ++a)
+            {
+                const Vec3 slope = correction * (edge[i][a] / 2);
+                for (int node : {i, j})
+                    curvature[3 * node + 1 + a] = curvature[3 * node + 1 + a] - slope;
+            }
+        }
+        accumulate(curvature, std::array{2, 3, 4, 7, 8, 9, 12, 13, 14}, area * bending_ / 3);
+    }
+}
+
+} // namespace ATV::cpu::fem
