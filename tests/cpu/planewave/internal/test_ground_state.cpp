@@ -17,7 +17,7 @@ namespace
 
 PW hydrogen(int max_iter)
 {
-    PW method({std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6, 1);
+    PW method({std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6);
     method.set_max_iter(max_iter);
     return method;
 }
@@ -41,7 +41,7 @@ TEST(GroundState, CopyPwParamsPreservesCorrelationCoefficients)
 {
     for (bool rounded_pw92 : {false, true})
     {
-        const PW method({std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6, 1,
+        const PW method({std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6,
                         ATV::cpu::xc::XCType::PBE, {}, rounded_pw92);
         EXPECT_EQ(internal::copy_pw_params(method).rounded_pw92(), rounded_pw92);
     }
@@ -87,7 +87,7 @@ TEST(GroundState, SolveGroundStateFreezesPotentialOfFinalDensity)
 
 TEST(GroundState, SolveGroundStateRejectsTs)
 {
-    const PW method({std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6, 1,
+    const PW method({std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6,
                     ATV::cpu::xc::XCType::PBE, ATV::pw::TS{});
     EXPECT_THROW(internal::solve_ground_state(molecule(), method), std::invalid_argument);
 }

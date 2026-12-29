@@ -8,8 +8,8 @@
 /// The cell is the 8-atom conventional diamond-Si cube (a = 5.43 Å)
 /// replicated --size per axis (1/2/3 -> 8/64/216 atoms; default 1).
 /// --param upf=PATH (default tests/data/pw/Si_lda_nc.upf, PseudoDojo ONCV
-/// LDA), ecut_ry (15), k_mesh (1), tol (1e-6) and max_iter (100) set the
-/// SCF. The pseudopotential parse (build) and CUDA context creation happen
+/// LDA), ecut_ry (15), k_mesh (1, points per axis, centered on Γ), tol (1e-6)
+/// and max_iter (100) set the SCF. The pseudopotential parse (build) and CUDA context creation happen
 /// before the samples; a sample is one run(frame) of the built method:
 /// geometry-dependent setup plus the full SCF. Checks: convergence is
 /// required; the energy per atom against the PseudoDojo ABINIT converged
@@ -94,8 +94,9 @@ std::unique_ptr<Method> built(const Settings& o, const cpu::Frame& frame)
     // LSDA: the CUDA device envelope.
     auto potential = std::make_shared<cpu::pw::UpfPseudopotential>(o.upf);
     auto m = std::make_unique<Method>(
-        std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>{potential}, o.ecut_ry, o.k_mesh,
+        std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>{potential}, o.ecut_ry,
         cpu::xc::XCType::LSDA);
+    m->set_k_points({{o.k_mesh, o.k_mesh, o.k_mesh}, true, false});
     m->set_convergence(o.tol);
     m->set_max_iter(o.max_iter);
     m->build(frame);

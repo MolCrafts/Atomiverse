@@ -6,7 +6,7 @@ using namespace ATV::cpu::pw;
 
 TEST(BerryPolarization, ComputeRejectsSmearingBeforeSetup)
 {
-    PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 15., 2};
+    PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 15.};
     method.set_smearing(ATV::electronic::Smearing::gaussian);
     try
     {

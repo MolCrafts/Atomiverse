@@ -809,7 +809,7 @@ TEST(DeviceBandSolver, EnqueueScfRepeatsFreshRunAfterBuildKpoints)
                 cell(row, column) = row == column ? 0 : 2.715;
         }
         frame.box.set_cell(cell);
-        host::setup_pw_problem(frame, std::span{&silicon, 1}, 6., 1, problem.setup, problem.ws);
+        host::setup_pw_problem(frame, std::span{&silicon, 1}, 6., {}, problem.setup, problem.ws);
     };
     Problem first;
     Problem moved;

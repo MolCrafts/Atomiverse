@@ -115,7 +115,7 @@ atoms.insert("z", np.array([1.1, 2.1]))
 frame["atoms"] = atoms
 
 si = UpfPseudopotential("tests/data/pw/Si_nlcc.upf")
-pw = PW(potentials=[si], ecut_ry=12, k_mesh=1, xc="PBE", ecutrho_ry=72)
+pw = PW(potentials=[si], ecut_ry=12, xc="PBE", ecutrho_ry=72)
 pw.set_grid([48] * 3)
 pw.set_mixing(0.25)
 pw.set_convergence(1e-9)
@@ -170,7 +170,10 @@ weighted sum over a discrete **Monkhorst-Pack mesh**:
 \]
 
 A converged silicon calculation uses a $4\times4\times4$ mesh or finer; the
-example uses $2\times2\times2$ for speed (`PW::k_mesh = 2`).
+example uses $2\times2\times2$ for speed. The default is Γ alone. `set_k_points` takes a `MonkhorstPack`,
+whose `gamma_centered` keeps Γ on an even mesh. By default the mesh is folded by
+time reversal: one point of each pair ±k carries the weight of both, with the
+same energy, forces and stress.
 
 ## The plane-wave SCF cycle
 
@@ -239,7 +242,7 @@ atoms.insert("mass", np.array([1.008]))
 atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
 frame["atoms"] = atoms
 
-pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6.0, k_mesh=1, xc="PBE")
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6.0, xc="PBE")
 pw.set_spin(True, multiplicity=2)
 pw.set_smearing("methfessel_paxton", width_ry=0.04)  # Ry
 pw.set_extra_bands(3)
@@ -326,7 +329,7 @@ atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(6.0)
 
-pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=5.0, k_mesh=1, xc="PZ81")
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=5.0, xc="PZ81")
 pw.set_spin(True, multiplicity=2)
 pw.set_mixing(0.5)
 pw.set_max_iter(60)
@@ -352,7 +355,7 @@ D2 force on the atom.
 ```python
 from atomiverse.pw import D2, GthPseudopotential, PW
 
-pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=5.0, k_mesh=1, xc="PBE", dispersion=D2())
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=5.0, xc="PBE", dispersion=D2())
 pw.set_spin(True, multiplicity=2)
 pw.set_mixing(0.5)
 pw.set_max_iter(60)
@@ -379,8 +382,8 @@ breakdown stays on `last_result()`). Run it through the one-pass
 #include "atomiverse/cpu/planewave/pw.h"
 
 cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-               30.0,  // wavefunction cutoff [Ry]
-               4};    // 4x4x4 Monkhorst-Pack mesh
+               30.0};      // wavefunction cutoff [Ry]
+pw.set_k_points({{4, 4, 4}, /*gamma_centered=*/true});
 pw.set_convergence(1e-6);  // SCF tolerance on the density change
 
 cpu::single_point(frame, pw);           // frame.meta.get(kEnergy) (eV)
@@ -428,7 +431,7 @@ for axis in "xyz":
 atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
 atoms.insert("pw_species", np.array([0, 1], dtype=np.uint64))
 frame["atoms"] = atoms
-pw = PW(potentials=providers, ecut_ry=26, k_mesh=1, xc="PBE")
+pw = PW(potentials=providers, ecut_ry=26, xc="PBE")
 print(pw.calc_energy(frame).energy_ha)
 ```
 
@@ -453,7 +456,7 @@ standalone method. A parent driver rejects it during setup because
 rebuilding the periodic grid for moving ions requires a host wait.
 
 Python `CudaPW` accepts fixed occupations (`"none"`) and `"fermi_dirac"` on any
-k mesh, closed-shell or spin-polarized. TS itself needs `k_mesh=1` and
+k mesh, closed-shell or spin-polarized. TS itself needs Γ alone and
 `"fermi_dirac"`.
 
 The dispersion potential changes the density during SCF. The explicit
@@ -487,7 +490,6 @@ frame["atoms"] = atoms
 pw = PW(
     potentials=[UpfPseudopotential("tests/data/pw/Si_nlcc.upf")],
     ecut_ry=12,
-    k_mesh=1,
     xc="PBE",
     dispersion=TS(shell_tolerance_ha=1e-8),
 )
@@ -540,7 +542,8 @@ scalars each iteration. The host keeps the geometry work: problem assembly and
 the per-k tables.
 
 ```cpp
-cuda::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si_lda_nc.upf")}, 15.0, 2, cpu::xc::XCType::LSDA};
+cuda::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si_lda_nc.upf")}, 15.0, cpu::xc::XCType::LSDA};
+pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 pw.build(frame);
 const auto& r = pw.calc_energy(frame);    // r.energy [Ry], r.energy_ha [Ha]
 ```
@@ -566,7 +569,7 @@ and XC grid. These small cutoffs are for reproducing the example.
 ```python
 import molpy
 import numpy as np
-from atomiverse.pw import GthPseudopotential, PW
+from atomiverse.pw import GthPseudopotential, MonkhorstPack, PW
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -578,7 +581,8 @@ atoms.insert("mass", np.full(2, 1.008))
 atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
 frame["atoms"] = atoms
 frame.box = molpy.Box(molpy.core.Cell.matrix([[4.2, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]))
-pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, k_mesh=2, xc="PBE")
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, xc="PBE")
+pw.set_k_points(MonkhorstPack((2, 2, 2), gamma_centered=True))
 pw.set_spin(True, multiplicity=3)
 pw.set_grid((72, 72, 72))
 pw.set_convergence(1e-9)
@@ -605,7 +609,7 @@ before using it as a validation target.
 
 ## Reference results: Silicon Diamond
 
-Tutorial settings: **ecut = 15 Ry**, **k_mesh = 2** (seconds, not production):
+Tutorial settings: **ecut = 15 Ry**, **2×2×2 k points** (seconds, not production):
 
 | | Atomiverse |
 |---|---:|
@@ -622,7 +626,8 @@ completeness; production acceptance in the regressions suite compares **EOS**
 the regression reference notes.
 
 ```cpp
-cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("…/Si_lda_nc.upf")}, 15.0, 2};  // tutorial; ~30 Ry for production Si
+cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("…/Si_lda_nc.upf")}, 15.0};  // tutorial; ~30 Ry for production Si
+pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 cpu::single_point(frame, pw);           // frame.meta.get(kEnergy) (eV)
 auto res = pw.last_result();            // Ry / Ha on the result object
 ```

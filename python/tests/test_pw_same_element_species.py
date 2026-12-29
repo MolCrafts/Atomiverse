@@ -43,9 +43,7 @@ def solve(case, reverse=False, collapse=False):
     atoms.insert("atomic_number", np.full(len(rows), 14, dtype=np.uint32))
     atoms.insert("pw_species", np.array(slots, dtype=np.uint64) * (0 if collapse else 1))
     frame["atoms"] = atoms
-    pw = PW(
-        potentials=[UpfPseudopotential(str(DATA / p)) for p in paths], ecut_ry=26, k_mesh=1, xc="PBE", rounded_pw92=True
-    )
+    pw = PW(potentials=[UpfPseudopotential(str(DATA / p)) for p in paths], ecut_ry=26, xc="PBE", rounded_pw92=True)
     pw.set_grid([36] * 3)
     pw.set_convergence(1e-12)
     pw.set_mixing(0.5)

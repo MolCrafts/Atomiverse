@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/cpu/electronic/k_points.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
@@ -22,7 +23,6 @@ using basis_data::DftbElementRow;
 using internal::dftb2::bloch_phase;
 using internal::dftb2::Cplx;
 using internal::dftb2::CplxMatrix;
-using internal::dftb2::KPoint;
 using internal::dftb2::lattice_images_for;
 using internal::dftb2::pair_rcut_A;
 using internal::dftb2::repulsive_energy;
@@ -32,75 +32,6 @@ using internal::dftb2::spin_energy;
 
 namespace
 {
-
-/// Monkhorst–Pack: κ_d = (2r − N − 1)/(2N), r = 1..N.
-/// A Γ-centered mesh adds half a spacing on the even axes.
-std::vector<KPoint> monkhorst_pack_mesh(const ATV::electronic::MonkhorstPack& k_points)
-{
-    const auto& mesh = k_points.mesh;
-    std::vector<KPoint> full;
-    const double w0 = 1.0 / (static_cast<double>(mesh[0]) * mesh[1] * mesh[2]);
-    for (int r0 = 1; r0 <= mesh[0]; ++r0)
-    {
-        for (int r1 = 1; r1 <= mesh[1]; ++r1)
-        {
-            for (int r2 = 1; r2 <= mesh[2]; ++r2)
-            {
-                KPoint kp;
-                const int r[3] = {r0, r1, r2};
-                for (int d = 0; d < 3; ++d)
-                {
-                    const int shift = k_points.gamma_centered && mesh[d] % 2 == 0 ? 1 : 0;
-                    double f = (2.0 * r[d] - mesh[d] - 1.0 + shift) / (2.0 * static_cast<double>(mesh[d]));
-                    f -= std::floor(f + 0.5);
-                    if (f <= -0.5)
-                        f += 1.0;
-                    kp.frac[d] = f;
-                }
-                kp.weight = w0;
-                full.push_back(kp);
-            }
-        }
-    }
-
-    if (!k_points.time_reversal)
-        return full;
-
-    std::vector<KPoint> folded;
-    std::vector<bool> used(full.size(), false);
-    constexpr double tol = 1e-12;
-    auto same = [&](const double a[3], const double b[3]) {
-        for (int d = 0; d < 3; ++d)
-        {
-            double diff = a[d] - b[d];
-            diff -= std::nearbyint(diff);
-            if (std::abs(diff) > tol)
-                return false;
-        }
-        return true;
-    };
-    for (std::size_t i = 0; i < full.size(); ++i)
-    {
-        if (used[i])
-            continue;
-        used[i] = true;
-        KPoint kp = full[i];
-        const double neg[3] = {-kp.frac[0], -kp.frac[1], -kp.frac[2]};
-        for (std::size_t j = i + 1; j < full.size(); ++j)
-        {
-            if (used[j])
-                continue;
-            if (same(full[j].frac, neg))
-            {
-                used[j] = true;
-                kp.weight += full[j].weight;
-                break;
-            }
-        }
-        folded.push_back(kp);
-    }
-    return folded;
-}
 
 /// Write directed real SK block scaled by complex phase into H0/S.
 void fill_sk_block_phased(const DftbElementRow& ea, const DftbElementRow& eb, double dx, double dy, double dz, double r,
@@ -344,7 +275,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     if (n_occ > n_ao)
         throw std::runtime_error("DFTB2 multi-k: n_occ exceeds basis size (no fractional fill)");
 
-    const std::vector<KPoint> kpts = monkhorst_pack_mesh(k_points);
+    const auto kpts = electronic::sample_kpoints(k_points);
     const std::size_t nk = kpts.size();
     std::vector<CplxMatrix> H0k(nk);
     std::vector<CplxMatrix> Sk(nk);
@@ -477,7 +408,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
     if (n_alpha > n_ao || n_beta > n_ao)
         throw std::runtime_error("DFTB2 multi-k open shell: n_alpha/n_beta exceeds basis size");
 
-    const std::vector<KPoint> kpts = monkhorst_pack_mesh(k_points);
+    const auto kpts = electronic::sample_kpoints(k_points);
     const std::size_t nk = kpts.size();
     std::vector<CplxMatrix> H0k(nk);
     std::vector<CplxMatrix> Sk(nk);

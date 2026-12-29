@@ -201,8 +201,8 @@ the provider's explicit element. See the [independent extension](https://github.
 using namespace ATV;
 
 cpu::pw::PW pw{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4"),  // in-tree analytic GTH (Si, 4 valence e⁻)
-               30.0,                                       // wavefunction cutoff [Ry]
-               4};                                         // Monkhorst-Pack mesh per dimension
+               30.0};                                           // wavefunction cutoff [Ry]
+pw.set_k_points({{4, 4, 4}, /*gamma_centered=*/true});
 cpu::single_point(frame, pw);             // frame.meta.get(ATV::kEnergy) (eV)
 ```
 

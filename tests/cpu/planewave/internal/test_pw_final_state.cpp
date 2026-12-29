@@ -178,7 +178,8 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
     const auto& c = GetParam();
     const auto frame = silicon();
     auto potential = std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4");
-    cpu::pw::PW method{{potential}, 12, c.mesh, cpu::xc::XCType::LSDA};
+    cpu::pw::PW method{{potential}, 12, cpu::xc::XCType::LSDA};
+    method.set_k_points({{c.mesh, c.mesh, c.mesh}, true, false});
     method.set_convergence(1e-10);
     method.set_spin(c.style != 0, c.style == 2 ? 9 : 1);
     method.set_smearing(c.smearing, .08); // Ry; finite-temperature component fixture only.
@@ -186,7 +187,8 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
     PWSetup problem;
     PWWorkspace ws;
     const std::array<int, 3> padded{32, 36, 40};
-    setup_pw_problem(frame, method.potentials(), 12, c.mesh, problem, ws, c.padded ? padded : std::array<int, 3>{});
+    setup_pw_problem(frame, method.potentials(), 12, method.k_points(), problem, ws,
+                     c.padded ? padded : std::array<int, 3>{});
     if (c.padded)
     {
         ASSERT_NE(compact_band_grid(problem.gv0, problem.mesh.gv_k, padded), padded);

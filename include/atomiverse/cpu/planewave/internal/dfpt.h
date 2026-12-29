@@ -137,7 +137,9 @@ DfptGammaOutput dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& me
 /// matches the Γ path (use the Γ entry for production Γ runs — this path
 /// always builds k and k+q tables).
 ///
-/// @param q_frac Phonon wavevector in fractional crystal coordinates.
+/// @param q_frac Phonon wavevector in fractional crystal coordinates. The
+///        perturbation tells k from −k, so the ground state is solved on the
+///        whole mesh of `method` even when that is folded by time reversal.
 DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method, const Vec3& q_frac, AccReal response_tol,
                                    int response_max_iter, AccReal cg_tol, int cg_max_iter, AccReal mix_beta);
 

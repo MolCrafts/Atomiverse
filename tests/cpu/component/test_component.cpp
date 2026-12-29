@@ -119,9 +119,9 @@ TEST(Component, ProvidesEnergyAndForceMatchesTheClass)
     expect_provides("IPEA", IPEA{}, true, true);
 #endif
 #ifdef ATV_HAS_PW
-    expect_provides(
-        "PW", cpu::pw::PW{{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 30.0, 4},
-        true, true);
+    expect_provides("PW",
+                    cpu::pw::PW{{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 30.0},
+                    true, true);
 #ifdef ATV_HAS_GPW
     expect_provides("GpwDft", cpu::gpw::GpwDft{std::vector<cpu::gpw::Kind>{}, 300.0, cpu::xc::XCType::PADE}, true,
                     true);

@@ -609,7 +609,7 @@ as a low-budget stand-in for one-shot KS, same H₂O / PBE / DZVP-MOLOPT-GTH /
 
 Zero-SCF linearized XL-BOMD on Monkhorst–Pack meshes, RKS and collinear UKS,
 with complex Bloch densities: the `XlBomdLinearized` tag on a `GPWEvaluator`
-whose `GpwDft` `k_mesh` is non-Γ; one `cpu::electronic::XlBomdCplx` per sampled
+whose `GpwDft` samples more than Γ; one `cpu::electronic::XlBomdCplx` per sampled
 (k, σ). The cold seed runs one full multi-k SCF; warm steps do one KS build at
 fixed \(\{n_k\}\) (`max_iter = 0`), one generalized diagonalization per (k, σ)
 → \(D_k^\sigma = q[n]\), and the k-weighted shadow energy

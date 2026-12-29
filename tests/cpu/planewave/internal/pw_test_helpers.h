@@ -76,7 +76,7 @@ void check_provider_lifetime()
     auto provider = std::make_shared<const SampledNc>();
     const std::weak_ptr<const SampledNc> observer = provider;
     {
-        const Method method({provider}, 12.0, 1);
+        const Method method({provider}, 12.0);
         provider.reset();
         ASSERT_FALSE(observer.expired());
         ASSERT_EQ(method.potentials().size(), 1u);
@@ -88,9 +88,9 @@ void check_provider_lifetime()
 template <class Method>
 void check_invalid_providers()
 {
-    EXPECT_THROW(Method({}, 12.0, 1), std::invalid_argument);
+    EXPECT_THROW(Method({}, 12.0), std::invalid_argument);
     const auto provider = std::make_shared<const SampledNc>();
-    EXPECT_THROW(Method({provider, nullptr}, 12.0, 1), std::invalid_argument);
+    EXPECT_THROW(Method({provider, nullptr}, 12.0), std::invalid_argument);
 }
 
 /// Five Gaussian KB projectors, interleaved 2x2 p / 3x3 s blocks, on a

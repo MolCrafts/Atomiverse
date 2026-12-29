@@ -168,6 +168,9 @@ class GpwParameters
 
     /// @brief Minimize the energy over the occupied orbitals instead of
     ///        diagonalizing the Hamiltonian.
+    ///
+    /// The occupied orbitals stay filled, so `build()` refuses it together with
+    /// `set_smearing`; diagonalize there.
     /// @param on Use the orbital transformation (OT). Default off.
     void set_orbital_transformation(bool on);
     /// @brief Whether the OT minimizer replaces diagonalization.

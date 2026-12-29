@@ -4143,8 +4143,8 @@ The trap requires a nonperiodic Frame.
 pw = atv.pw.PW(
     potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")],  # analytic GTH for Si; no external file
     ecut_ry=30.0,
-    k_mesh=4,
 )
+pw.set_k_points(atv.pw.MonkhorstPack((4, 4, 4), gamma_centered=True))
 pw.build(frame)
 result = pw.calc_energy(frame)
 print(result.energy)  # [Ry]
@@ -4157,7 +4157,7 @@ print(result.converged, result.iterations)
 from atomiverse.pw import GthPseudopotential, PW
 
 si = GthPseudopotential(14, "GTH-PBE-q4")
-pw = PW(potentials=[si], ecut_ry=12, k_mesh=1, ecutrho_ry=72)
+pw = PW(potentials=[si], ecut_ry=12, ecutrho_ry=72)
 assert pw.ecutrho_ry == 72
 ```
 
@@ -4233,7 +4233,7 @@ for axis, offset in zip("xyz", [1.173, 1.037, 1.129]):
 frame["atoms"] = atoms
 
 model = D2(scale=0.82, cutoff_bohr=17.3, elements={14: (120, 3.1), 6: (32, 2.6)})
-pw = PW(potentials=[GthPseudopotential(z, "GTH-PBE-q4") for z in (14, 6)], ecut_ry=16, k_mesh=1, dispersion=model)
+pw = PW(potentials=[GthPseudopotential(z, "GTH-PBE-q4") for z in (14, 6)], ecut_ry=16, dispersion=model)
 pw.set_grid((16, 16, 16))
 pw.set_mixing(0.3)
 pw.set_convergence(1e-9)
@@ -4305,8 +4305,9 @@ result conventions do not change the shared Frame units.
 
 ```python
 pw = atv.pw.PW(
-    potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=30.0, k_mesh=4, xc="LSDA"
+    potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=30.0, xc="LSDA"
 )  # name, not an enum; unknown names raise ValueError
+pw.set_k_points(atv.pw.MonkhorstPack((4, 4, 4), gamma_centered=True))
 # Collinear; needed for an odd electron count. With fixed occupations
 # N↑ − N↓ = M − 1 exactly; the default M is the lowest one possible.
 pw.set_spin(True, multiplicity=1)
@@ -4327,7 +4328,7 @@ letting the occupations be fractional.
 
 A pinned example: Si₂ in the fcc primitive cell at *a* = 5.43 Å with one atom
 displaced +0.08 Å along *x*, `GTH-PBE-q4`, `ecut_ry = 8`, Γ-only
-(`k_mesh = 1`), `tol = 1e-6`, `max_iter = 40`, `xc = "LSDA"` gives
+(the default), `tol = 1e-6`, `max_iter = 40`, `xc = "LSDA"` gives
 max|F| = 2.517979 eV/Å — the CPU number
 section `cuda-pw-forces` of case `pw/rks` pins, where
 it is the oracle for the CUDA twin.
@@ -4339,7 +4340,7 @@ from atomiverse.md import MD
 from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.pw import PW, GthPseudopotential
 
-pw = PW(potentials=[GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=8.0, k_mesh=1)
+pw = PW(potentials=[GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=8.0)
 pw.set_convergence(1e-4)
 pw.set_max_iter(12)  # one step is one whole SCF — budget it
 

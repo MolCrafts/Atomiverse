@@ -361,9 +361,9 @@ TEST(PwSetup, SetupPwProblemExpandsOnlyDensitySphere)
     PWWorkspace same_ws;
     PWWorkspace dense_ws;
     const auto providers = std::span{&provider, 1};
-    setup_pw_problem(frame, providers, 5, 2, base, ws);
-    setup_pw_problem(frame, providers, 5, 2, same, same_ws, {}, 20);
-    setup_pw_problem(frame, providers, 5, 2, dense, dense_ws, {}, 40);
+    setup_pw_problem(frame, providers, 5, {{2, 2, 2}, true, false}, base, ws);
+    setup_pw_problem(frame, providers, 5, {{2, 2, 2}, true, false}, same, same_ws, {}, 20);
+    setup_pw_problem(frame, providers, 5, {{2, 2, 2}, true, false}, dense, dense_ws, {}, 40);
     EXPECT_EQ(base.gv0.ekin, same.gv0.ekin);
     EXPECT_GT(dense.gv0.count(), base.gv0.count());
     EXPECT_EQ(dense_ws.n_g, dense.gv0.count());
@@ -381,9 +381,11 @@ TEST(PwSetup, SetupPwProblemExpandsOnlyDensitySphere)
         EXPECT_EQ(a.ekin, b.ekin);
     }
     std::array grid{base.gv0.nx, base.gv0.ny, base.gv0.nz};
-    EXPECT_THROW(setup_pw_problem(frame, providers, 5, 2, same, same_ws, grid, 40), std::invalid_argument);
+    EXPECT_THROW(setup_pw_problem(frame, providers, 5, {{2, 2, 2}, true, false}, same, same_ws, grid, 40),
+                 std::invalid_argument);
     for (double cutoff : {40000., std::numeric_limits<double>::max()})
-        EXPECT_THROW(setup_pw_problem(frame, providers, 5, 2, same, same_ws, {}, cutoff), std::invalid_argument);
+        EXPECT_THROW(setup_pw_problem(frame, providers, 5, {{2, 2, 2}, true, false}, same, same_ws, {}, cutoff),
+                     std::invalid_argument);
 }
 
 TEST(PwSetup, SetupPwProblemRejectsInvalidExplicitGrid)
@@ -395,7 +397,7 @@ TEST(PwSetup, SetupPwProblemRejectsInvalidExplicitGrid)
     frame.box = cpu::Box::cubic(4);
     PWSetup automatic;
     PWWorkspace automatic_ws;
-    setup_pw_problem(frame, std::span{&provider, 1}, 5, 1, automatic, automatic_ws);
+    setup_pw_problem(frame, std::span{&provider, 1}, 5, {}, automatic, automatic_ws);
     const auto& gv = automatic.gv0;
     for (int axis = 0; axis < 3; ++axis)
     {
@@ -405,14 +407,14 @@ TEST(PwSetup, SetupPwProblemRejectsInvalidExplicitGrid)
         ASSERT_GT(grid[axis], 0);
         PWSetup setup;
         PWWorkspace workspace;
-        EXPECT_THROW(setup_pw_problem(frame, std::span{&provider, 1}, 5, 1, setup, workspace, grid),
+        EXPECT_THROW(setup_pw_problem(frame, std::span{&provider, 1}, 5, {}, setup, workspace, grid),
                      std::invalid_argument);
     }
     for (int extent : {0, 2, 17, 10000000})
     {
         PWSetup setup;
         PWWorkspace workspace;
-        EXPECT_THROW(setup_pw_problem(frame, std::span{&provider, 1}, 5, 1, setup, workspace, {16, extent, 20}),
+        EXPECT_THROW(setup_pw_problem(frame, std::span{&provider, 1}, 5, {}, setup, workspace, {16, extent, 20}),
                      std::invalid_argument);
     }
 }
@@ -427,7 +429,7 @@ TEST(PwSetup, PrepareBandWorkspacePreservesExplicitQuadrature)
     PWSetup setup;
     PWWorkspace full;
     PWWorkspace compact;
-    setup_pw_problem(frame, std::span{&provider, 1}, 5, 2, setup, full, {24, 28, 30});
+    setup_pw_problem(frame, std::span{&provider, 1}, 5, {{2, 2, 2}, true, false}, setup, full, {24, 28, 30});
     auto& bands = prepare_band_workspace(full, compact, setup.mesh.gv_k);
     EXPECT_EQ(&bands, &compact);
     EXPECT_EQ(bands.gvec, full.gvec);
@@ -448,9 +450,9 @@ TEST(PwSetup, SetupPwProblemAppliesExplicitGrid)
     PWSetup explicit_grid;
     PWWorkspace automatic_ws;
     PWWorkspace explicit_ws;
-    setup_pw_problem(frame, std::span{&provider, 1}, 5, 1, automatic, automatic_ws);
+    setup_pw_problem(frame, std::span{&provider, 1}, 5, {}, automatic, automatic_ws);
     EXPECT_FALSE(automatic.gv0.explicit_fft_grid);
-    setup_pw_problem(frame, std::span{&provider, 1}, 5, 1, explicit_grid, explicit_ws, {16, 18, 20});
+    setup_pw_problem(frame, std::span{&provider, 1}, 5, {}, explicit_grid, explicit_ws, {16, 18, 20});
     EXPECT_TRUE(explicit_grid.gv0.explicit_fft_grid);
     EXPECT_EQ((std::array{explicit_grid.gv0.nx, explicit_grid.gv0.ny, explicit_grid.gv0.nz}), (std::array{16, 18, 20}));
     EXPECT_EQ((std::array{explicit_ws.fft_nx, explicit_ws.fft_ny, explicit_ws.fft_nz}), (std::array{16, 18, 20}));
@@ -462,7 +464,7 @@ TEST(PwSetup, SetupPwProblemAppliesExplicitGrid)
     strained.box = cpu::Box::cubic(4.1);
     PWSetup sample;
     PWWorkspace sample_ws;
-    setup_pw_problem_fixed_basis(strained, explicit_grid.strain_reference(), 5, 1, sample, sample_ws);
+    setup_pw_problem_fixed_basis(strained, explicit_grid.strain_reference(), 5, sample, sample_ws);
     EXPECT_TRUE(sample.gv0.explicit_fft_grid);
     EXPECT_EQ((std::array{sample.gv0.nx, sample.gv0.ny, sample.gv0.nz}), (std::array{16, 18, 20}));
     EXPECT_EQ((std::array{sample_ws.fft_nx, sample_ws.fft_ny, sample_ws.fft_nz}), (std::array{16, 18, 20}));
@@ -485,7 +487,7 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData)
     PWWorkspace reference_ws;
     const std::array providers{
         std::shared_ptr<const electronic::NormConservingPotential>(std::make_shared<pwt::SampledNc>()), nc};
-    setup_pw_problem(frame, providers, 5, 1, reference, reference_ws);
+    setup_pw_problem(frame, providers, 5, {}, reference, reference_ws);
     ASSERT_EQ(provider->local_calls, 1);
     ASSERT_EQ(provider->projector_calls, 1);
 
@@ -496,7 +498,7 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData)
     strained.box = cpu::Box::cubic(4.1);
     PWSetup sample;
     PWWorkspace sample_ws;
-    setup_pw_problem_fixed_basis(strained, reference.strain_reference(), 5, 1, sample, sample_ws);
+    setup_pw_problem_fixed_basis(strained, reference.strain_reference(), 5, sample, sample_ws);
     EXPECT_EQ(provider->local_calls, 1);
     EXPECT_EQ(provider->projector_calls, 1);
     EXPECT_EQ(sample.ions.species, reference.ions.species);
@@ -525,7 +527,7 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData)
     PWSetup rejected;
     PWWorkspace rejected_ws;
     rejected.ions.n_elec = 77;
-    EXPECT_THROW(setup_pw_problem_fixed_basis(strained, reference.strain_reference(), 5, 1, rejected, rejected_ws),
+    EXPECT_THROW(setup_pw_problem_fixed_basis(strained, reference.strain_reference(), 5, rejected, rejected_ws),
                  std::invalid_argument);
     EXPECT_EQ(rejected.ions.n_elec, 77);
     EXPECT_TRUE(rejected.ions.species.empty());

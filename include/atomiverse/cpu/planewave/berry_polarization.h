@@ -19,7 +19,8 @@
 ///
 /// @code
 ///   cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si.upf")}, /*ecut_ry=*/15.0,
-///                  /*k_mesh=*/2, cpu::xc::XCType::LSDA};
+///                  cpu::xc::XCType::LSDA};
+///   pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 ///   // optional collinear: pw.set_spin(true);
 ///
 ///   cpu::pw::BerryPolarization berry;   // optional: berry.set_strings(3, 8);

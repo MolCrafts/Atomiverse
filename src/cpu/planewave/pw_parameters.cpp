@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/planewave/pw_parameters.h"
 
+#include "atomiverse/cpu/electronic/k_points.h"
 #include "atomiverse/cpu/planewave/internal/dispersion_term.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 
@@ -16,20 +17,19 @@ namespace ATV::cpu::pw
 
 PWParameters::PWParameters(const char* owner,
                            std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials,
-                           double ecut_ry, int k_mesh, cpu::xc::XCType xc, ATV::pw::Dispersion dispersion)
-    : potentials_(std::move(potentials)), ecut_ry_(ecut_ry), k_mesh_(k_mesh), xc_(xc),
-      dispersion_(std::move(dispersion))
+                           double ecut_ry, cpu::xc::XCType xc, ATV::pw::Dispersion dispersion)
+    : potentials_(std::move(potentials)), ecut_ry_(ecut_ry), xc_(xc), dispersion_(std::move(dispersion))
 {
     if (!(ecut_ry_ > 0) || !std::isfinite(ecut_ry_))
         throw std::invalid_argument(std::string(owner) + ": ecut_ry must be finite and > 0 [Ry]");
-    // An empty mesh would skip every band and report a converged energy of 0.
-    if (k_mesh_ < 1)
-    {
-        throw std::invalid_argument(std::string(owner) +
-                                    ": k_mesh must be >= 1 (Monkhorst-Pack points per dimension; 1 is Γ alone)");
-    }
     internal::validate_dispersion(dispersion_, xc_);
     internal::validate_nc_providers(potentials_, owner);
+}
+
+void PWParameters::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
+{
+    (void)electronic::sample_kpoints(mesh);
+    k_points_ = mesh;
 }
 
 void PWParameters::set_convergence(double tol)

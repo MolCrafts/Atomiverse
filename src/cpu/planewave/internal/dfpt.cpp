@@ -1071,6 +1071,17 @@ void add_nonlocal_response(CoordinateMatrix<Scalar>& C, int mu, const PWProjecto
     }
 }
 
+/// The method on every point of its mesh. A perturbation of finite q
+/// treats k and −k differently, so a folded mesh would lose half its response.
+PW with_full_mesh(const PW& method)
+{
+    PW full = copy_pw_params(method);
+    auto mesh = method.k_points();
+    mesh.time_reversal = false;
+    full.set_k_points(mesh);
+    return full;
+}
+
 /// What all perturbations share: the ground state, its bands at k and k + q
 /// and the bare perturbations. Read-only while they are solved. A real Scalar
 /// is the assembly at Γ, where the bands at k serve both ends.
@@ -1081,7 +1092,8 @@ class FrozenGroundState
 
   public:
     FrozenGroundState(const cpu::Frame& frame, const PW& method, const Vec3& q_frac, const char* where)
-        : count(count_bands(frame, method, where)), ground(solve_ground_state(frame, method)),
+        : count(count_bands(frame, method, where)),
+          ground(at_gamma ? solve_ground_state(frame, method) : solve_ground_state(frame, with_full_mesh(method))),
           channels(method.spin_polarized() ? 2 : 1), kernel(*ground.workspace, ground.setup->gv0, method.xc(), channels)
     {
         auto& ws = *ground.workspace;

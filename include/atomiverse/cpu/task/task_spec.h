@@ -30,6 +30,7 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/task/constraint_params.h"
+#include "atomiverse/electronic/k_points.h"
 
 namespace ATV::cpu::task
 {
@@ -731,10 +732,8 @@ struct PWParams
     /// @brief Wavefunction cutoff [Ry] — plane waves with kinetic energy
     ///        above it are dropped, so this sets basis size and cost.
     double ecut_ry = 30.0;
-    /// @brief Monkhorst-Pack mesh size per dimension (dimensionless); the
-    ///        Brillouin zone is sampled on `k_mesh`³ equally weighted points,
-    ///        1 meaning the Gamma point alone.
-    int k_mesh = 4;
+    /// @brief Sampling of the Brillouin zone; Γ alone by default.
+    ATV::electronic::MonkhorstPack k_points;
     /// @brief SCF tolerance on the density-change L2 norm (dimensionless).
     double tol = 1e-6;
     /// @brief Maximum SCF iterations (dimensionless count).
@@ -765,7 +764,7 @@ struct PWParams
 };
 inline bool operator==(const PWParams& a, const PWParams& b)
 {
-    return a.potentials == b.potentials && a.ecut_ry == b.ecut_ry && a.k_mesh == b.k_mesh && a.tol == b.tol &&
+    return a.potentials == b.potentials && a.ecut_ry == b.ecut_ry && a.k_points == b.k_points && a.tol == b.tol &&
            a.max_iter == b.max_iter && a.mix_beta == b.mix_beta && a.pulay_depth == b.pulay_depth && a.xc == b.xc &&
            a.spin_polarized == b.spin_polarized && a.multiplicity == b.multiplicity && a.smearing == b.smearing &&
            a.degauss == b.degauss && a.mp_order == b.mp_order && a.extra_bands == b.extra_bands;

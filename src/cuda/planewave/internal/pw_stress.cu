@@ -78,15 +78,14 @@ void apply_strain(cpu::Frame& frame, const Mat3& strain)
 /// Non-self-consistent free / total energy [Ry] with remapped density.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the steps in the order they run; they share the buffers set up first
 double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainReference reference, double ecut_ry,
-                      int k_mesh, double mix_beta, int pulay_depth, cpu::xc::XCType xc,
-                      ATV::electronic::Smearing smearing, double degauss, int mp_order, int extra_bands,
-                      bool spin_polarized, int n_alpha, int n_beta, const std::vector<double>& rho_r0,
-                      const std::vector<double>& rho_a0, const std::vector<double>& rho_b0, double omega0_bohr,
-                      double band_tolerance, cudaStream_t stream)
+                      double mix_beta, int pulay_depth, cpu::xc::XCType xc, ATV::electronic::Smearing smearing,
+                      double degauss, int mp_order, int extra_bands, bool spin_polarized, int n_alpha, int n_beta,
+                      const std::vector<double>& rho_r0, const std::vector<double>& rho_a0,
+                      const std::vector<double>& rho_b0, double omega0_bohr, double band_tolerance, cudaStream_t stream)
 {
     cpu::pw::internal::PWSetup prob;
     cpu::pw::internal::PWWorkspace ws;
-    cpu::pw::internal::setup_pw_problem_fixed_basis(frame, reference, ecut_ry, k_mesh, prob, ws);
+    cpu::pw::internal::setup_pw_problem_fixed_basis(frame, reference, ecut_ry, prob, ws);
     ws.mix_beta = static_cast<AccReal>(mix_beta);
     ws.pulay_depth = pulay_depth;
 
@@ -303,7 +302,6 @@ std::array<double, 6> pw_stress_from_state(const cpu::Frame& frame, const PW& me
     }
     const double omega0 = density.omega();
     const double ecut_ry = method.ecut_ry();
-    const int k_mesh = method.k_mesh();
     const double mix_beta = method.mix_beta();
     const int pulay_depth = method.pulay_depth();
     const auto xc = method.xc();
@@ -342,12 +340,12 @@ std::array<double, 6> pw_stress_from_state(const cpu::Frame& frame, const PW& me
         apply_strain(fp, ep);
         apply_strain(fm, em);
 
-        const double ep_ry = nscf_energy_ry(fp, reference, ecut_ry, k_mesh, mix_beta, pulay_depth, xc, smearing,
-                                            degauss, mp_order, extra_bands, spin_polarized, n_alpha, n_beta, rho, rho_a,
-                                            rho_b, omega0, band_tolerance, stream);
-        const double em_ry = nscf_energy_ry(fm, reference, ecut_ry, k_mesh, mix_beta, pulay_depth, xc, smearing,
-                                            degauss, mp_order, extra_bands, spin_polarized, n_alpha, n_beta, rho, rho_a,
-                                            rho_b, omega0, band_tolerance, stream);
+        const double ep_ry =
+            nscf_energy_ry(fp, reference, ecut_ry, mix_beta, pulay_depth, xc, smearing, degauss, mp_order, extra_bands,
+                           spin_polarized, n_alpha, n_beta, rho, rho_a, rho_b, omega0, band_tolerance, stream);
+        const double em_ry =
+            nscf_energy_ry(fm, reference, ecut_ry, mix_beta, pulay_depth, xc, smearing, degauss, mp_order, extra_bands,
+                           spin_polarized, n_alpha, n_beta, rho, rho_a, rho_b, omega0, band_tolerance, stream);
         const double dE_dev = (ep_ry - em_ry) * ry_to_ev / (2.0 * h);
         // Mechanical sign: σ = −(1/Ω) ∂E/∂ε (E = F under smear). A symmetric
         // off-diagonal probe varies epsilon_ab AND epsilon_ba. Divide that

@@ -1,13 +1,11 @@
 /// @file src/cpu/gpw/internal/ot.cpp
-/// @brief OT parameterization, full-single-inverse preconditioner, OT-DIIS,
-/// fixed-H.
+/// @brief OT parameterization, full-single-inverse preconditioner, OT-DIIS.
 
 #include "atomiverse/cpu/gpw/internal/ot.h"
 
 #include <algorithm>
 #include <cmath>
 #include <complex>
-#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -322,25 +320,37 @@ RealMatrix OtOrbitalDiis::direction(const RealMatrix& g, const RealMatrix& preco
     return d;
 }
 
+double OtLineSearch::minimize(double start, double slope, double band_step, const std::function<double(double)>& energy)
+{
+    constexpr double kLongest = 2.0;
+    constexpr double kDecrease = 1e-4;
+    constexpr double kAccuracy = 0.3;     // of the step
+    constexpr double kResolution = 1e-10; // Changes of the energy below it are noise [Ha].
+    constexpr int kTrials = 50;
+    double step = std::min(ratio_ * band_step, kLongest);
+    for (int trial = 1;; ++trial)
+    {
+        const double e = energy(step);
+        const double curvature = 2.0 * (e - start - slope * step) / (step * step);
+        const double predicted = curvature > 0.0 ? -slope / curvature : kLongest;
+        const double best = std::min(std::clamp(predicted, 0.1 * step, 4.0 * step), kLongest);
+        const bool lower = e <= start + kDecrease * slope * step;
+        const bool close = std::abs(best - step) <= kAccuracy * step || -slope * step < kResolution;
+        if ((lower && (close || trial > 1)) || trial == kTrials)
+        {
+            ratio_ = std::clamp(step / band_step, 0.05, 4.0);
+            return e;
+        }
+        step = lower ? best : std::min(best, 0.5 * step);
+    }
+}
+
 // ── Complex (Bloch) OT ─────────────────────────────────────────────────────
 
 namespace
 {
 
 using Cplx = std::complex<double>;
-
-double c_frob(const linalg::CplxMatrix& a, const linalg::CplxMatrix& b)
-{
-    double s = 0.0;
-    const int n0 = static_cast<int>(a.shape(0));
-    const int n1 = static_cast<int>(a.shape(1));
-    for (int i = 0; i < n0; ++i)
-    {
-        for (int j = 0; j < n1; ++j)
-            s += (std::conj(a(i, j)) * b(i, j)).real();
-    }
-    return s;
-}
 
 double c_sinc(double u)
 {
@@ -365,18 +375,6 @@ linalg::CplxMatrix ot_parameterize_k(const linalg::CplxMatrix& C0, const linalg:
     return linalg::c_mul(C0, cosU) + linalg::c_mul(x, sincU);
 }
 
-std::vector<double> diagonalize_subspace_k(linalg::CplxMatrix& C, const linalg::CplxMatrix& H,
-                                           const linalg::CplxMatrix& S, std::span<linalg::CplxMatrix* const> attached)
-{
-    std::vector<double> energies;
-    linalg::CplxMatrix U;
-    linalg::eigh_hermitian(linalg::c_dagger_mul(C, linalg::c_mul(H, C)), energies, U);
-    C = linalg::lowdin_orthonormalize_k(linalg::c_mul(C, U), S);
-    for (linalg::CplxMatrix* matrix : attached)
-        *matrix = linalg::c_mul(*matrix, U);
-    return energies;
-}
-
 OtPrecondSingleInverseK::OtPrecondSingleInverseK(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S,
                                                  const linalg::CplxMatrix& C)
 {
@@ -396,77 +394,6 @@ OtPrecondSingleInverseK::OtPrecondSingleInverseK(const linalg::CplxMatrix& H, co
 linalg::CplxMatrix OtPrecondSingleInverseK::apply(const linalg::CplxMatrix& g) const
 {
     return linalg::c_mul(m_inv_, g);
-}
-
-OtFixedResultK ot_minimize_fixed_k(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S,
-                                   const linalg::CplxMatrix& T, const linalg::CplxMatrix& C0, double tol, int max_iter)
-{
-    // FULL_KINETIC M = T + S CG on complex OT manifold (multi-k product).
-    const linalg::CplxMatrix M = T + S;
-    const linalg::CplxMatrix Minv = linalg::herm_function(M, [](double t) { return t > 1e-12 ? 1.0 / t : 0.0; });
-
-    linalg::CplxMatrix C = linalg::lowdin_orthonormalize_k(C0, S);
-    auto band = [&](const linalg::CplxMatrix& Cc) { return 2.0 * c_frob(Cc, linalg::c_mul(H, Cc)); };
-
-    linalg::CplxMatrix d;
-    linalg::CplxMatrix pz_prev;
-    double denom_prev = 1.0;
-    bool have_prev = false;
-
-    OtFixedResultK res;
-    for (int it = 0; it < max_iter; ++it)
-    {
-        res.iters = it + 1;
-        const linalg::CplxMatrix g = linalg::band_gradient_k(H, S, C);
-        double gnorm = 0.0;
-        for (const Cplx v : g)
-            gnorm = std::max(gnorm, std::abs(v));
-        if (gnorm < tol)
-        {
-            res.converged = true;
-            break;
-        }
-        linalg::CplxMatrix pz = linalg::s_tangent_k(C, S, linalg::c_mul(Minv, g));
-        if (!have_prev)
-        {
-            d = -pz;
-        }
-        else
-        {
-            const double num = c_frob(g, pz - pz_prev);
-            const double beta = std::max(0.0, num / denom_prev);
-            d = linalg::s_tangent_k(C, S, -pz + beta * d);
-        }
-        pz_prev = pz;
-        denom_prev = c_frob(g, pz);
-        have_prev = true;
-
-        const double E0 = band(C);
-        const double slope = c_frob(g, d);
-        double alpha = 0.0;
-        if (slope >= 0.0)
-        {
-            d = -pz;
-            alpha = 0.5;
-        }
-        else
-        {
-            const double at = 1.0;
-            const double Et = band(ot_parameterize_k(C, at * d, S));
-            const double denom = 2.0 * (Et - E0 - slope * at);
-            alpha = (denom > 1e-300) ? -slope * at * at / denom : at;
-            for (int bt = 0; bt < 30; ++bt)
-            {
-                if (band(ot_parameterize_k(C, alpha * d, S)) < E0)
-                    break;
-                alpha *= 0.5;
-            }
-        }
-        C = linalg::lowdin_orthonormalize_k(ot_parameterize_k(C, alpha * d, S), S);
-    }
-    res.C = C;
-    res.band_energy = band(C);
-    return res;
 }
 
 } // namespace ATV::cpu::gpw::internal

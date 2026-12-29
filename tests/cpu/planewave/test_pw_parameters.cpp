@@ -22,9 +22,9 @@ namespace
 constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
-PW hydrogen(double ecut_ry = 6, int k_mesh = 1)
+PW hydrogen(double ecut_ry = 6)
 {
-    return PW{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, ecut_ry, k_mesh};
+    return PW{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, ecut_ry};
 }
 
 ATV::cpu::Frame hydrogen_atoms(int count)
@@ -40,11 +40,10 @@ ATV::cpu::Frame hydrogen_atoms(int count)
 }
 } // namespace
 
-TEST(PWParameters, ConstructorRejectsBadCutoffAndMesh)
+TEST(PWParameters, ConstructorRejectsBadCutoff)
 {
     for (const double ecut : {0.0, -6.0, kNan, kInf})
         EXPECT_THROW(hydrogen(ecut), std::invalid_argument);
-    EXPECT_THROW(hydrogen(6, 0), std::invalid_argument);
 }
 
 TEST(PWParameters, SettersRejectValuesOutsideTheirRange)
@@ -65,6 +64,17 @@ TEST(PWParameters, SettersRejectValuesOutsideTheirRange)
     EXPECT_EQ(pw.tol(), 1e-6);
     EXPECT_EQ(pw.smearing(), Smearing::none);
     EXPECT_FALSE(pw.fft_grid());
+}
+
+TEST(PWParameters, SetKPointsRejectsEmptyAxisAndKeepsTheMesh)
+{
+    PW pw = hydrogen();
+    EXPECT_EQ(pw.k_points().mesh, (std::array{1, 1, 1}));
+    const ATV::electronic::MonkhorstPack mesh{{2, 1, 3}, true, false};
+    pw.set_k_points(mesh);
+    EXPECT_EQ(pw.k_points(), mesh);
+    EXPECT_THROW(pw.set_k_points({{2, 0, 2}}), std::invalid_argument);
+    EXPECT_EQ(pw.k_points(), mesh);
 }
 
 TEST(PWParameters, SetSpinRejectsMultiplicityWithoutPolarization)

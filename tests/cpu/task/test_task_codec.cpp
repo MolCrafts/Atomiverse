@@ -120,7 +120,7 @@ TaskSpec make_md_spec()
     entries.push_back(MDComponentEntry{
         PWParams{/*potentials=*/{{14, PWPotentialFormat::gth, "GTH-PBE-q4"}, {8, PWPotentialFormat::upf, "O.upf"}},
                  /*ecut_ry=*/4.0,
-                 /*k_mesh=*/2,
+                 /*k_points=*/{{2, 3, 4}, true, false},
                  /*tol=*/1e-4,
                  /*max_iter=*/3,
                  /*mix_beta=*/0.5,

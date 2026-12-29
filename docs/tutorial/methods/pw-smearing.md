@@ -78,7 +78,7 @@ columns in Å. The free energy already includes `e_entropy`.
 ```python
 import molpy
 import numpy as np
-from atomiverse.pw import PW, GthPseudopotential
+from atomiverse.pw import PW, GthPseudopotential, MonkhorstPack
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -90,7 +90,8 @@ atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
 frame["atoms"] = atoms
 frame.box = molpy.Box(molpy.core.Cell.matrix([[4.21, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]))
 
-pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, k_mesh=2, xc="LSDA")
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, xc="LSDA")
+pw.set_k_points(MonkhorstPack((2, 2, 2), gamma_centered=True))
 pw.set_spin(True, multiplicity=2)
 pw.set_smearing("methfessel_paxton", width_ry=0.04)
 pw.set_extra_bands(3)
@@ -200,8 +201,8 @@ f.box.set_cell(cell);
 
 PW pw{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Fe_ONCV_PBE-1.2.upf")},
       12.0,                        // algorithm pin (not production ecut)
-      2,                           // 2×2×2 MP
       cpu::scf::XCType::PBE};
+pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 pw.set_convergence(2e-3);                     // density L2
 pw.set_max_iter(30);
 pw.set_mixing(0.3, 5);
@@ -230,7 +231,7 @@ the shared \(\mu\) conserves the electron count.
 | PP | SG15 ONCV PBE Fe (Hamann ONCVPSP), `tests/data/pw/Fe_ONCV_PBE-1.2.upf` (\(Z_{\mathrm{val}}=16\)) |
 | XC | PBE (`XCType::PBE`) |
 | \(E_{\mathrm{cut}}\) | 12 Ry (algorithm pin for ≤60 s wall — **not** production ONCV completeness, which needs ≈80 Ry) |
-| **k**-mesh | \(2\times 2\times 2\) (`k_mesh = 2`) |
+| **k**-mesh | \(2\times 2\times 2\), centered on Γ |
 | Smearing | Fermi–Dirac, `degauss = 0.02` Ry and `0.005` Ry |
 | Extra bands | 4 (per spin) |
 | Multiplicity seed | 5 (initial \(M\approx 4\); free under smear) |
@@ -323,7 +324,8 @@ cell(1, 0) = h; cell(1, 1) = 0; cell(1, 2) = h;
 cell(2, 0) = h; cell(2, 1) = h; cell(2, 2) = 0;
 f.box.set_cell(cell);
 
-PW pw{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Al_pz_nc.upf")}, 20.0, 2};  // NC, LDA/PZ, Z_val = 3
+PW pw{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Al_pz_nc.upf")}, 20.0};  // NC, LDA/PZ, Z_val = 3
+pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 pw.set_convergence(1e-5);
 pw.set_max_iter(60);
 pw.set_mixing(0.4, 5);

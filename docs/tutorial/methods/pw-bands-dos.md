@@ -63,7 +63,8 @@ atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
 frame["atoms"] = atoms
 frame.box = molpy.Box(molpy.core.Cell.matrix([[0, 2.715, 2.715], [2.715, 0, 2.715], [2.715, 2.715, 0]]))
 si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
-pw = PW(potentials=[si], ecut_ry=15, k_mesh=2, xc="LSDA")
+pw = PW(potentials=[si], ecut_ry=15, xc="LSDA")
+pw.set_k_points(MonkhorstPack((2, 2, 2), gamma_centered=True))
 pw.set_grid([32, 32, 32])
 pw.set_spin(True)
 pw.set_smearing("fermi_dirac", width_ry=0.02)
@@ -178,7 +179,7 @@ E_\mathrm{vbm}-4\sigma \le E_F \le E_\mathrm{cbm}+4\sigma,
 \qquad \sigma=\texttt{degauss}.
 \]
 
-**DOS.** Uniform MP mesh of size `Dos::k_mesh`³, Gaussian broadening of the NSCF
+**DOS.** Uniform MP mesh `Dos::k_points()`, Gaussian broadening of the NSCF
 spectrum (`gaussian_dos` in `cpu/electronic/spectrum.h`). Restricted, with the closed-shell
 weight 2 absorbed into the kernel:
 
@@ -252,11 +253,11 @@ band counts.
 | Cell | \((a/2)(0,1,1)\), \((a/2)(1,0,1)\), \((a/2)(1,1,0)\) |
 | PP | `tests/data/pw/Si_lda_nc.upf` (in-tree), PseudoDojo ONCVPSP-LDA-SR-noCC v0.4, ONCVPSP 3.3.0 (D. R. Hamann), \(Z_\mathrm{val}=4\), no NLCC — same family as `pw-lda-si` |
 | SCF \(E_\mathrm{cut}\) | 15 Ry (tutorial; ONCV production ~60 Ry) |
-| SCF k-mesh | \(2\times 2\times 2\) (`PW::k_mesh = 2`) |
+| SCF k-mesh | \(2\times 2\times 2\) (`PW::set_k_points`) |
 | XC | `XCType::LSDA` |
 | SCF tol | \(10^{-6}\) (density change) |
 | Bands path | Γ–X–W–L–Γ–K, `n_seg=4`, `n_bands=8` per spin |
-| DOS | MP `k_mesh=4`, `n_bands=8`, \(\sigma=0.05\) Ry, 200 bins |
+| DOS | MP \(4\times 4\times 4\), `n_bands=8`, \(\sigma=0.05\) Ry, 200 bins |
 | Smearing (metallic sections) | Fermi–Dirac, `degauss = 0.02` Ry, `extra_bands = 4` |
 
 ```cpp
@@ -274,8 +275,9 @@ cell(1, 0) = h; cell(1, 1) = 0; cell(1, 2) = h;
 cell(2, 0) = h; cell(2, 1) = h; cell(2, 2) = 0;
 frame.box.set_cell(cell);
 
-PW method{{std::make_shared<UpfPseudopotential>(upf)}, /*ecut Ry*/ 15.0, /*k_mesh 2×2×2*/ 2,
+PW method{{std::make_shared<UpfPseudopotential>(upf)}, /*ecut Ry*/ 15.0,
           cpu::scf::XCType::LSDA};
+method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_convergence(1e-6);
 // per section: set_max_iter, set_mixing, set_spin,
 //              set_smearing(Smearing::fermi_dirac, 0.02), set_extra_bands(4)

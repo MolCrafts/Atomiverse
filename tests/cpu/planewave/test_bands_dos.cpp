@@ -11,7 +11,7 @@ TEST(Dos, ComputeRejectsFullyOccupiedRestrictedSpectrum)
 {
     Frame frame(1);
     frame.span(kAtom_atomic_number)[0] = 14;
-    PW method{{std::make_shared<GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4")}, 15, 2};
+    PW method{{std::make_shared<GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4")}, 15};
     Dos dos;
     dos.set_n_bands(2);
     try
@@ -29,7 +29,7 @@ TEST(Dos, ComputeRejectsInsufficientSpinSmearingBands)
 {
     Frame frame(2);
     frame.span(kAtom_atomic_number)[0] = frame.span(kAtom_atomic_number)[1] = 1;
-    PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 15, 2};
+    PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 15};
     method.set_spin(true);
     method.set_smearing(electronic::Smearing::fermi_dirac, 0.02);
     method.set_extra_bands(4);

@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -32,6 +33,7 @@
 #include "atomiverse/cpu/gpw/gaussian_basis.h"
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"
+#include "support/log_capture.h"
 
 using namespace ATV::cpu::gpw;
 using ATV::cpu::gpw::internal::GpwAtom;
@@ -193,6 +195,19 @@ TEST(GpwDft, BuildRejectsUnsupportedNetMullikenSelections)
     method.set_k_points(ATV::electronic::MonkhorstPack{});
     method.set_plus_u({{molrs::Element::H, 1, 1.0, PlusUProjector::NetMulliken}});
     EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
+}
+
+TEST(GpwDft, BuildRejectsOrbitalTransformationWithSmearing)
+{
+    auto method = fixed_density_cfg();
+    const auto atoms = h2_atoms();
+    method.set_k_points(ATV::electronic::MonkhorstPack{{2, 1, 1}});
+    method.set_smearing(ATV::electronic::Smearing::fermi_dirac);
+    EXPECT_NO_THROW(GpwDftAccess::build(method, atoms));
+    method.set_orbital_transformation(true);
+    EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
+    method.set_smearing(ATV::electronic::Smearing::none);
+    EXPECT_NO_THROW(GpwDftAccess::build(method, atoms));
 }
 
 TEST(GpwDft, RunPublishesNetMullikenBlocksAfterOneUnconvergedStep)
@@ -429,4 +444,82 @@ TEST(GpwDft, CalcEnergyWithOrbitalTransformationLeavesAStationaryExcitedState)
     const GpwResult result = solve(true, &odd);
     EXPECT_TRUE(result.converged);
     EXPECT_NEAR(result.e_total, ground.e_total, 1e-7);
+}
+
+namespace
+{
+
+/// Triplet O2 in a minimal basis.
+GpwResult oxygen(bool transformation, double u_ev, const ATV::electronic::MonkhorstPack& k_points, int max_iter)
+{
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(4);
+    for (int i = 0; i < 2; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 8;
+        frame.span(kAtom_x)[i] = 1.0 + 1.2 * i;
+        frame.span(kAtom_y)[i] = 1.5 + 0.1 * i;
+        frame.span(kAtom_z)[i] = 1.5;
+    }
+    const auto o = molrs::Element::O;
+    GpwDft method{{{o, GaussianBasis(o, "SZV-GTH-PADE"), GthPotential(o, "GTH-PADE-q6")}}, 60.0, cpu::xc::XCType::PADE};
+    method.set_spin(7, 5);
+    method.set_plus_u({{o, 1, u_ev}});
+    method.set_k_points(k_points);
+    method.set_convergence(1e-8);
+    method.set_max_iter(max_iter);
+    method.set_orbital_transformation(transformation);
+    method.build(frame);
+    return method.calc_energy(frame);
+}
+
+} // namespace
+
+TEST(GpwDft, CalcEnergyWithOrbitalTransformationAgreesWithDiagonalizationForTwoSpins)
+{
+    const ATV::electronic::MonkhorstPack gamma;
+    for (const double u : {0.0, 2.0})
+    {
+        const GpwResult diagonalized = oxygen(false, u, gamma, 100);
+        const GpwResult minimized = oxygen(true, u, gamma, 100);
+        ASSERT_TRUE(diagonalized.converged) << u;
+        EXPECT_TRUE(minimized.converged) << u;
+        EXPECT_NEAR(minimized.e_total, diagonalized.e_total, 2e-8) << u;
+    }
+}
+
+TEST(GpwDft, CalcEnergyWithOrbitalTransformationMinimizesTheEnergyWithPlusUAtKPoints)
+{
+    const ATV::electronic::MonkhorstPack mesh{{2, 1, 1}};
+    const GpwResult diagonalized = oxygen(false, 2.0, mesh, 100);
+    const GpwResult minimized = oxygen(true, 2.0, mesh, 40);
+    ASSERT_TRUE(diagonalized.converged);
+    EXPECT_TRUE(minimized.converged);
+    EXPECT_NEAR(minimized.e_total, diagonalized.e_total, 2e-8);
+    EXPECT_NEAR(minimized.e_dftu, diagonalized.e_dftu, 1e-6);
+}
+
+TEST(GpwDft, CalcEnergyWarnsAboutUnphysicalFillingsOfAPlusUShell)
+{
+    constexpr const char* kWarning = "has fillings far outside 0 to 1";
+    const auto h = molrs::Element::H;
+    for (const int nz : {1, 2})
+    {
+        const ATV::electronic::MonkhorstPack mesh{{1, 1, nz}};
+        atv_test::LogCapture log;
+        ASSERT_TRUE(oxygen(false, 2.0, mesh, 100).converged);
+        EXPECT_EQ(log.text().find(kWarning), std::string::npos) << nz;
+        // The two s functions of a hydrogen atom reach over the other atom.
+        auto frame = stress_guard_frame();
+        GpwDft method{
+            {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}}, 60.0, ATV::cpu::xc::XCType::PADE};
+        method.set_spin(1, 1);
+        method.set_plus_u({{h, 0, 4.0}});
+        method.set_k_points(mesh);
+        method.set_orbital_transformation(true);
+        method.build(frame);
+        ASSERT_TRUE(method.calc_energy(frame).converged) << nz;
+        EXPECT_NE(log.text().find(kWarning), std::string::npos) << nz;
+    }
 }

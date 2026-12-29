@@ -6,18 +6,12 @@
 
 #include <vector>
 
+#include "atomiverse/cpu/electronic/k_points.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/electronic/k_points.h"
 
 namespace ATV::cpu::semiempirical::internal::dftb2
 {
-
-/// One Monkhorst–Pack sampling point: fractional κ (dimensionless) + weight.
-struct KPoint
-{
-    double frac[3] = {0, 0, 0};
-    double weight = 1.0;
-};
 
 /// Whether the mesh has more than the Γ point.
 bool beyond_gamma(const ATV::electronic::MonkhorstPack& k_points);
@@ -74,7 +68,7 @@ struct SccResult
     // Multi-k path: converged Bloch densities for the analytic gradient.
     // Restricted: P(k) = 2 Σ_o C C†, W(k) = 2 Σ_o ε C C†.
     // Open shell: Pak/Pbk (α/β, occupation 1) and totals Pk=Pa+Pb, Wk=Wa+Wb.
-    std::vector<KPoint> kpts;
+    std::vector<electronic::KPoint> kpts;
     std::vector<CplxMatrix> Pk;
     std::vector<CplxMatrix> Wk;
     std::vector<CplxMatrix> Pak;

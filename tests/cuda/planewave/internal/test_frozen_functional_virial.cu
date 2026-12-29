@@ -339,7 +339,7 @@ TEST(FrozenFunctionalWorkspace, ConstructorTakesOverBuffersOfFinishedWorkspace)
     const auto build = [&](double cutoff) {
         host::PWSetup setup;
         host::PWWorkspace ws;
-        host::setup_pw_problem(frame, std::span{&silicon, 1}, cutoff, 1, setup, ws);
+        host::setup_pw_problem(frame, std::span{&silicon, 1}, cutoff, {}, setup, ws);
         workspace = std::make_unique<d::FrozenFunctionalWorkspace>(
             frame, setup.ions, setup.gv0, setup.mesh, setup.n_bands, XCType::PBE, ATV::electronic::Smearing::none, 0.,
             std::nullopt, r.stream, true, true, 1e-7, std::move(workspace));

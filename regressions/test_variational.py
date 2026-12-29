@@ -42,7 +42,8 @@ def _spin():
 def _cutoff():
     """Plane waves up to a rising kinetic energy."""
     for cutoff in (8, 12, 16):
-        method = atv.pw.PW(potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=cutoff, k_mesh=2, xc="PBE")
+        method = atv.pw.PW(potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=cutoff, xc="PBE")
+        method.set_k_points(atv.pw.MonkhorstPack((2, 2, 2), gamma_centered=True))
         method.set_convergence(1e-9)
         method.build(silicon_cell().frame())
         yield f"{cutoff} Ry", _run(method, silicon_cell())

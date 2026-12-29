@@ -36,7 +36,8 @@
 ///
 /// @code
 ///   cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si.upf")}, /*ecut_ry=*/15.0,
-///                  /*k_mesh=*/2, cpu::xc::XCType::PBE}; // pure GGA kernel OK
+///                  cpu::xc::XCType::PBE}; // pure GGA kernel OK
+///   pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 ///
 ///   cpu::pw::DfptPhonon dfpt;
 ///   dfpt.set_q({0.3, 0.0, 0.0});      // incommensurate along Γ–X

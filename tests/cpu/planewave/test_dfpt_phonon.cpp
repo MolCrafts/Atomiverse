@@ -19,7 +19,7 @@ TEST(DfptPhonon, ComputeRejectsNonlinearCoreCorrectionBeforeScf)
 {
     auto provider = std::make_shared<atv_test::planewave::SampledNc>();
     provider->core = {1, .5, .1, 0, 0};
-    PW method{{provider}, 6., 1};
+    PW method{{provider}, 6.};
     cpu::Frame frame;
     try
     {
@@ -41,7 +41,7 @@ TEST(DfptPhonon, ComputeRejectsMethfesselPaxtonBeforeScfOrSupercellWork)
         for (std::size_t path = 0; path < q.size(); ++path)
         {
             SCOPED_TRACE(::testing::Message() << "spin=" << spin << " q path=" << path);
-            PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6., 1};
+            PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6.};
             method.set_spin(spin, spin ? 2 : 1);
             method.set_smearing(ATV::electronic::Smearing::methfessel_paxton, .04, !spin && path == 0 ? 2 : 1);
             DfptPhonon phonon;

@@ -1,11 +1,14 @@
 /// @file tests/cpu/planewave/test_pw.cpp
 /// @brief Unit tests of `cpu::pw::PW` (cpu/planewave/pw.h) as a
 ///        Driver node: nested mounting on one Runtime and constructor
-///        refusals. The only SCF runs stop after one iteration.
+///        refusals. The only SCF is H2 in a small basis.
 
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -20,19 +23,13 @@ using ATV::cpu::pw::PW;
 namespace
 {
 constexpr double kEcutRy = 30.0; // [Ry]
-constexpr int kKMesh = 4;        // Monkhorst-Pack points per dimension
 
-PW hydrogen_method()
-{
-    return PW{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, kEcutRy, kKMesh};
-}
+PW hydrogen_method() { return PW{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, kEcutRy}; }
 
 /// H2 in a small cell and basis, stopped long before self-consistency.
 PW unconverged_method()
 {
-    PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")},
-              8.0, // [Ry]
-              1};
+    PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 8.0}; // [Ry]
     method.set_max_iter(1);
     return method;
 }
@@ -50,6 +47,16 @@ ATV::cpu::Frame hydrogen_molecule()
     frame.meta.get(ATV::kEnergy) = 3.25;
     return frame;
 }
+
+/// Accepts every iterate.
+class Observer final : public ATV::cpu::Criterion
+{
+  public:
+    [[nodiscard]] std::string name() const override { return "observer"; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
+    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
+    ATV::Verdict verdict(const ATV::cpu::LoopState& /*state*/) override { return ATV::Verdict::Converged; }
+};
 } // namespace
 
 TEST(PW, RunReturnsUnconvergedResult)
@@ -88,6 +95,77 @@ TEST(PW, RunNestedErasedRejectsUnconvergedEnergy)
     context.exec.forces_requested = false;
     EXPECT_THROW(method.run_nested_erased(context, frame, 1), std::runtime_error);
     EXPECT_EQ(frame.meta.get(ATV::kEnergy), 3.25);
+}
+
+// ψ(−k) = ψ(k)*, so one point of each pair ±k gives the same density and
+// energy derivatives. The mesh of eight points has no point that is its own −k.
+TEST(PW, SetKPointsFoldsByTimeReversalWithoutChangingTheResult)
+{
+    const auto solve = [](bool folded, bool spin) {
+        PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6.0};
+        method.set_k_points({{2, 2, 2}, false, folded});
+        method.set_convergence(1e-9);
+        method.set_spin(spin, spin ? 3 : 1);
+        auto frame = hydrogen_molecule();
+        frame.box = ATV::cpu::Box::cubic(2.6);
+        frame.span(ATV::kAtom_y)[1] = 0.1;
+        const auto stress = method.calc_stress(frame);
+        method.calc_forces(frame);
+        const auto& result = method.last_result();
+        EXPECT_EQ(result.n_kpts, folded ? 4 : 8);
+        std::vector<double> values{result.energy, frame.span(ATV::kAtom_fx)[0], frame.span(ATV::kAtom_fy)[0]};
+        values.insert(values.end(), stress.begin(), stress.end());
+        return values;
+    };
+    for (const bool spin : {false, true})
+    {
+        const auto folded = solve(true, spin);
+        const auto full = solve(false, spin);
+        for (std::size_t i = 0; i < full.size(); ++i)
+            EXPECT_NEAR(folded[i], full[i], 1e-7) << "spin " << spin << " value " << i;
+    }
+}
+
+TEST(PW, SetKPointsForcesAnotherScf)
+{
+    PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6.0};
+    auto frame = hydrogen_molecule();
+    method.calc_forces(frame);
+    const double at_gamma = method.last_result().energy;
+    method.set_k_points({{2, 1, 1}});
+    method.calc_forces(frame);
+    EXPECT_GT(std::abs(method.last_result().energy - at_gamma), 1e-4);
+}
+
+// A user criterion does not change the band tolerance of a sweep, so the run
+// has the same energy after each number of iterations. Bands solved to the
+// final tolerance from the first iteration on form another density.
+TEST(PW, AddCriterionKeepsTheBandToleranceSchedule)
+{
+    for (const auto smearing : {ATV::electronic::Smearing::none, ATV::electronic::Smearing::fermi_dirac})
+    {
+        for (const bool spin : {false, true})
+        {
+            for (const int iterations : {2, 3, 60})
+            {
+                SCOPED_TRACE(::testing::Message() << "smearing " << static_cast<int>(smearing) << ", spin " << spin
+                                                  << ", iterations " << iterations);
+                PW plain = unconverged_method();
+                PW observed = unconverged_method();
+                observed.add_criterion(Observer{});
+                for (PW* method : {&plain, &observed})
+                {
+                    method->set_smearing(smearing);
+                    method->set_spin(spin);
+                    method->set_max_iter(iterations);
+                    method->calc_energy(hydrogen_molecule());
+                }
+                EXPECT_EQ(observed.last_result().energy_ha, plain.last_result().energy_ha);
+                EXPECT_EQ(observed.last_result().iterations, plain.last_result().iterations);
+                EXPECT_EQ(observed.last_result().converged, iterations == 60);
+            }
+        }
+    }
 }
 
 TEST(PW, PwForcesFdRejectsUnconvergedDisplacement)
@@ -129,8 +207,8 @@ TEST(PW, ConstructorRejectsD3WithoutPbe)
             std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")};
     };
     const ATV::pw::D3 d3{ATV::pw::D3Damping::bj, false};
-    EXPECT_THROW(PW(potentials(), kEcutRy, 1, ATV::cpu::xc::XCType::LSDA, d3), std::invalid_argument);
-    PW method(potentials(), kEcutRy, 1, ATV::cpu::xc::XCType::PBE, d3);
+    EXPECT_THROW(PW(potentials(), kEcutRy, ATV::cpu::xc::XCType::LSDA, d3), std::invalid_argument);
+    PW method(potentials(), kEcutRy, ATV::cpu::xc::XCType::PBE, d3);
     EXPECT_TRUE(std::holds_alternative<ATV::pw::D3>(method.dispersion()));
     EXPECT_TRUE(std::holds_alternative<std::monostate>(hydrogen_method().dispersion()));
 }
@@ -139,9 +217,9 @@ TEST(PW, ConstructorRejectsInvalidD2)
 {
     const auto potentials = hydrogen_method().potentials();
     const ATV::pw::D2 d2{ATV::pw::kD2PbeScale, ATV::pw::kD2DefaultCutoffBohr, {}};
-    PW method(potentials, kEcutRy, 1, ATV::cpu::xc::XCType::LSDA, d2);
+    PW method(potentials, kEcutRy, ATV::cpu::xc::XCType::LSDA, d2);
     EXPECT_TRUE(std::holds_alternative<ATV::pw::D2>(method.dispersion()));
-    EXPECT_THROW(PW(potentials, kEcutRy, 1, ATV::cpu::xc::XCType::PBE, ATV::pw::D2{-1, 10, {}}), std::invalid_argument);
+    EXPECT_THROW(PW(potentials, kEcutRy, ATV::cpu::xc::XCType::PBE, ATV::pw::D2{-1, 10, {}}), std::invalid_argument);
 }
 
 TEST(PW, ConstructorRetainsExternalProvider) { atv_test::planewave::check_provider_lifetime<PW>(); }
@@ -153,5 +231,5 @@ TEST(PW, ConstructorResolvesDensityCutoff)
     const PW method = hydrogen_method();
     EXPECT_EQ(method.ecutrho_ry(), 4 * kEcutRy);
     for (double rho : {0., 119., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
-        EXPECT_THROW(PW(method.potentials(), kEcutRy, kKMesh, method.xc(), {}, false, rho), std::invalid_argument);
+        EXPECT_THROW(PW(method.potentials(), kEcutRy, method.xc(), {}, false, rho), std::invalid_argument);
 }

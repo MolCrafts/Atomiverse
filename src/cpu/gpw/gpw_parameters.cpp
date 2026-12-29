@@ -273,6 +273,11 @@ void GpwParameters::validate_combination() const
         if (level_shift_ != 0.0)
             throw std::invalid_argument("GpwDft: k-point sampling does not support level shifting");
     }
+    if (use_ot_ && smearing_ != ATV::electronic::Smearing::none)
+    {
+        throw std::invalid_argument("GpwDft: the orbital transformation minimizes over filled orbitals and has no "
+                                    "fractional occupations; for smearing call set_orbital_transformation(false)");
+    }
     const bool gamma_uks = is_uks() && !uses_kpath();
     if (!plus_u_.empty() && plus_u_.front().projector == PlusUProjector::NetMulliken && (!gamma_uks || use_ot_))
         throw std::invalid_argument("GpwDft: Net Mulliken DFT+U requires Γ UKS without OT or smearing");

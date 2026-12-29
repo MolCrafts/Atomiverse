@@ -215,25 +215,6 @@ CplxMatrix s_tangent_k(const CplxMatrix& C, const CplxMatrix& S, const CplxMatri
 /// @return Gradient [nb x no] [Hartree].
 CplxMatrix band_gradient_k(const CplxMatrix& H, const CplxMatrix& S, const CplxMatrix& C, double occ = 2.0);
 
-/// @brief Projected gradient with **non-uniform** band occupations \(f_i\).
-///
-/// For \(P = C \mathrm{diag}(f) C^\dagger\) the band-energy derivative is
-/// \(2 H C f\) (column \(i\) scaled by \(f_i\)); project off the S-occupied
-/// subspace. This is the scalar `occ` overload with a per-column occupation:
-/// setting every \(f_i = \mathrm{occ}\) reproduces it exactly. Used by multi-k
-/// OT with *metallic smearing* — replacing the sharp occupied/empty step by a
-/// smooth occupation function so that bands crossing the Fermi level do not make
-/// the energy discontinuous, either Fermi–Dirac (FD) or Methfessel–Paxton (MP).
-///
-/// @param H Kohn–Sham matrix at one k [nb x nb] [Hartree], Hermitian.
-/// @param S Hermitian overlap [nb x nb] (dimensionless).
-/// @param C Active coefficients [nb x no] (dimensionless), `C† S C = I`.
-/// @param f Band occupations [no] (dimensionless), closed-shell form
-///          \(f_i \in [0,2]\); entries beyond `f.size()` count as 0, which
-///          zeroes those gradient columns.
-/// @return Gradient [nb x no] [Hartree].
-CplxMatrix band_gradient_k(const CplxMatrix& H, const CplxMatrix& S, const CplxMatrix& C, const std::vector<double>& f);
-
 /// @brief Löwdin re-orthonormalize so `C† S C = I`:
 ///        `C <- C (C† S C)^{-1/2}`, the Bloch twin of `lowdin_orthonormalize`.
 /// @param C Occupied Bloch coefficients [nb x no] (dimensionless).

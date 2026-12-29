@@ -415,10 +415,9 @@ const int iters = eval.last_result().iters;
 
 Offline CP2K sketch (not ctest): `module load ... CP2K/2026.1`, output
 `o2_uks_sgcp_ot_nve.out`, recording `ENERGY|` / `.ener` drift and the fair wall
-vs this section. Static multi-k / smearing OT compositions are on
-[ot-uks-kpoints](gpw-orbital-transformation.md#ot-uks-kpoints),
-[ot-uks-smearing](gpw-orbital-transformation.md#ot-uks-smearing) and
-[ot-uks-dftu-smearing](gpw-orbital-transformation.md#ot-uks-dftu-smearing).
+vs this section. Static multi-k OT compositions are on
+[ot-uks-kpoints](gpw-orbital-transformation.md#ot-uks-kpoints) and
+[ot-uks-dftu](gpw-orbital-transformation.md#ot-uks-dftu).
 
 ## second-gen-cpmd-kpoints — Multi-k SGCP, H₂ NVE (ASPC on \(P_k\)) {#second-gen-cpmd-kpoints}
 

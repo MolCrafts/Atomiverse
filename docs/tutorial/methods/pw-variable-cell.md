@@ -68,7 +68,7 @@ zero). The conventional cubic lattice constant is \(a = 2\,\mathrm{cell}_{01}\)
 | `StressConverged{0, stol}` | stop when \(\max_d\lvert\sigma_{dd}-\sigma^\*\rvert \le \mathrm{stol}\) |
 
 **XC / spin / occupations.** `XCType::LSDA`; restricted closed shell; no metallic
-smearing. **BZ sampling.** Uniform Monkhorst–Pack `k_mesh`³ (\(2\times2\times2\)).
+smearing. **BZ sampling.** Uniform Monkhorst–Pack mesh (\(2\times2\times2\)).
 
 **Observables.**
 
@@ -91,7 +91,8 @@ set_diamond_si(frame, kA0);       // fcc primitive: type 14, mass 28.0855,
                                   // atom 1 at (a/4.0)(1,1,1), cell (a/2)(0,1,1)…
 
 PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
-          /*k_mesh 2×2×2*/ 2, cpu::scf::XCType::LSDA};
+          cpu::scf::XCType::LSDA};
+method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_convergence(1e-6);
 method.set_max_iter(40);
 
@@ -138,7 +139,7 @@ an offline **CELL_OPT methodology** twin only (GTH ≠ ONCV).
 | Basis atoms | \((0,0,0)\), \((a/4,a/4,a/4)\) |
 | Cell | \((a/2)(0,1,1)\), \((a/2)(1,0,1)\), \((a/2)(1,1,0)\) |
 | \(E_\mathrm{cut}\) | 15 Ry (tutorial; ONCV production ~60 Ry) |
-| k-mesh | \(2\times 2\times 2\) (`k_mesh = 2`) |
+| k-mesh | \(2\times 2\times 2\), centered on Γ |
 | SCF tol / `max_iter` | \(10^{-6}\) / 40 |
 | XC | LSDA |
 | Relax | α=1, `bulk_mod`=3.5 eV/Å³, `max_scale`=0.012, budget 3 |

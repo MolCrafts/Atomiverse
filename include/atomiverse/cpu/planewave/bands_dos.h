@@ -8,7 +8,8 @@
 ///
 /// @code
 ///   cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si.upf")}, /*ecut_ry=*/15.0,
-///                  /*k_mesh=*/2, cpu::xc::XCType::LSDA};
+///                  cpu::xc::XCType::LSDA};
+///   pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 ///
 ///   cpu::pw::Bands bands;
 ///   bands.set_n_bands(8);
@@ -108,7 +109,7 @@ struct DosResult
 
 /// @brief High-symmetry-path band structure (NSCF on frozen \(V_\mathrm{eff}\)).
 ///
-/// The SCF uses the parameters of `method` (`ecut_ry`, `k_mesh`, `xc`, …).
+/// The SCF uses the parameters of `method` (`ecut_ry`, `k_points`, `xc`, …).
 /// The path is `set_diamond_path(4)` unless a `set_*path` changes it.
 ///
 /// **Collinear spin** (`PW::set_spin`): fixed-occupation SCF with

@@ -11,7 +11,7 @@
 /// nothing and reporting NaN.
 ///
 /// The surface is the C++ one, member for member: construct `PW` from its
-/// identity (pseudopotentials, `ecut_ry`, `k_mesh`, `xc`, `dispersion`), tune it
+/// identity (pseudopotentials, `ecut_ry`, `xc`, `dispersion`), tune it
 /// with the `set_*` methods, `build(frame)` once,
 /// then ask for what you need at a geometry —
 ///
@@ -281,13 +281,13 @@ void bind_method(nb::module_& m, const char* name)
     nb::class_<PW> method(m, name,
                           "Plane-wave density-functional theory (DFT) for a periodic cell: the "
                           "Kohn-Sham orbitals are expanded in plane waves e^{i(k+G)r}, the "
-                          "basis a periodic system asks for. The pseudopotentials, cutoff, "
-                          "k-mesh and functional are constructor arguments, fixed afterwards; "
+                          "basis a periodic system asks for. The pseudopotentials, cutoff "
+                          "and functional are constructor arguments, fixed afterwards; "
                           "the set_* methods tune the SCF and the read-only properties report "
                           "the values in use. Construct, then build(frame) / calc_energy(frame) / "
                           "calc_forces(frame) / calc_stress(frame).\n\n"
                           "CudaPW requires CUDA 12.4+ and smearing 'none' or "
-                          "'fermi_dirac'. PZ81 and TS need k_mesh=1. TS also needs "
+                          "'fermi_dirac'. PZ81 and TS need the Gamma point alone. TS also needs "
                           "'fermi_dirac' smearing, PZ81 needs that or set_spin(True). "
                           "calc_forces and calc_stress raise RuntimeError for an unconverged SCF.\n\n"
                           "Every entry point reads the frame's per-atom 'atomic_number' column "
@@ -309,7 +309,7 @@ void bind_method(nb::module_& m, const char* name)
     constexpr const char* init_doc = "Construct with ordered immutable NC potentials. Optional "
                                      "atoms.pw_species (uint64) indexes potentials from zero and must match "
                                      "atomic_number. Otherwise supply one per element. Pass cutoff "
-                                     "[Ry] and k mesh. Pass dispersion=D2(...) for periodic Grimme D2, "
+                                     "[Ry]. Pass dispersion=D2(...) for periodic Grimme D2, "
                                      "TS() for self-consistent restricted Gamma PBE dispersion, "
                                      "or leave it None to omit dispersion. For Slater exchange, select "
                                      "xc='PZ81' "
@@ -319,12 +319,12 @@ void bind_method(nb::module_& m, const char* name)
         method
             .def(
                 "__init__",
-                [dispersion_model](PW* self, Potentials potentials, double ecut_ry, int k_mesh, const std::string& xc,
+                [dispersion_model](PW* self, Potentials potentials, double ecut_ry, const std::string& xc,
                                    const nb::object& dispersion, bool rounded_pw92, std::optional<double> ecutrho_ry) {
-                    new (self) PW(std::move(potentials), ecut_ry, k_mesh, xc_from_name(xc, scope),
-                                  dispersion_model(dispersion), rounded_pw92, ecutrho_ry);
+                    new (self) PW(std::move(potentials), ecut_ry, xc_from_name(xc, scope), dispersion_model(dispersion),
+                                  rounded_pw92, ecutrho_ry);
                 },
-                nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"), nb::arg("k_mesh"), nb::arg("xc") = "PBE",
+                nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"), nb::arg("xc") = "PBE",
                 nb::arg("dispersion") = nb::none(), nb::arg("rounded_pw92") = false, nb::arg("ecutrho_ry") = nb::none(),
                 init_doc)
             .def_prop_ro("ecutrho_ry", &PW::ecutrho_ry, "Density cutoff in Ry (default and minimum 4 * ecut_ry).")
@@ -338,12 +338,11 @@ void bind_method(nb::module_& m, const char* name)
     {
         method.def(
             "__init__",
-            [dispersion_model](PW* self, Potentials potentials, double ecut_ry, int k_mesh, const std::string& xc,
+            [dispersion_model](PW* self, Potentials potentials, double ecut_ry, const std::string& xc,
                                const nb::object& dispersion) {
-                new (self)
-                    PW(std::move(potentials), ecut_ry, k_mesh, xc_from_name(xc, scope), dispersion_model(dispersion));
+                new (self) PW(std::move(potentials), ecut_ry, xc_from_name(xc, scope), dispersion_model(dispersion));
             },
-            nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"), nb::arg("k_mesh"), nb::arg("xc") = "PBE",
+            nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"), nb::arg("xc") = "PBE",
             nb::arg("dispersion") = nb::none(), init_doc);
     }
     std::string stress_doc = "Reuse a matching SCF or solve again. Return the compression-positive "
@@ -380,9 +379,10 @@ void bind_method(nb::module_& m, const char* name)
             "potentials", [](const PW& pw) { return pw.potentials(); },
             "The immutable NC potentials shared by this method.")
         .def_prop_ro("ecut_ry", &PW::ecut_ry, "Wavefunction cutoff [Ry] fixed at construction (read-only).")
-        .def_prop_ro("k_mesh", &PW::k_mesh,
-                     "Monkhorst-Pack mesh size per dimension fixed at construction "
-                     "(read-only).")
+        .def("set_k_points", &PW::set_k_points, nb::arg("mesh"),
+             "Sample a MonkhorstPack mesh (default Gamma alone). Folding by time reversal leaves the energy, "
+             "forces and stress as they are and saves up to half the work.")
+        .def_prop_ro("k_points", &PW::k_points, "The sampled mesh.")
         .def_prop_ro(
             "xc", [](const PW& solver) { return xc_name(solver.xc(), scope); },
             "Exchange-correlation functional name fixed at construction "
@@ -700,9 +700,7 @@ void bind_pw(nb::module_& m)
             "electronic entropy, fixed ones do not.")
         .def_prop_ro(
             "n_kpts", [](const PWResult& r) { return r.n_kpts; },
-            "Total Monkhorst-Pack k-points of this run (the k_mesh**3 set "
-            "after symmetry-free generation); k_mesh = 1 is the Gamma point "
-            "alone.")
+            "Solved k points of this run. A mesh with time reversal counts one point of each pair k, -k.")
         .def("__repr__", [](const PWResult& r) {
             std::string conv = r.converged ? "converged" : "NOT converged";
             return "PWResult(" + conv + ", E=" + std::to_string(r.energy) +
