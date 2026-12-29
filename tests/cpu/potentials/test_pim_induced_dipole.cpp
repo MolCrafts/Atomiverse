@@ -124,6 +124,53 @@ void undamped_two_site(double r, double q0, double q1, double a0, double a1, dou
 
 } // namespace
 
+TEST(PimInducedDipole, DipoleTagsFollowOwnedRowsIncludingInactiveSites)
+{
+    auto f = ion_pair(3.0, 1.0, -1.0, 1, 2);
+    f.span(kAtom_tag)[0] = 17;
+    cpu::Context ctx;
+    ctx.md.full_pair_list = &kPair;
+    cpu::PimInducedDipole pim(20.0, {0.0, 1.0});
+    pim.build({ctx, f});
+    pim.launch({ctx, f, 0, 0});
+    ASSERT_EQ(pim.dipole_tags().size(), 2u);
+    EXPECT_EQ(pim.dipole_tags()[0], 17);
+    EXPECT_EQ(pim.dipole_tags()[1], 2);
+    ASSERT_EQ(pim.last_mu().size(), 6u);
+    EXPECT_NEAR(pim.last_mu()[0], 1.0 / 9.0, 1e-12); // alpha / r²
+    EXPECT_DOUBLE_EQ(pim.last_mu()[3], 0.0);
+
+    f.span(kAtom_type)[0] = 0;
+    f.span(kAtom_tag)[0] = 23;
+    pim.launch({ctx, f, 0, 0});
+    ASSERT_EQ(pim.dipole_tags().size(), 2u);
+    EXPECT_EQ(pim.dipole_tags()[0], 23);
+    EXPECT_EQ(pim.last_mu(), std::vector<double>(6, 0.0));
+
+    f.set_nlocal(0);
+    pim.launch({ctx, f, 0, 0});
+    EXPECT_TRUE(pim.dipole_tags().empty());
+    EXPECT_TRUE(pim.last_mu().empty());
+}
+
+TEST(PimInducedDipole, LaunchInvalidatesPreviousSolutionOnFailure)
+{
+    auto f = ion_pair(3.0, 1.0, -1.0, 1, 2);
+    cpu::Context ctx;
+    ctx.md.full_pair_list = &kPair;
+    cpu::PimInducedDipole pim(20.0, {0.0, 1.0, 1.5});
+    pim.build({ctx, f});
+    pim.launch({ctx, f, 0, 0});
+    ASSERT_LT(pim.last_pol_energy(), 0.0);
+    pim.set_max_iter(1);
+    EXPECT_THROW(pim.launch({ctx, f, 0, 0}), std::runtime_error);
+    EXPECT_FALSE(pim.last_pol_converged());
+    EXPECT_EQ(pim.last_pol_iters(), 1);
+    EXPECT_DOUBLE_EQ(pim.last_pol_energy(), 0.0);
+    EXPECT_TRUE(pim.last_mu().empty());
+    EXPECT_TRUE(pim.dipole_tags().empty());
+}
+
 TEST(PimInducedDipole, LaunchMatchesUndampedTwoSiteClosedForm)
 {
     const double r = 3.0;

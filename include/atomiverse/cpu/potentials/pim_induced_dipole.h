@@ -19,6 +19,7 @@
 #pragma once
 
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -95,14 +96,17 @@ class PimInducedDipole : public Potential, public NeighborConsumer
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
-    /// @brief Polarization energy of the last launch [eV] (≤ 0 for α ≥ 0).
+    /// @brief Polarization energy of the last launch in run energy units.
     [[nodiscard]] double last_pol_energy() const { return e_pol_; }
     /// @brief SCC iterations used on the last launch.
     [[nodiscard]] int last_pol_iters() const { return last_pol_iters_; }
     /// @brief Whether induced-dipole SCC converged on the last launch.
     [[nodiscard]] bool last_pol_converged() const { return last_pol_converged_; }
-    /// @brief Induced dipoles of the last launch (packed xyz, e·Å).
+    /// @brief Induced dipoles in owned row order (packed xyz, e·Å), empty on failure.
     [[nodiscard]] const std::vector<double>& last_mu() const { return last_mu_; }
+    /// @brief Identify the atoms of the last induced-dipole solution.
+    /// @return One tag per xyz triple of last_mu(), valid until the next build or launch.
+    [[nodiscard]] std::span<const TagInt> dipole_tags() const { return tags_; }
 
   private:
     double cutoff_;
@@ -112,6 +116,7 @@ class PimInducedDipole : public Potential, public NeighborConsumer
     double tol_ = 1e-10;
     int max_iter_ = 100;
     std::vector<double> guess_;
+    std::vector<TagInt> tags_;
     double e_pol_ = 0;
     int last_pol_iters_ = 0;
     bool last_pol_converged_ = false;

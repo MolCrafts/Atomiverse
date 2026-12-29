@@ -140,6 +140,39 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro(
             "cutoff", [](const cpu::PairSDK& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
+    using Pim = cpu::PimInducedDipole;
+    nb::class_<Pim>(m, "PimInducedDipole",
+                    "Self-consistent polarization for local Evaluate and MD. Supply a cutoff in Å and "
+                    "polarizabilities in Å³ indexed by atoms.type_id. Requires atoms.charge and a "
+                    "neighbor list covering the cutoff. Add permanent charge interactions separately.")
+        .def(nb::init<double, std::vector<double>>(), nb::arg("cutoff"), nb::arg("alpha_by_type"))
+        .def_prop_ro("cutoff", &Pim::cutoff)
+        .def_prop_ro("alpha_by_type", &Pim::alpha_by_type)
+        .def("set_damping", &Pim::set_damping, nb::arg("thole_a").none(), nb::arg("tt_b") = nb::none(),
+             "Set Thole strength and Tang–Toennies inverse range (1/Å). None disables either factor.")
+        .def_prop_ro("thole_a", &Pim::thole_a)
+        .def_prop_ro("tt_b", &Pim::tt_b)
+        .def("set_convergence", &Pim::set_convergence, nb::arg("tol"), "Set the dipole update tolerance in e·Å.")
+        .def_prop_ro("tol", &Pim::tol)
+        .def("set_max_iter", &Pim::set_max_iter, nb::arg("max_iter"),
+             "Raise RuntimeError if this many iterations fail.")
+        .def_prop_ro("max_iter", &Pim::max_iter)
+        .def_prop_ro("last_pol_energy", &Pim::last_pol_energy, "Polarization energy in run units.")
+        .def_prop_ro("last_pol_iters", &Pim::last_pol_iters)
+        .def_prop_ro("last_pol_converged", &Pim::last_pol_converged)
+        .def_prop_ro(
+            "last_mu", [](const Pim& term) { return to_matrix_array(term.last_mu(), term.dipole_tags().size(), 3); },
+            nb::rv_policy::move, "Copy of the induced dipoles (N, 3) in e·Å, aligned with dipole_tags.")
+        .def_prop_ro(
+            "dipole_tags",
+            [](const Pim& term) {
+                using Tags = nb::ndarray<nb::numpy, TagInt, nb::ndim<1>>;
+                const auto tags = term.dipole_tags();
+                return to_owned_array<Tags>(tags, {tags.size()});
+            },
+            nb::rv_policy::move, "Copy of the atom tags paired with last_mu.")
+        .def_prop_ro("device", [](const Pim&) { return "cpu"; });
+
     using SW = cpu::StillingerWeber;
     nb::class_<SW>(m, "StillingerWeber",
                    "Stillinger-Weber for Evaluate, MD and Phonon in metal units. Si treats all atoms as "

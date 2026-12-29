@@ -31,25 +31,29 @@ void PimInducedDipole::build(const BuildContext& ctx)
     e_perm_.resize(3 * capacity);
     next_mu_.reserve(3 * capacity);
     last_mu_.reserve(3 * capacity);
+    tags_.reserve(capacity);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the pair loops of one solve, which share the row geometry
 void PimInducedDipole::launch(const LaunchContext& ctx)
 {
+    e_pol_ = 0;
+    last_pol_iters_ = 0;
+    last_pol_converged_ = false;
+    last_mu_.clear();
+    tags_.clear();
     auto& f = ctx.frame;
     const int n = f.nlocal();
     if (n <= 0)
     {
-        e_pol_ = 0;
-        last_mu_.clear();
         guess_.clear();
-        last_pol_iters_ = 0;
         last_pol_converged_ = true;
         return;
     }
 
     const auto* charge = std::as_const(f).span(kAtom_charge).data();
-    const auto* type = f.span(kAtom_type).data();
+    const auto* type = std::as_const(f).span(kAtom_type).data();
+    const auto* tags = std::as_const(f).span(kAtom_tag).data();
     AccReal* fx = f.span(kAtom_fx);
     AccReal* fy = f.span(kAtom_fy);
     AccReal* fz = f.span(kAtom_fz);
@@ -77,10 +81,9 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
 
     if (!any_pol)
     {
-        e_pol_ = 0;
         last_mu_.assign(3 * count, 0.0);
+        tags_.assign(tags, tags + count);
         guess_.clear();
-        last_pol_iters_ = 0;
         last_pol_converged_ = true;
         return;
     }
@@ -171,7 +174,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
                 if (!std::isfinite(delta))
                 {
                     last_pol_iters_ = it + 1;
-                    last_pol_converged_ = false;
+                    last_mu_.clear();
                     throw std::runtime_error("PimInducedDipole: nonfinite SCC update");
                 }
                 dmax = std::max(dmax, delta);
@@ -188,7 +191,11 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
     last_pol_iters_ = it;
     last_pol_converged_ = ok;
     if (!ok)
+    {
+        last_mu_.clear();
         throw std::runtime_error("PimInducedDipole: induced-dipole SCC did not converge");
+    }
+    tags_.assign(tags, tags + count);
 
     // E_pol = −½ Σ μ · E^perm  [eV]
     double e = 0.0;
