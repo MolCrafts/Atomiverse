@@ -657,7 +657,11 @@ void bind_minimizer(nb::module_& m)
             },
             nb::arg("memory") = 5, nb::arg("alpha0") = 0.01, nb::arg("max_ls") = 10, nb::kw_only(),
             nb::arg("line_search").noconvert() = LineSearchMode::StrongWolfe, nb::arg("c1") = nb::none(),
-            nb::arg("c2") = nb::none(), nb::arg("max_step") = nb::none(), nb::arg("min_alpha") = nb::none())
+            nb::arg("c2") = nb::none(), nb::arg("max_step") = nb::none(), nb::arg("min_alpha") = nb::none(),
+            "alpha0 must be finite and positive in every mode. If supplied, max_step and min_alpha "
+            "must also be finite and positive. "
+            "memory and max_ls must be positive integers even for fixed steps. "
+            "Out-of-range values raise ValueError at construction.")
         .def_prop_ro("memory", [](const PythonLBFGS& p) { return p.params.memory; })
         .def_prop_ro("max_ls", [](const PythonLBFGS& p) { return p.params.max_ls; });
     bind_search_properties(lbfgs);
@@ -678,7 +682,10 @@ void bind_minimizer(nb::module_& m)
           },
           nb::arg("alpha0") = 0.01, nb::kw_only(), nb::arg("formula").noconvert() = CGFormula::PolakRibierePlus,
           nb::arg("line_search").noconvert() = LineSearchMode::StrongWolfe, nb::arg("c1") = nb::none(),
-          nb::arg("c2") = nb::none(), nb::arg("max_step") = nb::none(), nb::arg("min_alpha") = nb::none())
+          nb::arg("c2") = nb::none(), nb::arg("max_step") = nb::none(), nb::arg("min_alpha") = nb::none(),
+          "alpha0 must be finite and positive in every mode. If supplied, max_step and min_alpha "
+          "must also be finite and positive. "
+          "Out-of-range values raise ValueError at construction.")
         .def_ro("formula", &PythonCG::formula);
     bind_search_properties(cg);
 

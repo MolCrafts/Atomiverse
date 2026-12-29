@@ -188,7 +188,7 @@ def test_reject_unused_and_inconsistent_search_arguments(cls):
             cls(line_search=choice)
 
 
-def test_reject_invalid_formula_or_counts():
+def test_reject_invalid_formula_or_positional_options():
     for choice in ("fletcher_reeves", 1, mode.armijo):
         with pytest.raises(TypeError):
             m.CG(formula=choice)
@@ -196,8 +196,12 @@ def test_reject_invalid_formula_or_counts():
         m.CG(0.1, fr)
     with pytest.raises(TypeError):
         m.LBFGS(5, 0.1, 10, mode.fixed)
+
+
+@pytest.mark.parametrize("options", [{}, {"line_search": mode.fixed}, {"line_search": mode.armijo}])
+def test_reject_invalid_counts(options):
     for count in (0, -1):
         with pytest.raises(ValueError, match="memory"):
-            m.LBFGS(memory=count)
+            m.LBFGS(memory=count, **options)
         with pytest.raises(ValueError, match="max_ls"):
-            m.LBFGS(max_ls=count)
+            m.LBFGS(max_ls=count, **options)

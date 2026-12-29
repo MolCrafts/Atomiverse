@@ -1779,12 +1779,18 @@ along the force unless that was already the direction. Exhaustion restores
 coordinates, energy and forces, leaves `converged` false and reports
 `lbfgs_line_search_failed` or `cg_line_search_failed`.
 
-`memory` and `max_ls` are counts; `alpha0` is a step size in Å²/eV for `LBFGS`
-and `CG` — the displacement per unit force of a fixed step — but a dimensionless
-velocity-mixing fraction for `FIRE`, whose own step scale is the
-pseudo-timestep `dt0` / `dt_max`. `FIRE` integrates with unit mass and no unit
-factor (`v += dt·F`, `Δx = dt·v`), so `dt²` is likewise a displacement per
-unit force; it is not a time in the run's units.
+For `CG` and `LBFGS`, `alpha0` sets the displacement per unit force of a
+fixed step (Å²/eV in metal units). Both constructors require a finite,
+positive `alpha0` in every mode, even when a line search chooses the step.
+If supplied, `max_step` and `min_alpha` must also be finite and positive.
+`LBFGS` requires positive integers for `memory` and `max_ls` even with
+fixed steps. Out-of-range values raise `ValueError` at construction.
+
+For `FIRE`, `alpha0` is a dimensionless velocity-mixing fraction.
+The pseudo-timestep `dt0` / `dt_max` sets the step scale. `FIRE` integrates
+with unit mass and no unit factor (`v += dt·F`, `Δx = dt·v`). Here `dt²`
+represents displacement per unit force. The pseudo-timestep has no direct
+interpretation as elapsed time in the run's units.
 
 Tolerances are **not** an optimizer argument. An optimizer publishes force /
 displacement / energy metrics and a *criterion* judges them, which is what
