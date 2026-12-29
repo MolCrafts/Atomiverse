@@ -33,6 +33,7 @@ potentials.born,force-fields/born-fumi-tosi
 potentials.born-solvent,multiscale/obc-ii-generalized-born-with-ace
 potentials.born-solvent-obc1,multiscale/obc-i-generalized-born-with-ace
 potentials.class2,force-fields/class2-dihedral-with-all-five-cross-groups
+potentials.colloid,force-fields/integrated-colloid-interactions
 potentials.dihedral-charmm,force-fields/charmm-torsion
 potentials.dihedral-multi-harmonic,force-fields/multi-harmonic-torsion-rb
 potentials.displacement-field,electrodes/constant-d-polarization-feedback
@@ -150,7 +151,6 @@ fem.elastic-modes,finite-elements/dynamics-vibration-modes
 scf.uhf-stability,hartree-fock/hf-stability-analysis
 path.dimer,optimization/dimer
 fem.tet4-nodal,finite-elements/linear-tetrahedron-4-nodes
-potentials.colloid,force-fields/integrated-colloid-interactions
 semiempirical.dftb0-periodic,semiempirical/dftb0-periodic
 scf.ubse,excited-states/spin-conserving-bse-g0w0-uhf
 scf.qmmm-electrostatic,multiscale/electrostatic-embedding
