@@ -552,6 +552,16 @@ def _spring_tether(frame, want):
     _start(frame, atv.md.FixSpringTether(2.0, (1.0, None, 2.0), r0=0.75, group_mask=2))
 
 
+def _electrode_cg(frame, want, order=0):
+    bo = atv.md.ConstPotBO(1.0)
+    bo.add_electrode(1, 0)
+    bo.add_electrode(2, 1)
+    bo.set_solver("cg")
+    bo.set_predictor(order)
+    _start(frame, atv.md.ChargingWork([1, 2], [0, 1]), observers=(bo,), steps=order + 2 if order else 0)
+    assert bo.last_used_predictor is (order > 0)
+
+
 def _electrode_xy_images(frame, want):
     bo = atv.md.ConstPotBO(0.35)
     bo.set_xy_image_range(2)
@@ -985,6 +995,8 @@ METHODS = [
     ), frozenset({FORCE}), ("ATV_BUILD_MD",)),
     Method("enhanced-hex8", three_atoms, _enhanced_hex8, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("thin-shell", three_atoms, _thin_shell, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
+    Method("electrode-aspc", electrode_plates, lambda frame, want: _electrode_cg(frame, want, 2), frozenset({SYMMETRY}), ("ATV_BUILD_MD",)),
+    Method("electrode-cg", electrode_plates, _electrode_cg, frozenset({SYMMETRY}), ("ATV_BUILD_MD",)),
     Method("electrode-xy-images", electrode_plates, _electrode_xy_images, frozenset({SYMMETRY}), ("ATV_BUILD_MD",)),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),

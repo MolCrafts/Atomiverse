@@ -472,6 +472,25 @@ TEST(ConstPotBO, SetThomasFermiRebuildsTheMatrix)
     EXPECT_NEAR(conp.total_charge(1), fresh.total_charge(1), 1e-12);
 }
 
+TEST(ConstPotBO, ForceRevisionTracksSolverControls)
+{
+    cpu::md::ConstPotBO bo(1.0);
+    const auto dense = bo.force_revision();
+    bo.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);
+    const auto iterative = bo.force_revision();
+    EXPECT_NE(iterative, dense);
+    bo.set_convergence(1e-13);
+    const auto tight = bo.force_revision();
+    EXPECT_NE(tight, iterative);
+    bo.set_max_iter(10);
+    const auto limited = bo.force_revision();
+    EXPECT_NE(limited, tight);
+    bo.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);
+    bo.set_convergence(1e-13);
+    bo.set_max_iter(10);
+    EXPECT_EQ(bo.force_revision(), limited);
+}
+
 TEST(ConstPotBO, ForceRevisionTracksImageRange)
 {
     cpu::md::ConstPotBO bo(0.35);
@@ -1310,6 +1329,52 @@ TEST(ConstPotBO, LaunchRefactorsAfterElectrodeMotionWhenRequested)
             EXPECT_NEAR(f.span(kAtom_charge)[step == 0 ? 0 : 1], q, 1e-12);
         }
     }
+}
+
+TEST(ConstPotBO, LaunchProjectsOnlyTheCommonNeutralityShift)
+{
+    // Reed et al. (2007), equal widths and h=(0,1). After one update
+    // v=(0,1/a), a=A11=A22, c=A12. Neutrality leaves errors -1/2 ± c/(2a).
+    auto f = vacuum_pair();
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1.0);
+    bo.add_electrode(1, 0.0);
+    bo.add_electrode(2, 1.0);
+    bo.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);
+    bo.set_convergence(0.4);
+    bo.build({ctx, f});
+    bo.launch({ctx, f, 0, 0});
+    EXPECT_EQ(bo.last_iters(), 1);
+    EXPECT_NEAR(bo.potential_offset(), -0.5, 1e-13);
+    EXPECT_NEAR(bo.constrained_residual(), 0.1566543436606536, 1e-13);
+    EXPECT_NEAR(bo.solve_residual(), 0.6566543436606536, 1e-13);
+
+    bo.set_neutrality(ElectrodeNeutrality::None);
+    bo.launch({ctx, f, 1, 0});
+    EXPECT_DOUBLE_EQ(bo.potential_offset(), 0.0);
+    EXPECT_NEAR(bo.constrained_residual(), 0.3133086873213072, 1e-13);
+    EXPECT_DOUBLE_EQ(bo.constrained_residual(), bo.solve_residual());
+}
+
+TEST(ConstPotBO, SetConvergenceRefreshesCachedNeutralityResponse)
+{
+    // Unequal widths make (1,1) excite both modes. Only the loose solve can
+    // stop after one update. The neutral minimum is 1/(A11+A22-2*A12)
+    // in reduced units, as in LaunchMatchesAnalyticMixedEtaPairCharge.
+    auto f = vacuum_pair();
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1.979);
+    bo.add_electrode(1, 0.0);
+    bo.add_electrode(2, 1.0, 0.955);
+    bo.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);
+    bo.set_convergence(0.4);
+    bo.build({ctx, f});
+    bo.launch({ctx, f, 0, 0});
+    EXPECT_EQ(bo.last_iters(), 1);
+    bo.set_convergence(1e-13);
+    bo.launch({ctx, f, 1, 0});
+    EXPECT_NEAR(bo.total_charge(1), 0.543184860603138, 1e-12);
+    EXPECT_LE(bo.constrained_residual(), 1e-12);
 }
 
 TEST(ConstPotBO, LaunchInvalidatesCachedProjectionWhenControlsChange)

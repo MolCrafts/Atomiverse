@@ -172,22 +172,36 @@ void ConstPotBO::set_solver(Solver solver)
         require_finite_cell_("conjugate-gradient solver");
     // Only the dense solver keeps a factorization.
     if (solver != solver_)
+    {
+        solver_ = solver;
         matrix_ready_ = false;
-    solver_ = solver;
+        ++force_revision_;
+    }
 }
 
 void ConstPotBO::set_convergence(double tol)
 {
     if (!(tol > 0.0) || !std::isfinite(tol))
         throw std::invalid_argument("ConstPotBO: tol must be finite and > 0");
-    tol_ = tol;
+    if (tol != tol_)
+    {
+        tol_ = tol;
+        // The cached constraint responses were also solved by CG.
+        if (use_cg_())
+            matrix_ready_ = false;
+        ++force_revision_;
+    }
 }
 
 void ConstPotBO::set_max_iter(int max_iter)
 {
     if (max_iter < 1)
         throw std::invalid_argument("ConstPotBO: max_iter must be >= 1");
-    max_iter_ = max_iter;
+    if (max_iter != max_iter_)
+    {
+        max_iter_ = max_iter;
+        ++force_revision_;
+    }
 }
 
 void ConstPotBO::set_predictor(int order)
@@ -742,7 +756,9 @@ void ConstPotBO::solve_(bool use_history)
     }
 
     // Preserve the raw residual, including the neutrality shift.
-    residual_ = 0.0;
+    // Fixed-charge group potentials already include their multipliers.
+    const bool project = neutral_() && constrained_.empty();
+    offset_ = residual_ = projected_error_ = 0.0;
     total_Q_.assign(groups_.size(), 0.0);
     for (int i = 0; i < m; ++i)
     {
@@ -754,8 +770,13 @@ void ConstPotBO::solve_(bool use_history)
         total_Q_[g] += Q_[i];
         if (!std::isfinite(error) || !std::isfinite(total_Q_[g]))
             throw std::runtime_error("ConstPotBO: nonfinite charge solution");
+        cg_r_[i] = error;
         residual_ = std::max(residual_, std::abs(error));
+        if (project)
+            offset_ += error / m;
     }
+    for (double error : cg_r_)
+        projected_error_ = std::max(projected_error_, std::abs(error - offset_));
 }
 
 void ConstPotBO::write_charges_(cpu::Frame& frame) const

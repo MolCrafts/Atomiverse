@@ -17,6 +17,7 @@
 /// launcher's TaskSpec. ``MdHandle`` materializes the C++ component on each setter and records the
 /// mirror entry.
 
+#include "atomiverse/cpu/electrodes/charge_aspc.h"
 #include "atomiverse/cpu/electrodes/charging_work.h"
 #include "bind_modules.h"
 #include "capture_stats.h"
@@ -1376,6 +1377,25 @@ void bind_md(nb::module_& m)
         .def_prop_ro("last_joint_iters", &Joint::last_joint_iters)
         .def_prop_ro("last_joint_converged", &Joint::last_joint_converged)
         .def_prop_ro("n_electrode", &Joint::n_electrode);
+    using ASPC = cpu::electrodes::ChargeASPC;
+    nb::class_<ASPC>(m, "ChargeASPC", "Standalone electrode charge predictor with independent history.")
+        .def(nb::init<int>(), nb::arg("order") = 2)
+        .def_prop_ro("order", &ASPC::order, "K, requiring K+1 samples.")
+        .def_prop_ro("history_size", &ASPC::history_size, "Stored samples, including the spare slot (up to K+2).")
+        .def("coefficient", &ASPC::coefficient, nb::arg("k"), "Weight at index k, from oldest (0) to newest (K).")
+        .def("record", &ASPC::record, nb::arg("charges"), "Append one charge vector [e] in consistent site order.")
+        .def("reset", &ASPC::reset, "Clear history and forget the site count.")
+        .def(
+            "predict",
+            [](const ASPC& history) -> std::optional<std::vector<double>> {
+                std::vector<double> charges;
+                if (!history.predict(charges))
+                    return std::nullopt;
+                return charges;
+            },
+            "Return predicted charges [e] or None until K+1 samples are "
+            "available.");
+
     using BO = cpu::md::ConstPotBO;
     nb::class_<BO, cpu::Component>(m, "ConstPotBO",
                                    "CPU Gaussian electrode solve before forces at fixed potential or "
@@ -1417,9 +1437,10 @@ void bind_md(nb::module_& m)
                      "Row-major slab elastance in ascending tag order, run "
                      "energy/charge².")
         .def_prop_ro("ion_potentials", &BO::ion_potentials, "Ionic site potentials in tag order, run energy/charge.")
-        .def_prop_ro("potential_offset", &BO::potential_offset, "Common slab potential shift in run energy/charge.")
+        .def_prop_ro("potential_offset", &BO::potential_offset,
+                     "Mean AQ + b - Psi for neutrality projection, zero otherwise, in run energy/charge.")
         .def_prop_ro("constrained_residual", &BO::constrained_residual,
-                     "Maximum slab error after removing the shift, run energy/charge.")
+                     "Maximum absolute potential error after removing the shift, run energy/charge.")
         .def("add_electrode", nb::overload_cast<int, double>(&BO::add_electrode), nb::arg("type"), nb::arg("psi"),
              "Add a Frame atom type at potential psi [V].")
         .def("add_electrode", nb::overload_cast<int, double, double>(&BO::add_electrode), nb::arg("type"),
@@ -1433,8 +1454,32 @@ void bind_md(nb::module_& m)
              "potential.")
         .def_prop_ro("delta_psi", &BO::delta_psi, "Last registered potential minus the first [V].")
         .def_prop_ro("solve_residual", &BO::solve_residual,
-                     "Infinity norm of the last AQ + b - Psi in run energy per "
-                     "charge units.")
+                     "Infinity norm of AQ + b - Psi including any neutrality shift, in run energy/charge.")
+        .def(
+            "set_solver",
+            [](BO& bo, const std::string& solver) {
+                if (solver == "cg")
+                    bo.set_solver(BO::Solver::ConjugateGradient);
+                else if (solver == "cholesky")
+                    bo.set_solver(BO::Solver::Cholesky);
+                else
+                    throw std::invalid_argument("ConstPotBO: solver must be 'cholesky' or 'cg', got '" + solver + "'");
+            },
+            nb::arg("solver"), "Select 'cholesky' (default) or 'cg' (finite cells only).")
+        .def_prop_ro("solver", [](const BO& bo) { return bo.solver() == BO::Solver::Cholesky ? "cholesky" : "cg"; })
+        .def("set_convergence", &BO::set_convergence, nb::arg("tol"),
+             "Set the positive relative CG residual tolerance.")
+        .def_prop_ro("tol", &BO::tol, "Relative two-norm tolerance (default 1e-10).")
+        .def("set_max_iter", &BO::set_max_iter, nb::arg("max_iter"),
+             "Limit updates per CG solve. Exhaustion raises RuntimeError.")
+        .def_prop_ro("max_iter", &BO::max_iter, "CG iteration cap per right-hand side (default 500).")
+        .def("set_predictor", &BO::set_predictor, nb::arg("order"),
+             "Use K+1 converged steps to seed CG. Changing K clears history. Zero disables prediction.")
+        .def_prop_ro("predictor_order", &BO::predictor_order, "ASPC order K, zero by default.")
+        .def_prop_ro("predictor_history_size", &BO::predictor_history_size,
+                     "Stored unconstrained solutions, up to K+2 including the spare slot.")
+        .def_prop_ro("last_iters", &BO::last_iters, "Primary CG updates only, zero for Cholesky or a converged guess.")
+        .def_prop_ro("last_used_predictor", &BO::last_used_predictor, "Whether ASPC seeded the last primary CG solve.")
         .def(
             "set_neutrality",
             [](BO& bo, const std::string& mode) {

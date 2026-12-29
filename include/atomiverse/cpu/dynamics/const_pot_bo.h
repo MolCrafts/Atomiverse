@@ -108,13 +108,13 @@ class ConstPotBO : public cpu::Component
     /// @return Row-major matrix in run energy per charge squared.
     [[nodiscard]] const std::vector<double>& last_matrix() const { return A_; }
     /// @brief Inspect the common neutrality shift.
-    /// @return Mean AQ+b-Psi in run energy per charge.
+    /// @return Mean AQ+b-Psi in run energy per charge for neutrality projection, zero otherwise.
     [[nodiscard]] double potential_offset() const { return offset_; }
-    /// @brief Inspect the projected slab solve error.
+    /// @brief Inspect the projected solve error.
     /// @return Maximum absolute potential error after removing the shift.
     [[nodiscard]] double constrained_residual() const { return projected_error_; }
     /// @brief Inspect the ionic contribution in electrode tag order.
-    /// @return Slab potentials in run energy per charge.
+    /// @return Site potentials including any applied field in run energy per charge.
     [[nodiscard]] const std::vector<double>& ion_potentials() const { return b_; }
 
     /// @brief Register one electrode group (type + applied potential) using
@@ -153,7 +153,7 @@ class ConstPotBO : public cpu::Component
     /// @return True for the four-argument constructor.
     [[nodiscard]] bool provides_energy() const override { return alpha_ > 0; }
 
-    /// @brief Refresh initial charges and forces after screening or image range changes.
+    /// @brief Refresh initial charges and forces after interaction or solver changes.
     /// @return Revision of the electrode interaction parameters.
     [[nodiscard]] std::uint64_t force_revision() const override { return force_revision_; }
 
@@ -314,10 +314,13 @@ class ConstPotBO : public cpu::Component
     /// @brief Kolafa ASPC predictor for the start vector of the conjugate
     ///        gradient. The history is collected with either solver.
     /// @param order \(K\) >= 0. 0 starts every solve from zero, \(K=2\) is the
-    ///              cheapest useful order, \(K=5\) stores six charge vectors.
+    ///              cheapest useful order, \(K=5\) uses six charge vectors.
     void set_predictor(int order);
     /// @brief ASPC order, 0 without prediction.
     [[nodiscard]] int predictor_order() const noexcept { return aspc_.order(); }
+    /// @brief Inspect the history of converged unconstrained solves.
+    /// @return Stored vectors, including the spare slot (up to K+2), zero when disabled.
+    [[nodiscard]] int predictor_history_size() const { return aspc_.history_size(); }
 
     /// @brief Thomas–Fermi hardness \(A_{ii}\mathrel{+}= 4\pi k_e
     ///        l_{\mathrm{TF}}^{2} d\) with one site density for all electrodes.
