@@ -153,13 +153,7 @@ struct DFTB2::Workspace
             periodic_filling->fill(occupied);
             const int active = periodic_filling->active_columns(0);
             eigen->backtransform(H, active);
-            for (int o = 0; o < active; ++o)
-            {
-                const double scale = periodic_filling->scale(0, o);
-                double* column = H.data() + static_cast<std::size_t>(o) * n;
-                for (int mu = 0; mu < n; ++mu)
-                    column[mu] *= scale;
-            }
+            periodic_filling->scale_columns(0, H);
             internal::build_density(H, n, active, 2., P);
         }
         else if (filling)

@@ -335,11 +335,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
                 if (periodic_filling)
                 {
                     active = periodic_filling->active_columns(ik);
-                    for (int mu = 0; mu < n_ao; ++mu)
-                    {
-                        for (int o = 0; o < active; ++o)
-                            Ck[ik](mu, o) *= periodic_filling->scale(ik, o);
-                    }
+                    periodic_filling->scale_columns(ik, Ck[ik]);
                 }
                 occupied_product_k(Ck[ik], Ck[ik], active, Pk[ik]);
                 // Only diag(PS) enters Mulliken populations. Hermiticity

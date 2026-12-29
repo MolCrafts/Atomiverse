@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 
 namespace
@@ -21,8 +22,9 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2-fermi-periodic-cpu",
                   {"energy"}})
 {
     const int n = s.size(6);
-    constexpr double a = 2.46, c = 6.70;
-    const double height = a * std::sqrt(3.) / 2;
+    constexpr double a = 2.46;
+    constexpr double c = 6.70;
+    const double height = a * std::numbers::sqrt3 / 2;
     cpu::Frame frame(8 * n * n);
     auto cell = Mat3::diagonal(n * a, n * height, 2 * c);
     cell(0, 1) = -n * a / 2;

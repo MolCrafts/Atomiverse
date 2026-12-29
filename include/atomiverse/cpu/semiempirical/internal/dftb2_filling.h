@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/electronic/k_points.h"
+#include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/electronic/smearing.h"
 
 namespace ATV::cpu::semiempirical::internal
@@ -25,14 +26,14 @@ class Dftb2Filling
           weights_(energies_.size()), occupations_(energies_.size()), scales_(energies_.size()), active_(points_.size())
     {
         for (std::size_t k = 0; k < points_.size(); ++k)
-            std::fill_n(weights_.begin() + k * bands_, bands_, points_[k].weight);
+            std::fill_n(weights_.data() + k * bands_, bands_, points_[k].weight);
     }
 
     void set_spectrum(std::size_t k, std::span<const double> energies)
     {
         if (k >= points_.size() || energies.size() != static_cast<std::size_t>(bands_))
             throw std::invalid_argument("DFTB2: inconsistent k-point spectrum");
-        std::ranges::copy(energies, energies_.begin() + k * bands_);
+        std::ranges::copy(energies, energies_.data() + k * bands_);
     }
 
     void fill(int pairs)
@@ -101,7 +102,27 @@ class Dftb2Filling
     [[nodiscard]] const auto& points() const { return points_; }
     [[nodiscard]] int bands() const { return bands_; }
     [[nodiscard]] int active_columns(std::size_t k) const { return active_[k]; }
-    [[nodiscard]] double scale(std::size_t k, int o) const { return scales_[k * bands_ + o]; }
+    // Traverse the contiguous dimension of the real Gamma and complex Bloch matrices.
+    void scale_columns(std::size_t k, linalg::RealMatrix& c) const
+    {
+        for (int o = 0; o < active_[k]; ++o)
+        {
+            const double scale = scales_[k * bands_ + o];
+            for (int mu = 0; mu < bands_; ++mu)
+                c(mu, o) *= scale;
+        }
+    }
+
+    void scale_columns(std::size_t k, linalg::CplxMatrix& c) const
+    {
+        const auto* scales = scales_.data() + k * bands_;
+        for (int mu = 0; mu < bands_; ++mu)
+        {
+            for (int o = 0; o < active_[k]; ++o)
+                c(mu, o) *= scales[o];
+        }
+    }
+
     [[nodiscard]] const auto& occupations() const { return occupations_; }
     [[nodiscard]] double entropy() const { return entropy_; }
     [[nodiscard]] double electron_count() const { return count_; }
