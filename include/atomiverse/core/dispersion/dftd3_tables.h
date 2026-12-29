@@ -521,7 +521,6 @@ inline constexpr double kC6RefSupported[][5] = {
     {0.0000, 5101.0000, 3101.0000, -1.0000, 2.9515},   {0.0000, 5101.0000, 4101.0000, -1.0000, 3.9353},
     {0.0000, 5101.0000, 5101.0000, -1.0000, -1.0000},
 };
-inline constexpr int kNC6RefSupported = 171;
 
 /// Elements covered by kC6RefSupported (atomic numbers).
 inline constexpr int kD3SupportedZ[] = {1, 8, 11, 17, 18, 30};

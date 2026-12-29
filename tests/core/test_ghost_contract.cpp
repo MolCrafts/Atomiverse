@@ -2,8 +2,8 @@
 /// @brief Unit tests of core/ghost_contract.h: the `GhostField` factories
 ///        (`read_stable`, `read_each_step`, `reduce_to_owner`), the class
 ///        `GhostContract` (`declare` and its merge / conflict rules,
-///        `operator==`, iteration order) and the free function
-///        `base_fields::engine_contract`.
+///        `operator==`, iteration order) and the field list
+///        `base_fields::kEngine`.
 
 #include <array>
 #include <span>
@@ -167,9 +167,10 @@ TEST(GhostContract, OperatorEqualsIsSensitiveToDeclarationOrder)
 /// LAMMPS' `default_comm = {"x"}`. Identity does not change while a ghost
 /// lives; forces travel the other way. The force-field type is not an engine
 /// field.
-TEST(GhostContract, EngineContractSplitsByAxis)
+TEST(GhostContract, EngineFieldsSplitByAxis)
 {
-    const GhostContract c = base_fields::engine_contract();
+    GhostContract c;
+    c.declare(base_fields::kEngine);
     ASSERT_TRUE(c.contains("x"));
     EXPECT_EQ(c.find("x")->freshness, Freshness::step);
     ASSERT_TRUE(c.contains("tag"));

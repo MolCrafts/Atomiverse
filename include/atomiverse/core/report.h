@@ -1,20 +1,13 @@
 /// @file core/report.h
-/// @brief Structured report emission (aligned tables + machine CSV) routed
-/// through the logging module. CUDA-free, header-only.
+/// @brief Aligned tables routed through the logging module. CUDA-free, header-only.
 ///
-/// Human-readable tables go to `report_logger()` (rank-0 console, raw pattern);
-/// machine-readable CSV rows go to `metrics_logger()` (rank-0 metrics file).
-/// This keeps all evaluation output "through the log module" while never
-/// mixing the aligned table with CSV rows. @see core/log.h
+/// Tables go to `report_logger()` (rank-0 console, raw pattern). @see core/log.h
 ///
 /// @code
 ///   ATV::report::Table t("Timing breakdown (32 ranks)",
 ///       {{"Section", 10, ATV::report::Align::Left}, {"avg(s)"}, {"%total"}});
 ///   t.row({"Pair", "0.979", "15.9"});
 ///   t.emit();                       // -> console, rank 0
-///
-///   ATV::report::Csv csv("stage,ranks,Pair_s,Neigh_s");
-///   csv.row("stage5,32,0.979,1.053"); // -> metrics file, rank 0
 /// @endcode
 #pragma once
 
@@ -135,25 +128,6 @@ class Table
     std::string title_;
     std::vector<Column> cols_;
     std::vector<std::vector<std::string>> rows_;
-};
-
-/// @brief Machine-readable CSV emitter. The header is written on construction;
-/// rows are appended. All output goes to `metrics_logger()` (rank-0 metrics
-/// file). When no metrics file is configured the logger is off, so every call
-/// is a cheap no-op.
-class Csv
-{
-  public:
-    explicit Csv(std::string_view header) { line(header); }
-    void row(std::string_view r) { line(r); }
-
-  private:
-    static void line(std::string_view s)
-    {
-        auto& lg = metrics_logger();
-        if (lg.should_log(spdlog::level::info))
-            lg.info("{}", s);
-    }
 };
 
 /// @brief Format a double with fixed precision (table cell helper).

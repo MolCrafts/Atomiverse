@@ -26,7 +26,7 @@ namespace
 {
 
 constexpr const char* kNormalPattern = "[%Y-%m-%d %H:%M:%S.%e] [%^%l%$] %v";
-constexpr const char* kReportPattern = "%v"; // raw: clean tables / CSV rows
+constexpr const char* kReportPattern = "%v"; // raw: clean tables
 
 /// Single owner of all logging state. File-local singleton.
 struct Registry
@@ -35,13 +35,11 @@ struct Registry
     bool initialized = false;
     LogConfig cfg;
 
-    std::vector<spdlog::sink_ptr> normal_sinks;  // shared by default + category
-    std::vector<spdlog::sink_ptr> report_sinks;  // console only (raw pattern)
-    std::vector<spdlog::sink_ptr> metrics_sinks; // metrics file only (raw)
+    std::vector<spdlog::sink_ptr> normal_sinks; // shared by default + category
+    std::vector<spdlog::sink_ptr> report_sinks; // console only (raw pattern)
 
     std::shared_ptr<spdlog::logger> default_logger;
     std::shared_ptr<spdlog::logger> report_logger;
-    std::shared_ptr<spdlog::logger> metrics_logger;
     std::unordered_map<std::string, std::shared_ptr<spdlog::logger>> categories;
 
     static Registry& get()
@@ -71,8 +69,7 @@ struct Registry
     enum class Kind
     {
         Normal,
-        Report,
-        Metrics
+        Report
     };
 
     void apply_to(spdlog::logger& lg, const std::string& name, Kind kind) const
@@ -89,11 +86,6 @@ struct Registry
             lg.set_pattern(kReportPattern);
             lg.set_level(cfg.mpi_rank == 0 ? spdlog::level::info : spdlog::level::off);
             break;
-        case Kind::Metrics:
-            lg.sinks() = metrics_sinks;
-            lg.set_pattern(kReportPattern);
-            lg.set_level((cfg.mpi_rank == 0 && !metrics_sinks.empty()) ? spdlog::level::info : spdlog::level::off);
-            break;
         }
         lg.flush_on(spdlog::level::info);
     }
@@ -102,7 +94,6 @@ struct Registry
     {
         normal_sinks.clear();
         report_sinks.clear();
-        metrics_sinks.clear();
 
         const bool console_here = cfg.console && (cfg.mpi_rank == 0 || !cfg.console_rank0_only);
         if (console_here)
@@ -115,16 +106,9 @@ struct Registry
             normal_sinks.push_back(std::make_shared<spdlog::sinks::basic_file_sink_mt>(path, /*truncate=*/true));
         }
 
-        // Human tables: rank-0 console only. Machine CSV: rank-0 file only.
+        // Tables: rank-0 console only.
         if (cfg.mpi_rank == 0)
-        {
             report_sinks.push_back(std::make_shared<spdlog::sinks::stdout_color_sink_mt>());
-            if (!cfg.metrics_file.empty())
-            {
-                metrics_sinks.push_back(
-                    std::make_shared<spdlog::sinks::basic_file_sink_mt>(cfg.metrics_file, /*truncate=*/true));
-            }
-        }
     }
 
     void ensure_lazy_default()
@@ -138,8 +122,6 @@ struct Registry
         apply_to(*default_logger, "atv", Kind::Normal);
         report_logger = std::make_shared<spdlog::logger>("atv.report", report_sinks.begin(), report_sinks.end());
         apply_to(*report_logger, "atv.report", Kind::Report);
-        metrics_logger = std::make_shared<spdlog::logger>("atv.metrics", metrics_sinks.begin(), metrics_sinks.end());
-        apply_to(*metrics_logger, "atv.metrics", Kind::Metrics);
     }
 };
 
@@ -162,8 +144,6 @@ void apply_env(LogConfig& cfg)
         cfg.per_rank_dir = v;
     if (ATV::detail::environment("ATV_LOG_CONSOLE_ALL"))
         cfg.console_rank0_only = false;
-    if (const char* v = ATV::detail::environment("ATV_METRICS_FILE"))
-        cfg.metrics_file = v;
     if (const char* v = ATV::detail::environment("ATV_LOG_CATEGORIES"))
     {
         // "comm=trace,scf=warn"
@@ -195,14 +175,6 @@ spdlog::logger& report_logger()
     std::scoped_lock lk(r.mtx);
     r.ensure_lazy_default();
     return *r.report_logger;
-}
-
-spdlog::logger& metrics_logger()
-{
-    Registry& r = Registry::get();
-    std::scoped_lock lk(r.mtx);
-    r.ensure_lazy_default();
-    return *r.metrics_logger;
 }
 
 spdlog::logger* cat_logger(const char* name)
@@ -237,13 +209,6 @@ void log_init(const LogConfig& cfg_in)
     if (!r.report_logger)
         r.report_logger = std::make_shared<spdlog::logger>("atv.report", r.report_sinks.begin(), r.report_sinks.end());
     r.apply_to(*r.report_logger, "atv.report", Registry::Kind::Report);
-
-    if (!r.metrics_logger)
-    {
-        r.metrics_logger =
-            std::make_shared<spdlog::logger>("atv.metrics", r.metrics_sinks.begin(), r.metrics_sinks.end());
-    }
-    r.apply_to(*r.metrics_logger, "atv.metrics", Registry::Kind::Metrics);
 
     for (auto& [name, lg] : r.categories)
         r.apply_to(*lg, name, Registry::Kind::Normal);

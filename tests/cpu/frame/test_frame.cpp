@@ -612,7 +612,8 @@ TEST(Frame, RowRevisionChangesOnRowIdentityNotOnPositions)
 TEST(Frame, CheckGhostsAcceptsFrameCarryingEveryField)
 {
     cpu::Frame f(4);
-    GhostContract c = base_fields::engine_contract();
+    GhostContract c;
+    c.declare(base_fields::kEngine);
     constexpr std::array extra = {
         GhostField::read_stable("charge", ColDType::Storage, 1, "test"),
     };

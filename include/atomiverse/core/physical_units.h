@@ -137,5 +137,4 @@ class PhysicalUnits
         return make((energy() / charge()).dimension, potential_);
     }
 };
-using UnitContext = PhysicalUnits;
 } // namespace ATV::units

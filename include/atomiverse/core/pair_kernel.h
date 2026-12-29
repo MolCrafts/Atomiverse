@@ -6,9 +6,7 @@
 /// ket-loop, CUDA Verlet kernel). A `PairKernel` maps a squared distance (and
 /// the pair's charges) to a `PairContribution` — the scalar `fpair` such that
 /// the force on atom *i* is `fpair * (r_i - r_j)`, plus the pair potential
-/// energy. LJ is just one instance; Coulomb real-space is a co-equal instance;
-/// a combined style is `SumKernel<LJKernel, CoulKernel>` (one neighbor walk,
-/// two contributions).
+/// energy. LJ is just one instance; Coulomb real-space is a co-equal instance.
 ///
 /// Every kernel is templated on the scalar type `T` so ONE definition
 /// instantiates for `double` (CPU scalar tail), a SIMD batch (CPU ket-loop),
@@ -394,8 +392,7 @@ struct LJKernel
         return {fpair, energy};
     }
 
-    /// Masked evaluation — zeroes the contribution beyond the LJ cutoff. Used
-    /// when composed (SumKernel) where `r2` may exceed this term's cutoff.
+    /// Masked evaluation — zeroes the contribution beyond the LJ cutoff.
     template <class T>
     ATV_PAIR_HD PairContribution<T> operator()(T r2, T qi, T qj) const
     {
@@ -448,40 +445,6 @@ struct CoulKernel
         const PairContribution<T> c = raw(r2, qi, qj);
         const T inside = pair_inside(r2, T(cutoff_sq));
         return {c.fpair * inside, c.energy * inside};
-    }
-};
-
-/// @brief Compose two kernels into one neighbor-walk (e.g. lj/cut/coul/long):
-/// sums their `fpair` and `energy` contributions per pair.
-template <class A, class B>
-struct SumKernel
-{
-    A a;
-    B b;
-    static constexpr bool needs_charge = A::needs_charge || B::needs_charge;
-
-    /// Outer cutoff² = the larger of the two terms' cutoffs (the launcher
-    /// pre-skips beyond it; each term still masks its own cutoff internally).
-    ATV_PAIR_HD [[nodiscard]] double cutoff() const
-    {
-        const double ca = a.cutoff();
-        const double cb = b.cutoff();
-        return ca > cb ? ca : cb;
-    }
-
-    /// Within the outer cutoff a pair may still exceed one term's cutoff, so
-    /// raw() sums the per-term MASKED contributions (a()/b()).
-    template <class T>
-    ATV_PAIR_HD [[nodiscard]] PairContribution<T> raw(T r2, T qi, T qj) const
-    {
-        const PairContribution<T> ca = a(r2, qi, qj);
-        const PairContribution<T> cb = b(r2, qi, qj);
-        return {ca.fpair + cb.fpair, ca.energy + cb.energy};
-    }
-    template <class T>
-    ATV_PAIR_HD PairContribution<T> operator()(T r2, T qi, T qj) const
-    {
-        return raw(r2, qi, qj);
     }
 };
 

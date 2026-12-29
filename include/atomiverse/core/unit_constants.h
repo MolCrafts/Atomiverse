@@ -177,36 +177,28 @@ inline constexpr double kB_ev_per_k = boltzmann_si / elementary_charge_si;
 // Pressure on the public surface is **eV/Å³** — barostats, cell-relax
 // criteria and `kStress` all speak it. Literature and other engines quote
 // Pa / bar / atm, and callers were converting by hand from a factor written
-// in a doc comment. These are that factor, named.
+// in a doc comment. This is that factor, named.
 //
-//   P [eV/Å³] = pa_to_ev_per_a3 * P [Pa]
+//   P [eV/Å³] = bar_to_ev_per_a3 * P [bar]
 //
 // 1 Pa = 1 J/m³ = (1/e) eV / 10³⁰ Å³ with e the elementary charge
 // (CODATA 2018 exact, 1.602176634e-19 C).
-inline constexpr double pa_to_ev_per_a3 = 6.241509074460763e-12;
-/// 1 bar = 10⁵ Pa.
+// 1 bar = 10⁵ Pa.
 inline constexpr double bar_to_ev_per_a3 = 6.241509074460763e-7;
-/// 1 atm = 101325 Pa.
-inline constexpr double atm_to_ev_per_a3 = 6.324209069697368e-7;
 
 // ── MD "metal" internal coupling ────────────────
 //
-// Å / eV / fs / amu / K is not SI-consistent; these two factors make
-// Newton's second law and kinetic-energy formula work without any SI
+// Å / eV / fs / amu / K is not SI-consistent; this factor makes Newton's
+// second law and the kinetic-energy formula work without any SI
 // intermediate:
 //
-//   acceleration [Å/fs²] = force_to_accel    * (force[eV/Å] / mass[amu])
+//   acceleration [Å/fs²] = force[eV/Å] / mass[amu] / mass_v2_to_energy
 //   KE [eV]              = 0.5 * mass_v2_to_energy * mass[amu] * v² [Å²/fs²]
 inline constexpr double mass_v2_to_energy = (1.e-3 / avogadro) * 1.e10 / elementary_charge_si;
-inline constexpr double force_to_accel = 1.0 / mass_v2_to_energy;
 
 // Electrostatic coupling of one elementary-charge pair at 1 Å, in eV
 // (CODATA). Electronic-structure Hamiltonians (SCF, PW, DFTB, NDDO,
 // Hartree) keep this constant. Classical MD multiplies the run's qqrd2e.
 inline constexpr double coulomb = coulomb_si * elementary_charge_si / 1.e-10;
-
-/// Planck constant in eV·fs (CODATA 2018, 4.135667696e-15 eV·s).
-/// Classical MD uses the run's `UnitSystem::hplanck`, not this.
-inline constexpr double h_planck_ev_fs = planck_si / elementary_charge_si * 1.e15;
 
 } // namespace ATV::units

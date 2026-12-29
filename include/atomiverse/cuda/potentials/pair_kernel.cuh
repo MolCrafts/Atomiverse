@@ -376,7 +376,7 @@ struct CoulSoft
     }
 };
 
-/// @brief Two terms in one tile walk (`potentials::SumKernel` for tiles).
+/// @brief Two terms in one tile walk.
 template <class A, class B>
 struct Sum
 {

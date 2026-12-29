@@ -141,7 +141,7 @@ LAMMPS is the binding oracle because the algorithm exists as `fix addforce`
 
 | Quantity | Atomiverse / pin | LAMMPS pin | Tol | Notes |
 | -------- | ---------------: | ---------: | --- | ----- |
-| \(z_{\mathrm{ion}}\) final [Å] | **5.060381832778068** | same | \(5\times10^{-6}\) | `force_to_accel` vs metal `ftm2v` |
+| \(z_{\mathrm{ion}}\) final [Å] | **5.060381832778068** | same | \(5\times10^{-6}\) | `1 / mass_v2_to_energy` vs metal `ftm2v` |
 | \(\Delta z\) [Å] | **0.0603818327780683** | same | (from \(z\)) | |
 | Work proxy \(W=F_z\Delta z\) [eV] | **0.00301909163890342** | same | \(5\times10^{-7}\) | |
 | Bias \(U\) final [eV] | **−0.2530190916389034** | `f_1` same | \(5\times10^{-7}\) | recomputed last `post_force` |

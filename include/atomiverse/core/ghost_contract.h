@@ -348,17 +348,5 @@ inline constexpr GhostField kEngine[] = {
     GhostField::reduce_to_owner("fz", ColDType::Acc, 1, "halo"),
 };
 
-/// @brief The engine's declaration, already folded.
-///
-/// For a caller with no component set — the pack/unpack tests, and a `Comm`
-/// reached without a Driver fold.
-/// @return Contract holding exactly `kEngine`.
-inline GhostContract engine_contract()
-{
-    GhostContract c;
-    c.declare(kEngine);
-    return c;
-}
-
 } // namespace base_fields
 } // namespace ATV
