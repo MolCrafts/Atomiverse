@@ -8,3 +8,4 @@
 /python/src/bindings/potential_headers.h    merge=union
 /python/src/bindings/scf_headers.h          merge=union
 /tests/unit_tests.cmake                     merge=union
+examples/fea/**/*.npz filter=lfs diff=lfs merge=lfs -text
