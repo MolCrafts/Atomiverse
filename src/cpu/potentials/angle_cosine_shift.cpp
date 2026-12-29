@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 namespace ATV::cpu
@@ -35,24 +36,42 @@ void AngleCosineShift::build(const BuildContext& ctx)
 void AngleCosineShift::compute(const LaunchContext& ctx)
 {
     auto evaluate = [&]<Convention Mode> {
-        internal::angle_loop(ctx, cache_, coeffs_.size(), "AngleCosineShift", [&]<bool Gradient>(int type, double c) {
-            const auto& p = coeffs_[type];
-            const double s = std::sqrt(1.0 - c * c);
-            const double h = std::max(s, 0.001);
-            // dE/dc from cos(θ − θ₀) = c cos θ₀ + s sin θ₀, regularized at collinearity.
-            const double g = Gradient ? p.amplitude * (p.sin0 * c / h - p.cos0) : 0.0;
-            if constexpr (Mode == Convention::shift)
-            {
-                return std::pair{-p.amplitude * (1.0 + c * p.cos0 + h * p.sin0), g};
-            }
-            else
-            {
-                // Half the squared chord is 1 − cos(θ − θ₀) without cancellation at the minimum.
-                const double dc = c - p.cos0;
-                const double ds = s - p.sin0;
-                return std::pair{0.5 * p.amplitude * (dc * dc + ds * ds), g};
-            }
-        });
+        internal::angle_loop(ctx, cache_, coeffs_.size(), "AngleCosineShift",
+                             [&]<bool Gradient, class T>(auto type, T c) {
+                                 auto coefficient = [&](double Coefficients::* field) {
+                                     if constexpr (std::is_same_v<T, double>)
+                                     {
+                                         return coeffs_[type].*field;
+                                     }
+                                     else
+                                     {
+                                         alignas(T) double values[T::size];
+                                         for (std::size_t l = 0; l < T::size; ++l)
+                                             values[l] = coeffs_[type[l]].*field;
+                                         return T::load_aligned(values);
+                                     }
+                                 };
+                                 const T amplitude = coefficient(&Coefficients::amplitude);
+                                 const T cos0 = coefficient(&Coefficients::cos0);
+                                 const T sin0 = coefficient(&Coefficients::sin0);
+                                 using std::max;
+                                 using std::sqrt;
+                                 const T s = sqrt(1.0 - c * c);
+                                 const T h = max(s, T(0.001));
+                                 // dE/dc from cos(θ − θ₀) = c cos θ₀ + s sin θ₀, regularized at collinearity.
+                                 const T g = Gradient ? amplitude * (sin0 * c / h - cos0) : T(0.);
+                                 if constexpr (Mode == Convention::shift)
+                                 {
+                                     return std::pair{-amplitude * (1.0 + c * cos0 + h * sin0), g};
+                                 }
+                                 else
+                                 {
+                                     // Half the squared chord is 1 − cos(θ − θ₀) without cancellation at the minimum.
+                                     const T dc = c - cos0;
+                                     const T ds = s - sin0;
+                                     return std::pair{0.5 * amplitude * (dc * dc + ds * ds), g};
+                                 }
+                             });
     };
     if (convention_ == Convention::shift)
     {

@@ -2,6 +2,7 @@
 #pragma once
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/frame/box_simd.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
@@ -11,6 +12,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 namespace ATV::cpu::internal
 {
@@ -84,79 +86,201 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size
             double energy_total = 0;
             md::Voigt6 vir_local;
 
-            for (int t = t_begin; t < t_end; ++t)
-            {
-                const int i = tup[4 * t + 0];
+            using Batch = xsimd::batch<double>;
+            constexpr int width = Batch::size;
+            constexpr bool batched = requires(const int* types_in_batch, Batch cosine) {
+                law.template operator()<true>(types_in_batch, cosine);
+            };
+            Batch virial[6] = {Batch(0.), Batch(0.), Batch(0.), Batch(0.), Batch(0.), Batch(0.)};
+
+            // Scatter in tuple order. Even within one batch, successive angles
+            // can share any of the three atoms.
+            auto scatter = [&](int t, double ix, double iy, double iz, double kx, double ky, double kz) {
+                const int i = tup[4 * t];
                 const int j = tup[4 * t + 1];
                 const int k = tup[4 * t + 2];
-                const int type = tup[4 * t + 3];
+                tf.fx[i] += ix;
+                tf.fy[i] += iy;
+                tf.fz[i] += iz;
+                tf.fx[k] += kx;
+                tf.fy[k] += ky;
+                tf.fz[k] += kz;
+                tf.fx[j] -= ix + kx;
+                tf.fy[j] -= iy + ky;
+                tf.fz[j] -= iz + kz;
+            };
 
-                double d1[3] = {static_cast<double>(x_ptr[i]) - static_cast<double>(x_ptr[j]),
-                                static_cast<double>(y_ptr[i]) - static_cast<double>(y_ptr[j]),
-                                static_cast<double>(z_ptr[i]) - static_cast<double>(z_ptr[j])};
-                f.box.min_image(d1[0], d1[1], d1[2]);
-                double d2[3] = {static_cast<double>(x_ptr[k]) - static_cast<double>(x_ptr[j]),
-                                static_cast<double>(y_ptr[k]) - static_cast<double>(y_ptr[j]),
-                                static_cast<double>(z_ptr[k]) - static_cast<double>(z_ptr[j])};
-                f.box.min_image(d2[0], d2[1], d2[2]);
+            auto bend = [&]<class T>(int t) {
+                constexpr bool vectorized = std::is_same_v<T, Batch>;
+                T d1[3];
+                T d2[3];
+                int indices[4][width];
+                if constexpr (vectorized)
+                {
+                    for (int lane = 0; lane < width; ++lane)
+                    {
+                        for (int column = 0; column < 4; ++column)
+                            indices[column][lane] = tup[4 * (t + lane) + column];
+                    }
+                    using Id = xsimd::batch<std::int64_t>;
+                    const auto i = Id::load_unaligned(indices[0]);
+                    const auto j = Id::load_unaligned(indices[1]);
+                    const auto k = Id::load_unaligned(indices[2]);
+                    auto legs = [&](int axis, const StorageReal* p) {
+                        const auto center = Batch::gather(p, j);
+                        d1[axis] = Batch::gather(p, i) - center;
+                        d2[axis] = Batch::gather(p, k) - center;
+                    };
+                    legs(0, x_ptr);
+                    legs(1, y_ptr);
+                    legs(2, z_ptr);
+                    f.box.min_image_batch(d1[0], d1[1], d1[2]);
+                    f.box.min_image_batch(d2[0], d2[1], d2[2]);
+                }
+                else
+                {
+                    const int j = tup[4 * t + 1];
+                    auto leg = [&](int i, double* d) {
+                        d[0] = static_cast<double>(x_ptr[i]) - static_cast<double>(x_ptr[j]);
+                        d[1] = static_cast<double>(y_ptr[i]) - static_cast<double>(y_ptr[j]);
+                        d[2] = static_cast<double>(z_ptr[i]) - static_cast<double>(z_ptr[j]);
+                        f.box.min_image(d[0], d[1], d[2]);
+                    };
+                    leg(tup[4 * t], d1);
+                    leg(tup[4 * t + 2], d2);
+                }
 
-                const double aa = d1[0] * d1[0] + d1[1] * d1[1] + d1[2] * d1[2];
-                const double bb = d2[0] * d2[0] + d2[1] * d2[1] + d2[2] * d2[2];
-                if (!(aa > 0 && bb > 0))
+                const T aa = d1[0] * d1[0] + d1[1] * d1[1] + d1[2] * d1[2];
+                const T bb = d2[0] * d2[0] + d2[1] * d2[1] + d2[2] * d2[2];
+                if constexpr (vectorized)
+                {
+                    if (!xsimd::all((aa > T(0.)) & (bb > T(0.))))
+                        return false;
+                }
+                else if (!(aa > 0 && bb > 0))
                 {
                     invalid.store(true, std::memory_order_relaxed);
-                    continue;
+                    return true;
                 }
-                const double ab = std::sqrt(aa) * std::sqrt(bb);
-                const double cosine = std::clamp((d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2]) / ab, -1., 1.);
-                if (!std::isfinite(cosine))
+                using std::sqrt;
+                const T ab = sqrt(aa) * sqrt(bb);
+                T cosine = (d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2]) / ab;
+                if constexpr (vectorized)
                 {
-                    invalid.store(true, std::memory_order_relaxed);
-                    continue;
+                    // Leave invalid and collinear rows to the scalar checks before any tally.
+                    if (!xsimd::all(xsimd::abs(cosine) < T(1.)))
+                        return false;
                 }
-                const auto [energy, a] = law.template operator() < Force || Virial > (type, cosine);
-                energy_total += energy;
+                else
+                {
+                    cosine = std::clamp(cosine, -1., 1.);
+                    if (!std::isfinite(cosine))
+                    {
+                        invalid.store(true, std::memory_order_relaxed);
+                        return true;
+                    }
+                }
+                auto type = [&] {
+                    if constexpr (vectorized)
+                        return indices[3];
+                    else
+                        return tup[4 * t + 3];
+                };
+                const auto [energy, a] = law.template operator() < Force || Virial > (type(), cosine);
+                if constexpr (vectorized)
+                {
+                    alignas(Batch) double values[width];
+                    energy.store_aligned(values);
+                    for (double value : values)
+                        energy_total += value;
+                }
+                else
+                {
+                    energy_total += energy;
+                    if constexpr (Force || Virial)
+                    {
+                        // A nonzero bend can round to ±1. Skip only exactly parallel legs.
+                        if (std::abs(cosine) == 1.0)
+                        {
+                            const Vec3 u{d1[0], d1[1], d1[2]};
+                            const Vec3 v{d2[0], d2[1], d2[2]};
+                            const auto normal = u.cross(v);
+                            if (normal.x() == 0 && normal.y() == 0 && normal.z() == 0)
+                                return true;
+                        }
+                    }
+                }
                 if constexpr (Force || Virial)
                 {
-                    // Parallel legs have zero cosine gradient. Test the cross product as well:
-                    // the cosine alone can round to ±1 for a small but nonzero bend.
-                    if (std::abs(cosine) == 1.0)
-                    {
-                        const Vec3 u{d1[0], d1[1], d1[2]};
-                        const Vec3 v{d2[0], d2[1], d2[2]};
-                        const auto normal = u.cross(v);
-                        if (normal.x() == 0 && normal.y() == 0 && normal.z() == 0)
-                            continue;
-                    }
-                    double fi[3];
-                    double fk[3];
-                    const double a11 = a * cosine / aa;
-                    const double a22 = a * cosine / bb;
-                    const double a12 = -a / ab;
+                    T fi[3];
+                    T fk[3];
+                    const T a11 = a * cosine / aa;
+                    const T a22 = a * cosine / bb;
+                    const T a12 = -a / ab;
                     for (int l = 0; l < 3; ++l)
                     {
                         fi[l] = a11 * d1[l] + a12 * d2[l];
                         fk[l] = a22 * d2[l] + a12 * d1[l];
                     }
-                    if constexpr (Force)
+                    if constexpr (Force && vectorized)
                     {
-                        tf.fx[i] += fi[0];
-                        tf.fy[i] += fi[1];
-                        tf.fz[i] += fi[2];
-                        tf.fx[k] += fk[0];
-                        tf.fy[k] += fk[1];
-                        tf.fz[k] += fk[2];
-                        tf.fx[j] -= fi[0] + fk[0];
-                        tf.fy[j] -= fi[1] + fk[1];
-                        tf.fz[j] -= fi[2] + fk[2];
+                        alignas(Batch) double left[3][width];
+                        alignas(Batch) double right[3][width];
+                        for (int l = 0; l < 3; ++l)
+                        {
+                            fi[l].store_aligned(left[l]);
+                            fk[l].store_aligned(right[l]);
+                        }
+                        for (int l = 0; l < width; ++l)
+                            scatter(t + l, left[0][l], left[1][l], left[2][l], right[0][l], right[1][l], right[2][l]);
                     }
-                    if constexpr (Virial)
+                    else if constexpr (Force)
+                    {
+                        scatter(t, fi[0], fi[1], fi[2], fk[0], fk[1], fk[2]);
+                    }
+                    if constexpr (Virial && vectorized)
+                    {
+                        auto add = [&](int m, int x, int y) { virial[m] += d1[x] * fi[y] + d2[x] * fk[y]; };
+                        add(0, 0, 0);
+                        add(1, 1, 1);
+                        add(2, 2, 2);
+                        add(3, 0, 1);
+                        add(4, 0, 2);
+                        add(5, 1, 2);
+                    }
+                    else if constexpr (Virial)
                     {
                         vir_local.add_pair(d1[0], d1[1], d1[2], fi[0], fi[1], fi[2]);
                         vir_local.add_pair(d2[0], d2[1], d2[2], fk[0], fk[1], fk[2]);
                     }
                 }
+                return true;
+            };
+
+            int t = t_begin;
+            if constexpr (batched)
+            {
+                if (f.box.is_orthorhombic())
+                {
+                    for (; t_end - t >= width; t += width)
+                    {
+                        if (!bend.template operator()<Batch>(t))
+                        {
+                            for (int lane = 0; lane < width; ++lane)
+                                bend.template operator()<double>(t + lane);
+                        }
+                    }
+                }
+                // Only the virial changes summation order (1e-8 relative against
+                // reference stresses). Partial sums still combine in chunk order.
+                if constexpr (Virial)
+                {
+                    for (int m = 0; m < 6; ++m)
+                        vir_local.v[m] += xsimd::reduce_add(virial[m]);
+                }
             }
+            for (; t < t_end; ++t)
+                bend.template operator()<double>(t);
             forces.store(c, energy_total, vir_local);
         });
     };

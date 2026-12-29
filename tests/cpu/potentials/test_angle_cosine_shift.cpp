@@ -46,6 +46,23 @@ TEST_F(AngleCosineShift, LaunchAccumulatesSparseDeltaTypesWithoutForces)
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[2], 0);
 }
 
+TEST_F(AngleCosineShift, LaunchSumsSharedEndpointsAcrossMixedTypes)
+{
+    // At a right angle each delta term contributes K(1-sin theta0)
+    // and a transverse force K cos theta0 on the wrapped left endpoint.
+    for (int m = 1; m < 17; ++m)
+        frame.add_angle(0, 1, 2, m % 2);
+    Bend angle({2, 3}, {0, std::numbers::pi / 6}, Bend::Convention::delta);
+    angle.build({context, frame});
+    angle.launch({context, frame, 0, 0, true, true});
+    const double transverse = 18 + 12 * std::sqrt(3.);
+    EXPECT_NEAR(frame.meta.get(kEnergyAngle), 30., 1e-12);
+    EXPECT_NEAR(frame.span(kAtom_fy)[0], transverse, 1e-12);
+    EXPECT_NEAR(frame.span(kAtom_fy)[1], -transverse, 1e-12);
+    EXPECT_NEAR(frame.span(kAtom_fx)[2], -0.5 * transverse, 1e-12);
+    EXPECT_NEAR(frame.meta.get(kStress)[3], -transverse, 1e-12);
+}
+
 TEST_F(AngleCosineShift, LaunchRetainsOffsetWithoutGradients)
 {
     Bend shift({4}, {std::numbers::pi / 6});
