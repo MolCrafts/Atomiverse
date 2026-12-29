@@ -1,6 +1,5 @@
 /// @file tests/cpu/scf/test_response.cpp
-/// @brief Unit tests of cpu/scf/response.h: response methods refuse to analyse a
-///        reference method that has not run.
+/// @brief Unit tests of response methods and their reference requirements.
 
 #ifdef ATV_HAS_HF
 
@@ -17,6 +16,8 @@
 #include "atomiverse/cpu/scf/solvent.h"
 #include "atomiverse/cpu/scf/uhf.h"
 
+#include "cpu/scf/mean_field_helpers.h"
+
 using namespace ATV;
 
 TEST(Polarizability, RunRejectsReferenceThatHasNotRun)
@@ -25,6 +26,50 @@ TEST(Polarizability, RunRejectsReferenceThatHasNotRun)
     EXPECT_THROW(static_cast<void>(cpu::scf::Polarizability<cpu::scf::RHF>{rhf}.run()), std::runtime_error);
     cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, 5, 4, 1};
     EXPECT_THROW(static_cast<void>(cpu::scf::Polarizability{uhf}.run()), std::runtime_error);
+}
+
+// H2+ in the minimal basis has one occupied orbital fixed by inversion symmetry.
+TEST(Polarizability, RunRejectsUhfAfterDisablingX2c)
+{
+    using namespace cpu::scf;
+    UHF uhf{BasisSet::STO3G, 1, 0, 1};
+    uhf.set_x2c(true);
+    const auto frame = atv_test::scf::make_h2_frame();
+    uhf.calc_energy(frame);
+    ASSERT_TRUE(uhf.has_result());
+    Polarizability response{uhf};
+    uhf.set_x2c(false);
+    EXPECT_FALSE(uhf.has_result());
+    EXPECT_THROW(static_cast<void>(response.run()), std::runtime_error);
+    uhf.calc_energy(frame);
+    EXPECT_NO_THROW(static_cast<void>(response.run()));
+}
+
+TEST(Polarizability, RunRejectsUhfAfterDisablingDensityFitting)
+{
+    using namespace cpu::scf;
+    UHF uhf{BasisSet::STO3G, 1, 0, 1};
+    uhf.set_density_fitting(RI::JK);
+    uhf.calc_energy(atv_test::scf::make_h2_frame());
+    ASSERT_TRUE(uhf.has_result());
+    uhf.set_density_fitting(RI::None);
+    EXPECT_FALSE(uhf.has_result());
+    EXPECT_THROW(static_cast<void>(Polarizability{uhf}.run()), std::runtime_error);
+}
+
+TEST(Polarizability, RunRejectsUhfAfterClearingMom)
+{
+    using namespace cpu::scf;
+    UHF uhf{BasisSet::STO3G, 1, 0, 1};
+    const auto frame = atv_test::scf::make_h2_frame();
+    uhf.calc_energy(frame);
+    uhf.set_mom(MomStyle::IMOM, uhf.determinant());
+    EXPECT_FALSE(uhf.has_result());
+    uhf.calc_energy(frame);
+    ASSERT_TRUE(uhf.has_result());
+    uhf.clear_mom();
+    EXPECT_FALSE(uhf.has_result());
+    EXPECT_THROW(static_cast<void>(Polarizability{uhf}.run()), std::runtime_error);
 }
 
 TEST(Stability, RunRejectsReferenceThatHasNotRun)
