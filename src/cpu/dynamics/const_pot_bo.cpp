@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/electrodes/charge_aspc.h"
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/potentials/gaussian_charge.h"
 
 #include <algorithm>
@@ -38,33 +39,26 @@ double gaussian_green(double r, double eta_i, double eta_j)
     return GaussianChargeKernel::greens(r, eta_i, eta_j);
 }
 
-// Row-major lower triangle. Reject pivots lost to cancellation relative
-// to their own diagonal, including nearly coincident Gaussian sites.
-void cholesky_factor(int n, std::vector<double>& A)
+// The column-major upper factor occupies the row-major lower triangle used by
+// cholesky_solve. Save the diagonal in idle solve scratch to check each squared
+// pivot against its original scale, including nearly coincident Gaussian sites.
+void cholesky_factor(int n, std::vector<double>& A, std::vector<double>& diagonal)
 {
+    if (n == 0)
+        return;
     for (int i = 0; i < n; ++i)
+        diagonal[i] = A[static_cast<std::size_t>(i) * n + i];
+
+    int info = 0;
+    dpotrf_("U", &n, A.data(), &n, &info);
+    bool singular = info != 0;
+    for (int i = 0; i < n && !singular; ++i)
     {
-        for (int j = 0; j <= i; ++j)
-        {
-            double s = A[static_cast<std::size_t>(i) * n + j];
-            for (int k = 0; k < j; ++k)
-                s -= A[static_cast<std::size_t>(i) * n + k] * A[static_cast<std::size_t>(j) * n + k];
-            if (i == j)
-            {
-                const double scale = A[static_cast<std::size_t>(i) * n + i];
-                if (!std::isfinite(s) || s <= n * std::numeric_limits<double>::epsilon() * scale)
-                {
-                    throw std::runtime_error("ConstPotBO: singular or "
-                                             "nonfinite SPD system (Cholesky)");
-                }
-                A[static_cast<std::size_t>(i) * n + j] = std::sqrt(s);
-            }
-            else
-            {
-                A[static_cast<std::size_t>(i) * n + j] = s / A[static_cast<std::size_t>(j) * n + j];
-            }
-        }
+        const double pivot = A[static_cast<std::size_t>(i) * n + i];
+        singular = !std::isfinite(pivot) || pivot * pivot <= n * std::numeric_limits<double>::epsilon() * diagonal[i];
     }
+    if (singular)
+        throw std::runtime_error("ConstPotBO: singular or nonfinite SPD system (Cholesky)");
 }
 
 void cholesky_solve(int n, const std::vector<double>& A, std::vector<double>& x)
@@ -527,7 +521,7 @@ void ConstPotBO::factor_matrix_()
     else
     {
         A_work_ = A_;
-        cholesky_factor(m, A_work_);
+        cholesky_factor(m, A_work_, cg_r_);
     }
     // Cache U = A^-1 D and the factor of S = D^T U for this geometry.
     const int n = constrained_.empty() ? static_cast<int>(neutral_()) : static_cast<int>(constrained_.size());
@@ -556,7 +550,7 @@ void ConstPotBO::factor_matrix_()
                 schur_[static_cast<std::size_t>(column_[i]) * n + e] += u[i];
         }
     }
-    cholesky_factor(n, schur_);
+    cholesky_factor(n, schur_, multipliers_);
 }
 
 void ConstPotBO::build_rhs_(const cpu::Frame& frame)
