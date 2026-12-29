@@ -52,9 +52,9 @@ ATV_PERF_CASE(s, {"vibration.phonon-asr.cpu",
 {
     const auto raw = spring_lattice();
     auto h = raw;
-    std::array<double, 9 * sites> scratch{};
+    std::array<double, std::size_t{9} * sites> scratch{};
     auto project = [&] { AcousticSumRule::project(h, scratch.data()); };
-    auto reset = [&] { std::copy(raw.begin(), raw.end(), h.begin()); };
+    auto reset = [&] { std::ranges::copy(raw, h.begin()); };
     s.warmup([&] {
         reset();
         project();
@@ -83,7 +83,7 @@ ATV_PERF_CASE(s, {"vibration.phonon-dispersion.cpu",
                   {"cubic"}})
 {
     auto h = spring_lattice();
-    std::array<double, 9 * sites> scratch{};
+    std::array<double, std::size_t{9} * sites> scratch{};
     AcousticSumRule::project(h, scratch.data());
     ATV::cpu::Frame unit(1);
     unit.box = ATV::cpu::Box::cubic(4.0);
