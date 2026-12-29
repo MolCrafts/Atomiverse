@@ -15,7 +15,7 @@ under `md`.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Const-pot BO (Cholesky) | ✓ | ✓ | Cached elastance and constraint factors |
+| Const-pot BO (Cholesky) | ✓ | ✓ | Cached elastance and constraint factors [evidence](../../python/tests/test_md_electrode_xy_images.py) |
 | Const-pot CG | ✓ | ○ | Large electrodes |
 | MaZe (symplectic / adiabatic) | ✓ | ○ | |
 | Per-electrode Ψ + η | ✓ | ✓ | Unequal widths and an off-axis ion |

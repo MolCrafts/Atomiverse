@@ -114,3 +114,4 @@ scf.romp2,post-hf/romp2
 potentials.lj-phonon-asr,dft/translational-acoustic-sum-rule-for-supercell-ifcs
 potentials.rpmd-triclinic,molecular-dynamics/periodic-lennard-jones-rpmd
 scf.rhf-sto3g-hcl,hartree-fock/molecular-sto-3g-h-through-ar
+md.electrode-xy-images,electrodes/const-pot-bo-cholesky

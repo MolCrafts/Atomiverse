@@ -22,6 +22,7 @@ from systems import (
     chain,
     charged_chain,
     displaced_water_chain,
+    electrode_plates,
     hydrogen_cell,
     oxygen_cage,
     polar_water,
@@ -419,6 +420,14 @@ def _spring_tether(frame, want):
     _start(frame, atv.md.FixSpringTether(2.0, (1.0, None, 2.0), r0=0.75, group_mask=2))
 
 
+def _electrode_xy_images(frame, want):
+    bo = atv.md.ConstPotBO(0.35)
+    bo.set_xy_image_range(2)
+    bo.add_electrode(1, -0.5)
+    bo.add_electrode(2, 0.5, 0.65)
+    _start(frame, atv.md.ChargingWork([1, 2], [-0.5, 0.5]), observers=(bo,))
+
+
 def _tied_atoms(frame, want):
     """Springs from the atoms to points of a stretched bar along x."""
     nodes, elements = molpy.Block(), molpy.Block()
@@ -722,6 +731,7 @@ METHODS = [
     ), frozenset({FORCE}), ("ATV_BUILD_MD",)),
     Method("enhanced-hex8", three_atoms, _enhanced_hex8, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("thin-shell", three_atoms, _thin_shell, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
+    Method("electrode-xy-images", electrode_plates, _electrode_xy_images, frozenset({SYMMETRY}), ("ATV_BUILD_MD",)),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),

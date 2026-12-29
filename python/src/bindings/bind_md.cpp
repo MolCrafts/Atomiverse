@@ -1276,6 +1276,11 @@ void bind_md(nb::module_& m)
         .def_prop_ro("Ex", &BO::Ex, "Charge-solve field along x [run electric field].")
         .def_prop_ro("Ey", &BO::Ey, "Charge-solve field along y [run electric field].")
         .def_prop_ro("Ez", &BO::Ez, "Charge-solve field along z [run electric field].")
+        .def("set_xy_image_range", &BO::set_xy_image_range, nb::arg("range"),
+             "Sum this many images on each side along x and y. Zero (default) uses the minimum image. "
+             "Changing the range refreshes charges and forces at the start of the next run. "
+             "The open-z Ewald slab accepts only zero and retains its own periodic sum.")
+        .def_prop_ro("xy_image_range", &BO::xy_image_range, "Half-range of the explicit xy image sum in cells.")
         .def_prop_ro("last_matrix", &BO::last_matrix,
                      "Row-major slab elastance in ascending tag order, run "
                      "energy/charge².")
