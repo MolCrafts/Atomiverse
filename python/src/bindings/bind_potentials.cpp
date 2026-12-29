@@ -140,6 +140,13 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const SW&) { return "cpu"; });
+    nb::class_<cpu::ADP>(m, "ADP",
+                         "Angular-dependent potential for Evaluate and MD in metal units. Supply complete "
+                         "ADP file text and a mapping from atomic_number to distinct element labels.")
+        .def(nb::init<const std::string&, const std::map<int, std::string>&>(), nb::arg("text"), nb::arg("mapping"))
+        .def_prop_ro("neighbor_cutoff", &cpu::ADP::neighbor_cutoff,
+                     "Required interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::ADP&) { return "cpu"; });
     nb::class_<cpu::Tersoff>(m, "Tersoff",
                              "Original Tersoff in metal units. File units must be metal if "
                              "declared. "
