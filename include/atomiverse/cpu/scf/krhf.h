@@ -7,10 +7,10 @@
 /// molecular / Γ).
 ///
 /// `calc_energy(Frame&)` overwrites `kEnergy` [eV]. `energy()` returns Hartree.
-/// Analytic nuclear forces are not this product — `forces` throws
-/// naming `krhf_nuclear_forces`.
+/// Integer occupations support stationary fixed-cell nuclear derivatives.
 #pragma once
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -29,8 +29,8 @@ namespace ATV::cpu::scf
 
 /// @brief Restricted Hartree–Fock with Monkhorst–Pack k-point sampling.
 ///
-/// All-electron FFT Coulomb and exchange for s-type Gaussians on an
-/// orthorhombic `Frame.box`. A shell with l > 0 throws (`krhf_ao_lgt0`).
+/// All-electron FFT Coulomb and exchange for s and p Gaussians on an
+/// orthorhombic `Frame.box`. Higher angular momenta are unsupported.
 class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
 {
   public:
@@ -45,6 +45,11 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @throws std::invalid_argument when `time_reversal` is set or an axis
     ///         has less than one point.
     void set_k_points(const ATV::electronic::MonkhorstPack& mesh);
+    /// @brief Fix the FFT quadrature for subsequent solves.
+    /// @param mesh Positive odd point counts along x, y and z.
+    void set_fft_mesh(std::array<int, 3> mesh);
+    /// @brief Requested FFT grid, absent when estimated from the primitive exponents.
+    [[nodiscard]] std::optional<std::array<int, 3>> fft_mesh() const { return fft_mesh_; }
     /// @brief The sampled k mesh.
     [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }
     /// @brief Mesh charge [e]. Total electrons = nk ΣZ − charge.
@@ -57,7 +62,7 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
     [[nodiscard]] double sigma_ha() const { return sigma_ha_; }
 
     /// @brief Construct k-point RHF.
-    /// @param basis_in Gaussian basis (s functions only on this path).
+    /// @param basis_in Gaussian basis (s and p functions).
     /// @param charge_in Cell charge [e].
     /// @param tol_in Energy change threshold [Hartree].
     /// @param max_iter_in Iteration cap.
@@ -78,8 +83,8 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @brief This product contributes a total energy.
     bool provides_energy() const override { return true; }
 
-    /// @brief This product has no analytic nuclear gradient.
-    bool provides_force() const override { return false; }
+    /// @brief Analytic forces require integer filling.
+    bool provides_force() const override { return sigma_ha_ == 0; }
 
     /// @brief Whole-cell evaluator: every atom on the rank.
     bool requires_full_frame() const override { return true; }
@@ -108,10 +113,9 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @return Total energy [Hartree] and iterations of the converged SCF.
     ATV::electronic::EnergyResult calc_energy(const Frame& frame);
 
-    /// @brief Analytic forces are not implemented.
-    /// @param frame Unused.
-    /// @return Never returns.
-    /// @throws std::runtime_error naming `krhf_nuclear_forces`.
+    /// @brief Compute fixed-cell analytic forces at integer occupation.
+    /// @param frame Geometry and cell. Energy and force columns are overwritten in Frame units.
+    /// @return Forces [eV/Å] and total cell energy [eV].
     GradientResult calc_forces(Frame& frame);
 
     /// @brief Last converged total energy [Hartree].
@@ -157,17 +161,20 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
 
     /// @brief Standalone SCF on this driver's Runtime.
     /// @param frame Geometry in. Energy [eV] is written when `write` says so.
+    /// @param forces Optional force result destination.
     /// @param write `Overwrite` or `None`.
-    void solve(Frame& frame, Write write);
+    void solve(Frame& frame, Write write, GradientResult* forces = nullptr);
 
     /// @brief Store the converged energy [Hartree] and write [eV] when asked.
     /// @param frame Energy destination.
     /// @param executed Iterations the driver walked.
     /// @param cap Iteration cap named in the failure [dimensionless].
+    /// @param forces Optional force result destination.
     /// @param write How the total energy meets the Frame.
     /// @throws std::runtime_error when the criterion did not accept the solve.
-    void commit(Frame& frame, int executed, int cap, Write write);
+    void commit(Frame& frame, int executed, int cap, Write write, GradientResult* forces);
 
+    std::optional<std::array<int, 3>> fft_mesh_;
     BasisSet basis_;
     ATV::electronic::MonkhorstPack k_points_{{1, 1, 1}, /*gamma_centered=*/false, /*time_reversal=*/false};
     int charge_;

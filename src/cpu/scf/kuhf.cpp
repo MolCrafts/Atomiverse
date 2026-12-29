@@ -3,8 +3,7 @@
 /// @file cpu/scf/kuhf.cpp
 /// @brief cpu::scf::KUHF — Driver<scf::Phase> over the FFTDF kernel.
 ///
-/// DIIS stays off, so the mix stage is the identity and the only residual is
-/// |ΔE|.
+/// Integer filling requires stable energy and orbital stationarity.
 
 #include "atomiverse/cpu/scf/kuhf.h"
 
@@ -91,6 +90,7 @@ class Stage : public cpu::Component
             throw std::runtime_error("cpu::scf::KUHF: check stage has no ConvergenceMetrics");
         const double ha = internal::kuhf_cycle_energy(cycle);
         const double dha = internal::kuhf_cycle_delta(cycle);
+        ctx.runtime.loop.metrics->residual = internal::kuhf_cycle_residual(cycle);
         ctx.runtime.loop.metrics->energy = ha * units::kHartreeInEv;
         ctx.runtime.loop.metrics->energy_change = dha * units::kHartreeInEv;
     }
@@ -118,8 +118,7 @@ class Stage : public cpu::Component
     Kind kind_ = Kind::Fock;
 };
 
-/// @brief |ΔE| only. ScfConverged also demands a DIIS residual this kernel
-///        does not build.
+/// @brief Check energy and the joint occupied-virtual orbital gradient.
 class EnergyDelta : public cpu::Criterion
 {
   public:
@@ -133,7 +132,7 @@ class EnergyDelta : public cpu::Criterion
 
     ATV::Verdict verdict(const cpu::LoopState& s) override
     {
-        if (s.metrics.energy_change < tol_ev_)
+        if (s.metrics.energy_change < tol_ev_ && s.metrics.residual < 1e-8)
             return ATV::Verdict::Converged;
         return ATV::Verdict::Continue;
     }
@@ -177,6 +176,12 @@ KUHF::KUHF(BasisSet basis_in, int n_alpha_in, int n_beta_in, int charge_in, doub
     this->build();
 }
 
+void KUHF::set_fft_mesh(std::array<int, 3> mesh)
+{
+    internal::fft_grid_size(mesh);
+    fft_mesh_ = mesh;
+}
+
 void KUHF::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
 {
     internal::require_full_mesh(mesh, "KUHF");
@@ -202,13 +207,18 @@ void KUHF::destroy_on(cpu::Runtime& rt)
     cpu::Driver<ATV::scf::Phase>::destroy_on(rt);
 }
 
-void KUHF::commit(Frame& frame, int executed, int cap, Write write)
+void KUHF::commit(Frame& frame, int executed, int cap, Write write, GradientResult* forces)
 {
     if (!this->converged())
     {
         const double last = internal::kuhf_cycle_energy(*loop_->cycle);
         throw std::runtime_error("KUHF: SCF did not converge in " + std::to_string(cap) +
                                  " iterations (last |energy| = " + std::to_string(last) + " Ha)");
+    }
+    if (forces)
+    {
+        *forces = internal::kuhf_cycle_forces(*loop_->cycle);
+        internal::publish_kpoint_forces(frame, *forces, write == Write::Accumulate);
     }
     energy_ha_ = internal::kuhf_cycle_energy(*loop_->cycle);
     iterations_ = executed;
@@ -227,17 +237,18 @@ void KUHF::commit(Frame& frame, int executed, int cap, Write write)
     }
 }
 
-void KUHF::solve(Frame& frame, Write write)
+void KUHF::solve(Frame& frame, Write write, GradientResult* forces)
 {
     if (units::needs_conversion(frame, "electronic"))
     {
-        units::evaluate_in(frame, "electronic", [&](Frame& native) { solve(native, write); });
+        units::evaluate_in(frame, "electronic", [&](Frame& native) { solve(native, write, forces); });
         return;
     }
     this->setup_pass(frame);
     try
     {
-        loop_->cycle = internal::kuhf_cycle_open(frame, basis_, k_points_, n_alpha_, n_beta_, charge_);
+        loop_->cycle = internal::kuhf_cycle_open(frame, basis_, k_points_, n_alpha_, n_beta_, charge_, fft_mesh_,
+                                                 forces != nullptr);
         const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
         this->status_.reset();
         this->metrics_ = ConvergenceMetrics{};
@@ -250,7 +261,7 @@ void KUHF::solve(Frame& frame, Write write)
             if (this->poll_criteria_(it) != ATV::Verdict::Continue)
                 break;
         }
-        commit(frame, executed, max_iter_, write);
+        commit(frame, executed, max_iter_, write, forces);
         loop_->cycle.reset();
         this->teardown_pass();
     }
@@ -285,19 +296,22 @@ BigInt KUHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budg
     }
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::KUHF: nested run has no Runtime");
-    loop_->cycle = internal::kuhf_cycle_open(frame, basis_, k_points_, n_alpha_, n_beta_, charge_);
+    loop_->cycle = internal::kuhf_cycle_open(frame, basis_, k_points_, n_alpha_, n_beta_, charge_, fft_mesh_,
+                                             ctx.exec.forces_requested);
     const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
     const int cap = budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter_;
     const auto executed = static_cast<int>(cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap));
-    commit(frame, executed, cap, Write::Accumulate);
+    GradientResult result;
+    commit(frame, executed, cap, Write::Accumulate, ctx.exec.forces_requested ? &result : nullptr);
     return executed;
 }
 
-GradientResult KUHF::calc_forces(Frame& /*frame*/)
+GradientResult KUHF::calc_forces(Frame& frame)
 {
-    throw std::runtime_error("KUHF::calc_forces: analytic k-point nuclear "
-                             "forces are not implemented "
-                             "(missing kernel kuhf_nuclear_forces)");
+
+    GradientResult result;
+    solve(frame, Write::Overwrite, &result);
+    return result;
 }
 
 } // namespace ATV::cpu::scf

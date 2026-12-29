@@ -124,7 +124,10 @@ class Stage : public cpu::Component
 class EnergyDelta : public cpu::Criterion
 {
   public:
-    explicit EnergyDelta(double tol_ha) : tol_ev_(tol_ha * units::kHartreeInEv) {}
+    EnergyDelta(double tol_ha, bool smeared)
+        : tol_ev_(tol_ha * units::kHartreeInEv), residual_tol_(smeared ? 1e-10 : 1e-8)
+    {
+    }
 
     [[nodiscard]] std::string name() const override { return "krhf_energy_delta"; }
 
@@ -134,13 +137,14 @@ class EnergyDelta : public cpu::Criterion
 
     ATV::Verdict verdict(const cpu::LoopState& s) override
     {
-        if (s.metrics.energy_change < tol_ev_ && s.metrics.residual < 1e-10)
+        if (s.metrics.energy_change < tol_ev_ && s.metrics.residual < residual_tol_)
             return ATV::Verdict::Converged;
         return ATV::Verdict::Continue;
     }
 
   private:
     double tol_ev_ = 0.0;
+    double residual_tol_;
 };
 
 } // namespace
@@ -156,16 +160,16 @@ struct KRHF::Loop
     Stage check;
     EnergyDelta criterion;
 
-    explicit Loop(double tol_ha)
+    Loop(double tol_ha, bool smeared)
         : fock(&cycle, Stage::Kind::Fock), mix(&cycle, Stage::Kind::Mix), diag(&cycle, Stage::Kind::Diag),
-          density(&cycle, Stage::Kind::Density), check(&cycle, Stage::Kind::Check), criterion(tol_ha)
+          density(&cycle, Stage::Kind::Density), check(&cycle, Stage::Kind::Check), criterion(tol_ha, smeared)
     {
     }
 };
 
 KRHF::KRHF(BasisSet basis_in, int charge_in, double tol_in, int max_iter_in, double sigma_ha_in)
     : basis_(basis_in), charge_(charge_in), tol_(tol_in), max_iter_(max_iter_in), sigma_ha_(sigma_ha_in),
-      loop_(std::make_unique<Loop>(tol_))
+      loop_(std::make_unique<Loop>(tol_, sigma_ha_ > 0))
 {
     if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1)
         throw std::invalid_argument("KRHF: tol must be finite and > 0, max_iter at least 1");
@@ -178,6 +182,12 @@ KRHF::KRHF(BasisSet basis_in, int charge_in, double tol_in, int max_iter_in, dou
     this->add_criterion_ref(loop_->criterion);
     this->set_serial_on_replica();
     this->build();
+}
+
+void KRHF::set_fft_mesh(std::array<int, 3> mesh)
+{
+    internal::fft_grid_size(mesh);
+    fft_mesh_ = mesh;
 }
 
 void KRHF::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
@@ -211,13 +221,18 @@ void KRHF::destroy_on(cpu::Runtime& rt)
     cpu::Driver<ATV::scf::Phase>::destroy_on(rt);
 }
 
-void KRHF::commit(Frame& frame, int executed, int cap, Write write)
+void KRHF::commit(Frame& frame, int executed, int cap, Write write, GradientResult* forces)
 {
     if (!this->converged())
     {
         const double last = internal::krhf_cycle_energy(*loop_->cycle);
         throw std::runtime_error("KRHF: SCF did not converge in " + std::to_string(cap) +
                                  " iterations (last |energy| = " + std::to_string(last) + " Ha)");
+    }
+    if (forces)
+    {
+        *forces = internal::krhf_cycle_forces(*loop_->cycle);
+        internal::publish_kpoint_forces(frame, *forces, write == Write::Accumulate);
     }
     energy_ha_ = internal::krhf_cycle_energy(*loop_->cycle);
     loop_->filling = internal::krhf_cycle_filling(*loop_->cycle);
@@ -237,17 +252,18 @@ void KRHF::commit(Frame& frame, int executed, int cap, Write write)
     }
 }
 
-void KRHF::solve(Frame& frame, Write write)
+void KRHF::solve(Frame& frame, Write write, GradientResult* forces)
 {
     if (units::needs_conversion(frame, "electronic"))
     {
-        units::evaluate_in(frame, "electronic", [&](Frame& native) { solve(native, write); });
+        units::evaluate_in(frame, "electronic", [&](Frame& native) { solve(native, write, forces); });
         return;
     }
     this->setup_pass(frame);
     try
     {
-        loop_->cycle = internal::krhf_cycle_open(frame, basis_, k_points_, charge_, sigma_ha_);
+        loop_->cycle =
+            internal::krhf_cycle_open(frame, basis_, k_points_, charge_, sigma_ha_, fft_mesh_, forces != nullptr);
         const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
         this->status_.reset();
         this->metrics_ = ConvergenceMetrics{};
@@ -260,7 +276,7 @@ void KRHF::solve(Frame& frame, Write write)
             if (this->poll_criteria_(it) != ATV::Verdict::Continue)
                 break;
         }
-        commit(frame, executed, max_iter_, write);
+        commit(frame, executed, max_iter_, write, forces);
         loop_->cycle.reset();
         this->teardown_pass();
     }
@@ -293,21 +309,27 @@ BigInt KRHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budg
             return run_nested_erased(ctx, native, budget);
         });
     }
+    if (ctx.exec.forces_requested && !provides_force())
+        throw std::invalid_argument("KRHF forces require sigma_ha = 0");
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::KRHF: nested run has no Runtime");
-    loop_->cycle = internal::krhf_cycle_open(frame, basis_, k_points_, charge_, sigma_ha_);
+    loop_->cycle =
+        internal::krhf_cycle_open(frame, basis_, k_points_, charge_, sigma_ha_, fft_mesh_, ctx.exec.forces_requested);
     const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
     const int cap = budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter_;
     const auto executed = static_cast<int>(cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap));
-    commit(frame, executed, cap, Write::Accumulate);
+    GradientResult result;
+    commit(frame, executed, cap, Write::Accumulate, ctx.exec.forces_requested ? &result : nullptr);
     return executed;
 }
 
-GradientResult KRHF::calc_forces(Frame& /*frame*/)
+GradientResult KRHF::calc_forces(Frame& frame)
 {
-    throw std::runtime_error("KRHF::calc_forces: analytic k-point nuclear "
-                             "forces are not implemented "
-                             "(missing kernel krhf_nuclear_forces)");
+    if (!provides_force())
+        throw std::invalid_argument("KRHF forces require sigma_ha = 0");
+    GradientResult result;
+    solve(frame, Write::Overwrite, &result);
+    return result;
 }
 
 } // namespace ATV::cpu::scf

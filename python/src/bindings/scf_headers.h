@@ -19,6 +19,8 @@
 #include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cpu/scf/internal/basis_lookup.h"
 #include "atomiverse/cpu/scf/internal/selected_ci.h"
+#include "atomiverse/cpu/scf/krhf.h"
+#include "atomiverse/cpu/scf/kuhf.h"
 #include "atomiverse/cpu/scf/npa.h"
 #include "atomiverse/cpu/scf/post_hf.h"
 #include "atomiverse/cpu/scf/response.h"
