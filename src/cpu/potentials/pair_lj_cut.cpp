@@ -865,10 +865,13 @@ void PairLJCut::compute(const LaunchContext& ctx)
                     reference_[0].assign(simd.px, simd.px + count);
                     reference_[1].assign(simd.py, simd.py + count);
                     reference_[2].assign(simd.pz, simd.pz + count);
-                    inner_.neighbors.clear();
+                    // The outer list bounds every write, even when the last candidate is rejected.
+                    // Advance only for survivors to preserve pair order without a cutoff branch.
+                    inner_.neighbors.resize(pairs.neighbors.size());
+                    int cursor = 0;
                     for (int i : full_rows_)
                     {
-                        const int start = static_cast<int>(inner_.neighbors.size());
+                        const int start = cursor;
                         inner_.firstneigh[i] = start;
                         for (int k = 0; k < rows.numneigh[i]; ++k)
                         {
@@ -876,10 +879,10 @@ void PairLJCut::compute(const LaunchContext& ctx)
                             const double dx = static_cast<double>(simd.px[i]) - simd.px[j];
                             const double dy = static_cast<double>(simd.py[i]) - simd.py[j];
                             const double dz = static_cast<double>(simd.pz[i]) - simd.pz[j];
-                            if (!(dx * dx + dy * dy + dz * dz > radius * radius))
-                                inner_.neighbors.push_back(j);
+                            inner_.neighbors[cursor] = j;
+                            cursor += static_cast<int>(!(dx * dx + dy * dy + dz * dz > radius * radius));
                         }
-                        inner_.numneigh[i] = static_cast<int>(inner_.neighbors.size()) - start;
+                        inner_.numneigh[i] = cursor - start;
                     }
                 }
                 simd.inner = &inner_;

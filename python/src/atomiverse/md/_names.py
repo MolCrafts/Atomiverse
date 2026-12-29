@@ -33,6 +33,7 @@ FixViscous = _cpp.FixViscous
 FixWallLJ1043 = _cpp.FixWallLJ1043
 FixWallMorse = _cpp.FixWallMorse
 FixWallReflect = _cpp.FixWallReflect
+FixWallRegion = _cpp.FixWallRegion
 InitVelocity = _cpp.InitVelocity
 PotentialProfile = _cpp.PotentialProfile
 SpeciesDensityProfile = _cpp.SpeciesDensityProfile
