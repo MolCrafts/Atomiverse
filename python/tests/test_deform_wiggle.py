@@ -81,3 +81,42 @@ def test_run_wiggle(pin, split):
     pressure = (virial + frame.meta["stress_kinetic"]) / np.linalg.det(h)
     np.testing.assert_allclose(virial, pin[59:65], rtol=1e-8, atol=1e-10)
     np.testing.assert_allclose(pressure, pin[65:71], rtol=1e-8, atol=1e-10)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"amplitude": 0.1},
+        {"period": 1},
+        {"amplitude": 1, "period": 1, "remap": "none"},
+        {"amplitude": 1, "period": 1, "dt": 1},
+        {"amplitude": 1, "period": 1, "rate": 0},
+        {"amplitude": 1, "period": 1, "elapsed_steps": -1},
+        {"amplitude": 1, "period": 1, "axis": 6},
+        {"amplitude": np.nan, "period": 1},
+        {"amplitude": 1, "period": 0},
+    ],
+)
+def test_invalid_wiggle_leaves_box_free(kwargs):
+    sim = atv.md.MD(dt=0.002, units="lj")
+    with pytest.raises(ValueError, match=r"[Ww]iggle"):
+        sim.set_deform("wiggle", **kwargs)
+    assert sim.set_deform("erate", 0, 0.002) is sim
+
+
+def test_wiggle_owns_box_exclusively():
+    sim = atv.md.MD(dt=0.002, units="lj")
+    with pytest.raises(ValueError, match="set_deform"):
+        sim.set_deform("trate", 1, 0.002, amplitude=0.1)
+    assert sim.set_deform("wiggle", amplitude=0.02, period=0.032) is sim
+    with pytest.raises(ValueError, match="box"):
+        sim.set_deform("trate", 1, 0.002)
+
+
+def test_wiggle_registration_closes_after_run():
+    sim = atv.md.MD(dt=0.002, units="lj")
+    sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    sim.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5))
+    sim.run(_frame(), 1)
+    with pytest.raises(RuntimeError, match="already run"):
+        sim.set_deform("wiggle", amplitude=0.02, period=0.032)
