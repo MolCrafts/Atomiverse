@@ -167,6 +167,7 @@ void bind_phonon(nb::module_& m)
                 auto frame = cpu::from_molpy_for_run(*ref, "metal");
                 if (frame.nlocal() != result.n_unit)
                     throw std::invalid_argument("unit atom count must match PhononResult.n_unit");
+                // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): set_qfrac may run without our GIL.
                 const auto snapshot = path;
                 nb::gil_scoped_release release;
                 return snapshot.compute(result.hessian, frame, result.na, result.nb, result.nc);
@@ -195,6 +196,7 @@ void bind_phonon(nb::module_& m)
                     for (std::size_t j = 0; j < dim; ++j)
                         h(i, j) = input(i, j);
                 }
+                // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): set_qfrac may run without our GIL.
                 const auto snapshot = path;
                 nb::gil_scoped_release release;
                 return snapshot.compute_from_cartesian(frame, repeated, h, na, nb, nc);

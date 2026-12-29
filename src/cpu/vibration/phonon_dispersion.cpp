@@ -59,7 +59,7 @@ void shortest_translations(const cpu::Box& super, const Vec3& delta, Translation
         const double lower = std::ceil(-frac[d] - bound);
         const double upper = std::floor(-frac[d] + bound);
         // Both the loop increment and cell + image * repeats must fit.
-        constexpr int limit = std::numeric_limits<int>::max();
+        constexpr double limit = std::numeric_limits<int>::max();
         if (!(lower <= upper && lower >= -limit / repeats[d] && upper < limit &&
               upper <= (limit - cell[d]) / repeats[d]))
             throw std::invalid_argument("PhononDispersion: lattice image outside the index range");

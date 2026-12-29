@@ -28,7 +28,7 @@ ATV_PERF_CASE(s, {"vibration.phonon-supplied-cpu",
     for (int i = 0; i < 8; ++i)
     {
         unit.span(kAtom_atomic_number)[i] = 6;
-        unit.span(kAtom_x)[i] = i / 4;
+        unit.span(kAtom_x)[i] = (i >> 2) & 1;
         unit.span(kAtom_y)[i] = i / 2 % 2;
         unit.span(kAtom_z)[i] = i % 2;
     }
@@ -91,9 +91,13 @@ ATV_PERF_CASE(s, {"vibration.phonon-supplied-cpu",
             if (!std::isfinite(value))
                 throw std::runtime_error("Nonfinite phonon frequency");
             if (roots[k / 3] == 0)
+            {
                 zero = std::max(zero, value * value);
+            }
             else
+            {
                 relative = std::max(relative, std::abs(value / std::sqrt(roots[k / 3]) - 1));
+            }
         }
     }
     s.check_oracle("frequency_error", relative, 0, 1e-8, 0, "relative", "Simple cubic Bloch roots folded at (q+g)/2");
