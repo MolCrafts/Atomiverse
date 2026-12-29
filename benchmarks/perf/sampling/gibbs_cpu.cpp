@@ -13,6 +13,9 @@ using namespace atv_perf;
 // atv_perf run --case sampling.gibbs-cpu --threads 1 --warmup 1 --repeats 5
 // Two simple cubic lattices at density 0.8, shifted LJ (1,1,2.5), skin 0.3,
 // T*=1. The reference for the transfer probability is a closed form.
+// AMD EPYC 9655, one thread, 48,952 atoms, 100 attempts, seed 19.
+// Best of five after warm-up at system load 111–144: 2.772 s native,
+// 2.109 s for atv.montecarlo.Gibbs.run(a, b, 100) with the same setup.
 ATV_PERF_CASE(s, {"sampling.gibbs-cpu", Backend::cpu, Scope::warm_e2e, "Fixed-volume particle transfer", {"mc"}})
 {
     constexpr int sides[]{28, 30};
