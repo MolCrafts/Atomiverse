@@ -144,6 +144,14 @@ def dftb2(boundary: str):
     return method
 
 
+def _uhf_stability(frame):
+    """Internal curvature [eV]. Its differences test scalar symmetry and give no molecular forces."""
+    mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, max_iter=200)
+    mf.set_convergence(1e-13, 1e-11)
+    mf.calc_energy(frame)
+    return atv.scf.UHFStability(mf).run().internal_eigenvalue * HARTREE
+
+
 def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
@@ -338,6 +346,7 @@ METHODS = [
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
     # molecular orbitals and densities
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
+    Method("scf.uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
