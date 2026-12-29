@@ -198,6 +198,7 @@ struct DFTB2::Workspace
     std::optional<internal::ForceScratch3ob> force_3ob;
     std::vector<double> dV; // Converged atomic shifts for the 3ob gradient.
 
+    void prepare_3ob(const Frame& frame);
     void prepare_force_3ob(const Frame& frame)
     {
         if (owner->sk_set_ != DftbSkSet::ThreeOb || frame.nlocal() == 0)
@@ -249,37 +250,7 @@ struct DFTB2::Workspace
         if (owner->multiplicity_ == 1)
         {
             if (owner->sk_set_ == DftbSkSet::ThreeOb && n > 0)
-            {
-                elements_3ob.resize(n);
-                offsets_3ob.resize(n + 1);
-                for (auto& axis : coordinates_3ob)
-                    axis.resize(n);
-                for (int a = 0; a < n; ++a)
-                {
-                    elements_3ob[a] = &internal::element_3ob(species[a]);
-                    offsets_3ob[a + 1] = offsets_3ob[a] + elements_3ob[a]->n_ao;
-                }
-                prepare_gamma(n, offsets_3ob.back(), false);
-                mixer.reset(n, owner->mix_beta());
-                owner->last_dq_.reserve(n);
-                owner->last_spin_.reserve(n);
-                for (auto& axis : force)
-                    axis.reserve(n);
-                if (owner->boundary_ == DftbBoundary::lattice)
-                {
-                    if (!(frame.box.volume() > 0) || !std::isfinite(frame.box.volume()) ||
-                        frame.box.periodic() != std::array{true, true, true})
-                        throw std::invalid_argument(
-                            "DFTB2: ThreeOb needs a fully periodic cell of finite positive volume");
-                    if (!gamma_3ob || gamma_3ob->size() != n)
-                        gamma_3ob.emplace(n, owner->ewald_cutoff_, owner->ewald_accuracy_);
-                    for (int a = 0; a < n; ++a)
-                        dV[a] = elements_3ob[a]->hubbard_u * units::kHartreeInEv;
-                    gamma_3ob->prepare_screened(dV.data(), frame.box);
-                    block_h.resize({8, 8});
-                    block_s.resize({8, 8});
-                }
-            }
+                prepare_3ob(frame);
             // Both molecular SK sets have at most four orbitals per atom.
             owner->occupations_.reserve(4 * static_cast<std::size_t>(n));
             if (owner->electronic_temperature_ > 0 && n > 0)

@@ -43,12 +43,13 @@ double d_short_range_dr_eV(double r_A, double ua_eV, double ub_eV)
            units::kAngstromInBohr * units::kHartreeInEv;
 }
 
+constexpr std::size_t kBlock = 256;
+
 /// Absolute value below which the short-range piece S is dropped [eV].
 ///
 /// S decays as \f$e^{-3.2 U r}\f$ times a polynomial; rather than bound that
 /// analytically the cutoff is found by walking the real function outwards, so
 /// the prefactor is accounted for exactly.
-constexpr std::size_t kBlock = 256;
 constexpr double kShortRangeTolEv = 1.0e-12;
 
 } // namespace
@@ -126,9 +127,9 @@ GammaLattice::GammaLattice(int n_at, const double* u_eV, const double* x, const 
     refresh_points(x, y, z, box);
 }
 
-GammaLattice::GammaLattice(int atoms, double cutoff_bohr, double accuracy)
-    : n_(atoms), periodic_(true), alpha_(longrange::EwaldSum::recommend_alpha(cutoff_bohr, accuracy)),
-      real_cutoff_(cutoff_bohr), ewald_(alpha_, accuracy)
+GammaLattice::GammaLattice(int atoms, double cutoff, double accuracy)
+    : n_(atoms), periodic_(true), alpha_(longrange::EwaldSum::recommend_alpha(cutoff, accuracy)), real_cutoff_(cutoff),
+      ewald_(alpha_, accuracy)
 {
     if (atoms < 1)
         throw std::invalid_argument("GammaLattice: atoms must be positive");
@@ -203,7 +204,7 @@ void GammaLattice::prepare_screened(const double* u_eV, const Box& box)
 void GammaLattice::prepare_cell(const Box& box)
 {
     const double volume = box.volume();
-    if (!(volume > 0.0))
+    if (!(volume > 0.0) || !std::isfinite(volume))
         throw std::runtime_error("GammaLattice: periodic γ needs a cell of positive volume");
 
     bool changed = volume_ != volume;
@@ -216,9 +217,9 @@ void GammaLattice::prepare_cell(const Box& box)
     {
         if (volume_ != 0. && u_.empty())
             throw std::logic_error("GammaLattice: rebuild after changing the cell");
+        ewald_.rebuild(box.inv_cell());
         volume_ = volume;
         cell_ = box.cell();
-        ewald_.rebuild(box.inv_cell());
     }
 }
 

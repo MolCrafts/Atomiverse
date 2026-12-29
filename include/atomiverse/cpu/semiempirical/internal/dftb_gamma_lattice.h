@@ -92,9 +92,12 @@ class GammaLattice
     GammaLattice(int n_at, const double* u_eV, const double* x, const double* y, const double* z, const cpu::Box& box,
                  bool periodic, double real_cutoff, double accuracy);
 
-    /// Periodic point charges in atomic units, with no onsite or screening.
-    GammaLattice(int atoms, double cutoff_bohr, double accuracy);
+    /// Periodic kernel. Point charges use Bohr. For screened charges pass
+    /// the cutoff in Å and call prepare_screened before refresh_points.
+    GammaLattice(int atoms, double cutoff, double accuracy);
+    /// Range [Å] of the exponential screening for the smallest Hubbard U [eV].
     static double short_range_cutoff(double u_min_eV);
+    /// Reserve storage for the given cell and atomic Hubbard energies [eV].
     void prepare_screened(const double* u_eV, const Box& box);
     void refresh_points(const double* x, const double* y, const double* z, const Box& box,
                         const DftbImages* images = nullptr);
@@ -142,6 +145,7 @@ class GammaLattice
     ///               off-diagonal entries carry both \f$ij\f$ and \f$ji\f$,
     ///               matching the caller's pair-virial convention
     ///               \f$\sigma=-\mathrm{d}E/\mathrm{d}\varepsilon/\Omega\f$.
+    /// @param images Full image rows used for refresh_points, if supplied.
     void add_gradient(const double* dq, double* fx, double* fy, double* fz, double* dE_de,
                       const DftbImages* images = nullptr) const;
 

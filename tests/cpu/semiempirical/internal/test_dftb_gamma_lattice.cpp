@@ -12,8 +12,11 @@
 #include <cmath>
 #include <vector>
 
+#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/box.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma_lattice.h"
 
 using namespace ATV;
@@ -111,5 +114,33 @@ TEST(GammaLattice, AddGradientRotatesWithCell)
         EXPECT_NEAR(gx[i], expected[0], 1e-10);
         EXPECT_NEAR(gy[i], expected[1], 1e-10);
         EXPECT_NEAR(gz[i], expected[2], 1e-10);
+    }
+}
+
+TEST(GammaLattice, RefreshPointsWithFullImageRowsIsIndependentOfEwaldSplit)
+{
+    // The Ewald identity is independent of the real/reciprocal partition.
+    cpu::Frame frame(2);
+    frame.box = cpu::Box(RotatedPair::cell());
+    const double u[]{20., 25.};
+    const double x[]{.5, 2.};
+    const double y[]{.25, 2.5};
+    const double z[]{.5, 3.};
+    for (int a = 0; a < 2; ++a)
+    {
+        frame.span(kAtom_x)[a] = x[a];
+        frame.span(kAtom_y)[a] = y[a];
+        frame.span(kAtom_z)[a] = z[a];
+    }
+    cpu::FramePairs pairs(frame, 12., cpu::NeighborListMode::Full);
+    const cpu::semiempirical::internal::DftbImages images(pairs.context(), 12.);
+    GammaLattice short_split(2, 6., 1e-12);
+    short_split.prepare_screened(u, frame.box);
+    short_split.refresh_points(x, y, z, frame.box, &images);
+    const GammaLattice long_split(2, u, x, y, z, frame.box, true, 11., 1e-12);
+    for (int a = 0; a < 2; ++a)
+    {
+        for (int b = 0; b < 2; ++b)
+            EXPECT_NEAR(short_split.pair(a, b), long_split.pair(a, b), 1e-8);
     }
 }

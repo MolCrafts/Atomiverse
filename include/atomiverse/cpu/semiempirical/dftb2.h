@@ -245,7 +245,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// full mesh also arms the imaginary-residue check of the gradient.
     /// @param k_points Mesh with at least one point per axis. Default Γ alone,
     ///        which uses the real solver.
-    /// @throws std::invalid_argument for an empty axis, or for a cluster with
+    /// @throws std::invalid_argument for an empty axis, or for a cluster or ThreeOb with
     ///         more than Γ.
     void set_k_points(const ATV::electronic::MonkhorstPack& k_points);
     /// @brief Brillouin-zone sampling.

@@ -335,12 +335,71 @@ DFTB+ takes about 0.12 s for this molecule (single core, release).
 ### Limitations
 
 - **DFTB2 + 3ob SK**, not DFTB3 accuracy for the 3ob training set.
-- This check covers the energy only. ThreeOb forces and cell stress are
-  closed-form. ThreeOb needs `DftbBoundary::cluster` and a neutral closed shell;
-  the constructor throws otherwise.
+- This molecular check covers the energy. The [periodic example](#periodic-3ob)
+  uses the same tables for analytic forces and cell stress.
 - Organic CHNO only; other 3ob extensions (S, P, …) are not in-tree.
 - Related narrative: [ch17-semiempirical-am1](../ch17-semiempirical-am1.md)
   (NDDO/AM1, a different family).
+
+## Periodic 3ob {#periodic-3ob}
+
+Use a fully periodic cell of positive volume, with lattice vectors in
+columns. The 3ob Hamiltonian requires neutral closed-shell H/C/N/O with
+an even valence count. Its lattice calculation uses Γ and integer
+occupations at 0 K. Select `cluster` explicitly for an isolated molecule.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+            "x": np.array([1.0, 1.98, 0.74]),
+            "y": np.array([1.0, 1.02, 1.96]),
+            "z": np.array([1.0, 0.97, 1.12]),
+        }
+    }
+)
+frame.box = molpy.Box(molpy.core.Cell.matrix([[5.17, 0.73, -0.47], [0.0, 5.26, 0.61], [0.0, 0.0, 4.19]]))
+frame.meta["units_style"] = "electronic"
+se = atv.semiempirical
+method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice)
+method.set_convergence(1e-11)
+method.set_max_iter(300)
+method.set_ewald(12.0, 1e-12)
+forces = method.calc_forces(frame)
+stress = method.calc_stress(frame)
+print(frame.meta["energy"], frame["atoms"]["charge"], forces, stress)
+
+# A driver can request forces and stress in one evaluation.
+frame.meta["units_style"] = "metal"
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(method.neighbor_cutoff, 0.3))
+driver.set_evaluator(method).run(frame)
+```
+
+The standalone calls return forces in eV/Å and mechanical stress in
+eV/Å³ in the order xx, yy, zz, xy, xz, yz. The Frame stores the virial
+in eV, equal to stress times volume. The attached driver uses metal units
+(bar for intensive stress). Set the Ewald parameters before reading the
+required list cutoff. All image owners must be on the same rank.
+
+Each translated Slater–Koster block enters the Γ matrices once per
+direction. The repulsion and bond virial take half the sum over directed
+images. Self-images carry strain even though their atomic forces cancel.
+The quadratic SCC interaction uses Ewald point charges and undamped
+Slater screening, with no third-order or hydrogen correction. The matrix
+is fixed during charge mixing. The overlap is factored once per geometry,
+and only occupied orbitals need backtransformation to form the density
+and energy-weighted density. The dense eigensolve scales cubically with
+the orbital count.
+
+DFTB+ 26.1 comparisons use separate Γ calculations for the six-atom
+formamide cell and its doubled cell. Doubling folds an additional
+primitive wave vector into Γ, so energies need not scale exactly.
 
 ## dftb2-analytic-forces — SCC-DFTB2 analytic forces — H₂O (mio-1-1) {#dftb2-analytic-forces}
 
