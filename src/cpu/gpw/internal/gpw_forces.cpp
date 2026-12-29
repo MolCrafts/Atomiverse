@@ -345,8 +345,10 @@ void add_pulay_forces(const GpwGeometry& geometry, const BasisGradient& gradient
             forces[gradient.owner[mu]][d] += of_function[mu][d];
     }
     if (analytic_local)
+    {
         add_local_gamma_forces(geometry, gradient.functions, gradient.radii, gradient.owner, gradient.images, P,
                                forces);
+    }
 }
 
 /// Grid term on the compact table of a single grid. Each task collocates the
