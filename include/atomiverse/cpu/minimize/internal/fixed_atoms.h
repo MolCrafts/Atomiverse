@@ -8,6 +8,7 @@
 #include <array>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace ATV::cpu::minimizer::internal
@@ -43,25 +44,44 @@ struct FixedReactions
 {
     std::vector<double> force;
     std::vector<ImageInt> images;
+    bool images_unset = false;
     MetaF64x6 stress{};
     std::array<double, std::size(kEnergyAccumulators)> energies{};
+
+    // A discarded trial can have crossed a face even if the origin had no images.
+    void restore_images(Frame& frame) const
+    {
+        if (images.empty() || (images_unset && frame.block("atoms").unset("image")))
+            return;
+        std::ranges::copy(images, frame.span(kAtom_image).data());
+        if (images_unset)
+            frame.block("atoms").mark_unset("image");
+    }
 };
 
 // A launch-local view. The optimizer owns the origin and direction buffers.
 struct TrialRows
 {
+    Frame& frame;
     int n;
-    const int* fixed;
-    StorageReal *x, *y, *z;
-    AccReal *fx, *fy, *fz;
-
-    const unsigned char* axes = nullptr;
-    ImageInt* image = nullptr;
+    const unsigned char* axes;
+    const int* fixed = nullptr;
+    StorageReal* x = frame.span(kAtom_x);
+    StorageReal* y = frame.span(kAtom_y);
+    StorageReal* z = frame.span(kAtom_z);
+    AccReal* fx = frame.span(kAtom_fx);
+    AccReal* fy = frame.span(kAtom_fy);
+    AccReal* fz = frame.span(kAtom_fz);
 
     [[nodiscard]] int locks(int i) const { return axes ? axes[i] : (fixed && fixed[i] ? 7 : 0); }
 
-    void capture(double* pos, double* grad, FixedReactions& saved, const Frame& frame) const
+    void capture(double* pos, double* grad, FixedReactions& saved) const
     {
+        if (!saved.images.empty())
+        {
+            saved.images_unset = frame.block("atoms").unset("image");
+            std::copy_n(std::as_const(frame).span(kAtom_image).data(), saved.images.size(), saved.images.data());
+        }
         saved.stress = frame.meta.get(kStress);
         for (std::size_t i = 0; i < saved.energies.size(); ++i)
             saved.energies[i] = frame.meta.get(*kEnergyAccumulators[i]);
@@ -72,8 +92,6 @@ struct TrialRows
             pos[j] = x[i];
             pos[j + 1] = y[i];
             pos[j + 2] = z[i];
-            if (image)
-                std::copy_n(image + j, 3, saved.images.data() + j);
             const int bits = locks(i);
             if (bits)
             {
@@ -87,14 +105,13 @@ struct TrialRows
         }
     }
 
-    void move(const double* pos, const double* dir, double alpha, const ImageInt* origin_images = nullptr) const
+    void move(const double* pos, const double* dir, double alpha, const FixedReactions& saved) const
     {
+        saved.restore_images(frame);
 #pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
         for (int i = 0; i < n; ++i)
         {
             const int j = 3 * i;
-            if (image)
-                std::copy_n(origin_images + j, 3, image + j);
             const int bits = locks(i);
             if (!(bits & 1))
                 x[i] = pos[j] + alpha * dir[j];
@@ -105,8 +122,9 @@ struct TrialRows
         }
     }
 
-    void restore(const double* pos, const double* grad, const FixedReactions& saved, Frame& frame) const
+    void restore(const double* pos, const double* grad, const FixedReactions& saved) const
     {
+        saved.restore_images(frame);
         frame.meta.get(kStress) = saved.stress;
         for (std::size_t i = 0; i < saved.energies.size(); ++i)
             frame.meta.get(*kEnergyAccumulators[i]) = saved.energies[i];
@@ -114,8 +132,6 @@ struct TrialRows
         for (int i = 0; i < n; ++i)
         {
             const int j = 3 * i;
-            if (image)
-                std::copy_n(saved.images.data() + j, 3, image + j);
             const int bits = locks(i);
             if (!(bits & 1))
                 x[i] = pos[j];

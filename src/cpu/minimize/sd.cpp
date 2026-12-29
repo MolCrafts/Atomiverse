@@ -75,11 +75,12 @@ void SteepestDescent::launch(const LaunchContext& ctx)
     StorageReal* x = f.span(kAtom_x);
     StorageReal* y = f.span(kAtom_y);
     StorageReal* z = f.span(kAtom_z);
+    bool have_images = !f.block("atoms").unset("image");
     auto* image = f.span(kAtom_image).data();
     const StorageReal* mass = f.span(kAtom_mass);
     const double impulse = alpha_ * ctx.runtime.units.velocity_impulse.scale();
     const double limit = max_step_.value_or(0);
-#pragma omp parallel for schedule(static) if (n >= kParallelMinElements)
+#pragma omp parallel for schedule(static) reduction(|| : have_images) if (n >= kParallelMinElements)
     for (int i = 0; i < n; ++i)
     {
         const int bits = axes ? axes[i] : 0;
@@ -132,6 +133,9 @@ void SteepestDescent::launch(const LaunchContext& ctx)
             z[i] = pz;
             row[2] = next[2];
         }
+        have_images = have_images || row[0] != 0 || row[1] != 0 || row[2] != 0;
     }
+    if (!have_images)
+        f.block("atoms").mark_unset("image");
 }
 } // namespace ATV::cpu::minimizer

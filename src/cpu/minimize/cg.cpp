@@ -85,7 +85,7 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
     // Fixed mode (or no re-eval handle): single step x + alpha0*d.
     if (ls_mode_ == LineSearchMode::Fixed || !ctx.runtime.opt.reeval_forces)
     {
-        rows.move(x_prev_.data(), d_prev_.data(), alpha0_, reactions_.images.data());
+        rows.move(x_prev_.data(), d_prev_.data(), alpha0_, reactions_);
         return;
     }
     if (!(ls_gd0_ < 0))
@@ -96,7 +96,7 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
     bool last_valid = false;
     auto phi = [&](double alpha, bool need_slope) -> LsSample {
         last_valid = false;
-        rows.move(x_prev_.data(), d_prev_.data(), alpha, reactions_.images.data());
+        rows.move(x_prev_.data(), d_prev_.data(), alpha, reactions_);
         ctx.runtime.opt.reeval_forces(need_slope);
         if (need_slope)
             require_finite_forces(ctx, fx, fy, fz);
@@ -130,7 +130,7 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
     };
     // Trials never own the accepted geometry.
     auto restore_origin = [&] {
-        rows.restore(x_prev_.data(), g_prev_.data(), reactions_, f);
+        rows.restore(x_prev_.data(), g_prev_.data(), reactions_);
         last_valid = false;
     };
     LineSearchResult lr;
@@ -191,27 +191,16 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
         ctx.runtime.opt.forces_current = true;
         return;
     }
-    rows.move(x_prev_.data(), d_prev_.data(), alpha, reactions_.images.data());
+    rows.move(x_prev_.data(), d_prev_.data(), alpha, reactions_);
 }
 
 void CG::launch(const cpu::LaunchContext& ctx)
 {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
-    const auto* axes = mask_.data();
     const int dim = n * 3;
-
-    // Hoisted once for all three phases below (convergence_check, line_search,
-    // search_direction) -- the launch-boundary rule.
-    StorageReal* __restrict sp_x = f.span(kAtom_x);
-    StorageReal* __restrict sp_y = f.span(kAtom_y);
-    StorageReal* __restrict sp_z = f.span(kAtom_z);
-    AccReal* __restrict sp_fx = f.span(kAtom_fx);
-    AccReal* __restrict sp_fy = f.span(kAtom_fy);
-    AccReal* __restrict sp_fz = f.span(kAtom_fz);
-    const internal::TrialRows rows{n,     nullptr, sp_x,  sp_y, sp_z,
-                                   sp_fx, sp_fy,   sp_fz, axes, axes ? f.span(kAtom_image).data() : nullptr};
-    require_finite_forces(ctx, sp_fx, sp_fy, sp_fz);
+    const internal::TrialRows rows{f, n, mask_.data()};
+    require_finite_forces(ctx, rows.fx, rows.fy, rows.fz);
 
     // Capacity growth is the one legal re-allocation point.
     if (dim > static_cast<int>(x_ws_.size()))
@@ -262,7 +251,7 @@ void CG::launch(const cpu::LaunchContext& ctx)
     // ── Search direction ──────────────────────────────
     auto& g = g_ws_;
     auto& x = x_ws_;
-    rows.capture(x.data(), g.data(), reactions_, f);
+    rows.capture(x.data(), g.data(), reactions_);
 
     auto& d = d_ws_;
     if (!has_prev_)

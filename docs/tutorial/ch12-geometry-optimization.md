@@ -470,9 +470,15 @@ keep just their whole-atom settings. Bond endpoints still use row indices.
 Use a single rank, matching Frame and run units, and fixed-cell CG,
 L-BFGS, FIRE or steepest descent. Steepest descent needs positive finite
 masses on partially mobile atoms. For partial locks use an orthorhombic
-box whenever steepest descent or a neighbor list wraps positions. Supply
-locked coordinates already inside the periodic box for neighbor rebuilds.
-Omit this block for cell relaxation, internal coordinates, distance
+box whenever steepest descent or a neighbor list wraps positions.
+
+With a neighbor list, wrapping must leave every locked coordinate
+unchanged bit for bit, including all three coordinates of an atom held
+by `atoms.fixed`. The driver checks this even for zero iterations.
+Use `+0.0` on a periodic lower face at zero because wrapping can turn
+`-0.0` into `+0.0`.
+
+Omit `fixed_axes` for cell relaxation, internal coordinates, distance
 projection, hopping and MPI launcher runs.
 
 ## Relax a bond with a fixed anchor

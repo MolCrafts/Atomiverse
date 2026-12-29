@@ -165,10 +165,12 @@ TEST(LBFGS, LaunchProjectsBeforeClippingAndMeasuresOnlyFreeAxes)
 
 TEST(LBFGS, LaunchRestoresPartialLocksAndImagesAfterRejectedTrials)
 {
-    opt_test::expect_axis_rollback<cpu::minimizer::LBFGS>(false);
+    for (bool unset : {false, true})
+        opt_test::expect_axis_rollback<cpu::minimizer::LBFGS>(false, unset);
 }
 
 TEST(LBFGS, LaunchRestoresPartialLocksAndImagesAfterThrowingTrial)
 {
-    opt_test::expect_axis_rollback<cpu::minimizer::LBFGS>(true);
+    for (bool unset : {false, true})
+        opt_test::expect_axis_rollback<cpu::minimizer::LBFGS>(true, unset);
 }

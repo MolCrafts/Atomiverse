@@ -95,7 +95,7 @@ void expect_axis_step(Optimizer& optimizer, double length, bool displacement)
 }
 
 template <class Optimizer>
-void expect_axis_rollback(bool throws)
+void expect_axis_rollback(bool throws, bool unset)
 {
     using namespace ATV;
     cpu::Context ctx;
@@ -104,7 +104,10 @@ void expect_axis_rollback(bool throws)
     cpu::Frame f(1);
     lock_y(f);
     f.span(kAtom_fx)[0] = 1;
-    f.span(kAtom_image)[0] = 2;
+    if (unset)
+        f.block("atoms").mark_unset("image");
+    else
+        f.span(kAtom_image)[0] = 2;
     f.meta.get(kStress)[1] = 4;
     f.meta.get(kEnergy) = f.meta.get(kEnergyBond) = 3;
     Optimizer optimizer;
@@ -114,7 +117,8 @@ void expect_axis_rollback(bool throws)
         ++calls;
         EXPECT_EQ(f.span(kAtom_y)[0], 0.);
         EXPECT_TRUE(std::signbit(f.span(kAtom_y)[0]));
-        EXPECT_EQ(f.span(kAtom_image)[0], 2);
+        EXPECT_EQ(f.block("atoms").unset("image"), unset);
+        EXPECT_EQ(std::as_const(f).span(kAtom_image)[0], unset ? 0 : 2);
         f.span(kAtom_image)[0] = 3;
         f.span(kAtom_fx)[0] = f.span(kAtom_fy)[0] = -8;
         f.meta.get(kEnergy) = f.meta.get(kEnergyBond) = 9;
@@ -137,7 +141,8 @@ void expect_axis_rollback(bool throws)
     EXPECT_TRUE(std::signbit(f.span(kAtom_y)[0]));
     EXPECT_EQ(f.span(kAtom_y)[0], 0.);
     EXPECT_EQ(f.span(kAtom_x)[0], 0.);
-    EXPECT_EQ(f.span(kAtom_image)[0], 2);
+    EXPECT_EQ(f.block("atoms").unset("image"), unset);
+    EXPECT_EQ(std::as_const(f).span(kAtom_image)[0], unset ? 0 : 2);
     EXPECT_EQ(f.span(kAtom_fx)[0], 1);
     EXPECT_EQ(f.span(kAtom_fy)[0], 1000);
     EXPECT_EQ(f.meta.get(kEnergy), 3);

@@ -217,11 +217,13 @@ TEST(SteepestDescent, LaunchWrapsOnlyFreeComponents)
     frame.box = cpu::Box::cubic(10);
     atv_test::minimize::lock_y(frame);
     frame.span(kAtom_mass)[0] = 1;
+    frame.block("atoms").mark_unset("image");
     frame.span(kAtom_y)[0] = 11;
     frame.span(kAtom_fx)[0] = -1;
     SteepestDescent sd(1);
     sd.build({ctx, frame});
     sd.launch({ctx, frame, slot_of(Phase::search_direction), 0});
+    EXPECT_FALSE(frame.block("atoms").unset("image"));
     EXPECT_EQ(frame.span(kAtom_y)[0], 11);
     EXPECT_EQ(frame.span(kAtom_image)(0, 1), 0);
     EXPECT_EQ(frame.span(kAtom_x)[0], 9);

@@ -143,10 +143,12 @@ TEST(CG, LaunchProjectsBeforeClippingAndMeasuresOnlyFreeAxes)
 
 TEST(CG, LaunchRestoresPartialLocksAndImagesAfterRejectedTrials)
 {
-    opt_test::expect_axis_rollback<cpu::minimizer::CG>(false);
+    for (bool unset : {false, true})
+        opt_test::expect_axis_rollback<cpu::minimizer::CG>(false, unset);
 }
 
 TEST(CG, LaunchRestoresPartialLocksAndImagesAfterThrowingTrial)
 {
-    opt_test::expect_axis_rollback<cpu::minimizer::CG>(true);
+    for (bool unset : {false, true})
+        opt_test::expect_axis_rollback<cpu::minimizer::CG>(true, unset);
 }
