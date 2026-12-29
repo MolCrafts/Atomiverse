@@ -121,6 +121,8 @@ MieCut = _cpp.PairMieCut
 
 #: SDK 9–6 with explicit cross coefficients and optional energy shift.
 SDK = _cpp.PairSDK
+#: Integrated Lennard-Jones spheres and points with explicit cross coefficients.
+Colloid = _cpp.PairColloid
 #: Linear or cubic spline lookup of energy and F/r on a squared-distance grid.
 Table = _cpp.PairTable
 
@@ -188,6 +190,7 @@ __all__ = [
     "AsphericalIon",
     "Born",
     "Buck",
+    "Colloid",
     "CoulCut",
     "CoulDSF",
     "CoulSoft",

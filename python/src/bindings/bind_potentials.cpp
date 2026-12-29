@@ -491,6 +491,30 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<double, double, double, double, bool>(), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"),
              nb::arg("cutoff"), nb::arg("energy_shift") = true);
 
+    using Colloid = cpu::PairColloid;
+    nb::class_<Colloid, cpu::Component>(
+        m, "PairColloid",
+        "Integrated Lennard-Jones spheres and points. Map each unordered type pair to "
+        "(Hamaker energy, sigma, diameter_i, diameter_j[, cutoff]) in run units. "
+        "Zero diameter means a point. Center cutoffs must exceed contact. "
+        "Shift subtracts the cutoff energy. Special weights scale 1-2, 1-3 and 1-4 pairs.")
+        .def(
+            "__init__",
+            [](Colloid* self, const std::map<std::pair<int, int>, std::vector<double>>& coeffs, double cutoff,
+               bool shift, Weights special) {
+                std::map<std::pair<int, int>, Colloid::Coefficient> rows;
+                for (const auto& [key, v] : coeffs)
+                {
+                    if (v.size() != 4 && v.size() != 5)
+                        throw std::invalid_argument("Colloid needs four or five values per pair");
+                    rows[key] = {v[0], v[1], v[2], v[3], v.size() == 5 ? std::optional(v[4]) : std::nullopt};
+                }
+                new (self) Colloid(rows, cutoff, shift, special);
+            },
+            nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro(
+            "cutoff", [](const Colloid& pair) { return pair.pair_cutoff(); }, "Largest center cutoff [length].");
+
     using Table = cpu::PairTable;
     using Column = std::vector<double>;
     nb::class_<Table, cpu::Component>(m, "PairTable",
