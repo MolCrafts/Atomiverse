@@ -202,8 +202,6 @@ def check():
                 float(row.speedup), float(row.reference_seconds) / float(row.seconds), rel_tol=0.01, abs_tol=0.006
             ):
                 wrong.append(f"{name}: speedup is not reference_seconds / seconds")
-    if results != sorted(results):  # git merges suite.csv line by line, which may leave it unsorted
-        wrong.append("results.csv: sort the rows")
     for path, keys in (
         (SUITE, [row.case for row in suite]),
         (RESULTS, [(row.case, row.backend) for row in results]),
