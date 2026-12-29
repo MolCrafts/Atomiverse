@@ -138,7 +138,7 @@ double HarmonicBias::displacement(double value)
         throw std::runtime_error("HarmonicBias: nonfinite collective variable");
     // Signed distance to the allowed interval. At most one wall acts.
     double d = 0.0;
-    if (periodic_)
+    if (periodic_ && lower_)
     {
         d = internal::torsion_difference(last_cv_, *lower_);
     }
