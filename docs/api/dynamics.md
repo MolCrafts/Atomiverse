@@ -248,6 +248,9 @@ temperature, positive barrier in run energy units and a bias factor above one.
 The first kernel appears on production call `pace + 1`. Subsequent deposits occur
 every `pace` calls. Read `last_bias_energy()` and `last_bias_gradient()` after
 a run for the updated energy and slope in energy per CV unit.
+See the [distance example](../tutorial/sampling.md#estimate-a-density-with-fixed-width-opes)
+for normalization, the deposition clock and continuation.
+Use `md.set_evaluator(bias)` in Python or `md.set_evaluator_ref(bias)` in C++.
 
 ## Aligned RMSD biases
 

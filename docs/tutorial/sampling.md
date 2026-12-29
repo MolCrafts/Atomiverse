@@ -105,6 +105,90 @@ same driver and Frame to continue sampling, even across coordinate edits.
 Passing a new Frame resets the histogram. The lists returned by
 `counts()` and `mean_forces()` are snapshots.
 
+## Estimate a density with fixed-width OPES
+
+On-the-fly probability enhanced sampling (OPES) estimates the unbiased
+density along one coordinate. This example holds a tagged pair still
+with a zero timestep, deposits at two distinct distances, then probes
+the frozen density. Build with `ATV_BUILD_PATH=ON` and `ATV_BUILD_MD=ON`.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("mass", np.ones(2))
+for axis in "xyz":
+    atoms.insert(axis, np.array([7.0 if axis == "x" else 5.0, 5.0]))
+    atoms.insert("v" + axis, np.zeros(2))
+frame["atoms"] = atoms
+
+bias = atv.bias.OPES1D(atv.bias.DistanceCV(1, 2), sigma=0.5, temperature=1, barrier=4, bias_factor=5, pace=2)
+md = atv.md.MD(units="lj")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+md.set_evaluator(bias)
+md.run(frame, 3)
+frame["atoms"].insert("x", np.array([7.5, 5.0]))
+md.run(frame, 2)
+assert bias.centers() == [2, 2.5]
+frame["atoms"].insert("x", np.array([7.125, 5.0]))
+md.run(frame, 0)
+print(bias.n_kernels(), bias.last_cv(), bias.last_bias_energy(), bias.last_bias_gradient())
+```
+
+The probe gives two kernels, distance 2.125, energy about 0.08036547 and
+slope about 0.15104821. The radial force on the first atom is the negative
+of this slope. For dynamics, set a positive timestep and include the
+physical interactions as additional evaluators.
+
+Use one bias per live top-level, single-rank Verlet trajectory, without
+rRESPA or ABF. The bias owns a copy of the CV. Use distance in run length
+units, angle or signed dihedral in radians, or aligned RMSD in Å with
+whole tagged positions and an angstrom run style. Keep torsions away
+from the branch cut at ±π because kernel differences are unwrapped.
+
+Following [Invernizzi and Parrinello (2020)](https://doi.org/10.1021/acs.jpclett.0c00497)
+and [supporting information, Eqs. 9–10](https://doi.org/10.1021/acs.jpclett.0c00497.s001),
+let $t=k_BT$, $A=(1-1/\gamma)t$ and $\epsilon=\exp(-B/A)$.
+Use positive temperature in run units (kelvin for metal), bias factor
+$\gamma>1$, positive barrier $B$ in run energy units and positive fixed
+width $\sigma$ in CV units. Each deposit at $c_i$ has weight
+$w_i=\exp(V_{\rm old}(c_i)/t)$, starting with one. With
+$g_i(s)=\exp[-(s-c_i)^2/(2\sigma^2)]$, define
+
+$$
+S(s)=\sum_i w_i g_i(s),\qquad D=\sum_j S(c_j),\qquad W=\sum_i w_i.
+$$
+
+For $n$ kernels, `normalization()` gives the mean density
+$Z=D/(n W\sigma\sqrt{2\pi})$ in inverse CV units. The bias and its
+fixed-history slope are
+
+$$
+V=A\log(n S/D+\epsilon),\qquad
+\frac{dV}{ds}=-\frac{A n\sum_i w_i g_i(s)(s-c_i)}
+                         {\sigma^2(n S+\epsilon D)}.
+$$
+
+A deposition call reports both quantities with the new kernel included.
+The kernel's own slope is zero at its center, but it changes the denominator.
+The far-tail limit $-B$ bounds the bias from below. Its total range can
+exceed $B$. The Frame accumulates the energy, forces $-V'(s)\nabla s$
+and configurational virial in xx, yy, zz, xy, xz, yz order.
+
+Empty history gives zero weight sum, normalization, energy and slope.
+Deposits occur on production calls `1 + pace`, `1 + 2*pace`, and so on.
+Setup, trials and `run(frame, 0)` read the history without advancing it.
+Continue with the same driver and Frame to retain the clock and kernels.
+A new Frame starts fresh. Read `weight_sum()` for $W$ and use `centers()`
+and `weights()` for snapshots in deposition order. Storage and work per
+evaluation grow linearly with the kernel count, including repeated centers.
+
 ## Deposit hills on a tagged distance
 
 Use `Metadynamics1D` with a top-level `MD` driver on one rank. Only

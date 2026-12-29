@@ -2,6 +2,7 @@
 
 import molpy
 import numpy as np
+import pytest
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_PATH")
@@ -85,3 +86,133 @@ def test_run_weighted_density_and_cartesian_outputs():
             _check(frame["atoms"]["f" + axis], [component, -component])
         virial = radius * np.outer(_DIRECTION, force)
         _check(frame.meta["stress"], virial[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]])
+
+
+def test_run_resolves_subnormal_density_and_deposited_weight():
+    md, bias = _trajectory(barrier=1000)
+    frame = _pair()
+    axis = np.array([1, 0, 0])
+    _place(frame, 2, axis)
+    md.run(frame, 3)
+    # R=exp(-800) dominates exp(-1250), although both round to zero.
+    _place(frame, 22, axis)
+    md.run(frame, 1)
+    _check(bias.last_bias_energy(), -640)
+    _check(bias.last_bias_gradient(), -64)
+    _check(frame.meta["stress"], [22 * 64, 0, 0, 0, 0, 0])
+    for key, force in zip("xyz", [64, 0, 0], strict=True):
+        _check(frame["atoms"]["f" + key], [force, -force])
+    # At s=26, log(w2)=-0.8*48²/2. At s=26.5 its log density is
+    # -922.1, over 270 log units above the first kernel and regularizer.
+    _place(frame, 26, axis)
+    md.run(frame, 1)
+    _place(frame, 26.5, axis)
+    md.run(frame, 0)
+    _check(bias.last_bias_energy(), 0.8 * (np.log(2) - 922.1))
+    _check(bias.last_bias_gradient(), -1.6)
+
+
+def test_run_narrow_width_and_repeated_centers():
+    md, bias = _trajectory(sigma=1e-200)
+    frame = _pair()
+    md.run(frame, 7)
+    # Identical centers give P/Z=1 irrespective of their weights.
+    height = 0.8 * np.log1p(np.exp(-5))
+    _check(bias.weights(), [1, np.exp(height), np.exp(height)])
+    _check(bias.normalization(), 1e200 / np.sqrt(2 * np.pi))
+    _check(bias.last_bias_energy(), height)
+    _check(bias.last_bias_gradient(), 0)
+    _place(frame, 3)
+    md.run(frame, 0)
+    _check(bias.last_bias_energy(), -4)
+    _check(bias.last_bias_gradient(), 0)
+
+
+def test_run_symmetric_kernel_slopes_cancel():
+    # Choose epsilon so the first bias vanishes at the second center, giving w2=1.
+    md, bias = _trajectory(barrier=-0.8 * np.log1p(-np.exp(-0.5)))
+    frame = _pair()
+    md.run(frame, 3)
+    _place(frame, 2.5)
+    md.run(frame, 2)
+    _place(frame, 2.25)
+    md.run(frame, 0)
+    _check(bias.weights(), [1, 1])
+    _check(bias.last_bias_gradient(), 0)
+
+
+def test_run_metal_thermal_energy():
+    md, bias = _trajectory(units="metal", temperature=300, barrier=0.25)
+    frame = _pair("metal")
+    md.run(frame, 3)
+    # Exact SI definitions of kB and e, R=1 for one kernel at its center.
+    amplitude = 0.8 * 300 * 1.380649e-23 / 1.602176634e-19
+    _check(bias.last_bias_energy(), amplitude * np.log1p(np.exp(-0.25 / amplitude)))
+
+
+def test_run_split_continuation_and_frame_reset():
+    def trajectory(chunks):
+        md, bias = _trajectory(dt=0.01)
+        frame = _pair()
+        frame["atoms"].insert("vx", np.array([0.5, -0.5]))
+        for steps in chunks:
+            md.run(frame, steps)
+        return frame, bias, md
+
+    full, reference, _ = trajectory([7])
+    split, bias, md = trajectory([2, 1, 0, 2, 2])
+    assert reference.n_kernels() == bias.n_kernels() == 3
+    assert bias.centers()[0] != bias.centers()[-1]
+    _check(bias.centers(), reference.centers())
+    _check(bias.weights(), reference.weights())
+    _check(bias.normalization(), reference.normalization())
+    for prefix in ("", "v", "f"):
+        for axis in "xyz":
+            _check(split["atoms"][prefix + axis], full["atoms"][prefix + axis])
+    for key in ("energy", "stress"):
+        _check(split.meta[key], full.meta[key])
+    saved = bias.centers()
+    md.run(_pair(), 0)
+    assert len(saved) == 3 and bias.centers() == []
+    _check(bias.normalization(), 0)
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_run_rejects_abf(first):
+    md = atv.md.MD(units="lj")
+    md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+    cv = atv.bias.DistanceCV(1, 2)
+    abf = atv.bias.ABF(cv, 0, 5, 1, 1, 1)
+    bias = atv.bias.OPES1D(cv, 0.5, 1, 4)
+    md.set_evaluator(abf if first else bias)
+    md.set_evaluator(bias if first else abf)
+    with pytest.raises(ValueError, match="ABF"):
+        md.run(_pair(), 1)
+
+
+def test_run_requires_top_level_md():
+    bias = atv.bias.OPES1D(atv.bias.DistanceCV(1, 2), 0.5, 1, 4)
+    assert bias.device == "cpu"
+    with pytest.raises(AttributeError):
+        bias.device = "cuda"
+    with pytest.raises(ValueError, match="top-level"):
+        atv.Evaluate(units="lj").set_evaluator(bias).run(_pair())
+
+
+def test_run_aligned_rmsd_force_and_virial():
+    # Two atoms separated by 2 then 2.5 angstroms have fitted RMSD 1/4.
+    axis = np.array([1, 0, 0])
+    frame = _pair("metal")
+    _place(frame, 2, axis)
+    bias = atv.bias.OPES1D(atv.bias.RmsdCV(frame), 0.5, 300, 0.25, 5, 1)
+    md = atv.md.MD(units="metal")
+    md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+    md.set_evaluator(bias)
+    md.run(frame, 2)
+    _place(frame, 2.5, axis)
+    md.run(frame, 0)
+    amplitude = 0.8 * 300 * 1.380649e-23 / 1.602176634e-19
+    force = 0.5 * amplitude / (1 + np.exp(0.125 - 0.25 / amplitude))
+    _check(bias.last_cv(), 0.25)
+    _check(frame["atoms"]["fx"], [force, -force])
+    _check(frame.meta["stress"], [2.5 * force, 0, 0, 0, 0, 0])
