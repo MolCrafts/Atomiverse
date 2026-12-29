@@ -759,6 +759,67 @@ particle counts must fit within 715827882 entries on CUDA.
 
 ## Finding a barrier with climbing-image NEB
 
+A band can follow a potential supplied by Python with no bonds. Here
+two callbacks add the terms of \(V=(x^2-1)^2+y^2\). Six images miss the
+saddle in the initial interpolation. After five ordinary steps the
+highest interior image climbs to \(x=0\).
+
+```python
+import molpy
+import numpy as np
+
+import atomiverse as atv
+
+
+def site(x):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.cube(20.0)
+    atoms = molpy.Block()
+    atoms.insert("tag", np.array([1], dtype=np.int32))
+    atoms.insert("mass", np.ones(1))
+    atoms.insert("x", np.array([x], dtype=float))
+    atoms.insert("y", np.zeros(1))
+    atoms.insert("z", np.zeros(1))
+    frame["atoms"] = atoms
+    return frame
+
+
+def well(frame):
+    a = frame["atoms"]
+    x = a["x"]
+    frame.meta["energy"] = float(np.sum((x**2 - 1) ** 2))
+    a["fx"] = 4 * x * (1 - x**2)
+    a["fy"] = np.zeros_like(x)
+    a["fz"] = np.zeros_like(x)
+
+
+def transverse(frame):
+    a = frame["atoms"]
+    y = a["y"]
+    frame.meta["energy"] = float(np.sum(y**2))
+    a["fx"] = np.zeros_like(y)
+    a["fy"] = -2 * y
+    a["fz"] = np.zeros_like(y)
+
+
+band = atv.path.NEB(site(1), 6, 2.0, climb_after=5, ftol=1e-13)
+band.set_evaluator(well, continuous=True)
+band.set_evaluator(transverse, continuous=True)
+band.run(site(-1), 500)
+assert band.converged
+print(band.images[band.climbing_image].meta["energy"] - band.images[0].meta["energy"])  # 1 eV
+```
+
+With `continuous=True` each function sees continuous coordinates in a fresh Frame. Keep the
+atoms, order, positions and units unchanged. Supply energy and all force
+components every time. A six-component virial is optional. For a system
+with LJ interactions, append `atv.potentials.pair.LJCut` with
+`set_evaluator` and call `band.set_neighbor(atv.neighbor.NeighborList(2.5, 0.1))`
+for cutoffs up to 2.5 Å. Wrapping for the list leaves these callbacks
+unchanged. The total energy includes the callbacks, while `energy_pair`
+and `energy_bond` report the native terms alone.
+
 This quartic bond has minima at lengths of 1 and 3 Å. Stretch it about its center
 using six images. The initial interpolation misses the saddle at 2 Å.
 Build with `ATV_BUILD_PATH` and `ATV_BUILD_CLASS2` for this example.
@@ -888,7 +949,7 @@ print(barrier(band, start))  # 2 eV
 Each mobile–anchor distance changes from $2^{1/6}$ Å to 1 Å.
 The energy shift cancels in the difference. Choose continuous endpoint
 coordinates for interpolation, even across a periodic boundary.
-If you add a callable to the pair example, it sees the same working
+By default, a callable added to the pair example sees the same working
 positions as the pair term. When the neighbor list rebuilds, the callback
 sees the first image’s mobile atom at `8.25 - a` Å, while `band.images[0]`
 keeps `0.25 - a` Å. The callback inherits any `ix`, `iy`, `iz` flags from

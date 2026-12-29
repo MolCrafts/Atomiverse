@@ -226,3 +226,4 @@ potentials.angle-cosine-shift,force-fields/displaced-cosine-angle-cosine-shift-a
 scf.gf2,excited-states/one-shot-gf2
 md.electrode-slab-cg,electrodes/full-2d-pbc-ewald-electrochemical-cell
 potentials.rebo,force-fields/rebo
+path.neb-evaluators,optimization/ci-neb
