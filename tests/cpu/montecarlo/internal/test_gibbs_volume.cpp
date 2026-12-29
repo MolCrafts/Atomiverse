@@ -55,8 +55,12 @@ TEST(GibbsVolumeMove, LaunchPreservesFractionalPositionsAndUsesBothPopulations)
     {
         ASSERT_EQ(before->nlocal(), after->nlocal());
         for (int i = 0; i < before->nlocal(); ++i)
+        {
+            const auto old_position = fractional(*before, i);
+            const auto new_position = fractional(*after, i);
             for (int d = 0; d < 3; ++d)
-                EXPECT_NEAR(fractional(*before, i)[d], fractional(*after, i)[d], 1e-12);
+                EXPECT_NEAR(old_position[d], new_position[d], 1e-12);
+        }
     }
 }
 

@@ -47,9 +47,13 @@ class GibbsVolumeMove final : public Mover
         }
         // Derive the larger volume by subtraction to retain the smaller one's precision.
         if (next_a < next_b)
+        {
             next_b = total - next_a;
+        }
         else
+        {
             next_a = total - next_b;
+        }
 
         // Panagiotopoulos, Mol. Phys. 61, 813 (1987). Uniform dV has equal
         // forward and reverse density. Each free atom adds one factor V'/V.
