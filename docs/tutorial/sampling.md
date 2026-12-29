@@ -95,8 +95,49 @@ assert len(a["atoms"]["tag"]) + len(b["atoms"]["tag"]) == 6
 print(chain.accepts, chain.attempts, chain.last)
 ```
 
-Only particle exchange is sampled here. For the input schema, continuation
-and limits see [Gibbs transfers](../user-guide/python.md#gibbs-transfers).
+### Exchange volume at fixed total volume
+
+To let the cells change size, draw \(\delta\) uniformly from
+\([-dV_{\max},dV_{\max}]\) and propose \(V'_a=V_a+\delta\),
+\(V'_b=V_b-\delta\). A nonpositive or nonfinite volume counts as a
+rejection without a redraw. In each box multiply the full cell matrix
+and every position by \((V'_i/V_i)^{1/3}\). Fractional coordinates stay
+fixed, including in tilted cells.
+
+Writing a position as \(r=H s\) gives \(d^3 r=V\,d^3 s\). Each of the
+\(N_i\) atoms contributes that factor. Eliminating the second volume at
+fixed total volume leaves a density in \(dV_a\). The forward and reverse
+proposal densities cancel, giving the log acceptance ratio
+
+\[
+L=N_a\ln(V'_a/V_a)+N_b\ln(V'_b/V_b)
+  -\frac{(U'_a-U_a)+(U'_b-U_b)}{k_B T}.
+\]
+
+Both boxes are accepted with probability \(\min(1,\exp L)\). There is no
+pressure work. A draw uniform in the log volume ratio would introduce
+an extra factor of volume for each box. Here the ideal-gas fraction
+\(V_a/(V_a+V_b)\) at fixed counts follows
+\(\mathrm{Beta}(N_a+1,N_b+1)\).
+
+Reuse the two input Frames in `boxes` above. The first chain fixes both
+populations. The second chooses volume exchange or particle transfer
+with equal probability at every attempt, using the latest counts and
+volumes.
+
+```python
+for probability in (1.0, 0.5):
+    chain = atv.montecarlo.Gibbs(1.0, 19, units="lj", dv_max=400.0, volume_probability=probability)
+    for i in (0, 1):
+        chain.set_neighbor(i, atv.neighbor.NeighborList(1.0, 0.1))
+        chain.set_evaluator(i, atv.potentials.pair.LJCut(0.0, 1.0, 1.0))
+    a, b = chain.run(*boxes, 100)
+    assert np.isclose(a.box.volume() + b.box.volume(), 1536.0)
+    print(probability, a.box.volume(), len(a["atoms"]["tag"]), chain.last)
+```
+
+For the input schema, continuation and limits see
+[Gibbs transfers](../user-guide/python.md#gibbs-transfers).
 
 ## Estimate the radial mean force
 

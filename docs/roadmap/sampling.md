@@ -25,7 +25,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Rigid molecule translations and rotations | ✓ | ○ | [evidence](../../python/tests/test_mc.py) |
 | Semigrand transmutation | ✓ | ○ | Equal-mass binary label flips with LJCut. Shifted periodic pair energy and forces, binomial composition. [evidence](../../python/tests/test_semigrand_transmutation.py) |
 | Atom identity exchange | ✓ | ○ | Fixed-composition site swaps between unbonded particles and between terminals with equal bond types on one center. Neither site may enter higher-order terms. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis/identity_exchange) Fixed composition, unbonded or equal common-center terminal bonds with invariant typed angles, proper paths and ordered impropers. [evidence](../../python/tests/test_mc_identity_topology.py) The higher-order exclusion in the earlier record now applies only to unbonded sites. |
-| Gibbs | ◐ | ○ | Fixed-volume particle transfers between two unbonded periodic boxes. Volume exchange remains open. [evidence](../../python/tests/test_gibbs.py) |
+| Gibbs | ✓ | ○ | Particle transfers and uniform volume exchange between two unbonded periodic boxes at fixed total volume. [evidence](../../python/tests/test_gibbs.py) |
 | Wang–Landau density of states | ✓ | ○ | Fixed volume and population, uniform bins, three-site exchange with minimum stage growth [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/wang-landau) |
 
 ## 2. Enhanced sampling

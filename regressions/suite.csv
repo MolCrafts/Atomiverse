@@ -240,3 +240,4 @@ minimizer.anisotropic-targets,optimization/variable-cell-iso-aniso-joint-atom-ce
 minimizer.triclinic-stress-target,optimization/variable-cell-triclinic
 scf.td-amplitudes,excited-states/spin-resolved-tda-tdhf-and-tddft-amplitudes
 md.config-temperature-equilibrium,molecular-dynamics/configurational-temperature-in-equilibrium
+montecarlo.gibbs-volume,sampling/gibbs

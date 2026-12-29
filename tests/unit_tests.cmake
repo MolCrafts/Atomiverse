@@ -264,6 +264,7 @@ atv_unit_test(cpu/minimize/test_trajectory_writer.cpp REQUIRES IO MINIMIZER NEIG
 atv_unit_test(cpu/minimize/test_triclinic_cell_relax.cpp REQUIRES MINIMIZER)
 atv_unit_test(cpu/montecarlo/internal/test_bridge_closure.cpp REQUIRES MC)
 atv_unit_test(cpu/montecarlo/internal/test_closure_roots.cpp REQUIRES MC)
+atv_unit_test(cpu/montecarlo/internal/test_gibbs_volume.cpp REQUIRES MC)
 atv_unit_test(cpu/montecarlo/test_gcmc.cpp REQUIRES MC)
 atv_unit_test(cpu/montecarlo/test_gibbs.cpp REQUIRES MC)
 atv_unit_test(cpu/montecarlo/test_insert_delete_move.cpp REQUIRES MC)
