@@ -594,6 +594,17 @@ METHODS = [
                 atv.potentials.pair.IonRadial(2930.9, 3.906, 2, 25, 2.2, 2.2))},
         ),
     ), _CRYSTAL, _PAIRS),
+    Method("rest2-typed", lambda: System(
+        np.array([6, 8, 1, 6, 8, 1]),
+        np.array([[1.2, 1.5, 1.7], [3.7, 1.8, 2.1], [2.1, 4.8, 2.5],
+                  [4.8, 5.2, 3.2], [6.8, 2.3, 4.6], [7.6, 5.1, 5.3]]),
+        np.eye(3) * 24, "metal", np.array([0, 1, 2, 0, 1, 2]),
+        {"charge": np.array([0.12, -0.18, 0.06, -0.10, 0.16, -0.06]), "solute": np.array([1, 1, 1, 0, 0, 0], np.uint64)},
+        {"bonds": np.array([[0, 1], [1, 2], [2, 3], [4, 5]])},
+    ), lambda frame, want: atv.path.Rest2(
+        300, [atv.potentials.pair.LJTypeCoeff(i, j, 0.005 + 0.001 * i, 2.1 + 0.2 * j)
+              for i in range(3) for j in range(i, 3)], 9, 14.3996454784255, {1: (0.45, 2.4)},
+    ).evaluate(frame, 0.25), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PATH", "ATV_BUILD_MD", *_PAIRS), strain="axes"),
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
     # E = 0.01 (r² - c²), G = -0.02. Place c between the first two shells so displacements never cross it.
     Method("pair-table-spline", argon, classical(4.35, lambda: atv.potentials.pair.Table(

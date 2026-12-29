@@ -87,7 +87,6 @@ sampling.cbmc,sampling/cbmc-fixed-endpoint-cbmc,OpenMM,
 sampling.fep,sampling/fep-same-soft-core-path,OpenMM,
 sampling.generalized-reptation,sampling/generalized-reptation,OpenMM,
 sampling.identity-exchange,sampling/atom-identity-exchange,OpenMM,
-sampling.rest2,sampling/rest2-solute-tempering,OpenMM,
 sampling.umbrella,sampling/umbrella-distance-angle,OpenMM,
 sampling.umbrella-rmsd,sampling/umbrella-aligned-rmsd,OpenMM,
 sampling.widom,sampling/widom-insertion,OpenMM,
@@ -175,3 +174,4 @@ semiempirical.dftb3-damping,semiempirical/dftb3-γ-h-dampxh,DFTB+,--size 56 --st
 scf.open-casscf,post-hf/casscf,PySCF,--size 10 --threads 1
 component.pair.coul-slater-cut,force-fields/cutoff-slater-charge-distributions,LAMMPS,--threads 1 --size 36 --steps 10
 component.pair.lj-smooth,force-fields/force-smoothed-lennard-jones-lj-smooth,LAMMPS,--size 36 --threads 1
+sampling.rest2,sampling/rest2-solute-tempering,OpenMM,--variant attempt --size 36 --threads 1

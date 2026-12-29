@@ -4278,7 +4278,7 @@ afterwards.
 
 ## REST2 solute tempering
 
-Use `atomiverse.path.Rest2` to evaluate a configuration
+Use `atv.path.Rest2` to evaluate a configuration
 or exchange configurations at fixed temperature. For a ladder, pass all Frames
 except slot zero as `replicas` and one distinct positive lambda per slot. Call `run` with slot zero
 and the number of exchange rounds. Each round pairs adjacent slots starting
@@ -4299,7 +4299,7 @@ four reported energies still include solvent contributions.
 ```python
 import molpy
 import numpy as np
-from atomiverse.path import Rest2
+import atomiverse as atv
 
 
 def replica(distance):
@@ -4319,30 +4319,96 @@ def replica(distance):
 
 
 x, y = replica(3.5), replica(4.1)
-h = Rest2(temperature=300, epsilon=0.006, sigma=3.1, cutoff=9.0, coulomb=14.3996454784255, spring=0.22, length=3.3)
+h = atv.path.Rest2(
+    temperature=300, epsilon=0.006, sigma=3.1, cutoff=9.0, coulomb=14.3996454784255, spring=0.22, length=3.3
+)
 print(h.evaluate(x, lambda_=1.0))
 result = h.attempt(x, y, li=1.0, lj=0.25, draw=0.4)
 print(result.ui_x, result.uj_y, result.ui_y, result.uj_x)
 print(result.probability, result.accepted, x.meta["energy"], x["atoms"]["fx"])
 
-ladder = Rest2(300, 0.006, 3.1, 9.0, 14.3996454784255, 0.22, 3.3, replicas=[y], lambdas=[1.0, 0.25], seed=42)
+ladder = atv.path.Rest2(300, 0.006, 3.1, 9.0, 14.3996454784255, 0.22, 3.3, replicas=[y], lambdas=[1.0, 0.25], seed=42)
 print([d.accepted for d in ladder.run(x, n_exchanges=3)])
 ```
 
 Use metal units (Å, eV, elementary charges, amu and K). Each periodic
-orthorhombic edge must exceed twice the cutoff. Both Frames must match by
-unique tag, mass, charge, binary solute membership, box and bonds. The
-`atoms.solute` column is independent of atom type. Use 1 for solute and
-0 for solvent. A pair or bond gets weight λ for two solute atoms, √λ for
+orthorhombic edge must exceed twice the cutoff. Replicas must agree by
+unique tag on mass, charge, binary solute membership, box, bond endpoints
+and bond types. The typed form also checks each atom's type by tag.
+Set `atoms.solute` independently of atom type, with 1 for solute and 0
+for solvent. A pair or bond gets weight λ for two solute atoms, √λ for
 one and 1 for neither. Lambdas must be finite and positive.
 
-All particles share one unshifted 12–6 LJ well depth and diameter. Direct
-Coulomb uses the supplied coefficient in eV Å/e² and the same strict cutoff.
-There is no switching, long-range correction or PME. Optional `bonds` rows
-use zero-based `atomi` and `atomj` and `type_id=1` (all uint64). List each
-bond once. It replaces the nonbonded pair with a minimum-image spring of
-energy `spring * (r - length)**2 / 2` before scaling. Other bonded terms
+Choose one of two parameter conventions.
+
+- For uniform interactions, pass `epsilon` (eV), `sigma` (Å), `spring`
+  (eV/Å²) and `length` (Å). Atom types are optional. All bonds use type 1.
+- For typed interactions, supply `atoms.type_id` as uint64. Give `coeffs`
+  one `atv.potentials.pair.LJTypeCoeff(i, j, epsilon, sigma)` per unordered
+  type pair, including every diagonal. List either orientation once. REST2
+  rejects missing combinations and duplicate rows. Use zero epsilon to
+  disable LJ for a pair. Sigma must be positive. Map every bond type to
+  its `(spring, length)` in `bond_coeffs`, or pass `{}` for no bonds.
+  Type IDs may be sparse. The read-only properties `h.coeffs` and
+  `h.bond_coeffs` return copies with the original IDs. The LJ rows retain
+  their input order and orientation. Uniform parameters appear as one
+  LJ row for (0, 0) and one bond entry for type 1.
+
+Both forms use unshifted 12–6 LJ and direct Coulomb (coefficient in
+eV Å/e²) at distances strictly below the same cutoff. Omit per-pair
+cutoffs or set them to that value. There is no switching, long-range
+correction or PME. List each bond once using zero-based atom row indices
+`atomi` and `atomj` and a `type_id` (all uint64). Each bond replaces
+only its direct pair with a minimum-image spring of energy
+`spring * (r - length)**2 / 2` before scaling, even beyond the cutoff.
+Pairs separated by two or three bonds remain active. Other bonded terms
 are unsupported.
+
+This three-type example assigns two spring constants and evaluates at λ = ¼.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(24.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([7, 2, 11], np.int32))
+atoms.insert("type_id", np.array([0, 1, 2], np.uint64))
+atoms.insert("solute", np.array([1, 1, 0], np.uint64))
+atoms.insert("charge", np.array([0.12, -0.18, 0.06]))
+atoms.insert("mass", np.full(3, 12.0))
+atoms.insert("x", np.array([1.2, 3.7, 2.1]))
+atoms.insert("y", np.array([1.5, 1.8, 4.8]))
+atoms.insert("z", np.array([1.7, 2.1, 2.5]))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0, 1], np.uint64))
+bonds.insert("atomj", np.array([1, 2], np.uint64))
+bonds.insert("type_id", np.array([1, 2], np.uint64))
+frame["bonds"] = bonds
+
+row = atv.potentials.pair.LJTypeCoeff
+h = atv.path.Rest2(
+    temperature=300,
+    coeffs=[
+        row(0, 0, 0.005, 2.1),
+        row(0, 1, 0.007, 2.3),
+        row(0, 2, 0.009, 2.5),
+        row(1, 1, 0.012, 2.4),
+        row(1, 2, 0.006, 2.2),
+        row(2, 2, 0.008, 2.6),
+    ],
+    cutoff=9.0,
+    coulomb=14.3996454784255,
+    bond_coeffs={1: (0.45, 2.4), 2: (0.27, 2.9)},
+)
+print(h.coeffs[1].epsilon, h.bond_coeffs[2])
+print(h.evaluate(frame, lambda_=0.25))
+print(frame.meta["energy_pair"], frame.meta["energy_bond"])
+```
 
 The four read-only energies refer to the original configurations. A draw
 in [0, 1) strictly below the probability exchanges positions, image counters

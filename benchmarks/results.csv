@@ -104,7 +104,6 @@ sampling.fep,cpu,"46,656 sites",,,,OpenMM,,4.67,,2026-12-27
 sampling.fep,cuda,"46,656 sites",,,,OpenMM,,5.24,,2026-12-27
 sampling.generalized-reptation,cpu,,,,,OpenMM,,1.81,,2026-12-28
 sampling.identity-exchange,cpu,,,,,OpenMM,,1.89,,2026-12-27
-sampling.rest2,cpu,,,,,OpenMM,,1.48,,2026-12-28
 sampling.umbrella,cpu,"32,768 atoms",1,,,OpenMM,,2.39,,2026-12-27
 sampling.umbrella-rmsd,cpu,"4,096 sites",,,,OpenMM,,1.25,,2026-12-28
 sampling.widom,cpu,"46,656 atoms",,,,OpenMM,,5.41,,2026-12-27
@@ -201,3 +200,4 @@ semiempirical.dftb3-damping,cpu,"56 waters, 3ob-3-1, full third order, exponent 
 scf.open-casscf,cpu,"Triplet O2 (1.8 Å) + 10 waters, 32 atoms, 80 STO-3G AOs, Python ROHF + CASSCF(8,6) density",1,AMD EPYC 9655,0.995561,PySCF 2.15.1,3.64711,3.66,2c3848f07,2026-12-29
 component.pair.coul-slater-cut,cpu,"46656 alternating charges ±0.75, 10 NVE steps, density 0.8, decay 0.8, cutoff 3, skin 0.3",1,AMD EPYC 9655 96-Core Processor,0.111421,LAMMPS 22 Jul 2025 Update 4,0.29589,2.66,c11a0dff6,2026-12-29
 component.pair.lj-smooth,cpu,"46,656 atoms, single-type lattice, density 0.8, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.626751,LAMMPS 22 Jul 2025 Update 4,1.347,2.15,208625aaf,2026-12-29
+sampling.rest2,cpu,"69984 atoms in 23328 trimers, 9 Å cutoff, exchange 1 and 0.25",1,AMD EPYC 9655 96-Core Processor,0.131656,OpenMM 8.6.1.dev-b399af4 CPU,1.51031,11.47,2d806ad43,2026-12-29

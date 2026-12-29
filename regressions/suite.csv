@@ -108,3 +108,4 @@ potentials.coul-slater-cut,force-fields/cutoff-slater-charge-distributions
 fem.thin-shell,finite-elements/shells-beams
 potentials.moving-electrodes,electrodes/dipole-electrode-joint-scf
 potentials.lj-smooth,force-fields/force-smoothed-lennard-jones-lj-smooth
+path.rest2-typed,sampling/rest2-solute-tempering
