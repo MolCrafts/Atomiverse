@@ -170,8 +170,11 @@ using namespace atv_perf::component;
 // Best component time 0.264811 s vs LAMMPS 22 Jul 2025 Update 4 Bond 0.24778 s (mwlc only, thermo 1).
 ATV_PERF_CASE(s, {"component.angle.mwlc-cpu", Backend::cpu, Scope::kernel, "Meltable chain bending", {"default"}})
 {
+    const auto bend = [] { return cpu::AngleMWLC{{5.}, {0.8}, {4.2}, {1.}}; };
+    check_gradient<Cpu>(s, kChains, bend);
+
     auto frame = chains(s.size(36));
-    cpu::AngleMWLC angle({5.}, {0.8}, {4.2}, {1.});
+    auto angle = bend();
     Cpu::PairLJCut pair(1., 1., kLjCutoff);
     pair.set_special_bonds(1., 1., 1.);
     Cpu::MD md;
