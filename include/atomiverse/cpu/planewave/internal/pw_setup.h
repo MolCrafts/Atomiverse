@@ -174,7 +174,8 @@ double resolve_ecutrho_ry(double ecut, std::optional<double> rho);
 /// @param fft_grid Base FFT dimensions in points, or all zeros for automatic sizing.
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials, double ecut_ry,
                       const ATV::electronic::MonkhorstPack& k_points, PWSetup& out, PWWorkspace& workspace,
-                      std::array<int, 3> fft_grid = {}, std::optional<double> ecutrho_ry = {});
+                      std::array<int, 3> fft_grid = {}, std::optional<double> ecutrho_ry = {},
+                      std::vector<std::shared_ptr<const NcPotentialData>> species = {});
 
 /// @brief Rebuild geometry-dependent operators at a fixed reference PW basis.
 ///
@@ -207,7 +208,8 @@ std::array<int, 3> compact_band_grid(const GVectorList& density, std::span<const
 /// @param compact Fresh scratch borrowing the same geometry.
 /// @param spheres Wavefunction bases for the current geometry.
 /// @return The smaller workspace, or full when no axis can shrink.
-PWWorkspace& prepare_band_workspace(PWWorkspace& full, PWWorkspace& compact, std::span<const GVectorList> spheres);
+PWWorkspace& prepare_band_workspace(PWWorkspace& full, PWWorkspace& compact, std::span<const GVectorList> spheres,
+                                    bool truncate = false);
 
 /// Assemble a separate wavefunction mesh for frozen-density calculations.
 PWKMesh make_pw_k_mesh(const PWIons& ions, const cpu::Box& box, double ecut_ry, const std::vector<Vec3>& kfrac);

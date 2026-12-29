@@ -13,6 +13,16 @@
 using namespace ATV::cpu::scf;
 using ATV::cpu::scf::internal::semicanonicalize;
 
+TEST(OrbitalCanonicalization, OrientDegenerateResolvesOnlyTiedOrbitals)
+{
+    // The first AO projects onto the degenerate plane along the first coordinate.
+    RealMatrix vectors = {{0.6, -0.8, 0.}, {0.8, 0.6, 0.}, {0., 0., 1.}};
+    internal::orient_degenerate({-1., -1., 0.}, vectors);
+    EXPECT_NEAR(std::abs(vectors(0, 0)), 1., 1e-14);
+    EXPECT_NEAR(std::abs(vectors(1, 1)), 1., 1e-14);
+    EXPECT_DOUBLE_EQ(vectors(2, 2), 1.);
+}
+
 TEST(OrbitalCanonicalization, SemicanonicalizePreservesMetricDensityAndPhysicalPulayWeight)
 {
     RealMatrix F = {{-1.2, 0.3, 0.08, 0.02}, {0.3, -0.7, -0.04, 0.06}, {0.08, -0.04, 0.4, 0.2}, {0.02, 0.06, 0.2, 0.9}};

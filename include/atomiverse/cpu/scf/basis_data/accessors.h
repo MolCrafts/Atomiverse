@@ -24,8 +24,7 @@ namespace basis_data
 
 /// @brief True when every STO-3G shell for `Z` has l ≤ 1 (s or p), ≥1 shell.
 ///
-/// Wave 4 device path: H…O in the generated table (no d). Unsupported Z or
-/// empty table → false.
+/// H through Ar have only s and p shells. Unsupported Z and empty entries return false.
 /// @param Z Atomic number (1 = H).
 [[nodiscard]] inline bool is_sp_sto3g(int Z)
 {

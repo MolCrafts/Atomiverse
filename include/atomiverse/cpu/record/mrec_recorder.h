@@ -59,7 +59,7 @@ namespace ATV::cpu
 ///
 /// **Time axis.** The recorder is a `TimestepConsumer`: `cpu::md::MD` pushes
 /// the integrator's dt [style time] before `build()`, and every frame is then stamped
-/// `time = step * dt`. A loop with no `TimestepProvider` (Minimize) records
+/// with elapsed time. A loop with no `TimestepProvider` (Minimize) records
 /// steps only. Whether frames carry a time is fixed by the first append.
 /// `cpu::minimizer::Minimize` follows the same convention per iteration and
 /// additionally writes the final state, off cadence, when a criterion stops it
@@ -170,7 +170,7 @@ class MrecRecorder : public cpu::Recorder, public cpu::TimestepConsumer
     ///        `cpu::MrecWriter::append`.
     /// @param frame    The state after `step` steps, rows in tag order.
     /// @param step     Completed MD steps [steps].
-    /// @param time     `step * dt` [style time]; meaningful only when
+    /// @param time     elapsed time [style time]; meaningful only when
     ///                 `has_time`.
     /// @param has_time Whether an integrator published a dt.
     virtual void append_frame(const cpu::Frame& frame, std::int64_t step, double time, bool has_time)

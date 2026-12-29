@@ -484,6 +484,8 @@ std::array<double, 6> gpw_stress_fd(const Frame& frame, const GpwDft& method, do
 
 std::array<double, 6> GpwDft::calc_stress(Frame& frame)
 {
+    if (treatment_ == DensityTreatment::GAPW)
+        throw std::logic_error("Frozen GAPW supports only calc_energy(frame)");
     internal::validate_stress_projector(*this);
     if (units::needs_conversion(frame, "electronic"))
     {
