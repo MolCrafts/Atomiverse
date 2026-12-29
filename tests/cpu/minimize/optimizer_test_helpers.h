@@ -19,6 +19,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/iteration_status.h"
 #include "atomiverse/core/precision.h"
