@@ -314,6 +314,18 @@ def _td_dftb_mesh(frame):
     return method.td_casida(frame, 1).energy_ev[0]
 
 
+def _rhf_symmetry(frame, want):
+    method = atv.scf.RHF("6-31G", tol=1e-11, max_iter=200)
+    method.set_convergence(1e-11, residual=1e-8)
+    method.set_symmetry("C2v", {"A1": 8, "B1": 0})
+    result = method.calc_energy(frame)
+    assert result.converged
+    if FORCE in want:
+        method.calc_forces(frame)
+    assert method.converged()
+    assert method.irrep_populations == {"A1": 8, "B1": 0, "B2": 2}
+
+
 def _rhf_cdiis(frame, want):
     method = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
     method.set_init_guess("minao")
@@ -1366,6 +1378,9 @@ METHODS = [
     Method("qmmm-electrostatic", _embedded_hydrogen, classical(4.0, _electrostatic), frozenset({FORCE, SYMMETRY}), (_HF, *_PAIRS)),
     Method("hf-3c", water, energy_only(lambda frame: atv.scf.HF3c(tol=1e-12).calc_energy(frame).e_tot * HARTREE), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
+    Method("rhf-symmetry", lambda: System(
+        np.array([8, 1, 1]), np.array([[0., 0., .1173], [0., .7572, -.4692], [0., -.7572, -.4692]])
+    ), _rhf_symmetry, frozenset({SYMMETRY}), (_HF,)),
     Method("rhf-minao", water, evaluator(lambda: atv.scf.RHF("def2-SVP", tol=1e-11)), _ISOLATED, (_HF,)),
     # Two HCl molecules allow the symmetry check to exchange equal nuclei.
     Method("rhf-sto3g-hcl", lambda: System(

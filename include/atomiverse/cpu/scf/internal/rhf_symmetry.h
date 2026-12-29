@@ -16,15 +16,15 @@ class RhfSymmetry
   public:
     using Counts = std::map<std::string, int>;
     RhfSymmetry(std::string group, Counts fixed);
-    const std::string& group() const { return group_; }
-    const Counts& fixed() const { return fixed_; }
+    [[nodiscard]] const std::string& group() const { return group_; }
+    [[nodiscard]] const Counts& fixed() const { return fixed_; }
     RealMatrix prepare(const IntegralView& ints, double cutoff);
     void check_seed(const RealMatrix& density, const RealMatrix& overlap) const;
     void solve(const RealMatrix& fock, RealVector& energies, RealMatrix& coefficients);
-    Counts populations() const;
-    std::vector<std::string> labels() const;
-    RealMatrix projector(const std::string& name, bool occupied_only, const RealMatrix& coefficients,
-                         const RealMatrix& overlap) const;
+    [[nodiscard]] Counts populations() const;
+    [[nodiscard]] std::vector<std::string> labels() const;
+    [[nodiscard]] RealMatrix projector(const std::string& name, bool occupied_only, const RealMatrix& coefficients,
+                                       const RealMatrix& overlap) const;
 
   private:
     using Column = std::vector<std::pair<int, double>>;

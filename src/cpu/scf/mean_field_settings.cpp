@@ -314,10 +314,14 @@ void MeanFieldMethod<D>::copy_settings_(const MeanFieldMethod& other)
     {
         auto& self = static_cast<RHF&>(*this);
         const auto& source = static_cast<const RHF&>(other);
-        if (source.symmetry_)
-            self.set_symmetry(source.symmetry_->group(), source.irrep_electrons());
-        else if (self.symmetry_)
+        if (auto group = source.symmetry_group())
+        {
+            self.set_symmetry(*group, source.irrep_electrons());
+        }
+        else if (self.symmetry_group())
+        {
             self.clear_symmetry();
+        }
         self.set_periodic(source.periodic());
         self.set_convergence(other.tol_, other.residual_, source.density_tol());
     }

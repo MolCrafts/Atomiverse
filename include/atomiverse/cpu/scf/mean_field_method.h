@@ -1076,6 +1076,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @param dropped Optional count of the linearly dependent columns that were removed.
     [[nodiscard]] RealMatrix orthogonalizer_(const RealMatrix& S, int* dropped) const;
     [[nodiscard]] std::pair<RealVector, RealMatrix> diagonalize_(const RealMatrix& F) const;
+    void initialize_orbitals_(const internal::IntegralView& ints, const SCFInitialGuess* guess,
+                              internal::RhfSymmetry* symmetry, bool projection_only, bool seed_only);
     void seed_spinor_density_(const internal::IntegralView& ints, const SCFInitialGuess* guess);
     void seed_density_(const internal::IntegralView& ints, const SCFInitialGuess* guess, bool seed_only);
     /// @param host Parent runtime of a nested solve, null for a standalone one.

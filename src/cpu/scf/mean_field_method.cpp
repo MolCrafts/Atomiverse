@@ -495,6 +495,37 @@ void MeanFieldMethod<D>::cold_start_(const MeanFieldMethod& source, const Frame&
 }
 
 template <typename D>
+void MeanFieldMethod<D>::initialize_orbitals_(const internal::IntegralView& ints, const SCFInitialGuess* guess,
+                                              internal::RhfSymmetry* symmetry, bool projection_only, bool seed_only)
+{
+    // Orthogonalization matrix X + linear-dependence handling —
+    // canonical-orth path only when columns drop.
+    n_dropped_ = 0;
+    if (symmetry)
+    {
+        X_ = symmetry->prepare(ints, lindep_threshold_);
+        n_dropped_ = n_basis_ - static_cast<int>(X_.shape(1));
+        if (guess && (!guess->has_alpha || guess->P_alpha.shape() != S_.shape()))
+            throw std::invalid_argument("RHF symmetry requires an AO density for this basis");
+    }
+    else if (!projection_only)
+    {
+        X_ = orthogonalizer_(S_, &n_dropped_);
+    }
+
+    if (spin_ == SpinType::Generalized)
+    {
+        seed_spinor_density_(ints, guess);
+    }
+    else
+    {
+        seed_density_(ints, guess, seed_only);
+        if (symmetry)
+            symmetry->check_seed(P_alpha_, S_);
+    }
+}
+
+template <typename D>
 void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* guess, const DriveOpts& opts)
 {
     if (requested_threads_ > 0)
@@ -521,7 +552,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     internal::RhfSymmetry* symmetry = nullptr;
     if constexpr (std::is_same_v<D, RHF>)
         symmetry = static_cast<D*>(this)->symmetry_.get();
-    const bool projection_only = !symmetry && opts.seed_only && guess == nullptr && prepare_projection_(frame);
+    const bool projection_only =
+        symmetry == nullptr && opts.seed_only && guess == nullptr && prepare_projection_(frame);
     const internal::IntegralView ints =
         projection_only ? integral_view_() : rebuild_integrals_(frame, /*compute_pvp=*/x2c_);
     // x2c-1e: replace the non-relativistic core Hamiltonian with the
@@ -577,30 +609,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     int_n_alpha_ = 0;
     int_n_beta_ = 0;
 
-    // Orthogonalization matrix X + linear-dependence handling —
-    // canonical-orth path only when columns drop.
-    n_dropped_ = 0;
-    if (symmetry)
-    {
-        X_ = symmetry->prepare(ints, lindep_threshold_);
-        n_dropped_ = n - static_cast<int>(X_.shape(1));
-        if (guess && (!guess->has_alpha || guess->P_alpha.shape() != S_.shape()))
-            throw std::invalid_argument("RHF symmetry requires an AO density for this basis");
-    }
-    else if (!projection_only)
-        X_ = orthogonalizer_(S_, &n_dropped_);
-
-    if (generalized)
-    {
-        seed_spinor_density_(ints, guess);
-    }
-    else
-    {
-        seed_density_(ints, guess, opts.seed_only);
-        if (symmetry)
-            symmetry->check_seed(P_alpha_, S_);
-    }
-
+    initialize_orbitals_(ints, guess, symmetry, projection_only, opts.seed_only);
     if (opts.seed_only)
         return;
 

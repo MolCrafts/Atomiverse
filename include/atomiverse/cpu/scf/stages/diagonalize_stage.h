@@ -110,9 +110,13 @@ class DiagonalizeStage : public cpu::Component
             return (n_dropped_ > 0) ? eigen_.step_orthogonal(F, X_) : eigen_.step(F, S_);
         };
         if (symmetry_)
+        {
             symmetry_->solve(F_alpha_, eig_alpha_, C_alpha_);
+        }
         else
+        {
             std::tie(eig_alpha_, C_alpha_) = diagonalize(F_alpha_);
+        }
         if (!restricted_)
         {
             std::tie(eig_beta_, C_beta_) = diagonalize(F_beta_);

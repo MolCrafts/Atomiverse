@@ -68,7 +68,7 @@ std::vector<Vec3> candidate_axes(const Axes& principal, const std::vector<Vec3>&
                     {
                         d[k] = r[i][k] + sign * r[j][k];
                     }
-                    if (d.norm() > 1e-10 && std::none_of(directions.begin(), directions.end(), [&](auto& v) {
+                    if (d.norm() > 1e-10 && std::ranges::none_of(directions, [&](auto& v) {
                             return std::abs(d.normalized().dot(v)) > 1 - 1e-14;
                         }))
                     {
@@ -218,7 +218,7 @@ struct Geometry
                 {
                     return true;
                 }
-            } while (std::next_permutation(order.begin(), order.end()));
+            } while (std::ranges::next_permutation(order).found);
             return false;
         };
         if (permutations(principal))
@@ -230,9 +230,9 @@ struct Geometry
         if (std::min(values(1) - values(0), values(2) - values(1)) < 1e-8 * std::max(1., values(2)))
         {
             const auto directions = candidate_axes(principal, r, atoms);
-            for (auto& a : directions)
+            for (const auto& a : directions)
             {
-                for (auto& b : directions)
+                for (const auto& b : directions)
                 {
                     Vec3 normal = a.cross(b);
                     if (normal.norm() > 1e-10 && permutations({normal.normalized(), a, normal.normalized().cross(a)}))
@@ -294,6 +294,32 @@ RealMatrix rotation(const Axes& axes, int l, const RealMatrix& t)
     return xt::linalg::solve(xt::linalg::dot(tt, t), xt::linalg::dot(tt, xt::linalg::dot(rot, t)));
 }
 
+// Every monomial in a real solid harmonic has the same parity
+// along each axis, so any nonzero row gives its character.
+int component_parity(int j, const int powers[][3], const RealMatrix& transform)
+{
+    int row = j;
+    if (transform.size() != 0)
+    {
+        row = 0;
+        const int n = static_cast<int>(transform.shape(0));
+        while (row < n && transform(row, j) == 0)
+        {
+            ++row;
+        }
+        if (row == n)
+        {
+            throw std::logic_error("Empty spherical harmonic");
+        }
+    }
+    int parity = 0;
+    for (int k = 0; k < 3; ++k)
+    {
+        parity |= (powers[row][k] % 2) << k;
+    }
+    return parity;
+}
+
 void add_column(auto& basis, const Group& group, const Geometry& geometry, int a, int parity, int character,
                 const std::vector<int>& ao, int offset, const RealMatrix& rot, int j)
 {
@@ -345,8 +371,7 @@ RhfSymmetry::RhfSymmetry(std::string group, Counts fixed) : group_(std::move(gro
     const auto& chars = point_group(group_).characters;
     for (const auto& [name, count] : fixed_)
     {
-        if (count < 0 || count % 2 ||
-            std::none_of(chars.begin(), chars.end(), [&](const auto& p) { return p.first == name; }))
+        if (count < 0 || count % 2 || std::ranges::none_of(chars, [&](const auto& p) { return p.first == name; }))
         {
             throw std::invalid_argument("RHF symmetry requires a valid irrep and nonnegative even electron count: " +
                                         name);
@@ -401,7 +426,8 @@ void RhfSymmetry::project_orbits(const IntegralView& ints)
     // cancel or reinforce. Sum chi(R) D(R) before normalizing so a
     // stabilizer never contributes redundant columns.
     const int atoms = static_cast<int>(ints.atoms.size());
-    std::vector<int> cart(atoms + 1), ao(atoms + 1);
+    std::vector<int> cart(atoms + 1);
+    std::vector<int> ao(atoms + 1);
     for (int site : ints.shell_atom)
     {
         ++cart[site + 1];
@@ -442,7 +468,9 @@ void RhfSymmetry::project_orbits(const IntegralView& ints)
         int offset = 0;
         for (int s = cart[a]; s < cart[a + 1];)
         {
-            const int l = ints.shells[s].l, n = n_cart_of(l), m = ints.spherical() ? 2 * l + 1 : n;
+            const int l = ints.shells[s].l;
+            const int n = n_cart_of(l);
+            const int m = ints.spherical() ? 2 * l + 1 : n;
             int powers[kMaxNCart][3];
             fill_cart_comps(l, powers);
             RealMatrix t;
@@ -460,24 +488,7 @@ void RhfSymmetry::project_orbits(const IntegralView& ints)
             const RealMatrix rot = rotation(geometry.axes, l, t);
             for (int j = 0; j < m; ++j)
             {
-                int row = j;
-                if (ints.spherical())
-                {
-                    row = 0;
-                    while (row < n && t(row, j) == 0)
-                    {
-                        ++row;
-                    }
-                    if (row == n)
-                    {
-                        throw std::logic_error("Empty spherical harmonic");
-                    }
-                }
-                int parity = 0;
-                for (int k = 0; k < 3; ++k)
-                {
-                    parity |= (powers[row][k] % 2) << k;
-                }
+                const int parity = component_parity(j, powers, t);
                 for (size_t b = 0; b < blocks_.size(); ++b)
                 {
                     add_column(blocks_[b].basis, group, geometry, a, parity, group.characters[b].second, ao, offset,
@@ -533,7 +544,7 @@ RealMatrix RhfSymmetry::prepare(const IntegralView& ints, double cutoff)
         b.temp.resize({static_cast<size_t>(n), static_cast<size_t>(m)});
         b.vectors.resize({static_cast<size_t>(m), static_cast<size_t>(m)});
         b.values.resize({static_cast<size_t>(m)});
-        b.work.resize(34 * m);
+        b.work.resize(34 * static_cast<size_t>(m));
         for (int j = 0; j < m; ++j)
         {
             for (int i = 0; i < n; ++i)
@@ -546,7 +557,7 @@ RealMatrix RhfSymmetry::prepare(const IntegralView& ints, double cutoff)
     int available = total;
     for (const auto& [name, count] : fixed_)
     {
-        auto it = std::find_if(blocks_.begin(), blocks_.end(), [&](const auto& b) { return name == b.name; });
+        auto it = std::ranges::find_if(blocks_, [&](const auto& b) { return name == b.name; });
         if (it->rank == 0 || count / 2 > it->rank || count / 2 > free_pairs_)
         {
             throw std::invalid_argument("Absent or overfilled RHF irrep: " + name);
@@ -587,7 +598,8 @@ void RhfSymmetry::solve(const RealMatrix& fock, RealVector& energies, RealMatrix
     for (int k = 0; k < static_cast<int>(blocks_.size()); ++k)
     {
         auto& b = blocks_[k];
-        const int n = static_cast<int>(b.basis.size()), m = b.rank;
+        const int n = static_cast<int>(b.basis.size());
+        const int m = b.rank;
         if (!m)
         {
             continue;
@@ -618,7 +630,7 @@ void RhfSymmetry::solve(const RealMatrix& fock, RealVector& energies, RealMatrix
     auto ascending = [](const Orbital& a, const Orbital& b) {
         return std::tie(a.key, a.block, a.index) < std::tie(b.key, b.block, b.index);
     };
-    std::sort(order_.begin(), order_.end(), ascending);
+    std::ranges::sort(order_, ascending);
     int pairs = free_pairs_;
     for (auto& o : order_)
     {
