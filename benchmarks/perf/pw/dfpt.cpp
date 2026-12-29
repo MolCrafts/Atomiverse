@@ -32,7 +32,7 @@ ATV_PERF_CASE(
     s.warmup(sample);
     s.measure(1, "call", sample);
     s.metric("atoms", frame.nlocal(), "count");
-    s.check_oracle("asymmetry", asymmetry, 0, 1e-3, 0, "eV/A^2",
-                   "Hermiticity before projection at the response tolerance");
+    s.check_invariant("asymmetry", asymmetry, 1e-3, "eV/A^2",
+                      "Hermiticity before projection at the response tolerance");
 }
 } // namespace

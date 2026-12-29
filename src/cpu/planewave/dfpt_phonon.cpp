@@ -191,10 +191,6 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
         result.response_converged = out.response_converged;
         result.max_asymmetry = static_cast<double>(out.max_asymmetry) * to_ev_ang2;
 
-        std::vector<std::complex<AccReal>> C_c(static_cast<std::size_t>(dim) * dim, {0, 0});
-        for (int i = 0; i < dim * dim; ++i)
-            C_c[static_cast<std::size_t>(i)] = out.force_constants[static_cast<std::size_t>(i)];
-
         for (int i = 0; i < dim; ++i)
         {
             for (int j = 0; j < dim; ++j)
@@ -247,11 +243,6 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
             }
 
             vib::PhononDispersion path;
-            const std::vector<double> freqs = path.frequencies_at_q(hess_sc, frame, na, nb, nc, q_frac_);
-            result.frequencies = xt::zeros<double>({static_cast<std::size_t>(dim)});
-            for (int k = 0; k < dim; ++k)
-                result.frequencies(k) = freqs[static_cast<std::size_t>(k)];
-
             double fourier_asymmetry = 0;
             const auto Cq = path.force_constants_at_q(hess_sc, frame, na, nb, nc, q_frac_, &fourier_asymmetry);
             result.max_asymmetry = std::max(result.max_asymmetry, fourier_asymmetry);
@@ -259,11 +250,16 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
             {
                 for (int j = 0; j < dim; ++j)
                 {
-                    result.force_constants(i, j) = Cq(i, j).real();
-                    result.force_constants_imag(i, j) = Cq(i, j).imag();
+                    const auto value = 0.5 * (Cq(i, j) + std::conj(Cq(j, i)));
+                    result.force_constants(i, j) = value.real();
+                    result.force_constants_imag(i, j) = value.imag();
                 }
             }
 
+            result.frequencies = frequencies(n, frame.span(kAtom_atomic_number), [&](int i, int j) {
+                return std::complex<double>(result.force_constants(i, j), result.force_constants_imag(i, j)) /
+                       to_ev_ang2;
+            });
             return result;
         }
     }

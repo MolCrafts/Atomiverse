@@ -30,6 +30,7 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
 #include "atomiverse/cpu/planewave/internal/ground_state.h"
@@ -263,20 +264,6 @@ std::array<AccReal, 4> lda_spin_fxc(AccReal rho_up, AccReal rho_dn, cpu::xc::XCT
             static_cast<AccReal>((vpd.vrho_alpha - vmd.vrho_alpha) / (2.0 * h)),
             static_cast<AccReal>((vpu.vrho_beta - vmu.vrho_beta) / (2.0 * h)),
             static_cast<AccReal>((vpd.vrho_beta - vmd.vrho_beta) / (2.0 * h))};
-}
-
-/// Project out the occupied manifold: x ← x − Σ_j ψ_j ⟨ψ_j|x⟩.
-void project_conduction(const Cx* occ_wfc, int n_occ, int ng, Cx* x)
-{
-    for (int j = 0; j < n_occ; ++j)
-    {
-        const Cx* psi = occ_wfc + static_cast<std::ptrdiff_t>(j) * ng;
-        Cx ovlp(0, 0);
-        for (int ig = 0; ig < ng; ++ig)
-            ovlp += std::conj(psi[ig]) * x[ig];
-        for (int ig = 0; ig < ng; ++ig)
-            x[ig] -= ovlp * psi[ig];
-    }
 }
 
 /// Square matrix over Cartesian atomic coordinates 3·atom + axis, row-major.
@@ -566,92 +553,154 @@ std::vector<std::complex<AccReal>> ewald_dynamical_matrix_q(const std::vector<Ve
 
 // ── Sternheimer conduction-space CG ─────────────────────────────────
 
+namespace
+{
+// Independent CG recurrences with a shared H and occupied projector. Compress
+// the unconverged columns after each sweep so the two BLAS products for
+// X − U(U†X) and the nonlocal operator only see active bands. The work arrays
+// hold O(ng * bands) elements, independent of the iteration limit.
+int solve_sternheimer_block(const PWWorkspace& ws, const Cx* occupied, int n_occ, std::span<const AccReal> energies,
+                            std::vector<Cx>& residual, Cx* x, AccReal tol, int max_iter, fftw_complex* work,
+                            const WaveFFT& fft, ProjectorPanel& panel, std::span<int> iterations)
+{
+    const int ng = ws.n_g;
+    const int bands = static_cast<int>(energies.size());
+    std::vector<Cx> overlaps(energies.size() * n_occ);
+    auto project = [&](Cx* vectors, int count) {
+        if (!n_occ || !count)
+            return;
+        constexpr double one[]{1, 0};
+        constexpr double negative[]{-1, 0};
+        constexpr double zero[]{0, 0};
+        const auto* u = reinterpret_cast<const double*>(occupied);
+        auto* v = reinterpret_cast<double*>(vectors);
+        auto* inner = reinterpret_cast<double*>(overlaps.data());
+        zgemm_("C", "N", &n_occ, &count, &ng, one, u, &ng, v, &ng, zero, inner, &n_occ);
+        zgemm_("N", "N", &ng, &count, &n_occ, negative, u, &ng, inner, &n_occ, one, v, &ng);
+    };
+    const auto dot = [ng](const Cx* a, const Cx* b) {
+        AccReal sum = 0;
+        for (int g = 0; g < ng; ++g)
+            sum += a[g].real() * b[g].real() + a[g].imag() * b[g].imag();
+        return sum;
+    };
+    std::vector<Cx> direction(residual.size()), image(residual.size());
+    std::vector<AccReal> stop(bands), rz(bands);
+    std::vector<int> active(bands);
+    project(residual.data(), bands);
+    project(x, bands);
+    const auto apply = [&](const Cx* in, int count) {
+        apply_hamiltonian(ws, in, image.data(), work, count, fft, panel);
+        for (int i = 0; i < count; ++i)
+        {
+            const auto start = static_cast<std::size_t>(i) * ng;
+            const auto eps = energies[active[i]];
+            for (int g = 0; g < ng; ++g)
+                image[start + g] -= eps * in[start + g];
+        }
+        project(image.data(), count);
+    };
+    for (int b = 0; b < bands; ++b)
+    {
+        active[b] = b;
+        const auto* rhs = residual.data() + static_cast<std::size_t>(b) * ng;
+        stop[b] = tol * tol * dot(rhs, rhs);
+    }
+    if (std::any_of(x, x + residual.size(), [](Cx value) { return value != Cx{}; }))
+    {
+        apply(x, bands);
+        for (std::size_t i = 0; i < residual.size(); ++i)
+            residual[i] -= image[i];
+    }
+
+    int count = bands;
+    int stalled = 0;
+    for (int step = 0; count; ++step)
+    {
+        int remaining = 0;
+        for (int i = 0; i < count; ++i)
+        {
+            const int b = active[i];
+            auto* r = residual.data() + static_cast<std::size_t>(b) * ng;
+            if (dot(r, r) <= stop[b])
+            {
+                iterations[b] = step;
+                continue;
+            }
+            if (step == max_iter)
+            {
+                iterations[b] = max_iter + 1;
+                ++stalled;
+                continue;
+            }
+            active[remaining] = b;
+            const auto from = static_cast<std::size_t>(i) * ng;
+            const auto to = static_cast<std::size_t>(remaining) * ng;
+            if (remaining != i)
+                std::copy_n(direction.data() + from, ng, direction.data() + to);
+            for (int g = 0; g < ng; ++g)
+                image[to + g] = r[g] / std::max(ws.gvec->ekin[g] - energies[b], static_cast<AccReal>(.35));
+            ++remaining;
+        }
+        count = remaining;
+        if (!count)
+            break;
+        project(image.data(), count);
+        for (int i = 0; i < count; ++i)
+        {
+            const int b = active[i];
+            const auto offset = static_cast<std::size_t>(i) * ng;
+            const auto next = dot(residual.data() + static_cast<std::size_t>(b) * ng, image.data() + offset);
+            const auto beta = step ? next / rz[b] : 0;
+            rz[b] = next;
+            for (int g = 0; g < ng; ++g)
+                direction[offset + g] = image[offset + g] + beta * direction[offset + g];
+        }
+        apply(direction.data(), count);
+        for (int i = 0; i < count; ++i)
+        {
+            const int b = active[i];
+            const auto offset = static_cast<std::size_t>(i) * ng;
+            const auto dest = static_cast<std::size_t>(b) * ng;
+            const auto curvature = dot(direction.data() + offset, image.data() + offset);
+            if (!(curvature > 0))
+            {
+                iterations[b] = max_iter + 1;
+                ++stalled;
+                --count;
+                active[i] = active[count];
+                if (i != count)
+                {
+                    const auto last = static_cast<std::size_t>(count) * ng;
+                    std::copy_n(direction.data() + last, ng, direction.data() + offset);
+                    std::copy_n(image.data() + last, ng, image.data() + offset);
+                }
+                --i;
+                continue;
+            }
+            const auto alpha = rz[b] / curvature;
+            for (int g = 0; g < ng; ++g)
+            {
+                x[dest + g] += alpha * direction[offset + g];
+                residual[dest + g] -= alpha * image[offset + g];
+            }
+        }
+    }
+    project(x, bands);
+    return stalled;
+}
+} // namespace
+
 int sternheimer_cg(const PWWorkspace& ws, const Cx* occ_wfc, int n_occ, AccReal eps, const Cx* rhs, Cx* x, AccReal tol,
                    int max_iter, fftw_complex* work_buf)
 {
-    const int ng = ws.n_g;
-
-    auto apply_A = [&](const Cx* in, Cx* out) {
-        pw_apply_h(ws, in, out, work_buf);
-        for (int ig = 0; ig < ng; ++ig)
-            out[ig] -= eps * in[ig];
-        project_conduction(occ_wfc, n_occ, ng, out);
-    };
-    auto precond = [&](const Cx* r, Cx* z) {
-        for (int ig = 0; ig < ng; ++ig)
-        {
-            AccReal denom = ws.gvec->ekin[ig] - eps;
-            denom = std::max(denom, static_cast<AccReal>(0.35));
-            z[ig] = r[ig] / denom;
-        }
-        project_conduction(occ_wfc, n_occ, ng, z);
-    };
-    auto dot_re = [&](const Cx* a, const Cx* b) {
-        AccReal s = 0;
-        for (int ig = 0; ig < ng; ++ig)
-            s += (std::conj(a[ig]) * b[ig]).real();
-        return s;
-    };
-
-    std::vector<Cx> b(static_cast<std::size_t>(ng));
-    std::copy(rhs, rhs + ng, b.begin());
-    project_conduction(occ_wfc, n_occ, ng, b.data());
-    project_conduction(occ_wfc, n_occ, ng, x);
-
-    const AccReal b_norm = std::sqrt(std::max(dot_re(b.data(), b.data()), static_cast<AccReal>(0)));
-    if (b_norm < static_cast<AccReal>(1e-300))
-    {
-        std::fill(x, x + ng, Cx(0, 0));
-        return 0;
-    }
-    const AccReal stop = tol * b_norm;
-
-    std::vector<Cx> r(static_cast<std::size_t>(ng));
-    std::vector<Cx> z(static_cast<std::size_t>(ng));
-    std::vector<Cx> p(static_cast<std::size_t>(ng));
-    std::vector<Cx> Ap(static_cast<std::size_t>(ng));
-
-    apply_A(x, Ap.data());
-    for (int ig = 0; ig < ng; ++ig)
-        r[static_cast<std::size_t>(ig)] = b[static_cast<std::size_t>(ig)] - Ap[static_cast<std::size_t>(ig)];
-    if (std::sqrt(std::max(dot_re(r.data(), r.data()), static_cast<AccReal>(0))) <= stop)
-        return 0; // The projected initial guess already satisfies this solve.
-    precond(r.data(), z.data());
-    p = z;
-    AccReal rz = dot_re(r.data(), z.data());
-
-    for (int it = 1; it <= max_iter; ++it)
-    {
-        apply_A(p.data(), Ap.data());
-        const AccReal pAp = dot_re(p.data(), Ap.data());
-        if (!(pAp > static_cast<AccReal>(0)))
-        {
-            ATV_WARN("[pw][dfpt] sternheimer CG lost positive-definiteness "
-                     "(pAp={}); returning current iterate",
-                     pAp);
-            return max_iter + 1;
-        }
-        const AccReal a = rz / pAp;
-        for (int ig = 0; ig < ng; ++ig)
-        {
-            x[ig] += a * p[static_cast<std::size_t>(ig)];
-            r[static_cast<std::size_t>(ig)] -= a * Ap[static_cast<std::size_t>(ig)];
-        }
-        const AccReal r_norm = std::sqrt(std::max(dot_re(r.data(), r.data()), static_cast<AccReal>(0)));
-        if (r_norm <= stop)
-        {
-            project_conduction(occ_wfc, n_occ, ng, x);
-            return it;
-        }
-        precond(r.data(), z.data());
-        const AccReal rz_new = dot_re(r.data(), z.data());
-        const AccReal beta = rz_new / rz;
-        rz = rz_new;
-        for (int ig = 0; ig < ng; ++ig)
-            p[static_cast<std::size_t>(ig)] = z[static_cast<std::size_t>(ig)] + beta * p[static_cast<std::size_t>(ig)];
-    }
-    project_conduction(occ_wfc, n_occ, ng, x);
-    return max_iter + 1;
+    ProjectorPanel panel;
+    panel.prepare(ws.point(), 1);
+    std::vector<Cx> residual(rhs, rhs + ws.n_g);
+    int iterations = 0;
+    solve_sternheimer_block(ws, occ_wfc, n_occ, {&eps, 1}, residual, x, tol, max_iter, work_buf, WaveFFT{}, panel,
+                            {&iterations, 1});
+    return iterations;
 }
 
 // ── Response assembly ────────────────────────────────────────────────
@@ -1199,6 +1248,8 @@ class PerturbationSolver
           dv_xc_(dn_), dv_hartree_(dn_[0]), dn_total_(dn_[0]), dn_g_(static_cast<std::size_t>(state.modes().count())),
           dpsi_(state.bands.size() * state.count.bands)
     {
+        if (state.metallic.empty())
+            wave_fft_.prepare(ws);
         if (cpu::xc::is_gga(method.xc()))
             builder_.prepare(ws);
         if (!state.metallic.empty())
@@ -1381,14 +1432,30 @@ class PerturbationSolver
             }
             const auto& block = state_.bands[i];
             const auto& block_q = state_.bands_q()[i];
-            std::vector<Cx> rhs(static_cast<std::size_t>(block_q.ng));
+            const int filled = block.filled();
+            if (filled == 0)
+                continue;
             ws_.bind(state_.mesh_q().point(ik));
-            for (int b = 0; b < block.filled(); ++b)
+            wave_fft_.bind(ws_);
+            panel_.prepare(ws_.point(), filled);
+            const auto ng = static_cast<std::size_t>(block_q.ng);
+            std::vector<Cx> rhs(ng * filled), solutions(rhs.size());
+            std::vector<int> iterations(filled);
+            for (int b = 0; b < filled; ++b)
+            {
+                const auto& x = dpsi_[i * block.count() + b];
+                std::copy(x.begin(), x.end(), solutions.data() + ng * b);
+                perturb_(ik, block.band(b), dv_[s], mu, rhs.data() + ng * b);
+            }
+            for (auto& v : rhs)
+                v = -v;
+            stalled += solve_sternheimer_block(
+                ws_, block_q.wfc.data(), block_q.filled(), std::span(block.eps).first(filled), rhs, solutions.data(),
+                limits_.cg_tol, limits_.cg_max_iter, response_.data(), wave_fft_, panel_, iterations);
+            for (int b = 0; b < filled; ++b)
             {
                 auto& x = dpsi_[i * block.count() + b];
-                x.resize(rhs.size());
-                perturb_(ik, block.band(b), dv_[s], mu, rhs.data());
-                stalled += solve_band_(block_q, block_q.filled(), block.eps[b], rhs, x);
+                x.assign(solutions.data() + ng * b, solutions.data() + ng * (b + 1));
                 add_density_(ik, block.band(b), x.data(), state_.mesh().kg.weights[ik] * block.occ[b] * 2 / ws_.omega,
                              dn_new_[s]);
             }
@@ -1500,6 +1567,8 @@ class PerturbationSolver
     AccReal point_volume_;
     XCBuilder builder_;
     ResponseMixer mixer_;
+    WaveFFT wave_fft_;
+    ProjectorPanel panel_;
     device::FftBuffer<fftw_complex> orbital_, response_;
     Fields dn_, dn_new_, dv_, dv_xc_; // one field per spin channel
     std::vector<Scalar> dv_hartree_, dn_total_;

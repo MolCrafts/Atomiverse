@@ -36,6 +36,13 @@ struct ProjectorPanel
     void prepare(PWKPointView point, int bands);
 };
 
+/// @brief Apply the bound Hamiltonian to contiguous bands, with one FFT grid per worker.
+/// The panel and Fourier indices belong to this k-sphere. A nonempty partner map
+/// permits packing pairs of Bloch-real bands in a single complex transform.
+void apply_hamiltonian(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* Hpsi_g,
+                       fftw_complex* work_buf, int columns, const WaveFFT& fft, ProjectorPanel& panel,
+                       std::span<const int> partner = {}, int workers = 1);
+
 /// @brief Block Davidson with FFT-based H·ψ and KB non-local potential.
 ///
 /// Diagonalizes the current-k-point Hamiltonian (T_G diagonal +

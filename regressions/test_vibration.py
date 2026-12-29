@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, Case, cases, method
+from catalog import FORCE, Case, cases, method, silicon_pw
 from systems import System, argon_crystal, silicon_cell, water
 
 
@@ -39,14 +39,10 @@ def _dfpt(system):
     # Match the volume-scaled cutoff of the force row. The doubled cell's
     # electronic mesh unfolds to twice as many points along the first axis.
     primitive = silicon_cell()
-    cutoff = 20 * (primitive.volume / system.volume) ** (2 / 3)
-    pw = atv.pw.PW(potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=cutoff, xc="PBE")
-    pw.set_convergence(1e-10)
-    pw.set_max_iter(100)
     calc = atv.pw.DfptPhonon()
     blocks = []
     for q, nx in ((0.0, 4), (0.5, 2)):
-        pw.set_k_points(atv.pw.MonkhorstPack((nx, 2, 2), gamma_centered=True))
+        pw = silicon_pw(system.volume, (nx, 2, 2))
         calc.set_q((q, 0, 0))
         result = calc.compute(pw, primitive.frame())
         assert result.scf_converged and result.response_converged

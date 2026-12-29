@@ -68,8 +68,7 @@ struct DfptPhononResult
     /// @brief Real part of the Cartesian force-constant matrix [eV/Å²],
     ///        shape `[3N, 3N]`, index `3·I + α`. At Γ this is the full
     ///        (symmetric) matrix; at finite q it is \(\mathrm{Re}\,C(q)\).
-    ///        The commensurate path publishes the raw IFC Fourier sum;
-    ///        frequencies use its Hermitian part.
+    ///        The commensurate path projects the Fourier sum onto its Hermitian part.
     xt::xtensor<double, 2> force_constants;
 
     /// @brief Imaginary part of \(C(q)\) [eV/Å²], shape `[3N, 3N]`.
