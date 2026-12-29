@@ -4686,8 +4686,10 @@ python examples/python/am1_ch4.py
 AM1-BCC charges with `atomiverse.semiempirical.AM1BCCCharges` (needs the `am1`
 module) and writes `ethanol.mol2` / `ethanol.frcmod` to the working directory.
 
-`cantilever.py` solves a loaded beam with four finite elements and compares the
-deflection with beam theory. It needs the `fem` module.
+`cantilever.py` compares standard and enhanced eight-node hexahedra, quadratic
+hexahedra and two tetrahedral elements. A transverse end force bends and
+shears the beam, so the reference deflection includes both effects. The
+example needs the `fem` module.
 
 ## Next steps
 

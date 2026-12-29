@@ -306,6 +306,40 @@ def _tied_atoms(frame, want):
     )
 
 
+def _enhanced_hex8(frame, want):
+    """A clamped brick under an end couple controlled by three y coordinates."""
+    weights = np.array([1.0, -2.0, 1.0])
+    q = float(weights @ frame["atoms"]["y"])
+    # Pure bending at zero Poisson ratio, with a unit square cross section.
+    length, young, inertia = 2.0, 100.0, 1.0 / 12
+    frame.meta["energy"] = -(q**2) * length / (2 * young * inertia)
+    if FORCE not in want:
+        return
+
+    fem = atv.finite_element
+    element = fem.LinearHexahedron(strain=fem.HexahedronStrain.Enhanced)
+    xyz = element.nodes() * [length, 1, 1]
+    p = (xyz[:, 0] == length) * (0.5 - xyz[:, 2])
+    nodes, elements = molpy.Block(), molpy.Block()
+    for d, axis in enumerate("xyz"):
+        nodes[axis] = xyz[:, d].copy()
+        nodes["u" + axis] = np.zeros(8)
+        nodes[f"u{axis}_held"] = (xyz[:, 0] == 0).astype(np.int32)
+        nodes[f"u{axis}_load"] = q * p if axis == "x" else np.zeros(8)
+    elements["nodes"] = np.arange(8, dtype=np.uint64).reshape(1, 8)
+    frame["nodes"], frame["elements"] = nodes, elements
+    problem = fem.StaticProblem()
+    problem.set_element(element)
+    problem.set_weak_form(fem.Elasticity(young, 0))
+    problem.set_linear_solver(fem.BandCholesky())
+    problem.run(frame)
+    # For the nodal load q p, the end rotation p^T u is -dV/dq.
+    rotation = float(p @ frame["nodes"]["ux"])
+    frame["atoms"].insert("fx", np.zeros(3))
+    frame["atoms"].insert("fy", weights * rotation)
+    frame["atoms"].insert("fz", np.zeros(3))
+
+
 def _pw(frame, want):
     """The cutoff follows the volume: a uniform strain changes no plane wave of the basis."""
 
@@ -479,6 +513,7 @@ METHODS = [
         frame, atv.md.FixWallRegion((6, 5, 5), 2.5, "in", 1, 1.5),
         atv.md.FixWallRegion((6, 3, 5), 1, "out", 1, 1.5, axis=2), units="lj",
     ), frozenset({FORCE}), ("ATV_BUILD_MD",)),
+    Method("enhanced-hex8", three_atoms, _enhanced_hex8, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),
