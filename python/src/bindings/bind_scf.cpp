@@ -569,15 +569,20 @@ void bind_vv10(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
 
 /// Named quadrature policy shared by the Python Kohn–Sham methods.
 /// Keep the native defaults; callers can explicitly match an oracle grid.
-template <typename Method>
-void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
+template <typename Handle, typename... Bases>
+void bind_ks_grid(nb::class_<Handle, Bases...>& cls)
 {
-    using Handle = MethodHandle<Method>;
+    constexpr auto method = [](auto& self) -> auto& {
+        if constexpr (requires { self.solvent.mf(); })
+            return self.solvent.mf();
+        else
+            return self.method;
+    };
     using ATV::cpu::scf::GridLevel;
     cls.def_prop_ro(
            "grid",
-           [](const Handle& self) {
-               switch (self.method.grid_level())
+           [method](const Handle& self) {
+               switch (method(self).grid_level())
                {
                case GridLevel::SG0:
                    return "SG0";
@@ -591,40 +596,45 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
            "Name of the XC quadrature: SG0, SG1 or Fine (the default).")
         .def(
             "set_grid",
-            [](Handle& self, const std::string& level) {
+            [method](Handle& self, const std::string& level) {
                 if (level == "SG0")
                 {
-                    self.method.set_grid(GridLevel::SG0);
+                    method(self).set_grid(GridLevel::SG0);
                 }
                 else if (level == "SG1")
                 {
-                    self.method.set_grid(GridLevel::SG1);
+                    method(self).set_grid(GridLevel::SG1);
                 }
                 else if (level == "Fine")
                 {
-                    self.method.set_grid(GridLevel::Fine);
+                    method(self).set_grid(GridLevel::Fine);
                 }
                 else
                 {
                     throw std::invalid_argument("grid must be SG0, SG1 or Fine");
                 }
+                self.completed = self.completed && method(self).has_result();
             },
             nb::arg("level"),
             "Atom-centered XC quadrature for the next solve: SG0, SG1 or Fine "
             "(level-3 grid with angular pruning and the Treutler "
             "radial/partition policy).")
         .def(
-            "set_grid", [](Handle& self, int radial, int angular) { self.method.set_grid(radial, angular); },
+            "set_grid",
+            [method](Handle& self, int radial, int angular) {
+                method(self).set_grid(radial, angular);
+                self.completed = self.completed && method(self).has_result();
+            },
             nb::arg("n_radial"), nb::arg("n_angular"),
             "Use an unpruned SG0 grid with n_radial >= 1 shells per atom and exactly n_angular "
             "Lebedev points per shell (6, 38, 50, 86, 110, 194, 266, 302, 350, 434, 590, 770 or 1454). "
             "Invalid counts raise ValueError and leave the grid unchanged. "
             "Changing the grid requires a fresh SCF before response solves.")
         .def_prop_ro(
-            "n_radial", [](const Handle& self) { return self.method.n_radial(); },
+            "n_radial", [method](const Handle& self) { return method(self).n_radial(); },
             "Number of radial shells per atom for SG0.")
         .def_prop_ro(
-            "n_angular", [](const Handle& self) { return self.method.n_angular(); },
+            "n_angular", [method](const Handle& self) { return method(self).n_angular(); },
             "Number of Lebedev points per shell for SG0.");
 }
 
@@ -1059,7 +1069,7 @@ void bind_scf(nb::module_& m)
                     "Solve self-consistently and return the forces of the total free energy, "
                     "an (n_atoms, 3) array [eV/Å]. They are also written to fx/fy/fz of the frame.");
         }
-        else
+        else if constexpr (std::is_same_v<Method, UHF>)
         {
             cls.def(
                 "__init__",
@@ -1070,6 +1080,47 @@ void bind_scf(nb::module_& m)
                 },
                 nb::arg("basis"), nb::arg("n_alpha"), nb::arg("n_beta"), nb::arg("eps") = 78.4, nb::arg("charge") = 0,
                 nb::arg("tol") = 1e-11, nb::arg("max_iter") = 200);
+        }
+        else
+        {
+            const auto init = [](CPCM* self, Method method, double eps, double tol, int max_iter) {
+                method.set_convergence(tol);
+                method.set_max_iter(max_iter);
+                new (self) CPCM{{std::move(method), ATV::cpu::scf::SolventModel::CPCM, eps}};
+            };
+            if constexpr (std::is_same_v<Method, RKS>)
+            {
+                cls.def(
+                    "__init__",
+                    [init](CPCM* self, const std::string& basis, const std::string& xc, double eps, int charge,
+                           double tol, int max_iter) {
+                        init(self, RKS{basis_from_name(basis), xc_from_name(xc, XCScope::CpuMolecular), charge}, eps,
+                             tol, max_iter);
+                    },
+                    nb::arg("basis"), nb::arg("xc"), nb::arg("eps") = 78.4, nb::arg("charge") = 0,
+                    nb::arg("tol") = 1e-11, nb::arg("max_iter") = 200);
+            }
+            else
+            {
+                cls.def(
+                    "__init__",
+                    [init](CPCM* self, const std::string& basis, int n_alpha, int n_beta, const std::string& xc,
+                           double eps, int charge, double tol, int max_iter) {
+                        init(self,
+                             UKS{basis_from_name(basis), n_alpha, n_beta, xc_from_name(xc, XCScope::CpuMolecular),
+                                 charge},
+                             eps, tol, max_iter);
+                    },
+                    nb::arg("basis"), nb::arg("n_alpha"), nb::arg("n_beta"), nb::arg("xc"), nb::arg("eps") = 78.4,
+                    nb::arg("charge") = 0, nb::arg("tol") = 1e-11, nb::arg("max_iter") = 200);
+            }
+            cls.def_prop_ro(
+                "xc", [](const CPCM& self) { return xc_name(self.solvent.mf().xc(), XCScope::CpuMolecular); },
+                "Exchange-correlation functional name.");
+            bind_ks_grid(cls);
+        }
+        if constexpr (std::is_same_v<Method, UHF> || std::is_same_v<Method, UKS>)
+        {
             cls.def_prop_ro(
                    "n_alpha", [](const CPCM& self) { return self.solvent.mf().n_alpha(); }, "Spin-up electron count.")
                 .def_prop_ro(
@@ -1168,6 +1219,14 @@ void bind_scf(nb::module_& m)
         "UHFCPCM", "Molecular UHF energies in equilibrium C-PCM (x=0). "
                    "Both spins see the field of the total density. n_alpha + n_beta must equal the electron count. "
                    "Uses the same Gaussian cavity and element limits as CPCM. No forces.");
+
+    bind_cpcm.operator()<RKS>("RKSCPCM",
+                              "Restricted Kohn-Sham energies in the Gaussian cavity of CPCM. "
+                              "Select the molecular functional with xc and its quadrature with set_grid. No forces.");
+    bind_cpcm.operator()<UKS>(
+        "UKSCPCM", "Unrestricted Kohn-Sham energies in the Gaussian cavity of CPCM. "
+                   "Both spins see the reaction field of the total density. n_alpha + n_beta must equal the "
+                   "electron count. Select the functional with xc and its quadrature with set_grid. No forces.");
 
     using ATV::cpu::scf::ExcitationChannel;
     using ATV::cpu::scf::ExcitedStatesResult;

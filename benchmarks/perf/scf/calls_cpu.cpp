@@ -127,6 +127,20 @@ double energy(Method method, Frame& frame)
     return solved(std::move(method), frame).energy();
 }
 
+template <class Method>
+double cpcm_energy(Method method, Frame& frame)
+{
+    method.set_convergence(1e-11, 1e-9);
+    method.set_max_iter(200);
+    method.set_damping(0);
+    method.set_diis(8, 1);
+    WithSolvent sol{std::move(method), SolventModel::CPCM, 78.4};
+    const auto result = sol.calc_energy(frame);
+    if (!result.converged)
+        throw std::runtime_error("SCF in C-PCM did not converge");
+    return result.energy_ha;
+}
+
 template <class Numbers>
 double magnitude(const Numbers& numbers)
 {
@@ -499,18 +513,16 @@ ATV_CALL("cpcm", waters, 4, {
     WithSolvent hf{rhf(), SolventModel::CPCM, 78.3553};
     return hf.calc_energy(frame).energy_ha;
 });
+ATV_CALL("cpcm-rks", waters, 6, { return cpcm_energy(RKS{BasisSet::STO3G, XCType::PBE}, frame); });
 // atv_perf run --case scf.cpcm-uhf-cpu --threads 1, triplet O2 + three waters (11 atoms), UHF/STO-3G.
 // AMD EPYC 9655, best of five, native 0.795161 s, Python 0.625921 s, PySCF 2.15.1 PCM 60.2427 s.
 ATV_CALL("cpcm-uhf", oxygen, 3, {
     const auto [up, down] = triplet(frame);
-    WithSolvent hf{UHF{BasisSet::STO3G, up, down, 0, 1e-11, 200}, SolventModel::CPCM, 78.4};
-    hf.mf().set_convergence(1e-11, 1e-9);
-    hf.mf().set_damping(0);
-    hf.mf().set_diis(8, 1);
-    const auto result = hf.calc_energy(frame);
-    if (!result.converged)
-        throw std::runtime_error("UHF in C-PCM did not converge");
-    return result.energy_ha;
+    return cpcm_energy(UHF{BasisSet::STO3G, up, down}, frame);
+});
+ATV_CALL("cpcm-uks", hydroxyl_chain, 5, {
+    const int alpha = 5 * ((frame.nlocal() + 1) / 3);
+    return cpcm_energy(UKS{BasisSet::STO3G, alpha, alpha - 1, XCType::PBE}, frame);
 });
 ATV_CALL("esp-charges", waters, 8, {
     const auto hf = solved(rhf(), frame);
