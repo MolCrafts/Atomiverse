@@ -127,7 +127,8 @@ if has_domain("md"):
         Physical-mass microcanonical RPMD production (mode="rpmd") currently
         requires device="cpu".
         Initialize with distinct bead Frames or start with identical copies of
-        the centroid. Keep the cell fixed and triclinic cells fully periodic.
+        the centroid. For RPMD, omit the box for a nonperiodic ring or use
+        the same fixed, fully periodic box on every bead.
         Supply ix, iy, iz on all beads for explicit positions r + H @ image,
         including zero images. If omitted everywhere, the shortest Cartesian
         links must be unique and close without winding. Positions are averaged

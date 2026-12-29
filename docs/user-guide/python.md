@@ -4100,9 +4100,10 @@ print(ring.potential, ring.bead(0)["atoms"]["fx"])
 
 `run(frame, n_blocks)` advances `n_blocks * steps_per_block` steps (default
 10 per block). The direct `Rpmd` entry point takes individual steps.
-Use the same fixed cell on all periodic beads, with unique matching atom
-tags and all three velocities. A triclinic cell must be periodic on all
-axes. An orthorhombic cell may have open axes.
+For a nonperiodic ring, omit the box. If you supply a box, Python RPMD
+requires periodicity on all three axes. Use the same fixed orthorhombic
+or triclinic cell on every bead, with unique matching atom tags and all
+three velocity components.
 
 For each atom, supply integer `ix`, `iy`, `iz` on every bead or omit them
 everywhere. Explicit images take precedence, including zeros and images

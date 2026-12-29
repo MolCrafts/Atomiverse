@@ -207,8 +207,8 @@ void bind_rpmd(nb::module_& m)
         .def(nb::init<int, double, double, double, const std::optional<std::string>&>(), nb::arg("n_beads"),
              nb::arg("temperature"), nb::arg("dt"), nb::arg("k_external") = 0., nb::arg("units") = nb::none())
         .def("initialize", &H::initialize, nb::arg("beads"),
-             "Copy distinct initial bead Frames with a common fixed cell. Triclinic cells "
-             "must be fully periodic. Supply ix, iy, iz on every bead to set q = r + H @ image "
+             "Copy distinct initial bead Frames. Omit the box for a nonperiodic ring or use "
+             "the same fixed, fully periodic box on every bead. Supply ix, iy, iz to set q = r + H @ image "
              "even for zero images or long links. Omit all three to infer unique shortest "
              "Cartesian links from bead zero. Ties and winding require explicit images.")
         .def(
