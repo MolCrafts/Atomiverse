@@ -138,8 +138,13 @@ def test_calc_forces_at_tetrahedron_centroid():
 
 
 def test_repeated_signed_ties_accumulate_on_the_same_atom():
-    # Rigid nodes, two attachments at x=2.5 and x=2, each with k=12.
-    frame, tie = _bar()
+    # Rigid nodes at rest, two attachments at x=2.5 and x=2 with k=12.
+    # The atom at 2.75 pulls with 3 and 9. The transverse supports
+    # cancel both loads from the atom at y=0.25.
+    frame, tie = _bar(position=2.75)
+    atoms = frame["atoms"]
+    atoms["y"] = np.array([0.25])
+    frame["atoms"] = atoms
     nodes = frame["nodes"]
     nodes["ux_held"] = np.ones(2, dtype=np.int32)
     frame["nodes"] = nodes
@@ -148,13 +153,15 @@ def test_repeated_signed_ties_accumulate_on_the_same_atom():
     ties["nodes"] = np.array([[0, 1], [0, 1]], dtype=np.uint64)
     ties["weights"] = np.array([[-0.25, 1.25], [0, 1.0]])
     frame["ties"] = ties
-    _check(tie.calc_forces(frame), [[0, 0, 0]])
-    _check(frame.meta["energy"], 0.75)
-    _check(frame["nodes"]["fx"], [0.75, -0.75])
+    _check(tie.calc_forces(frame), [[-12, -6, 0]])
+    _check(frame.meta["energy"], 4.5)
+    _check(frame["nodes"]["fx"], [-0.75, 12.75])
+    _check(frame["nodes"]["fy"], [-0.75, 6.75])
+    _check(frame["nodes"]["reaction_y"], [0.75, -6.75])
 
 
-@pytest.mark.parametrize("key", ["vx", "fz"])
-def test_calc_forces_rejects_wide_optional_node_columns(key):
+@pytest.mark.parametrize("key", ["ux", "ux_load"])
+def test_calc_forces_rejects_wide_displacement_and_load_columns(key):
     frame, tie = _bar()
     nodes = frame["nodes"]
     nodes[key] = np.zeros((2, 2))

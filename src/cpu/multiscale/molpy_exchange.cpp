@@ -76,8 +76,10 @@ Frame solid_from_molpy(const molrs::FrameRef& src)
             {
                 const auto values = molrs::frame_column_f64(src, "nodes", key.key);
                 if (values.size() != static_cast<std::size_t>(out.block("nodes").rows()))
+                {
                     throw std::invalid_argument("solid_from_molpy: '" + std::string(key.key) +
                                                 "' needs one value per node");
+                }
                 std::ranges::copy(values, out.span(key).data());
             }
         }

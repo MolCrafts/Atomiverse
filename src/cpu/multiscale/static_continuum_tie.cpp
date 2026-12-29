@@ -34,8 +34,10 @@ void validate_geometry(const Frame& frame, std::span<const fem::Unknown> fields)
         const auto column = frame.span(key);
         if (column.cols() != 1 ||
             !std::all_of(column.data(), column.data() + rows, [](double x) { return std::isfinite(x); }))
+        {
             throw std::invalid_argument("StaticContinuumTie: supply one finite value per row of " +
                                         std::string(key.key));
+        }
     };
     for (const auto& key : {kAtom_x, kAtom_y, kAtom_z})
         check(key, frame.nlocal());

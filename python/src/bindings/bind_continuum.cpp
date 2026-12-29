@@ -78,9 +78,13 @@ auto equilibrium(const cpu::StaticContinuumTie& self, const nb::object& frame)
     {
         nb::gil_scoped_release release;
         if constexpr (Forces)
+        {
             self.calc_forces(work);
+        }
         else
+        {
             self.calc_energy(work);
+        }
     }
     fem::to_molpy(work, *src, self.problem().unknowns());
     const auto count = static_cast<std::size_t>(work.block("nodes").rows());
@@ -107,7 +111,9 @@ auto equilibrium(const cpu::StaticContinuumTie& self, const nb::object& frame)
         return to_force_array(flat);
     }
     else
+    {
         return work.meta.get(ATV::kEnergy);
+    }
 }
 
 } // namespace

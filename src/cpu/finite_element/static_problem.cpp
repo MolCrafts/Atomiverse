@@ -136,9 +136,13 @@ ReducedEquations::ReducedEquations(const StaticProblem& problem, const Frame& fr
         {
             const auto index = n * width + i;
             if (const int row = equation_[index]; row >= 0)
+            {
                 rhs_(row) = loads[n];
+            }
             else
+            {
                 values_(index) = values[n];
+            }
         }
     }
     for (int r = 0; r < whole_.size(); ++r)
@@ -148,9 +152,13 @@ ReducedEquations::ReducedEquations(const StaticProblem& problem, const Frame& fr
             continue;
         whole_.for_row(r, [&](int c, double entry) {
             if (const int column = equation_[c]; column >= 0)
+            {
                 rows_[row][column] = entry;
+            }
             else
+            {
                 rhs_(row) -= entry * values_(c);
+            }
         });
     }
 }
