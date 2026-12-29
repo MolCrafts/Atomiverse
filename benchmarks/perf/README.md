@@ -146,8 +146,12 @@ For `scf.wb97x-cpu`, each call computes analytic forces with grid response on
 four waters by default. The RKS calculation uses spherical def2-SVP, the Fine
 grid, a MINAO guess, zero damping and convergence thresholds of 1e-11 Ha and
 1e-8 for the residual. It checks the net force within 1e-6 eV/Å on each axis
-and returns the energy in Ha. Run the comparison on 14 waters with
-`atv_perf run --case scf.wb97x-cpu --size 14 --threads 4`.
+and returns the energy in Ha. For the 14-water comparison, set
+`OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1` for both
+programs. Run `atv_perf run --case scf.wb97x-cpu --size 14 --warmup 0 --repeats 1`
+in alternation with PySCF 2.15.1 using level 3 and full grid response.
+After one warm-up round, the best of five on an AMD EPYC 9655 was
+16.0255 s for Atomiverse and 107.685 s for PySCF.
 
 The cases below have more variants and pinned references.
 
