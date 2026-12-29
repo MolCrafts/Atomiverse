@@ -27,6 +27,14 @@ TEST(FixSpringTether, BuildRejectsInvalidSelectionAndMass)
     cpu::Frame f(1);
     FixSpringTether spring(2, {0, 0, 0}, 1, 2);
     EXPECT_THROW(spring.build({ctx, f}), std::invalid_argument);
+
+    cpu::Frame wide(2);
+    wide.span(kAtom_mass)[0] = 1;
+    wide.span(kAtom_mass)[1] = 1;
+    wide.block("atoms").insert("group_mask", {ColDType::Int, 2, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
+    wide.span(cpu::kAtomGroupMask)(0, 1) = 2; // A flat read would select the second atom.
+    EXPECT_THROW(spring.build({ctx, wide}), std::invalid_argument);
+
     auto& atoms = f.block("atoms");
     atoms.insert("group_mask", {ColDType::Int, 1, ColGroup::Core, 0, 0, kDynamicFieldId});
     f.span(kAtom_mass)[0] = 1;
