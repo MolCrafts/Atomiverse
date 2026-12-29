@@ -88,3 +88,28 @@ def test_calc_energy_fitted_roots(basis, mode, ncore, scf, core, roots, active, 
     if ncore == 3 and mode == "JK" and basis == "STO-3G":
         # PySCF 2.15.1 mcscf.casci.CASCI on the same fitted orbitals, exact ERIs.
         assert abs(result.e_casci - (-74.97292708689034)) > 1e-5
+
+
+def test_calc_energy_refreshes_geometry_and_fit():
+    # The LiH pins above and PySCF 2.15.1 exact RHF/STO-3G CASCI(2e,5o)
+    # for the same 1.60 Å bond (test_ci_roots). Compare displaced geometry
+    # with a fresh fit to check that the reference owns the current factors.
+    rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    rhf.set_convergence(1e-12, residual=1e-10)
+    rhf.set_init_guess("hcore")
+    method = atv.scf.CASCI(rhf)
+    frame = _make_frame([3, 1], [6.94, 1.008], _LIH)
+    rhf.set_density_fitting("JK")
+    first = method.calc_energy(frame, 5, 2)
+    shifted = _make_frame([3, 1], [6.94, 1.008], [(0, 0, 0), (0, 0, 1.80)])
+    moved = method.calc_energy(shifted, 5, 2)
+    fresh = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    fresh.set_density_fitting("JK")
+    fresh.set_convergence(1e-12, residual=1e-10)
+    fresh.set_init_guess("hcore")
+    assert moved.e_casci == pytest.approx(atv.scf.CASCI(fresh).calc_energy(shifted, 5, 2).e_casci, abs=1e-10)
+    assert abs(first.e_casci - moved.e_casci) > 1e-4
+    rhf.set_density_fitting("none")
+    assert method.calc_energy(frame, 5, 2).e_casci == pytest.approx(-7.882096599919185, abs=1e-8)
+    rhf.set_density_fitting("JK")
+    assert method.calc_energy(frame, 5, 2).e_casci == pytest.approx(-7.882179188888699, abs=1e-8)

@@ -940,7 +940,7 @@ void bind_scf(nb::module_& m)
            "Fitted matrices: 'none', 'J' or 'JK'.")
         .def_prop_ro(
             "aux_basis", [](const MethodHandle<RHF>& self) { return aux_basis_name(self.method.aux_basis()); },
-            "Auxiliary basis of fitted RHF and RI-MP2.")
+            "Auxiliary basis of fitted RHF, RI-MP2 and DF-CASCI.")
         .def(
             "set_density_fitting",
             [](MethodHandle<RHF>& self, const std::string& mode, const std::string& aux_basis) {
@@ -968,7 +968,7 @@ void bind_scf(nb::module_& m)
             },
             nb::arg("mode"), nb::arg("aux_basis") = aux_basis_name(AuxBasis::Def2JKFIT),
             "Use exact integrals ('none', default), fit Coulomb ('J') or fit "
-            "Coulomb and exchange ('JK'). Both fits enable RI-MP2 energies.");
+            "Coulomb and exchange ('JK'). Both fits enable RI-MP2 and DF-CASCI energies.");
 
     auto bind_esp = [&]<class Model>(const char* name, const char* doc) {
         nb::class_<Model>(m, name, doc)
@@ -1440,7 +1440,9 @@ void bind_scf(nb::module_& m)
         .def_ro("ncas", &CASCIResult::ncas)
         .def_ro("nelecas", &CASCIResult::nelecas)
         .def_ro("ncore", &CASCIResult::ncore);
-    nb::class_<RestrictedCASCI>(m, "CASCI", "Dense active-space CI on fixed RHF orbitals.")
+    nb::class_<RestrictedCASCI>(m, "CASCI",
+                                "Dense active-space CI on fixed RHF orbitals. With RHF fitting mode J or JK, "
+                                "reuse its factors for both Coulomb and exchange in the core and active space.")
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def(
             "set_n_states", [](RestrictedCASCI& self, int n_states) { self.solver.set_n_states(n_states); },

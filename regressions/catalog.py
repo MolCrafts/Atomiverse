@@ -381,6 +381,12 @@ def _casci_root(frame):
     )
 
 
+def _df_casci(frame):
+    rhf = atv.scf.RHF("STO-3G", tol=1e-12)
+    rhf.set_density_fitting("JK")
+    return atv.scf.CASCI(rhf).calc_energy(frame, 4, 4).e_casci * HARTREE
+
+
 def _fci_root(frame):
     return atv.scf.FCI(atv.scf.RHF("STO-3G", tol=1e-12)).calc_energy(frame, n_states=2).root_energies[1] * HARTREE
 
@@ -1172,6 +1178,7 @@ METHODS = [
     Method("uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("casci-roots", water, energy_only(_casci_root), frozenset({SYMMETRY}), (_HF,)),
+    Method("df-casci", water, energy_only(_df_casci), frozenset({SYMMETRY}), (_HF,)),
     Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("g0w0-linearized-gap", water, energy_only(_linearized_gap), frozenset({SYMMETRY}), (_HF,)),
