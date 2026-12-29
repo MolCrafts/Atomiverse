@@ -85,6 +85,9 @@ class HamiltonianBuilder
     /// request channel).
     void exact_jk(std::span<const JKRequest> requests) const { exact_.step(requests); }
 
+    /// Apply the full-density far correction after saving exact J/K history.
+    void correct_coulomb(const IntegralView& integrals, const RealMatrix& total, RealMatrix& J) const;
+
     [[nodiscard]] const ExactJK& attenuated_engine() const { return exact_lr_; }
     [[nodiscard]] const ExactJK& coulomb_engine() const { return exact_; }
 

@@ -127,6 +127,21 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals, bool i
     }
 }
 
+void HamiltonianBuilder::correct_coulomb(const IntegralView& integrals, const RealMatrix& total, RealMatrix& J) const
+{
+    if (!cfmm_ || cfmm_->far_pairs().empty())
+        return;
+    if (!integrals.spherical())
+    {
+        cfmm_->apply_far_correction(total, J);
+        return;
+    }
+    const auto density = transform_ao_matrix(total, integrals.c2s);
+    RealMatrix correction = xt::zeros<double>(density.shape());
+    cfmm_->apply_far_correction(density, correction);
+    J += transform_ao_matrix(correction, xt::transpose(integrals.c2s));
+}
+
 FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, bool restricted, const RealMatrix& P_alpha,
                                     const RealMatrix& P_beta, const ATV::electronic::XcFunctional* functional) const
 {
@@ -188,20 +203,11 @@ FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, boo
     if (shared_exchange)
         K_beta = K_alpha;
 
-    // ── Fitted / multipole replacements (engine space, bridged back).
-    if (ri_ != RI::None || coulomb_ == Coulomb::CFMM || (want_k && !exact_k))
+    correct_coulomb(integrals, P_total, J);
+    if (ri_ != RI::None)
     {
         const RealMatrix Pt_eng = to_eng(P_total);
-        if (ri_ != RI::None)
-            J = to_ao(df_->j_fitted(Pt_eng));
-        if (coulomb_ == Coulomb::CFMM)
-        {
-            // Exact near field above; replace the far pairs' ERI scatter by
-            // their multipole interaction (no-op when the far list is empty).
-            RealMatrix far = xt::zeros<double>(Pt_eng.shape());
-            cfmm_->apply_far_correction(Pt_eng, far);
-            J += to_ao(far);
-        }
+        J = to_ao(df_->j_fitted(Pt_eng));
         if (want_k && !exact_k)
         {
             if (restricted)

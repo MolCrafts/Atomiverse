@@ -46,6 +46,11 @@ class GHF : public MeanFieldMethod<GHF>
     /// @brief Electrons N; the aufbau fills the lowest N of the 2n spinors.
     [[nodiscard]] int n_electrons() const { return n_alpha_; }
 
+    /// @brief Spatial Coulomb matrix from the last physical spinor Fock build.
+    /// @return Owned AO matrix [Hartree] for the density before the final orbital update.
+    /// @throws std::logic_error if no converged result is available.
+    [[nodiscard]] RealMatrix coulomb_matrix() const;
+
     /// @brief Angle between the local moments of successive AOs in the initial guess.
     ///
     /// The guess is ½P_c⊗1₂ plus a full-strength moment on each AO μ along

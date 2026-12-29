@@ -6,7 +6,7 @@
 /// Shell-pair product distributions carry P_μν-weighted charges; extent
 /// classification follows White–Johnson–Gill–Head-Gordon (Chem. Phys. Lett.
 /// 230, 8 (1994), DOI 10.1016/0009-2614(94)01128-1). Far-field pairs use the
-/// top-level `longrange/` multipole + M2L operators (link 20); near-field
+/// top-level `longrange/` multipole expansion; near-field
 /// pairs use the existing Schwarz-screened analytic ERI path. K never routes
 /// through CFMM.
 ///
@@ -14,11 +14,11 @@
 /// Class + constructor only — no `build_*` free function.
 #pragma once
 
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include "atomiverse/core/vec3.h"
-#include "atomiverse/cpu/longrange/fmm_operators.h"
 #include "atomiverse/cpu/longrange/gaussian_extent.h"
 #include "atomiverse/cpu/longrange/multipole_expansion.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
@@ -31,7 +31,7 @@ namespace ATV::cpu::scf::internal
 ///
 /// Construct once per molecular shape; #prepare classifies shell-pair
 /// distributions and builds complementary near/far interaction tables;
-/// #j is called every SCF iteration with the current total density.
+/// #apply_far_correction is called every SCF iteration with the current total density.
 class CfmmJ
 {
   public:
@@ -39,7 +39,7 @@ class CfmmJ
     /// @param shells     Cartesian AO shells (internal::IntegralWorkspace::shells layout);
     ///                   centres in Bohr.
     /// @param order      Multipole truncation order p ≥ 0 (member
-    ///                   `cfmm_order`; default 10). Controls M2L accuracy for
+    ///                   `cfmm_order`; default 10). Controls expansion accuracy for
     ///                   the far-field walk.
     /// @param threshold  Extent / multipole threshold ε_thr ∈ (0, 1]
     ///                   (member `cfmm_threshold`, default 1e-9). Sets
@@ -66,7 +66,7 @@ class CfmmJ
     void prepare();
 
     /// @brief Replace far-pair ERI contributions in an existing exact J with
-    ///        multipole (M2L) contributions. No-op when #far_pairs is empty.
+    ///        multipole contributions. No-op when #far_pairs is empty.
     ///
     /// The Fock builder takes the exact J from `ExactJK` (the near-field
     /// baseline) and adds this correction, so CFMM J equals Direct J when the
@@ -96,6 +96,13 @@ class CfmmJ
     [[nodiscard]] std::pair<int, int> distribution_aos(int d) const;
 
   private:
+    struct Primitive
+    {
+        Vec3 center;
+        double charge;
+        double extent;
+    };
+
     struct Dist
     {
         int i = 0;              ///< AO index i (i ≥ j)
@@ -105,6 +112,11 @@ class CfmmJ
         Vec3 center;            ///< product centre [Bohr]
         double r_ext = 0;       ///< WJGH extent [Bohr]
         bool spherical = false; ///< both shells l == 0
+        std::vector<Primitive> products;
+        std::optional<longrange::MultipoleExpansion> expansion;
+
+        void prepare(const native::Shell& a, const native::Shell& b, double threshold, int order);
+        [[nodiscard]] double interaction(const Dist& target) const;
     };
 
     void form_distributions_();
@@ -119,7 +131,7 @@ class CfmmJ
     std::vector<Dist> dists_;
     std::vector<std::pair<int, int>> near_pairs_;
     std::vector<std::pair<int, int>> far_pairs_;
-    longrange::M2L m2l_;
+    std::vector<double> correction_;
     bool prepared_ = false;
 };
 
