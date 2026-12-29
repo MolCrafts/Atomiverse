@@ -25,6 +25,7 @@
 /// (neighbor list rebuilt from scratch); for lj also the initial forces of
 /// up to 64 atoms against a direct sum over every periodic image.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <functional>
@@ -43,6 +44,7 @@
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "snapshot.h"
@@ -346,8 +348,11 @@ ATV_PERF_CASE(s, {"md.brownian-lj-cpu",
     timer.measure();
     s.artifact("final" + suffix, [&](std::ostream& out) { write_snapshot(out, frame); }, true);
     s.metric("final_energy", frame.meta.get(kEnergy), "LJ");
-    // Check the velocity of each owner by tag even after migration.
-    double change = 0;
+    // The initial crystal has zero images and one-based tags in row order.
+    const auto images = std::as_const(frame).span(kAtom_image);
+    std::array<double, 3> totals{};
+    auto& [owners, displacement2, change] = totals;
+    owners = frame.nlocal();
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         const TagInt tag = frame.span(kAtom_tag)[i];
@@ -358,6 +363,10 @@ ATV_PERF_CASE(s, {"md.brownian-lj-cpu",
             break;
         }
         const auto row = static_cast<LocalInt>(tag - 1);
+        const Vec3 delta{frame.span(kAtom_x)[i] - initial.span(kAtom_x)[row],
+                         frame.span(kAtom_y)[i] - initial.span(kAtom_y)[row],
+                         frame.span(kAtom_z)[i] - initial.span(kAtom_z)[row]};
+        displacement2 += (delta + cpu::internal::image_offset(frame.box, images, i)).norm_squared();
         for (const auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
         {
             const double dv = frame.span(key)[i] - initial.span(key)[row];
@@ -365,10 +374,14 @@ ATV_PERF_CASE(s, {"md.brownian-lj-cpu",
         }
     }
 #ifdef ATV_HAS_MPI
-    MPI_Allreduce(MPI_IN_PLACE, &change, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, totals.data(), totals.size(), MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
 #endif
-    if (std::isinf(change))
-        throw std::runtime_error("Brownian dynamics returned an unknown atom tag or infinite velocity change");
+    if (!std::isfinite(change))
+        throw std::runtime_error("Brownian dynamics returned an unknown atom tag or non-finite velocity change");
+    if (owners != initial.nlocal())
+        throw std::runtime_error("Brownian dynamics changed the global atom count");
+    if (!std::isfinite(displacement2) || displacement2 <= 0)
+        throw std::runtime_error("Brownian dynamics requires a finite positive total squared displacement");
     s.check_invariant("velocity_change", change, 0.0, "LJ velocity squared",
                       "overdamped Brownian translation preserves velocities by tag");
 }
