@@ -556,6 +556,7 @@ if(ATV_BUILD_FEM)
     if(ATV_BUILD_MD)
         list(
             APPEND ATOMIVERSE_SRCS
+            src/cpu/multiscale/continuum_contact.cpp
             src/cpu/multiscale/continuum_tie.cpp
             src/cpu/multiscale/elastic_solid.cpp
         )

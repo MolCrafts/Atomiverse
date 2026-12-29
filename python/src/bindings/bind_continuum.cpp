@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/finite_element/molpy_exchange.h"
+#include "atomiverse/cpu/multiscale/continuum_contact.h"
 #include "atomiverse/cpu/multiscale/continuum_tie.h"
 #include "atomiverse/cpu/multiscale/elastic_solid.h"
 
@@ -62,6 +63,14 @@ void write_ties(const cpu::Frame& mesh, nb::object& frame)
 
 void bind_continuum(nb::module_& m)
 {
+    nb::class_<cpu::ContinuumContact, cpu::Component>(
+        m, "ContinuumContact",
+        "Frictionless point contact with a moving linear tetrahedral mesh. Interior atoms pay "
+        "k/2 times squared distance to the closest exterior point. Nodal fx, fy, fz include "
+        "both contact and tie reactions. Use one image and a single Verlet timestep.")
+        .def(nb::init<double>(), nb::arg("stiffness"), "Finite positive stiffness k [energy/length^2].")
+        .def_prop_ro("last_energy", &cpu::ContinuumContact::last_energy,
+                     "Contact energy at the last force evaluation.");
     nb::class_<cpu::ContinuumTie, cpu::Component>(
         m, "ContinuumTie",
         "Springs between atoms and points of a solid: U = sum k |x_i - X_i|^2 "
