@@ -13,9 +13,9 @@ using namespace ATV;
 using namespace atv_perf;
 
 // atv_perf run --case path.neb-initial-band-cpu --size 29 --steps 1 --threads 1 --warmup 1 --repeats 5 --json -
-// AMD EPYC 9655, one thread, best of five for 29³ dimers (48,778 atoms per image, five images).
-// Native 0.02194 s. Python 3.12.3 NEB(end, interiors, 2., climbing=False), set_evaluator and
-// run(start, 1) on preconstructed Frames including import and export 0.13876 s.
+// Five images of 29³ dimers (48,778 atoms per image). For the Python scope, start with the
+// same preconstructed Frames and time NEB(end, interiors, 2., climbing=False), set_evaluator
+// and run(start, 1) together, including import and export.
 // Reference is the closed-form quartic and Henkelman–Jónsson (2000) projection, with no executable timing.
 ATV_PERF_CASE(s, {"path.neb-initial-band-cpu", Backend::cpu, Scope::warm_e2e, "Prescribed Cartesian NEB", {"class2"}})
 {
