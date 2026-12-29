@@ -1,0 +1,64 @@
+/// @file tests/cpu/semiempirical/internal/test_gfn2_spin.cpp
+/// @brief On-site collinear spin energy and potential in Hartree.
+
+#include <array>
+#include <span>
+#include <stdexcept>
+
+#include <gtest/gtest.h>
+
+#include "atomiverse/cpu/semiempirical/internal/gfn2_spin.h"
+
+namespace
+{
+using ATV::cpu::semiempirical::basis_data::kGfn2Elements;
+using ATV::cpu::semiempirical::internal::gfn2_spin;
+
+TEST(Gfn2Spin, Gfn2SpinContractsFullyAlignedValenceShells)
+{
+    // Moradi et al., arXiv:2405.05761, Eqs. (2)-(3). One electron
+    // per AO gives E_H = W_ss/2 and E_sp = (W_ss + 6 W_sp + 9 W_pp)/2.
+    constexpr std::array<double, 2> aligned{1., 3.};
+    std::array<double, 2> b{};
+    constexpr std::array<int, 5> z{1, 6, 7, 8, 9};
+    constexpr std::array<double, 5> expected{-0.0358125, -0.1923625, -0.2135625, -0.2314765, -0.2466735};
+    for (std::size_t i = 0; i < z.size(); ++i)
+    {
+        const auto& atom = kGfn2Elements[i];
+        ASSERT_EQ(atom.z, z[i]);
+        const auto count = static_cast<std::size_t>(atom.n_shell);
+        const double energy = gfn2_spin(atom, 1., std::span(aligned).first(count), std::span(b).first(count));
+        EXPECT_NEAR(energy, expected[i], 1e-14) << "Z=" << atom.z;
+    }
+}
+
+TEST(Gfn2Spin, Gfn2SpinReturnsScaledDerivativeForOpposingShells)
+{
+    // Moradi et al., arXiv:2405.05761, Eqs. (2)-(3). For carbon,
+    // b = 1/2 (W_ss - W_sp, W_sp - W_pp) and E = (b_s - b_p)/2.
+    const auto& carbon = kGfn2Elements[1];
+    ASSERT_EQ(carbon.z, 6);
+    const std::array<double, 2> m{1., -1.};
+    std::array<double, 2> b{};
+    EXPECT_NEAR(gfn2_spin(carbon, 0.5, m, b), -0.00078125, 1e-14);
+    EXPECT_NEAR(b[0], -0.0027375, 1e-14);
+    EXPECT_NEAR(b[1], -0.001175, 1e-14);
+    EXPECT_EQ(gfn2_spin(carbon, 0., m, b), 0.);
+    EXPECT_EQ(b[0], 0.);
+    EXPECT_EQ(b[1], 0.);
+}
+
+TEST(Gfn2Spin, Gfn2SpinRejectsUnsupportedElementOrShells)
+{
+    auto atom = kGfn2Elements[1];
+    std::array<double, 2> m{}, b{};
+    EXPECT_THROW(gfn2_spin(atom, 1., std::span(m).first(1), b), std::invalid_argument);
+    EXPECT_THROW(gfn2_spin(atom, 1., m, std::span(b).first(1)), std::invalid_argument);
+    atom.l[1] = 2;
+    EXPECT_THROW(gfn2_spin(atom, 1., m, b), std::invalid_argument);
+    atom.l[1] = 1;
+    atom.z = 10;
+    EXPECT_THROW(gfn2_spin(atom, 1., m, b), std::invalid_argument);
+}
+
+} // namespace
