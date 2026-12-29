@@ -147,8 +147,7 @@ Chemical potential and the thermal wavelength
 ---------------------------------------------
 ``mu`` [run energy units] passed to ``GCMC`` is the **total** chemical potential — the
 ideal-gas part included, not the excess part alone. It enters the two muVT
-rules only through the *activity* z (a letter clash: the ``z`` argument of
-``InsertDeleteMove`` is an atomic number, nothing to do with this one)::
+rules only through the *activity* z, defined by the following equations::
 
     z = exp(beta mu) / Lambda**3        [inverse volume]
     Lambda = h / sqrt(2 pi m k_B T mvv2e)  [length]

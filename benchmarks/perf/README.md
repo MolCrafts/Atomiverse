@@ -215,10 +215,9 @@ times guest exchange on a periodic cubic lattice of 50,653 atoms at density 0.8.
 Every fifth site starting at zero is a guest. Shifted LJ uses host and guest
 (ε, σ) of (1, 1.1) and (0.25, 0.9), cutoff 2.5, skin 0.3, T = m = 1,
 z = 0.16 and seed 29. On an AMD EPYC 9655, one thread, the best 100 trials
-took 2.128 s natively and 3.329 s for Python `chain.run(frame, 100)` timed
-with `perf_counter` on the same schedule. After 100 warm-up trials, five
-alternating timings of `chain.run(frame, 500)` took 19.773 s before and
-13.535 s after reusing neighbor lists on rollback (best of five).
+took 1.944 s natively and 1.969 s for Python `chain.run(frame, 100)` timed
+with `perf_counter` on the same schedule. Both runs continued the chain
+through five samples after 100 warm-up trials.
 The reference is the closed form in Frenkel & Smit (2002), §5.6.1.
 
 ### scf

@@ -88,7 +88,7 @@ sampling.cbmc,sampling/cbmc-fixed-endpoint-cbmc,OpenMM,
 sampling.fep,sampling/fep-same-soft-core-path,OpenMM,
 sampling.generalized-reptation,sampling/generalized-reptation,OpenMM,
 sampling.identity-exchange,sampling/atom-identity-exchange,OpenMM,
-sampling.mixture-gcmc,sampling/gcmc-μvt,OpenMM,--size 37 --steps 100 --threads 1 --warmup 1 --repeats 5
+sampling.mixture-gcmc,sampling/gcmc-μvt,Closed form (Frenkel and Smit 2002 §5.6.1),--size 37 --steps 100 --threads 1 --warmup 1 --repeats 5
 sampling.umbrella,sampling/umbrella-distance-angle,OpenMM,
 sampling.umbrella-rmsd,sampling/umbrella-aligned-rmsd,OpenMM,
 sampling.widom,sampling/widom-insertion,OpenMM,
