@@ -166,6 +166,24 @@ Both native and Python `sample(host)` include neighbor setup (cutoff 2.5,
 skin 0.3). Python also materializes the Frame. Widom’s 1963 closed form
 provides the reference without an executable timing.
 
+### sampling
+
+`atv_perf run --case sampling.interphase-rotation-cpu --threads 1 --warmup 1 --repeats 5 --json -`
+times 200 NVT trials per sample on 50,000 beads between two frozen slabs (3,125
+loops and 3,125 ties, density 0.8). Use harmonic bonds ($K=0.75$, $r_0=1$),
+shifted LJ ($ε=1$, $σ=0.8$, cutoff 2.5, skin 0.3), $T=1$, seed 191 and
+`max_angle=0.35` radians. With the [same coordinates](sampling/interphase_rotation_cpu.cpp)
+and one warm-up `mc.run(frame, 200)`, repeat the same Python call five
+times, measuring each call with `time.perf_counter()`.
+The native checks require both loops and ties to move after warm-up.
+The `trials` and `proposals` metrics count timed attempts and displacement
+proposals separately. In Python, take the changes in `mc.attempts()` and
+`mc.attempts("displace")`. Failed closures consume a trial without a proposal.
+Both runs produced 1,000 proposals in 1,000 timed trials.
+On an AMD EPYC 9655 with one active thread (one-minute load 140–208),
+the best samples took 7.747734 s native and 7.459017 s in Python.
+The closed-form constrained measure has no executable timing.
+
 ### path
 
 `atv_perf run --case path.dimer-cpu --threads 1 --warmup 1 --repeats 5`

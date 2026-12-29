@@ -174,3 +174,4 @@ md.deform-wiggle-edge,molecular-dynamics/sinusoidal-cell-deformation-wiggle-flip
 md.deform-wiggle-shear,molecular-dynamics/sinusoidal-cell-deformation-wiggle-flip-free
 potentials.electrode-thomas-fermi,electrodes/thomas-fermi-metallicity
 montecarlo.gibbs,sampling/gibbs
+montecarlo.interphase-rotation,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases
