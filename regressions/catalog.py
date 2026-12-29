@@ -215,6 +215,19 @@ def _d4(frame, want):
     frame.meta["energy"] = method.calc_energy(frame) * HARTREE
 
 
+def _periodic_hill(frame, want):
+    """Keep the deposition geometry fixed across all finite differences."""
+    target = [frame["atoms"][axis][:4].copy() for axis in "xyz"]
+    for axis, column in zip("xyz", ([5, 5, 6, 6], [6, 5, 5, 4], [5, 5, 5, 4.75]), strict=True):
+        frame["atoms"][axis][:4] = column
+    md = atv.md.MD(dt=0.0, units="metal")
+    md.set_evaluator(atv.bias.Metadynamics1D(atv.bias.DihedralCV(1, 2, 3, 4), 0.1, 0.75, 300, pace=1, periodic=True))
+    md.run(frame, 2)
+    for axis, column in zip("xyz", target, strict=True):
+        frame["atoms"][axis][:4] = column
+    md.run(frame, 0)
+
+
 def _class2():
     """Every term of the class II force field, cross terms included."""
     bond = atv.potentials.bond.Class2Coeff(1, 1.53, 13.0, -20.0, 30.0)
@@ -384,6 +397,9 @@ _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 METHODS = [
     Method("fixed-string", anchored_well, fixed_band("string"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     Method("fixed-neb", anchored_well, fixed_band("neb"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
+    Method("periodic-dihedral-hills", chain, _periodic_hill, frozenset({FORCE}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
+    Method("periodic-dihedral-umbrella", chain, classical(None, lambda: atv.bias.HarmonicBias(
+        atv.bias.DihedralCV(1, 2, 3, 4), 2, -3, periodic=True)), frozenset({FORCE}), ("ATV_BUILD_PATH",)),
     # force fields
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
     # E = 0.01 (r² - c²), G = -0.02. Place c between the first two shells so displacements never cross it.

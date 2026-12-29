@@ -1,13 +1,14 @@
 """Typed umbrella construction and native driver ownership."""
 
 import gc
-from math import pi
+from math import atan2, cos, pi, sin, tau
 
 import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
 from _domains import needs
+from _torsion import check_torsion, torsion_frame
 
 
 @pytest.fixture
@@ -261,3 +262,22 @@ def test_rmsd_uniform_dilation_with_unselected_endpoints():
     assert window.last_bias_energy() == pytest.approx(0.5 * np.sum(xyz**2))
     for axis, expected in zip("xyz", xyz.T, strict=True):
         np.testing.assert_allclose(current["atoms"]["f" + axis], np.pad(-expected, 1), atol=1e-12, rtol=1e-12)
+
+
+@needs("ATV_BUILD_PATH", "ATV_BUILD_EVALUATE")
+@pytest.mark.parametrize("u", [-0.25, 0.25])
+@pytest.mark.parametrize("t", [-0.25, -0.125, 0.0, 0.125, 0.25])
+def test_window_signed_torsion(u, t):
+    frame = torsion_frame(t)
+    cv = atv.bias.DihedralCV(1, 2, 3, 4)
+    for options in ({}, {"periodic": False}, {"periodic": True}):
+        periodic = options.get("periodic", False)
+        for turn in range(-2, 3) if periodic else (0,):
+            center = atan2(u, -1) + turn * tau
+            window = atv.bias.HarmonicBias(cv, 2, center, **options)
+            assert window.periodic is periodic
+            atv.Evaluate(units="metal").set_evaluator(window).run(frame)
+            d = atan2(t, -1) - center
+            if periodic:
+                d = 0.0 if t == u else atan2(sin(d), cos(d))
+            check_torsion(frame, window, t, d * d, -2 * d)

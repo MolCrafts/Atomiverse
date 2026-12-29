@@ -33,9 +33,9 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Umbrella (Distance / Angle) | ✓ | ✓ | `HarmonicBias` with periodic OpenMM energy, force and virial pins |
 | Python harmonic windows (distance, angle and signed torsion) | ✓ | ○ | Tag-based Evaluate and MD with OpenMM pins. |
 | Python harmonic window for aligned RMSD | ✓ | ○ | Tagged reference Frame in Evaluate and MD. OpenMM pins. |
-| Umbrella (Dihedral) | ✓ | ✓ | `HarmonicBias` with signed OpenMM torsion pins including planar and branch-cut cases |
+| Umbrella (Dihedral) | ✓ | ✓ | `HarmonicBias` with signed OpenMM torsion pins including planar and branch-cut cases and analytic force and virial pins for optional periodic differences on CPU. [evidence](../../python/tests/test_bias.py) |
 | Umbrella (aligned RMSD) | ✓ | ✓ | Single rank, fixed reference tags and whole Cartesian coordinates. C++ `Evaluate` and sorted MD continuation report energy, forces and all six virial components. OpenMM pins in [`sampling/rmsd`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/rmsd). |
-| Well-tempered metaD (1D) | ✓ | ○ | Single-rank Metadynamics1D with analytic distance pins for constant and well-tempered hills, energies and forces through Python and C++ MD. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/metadynamics) |
+| Well-tempered metaD (1D) | ✓ | ○ | Single-rank Metadynamics1D with analytic distance pins for constant and well-tempered hills, energies and forces through Python and C++ MD. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/metadynamics) CPU periodic torsions include analytic force and virial pins. [evidence](../../python/tests/test_metadynamics_1d.py) |
 | REST2 solute tempering | ✓ | ○ | [evidence](../../tests/cpu/path/test_rest2.cpp) |
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |
 | T-REMD | ✓ | ○ | Python Remd with BondHarmonic, cold-slot geometry and exchange counters. Analytic dimer pins. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-exchange) |

@@ -78,15 +78,19 @@ void bind_bias(nb::module_& m)
         .def("last_bias_force", &ABF::last_bias_force, "Return the signed radial correction in run force units.")
         .def_prop_ro("device", [](const ABF&) { return "cpu"; });
 #endif
-    nb::class_<HarmonicBias, ATV::cpu::Component>(m, "HarmonicBias",
-                                                  "Own a copy of cv and add k*(cv-center)**2/2. Use positive k in run "
-                                                  "energy per squared CV unit. Torsion differences are unwrapped.")
+    nb::class_<HarmonicBias, ATV::cpu::Component>(
+        m, "HarmonicBias",
+        "Own a copy of cv and add k*(cv-center)**2/2. Use positive k in run "
+        "energy per squared CV unit. Torsion differences are direct by default.")
         .def("__init__", &init_bias<HarmonicBias, DistanceCV, double, double>, "cv"_a, "k"_a, "center"_a)
         .def("__init__", &init_bias<HarmonicBias, AngleCV, double, double>, "cv"_a, "k"_a, "center"_a)
-        .def("__init__", &init_bias<HarmonicBias, DihedralCV, double, double>, "cv"_a, "k"_a, "center"_a)
+        .def("__init__", &init_bias<HarmonicBias, DihedralCV, double, double, bool>, "cv"_a, "k"_a, "center"_a,
+             nb::kw_only(), "periodic"_a = false,
+             "Use periodic=True for the nearest difference from a finite center in radians, with ties at +pi.")
         .def("__init__", &init_bias<HarmonicBias, RmsdCV, double, double>, "cv"_a, "k"_a, "center"_a,
              "For RMSD use center in angstroms and k in run energy per square "
              "angstrom.")
+        .def_prop_ro("periodic", &HarmonicBias::periodic, "Whether torsion differences wrap.")
         .def("last_cv", &HarmonicBias::last_cv, "Return the last coordinate in length units or radians.")
         .def("last_bias_energy", &HarmonicBias::last_bias_energy, "Return this window's last energy in run units.")
         .def_prop_ro("device", [](const HarmonicBias&) { return "cpu"; });
@@ -102,8 +106,13 @@ void bind_bias(nb::module_& m)
     };
     bind_cv.operator()<DistanceCV>();
     bind_cv.operator()<AngleCV>();
-    bind_cv.operator()<DihedralCV>();
+    meta.def("__init__", &init_bias<Metadynamics1D, DihedralCV, double, double, double, double, int, bool>, "cv"_a,
+             "height"_a, "sigma"_a, "temperature"_a, "bias_factor"_a = 10.0, "pace"_a = 10, nb::kw_only(),
+             "periodic"_a = false,
+             "Use periodic=True for the nearest difference from each hill in radians, with ties at +pi. The default is "
+             "direct subtraction.");
     meta.def("n_hills", &Metadynamics1D::n_hills, "Return the number of hills since the last build.")
+        .def_prop_ro("periodic", &Metadynamics1D::periodic, "Whether torsion differences wrap.")
         .def("last_cv", &Metadynamics1D::last_cv, "Return the last coordinate in length units or radians.")
         .def("last_bias_energy", &Metadynamics1D::last_bias_energy,
              "Return the bias including any new hill in run energy units.")

@@ -9,16 +9,20 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "compact.h"
+#include "torsion_difference.h"
 
 namespace ATV::cpu::bias
 {
 
 Metadynamics1D::Metadynamics1D(std::unique_ptr<CollectiveVariable> cv, double height, double sigma, double temperature,
-                               double bias_factor, int pace)
-    : cv_(std::move(cv)), h0_(height), sigma_(sigma), temperature_(temperature), gamma_(bias_factor), pace_(pace)
+                               double bias_factor, int pace, bool periodic)
+    : cv_(std::move(cv)), h0_(height), sigma_(sigma), temperature_(temperature), gamma_(bias_factor), pace_(pace),
+      periodic_(periodic)
 {
     if (!cv_)
         throw std::invalid_argument("Metadynamics1D: null CV");
+    if (periodic_)
+        internal::require_dihedral(*cv_);
     if (!std::isfinite(h0_) || !std::isfinite(sigma_) || !std::isfinite(temperature_) || !std::isfinite(gamma_) ||
         !(h0_ > 0.0) || !(sigma_ > 0.0) || !(temperature_ > 0.0) || !(gamma_ >= 1.0) || pace_ < 1)
         throw std::invalid_argument("Metadynamics1D: invalid parameters");
@@ -75,16 +79,23 @@ void Metadynamics1D::launch(const LaunchContext& ctx)
 
     last_u_ = 0;
     double scale = 0;
-    for (const auto& hill : hills_)
-    {
-        // Normalize first so even a width whose square underflows is valid.
-        const double z = (last_cv_ - hill.center) / sigma_;
-        const double g = hill.height * std::exp(-0.5 * z * z);
-        last_u_ += g;
-        // In the far tail z can be infinite while the Gaussian is zero.
-        if (need_gradient && g != 0)
-            scale += z * g;
-    }
+    auto sum = [&]<bool periodic> {
+        for (const auto& hill : hills_)
+        {
+            // Normalize first so even a width whose square underflows is valid.
+            const double d = periodic ? internal::torsion_difference(last_cv_, hill.center) : last_cv_ - hill.center;
+            const double z = d / sigma_;
+            const double g = hill.height * std::exp(-0.5 * z * z);
+            last_u_ += g;
+            // In the far tail z can be infinite while the Gaussian is zero.
+            if (need_gradient && g != 0)
+                scale += z * g;
+        }
+    };
+    if (periodic_)
+        sum.template operator()<true>();
+    else
+        sum.template operator()<false>();
 
     const bool production = !ctx.runtime.exec.initializing_forces && !ctx.runtime.exec.trial_evaluation;
     if (production && step_ > 0 && step_ % pace_ == 0)

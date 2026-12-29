@@ -128,8 +128,11 @@ Distance, angle and dihedral biases contribute to the configurational
 virial in `frame.meta["stress"]` (xx, yy, zz, xy, xz, yz in energy units).
 Build with `ATV_BUILD_PATH=ON` and `ATV_BUILD_MD=ON` and run without the
 MPI launcher. The bias owns a copy of the coordinate. For `AngleCV` and
-`DihedralCV`, give the width in radians. Torsion differences are unwrapped,
-so avoid crossing the signed angle boundary.
+`DihedralCV`, give the width in radians. The default uses direct subtraction.
+For a torsion that crosses ±π, pass `periodic=True` to measure the shortest
+signed displacement from each hill. The well-tempered height uses the
+sum of those hills before deposition. The new hill adds its full height
+to the energy and contributes zero force at its center.
 
 ```python
 import atomiverse as atv
@@ -242,7 +245,29 @@ torsion lies in (−π, π]. Exactly planar trans gives +π even when the
 plane is tilted or a bond crosses a periodic boundary. Coplanarity is
 judged from the stored coordinates and their lattice translations. A
 small displacement out of the plane can change the sign. A value just above −π can round to −π. The difference from the
-center is direct, so opposite sides of the cut can be nearly 2π apart.
+center is direct by default, so opposite sides of the cut can be nearly 2π apart.
+
+For example, continue with the four tags above and move the last atom
+through trans. The window and hills below use the nearest displacement
+in (−π, π], choosing +π at an exact half turn. The energy has a cusp at
+that tie. The measured `last_cv()` still changes sign across trans.
+
+```python
+frame["atoms"]["y"][3] = 1.0
+frame["atoms"]["z"][3] = 2.25
+window = atv.bias.HarmonicBias(cv, k=2.5, center=-3.0, periodic=True)
+atv.Evaluate(units="metal").set_evaluator(window).run(frame)
+print(window.last_cv(), window.last_bias_energy())
+
+hills = atv.bias.Metadynamics1D(cv, 0.1, 0.25, 300, pace=1, periodic=True)
+md = atv.md.MD(dt=0.0, units="metal")
+md.set_evaluator(hills)
+md.run(frame, 2)
+frame["atoms"]["z"][3] = 1.75
+md.run(frame, 0)
+assert hills.n_hills() == 1
+print(hills.last_cv(), hills.last_bias_energy())
+```
 
 Each window copies its CV. Register multiple windows with repeated
 `set_evaluator` calls to add their energies, forces and virials. For dynamics

@@ -1,11 +1,13 @@
 """Native CV ownership and hill history across public MD calls."""
 
 import gc
+from math import atan2, cos, exp, sin, tan, tau
 
 import atomiverse as atv
 import numpy as np
 import pytest
 from _domains import needs
+from _torsion import check_torsion, torsion_frame
 
 
 @needs("ATV_BUILD_PATH")
@@ -89,3 +91,40 @@ def test_run_evaluates_narrow_hill_at_center_and_in_tail(argon_frame, sigma):
     assert argon_frame.meta["energy"] == 0
     for axis in "xyz":
         np.testing.assert_array_equal(argon_frame["atoms"]["f" + axis], 0)
+
+
+@needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
+@pytest.mark.parametrize("u", [-0.25, 0.25])
+@pytest.mark.parametrize("t", [-0.25, -0.125, 0.0, 0.125, 0.25])
+@pytest.mark.parametrize("width", [0.25, 1.25])
+@pytest.mark.parametrize("gamma", [1, 10])
+def test_run_signed_torsion_hills(u, t, width, gamma):
+    cv = atv.bias.DihedralCV(1, 2, 3, 4)
+    for options in ({}, {"periodic": False}, {"periodic": True}):
+        periodic = options.get("periodic", False)
+        for turn in (-1, 0, 1) if periodic else (0,):
+            center = atan2(u, -1) + turn * tau
+            frame = torsion_frame(-tan(center) if turn else u)
+            bias = atv.bias.Metadynamics1D(cv, 0.1, width, 300, gamma, 1, **options)
+            assert bias.periodic is periodic
+            md = atv.md.MD(dt=0.0, units="metal")
+            md.set_evaluator(bias)
+            md.run(frame, 2)
+            assert bias.n_hills() == 1
+            check_torsion(frame, bias, u, 0.1, 0.0)
+
+            frame["atoms"]["z"][3] = 5 + t
+            md.run(frame, 0)
+            assert bias.n_hills() == 1
+            d = atan2(t, -1) - center
+            if periodic:
+                d = 0.0 if t == u else atan2(sin(d), cos(d))
+            old = 0.1 * exp(-0.5 * (d / width) ** 2)
+            scale = old * d / width**2
+            check_torsion(frame, bias, t, old, scale)
+
+            md.run(frame, 1)
+            assert bias.n_hills() == 2
+            kt = 300 * (1.380649e-23 / 1.602176634e-19)
+            height = 0.1 if gamma == 1 else 0.1 * exp(-old / ((gamma - 1) * kt))
+            check_torsion(frame, bias, t, old + height, scale)
