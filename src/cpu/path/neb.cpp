@@ -210,12 +210,19 @@ void BandLBFGS::build(const cpu::BuildContext& ctx)
     rows_.build(band);
     if (rows_.size() > std::numeric_limits<int>::max() / 3 / band.size())
         throw std::invalid_argument("Band exceeds L-BFGS capacity");
-    const int dim = band.size() * rows_.size() * 3;
+    const int stride = 3 * rows_.size();
+    const int dim = band.size() * stride;
+    // Keep the full evaluated snapshot for export. Frozen endpoints have zero
+    // gradient and displacement, so their entries vanish from every L-BFGS
+    // dot product. Only the contiguous interior needs history and a direction.
+    const int active = dim - 2 * stride;
     // Each rank has the complete band, so the reduction is the identity.
-    hist_ = std::make_unique<cpu::minimizer::LbfgsHistory>(memory_, dim, [](double v) { return v; });
+    hist_.reset();
+    if (active > 0)
+        hist_ = std::make_unique<cpu::minimizer::LbfgsHistory>(memory_, active, [](double v) { return v; });
     x_.resize(dim);
     g_.resize(dim);
-    dir_.resize(dim);
+    dir_.resize(active);
     image_max_force_.resize(band.size());
     max_force_ = 0.0;
 }
@@ -225,7 +232,6 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx)
     auto& band = band_of(ctx, "BandLBFGS");
     const int n_img = band.size();
     const int n = rows_.size();
-    const int dim = n_img * n * 3;
 
     if (ctx.at(ATV::path::Phase::convergence_check))
     {
@@ -273,9 +279,15 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx)
             max_force_ = std::max(max_force_, im_max);
     }
 
-    hist_->push(x_.data(), g_.data(), dim);
-    hist_->direction(g_.data(), dir_.data(), dim);
-    hist_->save(x_.data(), g_.data(), dim);
+    if (!hist_)
+        return; // No interior in a two-replica set.
+    const int dim = static_cast<int>(dir_.size());
+    const auto offset = std::size_t{3} * n;
+    const auto* x = x_.data() + offset;
+    const auto* g = g_.data() + offset;
+    hist_->push(x, g, dim);
+    hist_->direction(g, dir_.data(), dim);
+    hist_->save(x, g, dim);
 
     // Trust radius: scale the whole step so no coordinate moves more than max_step_.
     // Uniform scaling, not per-coordinate clipping — clipping changes the direction,
@@ -294,10 +306,10 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx)
         for (int j = 0; j < rows_.size(); ++j)
         {
             const int i = rows_[j];
-            const int b = (im * n + j) * 3;
-            f_x[i] = x_[b + 0] + scale * dir_[b + 0];
-            f_y[i] = x_[b + 1] + scale * dir_[b + 1];
-            f_z[i] = x_[b + 2] + scale * dir_[b + 2];
+            const int b = ((im - 1) * n + j) * 3;
+            f_x[i] = x[b + 0] + scale * dir_[b + 0];
+            f_y[i] = x[b + 1] + scale * dir_[b + 1];
+            f_z[i] = x[b + 2] + scale * dir_[b + 2];
         }
     }
 }

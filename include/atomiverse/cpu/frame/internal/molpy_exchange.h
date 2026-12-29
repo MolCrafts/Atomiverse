@@ -35,9 +35,13 @@ struct AtomViews
     // Local direct bonded passes only read positions and topology. Existing
     // spectator columns can stay on the caller's Frame in the same units.
     bool qm_intermediate = false;
+    // A fixed external potential can confine an otherwise open cell axis.
+    std::array<bool, 3> wall_axes{};
     bool direct_bonded = false;
     // A topology-free evaluation may need only proof of tag uniqueness.
     bool defer_tag_index = false;
+    // An open solute may use a finite nonperiodic cell for neighbor bins.
+    bool open_solute = false;
     GeometryStorage* storage = nullptr;
     std::unordered_map<std::string_view, std::span<const std::uint64_t>> bonds;
     std::unordered_map<std::string_view, std::span<const double>> real;

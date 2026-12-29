@@ -22,10 +22,16 @@ RealVector cis_adjoint(const OrbitalHessian& oh, const RealVector& rhs);
 RealMatrix cis_difference(const RealMatrix& u);
 
 /// Extra AO densities for the single-pass derivative ERI contraction.
-struct CisDerivative
+struct ResponseDerivative
 {
     RealMatrix relaxed;    ///< Symmetric relaxed difference density.
-    RealMatrix transition; ///< Cv U Co^T for the unit-normalized root U.
+    RealMatrix transition; ///< Ordered CIS transition or spin-summed symmetric LSDA transition.
+    enum class Kind
+    {
+        Cis,
+        Lsda
+    };
+    Kind kind = Kind::Cis;
 
     /// Extra coefficient of (ij|kl), averaged over all eight permutations.
     [[nodiscard]] double weight(const xt::xtensor<double, 2>& ground, int i, int j, int k, int l) const
@@ -33,6 +39,8 @@ struct CisDerivative
         const auto& t = transition;
         const auto& d = relaxed;
         const auto cross = [&](int a, int b, int c, int e) { return ground(a, b) * d(c, e) + d(a, b) * ground(c, e); };
+        if (kind == Kind::Lsda)
+            return 0.5 * cross(i, j, k, l) + t(i, j) * t(k, l);
         return 0.5 * (cross(i, j, k, l) + (t(i, j) + t(j, i)) * (t(k, l) + t(l, k))) -
                0.125 * (cross(i, k, j, l) + cross(i, l, j, k)) -
                0.25 * (t(i, k) * t(j, l) + t(k, i) * t(l, j) + t(i, l) * t(j, k) + t(l, i) * t(k, j));

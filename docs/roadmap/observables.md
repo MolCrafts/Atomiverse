@@ -38,7 +38,8 @@ Recorders write outside the process at `end_of_step`. Marks: ✓ public API
 All MD recorders on both backends follow the LAMMPS output step convention
 (src/verlet.cpp `Verlet::run`, src/output.cpp `Output::setup` /
 `Output::write`): a record's `step` is the number of completed MD steps and
-holds the state after exactly that many steps (`time = step · dt`). Every
+holds the state after exactly that many steps. Recorded `time` sums the completed
+intervals in run time units. For a fixed interval, `time = step · dt`. Every
 `run()` first writes the current state when its step is on cadence (thermo:
 always), the loop writes after every k-th completed step (thermo also on the
 last step), and a dump never writes a step twice — so a fresh run of n steps
@@ -58,13 +59,14 @@ step 0 whatever the cadence.
 | -------- | --- | ---- | ------ | --------- |
 | `Thermo` (`set_thermo`) | ✓ | ✓ async (capture buffer) | both | `ThermoStyle` unit tests; step convention (setup line, completed-step labels, last step off cadence, continued runs) against independent runs (CPU, CUDA); Python CUDA print test |
 | `XyzRecorder` (extxyz via molpy) | ✓ | ✓ async (capture buffer) | CPU only (`XYZ`) | CPU unit tests; step convention against independent runs (CPU, CUDA) |
-| `MrecRecorder` (`*.mrec`, molpy `MrecWriter`) | ✓ (MPI: rank-0 gather) | ✓ | both (`MrecRecorder`), MPI launcher (wire ID 39) | Unit tests: cadence, tag-ordered rows, frame-0 content, identity columns type-only / species-only / both round-tripped through `cpu::from_molpy`, `status` section (CPU); count / cell / image flags on a free flight, CPU ⇄ CUDA column parity incl. `energy_pair` of a two-step LJ run, identity columns (three cases), a held writer never stalls the loop while the buffer has room, a slow writer behind a two-frame and a one-frame capture budget blocks the run yet loses no frame (each equal to an independent run; blocking recorded in `status` and `capture_stats()`), a failing writer stops the run promptly with a failed `status`, a normal run drains without blocking, a budget below one frame is refused when the run starts, a closed recorder refuses a later run (CUDA); step convention — steps 0…n, frame `s` equal to an independent `s`-step run, time = s·dt, boundary step once on continued runs (CPU, CUDA, pytest); task codec + materializer; MPI `TaskDispatcher.DispatchMdTaskWithRecorderWritesWholeSystemOnRankZero` at 1/2/4 ranks; pytest read-back through `molpy.io.mrec.MrecReader` / `MrecFile.status()` incl. CPU ⇄ CUDA frames |
+| `MrecRecorder` (`*.mrec`, molpy `MrecWriter`) | ✓ (MPI: rank-0 gather) | ✓ | both (`MrecRecorder`), MPI launcher (wire ID 39) | Unit tests: cadence, tag-ordered rows, frame-0 content, identity columns type-only / species-only / both round-tripped through `cpu::from_molpy`, `status` section (CPU); count / cell / image flags on a free flight, CPU ⇄ CUDA column parity incl. `energy_pair` of a two-step LJ run, identity columns (three cases), a held writer never stalls the loop while the buffer has room, a slow writer behind a two-frame and a one-frame capture budget blocks the run yet loses no frame (each equal to an independent run; blocking recorded in `status` and `capture_stats()`), a failing writer stops the run promptly with a failed `status`, a normal run drains without blocking, a budget below one frame is refused when the run starts, a closed recorder refuses a later run (CUDA); step convention — steps 0…n, frame `s` equal to an independent `s`-step run, time = s·dt for fixed steps, boundary step once on continued runs (CPU, CUDA, pytest); task codec + materializer; MPI `TaskDispatcher.DispatchMdTaskWithRecorderWritesWholeSystemOnRankZero` at 1/2/4 ranks; pytest read-back through `molpy.io.mrec.MrecReader` / `MrecFile.status()` incl. CPU ⇄ CUDA frames |
 | `PressureSeries` (SLLOD −P*) | ○ | ✓ | CUDA (`set_pressure_series`) | Step convention: rows 0, k, …, n, each the −P* of an independent CPU run of that many steps |
 | Density cube | ✓ | ✓ async (`DensityRecorder`, STO-3G AOs, one `<prefix>.step-N.cube` per captured step) | — | CPU unit tests (`write_cube` keeps the `DensityGrid` samples, full-precision header); CUDA unit test: an Evaluate run writes the step cube with Z from `atomic_number` |
 
 `MrecRecorder` writes the same frames on both backends: x/v/f, charge,
 int32 images, tag, mass, cell, energies (total and per term) and virial,
-`step` and `time = step·dt`, rows in tag order, plus each identity column the
+`step` and elapsed `time` (the sum of completed intervals in run time units,
+or `step·dt` for fixed steps), rows in tag order, plus each identity column the
 Frame carries — force-field type as `type_id`, species as `atomic_number`; an
 absent column stays absent (never zero-filled, never a type written as Z).
 `close()` ends the store with the molrec `status` section (`state` —
