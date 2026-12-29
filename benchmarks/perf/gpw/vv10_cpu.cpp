@@ -1,6 +1,6 @@
 /// @file benchmarks/perf/gpw/vv10_cpu.cpp
 /// @brief One self-consistent periodic PBE + original VV10 energy from the atomic guess.
-/// atv_perf run --case gpw.vv10-cpu --threads 16 --warmup 1 --repeats 3
+/// OMP_NUM_THREADS=16 OPENBLAS_NUM_THREADS=1 atv_perf run --case gpw.vv10-cpu --warmup 1 --repeats 3
 /// CP2K 2026.2 offers only revised VV10 for nonlocal dispersion. PySCF 2.15.1
 /// supplies fixed-density checks in the unit tests, not a matched GPW call.
 #include <cmath>
@@ -18,7 +18,7 @@ using namespace atv_perf;
 
 ATV_PERF_CASE(s, {"gpw.vv10-cpu", Backend::cpu, Scope::warm_e2e, "GPW PBE + original VV10, periodic water", {"energy"}})
 {
-    constexpr int side = 3;
+    constexpr int side = 4;
     constexpr int atoms = 3 * side * side * side;
     constexpr double spacing = 3.15; // Å
     constexpr double dx[] = {0., 0.7586, -0.7586};
