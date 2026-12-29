@@ -1,9 +1,9 @@
 /// @file benchmarks/perf/scf/hf_cpu.cpp
-/// @brief scf.hf-cpu: complete CPU HF calls (RHF, UHF, ROHF, GHF); each
-///        sample builds a fresh Frame and method and runs the SCF (or the
+/// @brief scf.rhf-cpu, scf.uhf-cpu, scf.rohf-cpu and scf.ghf-cpu: complete CPU
+///        HF calls; each sample builds a fresh Frame and method and runs the SCF (or the
 ///        analytic forces with --param forces=1).
 ///
-/// Variant METHOD-SYSTEM-BASIS. Systems: `water` (a chain of --size waters
+/// Variant SYSTEM-BASIS. Systems: `water` (a chain of --size waters
 /// 4 Å apart, default 4), `o2` (triplet, 1.207 Å), `h2` (0.74 Å), `h3` (unit
 /// equilateral triangle; GHF from a non-collinear guess). Bases sto3g
 /// (Cartesian) and def2svp. Options: --param cache_mb=MB (exact-J/K cache
@@ -132,21 +132,13 @@ Outcome sample(const std::string& method, const std::string& basis_name, const s
     return solve(mf, frame, threads, memory, forces, mpi);
 }
 
-ATV_PERF_CASE(s, {"scf.hf-cpu",
-                  Backend::cpu,
-                  Scope::warm_e2e,
-                  "complete CPU HF call (fresh Frame and method per sample)",
-                  {"rhf-water-sto3g", "rhf-water-def2svp", "uhf-o2-sto3g", "uhf-o2-def2svp", "rohf-o2-sto3g",
-                   "rohf-o2-def2svp", "ghf-h2-sto3g", "ghf-h3-sto3g"},
-                  0.03,
-                  1e-4})
+/// The case of one method; its variants are SYSTEM-BASIS.
+void measure(Session& s, const std::string& method)
 {
     const std::string variant(s.variant());
-    const auto a = variant.find('-');
-    const auto b = variant.rfind('-');
-    const std::string method = variant.substr(0, a);
-    const std::string system = variant.substr(a + 1, b - a - 1);
-    const std::string basis = variant.substr(b + 1);
+    const auto dash = variant.find('-');
+    const std::string system = variant.substr(0, dash);
+    const std::string basis = variant.substr(dash + 1);
     const int waters = system == "water" ? s.size(4) : 1;
     if (waters < 1)
         throw UsageError("--size must be >= 1");
@@ -196,7 +188,7 @@ ATV_PERF_CASE(s, {"scf.hf-cpu",
     }
     for (const auto& pin : pyscf_pins::hf())
     {
-        if (pin.variant != variant || pin.waters != waters)
+        if (pin.variant != method + "-" + variant || pin.waters != waters)
             continue;
         const std::string source = std::string(pyscf_pins::kVersion) + ", same geometry/basis, SCF converged "
                                                                        "to 1e-12 Ha";
@@ -216,6 +208,50 @@ ATV_PERF_CASE(s, {"scf.hf-cpu",
             s.check_oracle("max_force", f[worst], pin.forces_ev_a[worst], 5.2e-5, 0.0, "eV/A", source);
         }
     }
+}
+
+ATV_PERF_CASE(s, {"scf.rhf-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "complete CPU RHF call (fresh Frame and method per sample)",
+                  {"water-sto3g", "water-def2svp"},
+                  0.03,
+                  1e-4})
+{
+    measure(s, "rhf");
+}
+
+ATV_PERF_CASE(s, {"scf.uhf-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "complete CPU UHF call (fresh Frame and method per sample)",
+                  {"o2-sto3g", "o2-def2svp"},
+                  0.03,
+                  1e-4})
+{
+    measure(s, "uhf");
+}
+
+ATV_PERF_CASE(s, {"scf.rohf-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "complete CPU ROHF call (fresh Frame and method per sample)",
+                  {"o2-sto3g", "o2-def2svp"},
+                  0.03,
+                  1e-4})
+{
+    measure(s, "rohf");
+}
+
+ATV_PERF_CASE(s, {"scf.ghf-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "complete CPU GHF call (fresh Frame and method per sample)",
+                  {"h2-sto3g", "h3-sto3g"},
+                  0.03,
+                  1e-4})
+{
+    measure(s, "ghf");
 }
 
 } // namespace

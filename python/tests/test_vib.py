@@ -328,6 +328,26 @@ def test_heat_capacities_from_hydrogen_springs(n, k, temperature, cv, cp):
     assert result.zpe == result.g_tot == result.s_tot == 0
 
 
+def test_heat_capacities_of_connected_springs(bonded_frame):
+    # Connect all four carbons. Zero-rest springs give every internal mode
+    # positive curvature, so at high T each contributes kB in addition to 3 kB.
+    bonds = molpy.Block()
+    bonds.insert("atomi", np.arange(3, dtype=np.uint32))
+    bonds.insert("atomj", np.arange(1, 4, dtype=np.uint32))
+    bonds.insert("type_id", np.zeros(3, dtype=np.uint32))
+    bonded_frame["bonds"] = bonds
+    bonded_frame.meta["units_style"] = "metal"
+    temperature = 298.15
+    driver = atv.vibration.Hessian(temperature=temperature)
+    driver.set_evaluator(atv.potentials.bond.Harmonic([2.0], [0.0]))
+    result = driver.run(bonded_frame)
+    kb = (result.h_tot - result.u_tot) / temperature
+    cv, cp = result.heat_capacities(temperature)
+    assert cp - cv == pytest.approx(kb, rel=1e-12, abs=0)
+    hot_cv, _ = result.heat_capacities(1e9)
+    assert hot_cv == pytest.approx((3 * result.n_atoms - 3) * kb, rel=1e-10, abs=0)
+
+
 def test_heat_capacities_reuse_owned_spectrum(ar_dimer_frame):
     driver = _lj_hessian()
     first = driver.run(ar_dimer_frame)

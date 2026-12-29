@@ -5,8 +5,7 @@ from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-import pytest
-from catalog import FORCE, method, needs
+from catalog import FORCE, Case, cases, method
 from systems import System, argon_crystal, chain, water
 
 
@@ -25,18 +24,9 @@ def _am1(system):
 
 
 def _rrho_springs(system):
-    temperature = 298.15
-    driver = atv.vibration.Hessian(temperature=temperature)
+    driver = atv.vibration.Hessian()
     driver.set_evaluator(atv.potentials.bond.Harmonic([0.0, 2.0], [0.0, 0.0]))
-    result = driver.run(system.frame())
-    kb = (result.h_tot - result.u_tot) / temperature
-    cv, cp = result.heat_capacities(temperature)
-    assert cp - cv == pytest.approx(kb, rel=1e-12, abs=0)
-    # The connected zero-rest network has positive curvature on all internal
-    # modes. At high T each contributes kB, in addition to 3 kB for rigid motion.
-    hot_cv, _ = result.heat_capacities(1e9)
-    assert hot_cv == pytest.approx((3 * len(system.numbers) - 3) * kb, rel=1e-10, abs=0)
-    return result.hessian
+    return driver.run(system.frame()).hessian
 
 
 def _phonon(system):
@@ -47,13 +37,17 @@ def _phonon(system):
 
 
 @dataclass(frozen=True)
-class Curvature:
+class Curvature(Case):
     name: str
     system: Callable[[], System]
     hessian: Callable[[System], np.ndarray]
     forces: str  # the row of the catalogue with the same energy
     extra: tuple[str, ...]  # Hessian requirements in addition to those of the force calculation
     error: float  # [eV/Å²]
+
+    @property
+    def needs(self) -> tuple[str, ...]:
+        return (*method(self.forces).needs, *self.extra)
 
 
 ROWS = [
@@ -65,27 +59,25 @@ ROWS = [
 ]
 
 
-@pytest.mark.parametrize(
-    "row", [pytest.param(r, id=r.name, marks=needs(*method(r.forces).needs, *r.extra)) for r in ROWS]
-)
-def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row, baseline):
+@cases("row", ROWS)
+def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row, baseline, check):
     system, solve = row.system(), method(row.forces)
     n = len(system.numbers)
     hessian = np.reshape(row.hessian(system), (3 * n, 3 * n))
-    np.testing.assert_allclose(hessian, hessian.T, rtol=0, atol=row.error)
+    check("asymmetry", abs(hessian - hessian.T), row.error, "eV/A^2")
 
     direction = np.random.default_rng(19).normal(size=(n, 3))
     direction /= np.linalg.norm(direction)
     step = 1e-3 * direction
     slope = (solve(system.moved(step), FORCE).forces - solve(system.moved(-step), FORCE).forces) / 2e-3
-    np.testing.assert_allclose(hessian @ direction.ravel(), -slope.ravel(), rtol=0, atol=row.error)
+    check("slope", abs(hessian @ direction.ravel() + slope.ravel()), row.error, "eV/A^2")
 
     # A shift of the whole system changes no force: the acoustic sum rule.
     shifts = np.tile(np.eye(3), (n, 1))
-    np.testing.assert_allclose(hessian @ shifts, 0, atol=row.error * np.sqrt(n))
+    check("shift", abs(hessian @ shifts), row.error * np.sqrt(n), "eV/A^2")
     if system.cell is None:
         # A turn takes the forces with it, at rest or not.
         start = baseline(solve) if row.system is solve.system else solve(system, FORCE)
-        for axis in np.eye(3):
+        for name, axis in zip("xyz", np.eye(3), strict=True):
             turned = hessian @ np.cross(axis, system.xyz).ravel()
-            np.testing.assert_allclose(turned, -np.cross(axis, start.forces).ravel(), rtol=0, atol=2 * row.error)
+            check(f"turn_{name}", abs(turned + np.cross(axis, start.forces).ravel()), 2 * row.error, "eV/A")

@@ -95,7 +95,7 @@ void measure(Session& s, Driver& driver)
 }
 
 ATV_PERF_CASE(s,
-              {"vibration.rrho.cpu", Backend::cpu, Scope::warm_e2e, "Hessian, projected modes and RRHO", {"network"}})
+              {"vibration.rrho-cpu", Backend::cpu, Scope::warm_e2e, "Hessian, projected modes and RRHO", {"network"}})
 {
     cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
     driver.on(vib::Phase::force).add(cpu::BondHarmonic{{2}, {0}});
@@ -103,11 +103,11 @@ ATV_PERF_CASE(s,
     measure(s, driver);
 }
 
-// atv_perf run --case vibration.rrho-capacity.cpu --size 128 --threads 1 --warmup 1 --repeats 5
-// 128 carbons, 378 modes, 50 to 1000 K in 50 K steps. AMD EPYC 9655, one active thread, 1 min load 38.55.
-// Best sweep 74.072 us in C++, 75.505 us in Python, 9.641 ms with one run_from_cartesian projection.
+// atv_perf run --case vibration.rrho-capacity-cpu --size 128 --threads 1 --warmup 1 --repeats 5
+// 128 carbons, 378 modes, 50 to 1000 K in 50 K steps. Each sample batches 2048 sweeps.
+// AMD EPYC 9655, one thread. Python best 75.965 us per sweep, 9.656 ms with one projection.
 // Reference: ideal-gas RRHO closed form (CODATA 2014), no executable to time.
-ATV_PERF_CASE(s, {"vibration.rrho-capacity.cpu", Backend::cpu, Scope::kernel, "RRHO heat capacity sweep", {"network"}})
+ATV_PERF_CASE(s, {"vibration.rrho-capacity-cpu", Backend::cpu, Scope::kernel, "RRHO heat capacity sweep", {"network"}})
 {
     const int n = network_size(s, 128);
     cpu::Frame frame(n);
@@ -136,7 +136,12 @@ ATV_PERF_CASE(s, {"vibration.rrho-capacity.cpu", Backend::cpu, Scope::kernel, "R
             capacities[i] = cpu::vib::Thermochem::heat_capacities(result, 50.0 * (i + 1));
     };
     s.warmup(sweep);
-    s.measure(capacities.size(), "temperature", sweep);
+    const BigInt sweeps = s.steps(2048);
+    s.measure(static_cast<double>(sweeps), "sweep", [&] {
+        for (BigInt i = 0; i < sweeps; ++i)
+            sweep();
+    });
+    s.metric("temperatures_per_sample", static_cast<double>(sweeps) * capacities.size(), "count");
     constexpr double kb = cpu::vib::nist::BOLTZMANN / cpu::vib::nist::HARTREE2J;
     double error = 0;
     for (const auto& [cv, cp] : capacities)
@@ -151,7 +156,7 @@ ATV_PERF_CASE(s, {"vibration.rrho-capacity.cpu", Backend::cpu, Scope::kernel, "R
 
 #ifdef ATV_HAS_CUDA
 ATV_PERF_CASE(s,
-              {"vibration.rrho.cuda", Backend::cuda, Scope::warm_e2e, "Hessian, projected modes and RRHO", {"network"}})
+              {"vibration.rrho-cuda", Backend::cuda, Scope::warm_e2e, "Hessian, projected modes and RRHO", {"network"}})
 {
     ATV::cuda::vib::Hessian driver;
     driver.set_evaluator(ATV::cuda::BondHarmonic{{2}, {0}});
