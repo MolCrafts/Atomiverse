@@ -6,8 +6,15 @@ Use a neutral closed-shell molecule containing H, C, N or O. The molecular
 calculation uses raw distances even when the Frame carries a box. It does
 not include periodic images, spin polarization, cell stress or dispersion.
 Supply the published Hubbard derivatives in Hartree explicitly. The table
-is indexed by atomic number. Missing, zero or nonfinite entries for any
-atom in the Frame raise an error.
+is indexed by atomic number. The read-only property `method.hubbard_du_ha`
+returns `None` until you set the table, then returns the supplied values.
+An absent table, a nonfinite entry or a zero
+for a required element in a partially filled table raises an error. For
+a 3ob cluster, `method.set_hubbard_derivatives([0.0] * 96)` explicitly
+selects the second-order limit for both ground and excited states.
+Also call `method.set_hydrogen_damping(None)` to recover ordinary undamped
+3ob DFTB2. See [third-order singlets](semiempirical-td-dftb.md#third-order-singlets)
+for the response calculation.
 
 ```python
 import atomiverse as atv

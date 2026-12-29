@@ -10,6 +10,9 @@ Harmonic = _cpp.AngleHarmonic
 #: ``cpu::AngleCosine(K [energy] per type)`` / ``cuda::AngleCosine``.
 Cosine = _cpp.AngleCosine
 
+#: Displaced cosine with per-type depth (shift) or amplitude (delta) and theta0 [rad].
+CosineShift = _cpp.AngleCosineShift
+
 #: Squared cosine difference with per-type K [energy] and theta0 [rad].
 CosineSquared = _cpp.AngleCosineSquared
 
@@ -18,7 +21,7 @@ Fourier = _cpp.AngleFourier
 SDK = _cpp.AngleSDK
 Table = _cpp.AngleTable
 
-__all__ = ["SDK", "Charmm", "Cosine", "CosineSquared", "Fourier", "Harmonic", "Table"]
+__all__ = ["SDK", "Charmm", "Cosine", "CosineShift", "CosineSquared", "Fourier", "Harmonic", "Table"]
 
 if hasattr(_cpp, "AngleClass2"):
     Class2 = _cpp.AngleClass2
