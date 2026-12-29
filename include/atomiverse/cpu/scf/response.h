@@ -19,6 +19,7 @@ namespace ATV::cpu::scf
 {
 
 struct SCFInitialGuess;
+class UHF;
 
 /// @brief Nuclear Hessian of a mean-field or correlated method.
 ///
@@ -53,12 +54,13 @@ class Hessian
     Method* mf_ = nullptr;
 };
 
-/// @brief Static dipole polarizability of a converged closed-shell RHF.
+/// @brief Static dipole polarizability of a converged RHF or UHF reference.
 ///
-/// Mirrors a property object on the mean field, not `RHF` itself. Call
+/// For UHF use a stable, integer-occupation, all-electron vacuum reference
+/// with exact Coulomb and exchange and no applied field. Call
 /// `mf.calc_energy` first. `run` solves the three electric-field CPHF responses
 /// and returns α_ab = ∂μ_a/∂F_b [a.u.].
-/// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
+/// @tparam Method Concrete mean-field type. Instantiated for `RHF` and `UHF`.
 template <typename Method>
 class Polarizability
 {
@@ -75,6 +77,9 @@ class Polarizability
   private:
     Method* mf_ = nullptr;
 };
+
+template <>
+xt::xtensor<double, 2> Polarizability<UHF>::run() const;
 
 /// @brief Result of the Seeger-Pople stability analysis of a converged RHF
 ///        solution (Seeger & Pople, J. Chem. Phys. 66, 3045 (1977),
@@ -125,6 +130,40 @@ class Stability
 
   private:
     const Method* mf_ = nullptr;
+};
+
+/// @brief Lowest Seeger–Pople curvatures of a real unrestricted determinant [Hartree].
+struct UHFStabilityResult
+{
+    double internal_eigenvalue;        ///< Real spin-preserving rotations [Ha].
+    double real_to_complex_eigenvalue; ///< Imaginary spin-preserving rotations [Ha].
+    double uhf_to_ghf_eigenvalue;      ///< Coupled spin-mixing rotations [Ha].
+
+    /// @brief Is the internal curvature at least −1e-5 Ha?
+    [[nodiscard]] bool internal_stable() const { return internal_eigenvalue >= -1e-5; }
+    /// @brief Is the complex curvature at least −1e-5 Ha?
+    [[nodiscard]] bool real_to_complex_stable() const { return real_to_complex_eigenvalue >= -1e-5; }
+    /// @brief Is the spin-mixing curvature at least −1e-5 Ha?
+    [[nodiscard]] bool uhf_to_ghf_stable() const { return uhf_to_ghf_eigenvalue >= -1e-5; }
+};
+
+/// @brief Diagnose the latest real, integer-occupied UHF solution without rotating its orbitals.
+template <>
+class Stability<UHF>
+{
+  public:
+    /// @brief Bind a UHF reference.
+    /// @param mf Method that must outlive this analysis.
+    explicit Stability(const UHF& mf) : mf_(mf) {}
+
+    /// @brief Search all three rotation spaces without point-group restrictions.
+    /// @return Lowest curvatures [Ha] with a −1e-5 Ha stability threshold.
+    /// @throws std::runtime_error Without a converged SCF or if Davidson fails.
+    /// @throws std::invalid_argument For unsupported Hamiltonians or empty rotation spaces.
+    [[nodiscard]] UHFStabilityResult run() const;
+
+  private:
+    const UHF& mf_;
 };
 
 } // namespace ATV::cpu::scf

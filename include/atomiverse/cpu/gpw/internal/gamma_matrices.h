@@ -3,6 +3,8 @@
 ///        analytic GTH pseudopotential.
 #pragma once
 
+#include <array>
+#include <span>
 #include <vector>
 
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
@@ -53,6 +55,19 @@ struct GammaMatrices
 /// @return All three matrices.
 GammaMatrices gamma_matrices(const GpwAoBasis& ao, const std::vector<GpwAtom>& atoms, const double cell[3],
                              bool periodic, bool local_on_grid);
+
+/// @brief Add analytic local forces with the same nearest images and Gaussian screen as the Γ matrix.
+/// @param geometry Basis functions, potential centers and cell [Bohr].
+/// @param derivatives Center derivatives per basis function and direction.
+/// @param radii Support of each derivative [Bohr].
+/// @param owner Atom of each basis function.
+/// @param images Lattice half-counts covering the derivatives.
+/// @param density Spin-summed density matrix.
+/// @param forces Forces per atom [Hartree/Bohr].
+void add_local_gamma_forces(const GpwGeometry& geometry, std::span<const std::array<GridBasisFunction, 3>> derivatives,
+                            std::span<const std::array<double, 3>> radii, std::span<const int> owner,
+                            const int images[3], const linalg::RealMatrix& density,
+                            std::vector<std::array<double, 3>>& forces);
 
 /// @brief The overlap alone, equal to the last bit to the one of
 ///        `gamma_matrices`.

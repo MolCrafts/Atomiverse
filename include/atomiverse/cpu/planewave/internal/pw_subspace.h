@@ -30,10 +30,13 @@ void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l, AccReal* out
 /// @param real_bloch All columns obey the same conjugate reflection.
 /// @param min_norm2 Drop projected columns below this squared norm.
 /// @param dropped If supplied, append the original indices of rejected columns.
+/// @param metric Optional S times each input column, updated alongside it.
+/// @param projected Optional B† times each input column, updated alongside it.
 /// @return Rank after compacting independent directions in place.
 int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int kept, int n_sub,
                    std::vector<double>& overlaps, bool real_bloch = false, AccReal min_norm2 = 1e-12,
-                   std::vector<int>* dropped = nullptr);
+                   std::vector<int>* dropped = nullptr, std::span<std::complex<AccReal>> metric = {},
+                   std::span<std::complex<AccReal>> projected = {});
 
 /// @brief Build the initial Davidson subspace for the current k-point.
 ///

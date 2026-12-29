@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include <gtest/gtest.h>
+#include <limits>
 #include <numbers>
 
 #include "../../support/model_surfaces.h"
@@ -42,6 +43,23 @@ std::vector<ATV::cpu::Frame> spread_beads()
         }
     }
     return beads;
+}
+
+ATV::cpu::Frame skew_bead(double x, double y, double tilt = 3)
+{
+    using namespace ATV;
+    auto h = Mat3::diagonal(8, 8, 8);
+    h(0, 1) = tilt;
+    h(0, 2) = 1;
+    h(1, 2) = 2;
+    cpu::Frame f(1);
+    f.box = cpu::Box(h);
+    f.span(kAtom_tag)[0] = 1;
+    f.span(kAtom_mass)[0] = 1;
+    f.span(kAtom_x)[0] = 1.5 + x;
+    f.span(kAtom_y)[0] = 1 + y;
+    f.span(kAtom_z)[0] = 1;
+    return f;
 }
 } // namespace
 
@@ -94,6 +112,63 @@ TEST(Rpmd, RunCountsBothExplicitPeriodicLinks)
     EXPECT_NEAR(ring.spring(), 2 * omega * omega * 64, 1e-9);
     EXPECT_EQ(ring.bead(1).span(kAtom_image)[0], 1);
     EXPECT_DOUBLE_EQ(f.span(kAtom_x)[0], 4.);
+}
+
+// Two equal links at unit mass and temperature give S = (4 pi)^2 |link|^2.
+TEST(Rpmd, RunUsesFullLatticeForExplicitImages)
+{
+    auto f = skew_bead(0, 0);
+    auto other = skew_bead(5.25, 3.5);
+    auto image = other.span(ATV::kAtom_image);
+    image[0] = 1;
+    image[1] = -1;
+    image[2] = 1;
+    Rpmd ring(2, 1, .001);
+    ring.initialize({f, other});
+    ring.run(f, 0);
+    // H (1,-1,1) = (6,-6,8).
+    EXPECT_NEAR(ring.spring(), 31079.384259030387, 1e-9);
+    EXPECT_DOUBLE_EQ(f.span(ATV::kAtom_x)[0], 10.125);
+    EXPECT_EQ(f.span(ATV::kAtom_image)[1], -1);
+}
+
+TEST(Rpmd, RunFindsNearestCartesianLink)
+{
+    auto f = skew_bead(0, 0);
+    Rpmd ring(2, 1, .001);
+    ring.initialize({f, skew_bead(5.25, 3.5)}, true);
+    ring.run(f, 0);
+    // Fractional rounding leaves d unchanged. Subtracting a gives (-2.75,3.5,0).
+    EXPECT_NEAR(ring.spring(), 3128.6645951453265, 1e-9);
+    EXPECT_EQ(ring.bead(1).span(ATV::kAtom_image)[0], -1);
+}
+
+TEST(Rpmd, RunFindsDistantImageUnderLargeShear)
+{
+    auto f = skew_bead(0, 0, 83);
+    Rpmd ring(2, 1, .001);
+    ring.initialize({f, skew_bead(35.5, 3.5, 83)}, true);
+    ring.run(f, 0);
+    // d + 6a - b = (0.5,-4.5,0). The centroid is (1.75,-1.25,1).
+    EXPECT_NEAR(ring.spring(), 3237.230243557309, 1e-9);
+    EXPECT_EQ(f.span(ATV::kAtom_image)[0], 2);
+    EXPECT_EQ(f.span(ATV::kAtom_image)[1], -1);
+}
+
+TEST(Rpmd, RunRejectsTiedTriclinicClosingLink)
+{
+    auto f = skew_bead(0, 0);
+    Rpmd ring(3, 1, .001);
+    ring.initialize({f, skew_bead(2, .5), skew_bead(4, 1)}, true);
+    EXPECT_THROW(ring.run(f, 0), std::invalid_argument);
+}
+
+TEST(Rpmd, RunRejectsTriclinicWinding)
+{
+    auto f = skew_bead(0, 0);
+    Rpmd ring(3, 1, .001);
+    ring.initialize({f, skew_bead(3, 0), skew_bead(6, 0)}, true);
+    EXPECT_THROW(ring.run(f, 0), std::invalid_argument);
 }
 
 TEST(Rpmd, SetSlowEvaluatorRejectsInvalidGroups)
@@ -182,4 +257,39 @@ TEST(Rpmd, RunAfterFailedEvaluationThrows)
     EXPECT_THROW(ring.run(f, 1), std::domain_error);
     EXPECT_EQ(ring.steps(), 1);
     EXPECT_THROW(ring.run(f, 1), std::logic_error);
+}
+
+TEST(Rpmd, SetLocalPileValidatesSettingsAndLocksAtZeroSteps)
+{
+    Rpmd ring(4, .8, .002);
+    EXPECT_FALSE(ring.tau_centroid());
+    EXPECT_FALSE(ring.pile_seed());
+    for (double tau : {0., -1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(ring.set_local_pile(tau), std::invalid_argument);
+    EXPECT_THROW(Rpmd(4, .8, .002, 1.).set_local_pile(.04), std::invalid_argument);
+    ring.set_local_pile(.04);
+    EXPECT_EQ(ring.pile_seed(), 1U);
+    ring.set_local_pile(.02, 41);
+    EXPECT_EQ(ring.tau_centroid(), .02);
+    EXPECT_EQ(ring.pile_seed(), 41U);
+    auto frame = spread_beads().front();
+    EXPECT_THROW(ring.run(frame, 0), std::invalid_argument);
+    ring.set_evaluator(trap());
+    ring.run(frame, 0);
+    EXPECT_THROW(ring.set_local_pile(.02, 42), std::logic_error);
+}
+
+TEST(Rpmd, RunPlacesFirstPileDrawBeforeThePositionDrift)
+{
+    // Ceriotti et al., JCP 133, 124104 (2010), Eqs. 26-36. For a uniform
+    // start the centroid drifts with the first OU draw plus a half-kick.
+    // Seed 41, first Box-Muller draw of the centroid stream.
+    auto frame = spread_beads().front();
+    Rpmd ring(2, .8, .002);
+    ring.set_evaluator(trap());
+    ring.set_local_pile(.04, 41);
+    ring.run(frame, 1);
+    constexpr double xi = -.0805890976061832;
+    const double drift = std::sqrt(.8 * -std::expm1(-.002 / .04)) * xi - .001 * 2 * .3;
+    EXPECT_NEAR(frame.span(ATV::kAtom_x)[0], .3 + .002 * drift, 1e-12);
 }

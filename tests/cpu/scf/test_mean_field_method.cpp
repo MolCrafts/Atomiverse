@@ -63,6 +63,12 @@ class LaplacianFunctional final : public ATV::electronic::XcFunctional
 
 } // namespace
 
+TEST(MeanFieldMethod, DiisErrorRejectsMissingResult)
+{
+    const RHF rhf{BasisSet::STO3G};
+    EXPECT_THROW(static_cast<void>(rhf.diis_error()), std::logic_error);
+}
+
 TEST(MeanFieldMethod, DefaultBudgetIsIterationCap)
 {
     // HF is a pure tag; a mean-field method is a nestable Driver, not a
