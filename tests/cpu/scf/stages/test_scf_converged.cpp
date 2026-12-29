@@ -3,7 +3,7 @@
 ///        (cpu/scf/stages/scf_converged.h): one Criterion whose launch()
 ///        measures ΔE and the DIIS error and whose verdict() judges them —
 ///        default binding, first-iteration and dual-criterion verdicts,
-///        reset(), and bit parity with `internal::DualConvergenceCheck`.
+///        and reset().
 
 #ifdef ATV_HAS_HF
 
@@ -29,9 +29,6 @@
 #include "atomiverse/cpu/scf/grid.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-#include "atomiverse/cpu/scf/internal/dual_convergence_check.h"
-#include "atomiverse/cpu/scf/internal/scf_types.h"
-
 #include "atomiverse/cpu/scf/stages/scf_converged.h"
 
 #include "cpu/driver/driver_test_helpers.h"
@@ -39,10 +36,8 @@
 
 using namespace ATV;
 using atv_test::scf::at_stage;
-using atv_test::scf::ScalarBitEqual;
 using cpu::scf::RealMatrix;
 using cpu::scf::RealVector;
-using cpu::scf::internal::DualConvergenceCheck;
 
 // Structural contract of the stage under test.
 static_assert(std::is_base_of_v<cpu::Criterion, cpu::scf::ScfConverged>,
@@ -177,24 +172,24 @@ TEST(ScfConverged, ResetClearsPrevEnergy)
     EXPECT_TRUE(std::isinf(crit.delta_energy()));
 }
 
-TEST(ScfConverged, VerdictMatchesDualConvergenceCheckRestricted)
+TEST(ScfConverged, VerdictFollowsBothTolerancesOverARestrictedRun)
 {
     double e_total = 0.0;
     RealMatrix err_a = xt::zeros<double>({2, 2});
-    RealMatrix err_b = xt::zeros<double>({2, 2});
+    const RealMatrix err_b = xt::ones<double>({2, 2}); // a restricted run must not read it
 
     cpu::scf::ScfConverged crit(1e-9, 1e-4, /*restricted=*/true, e_total, err_a, err_b);
-    DualConvergenceCheck oracle(1e-9, 1e-4);
     crit.reset();
-    oracle.reset();
 
     cpu::Context rt;
     cpu::Frame fr = atv_test::make_trivial_frame();
     ConvergenceMetrics m;
     auto lc = at_stage(rt, fr, scf::Phase::check);
 
-    const double energies[4] = {-1.0, -1.0000001, -1.0000001, -1.0000001};
-    const double err_scales[4] = {1.0, 0.5, 0.0, 0.0};
+    const double energies[] = {-1.0, -1.0000001, -1.0000001, -1.0000001};
+    const double err_scales[] = {1.0, 0.0, 0.5, 0.0};
+    // No earlier energy, energy still moving, error too large, both met.
+    const Verdict expected[] = {Verdict::Continue, Verdict::Continue, Verdict::Continue, Verdict::Converged};
     for (int i = 0; i < 4; ++i)
     {
         // NOLINTNEXTLINE(clang-analyzer-deadcode.DeadStores): the criterion holds a reference to it
@@ -202,42 +197,36 @@ TEST(ScfConverged, VerdictMatchesDualConvergenceCheckRestricted)
         err_a = err_scales[i] * xt::ones<double>({2, 2});
 
         crit.launch(lc);
-        auto v_ref = oracle.step(energies[i], err_a); // restricted ⇒ no β
 
-        EXPECT_TRUE(ScalarBitEqual(crit.diis_error(), v_ref.err_norm)) << "i=" << i;
+        EXPECT_EQ(crit.diis_error(), 2.0 * err_scales[i]) << "i=" << i;
         auto state = garbage_state(fr, rt, m);
-        Verdict expected = v_ref.converged ? Verdict::Converged : Verdict::Continue;
-        EXPECT_EQ(crit.verdict(state), expected) << "i=" << i;
+        EXPECT_EQ(crit.verdict(state), expected[i]) << "i=" << i;
     }
 }
 
 TEST(ScfConverged, DiisErrorCombinesAlphaBetaFrobeniusNormUnrestricted)
 {
-    double e_total = 0.0;
+    double e_total = -1.0;
     RealMatrix err_a = xt::zeros<double>({2, 2});
     RealMatrix err_b = xt::zeros<double>({2, 2});
 
     cpu::scf::ScfConverged crit(1e-9, 1e-4, /*restricted=*/false, e_total, err_a, err_b);
-    DualConvergenceCheck oracle(1e-9, 1e-4);
     crit.reset();
-    oracle.reset();
 
     cpu::Context rt;
     cpu::Frame fr = atv_test::make_trivial_frame();
     auto lc = at_stage(rt, fr, scf::Phase::check);
 
-    const double ea_scales[3] = {0.3, 0.1, 0.0};
-    const double eb_scales[3] = {0.4, 0.2, 0.0};
+    const double ea_scales[] = {3.0, 0.0, 0.0};
+    const double eb_scales[] = {4.0, 2.0, 0.0};
+    const double expected[] = {10.0, 4.0, 0.0};
     for (int i = 0; i < 3; ++i)
     {
-        // NOLINTNEXTLINE(clang-analyzer-deadcode.DeadStores): the criterion holds a reference to it
-        e_total = -1.0;
         err_a = ea_scales[i] * xt::ones<double>({2, 2});
         err_b = eb_scales[i] * xt::ones<double>({2, 2});
 
         crit.launch(lc);
-        auto v_ref = oracle.step(-1.0, err_a, &err_b); // combined α/β Frobenius
-        EXPECT_TRUE(ScalarBitEqual(crit.diis_error(), v_ref.err_norm)) << "i=" << i;
+        EXPECT_EQ(crit.diis_error(), expected[i]) << "i=" << i;
     }
 }
 

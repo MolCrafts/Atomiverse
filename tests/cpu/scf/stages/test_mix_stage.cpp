@@ -35,7 +35,6 @@
 
 #include "atomiverse/cpu/linalg/internal/diis_mixer.h"
 #include "atomiverse/cpu/scf/internal/level_shift.h"
-#include "atomiverse/cpu/scf/internal/scf_types.h"
 
 #include "atomiverse/cpu/scf/stages/mix_stage.h"
 

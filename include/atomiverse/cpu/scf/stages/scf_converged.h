@@ -1,11 +1,9 @@
 /// @file cpu/scf/stages/scf_converged.h
 /// @brief cpu::scf::ScfConverged — the SCF `check` stage as a Criterion.
 ///
-/// The whole-object incarnation of `internal::DualConvergenceCheck`: measure
-/// and judge in ONE Component. Bound to `scf::Phase::check`, its `launch()`
-/// MEASURES the energy change and the combined α/β DIIS-error Frobenius norm
-/// (byte-for-byte the `DualConvergenceCheck::step` arithmetic) into its own
-/// plainly-named members; its `verdict()` JUDGES those members against the two
+/// Measure and judge in ONE Component. Bound to `scf::Phase::check`, its
+/// `launch()` MEASURES the energy change and the combined α/β DIIS-error
+/// Frobenius norm into its own plainly-named members; its `verdict()` JUDGES those members against the two
 /// tolerances and, when requested, the change in restricted density.
 ///
 /// It never writes `ConvergenceMetrics` or the loop's status — it only RETURNS a
@@ -76,11 +74,9 @@ class ScfConverged : public cpu::Criterion
     /// @brief MEASURE ΔE and the DIIS-error norm for the iteration just built.
     ///
     /// Self-guards on `scf::Phase::check`. The first launch after `reset()`
-    /// reports ΔE = +∞ (no prior energy), mirroring
-    /// `DualConvergenceCheck::step`. The DIIS error reproduces
-    /// `DualConvergenceCheck::step` exactly: restricted uses ‖err_α‖_F;
-    /// unrestricted combines √(‖err_α‖² + ‖err_β‖²). Writes only its own
-    /// members — never `ConvergenceMetrics`.
+    /// reports ΔE = +∞ (no prior energy). The DIIS error of a restricted run
+    /// is ‖err_α‖_F; an unrestricted one combines √(‖err_α‖² + ‖err_β‖²).
+    /// Writes only its own members — never `ConvergenceMetrics`.
     /// @param ctx Launch context; `ctx.at(scf::Phase::check)` is the self-guard.
     void launch(const LaunchContext& ctx) override
     {

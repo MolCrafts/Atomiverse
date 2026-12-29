@@ -29,7 +29,6 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 
 #include "atomiverse/cpu/scf/internal/density_builder.h"
-#include "atomiverse/cpu/scf/internal/scf_types.h"
 
 #include "atomiverse/cpu/scf/stages/density_stage.h"
 

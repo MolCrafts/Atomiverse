@@ -28,7 +28,6 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 
 #include "atomiverse/cpu/scf/internal/eigen_solver.h"
-#include "atomiverse/cpu/scf/internal/scf_types.h"
 
 #include "atomiverse/cpu/scf/stages/diagonalize_stage.h"
 

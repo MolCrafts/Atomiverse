@@ -103,7 +103,7 @@ the setters `set_hubbard_derivatives`, `set_convergence`, `set_max_iter` and
 into `cpu::Evaluate` at `evaluate::Phase::evaluate`. Diagnostics after a run:
 `last_scc_residual()`, `last_scc_iterations()`, `last_e3()`. SK, Hubbard
 \(U\) and repulsives are static in-tree transcribed mio-1-1 H/C/N/O tables
-(`basis_data/dftb_mio_tables.h`, H–H via `internal::MioHHTable`); there is no
+(`basis_data/dftb_mio_tables.h`, `basis_data/dftb_mio_sk_tables.h`); there is no
 runtime `.skf` parser. Third-order Hubbard derivatives are **not** in that
 table: they are explicit `set_hubbard_derivatives` input in Ha, set to the published
 3ob values `basis_data::k3obHubbardDerivsHa`.
@@ -235,7 +235,7 @@ const double E_eV = frame.meta.get(kEnergy);
 | Method | `include/atomiverse/cpu/semiempirical/dftb3.h` |
 | Impl | `src/cpu/semiempirical/dftb3.cpp` |
 | SCC kernel (private) | `internal/dftb3_scc.h` |
-| mio-1-1 SK | `…/basis_data/dftb_mio_tables.h`, `…/basis_data/dftb_mio_hh_sk.h` |
+| mio-1-1 SK | `…/basis_data/dftb_mio_tables.h`, `…/basis_data/dftb_mio_sk_tables.h` |
 
 ### Validation
 
@@ -258,7 +258,7 @@ For homonuclear H₂ at \(r=0.74\) Å, \(\Delta q\equiv 0\) so
 
 | Twin | \(E\) [eV] | Notes |
 | ---- | ---------: | ----- |
-| DFTB3 H₂ | **−18.366350522958** | shared `MioHHTable` |
+| DFTB3 H₂ | **−18.366350522958** | shared `MioSkTable` |
 | DFTB2 H₂ / DFTB+ 24.1 pin | **−18.36635052** | residual ~3×10⁻⁹ eV |
 
 This is a recorded check, not a gate of this section (no standing unit test

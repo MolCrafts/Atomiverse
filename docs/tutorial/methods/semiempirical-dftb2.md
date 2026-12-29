@@ -146,8 +146,8 @@ that exceeds the iteration cap raises an exception.
 **SK sets.** `DftbSkSet::MioSketch` is DFTB.org **mio-1-1** H/C/N/O — onsite
 energies, Hubbard \(U\), the full two-centre SK grids and the spline
 repulsive for every ordered pair, transcribed from the released `.skf` by
-[`tools/gen_dftb_mio_tables.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/gen_dftb_mio_tables.py) into `basis_data/dftb_mio_sk_tables.h` (H–H also
-in `basis_data/dftb_mio_hh_sk.h`); despite the name, no pair is a sketch.
+[`tools/gen_dftb_mio_tables.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/gen_dftb_mio_tables.py)
+into `basis_data/dftb_mio_sk_tables.h`; despite the name, no pair is a sketch.
 `DftbSkSet::ThreeOb` is DFTB.org **3ob-3-1** organic CHNO
 (`basis_data/dftb_3ob_tables.h`). There is no runtime `.skf` parser; tables
 store length in Bohr and energy in Ha, converted at the use site. Elements
@@ -228,8 +228,8 @@ pin reduces to band + repulsive.
 
 | Piece | Source in ATV | Oracle twin |
 | ----- | ------------- | ----------- |
-| H–H \(H_{ss}\), \(S_{ss}\) radial grids | `dftb_mio_hh_sk.h` (mio-1-1) | DFTB+ `H-H.skf` |
-| H onsite \(E_s\), Hubbard \(U\) | same header | mio-1-1 |
+| H–H \(H_{ss}\), \(S_{ss}\) radial grids | `dftb_mio_sk_tables.h` (mio-1-1) | DFTB+ `H-H.skf` |
+| H onsite \(E_s\), Hubbard \(U\) | `dftb_mio_tables.h` | mio-1-1 |
 | Repulsive | mio-1-1 spline (static) | DFTB+ spline |
 
 | Setting | Value |
