@@ -157,7 +157,7 @@ keeping the $\mathbf{G}$ that satisfy
 The number of plane waves scales as
 $N_G \propto E_{\mathrm{cut}}^{3/2}\,\Omega$ ($\Omega$ = cell volume).
 A typical cutoff for silicon is 30 Ry (~10³ plane waves for the 2-atom cell);
-the example uses a smaller 15 Ry so it finishes in seconds.
+`examples/cpp/09_pw.cpp` uses a smaller 15 Ry so it finishes in seconds.
 
 ## k-point sampling
 
@@ -179,12 +179,9 @@ same energy, forces and stress.
 
 The self-consistent loop has the same *shape* as every other SCF in Atomiverse —
 build an effective Hamiltonian, diagonalize, rebuild the density, check
-convergence — but the ingredients are different. In the plane-wave code the loop
-lives inside the concrete method `cpu::pw::PW`, which drives its step helpers
-(`cpu::pw::internal::PoissonSolver`, `XCBuilder`, `VeffBuilder`,
-`DavidsonSolver`, `DensityBuilder`, `ConvergenceCheck`) in a fixed order. These
-helpers are owned by the solver; they are **not** Plan components and carry no
-phase enum.
+convergence — but the ingredients are different. The method `cpu::pw::PW` is a
+`cpu::Driver<pw::Phase>` and owns the loop. Its stages run in the order `veff`
+(items 1–3 below), `diagonalize`, `density`, `mix`, `check`.
 
 **1. Hartree potential (Poisson, reciprocal space).** Solve
 $V_{\mathrm{H}}(\mathbf{G}) = 4\pi\,\rho(\mathbf{G})/G^2$ for
@@ -216,8 +213,9 @@ states. Feeding it straight back diverges, so **Pulay mixing** (DIIS in density
 space) extrapolates from the history of input/output densities; `PW`
 takes the mixed fraction and the length of the history in `set_mixing`.
 
-**6. Convergence.** Measured by the RMS change in density; a short warmup
-suppresses false convergence from the initial guess.
+**6. Convergence.** Measured by the L2 norm of the change in density before
+mixing, $\lVert\rho_{\mathrm{out}}-\rho_{\mathrm{in}}\rVert_2$. A sweep counts only
+when its bands were solved to their final tolerance.
 
 ### Forces with an initially empty spin channel
 
@@ -286,7 +284,8 @@ energy.
 
 ## Build and run the example
 
-The plane-wave path needs FFTW3 at build time.
+The plane-wave path needs FFTW3 at build time. Configure with
+`-DATV_BUILD_PW=ON -DATV_BUILD_EXAMPLES=ON` and build the target `09_pw`.
 
 The example builds the 2-atom silicon diamond cell, configures `PW`
 (15 Ry, $2\times2\times2$ mesh), runs it through `cpu::single_point`, and prints the
@@ -296,13 +295,12 @@ total energy in Ry, Hartree, and eV.
 
 Use diamond silicon with explicit lattice vectors and fractional or Cartesian
 coordinates. Record the pseudopotential file and checksum, valence electrons,
-functional, cutoff units, mesh, and occupation convention. Replace placeholder
-paths with real project-relative files.
+functional, cutoff units, mesh, and occupation convention.
 
 Converge the cutoff at fixed mesh, then the mesh at fixed cutoff. Inspect
 energy per atom and stress before constructing a volume–energy curve. Cell
 changes alter the finite plane-wave space, so stress may need tighter
-convergence than energy. Historical suggestions for a production cutoff are
+convergence than energy. A cutoff suggested for another system is
 not a substitute for this study.
 
 ## Selecting Perdew–Zunger correlation
@@ -382,7 +380,8 @@ breakdown stays on `last_result()`). Run it through the one-pass
 #include "atomiverse/cpu/planewave/pw.h"
 
 cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-               30.0};      // wavefunction cutoff [Ry]
+               30.0,       // wavefunction cutoff [Ry]
+               cpu::xc::XCType::LSDA}; // match the LDA potential; the default is PBE
 pw.set_k_points({{4, 4, 4}, /*gamma_centered=*/true});
 pw.set_convergence(1e-6);  // SCF tolerance on the density change
 
@@ -395,7 +394,7 @@ const auto& r = pw.last_result();
 By default PW selects a unique NC provider for each atomic number.
 For a file-free silicon calculation, put
 `std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4")`
-in that list.
+in that list and keep the PBE default.
 For different scalar NC physics, derive `NormConservingPotential` and supply
 immutable radial tables plus the batched local value/derivative operation.
 PW owns all transforms, force contractions and electronic iteration. The
@@ -442,7 +441,7 @@ first provider for every atom.
 
 ## Self-consistent TS dispersion
 
-Use `ATV::pw::TS{1e-8}` as the fifth PW constructor argument. The number
+Use `ATV::pw::TS{1e-8}` as the fourth PW constructor argument. The number
 is the absolute image-shell energy threshold in Hartree. Use restricted
 Γ-point PBE, Fermi–Dirac occupations and a norm-conserving UPF with an
 atomic density for each element (H through Ar).
@@ -514,13 +513,12 @@ immutable NC provider + cpu::Frame (Si diamond, 2 atoms) + PW
   → PW::build(frame)         // validate identity and snapshot physical data
   → PW::calc_energy(frame):          // geometry-dependent setup rebuilt each run:
       Ewald sum, G-vectors, FFT plans, V_loc, KB projectors
-      SCF loop (internal step helpers, fixed order):
-        PoissonSolver   → V_H(G)
-        XCBuilder       → V_xc(G)  via FFT + LDA
-        VeffBuilder     → V_eff = V_loc + V_H + V_xc
-        DavidsonSolver  → lowest N_occ bands per k-point
-        DensityBuilder  → ρ(G) + Pulay mixing
-        ConvergenceCheck→ ||ρ_out − ρ_in|| < tol, before mixing
+      SCF loop (stages of pw::Phase):
+        veff        → V_H(G), V_xc(G) via FFT, V_eff = V_loc + V_H + V_xc
+        diagonalize → Davidson: lowest bands per k-point
+        density     → ρ_out(G) and the residual ||ρ_out − ρ_in||
+        mix         → Pulay mixing
+        check       → residual < tol
   → PWResult{energy [Ry], energy_ha, converged, iterations}
 ```
 
@@ -542,7 +540,7 @@ scalars each iteration. The host keeps the geometry work: problem assembly and
 the per-k tables.
 
 ```cpp
-cuda::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si_lda_nc.upf")}, 15.0, cpu::xc::XCType::LSDA};
+ATV::cuda::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si_lda_nc.upf")}, 15.0, cpu::xc::XCType::LSDA};
 pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 pw.build(frame);
 const auto& r = pw.calc_energy(frame);    // r.energy [Ry], r.energy_ha [Ha]
@@ -554,9 +552,8 @@ spin and fixed or smeared occupations. Each CUDA rank computes the full k mesh
 and reports `n_kpts_local == n_kpts`. CPU PW distributes k-points across MPI
 ranks.
 
-CPU↔CUDA agreement at identical settings is asserted end-to-end by
-`pw-cuda-lda-si` (`--device=both`), which also carries the
-ABINIT-class literature window.
+CPU and CUDA silicon energies at identical settings are compared in this
+[record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/rks).
 
 ## Fixed triplet hydrogen on a k mesh
 
@@ -599,61 +596,39 @@ well as the fixed magnetization. PW starts with zero beta density for
 this triplet. Use `starting_magnetization(1)=1.0` in QE 7.6 to match
 that initial polarization. The result agrees within 1e-5 Ha and 1e-4 Ha/Bohr.
 With that input omitted, QE reports convergence but prints a large SCF
-force correction and misses both limits. The two archived inputs in
+force correction and misses both limits. The two inputs in
 [`pw/empty-spin/pins`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/empty-spin/pins) are `pbe-mesh-polarized` and `pbe-mesh`.
 The comparison covers unstrained energy and forces only.
 
-The following numerical material is retained from the source snapshot.
-It was not rerun for this editorial revision; match its input and provenance
-before using it as a validation target.
-
 ## Reference results: Silicon Diamond
 
-Tutorial settings: **ecut = 15 Ry**, **2×2×2 k points** (seconds, not production):
+Settings: \(a = 5.43\) Å, `Si_lda_nc.upf`, LSDA, **ecut = 15 Ry**, Γ-centred
+**2×2×2 k points** (seconds, not production):
 
 | | Atomiverse |
 |---|---:|
 | Converged | yes (5 iters) |
-| \(E_\mathrm{total}\) | **−15.670898 Ry** |
-| | **−7.835449 Ha** |
-| | **−213.213424 eV** |
+| \(E_\mathrm{total}\) | **−15.671384 Ry** |
+| | **−7.835692 Ha** |
+| | **−213.220040 eV** |
 
 For reference, the PseudoDojo deltafactor **converged** \(E_\mathrm{min}\) for
 this exact UPF is −16.916 Ry (−230.158 eV per cell at \(a_0\approx 5.47\) Å) —
 not the same ecut/k-mesh as the tutorial. Absolute PW energies shift with basis
-completeness; production acceptance in the regressions suite compares **EOS**
-(\(a_0\), \(B_0\)) rather than raw total energy. See
-the regression reference notes.
+completeness, so compare an **equation of state**
+(\(a_0\), \(B_0\)) between programs rather than the raw total energy.
 
 ```cpp
-cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("…/Si_lda_nc.upf")}, 15.0};  // tutorial; ~30 Ry for production Si
+cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")}, 15.0, cpu::xc::XCType::LSDA};
 pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 cpu::single_point(frame, pw);           // frame.meta.get(kEnergy) (eV)
 auto res = pw.last_result();            // Ry / Ha on the result object
 ```
 
-This tutorial assumes you have read
-[Hartree–Fock Theory](ch02-rhf.md) and
-[Density Functional Theory](ch05-kohn-sham-dft.md).
-
-The first four tutorials covered **molecular** electronic structure with
-atom-centered Gaussian basis sets. This tutorial moves to **periodic** systems —
-crystals, surfaces, bulk materials — where the natural basis is **plane waves**.
-The Practice block below computes the energy of bulk silicon.
-
-The guiding question:
-
-> how does the SCF iteration change when we replace Gaussian basis functions
-> with plane waves, and what new physics does that unlock?
-
 ## Source references
 
-1. `pw.h` — `PW` (the user-facing method), `PWResult`
-2. `internal` — the step helpers and numerics
-   (`g_vector.h`, `fft.h`, `ewald.h`, `kpoint.h`, `upf_reader.h`, …)
-
-For a converged equation-of-state validation against CP2K, see
-the end-to-end validation cases (and standing benchmarks when present).
+1. `include/atomiverse/cpu/planewave/pw.h` — `PW` (the user-facing method), `PWResult`
+2. `include/atomiverse/cpu/planewave/stages/` and `internal/` — the stages and numerics
 
 ## References
 

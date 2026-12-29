@@ -2,11 +2,11 @@
 
 Tutorial: [HF](../tutorial/ch02-rhf.md) · [open shell](../tutorial/ch03-open-shell.md) · [basis](../tutorial/ch04-basis-sets.md) · [SCF](../tutorial/ch18-scf-techniques.md).
 
-Shares one SCF solver with [Kohn–Sham DFT](dft.md): the 2×2 product
+Shares one SCF loop with [Kohn–Sham DFT](dft.md): the 2×2 product
 {restricted, unrestricted} × {HF, KS}. Correlated post-HF lives in
 [Post-Hartree–Fock](post-hf.md). Legend: [Roadmap index](index.md).
 
-## Current benchmark evidence
+## Benchmark evidence
 
 ### Molecular RHF and UHF on CPU
 
@@ -22,8 +22,6 @@ Campaign `a96c63e4461d43e3a94c8e94443f843d`; profile `linux-x86_64-cpu8-performa
 Verified clean build from commit `420973073ca8031378cf09f992ca9ef8cb28af84`.
 Source tree SHA-256 `fb4fbbeb19110d5faaca9ea584bdf8126dfe5bb3b800a91f41ca0f6a1db0694d`.
 Binary SHA-256 `a06ae2d12356e89862eda4c767d4c89c65ab9fa34aa82bbc99c281006c6d8e4b`.
-
-Numerical acceptance and roadmap qualification are separate.
 
 | Capability ID | Capability | CPU | CUDA | Evidence |
 | --- | --- | :---: | :---: | --- |

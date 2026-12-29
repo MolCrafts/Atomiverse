@@ -16,11 +16,9 @@ record which path ran):
 
 Parameters are constructor arguments and `set_*` functions of the SCF object
 (`RKS{basis, xc}`, `UKS{basis, n_alpha, n_beta, xc}`, `set_convergence`,
-`set_max_iter`, `set_grid`); there is no public `*Config`. The sections cover CPU only:
+`set_max_iter`, `set_grid`). The sections cover CPU only:
 closed-shell H₂/STO-3G (B3LYP TDA and RPA, PBE RPA) and triplet O₂/STO-3G
-(UKS-LSDA RPA, SF-RPA, SF-TDA). The case also runs sections `ch2o_tdhf`,
-`h2_full_grid_alda` and `uks-tda-o2-lsda`, whose pins live in the case
-`REFERENCE.md`.
+(UKS-LSDA RPA, SF-RPA, SF-TDA).
 
 Record of the comparison with the reference program: [`regressions/scf/tddft/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft).
 
@@ -69,19 +67,18 @@ print(triplet.oscillator_strength[0])  # zero by spin symmetry
 
 The singlet is about 25.93 eV. Both results have `tda=True`. Only LSDA
 sets `alda=True`. A missing or unconverged reference raises `RuntimeError`.
-Local, GGA and global hybrid kernels are supported. Range-separated
-exchange raises `ValueError`.
+Local, GGA and global hybrid kernels are supported. `TDA` also accepts
+CAM-B3LYP; `TDDFT` rejects range-separated exchange with `ValueError`.
 
 ### Systems
 
 - **H₂** (closed shell): \(r(\mathrm{H–H})=0.74\) Å, `Box::cubic(20.0)`.
-  The oracle uses H(0,0,0), H(0,0,0.74); the regressions place the bond on +x
-  (same \(r=0.74\) Å). One singles channel: \(n_{\mathrm{occ}}=1\),
+  One singles channel: \(n_{\mathrm{occ}}=1\),
   \(n_{\mathrm{virt}}=1\), \(n_{\mathrm{ov}}=1\). SCF `tol = 1e-10`,
   `max_iter = 100`.
 - **O₂** (triplet, \(2S=2\)): O(0,0,0), O(0,0,1.2075) Å, Z=8, cubic box
   20 Å; \((n_\alpha, n_\beta) = (9, 7)\). UHF/UKS on O₂ has multiple SCF
-  minima, so every O₂ section warm-starts from a restricted open-shell density
+  minima, so the O₂ sections start from a restricted open-shell density
   (same pattern as [ump2-o2-sto3g](scf-mp2.md#ump2-o2-sto3g)):
 
 ```cpp
@@ -102,29 +99,19 @@ uhf.set_max_iter(200);
 uhf.calc_energy(frame, &guess);
 ```
 
-Build with `-DATV_BUILD_HF=ON -DATV_BUILD_REGRESSIONS=ON` (CPU login-shell
-recipe in `docs/developer/project-contract.md`, `module load buildenv-gcc/2026.03-mpich`).
+Atomiverse needs a CPU build with `-DATV_BUILD_HF=ON`.
 
 ### Oracle
 
-PySCF **2.14.0**, offline pins only — PySCF is never imported by CMake/ctest;
-protocol in `docs/tutorial/appendix-pyscf-oracle.md`. Common settings: STO-3G,
+PySCF **2.14.0**; see [External References](../appendix-pyscf-oracle.md). Common settings: STO-3G,
 Cartesian (`cart=True`; no \(d\) shells, so cart/sph is a no-op), SCF
-`conv_tol=1e-12`, Ha→eV 27.211386245988 (CODATA ≡ `units::kHartreeInEv`, so
-the gate does not mix conversion constants). Ground-state energies are a
-sanity gate at \(1\times 10^{-4}\) Ha; oscillator strengths, where pinned, use
-a generous 0.15 band.
+`conv_tol=1e-12`, Ha→eV 27.211386245988 (CODATA ≡ `units::kHartreeInEv`).
+Ground-state energies are compared at \(1\times 10^{-4}\) Ha and oscillator
+strengths, where given, at 0.15.
 
-Fair wall: medians of ≥3 runs, \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\),
-gate \(r\le 10\):
-
-```bash
-python <pyscf fair-bench> --method <twin> --geom <h2|o2> --basis sto-3g \
-  [--spin 2] [--xc <xc>] --nstates <n> --repeat <3|5> -- <section binary>
-```
-
-The regression binary includes pin checks and guards while the PySCF side is
-the twin kernel only; these micro-systems do not stress dense RPA scaling.
+The performance tables give \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\) as medians of
+three or more runs. The ATV time includes the SCF; these small systems do not
+show dense RPA scaling.
 
 ### Select core excitations or an orbital energy window
 
@@ -170,7 +157,7 @@ count, and at least one root up to the number of retained pairs. Empty
 windows raise an error. A strict subset of s pairs uses dense matrices with
 quadratic storage per thread and cubic diagonalization cost. The orbital
 integral transform still uses the full reference. Selecting every pair
-uses the ordinary `run` solver.
+uses the ordinary `solve` path.
 
 ### Shared limitations
 
@@ -189,9 +176,9 @@ uses the ordinary `run` solver.
   1e-9 Ha per root.
 - Both Davidson solvers count restarts toward the 300-iteration limit.
   TDA requires a residual norm below 1e-9 Ha per root.
-- Range-separated hybrids (CAM-B3LYP) and custom functionals throw. UKS and
-  spin-flip response remain dense-only.
-- Analytic CIS/TDA forces and NACs live on `RHF`; no analytic gradients/NACs
+- Custom functionals and VV10 throw. Range-separated hybrids throw except
+  CAM-B3LYP with `TDA`. UKS and spin-flip response are dense-only.
+- Analytic CIS/TDA forces and NACs live on `TDA<RHF>`; no analytic gradients/NACs
   for the hybrid, UKS or spin-flip response paths here.
 - See the [excited-state roadmap](../../roadmap/excited-states.md) for backend coverage.
 
@@ -217,10 +204,10 @@ both the ground-state Fock and the response kernel. Related:
 [h2-b3lyp-rpa-tddft](#h2-b3lyp-rpa-tddft).
 
 ```cpp
-cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::scf::XCType::B3LYP);
+cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::xc::XCType::B3LYP);
 rks.set_convergence(1e-10);
 rks.set_max_iter(100);
-rks.calc_energy(f);
+rks.calc_energy(frame);
 const cpu::scf::ExcitedStatesResult es =
     cpu::scf::TDA<cpu::scf::RKS>{rks}.solve(1, cpu::scf::ExcitationChannel::singlet);
 // es.energy_ev[0] [eV]; es.oscillator_strength[0]; es.tda == true
@@ -234,14 +221,11 @@ const cpu::scf::ExcitedStatesResult es =
 | S₁ (TDA) | **25.92836482 eV** (0.952849832367 Ha) | **0.05 eV** |
 | \(f\) (length) | 1.100141468478 | 0.15 |
 
-The 0.05 eV band is an end-to-end sanity band for the hybrid exact-exchange
-kernel path, not a milli-eV acceptance test.
-
 ### Performance
 
-| Twin | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r\) | ≤10× |
-| ---- | ---------------------: | -------------------: | ----: | ---- |
-| `rks_tda` B3LYP | 3.68 s | 4.66 s | **1.27** | ✓ |
+| Calculation | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r\) |
+| ---- | ---------------------: | -------------------: | ----: |
+| `rks_tda` B3LYP | 3.68 s | 4.66 s | **1.27** |
 
 ## h2-b3lyp-rpa-tddft — Hybrid full-LR TDDFT (B3LYP RPA), H₂ / STO-3G {#h2-b3lyp-rpa-tddft}
 
@@ -263,31 +247,26 @@ const cpu::scf::ExcitedStatesResult es =
 ### Pins
 
 Oracle: RKS/B3LYP + `tdscf.TDDFT` (full RPA, not TDA), `nstates=3` requested
-(1 physical root); repro
-`python <pyscf pin> rks-tddft --geom h2 --basis sto-3g --xc b3lyp --nstates 3 --conv-tol 1e-12`.
+(1 physical root).
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
 | \(E_{\mathrm{RKS}}\) [Ha] | **−1.165418410673** | \(1\times 10^{-4}\) Ha | ground-state sanity |
-| S₁ [eV] (primary) | **25.30779734533265** | **\(1\times 10^{-4}\) eV** | gate |
+| S₁ [eV] | **25.30779734533265** | **\(1\times 10^{-4}\) eV** | |
 | S₁ [Ha] | **0.9300443981998157** | \(\approx 3.7\times 10^{-6}\) Ha | consistency via Ha→eV |
-| \(f\) (length) | **0.8608891208128704** | 0.15 | optional band |
-| `tda` / `alda` | false / false | — | regression rejects TDA / ALDA flags |
-| Guard | ≠ 25.928364822972 eV | — | must not match the hybrid-TDA pin |
+| \(f\) (length) | **0.8608891208128704** | 0.15 | |
+| `tda` / `alda` | false / false | — | |
 
-Context (same geometry/basis; not gates): CIS/RHF-TDA ≈ 25.81 eV; B3LYP hybrid
-TDA ≈ 25.93 eV; **B3LYP full RPA ≈ 25.31 eV** — S₁ ≈ 25.928 eV (TDA) vs
-≈ 25.308 eV (full RPA).
+For comparison at the same geometry and basis: CIS/RHF-TDA ≈ 25.81 eV, B3LYP
+hybrid TDA ≈ 25.93 eV.
 
 ### Performance
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
 | ---- | -------------------------: | -----------------------: | ----: |
 | `rks_tddft` B3LYP H₂/STO-3G | 0.172 | 0.074 | **0.430** |
 
-`OMP_NUM_THREADS=1` both sides; `--xc b3lyp --nstates 3 --repeat 3
---max-ratio 10.0`. This hybrid RPA twin is not interchangeable with the TDA
-twin used for [full-lr-tddft-h2-pbe](#full-lr-tddft-h2-pbe) (\(r\approx 0.27\)).
+One thread on both sides, median of 3 runs.
 
 ### References
 
@@ -301,10 +280,10 @@ semi-local without \(\alpha_{\mathrm{hf}}\). Hybrid TDA:
 [h2-b3lyp-hybrid-tda](#h2-b3lyp-hybrid-tda).
 
 ```cpp
-cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::scf::XCType::PBE);
+cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::xc::XCType::PBE);
 rks.set_convergence(1e-10);
 rks.set_max_iter(100);
-rks.calc_energy(f);
+rks.calc_energy(frame);
 const cpu::scf::ExcitedStatesResult es =
     cpu::scf::TDDFT<cpu::scf::RKS>{rks}.solve(1, cpu::scf::ExcitationChannel::singlet);
 ```
@@ -316,22 +295,23 @@ Oracle: PySCF `TDDFT` / PBE on H₂ 0.74 Å.
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
 | \(E_{\mathrm{RKS}}\) | −1.152072795159 Ha | 1e-4 Ha | ground-state sanity |
-| S₁ (full LR) | **25.519450223124366 eV** (0.937822497995188 Ha) | **1e-4 eV** | gate |
-| \(f\) (length) | 0.8583699347665188 | 0.15 | optional band |
-| Guard | ≠ 26.210883282417658 eV | — | must not match the PBE-TDA S₁ |
+| S₁ (full LR) | **25.519450223124366 eV** (0.937822497995188 Ha) | **1e-4 eV** | |
+| \(f\) (length) | 0.8583699347665188 | 0.15 | |
+
+The PBE-TDA S₁ of the same reference is 26.210883282417658 eV.
 
 ### Performance
 
-| Twin | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r\) | ≤10× |
-| ---- | ---------------------: | -------------------: | ----: | ---- |
-| `rks_tda` PBE | 5.46 s | 1.45 s | **0.27** | ✓ |
+| PySCF calculation | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r\) |
+| ---- | ---------------------: | -------------------: | ----: |
+| `rks_tda` PBE | 5.46 s | 1.45 s | **0.27** |
 
-The twin is TDA (conservative for comparing full RPA cost).
+The PySCF time is for TDA, the Atomiverse time for the full response.
 
 ## uks-full-lr-o2-lsda — UKS full-LR TDDFT (Casida A/B), O₂ / LSDA / STO-3G {#uks-full-lr-o2-lsda}
 
-Follow the [Python example](../../user-guide/python.md) to converge triplet
-oxygen with MINAO and call `TDDFT(mf).solve(5)`. Look at the fourth root to
+Follow the [Python example](../../user-guide/python.md#spin-conserving-uks-excitations) to converge triplet
+oxygen and call `TDDFT(mf).solve(5)`. Look at the fourth root to
 distinguish full response (8.3863 eV) from TDA (8.4033 eV). The lowest
 root agrees in both calculations.
 
@@ -360,12 +340,12 @@ coincide for real MOs, so the Hermitian Casida reduction applies (same path as
 `TDDFT<RKS>`). Observable: the five lowest Ms-preserving roots;
 `es.tda == false`, `es.alda == true`. Pure LSDA only — no hybrid UKS full-LR.
 
-The section uses ROKS → UKS (`XCType::LSDA` and
+The reference below uses ROKS → UKS (`XCType::LSDA` and
 `GridLevel::Fine` on both) in place of the ROHF → UHF warm-start shown in
 Common setup:
 
 ```cpp
-cpu::scf::UKS uks(cpu::scf::BasisSet::STO3G, 9, 7, cpu::scf::XCType::LSDA);
+cpu::scf::UKS uks(cpu::scf::BasisSet::STO3G, 9, 7, cpu::xc::XCType::LSDA);
 uks.set_convergence(1e-12);
 uks.set_max_iter(200);
 uks.set_grid(cpu::scf::GridLevel::Fine);
@@ -375,21 +355,19 @@ const cpu::scf::ExcitedStatesResult es = cpu::scf::TDDFT<cpu::scf::UKS>{uks}.sol
 
 ### Pins
 
-Oracle: UKS/LSDA (`LDA,VWN`) + `tdscf.TDDFT`, `nstates=5`; repro
-`python <pyscf pin> uks-tddft --geom o2 --basis sto-3g --spin 2 --xc LDA,VWN --nstates 5 --conv-tol 1e-12`.
+Oracle: UKS/LSDA (`LDA,VWN`) + `tdscf.TDDFT`, `nstates=5`.
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
 | \(E_{\mathrm{UKS}}\) [Ha] | **−147.193805922283** | \(1\times 10^{-4}\) Ha | ground-state sanity; S²≈2.000202 |
-| ω₀ [eV] | **7.620917323839** | **\(1\times 10^{-4}\) eV** | gate |
-| ω₁ [eV] | **7.642419562717** | **\(1\times 10^{-4}\) eV** | gate |
-| ω₂ [eV] | **7.642420073101** | **\(1\times 10^{-4}\) eV** | gate (near-degenerate with ω₁) |
-| ω₃ [eV] | **8.386321248270** | **\(1\times 10^{-4}\) eV** | gate |
-| ω₄ [eV] | **8.386321248273** | **\(1\times 10^{-4}\) eV** | gate (degenerate with ω₃) |
-| `tda` / `alda` | false / true | — | regression rejects TDA flag; requires ALDA on LSDA |
-| Guard | ≠ TDA root 3 **8.403285** eV | — | must not match `uks-tda-o2-lsda` root 3 |
+| ω₀ [eV] | **7.620917323839** | **\(1\times 10^{-4}\) eV** | |
+| ω₁ [eV] | **7.642419562717** | **\(1\times 10^{-4}\) eV** | |
+| ω₂ [eV] | **7.642420073101** | **\(1\times 10^{-4}\) eV** | near-degenerate with ω₁ |
+| ω₃ [eV] | **8.386321248270** | **\(1\times 10^{-4}\) eV** | |
+| ω₄ [eV] | **8.386321248273** | **\(1\times 10^{-4}\) eV** | degenerate with ω₃ |
+| `tda` / `alda` | false / true | — | |
 
-Contrast with UKS TDA (same geometry/basis/XC; not a gate): full RPA leaves
+Compared with UKS TDA at the same geometry, basis and functional, full RPA leaves
 root 0 essentially unchanged and **lowers** roots 3–4 by ~0.017 eV through
 **B**:
 
@@ -400,12 +378,12 @@ root 0 essentially unchanged and **lowers** roots 3–4 by ~0.017 eV through
 
 ### Performance
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
 | ---- | -------------------------: | -----------------------: | ----: |
 | `uks_tddft` LSDA O₂/STO-3G | 0.229 | 0.672 | **2.937** |
 
-`OMP_NUM_THREADS=1` both sides; median of 3 runs; `perf_exempt=false`. The
-regression binary includes the ROKS warm-start, pin checks and TDA guard.
+One thread on both sides; median of 3 runs. The ATV time includes the ROKS
+warm-start.
 
 ## sf-tddft-o2 — Collinear spin-flip full TDDFT (SF-RPA), O₂ UHF / STO-3G {#sf-tddft-o2}
 
@@ -462,10 +440,9 @@ are not interchangeable between the two methods.
 
 ### Pins
 
-PySCF mainline has no product SF-TDDFT; the twin rebuilds \(A,B\) from PySCF
-2.14.0 UHF MOs with `ao2mo` (`pin_scf.py sf-tddft` / the verbatim script in the
-case `REFERENCE.md`). Gate \(\lvert\omega_i - \mathrm{pin}_i\rvert < 10^{-4}\)
-eV on five roots; \(n_{\mathrm{ov}}=27\).
+PySCF has no SF-TDDFT of its own; the reference values rebuild \(A,B\) from PySCF
+2.14.0 UHF MOs with `ao2mo` (script in the linked record).
+\(n_{\mathrm{ov}}=27\).
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
@@ -482,19 +459,14 @@ are **not** interchangeable with these SF-RPA poles.
 
 ### Performance
 
-Median of 5 walls, `OMP_NUM_THREADS=1 OMP_PROC_BIND=close`; fair twin = ROHF
-warm-start → UHF + dense SF \(A,B\) non-Hermitian RPA (`--method sf_tddft
---spin 2 --nstates 5 --repeat 5`).
+Median of 5 runs on one thread. Both sides run the ROHF warm-start, UHF and the
+dense SF \(A,B\) non-Hermitian RPA.
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
 | ---- | -------------------------: | -----------------------: | ----: |
 | O₂ UHF/STO-3G SF-RPA (`sf_tddft`) | **0.0412** | **0.392** | **9.51** |
 
-The twin is custom SF \(A,B\) + `eigvals`, not a product PySCF SF-TDDFT;
-micro-system walls are noisy and ATV runs the full ROHF + UHF + SF path in the
-binary. \(r\approx 9.51\) passes the 10× gate but is near the ceiling; SCF/ERI
-cost dominates. Open roadmap axes: SF XC kernels, iterative solvers / larger
-bases, CUDA.
+SCF and ERI cost dominates; times on such a small system are noisy.
 
 ## spin-flip-tda-o2 — Collinear spin-flip TDA (SF-CIS), O₂ UHF / STO-3G {#spin-flip-tda-o2}
 
@@ -505,8 +477,7 @@ singles \(i_\alpha\to a_\beta\) (or \(\beta\to\alpha\) when
 [sf-tddft-o2](#sf-tddft-o2), with no \(B\) block. Dense Hermitian solve
 \(A X = \omega X\) (`eigh` of full \(A\)), hard cap \(n_{\mathrm{ov}}\le 512\)
 (larger throws); `tda == true`, `alda == false`. Use for open-shell multiplet
-reconstruction and spin-flip roots when a product SF-TDDFT path is not
-required. Root 0 may sit near zero (Ms multiplet reconstruction under mild UHF
+reconstruction. Root 0 may sit near zero (Ms multiplet reconstruction under mild UHF
 spin contamination) — not a spectroscopic "first excited state" without
 analysis. No SF-TDDFT XC kernel, no noncollinear SF, no UKS SF path; energies
 only.
@@ -518,10 +489,8 @@ const cpu::scf::ExcitedStatesResult es =
 
 ### Pins
 
-PySCF mainline has no product SF-TDA; the twin rebuilds \(A\) from PySCF
-2.14.0 UHF MOs + `ao2mo` SF-CIS matrix (`pin_scf.py sf-tda` / the verbatim
-script in the case `REFERENCE.md`). Gate
-\(\lvert\omega_i - \mathrm{pin}_i\rvert < 10^{-4}\) eV on five roots.
+PySCF has no SF-TDA of its own; the reference values rebuild \(A\) from PySCF
+2.14.0 UHF MOs with `ao2mo` (script in the linked record).
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
@@ -537,16 +506,11 @@ Related: EOM-SF-CCSD on the same molecule,
 
 ### Performance
 
-Median of 5 walls, `OMP_NUM_THREADS=1 OMP_PROC_BIND=close`; fair twin = ROHF
-warm-start → UHF + dense SF-CIS \(A\) (`--method sf_tda --spin 2 --nstates 5
---repeat 5`).
+Median of 5 runs on one thread. Both sides run the ROHF warm-start, UHF and the
+dense SF-CIS \(A\).
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
 | ---- | -------------------------: | -----------------------: | ----: |
 | O₂ UHF/STO-3G SF-CIS (`sf_tda`) | **0.0326** | **0.311** | **9.56** |
 
-The twin is custom SF-CIS \(A\), not a product PySCF SF-TDA; micro-system walls
-are noisy and ATV runs the full ROHF + UHF + SF path in the binary.
-\(r\approx 9.56\) passes the 10× gate but is near the ceiling; SCF/ERI cost
-dominates. Roadmap: SF-TDDFT (XC kernel) ○, full SF-LR, larger-basis /
-iterative solvers, CUDA.
+SCF and ERI cost dominates; times on such a small system are noisy.

@@ -55,18 +55,17 @@ time step as though it were a validated reference.
 
 ## Setup fragments
 
-These original fragments and build notes are retained for reference.
-They may omit initialization; use the complete model example when running code.
+The fragments may omit initialization.
 
 > **Build flag.** Everything in this chapter lives behind `ATV_BUILD_HF`, which
-> is **OFF by default** — with it off the `cpu::scf::…` headers, sources, tests
-> and regressions are excluded from the build entirely.
+> is **OFF by default**; with it off the `cpu::scf::…` sources and tests are
+> not built.
 >
-> ``bash
+> ```bash
 > cmake -B build -DCMAKE_BUILD_TYPE=Release \
 >       -DATV_BUILD_HF=ON -DBLA_VENDOR=OpenBLAS
 > cmake --build build -j$(nproc)
-> ``
+> ```
 
 ## Why iterations fail
 
@@ -111,7 +110,7 @@ once the iteration is stable enough for CDIIS.
 
 ## Initial guesses
 
-UHF defaults to Hcore. To inspect the energy of a MINAO start, run one
+RHF, RKS and ROKS default to MINAO; UHF, UKS, ROHF and GHF default to Hcore. To inspect the energy of a MINAO start, run one
 iteration with zero damping. The first energy uses the input density.
 The orbitals have already advanced when the call returns.
 
@@ -140,7 +139,7 @@ print(method.energy())  # about -161.78346344 Ha for neutral Na
 
 By default, `alpha, beta = method.initial_density(frame)` returns two
 independent arrays in native AO order. Add `with_overlap=True` to get
-the metric for electron counts. Like `run`, `initial_density` reads the
+the metric for electron counts. Like `calc_energy`, `initial_density` reads the
 geometry in the Frame’s declared units. It ignores previous densities and
 leaves the Frame and any previous SCF result unchanged.
 
@@ -222,12 +221,12 @@ Water / def2-SVP / RHF / \(10^{-9}\):
 | Guess | Iterations (this engine) | Note |
 |---|---:|---|
 | Hcore | 16 | baseline |
-| MINAO | 16 | default density guess |
+| MINAO | 16 | RHF starts from Hcore in a spherical basis |
 | Hückel | 14 | fewer than Hcore |
 | SAP | 14 | fewer than Hcore |
 
 Compare *ordering* across codes, not absolute iteration counts (Hückel
-parameterisations differ). Regression: `h2o_scf_convergence`.
+parameterisations differ). Inputs are in this [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf).
 
 ---
 

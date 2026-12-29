@@ -82,7 +82,7 @@ mounts CCSD with `on(phase).add` accumulates `kEnergy`, and accumulates
 `kAtom_f*` when the parent requests forces.
 
 ```cpp
-cpu::Frame frame = /* positions [Å], species in kAtom_atomic_number */;
+cpu::Frame frame(2);  // positions [Å], species in kAtom_atomic_number
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-12};
 cpu::scf::CCSD<cpu::scf::RHF> ccsd{rhf}; // tol 1e-10, 100 iterations, DIIS of 8
 const cpu::scf::CCSDResult energy = ccsd.calc_energy(frame); // overwrite kEnergy [eV]
@@ -100,10 +100,8 @@ doubles residual is the `cc.cc2` branch of `rccsd.update_amps` (full
 singles; \(T_2\) at most linear in \(T_2\)). The EOM amplitude
 solves use the **spin-orbital** Gauss–Stanton kernel (Stanton et al. 1991;
 Gauss & Stanton 1995 Table III; occupied spin-orbitals α then β over spatial
-occupied MOs, virtuals likewise). The `ccsd-spatial-so-parity` section of
-the case (H₂O / STO-3G; oracle record in the case `REFERENCE.md`) gates the spatial path
-against the spin-orbital kernel and against plain Jacobi to ≤ 1e-9 Ha, and
-against the PySCF pin to ≤ 1e-6 Ha.
+occupied MOs, virtuals likewise). For H₂O / STO-3G the two kernels, and DIIS and
+plain Jacobi, agree within 1e-9 Ha.
 
 For a standalone energy with an unshifted, all-electron reference, compile
 this H₂ example as CUDA C++20 with the repository root on the include
@@ -123,13 +121,11 @@ int main() {
 }
 ```
 
-Set the second constructor argument to `false` for Jacobi. The frozen
-orbital count must be zero. The result reports energies in Hartree and
+Call `method.set_diis(0)` for Jacobi. All electrons are correlated. The result reports energies in Hartree and
 the mutable Frame receives the total in run units. H₂ gives about
 −1.13728383449 Ha. See [`scf/coupled-cluster/ccsd-cuda.cpp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/coupled-cluster/ccsd-cuda.cpp)
 for the PySCF 2.15.1 checks on H₂ and water and the analytic helium limit. See the
-[roadmap](../../roadmap/post-hf.md) for requirements. The sections below
-describe archived cases.
+[roadmap](../../roadmap/post-hf.md) for requirements.
 
 Restricted CUDA CCSD accepts at most **215 Cartesian atomic orbitals**. For a basis
 of size \(N\), the dense electron repulsion integrals require \(N^4\)
@@ -143,27 +139,19 @@ limit, use a smaller basis or system.
 
 ## Common setup and oracle
 
-- **Oracle:** offline PySCF **2.14.0** (`docs/tutorial/appendix-pyscf-oracle.md`);
-  nothing in ctest imports PySCF. SCF `conv_tol=1e-12`, Cartesian AOs
+- **Oracle:** PySCF **2.14.0**; see [External References](../appendix-pyscf-oracle.md). SCF `conv_tol=1e-12`, Cartesian AOs
   (`cart=True`; engine-neutral for STO-3G).
-- **H₂:** H(0,0,0); H(0,0,0.74) Å (`pin_scf` `h2` preset), charge 0, singlet,
+- **H₂:** H(0,0,0); H(0,0,0.74) Å, charge 0, singlet,
   STO-3G; 2 AO, 1 occupied + 1 virtual spatial MO; \(T_1 \approx 0\) by
   symmetry.
-- **H₂O:** O(0, 0, 0.1173); H(0, ±0.7572, −0.4692) Å (`pin_scf` `water`
-  preset), charge 0, singlet, STO-3G; molecule in the yz-plane.
+- **H₂O:** O(0, 0, 0.1173); H(0, ±0.7572, −0.4692) Å, charge 0, singlet, STO-3G; molecule in the yz-plane.
 - **Frame:** Z = 1 (H) / 8 (O), `Box::cubic(20)`; RHF `tol = 1e-12`,
   `max_iter = 100` (200 for the gradient).
-- **Gates:** energies \(10^{-6}\) Ha vs the pin, `converged == true`, and
-  \(E_{\mathrm{tot}} = E_{\mathrm{RHF}} + E_{\mathrm{corr}}\) to
-  \(10^{-12}\) Ha.
-- **Build:** `-DATV_BUILD_HF=ON -DATV_BUILD_REGRESSIONS=ON` (CPU build
-  environment `buildenv-gcc/2026.03-mpich`, see the repository build notes).
-- **Fair wall:** \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}} \le 10\) (login
-  node; `OMP_NUM_THREADS=1`; median of ≥3;
-  `python <pyscf fair-bench> --method <m> --geom <g> --basis sto-3g --repeat 3 -- <section binary>`).
-  These minimal systems are startup-dominated, so \(r\) is not a reliable
-  large-\(N\) predictor.
-- **Scope of these archived examples:** single-reference, closed-shell RHF, canonical MO integrals; no DF/CD/F12/local CC;
+- **Tolerance:** energies \(10^{-6}\) Ha vs the pin.
+- **Build:** a CPU build with `-DATV_BUILD_HF=ON`.
+- **Timing:** \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\) on one thread, median
+  of three or more runs. Startup dominates these minimal systems.
+- **Scope of these examples:** single-reference, closed-shell RHF, canonical MO integrals; no DF/CD/F12/local CC;
   see the [post-HF](../../roadmap/post-hf.md) and
   [excited states](../../roadmap/excited-states.md) roadmaps.
 
@@ -180,7 +168,7 @@ limit, use a smaller basis or system.
 
 Closed-shell **CCSD** correlation energy on H₂ / STO-3G. On this
 two-electron system CCSD coincides with FCI in the basis (to
-\(\sim 10^{-11}\) Ha). Fair-bench ratio \(r = 0.317\).
+\(\sim 10^{-11}\) Ha).
 
 ### Scope
 
@@ -216,24 +204,16 @@ CCSD oracle: `pyscf.cc.CCSD(mf)`, `conv_tol=1e-12`.
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
-| \(E_{\mathrm{RHF}}\) | −1.116759307396426 Ha | \(10^{-6}\) Ha | Diagnostic |
-| \(E_{\mathrm{corr}}\) (CCSD) | **−0.020524527092106 Ha** | **\(10^{-6}\) Ha** | Gate |
-| \(E_{\mathrm{tot}}\) (CCSD) | **−1.137283834488532 Ha** | **\(10^{-6}\) Ha** | Gate |
-| Amplitudes | — | `converged == true` | Gate |
-| Consistency | \(E_{\mathrm{tot}} = E_{\mathrm{RHF}} + E_{\mathrm{corr}}\) | \(10^{-12}\) Ha | Section check |
-
-Oracle repro (offline only):
-
-```bash
-python <pyscf pin> ccsd \
-    --geom h2 --basis sto-3g --conv-tol 1e-12
-```
+| \(E_{\mathrm{RHF}}\) | −1.116759307396426 Ha | \(10^{-6}\) Ha | |
+| \(E_{\mathrm{corr}}\) (CCSD) | **−0.020524527092106 Ha** | **\(10^{-6}\) Ha** | |
+| \(E_{\mathrm{tot}}\) (CCSD) | **−1.137283834488532 Ha** | **\(10^{-6}\) Ha** | |
+| Consistency | \(E_{\mathrm{tot}} = E_{\mathrm{RHF}} + E_{\mathrm{corr}}\) | \(10^{-12}\) Ha | |
 
 ### Performance
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | -------------------------: | -----------------------: | ----: | ---- | ------ |
-| `ccsd` (H₂/STO-3G) | 0.0482 | 0.0153 | **0.317** | ✓ | Startup-dominated; ATV faster than PySCF (\(r \ll 1\)); not a production-scale CCSD stress test |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
+| ---- | -------------------------: | -----------------------: | ----: |
+| `ccsd` (H₂/STO-3G) | 0.0482 | 0.0153 | **0.317** |
 
 ### Limitations
 
@@ -251,11 +231,11 @@ a density or a Hessian.
 Closed-shell **CCSD nuclear forces** via `CCSD<RHF>::calc_forces`, which drives a
 fresh RHF, then the RHF→CCSD energy path of `CCSD::calc_energy`, and returns
 `GradientResult{forces, energy}` with forces in **eV/Å** and the total CCSD
-energy in **eV** (internal pin math is Ha/Bohr). \(\partial E_{\mathrm{CCSD}}/\partial R\)
+energy in **eV**. \(\partial E_{\mathrm{CCSD}}/\partial R\)
 is a **central finite difference** of the analytic CCSD total energy
 (\(h = 10^{-4}\) Bohr), not the density-based \(\Lambda\) / Lagrangian
 analytic path. The oracle is PySCF **analytic** `cc.CCSD` +
-`nuc_grad_method().kernel()`. Fair-bench ratio \(r = 1.665\).
+`nuc_grad_method().kernel()`.
 
 ### Method
 
@@ -270,21 +250,21 @@ Cartesian displacements in Bohr:
 
 Each displaced geometry re-runs the same RHF→`CCSD::calc_energy` path.
 `CCSD::calc_forces` negates the energy derivatives into **forces** and converts to
-eV/Å for Frame/`GradientResult`; the section converts back to Ha/Bohr for
-comparison with the PySCF analytic pin.
+eV/Å for Frame/`GradientResult`; the pin is in Ha/Bohr.
 
 **Oracle (PySCF).** Analytic nuclear gradient via the \(\Lambda\) equations
 and Lagrangian (Gauss & Stanton 1996; PySCF `pyscf.grad.ccsd`). Element-wise
-FD vs analytic agreement on this system is \(\le 4\times 10^{-8}\) Ha/Bohr
-(well under the gate).
+FD vs analytic agreement on this system is \(\le 4\times 10^{-8}\) Ha/Bohr.
 
 **Scope.**
 
 - No density-based analytic gradient (\(\Lambda\), Lagrangian 2-RDM,
-  Z-vector) — the follow-up for performance / large \(N\).
-- No frozen core, no RI/DF-CCSD gradients (frozen orbitals throw).
+  Z-vector).
+- The displaced energies always use a neutral, all-electron STO-3G RHF, so the
+  forces are valid only for that reference.
+- No frozen core, no RI/DF-CCSD gradients (both throw).
 - No CCSD(T) forces, no EOM-CCSD gradients, no Hessian.
-- Cartesian AO packs only; \(x\) components ~0 (yz-plane molecule).
+- Cartesian AOs only; \(x\) components ~0 (yz-plane molecule).
 
 ### Implementation
 
@@ -304,7 +284,7 @@ const cpu::scf::GradientResult res =
 
 | Path | Role |
 | ---- | ---- |
-| `post_hf.h` | `CCSD<Method>::calc_forces` (RHF-only gates) |
+| `post_hf.h` | `CCSD<Method>::calc_forces` (RHF only) |
 | `gradient_result.h` | Public `GradientResult` |
 | `src/cpu/scf/internal/ccsd_gradient.cpp` | FD of CCSD energy |
 
@@ -314,9 +294,8 @@ const cpu::scf::GradientResult res =
 | ------- | ----- |
 | CCSD | `pyscf.cc.CCSD(mf)`, `conv_tol=1e-10`; no frozen core |
 | Gradient | `mycc.nuc_grad_method().kernel()` (analytic) |
-| Command | `pin_scf.py ccsd --geom water --basis sto-3g --grad --conv-tol 1e-12` |
 
-#### Energies (diagnostic / same surface)
+#### Energies
 
 | Quantity | Pin | Notes |
 | -------- | --: | ----- |
@@ -336,26 +315,16 @@ const cpu::scf::GradientResult res =
 
 | Check | Tol | Notes |
 | ----- | --- | ----- |
-| Element-wise vs PySCF analytic pin | **1e-5 Ha/Bohr** | Gate; FD agrees \(\le 4\times 10^{-8}\) on this system |
-| Translational invariance \(\lvert\sum_A g_A\rvert_{\max}\) | **1e-8 Ha/Bohr** | Gate |
-
-Oracle repro (offline only):
-
-```bash
-python <pyscf pin> ccsd \
-    --geom water --basis sto-3g --grad --conv-tol 1e-12
-```
+| Element-wise vs PySCF analytic pin | **1e-5 Ha/Bohr** | FD agrees \(\le 4\times 10^{-8}\) on this system |
+| Translational invariance \(\lvert\sum_A g_A\rvert_{\max}\) | **1e-8 Ha/Bohr** | |
 
 ### Performance
 
 Median of 3.
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | -------------------------: | -----------------------: | ----: | ---- | ------ |
-| `ccsd_grad` (H₂O/STO-3G) | 0.241 | 0.401 | **1.665** | ✓ | ATV = FD of \(E_{\mathrm{CCSD}}\) (many energy solves); PySCF = analytic \(\Lambda\) path; not a large-\(N\) predictor |
-
-\(r \sim 1.7\) is acceptable on this tiny basis, but the analytic \(\Lambda\)
-path is the expected large-\(N\) win for both engines.
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | Caveat |
+| ---- | -------------------------: | -----------------------: | ----: | ------ |
+| `ccsd_grad` (H₂O/STO-3G) | 0.241 | 0.401 | **1.665** | ATV = FD of \(E_{\mathrm{CCSD}}\) (many energy solves); PySCF = analytic \(\Lambda\) path |
 
 ### Limitations
 
@@ -363,8 +332,6 @@ path is the expected large-\(N\) win for both engines.
   evaluations plus SCF.
 - Open-shell / RI / frozen-core throw.
 - No CCSD(T) forces, no EOM-CC / ADC response gradients, no Hessian.
-- The analytic density-based path (Gauss & Stanton 1996; PySCF
-  `pyscf.grad.ccsd`) is the follow-up.
 
 ### References
 
@@ -383,7 +350,6 @@ RHF, spatial CCSD amplitudes, then the non-iterative (T)
 triples correction, returning
 `CCSDTResult{e_corr, e_tot, e_corr_ccsd, e_t, iterations, converged}` in
 Hartree (`e_corr = E_CCSD + E_(T)`). Oracle: PySCF `cc.CCSD` + `ccsd_t()`.
-
 
 ### Method
 
@@ -405,7 +371,7 @@ A single occupied pair or a single virtual orbital gives zero correction.
 
 `set_frozen(n)` excludes the `n` lowest occupied orbitals from both CCSD and
 triples. RHF still uses all electrons. Leave at least one occupied orbital.
-The default is zero. Both `run` and `ccsd_t` honor the same DIIS, tolerance
+The default is zero. Both `calc_energy` and `ccsd_t` honor the same DIIS, tolerance
 and iteration settings. A failed solve raises `ValueError`.
 
 ```python
@@ -465,25 +431,18 @@ CCSD oracle `pyscf.cc.CCSD(mf)`, `conv_tol=1e-12`; (T) `mycc.ccsd_t()`.
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
-| \(E_{\mathrm{RHF}}\) | −74.963023138462930 Ha | \(10^{-6}\) Ha | Diagnostic |
-| \(E_{\mathrm{corr}}\) (CCSD) | −0.049438563031963 Ha | \(10^{-6}\) Ha | Diagnostic |
-| \(E_{(T)}\) | −0.000067409682944 Ha | \(10^{-6}\) Ha | Diagnostic |
-| \(E_{\mathrm{corr}}\) (CCSD(T)) | **−0.049505972714907 Ha** | **\(10^{-6}\) Ha** | Gate |
-| \(E_{\mathrm{tot}}\) (CCSD(T)) | **−75.012529111177841 Ha** | **\(10^{-6}\) Ha** | Gate |
-| Amplitudes | — | `converged == true` | Gate |
-| Consistency | \(E_{\mathrm{corr}} = E_{\mathrm{CCSD}} + E_{(T)}\) | \(10^{-12}\) Ha | Section check |
-| Consistency | \(E_{\mathrm{tot}} = E_{\mathrm{RHF}} + E_{\mathrm{corr}}\) | \(10^{-12}\) Ha | Section check |
-
-### Performance
-
-The `triples` benchmark compares fresh RHF through the corrected total with
-PySCF on parallel waters spaced 4 Å apart, freezing one orbital per oxygen.
+| \(E_{\mathrm{RHF}}\) | −74.963023138462930 Ha | \(10^{-6}\) Ha | |
+| \(E_{\mathrm{corr}}\) (CCSD) | −0.049438563031963 Ha | \(10^{-6}\) Ha | |
+| \(E_{(T)}\) | −0.000067409682944 Ha | \(10^{-6}\) Ha | |
+| \(E_{\mathrm{corr}}\) (CCSD(T)) | **−0.049505972714907 Ha** | **\(10^{-6}\) Ha** | |
+| \(E_{\mathrm{tot}}\) (CCSD(T)) | **−75.012529111177841 Ha** | **\(10^{-6}\) Ha** | |
+| Consistency | \(E_{\mathrm{corr}} = E_{\mathrm{CCSD}} + E_{(T)}\) | \(10^{-12}\) Ha | |
+| Consistency | \(E_{\mathrm{tot}} = E_{\mathrm{RHF}} + E_{\mathrm{corr}}\) | \(10^{-12}\) Ha | |
 
 ### Limitations
 
 - Energy only; no UCCSD(T) / ROCCSD(T); no Hessian.
-- For higher and local CC methods and CCSD(T) gradients, see
-  `docs/roadmap/post-hf.md`, `docs/roadmap/excited-states.md`.
+- No higher or local CC methods and no CCSD(T) gradients.
 
 ### References
 
@@ -541,7 +500,7 @@ returning `CC2Result{e_corr, e_tot, iterations, converged}` in Hartree. On
 this minimal H₂ basis \(T_1 \approx 0\) by symmetry, so CC2 coincides with
 MP2 to \(\sim 10^{-15}\) Ha and is intentionally distinct from full
 CCSD/FCI. Oracle: PySCF `cc.rccsd.RCCSD` with `cc2=True` (stock PySCF has no
-top-level `cc.CC2`). Fair-bench ratio \(r = 0.392\).
+top-level `cc.CC2`).
 
 ### Method
 
@@ -563,8 +522,7 @@ with the CCSD energy expression once the amplitudes are known.
 - Iteration: `Driver<cc::Phase>` (`update → mix → energy → check`).
   max\(|\Delta t|\) is published on `ConvergenceMetrics::residual`.
   `AmplitudeConverged` decides. The method does not assign convergence.
-  `set_diis(0)` is Jacobi, the same fixed point. The gate requires
-  `converged == true`.
+  `set_diis(0)` is Jacobi, the same fixed point.
 
 **Spin treatment.** Spatial-orbital residual (`CcsdSpatialCycle` with
 `cc2`), PySCF 2.14.0 `pyscf/cc/rccsd.py` `update_amps` when `cc.cc2`, and
@@ -580,7 +538,7 @@ On H₂/STO-3G CC2 \(E_{\mathrm{corr}}\) equals RMP2; full CCSD / FCI
 ### Implementation
 
 ```cpp
-cpu::Frame frame = /* positions [Å], species in kAtom_atomic_number */;
+cpu::Frame frame(2);  // positions [Å], species in kAtom_atomic_number
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-12};
 cpu::scf::CC2<cpu::scf::RHF> cc2{rhf}; // tol 1e-10, 100 iterations, DIIS of 8
 const cpu::scf::CC2Result energy = cc2.calc_energy(frame); // overwrite kEnergy [eV]
@@ -602,29 +560,21 @@ CC2 oracle: `pyscf.cc.rccsd.RCCSD(mf); my.cc2=True`, `conv_tol=1e-12`.
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
-| \(E_{\mathrm{RHF}}\) | −1.116759307396426 Ha | \(10^{-6}\) Ha | Diagnostic |
-| \(E_{\mathrm{corr}}\) (CC2) | **−0.013138073589533 Ha** | **\(10^{-6}\) Ha** | Gate |
-| \(E_{\mathrm{tot}}\) (CC2) | **−1.129897380985958 Ha** | **\(10^{-6}\) Ha** | Gate |
-| Amplitudes | — | `converged == true` | Gate |
-| Consistency | \(E_{\mathrm{tot}} = E_{\mathrm{RHF}} + E_{\mathrm{corr}}\) | \(10^{-12}\) Ha | Section check |
+| \(E_{\mathrm{RHF}}\) | −1.116759307396426 Ha | \(10^{-6}\) Ha | |
+| \(E_{\mathrm{corr}}\) (CC2) | **−0.013138073589533 Ha** | **\(10^{-6}\) Ha** | |
+| \(E_{\mathrm{tot}}\) (CC2) | **−1.129897380985958 Ha** | **\(10^{-6}\) Ha** | |
+| Consistency | \(E_{\mathrm{tot}} = E_{\mathrm{RHF}} + E_{\mathrm{corr}}\) | \(10^{-12}\) Ha | |
 
 Cross-check (same geom/basis): PySCF `mp.MP2` gives the same
 \(E_{\mathrm{corr}}\) (T₁ vanishes; CC2 reduces to MP2; see
 [`mp3-h2-sto3g`](scf-mp2.md#mp3-h2-sto3g)). Full CCSD
 \(E_{\mathrm{corr}} = -0.020524527\) Ha (FCI) is intentionally different.
 
-Oracle repro (offline only):
-
-```bash
-python <pyscf pin> cc2 \
-    --geom h2 --basis sto-3g --conv-tol 1e-12
-```
-
 ### Performance
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | -------------------------: | -----------------------: | ----: | ---- | ------ |
-| `cc2` (H₂/STO-3G) | 0.0350 | 0.0137 | **0.392** | ✓ | Startup-dominated; ATV faster than PySCF (\(r \ll 1\)); not a production-scale CC2 stress test |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
+| ---- | -------------------------: | -----------------------: | ----: |
+| `cc2` (H₂/STO-3G) | 0.0350 | 0.0137 | **0.392** |
 
 ### Limitations
 
@@ -634,8 +584,7 @@ python <pyscf pin> cc2 \
   doubles truncation relative to MP2 (\(T_1 \approx 0\)).
   [cc2-h2o-sto3g](#cc2-h2o-sto3g) is that stress: \(\lVert T_1\rVert \approx 9.7\times 10^{-3}\)
   and \(E_{\mathrm{corr}}\) differs from MP2 by \(1.23\times 10^{-4}\) Ha.
-- Open-shell / higher CC / local / DF remain ○ — see
-  `docs/roadmap/post-hf.md`, `docs/roadmap/excited-states.md`.
+- No open-shell, local or density-fitted CC2.
 
 ### References
 
@@ -648,8 +597,8 @@ python <pyscf pin> cc2 \
 
 ### Summary
 
-Same `CC2<RHF>::calc_energy` as [cc2-h2-sto3g](#cc2-h2-sto3g), on the `pin_scf`
-water geometry. PySCF reports \(\lVert T_1\rVert = 9.663220868048\times 10^{-3}\),
+Same `CC2<RHF>::calc_energy` as [cc2-h2-sto3g](#cc2-h2-sto3g), on the
+water geometry above. PySCF reports \(\lVert T_1\rVert = 9.663220868048\times 10^{-3}\),
 so the singles residual is exercised. CC2 \(E_{\mathrm{corr}}\) is
 **−0.035668770406499 Ha**, 1.231e-4 Ha below MP2
 (**−0.035545651646918 Ha**) on the same RHF reference. Oracle: PySCF 2.14.0
@@ -659,10 +608,9 @@ so the singles residual is exercised. CC2 \(E_{\mathrm{corr}}\) is
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
-| \(E_{\mathrm{RHF}}\) | −74.963023138462859 Ha | \(10^{-6}\) Ha | Diagnostic |
-| \(E_{\mathrm{corr}}\) (CC2) | **−0.035668770406499 Ha** | **\(10^{-6}\) Ha** | Gate |
-| \(E_{\mathrm{tot}}\) (CC2) | **−74.998691908869361 Ha** | **\(10^{-6}\) Ha** | Gate |
-| Amplitudes | — | `converged == true` | Gate |
-| Not MP2 | \(\lvert E_{\mathrm{corr,CC2}} - E_{\mathrm{corr,MP2}}\rvert = 1.231\times 10^{-4}\) Ha | \(> 10^{-6}\) Ha | Gate |
+| \(E_{\mathrm{RHF}}\) | −74.963023138462859 Ha | \(10^{-6}\) Ha | |
+| \(E_{\mathrm{corr}}\) (CC2) | **−0.035668770406499 Ha** | **\(10^{-6}\) Ha** | |
+| \(E_{\mathrm{tot}}\) (CC2) | **−74.998691908869361 Ha** | **\(10^{-6}\) Ha** | |
+| Not MP2 | \(\lvert E_{\mathrm{corr,CC2}} - E_{\mathrm{corr,MP2}}\rvert = 1.231\times 10^{-4}\) Ha | \(> 10^{-6}\) Ha | |
 | `kEnergy` | \(E_{\mathrm{tot}}\times\) Ha→eV | \(10^{-8}\) eV | `calc_energy(Frame&)` overwrite |
-| `calc_energy(const Frame&)` | no `kEnergy` write | — | Gate |
+| `calc_energy(const Frame&)` | no `kEnergy` write | — | |

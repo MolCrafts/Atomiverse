@@ -121,15 +121,14 @@ allocation alone does not initialize a physical state.
 
 ## Setup fragments
 
-These original fragments and build notes are retained for reference.
-They may omit initialization; use the complete model example when running code.
+The fragments may omit initialization; complete programs are in `examples/cpp/`.
 
 ```cpp
 cpu::Frame f(n);
 auto x = f.span(kAtom_x);          // (Å)
 f.box = cpu::Box::cubic(L);     // (Å)
 // after a force evaluation:
-double E = f.meta.get(kEnergy);    // (eV) for classical/AM1; SCF writes eV too
+double E = f.meta.get(kEnergy);    // (eV) from an electronic method or a run in units metal
 ```
 
 ## Frame initialization
@@ -186,8 +185,9 @@ Two conventions here are load-bearing and reused in every quantum chapter:
 species column. The force-field type index is a separate column,
 `kAtom_type`, read only by per-type force-field tables; a quantum method
 never reads it. Positions are in **Ångström**. Results land back on the same
-object: `frame.meta.get(kEnergy)` (potential energy, eV) and the
-`kAtom_fx/fy/fz` columns (eV/Å) after a driver runs.
+object: `frame.meta.get(kEnergy)` (potential energy) and the
+`kAtom_fx/fy/fz` columns. They are in eV and eV/Å after an electronic method,
+and in the units of the run after a driver.
 
 ### The box is `cpu::Box`
 
@@ -228,24 +228,20 @@ using namespace ATV::units;
 
 double r_bohr  = convert(0.74, Length::Angstrom, Length::Bohr);   // 1.3984
 double e_ev    = convert(-1.1167, Energy::Hartree, Energy::eV);   // -30.39
-double f_au    = convert(f_ev_A, Force::eVPerAngstrom, Force::HartreePerBohr);
+double f_au    = convert(0.05, Force::eVPerAngstrom, Force::HartreePerBohr);
 ```
 
 The conversion factors (1 Bohr = 0.52917721092 Å,
-1 Hartree = 27.211386245988 eV) are the values quoted by the inherited reference material. Using the same
+1 Hartree = 27.211386245988 eV) are defined in `core/unit_constants.h`. Using the same
 conversion constants removes one source of discrepancy; it does not imply
 bitwise agreement of integrals or other calculations. Named constants like
 `ATV::units::kB_ev_per_k` (Boltzmann, eV/K) and `ATV::units::kHartreeInEv` are
 available for the common conversions.
 
-The following numerical material is retained from the source snapshot.
-It was not rerun for this editorial revision; match its input and provenance
-before using it as a validation target.
-
 ## Numerical precision
 
 Floating-point formats trade memory and speed against rounding error.
-The reference implementation distinguishes precision by **role**, in
+Atomiverse distinguishes precision by **role**, in
 [`core/precision.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/core/precision.h).
 The wide type is the default; a narrower type is used only at a chosen role,
 never at an accumulator.
@@ -277,7 +273,7 @@ tag and step when the run returns.
 
 ### Integer tiers
 
-The same "size by role" idea applies to integers (a port of LAMMPS
+The same "size by role" idea applies to integers (as in LAMMPS
 `lmptype.h`), so 64-bit width is paid only where a count can actually
 overflow 32 bits:
 
@@ -307,8 +303,7 @@ from agreement within a justified numerical tolerance.
 ## Finite-difference checks
 
 The following water fragment illustrates the structure of an electronic
-force check. It contains a geometry placeholder and is not a standalone
-program; use a complete example matching the selected source revision.
+force check. Fill the frame with the water geometry above.
 
 An analytic nuclear gradient is fast but easy to get subtly wrong (a missing
 Pulay term, a sign error, a grid-response omission). The independent oracle
@@ -317,23 +312,32 @@ energy at both points, and take the central difference. Agreement over a stable 
 energy and gradient at the tested geometries. It does not establish that
 the Hamiltonian is physically adequate or that the two paths share no error.
 
-Atomiverse ships this oracle as a public function so you can validate any
-geometry yourself, using the same
-`RHF::calc_forces` (private gradient engine) /
-`scf_finite_difference_gradient` pair the test suite uses:
+`RHF::calc_forces` gives the analytic forces and `RHF::calc_energy` the
+energies at the displaced geometries:
 
 ```cpp
 using namespace ATV;
 
-cpu::Frame frame = /* H2O, positions in Å, type = Z */;
+cpu::Frame frame(3); // H2O: positions in Å, atomic numbers
 
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0,
                   /*tol=*/1e-12};   // tight for FD comparisons
-rhf.calc_energy(frame);
 
-// Analytic forces [n_atoms, 3] eV/Å — method owns private workspace.
+// Analytic forces [n_atoms, 3] in eV/Å.
 auto analytic = rhf.calc_forces(frame);
-// max |F| or FD comparisons use analytic.forces / analytic.energy
+
+// Central difference for the z coordinate of atom 0.
+constexpr double h = 5e-5; // Å
+auto z = frame.span(kAtom_z);
+const double z0 = z[0];
+z[0] = z0 + h;
+rhf.calc_energy(frame);
+const double e_plus = frame.meta.get(kEnergy); // eV
+z[0] = z0 - h;
+rhf.calc_energy(frame);
+const double e_minus = frame.meta.get(kEnergy);
+z[0] = z0;
+const double numeric = -(e_plus - e_minus) / (2 * h); // compare with analytic.forces(0, 2)
 ```
 
 Two details are worth internalizing because they recur:
@@ -345,8 +349,8 @@ Two details are worth internalizing because they recur:
   `rhf.set_convergence(/*tol=*/1e-12, /*residual=*/1e-9)`.
   (This is exactly what the vibration tests do — see
   [Molecular Vibrations](ch14-vibrations.md).)
-- **The step size `h` trades truncation against round-off.** The inherited fragment quotes
-  `5e-5 Å` as a starting value, not a universally optimal displacement.
+- **The step size `h` trades truncation against round-off.** `5e-5 Å` is
+  a starting value, not a universally optimal displacement.
   Seek a stable interval for the chosen geometry, energy accuracy, and
   target tolerance, as explained in [Mathematical Tools](mathematical-tools.md).
 
@@ -371,16 +375,12 @@ experimental conditions; it should not be interpreted as a code-only test.
 
 ## Reference provenance
 
-Analytic gradients are checked end-to-end against PySCF in
-`h2o_rhf_sto3g_grad`
-and, on a larger basis, in
-`h2o_rhf_def2svp_grad`.
+Water RHF gradients in the STO-3G and def2-SVP bases were compared with PySCF in
+[this record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf).
 The gradient-result plumbing itself has a unit test in
-[`tests/cpu/scf/test_gradient_result.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/scf/test_gradient_result.cpp). The tiered-precision types are
-defined and documented in
-`precision.h`;
-the unit registry in
-`units.h`.
+[`tests/cpu/scf/test_gradient_result.cpp`](https://github.com/MolCrafts/Atomiverse/blob/dev/tests/cpu/scf/test_gradient_result.cpp). The tiered-precision types are
+defined and documented in `core/precision.h`, the unit registry in
+`core/units.h`.
 
 ## Questions for reflection
 

@@ -13,9 +13,7 @@ exposes the wrapped method, and `calc_forces(frame)` returns the forces of the
 total free energy (`cpu::scf::GradientResult`). In Python, `scf.CPCM` has the
 same `calc_energy(frame)` and `calc_forces(frame)`.
 
-All sections run on CPU: `h2o_rhf_631gs_cpcm` (C-PCM energy; oracle record
-in the case `REFERENCE.md`), `ief-pcm-h2o` (IEF-PCM energy) and
-`pcm-grad-h2o` (C-PCM forces).
+The sections below cover the IEF-PCM energy and the C-PCM forces, on the CPU.
 
 Record of the comparison with the reference program: [`regressions/scf/solvation/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/solvation).
 
@@ -32,7 +30,7 @@ Record of the comparison with the reference program: [`regressions/scf/solvation
   IEF-PCM alike, so the energy is smooth in the nuclear coordinates. PySCF uses
   the same surface. The electrons see point charges here and Gaussian
   charges in PySCF; for this molecule the difference is about 1e-5 Ha.
-- Oracle: offline PySCF **2.14.0** `solvent.PCM`; never imported by ctest.
+- Oracle: PySCF **2.14.0** `solvent.PCM`.
 
 ## ief-pcm-h2o — IEF-PCM, H₂O / 6-31G* {#ief-pcm-h2o}
 
@@ -68,12 +66,12 @@ double e_solv = sol.e_solvent();   // ΔG_el [Ha]
 
 #### Speed
 
-| Twin | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r\) | ≤10× |
-| ---- | ---------------------: | -------------------: | ----: | ---- |
-| vacuum `rhf` | 0.66 s | 6.01 s | **9.08** | ✓ (just under 10) |
+| PySCF calculation | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r=T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\) |
+| ---- | ---------------------: | -------------------: | ----: |
+| vacuum `rhf` | 0.66 s | 6.01 s | **9.08** |
 
-The twin omits solvent work, so the ratio is an **upper bound** on how
-expensive IEF is vs vacuum RHF, not a pure solver A/B.
+The PySCF time omits the solvent work, so the ratio does not compare two
+solvent solvers.
 
 ## pcm-grad-h2o — C-PCM free-energy forces, H₂O / 6-31G* {#pcm-grad-h2o}
 
@@ -109,10 +107,9 @@ const cpu::scf::GradientResult res = sol.calc_forces(frame);   // [eV/Å]
 
 #### Speed
 
-| Twin | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r\) | ≤10× |
-| ---- | ---------------------: | -------------------: | ----: | ---- |
-| vacuum `rhf` | 0.67 s | 42.4 s | **62.9** | **✗** |
+| PySCF calculation | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r=T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\) |
+| ---- | ---------------------: | -------------------: | ----: |
+| vacuum `rhf` | 0.67 s | 42.4 s | **62.9** |
 
-This is open **speed debt**: the section does full solvent + FD-consistent
-work while the twin is vacuum RHF. Optimizing PCM forces is the priority
-follow-up; \(r\sim 63\) is not a pass.
+The ATV time covers the solvated SCF, its forces and the finite differences of
+\(G\); the PySCF time is one vacuum RHF energy.

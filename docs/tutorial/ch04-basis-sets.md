@@ -146,8 +146,7 @@ compatible; their absolute energy zeros need not match all-electron results.
 
 ## Setup fragments
 
-These original fragments and build notes are retained for reference.
-They may omit initialization; use the complete model example when running code.
+The fragments may omit initialization. Ionization energies in eV:
 
 | System | Koopmans 6-31G | Experiment |
 |--------|---------------:|-----------:|
@@ -182,6 +181,9 @@ enum class BasisSet {
     Def2SVP,     // def2-SVP  Ahlrichs split-valence polarized
     Def2TZVP,    // def2-TZVP triple-zeta
     AugCcPVDZ,   // aug-cc-pVDZ Dunning DZ + diffuse augmentation
+    CcPVDZ,      // cc-pVDZ Dunning DZ (H and O only)
+    Def2TZVPPD,  // def2-TZVPPD diffuse triple-zeta with polarization
+    Def2TZVPPDCartesian, // the same contractions with Cartesian functions
 };
 ```
 
@@ -210,17 +212,23 @@ wider window.
 
 ### Element and basis coverage — the no-fallback rule
 
-STO-3G is implemented for **H through O (Z = 1–8)**; the larger Pople and
-def2/cc families extend the range through the **third period (Na–Ar, Z =
-11–18)**, with the Pople sets additionally carrying K/Ca. Coverage is
-honest: if you ask for a
+Each header in `cpu/scf/basis_data/` lists its elements:
+
+| Basis | Elements |
+|---|---|
+| STO-3G | H–O (Z = 1–8) |
+| 6-31G | H, He, C–F, Na–Ar, K, Ca |
+| 6-31G\*, 6-31+G\* | H, C–F, Na–Ar, K, Ca |
+| def2-SVP | H, C–F, Na–Ar, Rb–Rn (without Ce–Lu) |
+| def2-TZVP, aug-cc-pVDZ | H, C–F, Na–Ar |
+| cc-pVDZ | H, O |
+| def2-TZVPPD | H–Rn (without Ce–Lu) |
+
+If you ask for a
 basis/element combination that is not tabulated, the shell-list build inside
 `calc_energy(frame)` **throws** `std::runtime_error` rather than
 silently substituting a nearby basis. There are *no fallback values* by
 design — a wrong answer that runs is worse than an exception that stops you.
-Among the shipped sets, STO-3G through def2-SVP are production-ready;
-def2-TZVP is partial (its f-shells outrun the current XC-grid basis
-evaluation), so treat it as experimental for KS-DFT.
 
 ## A basis-set study
 
@@ -232,7 +240,7 @@ enum:
 using namespace ATV;
 using Spin = cpu::scf::SlaterDeterminant::Spin;
 
-cpu::Frame frame = /* fixed H2O geometry, positions in Å, type = Z */;
+cpu::Frame frame(3); // fixed H2O geometry: positions in Å, atomic numbers
 
 for (auto basis : {cpu::scf::BasisSet::STO3G,
                    cpu::scf::BasisSet::Pople631G,
@@ -259,7 +267,7 @@ Pass the basis to the constructor and run — there is no separate integral or
 config step:
 
 ```cpp
-// Restricted HF, MINAO guess
+// Restricted HF
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP};
 rhf.calc_energy(frame);                               // rhf.energy() in Ha
 ```
@@ -452,8 +460,8 @@ Löwdin charges and the MK and CHELPG fits use the nuclear charges from
 the Frame, so these Python calls raise `ValueError` for ghost centers.
 Löwdin spin populations remain available.
 
-For an existing six-row C++ dimer Frame in the same order, replace the
-former index-list constructor with a Frame column.
+For a six-row C++ dimer Frame in the same order, the group mask is a Frame
+column.
 
 ```cpp
 using namespace ATV;
@@ -525,7 +533,7 @@ rhf.calc_energy(ar_frame); // kEnergy [eV]; rhf.energy() [Hartree]
 
 ### Nuclear forces
 
-`RHF::calc_forces(Frame&)` with `RHF::x2c = true` runs that same SCF and
+`RHF::calc_forces(Frame&)` after `set_x2c(true)` runs that same SCF and
 replaces the core derivative: the trace is \(\mathrm{Tr}[P\,dh^{\mathrm{X2C}}]\),
 not \(\mathrm{Tr}[P\,(dT+dV)]\). Two-electron integrals and the overlap
 Pulay term stay non-relativistic. The call returns `GradientResult`
@@ -553,25 +561,19 @@ cpu::scf::GradientResult g = rhf.calc_forces(frame); // kAtom_fx/fy/fz [eV/Å]
 
 ### Results
 
-| System | Quantity | Engine | PySCF `x2c1e` (`xuncontract=False`) | Tol. |
-|---|---|---:|---:|---|
-| Ar def2-TZVP | \(E_{\mathrm{x2c}}\) / Ha | (reg) | −528.64422317 | \(10^{-5}\) |
-| Ar def2-TZVP | \(E_{\mathrm{x2c}}-E_{\mathrm{nr}}\) / Ha | \(\approx -1.84\) | −1.84146 | sign + 5% |
+| System | Quantity | PySCF `x2c1e` (`xuncontract=False`) | Tol. |
+|---|---|---:|---|
+| Ar def2-TZVP | \(E_{\mathrm{x2c}}\) / Ha | −528.64422317 | \(10^{-5}\) |
+| Ar def2-TZVP | \(E_{\mathrm{x2c}}-E_{\mathrm{nr}}\) / Ha | −1.84146 | sign + 5% |
 
-Section `x2c_argon` of the [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/relativistic).
-
----
-
-The following numerical material is retained from the source snapshot.
-It was not rerun for this editorial revision; match its input and provenance
-before using it as a validation target.
+Inputs and commands are in this [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/relativistic).
 
 ## Interpreting basis convergence
 
 At fixed geometry and Hamiltonian, a fully minimized RHF energy cannot
 increase through nested basis spaces. Arbitrary basis families need not
-be nested, and decreasing increments are not guaranteed. The retained
-water values below illustrate one historical comparison, not a universal
+be nested, and decreasing increments are not guaranteed. The
+water values below illustrate one comparison, not a universal
 convergence law:
 
 ```text
@@ -607,27 +609,26 @@ basis and geometry*, to tight numerical tolerance (RHF energy vs PySCF
 tests run without PySCF.
 
 That separation is what lets the convergence table above mean something: each
-row is independently certified to be the *right* energy for its basis, so the
+row is checked to be the *right* energy for its basis, so the
 *differences* between rows genuinely measure basis incompleteness and not a
 bug that happens to cancel.
 
 The production recommendation follows directly: construct the method with `BasisSet::Def2SVP` for real closed-shell work (`BasisSet::Pople631G` for
-quick tests), knowing STO-3G exists for pedagogy and fast regressions, and
-def2-TZVP for pushing toward the basis-set limit where its f-shell support
-allows.
+quick tests), knowing STO-3G exists for pedagogy and fast checks, and
+def2-TZVP or def2-TZVPPD for pushing toward the basis-set limit.
 
 ## Reference provenance
 
 The basis tables are checked row by row in
 [`tests/cpu/scf/basis_data/`](https://github.com/MolCrafts/Atomiverse/tree/dev/tests/cpu/scf/basis_data).
 The comparison of RHF energies with PySCF at the same basis is kept as a
-[record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf). There is no basis-convergence benchmark; use the sweep
-recipe above to certify a convergence study.
+[record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf). Use the sweep
+recipe above for a convergence study.
 
 ## Further reading on effective Hamiltonians
 
 Peng & Reiher, *Theor. Chem. Acc.* **131**, 1081 (2012), provides the
-scalar-relativistic reference formerly grouped with environmental properties.
+scalar-relativistic reference.
 This is a choice of electronic Hamiltonian, distinct from solvent response.
 
 ## Questions for reflection

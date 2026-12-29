@@ -9,13 +9,13 @@ cluster type, which drives the SCF reference itself:
 excitation, ionization, attachment), `cvs_eom_ip_ccsd` (core ionization),
 `cpu::scf::CCSD<UHF>::eom_sf_ccsd`
 (open-shell spin-flip) and `cpu::scf::CC2<RHF>::eom_cc2` (EOM-EE at CC2
-amplitudes). Every call forces ERI construction, runs SCF and the ground-state
+amplitudes). Every call runs SCF and the ground-state
 amplitudes, refuses a non-converged reference (no silent fallback), then
 solves the EOM eigenproblem. CVS-IP restricts the space to configurations
 with a core hole.
 
-See the [archived cases](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/eom-cc) for input geometries,
-oracle records and the Python replay of both charged channels.
+See the [linked record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/eom-cc) for input geometries
+and the reference values.
 
 ## Common setup
 
@@ -50,7 +50,7 @@ Implementations: `src/cpu/scf/eom_ee_ccsd.cpp` (EE, SF selection and pack, CC2
 reuse), `src/cpu/scf/eom_ip_ccsd.cpp`, `src/cpu/scf/eom_ea_ccsd.cpp`.
 
 Closed-shell sections share the same consumer shape (public headers
-`atomiverse/cpu/frame/frame.h` + `atomiverse/cpu/scf/methods.h`, no `*Config`):
+`atomiverse/cpu/frame/frame.h` + `atomiverse/cpu/scf/methods.h`):
 
 ```cpp
 cpu::Frame frame(2);   // H(0,0,0), H(0,0,0.74) Å; Z=1; Box::cubic(20)
@@ -69,17 +69,10 @@ Build with `-DATV_BUILD_HF=ON`. For the Python examples also enable
 
 ### Oracle
 
-PySCF 2.14.0 and 2.15.1, offline pins only (PySCF never runs in ctest); protocol in
-`docs/tutorial/appendix-pyscf-oracle.md`. Common oracle settings:
-`pin_scf` geometry presets, STO-3G with `cart=True` (engine-neutral for these
-shells), SCF `conv_tol=1e-12`. Product gates in every section: ground-state CC
-energy to \(10^{-6}\) Ha, EOM roots to \(10^{-4}\) eV, `converged == true`.
-Oracle repro (human / offline only):
-
-```bash
-bash <pyscf env setup>
-python <pyscf pin> <method> --geom <preset> --basis sto-3g --nstates <n> --conv-tol 1e-12
-```
+PySCF 2.14.0 and 2.15.1; see [External References](../appendix-pyscf-oracle.md). Common settings:
+STO-3G with `cart=True` (engine-neutral for these
+shells), SCF `conv_tol=1e-12`. Tolerances in every section: ground-state CC
+energy \(10^{-6}\) Ha, EOM roots \(10^{-4}\) eV.
 
 ### Shared limitations
 
@@ -91,13 +84,11 @@ python <pyscf pin> <method> --geom <preset> --basis sto-3g --nstates <n> --conv-
 - **Canonical MO integrals** — no DF/CD/F12/local CC or STEOM; full
   MO \(O(N^6)\) ground state.
 - No DIP/DEA channels, no EOM-MP2.
-- **CUDA / Kokkos:** ○ (CPU only).
 
 ### References
 
-- Roadmap: `docs/roadmap/excited-states.md` (§3 Equation-of-Motion Coupled
-  Cluster, [Excited states §3 EOM-CC](../../roadmap/excited-states.md));
-  ground-state CC: `docs/roadmap/post-hf.md` (§3).
+- Backends: [excited-state](../../roadmap/excited-states.md) and
+  [post-HF](../../roadmap/post-hf.md) roadmaps.
 - J. F. Stanton & R. J. Bartlett, *The equation of motion coupled-cluster
   method…*, *J. Chem. Phys.* **98**, 7029 (1993).
   DOI [10.1063/1.464746](https://doi.org/10.1063/1.464746)
@@ -113,33 +104,33 @@ excitation energies. Right-hand \(\sigma\) equations match Wang, Tu & Wang
 Eqs. (9)–(10) as in PySCF `eom_gccsd.eeccsd_matvec`; packed vector basis
 \(r_1\) plus \(\mathrm{tril}(i>j)\times\mathrm{tril}(a>b)\) \(r_2\).
 **Singlet** roots are selected by \(\alpha\leftrightarrow\beta\) symmetry of
-the \(R_1\) block on the closed-shell reference (PySCF twin
+the \(R_1\) block on the closed-shell reference (PySCF
 `eomee_ccsd_singlet`). Closed-shell RHF→CCSD only — no open-shell / UCCSD
 reference on this path.
 
 ### System and oracle
 
-H₂, charge 0, singlet; H(0,0,0), H(0,0,0.74) Å (`pin_scf` `h2` preset); 2 AO,
+H₂, charge 0, singlet; H(0,0,0), H(0,0,0.74) Å; 2 AO,
 1 occ + 1 virt spatial MO. For two electrons EOM-EE-CCSD coincides with FCI in
 the basis. Oracle: `pyscf.cc.CCSD(mf)` (`conv_tol=1e-12`), then
 `mycc.eomee_ccsd_singlet(nroots=1)`.
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
-| \(E_{\mathrm{CCSD}}\) | **−1.137283834497130 Ha** | **\(10^{-6}\) Ha** | Product gate |
-| \(\omega_{\mathrm{S1}}\) (singlet EOM-EE) | **26.365966612792256 eV** | **\(10^{-4}\) eV** | Product gate |
-| \(\omega_{\mathrm{S1}}\) (Ha cross-check) | 0.968931401526066 Ha | — | REFERENCE only |
+| \(E_{\mathrm{CCSD}}\) | **−1.137283834497130 Ha** | **\(10^{-6}\) Ha** | |
+| \(\omega_{\mathrm{S1}}\) (singlet EOM-EE) | **26.365966612792256 eV** | **\(10^{-4}\) eV** | |
+| \(\omega_{\mathrm{S1}}\) (Ha cross-check) | 0.968931401526066 Ha | — | |
 
-FCI excitation ladder on this basis (eV, REFERENCE): 16.504 (triplet),
+FCI excitation ladder on this basis (eV): 16.504 (triplet),
 **26.366 (singlet)**, 44.094 — EOM-EE-CCSD matches FCI for 2e.
 
 ### Performance
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
 | ---- | -------------------------: | -----------------------: | ----: |
-| `eom-ee-ccsd` (H₂/STO-3G, `--nstates 1`) | 0.0725 | 0.0140 | **0.193** |
+| `eom-ee-ccsd` (H₂/STO-3G, one root) | 0.0725 | 0.0140 | **0.193** |
 
-Startup-dominated; ATV faster than PySCF (\(r \ll 1\)).
+Startup dominates both times.
 
 ### Limitations
 
@@ -155,18 +146,16 @@ Equal energies retain their spatial multiplicity.
 
 ### System and oracle
 
-H₂O, charge 0, singlet; O(0,0,0.1173), H(0,±0.7572,−0.4692) Å (`pin_scf`
-`water` preset; no \(d\) shells); 7 AO, 5 occ + 2 virt spatial MO. Oracle:
-`pyscf.cc.CCSD(mf)` (`conv_tol=1e-12`), `mycc.ipccsd(nroots≥1)` (repro with
-`--nstates 3`).
+H₂O, charge 0, singlet; O(0,0,0.1173), H(0,±0.7572,−0.4692) Å; 7 AO, 5 occ + 2 virt spatial MO. Oracle:
+`pyscf.cc.CCSD(mf)` (`conv_tol=1e-12`), `mycc.ipccsd(nroots=3)`.
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
-| \(E_{\mathrm{CCSD}}\) | **−75.01246170149486 Ha** | **\(10^{-6}\) Ha** | Product gate |
-| \(\mathrm{IP}_0\) (lowest EOM-IP) | **8.415727034061687 eV** | **\(10^{-4}\) eV** | Product gate |
-| \(\mathrm{IP}_0\) (Ha cross-check) | 0.309272264117102 Ha | — | REFERENCE only |
-| \(\mathrm{IP}_1\) (diagnostic) | ≈ 10.911018291684588 eV | — | Not gated |
-| \(\mathrm{IP}_2\) (diagnostic) | ≈ 16.62369673430045 eV | — | Not gated |
+| \(E_{\mathrm{CCSD}}\) | **−75.01246170149486 Ha** | **\(10^{-6}\) Ha** | |
+| \(\mathrm{IP}_0\) (lowest EOM-IP) | **8.415727034061687 eV** | **\(10^{-4}\) eV** | |
+| \(\mathrm{IP}_0\) (Ha cross-check) | 0.309272264117102 Ha | — | |
+| \(\mathrm{IP}_1\) | ≈ 10.911018291684588 eV | — | |
+| \(\mathrm{IP}_2\) | ≈ 16.62369673430045 eV | — | |
 
 The pin is the PySCF EOM-IP-CCSD root, not an experimental vertical IP; on this
 minimal basis IP₀ ≈ 8.42 eV (valence), IP₁ ≈ 10.91 eV, IP₂ ≈ 16.62 eV.
@@ -255,13 +244,12 @@ H₂ as in [eom-ee-ccsd](#eom-ee-ccsd) (2 AO; 1 occ + 1 virt). Oracle:
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
-| \(E_{\mathrm{CCSD}}\) | **−1.137283834497130 Ha** | **\(10^{-6}\) Ha** | Product gate |
-| \(\mathrm{EA}_0\) (lowest EOM-EA) | **18.821245619413340 eV** | **\(10^{-4}\) eV** | Product gate |
-| \(\mathrm{EA}_0\) (Ha cross-check) | 0.691668019014956 Ha | — | REFERENCE only |
+| \(E_{\mathrm{CCSD}}\) | **−1.137283834497130 Ha** | **\(10^{-6}\) Ha** | |
+| \(\mathrm{EA}_0\) (lowest EOM-EA) | **18.821245619413340 eV** | **\(10^{-4}\) eV** | |
+| \(\mathrm{EA}_0\) (Ha cross-check) | 0.691668019014956 Ha | — | |
 
 Attachment is **unbound** on this basis (positive EA energy relative to the
-neutral CCSD; lowest root ≈ 18.82 eV). LUMO Koopmans estimate ~18.26 eV
-(REFERENCE).
+neutral CCSD; lowest root ≈ 18.82 eV). LUMO Koopmans estimate ~18.26 eV.
 
 ### References
 
@@ -293,7 +281,7 @@ ATV builds the dense non-symmetric spin-orbital Jacobian, selects the
 **majority SF subspace** (α-occupied → β-virtual channel weight) and reports
 the lowest real roots; it targets multiplet reconstruction and SF excitations
 from high-spin references (O₂ triplet → \(M_S=0\) singlets/triplets). PySCF
-twin: `UCCSD.eomsf_ccsd` / `EOMEESpinFlip` (Davidson). UHF→UCCSD only, no GHF
+equivalent: `UCCSD.eomsf_ccsd` / `EOMEESpinFlip` (Davidson). UHF→UCCSD only, no GHF
 reference; the closed-shell EE path is [eom-ee-ccsd](#eom-ee-ccsd).
 
 ### Davidson vs dense ladder
@@ -302,11 +290,11 @@ PySCF `eomsf_ccsd(nroots=5)` alone can miss intermediate SF roots (jumps from
 ~1.59 eV to ~8.81 eV). Requesting `nroots≥10–15` and taking the lowest five
 recovers the full low-energy ladder. ATV's dense eigen-solve of the SF-selected
 Jacobian matches that full lowest ladder; accuracy pins use PySCF `nroots=15` →
-lowest 5, while the fair-bench twin uses `nroots=5`.
+lowest 5.
 
 ### Setup
 
-O₂ is multi-minimum at the UHF level, so the section warm-starts UHF from an
+O₂ is multi-minimum at the UHF level, so the example warm-starts UHF from an
 ROHF density (same pattern as [ump2-o2-sto3g](scf-mp2.md#ump2-o2-sto3g)); bare
 UHF may land on a different SCF minimum:
 
@@ -332,35 +320,32 @@ const cpu::scf::EOMSFCCSDResult eom =
 
 ### System and oracle
 
-O₂, charge 0, triplet (`spin=2` = 2S); O(0,0,0), O(0,0,1.2075) Å (`pin_scf`
-`o2` preset); \(n_\alpha=9\), \(n_\beta=7\); 10 spatial AO/MO. Oracle: UHF
+O₂, charge 0, triplet (`spin=2` = 2S); O(0,0,0), O(0,0,1.2075) Å; \(n_\alpha=9\), \(n_\beta=7\); 10 spatial AO/MO. Oracle: UHF
 (`conv_tol=1e-12`), `pyscf.cc.UCCSD(mf)` (`conv_tol=1e-10`),
-`mycc.eomsf_ccsd(nroots=15)` then the **lowest 5** real roots (repro with
-`--spin 2 --nstates 15`).
+`mycc.eomsf_ccsd(nroots=15)` then the **lowest 5** real roots.
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
 | \(E_{\mathrm{UHF}}\) | −147.633946785450 Ha | \(10^{-6}\) Ha | REFERENCE (SCF context) |
-| \(E_{\mathrm{UCCSD}}\) | **−147.741936323434 Ha** | **\(10^{-6}\) Ha** | Product gate |
-| \(E_{\mathrm{corr}}\) | −0.107989537984 Ha | \(10^{-6}\) Ha | REFERENCE |
-| \(\omega_0\) (SF, near-zero multiplet) | **0.004154770937 eV** | **\(10^{-4}\) eV** | Product gate |
-| \(\omega_1\) | **1.024028019354 eV** | **\(10^{-4}\) eV** | Product gate |
-| \(\omega_2\) | **1.024028354230 eV** | **\(10^{-4}\) eV** | Product gate |
-| \(\omega_3\) | **1.586396740693 eV** | **\(10^{-4}\) eV** | Product gate |
-| \(\omega_4\) | **6.184403293079 eV** | **\(10^{-4}\) eV** | Product gate |
+| \(E_{\mathrm{UCCSD}}\) | **−147.741936323434 Ha** | **\(10^{-6}\) Ha** | |
+| \(E_{\mathrm{corr}}\) | −0.107989537984 Ha | \(10^{-6}\) Ha | |
+| \(\omega_0\) (SF, near-zero multiplet) | **0.004154770937 eV** | **\(10^{-4}\) eV** | |
+| \(\omega_1\) | **1.024028019354 eV** | **\(10^{-4}\) eV** | |
+| \(\omega_2\) | **1.024028354230 eV** | **\(10^{-4}\) eV** | |
+| \(\omega_3\) | **1.586396740693 eV** | **\(10^{-4}\) eV** | |
+| \(\omega_4\) | **6.184403293079 eV** | **\(10^{-4}\) eV** | |
 
 The near-zero \(\omega_0\) is multiplet reconstruction under mild spin
 contamination.
 
 ### Performance
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
 | ---- | -------------------------: | -----------------------: | ----: |
-| `eom-sf-ccsd` (O₂/STO-3G, `--spin 2 --nstates 5`) | 0.317 | 0.988 | **3.12** |
+| `eom-sf-ccsd` (O₂/STO-3G, five roots) | 0.317 | 0.988 | **3.12** |
 
-ATV: UHF (ROHF warm-start) + UCCSD + majority-SF dense Jacobian; the PySCF wall
-twin uses `eomsf_ccsd(nroots=5)` Davidson. \(r=3.12\) is within the 10× gate;
-not a large-\(N\) predictor for full SF-EOM-CCSD.
+ATV: UHF (ROHF warm-start) + UCCSD + majority-SF dense Jacobian; PySCF
+uses `eomsf_ccsd(nroots=5)` Davidson.
 
 ### References
 
@@ -397,10 +382,10 @@ the oracle is `pyscf.cc.rccsd.RCCSD(mf); my.cc2=True` (`conv_tol=1e-12`), then
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
-| \(E_{\mathrm{CC2}}\) | **−1.129897380985958 Ha** | **\(10^{-6}\) Ha** | Product gate |
-| \(E_{\mathrm{corr}}\) (CC2) | −0.013138073589533 Ha | \(10^{-6}\) Ha | REFERENCE |
-| \(\omega_{\mathrm{S1}}\) (singlet EOM-CC2) | **26.164970973311735 eV** | **\(10^{-4}\) eV** | Product gate |
-| \(\omega_{\mathrm{S1}}\) (Ha cross-check) | 0.961544948014894 Ha | — | REFERENCE only |
+| \(E_{\mathrm{CC2}}\) | **−1.129897380985958 Ha** | **\(10^{-6}\) Ha** | |
+| \(E_{\mathrm{corr}}\) (CC2) | −0.013138073589533 Ha | \(10^{-6}\) Ha | |
+| \(\omega_{\mathrm{S1}}\) (singlet EOM-CC2) | **26.164970973311735 eV** | **\(10^{-4}\) eV** | |
+| \(\omega_{\mathrm{S1}}\) (Ha cross-check) | 0.961544948014894 Ha | — | |
 
 Cross-check (same geometry/basis): full EOM-EE-CCSD S1 = 26.3659666 eV; CC2
 amplitudes shift the root by ~0.20 eV (S1 ≈ 26.165 eV), so EOM-CC2 is not
@@ -408,11 +393,11 @@ FCI-equivalent on this two-electron system.
 
 ### Performance
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
 | ---- | -------------------------: | -----------------------: | ----: |
-| `eom-cc2` (H₂/STO-3G, `--nstates 1`) | 0.0779 | 0.0234 | **0.300** |
+| `eom-cc2` (H₂/STO-3G, one root) | 0.0779 | 0.0234 | **0.300** |
 
-Startup-dominated; ATV faster than PySCF (\(r \ll 1\)).
+Startup dominates both times.
 
 ### References
 

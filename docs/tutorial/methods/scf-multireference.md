@@ -205,7 +205,7 @@ reference energy.
 
 Until `set_convergence(tol)` is called, the tolerance follows the reference
 as the larger of its tolerance and 1e-8 Ha. The reference is not owned
-and must outlive the CASSCF object. There is no `HF` tag and no CUDA path.
+and must outlive the CASSCF object.
 Closed-shell RHF only. The standalone `calc_forces(Frame&)` returns a `GradientResult`.
 
 Frame in is positions [Å] and species in `kAtom_atomic_number`. `calc_energy(Frame&)` drives
@@ -217,7 +217,7 @@ that mounts CASSCF with `on(phase).add` accumulates `kEnergy` and refuses a
 force request.
 
 ```cpp
-cpu::Frame frame = /* positions [Å], species in kAtom_atomic_number */;
+cpu::Frame frame(2);  // positions [Å], species in kAtom_atomic_number
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-12};
 cpu::scf::CASSCF<cpu::scf::RHF> cas{rhf, /*ncas=*/2, /*nelecas=*/2};
 // orbital gradient below 1e-8 Hartree, at most 50 macroiterations
@@ -240,10 +240,10 @@ FCI kernel as `FCI<RHF>`, with a frozen-core energy shift). Closed-shell RHF
 reference only: `nelecas` must be even (equal α/β in the active space); no
 UHF/ROHF/GHF path. Results are in Hartree.
 
-The H₂ sections use H(0,0,0), H(0,0,0.74) Å (`pin_scf` `h2` preset; Z=1;
+The H₂ sections use H(0,0,0), H(0,0,0.74) Å (Z=1;
 `Box::cubic(20)`), 2 AO, full-valence CAS(2e,2o) with `ncore=0`. On this
 system CASCI, CASSCF, NEVPT2, FCI and CCSD all coincide to \(\sim 10^{-14}\) Ha
-in the basis, which the sections use as cross-method identities:
+in the basis:
 
 ```cpp
 cpu::Frame frame(2);   // H(0,0,0), H(0,0,0.74) Å; Z=1; Box::cubic(20)
@@ -257,52 +257,31 @@ const cpu::scf::CASSCFResult cas =
 // cas.iterations, cas.converged; rhf.energy() = E_RHF [Ha]
 ```
 
-Build with `-DATV_BUILD_HF=ON -DATV_BUILD_REGRESSIONS=ON` (CPU login-shell
-recipe in `docs/developer/project-contract.md`, `module load buildenv-gcc/2026.03-mpich`).
+Atomiverse needs a CPU build with `-DATV_BUILD_HF=ON`.
 
 ### Oracle
 
-PySCF 2.14.0, offline pins only (PySCF never runs in ctest); protocol in
-`docs/tutorial/appendix-pyscf-oracle.md`. Common settings: STO-3G with
+PySCF 2.14.0; see [External References](../appendix-pyscf-oracle.md). Common settings: STO-3G with
 `cart=True` (engine-neutral), RHF `conv_tol=1e-12`. Shared H₂ pins:
-\(E_{\mathrm{RHF}}\) = −1.116759307396426 Ha (diagnostic, \(10^{-6}\) Ha) and
-the full-valence total −1.137283834488502 Ha. Repro (human / offline only):
+\(E_{\mathrm{RHF}}\) = −1.116759307396426 Ha and
+the full-valence total −1.137283834488502 Ha.
 
-```bash
-bash <pyscf env setup>
-python <pyscf pin> <casci|casscf|nevpt2> \
-    --geom h2 --basis sto-3g --ncas 2 --nelecas 2 --conv-tol 1e-12
-```
-
-Fair wall: login node, `OMP_NUM_THREADS=1`, median of ≥5 runs, gate
-\(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}} \le 10\) (no ⚡ optimization pass
-required):
-
-```bash
-export OMP_NUM_THREADS=1
-python <pyscf fair-bench> --method <method> --geom h2 --basis sto-3g --repeat 5 -- \
-    <section binary>
-```
-
-The H₂ twins are startup-dominated (ATV faster than PySCF, \(r \ll 1\)) on a
-2-orbital active space with no non-redundant rotations, so \(r\) is not a
-reliable large-CAS / large-virtual-space predictor.
+The performance tables give medians on one thread with
+\(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\). Startup dominates the H₂ timings, so
+they do not predict the cost of a large active space.
 
 ### Shared limitations
 
 - **Closed-shell RHF** reference. CASSCF also returns the AO one-particle
-  density. State averaging, two-particle density export and analytic
-  nuclear derivatives are unavailable.
+  density, state averages and single-root forces. The two-particle density is
+  not exported.
 - **Dense FCI** active-space kernel only — exponential in active size; no
   RAS/GAS or DMRG. For an adaptive product of spin strings in the full
   canonical orbital basis, use `SelectedCI{rhf}.calc_energy(frame)`. Its variational
   energy excludes perturbative corrections.
 - Canonical MO integrals; no DF/CD/local CAS.
-- **CUDA / Kokkos:** ○ (CPU only).
-- Open roadmap axes (`docs/roadmap/post-hf.md` §4,
-  [Post-HF §4.1 Active-space methods](../../roadmap/post-hf.md), §4.2
-  Multireference correlation): SA-CASSCF, CASPT2, PC/QD-NEVPT2, NEVPT2
-  analytic gradients.
+- No CASPT2, PC/QD-NEVPT2 or NEVPT2 gradients.
+- Backends: [post-HF roadmap](../../roadmap/post-hf.md).
 
 ### References
 
@@ -382,8 +361,7 @@ const cpu::scf::CISDResult cisd = cpu::scf::CISD<cpu::scf::RHF>{rhf}.solve(/*n_s
 
 PySCF has no built-in CIS(D); PySCF supplies RHF + TDA amplitudes and
 integrals, and the pin is the same spin-orbital Head–Gordon \(U+V\) formula
-evaluated on that reference (not experiment). The section also gates
-\(E_{\mathrm{RHF}}\) to 1e-6 Ha.
+evaluated on that reference (not experiment).
 
 | Quantity | Pin | Tol |
 | -------- | --: | --- |
@@ -395,12 +373,11 @@ Strict ADC(2) S1 on the same geometry/basis is 4.535 eV
 
 ### Performance
 
-| Twin | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r\) | ≤10× |
-| ---- | ---------------------: | -------------------: | ----: | ---- |
-| `tda` (CIS twin) | 0.89 s | 0.22 s | **0.24** | ✓ |
+| PySCF calculation | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r\) |
+| ---- | ---------------------: | -------------------: | ----: |
+| `tda` (CIS) | 0.89 s | 0.22 s | **0.24** |
 
-The ATV path includes CIS(D) while the twin is TDA-only, so the ratio is an
-optimistic upper bound on speed.
+The ATV time includes the CIS(D) correction; the PySCF time is TDA only.
 
 ## casscf-h2-sto3g — CASSCF, H₂ / STO-3G {#casscf-h2-sto3g}
 
@@ -421,8 +398,7 @@ E_{\mathrm{corr}} = E_{\mathrm{CASSCF}} - E_{\mathrm{RHF}}.
 CI coefficients \(\mathbf{c}\) come from the dense active-space FCI kernel;
 orbital coefficients \(\mathbf{C}\) are updated by a bounded quasi-Newton
 macro-loop on the orbital gradient built from spin-summed 1- and 2-RDMs until
-the generalized Fock is symmetric to tolerance (Roos 1987). State-specific,
-single root. The macro iteration is `cpu::Driver<mc::Phase>` (`rotate →
+the generalized Fock is symmetric to tolerance (Roos 1987). The macro iteration is `cpu::Driver<mc::Phase>` (`rotate →
 casci → gradient → check`); `OrbitalGradientConverged` decides.
 The first step checks for negative core–active curvature even when symmetry
 zeros a gradient component. Inverse BFGS retries uphill trials at half
@@ -434,51 +410,50 @@ can lead to different stationary states.
 
 `CASSCF{rhf, ncas, nelecas}.calc_energy(frame)` overwrites `kEnergy` [eV] and returns
 `CASSCFResult{e_casscf, e_corr, ncas, nelecas, ncore, iterations, converged, density}`
-with energies in Hartree (`casscf.h`, `post_hf.h`; implementation `src/cpu/scf/casscf.cpp`). Twin:
+with energies in Hartree (`casscf.h`, `post_hf.h`; implementation `src/cpu/scf/casscf.cpp`). Reference:
 `pyscf.mcscf.CASSCF(mf, ncas=2, nelecas=2)`, `conv_tol=1e-12`.
 
 On full-valence CAS(2,2) there are no non-redundant orbital rotations
 (`ncas = n_mo`), so CASSCF equals CASCI / FCI to \(\sim 10^{-14}\) Ha and one
 CI-only macro pass reports `converged`.
 
-### Pins and gates
+### Pins
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
-| \(E_{\mathrm{RHF}}\) | −1.116759307396426 Ha | \(10^{-6}\) Ha | Diagnostic |
-| \(E_{\mathrm{corr}}\) (CASSCF) | **−0.020524527092077 Ha** | **\(10^{-6}\) Ha** | Product gate |
-| \(E_{\mathrm{tot}}\) (CASSCF) | **−1.137283834488502 Ha** | **\(10^{-6}\) Ha** | Primary product gate |
-| Bookkeeping | `ncas=2`, `nelecas=2`, `ncore=0`, `converged` | exact | Product gate |
-| Consistency | \(E_{\mathrm{tot}} = E_{\mathrm{RHF}} + E_{\mathrm{corr}}\) | \(10^{-12}\) Ha | Regression check |
+| \(E_{\mathrm{RHF}}\) | −1.116759307396426 Ha | \(10^{-6}\) Ha | |
+| \(E_{\mathrm{corr}}\) (CASSCF) | **−0.020524527092077 Ha** | **\(10^{-6}\) Ha** | |
+| \(E_{\mathrm{tot}}\) (CASSCF) | **−1.137283834488502 Ha** | **\(10^{-6}\) Ha** | |
+| Bookkeeping | `ncas=2`, `nelecas=2`, `ncore=0`, `converged` | exact | |
+| Consistency | \(E_{\mathrm{tot}} = E_{\mathrm{RHF}} + E_{\mathrm{corr}}\) | \(10^{-12}\) Ha | |
 | CASSCF ≡ CASCI | \(\lvert E_{\mathrm{CASSCF}} - E_{\mathrm{CASCI}}\rvert\) | \(10^{-10}\) Ha | Full-valence identity |
 
 ### Performance
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
 | ---- | -------------------------: | -----------------------: | ----: |
 | `casscf` (H₂/STO-3G) | 0.2112 | 0.0092 | **0.0435** |
 
-
 ## casscf-h2o-sto3g — CASSCF, H₂O / STO-3G {#casscf-h2o-sto3g}
 
-Same product as [casscf-h2-sto3g](#casscf-h2-sto3g), on water. STO-3G has 7
+Same method as [casscf-h2-sto3g](#casscf-h2-sto3g), on water. STO-3G has 7
 MOs and RHF has 5 occupied spatial orbitals, so CAS(2,2) freezes `ncore = 4`
 and leaves `nvirt = 1`. Core–active, active–virtual and core–virtual pairs
 are non-redundant: the macro iteration applies an orbital step, and the
 CASSCF energy lies below CASCI on the RHF orbitals. `iterations >= 2`.
 
-Twin: `pyscf.mcscf.CASSCF(mf, ncas=2, nelecas=2)`, `conv_tol=1e-12`, geometry
-the `pin_scf` `water` preset.
+Reference: `pyscf.mcscf.CASSCF(mf, ncas=2, nelecas=2)`, `conv_tol=1e-12`; the
+geometry is that of the [Python example](#casscf-from-python).
 
-### Pins and gates
+### Pins
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
-| \(E_{\mathrm{RHF}}\) | −74.96302313846292 Ha | \(10^{-6}\) Ha | Diagnostic |
-| \(E_{\mathrm{corr}}\) (CASSCF) | **−0.0012536321488170188 Ha** | **\(10^{-6}\) Ha** | Product gate |
-| \(E_{\mathrm{tot}}\) (CASSCF) | **−74.96427677061173 Ha** | **\(10^{-6}\) Ha** | Primary product gate |
-| Bookkeeping | `ncas=2`, `nelecas=2`, `ncore=4`, `iterations >= 2`, `converged` | exact | Orbital step ran |
-| Consistency | \(E_{\mathrm{tot}} = E_{\mathrm{RHF}} + E_{\mathrm{corr}}\) | \(10^{-12}\) Ha | Regression check |
+| \(E_{\mathrm{RHF}}\) | −74.96302313846292 Ha | \(10^{-6}\) Ha | |
+| \(E_{\mathrm{corr}}\) (CASSCF) | **−0.0012536321488170188 Ha** | **\(10^{-6}\) Ha** | |
+| \(E_{\mathrm{tot}}\) (CASSCF) | **−74.96427677061173 Ha** | **\(10^{-6}\) Ha** | |
+| Bookkeeping | `ncas=2`, `nelecas=2`, `ncore=4`, `iterations >= 2`, `converged` | exact | |
+| Consistency | \(E_{\mathrm{tot}} = E_{\mathrm{RHF}} + E_{\mathrm{corr}}\) | \(10^{-12}\) Ha | |
 | Frame | `kEnergy` [eV] equals \(E_{\mathrm{tot}}\times\) Ha→eV | \(10^{-8}\) eV | `calc_energy(Frame&)` overwrite |
 
 ## nevpt2-h2-sto3g — SC-NEVPT2, H₂ / STO-3G {#nevpt2-h2-sto3g}
@@ -507,11 +482,10 @@ E_{\mathrm{NEVPT2}}
 `e_corr` is the PT2 correction **vs CASSCF** (PySCF `mrpt.NEVPT.e_corr`), not
 vs HF. Result: `NEVPT2Result{e_nevpt2, e_corr, e_casscf, ncas, nelecas,
 ncore, nvirt, converged}` (`nevpt2.h`; private pack `internal/nevpt2_pack.h`;
-class contributions in `src/cpu/scf/internal/nevpt2_contractions.cpp`). Twin:
+class contributions in `src/cpu/scf/internal/nevpt2_contractions.cpp`). Reference:
 `pyscf.mrpt.NEVPT(mc).kernel()` (SC default) on
 `pyscf.mcscf.CASSCF(mf, ncas=2, nelecas=2)`, `conv_tol=1e-12`. Strongly
-contracted only — no PC-NEVPT2, QD-NEVPT2 or multi-state NEVPT2; no CASPT2
-product path (no stock PySCF oracle; OpenMolcas / external).
+contracted only — no PC-NEVPT2, QD-NEVPT2 or multi-state NEVPT2.
 
 Strong contraction assigns a separate energy denominator to each spatial
 occupation pattern. Rotating degenerate core or virtual orbitals can therefore
@@ -574,30 +548,28 @@ n_{\mathrm{core}} = 0,\quad n_{\mathrm{cas}} = 2,\quad n_{\mathrm{virt}} = 0.
 
 Every SC class needs at least one core or external index, so each class
 contribution is zero by construction: \(E_{\mathrm{corr}} = 0\) and
-\(E_{\mathrm{NEVPT2}} = E_{\mathrm{CASSCF}} = E_{\mathrm{FCI}}\). The section
-validates the product pipeline and bookkeeping, not dynamic-correlation
-recovery on a large virtual space (the non-trivial Sr/Si/… class kernels are
-not exercised).
+\(E_{\mathrm{NEVPT2}} = E_{\mathrm{CASSCF}} = E_{\mathrm{FCI}}\). The water
+example above has nonzero class contributions.
 
-### Pins and gates
+### Pins
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
-| \(E_{\mathrm{RHF}}\) | −1.116759307396426 Ha | \(10^{-6}\) Ha | Diagnostic |
+| \(E_{\mathrm{RHF}}\) | −1.116759307396426 Ha | \(10^{-6}\) Ha | |
 | \(E_{\mathrm{CASSCF}}\) | −1.137283834488502 Ha | \(10^{-6}\) Ha | Zeroth-order reference |
-| \(E_{\mathrm{corr}}\) (SC-NEVPT2 PT2) | **0.0** Ha | **\(10^{-6}\) Ha** | Primary product gate |
-| \(E_{\mathrm{tot}}\) (NEVPT2) | **−1.137283834488502 Ha** | **\(10^{-6}\) Ha** | Product gate |
-| Bookkeeping | `ncas=2`, `nelecas=2`, `ncore=0`, `nvirt=0`, `converged` | exact | Product gate |
-| Consistency | \(E_{\mathrm{tot}} = E_{\mathrm{CASSCF}} + E_{\mathrm{corr}}\) | \(10^{-12}\) Ha | Regression check |
+| \(E_{\mathrm{corr}}\) (SC-NEVPT2 PT2) | **0.0** Ha | **\(10^{-6}\) Ha** | |
+| \(E_{\mathrm{tot}}\) (NEVPT2) | **−1.137283834488502 Ha** | **\(10^{-6}\) Ha** | |
+| Bookkeeping | `ncas=2`, `nelecas=2`, `ncore=0`, `nvirt=0`, `converged` | exact | |
+| Consistency | \(E_{\mathrm{tot}} = E_{\mathrm{CASSCF}} + E_{\mathrm{corr}}\) | \(10^{-12}\) Ha | |
 | NEVPT2 ≡ CASSCF | \(\lvert E_{\mathrm{NEVPT2}} - E_{\mathrm{CASSCF}}\rvert\) | \(10^{-10}\) Ha | Full-valence identity |
 
 ### Performance
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
 | ---- | -------------------------: | -----------------------: | ----: |
 | `nevpt2` (H₂/STO-3G) | 0.1725 | 0.0125 | **0.0723** |
 
-\(r \approx 0.072\); the PT2 correction is identically zero here.
+The PT2 correction is identically zero here.
 
 ### References
 
@@ -658,29 +630,23 @@ E_{\mathrm{corr}} = E_{\mathrm{CASCI}} - E_{\mathrm{RHF}}.
 
 `CASCI<RHF>{rhf}.calc_energy(frame, ncas, nelecas)` returns `CASCIResult{e_casci,
 e_corr, ncas, nelecas, ncore, e_cas}` (`casci.h`; private pack
-`internal/casci_pack.h`; kernel `src/cpu/scf/fci.cpp`). Twin:
+`internal/casci_pack.h`; kernel `src/cpu/scf/fci.cpp`). Reference:
 `pyscf.mcscf.CASCI(mf, ncas=2, nelecas=2)` on the same RHF orbitals.
 
-The PySCF CASCI(2,2) total below is gated by section
-`ci-engine-equiv-h2-sto3g` of this case, which runs `FCI<RHF>` and
-`CASCI<RHF>(2,2)` on H₂/STO-3G and checks both against the PySCF full-CI pin
-(\(10^{-6}\) Ha), the bookkeeping `ncas=2`, `nelecas=2`, `ncore=0`, and FCI
-against CASCI (\(10^{-12}\) Ha, same full space and same engine).
+On H₂/STO-3G `CASCI<RHF>(2,2)` spans the full space and equals `FCI<RHF>`.
 
-### Recorded values
+### Pins
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |
-| \(E_{\mathrm{RHF}}\) | −1.116759307396426 Ha | \(10^{-6}\) Ha | Diagnostic |
-| \(E_{\mathrm{corr}}\) (CASCI) | **−0.020524527092077 Ha** | **\(10^{-6}\) Ha** | Recorded |
-| \(E_{\mathrm{tot}}\) (CASCI) | **−1.137283834488502 Ha** | **\(10^{-6}\) Ha** | Gated by `ci-engine-equiv-h2-sto3g` |
-| Bookkeeping | `ncas=2`, `nelecas=2`, `ncore=0` | exact | Gated by `ci-engine-equiv-h2-sto3g` |
-| Consistency | \(E_{\mathrm{tot}} = E_{\mathrm{RHF}} + E_{\mathrm{corr}}\) | \(10^{-12}\) Ha | Recorded |
+| \(E_{\mathrm{RHF}}\) | −1.116759307396426 Ha | \(10^{-6}\) Ha | |
+| \(E_{\mathrm{corr}}\) (CASCI) | **−0.020524527092077 Ha** | **\(10^{-6}\) Ha** | |
+| \(E_{\mathrm{tot}}\) (CASCI) | **−1.137283834488502 Ha** | **\(10^{-6}\) Ha** | |
+| Bookkeeping | `ncas=2`, `nelecas=2`, `ncore=0` | exact | |
+| Consistency | \(E_{\mathrm{tot}} = E_{\mathrm{RHF}} + E_{\mathrm{corr}}\) | \(10^{-12}\) Ha | |
 
 ### Performance
 
-Recorded fair wall (`--method casci --repeat 3`):
-
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
+| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
 | ---- | -------------------------: | -----------------------: | ----: |
 | `casci` (H₂/STO-3G) | 0.1427 | 0.0109 | **0.076** |

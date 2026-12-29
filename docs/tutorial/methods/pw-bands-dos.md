@@ -31,8 +31,7 @@ Record of the comparison with the reference program: [`regressions/pw/bands-dos/
 | **DOS, restricted** | [bands-dos-si](#bands-dos-si) | [dos-metallic-si](#dos-metallic-si) |
 | **DOS, collinear** | [dos-spin-si](#dos-spin-si) | [dos-spin-metallic-si](#dos-spin-metallic-si) |
 
-Roadmap: [dft.md](../../roadmap/dft.md) § bands/DOS. Requires `ATV_BUILD_PW=ON`
-(CPU build environment `buildenv-gcc/2026.03-mpich`).
+Roadmap: [dft.md](../../roadmap/dft.md) § bands/DOS. Requires `ATV_BUILD_PW=ON`.
 
 ## Python example
 
@@ -276,7 +275,7 @@ cell(2, 0) = h; cell(2, 1) = h; cell(2, 2) = 0;
 frame.box.set_cell(cell);
 
 PW method{{std::make_shared<UpfPseudopotential>(upf)}, /*ecut Ry*/ 15.0,
-          cpu::scf::XCType::LSDA};
+          cpu::xc::XCType::LSDA};
 method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_convergence(1e-6);
 // per section: set_max_iter, set_mixing, set_spin,
@@ -321,17 +320,8 @@ integral ≈ 8). The offline CP2K inputs use the same geometry, PADE,
 GTH-PADE-q4 + DZVP-GTH-q4, MP \(2\times2\times2\), path Γ–X–W–L–Γ–K with
 `NPOINTS 4` or `PDOS` with `NLUMO 4`, and for smearing
 \(k_B T \approx 0.02\) Ry (`ELECTRONIC_TEMPERATURE [K] 3157.75`, ≈ 3158 K) with
-`ADDED_MOS ≥ 4`; the preferred oracle is CP2K 2026.1+ Quickstep. No CP2K binary
-is available on the build host (`module avail cp2k` empty), and nothing runs
-CP2K at ctest time.
-
-**Performance (all sections): `perf_exempt`** — no CP2K binary / module on the
-build host for a fair wall twin, and absolute eigenvalues are not a CP2K twin;
-\(T_\mathrm{CP2K}\), \(r = T_\mathrm{ATV}/T_\mathrm{CP2K}\) and the ≤10× check
-are n/a. Every section is inside the ≤ 60 s single-rank CPU budget. When a CP2K
-binary is available offline, time the same geometry, record \(r\) in
-REFERENCE.md and require \(r\le 10\) (same-geometry wall only, not
-absolute-eigenvalue parity, GTH+Gaussian vs NC-UPF PW).
+`ADDED_MOS ≥ 4`. There is no timing comparison with CP2K. Every section takes
+at most 60 s on one CPU rank.
 
 ## Limitations (all sections)
 

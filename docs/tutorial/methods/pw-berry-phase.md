@@ -174,8 +174,8 @@ insulator.
 
 The archived 0.02 displacement closes the indirect gap at these settings.
 With six bands, QE 7.6 reports occupied and empty edges of 6.7149 and
-6.6625 eV. The displacement results below describe the historical
-fixed-occupation calculation. `compute` now rejects this geometry in both
+6.6625 eV. The displacement results below describe the
+fixed-occupation calculation. `compute` rejects this geometry in both
 spin modes. The runnable example above uses a displacement of 0.01.
 
 | Setting | Value |
@@ -202,9 +202,6 @@ spin modes. The runnable example above uses a displacement of 0.01.
 | Centrosymmetric \(p_i\) (ideal) | distance to \(\{0,\tfrac12\}\) lattice | Spaldin *JSSC* **195**, 2 (2012) | **&lt; 0.05** | half-quantum lattice; quantum-1 branch |
 | \(\|Z^*(\mathrm{Si})\|\) | \(\|\Delta p_3\|/\delta\) | Pick–Cohen–Martin *PRB* **1**, 910 (1970) | **&lt; 0.5** | elemental ASR |
 | Measured (informative) | \(\varphi=0\), \(p=0\), \(Z^*=0\) | same pins | exact to print | Release, ecut 15 / k=2 |
-
-The CP2K input echo (same diamond geometry, PADE / LSD, multiplicity 1,
-`&MOMENTS PERIODIC T`) is kept offline and never executed at ctest time.
 
 ### Limitations
 

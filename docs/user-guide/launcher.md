@@ -1,6 +1,6 @@
 # The `atomiverse` driver
 
-The compiled `atomiverse` binary is a **LAMMPS-shaped CLI**. Native input
+The compiled `atomiverse` binary runs input files in the LAMMPS style. Native input
 needs no Python:
 
 ```bash
@@ -33,7 +33,6 @@ Python scripts (after a native wheel / `python -m atomiverse install`):
 python -m atomiverse run atv.py        # serial, no MPI
 python -m atomiverse atv.py
 mpirun -np 128 atomiverse atv.py       # MPI host (ATV_BUILD_LAUNCHER)
-srun  -n  128 atomiverse atv.py
 ```
 
 Under the launcher every rank starts the native `atomiverse` executable.
@@ -49,8 +48,7 @@ intermediate file and no visible IR.
 Semantics to know:
 
 - **The script is unchanged** between hostings; results agree to
-  domain-decomposition summation order (the shipped parity regression
-  pins LJ MD at ~1e-15 relative and AM1 bitwise).
+  domain-decomposition summation order.
 - **Each `run()` is one stateless task**: a fresh driver is materialized
   per dispatch, so seed-based components (`InitVelocity`) re-fire per
   `run()` — do one `run(frame, n)` per equilibration/production stage,
@@ -73,7 +71,7 @@ the build machine:
 
 1. `ATV_PYTHON=/path/to/python` if set (the explicit override);
 2. otherwise the first `python3` on `PATH` (an activated venv or conda
-   env, or an Lmod-loaded Python, puts its interpreter first);
+   environment puts its interpreter first);
 3. otherwise `python` on `PATH`;
 4. otherwise a fatal error naming this search order.
 
@@ -84,10 +82,9 @@ resolved interpreter's own semantics — a venv's `pyvenv.cfg` is
 honoured, so `import atomiverse` finds the package installed in that
 environment.
 
-**libpython visibility:** the binary carries `RPATH $ORIGIN/../lib`
-(covers venv/conda layouts where `bin/atomiverse` sits beside
-`lib/libpython3.X.so`). With a module-loaded Python (Lmod), the module's
-`LD_LIBRARY_PATH` supplies libpython — load the module before running.
+**libpython visibility:** the binary searches `$ORIGIN/../lib`, where venv and
+conda keep `libpython3.X.so`, and the library directory of the Python it was
+built with. For any other layout, add the directory of libpython to `LD_LIBRARY_PATH`.
 
 ## Installing
 

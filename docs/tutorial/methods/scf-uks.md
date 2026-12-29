@@ -3,16 +3,14 @@
 Unrestricted Kohn–Sham DFT uses separate \(\alpha\)/\(\beta\) spatial MOs and
 densities (\(n_\alpha \neq n_\beta\) for open shells) with an
 exchange–correlation functional integrated on a molecular quadrature grid.
-The public method is `cpu::scf::UKS{basis, n_alpha, n_beta, xc}` (members
+The public method is `cpu::scf::UKS{basis, n_alpha, n_beta, xc}` (settings
 `set_convergence`, `set_max_iter`, `set_grid`, …) with `calc_energy(frame)` and analytic
-`forces(frame)`; the nuclear Hessian is the companion
+`calc_forces(frame)`; the nuclear Hessian is the companion
 `cpu::scf::Hessian<cpu::scf::UKS>{uks}.run(frame, &guess)`
 (`cpu/scf/response.h`).
 
-The case has one section, the CPU nuclear Hessian of triplet O₂ below.
-For linear-response excitations see [scf-tddft.md](scf-tddft.md). The case needs
-`-DATV_BUILD_HF=ON -DATV_BUILD_REGRESSIONS=ON` (CPU build environment
-`buildenv-gcc/2026.03-mpich`, see the repository build notes).
+For linear-response excitations see [scf-tddft.md](scf-tddft.md). Atomiverse
+needs a CPU build with `-DATV_BUILD_HF=ON`.
 
 Record of the comparison with the reference program: [`regressions/scf/uks/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/uks).
 
@@ -66,11 +64,9 @@ determinant can mix spin states. Use `method.spin_square()` to check it.
 
 `OptB88VdW` selects optB88 exchange and original PW92 local correlation
 (LibXC 139 and 12). The molecular energy excludes nonlocal vdW-DF
-correlation, dispersion corrections and exact exchange. Choose
-`Fine` explicitly for the level-3 grid.
+correlation, dispersion corrections and exact exchange. `Fine`, the
+default, is the level-3 grid.
 
-The SCF energy change compares successive energies evaluated with a
-consistent density for the core, Coulomb and exchange-correlation terms.
 Both the energy and orbital-gradient criteria must pass for convergence.
 
 ```python
@@ -153,16 +149,13 @@ difference of **analytic** UKS nuclear forces (KS gradient with grid-response
 XC), not a full UCPKS closed form. The system is gas-phase triplet O₂
 (\(2S=2\), \(n_\alpha=9\), \(n_\beta=7\)), LSDA (Slater–VWN5) / STO-3G; the
 result is a dense \(3N\times 3N\) matrix in eV/Å² (`cpu::vib::HessianResult`).
-The archived O₂ C++ case uses a ROKS density warm-start (the same path as the
-`uks-tda-o2-lsda` section of `scf/tddft`). The accuracy pin is a PySCF 2.14.0
-FD of analytic UKS gradients (same algorithm class). Fair wall vs the FD
-twin: \(r = 2.13\) (≤10×). Roadmap: `docs/roadmap/dft.md` (UKS nuclear
-Hessian via FD).
+The C++ example below uses a ROKS density warm-start. The accuracy pin is a PySCF 2.14.0
+FD of analytic UKS gradients (same algorithm class).
 
 ### Method
 
 **Energy.** LSDA = Slater exchange + VWN5 correlation. XC is integrated on a
-molecular grid (`GridLevel::Fine` for PySCF-parity gates).
+molecular grid (`GridLevel::Fine` for the comparison with PySCF).
 
 **Forces.** Analytic nuclear gradient from the unrestricted KS Lagrangian /
 energy-weighted density path, including semi-local XC and Becke grid-response
@@ -178,10 +171,10 @@ with \(H\) reported in eV/Å². A fresh UKS SCF runs per displacement (no
 DIIS/MO state bleed); displaced SCFs warm-start from the reference spin
 densities captured after the converged reference SCF. For \(N=2\) atoms this
 is \(2\times 3N = 12\) force evaluations (plus the reference SCF) — the same
-algorithm class as the offline oracle and as `Hessian<RKS>` / `Hessian<ROHF>`.
+algorithm class as the reference and as `Hessian<RKS>` / `Hessian<ROHF>`.
 
 **Multi-minima.** Cold UKS (Hcore) on triplet O₂ often lands on a higher
-local solution. The section warm-starts UKS from ROKS \(\alpha\)/\(\beta\)
+local solution. The example warm-starts UKS from ROKS \(\alpha\)/\(\beta\)
 densities so the reference matches the PySCF UKS minimum used for the pin.
 
 **Not included.**
@@ -191,7 +184,7 @@ densities so the reference matches the PySCF UKS minimum used for the pin.
 - Mass-weighting, frequencies, IR intensities (those live on `vib::Hessian*` /
   RHF analytic Hessian paths).
 - Density-fitting RI Hessian (throws; no silent fallback).
-- Hybrid-XC Hessian gates (LSDA only).
+- Hybrid functionals in the reference values (LSDA only).
 
 ### Implementation
 
@@ -199,7 +192,7 @@ ROKS warm-start → UKS Hessian:
 
 ```cpp
 // O₂: Z=8, r = 1.2075 Å along z; 20 Å cubic box (gas phase)
-ATV::cpu::scf::ROKS roks{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, ATV::cpu::scf::XCType::LSDA};
+ATV::cpu::scf::ROKS roks{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, ATV::cpu::xc::XCType::LSDA};
 roks.set_convergence(1e-12);
 roks.set_max_iter(200);
 roks.set_grid(ATV::cpu::scf::GridLevel::Fine);
@@ -212,7 +205,7 @@ guess.P_beta = roks.determinant().density(Spin::beta);
 guess.has_alpha = true;
 guess.has_beta = true;
 
-ATV::cpu::scf::UKS uks{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, ATV::cpu::scf::XCType::LSDA};
+ATV::cpu::scf::UKS uks{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, ATV::cpu::xc::XCType::LSDA};
 uks.set_convergence(1e-12);
 uks.set_max_iter(200);
 uks.set_grid(ATV::cpu::scf::GridLevel::Fine);
@@ -226,20 +219,19 @@ const ATV::cpu::vib::HessianResult res =
 | Path | Role |
 | ---- | ---- |
 | `uks.h`, `response.h` | Public `UKS`, `Hessian<Method>` |
-| `src/cpu/scf/uks.cpp` | FD-of-forces implementation |
+| `src/cpu/scf/response.cpp`, `src/cpu/scf/nuclear_hessian.cpp` | FD-of-forces implementation |
 | `hessian_result.h` | `HessianResult` contract |
 
 ### Validation (vs PySCF)
 
-Oracle class: offline central FD of the PySCF **2.14.0** analytic UKS nuclear
+Oracle class: central FD of the PySCF **2.14.0** analytic UKS nuclear
 gradient (`mf.nuc_grad_method().kernel()`), \(h=10^{-4}\) Bohr, symmetrized;
 units via Atomiverse CODATA factors (`kHartreeInEv = 27.211386245988`,
 `kBohrInAngstrom = 0.529177210903`). PySCF analytic
 `hessian.uks.Hessian(mf).kernel()` is a **different** algorithm (closed form)
-and is recorded only as a cross-check (max element abs vs the FD twin
+and is recorded only as a cross-check (max element abs vs the FD Hessian
 \(\lesssim 3.44\cdot 10^{-2}\) eV/Å²; analytic stretch
-\(H_{zz}(0,0)\approx 128.490\) vs FD \(128.456\) eV/Å²). Nothing in ctest
-imports PySCF.
+\(H_{zz}(0,0)\approx 128.490\) vs FD \(128.456\) eV/Å²).
 
 | Item | Value |
 | ---- | ----- |
@@ -252,16 +244,15 @@ imports PySCF.
 | Grid | ATV `Fine` vs PySCF level=3 (not bit-identical) |
 | Warm-start | ROKS densities → `SCFInitialGuess` for UKS |
 | \(E_{\mathrm{UKS}}\) | −147.193805922283 Ha (checked to 1e-6 Ha) |
-| Tol | **2e-2 eV/Å²** on nine gated elements; off-axis \(\lvert H_{ij}\rvert < 10^{-2}\) |
+| Tol | **2e-2 eV/Å²** on nine elements; off-axis \(\lvert H_{ij}\rvert < 10^{-2}\) |
 
 **Tolerance rationale.** Same algorithm class (FD of analytic forces), but KS
 grids are not bit-identical. The grid residual appears as \(\sim 10^{-3}\)
 eV/Å on forces and propagates through \(h=10^{-4}\) Bohr into
 \(\sim 10^{-2}\) eV/Å² on Hessian elements — the same floor as
-[`rks-hessian-h2o-sto3g`](scf-rks.md#rks-hessian-h2o-sto3g). The gate is
+[`rks-hessian-h2o-sto3g`](scf-rks.md#rks-hessian-h2o-sto3g). The tolerance is
 \(2\cdot 10^{-2}\) (2× that floor) and still catches sign/factor errors on
-stiff stretch blocks (\(\sim 10^2\) eV/Å²). A full UCPKS twin at 1e-5 eV/Å²
-is open.
+stiff stretch blocks (\(\sim 10^2\) eV/Å²).
 
 **Pinned Cartesian Hessian elements [eV/Å²]** (dense index \(c = 3\cdot\mathrm{atom}+\mathrm{axis}\)):
 
@@ -278,27 +269,22 @@ is open.
 | \(H_{zz}(5,5)\) | O2-z / O2-z | +128.455930103923 | 2e-2 |
 
 Off-axis elements are numerically zero on this collinear geometry
-(\(\lesssim 10^{-8}\) eV/Å² in the PySCF FD twin); the section asserts
-\(\lvert H_{ij}\rvert \le 10^{-2}\) eV/Å², Hessian symmetry
-(\(\lvert H-H^\top\rvert \le 10^{-8}\)) and the UKS energy within 1e-6 Ha of
-the pin after restore (with `uks.converged()`).
+(\(\lesssim 10^{-8}\) eV/Å² in the PySCF FD Hessian). The Hessian is symmetric
+(\(\lvert H-H^\top\rvert \le 10^{-8}\)), and the UKS energy at the restored
+geometry matches the pin within 1e-6 Ha.
 
 ### Performance
 
-Fair twin: Atomiverse `Hessian<UKS>` (12 force evaluations after ROKS
+Atomiverse `Hessian<UKS>` (12 force evaluations after ROKS
 warm-start + reference) vs a PySCF loop of 12 UKS analytic gradients (same FD
-skeleton, \(h=10^{-4}\) Bohr). Analytic `hessian.UKS` is a different
-algorithm and is **not** the fair wall twin. Measured with
+skeleton, \(h=10^{-4}\) Bohr), and vs the analytic `hessian.UKS`, which is a
+different algorithm. Measured with
 `OMP_NUM_THREADS=8`, `OMP_PROC_BIND=close`, Release; median of 3 runs.
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\) | ≤10× | Caveat |
-| ---- | -------------------------: | -----------------------: | ----------------------------------------: | ---- | ------ |
-| FD of analytic UKS gradients | 0.894 | 1.904 | **2.13** | ✓ | same algorithm class |
-| analytic `hessian.UKS` | 0.177 | 1.904 | 10.8 | n/a | unfair — different algorithm |
-
-Gate: \(r \le 10\) on the **FD twin** (satisfied); the closed-form UCPKS
-comparison is informative only. Twin command:
-`python <pyscf fair-bench> --method uks -- <section binary>`.
+| PySCF calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\) | Caveat |
+| ---- | -------------------------: | -----------------------: | ----------------------------------------: | ------ |
+| FD of analytic UKS gradients | 0.894 | 1.904 | **2.13** | same algorithm class |
+| analytic `hessian.UKS` | 0.177 | 1.904 | 10.8 | different algorithm |
 
 ### Limitations
 
@@ -308,19 +294,13 @@ comparison is informative only. Twin command:
   residual → tol 2e-2 eV/Å² (not 1e-5).
 - **Multi-minima:** cold UKS on O₂ needs a ROKS (or equivalent) density
   warm-start to hit the pin minimum.
-- **Scope gaps:** no RI Hessian; no frequencies/IR from this path; hybrids not
-  gated (LSDA only).
-- **Open:** a full UCPKS closed-form UKS Hessian (nuclear XC second-derivative
-  grid response) — see `docs/roadmap/dft.md`. Related FD/analytic Hessians:
-  [`rks-hessian-h2o-sto3g`](scf-rks.md#rks-hessian-h2o-sto3g),
-  [`rohf-hessian-o2`](scf-rohf.md#rohf-hessian-o2), and the
-  `uhf-hessian-o2` section of [scf/uhf](scf-uhf.md).
+- **Scope gaps:** no RI Hessian; no frequencies/IR from this path; reference
+  values cover LSDA only.
 
 ### References
 
 - B. G. Johnson, J. A. Pople, P. M. W. Gill, M. J. Frisch, *Chem. Phys. Lett.*
-  **220**, 377 (1994) — analytic DFT second derivatives (target closed form;
-  this path ships FD of analytic forces).
+  **220**, 377 (1994) — analytic DFT second derivatives.
 - Y. Yamaguchi et al., *A New Dimension to Quantum Chemistry* (Oxford, 1994) —
   unrestricted Hessian framework.
 - PySCF `hessian.uks` / `grad.uks` — external oracle engines.

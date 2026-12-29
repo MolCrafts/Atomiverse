@@ -56,7 +56,7 @@ Ha/Bohr. The nuclear gradient has the opposite sign.
 ## ghf-grad-h3-sto3g — GHF analytic gradient, equilateral H₃ / STO-3G {#ghf-grad-h3-sto3g}
 
 Real two-component GHF **nuclear forces** on the noncollinear Néel solution of
-frustrated H₃; the energy pin is shared with the `h3_ghf_sto3g` section.
+frustrated H₃.
 
 ### Theory
 
@@ -67,8 +67,8 @@ unsymmetrized exchange blocks). A UHF gradient at a collinear saddle is a
 different surface and is not the oracle.
 
 PySCF 2.15.1 evaluates the gradient with `GHF.nuc_grad_method().kernel()`.
-The [oracle record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/ghf/REFERENCE.md) keeps the
-older PySCF 2.14.0 integral comparison separately.
+The [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/ghf/REFERENCE.md) keeps the
+PySCF 2.14.0 integral comparison separately.
 
 ### Practice
 
@@ -85,7 +85,7 @@ const cpu::scf::GradientResult res = ghf.calc_forces(frame);  // energy [eV], fo
 
 #### Accuracy
 
-Pinned analytic gradient dE/dR [Ha/Bohr] (from the case `REFERENCE.md`):
+Pinned analytic gradient dE/dR [Ha/Bohr]:
 
 | Atom | ∂E/∂x | ∂E/∂y | ∂E/∂z |
 |---|---|---|---|

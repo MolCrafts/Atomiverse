@@ -70,7 +70,7 @@ fluctuations, and internal relaxation in crystals with a multi-atom basis
 require separate treatment. Inversion symmetry alone is not sufficient to
 justify the displayed equality for every measured elastic modulus.
 
-The inherited room-temperature values below illustrate why independent
+The room-temperature values below, from Kittel, illustrate why independent
 elastic measurements are useful when assessing a potential. They should
 not be treated as a temperature-matched proof of a zero-temperature identity.
 
@@ -80,9 +80,7 @@ not be treated as a temperature-matched proof of a zero-temperature identity.
 | Ag | 93 | 46 | 2.0 |
 | Au | 157 | 42 | 3.7 |
 
-The numerical values are retained from the original manual, which attributes
-them to Kittel. Their experimental conditions and provenance should be
-checked before quantitative fitting. Matching a cohesive energy and a
+Check the experimental conditions before you fit to such values. Matching a cohesive energy and a
 lattice constant does not determine the full elastic response.
 
 ### Vacancy formation
@@ -111,8 +109,7 @@ test beyond reproducing the bulk cohesive energy.
 The theory of EAM and angular potentials is distinct from the capabilities
 of a particular implementation. Element coverage, MPI, CUDA and parameter
 loading are stated on the
-[many-body potentials method page](methods/md-manybody-potentials.md#scope),
-next to the regression case that pins both potentials.
+[many-body potentials method page](methods/md-manybody-potentials.md#scope).
 
 ## Practice plan
 
@@ -133,21 +130,7 @@ Use two different materials because they expose different model responses.
    displacements. Symmetry can cancel errors and hide a missing contribution.
 
 Record the original and perturbed configurations so that a failed test can
-be reproduced. The short setup sketch is retained as historical interface
-material; the later explicit force-stage examples show the intended binding
-pattern for those examples, not a promise of compatibility with every revision.
-
-## Setup fragments
-
-These original fragments and build notes are retained for reference.
-They may omit initialization; use the complete model example when running code.
-
-```cpp
-sim.set_evaluator(cpu::EAM{/* Sutton-Chen Cu lookup */});
-// or
-sim.set_evaluator(cpu::StillingerWeber{/* Si parameters */});
-sim.set_neighbor(cpu::NeighborList<>{cutoff, skin});
-```
+be reproduced.
 
 ## Embedding energy
 
@@ -186,7 +169,7 @@ stability still require validation for the chosen parameterization.
 
 ### The Sutton–Chen form
 
-Atomiverse ships the analytic **Sutton–Chen** parameterization (*Philos. Mag. Lett.*
+Atomiverse has the analytic **Sutton–Chen** parameterization (*Philos. Mag. Lett.*
 **61**, 139, 1990), a long-range Finnis–Sinclair form:
 
 $$
@@ -209,9 +192,8 @@ Copper (`cpu/potentials/eam_data/eam_tables.h`):
 
 ### Running it
 
-`cpu::EAM` is a force component rather than a `Pair`. The detailed example
-therefore binds it explicitly at the force phase instead of relying on the
-short introductory `set_evaluator` sketch:
+`cpu::EAM` needs a registered neighbor list, like every short-range style;
+without one `build()` throws. The list cutoff must cover the EAM cutoff.
 
 ```cpp
 #include "atomiverse/cpu/potentials/eam.h"
@@ -219,25 +201,25 @@ short introductory `set_evaluator` sketch:
 const double cutoff = 10.0;  // (Å)
 
 cpu::md::MD sim;
+sim.set_units("metal");                                     // eV, Å, ps
 sim.set_neighbor(cpu::NeighborList<>{cutoff, 0.3});
-sim.set_integrator(cpu::md::VelocityVerlet{1.0});           // fs
-sim.on(md::Phase::force)
-   .add(cpu::EAM{cpu::EAMPotential{molrs::Element::Cu, "sutton-chen"}, cutoff});
+sim.set_integrator(cpu::md::VelocityVerlet{0.001});         // 1 fs
+sim.set_evaluator(cpu::EAM{cpu::EAMPotential{molrs::Element::Cu, "sutton-chen"}, cutoff});
 sim.build();
 sim.run(frame, 1000);
 ```
 
-`EAMPotential(molrs::Element, name)` is a **lookup constructor**: it reads the in-tree static
-table and throws on an element or parameterization it does not have. There is no
-`setfl` / `.eam.alloy` parser anywhere in the engine, and nothing reads a data file
-at build, test, or run time.
+`EAMPotential(molrs::Element, name)` looks up a built-in
+table and throws on an element or parameterization it does not have. EAM does not
+read `setfl` / `.eam.alloy` files.
 
 A note on the cutoff. Sutton–Chen is a **power law** — it has no intrinsic range, so
-the cutoff is a convergence parameter you own. It matters; see the results below.
+the cutoff is a convergence parameter you own. The pair term is shifted to zero at the
+cutoff. It matters; see the results below.
 
 ### Results — copper
 
-`eam_cu` scans the fcc lattice constant, refines the minimum
+The [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/manybody-potentials/REFERENCE.md) scans the fcc lattice constant, refines the minimum
 parabolically, and compares against the two properties Sutton and Chen *fitted* to:
 
 | Quantity | Atomiverse | Reference | Error |
@@ -261,8 +243,8 @@ sequence instead of assuming a universal monotonic trend.
 | 8 | 3.4651 | −2.1 % |
 | 10 | 3.4828 | −1.6 % |
 
-These retained values approach the quoted bulk reference as the cutoff
-increases. They motivate a convergence study, but three historical values
+These values approach the quoted bulk reference as the cutoff
+increases. They motivate a convergence study, but three values
 do not establish the infinite-cutoff limit. If a trend differs, investigate
 the state, units, parameterization, truncation convention, and numerical
 implementation before assigning a unique cause.
@@ -315,9 +297,10 @@ Silicon (`potentials/internal/sw_tables.h`):
 const cpu::SWPotential pot{molrs::Element::Si, "stillinger-weber"};
 
 cpu::md::MD sim;
+sim.set_units("metal");                              // required by StillingerWeber
 sim.set_neighbor(cpu::NeighborList<>{pot.cutoff(), 0.3});
-sim.set_integrator(cpu::md::VelocityVerlet{1.0});
-sim.on(md::Phase::force).add(cpu::StillingerWeber{pot});
+sim.set_integrator(cpu::md::VelocityVerlet{0.001});  // 1 fs
+sim.set_evaluator(cpu::StillingerWeber{pot});
 sim.build();
 sim.run(frame, 1000);
 ```
@@ -344,7 +327,7 @@ auto x = frame.span(kAtom_x);
 auto y = frame.span(kAtom_y);
 auto z = frame.span(kAtom_z);
 auto mass = frame.span(kAtom_mass);
-auto type = frame.span(kAtom_type);
+auto Z    = frame.span(kAtom_atomic_number);
 int idx = 0;
 for (int ix = 0; ix < nc; ++ix)
   for (int iy = 0; iy < nc; ++iy)
@@ -354,7 +337,7 @@ for (int ix = 0; ix < nc; ++ix)
           y[idx] = (iy + basis[k][1]) * a0;
           z[idx] = (iz + basis[k][2]) * a0;
           mass[idx] = 28.0855;
-          type[idx] = 14;   // Z
+          Z[idx]    = 14;   // Si
           ++idx;
       }
 frame.box = cpu::Box::cubic(a0 * nc);
@@ -365,7 +348,7 @@ the structure tetrahedral rather than close-packed.
 
 ### Results — silicon
 
-`sw_si`:
+From the same [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/manybody-potentials/REFERENCE.md):
 
 | Quantity | Atomiverse | Reference | Error |
 |---|---|---|---|
@@ -374,7 +357,7 @@ the structure tetrahedral rather than close-packed.
 
 Four to five significant figures — and it *should* be that good, precisely because SW
 is strictly cutoff-terminated. There is no truncated tail to hide an error in, so the
-agreement is a genuine check on all ten transcribed parameters.
+agreement checks the transcribed parameters.
 
 Reproducing fitted quantities is a necessary consistency check, not a proof
 of the implementation. A complementary test compares structures that differ
@@ -385,7 +368,7 @@ in their local coordination:
 | **Diamond** (coordination 4) | **−4.3364** |
 | fcc (coordination 12) | −3.4520 |
 
-In this retained comparison, diamond is lower by about 0.88 eV per atom at
+In this comparison, diamond is lower by about 0.88 eV per atom at
 the stated equal density. The result is evidence for this parameterized
 model under those conditions, not an impossibility result for all radial
 pair potentials. Separately testing the angular energy and its derivatives
@@ -427,16 +410,13 @@ central atom so that neighbor pairs can be enumerated. This is a requirement
 on the available information, not a universal requirement that every
 many-body implementation use the same list representation.
 
-`StillingerWeber` asks for the full list through its neighbor-consumer role:
+You register one `NeighborList` in every case. Each evaluator declares through
+`cpu::NeighborConsumer::neighbor_list_mode()` whether it reads half or full
+rows, and the driver builds what the registered evaluators need. `cpu::EAM` uses a half
+list: it adds the density to both endpoints of a pair, and in a parallel run sums the
+ghost contributions back to the owners. `cpu::StillingerWeber` and `cpu::Tersoff`
+use the full list.
 
-```cpp
-NeighborListMode neighbor_list_mode() const override {
-    return NeighborListMode::Full;
-}
-```
-
-When extending an implementation, check its neighbor and communication
-contracts rather than copying this override in isolation.
 A stable-looking trajectory does not rule out a missing environment
 contribution. Compare both energies and forces at explicit test geometries.
 
@@ -449,57 +429,37 @@ $$
 F_{i\alpha} \stackrel{?}{=} -\frac{E(x_{i\alpha}+h) - E(x_{i\alpha}-h)}{2h}
 $$
 
-to 10⁻⁶ eV/Å (EAM) and 10⁻⁵ eV/Å (SW), in `tests/cpu/potentials/test_eam.cpp` and
-`test_sw.cpp`.
+to 10⁻⁶ eV/Å in
+[`test_eam.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/potentials/test_eam.cpp).
+[`test_sw.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/potentials/test_sw.cpp)
+checks the radial derivatives to 10⁻⁵ relative and the component forces against them.
+The EAM test also compares energy, forces and virial with LAMMPS.
 
-This is not ceremony. An **energy-only** test cannot detect a force that is the
-gradient of a *different* functional than the energy — the two are checked
-independently and each looks fine on its own. Atomiverse shipped exactly that bug in
-its GPW code once, and it survived seventeen commits. During the work in this chapter
-the FD oracle caught a real error on its first run: the EAM force had been halved by
-false analogy with the (correctly halved) energy.
+An **energy-only** test cannot detect a force that is the
+gradient of a *different* functional than the energy.
 
-For the illustrated owner-atom accumulation scheme, the counting rules are:
+The counting rules are:
 
-- The full list visits each **pair** twice. Pair energy and pair virial
-  contributions accumulated on both visits therefore carry a factor of one
-  half. Do not halve an embedding energy counted only once per central atom.
-- The **force** is *not* halved: each visit writes only atom $i$'s force, so the
-  $i$-visit must deposit the whole force that the pair exerts on $i$.
-- A **triplet** is different again: it is enumerated once per **vertex**, so the
-  three-body term is not halved at all. A triplet has a distinguished atom; a pair
-  does not.
+- A half list visits each **pair** once: add the pair energy once and write the force
+  to both atoms.
+- A full list visits each pair twice. Either take one of the two visits, or halve
+  the pair energy and virial and write only atom $i$'s force on each visit. Do not
+  halve an embedding energy counted once per central atom.
+- A **triplet** is enumerated once per **vertex**, so the three-body term is not halved.
 
 For a translation-invariant three-body term, differentiating the two leg
 coordinates gives $\mathbf F_j$ and $\mathbf F_k$. The central force obeys
 $\mathbf F_i=-(\mathbf F_j+\mathbf F_k)$. This relation can be used for
 accumulation and checked independently against coordinate finite differences.
 
----
-
 ## Component responsibilities
 
-`cpu::Pair` — and the backend-agnostic kernels of `core/pair_kernel.h` behind it — models exactly one
-thing: `fpair(r²)`, a scalar force magnitude as a function of a squared separation. It
-holds **no per-atom state** and knows nothing of triplets.
-
-The inherited design represents the environment-dependent computation with
-a separate component rather than placing its state inside the stateless pair
-kernel. This is an architectural choice, not a requirement on every possible
-implementation of the physical model. The following schematic fragment
-illustrates that separation:
-
-```cpp
-class EAM : public cpu::Component, public cpu::NeighborConsumer { ... };
-
-sim.on(md::Phase::force).add(cpu::EAM{...});   // explicit, not set_evaluator
-```
-
-`set_evaluator` is a singular slot (a second pair style throws), and `Pair::launch()` is
-`final`. Explicit `.on(phase).add()` is the general road, and it is not a workaround —
-it is the API for anything that is not literally a pair style.
-
----
+`cpu::Pair` models one thing: `fpair(r²)`, a scalar force magnitude as a function of
+a squared separation. It holds **no per-atom state** and knows nothing of triplets.
+EAM needs the density at both atoms, and Stillinger–Weber needs pairs of neighbors, so
+both derive from `cpu::Potential` and `cpu::NeighborConsumer` instead.
+Both go through `set_evaluator`, or `.on(md::Phase::force).add(...)` with an explicit
+order. `set_evaluator` accepts several evaluators; their energies and forces add up.
 
 ## What the model establishes
 

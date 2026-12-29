@@ -34,19 +34,20 @@ cannot provide absent orbital flexibility; a large basis on a coarse grid
 can instead make forces noisy. Compatible pseudopotentials and valence
 bases remain part of the Hamiltonian definition.
 
-Set `ngrids` to the number of density grids and `rel_cutoff` (Ry) to select
-a grid for each Gaussian product. The default relative cutoff is 40 Ry.
-Atomiverse starts with one grid. Set `ngrids = 4` and pass 280 Ry to the
-constructor to use the CP2K 2026.2 default grid hierarchy. Successive levels
+`set_grid(levels, rel_cutoff_ry, progression_factor, commensurate)` sets the
+number of density grids and the relative cutoff (Ry, default 40) that selects
+a grid for each Gaussian product. With a cutoff in the
+constructor Atomiverse uses one grid; without one it uses 280 Ry and four
+levels, the CP2K 2026.2 default grid hierarchy. Successive levels
 divide the finest density cutoff by `progression_factor` at each step. For example, a 384 Ry cutoff
 and three levels give 384, 128 and 42⅔ Ry with the default factor of 3.
 
 To choose each coarser grid explicitly, pass its cutoff in Ry as the fourth
 constructor argument. For example, `GpwDft{kinds, 384.0, xc, {144.0, 72.0}}`
-creates the levels 384, 144 and 72 Ry. Set `rel_cutoff` to select where Gaussian
+creates the levels 384, 144 and 72 Ry. The relative cutoff selects where Gaussian
 products are evaluated. The density and XC calculations use the 384 Ry grid.
 
-Set `commensurate = true` to halve the point count on each axis from one
+Pass `commensurate = true` to halve the point count on each axis from one
 level to the next. The cutoff ratio is then four. With a 384 Ry cutoff,
 three levels and a 12 × 11 × 9.4 Bohr cell, the default CP2K FFTSG lengths
 give 80 × 72 × 60, 40 × 36 × 30 and 20 × 18 × 15 points.
@@ -60,7 +61,7 @@ change the numerical procedure, not the meaning of an electron density.
 ## Practice plan
 
 Begin with water at a fixed geometry and compatible oxygen and hydrogen
-data. Supply the hydrogen kind omitted in a short fragment. Verify what
+data. Verify what
 the selected nonperiodic treatment actually changes, and record the cell.
 
 At fixed orbital basis refine the density cutoff. Translate the whole
@@ -116,8 +117,9 @@ checked `set_*` calls for the SCF and grid controls;
 For Born–Oppenheimer outer-loop use (Evaluate, MD, Minimize), mount `GpwDft`
 directly on the parent Driver. It runs on the parent's Runtime, accumulates
 energy/forces, and assembles stress when the parent plan consumes it.
-`cpu::gpw::GPWEvaluator` remains for electronic propagators and callers
-awaiting migration; examples using that wrapper show the transitional path.
+`cpu::gpw::GPWEvaluator` wraps a `GpwDft` as an evaluator component; the
+electronic propagators (Car–Parrinello, XL-BOMD, second-generation
+Car–Parrinello) attach to it.
 
 ## A GPW water calculation
 
@@ -169,7 +171,7 @@ parameters:
 ```cpp
 cpu::gpw::GpwDft dft{{O, H},
                      400.0,                   // real-space grid resolution [Ry]
-                     cpu::xc::XCType::PBE};  // PADE (LDA) or PBE (GGA)
+                     cpu::xc::XCType::PBE};
 dft.set_max_iter(200);
 dft.set_convergence(1e-7);
 dft.set_mixing(0.3);
@@ -183,7 +185,7 @@ const bool   ok   = r.converged;
 const int    n    = r.iters;
 ```
 
-Set `nonperiodic = false` for a periodic cell. Use `dft.calc_forces(f)` to
+Leave out `set_nonperiodic` for a periodic cell. Use `dft.calc_forces(f)` to
 request forces with the SCF calculation.
 
 ### How DIIS stops
@@ -191,9 +193,9 @@ request forces with the SCF calculation.
 The first KS build establishes the energy reference. On later builds,
 GPW keeps the current density when **both** of these strict tests pass.
 
-- The absolute change in energy is below `tol` in Hartree.
+- The absolute change in energy is below `tol` in Hartree. `set_convergence(tol, residual)` sets both limits.
 - Every entry of $X^\dagger(HPS-SPH)X$ has magnitude below
-  `residual_tol` in Hartree, across all spins and k-points. Here $X$
+  `residual` in Hartree, across all spins and k-points. Here $X$
   orthonormalizes the retained basis, so $X^\dagger S X=I$.
 
 When both tests pass, the method skips mixing, diagonalization and the
@@ -233,7 +235,7 @@ int main() {
         frame.span(kAtom_z)[i] = 6.0 * units::kBohrInAngstrom;
     }
     const auto h = molrs::Element::H;
-    cuda::gpw::GpwDft method{
+    ATV::cuda::gpw::GpwDft method{
         {{h, cpu::gpw::GaussianBasis(h, "DZV-GTH-PADE"),
           cpu::gpw::GthPotential(h, "GTH-PADE-q1")}},
         80.0, cpu::xc::XCType::PADE};
@@ -288,15 +290,14 @@ The three electronic-structure families share the outer Driver interface:
 
 | concrete method | basis | electrostatics | chapter |
 |---|---|---|---|
-| `RHF` / `UHF` / `RKS` / `UKS` | Gaussian | analytic ERIs | [2](ch02-rhf.md)–[6](ch06-hybrid-dft.md) |
-| `PW` | plane wave | reciprocal-space FFT | [8](ch08-plane-wave.md) |
-| `GpwDft` | Gaussian + grid | grid FFT (Poisson) | 9 (this) |
+| `RHF` / `UHF` / `RKS` / `UKS` | Gaussian | analytic ERIs | [Hartree–Fock](ch02-rhf.md) to [Hybrid Functionals](ch06-hybrid-dft.md) |
+| `PW` | plane wave | reciprocal-space FFT | [Plane Waves](ch08-plane-wave.md) |
+| `GpwDft` | Gaussian + grid | grid FFT (Poisson) | this chapter |
 
 Each concrete method owns its electronic loop and writes Frame energy through
-`run(frame)`. Mount it on the parent's force phase for Born–Oppenheimer MD or
+`calc_energy(frame)`. Mount it on the parent's force phase for Born–Oppenheimer MD or
 geometry optimization; the parent requests forces/stress and the nested method
-accumulates those quantities. `GPWEvaluator` is retained for electronic
-propagators and unmigrated callers.
+accumulates those quantities.
 This is "swap the evaluator, keep the driver" ([Comparing Models](ch15-cross-method.md))
 paying off for a *third* electronic-structure family.
 
@@ -347,49 +348,15 @@ see [Density Functional Theory](ch05-kohn-sham-dft.md).
 
 The example gives −17.21234134 Ha against CP2K 2026.2 at −17.21233715 Ha.
 By default, isolated calculations clip Gaussian products at each grid face.
-For a comparison with CP2K Quickstep in a small cell, set
-`mt_wrap_products=True` alongside `nonperiodic=True`. This sums tails
+For a comparison with CP2K Quickstep in a small cell, call
+`set_nonperiodic(True, wrap_products=True)`. This sums tails
 across faces while retaining only home-cell orbital pairs and the isolated
 Poisson kernel. The default periodic solver sums tails and includes image
-pairs. The Python grid defaults are `ngrids=1` and `rel_cutoff=40` Ry.
+pairs.
 
-Analytic forces must match finite differences; a known pitfall is
-`local_pp_on_grid` (member on `GpwDft`) — energy and gradient both read it
-(see `cpu/gpw/internal/local_pp.h`).
-
-The manual has now presented the two great basis families of electronic
-structure. The molecular chapters ([Hartree–Fock Theory](ch02-rhf.md) through
-[Hybrid Functionals](ch06-hybrid-dft.md)) used **atom-centered Gaussians** — compact,
-few functions per atom, but the two-electron Coulomb term costs formally
-$\mathcal{O}(N^4)$ integrals. [Plane Waves](ch08-plane-wave.md) used **plane waves** —
-a uniform basis that makes the Hartree potential an $\mathcal{O}(N \log N)$ FFT,
-but needs hundreds of functions per atom.
-
-**GPW — Gaussian and Plane Waves** — is the method that takes the best of each.
-It is the electronic-structure engine behind CP2K's *Quickstep*, and Atomiverse
-reproduces its numbers for the same input.
-
-> **The GPW idea.** Keep the *wavefunction* in a small Gaussian basis, but
-> represent the *density* on a uniform real-space grid. The Kohn-Sham matrix is
-> built in the Gaussian basis (like [Density Functional Theory](ch05-kohn-sham-dft.md)); the Hartree and
-> exchange-correlation potentials are evaluated on the grid by FFT (like
-> [Plane Waves](ch08-plane-wave.md)). A dual representation, bridged by mapping the Gaussian
-> density onto the grid and back.
-
-You will learn:
-
-1. **The concept** — the dual Gaussian/grid representation and why it scales
-   better than pure Gaussians for the electrostatics.
-2. **The representation** — the `GpwDft` Driver node (Frame in / Frame out),
-   mounted directly into outer drivers for Born–Oppenheimer work, with
-   `GPWEvaluator` retained for electronic propagators and unmigrated callers.
-3. **The C++ API** — `Element`, `Kind`, `GpwDft` (kinds and its setters), and `calc_energy(frame)`,
-   walked through for an isolated water molecule.
-4. **The expected result** — comparison with CP2K Quickstep at the recorded
-   basis/grid settings and tolerances.
-5. **The validation** — against CP2K, and the honest experimental scope.
-6. **The recurring pattern** — an electronic method that drops into the same
-   Evaluate / MD / Minimize drivers as the Gaussian and plane-wave ones.
+`set_local_pp_on_grid` chooses whether the short-range local GTH term is
+integrated on the grid (default) or analytically. Energy and forces use the
+same choice, and the forces must match finite differences.
 
 GPW needs FFTW3. Configure CMake with `-DATV_BUILD_HF=ON`,
 `-DATV_BUILD_PW=ON` and `-DATV_BUILD_GPW=ON`.
