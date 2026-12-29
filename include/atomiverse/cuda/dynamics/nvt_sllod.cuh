@@ -30,23 +30,23 @@ namespace ATV::cuda::md
 /// velocities. Shear couples through the original peculiar velocity. Extension
 /// uses the reversible split drift.
 ///
-/// Parameters as `cpu::md::NvtSllod`: temperature [K], `Tdamp` [fs],
-/// timestep [fs], engineering rate [1/fs], Voigt direction 0..5
+/// Parameters as `cpu::md::NvtSllod`: temperature [K], `Tdamp` [run time units],
+/// timestep [run time units], engineering rate [1 / run time unit], Voigt direction 0..5
 /// (`x y z yz xz xy`) and the Nosé–Hoover chain length `tchain` (default 1).
 class NvtSllod : public cuda::Integrator, public cuda::TimestepProvider
 {
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
     [[nodiscard]] const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
-    /// @return The constructor `dt_fs` [fs].
+    /// @return The constructor `dt` [run time units].
     [[nodiscard]] double timestep() const override { return dt_; }
     /// @param temperature_K Target temperature [K].
-    /// @param tau_fs Thermostat damping time [fs].
-    /// @param dt_fs Timestep [fs].
-    /// @param rate_per_fs Engineering strain rate [1/fs].
+    /// @param tau Thermostat damping time [run time units].
+    /// @param dt Timestep [run time units].
+    /// @param rate Engineering strain rate [1 / run time unit].
     /// @param direction Voigt index 0..5: x y z yz xz xy.
     /// @param tchain Nosé–Hoover chain length (>= 1).
-    NvtSllod(double temperature_K, double tau_fs, double dt_fs, double rate_per_fs, int direction, int tchain = 1);
+    NvtSllod(double temperature_K, double tau, double dt, double rate, int direction, int tchain = 1);
     ~NvtSllod() override;
     NvtSllod(const NvtSllod&) = delete;
     NvtSllod& operator=(const NvtSllod&) = delete;
@@ -91,7 +91,7 @@ class NvtSllod : public cuda::Integrator, public cuda::TimestepProvider
     ///
     /// Diagnostic: synchronizes the device and copies the chain back, so it
     /// is for after a run (or tests), never inside a step.
-    /// @return Chain positions [1] and velocities [1/fs], innermost first.
+    /// @return Chain positions [1] and velocities [1 / run time unit], innermost first.
     [[nodiscard]] ATV::md::SllodChainState thermostat_chain() const;
 
   private:

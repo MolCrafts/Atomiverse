@@ -51,16 +51,16 @@ struct SllodFlow
 struct SllodChainState
 {
     std::vector<double> eta;     ///< Chain positions [1].
-    std::vector<double> eta_dot; ///< Chain velocities [1/fs].
+    std::vector<double> eta_dot; ///< Chain velocities [1 / run time unit].
 };
 
 /// Python / binding record. Not an `MDComponentParams` alternative.
 struct NvtSllodSpec
 {
     double temperature_K = 0;
-    double tau_fs = 0;
-    double dt_fs = 0;
-    double rate_per_fs = 0;
+    double tau = 0;
+    double dt = 0;
+    double rate = 0;
     int direction = kFlowX;
     int tchain = 1;
 };

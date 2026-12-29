@@ -385,8 +385,8 @@ struct NvtSllod::State
     State& operator=(const State&) = delete;
 };
 
-NvtSllod::NvtSllod(double temperature_K, double tau_fs, double dt_fs, double rate_per_fs, int direction, int tchain)
-    : T_(temperature_K), tau_(tau_fs), dt_(dt_fs), rate_(rate_per_fs), dir_(direction), tchain_(tchain),
+NvtSllod::NvtSllod(double temperature_K, double tau, double dt, double rate, int direction, int tchain)
+    : T_(temperature_K), tau_(tau), dt_(dt), rate_(rate), dir_(direction), tchain_(tchain),
       state_(std::make_unique<State>())
 {
     if (!(T_ > 0.0) || !std::isfinite(T_))

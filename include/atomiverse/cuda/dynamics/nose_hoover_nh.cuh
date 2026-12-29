@@ -55,7 +55,7 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
     [[nodiscard]] const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
-    /// @return The constructor `dt` [fs].
+    /// @return The constructor `dt` [run time units].
     [[nodiscard]] double timestep() const override { return dt_; }
     /// @brief Construct the integrator for temperature or pressure coupling.
     /// @param T_target Target or barostat reference temperature [run temperature units].

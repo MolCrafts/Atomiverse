@@ -32,17 +32,17 @@ class NoseHoover : public cuda::Thermostat, public cuda::TimestepConsumer
   public:
     /// @brief Construct thermostat.
     /// @param T_target Target temperature [K].
-    /// @param tau      Coupling time constant [fs].
-    /// @param dt       Time step [fs]; replaced by the integrator's dt.
+    /// @param tau      Coupling time constant [run time units].
+    /// @param dt       Time step [run time units]; replaced by the integrator's dt.
     /// @throws std::invalid_argument unless T_target, tau and dt are finite
     ///         and > 0.
     NoseHoover(double T_target, double tau, double dt);
 
-    /// @brief Consume the enclosing integrator's timestep [fs].
+    /// @brief Consume the enclosing integrator's timestep [run time units].
     cuda::TimestepConsumer* as_timestep_consumer() override { return this; }
     /// @brief The constructor dt serves a run without an integrator clock.
     [[nodiscard]] bool timestep_required() const override { return false; }
-    /// @brief Receive the integrator timestep [fs].
+    /// @brief Receive the integrator timestep [run time units].
     /// @throws std::invalid_argument when `dt_fs` is not finite and > 0.
     void set_timestep(double dt_fs) override;
     ~NoseHoover() override;

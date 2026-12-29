@@ -40,13 +40,13 @@ constexpr const char* kCurvatureScope = "gear_pc/curvature";
 
 } // namespace
 
-GearPC::GearPC(double dt_fs) : dt_(dt_fs)
+GearPC::GearPC(double dt) : dt_(dt)
 {
     if (!(dt_ > 0.0) || !std::isfinite(dt_))
         throw std::invalid_argument("GearPC: dt must be finite and > 0");
 }
 
-GearPC::GearPC(double dt_fs, GaussThermostat thermostat) : GearPC(dt_fs)
+GearPC::GearPC(double dt, GaussThermostat thermostat) : GearPC(dt)
 {
     if (!(thermostat.temperature > 0.0) || !std::isfinite(thermostat.temperature))
         throw std::invalid_argument("GearPC: Gaussian thermostat temperature must be finite and > 0");
@@ -54,7 +54,7 @@ GearPC::GearPC(double dt_fs, GaussThermostat thermostat) : GearPC(dt_fs)
     gauss_ = thermostat;
 }
 
-GearPC::GearPC(double dt_fs, ConfigurationalThermostat thermostat) : GearPC(dt_fs)
+GearPC::GearPC(double dt, ConfigurationalThermostat thermostat) : GearPC(dt)
 {
     if (!(thermostat.temperature > 0.0) || !std::isfinite(thermostat.temperature))
     {

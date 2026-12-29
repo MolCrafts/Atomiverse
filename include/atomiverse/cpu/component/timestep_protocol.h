@@ -47,10 +47,10 @@ class TimestepConsumer
     /// classical consumers receive the selected run time unit.
     [[nodiscard]] virtual bool timestep_in_femtoseconds() const { return false; }
 
-    /// @brief Receive the integrator timestep [fs] (before component build).
-    /// @param dt_fs Nuclear MD timestep [fs].
-    /// @throws std::invalid_argument when dt_fs is not finite and > 0.
-    virtual void set_timestep(double dt_fs) = 0;
+    /// @brief Receive the integrator timestep, before component build.
+    /// @param dt Nuclear MD timestep [run time units, or fs with `timestep_in_femtoseconds()`].
+    /// @throws std::invalid_argument when dt is not finite and > 0.
+    virtual void set_timestep(double dt) = 0;
 };
 
 } // namespace ATV::cpu

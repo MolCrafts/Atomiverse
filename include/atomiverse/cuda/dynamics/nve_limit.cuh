@@ -31,7 +31,7 @@ namespace ATV::cuda::md
 ///        with `row_counts` set the rows stop at its device owned count.
 /// @param n Number of integrated (owned) rows, or their bound.
 /// @param box Cell kernel argument (resolved in stream order).
-/// @param dt Time step [fs].
+/// @param dt Time step [run time units].
 /// @param ftm2v The run's `ftm2v`.
 /// @param xmax Maximum displacement per step [Angstrom].
 /// @param step Step index stamped on a force fault.
@@ -43,7 +43,7 @@ void launch_nve_limit_initial(Frame& frame, int n, const cuda::Box& box, mixed_t
 /// @param frame Device frame (velocities, fixed-point forces); with
 ///        `row_counts` set the rows stop at its device owned count.
 /// @param n Number of integrated (owned) rows, or their bound.
-/// @param dt Time step [fs].
+/// @param dt Time step [run time units].
 /// @param ftm2v The run's `ftm2v`.
 /// @param xmax Maximum displacement per step [Angstrom].
 /// @param step Step index stamped on a force fault.
@@ -57,10 +57,10 @@ class NVELimit : public cuda::Integrator, public cuda::TimestepProvider
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
     [[nodiscard]] const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
-    /// @return The constructor `dt` [fs].
+    /// @return The constructor `dt` [run time units].
     [[nodiscard]] double timestep() const override { return dt_; }
     /// @brief Construct NVE/limit integrator.
-    /// @param dt   Timestep [fs].
+    /// @param dt   Timestep [run time units].
     /// @param xmax Maximum distance an atom may move in one step [Å].
     ///             Enforces `|v|·dt <= xmax`.
     NVELimit(double dt, double xmax) : dt_(dt), xmax_(xmax) {}

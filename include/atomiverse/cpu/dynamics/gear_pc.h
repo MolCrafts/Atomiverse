@@ -89,18 +89,18 @@ class GearPC : public cpu::Integrator, public cpu::TimestepProvider, public cpu:
 {
   public:
     /// @brief Adiabatic Gear PC.
-    /// @param dt_fs Timestep in the run's time unit (ps for `metal`; > 0).
-    explicit GearPC(double dt_fs);
+    /// @param dt Timestep in the run's time unit (ps for `metal`; > 0).
+    explicit GearPC(double dt);
 
     /// @brief Gear PC with a Gaussian kinetic thermostat.
-    /// @param dt_fs      Timestep in the run's time unit (> 0).
+    /// @param dt      Timestep in the run's time unit (> 0).
     /// @param thermostat Constrained temperature and its geometry.
-    GearPC(double dt_fs, GaussThermostat thermostat);
+    GearPC(double dt, GaussThermostat thermostat);
 
     /// @brief Gear PC with the configurational Nosé–Hoover thermostat.
-    /// @param dt_fs      Timestep in the run's time unit (> 0).
+    /// @param dt      Timestep in the run's time unit (> 0).
     /// @param thermostat Target \(T_0\) and feedback constant `Q`.
-    GearPC(double dt_fs, ConfigurationalThermostat thermostat);
+    GearPC(double dt, ConfigurationalThermostat thermostat);
 
     [[nodiscard]] std::string name() const override { return "gear_pc"; }
     [[nodiscard]] const cpu::TimestepProvider* as_timestep_provider() const override { return this; }

@@ -19,7 +19,7 @@ namespace ATV::cuda::md
 
 struct NoseHoover::State
 {
-    mixed_t* d_xi = nullptr;               // thermostat variable [1/fs]
+    mixed_t* d_xi = nullptr;               // thermostat variable [1 / run time unit]
     acc_t* d_ke_temp = nullptr;            // temporary KE [eV]
     mixed_t* d_scale = nullptr;            // velocity scale factor [1 element]
     unsigned int* d_block_count = nullptr; // last-block detection counter
@@ -33,7 +33,7 @@ NoseHoover::NoseHoover(double T_target, double tau, double dt)
     if (!(T_target > 0.0) || !std::isfinite(T_target) || !(tau > 0.0) || !std::isfinite(tau) || !(dt > 0.0) ||
         !std::isfinite(dt))
     {
-        throw std::invalid_argument("cuda::md::NoseHoover: T_target [K], tau [fs] and dt [fs] must be "
+        throw std::invalid_argument("cuda::md::NoseHoover: T_target, tau and dt must be "
                                     "finite and > 0");
     }
 }

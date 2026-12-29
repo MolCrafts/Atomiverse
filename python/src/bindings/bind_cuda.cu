@@ -1213,7 +1213,7 @@ void bind_cuda(nb::module_& m)
             [](CudaMdHandle& self, const ATV::md::NvtSllodSpec& p) {
                 self.require_configurable();
                 self.driver.set_integrator(
-                    cuda::md::NvtSllod{p.temperature_K, p.tau_fs, p.dt_fs, p.rate_per_fs, p.direction, p.tchain});
+                    cuda::md::NvtSllod{p.temperature_K, p.tau, p.dt, p.rate, p.direction, p.tchain});
             },
             nb::arg("integrator"))
         .def(

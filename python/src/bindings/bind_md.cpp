@@ -1869,8 +1869,7 @@ void bind_md(nb::module_& m)
         .def(
             "set_integrator",
             [](MdHandle& self, const ATV::md::NvtSllodSpec& p) {
-                self.set_nvt_sllod_(
-                    cpu::md::NvtSllod{p.temperature_K, p.tau_fs, p.dt_fs, p.rate_per_fs, p.direction, p.tchain});
+                self.set_nvt_sllod_(cpu::md::NvtSllod{p.temperature_K, p.tau, p.dt, p.rate, p.direction, p.tchain});
             },
             nb::arg("comp"), "NVT SLLOD. Not mirrored into the MPI task payload.")
         .def("set_deform", &MdHandle::set_deform, nb::arg("mode"), nb::arg("rate"), nb::arg("dt"), nb::arg("axis") = 0)

@@ -41,7 +41,7 @@ inline constexpr std::uint64_t kCaptureBufferBytes = static_cast<std::uint64_t>(
 struct CaptureColumns
 {
     bool positions = false;  ///< x, y, z [Å].
-    bool velocities = false; ///< vx, vy, vz [Å/fs].
+    bool velocities = false; ///< vx, vy, vz [Å / run time unit].
     bool forces = false;     ///< fx, fy, fz [eV/Å].
     bool charges = false;    ///< q [e].
     bool masses = false;     ///< m [amu].

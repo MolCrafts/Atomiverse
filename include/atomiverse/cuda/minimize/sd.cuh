@@ -84,7 +84,7 @@ class SteepestDescent : public cuda::Optimizer
     void destroy(const DestroyContext& ctx) override;
 
     /// @brief Step-size parameter.
-    /// @return alpha [fs].
+    /// @return alpha [run time units].
     [[nodiscard]] double alpha() const { return alpha_; }
 
     /// @brief Max force magnitude at the latest convergence check [eV/Angstrom].
