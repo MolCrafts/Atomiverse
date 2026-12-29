@@ -378,10 +378,12 @@ class KSpacePPPM : public cpu::KSpace
     std::vector<double> field_brick_;
 
     // Serial full-mesh buffers (1-rank path / green tables).
-    /// Three contiguous field grids. The first holds charge before the forward transform.
+    std::vector<double> dens_full_; ///< full K0·K1·K2 real buffer (serial FFT)
+    /// The three ik field components on the full mesh, 3·K0·K1·K2: the
+    /// full-mesh arm's `field_brick_`.
     std::vector<double> field_full_;
-    /// Three ik half-spectra. The first holds the forward transform until the mode sum.
     std::vector<std::complex<double>> work_;
+    std::vector<std::complex<double>> density_; ///< ρ̂/V kept across the 3 ik solves
     /// Folded half-spectrum tables (`longrange::pppm_half_mode`), full
     /// K0×K1×n2c: energy weight, three ik planes, six virial planes.
     std::vector<double> green_;
