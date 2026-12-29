@@ -1657,3 +1657,24 @@ def rigid_nvt_samples(rotation):
         distances = np.linalg.norm(edges - cell * np.rint(edges / cell), axis=2)
         assert np.max(np.abs(distances - lengths)) < 1e-8
         yield rb.rotational_energy if rotation else rb.translational_energy
+
+
+class PolarSpectrum(Case):
+    name = "phonon-polar-splitting"
+    needs = ("ATV_BUILD_VIB",)
+
+    def translation_residual(self):
+        unit = System(np.array([11, 17]), np.array([[0.0, 0.0, 0.0], [2.5, 2.5, 2.5]]), 5 * np.eye(3), "metal").frame()
+        h = np.kron([[2.0, -2.0], [-2.0, 2.0]], np.eye(3))
+        result = atv.vibration.Phonon().run_from_cartesian(unit, h)
+        w = atv.vibration.PhononDispersion().gamma_frequencies_cm(
+            result,
+            unit,
+            directions=[[1, 2, 3], [-1, -2, -3]],
+            born_charges=[np.eye(3), -np.eye(3)],
+            dielectric=4 * np.eye(3),
+        )
+        # Compare squared frequencies so acoustic roundoff stays linear.
+        squared = w * abs(w)
+        scale = result.frequencies[-1] ** 2
+        return abs(squared[:, :3]) / scale, 1e-12, "1"

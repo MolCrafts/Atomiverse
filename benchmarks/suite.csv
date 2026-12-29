@@ -240,3 +240,4 @@ scf.uhf-ri-jk,hartree-fock/ri-jk,PySCF,--size 11 --threads 1
 scf.uadc3-ee,excited-states/unrestricted-adc-3-neutral-excitations,PySCF,--size 28 --threads 1
 component.kspace.pppm-stagger,force-fields/staggered-pppm-ik,LAMMPS,--size 36 --threads 1 --warmup 1 --repeats 5
 component.pair.lj-cubic,force-fields/cubic-lennard-jones-lj-cubic,LAMMPS,--size 36 --steps 100 --threads 1
+vibration.phonon-polar,dft/directional-γ-lo-to-splitting-from-supplied-born-tensors,Closed-form spring spectrum,--size 66 --threads 1
