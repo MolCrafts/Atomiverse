@@ -21,6 +21,10 @@ class SearchAxes
     void build(const Frame& frame, bool migrating);
     [[nodiscard]] const unsigned char* data() const { return bits_.empty() ? nullptr : bits_.data(); }
     [[nodiscard]] int free_count(int n) const { return bits_.empty() ? 3 * n : free_; }
+    [[nodiscard]] static std::array<double, 3> project(int bits, double x, double y, double z)
+    {
+        return {bits & 1 ? 0. : x, bits & 2 ? 0. : y, bits & 4 ? 0. : z};
+    }
     void require_independent_wrapping(const Frame& frame) const;
 
   private:

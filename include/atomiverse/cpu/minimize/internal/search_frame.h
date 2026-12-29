@@ -3,13 +3,12 @@
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/minimize/internal/search_axes.h"
 #include "atomiverse/cpu/units/frame.h"
-#include <utility>
-
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace ATV::cpu::minimizer::internal
 {
@@ -33,6 +32,8 @@ inline cpu::Frame import_search_frame(const molrs::FrameRef& input, TagIndex ind
     if (frame.block("atoms").unset("tag"))
         throw std::invalid_argument("Supply atoms.tag when using fixed_axes");
     const auto count = molrs::frame_block_n_rows(input, "fixed_axes");
+    if (static_cast<std::size_t>(count) > static_cast<std::size_t>(frame.nlocal()))
+        throw std::invalid_argument("Supply known, unique fixed_axes tags");
     frame.blocks.emplace("fixed_axes", cpu::Block(static_cast<int>(count)));
     for (auto key : axis_columns)
     {

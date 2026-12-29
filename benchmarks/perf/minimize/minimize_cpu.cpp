@@ -421,7 +421,10 @@ ATV_PERF_CASE(s, {"minimize.optimizers-cpu",
     log_init(LogConfig{.level = spdlog::level::warn});
     const std::string variant(s.variant());
     if (variant == "fixed-axes-sd")
-        return measure_fixed_axes(s);
+    {
+        measure_fixed_axes(s);
+        return;
+    }
     const bool lj = variant.starts_with("lj-");
     const std::string style = variant.substr(variant.find('-') + 1);
     const int size = s.size(lj ? 4 : 1000);

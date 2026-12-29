@@ -35,7 +35,9 @@
 #pragma once
 
 #include <algorithm>
-#include <cstring>
+#include <array>
+#include <bit>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -227,7 +229,8 @@ class Minimize : public Driver<ATV::minimizer::Phase>
             mask.require_independent_wrapping(frame);
             const auto* fixed = mask.data();
             const auto changed = [](StorageReal before, StorageReal after) {
-                return std::memcmp(&before, &after, sizeof(before)) != 0;
+                using Bits = std::array<std::byte, sizeof(StorageReal)>;
+                return std::bit_cast<Bits>(before) != std::bit_cast<Bits>(after);
             };
             const auto x = frame.span(kAtom_x);
             const auto y = frame.span(kAtom_y);

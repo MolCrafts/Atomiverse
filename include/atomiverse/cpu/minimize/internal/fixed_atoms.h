@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/minimize/vector_loop.h"
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <stdexcept>
 #include <vector>

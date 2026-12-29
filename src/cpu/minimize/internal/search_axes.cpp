@@ -44,8 +44,10 @@ void SearchAxes::build(const Frame& f, bool migrating)
     rows.reserve(n);
     const auto tags = f.span(kAtom_tag);
     for (int i = 0; i < n; ++i)
+    {
         if (!rows.emplace(tags[i], i).second)
             throw std::invalid_argument("Supply unique atom tags for fixed_axes");
+    }
 
     const auto tag = f.span(axis_columns[0]);
     const auto x = f.span(axis_columns[1]);
@@ -56,7 +58,7 @@ void SearchAxes::build(const Frame& f, bool migrating)
         const auto it = rows.find(tag[i]);
         if (it == rows.end())
             throw std::invalid_argument("Supply known, unique fixed_axes tags");
-        if ((x[i] | y[i] | z[i]) != 0 && (x[i] | y[i] | z[i]) != 1)
+        if (static_cast<unsigned>(x[i] | y[i] | z[i]) > 1)
             throw std::invalid_argument("Set fixed_axes to 0 or 1");
         auto& lock = bits_[it->second];
         const auto flags = static_cast<unsigned char>(x[i] | (y[i] << 1) | (z[i] << 2));
@@ -81,9 +83,13 @@ std::vector<std::size_t> free_axes(const Frame& f)
     axes.reserve(mask.free_count(f.nlocal()));
     const auto* bits = mask.data();
     for (int i = 0; i < f.nlocal(); ++i)
+    {
         for (int d = 0; d < 3; ++d)
+        {
             if (!bits || !(bits[i] & (1 << d)))
                 axes.push_back(std::size_t{3} * i + d);
+        }
+    }
     return axes;
 }
 } // namespace ATV::cpu::minimizer::internal

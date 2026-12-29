@@ -147,8 +147,10 @@ BigInt InternalCoordinates::inner_iterations() const
 void InternalCoordinates::build(const BuildContext& ctx)
 {
     if (ctx.frame.blocks.contains("fixed_axes"))
+    {
         throw std::invalid_argument(
             "InternalCoordinates cannot preserve fixed_axes. Use fixed-cell Cartesian minimization.");
+    }
     if (ctx.runtime.mpi_size > 1 || multi_rank_dd(ctx.runtime))
         throw std::invalid_argument("InternalCoordinates requires a single rank without migration");
     auto& f = ctx.frame;
