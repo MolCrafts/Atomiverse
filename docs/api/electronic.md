@@ -213,6 +213,10 @@ mf.set_convergence(mf.tol, residual=1e-12)
 mf.calc_energy(frame)
 roots = atv.scf.UHFTDA(mf).solve(n_states=3)
 print(roots.energy_ev, roots.oscillator_strength, roots.transition_dipole_au)
+xa, xb = roots.x
+ya, yb = roots.y
+print(xa.shape, xb.shape)  # (3, 9, 1) and (3, 7, 3)
+print(np.sum(xa[0] ** 2 - ya[0] ** 2) + np.sum(xb[0] ** 2 - yb[0] ** 2))  # 1
 ```
 
 ## Excited-state results and methods
@@ -220,6 +224,14 @@ print(roots.energy_ev, roots.oscillator_strength, roots.transition_dipole_au)
 ::: ATV::cpu::scf::ExcitationChannel
 
 ::: ATV::cpu::scf::ExcitedStatesResult
+
+::: ATV::cpu::scf::ExcitedStatesResult::Amplitudes
+
+For spin-conserving response, the optional C++ `result.amplitudes` owns
+`x` and `y`. Index each direction by spin (0 for α, 1 for β), then by
+root, occupied orbital and virtual orbital. The virtual index varies fastest.
+A spin block with no transitions keeps its zero extent. The existing
+`TDA<UHF>::amplitudes()` reads X from the last successful solve.
 
 ::: ATV::cpu::scf::TDA
 

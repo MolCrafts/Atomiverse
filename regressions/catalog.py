@@ -164,6 +164,17 @@ def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
 
+def _td_amplitudes(frame):
+    reference = atv.scf.RHF("STO-3G", tol=1e-11)
+    reference.set_convergence(reference.tol, residual=1e-9)
+    reference.calc_energy(frame)
+    assert reference.converged()
+    roots = atv.scf.TDHF(reference).solve(1)
+    metric = sum(np.sum(x**2 - y**2) for x, y in zip(roots.x, roots.y, strict=True))
+    np.testing.assert_allclose(metric, 1, rtol=0, atol=1e-9)
+    return reference.energy() * HARTREE + roots.energy_ev[0]
+
+
 def _vv10(frame):
     method = atv.scf.RKS("STO-3G", "WB97M", tol=1e-12)
     method.set_grid("SG1")
@@ -356,6 +367,7 @@ METHODS = [
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("td-amplitudes", water, energy_only(_td_amplitudes), frozenset({SYMMETRY}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),

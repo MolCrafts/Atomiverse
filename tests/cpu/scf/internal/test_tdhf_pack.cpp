@@ -563,6 +563,22 @@ TEST(TDHFPack, TdaRejectsUnconvergedFullSpace)
     EXPECT_THROW(static_cast<void>(solver.tda(2)), std::runtime_error);
 }
 
+TEST(TDHFPack, RpaDavidsonFindsLowerRootInDisconnectedSector)
+{
+    // With B=0, the isolated gap 1 is above the lowest eigenvalue
+    // of the separate block [[1.1, -0.3], [-0.3, 1.2]].
+    RealMatrix C = xt::eye<double>(4);
+    SlaterDeterminant det{C, RealVector{-1., 0., .1, .2}, RealVector{1., 0., 0., 0.}, 1};
+    xt::xtensor<double, 4> eri = xt::zeros<double>({4, 4, 4, 4});
+    eri(0, 0, 2, 3) = eri(0, 0, 3, 2) = eri(2, 3, 0, 0) = eri(3, 2, 0, 0) = .3;
+    OrbitalHessian h{det, eri};
+    TDHFPack solver{h, Channel::singlet};
+    solver.set_dense_threshold(0);
+    const auto roots = solver.rpa(1);
+    EXPECT_NEAR(roots.omega(0), 1.15 - std::hypot(.05, .3), 1e-12);
+    EXPECT_NEAR(roots.X(0, 0), 0., 1e-12);
+}
+
 TEST(TDHFPack, RpaDavidsonMatchesDense)
 {
     auto syn = make_synthetic(7, 3, 0xf00dULL, 0.03); // n_ov = 12

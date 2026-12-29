@@ -151,6 +151,8 @@ print(cis.calc_forces(frame, state=0))  # total singlet forces in eV/Å
 
 response = atv.scf.TDHF(rhf)
 full = response.solve(1)
+metric = sum(np.sum(x[0] ** 2 - y[0] ** 2) for x, y in zip(full.x, full.y))
+np.testing.assert_allclose(metric, 1, rtol=0, atol=1e-9)
 print("CIS and TDHF singlet energies (eV)", singlet.energy_ev, full.energy_ev)
 print("TDHF triplet (eV)", response.solve(1, atv.scf.ExcitationChannel.triplet).energy_ev)
 ```
@@ -167,8 +169,9 @@ In large spaces, CIS keeps the lowest states and nearby roots when it
 restarts Davidson. Each requested residual must fall below 1e-9 Ha.
 For a partial TDHF spectrum, `response.solve(1, atv.scf.ExcitationChannel.singlet)`
 requests the lowest singlet. In large spaces, TDHF restarts with both
-excitation and de-excitation amplitudes and nearby states. For one requested
-root, the solver expands up to four modes and retains up to 16 at restart
+excitation and de-excitation amplitudes and nearby states. The initial space also includes nearby low-gap rotations to sample
+other symmetry sectors. For one requested root, the solver expands up to
+four modes and retains up to 16 at restart
 to allow more iterations between restarts. Both coupled
 residual norms must fall below 1e-9 Ha. The trial space holds at most
 `max(128, 12 * n_states)` vectors. A frontier seed block larger than that
@@ -180,6 +183,19 @@ Each `ExcitedStatesResult` returns independent NumPy arrays of ascending energie
 row per root). Triplet strengths and dipoles vanish exactly. A dipole can
 change sign with the eigenvector. For degenerate roots compare the summed
 strength and `M.T @ M` for the group's dipole rows `M`.
+
+The forward amplitudes `full.x` and backward amplitudes `full.y` obey
+$\sum_{\sigma,i,a}(X_{ia,\sigma}^2-Y_{ia,\sigma}^2)=1$ for each root.
+In a restricted reference each α amplitude is the spin-adapted amplitude
+divided by $\sqrt{2}$. The β amplitudes equal α for a singlet and reverse
+sign for the $M_s=0$ triplet. This gives the $\sqrt{2}$ factor in the
+spin-adapted singlet dipole and cancels the triplet dipole. Unrestricted
+response uses the two spin blocks directly. TDA sets Y to zero.
+
+When comparing amplitudes, align orbital phases consistently across roots.
+A root can change sign as a whole, including both spins and both directions.
+For degenerate roots compare the subspace spanned by the stacked X and Y
+vectors after aligning any degenerate orbital shells.
 
 ### Forces on an excited state
 

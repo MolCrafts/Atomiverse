@@ -108,7 +108,9 @@ change.
 
 [`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,
 functionals, correlated ground states, excited states, charges and solvent. Each
-sample starts from a fresh Frame and method; `--size` counts waters. The metric
+sample starts from a fresh Frame and method. `--size` counts waters, or fused rings
+for `scf.td-amplitudes-cpu` (Cartesian 6-31G*, three singlet TDHF roots,
+including the spin-block metric check). The metric
 `value` is the number to compare with another program. Check: the same number after
 x, y and z are exchanged. The cases below have more variants and pinned references.
 

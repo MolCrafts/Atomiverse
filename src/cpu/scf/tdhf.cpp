@@ -740,10 +740,25 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const
     RealMatrix Wm = V;
     RealMatrix projected_p = xt::zeros<double>({cap, cap});
     RealMatrix projected_q = projected_p;
-    const xt::xtensor<bool, 1> seeds =
-        seed_rotations(hessian_.diagonal_plus(Channel::triplet, 0.), diag, k, "TDHFPack::rpa");
-    if (std::count(seeds.begin(), seeds.end(), true) > cap)
+    const RealVector gaps = hessian_.diagonal_plus(Channel::triplet, 0.);
+    auto seeds = seed_rotations(gaps, diag, k, "TDHFPack::rpa");
+    auto count = std::count(seeds.begin(), seeds.end(), true);
+    if (count > cap)
         throw std::runtime_error("TDHFPack::rpa: frontier seed block exceeds Davidson capacity");
+    // A residual cannot discover an orthogonal symmetry sector. Seed the
+    // low-gap neighbours retained by thick restart as well as the requested
+    // frontier, leaving space for a pair of corrections per active root.
+    const int guards = std::min(n, std::max(16, 2 * k));
+    for (int r : seed_indices(gaps, guards))
+    {
+        if (count >= cap - 2 * std::max(k, 4) && cap < n)
+            break;
+        if (!seeds(r))
+        {
+            seeds(r) = true;
+            ++count;
+        }
+    }
     int m = place_seeds(seeds, V);
     int first = 0;
     int restarts = 0;
@@ -785,7 +800,7 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const
         // restarts at eight modes. Expand four for small requests while
         // retaining the wider guard space for clustered roots.
         const int active = cap < n ? std::min(m, std::max(k, 4)) : k;
-        const int modes = std::min(m, std::max(16, 2 * active));
+        const int modes = std::min(m, guards);
         RpaRitzPairs ritz;
         ritz.C = xt::empty<double>({m, modes});
         ritz.D = xt::empty<double>({m, modes});

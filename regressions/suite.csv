@@ -60,6 +60,7 @@ scf.rhf,hartree-fock/rhf-analytic-gradient
 scf.rhf-analytic,hartree-fock/rhf-analytic-hessian
 scf.rks,dft/rks-molecular-gradient
 scf.spin,hartree-fock/uhf-molecular-energy
+scf.td-amplitudes,excited-states/spin-resolved-tda-tdhf-and-tddft-amplitudes
 scf.wb97m-v,dft/ωb97m-v-ωb97m-no-vv10
 semiempirical.am1,semiempirical/am1
 semiempirical.am1-displacements,semiempirical/fd-hessian-via-vib-hessian
