@@ -1,3 +1,8 @@
+// 64 diamond Si, Gamma, PZ81, 15/60 Ry, 64³ FFT, 128 bands, mixing 0.4.
+// atv_perf run --case pw.projected-bands-cpu --size 2 --threads 1 --warmup 0 --repeats 1
+// Alternate with Quantum ESPRESSO 7.6 pw.x + projwfc.x (lsym=false, diag_basis=false),
+// one thread, density tolerance 1e-6 and conv_thr 1e-6 Ry respectively. After one warm-up,
+// best of five on AMD EPYC 9655: Atomiverse 46.6711 s, reference 15.0858 s.
 #include "atomiverse/cpu/planewave/projected_bands.h"
 #include "si_supercell.h"
 #include <numeric>

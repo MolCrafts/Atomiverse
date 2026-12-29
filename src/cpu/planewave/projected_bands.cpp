@@ -25,7 +25,8 @@ ProjectedBandsResult ProjectedBands::compute(const PW& method, const Frame& fram
     internal::require_secondary_scf(method);
 #ifdef ATV_HAS_MPI
     // All ranks must agree before the collective final solve, even for a single k point.
-    int active = 0, ranks = 1;
+    int active = 0;
+    int ranks = 1;
     MPI_Initialized(&active);
     if (active)
         MPI_Comm_size(MPI_COMM_WORLD, &ranks);
@@ -58,9 +59,11 @@ ProjectedBandsResult ProjectedBands::compute(const PW& method, const Frame& fram
     {
         const auto& nc = *ions.species[ions.atom_species[i]];
         if (!nc.nwfc)
+        {
             throw std::invalid_argument("ProjectedBands: atom " + std::to_string(i) +
                                         " (Z=" + std::to_string(nc.atomic_number) +
                                         ") requires a potential with atomic orbitals (PP_CHI)");
+        }
         for (int iw = 0; iw < nc.nwfc; ++iw)
         {
             const int l = nc.lchi[iw];
@@ -78,13 +81,17 @@ ProjectedBandsResult ProjectedBands::compute(const PW& method, const Frame& fram
     auto grid = setup.grid();
     grid.local_potential = ws.V_loc_G;
     const auto state = internal::extract_final_bands(grid, ions, mesh, ws.density(), ws.wfc, solver, scf, 0, ws.wfc_k);
-    const auto ns = out.spins.size(), nk = out.kfrac.size(), na = components.size();
+    const auto ns = out.spins.size();
+    const auto nk = out.kfrac.size();
+    const auto na = components.size();
     std::vector<const internal::FinalBandBlock*> blocks(ns * nk);
     for (const auto& block : state.local_blocks)
         blocks.at(block.spin * nk + block.ik) = &block;
     for (const auto* block : blocks)
+    {
         if (!block)
             throw std::runtime_error("ProjectedBands: missing spin or k point");
+    }
     const auto nb = blocks.front()->epsilon_ha.size();
     for (std::size_t s = 0; s < ns; ++s)
         out.band_counts.push_back(blocks[s * nk]->epsilon_ha.size());
@@ -107,7 +114,8 @@ ProjectedBandsResult ProjectedBands::compute(const PW& method, const Frame& fram
         std::vector<std::vector<std::vector<double>>> radial(ions.species.size());
         for (std::size_t a = 0; a < na; ++a)
         {
-            const auto i = out.atom_indices[a], kind = ions.atom_species[i];
+            const auto i = out.atom_indices[a];
+            const auto kind = ions.atom_species[i];
             const auto& nc = *ions.species[kind];
             const int iw = out.radial_ordinals[a] - 1;
             const auto& seed = mesh.atom_wfc_k[k][i][iw].chi_G;

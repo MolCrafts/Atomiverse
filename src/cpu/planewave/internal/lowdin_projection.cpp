@@ -25,8 +25,10 @@ LowdinProjection::LowdinProjection(std::span<const std::complex<double>> basis, 
     // Only the upper triangle is needed (lower in the logical matrix).
     zherk_("U", "C", &orbitals, &modes, one, phi, &modes, zero, reinterpret_cast<double*>(gram.data()), &orbitals);
     for (const auto x : gram)
+    {
         if (!std::isfinite(x.real()) || !std::isfinite(x.imag()))
             throw std::invalid_argument("ProjectedBands: nonfinite atomic overlap");
+    }
     linalg::eigh_hermitian(gram, inverse_roots_, vectors_);
     const double threshold = std::numeric_limits<double>::epsilon() * modes * inverse_roots_.back();
     for (double& x : inverse_roots_)
@@ -55,8 +57,10 @@ void LowdinProjection::weights(std::span<const std::complex<double>> bands, std:
            reinterpret_cast<const double*>(bands.data()), &modes_, zero, p, &orbitals_);
     zgemm_("N", "N", &orbitals_, &n, &orbitals_, one, adjoint, &orbitals_, p, &orbitals_, zero, temp, &orbitals_);
     for (std::size_t b = 0; b < count; ++b)
+    {
         for (int a = 0; a < orbitals_; ++a)
             rotated_[b * orbitals_ + a] *= inverse_roots_[a];
+    }
     zgemm_("C", "N", &orbitals_, &n, &orbitals_, one, adjoint, &orbitals_, temp, &orbitals_, zero, p, &orbitals_);
     for (std::size_t i = 0; i < output.size(); ++i)
     {
