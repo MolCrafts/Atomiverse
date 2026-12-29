@@ -3,15 +3,14 @@
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "internal/local_partner.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <numbers>
 #include <stdexcept>
-
-#include <cstddef>
-#include <cstdint>
 #include <utility>
 
 namespace ATV::cpu
@@ -91,7 +90,8 @@ std::string_view ImproperUmbrella::resolve(const LaunchContext& ctx)
 void ImproperUmbrella::compute(const LaunchContext& ctx)
 {
     const bool rebuild = cache_.stale(ctx);
-    cache_.require_complete(ctx, "ImproperUmbrella", rebuild ? resolve(ctx) : std::string_view{});
+    const auto error = rebuild ? resolve(ctx) : std::string_view{};
+    cache_.require_complete(ctx, "ImproperUmbrella", error);
     if (rebuild)
         cache_.mark_built(ctx);
     auto& f = ctx.frame;

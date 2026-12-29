@@ -3680,6 +3680,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `dihedral.MultiHarmonic(Cn)` | Dihedral `Σₙ Cₙ cosⁿφ`. `Cn` [eV], one coefficient list per dihedral type |
 | `set_evaluator` | `dihedral.Charmm(K, n, delta)` | CHARMM periodic torsion `K(1 + cos(nφ − δ))`. `K` [eV], `n` an integer multiplicity ≥ 1 (minima per full turn), `delta` [rad], per dihedral type |
 | `set_evaluator` | `improper.Harmonic(K, chi0)` | Harmonic out-of-plane torsion `K(χ − χ₀)²`; reads the frame's `impropers` block. `K` [eV/rad²], `chi0` [rad], per improper type |
+| `set_evaluator` | `improper.Umbrella(K, w0)` | [Ordered inversion about the first atom](#ordered-umbrella-impropers). Per-type `K` [eV] and `w0` [rad] |
 | `set_pressure_series` | `path, every, epsilon_ev, direction` | [Lab-frame pressure during deformation](#lab-frame-pressure-during-deformation) |
 | `set_thermo` | `N` (int) | Thermo print every N steps: the initial state (step 0), every N-th completed step and the last step of each run; `step` counts completed steps (LAMMPS `thermo`). `N=0` prints the first and last step only (LAMMPS `thermo 0`). Also on `MD(device="cuda")` (`cuda::Thermo`, printed asynchronously) |
 | `on("end_of_step").add` | `Thermo(freq)` | Thermodynamic output |
@@ -3688,19 +3689,24 @@ brackets are those of `metal`; every parameter uses the units of the run.
 
 #### Ordered umbrella impropers
 
-Use `atv.potentials.improper.Umbrella(K, w0)` with local `Evaluate` or `MD`. Supply equally
-long nonempty lists of finite energies and angles in radians, indexed by
-the raw improper `type_id`. Enter parameters directly. The MPI task wire
-and force-field importer do not carry this style.
+Use `atv.potentials.improper.Umbrella(K, w0)` with local `Evaluate` or `MD`.
+Supply equal-length, nonempty lists of finite energies in the run units
+and angles in radians. Each improper's zero-based `type_id` indexes both
+lists. Enter parameters directly. The MPI task wire and force-field
+importer do not carry this style.
 
-For ordered I,J,K,L the plane is IJK and the fourth arm is IL. Use
-distinct atoms with a well-defined plane. Choose the images of I, K and L nearest J, then
-measure all arms from I. IJ and IK must have nonzero length. Each row contributes once, without permutation averaging.
-The cosine s of the out-of-plane angle is negative when IL projects
-positively onto the sum of the unit IJ and IK directions. As in LAMMPS,
-the plane normal length, IL length and |s| have floors of 0.001.
-Zero w0 gives `K (1 − s)`. Otherwise the energy is
+Each row of `impropers` contains four atom row indices I, J, K, L.
+J determines the nearest periodic images of I, K and L. I is the
+inversion center. The potential measures how far IL tilts out of plane
+IJK, counting each row once without permutation averaging. Use distinct
+atoms with a well-defined plane. Zero-length IJ or IK raises an error.
+
+Let `s` be the cosine of the tilt. Its sign is negative when IL projects
+positively onto the sum of the unit IJ and IK directions, positive
+otherwise. The plane normal length, IL length and `|s|` have floors of
+0.001. Zero `w0` gives `K (1 − s)`. Otherwise the energy is
 `K (s − cos(w0))² / (2 sin²(w0))`. Nonzero multiples of π are singular.
+The example gives `s = −3/5` and stores 3.2 eV in `energy_improper`.
 
 ```python
 import atomiverse as atv

@@ -30,29 +30,29 @@ ATV_PERF_CASE(s, {"md.improper-umbrella-cpu",
     const int n = side * side * side;
     const double edge = std::cbrt(n / 0.8);
     const double spacing = edge / side;
-    cpu::Frame frame(n);
-    frame.box = cpu::Box::cubic(edge);
+    cpu::Frame initial(n);
+    initial.box = cpu::Box::cubic(edge);
     std::mt19937_64 rng(20261029);
     std::normal_distribution<double> velocity(0, std::numbers::sqrt2);
     for (int i = 0; i < n; ++i)
     {
         const int chain = i / side;
         const int layer = chain / side;
-        frame.span(kAtom_tag)[i] = i;
-        frame.span(kAtom_type)[i] = 0;
-        frame.span(kAtom_mass)[i] = 1;
-        frame.span(kAtom_x)[i] = ((i % side + chain) % side + .5) * spacing;
-        frame.span(kAtom_y)[i] = (chain % side + .5) * spacing;
-        frame.span(kAtom_z)[i] = (layer + .5) * spacing;
-        frame.span(kAtom_vx)[i] = velocity(rng);
-        frame.span(kAtom_vy)[i] = velocity(rng);
-        frame.span(kAtom_vz)[i] = velocity(rng);
+        initial.span(kAtom_tag)[i] = i;
+        initial.span(kAtom_type)[i] = 0;
+        initial.span(kAtom_mass)[i] = 1;
+        initial.span(kAtom_x)[i] = ((i % side + chain) % side + .5) * spacing;
+        initial.span(kAtom_y)[i] = (chain % side + .5) * spacing;
+        initial.span(kAtom_z)[i] = (layer + .5) * spacing;
+        initial.span(kAtom_vx)[i] = velocity(rng);
+        initial.span(kAtom_vy)[i] = velocity(rng);
+        initial.span(kAtom_vz)[i] = velocity(rng);
     }
-    frame.rebuild_tag_index(0, n);
+    initial.rebuild_tag_index(0, n);
     for (int i = 0; i < n; ++i)
     {
         if (i % side != side - 1)
-            frame.add_bond(i, i + 1, i % side % 2);
+            initial.add_bond(i, i + 1, i % side % 2);
     }
 
     cpu::md::MD melt;
@@ -67,7 +67,22 @@ ATV_PERF_CASE(s, {"md.improper-umbrella-cpu",
     melt.set_integrator(cpu::md::VelocityVerlet{0.002});
     melt.set_evaluator(cpu::BondHarmonic{{30, 30}, {spacing, spacing}});
     melt.build();
-    atv_perf::advance(melt, frame, 100);
+    atv_perf::advance(melt, initial, 100);
+    // Freeze one Frame in tag order. The bonds and velocities were only
+    // needed to prepare the melt, and are absent from the timed input.
+    cpu::Frame frame(n);
+    frame.box = initial.box;
+    const auto tag = initial.span(kAtom_tag);
+    for (int row = 0; row < n; ++row)
+    {
+        const auto i = tag[row];
+        frame.span(kAtom_tag)[i] = i;
+        frame.span(kAtom_type)[i] = 0;
+        frame.span(kAtom_mass)[i] = 1;
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            frame.span(key)[i] = initial.span(key)[row];
+    }
+    frame.rebuild_tag_index(0, n);
     // Consecutive quadruplets along each short chain, including wrapped ones.
     for (int i = 0; i < n; ++i)
         if (i % side < side - 3)
@@ -83,6 +98,7 @@ ATV_PERF_CASE(s, {"md.improper-umbrella-cpu",
     s.artifact("melt.csv", [&](std::ostream& out) { write_snapshot(out, frame); });
     const auto energy = frame.meta.get(kEnergyImproper);
     s.metric("atoms", n, "atoms");
+    s.metric("edge", edge, "lj");
     s.metric("impropers", (side - 3) * side * side, "tuples");
     s.metric("improper", energy, "lj");
     s.metric("potential", frame.meta.get(kEnergy), "lj");
