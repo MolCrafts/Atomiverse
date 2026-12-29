@@ -8,15 +8,16 @@
 #include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/driver/criteria.h"
+#include "atomiverse/cpu/minimize/internal/search_axes.h"
 #include "atomiverse/cpu/path/dimer.h"
 #include "atomiverse/cpu/path/internal/dimer.h"
-#include "atomiverse/cpu/path/internal/search_axes.h"
 
 #include "../../support/model_surfaces.h"
 
 namespace
 {
 using namespace ATV;
+using cpu::minimizer::internal::axis_columns;
 using cpu::path::Dimer;
 using namespace cpu::path::internal;
 using atv_test::FrameFunction;
@@ -127,6 +128,38 @@ TEST(Dimer, RunDoesNotTranslateAtZeroForceWithUnresolvedRotation)
     EXPECT_EQ(f.span(kAtom_x)[0], 0);
     EXPECT_EQ(f.span(kAtom_y)[0], 0);
     EXPECT_EQ(f.span(kAtom_z)[0], 0);
+}
+
+TEST(Dimer, RunResolvesTightRotationBeforeCoupledTranslation)
+{
+    // H = I - 3uuᵀ + 2wwᵀ, u=(1,2,2)/3 and w=(-2,2,-1)/3.
+    // In the eigenbasis (-2,1,3), reflecting the force of norm .25
+    // moves (.06,.16,.05) to (.048,.144,.035) at the .025 cap.
+    cpu::Frame f(1);
+    f.span(kAtom_x)[0] = .28 / 3;
+    f.span(kAtom_y)[0] = .38 / 3;
+    f.span(kAtom_z)[0] = -.25 / 3;
+    Dimer d(.01, .025, 64, 1e-12, 1e-13, 42);
+    d.set_evaluator(FrameFunction{[](cpu::Frame& p) {
+        const double x = p.span(kAtom_x)[0];
+        const double y = p.span(kAtom_y)[0];
+        const double z = p.span(kAtom_z)[0];
+        const double u = (x + 2 * y + 2 * z) / 3;
+        const double w = (-2 * x + 2 * y - z) / 3;
+        p.meta.get(kEnergy) = .5 * (x * x + y * y + z * z - 3 * u * u + 2 * w * w);
+        p.span(kAtom_fx)[0] = u + 4 * w / 3 - x;
+        p.span(kAtom_fy)[0] = 2 * u - 4 * w / 3 - y;
+        p.span(kAtom_fz)[0] = 2 * u + 2 * w / 3 - z;
+    }});
+    EXPECT_EQ(d.run(f, 1), 1);
+    EXPECT_FALSE(d.converged());
+    EXPECT_NEAR(f.span(kAtom_x)[0], .266 / 3, 1e-11);
+    EXPECT_NEAR(f.span(kAtom_y)[0], .310 / 3, 1e-11);
+    EXPECT_NEAR(f.span(kAtom_z)[0], -.227 / 3, 1e-11);
+    EXPECT_NEAR(f.meta.get(kEnergy), .0099015, 1e-11);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], .006, 1e-11);
+    EXPECT_NEAR(f.span(kAtom_fy)[0], -.054, 1e-11);
+    EXPECT_NEAR(f.span(kAtom_fz)[0], .195, 1e-11);
 }
 
 TEST(Dimer, RunReturnsPhysicalForceAfterCappedTranslation)

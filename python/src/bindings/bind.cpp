@@ -195,6 +195,9 @@ NB_MODULE(_atomiverse, m)
         ATV::cpu::internal::EvaluationIndex previous_index;
         ATV::cpu::Evaluate driver;
     };
+#ifdef ATV_HAS_EVALUATE
+    m.attr("_has_evaluate") = true;
+#endif
     nb::class_<EvaluateHandle> evaluate(m, "_Evaluate");
     ATV::python::bind_units(
         evaluate, [](EvaluateHandle& d) -> ATV::cpu::Evaluate& { return d.driver; },
@@ -254,6 +257,16 @@ NB_MODULE(_atomiverse, m)
             [](EvaluateHandle& self, ATV::cpu::Tersoff& method) { self.driver.set_evaluator_ref(method); },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
+            "set_evaluator", [](EvaluateHandle& self, ATV::cpu::UF3& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::PimInducedDipole& method) {
+                self.driver.set_evaluator_ref(method);
+                self.requires_charge = true;
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::PbSphere& method) {
                 self.driver.set_evaluator_ref(method);
@@ -263,6 +276,13 @@ NB_MODULE(_atomiverse, m)
         .def(
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::GbN& method) {
+                self.driver.set_evaluator_ref(method);
+                self.requires_charge = true;
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::GbN2& method) {
                 self.driver.set_evaluator_ref(method);
                 self.requires_charge = true;
             },
@@ -414,15 +434,16 @@ NB_MODULE(_atomiverse, m)
                 };
 #endif
 #ifdef ATV_HAS_POTENTIALS
-        // Bond and angle terms consume topology directly. Keep
-        // exclusion shells for every unrecognized component,
-        // including torsions that evaluate 1-4 interactions.
+                views.open_solute = std::ranges::any_of(components, [](const ATV::cpu::Component* c) {
+                    const auto* gb = dynamic_cast<const ATV::cpu::GbN2*>(c);
+                    return gb && gb->mode() != ATV::cpu::GbN2::Mode::CutoffPeriodic;
+                });
 #ifdef ATV_HAS_NEIGHBOR
                 // A single pass cannot amortize sorting and restoring molpy
                 // rows. Born radii carry their spatial order in radius_tags.
                 const bool spatial = std::ranges::any_of(components, [](const ATV::cpu::Component* c) {
-                    return dynamic_cast<const ATV::cpu::GbN*>(c) || dynamic_cast<const ATV::cpu::GbObc1*>(c) ||
-                           dynamic_cast<const ATV::cpu::GbObc2*>(c);
+                    return dynamic_cast<const ATV::cpu::GbN*>(c) || dynamic_cast<const ATV::cpu::GbN2*>(c) ||
+                           dynamic_cast<const ATV::cpu::GbObc1*>(c) || dynamic_cast<const ATV::cpu::GbObc2*>(c);
                 });
                 for (auto* c : components)
                 {
@@ -430,6 +451,9 @@ NB_MODULE(_atomiverse, m)
                         list->set_atom_sort(1, std::nullopt, spatial);
                 }
 #endif
+                // Bond and angle terms consume topology directly. Keep
+                // exclusion shells for every unrecognized component,
+                // including torsions that evaluate 1-4 interactions.
                 if (!components.empty() && std::ranges::all_of(components, [&](const ATV::cpu::Component* c) {
                         using namespace ATV::cpu;
                         return dynamic_cast<const Bond*>(c) || dynamic_cast<const BondMorse*>(c) ||

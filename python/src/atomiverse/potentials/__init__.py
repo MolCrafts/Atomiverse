@@ -20,17 +20,21 @@ from atomiverse.potentials import angle, bond, dihedral, improper, pair
 ADP = _cpp.ADP
 AGNI = _cpp.AGNI
 GbN = _cpp.GbN
+GbN2 = _cpp.GbN2
 GbObc1 = _cpp.GbObc1
 GbObc2 = _cpp.GbObc2
 PbSphere = _cpp.PbSphere
 ReaxFFBonds = _cpp.ReaxFFBonds
 StillingerWeber = _cpp.StillingerWeber
 Tersoff = _cpp.Tersoff
+UF3 = _cpp.UF3
 
 __all__ = [
     "ADP",
     "AGNI",
+    "UF3",
     "GbN",
+    "GbN2",
     "GbObc1",
     "GbObc2",
     "PbSphere",

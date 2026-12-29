@@ -20,12 +20,12 @@ virtual, so the orbital step runs), all in STO-3G.
 
 ### Full CI from Python
 
-This example computes the ground-state energy of H₂ at 0.74 Å.
+This example computes the three lowest total energies and spin multiplicities of H₂ at 0.74 Å.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse import scf
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -38,18 +38,23 @@ atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-rhf = scf.RHF("STO-3G", charge=0, tol=1e-12)
-result = scf.FCI(rhf).calc_energy(frame)
+rhf = atv.scf.RHF("STO-3G", charge=0, tol=1e-12)
+ci = atv.scf.FCI(rhf)
+ci.set_n_states(3)
+result = ci.calc_energy(frame)
+for energy, multiplicity in zip(result.root_energies, result.multiplicities):
+    print(energy, multiplicity)  # total in Ha, 2S+1
+print(result.root_energies[1] - result.e_fci)  # first excitation in Ha
 print(result.e_fci, result.e_corr)  # about -1.137284 and -0.020525 Ha
 print(rhf.energy(), frame.meta["energy"])  # RHF in Ha and eV
 ```
 
-`scf.FCI` uses the backend of its reference. For CUDA, pass a `CudaRHF`
-reference or use `scf.CudaFCI(cuda_rhf)` to require one explicitly.
+`atv.scf.FCI` uses the backend of its reference. For CUDA, pass a `CudaRHF`
+reference or use `atv.scf.CudaFCI(cuda_rhf)` to require one explicitly.
 
 ```python
-cuda_rhf = scf.CudaRHF("STO-3G", tol=1e-12)
-cuda_ci = scf.FCI(cuda_rhf)
+cuda_rhf = atv.scf.CudaRHF("STO-3G", tol=1e-12)
+cuda_ci = atv.scf.FCI(cuda_rhf)
 result = cuda_ci.calc_energy(frame)
 print(result.e_fci, result.e_corr, cuda_rhf.energy())  # Hartree
 ```
@@ -58,6 +63,25 @@ The CI object borrows the reference and keeps it alive. Each call solves
 RHF afresh at the supplied geometry and preserves the force columns.
 Read the total from `FCIResult.e_fci` and the difference from RHF from `FCIResult.e_corr`. Both are read-only and
 in Hartree. The Frame retains the RHF energy in the Frame's units.
+
+For FCI and CASCI, `ci.set_n_states(3)` requests the three lowest roots
+on each call, including the ground state. The read-only `ci.n_states`
+defaults to one. Passing `n_states=1` to `calc_energy` requests just the
+ground state for that call and leaves the configured count unchanged.
+The setter accepts 1 through 2,000. At calculation time the count must
+also fit the determinant space. The two
+read-only lists include root zero even for a single state. The scalar
+fields always describe that lowest root. Equal alpha and beta populations
+fix \(M_S=0\), so the spectrum includes triplets and higher integer spins.
+Energies are in ascending order. When roundoff can mix nearby states,
+the solver includes their partners even beyond the requested cutoff.
+It resolves total spin within this group, then diagonalizes the Hamiltonian
+in each spin sector. This separates singlets and quintets even though they
+share the same symmetry under exchange of alpha and beta electrons.
+A resolvable exchange splitting keeps the lower state first, even if it
+has higher spin. Only ties at eigensolver precision are
+ordered by increasing spin, before truncation to `n_states`. See the [configuration interaction roadmap](../../roadmap/post-hf.md)
+for backend coverage.
 
 FCI uses every orbital and electron of a closed-shell RHF reference.
 For M spatial orbitals and a electrons of each spin, there are
@@ -643,7 +667,7 @@ Run a fresh RHF calculation and keep its orbitals fixed during CI.
 ```python
 import molpy
 import numpy as np
-from atomiverse.scf import CASCI, RHF
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -654,12 +678,18 @@ atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
-rhf = RHF("STO-3G", tol=1e-12)
-result = CASCI(rhf).calc_energy(frame, ncas=2, nelecas=2)
+rhf = atv.scf.RHF("STO-3G", tol=1e-12)
+ci = atv.scf.CASCI(rhf)
+ci.set_n_states(3)
+result = ci.calc_energy(frame, ncas=2, nelecas=2)
+print(result.root_energies, result.multiplicities)
 print(result.e_cas, result.e_casci, result.e_corr, result.ncore)
 ```
 
-All three energies are in Hartree. Subtract nuclear repulsion and the
+Each `root_energies` value is a total in Hartree with the same nuclear and
+frozen-core contribution. The `multiplicities` list follows the same order.
+As for FCI, `n_states` defaults to one and cannot exceed
+`comb(ncas, nelecas // 2) ** 2`. The scalar energies refer to root zero. Subtract nuclear repulsion and the
 frozen-core energy from the total `e_casci` to obtain the active energy
 `e_cas`. Subtract the RHF total instead to obtain `e_corr`.
 The Frame retains the RHF energy in its own units (eV here).
@@ -681,7 +711,7 @@ E_{\mathrm{corr}} = E_{\mathrm{CASCI}} - E_{\mathrm{RHF}}.
 \]
 
 `CASCI<RHF>{rhf}.calc_energy(frame, ncas, nelecas)` returns `CASCIResult{e_casci,
-e_corr, ncas, nelecas, ncore, e_cas}` (`casci.h`; private pack
+e_corr, ncas, nelecas, ncore, e_cas, root_energies, multiplicities}` (`casci.h`; private pack
 `internal/casci_pack.h`; kernel `src/cpu/scf/fci.cpp`). Reference:
 `pyscf.mcscf.CASCI(mf, ncas=2, nelecas=2)` on the same RHF orbitals.
 
@@ -702,3 +732,95 @@ On H₂/STO-3G `CASCI<RHF>(2,2)` spans the full space and equals `FCI<RHF>`.
 | Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
 | ---- | -------------------------: | -----------------------: | ----: |
 | `casci` (H₂/STO-3G) | 0.1427 | 0.0109 | **0.076** |
+
+## One-shot density matrix embedding {#dmet}
+
+For both `DMET` and `HubbardDMET`, assign each fragment a distinct power
+of two from $1$ through $2^{30}$ and set `atoms.group_mask` on every atom
+in that fragment to this value. The Frame accepts bits 0 through 30 even
+when the input array uses `uint64`. This allows at most 31 fragments per
+system, independently of the CI limits per fragment. All basis functions
+on an atom belong to its fragment. Atoms can occur in any order.
+
+The following example compares two one-atom fragments in a molecule and
+in a half-filled Hubbard dimer. Both calls write the total energy to the
+Frame in its own units. The returned values are in Hartree.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.4 / 1.8897261245650618]))
+atoms.insert("group_mask", np.array([1, 4], dtype=np.uint64))
+frame["atoms"] = atoms
+
+molecule = atv.scf.DMET(atv.scf.RHF("STO-3G", tol=1e-12))
+result = molecule.calc_energy(frame)
+print(result.e_tot, result.bath_counts)  # about -1.137276 and [1, 1]
+print(result.fragment_ids, result.fragment_energies, result.core_counts)
+
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0], dtype=np.uint32))
+bonds.insert("atomj", np.array([1], dtype=np.uint32))
+bonds.insert("type_id", np.array([0], dtype=np.uint32))
+frame["bonds"] = bonds
+sites = atv.scf.HubbardDMET(t=1.0, u=4.0)
+result = sites.calc_energy(frame)
+print(result.e_tot, result.max_residual)  # 2 - 2 sqrt(2), residual in Ha
+```
+
+Supply at least one atom. The molecular calculation converges isolated,
+full-rank, all-electron RHF with exact integrals and integer occupations
+on each call. Use the default
+direct Coulomb algorithm without density fitting. DMET rejects the CFMM
+multipole approximation. Omit ghost atoms, external fields, point charges,
+solvent, dispersion and relativistic corrections.
+
+The site calculation uses one undirected bond per edge with hopping $-t$
+($t>0$), on-site repulsion or attraction $U$ and zero nuclear energy.
+It requires an even number of sites and a gap above $10^{-12}t$ at half
+filling. Its determinant occupies the lowest half of the hopping orbitals.
+For two sites the covalent and symmetric ionic singlets couple by $-2t$,
+so the ground energy is $(U-\sqrt{U^2+16t^2})/2$.
+
+Both calculations follow the interacting-bath prescription of
+[Wouters et al. (2016)](https://doi.org/10.1021/acs.jctc.6b00316).
+The correlation and chemical potentials stay at zero. There is no
+self-consistent density matching or adjustment of the fragment electron sum.
+Only energies are available.
+
+For $X=S^{-1/2}$ (identity on sites), restrict $Q=X^T S C_{\rm occ}$
+to the rows outside a fragment. The squared singular values are per-spin
+occupations. Discard values at most $10^{-12}$, freeze those at least
+$1-10^{-12}$ as doubly occupied core, and use the remaining left singular
+vectors as the bath. Each active space starts with the fragment orbitals
+and includes at most one bath orbital per fragment orbital. Dense CI allows
+14 active spatial orbitals and 2000 determinants per fragment. Each spin
+has the reference population minus the core count. The normalized CI
+residual must be at most $10^{-11}$ Ha.
+
+With active columns $A$ and core columns $C$ in the original basis, form
+$D_c=2CC^T$, $h_0=A^ThA$, $h_e=A^T(h+J[D_c]-K[D_c]/2)A$ and active
+integrals $g_{pqrs}=(pq|rs)$. Solve with the full core field and use the
+spin-summed densities to assign the electronic share
+
+$$
+E_F=\tfrac12\sum_{p\in F,q}(h_0+h_e)_{pq}\gamma_{pq}
+   +\tfrac12\sum_{p\in F,qrs}g_{pqrs}\Gamma_{pqrs}.
+$$
+
+The first index assigns equal shares by integral and density symmetry.
+The mixed core interaction contributes half its field to the active partner.
+The result lists electronic shares and bath and core counts in increasing
+mask order. Add nuclear repulsion once to the sum of shares to recover the
+total. When every embedding spans the whole system and the ground state
+is nondegenerate, this gives the full CI energy.

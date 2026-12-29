@@ -44,6 +44,9 @@
 #include "atomiverse/cpu/potentials/pair_damped_coulomb.h"
 #include "atomiverse/cpu/potentials/pair_dpd.h"
 #include "atomiverse/cpu/potentials/pair_e3b.h"
+#include "atomiverse/cpu/potentials/pair_gauss.h"
+#include "atomiverse/cpu/potentials/pair_lj_cubic.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut_soft.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
 #include "atomiverse/cpu/potentials/pair_lj_pirani.h"
 #include "atomiverse/cpu/potentials/pair_lj_smooth.h"
@@ -74,6 +77,16 @@ namespace atv_perf::component
 {
 namespace
 {
+#ifdef ATV_HAS_KSPACE
+constexpr Workload kStaggeredIons{[](int side) {
+                                      auto frame = crystal(side);
+                                      auto charges = values(frame, kAtom_charge);
+                                      for (int i = 0; i < frame.nlocal(); ++i)
+                                          charges[i] = i % 2 ? -1 : 1;
+                                      return frame;
+                                  },
+                                  36, 10, 1e-5, false};
+#endif
 constexpr Workload kChargedLiquid{[](int side) {
                                       auto frame = liquid(side);
                                       for (int i = 0; i < frame.nlocal(); ++i)
@@ -137,6 +150,28 @@ constexpr Workload kWater{water_lattice, 25, 10, 1e-5};
 } // namespace
 } // namespace atv_perf::component
 
+namespace atv_perf::component
+{
+// Periodic dimers at density 0.8 with a reproducible distortion and one
+// solute site in seven. The remaining solvent pairs stay fully coupled.
+constexpr Workload kSoftDimers{[](int side) {
+                                   auto frame = lattice(side);
+                                   const double spacing = std::cbrt(1.0 / 0.8);
+                                   for (int i = 0; i < frame.nlocal(); ++i)
+                                   {
+                                       const int layer = i / side / side;
+                                       frame.span(kAtom_type)[i] = i % 7 != 0;
+                                       frame.span(kAtom_x)[i] =
+                                           0.25 + (i % side) * spacing + 0.02 * std::sin(1.7 * (i + 1));
+                                       frame.span(kAtom_y)[i] =
+                                           0.25 + (i / side % side) * spacing + 0.02 * std::sin(1.1 * (i + 1));
+                                       frame.span(kAtom_z)[i] = 0.25 + layer * spacing + 0.02 * std::sin(2.3 * (i + 1));
+                                   }
+                                   return frame;
+                               },
+                               36, 20, 1e-5};
+} // namespace atv_perf::component
+
 // The rows below run on the CPU only. Move a row to catalog.h, and its header to
 // both files, once it runs on CUDA too.
 namespace
@@ -184,6 +219,18 @@ cpu::DihedralTable tabulated_dihedral()
 }
 
 // Pair terms
+// 46,656 atoms, density 0.8, skin 0.3, one thread on AMD EPYC 9655.
+// atv_perf run --case component.pair.gauss-cpu --size 36 --steps 100 --threads 1 --repeats 1
+// Best of five alternating warmed samples, 2.10182 s here and 2.5629 s for
+// LAMMPS 20250722 pair time (gauss, NVE, dt 0.002, run 100 after 100 warm-up steps).
+ATV_COMPONENT("pair.gauss", kSdkLiquid,
+              backend::PairGauss{{{{0, 0}, {1.7, 0.49}},
+                                  {{0, 1}, {1.1, 0.72, 2.7}},
+                                  {{0, 2}, {-1.2, 1.1, 2.8}},
+                                  {{1, 1}, {-0.85, 1.21, 2.5}},
+                                  {{1, 2}, {0.9, 0.91, 2.9}},
+                                  {{2, 2}, {-1.4, 0.81}}},
+                                 3.0});
 // AMD EPYC 9655, one thread each on the same core, b64ea95eb and LAMMPS 2025-07-22 update 4, E3B 2015.
 // atv_perf run --case component.pair.e3b-cpu --threads 1 --steps 10 --repeats 5
 // 46,875 atoms, five alternating batches, component 0.317224 s vs run 10 Pair 0.380470 s (1.20x faster than LAMMPS).
@@ -198,6 +245,24 @@ ATV_COMPONENT("pair.coul-slater-cut", kChargedLiquid, backend::PairCoulSlaterCut
 #ifdef ATV_HAS_CLASS2
 ATV_COMPONENT("pair.lj-class2-soft", kLiquid, backend::PairLJClass2Soft{1, 1, 3, 0.5, 2, 0.375});
 #endif
+// atv_perf run --case component.pair.lj-cubic-cpu --size 36 --steps 100 --threads 1
+// Three-type liquid, 46,656 atoms at density 0.8. Best of five alternating samples after 100 warm-up steps.
+// AMD EPYC 9655, 100 launches, one thread each. Component 0.652673 s, LAMMPS 2025.7.22.4.0 Pair 0.86076 s.
+// Warm Python MD 0.780260 s, reference loop 1.05127 s with energy and pressure every step.
+ATV_COMPONENT("pair.lj-cubic", kSdkLiquid,
+              backend::PairLJCubic{{{0, 0, 0.85, 1.0}, {1, 1, 1.2, 1.01}, {2, 2, 1.03, 0.99}, {0, 2, 0.93, 1.04}}});
+// atv_perf run --case component.pair.lj-cut-soft-cpu --threads 1 --repeats 1
+// 46,656 atoms, cutoff 2.5, skin 0.3. Pair energy, forces and virial every step.
+// Best of five alternating 20-step samples after 20 warm-up steps each on one AMD EPYC 9655 thread.
+// Atomiverse 0.199804 s, LAMMPS 22 Jul 2025 update 4 (lj/cut/soft, Pair timer) 0.255050 s.
+ATV_COMPONENT("pair.lj-cut-soft", kSoftDimers,
+              backend::PairLJCutSoft{
+                  {{{0, 0}, {0.85, 0.96, 0.31}}, {{0, 1}, {1.13, 1.04, 0.62}}, {{1, 1}, {0.92, 1.01, 1}}},
+                  2.5,
+                  0.5,
+                  2,
+                  true,
+                  {0.25, 0.35, 0.6}});
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
 // atv_perf run --case component.pair.lj-pirani-cpu --size 36 --threads 1
 // AMD EPYC 9655, 46,656 sites, density 0.8, 100 Verlet steps, one thread each.
@@ -270,6 +335,13 @@ ATV_COMPONENT("optimizer.steepest-descent", kCrystal, backend::minimizer::Steepe
 ATV_COMPONENT("kspace.ewald", kIonic, backend::KSpaceEwald{::atv_perf::component::kSplitting, 1e-4});
 ATV_COMPONENT("kspace.pme", kNoGradientIonic, backend::KSpacePME{::atv_perf::component::kSplitting, 0.8, 6});
 ATV_COMPONENT("kspace.pppm", kNoGradientIonic, backend::KSpacePPPM{::atv_perf::component::kSplitting, 0.8, 5});
+// atv_perf run --case component.kspace.pppm-stagger-cpu --size 36 --threads 1 --warmup 1 --repeats 5
+// 46,656 alternating ions at density 0.8, order 5, 50³ grid, alpha 0.9, cutoff 3.5, skin 0.3.
+// AMD EPYC 9655, one thread, 10 warm-up + 10 NVE steps (dt 1e-5), best of five alternating trials.
+// Staggered PPPM took 0.222672 s here and 0.296050 s in LAMMPS 22 Jul 2025 Update 4
+// (pppm/stagger ik, KISS FFT, pair_modify table 0). Python MD measured 0.229401 s for PPPM.
+ATV_COMPONENT("kspace.pppm-stagger", kStaggeredIons,
+              backend::KSpacePPPM{::atv_perf::component::kSplitting, 0.8, 5, std::nullopt, std::nullopt, true});
 ATV_COMPONENT("kspace.fmm", kNoGradientIonic, backend::PeriodicFMM{});
 #endif
 

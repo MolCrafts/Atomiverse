@@ -30,6 +30,7 @@ void QmmmElectrostatic::build(const BuildContext& ctx)
         throw std::runtime_error("QmmmElectrostatic provides no cell virial. Use a fixed cell without "
                                  "pressure or stress criteria.");
     }
+    sub_.set_image_molecule(true);
     sub_.build(ctx, cpu::multi_rank_dd(ctx.runtime) ? ctx.runtime.mpi_size : 1);
 }
 

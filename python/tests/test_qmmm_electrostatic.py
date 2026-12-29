@@ -290,3 +290,77 @@ def test_minimize_refuses_virial_consumers(optimizer, criterion):
     with pytest.raises(RuntimeError, match=r"QmmmElectrostatic.*virial"):
         driver.run(frame, 0)
     assert term.last_qm_energy() == 0
+
+
+@pytest.mark.parametrize("minimize", [False, pytest.param(True, marks=needs("ATV_BUILD_MINIMIZER"))])
+def test_driver_embeds_each_charge_beside_its_closest_reconstructed_atom(minimize):
+    # PySCF 2.15.1, qmmm.add_mm_charges, neutral singlet RHF/6-31G, MINAO,
+    # conv_tol=1e-11, conv_tol_grad=sqrt(1e-11). In the 10 Å cube the nearest
+    # hosts are H, F, H. Shift H and sites 1 and 3 by -10 Å along x, then
+    # multiply by 1.8897261245650618 for the molecular input in bohr.
+    # kernel() in Eh, -grad.kernel() and -(grad_hcore_mm(dm)+grad_nuc_mm()) in Eh/bohr.
+    wrapped = np.array([[0.38, 5, 5], [9.47, 5.11, 4.93], [8.82, 6.73, 5.36], [1.63, 3.44, 4.56], [5.12, 5.40, 5.41]])
+    whole = wrapped.copy()
+    whole[[1, 2, 4], 0] -= 10
+    shifted = wrapped + 10 * np.array([[1, 0, -1], [0, -1, 0], [-1, 1, 0], [0, 0, 1], [1, -1, 0]])
+    energy = -99.96348129554538
+    forces = [
+        [-0.002320034214992, 0.009250197556537, 0.003024197391120],
+        [0.000836050272397, -0.012638237521150, -0.004176059288091],
+        [0.000398329261019, 0.006134178625471, 0.001957781483701],
+        [0.001449829532721, -0.002765354919456, -0.000873665253768],
+        [-0.000364174851148, 0.000019216258595, 0.000067745667037],
+    ]
+    for xyz in (wrapped, whole, shifted):
+        frame = embedded_frame(xyz, [9, 1, 8, 8, 8], 2, [0.0, 0.0, 0.31, -0.23, 0.17])
+        frame.box = molpy.Box.cube(10.0)
+        term = atv.scf.QmmmElectrostatic([], 4.95, 4.95)
+        term.set_evaluator(atv.scf.RHF("6-31G", tol=1e-11, max_iter=100))
+        if minimize:
+            driver = atv.minimizer.Minimize(units="metal").set_evaluator(term)
+            driver.set_optimizer(atv.minimizer.LBFGS())
+        else:
+            driver = atv.Evaluate(units="metal").set_evaluator(term)
+        driver.set_neighbor(atv.neighbor.NeighborList(4.95, 0.3))
+        args = (frame, 0) if minimize else (frame,)
+        driver.run(*args)
+        assert term.last_n_links() == term.last_vdw_energy() == 0
+        e = frame.meta["energy"] / 27.211386245988
+        f = np.column_stack([frame["atoms"][axis] for axis in ("fx", "fy", "fz")])
+        f /= 27.211386245988 * 1.8897261245650618
+        np.testing.assert_allclose(e, energy, atol=1e-8, rtol=0)
+        np.testing.assert_allclose(f, forces, atol=1e-6, rtol=0)
+        np.testing.assert_allclose(f.sum(axis=0), 0, atol=1e-10, rtol=0)
+        if xyz is wrapped:
+            first_energy, first_forces = e, f
+        else:
+            np.testing.assert_allclose(e, first_energy, atol=1e-8, rtol=0)
+            np.testing.assert_allclose(f, first_forces, atol=1e-6, rtol=0)
+
+
+def test_evaluate_caps_minimum_image_bond_and_projects_site_force():
+    # He at 0.5, deleted MM partner at -1.5, link H at -0.5, site at 2.5 Å.
+    frame = helium_pair(
+        x=[0.5, 8.5, 2.5],
+        y=np.zeros(3),
+        z=np.zeros(3),
+        charge=[0.0, -0.5, 0.5],
+        type_id=np.ones(3, np.uint64),
+        atomic_number=np.array([2, 1, 1], np.uint64),
+        qm=np.array([1, 0, 0], np.uint64),
+    )
+    frame.box = molpy.Box.cube(10.0)
+    bonds = molpy.Block()
+    for key, value in {"atomi": 0, "atomj": 1, "type_id": 1}.items():
+        bonds.insert(key, np.array([value], np.uint64))
+    frame["bonds"] = bonds
+    term = atv.scf.QmmmElectrostatic([], 4, 4)
+    term.set_link_scale(0.5)
+    term.set_evaluator(atv.scf.NuclearSiteEvaluator())
+    evaluate(term).run(frame)
+    assert term.last_n_links() == 1
+    # Coulomb law in metal units. Each endpoint receives half the cap force.
+    kq = 27.211386245988 / 1.8897261245650618 * 0.5
+    assert term.last_qm_energy() == pytest.approx(kq * (2 / 2 + 1 / 3), rel=1e-12)
+    he, cap = -kq * 2 / 2**2, -kq / 3**2
+    np.testing.assert_allclose(frame["atoms"]["fx"], [he + cap / 2, cap / 2, -he - cap], rtol=1e-12)

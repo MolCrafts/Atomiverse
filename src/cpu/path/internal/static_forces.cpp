@@ -96,6 +96,15 @@ void StaticForces::evaluate(Frame& at, BigInt step)
     if (work.nlocal() != n || (!std::equal(tags_.begin(), tags_.end(), std::as_const(work).span(kAtom_tag).data()) &&
                                !work.restore_import_order(tags_.data(), n)))
         throw std::domain_error("Path: evaluator changed atom identities");
+    write_result(at);
+}
+
+void StaticForces::write_result(Frame& at) const
+{
+    if (!frame_ || at.nlocal() != static_cast<int>(tags_.size()))
+        throw std::logic_error("Path: result requires matching atom count and active session");
+    const Frame& work = *frame_;
+    const int n = static_cast<int>(tags_.size());
     if (!std::isfinite(work.meta.get(kEnergy)))
         throw std::domain_error("Path: nonfinite energy");
     for (auto key : kForce)
@@ -105,7 +114,8 @@ void StaticForces::evaluate(Frame& at, BigInt step)
             throw std::domain_error("Path: nonfinite force");
         std::copy_n(f.data(), n, at.span(key).data());
     }
-    at.meta.get(kEnergy) = work.meta.get(kEnergy);
+    for (const auto* key : kEnergyAccumulators)
+        at.meta.get(*key) = work.meta.get(*key);
     at.meta.get(kStress) = work.meta.get(kStress);
     if (!units::has_frame_units(at))
         units::annotate(at, units::frame_profile(work));
