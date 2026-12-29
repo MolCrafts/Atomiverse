@@ -7,7 +7,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 import atomiverse as atv
-from test_md_electrode_response import cell
+from test_md_electrode_charge import cell
 
 # Reed, Lanning & Madden, JCP 126, 084704 (2007). Two sites 4 Å apart along z,
 # no ions, 6 Å square lattice. Sum k erf(beta*r)/r including the self limit,
@@ -19,11 +19,16 @@ SLOPES = (0.2051402787063437, 0.11039397217951742, 0.09571363418533363)
 VOLTAGES = (0.10027614447868034, 0.2998861284626777, 0.3693520363374866)
 
 
-def _solve(bo):
-    frame = cell()
-    for axis in "xy":
-        frame["atoms"].insert(axis, np.full(2, 3.0))
-    frame.box = molpy.Box.from_lengths_tilts([6, 6, 40], [0, 0, 0])
+def _solve(bo, *, with_ion=False):
+    positions = [(3.0, 3.0, 18.0), (3.0, 3.0, 22.0)]
+    if with_ion:
+        frame = cell([1, 2, 3], [0.0, 0.0, 1.0])
+        positions.append((4.0, 5.0, 19.0))
+    else:
+        frame = cell([1, 2], [0.0, 0.0])
+    for axis, values in zip("xyz", zip(*positions, strict=True), strict=True):
+        frame["atoms"].insert(axis, np.array(values))
+    frame.box = molpy.Box.from_lengths_tilts([6, 8 if with_ion else 6, 40], [0, 0, 0])
     sim = atv.md.MD(units="metal")
     sim.set_integrator(atv.md.integrator.VelocityVerlet(0.1))
     sim.set_evaluator(atv.md.FixEfield(0, 0, 0))
@@ -49,6 +54,20 @@ def test_charge_at_fixed_potential(images, slope, lo, hi):
     assert actual == pytest.approx(expected, rel=rel, abs=absolute)
     assert charges == pytest.approx([-q, q], rel=rel, abs=absolute)
     assert bo.neutrality_residual == pytest.approx(0, rel=0, abs=1e-12)
+
+
+def test_charge_includes_off_axis_ion_images():
+    bo = atv.md.ConstPotBO(0.35)
+    bo.set_xy_image_range(1)
+    bo.add_electrode(1, 0.0)
+    bo.add_electrode(2, 1.0, 0.65)
+    charges = _solve(bo, with_ion=True)
+
+    # Reed et al. as above, 6 × 8 Å cell. The +1 e point ion contributes
+    # b_i = k sum erf(eta_i*r)/r over (1+6n, 2+8m, z_i-19), n,m = -1,0,1.
+    # Q2 = (1 V + b1 - b2)/D, with b1 - b2 = 1.617753950863303 V.
+    q = 0.3316964637317989
+    assert charges == pytest.approx([-q, q, 1.0], rel=1e-8, abs=0)
 
 
 @pytest.mark.parametrize("images, voltage", tuple(enumerate(VOLTAGES)))
