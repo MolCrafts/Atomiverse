@@ -8,7 +8,8 @@ using namespace ATV::cpu::scf;
 TEST(TwoElectronHessian, AccumulateTwoElectronHessianAddsMixedCenterBlock)
 {
     const auto check = [](BasisSet basis, int i, int j, double yz) {
-        const internal::IntegralWorkspace ints{atv_test::hessian_water(), basis};
+        // Match the unit-normalized STO-3G contractions used for the reference.
+        const internal::IntegralWorkspace ints{atv_test::hessian_water(), basis, 0, false, {}, {}, false, true};
         xt::xtensor<double, 2> h = xt::ones<double>({9, 9});
         accumulate_two_electron_hessian(h, ints, 2. * atv_test::occupied_density(ints.n_basis, i, j, .6, .8));
         EXPECT_NEAR(h(1, 5), 1. + yz, 1e-9);

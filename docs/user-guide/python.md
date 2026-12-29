@@ -2229,7 +2229,7 @@ agree on an electronic energy first.
 This is *molecular* vibrational analysis — free-molecule translations and
 rotations are projected out. For a crystal use `atv.vibration.Phonon` and
 `PhononDispersion`. Hartree-Fock has an analytic Hessian in
-`atv.scf.RHFHessian`.
+`atv.scf.RHFHessian` and `atv.scf.UHFHessian`.
 
 ## Monte Carlo: NVT, NPT and μVT
 
