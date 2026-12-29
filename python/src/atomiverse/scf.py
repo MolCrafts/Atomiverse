@@ -309,6 +309,17 @@ Constructors
     from ``rhf.energy()`` in Hartree. The Frame retains the RHF energy
     in its own units.
 
+``FCI(rhf).calc_energy(frame, n_states=1)`` and
+``CASCI(rhf).calc_energy(frame, ncas, nelecas, n_states=1)``
+    With an RHF reference, request the lowest fixed-orbital states in
+    the zero spin-projection sector. Read total energies [Ha] from
+    ``root_energies`` and corresponding 2S+1 values from ``multiplicities``.
+    Root zero supplies the scalar energies. CASCI freezes the lower
+    doubly occupied core and places an even number of electrons in the
+    next ncas orbitals. Each call leaves the RHF energy on the Frame.
+    Choose one through the determinant count, subject to the same dense
+    limits as full CI.
+
 ``CudaRHF`` / ``CudaUHF`` take the same constructor arguments as ``RHF`` /
 ``UHF``. They forward the existing public CUDA methods; unsupported basis,
 element or force envelopes raise without a CPU fallback. ``calc_energy`` computes

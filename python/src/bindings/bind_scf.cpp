@@ -1433,14 +1433,25 @@ void bind_scf(nb::module_& m)
     nb::class_<CASCIResult>(m, "CASCIResult", "Closed-shell CASCI energies in Hartree and orbital counts.")
         .def_ro("e_cas", &CASCIResult::e_cas, "Total minus nuclear repulsion and frozen-core energy [Ha].")
         .def_ro("e_casci", &CASCIResult::e_casci, "Total energy including nuclei and core [Ha].")
+        .def_ro("root_energies", &CASCIResult::root_energies,
+                "Ordered total energies [Ha], including the ground state.")
+        .def_ro("multiplicities", &CASCIResult::multiplicities, "Spin multiplicities (2S+1) in root order.")
         .def_ro("e_corr", &CASCIResult::e_corr, "Total minus RHF energy [Ha].")
         .def_ro("ncas", &CASCIResult::ncas)
         .def_ro("nelecas", &CASCIResult::nelecas)
         .def_ro("ncore", &CASCIResult::ncore);
     nb::class_<RestrictedCASCI>(m, "CASCI", "Dense active-space CI on fixed RHF orbitals.")
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
-        .def("calc_energy", &RestrictedCASCI::run<int, int>, nb::arg("frame"), nb::arg("ncas"), nb::arg("nelecas"),
-             "Converge RHF and solve for an even active electron count in up to "
+        .def(
+            "set_n_states", [](RestrictedCASCI& self, int n_states) { self.solver.set_n_states(n_states); },
+            nb::arg("n_states"), "Retain this many lowest roots on subsequent calls, including the ground state.")
+        .def_prop_ro(
+            "n_states", [](const RestrictedCASCI& self) { return self.solver.n_states(); },
+            "Configured number of roots (default one).")
+        .def("calc_energy", &RestrictedCASCI::run<int, int, std::optional<int>>, nb::arg("frame"), nb::arg("ncas"),
+             nb::arg("nelecas"), nb::arg("n_states") = nb::none(),
+             "An explicit n_states overrides the configured count for this call only. "
+             "Converge RHF and return the lowest n_states roots for an even active electron count in up to "
              "14 spatial orbitals and 2000 determinants. Return energies in "
              "Hartree and leave the RHF energy in Frame units.");
 
@@ -1448,11 +1459,20 @@ void bind_scf(nb::module_& m)
     using ATV::cpu::scf::FCIResult;
     nb::class_<FCIResult>(m, "FCIResult", "Full CI total and correlation energies in Hartree.")
         .def_ro("e_fci", &FCIResult::e_fci)
+        .def_ro("root_energies", &FCIResult::root_energies, "Ordered total energies [Ha], including the ground state.")
+        .def_ro("multiplicities", &FCIResult::multiplicities, "Spin multiplicities (2S+1) in root order.")
         .def_ro("e_corr", &FCIResult::e_corr);
     nb::class_<FullCI>(m, "FCI", "Full configuration interaction on a closed-shell RHF reference.")
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
-        .def("calc_energy", &FullCI::run<>, nb::arg("frame"),
-             "Run fresh RHF and full CI. Return FCIResult in Hartree and leave "
+        .def(
+            "set_n_states", [](FullCI& self, int n_states) { self.solver.set_n_states(n_states); }, nb::arg("n_states"),
+            "Retain this many lowest roots on subsequent calls, including the ground state.")
+        .def_prop_ro(
+            "n_states", [](const FullCI& self) { return self.solver.n_states(); },
+            "Configured number of roots (default one).")
+        .def("calc_energy", &FullCI::run<std::optional<int>>, nb::arg("frame"), nb::arg("n_states") = nb::none(),
+             "An explicit n_states overrides the configured count for this call only. "
+             "Run fresh RHF and find the lowest n_states full CI roots. Return FCIResult in Hartree and leave "
              "the RHF energy in frame.meta['energy'] in Frame units. "
              "rhf.mulliken() reads the resulting RHF determinant.");
 

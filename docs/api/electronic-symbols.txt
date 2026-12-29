@@ -63,6 +63,9 @@
 ::: ATV::cpu::scf::CC2
 ::: ATV::cpu::scf::CC2Result
 ::: ATV::cpu::scf::CASCI
+::: ATV::cpu::scf::CASCI::calc_energy
+::: ATV::cpu::scf::CASCI::n_states
+::: ATV::cpu::scf::CASCI::set_n_states
 ::: ATV::cpu::scf::CASCIResult
 ::: ATV::cpu::scf::CASSCF
 ::: ATV::cpu::scf::CASSCF::calc_forces
@@ -81,6 +84,9 @@
 ::: ATV::cpu::scf::EOMEACCSDResult
 ::: ATV::cpu::scf::EOMIPCCSDResult
 ::: ATV::cpu::scf::FCI
+::: ATV::cpu::scf::FCI::calc_energy
+::: ATV::cpu::scf::FCI::n_states
+::: ATV::cpu::scf::FCI::set_n_states
 ::: ATV::cpu::scf::FCIResult
 ::: ATV::cpu::scf::G0W0
 ::: ATV::cpu::scf::G0W0Result

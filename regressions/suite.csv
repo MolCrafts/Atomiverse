@@ -156,3 +156,5 @@ montecarlo.interphase-interchain,sampling/intra-chain-inter-chain-concerted-rota
 potentials.born-solvent-gbn2,multiscale/gbn2-generalized-born-with-ace
 scf.rhf-ir,molecular-dynamics/harmonic-infrared-intensities
 potentials.mode-properties,molecular-dynamics/normal-mode-reduced-masses-and-harmonic-force-constants
+scf.casci-roots,post-hf/fixed-orbital-casci-and-fci-roots
+scf.fci-roots,post-hf/fixed-orbital-casci-and-fci-roots

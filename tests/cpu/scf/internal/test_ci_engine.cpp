@@ -206,12 +206,12 @@ TEST(CiEngine, CiDimensionChecksCompleteSectorBeforeEnumeration)
 TEST(CiEngine, DenseCiSolveMeasuresNormalizedGroundState)
 {
     scf::CiDiagnostics state{};
-    const auto sol = scf::dense_ci_solve(make_h2(), make_g2(), kVnuc, 1, 1, &state);
+    const auto sol = scf::internal::dense_ci_solve(make_h2(), make_g2(), kVnuc, 1, 1, &state);
     EXPECT_EQ(sol.c.size(), 4u);
     EXPECT_LE(state.residual, 1e-10);
     EXPECT_NEAR(state.alpha, 1., 1e-10);
     EXPECT_NEAR(state.beta, 1., 1e-10);
-    scf::dense_ci_solve(make_h2(), make_g2(), kVnuc, 2, 2, &state);
+    scf::internal::dense_ci_solve(make_h2(), make_g2(), kVnuc, 2, 2, &state);
     EXPECT_EQ(state.residual, 0.);
     EXPECT_EQ(state.alpha, 2.);
     EXPECT_EQ(state.beta, 2.);
