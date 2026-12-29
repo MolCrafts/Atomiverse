@@ -5,6 +5,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -49,7 +50,7 @@ class PairTable final : public Potential, public NeighborConsumer
     [[nodiscard]] std::string name() const override { return "table"; }
     /// @brief Report the lookup mode on the squared-distance grid.
     /// @return "linear" or "spline".
-    [[nodiscard]] std::string interpolation() const { return spline_ ? "spline" : "linear"; }
+    [[nodiscard]] std::string_view interpolation() const { return spline_ ? "spline" : "linear"; }
 
     /// @brief Largest interaction radius across all tables.
     /// @return Exclusive cutoff [length].
