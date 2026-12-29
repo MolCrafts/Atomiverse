@@ -1317,8 +1317,10 @@ EOMEECCSDResult CCSD<Method>::eom_ee_ccsd(Frame& frame, int n_states)
         if (mf.periodic() || mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty())
             throw std::invalid_argument("EOM-EE requires molecular all-electron RHF with exact integrals");
         if (units::needs_conversion(frame, "electronic"))
+        {
             return units::evaluate_in(frame, "electronic",
                                       [&](Frame& native) { return eom_ee_ccsd(native, n_states); });
+        }
         const auto prior = capture(frame);
         drive_converged(mf, frame, nullptr, "CCSD::eom_ee_ccsd");
         const auto& det = mf.determinant();

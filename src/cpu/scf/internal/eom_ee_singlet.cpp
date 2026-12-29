@@ -67,8 +67,10 @@ EomEeSinglet::EomEeSinglet(const Tensor& e, const Matrix& s, const Tensor& doubl
             for (int d = 0; d < v; ++d)
             {
                 for (int a = 0; a < v; ++a)
+                {
                     particle_response(k, c, d, a) =
                         up(k, c, d, a) - (a == c ? 2 * blocks.f(k, d) : 0.) + (a == d ? blocks.f(k, c) : 0.);
+                }
             }
         }
     }
@@ -86,9 +88,11 @@ EomEeSinglet::EomEeSinglet(const Tensor& e, const Matrix& s, const Tensor& doubl
             direct(ia, jb) = blocks.a(j, i, a, b);
             exchange(ia, jb) = blocks.b(j, i, a, b);
             if (jb <= ia)
+            {
                 diagonal[pos++] = lvv(a, a) + lvv(b, b) - loo(i, i) - loo(j, j) + holes(i, j, i, j) +
                                   particles(a, b, a, b) - blocks.b(i, i, a, a) - blocks.b(j, j, b, b) -
                                   blocks.b(i, i, b, b) - blocks.b(j, j, a, a);
+            }
         }
         diagonal[ia] = lvv(a, a) - loo(i, i) + 2 * direct(ia, ia) - exchange(ia, ia);
     }
@@ -184,8 +188,8 @@ EomEeSinglet::Vector EomEeSinglet::apply(const Vector& x)
     // q(k,b,i,j) R(k,a), stored temporarily as (b,i,j,a).
     gemm('N', 'T', v, p * o, o, -1, x.data(), v, q.data(), p * o, 0, r2.data(), v);
     const auto partner = [&](int i, int a, int j, int b) {
-        return half(i, j, a, b) + r2.data()[((size_t(b) * o + i) * o + j) * v + a] + ring(i * v + a, j * v + b) -
-               swap_ring(i * v + b, j * v + a);
+        return half(i, j, a, b) + r2.data()[((static_cast<size_t>(b) * o + i) * o + j) * v + a] +
+               ring(i * v + a, j * v + b) - swap_ring(i * v + b, j * v + a);
     };
     pos = p;
     for (int ia = 0; ia < p; ++ia)

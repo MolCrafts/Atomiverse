@@ -252,7 +252,12 @@ def _mp2(frame):
 
 
 def _eom_ee_ccsd(frame):
-    result = atv.scf.CCSD(atv.scf.RHF("STO-3G", tol=1e-11)).eom_ee_ccsd(frame)
+    # Converge the orbitals tightly before differencing excited-state totals.
+    rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    rhf.set_convergence(1e-12, residual=1e-10)
+    cc = atv.scf.CCSD(rhf)
+    cc.set_convergence(1e-12)
+    result = cc.eom_ee_ccsd(frame)
     return result.e_ccsd_ha * HARTREE + result.energy_ev[0]
 
 
