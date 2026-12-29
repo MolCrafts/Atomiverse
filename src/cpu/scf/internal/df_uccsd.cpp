@@ -103,11 +103,14 @@ DfUccsd::DfUccsd(const std::array<RealMatrix, 2>& factors, const CCSDSolution& s
     size_t largest = 0;
     for (const auto& group : transitions_)
         largest = std::max(largest, group.size());
+    // The spin-conserving transition block also bounds pairs * vv in each ladder channel.
     for (auto* array : {&x_, &y_, &w_, &z_})
         array->resize(largest * largest);
     const auto omax = static_cast<size_t>(std::max(s.n_alpha, s.n_beta));
     const size_t ov = omax * vmax;
     z_.resize(std::max(z_.size(), omax * omax * ov));
+    const size_t pairs = std::max(omax * (omax - 1) / 2, static_cast<size_t>(s.n_alpha) * s.n_beta);
+    occupied_.resize(pairs * pairs);
     input_.resize(ov * ov);
     output_.resize(ov * ov);
     rows_.resize(static_cast<size_t>(tile) * tile * aux);
@@ -118,9 +121,9 @@ DfUccsd::DfUccsd(const std::array<RealMatrix, 2>& factors, const CCSDSolution& s
 // In each independent ij channel, 1/2 sum_ef <ab||ef> tau_ijef reduces to
 // sum_ef (ae|bf) tau_ijef by antisymmetry. Stream the lower (a,e) tile
 // triangle. The transpose gives the partner tile since B(b,f) = B(f,b).
-// Scratch O(tile² v² + o² v²), work O((naux + o²) v⁴).
+// Virtual scratch O(tile² v² + o² v²), work O((naux + o²) v⁴).
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): nested orbital tiles and packed spin pairs
-void DfUccsd::virtual_ladder(const CCSDSolution& s, const Tensor& tau, Tensor& ladder)
+void DfUccsd::ladders(const CCSDSolution& s, const Tensor& tau, Tensor& ladder)
 {
     for (int first = 0; first < 2; ++first)
     {
@@ -140,14 +143,39 @@ void DfUccsd::virtual_ladder(const CCSDSolution& s, const Tensor& tau, Tensor& l
             {
                 for (int j = 0; j < (same ? i : v.o); ++j, ++row)
                 {
+                    const int m = i + u.first_o;
+                    const int n = j + v.first_o;
                     for (int a = 0; a < u.v; ++a)
                     {
-                        std::copy_n(&tau(i + u.first_o, j + v.first_o, a + u.first_v, v.first_v), v.v,
-                                    input_.data() + static_cast<size_t>(row) * vv + static_cast<size_t>(a) * v.v);
+                        const size_t offset = static_cast<size_t>(row) * vv + static_cast<size_t>(a) * v.v;
+                        std::copy_n(&tau(m, n, a + u.first_v, v.first_v), v.v, input_.data() + offset);
+                        std::copy_n(&s.oovv(m, n, a + u.first_v, v.first_v), v.v, x_.data() + offset);
+                    }
+                    int col = 0;
+                    for (int k = 0; k < u.o; ++k)
+                    {
+                        const int p = k + u.first_o;
+                        for (int l = 0; l < (same ? k : v.o); ++l, ++col)
+                        {
+                            const int q = l + v.first_o;
+                            double w = s.oooo(m, n, p, q);
+                            for (int e = v.first_v; e < v.first_v + v.v; ++e)
+                                w += s.t1(q, e) * s.ooov(m, n, p, e);
+                            for (int e = u.first_v; e < u.first_v + u.v; ++e)
+                                w -= s.t1(p, e) * s.ooov(m, n, q, e);
+                            occupied_[static_cast<size_t>(row) * pairs + col] = w;
+                        }
                     }
                 }
             }
-            std::fill_n(output_.data(), pairs * vv, 0.);
+            // Both ladders contribute 1/4 <mn||ef> tau_ijef to W_mnij. Mixed ef
+            // has two equivalent orders, while equal spins retain the full ef sum.
+            // One mn order absorbs the 1/2 in W^T tau. For P independent occupied
+            // pairs and V virtual products this costs O(P² V) work and O(P²) scratch.
+            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, pairs, pairs, vv, same ? 0.5 : 1., x_.data(), vv,
+                        input_.data(), vv, 1., occupied_.data(), pairs);
+            cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, pairs, vv, pairs, 1., occupied_.data(), pairs,
+                        input_.data(), vv, 0., output_.data(), vv);
             for (int a = 0; a < u.v; a += tile)
             {
                 const int na = std::min(tile, u.v - a);
@@ -224,7 +252,7 @@ void DfUccsd::virtual_ladder(const CCSDSolution& s, const Tensor& tau, Tensor& l
                     {
                         for (int b = 0; b < (same ? a : v.v); ++b)
                         {
-                            ladder(i + u.first_o, j + v.first_o, a + u.first_v, b + v.first_v) +=
+                            ladder(i + u.first_o, j + v.first_o, a + u.first_v, b + v.first_v) =
                                 output_[row * vv + a * v.v + b];
                         }
                     }

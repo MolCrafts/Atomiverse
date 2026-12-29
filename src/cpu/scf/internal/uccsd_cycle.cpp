@@ -339,6 +339,7 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
         occupied_blocks(g, solution);
         virtual_block(g, solution);
         Wabef.resize(solution.vvvv.shape());
+        Wmnij.resize(solution.oooo.shape());
     }
     excitations = spin_conserving_excitations(solution);
     for (int k = 0; k < history; ++k)
@@ -353,7 +354,6 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     Fme.resize(solution.fov.shape());
     for (auto* block : {&tau, &tau_h, &ladder})
         block->resize(solution.t2.shape());
-    Wmnij.resize(solution.oooo.shape());
     doubles_vv_.resize(solution.fvv.shape());
     doubles_oo_.resize(solution.foo.shape());
     for (auto* block : {&left, &right, &ring, &interaction})
@@ -483,26 +483,6 @@ void UccsdCycle::update()
 
     // ── W intermediates ──────────────────────────────────────────
 
-    for (int m = 0; m < no; ++m)
-    {
-        for (int n = 0; n < no; ++n)
-        {
-            for (int i = 0; i < no; ++i)
-            {
-                for (int j = 0; j < no; ++j)
-                {
-                    double s = oooo(m, n, i, j);
-                    for (int e = 0; e < nv; ++e)
-                    {
-                        s += t1(j, e) * ooov(m, n, i, e);
-                        s -= t1(i, e) * ooov(m, n, j, e);
-                    }
-                    Wmnij(m, n, i, j) = s;
-                }
-            }
-        }
-    }
-
     if (!fitted_)
     {
         for (int a = 0; a < nv; ++a)
@@ -550,20 +530,37 @@ void UccsdCycle::update()
             }
         }
     }
-    // Call BLAS directly: the generic cxxblas path decomposes GEMM into GEMVs.
-    // The tau-oovv-tau term occurs in both ladders. In the fitted case
-    // accumulate both quarters here and contract the occupied ladder once.
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, oo, vv, fitted_ ? 0.5 : 0.25, oovv.data(), vv, tau.data(),
-                vv, 1., Wmnij.data(), oo);
-    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, oo, vv, oo, 0.5, Wmnij.data(), oo, tau.data(), vv, 0.,
-                ladder.data(), vv);
     if (fitted_)
     {
-        fitted_->virtual_ladder(solution, tau, ladder);
+        fitted_->ladders(solution, tau, ladder);
         fitted_->rings(solution, interaction, right, ring);
     }
     else
     {
+        for (int m = 0; m < no; ++m)
+        {
+            for (int n = 0; n < no; ++n)
+            {
+                for (int i = 0; i < no; ++i)
+                {
+                    for (int j = 0; j < no; ++j)
+                    {
+                        double s = oooo(m, n, i, j);
+                        for (int e = 0; e < nv; ++e)
+                        {
+                            s += t1(j, e) * ooov(m, n, i, e);
+                            s -= t1(i, e) * ooov(m, n, j, e);
+                        }
+                        Wmnij(m, n, i, j) = s;
+                    }
+                }
+            }
+        }
+
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, oo, vv, 0.25, oovv.data(), vv, tau.data(), vv, 1.,
+                    Wmnij.data(), oo);
+        cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, oo, vv, oo, 0.5, Wmnij.data(), oo, tau.data(), vv, 0.,
+                    ladder.data(), vv);
         cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, vv, vv, oo, 0.25, tau.data(), vv, oovv.data(), vv, 1.,
                     Wabef.data(), vv);
         cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, vv, vv, 0.5, tau.data(), vv, Wabef.data(), vv, 1.,
