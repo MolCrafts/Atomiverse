@@ -46,7 +46,8 @@ inline void transform_ao_matrix(const linalg::RealMatrix& M, const auto& A, lina
 
 inline linalg::RealMatrix transform_ao_matrix(const linalg::RealMatrix& M, const auto& A)
 {
-    linalg::RealMatrix scratch, result;
+    linalg::RealMatrix scratch;
+    linalg::RealMatrix result;
     transform_ao_matrix(M, A, scratch, result);
     return result;
 }

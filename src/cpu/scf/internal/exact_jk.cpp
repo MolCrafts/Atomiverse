@@ -765,14 +765,9 @@ void ExactJK::step(std::span<const JKRequest> requests) const
                 q.K->plus_assign(h.K);
         }
         h.P.assign(*q.P);
-        if (q.J)
-            h.J.assign(*q.J);
-        else
-            h.J = {};
-        if (q.K)
-            h.K.assign(*q.K);
-        else
-            h.K = {};
+        const RealMatrix empty;
+        h.J.assign(q.J ? *q.J : empty);
+        h.K.assign(q.K ? *q.K : empty);
         h.k_scale = q.k_scale;
         h.valid = true;
     }
