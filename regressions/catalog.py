@@ -103,6 +103,13 @@ def evaluator(make: Callable[[], object]):
     return solve
 
 
+def rhf_sto3g():
+    method = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
+    method.set_convergence(1e-11, residual=1e-8)
+    method.set_init_guess("hcore")
+    return method
+
+
 def dftb3():
     method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
     method.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
@@ -338,6 +345,7 @@ METHODS = [
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
     # molecular orbitals and densities
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
+    Method("rhf-sto3g-hcl", lambda: System(np.array([17, 1]), np.array([[0., 0., 0.], [0.27, -0.19, 1.26]])), evaluator(rhf_sto3g), _ISOLATED, (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
