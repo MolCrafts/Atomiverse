@@ -1387,6 +1387,106 @@ class TestTDDFT:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestCPCM:
+    @pytest.mark.parametrize("name,spins", [("CPCM", ()), ("UHFCPCM", (5, 4))])
+    def test_read_only_settings(self, name, spins):
+        method = getattr(atv.scf, name)("STO-3G", *spins, charge=1, tol=1e-8, max_iter=42)
+        assert (method.basis, method.charge, method.max_iter) == ("STO-3G", 1, 42)
+        assert (method.tol, method.residual_tol) == (1e-8, math.sqrt(1e-8))
+        method.set_convergence(1e-10, residual=1e-7)
+        assert (method.tol, method.residual_tol) == (1e-10, 1e-7)
+        method.set_convergence(1e-12)
+        assert (method.tol, method.residual_tol) == (1e-12, math.sqrt(1e-12))
+        method.set_damping(0.25)
+        method.set_diis(6, start=3)
+        assert (method.damping, method.diis_history, method.diis_start) == (0.25, 6, 3)
+        settings = ["basis", "charge", "max_iter", "tol", "residual_tol", "damping", "diis_history", "diis_start"]
+        if spins:
+            assert (method.n_alpha, method.n_beta) == spins
+            settings.extend(("n_alpha", "n_beta"))
+        for attr in settings:
+            with pytest.raises(AttributeError):
+                setattr(method, attr, getattr(method, attr))
+
+    # PySCF 2.15.1 PCM, e_tot and scf_summary["e_solvent"], Cartesian 6-31G*,
+    # SWIG order 29, eps 78.4, scale 1.2, zero probe. Core guess, no spin breaking,
+    # DIIS(8,1), tol 1e-11, gradient 1e-9/sqrt(2). C2v selects one OH π orbital.
+    @pytest.mark.parametrize(
+        "case,charge,beta,total,solvent",
+        [
+            ("OH", 0, 4, -75.38989721590909, -0.008636164238728096),
+            ("H2O+", 1, 4, -75.76034405731859, -0.14890590429048436),
+            ("H2O", 0, 5, -76.02209801044455, -0.012745100757366255),
+        ],
+    )
+    def test_uhf_calc_energy(self, case, charge, beta, total, solvent):
+        frame = _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0, 0, 0.970)]) if case == "OH" else _h2o_pyscf_frame()
+        method = atv.scf.UHFCPCM("6-31G*", 5, beta, charge=charge)
+        method.set_convergence(1e-11, residual=1e-9)
+        method.set_damping(0.0)
+        method.set_diis(8, 1)
+        result = method.calc_energy(frame)
+        assert method.converged() and 0 < method.iterations() <= 200
+        assert result.energy_ha == method.energy()
+        assert frame.meta["energy"] == pytest.approx(total * _HARTREE_IN_EV, abs=1e-8 * _HARTREE_IN_EV, rel=0)
+        energies = method.energy(), method.e_solvent()
+        assert energies == pytest.approx((total, solvent), abs=1e-8, rel=0)
+        if case == "H2O":
+            rhf = atv.scf.CPCM("6-31G*", tol=1e-11, max_iter=200)
+            rhf.set_convergence(1e-11, residual=1e-9)
+            rhf.calc_energy(frame)
+            restricted = rhf.energy(), rhf.e_solvent()
+            assert restricted == pytest.approx((-76.02209801044448, -0.012745100756763316), abs=1e-8, rel=0)
+            assert restricted == pytest.approx(energies, abs=1e-8, rel=0)
+
+    def test_uhf_invalidates_on_new_settings_and_failed_runs(self):
+        with pytest.raises(ValueError, match="n_alpha"):
+            atv.scf.UHFCPCM("STO-3G", -1, 4)
+        method = atv.scf.UHFCPCM("STO-3G", 5, 4, charge=1)
+        assert (method.eps, method.radii_scale) == (78.4, 1.2)
+        for attr in ("eps", "radii_scale"):
+            with pytest.raises(AttributeError):
+                setattr(method, attr, 2.0)
+        frame = _h2o_pyscf_frame()
+        for change, args in [
+            (method.set_radii_scale, (1.1,)),
+            (method.set_convergence, (1e-10,)),
+            (method.set_damping, (0.0,)),
+            (method.set_diis, (8, 1)),
+        ]:
+            assert method.calc_energy(frame).converged
+            change(*args)
+            assert not method.converged() and method.iterations() == 0
+            with pytest.raises(RuntimeError, match="converged"):
+                method.e_solvent()
+        assert method.calc_energy(frame).converged
+        with pytest.raises(ValueError, match="occupation"):
+            method.calc_energy(_o2_frame())
+        assert not method.converged() and method.iterations() == 0
+        for read in (method.energy, method.e_solvent):
+            with pytest.raises(RuntimeError, match="converged"):
+                read()
+        assert method.calc_energy(frame).converged
+        with pytest.raises(RuntimeError, match=r"expected a molpy\.Frame"):
+            method.calc_energy(object())
+        assert not method.converged()
+
+    def test_uhf_unconverged_run_has_no_energy(self):
+        method = atv.scf.UHFCPCM("6-31G*", 5, 4, charge=1, max_iter=1)
+        result = method.calc_energy(_h2o_pyscf_frame())
+        assert not result.converged and not method.converged()
+        assert result.iterations == method.iterations() == 1
+        for read in (method.energy, method.e_solvent):
+            with pytest.raises(RuntimeError, match="converged"):
+                read()
+
+    def test_uhf_unit_dielectric(self):
+        frame = _h2o_pyscf_frame()
+        gas = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-11, max_iter=200)
+        vacuum = atv.scf.UHFCPCM("STO-3G", 5, 4, charge=1, eps=1)
+        assert gas.calc_energy(frame).converged and vacuum.calc_energy(frame).converged
+        assert vacuum.e_solvent() == 0
+        assert vacuum.energy() == pytest.approx(gas.energy(), abs=1e-9, rel=0)
+
     @pytest.mark.parametrize("value", [0, -1, math.inf, math.nan])
     def test_invalid_solvent(self, value):
         from atomiverse.scf import CPCM
