@@ -70,6 +70,27 @@ TEST(TDA, RunRejectsReferenceThatHasNotRun)
     }
 }
 
+TEST(TDDFT, CalcForcesRejectsExchangeOverride)
+{
+    cpu::Frame frame;
+    cpu::scf::UKS mf(cpu::scf::BasisSet::STO3G, 5, 4, cpu::xc::XCType::LSDA, 1);
+    mf.set_exact_exchange(0.25);
+    const cpu::scf::TDDFT<cpu::scf::UKS> td{mf};
+    EXPECT_THROW(static_cast<void>(td.calc_forces(frame)), std::invalid_argument);
+}
+
+TEST(SfTDA, SolveRejectsMissingReference)
+{
+    cpu::scf::UHF uhf(cpu::scf::BasisSet::STO3G, 1, 0);
+    EXPECT_THROW(static_cast<void>(cpu::scf::SfTDA<cpu::scf::UHF>{uhf}.solve(1)), std::runtime_error);
+}
+
+TEST(SfTDHF, SolveRejectsMissingReference)
+{
+    cpu::scf::UHF uhf(cpu::scf::BasisSet::STO3G, 1, 0);
+    EXPECT_THROW(static_cast<void>(cpu::scf::SfTDHF<cpu::scf::UHF>{uhf}.solve(1)), std::runtime_error);
+}
+
 TEST(TDDFT, RunRejectsRangeSeparatedHybridBeforeReference)
 {
     cpu::scf::RKS method(cpu::scf::BasisSet::STO3G, cpu::xc::XCType::CAMB3LYP);

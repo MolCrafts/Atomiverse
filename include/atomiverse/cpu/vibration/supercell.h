@@ -14,6 +14,12 @@
 namespace ATV::cpu::vib
 {
 
+namespace internal
+{
+/// Check all factors before multiplication, including room for the 6N displacement index.
+int supercell_atoms(int n_unit, int na, int nb, int nc);
+} // namespace internal
+
 /// @brief Build a supercell Frame from a unit cell.
 ///
 /// Copies mass and Cartesian positions, along with type, atomic number and

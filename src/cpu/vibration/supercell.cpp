@@ -3,6 +3,8 @@
 
 #include "atomiverse/cpu/vibration/supercell.h"
 
+#include <limits>
+
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/pw_species.h"
@@ -10,15 +12,21 @@
 namespace ATV::cpu::vib
 {
 
-cpu::Frame expand_supercell(const cpu::Frame& unit, int na, int nb, int nc)
+int internal::supercell_atoms(int n_unit, int na, int nb, int nc)
 {
     if (na < 1 || nb < 1 || nc < 1)
-        throw std::invalid_argument("expand_supercell: na, nb, nc must each be ≥ 1");
-    const int n_unit = unit.nlocal();
+        throw std::invalid_argument("Phonon: supercell factors na,nb,nc must be ≥ 1");
     if (n_unit <= 0)
-        throw std::invalid_argument("expand_supercell: unit cell has no atoms");
+        throw std::invalid_argument("Phonon: unit cell has no atoms");
+    if (n_unit > std::numeric_limits<int>::max() / 6 / na / nb / nc)
+        throw std::invalid_argument("Phonon: supercell exceeds the displacement index range");
+    return n_unit * na * nb * nc;
+}
 
-    const int n_sc = n_unit * na * nb * nc;
+cpu::Frame expand_supercell(const cpu::Frame& unit, int na, int nb, int nc)
+{
+    const int n_unit = unit.nlocal();
+    const int n_sc = internal::supercell_atoms(n_unit, na, nb, nc);
     cpu::Frame sc(n_sc);
 
     const Mat3& cell = unit.box.cell();
