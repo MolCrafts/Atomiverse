@@ -110,7 +110,7 @@ inline void bind_adiabatic_propagation(nb::module_& m)
         .def(nb::init<nb::object, std::vector<std::complex<double>>>(), nb::arg("evaluator"),
              nb::arg("initial_amplitudes"))
         .def_prop_ro("evaluator", &AdiabaticHandle::evaluator, "The supplied singlet solver or callable.")
-        .def_prop_ro("initial_amplitudes", &AdiabaticHandle::initial_amplitudes,
+        .def_prop_ro("initial_amplitudes", &AdiabaticHandle::initial_amplitudes, nb::rv_policy::move,
                      "An independent complex array of the normalized starting amplitudes.")
         .def("run", &AdiabaticHandle::run, nb::arg("frames"), nb::arg("times_fs"),
              "Return owned complex amplitudes (samples, states), starting fresh. Supply "
