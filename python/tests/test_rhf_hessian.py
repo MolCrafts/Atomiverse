@@ -4,7 +4,7 @@ import gc
 
 import numpy as np
 import pytest
-from test_hf_bindings import h2_frame, scf
+from test_hf_bindings import h2_frame, scf, water_frame
 
 
 def test_rhf_hessian_retains_reference_and_returns_independent_matrix():
@@ -34,3 +34,35 @@ def test_rhf_hessian_rejects_density_fitting(fit):
     rhf.set_density_fitting(fit)
     with pytest.raises(RuntimeError, match="density fitting"):
         scf.RHFHessian(rhf).run(h2_frame())
+
+
+def test_rhf_hessian_returns_water_dipole_derivatives(capfd):
+    # PySCF 2.15.1 Cartesian STO-3G RHF, neutral singlet water_frame() in Å.
+    # scf.hf.dip_moment (AU, origin zero), central differences at ±1e-4 bohr,
+    # energy tolerance 1e-12 Ha, gradient tolerance 1e-11. Rows in e.
+    expected = [
+        [-0.6124445871262844, 0.0, 0.0],
+        [-3.988168010848125e-13, -0.05805674620634749, -1.2878587085651816e-10],
+        [2.6211063251827813e-12, -3.108624468950438e-11, 0.038811172972108565],
+        [0.30622229409333956, 0.0, 0.0],
+        [-4.1096106694082454e-13, 0.029028372083295118, 0.157471190804781],
+        [-1.2968172642197991e-12, 0.2147044850153712, -0.01940558763069422],
+        [0.3062222940920431, 0.0, 0.0],
+        [2.7808089851220375e-12, 0.029028372088568677, -0.15747119084585925],
+        [-1.1754116088315113e-13, -0.21470448476113013, -0.019405586571541455],
+    ]
+    rhf = scf.RHF("STO-3G", tol=1e-12)
+    rhf.set_convergence(1e-12, residual=1e-10)
+    driver = scf.RHFHessian(rhf)
+    h, d = driver.run(water_frame(), return_dipole_derivatives=True)
+    log = capfd.readouterr()
+    assert (log.out + log.err).count("[scf] iterations=") == 1
+    snapshot = h.copy()
+    other_h, other_d = driver.run(h2_frame(), return_dipole_derivatives=True)
+    del driver, rhf
+    gc.collect()
+    assert h.shape == (9, 9) and d.shape == (9, 3)
+    assert h.dtype == d.dtype == np.float64
+    assert not np.shares_memory(h, other_h) and not np.shares_memory(d, other_d)
+    np.testing.assert_array_equal(h, snapshot)
+    np.testing.assert_allclose(d, expected, atol=1e-6, rtol=0)

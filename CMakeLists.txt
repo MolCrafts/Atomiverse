@@ -526,6 +526,7 @@ if(ATV_BUILD_VIB)
         src/cpu/vibration/hessian.cpp
         src/cpu/vibration/mass_weighting.cpp
         src/cpu/vibration/hessian_diagonalizer.cpp
+        src/cpu/vibration/ir_intensities.cpp
         src/cpu/vibration/thermochem.cpp
         src/cpu/vibration/frequency_report.cpp
         src/cpu/vibration/normal_mode_writer.cpp

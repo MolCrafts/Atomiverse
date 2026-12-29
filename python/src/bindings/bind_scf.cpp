@@ -484,10 +484,10 @@ struct ScfHessian
     {
     }
 
-    [[nodiscard]] auto run(const nb::object& frame) const
+    [[nodiscard]] auto run(const nb::object& frame, bool return_dipole_derivatives) const
     {
         return std::visit(
-            [&]<typename Method>(MethodHandle<Method>* ref) {
+            [&]<typename Method>(MethodHandle<Method>* ref) -> nb::object {
                 ref->completed = false;
                 auto fref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy(*fref);
@@ -502,8 +502,14 @@ struct ScfHessian
                 frame.attr("meta")["energy"] = work.meta.get(ATV::kEnergy);
                 const auto& h = result.hessian;
                 auto matrix = to_matrix_array({h.data(), h.size()}, h.shape()[0], h.shape()[1]);
+                nb::object output = nb::cast(matrix);
+                if (return_dipole_derivatives)
+                {
+                    const auto& d = result.dipole_derivatives;
+                    output = nb::make_tuple(output, to_matrix_array({d.data(), d.size()}, d.shape()[0], d.shape()[1]));
+                }
                 ref->mark_completed();
-                return matrix;
+                return output;
             },
             reference);
     }
@@ -1140,10 +1146,12 @@ void bind_scf(nb::module_& m)
     using RHFHessian = ScfHessian<RHF>;
     nb::class_<RHFHessian>(m, "RHFHessian", "Analytic Cartesian Hessian. Keeps the RHF reference alive.")
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
-        .def("run", &RHFHessian::run, nb::arg("frame"),
+        .def("run", &RHFHessian::run, nb::arg("frame"), nb::kw_only(), nb::arg("return_dipole_derivatives") = false,
              "Run fresh RHF and nuclear CPHF. Return an independent float64 "
              "(3N, 3N) array in eV/Å², atom-major xyz order. Write the RHF "
-             "energy to frame.meta['energy'] in the Frame units.");
+             "energy to frame.meta['energy'] in the Frame units. With return_dipole_derivatives=True "
+             "return (H, D) from the same solve. D is an independent float64 (3N, 3) array in e, "
+             "nuclear coordinate by dipole axis.");
 
     using Stability = ATV::cpu::scf::Stability<RHF>;
     using ATV::cpu::scf::StabilityResult;
@@ -2020,12 +2028,14 @@ void bind_scf(nb::module_& m)
                           "reference. Keeps the method alive.")
         .def(nb::init<MethodHandle<RKS>&>(), nb::arg("ks"), nb::keep_alive<1, 2>())
         .def(nb::init<MethodHandle<UKS>&>(), nb::arg("ks"), nb::keep_alive<1, 2>())
-        .def("run", &KsHessian::run, nb::arg("frame"),
-             "Return the symmetric Cartesian energy Hessian as an independent "
-             "float64 (3N, 3N) array [eV/Å²], in atom-major xyz order. Central "
-             "differences of analytic forces use a step of 1e-4 Bohr. Only the "
-             "reference energy is written to frame.meta['energy']. Raises "
-             "RuntimeError if an SCF fails to converge.");
+        .def(
+            "run", [](const KsHessian& self, const nb::object& frame) { return self.run(frame, false); },
+            nb::arg("frame"),
+            "Return the symmetric Cartesian energy Hessian as an independent "
+            "float64 (3N, 3N) array [eV/Å²], in atom-major xyz order. Central "
+            "differences of analytic forces use a step of 1e-4 Bohr. Only the "
+            "reference energy is written to frame.meta['energy']. Raises "
+            "RuntimeError if an SCF fails to converge.");
 
     using UKSTDA = ATV::cpu::scf::TDA<UKS>;
     nb::class_<UKSTDA>(m, "UKSTDA", "Spin-conserving Tamm-Dancoff response of a UKS/LSDA reference.")

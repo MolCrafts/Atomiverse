@@ -216,6 +216,7 @@ def Hessian(
 #: harmonic-oscillator (RRHO) thermochemistry [Hartree, Hartree/K] taken
 #: relative to an electronic energy of zero.
 HessianResult = _cpp.HessianResult
+ir_intensities = _cpp.ir_intensities
 
 Phonon = _cpp.Phonon
 PhononResult = _cpp.PhononResult
@@ -229,4 +230,5 @@ __all__ = [
     "PhononDispersion",
     "PhononDispersionResult",
     "PhononResult",
+    "ir_intensities",
 ]
