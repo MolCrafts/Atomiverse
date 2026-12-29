@@ -378,7 +378,9 @@ void bind_potentials(nb::module_& m)
     auto pb = nb::class_<Pb>(m, "PbMolecular",
                              "Linear molecular Poisson-Boltzmann polar energy on a fixed, isolated grid. "
                              "Index radii by type_id. Supply lengths in frame units, kappa in inverse lengths, "
-                             "relative permittivities and the lower halo origin. Shape counts interior nodes.");
+                             "relative permittivities and the lower halo origin. Shape counts interior nodes. "
+                             "All settings are read-only. Evaluate adds energy only. Use separate instances "
+                             "for concurrent solves and read diagnostics after the call returns.");
     nb::enum_<Pb::Boundary>(pb, "Boundary")
         .value("Grounded", Pb::Boundary::Grounded)
         .value("Screened", Pb::Boundary::Screened);
@@ -388,6 +390,18 @@ void bind_potentials(nb::module_& m)
            nb::arg("solute_dielectric"), nb::arg("solvent_dielectric"), nb::arg("solvent_probe"), nb::arg("ion_probe"),
            nb::arg("kappa"), nb::arg("boundary") = Pb::Boundary::Grounded, nb::arg("tolerance") = 1e-12,
            nb::arg("max_iterations") = 500)
+        .def_prop_ro("radii", &Pb::radii, "Intrinsic radii by type in run lengths.")
+        .def_prop_ro("shape", &Pb::shape, "Interior node counts.")
+        .def_prop_ro("origin", &Pb::origin, "Lower halo corner in run lengths.")
+        .def_prop_ro("spacing", &Pb::spacing, "Mesh spacing in run lengths.")
+        .def_prop_ro("solute_dielectric", &Pb::solute_dielectric, "Relative permittivity of the solute.")
+        .def_prop_ro("solvent_dielectric", &Pb::solvent_dielectric, "Relative permittivity of the solvent.")
+        .def_prop_ro("solvent_probe", &Pb::solvent_probe, "Solvent probe radius in run lengths.")
+        .def_prop_ro("ion_probe", &Pb::ion_probe, "Ion probe radius in run lengths.")
+        .def_prop_ro("kappa", &Pb::kappa, "Inverse screening length in inverse run lengths.")
+        .def_prop_ro("boundary", &Pb::boundary, "Exterior potential rule.")
+        .def_prop_ro("tolerance", &Pb::tolerance, "Maximum relative L1 residual per solve.")
+        .def_prop_ro("max_iterations", &Pb::max_iterations, "Iteration limit per solve.")
         .def_prop_ro("iterations", &Pb::iterations, "Maximum iterations of either solve.")
         .def_prop_ro("residual", &Pb::residual, "Maximum relative L1 residual of either solve.")
         .def(

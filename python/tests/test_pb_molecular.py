@@ -1,4 +1,4 @@
-"""Molecular reaction energy through the standalone Frame interface."""
+"""Molecular reaction energy through standalone and composed Frame calls."""
 
 import molpy
 import numpy as np
@@ -233,3 +233,55 @@ def test_calc_energy_centered_sphere_separates_mesh_and_boundary_errors():
     assert fine < error(1.5, 12, PB.Boundary.Screened)
     assert fine < 0.04 * abs(exact)
     assert error(0.5, 12, PB.Boundary.Grounded) < error(0.5, 6, PB.Boundary.Grounded)
+
+
+def test_constructor_exposes_read_only_settings():
+    method = _method(KAPPA, PB.Boundary.Screened, tolerance=9e-13, max_iterations=130)
+    settings = {
+        "radii": RADII,
+        "shape": [47, 63, 47],
+        "origin": [-8, -11, -12.5],
+        "spacing": 0.5,
+        "solute_dielectric": 2,
+        "solvent_dielectric": 78.5,
+        "solvent_probe": 1.4,
+        "ion_probe": 2,
+        "kappa": KAPPA,
+        "boundary": PB.Boundary.Screened,
+        "tolerance": 9e-13,
+        "max_iterations": 130,
+    }
+    for name, value in settings.items():
+        assert getattr(method, name) == value
+        with pytest.raises(AttributeError):
+            setattr(method, name, value)
+    method.radii[0] = 42
+    assert method.radii == RADII
+
+
+def test_evaluate_adds_polar_work_without_changing_other_forces():
+    # Same neutral grounded 22-site pin as above. The sphere supplies
+    # a nonzero independent contribution and all the forces of the sum.
+    frame = _molecule(XYZ, [1] + [0] * 20 + [-1])
+    sphere = atv.potentials.PbSphere([4, 5, 0], 8, 2, 78.5, 0, 5)
+    atv.single_point(frame, sphere)
+    energy = frame.meta["energy"]
+    forces = [np.array(frame["atoms"][key], copy=True) for key in ("fx", "fy", "fz")]
+    assert energy != 0 and np.any(forces)
+    method = _method()
+    driver = atv.Evaluate(units="metal").set_evaluator(sphere).set_evaluator(method)
+    for _ in range(2):
+        driver.run(frame)
+        polar = (frame.meta["energy"] - energy) * 18.2223**2 / METAL
+        assert polar == pytest.approx(-32.77545049893139, rel=1e-8, abs=0)
+        assert 0 < method.iterations <= method.max_iterations
+        assert 0 <= method.residual <= method.tolerance
+        for key, expected in zip(("fx", "fy", "fz"), forces, strict=True):
+            np.testing.assert_array_equal(frame["atoms"][key], expected)
+
+
+@pytest.mark.parametrize("missing", ["charge", "type_id"])
+def test_evaluate_requires_explicit_columns(missing):
+    driver = atv.Evaluate(units="real").set_evaluator(_method())
+    with pytest.raises((RuntimeError, ValueError), match=missing):
+        driver.run(_frame(missing=missing))

@@ -2,15 +2,15 @@
 /// @brief Linearized molecular Poisson–Boltzmann reaction energy.
 #pragma once
 
+#include "atomiverse/cpu/component/potential.h"
 #include <array>
+#include <memory>
 #include <vector>
 
 namespace ATV::cpu
 {
-class Frame;
-
 /// @brief Isolated molecular cavity on a fixed Cartesian grid. Energy only.
-class PbMolecular
+class PbMolecular final : public Potential
 {
   public:
     /// @brief Exterior Dirichlet data, zero or the screened field of the atomic charges.
@@ -38,14 +38,72 @@ class PbMolecular
                 double kappa, Boundary boundary = Boundary::Grounded, double tolerance = 1e-12,
                 int max_iterations = 500);
 
+    PbMolecular(PbMolecular&&) noexcept;
+    ~PbMolecular() override;
+
+    /// @brief Identify the molecular reaction term.
+    /// @return Style name.
+    [[nodiscard]] std::string name() const override { return "pb/molecular"; }
+    /// @brief The field uses all charges on one grid.
+    /// @return Always true.
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
+    /// @brief The moving dielectric interface has no implemented gradient.
+    /// @return Always false.
+    [[nodiscard]] bool provides_force() const override { return false; }
+    /// @brief Allocate the fixed-grid workspace.
+    /// @param ctx Driver setup context.
+    void build(const BuildContext& ctx) override;
+    /// @brief Add polar energy without writing forces or stress.
+    /// @param ctx Current evaluation context.
+    void launch(const LaunchContext& ctx) override;
+
     /// @brief Write only the polar reaction energy to the Frame in run units.
     /// @param frame Complete molecule with positions, types, charges and declared units.
     void calc_energy(Frame& frame);
 
+    /// @brief Intrinsic radii by type in run lengths.
+    /// @return Radii setting.
+    [[nodiscard]] const std::vector<double>& radii() const { return radii_; }
+    /// @brief Interior node counts.
+    /// @return Shape setting.
+    [[nodiscard]] std::array<int, 3> shape() const { return shape_; }
+    /// @brief Lower halo corner in run lengths.
+    /// @return Origin setting.
+    [[nodiscard]] std::array<double, 3> origin() const { return origin_; }
+    /// @brief Mesh spacing in run lengths.
+    /// @return Spacing setting.
+    [[nodiscard]] double spacing() const { return h_; }
+    /// @brief Relative permittivity of the solute.
+    /// @return Solute dielectric setting.
+    [[nodiscard]] double solute_dielectric() const { return inside_; }
+    /// @brief Relative permittivity of the solvent.
+    /// @return Solvent dielectric setting.
+    [[nodiscard]] double solvent_dielectric() const { return outside_; }
+    /// @brief Solvent probe radius in run lengths.
+    /// @return Solvent probe setting.
+    [[nodiscard]] double solvent_probe() const { return solvent_; }
+    /// @brief Ion probe radius in run lengths.
+    /// @return Ion probe setting.
+    [[nodiscard]] double ion_probe() const { return ion_; }
+    /// @brief Inverse screening length in inverse run lengths.
+    /// @return Kappa setting.
+    [[nodiscard]] double kappa() const { return kappa_; }
+    /// @brief Exterior potential rule.
+    /// @return Boundary setting.
+    [[nodiscard]] Boundary boundary() const { return boundary_; }
+    /// @brief Maximum relative L1 residual per solve.
+    /// @return Tolerance setting.
+    [[nodiscard]] double tolerance() const { return tolerance_; }
+    /// @brief Iteration limit per solve.
+    /// @return Max iterations setting.
+    [[nodiscard]] int max_iterations() const { return limit_; }
+
+    /// @brief Inspect the last completed calculation.
     /// @return Larger iteration count of the two solves in the last successful call.
-    [[nodiscard]] int iterations() const { return iterations_; }
+    [[nodiscard]] int iterations() const;
+    /// @brief Inspect the last completed calculation.
     /// @return Larger true relative L1 residual of the two solves, zero for zero sources.
-    [[nodiscard]] double residual() const { return residual_; }
+    [[nodiscard]] double residual() const;
 
   private:
     std::vector<double> radii_;
@@ -55,7 +113,8 @@ class PbMolecular
     Boundary boundary_;
     double tolerance_;
     int limit_;
-    int iterations_ = 0;
-    double residual_ = 0;
+    struct State;
+    std::unique_ptr<State> state_;
+    double reaction(const Frame& frame, double coulomb);
 };
 } // namespace ATV::cpu

@@ -9,6 +9,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <numbers>
 #include <numeric>
 #include <stdexcept>
@@ -86,19 +87,28 @@ double restrict_node(const Grid& g, const Field& f, int i)
 class Level
 {
   public:
-    explicit Level(Grid grid) : g_(grid), x_(grid.size), scratch_(grid.size) {}
+    explicit Level(Grid grid) : g_(grid), x_(grid.size), scratch_(grid.size), diag_(grid.size), inverse_(grid.size)
+    {
+        for (auto& e : edge_)
+            e.resize(grid.size);
+        if (*std::ranges::min_element(grid.n) >= 5)
+        {
+            Shape n = grid.n;
+            for (int& side : n)
+                side = (side - 1) / 2;
+            const auto coarse = lattice(n);
+            coarse_ = std::make_unique<Level>(coarse);
+            restricted_.resize(coarse.size);
+            dielectric_.resize(coarse.size);
+            screening_.resize(coarse.size);
+        }
+    }
 
     void setup(double uniform, const Field& eps, const Field& salt)
     {
         uniform_ = uniform;
         if (uniform == 0)
         {
-            for (auto& e : edge_)
-            {
-                e.resize(g_.size);
-            }
-            diag_.resize(g_.size);
-            inverse_.resize(g_.size);
             const Shape stride{1, g_.row, g_.plane};
             for (int d = 0; d < 3; ++d)
             {
@@ -117,36 +127,20 @@ class Level
                 inverse_[i] = 1 / sum;
             });
         }
-        if (*std::ranges::min_element(g_.n) < 5)
-        {
-            return;
-        }
         if (!coarse_)
-        {
-            Shape n = g_.n;
-            for (int& side : n)
-            {
-                side = (side - 1) / 2;
-            }
-            coarse_ = std::make_unique<Level>(lattice(n));
-            restricted_.resize(coarse_->g_.size);
-        }
+            return;
         auto& next = *coarse_;
-        Field dielectric;
-        Field screening;
         if (uniform == 0)
         {
-            const int size = next.g_.size;
-            dielectric.assign(size, eps.front());
-            screening.resize(size);
+            std::ranges::fill(dielectric_, eps.front());
             // Rediscretize the flux on 2h with volume-weighted material
             // coefficients and (2 kh)^2. Only the preconditioner sees these maps.
             coarse_nodes(g_, next.g_, [&](int i, int j) {
-                dielectric[j] = 0.125 * restrict_node(g_, eps, i);
-                screening[j] = 0.5 * restrict_node(g_, salt, i);
+                dielectric_[j] = 0.125 * restrict_node(g_, eps, i);
+                screening_[j] = 0.5 * restrict_node(g_, salt, i);
             });
         }
-        next.setup(uniform, dielectric, screening);
+        next.setup(uniform, dielectric_, screening_);
     }
 
     template <class Visit>
@@ -220,7 +214,7 @@ class Level
     Field x_, scratch_, diag_, inverse_;
     std::array<Field, 3> edge_;
     std::unique_ptr<Level> coarse_;
-    Field restricted_;
+    Field restricted_, dielectric_, screening_;
 };
 
 struct Result
@@ -237,7 +231,24 @@ double norm(const Field& f)
 
 double dot(const Field& a, const Field& b) { return std::inner_product(a.begin(), a.end(), b.begin(), 0.); }
 
-Result solve(Level& level, const Field& rhs, const Field& charge, double tolerance, int limit)
+class Workspace
+{
+  public:
+    explicit Workspace(Grid grid)
+        : level(grid), eps(grid.size), salt(grid.size), charge(grid.size), wet(grid.size), dry(grid.size), u(grid.size),
+          r(grid.size), p(grid.size), ap(grid.size)
+    {
+    }
+
+  private:
+    friend class ATV::cpu::PbMolecular;
+    Level level;
+    Field eps, salt, charge, wet, dry;
+    Result solve(const Field& rhs, double tolerance, int limit);
+    Field u, r, p, ap;
+};
+
+Result Workspace::solve(const Field& rhs, double tolerance, int limit)
 {
     const double scale = norm(rhs);
     if (scale == 0)
@@ -248,10 +259,9 @@ Result solve(Level& level, const Field& rhs, const Field& charge, double toleran
     {
         throw std::runtime_error("PbMolecular: nonfinite source");
     }
-    Field u(rhs.size());
-    Field r = rhs;
-    Field p(rhs.size());
-    Field ap(rhs.size());
+    std::ranges::fill(u, 0.);
+    r = rhs;
+    std::ranges::fill(p, 0.);
     double previous = 0;
     for (int step = 0; step < limit; ++step)
     {
@@ -347,12 +357,39 @@ void faces(const Grid& g, const Point& center, double q, double kh, Field& wet, 
 }
 } // namespace
 
+struct PbMolecular::State
+{
+  private:
+    friend class PbMolecular;
+    std::mutex mutex;
+    std::unique_ptr<Workspace> workspace;
+    int iterations = 0;
+    double residual = 0;
+
+    std::unique_lock<std::mutex> acquire()
+    {
+        std::unique_lock lock(mutex, std::try_to_lock);
+        if (!lock)
+            throw std::runtime_error("PbMolecular is already running");
+        return lock;
+    }
+
+    void prepare(const Shape& shape)
+    {
+        if (!workspace)
+            workspace = std::make_unique<Workspace>(lattice(shape));
+    }
+};
+
+PbMolecular::PbMolecular(PbMolecular&&) noexcept = default;
+PbMolecular::~PbMolecular() = default;
+
 PbMolecular::PbMolecular(Field radii, Shape shape, Point origin, double spacing, double solute_dielectric,
                          double solvent_dielectric, double solvent_probe, double ion_probe, double kappa,
                          Boundary boundary, double tolerance, int max_iterations)
     : radii_(std::move(radii)), shape_(shape), origin_(origin), h_(spacing), inside_(solute_dielectric),
       outside_(solvent_dielectric), solvent_(solvent_probe), ion_(ion_probe), kappa_(kappa), boundary_(boundary),
-      tolerance_(tolerance), limit_(max_iterations)
+      tolerance_(tolerance), limit_(max_iterations), state_(std::make_unique<State>())
 {
     lattice(shape_);
     const auto positive = [](double v) { return v > 0 && std::isfinite(v); };
@@ -384,7 +421,45 @@ PbMolecular::PbMolecular(Field radii, Shape shape, Point origin, double spacing,
     }
 }
 
+int PbMolecular::iterations() const
+{
+    auto lock = state_->acquire();
+    return state_->iterations;
+}
+
+double PbMolecular::residual() const
+{
+    auto lock = state_->acquire();
+    return state_->residual;
+}
+
+void PbMolecular::build(const BuildContext& ctx)
+{
+    if (ctx.runtime.units.dielectric != 1)
+        throw std::invalid_argument("PbMolecular: set global dielectric to one");
+    auto lock = state_->acquire();
+    state_->prepare(shape_);
+}
+
+void PbMolecular::launch(const LaunchContext& ctx)
+{
+    auto lock = state_->acquire();
+    const double energy = reaction(ctx.frame, ctx.runtime.units.coulomb_constant());
+    ctx.frame.meta.get(kEnergy) += energy;
+    ctx.frame.meta.get(kEnergyPair) += energy;
+}
+
 void PbMolecular::calc_energy(Frame& frame)
+{
+    auto lock = state_->acquire();
+    const auto style = units::frame_profile(frame);
+    const auto run =
+        units::for_frame(style == "electronic" ? units::UnitSystem::electronic() : units::from_style(style), frame);
+    state_->prepare(shape_);
+    frame.meta.get(kEnergy) = reaction(frame, run.coulomb_constant());
+}
+
+double PbMolecular::reaction(const Frame& frame, double coulomb)
 {
     if (frame.nlocal() == 0 || frame.nghost() != 0)
     {
@@ -397,23 +472,24 @@ void PbMolecular::calc_energy(Frame& frame)
             throw std::invalid_argument("PbMolecular: supply atom types, charges and coordinates");
         }
     }
-    const auto style = units::frame_profile(frame);
-    const auto run =
-        units::for_frame(style == "electronic" ? units::UnitSystem::electronic() : units::from_style(style), frame);
-    internal::OpenPositions open(frame);
-    const auto& input = std::as_const(frame);
-    const auto x = input.span(kAtom_x);
-    const auto y = input.span(kAtom_y);
-    const auto z = input.span(kAtom_z);
-    const auto types = input.span(kAtom_type);
-    const auto q = input.span(kAtom_charge);
+    const auto* images =
+        frame.has("atoms", "image") && !frame.block("atoms").unset("image") ? frame.span(kAtom_image).data() : nullptr;
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    const auto types = frame.span(kAtom_type);
+    const auto q = frame.span(kAtom_charge);
     const Grid grid = lattice(shape_);
     const double kh = kappa_ * h_;
-    Field eps(grid.size, outside_);
-    Field salt(grid.size, internal::pb_screening(outside_, kh, true));
-    Field charge(grid.size);
-    Field wet(grid.size);
-    Field dry(grid.size);
+    auto& work = *state_->workspace;
+    auto& charge = work.charge;
+    auto& wet = work.wet;
+    auto& dry = work.dry;
+    std::ranges::fill(work.eps, outside_);
+    std::ranges::fill(work.salt, internal::pb_screening(outside_, kh, true));
+    std::ranges::fill(charge, 0.);
+    std::ranges::fill(wet, 0.);
+    std::ranges::fill(dry, 0.);
     for (int atom = 0; atom < frame.nlocal(); ++atom)
     {
         if (static_cast<std::size_t>(types[atom]) >= radii_.size() || !std::isfinite(q[atom]))
@@ -423,6 +499,12 @@ void PbMolecular::calc_energy(Frame& frame)
         const double radius = radii_[types[atom]];
         const double exclusion = (radius + ion_) / h_;
         Point center{x[atom], y[atom], z[atom]};
+        if (images)
+        {
+            const auto shift = internal::image_offset(frame.box, images, atom);
+            for (int d = 0; d < 3; ++d)
+                center[d] += shift[d];
+        }
         Shape cell{};
         for (int d = 0; d < 3; ++d)
         {
@@ -434,10 +516,10 @@ void PbMolecular::calc_energy(Frame& frame)
             }
             cell[d] = static_cast<int>(center[d]);
         }
-        paint(grid, center, (radius + solvent_) / h_, inside_, eps);
+        paint(grid, center, (radius + solvent_) / h_, inside_, work.eps);
         if (kh != 0)
         {
-            paint(grid, center, exclusion, 0, salt);
+            paint(grid, center, exclusion, 0, work.salt);
         }
         if (q[atom] == 0)
         {
@@ -466,20 +548,19 @@ void PbMolecular::calc_energy(Frame& frame)
     Result reference{};
     if (inside_ != outside_ || kh != 0)
     {
-        Level level(grid);
-        level.setup(0, eps, salt);
-        solution = solve(level, wet, charge, tolerance_, limit_);
-        level.setup(inside_, {}, {});
-        reference = solve(level, dry, charge, tolerance_, limit_);
+        work.level.setup(0, work.eps, work.salt);
+        solution = work.solve(wet, tolerance_, limit_);
+        work.level.setup(inside_, {}, {});
+        reference = work.solve(dry, tolerance_, limit_);
     }
-    const double energy = 0.5 * run.coulomb_constant() * (solution.work - reference.work) / h_;
+    const double energy = 0.5 * coulomb * (solution.work - reference.work) / h_;
     if (!std::isfinite(energy))
     {
         throw std::runtime_error("PbMolecular: nonfinite reaction energy");
     }
-    frame.meta.get(kEnergy) = energy;
-    iterations_ = std::max(solution.iterations, reference.iterations);
-    residual_ = std::max(solution.residual, reference.residual);
+    state_->iterations = std::max(solution.iterations, reference.iterations);
+    state_->residual = std::max(solution.residual, reference.residual);
+    return energy;
 }
 
 } // namespace ATV::cpu

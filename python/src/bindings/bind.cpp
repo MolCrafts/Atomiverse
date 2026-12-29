@@ -182,6 +182,7 @@ NB_MODULE(_atomiverse, m)
         const ATV::cpu::QmmmOniom* oniom = nullptr;
 #endif
         bool requires_charge = false;
+        bool requires_type = false;
         bool water_tags = false;
 #ifdef ATV_HAS_POTENTIALS
         std::vector<ATV::cpu::task::BondHarmonicParams> springs;
@@ -261,6 +262,14 @@ NB_MODULE(_atomiverse, m)
             [](EvaluateHandle& self, ATV::cpu::PimInducedDipole& method) {
                 self.driver.set_evaluator_ref(method);
                 self.requires_charge = true;
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::PbMolecular& method) {
+                self.driver.set_evaluator_ref(method);
+                self.requires_charge = true;
+                self.requires_type = true;
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
@@ -363,6 +372,8 @@ NB_MODULE(_atomiverse, m)
 #endif
                 if (self.water_tags)
                     require_water_tags(*frame);
+                if (self.requires_type && !has_molpy_column(*frame, "atoms", "type_id"))
+                    throw nb::value_error("PbMolecular requires atoms.type_id");
                 if (self.requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
                 {
                     throw std::runtime_error("Coulomb evaluation requires a "

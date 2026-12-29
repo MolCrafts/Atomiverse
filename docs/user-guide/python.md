@@ -1179,6 +1179,25 @@ energy and dispersion. It supports a single fixed grid and linear screening.
 Use a complete molecule without ghost atoms. Image flags restore unwrapped
 positions. No periodic copies enter the field.
 
+To add the reaction energy to other terms at the same geometry, register
+the method with `Evaluate`. For example, using the frame above,
+
+```python
+evaluation = atv.Evaluate(units="real").set_evaluator(pb)
+evaluation.run(frame)
+print(frame.meta["energy"], pb.spacing, pb.radii)
+```
+
+The driver clears forces and stress at the start of each pass. Only other
+terms contribute to those quantities. Use the combined energy for fixed
+geometries only, since it lacks the polar gradient.
+
+Each constructor argument is a read-only property with the same name.
+The radii, shape and origin are returned as copies. The method reuses grid
+storage across calls. Use separate instances for concurrent calculations.
+An overlapping solve or diagnostic read on a busy instance raises
+`RuntimeError`. Read `iterations` and `residual` after the solve returns.
+
 The lower halo corner is `origin`. Along each axis the interior nodes
 are $o+ih$ for $i=1,\ldots,n$, where $h$ is `spacing`. Use frame lengths
 for all distances and inverse frame lengths for $\kappa$. Both dielectric
