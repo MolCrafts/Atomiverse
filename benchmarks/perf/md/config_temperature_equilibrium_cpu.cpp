@@ -1,4 +1,11 @@
 /// @brief Configurational temperature sampled during velocity Verlet in a Born liquid.
+// atv_perf run --case md.config-temperature-equilibrium-cpu --size 36 --steps 100 --threads 1 --warmup 1 --repeats 5
+// 46,656 unit masses at density 0.8 after 500 CSVR steps (T=1, tau=0.1, seed 9147).
+// Shifted Born, cutoff 2.5, skin 0.3, dt=0.002. Alternate Python MD.run(frame, 100)
+// and LAMMPS 22 Jul 2025 Update 4 run 100 (fix nve, external callback on the Born
+// half list at steps 1,11,...,91) from the same snapshot after one warm-up each.
+// AMD EPYC 9655, one busy thread each, load 112-122. Best of five in seconds
+// Python 1.66111, LAMMPS 2.60369. Separate native atv_perf 1.73056.
 #include "../components/host.h"
 #include "atomiverse/cpu/dynamics/configurational_temperature.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
@@ -53,7 +60,8 @@ ATV_PERF_CASE(s, {"md.config-temperature-equilibrium-cpu",
     s.metric("mean_force_sq", observer.mean().force_sq, "lj");
     s.metric("mean_laplacian", observer.mean().laplacian, "lj");
     s.metric("mean_temperature", observer.mean().temperature, "lj");
-    s.check_invariant("samples", std::abs(static_cast<double>(observer.samples() - (steps + 9) / 10)), 0, "count",
+    const BigInt expected_samples = (steps + 9) / 10;
+    s.check_invariant("samples", std::abs(static_cast<double>(observer.samples() - expected_samples)), 0, "count",
                       "Sample the first step and every tenth step thereafter");
     s.check_invariant("ratio",
                       std::abs(observer.mean().temperature - observer.mean().force_sq / observer.mean().laplacian),
