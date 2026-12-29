@@ -103,7 +103,7 @@ def test_evaluate_drops_site_after_cutoff_crossing():
 
 
 def test_evaluate_embeds_each_charge_beside_its_closest_reconstructed_atom():
-    # PySCF 2.15.1, qmmm.add_mm_charges, neutral singlet RHF/STO-3G, MINAO,
+    # PySCF 2.15.1, qmmm.add_mm_charges, neutral singlet RHF/6-31G, MINAO,
     # conv_tol=1e-11, conv_tol_grad=sqrt(1e-11). In the 10 Å cube the nearest
     # hosts are H, F, H. Shift H and sites 1 and 3 by -10 Å along x, then
     # multiply by 1.8897261245650618 for the molecular input in bohr.
@@ -112,13 +112,13 @@ def test_evaluate_embeds_each_charge_beside_its_closest_reconstructed_atom():
     whole = wrapped.copy()
     whole[[1, 2, 4], 0] -= 10
     shifted = wrapped + 10 * np.array([[1, 0, -1], [0, -1, 0], [-1, 1, 0], [0, 0, 1], [1, -1, 0]])
-    energy = -98.5599704391445
+    energy = -99.96348129554538
     forces = [
-        [0.060621713945101, -0.002789160497430, 0.006278881043616],
-        [-0.061436438858046, 0.000767121203562, -0.006965122865403],
-        [0.000142550785622, 0.003457867801250, 0.001093103602364],
-        [0.000868692023627, -0.001444741343165, -0.000443017022067],
-        [-0.000196517896313, 0.000008912835786, 0.000036155241492],
+        [-0.002320034214992, 0.009250197556537, 0.003024197391120],
+        [0.000836050272397, -0.012638237521150, -0.004176059288091],
+        [0.000398329261019, 0.006134178625471, 0.001957781483701],
+        [0.001449829532721, -0.002765354919456, -0.000873665253768],
+        [-0.000364174851148, 0.000019216258595, 0.000067745667037],
     ]
     for xyz in (wrapped, whole, shifted):
         frame = molpy.Frame()
@@ -133,7 +133,7 @@ def test_evaluate_embeds_each_charge_beside_its_closest_reconstructed_atom():
         atoms.insert("charge", np.array([0.0, 0.0, 0.31, -0.23, 0.17]))
         frame["atoms"] = atoms
         term = atv.scf.QmmmElectrostatic([], 4.95, 4.95)
-        term.set_evaluator(atv.scf.RHF("STO-3G", tol=1e-11, max_iter=100))
+        term.set_evaluator(atv.scf.RHF("6-31G", tol=1e-11, max_iter=100))
         driver = atv.Evaluate(units="metal").set_evaluator(term)
         driver.set_neighbor(atv.neighbor.NeighborList(4.95, 0.3)).run(frame)
         assert term.last_n_links() == term.last_vdw_energy() == 0
