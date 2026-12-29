@@ -104,7 +104,7 @@ SparseMatrix stiffness(const Frame& frame, const Element& element, const WeakFor
     std::vector<double> matrix(static_cast<std::size_t>(size) * size);
     std::vector<bool> used(nodes, false);
     const auto* material = dynamic_cast<const Elasticity*>(&weak_form);
-    const bool nodal = material && material->volumetric_strain() == VolumetricStrain::Nodal;
+    const bool nodal = material != nullptr && material->volumetric_strain() == VolumetricStrain::Nodal;
     if (nodal && !dynamic_cast<const LinearTetrahedron*>(&element))
         throw std::invalid_argument("Elasticity: use LinearTetrahedron for Nodal volumetric strain or select Element");
     std::vector<NodalVolume> volumes(nodal ? nodes : 0);

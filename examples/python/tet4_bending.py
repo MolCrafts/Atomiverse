@@ -54,7 +54,7 @@ def bending_mesh(m: int) -> tuple[molpy.Frame, int]:
 
 
 def main() -> None:
-    problem = fe.StaticProblem()
+    problem = fe.StaticProblem(tol=1e-10)
     problem.set_element(fe.LinearTetrahedron())
     problem.set_linear_solver(fe.BandCholesky())
     print("   m    tets     rule    tip error   work error    residual")
