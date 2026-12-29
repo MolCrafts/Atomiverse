@@ -287,6 +287,7 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size, bool require_embe
     if (embedding_)
     {
         const auto capacity = frame.nlocal() - n_qm_real_;
+        site_hosts_.reserve(frame.nlocal());
         site_user_rows_.reserve(capacity);
         embedding_->embedding_sites(capacity).clear();
     }
@@ -464,9 +465,9 @@ void QmSubsystem::place_sites_(const Frame& frame)
         return;
     }
     const auto charge = std::as_const(frame).span(kAtom_charge);
-    const StorageReal* x = frame.span(kAtom_x);
-    const StorageReal* y = frame.span(kAtom_y);
-    const StorageReal* z = frame.span(kAtom_z);
+    const StorageReal* x = std::as_const(*qm_frame_).span(kAtom_x);
+    const StorageReal* y = std::as_const(*qm_frame_).span(kAtom_y);
+    const StorageReal* z = std::as_const(*qm_frame_).span(kAtom_z);
     auto& sites = embedding_->embedding_sites(0);
     sites.clear();
     for (std::size_t j = 0; j < site_hosts_.size(); ++j)
@@ -474,11 +475,11 @@ void QmSubsystem::place_sites_(const Frame& frame)
         const auto& host = site_hosts_[j];
         if (host.qm < 0)
             continue;
-        // The image next to the closest QM atom.
-        const int i = qm_rows_[host.qm];
-        sites.push_back({.x = length_to_qm_(x[i] + host.d[0]),
-                         .y = length_to_qm_(y[i] + host.d[1]),
-                         .z = length_to_qm_(z[i] + host.d[2]),
+        // The host is already in engine units. Only the minimum-image displacement needs conversion.
+        const int i = host.qm;
+        sites.push_back({.x = x[i] + length_to_qm_(host.d[0]),
+                         .y = y[i] + length_to_qm_(host.d[1]),
+                         .z = z[i] + length_to_qm_(host.d[2]),
                          .q = charge_to_qm_(static_cast<double>(charge[j]))});
         site_user_rows_.push_back(static_cast<int>(j));
     }
