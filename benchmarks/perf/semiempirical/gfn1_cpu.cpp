@@ -24,4 +24,13 @@ ATV_PERF_CASE(s, {"semiempirical.gfn1-cpu",
         gfn1_formamide<ATV::cpu::Evaluate, ATV::cpu::semiempirical::GFN1>(s);
     }
 }
+
+ATV_PERF_CASE(s, {"semiempirical.gfn1-orbitals-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "GFN1 spatial orbital spectrum and frontier gap with analytic forces",
+                  {"polyene"}})
+{
+    gfn1_polyene(s);
+}
 } // namespace

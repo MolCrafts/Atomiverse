@@ -43,48 +43,6 @@ TEST(GFN1, ConstructorStartsColdWithEmptyDiagnostics)
     EXPECT_TRUE(std::isnan(g.last_energy()));
 }
 
-// xtb 6.8.0, qm::make_water() in angstrom, --gfn 1 --chrg 0 --uhf 0
-// --etemp 10000 --acc 0.0001 --iterations 500 --norestart --grad --json.
-TEST(GFN1, LastOrbitalEnergiesIncludesVirtualLevelsAfterDestroy)
-{
-    auto frame = qm::make_water();
-    GFN1 method{0, 1, 10000};
-    method.set_convergence(2e-9);
-    method.set_max_iter(500);
-    method.calc_energy(frame);
-    const auto levels = method.last_orbital_energies();
-    ASSERT_EQ(levels.size(), 8U);
-    EXPECT_EQ(levels.size(), method.last_occupations().size());
-    // xtbout.json "orbital energies / eV", first and last.
-    EXPECT_NEAR(levels.front(), -20.66414538, 1e-4);
-    EXPECT_NEAR(levels.back(), 12.54560730, 1e-4);
-}
-
-TEST(GFN1, LastHomoLumoGapUsesIntegerFrontier)
-{
-    auto frame = qm::make_water();
-    GFN1 method{0, 1, 10000};
-    method.set_convergence(2e-9);
-    method.set_max_iter(500);
-    method.calc_forces(frame);
-    ASSERT_EQ(method.last_occupations().size(), 8U);
-    EXPECT_GT(method.last_occupations()[4], 0.);
-    // xtbout.json "HOMO-LUMO gap / eV" for the same thermal water.
-    EXPECT_NEAR(method.last_homo_lumo_gap(), 9.34284106, 1e-4);
-}
-
-TEST(GFN1, LastHomoLumoGapNeedsBothFrontierLevels)
-{
-    auto frame = qm::make_h2();
-    for (int charge : {2, -6})
-    {
-        GFN1 method{charge};
-        method.calc_energy(frame);
-        EXPECT_EQ(method.last_orbital_energies().size(), 4U);
-        EXPECT_TRUE(std::isnan(method.last_homo_lumo_gap()));
-    }
-}
-
 TEST(GFN1, LaunchRejectsUnsupportedElement)
 {
     GFN1 g;

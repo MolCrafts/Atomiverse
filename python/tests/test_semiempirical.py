@@ -1279,10 +1279,27 @@ def test_gfn1_orbital_spectrum(case, kelvin):
     np.testing.assert_allclose(method.last_orbital_energies(), expected, rtol=0, atol=1e-4)
     assert method.last_homo_lumo_gap() == pytest.approx(gap, abs=1e-4, rel=0)
     assert levels[0] == 42
+    if case == "water" and kelvin == 10000:
+        # Thermal filling must not move the integer frontier.
+        assert method.last_occupations().shape == (8,)
+        assert 0 < method.last_occupations()[4] < 1
 
 
-@pytest.mark.parametrize("setter, value", [("set_convergence", 1e-10), ("set_mixing", 0.3), ("set_max_iter", 500)])
-def test_gfn1_orbital_controls(setter, value):
+@pytest.mark.parametrize("charge", [2, -6])
+def test_gfn1_gap_requires_both_frontier_levels(charge):
+    # H2 has four spatial levels and 2 - charge electrons. Either all
+    # levels are empty (no HOMO) or all are doubly occupied (no LUMO).
+    method = atv.semiempirical.GFN1(charge=charge)
+    assert method.calc_energy(_make_h2_frame(0.74)).converged
+    assert method.last_orbital_energies().size == 4
+    assert np.isnan(method.last_homo_lumo_gap())
+
+
+@pytest.mark.parametrize(
+    "setter, control, value",
+    [("set_convergence", "tol", 1e-10), ("set_mixing", "mix_beta", 0.3), ("set_max_iter", "max_iter", 500)],
+)
+def test_gfn1_orbital_controls(setter, control, value):
     method = atv.semiempirical.GFN1(electronic_temperature=10000)
     method.calc_energy(_make_ch4_frame())
     levels = method.last_orbital_energies()
@@ -1292,6 +1309,8 @@ def test_gfn1_orbital_controls(setter, value):
     change = getattr(method, setter)
     with pytest.raises(ValueError, match="GFN1"):
         change(0)
+    np.testing.assert_array_equal(method.last_orbital_energies(), levels)
+    change(getattr(method, control))
     np.testing.assert_array_equal(method.last_orbital_energies(), levels)
     change(value)
     _assert_gfn1_empty(method)

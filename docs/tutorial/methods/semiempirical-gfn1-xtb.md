@@ -67,10 +67,16 @@ Both results use eV in every Frame unit style.
 
 Read the results after `calc_energy`, `calc_forces` or a run of `Evaluate` that
 borrows the method. Python returns an independent array. The C++ span lasts
-until the next evaluation or a change of SCC controls. Before a successful
-solve, after a failed solve or after changing a control, the array is empty
-and the gap is NaN. With zero or all alpha levels filled, the spectrum is
-available but the gap is NaN.
+until the next evaluation or a change of SCC controls. With zero or all
+alpha levels filled, the spectrum is available but the gap is NaN.
+
+On CPU, a failed SCC solve or a change to the convergence tolerance, mixing
+fraction or iteration limit resets the method to its initial result state.
+The orbital energies, occupations and charges are empty. The gap, free energy
+and internal energy are NaN. The electron count, entropy, SCC iteration count
+and residual are zero. Setting a control to its current value or passing a
+value the setter rejects preserves the previous result. A failed
+`calc_energy` or `calc_forces` call leaves the Frame unchanged.
 
 Subtract the molecular charge from the neutral valence count to get N.
 At or below 0.1 K with u unpaired electrons, (N − u)/2 orbitals hold pairs, followed by u

@@ -156,6 +156,7 @@ semiempirical.dftb2,semiempirical/dftb2-scc,DFTB+,
 semiempirical.dftb2-kpoints,semiempirical/multi-k-periodic-dftb2,DFTB+,
 semiempirical.gfn0-forces,semiempirical/gfn0,xtb,--size 256
 semiempirical.gfn1,semiempirical/gfn1,xtb,--size 88
+semiempirical.gfn1-orbitals,semiempirical/gfn1-orbital-spectrum,xtb,--variant polyene --size 280 --threads 1
 semiempirical.gfn2,semiempirical/gfn2,xtb,
 semiempirical.ipea-forces,semiempirical/ipea-xtb,xtb,--size 256
 semiempirical.ipea-hessian,semiempirical/ipea-xtb,xtb,
