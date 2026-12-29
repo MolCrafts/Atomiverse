@@ -444,8 +444,11 @@ TEST(GpwDft, CalcEnergyWithOrbitalTransformationLeavesAStationaryExcitedState)
     EXPECT_NEAR(result.e_total, ground.e_total, 1e-7);
 }
 
+namespace
+{
+
 /// Triplet O2 in a minimal basis.
-static GpwResult oxygen(bool transformation, double u_ev, const ATV::electronic::MonkhorstPack& k_points, int max_iter)
+GpwResult oxygen(bool transformation, double u_ev, const ATV::electronic::MonkhorstPack& k_points, int max_iter)
 {
     using namespace ATV;
     cpu::Frame frame(2);
@@ -468,6 +471,8 @@ static GpwResult oxygen(bool transformation, double u_ev, const ATV::electronic:
     method.build(frame);
     return method.calc_energy(frame);
 }
+
+} // namespace
 
 TEST(GpwDft, CalcEnergyWithOrbitalTransformationAgreesWithDiagonalizationForTwoSpins)
 {

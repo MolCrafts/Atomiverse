@@ -109,7 +109,7 @@ struct DosResult
 
 /// @brief High-symmetry-path band structure (NSCF on frozen \(V_\mathrm{eff}\)).
 ///
-/// The SCF uses the parameters of `method` (`ecut_ry`, `k_mesh`, `xc`, …).
+/// The SCF uses the parameters of `method` (`ecut_ry`, `k_points`, `xc`, …).
 /// The path is `set_diamond_path(4)` unless a `set_*path` changes it.
 ///
 /// **Collinear spin** (`PW::set_spin`): fixed-occupation SCF with
