@@ -315,6 +315,7 @@ atv_unit_test(cpu/path/internal/test_static_forces.cpp REQUIRES PATH EVALUATE NE
 atv_unit_test(cpu/path/test_dimer.cpp REQUIRES PATH)
 atv_unit_test(cpu/path/test_mecp.cpp REQUIRES PATH)
 atv_unit_test(cpu/path/test_eigenvector_following.cpp REQUIRES PATH)
+atv_unit_test(cpu/path/test_growing_string.cpp REQUIRES PATH)
 atv_unit_test(cpu/path/test_hremd.cpp REQUIRES PATH MD EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/path/test_irc.cpp REQUIRES PATH)
 atv_unit_test(cpu/path/test_neb.cpp REQUIRES PATH)

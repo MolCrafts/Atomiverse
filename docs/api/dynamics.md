@@ -661,3 +661,23 @@ See the [fixed substrate example](../user-guide/methods.md#locking-a-substrate) 
 [string example](../user-guide/methods.md#following-a-fixed-image-string).
 
 ::: ATV::cpu::path::StringMethod
+
+## Growing string
+
+`atv.path.GrowingString(spacing, step=0.01, max_iter=200, f_tol=0.05)`
+uses the same endpoint, evaluator, neighbor and fixed-row conventions as
+`StringMethod`. Supply a finite positive `spacing` in run length units.
+The [growing string example](../user-guide/methods.md#growing-a-string-from-both-ends)
+shows how to choose the growth distance and read a barrier.
+
+`run(start_frame, end_frame)` returns the number of paired growth and
+joined sweeps. Read `joined` before treating the images as a continuous
+path and `converged` for the final force test. `n_images` counts both
+endpoints and all inserted images, even on a partial path. It is zero
+before a run or after a failed run. Use zero-based `image(i)`, `energy(i)`
+and `max_energy()` for physical results. After joining, `projected_force(i)`
+returns the **final** normal force in atom-major xyz order for each
+interior index. Fixed rows have zero projection and retain their physical
+reactions in `image(i)`.
+
+::: ATV::cpu::path::GrowingString

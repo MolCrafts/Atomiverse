@@ -633,6 +633,82 @@ stationary point requires further refinement.
 capture. Python functions require the CPU class. The product of image and
 particle counts must fit within 715827882 entries on CUDA.
 
+## Growing a string from both ends
+
+Use `atv.path.GrowingString` when you know a useful distance between new
+images but want the path to determine the image count. This example needs
+`ATV_BUILD_PATH`. In metal units the potential is
+$V=(x^2-1)^2+(y^2+z^2)/2$. Any continuous path between the minima must
+cross $x=0$, where $V$ is at least 1 eV. The straight string passes through
+the origin and reaches exactly that barrier.
+
+```python
+import molpy
+import numpy as np
+
+import atomiverse as atv
+
+
+def endpoint(x):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    atoms = molpy.Block()
+    atoms.insert("x", np.array([x], dtype=float))
+    for key in ("y", "z"):
+        atoms.insert(key, np.zeros(1))
+    frame["atoms"] = atoms
+    return frame
+
+
+def well(frame):
+    atoms = frame["atoms"]
+    x, y, z = (np.asarray(atoms[k]) for k in "xyz")
+    frame.meta["energy"] = float(np.sum((x**2 - 1) ** 2 + (y**2 + z**2) / 2))
+    atoms["fx"], atoms["fy"], atoms["fz"] = 4 * x * (1 - x**2), -y, -z
+
+
+band = atv.path.GrowingString(spacing=0.3, step=0.01, max_iter=100, f_tol=1e-9)
+band.set_evaluator(well)
+sweeps = band.run(endpoint(-1), endpoint(1))
+if not band.joined or not band.converged:
+    raise RuntimeError("Increase the sweep budget or inspect the images")
+print(sweeps, band.n_images, band.max_energy() - band.energy(0))  # 4, 9, 1 eV
+```
+
+This Cartesian variant of the double-ended growing string (Peters, Heyden,
+Bell and Chakraborty, *J. Chem. Phys.* **120**, 7877, 2004) works on mobile
+coordinates. Supply distinct endpoints in the same continuous Cartesian
+coordinate system and row order. To lock whole atoms, give both Frames
+the same int32 `atoms.fixed` flags and bit-identical locked positions.
+For pair interactions, register a neighbor list with `set_neighbor`.
+
+Let $h$ be `spacing`, $L,R$ the current tips, $d=\|R-L\|$ and $t=(R-L)/d$.
+While $d>2h$, each sweep inserts $L+ht$ and $R-ht$ using the same tips.
+Only the new images relax, once each. For normal force
+$P=F-t(t\cdot F)$, the displacement is
+$P\min(\mathrm{step},h/(2\|P\|))$ or zero when $P=0$.
+Together the two relaxations can restore at most $h$ of the $2h$ closed
+by insertion. Earlier images stay frozen during growth.
+
+The next sweep joins the chains with one midpoint and redistributes
+the images at equal arc intervals along the polyline. As in the simplified
+string method (E, Ren and Vanden-Eijnden, *J. Chem. Phys.* **126**, 164103,
+2007), all interior images then use the same snapshot. Each tangent follows
+the chord between neighboring images. A step along the normal force is
+limited to a quarter of the chord length. A zero chord retains the whole
+mobile force without that limit. Each update redistributes and reevaluates
+the string. The growth distance need not equal the final chord lengths.
+For $M$ images of $N$ atoms the band uses $O(MN)$ storage. Each joined
+force check costs $M$ evaluations plus $O(MN)$ work for the geometry.
+
+`max_iter` counts paired insertions and joined sweeps. The first joined
+sweep checks the redistributed band and takes one step if needed.
+Convergence requires every interior normal force norm strictly below
+`f_tol` on the returned images. Zero disables early convergence. If the
+budget expires during growth, `joined` and `converged` are both false.
+The images then describe two evaluated chains in path order, with a gap
+between their tips. Their maximum energy can miss the barrier.
+
 ## Finding a barrier with climbing-image NEB
 
 This quartic bond has minima at lengths of 1 and 3 Å. Stretch it about its center

@@ -41,7 +41,7 @@ triclinic cell updates require an evaluator with triclinic support.
 | NEB prescribed initial band | ✓ | ○ | [evidence](../../python/tests/test_path.py) |
 | CI-NEB | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/chain-of-states) |
 | Dimer | ✓ | ✓ | Cartesian rotation and reflected translation via `Dimer::run`. Signed and coupled quadratic checks in [`path/saddle-search`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/saddle-search). [evidence](../../python/tests/test_dimer.py) |
-| Growing string | ○ | ○ | Growing a path requires inserting images during optimization. |
+| Growing string | ✓ | ○ | Growing a path requires inserting images during optimization. [evidence](../../python/tests/test_path.py) |
 | Fixed-image simplified string | ✓ | ✓ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/chain-of-states) |
 | Fixed substrate atoms in NEB and string paths | ✓ | ○ | [evidence](../../python/tests/test_path_fixed_class2.py) |
 | Fixed Cartesian axes in dimer searches | ✓ | ○ | [evidence](../../python/tests/test_dimer.py) |
