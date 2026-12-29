@@ -959,6 +959,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/adc.cpp
             src/cpu/scf/internal/ea_adc.cpp
             src/cpu/scf/g0w0.cpp
+            src/cpu/scf/g0w0_cd.cpp
             src/cpu/scf/rpa.cpp
             src/cpu/scf/bse.cpp
             src/cpu/scf/rhf.cpp

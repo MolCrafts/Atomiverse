@@ -249,6 +249,12 @@ Constructors
     within double-precision machine epsilon of zero or a nonfinite linearization
     raises RuntimeError.
 
+    For selected levels, call ``G0W0(rhf).solve_cd(orbitals, nw=100, eta_ha=0.001)``.
+    Contour deformation returns energies in Hartree in the supplied zero-based
+    orbital order. It requires converged unfitted RHF and nonlinear roots.
+    Screening uses all orbitals and spherical def2-universal-jkfit. A failed
+    RHF call invalidates both routes until the next successful solve.
+
 ``NEVPT2(rhf).calc_energy(frame, ncas, nelecas)``
     Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
     orbitals and an even electron count. Returned energies are in Hartree,

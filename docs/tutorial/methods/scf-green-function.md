@@ -190,6 +190,49 @@ The quasiparticle gap exceeds the RHF gap for this molecule.
 - van Setten et al., *J. Chem. Theory Comput.* **11**, 5665 (2015).
 - PySCF spectral: Berkelbach et al., `pyscf.gw.gw_exact`.
 
+## Contour deformation for selected orbitals
+
+Use `solve_cd` when you want individual quasiparticle energies. This water
+example requests the oxygen core level, HOMO and LUMO in that order.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+rhf = atv.scf.RHF("STO-3G", max_iter=200)
+rhf.set_convergence(1e-11, 1e-9)
+rhf.calc_energy(frame)
+core, homo, lumo = atv.scf.G0W0(rhf).solve_cd([0, 4, 5])
+print(core, homo, lumo)  # about -20.03642, -0.33071, 0.60887 Ha
+```
+
+The C++ call is `G0W0{rhf}.solve_cd({0, 4, 5})`. Indices are zero-based.
+The returned list follows the requested order and the Frame retains the
+RHF energy. Start from converged, unfitted closed-shell RHF with integer
+occupations and a positive gap. All orbitals contribute to screening, which
+uses spherical def2-universal-jkfit on supported elements. Exact exchange
+cancels the RHF mean-field contribution.
+
+The imaginary-axis integral uses `nw` mapped Gauss–Legendre points
+(default 100, scale 0.5 Ha). The positive broadening `eta_ha` defaults to
+0.001 Ha. Each secant trial adds residues of the orbital poles strictly
+between the trial energy and midgap. This selects a local nonlinear root
+near the RHF level and excludes `linearized=True`. The solve raises an
+error if a step of at most 1e-11 Ha and a residual of at most 1e-9 Ha
+are not reached within 100 iterations. See Zhu and Chan,
+[JCTC 17, 727 (2021)](https://doi.org/10.1021/acs.jctc.0c00704).
+
 ## bse-h2-sto3g — BSE@G0W0, H₂ / STO-3G {#bse-h2-sto3g}
 
 One-shot BSE@G0W0: spectral \(G_0W_0\) QP energies (the

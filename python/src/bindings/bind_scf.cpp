@@ -1486,7 +1486,18 @@ void bind_scf(nb::module_& m)
             "Return DirectRPAResult without changing the Frame. The latest "
             "rhf.calc_energy(frame) must have completed and converged.");
 
-    using SpectralGW = ATV::cpu::scf::G0W0<RHF>;
+    struct GW
+    {
+        MethodHandle<RHF>& rhf;
+        bool linearized;
+
+        const RHF& reference() const
+        {
+            if (!rhf.completed)
+                throw std::runtime_error("G0W0: no SCF result — call calc_energy(frame) first");
+            return rhf.method;
+        }
+    };
     using ATV::cpu::scf::G0W0Result;
     nb::class_<G0W0Result>(m, "G0W0Result",
                            "RHF and quasiparticle spectra in MO order (Hartree). Gap, IP "
@@ -1500,19 +1511,27 @@ void bind_scf(nb::module_& m)
         .def_ro("gap_ev", &G0W0Result::gap_ev)
         .def_ro("ip_ev", &G0W0Result::ip_ev)
         .def_ro("ea_ev", &G0W0Result::ea_ev);
-    nb::class_<SpectralGW>(m, "G0W0", "Spectral G0W0 with direct-RPA screening on RHF.")
+    nb::class_<GW>(m, "G0W0", "Spectral or contour-deformation G0W0 on a closed-shell RHF reference.")
+        .def(nb::init<MethodHandle<RHF>&, bool>(), nb::arg("rhf"), nb::arg("linearized") = false,
+             nb::keep_alive<1, 2>())
+        .def_ro("linearized", &GW::linearized)
         .def(
-            "__init__",
-            [](SpectralGW* self, MethodHandle<RHF>& reference, bool linearized) {
-                new (self) SpectralGW(reference.method, linearized);
+            "solve_cd",
+            [](const GW& self, const std::vector<int>& orbitals, int nw, double eta_ha) {
+                return ATV::cpu::scf::G0W0{self.reference(), self.linearized}.solve_cd(orbitals, nw, eta_ha);
             },
-            nb::arg("rhf"), nb::arg("linearized") = false, nb::keep_alive<1, 2>())
-        .def_prop_ro("linearized", &SpectralGW::linearized)
-        .def("run", &SpectralGW::run, nb::call_guard<nb::gil_scoped_release>(),
-             "Reuse the converged RHF determinant without changing the Frame. "
-             "Solve for the strongest root by default. With linearized=True, expand at each RHF "
-             "energy (broadening 1e-8 Hartree) and return Z factors. A Z denominator within "
-             "machine epsilon of zero or a nonfinite linearization raises RuntimeError.");
+            nb::arg("orbitals"), nb::arg("nw") = 100, nb::arg("eta_ha") = 0.001,
+            nb::call_guard<nb::gil_scoped_release>(),
+            "Return nonlinear contour-deformation energies (Hartree) in requested zero-based MO order. "
+            "Requires converged unfitted RHF. Use nw mapped Legendre nodes and broadening eta_ha (Hartree). "
+            "Raises RuntimeError for an unconverged root.")
+        .def(
+            "run", [](const GW& self) { return ATV::cpu::scf::G0W0{self.reference(), self.linearized}.run(); },
+            nb::call_guard<nb::gil_scoped_release>(),
+            "Reuse the converged RHF determinant without changing the Frame. "
+            "Solve for the strongest root by default. With linearized=True, expand at each RHF "
+            "energy (broadening 1e-8 Hartree) and return Z factors. A Z denominator within "
+            "machine epsilon of zero or a nonfinite linearization raises RuntimeError.");
 
     nb::class_<MethodHandle<UHF>, ATV::cpu::DriverNode> uhf(
         m, "UHF",
