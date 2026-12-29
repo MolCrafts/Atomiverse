@@ -13,8 +13,8 @@ import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-from catalog import dftb2, needs
-from systems import argon, rigid_waters, water
+from catalog import BATHS, dftb2, needs
+from systems import argon, rigid_waters, three_atoms, water
 
 KB = 8.617333262e-5  # [eV/K]
 
@@ -125,3 +125,39 @@ def test_energy_and_momentum_are_conserved(row):
     assert abs(fine).max() < 0.4 * abs(coarse).max()
     # and symplectic: the error swings, it does not grow.
     assert abs(coarse[11:]).max() < 3 * abs(coarse[1:11]).max()
+
+
+@pytest.mark.parametrize("bath", [pytest.param(bath, id=name, marks=needs("ATV_BUILD_MD")) for name, bath in BATHS])
+def test_constrained_bath_work(bath):
+    """Translation of a rigid pair and a free atom exchanges only heat with the bath."""
+    system = replace(
+        three_atoms(),
+        xyz=np.array([[2.0, 2.0, 2.0], [3.0, 2.0, 2.0], [8.0, 2.0, 2.0]]),
+        topology={"bonds": np.array([[0, 1]])},
+    )
+    frame = system.frame()
+    frame["atoms"].insert("vy", np.array([0.1, 0.1, -0.2]))
+    dt = 0.002
+    driver = atv.md.MD(units="lj")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+    driver.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    driver.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+    constraint = atv.md.FixRattle(dt, tolerance=1e-12)
+    constraint.constrain_bond(1, 1.0)
+    driver.set_observer(constraint)
+    driver.set_thermostat(bath())
+    driver.set_run_span(0, 24)
+    totals, heat = [], []
+    for count in (0, 1, 4, 7, 3, 9):
+        driver.run(frame, count)
+        atoms = frame["atoms"]
+        order = np.argsort(atoms["tag"])
+        xyz = np.column_stack([atoms[k] for k in "xyz"])[order]
+        v = np.column_stack([atoms["v" + k] for k in "xyz"])
+        mass = np.asarray(atoms["mass"])
+        heat.append(frame.meta["thermostat_energy"])
+        totals.append(0.5 * np.sum(mass[:, None] * v**2) + heat[-1])
+        assert np.linalg.norm(xyz[1] - xyz[0]) == pytest.approx(1.0, abs=1e-12)
+        np.testing.assert_allclose(mass @ v, 0.0, atol=1e-12)
+    assert np.ptp(heat) > 0
+    np.testing.assert_allclose(totals, totals[0], rtol=1e-13, atol=0)

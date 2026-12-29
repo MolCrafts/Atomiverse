@@ -1,4 +1,8 @@
 /// @brief Whole velocity Verlet loop with deterministic temperature corrections.
+// atv_perf run --case md.temp-rescale-cpu --size 36 --steps 100 --threads 1
+// Same liquid (46,656 atoms, density 0.8), 100 warm-up then 100 timed steps via both Python APIs.
+// AMD EPYC 9655, one thread, best of five alternating runs. Atomiverse 0.743735 s, LAMMPS 2025-07-22
+// (fix nve and fix temp/rescale 2 1 1 0.001 0.5) 1.400671 s.
 #include "../components/host.h"
 #include "atomiverse/cpu/dynamics/temp_rescale.h"
 

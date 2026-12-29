@@ -352,6 +352,12 @@ METHODS = [
 # fmt: on
 
 
+# Thermostats that publish cumulative heat removed from the system.
+BATHS = [
+    ("temp-rescale", lambda: atv.md.thermostat.TempRescale(2, 2.0, 0.25, 0.01, 0.5)),
+]
+
+
 def _available(flag: str) -> bool:
     if flag == "ATV_BUILD_NEIGHBOR":
         # NeighborList parameters ship with potentials. The setter needs the neighbor backend.
