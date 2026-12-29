@@ -393,6 +393,15 @@ def _vv10(frame):
     return method.energy() * HARTREE
 
 
+def _uadc_cvs_ip(frame):
+    """Lowest core ionization of the water cation in eV."""
+    mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-11, max_iter=300)
+    mf.set_init_guess("minao")
+    mf.set_convergence(1e-11, 1e-10)
+    mf.calc_energy(frame)
+    return atv.scf.UADC(mf).cvs_ip_adc2(1).energy_ev[0]
+
+
 def _ubse(frame):
     """First spin-conserving excited total energy of the water cation in eV."""
     mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-11, max_iter=300)
@@ -1181,6 +1190,7 @@ METHODS = [
     Method("sf-tdhf", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDHF, 2)), frozenset({SYMMETRY}), (_HF,)),
     Method("local-cc", water_pair, energy_only(_local_cc), frozenset({SYMMETRY}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
+    Method("uadc-cvs-ip", water, energy_only(_uadc_cvs_ip), frozenset({SYMMETRY}), (_HF,)),
     Method("ubse", water, energy_only(_ubse), frozenset({SYMMETRY}), (_HF,)),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),

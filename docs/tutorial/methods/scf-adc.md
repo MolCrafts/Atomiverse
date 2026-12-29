@@ -10,6 +10,8 @@ energies), `adc2x(n_states)` (extended ADC(2)-x), `ip_adc2(n_states)`
 (ionization potentials) and `ea_adc2(n_states)` (electron attachment). The
 method is chosen by the member name; the basis and the SCF settings stay on the `RHF`.
 
+For open-shell ionizations use [unrestricted ADC](#unrestricted-core-ionization).
+
 The sections cover the CPU energies: the lowest singlet
 excitations of formaldehyde (ADC(2) and ADC(2)-x), the lowest IP of water and
 the lowest attachment root of H₂, all in STO-3G.
@@ -292,6 +294,57 @@ orbitals, choose a core count c (`n_core`) between 1 and o. The CVS root
 count ranges from 1 through `c + v*c*(2*o - c)`. Selecting all occupied orbitals
 recovers ordinary IP for the same requested roots. Large spectra can require
 a dense matrix of this dimension.
+
+### Unrestricted core ionization
+
+For the water cation, removing an electron from either spin gives two
+nearby oxygen core ionizations. Start with canonical, integer-occupied UHF
+using direct Coulomb integrals without density fitting.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+uhf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-11, max_iter=300)
+uhf.set_init_guess("minao")
+uhf.set_convergence(1e-11, 1e-10)
+uhf.calc_energy(frame)
+if not uhf.converged():
+    raise RuntimeError("UHF did not converge")
+adc = atv.scf.UADC(uhf)
+core = adc.cvs_ip_adc2(1, n_states=2)
+print(core.energy_ev)  # about 563.911 and 564.705 eV
+print(core.e_corr_mp2_ha)  # about -0.027665 Ha
+print(adc.cvs_ip_adc2(None).energy_ev[0])  # about 25.840 eV
+```
+
+A positive `n_core` selects that many lowest occupied orbitals **per spin**,
+up to the smaller occupation count. Selecting four here leaves out the
+fifth alpha orbital. Pass `None` for ordinary unrestricted IP-ADC(2)
+(`std::nullopt` in `ADC<UHF>{uhf}.cvs_ip_adc2(std::nullopt)`).
+The solver retains the reference and reads its latest converged orbitals.
+Rerun UHF after changing its settings. The Frame keeps its UHF energy.
+
+The projection keeps one-hole states in the selected space and two-hole,
+one-particle states with at least one selected hole. Equal-spin holes
+form unordered pairs. Opposite-spin holes retain both core-valence
+orientations. Each retained configuration contributes one dimension.
+Request from one root through that total dimension across both spin
+sectors. Roots include satellites and repeated energies in ascending
+order. The solver eliminates high diagonal configurations and keeps low
+poles explicitly. A full spectrum requires dense diagonalization.
+All occupied orbitals contribute to MP2 for every projection.
 
 ### System and oracle
 
