@@ -44,6 +44,42 @@ int at_least(const std::string& parameter, int minimum, int value)
     return value;
 }
 
+void check_potential(const GthPotential& pot, int z)
+{
+    constexpr int limit = std::numeric_limits<int>::max();
+    if (pot.zion < 1 || pot.zion > z)
+        reject("zion", "in 1..Z", std::to_string(pot.zion));
+    positive("rloc [Bohr]", pot.rloc);
+    if (pot.cloc.size() > limit / 2 || !std::ranges::all_of(pot.cloc, [](double c) { return std::isfinite(c); }))
+        throw std::invalid_argument("Kind: invalid local polynomial coefficients");
+    int previous = -1;
+    for (const auto& channel : pot.channels)
+    {
+        if (channel.l <= previous || channel.l > GthNonlocalChannel::kMaxL)
+            throw std::invalid_argument("Kind: projector channels must have increasing l in 0..6");
+        previous = channel.l;
+        const int n = channel.nproj;
+        if (n < 0 || (n > 0 && n > limit / n) || channel.h.size() != static_cast<std::size_t>(n) * n)
+            throw std::invalid_argument("Kind: h must be nproj by nproj");
+        if (n > 0)
+        {
+            positive("projector radius [Bohr]", channel.r);
+        }
+        else
+        {
+            nonnegative("inactive projector radius [Bohr]", channel.r);
+        }
+        for (int i = 0; i < n; ++i)
+        {
+            for (int j = i; j < n; ++j)
+            {
+                if (!std::isfinite(channel.hij(i, j)) || channel.hij(i, j) != channel.hij(j, i))
+                    throw std::invalid_argument("Kind: h must be finite and symmetric");
+            }
+        }
+    }
+}
+
 // C++ callers can edit the value after construction. Check it again when
 // the method takes ownership, before any shell or projector indexing.
 void check_kind(const Kind& kind)
@@ -60,7 +96,7 @@ void check_kind(const Kind& kind)
     for (const auto& set : kind.basis.sets)
     {
         if (set.lmin < 0 || set.lmax < set.lmin || set.lmax > GaussianBasisSet::kMaxL ||
-            set.nshell.size() != static_cast<std::size_t>(set.lmax - set.lmin + 1))
+            !std::cmp_equal(set.nshell.size(), set.lmax - set.lmin + 1))
             throw std::invalid_argument("Kind: nshell must span the angular momenta in 0..6");
         int columns = 0;
         for (int l = set.lmin; l <= set.lmax; ++l)
@@ -92,29 +128,7 @@ void check_kind(const Kind& kind)
         }
     }
 
-    if (pot.zion < 1 || pot.zion > z)
-        reject("zion", "in 1..Z", std::to_string(pot.zion));
-    positive("rloc [Bohr]", pot.rloc);
-    if (pot.cloc.size() > limit / 2 || !std::ranges::all_of(pot.cloc, [](double c) { return std::isfinite(c); }))
-        throw std::invalid_argument("Kind: invalid local polynomial coefficients");
-    int previous = -1;
-    for (const auto& channel : pot.channels)
-    {
-        if (channel.l <= previous || channel.l > GthNonlocalChannel::kMaxL)
-            throw std::invalid_argument("Kind: projector channels must have increasing l in 0..6");
-        previous = channel.l;
-        const int n = channel.nproj;
-        if (n < 0 || (n > 0 && n > limit / n) || channel.h.size() != static_cast<std::size_t>(n * n))
-            throw std::invalid_argument("Kind: h must be nproj by nproj");
-        if (n > 0)
-            positive("projector radius [Bohr]", channel.r);
-        else
-            nonnegative("inactive projector radius [Bohr]", channel.r);
-        for (int i = 0; i < n; ++i)
-            for (int j = i; j < n; ++j)
-                if (!std::isfinite(channel.hij(i, j)) || channel.hij(i, j) != channel.hij(j, i))
-                    throw std::invalid_argument("Kind: h must be finite and symmetric");
-    }
+    check_potential(pot, z);
 }
 
 /// Descending cutoffs below the finest grid [Ry].

@@ -24,7 +24,9 @@ ATV_PERF_CASE(s, {"gpw.rks-cpu",
                   0.03,
                   1e-3})
 {
-    constexpr int nx = 3, ny = 3, nz = 4;
+    constexpr int nx = 3;
+    constexpr int ny = 3;
+    constexpr int nz = 4;
     constexpr int atoms = 2 * nx * ny * nz;
     constexpr double bohr = units::kBohrInAngstrom;
     double energy = 0;
@@ -54,9 +56,9 @@ ATV_PERF_CASE(s, {"gpw.rks-cpu",
         for (int i = 0; i < atoms; ++i)
         {
             const int j = i / 2;
+            const int ix = j / (ny * nz);
             frame.span(kAtom_atomic_number)[i] = 1;
-            frame.span(kAtom_x)[i] =
-                bohr * (12 * (j / (ny * nz)) + (i % 2 != 0 ? 6.55 : 5.45) + 0.015 * std::sin(i + 1));
+            frame.span(kAtom_x)[i] = bohr * (12 * ix + (i % 2 != 0 ? 6.55 : 5.45) + 0.015 * std::sin(i + 1));
             frame.span(kAtom_y)[i] =
                 bohr * (11 * (j / nz % ny) + (i % 2 != 0 ? 5.65 : 5.15) + 0.015 * std::sin(2 * (i + 1)));
             frame.span(kAtom_z)[i] =
@@ -78,7 +80,9 @@ ATV_PERF_CASE(s, {"gpw.rks-cpu",
     s.check_oracle("energy", energy, -37.26886990632289, 3e-6, 0, "Ha", source);
     constexpr double reference[3] = {-0.13140507016357, -0.0566985367773539, -0.0469956488427166};
     for (int d = 0; d < 3; ++d)
+    {
         s.check_oracle(std::array{"fx", "fy", "fz"}[d], force[d] * units::kEvPerAngstromInHartreePerBohr, reference[d],
                        1e-5, 0, "Ha/Bohr", source);
+    }
 }
 } // namespace
