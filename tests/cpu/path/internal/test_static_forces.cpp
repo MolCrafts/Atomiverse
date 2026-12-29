@@ -65,6 +65,8 @@ TEST(StaticForces, EvaluateLeavesPositionsUnwrappedAtNeighborRebuild)
         const double s6 = std::pow(1.5, -6);
         EXPECT_EQ(f.span(kAtom_x)[1], 10.9 + shift);
         EXPECT_NEAR(f.meta.get(kEnergy), 4 * s6 * (s6 - 1), 1e-12);
+        EXPECT_NEAR(f.meta.get(kEnergyPair), 4 * s6 * (s6 - 1), 1e-12);
+        EXPECT_EQ(f.meta.get(kEnergyBond), 0);
         EXPECT_NEAR(f.span(kAtom_fx)[1], 24 * s6 * (2 * s6 - 1) / 1.5, 1e-12);
         EXPECT_EQ(f.span(kAtom_fx)[0], -f.span(kAtom_fx)[1]);
     }

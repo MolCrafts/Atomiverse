@@ -79,7 +79,8 @@ void StaticForces::evaluate(Frame& at, BigInt step)
             throw std::domain_error("Path: nonfinite force");
         std::copy_n(f.data(), n, at.span(key).data());
     }
-    at.meta.get(kEnergy) = work.meta.get(kEnergy);
+    for (const auto* key : kEnergyAccumulators)
+        at.meta.get(*key) = work.meta.get(*key);
     at.meta.get(kStress) = work.meta.get(kStress);
     if (!units::has_frame_units(at))
         units::annotate(at, units::frame_profile(work));

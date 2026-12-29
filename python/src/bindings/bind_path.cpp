@@ -19,6 +19,7 @@
 
 #include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/path/internal/image_forces.h"
 #include "atomiverse/cpu/path/irc.h"
 #include "atomiverse/cpu/path/neb.h"
 #include "atomiverse/cpu/path/path_driver.h"
@@ -54,17 +55,18 @@ class EvaluatedBand final : public Component
             band.set_converged(1, false);
         for (int i = 0; i < band.size(); ++i)
         {
-            energies_[i] = band.frame(i).meta.get(kEnergy);
+            for (std::size_t j = 0; j < std::size(kEnergyAccumulators); ++j)
+                energies_[i][j] = band.frame(i).meta.get(*kEnergyAccumulators[j]);
             stresses_[i] = band.frame(i).meta.get(kStress);
-            if (!std::isfinite(energies_[i]) || !std::isfinite(optimizer_.image_max_force_[i]))
+            if (!std::isfinite(band.frame(i).meta.get(kEnergy)) || !std::isfinite(optimizer_.image_max_force_[i]))
                 throw std::runtime_error("NEB: nonfinite energy or force");
         }
     }
 
     void write(int image, Frame& f) const
     {
-        f.meta.get(kEnergy) = energies_[image];
-        f.meta.get(kEnergyBond) = energies_[image];
+        for (std::size_t j = 0; j < std::size(kEnergyAccumulators); ++j)
+            f.meta.get(*kEnergyAccumulators[j]) = energies_[image][j];
         f.meta.get(kStress) = stresses_[image];
         const auto& rows = optimizer_.rows_;
         rows.clear_reactions(f);
@@ -87,7 +89,7 @@ class EvaluatedBand final : public Component
   private:
     const NebCoupling& coupling_;
     const BandLBFGS& optimizer_;
-    std::vector<double> energies_;
+    std::vector<std::array<double, std::size(kEnergyAccumulators)>> energies_;
     std::vector<MetaF64x6> stresses_;
 };
 } // namespace ATV::cpu::path
@@ -97,9 +99,8 @@ namespace
 cpu::Frame endpoint(const nb::object& obj)
 {
     auto ref = borrow_molpy_frame(obj);
-    if (!has_molpy_column(*ref, "atoms", "tag") || !molrs::frame_has_block(*ref, "bonds") ||
-        !molrs::frame_block_n_rows(*ref, "bonds"))
-        throw std::invalid_argument("NEB requires atoms.tag and bonds");
+    if (!has_molpy_column(*ref, "atoms", "tag"))
+        throw std::invalid_argument("NEB requires atoms.tag");
     for (const auto* block : {"angles", "dihedrals", "impropers"})
     {
         if (molrs::frame_has_block(*ref, block) && molrs::frame_block_n_rows(*ref, block))
@@ -121,6 +122,8 @@ cpu::Frame endpoint(const nb::object& obj)
 auto bonds(const cpu::Frame& f)
 {
     std::vector<std::array<TagInt, 3>> rows;
+    if (!f.meta.get(kBondPerAtom))
+        return rows;
     for (int i = 0; i < f.nlocal(); ++i)
     {
         for (int j = 0; j < f.span(kAtom_num_bond)[i]; ++j)
@@ -182,6 +185,27 @@ struct PythonIrc : python::PathHandle<cpu::path::Irc>
     }
 };
 
+using ImagePass = cpu::path::internal::StaticForces;
+
+struct NebImage : python::PathHandle<ImagePass>
+{
+    bool shared = true;
+    template <class Evaluator>
+    void set_local_evaluator(Evaluator& evaluator, const char* name)
+    {
+#ifdef ATV_HAS_CLASS2
+        if (const auto* bond = dynamic_cast<const cpu::BondClass2*>(&evaluator))
+        {
+            method.set_evaluator(cpu::BondClass2(bond->rows()));
+            return;
+        }
+#endif
+        if (shared)
+            throw std::invalid_argument("NEB: supply a list of distinct mutable evaluators, one per image");
+        PathHandle::set_local_evaluator(evaluator, name);
+    }
+};
+
 struct NEB
 {
     cpu::Frame final;
@@ -192,7 +216,11 @@ struct NEB
     double ftol;
     double max_step;
     int memory;
-    nb::object evaluator;
+    std::vector<nb::object> slots;
+    bool running = false;
+    bool has_evaluator = false;
+    bool needs_bonds = false;
+    std::vector<cpu::task::BondHarmonicParams> harmonic;
     BigInt iterations = 0;
     bool converged = false;
     int climbing_image = -1;
@@ -212,22 +240,76 @@ struct NEB
             if (!std::isfinite(v) || v <= 0)
                 throw std::invalid_argument("spring_k, ftol and max_step must be finite and positive");
         }
+        for (int i = 0; i < count; ++i)
+            slots.push_back(nb::cast(std::make_unique<NebImage>()));
     }
 
-    void set_evaluator(nb::object value)
+    void require_idle() const
     {
-        if (!nb::isinstance<cpu::task::BondHarmonicParams>(value)
-#ifdef ATV_HAS_CLASS2
-            && !nb::isinstance<cpu::BondClass2>(value)
-#endif
-        )
-            throw nb::type_error("NEB requires BondHarmonic or BondClass2");
-        evaluator = std::move(value);
+        if (running)
+            throw std::runtime_error("NEB is already running");
+    }
+
+    int traverse(visitproc visit, void* arg) const
+    {
+        for (const auto& slot : slots)
+            Py_VISIT(slot.ptr());
+        Py_VISIT(images.ptr());
+        return 0;
+    }
+
+    void clear()
+    {
+        slots.clear();
+        images.reset();
+    }
+
+    void set_neighbor(const nb::object& value)
+    {
+        require_idle();
+        for (auto& slot : slots)
+            slot.attr("set_neighbor")(value);
+    }
+
+    void set_evaluator(const nb::object& value)
+    {
+        require_idle();
+        const bool list = nb::isinstance<nb::list>(value) || nb::isinstance<nb::tuple>(value);
+        if (list)
+        {
+            if (nb::len(value) != slots.size())
+                throw std::invalid_argument("NEB: supply one evaluator per image");
+            for (int i = 0; i < count; ++i)
+            {
+                if (!value[i].type().is(value[0].type()))
+                    throw nb::type_error("NEB: use one evaluator type throughout the band");
+                for (int j = 0; j < i; ++j)
+                    if (value[i].is(value[j]))
+                        throw std::invalid_argument("NEB: supply distinct evaluators in a list");
+            }
+        }
+        for (int i = 0; i < count; ++i)
+        {
+            auto& slot = slots[i];
+            nb::cast<NebImage&>(slot).shared = !list;
+            const nb::object term = list ? nb::object(value[i]) : value;
+            slot.attr("set_evaluator")(term);
+            if (i && !list)
+                continue;
+            if (nb::isinstance<cpu::task::BondHarmonicParams>(term))
+                harmonic.push_back(nb::cast<const cpu::task::BondHarmonicParams&>(term));
+            if (nb::isinstance<cpu::task::BondFeneParams>(term) ||
+                (nb::isinstance<cpu::Component>(term) && dynamic_cast<cpu::Bond*>(&nb::cast<cpu::Component&>(term))))
+                needs_bonds = true;
+        }
+        has_evaluator = true;
     }
 
     BigInt run(const nb::object& start, BigInt budget)
     {
-        if (!evaluator || budget < 1)
+        require_idle();
+        NebImage::Running guard(running);
+        if (!has_evaluator || budget < 1)
             throw std::invalid_argument("NEB requires set_evaluator and max_iter >= 1");
         auto initial = endpoint(start);
         auto end = final;
@@ -255,23 +337,10 @@ struct NEB
         if (topology != bonds(end))
             throw std::invalid_argument("NEB endpoint bonds differ");
 
-        using path::Phase;
-        cpu::LinearInterpolation expansion(std::move(end), count);
-        cpu::path::NebCoupling coupling(spring, climb, warmup);
-        cpu::path::BandLBFGS optimizer(memory, max_step, ftol);
-        cpu::path::EvaluatedBand result(coupling, optimizer, count);
-        cpu::PathDriver driver;
-        driver.set_units(style);
-        driver.on(Phase::force).add(cpu::ZeroStress{}, -998);
-#ifdef ATV_HAS_CLASS2
-        if (nb::isinstance<cpu::BondClass2>(evaluator))
+        if (topology.empty() && (needs_bonds || !harmonic.empty()))
+            throw std::invalid_argument("NEB: supply bonds on both endpoints for a bond evaluator");
+        for (const auto& p : harmonic)
         {
-            driver.on(Phase::force).add(cpu::BondClass2(nb::cast<const cpu::BondClass2&>(evaluator).rows()));
-        }
-        else
-#endif
-        {
-            const auto& p = nb::cast<const cpu::task::BondHarmonicParams&>(evaluator);
             for (const auto& bond : topology)
             {
                 const auto type = static_cast<std::size_t>(bond[2]);
@@ -279,8 +348,28 @@ struct NEB
                     !std::isfinite(p.r0[type]))
                     throw std::invalid_argument("NEB requires finite K and r0 for each bond type");
             }
-            driver.on(Phase::force).add(cpu::BondHarmonic{p.K, p.r0});
         }
+        auto prototype = start.attr("copy")();
+        std::vector<ImagePass*> passes;
+        for (auto& slot : slots)
+        {
+            auto& image = nb::cast<NebImage&>(slot);
+            image.prototype = prototype;
+            image.method.set_units(style);
+            passes.push_back(&image.method);
+        }
+        if (passes.front()->has_neighbor_list())
+            cpu::internal::BandRows{}.build(initial, end, true);
+
+        using path::Phase;
+        cpu::LinearInterpolation expansion(std::move(end), count);
+        cpu::path::NebCoupling coupling(spring, climb, warmup);
+        cpu::path::BandLBFGS optimizer(memory, max_step, ftol);
+        cpu::path::EvaluatedBand result(coupling, optimizer, count);
+        cpu::path::internal::ImageForces forces(passes);
+        cpu::PathDriver driver;
+        driver.set_units(style);
+        driver.on(Phase::force).add_ref(forces);
         driver.on(Phase::couple).add_ref(coupling);
         driver.on(Phase::search_direction).add_ref(optimizer);
         driver.on(Phase::convergence_check).add_ref(optimizer).add_ref(result, 1);
@@ -294,9 +383,7 @@ struct NEB
         for (int i = 0; i < count; ++i)
         {
             result.write(i, initial);
-            auto image = start.attr("copy")();
-            cpu::to_molpy(initial, *borrow_molpy_frame(image));
-            output.append(image);
+            output.append(nb::cast<NebImage&>(slots[i]).export_frame(initial));
         }
         images = nb::tuple(output);
         iterations = steps;
@@ -390,8 +477,10 @@ void bind_path(nb::module_& m)
             "backward_image", [](const PythonIrc& s, BigInt i) { return s.image(i, false); }, nb::arg("i"),
             "Copy evaluated Frame i, starting at zero.");
 
-    nb::class_<NEB>(m, "NEB",
-                    "Cartesian nudged elastic band. Use matching tagged bond "
+    nb::class_<NebImage> image_slots(m, "_NebImage", nb::type_slots(python::path_gc_slots<NebImage>()));
+    python::bind_path_evaluators(image_slots);
+    nb::class_<NEB>(m, "NEB", nb::type_slots(python::path_gc_slots<NEB>()),
+                    "Cartesian nudged elastic band. Use matching tagged "
                     "Frames in one unit style. Spring is energy/length², ftol "
                     "energy/length and max_step length. Match int32 atoms.fixed by tag "
                     "(0 mobile, 1 fixed) and supply identical fixed positions. Only "
@@ -399,7 +488,11 @@ void bind_path(nb::module_& m)
         .def(nb::init<nb::object, int, double, bool, int, double, double, int>(), nb::arg("final_frame"),
              nb::arg("n_images"), nb::arg("spring_k"), nb::arg("climbing") = true, nb::arg("climb_after") = 5,
              nb::arg("ftol") = 0.05, nb::arg("max_step") = 0.05, nb::arg("memory") = 8)
-        .def("set_evaluator", &NEB::set_evaluator, nb::arg("evaluator"), "Select a harmonic or Class2 bond evaluator.")
+        .def("set_evaluator", &NEB::set_evaluator, nb::arg("evaluator"),
+             "Append a path evaluator or a function writing meta['energy'] and atoms fx, fy, fz "
+             "on a private Frame. Supply distinct mutable methods in image order.")
+        .def("set_neighbor", &NEB::set_neighbor, nb::arg("comp"),
+             "Install one neighbor list per image covering all pair cutoffs.")
         .def("run", &NEB::run, nb::arg("initial_frame"), nb::arg("max_iter"),
              "Return iterations executed. Inspect converged before using the "
              "barrier.")
