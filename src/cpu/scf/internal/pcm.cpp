@@ -462,7 +462,8 @@ Pcm::Result Pcm::solve_and_contract_(const std::vector<double>& V) const
         out.V_pcm = xt::zeros<double>({static_cast<std::size_t>(n_ao_), static_cast<std::size_t>(n_ao_)});
         const int rows = n_ao_ * n_ao_;
         constexpr int inc = 1;
-        constexpr double one = 1, zero = 0;
+        constexpr double one = 1;
+        constexpr double zero = 0;
         dgemv_("N", &rows, &nt, &one, V_unit_.data(), &rows, q_sym.data(), &inc, &zero, out.V_pcm.data(), &inc);
     }
     else

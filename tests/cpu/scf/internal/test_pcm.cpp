@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <numbers>
 #include <stdexcept>
 #include <xtensor-blas/xlinalg.hpp>
 
@@ -17,8 +18,8 @@ TEST(Pcm, UpdateNuclearOnlyUsesGaussianSurfacePotential)
 {
     const double radius = 1.2 * bondi_radius_ang(1) * units::kAngstromInBohr;
     const double xi = 4.84566077868 / (radius * std::sqrt(4 * units::pi / 6));
-    const double row = std::sqrt(2 / units::pi) * xi + 4 * std::erf(xi * radius) / (std::sqrt(2.) * radius) +
-                       std::erf(std::sqrt(2.) * xi * radius) / (2 * radius);
+    const double row = std::sqrt(2 / units::pi) * xi + 4 * std::erf(xi * radius) / (std::numbers::sqrt2 * radius) +
+                       std::erf(std::numbers::sqrt2 * xi * radius) / (2 * radius);
     const double potential = std::erf(xi * radius) / radius;
     const Pcm pcm({{1, {0, 0, 0}}}, 2, 1.2, 0, 6);
     EXPECT_NEAR(pcm.update_nuclear_only().delta_g_el, -1.5 * potential * potential / row, 1e-13);
