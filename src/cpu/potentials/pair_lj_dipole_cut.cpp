@@ -2,9 +2,12 @@
 /// @brief Truncated monopole and dipole expansion of the Coulomb Green function.
 #include "atomiverse/cpu/potentials/pair_lj_dipole_cut.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numeric>
+#include <xsimd/xsimd.hpp>
 
 namespace ATV::cpu
 {
@@ -164,129 +167,178 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
             const auto [begin, end] = partition_.range(chunk, team);
             const auto tf = forces.rows(chunk);
             const auto tq = team > 1 && force ? torques_.slot(chunk) : direct;
-            md::Voigt6 virial;
-            std::array<double, 4> e{};
+            // Reduce each SIMD lane in list order, then combine lanes once per
+            // row (forces, torques) or chunk (energies, stress). Roundoff
+            // budget: 1e-12 scaled for threaded sums, 1e-8 against bulk data.
+            using B = xsimd::batch<double>;
+            using Indices = xsimd::batch<std::int64_t>;
+            constexpr int width = B::size;
+            const B zero(0.);
+            const B one(1.);
+            std::array<B, 4> energy{zero, zero, zero, zero};
+            std::array<B, 6> stress_sum{zero, zero, zero, zero, zero, zero};
             for (int ii = begin; ii < end; ++ii)
             {
                 const int i = rows.ilist[ii];
-                const double xi = x[i];
-                const double yi = y[i];
-                const double zi = z[i];
-                const double qi = q[i];
-                const double px = mx[i];
-                const double py = my[i];
-                const double pz = mz[i];
+                const B xi(x[i]);
+                const B yi(y[i]);
+                const B zi(z[i]);
+                const B qi(q[i]);
+                const B px(mx[i]);
+                const B py(my[i]);
+                const B pz(mz[i]);
                 const auto* coeff = &table_(types[i], 0);
-                double fix = 0;
-                double fiy = 0;
-                double fiz = 0;
-                double tix = 0;
-                double tiy = 0;
-                double tiz = 0;
+                B fix = zero;
+                B fiy = zero;
+                B fiz = zero;
+                B tix = zero;
+                B tiy = zero;
+                B tiz = zero;
                 const int stop = rows.firstneigh[i] + rows.numneigh[i];
-                for (int entry = rows.firstneigh[i]; entry < stop; ++entry)
+                for (int entry = rows.firstneigh[i]; entry < stop;)
                 {
-                    const int j = rows.neighbors[entry];
-                    const double dx = xi - x[j];
-                    const double dy = yi - y[j];
-                    const double dz = zi - z[j];
-                    const double r2 = dx * dx + dy * dy + dz * dz;
-                    if (r2 >= rc2)
+                    const int count = std::min(width, stop - entry);
+                    const int* partners = rows.neighbors + entry;
+                    entry += count;
+                    // Pad with a valid index for gathers. Zero weights exclude
+                    // padded lanes even from the coincident-site check.
+                    int tail[width];
+                    if (count < width)
+                    {
+                        std::copy_n(partners, count, tail);
+                        std::fill(tail + count, tail + width, i);
+                        partners = tail;
+                    }
+                    const auto ids = Indices::load_unaligned(partners);
+                    const B dx = xi - B::gather(x, ids);
+                    const B dy = yi - B::gather(y, ids);
+                    const B dz = zi - B::gather(z, ids);
+                    const B r2 = dx * dx + dy * dy + dz * dz;
+                    if (xsimd::all(r2 >= B(rc2)))
                         continue;
-                    const int dest = owner ? owner[j] : j;
-                    const auto& lj = coeff[types[j]];
-                    double w = 1;
-                    double h = k;
-                    if constexpr (Scaled)
+
+                    alignas(B) double cut2[width], lj1[width], lj2[width], lj3[width], lj4[width], offset[width];
+                    alignas(B) double weights[width], electric_weights[width];
+                    for (int lane = 0; lane < width; ++lane)
                     {
-                        w = lj_.scale(tags[i], tags[j]);
-                        h *= electro_.scale(tags[i], tags[j]);
-                    }
-                    const bool radial = r2 < lj.cut_ljsq && w != 0 && lj.epsilon != 0;
-                    const bool electric = r2 < el2 && h != 0;
-                    if (r2 == 0)
-                    {
-                        singular |= radial || (electric && (qi != 0 || px != 0 || py != 0 || pz != 0) &&
-                                               (q[j] != 0 || mx[j] != 0 || my[j] != 0 || mz[j] != 0));
-                        continue;
-                    }
-                    const double u = 1 / r2;
-                    double fd = 0;
-                    double fx = 0;
-                    double fy = 0;
-                    double fz = 0;
-                    if (radial)
-                    {
-                        const double u3 = u * u * u;
-                        e[0] += w * (u3 * (lj.lj3 * u3 - lj.lj4) - lj.offset);
-                        fd = w * u * u3 * (lj.lj1 * u3 - lj.lj2);
-                    }
-                    if (electric)
-                    {
-                        const double qj = q[j];
-                        const double jx = mx[j];
-                        const double jy = my[j];
-                        const double jz = mz[j];
-                        const double a = px * dx + py * dy + pz * dz;
-                        const double b = jx * dx + jy * dy + jz * dz;
-                        const double c = px * jx + py * jy + pz * jz;
-                        const double s = h * std::sqrt(u);
-                        const double s3 = s * u;
-                        const double s5 = s3 * u;
-                        const double qq = qi * qj * s;
-                        const double qmu = (qi * b - qj * a) * s3;
-                        const double ab = 3 * a * b * s5;
-                        e[1] += qq;
-                        e[2] += qmu;
-                        e[3] += c * s3 - ab;
-                        if (force || stress)
+                        const int j = partners[lane];
+                        const auto& lj = coeff[types[j]];
+                        cut2[lane] = lj.epsilon == 0 ? 0 : lj.cut_ljsq;
+                        lj1[lane] = lj.lj1;
+                        lj2[lane] = lj.lj2;
+                        lj3[lane] = lj.lj3;
+                        lj4[lane] = lj.lj4;
+                        offset[lane] = lj.offset;
+                        weights[lane] = lane < count ? 1. : 0.;
+                        electric_weights[lane] = lane < count ? k : 0.;
+                        if constexpr (Scaled)
                         {
-                            fd += u * (qq + 3 * (qmu + c * s3) - 5 * ab);
-                            const double fp = qj * s3 + 3 * b * s5;
-                            const double fm = -qi * s3 + 3 * a * s5;
-                            fx = fp * px + fm * jx;
-                            fy = fp * py + fm * jy;
-                            fz = fp * pz + fm * jz;
-                            if (force)
-                            {
-                                const double cx = s3 * (py * jz - pz * jy);
-                                const double cy = s3 * (pz * jx - px * jz);
-                                const double cz = s3 * (px * jy - py * jx);
-                                tix += fp * (py * dz - pz * dy) - cx;
-                                tiy += fp * (pz * dx - px * dz) - cy;
-                                tiz += fp * (px * dy - py * dx) - cz;
-                                tq.fx[dest] += fm * (jy * dz - jz * dy) + cx;
-                                tq.fy[dest] += fm * (jz * dx - jx * dz) + cy;
-                                tq.fz[dest] += fm * (jx * dy - jy * dx) + cz;
-                            }
+                            weights[lane] *= lj_.scale(tags[i], tags[j]);
+                            electric_weights[lane] *= electro_.scale(tags[i], tags[j]);
                         }
                     }
-                    fx += fd * dx;
-                    fy += fd * dy;
-                    fz += fd * dz;
+                    const B w = B::load_aligned(weights);
+                    const B h = B::load_aligned(electric_weights);
+                    const auto radial = (r2 < B::load_aligned(cut2)) & (w != zero);
+                    const auto electric = (r2 < B(el2)) & (h != zero);
+                    const auto active = (radial | electric) & (r2 > zero);
+                    const B qj = B::gather(q, ids);
+                    const B jx = B::gather(mx, ids);
+                    const B jy = B::gather(my, ids);
+                    const B jz = B::gather(mz, ids);
+                    if (xsimd::any((r2 == zero) & (radial | electric)))
+                    {
+                        const auto has_i = (qi != zero) | (px != zero) | (py != zero) | (pz != zero);
+                        const auto has_j = (qj != zero) | (jx != zero) | (jy != zero) | (jz != zero);
+                        singular |= xsimd::any((r2 == zero) & (radial | (electric & has_i & has_j)));
+                    }
+                    const B u = one / xsimd::select(active, r2, one);
+                    const B u3 = u * u * u;
+                    const B lj_energy =
+                        u3 * (B::load_aligned(lj3) * u3 - B::load_aligned(lj4)) - B::load_aligned(offset);
+                    energy[0] += xsimd::select(radial, w * lj_energy, zero);
+                    const B a = px * dx + py * dy + pz * dz;
+                    const B b = jx * dx + jy * dy + jz * dz;
+                    const B c = px * jx + py * jy + pz * jz;
+                    const B s = xsimd::select(electric, h * xsimd::sqrt(u), zero);
+                    const B s3 = s * u;
+                    const B s5 = s3 * u;
+                    const B qq = qi * qj * s;
+                    const B qmu = (qi * b - qj * a) * s3;
+                    const B ab = 3 * a * b * s5;
+                    energy[1] += qq;
+                    energy[2] += qmu;
+                    energy[3] += c * s3 - ab;
+                    if (!force && !stress)
+                        continue;
+                    const B lj_force = w * u * u3 * (B::load_aligned(lj1) * u3 - B::load_aligned(lj2));
+                    const B fd = xsimd::select(radial, lj_force, zero) + u * (qq + 3 * (qmu + c * s3) - 5 * ab);
+                    const B fp = qj * s3 + 3 * b * s5;
+                    const B fm = -qi * s3 + 3 * a * s5;
+                    const B fx = fp * px + fm * jx + fd * dx;
+                    const B fy = fp * py + fm * jy + fd * dy;
+                    const B fz = fp * pz + fm * jz + fd * dz;
                     if (stress)
-                        virial.add_pair(dx, dy, dz, fx, fy, fz);
+                    {
+                        stress_sum[0] += dx * fx;
+                        stress_sum[1] += dy * fy;
+                        stress_sum[2] += dz * fz;
+                        stress_sum[3] += dx * fy;
+                        stress_sum[4] += dx * fz;
+                        stress_sum[5] += dy * fz;
+                    }
                     if (force)
                     {
                         fix += fx;
                         fiy += fy;
                         fiz += fz;
-                        tf.fx[dest] -= fx;
-                        tf.fy[dest] -= fy;
-                        tf.fz[dest] -= fz;
+                        const B cx = s3 * (py * jz - pz * jy);
+                        const B cy = s3 * (pz * jx - px * jz);
+                        const B cz = s3 * (px * jy - py * jx);
+                        tix += fp * (py * dz - pz * dy) - cx;
+                        tiy += fp * (pz * dx - px * dz) - cy;
+                        tiz += fp * (px * dy - py * dx) - cz;
+                        alignas(B) double tx[width], ty[width], tz[width], ux[width], uy[width], uz[width];
+                        (fm * (jy * dz - jz * dy) + cx).store_aligned(tx);
+                        (fm * (jz * dx - jx * dz) + cy).store_aligned(ty);
+                        (fm * (jx * dy - jy * dx) + cz).store_aligned(tz);
+                        fx.store_aligned(ux);
+                        fy.store_aligned(uy);
+                        fz.store_aligned(uz);
+                        // Multiple images can scatter into the same owner.
+                        for (auto bits = active.mask(); bits; bits &= bits - 1)
+                        {
+                            const int lane = std::countr_zero(bits);
+                            const int j = partners[lane];
+                            const int dest = owner ? owner[j] : j;
+                            tq.fx[dest] += tx[lane];
+                            tq.fy[dest] += ty[lane];
+                            tq.fz[dest] += tz[lane];
+                            tf.fx[dest] -= ux[lane];
+                            tf.fy[dest] -= uy[lane];
+                            tf.fz[dest] -= uz[lane];
+                        }
                     }
                 }
                 if (force)
                 {
-                    tf.fx[i] += fix;
-                    tf.fy[i] += fiy;
-                    tf.fz[i] += fiz;
-                    tq.fx[i] += tix;
-                    tq.fy[i] += tiy;
-                    tq.fz[i] += tiz;
+                    tf.fx[i] += xsimd::reduce_add(fix);
+                    tf.fy[i] += xsimd::reduce_add(fiy);
+                    tf.fz[i] += xsimd::reduce_add(fiz);
+                    tq.fx[i] += xsimd::reduce_add(tix);
+                    tq.fy[i] += xsimd::reduce_add(tiy);
+                    tq.fz[i] += xsimd::reduce_add(tiz);
                 }
             }
-            parts_[chunk] = e;
+            md::Voigt6 virial;
+            if (stress)
+            {
+                for (std::size_t axis = 0; axis < stress_sum.size(); ++axis)
+                    virial.v[axis] = xsimd::reduce_add(stress_sum[axis]);
+            }
+            auto& e = parts_[chunk];
+            for (std::size_t term = 0; term < energy.size(); ++term)
+                e[term] = xsimd::reduce_add(energy[term]);
             forces.store(chunk, std::accumulate(e.begin(), e.end(), 0.), virial);
         }
     };
