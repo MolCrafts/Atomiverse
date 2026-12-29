@@ -7,12 +7,15 @@ gather_atoms f by tag, and compute pressure NULL pair times volume / 1.6021765e6
 
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
-skip_module_unless("ATV_BUILD_POTENTIALS", "ATV_BUILD_MD")
+skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
 import molpy
+from atomiverse._binding import _cpp
+
+needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._Evaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 
 MIXED = [
     [6, 0.35, 4.1, 4.4],
@@ -143,6 +146,7 @@ def _frame(points, reverse=False):
     return frame
 
 
+@needs_neighbor
 @pytest.mark.parametrize("case,damping", PINS)
 @pytest.mark.parametrize("reverse", [False, True])
 def test_run_pbe(case, damping, reverse):
@@ -166,6 +170,7 @@ def test_constructor_read_only_defaults():
         term.cutoff = 8.0
 
 
+@needs_neighbor
 @pytest.mark.parametrize("damping", ["zero", "bj", "zerom", "bjm"])
 @pytest.mark.parametrize("distance", [9.0, 10.0])
 def test_run_hard_cutoff(damping, distance):
@@ -179,6 +184,36 @@ def test_run_hard_cutoff(damping, distance):
     np.testing.assert_array_equal(frame.meta["stress"], 0)
 
 
+@needs_neighbor
+@pytest.mark.parametrize("skin", [0.0, 0.5])
+@pytest.mark.parametrize(
+    "cutoff,energy,fx,xx",
+    [
+        # Same reference deck, pair_coeff * * C, dispersion/d3 bj pbe <cutoff> 2.
+        (2.0, -0.028047213168243115, 2.8444552235215694e-05, -5.688910447043138e-05),
+        (2.5, -0.04313818782830868, 0.0011222124977035832, -0.0022444249954071665),
+    ],
+)
+def test_run_coordination_boundary(skin, cutoff, energy, fx, xx):
+    # The end pair counts toward CN but has no CN derivative. With a 2 A
+    # dispersion cutoff it affects only the two shorter interactions.
+    frame = _frame([[6, x, 2, 3] for x in (0, 1, 2)])
+    list_cutoff = cutoff if skin else 2.5
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(list_cutoff, skin))
+    driver.set_evaluator(atv.potentials.DispersionD3(cutoff=cutoff, cn_cutoff=2.0))
+    driver.run(frame)
+    np.testing.assert_allclose(frame.meta["energy_pair"], energy, rtol=1e-8, atol=0)
+    atoms = frame["atoms"]
+    forces = atoms["fx"][np.argsort(atoms["tag"])]
+    np.testing.assert_allclose(forces[[0, 2]], [fx, -fx], rtol=1e-8, atol=0)
+    # Reflection symmetry leaves only summation roundoff at the centre.
+    assert abs(forces[1]) <= np.finfo(float).eps * fx
+    np.testing.assert_array_equal(atoms["fy"], 0)
+    np.testing.assert_array_equal(atoms["fz"], 0)
+    np.testing.assert_allclose(frame.meta["stress"], [xx, 0, 0, 0, 0, 0], rtol=1e-8, atol=0)
+
+
+@needs("ATV_BUILD_MD")
 def test_md_retains_evaluator_with_short_coordination_cutoff():
     # Same axis deck and BJ fit, changing only the CN cutoff to 1.25 A.
     frame = _frame(AXIS)
@@ -194,6 +229,7 @@ def test_md_retains_evaluator_with_short_coordination_cutoff():
     )
 
 
+@needs_neighbor
 @pytest.mark.parametrize(
     "points,damping,energy,fx",
     [
@@ -219,6 +255,16 @@ def test_run_reference_states(points, damping, energy, fx):
     np.testing.assert_allclose(atoms["fx"][np.argmin(atoms["tag"])], fx, rtol=1e-8, atol=0)
 
 
+@needs_neighbor
+def test_run_requires_list_including_coordination_boundary():
+    frame = _frame([[6, x, 2, 3] for x in (0, 1, 2)])
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(2.0, 0.0))
+    driver.set_evaluator(atv.potentials.DispersionD3(cutoff=2.0, cn_cutoff=2.0))
+    with pytest.raises(RuntimeError, match="positive skin"):
+        driver.run(frame)
+
+
+@needs_neighbor
 @pytest.mark.parametrize("cutoff", [None, 8.5])
 def test_run_requires_covering_list(cutoff):
     driver = atv.Evaluate(units="metal")
@@ -229,6 +275,7 @@ def test_run_requires_covering_list(cutoff):
         driver.run(_frame(AXIS))
 
 
+@needs_neighbor
 @pytest.mark.parametrize(
     "points,message",
     [
@@ -243,6 +290,7 @@ def test_run_rejects_invalid_sites(points, message):
         driver.run(_frame(points))
 
 
+@needs_neighbor
 def test_run_rejects_missing_species_even_with_types():
     frame = molpy.Frame(
         {
@@ -263,6 +311,7 @@ def test_run_rejects_missing_species_even_with_types():
         driver.run(frame)
 
 
+@needs_neighbor
 def test_run_rejects_nonmetal_units():
     frame = _frame(AXIS)
     frame.meta["units_style"] = "real"

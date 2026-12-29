@@ -239,7 +239,8 @@ void bind_potentials(nb::module_& m)
     using D3 = cpu::DispersionD3;
     nb::class_<D3>(m, "DispersionD3",
                    "Two-body D3 for PBE with bj, zero, bjm or zerom damping. Use metal units, atomic_number "
-                   "and a half neighbor list on one rank. Both cutoffs are in angstrom.")
+                   "and a half neighbor list on one rank. Both cutoffs are in angstrom. The list reach including "
+                   "skin must exceed cn_cutoff, where a pair counts toward coordination with zero response.")
         .def(nb::init<std::string, const std::string&, double, double>(), nb::arg("damping") = "bj",
              nb::arg("functional") = "pbe", nb::arg("cutoff") = 12., nb::arg("cn_cutoff") = 6.)
         .def_prop_ro("damping", &D3::damping)

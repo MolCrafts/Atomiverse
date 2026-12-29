@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -164,6 +165,8 @@ void DispersionD3::launch(const LaunchContext& ctx)
     const auto* list = runtime.pair_list;
     if (!list || !(list->cutoff >= cutoff_))
         throw std::runtime_error("DispersionD3: register a half neighbor list covering the dispersion cutoff");
+    if (list->cutoff + runtime.neighbor_skin <= cn_cutoff_)
+        throw std::runtime_error("DispersionD3: use a wider neighbor list or positive skin to include the CN cutoff");
     const int owned = frame.nlocal();
     if (owned != static_cast<int>(sites_.size()))
         throw std::runtime_error("DispersionD3: rebuild after changing the atom count");
@@ -190,26 +193,28 @@ void DispersionD3::launch(const LaunchContext& ctx)
     const auto z = frame.span(kAtom_z);
     // Only positions come from the halo. Folding both ends onto owners
     // makes each image see the complete CN and the complete adjoint.
-    auto visit = [&](double limit, auto&& action) {
+    auto visit = [&](double limit, auto within, auto&& action) {
         list->for_each_pair([&](int i, int row) {
             const double dx = x[i] - x[row];
             const double dy = y[i] - y[row];
             const double dz = z[i] - z[row];
             const double rr = dx * dx + dy * dy + dz * dz;
-            if (rr <= limit)
+            if (within(rr, limit))
                 action(i, row < owned ? row : runtime.image_owner[row], dx, dy, dz, rr);
         });
     };
     const double cn2 = cn_cutoff_ * cn_cutoff_;
     const double cut2 = cutoff_ * cutoff_;
-    auto coordination = [](const Site& a, const Site& b, double r) {
-        return kBohr * (kD3OriginalCovalent[a.element] + kD3OriginalCovalent[b.element]) / r;
+    auto coordination = [](const Site& a, const Site& b, double rr) {
+        const double ratio = kBohr * (kD3OriginalCovalent[a.element] + kD3OriginalCovalent[b.element]) / std::sqrt(rr);
+        return std::pair{1 / (1 + std::exp(-16 * (ratio - 1))), ratio};
     };
-    visit(cn2, [&](int i, int j, double, double, double, double rr) {
+    // The hard boundary contributes to the coordination number, but its
+    // response is zero there. Direct dispersion also uses an open interval.
+    visit(cn2, std::less_equal<>{}, [&](int i, int j, double, double, double, double rr) {
         if (rr == 0)
             throw std::invalid_argument("DispersionD3: require distinct positions");
-        const double ratio = coordination(sites_[i], sites_[j], std::sqrt(rr));
-        const double g = 1 / (1 + std::exp(-16 * (ratio - 1)));
+        const double g = coordination(sites_[i], sites_[j], rr).first;
         sites_[i].cn += g;
         sites_[j].cn += g;
     });
@@ -241,9 +246,7 @@ void DispersionD3::launch(const LaunchContext& ctx)
     double energy = 0;
     std::array<Projection, kElements> cache{};
     auto evaluate = [&](auto radial) {
-        visit(cut2, [&](int i, int j, double dx, double dy, double dz, double rr) {
-            if (rr >= cut2)
-                return;
+        visit(cut2, std::less<>{}, [&](int i, int j, double dx, double dy, double dz, double rr) {
             auto& a = sites_[i];
             auto& b = sites_[j];
             const int p = index(a.element, b.element);
@@ -291,11 +294,8 @@ void DispersionD3::launch(const LaunchContext& ctx)
 
     if (gradient)
     {
-        visit(cn2, [&](int i, int j, double dx, double dy, double dz, double rr) {
-            if (rr >= cn2 || rr >= cut2)
-                return;
-            const double ratio = coordination(sites_[i], sites_[j], std::sqrt(rr));
-            const double g = 1 / (1 + std::exp(-16 * (ratio - 1)));
+        visit(cn2, std::less<>{}, [&](int i, int j, double dx, double dy, double dz, double rr) {
+            const auto [g, ratio] = coordination(sites_[i], sites_[j], rr);
             const double slope = -16 * ratio * g * (1 - g) / rr;
             scatter(i, j, dx, dy, dz, (sites_[i].adjoint + sites_[j].adjoint) * slope);
         });

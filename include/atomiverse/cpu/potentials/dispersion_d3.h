@@ -17,7 +17,9 @@ class DispersionD3 final : public Potential, public NeighborConsumer
     /// @param damping One of bj, zero, bjm or zerom.
     /// @param functional Functional name (pbe).
     /// @param cutoff Dispersion cutoff in angstrom.
-    /// @param cn_cutoff Coordination cutoff in angstrom, at most cutoff.
+    /// @param cn_cutoff Inclusive coordination cutoff in angstrom, at most cutoff.
+    /// The list reach including skin must exceed this radius. The coordination
+    /// derivative vanishes at equality with this cutoff.
     explicit DispersionD3(std::string damping = "bj", const std::string& functional = "pbe", double cutoff = 12,
                           double cn_cutoff = 6);
     /// @return Damping fit name.

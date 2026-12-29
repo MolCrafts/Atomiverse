@@ -1021,9 +1021,15 @@ print(frame.meta["energy_pair"], frame["atoms"]["fx"], frame.meta["stress"])
 Choose `"bj"` for Becke–Johnson damping, `"zero"` for zero damping,
 or `"bjm"` and `"zerom"` for the corresponding modified fits.
 Use one rank and metal units. Both cutoffs are in Å and must satisfy
-`0 < cn_cutoff <= cutoff`. Images up to the coordination cutoff set
-the environment-dependent coefficients. The dispersion energy includes
-pairs strictly inside the outer cutoff. Both the explicit radial force
+`0 < cn_cutoff <= cutoff`. A pair exactly at `cn_cutoff` counts toward
+the coordination numbers that set the dispersion coefficients, but its
+coordination derivative is zero. The neighbor list excludes its own
+outer boundary. If the two cutoffs coincide, use a positive skin or
+set the list cutoff above `cn_cutoff` (for example, `NeighborList(2.5, 0.0)`
+for two 2 Å cutoffs).
+
+The dispersion energy includes pairs strictly inside `cutoff`.
+Both the explicit radial force
 and the coordination response contribute to the forces (eV/Å) and
 virial (`stress`, eV). The term uses unit weights for all listed pairs
 and hard cutoffs, with no switching, tail correction or three-body term.
