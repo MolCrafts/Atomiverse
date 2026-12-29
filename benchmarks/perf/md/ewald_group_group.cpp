@@ -70,7 +70,9 @@ ATV_PERF_CASE(s, {"md.ewald-group-group-cpu",
     s.check_invariant("exchange_energy", frame.meta.get(kEwaldGroupEnergy) - energy, 1e-8 * std::abs(energy), "eV",
                       "Group exchange preserves energy");
     for (int d = 0; d < 3; ++d)
+    {
         s.check_invariant(std::string("exchange_f") + "xyz"[d], frame.meta.get(kEwaldGroupForce)[d] + force[d],
                           1e-8 * std::abs(force[d]), "eV/Angstrom", "Group exchange reverses net force");
+    }
 }
 } // namespace

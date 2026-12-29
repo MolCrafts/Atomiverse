@@ -95,17 +95,25 @@ void EwaldGroupGroup::launch(const LaunchContext& ctx)
 
     // One visit per image contact. Both orientations contribute the same
     // energy, but opposite forces, when both endpoints are shared.
-    const auto real = [&]<Screening mode>() {
+    const auto real = [&]<Screening mode> {
         using Batch = xsimd::batch<double>;
         constexpr int capacity = 256;
         static_assert(capacity % Batch::size == 0);
-        double r2[capacity], dx[capacity], dy[capacity], dz[capacity], qq[capacity], sign[capacity];
-        double e[capacity], f[capacity];
+        double r2[capacity];
+        double dx[capacity];
+        double dy[capacity];
+        double dz[capacity];
+        double qq[capacity];
+        double sign[capacity];
+        double e[capacity];
+        double f[capacity];
         int n = 0;
-        const auto flush = [&]() {
+        const auto flush = [&] {
             std::fill(r2 + n, r2 + capacity, 1.);
             if constexpr (mode == Screening::exact)
+            {
                 md::ewald_pair_factors(r2, n, alpha(), e, f);
+            }
             else
             {
                 for (int i = 0; i < n; i += static_cast<int>(Batch::size))
@@ -134,7 +142,9 @@ void EwaldGroupGroup::launch(const LaunchContext& ctx)
             const bool ba = (mask[i] & 2) && (mask[j] & 1);
             if (!ab && !ba)
                 return;
-            const double rx = x[i] - x[j], ry = y[i] - y[j], rz = z[i] - z[j];
+            const double rx = x[i] - x[j];
+            const double ry = y[i] - y[j];
+            const double rz = z[i] - z[j];
             const double dist2 = rx * rx + ry * ry + rz * rz;
             if (dist2 >= cutoff_ * cutoff_)
                 return;
@@ -153,9 +163,13 @@ void EwaldGroupGroup::launch(const LaunchContext& ctx)
             flush();
     };
     if (screening_ == Screening::exact)
+    {
         real.template operator()<Screening::exact>();
+    }
     else
+    {
         real.template operator()<Screening::as26>();
+    }
 
     // Transform A-only, B-only and I=A intersect B. Each selected ion
     // participates in just one O(N K) transform, sharing the phase workspace.
@@ -199,8 +213,10 @@ void EwaldGroupGroup::launch(const LaunchContext& ctx)
     const double prefactor = 4 * std::numbers::pi * coulomb / volume;
     for (std::size_t k = 0; k < sum_.size(); ++k)
     {
-        const double ar = a.re[k] + shared.re[k], ai = a.im[k] + shared.im[k];
-        const double br = b.re[k] + shared.re[k], bi = b.im[k] + shared.im[k];
+        const double ar = a.re[k] + shared.re[k];
+        const double ai = a.im[k] + shared.im[k];
+        const double br = b.re[k] + shared.re[k];
+        const double bi = b.im[k] + shared.im[k];
         const double w = prefactor * sum_.kw()[k];
         energy += w * (2 * (ar * br + ai * bi) - shared.re[k] * shared.re[k] - shared.im[k] * shared.im[k]);
         const double cross = 2 * w * (a.im[k] * br - a.re[k] * bi + shared.im[k] * b.re[k] - shared.re[k] * b.im[k]);
