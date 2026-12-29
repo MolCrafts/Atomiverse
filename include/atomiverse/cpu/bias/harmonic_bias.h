@@ -1,8 +1,9 @@
 /// @file cpu/bias/harmonic_bias.h
-/// @brief HarmonicBias — U = ½ k (ξ−ξ0)², F = −k(ξ−ξ0) ∇ξ.
+/// @brief Harmonic restraints on a point, an interval or a single bound.
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,10 +21,26 @@ class RmsdCV;
 class HarmonicBias : public cpu::Bias
 {
   public:
-    /// @param cv Owned CV (must outlive only via ownership here).
-    /// @param k Force constant [eV / CV-unit²].
+    /// @brief Restrain the CV to a point.
+    /// @param cv Owned collective variable.
+    /// @param k Positive force constant [run energy / CV-unit²].
     /// @param center Bias centre ξ0 [CV unit].
     HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, double center);
+
+    /// @brief Restrain the CV to an interval with at least one finite endpoint.
+    /// @param cv Owned collective variable.
+    /// @param k Positive force constant [run energy / CV-unit²].
+    /// @param lower Inclusive lower bound [CV unit], or std::nullopt.
+    /// @param upper Inclusive upper bound [CV unit], greater than lower, or std::nullopt.
+    HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, std::optional<double> lower,
+                 std::optional<double> upper);
+
+    /// @return Force constant [run energy / CV-unit²].
+    [[nodiscard]] double k() const { return k_; }
+    /// @return Lower bound or point center [CV unit], if present.
+    [[nodiscard]] std::optional<double> lower() const { return lower_; }
+    /// @return Upper bound or point center [CV unit], if present.
+    [[nodiscard]] std::optional<double> upper() const { return upper_; }
 
     [[nodiscard]] std::string name() const override { return "harmonic_bias"; }
     /* role via Potential/kind base */
@@ -37,7 +54,8 @@ class HarmonicBias : public cpu::Bias
   private:
     std::unique_ptr<CollectiveVariable> cv_;
     double k_;
-    double center_;
+    std::optional<double> lower_;
+    std::optional<double> upper_;
     std::vector<double> grad_;
     template <class CV>
     void launch_impl(const LaunchContext& ctx);

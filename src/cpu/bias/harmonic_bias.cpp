@@ -14,12 +14,25 @@ namespace ATV::cpu::bias
 {
 
 HarmonicBias::HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, double center)
-    : cv_(std::move(cv)), k_(k), center_(center)
+    : HarmonicBias(std::move(cv), k, center, std::nullopt)
+{
+    upper_ = center;
+}
+
+HarmonicBias::HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, std::optional<double> lower,
+                           std::optional<double> upper)
+    : cv_(std::move(cv)), k_(k), lower_(lower), upper_(upper)
 {
     if (!cv_)
         throw std::invalid_argument("HarmonicBias: null CV");
-    if (!(k_ > 0.0))
-        throw std::invalid_argument("HarmonicBias: k must be > 0");
+    if (!(k_ > 0.0) || !std::isfinite(k_))
+        throw std::invalid_argument("HarmonicBias: k must be finite and > 0");
+    if (!lower && !upper)
+        throw std::invalid_argument("HarmonicBias: provide a center, lower or upper bound");
+    if ((lower && !std::isfinite(*lower)) || (upper && !std::isfinite(*upper)))
+        throw std::invalid_argument("HarmonicBias: center and bounds must be finite");
+    if (lower && upper && *lower >= *upper)
+        throw std::invalid_argument("HarmonicBias: require lower < upper, use center for a point");
 }
 
 void HarmonicBias::build(const BuildContext& ctx)
@@ -95,8 +108,15 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
         auto* output = need_gradient ? grad_.data() : nullptr;
         last_cv_ = rmsd_ ? rmsd_->residuals(f, output, true) : cv_->evaluate(f, output);
     }
-    const double d = last_cv_ - center_;
+    // Signed distance to the allowed interval. At most one wall acts.
+    double d = 0.0;
+    if (lower_ && last_cv_ < *lower_)
+        d = last_cv_ - *lower_;
+    else if (upper_ && last_cv_ > *upper_)
+        d = last_cv_ - *upper_;
     last_u_ = 0.5 * k_ * d * d;
+    if (d == 0.0)
+        return;
     if (out.revision != f.row_revision() || out.energy.stale())
         out = {f.row_revision(), f.meta.ref(kEnergy), {}};
     out.energy.get() += last_u_;

@@ -2,6 +2,7 @@
 #include <new>
 
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/optional.h>
 
 #include "bind_modules.h"
 #include "frame_guards.h"
@@ -78,15 +79,25 @@ void bind_bias(nb::module_& m)
         .def("last_bias_force", &ABF::last_bias_force, "Return the signed radial correction in run force units.")
         .def_prop_ro("device", [](const ABF&) { return "cpu"; });
 #endif
-    nb::class_<HarmonicBias, ATV::cpu::Component>(m, "HarmonicBias",
-                                                  "Own a copy of cv and add k*(cv-center)**2/2. Use positive k in run "
-                                                  "energy per squared CV unit. Torsion differences are unwrapped.")
-        .def("__init__", &init_bias<HarmonicBias, DistanceCV, double, double>, "cv"_a, "k"_a, "center"_a)
-        .def("__init__", &init_bias<HarmonicBias, AngleCV, double, double>, "cv"_a, "k"_a, "center"_a)
-        .def("__init__", &init_bias<HarmonicBias, DihedralCV, double, double>, "cv"_a, "k"_a, "center"_a)
-        .def("__init__", &init_bias<HarmonicBias, RmsdCV, double, double>, "cv"_a, "k"_a, "center"_a,
-             "For RMSD use center in angstroms and k in run energy per square "
-             "angstrom.")
+    auto harmonic = nb::class_<HarmonicBias, ATV::cpu::Component>(
+        m, "HarmonicBias",
+        "Own a copy of cv. Supply center or keyword bounds lower and/or upper. "
+        "The energy is k/2 times the squared distance outside the allowed interval. "
+        "Use finite positive k in run energy per squared CV unit. Torsion differences are unwrapped. "
+        "Use angstroms for RMSD.");
+    auto bind_window = [&harmonic]<class CV>() {
+        using Bound = std::optional<double>;
+        harmonic.def("__init__", &init_bias<HarmonicBias, CV, double, double>, "cv"_a, "k"_a, "center"_a)
+            .def("__init__", &init_bias<HarmonicBias, CV, double, Bound, Bound>, "cv"_a, "k"_a, nb::kw_only(),
+                 "lower"_a = nb::none(), "upper"_a = nb::none());
+    };
+    bind_window.operator()<DistanceCV>();
+    bind_window.operator()<AngleCV>();
+    bind_window.operator()<DihedralCV>();
+    bind_window.operator()<RmsdCV>();
+    harmonic.def_prop_ro("k", &HarmonicBias::k)
+        .def_prop_ro("lower", &HarmonicBias::lower)
+        .def_prop_ro("upper", &HarmonicBias::upper)
         .def("last_cv", &HarmonicBias::last_cv, "Return the last coordinate in length units or radians.")
         .def("last_bias_energy", &HarmonicBias::last_bias_energy, "Return this window's last energy in run units.")
         .def_prop_ro("device", [](const HarmonicBias&) { return "cpu"; });
