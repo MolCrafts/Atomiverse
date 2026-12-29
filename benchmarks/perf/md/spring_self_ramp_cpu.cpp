@@ -41,8 +41,10 @@ ATV_PERF_CASE(s,
     s.metric("potential_energy", frame.meta.get(kEnergy), "lj");
     bool finite = std::isfinite(frame.meta.get(kEnergy));
     for (const auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+    {
         finite =
             finite && std::ranges::all_of(component::values(frame, key), [](double v) { return std::isfinite(v); });
+    }
     s.check_invariant("finite", finite ? 0 : 1, 0, "flag", "Finite positions, velocities and energy");
     s.check_invariant("released", std::abs(spring.last_energy()), 0, "lj", "Zero spring energy at the final step");
 }

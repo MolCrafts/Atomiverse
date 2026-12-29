@@ -16,7 +16,9 @@ inline std::array<bool, 3> spring_axes(double K, const std::string& direction,
             throw std::invalid_argument("FixSpringSelf: ramp stiffnesses must be finite and nonnegative");
     }
     else if (!std::isfinite(K) || K <= 0)
+    {
         throw std::invalid_argument("FixSpringSelf: K must be finite and positive");
+    }
     if (direction != "xyz" && direction != "xy" && direction != "xz" && direction != "yz" && direction != "x" &&
         direction != "y" && direction != "z")
         throw std::invalid_argument("FixSpringSelf: use xyz, xy, xz, yz, x, y or z");
