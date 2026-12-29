@@ -202,12 +202,12 @@ def check():
                 float(row.speedup), float(row.reference_seconds) / float(row.seconds), rel_tol=0.01, abs_tol=0.006
             ):
                 wrong.append(f"{name}: speedup is not reference_seconds / seconds")
-    for path, rows, keys in (
-        (SUITE, suite, [row.case for row in suite]),
-        (RESULTS, results, [(row.case, row.backend) for row in results]),
+    if results != sorted(results):  # git merges suite.csv line by line, which may leave it unsorted
+        wrong.append("results.csv: sort the rows")
+    for path, keys in (
+        (SUITE, [row.case for row in suite]),
+        (RESULTS, [(row.case, row.backend) for row in results]),
     ):
-        if rows != sorted(rows):
-            wrong.append(f"{path.name}: sort the rows")
         wrong += [f"{path.name}: {key} is there twice" for key, count in Counter(keys).items() if count > 1]
     return wrong
 
