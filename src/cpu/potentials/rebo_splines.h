@@ -31,6 +31,14 @@ inline Switch taper(double x, double start, double end)
 struct Fit
 {
     double value, dx, dy, dq;
+
+    void add(double coefficient, Switch x, Switch y, Switch q = {1, 0})
+    {
+        value += coefficient * x.value * y.value * q.value;
+        dx += coefficient * x.slope * y.value * q.value;
+        dy += coefficient * x.value * y.slope * q.value;
+        dq += coefficient * x.value * y.value * q.slope;
+    }
 };
 
 // G(cos theta,N). Carbon's two coordination regimes differ only in the last interval.
@@ -71,19 +79,22 @@ inline Fit angular(bool hydrogen, double x, double n)
             s.slope * (low.value - high.value), 0};
 }
 
-// A unit Hermite segment with its first partials. Transverse derivatives
-// interpolate with zero endpoint slopes (all mixed knot derivatives vanish).
-inline Fit interpolate(const Fit& a, const Fit& b, double t, double Fit::* axis)
+// Hermite basis for the value and the first derivative at each end of a unit interval.
+// Each switch carries the basis polynomial and its derivative at t.
+struct Hermite
 {
-    const double v = t * t * (3 - 2 * t);
-    const double left = t * (t - 1) * (t - 1);
-    const double right = t * t * (t - 1);
-    Fit result{a.value + v * (b.value - a.value) + left * (a.*axis) + right * (b.*axis), a.dx + v * (b.dx - a.dx),
-               a.dy + v * (b.dy - a.dy), a.dq + v * (b.dq - a.dq)};
-    result.*axis =
-        6 * t * (1 - t) * (b.value - a.value) + (3 * t - 1) * (t - 1) * (a.*axis) + t * (3 * t - 2) * (b.*axis);
-    return result;
-}
+    Switch basis[2], tangent[2];
+
+    explicit Hermite(double t)
+    {
+        const double v = t * t * (3 - 2 * t);
+        const double dv = 6 * t * (1 - t);
+        basis[0] = {1 - v, -dv};
+        basis[1] = {v, dv};
+        tangent[0] = {t * (t - 1) * (t - 1), (3 * t - 1) * (t - 1)};
+        tangent[1] = {t * t * (t - 1), t * (3 * t - 2)};
+    }
+};
 
 // P(N_C,N_H) at a carbon centre. The C-C (2,0) knot is exactly zero.
 inline Fit correction(bool bonded_h, double x, double y)
@@ -103,8 +114,15 @@ inline Fit correction(bool bonded_h, double x, double y)
         return {table[i][j], 0, 0, 0};
     i = std::min(i, 3);
     j = std::min(j, 3);
-    auto row = [&](int a) { return interpolate({table[a][j], 0, 0, 0}, {table[a][j + 1], 0, 0, 0}, y - j, &Fit::dy); };
-    return interpolate(row(i), row(i + 1), x - i, &Fit::dx);
+    const Hermite u(x - i);
+    const Hermite v(y - j);
+    Fit result{};
+    for (int a = 0; a < 2; ++a)
+    {
+        for (int b = 0; b < 2; ++b)
+            result.add(table[i + a][j + b], u.basis[a], v.basis[b]);
+    }
+    return result;
 }
 
 // Rows indexed by the larger and smaller endpoint coordination, respectively.
@@ -206,10 +224,26 @@ inline Fit spline(Surface surface, double x, double y, double q)
     i = std::min(i, 3);
     j = std::min(j, 3);
     k = std::min(k, 8);
-    auto column = [&](int a, int b) {
-        return interpolate(knot(surface, a, b, k), knot(surface, a, b, k + 1), q - k, &Fit::dq);
-    };
-    auto plane = [&](int a) { return interpolate(column(a, j), column(a, j + 1), y - j, &Fit::dy); };
-    return interpolate(plane(i), plane(i + 1), x - i, &Fit::dx);
+    // Mixed derivatives vanish at knots only. Differentiate every tensor
+    // product, including each slope term along its two transverse axes.
+    const Hermite u(x - i);
+    const Hermite v(y - j);
+    const Hermite w(q - k);
+    Fit result{};
+    for (int a = 0; a < 2; ++a)
+    {
+        for (int b = 0; b < 2; ++b)
+        {
+            for (int c = 0; c < 2; ++c)
+            {
+                const auto f = knot(surface, i + a, j + b, k + c);
+                result.add(f.value, u.basis[a], v.basis[b], w.basis[c]);
+                result.add(f.dx, u.tangent[a], v.basis[b], w.basis[c]);
+                result.add(f.dy, u.basis[a], v.tangent[b], w.basis[c]);
+                result.add(f.dq, u.basis[a], v.basis[b], w.tangent[c]);
+            }
+        }
+    }
+    return result;
 }
 } // namespace ATV::cpu::internal::rebo

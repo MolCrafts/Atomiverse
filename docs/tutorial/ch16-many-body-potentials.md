@@ -409,7 +409,10 @@ $c_{ij}=\sum_{k\ne j,\;k\in C}w_{ik}S(N_{ki})$.
 The radical and conjugation correction $\pi^{RC}$ and the C–C coefficient
 $T$ use $(N_{ij},N_{ji},1+c_{ij}^2+c_{ji}^2)$, capped at $(4,4,9)$.
 Tensor products of cubic Hermite segments reproduce the fitted knot values
-and first partials with zero mixed partials. The local coordinates avoid
+and first partials. Mixed partials vanish at the knots. Between knots,
+changing either endpoint coordination also changes the weight of the
+slope at the other endpoint. Forces and virials include these terms when
+several bonds are in their switching ranges. The local coordinates avoid
 subtracting large powers of the absolute coordination.
 
 For distinct $k,i,j,l$, $D$ sums $\sin^2\omega_{kijl}$ weighted by the
