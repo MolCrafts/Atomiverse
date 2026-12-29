@@ -60,6 +60,7 @@ md.gb-obc1,multiscale/obc-i-generalized-born-with-ace,OpenMM,
 md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--size 37
 md.lj-pme,force-fields/lj-pme,LAMMPS,
 md.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality,LAMMPS,--size 36 --steps 100 --threads 1
+md.rmsd-metadynamics,sampling/well-tempered-metad-1d,Closed form,--variant short-blocks --size 37 --steps 100 --threads 1
 md.sw,force-fields/stillinger-weber,LAMMPS,
 md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale,LAMMPS,--size 36 --steps 100 --threads 1
 md.virtual-sites,molecular-dynamics/virtual-sites,LAMMPS,--size 37

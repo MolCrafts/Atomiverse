@@ -16,7 +16,7 @@ ATV_PERF_CASE(s, {"md.rmsd-metadynamics-cpu",
                   Backend::cpu,
                   Scope::steady_loop,
                   "Velocity Verlet MD with an LJ liquid and well-tempered RMSD hills",
-                  {"rmsd"}})
+                  {"rmsd", "short-blocks"}})
 {
     const int side = s.size(37);
     if (side < 8 || side > 1290)
@@ -51,15 +51,38 @@ ATV_PERF_CASE(s, {"md.rmsd-metadynamics-cpu",
     sim.set_integrator(cpu::md::VelocityVerlet{.001});
     sim.build();
     const BigInt steps = s.steps(100);
-    Timer timer(s, sim, frame, steps);
-    timer.set_reset([&] {
+    auto reset = [&] {
         // Changing Frame identity starts a fresh history. Exclude setup from the sample.
         sim.run(restart, 0);
         frame = initial;
         sim.run(frame, 0);
-    });
-    timer.warmup();
-    timer.measure();
+    };
+    if (s.variant() == "short-blocks")
+    {
+        s.set_timed("driver", sim.plan().node_name(), "");
+        s.instrument(sim);
+        Measurement sample;
+        sample.units = static_cast<double>(steps);
+        sample.unit = "step";
+        sample.reset = reset;
+        sample.run = [&] {
+            for (BigInt i = 0; i < steps; ++i)
+                atv_perf::advance(sim, frame, 1);
+        };
+        s.warmup([&] {
+            reset();
+            sample.run();
+        });
+        s.measure(sample);
+        s.attach(sim);
+    }
+    else
+    {
+        Timer timer(s, sim, frame, steps);
+        timer.set_reset(reset);
+        timer.warmup();
+        timer.measure();
+    }
     s.metric("atoms", initial.nlocal(), "count");
     s.metric("selected", row, "count");
     s.metric("hills", static_cast<double>(bias.n_hills()), "count");
