@@ -75,7 +75,7 @@ void measure(Session& s, Driver& driver)
 }
 
 ATV_PERF_CASE(s,
-              {"vibration.rrho.cpu", Backend::cpu, Scope::warm_e2e, "Hessian, projected modes and RRHO", {"network"}})
+              {"vibration.rrho-cpu", Backend::cpu, Scope::warm_e2e, "Hessian, projected modes and RRHO", {"network"}})
 {
     cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
     driver.on(vib::Phase::force).add(cpu::BondHarmonic{{2}, {0}});
@@ -84,7 +84,7 @@ ATV_PERF_CASE(s,
 }
 #ifdef ATV_HAS_CUDA
 ATV_PERF_CASE(s,
-              {"vibration.rrho.cuda", Backend::cuda, Scope::warm_e2e, "Hessian, projected modes and RRHO", {"network"}})
+              {"vibration.rrho-cuda", Backend::cuda, Scope::warm_e2e, "Hessian, projected modes and RRHO", {"network"}})
 {
     ATV::cuda::vib::Hessian driver;
     driver.set_evaluator(ATV::cuda::BondHarmonic{{2}, {0}});

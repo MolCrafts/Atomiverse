@@ -612,6 +612,11 @@ class MD:
         the first half-kick. Omit ``type_id`` to project all owned atoms or
         supply a positive value to select atoms by their current ``type_id``.
 
+        Use ``FixWallRegion`` for a fixed harmonic sphere or infinite cylinder
+        on one rank. Its ``last_reaction`` is the vector force on the wall.
+        Edits to ``atoms.group_mask`` between Verlet runs take effect before
+        the next half-kick if all components accept identity changes.
+
         Register one ``FixWallLJ93``, ``FixWallLJ126`` or ``FixWallMorse``
         per plane. MD keeps
         each face alive, applies it before the first kick and after each
@@ -923,6 +928,7 @@ _MD_EVALUATORS = (
     _cpp.FixWallLJ126,
     _cpp.FixWallLJ93,
     _cpp.FixWallMorse,
+    _cpp.FixWallRegion,
     _cpp.PairCoulSoft,
     _cpp.PairLJCutTip4pLong,
     _cpp.PairLJSoft,
