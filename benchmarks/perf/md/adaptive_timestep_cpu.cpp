@@ -1,4 +1,8 @@
 /// @brief Displacement and work limited Verlet dynamics of liquid argon.
+// 50,653 Ar, metal units, density 0.8/sigma^3. Five alternating samples on one AMD EPYC 9655 thread.
+// atv_perf run --case md.adaptive-timestep-cpu --size 37 --steps 100 --warmup 1 --repeats 1 --threads 1
+// LAMMPS 22 Jul 2025 Update 4: fix cap all dt/reset 1 NULL 0.002 0.03 emax 0.001 units box, thermo 1.
+// Best 100 steps after 100 warm-up steps: native 0.597915 s, Python MD.run 0.607480 s, reference 1.64175 s.
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
