@@ -2,16 +2,16 @@
 
 import gc
 
+import atomiverse as atv
 import numpy as np
 import pytest
+from _domains import built
 from test_hf_bindings import h2_frame, scf, water_frame
 
 
 def test_rhf_hessian_retains_reference_and_returns_independent_matrix():
-    import atomiverse
-
-    assert atomiverse.scf.RHFHessian is scf.RHFHessian
-    driver = atomiverse.scf.RHFHessian(scf.RHF("STO-3G"))
+    assert atv.scf.RHFHessian is scf.RHFHessian
+    driver = atv.scf.RHFHessian(scf.RHF("STO-3G"))
     gc.collect()
     frame = h2_frame()
     forces = np.asarray(frame["atoms"]["fx"]).copy()
@@ -54,7 +54,12 @@ def test_rhf_hessian_returns_water_dipole_derivatives(capfd):
     rhf = scf.RHF("STO-3G", tol=1e-12)
     rhf.set_convergence(1e-12, residual=1e-10)
     driver = scf.RHFHessian(rhf)
-    h, d = driver.run(water_frame(), return_dipole_derivatives=True)
+    frame = water_frame()
+    h, d = driver.run(frame, return_dipole_derivatives=True)
+    if built("ATV_BUILD_VIB"):
+        modes = atv.vibration.Hessian().run_from_cartesian(frame, h)
+        values = atv.vibration.ir_intensities(frame, modes.normal_modes, d)
+        assert values.shape == (3,) and np.isfinite(values).all()
     log = capfd.readouterr()
     assert (log.out + log.err).count("[scf] iterations=") == 1
     snapshot = h.copy()
@@ -66,3 +71,20 @@ def test_rhf_hessian_returns_water_dipole_derivatives(capfd):
     assert not np.shares_memory(h, other_h) and not np.shares_memory(d, other_d)
     np.testing.assert_array_equal(h, snapshot)
     np.testing.assert_allclose(d, expected, atol=1e-6, rtol=0)
+
+
+def test_rhf_dipole_derivatives_require_success_and_keyword():
+    frame = h2_frame()
+    rhf = scf.RHF("STO-3G")
+    driver = scf.RHFHessian(rhf)
+    with pytest.raises(TypeError):
+        driver.run(frame, True)
+    driver.run(frame, return_dipole_derivatives=True)
+    rhf.mulliken()
+    frame.meta["energy"] = -314.15
+    rhf.set_density_fitting("J")
+    with pytest.raises(RuntimeError, match="density fitting"):
+        driver.run(frame, return_dipole_derivatives=True)
+    assert frame.meta["energy"] == -314.15
+    with pytest.raises(RuntimeError):
+        rhf.mulliken()

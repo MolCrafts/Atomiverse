@@ -1461,6 +1461,28 @@ virtual orbital, no density fitting and no X2C. A failed SCF raises an
 exception. This matrix is unweighted and includes translations and rotations.
 Frequency analysis is a separate operation.
 
+**Infrared intensities from the same RHF response.** The keyword-only
+`return_dipole_derivatives` defaults to `False`. Set it to `True` to obtain
+both the Cartesian Hessian and the atomic polar tensor in one solve.
+Using the H₂ frame above, the homonuclear stretch is infrared inactive.
+
+```python
+rhf = atv.scf.RHF("STO-3G", tol=1e-12)
+h, d = atv.scf.RHFHessian(rhf).run(frame, return_dipole_derivatives=True)
+modes = atv.vibration.Hessian().run_from_cartesian(frame, h)
+strengths = atv.vibration.ir_intensities(frame, modes.normal_modes, d)
+print(modes.frequencies, strengths)  # cm⁻¹, km/mol
+```
+
+Both returned arrays own independent data. In the (3N, 3) tensor,
+`d[3*A+j, a]` is the derivative of dipole component `a` with respect to
+coordinate `j` of atom `A`, in elementary charges (e). The projection also
+accepts supplied tensors and orthonormal mass-weighted modes shaped (3N, p).
+Keep the frame's atom order and Cartesian axes for both arrays.
+Convert strided inputs with `np.ascontiguousarray(values, dtype=np.float64)`.
+The [vibrations tutorial](../tutorial/ch14-vibrations.md#harmonic-infrared-intensities)
+explains the mass convention and interpretation.
+
 **Kohn–Sham Cartesian Hessians.** Call `scf.Hessian(ks).run(frame)` with an
 [RKS](../tutorial/methods/scf-rks.md#rks-hessian-h2o-sto3g) or
 [UKS](../tutorial/methods/scf-uks.md#uks-hessian-o2-sto3g) to get an
