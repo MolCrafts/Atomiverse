@@ -477,6 +477,50 @@ Use positive `dt`, `D` and temperature in the run's time, length²/time and
 temperature units. For example, `metal` uses ps, Å²/ps and K. The read-only
 `dt` and `D` properties retain those units.
 
+## Reactive hydrocarbon bonds
+
+Use `atv.potentials.REBO()` for the fixed second-generation C/H parameter
+set (3 July 2018) in metal units. The evaluator reads `atomic_number`
+(6 for C, 1 for H) and stable tags. It determines bonds from the current
+positions, so no bond topology is needed. Supply a neighbour list with
+at least 2 Å of interaction coverage, excluding the skin.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+xyz = np.array([[9.31, 10.0, 10.0], [10.69, 10.0, 10.0], [8.75, 10.9, 10.0], [11.25, 9.1, 10.2]])
+for axis, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, column.copy())
+atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
+atoms.insert("atomic_number", np.array([6, 6, 1, 1], dtype=np.uint64))
+atoms.insert("type_id", np.array([0, 0, 1, 1], dtype=np.uint64))
+frame["atoms"] = atoms
+
+term = atv.potentials.REBO()
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+The term adds its full energy to both `energy` and `energy_pair` (eV).
+Forces are in eV/Å and `stress` holds the extensive virial in eV in
+xx, yy, zz, xy, xz, yz order. The
+[bond order](../tutorial/ch16-many-body-potentials.md#reactive-hydrocarbon-bonds)
+includes conjugation and an internal C–C dihedral. There is no independent
+torsion or dispersion energy. See the
+[force-field roadmap](../roadmap/force-fields.md) for backend coverage.
+
+For dynamics, use the same neighbour and evaluator setters on `atv.md.MD`
+with metal units, masses, velocities and an integrator. Run REBO dynamics
+locally because the MPI task launcher cannot send this evaluator to workers.
+
 ## Nanotube axial stretch
 
 Use `atv.potentials.bond.NanotubeStretch` for the axial elasticity of a

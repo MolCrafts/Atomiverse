@@ -1509,6 +1509,12 @@ METHODS = [
     Method("pair-table-spline", argon, classical(4.35, lambda: atv.potentials.pair.Table(
         [1, 4.35], [-0.179225, 0], [-0.02, -0.087], 17, fprime=(-0.02, -0.02), interpolation="spline",
     )), _CRYSTAL, _PAIRS),
+    Method("rebo", lambda: System(
+        np.array([6, 6, 6, 6, 1, 1, 1]),
+        np.array([[19.35, 9.8, 10.2], [.70, 9.93, 10.15], [18.60, 11.02, 10.37], [1.42, 8.71, 10.58],
+                  [18.66, 8.61, 9.74], [1.21, 10.77, 9.68], [17.58, 10.82, 10.55]]),
+        np.diag([20., 21., 22.]), units="metal",
+    ), classical(2.0, lambda: atv.potentials.REBO()), _CRYSTAL, _PAIRS),
     Method("rpmd-triclinic", lambda: argon().strained([[0, 0.05, 0], [0, 0, 0], [0, 0, 0]]),
            _rpmd, frozenset({FORCE}), (*_PAIRS, "ATV_BUILD_MD", "ATV_BUILD_PATH")),
     Method("reaxff-bonds", lambda: replace(water_box(), units="metal"), classical(5.0, lambda: atv.potentials.ReaxFFBonds((Path(__file__).resolve().parents[1] / "tests/data/reaxff_cho.txt").read_text(), {1: "H", 8: "O"})), _CRYSTAL, _PAIRS),

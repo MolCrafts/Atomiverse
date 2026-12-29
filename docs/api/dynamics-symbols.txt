@@ -160,6 +160,7 @@
 ::: ATV::cpu::path::Rpmd::set_local_pile
 ::: ATV::cpu::path::Rpmd::tau_centroid
 ::: ATV::cpu::PimInducedDipole
+::: ATV::cpu::REBO
 ::: ATV::cpu::PimInducedDipole::dipole_tags
 ::: ATV::cpu::PimInducedDipole::force_revision
 ::: ATV::cpu::ReaxFFBonds

@@ -225,3 +225,4 @@ potentials.angle-cosine-delta,force-fields/displaced-cosine-angle-cosine-shift-a
 potentials.angle-cosine-shift,force-fields/displaced-cosine-angle-cosine-shift-and-cosine-delta
 scf.gf2,excited-states/one-shot-gf2
 md.electrode-slab-cg,electrodes/full-2d-pbc-ewald-electrochemical-cell
+potentials.rebo,force-fields/rebo

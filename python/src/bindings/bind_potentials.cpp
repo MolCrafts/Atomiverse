@@ -102,6 +102,17 @@ void bind_angle_cosine_shift(nb::module_& m)
                      [](const Shift& p) { return p.convention() == Shift::Convention::shift ? "shift" : "delta"; });
 }
 
+void bind_rebo(nb::module_& m)
+{
+    nb::class_<cpu::REBO>(m, "REBO",
+                          "Second-generation reactive C/H bond order in metal units. Supply atomic_number "
+                          "and a neighbor list. Includes the internal dihedral, without dispersion.")
+        .def(nb::init<>())
+        .def_prop_ro("neighbor_cutoff", &cpu::REBO::neighbor_cutoff,
+                     "Required interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::REBO&) { return "cpu"; });
+}
+
 void bind_ewald_group_group(nb::module_& m)
 {
     using Group = cpu::EwaldGroupGroup;
@@ -337,6 +348,7 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const SW&) { return "cpu"; });
+    bind_rebo(m);
     nb::class_<cpu::AGNI>(m, "AGNI",
                           "Elemental AGNI force predictor for Evaluate and local MD in metal units. "
                           "Pass generation 1 or 2 model text and one atomic_number-to-label mapping. "

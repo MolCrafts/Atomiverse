@@ -254,3 +254,4 @@ component.pair.lj-soft-cross,force-fields/solute-solvent-soft-core-decoupling,Op
 scf.qd-nevpt2,post-hf/caspt2-pc-nevpt2-qd-nevpt2,PySCF,--variant hydrogen --size 6 --threads 1
 component.angle.cosine-shift,force-fields/displaced-cosine-angle-cosine-shift-and-cosine-delta,LAMMPS,--size 36 --steps 600 --threads 1
 scf.gf2,excited-states/one-shot-gf2,PySCF,--threads 1
+component.pair.rebo,force-fields/rebo,LAMMPS,--steps 10 --threads 1

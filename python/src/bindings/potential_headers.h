@@ -64,6 +64,7 @@
 #include "atomiverse/cpu/potentials/pb_sphere.h"
 #include "atomiverse/cpu/potentials/pim_induced_dipole.h"
 #include "atomiverse/cpu/potentials/sw.h"
+#include "atomiverse/cpu/potentials/rebo.h"
 #include "atomiverse/cpu/potentials/reaxff_bonds.h"
 #include "atomiverse/cpu/potentials/tersoff.h"
 #include "atomiverse/cpu/potentials/uf3.h"

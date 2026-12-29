@@ -151,6 +151,7 @@ stack, which reduces the total only.
 | Stillinger–Weber | ✓ | ◐ | Si and GaN, with or without angular terms. MPI tested for Si. See [`forcefield/sw/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/sw/REFERENCE.md). CPU Python Evaluate supports both tables and angular settings. |
 | Angular-dependent potential (ADP) | ✓ | ○ | Tabulated alloy site energies, forces and virial in metal units. [evidence](../../python/tests/test_adp.py) |
 | MEAM / ReaxFF / AIREBO | ○ | ○ |  |
+| REBO | ✓ | ○ | [evidence](../../python/tests/test_rebo.py) |
 | E3B explicit three-body water correction | ✓ | ○ | [evidence](../../python/tests/test_pair_e3b.py) |
 | ReaxFF corrected bond orders and bond energy | ✓ | ○ | Single rank, real or metal units. Dissociation and terminal triple-bond stabilization only. [evidence](../../python/tests/test_reaxff_bonds.py) |
 | Tersoff | ✓ | ○ | Original style with ordered triples and radial shift through Evaluate in metal units. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/tersoff) |
