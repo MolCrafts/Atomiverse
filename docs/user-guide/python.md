@@ -2805,7 +2805,7 @@ import molpy
 import numpy as np
 
 frame = molpy.Frame()
-frame.meta["units_style"] = "lj"
+frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(12.0)
 atoms = molpy.Block()
 atoms.insert("tag", np.array([1, 2], dtype=np.int32))
@@ -2819,11 +2819,11 @@ for axis in "xyz":
     atoms.insert("v" + axis, np.zeros(2))
 frame["atoms"] = atoms
 
-sim = atv.md.MD(device="cpu", units="lj", dt=0.001)  # or "cuda"
+sim = atv.md.MD(device="cpu", units="metal", dt=0.001)  # or "cuda"
 mesh, estimate = atv.longrange.KSpacePPPM.from_accuracy(
-    frame, cutoff=3.4, absolute_force=1e-4, order=5, units="lj", return_estimate=True
+    frame, cutoff=3.4, absolute_force=1e-4, order=5, units="metal", return_estimate=True
 )
-print(estimate)  # Estimated RMS force error in ε/σ
+print(estimate)  # Estimated RMS force error in eV/Å
 sim.set_neighbor(atv.neighbor.NeighborList(3.4, 0.3))
 sim.set_evaluator(atv.longrange.CoulLong(mesh.alpha, 3.4))
 sim.set_evaluator(mesh)
@@ -2834,9 +2834,9 @@ print(frame.meta["stress"])  # Six configurational virial components
 
 For 3D periodic point charges, supply one positive finite RMS force target.
 `absolute_force` uses the run's force unit (eV/Å in metal, kcal/mol/Å in
-real) and can exceed one. For a fraction of the force between two unit
-charges one unit distance apart, use
-`KSpacePPPM.from_accuracy(frame, 1e-4, 3.4, order=5, units="lj")`.
+real) and can exceed one. For a fraction of the force between two elementary
+charges one ångström apart in vacuum, use
+`atv.longrange.KSpacePPPM.from_accuracy(frame, 1e-4, 3.4, order=5, units="metal")`.
 Relative accuracy is at most one. Both forms require the real-space cutoff.
 By default the call returns the reciprocal evaluator alone.
 

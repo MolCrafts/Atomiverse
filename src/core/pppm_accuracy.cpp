@@ -19,7 +19,6 @@ namespace
 
 constexpr int kLarge = 10000;      // iterations of the α adjustment
 constexpr double kSmall = 0.00001; // |f| convergence [force]
-constexpr int kOffset = 16384;     // grid size bound
 
 // Coefficients of the ik error estimate [order][m], JCP 109, 7698 (1998).
 double acons(int order, int m)
@@ -43,7 +42,7 @@ double acons(int order, int m)
 // Check before converting a spacing or a tilted count to an integer.
 int grid_count(double intervals)
 {
-    if (!(intervals >= 0.0 && intervals < kOffset - 1))
+    if (!(intervals >= 0.0 && intervals < kPppmOffset - 1))
         throw std::invalid_argument("pppm_from_accuracy: PPPM grid is too large");
     return static_cast<int>(intervals) + 1;
 }
@@ -178,9 +177,11 @@ struct Solver
         for (int i = 0; i < kLarge; ++i)
         {
             const double dfx = derivf();
-            if (dfx == 0.0 || dfx != dfx)
+            if (dfx == 0.0 || !std::isfinite(dfx))
                 break;
             double dx = newton_raphson_f() / dfx;
+            if (!std::isfinite(dx))
+                break;
             while (g_ewald - dx <= 0.0)
                 dx *= 0.5;
             g_ewald -= dx;
@@ -212,7 +213,7 @@ struct Solver
                     err = estimate(h[d], prd[d]);
                     ++n[d];
                     h[d] = prd[d] / n[d];
-                    if (n[d] >= kOffset)
+                    if (n[d] >= kPppmOffset)
                         throw std::invalid_argument("pppm_from_accuracy: PPPM grid is too large");
                 }
             }
@@ -226,9 +227,10 @@ struct Solver
         }
         for (int& d : n)
         {
-            if (d >= kOffset)
+            if (d < kPppmOffset)
+                d = pppm_fft_size(std::max(d, order + 1));
+            if (d >= kPppmOffset)
                 throw std::invalid_argument("pppm_from_accuracy: PPPM grid is too large");
-            d = pppm_fft_size(std::max(d, order + 1));
         }
         if (!box.triclinic)
         {
@@ -242,11 +244,6 @@ struct Solver
             box.x2lamdaT(tmp, tmp);
             for (int d = 0; d < 3; ++d)
                 h[d] = 1.0 / tmp[d];
-        }
-        for (int d : n)
-        {
-            if (d >= kOffset)
-                throw std::invalid_argument("pppm_from_accuracy: PPPM grid is too large");
         }
     }
 };

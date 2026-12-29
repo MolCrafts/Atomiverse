@@ -167,3 +167,49 @@ def test_absolute_force_evaluate(four_ions, style, energy, forces):
     atoms = four_ions["atoms"]
     actual = np.column_stack([atoms["f" + k] for k in "xyz"])[np.argsort(atoms["tag"])]
     np.testing.assert_allclose(actual.ravel(), forces, rtol=1e-8, atol=0)
+
+
+@pytest.mark.parametrize("alpha", [np.inf, np.nan, 1e30])
+def test_from_accuracy_rejects_unusable_split(ions, alpha):
+    with pytest.raises(ValueError, match=r"alpha|grid"):
+        KSpacePPPM.from_accuracy(ions, cutoff=3.4, absolute_force=1e-4, alpha=alpha, units="lj")
+
+
+@pytest.mark.parametrize("target", [0.0, -1.0, np.inf, np.nan, 1.0e5])
+def test_absolute_force_rejects_invalid_target(ions, target):
+    with pytest.raises(ValueError, match=r"accuracy|alpha"):
+        KSpacePPPM.from_accuracy(ions, cutoff=3.4, absolute_force=target, units="lj")
+
+
+def test_from_accuracy_requires_one_target_and_cutoff(ions):
+    with pytest.raises(ValueError, match="exactly one"):
+        KSpacePPPM.from_accuracy(ions, cutoff=3.4)
+    with pytest.raises(ValueError, match="exactly one"):
+        KSpacePPPM.from_accuracy(ions, 1e-4, 3.4, absolute_force=1e-4)
+    with pytest.raises(TypeError, match="cutoff"):
+        KSpacePPPM.from_accuracy(ions, absolute_force=1e-4)
+    with pytest.raises(TypeError):
+        KSpacePPPM.from_accuracy(ions, None, 3.4, 5, None, None, "lj", 1e-4)
+
+
+def test_absolute_force_can_exceed_one(ions):
+    p, estimate = KSpacePPPM.from_accuracy(ions, cutoff=3.4, absolute_force=2.0, units="lj", return_estimate=True)
+    assert p.alpha > 0 and np.isfinite(estimate)
+    with pytest.raises(ValueError, match="relative"):
+        KSpacePPPM.from_accuracy(ions, 2.0, 3.4, units="lj")
+
+
+@pytest.mark.parametrize("mesh", [(20, 0, 22), (-1, 20, 22), (2**31 - 1, 20, 22)])
+def test_absolute_force_rejects_invalid_mesh(ions, mesh):
+    with pytest.raises(ValueError, match=r"mesh|grid"):
+        KSpacePPPM.from_accuracy(ions, cutoff=3.4, absolute_force=1e-4, mesh=mesh, units="lj")
+
+
+def test_absolute_force_uncharged_needs_fixed_alpha(ions):
+    ions["atoms"]["charge"] = np.zeros(2)
+    with pytest.raises(ValueError, match="uncharged"):
+        KSpacePPPM.from_accuracy(ions, cutoff=3.4, absolute_force=1e-4, units="lj")
+    p, estimate = KSpacePPPM.from_accuracy(
+        ions, cutoff=3.4, absolute_force=1e-4, alpha=0.4, units="lj", return_estimate=True
+    )
+    assert p.alpha == 0.4 and estimate == 0.0
