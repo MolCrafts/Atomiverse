@@ -292,9 +292,8 @@ double GapwAugmentation::calc_energy(const Frame& input)
     const int rows = input.block("gapw").rows();
     if (offsets.back() != static_cast<std::size_t>(rows))
         throw std::invalid_argument("Supply one complete lower triangle per atom in gapw");
-    std::vector<double> h(rows);
-    std::vector<double> s(rows);
-    std::vector<unsigned char> filled(rows);
+    std::unique_ptr<double[]> packed_h, packed_s;
+    std::vector<unsigned char> filled;
     for (int k = 0; k < rows; ++k)
     {
         const auto it = by_tag.find(owner[k]);
@@ -305,12 +304,26 @@ double GapwAugmentation::calc_energy(const Frame& input)
                 "Supply known gapw tags, 0 <= j <= i < basis size and finite hard and soft values");
         }
         const auto slot = offsets[it->second] + ii[k] * (ii[k] + 1) / 2 + jj[k];
+        if (filled.empty())
+        {
+            if (slot == static_cast<std::size_t>(k))
+                continue;
+            // The validated prefix already occupies slots [0, k). Only a permutation needs a copy.
+            packed_h = std::make_unique_for_overwrite<double[]>(rows);
+            packed_s = std::make_unique_for_overwrite<double[]>(rows);
+            std::copy_n(dh.data(), k, packed_h.get());
+            std::copy_n(ds.data(), k, packed_s.get());
+            filled.resize(rows);
+            std::fill_n(filled.begin(), k, 1);
+        }
         if (filled[slot] != 0)
             throw std::invalid_argument("Supply each gapw tag, i, j only once");
         filled[slot] = 1;
-        h[slot] = dh[k];
-        s[slot] = ds[k];
+        packed_h[slot] = dh[k];
+        packed_s[slot] = ds[k];
     }
+    const auto* h = packed_h ? packed_h.get() : dh.data();
+    const auto* s = packed_s ? packed_s.get() : ds.data();
     std::vector<GapwCenter> results(atoms);
 #pragma omp parallel if (atoms > 1)
     {
@@ -320,7 +333,7 @@ double GapwAugmentation::calc_energy(const Frame& input)
         {
             for (const auto& channel : basis[i]->channels)
             {
-                channel.accumulate(h.data() + offsets[i], s.data() + offsets[i], results[i], scratch);
+                channel.accumulate(h + offsets[i], s + offsets[i], results[i], scratch);
             }
         }
     }
