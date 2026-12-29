@@ -354,7 +354,7 @@ MP2Result MP2<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
     else if (mf.spin_ == SpinType::RestrictedOpen)
     {
         result = romp2_energy(mf.integral_view_(), mf.determinant(), mf.F_alpha_uncoupled_, mf.F_beta_uncoupled_,
-                              mf.energy(), os_scale_, ss_scale_, cached_jk);
+                              mf.energy(), os_scale_, ss_scale_, cached_jk, semicanonical_);
     }
     else if (mf.spin_ == SpinType::Unrestricted)
     {
