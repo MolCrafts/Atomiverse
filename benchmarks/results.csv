@@ -159,6 +159,7 @@ scf.rks-tda-cam-b3lyp,cpu,,,,,PySCF,,8.32,,2026-12-28
 scf.rks-tddft,cpu,,,,,PySCF,,1.06,,2026-12-27
 scf.rks-wb97m,cpu,4 atoms,,,,PySCF,,1.15,,2026-12-27
 scf.rohf,cpu,,,,,PySCF,,3.18,,2026-12-28
+scf.rohf-stability,cpu,"Triplet O2 and 8 waters, 26 atoms, 220 spherical def2-SVP AOs, internal root, SCF excluded",1,AMD EPYC 9655 96-Core Processor,5.72282,PySCF 2.15.1,71.268,12.45,7b9a861b9,2026-12-29
 scf.roks,cpu,50 atoms,,,,PySCF,,22.45,,2026-12-27
 scf.rpa,cpu,,,,,PySCF,,2.77,,2026-12-27
 scf.rt-tdhf,cpu,30 waters,,,,PySCF,,3.74,,2026-12-27

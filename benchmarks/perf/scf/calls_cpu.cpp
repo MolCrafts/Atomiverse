@@ -333,6 +333,10 @@ ATV_CALL("hf-stability", waters, 8, {
     const auto hf = solved(rhf(), frame);
     return Stability{hf}.run().internal_eigenvalue;
 });
+// atv_perf run --case scf.rohf-stability-cpu --size 8 --threads 1 --warmup 1 --repeats 1
+// Triplet O2 + 8 waters, 26 atoms, 220 spherical def2-SVP AOs. SCF excluded, one root at 1e-7 Ha residual.
+// AMD EPYC 9655, one thread, best of five alternating samples after warm-up. Native 5.72282 s,
+// Python 5.67411 s, PySCF 2.15.1 rohf_stability 71.2680 s (tol 1e-14, space 80, 500 cycles, lindep 1e-20).
 ATV_PERF_CASE(s, {"scf.rohf-stability-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
