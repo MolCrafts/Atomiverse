@@ -320,8 +320,10 @@ RealVector OrbitalHessian::sigma_plus(const RealVector& v, Channel ch, double al
         for (int i = 0; i < no_; ++i)
         {
             for (int j = 0; j < no_; ++j)
+            {
                 cblas_dgemv(CblasRowMajor, CblasNoTrans, nv_, nv_, -alpha_hf, &oovv_(i, j, 0, 0), nv_, &trial(0, j), 1,
                             1., &exchange(0, i), 1);
+            }
         }
 #pragma omp for schedule(static)
         for (int a = 0; a < nv_; ++a)
@@ -335,8 +337,10 @@ RealVector OrbitalHessian::sigma_plus(const RealVector& v, Channel ch, double al
             if (cw != 0.)
                 cblas_dgemv(CblasRowMajor, CblasNoTrans, no_, n, cw, &ovov_(a, 0, 0, 0), n, v.data(), 1, 1., row, 1);
             for (int j = 0; j < no_; ++j)
+            {
                 cblas_dgemv(CblasRowMajor, CblasTrans, nv_, no_, -alpha_hf, &ovov_(a, j, 0, 0), no_, &trial(0, j), 1,
                             1., row, 1);
+            }
         }
     }
     return y;

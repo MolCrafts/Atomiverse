@@ -165,7 +165,7 @@ scf.rt-tdhf,cuda,30 waters,,,,PySCF,,4.72,,2026-12-27
 scf.sa-casscf,cpu,,,,,PySCF,,1.40,,2026-12-28
 scf.scs-mp2,cpu,16 waters,,,,PySCF,,2.03,,2026-12-27
 scf.selected-ci,cpu,,,,,PySCF,,1.46,,2026-12-27
-scf.td-amplitudes,cpu,"Naphthalene (18 atoms), Cartesian 6-31G*, 3 singlets",8,AMD EPYC 9655 96-Core Processor,3.0662,PySCF 2.15.1,96.0205,31.32,672179b35,2026-12-29
+scf.td-amplitudes,cpu,"Naphthalene (18 atoms), Cartesian 6-31G*, 3 singlets",8,AMD EPYC 9655 96-Core Processor,2.58388,PySCF 2.15.1,98.5828,38.15,3efee025f,2026-12-29
 scf.tda-nac,cpu,21 atoms,,,,PySCF,,21.34,,2026-12-27
 scf.tdhf,cpu,30 waters,,,,PySCF,,4.59,,2026-12-28
 scf.uhf,cpu,,,,,PySCF,,13.19,,2026-12-28
