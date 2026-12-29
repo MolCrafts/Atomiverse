@@ -1,6 +1,7 @@
 #include <Python.h>
 
 #include "../core/perf.h"
+#include "atomiverse/core/internal/scope_exit.h"
 
 #include <memory>
 #include <stdexcept>
@@ -24,10 +25,7 @@ ATV_PERF_CASE(s, {"vibration.phonon-harmonic-thermodynamics-cpu",
     PyConfig_Clear(&config);
     if (PyStatus_Exception(status))
         throw std::runtime_error("Cannot initialize Python for the harmonic mesh");
-    struct Interpreter
-    {
-        ~Interpreter() { Py_Finalize(); }
-    } interpreter;
+    const ATV::detail::ScopeExit finalize(Py_Finalize);
 
     if (PyRun_SimpleString(R"py(
 import numpy as np
