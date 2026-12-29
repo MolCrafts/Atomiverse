@@ -128,7 +128,20 @@ provides the reference without an executable timing.
 functionals, correlated ground states, excited states, charges and solvent. Each
 sample starts from a fresh Frame and method; `--size` counts waters. The metric
 `value` is the number to compare with another program. Check: the same number after
-x, y and z are exchanged. The cases below have more variants and pinned references.
+x, y and z are exchanged.
+
+For the def2-SVP Hessian norm in eV/Å², run
+`atv_perf run --case scf.rhf-hessian-svp-cpu --size 2 --threads 4 --warmup 1 --repeats 1 --json -`
+or use `scf.uhf-hessian-svp-cpu` for the OH doublet beside two asymmetric waters.
+Alternate five calls with PySCF 2.15.1 using MINAO, damping 0.15, DIIS history 12
+from step 1, SCF thresholds 1e-11 and 1e-8, and response tolerance 1e-12.
+For UHF, include the cost of solving the residual with PySCF's Krylov solver
+until the response meets that tolerance. The unrefined solution violated
+translation invariance by 1.3e-5 Ha/Bohr². On an AMD EPYC 9655, the best times
+(Atomiverse and PySCF) were 3.3414 s and 3.9009 s for RHF (6 atoms), and
+20.9629 s and 45.3152 s for UHF (8 atoms).
+
+The cases below have more variants and pinned references.
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
