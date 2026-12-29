@@ -158,3 +158,4 @@ scf.rhf-ir,molecular-dynamics/harmonic-infrared-intensities
 potentials.mode-properties,molecular-dynamics/normal-mode-reduced-masses-and-harmonic-force-constants
 scf.casci-roots,post-hf/fixed-orbital-casci-and-fci-roots
 scf.fci-roots,post-hf/fixed-orbital-casci-and-fci-roots
+md.fix-move-rotate,molecular-dynamics/prescribed-rotation-about-a-fixed-axis

@@ -228,3 +228,4 @@ scf.ubse,cpu,H32+ STO-3G full BSE 3 roots,1,AMD EPYC 9655 96-Core Processor,0.15
 multiscale.qmmm-electrostatic,cpu,"25 waters, 32 charges, RHF/STO-3G",2,AMD EPYC 9655 96-Core Processor,31.8128,PySCF 2.15.1,47.3102,1.49,e17835477,2026-12-29
 md.gb-n2,cpu,"50,653 atoms, GB-Neck2 + ACE, 10 Å cutoff",1,AMD EPYC 9655 96-Core Processor,0.342826,OpenMM 8.6.1.dev-b399af4,1.34979,3.94,a62e50893,2026-12-29
 scf.ci-roots,cpu,"40 waters, STO-3G RHF + CAS(4e,9o), 3 roots and spin",1,AMD EPYC 9655 96-Core Processor,5.98701,PySCF 2.15.1,111.008,18.54,faf9f338c,2026-12-29
+md.fix-move-rotate,cpu,"46656 LJ atoms with 512 rotating, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.651565,LAMMPS 2025-07-22 Update 4,1.62721,2.50,64a6a5664,2026-12-29

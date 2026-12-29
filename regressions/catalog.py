@@ -95,6 +95,18 @@ class ElasticVibration(Case):
 
 
 @dataclass(frozen=True)
+class Rotation(Case):
+    name: str
+    point: tuple[float, float, float]
+    axis: tuple[float, float, float]
+    period: float
+    needs: tuple[str, ...] = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
+
+
+ROTATIONS = [Rotation("fix-move-rotate", (0.1, 5, 5), (1, 2, 2), 0.64)]
+
+
+@dataclass(frozen=True)
 class State:
     """What a method publishes on the Frame: [eV], [eV/Å], [eV]."""
 
