@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
 #include "atomiverse/cpu/scf/internal/x2c.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
+#include "rys_pair.h"
 #include <cmath>
 #include <xtensor/views/xview.hpp>
 
@@ -67,6 +68,17 @@ double product_bound(const native::ShellBlock& a, const native::ShellBlock& b)
 }
 
 } // namespace
+
+// Each shift changes the primitive weights and angular momentum. Prepare
+// its Gaussian products once for all kets, using its own Coulomb norm
+// for the same roundoff screening as the undifferentiated pair.
+struct DhfJK::Bra
+{
+    ShellBlockPair pair;
+    std::vector<RysPair> shifts;
+};
+
+DhfJK::~DhfJK() = default;
 
 void DhfJK::large_pair()
 {
@@ -141,6 +153,8 @@ DhfJK::DhfJK(const IntegralView& ints, Matrix u) : u_(std::move(u)), pairs_(ints
     }
     // A differentiated pair can be large even if its ordinary overlap
     // is tiny. Only the undifferentiated ket uses the ordinary Schwarz list.
+    std::size_t bytes = 0;
+    ket_ = std::make_unique<RysProducts>(pairs_, 0.);
     const int count = static_cast<int>(derivatives_.size());
     for (int i = 0; i < count; ++i)
     {
@@ -148,29 +162,35 @@ DhfJK::DhfJK(const IntegralView& ints, Matrix u) : u_(std::move(u)), pairs_(ints
         {
             const auto& a = derivatives_[i];
             const auto& b = derivatives_[j];
-            double bound = product_bound(a.raised, b.raised);
+            Bra bra{{i, j, 0.}, {}};
+            auto add_shift = [&](const native::ShellBlock& first, const native::ShellBlock& second) {
+                const double norm = product_bound(first, second);
+                bra.shifts.emplace_back(first, second, norm);
+                bra.pair.schwarz += norm;
+            };
+            add_shift(a.raised, b.raised);
             if (pairs_.blocks[i].l)
-                bound += product_bound(a.lowered, b.raised);
+                add_shift(a.lowered, b.raised);
             if (pairs_.blocks[j].l)
-                bound += product_bound(a.raised, b.lowered);
+                add_shift(a.raised, b.lowered);
             if (pairs_.blocks[i].l && pairs_.blocks[j].l)
-                bound += product_bound(a.lowered, b.lowered);
+                add_shift(a.lowered, b.lowered);
             // Three dot products plus six cross products.
-            bra_.push_back({i, j, 9 * scale * bound});
+            bra.pair.schwarz *= 9 * scale;
+            // Keep primitive products only for rows outside the integral cache.
+            if (bytes >= 512ULL * 1024 * 1024)
+                bra_.push_back(std::move(bra));
+            else
+            {
+                auto& row = cache_.emplace_back();
+                mixed_row(bra, row);
+                bytes += row.capacity() * sizeof(Mixed);
+            }
         }
     }
-    // Cache canonical bra rows up to a fixed budget. Remaining rows
-    // are contracted directly with the same quadrature.
-    std::size_t bytes = 0;
-    for (const auto& pair : bra_)
-    {
-        if (bytes >= 512ULL * 1024 * 1024)
-            break;
-        auto& row = cache_.emplace_back();
-        mixed_row(pair, row);
-        bytes += row.capacity() * sizeof(Mixed);
-    }
-    if (cache_.size() < bra_.size())
+    if (bra_.empty())
+        ket_.reset();
+    else
     {
         // At most one entry per Cartesian quartet, with s or p on each bra.
         std::size_t ket_width = 0;
@@ -181,36 +201,33 @@ DhfJK::DhfJK(const IntegralView& ints, Matrix u) : u_(std::move(u)), pairs_(ints
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): canonical shell quartet and its shifted contractions
-void DhfJK::mixed_row(const ShellBlockPair& pair, std::vector<Mixed>& row) const
+void DhfJK::mixed_row(const Bra& bra, std::vector<Mixed>& row) const
 {
+    const auto& pair = bra.pair;
     const auto& a = pairs_.blocks[pair.si];
     const auto& b = pairs_.blocks[pair.sj];
-    const auto& da = derivatives_[pair.si];
-    const auto& db = derivatives_[pair.sj];
     row.clear();
-    for (const auto& ket : pairs_.pairs)
+    for (std::size_t index = 0; index < pairs_.pairs.size(); ++index)
     {
+        const auto& ket = pairs_.pairs[index];
         if (pair.schwarz * ket.schwarz <= 1e-16)
             continue;
         const auto& c = pairs_.blocks[ket.si];
         const auto& d = pairs_.blocks[ket.sj];
         const int stride = c.n_cart * d.n_cart;
         GradientPair data[81]{};
-        for (int x = 0; x <= a.l; ++x)
+        for (const auto& shift : bra.shifts)
         {
-            for (int y = 0; y <= b.l; ++y)
+            double values[324]{};
+            shift.accumulate(ket_->pairs[index], values, 0.);
+            for (int i = 0; i < a.n_cart; ++i)
             {
-                double values[324]{};
-                native::rys_eri_block(x ? da.lowered : da.raised, y ? db.lowered : db.raised, c, d, values);
-                for (int i = 0; i < a.n_cart; ++i)
+                for (int j = 0; j < b.n_cart; ++j)
                 {
-                    for (int j = 0; j < b.n_cart; ++j)
+                    for (int t = 0; t < stride; ++t)
                     {
-                        for (int t = 0; t < stride; ++t)
-                        {
-                            data[(i * b.n_cart + j) * stride + t].accumulate(a, b, i, j, x != 0, y != 0, values + t,
-                                                                             stride);
-                        }
+                        data[(i * b.n_cart + j) * stride + t].accumulate(a, b, i, j, shift.a.l < a.l, shift.b.l < b.l,
+                                                                         values + t, stride);
                     }
                 }
             }
@@ -277,11 +294,8 @@ const std::pair<Matrix, Matrix>& DhfJK::compute(const Matrix& density)
             ks_(a + n, d + t) += ba * sl_(b, c + t) + bb * sl_(b + n, c + t);
         }
     };
-    for (std::size_t r = 0; r < bra_.size(); ++r)
-    {
-        if (r >= cache_.size())
-            mixed_row(bra_[r], scratch_);
-        for (const auto& q : r < cache_.size() ? cache_[r] : scratch_)
+    auto contract_row = [&](const std::vector<Mixed>& row) {
+        for (const auto& q : row)
         {
             const C aa(q.s, q.z);
             const C ab(q.y, q.x);
@@ -295,6 +309,13 @@ const std::pair<Matrix, Matrix>& DhfJK::compute(const Matrix& density)
                     contract(q.b, q.a, q.d, q.c, std::conj(aa), -ab);
             }
         }
+    };
+    for (const auto& row : cache_)
+        contract_row(row);
+    for (const auto& bra : bra_)
+    {
+        mixed_row(bra, scratch_);
+        contract_row(scratch_);
     }
     for (int i = 0; i < n; ++i)
     {

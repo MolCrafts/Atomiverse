@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/scf/internal/complex_ghf.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include <array>
+#include <memory>
 #include <utility>
 
 namespace ATV::cpu::scf::internal
@@ -30,6 +31,7 @@ class DhfJK
 {
   public:
     DhfJK(const IntegralView& ints, ComplexMatrix u);
+    ~DhfJK();
     /// Separate Hermitian Coulomb and exchange matrices for a four-component density.
     /// The next call overwrites both matrices.
     const std::pair<ComplexMatrix, ComplexMatrix>& compute(const ComplexMatrix& density);
@@ -45,7 +47,8 @@ class DhfJK
         native::ShellBlock raised, lowered;
         std::vector<double> coefficients;
     };
-    void mixed_row(const ShellBlockPair& pair, std::vector<Mixed>& row) const;
+    struct Bra;
+    void mixed_row(const Bra& bra, std::vector<Mixed>& row) const;
     void large_pair();
     ComplexMatrix u_, cart_;
     ComplexMatrix work_, pll_, ss_, sl_, jl_, kl_, js_, jc_, ks_;
@@ -56,7 +59,8 @@ class DhfJK
     ExactJK ll_;
     ShellBlockPairList pairs_;
     std::vector<Derivative> derivatives_;
-    std::vector<ShellBlockPair> bra_;
+    std::unique_ptr<const RysProducts> ket_;
+    std::vector<Bra> bra_;
     std::vector<std::vector<Mixed>> cache_;
 };
 } // namespace ATV::cpu::scf::internal
