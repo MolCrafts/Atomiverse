@@ -8,7 +8,9 @@ namespace ATV::cpu::vib::internal
 void AcousticSumRule::launch(const cpu::LaunchContext& ctx)
 {
     if (ctx.step == BigInt{6} * ws_->n_atoms)
+    {
         project(ws_->hessian, ws_->hessian_mw.data()); // MassWeighting overwrites this scratch next.
+    }
 }
 
 // P = I - TTᵀ, T = stacked identity blocks / sqrt(N). In a basis starting
@@ -37,16 +39,20 @@ void AcousticSumRule::project(xt::xtensor<double, 2>& h, double* means)
         }
     }
     for (std::size_t a = 0; a < 3; ++a)
+    {
         for (std::size_t b = a; b < 3; ++b)
         {
             const double avg = (grand[3 * a + b] + grand[3 * b + a]) * (0.5 * scale);
             grand[3 * a + b] = grand[3 * b + a] = avg;
         }
+    }
 
     // Keep the matching transposed tile hot and mirror each result exactly.
     constexpr std::size_t tile = 48;
     for (std::size_t r = 0; r < dim; r += tile)
+    {
         for (std::size_t c = r; c < dim; c += tile)
+        {
             for (std::size_t i = r; i < std::min(dim, r + tile); ++i)
             {
                 const auto a = i % 3;
@@ -57,5 +63,7 @@ void AcousticSumRule::project(xt::xtensor<double, 2>& h, double* means)
                     h(i, j) = h(j, i) = value;
                 }
             }
+        }
+    }
 }
 } // namespace ATV::cpu::vib::internal

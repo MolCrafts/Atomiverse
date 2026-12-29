@@ -12,7 +12,9 @@ TEST(AcousticSumRule, ProjectRemovesSingleSiteCurvature)
     std::array<double, 9> scratch{};
     AcousticSumRule::project(h, scratch.data());
     for (double x : h)
+    {
         EXPECT_EQ(x, 0.);
+    }
 }
 
 TEST(AcousticSumRule, ProjectCentersBothAxesOfRankOneCurvature)
@@ -23,12 +25,20 @@ TEST(AcousticSumRule, ProjectCentersBothAxesOfRankOneCurvature)
     xt::xtensor<double, 2> h = xt::zeros<double>({9, 9});
     std::array<double, 27> scratch{};
     for (int i = 0; i < 9; ++i)
+    {
         for (int j = 0; j < 9; ++j)
+        {
             h(i, j) = v[i] * v[j];
+        }
+    }
     AcousticSumRule::project(h, scratch.data());
     for (int i = 0; i < 9; ++i)
+    {
         for (int j = 0; j < 9; ++j)
+        {
             EXPECT_DOUBLE_EQ(h(i, j), centered[i] * centered[j]);
+        }
+    }
 }
 
 TEST(AcousticSumRule, ProjectPreservesSpringRingAndIsIdempotent)
@@ -41,17 +51,23 @@ TEST(AcousticSumRule, ProjectPreservesSpringRingAndIsIdempotent)
     {
         xt::xtensor<double, 2> h = xt::zeros<double>({12, 12});
         for (int i = 0; i < 12; ++i)
+        {
             for (int j = i % 3; j < 12; j += 3)
+            {
                 h(i, j) = ring[((j - i + 12) / 3) % 4] + (i == j ? delta : 0.);
+            }
+        }
         for (int pass = 0; pass < 2; ++pass)
         {
             AcousticSumRule::project(h, scratch.data());
             for (int i = 0; i < 12; ++i)
+            {
                 for (int j = 0; j < 12; ++j)
                 {
                     const double projected = ring[((j - i + 12) / 3) % 4] + (i == j ? delta : 0.) - delta / 4;
                     EXPECT_EQ(h(i, j), i % 3 == j % 3 ? projected : 0.);
                 }
+            }
         }
     }
 }

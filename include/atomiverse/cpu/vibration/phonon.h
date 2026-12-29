@@ -77,7 +77,9 @@ class Phonon : public Driver<ATV::vib::Phase>
                 .add(internal::AcousticSumRule{workspace_.get()}, -1);
         }
         else
+        {
             this->bind_defaults(Symmetrize{workspace_.get()});
+        }
         this->bind_defaults(MassWeighting{workspace_.get()});
         this->bind_defaults(PhononDiagonalizer{workspace_.get()});
         // Clean force accumulator each displacement (classical pair styles).

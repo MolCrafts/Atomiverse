@@ -1,3 +1,5 @@
+// 512 Si sites (8³), k=2 and delta=0.5 eV/Å². Closed-form spring spectrum.
+// atv_perf run --case 'vibration.phonon-*.cpu' --threads 1 --warmup 1 --repeats 5 --json -
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/vibration/internal/acoustic_sum_rule.h"
@@ -27,6 +29,7 @@ xt::xtensor<double, 2> spring_lattice()
 {
     xt::xtensor<double, 2> h = xt::zeros<double>({dim, dim});
     for (int i = 0; i < sites; ++i)
+    {
         for (int a = 0; a < 3; ++a)
         {
             const int row = 3 * i + a;
@@ -37,6 +40,7 @@ xt::xtensor<double, 2> spring_lattice()
                 h(row, 3 * j + a) = h(3 * j + a, row) = -spring;
             }
         }
+    }
     return h;
 }
 
@@ -58,13 +62,17 @@ ATV_PERF_CASE(s, {"vibration.phonon-asr.cpu",
     s.measure({.units = sites, .unit = "atom", .run = project, .reset = reset, .subtract = {}, .recorded = {}});
     double residual = 0;
     for (int i = 0; i < dim; ++i)
+    {
         for (int b = 0; b < 3; ++b)
         {
             double sum = 0;
             for (int j = b; j < dim; j += 3)
+            {
                 sum += h(i, j);
+            }
             residual = std::max(residual, std::abs(sum));
         }
+    }
     s.check_invariant("translation", residual, 1e-12 * (6 * spring + delta), "eV/A^2", "Cartesian row sums");
 }
 
@@ -83,7 +91,9 @@ ATV_PERF_CASE(s, {"vibration.phonon-dispersion.cpu",
     PhononDispersion path;
     std::vector<std::array<double, 3>> points;
     for (int i = 0; i <= 100; ++i)
+    {
         points.push_back({i / 200., 0., 0.});
+    }
     path.set_qfrac(std::move(points));
     PhononDispersionResult bands;
     auto compute = [&] { bands = path.compute(h, unit, side, side, side); };
@@ -95,7 +105,9 @@ ATV_PERF_CASE(s, {"vibration.phonon-dispersion.cpu",
     {
         double error = 0;
         for (const double w : bands.frequencies_cm.at(index))
+        {
             error = std::max(error, std::abs(w * std::abs(w) / (factor * factor) - (index == 0 ? 0 : expected)));
+        }
         s.check_invariant(index == 0 ? "gamma" : "x", error, 1e-12 * (6 * spring + delta) / 28.085, "eV/A^2/amu",
                           "Squared endpoint frequencies");
     }
