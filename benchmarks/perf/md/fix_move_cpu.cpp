@@ -4,8 +4,8 @@
 // LAMMPS 2025-07-22: move linear 0.4 -0.2 0.1 units box and setforce 0 0 0
 // on the first layer, nve elsewhere. Warm up 100 steps before each sample.
 // Five alternating trials (--warmup 1 --repeats 1) on one AMD EPYC 9655
-// thread, one-minute load 119–140. Best 100 steps: Python MD.run 0.632354 s,
-// native 0.646369 s, LAMMPS run 100 pre no post no 1.574865 s.
+// thread, one-minute load 181–200. Best 100 steps: Python MD.run 0.895090 s,
+// native 0.769970 s, LAMMPS run 100 pre no post no 1.737117 s.
 #include "../components/host.h"
 #include "atomiverse/cpu/dynamics/fix_move.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"

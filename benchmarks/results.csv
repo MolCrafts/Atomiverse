@@ -67,7 +67,7 @@ gpw.smearing,cpu,,,,,CP2K,,1.05,,2026-12-28
 gpw.stress,cpu,24 atoms,,,,CP2K,,5.99,,2026-12-28
 gpw.uks,cpu,,,,,CP2K,,2.86,,2026-12-28
 md.agni,cpu,"50653 liquid Al, Batra 2019, 2.37 g/cm³",1,AMD EPYC 9655 96-Core Processor,3.96978,LAMMPS 22 Jul 2025 Update 4,6.07609,1.53,e156872e0,2026-12-29
-md.fix-move,cpu,"46,656 LJ atoms, 1,296 driven, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.646369,LAMMPS 2025-07-22,1.57486,2.44,2af2e0a92,2026-12-29
+md.fix-move,cpu,"46,656 LJ atoms, 1,296 driven, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.76997,LAMMPS 2025-07-22,1.73712,2.26,75dc79dc5,2026-12-29
 md.fix-move-rotate,cpu,"46656 LJ atoms with 512 rotating, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.651565,LAMMPS 2025-07-22 Update 4,1.62721,2.50,64a6a5664,2026-12-29
 md.gb-n,cpu,"50,653 atoms, periodic GBn with ACE, 10 Å cutoff",1,AMD EPYC 9655 96-Core Processor,0.265577,OpenMM 8.6.1.dev-b399af4 CPU,1.21376,4.57,bfb9b5c91,2026-12-29
 md.gb-obc1,cpu,,,,,OpenMM,,3.53,,2026-12-27
