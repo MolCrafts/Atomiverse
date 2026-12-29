@@ -103,7 +103,7 @@ scf.eom-ip-ea-ccsd,excited-states/eom-ip-ea-ccsd,PySCF,
 scf.esp-charges,multiscale/merz-kollman-chelpg,PySCF,
 scf.fci,post-hf/fci-determinant-driven,PySCF,
 scf.g0w0,excited-states/g0w0-spectral,PySCF,
-scf.g0w0-linearized,excited-states/g0w0-spectral,PySCF,--variant linearized --size 16 --threads 1
+scf.g0w0-linearized,excited-states/g0w0-spectral,PySCF,--size 16 --threads 1
 scf.ghf,hartree-fock/ghf-molecular-energy,PySCF,
 scf.hf-damping,hartree-fock/linear-damping,PySCF,
 scf.hf-diis,hartree-fock/diis,PySCF,

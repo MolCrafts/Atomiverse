@@ -245,8 +245,9 @@ Constructors
     The gap, IP (minus HOMO) and EA (plus LUMO) are in eV.
     By default each level is the strongest nonlinear root and ``z_factors``
     is None. With ``linearized=True``, the result includes dimensionless
-    ``z_factors`` at the RHF energies (broadening 1e-8 Hartree). A singular
-    or nonfinite linearization raises RuntimeError.
+    ``z_factors`` at the RHF energies (broadening 1e-8 Hartree). A Z denominator
+    within double-precision machine epsilon of zero or a nonfinite linearization
+    raises RuntimeError.
 
 ``NEVPT2(rhf).calc_energy(frame, ncas, nelecas)``
     Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial

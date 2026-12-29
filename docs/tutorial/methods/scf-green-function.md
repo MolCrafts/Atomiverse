@@ -118,8 +118,8 @@ with plus for occupied orbitals and minus for virtual orbitals.
 With squared transition coupling \(w\) and \(\eta=10^{-8}\) Ha, the terms are
 \(wd/(d^2+\eta^2)\) and \(w(\eta^2-d^2)/(d^2+\eta^2)^2\), respectively.
 The RHF exchange cancels. A nearby pole can make this expansion inaccurate
-even when the result is finite. A singular denominator for \(Z_p\) or a
-nonfinite linearization raises `RuntimeError`.
+even when the result is finite. A nonfinite linearization or a denominator
+for \(Z_p\) within double-precision machine epsilon of zero raises `RuntimeError`.
 
 ### Python example
 

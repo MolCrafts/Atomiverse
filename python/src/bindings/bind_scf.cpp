@@ -1466,8 +1466,8 @@ void bind_scf(nb::module_& m)
         .def("run", &SpectralGW::run, nb::call_guard<nb::gil_scoped_release>(),
              "Reuse the converged RHF determinant without changing the Frame. "
              "Solve for the strongest root by default. With linearized=True, expand at each RHF "
-             "energy (broadening 1e-8 Hartree) and return Z factors. Singular or nonfinite "
-             "linearizations raise RuntimeError.");
+             "energy (broadening 1e-8 Hartree) and return Z factors. A Z denominator within "
+             "machine epsilon of zero or a nonfinite linearization raises RuntimeError.");
 
     nb::class_<MethodHandle<UHF>, ATV::cpu::DriverNode> uhf(
         m, "UHF",
