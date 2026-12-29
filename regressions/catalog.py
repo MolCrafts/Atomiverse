@@ -657,6 +657,14 @@ def _electrode_slab_hardness(frame, want):
     _start(frame, atv.md.ChargingWork(types, volts), observers=(bo,))
 
 
+def _bond_harmonic_restrain(frame, want):
+    # Hold the reference fixed across position and strain perturbations.
+    driver = atv.Evaluate(units="metal")
+    driver.set_evaluator(atv.potentials.bond.HarmonicRestrain([0.0, 2.0]))
+    driver.run(chain().frame())
+    driver.run(frame)
+
+
 def _spring_tether(frame, want):
     tags = frame["atoms"]["tag"]
     frame["atoms"].insert("group_mask", np.where(tags % 3 == 0, 3, 1).astype(np.uint64))
@@ -1186,6 +1194,9 @@ METHODS = [
            _rpmd, frozenset({FORCE}), (*_PAIRS, "ATV_BUILD_MD", "ATV_BUILD_PATH")),
     Method("reaxff-bonds", lambda: replace(water_box(), units="metal"), classical(5.0, lambda: atv.potentials.ReaxFFBonds((Path(__file__).resolve().parents[1] / "tests/data/reaxff_cho.txt").read_text(), {1: "H", 8: "O"})), _CRYSTAL, _PAIRS),
     Method("sw", silicon, classical(3.8, lambda: atv.potentials.StillingerWeber("Si")), _CRYSTAL, _PAIRS),
+    Method("bond-harmonic-restrain", lambda: replace(
+        chain(), cell=np.diag([12., 13., 14.]), xyz=chain().xyz * [1.1, 0.9, 1.2] + 2,
+    ), _bond_harmonic_restrain, frozenset({FORCE, STRESS}), (_FF,)),
     Method("bond-squared-distance", chain, classical(None, lambda: atv.potentials.bond.SquaredDistance([0.0, 2.0], [0.0, 1.53])), _ISOLATED, (_FF,)),
     Method("rrho-springs", chain, classical(None, lambda: atv.potentials.bond.Harmonic([0.0, 2.0], [0.0, 0.0])), _ISOLATED, (_FF,)),
     Method("bonded", chain, classical(

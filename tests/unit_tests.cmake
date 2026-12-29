@@ -405,6 +405,7 @@ atv_unit_test(cpu/potentials/test_aspherical_ion.cpp REQUIRES POTENTIALS NEIGHBO
 atv_unit_test(cpu/potentials/test_bond_fene.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_bond_fene_expand.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_bond_harmonic.cpp REQUIRES POTENTIALS)
+atv_unit_test(cpu/potentials/test_bond_harmonic_restrain.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_bond_morse.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_bond_squared_distance.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_bond_nanotube_stretch.cpp REQUIRES POTENTIALS)

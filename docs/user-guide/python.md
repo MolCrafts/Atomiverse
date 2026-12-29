@@ -4611,6 +4611,60 @@ therefore differ from the negative slope of the reported energy.
 Collinear triples with undefined torsion contribute zero. The table adds
 no endpoint pair interaction.
 
+#### Restraining each bond to its initial length
+
+Use `atv.potentials.bond.HarmonicRestrain(K)` in `Evaluate` or `MD` to
+keep the individual lengths of bonds that share a type. Each bond contributes
+$K(r-r_0)^2$. The radial force $-2K(r-r_0)$ reverses at equilibrium and
+has no displacement cap. At overlap, the vector force is zero and the energy
+is $K r_0^2$.
+
+Supply a nonempty list of finite stiffnesses in energy per length squared,
+including the usual factor of one half. Each bond's `type_id` indexes
+the read-only `K` table directly. Pad index zero for one-based types.
+Store each bond once in the bonds block.
+
+The first successful setup captures Cartesian coordinates before motion.
+Both the current and reference distances use the current cell's minimum
+image. Reuse the same evaluator to keep the reference across runs. Keep
+the unit style fixed. With `lj` units, either omit the reduced reference on
+every run or use the same identity and the same mass, length and energy
+scales on every run. Use a new evaluator if you change this convention.
+
+Supply unique, stable `atoms.tag` values when reordering rows or removing
+atoms. Without tags, row order defines identity.
+Use a new evaluator to add atoms or reset the reference. The snapshot
+lives on the evaluator and is absent from a saved Frame. To resume with a
+new evaluator, run it on the original reference Frame first. This requires
+a complete Frame on one rank.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([3.0, 4.25]))
+atoms.insert("y", np.full(2, 4.0))
+atoms.insert("z", np.full(2, 5.0))
+atoms.insert("mass", np.ones(2))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(atv.potentials.bond.HarmonicRestrain(K=[2.0]))
+driver.run(frame)  # capture r0 = 1.25
+frame["atoms"].insert("x", np.array([3.0, 4.375]))
+driver.run(frame)
+assert frame.meta["energy_bond"] == 0.03125
+```
+
 #### Bonds harmonic in squared distance
 
 Use `atv.potentials.bond.SquaredDistance(K, r0)` in `Evaluate` or `MD` for
