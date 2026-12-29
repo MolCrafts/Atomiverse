@@ -37,7 +37,7 @@ xyz = np.array([[5.45, 5.15, 4.4], [6.55, 5.65, 4.8]])
 bohr = 0.52917721092
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
-frame.box = molpy.Box.ortho((np.array([12, 11, 10]) * bohr).tolist())
+frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12, 11, 10]) * bohr))
 atoms = molpy.Block()
 atoms.insert("atomic_number", np.ones(len(xyz), dtype=np.uint32))
 atoms.insert("mass", np.full(len(xyz), 1.008))
