@@ -115,7 +115,7 @@ scf.ccsd,cpu,,,,,PySCF,,1.41,,2026-12-27
 scf.ccsd-t,cpu,16 waters,,,,PySCF,,1.44,,2026-12-28
 scf.cis,cpu,48 atoms,8,,,PySCF 2.15.1,,160.34,,2026-12-28
 scf.cis-gradient,cpu,48 atoms,8,,,PySCF 3.3992,,1.72,,2026-12-27
-scf.counterpoise,cpu,,,,,PySCF,,13.16,,2026-12-28
+scf.counterpoise,cpu,"42 waters with proton transfer, 126 atoms, STO-3G",1,AMD EPYC 9655 96-Core Processor,10.0551,PySCF 2.15.1,87.9353,8.75,0eb3c6b28,2026-12-29
 scf.cpcm,cpu,,,,,PySCF,,3.80,,2026-12-27
 scf.cvs-eom-ip-ccsd,cpu,,,,,PySCF,,2.71,,2026-12-28
 scf.delta-scf,cpu,28 atoms,,,,PySCF 2.15.1,,2.90,,2026-12-27

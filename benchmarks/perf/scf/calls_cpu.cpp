@@ -483,6 +483,9 @@ ATV_CALL("g0w0-linearized", waters, 16, {
 });
 
 // Charges and surroundings
+// atv_perf run --case scf.counterpoise-cpu --variant ions --size 42 --threads 1
+// Proton transfer in 42 waters (126 atoms, 294 AOs), five cold RHF/STO-3G solves per call.
+// AMD EPYC 9655, one thread, best of five: native 10.0551 s, Python 11.1545 s, PySCF 2.15.1 87.9353 s.
 ATV_PERF_CASE(s, {"scf.counterpoise-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
