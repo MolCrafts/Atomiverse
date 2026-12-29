@@ -531,3 +531,21 @@ TEST(OneElectron, PrimOverlapFourierMatchesClosedMomentsUnderConcurrentCalls)
     for (int n = 0; n < count; ++n)
         EXPECT_NEAR(std::abs(got[n] - want[n]), 0.0, 2e-13) << "row " << n;
 }
+
+// Only the origin survives screening. Each pair contributes the integral
+// of exp(-2 r²), with kinetic energy 3/2 times the overlap.
+TEST(OneElectron, ContractedSTPeriodicIncludesEveryPairAcrossPackBoundary)
+{
+    const double cell[3] = {20, 20, 20};
+    const int images[3] = {1, 1, 1};
+    for (const int n : {8, 9})
+    {
+        const GridBasisFunction orbital(n, prim(1, 0, 0, 0, 0, 0, 0));
+        double overlap_sum = 0;
+        double kinetic_sum = 0;
+        ATV::cpu::gpw::contracted_ST_periodic(orbital, orbital, cell, images, 1, overlap_sum, kinetic_sum);
+        const double expected = n * n * std::pow(M_PI / 2, 1.5);
+        EXPECT_NEAR(overlap_sum, expected, 1e-12);
+        EXPECT_NEAR(kinetic_sum, 1.5 * expected, 1e-12);
+    }
+}
