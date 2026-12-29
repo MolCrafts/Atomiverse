@@ -4,6 +4,8 @@
 #include "cpu/potentials/special_bonds_helpers.h"
 #include <cmath>
 #include <gtest/gtest.h>
+#include <limits>
+#include <tuple>
 
 namespace
 {
@@ -19,6 +21,117 @@ TEST(PairSDK, ConstructorRejectsInvalidCoefficients)
     EXPECT_THROW(PairSDK(1, 1, 0), std::invalid_argument);
     EXPECT_THROW(PairSDK({{{0, 0}, {1, 1}}, {{1, 1}, {2, 1}}}, 3), std::invalid_argument);
     EXPECT_THROW(PairSDK({{{0, 0}, {1, 1}}, {{1, 0}, {2, 1}}, {{0, 1}, {2, 1}}}, 3), std::invalid_argument);
+}
+
+TEST(PairSDK, ConstructorRejectsMalformedAndUnrepresentableRows)
+{
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(PairSDK({{{0, 0}, {"lj12_7", 1, 1}}}, 3), std::invalid_argument);
+    EXPECT_THROW(PairSDK({{{0, 0}, {"lj12_4", inf, 1}}}, 3), std::invalid_argument);
+    EXPECT_THROW(PairSDK({{{0, 0}, {"lj12_5", 1, inf}}}, 3), std::invalid_argument);
+    EXPECT_THROW(PairSDK({{{0, 0}, {"lj12_6", 1, 1, 0}}}, 3), std::invalid_argument);
+    EXPECT_THROW(PairSDK({{{0, 0}, {"lj12_4", 1, 1, inf}}}, 3), std::invalid_argument);
+    EXPECT_THROW(PairSDK({{{0, 0}, {"lj12_5", 1, 1e30}}}, 3), std::invalid_argument);
+    EXPECT_THROW(PairSDK({{{0, 0}, {"lj12_6", 1, 1, 1e-30}}}, 3, true), std::invalid_argument);
+}
+
+TEST(PairSDK, LaunchNormalizesEachWellAndExcludesTheCutoff)
+{
+    // Setting U'(r) = 0 gives r_min/sigma = (n/m)^(1/(n-m)) and U_min = -epsilon.
+    for (const auto& [label, n, m] :
+         {std::tuple{"lj9_6", 9, 6}, {"lj12_4", 12, 4}, {"lj12_5", 12, 5}, {"lj12_6", 12, 6}})
+    {
+        SCOPED_TRACE(label);
+        const double ratio = static_cast<double>(n) / m;
+        const double minimum = 1.1 * std::pow(ratio, 1. / (n - m));
+        const double c = static_cast<double>(n) / (n - m) * std::pow(ratio, static_cast<double>(m) / (n - m));
+        const double offset = c * 1.7 * (std::pow(0.55, n) - std::pow(0.55, m));
+        for (double r : {minimum, 2.0})
+        {
+            cpu::Frame f(2);
+            f.box = cpu::Box::cubic(12);
+            f.span(kAtom_x)[1] = r;
+            PairSDK pair({{{0, 0}, {label, 1.7, 1.1, 2.0}}}, 3, true);
+            double energy = 0;
+            pt::Voigt stress;
+            pt::run_style(pair, f, energy, stress);
+            EXPECT_NEAR(energy, r == 2 ? 0 : -1.7 - offset, 1e-12);
+            EXPECT_NEAR(f.span(kAtom_fx)[0], 0, 1e-12);
+            EXPECT_NEAR(stress.trace(), 0, 1e-12);
+        }
+    }
+}
+
+TEST(PairSDK, LaunchWeightsReversedCrossRowWithCachedAndDirectSpecials)
+{
+    // At sigma, U = 0 and r F = C epsilon (n-m). The shift scales with the force weight.
+    for (bool direct : {false, true})
+    {
+        auto f = pt::four_atom_chain();
+        f.span(kAtom_type)[3] = 1;
+        auto rows = pt::only_14();
+        if (direct)
+        {
+            // An oversized neighbor buffer selects direct lookup. Only the first slot is live.
+            rows.neighbors.resize(f.capacity() * cpu::md::kPairChunk + 1);
+        }
+        cpu::Context ctx;
+        ctx.md.pair_list = &rows;
+        PairSDK pair({{{0, 0}, {0, 1, 3}}, {{1, 0}, {"lj12_5", 2, 4.5}}, {{1, 1}, {"lj12_4", 1, 1}}}, 9, true,
+                     {0, 0, 0.5});
+        pair.build({ctx, f});
+        pair.launch({ctx, f, 0, 0});
+        const double c = 12. / 7 * std::pow(12. / 5, 5. / 7);
+        EXPECT_NEAR(f.meta.get(kEnergyPair), c * (1. / 32 - 1. / 4096), 1e-12);
+        EXPECT_NEAR(f.span(kAtom_fx)[0], -7 * c / 4.5, 1e-12);
+        EXPECT_NEAR(f.span(kAtom_fx)[3], 7 * c / 4.5, 1e-12);
+        EXPECT_NEAR(f.meta.get(kStress)[0], 7 * c, 1e-12);
+    }
+}
+
+TEST(PairSDK, LaunchRejectsOnlyActiveTypedCoincidences)
+{
+    for (bool stress : {false, true})
+    {
+        auto f = pt::four_atom_chain();
+        f.span(kAtom_x)[3] = 0;
+        auto rows = pt::only_14();
+        cpu::Context ctx;
+        ctx.md.pair_list = &rows;
+        PairSDK excluded({{{0, 0}, {"lj12_4", 1, 1}}}, 5, false, {1, 1, 0});
+        excluded.build({ctx, f});
+        excluded.launch({ctx, f, 0, 0, true, stress});
+        PairSDK zero({{{0, 0}, {"lj12_5", 0, 1}}}, 5, true);
+        zero.build({ctx, f});
+        zero.launch({ctx, f, 0, 0, true, stress});
+        EXPECT_EQ(f.meta.get(kEnergyPair), 0);
+        EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+        PairSDK active({{{0, 0}, {"lj12_6", 1, 1}}}, 5);
+        active.build({ctx, f});
+        EXPECT_THROW(active.launch({ctx, f, 0, 0, true, stress}), std::runtime_error);
+    }
+}
+
+TEST(PairSDK, LaunchKeepsSingleTypedRowInForceOnlyWalk)
+{
+    auto f = pt::four_atom_chain();
+    auto rows = pt::only_14();
+    cpu::Context ctx;
+    ctx.md.pair_list = &rows;
+    PairSDK pair({{{0, 0}, {"lj12_6", 1, 4.5}}}, 5);
+    pair.build({ctx, f});
+    pair.launch({ctx, f, 0, 0, true, false});
+    // At sigma the 12–6 force is 24 epsilon / sigma.
+    EXPECT_NEAR(f.span(kAtom_fx)[0], -24 / 4.5, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_fx)[3], 24 / 4.5, 1e-12);
+}
+
+TEST(PairSDK, LaunchUsesTypedPowersWithIndependentForceAndStressRequests)
+{
+    pt::expect_force_and_stress_requests_independent(
+        PairSDK{{{{0, 0}, {"lj12_4", 1, 0.7}}, {{0, 1}, {"lj12_5", 1, 0.8}}, {{1, 1}, {"lj12_6", 1, 0.9}}},
+                pt::kVirialCutoff,
+                true});
 }
 
 TEST(PairSDK, LaunchSelectsCrossWellAndTruncatesAtPairRadius)

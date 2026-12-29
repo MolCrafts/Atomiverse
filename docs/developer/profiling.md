@@ -327,7 +327,7 @@ host NVTX range of a phase is named without the `@gpu<s>` suffix, since it
 spans every device. The step loop of a run is the NVTX range
 `multi_gpu/run` and its end-of-run wait `multi_gpu/retrieve`: the loop
 keeps every count on the device, so an `nsys profile --trace=cuda,nvtx` of
-the `md.multi-gpu-nve` case of `atv_perf` shows no synchronize and no blocking `cudaMemcpy`
+the `md.multi-gpu-nve-cuda` case of `atv_perf` shows no synchronize and no blocking `cudaMemcpy`
 inside `multi_gpu/run` (iron law 10).
 
 ## Workflow
@@ -341,7 +341,7 @@ needs a build with `-DATV_BUILD_BENCHMARKS=ON`; the preset `cuda-perf` makes one
 
 ```bash
 build-cuda-perf/bin/atv_perf list
-build-cuda-perf/bin/atv_perf run --case md.residency --variant lj-nve \
+build-cuda-perf/bin/atv_perf run --case md.residency-cuda --variant lj-nve \
   --steps 2000 --repeats 7 --threads 1 --json before.json
 ```
 
@@ -387,7 +387,7 @@ build lacks the architecture of the card.
 # Timeline of one sample
 nsys profile --capture-range=cudaProfilerApi --capture-range-end=stop \
   --trace=cuda,nvtx --cuda-graph-trace=node -o residency \
-  build-cuda-perf/bin/atv_perf run --case md.residency --variant lj-nve \
+  build-cuda-perf/bin/atv_perf run --case md.residency-cuda --variant lj-nve \
   --threads 1 --repeats 1 --profile
 ```
 

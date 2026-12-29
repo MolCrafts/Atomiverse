@@ -128,7 +128,7 @@ the UHF default. Both methods accept OS/SS scaling and compute energy only. Muta
 correlated total in the Frame [eV] and return spin channels and energies
 [Hartree]. The extra correlation scratch budget defaults to 512 MiB,
 excluding HF and library contexts. See the [CUDA MP2 example](../tutorial/methods/scf-mp2.md#cuda-closed-shell-mp2)
-and the `atv_perf` case `scf.mp2` (`benchmarks/perf/scf/mp2.cu`).
+and the `atv_perf` case `scf.mp2-cuda` (`benchmarks/perf/scf/mp2.cu`).
 
 ### Record output and analyze results
 

@@ -82,6 +82,7 @@ function(atv_install_headers target)
         list(
             APPEND excluded
             "^(cpu/|cuda/)?potentials/"
+            "^cpu/longrange/ewald_group_group\\.h$"
             "^cpu/task/internal/potential_builders\\.h$"
         )
     endif()

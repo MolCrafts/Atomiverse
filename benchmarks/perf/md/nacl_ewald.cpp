@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/md/nacl_ewald.cpp
-/// @brief md.nacl-ewald: CPU MD steps of a small, dense Coulomb system,
+/// @brief md.nacl-ewald-cpu: CPU MD steps of a small, dense Coulomb system,
 ///        512-ion molten NaCl (Petravic & Delhommelle, J. Chem. Phys. 118,
 ///        7477 (2003)) under PairBorn (Tosi–Fumi) + CoulLong + KSpaceEwald,
 ///        integrated by GearPC with the Gauss isokinetic or the
@@ -178,7 +178,7 @@ double k_sphere_radius(const StatePoint& sp, const EwaldSetting& es)
 /// The initial state as LAMMPS data.
 void write_data(std::ostream& data, const cpu::Frame& f, const StatePoint& sp)
 {
-    data << std::setprecision(17) << "md.nacl-ewald initial state; metal units\n\n"
+    data << std::setprecision(17) << "md.nacl-ewald-cpu initial state; metal units\n\n"
          << kN << " atoms\n2 atom types\n\n0 " << sp.length << " xlo xhi\n0 " << sp.length << " ylo yhi\n0 "
          << sp.length << " zlo zhi\n\nMasses\n\n1 " << kMass[0] << "\n2 " << kMass[1] << "\n\nAtoms # charge\n\n";
     for (int i = 0; i < kN; ++i)
@@ -277,11 +277,11 @@ double lattice_coulomb_energy(cpu::Frame f, const EwaldSetting& es)
     return f.meta.get(kEnergy);
 }
 
-ATV_PERF_CASE(s, {"md.nacl-ewald",
+ATV_PERF_CASE(s, {"md.nacl-ewald-cpu",
                   Backend::cpu,
                   Scope::steady_loop,
                   "CPU MD steps of 512-ion molten NaCl, Born + CoulLong + "
-                  "direct Ewald, GearPC (compare/nacl-ewald-lammps)",
+                  "direct Ewald, GearPC",
                   {"liquid-paper", "liquid-accuracy", "fluid-paper", "fluid-accuracy", "liquid-paper-config",
                    "liquid-accuracy-config"},
                   0.03,
