@@ -15,7 +15,7 @@ import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-from atomiverse._binding import DOMAINS, _cpp, has_domain
+from atomiverse._binding import DOMAINS, _cpp, extension_available, has_domain
 from systems import (
     System,
     argon,
@@ -778,6 +778,29 @@ def fixed_band(method):
     return solve
 
 
+def _hremd_system():
+    return System(
+        np.full(2, 18),
+        np.array([[4.0, 4.0, 4.0], [6.2, 6.7, 4.8]]),
+        np.eye(3) * 20,
+        "metal",
+        topology={"bonds": [[0, 1]]},
+    )
+
+
+def _hremd_soft(frame, _want):
+    """Follow the displaced walker from the right slot into the left on a guaranteed swap."""
+    h = atv.path.HRemd([0.6, 1.0], 120.0, 0.001, 5, 11, 0.1, units="metal")
+    h.set_evaluator(atv.potentials.pair.LJSoft(0.0104, 3.4, 8.5, p=2))
+    h.set_evaluator(atv.potentials.bond.Harmonic([0, 0.2], [0, 3.64]))
+    h.set_neighbor(atv.neighbor.NeighborList(8.5, 0.3))
+    incoming = frame.copy()
+    other = _hremd_system().moved(np.array([[0.0, 0.0, 0.0], [0.5, 0.5, 0.0]])).frame()
+    assert h.attempt(other, incoming, 0, 0.0).accepted
+    frame["atoms"] = other["atoms"]
+    frame.meta["energy"] = other.meta["energy"]
+
+
 def switching_work(frame, _want):
     """At fixed geometry U(0) = 0, so work and the final potential share all derivatives."""
     window = atv.perturbation.SoftCorePerturbation(
@@ -867,6 +890,7 @@ METHODS = [
     Method("fletcher-reeves", chain, minimize(lambda: atv.minimizer.CG(formula=atv.minimizer.CGFormula.fletcher_reeves, line_search=atv.minimizer.LineSearchMode.armijo)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
     Method("lbfgs", chain, minimize(lambda: atv.minimizer.LBFGS(line_search=atv.minimizer.LineSearchMode.armijo)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
     Method("polak-ribiere", chain, minimize(lambda: atv.minimizer.CG(c2=0.25)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
+    Method("hremd-soft", _hremd_system, _hremd_soft, frozenset({FORCE}), ("ATV_BUILD_PATH", "ATV_BUILD_MD", *_PAIRS, "ATV_BUILD_EVALUATE")),
     # force fields
     Method("daim", oxygen_cage, classical(
         2.2,
@@ -1044,6 +1068,9 @@ METHODS = [
 
 
 def _available(flag: str) -> bool:
+    if flag == "ATV_BUILD_EVALUATE":
+        # _Evaluate also serves other domains when the standalone product is off.
+        return extension_available() and getattr(_cpp, "_has_evaluate", False)
     if flag == "ATV_BUILD_NEIGHBOR":
         # NeighborList parameters ship with potentials. The setter needs the neighbor backend.
         return has_domain("potentials") and hasattr(_cpp._Evaluate, "set_neighbor")

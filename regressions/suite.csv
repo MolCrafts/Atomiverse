@@ -144,3 +144,4 @@ potentials.electrode-slab-hardness,electrodes/thomas-fermi-metallicity
 potentials.electrode-joint-slab,electrodes/dipole-electrode-joint-scf
 gpw.gpw-rpa,dft/periodic-drpa-urpa
 scf.rhf-minao,hartree-fock/hcore-minao-initial-guesses
+path.hremd-soft,sampling/h-remd-λ-ladder

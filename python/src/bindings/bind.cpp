@@ -195,6 +195,9 @@ NB_MODULE(_atomiverse, m)
         ATV::cpu::internal::EvaluationIndex previous_index;
         ATV::cpu::Evaluate driver;
     };
+#ifdef ATV_HAS_EVALUATE
+    m.attr("_has_evaluate") = true;
+#endif
     nb::class_<EvaluateHandle> evaluate(m, "_Evaluate");
     ATV::python::bind_units(
         evaluate, [](EvaluateHandle& d) -> ATV::cpu::Evaluate& { return d.driver; },

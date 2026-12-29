@@ -40,7 +40,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | REST2 solute tempering | ✓ | ○ | [evidence](../../tests/cpu/path/test_rest2.cpp) [evidence](../../python/tests/test_rest2.py) |
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |
 | T-REMD | ✓ | ○ | Python Remd with BondHarmonic, cold-slot geometry and exchange counters. Analytic dimer pins. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-exchange) |
-| H-REMD (λ ladder) | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-exchange) |
+| H-REMD (λ ladder) | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-exchange) [evidence](../../python/tests/test_hremd_soft.py) |
 | Multi-walker / OPES / ABF | ◐ | ○ | Single-rank [distance ABF](../../tests/cpu/bias/test_abf.cpp) and [fixed-width 1D OPES](../../python/tests/test_opes_1d.py) have analytic pins. Multi-walker sampling remains open. |
 
 ## 3. Free energy

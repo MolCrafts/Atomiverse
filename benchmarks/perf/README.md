@@ -64,6 +64,15 @@ and `NeighborList(8.5, 0.3)`. One thread on AMD EPYC 9655 took 3.010 s
 (best of five after one warm-up). The fixed-coordinate reference is the
 closed-form endpoint difference, with no separate program to time.
 
+For H-REMD, time `h.run(frame, 6)` with `time.perf_counter` on three
+`argon(37)` replicas (50,653 atoms each, 18 disjoint consecutive type-1
+bonds per line of 37, 24,642 bonds). In metal units use
+`HRemd([0.2, 0.6, 1], 120, 0.001, 5, 11, 0.1, units="metal")`,
+`LJSoft(0.0104, 3.4, 8.5, 0.5, 2)`, `Harmonic([0, 0.2], [0, 3.64])` and
+`NeighborList(8.5, 0.3)`. One thread on AMD EPYC 9655 took 2.027 s
+(best of five fresh ladders after one warm-up, excluding setup of the input).
+The canonical weight ratio has a closed form with no executable to time.
+
 One component timed inside a stock driver, one row of
 [`components/catalog.h`](components/catalog.h) each; the row builds
 `component.<name>-cpu` and `component.<name>-cuda`. The time of a sample is the
