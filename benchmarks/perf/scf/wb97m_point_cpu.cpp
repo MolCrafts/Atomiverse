@@ -24,7 +24,7 @@ ATV_PERF_CASE(
     // except for the beta O orbital on odd waters (occupation 0.65).
     const auto water = water_chain::make(1);
     constexpr std::size_t per_atom = 16 * 16 * 16;
-    const std::size_t n = s.size(128) * (3 * per_atom);
+    const std::size_t n = static_cast<std::size_t>(s.size(128)) * (3 * per_atom);
     std::vector<double> input(7 * n);
     std::vector<double> output(8 * n);
     const auto in = [&](std::size_t i) { return std::span(input.data() + i * n, n); };
@@ -37,7 +37,9 @@ ATV_PERF_CASE(
         const auto atom = p / per_atom % 3;
         const auto offset = [](std::size_t index) { return 0.14 * (static_cast<double>(index % 16) - 7.5); };
         const double x = offset(p / 256);
-        std::array<double, 2> gx{}, gy{}, gz{};
+        std::array<double, 2> gx{};
+        std::array<double, 2> gy{};
+        std::array<double, 2> gz{};
         for (int j = 0; j < 3; ++j)
         {
             const double dy = offset(p / 16) + (y[atom] - y[j]) * kAngstromInBohr;
@@ -77,7 +79,9 @@ ATV_PERF_CASE(
     constexpr std::array units{"Ha/Bohr^3", "Ha",        "Ha",        "Ha Bohr^5",
                                "Ha Bohr^5", "Ha Bohr^5", "Ha Bohr^2", "Ha Bohr^2"};
     for (std::size_t i = 0; i < reference.size(); ++i)
+    {
         s.check_oracle(names[i], out(i)[0], reference[i], 1e-12, 0, units[i],
                        "PySCF 2.15.1 / LibXC 7.2.2 eval_xc(531, spin=1, deriv=1)");
+    }
 }
 } // namespace
