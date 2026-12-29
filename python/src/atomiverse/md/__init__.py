@@ -403,6 +403,46 @@ class MD:
         self._cpp.set_run_span(int(nfirst), int(nlast))
         return self
 
+    def set_adaptive_timestep(
+        self,
+        xmax: float,
+        *,
+        every: int = 1,
+        tmin: float | None = None,
+        tmax: float | None = None,
+        emax: float | None = None,
+        group_mask: int | None = None,
+    ) -> MD:
+        """Select the next Verlet interval at setup and every *every* completed steps.
+
+        Use run length for *xmax*, run time for bounds and run energy for the
+        optional force-norm times speed work estimate *emax*. A positive
+        *group_mask* restricts estimation to matching atoms.group_mask bits.
+        The selected interval applies to all atoms. Choose before the first run.
+        """
+        self._require_same_device("adaptive timestep", "cpu")
+        self._cpp.set_adaptive_timestep(xmax, every=every, tmin=tmin, tmax=tmax, emax=emax, group_mask=group_mask)
+        self._built = False
+        return self
+
+    @property
+    def adaptive_timestep(self) -> _cpp.AdaptiveTimestep | None:
+        """Read-only interval limits, or None for fixed steps. Omitted limits remain None."""
+        self._require_same_device("adaptive timestep", "cpu")
+        return self._cpp.adaptive_timestep
+
+    @property
+    def timestep(self) -> float:
+        """Interval for the next step in run time units."""
+        self._require_same_device("timestep", "cpu")
+        return self._cpp.timestep
+
+    @property
+    def time(self) -> float:
+        """Time of the last completed step in run time units."""
+        self._require_same_device("time", "cpu")
+        return self._cpp.time
+
     def set_respa(self, loop: list[int], levels: dict[str, int] | None = None) -> MD:
         """Integrate with the multiple-timestep rRESPA scheme.
 
@@ -778,7 +818,7 @@ class MD:
         Recorders bind at ``end_of_step`` and own their stride gate. A
         record's
         ``step`` is the number of completed MD steps and it holds the state
-        after exactly that many steps (``time = step · dt``). A run of ``n``
+        after exactly that many steps (elapsed time). A run of ``n``
         steps at cadence ``k`` records the initial state and the states
         after steps ``k, 2k, …`` up to and including ``n`` (``0, k, …, n``
         when ``k`` divides ``n``); a step is never recorded twice.
