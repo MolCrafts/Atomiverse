@@ -91,11 +91,10 @@ def test_requires_built_neutral_periodic_insulator():
 
 
 def test_fixed_spin_occupations_with_overlapping_bands():
-    # Two equivalent dimers. Occupying an antibonding alpha state while
-    # leaving a bonding beta state empty gives a negative indirect gap.
-    dimers = ([1] * 4, [[2, 2, 2], [2, 2, 3.4], [5, 5, 5], [5, 5, 6.4]])
-    frame = cell(dimers)
-    method = calculation(dimers, (3, 1))
+    # With six alpha and two beta electrons in water, the highest
+    # occupied alpha state lies above the first empty beta state.
+    frame = cell(WATER)
+    method = calculation(WATER, (6, 2))
     method.build(frame)
     berry = atv.gpw.BerryPolarization()
     berry.set_strings(1, 2)
