@@ -441,7 +441,7 @@ void bind_gpw(nb::module_& m)
             "centers", [](const Gapw& self) { return self.centers(); }, "Snapshot in atom row order.")
         .def(
             "calc_energy",
-            [](Gapw& self, nb::object frame) {
+            [](Gapw& self, const nb::object& frame) {
                 auto ref = borrow_molpy_frame(frame);
                 constexpr std::array<std::string_view, 1> blocks{"gapw"};
                 auto work = ATV::cpu::from_molpy(*ref, blocks);

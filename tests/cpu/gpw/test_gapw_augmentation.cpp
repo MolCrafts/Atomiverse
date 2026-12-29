@@ -33,6 +33,7 @@ void set_projection(cpu::Frame& frame, int n)
     insert(G::soft);
     int k = 0;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j <= i; ++j, ++k)
         {
             frame.span(G::tag)[k] = 42;
@@ -41,6 +42,7 @@ void set_projection(cpu::Frame& frame, int n)
             frame.span(G::hard)[k] = 0;
             frame.span(G::soft)[k] = 0;
         }
+    }
 }
 } // namespace
 
@@ -97,7 +99,7 @@ TEST(GapwAugmentation, CalcEnergyCompensatesDipoleOnlyWithinCutoff)
     // of pi^3 erf(R/sqrt(2))/R, hence pi^(5/2) sqrt(2)/24.
     cpu::Frame frame(1);
     set_projection(frame, 4);
-    frame.span(GapwAugmentation::hard)[1] = 2 * pi / std::sqrt(3.);
+    frame.span(GapwAugmentation::hard)[1] = 2 * pi / std::numbers::sqrt3;
     GapwAugmentation monopole({{1, {{0, 0.5}, {1, 0.5}}, 0, 1, 1, 0}});
     GapwAugmentation dipole({{1, {{0, 0.5}, {1, 0.5}}, 0, 1, 1, 1}});
     EXPECT_NEAR(monopole.calc_energy(frame), std::pow(pi, 2.5) * std::sqrt(2.) / 24, 1e-10);

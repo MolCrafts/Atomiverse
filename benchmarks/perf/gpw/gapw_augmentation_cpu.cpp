@@ -34,8 +34,8 @@ ATV_PERF_CASE(s, {"gpw.gapw-augmentation-cpu",
         throw UsageError("Set --size to 1..4096 copies of the periodic cell");
     const auto data = xt::load_npy<double>(source_path("tests/data/reference/gapw_bulk.npy"));
     std::size_t pos = 0;
-    const auto next = [&]() { return data.at(pos++); };
-    const auto integer = [&]() { return static_cast<int>(next()); };
+    const auto next = [&] { return data.at(pos++); };
+    const auto integer = [&] { return static_cast<int>(next()); };
     const double reference = next();
     const double alpha = next();
     const int nk = integer();
@@ -60,7 +60,7 @@ ATV_PERF_CASE(s, {"gpw.gapw-augmentation-cpu",
     G method(kinds);
     const auto first = pos;
     // One kind index and eight independent pins precede each pair of triangles.
-    const auto rows = static_cast<int>((data.size() - first - 9 * atoms) / 2);
+    const auto rows = static_cast<int>((data.size() - first - 9 * static_cast<std::size_t>(atoms)) / 2);
     cpu::Frame frame(atoms * copies);
     auto& block = frame.blocks.emplace("gapw", cpu::Block(rows * copies)).first->second;
     const auto insert = [&](auto key) { block.insert(key.key, {.dtype = key.dtype}); };
@@ -90,6 +90,7 @@ ATV_PERF_CASE(s, {"gpw.gapw-augmentation-cpu",
             pos += 8;
             const int pairs = n * (n + 1) / 2;
             for (int i = 0; i < n; ++i)
+            {
                 for (int j = 0; j <= i; ++j, ++r)
                 {
                     owner[r] = tags[index];
@@ -98,11 +99,12 @@ ATV_PERF_CASE(s, {"gpw.gapw-augmentation-cpu",
                     h[r] = next();
                     soft[r] = data.at(pos + pairs - 1);
                 }
+            }
             pos += pairs;
         }
     }
     double energy = 0;
-    const auto call = [&]() { energy = method.calc_energy(frame); };
+    const auto call = [&] { energy = method.calc_energy(frame); };
     s.warmup(call);
     s.measure(1, "call", call);
     s.metric("atoms", frame.nlocal(), "count");

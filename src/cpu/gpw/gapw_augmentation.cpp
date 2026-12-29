@@ -27,7 +27,7 @@ struct Gaussian
     double exponent;
 
     // Integral of r^(power+l+2) exp(-a r^2) dr on the positive half-line.
-    double moment(int l) const
+    [[nodiscard]] double moment(int l) const
     {
         const double p = 0.5 * (power + l + 3);
         return 0.5 * std::tgamma(p) / std::pow(exponent, p);
@@ -35,7 +35,7 @@ struct Gaussian
 
     // Split the multipole Green function at r. The lower integral is
     // a Boys function and the upper incomplete gamma terminates by parity.
-    double potential(int l, double r, double decay) const
+    [[nodiscard]] double potential(int l, double r, double decay) const
     {
         const double x = exponent * r * r;
         const int d = (power - l) / 2;
@@ -52,10 +52,16 @@ double gaunt(const RealHarmonic& a, const RealHarmonic& b, const RealHarmonic& c
 {
     double sum = 0;
     for (const auto& x : a)
+    {
         for (const auto& y : b)
+        {
             for (const auto& z : c)
+            {
                 sum += x.coeff * y.coeff * z.coeff *
                        sphere_monomial_integral(x.lx + y.lx + z.lx, x.ly + y.ly + z.ly, x.lz + y.lz + z.lz);
+            }
+        }
+    }
     return sum;
 }
 
@@ -77,7 +83,8 @@ struct Channel
     {
         const int n = static_cast<int>(terms.size());
         const auto size = static_cast<std::size_t>(n) * points;
-        std::vector<double> density(size), potential(size);
+        std::vector<double> density(size);
+        std::vector<double> potential(size);
         const double step = std::numbers::pi / (points + 1);
         const double solid_angle =
             four_pi * std::accumulate(std::begin(scf::lebedev::grid_302), std::end(scf::lebedev::grid_302), 0.,
@@ -121,14 +128,14 @@ struct Channel
                     std::vector<double>& scratch) const
     {
         const int n = static_cast<int>(moments.size());
-        scratch.resize(4 * n);
+        scratch.resize(4 * moments.size());
         auto* h = scratch.data();
         auto* s = h + n;
         auto* vh = s + n;
         auto* vs = vh + n;
         for (const auto& couplings : angular)
         {
-            std::fill(scratch.begin(), scratch.end(), 0.);
+            std::ranges::fill(scratch, 0.);
             for (const auto& [pair, i, w] : couplings)
             {
                 h[i] += w * hard[pair];
@@ -185,9 +192,11 @@ struct GapwAugmentation::Basis
             throw std::invalid_argument("GapwKind: supply shells, nonnegative core charge and positive exponents");
         for (const auto& [l, a] : kind.shells)
         {
-            if (l < 0 || l > 3 || !positive(a) || primitives.size() + 2 * l + 1 > 128)
+            if (l < 0 || l > 3 || !positive(a) || primitives.size() + 2 * static_cast<std::size_t>(l) + 1 > 128)
+            {
                 throw std::invalid_argument(
                     "GapwKind: supply s through f shells with positive exponents and at most 128 functions");
+            }
             for (int m = 0; m <= 2 * l; ++m)
                 primitives.push_back({l, m, a});
             max_l = std::max(max_l, l);
@@ -206,6 +215,7 @@ struct GapwAugmentation::Basis
             std::map<std::pair<int, double>, int> index;
             std::vector<Gaussian> terms;
             for (int i = 0; i < count; ++i)
+            {
                 for (int j = 0; j <= i; ++j)
                 {
                     const auto& a = primitives[i];
@@ -224,6 +234,7 @@ struct GapwAugmentation::Basis
                             channel.angular[m].push_back({i * (i + 1) / 2 + j, it->second, (i == j ? 1 : 2) * g});
                     }
                 }
+            }
             terms.push_back({l, kind.core_exponent});
             terms.push_back({l, kind.compensation_exponent});
             channel.prepare(l, terms, kind, points);
@@ -279,15 +290,18 @@ double GapwAugmentation::calc_energy(const Frame& input)
     const int rows = input.block("gapw").rows();
     if (offsets.back() != static_cast<std::size_t>(rows))
         throw std::invalid_argument("Supply one complete lower triangle per atom in gapw");
-    std::vector<double> h(rows), s(rows);
+    std::vector<double> h(rows);
+    std::vector<double> s(rows);
     std::vector<unsigned char> filled(rows);
     for (int k = 0; k < rows; ++k)
     {
         const auto it = by_tag.find(owner[k]);
         if (it == by_tag.end() || jj[k] < 0 || jj[k] > ii[k] || ii[k] >= basis[it->second]->count ||
             !std::isfinite(dh[k]) || !std::isfinite(ds[k]))
+        {
             throw std::invalid_argument(
                 "Supply known gapw tags, 0 <= j <= i < basis size and finite hard and soft values");
+        }
         const auto slot = offsets[it->second] + ii[k] * (ii[k] + 1) / 2 + jj[k];
         if (filled[slot] != 0)
             throw std::invalid_argument("Supply each gapw tag, i, j only once");
@@ -301,9 +315,13 @@ double GapwAugmentation::calc_energy(const Frame& input)
         std::vector<double> scratch;
 #pragma omp for schedule(static)
         for (int i = 0; i < atoms; ++i)
+        {
             for (const auto& channel : basis[i]->channels)
+            {
                 channel.accumulate(h.data() + offsets[i], s.data() + offsets[i], basis[i]->nuclear_moment, results[i],
                                    scratch);
+            }
+        }
     }
     double energy = 0;
     for (const auto& c : results)

@@ -1773,12 +1773,14 @@ if(ATV_BUILD_PYTHON)
     # The library of nanobind is built in this directory and would get the warnings of this project.
     target_compile_options(nanobind-static PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-w>)
     if(ATV_BUILD_HF)
-        target_compile_definitions(
-            _atomiverse
-            PRIVATE
-                ATV_HF_CXX_COMPILER_ID="${CMAKE_CXX_COMPILER_ID}"
-                ATV_HF_CXX_COMPILER_VERSION="${CMAKE_CXX_COMPILER_VERSION}"
-                ATV_HF_CXX_COMPILER_PATH="${CMAKE_CXX_COMPILER}"
+        set_property(
+            SOURCE python/src/bindings/bind_scf.cpp
+            APPEND
+            PROPERTY
+                COMPILE_DEFINITIONS
+                    ATV_HF_CXX_COMPILER_ID="${CMAKE_CXX_COMPILER_ID}"
+                    ATV_HF_CXX_COMPILER_VERSION="${CMAKE_CXX_COMPILER_VERSION}"
+                    ATV_HF_CXX_COMPILER_PATH="${CMAKE_CXX_COMPILER}"
         )
     endif()
     target_link_libraries(_atomiverse PRIVATE atomiverse)

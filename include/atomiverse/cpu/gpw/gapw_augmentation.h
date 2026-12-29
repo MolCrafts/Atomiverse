@@ -57,9 +57,9 @@ class GapwAugmentation
     /// @return Local energy in Ha. The frame receives energy in its own units.
     double calc_energy(Frame& frame);
     /// @brief Postprocess a frozen density without publishing energy.
-    /// @param frame Projected density in atomic units.
+    /// @param input Projected density in atomic units.
     /// @return Isolated correction in Ha.
-    double calc_energy(const Frame& frame);
+    double calc_energy(const Frame& input);
     /// @return Results of the last successful evaluation in atom row order.
     [[nodiscard]] const std::vector<GapwCenter>& centers() const { return centers_; }
     /// @return Species parameters in input order.
