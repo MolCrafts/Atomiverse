@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/scf/pyscf_pins.h
-/// @brief PySCF 2.15.1 references of the scf.hf-cpu and scf.mp2*
+/// @brief PySCF 2.15.1 references of the scf.*hf-cpu and scf.mp2-*
 ///        cases. Tighter SCF than the cases use.
 #pragma once
 

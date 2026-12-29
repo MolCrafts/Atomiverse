@@ -1,0 +1,189 @@
+case,backend,system,threads,machine,seconds,reference,reference_seconds,speedup,commit,date
+component.angle.charmm,cpu,,,,,LAMMPS,,1.57,,2026-12-28
+component.angle.charmm,cuda,,,,,LAMMPS,,4.18,,2026-12-28
+component.angle.cosine-squared,cpu,"50,653 atoms",1,,,LAMMPS 20250722,,1.00,,2026-12-27
+component.angle.fourier,cpu,"46,656 atoms",8,,,LAMMPS,,1.58,,2026-12-27
+component.angle.harmonic,cpu,"50,001 atoms",,,,LAMMPS 20250722,,1.63,,2026-12-27
+component.barostat.berendsen,cpu,"50,000 atoms",,,,LAMMPS,,1.69,,2026-12-27
+component.barostat.mtk,cpu,"49,152 atoms",,,,LAMMPS,,1.46,,2026-12-27
+component.bond.fene-expand,cpu,,,,,LAMMPS,,1.20,,2026-12-27
+component.bond.harmonic,cpu,"46,656 atoms",,,,LAMMPS,,1.04,,2026-12-28
+component.bond.harmonic,cuda,"46,656 atoms",,,,LAMMPS,,7.58,,2026-12-28
+component.bond.morse,cpu,"50,653 atoms",,,,LAMMPS,,1.12,,2026-12-28
+component.bond.table,cpu,,,,,LAMMPS,,1.12,,2026-12-28
+component.constraint.rattle,cpu,,,,,LAMMPS,,1.04,,2026-12-28
+component.constraint.rattle,cuda,,,,,LAMMPS,,11.49,,2026-12-28
+component.constraint.settle,cpu,,,,,LAMMPS,,1.41,,2026-12-28
+component.constraint.shake-nvt,cpu,,,,,LAMMPS,,0.74,,2026-12-26
+component.dihedral.multi-harmonic,cpu,"46,656 atoms",,,,LAMMPS 20250722,,1.55,,2026-12-27
+component.dihedral.table,cpu,"50,616 atoms",,,,LAMMPS,,1.36,,2026-12-28
+component.fix.aveforce,cpu,,,,,LAMMPS,,1.56,,2026-12-28
+component.fix.dfield,cpu,"46,656 atoms",,,,LAMMPS,,3.02,,2026-12-27
+component.fix.dfield,cuda,"46,656 atoms",,,,LAMMPS,,7.50,,2026-12-27
+component.fix.efield,cpu,"32,768 atoms",,,,LAMMPS 20250722,,2.51,,2026-12-27
+component.fix.gravity,cpu,,,,,LAMMPS,,1.85,,2026-12-27
+component.fix.lineforce,cpu,,,,,LAMMPS,,1.56,,2026-12-28
+component.fix.setforce,cpu,"48,668 atoms",,,,LAMMPS,,1.30,,2026-12-28
+component.fix.smd-cvel,cpu,"46,656 atoms",1,,,LAMMPS 20250722,,1.72,,2026-12-28
+component.fix.spring-self,cpu,,,,,LAMMPS,,1.49,,2026-12-27
+component.fix.viscous,cpu,"48,668 atoms",,,,LAMMPS 20250722,,1.94,,2026-12-27
+component.integrator.brownian,cpu,"49,152 atoms",,,,LAMMPS,,1.43,,2026-12-27
+component.integrator.nve-limit,cpu,"32,768 atoms",1,,,LAMMPS 20250722,,1.65,,2026-12-27
+component.integrator.velocity-verlet,cpu,"50,000 atoms",,,,LAMMPS,,1.95,,2026-12-27
+component.kspace.ewald,cpu,"46,656 atoms",,,,LAMMPS 20250722,,2.38,,2026-12-27
+component.kspace.fmm,cpu,,,,,LAMMPS,,1.75,,2026-12-28
+component.kspace.pme,cpu,"46,656 atoms",,,,LAMMPS,,17.77,,2026-12-28
+component.kspace.pppm,cpu,,,,,LAMMPS,,2.46,,2026-12-28
+component.kspace.pppm,cuda,,,,,LAMMPS,,41.20,,2026-12-28
+component.optimizer.cg-fletcher-reeves,cpu,,,,,OpenMM,,5.44,,2026-12-27
+component.optimizer.cg-fletcher-reeves,cuda,,,,,OpenMM,,6.93,,2026-12-27
+component.optimizer.steepest-descent,cpu,"50,001 atoms",,,,OpenMM,,25.70,,2026-12-27
+component.pair.coul-dsf,cpu,"48,668 atoms",,,,LAMMPS 20250722,,3.35,,2026-12-27
+component.pair.coul-dsf,cuda,"48,668 atoms",,,,LAMMPS 20250722,,31.24,,2026-12-27
+component.pair.lj-expand,cpu,"48,668 atoms",,,,LAMMPS 20250722,,1.08,,2026-12-27
+component.pair.mie-cut,cpu,,,,,LAMMPS,,1.80,,2026-12-28
+component.pair.mie-cut,cuda,,,,,LAMMPS,,22.73,,2026-12-28
+component.pair.table,cpu,"46,656 atoms",,,,LAMMPS 20250722,,1.02,,2026-12-28
+component.pair.tersoff,cpu,,,,,LAMMPS,,1.38,,2026-12-28
+component.pair.tip4p-cut,cpu,"49,152 atoms",,,,LAMMPS,,1.22,,2026-12-27
+component.pair.tip4p-long,cpu,"49,152 atoms",,,,LAMMPS,,1.50,,2026-12-28
+component.thermostat.csvr,cpu,,,,,LAMMPS,,1.94,,2026-12-28
+component.thermostat.csvr,cuda,,,,,LAMMPS,,29.73,,2026-12-28
+component.thermostat.langevin,cpu,"46,656 atoms",,,,LAMMPS,,1.44,,2026-12-28
+component.thermostat.langevin,cuda,"46,656 atoms",,,,LAMMPS,,21.42,,2026-12-28
+component.wall.lj,cpu,"49,152 sites",,,,LAMMPS 20250722,,3.58,,2026-12-27
+component.wall.morse,cpu,,,,,LAMMPS,,1.04,,2026-12-28
+component.wall.reflect,cpu,"46,656 atoms",,,,LAMMPS,,1.62,,2026-12-27
+gpw.bands,cpu,54 Na atoms,,,,CP2K,,1.37,,2026-12-28
+gpw.geometry,cpu,192 atoms,,,,CP2K 2026.2,,1.16,,2026-12-29
+gpw.rks,cpu,,,,,CP2K,,2.91,,2026-12-28
+gpw.rks,cuda,,,,,CP2K,,3.10,,2026-12-28
+gpw.rpa,cpu,,,,,CP2K,,33.09,,2026-12-28
+gpw.si-kpoints,cpu,8 atoms,,,,CP2K,,1.19,,2026-12-28
+gpw.smearing,cpu,,,,,CP2K,,1.05,,2026-12-28
+gpw.stress,cpu,24 atoms,,,,CP2K,,5.99,,2026-12-28
+gpw.uks,cpu,,,,,CP2K,,2.86,,2026-12-28
+md.gb-obc1,cpu,,,,,OpenMM,,3.53,,2026-12-27
+md.gb-obc2,cpu,"70,936 atoms",,,,OpenMM,,4.01,,2026-12-27
+md.gb-obc2,cuda,"70,936 atoms",,,,OpenMM,,8.89,,2026-12-27
+md.lj-pme,cpu,"50,653 atoms",,,,LAMMPS 20250722,,7.48,,2026-12-27
+md.rpmd,cpu,,,,,OpenMM,,10.53,,2026-12-28
+md.sw,cpu,,,,,LAMMPS,,1.40,,2026-12-27
+md.virtual-sites,cpu,"48,668 sites",,,,LAMMPS,,1.16,,2026-12-27
+md.virtual-sites,cuda,"48,668 sites",,,,LAMMPS,,3.61,,2026-12-27
+minimize.cell,cpu,"32,768 atoms",,,,OpenMM,,2.62,,2026-12-28
+minimize.cell,cuda,"32,768 atoms",,,,OpenMM,,28.78,,2026-12-28
+minimize.cell-triclinic,cpu,,,,,OpenMM,,1.05,,2026-12-27
+minimize.internal-coordinates,cpu,24 sites,1,,,OpenMM,,1.65,,2026-12-28
+multiscale.qeq,cpu,,,,,LAMMPS,,1.88,,2026-12-28
+multiscale.qeq,cuda,,,,,LAMMPS,,18.53,,2026-12-28
+multiscale.qmmm-electrostatic,cpu,"8,224 atoms",,,,OpenMM,,3.02,,2026-12-27
+multiscale.qmmm-mechanical,cpu,"32,768 MM atoms",,,,OpenMM,,1.06,,2026-12-27
+pw.berry,cpu,,,,,Quantum ESPRESSO,,1.52,,2026-12-27
+pw.blyp-stress,cpu,,,,,Quantum ESPRESSO,,2.85,,2026-12-28
+pw.d2,cpu,,,,,Quantum ESPRESSO,,1.27,,2026-12-27
+pw.dfpt,cpu,,,,,Quantum ESPRESSO,,1.41,,2026-12-28
+pw.empty-minority-bands,cpu,36 H atoms,,,,Quantum ESPRESSO,,10.02,,2026-12-28
+pw.empty-minority-forces,cpu,,,,,Quantum ESPRESSO,,2.23,,2026-12-27
+pw.empty-minority-mesh,cpu,,,,,Quantum ESPRESSO 7.6,,6.53,,2026-12-27
+pw.fft-grid,cpu,,,,,Quantum ESPRESSO,,1.40,,2026-12-28
+pw.mlwf,cpu,,16,,,Quantum ESPRESSO 7.6,,8.34,,2026-12-28
+pw.nlcc,cpu,16 atoms,,,,Quantum ESPRESSO 7.6,,1.11,,2026-12-27
+pw.si-supercell,cpu,,,,,Quantum ESPRESSO,,1.29,,2026-12-27
+pw.si-ts,cpu,,,,,Quantum ESPRESSO,,12.11,,2026-12-27
+pw.si-ts,cuda,,,,,Quantum ESPRESSO,,34.27,,2026-12-27
+pw.si2-bands-dos,cpu,,8,,,Quantum ESPRESSO 7.6,,3.83,,2026-12-27
+sampling.cbmc,cpu,,,,,OpenMM,,3.24,,2026-12-27
+sampling.fep,cpu,"46,656 sites",,,,OpenMM,,4.67,,2026-12-27
+sampling.fep,cuda,"46,656 sites",,,,OpenMM,,5.24,,2026-12-27
+sampling.generalized-reptation,cpu,,,,,OpenMM,,1.81,,2026-12-28
+sampling.identity-exchange,cpu,,,,,OpenMM,,1.89,,2026-12-27
+sampling.rest2,cpu,"49152 atoms in 16384 trimers, 9 Å cutoff, exchange 1 and 0.25",1,AMD EPYC 9655 96-Core Processor,0.0845431,OpenMM 8.6.1.dev-b399af4 CPU,1.07128,12.67,fd85351fd,2026-12-29
+sampling.umbrella,cpu,"32,768 atoms",1,,,OpenMM,,2.39,,2026-12-27
+sampling.umbrella-rmsd,cpu,"4,096 sites",,,,OpenMM,,1.25,,2026-12-28
+sampling.widom,cpu,"46,656 atoms",,,,OpenMM,,5.41,,2026-12-27
+sampling.widom,cuda,"46,656 atoms",,,,OpenMM,,176.57,,2026-12-27
+scf.casci,cpu,24 atoms,,,,PySCF,,2.04,,2026-12-27
+scf.casscf,cpu,,,,,PySCF,,5.34,,2026-12-28
+scf.casscf-gradient,cpu,,,,,PySCF,,9.86,,2026-12-28
+scf.cc2,cpu,16 waters,,,,PySCF,,16.93,,2026-12-27
+scf.ccsd,cpu,,,,,PySCF,,1.41,,2026-12-27
+scf.ccsd-t,cpu,16 waters,,,,PySCF,,1.44,,2026-12-28
+scf.cis,cpu,48 atoms,8,,,PySCF 2.15.1,,160.34,,2026-12-28
+scf.cis-gradient,cpu,48 atoms,8,,,PySCF 3.3992,,1.72,,2026-12-27
+scf.counterpoise,cpu,,,,,PySCF,,13.16,,2026-12-28
+scf.cpcm,cpu,,,,,PySCF,,3.80,,2026-12-27
+scf.cvs-eom-ip-ccsd,cpu,,,,,PySCF,,2.71,,2026-12-28
+scf.delta-scf,cpu,28 atoms,,,,PySCF 2.15.1,,2.90,,2026-12-27
+scf.ea-adc2,cpu,102 AOs,,,,PySCF,,3.97,,2026-12-27
+scf.ee-adc2,cpu,,,,,PySCF,,1.57,,2026-12-27
+scf.eom-ip-ea-ccsd,cpu,,,,,PySCF,,1.35,,2026-12-28
+scf.esp-charges,cpu,90 atoms,,,,PySCF,,4.96,,2026-12-27
+scf.fci,cpu,5 atoms,,,,PySCF,,3.80,,2026-12-27
+scf.fci,cuda,5 atoms,,,,PySCF,,15.91,,2026-12-27
+scf.g0w0,cpu,11 waters,,,,PySCF,,2.58,,2026-12-27
+scf.ghf,cpu,73 atoms,8,,,PySCF 2.15.1,,1.15,,2026-12-27
+scf.hf-damping,cpu,16 waters,,,,PySCF 2.15.1,,1.54,,2026-12-27
+scf.hf-diis,cpu,16 waters,,,,PySCF,,2.20,,2026-12-27
+scf.hf-ecp,cpu,12 atoms,,,,PySCF 2.15.1,,1.40,,2026-12-27
+scf.hf-level-shift,cpu,30 atoms,,,,PySCF,,1.13,,2026-12-27
+scf.hf-stability,cpu,32 waters,,,,PySCF,,4.12,,2026-12-27
+scf.hf-x2c,cpu,"16, 32 atoms",8,,,PySCF 11.918,,1.63,,2026-12-27
+scf.ip-adc2,cpu,126 orbitals,,,,PySCF 2.15.1,,1.24,,2026-12-27
+scf.ks-hessian,cpu,,,,,PySCF,,6.39,,2026-12-27
+scf.lowdin,cpu,,,,,PySCF,,6.89,,2026-12-27
+scf.mp2-frozen-core,cpu,33 atoms,,,,PySCF,,1.89,,2026-12-27
+scf.mp2-hessian,cpu,24 atoms,,,,PySCF,,3.16,,2026-12-27
+scf.mulliken,cpu,40 waters,,,,PySCF,,8.14,,2026-12-27
+scf.nevpt2,cpu,,,,,PySCF,,1.18,,2026-12-27
+scf.npa,cpu,30 waters,,,,PySCF,,4.26,,2026-12-28
+scf.npa,cuda,30 waters,,,,PySCF,,6.56,,2026-12-28
+scf.rhf,cpu,16 waters,,,,PySCF,,1.08,,2026-12-27
+scf.rhf-gradient,cpu,,,,,PySCF,,2.50,,2026-12-27
+scf.rhf-hessian,cpu,16 waters,,,,PySCF,,1.22,,2026-12-28
+scf.rhf-high-l,cpu,,,,,PySCF,,2.31,,2026-12-28
+scf.rhf-multipole,cpu,16 waters,,,,PySCF,,1.27,,2026-12-27
+scf.rhf-polarizability,cpu,22 waters,,,,PySCF,,7.45,,2026-12-27
+scf.rhf-polarizability,cuda,22 waters,,,,PySCF,,14.71,,2026-12-27
+scf.ri-mp2,cpu,,,,,PySCF,,1.01,,2026-12-27
+scf.rks,cpu,,,,,PySCF,,3.06,,2026-12-27
+scf.rks-b2plyp,cpu,16 waters,,,,PySCF,,3.03,,2026-12-27
+scf.rks-optb88,cpu,48 atoms,,,,PySCF,,7.34,,2026-12-27
+scf.rks-pbe0,cpu,48 atoms,,,,PySCF,,1.83,,2026-12-27
+scf.rks-pbesol,cpu,,,,,PySCF,,2.24,,2026-12-28
+scf.rks-pw86pbe,cpu,30 atoms,,,,PySCF,,1.13,,2026-12-27
+scf.rks-pw92,cpu,48 atoms,8,,,PySCF 2.15.1,,3.01,,2026-12-28
+scf.rks-tda,cpu,,,,,PySCF,,2.85,,2026-12-27
+scf.rks-tda-cam-b3lyp,cpu,,,,,PySCF,,8.32,,2026-12-28
+scf.rks-tddft,cpu,,,,,PySCF,,1.06,,2026-12-27
+scf.rks-wb97m,cpu,4 atoms,,,,PySCF,,1.15,,2026-12-27
+scf.rohf,cpu,,,,,PySCF,,3.18,,2026-12-28
+scf.roks,cpu,50 atoms,,,,PySCF,,22.45,,2026-12-27
+scf.rpa,cpu,,,,,PySCF,,2.77,,2026-12-27
+scf.rt-tdhf,cpu,30 waters,,,,PySCF,,3.74,,2026-12-27
+scf.rt-tdhf,cuda,30 waters,,,,PySCF,,4.72,,2026-12-27
+scf.sa-casscf,cpu,,,,,PySCF,,1.40,,2026-12-28
+scf.scs-mp2,cpu,16 waters,,,,PySCF,,2.03,,2026-12-27
+scf.selected-ci,cpu,,,,,PySCF,,1.46,,2026-12-27
+scf.tda-nac,cpu,21 atoms,,,,PySCF,,21.34,,2026-12-27
+scf.tdhf,cpu,30 waters,,,,PySCF,,4.59,,2026-12-28
+scf.uhf,cpu,,,,,PySCF,,13.19,,2026-12-28
+scf.uhf,cuda,,,,,PySCF,,25.15,,2026-12-28
+scf.uhf-tda,cpu,,,,,PySCF,,9.37,,2026-12-27
+scf.uks-tda,cpu,,,,,PySCF,,6.06,,2026-12-27
+scf.uks-tddft,cpu,,,,,PySCF,,19.36,,2026-12-27
+scf.ump2,cpu,39 atoms,2,,,PySCF 2.15.1,,1.70,,2026-12-27
+scf.ump2,cuda,39 atoms,2,,,PySCF 2.15.1,,1.83,,2026-12-27
+semiempirical.dftb-d3-atm,cpu,,,,,DFTB+,,4.08,,2026-12-28
+semiempirical.dftb2,cpu,,,,,DFTB+,,1.29,,2026-12-28
+semiempirical.dftb2-kpoints,cpu,,,,,DFTB+,,1.43,,2026-12-27
+semiempirical.gfn0-forces,cpu,768 atoms,,,,xtb,,2.83,,2026-12-27
+semiempirical.gfn1,cpu,528 atoms,,,,xtb,,1.10,,2026-12-28
+semiempirical.gfn1,cuda,528 atoms,,,,xtb,,2.13,,2026-12-28
+semiempirical.gfn2,cpu,,,,,xtb,,1.46,,2026-12-28
+semiempirical.ipea-forces,cpu,768 atoms,,,,xtb 6.8.0,,7.12,,2026-12-27
+semiempirical.ipea-hessian,cpu,,1,,,xtb 6.8.0,,1.65,,2026-12-27
+semiempirical.nddo-forces-cold,cpu,384 atoms,,,,MOPAC,,3.09,,2026-12-28
+semiempirical.nddo-forces-cold,cuda,384 atoms,,,,MOPAC,,4.79,,2026-12-28
+semiempirical.xtb-bomd,cpu,,,,,xtb,,1.08,,2026-12-27
+vibration.hessian-lj,cuda,"1,000 atoms",,,,OpenMM,,54.83,,2026-12-27

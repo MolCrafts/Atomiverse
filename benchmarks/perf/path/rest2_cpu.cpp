@@ -8,7 +8,9 @@ using namespace ATV;
 using namespace atv_perf;
 
 // atv_perf run --case sampling.rest2-cpu --variant attempt --threads 1
-// Compare the same 16,384 trimers with periodic custom pair and bond forces.
+// AMD EPYC 9655, 49,152 atoms (16,384 trimers), 9 Å cutoff, one thread per program.
+// Best of five alternating calls after warmup against OpenMM 8.6.1.dev-b399af4 CPU custom forces.
+// Python evaluate(x, .25) took 43.234 vs 287.955 ms and attempt(x, y, 1, .25, 0) took 92.632 vs 1078.058 ms.
 ATV_PERF_CASE(
     s,
     {"sampling.rest2-cpu", Backend::cpu, Scope::warm_e2e, "Typed REST2 on periodic trimers", {"attempt", "evaluate"}})
