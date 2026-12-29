@@ -2727,6 +2727,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_observer` | `md.PotentialProfile(n_bins, z_min, z_max)` | [Planar charge density, field and potential](../tutorial/methods/md-electrode-observables.md#potential-profile-observer) from explicit charges on either local device. The last registered window writes its edge drop to `frame.meta["potential_drop"]` |
 | `set_observer` | `md.SpeciesDensityProfile(species_types, n_bins, z_min, z_max)` | [Planar number density](../tutorial/methods/md-electrode-observables.md#species-density-profile) by force-field type, with in-window counts and a mean over steps |
 | `set_thermostat` | `NoseHoover(T, tau_T, dt)` | NVT thermostat |
+| `set_thermostat` | `TempRescale(every, T_start, T_stop, window, fraction)` | [Periodic temperature rescaling](#periodic-temperature-rescaling) of all velocities after constraints. |
 | `set_thermostat` | `Langevin(T_start, T_stop, damp, dt, seed)` | On CPU and CUDA, the integrator’s published timestep sets the random force amplitude (full `VelocityVerlet` step or outer rRESPA step). `dt` applies only if no timestep is published. |
 | `set_thermostat` | `CSVR(T, tau, dt, seed, types=[], bias="none")` | Bussi velocity rescale (`fix temp/csvr`), CPU and CUDA; `types` = thermostatted force-field types (empty: all), `bias="com"` = `compute temp/com`; plural (one per group) |
 | `set_barostat` | `BerendsenBarostat(P, tau_P, dt, bulk_modulus=10.0)` | Berendsen isotropic barostat (`fix press/berendsen iso`) — installed *alongside* `VelocityVerlet` + a thermostat |
@@ -3587,6 +3588,52 @@ The bond uses the nearest periodic image. Its energy is zero at `r0` and
 approaches `D0` as the distance increases. It stays in the topology at
 every separation. Coincident atoms retain the energy at zero distance
 and exert zero force. Add any pair interactions separately.
+
+#### Periodic temperature rescaling
+
+Run this example from the repository root. The argon target drops from
+100 K to 80 K over eight steps. Every second completed step, the
+thermostat closes half the gap if the measured temperature differs from
+the target by **more than** 1 K. Setup and the end of a chunk cause no
+extra correction.
+
+```python
+import atomiverse as atv
+from examples.python.md_lj_argon import build_argon_frame
+
+frame = build_argon_frame()
+sim = atv.md.MD(device="cpu", units="metal")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+sim.set_neighbor(atv.neighbor.NeighborList(6.8, 0.5))
+sim.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 6.8))
+sim.set_observer(atv.md.InitVelocity(100.0, 42))
+sim.set_thermostat(atv.md.thermostat.TempRescale(2, 100.0, 80.0, 1.0, 0.5))
+sim.set_run_span(0, 8)
+for steps in (0, 3, 5):
+    sim.run(frame, steps)
+print(frame.meta["kinetic"], frame.meta["thermostat_energy"])  # eV
+```
+
+Choose `MD(device="cpu")` for this thermostat. Supply nonnegative numeric targets and window in
+run temperature units. Without an explicit span, the first positive
+`run(frame, n)` sets the ramp from step 0 to step n. The target stays at
+its final value afterwards. For C++ ramps, call `TempRescale::set_run_span`
+before installing the thermostat.
+
+The temperature uses all translational kinetic energy and
+\(3N-3-N_\mathrm{constraints}\) degrees of freedom. Rescaling includes
+centre-of-mass motion. A system with no degrees of freedom remains
+unchanged. Otherwise zero kinetic energy on a scheduled step raises an
+error even inside the window. For target \(R\) and positive fraction
+\(f\), the new temperature is \(T'=T-f(T-R)\). Fractions above one
+overshoot and a negative or nonfinite result raises an error.
+
+The thermostat multiplies all velocities by \(\sqrt{T'/T}\) after velocity
+constraints. It leaves forces and potential energy unchanged.
+`thermostat_energy` accumulates heat removed, positive for cooling and
+negative for heating. At setup (`run(frame, 0)`) and after each step,
+`conserved` adds this heat to potential and kinetic energy. Use deterministic rescaling for temperature control. For canonical
+sampling with kinetic energy fluctuations, use `CSVR`.
 
 #### Constant-temperature Langevin dynamics
 

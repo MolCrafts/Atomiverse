@@ -64,6 +64,7 @@
 ::: ATV::cpu::md::MD
 ::: ATV::cpu::NeighborList
 ::: ATV::cpu::md::NVELimit
+::: ATV::cpu::md::TempRescale
 ::: ATV::cpu::md::VelocityVerlet
 ::: ATV::cpu::md::VirtualSites
 ::: ATV::cpu::md::VirtualSites::Place
