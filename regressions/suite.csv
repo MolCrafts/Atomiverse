@@ -209,3 +209,4 @@ scf.dmet,multiscale/fde-dmet-pbe-embedding
 scf.hubbard-dmet,multiscale/fde-dmet-pbe-embedding
 md.continuum-contact,multiscale/static-coupling-heat-exchange-moving-contact
 potentials.continuum-contact,multiscale/static-coupling-heat-exchange-moving-contact
+semiempirical.td-dftb3,semiempirical/td-dftb

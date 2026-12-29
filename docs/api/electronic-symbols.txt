@@ -156,6 +156,7 @@
 ::: ATV::cpu::semiempirical::DFTB0
 ::: ATV::cpu::semiempirical::DFTB2
 ::: ATV::cpu::semiempirical::DFTB3
+::: ATV::cpu::semiempirical::DFTB3::td_casida
 ::: ATV::cpu::semiempirical::DftbD3
 ::: ATV::cpu::semiempirical::GasteigerCharges
 ::: ATV::cpu::semiempirical::GFN0

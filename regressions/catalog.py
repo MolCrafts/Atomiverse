@@ -275,13 +275,12 @@ def _ewald_group_group(frame, want):
     frame.meta["energy"] = energy
 
 
-def energy_only(energy: Callable[[object], float]):
-    """A method without forces: ``energy(frame)`` [eV]. The forces are its central differences."""
+def energy_only(energy: Callable[[object], float], *, step: float = 0.005):
+    """A method without forces: ``energy(frame)`` [eV]. Fourth-order central differences with step in Å give the forces."""
 
     def solve(frame, want):
         value = energy(frame)
         if FORCE in want:
-            step = 0.005  # [Å], error of order step^4
             for k in "xyz":
                 x, slope = np.array(frame["atoms"][k]), np.zeros(len(frame["atoms"][k]))
                 for i in range(len(x)):
@@ -1554,6 +1553,8 @@ METHODS = [
     Method("dftb2", water, evaluator(lambda: dftb2("cluster")), _ISOLATED, (_SQM,)),
     Method("dftb2-3ob-periodic", water_box, evaluator(dftb2_3ob_periodic), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("td-dftb-kpoints", hydrogen_cell, energy_only(_td_dftb_mesh), frozenset({SYMMETRY}), (_SQM,)),
+    # The third singlet is coupled. A finer stencil resolves its curvature under rotations.
+    Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2], step=0.00125), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb3", water, evaluator(dftb3), _ISOLATED, (_SQM,)),
     Method("dftb3-fractional", water, evaluator(lambda: dftb3(3.5)), _ISOLATED, (_SQM,)),
