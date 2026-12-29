@@ -384,6 +384,34 @@ TEST(ExactJK, ComputeMatchesLiteralJKWithFourThreads)
     omp_set_num_threads(previous);
 }
 
+TEST(ExactJK, ComputeExchangeOnlyMatchesLiteralSkewAndGeneralDensities)
+{
+    internal::IntegralWorkspace ints(water(), BasisSet::Def2SVP, 0, true);
+    const RealMatrix p = test_density(ints.n_basis, 0.7);
+    const RealMatrix skew = p - xt::transpose(p);
+    RealMatrix j;
+    RealMatrix k;
+    RealMatrix ks;
+    literal_jk(ints.ERI, p, j, k);
+    literal_jk(ints.ERI, skew, j, ks);
+    ints.ERI = {};
+    internal::ExactJK engine;
+    engine.prepare(ints.view());
+    ASSERT_TRUE(engine.cached());
+    RealMatrix general;
+    RealMatrix imaginary;
+    const internal::JKRequest requests[] = {{&p, nullptr, &general, -0.3}, {&skew, nullptr, &imaginary, 0.8}};
+    const int previous = omp_get_max_threads();
+    for (int threads : {1, 4})
+    {
+        omp_set_num_threads(threads);
+        engine.compute(requests);
+        expect_close(general, RealMatrix(-0.3 * k), 2e-10);
+        expect_close(imaginary, RealMatrix(0.8 * ks), 2e-10);
+    }
+    omp_set_num_threads(previous);
+}
+
 // One pass over several densities: J-only, scaled K-only and J+K requests
 // reproduce the literal contractions (cached and streamed, spherical d).
 TEST(ExactJK, ComputeServesJOnlyScaledKOnlyAndJKRequests)

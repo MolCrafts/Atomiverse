@@ -165,12 +165,105 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri, int
         }
     }
 }
+
+// Accumulate just the (ab|cd) orientation for cd < ab. Interchanging
+// pairs gives the transpose of the same operation on P^T. For skew P
+// the second pass therefore costs only a subtraction. SIMD regrouping
+// is covered by the literal exchange comparison at 2e-10 absolute.
+void oriented_exchange(int n, int rank, int ranks, std::span<const double> eri, const double* p, double* k)
+{
+    using V = xsimd::batch<double>;
+    const auto np = static_cast<std::int64_t>(n) * (n + 1) / 2;
+#pragma omp for schedule(static, 4) nowait
+    for (std::int64_t ab = rank; ab < np; ab += ranks)
+    {
+        const int a = static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);
+        const int b = static_cast<int>(ab - static_cast<std::int64_t>(a) * (a + 1) / 2);
+        const double* const row = eri.data() + ab * (ab + 1) / 2;
+        const auto update = [&](int i, int j) {
+            const double* const in = p + j * n;
+            double* const out = k + i * n;
+            std::size_t cd = 0;
+            for (int c = 0; c <= a; ++c)
+            {
+                const int stop = c == a ? b : c;
+                int d = 0;
+                V sum(0.);
+                for (; d + V::size <= static_cast<std::size_t>(stop); d += V::size, cd += V::size)
+                {
+                    const V v = V::load_unaligned(row + cd);
+                    sum += v * V::load_unaligned(in + d);
+                    (V::load_unaligned(out + d) + v * V(in[c])).store_unaligned(out + d);
+                }
+                double value = xsimd::reduce_add(sum);
+                for (; d < stop; ++d, ++cd)
+                {
+                    value += row[cd] * in[d];
+                    out[d] += row[cd] * in[c];
+                }
+                if (c != a)
+                    value += row[cd++] * in[c];
+                out[c] += value;
+            }
+        };
+        update(a, b);
+        if (a != b)
+            update(b, a);
+    }
+}
+
+void exchange_only(int n, int rank, int ranks, std::span<const double> eri, int mk, const double* pk, const double* sk,
+                   std::vector<std::vector<double>>& ks)
+{
+    const auto nn = static_cast<std::size_t>(n) * n;
+    for (auto& part : ks)
+        part.resize(nn * mk);
+    std::vector<double> p(nn);
+    std::vector<double> pt(nn);
+    for (int t = 0; t < mk; ++t)
+    {
+        for (std::size_t i = 0; i < nn; ++i)
+            pt[i % n * n + i / n] = p[i] = sk[t] * pk[i * mk + t];
+        const bool skew = std::equal(p.begin(), p.end(), pt.begin(), [](double x, double y) { return x == -y; });
+#pragma omp parallel
+        {
+            auto& out = ks[omp_get_thread_num()];
+            std::vector<double> k(nn);
+            std::vector<double> kt;
+            oriented_exchange(n, rank, ranks, eri, p.data(), k.data());
+            if (!skew)
+            {
+                kt.resize(nn);
+                oriented_exchange(n, rank, ranks, eri, pt.data(), kt.data());
+            }
+            for (std::size_t i = 0; i < nn; ++i)
+            {
+                const auto j = i % n * n + i / n;
+                out[i * mk + t] = k[i] + (skew ? -k[j] : kt[j]);
+            }
+        }
+    }
+    // Equal pairs occur once, including the diagonal AO boundaries.
+    const auto np = static_cast<std::int64_t>(n) * (n + 1) / 2;
+#pragma omp parallel for schedule(static, 4)
+    for (std::int64_t ab = rank; ab < np; ab += ranks)
+    {
+        const int a = static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);
+        const int b = static_cast<int>(ab - static_cast<std::int64_t>(a) * (a + 1) / 2);
+        contract_k_n<0>(n, mk, pk, ks[omp_get_thread_num()].data(), sk, a, b, a, b, eri[ab * (ab + 1) / 2 + ab]);
+    }
+}
 } // namespace
 
 bool try_contract_dense_cache(int n, int rank, int ranks, std::span<const double> eri, int mj, int mk, const double* pj,
                               const double* pk, const double* sk, std::vector<std::vector<double>>& js,
                               std::vector<std::vector<double>>& ks)
 {
+    if (mj == 0 && mk > 0)
+    {
+        exchange_only(n, rank, ranks, eri, mk, pk, sk, ks);
+        return true;
+    }
     if (mj != 1 || mk == 0)
         return false;
 

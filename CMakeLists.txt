@@ -945,6 +945,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/ts_grid.cpp
             src/cpu/scf/internal/orbital_hessian.cpp
             src/cpu/scf/internal/stability.cpp
+            src/cpu/scf/internal/uhf_stability.cpp
             src/cpu/scf/tdhf.cpp
             src/cpu/scf/rt_td.cpp
             src/cpu/scf/internal/rt_propagator.cpp
@@ -960,6 +961,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/gf2.cpp
             src/cpu/scf/rohf.cpp
             src/cpu/scf/uhf.cpp
+            src/cpu/scf/uhf_stability.cpp
             src/cpu/scf/ghf.cpp
             src/cpu/scf/complex_ghf.cpp
             src/cpu/scf/internal/complex_ghf.cpp
