@@ -74,8 +74,14 @@ order and interactions between those states through first order.
 Unique hole pairs fix the normalization. Contractions over particle
 pairs and particle-hole pairs build the coupling once. A Hermitian
 Davidson solve in each spin sector applies satellite interactions
-as pair matrices acting on columns of spectator orbitals. For comparable
-occupied and virtual counts of order \(n\), construction costs
+as pair matrices acting on columns of spectator orbitals. If all requested
+roots converge in the initial coordinate subspace and it omits configurations,
+the solver probes its orthogonal complement with reproducible random vectors
+and their successive Hamiltonian images. It then selects the lowest roots
+in the enlarged subspace. This bounded search can reveal a lower, disconnected
+satellite state even when the initial residuals vanish.
+
+For comparable occupied and virtual counts of order \(n\), construction costs
 \(O(n^6)\), each matrix-vector product costs \(O(n^5)\), and integral
 and amplitude storage scales as \(O(n^4)\). Requesting many roots also
 requires space for the Davidson vectors and their images.

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <random>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -40,6 +41,22 @@ class DavidsonBasis
             value /= norm;
         images_.push_back(apply_(x));
         vectors_.push_back(std::move(x));
+    }
+    // Probe the complement with a reproducible block Krylov space. append()
+    // projects out the coordinate seeds and drops dependent directions.
+    void explore_complement(int roots, int limit)
+    {
+        const int first = size();
+        std::minstd_rand generator;
+        std::uniform_real_distribution<double> sample(-1., 1.);
+        for (int r = 0; r < roots && size() < limit; ++r)
+        {
+            Vector x(vectors_.front().size());
+            std::ranges::generate(x, [&] { return sample(generator); });
+            append(std::move(x));
+        }
+        for (int j = first; j < size() && size() < limit; ++j)
+            append(images_[j]);
     }
     void clear()
     {
@@ -218,6 +235,12 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         {
             if constexpr (!Hermitian)
                 result.converged = true;
+            else if (step == 0 && m < n)
+            {
+                // An exact seed can miss a lower, disconnected satellite block.
+                basis.explore_complement(roots, limit);
+                continue;
+            }
             return result;
         }
         if (m == n)
