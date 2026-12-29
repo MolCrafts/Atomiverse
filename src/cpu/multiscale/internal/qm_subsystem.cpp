@@ -553,8 +553,7 @@ void QmSubsystem::launch(const LaunchContext& ctx, double& e_qm, bool accumulate
     resolve_rows_(frame);
     select_sites_(ctx);
     {
-        // The list wraps the atoms into the cell and can tear the molecule;
-        // the QM engine sees it as the caller placed it.
+        // Restore the input images before applying the coupling-specific imaging policy.
         const cpu::internal::OpenPositions open(frame);
         place_atoms_(frame);
         place_sites_(frame);

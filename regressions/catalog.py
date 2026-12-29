@@ -271,6 +271,23 @@ def _gpw(dispersion=None):
     return method
 
 
+def _embedded_hydrogen():
+    return System(
+        np.array([1, 1, 8, 8]),
+        np.array([[0.3, 5, 5], [9.55, 5.12, 4.95], [8.25, 6.65, 5.31], [1.51, 3.4, 4.71]]),
+        cell=10 * np.eye(3),
+        units="metal",
+        types=np.ones(4, np.uint64),
+        columns={"charge": [0.0, 0.0, 0.31, -0.23], "qm": np.array([1, 1, 0, 0], np.uint64)},
+    )
+
+
+def _electrostatic():
+    term = atv.scf.QmmmElectrostatic([], 4.0, 4.0)
+    term.set_evaluator(atv.scf.RHF("STO-3G", tol=1e-11))
+    return term
+
+
 # The minimum of the pair energy at half coupling: a pair that crosses the cutoff there feels no force.
 _SOFT_CUT = 1.75 ** (1 / 6) * 3.4
 # J. Tersoff, Phys. Rev. B 38, 9902 (1988), the set Si(C).
@@ -353,6 +370,7 @@ METHODS = [
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
     # molecular orbitals and densities
+    Method("qmmm-electrostatic", _embedded_hydrogen, classical(4.0, _electrostatic), frozenset({FORCE, SYMMETRY}), (_HF, *_PAIRS)),
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),

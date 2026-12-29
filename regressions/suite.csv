@@ -56,6 +56,7 @@ scf.d4,
 scf.excited-state,excited-states/cis-tda-analytic-forces
 scf.mp2,post-hf/rmp2
 scf.mp2-analytic,post-hf/mp2-hessian
+scf.qmmm-electrostatic,multiscale/electrostatic-embedding
 scf.rhf,hartree-fock/rhf-analytic-gradient
 scf.rhf-analytic,hartree-fock/rhf-analytic-hessian
 scf.rks,dft/rks-molecular-gradient

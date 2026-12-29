@@ -148,3 +148,31 @@ def test_evaluate_embeds_each_charge_beside_its_closest_reconstructed_atom():
         else:
             np.testing.assert_allclose(e, first_energy, atol=1e-8, rtol=0)
             np.testing.assert_allclose(f, first_forces, atol=1e-6, rtol=0)
+
+
+def test_evaluate_caps_minimum_image_bond_and_projects_site_force():
+    # He at 0.5, deleted MM partner at -1.5, link H at -0.5, site at 2.5 Å.
+    frame = helium_pair(
+        x=[0.5, 8.5, 2.5],
+        y=np.zeros(3),
+        z=np.zeros(3),
+        charge=[0.0, -0.5, 0.5],
+        type_id=np.ones(3, np.uint64),
+        atomic_number=np.array([2, 1, 1], np.uint64),
+        qm=np.array([1, 0, 0], np.uint64),
+    )
+    frame.box = molpy.Box.cube(10.0)
+    bonds = molpy.Block()
+    for key, value in {"atomi": 0, "atomj": 1, "type_id": 1}.items():
+        bonds.insert(key, np.array([value], np.uint64))
+    frame["bonds"] = bonds
+    term = atv.scf.QmmmElectrostatic([], 4, 4)
+    term.set_link_scale(0.5)
+    term.set_evaluator(atv.scf.NuclearSiteEvaluator())
+    evaluate(term).run(frame)
+    assert term.last_n_links() == 1
+    # Coulomb law in metal units. Each endpoint receives half the cap force.
+    kq = 27.211386245988 / 1.8897261245650618 * 0.5
+    assert term.last_qm_energy() == pytest.approx(kq * (2 / 2 + 1 / 3), rel=1e-12)
+    he, cap = -kq * 2 / 2**2, -kq / 3**2
+    np.testing.assert_allclose(frame["atoms"]["fx"], [he + cap / 2, cap / 2, -he - cap], rtol=1e-12)
