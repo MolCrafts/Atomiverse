@@ -200,3 +200,4 @@ potentials.pppm-stagger,force-fields/staggered-pppm-ik
 potentials.lj-cubic,force-fields/cubic-lennard-jones-lj-cubic
 fem.continuum-static,multiscale/static-coupling-heat-exchange-moving-contact
 scf.g0w0-cd-gap,excited-states/g0w0-contour-deformation
+potentials.lj-pme,force-fields/lj-pme

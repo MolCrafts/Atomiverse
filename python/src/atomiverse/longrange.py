@@ -8,7 +8,9 @@ Select the device on the driver, for example
 ``atv.Evaluate(device="cuda", units="lj")`` or
 ``atv.md.MD(device="cuda", units="lj", dt=1e-5)``. The same parameters can
 be shared across drivers. Keep the mesh and atom types fixed in a
-periodic orthorhombic box. See the Python guide for a two-type example.
+fully periodic cell. During shear or dilation, every perpendicular distance
+between opposite faces must stay above twice the cutoff. See the Python
+guide for a tilted two-type example.
 
 ``EwaldGroupGroup(alpha, cutoff, accuracy=1e-5, *, boundary=True, screening="exact")``
 measures the 3D periodic interaction of atoms.group_mask bits 1 and 2.
