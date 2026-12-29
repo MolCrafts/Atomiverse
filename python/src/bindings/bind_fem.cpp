@@ -91,7 +91,7 @@ void bind_fem(nb::module_& m)
 
     m.def(
         "add_brick_mesh",
-        [](nb::object frame, const fem::Element& element, std::array<int, 3> counts, std::array<double, 3> lower,
+        [](const nb::object& frame, const fem::Element& element, std::array<int, 3> counts, std::array<double, 3> lower,
            std::array<double, 3> upper) {
             const auto ref = borrow_molpy_frame(frame);
             if (molrs::frame_has_block(*ref, "nodes") || molrs::frame_has_block(*ref, "elements"))
