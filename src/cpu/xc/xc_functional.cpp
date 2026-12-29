@@ -261,6 +261,7 @@ template <bool First>
 M06Spin m06_spin(double n, double sigma, double tau)
 {
     using namespace internal::m062x;
+    tau = std::max(tau, sigma / (8 * n));
     const double root = std::cbrt(n);
     const double n53 = n * root * root;
     const double inv53 = 1 / n53;
@@ -328,8 +329,9 @@ void m06_batch(const electronic::XcBatch& in, electronic::XcOutput& out)
         // Apply the curvature bound after flooring the physical ingredients.
         const double aa = Restricted ? std::max(sigma_min, in.sigma_aa[i] + 2 * in.sigma_ab[i] + in.sigma_bb[i]) / 4
                                      : std::max(sigma_min, in.sigma_aa[i]);
-        auto a = m06_spin<First>(na, std::min(aa, 8 * na * ta), ta);
-        auto b = Restricted ? a : m06_spin<First>(nb, std::min(std::max(sigma_min, in.sigma_bb[i]), 8 * nb * tb), tb);
+        const double bb = Restricted ? aa : std::max(sigma_min, in.sigma_bb[i]);
+        auto a = m06_spin<First>(na, aa, ta);
+        auto b = Restricted ? a : m06_spin<First>(nb, bb, tb);
         const double n = na + nb;
         const double rs = std::cbrt(3 / (4 * units::pi * n));
         const SpinPowers spin((na - nb) / n, 2 * na / n, 2 * nb / n);
@@ -341,15 +343,25 @@ void m06_batch(const electronic::XcBatch& in, electronic::XcOutput& out)
         if constexpr (First)
         {
             const double v = ec - rs * radial / 3;
-            const auto add_opposite = [&](M06Spin& s, double t, double potential) {
+            const auto add_opposite = [&](M06Spin& s, double tau, double sigma, double potential) {
+                const double tau_w = sigma / (8 * s.n);
+                const double t = std::max(tau, tau_w);
                 s.vrho += (potential - s.potential) * h.value -
                           opposite * (8 * s.x * h.dx + 5 * t * s.dtau * h.dz) / (3 * s.n);
                 s.vsigma += opposite * h.dx * s.dtau / (2 * s.n);
                 s.vtau += opposite * h.dz * s.dtau;
+                // Below the von Weizsäcker bound tau_W replaces tau.
+                // Pull its variation back to rho and sigma in both fits.
+                if (tau < tau_w)
+                {
+                    s.vrho -= s.vtau * tau_w / s.n;
+                    s.vsigma += s.vtau / (8 * s.n);
+                    s.vtau = 0;
+                }
             };
-            add_opposite(a, ta, v + spin.zb * polar);
+            add_opposite(a, ta, aa, v + spin.zb * polar);
             if constexpr (!Restricted)
-                add_opposite(b, tb, v - spin.za * polar);
+                add_opposite(b, tb, bb, v - spin.za * polar);
             out.vrho_alpha[i] = a.vrho;
             out.vrho_beta[i] = Restricted ? a.vrho : b.vrho;
             out.vtau_alpha[i] = a.vtau;
