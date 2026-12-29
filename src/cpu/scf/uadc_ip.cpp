@@ -32,9 +32,11 @@ UIPADC3Result ADC<UHF>::ip_adc3(int n_states) const
     {
         throw std::length_error("IP-ADC(3) orbital space exceeds BLAS index range");
     }
-    const int na = det.n_electrons(Spin::alpha), nb = det.n_electrons(Spin::beta);
+    const int na = det.n_electrons(Spin::alpha);
+    const int nb = det.n_electrons(Spin::beta);
     const int o = na + nb;
-    const auto va = n - na, vb = n - nb;
+    const auto va = n - na;
+    const auto vb = n - nb;
     if (!va || !vb || !o)
     {
         throw std::invalid_argument("IP-ADC(3) needs electrons and virtual orbitals in each spin basis");
@@ -55,7 +57,8 @@ UIPADC3Result ADC<UHF>::ip_adc3(int n_states) const
     }
 
     std::vector<double> eps(2 * n);
-    int i = 0, a = o;
+    int i = 0;
+    int a = o;
     for (auto spin : {Spin::alpha, Spin::beta})
     {
         const int occ = det.n_electrons(spin);

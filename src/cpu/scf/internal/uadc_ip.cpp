@@ -98,7 +98,9 @@ void UadcIp::Expansion::ladders(int s, Matrix& interaction)
     const auto& holes = hh[s];
     const auto& particles = vv[s];
     const auto& mixed = ov[s];
-    const auto nh = holes.size(), np = particles.size(), nm = mixed.size();
+    const auto nh = holes.size();
+    const auto np = particles.size();
+    const auto nm = mixed.size();
 
     interaction.resize({nh, nh});
     Matrix amplitudes = Matrix::from_shape({nh, np});
@@ -242,7 +244,8 @@ void UadcIp::Expansion::finish_holes()
 {
     // A = eps + sym(h) + density corrections. Form both MP2 density
     // matrices from the same occupied-first amplitude slab without permuting it.
-    Matrix dh = Matrix::from_shape(std::array{o, o}), dp = Matrix::from_shape(std::array{v, v});
+    Matrix dh = Matrix::from_shape(std::array{o, o});
+    Matrix dp = Matrix::from_shape(std::array{v, v});
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, o, o, o * v * v, .5, t.data(), o * v * v, t.data(), o * v * v,
                 0., dh.data(), o);
     cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, v, v, o * o * v, .5, t.data(), v, t.data(), v, 0., dp.data(),

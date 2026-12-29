@@ -106,6 +106,60 @@ inline void precondition(std::vector<double>& residual, double value, const std:
     }
 }
 
+// An invariant satellite subspace can be invisible from one-hole guesses alone.
+inline std::vector<int> charged_seeds(const std::vector<double>& diagonal, int roots, int limit, int singles)
+{
+    const int n = static_cast<int>(diagonal.size());
+    std::vector<int> order(n);
+    std::iota(order.begin(), order.end(), 0);
+    std::ranges::sort(order, [&](int i, int j) { return diagonal[i] < diagonal[j]; });
+    if (n <= limit)
+        return order;
+    if (singles == 0)
+    {
+        order.resize(std::min<long long>(limit / 2, 2LL * roots + 8));
+        return order;
+    }
+    int holes = 0;
+    int satellites = 0;
+    std::vector<int> seeds;
+    for (int index : order)
+    {
+        int& count = index < singles ? holes : satellites;
+        if (count++ < roots + 2)
+            seeds.push_back(index);
+    }
+    return seeds;
+}
+
+template <bool Hermitian>
+std::vector<int> charged_ritz(const linalg::RealMatrix& matrix, int roots, linalg::RealVector& wr,
+                              linalg::RealMatrix& right)
+{
+    const int m = static_cast<int>(matrix.shape(0));
+    std::vector<int> real;
+    if constexpr (Hermitian)
+    {
+        std::tie(wr, right) = xt::linalg::eigh(matrix);
+        real.resize(m);
+        std::iota(real.begin(), real.end(), 0);
+    }
+    else
+    {
+        linalg::RealVector wi;
+        linalg::eig_nonsymmetric(matrix, wr, wi, &right, "charged EOM");
+        for (int k = 0; k < m; ++k)
+        {
+            if (wi(k) == 0)
+                real.push_back(k);
+        }
+        std::ranges::sort(real, [&](int i, int j) { return wr(i) < wr(j); });
+        if (static_cast<int>(real.size()) < roots)
+            throw std::runtime_error("Insufficient real charged EOM roots");
+    }
+    return real;
+}
+
 // Block Davidson with cached images. Both borders are independent for J != J^T.
 template <class Result, bool Hermitian = false, class Action>
 Result charged_davidson(const std::vector<double>& diagonal, int roots, Action apply, int singles = 0)
@@ -117,33 +171,10 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
     const int limit = static_cast<int>(std::min<long long>(n, std::max(48LL, 8LL * roots)));
     DavidsonBasis<Action> basis(apply);
     constexpr auto dot = DavidsonBasis<Action>::dot;
-    std::vector<int> order(n);
-    std::iota(order.begin(), order.end(), 0);
-    std::ranges::sort(order, [&](int i, int j) { return diagonal[i] < diagonal[j]; });
-    const int guesses = n <= limit ? n : static_cast<int>(std::min<long long>(limit / 2, 2LL * roots + 8));
-    // An invariant satellite subspace can be invisible from one-hole guesses alone.
-    int seeds = guesses;
-    if constexpr (Hermitian)
-    {
-        if (n > limit)
-        {
-            std::vector<int> extra;
-            int holes = 0;
-            int satellites = 0;
-            for (int index : order)
-            {
-                int& count = index < singles ? holes : satellites;
-                if (count++ < roots + 2)
-                    extra.push_back(index);
-            }
-            seeds = static_cast<int>(extra.size());
-            order = std::move(extra);
-        }
-    }
-    for (int k = 0; k < seeds; ++k)
+    for (int index : charged_seeds(diagonal, roots, limit, singles))
     {
         Vector x(n);
-        x[order[k]] = 1;
+        x[index] = 1;
         basis.append(std::move(x));
     }
     linalg::RealMatrix projected = xt::zeros<double>({limit, limit});
@@ -153,26 +184,7 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         const linalg::RealMatrix matrix = basis.project(projected);
         linalg::RealMatrix right;
         linalg::RealVector wr;
-        std::vector<int> real;
-        if constexpr (Hermitian)
-        {
-            std::tie(wr, right) = xt::linalg::eigh(matrix);
-            real.resize(m);
-            std::iota(real.begin(), real.end(), 0);
-        }
-        else
-        {
-            linalg::RealVector wi;
-            linalg::eig_nonsymmetric(matrix, wr, wi, &right, "charged EOM");
-            for (int k = 0; k < m; ++k)
-            {
-                if (wi(k) == 0)
-                    real.push_back(k);
-            }
-            std::ranges::sort(real, [&](int i, int j) { return wr(i) < wr(j); });
-            if (static_cast<int>(real.size()) < roots)
-                throw std::runtime_error("Insufficient real charged EOM roots");
-        }
+        const auto real = charged_ritz<Hermitian>(matrix, roots, wr, right);
         Result result;
         std::vector<Vector> keep;
         std::vector<Vector> corrections;
