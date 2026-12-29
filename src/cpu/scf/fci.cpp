@@ -62,7 +62,7 @@ FCIResult fci_energy(const internal::IntegralView& ints, const SlaterDeterminant
     const xt::xtensor<double, 4> g = ao2mo_full(ints.ERI, C, n_mo);
     CiDiagnostics state{};
     internal::CiRoots roots;
-    const CiSolution sol = dense_ci_solve(h, g, ints.V_nuc, n_alpha, n_alpha, &state, &roots, n_states);
+    const CiSolution sol = internal::dense_ci_solve(h, g, ints.V_nuc, n_alpha, n_alpha, &state, &roots, n_states);
     auto result = state.checked_fci_result("FCI", n_mo, n_det, n_alpha, sol.energy, e_scf_ha);
     roots.energies.front() = result.e_fci;
     result.root_energies = std::move(roots.energies);
@@ -176,7 +176,8 @@ CASCIResult casci_energy(const internal::IntegralView& ints, const SlaterDetermi
     const auto g_act = ints.ERI.size() != 0 ? ao2mo_full(ints.ERI, active, ncas) : ao2mo_full(*cached_jk, active);
 
     internal::CiRoots roots;
-    const double energy = dense_ci_solve(h_eff, g_act, e_core, n_act_a, n_act_b, nullptr, &roots, n_states).energy;
+    const double energy =
+        internal::dense_ci_solve(h_eff, g_act, e_core, n_act_a, n_act_b, nullptr, &roots, n_states).energy;
     return {energy,
             energy - e_scf_ha,
             ncas,

@@ -152,7 +152,6 @@ struct DenseCiWorkspace
     std::vector<double> eigenvalues, work;
     std::vector<int> iwork;
 };
-} // namespace internal
 
 /// @brief Build the dense CI matrix from active-space h, g and a constant shift
 ///        (V_nuc + frozen-core energy) and diagonalize for the ground state.
@@ -168,8 +167,8 @@ struct DenseCiWorkspace
 ///         enumerated α/β strings).
 /// @throws std::invalid_argument above the TINY cap (no fallback).
 CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h, const xt::xtensor<double, 4>& g, double v_shift, int n_alpha,
-                          int n_beta, CiDiagnostics* diagnostics = nullptr, internal::CiRoots* roots = nullptr,
-                          int n_states = 1);
+                          int n_beta, CiDiagnostics* diagnostics = nullptr, CiRoots* roots = nullptr, int n_states = 1);
+} // namespace internal
 
 /// @brief Spin-summed active-space 1- and 2-RDMs from a CI solution.
 ///        γ_pq = Σ_σ⟨a†_pσ a_qσ⟩, Γ_pqrs = Σ_στ⟨a†_pσ a†_rτ a_sτ a_qσ⟩ (matches

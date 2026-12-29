@@ -67,9 +67,11 @@ Choose a value from one through the number of determinants. The two
 read-only lists include root zero even for a single state. The scalar
 fields always describe that lowest root. Equal alpha and beta populations
 fix \(M_S=0\), so the spectrum includes triplets and higher integer spins.
-Energies are in ascending order. Within a degenerate group the solver
-orders states by increasing spin, including when the request cuts through
-the group. See the [configuration interaction roadmap](../../roadmap/post-hf.md)
+Energies are in ascending order. For closely spaced roots the solver
+resolves total spin, then diagonalizes the Hamiltonian within each spin
+sector. A resolvable exchange splitting therefore keeps the lower state
+first, even if it has higher spin. Only ties at eigensolver precision are
+ordered by increasing spin, before truncation to `n_states`. See the [configuration interaction roadmap](../../roadmap/post-hf.md)
 for backend coverage.
 
 FCI uses every orbital and electron of a closed-shell RHF reference.

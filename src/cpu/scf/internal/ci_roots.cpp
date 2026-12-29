@@ -7,18 +7,19 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <numeric>
 #include <stdexcept>
 #include <utility>
 
-namespace ATV::cpu::scf
+namespace ATV::cpu::scf::internal
 {
 namespace
 {
 using linalg::internal::gemm;
 using Matrix = xt::xtensor<double, 2>;
-constexpr double tie = 1e-11; // Ha, below the accepted eigenpair residual
+constexpr double spin_window = 1e-11; // Ha, below the accepted eigenpair residual
 
 struct Spectrum
 {
@@ -55,7 +56,7 @@ Spectrum lowest(const Matrix& h, int count)
             !std::all_of(result.values.begin(), result.values.begin() + last,
                          [](double e) { return std::isfinite(e); }))
             throw std::runtime_error("CI: symmetric eigensolve failed");
-        if (last == n || result.values[count] - result.values[count - 1] > tie)
+        if (last == n || result.values[count] - result.values[count - 1] > spin_window)
             break;
         last = n;
     }
@@ -125,7 +126,7 @@ Spectrum balanced_spectrum(const Matrix& h, int strings, int count)
         const auto& sector = take_even ? even : odd;
         const auto r = take_even ? i++ : j++;
         if (merged.values.size() >= static_cast<std::size_t>(count) &&
-            sector.values[r] - merged.values[count - 1] > tie)
+            sector.values[r] - merged.values[count - 1] > spin_window)
             break;
         merged.values.push_back(sector.values[r]);
         const auto* column = sector.vectors.data() + r * d;
@@ -188,7 +189,7 @@ void resolve_spin(Spectrum& roots, std::vector<double>& spin, int d)
     for (int start = 0, end = 0; start < n; start = end)
     {
         end = start + 1;
-        while (end < n && roots.values[end] - roots.values[start] <= tie)
+        while (end < n && roots.values[end] - roots.values[start] <= spin_window)
             ++end;
         const int k = end - start;
         if (k == 1)
@@ -198,7 +199,53 @@ void resolve_spin(Spectrum& roots, std::vector<double>& spin, int d)
         auto* c = roots.vectors.data() + static_cast<std::size_t>(start) * d;
         auto* sc = spin.data() + static_cast<std::size_t>(start) * d;
         gemm('T', 'N', k, k, d, 1., c, d, sc, d, 0., projected.data(), k);
-        const auto rotation = lowest(projected, k);
+        auto rotation = lowest(projected, k);
+        // The spin eigenvectors U are in the Hamiltonian eigenbasis. Resolve
+        // U^T diag(E - E0) U within each spin sector, keeping small splittings
+        // accurate by subtracting the common energy before the projection.
+        const double base = roots.values[start];
+        const double precision = 8 * std::numeric_limits<double>::epsilon() * std::max(1., std::abs(base));
+        if (roots.values[end - 1] - base > precision)
+        {
+            std::vector<double> energies(k);
+            for (int first = 0, last = 0; first < k; first = last)
+            {
+                last = first + 1;
+                while (last < k && std::round(rotation.values[last]) == std::round(rotation.values[first]))
+                    ++last;
+                const int width = last - first;
+                auto* u = rotation.vectors.data() + first * k;
+                for (int j = 0; j < width; ++j)
+                {
+                    for (int i = 0; i < k; ++i)
+                        projected(j, i) = (roots.values[start + i] - base) * u[j * k + i];
+                }
+                const auto m = static_cast<std::size_t>(width);
+                auto block = Matrix::from_shape({m, m});
+                gemm('T', 'N', width, width, k, 1., u, k, projected.data(), k, 0., block.data(), width);
+                const auto sector = lowest(block, width);
+                gemm('N', 'N', k, width, width, 1., u, k, sector.vectors.data(), width, 0., projected.data(), k);
+                std::copy_n(projected.data(), k * width, u);
+                std::ranges::copy(sector.values, energies.begin() + first);
+            }
+            // First sort strictly by energy. Restore spin order only inside
+            // numerical ties, without a non-transitive sort comparator.
+            std::vector<int> order(k);
+            std::iota(order.begin(), order.end(), 0);
+            std::ranges::sort(order, {}, [&](int i) { return energies[i]; });
+            for (int first = 0, last = 0; first < k; first = last)
+            {
+                last = first + 1;
+                while (last < k && energies[order[last]] - energies[order[first]] <= precision)
+                    ++last;
+                std::sort(order.begin() + first, order.begin() + last);
+            }
+            // The original eigenvalues are already sorted. Match the spin
+            // columns to them without rounding the energies a second time.
+            for (int j = 0; j < k; ++j)
+                std::copy_n(rotation.vectors.data() + order[j] * k, k, projected.data() + j * k);
+            std::ranges::copy(projected, rotation.vectors.begin());
+        }
         std::vector<double> rotated(size * d);
         for (double* columns : {c, sc})
         {
@@ -259,7 +306,7 @@ double check_roots(const Matrix& h, const Spectrum& roots)
 } // namespace
 
 CiSolution dense_ci_solve(const Matrix& h, const xt::xtensor<double, 4>& g, double v_shift, int n_alpha, int n_beta,
-                          CiDiagnostics* diagnostics, internal::CiRoots* roots, int n_states)
+                          CiDiagnostics* diagnostics, CiRoots* roots, int n_states)
 {
     const int orbitals = static_cast<int>(h.shape(0));
     const int d = static_cast<int>(ci_dimension(orbitals, n_alpha, n_beta, n_states));
@@ -307,4 +354,4 @@ CiSolution dense_ci_solve(const Matrix& h, const xt::xtensor<double, 4>& g, doub
     std::copy_n(eigen.vectors.data(), d, sol.c.data());
     return sol;
 }
-} // namespace ATV::cpu::scf
+} // namespace ATV::cpu::scf::internal

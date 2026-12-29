@@ -15,7 +15,7 @@ TEST(CiRoots, DenseCiSolveOrdersExchangeSplitSpinStates)
     g(0, 0, 1, 1) = g(1, 1, 0, 0) = 1.;
     g(0, 1, 1, 0) = g(1, 0, 0, 1) = g(0, 1, 0, 1) = g(1, 0, 1, 0) = 0.25;
     internal::CiRoots roots;
-    const auto sol = dense_ci_solve(h, g, -2., 1, 1, nullptr, &roots, 4);
+    const auto sol = internal::dense_ci_solve(h, g, -2., 1, 1, nullptr, &roots, 4);
     ASSERT_EQ(roots.energies.size(), 4U);
     EXPECT_EQ(roots.multiplicities, (std::vector<int>{3, 1, 1, 1}));
     EXPECT_NEAR(roots.energies[0], -1.25, 1e-12);
@@ -30,7 +30,7 @@ TEST(CiRoots, DenseCiSolveOrdersExchangeSplitSpinStates)
     g(0, 1, 1, 0) = g(1, 0, 0, 1) = g(0, 1, 0, 1) = g(1, 0, 1, 0) = exchange;
     for (int count : {1, 2})
     {
-        const auto ground = dense_ci_solve(h, g, 0., 1, 1, nullptr, &roots, count);
+        const auto ground = internal::dense_ci_solve(h, g, 0., 1, 1, nullptr, &roots, count);
         ASSERT_EQ(roots.energies.size(), static_cast<std::size_t>(count));
         EXPECT_EQ(roots.multiplicities, (count == 1 ? std::vector<int>{3} : std::vector<int>{3, 1}));
         EXPECT_NEAR(ground.c(1) * ground.c(2), -.5, 1e-12);
@@ -53,7 +53,7 @@ TEST(CiRoots, DenseCiSolveResolvesCompleteDegeneracyBeforeTruncation)
     internal::CiRoots roots;
     for (int count : {1, 21, 36})
     {
-        dense_ci_solve(h, g, 2., 2, 2, nullptr, &roots, count);
+        internal::dense_ci_solve(h, g, 2., 2, 2, nullptr, &roots, count);
         std::vector<int> expected(20, 1);
         expected.insert(expected.end(), 15, 3);
         expected.push_back(5);
