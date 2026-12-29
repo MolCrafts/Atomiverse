@@ -332,6 +332,7 @@ struct PW::ScfRun
     std::array<int, 2> occupied; // Of each spin channel, fixed occupations.
     int n_bands;                 // Solved per spin channel and k point.
     internal::TsDispersion* ts;  // Null without the TS model.
+    AccReal ts_correction = 0;
     // V(G-G') needs only the actual Fourier support, whereas nonlinear
     // XC quadrature retains the padded setup grid. Use a smaller smooth
     // even length only if both V and every k-sphere difference fit strictly
@@ -376,12 +377,29 @@ struct PW::ScfRun
         band_ws.bind(initial_point);
     }
 
+    // TS sees the total valence density once per sweep. Its local
+    // potential is shared by all spin channels and k points.
+    void update_dispersion()
+    {
+        if (ts)
+            ts_correction = ts->step(prob, ws, pw.result_);
+    }
+
+    internal::PWEnergyTerms iteration_energy(AccReal e_band) const
+    {
+        auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
+        // Replace the band sum's integral of n U by the explicit TS energy.
+        terms.total += ts_correction;
+        return terms;
+    }
+
     void update_spin_potential()
     {
         for (int ig = 0; ig < ws.n_g; ++ig)
             ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
         pw.poisson_->step(ws);
         pw.xc_builder_->step_spin(ws, pw.xc());
+        update_dispersion();
     }
 
     void transform_spin_potential(int s)
@@ -572,7 +590,7 @@ void PW::ScfRun::smeared_spin()
         },
         /*mix=*/
         [&] {
-            auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
+            auto terms = iteration_energy(e_band);
             const AccReal e_ent_ha = -degauss_ha * entropy_sum;
             terms.total += e_ent_ha;
             const auto residual = pw.density_->mix_spin(ws, rho_out[0], rho_out[1]);
@@ -600,7 +618,6 @@ void PW::ScfRun::smeared_spin()
 
 void PW::ScfRun::smeared()
 {
-    AccReal ts_correction = 0;
     // Restricted metallic-smearing SCF via Driver stages.
     // Shared CPU/CUDA band-residual schedule (convergence.h): only a
     // sweep at the final residual target may satisfy the SCF test.
@@ -620,8 +637,7 @@ void PW::ScfRun::smeared()
         [&] {
             pw.poisson_->step(ws);
             predictor.step(*pw.xc_builder_, ws, pw.xc());
-            if (ts)
-                ts_correction = ts->step(prob, ws, pw.result_);
+            update_dispersion();
             pw.veff_->step(ws, &band_ws);
             if (paw)
                 paw->potential(ws);
@@ -700,8 +716,7 @@ void PW::ScfRun::smeared()
         [&] {
             // Band energies and potentials were formed at the input
             // density; finish() replaces rho_G with the mixed update.
-            auto terms = internal::iteration_energy(ws, bands.band_energy_ha(), prob.ions.ew_total, vol_bohr);
-            terms.total += ts_correction;
+            auto terms = iteration_energy(bands.band_energy_ha());
             if (compact.fft)
                 compact.rho_G = std::move(ws.rho_G);
             const auto residual = paw ? paw->finish(band_ws, *pw.density_, terms.total) : pw.density_->finish(band_ws);
@@ -782,7 +797,7 @@ void PW::ScfRun::fixed_spin()
         [&] {
             // Eigenvalues, Hartree and XC belong to the same input
             // density. Form their energy before updating that density.
-            auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
+            auto terms = iteration_energy(e_band);
             const auto residual = pw.density_->mix_spin(ws, rho_out[0], rho_out[1]);
             publish_metrics(terms.total, residual, iter_log);
 
@@ -811,6 +826,7 @@ void PW::ScfRun::fixed()
         [&] {
             pw.poisson_->step(ws);
             pw.xc_builder_->step(ws, pw.xc());
+            update_dispersion();
             pw.veff_->step(ws, &band_ws);
             if (paw)
                 paw->potential(ws);
@@ -880,7 +896,7 @@ void PW::ScfRun::fixed()
         [&] {
             // Evaluate at the density that generated this Hamiltonian,
             // before finish() saves it and applies the Pulay update.
-            auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
+            auto terms = iteration_energy(e_band);
             const auto residual = paw ? paw->finish(ws, *pw.density_, terms.total) : pw.density_->finish(ws);
             // As for smeared spins, a crossing calls for an independent
             // seed pool before accepting a sweep. Restore it within one
@@ -1001,8 +1017,8 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     std::unique_ptr<internal::TsDispersion> ts;
     if (const auto* model = std::get_if<ATV::pw::TS>(&dispersion()))
     {
-        if (spin_polarized() || !internal::is_gamma_only(prob.mesh) || smearing() != electronic::Smearing::fermi_dirac)
-            throw std::invalid_argument("PW TS requires restricted Gamma Fermi-Dirac occupations");
+        if (use_smear && smearing() != electronic::Smearing::fermi_dirac)
+            throw std::invalid_argument("PW TS requires fixed or Fermi-Dirac occupations");
         ws.ts_local_G.resize(prob.V_loc_G.size());
         result_.ts_volumes.reserve(frame.nlocal());
         result_.ts_ratios.reserve(frame.nlocal());
