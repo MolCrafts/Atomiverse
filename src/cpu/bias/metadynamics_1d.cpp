@@ -7,6 +7,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/bias/rmsd_cv.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "compact.h"
 
@@ -28,13 +29,16 @@ void Metadynamics1D::build(const BuildContext& ctx)
 {
     if (ctx.runtime.mpi_size > 1)
         throw std::invalid_argument("Metadynamics1D: use a single rank");
+    rmsd_ = dynamic_cast<const RmsdCV*>(cv_.get());
+    if (rmsd_ && (ctx.runtime.units.style == units::Style::lj || ctx.runtime.units.length_from_angstrom.scale() != 1.))
+        throw std::invalid_argument("Metadynamics1D: use angstrom run units such as metal for RMSD");
     cv_->build(ctx.frame);
     if (!internal::BuiltinCV::visit(*cv_, [this]<class CV>(const auto&, std::type_identity<CV>) {
             compact_ = [](const CollectiveVariable& cv, const Frame& f, bool force) {
                 return internal::BuiltinCV::evaluate<CV>(cv, f, force, f.block(kAtom_x.block));
             };
         }))
-        grad_.resize(3ULL * ctx.frame.capacity());
+        grad_.resize(3ULL * (rmsd_ ? rmsd_->rows_.size() : ctx.frame.capacity()));
     hills_.clear();
     step_ = 0;
     last_u_ = last_cv_ = 0;
@@ -51,20 +55,24 @@ void Metadynamics1D::reserve_history(BigInt launches)
 
 void Metadynamics1D::invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx)
 {
-    if (!compact_)
+    if (!compact_ && !rmsd_)
         grad_.resize(3ULL * ctx.frame.capacity());
 }
 
 void Metadynamics1D::launch(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
-    const bool stress = (compact_ != nullptr) && ctx.stress_requested;
+    const bool stress = (compact_ || rmsd_) && ctx.stress_requested;
     const bool need_gradient = ctx.forces_requested || stress;
     internal::Tuple tuple{};
     if (compact_)
     {
         tuple = compact_(*cv_, f, need_gradient);
         last_cv_ = tuple.geometry.value;
+    }
+    else if (rmsd_)
+    {
+        last_cv_ = rmsd_->residuals(f, need_gradient ? grad_.data() : nullptr, true);
     }
     else
     {
@@ -104,6 +112,14 @@ void Metadynamics1D::launch(const LaunchContext& ctx)
     if (scale == 0)
         return;
     scale /= sigma_;
+    if (rmsd_)
+    {
+        md::ForceRows out{};
+        if (ctx.forces_requested)
+            out = {f.span(kAtom_fx).data(), f.span(kAtom_fy).data(), f.span(kAtom_fz).data()};
+        rmsd_->add_bias(f, grad_.data(), last_cv_, scale, out, stress ? &f.meta.get(kStress) : nullptr);
+        return;
+    }
     if (stress)
     {
         md::Voigt6 virial;

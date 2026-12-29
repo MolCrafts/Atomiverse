@@ -1,7 +1,7 @@
 """Typed umbrella construction and native driver ownership."""
 
 import gc
-from math import pi
+from math import exp, pi, sqrt
 
 import atomiverse as atv
 import molpy
@@ -155,12 +155,14 @@ def test_collinear_angle_after_bond_subtraction(image):
 
 def _rmsd_frame(tags, xyz):
     frame = molpy.Frame()
+    frame.box = molpy.Box.cube(24.0)
     frame.meta["units_style"] = "metal"
     atoms = molpy.Block()
     atoms.insert("tag", np.array(tags, dtype=np.int32))
     atoms.insert("mass", np.ones(len(tags)))
     for axis, values in zip("xyz", np.asarray(xyz, float).reshape(-1, 3).T, strict=True):
         atoms.insert(axis, values.copy())
+        atoms.insert("v" + axis, np.zeros(len(tags)))
     frame["atoms"] = atoms
     return frame
 
@@ -261,3 +263,67 @@ def test_rmsd_uniform_dilation_with_unselected_endpoints():
     assert window.last_bias_energy() == pytest.approx(0.5 * np.sum(xyz**2))
     for axis, expected in zip("xyz", xyz.T, strict=True):
         np.testing.assert_allclose(current["atoms"]["f" + axis], np.pad(-expected, 1), atol=1e-12, rtol=1e-12)
+
+
+@needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
+@pytest.mark.parametrize("gamma", [1, 10])
+@pytest.mark.parametrize("turn", [False, True])
+def test_rmsd_metadynamics_dilation(gamma, turn):
+    # Equal weights, centered q with mean square radius 7 Å². A positive dilation
+    # preserves the optimal rotation, so the fitted residual is (a-1) R q.
+    q = np.array([[1, 0, 0], [0, 2, 0], [0, 0, 3], [-1, -2, -3]])
+    reference = _rmsd_frame([7, 2, 8, 4], q)
+    cv = atv.bias.RmsdCV(reference)
+    reference["atoms"]["x"][:] = 0
+    bias = atv.bias.Metadynamics1D(cv, height=0.1, sigma=0.25, temperature=300, bias_factor=gamma, pace=2)
+    del cv, reference
+    md = atv.md.MD(units="metal")
+    md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+    md.set_evaluator(bias)
+    tags = [4, 99, 8, 2, 7]
+    p = np.insert(q[::-1], 1, 0, axis=0)
+    if turn:
+        p = p[:, [1, 0, 2]] * [-1, 1, 1]
+    frame = _rmsd_frame(tags, 10 + p)
+    frame["atoms"]["x"][1] = 18
+    frame["atoms"]["y"][1] = 16
+    frame["atoms"]["z"][1] = 15
+
+    # At a=1±1/8, s²/(2 sigma²)=7/8 and -V'(s) grad(s) = ±V R q/2.
+    # Barducci et al., PRL 100, 020603 (2008), with exact SI kB and e.
+    tail = exp(-7 / 8)
+    v = 0.1 * tail
+    kt = 300 * 1.380649e-23 / 1.602176634e-19
+    h = 0.1 if gamma == 1 else 0.1 * exp(-v / ((gamma - 1) * kt))
+    for steps, a, hills, energy, height in (
+        (2, 1, 0, 0, 0),
+        (1, 1, 1, 0.1, 0.1),
+        (0, 1.125, 1, v, 0),
+        (1, 1.125, 1, v, 0),
+        (1, 1.125, 2, v + h, h),
+        (0, 0.875, 2, v + h, 0),
+        (0, 1, 2, 0.1 + h * tail, 0),
+    ):
+        for axis, column in zip("xyz", p.T, strict=True):
+            frame["atoms"][axis][column != 0] = 10 + a * column[column != 0]
+        previous = bias.last_bias_energy()
+        md.run(frame, steps)
+        assert frame.meta["units_style"] == "metal"
+        assert bias.n_hills() == hills
+        np.testing.assert_array_equal(frame["atoms"]["tag"], tags)
+        force = np.sign(a - 1) * (v / 2) * p
+        virial = (a * p).T @ force
+        actual = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
+        for got, expected in (
+            (bias.last_cv(), abs(a - 1) * sqrt(7)),
+            (bias.last_bias_energy(), energy),
+            (frame.meta["energy"], energy),
+            (actual, force),
+            (frame.meta["stress"], virial[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]]),
+        ):
+            assert np.all(
+                np.abs(np.asarray(got) - expected)
+                <= np.where(np.asarray(expected) == 0, 1e-10, 1e-8 * np.abs(expected))
+            )
+        if height:
+            assert bias.last_bias_energy() - previous == pytest.approx(height, rel=1e-8, abs=0)
