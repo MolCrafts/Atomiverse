@@ -35,6 +35,7 @@
 #include "atomiverse/cpu/scf/internal/stability.h"
 #include "atomiverse/cpu/scf/internal/tda_gradient.h"
 #include "atomiverse/cpu/scf/internal/tda_nac.h"
+#include "atomiverse/cpu/scf/internal/uks_tddft_gradient.h"
 #include "atomiverse/cpu/scf/internal/unrestricted_casida.h"
 #include "atomiverse/cpu/scf/internal/xc_response_kernel.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
@@ -837,100 +838,6 @@ xc::RshExchangeParams rks_response_exchange(const RKS& mf, bool tda)
     return rsh;
 }
 
-/// Dense Hermitian RPA from explicit A, B (Casida full LR-TDDFT). Same
-/// reduction as TDHFPack::rpa_dense_: (A−B)^{±1/2} factors + ω² gate.
-internal::TDHFPack::Roots rpa_from_ab(const RealMatrix& A, const RealMatrix& B, int n_states)
-{
-    constexpr double kFloor = 1e-10;
-    constexpr double kW2Tol = 1e-10;
-    const std::size_t n = A.shape()[0];
-    if (A.shape()[1] != n || B.shape()[0] != n || B.shape()[1] != n)
-        throw std::invalid_argument("rpa_from_ab: A/B must be square and equal");
-    if (n_states < 1 || static_cast<std::size_t>(n_states) > n)
-        throw std::invalid_argument("rpa_from_ab: n_states outside [1, n]");
-
-    RealMatrix Mp = A + B;
-    RealMatrix Mm = A - B;
-    for (std::size_t r = 0; r < n; ++r)
-    {
-        for (std::size_t c = r + 1; c < n; ++c)
-        {
-            const double vp = 0.5 * (Mp(r, c) + Mp(c, r));
-            Mp(r, c) = vp;
-            Mp(c, r) = vp;
-            const double vm = 0.5 * (Mm(r, c) + Mm(c, r));
-            Mm(r, c) = vm;
-            Mm(c, r) = vm;
-        }
-    }
-
-    // (A−B)^{p} via the shared linalg::sym_power, guarding positive-
-    // definiteness first (the primitive CLAMPS; keep the throw so behavior is
-    // unchanged — see the file-scope sym_power note above).
-    auto make_power = [&](const RealMatrix& M, double p) {
-        auto [s, U] = xt::linalg::eigh(M);
-        (void)U;
-        if (s(0) <= kFloor)
-        {
-            throw std::runtime_error("TDDFT<UKS>::solve: (A - B) is not positive definite "
-                                     "(lowest eigenvalue = " +
-                                     std::to_string(s(0)) + " Ha) — Hermitian RPA reduction undefined (no fallback)");
-        }
-        return linalg::sym_power(M, p, kFloor, "TDDFT<UKS>::solve");
-    };
-
-    const RealMatrix T = make_power(Mm, 0.5);
-    const RealMatrix Ti = make_power(Mm, -0.5);
-    RealMatrix M = xt::linalg::dot(T, RealMatrix(xt::linalg::dot(Mp, T)));
-    for (std::size_t r = 0; r < n; ++r)
-    {
-        for (std::size_t c = r + 1; c < n; ++c)
-        {
-            const double v = 0.5 * (M(r, c) + M(c, r));
-            M(r, c) = v;
-            M(c, r) = v;
-        }
-    }
-    auto [w2, Z] = xt::linalg::eigh(M);
-
-    const auto k = static_cast<std::size_t>(n_states);
-    internal::TDHFPack::Roots out;
-    out.omega = xt::zeros<double>({k});
-    out.X = xt::zeros<double>({k, n});
-    out.Y = xt::zeros<double>({k, n});
-    for (std::size_t s = 0; s < k; ++s)
-    {
-        if (w2(s) < -kW2Tol)
-        {
-            throw std::runtime_error("TDDFT<UKS>::solve: reduced RPA omega^2 = " + std::to_string(w2(s)) +
-                                     " Ha^2 (root " + std::to_string(s) +
-                                     ") is negative — imaginary excitation energy (no fallback)");
-        }
-        if (w2(s) <= kW2Tol)
-        {
-            throw std::runtime_error("TDDFT<UKS>::solve: reduced RPA omega^2 = " + std::to_string(w2(s)) +
-                                     " Ha^2 (root " + std::to_string(s) + ") is numerically zero (no fallback)");
-        }
-        const double omega = std::sqrt(w2(s));
-        out.omega(s) = omega;
-        for (std::size_t r = 0; r < n; ++r)
-        {
-            double xpy = 0.0;
-            double xmy = 0.0;
-            for (std::size_t c = 0; c < n; ++c)
-            {
-                xpy += T(r, c) * Z(c, s);
-                xmy += Ti(r, c) * Z(c, s);
-            }
-            xpy /= std::sqrt(omega);
-            xmy *= std::sqrt(omega);
-            out.X(s, r) = 0.5 * (xpy + xmy);
-            out.Y(s, r) = 0.5 * (xpy - xmy);
-        }
-    }
-    return out;
-}
-
 /// Package pack roots into the public result: eV energies for both
 /// channels; singlet channel adds length-gauge transition dipoles through
 /// the MultipoleIntegrals kernel (μ_0n = √2 Σ_ia (X+Y)_ia ⟨i|r|a⟩)
@@ -1457,43 +1364,6 @@ void coeff_blocks(const RealMatrix& C, const std::vector<int>& occ, const std::v
     }
 }
 
-/// @brief Spin-resolved ALDA \(f^{\mathrm{xc}}\) second derivatives of LSDA
-///        (Slater + VWN5) at one density via central FD of \(v_{\mathrm{xc}}\).
-/// @param ra Alpha density [a.u.⁻³].
-/// @param rb Beta density [a.u.⁻³].
-/// @param[out] faa ∂v_α/∂ρ_α [Hartree·Bohr³].
-/// @param[out] fab ∂v_α/∂ρ_β [Hartree·Bohr³].
-/// @param[out] fbb ∂v_β/∂ρ_β [Hartree·Bohr³].
-void lsda_fxc_fd(double ra, double rb, double& faa, double& fab, double& fbb)
-{
-    // Density floor and FD step chosen so ra±h and rb±h stay positive
-    // (pow(ρ,…) in Slater/VWN5 NaNs on negative samples).
-    constexpr double kFloor = 1e-12;
-    constexpr double kH = 1e-6;
-    if (!(ra > kFloor) && !(rb > kFloor))
-    {
-        faa = fab = fbb = 0.0;
-        return;
-    }
-    ra = std::max(ra, kFloor);
-    rb = std::max(rb, kFloor);
-    const double h_a = std::min(kH, 0.1 * ra);
-    const double h_b = std::min(kH, 0.1 * rb);
-    const xc::XCOutput xp = xc::evaluate_xc(xc::XCType::LSDA, ra + h_a, rb);
-    const xc::XCOutput xm = xc::evaluate_xc(xc::XCType::LSDA, ra - h_a, rb);
-    const xc::XCOutput yp = xc::evaluate_xc(xc::XCType::LSDA, ra, rb + h_b);
-    const xc::XCOutput ym = xc::evaluate_xc(xc::XCType::LSDA, ra, rb - h_b);
-    faa = (xp.vrho_alpha - xm.vrho_alpha) / (2.0 * h_a);
-    fab = (yp.vrho_alpha - ym.vrho_alpha) / (2.0 * h_b);
-    fbb = (yp.vrho_beta - ym.vrho_beta) / (2.0 * h_b);
-    if (!std::isfinite(faa))
-        faa = 0.0;
-    if (!std::isfinite(fab))
-        fab = 0.0;
-    if (!std::isfinite(fbb))
-        fbb = 0.0;
-}
-
 } // namespace
 
 namespace internal
@@ -1662,8 +1532,7 @@ double density_at(const RealMatrix& P, const double* chi)
 
 /// @brief Build spin-conserving Casida A for UKS/LSDA (pure, α_hf = 0).
 internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& det, const internal::IntegralView& pack,
-                                                     GridLevel grid_level, int n_radial, int n_angular, int n_states,
-                                                     const char* tag)
+                                                     const UKS& mf, int n_states, MolecularGrid& grid)
 {
     using Spin = SlaterDeterminant::Spin;
     const auto& Ca = det.coefficients(Spin::alpha);
@@ -1674,9 +1543,12 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
     auto Cob = w.Cob;
     auto Cvb = w.Cvb;
     if (pack.shells.empty())
-        throw std::runtime_error(std::string(tag) + ": internal::IntegralWorkspace has no shells (no fallback)");
+        throw std::runtime_error("UKS response requires AO shells");
+    if (mf.exact_exchange().value_or(0) != 0)
+        throw std::invalid_argument("UKS response requires pure LSDA");
     const auto grid_atoms = pack.elemental_atoms();
-    const MolecularGrid grid(grid_atoms.data(), static_cast<int>(grid_atoms.size()), grid_level, n_radial, n_angular);
+    grid = MolecularGrid(grid_atoms.data(), static_cast<int>(grid_atoms.size()), mf.grid_level(), mf.n_radial(),
+                         mf.n_angular());
 
     RealMatrix Pa = det.density(Spin::alpha);
     RealMatrix Pb = det.density(Spin::beta);
@@ -1725,10 +1597,7 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
 
             const double ra = density_at(Pa, chi);
             const double rb = density_at(Pb, chi);
-            double faa = 0.0;
-            double fab = 0.0;
-            double fbb = 0.0;
-            lsda_fxc_fd(ra, rb, faa, fab, fbb);
+            const auto [faa, fab, fbb] = internal::lsda_derivatives(ra, rb).f;
             if (!(std::fabs(faa) > 0.0 || std::fabs(fab) > 0.0 || std::fabs(fbb) > 0.0))
                 continue;
 
@@ -1878,8 +1747,8 @@ ExcitedStatesResult TDA<UKS>::solve(int n_states, ExcitationChannel /*unused*/) 
     }
 
     const internal::IntegralView pack = mf.integral_view_();
-    const internal::UnrestrictedCasida w =
-        build_uks_lsda_casida_A(det, pack, mf.grid_level(), mf.n_radial(), mf.n_angular(), n_states, "TDA::solve");
+    MolecularGrid grid;
+    const auto w = build_uks_lsda_casida_A(det, pack, mf, n_states, grid);
 
     const auto roots = w.tda();
     return package_unrestricted(pack, w, roots, /*tda_flag=*/true);
@@ -1909,16 +1778,54 @@ ExcitedStatesResult TDDFT<UKS>::solve(int n_states, ExcitationChannel /*unused*/
     }
 
     const internal::IntegralView pack = mf.integral_view_();
-    const internal::UnrestrictedCasida w =
-        build_uks_lsda_casida_A(det, pack, mf.grid_level(), mf.n_radial(), mf.n_angular(), n_states, "TDDFT::solve");
+    MolecularGrid grid;
+    const auto w = build_uks_lsda_casida_A(det, pack, mf, n_states, grid);
 
-    // Pure LSDA, real MOs: B = Coulomb + fxc = A − diag(ε_a − ε_i).
-    RealMatrix B = w.A;
-    for (int p = 0; p < w.nov; ++p)
-        B(static_cast<std::size_t>(p), static_cast<std::size_t>(p)) -= w.de[static_cast<std::size_t>(p)];
-
-    const internal::TDHFPack::Roots roots = rpa_from_ab(w.A, B, n_states);
+    const auto roots = internal::LsdaSpectrum(w.A, w.de).roots(n_states);
     return package_unrestricted(pack, w, roots, /*tda_flag=*/false);
+}
+
+template <>
+std::vector<double> TDDFT<UKS>::calc_forces(cpu::Frame& frame, int state) const
+{
+    if (state < 0 || state >= 512)
+        throw std::invalid_argument("TDDFT::calc_forces: state out of range");
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        const auto source =
+            units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
+        const auto native = units::PhysicalUnits::from_style("electronic");
+        auto values = units::evaluate_in(frame, "electronic", [&](Frame& work) { return calc_forces(work, state); });
+        const units::Conversion force(native.force(), source.force());
+        for (double& value : values)
+            value = force(value);
+        return values;
+    }
+    const auto& src = *mf_;
+    if (src.xc() != xc::XCType::LSDA || src.exact_exchange().value_or(0) != 0 || src.vv10() || src.solvent_eps_ > 0 ||
+        src.x2c() || !src.ghost_atoms().empty() || !src.ecp().empty() || src.density_fitting() != RI::None ||
+        src.coulomb() != Coulomb::Direct || src.mom() != MomStyle::Off || !src.point_charges().empty() ||
+        src.dispersion() || src.external_field() != std::array<double, 3>{} || src.is_cpmd() || src.is_xl_bomd() ||
+        src.level_shift() != 0)
+        throw std::invalid_argument("TDDFT::calc_forces requires canonical all-electron vacuum UKS with pure LSDA");
+    UKS probe{src.basis(), src.n_alpha(), src.n_beta(), src.xc(), src.charge()};
+    probe.copy_settings_(src);
+    probe.calc_energy(std::as_const(frame));
+    if (!probe.converged())
+        throw std::runtime_error("TDDFT::calc_forces: SCF did not converge");
+    const auto pack = probe.integral_view_();
+    if (pack.has_ecp)
+        throw std::invalid_argument("TDDFT::calc_forces requires an all-electron basis");
+    MolecularGrid grid;
+    const auto w = build_uks_lsda_casida_A(probe.determinant(), pack, probe, state + 1, grid);
+    internal::ExactJK local;
+    const auto* jk = probe.post_hf_coulomb_cache_();
+    if (!jk)
+    {
+        local.prepare(pack, src.max_memory_mb());
+        jk = &local;
+    }
+    return internal::uks_tddft_forces(pack, *jk, probe.determinant(), w, grid, src.grid_level(), state);
 }
 
 namespace

@@ -232,6 +232,66 @@ $\varepsilon_{\mathrm{xc}}$ and its derivatives, accumulates the scalar
 $E_{\mathrm{xc}}$, and assembles the matrices
 $V_{\mathrm{xc}}^\alpha$ and $V_{\mathrm{xc}}^\beta$.
 
+## Molecular XDM dispersion
+
+The exchange-hole dipole moment (XDM) model estimates dispersion from the
+occupied orbitals. For isolated neutral closed-shell molecules containing
+only H and O, evaluate the two-body Becke–Johnson correction after a
+converged STO-3G calculation. The example uses PBE and illustrative damping
+parameters $a_1$ (dimensionless) and $a_2$ (Å). The read-only properties
+`basis`, `a1` and `a2` report the RKS basis and damping parameters in the same units.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.0, 0.0, 0.0]))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-12)
+ks.calc_energy(frame)
+xdm = atv.scf.XDM(ks, a1=0.754, a2=1.102)
+print(xdm.basis, xdm.a1, xdm.a2)
+correction = xdm.calc_energy(frame)
+print(correction, xdm.atoms[0].volume, xdm.pair(0, 1).c6)
+```
+
+The return value is the dispersion correction alone in Hartree. The Frame
+retains its SCF energy. XDM keeps the RKS object alive and reads its latest
+result. Keep the geometry and atom order fixed between the SCF and XDM calls.
+
+To supply the reference at evaluation time, construct
+`xdm = atv.scf.XDM("STO-3G", 0.754, 1.102)` and call `xdm.calc_energy(frame, ks)`.
+For a saved determinant, use `xdm.calc_energy(frame, occupied, energies)` with
+one column per doubly occupied spatial orbital and its energy in Hartree.
+Use the raw STO-3G contractions in Frame order, with O rows 1s, 2s, 2px,
+2py, 2pz and one H 1s row. Each column must be normalized and orthogonal
+to the others in the AO overlap metric.
+
+The atomic snapshots give squared moments (`m1`, `m2`, `m3` in Bohr², Bohr⁴,
+Bohr⁶), volume and polarizability (`alpha`) in Bohr³ and population in
+electrons. Pair indices start at zero. Each pair reports `c6`, `c8`, `c10`
+in Ha Bohrⁿ and the damping `radius` in Bohr. Only distinct pairs contribute
+to the energy. The correction excludes density response and supplies no
+relaxed forces.
+
+Hirshfeld partitioning uses natural cubic interpolation of $r^2 \rho^0$
+on a compact radial mesh. The H and O shell populations come from the
+[numerical neutral-atom observations](https://github.com/aoterodelaroza/postg/blob/1c227da0fa5490e44e3b2a5b0c9156d5aaf22cc5/atomicdata.f90)
+of Otero de la Roza and collaborators (source distributed under GPL-3.0-or-later).
+The [PBE free volumes](https://github.com/aoterodelaroza/postg/blob/1c227da0fa5490e44e3b2a5b0c9156d5aaf22cc5/param.f90#L267-L269)
+scale the CRC Handbook (88th ed.) polarizabilities independently of that mesh.
+See Becke and Roussel, *Phys. Rev. A* **39**, 3761 (1989), and Becke and
+Johnson, *J. Chem. Phys.* **127**, 154108 (2007).
+
 ## Example configuration
 
 The basic call looks like this:

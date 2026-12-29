@@ -293,10 +293,72 @@ explicit or mixable coefficient contributes no LJ.
 
 ### Python single-point evaluation
 
-This example embeds a helium atom in the field of a positive point charge.
-The two rows use the same species and type. Only the unsigned `qm` column
-selects the region. Supply finite coordinates and explicit charges in e
-on every row, with zero classical charge on each QM atom.
+In a 10 Å cube the two hydrogen atoms below are 0.75 Å apart across the
+cell face. Both are close to the positive point charge at 8 Å. The unsigned
+`qm` column selects the molecule. Supply finite coordinates and explicit
+charges in e on every row, with zero classical charge on each QM atom.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.25, 9.5, 8.0]))
+atoms.insert("y", np.full(3, 5.0))
+atoms.insert("z", np.full(3, 5.0))
+atoms.insert("atomic_number", np.array([1, 1, 8], np.uint64))
+atoms.insert("type_id", np.ones(3, np.uint64))
+atoms.insert("qm", np.array([1, 1, 0], np.uint64))
+atoms.insert("charge", np.array([0.0, 0.0, 0.25]))
+frame["atoms"] = atoms
+
+term = atv.scf.QmmmElectrostatic([], lj_cutoff=4.0, embed_cutoff=4.0)
+term.set_evaluator(atv.scf.RHF("STO-3G"))
+driver = atv.Evaluate(units="metal").set_evaluator(term)
+driver.set_neighbor(atv.neighbor.NeighborList(4.0, 0.3))
+driver.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+print(term.last_qm_energy(), term.last_vdw_energy())
+print(term.last_n_links(), term.last_force_residual())
+```
+
+The engine places the second H at −0.5 Å and the charge at −2 Å in its
+private frame. The charge enters once and its force returns to the original
+MM row. This is a finite embedded molecule with no periodic electrostatic sum.
+
+Use a dedicated `RHF`, `RKS`, `UHF` or `UKS` method for the relaxed calculation.
+The coupling retains it and replaces its point charges each evaluation.
+For just the bare interaction of nuclear charges with the selected sites,
+use `term.set_evaluator(atv.scf.NuclearSiteEvaluator())` instead. This diagnostic
+omits electrons and internal QM energy. All choices return reciprocal
+forces on the selected sites and omit MM self-energy.
+
+Run on one rank. Choose a compact region where the intended image of
+each real QM atom is the nearest image to the first QM atom. Each link H
+follows the minimum-image bond from its reconstructed host. Both cutoffs
+must be positive and the neighbor list must cover the larger one. Each
+non-link MM site at or within `embed_cutoff` of any real QM atom is placed
+beside its closest real QM atom and interacts with the entire capped region.
+The selected image can change discontinuously at a tie or cutoff crossing.
+Supply a list of
+`atv.potentials.pair.LJTypeCoeff` entries for shifted cross LJ or leave it empty as above.
+With metal units distances are in Å, energies in eV and forces in eV/Å.
+The residual sums all Frame forces immediately after embedding scatter,
+before the cross LJ term. Use the coupling alone to check force balance.
+
+### Open-shell water ion
+
+The water radical cation has nine electrons. For its doublet, assign five
+alpha and four beta electrons. Count only the QM region, including any link
+hydrogens, and set its charge on the engine. The two MM sites below enter
+both spin Hamiltonians through the same electrostatic potential. Their
+forces include the attraction to the total electron density and the
+interaction with the QM nuclei. Analytic embedding forces require an
+all-electron basis.
 
 ```python
 import atomiverse as atv
@@ -306,40 +368,43 @@ import numpy as np
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 atoms = molpy.Block()
-atoms.insert("x", np.array([0.0, 2.0]))
-atoms.insert("y", np.zeros(2))
-atoms.insert("z", np.zeros(2))
-atoms.insert("atomic_number", np.array([2, 2], np.uint64))
-atoms.insert("type_id", np.ones(2, np.uint64))
-atoms.insert("qm", np.array([1, 0], np.uint64))
-atoms.insert("charge", np.array([0.0, 0.5]))
+xyz_bohr = np.array(
+    [
+        [0.0, 0.0, 0.0],
+        [1.43, 1.10, 0.08],
+        [-1.36, 1.16, -0.12],
+        [3.7, -1.4, 2.6],
+        [-3.2, -2.1, -2.4],
+    ]
+)
+for axis, values in zip("xyz", xyz_bohr.T / 1.8897261245650618):
+    atoms.insert(axis, values.copy())
+atoms.insert("atomic_number", np.array([8, 1, 1, 1, 1], np.uint64))
+atoms.insert("type_id", np.ones(5, np.uint64))
+atoms.insert("qm", np.array([1, 1, 1, 0, 0], np.uint64))
+atoms.insert("charge", np.array([0.0, 0.0, 0.0, 0.37, -0.29]))
 frame["atoms"] = atoms
 
-term = atv.scf.QmmmElectrostatic([], lj_cutoff=5.0, embed_cutoff=3.0)
-term.set_evaluator(atv.scf.RHF("STO-3G"))
+engine = atv.scf.UKS("6-31G", 5, 4, xc="PBE", charge=1, tol=1e-11)
+engine.set_grid("Fine")
+engine.set_init_guess("minao")
+engine.set_convergence(1e-11, 1e-8)
+term = atv.scf.QmmmElectrostatic([], lj_cutoff=5.0, embed_cutoff=5.0)
+term.set_evaluator(engine)
 driver = atv.Evaluate(units="metal").set_evaluator(term)
 driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
 driver.run(frame)
-print(frame.meta["energy"], frame["atoms"]["fx"])
-print(term.last_qm_energy(), term.last_vdw_energy())
-print(term.last_n_links(), term.last_force_residual())
+forces = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
+print(frame.meta["energy"], forces[:3], forces[3:])
 ```
 
-Use a dedicated `RHF` or `RKS` method for the relaxed calculation.
-The coupling retains it and replaces its point charges each evaluation.
-For just the bare interaction of nuclear charges with the selected sites,
-use `term.set_evaluator(atv.scf.NuclearSiteEvaluator())` instead. This diagnostic
-omits electrons and internal QM energy. All three choices return reciprocal
-forces on the selected sites and omit MM self-energy.
-
-Run on one rank with the molecule whole. Both cutoffs must be positive, and
-the neighbor list must cover the larger one. Each site stands at the image
-next to its closest QM atom. A non-link MM site at or within `embed_cutoff` of any
-real QM atom interacts with the entire capped region. Supply a list of
-`atv.potentials.pair.LJTypeCoeff` entries for shifted cross LJ or leave it empty as above.
-With metal units distances are in Å, energies in eV and forces in eV/Å.
-The residual sums all Frame forces immediately after embedding scatter,
-before the cross LJ term. Use the coupling alone to check force balance.
+The first three force rows belong to the QM atoms and the last two to the
+point charges. For unrestricted Hartree–Fock, replace the UKS constructor
+and grid selection with
+`engine = atv.scf.UHF("6-31G", 5, 4, charge=1, tol=1e-11)`.
+The coupling can be reused as sites move. Keep each site away from the
+cutoff when checking energy derivatives because the site selection changes
+discontinuously there.
 
 ### C++ composition
 
@@ -379,12 +444,10 @@ charges with PySCF and checks a link atom and an MD run.
 
 ### Geometry checks for other QM/MM couplings
 
-For `QmmmElectrostatic`, `QmmmPolarizable` and `QmmmOniom`, supply each
-cut bond with its endpoints in the intended images. These couplings place
-the link hydrogen using the coordinates you supplied. They
-reject a bond whose endpoints have identical coordinates. Only
-`QmmmMechanical` reconstructs the molecule and checks the minimum-image
-bond length.
+`QmmmMechanical` and `QmmmElectrostatic` reconstruct the molecule and
+reject cut bonds of zero minimum-image length. For `QmmmPolarizable` and
+`QmmmOniom`, supply each cut bond with its endpoints in the intended images.
+These couplings use the supplied coordinates and reject coincident endpoints.
 
 `QmmmElectrostatic` and `QmmmPolarizable` also reject a QM–MM pair with
 positive Lennard–Jones well depth if the sites coincide after minimum

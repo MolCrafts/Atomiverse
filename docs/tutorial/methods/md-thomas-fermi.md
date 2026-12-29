@@ -32,7 +32,7 @@ and forces on the same Frame without advancing time. A run with steps
 refreshes them before its first half kick.
 
 For nonzero screening, give a finite positive density or one volume per
-owned Frame row at build. Electrode volumes must be finite and positive.
+owned input row. Electrode volumes must be finite and positive.
 They follow atom tags across sorts and stay fixed when sites move. Ion
 entries are ignored. The slab adds \(h_i=4\pi k_e l_{\mathrm{TF}}^2/v_i\)
 to each diagonal before the neutral solve. Its stored energy includes
@@ -50,6 +50,64 @@ capacitance with a global site density, and
 per-site-volume form.
 
 Record of the comparison with the reference program: [`regressions/md/thomas-fermi/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/thomas-fermi).
+
+## Two-site capacitor in Python {#python-screening}
+
+Use `atv.md.ConstPotBO(eta)` for finite-cell screening. Here the two
+electrodes are 4 Å apart in vacuum, with Gaussian width 1.2 Å⁻¹ and
+potentials −0.5 and 1.5 V. A zero-step run solves for the initial charges.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+for axis in "xy":
+    atoms.insert(axis, np.full(2, 20.0))
+atoms.insert("z", np.array([18.0, 22.0]))
+atoms.insert("tag", np.array([42, 17], dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.zeros(2))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+atv.units.annotate(frame, "metal")
+
+bo = atv.md.ConstPotBO(eta=1.2)
+bo.add_electrode(1, -0.5)
+bo.add_electrode(2, 1.5)
+bo.set_thomas_fermi(l_tf=0.75, site_volume=[10.0, 25.0])
+sim = atv.md.MD(dt=0.001, units="metal")
+sim.set_observer(bo)
+sim.set_evaluator(atv.md.FixEfield(0, 0, 0))
+sim.run(frame, 0)
+
+print(bo.total_charge(1))  # +0.05776288 e on the second registered electrode
+print(bo.capacitance)  # 0.02888144 e/V
+```
+
+The volumes are static. Supply one entry in Å³ per owned atom in the
+input frame, including a placeholder such as zero for every non-electrode
+row. Here tag 42 gets 10 Å³ and tag 17 gets 25 Å³. Internal sorting keeps
+each volume with its tag. Supply each new list in the row order of the
+next `sim.run`, even when reusing the same Frame. For example, if you
+reverse the rows to tags 17 and 42, use
+`bo.set_thomas_fermi(0.75, site_volume=[25.0, 10.0])` to keep the same
+assignment. For a common volume of 16 Å³, replace the setter call with
+`bo.set_thomas_fermi(l_tf=0.75, site_density=0.0625)` (density in Å⁻³).
+Each call replaces the previous setting. If the solver is already attached,
+call `sim.run(frame, 0)` again to refresh charges and forces without
+advancing time. Read the setting back through `bo.l_tf`,
+`bo.site_density` and `bo.site_volume`. The volume list is a copy.
+
+The screening length must be finite and nonnegative in Å. Zero restores a
+perfect metal. Positive screening requires a finite positive density or a
+nonempty volume list. The setter checks these conditions immediately.
+At run time the solver checks the list length and requires finite positive
+volumes on electrode rows. The same input rules apply to the four-argument
+open-z slab constructor.
 
 ## Physics
 

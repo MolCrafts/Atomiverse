@@ -128,10 +128,32 @@ def test_solver_controls():
     with pytest.raises(ValueError, match="order"):
         bo.set_predictor(-1)
     slab = atv.md.ConstPotBO(1, 0.25, 15, 1e-18)
-    with pytest.raises(ValueError, match="slab"):
-        slab.set_solver("cg")
+    slab.set_solver("cg")
+    assert slab.solver == "cg"
+    slab.set_predictor(0)
     with pytest.raises(ValueError, match="slab"):
         slab.set_predictor(2)
+    assert slab.predictor_order == 0
+
+
+def test_predictor_order_limits():
+    # The first Kolafa weight at K=31 overflows the 64-bit binomial product.
+    bo = atv.md.ConstPotBO(1)
+    bo.set_predictor(30)
+    assert bo.predictor_order == atv.md.ChargeASPC(30).order == 30
+    with pytest.raises(OverflowError, match="order too large"):
+        bo.set_predictor(31)
+    assert bo.predictor_order == 30
+    with pytest.raises(OverflowError, match="order too large"):
+        atv.md.ChargeASPC(31)
+
+
+def test_predict_order_zero_repeats_latest_sample():
+    history = atv.md.ChargeASPC(0)
+    assert history.predict() is None
+    for q in (0.25, 0.5):
+        history.record([-q, q])
+        assert history.predict() == [-q, q]
 
 
 @pytest.mark.parametrize("solver, order", [("cholesky", 0), ("cg", 0), ("cg", 5)])

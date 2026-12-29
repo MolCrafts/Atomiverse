@@ -85,6 +85,9 @@ Q = \Bigl(A^{-1} - \frac{A^{-1}ee^{\mathsf T}A^{-1}}{e^{\mathsf T}A^{-1}e}\Bigr)
 
 so \(\sum_i Q_i = 0\). The default solver is a dense Cholesky factorization;
 residual and group totals are diagnostics on the component.
+With `bo.set_solver("cg")`, tightening `bo.set_convergence(tol)` between
+runs refreshes the finite-cell constraint responses and their Schur
+factor before the next velocity update, even on the same Frame.
 
 ## Finite xy image sum
 
@@ -171,21 +174,47 @@ frame["atoms"] = atoms
 bo = atv.md.ConstPotBO(eta=1.4, alpha=0.5, cutoff=10, accuracy=1e-20)
 bo.add_electrode(1, -0.35)
 bo.add_electrode(2, 0.6, 1.9)
+bo.set_solver("cg")
+bo.set_convergence(1e-13)
+bo.set_max_iter(50)
 bo.set_thomas_fermi(l_tf=0.5, site_volume=[12.0, 24.0, 0.0])  # last row is an ion
 sim = atv.md.MD(units="metal").set_integrator(atv.md.integrator.VelocityVerlet(0.0001))
 sim.set_observer(bo)
 sim.run(frame, 0)
 print(frame["atoms"]["charge"], frame.meta["energy"])
-print(bo.potential_offset, bo.constrained_residual)
+print(bo.last_iters, bo.potential_offset, bo.constrained_residual)
 ```
 
 Here eta and alpha are inverse Å. The real sum includes at least
 `cutoff` Å and expands to cover the broadest Gaussian. The dimensionless
 `accuracy` between zero and one controls the Gaussian tails in both sums.
 Use a complete Frame and fixed planar lengths. Moving electrode sites
-automatically refresh the matrix. This dense solver requires applied
-potentials (V) and global neutrality. Leave finite-image, partial-force,
-external-field, CG and predictor options disabled.
+automatically refresh the matrix. Both solvers require applied potentials
+(V) and global neutrality. Leave finite-image, partial-force, external-field
+and predictor options disabled.
+
+Choose `"cholesky"` (default) to reuse a factorization on fixed plates,
+or `"cg"` to avoid factoring the dense matrix. For \(m\) sites, first
+share the compensating charge \(-\sum q_{\rm ion}\) equally as \(Q_0\).
+A Householder reflection supplies an orthonormal basis \(Z\) for changes
+with zero sum. Both methods solve
+
+\[
+(Z^T A Z)y = Z^T(\Psi - b - A Q_0), \qquad Q=Q_0+Zy.
+\]
+
+The reduced matrix takes \(O(m^2)\) storage and work to form. CG starts
+from zero and costs \(O(m^2)\) per iteration. The relative residual
+tolerance (`bo.tol`, default `1e-10`) applies to the reduced right-hand
+side. The residual 2-norm must also be at most `1e-12` in run potential
+units. When the recurrence meets both bounds, CG recomputes the residual
+from the reduced matrix and the candidate solution. If either bound fails,
+CG restarts from that residual with the remaining iterations.
+The solver checks the net charge and maximum potential error
+after removing the common shift independently, each to `1e-12`.
+Breakdown or exhaustion of `bo.max_iter` (default 500) raises
+`RuntimeError` before charges are written. `bo.last_iters` remains
+readable after driver release and is zero for Cholesky or a single site.
 
 The example uses [Thomas–Fermi screening](md-thomas-fermi.md) with a
 length of 0.5 Å. To use one density instead, replace the volume call with
@@ -1093,11 +1122,12 @@ function MetalWalls uses, with \(k_e=\) `units::coulomb`.
 ## electrode-charge-predictor — Kolafa ASPC warm-start for const-pot CG {#electrode-charge-predictor}
 
 With fixed electrodes, the matrix \(A\) stays constant while moving ions
-change \(h=\Psi-b\). Choose `set_solver("cg")` on the one-argument
-`atv.md.ConstPotBO(eta)` to solve \(Av=h\) iteratively. The default is
-`"cholesky"`. The open-z Ewald slab requires Cholesky and order zero.
+change \(h=\Psi-b\). Both finite cells and [open-z Ewald slabs](#open-z-ewald-cell)
+support `set_solver("cg")` and default to `"cholesky"`. Slab CG starts
+from zero in the neutral subspace. Only finite cells support ASPC, so
+leave `set_predictor(0)` in effect for slabs.
 
-CG stops at \(\lVert h-Av\rVert_2 \leq \mathrm{tol}\,\lVert h\rVert_2\).
+In a finite cell, CG solves \(Av=h\) and stops at \(\lVert h-Av\rVert_2 \leq \mathrm{tol}\,\lVert h\rVert_2\).
 The default tolerance is \(10^{-10}\). Exceeding the iteration cap (default
 500 per right-hand side) raises `RuntimeError`. Read the settings through
 `solver`, `tol`, `max_iter` and `predictor_order`. The count `last_iters`
@@ -1207,7 +1237,13 @@ assert history.predict() == [3, 8]
 history.reset()
 ```
 
-At positive order both solvers record the converged unconstrained
+Both `bo.set_predictor(K)` in a finite cell and `atv.md.ChargeASPC(K)`
+accept integer orders from 0 through 30. Higher orders raise `OverflowError`
+because the binomial products for the Kolafa weights exceed 64 bits.
+Order zero disables prediction and recording on `ConstPotBO`. A standalone
+`ChargeASPC(0)` needs one sample and repeats the latest charge vector.
+
+At positive order both finite-cell solvers record the converged unconstrained
 vector after each successful physical step. Initialization and trial
 evaluations leave the history alone. Consecutive runs on the same unedited
 Frame continue the history. A new Frame or a different order clears it.
