@@ -29,8 +29,11 @@ def _rrho_springs(system):
     return driver.run(system.frame()).hessian
 
 
+_LJ_EPSILON, _LJ_SIGMA = 0.0104, 3.4  # eV, Å
+
+
 def _lj_vibrations(driver, system):
-    driver.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
+    driver.set_evaluator(atv.potentials.pair.LJCut(_LJ_EPSILON, _LJ_SIGMA, 8.5))
     driver.set_neighbor(atv.neighbor.NeighborList(8.5, 0.3))
     return driver.run(system.frame())
 
@@ -40,16 +43,24 @@ def _phonon(system):
 
 
 def _lj_dimer():
-    r = 2 ** (1 / 6) * 3.4
-    return System(np.array([1, 8]), np.array([[0.0, 0, 0], [r, 0, 0]]), units="metal")
+    return System(np.array([1, 8]), np.array([[0.0, 0, 0], [3.2, 2.1, 1.3]]), units="metal")
 
 
 def _mode_properties(system):
-    # At equilibrium the sole stretch spans all nonzero curvature.
     result = _lj_vibrations(atv.vibration.Hessian(), system)
     masses = np.repeat([MASS[z] for z in system.numbers], 3)
-    basis = np.sqrt(masses)[:, None] * result.normal_modes
-    return (basis * (result.force_constants / result.reduced_masses)) @ basis.T
+    # Normalize independently so a common scale error in k and μ cannot cancel.
+    u = result.normal_modes[:, 0] / np.sqrt(masses)
+    u /= np.linalg.norm(u)
+    stretch = result.force_constants[0] * np.outer(masses * u, masses * u) / result.reduced_masses[0] ** 2
+
+    # Projection removes rotations. Away from equilibrium the central force
+    # gives transverse curvature V'(r)/r in the relative coordinate.
+    bond = system.xyz[1] - system.xyz[0]
+    r = np.linalg.norm(bond)
+    s = (_LJ_SIGMA / r) ** 6
+    transverse = 24 * _LJ_EPSILON * s * (1 - 2 * s) / r**2 * (np.eye(3) - np.outer(bond, bond) / r**2)
+    return stretch + np.block([[transverse, -transverse], [-transverse, transverse]])
 
 
 def _sw_phonon(system):
@@ -79,10 +90,13 @@ ROWS = [
     Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
     Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),
     Curvature("rrho-springs", chain, _rrho_springs, "rrho-springs", ("ATV_BUILD_VIB",), 1e-8),
-    # For V = ε[(r0/r)^12 - 2(r0/r)^6], the sum of absolute fourth
-    # derivatives of the powers is < 2 eV/Å⁴ within √2 h of r0. The axial
-    # stencil and directional force stencil contribute at most
-    # 2 h² (√2 + (√2)^3) / 6 < 1.5e-6 eV/Å² for h = 0.001 Å.
+    # r = √16.34 stays above 4 Å within √2 h. Each inverse power has its
+    # largest fourth derivative radially, so the sum of the bounds is
+    # 4ε [32760 (σ/4)^12 + 3024 (σ/4)^6] / 4^4 < 1 eV/Å⁴.
+    # Projecting the three Cartesian stencil columns onto the bond costs
+    # at most √3 in norm. Relative motion is at most √2, so the projected
+    # and directional stencils together cost h² (√6 + (√2)^3) / 6
+    # < 9e-7 eV/Å² for h = 0.001 Å.
     Curvature("mode-properties", _lj_dimer, _mode_properties, "lj", ("ATV_BUILD_VIB",), 1.5e-6),
     Curvature("lj-phonon", argon_crystal, _phonon, "lj", ("ATV_BUILD_VIB",), 1e-5),
     # Complex-step derivatives of the Si energy give directional errors of
