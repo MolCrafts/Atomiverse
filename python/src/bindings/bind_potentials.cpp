@@ -861,6 +861,13 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<Samples, Samples, Samples, int, Slopes>(), nb::arg("radii"), nb::arg("energies"),
              nb::arg("forces"), nb::arg("points"), nb::arg("fp") = Slopes{});
 
+    nb::class_<cpu::BondHarmonicRestrain, cpu::Component>(
+        m, "BondHarmonicRestrain",
+        "K[type] * (r - r0)**2. Capture Cartesian positions by tag on first use and image both lengths in the current "
+        "cell. Reuse this object across runs to retain the reference.")
+        .def(nb::init<std::vector<double>>(), nb::arg("K"))
+        .def_prop_ro("K", &cpu::BondHarmonicRestrain::K, "Per-type energy/length**2 including the half factor.");
+
     nb::class_<cpu::BondSquaredDistance, cpu::Component>(
         m, "BondSquaredDistance",
         "Bond energy K*(r**2-r0**2)**2. Supply finite K [energy/length**4] including any quarter "
