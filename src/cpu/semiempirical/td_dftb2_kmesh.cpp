@@ -84,7 +84,7 @@ void solve_bloch_casida(TdDftbResult& out, int n_states, int pairs_per_k, const 
     CplxMatrix X = xt::zeros<Cplx>({atoms, n});
     std::vector<double> gaps(n);
     out.bloch_transition_charge.resize(static_cast<std::size_t>(n) * atoms);
-    out.pair_k_frac.reserve(3 * n);
+    out.pair_k_frac.reserve(3 * static_cast<std::size_t>(n));
     out.pair_k_weight.reserve(n);
     int first = 0;
     for (std::size_t k = 0; k < gs.kpts.size(); ++k)
@@ -96,6 +96,8 @@ void solve_bloch_casida(TdDftbResult& out, int n_states, int pairs_per_k, const 
         // A regular mesh assigns 1/N to a single point and 2/N only to a
         // folded pair. Restore both columns, including the dark combination.
         const int copies = static_cast<int>(std::lround(point.weight * nk));
+        if ((copies != 1 && copies != 2) || first + copies * pairs_per_k > n)
+            throw std::runtime_error("DFTB2::td_casida: inconsistent folded mesh weight");
         const double weight = point.weight / copies;
         for (int copy = 0; copy < copies; ++copy)
         {
@@ -116,8 +118,10 @@ void solve_bloch_casida(TdDftbResult& out, int n_states, int pairs_per_k, const 
                     const auto index = static_cast<std::size_t>(p) * atoms + atom;
                     Cplx q = 0;
                     if (copy)
+                    {
                         q = std::conj(
                             out.bloch_transition_charge[index - static_cast<std::size_t>(pairs_per_k) * atoms]);
+                    }
                     else
                     {
                         for (int mu = ao0[atom]; mu < ao0[atom + 1]; ++mu)
@@ -134,6 +138,9 @@ void solve_bloch_casida(TdDftbResult& out, int n_states, int pairs_per_k, const 
         }
     }
 
+    if (first != n)
+        throw std::runtime_error("DFTB2::td_casida: incomplete transition space");
+
     // Every vertical transition has zero momentum transfer. The same
     // periodic γ couples all k, so atom-space contraction costs O(A²N+AN²)
     // for A atoms and N transitions, before the dense O(N³) eigensolve.
@@ -148,8 +155,10 @@ void solve_bloch_casida(TdDftbResult& out, int n_states, int pairs_per_k, const 
     {
         coupled = X;
         for (int atom = 0; atom < atoms; ++atom)
+        {
             for (int p = 0; p < n; ++p)
                 coupled(atom, p) *= spin_w_ev[atom];
+        }
     }
     auto omega = linalg::c_dagger_mul(X, coupled);
     omega *= 4 * out.coupling_scale;

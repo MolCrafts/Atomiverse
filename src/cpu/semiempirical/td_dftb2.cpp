@@ -254,8 +254,10 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
     for (int factor : {n_v, k_points_.mesh[0], k_points_.mesh[1], k_points_.mesh[2]})
     {
         if (n_pair > kMaxPairs / factor)
+        {
             throw std::runtime_error("DFTB2::td_casida: pair space exceeds the dense cap " + std::to_string(kMaxPairs) +
                                      " — narrow n_occ_window / n_virt_window (no iterative solver)");
+        }
         n_pair *= factor;
     }
     if (n_states > n_pair)

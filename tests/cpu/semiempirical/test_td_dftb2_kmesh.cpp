@@ -44,15 +44,14 @@ TEST(DFTB2, TdCasidaCapsUnfoldedPairsBeforeSampling)
     qm::expect_throw_has<std::runtime_error>([&] { method.td_casida(frame, 1); }, {"dense cap"});
 }
 
-class BlochCasida : public testing::Test
+struct TwoBands
 {
-  protected:
     mesh::SccResult gs;
     mesh::BlochOrbitals orbitals;
     TdDftbResult result;
     ATV::cpu::semiempirical::internal::GammaLattice gamma{2, 10., 1e-10};
 
-    void SetUp() override
+    TwoBands()
     {
         gs.n_occ = 1;
         gs.kpts = {{{-0.25, 0, 0}, 0.5}, {{0.25, 0, 0}, 0.5}};
@@ -68,8 +67,9 @@ class BlochCasida : public testing::Test
     }
 };
 
-TEST_F(BlochCasida, OrbitalPhaseTransformsOnlyOffDiagonalCoupling)
+TEST(BlochCasida, OrbitalPhaseTransformsOnlyOffDiagonalCoupling)
 {
+    auto [gs, orbitals, result, gamma] = TwoBands{};
     // Q=(1,-1)/2, D=2, w=1/2, W=-1/4. One dark root, one shifted by -1 eV².
     const mesh::Cplx phase{0, 1};
     for (int mu = 0; mu < 2; ++mu)
@@ -85,16 +85,18 @@ TEST_F(BlochCasida, OrbitalPhaseTransformsOnlyOffDiagonalCoupling)
     EXPECT_NEAR(result.energy_ev.at(1), 2., 1e-14);
 }
 
-TEST_F(BlochCasida, RejectsOverlappingBandsEvenWithPositiveVerticalGaps)
+TEST(BlochCasida, RejectsOverlappingBandsEvenWithPositiveVerticalGaps)
 {
+    auto [gs, orbitals, result, gamma] = TwoBands{};
     orbitals.energies_ev[1] = {-3, -1};
     qm::expect_throw_has<std::runtime_error>(
         [&] { mesh::solve_bloch_casida(result, 1, 1, gs, orbitals, {0, 1, 2}, gamma, {-0.25, -0.25}); },
         {"indirect gap"});
 }
 
-TEST_F(BlochCasida, RejectsUnstableTriplet)
+TEST(BlochCasida, RejectsUnstableTriplet)
 {
+    auto [gs, orbitals, result, gamma] = TwoBands{};
     qm::expect_throw_has<std::runtime_error>(
         [&] { mesh::solve_bloch_casida(result, 1, 1, gs, orbitals, {0, 1, 2}, gamma, {-2., -2.}); }, {"non-positive"});
 }
