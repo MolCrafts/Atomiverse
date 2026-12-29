@@ -943,7 +943,29 @@ void bind_scf(nb::module_& m)
             nb::arg("basis"), nb::arg("eps") = 78.4, nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
             nb::arg("max_iter") = 100)
         .def(
-            "set_radii_scale", [](CPCM& self, double radii_scale) { self.solvent.set_radii_scale(radii_scale); },
+            "set_convergence",
+            [](CPCM& self, double tol, std::optional<double> residual) {
+                self.solvent.mf().set_convergence(tol, residual);
+                self.completed = false;
+            },
+            nb::arg("tol"), nb::arg("residual") = nb::none(),
+            "Set energy tolerance [Hartree] and DIIS residual threshold (default sqrt(tol)).")
+        .def(
+            "set_nonequilibrium",
+            [](CPCM& self, const CPCM& reference, double eps_optical) {
+                self.solvent.set_nonequilibrium(reference.result(), eps_optical);
+                self.completed = false;
+            },
+            nb::arg("reference"), nb::arg("eps_optical"),
+            "Freeze slow polarization from a converged equilibrium CPCM. Use the same static eps, radii scale "
+            "and ordered geometry. Only energies are available. Require 1 <= eps_optical <= eps.")
+        .def(
+            "set_radii_scale",
+            [](CPCM& self, double radii_scale) {
+                self.solvent.set_radii_scale(radii_scale);
+                if (!self.solvent.mf().has_result())
+                    self.completed = false;
+            },
             nb::arg("radii_scale"), "Scale the Bondi radii of the cavity (finite, > 0, 1.2).")
         .def_prop_ro(
             "eps", [](const CPCM& self) { return self.solvent.eps(); }, "Dielectric constant (dimensionless).")

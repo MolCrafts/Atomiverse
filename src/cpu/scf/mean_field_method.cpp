@@ -289,6 +289,13 @@ void MeanFieldMethod<D>::drive_scf_(Frame& frame, const SCFInitialGuess* guess, 
 {
     // A failed/retried solve must not expose an accepted result.
     *has_result_sp_ = false;
+    if (frozen_polarization_ && opts.forces)
+        throw std::invalid_argument("Nonequilibrium C-PCM is energy only, forces are unavailable");
+    if constexpr (std::is_same_v<D, RHF>)
+    {
+        if (frozen_polarization_ && static_cast<const D*>(this)->periodic())
+            throw std::invalid_argument("Nonequilibrium C-PCM requires molecular RHF");
+    }
     e_nlc_ = 0;
     if (vv10_)
         check_vv10_(opts);
@@ -646,10 +653,12 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
 
     // ── Epilogue: physical orbitals, wavefunction publish, energy / forces ──
     // DensityStage advances P after the last physical build. Reuse the
-    // prepared grid and J engine so the standalone LSDA and VV10 totals,
-    // moments and semicanonical orbitals all refer to that accepted density.
-    const bool at_accepted_density = vv10_ || (std::is_same_v<D, RKS> && xc_type_ == xc::XCType::LSDA);
-    if (at_accepted_density && did_converge && !opts.nested && !opts.forces && !pcm_)
+    // prepared engines so the reported energy and the frozen reaction
+    // field refer to the same accepted density.
+    bool at_accepted_density = !pcm_ && (vv10_ || (std::is_same_v<D, RKS> && xc_type_ == xc::XCType::LSDA));
+    if constexpr (std::is_same_v<D, RHF>)
+        at_accepted_density = pcm_ && solvent_model_ == SolventModel::CPCM && !static_cast<const D*>(this)->periodic();
+    if (at_accepted_density && did_converge && !opts.nested && !opts.forces)
     {
         fock_stage_->build_physical_fock_();
         e_nlc_ = fock_stage_->e_nlc_;

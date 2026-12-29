@@ -178,8 +178,10 @@ double bondi_radius_ang(int Z)
     }
 }
 
-Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double x, int lebedev_n, SolventModel model)
-    : atoms_(std::move(atoms)), eps_(eps), x_(x), model_(model)
+Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double x, int lebedev_n, SolventModel model,
+         std::shared_ptr<const FrozenPolarization> frozen)
+    : atoms_(std::move(atoms)), radii_scale_(radii_scale), lebedev_n_(lebedev_n), frozen_(std::move(frozen)), eps_(eps),
+      x_(x), model_(model)
 {
     if (atoms_.empty())
         throw std::invalid_argument("Pcm: empty atom list");
@@ -190,6 +192,20 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
     if (!std::isfinite(x_) || x_ < 0.0)
         throw std::invalid_argument("Pcm: solvent_x must be finite and >= 0 (0=C-PCM, 0.5=COSMO)");
 
+    if (frozen_)
+    {
+        if (model_ != SolventModel::CPCM || x_ != 0 || eps_ != frozen_->eps_static ||
+            radii_scale != frozen_->radii_scale || lebedev_n != frozen_->lebedev_n)
+            throw std::invalid_argument("Pcm: frozen polarization requires the same static C-PCM cavity settings");
+        // Allow roundoff from conversion to Bohr, but never translate, rotate
+        // or permute a frozen surface relative to the nuclei.
+        const auto same_atom = [](const native::Atom& a, const native::Atom& b) {
+            return a.Z == b.Z && std::hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1], a.pos[2] - b.pos[2]) <= 1e-11;
+        };
+        if (!std::ranges::equal(atoms_, frozen_->atoms, same_atom))
+            throw std::invalid_argument("Pcm: frozen polarization requires identical ordered nuclei and geometry");
+    }
+
     // IEF-PCM uses f = (ε−1)/(ε+1) (Cancès–Mennucci–Tomasi); conductor models
     // keep f = (ε−1)/(ε+x).
     if (model_ == SolventModel::IEFPCM)
@@ -198,10 +214,16 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
     }
     else
     {
-        f_eps_ = (eps_ - 1.0) / (eps_ + x_);
+        const double eps_fast = frozen_ ? frozen_->eps_optical : eps_;
+        f_eps_ = (eps_fast - 1.0) / (eps_fast + x_);
     }
 
     place_tesserae_(radii_scale, lebedev_n);
+    if (frozen_ && (pos_.size() != frozen_->charges.size() ||
+                    !std::ranges::equal(pos_, frozen_->positions, [](const auto& a, const auto& b) {
+                        return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= 1e-11;
+                    })))
+        throw std::invalid_argument("Pcm: frozen surface points do not match the target cavity");
     set_nuclear_potential_();
     const xt::xtensor<double, 2> D = surface_matrices_();
     if (model_ == SolventModel::IEFPCM)
@@ -261,7 +283,7 @@ void Pcm::set_nuclear_potential_()
 {
     const int nat = static_cast<int>(atoms_.size());
     const int nt = static_cast<int>(pos_.size());
-    v_nuc_.assign(static_cast<std::size_t>(nt), 0.0);
+    v_nuc_.resize({static_cast<std::size_t>(nt)});
     for (int k = 0; k < nt; ++k)
     {
         double vn = 0.0;
@@ -410,12 +432,26 @@ void Pcm::prepare(const std::vector<native::Shell>& shells, const xt::xtensor<do
     }
 }
 
-Pcm::Result Pcm::solve_and_contract_(const std::vector<double>& V) const
+std::shared_ptr<const FrozenPolarization> Pcm::freeze(const xt::xtensor<double, 2>& density, double eps_optical) const
+{
+    if (model_ != SolventModel::CPCM || x_ != 0 || frozen_)
+        throw std::invalid_argument("Pcm: freeze requires equilibrium C-PCM");
+    if (!(eps_optical >= 1 && eps_optical <= eps_))
+        throw std::invalid_argument("Pcm: require 1 <= eps_optical <= static eps");
+
+    // Re-evaluate V0 after the last density step. The difference of the two
+    // response operators needs just one S inverse application, even at ε = 1.
+    const auto v = potential_(density);
+    xt::xtensor<double, 1> slow = xt::linalg::dot(S_inv_, v);
+    slow *= 1.0 / eps_ - 1.0 / eps_optical;
+    const double work = -0.5 * xt::sum(v * slow)();
+    return std::make_shared<const FrozenPolarization>(atoms_, pos_, eps_, eps_optical, radii_scale_, lebedev_n_,
+                                                      std::move(slow), work);
+}
+
+Pcm::Result Pcm::solve_and_contract_(const xt::xtensor<double, 1>& v) const
 {
     const int nt = static_cast<int>(pos_.size());
-    xt::xtensor<double, 1> v = xt::zeros<double>({static_cast<std::size_t>(nt)});
-    for (int k = 0; k < nt; ++k)
-        v(k) = V[static_cast<std::size_t>(k)];
 
     xt::xtensor<double, 1> q_sym;
     if (model_ == SolventModel::IEFPCM)
@@ -439,13 +475,16 @@ Pcm::Result Pcm::solve_and_contract_(const std::vector<double>& V) const
     }
 
     last_q_.resize(static_cast<std::size_t>(nt));
-    double dg = 0.0;
+    // The slow field couples with full weight. Only the induced fast
+    // response has the half factor. The derivative uses both charges once.
+    double dg = frozen_ ? frozen_->work : 0.0;
     for (int k = 0; k < nt; ++k)
     {
+        const double slow = frozen_ ? frozen_->charges(k) : 0.0;
+        dg += (0.5 * q_sym(k) + slow) * v(k);
+        q_sym(k) += slow;
         last_q_[static_cast<std::size_t>(k)] = q_sym(k);
-        dg += q_sym(k) * v(k);
     }
-    dg *= 0.5;
 
     Result out;
     out.delta_g_el = dg;
@@ -466,8 +505,13 @@ Pcm::Result Pcm::update_nuclear_only() const { return solve_and_contract_(v_nuc_
 
 Pcm::Result Pcm::update(const xt::xtensor<double, 2>& P_total) const
 {
+    return solve_and_contract_(potential_(P_total));
+}
+
+xt::xtensor<double, 1> Pcm::potential_(const xt::xtensor<double, 2>& P_total) const
+{
     const int nt = static_cast<int>(pos_.size());
-    std::vector<double> V = v_nuc_;
+    auto V = v_nuc_;
     if (n_ao_ > 0 && !V_unit_.empty())
     {
         if (static_cast<int>(P_total.shape(0)) != n_ao_ || static_cast<int>(P_total.shape(1)) != n_ao_)
@@ -484,7 +528,7 @@ Pcm::Result Pcm::update(const xt::xtensor<double, 2>& P_total) const
             V[static_cast<std::size_t>(k)] += tr;
         }
     }
-    return solve_and_contract_(V);
+    return V;
 }
 
 } // namespace ATV::cpu::scf::internal

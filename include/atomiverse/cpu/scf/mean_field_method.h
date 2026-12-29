@@ -80,6 +80,7 @@ namespace scf
 
 namespace internal
 {
+struct FrozenPolarization;
 class Pcm; // continuum solvent private workspace (pcm.h)
 
 // Pack occupied MOs in determinant order for MOM references and spin analysis.
@@ -906,6 +907,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     double e_xc_grid_ = 0;         ///< Grid XC energy [Hartree].
     double e_exact_exchange_ = 0;  ///< Hybrid exact-exchange energy [Hartree].
     /// Bound by `WithSolvent` only. Vacuum is eps 0.
+    std::shared_ptr<const internal::FrozenPolarization> frozen_polarization_;
     double solvent_eps_ = 0.0;
     double solvent_radii_scale_ = 1.2;
     double solvent_x_ = 0.0;
