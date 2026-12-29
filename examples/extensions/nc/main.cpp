@@ -64,7 +64,7 @@ auto check_derivatives(auto& method, cpu::Frame& frame)
 {
     method.calc_forces(frame);
     force(method, frame);
-    const auto stress = method.stress(frame);
+    const auto stress = method.calc_stress(frame);
     energy(method, frame);
     const auto& virial = frame.meta.get(kStress);
     for (std::size_t i = 0; i < stress.size(); ++i)
@@ -354,7 +354,7 @@ int main(int argc, char** argv)
             PW peer({provider}, 12, cpu::xc::XCType::PBE);
             provider.reset();
             controls(peer);
-            if (peer.potentials.front() != method.potentials().front())
+            if (peer.potentials().front() != method.potentials().front())
                 throw std::runtime_error("independent methods did not share provider");
             auto changed = reference;
             changed.span(kAtom_x)[1] += .01;
