@@ -9,6 +9,7 @@
 
 namespace ATV::cpu::scf::internal
 {
+class ExactJK;
 struct IntegralView;
 
 struct SchmidtSpace
@@ -32,5 +33,6 @@ struct Impurity
 
 Impurity hubbard_impurity(const SchmidtSpace& space, const xt::xtensor<double, 2>& hopping, double u);
 
-DMETResult molecular_dmet(Frame& frame, const IntegralView& ints, const RealMatrix& lowdin, const RealMatrix& occupied);
+DMETResult molecular_dmet(Frame& frame, const IntegralView& ints, const RealMatrix& lowdin, const RealMatrix& occupied,
+                          const ExactJK* cache);
 } // namespace ATV::cpu::scf::internal

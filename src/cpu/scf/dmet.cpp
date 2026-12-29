@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/casscf_fock.h"
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integral_view.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -16,6 +17,7 @@
 #include <cmath>
 #include <map>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <xtensor-blas/xlinalg.hpp>
@@ -180,7 +182,8 @@ DMETResult embed(Frame& frame, const Fragments& groups, const RealMatrix& occupi
 }
 } // namespace
 
-DMETResult molecular_dmet(Frame& frame, const IntegralView& ints, const RealMatrix& lowdin, const RealMatrix& occupied)
+DMETResult molecular_dmet(Frame& frame, const IntegralView& ints, const RealMatrix& lowdin, const RealMatrix& occupied,
+                          const ExactJK* cache)
 {
     std::vector<int> owners;
     for (const auto& block : blocks_from_shells(ints.shells))
@@ -192,13 +195,39 @@ DMETResult molecular_dmet(Frame& frame, const IntegralView& ints, const RealMatr
     }
     if (owners.size() != ints.S.shape(0))
         throw std::invalid_argument("DMET: inconsistent working basis");
+    const auto groups = fragments(frame, owners);
+    // The fragment alone is a lower bound on the active dimension, even with no bath.
+    for (const auto& [id, fragment] : groups)
+        ci_dimension(static_cast<int>(fragment.size()), 0, 0);
     const RealMatrix q = xt::linalg::dot(xt::transpose(lowdin), xt::linalg::dot(ints.S, occupied));
-    std::map<std::pair<int, int>, CasscfIntegrals> work;
-    return embed(frame, fragments(frame, owners), q, ints.V_nuc, [&](const SchmidtSpace& space) {
+    std::optional<ExactJK> refined;
+    xt::xtensor<double, 4> dense;
+    std::optional<CasscfIntegrals> work;
+    return embed(frame, groups, q, ints.V_nuc, [&](const SchmidtSpace& space) {
         const auto& [columns, core, active] = space;
         const int m = core + active;
         const xt::xtensor<double, 2> C = xt::linalg::dot(lowdin, columns);
-        auto& mo = work.try_emplace(std::pair{core, active}, ints.ERI, m, active).first->second;
+        if (!work)
+        {
+            // Refine the screened RHF pairs once, after the first valid CI dimension.
+            // Tighten the cutoff by the square root of the Cartesian tensor size.
+            if (cache)
+            {
+                const double n = ints.n_ao_cart();
+                refined.emplace(ints, *cache, 1e-16 / (n * n));
+            }
+            else if (!ints.ERI.size())
+            {
+                dense = ints.eri_working();
+            }
+        }
+        // Cached rows are owned by the transform. Keep only one expansion across fragment sizes.
+        if (!work || work->coulomb().shape(0) != static_cast<std::size_t>(m) ||
+            work->coulomb().shape(2) != static_cast<std::size_t>(active))
+        {
+            work.emplace(dense.size() ? dense : ints.ERI, m, active, refined ? &*refined : nullptr, ints.n_basis);
+        }
+        auto& mo = *work;
         mo.transform(ints.Hcore, C, core);
         Impurity model;
         model.effective = xt::view(mo.inactive(), xt::range(core, m), xt::range(core, m));

@@ -504,8 +504,7 @@ DMETResult DMET::calc_energy(Frame& frame)
         !std::ranges::all_of(det.occupations(Spin::alpha), [](double f) { return f == 0 || f == 1; }))
         throw std::invalid_argument("DMET requires full-rank RHF with integral occupations");
     const auto occupied = internal::gather_occupied_columns(det, Spin::alpha);
-    rhf_.materialize_eri_();
-    return internal::molecular_dmet(frame, rhf_.integral_view_(), rhf_.X_, occupied);
+    return internal::molecular_dmet(frame, rhf_.integral_view_(), rhf_.X_, occupied, rhf_.post_hf_coulomb_cache_());
 }
 
 void SelectedCIResult::publish(Frame& frame, double reference_energy)

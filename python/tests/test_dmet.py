@@ -90,9 +90,12 @@ def test_disconnected_dimers(mask, bath, core):
         (2, [0, 2.8], [1, 2], -5.594307135822689, [-3.511439282197059, -3.5114392821970575], 0, 1),
     ],
 )
-def test_molecular_fci_limit(number, z, mask, total, rows, bath, core):
+@pytest.mark.parametrize("memory_mb", [0, 4000])
+def test_molecular_fci_limit(number, z, mask, total, rows, bath, core, memory_mb):
     frame = _frame(z, mask, number)
-    solver = atv.scf.DMET(atv.scf.RHF("STO-3G", tol=1e-12))
+    rhf = atv.scf.RHF("STO-3G", tol=1e-12)
+    rhf.set_max_memory_mb(memory_mb)
+    solver = atv.scf.DMET(rhf)
     result = solver.calc_energy(frame)
     ids = sorted(set(mask))
     assert result.fragment_ids == ids
