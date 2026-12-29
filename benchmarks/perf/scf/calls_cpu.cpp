@@ -277,18 +277,24 @@ ATV_CALL("td-amplitudes", acene, 2, {
     if (!hf.converged())
         throw std::runtime_error("the SCF did not converge");
     const auto roots = TDHF{hf}.solve(3);
-    const auto& [x, y] = roots.amplitudes.value();
+    if (!roots.amplitudes)
+        throw std::runtime_error("missing TDHF amplitudes");
+    const auto& [x, y] = *roots.amplitudes;
     for (int root = 0; root < 3; ++root)
     {
         double metric = 0;
         for (int spin = 0; spin < 2; ++spin)
+        {
             for (std::size_t i = 0; i < x[spin].shape()[1]; ++i)
+            {
                 for (std::size_t a = 0; a < x[spin].shape()[2]; ++a)
                 {
                     const double u = x[spin](root, i, a);
                     const double v = y[spin](root, i, a);
                     metric += u * u - v * v;
                 }
+            }
+        }
         if (!(std::abs(metric - 1) <= 1e-9))
             throw std::runtime_error("invalid TDHF amplitude metric");
     }

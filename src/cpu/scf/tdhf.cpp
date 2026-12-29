@@ -282,7 +282,9 @@ void TDHFPack::Roots::pack(ExcitedStatesResult& result, int no, int nv) const
     // set of destination rows hot during the occupied/virtual permutation.
     constexpr std::size_t tile = 8;
     for (std::size_t first = 0; first < k; first += tile)
+    {
         for (int i = 0; i < no; ++i)
+        {
             for (int a = 0; a < nv; ++a)
             {
                 const int p = a * no + i;
@@ -297,6 +299,8 @@ void TDHFPack::Roots::pack(ExcitedStatesResult& result, int no, int nv) const
                     }
                 }
             }
+        }
+    }
 }
 
 void TDHFPack::Roots::pack(ExcitedStatesResult& result, std::array<int, 2> no, std::array<int, 2> nv) const
@@ -1926,6 +1930,8 @@ ExcitedStatesResult TDA<UHF>::solve(int n_states)
         if (!std::isfinite(f))
             throw std::runtime_error("UHF-TDA: nonfinite transition strength");
     }
+    if (!result.amplitudes)
+        throw std::logic_error("UHF-TDA: missing spin amplitudes");
     x_ = result.amplitudes->x;
     return result;
 }
