@@ -4,7 +4,6 @@
 
 #include "atomiverse/cpu/gpw/berry_polarization.h"
 
-#include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/electronic/berry_phase.h"
 #include "atomiverse/cpu/electronic/spectrum.h"
@@ -13,7 +12,6 @@
 #include "atomiverse/cpu/gpw/internal/occupied_links.h"
 #include "atomiverse/cpu/units/frame.h"
 
-#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numeric>
@@ -79,7 +77,7 @@ void BerryPolarization::set_strings(int k_perp, int k_string)
 
 void BerryPolarization::set_directions(std::array<bool, 3> directions)
 {
-    if (std::ranges::none_of(directions, [](bool enabled) { return enabled; }))
+    if (directions == std::array<bool, 3>{})
         throw std::invalid_argument("BerryPolarization: select at least one direction");
     directions_ = directions;
 }
@@ -177,7 +175,6 @@ BerryPolarizationResult BerryPolarization::compute(GpwDft& method, Frame& frame)
         const internal::OccupiedLinks links(geometry, res.k_frac, std::move(steps), method.eps_default());
         const double up = channel_phase(links, res.C_k, n_up, k_string_);
         const double down = uks ? channel_phase(links, res.C_k_beta, n_dn, k_string_) : up;
-        ATV_DEBUG_CAT("gpw", "berry dir={} phi_up={:+.6f} phi_down={:+.6f}", dir, up, down);
         if (!std::isfinite(up) || !std::isfinite(down))
             throw std::runtime_error("BerryPolarization: nonfinite occupied phase");
         out.phase_alpha[dir] = up;

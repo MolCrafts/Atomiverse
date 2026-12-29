@@ -128,12 +128,13 @@ def test_cross_phase_cut_and_retain_result():
 
 
 @pytest.mark.parametrize("spin", [None, (1, 1)])
-def test_all_axes_on_one_mesh(spin):
+@pytest.mark.parametrize("strings", [(1, 2), (2, 2)])
+def test_all_axes_on_shared_or_separate_meshes(spin, strings):
     frame = cell(H2)
     method = calculation(H2, spin)
     method.build(frame)
     berry = atv.gpw.BerryPolarization()
-    berry.set_strings(2, 2)
+    berry.set_strings(*strings)
     result = berry.compute(method, frame)
     assert result.scf_converged
     assert method.k_points.points == method.last_result.k_frac == berry.string_kpoints(2)
