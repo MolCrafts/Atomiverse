@@ -321,8 +321,8 @@ def _class2():
     return bond, angle, dihedral, improper
 
 
-def _start(frame, *evaluators, units="metal", observers=()):
-    """The forces at the start of a trajectory, for terms that only ``MD`` takes."""
+def _start(frame, *evaluators, units="metal", observers=(), steps=0):
+    """Evaluate terms that only ``MD`` takes, optionally advancing the trajectory."""
     driver = atv.md.MD(units=units)
     driver.enable_profiling("off")
     driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
@@ -331,7 +331,24 @@ def _start(frame, *evaluators, units="metal", observers=()):
         driver.set_evaluator(term)
     for observer in observers:
         driver.set_observer(observer)
-    driver.run(frame, 0)
+    driver.run(frame, steps)
+
+
+def _moving_electrodes():
+    return replace(
+        three_atoms(),
+        units="metal",
+        types=np.array([1, 3, 2]),
+        columns={"charge": np.zeros(3), "vx": [-1.0, 0.0, 1.0]},
+    )
+
+
+def _joint_electrodes(frame, want):
+    joint = atv.md.DipoleElectrodeJoint(1.0, [0.0, 0.0, 0.0, 0.1])
+    joint.add_electrode(1, -0.5)
+    joint.add_electrode(2, 0.5)
+    joint.set_rebuild_matrix_every_step(True)
+    _start(frame, atv.potentials.pair.CoulCut(5.0), observers=(joint,), steps=1)
 
 
 def _rmsd_metadynamics(frame, want):
@@ -646,6 +663,7 @@ METHODS = [
     Method("rmsd-metadynamics", lambda: argon(3), _rmsd_metadynamics, frozenset({FORCE, STRESS}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
     Method("abf", polar_water, _abf, frozenset({SYMMETRY}), ("ATV_BUILD_MD", "ATV_BUILD_PATH")),
     Method("displacement-field", salt, _displacement_field, frozenset({FORCE, SYMMETRY}), (_FF, "ATV_BUILD_MD")),
+    Method("moving-electrodes", _moving_electrodes, _joint_electrodes, frozenset({SYMMETRY}), (*_PAIRS, "ATV_BUILD_MD")),
     Method("widom-mixtures", lambda: replace(three_atoms(), types=np.array([0, 9, 3])), energy_only(_widom_insertion), frozenset({SYMMETRY}), ("ATV_BUILD_MC",)),
     Method("electrode-finite-field", three_atoms, _electrode_finite_field, frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("wall-region", three_atoms, lambda frame, want: _start(
