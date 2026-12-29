@@ -1,5 +1,4 @@
 case,roadmap,program,options
-scf.rhf-ri-jk,hartree-fock/ri-jk,PySCF,--size 12 --threads 1
 component.angle.charmm,force-fields/charmm-angle-with-urey-bradley-coupling,LAMMPS,
 component.angle.cosine-squared,force-fields/squared-cosine-angle-cosine-squared,LAMMPS,
 component.angle.fourier,force-fields/fourier-angle,LAMMPS,
@@ -128,6 +127,7 @@ scf.rhf-hessian,hartree-fock/rhf-analytic-hessian,PySCF,
 scf.rhf-high-l,hartree-fock/native-rys-eri,PySCF,
 scf.rhf-multipole,hartree-fock/rhf-dipole-and-traceless-quadrupole-via-python-evaluate,PySCF,
 scf.rhf-polarizability,hartree-fock/rhf-static-polarizability,PySCF,
+scf.rhf-ri-jk,hartree-fock/ri-jk,PySCF,--size 12 --threads 1
 scf.ri-mp2,post-hf/ri-mp2,PySCF,
 scf.rks,dft/rks-molecular-energy,PySCF,
 scf.rks-b2plyp,dft/b2plyp,PySCF,

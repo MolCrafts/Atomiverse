@@ -1,5 +1,4 @@
 case,backend,system,threads,machine,seconds,reference,reference_seconds,speedup,commit,date
-scf.rhf-ri-jk,cpu,"12 waters, RHF def2-SVP, RI-JK analytic forces",1,AMD EPYC 9655 96-Core Processor,8.18839,PySCF 2.15.1,18.987,2.32,cbdb6042b,2026-12-29
 component.angle.charmm,cpu,,,,,LAMMPS,,1.57,,2026-12-28
 component.angle.charmm,cuda,,,,,LAMMPS,,4.18,,2026-12-28
 component.angle.cosine-squared,cpu,"50,653 atoms",1,,,LAMMPS 20250722,,1.00,,2026-12-27
@@ -149,6 +148,7 @@ scf.rhf-high-l,cpu,,,,,PySCF,,2.31,,2026-12-28
 scf.rhf-multipole,cpu,16 waters,,,,PySCF,,1.27,,2026-12-27
 scf.rhf-polarizability,cpu,22 waters,,,,PySCF,,7.45,,2026-12-27
 scf.rhf-polarizability,cuda,22 waters,,,,PySCF,,14.71,,2026-12-27
+scf.rhf-ri-jk,cpu,"12 waters, RHF def2-SVP, RI-JK analytic forces",1,AMD EPYC 9655 96-Core Processor,8.18839,PySCF 2.15.1,18.987,2.32,cbdb6042b,2026-12-29
 scf.ri-mp2,cpu,,,,,PySCF,,1.01,,2026-12-27
 scf.rks,cpu,,,,,PySCF,,3.06,,2026-12-27
 scf.rks-b2plyp,cpu,16 waters,,,,PySCF,,3.03,,2026-12-27

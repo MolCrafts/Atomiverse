@@ -1,5 +1,4 @@
 case,roadmap
-scf.rhf-ri-jk,hartree-fock/ri-jk
 gpw.gpw,dft/periodic-analytic-forces
 gpw.gpw-d2,dft/periodic-dispersion
 md.abf,sampling/multi-walker-opes-abf
@@ -76,6 +75,7 @@ scf.mp2,post-hf/rmp2
 scf.mp2-analytic,post-hf/mp2-hessian
 scf.rhf,hartree-fock/rhf-analytic-gradient
 scf.rhf-analytic,hartree-fock/rhf-analytic-hessian
+scf.rhf-ri-jk,hartree-fock/ri-jk
 scf.rks,dft/rks-molecular-gradient
 scf.spin,hartree-fock/uhf-molecular-energy
 scf.uhf-ri-jk,hartree-fock/ri-jk
