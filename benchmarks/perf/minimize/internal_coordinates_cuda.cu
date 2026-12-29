@@ -26,7 +26,7 @@ void interactions(gpu::minimizer::Minimize& driver)
     driver.build();
 }
 
-ATV_PERF_CASE(s, {"minimize.internal_coordinates.cuda",
+ATV_PERF_CASE(s, {"minimize.internal-coordinates-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "Wilson-coordinate iterations on periodic four-site chains",
