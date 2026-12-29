@@ -20,6 +20,7 @@
 #include "atomiverse/cpu/scf/internal/casci_pack.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 #include "atomiverse/cpu/scf/internal/casscf_gradient.h"
+#include "atomiverse/cpu/scf/internal/ccsd_lambda.h"
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
 #include "atomiverse/cpu/scf/internal/cvs_eom_ip.h"
@@ -172,11 +173,12 @@ class AmpStage : public cpu::Component
 class AmplitudeConverged : public cpu::Criterion
 {
   public:
-    AmplitudeConverged(const internal::AmplitudeIteration& controls, const char* name, bool unrestricted = false)
-        : controls_(controls), name_(name), unrestricted_(unrestricted)
+    AmplitudeConverged(const internal::AmplitudeIteration& controls, const char* name, bool check_energy = false)
+        : controls_(controls), name_(name), check_energy_(check_energy)
     {
     }
 
+    void set_energy_check(bool enabled) { check_energy_ = enabled; }
     [[nodiscard]] std::string name() const override { return name_; }
 
     [[nodiscard]] bool contributes_to_convergence() const override { return true; }
@@ -186,7 +188,7 @@ class AmplitudeConverged : public cpu::Criterion
     ATV::Verdict verdict(const cpu::LoopState& state) override
     {
         if (state.metrics.residual < controls_.tol() &&
-            (!unrestricted_ || state.metrics.energy_change < 1e-12 * units::kHartreeInEv))
+            (!check_energy_ || state.metrics.energy_change < 1e-12 * units::kHartreeInEv))
             return ATV::Verdict::Converged;
         return ATV::Verdict::Continue;
     }
@@ -194,7 +196,68 @@ class AmplitudeConverged : public cpu::Criterion
   private:
     const internal::AmplitudeIteration& controls_;
     const char* name_ = "ccsd_amplitude";
-    bool unrestricted_;
+    bool check_energy_;
+};
+
+class LambdaUpdate final : public cpu::Component
+{
+    internal::CcsdLambda& cycle_;
+    xt::xtensor<double, 2> singles_;
+    xt::xtensor<double, 4> doubles_;
+    std::optional<internal::CcAmplitudeDiis> diis_;
+
+  public:
+    LambdaUpdate(internal::CcsdLambda& cycle, const CcsdSpatialCycle& right, int history)
+        : cycle_(cycle), singles_(right.t1), doubles_(right.t2)
+    {
+        if (history > 0)
+            diis_.emplace(history);
+    }
+    std::string name() const override { return "ccsd_lambda_update"; }
+    void launch(const cpu::LaunchContext& ctx) override
+    {
+        ctx.runtime.loop.metrics->residual = cycle_.update(singles_, doubles_);
+    }
+    void mix() { cycle_.mix(singles_, doubles_, diis_ ? &*diis_ : nullptr); }
+};
+
+class LambdaIteration final : public cpu::Driver<ATV::cc::Phase>
+{
+    bool uses_electronic_frame() const override { return true; }
+    bool phase_wants_forces(ATV::cc::Phase) const override { return false; }
+    void validate_components() const override {}
+
+  public:
+    double solve(Frame& frame, LambdaUpdate& update, AmplitudeConverged& criterion, int cap)
+    {
+        on(ATV::cc::Phase::update).add_ref(update);
+        add_criterion_ref(criterion);
+        set_serial_on_replica();
+        build();
+        setup_pass(frame);
+        try
+        {
+            for (int it = 0; it < cap; ++it)
+            {
+                mutable_outer_status().reset();
+                step_once(it);
+                if (poll_criteria_(it) != ATV::Verdict::Continue)
+                    break;
+                if (it + 1 < cap)
+                    update.mix();
+            }
+            if (!converged())
+                throw std::invalid_argument("CCSD: Lambda did not converge");
+        }
+        catch (...)
+        {
+            teardown_pass();
+            throw;
+        }
+        const double norm = metrics().residual;
+        teardown_pass();
+        return norm;
+    }
 };
 
 /// One plan op per CASSCF macro phase. Math is `CasscfCycle`.
@@ -979,7 +1042,11 @@ struct CCSD<Method>::Loop
         ~Hold()
         {
             if (loop)
+            {
+                if constexpr (std::is_same_v<Method, RHF>)
+                    loop->criterion.set_energy_check(false);
                 loop->cycle.reset();
+            }
         }
 
         Hold(const Hold&) = delete;
@@ -1107,9 +1174,12 @@ CCSDResult CCSD<Method>::solve_amplitudes(Frame& frame, Write write, const Prior
 }
 
 template <typename Method>
-CCSDResult CCSD<Method>::walk_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap)
+CCSDResult CCSD<Method>::walk_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap, double* packed)
 {
     this->setup_pass(frame);
+    double previous = 0;
+    if constexpr (std::is_same_v<Method, RHF>)
+        loop_->criterion.set_energy_check(packed != nullptr);
     try
     {
         int executed = 0;
@@ -1118,6 +1188,35 @@ CCSDResult CCSD<Method>::walk_amplitudes(Frame& frame, Write write, const PriorE
             this->mutable_outer_status().reset();
             this->step_once(it);
             ++executed;
+            if constexpr (std::is_same_v<Method, RHF>)
+            {
+                if (packed)
+                {
+                    auto& cycle = *loop_->cycle;
+                    auto& metrics = this->metrics();
+                    metrics.energy_change = std::abs(cycle.e_corr - previous) * units::kHartreeInEv;
+                    previous = cycle.e_corr;
+                    if (cycle.residual() < tol() && !cycle.trivial)
+                    {
+                        // Re-evaluate the actual extrapolated amplitudes. The
+                        // update writes scratch but leaves the iterate intact.
+                        cycle.update();
+                        double sum = 0;
+                        for (std::size_t k = 0; k < cycle.t1.size(); ++k)
+                            sum += cycle.err[k] * cycle.err[k];
+                        for (int i = 0; i < cycle.no; ++i)
+                            for (int a = 0; a < cycle.nv; ++a)
+                                for (int j = 0; j <= i; ++j)
+                                    for (int b = 0; b < (i == j ? a + 1 : cycle.nv); ++b)
+                                    {
+                                        const double d = cycle.t2new(i, j, a, b) - cycle.t2(i, j, a, b);
+                                        sum += d * d;
+                                    }
+                        *packed = std::sqrt(sum);
+                        metrics.residual = *packed;
+                    }
+                }
+            }
             if (this->poll_criteria_(it) != ATV::Verdict::Continue)
                 break;
         }
@@ -1130,6 +1229,40 @@ CCSDResult CCSD<Method>::walk_amplitudes(Frame& frame, Write write, const PriorE
         this->teardown_pass();
         throw;
     }
+}
+
+template <typename Method>
+CCSDDensityResult CCSD<Method>::calc_density(Frame& frame)
+    requires std::is_same_v<Method, RHF>
+{
+    if (units::needs_conversion(frame, "electronic"))
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return calc_density(native); });
+    auto& mf = *mf_;
+    if (mf.periodic() || mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty() ||
+        mf.x2c() || mf.level_shift() != 0 || mf.mom() != MomStyle::Off || mf.is_cpmd() || mf.is_xl_bomd() ||
+        mf.solvent_eps_ > 0)
+        throw std::invalid_argument("CCSD density requires canonical molecular all-electron RHF with exact integrals");
+    const auto prior = capture(frame);
+    drive_converged(mf, static_cast<const Frame&>(frame), nullptr, "CCSD::calc_density");
+    mf.materialize_eri_();
+    typename Loop::Hold hold(*this, mf.integral_view_(), mf.determinant(), mf.energy());
+    double t_norm = 0;
+    walk_amplitudes(frame, Write::None, prior, max_iter(), &t_norm);
+    auto& right = *loop_->cycle;
+    right.diis.reset();
+    internal::CcsdLambda left(right);
+    double lambda_norm = 0;
+    if (!right.trivial)
+    {
+        LambdaUpdate update(left, right, diis_history());
+        AmplitudeConverged criterion(*this, "ccsd_lambda");
+        lambda_norm = LambdaIteration{}.solve(frame, update, criterion, max_iter());
+    }
+    auto result = left.density(mf.determinant().coefficients(SlaterDeterminant::Spin::alpha), frozen_);
+    result.t_residual = t_norm;
+    result.lambda_residual = lambda_norm;
+    store_energy(frame, result.e_tot * units::kHartreeInEv, Write::Overwrite, prior);
+    return result;
 }
 
 template <typename Method>

@@ -349,6 +349,16 @@ ATV_CALL("ccsd", waters, 4, {
     auto hf = rhf();
     return CCSD{hf}.calc_energy(frame).e_tot;
 });
+ATV_CALL("ccsd-density", waters, 4, {
+    RHF hf{BasisSet::STO3G, 0, 1e-12, water_chain::kMaxIterations};
+    hf.set_init_guess(InitGuess::Hcore);
+    hf.set_convergence(1e-12, 1e-9);
+    CCSD method{hf};
+    method.set_convergence(1e-11);
+    method.set_max_iter(100);
+    method.set_diis(8);
+    return method.calc_density(frame).e_tot;
+});
 ATV_CALL("ccsd-t", waters, 4, {
     auto hf = rhf();
     return CCSD{hf}.ccsd_t(frame).e_tot;

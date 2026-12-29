@@ -15,6 +15,7 @@ CASCIResult = _cpp.CASCIResult
 CASSCF = _cpp.CASSCF
 CASSCFResult = _cpp.CASSCFResult
 CCSD = _cpp.CCSD
+CCSDDensityResult = _cpp.CCSDDensityResult
 CCSDResult = _cpp.CCSDResult
 Counterpoise = _cpp.Counterpoise
 CounterpoiseResult = _cpp.CounterpoiseResult

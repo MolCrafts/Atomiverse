@@ -58,6 +58,44 @@ The amplitude tolerance bounds the largest absolute change before mixing.
 Exhausting the iteration cap raises `ValueError`. With no virtual orbitals,
 the correlation energy and amplitude iteration count are both zero.
 
+### One- and two-body densities
+
+Use the H₂ frame above to obtain both reduced density matrices from one solve.
+
+```python
+import atomiverse as atv
+
+cc = atv.scf.CCSD(atv.scf.RHF("STO-3G", tol=1e-12))
+cc.set_convergence(1e-11)
+state = cc.calc_density(frame)
+d, gamma = state.rdm1, state.rdm2
+print(state.e_tot, state.e_corr, d.shape, gamma.shape)
+print(state.t_residual, state.lambda_residual)
+```
+
+The dimensionless, spin-summed arrays use the working AO basis. Each access
+returns an independent NumPy copy. For overlap \(S\), \(\mathrm{Tr}(SD)=N\).
+The chemist ordering of \(\Gamma_{pqrs}\) gives the total energy in Hartree as
+\(E_\mathrm{nuc}+\mathrm{Tr}(hD)+\frac12\sum_{pqrs}(pq|rs)\Gamma_{pqrs}\).
+Reversing both pairs preserves the tensor. Reversing just one generally changes it.
+
+The calculation keeps canonical molecular RHF orbitals fixed and solves for
+amplitude response only. For \(L=E+\lambda^T R\), stationarity gives
+\(J^T\lambda=-\partial E/\partial T\). Differentiating the same Lagrangian
+with respect to the one- and two-electron integrals yields both densities.
+The implementation absorbs singles into different bra and ket orbital factors,
+then differentiates the doubles contractions in reverse order. This costs
+\(O(n^6)\) per iteration and \(O(n^4)\) memory for \(n\) basis functions.
+It includes neither orbital response nor triples.
+
+Use an unshifted, all-electron reference with exact integrals. Set
+`cc.set_frozen(k)` to exclude the lowest \(k\) occupied orbitals from
+correlation while retaining at least one. Both densities include every electron.
+Without virtual orbitals the result is the determinant density. The reported
+norms cover singles and one triangle of doubles in occupied–virtual pair order.
+The right solve also requires energy changes below \(10^{-12}\) Ha.
+A failed solve raises `ValueError` before publishing the total in Frame units.
+
 ### Call
 
 `cpu::scf::CCSD<RHF>` is `cpu::Driver<cc::Phase>`, the same preset shape as
