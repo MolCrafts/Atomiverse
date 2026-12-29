@@ -23,7 +23,7 @@ class TkatchenkoScheffler
     /// @brief Solve RKS once and write the corrected energy in Frame units.
     /// @param frame Isolated molecule in run units (default Å). Forces are unchanged.
     /// @return Total [Ha] with the bare reference's convergence and iteration count.
-    electronic::EnergyResult calc_energy(Frame& frame);
+    ATV::electronic::EnergyResult calc_energy(Frame& frame);
     /// @brief Solve RHF and publish the corrected energy and forces.
     /// @param frame Isolated molecule in run units (default Å).
     /// @return RHF + TS energy [eV] and forces [eV/Å].

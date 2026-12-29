@@ -201,7 +201,7 @@ auto TkatchenkoScheffler::calculate_(Method& method, Frame& frame)
     return result;
 }
 
-electronic::EnergyResult TkatchenkoScheffler::calc_energy(Frame& frame)
+ATV::electronic::EnergyResult TkatchenkoScheffler::calc_energy(Frame& frame)
 {
     correction_.reset();
     if (!std::holds_alternative<RKS*>(reference_))
