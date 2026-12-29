@@ -228,8 +228,24 @@ struct Reader
     }
 };
 
+void write_mix(Writer& w, LJCutMix mix)
+{
+    if (mix > LJCutMix::sixthpower)
+        throw std::invalid_argument("task_codec: invalid LJ mixing rule");
+    w.u8(static_cast<std::uint8_t>(mix));
+}
+
+LJCutMix read_mix(Reader& r)
+{
+    const auto mix = static_cast<LJCutMix>(r.u8());
+    if (mix > LJCutMix::sixthpower)
+        throw std::runtime_error("task_codec: invalid LJ mixing rule");
+    return mix;
+}
+
 void write(Writer& w, const PairLJCutParams& p)
 {
+    (void)p.typed();
     w.f64(p.epsilon);
     w.f64(p.sigma);
     w.f64(p.cutoff);
@@ -240,6 +256,7 @@ void write(Writer& w, const PairLJCutParams& p)
     w.r4_rows(p.r4);
     w.u8(p.tail ? 1 : 0);
     w.u8(p.energy_shift ? 1 : 0);
+    write_mix(w, p.mix);
 }
 
 PairLJCutParams read_pair_lj(Reader& r)
@@ -255,6 +272,8 @@ PairLJCutParams read_pair_lj(Reader& r)
     p.r4 = r.r4_rows();
     p.tail = r.u8() != 0;
     p.energy_shift = r.u8() != 0;
+    p.mix = read_mix(r);
+    (void)p.typed();
     return p;
 }
 void write(Writer& w, const NeighborListParams& p)
@@ -427,7 +446,7 @@ void write(Writer& w, const CoulLongParams& p)
     w.f64(p.s14);
 }
 // Declaration order: rows, alpha, cutoff, six special weights, the shift
-// byte, r^-4 rows, the tail byte — `read_pair_lj_coul_long` reads the same
+// byte, r^-4 rows, tail, switch radius and mixing rule — `read_pair_lj_coul_long` reads the same
 // sequence.
 void write(Writer& w, const PairLJCutCoulLongParams& p)
 {
@@ -444,6 +463,7 @@ void write(Writer& w, const PairLJCutCoulLongParams& p)
     w.r4_rows(p.r4);
     w.u8(p.tail ? 1 : 0);
     w.f64(p.switch_inner);
+    write_mix(w, p.mix);
 }
 void write(Writer& w, const KSpacePmeParams& p)
 {
@@ -930,6 +950,7 @@ PairLJCutCoulLongParams read_pair_lj_coul_long(Reader& r)
     p.r4 = r.r4_rows();
     p.tail = r.u8() != 0;
     p.switch_inner = r.f64();
+    p.mix = read_mix(r);
     return p;
 }
 

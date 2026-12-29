@@ -20,7 +20,9 @@
 #include <nanobind/stl/vector.h>
 
 #include <algorithm>
+#include <array>
 #include <stdexcept>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -59,6 +61,18 @@ using namespace ATV;
 
 namespace
 {
+constexpr std::array<std::string_view, 3> kLJMixNames{"arithmetic", "geometric", "sixthpower"};
+
+LJCutMix lj_mix(const std::vector<LJTypeCoeff>& rows, std::string_view name)
+{
+    if (rows.empty())
+        throw nb::value_error("LJ mixing needs at least one coefficient row");
+    const auto rule = std::find(kLJMixNames.begin(), kLJMixNames.end(), name);
+    if (rule == kLJMixNames.end())
+        throw nb::value_error("mix must be arithmetic, geometric or sixthpower");
+    return static_cast<LJCutMix>(rule - kLJMixNames.begin());
+}
+
 void init_colloid(cpu::PairColloid* self, const std::map<std::pair<int, int>, std::vector<double>>& coeffs,
                   double cutoff, bool shift, std::array<double, 3> special)
 {
@@ -475,7 +489,7 @@ void bind_potentials(nb::module_& m)
             "and an "
             "optional per-pair LJ cutoff [length]. Leave the cutoff unset for lj/cubic, which derives "
             "it from sigma. For lj/cut, listed rows default to the global cutoff and missing pairs "
-            "mix cutoffs arithmetically from the diagonals.")
+            "mix diagonal cutoffs with the selected distance rule.")
         .def_ro("type_i", &LJTypeCoeff::type_i)
         .def_ro("type_j", &LJTypeCoeff::type_j)
         .def_ro("epsilon", &LJTypeCoeff::epsilon)
@@ -626,18 +640,23 @@ void bind_potentials(nb::module_& m)
         .def(
             "__init__",
             [](cpu::task::PairLJCutParams* p, std::vector<LJTypeCoeff> coeffs, double cutoff, double s12, double s13,
-               double s14, bool energy_shift) {
-                new (p) cpu::task::PairLJCutParams{0.0, 0.0,   cutoff,      s12, s13, s14, std::move(coeffs),
-                                                   {},  false, energy_shift};
+               double s14, bool energy_shift, std::string_view mix) {
+                const auto rule = lj_mix(coeffs, mix);
+                new (p) cpu::task::PairLJCutParams{0.0, 0.0,   cutoff,       s12, s13, s14, std::move(coeffs),
+                                                   {},  false, energy_shift, rule};
             },
             nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("s12") = 1.0, nb::arg("s13") = 1.0, nb::arg("s14") = 1.0,
-            nb::arg("energy_shift") = true,
+            nb::arg("energy_shift") = true, nb::arg("mix") = "arithmetic",
             "Per-type form: a list of LJTypeCoeff rows (types are the frame's "
             "force-field type, molpy atoms.type_id) and the global cutoff "
-            "[length]. Unlisted pairs mix Lorentz-Berthelot (geometric "
-            "epsilon, arithmetic sigma and cutoff); a type with no diagonal "
+            "[length]. Unlisted pairs use mix='arithmetic' (Lorentz-Berthelot), "
+            "'geometric' or 'sixthpower' (Waldman-Hagler) for LJ parameters "
+            "including the LJ cutoff. A type with no diagonal "
             "row has no LJ site. With energy_shift (default on) every pair is "
             "shifted at its own cutoff.")
+        .def_prop_ro(
+            "mix", [](const cpu::task::PairLJCutParams& p) { return kLJMixNames.at(static_cast<std::size_t>(p.mix)); },
+            "Mixing rule for unlisted LJ pairs.")
         .def(
             "set_r4_attraction",
             [](cpu::task::PairLJCutParams& self, std::vector<R4TypeCoeff> rows) { self.r4 = std::move(rows); },
@@ -866,18 +885,25 @@ void bind_potentials(nb::module_& m)
         "Fused typed Lennard-Jones + Ewald real-space Coulomb, on CPU and CUDA "
         "MD.\n\n"
         "The real-space half of an Ewald split: the run must also install "
-        "KSpacePME at the SAME alpha. Defaults match the C++ class: Amber "
+        "a reciprocal solver at the same alpha. Defaults match the C++ class: Amber "
         "special bonds (LJ 0/0/0.5, Coulomb 0/0/5/6) and LJ shifted at each "
         "pair's own cutoff.")
         .def(
             "__init__",
-            [](cpu::task::PairLJCutCoulLongParams* p, std::vector<LJTypeCoeff> coeffs, double alpha, double cutoff) {
-                new (p) cpu::task::PairLJCutCoulLongParams{std::move(coeffs), alpha, cutoff};
+            [](cpu::task::PairLJCutCoulLongParams* p, std::vector<LJTypeCoeff> coeffs, double alpha, double cutoff,
+               std::string_view mix) {
+                const auto rule = lj_mix(coeffs, mix);
+                new (p) cpu::task::PairLJCutCoulLongParams{
+                    .coeffs = std::move(coeffs), .alpha = alpha, .cutoff = cutoff, .mix = rule};
             },
-            nb::arg("coeffs"), nb::arg("alpha"), nb::arg("cutoff"),
+            nb::arg("coeffs"), nb::arg("alpha"), nb::arg("cutoff"), nb::arg("mix") = "arithmetic",
             "Construct from LJTypeCoeff rows, the Ewald alpha [1/length] and "
             "the Coulomb (and global LJ) cutoff [length]. Unlisted pairs mix "
-            "Lorentz-Berthelot with arithmetic cutoffs.")
+            "by 'arithmetic' (default), 'geometric' or 'sixthpower', including their LJ cutoffs.")
+        .def_prop_ro(
+            "mix",
+            [](const cpu::task::PairLJCutCoulLongParams& p) { return kLJMixNames.at(static_cast<std::size_t>(p.mix)); },
+            "Mixing rule for unlisted LJ pairs.")
         .def(
             "set_special_bonds",
             [](cpu::task::PairLJCutCoulLongParams& self, double lj12, double lj13, double lj14, double c12, double c13,
