@@ -3,8 +3,8 @@
 ///        distorted water clusters of nddo_water.h (AM1, RM1; --size waters,
 ///        default 16; FP64, one thread).
 ///
-/// semiempirical.nddo-energy.cpu-cold: each sample constructs a fresh method
-/// and calls run(). semiempirical.nddo-energy.cpu-warm: one method,
+/// semiempirical.nddo-energy-cold-cpu: each sample constructs a fresh method
+/// and calls run(). semiempirical.nddo-energy-warm-cpu: one method,
 /// kWarmCalls untimed calls per --warmup, then --steps calls per sample at
 /// the fixed geometry (accepted density reused).
 /// Checks: the monomer (--size 1) energy and charges against the OpenMOPAC
@@ -41,7 +41,7 @@ void check_pin_energy(Session& s, const nddo_water::Result& r, std::string_view 
     nddo_water::check_vector(s, "mopac_max_charge", true, r.mulliken_charges, p.charges, 1e-7, "e", source);
 }
 
-ATV_PERF_CASE(s, {"semiempirical.nddo-energy.cpu-cold",
+ATV_PERF_CASE(s, {"semiempirical.nddo-energy-cold-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "CPU NDDO run() (energy, charges): fresh method per call",
@@ -77,7 +77,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.cpu-cold",
     });
 }
 
-ATV_PERF_CASE(s, {"semiempirical.nddo-energy.cpu-warm",
+ATV_PERF_CASE(s, {"semiempirical.nddo-energy-warm-cpu",
                   Backend::cpu,
                   Scope::steady_loop,
                   "CPU NDDO run() (energy, charges): one reused method",
