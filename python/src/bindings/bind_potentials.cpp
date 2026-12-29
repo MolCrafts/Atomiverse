@@ -58,6 +58,19 @@ using namespace ATV;
 
 namespace
 {
+void init_colloid(cpu::PairColloid* self, const std::map<std::pair<int, int>, std::vector<double>>& coeffs,
+                  double cutoff, bool shift, std::array<double, 3> special)
+{
+    std::map<std::pair<int, int>, cpu::PairColloid::Coefficient> rows;
+    for (const auto& [key, v] : coeffs)
+    {
+        if (v.size() != 4 && v.size() != 5)
+            throw std::invalid_argument("Colloid needs four or five values per pair");
+        rows.try_emplace(key, v[0], v[1], v[2], v[3], v.size() == 5 ? std::optional(v[4]) : std::nullopt);
+    }
+    new (self) cpu::PairColloid(rows, cutoff, shift, special);
+}
+
 void validate_coulomb_weights(double s12, double s13, double s14)
 {
     if (!std::isfinite(s12) || !std::isfinite(s13) || !std::isfinite(s14))
@@ -498,20 +511,8 @@ void bind_potentials(nb::module_& m)
         "(Hamaker energy, sigma, diameter_i, diameter_j[, cutoff]) in run units. "
         "Zero diameter means a point. Center cutoffs must exceed contact. "
         "Shift subtracts the cutoff energy. Special weights scale 1-2, 1-3 and 1-4 pairs.")
-        .def(
-            "__init__",
-            [](Colloid* self, const std::map<std::pair<int, int>, std::vector<double>>& coeffs, double cutoff,
-               bool shift, Weights special) {
-                std::map<std::pair<int, int>, Colloid::Coefficient> rows;
-                for (const auto& [key, v] : coeffs)
-                {
-                    if (v.size() != 4 && v.size() != 5)
-                        throw std::invalid_argument("Colloid needs four or five values per pair");
-                    rows.try_emplace(key, v[0], v[1], v[2], v[3], v.size() == 5 ? std::optional(v[4]) : std::nullopt);
-                }
-                new (self) Colloid(rows, cutoff, shift, special);
-            },
-            nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def("__init__", &init_colloid, nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("shift") = false,
+             nb::arg("special") = Weights{1, 1, 1})
         .def_prop_ro(
             "cutoff", [](const Colloid& pair) { return pair.pair_cutoff(); }, "Largest center cutoff [length].");
 
