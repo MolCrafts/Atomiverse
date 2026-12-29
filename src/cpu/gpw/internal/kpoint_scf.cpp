@@ -1089,7 +1089,9 @@ void KpointScf::finish_()
         return rho;
     };
     if (nonlocal_)
+    {
         nonlocal_.finish(res_, total_density(res_.P_k, res_.P_k_beta));
+    }
     else
     {
         res_.e_disp = ions_.dispersion;

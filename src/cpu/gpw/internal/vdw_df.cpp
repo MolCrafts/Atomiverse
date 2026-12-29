@@ -232,7 +232,9 @@ NonlocalGrid::~NonlocalGrid() = default;
 const NonlocalVdwOnGrid& NonlocalGrid::evaluate(const std::vector<double>& rho, bool potential)
 {
     using ATV::gpw::NonlocalCorrelation;
-    const auto kind = functional_.value();
+    if (!functional_)
+        throw std::logic_error("GPW: select a nonlocal functional before evaluating its grid");
+    const auto kind = *functional_;
     if (kind == NonlocalCorrelation::vv10)
     {
         vv10_->evaluate(rho, potential, result_);

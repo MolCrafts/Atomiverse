@@ -21,6 +21,7 @@ ATV_PERF_CASE(s, {"gpw.vv10-cpu", Backend::cpu, Scope::warm_e2e, "GPW PBE + orig
     constexpr int side = 3;
     constexpr int atoms = 3 * side * side * side;
     constexpr double spacing = 3.15; // Å
+    constexpr double dx[] = {0., 0.7586, -0.7586};
     constexpr double edge = side * spacing;
     cpu::Frame cell(atoms);
     cell.box = cpu::Box::orthorhombic(edge, edge, edge);
@@ -29,9 +30,8 @@ ATV_PERF_CASE(s, {"gpw.vv10-cpu", Backend::cpu, Scope::warm_e2e, "GPW PBE + orig
         const int site = i / 3;
         const int atom = i % 3;
         cell.span(kAtom_atomic_number)[i] = atom == 0 ? 8 : 1;
-        cell.span(kAtom_x)[i] = spacing * (site / (side * side) + 0.5) + (atom == 0   ? 0.
-                                                                          : atom == 1 ? 0.7586
-                                                                                      : -0.7586);
+        const int plane = site / (side * side);
+        cell.span(kAtom_x)[i] = spacing * (plane + 0.5) + dx[atom];
         cell.span(kAtom_y)[i] = spacing * (site / side % side + 0.5);
         cell.span(kAtom_z)[i] = spacing * (site % side + 0.5) + (atom == 0 ? 0. : 0.5043);
     }
