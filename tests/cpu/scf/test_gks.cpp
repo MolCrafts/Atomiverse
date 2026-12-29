@@ -45,7 +45,7 @@ TEST(GKS, CalcEnergyAppliesTeamAndTearsDownWhenCycleRejectsSeed)
     omp_set_num_threads(1);
     struct Probe final : atv_test::component::ProbeStub<ATV::cpu::Component>
     {
-        void destroy(const ATV::cpu::DestroyContext&) override { threads = omp_get_max_threads(); }
+        void destroy(const ATV::cpu::DestroyContext& /*ctx*/) override { threads = omp_get_max_threads(); }
         int threads = 0;
     } probe;
     auto frame = atv_test::scf::make_h2_frame();
