@@ -113,6 +113,37 @@ PINS = {
             [0.9320647664638588, -3.736985278403532, -1.4409273269656488],
         ],
     },
+    # Same LAMMPS input with timestep 0.005, run 20. The longer drift resolves
+    # a change of transverse axes in the linear body's split rotation.
+    20: {
+        "kt": 0.7896239394184665,
+        "kr": 1.0103377445109991,
+        "omega": [
+            [-0.0031044524618117405, -1.1543948377855793, -0.701680589541064],
+            [-0.08388156523303875, 0.39867428604131433, -0.6421733857031504],
+        ],
+        "x": [
+            [3.0347318278610067, 3.037770636797638, 2.970976393461484],
+            [4.156126401791041, 2.988843104445416, 3.046509870398558],
+            [5.307530774959135, 3.3079789305950578, 3.207341804278058],
+            [6.4882799221496015, 3.465871475992839, 3.379972611252932],
+            [5.628331073239215, 4.399535852169048, 3.675199320608968],
+        ],
+        "v": [
+            [0.6848609082682616, 0.6366983978051353, -0.4891004573420616],
+            [0.5633339526664111, -0.14992791784981485, 0.8055835431217908],
+            [-0.7686347601388877, 0.14125314939027148, 0.12898394810604985],
+            [-0.5984169059640625, -0.6025119858306435, -0.3549946489905948],
+            [0.11885680516827823, -0.025511643514949695, -0.09047238489518539],
+        ],
+        "f": [
+            [0.209665876234418, 0.0019818196587039613, 0.016631670607546414],
+            [2.147755340451038, 0.6918022325091767, 0.3335134543369521],
+            [0.5957374760618079, 1.800459863471588, 0.9187329486483784],
+            [-3.7196411054382272, 1.2890057753362851, 0.1748479160225851],
+            [0.7664824126909637, -3.783249690975754, -1.4437259896154622],
+        ],
+    },
 }
 
 
@@ -140,10 +171,11 @@ def test_run_mixed_bodies(steps):
 
 
 @pytest.mark.parametrize("edit", ["translation", "cell"])
-def test_run_preserves_baths_across_geometry_refresh(edit):
+@pytest.mark.parametrize("dt, steps", [(0.001, 8), (0.005, 20)])
+def test_run_preserves_baths_across_geometry_refresh(edit, dt, steps):
     # A translation or a larger empty margin leaves every minimum image unchanged.
     frame = _frame()
-    rb = atv.md.integrator.RigidNVT(0.8, 0.05, 0.001)
+    rb = atv.md.integrator.RigidNVT(0.8, 0.05, dt)
     md = _driver(rb)
     md.run(frame, 4)
     if edit == "translation":
@@ -151,8 +183,15 @@ def test_run_preserves_baths_across_geometry_refresh(edit):
         atoms.insert("x", np.asarray(atoms["x"]) + 1.0)
     else:
         frame.box = molpy.Box.cube(14.0)
-    md.run(frame, 4)
-    pin = PINS[8]
+    md.run(frame, steps - 4)
+    pin = PINS[steps]
+    atoms = frame["atoms"]
+    shift = [1.0, 0.0, 0.0] if edit == "translation" else 0.0
+    xyz = np.column_stack([atoms[k] for k in "xyz"])
+    np.testing.assert_allclose(xyz, np.asarray(pin["x"]) + shift, rtol=1e-8, atol=1e-10)
+    forces = np.column_stack([atoms["f" + k] for k in "xyz"])
+    np.testing.assert_allclose(forces, pin["f"], rtol=1e-8, atol=0)
+    np.testing.assert_allclose(rb.angular_velocities, pin["omega"], rtol=1e-8, atol=1e-10)
     assert rb.translational_energy == pytest.approx(pin["kt"], rel=1e-8, abs=0)
     assert rb.rotational_energy == pytest.approx(pin["kr"], rel=1e-8, abs=0)
     velocities = np.column_stack([frame["atoms"]["v" + k] for k in "xyz"])

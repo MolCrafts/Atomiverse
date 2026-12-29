@@ -9,6 +9,7 @@
 #include "atomiverse/cpu/frame/input_snapshot.h"
 
 #include <array>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -97,12 +98,12 @@ class RigidNVT final : public Integrator, public TimestepProvider, public Constr
         initial,
         final
     };
-    void refresh_geometry_(const BuildContext& ctx);
+    void refresh_geometry_(const BuildContext& ctx, std::span<unsigned char> translated = {});
     void prepare_(const Context& ctx, const Frame& frame) const;
     void principal_axes_(const Frame& frame) const;
     void chain_(std::vector<Link>& links, double twice_ke, double thermal, int modes) const;
     template <Stage stage>
-    void update_(const BuildContext& ctx);
+    void update_(const BuildContext& ctx, std::span<const unsigned char> keep_momenta = {});
     double target_, tau_, dt_;
     int length_, iterations_, order_;
     std::array<double, 5> stages_{};

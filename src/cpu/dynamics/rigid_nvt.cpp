@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <unordered_set>
 #include <utility>
@@ -164,11 +165,46 @@ void RigidNVT::count_constraints_by_type(const Context& ctx, const Frame& frame,
         tally_constraints(by_type, types[prepared_.members[b.begin].row], b.constraints());
 }
 
-void RigidNVT::refresh_geometry_(const BuildContext& ctx)
+void RigidNVT::refresh_geometry_(const BuildContext& ctx, std::span<unsigned char> translated)
 {
     const int removed = n_constraints(ctx.runtime, ctx.frame);
     if (ctx.runtime.md.n_dof_global != ATV::md::degrees_of_freedom(ctx.frame.nlocal(), removed))
         throw std::invalid_argument("RigidNVT cannot be combined with additional constraints");
+    // Continuations keep membership and masses. Both lists are ordered by body ID and tag.
+    // Equal moments leave the transverse axes arbitrary, but the split drift depends on
+    // their order. Keep the propagated frame when only the unwrapped centre moved.
+    for (std::size_t i = 0; i < translated.size(); ++i)
+    {
+        const auto& old = state_.bodies[i];
+        auto& next = prepared_.bodies[i];
+        bool same = true;
+        for (int j = old.begin; j < old.end && same; ++j)
+        {
+            const auto& arm = state_.members[j].arm;
+            const auto& incoming = prepared_.members[j].arm;
+            for (int k = 0; k < 3; ++k)
+            {
+                // Account for rounding when writing and re-centring absolute site coordinates.
+                const double scale = std::max({std::abs(old.center[k]), std::abs(next.center[k]), std::abs(arm[k])});
+                if (std::abs(incoming[k] - arm[k]) > 16 * std::numeric_limits<StorageReal>::epsilon() * scale)
+                {
+                    same = false;
+                    break;
+                }
+            }
+        }
+        if (!same)
+            continue;
+        translated[i] = 1;
+        const Vec3 center = next.center;
+        next = old;
+        next.center = center;
+        for (int j = old.begin; j < old.end; ++j)
+        {
+            prepared_.members[j].arm = state_.members[j].arm;
+            prepared_.members[j].local = state_.members[j].local;
+        }
+    }
     state_ = std::move(prepared_);
     source_ = nullptr;
     partials_.resize((state_.bodies.size() + kBodiesPerBlock - 1) / kBodiesPerBlock);
@@ -184,10 +220,19 @@ void RigidNVT::build(const BuildContext& ctx)
 
 void RigidNVT::invalidate_inputs(InputChange changes, const BuildContext& ctx)
 {
-    const bool geometry = has_input_change(changes, InputChange::Geometry | InputChange::Cell);
-    if (geometry)
-        refresh_geometry_(ctx);
-    if (geometry || has_input_change(changes, InputChange::Velocity))
+    const bool velocity = has_input_change(changes, InputChange::Velocity);
+    if (has_input_change(changes, InputChange::Geometry | InputChange::Cell))
+    {
+        std::vector<unsigned char> translated(state_.bodies.size());
+        refresh_geometry_(ctx, translated);
+        if (!velocity)
+        {
+            if (std::ranges::find(translated, 0) != translated.end())
+                update_<Stage::project>(ctx, translated);
+            return;
+        }
+    }
+    if (velocity)
         update_<Stage::project>(ctx);
 }
 
@@ -227,7 +272,7 @@ void RigidNVT::chain_(std::vector<Link>& links, double twice_ke, double thermal,
 // half angle therefore gives a plane rotation of the other two columns by
 // delta*(L.e_k)/I_k. This evolves R directly without a quaternion sign choice.
 template <RigidNVT::Stage stage>
-void RigidNVT::update_(const BuildContext& ctx)
+void RigidNVT::update_(const BuildContext& ctx, std::span<const unsigned char> keep_momenta)
 {
     auto& frame = ctx.frame;
     if (state_.revision != frame.row_revision())
@@ -286,8 +331,11 @@ void RigidNVT::update_(const BuildContext& ctx)
             auto& axes = b.axis;
             if constexpr (stage == Stage::project)
             {
-                b.velocity = linear / b.mass;
-                b.momentum = angular;
+                if (keep_momenta.empty() || !keep_momenta[i])
+                {
+                    b.velocity = linear / b.mass;
+                    b.momentum = angular;
+                }
             }
             else if constexpr (stage == Stage::initial)
             {

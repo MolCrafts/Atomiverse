@@ -932,6 +932,8 @@ void bind_md(nb::module_& m)
         "Fixed-cell rigid dynamics with separate global translation and rotation chains. "
         "Supply positive atoms.body_id values, masses and image flags for split bodies. "
         "Attach each instance to only one live MD driver. Geometry edits preserve both chains. "
+        "Translations and cell edits that leave unwrapped offsets and velocities unchanged "
+        "preserve the body axes and momenta. "
         "Body velocities are in ascending ID order and all outputs use run units.")
         .def(nb::init<double, double, double, int, int, int>(), nb::arg("temperature"), nb::arg("tau"), nb::arg("dt"),
              nb::arg("tchain") = 10, nb::arg("titer") = 1, nb::arg("order") = 3)
