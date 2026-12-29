@@ -23,12 +23,12 @@ class Dissection
         : matrix_(matrix), order_(matrix.size()), position_(matrix.size()), level_(matrix.size())
     {
         std::iota(order_.begin(), order_.end(), 0);
-        position_ = order_;
+        std::iota(position_.begin(), position_.end(), 0);
         split(0, matrix.size());
     }
 
-    int row(int i) const { return order_[i]; }
-    int index(int row) const { return position_[row]; }
+    [[nodiscard]] int row(int i) const { return order_[i]; }
+    [[nodiscard]] int index(int row) const { return position_[row]; }
 
   private:
     const SparseMatrix& matrix_;
@@ -146,8 +146,12 @@ linalg::RealVector SparseCholesky::solve(const SparseMatrix& matrix, const linal
     std::vector<int> parent(n, -1);
     const auto offsets = column_offsets(matrix, permutation, parent);
     auto next = offsets;
-    std::vector<int> row(offsets.back()), mark(n, -1), reach(n);
-    std::vector<double> lower(offsets.back()), diagonal(n), work(n);
+    std::vector<int> row(offsets.back());
+    std::vector<int> mark(n, -1);
+    std::vector<int> reach(n);
+    std::vector<double> lower(offsets.back());
+    std::vector<double> diagonal(n);
+    std::vector<double> work(n);
     for (int i = 0; i < n; ++i)
     {
         // Stack the new part of each path ahead of any shared ancestor.
@@ -189,7 +193,7 @@ linalg::RealVector SparseCholesky::solve(const SparseMatrix& matrix, const linal
         // The nonnegative updates sum to original - pivot. Scale before
         // adding to avoid overflow for large stiffnesses.
         const double roundoff = (3.0 * (n - top) + 1) * std::numeric_limits<double>::epsilon();
-        if (!std::isfinite(pivot) || !(pivot > roundoff * original + roundoff * (original - pivot)))
+        if (!std::isfinite(pivot) || pivot <= 0 || !(pivot > roundoff * original + roundoff * (original - pivot)))
             throw std::runtime_error("SparseCholesky: stiffness is not positive definite or is numerically singular");
         diagonal[i] = pivot;
     }

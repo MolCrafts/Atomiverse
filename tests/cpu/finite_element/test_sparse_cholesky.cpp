@@ -63,6 +63,14 @@ TEST(SparseCholesky, SolveRejectsRigidModeEvenForCompatibleLoads)
     EXPECT_THROW((void)SparseCholesky{}.solve(free_bar, RealVector{0, 0}), std::runtime_error);
 }
 
+TEST(SparseCholesky, SolveRejectsPivotWithinRoundoff)
+{
+    // The last Schur complement is positive but only one ulp at unit scale.
+    constexpr double eps = std::numeric_limits<double>::epsilon();
+    const SparseMatrix nearly_free({{{0, 1}, {1, -1}}, {{0, -1}, {1, 1 + eps}}});
+    EXPECT_THROW((void)SparseCholesky{}.solve(nearly_free, RealVector{0, 0}), std::runtime_error);
+}
+
 TEST(SparseCholesky, SolveRejectsIndefiniteDespitePositiveDiagonal)
 {
     const SparseMatrix indefinite({{{0, 1}, {1, 2}}, {{0, 2}, {1, 1}}});
