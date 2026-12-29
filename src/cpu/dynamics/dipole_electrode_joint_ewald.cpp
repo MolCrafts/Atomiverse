@@ -535,14 +535,25 @@ void DipoleElectrodeJoint::wave_forces_(const ForceRows* forces, const Spans& s,
         for (int i = 0; i < s.n; ++i)
         {
             const auto phase = phase_at(i);
-            const Vec mu = moment_(i);
-            const double projection = dot(k, mu);
-            const auto term = phase * Phase(s.charge[i], projection);
+            const double q = s.charge[i];
+            double projection = 0;
+            Phase term;
+            if (mi_[i] < 0)
+            {
+                // With no dipole, the factor q + i k·μ is real and its strain derivative vanishes.
+                term = phase * q;
+            }
+            else
+            {
+                const Vec mu = moment_(i);
+                projection = dot(k, mu);
+                term = phase * Phase(q, projection);
+                for (int a = 0; a < 3; ++a)
+                    dip[a] += phase * mu[a];
+            }
             batch_[2 * static_cast<size_t>(i)] = term.real();
             batch_[2 * static_cast<size_t>(i) + 1] = term.imag();
-            sum += zero ? Phase(s.charge[i] * zero[i] - projection * phase.imag(), term.imag()) : term;
-            for (int a = 0; a < 3; ++a)
-                dip[a] += phase * mu[a];
+            sum += zero ? Phase(q * zero[i] - projection * phase.imag(), term.imag()) : term;
         }
         if (forces)
         {
