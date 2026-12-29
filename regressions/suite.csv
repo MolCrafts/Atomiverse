@@ -213,3 +213,4 @@ semiempirical.td-dftb3,semiempirical/td-dftb
 scf.wb97m,dft/ωb97m-v-ωb97m-no-vv10
 scf.wb97m-cation,dft/ωb97m-v-ωb97m-no-vv10
 scf.wb97m-triplet,dft/ωb97m-v-ωb97m-no-vv10
+montecarlo.identity-exchange,sampling/atom-identity-exchange

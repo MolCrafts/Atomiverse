@@ -104,7 +104,6 @@ sampling.cbmc,cpu,,,,,OpenMM,,3.24,,2026-12-27
 sampling.fep,cpu,"46,656 sites",,,,OpenMM,,4.67,,2026-12-27
 sampling.fep,cuda,"46,656 sites",,,,OpenMM,,5.24,,2026-12-27
 sampling.generalized-reptation,cpu,,,,,OpenMM,,1.81,,2026-12-28
-sampling.identity-exchange,cpu,,,,,OpenMM,,1.89,,2026-12-27
 sampling.umbrella,cpu,"32,768 atoms",1,,,OpenMM,,2.39,,2026-12-27
 sampling.umbrella-rmsd,cpu,"4,096 sites",,,,OpenMM,,1.25,,2026-12-28
 sampling.widom,cpu,"46,656 atoms",,,,OpenMM,,5.41,,2026-12-27
@@ -251,3 +250,4 @@ md.brownian-lj,cpu,"50653 atoms, LJ density 0.8, Brownian 100 steps, 2 MPI ranks
 scf.dmet,cpu,"92 H, STO-3G, 31 fragments",1,AMD EPYC 9655 96-Core Processor,1.47341,PySCF 2.15.1,3.68292,2.50,6371f3d75,2026-12-29
 semiempirical.dftb3-damping,cpu,"56 waters, 3ob-3-1, full third order, exponent 3.5, SCC 1e-10 e",1,AMD EPYC 9655 96-Core Processor,0.145926,DFTB+ 26.1,0.354674,2.43,140854232,2026-12-29
 scf.wb97m-point,cpu,"4096 waters, 50331648 spin points",1,AMD EPYC 9655 96-Core Processor,45.1876,PySCF 2.15.1 / LibXC 7.2.2,59.3824,1.31,1561c30cb,2026-12-29
+sampling.identity-exchange,cpu,"48013 atoms, 100 distinct terminal pairs, 6.75 A cutoff",1,AMD EPYC 9655 96-Core Processor,3.23247,OpenMM 8.6.1.dev-b399af4,14.4544,4.47,322273976,2026-12-29

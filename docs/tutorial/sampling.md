@@ -1100,13 +1100,25 @@ partially populated index is valid. Each trial draws one entry uniformly and
 swaps the two positions and all three image flags. Tags, types, species,
 masses, charges and bonds stay on their original rows. Each terminal must
 have exactly one bond to the same third atom, with matching bond types.
-Two unbonded atoms also qualify. Neither selected atom may occur in an
-angle, dihedral or improper. An invalid selection raises an error before
-the swap.
+Two unbonded atoms qualify if neither appears in a higher-order term.
 
-Here the two bond lengths exchange places, so the harmonic energy stays
-at 2 eV and the move is accepted. Adding a field or other interactions can
-change the energy and the Metropolis acceptance probability.
+Each affected angle must contain three distinct owned atoms. Each affected
+proper dihedral or improper must contain four. Repeated copies of a valid
+term are allowed if exchanging the two tags preserves the type and number
+of copies of every term.
+
+Terminals can only be endpoints of angles and proper dihedrals. Reading
+either path backwards counts as the same connectivity. Improper slots
+keep their exact order. For example,
+`(17, 41, 5, 6)` needs `(83, 41, 5, 6)` in the same improper list.
+An invalid selection raises an error before either row changes.
+
+Here the angle maps to its own reversal. The bond lengths exchange places,
+so the harmonic energy stays at 2 eV and the move is accepted. The driver
+scores the full trial in the stored term order. Directional coefficients,
+fields or different nonbonded interactions can change the energy. The
+proposal is its own inverse, so the acceptance probability is
+$\min(1, \exp[-\Delta U/(k_B T)])$.
 
 ```python
 import atomiverse as atv
@@ -1119,8 +1131,8 @@ frame.meta["units_style"] = "metal"
 atoms = molpy.Block()
 atoms.insert("tag", np.array([17, 41, 83], dtype=np.int32))
 atoms.insert("mass", np.array([1.0, 12.0, 2.0]))
-atoms.insert("x", np.array([2.0, 4.0, 5.0]))
-atoms.insert("y", np.full(3, 4.0))
+atoms.insert("x", np.array([2.0, 4.0, 4.0]))
+atoms.insert("y", np.array([4.0, 4.0, 5.0]))
 atoms.insert("z", np.full(3, 4.0))
 frame["atoms"] = atoms
 bonds = molpy.Block()
@@ -1128,12 +1140,19 @@ bonds.insert("atomi", np.array([0, 1], dtype=np.uint32))
 bonds.insert("atomj", np.array([1, 2], dtype=np.uint32))
 bonds.insert("type_id", np.zeros(2, dtype=np.uint32))
 frame["bonds"] = bonds
+angles = molpy.Block()
+for key, value in zip(("atomi", "atomj", "atomk", "type_id"), (0, 1, 2, 0)):
+    angles.insert(key, np.array([value], dtype=np.uint32))
+frame["angles"] = angles
 
 mc = atv.montecarlo.MC(300.0, 42, units="metal")
 mc.set_mover(atv.montecarlo.AtomIdentityExchangeMove(pairs=[(17, 83)]))
 mc.set_evaluator(atv.potentials.bond.Harmonic([2.0], [1.0]))
+mc.set_evaluator(atv.potentials.angle.Harmonic([1.0], [np.pi / 2]))
 mc.run(frame, 1)
-assert list(frame["atoms"]["x"]) == [5.0, 4.0, 2.0]
+assert list(frame["atoms"]["x"]) == [4.0, 4.0, 2.0]
+assert list(frame["atoms"]["y"]) == [5.0, 4.0, 4.0]
+assert np.isclose(mc.current_energy(), 2.0)
 ```
 
 ## Measure bidirectional work
