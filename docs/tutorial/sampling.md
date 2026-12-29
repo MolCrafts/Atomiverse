@@ -1002,6 +1002,11 @@ Frame. Set the unsigned integer column `atoms.group_mask` to 1 for each
 solute atom and 2 for each solvent atom. Each atom needs exactly one label.
 The default (`False`) couples every pair and ignores group membership.
 
+Python imports the labels with `kColMigrate` so they follow atoms through
+spatial sorting. When constructing a C++ Frame directly, set this bit in
+`ColumnSpec::flags` when inserting `atoms.group_mask`. Both terms reject
+a column without it in cross-only mode.
+
 At zero coupling the solute and solvent retain their internal interactions.
 Only pairs across the two groups contribute to `dU_dlambda()`, even at full
 coupling. A Frame with just one group therefore has zero derivative.

@@ -53,6 +53,7 @@ class PairCoulSoft : public Pair
     /// @param alpha   Soft-core strength (dimensionless, default 0.5).
     /// @param p       Soft-core λ power (dimensionless, default 1).
     /// @param cross_only Couple only unlike atoms.group_mask labels (1 or 2). Like pairs stay hard.
+    ///                   Set kColMigrate in the column flags so labels follow atoms through sorting.
     /// @throws std::invalid_argument if any length/α/p is non-positive.
     PairCoulSoft(double cutoff, double sigma_c, double alpha = 0.5, double p = 1.0, bool cross_only = false);
 
