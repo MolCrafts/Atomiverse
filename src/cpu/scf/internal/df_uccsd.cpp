@@ -66,6 +66,33 @@ DfUccsd::DfUccsd(const std::array<RealMatrix, 2>& factors, const CCSDSolution& s
                         &ch.vv(0, symmetric_pair(a, 0)));
         }
     }
+    // Cache <ma||ef> with the ef columns in the independent tau order
+    // (alpha first for mixed pairs), including the reversed ma channel.
+    for (int a = 0; a < 2; ++a)
+    {
+        for (int b = 0; b < 2; ++b)
+        {
+            const auto& u = spin_[a];
+            const auto& v = spin_[b];
+            const auto& e = spin_[std::min(a, b)];
+            const auto& f = spin_[std::max(a, b)];
+            auto& block = ovvv_[a][b];
+            if (!u.o || !v.o || !u.v || !v.v)
+                continue;
+            block.resize(std::array{u.o * v.v, e.v * f.v});
+            for (int m = 0; m < u.o; ++m)
+            {
+                for (int x = 0; x < v.v; ++x)
+                {
+                    for (int y = 0; y < e.v; ++y)
+                    {
+                        std::copy_n(&s.ovvv(m + u.first_o, x + v.first_v, y + e.first_v, f.first_v), f.v,
+                                    &block(m * v.v + x, y * f.v));
+                    }
+                }
+            }
+        }
+    }
     for (int i = 0; i < s.no; ++i)
     {
         for (int a = 0; a < s.nv; ++a)
@@ -78,7 +105,9 @@ DfUccsd::DfUccsd(const std::array<RealMatrix, 2>& factors, const CCSDSolution& s
         largest = std::max(largest, group.size());
     for (auto* array : {&x_, &y_, &w_, &z_})
         array->resize(largest * largest);
-    const size_t ov = static_cast<size_t>(std::max(s.n_alpha, s.n_beta)) * vmax;
+    const auto omax = static_cast<size_t>(std::max(s.n_alpha, s.n_beta));
+    const size_t ov = omax * vmax;
+    z_.resize(std::max(z_.size(), omax * omax * ov));
     input_.resize(ov * ov);
     output_.resize(ov * ov);
     rows_.resize(static_cast<size_t>(tile) * tile * aux);
@@ -91,15 +120,15 @@ DfUccsd::DfUccsd(const std::array<RealMatrix, 2>& factors, const CCSDSolution& s
 // triangle. The transpose gives the partner tile since B(b,f) = B(f,b).
 // Scratch O(tile² v² + o² v²), work O((naux + o²) v⁴).
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): nested orbital tiles and packed spin pairs
-void DfUccsd::virtual_ladder(const Tensor& tau, Tensor& ladder)
+void DfUccsd::virtual_ladder(const CCSDSolution& s, const Tensor& tau, Tensor& ladder)
 {
-    for (const auto& u : spin_)
+    for (int first = 0; first < 2; ++first)
     {
-        for (const auto& v : spin_)
+        for (int second = first; second < 2; ++second)
         {
-            if (&u == &spin_[1] && &v == spin_.data())
-                continue;
-            const bool same = &u == &v;
+            const auto& u = spin_[first];
+            const auto& v = spin_[second];
+            const bool same = first == second;
             const int pairs = same ? u.o * (u.o - 1) / 2 : u.o * v.o;
             const int vv = u.v * v.v;
             if (!pairs || !vv || (same && u.v < 2))
@@ -114,7 +143,7 @@ void DfUccsd::virtual_ladder(const Tensor& tau, Tensor& ladder)
                     for (int a = 0; a < u.v; ++a)
                     {
                         std::copy_n(&tau(i + u.first_o, j + v.first_o, a + u.first_v, v.first_v), v.v,
-                                    input_.data() + static_cast<size_t>(row) * vv + a * v.v);
+                                    input_.data() + static_cast<size_t>(row) * vv + static_cast<size_t>(a) * v.v);
                     }
                 }
             }
@@ -143,7 +172,8 @@ void DfUccsd::virtual_ladder(const Tensor& tau, Tensor& ladder)
                         {
                             for (int y = 0; y < ne; ++y)
                             {
-                                auto* dst = panel_.data() + (static_cast<size_t>(x) * v.v + b) * ef + y * v.v;
+                                auto* dst = panel_.data() + (static_cast<size_t>(x) * v.v + b) * ef +
+                                            static_cast<size_t>(y) * v.v;
                                 const auto* src = coulomb_.data() + (static_cast<size_t>(x) * ne + y) * packed;
                                 for (int f = 0; f < v.v; ++f)
                                     dst[f] = src[symmetric_pair(b, f)];
@@ -160,6 +190,30 @@ void DfUccsd::virtual_ladder(const Tensor& tau, Tensor& ladder)
                                     output_.data() + static_cast<size_t>(e) * v.v, vv);
                     }
                 }
+            }
+            // Z[ij,ma] = sum_ef tau_ijef <ma||ef>. The singles contribution
+            // is (Z^T t1 - t1^T Z)/2. Both mixed-spin ef orders contribute.
+            const double scale = same ? 0.5 : 1.;
+            const int ma = v.o * u.v;
+            const int mb = u.o * v.v;
+            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, pairs, ma, vv, scale, input_.data(), vv,
+                        ovvv_[second][first].data(), vv, 0., z_.data(), ma);
+            for (int ij = 0; ij < pairs; ++ij)
+            {
+                cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, u.v, v.v, v.o, 1.,
+                            z_.data() + static_cast<size_t>(ij) * ma, u.v, &s.t1(v.first_o, v.first_v), s.nv, 1.,
+                            output_.data() + static_cast<size_t>(ij) * vv, v.v);
+            }
+            if (!same)
+            {
+                cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, pairs, mb, vv, scale, input_.data(), vv,
+                            ovvv_[first][second].data(), vv, 0., z_.data(), mb);
+            }
+            for (int ij = 0; ij < pairs; ++ij)
+            {
+                cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, u.v, v.v, u.o, -1., &s.t1(u.first_o, u.first_v),
+                            s.nv, z_.data() + static_cast<size_t>(ij) * mb, v.v, 1.,
+                            output_.data() + static_cast<size_t>(ij) * vv, v.v);
             }
             row = 0;
             for (int i = 0; i < u.o; ++i)

@@ -17,13 +17,15 @@ TEST(DfUccsd, VirtualLadderContractsUnequalVirtualSpacesAndSameSpinExchange)
     // One auxiliary. B_alpha = [[2,1],[1,3]], B_beta = diag(4,5,6).
     const RealMatrix a = {{0., 0., 0., 0., 0., 2., 0., 0., 1., 3.}};
     const RealMatrix b = {{0., 0., 4., 0., 0., 5., 0., 0., 0., 6.}};
+    s.ovvv = xt::zeros<double>({3, 5, 5, 5});
+    s.t1 = xt::zeros<double>({3, 5});
     internal::DfUccsd work({a, b}, s);
     internal::DfUccsd::Tensor tau = xt::zeros<double>({3, 3, 5, 5});
     auto out = tau;
     tau(0, 2, 0, 4) = 2.;
     tau(1, 0, 1, 0) = 1.;
     tau(1, 0, 0, 1) = -1.;
-    work.virtual_ladder(tau, out);
+    work.virtual_ladder(s, tau, out);
     // B_alpha tau B_beta^T and det(B_alpha) times the antisymmetric unit.
     EXPECT_DOUBLE_EQ(out(0, 2, 0, 4), 24.);
     EXPECT_DOUBLE_EQ(out(0, 2, 1, 4), 12.);

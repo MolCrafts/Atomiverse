@@ -275,7 +275,8 @@ Tiling the virtual pairs avoids storing a four-virtual tensor. The occupied
 ladder also supplies the quadratic doubles term of the virtual ladder.
 
 Use exact integrals for spin-flip EOM. The fitted energy assumes a
-ground-state molecule without an embedding environment or effective core potentials.
+ground-state molecule with full exchange and no dispersion correction,
+embedding environment or effective core potentials.
 UCCSD treats all electrons and provides neither triples
 corrections nor gradients. The example does not compute λ amplitudes,
 a density or a Hessian.

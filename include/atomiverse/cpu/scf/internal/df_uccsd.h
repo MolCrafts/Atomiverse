@@ -28,7 +28,7 @@ class DfUccsd
   public:
     using Tensor = xt::xtensor<double, 4>;
     DfUccsd(const std::array<RealMatrix, 2>& factors, const CCSDSolution& s);
-    void virtual_ladder(const Tensor& tau, Tensor& ladder);
+    void virtual_ladder(const CCSDSolution& s, const Tensor& tau, Tensor& ladder);
     void rings(const CCSDSolution& s, const Tensor& interaction, const Tensor& right, Tensor& ring);
 
   private:
@@ -39,6 +39,7 @@ class DfUccsd
         RealMatrix vv;
     };
     std::array<Channel, 2> spin_;
+    std::array<std::array<xt::xtensor<double, 2>, 2>, 2> ovvv_;
     std::vector<double> input_, output_, coulomb_, panel_, rows_;
     struct Pair
     {

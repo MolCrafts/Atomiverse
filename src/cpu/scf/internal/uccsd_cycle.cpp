@@ -321,14 +321,12 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     const auto hb = mo_hcore(ints.Hcore, Cb, n_mo);
     if (fit)
     {
-        std::array<RealMatrix, 2> factors;
-        for (int spin = 0; spin < 2; ++spin)
-        {
-            RealMatrix c = spin ? Cb : Ca;
+        const auto transform = [&](const RealMatrix& c) {
             if (ints.spherical())
-                c = xt::linalg::dot(ints.c2s, c);
-            factors[spin] = fitted_mo(c, *fit);
-        }
+                return fitted_mo(xt::linalg::dot(ints.c2s, c), *fit);
+            return fitted_mo(c, *fit);
+        };
+        const std::array factors{transform(Ca), transform(Cb)};
         const FittedIntegrals g(factors, na, nb, n_mo);
         build_fock(g, ha, hb, solution);
         occupied_blocks(g, solution);
@@ -561,25 +559,7 @@ void UccsdCycle::update()
                 ladder.data(), vv);
     if (fitted_)
     {
-        fitted_->virtual_ladder(tau, ladder);
-        // Z[ij,ma] = sum_ef tau_ijef <ma||ef>. Permute a,b after contraction
-        // with t_mb, avoiding a dressed four-virtual intermediate.
-        for (int i = 0; i < no; ++i)
-        {
-            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, ov, vv, 1.,
-                        tau.data() + static_cast<size_t>(i) * no * vv, vv, ovvv.data(), vv, 0., left.data(), ov);
-            for (int j = 0; j < no; ++j)
-            {
-                cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no, 0.5,
-                            left.data() + static_cast<size_t>(j) * ov, nv, t1.data(), nv, 0.,
-                            tau_h.data() + (static_cast<size_t>(i) * no + j) * vv, nv);
-            }
-        }
-        for (auto [i, j, a, b, d] : excitations)
-        {
-            if (j >= 0)
-                ladder(i, j, a, b) += tau_h(i, j, a, b) - tau_h(i, j, b, a);
-        }
+        fitted_->virtual_ladder(solution, tau, ladder);
         fitted_->rings(solution, interaction, right, ring);
     }
     else
