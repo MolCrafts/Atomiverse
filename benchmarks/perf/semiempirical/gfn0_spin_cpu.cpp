@@ -11,7 +11,7 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-ATV_PERF_CASE(s, {"semiempirical.gfn0-spin.cpu",
+ATV_PERF_CASE(s, {"semiempirical.gfn0-spin-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "GFN0 forces on a terminal alkyl doublet, size in carbons",
@@ -19,7 +19,7 @@ ATV_PERF_CASE(s, {"semiempirical.gfn0-spin.cpu",
                   0.03,
                   1e-5})
 {
-    const int carbons = s.size(64);
+    const int carbons = s.size(128);
     const BigInt calls = s.steps(1);
     cpu::Frame frame(3 * carbons + 1);
     // All-trans C_k H_(2k+1), C-C 1.54 Å and C-H 1.09 Å. The backbone

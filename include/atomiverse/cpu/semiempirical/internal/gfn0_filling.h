@@ -24,7 +24,10 @@ class Gfn0Filling
 
     [[nodiscard]] int occupied() const { return occupied_; }
     [[nodiscard]] int pairs() const { return pairs_; }
-    [[nodiscard]] int occupation(int orbital) const { return (orbital < pairs_) + (orbital < occupied_); }
+    [[nodiscard]] int occupation(int orbital) const
+    {
+        return static_cast<int>(orbital < pairs_) + static_cast<int>(orbital < occupied_);
+    }
 
   private:
     int occupied_;

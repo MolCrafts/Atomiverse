@@ -504,8 +504,10 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
     if (pairs > 0)
         linalg::internal::syrk_lower('N', nao, pairs, 2.0, C.data(), nao, 0.0, P.data(), nao);
     if (pairs < n_occ)
+    {
         linalg::internal::syrk_lower('N', nao, n_occ - pairs, 1.0, &C(0, pairs), nao, pairs > 0 ? 1.0 : 0.0, P.data(),
                                      nao);
+    }
 
     // Each pair contributes to both atoms. Reduce the Cartesian, CN and
     // charge derivatives together before the single EEQ adjoint solve.

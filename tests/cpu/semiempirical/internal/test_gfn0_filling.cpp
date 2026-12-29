@@ -18,7 +18,7 @@ TEST(Gfn0Filling, OccupationConservesElectronsAndSpin)
             const int f = filling.occupation(orbital++);
             EXPECT_EQ(f, weight);
             total += f;
-            unpaired += f == 1;
+            unpaired += static_cast<int>(f == 1);
         }
         EXPECT_EQ(total, electrons);
         EXPECT_EQ(unpaired, singles);

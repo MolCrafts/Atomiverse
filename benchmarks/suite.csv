@@ -1,0 +1,2 @@
+case,roadmap,program,options
+semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells,xtb,--size 960 --threads 1
