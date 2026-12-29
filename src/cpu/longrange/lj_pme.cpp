@@ -12,6 +12,7 @@
 #include <complex>
 #include <string>
 #include <utility>
+#include <xsimd/xsimd.hpp>
 
 namespace ATV::cpu
 {
@@ -27,10 +28,25 @@ struct RealKernel
     double alpha;
     [[nodiscard]] double cutoff_sq() const { return table.cutoff() * table.cutoff(); }
     [[nodiscard]] int row(int i) const { return i; }
-    md::PairTerm operator()(int i, const md::PairSite& p, const md::PairChunk& /*unused*/) const
+
+    // PairLoop pads the compacted distances past the final SIMD batch.
+    void prepare(int /*unused*/, const double* r2, int n, md::PairChunk& chunk) const
+    {
+        using B = xsimd::batch<double>;
+        const B alpha_sq(alpha * alpha);
+        for (int k = 0; k < n; k += B::size)
+        {
+            const auto damping = lj_damping(alpha_sq * B::load_aligned(r2 + k));
+            damping.quadratic.store_aligned(chunk.a + k);
+            damping.cubic.store_aligned(chunk.b + k);
+        }
+    }
+
+    md::PairTerm operator()(int i, const md::PairSite& p, const md::PairChunk& chunk) const
     {
         const double scale = tag ? special.scale(tag[i], tag[p.j]) : 1.;
-        const auto term = lj_screened(p.r2, alpha, scale, table(type[i], type[p.j]));
+        const LJDamping<double> damping{chunk.a[p.k], chunk.b[p.k]};
+        const auto term = lj_screened(p.r2, damping, scale, table(type[i], type[p.j]));
         return {term.fpair, term.energy};
     }
 };

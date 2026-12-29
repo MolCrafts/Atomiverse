@@ -100,22 +100,48 @@ struct LJScreened
     double fpair, energy;
 };
 
+// Gaussian times the truncated exponential for r^-6 and the additional
+// cubic term for its derivative. Both depend only on x = alpha^2 r^2.
+template <class T>
+struct LJDamping
+{
+    T quadratic, cubic;
+};
+
+template <class T>
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    inline LJDamping<T> lj_damping(T x)
+{
+    using ::exp;
+    const T e = exp(-x);
+    return {e * (1 + x * (1 + .5 * x)), e * x * x * x / 6};
+}
+
+template <class Coeff>
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
+    inline LJScreened lj_screened(double r2, LJDamping<double> damping, double scale, const Coeff& c)
+{
+    const double inv = 1 / r2;
+    const double r6 = inv * inv * inv;
+    // Subtract the unscaled bare attraction already present in the mesh.
+    const double d2 = damping.quadratic - (1 - scale);
+    const double d3 = d2 + damping.cubic;
+    const double rep = scale * c.lj3 * r6 * r6;
+    const double att = c.lj4 * r6;
+    return {(12 * rep - 6 * att * d3) * inv, rep - att * d2};
+}
+
 template <class Coeff>
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
     inline LJScreened lj_screened(double r2, double alpha, double scale, const Coeff& c)
 {
-    const double inv = 1 / r2;
-    const double r6 = inv * inv * inv;
-    const double x = alpha * alpha * r2;
-    const double e = ::exp(-x);
-    // Subtract the unscaled bare attraction already present in the mesh.
-    const double d2 = e * (1 + x * (1 + .5 * x)) - (1 - scale);
-    const double d3 = d2 + e * x * x * x / 6;
-    const double rep = scale * c.lj3 * r6 * r6;
-    const double att = c.lj4 * r6;
-    return {(12 * rep - 6 * att * d3) * inv, rep - att * d2};
+    return lj_screened(r2, lj_damping(alpha * alpha * r2), scale, c);
 }
 
 inline double lj_binomial_weight(const LJPairCoeff& diagonal, int a)
