@@ -1329,10 +1329,17 @@ An empty host needs no type column and gives unit weights.
 
 Use `Remd` to sample a cold configuration while allowing exchanges with
 warmer replicas. Each slot starts from the same geometry and has its own
-velocity Verlet integrator, velocity draw and CSVR thermostat. The Python
-interface accepts one `atv.potentials.bond.Harmonic` evaluator. Supply a nonempty bonds block
-with zero-based endpoint rows and positive coefficients for each raw
-`type_id`. Calling `set_evaluator` again replaces the copied tables.
+velocity Verlet integrator, velocity draw and CSVR thermostat. All slots
+share the same physical potential. Choose `atv.potentials.pair.LJCut`,
+`atv.potentials.bond.Harmonic` or both. Each `set_evaluator` copies the
+settings and replaces only the term of that kind. The order is immaterial.
+
+For LJ, call `set_neighbor` with a cutoff covering every pair cutoff.
+Each slot builds its own list. The skin defaults to the run style's value.
+Scalar and typed coefficients, special weights, energy shifts and tail
+corrections have the same meaning as in MD. For harmonic bonds, supply a
+nonempty bonds block with zero-based endpoint rows and positive
+coefficients for each raw `type_id`.
 
 Supply finite positive masses for all atoms. Each bond must have a finite,
 nonzero minimum-image length. Invalid inputs and nonfinite replica energies
@@ -1340,7 +1347,8 @@ abort the call before it writes results to the Frame.
 
 This dimer uses metal units. Both time arguments are in ps, temperatures
 are in K and the energy is in eV. The spring energy is
-\(2.5(r-4)^2\) for a distance in Å.
+\(2.5(r-4)^2\) for a distance in Å. The bonded pair also feels half
+the shifted LJ interaction.
 
 ```python
 import atomiverse as atv
@@ -1364,24 +1372,50 @@ frame["bonds"] = bonds
 
 run = atv.md.Remd([200, 600, 1800, 5400], dt=0.001, steps_per_exchange=800, seed=7, thermostat_tau=0.1, units="metal")
 run.set_evaluator(atv.potentials.bond.Harmonic([2.5], [4.0]))
-run.run(frame, n_exchanges=4)
+run.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5, s12=0.5))
+run.set_neighbor(atv.neighbor.NeighborList(8.5, 0.3))
+run.run(frame, n_exchanges=1)
+run.run(frame, n_exchanges=3, continue_run=True)
 assert run.exchange_attempts == 6
-print(run.exchange_accepts, frame.meta["energy"])
+cold = run.slot_frame(0)
+print(run.exchange_accepts, frame.meta["energy"], cold["atoms"]["fx"])
 ```
 
 Choose at least two strictly increasing positive temperatures. Starting
 with slots (0, 1), (2, 3), …, alternate with (1, 2), (3, 4), … after each
 MD interval. A two-slot ladder has no pair on the second round.
 
-Each call starts fresh from the supplied Frame and restarts the seed.
-The counters describe the last completed call. The Frame receives the
+The [Sugita–Okamoto rule](https://doi.org/10.1016/S0009-2614(99)01123-9)
+accepts with probability
+\(\min(1, \exp[(\beta_i-\beta_j)(U_i-U_j)])\), where
+\(\beta_i=1/(k_B T_i)\) and \(U_i\) is the full potential energy.
+Incoming velocities scale by \(\sqrt{T_{\rm new}/T_{\rm old}}\), so the
+two kinetic contributions to the log probability exchange places and the
+joint Jacobian is one. Forces and images follow the configuration by atom tag.
+
+By default, `run` starts fresh from the supplied Frame and restarts the seed.
+To keep the programs, thermostat states, random streams, alternating schedule
+and cumulative counters, pass `continue_run=True` on the same unchanged output
+Frame. A successful setter or a failure while continuing requires a fresh
+start. A rejected setter leaves the settings, slots and counters intact.
+For example, `set_neighbor` raises `ValueError` for a negative skin and
+`RuntimeError` for a negative or nonfinite cutoff or a nonfinite sum of
+cutoff and skin. For scalar `LJCut`, `set_evaluator` requires nonnegative
+epsilon and positive sigma and cutoff. These values and the special
+weights must be finite or the setter raises `ValueError`. The run checks
+list coverage and the bond types present in the Frame.
+After a successful run, `slot_frame(i)` returns an independent
+copy in input order and units, including the physical velocities and forces.
+Slots are numbered from zero in increasing temperature order.
+
+The input Frame receives the
 coldest slot's coordinates in input order and its serializable metadata,
 including potential energy and the configurational virial (`stress`).
 The kinetic energy and kinetic tensor describe the replica after CSVR and
 exchange rescaling. Accumulated thermostat work stays with its temperature
 slot, so `conserved` is the sum of the final potential, kinetic and bath
 energies and may jump at an exchange. The Frame's velocities, forces and box retain their
-input values. Recompute forces before using them at the returned geometry.
+input values. Use `slot_frame(0)` for the corresponding dynamical state.
 
 
 ## Compare two couplings at fixed coordinates

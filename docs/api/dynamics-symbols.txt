@@ -150,6 +150,7 @@
 ::: ATV::cpu::path::Rest2::coeffs
 ::: ATV::cpu::path::kAtomSolute
 ::: ATV::cpu::path::Remd
+::: ATV::cpu::path::Remd::slot_frame
 ::: ATV::cpu::PbSphere
 ::: ATV::cpu::path::Rpmd
 ::: ATV::cpu::path::Rpmd::pile_seed
