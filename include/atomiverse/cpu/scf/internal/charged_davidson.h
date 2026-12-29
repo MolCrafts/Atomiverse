@@ -112,7 +112,7 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
     using Vector = std::vector<double>;
     const int n = static_cast<int>(diagonal.size());
     if (roots < 1 || roots > n)
-        throw std::invalid_argument("Invalid charged EOM root count");
+        throw std::invalid_argument("Invalid EOM root count");
     const int limit = static_cast<int>(std::min<long long>(n, std::max(48LL, 8LL * roots)));
     DavidsonBasis<Action> basis(apply);
     constexpr auto dot = DavidsonBasis<Action>::dot;
@@ -134,7 +134,7 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         linalg::RealMatrix right;
         linalg::RealVector wr;
         linalg::RealVector wi;
-        linalg::eig_nonsymmetric(matrix, wr, wi, &right, "charged EOM");
+        linalg::eig_nonsymmetric(matrix, wr, wi, &right, "EOM");
         std::vector<int> real;
         for (int k = 0; k < m; ++k)
         {
@@ -143,7 +143,7 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         }
         std::ranges::sort(real, [&](int i, int j) { return wr(i) < wr(j); });
         if (static_cast<int>(real.size()) < roots)
-            throw std::runtime_error("Insufficient real charged EOM roots");
+            throw std::runtime_error("Insufficient real EOM roots");
         Result result;
         std::vector<Vector> keep;
         std::vector<Vector> corrections;
@@ -163,7 +163,7 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
                 norm = std::sqrt(dot(res, res));
             }
             if (!std::isfinite(norm))
-                throw std::runtime_error("Nonfinite charged EOM residual");
+                throw std::runtime_error("Nonfinite EOM residual");
             result.energy_ev.push_back(wr(k) * units::kHartreeInEv);
             result.residual_norm_ha.push_back(norm);
             keep.push_back(std::move(x));
@@ -192,6 +192,6 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         if (basis.size() == before)
             break;
     }
-    throw std::runtime_error("charged EOM right residual did not converge");
+    throw std::runtime_error("EOM right residual did not converge");
 }
 } // namespace ATV::cpu::scf::internal

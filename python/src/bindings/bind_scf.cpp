@@ -1576,6 +1576,15 @@ void bind_scf(nb::module_& m)
         .def_ro("e_ccsd_ha", &EOMEACCSDResult::e_ccsd_ha)
         .def_ro("ccsd_iterations", &EOMEACCSDResult::ccsd_iterations)
         .def_ro("converged", &EOMEACCSDResult::converged);
+    using ATV::cpu::scf::EOMEECCSDResult;
+    nb::class_<EOMEECCSDResult>(
+        m, "EOMEECCSDResult", "Singlet excitations in eV, neutral energies and normalized right residuals in Hartree.")
+        .def_ro("energy_ev", &EOMEECCSDResult::energy_ev)
+        .def_ro("residual_norm_ha", &EOMEECCSDResult::residual_norm_ha)
+        .def_ro("e_corr_ha", &EOMEECCSDResult::e_corr_ha)
+        .def_ro("e_ccsd_ha", &EOMEECCSDResult::e_ccsd_ha)
+        .def_ro("ccsd_iterations", &EOMEECCSDResult::ccsd_iterations)
+        .def_ro("converged", &EOMEECCSDResult::converged);
     using ATV::cpu::scf::CCSDTResult;
     nb::class_<CCSDTResult>(m, "CCSDTResult", "Restricted CCSD(T) energies in Hartree.")
         .def_ro("e_t", &CCSDTResult::e_t)
@@ -1609,6 +1618,15 @@ void bind_scf(nb::module_& m)
             "Run fresh RHF and CCSD(T), publish the corrected Frame energy and "
             "return energies in Hartree.")
         .def("converged", [](const RestrictedCCSD& self) { return self.solver.converged(); })
+        .def(
+            "eom_ee_ccsd",
+            [](RestrictedCCSD& self, const nb::object& frame, int states) {
+                return self.invoke(frame, [&](auto& work) { return self.solver.eom_ee_ccsd(work, states); });
+            },
+            nb::arg("frame"), nb::arg("n_states") = 1,
+            "Run molecular all-electron RHF and CCSD with exact integrals. Return the lowest real singlet "
+            "excitations in eV with right residuals <= 1e-9 Ha. Publish the neutral CCSD total in Frame units "
+            "only on success.")
         .def(
             "eom_ea_ccsd",
             [](RestrictedCCSD& self, const nb::object& frame, int states) {

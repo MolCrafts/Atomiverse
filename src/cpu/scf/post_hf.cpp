@@ -26,7 +26,7 @@
 #include "atomiverse/cpu/scf/internal/dispersion.h"
 #include "atomiverse/cpu/scf/internal/eom_cc2_pack.h"
 #include "atomiverse/cpu/scf/internal/eom_ea_ccsd_pack.h"
-#include "atomiverse/cpu/scf/internal/eom_ee_ccsd_pack.h"
+#include "atomiverse/cpu/scf/internal/eom_ee_singlet.h"
 #include "atomiverse/cpu/scf/internal/eom_sf_ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/fci_pack.h"
@@ -1304,31 +1304,38 @@ BigInt CCSD<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, Big
 template <typename Method>
 EOMEECCSDResult CCSD<Method>::eom_ee_ccsd(Frame& frame, int n_states)
 {
-    if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return eom_ee_ccsd(native, n_states); });
-    Method& mf = *mf_;
-    refuse_ks(mf.method_, "CCSD::eom_ee_ccsd");
-    if (mf.spin_ != SpinType::Restricted)
+    if constexpr (!std::is_same_v<Method, RHF>)
     {
-        throw std::invalid_argument("CCSD::eom_ee_ccsd: closed-shell RHF reference only — EOM-EE "
-                                    "singlet is not a UHF / ROHF / GHF entry (no fallback). Use RHF.");
-    }
-    if constexpr (std::is_same_v<Method, UHF>)
-    {
-        throw std::invalid_argument("CCSD::eom_ee_ccsd requires RHF");
+        throw std::invalid_argument("CCSD::eom_ee_ccsd requires closed-shell RHF");
     }
     else
     {
-        if (frozen_ != 0)
-            throw std::invalid_argument("CCSD::eom_ee_ccsd: needs frozen=0 (all electrons correlated)");
+        auto& mf = *mf_;
+        refuse_ks(mf.method_, "CCSD::eom_ee_ccsd");
+        if (n_states < 1 || frozen_ != 0)
+            throw std::invalid_argument("EOM-EE requires a positive root count and frozen=0");
+        if (mf.periodic() || mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty())
+            throw std::invalid_argument("EOM-EE requires molecular all-electron RHF with exact integrals");
+        if (units::needs_conversion(frame, "electronic"))
+            return units::evaluate_in(frame, "electronic",
+                                      [&](Frame& native) { return eom_ee_ccsd(native, n_states); });
+        const auto prior = capture(frame);
         drive_converged(mf, frame, nullptr, "CCSD::eom_ee_ccsd");
+        const auto& det = mf.determinant();
+        const auto& eps = det.orbital_energies(SlaterDeterminant::Spin::alpha);
+        const int occupied = det.n_electrons(SlaterDeterminant::Spin::alpha);
+        if (n_states > internal::EomEeSinglet::dimension(occupied, static_cast<int>(eps.size()) - occupied))
+            throw std::invalid_argument("Too many EOM-EE singlet states");
         mf.materialize_eri_();
-        typename Loop::Hold hold(*this, mf.integral_view_(), mf.determinant(), mf.energy());
-        const auto ground = walk_amplitudes(frame, Write::None, {}, max_iter());
-        return eom_ee_ccsd_energies(
-            spin_orbital_solution(*loop_->cycle, mf.determinant().orbital_energies(SlaterDeterminant::Spin::alpha),
-                                  ground),
-            n_states);
+        typename Loop::Hold hold(*this, mf.integral_view_(), det, mf.energy());
+        const auto& cycle = *loop_->cycle;
+        const auto ground = walk_amplitudes(frame, Write::None, prior, max_iter());
+        auto result = internal::EomEeSinglet(cycle.eri, cycle.t1, cycle.t2, eps).solve(n_states);
+        result.e_corr_ha = ground.e_corr;
+        result.e_ccsd_ha = ground.e_tot;
+        result.ccsd_iterations = ground.iterations;
+        store_energy(frame, ground.e_tot * units::kHartreeInEv, Write::Overwrite, prior);
+        return result;
     }
 }
 
