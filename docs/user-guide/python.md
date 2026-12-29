@@ -277,6 +277,59 @@ print(atoms["x"] + 10.0 * atoms["ix"])
 print(frame.meta["energy"] + frame.meta["kinetic"])
 ```
 
+## Mixing cutoff Lennard-Jones pairs
+
+Supply one diagonal row per interacting type using the frame's `type_id`.
+For unlisted pairs, `LJCut` and `LJCutCoulLong` apply the chosen distance
+rule separately to the two sizes and the two LJ cutoffs. With
+$G=\sqrt{\epsilon_i\epsilon_j}$ the choices are
+
+| `mix` | Distance for inputs $a,b$ | Well depth |
+| --- | --- | --- |
+| `"arithmetic"` (default, Lorentz–Berthelot) | $(a+b)/2$ | $G$ |
+| `"geometric"` | $\sqrt{ab}$ | $G$ |
+| `"sixthpower"` (Waldman–Hagler) | $[(a^6+b^6)/2]^{1/6}$ | $2G\sigma_i^3\sigma_j^3/(\sigma_i^6+\sigma_j^6)$ |
+
+An explicit cross row overrides all three mixed values in either order.
+Omitting the cutoff on any row selects the global cutoff. The last row
+wins, including rows added with `set_type_coeff`. An unlisted pair with
+a missing diagonal has no LJ interaction. The neighbor list must cover
+the largest cutoff. Energy shifts use each pair's own LJ cutoff.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.array([0.25, -0.25]))
+atoms.insert("x", np.array([2.0, 3.2]))
+atoms.insert("y", np.ones(2))
+atoms.insert("z", np.ones(2))
+frame["atoms"] = atoms
+
+pair = atv.potentials.pair
+rows = [pair.LJTypeCoeff(1, 1, 0.8, 0.95, 2.5), pair.LJTypeCoeff(2, 2, 1.2, 1.05)]
+for term in (pair.LJCut(rows, 2.75, mix="geometric"), pair.LJCutCoulLong(rows, 0.55, 2.75, mix="sixthpower")):
+    sim = atv.Evaluate(device="cpu", units="lj")
+    sim.set_neighbor(atv.neighbor.NeighborList(2.75, 0.3))
+    sim.set_evaluator(term)
+    if isinstance(term, pair.LJCutCoulLong):
+        sim.set_evaluator(atv.longrange.KSpaceEwald(0.55, 1e-10))
+    sim.run(frame)
+    print(term.mix, frame.meta["energy"])
+```
+
+The fused evaluator uses the global cutoff for real-space Coulomb.
+Give it charges and a reciprocal solver with the same Ewald splitting
+parameter. The read-only `mix` property reports the LJ rule.
+
 ## Cubic Lennard-Jones pairs
 
 Use `atv.potentials.pair.LJCubic(epsilon, sigma)` for one well or pass

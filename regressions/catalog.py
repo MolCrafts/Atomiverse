@@ -1172,6 +1172,24 @@ def switching_work(frame, _want):
     frame.meta["energy"] = result.total_work
 
 
+def _lj_salt():
+    system = salt()
+    return replace(system, types=np.where(system.numbers == 11, 1, 2))
+
+
+def _lj_mixture(rule, fused):
+    def pair():
+        row = atv.potentials.pair.LJTypeCoeff
+        rows = [row(1, 1, 0.012, 2.4, 4.5), row(2, 2, 0.021, 2.9, 5.25)]
+        if fused:
+            return atv.potentials.pair.LJCutCoulLong(rows, 0.7, 5.0, mix=rule)
+        return atv.potentials.pair.LJCut(rows, 5.0, mix=rule)
+
+    if fused:
+        return classical(5.25, pair, lambda: atv.longrange.KSpaceEwald(0.7, 1e-12))
+    return classical(5.25, pair)
+
+
 def _sdk_mixture():
     system = argon()
     return replace(system, types=np.arange(len(system.numbers)) % 3)
@@ -1398,6 +1416,10 @@ METHODS = [
             "dpd": lambda: atv.potentials.pair.Dpd(0.2, 1e-30, 1e-30, 5.0, 0.001),  # without its friction and noise
         }.items()
     ),
+    Method("lj-mixing-geometric", _lj_salt, _lj_mixture("geometric", False), _CRYSTAL, _PAIRS),
+    Method("lj-mixing-sixthpower", _lj_salt, _lj_mixture("sixthpower", False), _CRYSTAL, _PAIRS),
+    Method("lj-mixing-long-geometric", _lj_salt, _lj_mixture("geometric", True), _CRYSTAL, _PAIRS),
+    Method("lj-mixing-long-sixthpower", _lj_salt, _lj_mixture("sixthpower", True), _CRYSTAL, _PAIRS),
     Method("lj-cubic", _sdk_mixture, classical(6.1, lambda: atv.potentials.pair.LJCubic([
         atv.potentials.pair.LJTypeCoeff(i, j, eps, sigma)
         for i, j, eps, sigma in [(0, 0, 0.0104, 3.4), (1, 1, 0.012, 3.3), (2, 2, 0.010, 3.2), (0, 2, 0.009, 3.5)]

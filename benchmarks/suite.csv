@@ -58,6 +58,8 @@ md.agni,force-fields/elemental-agni-force-prediction,LAMMPS,--threads 1 --param 
 md.gb-n,multiscale/gbn-generalized-born-with-ace,OpenMM,--size 37 --threads 1
 md.gb-obc1,multiscale/obc-i-generalized-born-with-ace,OpenMM,
 md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--size 37
+md.lj-mixing,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj,LAMMPS,--variant sixthpower --size 36 --steps 100 --threads 1
+md.lj-mixing-long,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj,LAMMPS,--variant sixthpower --size 36 --steps 100 --threads 1
 md.lj-pme,force-fields/lj-pme,LAMMPS,
 md.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality,LAMMPS,--size 36 --steps 100 --threads 1
 md.pair-colloid,force-fields/integrated-colloid-interactions,LAMMPS,--threads 1

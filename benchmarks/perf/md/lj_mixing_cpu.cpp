@@ -1,0 +1,90 @@
+/// @brief NVE steps of a binary liquid with mixed LJ sizes and cutoffs.
+// atv_perf run --case md.lj-mixing-cpu --variant sixthpower --size 36 --steps 100 --threads 1
+// Use md.lj-mixing-long-cpu for charges ±0.25 and ik PPPM (order 5, 64³, alpha 0.9).
+// --artifacts saves the initial positions and velocities in tag order for both Python drivers.
+// Alternate MD.run and LAMMPS 22 Jul 2025 Update 4 run 100 pre no post no after 100 warm-up
+// steps. Use lj/cut or lj/cut/coul/long 2.75, pair_modify shift yes, table 12 tabinner 0.75 for long,
+// neighbor skin 0.3, fix nve, dt 0.002 and thermo pe press every step.
+#include "../components/host.h"
+#include "atomiverse/cpu/longrange/pppm.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut_coul_long.h"
+
+#include <iomanip>
+#include <ostream>
+
+namespace atv_perf
+{
+namespace
+{
+using namespace ATV;
+
+void mixed_liquid(Session& s, bool charged)
+{
+    auto frame = component::liquid(s.size(36));
+    const int n = frame.nlocal();
+    for (int i = 0; i < n; ++i)
+    {
+        frame.span(kAtom_type)[i] = 1 + i % 2;
+        frame.span(kAtom_charge)[i] = charged ? (i % 2 == 0 ? 0.25 : -0.25) : 0;
+    }
+    s.artifact("initial", [&](std::ostream& out) {
+        out << std::setprecision(17);
+        for (int i = 0; i < n; ++i)
+        {
+            for (const auto& key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+                out << frame.span(key)[i] << ' ';
+            out << '\n';
+        }
+    });
+    const auto mix = s.variant() == "geometric" ? LJCutMix::geometric : LJCutMix::sixthpower;
+    const std::vector<LJTypeCoeff> rows{{1, 1, 0.8, 0.95, 2.5}, {2, 2, 1.2, 1.05, 2.75}};
+    cpu::md::MD md;
+    md.set_units("lj");
+    if (s.threads() > 0)
+        md.set_threads(s.threads());
+    md.set_integrator(cpu::md::VelocityVerlet{component::kLiquid.dt});
+    md.set_neighbor(cpu::NeighborList<>{2.75, component::kSkin});
+    if (charged)
+    {
+        md.set_evaluator(cpu::PairLJCutCoulLong{rows, 0.9, 2.75, mix});
+        md.set_evaluator(cpu::KSpacePPPM{0.9, {64, 64, 64}, 5});
+    }
+    else
+        md.set_evaluator(cpu::PairLJCut{rows, 2.75, mix});
+    md.set_thermo(1, {"pe", "press"});
+    md.build();
+    md.run(frame, 0);
+    s.metric("initial_energy", frame.meta.get(kEnergy), "lj");
+    Timer timer(s, md, frame, s.steps(100));
+    timer.warmup();
+    timer.measure();
+    s.metric("atoms", n, "count");
+    s.metric("potential", frame.meta.get(kEnergy), "lj");
+    s.check_invariant("nonfinite", component::count_nonfinite(frame), 0, "count", "Finite positions and velocities");
+    for (const auto& key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
+        const auto forces = component::values(frame, key);
+        s.check_invariant(key.key, std::accumulate(forces.begin(), forces.end(), 0.0) / n, 1e-10, "lj/atom",
+                          "Net force per atom vanishes");
+    }
+}
+
+ATV_PERF_CASE(s, {"md.lj-mixing-cpu",
+                  Backend::cpu,
+                  Scope::steady_loop,
+                  "Binary liquid with mixed cutoff LJ",
+                  {"sixthpower", "geometric"}})
+{
+    mixed_liquid(s, false);
+}
+
+ATV_PERF_CASE(s, {"md.lj-mixing-long-cpu",
+                  Backend::cpu,
+                  Scope::steady_loop,
+                  "Binary liquid with mixed cutoff LJ and screened Coulomb",
+                  {"sixthpower", "geometric"}})
+{
+    mixed_liquid(s, true);
+}
+} // namespace
+} // namespace atv_perf
