@@ -762,7 +762,9 @@ void bind_gpw(nb::module_& m)
         .def("set_diamond_path", &Bands::set_diamond_path, nb::arg("n_seg") = 4,
              "Use n_seg samples per segment including both endpoints.")
         .def("compute", compute_spectrum<Bands>, nb::arg("method"), nb::arg("frame"),
-             "Run SCF on a built method and return an independent BandsResult.");
+             "Run SCF on a built method and return an independent BandsResult. "
+             "D2, D3, D4, XDM and free-atom TS and MBD shift only energy_ha. "
+             "Hirshfeld volumes and nonlocal correlation are unsupported.");
     nb::class_<Dos>(m, "GpwDos", "Gaussian DOS on a k mesh.")
         .def(nb::init<>())
         .def("set_k_points", &Dos::set_k_points, nb::arg("mesh").none(),
