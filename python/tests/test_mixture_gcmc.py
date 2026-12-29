@@ -46,11 +46,14 @@ def _potential(epsilon=0.25):
     return pair.LJCut([pair.LJTypeCoeff(1, 1, 1, 1.1), pair.LJTypeCoeff(2, 2, epsilon, 0.9)], 2.5, energy_shift=True)
 
 
-def _chain(mu, seed, epsilon=0.25):
+def _chain(mu, seed, epsilon=0.25, *, mixed_moves=False):
     chain = atv.montecarlo.GCMC(1, mu, 1, seed, units="lj")
     chain.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
     chain.set_evaluator(_potential(epsilon))
-    chain.set_mover(atv.montecarlo.InsertDeleteMove(2, 2, 1, allow_hosts=True))
+    mover = atv.montecarlo.InsertDeleteMove(2, 2, 1, allow_hosts=True)
+    if mixed_moves:
+        mover = atv.montecarlo.MoveSelector().add(atv.montecarlo.TranslateMove(0.1), 1).add(mover, 1)
+    chain.set_mover(mover)
     return chain
 
 
@@ -91,6 +94,32 @@ def test_run_scores_all_pairs_and_exports_accepted_state(seed, mu, verb, guests)
             assert atoms["f" + axis][row] == pytest.approx(expected, rel=1e-8, abs=1e-10 if expected == 0 else 0)
 
 
+def test_allow_hosts_is_read_only():
+    move = atv.montecarlo.InsertDeleteMove
+    assert move(2, 2, 1).allow_hosts is False
+    mixture = move(2, 2, 1, allow_hosts=True)
+    assert mixture.allow_hosts is True
+    with pytest.raises(AttributeError):
+        mixture.allow_hosts = False
+
+
+@pytest.mark.parametrize("key", ["group_mask", "pw_species", "formal_charge"])
+@pytest.mark.parametrize("mixed_moves,resume", [(False, False), (True, False), (False, True)])
+def test_run_rejects_annotations_before_exchange(key, mixed_moves, resume):
+    frame = _frame(1)
+    chain = _chain(-8.995140224653525, 7, epsilon=0, mixed_moves=mixed_moves)
+    if resume:
+        chain.run(frame, 0)
+    atoms = frame["atoms"].copy()
+    atoms.insert(key, np.array([1, 2], dtype=np.int64 if key == "formal_charge" else np.uint64))
+    frame["atoms"] = atoms
+    with pytest.raises(ValueError, match=key):
+        chain.run(frame, 2)
+    assert chain.attempts() == 0
+    assert list(frame["atoms"]["tag"]) == [11, 91]
+    np.testing.assert_array_equal(frame["atoms"][key], [1, 2])
+
+
 def test_run_counts_empty_delete_only_in_aggregate():
     frame = _frame(0)
     chain = _chain(1000, 7)
@@ -103,6 +132,11 @@ def test_run_counts_empty_delete_only_in_aggregate():
 def test_run_replaces_guest_and_moves_host_at_unchanged_length():
     # Frenkel & Smit (2002) §5.6.1, zV=1. Both 1 -> 0 and 0 -> 1 have unit acceptance.
     frame = _frame(1)
+    atoms = frame["atoms"].copy()
+    atoms.insert("vx", np.array([1.0, 2.0]))
+    atoms.insert("charge", np.array([0.0, -0.5]))
+    atoms.insert("ix", np.array([0, 3], dtype=np.int32))
+    frame["atoms"] = atoms
     chain = _chain(-8.995140224653525, 7, epsilon=0)
     assert chain.run(frame, 2) == chain.attempts() == chain.accepts() == 2
     assert chain.accepts("delete") == chain.accepts("insert") == 1
@@ -115,3 +149,6 @@ def test_run_replaces_guest_and_moves_host_at_unchanged_length():
     assert list(atoms["atomic_number"]) == [18, 2]
     assert list(atoms["mass"]) == [4, 1]
     assert [atoms[k][0] for k in "xyz"] == [3, 3, 3]
+    np.testing.assert_array_equal(atoms["vx"], [2, 0])
+    np.testing.assert_array_equal(atoms["charge"], [-0.5, 0])
+    np.testing.assert_array_equal(atoms["ix"], [3, 0])

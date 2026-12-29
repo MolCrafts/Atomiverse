@@ -2433,8 +2433,21 @@ only in the aggregate `attempts()`. Include these trials when sampling.
 `n_atoms()` includes hosts. Look up atoms by tag after each call because
 a deletion can move the last row. The chain rebuilds the atoms block
 after a population change or accepted deletion, even if the final size
-is unchanged. It preserves mass and the identity columns supplied.
-MC returns zero forces. Run `atv.Evaluate` on the result for physical forces.
+is unchanged. The read-only `mover.allow_hosts` property reports whether
+the mover permits hosts.
+
+The rebuilt block carries positions (`x`, `y`, `z`), velocities (`vx`, `vy`, `vz`),
+forces (`fx`, `fy`, `fz`), image counters (`ix`, `iy`, `iz`), `tag`, `charge`, `mass`
+and whichever of `type_id` and `atomic_number` you supplied. New guests get
+a fresh tag, the configured mass and identity, and zero velocity, charge
+and image counters. MC returns zero forces. Run `atv.Evaluate` on the result
+for physical forces.
+
+Remove any extra atom columns before calling `run()`. New guests have no
+defined values for annotations such as `group_mask`, `pw_species` or string
+labels. If the mover includes `InsertDeleteMove`, even inside a `MoveSelector`,
+each call checks for extra columns and raises `ValueError` before advancing
+the chain or modifying the frame.
 
 ### Kinetic Monte Carlo
 

@@ -6,7 +6,6 @@
 #include <cmath>
 #include <random>
 #include <stdexcept>
-#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/precision.h"
@@ -58,7 +57,7 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
     if (!has_type && !has_element)
         throw std::invalid_argument("InsertDeleteMove requires atom type or element identity");
     const auto masses = frame.span(kAtom_mass);
-    const auto charges = std::as_const(frame).span(kAtom_charge);
+    const auto charges = frame.span(kAtom_charge);
     const auto* types = has_type ? frame.span(kAtom_type).data() : nullptr;
     const auto* elements = has_element ? frame.span(kAtom_atomic_number).data() : nullptr;
     const auto is_guest = [&](int i) {
@@ -91,51 +90,32 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
         // checks owners + ghosts.
         if (ctx.frame.n_total() + 1 > ctx.frame.capacity())
             ctx.frame.grow(ctx.frame.n_total() + 1);
-        // Resolved AFTER grow() -- grow() invalidates any span/pointer taken
-        // before it (generation-aware Span contract, cpu/frame/block.h).
-        StorageReal* __restrict sp_x = ctx.frame.span(kAtom_x);
-        StorageReal* __restrict sp_y = ctx.frame.span(kAtom_y);
-        StorageReal* __restrict sp_z = ctx.frame.span(kAtom_z);
-        StorageReal* __restrict sp_vx = ctx.frame.span(kAtom_vx);
-        StorageReal* __restrict sp_vy = ctx.frame.span(kAtom_vy);
-        StorageReal* __restrict sp_vz = ctx.frame.span(kAtom_vz);
-        AccReal* __restrict sp_fx = ctx.frame.span(kAtom_fx);
-        AccReal* __restrict sp_fy = ctx.frame.span(kAtom_fy);
-        AccReal* __restrict sp_fz = ctx.frame.span(kAtom_fz);
-        StorageReal* __restrict sp_charge = ctx.frame.span(kAtom_charge);
-        Span<ImageInt> sp_image = ctx.frame.span(kAtom_image);
-        StorageReal* __restrict sp_mass = ctx.frame.span(kAtom_mass);
-        // Identity columns are stamped where the Frame carries them.
-        int* __restrict sp_type = ctx.frame.has("atoms", kAtom_type.key) ? ctx.frame.span(kAtom_type).data() : nullptr;
-        int* __restrict sp_species =
-            ctx.frame.has("atoms", kAtom_atomic_number.key) ? ctx.frame.span(kAtom_atomic_number).data() : nullptr;
-        TagInt* __restrict sp_tag = ctx.frame.span(kAtom_tag);
-
+        // Resolve spans after grow(), which invalidates the old pointers.
         const int slot = count;
         const double u0 = u01(*rng);
         const double u1 = u01(*rng);
         const double u2 = u01(*rng);
         const auto position = ctx.frame.box.to_cartesian({u0, u1, u2});
-        sp_x[slot] = static_cast<StorageReal>(position[0]);
-        sp_y[slot] = static_cast<StorageReal>(position[1]);
-        sp_z[slot] = static_cast<StorageReal>(position[2]);
+        ctx.frame.span(kAtom_x)[slot] = static_cast<StorageReal>(position[0]);
+        ctx.frame.span(kAtom_y)[slot] = static_cast<StorageReal>(position[1]);
+        ctx.frame.span(kAtom_z)[slot] = static_cast<StorageReal>(position[2]);
         // Zero everything else — this slot may hold a stale deleted row.
-        sp_vx[slot] = 0;
-        sp_vy[slot] = 0;
-        sp_vz[slot] = 0;
-        sp_fx[slot] = 0;
-        sp_fy[slot] = 0;
-        sp_fz[slot] = 0;
-        sp_charge[slot] = 0;
-        sp_image(slot, 0) = 0;
-        sp_image(slot, 1) = 0;
-        sp_image(slot, 2) = 0;
-        sp_mass[slot] = static_cast<StorageReal>(mass_);
-        if (sp_type)
-            sp_type[slot] = type_;
-        if (sp_species)
-            sp_species[slot] = atomic_number_;
-        sp_tag[slot] = ctx.frame.acquire_tag();
+        ctx.frame.span(kAtom_vx)[slot] = 0;
+        ctx.frame.span(kAtom_vy)[slot] = 0;
+        ctx.frame.span(kAtom_vz)[slot] = 0;
+        ctx.frame.span(kAtom_fx)[slot] = 0;
+        ctx.frame.span(kAtom_fy)[slot] = 0;
+        ctx.frame.span(kAtom_fz)[slot] = 0;
+        ctx.frame.span(kAtom_charge)[slot] = 0;
+        auto image = ctx.frame.span(kAtom_image);
+        for (int axis = 0; axis < 3; ++axis)
+            image(slot, axis) = 0;
+        ctx.frame.span(kAtom_mass)[slot] = static_cast<StorageReal>(mass_);
+        if (has_type)
+            ctx.frame.span(kAtom_type)[slot] = type_;
+        if (has_element)
+            ctx.frame.span(kAtom_atomic_number)[slot] = atomic_number_;
+        ctx.frame.span(kAtom_tag)[slot] = ctx.frame.acquire_tag();
         ctx.frame.set_nlocal(count + 1);
         return;
     }

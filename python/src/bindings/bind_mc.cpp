@@ -17,6 +17,7 @@
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -200,6 +201,23 @@ class McHandle
             built_ = true;
         }
         auto fref = borrow_molpy_frame(frame_obj);
+        // Check the destination on every call, even when resuming a materialized chain.
+        const bool exchange = mover_ && mover_->changes_population();
+        if (exchange)
+        {
+            for (const auto& raw : molrs::frame_block_columns(*fref, "atoms"))
+            {
+                const std::string_view key{raw.data(), raw.size()};
+                if (key == "mass" || key == "type_id" || key == "atomic_number" || key == "tag" || key == "ix" ||
+                    key == "iy" || key == "iz")
+                    continue;
+                if (std::ranges::none_of(kAtomFieldSpecs, [key](const FieldSpec& field) {
+                        return (field.flags & kColWriteBack) != 0 && key == field.key;
+                    }))
+                    throw std::invalid_argument("InsertDeleteMove cannot assign atoms." + std::string(key) +
+                                                " to new guests. Remove this column before run().");
+            }
+        }
         if (!materialized_)
         {
             if (mover_ && mover_->changes_connectivity())
@@ -207,15 +225,13 @@ class McHandle
             work_ = cpu::from_molpy_for_run(*fref, driver_->units().name());
             materialized_ = true;
         }
-        // Kinetic events have no equilibrium trial statistics.
-        const bool equilibrium = dynamic_cast<cpu::mc::KMC*>(driver_.get()) == nullptr;
-        const auto deletions = equilibrium ? driver_->accepts(Verb::Delete) : 0;
+        const auto deletions = exchange ? driver_->accepts(Verb::Delete) : 0;
         BigInt completed = 0;
         {
             nb::gil_scoped_release release;
             completed = driver_->run(work_, n_trials);
         }
-        write_back_(frame_obj, *fref, equilibrium && driver_->accepts(Verb::Delete) != deletions);
+        write_back_(frame_obj, *fref, exchange && driver_->accepts(Verb::Delete) != deletions);
         return completed;
     }
 
@@ -377,10 +393,8 @@ class McHandle
     /// @brief Replace the molpy `atoms` block with one at the chain's current
     ///        population, through the molpy Python API (GIL held).
     ///
-    /// Every column is rebuilt, because molpy rejects a block with columns of different
-    /// lengths. `mass` and the identity columns (`atomic_number`, `type_id`), which `to_molpy` does not
-    /// write, are included: `InsertDeleteMove` stamps them on an inserted row. An identity column that
-    /// the input frame did not carry is not added.
+    /// Seed the block with mass and the supplied identity columns. The regular
+    /// `to_molpy` export fills the remaining columns in the destination units.
     ///
     /// @param frame_obj The `molpy.Frame` whose `atoms` block is replaced.
     void rebuild_atoms_block_(const nb::object& frame_obj)
@@ -388,16 +402,12 @@ class McHandle
         const auto n = static_cast<std::size_t>(work_.nlocal());
         nb::object block = nb::module_::import_("molpy").attr("Block")();
         nb::object insert = block.attr("insert");
-        insert("x", array_column<double>(work_.span(kAtom_x).data(), n));
-        insert("y", array_column<double>(work_.span(kAtom_y).data(), n));
-        insert("z", array_column<double>(work_.span(kAtom_z).data(), n));
-        insert("vx", array_column<double>(work_.span(kAtom_vx).data(), n));
-        insert("vy", array_column<double>(work_.span(kAtom_vy).data(), n));
-        insert("vz", array_column<double>(work_.span(kAtom_vz).data(), n));
-        insert("fx", array_column<double>(work_.span(kAtom_fx).data(), n));
-        insert("fy", array_column<double>(work_.span(kAtom_fy).data(), n));
-        insert("fz", array_column<double>(work_.span(kAtom_fz).data(), n));
-        insert("charge", array_column<double>(work_.span(kAtom_charge).data(), n));
+        // A rebuilt block includes zero defaults even for missing velocities,
+        // forces and charges. Mutable spans mark these columns for export.
+        for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz, kAtom_charge})
+            work_.span(key);
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            work_.span(key);
         insert("mass", array_column<double>(work_.span(kAtom_mass).data(), n));
         // One molpy column per Frame column: species Z <-> atomic_number,
         // force-field type <-> type_id, each only when the Frame carries it.
@@ -620,7 +630,10 @@ void bind_mc(nb::module_& m)
              "type goes to the 'type_id' column and atomic_number to the "
              "'atomic_number' column, so an inserted Ar atom of LJ type 1 is "
              "InsertDeleteMove(type=1, atomic_number=18, mass=39.948) and "
-             "comes back out in both rebuilt columns.");
+             "comes back out in both rebuilt columns. Extra atom annotations "
+             "raise ValueError before any trials.")
+        .def_prop_ro("allow_hosts", &cpu::mc::InsertDeleteMove::allow_hosts,
+                     "Whether atoms of other identities may remain as hosts.");
 
     nb::class_<cpu::mc::MoveSelector, cpu::Mover>(
         m, "MoveSelector",

@@ -26,6 +26,7 @@
 ::: ATV::cpu::mc::ExtendedCBMCMove
 ::: ATV::cpu::mc::InsertDeleteMove
 ::: ATV::cpu::mc::MC
+::: ATV::cpu::mc::MoveSelector
 ::: ATV::cpu::mc::ParallelRotationMove
 ::: ATV::cpu::mc::PolymerClosureMove
 ::: ATV::cpu::mc::WangLandau
@@ -58,6 +59,7 @@
 ::: ATV::cpu::md::FixWallMorse
 ::: ATV::cpu::md::FixWallReflect
 ::: ATV::cpu::md::MD
+::: ATV::cpu::Mover
 ::: ATV::cpu::NeighborList
 ::: ATV::cpu::md::NVELimit
 ::: ATV::cpu::md::VelocityVerlet

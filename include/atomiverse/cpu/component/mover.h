@@ -14,6 +14,10 @@ class Mover : public Component
     /// @brief Kind default: time is reported under Modify.
     /// @return `ProfileCategory::modify`.
     [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    /// @brief Identify moves that can insert or delete atoms.
+    /// @return True when the output must support a change in atom count.
+    [[nodiscard]] virtual bool changes_population() const { return false; }
+
     /// True for proposal generators that can change the bond graph.
     [[nodiscard]] virtual bool changes_connectivity() const { return false; }
 };

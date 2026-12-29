@@ -21,6 +21,14 @@ using namespace ATV;
 using Verb = cpu::mc::Transaction::Verb;
 using atv_test::montecarlo::MoverHarness;
 
+TEST(InsertDeleteMove, AllowHostsRequiresExplicitOptIn)
+{
+    const cpu::mc::InsertDeleteMove pure{1, 18, 39.948};
+    const cpu::mc::InsertDeleteMove mixture{1, 18, 39.948, true};
+    EXPECT_FALSE(pure.allow_hosts());
+    EXPECT_TRUE(mixture.allow_hosts());
+}
+
 TEST(InsertDeleteMove, ConstructorRejectsInvalidArguments)
 {
     EXPECT_THROW((cpu::mc::InsertDeleteMove{0, 18, 1.0}), std::invalid_argument);

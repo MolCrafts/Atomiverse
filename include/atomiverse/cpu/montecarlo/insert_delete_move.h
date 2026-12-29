@@ -48,6 +48,14 @@ class InsertDeleteMove : public cpu::Mover
     ///         outside 0..118.
     InsertDeleteMove(int type, int atomic_number, double mass, bool allow_hosts = false);
 
+    /// @brief Inspect the host policy.
+    /// @return True if atoms of other identities may remain as hosts.
+    [[nodiscard]] bool allow_hosts() const noexcept { return allow_hosts_; }
+
+    /// @brief Report the population change possible with this mover.
+    /// @return True for both pure and mixed systems.
+    [[nodiscard]] bool changes_population() const override { return true; }
+
     /// @brief Component identifier.
     /// @return "insert_delete".
     [[nodiscard]] std::string name() const override { return "insert_delete"; }

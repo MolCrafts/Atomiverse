@@ -166,7 +166,7 @@ Consecutive ``run()`` calls on one sampler extend ONE Markov chain — the
 standard ``run(equilibrate); run(sample)`` pattern — so the tallies
 accumulate and the configuration carries over. The frame is materialized
 once, on the first call: edits made to the ``molpy.Frame`` between calls
-are ignored, and a fresh chain means a fresh sampler object.
+do not change the chain. A fresh chain needs a fresh sampler object.
 
 The execution plan is likewise compiled once, on that first call, so a
 ``set_*`` call afterwards would have no effect on the running chain and
@@ -200,16 +200,21 @@ energies and never assembles a gradient, ``fx``/``fy``/``fz`` come back
 
 Variable particle number
 ------------------------
-muVT changes N, and ``to_molpy`` cannot write a changed row count into an
-existing block. After a ``GCMC.run()`` that inserted or deleted atoms, the
-frame's ``atoms`` block is therefore *rebuilt* even when opposite moves
-leave N unchanged. Each standard column comes back, including ``mass`` and whichever identity columns the frame
-carried (``atomic_number`` for the species, ``type_id`` for the force-field
-type), which the fixed-N path treats as immutable inputs and does not
-write. Absent identity columns remain absent. A deletion can move the
-last atom to another row, so track survivors by tag. ``n_atoms()`` counts
-all owners, including hosts. Count guests by identity and include
-rejected trials when sampling.
+A sampler with ``InsertDeleteMove``, including one inside a ``MoveSelector``,
+checks the destination frame on every call. It accepts only positions
+(``x``, ``y``, ``z``), velocities (``vx``, ``vy``, ``vz``), forces (``fx``, ``fy``, ``fz``),
+image counters (``ix``, ``iy``, ``iz``), ``tag``, ``charge``, ``mass``, ``type_id`` and
+``atomic_number``. Additional atom columns such as ``group_mask``, ``pw_species``
+or string labels raise ``ValueError`` before any trials or frame updates.
+New guests have no defined values for those annotations.
+
+An accepted insertion or deletion rebuilds the atoms block even if the
+final size is unchanged. Supplied identity columns follow the atoms and
+absent ones stay absent. Inserted guests get a fresh tag, the configured
+mass and identity, and zero velocity, charge and image counters. Track
+survivors by tag because deletion can move the last atom to another row.
+``n_atoms()`` includes hosts. Count guests by identity and include rejected
+trials when sampling.
 
 Single rank
 -----------
