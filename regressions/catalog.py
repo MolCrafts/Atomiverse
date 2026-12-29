@@ -109,6 +109,11 @@ class Rotation(Case):
 ROTATIONS = [Rotation("fix-move-rotate", (0.1, 5, 5), (1, 2, 2), 0.64)]
 
 
+class SllodContinuation(Case):
+    name = "sllod-continuation"
+    needs = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
+
+
 @dataclass(frozen=True)
 class State:
     """What a method publishes on the Frame: [eV], [eV/Å], [eV]."""

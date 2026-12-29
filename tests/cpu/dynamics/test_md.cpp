@@ -56,7 +56,6 @@
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/cpu/longrange/pppm.h"
 #endif
-
 #endif
 
 #include "cpu/driver/driver_test_helpers.h"
@@ -979,10 +978,10 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
 }
 #endif // ATV_HAS_IO
 
-// LAMMPS 2025.7.22.4.0, lj, shifted lj/cut 2.5, neighbor .3 bin check yes,
-// fix deform 1 xy erate sign remap v flip yes, nvt/sllod temp 1 1 .1
-// tchain M tloop 1 psllod no, lab vx = cx + sign*y. Each run k start 0
-// stop 7 starts fresh. See test_md_sllod.py for the other directions.
+// LAMMPS 2025.7.22.4.0, lj, shifted lj/cut 2.5, neighbor .3 bin check no/yes,
+// fix deform 1 dir erate sign remap v flip yes, nvt/sllod temp 1 1 .1
+// tchain M tloop 1 psllod no, lab v = c + Hdot*s + lodot. Each run k start 0
+// stop 7 starts fresh. See test_md_sllod.py for the full deck.
 // Direction x sign x links x rebuild policy x step. Columns 0..42 hold
 // H, x-lo, v, image, PE, F. Columns 43..48 hold FixNH::compute_vector
 // (eta then eta_dot, zero padded) read with extract_fix.
@@ -998,48 +997,58 @@ TEST(MD, RunCarriesSllodChainThroughPendingFlip)
         {
             for (int links : {1, 3})
             {
-                pins(rows); // check no
-                pins(rows); // check yes
-                if (direction != md::kFlowXY)
-                    continue;
-                auto f = make_trivial_frame(3);
-                auto cell = f.box.cell();
-                cell(1, 1) = cell(2, 2) = 8;
-                cell(0, 1) = sign * (5 - 16 * dt);
-                f.box.set_cell(cell);
-                const double input[3][6] = {{.25, .26, .25, .17, -.21, .32},
-                                            {.37, .28, .27, -.23, .11, .18},
-                                            {.60, 1 - .004 / 8, .625, .27, .6, .16}};
-                for (int i = 0; i < 3; ++i)
+                for (bool reuse : {false, true})
                 {
-                    const auto& a = input[i];
-                    f.span(kAtom_x)[i] = 10 * a[0] + cell(0, 1) * a[1];
-                    f.span(kAtom_y)[i] = 8 * a[1];
-                    f.span(kAtom_z)[i] = 8 * a[2];
-                    f.span(kAtom_vx)[i] = a[3];
-                    f.span(kAtom_vy)[i] = a[4];
-                    f.span(kAtom_vz)[i] = a[5];
-                    f.span(kAtom_image)[3 + i] = i == 1 ? -1 : 1;
-                }
-                cpu::md::NvtSllod bath(1, .1, dt, sign, direction, links);
-                cpu::md::MD sim;
-                sim.set_units("lj");
-                sim.set_neighbor(cpu::NeighborList<>{2.5, .3});
-                sim.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
-                sim.set_integrator_ref(bath);
-                BigInt step = 0;
-                for (const int count : {2, 1, 0, 1, 3})
-                {
-                    sim.run(f, count);
-                    step += count;
-                    const auto chain = bath.thermostat_chain();
-                    const auto& row = rows.at(step - 1);
-                    for (int j = 0; j < links; ++j)
+                    pins(rows);
+                    SCOPED_TRACE(::testing::Message() << direction << ", sign " << sign << ", links " << links);
+                    auto f = make_trivial_frame(3);
+                    auto cell = f.box.cell();
+                    cell(1, 1) = cell(2, 2) = 8;
+                    double input[3][6] = {{.25, .26, .25, .17, -.21, .32},
+                                          {.37, .28, .27, -.23, .11, .18},
+                                          {.60, .63, .625, .27, -.31, .16}};
+                    if (direction == md::kFlowYZ)
+                        cell(0, 1) = .75;
+                    if (direction >= md::kFlowYZ)
                     {
-                        const auto eta = row.at(43 + j);
-                        const auto speed = row.at(43 + links + j);
-                        EXPECT_NEAR(chain.eta.at(j), eta, 1e-8 * std::max(1., std::abs(eta)));
-                        EXPECT_NEAR(chain.eta_dot.at(j), speed, 1e-8 * std::max(1., std::abs(speed)));
+                        const int axis = direction == md::kFlowYZ ? 1 : 0;
+                        const int perp = direction == md::kFlowXY ? 1 : 2;
+                        cell(axis, perp) = sign * (.5 * cell(axis, axis) - 16 * dt);
+                        input[2][perp] = 1 - (reuse ? .004 : .002) / 8;
+                        input[2][3 + perp] = .6;
+                    }
+                    f.box.set_cell(cell);
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        const auto& a = input[i];
+                        f.span(kAtom_x)[i] = 10 * a[0] + cell(0, 1) * a[1] + cell(0, 2) * a[2];
+                        f.span(kAtom_y)[i] = 8 * a[1] + cell(1, 2) * a[2];
+                        f.span(kAtom_z)[i] = 8 * a[2];
+                        f.span(kAtom_vx)[i] = a[3];
+                        f.span(kAtom_vy)[i] = a[4];
+                        f.span(kAtom_vz)[i] = a[5];
+                        f.span(kAtom_image)[3 + i] = i == 1 ? -1 : 1;
+                    }
+                    cpu::md::NvtSllod bath(1, .1, dt, sign, direction, links);
+                    cpu::md::MD sim;
+                    sim.set_units("lj");
+                    sim.set_neighbor(cpu::NeighborList<>{2.5, .3, 1, 0, reuse});
+                    sim.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
+                    sim.set_integrator_ref(bath);
+                    BigInt step = 0;
+                    for (const int count : {2, 1, 0, 1, 3})
+                    {
+                        sim.run(f, count);
+                        step += count;
+                        const auto chain = bath.thermostat_chain();
+                        const auto& row = rows.at(step - 1);
+                        for (int j = 0; j < links; ++j)
+                        {
+                            const auto eta = row.at(43 + j);
+                            const auto speed = row.at(43 + links + j);
+                            EXPECT_NEAR(chain.eta.at(j), eta, 1e-8 * std::max(1., std::abs(eta)));
+                            EXPECT_NEAR(chain.eta_dot.at(j), speed, 1e-8 * std::max(1., std::abs(speed)));
+                        }
                     }
                 }
             }

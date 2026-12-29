@@ -21,13 +21,22 @@ ATV_PERF_CASE(s, {"md.sllod-continuation-cpu",
     constexpr double rate = .01;
     const BigInt first = steps / 2;
     const double strain = .5 - (static_cast<double>(first) - .5) * rate * dt;
-    auto initial = component::liquid(s.size(36));
+    const int side = s.size(36);
+    auto initial = component::liquid(side);
     auto cell = initial.box.cell();
     const double edge = cell(0, 0);
     cell(0, 1) = strain * edge;
     initial.box.set_cell(cell);
+    // Center the y layers before shearing so no deferred crossing coincides
+    // with the change of basis. Both drivers then use the same image convention.
+    const double offset = .5 * edge / side - .25;
+    auto x = component::values(initial, kAtom_x);
+    auto y = component::values(initial, kAtom_y);
     for (int i = 0; i < initial.nlocal(); ++i)
-        initial.span(kAtom_x)[i] += strain * initial.span(kAtom_y)[i];
+    {
+        y[i] += offset;
+        x[i] += strain * y[i];
+    }
 
     cpu::Frame frame(initial);
     cpu::Frame restart(initial);
