@@ -67,7 +67,7 @@ def test_solvation_windows_against_reference(reverse):
         pins = pins[:, ::-1]
     records = _measure(
         [samples] * 5,
-        charge_grid=pins[0, :3, 0] if not reverse else (0, 0.4, 1),
+        charge_grid=(1, 0.4, 0) if not reverse else (0, 0.4, 1),
         lj_grid=(0, 0.65, 1) if reverse else (1, 0.65, 0),
     )
     assert len(records) == 20

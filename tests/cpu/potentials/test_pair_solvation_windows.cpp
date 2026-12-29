@@ -22,7 +22,7 @@ TEST(PairSolvationWindows, ResultsRetainZeroAmplitudeDerivative)
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(10);
     frame.block("atoms").insert(cpu::kAtomGroupMask.key,
-                                ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
     for (int i = 0; i < 2; ++i)
     {
         frame.span(cpu::kAtomGroupMask)[i] = i + 1;
