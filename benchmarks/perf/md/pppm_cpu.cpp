@@ -1,4 +1,8 @@
 /// @brief NVE steps of a displaced ionic lattice with an absolute RMS force target.
+// atv_perf run --case md.pppm-cpu --size 36 --steps 100 --threads 1 --warmup 1 --repeats 1
+// Best of five alternating trials on AMD EPYC 9655, one thread, 46,656 ions, 64³ mesh.
+// Native 4.37071 s, Python MD.run 4.34656 s, LAMMPS 22 Jul 2025 Update 4 14.57949 s
+// (one rank, coul/long 10, table 0, ik order 5 force 0.001, double KISS FFT).
 #include "../core/timer.h"
 #include "atomiverse/core/pppm_accuracy.h"
 #include "atomiverse/cpu/dynamics/md.h"
