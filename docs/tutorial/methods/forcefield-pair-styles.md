@@ -392,6 +392,50 @@ on local atoms. It starts at zero and updates after each successful
 face evaluation. Drivers retain registered faces. Use a single rank
 without the MPI launcher.
 
+## Fixed spherical and cylindrical walls
+
+`FixWallRegion` confines atoms inside (`"in"`) or outside (`"out"`) a sphere.
+Set `axis=0`, `1` or `2` for an infinite cylinder through `center` parallel to
+x, y or z. The wall uses Cartesian coordinates without periodic imaging.
+Run on a single rank. Register the same kind of evaluator with
+`atv.md.MD.set_evaluator` for velocity Verlet, including the first kick.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.zeros(1, dtype=np.uint64))
+for key, value in zip(("x", "y", "z", "mass"), (13.0, 6.0, 11.25, 1.0), strict=True):
+    atoms.insert(key, np.array([value]))
+frame["atoms"] = atoms
+
+wall = atv.md.FixWallRegion((10, 10, 10), 4.5, "out", epsilon=2.5, cutoff=2, axis=2)
+point = atv.Evaluate(units="lj")
+point.set_evaluator(wall)
+point.run(frame)
+print(wall.distance((13, 6, 11.25)), wall.last_energy, wall.last_reaction)
+```
+
+Here the gap is 0.5, the energy is 5.625 and the wall feels the reaction
+`(-4.5, 6, 0)`, opposite the sum of its forces on the atoms. Pass a positive
+`group_mask` to select atoms sharing any bit with the nonnegative
+`atoms.group_mask` column. By default the wall acts on every owned atom.
+
+For radial distance \(\rho\) from the centre or axis and radius \(R\),
+`distance` returns \(d=s(\rho-R)\) in run lengths, with \(s=-1\) inside and
+\(s=1\) outside. A selected atom at \(d\le0\) raises an error before the wall
+adds forces. Within the positive cutoff \(c\), the wall adds
+\(U=\epsilon(c-d)^2\) and \(\mathbf F=2\epsilon(c-d)\nabla d\), where
+\(\epsilon>0\) has units of energy per length squared. Both vanish at and
+beyond the cutoff and at the interior centre or axis, where the radial
+direction is undefined. The contact virial is
+\(\mathbf F\otimes(d\nabla d)\).
+
 ## Fixed Morse wall
 
 Use one `FixWallMorse` per plane with `Evaluate.set_evaluator` or

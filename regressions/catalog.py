@@ -318,6 +318,10 @@ METHODS = [
     Method("born-solvent-obc1", polar_water, classical(None, lambda: atv.potentials.GbObc1([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald-slab", salt_film, classical(5.0, lambda: atv.potentials.pair.Buck(1000.0, 0.3, 0.0, 5.0), lambda: atv.longrange.Ewald2D(0.7, 5.0)), frozenset({FORCE, SYMMETRY, SIZE}), _PAIRS),
     Method("displacement-field", salt, _displacement_field, frozenset({FORCE, SYMMETRY}), (_FF, "ATV_BUILD_MD")),
+    Method("wall-region", three_atoms, lambda frame, want: _start(
+        frame, atv.md.FixWallRegion((6, 5, 5), 2.5, "in", 1, 1.5),
+        atv.md.FixWallRegion((6, 3, 5), 1, "out", 1, 1.5, axis=2), units="lj",
+    ), frozenset({FORCE}), ("ATV_BUILD_MD",)),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),

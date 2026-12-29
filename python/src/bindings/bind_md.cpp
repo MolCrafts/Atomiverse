@@ -83,6 +83,7 @@
 #include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
 #include "atomiverse/cpu/dynamics/fix_wall_morse.h"
 #include "atomiverse/cpu/dynamics/fix_wall_reflect.h"
+#include "atomiverse/cpu/dynamics/fix_wall_region.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/internal/masses.h"
@@ -1775,6 +1776,30 @@ void bind_md(nb::module_& m)
         .def_prop_ro("device", [](const Spring&) { return "cpu"; })
         .def_prop_ro("last_energy", &Spring::last_energy, "Spring energy in run units.");
     md.def("set_evaluator", &MdHandle::set_wall<Spring>, nb::arg("spring"), nb::keep_alive<1, 2>());
+    using Region = cpu::md::FixWallRegion;
+    nb::class_<Region>(m, "FixWallRegion",
+                       "Single-rank harmonic wall about center. Omit axis for a sphere or choose 0/1/2 "
+                       "for an infinite x/y/z cylinder. Use run lengths and epsilon in energy/length². "
+                       "Selected atoms must stay strictly 'in' or 'out' in Cartesian coordinates. "
+                       "Omit group_mask for all atoms or select shared bits of atoms.group_mask. "
+                       "At the interior centre or axis the wall exerts no force and adds no energy.")
+        .def(nb::init<std::array<double, 3>, double, std::string, double, double, std::optional<int>,
+                      std::optional<int>>(),
+             nb::arg("center"), nb::arg("radius"), nb::arg("side"), nb::arg("epsilon"), nb::arg("cutoff"),
+             nb::arg("axis") = nb::none(), nb::arg("group_mask") = nb::none())
+        .def_prop_ro("device", [](const Region&) { return "cpu"; })
+        .def_prop_ro("center", &Region::center)
+        .def_prop_ro("radius", &Region::radius)
+        .def_prop_ro("side", &Region::side)
+        .def_prop_ro("epsilon", &Region::epsilon)
+        .def_prop_ro("cutoff", &Region::cutoff)
+        .def_prop_ro("axis", &Region::axis)
+        .def_prop_ro("group_mask", &Region::group_mask)
+        .def_prop_ro("last_energy", &Region::last_energy, "Last wall energy in run units.")
+        .def_prop_ro("last_reaction", &Region::last_reaction, "Negative sum of wall forces on atoms in run units.")
+        .def("distance", &Region::distance, nb::arg("point"),
+             "Signed gap in run lengths, positive on the allowed side.");
+    md.def("set_evaluator", &MdHandle::set_wall<Region>, nb::arg("wall"), nb::keep_alive<1, 2>());
     auto bind_wall = [&]<typename Wall>(const char* name) {
         nb::class_<Wall> wall(m, name,
                               "Fixed planar wall in run units. Axis 0/1/2, "
