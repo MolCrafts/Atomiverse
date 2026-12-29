@@ -29,6 +29,12 @@ class RHF : public MeanFieldMethod<RHF>
 
     [[nodiscard]] std::string_view name() const { return "rhf"; }
 
+    /// @brief Inspect the cold start without running SCF or changing the last result.
+    /// @param frame Geometry in the Frame's length units.
+    /// @param overlap Optional output for the dimensionless AO overlap matrix.
+    /// @return Owned total density [electrons] in the working AO basis.
+    [[nodiscard]] RealMatrix initial_density(const Frame& frame, RealMatrix* overlap = nullptr) const;
+
     /// @brief Γ-point periodic RHF.
     ///
     /// Needs an orthorhombic Frame.box. J, K, S, T, V and E_nn share one truncated
@@ -41,7 +47,7 @@ class RHF : public MeanFieldMethod<RHF>
 
     /// @brief Set the convergence thresholds.
     /// @param tol Energy change |ΔE| between iterations [Hartree], > 0.
-    /// @param residual Frobenius norm of the DIIS error, > 0; no value takes sqrt(tol).
+    /// @param residual Positive threshold for the DIIS error Frobenius norm [Hartree]. Defaults to sqrt(tol).
     /// @param density Frobenius norm of the change of the total AO density matrix
     ///        [electrons], > 0; no value leaves this test out.
     void set_convergence(double tol, std::optional<double> residual = {}, std::optional<double> density = {});

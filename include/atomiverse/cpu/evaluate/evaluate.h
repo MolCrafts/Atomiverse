@@ -53,12 +53,14 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "atomiverse/core/role.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/communication/reduce.h"
+#include "atomiverse/cpu/component/observer.h"
 #include "atomiverse/cpu/component/pair_evaluator.h"
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/driver.h"
@@ -189,6 +191,17 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
 
     void validate_components() const override
     {
+        std::unordered_set<std::string_view> measurements;
+        for_each_pending([&](const Component& component) {
+            if (const auto* observer = dynamic_cast<const Observer*>(&component))
+            {
+                const auto key = observer->standalone_output();
+                if (!key.empty() && !measurements.insert(key).second)
+                    throw std::invalid_argument("Evaluate: duplicate observer output " + std::string(key));
+            }
+        });
+        if (!measurements.empty())
+            return;
         ATV::evaluate::internal::require_output(this->scan_pending_infra_(), ATV::cpu::Evaluate::throw_missing);
     }
 };

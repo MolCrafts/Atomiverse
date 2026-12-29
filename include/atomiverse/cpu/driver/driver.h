@@ -1535,7 +1535,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             (void)neighbor->as_neighbor_provider()->validated_skin();
             this->for_each_pending([&](const cpu::Component& c) {
                 if (const auto* consumer = c.as_neighbor_consumer())
-                    neighbor->as_neighbor_provider()->validate_coverage(*consumer, neighbor->name(), c.name());
+                {
+                    neighbor->as_neighbor_provider()->validate_coverage(*consumer, neighbor->name(), c.name(),
+                                                                        this->units_);
+                }
             });
         }
         if constexpr (std::is_same_v<PhaseEnum, ATV::md::Phase>)
@@ -1685,11 +1688,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
                 // serialized reference from the execution Frame.
                 if (!prepared && clock.style == units::Style::lj && pc.consumer->timestep_in_femtoseconds())
                     continue;
-                if (pc.consumer->timestep_in_femtoseconds() && clock.style == units::Style::lj)
-                    (void)clock.physical();
-                pc.consumer->set_timestep(pc.consumer->timestep_in_femtoseconds()
-                                              ? clock.time_from_femtoseconds.inverse(published[0].dt_fs)
-                                              : published[0].dt_fs);
+                pc.consumer->publish_timestep(published[0].dt_fs, clock);
             }
         }
     }
