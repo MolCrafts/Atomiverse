@@ -489,7 +489,8 @@ void bind_semiempirical(nb::module_& m)
              "spin multiplicity 2S+1 and electronic_temperature [K]. A "
              "declared cell counts as a lattice, so an isolated molecule must "
              "say boundary=cluster. A positive temperature needs a "
-             "closed-shell cluster, and threeob a neutral one.")
+             "closed shell. Lattice mio shares one chemical potential across k points. "
+             "Threeob requires a neutral cluster.")
         .def_prop_ro("sk_set", &DFTB2::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB2::boundary, "Cluster or lattice Hamiltonian (see DftbBoundary).")
         .def_prop_ro("charge", &DFTB2::charge, "Net molecular charge [e].")
@@ -553,7 +554,7 @@ void bind_semiempirical(nb::module_& m)
                 return stress;
             },
             nb::arg("frame"),
-            "Write energy, charges and extensive virial in Frame units. "
+            "Write free energy, charges and extensive virial at fixed N and T in Frame units. "
             "Return intensive stress (xx, yy, zz, xy, xz, yz) in the "
             "Frame pressure unit (eV/A^3 for electronic units). "
             "Shear components are tensor entries at Gamma and on k meshes.")
@@ -576,7 +577,7 @@ void bind_semiempirical(nb::module_& m)
             "512 pairs maximum). Scale 0 gives bare gaps. Triplets require "
             "the constants of set_spin.")
         .def("last_e_band", &DFTB2::last_e_band,
-             "Band-structure energy sum(n_i eps_i). This and the other "
+             "Band-structure energy sum(w_k n_ki eps_ki). This and the other "
              "last_e_* terms use the units of last_energy().")
         .def("last_e_scc", &DFTB2::last_e_scc, "Second-order charge-fluctuation energy.")
         .def("last_e_rep", &DFTB2::last_e_rep,

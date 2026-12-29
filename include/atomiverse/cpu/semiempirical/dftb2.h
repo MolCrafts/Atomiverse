@@ -175,7 +175,8 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param charge Net molecular charge [e].
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless), >= 1.
     /// @param electronic_temperature Fermi temperature [K], finite and >= 0.
-    ///        A positive value needs a closed-shell cluster.
+    ///        A positive value needs a closed shell. Periodic mio uses one
+    ///        chemical potential across the mesh at fixed electron count.
     /// @throws std::invalid_argument for a value out of range or a combination
     ///         that has no implementation.
     explicit DFTB2(DftbSkSet sk_set, DftbBoundary boundary = DftbBoundary::lattice, int charge = 0,
@@ -281,11 +282,12 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Values [eV]; zero where the correction is off.
     [[nodiscard]] const std::array<double, 96>& u_eff() const { return u_eff_; }
 
-    /// @brief Restricted Gamma occupations of the last solve.
-    /// @return Electrons per orbital, empty outside restricted Gamma, valid
-    ///         until the next evaluation.
+    /// @brief Restricted occupations at Gamma or on a thermal mesh.
+    /// @return Unweighted electrons per orbital [0,2] in sampled point order,
+    ///         band index fastest. Empty for open shells and zero-temperature
+    ///         meshes beyond Gamma. Valid until evaluation or mesh change.
     std::span<const double> last_occupations() const { return occupations_; }
-    /// @brief Sum of the last restricted occupations.
+    /// @brief Sum of the reported occupations with k-point weights.
     /// @return Electron count [e].
     double last_electron_count() const;
     /// @brief Last electronic entropy.
@@ -312,7 +314,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Evaluate and overwrite energy, charges and forces.
     /// @param frame Geometry and physical output fields.
     void calc_forces(Frame& frame) override;
-    /// @brief Evaluate energy, charges and cell stress.
+    /// @brief Evaluate free energy, charges and mechanical cell stress at fixed N and T.
     /// @param frame Geometry; kStress receives the extensive virial [eV].
     /// @return Intensive Voigt stress in Frame pressure units [eV/Å³ without
     ///         units].
@@ -412,7 +414,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// This and the other `last_e_*` terms use the units of last_energy().
     double last_e_disp() const { return in_frame_units_(e_disp_); }
 
-    /// @brief Last band-structure energy \(\sum_i n_i \varepsilon_i\).
+    /// @brief Last band-structure energy \(\sum_k w_k\sum_i n_{ki} \varepsilon_{ki}\).
     ///
     /// The band energy, k-weighted on a mesh and summed over both spin channels
     /// when open shell. It is **not** \(\mathrm{Tr}(\rho H^0)\): the SCC shift
