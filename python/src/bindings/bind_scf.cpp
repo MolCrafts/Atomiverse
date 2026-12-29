@@ -269,7 +269,7 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
             "tol", [](const Handle& self) { return self.method.tol(); }, "Energy threshold [Hartree].")
         .def_prop_ro(
             "residual_tol", [](const Handle& self) { return self.method.residual_tol(); },
-            "Threshold of the orbital-gradient norm, sqrt(tol) unless it was set.")
+            "DIIS error threshold [Hartree] in any Frame unit style. Defaults to sqrt(tol).")
         .def_prop_ro(
             "max_iter", [](const Handle& self) { return self.method.max_iter(); }, "Iteration cap.")
         .def(
@@ -352,8 +352,18 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF>)
     {
         cls.def_prop_ro(
-               "density_tol", [](const Handle& self) { return self.method.density_tol(); },
-               "Threshold of the density change, None when it is not checked.")
+               "diis_error",
+               [](const Handle& self) {
+                   if (!self.completed)
+                       throw std::runtime_error("DIIS error requires a completed, converged SCF iteration");
+                   return self.method.diis_error();
+               },
+               "Frobenius norm of the orthonormal Fock-density commutator at the last "
+               "accepted SCF check, in Hartree regardless of the Frame unit style. "
+               "Raises RuntimeError without a converged solve.")
+            .def_prop_ro(
+                "density_tol", [](const Handle& self) { return self.method.density_tol(); },
+                "Threshold of the density change, None when it is not checked.")
             .def(
                 "set_convergence",
                 [](Handle& self, double tol, std::optional<double> residual, std::optional<double> density) {
@@ -361,7 +371,7 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
                 },
                 nb::arg("tol"), nb::arg("residual") = nb::none(), nb::arg("density") = nb::none(),
                 "Set the thresholds of the energy change [Hartree] and of the "
-                "orbital-gradient norm (sqrt(tol) by default). `density` adds a "
+                "DIIS error Frobenius norm [Hartree] (sqrt(tol) by default). `density` adds a "
                 "limit on the Frobenius norm of the total AO density change in "
                 "electrons.");
     }
@@ -374,7 +384,7 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
             },
             nb::arg("tol"), nb::arg("residual") = nb::none(),
             "Set the thresholds of the energy change [Hartree] and of the "
-            "orbital-gradient norm (sqrt(tol) by default).");
+            "DIIS error Frobenius norm [Hartree] (sqrt(tol) by default).");
     }
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF> || std::is_same_v<Method, ATV::cpu::scf::UHF>)
     {
@@ -717,6 +727,41 @@ void bind_scf(nb::module_& m)
             "Supply one potential per probe in Frame units (Hartree/e and "
             "angstrom for unannotated frames). Returns charges in Frame "
             "order.");
+
+    m.def(
+        "hirshfeld_charge",
+        [](const nb::object& frame,
+           const nb::ndarray<nb::numpy, const double, nb::ndim<3>, nb::c_contig, nb::device::cpu>& rho,
+           const std::array<double, 3>& origin, const std::array<double, 3>& lengths, const std::vector<double>& beta) {
+            auto ref = borrow_molpy_frame(frame);
+            const auto work = ATV::cpu::from_molpy(*ref);
+            std::array<int, 3> dims{};
+            std::size_t count = 1;
+            for (std::size_t d = 0; d < dims.size(); ++d)
+            {
+                const auto extent = rho.shape(d);
+                if (extent == 0 || !std::in_range<int>(extent) || count > std::vector<double>().max_size() / extent)
+                    throw std::invalid_argument("hirshfeld: invalid density dimensions");
+                dims[d] = static_cast<int>(extent);
+                count *= extent;
+            }
+            const ATV::cpu::DensityGrid grid{
+                dims[0],   dims[1],    dims[2],    origin[0],  origin[1],
+                origin[2], lengths[0], lengths[1], lengths[2], {rho.data(), rho.data() + count}};
+            std::vector<double> charges;
+            {
+                nb::gil_scoped_release release;
+                charges = ATV::cpu::hirshfeld_charge(work, grid, beta);
+            }
+            return to_vector_array(charges);
+        },
+        nb::arg("frame"), nb::arg("rho").noconvert(), nb::arg("origin"), nb::arg("lengths"), nb::arg("beta"),
+        "Return Gaussian Hirshfeld charges as a new float64 vector in Frame order and charge units. "
+        "The molpy.Frame needs units_style, x, y, z and atomic_number and stays unchanged. "
+        "rho is a C-contiguous float64 array (nx, ny, nz) of spin-summed density in e/bohr³. "
+        "The nonperiodic grid starts at origin and excludes origin + lengths (both triples in Å). "
+        "Supply a positive finite beta[Z] in bohr⁻² for each species. "
+        "Invalid density, bounds or exponents raise ValueError. Wrong array layout or dtype raises TypeError.");
 
     nb::class_<MethodHandle<RHF>, ATV::cpu::DriverNode> rhf(
         m, "RHF",

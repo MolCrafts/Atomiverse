@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/path/internal/static_forces.h"
+#include "atomiverse/cpu/replica/internal/band_rows.h"
 
 namespace ATV::cpu::path
 {
@@ -58,7 +59,9 @@ class StringMethod : private internal::StaticForces
     std::vector<double> projected_force(int i) const;
     /// @brief Interpolate, evolve and reevaluate the redistributed images.
     /// @param start First endpoint and image template.
-    /// @param end Last endpoint with corresponding Cartesian rows.
+    /// @param end Last endpoint with corresponding Cartesian rows and matching
+    ///        atoms.fixed flags. Locked positions must match bit for bit.
+    ///        Only mobile atoms enter arc length and projected forces.
     /// @return Completed updates, at most max_iter.
     BigInt run(const cpu::Frame& start, const cpu::Frame& end);
 
@@ -88,6 +91,7 @@ class StringMethod : private internal::StaticForces
     BigInt max_iter_;
     double f_tol_;
 
+    cpu::internal::BandRows rows_;
     std::vector<cpu::Frame> images_;
     std::vector<std::array<const StorageReal*, 3>> positions_;
     std::vector<std::array<const AccReal*, 3>> forces_;

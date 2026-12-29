@@ -57,6 +57,13 @@ The *Gate* column lists the CMake options a case needs besides
 
 ### component
 
+For 100 soft-core switches, time `window.switching_work(frames, [(i/100)**2 for i in range(101)])`
+with `time.perf_counter` on 100 prelabelled copies of `argon(37).frame()`
+(50,653 atoms at 0.02071 Å⁻³). Use metal units, `LJSoft(0.0104, 3.4, 8.5)`
+and `NeighborList(8.5, 0.3)`. One thread on AMD EPYC 9655 took 3.010 s
+(best of five after one warm-up). The fixed-coordinate reference is the
+closed-form endpoint difference, with no separate program to time.
+
 One component timed inside a stock driver, one row of
 [`components/catalog.h`](components/catalog.h) each; the row builds
 `component.<name>-cpu` and `component.<name>-cuda`. The time of a sample is the
@@ -77,9 +84,23 @@ that runs on one backend only has its row in the file of that backend.
 
 ### md
 
+`atv_perf run --case md.rmsd-metadynamics-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5 --json -`
+took 0.466973 s at best on one AMD EPYC 9655 thread for 50,653 atoms (6,859 fitted, 49 hills).
+
+For a warm history in Python, use the same 37³ liquid and bias parameters with
+240 K velocities from NumPy `default_rng(20261029).normal(size=(50653, 3))` and remove the mean.
+Fit the 2,000 tags nearest the box center, breaking ties by lattice index in C order.
+Run `md.run(frame, 1001)` untimed to deposit 500 hills, then time `md.run(frame, 100)`
+through hill 550 with profiling off. On one AMD EPYC 9655 thread the 50,653-atom run
+took 0.484233 s at best in three warm trials (0.470724 s over five).
+The closed-form dilation and Gaussian reference checks accuracy only.
+
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
+| `md.rmsd-metadynamics-cpu` | `md/rmsd_metadynamics_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `rmsd` | Wall time for `--steps` (100) velocity Verlet steps of a metal-unit LJ liquid with well-tempered RMSD metadynamics on the tagged interior, `--size`³ atoms (37). Each sample starts with the same coordinates and empty history. Setup is untimed. |
+| `md.pair-table-spline-cpu` | `md/pair_table_spline_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Evaluate call on a binary liquid of `--size`³ atoms (37), 0.0177 atoms/Å³, 0.3 Å skin. Checks net force and pair energy. Artifact `snapshot.csv`. |
 | `md.sw-cpu` | `md/sw_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Si evaluation at 0.055 atoms/Å³ with a 0.3 Å skin, `--size`³ atoms (37). Checks net force. |
+| `md.temp-rescale-cpu` | `md/temp_rescale_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, FP64 | `lj` | Whole Verlet loop with temperature correction every ten steps at density 0.8, `--size`³ atoms (36), `--steps` (100). Checks kinetic energy against the final velocities. |
 | `md.lj-cpu` | `md/lj_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj eam sw-lj` (`eam`, `sw-lj` need MOLPY) | `--steps` (100) CPU MD steps; `--size` is the lattice side (6). LJ fcc (reduced units in metal), EAM Cu Sutton–Chen, SW+LJ Si. `--param tilt=XY,XZ,YZ` (triclinic), `nested=1` (inside an outer Driver). Runs under MPI. Checks (one rank): NVE energy change, final energy and forces against a fresh `cpu::Evaluate`, initial forces against a direct image sum (lj). Artifacts `data`, `eam`, `sw`, `initial.rank<r>.csv`, `final.rank<r>.csv`. |
 | `md.nacl-ewald-cpu` | `md/nacl_ewald.cpp` | as above | `liquid|fluid-paper|accuracy`, `liquid-paper|accuracy-config` | `--steps` (200) steps of 512-ion molten NaCl (Petravic & Delhommelle 2003): `PairBorn` (Tosi–Fumi) + `CoulLong` + `KSpaceEwald`, `GearPC` with the Gauss isokinetic or configurational thermostat. With `--timing scopes` the per-component ms/step are metrics. Checks: the initial lattice's Coulomb energy against the NaCl Madelung constant; kinetic energy held (Gauss). Artifacts `data`, `lammps`. |
 | `md.lj-cluster-cuda` | `md/lj_cuda.cu` | CUDA, MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj-nve` | `--steps` (100) single-GPU LJ NVE steps on the cluster/tile engine, reduced units, ρ = 0.8, `--size`³ atoms (22). Checks: initial energy against `cpu::Evaluate`, NVE energy change. |
@@ -104,6 +125,28 @@ change.
 | `minimize.lbfgs-cpu` | `minimize/minimize_cpu.cpp` | MINIMIZER, POTENTIALS, NEIGHBOR, EVALUATE | `lbfgs`, `lbfgs-ls` | CPU counterpart of `minimize.lbfgs-cuda`. Use `--size 37` for 50,653 atoms. Both use the same displaced LJ lattice, metal skin, 8.5 Å cutoff, history 5, 0.1 Å displacement cap and 200 + `--steps` minus 200 moves. Counts cover the last long run, including setup and trials. Fixed steps start at 0.01. Armijo starts at 1 on both. Compare costs per completed move and report force evaluations separately. |
 | `minimize.optimizers-cpu` | `minimize/minimize_cpu.cpp` | MINIMIZER, POTENTIALS, NEIGHBOR, EVALUATE | `lj|rosen-lbfgs|cg|fire` | `--steps` iterations (lj 20, rosen 200) of CPU `Minimize` from a fresh Frame and driver, built before the sample. `rosen`: chained Rosenbrock with an O(N) force, `--size` atoms (1000), so the time is optimizer and driver overhead; `lj`: perturbed fcc crystal, `--size` is the side (4). The criterion never converges; a run that stops early is an error. Metrics: force-phase launches, µs per force call. Checks: final energy against the analytic function or a fresh `cpu::Evaluate`, energy decrease, and an untimed run to convergence against the exact minimum (Rosenbrock: Newton on the analytic Hessian; lj: the fcc lattice sum). |
 
+### observe
+
+`atv_perf run --case observe.widom-mixture-cpu --threads 1 --warmup 1 --repeats 5 --json -`
+requires MC and NEIGHBOR. The case inserts probe 9 at 10,000 seeded sites
+(seed 1, T = 1.25) in 23³ displaced FCC cells (48,668 hosts, density 0.8).
+Types 0 and 3 alternate with (ε, σ) of (0.5, 0.75) and (1, 0.875).
+Both native and Python `sample(host)` include neighbor setup (cutoff 2.5,
+skin 0.3). Python also materializes the Frame. Widom’s 1963 closed form
+provides the reference without an executable timing.
+
+### path
+
+`path.neb-initial-band-cpu` (PATH, CLASS2) times a prescribed band of quartic
+dimers. The default `class2` variant checks the energy and projected force of
+five images after one evaluation. Its `--size` is the side of a cube of dimers
+(29). The `relax` variant takes the dimer count directly, divides each segment
+into four and checks the iteration count and peak energy at evaluation 20.
+
+```sh
+atv_perf run --case path.neb-initial-band-cpu --variant relax --size 25000 --steps 20 --threads 1 --warmup 1 --repeats 5 --json -
+```
+
 ### scf
 
 [`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,
@@ -115,6 +158,7 @@ x, y and z are exchanged. The cases below have more variants and pinned referenc
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
 | `scf.rhf-cpu`, `scf.uhf-cpu`, `scf.rohf-cpu`, `scf.ghf-cpu` | `scf/hf_cpu.cpp` | HF | RHF `water-sto3g|def2svp`, UHF and ROHF `o2-sto3g|def2svp`, GHF `h2|h3-sto3g` | one complete CPU HF call on a fresh Frame and method; `--size` waters (4). `--param cache_mb` (4000; 0 streams J/K), `forces=1`, `mpi=1` (collective J/K under `mpiexec`). Checks: energy and forces against the PySCF 2.15.1 pins (`scf/pyscf_pins.h`, regenerated by `scf/pin_pyscf.py`). Artifact `samples.jsonl`. |
+| `scf.hf-diis-cpu` | `scf/calls_cpu.cpp` | HF | `default intact plus minus` | RHF/STO-3G, MINAO, eight CDIIS slots from cycle 1. The default checks axis exchange on 16 waters. The other variants report the energy, iterations and commutator norm on 12 waters unless `--size` is given. The signed variants move the second oxygen by ±0.0001 Bohr along z. |
 | `scf.uhf-tda-cpu` | `scf/uhf_tda_cpu.cpp` | HF | `cold h32` | Fresh UHF and all spin-conserving TDA roots with transition properties. |
 | `scf.uhf-tda-cuda` | `scf/uhf_tda.cu` | CUDA, HF | `cold h32` | Same spectrum and PySCF checks. |
 | `scf.rpa-cpu`, `scf.rpa-cuda` | `scf/rpa_cpu.cpp`, `scf/rpa_cuda.cu` | HF, CUDA for the device case | `warm response` | Cartesian STO-3G chain of `--size` waters (default 4). Use `warm` for RHF plus the full singlet spectrum or `response` to reuse the converged orbitals. Reports orbital counts and RHF iterations. |
@@ -123,6 +167,13 @@ x, y and z are exchanged. The cases below have more variants and pinned referenc
 | `scf.mp2-cuda` | `scf/mp2.cu` | CUDA, HF | `cold warm` | the same call on CUDA; `--param workspace_mb` (4096). Checks: the CPU call and the PySCF pins. Metrics: device free memory before and after (not peaks). |
 | `scf.tdhf-cuda` | `scf/tdhf.cu` | CUDA, HF | `warm` | Alternate CPU and GPU RHF plus lowest singlet TDHF for a STO-3G chain of `--size` waters (7 by default). Reports response and total seconds separately. |
 | `scf.ccsd-cuda` | `scf/ccsd.cu` | CUDA, HF | `diis` | Public RHF + CCSD energy on a STO-3G chain of `--size` waters (4). Checks correlation and total energies against CPU. For a device capacity run use `--size 22 --param twin=0 --warmup 0 --repeats 1` (unverified timing). |
+
+Run the displaced 88-water comparison with
+`atv_perf run --case scf.hf-diis-cpu --size 88 --variant plus --threads 1`.
+Each solve starts from a fresh Frame and method with a 4000 MB cache, an
+energy threshold of 1e-11 Ha and a commutator threshold of 1e-8 Ha.
+The energy pin uses PySCF 2.15.1 RHF with EVD for CDIIS and an orbital
+gradient threshold of 1e-8 Ha. See the [timings](../results.csv).
 
 For UHF-TDA, omit `--variant` for the water cation (22 roots). Use `h32`
 for the 32-hydrogen cation (511 roots, Cartesian STO-3G).

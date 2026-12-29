@@ -52,7 +52,7 @@ Response and many-body methods on HF/KS references. Legend:
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| TD-DFTB | ✓ | ○ | DFTB2.td_casida on closed-shell Γ mio. H₄ and H₂O singlet and triplet energies pinned to DFTB+ 26.1 within 1e-4 eV. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/td-dftb) |
+| TD-DFTB | ✓ | ○ | DFTB2.td_casida on closed-shell Γ mio. H₄ and H₂O singlet and triplet energies pinned to DFTB+ 26.1 within 1e-4 eV. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/td-dftb) Beyond Γ, CPU mio singlets and triplets on insulating C₂ and C₄ meshes agree within 1e-4 eV with weighted Niehaus response from DFTB+ 26.1 orbitals and charge probes. Mesh optics remain open. [evidence](../../python/tests/test_td_dftb2_kmesh.py) |
 | TD-DFTB excited gradient / NAC | ○ | ○ | |
 | sTDA / sTDDFT / sTDA-xTB | ○ | ○ | |
 

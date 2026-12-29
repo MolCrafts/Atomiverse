@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import atomiverse as atv
 import numpy as np
 from catalog import FORCE, Case, cases, method
-from systems import System, argon_crystal, water
+from systems import System, argon_crystal, chain, water
 
 
 def _rhf(system):
@@ -23,10 +23,24 @@ def _am1(system):
     return driver.run(system.frame()).hessian
 
 
+def _rrho_springs(system):
+    driver = atv.vibration.Hessian()
+    driver.set_evaluator(atv.potentials.bond.Harmonic([0.0, 2.0], [0.0, 0.0]))
+    return driver.run(system.frame()).hessian
+
+
 def _phonon(system):
     driver = atv.vibration.Phonon()
     driver.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
     driver.set_neighbor(atv.neighbor.NeighborList(8.5, 0.3))
+    return driver.run(system.frame()).hessian
+
+
+def _sw_phonon(system):
+    driver = atv.vibration.Phonon()
+    sw = atv.potentials.StillingerWeber("Si")
+    driver.set_evaluator(sw)
+    driver.set_neighbor(atv.neighbor.NeighborList(sw.neighbor_cutoff, 0.3))
     return driver.run(system.frame()).hessian
 
 
@@ -48,7 +62,11 @@ ROWS = [
     Curvature("rhf-analytic", water, _rhf, "rhf", (), 1e-4),
     Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
     Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),
+    Curvature("rrho-springs", chain, _rrho_springs, "rrho-springs", ("ATV_BUILD_VIB",), 1e-8),
     Curvature("lj-phonon", argon_crystal, _phonon, "lj", ("ATV_BUILD_VIB",), 1e-5),
+    # Complex-step derivatives of the Si energy give directional errors of
+    # 1.72e-6 and 4.29e-7 eV/Å² at h = 0.001 and 0.0005 Å on this crystal.
+    Curvature("sw-phonon", method("sw").system, _sw_phonon, "sw", ("ATV_BUILD_VIB",), 2e-6),
 ]
 
 
