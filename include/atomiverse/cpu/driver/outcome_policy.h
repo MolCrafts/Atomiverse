@@ -55,9 +55,8 @@ class OutcomePolicy
 
 /// @brief Metropolis acceptance for canonical and binary semigrand trials.
 ///
-/// Accepts every downhill move and an uphill move with probability `exp(-ΔE/k_B T)`,
-/// against the energy of the last accepted configuration. Borrows the RNG and owns the energy and
-/// accept/attempt tallies.
+/// For a symmetric proposal the log weight is −(ΔU − ΔN_B Δμ)/(k_B T).
+/// A displacement has ΔN_B = 0. Only physical energy U is retained on acceptance.
 class Metropolis : public OutcomePolicy
 {
   public:
@@ -69,7 +68,7 @@ class Metropolis : public OutcomePolicy
     /// sequence. Giving the policy a private generator would silently change every
     /// trajectory a given seed produces.
     ///
-    /// @param temperature_K Ensemble temperature [K] (must be > 0).
+    /// @param temperature_K Ensemble temperature in run units (must be > 0).
     /// @param rng The run's single RNG stream. Must outlive this policy (the driver owns
     ///        it and publishes it on the Context).
     /// @param delta_mu Optional μ_B − μ_A in run energy units. Zero still selects semigrand sampling.
@@ -77,7 +76,7 @@ class Metropolis : public OutcomePolicy
         : temperature_(temperature_K), rng_(rng), delta_mu_(delta_mu)
     {
         if (!std::isfinite(temperature_K) || temperature_K <= static_cast<AccReal>(0))
-            throw std::invalid_argument("Metropolis: temperature must be > 0 K");
+            throw std::invalid_argument("Metropolis: temperature must be > 0 in run units");
         if (delta_mu && !std::isfinite(*delta_mu))
             throw std::invalid_argument("Metropolis: delta_mu must be finite");
     }
@@ -92,7 +91,7 @@ class Metropolis : public OutcomePolicy
     /// @brief Bootstrap invariant: seed the reference energy from the INITIAL
     ///        configuration, before any trial move. Without this the first ΔE is
     ///        measured against zero and is meaningless.
-    /// @param s Loop state after the bootstrap pass; `s.frame.meta.get(kEnergy)` [eV] is
+    /// @param s Loop state after the bootstrap pass; `s.frame.meta.get(kEnergy)` [run energy units] is
     ///        the initial configuration's energy.
     void on_start(const cpu::LoopState& s) override { e_cur_ = s.frame.meta.get(kEnergy); }
 
@@ -105,7 +104,7 @@ class Metropolis : public OutcomePolicy
     /// (`cpu/montecarlo/gcmc.h`).
     ///
     /// @param s Loop state; `s.frame.meta.get(kEnergy)` is the trial energy
-    ///        [eV] and `s.runtime.mc.proposal` carries the trial verb.
+    ///        [run energy units] and `s.runtime.mc.proposal` carries the trial verb.
     /// @return `Commit` on accept, `Rollback` on reject — and always
     ///         `Rollback`, with no draw, for an empty (`None`) proposal.
     /// @throws std::runtime_error when the proposal is not published, or on a
@@ -160,7 +159,7 @@ class Metropolis : public OutcomePolicy
     }
 
     /// @brief Energy of the current (last-accepted) configuration.
-    /// @return Energy [eV].
+    /// @return Energy [run energy units].
     [[nodiscard]] AccReal current_energy() const { return e_cur_; }
 
     /// @brief Total trial moves attempted (lifetime).
@@ -186,10 +185,10 @@ class Metropolis : public OutcomePolicy
         return u(rng_) < std::exp(log_ratio);
     }
 
-    AccReal temperature_;  ///< Ensemble temperature [K].
+    AccReal temperature_;  ///< Ensemble temperature in run units.
     std::mt19937_64& rng_; ///< The run's single RNG stream, shared with the Mover.
     std::optional<AccReal> delta_mu_;
-    AccReal e_cur_ = 0;        ///< Energy of the last accepted state [eV].
+    AccReal e_cur_ = 0;        ///< Energy of the last accepted state [run energy units].
     long long n_attempts_ = 0; ///< Trial moves attempted (lifetime).
     long long n_accepts_ = 0;  ///< Trial moves accepted (lifetime).
 };
