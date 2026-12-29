@@ -24,6 +24,17 @@ void bind_restricted_mp(nb::module_& m, const char* name, const char* descriptio
             .def_prop_ro(
                 "ss_scale", [](const Method& self) { return self.solver.ss_scale(); }, "Same-spin coefficient.");
     }
+    if constexpr (requires(Solver& solver, ATV::cpu::Frame& work) { solver.calc_density(work, 1); })
+    {
+        method.def(
+            "calc_density",
+            [](Method& self, const nb::object& frame, int order) {
+                return self.invoke(frame, [&](auto& work) { return self.solver.calc_density(work, order); });
+            },
+            nb::arg("frame"), nb::arg("order") = 1,
+            "Run molecular all-electron HF and canonical MP2. Return energies and unrelaxed AO densities. "
+            "Order 2 includes dense (pq|rs) pair blocks, 8 n_AO^4 bytes each. No RI, MOM or spin scaling.");
+    }
     method.def(nb::init<Reference&>(), nb::arg(reference), nb::keep_alive<1, 2>())
         .def(
             "set_frozen", [](Method& self, int frozen) { self.solver.set_frozen(frozen); }, nb::arg("frozen"),

@@ -190,7 +190,7 @@ struct Channel
 };
 
 Channel contract_channel(const Matrix& half, const SpinBlock& left, const SpinBlock& right, bool packed,
-                         double omitted_norm)
+                         double omitted_norm, Tensor* doubles)
 {
     const auto no = left.occ.shape(1);
     const auto nv = left.vir.shape(1);
@@ -229,7 +229,10 @@ Channel contract_channel(const Matrix& half, const SpinBlock& left, const SpinBl
             for (std::size_t b = 0; b < nb; ++b)
             {
                 const double t = same ? row[b] - block(i, b, j, a) : row[b];
-                sum += t * t / (base - r[nj + b]);
+                const double denom = base - r[nj + b];
+                sum += t * t / denom;
+                if (doubles)
+                    (*doubles)(i, j, a, b) = t / denom;
             }
         }
     }
@@ -434,7 +437,7 @@ xt::xtensor<double, 2> mo_hcore(const xt::xtensor<double, 2>& Hcore, const xt::x
 }
 
 MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha, int n_frozen,
-                     double os_scale, double ss_scale, const internal::ExactJK* cached_jk)
+                     double os_scale, double ss_scale, const internal::ExactJK* cached_jk, Tensor* doubles)
 {
     using Spin = SlaterDeterminant::Spin;
     // No-fallback guards -- throw, never return a sentinel. (Convergence of
@@ -461,6 +464,9 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
     {
         throw std::invalid_argument("mp2_energy: n_frozen must satisfy 0 <= n_frozen <= n_occ.");
     }
+
+    if (doubles)
+        *doubles = xt::zeros<double>({n_occ - n_frozen, n_occ - n_frozen, n_vir, n_vir});
 
     // No virtuals (e.g. He/STO-3G) or all occupied frozen: correlation is
     // exactly zero. Return a finite 0.0 rather than empty-denominator loops.
@@ -494,6 +500,8 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
                         const double ibja = ovov(i, b, j, a);
                         const double denom =
                             mp_denominator(eps(i + n_frozen), eps(j + n_frozen), eps(n_occ + a), eps(n_occ + b));
+                        if (doubles)
+                            (*doubles)(i, j, a, b) = iajb / denom;
                         const double coul = iajb * iajb / denom;
                         e_os += coul;
                         e_ss += coul - iajb * ibja / denom;
@@ -505,7 +513,7 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
         return MP2Result{e_corr, e_scf_ha + e_corr, /*ri=*/false, n_frozen, e_os, e_ss};
     };
 
-    if (cached_jk && ints.ERI.size() == 0)
+    if (!doubles && cached_jk && ints.ERI.size() == 0)
     {
         if (const auto ao_error = cached_jk->coulomb_cache_frobenius_bound())
         {
@@ -561,7 +569,8 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
 }
 
 MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
-                      double os_scale, double ss_scale, const internal::ExactJK* cached_jk)
+                      double os_scale, double ss_scale, const internal::ExactJK* cached_jk,
+                      std::array<Tensor, 3>* doubles)
 {
     using Spin = SlaterDeterminant::Spin;
     if (ints.ERI.size() == 0 && !cached_jk)
@@ -601,6 +610,12 @@ MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminan
                           xt::view(Ca, xt::all(), xt::range(n_occ_a, n_mo_a)), eps_a};
     const SpinBlock beta{xt::view(Cb, xt::all(), xt::range(0, n_occ_b)),
                          xt::view(Cb, xt::all(), xt::range(n_occ_b, n_mo_b)), eps_b};
+    if (doubles)
+    {
+        (*doubles)[0] = xt::zeros<double>({n_occ_a, n_occ_a, n_vir_a, n_vir_a});
+        (*doubles)[1] = xt::zeros<double>({n_occ_a, n_occ_b, n_vir_a, n_vir_b});
+        (*doubles)[2] = xt::zeros<double>({n_occ_b, n_occ_b, n_vir_b, n_vir_b});
+    }
     const bool opposite = alpha.active() && beta.active();
     const auto evaluate = [&](const Tensor* eri, const internal::ExactJK* cache, double omitted) {
         const auto norm = [&](const SpinBlock& spin) {
@@ -624,12 +639,12 @@ MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminan
         {
             const auto rows = half(alpha);
             if (alpha.same_spin())
-                aa = contract_channel(rows, alpha, alpha, !eri, omitted * na * na);
+                aa = contract_channel(rows, alpha, alpha, !eri, omitted * na * na, doubles ? &(*doubles)[0] : nullptr);
             if (opposite)
-                ab = contract_channel(rows, alpha, beta, !eri, omitted * na * nb);
+                ab = contract_channel(rows, alpha, beta, !eri, omitted * na * nb, doubles ? &(*doubles)[1] : nullptr);
         }
         if (beta.same_spin())
-            bb = contract_channel(half(beta), beta, beta, !eri, omitted * nb * nb);
+            bb = contract_channel(half(beta), beta, beta, !eri, omitted * nb * nb, doubles ? &(*doubles)[2] : nullptr);
         const double ss = aa.energy + bb.energy;
         const double corr = os_scale * ab.energy + ss_scale * ss;
         const double total = e_scf_ha + corr;
@@ -644,7 +659,7 @@ MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminan
                           certified(total, error);
         return std::pair{MP2Result{corr, total, false, 0, ab.energy, ss}, safe};
     };
-    if (ints.ERI.size() == 0)
+    if (!doubles && ints.ERI.size() == 0)
     {
         if (const auto schwarz = cached_jk->coulomb_cache_screening_bound())
         {

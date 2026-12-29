@@ -259,6 +259,11 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // Correlated ground states
+ATV_CALL("mp2-density", waters, 12, {
+    auto hf = rhf();
+    hf.set_convergence(1e-12, 1e-10);
+    return MP2{hf}.calc_density(frame, 2).energy.e_tot;
+});
 ATV_CALL("mp2-frozen-core", waters, 11, {
     auto hf = rhf();
     MP2 mp2{hf};

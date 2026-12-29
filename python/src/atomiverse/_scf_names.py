@@ -43,6 +43,7 @@ IPADC2Result = _cpp.IPADC2Result
 MKCharges = _cpp.MKCharges
 MomStyle = _cpp.MomStyle
 MP2 = _cpp.MP2
+MP2DensityResult = _cpp.MP2DensityResult
 MP2Hessian = _cpp.MP2Hessian
 MP2Result = _cpp.MP2Result
 MP3 = _cpp.MP3

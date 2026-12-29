@@ -1178,6 +1178,42 @@ void bind_scf(nb::module_& m)
         .def_ro("e_corr_ss", &MP2Result::e_corr_ss)
         .def_ro("frozen", &MP2Result::frozen)
         .def_ro("ri", &MP2Result::ri);
+    using ATV::cpu::scf::MP2DensityResult;
+    nb::class_<MP2DensityResult>(m, "MP2DensityResult", "Unrelaxed AO energy densities. RHF returns spin sums.")
+        .def_ro("energy", &MP2DensityResult::energy, "MP2Result in Hartree.")
+        .def_prop_ro(
+            "rdm1",
+            [](const MP2DensityResult& result) -> nb::object {
+                const auto& blocks = result.rdm1;
+                const auto n = blocks.at(0).shape(0);
+                const auto matrix = [&](std::size_t i) {
+                    const auto& x = blocks.at(i);
+                    return to_matrix_array({x.data(), x.size()}, n, n);
+                };
+                if (blocks.size() == 1)
+                    return nb::cast(matrix(0));
+                return nb::make_tuple(matrix(0), matrix(1));
+            },
+            "Dimensionless one-body density, (alpha, beta) for UHF.")
+        .def_prop_ro(
+            "rdm2",
+            [](const MP2DensityResult& result) -> nb::object {
+                if (!result.rdm2)
+                    return nb::none();
+                const auto n = result.rdm1.at(0).shape(0);
+                const auto tensor = [&](std::size_t i) {
+                    const auto& x = result.rdm2->at(i);
+                    if (x.size() != n * n * n * n)
+                        throw std::invalid_argument("MP2 pair density has inconsistent AO dimensions");
+                    return to_owned_array<nb::ndarray<nb::numpy, double, nb::ndim<4>>>(
+                        std::span<const double>(x.data(), x.size()), {n, n, n, n});
+                };
+                if (result.rdm2->size() == 1)
+                    return nb::cast(tensor(0));
+                return nb::make_tuple(tensor(0), tensor(1), tensor(2));
+            },
+            "Dimensionless pair energy density in (pq|rs) order, (aa, ab, bb) for UHF. None for order 1.");
+
     using ATV::scf::RTSample;
     using ATV::scf::RTTrajectory;
     nb::class_<RTSample>(m, "RTSample", "A dipole and density diagnostics in atomic units.")

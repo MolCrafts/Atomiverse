@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -30,6 +31,7 @@
 #include "atomiverse/cpu/scf/internal/eom_sf_ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/fci_pack.h"
+#include "atomiverse/cpu/scf/internal/mp2_density.h"
 #include "atomiverse/cpu/scf/internal/mp2_gradient.h"
 #include "atomiverse/cpu/scf/internal/mp2_pack.h"
 #include "atomiverse/cpu/scf/internal/mp3_pack.h"
@@ -366,6 +368,47 @@ MP2Result MP2<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
             mp2_energy(mf.integral_view_(), mf.determinant(), mf.energy(), frozen_, os_scale_, ss_scale_, cached_jk);
     }
     frame.meta.get(kEnergy) = result.e_tot * units::kHartreeInEv;
+    return result;
+}
+
+template <typename Method>
+MP2DensityResult MP2<Method>::calc_density(Frame& frame, int order, const SCFInitialGuess* guess)
+    requires(std::is_same_v<Method, RHF> || std::is_same_v<Method, UHF>)
+{
+    if (units::needs_conversion(frame, "electronic"))
+        return units::evaluate_in(frame, "electronic",
+                                  [&](Frame& native) { return calc_density(native, order, guess); });
+    Method& mf = *mf_;
+    if (order != 1 && order != 2)
+        throw std::invalid_argument("MP2::calc_density: order must be 1 or 2");
+    if (mf.density_fitting() != RI::None || frozen_ != 0 || os_scale_ != 1. || ss_scale_ != 1. ||
+        mf.mom() != MomStyle::Off)
+        throw std::invalid_argument(
+            "MP2::calc_density requires canonical all-electron HF without RI, MOM or spin scaling");
+    if constexpr (std::is_same_v<Method, RHF>)
+    {
+        if (mf.periodic())
+            throw std::invalid_argument("MP2::calc_density requires a molecular reference");
+    }
+    drive_converged(mf, frame, guess, "MP2::calc_density");
+    const auto& det = mf.determinant();
+    using Spin = SlaterDeterminant::Spin;
+    for (auto spin : {Spin::alpha, Spin::beta})
+    {
+        const auto& occupations = det.occupations(spin);
+        for (std::size_t i = 0; i < occupations.size(); ++i)
+            if (occupations(i) != (i < static_cast<std::size_t>(det.n_electrons(spin)) ? 1. : 0.))
+                throw std::invalid_argument("MP2::calc_density requires integer Aufbau occupations");
+    }
+    // The densest BLAS panel spans three AO axes. Check before n^4 allocation.
+    const auto n = det.coefficients(Spin::alpha).shape(0);
+    if (n == 0 || n > std::numeric_limits<int>::max() / n / n ||
+        n > std::numeric_limits<std::size_t>::max() / sizeof(double) / n / n / n)
+        throw std::overflow_error("MP2::calc_density: AO dimensions exceed dense tensor limits");
+    // An energy screening bound alone does not certify individual amplitudes.
+    mf.materialize_eri_();
+    auto result = internal::mp2_density(mf.integral_view_(), det, mf.energy(), order);
+    frame.meta.get(kEnergy) = result.energy.e_tot * units::kHartreeInEv;
     return result;
 }
 

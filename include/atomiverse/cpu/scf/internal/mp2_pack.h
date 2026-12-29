@@ -1,6 +1,7 @@
 /// @file cpu/scf/internal/mp2_pack.h
 /// @brief Private pack-based MP2 entry (unit tests / method implementation).
 #pragma once
+#include <array>
 
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
@@ -28,11 +29,12 @@ class ExactJK;
 /// @param ss_scale Same-spin scale \(c_{\mathrm{SS}}\) (1 = plain MP2;
 ///                 1/3 = SCS-MP2). Dimensionless.
 /// @param cached_jk Optional RHF or RKS cache for the same geometry and AO basis.
+/// @param doubles Optional dense [i,j,a,b] amplitudes (αα, αβ, ββ for UHF).
 /// @return MP2 correlation and total energies [Hartree]; unscaled OS/SS on
 ///         `e_corr_os` / `e_corr_ss`.
 MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
                      int n_frozen = 0, double os_scale = 1.0, double ss_scale = 1.0,
-                     const internal::ExactJK* cached_jk = nullptr);
+                     const internal::ExactJK* cached_jk = nullptr, xt::xtensor<double, 4>* doubles = nullptr);
 
 /// @brief Unrestricted canonical MP2 (UMP2) on a UHF/UKS-style reference.
 ///
@@ -60,9 +62,11 @@ MP2Result mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant
 /// @param os_scale Opposite-spin scale (dimensionless).
 /// @param ss_scale Same-spin scale (dimensionless).
 /// @param cached_jk Optional UHF Coulomb cache for this geometry and basis.
+/// @param doubles Optional dense [i,j,a,b] amplitudes (αα, αβ, ββ for UHF).
 /// @return UMP2 correlation and total energies [Hartree].
 MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
-                      double os_scale = 1.0, double ss_scale = 1.0, const internal::ExactJK* cached_jk = nullptr);
+                      double os_scale = 1.0, double ss_scale = 1.0, const internal::ExactJK* cached_jk = nullptr,
+                      std::array<xt::xtensor<double, 4>, 3>* doubles = nullptr);
 
 /// @brief ROHF-MP2: UMP2 on ROHF spatial MOs with semi-canonical spin-Fock
 ///        diagonal orbital energies
