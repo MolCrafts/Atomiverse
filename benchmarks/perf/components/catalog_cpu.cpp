@@ -126,6 +126,10 @@ cpu::DihedralTable tabulated_dihedral()
 }
 
 // Pair terms
+// atv_perf run --case component.pair.lj-cut-soft-cpu --threads 1 --repeats 1
+// 46,656 atoms, cutoff 2.5, skin 0.3. Pair energy, forces and virial every step.
+// Best of five alternating 20-step samples after 20 warm-up steps each on one AMD EPYC 9655 thread.
+// Atomiverse 0.243859 s, LAMMPS 22 Jul 2025 update 4 (lj/cut/soft, Pair timer) 0.321820 s.
 ATV_COMPONENT("pair.lj-cut-soft", kSoftDimers,
               backend::PairLJCutSoft{
                   {{{0, 0}, {0.85, 0.96, 0.31}}, {{0, 1}, {1.13, 1.04, 0.62}}, {{1, 1}, {0.92, 1.01, 1}}},
