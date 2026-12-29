@@ -1,7 +1,7 @@
 /// @file benchmarks/perf/semiempirical/dftb2_3ob_charge_cpu.cpp
 /// @brief Hydrated ammonium, isolated 3ob. --size n sets the number of water molecules.
 /// AMD EPYC 9655, 1385 atoms, 0 K, SCC 1e-11 e, one thread, best of five alternating fresh solves.
-/// Energy, charges and forces took 45.1154 s native, 49.6492 s via Python calc_forces and 64.0750 s
+/// Energy, charges and forces took 43.3174 s native, 44.9489 s via Python calc_forces and 55.7120 s
 /// via the DFTB+ 26.1 library (set_geometry, get_gradients, get_energy and get_gross_charges).
 /// atv_perf run --case semiempirical.dftb2-3ob-charge-cpu --size 460 --threads 1 --warmup 0 --repeats 1
 #include "../core/perf.h"
