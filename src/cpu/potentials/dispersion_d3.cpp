@@ -245,9 +245,9 @@ void DispersionD3::launch(const LaunchContext& ctx)
         });
     else if (damping_ == "zerom")
         evaluate([](const Pair& pair, double rr) -> Radial {
-            // Modified zero PBE has s8 = 0. beta is in inverse angstrom.
+            // Modified zero PBE has s8 = 0. Convert beta from inverse bohr to inverse angstrom.
             const double scaled = std::sqrt(rr) / (2.340218 * pair.radius);
-            const double t = scaled + .129434 * pair.radius;
+            const double t = scaled + (.129434 / kBohr) * pair.radius;
             const double t2 = t * t;
             const double t6 = t2 * t2 * t2;
             const double power = t6 * t6 * t2;
