@@ -68,6 +68,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
                 peak = std::max(peak, std::abs(value));
         }
         const ShellBlockPairList bpl{integrals, 1e-15 / (peak * peak)};
+        const native::internal::RysDerivativePairs derivatives{bpl};
         const int n_pairs = static_cast<int>(bpl.pairs.size());
         const int nT = omp_get_max_threads();
         std::vector<xt::xtensor<double, 2>> grad_local(
@@ -120,8 +121,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
                     deriv_A.assign(std::size_t{3} * block_n, 0.0);
                     deriv_B.assign(std::size_t{3} * block_n, 0.0);
                     deriv_C.assign(std::size_t{3} * block_n, 0.0);
-                    native::internal::rys_eri_block_deriv_abc(Bsi, Bsj, Bsk, Bsl, deriv_A.data(), deriv_B.data(),
-                                                              deriv_C.data());
+                    derivatives.accumulate_abc(left, right, deriv_A.data(), deriv_B.data(), deriv_C.data());
 
                     for (int ia_ao = 0; ia_ao < na; ++ia_ao)
                     {
@@ -272,6 +272,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
     // Keep weak pairs until the quartet check. Even (AA|AB) can have
     // a measurable derivative when the AB Schwarz factor is below 1e-10.
     const ShellBlockPairList bpl{integrals, /*thr=*/1e-15};
+    const native::internal::RysDerivativePairs derivatives{bpl};
     const int n_bpairs = static_cast<int>(bpl.pairs.size());
 
     // Shell-block → atom mapping (each block is single-centered).
@@ -406,8 +407,8 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
             }
             else
             {
-                native::internal::rys_eri_block_deriv_abc(Bsi, Bsj, Bsk, Bsl, deriv_A, deriv_A + stride,
-                                                          deriv_A + std::ptrdiff_t{2} * stride);
+                derivatives.accumulate_abc(left, right, deriv_A, deriv_A + stride,
+                                           deriv_A + std::ptrdiff_t{2} * stride);
             }
             if (beta_lr != 0.0)
             {
