@@ -105,6 +105,7 @@ semiempirical.dftb3-fractional,semiempirical/dftb3-γ-h-dampxh
 semiempirical.dftb3-undamped,semiempirical/dftb3-γ-h-dampxh
 scf.open-casscf,post-hf/casscf
 potentials.coul-slater-cut,force-fields/cutoff-slater-charge-distributions
+fem.euler-bernoulli-beam,finite-elements/shells-beams
 fem.thin-shell,finite-elements/shells-beams
 potentials.moving-electrodes,electrodes/dipole-electrode-joint-scf
 potentials.lj-smooth,force-fields/force-smoothed-lennard-jones-lj-smooth

@@ -14,7 +14,7 @@ parts, each replaceable on its own::
                       ``LinearTetrahedron``, ``QuadraticTetrahedron``,
                       ``LinearHexahedron``, ``QuadraticHexahedron``
 ``set_weak_form``     ``AxialBar``, ``Elasticity``, ``ThinShell``,
-                      ``Conduction``
+                      ``EulerBernoulliBeam``, ``Conduction``
 ``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``
 ====================  ========================================================
 
@@ -38,12 +38,14 @@ block         column        dtype    content
 ``temperature`` [K] with a heat flow [W] for ``Conduction``. For ``ThinShell`` on xy
 triangles, supply all three displacements with forces and the positive
 derivatives of ``uz``, ``slope_x`` and ``slope_y``, with moments [N m].
+For ``EulerBernoulliBeam`` on xy segments, supply ``ux``, ``uy`` [m] with forces [N]
+and ``rotation_z`` [rad] with moments [N m], positive counterclockwise about +z.
 Every column of the chosen weak form is required. Any consistent unit system works.
 
 ``element.faces()`` gives the share of a uniform flux that each node of a face
 carries, which turns a pressure into node loads.
 
-For bending use quadratic elements or
+For solid bending use quadratic elements or
 ``LinearHexahedron(strain=HexahedronStrain.Enhanced)`` with ``Elasticity``.
 The default ``HexahedronStrain.Standard`` also supports conduction.
 
@@ -72,6 +74,7 @@ QuadraticHexahedron = _cpp.QuadraticHexahedron
 
 #: Weak forms — ``cpu::fem::WeakForm``.
 AxialBar = _cpp.AxialBar
+EulerBernoulliBeam = _cpp.EulerBernoulliBeam
 Elasticity = _cpp.Elasticity
 ThinShell = _cpp.ThinShell
 Conduction = _cpp.Conduction
@@ -86,6 +89,7 @@ __all__ = [
     "Conduction",
     "ConjugateGradient",
     "Elasticity",
+    "EulerBernoulliBeam",
     "HexahedronStrain",
     "LinearHexahedron",
     "LinearSegment",

@@ -14,7 +14,7 @@ touching the other two.
 | Setter | Part | Choices |
 |---|---|---|
 | `set_element` | shape functions, quadrature points, faces | `LinearSegment`, `LinearTriangle`, `LinearTetrahedron`, `QuadraticTetrahedron`, `LinearHexahedron`, `QuadraticHexahedron` |
-| `set_weak_form` | unknowns at a node, material | `AxialBar`, `Elasticity`, `ThinShell`, `Conduction` |
+| `set_weak_form` | unknowns at a node, material | `AxialBar`, `EulerBernoulliBeam`, `Elasticity`, `ThinShell`, `Conduction` |
 | `set_linear_solver` | solution of `K u = f` | `ConjugateGradient`, `BandCholesky` |
 
 === "Python"
@@ -112,6 +112,7 @@ columns. All columns of the chosen weak form are required.
 | `Elasticity` | `ux`, `uy`, `uz` [m] | force [N] |
 | `ThinShell` | `ux`, `uy`, `uz` [m], `slope_x`, `slope_y` [dimensionless] | force [N] on displacement, moment [N m] on slope |
 | `AxialBar` | `ux` [m] | force [N] |
+| `EulerBernoulliBeam` | `ux`, `uy` [m], `rotation_z` [rad] | force [N] on displacement, moment [N m] on rotation |
 | `Conduction` | `temperature` [K] | heat flow [W] |
 
 SI units are named here, but any consistent unit system works.
@@ -119,6 +120,58 @@ SI units are named here, but any consistent unit system works.
 The nodes of an element follow the order of `element.nodes()`, which is that of
 VTK. A pressure becomes node loads through `element.faces()`: every node of a
 loaded face takes its share of pressure × area.
+
+## Bend a planar beam
+
+Pair `LinearSegment` with `EulerBernoulliBeam(axial_stiffness, flexural_rigidity)`
+for static extension and bending of slender beams in the xy plane. Supply
+positive, finite $EA$ [N] and $EI$ [N m²], where $A$ is the cross-sectional
+area and $I$ its second moment about the bending axis. The model assumes small
+strains and rotations and neglects transverse shear.
+
+Each joint shares `ux`, `uy` and `rotation_z` across all incident segments, so
+it transmits a moment even if a segment's node order is reversed. A positive
+`rotation_z_load` turns the joint counterclockwise about +z. Set a field's
+`_held` column to 1 to prescribe its value. A clamp holds all three fields.
+`StaticProblem` requires at least one held value of each field, so it cannot
+solve a beam with every rotation free.
+
+This 5 m cantilever has a joint 2 m from the clamp. A 0.6 N tip force points
+along the transverse normal $(-4/5,3/5)$. The tip deflection is
+$PL^3/(3EI)=0.025$ m and the tip rotation is $PL^2/(2EI)=0.0075$ rad.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+fem = atv.finite_element
+frame = molpy.Frame()
+nodes, elements = molpy.Block(), molpy.Block()
+nodes["x"] = np.array([0.0, 1.2, 3.0])
+nodes["y"] = np.array([0.0, 1.6, 4.0])
+nodes["z"] = np.zeros(3)
+for name, load in [("ux", -0.48), ("uy", 0.36), ("rotation_z", 0.0)]:
+    nodes[name] = np.zeros(3)
+    nodes[name + "_held"] = np.array([1, 0, 0], dtype=np.int32)
+    nodes[name + "_load"] = np.array([0.0, 0.0, load])
+elements["nodes"] = np.array([[0, 1], [2, 1]], dtype=np.uint64)
+frame["nodes"], frame["elements"] = nodes, elements
+
+problem = fem.StaticProblem(tol=1e-10)
+problem.set_element(fem.LinearSegment())
+problem.set_weak_form(fem.EulerBernoulliBeam(axial_stiffness=30000, flexural_rigidity=1000))
+problem.set_linear_solver(fem.BandCholesky())
+residual = problem.run(frame)
+solution = frame["nodes"]
+w = -0.8 * solution["ux"][2] + 0.6 * solution["uy"][2]
+print(w, solution["rotation_z"][2])
+```
+
+The segment geometry and axial displacement are linear. The transverse
+displacement is a cubic Hermite polynomial fixed by the transverse displacement
+and rotation at each end. This represents the exact bending field under an end
+force or couple on a straight uniform cantilever, even with unequal segments.
 
 ## Stretch and bend a flat shell
 

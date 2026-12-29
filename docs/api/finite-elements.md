@@ -81,6 +81,12 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::AxialBar
 
+::: ATV::cpu::fem::EulerBernoulliBeam
+
+::: ATV::cpu::fem::EulerBernoulliBeam::axial_stiffness
+
+::: ATV::cpu::fem::EulerBernoulliBeam::flexural_rigidity
+
 ::: ATV::cpu::fem::Conduction
 
 ::: ATV::cpu::fem::Unknown

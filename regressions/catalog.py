@@ -508,6 +508,38 @@ def _thin_shell(frame, want):
             frame["atoms"].insert("f" + k, column.copy())
 
 
+def _euler_bernoulli_beam(frame, want):
+    """A clamped beam driven by a tip moment M linear in the atomic y coordinates."""
+    weights = np.array([1.0, -2.0, 1.0])
+    moment = float(weights @ frame["atoms"]["y"])
+    length, rigidity = 2.0, 10.0
+    # Minimized potential in reduced units, with tip rotation ML/EI.
+    frame.meta["energy"] = -(moment**2) * length / (2 * rigidity)
+    if FORCE not in want:
+        return
+
+    fem = atv.finite_element
+    nodes, elements = molpy.Block(), molpy.Block()
+    nodes["x"] = np.array([0.0, length / 2, length])
+    nodes["y"] = np.zeros(3)
+    nodes["z"] = np.zeros(3)
+    for field in ("ux", "uy", "rotation_z"):
+        nodes[field] = np.zeros(3)
+        nodes[field + "_held"] = np.array([1, 0, 0], dtype=np.int32)
+        nodes[field + "_load"] = np.array([0.0, 0.0, moment if field == "rotation_z" else 0.0])
+    elements["nodes"] = np.array([[0, 1], [2, 1]], dtype=np.uint64)
+    frame["nodes"], frame["elements"] = nodes, elements
+    problem = fem.StaticProblem(tol=1e-10)
+    problem.set_element(fem.LinearSegment())
+    problem.set_weak_form(fem.EulerBernoulliBeam(100, rigidity))
+    problem.set_linear_solver(fem.BandCholesky())
+    problem.run(frame)
+    # The computed tip rotation is conjugate to the applied moment.
+    frame["atoms"].insert("fx", np.zeros(3))
+    frame["atoms"].insert("fy", weights * frame["nodes"]["rotation_z"][2])
+    frame["atoms"].insert("fz", np.zeros(3))
+
+
 def _enhanced_hex8(frame, want):
     """A clamped brick under an end couple controlled by three y coordinates."""
     weights = np.array([1.0, -2.0, 1.0])
@@ -761,6 +793,7 @@ METHODS = [
         atv.md.FixWallRegion((6, 3, 5), 1, "out", 1, 1.5, axis=2), units="lj",
     ), frozenset({FORCE}), ("ATV_BUILD_MD",)),
     Method("enhanced-hex8", three_atoms, _enhanced_hex8, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
+    Method("euler-bernoulli-beam", three_atoms, _euler_bernoulli_beam, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("thin-shell", three_atoms, _thin_shell, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("electrode-xy-images", electrode_plates, _electrode_xy_images, frozenset({SYMMETRY}), ("ATV_BUILD_MD",)),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
