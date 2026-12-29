@@ -284,9 +284,13 @@ void apply_hamiltonian(const PWWorkspace& ws, const Complex* psi_g, Complex* Hps
         }
         // Keep the rank-one path for single-vector callers (Sternheimer CG).
         if (columns == 1)
+        {
             add_projectors_one(ws, psi_g, Hpsi_g);
+        }
         else
+        {
             add_projectors(psi_g, Hpsi_g, ng, columns, panel, false, panel.beta.data());
+        }
         return;
     }
 
@@ -734,6 +738,23 @@ void DavidsonSolver::pack_basis_(const PWWorkspace& ws, std::span<const int> par
     pack(panel.beta.data(), panel_.beta.data(), panel.coupling.size());
 }
 
+void DavidsonSolver::expand_orbitals_(PWWorkspace& ws)
+{
+    if (pairs_.empty() || max_iter_ <= 0)
+        return;
+    const int width = static_cast<int>(pairs_.size());
+    // The packed Ritz block occupies the prefix of wfc. Its residuals
+    // are now dead, so use that storage to expand without aliasing.
+    std::copy_n(ws.wfc.data(), residuals_.size(), residuals_.data());
+    for (int b = 0; b < n_bands_; ++b)
+    {
+        const auto* row = residuals_.data() + static_cast<std::ptrdiff_t>(b) * width;
+        auto* out = ws.wfc.data() + static_cast<std::ptrdiff_t>(b) * ws.n_g;
+        for (int k = 0; k < width; ++k)
+            pairs_[k].expand(row[k], out);
+    }
+}
+
 void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds, bool predict,
                           ProjectorPanel* panel, bool converge_trial)
 {
@@ -762,11 +783,9 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     auto [n_sub, warm] = start_basis_(ws, seeds, predict, partner);
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
     if (!panel)
-    {
         panel_.prepare(ws.point(), std::max(n_sub, nb));
-        panel = &panel_;
-    }
-    pack_basis_(ws, partner, n_sub, *panel);
+    auto& projectors = panel ? *panel : panel_;
+    pack_basis_(ws, partner, n_sub, projectors);
     const std::span<const AccReal> kinetic = pairs_.empty() ? ws.gvec->ekin : kinetic_;
 
     // Bound the rank by the full sphere, even for packed columns.
@@ -787,7 +806,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     {
         const auto offset = static_cast<std::size_t>(subspace.size()) * width;
         apply_hamiltonian(ws, basis_.data() + offset, applied_.data() + offset, work_buf, n_sub - subspace.size(),
-                          wave_fft_, *panel, pairs_, workers, ws.wfc.data(), panel_.beta.data());
+                          wave_fft_, projectors, pairs_, workers, ws.wfc.data(), panel_.beta.data());
         subspace.extend(basis_, applied_, n_sub);
         subspace.rotate(basis_, nb, ws.wfc.data());
         subspace.rotate(applied_, nb, residuals_.data());
@@ -867,21 +886,9 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         if (n_sub == start)
             break; // all bands converged / spanned — done
     }
-    if (!pairs_.empty() && max_iter_ > 0)
-    {
-        // The packed Ritz block occupies the prefix of wfc. Its residuals
-        // are now dead, so use that storage to expand without aliasing.
-        std::copy_n(ws.wfc.data(), residuals_.size(), residuals_.data());
-        for (int b = 0; b < nb; ++b)
-        {
-            const auto* row = residuals_.data() + static_cast<std::ptrdiff_t>(b) * width;
-            auto* out = ws.wfc.data() + static_cast<std::ptrdiff_t>(b) * ng;
-            for (int k = 0; k < width; ++k)
-                pairs_[k].expand(row[k], out);
-        }
-    }
+    expand_orbitals_(ws);
     if (warm && !finished)
-        step(ws, seeds, false, panel == &panel_ ? nullptr : panel);
+        step(ws, seeds, false, panel);
 }
 
 } // namespace ATV::cpu::pw::internal
