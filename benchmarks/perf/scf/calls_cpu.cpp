@@ -55,7 +55,8 @@ Frame hydrogen_chain(int count)
         frame.span(kAtom_mass)[i] = 1.008;
         frame.span(kAtom_x)[i] = 0;
         frame.span(kAtom_y)[i] = 0;
-        frame.span(kAtom_z)[i] = (4.2 * (i / 2) + 1.4 * (i % 2)) / units::kAngstromInBohr;
+        const int pair_index = i / 2;
+        frame.span(kAtom_z)[i] = (4.2 * pair_index + 1.4 * (i % 2)) / units::kAngstromInBohr;
         frame.span(cpu::kAtomGroupMask)[i] = 1 << (i / 3);
     }
     return frame;
