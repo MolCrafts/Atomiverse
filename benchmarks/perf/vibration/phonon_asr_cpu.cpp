@@ -1,5 +1,5 @@
 // 512 Si sites (8³), k=2 and delta=0.5 eV/Å². Closed-form spring spectrum.
-// atv_perf run --case 'vibration.phonon-*.cpu' --threads 1 --warmup 1 --repeats 5 --json -
+// atv_perf run --case 'vibration.phonon-*-cpu' --threads 1 --warmup 1 --repeats 5 --json -
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/vibration/internal/acoustic_sum_rule.h"
@@ -44,7 +44,7 @@ xt::xtensor<double, 2> spring_lattice()
     return h;
 }
 
-ATV_PERF_CASE(s, {"vibration.phonon-asr.cpu",
+ATV_PERF_CASE(s, {"vibration.phonon-asr-cpu",
                   Backend::cpu,
                   Scope::kernel,
                   "Translational projection of supercell force constants",
@@ -76,7 +76,7 @@ ATV_PERF_CASE(s, {"vibration.phonon-asr.cpu",
     s.check_invariant("translation", residual, 1e-12 * (6 * spring + delta), "eV/A^2", "Cartesian row sums");
 }
 
-ATV_PERF_CASE(s, {"vibration.phonon-dispersion.cpu",
+ATV_PERF_CASE(s, {"vibration.phonon-dispersion-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "Interpolate corrected cubic spring force constants from Gamma to X",

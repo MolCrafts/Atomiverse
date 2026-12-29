@@ -135,6 +135,7 @@ def test_run_from_cartesian_rejects_invalid_input():
 
 
 @needs("ATV_BUILD_POTENTIALS")
+@pytest.mark.skipif(not hasattr(atv.vibration.Phonon, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 def test_run_projects_symmetrized_displacements():
     unit = unit_cell((6, 14, 6), distorted=True)
 
