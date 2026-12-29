@@ -1,7 +1,7 @@
 # Green's-function and RPA methods
 
 Many-body Green's-function methods on a closed-shell RHF reference:
-quasiparticle (QP) energies from one-shot spectral \(G_0W_0\) and from one-shot
+quasiparticle (QP) energies from one-shot spectral or contour-deformation \(G_0W_0\) and from one-shot
 second-order Green's function theory (G0F2), neutral excitations from the
 Bethe–Salpeter equation on \(G_0W_0\) poles, and the direct-RPA correlation
 energy. Each is a class template wrapping an `RHF` that has already run on the
@@ -22,8 +22,8 @@ Record of the comparison with the reference program: [`regressions/scf/green-fun
 ### System and reference
 
 H₂, \(r(\mathrm{H–H})=0.74\) Å, H at \((0,0,0)\), \((0,0,0.74)\), Z = 1,
-`Box::cubic(20.0)`; STO-3G (1 occupied, 1 virtual spatial MO). Every section
-runs the same reference, \(E_{\mathrm{RHF}}\) = −1.116759307396 Ha
+`Box::cubic(20.0)`; STO-3G (1 occupied, 1 virtual spatial MO). The H₂ examples
+use the same reference, \(E_{\mathrm{RHF}}\) = −1.116759307396 Ha
 (tolerance 1e-6 Ha):
 
 ```cpp
@@ -219,7 +219,8 @@ print(core, homo, lumo)  # about -20.03642, -0.33071, 0.60887 Ha
 
 The C++ call is `G0W0{rhf}.solve_cd({0, 4, 5})`. Indices are zero-based.
 The returned list follows the requested order and the Frame retains the
-RHF energy. Start from converged, unfitted closed-shell RHF with integer
+RHF energy. Rerun RHF after changing the reference settings.
+Start from converged, unfitted closed-shell RHF with integer
 occupations and a positive gap. All orbitals contribute to screening, which
 uses spherical def2-universal-jkfit on supported elements. Exact exchange
 cancels the RHF mean-field contribution.
@@ -230,7 +231,14 @@ The imaginary-axis integral uses `nw` mapped Gauss–Legendre points
 between the trial energy and midgap. This selects a local nonlinear root
 near the RHF level and excludes `linearized=True`. The solve raises an
 error if a step of at most 1e-11 Ha and a residual of at most 1e-9 Ha
-are not reached within 100 iterations. See Zhu and Chan,
+are not reached within 100 iterations.
+
+Near a pole, multiple roots can satisfy the residual test. Roundoff in the
+RHF exchange cancellation can then change which root the secant iteration
+finds. For example, orbital 12 of six parallel STO-3G waters 4 Å apart
+has roots at −0.61477536352 and −0.61491034067 Ha with the default grid.
+The first is obtained with exact cancellation. Check grid and broadening
+sensitivity when interpreting such levels. See Zhu and Chan,
 [JCTC 17, 727 (2021)](https://doi.org/10.1021/acs.jctc.0c00704).
 
 ## bse-h2-sto3g — BSE@G0W0, H₂ / STO-3G {#bse-h2-sto3g}

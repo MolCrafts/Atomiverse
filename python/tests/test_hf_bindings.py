@@ -1145,6 +1145,10 @@ def test_cpu_g0w0_cd_rejects_invalid_inputs():
     rhf.calc_energy(water_frame())
     with pytest.raises(ValueError, match="unfitted"):
         gw.solve_cd([0])
+    # Changing the next solve's settings cannot turn this fitted density into exact RHF.
+    rhf.set_density_fitting("none")
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        gw.solve_cd([0])
 
 
 def test_cpu_g0w0_keeps_reference_and_returns_read_only_spectrum():

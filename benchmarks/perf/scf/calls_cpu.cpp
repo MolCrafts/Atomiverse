@@ -371,6 +371,10 @@ ATV_CALL("g0w0", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return G0W0{hf}.run().ip_ev;
 });
+// atv_perf run --case scf.g0w0-cd-cpu --size 6 --threads 1
+// Six STO-3G waters, RHF + nonlinear contour deformation through LUMO (31 levels).
+// AMD EPYC 9655, one thread, best of five. Native 5.20975 s, Python 5.25715 s,
+// PySCF 2.15.1 RHF + GWCD 60.5811 s (100 nodes, 0.001 Ha, spherical JK fit).
 ATV_CALL("g0w0-cd", waters, 6, {
     auto reference = rhf();
     reference.set_convergence(1e-11, 1e-9);

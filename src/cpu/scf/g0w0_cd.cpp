@@ -299,10 +299,10 @@ std::vector<double> G0W0<Method>::solve_cd(const std::vector<int>& orbitals, int
         throw std::invalid_argument("G0W0: contour deformation does not support linearized roots");
     if (nw <= 0 || !(eta_ha > 0) || !std::isfinite(eta_ha))
         throw std::invalid_argument("G0W0: positive grid size and finite positive eta_ha required");
-    if (!mf_->has_result() || !mf_->converged())
+    if (!mf_->has_result() || !mf_->converged() || mf_->stages_stale_)
         throw std::runtime_error("G0W0: no SCF result — call calc_energy(frame) first");
     const auto& det = mf_->determinant();
-    if (!det.restricted() || det.generalized() || mf_->density_fitting() != RI::None)
+    if (!det.restricted() || det.generalized() || mf_->density_fitting() != RI::None || mf_->coulomb() == Coulomb::RI)
         throw std::invalid_argument("G0W0: contour deformation requires unfitted closed-shell RHF");
     constexpr auto spin = SlaterDeterminant::Spin::alpha;
     const auto& eps = det.orbital_energies(spin);
