@@ -130,8 +130,8 @@ void RigidNVT::principal_axes_(const Frame& frame) const
             body.axis[k] = {axes(0, k), axes(1, k), axes(2, k)};
             const double moment = moments(k) < 1.e-7 * moments(2) ? 0 : moments(k);
             body.inverse[k] = moment > 0 ? 1 / moment : 0;
-            body.rank += moment > 0 ? 1 : 0;
-            prepared_.rotations += moment >= 1.e-7 ? 1 : 0;
+            body.rank += static_cast<int>(moment > 0);
+            prepared_.rotations += static_cast<int>(moment >= 1.e-7);
         }
         // For a line, I = J (1 - u u^T). The ordered split needs a definite
         // basis in the double eigenspace. Use the largest-pivot Jacobi frame:
@@ -139,15 +139,7 @@ void RigidNVT::principal_axes_(const Frame& frame) const
         // axis in that plane. The other is the projection of the remaining pole.
         if (body.rank == 2 && moments(2) - moments(1) <= 16 * std::numeric_limits<double>::epsilon() * moments(2))
         {
-            int pole = 0;
-            int dominant = 0;
-            for (int k = 1; k < 3; ++k)
-            {
-                if (tensor(k, k) >= tensor(pole, pole))
-                    pole = k;
-                if (tensor(k, k) < tensor(dominant, dominant))
-                    dominant = k;
-            }
+            const auto [dominant, pole] = std::ranges::minmax({0, 1, 2}, {}, [&](int k) { return tensor(k, k); });
             Vec3 direction = Vec3::zeros();
             direction[pole] = 1;
             const auto& u = body.axis[0];
