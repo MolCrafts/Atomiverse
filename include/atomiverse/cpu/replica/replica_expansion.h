@@ -1,14 +1,12 @@
 /// @file cpu/replica/replica_expansion.h
 /// @brief ReplicaExpansion — the strategy that turns ONE Frame into N replicas.
 ///
-/// The Driver facade takes a single Frame (`run(frame, ...)`), and that is not an
-/// accident to be worked around: Frame is the engine's sole input/output currency. A
-/// category that advances N coupled replicas must therefore *generate* its replicas
-/// rather than ask the user for them — which is also how the methods actually work:
+/// The driver takes one Frame. The expansion owns the recipe for generating
+/// replicas, including any prescribed Cartesian geometries.
 ///
 /// | Method   | Expansion                     | Per-replica parameter |
 /// |----------|-------------------------------|-----------------------|
-/// | NEB      | interpolate between endpoints | path coordinate       |
+/// | NEB      | linear or prescribed geometry | path coordinate       |
 /// | PIMD     | identity × P beads            | bead index            |
 /// | REMD     | identity × N                  | temperature           |
 /// | Umbrella | identity × N                  | bias centre           |

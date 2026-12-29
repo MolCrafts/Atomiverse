@@ -3,7 +3,7 @@
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_PATH")
 
@@ -269,3 +269,49 @@ def test_string_projected_force_retains_small_tangent_contribution():
     string.set_evaluator(double_well)
     string.run(*frames)
     assert string.projected_force(1)[-2] == 2**-40
+
+
+_VECTORS = [(1, 0), (1, 0.75), (1.875, 1), (2, 1.5), (2.875, 0)]
+
+
+def curved_image(index, kind=1):
+    reverse = bool(index % 2)
+    tags = (7, 41) if reverse else (41, 7)
+    frame = endpoint(tags=tags, reverse=reverse, kind=kind)
+    for key, delta in zip("xyz", (*_VECTORS[index], 0), strict=True):
+        frame["atoms"].insert(key, 10 + np.array([0.5 if t == 7 else -0.5 for t in tags]) * delta)
+    return frame
+
+
+@needs("ATV_BUILD_CLASS2")
+@pytest.mark.parametrize("climbing", [False, True])
+def test_prescribed_quartic_band_first_evaluation(climbing):
+    # Henkelman & Jónsson (2000), doi:10.1063/1.1323224 and CI doi:10.1063/1.1329672.
+    # For v = r7-r41, q = |v|-2 and u the unit relative tangent, b=-4q(q²-1)v/|v|.
+    # Project b along u and replace that component by |dv_next|-|dv_prev|
+    # (k/2 = 1), or reverse it on the climber. At the peak u is parallel to
+    # 3185 dv_next + 1665 dv_prev. Constants evaluated with 60-digit Decimal.
+    energies = [-1, -207 / 256, -127 / 4096, -7 / 16, -3871 / 4096]
+    forces = [
+        (0, 0, 0),
+        (0.282630624175043, -0.40674839309284486, 0),
+        (-0.19637711842690283, -0.4513142613685016, 0) if climbing else (-0.1487736005337299, -0.39976516887906164, 0),
+        (1.2138236321064614, 0.9552945284258454, 0),
+        (0, 0, 0),
+    ]
+    frames = [curved_image(i) for i in range(5)]
+    band = atv.path.NEB(frames[-1], frames[1:-1], 2.0, climbing=climbing, climb_after=0)
+    bond = atv.potentials.bond
+    band.set_evaluator(bond.Class2([bond.Class2Coeff(1, 2.0, -2.0, 0.0, 1.0)]))
+    assert band.run(frames[0], 1) == band.iterations == 1
+    assert not band.converged
+    assert band.climbing_image == (2 if climbing else -1)
+    for image, vector, energy, force in zip(band.images, _VECTORS, energies, forces, strict=True):
+        atoms = image["atoms"]
+        np.testing.assert_array_equal(atoms["tag"], [41, 7])
+        assert image.meta["energy"] == pytest.approx(energy, rel=1e-8, abs=0)
+        for key, delta, component in zip("xyz", (*vector, 0), force, strict=True):
+            np.testing.assert_array_equal(atoms[key], [10 - delta / 2, 10 + delta / 2])
+            np.testing.assert_allclose(
+                atoms["f" + key], [-component, component], rtol=1e-8, atol=0 if component else 1e-10
+            )
