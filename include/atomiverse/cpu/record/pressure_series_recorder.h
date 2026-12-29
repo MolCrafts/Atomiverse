@@ -19,6 +19,8 @@ namespace ATV::cpu::md
 ///
 /// The force-phase virial and lab-frame kinetic tensor are extensive. Each
 /// row uses the volume after deformation and the reference edges at build.
+/// A comment after the column names records the run unit style and any
+/// LJ reference identity, mass [kg], length [m] and energy [J].
 /// Same-frame continuation keeps those edges and writes each step once.
 class PressureSeries final : public cpu::Recorder
 {

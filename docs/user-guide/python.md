@@ -3154,8 +3154,12 @@ Each row gives the step, strain, six values of −P* in xx, yy, zz, yz,
 xz, xy order, then lx, ly, lz, yz, xz, xy. The recorder uses the
 force-phase virial plus the kinetic tensor of the lab velocities, divided
 by the volume after deformation and by the positive energy scale.
-For physical units, supply the scale in eV. The file uses Å and assumes
-σ = 1 Å. Unscaled LJ uses reduced lengths and energies.
+The CPU recorder writes a second comment below the column names with
+`units_style` for the run. For LJ with a physical reference it also writes
+the quoted `units_lj_identity` and the per-particle SI scales
+`units_lj_mass_kg`, `units_lj_length_m` and `units_lj_energy_j`.
+Physical styles and referenced LJ use Å for the cell and eV for the
+energy scale (σ = 1 Å). Unscaled LJ uses reduced lengths and energies.
 
 Use a finite upper-triangular cell with positive edges. Directions 0, 1
 and 2 measure the fractional change of the x, y or z edge. Directions

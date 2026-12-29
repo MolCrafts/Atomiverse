@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/record/pressure_series_recorder.h"
 
 #include <cmath>
+#include <spdlog/fmt/fmt.h>
 #include <stdexcept>
 #include <utility>
 
@@ -68,7 +69,13 @@ void PressureSeries::build(const cpu::BuildContext& ctx)
     file_.open(path_);
     if (!file_)
         throw std::runtime_error("PressureSeries: cannot open " + path_);
-    file_ << kPressureSeriesHeader;
+    file_ << kPressureSeriesHeader << "# units_style=" << run.name();
+    if (const auto& ref = run.reference())
+    {
+        file_ << fmt::format(" units_lj_identity={:?} units_lj_mass_kg={} units_lj_length_m={} units_lj_energy_j={}",
+                             ref->identity, ref->mass_kg, ref->length_m, ref->energy_j);
+    }
+    file_ << '\n';
     if (!file_.flush())
         throw std::runtime_error("PressureSeries: cannot write header to " + path_);
 }

@@ -56,7 +56,8 @@ ATV_PERF_CASE(
     s.metric("atoms", frame.nlocal(), "count");
     std::ifstream in(path);
     std::string header;
-    std::getline(in, header);
+    while (in.peek() == '#')
+        std::getline(in, header);
     BigInt step = 0;
     BigInt rows = 0;
     double strain = 0;

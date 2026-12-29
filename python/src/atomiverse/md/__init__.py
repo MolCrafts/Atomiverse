@@ -744,8 +744,10 @@ class MD:
         velocities before the first streaming kick. Use a positive energy
         scale in eV (σ = 1 Å) or reduced units for unscaled LJ.
 
-        CPU runs continued on the same Frame retain the reference cell and
-        omit duplicate rows. On CUDA use one continuous deformation run.
+        CPU files include the run unit style and any LJ reference in a
+        comment below the column names. Runs on the same CPU Frame retain
+        the reference cell and omit duplicate rows. On CUDA use one
+        continuous deformation run.
         """
         self._cpp.set_pressure_series(str(path), int(every), float(epsilon_ev), int(direction))
         self._built = False

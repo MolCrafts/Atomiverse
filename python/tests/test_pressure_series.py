@@ -56,11 +56,26 @@ def _system(x, xy, dt, rate, chain, every, path, y=8.998, skin=0.3):
     return sim, frame
 
 
-def _read(path):
+def _read(path, metadata="# units_style=lj"):
     lines = path.read_text().splitlines()
-    assert lines[0] == _HEADER
-    assert all(len(line.split()) == 14 for line in lines[1:])
+    assert lines[:2] == [_HEADER, metadata]
+    assert all(len(line.split()) == 14 for line in lines[2:])
     return np.loadtxt(path, ndmin=2)
+
+
+def test_pressure_series_referenced_lj_metadata(tmp_path):
+    path = tmp_path / "series"
+    sim, frame = _system(*_DECKS[0], 1, path)
+    reference = atv.units.ReducedReference('Ar "bulk"\nA', 6.6335209e-26, 3.4e-10, 1.654017e-21)
+    atv.units.annotate(frame, "lj", reference=reference)
+    sim.run(frame, 0)
+    rows = _read(
+        path,
+        r'# units_style=lj units_lj_identity="Ar \"bulk\"\nA" '
+        "units_lj_mass_kg=6.6335209e-26 units_lj_length_m=3.4e-10 units_lj_energy_j=1.654017e-21",
+    )
+    # 3.4 Å per reduced length, including the tilt.
+    np.testing.assert_allclose(rows[0, 8:], np.array([10, 9, 8, 0, 0, 4.955]) * 3.4, rtol=1e-14, atol=0)
 
 
 @pytest.mark.parametrize("deck", range(3), ids=["forward", "reverse", "tie"])

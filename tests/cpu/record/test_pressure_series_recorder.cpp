@@ -69,6 +69,8 @@ TEST(PressureSeries, SetupOutputConvertsExtensiveSIUnitsAndSuppressesDuplicateSt
     std::ifstream in(path);
     std::string line;
     ASSERT_TRUE(std::getline(in, line));
+    ASSERT_TRUE(std::getline(in, line));
+    EXPECT_EQ(line, "# units_style=si");
     BigInt step = 0;
     double strain = 0;
     double xx = 0;
@@ -107,6 +109,8 @@ TEST(PressureSeries, LaunchUsesCurrentVolumeAndOriginalEdgesInEveryDirection)
         std::ifstream in(path);
         std::string header;
         ASSERT_TRUE(std::getline(in, header));
+        ASSERT_TRUE(std::getline(in, header));
+        EXPECT_EQ(header, "# units_style=lj");
         BigInt label = 0;
         double strain = 0;
         ASSERT_TRUE(in >> label >> strain);
