@@ -114,14 +114,35 @@ NeutralADC3::NeutralADC3(const SpinOrbitalIntegrals& eri, const Vector& energies
     Matrix ut = xt::zeros<double>({n_ * n_, m});
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, n_ * n_, m, m, 1., u_.data(), m, t_.data(), m, 0., ut.data(),
                 m);
-    vertex_ = u_;
-    for (int i = 0; i < n_; ++i)
-        for (int r = 0; r < n_; ++r)
-            for (int j = 0; j < m; ++j)
-            {
-                const auto [a, b] = pairs_[j];
-                vertex_(i * n_ + r, j) += triple(ut, r, a, b, i) + triple(ut, r, b, i, a) + triple(ut, r, i, a, b);
-            }
+    // Deleting one creator leaves a sorted triple shared by all
+    // substitutions of that leg. Its complementary k has either the
+    // deleted charge (T) or the opposite charge (dressed U), so a single
+    // matrix product can apply both terms. The same layout gives B^T.
+    using Triple = std::array<int, 3>;
+    std::map<Triple, int> rows;
+    for (const auto& d : double_)
+    {
+        auto& indices = coupling_rows_.emplace_back();
+        for (int j = 0; j < 4; ++j)
+        {
+            Triple abc{};
+            std::copy_n(d.begin(), j, abc.begin());
+            std::copy(d.begin() + j + 1, d.end(), abc.begin() + j);
+            if (rows.size() >= std::numeric_limits<int>::max())
+                throw std::overflow_error("ADC(3) contraction exceeds BLAS dimensions");
+            const auto it = rows.try_emplace(abc, static_cast<int>(rows.size())).first;
+            indices[j] = static_cast<std::size_t>(it->second) * n_ + d[j];
+        }
+    }
+    vertex_ = xt::zeros<double>({static_cast<int>(rows.size()), n_});
+    for (const auto& [abc, row] : rows)
+    {
+        const auto [a, b, c] = abc;
+        for (int k = 0; k < n_; ++k)
+            vertex_(row, k) = element(t_, k, a, b, c) + triple(u_, a, b, c, k) + triple(ut, k, b, c, a) +
+                              triple(ut, k, c, a, b) + triple(ut, k, a, b, c);
+    }
+    t_ = Matrix{};
 }
 
 double NeutralADC3::element(const Matrix& m, int p, int q, int r, int s) const
@@ -283,34 +304,36 @@ NeutralADC3::Vector NeutralADC3::apply(const Vector& x) const
     // [U†, X] t with both legs of X contracted is Z_ik c_i a_k t.
     // Accumulate its transpose and the dressed vertex transpose in the
     // same loop, so the packed Euclidean metric needs no multiplicities.
-    Matrix trial = xt::zeros<double>({n_, n_}), adjoint = trial, z = trial, zt = trial;
+    Matrix trial = xt::zeros<double>({n_, n_}), adjoint = trial;
     for (int j = 0; j < ns; ++j)
     {
         const auto [r, s] = single_[j];
         trial(r, s) = x[j];
         trial(s, r) = -x[j];
+    }
+    for (int j = 0; j < ns; ++j)
+    {
+        const auto [r, s] = single_[j];
         for (int i = 0; i < n_; ++i)
             for (int k = 0; k < n_; ++k)
-                z(i, k) += triple(u_, k, r, s, i) * x[j];
+                trial(i, k) += triple(u_, k, r, s, i) * x[j];
     }
+    Matrix work = xt::zeros<double>(vertex_.shape());
+    const int rows = static_cast<int>(vertex_.shape(0));
     for (std::size_t j = 0; j < double_.size(); ++j)
     {
-        const auto& d = double_[j];
-        const auto pos = ns + j;
-        y[pos] += gaps_[pos] * x[pos];
-        for (int l = 0; l < 4; ++l)
-        {
-            const int i = d[l], a = d[(l + 1) % 4], b = d[(l + 2) % 4], c = d[(l + 3) % 4];
-            const double sign = l % 2 == 0 ? 1. : -1.;
-            for (int k = 0; k < n_; ++k)
-            {
-                const double t = sign * element(t_, k, a, b, c);
-                const double v = -sign * triple(vertex_, a, b, c, k);
-                y[pos] += t * z(i, k) + v * trial(k, i);
-                zt(i, k) += t * x[pos];
-                adjoint(k, i) += v * x[pos];
-            }
-        }
+        const auto [a, b, c, d] = coupling_rows_[j];
+        work.data()[a] = work.data()[c] = x[ns + j];
+        work.data()[b] = work.data()[d] = -x[ns + j];
+    }
+    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, n_, n_, rows, 1., work.data(), n_, vertex_.data(), n_, 0.,
+                adjoint.data(), n_);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, rows, n_, n_, 1., vertex_.data(), n_, trial.data(), n_, 0.,
+                work.data(), n_);
+    for (std::size_t j = 0; j < double_.size(); ++j)
+    {
+        const auto [a, b, c, d] = coupling_rows_[j];
+        y[ns + j] += gaps_[ns + j] * x[ns + j] + work.data()[a] - work.data()[b] + work.data()[c] - work.data()[d];
     }
     for (int j = 0; j < ns; ++j)
     {
@@ -318,7 +341,7 @@ NeutralADC3::Vector NeutralADC3::apply(const Vector& x) const
         y[j] += adjoint(r, s) - adjoint(s, r);
         for (int i = 0; i < n_; ++i)
             for (int k = 0; k < n_; ++k)
-                y[j] += triple(u_, k, r, s, i) * zt(i, k);
+                y[j] += triple(u_, k, r, s, i) * adjoint(i, k);
     }
     return y;
 }

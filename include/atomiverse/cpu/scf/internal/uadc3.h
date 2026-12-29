@@ -32,6 +32,7 @@ class NeutralADC3
     std::vector<Block> blocks_;
     xt::xtensor<int, 2> index_;
     Matrix w_, t_, u_, vertex_, a_;
+    std::vector<std::array<std::size_t, 4>> coupling_rows_;
     Vector gaps_;
 
     [[nodiscard]] double element(const Matrix& m, int p, int q, int r, int s) const;
