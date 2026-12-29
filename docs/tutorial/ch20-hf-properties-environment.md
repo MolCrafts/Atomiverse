@@ -313,7 +313,7 @@ The [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d7
 
 Use `RESPCharges` when you have an electrostatic potential and want to
 limit large fitted charges on poorly sampled atoms. In atomic units, set
-\(A_{ki}=1/|r_k-R_i|\). The fit minimizes
+\(A_{ki}=1/|r_k-R_i|\). The hyperbolic RESP objective is
 
 \[
 \tfrac12\|Aq-V\|_2^2 + \sum_i a_i(\sqrt{q_i^2+0.01}-0.1)
@@ -412,8 +412,19 @@ exemption for both stages. Pass `second_qwt` to change the second weight
 No chemical equivalences are inferred. Multiple molecules and joint fits
 over conformers are outside this interface.
 
-Following [Bayly et al. (1993)](https://doi.org/10.1021/j100142a004),
-each stage minimizes the restrained objective above. Write \(q=P x+f\)
+The weight rule applies separately to `qwt` and `second_qwt`, even when
+all group labels are zero. A zero weight gives an unrestrained ESP fit
+subject to the stage constraints. For \(0 < w \le 10^{-11}\) in atomic
+units, the stage stops after the initial harmonic solve. Each restrained
+site contributes \(w(q_i-q_i^{\mathrm{start}})^2/2\), so sites the probes
+cannot distinguish can retain unequal starting charges. Above this cutoff,
+the stage iterates to minimize the hyperbolic objective above, following
+[Bayly et al. (1993)](https://doi.org/10.1021/j100142a004).
+The independent single-stage `fit_potential` uses hyperbolic updates for
+any positive weight on a restrained site and ignores `atoms.charge`.
+In Python, pass a Frame without the `resp` block to `fit_potential`.
+
+To impose the constraints, write \(q=P x+f\)
 with one variable per free group and fixed contributions \(f\). The fit
 forms \(G=A^T A\) and \(b=A^T V\) once, then uses \(P^T G P\) and
 \(P^T(b-G f)\) in each stage. The charge constraint counts every atom

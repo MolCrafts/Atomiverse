@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <format>
 #include <numeric>
+#include <string>
 
 namespace
 {
@@ -109,7 +111,10 @@ ATV_PERF_CASE(s, {"observe.resp-two-stage-cpu",
             residual = std::max(residual, std::abs(q.second[i] - q.second[i - 1]));
     }
     for (int i = n - 2; i < n; ++i)
-        residual = std::max(residual, std::abs(q.second[i] - std::round(q.first[i] * 1e6) / 1e6));
+    {
+        const double frozen = std::stod(std::format("{:.6f}", q.first[i]));
+        residual = std::max(residual, std::abs(q.second[i] - frozen));
+    }
     s.check_invariant("constraints", residual, 1e-10, "e", "Neutral molecule, tied alkyl H and fixed hydroxyl");
     s.metric("oxygen", q.second[n - 2], "e");
 }

@@ -855,8 +855,7 @@ void bind_scf(nb::module_& m)
             nb::arg("values"), nb::arg("grid"), nb::arg("frame"), nb::arg("q_tot"),
             "Fit one charge per atom with total q_tot in Frame units. "
             "Supply one potential per probe in the declared Frame units. "
-            "Returns charges in Frame "
-            "order.")
+            "Use a Frame without the resp block. Returns charges in Frame order.")
         .def(
             "fit_two_stage",
             [](const ATV::cpu::RESPCharges& fit, const std::vector<double>& values,
@@ -884,8 +883,13 @@ void bind_scf(nb::module_& m)
             nb::arg("values"), nb::arg("grid"), nb::arg("frame"), nb::arg("q_tot"), nb::arg("second_qwt") = .001,
             "Return both unrounded fits in Frame order and units. Supply int32 resp.group_1, frozen_1, "
             "group_2 and frozen_2 in atom order. Positive labels tie sites, zero is independent. "
-            "Freeze flags select atoms.charge then the first fit rounded to six decimals in e. "
-            "Declare units_style for the samples and positions. second_qwt is in atomic units.");
+            "Stage one starts from atoms.charge (zero if absent, required for frozen sites). "
+            "Stage two starts from the first fit rounded to six decimals in e. A freeze flag of 1 "
+            "holds the starting charge. Declare units_style for the samples and positions. "
+            "For each of qwt and second_qwt in atomic units, zero removes the restraint. "
+            "For 0 < weight <= 1e-11 only the harmonic solve centered on the starting charges runs, "
+            "even with all labels zero. Larger weights use hyperbolic updates. Independent "
+            "fit_potential uses those updates for every positive weight on a restrained site.");
 
     m.def(
         "hirshfeld_charge",

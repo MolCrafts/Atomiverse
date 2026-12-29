@@ -142,6 +142,26 @@ def test_fit_two_stage(numbers, positions, charges, total, maps, reference):
             assert abs(second[i] - round(first[i], 6)) < 1e-10
 
 
+def test_fit_two_stage_harmonic_cutoff():
+    # An equidistant probe sees only the total. The harmonic minimum preserves
+    # the neutral seed, while the hyperbolic minimum is zero on both sites.
+    # A distant probe keeps its Gram entries small relative to the tiny weight.
+    seed = [0.12345625, -0.12345625]
+    sites = [[-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]]
+    frame = _frame([6, 6], sites, [[0, 0]] * 4, seed)
+    grid = [[0.0, 10000.0, 0.0]]
+    fit = atv.scf.RESPCharges(qwt=1e-11)
+    first, second = fit.fit_two_stage([0.0], grid, frame, 0.0, second_qwt=1e-11)
+    np.testing.assert_allclose(first, seed, rtol=0, atol=1e-10)
+    np.testing.assert_allclose(second, [0.123456, -0.123456], rtol=0, atol=1e-10)
+    above = fit.fit_two_stage([0.0], grid, frame, 0.0, second_qwt=1.01e-11)
+    np.testing.assert_allclose(above[1], 0.0, rtol=0, atol=1e-10)
+    independent = _frame([6, 6], sites, None, seed)
+    np.testing.assert_allclose(fit.fit_potential([0.0], grid, independent, 0.0), 0.0, rtol=0, atol=1e-10)
+    with pytest.raises(RuntimeError, match="Singular"):
+        fit.fit_two_stage([0.0], grid, frame, 0.0, second_qwt=0.0)
+
+
 def test_fit_two_stage_invalid_data():
     fit = atv.scf.RESPCharges()
 
