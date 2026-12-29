@@ -474,7 +474,7 @@ std::size_t pair_slot(int i, int j)
 // forward image within the common cutoff.
 template <bool Derivatives, bool Molecular = false>
 void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, D3Result& result, std::vector<double>& adjoint,
-                           double scale = 1)
+                           double scale = 1, const Vec3* positions = nullptr)
 {
     const auto& images = work.images;
     const auto& pairs = work.pairs;
@@ -538,7 +538,11 @@ void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, D3Result& result,
                     double z = 0;
                     for (int a = 0; a < 3; ++a)
                     {
-                        d[a] = ik.displacement[a] - ij.displacement[a];
+                        // Match the cutoff decision made when storing the molecular jk edge.
+                        if constexpr (Molecular)
+                            d[a] = positions[k][a] - positions[j][a];
+                        else
+                            d[a] = ik.displacement[a] - ij.displacement[a];
                         z += d[a] * d[a];
                     }
                     if (z > cutoff2 || (!Molecular && z <= 1e-6))
@@ -829,8 +833,6 @@ struct D3MolecularWorkspace::Neighbors
                     return;
                 seen[slot] = true;
             }
-            if (j < i)
-                std::swap(i, j);
             std::array<double, 3> v{};
             double r2 = 0;
             for (int d = 0; d < 3; ++d)
@@ -1014,13 +1016,19 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
             const PairC6 c6 = row.with(ref.reference_count[z[j]], weight[j], derivative[j]);
             if (triples && r2 <= kAtmCutoff * kAtmCutoff)
             {
-                auto& pair = atm_.pairs[pair_slot(static_cast<int>(i), j)];
+                // A half list can reverse an edge across cell bins. Store it
+                // from the lower index to the higher, including both CN slopes.
+                const int a = std::min(static_cast<int>(i), j);
+                const int b = std::max(static_cast<int>(i), j);
+                auto& pair = atm_.pairs[pair_slot(a, b)];
                 pair = {};
                 if (c6.value > 0)
                 {
                     const double half_inv = 0.5 / c6.value;
                     pair = {std::sqrt(c6.value), molecular_radius(z[i], z[j]), half_inv * c6.da, half_inv * c6.db};
-                    atm_.images[i].push_back({j, r2, {-v[0], -v[1], -v[2]}});
+                    if (a == j)
+                        std::swap(pair.left, pair.right);
+                    atm_.images[a].push_back({b, r2, a == j ? v : Vec3{-v[0], -v[1], -v[2]}});
                 }
             }
             if (r2 > pair_cutoff * pair_cutoff)
@@ -1065,9 +1073,9 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
         triple.energy = 0;
         std::ranges::fill(triple.forces, std::array<double, 3>{});
         if (!mounted || (mounted->forces_requested && mounted->runtime.exec.forces_requested))
-            accumulate_grimme_atm<true, true>(atm_, kAtmCutoff * kAtmCutoff, triple, dedcn, s9_);
+            accumulate_grimme_atm<true, true>(atm_, kAtmCutoff * kAtmCutoff, triple, dedcn, s9_, pos.data());
         else
-            accumulate_grimme_atm<false, true>(atm_, kAtmCutoff * kAtmCutoff, triple, dedcn, s9_);
+            accumulate_grimme_atm<false, true>(atm_, kAtmCutoff * kAtmCutoff, triple, dedcn, s9_, pos.data());
         energy += triple.energy;
         for (std::size_t i = 0; i < n; ++i)
             for (int d = 0; d < 3; ++d)

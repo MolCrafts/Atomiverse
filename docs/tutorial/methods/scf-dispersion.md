@@ -15,34 +15,52 @@ correction. Both read the same geometry and leave the Frame unchanged.
 When a mean-field calculation already includes D4, adding the standalone
 energy again would count the correction twice.
 
-## Evaluating isolated PBE-D3(0) in Python
+## Evaluating molecular D3 with three-body dispersion
 
-With HF and Evaluate enabled, use `D3Zero()` to compute the two-body
-dispersion correction alone. No basis or SCF calculation is needed.
-This example uses a C–O pair with coordinates in Å.
+Use `D3BJ` for Becke–Johnson damping or `D3Zero` for zero damping.
+Both default to PBE pair parameters and `s9=0` (two-body dispersion).
+Set the dimensionless scale `s9=1` to include the Axilrod–Teller–Muto
+(ATM) term once per distinct triple. You can inspect the read-only
+`s9` property. A finite nonnegative fraction scales the energy and
+forces of the three-body term by the same fraction.
+
+This example evaluates an isolated C–N–O triangle. It needs the HF,
+Evaluate, potentials and neighbor modules. No basis set or SCF is required.
 
 ```python
 import atomiverse as atv
 import molpy
 from molpy.io import read_xyz
 
-frame = read_xyz(b"2\nC-O pair\nC 0 0 0\nO 3.35 0.1 0.2\n")
+frame = read_xyz(b"3\nCNO in angstroms\nC 0 0 0\nN 1.86 0.13 -0.08\nO 0.65 2.67 0.43\n")
 molpy.Element.fill_atomic_numbers(frame)
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(100)
-driver = atv.Evaluate(device="cpu", units="metal").set_evaluator(atv.scf.D3Zero())
-driver.run(frame)
-print(frame.meta["energy"])  # eV
-for key in ("fx", "fy", "fz"):
-    print(frame["atoms"][key])  # eV/Å
+for correction in (atv.scf.D3BJ(s9=1), atv.scf.D3Zero(s9=1)):
+    driver = atv.Evaluate(device="cpu", units="metal")
+    driver.set_neighbor(atv.neighbor.NeighborList(32.0, 0.3))
+    driver.set_evaluator(correction)
+    driver.run(frame)
+    print(frame.meta["energy"])  # eV
+    for key in ("fx", "fy", "fz"):
+        print(frame["atoms"][key])  # eV/Å
 ```
 
-Forces are the negative Cartesian energy gradient. Supply elemental
-`atomic_number` values from 1 through 103 and use physical run units.
-The
-Python constructor uses fixed PBE parameters with hard cutoffs of 40 Bohr
-for coordination and 60 Bohr for dispersion. It ignores periodic images
-and excludes three-body ATM terms and stress.
+Supply elemental `atomic_number` values from 1 through 103. The constructor
+cutoffs `cn_cutoff` (40 Bohr) and `pair_cutoff` (60 Bohr) are independent.
+Every ATM edge must be at most 40 Bohr, even if the pair cutoff is shorter.
+With ATM enabled, register a neighbor list covering the largest of these
+three cutoffs in the run's length units. Here 32 Å covers 60 Bohr.
+Only owned atoms contribute, once each, even if the list contains images.
+The calculation supplies no stress.
+
+The two damping laws share the same ATM correction at fixed geometry and
+coordination cutoff. The correction uses the geometric mean of the three
+raw pair radii for damping. Forces include the dependence of the pair
+coefficients on coordination. The calculation visits pairs of forward
+neighbors of each atom and checks the closing edge. Work scales with the
+sum of squared forward neighbor counts, with quadratic storage for pair
+coefficients. See [Grimme et al. (2010)](https://doi.org/10.1063/1.3382344).
 
 ## Composing molecular D3(BJ)
 

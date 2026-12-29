@@ -55,6 +55,8 @@ pw.pw,dft/plane-wave-dft
 scf.basis,hartree-fock/rhf-molecular-energy
 scf.configurations,post-hf/casscf
 scf.d3,
+scf.d3bj-atm,dft/molecular-d3-bj-and-d3-0-three-body-atm
+scf.d3zero-atm,dft/molecular-d3-bj-and-d3-0-three-body-atm
 scf.d4,
 scf.excited-state,excited-states/cis-tda-analytic-forces
 scf.mp2,post-hf/rmp2
