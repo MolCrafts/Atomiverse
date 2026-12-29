@@ -31,6 +31,36 @@ TEST(PairLJPirani, LaunchHasStationaryWellAndStrictCutoff)
     }
 }
 
+TEST(PairLJPirani, CoeffsRetainsUniformWellInRunUnits)
+{
+    const PairLJPirani pair(4, 8, 6, 3.8, 0.0104, 8.5);
+    ASSERT_EQ(pair.coeffs().size(), 1u);
+    EXPECT_EQ(pair.coeffs().at({0, 0}), (std::vector<double>{4, 8, 6, 3.8, 0.0104, 8.5}));
+}
+
+TEST(PairLJPirani, CoeffsResolvesTypedCutoffs)
+{
+    const std::vector<double> diagonal{4, 8, 6, 1, 1};
+    const std::vector<double> cross{3.5, 7.25, 4.5, 1.1, 0.85, 4.2};
+    const PairLJPirani pair({{{0, 0}, diagonal}, {{1, 0}, cross}, {{1, 1}, diagonal}}, 3);
+    EXPECT_EQ(pair.coeffs().at({0, 0}).at(5), 3);
+    EXPECT_EQ(pair.coeffs().at({1, 0}), cross);
+    EXPECT_EQ(pair.pair_cutoff(), 4.2);
+}
+
+TEST(PairLJPirani, ShiftRetainsRequestForZeroDepth)
+{
+    const PairLJPirani pair(4, 8, 6, 1, 0, 3, true);
+    EXPECT_TRUE(pair.shift());
+}
+
+TEST(PairLJPirani, SpecialPreservesShellOrder)
+{
+    const std::array<double, 3> weights{0, 0.25, 0.5};
+    const PairLJPirani pair(4, 8, 6, 1, 1, 3, false, weights);
+    EXPECT_EQ(pair.special(), weights);
+}
+
 TEST(PairLJPirani, ConstructorRejectsInvalidParameters)
 {
     const double inf = std::numeric_limits<double>::infinity();

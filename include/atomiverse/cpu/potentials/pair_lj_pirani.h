@@ -34,6 +34,16 @@ class PairLJPirani final : public PairPotential
     PairLJPirani(const std::map<std::pair<int, int>, std::vector<double>>& coeffs, double cutoff, bool shift = false,
                  std::array<double, 3> special = {1, 1, 1});
 
+    /// @brief Read each well in constructor order, including its resolved cutoff.
+    /// @return Supplied type pairs (uniform well at (0,0)) with rm and cutoff in length units and epsilon in energy units.
+    [[nodiscard]] const auto& coeffs() const { return coeffs_; }
+    /// @brief Check whether each well is shifted at its cutoff.
+    /// @return The requested shift flag, even when the energy offset vanishes.
+    [[nodiscard]] bool shift() const { return shift_; }
+    /// @brief Read the bonded-neighbor scaling factors.
+    /// @return Dimensionless 1-2, 1-3 and 1-4 weights, in order.
+    [[nodiscard]] const std::array<double, 3>& special() const { return weights_; }
+
     /// @brief Identify the potential.
     /// @return Pair style name.
     [[nodiscard]] std::string name() const override { return "lj/pirani"; }
@@ -57,5 +67,7 @@ class PairLJPirani final : public PairPotential
     std::array<double, 3> weights_;
     internal::SpecialPairRows special_;
     md::PairLoop loop_;
+    std::map<std::pair<int, int>, std::vector<double>> coeffs_;
+    bool shift_;
 };
 } // namespace ATV::cpu

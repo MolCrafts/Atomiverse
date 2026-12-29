@@ -144,7 +144,7 @@ PairLJPirani::PairLJPirani(double alpha, double beta, double gamma, double rm, d
 
 PairLJPirani::PairLJPirani(const std::map<std::pair<int, int>, std::vector<double>>& coeffs, double cutoff, bool shift,
                            std::array<double, 3> special)
-    : PairPotential(0), weights_(special)
+    : PairPotential(0), weights_(special), coeffs_(coeffs), shift_(shift)
 {
     if (!(cutoff > 0 && std::isnormal(cutoff * cutoff)) || coeffs.empty())
         throw std::invalid_argument("lj/pirani needs coefficients and a positive finite cutoff");
@@ -170,17 +170,19 @@ PairLJPirani::PairLJPirani(const std::map<std::pair<int, int>, std::vector<doubl
         throw std::invalid_argument("lj/pirani requires every type pair from zero, including cross coefficients");
     table_.resize(width_ * width_);
     double largest = 0;
-    for (const auto& [key, v] : coeffs)
+    for (auto& [key, v] : coeffs_)
     {
         const auto [i, j] = key;
-        const double rc = v.size() == 6 ? v[5] : cutoff;
+        if (v.size() == 5)
+            v.push_back(cutoff);
+        const double rc = v[5];
         Entry e{v[0], v[1], v[2], 1 / (v[3] * v[3]), v[4], rc * rc, 0};
         const double q = e.rc2 * e.inv_rm2;
         if (!std::isnormal(e.rc2) || !std::isnormal(e.inv_rm2) || !std::isnormal(q) ||
             !std::isfinite(e.beta + e.alpha * q) || !std::isfinite(2 * (e.alpha * q)) ||
             !std::isfinite(e.gamma * e.epsilon))
             throw std::invalid_argument("lj/pirani cannot represent derived coefficients");
-        if (shift && e.epsilon > 0)
+        if (shift_ && e.epsilon > 0)
         {
             e.offset = Kernel::single(e, e.rc2, 1).energy;
             if (!std::isfinite(e.offset))

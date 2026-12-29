@@ -103,9 +103,12 @@ void bind_potentials(nb::module_& m)
              nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
         .def(nb::init<const std::map<std::pair<int, int>, std::vector<double>>&, double, bool, Weights>(),
              nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
-        .def_prop_ro(
-            "cutoff", [](const Pirani& p) { return p.pair_cutoff(); },
-            "Largest interaction radius in run length units.");
+        .def_prop_ro("coeffs", &Pirani::coeffs,
+                     "Copy of each supplied type pair's [alpha, beta, gamma, rm, epsilon, resolved cutoff] in run "
+                     "units. The uniform well uses (0, 0).")
+        .def_prop_ro("shift", &Pirani::shift, "Whether each cutoff energy is subtracted.")
+        .def_prop_ro("special", &Pirani::special, "Weights for 1-2, 1-3 and 1-4 pairs.")
+        .def_prop_ro("cutoff", &Pirani::pair_cutoff, "Largest interaction radius in run length units.");
     nb::class_<Mie>(m, "PairMieCut",
                     "Normalized Mie well with n > m > 0. Epsilon in run energy units, "
                     "sigma and cutoff in run length units. Supply scalar parameters or "

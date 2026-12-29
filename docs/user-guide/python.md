@@ -3188,6 +3188,7 @@ atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
 frame["atoms"] = atoms
 
 pair = atv.potentials.pair.LJPirani(4, 8, 6, 1.0, 1.25, cutoff=9.0)
+print(pair.coeffs[0, 0])  # [4.0, 8.0, 6.0, 1.0, 1.25, 9.0]
 sim = atv.Evaluate(device="cpu", units="lj")
 sim.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
 sim.set_evaluator(pair)
@@ -3226,6 +3227,12 @@ changing forces, and `special=(1, 1, 1)` to weight 1–2, 1–3 and 1–4 energi
 forces and virials in the range [0, 1]. The default is unshifted.
 Coincident sites raise an error unless the weight or well depth is zero.
 For local dynamics mount the same pair and a covering list on `atv.md.MD`.
+
+Read `pair.shift` and `pair.special` to inspect the shift flag and weights.
+`pair.coeffs` returns a copy of the wells in run units, with each resolved
+cutoff in the sixth position. A uniform well uses the key `(0, 0)`. A typed
+table keeps the keys you supplied, so an override for `(1, 0)` is available
+at `pair.coeffs[1, 0][5]`. These properties are read-only.
 
 #### Mie pairs
 

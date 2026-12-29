@@ -196,3 +196,28 @@ def test_cutoff_is_read_only():
     assert pair.cutoff == 4
     with pytest.raises(AttributeError):
         pair.cutoff = 1
+
+
+def test_uniform_settings_are_read_only():
+    pair = atv.potentials.pair.LJPirani(4, 8, 6, 3.8, 0.0104, 8.5)
+    assert pair.coeffs == {(0, 0): [4, 8, 6, 3.8, 0.0104, 8.5]}
+    assert pair.shift is False
+    assert pair.special == [1, 1, 1]
+    with pytest.raises(AttributeError):
+        pair.coeffs = {}
+    with pytest.raises(AttributeError):
+        pair.shift = True
+    with pytest.raises(AttributeError):
+        pair.special = [0, 0, 0]
+
+
+def test_typed_settings_are_independent_copies():
+    coeffs = {(0, 0): [4, 8, 6, 1, 1], (1, 0): [3.5, 7.25, 4.5, 1.1, 0.85, 4.2], (1, 1): [4, 6, 6, 1, 1]}
+    pair = atv.potentials.pair.LJPirani(coeffs, 3, shift=True, special=(0, 0.25, 0.5))
+    pair.coeffs[1, 0][5] = 9
+    pair.special[0] = 1
+    assert pair.coeffs[1, 0] == coeffs[1, 0]
+    assert pair.coeffs[0, 0] == [*coeffs[0, 0], 3]
+    assert pair.cutoff == 4.2
+    assert pair.shift is True
+    assert pair.special == [0, 0.25, 0.5]
