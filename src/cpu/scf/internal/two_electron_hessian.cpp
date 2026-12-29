@@ -160,7 +160,7 @@ class QuartetCurvature
     void add(const AxisTerm (&f)[3][4 * kMaxLOrbital + 3], const int* orders, const double* coulomb, int dim,
              double weight)
     {
-        const int stride[3] = {dim * dim, dim, 1};
+        const std::ptrdiff_t stride[3] = {static_cast<std::ptrdiff_t>(dim) * dim, dim, 1};
         for (int x = 0; x < 3; ++x)
         {
             const int y = (x + 1) % 3;
@@ -171,7 +171,7 @@ class QuartetCurvature
                 double first[3] = {};
                 // At the last t only the same-axis term survives. Never read
                 // a Coulomb coefficient beyond the total order L + 2.
-                const int last = orders[y] + (t < orders[x] + 2);
+                const int last = orders[y] + (t < orders[x] + 2 ? 1 : 0);
                 for (int u = 0; u <= last; ++u)
                 {
                     const auto* r = coulomb + t * stride[x] + u * stride[y];
@@ -185,8 +185,10 @@ class QuartetCurvature
                 for (int k = 0; k < 6; ++k)
                     same_[x][k] += weight * plain * f[x][t].second[k];
                 for (int i = 0; i < 3; ++i)
+                {
                     for (int j = 0; j < 3; ++j)
                         mixed_[x][i][j] += weight * f[x][t].first[i] * first[j];
+                }
             }
         }
     }
