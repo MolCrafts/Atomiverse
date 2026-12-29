@@ -1158,7 +1158,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         static_assert(std::is_base_of_v<cpu::Criterion, C>, "add_criterion_ref requires a cpu::Criterion subclass");
         criteria_.push_back(&c);
         // Even a verdict-only criterion changes the plan's lifecycle and defaults.
-        // Live loops refresh their mounts between chunks in flush_new_mounts_().
+        // Live loops refresh their mounts between chunks in rebind_from_live_table_().
         if (!live_)
             this->plan_ = {};
         if (!c.default_bindings().empty())
