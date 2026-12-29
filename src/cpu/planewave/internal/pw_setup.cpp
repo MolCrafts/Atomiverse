@@ -464,7 +464,7 @@ void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shared_ptr<
     if (rank0)
     {
         ATV_INFO("[pw] ========== PW SCF ==========");
-        ATV_INFO("[pw] atoms={} elec={} bands={} ecut_ry={} NC species={}", n_atoms, n_elec, out.n_bands, ecut_ry,
+        ATV_INFO("[pw] atoms={} elec={} bands={} ecut_ry={} species={}", n_atoms, n_elec, out.n_bands, ecut_ry,
                  out.ions.species.size());
     }
 
@@ -509,7 +509,19 @@ void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shared_ptr<
     auto& gv0 = out.gv0;
     if (fft_grid != std::array<int, 3>{})
     {
-        const std::array minimum{gv0.nx, gv0.ny, gv0.nz};
+        std::array minimum{gv0.nx, gv0.ny, gv0.nz};
+        if (out.ions.species.front()->paw)
+        {
+            // For an explicit PAW density mesh only the retained G indices
+            // need to lie strictly below Nyquist. The automatic mesh has an extra guard cell.
+            const std::array indices{&gv0.h, &gv0.k, &gv0.l};
+            for (int a = 0; a < 3; ++a)
+            {
+                minimum[a] = 2;
+                for (int g : *indices[a])
+                    minimum[a] = std::max(minimum[a], 2 * (1 + std::abs(g)));
+            }
+        }
         int points = 1;
         for (int axis = 0; axis < 3; ++axis)
         {

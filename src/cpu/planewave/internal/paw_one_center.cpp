@@ -211,12 +211,14 @@ double PawOneCenter::xc(bool rounded, const std::vector<double>& core)
     // This weak form avoids singular cot(theta) factors at the poles.
     for (int a = 0; a < na_; ++a)
     {
-        const auto* f = flux[0] + a * nr_;
+        auto* f = flux[0] + a * nr_;
+        for (int i = 0; i < nr_; ++i)
+            f[i] *= r[i] * r[i];
         for (int i = 0; i < nr_; ++i)
         {
             const int j = a * nr_ + i;
             energy += weights_[a] * simpson(i, nr_) * data_.rab[i] * r[i] * r[i] * energy_[j];
-            potential_[j] = weights_[a] * (potential_[j] - derivative(f, r, i) - 2 * f[i] / r[i]);
+            potential_[j] = weights_[a] * (potential_[j] - derivative(f, r, i) / (r[i] * r[i]));
             for (int d = 1; d < 3; ++d)
                 flux[d][j] *= weights_[a] / r[i];
         }

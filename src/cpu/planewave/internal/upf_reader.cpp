@@ -781,14 +781,14 @@ NcPotentialData read_upf(const std::string& path, std::shared_ptr<PawData> paw)
 } // namespace
 
 NcPotentialData read_upf_v1(const std::string& path) { return read_upf(path, nullptr); }
+NcPotentialData read_paw_upf(const std::string& path) { return read_upf(path, std::make_shared<PawData>()); }
 
 } // namespace ATV::cpu::pw::internal
 
 namespace ATV::cpu::pw
 {
 PawPseudopotential::PawPseudopotential(const std::string& path)
-    : data_(std::make_shared<const internal::NcPotentialData>(
-          internal::read_upf(path, std::make_shared<internal::PawData>())))
+    : data_(std::make_shared<const internal::NcPotentialData>(internal::read_paw_upf(path)))
 {
 }
 int PawPseudopotential::atomic_number() const { return data_->atomic_number; }

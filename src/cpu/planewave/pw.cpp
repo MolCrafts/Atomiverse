@@ -636,7 +636,7 @@ void PW::ScfRun::smeared()
                 // Swap the stored orbitals in and out instead of copying.
                 auto& orbitals = wfc_k[ik];
                 std::swap(band_ws.wfc, orbitals);
-                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik]);
+                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik], paw != nullptr);
                 std::swap(band_ws.wfc, orbitals);
 
                 bands.store(ik, {band_ws.eigenvalues.data(), band_ws.eigenvalues.size()}, n_bands);
@@ -703,7 +703,7 @@ void PW::ScfRun::smeared()
             const auto residual = paw ? paw->finish(band_ws, *pw.density_, terms.total) : pw.density_->finish(band_ws);
             if (compact.fft)
                 ws.rho_G = std::move(compact.rho_G);
-            band_tol.tighten(residual);
+            band_tol.tighten(paw ? residual / vol_bohr : residual);
             predictor.advance(iter_log, residual, band_tol.at_target());
             bands.publish(pw.result_, terms.total);
             publish_metrics(pw.result_.energy_ha, residual, iter_log);
@@ -1030,9 +1030,10 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     {
         ATV_INFO("[pw] start atoms={} elec={} bands={} ecut_ry={} {} "
                  "k_mesh={}x{}x{} k_points={} ranks={} spin={} mult={} Na={} Nb={} smear={}",
-                 frame.nlocal(), n_elec, n_bands, ecut_ry(), "NC provider", k_points().mesh[0], k_points().mesh[1],
-                 k_points().mesh[2], n_kpts, layout.nprocs, spin_polarized() ? 2 : 1,
-                 spin_polarized() ? n_alpha - n_beta + 1 : 1, n_alpha, n_beta, use_smear ? 1 : 0);
+                 frame.nlocal(), n_elec, n_bands, ecut_ry(), paw_.empty() ? "NC provider" : "PAW provider",
+                 k_points().mesh[0], k_points().mesh[1], k_points().mesh[2], n_kpts, layout.nprocs,
+                 spin_polarized() ? 2 : 1, spin_polarized() ? n_alpha - n_beta + 1 : 1, n_alpha, n_beta,
+                 use_smear ? 1 : 0);
     }
 
     // ── Step-helper preparation (grid-sized scratch) ──
