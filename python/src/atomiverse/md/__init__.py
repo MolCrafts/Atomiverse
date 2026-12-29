@@ -1122,7 +1122,10 @@ def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     ``cuda::ConfigurationalTemperature(every)``: install it on an ``MD`` of
     the same device with :meth:`MD.set_observer`, then read the last
     evaluation (``temperature`` / ``force_sq`` / ``laplacian``) and the run
-    average ``mean_temperature`` = <N>/(k_B <D>) on it. The CUDA observer
+    average ``mean_temperature`` = <N>/(k_B <D>) on it. With velocity
+    Verlet the observer samples completed steps 1, 1 + every, and so on.
+    Continuing on the unedited frame preserves this cadence. Each call
+    restarts the averages and the sample count. The CUDA observer
     keeps its sums on the device and publishes them when ``run`` returns.
     """
     return backend_type(device, "ConfigurationalTemperature", "_CudaConfigurationalTemperature")(every)

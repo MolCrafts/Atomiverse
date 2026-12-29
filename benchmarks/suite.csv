@@ -262,3 +262,4 @@ multiscale.uhf-qmmm,multiscale/electrostatic-embedding,PySCF,--size 16 --threads
 multiscale.uks-qmmm,multiscale/electrostatic-embedding,PySCF,--size 10 --threads 1
 component.pair.lj-dipole-cut,force-fields/cutoff-point-dipoles-with-lennard-jones-sites,LAMMPS,--size 36 --steps 10 --threads 1
 scf.td-amplitudes,excited-states/spin-resolved-tda-tdhf-and-tddft-amplitudes,PySCF,--size 2
+md.config-temperature-equilibrium,molecular-dynamics/configurational-temperature-in-equilibrium,LAMMPS,--size 36 --steps 100 --threads 1
