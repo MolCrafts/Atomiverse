@@ -1,3 +1,8 @@
+// atv_perf run --case md.pair-table-spline-cpu --threads 1 --artifacts snapshots
+// Seed 20261029, 37³ atoms, 100 untimed 5 fs steps. Assign types by tag parity.
+// Compare the same coordinates in metal units with LAMMPS 22 Jul 2025,
+// table spline 2048, RSQ from 2 Å, run 0 pre yes post no. See results.csv.
+
 #include <cmath>
 #include <map>
 

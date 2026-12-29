@@ -1,0 +1,2 @@
+case,backend,system,threads,machine,seconds,reference,reference_seconds,speedup,commit,date
+md.pair-table-spline,cpu,"50653 atoms, binary liquid, 2048 RSQ nodes",1,AMD EPYC 9655 96-Core Processor,0.0230261,LAMMPS 2025.7.22.4.0,0.0478639,2.08,87101b42f,2026-12-29
