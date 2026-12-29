@@ -15,7 +15,9 @@ using namespace atv_perf;
 // atv_perf run --case component.pair.rebo-cpu --steps 10 --threads 1 --warmup 1 --repeats 1
 // Five alternating samples, 5000 C4H6 molecules (50000 atoms). LAMMPS 22 Jul 2025 update 4,
 // metal, CH.rebo, neighbor 0.3 bin, no integration, thermo 1, run 10 pre no, Pair timer.
-// AMD EPYC 9655, one thread each. Best ten calls 0.201178 s here and 0.291020 s in LAMMPS.
+// AMD EPYC 9655, one thread each. Best ten calls 0.352627 s here and 1.052100 s in LAMMPS.
+// Same setup, five alternating batches of five Python calls. Best seconds per call
+// for Evaluate.run(frame) and LAMMPS run 0 post no were 0.078167 and 0.315492.
 ATV_PERF_CASE(s, {"component.pair.rebo-cpu",
                   Backend::cpu,
                   Scope::kernel,
