@@ -182,9 +182,11 @@ void MC::prepare_sampling_(cpu::Runtime& runtime, cpu::Frame& frame)
     if (bootstrapped_)
         return;
     score_(runtime, -1);
-    // Periodic images can grow the atoms block during the first score, invalidating an earlier patch.
-    if (semigrand_(this->outcome_.get()))
-        proposal_.reserve_rows(frame, 1);
+    // Periodic ghosts can grow the atoms block during the first score. Refresh the mover's
+    // full reservation on that layout. Semigrand flips need one row.
+    const int rows = std::max(proposal_.patch().capacity(), semigrand_(this->outcome_.get()) ? 1 : 0);
+    if (rows > 0)
+        proposal_.reserve_rows(frame, rows);
     this->start_outcome_(frame, runtime.context());
     current_energy_ = frame.meta.get(kEnergy);
     bootstrapped_ = true;
