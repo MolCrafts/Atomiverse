@@ -10,6 +10,11 @@ Select the device on the driver, for example
 be shared across drivers. Keep the mesh and atom types fixed in a
 periodic orthorhombic box. See the Python guide for a two-type example.
 
+``EwaldGroupGroup(alpha, cutoff, accuracy=1e-5, *, boundary=True, screening="exact")``
+measures the 3D periodic interaction of atoms.group_mask bits 1 and 2.
+Use Evaluate.set_observer with a half neighbor list. Read ewald_group_energy
+and ewald_group_force (on bit 1 from bit 2) in run units from Frame metadata.
+
 ``Ewald2D(alpha, cutoff, accuracy=1e-16, *, device="cpu")`` is the complete Coulomb term
 for a neutral orthorhombic slab periodic in xy and open in z. Use it alone
 with a matching device and neighbor list in local Evaluate or fixed-cell MD. Preserve

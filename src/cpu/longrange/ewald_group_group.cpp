@@ -44,7 +44,7 @@ void EwaldGroupGroup::build(const BuildContext& ctx)
     longrange::internal::require_periodicity(frame.box);
     if (!frame.has("atoms", "group_mask") || !frame.has("atoms", "charge"))
         throw std::invalid_argument("Supply atoms.group_mask and atoms.charge for EwaldGroupGroup");
-    const auto mask = frame.span(kAtomGroupMask);
+    const int* mask = frame.span(kAtomGroupMask);
     const auto x = frame.span(kAtom_x);
     const auto y = frame.span(kAtom_y);
     const auto z = frame.span(kAtom_z);
@@ -81,7 +81,7 @@ void EwaldGroupGroup::build(const BuildContext& ctx)
 void EwaldGroupGroup::launch(const LaunchContext& ctx)
 {
     const auto& frame = ctx.frame;
-    const auto mask = frame.span(kAtomGroupMask);
+    const int* mask = frame.span(kAtomGroupMask);
     const StorageReal* x = frame.span(kAtom_x);
     const StorageReal* y = frame.span(kAtom_y);
     const StorageReal* z = frame.span(kAtom_z);
@@ -169,6 +169,8 @@ void EwaldGroupGroup::launch(const LaunchContext& ctx)
             continue;
         auto& group = groups_[g];
         const int j = count[g]++;
+        if (static_cast<std::size_t>(j) >= group.x.size())
+            throw std::runtime_error("Keep atoms.group_mask fixed during an EwaldGroupGroup pass");
         group.x[j] = x[i];
         group.y[j] = y[i];
         group.z[j] = z[i];

@@ -1,0 +1,2 @@
+case,roadmap,program,options
+md.ewald-group-group,force-fields/ewald-group-interaction-energy-and-force,LAMMPS,--threads 1

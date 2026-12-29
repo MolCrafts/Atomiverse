@@ -2,7 +2,7 @@
 
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -65,3 +65,109 @@ def test_run_crosses_periodic_face(ions, screening, mask, expected):
         np.testing.assert_allclose(
             ions.meta["ewald_group_force"], np.array(expected[1:]) * (-1 if reverse else 1), rtol=1e-8, atol=0
         )
+
+
+@pytest.mark.parametrize(
+    "mask,energy",
+    [
+        ([3, 3, 3, 0, 0, 0], -0.20251774825460103),
+        ([0, 3, 0, 0, 0, 0], -0.01477759106991141),
+        ([0, 2, 2, 2, 2, 0], 0.0),
+    ],
+)
+def test_run_zero_net_force(ions, mask, energy):
+    ions["atoms"]["group_mask"] = np.array(mask, dtype=np.uint64)
+    measure().run(ions)
+    assert ions.meta["ewald_group_energy"] == pytest.approx(energy, rel=1e-8, abs=0 if energy else 1e-12)
+    np.testing.assert_allclose(ions.meta["ewald_group_force"], 0.0, atol=1e-12)
+
+
+def test_run_background_changes_only_energy(ions):
+    measure(boundary=False).run(ions)
+    off = ions.meta["ewald_group_energy"]
+    force = ions.meta["ewald_group_force"]
+    assert off == pytest.approx(-0.13225669775563542, rel=1e-8, abs=0)
+    measure().run(ions)
+    # Uniform compensating charge. QA=1.25, QB=-.5, Qintersection=.25.
+    shift = -np.pi * (2 * 1.25 * (-0.5) - 0.25**2) / (2 * 24**3 * 0.3**2)
+    assert ions.meta["ewald_group_energy"] - off == pytest.approx(shift, rel=1e-8, abs=0)
+    np.testing.assert_array_equal(ions.meta["ewald_group_force"], force)
+
+
+def test_run_rebuilds_for_charged_frame_and_leaves_system_totals_alone(ions):
+    ions["atoms"]["group_mask"] = np.full(6, 3, dtype=np.uint64)
+    sim = atv.Evaluate(units="lj")
+    sim.set_neighbor(atv.neighbor.NeighborList(10.0, 0.5))
+    sim.set_evaluator(atv.longrange.CoulLong(0.3, 10.0))
+    sim.set_evaluator(atv.longrange.KSpaceEwald(0.3, ACCURACY))
+    sim.run(ions)
+    stress = ions.meta["stress"]
+    force = np.column_stack([ions["atoms"]["f" + k] for k in "xyz"])
+    sim.set_observer(atv.longrange.EwaldGroupGroup(0.3, 10.0, ACCURACY))
+    sim.run(ions)
+    expected = pytest.approx(-0.3001675492055896, rel=1e-8, abs=0)
+    assert ions.meta["energy"] == expected
+    assert ions.meta["ewald_group_energy"] == expected
+    np.testing.assert_array_equal(ions.meta["stress"], stress)
+    np.testing.assert_array_equal(np.column_stack([ions["atoms"]["f" + k] for k in "xyz"]), force)
+    ions["atoms"]["charge"][-1] = 0.25
+    sim.run(ions)
+    assert ions.meta["ewald_group_energy"] == pytest.approx(-0.3005051484115464, rel=1e-8, abs=0)
+    np.testing.assert_allclose(ions.meta["ewald_group_force"], 0.0, atol=1e-12)
+
+
+@pytest.mark.parametrize("key", ["group_mask", "charge"])
+def test_run_clears_measurement_on_missing_input(ions, key):
+    sim = measure()
+    sim.run(ions)
+    del ions["atoms"][key]
+    with pytest.raises((RuntimeError, ValueError), match=key):
+        sim.run(ions)
+    assert "ewald_group_force" not in ions.meta
+    assert "ewald_group_energy" not in ions.meta
+
+
+@pytest.mark.parametrize("bad", [np.full(6, 2**31, dtype=np.uint64), np.ones(6), np.full(6, -1, dtype=np.int32)])
+def test_run_requires_valid_mask(ions, bad):
+    del ions["atoms"]["group_mask"]
+    ions["atoms"].insert("group_mask", bad)
+    with pytest.raises((RuntimeError, ValueError), match="group_mask"):
+        measure().run(ions)
+
+
+@pytest.mark.parametrize("key", ["x", "charge"])
+def test_run_requires_finite_inputs(ions, key):
+    ions["atoms"][key][0] = np.nan
+    with pytest.raises((RuntimeError, ValueError), match="finite"):
+        measure().run(ions)
+
+
+def test_run_requires_periodicity(ions):
+    ions.box = molpy.Box.cube(24.0, pbc=[True, True, False])
+    with pytest.raises(ValueError, match="periodic"):
+        measure().run(ions)
+
+
+def test_constructor_validates_screening():
+    with pytest.raises(ValueError, match="screening"):
+        atv.longrange.EwaldGroupGroup(0.3, 10.0, screening="other")
+
+
+def test_set_observer_rejects_duplicate():
+    with pytest.raises(ValueError, match="only once"):
+        measure().set_observer(atv.longrange.EwaldGroupGroup(0.3, 10.0))
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        pytest.param(lambda: atv.md.QEq(3.0), marks=needs("ATV_BUILD_MD")),
+        pytest.param(lambda: atv.semiempirical.GasteigerCharges(device="cpu"), marks=needs("ATV_BUILD_SEMIEMPIRICAL")),
+    ],
+)
+def test_set_observer_requires_separate_charge_pass(factory):
+    with pytest.raises(ValueError, match="separate"):
+        measure().set_evaluator(factory())
+    sim = atv.Evaluate().set_evaluator(factory())
+    with pytest.raises(ValueError, match="separate"):
+        sim.set_observer(atv.longrange.EwaldGroupGroup(0.3, 10.0))
