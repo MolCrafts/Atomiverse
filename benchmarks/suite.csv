@@ -137,7 +137,7 @@ scf.rks-pw92,dft/pw92-correlation-base,PySCF,
 scf.rks-tda,excited-states/tda-tddft-rks,PySCF,
 scf.rks-tda-cam-b3lyp,excited-states/tda-tddft-rks,PySCF,
 scf.rks-tddft,excited-states/full-lr-tddft-rks,PySCF,
-scf.rks-ts,dft/molecular-pbe-rks-tkatchenko-scheffler-energy,PySCF,--size 24 --threads 1
+scf.rks-ts,dft/molecular-pbe-rks-tkatchenko-scheffler-energy,PySCF,--size 28 --threads 1
 scf.rks-wb97m,dft/ωb97m-v-ωb97m-no-vv10,PySCF,
 scf.rohf,hartree-fock/rohf-molecular-energy,PySCF,
 scf.roks,dft/roks,PySCF,

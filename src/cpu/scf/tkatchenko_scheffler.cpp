@@ -49,7 +49,8 @@ double molecular_reach(const Frame& frame)
     for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
     {
         const auto column = frame.span(key);
-        double lo = column[0], hi = lo;
+        double lo = column[0];
+        double hi = lo;
         for (int i = 0; i < frame.nlocal(); ++i)
         {
             const double x = column[i];
@@ -116,16 +117,22 @@ auto TkatchenkoScheffler::calculate_(Method& method, Frame& frame)
     FramePairs snapshot(frame, neighbor);
     const NearestPairs pairs(snapshot.context(), NeighborListMode::Full, reach, "Molecular TS");
     for (int i = 0; i < n; ++i)
+    {
         pairs.for_each(i, [](int, double, double, double, double r2) {
             if (!(r2 > 0))
                 throw std::invalid_argument("TS requires distinct centres");
         });
+    }
 
     auto result = [&] {
         if constexpr (forces)
+        {
             return method.calc_forces(frame);
+        }
         else
+        {
             return method.calc_energy(static_cast<const Frame&>(frame));
+        }
     }();
     if (!method.converged() || !method.has_result())
         throw std::runtime_error("TS requires a converged SCF reference");

@@ -272,7 +272,7 @@ ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); 
 ATV_CALL("rks-pbe0", waters, 16, { return energy(rks(XCType::PBE0), frame); });
 ATV_CALL("rks-pw86pbe", waters, 10, { return energy(rks(XCType::PW86PBE), frame); });
 ATV_CALL("rks-optb88", waters, 16, { return energy(rks(XCType::OptB88VdW), frame); });
-ATV_CALL("rks-ts", waters, 10, {
+ATV_CALL("rks-ts", waters, 28, {
     frame.box = {};
     RKS ks(BasisSet::STO3G, XCType::PBE);
     ks.set_grid(GridLevel::Fine);
