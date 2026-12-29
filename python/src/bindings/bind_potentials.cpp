@@ -938,6 +938,8 @@ void bind_potentials(nb::module_& m)
         });
         cls.def_prop_ro(
                "lambda_", [](const Params& p) { return p.coupling; }, "Dimensionless coupling in [0, 1].")
+            .def_ro("cross_only", &Params::cross_only,
+                    "Couple only unlike atoms.group_mask labels (1 or 2), keeping like pairs hard.")
             .def("set_lambda", &Params::set_lambda, nb::arg("lambda_"),
                  "Set the dimensionless coupling, in [0, 1] and below 1 when p < 1, between runs.")
             .def(
@@ -945,18 +947,19 @@ void bind_potentials(nb::module_& m)
                 "Extensive derivative in run energy units after a successful "
                 "run at this coupling.");
     };
-    auto lj_soft =
-        nb::class_<python::LJSoftParams>(m, "PairLJSoft",
-                                         "Beutler soft-core LJ in run units. "
-                                         "Coupling lambda_ is dimensionless.")
-            .def(nb::init<double, double, double, double, double, double>(), nb::arg("epsilon"), nb::arg("sigma"),
-                 nb::arg("cutoff"), nb::arg("alpha") = 0.5, nb::arg("p") = 1., nb::arg("lambda_") = 1.);
+    auto lj_soft = nb::class_<python::LJSoftParams>(m, "PairLJSoft",
+                                                    "Beutler soft-core LJ in run units. "
+                                                    "Coupling lambda_ is dimensionless.")
+                       .def(nb::init<double, double, double, double, double, double, bool>(), nb::arg("epsilon"),
+                            nb::arg("sigma"), nb::arg("cutoff"), nb::arg("alpha") = 0.5, nb::arg("p") = 1.,
+                            nb::arg("lambda_") = 1., nb::arg("cross_only") = false);
     soft_properties(lj_soft);
-    auto coul_soft = nb::class_<python::CoulSoftParams>(m, "PairCoulSoft",
-                                                        "Beutler soft-core Coulomb in run "
-                                                        "units. Requires per-atom charges.")
-                         .def(nb::init<double, double, double, double, double>(), nb::arg("cutoff"), nb::arg("sigma_c"),
-                              nb::arg("alpha") = 0.5, nb::arg("p") = 1., nb::arg("lambda_") = 1.);
+    auto coul_soft =
+        nb::class_<python::CoulSoftParams>(m, "PairCoulSoft",
+                                           "Beutler soft-core Coulomb in run "
+                                           "units. Requires per-atom charges.")
+            .def(nb::init<double, double, double, double, double, bool>(), nb::arg("cutoff"), nb::arg("sigma_c"),
+                 nb::arg("alpha") = 0.5, nb::arg("p") = 1., nb::arg("lambda_") = 1., nb::arg("cross_only") = false);
 
     soft_properties(coul_soft);
 

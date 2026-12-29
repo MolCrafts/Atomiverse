@@ -218,3 +218,4 @@ path.periodic-dihedral-hills,sampling/well-tempered-metad-1d
 path.periodic-dihedral-umbrella,sampling/umbrella-dihedral
 pw.dfpt,dft/dfpt
 md.fix-move,molecular-dynamics/constant-velocity-pull-prescribed-motion
+potentials.alchemical-cross-pairs,force-fields/solute-solvent-soft-core-decoupling

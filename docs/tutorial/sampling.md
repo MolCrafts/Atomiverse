@@ -1520,6 +1520,62 @@ import `CoulSoft` from the same module, supply `CoulSoft(cutoff=8, sigma_c=3)`
 and include a per-atom `charge` column in elementary charges. Collect the
 energy differences over an ensemble for subsequent free-energy analysis.
 
+## Decouple a solute from its solvent
+
+Pass `cross_only=True` to `LJSoft`, `CoulSoft`, or both on a complete local
+Frame. Set the unsigned integer column `atoms.group_mask` to 1 for each
+solute atom and 2 for each solvent atom. Each atom needs exactly one label.
+The default (`False`) couples every pair and ignores group membership.
+
+Python imports the labels with `kColMigrate` so they follow atoms through
+spatial sorting. When constructing a C++ Frame directly, set this bit in
+`ColumnSpec::flags` when inserting `atoms.group_mask`. Both terms reject
+a column without it in cross-only mode.
+
+At zero coupling the solute and solvent retain their internal interactions.
+Only pairs across the two groups contribute to `dU_dlambda()`, even at full
+coupling. A Frame with just one group therefore has zero derivative.
+Same-group interactions always use the hard potential, so overlapping LJ
+sites or overlapping nonzero charges within a group are singular at any
+coupling. The cutoff applies to the original separation. Subtracting the
+hard potential at the cutoff can leave a jump there for softened pairs.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(8.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([1.0, 2.2, 1.0, 2.2]))
+atoms.insert("y", np.array([1.0, 1.0, 2.3, 2.3]))
+atoms.insert("z", np.ones(4))
+atoms.insert("mass", np.ones(4))
+atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
+atoms.insert("group_mask", np.array([1, 1, 2, 2], dtype=np.uint64))
+atoms.insert("charge", np.array([0.75, -0.75, 0.5, -0.5]))
+frame["atoms"] = atoms
+
+driver = atv.Evaluate(units="lj")
+driver.set_neighbor(atv.neighbor.NeighborList(3, 0.3))
+lj = atv.potentials.pair.LJSoft(0.8, 1, 3, p=2, cross_only=True)
+coul = atv.potentials.pair.CoulSoft(3, 0.875, p=2, cross_only=True)
+driver.set_evaluator(lj)
+driver.set_evaluator(coul)
+for coupling in (0, 0.375, 1):
+    lj.set_lambda(coupling)
+    coul.set_lambda(coupling)
+    driver.run(frame)
+    print(coupling, frame.meta["energy"], lj.dU_dlambda() + coul.dU_dlambda())
+```
+
+Use the same terms with local MD, or give a fresh term to
+`SoftCorePerturbation` for paired endpoints. Keep the labels fixed throughout
+a `switching_work` trajectory. Both `cross_only` and `lambda_` are read-only.
+Change the coupling with `set_lambda` between runs.
+
 ### Thermodynamic integration across windows
 
 For a selective build, run `python -m atomiverse config evaluate potentials neighbor --src .`

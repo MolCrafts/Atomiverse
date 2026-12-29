@@ -143,6 +143,18 @@ class Method(Case):
         return State(frame.meta["energy"], forces, virial)
 
 
+def alchemical_argon() -> System:
+    system = argon()
+    rows = np.arange(len(system.numbers))
+    return replace(
+        system,
+        columns={
+            "group_mask": np.where(rows % 4 < 2, 1, 2).astype(np.uint64),
+            "charge": np.where(rows % 2 == 0, 0.1, -0.1),
+        },
+    )
+
+
 def pressure_series(frame, want):
     """Recover the extensive virial from the initial, stationary argon sample."""
     epsilon = 0.0104
@@ -1492,6 +1504,11 @@ METHODS = [
     Method("agni", silicon, classical(5, lambda: atv.potentials.AGNI(_AGNI, {14: "Si"})), frozenset({FORCE_SYMMETRY}), _PAIRS),
     Method("adp", salt, classical(5.0, lambda: atv.potentials.ADP(_ADP, {11: "A", 17: "B"})), _CRYSTAL, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
+    Method("alchemical-cross-pairs", alchemical_argon, classical(
+        4.35,
+        lambda: atv.potentials.pair.LJSoft(0.0104, 3.4, 4.35, p=2, lambda_=0.375, cross_only=True),
+        lambda: atv.potentials.pair.CoulSoft(4.35, 3.0, p=2, lambda_=0.375, cross_only=True),
+    ), _CRYSTAL, _PAIRS),
     Method("uf3", silicon, classical(4.0, lambda: atv.potentials.UF3(_UF3, {14: "Si"})), _CRYSTAL, _PAIRS),
     Method("soft-core", argon, classical(_SOFT_CUT, lambda: atv.potentials.pair.LJSoft(0.0104, 3.4, _SOFT_CUT, lambda_=0.5)), _CRYSTAL, _PAIRS),
     Method("lj-class2-soft", argon, classical(8.5, lambda: atv.potentials.pair.LJClass2Soft(0.0104, 3.82, 8.5, lambda_=0.75, shift=True)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_CLASS2")),

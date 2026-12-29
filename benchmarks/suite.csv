@@ -248,3 +248,5 @@ path.periodic-dihedral-hills,sampling/well-tempered-metad-1d,OpenMM,--threads 1
 path.periodic-dihedral-umbrella,sampling/umbrella-dihedral,OpenMM,--threads 1
 pw.dfpt,dft/dfpt,Quantum ESPRESSO,--threads 1
 md.fix-move,molecular-dynamics/constant-velocity-pull-prescribed-motion,LAMMPS,--size 36 --steps 100 --threads 1
+component.pair.coul-soft-cross,force-fields/solute-solvent-soft-core-decoupling,OpenMM,--size 36 --steps 10 --threads 1
+component.pair.lj-soft-cross,force-fields/solute-solvent-soft-core-decoupling,OpenMM,--size 36 --steps 10 --threads 1
