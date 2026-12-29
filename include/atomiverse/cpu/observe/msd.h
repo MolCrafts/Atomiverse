@@ -14,7 +14,7 @@
 /// driver's shared capture buffer (`cpu::CaptureBuffer`); a slow analysis
 /// makes the run wait, it never skips a frame.
 ///
-/// @see cpu::VACF (observer/vacf.h) for the same streaming async pattern.
+/// @see cpu::VACF (observe/vacf.h) for the same streaming async pattern.
 #pragma once
 
 #include <string>

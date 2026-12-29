@@ -63,7 +63,7 @@ inline double phys_norm_f(double alpha) { return std::pow(2.0 * alpha / M_PI, 0.
 ///   (2*alpha/pi)^{3/4} * (4*alpha)^2. Needed by the def2 JKFIT auxiliary basis
 ///   (density fitting), whose first/second-row rows carry one g shell each;
 ///   validated on 2-/3-center integrals in
-///   tests/cpu/scf/test_density_fitting.cpp.
+///   tests/cpu/scf/internal/test_density_fitting.cpp.
 /// @param alpha Gaussian exponent [Bohr^-2].
 /// @return Normalization factor.
 inline double phys_norm_g(double alpha) { return std::pow(2.0 * alpha / M_PI, 0.75) * 16.0 * alpha * alpha; }

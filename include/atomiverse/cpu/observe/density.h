@@ -17,7 +17,7 @@
 /// captured by `cpu::CaptureBuffer`. The CUDA `cuda::DensityRecorder`
 /// captures P as its own payload block of the shared `cuda::CaptureBuffer`.
 ///
-/// @see cuda::DensityRecorder (cuda/recorder/density_recorder.cuh)
+/// @see cuda::DensityRecorder (cuda/record/density_recorder.cuh)
 #pragma once
 
 #include <vector>

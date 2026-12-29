@@ -2,7 +2,7 @@
 /// @brief rdf_write_curve — the single emitter of the g(r) file format.
 ///
 /// std-only and CUDA-safe (no molpy / `rust/cxx.h`, no CPU async observer
-/// stack), so `cuda/observer/rdf.cuh` can include it directly. Both backends'
+/// stack), so `cuda/observe/rdf.cuh` can include it directly. Both backends'
 /// RDF observers stream frames through the molpy accumulator
 /// (`cpu::compute::RDFAccumulator` in observe/trajectory_metrics.h) and emit
 /// the normalized curve, with molpy' own bin centers, through this one

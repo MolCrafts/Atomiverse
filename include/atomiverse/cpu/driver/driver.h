@@ -21,7 +21,7 @@
 /// nothing left for a category to be. So:
 ///
 /// @code
-///   Driver<PhaseEnum, DeviceTag>      ← plan / dispatch primitive (facade/driver.h)
+///   Driver<PhaseEnum, DeviceTag>      ← plan / dispatch primitive (core/driver_template.h)
 ///     └─ cpu::Driver<PhaseEnum>    ← THE loop node             (this file)
 ///          └─ {MD, Minimize, MC, Evaluate, Hessian, PathDriver}   ← presets
 /// @endcode

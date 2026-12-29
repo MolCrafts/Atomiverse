@@ -35,7 +35,7 @@
 /// world size 1, the call returns immediately and the Frame is untouched
 /// (`MPI_Initialized` probe, same as `scatter_atoms_from_root`).
 ///
-/// @see cpu/comm/atom_pack.h    `column_schema_fingerprint`, the rank
+/// @see cpu/communication/atom_pack.h    `column_schema_fingerprint`, the rank
 ///      agreement value this primitive checks before any payload
 /// @see cpu/communication/comm.h  `Comm::exchange`, the
 ///      distribute-by-ownership sibling of this replicate-everywhere call

@@ -1,4 +1,4 @@
-/// @file python/bind_pw.cpp
+/// @file python/src/bindings/bind_pw.cpp
 /// @brief Plane-wave DFT bindings for the native PW methods.
 ///
 /// **Plane-wave DFT** solves the Kohn-Sham equations of density-functional

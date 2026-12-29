@@ -1,6 +1,5 @@
 /// @file cpu/planewave/internal/pw_setup.cpp
-/// @brief Host-side plane-wave SCF problem assembly (moved verbatim from
-///        the pre-loop section of the solver) shared by both backends.
+/// @brief Host-side plane-wave SCF problem assembly shared by both backends.
 
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 

@@ -57,7 +57,7 @@ struct LoopState
     BigInt iteration;                  ///< 0-based index of the iteration just completed.
     const cpu::Frame& frame;           ///< The system state as it now stands.
     const cpu::Context& runtime;       ///< Execution context (threads, MPI, service slices).
-    const ConvergenceMetrics& metrics; ///< What this loop's components measured. @see facade/loop.h
+    const ConvergenceMetrics& metrics; ///< What this loop's components measured. @see core/verdict.h
 };
 
 /// @brief A termination criterion: a Component the driver polls once per iteration.

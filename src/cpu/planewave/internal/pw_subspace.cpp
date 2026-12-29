@@ -1,5 +1,5 @@
 /// @file cpu/planewave/internal/pw_subspace.cpp
-/// @brief Davidson subspace utilities (moved verbatim from pw_davidson.cpp).
+/// @brief Davidson subspace utilities.
 
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"

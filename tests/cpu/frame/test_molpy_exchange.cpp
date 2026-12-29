@@ -3,7 +3,7 @@
 ///        `cpu::from_molpy` / `from_molpy_for_run` (materialize a molpy.Frame)
 ///        and `cpu::to_molpy` (write back).
 ///
-/// The `to_molpy` field contract (arch-refactor-06-frame §2): x/v/f/charge,
+/// The `to_molpy` field contract: x/v/f/charge,
 /// image (ImageInt = i32 ix/iy/iz, exact both ways), tag (TagInt -> i32
 /// checked narrowing, overflow throws), the box (a barostat makes the cell an
 /// output) and typed metadata ARE written back, except a column the source

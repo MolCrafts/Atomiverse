@@ -1,7 +1,6 @@
 /// @file cpu/scf/scf_enums.h
 /// @brief The light SCF selector enums — zero-dependency public header so
-///        internal headers can take the enums without dragging in result
-///        types (rehomed from the since-deleted scf_result.h, 02-rehome).
+///        internal headers can take the enums without the result types.
 #pragma once
 
 namespace ATV::cpu::scf
@@ -23,10 +22,9 @@ enum class MeanFieldType
 ///        noncollinear-spin mean field; Fukutome, Int. J. Quantum Chem. 20,
 ///        955 (1981), DOI 10.1002/qua.560200502).
 ///
-/// Paths that dispatch on this enum and do not implement the
-/// restricted-open or generalized case (analytic gradients, MP2/FCI packs,
-/// SOSCF, level shift) throw explicitly for `RestrictedOpen` /
-/// `Generalized` — no silent Restricted/Unrestricted branch is ever taken.
+/// Code that does not implement the restricted-open or generalized case
+/// (SOSCF and level shift, for example) throws for `RestrictedOpen` /
+/// `Generalized`; it never takes the Restricted/Unrestricted branch silently.
 enum class SpinType
 {
     Restricted,

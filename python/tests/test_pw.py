@@ -50,10 +50,10 @@ if _HAS_PW:
 
 # ── Fixture geometry / settings ──────
 
-#: Si lattice constant [Å] — reg_cuda-pw-forces.cu:32.
+#: Si lattice constant [Å].
 _A: float = 5.43
 #: Displacement of atom 1 along x [Å] so the forces are non-zero and the KB
-#: projectors are exercised — reg_cuda-pw-forces.cu:33.
+#: projectors are exercised.
 _STRETCH: float = 0.08
 #: In-tree analytic GTH parameterization for Si (no external file).
 _GTH_SI: str = "GTH-PBE-q4"
@@ -111,7 +111,7 @@ _SMEARING_NAMES: tuple[str, ...] = (
 def _si2_frame(stretch: float, with_box: bool = True, *, a3: float = 0.0) -> molpy.Frame:
     """Two-atom Si fcc primitive cell as a ``molpy.Frame``.
 
-    Same cell and basis as reg_cuda-pw-forces.cu:60-83: rows
+    Rows
     [[0,a/2,a/2],[a/2,0,a/2],[a/2,a/2,0]] (symmetric, so the row/column
     convention of the cell matrix cannot flip the fixture), Si at the origin
     and at (a/4 + *stretch*, a/4, a/4).

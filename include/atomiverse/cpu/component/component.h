@@ -2,7 +2,7 @@
 /// @brief cpu::Component — OOP base for CPU simulation components.
 ///
 /// Lifecycle: build() → optional initial force evaluation → launch() × N → destroy().
-/// Role is a RoleFlag set (see facade/component_role.h).
+/// Role is a RoleFlag set (see core/role.h).
 ///
 /// Intermediate kinds (Potential, HF, Integrator, …) live in their own
 /// headers under this directory — one class per file. A concrete component

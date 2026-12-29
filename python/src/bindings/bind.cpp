@@ -1,4 +1,4 @@
-/// @file python/bind.cpp
+/// @file python/src/bindings/bind.cpp
 /// @brief Top-level extension module definition for _atomiverse.
 ///
 /// Atomiverse binds the driver / component API only — never a Frame data

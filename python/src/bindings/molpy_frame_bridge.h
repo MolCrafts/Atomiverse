@@ -1,4 +1,4 @@
-/// @file python/molpy_frame_bridge.h
+/// @file python/src/bindings/molpy_frame_bridge.h
 /// @brief Cross-extension bridge: borrow a molpy.Frame from a Python object.
 ///
 /// Atomiverse does not bind a Frame data type. The **user-facing** exchange

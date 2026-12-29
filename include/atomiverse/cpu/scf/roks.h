@@ -31,9 +31,8 @@ namespace ATV::cpu::scf
 ///
 /// Analytic nuclear forces are supported (`calc_forces()`): ROHF-style
 /// energy-weighted density W = O_a F_a O_a + O_b F_b O_b on the KS spin Focks,
-/// plus the unrestricted KS J/K and XC grid gradient path. Not yet supported
-/// (throws, no fallback): `mp2()`, `fci()`, `soscf`, `level_shift`, density
-/// fitting.
+/// plus the unrestricted KS J/K and XC grid gradient path. `MP2`, `FCI`,
+/// SOSCF, level shift, MOM and density fitting throw for ROKS.
 ///
 /// References: Roothaan, Rev. Mod. Phys. 32, 179 (1960); Guest & Saunders,
 /// Mol. Phys. 28, 819 (1974); Tsuchimochi & Scuseria, J. Chem. Phys. 133,

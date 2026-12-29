@@ -50,7 +50,7 @@ static_assert(std::is_base_of_v<cpu::Component, cpu::scf::DensityStage>, "Densit
 namespace
 {
 
-/// @brief Element-wise sum of A ∘ B — the scf_solver.cpp energy contraction.
+/// @brief Element-wise sum of A ∘ B, the energy contraction.
 double frob_dot(const RealMatrix& a, const RealMatrix& b) { return xt::sum(a * b)(); }
 
 /// @brief Drive one DensityStage launch and return the branch's own energies.

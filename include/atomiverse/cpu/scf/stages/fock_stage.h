@@ -1,14 +1,12 @@
 /// @file cpu/scf/stages/fock_stage.h
 /// @brief FockStage — the `scf::Phase::fock` stage component.
 ///
-/// Wraps the shipping `internal::HamiltonianBuilder` (the method-dispatched
-/// Fock build F = Hcore + J − αK + V_xc) as a config-free `cpu::Component`
-/// bound at `scf::Phase::fock`, WITHOUT any driver wiring (that is sub-spec
-/// 03). State flows through named ctor references — no config bag, no
-/// workspace bag: the density inputs are `const&`, the Fock/Coulomb/energy
-/// outputs are `&`. Method selection is a set of discrete constructor
-/// parameters, passed straight to `HamiltonianBuilder`'s config-free entry, so
-/// the outputs are bit-identical to the shipping solver path by construction.
+/// The Fock build F = Hcore + J − αK + V_xc of `internal::HamiltonianBuilder`
+/// as a `cpu::Component` bound at `scf::Phase::fock`; the method wires it into
+/// its driver. State flows through named constructor references: the density
+/// inputs are `const&`, the Fock/Coulomb/energy outputs are `&`. Method
+/// selection is a set of constructor parameters passed to
+/// `HamiltonianBuilder`.
 /// Energy convention: Hartree throughout (matching the internal SCF helpers).
 #pragma once
 

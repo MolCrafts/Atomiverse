@@ -7,7 +7,7 @@ namespace ATV
 
 /// @brief Workflow discriminant for the phase index carried by a DefaultBinding.
 ///
-/// Every driver category owns its own `Phase` enum (facade/stage.h) and the
+/// Every driver category owns its own `Phase` enum (core/stage.h) and the
 /// numeric values overlap (all start at 0), so a raw `int phase` cannot be
 /// told apart across workflows. `PhaseKind` records which workflow's enum a
 /// binding was built from, letting `bind_defaults()` reject a component whose
@@ -51,7 +51,7 @@ constexpr const char* phase_kind_name(PhaseKind k)
 
 /// @brief Default stage binding declared by a component.
 ///
-/// Construct via `ATV::make_binding(phase, order)` (facade/stage.h) — it
+/// Construct via `ATV::make_binding(phase, order)` (core/stage.h) — it
 /// derives `kind` from the enum type so the discriminant can never disagree
 /// with the phase index. `kind` is deliberately the first field and carries
 /// no default member initializer: any legacy two-field `{phase, order}`
