@@ -41,12 +41,12 @@ class NeutralADC3
 
     void index_pairs(const std::vector<int>& charges, const Vector& energies);
     void interactions(const SpinOrbitalIntegrals& eri, const std::vector<int>& charge, int occupied);
-    void amplitudes(const SpinOrbitalIntegrals& eri);
+    void amplitudes(const SpinOrbitalIntegrals& eri, const std::vector<int>& charges);
     [[nodiscard]] double element(const Matrix& m, int p, int q, int r, int s) const;
     [[nodiscard]] double triple(const Matrix& m, int p, int q, int r, int s) const;
     [[nodiscard]] Matrix expand(const double* x) const;
     void ladders(const double* x, double* y, Matrix* intermediate) const;
     void singles_block(const Matrix& g, const Matrix& first_order, const Matrix& amplitudes, const Matrix& u1,
-                       const Matrix& wt);
+                       const Matrix& wt, const std::vector<int>& charges);
 };
 } // namespace ATV::cpu::scf::internal

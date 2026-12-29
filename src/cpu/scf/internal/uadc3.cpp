@@ -26,7 +26,7 @@ NeutralADC3::NeutralADC3(const SpinOrbitalIntegrals& eri, const Vector& energies
     }
     index_pairs(charges, energies);
     interactions(eri, charges, occupied);
-    amplitudes(eri);
+    amplitudes(eri, charges);
 }
 
 void NeutralADC3::index_pairs(const std::vector<int>& charges, const Vector& energies)
@@ -137,7 +137,7 @@ void NeutralADC3::interactions(const SpinOrbitalIntegrals& eri, const std::vecto
     }
 }
 
-void NeutralADC3::amplitudes(const SpinOrbitalIntegrals& eri)
+void NeutralADC3::amplitudes(const SpinOrbitalIntegrals& eri, const std::vector<int>& charges)
 {
     const int m = static_cast<int>(pairs_.size());
     Vector g(double_.size());
@@ -175,7 +175,7 @@ void NeutralADC3::amplitudes(const SpinOrbitalIntegrals& eri)
         u1(r, s) = -value / gaps_[j];
         u1(s, r) = -u1(r, s);
     }
-    singles_block(expand(g.data()), first_order, expand(t2.data()), u1, wt);
+    singles_block(expand(g.data()), first_order, expand(t2.data()), u1, wt, charges);
     // Single contraction of [U†, X] t dresses U. Contract the other
     // two legs once and antisymmetrize the three output creators.
     Matrix ut = xt::zeros<double>({n_ * n_, m});
@@ -296,7 +296,7 @@ void NeutralADC3::ladders(const double* x, double* y, Matrix* intermediate) cons
 // three-body densities of t. Factor the last as (W t) t to avoid six
 // free indices. Total setup O(n^6) time, O(n^4) storage.
 void NeutralADC3::singles_block(const Matrix& g, const Matrix& first_order, const Matrix& amplitudes, const Matrix& u1,
-                                const Matrix& wt)
+                                const Matrix& wt, const std::vector<int>& charges)
 {
     const int m = static_cast<int>(pairs_.size());
     const auto density = [&](const Matrix& left, const Matrix& right) {
@@ -331,16 +331,79 @@ void NeutralADC3::singles_block(const Matrix& g, const Matrix& first_order, cons
             for (auto [a, b] : pairs_)
             {
                 su(p, r) += triple(u_, r, a, b, p) * u1(a, b);
-                for (int k = 0; k < n_; ++k)
-                {
-                    lift(p, r) += element(w_, a, b, r, k) * element(G, a, b, k, p);
-                }
             }
             for (int b = 0; b < n_; ++b)
             {
                 for (int k = 0; k < n_; ++k)
                 {
                     lift(p, r) += element(w_, p, b, r, k) * d(b, k);
+                }
+            }
+        }
+    }
+    // For a neutral pair pq, t(pq,kb) only couples to another single.
+    // Antisymmetrize Wt in rs and kb before summing over ordered k < b.
+    const int ns = singles();
+    const int start = index_(single_.front()[0], single_.front()[1]);
+    Matrix crossed = xt::empty<double>({ns, ns});
+    for (int j = 0; j < ns; ++j)
+    {
+        const auto [r, s] = single_[j];
+        for (int i = 0; i < ns; ++i)
+        {
+            const auto [k, b] = single_[i];
+            crossed(j, i) =
+                element(wt, r, k, s, b) - element(wt, r, b, s, k) - element(wt, s, k, r, b) + element(wt, s, b, r, k);
+        }
+    }
+    a_ = xt::empty<double>({ns, ns});
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ns, ns, ns, -1., &first_order(start, start), m, crossed.data(),
+                ns, 0., a_.data(), ns);
+
+    // F(pr,sq) = sum_kb W(pb,rk) G(bs,kq). All three ordered pairs pr,
+    // kb and sq carry the same charge difference. One product per
+    // difference supplies both -P(pq)P(rs)F and its one-body trace.
+    std::map<int, std::vector<Pair>> transfers;
+    for (int p = 0; p < n_; ++p)
+    {
+        for (int r = 0; r < n_; ++r)
+        {
+            transfers[charges[p] - charges[r]].push_back({p, r});
+        }
+    }
+    for (const auto& [charge, group] : transfers)
+    {
+        const int size = static_cast<int>(group.size());
+        Matrix left = xt::empty<double>({size, size});
+        Matrix right = xt::empty<double>({size, size});
+        Matrix product = xt::empty<double>({size, size});
+        for (int i = 0; i < size; ++i)
+        {
+            const auto [p, r] = group[i];
+            for (int j = 0; j < size; ++j)
+            {
+                const auto [k, b] = group[j];
+                left(i, j) = element(w_, p, b, r, k);
+                right(i, j) = element(G, b, p, k, r);
+            }
+        }
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, size, size, size, 1., left.data(), size, right.data(),
+                    size, 0., product.data(), size);
+        for (int i = 0; i < size; ++i)
+        {
+            const auto [p, r] = group[i];
+            for (int j = 0; j < size; ++j)
+            {
+                const auto [s, q] = group[j];
+                const double value = product(i, j);
+                if (r == q)
+                {
+                    // G(bs,kr) = -G(rk,bs). The trace counts both orders of rk.
+                    lift(s, p) -= 0.5 * value;
+                }
+                if (charges[p] + charges[q] == 0)
+                {
+                    a_(index_(p, q) - start, index_(r, s) - start) += (p < q) == (r < s) ? -value : value;
                 }
             }
         }
@@ -358,12 +421,6 @@ void NeutralADC3::singles_block(const Matrix& g, const Matrix& first_order, cons
         for (int k = 0; k < n_; ++k)
         {
             v -= element(w_, p, q, r, k) * d(s, k);
-            for (int b = 0; b < n_; ++b)
-            {
-                v -= element(w_, p, b, r, k) * element(G, b, s, k, q);
-                v += element(w_, q, b, r, k) * element(G, b, s, k, p);
-                v -= element(wt, r, k, s, b) * element(first_order, p, q, k, b);
-            }
         }
         return v;
     };
@@ -384,15 +441,14 @@ void NeutralADC3::singles_block(const Matrix& g, const Matrix& first_order, cons
         }
         return v;
     };
-    a_ = xt::zeros<double>({singles(), singles()});
     for (int i = 0; i < singles(); ++i)
     {
         const auto [p, q] = single_[i];
         for (int j = 0; j < singles(); ++j)
         {
             const auto [r, s] = single_[j];
-            a_(i, j) = element(w_, p, q, r, s) + element(Gg, p, q, r, s) + commutator(p, q, r, s) -
-                       commutator(p, q, s, r) + 2 * (relaxation(p, q, r, s) - relaxation(q, p, r, s));
+            a_(i, j) += element(w_, p, q, r, s) + element(Gg, p, q, r, s) + commutator(p, q, r, s) -
+                        commutator(p, q, s, r) + 2 * (relaxation(p, q, r, s) - relaxation(q, p, r, s));
         }
     }
     for (int i = 0; i < singles(); ++i)
