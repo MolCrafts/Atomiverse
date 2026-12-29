@@ -143,7 +143,7 @@ scf.npa,cuda,30 waters,,,,PySCF,,6.56,,2026-12-28
 scf.rhf,cpu,16 waters,,,,PySCF,,1.08,,2026-12-27
 scf.rhf-gradient,cpu,,,,,PySCF,,2.50,,2026-12-27
 scf.rhf-hessian,cpu,16 waters,,,,PySCF,,1.22,,2026-12-28
-scf.rhf-hessian-svp,cpu,"2 waters, def2-SVP",4,AMD EPYC 9655 96-Core Processor,3.34143,PySCF 2.15.1,3.90089,1.17,42461e81e,2026-12-29
+scf.rhf-hessian-svp,cpu,"2 waters, def2-SVP",4,AMD EPYC 9655 96-Core Processor,2.8283,PySCF 2.15.1,3.12089,1.10,973c5721c,2026-12-29
 scf.rhf-high-l,cpu,,,,,PySCF,,2.31,,2026-12-28
 scf.rhf-multipole,cpu,16 waters,,,,PySCF,,1.27,,2026-12-27
 scf.rhf-polarizability,cpu,22 waters,,,,PySCF,,7.45,,2026-12-27
@@ -172,7 +172,7 @@ scf.tda-nac,cpu,21 atoms,,,,PySCF,,21.34,,2026-12-27
 scf.tdhf,cpu,30 waters,,,,PySCF,,4.59,,2026-12-28
 scf.uhf,cpu,,,,,PySCF,,13.19,,2026-12-28
 scf.uhf,cuda,,,,,PySCF,,25.15,,2026-12-28
-scf.uhf-hessian-svp,cpu,"2 waters + OH, def2-SVP",4,AMD EPYC 9655 96-Core Processor,20.9629,PySCF 2.15.1 (refined UCPHF),45.3152,2.16,42461e81e,2026-12-29
+scf.uhf-hessian-svp,cpu,"2 waters + OH, def2-SVP",4,AMD EPYC 9655 96-Core Processor,8.98612,PySCF 2.15.1 (refined UCPHF),11.3227,1.26,973c5721c,2026-12-29
 scf.uhf-tda,cpu,,,,,PySCF,,9.37,,2026-12-27
 scf.uks-tda,cpu,,,,,PySCF,,6.06,,2026-12-27
 scf.uks-tddft,cpu,,,,,PySCF,,19.36,,2026-12-27

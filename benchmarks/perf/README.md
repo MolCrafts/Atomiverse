@@ -138,8 +138,15 @@ from step 1, SCF thresholds 1e-11 and 1e-8, and response tolerance 1e-12.
 For UHF, include the cost of solving the residual with PySCF's Krylov solver
 until the response meets that tolerance. The unrefined solution violated
 translation invariance by 1.3e-5 Ha/Bohr². On an AMD EPYC 9655, the best times
-(Atomiverse and PySCF) were 3.3414 s and 3.9009 s for RHF (6 atoms), and
-20.9629 s and 45.3152 s for UHF (8 atoms).
+(Atomiverse and PySCF) were 2.8283 s and 3.1209 s for RHF (6 atoms), and
+8.9861 s and 11.3227 s for UHF (8 atoms).
+
+With the same settings and four active threads, five alternating fresh
+Python calls to `atv.scf.RHFHessian(ref).run(frame)` and the corresponding
+PySCF SCF and Hessian kernels gave best times of 19.2165 s and 14.2234 s
+for four waters (12 atoms). For `atv.scf.UHFHessian(ref).run(frame)` with
+OH and three waters (11 atoms), the best times were 36.5908 s and 37.8570 s.
+The one-minute load average ranged from 138 to 230 across these trials.
 
 The cases below have more variants and pinned references.
 
