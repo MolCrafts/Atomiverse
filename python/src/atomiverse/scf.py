@@ -224,10 +224,10 @@ Constructors
     in eV. ``set_frozen(n)`` excludes the lowest occupied orbitals as in ``MP2``.
 
 ``CASSCF(rhf, ncas, nelecas[, weights])``
-    Optimize closed-shell orbitals and active-space CI coefficients.
-    The method keeps the RHF reference alive and solves it afresh on each
+    Optimize common spatial orbitals and active-space CI coefficients.
+    The method keeps the RHF or ROHF reference alive and solves it afresh on each
     call. The read-only result reports ``e_casscf`` and ``e_corr`` in Hartree.
-    The Frame receives the optimized total in its own units. Energy only.
+    The Frame receives the optimized total in its own units. Only RHF supports weights and forces.
     ``set_convergence(tol)`` bounds the orbital gradient in Hartree and
     ``set_max_iter(max_iter)`` the macro-iterations.
 
@@ -355,6 +355,21 @@ class TDA(_cpp.TDA):
         if isinstance(rhf, _cpp.RKS):
             return _cpp.RKSTDA(rhf)
         return super().__new__(cls)
+
+
+class CASSCF(_cpp.CASSCF):
+    """Optimize the lowest root at the RHF or ROHF spin projection.
+
+    Inactive orbitals are doubly occupied. Only RHF accepts root weights
+    or nuclear forces. ROHF returns no orbital curvature.
+    """
+
+    def __new__(cls, rhf, ncas, nelecas, *args, **kwargs):
+        if isinstance(rhf, _cpp.RHF):
+            return super().__new__(cls)
+        if isinstance(rhf, _cpp.ROHF):
+            return _cpp._OpenCASSCF(rhf, ncas, nelecas, *args, **kwargs)
+        raise TypeError("CASSCF requires an RHF or ROHF reference")
 
 
 class MP2(_cpp.MP2):
