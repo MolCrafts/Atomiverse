@@ -802,6 +802,58 @@ def test_pbe0_forces_match_pyscf(cls, frame_factory, spin, energy, forces):
 # ── RKS: hybrid functional on a polarized basis ─────────────────────
 
 
+# PySCF 2.15.1, spherical STO-3G, level 3, core guess, no density pruning,
+# tol 1e-11, gradient 1e-8. OH C2v A1(3,3) B1(1,1) B2(1,0) selects one pi orbital.
+# kernel() for a*HF+0.75*GGA_X_PBE,GGA_C_PBE at a=0 and 0.40, then stock PBE0.
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+@pytest.mark.parametrize(
+    "spin, energies",
+    [
+        ((), (-72.97488323812537, -76.61355653329247, -75.24570061440457)),
+        ((5, 4), (-72.41708342731724, -75.90429918258896, -74.59463113306857)),
+    ],
+)
+def test_exact_exchange_energy_and_reset(spin, energies):
+    frame = _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0, 0, 0.97)]) if spin else _h2o_pyscf_frame()
+    method = (atv.scf.UKS if spin else atv.scf.RKS)("STO-3G", *spin, "PBE0", max_iter=200)
+    method.set_grid("Fine")
+    method.set_convergence(1e-11, residual=1e-8)
+    assert method.exact_exchange is None
+    for fraction, expected in zip((0.0, 0.40, None), energies, strict=True):
+        method.set_exact_exchange(fraction=fraction)
+        assert method.exact_exchange == fraction
+        result = method.calc_energy(frame)
+        assert result.converged
+        assert result.energy_ha == pytest.approx(expected, abs=1e-8, rel=0)
+
+
+# Same PySCF inputs, -nuc_grad_method().kernel() with grid_response=True, Ha/Bohr.
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+@pytest.mark.parametrize(
+    "fraction, oxygen_z, hydrogen_y, hydroxyl_z",
+    [
+        (0.0, 0.1813321250945612, 0.08889082230024048, 0.14196510811980234),
+        (0.40, 0.04995878156507372, 0.014596128252776897, 0.0470292897439224),
+    ],
+)
+@pytest.mark.parametrize("open_shell", [False, True])
+def test_exact_exchange_forces(open_shell, fraction, oxygen_z, hydrogen_y, hydroxyl_z):
+    if open_shell:
+        method = atv.scf.UKS("STO-3G", 5, 4, "PBE0", max_iter=200)
+        frame = _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0, 0, 0.97)])
+        expected = [[0, 0, -hydroxyl_z], [0, 0, hydroxyl_z]]
+    else:
+        method = atv.scf.RKS("STO-3G", "PBE0", max_iter=200)
+        frame = _h2o_pyscf_frame()
+        expected = [[0, 0, oxygen_z], [0, hydrogen_y, -oxygen_z / 2], [0, -hydrogen_y, -oxygen_z / 2]]
+    method.set_grid("Fine")
+    method.set_convergence(1e-11, residual=1e-8)
+    method.set_exact_exchange(fraction)
+    actual = np.asarray(method.calc_forces(frame)) / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM
+    assert method.converged()
+    np.testing.assert_allclose(actual, expected, atol=1e-6, rtol=0)
+
+
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestRKS:
     def test_b2plyp_water(self) -> None:
