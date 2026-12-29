@@ -42,6 +42,7 @@
 // so it lives in its own header rather than twice in this file.
 #include "basis_names.h"
 #include "bind_amplitude_iteration.h"
+#include "bind_gks.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
@@ -628,6 +629,7 @@ void bind_scf(nb::module_& m)
 
 #ifdef ATV_HAS_HF
     bind_energy_result(m);
+    bind_gks(m);
     using ATV::cpu::scf::aux_basis_name;
     using ATV::cpu::scf::AuxBasis;
     using ATV::cpu::scf::MP2Result;

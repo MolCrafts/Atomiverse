@@ -37,6 +37,7 @@ FCIResult = _cpp.FCIResult
 G0W0 = _cpp.G0W0
 G0W0Result = _cpp.G0W0Result
 GHF = _cpp.GHF
+GKS = _cpp.GKS
 Hessian = _cpp.ScfHessian
 IPADC2Result = _cpp.IPADC2Result
 MKCharges = _cpp.MKCharges

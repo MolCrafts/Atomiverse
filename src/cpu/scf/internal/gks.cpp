@@ -1,0 +1,265 @@
+#include "atomiverse/cpu/scf/internal/gks.h"
+#include "ao_transform.h"
+#include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/diis_mixer.h"
+#include "atomiverse/cpu/scf/internal/xc_density.h"
+#include "atomiverse/electronic/vwn5_endpoint.h"
+#include "energy_sum.h"
+
+#include <algorithm>
+#include <cmath>
+#include <omp.h>
+
+namespace ATV::cpu::scf::internal
+{
+namespace
+{
+// Row-major square products via (AB)^T = B^T A^T. For occupied vectors
+// stored as the rows of U†, contract only the first occupied rows.
+void product(ComplexMatrix& out, const ComplexMatrix& a, const ComplexMatrix& b, std::optional<int> occupied = {})
+{
+    const int n = static_cast<int>(a.shape()[0]);
+    const int k = occupied.value_or(n);
+    constexpr double one[2] = {1, 0}, zero[2] = {};
+    zgemm_("N", occupied ? "C" : "N", &n, &n, &k, one, reinterpret_cast<const double*>(b.data()), &n,
+           reinterpret_cast<const double*>(a.data()), &n, zero, reinterpret_cast<double*>(out.data()), &n);
+}
+} // namespace
+
+GksCycle::GksCycle(const Frame& frame, BasisSet basis, int charge, const ComplexMatrix* seed)
+    : ints_(frame, basis, charge, false, {}, {}, false, true)
+{
+    const int n = ints_.n_basis;
+    const int d = 2 * n;
+    if (ints_.n_electrons < 1 || ints_.n_electrons > d)
+        throw std::invalid_argument("GKS: electron count outside the spinor space");
+    h_ = block_diag_real(ints_.Hcore);
+    if (seed)
+    {
+        if (seed->shape() != h_.shape())
+            throw std::invalid_argument("GKS: initial density must have twice the spatial AO dimension");
+        const double electrons = real_trace_ji(block_diag_real(ints_.S), *seed);
+        if (!std::isfinite(electrons) || std::abs(electrons - ints_.n_electrons) > 1e-7)
+            throw std::invalid_argument("GKS: initial density trace with overlap must equal the electron count");
+        next_ = *seed;
+    }
+    x_ = block_diag_real(linalg::build_orthogonalization_matrix(ints_.S));
+    for (auto* a : {&f_, &tmp_, &projector_, &next_, &result_.density, &result_.vxc, &result_.veff})
+        a->resize(h_.shape());
+    for (int i = 0; i < depth; ++i)
+    {
+        history_[i].resize(h_.shape());
+        errors_[i].resize(h_.shape());
+    }
+    eval_.resize(d);
+    work_.resize(h_.size() + 2 * d);
+    rwork_.resize(1 + 5 * d + 2 * h_.size());
+    iwork_.resize(3 + 5 * d);
+    if (!seed)
+    {
+        product(tmp_, x_, h_);
+        product(f_, tmp_, x_);
+        diagonalize();
+        density();
+    }
+    const auto view = ints_.view();
+    jk_.prepare(view, 4000., false, 0., 1e-16);
+    const auto atoms = view.elemental_atoms();
+    grid_ = MolecularGrid(atoms.data(), static_cast<int>(atoms.size()), GridLevel::Fine);
+    const int nc = view.n_ao_cart();
+    ao_.build(grid_, view.shells, nc, false);
+    workers_.resize(omp_get_max_threads());
+    for (auto& p : pauli_)
+        p.resize({n, n});
+    for (auto& w : workers_)
+    {
+        for (auto& v : w.potential)
+            v.resize({nc, nc});
+        w.compact.resize(static_cast<std::size_t>(nc) * nc);
+        w.product.resize(static_cast<std::size_t>(nc) * XCGridBasis::kBlockSize);
+    }
+}
+
+void GksCycle::integrate()
+{
+    const auto& fields = ints_.spherical() ? cart_ : pauli_;
+    for (auto& w : workers_)
+    {
+        for (auto& v : w.potential)
+            v.fill(0.);
+        w.energy = 0;
+    }
+    const int threads = static_cast<int>(workers_.size());
+#pragma omp parallel num_threads(threads)
+    {
+        auto& w = workers_[omp_get_thread_num()];
+        EnergySum sum;
+#pragma omp for schedule(static)
+        for (std::size_t b = 0; b < ao_.blocks.size(); ++b)
+        {
+            const auto& block = ao_.blocks[b];
+            const int m = static_cast<int>(block.ao.size()), ng = block.ng;
+            if (m == 0 || ng == 0)
+                continue;
+            const auto* phi = block.phi.data();
+            auto& v = w.values;
+            for (int k = 0; k < 4; ++k)
+            {
+                for (int j = 0; j < m; ++j)
+                    for (int i = 0; i < m; ++i)
+                        w.compact[i + m * j] = fields[k](block.ao[i], block.ao[j]);
+                contract_xc_density(ng, m, phi, nullptr, w.compact.data(), w.product.data(), v[k].data(), nullptr,
+                                    nullptr);
+            }
+            // Eigenvalues of (n I + m.sigma)/2. Differentiate the norm
+            // only away from the unpolarized limit. Reuse rho as w*dE/dP.
+            for (int g = 0; g < ng; ++g)
+            {
+                const double s = std::sqrt(v[1][g] * v[1][g] + v[2][g] * v[2][g] + v[3][g] * v[3][g]);
+                const double a = 0.5 * (v[0][g] + s), beta = 0.5 * (v[0][g] - s);
+                const double weight = grid_.points[block.g0 + g].weight;
+                electronic::internal::LsdaPoint point{};
+                if (a + std::max(0., beta) >= electronic::internal::kXcVacuumDensity)
+                    point = electronic::internal::signed_lsda_point(a, beta);
+                sum.add(weight * point.energy_density);
+                v[0][g] = 0.5 * weight * (point.vrho_alpha + point.vrho_beta);
+                const double scale = s < 1e-20 ? 0. : 0.5 * weight * (point.vrho_alpha - point.vrho_beta) / s;
+                for (int k = 1; k < 4; ++k)
+                    v[k][g] *= scale;
+            }
+            for (int k = 0; k < 4; ++k)
+            {
+                for (int i = 0; i < m; ++i)
+                    for (int g = 0; g < ng; ++g)
+                        w.product[i * ng + g] = phi[i * ng + g] * v[k][g];
+                linalg::internal::gemm('T', 'N', m, m, ng, 1., phi, ng, w.product.data(), ng, 0., w.compact.data(), m);
+                for (int j = 0; j < m; ++j)
+                    for (int i = 0; i <= j; ++i)
+                        w.potential[k](block.ao[i], block.ao[j]) += w.compact[i + m * j];
+            }
+        }
+        w.energy = sum.value();
+    }
+    EnergySum total;
+    for (const auto& w : workers_)
+        total.add(w.energy);
+    result_.exc = total.value();
+    for (int k = 0; k < 4; ++k)
+    {
+        auto& v = workers_.front().potential[k];
+        for (int j = 0; j < ao_.n_basis; ++j)
+            for (int i = 0; i <= j; ++i)
+            {
+                for (int t = 1; t < threads; ++t)
+                    v(i, j) += workers_[t].potential[k](i, j);
+                v(j, i) = v(i, j);
+            }
+        if (ints_.spherical())
+            potential_[k] = transform_ao_matrix(v, xt::transpose(ints_.c2s));
+    }
+}
+
+void GksCycle::fock()
+{
+    auto& p = result_.density;
+    std::swap(p, next_);
+    const int n = ints_.n_basis;
+    // Only symmetric parts survive contraction against real phi_i phi_j.
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+        {
+            const auto ab = p(i, j + n) + p(j, i + n);
+            pauli_[0](i, j) = p(i, j).real() + p(i + n, j + n).real();
+            pauli_[1](i, j) = ab.real();
+            pauli_[2](i, j) = -ab.imag();
+            pauli_[3](i, j) = p(i, j).real() - p(i + n, j + n).real();
+        }
+    const JKRequest request{&pauli_[0], &j_, nullptr};
+    jk_.step({&request, 1});
+    if (ints_.spherical())
+        for (int k = 0; k < 4; ++k)
+            cart_[k] = transform_ao_matrix(pauli_[k], ints_.c2s);
+    integrate();
+    const auto& v = ints_.spherical() ? potential_ : workers_.front().potential;
+    auto& xc = result_.vxc;
+    EnergySum coulomb;
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+        {
+            xc(i, j) = v[0](i, j) + v[3](i, j);
+            xc(i + n, j + n) = v[0](i, j) - v[3](i, j);
+            xc(i, j + n) = {v[1](i, j), -v[2](i, j)};
+            xc(i + n, j) = std::conj(xc(i, j + n));
+            coulomb.add(j_(i, j) * pauli_[0](j, i));
+        }
+    result_.veff = xc;
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+        {
+            result_.veff(i, j) += j_(i, j);
+            result_.veff(i + n, j + n) += j_(i, j);
+        }
+    result_.energy = ints_.V_nuc + real_trace_ji(h_, p) + 0.5 * coulomb.value() + result_.exc;
+    delta_ = std::abs(result_.energy - previous_);
+    previous_ = result_.energy;
+}
+
+void GksCycle::mix()
+{
+    for (std::size_t i = 0; i < h_.size(); ++i)
+        f_.data()[i] = h_.data()[i] + result_.veff.data()[i];
+    product(tmp_, x_, f_);
+    product(f_, tmp_, x_);
+    // The input guess need not be a projector. From the first update on,
+    // ||[F',P']||_F / sqrt(2) is exactly ||F'_vo||_F in the MO basis.
+    if (!std::isfinite(delta_))
+        return;
+    product(tmp_, f_, projector_);
+    auto& error = errors_[slot_];
+    const int d = 2 * ints_.n_basis;
+    for (int i = 0; i < d; ++i)
+        for (int j = 0; j < d; ++j)
+            error(i, j) = tmp_(i, j) - std::conj(tmp_(j, i));
+    history_[slot_] = f_;
+    count_ = std::min(count_ + 1, depth);
+    RealMatrix gram({static_cast<std::size_t>(count_), static_cast<std::size_t>(count_)});
+    for (int i = 0; i < count_; ++i)
+        for (int j = 0; j <= i; ++j)
+        {
+            double sum = 0;
+            for (std::size_t k = 0; k < f_.size(); ++k)
+                sum += std::real(std::conj(errors_[i].data()[k]) * errors_[j].data()[k]);
+            gram(i, j) = gram(j, i) = sum;
+        }
+    gradient_ = std::sqrt(0.5 * gram(slot_, slot_));
+    slot_ = (slot_ + 1) % depth;
+    if (count_ < 2)
+        return;
+    const auto weights = linalg::internal::cdiis_coefficients(gram);
+    f_.fill(0.);
+    for (int i = 0; i < count_; ++i)
+        for (std::size_t k = 0; k < f_.size(); ++k)
+            f_.data()[k] += weights(i) * history_[i].data()[k];
+}
+
+void GksCycle::diagonalize()
+{
+    // Column-major LAPACK sees F'^T = conj(F'), leaving U† in row-major f_.
+    const int d = 2 * ints_.n_basis;
+    const int nw = static_cast<int>(work_.size()), nr = static_cast<int>(rwork_.size()),
+              ni = static_cast<int>(iwork_.size());
+    int info = 0;
+    zheevd_("V", "L", &d, reinterpret_cast<double*>(f_.data()), &d, eval_.data(),
+            reinterpret_cast<double*>(work_.data()), &nw, rwork_.data(), &nr, iwork_.data(), &ni, &info);
+    if (info != 0)
+        throw std::runtime_error("GKS: Hermitian diagonalization failed");
+}
+
+void GksCycle::density()
+{
+    product(projector_, f_, f_, ints_.n_electrons);
+    product(tmp_, x_, projector_);
+    product(next_, tmp_, x_);
+    hermitize(next_);
+}
+} // namespace ATV::cpu::scf::internal
