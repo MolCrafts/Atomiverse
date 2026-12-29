@@ -16,9 +16,8 @@ namespace
 using namespace ATV;
 using cpu::bias::DistanceCV;
 
-class ABF : public ::testing::Test
+struct ABF : ::testing::Test
 {
-  protected:
     cpu::Frame frame{2};
     cpu::Context runtime;
     cpu::bias::ABF bias{DistanceCV{1, 2}, 2, 5, 3, 1.5, 4};

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
@@ -13,13 +14,15 @@
 namespace ATV::cpu::bias
 {
 ABF::ABF(DistanceCV cv, double lower, double upper, int bins, double temperature, BigInt full_samples)
-    : cv_(cv), lower_(lower), upper_(upper), width_(0), bins_(bins), temperature_(temperature),
+    : cv_(std::move(cv)), lower_(lower), upper_(upper), width_(0), bins_(bins), temperature_(temperature),
       full_samples_(full_samples)
 {
     if (!std::isfinite(lower) || !std::isfinite(upper) || lower < 0 || upper <= lower || bins < 1 ||
         !std::isfinite(temperature) || temperature <= 0 || full_samples < 1)
+    {
         throw std::invalid_argument(
             "ABF: require finite 0 <= lower < upper and positive bins, temperature and full_samples");
+    }
     width_ = (upper - lower) / bins;
     if (width_ <= 0 || lower + width_ == lower || upper - width_ == upper)
         throw std::invalid_argument("ABF: bin width is too small to resolve");
@@ -60,9 +63,13 @@ void ABF::launch(const LaunchContext& ctx)
     // Correct quotient rounding at a representable internal edge. Intervals are left-closed.
     int bin = static_cast<int>(std::min((r - lower_) / width_, static_cast<double>(bins_ - 1)));
     if (bin > 0 && r < lower_ + bin * width_)
+    {
         --bin;
+    }
     else if (bin + 1 < bins_ && r >= lower_ + (bin + 1) * width_)
+    {
         ++bin;
+    }
     auto n = counts_[bin];
     auto mean = means_[bin];
     const int i = pair.rows[0];
@@ -115,8 +122,10 @@ void ABF::launch(const LaunchContext& ctx)
             pair.geometry.virial(pair.count, b, virial.v);
             auto& stress = frame.meta.get(kStress);
             for (int k = 0; k < 6; ++k)
+            {
                 if (!std::isfinite(stress[k] + virial.v[k]))
                     throw std::runtime_error("ABF: nonfinite virial");
+            }
             virial.flush_to(stress);
         }
         if (ctx.forces_requested)

@@ -28,5 +28,8 @@
 #include "catalog.h"
 
 #ifdef ATV_HAS_PATH
+namespace
+{
 ATV_COMPONENT("bias.abf", kLiquid, backend::bias::ABF{backend::bias::DistanceCV{1, 2}, 0.5, 8.5, 80, 1, 10});
+} // namespace
 #endif
