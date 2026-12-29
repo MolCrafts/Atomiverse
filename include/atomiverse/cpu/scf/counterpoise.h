@@ -115,8 +115,10 @@ class Counterpoise
         }
 
         for (const auto count : electrons)
+        {
             if (count <= 0 || count % 2 != 0)
                 throw std::invalid_argument("Counterpoise: both fragments require positive even electron counts");
+        }
         if (electrons[0] + electrons[1] > std::numeric_limits<int>::max())
             throw std::invalid_argument("Counterpoise: total electron count exceeds the supported range");
 
