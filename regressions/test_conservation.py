@@ -46,6 +46,10 @@ def _classical(dt):
     return _md(dt, atv.potentials.pair.LJCut(0.0104, 3.4, 8.5), cutoff=8.5)
 
 
+def _adaptive(dt):
+    return _classical(dt).set_adaptive_timestep(5.0 * dt, tmax=dt)
+
+
 def _electronic(dt):
     return _md(dt, dftb2("cluster"))
 
@@ -84,6 +88,7 @@ class Dynamics(Case):
 
 
 ROWS = [
+    Dynamics("adaptive-timestep", lambda: _with_velocities(argon(), 94.4), _adaptive, 0.010, 400, 1e-4),
     Dynamics("force-field", lambda: _with_velocities(argon(), 94.4), _classical, 0.010, 400, 1e-4),
     Dynamics(
         "electronic-structure",
@@ -101,14 +106,18 @@ ROWS = [
 
 def _run(row, dt, steps, samples=20):
     frame, driver = row.frame(), row.driver(dt)
-    energies, momenta = [], []
+    energies, momenta, intervals = [], [], []
     for count in [0] + [steps // samples] * samples:
         driver.run(frame, count)
+        if row.driver is _adaptive:
+            intervals.append(driver.timestep)
         atoms = frame["atoms"]
         mass = np.asarray(atoms["mass"])
         v = np.column_stack([atoms["v" + k] for k in "xyz"])
         energies.append(frame.meta["energy"] + 0.5 * 1.0364269e-4 * np.sum(mass[:, None] * v**2))
         momenta.append(abs(mass @ v).max() / np.sum(mass[:, None] * abs(v)))
+    if row.driver is _adaptive:
+        assert 0 < min(intervals) < max(intervals) <= dt
     return np.array(energies) - energies[0], max(momenta)
 
 

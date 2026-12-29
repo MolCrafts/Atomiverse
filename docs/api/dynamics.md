@@ -254,6 +254,28 @@ Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 
 ::: ATV::cuda::bias::HarmonicBias
 
+## Adaptive Verlet clock
+
+Call `sim.set_adaptive_timestep(xmax, every, tmin, tmax, emax)` before
+the first run. For each integrated atom with speed \(v\), force magnitude
+\(F\) and mass \(m\), the trial interval is
+
+\[
+ h=\min\left(10^{20},\frac{X}{v},\sqrt{\frac{2Xm}{CF}},
+ \frac{E}{Fv\sqrt{CK}}\right).
+\]
+
+Here \(X\) is the displacement limit and \(E\) is the optional work limit.
+\(C\) converts force per mass to acceleration and \(K\) converts mass
+times squared velocity to energy. Omit terms with zero denominators and
+the work term when disabled. Reduce \(h\) once to the smaller of itself
+and \(X/|\mathbf v+hC\mathbf F/(2m)|\) for a nonzero drift.
+The minimum across selected atoms, clamped first from below and then
+from above, becomes the next interval. Selection takes one linear scan
+of owned rows and one minimum reduction across ranks. Both kicks and the
+drift use that same interval. See the
+[Python example](../user-guide/python.md#adaptive-verlet-timesteps).
+
 ## Multiple timesteps
 
 Install `FixLangevin` with `set_thermostat`. On CPU and CUDA, the integrator's

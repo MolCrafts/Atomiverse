@@ -129,15 +129,8 @@ class MD : public Driver<ATV::md::Phase>
         this->backend_->prepare_run(this->step_counter_);
         if (adaptive_)
         {
-            try
-            {
-                prepare_adaptive_step_(frame);
-            }
-            catch (...)
-            {
-                this->backend_->unwind_failed_run();
-                throw;
-            }
+            Runtime::DispatchScope dispatch(this->backend_.get());
+            prepare_adaptive_step_(frame);
         }
         // Every run writes the current state first (recorders on cadence, never
         // a step twice), so a recorder's frame `s` is the state after `s`
@@ -201,7 +194,7 @@ class MD : public Driver<ATV::md::Phase>
     /// @return Elapsed time [run time].
     [[nodiscard]] double time() const
     {
-        if (!this->live_ || this->backend_->failed())
+        if (!this->live_ || !this->backend_ || this->backend_->failed())
             return 0;
         return this->backend_->context().md.clock.time_at(this->step_counter_, timestep());
     }

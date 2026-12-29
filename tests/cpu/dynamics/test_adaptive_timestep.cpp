@@ -101,12 +101,24 @@ TEST_F(AdaptiveTimestep, SelectVelocityOnlyRestrictsGroup)
     auto pair = atv_test::make_trivial_frame(2);
     pair.span(kAtom_vx)[0] = 100;
     pair.span(kAtom_vy)[1] = 4;
+    pair.block("atoms").insert(cpu::kAtomGroupMask.key,
+                               cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     pair.span(cpu::kAtomGroupMask)[0] = 1;
     pair.span(cpu::kAtomGroupMask)[1] = 6;
     sim.set_evaluator(atv_test::NoOpForce{});
     sim.set_adaptive_timestep(1, 1, {}, {}, {}, 2);
     sim.run(pair, 0);
     EXPECT_DOUBLE_EQ(sim.timestep(), 0.25);
+}
+
+TEST_F(AdaptiveTimestep, SelectHandlesExtremeVelocityNorm)
+{
+    const auto speed = std::numeric_limits<StorageReal>::max() / 2;
+    frame.span(kAtom_vx)[0] = speed;
+    sim.set_evaluator(atv_test::NoOpForce{});
+    sim.set_adaptive_timestep(speed);
+    sim.run(frame, 0);
+    EXPECT_DOUBLE_EQ(sim.timestep(), 1);
 }
 
 class ClockReader final : public cpu::Component, public cpu::TimestepConsumer
@@ -128,13 +140,10 @@ class ClockReader final : public cpu::Component, public cpu::TimestepConsumer
     int updates_ = 0;
 };
 
-TEST(AdaptiveClock, SelectPublishesChangedIntervalOnceInFemtoseconds)
+TEST_F(AdaptiveTimestep, SelectPublishesChangedIntervalOnceInFemtoseconds)
 {
-    auto frame = atv_test::make_trivial_frame();
     ClockReader reader;
-    cpu::md::MD sim;
     sim.set_units("metal");
-    sim.set_integrator(cpu::md::VelocityVerlet{0.01});
     sim.set_evaluator(atv_test::NoOpForce{});
     sim.on(md::Phase::initial_integrate).add_ref(reader);
     sim.on(md::Phase::final_integrate).add_ref(reader);

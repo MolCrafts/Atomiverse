@@ -9,8 +9,8 @@ namespace
 {
 using namespace ATV;
 using namespace atv_perf;
-ATV_PERF_CASE(s,
-              {"md.adaptive-timestep-cpu", Backend::cpu, Scope::warm_e2e, "Adaptive Verlet on periodic argon", {"lj"}})
+ATV_PERF_CASE(
+    s, {"md.adaptive-timestep-cpu", Backend::cpu, Scope::steady_loop, "Adaptive Verlet on periodic argon", {"lj"}})
 {
     const int side = s.size(37);
     if (side < 6 || side > 1290)
@@ -31,5 +31,7 @@ ATV_PERF_CASE(s,
     s.metric("final_energy", frame.meta.get(kEnergy), "eV");
     s.metric("final_dt", sim.timestep(), "ps");
     s.metric("elapsed", sim.time(), "ps");
+    s.check_invariant("interval_ceiling", std::max(0.0, sim.timestep() - 0.002), 0, "ps",
+                      "the selected interval cannot exceed tmax");
 }
 } // namespace

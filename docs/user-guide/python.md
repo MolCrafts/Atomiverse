@@ -3417,6 +3417,52 @@ the forces without adding potential energy. At positive temperature the
 Gaussian kicks match the variance of LAMMPS uniform kicks, so individual
 trajectories differ between engines.
 
+#### Adaptive Verlet timesteps
+
+To shorten steps during close encounters, give `set_adaptive_timestep` a
+positive displacement limit in run length units. This example uses 0.03 Å,
+a 0.002 ps ceiling and a 0.001 eV work limit. Run it from the repository root.
+
+```python
+import atomiverse as atv
+from examples.python.md_lj_argon import build_argon_frame
+
+frame = build_argon_frame()
+sim = atv.md.MD(dt=0.002, units="metal")
+sim.set_observer(atv.md.InitVelocity(120.0, 42))
+sim.set_neighbor(atv.neighbor.NeighborList(6.8, 0.5))
+sim.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 6.8))
+sim.set_adaptive_timestep(0.03, every=2, tmax=0.002, emax=0.001)
+sim.run(frame, 0)
+print(sim.time, sim.timestep)
+sim.run(frame, 10)
+print(sim.time, sim.timestep)
+```
+
+`sim.timestep` gives the next interval. `sim.time` and the recorded time axis
+count only completed intervals. Each call, including `run(frame, 0)`, selects
+an interval after initial forces are available. During integration the driver
+selects again after each multiple of `every` completed steps (default 1).
+Reusing the Frame preserves the clock and cadence. Splitting a run between
+multiples adds an estimate at the split and can change the trajectory.
+A different Frame starts at time zero.
+
+The estimate uses the most restrictive speed and acceleration limits and
+optionally limits force magnitude times speed times interval to `emax`
+(in run energy units). This estimates work even for perpendicular force
+and velocity. One correction shortens the trial interval if the predicted
+Verlet drift exceeds `xmax`. The final bounds `tmin` and `tmax` are optional
+in run time units, with `0 <= tmin < tmax` and a positive ceiling. A lower
+bound can override the displacement and work limits. Supply a ceiling for
+a stationary system with zero force, which otherwise selects 1e20.
+
+All integrated atoms participate by default. To restrict the estimate, pass
+a positive `group_mask` and supply nonnegative integer `atoms.group_mask`
+values. Rows sharing any selected bit determine one interval for the whole
+system. Use a top-level velocity Verlet run without rRESPA, constant-velocity
+steering, an elastic solid or the MPI task launcher. See the
+[MD roadmap](../roadmap/molecular-dynamics.md) for backend coverage.
+
 #### Langevin temperature ramps with Verlet
 
 Run this example from the repository root. Set the full span before the
@@ -3654,7 +3700,7 @@ The units below are those of `metal`, the style of this example.
 | `atoms` columns | `x y z` [Å], `vx vy vz` [Å/ps], `fx fy fz` [eV/Å], `charge` [e], `ix iy iz` (int32 image counts), `tag`, `atomic_number`, `mass` [amu] — rows in ascending tag order |
 | box | the cell of that step (a barostat or deform moves it) |
 | meta | `energy`, `energy_pair`/`_bond`/`_angle`/`_dihedral`/`_improper`, `kinetic`, `conserved`, `stress` (the step's virial), `stress_kinetic` [eV] |
-| axes | `step` — completed MD steps, the frame being the state after that many (LAMMPS `dump`; a run of `n` steps at `every=k` records `0, k, …, n`) — and `time = step · dt` [ps] when an integrator is set |
+| axes | `step` — completed MD steps, the frame being the state after that many (LAMMPS `dump`; a run of `n` steps at `every=k` records `0, k, …, n`) — and elapsed `time` in run units when an integrator is set |
 
 - **After `run()` returns, the store holds every frame of that run** on both
   devices; open it with `MrecReader(Path(path))` (a plain `str` is refused
