@@ -42,6 +42,15 @@ TEST_F(PairLJDipoleCut, ConstructorDerivesElectrostaticCutoffAndAdvertisesLonges
                  std::invalid_argument);
 }
 
+TEST_F(PairLJDipoleCut, BuildRejectsIntegerMomentComponents)
+{
+    auto& atoms = frame.block("atoms");
+    atoms.erase("mux");
+    atoms.insert("mux", {ColDType::Int, 1, ColGroup::Core, 0, kColState, kDynamicFieldId});
+    cpu::PairLJDipoleCut pair({{0, 1, 1, 1}}, 3);
+    EXPECT_THROW(pair.build({ctx, frame}), cpu::column_error);
+}
+
 TEST_F(PairLJDipoleCut, LaunchUsesStrictIndependentCutoffsAndShiftedMixedWell)
 {
     // Lorentz–Berthelot gives sigma=1 and epsilon=1. At r=2,
