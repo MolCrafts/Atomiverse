@@ -66,8 +66,8 @@ void large_pair(const ExactJK& ll, const Matrix& density, Matrix& j, Matrix& k)
         const int row = s == 2 ? n : 0, col = s == 0 ? 0 : n;
         auto& re = p[2 * s];
         auto& im = p[2 * s + 1];
-        re.resize({n, n});
-        im.resize({n, n});
+        re.resize({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
+        im.resize({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
         for (int a = 0; a < n; ++a)
         {
             for (int b = 0; b < n; ++b)
@@ -123,7 +123,6 @@ DhfJK::DhfJK(const IntegralView& ints, Matrix u) : u_(std::move(u)), pairs_(ints
         auto& row = cache_.emplace_back();
         mixed_row(pair, row);
         bytes += row.capacity() * sizeof(Mixed);
-        ++cached_;
     }
 }
 
@@ -182,7 +181,7 @@ void DhfJK::mixed_row(const ShellBlockPair& pair, std::vector<Mixed>& row) const
 std::pair<Matrix, Matrix> DhfJK::compute(const Matrix& density) const
 {
     const int m = static_cast<int>(u_.shape(1)), n = m / 2;
-    const auto large = xt::range(0, m), small = xt::range(m, 2 * m);
+    auto large = xt::range(0, m), small = xt::range(m, 2 * m);
     auto transform = [&](const Matrix& u, auto rows, auto cols) {
         return c_mul(c_mul(u, xt::view(density, rows, cols)), adjoint(u));
     };
@@ -212,9 +211,9 @@ std::pair<Matrix, Matrix> DhfJK::compute(const Matrix& density) const
     std::vector<Mixed> scratch;
     for (std::size_t r = 0; r < pairs_.pairs.size(); ++r)
     {
-        if (r >= cached_)
+        if (r >= cache_.size())
             mixed_row(pairs_.pairs[r], scratch);
-        for (const auto& q : r < cached_ ? cache_[r] : scratch)
+        for (const auto& q : r < cache_.size() ? cache_[r] : scratch)
         {
             const C aa(q.s, q.z), ab(q.y, q.x);
             contract(q.a, q.b, q.c, q.d, aa, ab);

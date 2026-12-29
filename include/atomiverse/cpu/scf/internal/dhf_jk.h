@@ -30,6 +30,5 @@ class DhfJK
     ShellBlockPairList pairs_;
     std::vector<Derivative> derivatives_;
     std::vector<std::vector<Mixed>> cache_;
-    std::size_t cached_ = 0;
 };
 } // namespace ATV::cpu::scf::internal
