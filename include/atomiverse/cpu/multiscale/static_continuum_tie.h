@@ -44,8 +44,6 @@ class StaticContinuumTie
     void calc_forces(Frame& frame) const;
 
   private:
-    void equilibrate_(Frame& frame) const;
-
     fem::StaticProblem problem_;
     double stiffness_;
 };

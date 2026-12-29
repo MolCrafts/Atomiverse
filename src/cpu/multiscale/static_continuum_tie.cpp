@@ -130,13 +130,11 @@ StaticContinuumTie::StaticContinuumTie(fem::StaticProblem problem, double stiffn
 
 double StaticContinuumTie::calc_energy(Frame& frame) const
 {
-    equilibrate_(frame);
+    calc_forces(frame);
     return frame.meta.get(kEnergy);
 }
 
-void StaticContinuumTie::calc_forces(Frame& frame) const { equilibrate_(frame); }
-
-void StaticContinuumTie::equilibrate_(Frame& frame) const
+void StaticContinuumTie::calc_forces(Frame& frame) const
 {
     const auto fields = problem_.unknowns();
     const int axes = static_cast<int>(fields.size());

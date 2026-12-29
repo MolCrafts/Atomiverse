@@ -1,5 +1,5 @@
 /// @file tests/cpu/multiscale/test_static_continuum_tie.cpp
-/// @brief Equilibrium of an axial bar with a spring at its free end.
+/// @brief Spring assembly and force recovery for a tied axial bar.
 #include <gtest/gtest.h>
 
 #include <limits>
@@ -13,16 +13,35 @@ namespace
 {
 using namespace ATV;
 using cpu::StaticContinuumTie;
+using cpu::linalg::RealVector;
 using solid_test::bar_with_atom;
 
 constexpr auto ux = cpu::fem::AxialBar::kUnknowns[0];
 
 cpu::fem::StaticProblem bar_problem()
 {
+    struct BarSolver final : cpu::fem::LinearSolver
+    {
+        [[nodiscard]] RealVector solve(const cpu::fem::SparseMatrix& matrix, const RealVector& load) const override
+        {
+            // (EA/L + k) u = k delta, with delta = 1/4 after wrapping.
+            if (matrix.size() != 1 || load.size() != 1)
+                throw std::logic_error("expected one free bar displacement");
+            double stiffness = 0;
+            matrix.for_row(0, [&](int column, double value) {
+                EXPECT_EQ(column, 0);
+                stiffness = value;
+            });
+            EXPECT_DOUBLE_EQ(stiffness, 16);
+            EXPECT_DOUBLE_EQ(load(0), 3);
+            return {3.0 / 16};
+        }
+    };
+
     cpu::fem::StaticProblem problem;
     problem.set_element(std::make_shared<cpu::fem::LinearSegment>());
     problem.set_weak_form(std::make_shared<cpu::fem::AxialBar>(8));
-    problem.set_linear_solver(std::make_shared<cpu::fem::BandCholesky>());
+    problem.set_linear_solver(std::make_shared<BarSolver>());
     return problem;
 }
 
@@ -36,7 +55,7 @@ TEST(StaticContinuumTie, ConstructorRejectsInvalidSpringsAndConduction)
     EXPECT_THROW(StaticContinuumTie(problem, 12), std::invalid_argument);
 }
 
-TEST(StaticContinuumTie, CalcEnergyMinimizesSpringsInSeries)
+TEST(StaticContinuumTie, CalcEnergyAssemblesPeriodicSpringAndRecoversForces)
 {
     auto frame = bar_with_atom();
     // Hooke's law: EA/L = 4 and k = 12 give effective stiffness 3.
