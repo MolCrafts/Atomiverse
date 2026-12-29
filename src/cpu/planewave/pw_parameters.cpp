@@ -67,6 +67,9 @@ void PWParameters::set_mixing(double fraction, int history)
 
 void PWParameters::set_spin(bool polarized, std::optional<int> multiplicity)
 {
+    // The PAW constructor alone has no norm-conserving providers.
+    if (potentials_.empty() && polarized)
+        throw std::invalid_argument("PAW requires restricted spin");
     if (multiplicity && *multiplicity < 1)
         throw std::invalid_argument("PW: multiplicity must be >= 1 (got " + std::to_string(*multiplicity) + ")");
     if (!polarized && multiplicity && *multiplicity != 1)
@@ -85,6 +88,8 @@ void PWParameters::set_smearing(ATV::electronic::Smearing kind, double width_ry,
         smearing_ = kind;
         return;
     }
+    if (potentials_.empty() && kind != ATV::electronic::Smearing::fermi_dirac)
+        throw std::invalid_argument("PAW requires fixed or Fermi-Dirac occupations");
     if (!(width_ry > 0) || !std::isfinite(width_ry))
     {
         throw std::invalid_argument("PW: the smearing width must be finite and > 0 [Ry] (got " +

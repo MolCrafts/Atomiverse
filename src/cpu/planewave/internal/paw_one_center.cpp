@@ -47,20 +47,18 @@ double derivative(const double* v, const std::vector<double>& r, int i)
 }
 } // namespace
 
-double PawOneCenter::harmonic(int lm, double x, double y, double z) const
+double PawHarmonics::operator()(int lm, double x, double y, double z) const
 {
     double value = 0;
-    for (const auto& t : harmonics_[lm])
+    for (const auto& t : polynomials_[lm])
     {
         value += t.coeff * std::pow(x, t.lx) * std::pow(y, t.ly) * std::pow(z, t.lz);
     }
     return value;
 }
 
-PawOneCenter::PawOneCenter(const NcPotentialData& data) : data_(data), nr_(static_cast<int>(data.r.size()))
+PawHarmonics::PawHarmonics(int limit)
 {
-    const int limit = 2 * data.l_max;
-    nm_ = (limit + 1) * (limit + 1);
     for (int l = 0; l <= limit; ++l)
     {
         auto shell = real_spherical_harmonics_normalized(l);
@@ -73,9 +71,16 @@ PawOneCenter::PawOneCenter(const NcPotentialData& data) : data_(data), nr_(stati
                     term.coeff *= -1;
                 }
             }
-            harmonics_.push_back(std::move(shell[m]));
+            polynomials_.push_back(std::move(shell[m]));
         }
     }
+}
+
+PawOneCenter::PawOneCenter(const NcPotentialData& data)
+    : data_(data), harmonics_(2 * data.l_max), nr_(static_cast<int>(data.r.size()))
+{
+    const int limit = 2 * data.l_max;
+    nm_ = (limit + 1) * (limit + 1);
     std::vector<int> lm;
     for (int i = 0; i < data.n_proj(); ++i)
     {
@@ -157,7 +162,7 @@ void PawOneCenter::angular_grid(int limit)
             weights_.push_back(4 * pi / (np * sine * sine * slope * slope));
             for (int k = 0; k < nm_; ++k)
             {
-                y_.push_back(harmonic(k, x, y, z));
+                y_.push_back(harmonics_(k, x, y, z));
                 double gx = 0;
                 double gy = 0;
                 double gz = 0;

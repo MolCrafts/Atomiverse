@@ -680,7 +680,11 @@ empty bands with `pw.set_extra_bands(12)`. The reported energy then includes
 the entropy term. It excludes the frozen-core constant. The Frame receives
 the same energy in its run units. Check convergence with respect to both
 cutoffs and the FFT grid. The density cutoff must be at least four times
-the orbital cutoff and often needs to be much larger.
+the orbital cutoff and often needs to be much larger. For an explicit PAW
+grid each dimension must be even and at least `2(1 + max |h|)`, where
+`h` runs over the retained density Fourier indices along that axis. In the
+example above the largest absolute index is 17. The minimum is 36 points,
+while the automatic grid includes a guard cell on each side and uses 38.
 
 Following Blöchl (Phys. Rev. B **50**, 17953, 1994) and Kresse and Joubert
 (Phys. Rev. B **59**, 1758, 1999), the orbitals are orthonormal in the
@@ -696,8 +700,12 @@ N projector components it holds N(N+1)/2 entries of the upper triangle
 in row order, with doubled off-diagonal entries. Shells follow file order
 and components follow m = 0, +1, −1, +2, −2, … (cosine then sine with the
 Condon–Shortley phase). `paw_residual` is the Euclidean norm of the unmixed
-change in these entries.
+change in these entries. The SCF density check uses the larger of this norm
+and the unmixed Fourier density residual norm. Both must fall below the
+working threshold. With fixed occupations and an explicit grid this is
+`min(tol, max(2e-14, 1e-4 * tol))`.
 
-Use restricted PBE without dispersion. Spin polarization, spin–orbit data,
+Use restricted PBE without dispersion. The spin and smearing setters reject
+incompatible choices immediately and preserve the previous settings. Spin polarization, spin–orbit data,
 other occupations, mixed NC and PAW providers, forces, stress, phonons and
 frozen-Hamiltonian analyses are unsupported.

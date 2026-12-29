@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/planewave/internal/upf_reader.h"
 #include "support/data_path.h"
 #include <gtest/gtest.h>
+#include <numbers>
 using namespace ATV::cpu::pw::internal;
 
 TEST(PawOneCenter, EvaluateReconstructsSignedContributionsFromPackedDensity)
@@ -18,4 +19,33 @@ TEST(PawOneCenter, EvaluateReconstructsSignedContributionsFromPackedDensity)
     const std::array expected{1.370816935, -1.367917965, -0.856100835, 0.85294224};
     for (int i = 0; i < 4; ++i)
         EXPECT_NEAR(terms[i], expected[i], 1e-5);
+}
+
+TEST(PawOneCenter, HarmonicsUseSignedCosineSineOrderForProjectorsAndProducts)
+{
+    // Normalized real Cartesian p and d harmonics at (2,3,6)/7.
+    const auto data = read_paw_upf(atv_test::data_path("pw/Si.paw.UPF").string());
+    PawOneCenter center(data);
+    const auto& ylm = center.harmonics();
+    constexpr double x = 2. / 7, y = 3. / 7, z = 6. / 7;
+    const double p = std::sqrt(3 / (4 * std::numbers::pi));
+    const double d = std::sqrt(15 / (4 * std::numbers::pi));
+    const std::array expected{p * z,
+                              -p * x,
+                              -p * y,
+                              std::sqrt(5 / (16 * std::numbers::pi)) * (3 * z * z - 1),
+                              -d * x * z,
+                              -d * y * z,
+                              d * (x * x - y * y) / 2,
+                              d * x * y};
+    for (int lm = 1; lm <= 8; ++lm)
+        EXPECT_NEAR(ylm(lm, x, y, z), expected[lm - 1], 1e-14);
+    // First p shell follows two s projectors. Its x,y pair (3,4) has
+    // packed index 8+7+6+1 and expands entirely in d_xy.
+    double xy = 0;
+    for (const auto& channel : center.channels())
+        for (const auto& term : channel.products)
+            if (term.pair == 22)
+                xy += term.gaunt * ylm(term.lm, x, y, z);
+    EXPECT_NEAR(xy, p * p * x * y, 1e-14);
 }

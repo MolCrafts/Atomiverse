@@ -1,5 +1,4 @@
-#include "../core/perf.h"
-#include "atomiverse/cpu/planewave/pw.h"
+#include "si_supercell.h"
 
 namespace
 {
@@ -9,28 +8,39 @@ using namespace atv_perf;
 ATV_PERF_CASE(s, {"pw.paw-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
-                  "Restricted PBE PAW on a simple cubic helium supercell",
+                  "Restricted PBE PAW on displaced diamond silicon",
                   {"pbe-paw"},
                   0.03,
                   1e-3})
 {
-    const int n = s.size(3);
-    if (n < 1 || n > 64)
-        throw UsageError("--size is a positive replication count up to 64");
-    constexpr double spacing = 4.5 / 1.8897261245650618;
-    cpu::Frame frame(n * n * n);
-    frame.box.set_cell(Mat3::cubic(spacing * n));
+    const int n = pw_si::size_of(s);
+    // n³ primitive cells. Break inversion with two independent displacements [Å].
+    cpu::Frame frame(2 * n * n * n);
+    Mat3 cell;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            cell(i, j) = i == j ? 0 : pw_si::kA * n / 2;
+    frame.box.set_cell(cell);
     for (int i = 0; i < frame.nlocal(); ++i)
     {
-        frame.span(kAtom_atomic_number)[i] = 2;
-        frame.span(kAtom_mass)[i] = 4.002602;
-        const int ix = i / (n * n);
-        frame.span(kAtom_x)[i] = ix * spacing;
-        frame.span(kAtom_y)[i] = (i / n % n) * spacing;
-        frame.span(kAtom_z)[i] = (i % n) * spacing;
+        frame.span(kAtom_atomic_number)[i] = 14;
+        frame.span(kAtom_mass)[i] = 28.0855;
+        const int ix = i / 2 / (n * n);
+        const int iy = i / 2 / n % n;
+        const int iz = i / 2 % n;
+        const double shift = i % 2 * pw_si::kA / 4;
+        frame.span(kAtom_x)[i] = (iy + iz) * pw_si::kA / 2 + shift;
+        frame.span(kAtom_y)[i] = (ix + iz) * pw_si::kA / 2 + shift;
+        frame.span(kAtom_z)[i] = (ix + iy) * pw_si::kA / 2 + shift;
     }
-    auto he = std::make_shared<cpu::pw::PawPseudopotential>(source_path("tests/data/pw/He.paw.UPF"));
-    cpu::pw::PW method({he}, 50, true, 400.);
+    frame.span(kAtom_x)[0] += .04;
+    frame.span(kAtom_y)[0] += .02;
+    frame.span(kAtom_z)[0] += .01;
+    frame.span(kAtom_x)[1] -= .03;
+    frame.span(kAtom_y)[1] += .01;
+    frame.span(kAtom_z)[1] -= .02;
+    auto si = std::make_shared<cpu::pw::PawPseudopotential>(source_path("tests/data/pw/Si.paw.UPF"));
+    cpu::pw::PW method({si}, 20, true, 180.);
     method.set_grid({32 * n, 32 * n, 32 * n});
     method.set_max_iter(250);
     method.set_mixing(.25, 8);
@@ -43,6 +53,7 @@ ATV_PERF_CASE(s, {"pw.paw-cpu",
     };
     s.warmup(solve);
     s.measure(1, "call", solve);
+    s.metric("energy_ha", method.last_result().energy_ha, "Ha");
     s.metric("atoms", frame.nlocal(), "count");
     s.metric("scf_iterations", method.last_result().iterations, "count");
 }

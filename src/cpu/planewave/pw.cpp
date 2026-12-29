@@ -361,7 +361,7 @@ struct PW::ScfRun
             compact_density.prepare(compact);
         if (!pw.paw_.empty())
             paw = std::make_unique<internal::PawAugmentation>(prob, pw.result_, pw.rounded_pw92());
-        pw.davidson_->prepare(band_ws, &prob.mesh);
+        pw.davidson_->prepare(band_ws, &prob.mesh, paw != nullptr);
         for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
             panels[ik].prepare(prob.mesh.point(ik), n_bands,
                                paw ? paw->blocks() : std::span<const internal::PawBlock>{});
@@ -819,7 +819,13 @@ void PW::ScfRun::fixed()
         [&] {
             // Only unaccepted sweeps may use the residual schedule.
             pw.sweep_ = {trial_only ? band_tol.current() : band_target, trial_only};
-            pw.davidson_->set_tolerance(internal::fixed_band_solve_target(pw.sweep_.band_tolerance));
+            // The on-site residual uses unscaled projector populations. Once
+            // the predictor reaches its final band target, resolve them below
+            // the working density threshold, including explicit-grid guards.
+            const auto target = paw && (!trial_only || band_tol.at_target())
+                                    ? internal::band_residual_target(density_target)
+                                    : pw.sweep_.band_tolerance;
+            pw.davidson_->set_tolerance(internal::fixed_band_solve_target(target));
             const auto saved_point = ws.point();
             const auto band_point = band_ws.point();
             pw.density_->begin(ws);
@@ -966,9 +972,6 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     // problem/result until the complete candidate has been assembled.
     auto candidate = std::make_unique<internal::PWSetup>();
     auto scratch = std::make_unique<internal::PWWorkspace>();
-    if (!paw_.empty() && (spin_polarized() || (smearing() != electronic::Smearing::none &&
-                                               smearing() != electronic::Smearing::fermi_dirac)))
-        throw std::invalid_argument("PAW requires restricted fixed or Fermi-Dirac occupations");
     internal::setup_pw_problem(frame, potentials(), ecut_ry(), k_points(), *candidate, *scratch,
                                fft_grid().value_or(std::array<int, 3>{}), ecutrho_ry(), radial_);
     // Collinear occupation split: N↑ − N↓ = multiplicity − 1, N↑ + N↓ = n_elec.

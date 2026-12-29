@@ -66,10 +66,35 @@ def test_paw_rejects_mixed_providers():
         atv.pw.PW(potentials=[paw, atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=50)
     with pytest.raises(ValueError, match="PAW"):
         atv.pw.PW(potentials=[paw], ecut_ry=50, xc="LSDA")
-    method = atv.pw.PW(potentials=[paw], ecut_ry=50)
-    method.set_spin(True)
+
+
+def test_paw_set_spin_preserves_restricted_state():
+    method = atv.pw.PW(potentials=[atv.pw.PawPseudopotential(str(DATA))], ecut_ry=50)
+    method.set_spin(False, multiplicity=1)
     with pytest.raises(ValueError, match="PAW"):
+        method.set_spin(True, multiplicity=3)
+    assert not method.spin_polarized
+    assert method.multiplicity == 1
+
+
+@pytest.mark.parametrize("kind", ["gaussian", "methfessel_paxton"])
+def test_paw_set_smearing_preserves_occupations(kind):
+    method = atv.pw.PW(potentials=[atv.pw.PawPseudopotential(str(DATA))], ecut_ry=50)
+    method.set_smearing("fermi_dirac", width_ry=0.03)
+    with pytest.raises(ValueError, match="PAW"):
+        method.set_smearing(kind, width_ry=0.05, order=2)
+    assert (method.smearing, method.degauss, method.mp_order) == ("fermi_dirac", 0.03, 1)
+
+
+def test_paw_density_grid_nyquist_bound():
+    method = atv.pw.PW(potentials=[atv.pw.PawPseudopotential(str(DATA))], ecut_ry=64, ecutrho_ry=600)
+    # floor(4.5 * sqrt(600) / (2 pi)) = 17, strictly below half the extent.
+    method.set_grid([36, 34, 36])
+    with pytest.raises(ValueError, match="PAW fft_grid"):
         method.calc_energy(helium())
+    method.set_grid([36] * 3)
+    method.set_max_iter(1)
+    assert method.calc_energy(helium()).iterations == 1
 
 
 @pytest.mark.parametrize(

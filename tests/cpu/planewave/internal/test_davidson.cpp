@@ -859,7 +859,11 @@ TEST(DavidsonSolver, StepSolvesGeneralizedSingleBandWithZeroBareCoupling)
     ProjectorPanel panel;
     panel.prepare(ws.point(), 1, blocks);
     DavidsonSolver solver(1, 1e-12);
-    solver.prepare(ws);
+    solver.prepare(ws, nullptr, true);
+    // Two columns can coexist in this sphere even with just one band.
+    EXPECT_GE(panel.weighted.capacity(), 2u);
+    EXPECT_GE(panel.coefficients.capacity(), 2u);
+    EXPECT_GE(panel.overlaps.capacity(), 2u);
     std::vector<Complex> seeds{std::sqrt(.5), std::sqrt(.5)};
     solver.step(ws, &seeds, false, &panel);
     EXPECT_NEAR(ws.eigenvalues[0], -1, 1e-12);

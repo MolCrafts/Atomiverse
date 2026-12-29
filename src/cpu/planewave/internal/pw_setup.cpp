@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/pulay_coefficients.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
+#include "atomiverse/cpu/planewave/internal/paw_one_center.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cpu/planewave/internal/radial_table.h"
@@ -30,6 +31,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -199,9 +201,11 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
     std::vector<AccReal> eff_D(n_proj);
     std::vector<int> rotated_l(n_proj);
     std::vector<std::vector<AccReal>> fl_trans(n_proj);
+    std::optional<PawHarmonics> paw;
     // PAW occupations and radial products are in the original projector basis.
     if (upf.paw)
     {
+        paw.emplace(upf.l_max);
         rotated_l = std::move(proj_l);
         fl_trans = std::move(fl_all);
     }
@@ -234,16 +238,18 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
                     continue;
                 const Vec3 q = gv.g[ig] + gv.kvec;
                 const AccReal phase = q[0] * pos_bohr[ia][0] + q[1] * pos_bohr[ia][1] + q[2] * pos_bohr[ia][2];
-                compute_ylm(q[0], q[1], q[2], std::sqrt(q.norm_squared()), l, ylm.data());
+                const double length = q.norm();
+                if (paw)
+                {
+                    const double inv = length > 0 ? 1 / length : 0;
+                    for (int m = 0; m < nm; ++m)
+                        ylm[m] = (*paw)(l * l + m, q[0] * inv, q[1] * inv, q[2] * inv);
+                }
+                else
+                    compute_ylm(q[0], q[1], q[2], length, l, ylm.data());
                 const std::complex<AccReal> atomic_phase(std::cos(phase), -std::sin(phase));
                 for (int m = 0; m < nm; ++m)
-                {
-                    // PAW uses 0, cos(1), sin(1), ... with Condon-Shortley signs.
-                    const int order = (m + 1) / 2;
-                    const int component = upf.paw ? l + (m % 2 ? order : -order) : m;
-                    const double sign = upf.paw && order % 2 ? -1 : 1;
-                    beta(m, ig) = sign * pref * im_l * ylm[component] * fl * atomic_phase;
-                }
+                    beta(m, ig) = pref * im_l * ylm[m] * fl * atomic_phase;
             }
         }
     }
@@ -463,6 +469,9 @@ void set_density_grid(GVectorList& gv0, const std::array<int, 3>& fft_grid, bool
             const auto extent = fft_grid[axis];
             if (extent < minimum[axis] || extent % 2 != 0 || extent > std::numeric_limits<int>::max() / points)
             {
+                if (paw)
+                    throw std::invalid_argument("PAW fft_grid requires even dimensions of at least 2(1 + max |h|) "
+                                                "per axis for retained density indices h and a representable size");
                 throw std::invalid_argument("PW fft_grid requires even dimensions at least as large as "
                                             "the automatic grid");
             }

@@ -33,7 +33,7 @@ std::vector<double> transform(const NcPotentialData& data, const PawOneCenter& c
         const double inv = length > 0 ? 1 / length : 0;
         for (int m = 0; m < (2 * data.l_max + 1) * (2 * data.l_max + 1); ++m)
         {
-            y[m * ng + g] = center.harmonic(m, v[0] * inv, v[1] * inv, v[2] * inv);
+            y[m * ng + g] = center.harmonics()(m, v[0] * inv, v[1] * inv, v[2] * inv);
         }
     }
     for (const auto& channel : center.channels())

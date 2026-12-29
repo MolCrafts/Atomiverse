@@ -396,6 +396,7 @@ void bind_method(nb::module_& m, const char* name)
         .def("set_convergence", &PW::set_convergence, nb::arg("tol"),
              "Stop the SCF when the L2 norm of the density change between two "
              "iterations (dimensionless) is below tol > 0 (default 1e-6). "
+             "For PAW both the Fourier and on-site density residuals must pass. "
              "Self-consistent field (SCF) means the potential is rebuilt from "
              "the density it produced until the two agree.")
         .def_prop_ro("tol", &PW::tol, "SCF convergence threshold on the density change.")
@@ -415,7 +416,7 @@ void bind_method(nb::module_& m, const char* name)
              "Restricted (False, the default: every band doubly occupied, an "
              "even valence-electron count without smearing) or collinear "
              "spin-polarized (True) Kohn-Sham, which solves for the spin-up "
-             "and spin-down densities separately.\n\n"
+             "and spin-down densities separately. PAW requires polarized=False.\n\n"
              "multiplicity M = 2S + 1 needs polarized=True. With fixed "
              "occupations it sets the magnetization exactly: N_up - N_down = "
              "M - 1. With smearing it only seeds the initial spin split. "
@@ -434,7 +435,7 @@ void bind_method(nb::module_& m, const char* name)
             "occupations; 'fermi_dirac', 'methfessel_paxton' and 'gaussian' "
             "spread them over a window of width_ry > 0 [Ry] around the Fermi "
             "level, which is what lets a metal converge on a finite k-mesh. "
-            "An unknown name raises ValueError listing the four.\n\n"
+            "PAW accepts only 'none' and 'fermi_dirac'. An unknown name raises ValueError listing the four.\n\n"
             "order is the Methfessel-Paxton expansion order, read only by "
             "that kind. At order 1, collinear LSDA, PBE, PBEsol, RevPBE and "
             "RPBE retain signed densities. Local polarization is clipped. "
@@ -452,7 +453,9 @@ void bind_method(nb::module_& m, const char* name)
         .def_prop_ro("extra_bands", &PW::extra_bands, "Empty bands solved for when smearing is on.")
         .def("set_grid", &PW::set_grid, nb::arg("fft_grid"),
              "Explicit density/XC FFT grid (nx, ny, nz) in points; each even "
-             "and at least the automatic grid. XC is then integrated on this "
+             "and at least the automatic grid for norm-conserving potentials. "
+             "For PAW the minimum per axis is 2(1 + max |h|) over retained "
+             "density indices h along that axis. XC is then integrated on this "
              "grid. Without this call the size is automatic, with padded XC "
              "quadrature.")
         .def_prop_ro("fft_grid", &PW::fft_grid, "Explicit density/XC FFT grid, None when automatic.")

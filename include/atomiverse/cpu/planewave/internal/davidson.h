@@ -72,7 +72,8 @@ class DavidsonSolver
     /// @brief Size FFT and block scratch for the solve.
     /// @param ws Workspace with the FFT grid.
     /// @param mesh All k-spheres visited by the staged solver.
-    void prepare(const PWWorkspace& ws, const PWKMesh* mesh = nullptr);
+    /// @param paw Reserve the overlap images of the basis and Ritz vectors.
+    void prepare(const PWWorkspace& ws, const PWKMesh* mesh = nullptr, bool paw = false);
 
     /// @brief Prepare the independent starting pool before SCF launch.
     /// @param ws Workspace bound to one local k point.

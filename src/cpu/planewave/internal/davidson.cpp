@@ -51,6 +51,19 @@ constexpr AccReal kPoorWarmStart2 = static_cast<AccReal>(1e-4);
 /// solver's acceptance test.
 constexpr AccReal kNullCorrection2 = static_cast<AccReal>(1e-24);
 
+// Reflection can double the four-band kinetic pool. A warm start appends
+// one Ritz block before rank compaction. Expansion restarts at eight blocks.
+std::size_t subspace_capacity(PWKPointView point, std::size_t bands)
+{
+    std::size_t atomic = 0;
+    for (const auto& atom : point.orbitals)
+        for (const auto& orbital : atom)
+            atomic += n_m_for_l(orbital.l);
+    const auto expansion = std::min<std::size_t>(point.modes.count(), 8 * bands);
+    const auto seeds = atomic >= bands ? atomic : expansion;
+    return std::max(seeds + bands, expansion);
+}
+
 bool real_bloch(const Complex* v, std::span<const int> partner)
 {
     // Relative to the column norm so rescaling a KB projector and its
@@ -183,17 +196,22 @@ void ProjectorPanel::prepare(PWKPointView point, int bands, std::span<const PawB
                 beta.insert(beta.end(), p.beta_G.begin(), p.beta_G.end());
         }
     }
-    overlaps.resize(2 * coupling.size() * bands);
-    if (!blocks.empty())
+    if (blocks.empty())
+        overlaps.resize(2 * coupling.size() * bands);
+    else
     {
         std::size_t total = 0;
         for (const auto& block : blocks)
             total += block.size;
         if (total != coupling.size())
             throw std::invalid_argument("PAW projector count mismatch");
-        weighted.resize(total * bands);
+        const auto capacity = subspace_capacity(point, bands);
+        // Both the initial projection and the correction panels use B†X.
+        // Recursive Q†X has rank + width <= capacity, in complex storage.
+        overlaps.reserve(2 * (capacity * capacity / 4));
+        weighted.reserve(total * capacity);
         ritz.resize(total * bands);
-        coefficients.reserve(total * std::max<std::size_t>(std::size_t{8} * bands, bands + total));
+        coefficients.reserve(total * capacity);
     }
 }
 
@@ -348,12 +366,11 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::
 
 // ── Public interface ──
 
-void DavidsonSolver::prepare(const PWWorkspace& ws, const PWKMesh* mesh)
+void DavidsonSolver::prepare(const PWWorkspace& ws, const PWKMesh* mesh, bool paw)
 {
     const auto reserve_point = [&](PWKPointView point) {
         const std::size_t ng = point.modes.count();
         std::size_t projectors = 0;
-        std::size_t atomic = 0;
         for (const auto& atom : point.projectors)
         {
             for (const auto& p : atom)
@@ -362,18 +379,13 @@ void DavidsonSolver::prepare(const PWWorkspace& ws, const PWKMesh* mesh)
                     projectors += n_m_for_l(p.l);
             }
         }
-        for (const auto& atom : point.orbitals)
-        {
-            for (const auto& orbital : atom)
-                atomic += 2 * orbital.l + 1;
-        }
-
-        // Reflection can double the four-band kinetic pool. A warm
-        // start appends one Ritz block before rank compaction.
         const std::size_t nb = n_bands_;
-        const auto seeds = atomic >= nb ? atomic : std::min(ng, 8 * nb);
-        const auto columns = seeds + nb;
-        const auto capacity = std::max(columns, std::min(ng, 8 * nb));
+        const auto capacity = subspace_capacity(point, nb);
+        if (paw)
+        {
+            metric_.reserve(capacity * ng);
+            ritz_metric_.reserve(nb * ng);
+        }
         basis_.reserve(capacity * ng);
         applied_.reserve(capacity * ng);
         residuals_.reserve(nb * ng);
@@ -381,7 +393,7 @@ void DavidsonSolver::prepare(const PWWorkspace& ws, const PWKMesh* mesh)
         panel_.beta.reserve(projectors * ng);
         // B†X and Q†X never coexist. Recursive Q†X panels have
         // rank + width <= capacity, hence at most capacity²/4 entries.
-        panel_.overlaps.reserve(2 * std::max(projectors * columns, capacity * capacity / 4));
+        panel_.overlaps.reserve(2 * std::max(projectors * capacity, capacity * capacity / 4));
     };
     if (mesh)
     {
