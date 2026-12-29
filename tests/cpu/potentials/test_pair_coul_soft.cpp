@@ -7,9 +7,9 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
+#include "cpu/neighbor/all_pairs_list.h"
 
 #include "cpu/potentials/ghost_charge_helpers.h"
 #include "cpu/potentials/pair_virial_helpers.h"
@@ -38,19 +38,6 @@ cpu::Frame ion_dimer(double r, double q0, double q1)
     f.span(kAtom_tag)[1] = 2;
     f.box = cpu::Box::cubic(50.0);
     return f;
-}
-
-cpu::PairList half_list()
-{
-    cpu::PairList pairs;
-    pairs.inum = 1;
-    pairs.ilist = {0};
-    pairs.numneigh = {1, 0};
-    pairs.firstneigh = {0, 0};
-    pairs.neighbors = {1};
-    pairs.total_pairs = 1;
-    pairs.version = 1;
-    return pairs;
 }
 
 void zero_ef(cpu::Frame& f)
@@ -85,7 +72,7 @@ TEST(PairCoulSoft, LaunchAtLambdaOneMatchesShiftedHardCoulomb)
     const double E_ref = qq * (1.0 / r - 1.0 / rc);
     const double Fr_ref = std::fabs(qq) / (r * r);
 
-    auto pairs = half_list();
+    auto pairs = atv_test::all_pairs_half(2);
     cpu::Frame f_soft = ion_dimer(r, 1.0, -1.0);
     zero_ef(f_soft);
     cpu::Context ctx;
@@ -116,7 +103,7 @@ TEST(PairCoulSoft, LaunchAtIntermediateLambdaMatchesClosedForm)
     const double E_ref = -1.6798214399374538 * scale;
     const double Fr_ref = 0.799660331374428 * scale; // |F|
 
-    auto pairs = half_list();
+    auto pairs = atv_test::all_pairs_half(2);
     auto f = ion_dimer(r, 1.0, -1.0);
     zero_ef(f);
     cpu::Context ctx;
