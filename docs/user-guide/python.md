@@ -2289,6 +2289,16 @@ rotations are projected out. For a crystal use `atv.vibration.Phonon` and
 `PhononDispersion`. Hartree-Fock has an analytic Hessian in
 `atv.scf.RHFHessian`.
 
+### Crystal phonons with Stillinger–Weber silicon
+
+For a periodic metal-unit silicon frame, attach
+`atv.potentials.StillingerWeber("Si")` to `Phonon.set_evaluator` and pass
+`atv.neighbor.NeighborList(sw.neighbor_cutoff, 0.3)` to `set_neighbor`,
+where `sw` is that evaluator. The cutoff excludes the skin. Keep the
+default angular term for diamond silicon. The
+[worked silicon example](../tutorial/methods/response-phonons.md#diamond-silicon-in-python)
+builds the cell, computes force constants and reuses them along a reciprocal path.
+
 ## Monte Carlo: NVT, NPT and μVT
 
 The MD driver above moves atoms by integrating Newton's equations. Monte

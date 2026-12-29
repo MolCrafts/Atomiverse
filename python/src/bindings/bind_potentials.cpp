@@ -122,9 +122,9 @@ void bind_potentials(nb::module_& m)
             "Largest interaction radius in run length units.");
     using SW = cpu::StillingerWeber;
     nb::class_<SW>(m, "StillingerWeber",
-                   "Stillinger-Weber for Evaluate in metal units. Si treats all atoms as "
+                   "Stillinger-Weber for Evaluate, MD and Phonon in metal units. Si treats all atoms as "
                    "silicon. GaN requires atomic_number 31 (Ga) or 7 (N) on every atom. "
-                   "Set threebody=False for the pair term alone.")
+                   "Set threebody=False for the pair term alone. Phonon masses require Z=1..18.")
         .def(
             "__init__",
             [](SW* self, const std::string& name, bool threebody) {
