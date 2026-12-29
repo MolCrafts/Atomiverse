@@ -332,6 +332,7 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     {
         for (int e = 0; e < nv; ++e)
         {
+            particle_holes[1 + (m >= na) - (e >= nva)].emplace_back(m, e);
             for (int n = 0; n < no; ++n)
             {
                 for (int f = 0; f < nv; ++f)
@@ -526,63 +527,6 @@ void UccsdCycle::update()
     {
         cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, ov, no, 1., t1.data(), nv, &ooov(m, 0, 0, 0), ov, 0.,
                     &ring(m, 0, 0, 0), ov);
-        for (int e = 0; e < nv; ++e)
-        {
-            for (int j = 0; j < no; ++j)
-            {
-                for (int b = 0; b < nv; ++b)
-                {
-                    right(m, e, j, b) =
-                        -ovov(m, b, j, e) + left.data()[((m * Nv + b) * Nv + e) * No + j] + ring(m, b, j, e);
-                }
-            }
-        }
-    }
-    // W[me,jb] -= <mn||ef> (t2[jn,fb]/2 + t1[jf] t1[nb]).
-    for (int j = 0; j < no; ++j)
-    {
-        for (int b = 0; b < nv; ++b)
-        {
-            for (int n = 0; n < no; ++n)
-            {
-                for (int f = 0; f < nv; ++f)
-                    left(j, b, n, f) = 0.5 * t2(j, n, f, b) + t1(j, f) * t1(n, b);
-            }
-        }
-    }
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov, ov, ov, -1., interaction.data(), ov, left.data(), ov, 1.,
-                right.data(), ov);
-    for (int i = 0; i < no; ++i)
-    {
-        for (int a = 0; a < nv; ++a)
-        {
-            for (int m = 0; m < no; ++m)
-            {
-                for (int e = 0; e < nv; ++e)
-                    left(i, a, m, e) = t2(i, m, a, e);
-            }
-        }
-    }
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1., left.data(), ov, right.data(), ov, 0.,
-                ring.data(), ov);
-    // t_ie t_ma <mb||je> factors into two fifth-order products.
-    // The first product needs o³v entries. The occupied ladder is idle
-    // and fits it whenever the o²v² ring workspace is too small.
-    auto* half = no > nv ? Wmnij.data() : left.data();
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov * no, no, nv, 1., ovov.data(), nv, t1.data(), nv, 0., half,
-                no);
-    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv * oo, no, 1., t1.data(), nv, half, nv * oo, 0.,
-                right.data(), nv * oo);
-    for (int i = 0; i < no; ++i)
-    {
-        for (int a = 0; a < nv; ++a)
-        {
-            for (int j = 0; j < no; ++j)
-            {
-                for (int b = 0; b < nv; ++b)
-                    ring(i, a, j, b) += right.data()[((a * Nv + b) * No + j) * No + i];
-            }
-        }
     }
     for (int a = 0; a < nv; ++a)
         Fvv(a, a) -= eps_so[no + a];
@@ -591,12 +535,95 @@ void UccsdCycle::update()
 
     // The double residual uses the same two dressed Fock blocks for
     // every excitation. Keep the single residual's Fvv and Foo unchanged.
-    auto* fe = left.data();
-    auto* fm = right.data();
+    auto* fe = tau_h.data();
+    auto* fm = Wmnij.data();
     std::copy_n(Fvv.data(), vv, fe);
     std::copy_n(Foo.data(), oo, fm);
     cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no, -0.5, t1.data(), nv, Fme.data(), nv, 1., fe, nv);
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, no, nv, 0.5, Fme.data(), nv, t1.data(), nv, 1., fm, no);
+
+    // Form the doubles residual in particle–hole pairs. For transfer d on
+    // (m,e), W[me,jb] requires d on (j,b), while G[me,nf] and T[ia,me]
+    // require -d on the other pair. Pack W first, freeing left and ring.
+    // Folding (δ_mj F_be - δ_eb F_mj)/2 into W supplies both Fock terms:
+    // P(ij)P(ab) counts each twice by antisymmetry of T.
+    auto* w = right.data();
+    for (const auto& block : particle_holes)
+    {
+        for (auto [m, e] : block)
+        {
+            for (auto [j, b] : block)
+            {
+                double value = -ovov(m, b, j, e) + left.data()[((m * Nv + b) * Nv + e) * No + j] + ring(m, b, j, e);
+                if (m == j)
+                    value += 0.5 * fe[b * Nv + e];
+                if (e == b)
+                    value -= 0.5 * fm[m * No + j];
+                *w++ = value;
+            }
+        }
+    }
+    // For p pairs of transfer d and q of -d, contract p×q with q×p,
+    // then q×p with p×p. Cost scales as sum_d p²q instead of (ov)³.
+    w = right.data();
+    auto* product = tau_h.data();
+    for (int d = 0; d < 3; ++d)
+    {
+        const auto& block = particle_holes[d];
+        const auto& opposite = particle_holes[2 - d];
+        const int p = static_cast<int>(block.size());
+        const int q = static_cast<int>(opposite.size());
+        if (p && q)
+        {
+            std::size_t k = 0;
+            for (auto [j, b] : block)
+            {
+                for (auto [n, f] : opposite)
+                {
+                    const double t = t2(j, n, b, f);
+                    product[k] = interaction(j, b, n, f);
+                    left.data()[k] = t1(j, f) * t1(n, b) - 0.5 * t;
+                    ring.data()[k++] = t;
+                }
+            }
+            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, p, p, q, -1., product, q, left.data(), q, 1., w, p);
+            // T[ia,me] = T[me,ia]. The output replaces G in the same space.
+            cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, q, p, p, 1., ring.data(), q, w, p, 0., product, p);
+            product += k;
+        }
+        w += block.size() * block.size();
+    }
+    // t_ie t_ma <mb||je> factors into two fifth-order products.
+    // The first product needs o³v entries. The occupied ladder is idle
+    // and fits it whenever the o²v² ring workspace is too small.
+    auto* half = no > nv ? Wmnij.data() : left.data();
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov * no, no, nv, 1., ovov.data(), nv, t1.data(), nv, 0., half,
+                no);
+    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv * oo, no, 1., t1.data(), nv, half, nv * oo, 0.,
+                right.data(), nv * oo);
+    // Combine the two linear singles terms with the same permutation.
+    // Z[ij,ab] = (t_ie <je||ba> - t_ma <ij||mb>)/2. Each term is
+    // already antisymmetric in one pair. Reuse left after the half transform.
+    for (int j = 0; j < no; ++j)
+    {
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, no, vv, nv, -0.5, t1.data(), nv, &ovvv(j, 0, 0, 0), vv,
+                    0., left.data() + j * Nv * Nv, no * vv);
+        for (int i = 0; i < no; ++i)
+            cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no, -0.5, t1.data(), nv, &ooov(i, j, 0, 0), nv,
+                        1., left.data() + (i * No + j) * vv, nv);
+    }
+    product = tau_h.data();
+    for (int d = 0; d < 3; ++d)
+    {
+        for (auto [i, a] : particle_holes[2 - d])
+        {
+            for (auto [j, b] : particle_holes[d])
+            {
+                ring(i, a, j, b) = *product++ + right.data()[((a * Nv + b) * No + j) * No + i] +
+                                   left.data()[((i * No + j) * Nv + a) * Nv + b];
+            }
+        }
+    }
     constexpr auto pair = [](std::size_t a, std::size_t b) {
         const auto hi = std::max(a, b);
         return hi * (hi - 1) / 2 + std::min(a, b);
@@ -647,32 +674,7 @@ void UccsdCycle::update()
             // Mixed pairs are both ascending and same-spin pairs both
             // descending, so the two permutation signs cancel.
             s = oovv(i, j, a, b) + ladder.data()[pair(i, j) * vp + pair(a, b)];
-            for (int e = 0; e < nv; ++e)
-                s += t2(i, j, a, e) * fe[b * Nv + e] - t2(i, j, b, e) * fe[a * Nv + e];
-            for (int m = 0; m < no; ++m)
-                s -= t2(i, m, a, b) * fm[m * No + j] - t2(j, m, a, b) * fm[m * No + i];
-            // P(ij)P(ab) ring
             s += ring(i, a, j, b) - ring(j, a, i, b) - ring(i, b, j, a) + ring(j, b, i, a);
-
-            // + P(ij) einsum('ie,jeba->ijab', t1, ovvv)
-            double v1 = 0.0;
-            double v2 = 0.0;
-            for (int e = 0; e < nv; ++e)
-            {
-                v1 += t1(i, e) * ovvv(j, e, b, a);
-                v2 += t1(j, e) * ovvv(i, e, b, a);
-            }
-            s += v1 - v2;
-
-            // − P(ab) einsum('ma,ijmb->ijab', t1, ooov)
-            double o1 = 0.0;
-            double o2 = 0.0;
-            for (int m = 0; m < no; ++m)
-            {
-                o1 += t1(m, a) * ooov(i, j, m, b);
-                o2 += t1(m, b) * ooov(i, j, m, a);
-            }
-            s -= o1 - o2;
         }
         double next = s / d;
         double delta = next - (j < 0 ? t1(i, a) : t2(i, j, a, b));
