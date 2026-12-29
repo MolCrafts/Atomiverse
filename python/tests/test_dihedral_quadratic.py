@@ -211,8 +211,15 @@ def test_run_signed_torsions(driver, xyz, coefficients, energy, force, stress):
     expected = np.r_[energy, energy, force, stress]
     nonzero = expected != 0
     np.testing.assert_allclose(actual[nonzero], expected[nonzero], rtol=1e-8, atol=0)
-    if xyz[0][0] == 9.1 and len(xyz) == 4:
-        # Roundoff in the sum of the two middle moments.
-        np.testing.assert_allclose(actual[~nonzero], 0, rtol=0, atol=2e-15)
-    else:
-        np.testing.assert_array_equal(actual[~nonzero], 0)
+    # With b along x only Wxy and Wxz need cancellation of moments.
+    cancellation = np.zeros_like(nonzero)
+    if stress[1] != 0 and stress[0] == 0:
+        cancellation[-3:-1] = True
+        np.testing.assert_allclose(actual[cancellation], 0, rtol=0, atol=2e-15)
+    np.testing.assert_array_equal(actual[~(nonzero | cancellation)], 0)
+
+
+@pytest.mark.parametrize("stiffness, target", [([], []), ([1], []), ([-1], [0]), ([np.inf], [0]), ([0], [np.nan])])
+def test_constructor_rejects_invalid_coefficients(stiffness, target):
+    with pytest.raises(ValueError, match="DihedralQuadratic"):
+        atv.potentials.dihedral.Quadratic(stiffness, target)

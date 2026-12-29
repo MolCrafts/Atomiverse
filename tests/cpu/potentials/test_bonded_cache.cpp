@@ -27,3 +27,17 @@ TEST(BondedTupleCache, StaleIsTrueExactlyWhenRowsChange)
     f.set_nghost(0); // borders rebuild
     EXPECT_TRUE(cache.stale(lc));
 }
+
+TEST(BondedTupleCache, InvalidateForgetsIdentityWithoutReleasingTupleStorage)
+{
+    cpu::Frame frame(4);
+    cpu::Context ctx;
+    const cpu::LaunchContext launch{ctx, frame, 0, 0};
+    cpu::md::BondedTupleCache cache;
+    cache.flat.reserve(5);
+    cache.mark_built(launch);
+    const auto capacity = cache.flat.capacity();
+    cache.invalidate();
+    EXPECT_TRUE(cache.stale(launch));
+    EXPECT_EQ(cache.flat.capacity(), capacity);
+}

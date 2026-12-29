@@ -77,14 +77,14 @@ inline void resolve_dihedrals(const LaunchContext& ctx, md::BondedTupleCache& ca
         cache.mark_built(ctx);
 }
 
+template <auto Project = dihedral_geom::forces_from_dE_dphi>
 inline void tally_dihedral(const LaunchContext& ctx, const dihedral_geom::Geometry& g, double derivative,
-                           md::ForceRows tf, md::Voigt6& vir_local, const int* tuple, bool cosine = false)
+                           md::ForceRows tf, md::Voigt6& vir_local, const int* tuple)
 {
     const int i1 = tuple[0];
     const int i2 = tuple[1];
     const int i3 = tuple[2];
     const int i4 = tuple[3];
-    const auto project = cosine ? dihedral_geom::forces_from_dV_dcos : dihedral_geom::forces_from_dE_dphi;
     double f1x = 0;
     double f1y = 0;
     double f1z = 0;
@@ -97,7 +97,7 @@ inline void tally_dihedral(const LaunchContext& ctx, const dihedral_geom::Geomet
     double f4x = 0;
     double f4y = 0;
     double f4z = 0;
-    project(g, derivative, f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z);
+    Project(g, derivative, f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z);
 
     if (ctx.forces_requested)
     {

@@ -1,8 +1,10 @@
 #include "atomiverse/cpu/potentials/dihedral_quadratic.h"
 #include "internal/dihedral_tuples.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 
@@ -73,17 +75,18 @@ void DihedralQuadratic::compute(const LaunchContext& ctx)
                 const auto [stiffness, phi0] = coefficients_[tuple[4]];
                 if (stiffness == 0)
                     continue;
-                const int i = tuple[0], j = tuple[1], k = tuple[2], l = tuple[3];
+                const int i = tuple[0];
+                const int j = tuple[1];
+                const int k = tuple[2];
+                const int l = tuple[3];
                 dihedral_geom::Geometry g;
                 const bool regular = dihedral_geom::fill(x[i], y[i], z[i], x[j], y[j], z[j], x[k], y[k], z[k], x[l],
                                                          y[l], z[l], image, g);
                 const double first = g.b1x * g.b1x + g.b1y * g.b1y + g.b1z * g.b1z;
                 const double last = g.b3x * g.b3x + g.b3y * g.b3y + g.b3z * g.b3z;
                 const double middle = g.b2x * g.b2x + g.b2y * g.b2y + g.b2z * g.b2z;
-                const bool guarded =
-                    !regular || angle_floor * angle_floor * middle *
-                                        std::max(first * g.n1_inv * g.n1_inv, last * g.n2_inv * g.n2_inv) >
-                                    1;
+                const double scale = std::max(first * g.n1_inv * g.n1_inv, last * g.n2_inv * g.n2_inv);
+                const bool guarded = !regular || angle_floor * angle_floor * middle * scale > 1;
                 const double phi = guarded ? guarded_angle(g, first, middle, last)
                                            : std::atan2(g.sin_phi == 0 ? 0.0 : g.sin_phi, g.cos_phi);
                 if (!std::isfinite(phi))
@@ -106,10 +109,13 @@ void DihedralQuadratic::compute(const LaunchContext& ctx)
                 {
                     const double sine = std::sin(phi);
                     derivative /= -(std::abs(sine) < sine_floor ? sine_floor : sine);
+                    internal::tally_dihedral<dihedral_geom::forces_from_dV_dcos>(ctx, g, derivative, rows, virial,
+                                                                                 tuple);
+                    continue;
                 }
-                else if (std::abs(g.sin_phi) < sine_floor)
+                if (std::abs(g.sin_phi) < sine_floor)
                     derivative *= g.sin_phi / sine_floor;
-                internal::tally_dihedral(ctx, g, derivative, rows, virial, tuple, guarded);
+                internal::tally_dihedral(ctx, g, derivative, rows, virial, tuple);
             }
             forces.store(chunk, energy, virial);
         });
