@@ -63,6 +63,7 @@ class Gibbs
     }
 
     /// @brief Score both boxes and jointly accept or reject each transfer.
+    /// After editing coordinates externally, use zero trials to refresh outputs.
     /// @param a First unbonded Frame, with explicit unique tags and positive masses.
     /// @param b Second Frame with matching columns, units and disjoint tags.
     /// @param n_trials Number of direction draws. Zero scores the starting pair.
@@ -77,6 +78,7 @@ class Gibbs
 
   private:
     Evaluate& configurable(int box);
+    [[nodiscard]] std::int64_t validate(const Frame& a, const Frame& b) const;
 
     std::array<Evaluate, 2> plans_;
     std::array<bool, 2> has_list_{};
@@ -85,6 +87,7 @@ class Gibbs
     BigInt attempts_ = 0;
     BigInt accepts_ = 0;
     std::optional<Transfer> last_;
+    std::optional<std::array<std::uint64_t, 2>> published_;
     bool built_ = false;
 };
 } // namespace ATV::cpu::mc

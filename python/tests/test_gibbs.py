@@ -157,3 +157,19 @@ def test_run_rejects_incompatible_units_and_missing_empty_columns():
         chain.run(a, b, 0)
     _same(a, before)
     assert chain.attempts == 0
+
+
+def test_run_rebuilds_identity_columns_at_unchanged_populations():
+    # Equal volumes and populations 2 -> 1 make both directions certain.
+    # The first draw transfers 11 and the reverse draw transfers 33.
+    a = _box(8, [11, 22], [[1, 1, 1], [3, 3, 3]])
+    b = _box(8, [33], [[2, 2, 2]])
+    chain = _chain(1, 0.0)
+    left, right = chain.run(a, b, 2)
+    assert chain.accepts == 2
+    for frame, tags in [(left, [22, 33]), (right, [11])]:
+        atoms = frame["atoms"]
+        np.testing.assert_array_equal(atoms["tag"], tags)
+        np.testing.assert_array_equal(atoms["atomic_number"], tags)
+        np.testing.assert_array_equal(atoms["mass"], np.asarray(tags) + 0.5)
+        np.testing.assert_array_equal(atoms["type_id"], np.asarray(tags) // 11)

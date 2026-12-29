@@ -3,7 +3,8 @@
 What these samplers do
 ----------------------
 Molecular dynamics moves atoms by integrating Newton's equations. Monte
-Carlo proposes configurations by a random walk. Acceptance uses energies. The walk is a *Markov chain* — each configuration
+Carlo proposes configurations by a random walk. Acceptance uses energies.
+The walk is a *Markov chain* — each configuration
 is proposed from the previous one and from nothing else — and one step of
 it is called a **trial**:
 

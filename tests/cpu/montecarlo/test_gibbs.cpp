@@ -62,7 +62,12 @@ TEST(Gibbs, RunRejectsEmptyDonorWithoutRedrawing)
     configure(chain);
     // The first five uniform numbers from mt19937_64(1) are below
     // one half. Only the sixth direction selects the occupied box.
+    chain.run(a, b, 0);
+    const auto first = a.row_revision();
+    const auto second = b.row_revision();
     chain.run(a, b, 5);
+    EXPECT_EQ(a.row_revision(), first);
+    EXPECT_EQ(b.row_revision(), second);
     EXPECT_EQ(chain.attempts(), 5);
     EXPECT_EQ(chain.accepts(), 0);
     ASSERT_TRUE(chain.last());
@@ -160,8 +165,25 @@ TEST(Gibbs, RunRejectsInvalidFrames)
     b.span(kAtom_mass)[0] = 0;
     EXPECT_THROW(chain.run(a, b, 0), std::invalid_argument);
     b.span(kAtom_mass)[0] = 2;
+    b.block("atoms").erase(kAtom_type.key);
+    EXPECT_THROW(chain.run(a, b, 0), std::invalid_argument);
+    b.insert_field(AtomFieldId::type);
     b.ensure_bonded_storage();
     EXPECT_THROW(chain.run(a, b, 0), std::invalid_argument);
 }
 
+TEST(Gibbs, RunRejectsDifferentReducedReferences)
+{
+    cpu::Frame a;
+    cpu::Frame b;
+    a.box = b.box = cpu::Box::cubic(8);
+    units::annotate(a, "lj");
+    units::annotate(b, "lj");
+    units::annotate_reduced_reference(a, {"one", 1., 1., 1.});
+    units::annotate_reduced_reference(b, {"two", 1., 1., 2.});
+    Gibbs chain(1, 1);
+    configure(chain);
+    EXPECT_THROW(chain.run(a, b, 1), std::invalid_argument);
+    EXPECT_EQ(chain.attempts(), 0);
+}
 } // namespace

@@ -80,13 +80,8 @@ void Gibbs::set_units(std::string_view style)
         configurable(box).set_units(style);
 }
 
-void Gibbs::run(Frame& a, Frame& b, BigInt n_trials)
+std::int64_t Gibbs::validate(const Frame& a, const Frame& b) const
 {
-    if (&a == &b || n_trials < 0 || n_trials > std::numeric_limits<BigInt>::max() - attempts_)
-        throw std::invalid_argument("Gibbs requires distinct Frames and a nonnegative trial budget within range");
-    const double thermal = plans_[0].units().thermal_energy(temperature_);
-    if (!std::isfinite(thermal) || thermal <= 0 || !std::isfinite(1 / thermal))
-        throw std::invalid_argument("Gibbs requires finite positive thermal energy and inverse");
     if (units::reduced_reference(a) != units::reduced_reference(b))
         throw std::invalid_argument("Gibbs requires matching reduced references");
     for (const auto* key : {"vx", "vy", "vz", "charge", "image"})
@@ -103,14 +98,13 @@ void Gibbs::run(Frame& a, Frame& b, BigInt n_trials)
         }))
         throw std::invalid_argument("Gibbs requires matching migrating atom columns");
 
-    TransferPolicy policy{1 / thermal, {}};
     std::unordered_set<TagInt> seen;
     seen.reserve(static_cast<std::size_t>(a.nlocal()) + b.nlocal());
     std::int64_t next = std::max(a.meta.get(kNextTag), b.meta.get(kNextTag));
-    std::array<Frame, 2> state{a, b};
+    const Frame* frames[]{&a, &b};
     for (int box = 0; box < 2; ++box)
     {
-        const auto& frame = state[box];
+        const auto& frame = *frames[box];
         if (units::has_frame_units(frame))
             units::require_frame_units(frame, plans_[box].units().style);
         if (frame.has_bonded() || frame.blocks.size() != 1)
@@ -118,7 +112,6 @@ void Gibbs::run(Frame& a, Frame& b, BigInt n_trials)
         const auto volume = frame.box.volume();
         if (!std::isfinite(volume) || volume <= 0 || frame.box.periodic() != std::array{true, true, true})
             throw std::invalid_argument("Gibbs requires fully periodic cells with positive finite volume");
-        policy.log_volume[box] = std::log(volume);
         if (frame.block("atoms").unset("tag") || frame.block("atoms").unset("mass"))
             throw std::invalid_argument("Gibbs requires explicit atoms.tag and atoms.mass");
         const auto tags = frame.span(kAtom_tag);
@@ -134,6 +127,19 @@ void Gibbs::run(Frame& a, Frame& b, BigInt n_trials)
         if (!has_list_[box])
             throw std::invalid_argument("Gibbs requires set_neighbor for both boxes");
     }
+    return next;
+}
+
+void Gibbs::run(Frame& a, Frame& b, BigInt n_trials)
+{
+    if (&a == &b || n_trials < 0 || n_trials > std::numeric_limits<BigInt>::max() - attempts_)
+        throw std::invalid_argument("Gibbs requires distinct Frames and a nonnegative trial budget within range");
+    const double thermal = plans_[0].units().thermal_energy(temperature_);
+    if (!std::isfinite(thermal) || thermal <= 0 || !std::isfinite(1 / thermal))
+        throw std::invalid_argument("Gibbs requires finite positive thermal energy and inverse");
+    const auto next = validate(a, b);
+    const TransferPolicy policy{1 / thermal, {std::log(a.box.volume()), std::log(b.box.volume())}};
+    std::array<Frame, 2> state{a, b};
     if (!built_)
     {
         for (auto& plan : plans_)
@@ -176,13 +182,20 @@ void Gibbs::run(Frame& a, Frame& b, BigInt n_trials)
             ++accepted;
         }
     }
-    for (auto& frame : state)
+    // Rejection of a whole batch on the published pair must also preserve
+    // its allocations, row revisions and tag indices. Never use these
+    // revisions to cache energies: a coordinate edit leaves them unchanged.
+    if (n_trials == 0 || accepted != 0 || published_ != std::array{a.row_revision(), b.row_revision()})
     {
-        frame.meta.set(kNextTag, next);
-        index_owners(frame);
+        for (auto& frame : state)
+        {
+            frame.meta.set(kNextTag, next);
+            index_owners(frame);
+        }
+        a = std::move(state[0]);
+        b = std::move(state[1]);
+        published_ = {a.row_revision(), b.row_revision()};
     }
-    a = std::move(state[0]);
-    b = std::move(state[1]);
     rng_ = random;
     last_ = latest;
     accepts_ += accepted;
