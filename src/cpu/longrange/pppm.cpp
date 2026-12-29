@@ -104,6 +104,34 @@ inline int wrap_k(int g, int K) noexcept
     return g;
 }
 
+// Each y and z index recurs across a whole stencil plane. Wrap it once
+// per particle instead of testing the periodic boundary at every grid point.
+template <int Order>
+std::array<int, Order> stencil_offsets(int base, int extent, int stride)
+{
+    std::array<int, Order> offsets;
+    for (int k = 0; k < Order; ++k)
+        offsets[k] = stride * wrap_k(base + k, extent);
+    return offsets;
+}
+
+// Resolve the validated order once per mesh operation. A fixed stencil width
+// lets the compiler unroll contiguous rows and keep the wrapped indices in
+// registers. All orders retain the same atom and accumulation order.
+template <int Order = 3, typename Operation>
+void with_stencil_order(int order, const Operation& operation)
+{
+    if constexpr (Order < 12)
+    {
+        if (order != Order)
+        {
+            with_stencil_order<Order + 1>(order, operation);
+            return;
+        }
+    }
+    operation.template operator()<Order>();
+}
+
 // Sub-key convention for ATV_PROFILE_SCOPE (this file is its first consumer):
 // "<component>/<region>", one key per region and the SAME key on every mesh
 // arm, so the three-arm matrix is read by comparing like-named rows. The five
@@ -304,25 +332,26 @@ void KSpacePPPM::fill_stencils_(const StorageReal* x, const StorageReal* y, cons
     // [0, K)); the brick path image-maps the stencil back next to the owner in
     // map_stencils_. θ is the centred cardinal B-spline: θ[a] belongs to grid
     // point nx + nlower + a.
-    const int n = order_;
-    const int nlower = longrange::pppm_stencil_lower(n);
+    with_stencil_order(order_, [&]<int n>() {
+        const int nlower = longrange::pppm_stencil_lower(n);
 #pragma omp parallel for schedule(static)
-    for (int i = 0; i < n_local; ++i)
-    {
-        double dtheta[12];
-        const double r[3] = {x[i], y[i], z[i]};
-        for (int d = 0; d < 3; ++d)
+        for (int i = 0; i < n_local; ++i)
         {
-            const double s = inv_cell(d, 0) * r[0] + inv_cell(d, 1) * r[1] + inv_cell(d, 2) * r[2];
-            const int K = K_[d];
-            double u = s * K + offset;
-            u -= std::floor(u / K) * K; // wrap into [0, K)
-            double frac = 0.0;
-            const int nx = longrange::pppm_particle_map(u, n, frac);
-            longrange::bspline(frac, n, &theta_[(3 * std::ptrdiff_t{i} + d) * n], dtheta);
-            base_[3 * i + d] = nx + nlower;
+            double dtheta[12];
+            const double r[3] = {x[i], y[i], z[i]};
+            for (int d = 0; d < 3; ++d)
+            {
+                const double s = inv_cell(d, 0) * r[0] + inv_cell(d, 1) * r[1] + inv_cell(d, 2) * r[2];
+                const int K = K_[d];
+                double u = s * K + offset;
+                u -= std::floor(u / K) * K; // wrap into [0, K)
+                double frac = 0.0;
+                const int nx = longrange::pppm_particle_map(u, n, frac);
+                longrange::bspline(frac, n, &theta_[(3 * std::ptrdiff_t{i} + d) * n], dtheta);
+                base_[3 * i + d] = nx + nlower;
+            }
         }
-    }
+    });
 }
 
 // Neelov & Holm, JCP 132, 234103 (2010). The diagonal half-step removes
@@ -783,52 +812,52 @@ void KSpacePPPM::spread_full_mesh_(const StorageReal* q, int n_local)
     const int K0 = K_[0];
     const int K1 = K_[1];
     const int K2 = K_[2];
-    const int n = order_;
-    std::ranges::fill(dens_full_, 0.0);
-    // Charge spreading on the periodic full mesh: θ[a] lands on grid
-    // point base + a (base = nx + nlower), folded into [0, K).
-    // Threads own disjoint slabs of x planes and each walks every
-    // atom, so every grid point still sums its atoms in index order
-    // (bitwise the serial result) with no private grids.
-    double* __restrict dens = dens_full_.data();
+    with_stencil_order(order_, [&]<int n>() {
+        std::ranges::fill(dens_full_, 0.0);
+        // Charge spreading on the periodic full mesh: θ[a] lands on grid
+        // point base + a (base = nx + nlower), folded into [0, K).
+        // Threads own disjoint slabs of x planes and each walks every
+        // atom, so every grid point still sums its atoms in index order
+        // (bitwise the serial result) with no private grids.
+        double* __restrict dens = dens_full_.data();
 #pragma omp parallel
-    {
-        int tid = 0;
-        int team = 1;
-#ifdef _OPENMP
-        tid = omp_get_thread_num();
-        team = omp_get_num_threads();
-#endif
-        const int lo = static_cast<int>(static_cast<long long>(K0) * tid / team);
-        const int hi = static_cast<int>(static_cast<long long>(K0) * (tid + 1) / team);
-        for (int i = 0; i < n_local; ++i)
         {
-            const double qi = q[i];
-            if (qi == 0.0)
-                continue;
-            const double* thx = &theta_[(3 * std::ptrdiff_t{i} + 0) * n];
-            const double* thy = &theta_[(3 * std::ptrdiff_t{i} + 1) * n];
-            const double* thz = &theta_[(3 * std::ptrdiff_t{i} + 2) * n];
-            const int b0 = base_[3 * i + 0];
-            const int b1 = base_[3 * i + 1];
-            const int b2 = base_[3 * i + 2];
-            for (int a = 0; a < n; ++a)
+            int tid = 0;
+            int team = 1;
+#ifdef _OPENMP
+            tid = omp_get_thread_num();
+            team = omp_get_num_threads();
+#endif
+            const int lo = static_cast<int>(static_cast<long long>(K0) * tid / team);
+            const int hi = static_cast<int>(static_cast<long long>(K0) * (tid + 1) / team);
+            for (int i = 0; i < n_local; ++i)
             {
-                const int g0 = wrap_k(b0 + a, K0);
-                if (g0 < lo || g0 >= hi)
+                const double qi = q[i];
+                if (qi == 0.0)
                     continue;
-                const double wa = qi * thx[a];
-                for (int b = 0; b < n; ++b)
+                const double* thx = &theta_[(3 * std::ptrdiff_t{i} + 0) * n];
+                const double* thy = &theta_[(3 * std::ptrdiff_t{i} + 1) * n];
+                const double* thz = &theta_[(3 * std::ptrdiff_t{i} + 2) * n];
+                const int b0 = base_[3 * i + 0];
+                const auto row = stencil_offsets<n>(base_[3 * i + 1], K1, K2);
+                const auto column = stencil_offsets<n>(base_[3 * i + 2], K2, 1);
+                for (int a = 0; a < n; ++a)
                 {
-                    const int g1 = wrap_k(b1 + b, K1);
-                    const double wab = wa * thy[b];
-                    const int plane = K2 * (g1 + K1 * g0);
-                    for (int c = 0; c < n; ++c)
-                        dens[plane + wrap_k(b2 + c, K2)] += wab * thz[c];
+                    const int g0 = wrap_k(b0 + a, K0);
+                    if (g0 < lo || g0 >= hi)
+                        continue;
+                    const double wa = qi * thx[a];
+                    for (int b = 0; b < n; ++b)
+                    {
+                        const double wab = wa * thy[b];
+                        const int plane = row[b] + K2 * K1 * g0;
+                        for (int c = 0; c < n; ++c)
+                            dens[plane + column[c]] += wab * thz[c];
+                    }
                 }
             }
-        }
-    } // omp parallel
+        } // omp parallel
+    });
 }
 
 double KSpacePPPM::solve_full_mesh_(const LaunchContext& ctx, double vol, double (&stress)[6])
@@ -934,50 +963,50 @@ void KSpacePPPM::interpolate_full_mesh_(const StorageReal* q, int n_local, doubl
     const int K0 = K_[0];
     const int K1 = K_[1];
     const int K2 = K_[2];
-    const int n = order_;
-    const std::size_t ntot = dens_full_.size();
-    const double* __restrict ex = field_full_.data();
-    const double* __restrict ey = ex + ntot;
-    const double* __restrict ez = ey + ntot;
+    with_stencil_order(order_, [&]<int n>() {
+        const std::size_t ntot = dens_full_.size();
+        const double* __restrict ex = field_full_.data();
+        const double* __restrict ey = ex + ntot;
+        const double* __restrict ez = ey + ntot;
 #pragma omp parallel for schedule(static)
-    for (int i = 0; i < n_local; ++i)
-    {
-        const double qi = q[i];
-        if (qi == 0.0)
-            continue;
-        const double* thx = &theta_[(3 * std::ptrdiff_t{i} + 0) * n];
-        const double* thy = &theta_[(3 * std::ptrdiff_t{i} + 1) * n];
-        const double* thz = &theta_[(3 * std::ptrdiff_t{i} + 2) * n];
-        const int b0 = base_[3 * i + 0];
-        const int b1 = base_[3 * i + 1];
-        const int b2 = base_[3 * i + 2];
-        double ax = 0;
-        double ay = 0;
-        double az = 0;
-        for (int a = 0; a < n; ++a)
+        for (int i = 0; i < n_local; ++i)
         {
-            const int g0 = wrap_k(b0 + a, K0);
-            const double tx = thx[a];
-            for (int b = 0; b < n; ++b)
+            const double qi = q[i];
+            if (qi == 0.0)
+                continue;
+            const double* thx = &theta_[(3 * std::ptrdiff_t{i} + 0) * n];
+            const double* thy = &theta_[(3 * std::ptrdiff_t{i} + 1) * n];
+            const double* thz = &theta_[(3 * std::ptrdiff_t{i} + 2) * n];
+            const int b0 = base_[3 * i + 0];
+            const auto row = stencil_offsets<n>(base_[3 * i + 1], K1, K2);
+            const auto column = stencil_offsets<n>(base_[3 * i + 2], K2, 1);
+            double ax = 0;
+            double ay = 0;
+            double az = 0;
+            for (int a = 0; a < n; ++a)
             {
-                const int g1 = wrap_k(b1 + b, K1);
-                const int plane = K2 * (g1 + K1 * g0);
-                const double txy = tx * thy[b];
-                for (int c = 0; c < n; ++c)
+                const int g0 = wrap_k(b0 + a, K0);
+                const double tx = thx[a];
+                for (int b = 0; b < n; ++b)
                 {
-                    const int g = plane + wrap_k(b2 + c, K2);
-                    const double w = txy * thz[c];
-                    ax += ex[g] * w;
-                    ay += ey[g] * w;
-                    az += ez[g] * w;
+                    const int plane = row[b] + K2 * K1 * g0;
+                    const double txy = tx * thy[b];
+                    for (int c = 0; c < n; ++c)
+                    {
+                        const int g = plane + column[c];
+                        const double w = txy * thz[c];
+                        ax += ex[g] * w;
+                        ay += ey[g] * w;
+                        az += ez[g] * w;
+                    }
                 }
             }
+            const double scale = -coulomb * qi;
+            f[0][i] += static_cast<AccReal>(scale * ax);
+            f[1][i] += static_cast<AccReal>(scale * ay);
+            f[2][i] += static_cast<AccReal>(scale * az);
         }
-        const double scale = -coulomb * qi;
-        f[0][i] += static_cast<AccReal>(scale * ax);
-        f[1][i] += static_cast<AccReal>(scale * ay);
-        f[2][i] += static_cast<AccReal>(scale * az);
-    }
+    });
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the two mesh arms and the MPI steps between them, in the order they run

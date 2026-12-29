@@ -448,3 +448,23 @@ TEST(KSpacePPPM, LaunchRejectsTiltAfterStaggeredSetup)
     EXPECT_THROW(mesh.launch({ctx, frame, 0, 0}), std::invalid_argument);
     mesh.destroy({ctx, frame});
 }
+
+TEST(KSpacePPPM, BuildRejectsOpenStaggeredCell)
+{
+    cpu::Frame frame(2);
+    frame.box = cpu::Box(Mat3::diagonal(30, 30, 30), {true, true, false});
+    cpu::Context ctx;
+    cpu::KSpacePPPM mesh(0.32, 2.0, 5, std::nullopt, true);
+    EXPECT_THROW(mesh.build({ctx, frame}), std::invalid_argument);
+}
+
+#ifdef ATV_HAS_MPI
+TEST(KSpacePPPM, BuildRejectsDistributedStaggeredMeshBeforeExchange)
+{
+    NonuniformCuts run;
+    run.dd.cuts[0] = {0.0, 0.5, 1.0};
+    auto frame = make_rocksalt(2.8, 2);
+    cpu::KSpacePPPM mesh(0.32, 2.0, 5, std::nullopt, true);
+    EXPECT_THROW(mesh.build({run.ctx, frame}), std::invalid_argument);
+}
+#endif
