@@ -17,7 +17,7 @@ and reconstruct the unbiased free energy afterwards (WHAM, TI).
 
 | Topic | Roadmap |
 | ----- | ------- |
-| NVT / NPT / GCMC | [Sampling §1](../roadmap/sampling.md#1-monte-carlo) |
+| NVT / NPT / GCMC / semigrand | [Sampling §1](../roadmap/sampling.md#1-monte-carlo) |
 | Umbrella, metaD, REMD | [Sampling §2](../roadmap/sampling.md#2-enhanced-sampling) |
 | TI, WHAM, Widom | [Sampling §3](../roadmap/sampling.md#3-free-energy) |
 
@@ -27,7 +27,7 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 ## Practice pointers
 
 - `cpu::mc::MC` runs single-rank equilibrium sampling with `set_nvt`,
-  `set_npt`, `set_gcmc` or a custom `set_outcome` policy and a mover. `cpu::mc::KMC` inherits
+  `set_npt`, `set_gcmc`, `set_semigrand` or a custom `set_outcome` policy and a mover. `cpu::mc::KMC` inherits
   the run lifecycle and uses `set_event` and `set_selector` for continuous-time sampling.
 - Bias: `DistanceCV` / `AngleCV` / `DihedralCV` + `HarmonicBias` or
   `Metadynamics` / `Metadynamics1D`.
@@ -375,7 +375,77 @@ for trials in (0, 1, 1):
 
 A rejected translation increments attempts and restores the coordinates
 and periodic images. To measure forces and virial, use Evaluate on a
-copy of the resolved state. MC requests energy only.
+copy of the resolved state. The translation sampler requests energy only.
+
+## Sample a binary composition at fixed volume
+
+Use a semigrand ensemble when the total number of particles is fixed but
+their force-field labels can change. For equal masses the momentum factors
+cancel. A labelled configuration with $N_B$ sites of type B has weight
+
+$$
+\pi \propto \exp[-\beta(U-\Delta\mu N_B)],\qquad
+\Delta\mu=\mu_B-\mu_A,\qquad \beta=1/(k_B T).
+$$
+
+Pick one of the $M$ A or B sites uniformly and flip its label. The reverse
+proposal picks the same site with probability $1/M$. With $s=+1$ for A to B
+and $s=-1$ for B to A, accept with probability
+
+$$
+\min\{1, \exp[-\beta( U' - U - s\Delta\mu)]\}.
+$$
+
+A positive difference favours B. If both labels interact identically,
+$N_B$ is binomial with $p_B=1/(1+\exp(-\beta\Delta\mu))$. The variance
+of the B fraction is $p_B(1-p_B)/M$. The different ways to assign labels
+already supply the binomial multiplicity. Adding a population ratio to
+the acceptance rule would count it twice.
+
+Here only the first site can flip. It interacts across the periodic boundary
+with a spectator of type 2. The two labels have different well depths, so
+the ideal value $p_B=3/4$ need not hold.
+
+```python
+from math import log
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(8.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.25, 7.5, 4.0]))
+atoms.insert("y", np.array([3.0, 2.0, 6.0]))
+atoms.insert("z", np.array([3.0, 2.5, 6.0]))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.array([0, 2, 2], dtype=np.uint64))
+frame["atoms"] = atoms
+
+pair = atv.potentials.pair
+rows = [pair.LJTypeCoeff(0, 2, 1.0, 1.0), pair.LJTypeCoeff(1, 2, 0.5, 1.0)]
+mc = atv.montecarlo.MC(seed=7, units="lj")
+mc.set_semigrand(temperature=1.0, delta_mu=log(3))
+move = atv.montecarlo.TransmutationMove(0, 1)
+mc.set_mover(move)
+print(move.type_a, move.type_b)
+mc.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+mc.set_evaluator(pair.LJCut(rows, 2.5, energy_shift=True))
+mc.run(frame, 100)
+print(frame["atoms"]["type_id"], frame.meta["energy"], frame["atoms"]["fx"])
+print(mc.attempts("a_to_b"), mc.accepts("b_to_a"))
+```
+
+The mass check and the random draw require all sites on one rank or a full
+replica. In C++, choose the ensemble and its mover before `build()`. A built
+chain cannot switch into or out of semigrand sampling.
+
+Each trial contributes to the sample, including a rejection. The chemical
+work affects only acceptance. After rejection the driver restores the
+original row and scores it again, so energy and forces describe the
+configuration you keep.
 
 ## Estimate a density of states with Wang–Landau
 
@@ -1045,6 +1115,64 @@ is singular at 1, so omit that endpoint. To evaluate soft Coulomb instead,
 import `CoulSoft` from the same module, supply `CoulSoft(cutoff=8, sigma_c=3)`
 and include a per-atom `charge` column in elementary charges. Collect the
 energy differences over an ensemble for subsequent free-energy analysis.
+
+### Thermodynamic integration across windows
+
+For a selective build, run `python -m atomiverse config evaluate potentials neighbor --src .`
+from the Atomiverse checkout root with the molpy checkout available.
+
+For thermodynamic integration (TI), measure the energy and its derivative
+at the coupling where each snapshot was sampled. Supply windows in the
+order you want to read them. They can have different numbers of samples
+and need no regular spacing in λ.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+
+def snapshot(distance):
+    frame = molpy.Frame()
+    atv.units.annotate(frame, "real")
+    frame.box = molpy.Box.cube(30.0)
+    atoms = molpy.Block()
+    atoms.insert("x", np.array([1.0, 1.0 + distance]))
+    atoms.insert("y", np.ones(2))
+    atoms.insert("z", np.ones(2))
+    atoms.insert("mass", np.full(2, 12.0))
+    atoms.insert("type_id", np.zeros(2, dtype=np.uint32))
+    atoms.insert("charge", np.array([0.5, -0.5]))
+    frame["atoms"] = atoms
+    return frame
+
+
+windows = [
+    ("off", 0.0, 300.0, [(1, snapshot(3.1))]),
+    ("middle", 0.4, 300.0, [(1, snapshot(3.2)), (2, snapshot(3.3))]),
+    ("on", 1.0, 300.0, [(1, snapshot(3.0))]),
+]
+neighbor = atv.neighbor.NeighborList(8, 0.3)
+term = atv.potentials.pair.LJSoft(0.5, 3, 8, p=2)
+for row in atv.sampling.ti_windows(term, neighbor, windows, units="real"):
+    print(row.state, row.sample_id, row.lambda_, row.temperature, row.units_style, row.energy, row.dU_dlambda)
+```
+
+Each window supplies a nonempty state label, λ, a finite positive
+temperature and an iterable of (ID, Frame) pairs. Use integers or nonempty
+strings for IDs, unique within each window. Keep atom order, charges,
+topology, annotated unit style and any reduced LJ reference fixed. The
+neighbor cutoff must cover the interaction. For the Coulomb contribution
+replace the term with `atv.potentials.pair.CoulSoft(8, 3, p=2)`, keeping
+the charge column. Each call measures one interaction.
+
+Each immutable `TIRecord` holds the sample's energy and analytic dU/dλ
+in run energy units (kcal/mol here, with temperature in K). The pair loop
+accumulates both in one evaluation on a copy. Earlier Frame results and
+the caller's term stay unchanged. At λ = 0 the energy vanishes but the
+derivative can be nonzero. At λ = 1 use p ≥ 1 and avoid overlapping sites.
+For an isothermal free energy, average dU/dλ within each equilibrium
+window at the same temperature and integrate those means over λ externally.
 
 ## Measure switching work
 

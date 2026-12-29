@@ -14,6 +14,7 @@
 #include <ranges>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -27,6 +28,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/scf/basis_eval.h"
 #include "atomiverse/cpu/scf/grid.h"
+#include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/one_electron.h"
@@ -1314,26 +1316,6 @@ ExcitedStatesResult TDHF<Method>::solve(int n_states, ExcitationChannel channel)
 namespace
 {
 
-/// @brief Four-index MO transform: out[p,q,r,s] = Σ C0(μ,p) C1(ν,q) C2(λ,r)
-///        C3(σ,s) T[μνλσ] (chemist order). Same reshape/dot pattern as
-///        OrbitalHessian::transform_block_.
-xt::xtensor<double, 4> mo_transform_eri(const xt::xtensor<double, 4>& eri_ao, const RealMatrix& C0,
-                                        const RealMatrix& C1, const RealMatrix& C2, const RealMatrix& C3)
-{
-    xt::xtensor<double, 4> cur;
-    const RealMatrix* Cs[4] = {&C3, &C2, &C1, &C0};
-    for (int round = 0; round < 4; ++round)
-    {
-        const auto& input = round == 0 ? eri_ao : cur;
-        const auto sh = input.shape();
-        auto flat = xt::reshape_view(input, {sh[0] * sh[1] * sh[2], sh[3]});
-        xt::xtensor<double, 2> h = xt::linalg::dot(flat, *Cs[round]);
-        auto next = xt::reshape_view(h, {sh[0], sh[1], sh[2], Cs[round]->shape()[1]});
-        cur.assign(xt::transpose(next, {3, 0, 1, 2}));
-    }
-    return cur;
-}
-
 /// @brief Occupied / virtual column indices for integer occupations on one
 ///        spin channel (f = 1 ⇔ occupied, f = 0 ⇔ virtual).
 void split_occ_virt(const RealVector& f, std::vector<int>& occ, std::vector<int>& virt)
@@ -1361,8 +1343,9 @@ void split_occ_virt(const RealVector& f, std::vector<int>& occ, std::vector<int>
 }
 
 /// @brief Extract occupied / virtual coefficient blocks from C.
-void coeff_blocks(const RealMatrix& C, const std::vector<int>& occ, const std::vector<int>& virt, RealMatrix& Co,
-                  RealMatrix& Cv)
+template <typename Matrix>
+void coeff_blocks(const RealMatrix& C, const std::vector<int>& occ, const std::vector<int>& virt, Matrix& Co,
+                  Matrix& Cv)
 {
     const std::size_t n_ao = C.shape()[0];
     const int no = static_cast<int>(occ.size());
@@ -1848,152 +1831,170 @@ std::vector<double> TDDFT<UKS>::calc_forces(cpu::Frame& frame, int state) const
 namespace
 {
 
-struct SfIdx
+struct SfSpin
 {
-    bool alpha_to_beta = false;
-    int no = 0;
-    int nv = 0;
-    int nov = 0;
-    std::vector<int> occ_a, virt_a, occ_b, virt_b;
-    RealMatrix Ca, Cb;
-    RealVector ea, eb;
+    using Spin = SlaterDeterminant::Spin;
+    SfSpin(const SlaterDeterminant& det, Spin spin) : energy(det.orbital_energies(spin))
+    {
+        split_occ_virt(det.occupations(spin), occ, virt);
+        coeff_blocks(det.coefficients(spin), occ, virt, Co, Cv);
+    }
+
+    const RealVector& energy;
+    std::vector<int> occ, virt;
+    xt::xtensor<double, 2> Co, Cv;
 };
 
-template <typename Method>
-SfIdx sf_indices(const Method& mf, int n_states, int nov_cap, const char* entry, const char* cap_tail)
+// Spin orthogonality removes the direct term. Each A block couples flips
+// within a single direction, with virtual index varying fastest.
+RealMatrix sf_cis_A(const SfSpin& from, const SfSpin& to, const xt::xtensor<double, 4>& eri,
+                    const internal::ExactJK* cache)
 {
-    if (!mf.has_result())
-        throw std::runtime_error(std::string(entry) + ": no SCF result — call calc_energy(frame) first");
-    const SlaterDeterminant& det = mf.determinant();
-    if (det.restricted() || det.generalized())
-        throw std::runtime_error(std::string(entry) + ": requires an unrestricted (UHF) determinant");
-
-    using Spin = SlaterDeterminant::Spin;
-    SfIdx s;
-    s.Ca = det.coefficients(Spin::alpha);
-    s.Cb = det.coefficients(Spin::beta);
-    s.ea = det.orbital_energies(Spin::alpha);
-    s.eb = det.orbital_energies(Spin::beta);
-    split_occ_virt(det.occupations(Spin::alpha), s.occ_a, s.virt_a);
-    split_occ_virt(det.occupations(Spin::beta), s.occ_b, s.virt_b);
-    const int noa = static_cast<int>(s.occ_a.size());
-    const int nva = static_cast<int>(s.virt_a.size());
-    const int nob = static_cast<int>(s.occ_b.size());
-    const int nvb = static_cast<int>(s.virt_b.size());
-    s.alpha_to_beta = (noa >= nob);
-    s.no = s.alpha_to_beta ? noa : nob;
-    s.nv = s.alpha_to_beta ? nvb : nva;
-    if (s.no == 0 || s.nv == 0)
+    const auto ijab = cache ? ao2mo_cached_ov(*cache, from.Co, from.Co, to.Cv, to.Cv)
+                            : internal::ao2mo_block(eri, from.Co, from.Co, to.Cv, to.Cv);
+    const auto nv = to.virt.size();
+    const auto n = from.occ.size() * nv;
+    RealMatrix A = xt::empty<double>({n, n});
+    for (std::size_t col = 0; col < n; ++col)
     {
-        throw std::runtime_error(std::string(entry) + ": empty SF manifold (need majority occupied and "
-                                                      "minority virtual orbitals — no fallback)");
-    }
-    s.nov = s.no * s.nv;
-    if (n_states < 1 || n_states > s.nov)
-    {
-        throw std::invalid_argument(std::string(entry) + ": n_states = " + std::to_string(n_states) +
-                                    " outside [1, n_ov = " + std::to_string(s.nov) + "]");
-    }
-    if (s.nov > nov_cap)
-        throw std::runtime_error(std::string(entry) + ": n_ov = " + std::to_string(s.nov) + cap_tail);
-    return s;
-}
-
-void sf_mo_blocks(const SfIdx& s, RealMatrix& Co, RealMatrix& Cv)
-{
-    if (s.alpha_to_beta)
-    {
-        RealMatrix dummy_v;
-        RealMatrix dummy_o;
-        coeff_blocks(s.Ca, s.occ_a, s.virt_a, Co, dummy_v);
-        coeff_blocks(s.Cb, s.occ_b, s.virt_b, dummy_o, Cv);
-    }
-    else
-    {
-        RealMatrix dummy_v;
-        RealMatrix dummy_o;
-        coeff_blocks(s.Cb, s.occ_b, s.virt_b, Co, dummy_v);
-        coeff_blocks(s.Ca, s.occ_a, s.virt_a, dummy_o, Cv);
-    }
-}
-
-void symmetrize_matrix(RealMatrix& M)
-{
-    const int n = static_cast<int>(M.shape()[0]);
-    for (int p = 0; p < n; ++p)
-    {
-        for (int q = p + 1; q < n; ++q)
+        const auto j = col / nv;
+        const auto b = col % nv;
+        for (std::size_t row = 0; row <= col; ++row)
         {
-            const double avg = 0.5 * (M(static_cast<std::size_t>(p), static_cast<std::size_t>(q)) +
-                                      M(static_cast<std::size_t>(q), static_cast<std::size_t>(p)));
-            M(static_cast<std::size_t>(p), static_cast<std::size_t>(q)) = avg;
-            M(static_cast<std::size_t>(q), static_cast<std::size_t>(p)) = avg;
+            const auto i = row / nv;
+            const auto a = row % nv;
+            A(row, col) = A(col, row) = -0.5 * (ijab(i, j, a, b) + ijab(j, i, b, a));
         }
+        A(col, col) += to.energy(to.virt[b]) - from.energy(from.occ[j]);
     }
-}
-
-RealMatrix sf_cis_A(const SfIdx& s, const xt::xtensor<double, 4>& ijab)
-{
-    const int no = s.no;
-    const int nv = s.nv;
-    const int nov = s.nov;
-    RealMatrix A = xt::zeros<double>({static_cast<std::size_t>(nov), static_cast<std::size_t>(nov)});
-    for (int i = 0; i < no; ++i)
-    {
-        for (int a = 0; a < nv; ++a)
-        {
-            const int p = i * nv + a;
-            const int ii =
-                s.alpha_to_beta ? s.occ_a[static_cast<std::size_t>(i)] : s.occ_b[static_cast<std::size_t>(i)];
-            const int aa =
-                s.alpha_to_beta ? s.virt_b[static_cast<std::size_t>(a)] : s.virt_a[static_cast<std::size_t>(a)];
-            const double e_virt =
-                s.alpha_to_beta ? s.eb(static_cast<std::size_t>(aa)) : s.ea(static_cast<std::size_t>(aa));
-            const double e_occ =
-                s.alpha_to_beta ? s.ea(static_cast<std::size_t>(ii)) : s.eb(static_cast<std::size_t>(ii));
-            A(static_cast<std::size_t>(p), static_cast<std::size_t>(p)) = e_virt - e_occ;
-            for (int j = 0; j < no; ++j)
-            {
-                for (int b = 0; b < nv; ++b)
-                {
-                    const int q = j * nv + b;
-                    A(static_cast<std::size_t>(p), static_cast<std::size_t>(q)) -=
-                        ijab(static_cast<std::size_t>(i), static_cast<std::size_t>(j), static_cast<std::size_t>(a),
-                             static_cast<std::size_t>(b));
-                }
-            }
-        }
-    }
-    symmetrize_matrix(A);
     return A;
 }
 
-RealMatrix sf_cis_B(const SfIdx& s, const xt::xtensor<double, 4>& ibaj)
+// LAPACK stores a conjugate pair in adjacent real and imaginary columns.
+// Both members have the same metric and residual at the reported real pole.
+std::vector<double> sf_roots(const RealMatrix& matrix, std::size_t forward, bool tda)
 {
-    const int no = s.no;
-    const int nv = s.nv;
-    const int nov = s.nov;
-    RealMatrix B = xt::zeros<double>({static_cast<std::size_t>(nov), static_cast<std::size_t>(nov)});
-    for (int i = 0; i < no; ++i)
+    RealVector wr;
+    RealVector wi;
+    RealMatrix vectors;
+    if (tda)
     {
-        for (int a = 0; a < nv; ++a)
+        std::tie(wr, vectors) = xt::linalg::eigh(matrix);
+        wi = xt::zeros<double>({forward});
+    }
+    else
+    {
+        linalg::eig_nonsymmetric(matrix, wr, wi, &vectors, "SfTDHF::solve");
+    }
+
+    const RealMatrix applied = xt::linalg::dot(matrix, vectors);
+    std::vector<double> roots;
+    roots.reserve(forward);
+    for (std::size_t k = 0; k < wr.size();)
+    {
+        const std::size_t width = wi(k) == 0.0 ? 1 : 2;
+        const double omega = wr(k);
+        if (!std::isfinite(omega) || !std::isfinite(wi(k)))
+            throw std::runtime_error("Spin-flip response: nonfinite eigenvalue");
+        if (tda || (omega > 1e-8 && std::abs(wi(k)) <= 1e-9))
         {
-            const int p = i * nv + a;
-            for (int j = 0; j < no; ++j)
+            double metric = 0.0;
+            double residual2 = 0.0;
+            for (std::size_t col = k; col < k + width; ++col)
             {
-                for (int b = 0; b < nv; ++b)
+                for (std::size_t row = 0; row < wr.size(); ++row)
                 {
-                    const int q = j * nv + b;
-                    // B_ia,jb = -(ib|aj)
-                    B(static_cast<std::size_t>(p), static_cast<std::size_t>(q)) -=
-                        ibaj(static_cast<std::size_t>(i), static_cast<std::size_t>(b), static_cast<std::size_t>(a),
-                             static_cast<std::size_t>(j));
+                    const double v = vectors(row, col);
+                    metric += row < forward ? v * v : -v * v;
+                    const double r = applied(row, col) - omega * v;
+                    residual2 += r * r;
                 }
             }
+            if (!std::isfinite(metric) || !std::isfinite(residual2))
+                throw std::runtime_error("Spin-flip response: nonfinite eigenvector or residual");
+            if (tda || metric > 1e-10)
+            {
+                // ||(JH - omega) z|| / sqrt(z†Jz) in Hartree (J = I for TDA).
+                if (metric <= 0.0 || std::sqrt(residual2 / metric) > 1e-9)
+                    throw std::runtime_error("Spin-flip response: eigenpair residual exceeds 1e-9 Ha");
+                roots.insert(roots.end(), width, omega);
+            }
         }
+        k += width;
     }
-    symmetrize_matrix(B);
-    return B;
+    std::ranges::sort(roots);
+    return roots;
+}
+
+ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pack, const internal::ExactJK* cache,
+                                int n_states, bool tda)
+{
+    if (!mf.has_result() || !mf.converged())
+        throw std::runtime_error("Spin-flip response: converge UHF with calc_energy(frame) first");
+    const auto& det = mf.determinant();
+    if (det.restricted() || det.generalized())
+        throw std::runtime_error("Spin-flip response requires an unrestricted determinant");
+
+    const SfSpin alpha(det, SfSpin::Spin::alpha);
+    const SfSpin beta(det, SfSpin::Spin::beta);
+    const bool lower = alpha.occ.size() >= beta.occ.size();
+    const auto& major = lower ? alpha : beta;
+    const auto& minor = lower ? beta : alpha;
+    const auto p = major.occ.size() * minor.virt.size();
+    const auto q = tda ? 0 : minor.occ.size() * major.virt.size();
+    if (p == 0)
+        throw std::runtime_error("Spin-flip response needs majority occupied and minority virtual orbitals");
+    if (n_states < 1 || static_cast<std::size_t>(n_states) > p)
+        throw std::invalid_argument("Spin-flip response: n_states outside [1, " + std::to_string(p) + "]");
+    const std::size_t cap = tda ? 512 : 256;
+    if (p > cap)
+        throw std::runtime_error("Spin-flip response exceeds dense threshold " + std::to_string(cap));
+
+    xt::xtensor<double, 4> scratch;
+    if (!cache && !pack.ERI.size())
+        scratch = pack.eri_working();
+    const auto& eri = pack.ERI.size() ? pack.ERI : scratch;
+    RealMatrix matrix = sf_cis_A(major, minor, eri, cache);
+    if (q != 0)
+    {
+        // JH = [[A_F, C], [-Cᵀ, -A_R]]. Exchange couples X_F only to
+        // the opposite direction Y_R, so C is generally rectangular.
+        RealMatrix full = xt::empty<double>({p + q, p + q});
+        xt::view(full, xt::range(0, p), xt::range(0, p)) = matrix;
+        xt::view(full, xt::range(p, p + q), xt::range(p, p + q)) = -sf_cis_A(minor, major, eri, cache);
+        const auto ibaj = cache ? ao2mo_cached_ov(*cache, major.Co, major.Cv, minor.Cv, minor.Co)
+                                : internal::ao2mo_block(eri, major.Co, major.Cv, minor.Cv, minor.Co);
+        const auto na = minor.virt.size();
+        const auto nb = major.virt.size();
+        for (std::size_t col = 0; col < q; ++col)
+        {
+            for (std::size_t row = 0; row < p; ++row)
+            {
+                const double exchange = ibaj(row / na, col % nb, row % na, col / nb);
+                full(row, p + col) = -exchange;
+                full(p + col, row) = exchange;
+            }
+        }
+        matrix = std::move(full);
+    }
+
+    const auto roots = sf_roots(matrix, p, tda);
+    const auto count = static_cast<std::size_t>(n_states);
+    if (roots.size() < count)
+    {
+        throw std::runtime_error("SfTDHF::solve: only " + std::to_string(roots.size()) +
+                                 " positive real roots of positive norm (need " + std::to_string(count) + ")");
+    }
+
+    ExcitedStatesResult out;
+    out.channel = ExcitationChannel::triplet;
+    out.tda = tda;
+    out.oscillator_strength.assign(count, 0.0);
+    out.transition_dipole_au = xt::zeros<double>({count, std::size_t{3}});
+    out.energy_ev.resize(count);
+    for (std::size_t i = 0; i < count; ++i)
+        out.energy_ev[i] = roots[i] * units::kHartreeInEv;
+    return out;
 }
 
 } // namespace
@@ -2001,111 +2002,17 @@ RealMatrix sf_cis_B(const SfIdx& s, const xt::xtensor<double, 4>& ibaj)
 template <typename Method>
 ExcitedStatesResult SfTDA<Method>::solve(int n_states) const
 {
-    const Method& mf = *mf_;
-    const SfIdx ix =
-        sf_indices(mf, n_states, /*nov_cap=*/512, "SfTDA::solve", " exceeds dense threshold 512 (no fallback)");
-    const internal::IntegralView pack = mf.integral_view_();
-    const xt::xtensor<double, 4> eri = (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-    RealMatrix Co;
-    RealMatrix Cv;
-    sf_mo_blocks(ix, Co, Cv);
-    const RealMatrix A = sf_cis_A(ix, mo_transform_eri(eri, Co, Co, Cv, Cv));
-
-    auto [w, U] = xt::linalg::eigh(A);
-    (void)U;
-    const auto k = static_cast<std::size_t>(n_states);
-    ExcitedStatesResult out;
-    // No closed-shell S/T split; SF roots are Ms-changing. Reuse `triplet` as
-    // the spin-forbidden channel tag (μ = 0).
-    out.channel = ExcitationChannel::triplet;
-    out.tda = true;
-    out.alda = false;
-    out.energy_ev.resize(k);
-    out.oscillator_strength.assign(k, 0.0);
-    out.transition_dipole_au = xt::zeros<double>({k, static_cast<std::size_t>(3)});
-    for (std::size_t s = 0; s < k; ++s)
-        out.energy_ev[s] = w(s) * units::kHartreeInEv;
-    return out;
+    const auto pack = mf_->integral_view_();
+    const auto* cache = pack.spherical() ? nullptr : mf_->post_hf_coulomb_cache_();
+    return sf_response(*mf_, pack, cache, n_states, true);
 }
-
-namespace
-{
-
-/// Dense non-symmetric eigenproblem via the shared `linalg::eig_nonsymmetric`.
-/// Returns real eigenvalues with wr > 0 and |wi| ≤ imag_tol, sorted ascending.
-std::vector<double> sf_rpa_positive_roots_(const RealMatrix& A, const RealMatrix& B, double imag_tol = 1e-8)
-{
-    const int nov = static_cast<int>(A.shape()[0]);
-    if (static_cast<int>(A.shape()[1]) != nov || static_cast<int>(B.shape()[0]) != nov ||
-        static_cast<int>(B.shape()[1]) != nov)
-        throw std::invalid_argument("SfTDHF::solve: A/B must be square and equal size");
-    // Non-Hermitian RPA: [[A, B], [-B, -A]] (X;Y) = ω (X;Y). Spectrum is
-    // ± pairs when stable; collinear SF may leave (A−B) indefinite so the
-    // Hermitian Casida reduction is not used. RealMatrix is column-major, as dgeev expects.
-    const auto n = std::size_t{2} * nov;
-    RealMatrix M = xt::zeros<double>({n, n});
-    for (int i = 0; i < nov; ++i)
-    {
-        for (int j = 0; j < nov; ++j)
-        {
-            const double aij = A(static_cast<std::size_t>(i), static_cast<std::size_t>(j));
-            const double bij = B(static_cast<std::size_t>(i), static_cast<std::size_t>(j));
-            M(static_cast<std::size_t>(i), static_cast<std::size_t>(j)) = aij;
-            M(i, j + nov) = bij;
-            M(i + nov, j) = -bij;
-            M(i + nov, j + nov) = -aij;
-        }
-    }
-    RealVector wr;
-    RealVector wi;
-    linalg::eig_nonsymmetric(M, wr, wi, nullptr, "SfTDHF::solve");
-    std::vector<double> pos;
-    pos.reserve(static_cast<std::size_t>(nov));
-    for (std::size_t i = 0; i < n; ++i)
-    {
-        if (std::abs(wi(i)) <= imag_tol && wr(i) > 1e-8)
-            pos.push_back(wr(i));
-    }
-    std::ranges::sort(pos);
-    return pos;
-}
-
-} // namespace
 
 template <typename Method>
 ExcitedStatesResult SfTDHF<Method>::solve(int n_states) const
 {
-    const Method& mf = *mf_;
-    const SfIdx ix =
-        sf_indices(mf, n_states, /*nov_cap=*/256, "SfTDHF::solve", " exceeds dense SF-RPA threshold 256 (no fallback)");
-    const internal::IntegralView pack = mf.integral_view_();
-    const xt::xtensor<double, 4> eri = (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-    RealMatrix Co;
-    RealMatrix Cv;
-    sf_mo_blocks(ix, Co, Cv);
-    const RealMatrix A = sf_cis_A(ix, mo_transform_eri(eri, Co, Co, Cv, Cv));
-    const RealMatrix B = sf_cis_B(ix, mo_transform_eri(eri, Co, Cv, Cv, Co));
-
-    const std::vector<double> pos = sf_rpa_positive_roots_(A, B);
-    if (static_cast<int>(pos.size()) < n_states)
-    {
-        throw std::runtime_error("SfTDHF::solve: only " + std::to_string(pos.size()) +
-                                 " positive real RPA roots (need " + std::to_string(n_states) +
-                                 ") — possible SF-RPA instability or complex spectrum "
-                                 "(no fallback)");
-    }
-
-    const auto k = static_cast<std::size_t>(n_states);
-    ExcitedStatesResult out;
-    out.channel = ExcitationChannel::triplet;
-    out.tda = false;
-    out.alda = false;
-    out.energy_ev.resize(k);
-    out.oscillator_strength.assign(k, 0.0);
-    out.transition_dipole_au = xt::zeros<double>({k, static_cast<std::size_t>(3)});
-    for (std::size_t s = 0; s < k; ++s)
-        out.energy_ev[s] = pos[s] * units::kHartreeInEv;
-    return out;
+    const auto pack = mf_->integral_view_();
+    const auto* cache = pack.spherical() ? nullptr : mf_->post_hf_coulomb_cache_();
+    return sf_response(*mf_, pack, cache, n_states, false);
 }
 
 template <typename Method>

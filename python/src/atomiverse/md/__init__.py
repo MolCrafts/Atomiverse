@@ -551,6 +551,9 @@ class MD:
         ``binned_counts``, ``density`` and ``mean_density`` in type order.
         Register each density profile instance only once per driver.
         Species density requires a local CPU driver.
+        Register ``FixRecenter(("INIT", None, 0.0))`` to restore the initial x
+        center of mass and set its z coordinate to zero after each drift.
+
         Register one FixWallReflect per nonperiodic face for specular reflection after drift.
 
         ``DipoleElectrodeJoint(eta, alpha_by_type)`` writes electrode charges
@@ -592,6 +595,7 @@ class MD:
             (
                 _cpp.FixWallLJ1043,
                 _cpp.FixWallReflect,
+                _cpp.FixRecenter,
                 _cpp.SpeciesDensityProfile,
                 _cpp.FixSettle,
             ),
@@ -634,7 +638,7 @@ class MD:
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
                 "VirtualSites, ClassicalPolarization, PotentialProfile, "
-                "SpeciesDensityProfile, a fixed LJ wall, FixWallReflect, "
+                "SpeciesDensityProfile, a fixed LJ wall, FixWallReflect, FixRecenter, "
                 "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, DipoleElectrodeJoint, "
                 "CapacitanceChargeFluctuation, ChargeChargeAutocorr, "
                 "ElastanceObserver, ElectrodeChargeObserver, "
@@ -1007,6 +1011,8 @@ _MD_EVALUATORS = (
     _cpp.PairZBL,
     _cpp.PairSDK,
     _cpp.StillingerWeber,
+    _cpp.ADP,
+    _cpp.AGNI,
     _cpp.ReaxFFBonds,
     _cpp.Tersoff,
 )

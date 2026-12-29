@@ -76,6 +76,7 @@
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
+#include "atomiverse/cpu/dynamics/fix_recenter.h"
 #include "atomiverse/cpu/dynamics/fix_setforce.h"
 #include "atomiverse/cpu/dynamics/fix_settle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
@@ -890,6 +891,50 @@ cpu::md::GaussKind gauss_kind(const std::string& name)
         return cpu::md::GaussKind::Transverse;
     throw nb::value_error(
         ("GaussThermostat: kind must be 'kinetic', 'flow' or 'transverse', got '" + name + "'").c_str());
+}
+
+cpu::md::FixRecenter::Target recenter_target(const std::array<nb::object, 3>& target)
+{
+    using Recenter = cpu::md::FixRecenter;
+    Recenter::Target axes{};
+    for (int d = 0; d < 3; ++d)
+    {
+        const auto& value = target[d];
+        if (value.is_none())
+            continue;
+        if (nb::isinstance<nb::str>(value) && nb::cast<std::string>(value) == "INIT")
+        {
+            axes[d] = Recenter::Axis::initial;
+            continue;
+        }
+        double coordinate = 0;
+        if (nb::isinstance<nb::bool_>(value) || !nb::try_cast(value, coordinate))
+            throw std::invalid_argument("FixRecenter: use a coordinate, 'INIT' or None per axis");
+        axes[d] = coordinate;
+    }
+    return axes;
+}
+
+nb::tuple recenter_axes(const cpu::md::FixRecenter& fix)
+{
+    using Axis = cpu::md::FixRecenter::Axis;
+    nb::list axes;
+    for (const auto& axis : fix.target())
+    {
+        if (const auto* coordinate = std::get_if<double>(&axis))
+        {
+            axes.append(*coordinate);
+        }
+        else if (std::get<Axis>(axis) == Axis::initial)
+        {
+            axes.append("INIT");
+        }
+        else
+        {
+            axes.append(nb::none());
+        }
+    }
+    return nb::tuple(axes);
 }
 
 struct MdPhaseBuilder
@@ -1823,6 +1868,25 @@ void bind_md(nb::module_& m)
     ATV::python::bind_units(
         md, [](MdHandle& h) -> cpu::md::MD& { return h.driver(); },
         [](const MdHandle& h, const char* s) { h.require_configurable_(s); });
+    using Recenter = cpu::md::FixRecenter;
+    nb::class_<Recenter>(m, "FixRecenter",
+                         "Translate positions after drift in local Verlet. Each target is a run length, "
+                         "'INIT' (initial unwrapped center of mass) or None (no shift). Positive masks "
+                         "select atoms sharing any bit in atoms.group_mask. Measure all atoms by default "
+                         "and move the measured group unless shift_mask is given.")
+        .def(
+            "__init__",
+            [](Recenter* self, const std::array<nb::object, 3>& target, std::optional<int> group_mask,
+               std::optional<int> shift_mask) { new (self) Recenter(recenter_target(target), group_mask, shift_mask); },
+            nb::arg("target"), nb::arg("group_mask") = nb::none(), nb::arg("shift_mask") = nb::none())
+        .def_prop_ro("target", &recenter_axes, "Requested x, y, z targets as run lengths, 'INIT' or None.")
+        .def_prop_ro("group_mask", &Recenter::group_mask, "Measured group bits, or None for all atoms.")
+        .def_prop_ro("shift_mask", &Recenter::shift_mask,
+                     "Translated group bits, or None if omitted or equal to group_mask.")
+        .def_prop_ro("com", &Recenter::com, "Latest unwrapped center before translation in run length units.")
+        .def_prop_ro("shift", &Recenter::shift, "Latest translation in run length units.")
+        .def_prop_ro("distance", &Recenter::distance, "Euclidean length of the translation in run units.");
+    md.def("set_observer", &MdHandle::set_local_observer_<Recenter>, nb::arg("comp"), nb::keep_alive<1, 2>());
     using Reflect = cpu::md::FixWallReflect;
     nb::class_<Reflect>(m, "FixWallReflect",
                         "Reflect owned atoms after drift on a nonperiodic axis (0/1/2). "
@@ -2196,6 +2260,12 @@ void bind_md(nb::module_& m)
     // eighteen force sources, because `Minimize` exposes the very same names.
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::StillingerWeber& term) { self.set_local_evaluator(term, "sw"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator", [](MdHandle& self, cpu::AGNI& term) { self.set_local_evaluator(term, "agni"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator", [](MdHandle& self, cpu::ADP& term) { self.set_local_evaluator(term, "adp"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::ReaxFFBonds& term) { self.set_local_evaluator(term, "reaxff/bonds"); },

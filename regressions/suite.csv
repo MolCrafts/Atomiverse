@@ -1,5 +1,4 @@
 case,roadmap
-scf.uks-tddft-forces,excited-states/uks-lsda-tddft-total-forces
 gpw.gpw,dft/periodic-analytic-forces
 gpw.gpw-d2,dft/periodic-dispersion
 md.abf,sampling/multi-walker-opes-abf
@@ -26,6 +25,7 @@ path.fixed-neb,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.rmsd-metadynamics,sampling/well-tempered-metad-1d
 path.neb-initial-band,optimization/neb-prescribed-initial-band
+potentials.agni,force-fields/elemental-agni-force-prediction
 potentials.angle-cosine,force-fields/cosine-angle-kremer-grest-bending
 potentials.atoms-on-a-solid,multiscale/atoms-tied-to-an-elastic-solid
 potentials.bonded,force-fields/harmonic-bond-angle
@@ -76,6 +76,7 @@ scf.rhf,hartree-fock/rhf-analytic-gradient
 scf.rhf-analytic,hartree-fock/rhf-analytic-hessian
 scf.rks,dft/rks-molecular-gradient
 scf.spin,hartree-fock/uhf-molecular-energy
+scf.uks-tddft-forces,excited-states/uks-lsda-tddft-total-forces
 scf.wb97m-v,dft/ωb97m-v-ωb97m-no-vv10
 semiempirical.am1,semiempirical/am1
 semiempirical.am1-displacements,semiempirical/fd-hessian-via-vib-hessian
@@ -126,3 +127,13 @@ potentials.reaxff-bonds,force-fields/reaxff-corrected-bond-orders-and-bond-energ
 semiempirical.dftb2-3ob-periodic,semiempirical/γ-point-periodic-dftb2
 md.adaptive-timestep,molecular-dynamics/adaptive-timestep
 potentials.pair-born-gauss,force-fields/born-mayer-with-gaussian-attraction
+md.recenter,molecular-dynamics/recenter-an-unwrapped-center-of-mass-fixrecenter
+path.dimer-fixed-axes,optimization/fixed-cartesian-axes-in-dimer-searches
+scf.cpcm-uhf,multiscale/c-pcm-cosmo-ief-pcm
+montecarlo.semigrand-transmutation,sampling/semigrand-transmutation
+scf.sf-tda,excited-states/spin-flip-tda-tddft
+scf.sf-tdhf,excited-states/spin-flip-tda-tddft
+potentials.adp,force-fields/angular-dependent-potential-adp
+potentials.ti-window-records,sampling/soft-core-λ-ti-du-dλ
+pw.paw,dft/gapw-paw-uspp
+scf.local-cc,post-hf/open-shell-df-f12-local-cc

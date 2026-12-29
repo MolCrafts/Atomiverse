@@ -7,13 +7,14 @@ from ._binding import backend_type, has_domain, require_cpp, require_domain
 
 require_domain(__name__, "path")
 
+Dimer = require_cpp().Dimer
 EigenvectorFollowing = require_cpp().EigenvectorFollowing
 Irc = require_cpp().Irc
 MECP = require_cpp().MECP
 NEB = require_cpp().NEB
 SaddleConverged = require_cpp().SaddleConverged
 StringMethod = require_cpp().StringMethod
-__all__ = ["MECP", "NEB", "EigenvectorFollowing", "Irc", "SaddleConverged", "StringMethod"]
+__all__ = ["MECP", "NEB", "Dimer", "EigenvectorFollowing", "Irc", "SaddleConverged", "StringMethod"]
 
 if has_domain("md"):
     HRemd = require_cpp().HRemd

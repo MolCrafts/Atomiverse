@@ -443,6 +443,7 @@ if(ATV_BUILD_MC)
         src/cpu/montecarlo/kmc.cpp
         src/cpu/montecarlo/kinetic.cpp
         src/cpu/montecarlo/translate_move.cpp
+        src/cpu/montecarlo/transmutation_move.cpp
         src/cpu/montecarlo/internal/closure_roots.cpp
         src/cpu/montecarlo/polymer_moves.cpp
         src/cpu/montecarlo/transaction.cpp
@@ -491,6 +492,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_csvr.cpp
         src/cpu/dynamics/temp_rescale.cpp
         src/cpu/dynamics/fix_rattle.cpp
+        src/cpu/dynamics/fix_recenter.cpp
         src/cpu/dynamics/fix_lincs.cpp
         src/cpu/dynamics/fix_setforce.cpp
         src/cpu/dynamics/fix_settle.cpp
@@ -664,9 +666,9 @@ endif()
 # EAM/SW table lookups use molrs::Element — omit when MOLPY is off.
 if(ATV_BUILD_POTENTIALS)
     list(APPEND ATOMIVERSE_SRCS src/cpu/longrange/ewald_group_group.cpp)
-    # Preserve the separate products and sums in the CVFF bond projection.
+    # Preserve the separate products and sums in fitted AGNI kernels and the CVFF bond projection.
     set_property(
-        SOURCE src/cpu/potentials/periodic_torsion.cpp
+        SOURCE src/cpu/potentials/agni.cpp src/cpu/potentials/periodic_torsion.cpp
         APPEND
         PROPERTY COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-ffp-contract=off>"
     )
@@ -932,6 +934,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/cvs_eom_ip.cpp
             src/cpu/scf/internal/eom_ccsd_common.cpp
             src/cpu/scf/internal/cc_diis.cpp
+            src/cpu/scf/internal/cc_pair_domains.cpp
             src/cpu/scf/internal/ci_engine.cpp
             src/cpu/scf/internal/selected_ci.cpp
             src/cpu/scf/internal/external_field.cpp
@@ -1299,6 +1302,9 @@ if(ATV_BUILD_PW)
             src/cpu/planewave/internal/xc_builder.cpp
             src/cpu/planewave/internal/veff_builder.cpp
             src/cpu/planewave/internal/davidson.cpp
+            src/cpu/planewave/internal/paw_augmentation.cpp
+            src/cpu/planewave/internal/paw_one_center.cpp
+            src/cpu/planewave/internal/paw_overlap.cpp
             src/cpu/planewave/internal/wave_fft.cpp
             src/cpu/planewave/internal/density_builder.cpp
             src/cpu/planewave/internal/convergence.cpp

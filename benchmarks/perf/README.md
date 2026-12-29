@@ -97,6 +97,7 @@ The closed-form dilation and Gaussian reference checks accuracy only.
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
+| `md.agni-cpu` | `md/agni_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One liquid Al evaluation. Pass `--param model=Al_Batra_2019.agni --param input=liquid.data` (molecular data file, metal). For another snapshot set `--param fx=VALUE` to the first input atom’s reference x force in eV/Å. |
 | `md.rmsd-metadynamics-cpu` | `md/rmsd_metadynamics_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `rmsd` | Wall time for `--steps` (100) velocity Verlet steps of a metal-unit LJ liquid with well-tempered RMSD metadynamics on the tagged interior, `--size`³ atoms (37). Each sample starts with the same coordinates and empty history. Setup is untimed. |
 | `md.pair-table-spline-cpu` | `md/pair_table_spline_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Evaluate call on a binary liquid of `--size`³ atoms (37), 0.0177 atoms/Å³, 0.3 Å skin. Checks net force and pair energy. Artifact `snapshot.csv`. |
 | `md.sw-cpu` | `md/sw_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Si evaluation at 0.055 atoms/Å³ with a 0.3 Å skin, `--size`³ atoms (37). Checks net force. |
@@ -115,6 +116,17 @@ The closed-form dilation and Gaussian reference checks accuracy only.
 for every listed build tree. `md/residency/compare.py A B` compares two
 `final_state` artifacts bitwise, for example from a build before and after a
 change.
+
+For `md.agni-cpu`, prepare 37³ Al atoms (26.9815385 u) on a half-offset
+simple cubic lattice at 2.37 g/cm³, periodic, in tag order. Use metal units,
+Lennard–Jones (0.075 eV, 2.5 Å, cutoff 6.25 Å), uniform velocities at
+1200 K (seed 13579), then 1500 NVT steps at 1200 K (2 fs, damping 50 fs).
+Write the molecular data file without coefficients. With the files above,
+run `atv_perf run --case md.agni-cpu --threads 1 --repeats 1` in alternation
+with LAMMPS 22 Jul 2025 Update 4, `pair_style agni`, `run 0 post no` (one
+rank and thread, sorting off, 8 Å cutoff, 0.3 Å skin). Best of five warm
+samples on AMD EPYC 9655 for 50,653 atoms was 3.970 s native and 6.076 s
+for LAMMPS. Python Evaluate took 4.035 s on the same input.
 
 ### minimize
 
@@ -146,6 +158,12 @@ into four and checks the iteration count and peak energy at evaluation 20.
 ```sh
 atv_perf run --case path.neb-initial-band-cpu --variant relax --size 25000 --steps 20 --threads 1 --warmup 1 --repeats 5 --json -
 ```
+
+### path
+
+| Case | Source | Gate | Variants | One sample and checks |
+| --- | --- | --- | --- | --- |
+| `path.dimer-fixed-axes-cpu` | `path/dimer_cpu.cpp` | PATH, FP64 | `quadratic` | One converged saddle search with one free stretch per four sites. `--size` counts sites (65,536 by default, multiple of four). Use `--size 1024` for a quick check. Checks fixed coordinates, free force norm and reaction forces. |
 
 ### scf
 
