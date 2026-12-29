@@ -3,7 +3,6 @@
 
 #include <cmath>
 #include <stdexcept>
-#include <xsimd/xsimd.hpp>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/bias/rmsd_cv.h"
@@ -31,12 +30,12 @@ void HarmonicBias::build(const BuildContext& ctx)
     cv_->build(ctx.frame);
     if (!internal::BuiltinCV::visit(
             *cv_, [this]<class CV>(const auto&, std::type_identity<CV>) { compact_ = &HarmonicBias::launch_impl<CV>; }))
-        grad_.resize(3ULL * ctx.frame.capacity());
+        grad_.resize(3ULL * (rmsd_ ? rmsd_->rows_.size() : ctx.frame.capacity()));
 }
 
 void HarmonicBias::invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx)
 {
-    if (!compact_)
+    if (!compact_ && !rmsd_)
         grad_.resize(3ULL * ctx.frame.capacity());
 }
 
@@ -71,7 +70,7 @@ void HarmonicBias::launch(const LaunchContext& ctx)
 }
 
 // Keep the tuple extent visible through the virial and force contractions.
-// Custom CVs and RMSD retain the dense gradient protocol.
+// Only custom CVs need a dense gradient in Frame row order.
 template <class CV>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel; each CV compiles only its own branches
 void HarmonicBias::launch_impl(const LaunchContext& ctx)
@@ -91,7 +90,7 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
     }
     else
     {
-        if (need_gradient && grad_.size() < 3ULL * f.nlocal())
+        if (!rmsd_ && need_gradient && grad_.size() < 3ULL * f.nlocal())
             throw std::runtime_error("HarmonicBias: rebuild after Frame capacity growth");
         auto* output = need_gradient ? grad_.data() : nullptr;
         last_cv_ = rmsd_ ? rmsd_->residuals(f, output, true) : cv_->evaluate(f, output);
@@ -123,89 +122,9 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
     {
         if (rmsd_)
         {
-            // Fold normalization into the one selected-row traversal shared
-            // by forces and virial. A rigid fit has zero force even at a
-            // nonzero restraint center.
-            const auto& rows = rmsd_->rows_;
-            const double factor = last_cv_ == 0 ? 0 : scale / (rows.size() * last_cv_);
-            const auto x = f.span(kAtom_x);
-            const auto y = f.span(kAtom_y);
-            const auto z = f.span(kAtom_z);
-            const int first = rows.front();
-            auto contract = [&]<bool Force, bool Stress> {
-                md::Voigt6 virial;
-                std::size_t a = 0;
-                using B = xsimd::batch<double>;
-                const auto n = rows.size();
-                if (rmsd_->contiguous_ && n >= B::size)
-                {
-                    B sums[6];
-                    if constexpr (Stress)
-                    {
-                        for (auto& v : sums)
-                            v = B(0.);
-                    }
-                    for (; a + B::size <= n; a += B::size)
-                    {
-                        const auto i = first + a;
-                        const auto fx = factor * B::load_unaligned(grad_.data() + a);
-                        const auto fy = factor * B::load_unaligned(grad_.data() + n + a);
-                        const auto fz = factor * B::load_unaligned(grad_.data() + 2 * n + a);
-                        if constexpr (Stress)
-                        {
-                            const auto dx = B::load_unaligned(x.data() + i) - x[first];
-                            const auto dy = B::load_unaligned(y.data() + i) - y[first];
-                            const auto dz = B::load_unaligned(z.data() + i) - z[first];
-                            sums[0] += dx * fx;
-                            sums[1] += dy * fy;
-                            sums[2] += dz * fz;
-                            sums[3] += dx * fy;
-                            sums[4] += dx * fz;
-                            sums[5] += dy * fz;
-                        }
-                        if constexpr (Force)
-                        {
-                            (B::load_unaligned(out.fx + i) + fx).store_unaligned(out.fx + i);
-                            (B::load_unaligned(out.fy + i) + fy).store_unaligned(out.fy + i);
-                            (B::load_unaligned(out.fz + i) + fz).store_unaligned(out.fz + i);
-                        }
-                    }
-                    if constexpr (Stress)
-                    {
-                        for (int j = 0; j < 6; ++j)
-                            virial.v[j] = xsimd::reduce_add(sums[j]);
-                    }
-                }
-                for (; a < n; ++a)
-                {
-                    const int i = rows[a];
-                    const double fx = factor * grad_[a];
-                    const double fy = factor * grad_[n + a];
-                    const double fz = factor * grad_[2 * n + a];
-                    if constexpr (Stress)
-                        virial.add_pair(x[i] - x[first], y[i] - y[first], z[i] - z[first], fx, fy, fz);
-                    if constexpr (Force)
-                    {
-                        out.fx[i] += fx;
-                        out.fy[i] += fy;
-                        out.fz[i] += fz;
-                    }
-                }
-                if constexpr (Stress)
-                    virial.flush_to(out.stress.get());
-            };
-            if (!stress)
-            {
-                contract.template operator()<true, false>();
-            }
-            else if (force)
-            {
-                contract.template operator()<true, true>();
-            }
-            else
-            {
-                contract.template operator()<false, true>();
-            }
+            rmsd_->add_bias(f, grad_.data(), last_cv_, scale,
+                            force ? md::ForceRows{out.fx, out.fy, out.fz} : md::ForceRows{},
+                            stress ? &out.stress.get() : nullptr);
             return;
         }
     }

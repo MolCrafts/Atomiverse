@@ -23,6 +23,7 @@ class Frame;
 namespace scf
 {
 class RKS;
+class UKS;
 
 /// @brief Spin symmetry of the excitation out of a closed-shell reference
 ///        (dimensionless selector): `singlet` (spin-conserving, dipole-
@@ -55,7 +56,8 @@ struct ExcitedStatesResult
     std::vector<double> oscillator_strength;
 
     /// @brief Closed-shell spin channel. Unrestricted spin-conserving
-    /// response leaves this at singlet without implying spin purity.
+    /// response uses singlet and spin-flip response uses triplet for
+    /// forbidden intensity. Neither tag implies unrestricted spin purity.
     ExcitationChannel channel = ExcitationChannel::singlet;
 
     /// @brief true = Tamm-Dancoff approximation (B = 0; CIS on an HF
@@ -197,7 +199,7 @@ class TDHF
 
 /// @brief Full linear-response TDDFT (Casida A/B) on a KS reference.
 ///
-/// Not a method of `RKS` or `UKS`. Call `mf.calc_energy` first. Instantiated for `RKS`
+/// Call `mf.calc_energy` before `solve`. Forces use a fresh reference. Instantiated for `RKS`
 /// and `UKS`.
 /// @tparam Method Concrete mean-field type.
 template <typename Method>
@@ -205,8 +207,15 @@ class TDDFT
 {
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
-    /// @param mf Mean-field method that has already been run (not copied).
+    /// @param mf Mean-field method (borrowed).
     explicit TDDFT(const Method& mf);
+
+    /// @brief Analytic total forces of one isolated spin-conserving LSDA excitation.
+    /// @param frame Molecular geometry in Frame units, left unchanged.
+    /// @param state Zero-based excitation in ascending energy order.
+    /// @return Negative gradient of E_UKS + omega, 3N values in Frame force units.
+    [[nodiscard]] std::vector<double> calc_forces(cpu::Frame& frame, int state = 0) const
+        requires std::same_as<Method, UKS>;
 
     /// @brief Lowest `n_states` Casida RPA roots.
     /// @param n_states Number of roots.
@@ -243,7 +252,8 @@ class TDDFT
 
 /// @brief Collinear spin-flip TDA (SF-CIS) on a high-spin UHF reference.
 ///
-/// Not the spin-conserving TDA, and not a method of `UHF`. Shao, Head-Gordon &
+/// Flip majority occupied to minority virtual (alpha to beta on ties).
+/// Both spins must have integer occupations. Shao, Head-Gordon &
 /// Krylov, J. Chem. Phys. 118, 4807 (2003). Call `mf.calc_energy` first.
 /// @tparam Method Concrete mean-field type. Instantiated for `UHF`.
 template <typename Method>
@@ -254,9 +264,10 @@ class SfTDA
     /// @param mf Mean-field method that has already been run (not copied).
     explicit SfTDA(const Method& mf);
 
-    /// @brief Lowest `n_states` spin-flip TDA roots.
-    /// @param n_states Number of roots (1 ≤ n_states ≤ n_ov).
-    /// @return Excitation energies [eV]. Oscillator strengths are zero.
+    /// @brief Lowest signed spin-flip roots, including negative and zero energies.
+    /// @param n_states Number of roots (1 through the forward dimension, capped at 512 singles).
+    /// @return Energies [eV] with zero dipoles [e Bohr] and oscillator strengths.
+    /// @throws std::runtime_error if UHF has not converged or the space is empty or exceeds the cap.
     [[nodiscard]] ExcitedStatesResult solve(int n_states) const;
 
   private:
@@ -265,7 +276,8 @@ class SfTDA
 
 /// @brief Collinear spin-flip TDHF/RPA on a high-spin UHF reference.
 ///
-/// Same singles space as `SfTDA`. Not a method of `UHF`.
+/// Couple majority-to-minority excitations (alpha to beta on ties)
+/// to reverse de-excitations. Requires converged UHF with integer occupations.
 /// @tparam Method Concrete mean-field type. Instantiated for `UHF`.
 template <typename Method>
 class SfTDHF
@@ -275,9 +287,12 @@ class SfTDHF
     /// @param mf Mean-field method that has already been run (not copied).
     explicit SfTDHF(const Method& mf);
 
-    /// @brief Lowest positive real spin-flip RPA roots.
-    /// @param n_states Number of roots (1 ≤ n_states ≤ n_ov).
-    /// @return Excitation energies [eV]. Oscillator strengths are zero.
+    /// @brief Lowest real poles above 1e-8 Ha with positive metric norm.
+    /// The imaginary part must be at most 1e-9 Ha in magnitude and the
+    /// metric norm of a Euclidean unit vector must exceed 1e-10.
+    /// @param n_states Number of roots (1 through the forward dimension, capped at 256 singles).
+    /// @return Energies [eV] with zero dipoles [e Bohr] and oscillator strengths.
+    /// @throws std::runtime_error for insufficient physical roots or residual above 1e-9 Ha.
     [[nodiscard]] ExcitedStatesResult solve(int n_states) const;
 
   private:

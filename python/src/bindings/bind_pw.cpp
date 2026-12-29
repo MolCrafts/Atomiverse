@@ -25,7 +25,7 @@
 /// plus positions [Å] and the box; a frame missing that column is refused by
 /// the molpy → Frame conversion before any solve starts.
 ///
-/// Hand a `PW` to `MD.set_evaluator` and the run becomes plane-wave
+/// Hand a norm-conserving `PW` to `MD.set_evaluator` and the run becomes plane-wave
 /// Born-Oppenheimer dynamics: the driver borrows the same method as a
 /// nested node, which re-converges the electrons at every geometry and
 /// accumulates energy and analytic forces from that one SCF.
@@ -313,6 +313,19 @@ void bind_method(nb::module_& m, const char* name)
                 nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"), nb::arg("xc") = "PBE",
                 nb::arg("dispersion") = nb::none(), nb::arg("rounded_pw92") = false, nb::arg("ecutrho_ry") = nb::none(),
                 init_doc)
+            .def(
+                "__init__",
+                [](PW* self, std::vector<std::shared_ptr<const ATV::cpu::pw::PawPseudopotential>> potentials,
+                   double ecut_ry, const std::string& xc, const nb::object& dispersion, bool rounded_pw92,
+                   std::optional<double> ecutrho_ry) {
+                    if (!dispersion.is_none() || xc_from_name(xc, scope) != ATV::cpu::xc::XCType::PBE)
+                        throw nb::value_error("PAW requires PBE without dispersion");
+                    new (self) PW(std::move(potentials), ecut_ry, rounded_pw92, ecutrho_ry);
+                },
+                nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"), nb::arg("xc") = "PBE",
+                nb::arg("dispersion") = nb::none(), nb::arg("rounded_pw92") = false, nb::arg("ecutrho_ry") = nb::none(),
+                "Restricted scalar PAW energies with PBE and fixed or Fermi-Dirac occupations. "
+                "PAW cannot supply forces to MD.")
             .def_prop_ro("ecutrho_ry", &PW::ecutrho_ry, "Density cutoff in Ry (default and minimum 4 * ecut_ry).")
             .def_prop_ro("rounded_pw92", &PW::rounded_pw92,
                          "Use the published PW92 rounding in PBE-family correlation "
@@ -362,8 +375,16 @@ void bind_method(nb::module_& m, const char* name)
             },
             "Periodic D2 or TS model or None.")
         .def_prop_ro(
-            "potentials", [](const PW& pw) { return pw.potentials(); },
-            "The immutable NC potentials shared by this method.")
+            "potentials",
+            [](const PW& pw) {
+                if constexpr (cpu)
+                {
+                    if (!pw.paw_potentials().empty())
+                        return nb::cast(pw.paw_potentials());
+                }
+                return nb::cast(pw.potentials());
+            },
+            "The immutable potentials shared by this method.")
         .def_prop_ro("ecut_ry", &PW::ecut_ry, "Wavefunction cutoff [Ry] fixed at construction (read-only).")
         .def("set_k_points", &PW::set_k_points, nb::arg("mesh"),
              "Sample a MonkhorstPack mesh (default Gamma alone). Folding by time reversal leaves the energy, "
@@ -376,6 +397,7 @@ void bind_method(nb::module_& m, const char* name)
         .def("set_convergence", &PW::set_convergence, nb::arg("tol"),
              "Stop the SCF when the L2 norm of the density change between two "
              "iterations (dimensionless) is below tol > 0 (default 1e-6). "
+             "For PAW both the Fourier and on-site density residuals must pass. "
              "Self-consistent field (SCF) means the potential is rebuilt from "
              "the density it produced until the two agree.")
         .def_prop_ro("tol", &PW::tol, "SCF convergence threshold on the density change.")
@@ -395,7 +417,7 @@ void bind_method(nb::module_& m, const char* name)
              "Restricted (False, the default: every band doubly occupied, an "
              "even valence-electron count without smearing) or collinear "
              "spin-polarized (True) Kohn-Sham, which solves for the spin-up "
-             "and spin-down densities separately.\n\n"
+             "and spin-down densities separately. PAW requires polarized=False.\n\n"
              "multiplicity M = 2S + 1 needs polarized=True. With fixed "
              "occupations it sets the magnetization exactly: N_up - N_down = "
              "M - 1. With smearing it only seeds the initial spin split. "
@@ -414,7 +436,7 @@ void bind_method(nb::module_& m, const char* name)
             "occupations; 'fermi_dirac', 'methfessel_paxton' and 'gaussian' "
             "spread them over a window of width_ry > 0 [Ry] around the Fermi "
             "level, which is what lets a metal converge on a finite k-mesh. "
-            "An unknown name raises ValueError listing the four.\n\n"
+            "PAW accepts only 'none' and 'fermi_dirac'. An unknown name raises ValueError listing the four.\n\n"
             "order is the Methfessel-Paxton expansion order, read only by "
             "that kind. At order 1, collinear LSDA, PBE, PBEsol, RevPBE and "
             "RPBE retain signed densities. Local polarization is clipped. "
@@ -432,7 +454,9 @@ void bind_method(nb::module_& m, const char* name)
         .def_prop_ro("extra_bands", &PW::extra_bands, "Empty bands solved for when smearing is on.")
         .def("set_grid", &PW::set_grid, nb::arg("fft_grid"),
              "Explicit density/XC FFT grid (nx, ny, nz) in points; each even "
-             "and at least the automatic grid. XC is then integrated on this "
+             "and at least the automatic grid for norm-conserving potentials. "
+             "For PAW the minimum per axis is 2(1 + max |h|) over retained "
+             "density indices h along that axis. XC is then integrated on this "
              "grid. Without this call the size is automatic, with padded XC "
              "quadrature.")
         .def_prop_ro("fft_grid", &PW::fft_grid, "Explicit density/XC FFT grid, None when automatic.")
@@ -637,6 +661,11 @@ void bind_pw(nb::module_& m)
 
     bind_energy_result(m);
     nb::class_<PWResult, ATV::electronic::EnergyResult>(m, "PWResult", "Result of a plane-wave DFT calculation.")
+        .def_ro("paw_terms_ha", &PWResult::paw_terms_ha, "Signed AE and PS Hartree, then AE and PS XC [Ha].")
+        .def_ro("paw_energy_ha", &PWResult::paw_energy_ha, "Sum of one-centre terms [Ha].")
+        .def_ro("paw_density", &PWResult::paw_density,
+                "Packed on-site matrices, upper row order with doubled off-diagonals.")
+        .def_ro("paw_residual", &PWResult::paw_residual, "Unmixed on-site residual norm.")
         .def_ro("ts_energy_ha", &PWResult::ts_energy_ha,
                 "Explicit TS correction included in the total [Ha], zero "
                 "without TS.")
@@ -700,6 +729,11 @@ void bind_pw(nb::module_& m)
                 new (self) GthPseudopotential(static_cast<molrs::Element>(z), name);
             },
             nb::arg("atomic_number"), nb::arg("name"));
+    using ATV::cpu::pw::PawPseudopotential;
+    nb::class_<PawPseudopotential>(m, "PawPseudopotential", "Immutable scalar PBE PAW dataset from UPF v2.")
+        .def(nb::init<const std::string&>(), nb::arg("path"))
+        .def_prop_ro("atomic_number", &PawPseudopotential::atomic_number)
+        .def_prop_ro("valence", &PawPseudopotential::valence);
     nb::class_<UpfPseudopotential, NormConservingPotential>(m, "UpfPseudopotential")
         .def(nb::init<const std::string&>(), nb::arg("path"));
 

@@ -38,10 +38,18 @@ GaussThermostat = _cpp.GaussThermostat
 #: [energy^3 time^2/length^4])``. Pass it to ``GearPC(dt, thermostat)``.
 ConfigurationalThermostat = _cpp.ConfigurationalThermostat
 
+#: Weak coupling to one temperature or a linear ramp.
+Berendsen = _cpp.Berendsen
+
+#: Deterministic whole-system temperature correction on completed steps.
+TempRescale = _cpp.TempRescale
+
 __all__ = [
     "CSVR",
+    "Berendsen",
     "ConfigurationalThermostat",
     "GaussThermostat",
     "Langevin",
     "NoseHoover",
+    "TempRescale",
 ]
