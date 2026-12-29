@@ -127,6 +127,8 @@ MieCut = _cpp.PairMieCut
 SDK = _cpp.PairSDK
 #: Linear or cubic spline lookup of energy and F/r on a squared-distance grid.
 Table = _cpp.PairTable
+#: Ordered triplet grids with nearest-sample energy and six independent force coefficients.
+ThreeBodyTable = _cpp.ThreeBodyTable
 
 #: Morse V = D(1 − e^{−α(r − r₀)})², shifted at the cutoff —
 #: ``cpu::PairMorse(D [energy], alpha [1/length], r0 [length], cutoff [length])``. Install a neighbor
@@ -214,6 +216,7 @@ __all__ = [
     "Morse",
     "R4TypeCoeff",
     "Table",
+    "ThreeBodyTable",
     "Yukawa",
 ]
 
