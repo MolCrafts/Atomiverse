@@ -47,6 +47,7 @@
 #include "bind_rt_td.h"
 #include "bind_uccsd.h"
 #include "bind_xdm.h"
+#include "method_entry.h"
 #include "npa.h"
 #include "path_handle.h"
 #include "reference_run.h"
@@ -1545,6 +1546,30 @@ void bind_scf(nb::module_& m)
              "14 spatial orbitals and 2000 determinants. Return energies in "
              "Hartree and leave the RHF energy in Frame units.");
 
+    using MolecularDMET = ReferenceRun<ATV::cpu::scf::DMET, MethodHandle<RHF>>;
+    using ATV::cpu::scf::DMETResult;
+    using ATV::cpu::scf::HubbardDMET;
+    nb::class_<DMETResult>(m, "DMETResult", "One-shot energies in Hartree, sorted by fragment bit.")
+        .def_ro("e_tot", &DMETResult::e_tot, "Total including nuclei [Ha].")
+        .def_ro("fragment_ids", &DMETResult::fragment_ids, "Group mask values.")
+        .def_ro("fragment_energies", &DMETResult::fragment_energies, "Electronic shares excluding nuclei [Ha].")
+        .def_ro("bath_counts", &DMETResult::bath_counts, "Bath orbitals per fragment.")
+        .def_ro("core_counts", &DMETResult::core_counts, "Frozen pairs per fragment.")
+        .def_ro("max_residual", &DMETResult::max_residual, "Maximum normalized CI residual [Ha].");
+    nb::class_<MolecularDMET>(m, "DMET", "One-shot interacting-bath embedding of isolated molecular RHF.")
+        .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def("calc_energy", &MolecularDMET::run<>, nb::arg("frame"),
+             "Run RHF and embedded CI with one group_mask bit per atom. Return DMETResult and publish the total in "
+             "Frame units.");
+    nb::class_<HubbardDMET>(m, "HubbardDMET",
+                            "Half-filled one-shot embedding with hopping t > 0 and interaction u [Ha].")
+        .def(nb::init<double, double>(), nb::arg("t"), nb::arg("u"))
+        .def_prop_ro("t", &HubbardDMET::t)
+        .def_prop_ro("u", &HubbardDMET::u)
+        .def("calc_energy", &method_energy<HubbardDMET>, nb::arg("frame"),
+             "Use one bond per edge and one group_mask bit per site. Return DMETResult and publish the total in Frame "
+             "units.");
+
     using FullCI = ReferenceRun<ATV::cpu::scf::FCI<RHF>, MethodHandle<RHF>>;
     using ATV::cpu::scf::FCIResult;
     nb::class_<FCIResult>(m, "FCIResult", "Full CI total and correlation energies in Hartree.")
@@ -1685,7 +1710,19 @@ void bind_scf(nb::module_& m)
             "Return DirectRPAResult without changing the Frame. The latest "
             "rhf.calc_energy(frame) must have completed and converged.");
 
-    using SpectralGW = ATV::cpu::scf::G0W0<RHF>;
+    struct GW
+    {
+        const bool& completed;
+        ATV::cpu::scf::G0W0<RHF> solver;
+
+        GW(const MethodHandle<RHF>& rhf, bool linearized) : completed(rhf.completed), solver(rhf.method, linearized) {}
+
+        void require_result() const
+        {
+            if (!completed)
+                throw std::runtime_error("G0W0: no SCF result — call calc_energy(frame) first");
+        }
+    };
     using ATV::cpu::scf::G0W0Result;
     nb::class_<G0W0Result>(m, "G0W0Result",
                            "RHF and quasiparticle spectra in MO order (Hartree). Gap, IP "
@@ -1699,19 +1736,39 @@ void bind_scf(nb::module_& m)
         .def_ro("gap_ev", &G0W0Result::gap_ev)
         .def_ro("ip_ev", &G0W0Result::ip_ev)
         .def_ro("ea_ev", &G0W0Result::ea_ev);
-    nb::class_<SpectralGW>(m, "G0W0", "Spectral G0W0 with direct-RPA screening on RHF.")
+    nb::class_<GW>(m, "G0W0", "Spectral or contour-deformation G0W0 on a closed-shell RHF reference.")
+        .def(nb::init<MethodHandle<RHF>&, bool>(), nb::arg("rhf"), nb::arg("linearized") = false,
+             nb::keep_alive<1, 2>())
+        .def_prop_ro("linearized", [](const GW& self) { return self.solver.linearized(); })
+        .def_prop_ro("nw", [](const GW& self) { return self.solver.nw(); })
+        .def_prop_ro("eta_ha", [](const GW& self) { return self.solver.eta_ha(); })
         .def(
-            "__init__",
-            [](SpectralGW* self, MethodHandle<RHF>& reference, bool linearized) {
-                new (self) SpectralGW(reference.method, linearized);
+            "set_contour", [](GW& self, int nw, double eta_ha) { self.solver.set_contour(nw, eta_ha); }, nb::arg("nw"),
+            nb::arg("eta_ha"),
+            "Set the positive Legendre node count and finite positive broadening (Hartree) for contour solves.")
+        .def(
+            "solve_cd",
+            [](const GW& self, const std::vector<int>& orbitals) {
+                self.require_result();
+                const auto solver = self.solver;
+                const nb::gil_scoped_release release;
+                return solver.solve_cd(orbitals);
             },
-            nb::arg("rhf"), nb::arg("linearized") = false, nb::keep_alive<1, 2>())
-        .def_prop_ro("linearized", &SpectralGW::linearized)
-        .def("run", &SpectralGW::run, nb::call_guard<nb::gil_scoped_release>(),
-             "Reuse the converged RHF determinant without changing the Frame. "
-             "Solve for the strongest root by default. With linearized=True, expand at each RHF "
-             "energy (broadening 1e-8 Hartree) and return Z factors. A Z denominator within "
-             "machine epsilon of zero or a nonfinite linearization raises RuntimeError.");
+            nb::arg("orbitals"),
+            "Return nonlinear contour-deformation energies (Hartree) in requested zero-based MO order. "
+            "Requires converged unfitted molecular RHF. Configure nw and eta_ha with set_contour. "
+            "Raises RuntimeError for an unconverged root.")
+        .def(
+            "run",
+            [](const GW& self) {
+                self.require_result();
+                return self.solver.run();
+            },
+            nb::call_guard<nb::gil_scoped_release>(),
+            "Reuse the converged RHF determinant without changing the Frame. "
+            "Solve for the strongest root by default. With linearized=True, expand at each RHF "
+            "energy (broadening 1e-8 Hartree) and return Z factors. A Z denominator within "
+            "machine epsilon of zero or a nonfinite linearization raises RuntimeError.");
 
     nb::class_<MethodHandle<UHF>, ATV::cpu::DriverNode> uhf(
         m, "UHF",

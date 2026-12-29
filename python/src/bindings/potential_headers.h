@@ -46,6 +46,7 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut_soft.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut_tip4p_cut.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut_tip4p_long.h"
+#include "atomiverse/cpu/potentials/pair_lj_cubic.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
 #include "atomiverse/cpu/potentials/pair_lj_pirani.h"
 #include "atomiverse/cpu/potentials/pair_lj_smooth.h"

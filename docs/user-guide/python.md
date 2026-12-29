@@ -277,6 +277,58 @@ print(atoms["x"] + 10.0 * atoms["ix"])
 print(frame.meta["energy"] + frame.meta["kinetic"])
 ```
 
+## Cubic Lennard-Jones pairs
+
+Use `atv.potentials.pair.LJCubic(epsilon, sigma)` for one well or pass
+`LJTypeCoeff` rows for consecutive type IDs starting at zero or one. Give
+each type a diagonal with nonnegative well depth (energy) and positive
+zero crossing (length). A zero depth disables that pair. An explicit
+cross row overrides geometric mixing of both parameters in either order.
+Leave all row cutoffs unset.
+
+The read-only properties `pair.epsilon` and `pair.sigma` give the uniform
+well parameters. Both are `None` when you pass rows, even a single row.
+`pair.coeffs` lists the input rows in order, before mixing or deriving
+cutoffs. A uniform well appears as one `(0, 0)` row. Read the bonded
+weights from `pair.special`.
+
+The [Holian–Ravelo potential](https://doi.org/10.1103/PhysRevB.51.11275)
+follows unshifted 12–6 LJ to its inflection point
+$r_s = (26/7)^{1/6} \sigma$. A cubic matches the energy, slope and
+curvature there and takes energy and force to zero at $r_c = 67r_s/48$.
+There is no additional shift or long-range correction. Use the largest
+radius, `pair.cutoff`, for the neighbor list in Evaluate or local MD.
+The optional `special=(1, 1, 1)` gives weights in [0, 1] for 1–2, 1–3 and
+1–4 neighbors.
+
+This dimer samples the cubic tail of a mixed pair in reduced units.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("x", np.array([4.0, 5.5]))
+atoms.insert("y", np.full(2, 4.0))
+atoms.insert("z", np.full(2, 4.0))
+frame["atoms"] = atoms
+
+row = atv.potentials.pair.LJTypeCoeff
+pair = atv.potentials.pair.LJCubic([row(0, 0, 0.8, 0.8), row(1, 1, 1.2, 1.25)])
+print(pair.coeffs[1].sigma, pair.special)
+sim = atv.Evaluate(device="cpu", units="lj")
+sim.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
+sim.set_evaluator(pair)
+sim.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
 ## Expanded Lennard-Jones pairs
 
 Use `atv.potentials.pair.LJExpand(epsilon, sigma, delta, cutoff, energy_shift=True)`
@@ -374,12 +426,14 @@ Use `atv.md.integrator.Brownian(dt, D, temperature=300, seed=1)` for
 overdamped motion on the CPU.
 Each coordinate moves by `D F dt / (k_B T)` plus independent Gaussian noise
 with standard deviation `sqrt(2 D dt)`. Read positions to measure diffusion.
-The integrator leaves velocities unchanged. Do not add a thermostat or use
-the MPI task launcher.
+The integrator leaves velocities unchanged. Use it without a thermostat.
 
-In this reduced-unit example a unit charge in a field of 0.5 has mean
-displacement 0.05 along x after 100 steps. A single particle will fluctuate
-around that mean.
+Save this example as `diffusion.py` and run `mpiexec -n 2 atomiverse diffusion.py`
+with an MPI launcher build. The two unit charges start on opposite sides of
+the domain boundary. The zero-strength pair and its neighbor list let them
+diffuse independently in a uniform field. After 100 steps the expected
+x displacement is 0.05 and the variance of each coordinate is 0.25.
+Individual displacements fluctuate around the mean.
 
 ```python
 import atomiverse as atv
@@ -390,27 +444,38 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "lj"
 frame.box = molpy.Box.cube(20)
 atoms = molpy.Block()
+x0 = np.array([10.01, 9.99])
+atoms.insert("x", x0.copy())
+atoms.insert("y", np.array([6.0, 14.0]))
+atoms.insert("z", np.full(2, 10.0))
 for axis in "xyz":
-    atoms.insert(axis, np.array([10.0]))
-    atoms.insert("v" + axis, np.zeros(1))
-atoms.insert("tag", np.array([1], dtype=np.int32))
-atoms.insert("type_id", np.ones(1, dtype=np.uint32))
-atoms.insert("mass", np.ones(1))
-atoms.insert("charge", np.ones(1))
+    atoms.insert("v" + axis, np.zeros(2))
+atoms.insert("tag", np.array([19, 7], dtype=np.int32))
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.ones(2))
 frame["atoms"] = atoms
 
 sim = atv.md.MD(device="cpu", units="lj")
 sim.set_integrator(atv.md.integrator.Brownian(dt=0.01, D=0.125, temperature=1.25, seed=271828))
+sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.1))
+sim.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
 sim.set_evaluator(atv.md.FixEfield(0.5, 0.0, 0.0))
 sim.run(frame, 100)
-print(frame["atoms"]["x"][0] - 10.0)
+result = frame["atoms"]
+print(result["x"] + 20 * result["ix"] - x0)
 ```
+
+Supply positive masses and distinct, stable tags. The 64-bit seed, tag and
+absolute step determine each noise draw, so atoms keep their streams when
+they cross rank boundaries. The launcher returns the atoms in input order.
+Submit the entire trajectory in one `run(frame, n_steps)` call. Each launcher
+call starts a fresh driver and restarts the noise sequence. Local runs on
+the same unedited frame continue the step counter.
 
 Use positive `dt`, `D` and temperature in the run's time, length²/time and
 temperature units. For example, `metal` uses ps, Å²/ps and K. The read-only
-`dt` and `D` properties retain those units. Keep atom tags distinct and
-stable. The seed, tag and absolute step determine each noise draw, so
-reordering atoms preserves their draws.
+`dt` and `D` properties retain those units.
 
 ## Nanotube axial stretch
 
@@ -1088,7 +1153,7 @@ import numpy as np
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "lj"
-frame.box = molpy.Box.cube(12)
+frame.box = molpy.Box.from_lengths_tilts([12, 13, 14], [1.5, -0.8, 0.6])
 atoms = molpy.Block()
 for axis, end in zip("xyz", [3.4, 2.2, 2.1]):
     atoms.insert(axis, np.array([2.0, end]))
@@ -1099,7 +1164,7 @@ frame["atoms"] = atoms
 
 rows = [atv.potentials.pair.LJTypeCoeff(0, 0, 0.7, 1.1), atv.potentials.pair.LJTypeCoeff(1, 1, 1.3, 0.95)]
 pair = atv.longrange.PairLJPME(rows, cutoff=4, alpha=0.67, mesh=(24, 24, 24), mix=atv.longrange.LJMix.arithmetic)
-device = "cpu"  # Set to "cuda" for a GPU run.
+device = "cpu"
 driver = atv.Evaluate(device=device, units="lj")
 driver.set_neighbor(atv.neighbor.NeighborList(4, 0.3)).set_evaluator(pair)
 driver.run(frame)
@@ -1114,10 +1179,14 @@ Supply one diagonal row per zero-based type, with epsilon in energy units
 and sigma in length units. Epsilon mixes geometrically. Sigma uses the
 geometric mean by default or the arithmetic mean above. An explicit
 cross row such as `atv.potentials.pair.LJTypeCoeff(0, 1, 1.6, 1.05)` overrides both means.
-Use one cutoff below half the shortest periodic box edge and positive
-`alpha` in inverse length units. Each mesh dimension must cover the spline
-order (3–7, default 5). The box may deform while remaining orthorhombic.
-Keep the mesh, atom population, types and topology fixed.
+For a fully periodic box, use a cutoff below half the smallest face height
+and positive `alpha` in inverse length units. In a tilted box, measure the
+height perpendicular to each pair of opposite faces. A long lattice vector
+can still give a short height. Each mesh dimension must cover the spline
+order (3–7, default 5). The box may change shape or volume as long as the
+face heights stay above twice the cutoff. Keep the mesh, atom population,
+types and topology fixed. Check mesh convergence for the most distorted
+cell in a run.
 
 Keep every bonded pair with a nonunit weight inside the real-space cutoff.
 Only pairs inside that cutoff receive a special-bond correction. The
@@ -2926,6 +2995,17 @@ before interpolation when projection is enabled. The raw path uses only the
 home cell.
 See the [worked examples](../tutorial/methods/response-phonons.md#crystal-phonons-in-python).
 
+For LO–TO splitting in a 3D insulator, start with analytic zero-field force
+constants and call `path.gamma_frequencies_cm(result, unit, directions=d,
+born_charges=z, dielectric=eps)` on a `PhononDispersion` instance.
+Supply nonzero Cartesian directions of shape `(Q, 3)`, neutral Born tensors
+in e of shape `(N, 3, 3)` in unit atom order (polarization, displacement),
+and a symmetric positive definite electronic relative permittivity of
+shape `(3, 3)`. All inputs must be finite. The result has shape `(Q, 3*N)`
+for N unit atoms, with each row sorted in signed cm⁻¹. This uses the same
+origin convention as `compute` and leaves the path unchanged. See the
+[polar spring example](../tutorial/methods/response-phonons.md#directional-limits-at-gamma).
+
 For a weighted integration mesh, call
 `atv.vibration.phonon_thermodynamics(bands.frequencies_cm, bands.qfrac, weights, temperatures)`.
 It returns vibrational Helmholtz energy in eV/cell and constant-volume
@@ -3367,6 +3447,61 @@ counts stay fixed if the box changes.
 
 An empty list selects the defaults. The MPI launcher does not carry custom
 columns.
+
+**Staggered PPPM**
+
+Use two interlaced grids to reduce the dependence of the force on where
+the ions sit within a mesh cell. This example evaluates a pair of unit
+charges in a periodic orthorhombic box.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.from_lengths_tilts([32, 36, 40], [0, 0, 0])
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.array([1.0, -1.0]))
+for axis, values in zip("xyz", ([4.0, 8.0], [6.0, 9.0], [8.0, 10.0])):
+    atoms.insert(axis, np.array(values))
+frame["atoms"] = atoms
+
+mesh = atv.longrange.KSpacePPPM(0.32, order=5, mesh=(16, 18, 20), staggered=True)
+ev = atv.Evaluate(device="cpu", units="metal")
+ev.set_neighbor(atv.neighbor.NeighborList(10.0, 1.0))
+ev.set_evaluator(atv.longrange.CoulLong(mesh.alpha, 10.0))
+ev.set_evaluator(mesh)
+ev.run(frame)
+print(frame.meta["energy"], frame.meta["stress"], frame["atoms"]["fx"])
+```
+
+In `metal` units the energy and six configurational virials
+(xx, yy, zz, xy, xz, yz) are in eV and forces are in eV/Å.
+Use local point charges, three periodic axes and order 3 through 7.
+Choose the splitting parameter $\alpha$ (Å⁻¹) and either a fixed mesh
+or a target `grid_spacing` (Å). Grid sizes round up to products of
+2, 3 and 5 with at least order + 1 points per axis. The spacing option
+tracks changes in the cell. The MPI task wire and `from_accuracy`
+support ordinary PPPM only.
+
+For order $p$, let $S(\theta)$ sum $\mathrm{sinc}^{2p}(\theta+\pi n)$
+over integer aliases $n$, with $\theta=\pi h/K$ and
+$\mathrm{sinc}(x)=\sin(x)/x$. Weighting each alias by $(-1)^n$ gives
+$T=2\cos^{2p}(\theta/2)S(\theta/2)-S(\theta)$. The diagonal half-step
+cancels cross terms of odd relative parity. Multiply the ordinary ik
+influence by $2/[1+\prod_d(T_d/S_d)^2]$ to obtain $G$.
+The mesh energy is $C\sum_{t,\mathbf{k}}G|\rho_t|^2/(4V)$, where $C$
+is the Coulomb constant, $V$ the volume and $\rho_t$ the charge transform
+on each grid. Gather the ik field on its own grid and average the forces
+and virials. Count real-space, self and background energies once. For a
+charged cell the staggered global virial omits the uniform background,
+so it excludes that part of the energy's volume derivative.
+See Neelov and Holm, *J. Chem. Phys.* **132**, 234103 (2010).
 
 For a system with many neutral sites, pass `charge_threshold=0.0` to
 `KSpacePPPM` to build stencils only for nonzero charges. The default
@@ -6135,6 +6270,71 @@ Omitting it or passing `None` selects four times `ecut_ry`. PW requires
 a finite value at least this large to keep all norm-conserving orbital
 products, even where another code would accept a smaller one.
 Increasing it can raise FFT memory and runtime without adding orbital modes.
+
+### Explicit GPW basis and potential
+
+Pass a table name or an explicit value independently for each argument of
+`atv.gpw.Kind(atomic_number, basis, potential)`. Explicit names are labels.
+The objects own their data and expose read-only properties. The following
+trial hydrogen parameters illustrate the input format.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+shells = atv.gpw.GaussianBasisSet(
+    1,
+    0,
+    [2],
+    [8.3744350009, 1.8058681460, 0.4852531032, 0.1658235797],
+    [[-0.0238943732, 0], [-0.185, 0], [-0.2530970874, 0], [-0.6955307423, 1]],
+)
+basis = atv.gpw.GaussianBasis(1, "trial", [shells])
+channel = atv.gpw.GthNonlocalChannel(0, 0.35, [[0.20, -0.075], [-0.075, 0.10]])
+potential = atv.gpw.GthPotential(1, "trial", 1, 0.2, [-4.17890044, 0.72446331], [channel])
+h = atv.gpw.Kind(1, basis, potential)
+
+bohr = 1 / 1.8897261245650618
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12, 11, 10]) * bohr))
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+for axis, values in zip("xyz", ([5.45, 6.55], [5.15, 5.65], [4.40, 4.80])):
+    atoms.insert(axis, np.array(values) * bohr)
+    atoms.insert("f" + axis, np.zeros(2))
+frame["atoms"] = atoms
+method = atv.gpw.GpwDft([h], 400, "PBE")
+method.set_grid(1, 40)
+method.set_local_pp_on_grid(False)
+method.set_eps_default(1e-12)
+method.set_convergence(1e-10, residual=1e-10)
+method.set_max_iter(200)
+method.build(frame)
+forces = method.calc_forces(frame)
+print(method.last_result.energy_ha, forces)  # Ha and eV/Å
+```
+
+Substitute `atv.gpw.Kind(1, basis, "GTH-PBE-q1")` to use a tabulated core,
+or `atv.gpw.Kind(1, "DZV-GTH-PADE", potential)` to use tabulated orbitals.
+
+`GaussianBasisSet(n, lmin, nshell, exps, coef)` labels the set with `n`.
+Each entry of `nshell` counts radial shells starting at `lmin`. Give one
+row of raw coefficients per exponent (Bohr⁻²), with `sum(nshell)` columns
+ordered by angular momentum and then shell. The set and channel constructors
+reject inconsistent matrix shapes. Supply a full symmetric matrix in Ha for
+each channel, radii in Bohr, and unscaled local coefficients in Ha.
+
+`Kind` checks that the basis and potential match the element (Z from 1 to 118),
+that the valence charge lies in 1…Z, and that exponents and active radii
+are positive. All numbers must be finite. Supply at least one set, no zero
+contraction columns and strictly increasing channel angular momenta.
+Both angular ranges are 0…6. Empty local coefficients, an empty channel
+list and inactive channels with `h=[]` are valid. Supply one kind per
+element in the Frame. The method rejects duplicates and checks for missing
+species at build time.
 
 ### Periodic GPW with Grimme D2
 

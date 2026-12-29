@@ -6,7 +6,7 @@ from functools import partial
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, Case, ElasticVibration, Method, cases, evaluator, method, silicon_pw
+from catalog import FORCE, Case, ElasticVibration, Method, PolarSpectrum, cases, evaluator, method, silicon_pw
 from systems import MASS, System, argon_crystal, chain, silicon_cell, water
 
 
@@ -124,6 +124,7 @@ _dfpt_forces = replace(method("pw"), system=_silicon_pair, solve=evaluator(parti
 
 
 ROWS = [
+    PolarSpectrum(),
     # Force noise from the XC grid and a 1e-3 Å central difference.
     Curvature("dfpt", _silicon_pair, _dfpt, _dfpt_forces, (), 1e-3),
     Curvature("rhf-analytic", water, _rhf, method("rhf"), (), 1e-4),

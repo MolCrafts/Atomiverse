@@ -3,6 +3,8 @@
 ::: ATV::cpu::gpw::BandsResult
 ::: ATV::cpu::gpw::Dos
 ::: ATV::cpu::gpw::DosResult
+::: ATV::cpu::gpw::GaussianBasis
+::: ATV::cpu::gpw::GaussianBasisSet
 ::: ATV::cpu::gpw::GapwAugmentation
 ::: ATV::cpu::gpw::GapwCenter
 ::: ATV::cpu::gpw::GapwKind
@@ -24,6 +26,8 @@
 ::: ATV::cpu::gpw::GpwResult::vv10_density
 ::: ATV::cpu::gpw::GpwResult::vv10_potential
 ::: ATV::cpu::gpw::GpwResult::vv10_shape
+::: ATV::cpu::gpw::GthNonlocalChannel
+::: ATV::cpu::gpw::GthPotential
 ::: ATV::cpu::gpw::Kind
 ::: ATV::cpu::gpw::RpaResult
 ::: ATV::cpu::gpw::PlusU
@@ -82,6 +86,8 @@
 ::: ATV::cpu::scf::D3BJ
 ::: ATV::cpu::scf::D3Zero
 ::: ATV::cpu::scf::D4
+::: ATV::cpu::scf::DMET
+::: ATV::cpu::scf::DMETResult
 ::: ATV::cpu::scf::DirectRPA
 ::: ATV::cpu::scf::DirectRPAResult
 ::: ATV::cpu::scf::EAADC2Result
@@ -93,6 +99,10 @@
 ::: ATV::cpu::scf::FCI::set_n_states
 ::: ATV::cpu::scf::FCIResult
 ::: ATV::cpu::scf::G0W0
+::: ATV::cpu::scf::G0W0::eta_ha
+::: ATV::cpu::scf::G0W0::nw
+::: ATV::cpu::scf::G0W0::set_contour
+::: ATV::cpu::scf::G0W0::solve_cd
 ::: ATV::cpu::scf::G0W0Result
 ::: ATV::cpu::scf::GHF
 ::: ATV::cpu::scf::GHF::coulomb_matrix
@@ -100,6 +110,7 @@
 ::: ATV::cpu::scf::HF3c
 ::: ATV::cpu::scf::HF3cResult
 ::: ATV::cpu::scf::Hessian
+::: ATV::cpu::scf::HubbardDMET
 ::: ATV::cpu::scf::InitGuess
 ::: ATV::cpu::scf::IPADC2Result
 ::: ATV::cpu::scf::KRHF

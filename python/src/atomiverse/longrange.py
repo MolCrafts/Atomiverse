@@ -8,7 +8,9 @@ Select the device on the driver, for example
 ``atv.Evaluate(device="cuda", units="lj")`` or
 ``atv.md.MD(device="cuda", units="lj", dt=1e-5)``. The same parameters can
 be shared across drivers. Keep the mesh and atom types fixed in a
-periodic orthorhombic box. See the Python guide for a two-type example.
+fully periodic cell. During shear or dilation, every perpendicular distance
+between opposite faces must stay above twice the cutoff. See the Python
+guide for a tilted two-type example.
 
 ``EwaldGroupGroup(alpha, cutoff, accuracy=1e-5, *, boundary=True, screening="exact")``
 measures the 3D periodic interaction of atoms.group_mask bits 1 and 2.
@@ -67,6 +69,12 @@ boundary between them falls:
     Only sites with ``abs(q) > abs(charge_threshold)`` contribute to the mesh.
     The default ``None`` includes all sites. Pair interactions, self energy and
     the uniform background always use all charges.
+    Both staggered grids use the same selection. The task wire and
+    accuracy estimator support ordinary PPPM only. For local periodic
+    orthorhombic point charges,
+    ``staggered=True`` averages two grids displaced by half a step on all
+    three axes (orders 3–7). The neutralizing background contributes to
+    energy only in this mode. Choose alpha and mesh or spacing explicitly.
 
 Neither half is a Hamiltonian on its own. The driver enforces exactly one
 matched real/reciprocal pair at ``build()``, so installing one without the
@@ -147,7 +155,7 @@ if has_domain("kspace"):
     KSpacePME = _cpp.KSpacePME
     #: ik PPPM reciprocal half —
     #: ``cpu::KSpacePPPM(alpha [1/Å], grid_spacing [Å] = 1.0, order = 6,
-    #: mesh=None, charge_threshold=None)``. Use
+    #: mesh=None, charge_threshold=None, staggered=False)``. Use
     #: ``KSpacePPPM.from_accuracy(frame, accuracy=None, cutoff=None, order=6,
     #: alpha=None, mesh=None, units=None, charge_threshold=None, *,
     #: absolute_force=None, return_estimate=False)`` with a cutoff and either

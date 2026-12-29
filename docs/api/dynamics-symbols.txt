@@ -115,6 +115,11 @@
 ::: ATV::cpu::PairGauss
 ::: ATV::cpu::PairE3B
 ::: ATV::cpu::PairGaussianCoul
+::: ATV::cpu::PairLJCubic
+::: ATV::cpu::PairLJCubic::coeffs
+::: ATV::cpu::PairLJCubic::epsilon
+::: ATV::cpu::PairLJCubic::sigma
+::: ATV::cpu::PairLJCubic::special
 ::: ATV::cpu::PairLJCut
 ::: ATV::cpu::PairLJCutSoft
 ::: ATV::cpu::PairLJCutTip4pCut
@@ -145,6 +150,7 @@
 ::: ATV::cpu::path::Rest2::coeffs
 ::: ATV::cpu::path::kAtomSolute
 ::: ATV::cpu::path::Remd
+::: ATV::cpu::path::Remd::slot_frame
 ::: ATV::cpu::PbSphere
 ::: ATV::cpu::path::Rpmd
 ::: ATV::cpu::path::Rpmd::pile_seed
@@ -162,6 +168,7 @@
 ::: ATV::cpu::vib::HessianResult
 ::: ATV::cpu::vib::Phonon::acoustic_sum_rule
 ::: ATV::cpu::vib::Phonon::run_from_cartesian
+::: ATV::cpu::vib::PhononDispersion::gamma_frequencies_cm
 ::: ATV::cpu::vib::PhononDispersion::compute_from_cartesian
 ::: ATV::cpu::vib::Thermochem::heat_capacities
 ::: ATV::cuda::Ewald2D

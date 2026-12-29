@@ -62,7 +62,7 @@ link cuts derived from mask × bonds.
 | ECP | ✓ | ○ | Semi-numerical forces |
 | x2c-1e | ✓ | ○ | Analytic nuclear forces. No device path |
 | DKH / ZORA / SOC / 4c | ○ | ○ | |
-| FDE / DMET / PBE embedding | ○ | ○ | |
+| FDE / DMET / PBE embedding | ◐ | ○ | [evidence](../../python/tests/test_dmet.py) |
 
 ## 5. Intermolecular
 
@@ -81,4 +81,4 @@ moves; the elements and materials are listed under [Finite elements](finite-elem
 | ---------- | :-: | :--: | ----- |
 | Atoms tied to an elastic solid | ✓ | ○ | `ContinuumTie` with `ElasticSolid`. 1D against an exact normal mode to 1e-11 of the amplitude; 3D conserves energy to second order (`examples/cpp/13_continuum_3d.cpp`). Follows a barostat and runs on several MPI ranks, but the Python launcher does not carry it [evidence](../../examples/cpp/12_continuum_1d.cpp) |
 | Atoms tied to a solid in another program | ✓ | ○ | Text protocol over a pipe, reduced units; within 1e-13 of a separate reference at every step [evidence](../../examples/extensions/continuum_coupling/elastic_block.py) |
-| Static coupling, heat exchange, moving contact | ○ | ○ | |
+| Static coupling, heat exchange, moving contact | ◐ | ○ | Static elastic coupling to prescribed atoms. Heat exchange and moving contact remain open. [evidence](../../python/tests/test_static_continuum_tie.py) |

@@ -576,6 +576,7 @@ if(ATV_BUILD_FEM)
             APPEND ATOMIVERSE_SRCS
             src/cpu/multiscale/continuum_tie.cpp
             src/cpu/multiscale/elastic_solid.cpp
+            src/cpu/multiscale/static_continuum_tie.cpp
         )
     endif()
     if(ATV_BUILD_MOLPY)
@@ -993,6 +994,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/uadc3.cpp
             src/cpu/scf/internal/ea_adc.cpp
             src/cpu/scf/g0w0.cpp
+            src/cpu/scf/g0w0_cd.cpp
             src/cpu/scf/rpa.cpp
             src/cpu/scf/bse.cpp
             src/cpu/scf/ubse.cpp
@@ -1035,6 +1037,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/eom_ea_ccsd.cpp
             src/cpu/scf/eom_ip_ccsd.cpp
             src/cpu/scf/fci.cpp
+            src/cpu/scf/dmet.cpp
             src/cpu/scf/casscf.cpp
             src/cpu/scf/internal/casscf_gradient.cpp
             src/cpu/scf/nevpt2.cpp

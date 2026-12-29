@@ -473,10 +473,9 @@ void bind_potentials(nb::module_& m)
             nb::arg("type_i"), nb::arg("type_j"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff") = nb::none(),
             "Construct with the two types, epsilon [energy], sigma [length] "
             "and an "
-            "optional per-pair LJ cutoff [length]. An unset cutoff on a listed "
-            "row "
-            "is the style's global cutoff; a pair with no row at all mixes "
-            "its cutoff arithmetically from the diagonals.")
+            "optional per-pair LJ cutoff [length]. Leave the cutoff unset for lj/cubic, which derives "
+            "it from sigma. For lj/cut, listed rows default to the global cutoff and missing pairs "
+            "mix cutoffs arithmetically from the diagonals.")
         .def_ro("type_i", &LJTypeCoeff::type_i)
         .def_ro("type_j", &LJTypeCoeff::type_j)
         .def_ro("epsilon", &LJTypeCoeff::epsilon)
@@ -665,6 +664,20 @@ void bind_potentials(nb::module_& m)
             "set_tail_correction", [](cpu::task::PairLJCutParams& self, bool on) { self.tail = on; }, nb::arg("on"),
             "Add the analytic LJ tail energy etail/V and pressure beyond "
             "each pair's cutoff (default off).");
+
+    using Cubic = cpu::PairLJCubic;
+    nb::class_<Cubic, cpu::Component>(
+        m, "PairLJCubic",
+        "Lennard-Jones 12-6 with a cubic tail. Energy and force vanish at the derived cutoff. "
+        "Supply epsilon and sigma or LJTypeCoeff rows without cutoffs. Missing crosses mix geometrically.")
+        .def(nb::init<double, double, Weights>(), nb::arg("epsilon"), nb::arg("sigma"),
+             nb::arg("special") = Weights{1, 1, 1})
+        .def(nb::init<std::vector<LJTypeCoeff>, Weights>(), nb::arg("coeffs"), nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro("epsilon", &Cubic::epsilon, "Uniform depth in energy units, or None for typed wells.")
+        .def_prop_ro("sigma", &Cubic::sigma, "Uniform zero crossing in length units, or None for typed wells.")
+        .def_prop_ro("coeffs", &Cubic::coeffs, "Input rows before mixing, with one (0, 0) row for a uniform well.")
+        .def_prop_ro("special", &Cubic::special, "Weights for 1-2, 1-3 and 1-4 neighbors.")
+        .def_prop_ro("cutoff", &Cubic::pair_cutoff, "Largest interaction radius in run length units.");
 
     using CutSoft = cpu::PairLJCutSoft;
     nb::class_<CutSoft, cpu::Component>(
@@ -1340,8 +1353,8 @@ void bind_potentials(nb::module_& m)
         .value("real", LJPart::real)
         .value("reciprocal", LJPart::reciprocal);
     nb::class_<python::LJPMEParams>(m, "PairLJPME",
-                                    "Periodic orthorhombic 12-6 LJ with dispersion PPPM for Evaluate or "
-                                    "local MD. "
+                                    "Periodic 12-6 LJ with dispersion PPPM for Evaluate or "
+                                    "local MD. In a tilted cell each face height must exceed twice the cutoff. "
                                     "Supply a diagonal LJTypeCoeff per zero-based type and optional cross "
                                     "overrides. "
                                     "Epsilon mixes geometrically. Use a common cutoff [length], positive "
@@ -1394,12 +1407,14 @@ void bind_potentials(nb::module_& m)
                                             "modulus), the energy is coulomb/(2V) * |rho|^2 * G, and the force is "
                                             "q times the Cartesian field i*k*V gathered with the spreading "
                                             "weights. Install it with CoulLong at the SAME alpha. The MD task wire "
-                                            "carries the mesh and charge threshold.\n\n"
+                                            "carries the mesh and charge threshold for ordinary PPPM only.\n\n"
                                             "This type exists only in an extension built with ATV_BUILD_KSPACE=ON.")
         .def(
             "__init__",
             [](cpu::task::KSpacePppmParams* p, double alpha, double grid_spacing, int order,
-               std::optional<std::array<int, 3>> mesh, std::optional<double> charge_threshold) {
+               std::optional<std::array<int, 3>> mesh, std::optional<double> charge_threshold, bool staggered) {
+                if (staggered && (order < 3 || order > 7))
+                    throw nb::value_error("Staggered PPPM: order must be in [3, 7]");
                 if (mesh)
                 {
                     for (int v : *mesh)
@@ -1408,12 +1423,15 @@ void bind_potentials(nb::module_& m)
                             throw nb::value_error("KSpacePPPM: every mesh entry must be > 0");
                     }
                 }
-                new (p)
-                    cpu::task::KSpacePppmParams{alpha, grid_spacing, order, mesh.value_or(std::array<int, 3>{0, 0, 0}),
-                                                cpu::internal::pppm_charge_threshold(charge_threshold)};
+                new (p) cpu::task::KSpacePppmParams{alpha,
+                                                    grid_spacing,
+                                                    order,
+                                                    mesh.value_or(std::array<int, 3>{0, 0, 0}),
+                                                    cpu::internal::pppm_charge_threshold(charge_threshold),
+                                                    staggered};
             },
             nb::arg("alpha"), nb::arg("grid_spacing") = static_cast<double>(1), nb::arg("order") = 6,
-            nb::arg("mesh") = nb::none(), nb::arg("charge_threshold") = nb::none(),
+            nb::arg("mesh") = nb::none(), nb::arg("charge_threshold") = nb::none(), nb::arg("staggered") = false,
             "Construct with alpha [1/length], which must equal the CoulLong "
             "alpha.\n\n"
             "  grid_spacing  target mesh spacing [length] (default 1.0). "
@@ -1422,7 +1440,10 @@ void bind_potentials(nb::module_& m)
             "  mesh          explicit (K0, K1, K2) grid points; overrides "
             "grid_spacing. Raised to 2-3-5 sizes and to at least order + 1.\n"
             "  charge_threshold  Assign and gather only abs(q) > abs(threshold) in run charge units. "
-            "None keeps all sites. Self and background terms and CoulLong use all charges.")
+            "None keeps all sites. Self and background terms and CoulLong use all charges.\n"
+            "  staggered     average two grids offset by half a step on all axes "
+            "(local periodic orthorhombic point charges, orders 3..7). "
+            "The background enters the energy only.")
         .def_static(
             "from_accuracy",
             [](nb::handle frame_obj, std::optional<double> accuracy, std::optional<double> cutoff, int order,
@@ -1500,6 +1521,7 @@ void bind_potentials(nb::module_& m)
         .def_ro("alpha", &cpu::task::KSpacePppmParams::alpha, "Ewald alpha [1/length].")
         .def_ro("grid_spacing", &cpu::task::KSpacePppmParams::grid_spacing,
                 "Target mesh spacing [length] (unused when mesh is set).")
+        .def_ro("staggered", &cpu::task::KSpacePppmParams::staggered, "Average two interlaced grids.")
         .def_ro("order", &cpu::task::KSpacePppmParams::order, "Charge-assignment order.")
         .def_prop_ro(
             "mesh",

@@ -722,3 +722,158 @@ def test_isolated_multigrid(h):
         method.calc_energy(frame)
         energy[grids] = frame.meta["energy"]
     assert energy[2] == pytest.approx(energy[1], abs=1e-5)
+
+
+def test_kind_accepts_names_and_values_independently(h):
+    exps = [1.0, 0.5]
+    coef = [[1, 0], [0, 1]]
+    coupling = [[0.25]]
+    shell = gpw.GaussianBasisSet(1, 0, [1, 1], exps, coef)
+    channel = gpw.GthNonlocalChannel(0, 0.35, coupling)
+    basis = gpw.GaussianBasis(1, BASIS, [shell])
+    potential = gpw.GthPotential(1, PP, 1, 0.2, [], [channel])
+    exps.clear()
+    coef[0][0] = 5
+    coupling[0][0] = 3
+    assert (shell.nexp, shell.ncoef, shell.lmax) == (2, 2, 1)
+    assert channel.nproj == 1
+    assert h.basis.name == BASIS and h.potential.name == PP
+    assert Kind(1, basis, PP).basis.sets[0].coef == [[1, 0], [0, 1]]
+    assert Kind(1, BASIS, potential).potential.channels[0].h == [[0.25]]
+    kind = Kind(1, basis, potential)
+    kind.basis.sets[0].exps.clear()
+    assert kind.basis.sets[0].exps == [1, 0.5]
+    with pytest.raises(AttributeError):
+        kind.potential.rloc = 1
+
+
+def test_kind_rejects_inconsistent_species(h):
+    with pytest.raises(ValueError, match="element"):
+        Kind(1, gpw.GaussianBasis(2, "wrong", h.basis.sets), PP)
+    with pytest.raises(ValueError, match="element"):
+        Kind(1, BASIS, gpw.GthPotential(2, "wrong", 1, 0.2, [], []))
+    with pytest.raises(ValueError, match="atomic_number"):
+        gpw.GaussianBasis(257, "wrong", [])
+    with pytest.raises(ValueError, match="atomic_number"):
+        gpw.GthPotential(257, "wrong", 1, 0.2, [], [])
+
+
+@pytest.mark.parametrize(
+    "lmin,counts,coef",
+    [
+        (-1, [1], [[1], [1]]),
+        (6, [1, 1], [[1, 1], [1, 1]]),
+        (0, [], [[], []]),
+        (0, [-1], [[], []]),
+        (0, [0], [[], []]),
+        (0, [2], [[1], [1, 1, 1]]),
+        (0, [1], [[1]]),
+        (0, [2**31 - 1, 1], [[1], [1]]),
+    ],
+)
+def test_basis_set_rejects_invalid_shape(lmin, counts, coef):
+    with pytest.raises(ValueError, match=r"shell|columns"):
+        gpw.GaussianBasisSet(1, lmin, counts, [1, 2], coef)
+
+
+@pytest.mark.parametrize("matrix", [[[1, 2]], [[1, 2], [1]], [[1], [1, 2, 3]]])
+def test_channel_rejects_invalid_shape(matrix):
+    with pytest.raises(ValueError, match="columns"):
+        gpw.GthNonlocalChannel(0, 0.2, matrix)
+
+
+@pytest.mark.parametrize("exponent,weight", [(0, 1), (-1, 1), (np.nan, 1), (1, np.inf), (1, 0)])
+def test_kind_rejects_invalid_contraction(exponent, weight):
+    shell = gpw.GaussianBasisSet(1, 0, [1], [exponent], [[weight]])
+    with pytest.raises(ValueError, match=r"exponent|contraction"):
+        Kind(1, gpw.GaussianBasis(1, "invalid", [shell]), PP)
+
+
+def test_kind_rejects_invalid_potential():
+    channel = gpw.GthNonlocalChannel
+    active = channel(0, 0.35, [[0.2]])
+    for zion, rloc, cloc, channels in [
+        (0, 0.2, [], []),
+        (2, 0.2, [], []),
+        (1, 0, [], []),
+        (1, np.nan, [], []),
+        (1, 0.2, [np.inf], []),
+        (1, 0.2, [], [active, active]),
+        (1, 0.2, [], [channel(1, 0, []), active]),
+        (1, 0.2, [], [channel(7, 0.35, [[1]])]),
+        (1, 0.2, [], [channel(0, 0, [[1]])]),
+        (1, 0.2, [], [channel(0, 0.35, [[np.nan]])]),
+        (1, 0.2, [], [channel(0, 0.35, [[1, 0], [1, 1]])]),
+    ]:
+        with pytest.raises(ValueError, match=r"zion|rloc|polynomial|projector|h must"):
+            Kind(1, BASIS, gpw.GthPotential(1, "invalid", zion, rloc, cloc, channels))
+
+
+def custom_hydrogen(coefficient, h12):
+    orbitals = gpw.GaussianBasisSet(
+        1,
+        0,
+        [2],
+        [8.3744350009, 1.8058681460, 0.4852531032, 0.1658235797],
+        [[-0.0238943732, 0], [coefficient, 0], [-0.2530970874, 0], [-0.6955307423, 1]],
+    )
+    basis = gpw.GaussianBasis(1, "custom", [orbitals])
+    channel = gpw.GthNonlocalChannel(0, 0.35, [[0.20, h12], [h12, 0.10]])
+    potential = gpw.GthPotential(1, "custom", 1, 0.2, [-4.17890044, 0.72446331], [channel])
+    return Kind(1, basis, potential)
+
+
+# CP2K 2026.2 Quickstep ENERGY_FORCE, periodic singlet, Gamma, PBE, CORE_PPL ANALYTIC.
+# Inline &BASIS (1 set, 1 0 0 4 2) and &POTENTIAL (GTH, one s channel) as above.
+# CORE guess, standard diagonalization, ADDED_MOS -1, EPS_SCF 1e-10, EPS_DEFAULT 1e-12.
+# One 400 Ry grid (80 x 72 x 64), REL_CUTOFF 40. ENERGY| Total FORCE_EVAL [Ha]
+# and FORCES| rows 1 and 2 [Ha/Bohr]. Vary the primitive weight, then only h12=h21.
+@pytest.mark.parametrize(
+    "coefficient,h12,energy,forces",
+    [
+        (
+            -0.1397943259,
+            0.025,
+            -0.878567899138599,
+            [
+                [-0.220405444010458, -0.100222983474761, -0.0802723169305863],
+                [0.220405446019137, 0.100223256052757, 0.0802721916478502],
+            ],
+        ),
+        (
+            -0.185,
+            0.025,
+            -0.876198273606582,
+            [
+                [-0.219681143057700, -0.0998966698923837, -0.0800177840359690],
+                [0.219681144128645, 0.0998967790910623, 0.0800176707578766],
+            ],
+        ),
+        (
+            -0.185,
+            -0.075,
+            -1.035880701147471,
+            [
+                [-0.123999950386005, -0.0563945024168925, -0.0451879641968005],
+                [0.123999951764538, 0.0563947720312177, 0.0451878388179084],
+            ],
+        ),
+    ],
+)
+def test_calc_forces_explicit_kind(coefficient, h12, energy, forces):
+    frame = hydrogen()
+    bohr = 1 / 1.8897261245650618
+    frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12, 11, 10]) * bohr))
+    for axis, positions in zip("xyz", ([5.45, 6.55], [5.15, 5.65], [4.4, 4.8]), strict=True):
+        frame["atoms"][axis][:] = np.array(positions) * bohr
+    method = GpwDft([custom_hydrogen(coefficient, h12)], 400, "PBE")
+    method.set_grid(1, 40)
+    method.set_local_pp_on_grid(False)
+    method.set_eps_default(1e-12)
+    method.set_convergence(1e-10, residual=1e-10)
+    method.set_max_iter(200)
+    method.build(frame)
+    actual = method.calc_forces(frame) * bohr / 27.211386245988
+    assert method.last_result.converged
+    assert method.last_result.energy_ha == pytest.approx(energy, abs=3e-6, rel=0)
+    np.testing.assert_allclose(actual, forces, atol=1e-5, rtol=0)

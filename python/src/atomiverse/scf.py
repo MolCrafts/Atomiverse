@@ -247,6 +247,14 @@ Constructors
     in a Cartesian basis. Return an unweighted (3N, 3N) matrix in eV/Å²
     and write the original geometry's total energy in Frame units.
 
+``DMET(rhf)`` and ``HubbardDMET(t, u)``
+    Call ``calc_energy(frame)`` for one-shot interacting-bath embedding with
+    one ``atoms.group_mask`` bit per atom (bits 0 through 30, up to 31 fragments).
+    Use isolated all-electron RHF with direct Coulomb and no density fitting
+    or a gapped half-filled bond graph with hopping and interaction in Hartree.
+    ``DMETResult`` gives the total and electronic shares in Hartree.
+    The Frame receives the total in its own units.
+
 ``SelectedCI(rhf)``
     Run fresh molecular RHF and one adaptive variational ground state.
     ``set_selection(select_cutoff, ci_coeff_cutoff)`` sets the size of the space.
@@ -309,6 +317,14 @@ Constructors
     ``z_factors`` at the RHF energies (broadening 1e-8 Hartree). A Z denominator
     within double-precision machine epsilon of zero or a nonfinite linearization
     raises RuntimeError.
+
+    For selected levels, use ``gw = G0W0(rhf)`` and ``gw.solve_cd(orbitals)``.
+    The read-only properties ``gw.nw`` and ``gw.eta_ha`` default to 100 nodes and
+    0.001 Hartree. Change both with ``gw.set_contour(nw=64, eta_ha=0.002)``.
+    Contour deformation returns energies in Hartree in the supplied zero-based
+    orbital order. It requires converged unfitted molecular RHF and nonlinear roots.
+    Screening uses all orbitals and spherical def2-universal-jkfit. A failed
+    RHF call invalidates both routes until the next successful solve.
 
 ``UBSE(uhf).solve(n_states, tda=False)``
     Call ``uhf.calc_energy(frame)`` with direct Coulomb, no density fitting
