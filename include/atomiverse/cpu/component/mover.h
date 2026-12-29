@@ -14,6 +14,9 @@ class Mover : public Component
     /// @brief Kind default: time is reported under Modify.
     /// @return `ProfileCategory::modify`.
     [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    /// @brief Does this move cache paths that require a fixed bond graph?
+    /// @return True if a selector must exclude connectivity changes.
+    [[nodiscard]] virtual bool requires_fixed_connectivity() const { return false; }
     /// True for proposal generators that can change the bond graph.
     [[nodiscard]] virtual bool changes_connectivity() const { return false; }
 };

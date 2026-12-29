@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -300,6 +301,21 @@ TEST(Hessian, RunRejectsEmptyFrame)
     EXPECT_THROW(driver.run(frame), std::invalid_argument);
 }
 
+TEST(Hessian, RunFromCartesianRejectsInvalidCurvature)
+{
+    ATV::cpu::Frame frame(1);
+    frame.span(ATV::kAtom_atomic_number)[0] = 6;
+    ATV::cpu::vib::Hessian driver;
+    xt::xtensor<double, 2> h = xt::zeros<double>({3, 3});
+    h(0, 2) = 1;
+    EXPECT_THROW(driver.run_from_cartesian(frame, h), std::invalid_argument);
+    h(2, 0) = h(0, 2) = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(driver.run_from_cartesian(frame, h), std::invalid_argument);
+    h(2, 0) = h(0, 2) = 0;
+    h(2, 2) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(driver.run_from_cartesian(frame, h), std::invalid_argument);
+}
+
 TEST(Hessian, RunFromCartesianResolvesSoftModesBesideStiffStretch)
 {
     using namespace ATV;
@@ -330,6 +346,25 @@ TEST(Hessian, RunFromCartesianResolvesSoftModesBesideStiffStretch)
         EXPECT_NEAR(result.frequencies(0), soft, soft * 1e-9);
         EXPECT_NEAR(result.frequencies(1), soft * std::sqrt(1 + extra * 7 / 12), soft * 1e-9);
     }
+}
+
+TEST(Hessian, RunFromCartesianSnapshotsProjectionMassesInAtomOrder)
+{
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(50);
+    frame.span(kAtom_x)[1] = 1;
+    frame.span(kAtom_atomic_number)[0] = 8;
+    frame.span(kAtom_atomic_number)[1] = 1;
+    cpu::vib::Hessian driver;
+    const xt::xtensor<double, 2> flat = xt::zeros<double>({6, 6});
+    const auto first = driver.run_from_cartesian(frame, flat);
+    frame.span(kAtom_atomic_number)[0] = 6;
+    const auto second = driver.run_from_cartesian(frame, flat);
+    // IUPAC 2013 conventional atomic weights, in amu.
+    EXPECT_EQ(first.mass_amu, (std::vector<double>{15.999, 1.008}));
+    EXPECT_EQ(second.mass_amu, (std::vector<double>{12.011, 1.008}));
+    EXPECT_EQ(driver.last_result().mass_amu, second.mass_amu);
 }
 
 TEST(Hessian, RunFromCartesianRetainsObliqueDimerStretch)

@@ -102,18 +102,26 @@ this engine includes it in nuclear repulsion.
 
 ### Theory
 
-Dielectric continuum \(\varepsilon\); cavity of scaled Bondi spheres; apparent
-surface charges from \(S\mathbf q=-f(\varepsilon)\mathbf V\) with
-\(f=(\varepsilon-1)/(\varepsilon+x)\). \(x=0\): C-PCM; \(x=1/2\): COSMO.
-IEF-PCM (`SolventModel::IEFPCM` as the `WithSolvent` constructor argument) uses
-\(f=(\varepsilon-1)/(\varepsilon+1)\) and the \(K q = R V\) system with the
-double-layer operator \(D\).
-Only electrostatic \(\Delta G_{\mathrm{el}}=\frac12\mathbf q\cdot\mathbf V\).
-No cavitation/dispersion; surface points switch off smoothly inside another
-sphere (Lange and Herbert, J. Chem. Phys. 133, 244111 (2010)).
-Free-energy forces: vacuum HF gradient on the solvent density plus
-\(\partial\Delta G_{\mathrm{el}}/\partial R|_P\) (fixed-density rebuild of
-the cavity).
+The dielectric surrounds a cavity of scaled modified Bondi spheres.
+Each surface point carries a normalized Gaussian
+\(\rho_k=(\xi_k^2/\pi)^{3/2}\exp(-\xi_k^2|\mathbf r-\mathbf s_k|^2)\).
+Its exposure decreases smoothly inside neighbouring spheres
+([Lange and Herbert, 2010](https://doi.org/10.1063/1.3511297)).
+Both nuclei and electrons interact with the same Gaussian.
+With \(B_{k,\mu\nu}=(\mu\nu|\rho_k)\), the potential is
+\(V=v_{\rm nuc}-B:P\). RHF already includes both spins in \(P\).
+UHF uses \(P=P_\alpha+P_\beta\) and adds the same reaction field
+\(-B^Tq\) to both Fock matrices before mixing.
+
+C-PCM solves \(S q=-f V\) with \(f=(\varepsilon-1)/(\varepsilon+x)\)
+and \(x=0\). COSMO uses \(x=1/2\). The symmetric Coulomb matrix
+\(S\) needs one Cholesky factorization per geometry. For \(m\) surface
+points and \(n\) orbitals, each density update then costs
+\(O(m^2)\) for the solve and \(O(m n^2)\) for the two contractions.
+IEF-PCM uses a double-layer operator and symmetrizes the direct and
+adjoint solutions. The electrostatic contribution \(\Delta G_{\rm el}=q^T V/2\)
+enters the total once. RHF forces combine the vacuum gradient at the polarized
+density with a fixed-density difference of this contribution.
 
 ### Practice
 
@@ -143,7 +151,7 @@ for LiH because the cavity has no radius for lithium.
 ```python
 import molpy
 import numpy as np
-from atomiverse import scf
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -156,8 +164,8 @@ atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-gas = scf.RHF("6-31G*", tol=1e-10, max_iter=100)
-sol = scf.CPCM("6-31G*", eps=78.4, tol=1e-10, max_iter=100)
+gas = atv.scf.RHF("6-31G*", tol=1e-10, max_iter=100)
+sol = atv.scf.CPCM("6-31G*", eps=78.4, tol=1e-10, max_iter=100)
 sol.set_radii_scale(1.2)  # the default
 gas.calc_energy(frame)
 sol.calc_energy(frame)
@@ -172,7 +180,24 @@ print("Solvated total (eV)", frame.meta["energy"])
 The difference between the two totals also includes the cost of polarizing
 the electronic density. Neither quantity includes cavitation or dispersion.
 
-When reusing a C-PCM solver, check `converged()` after each run. Before the
+Use the same water geometry for the doublet cation. Removing one electron
+leaves five alpha and four beta electrons. Both counts must be nonnegative
+and sum to the number of electrons after accounting for the charge.
+`UHFCPCM` provides energies only and uses the same element limits as `CPCM`.
+
+```python
+ion = atv.scf.UHFCPCM("6-31G*", n_alpha=5, n_beta=4, charge=1)
+ion.set_convergence(ion.tol, residual=1e-9)
+ion.set_damping(0.0)
+ion.set_diis(8, start=1)
+result = ion.calc_energy(frame)
+if not result.converged:
+    raise RuntimeError("Water cation did not converge")
+print("Cation total (Ha)", result.energy_ha)
+print("Electrostatic contribution (Ha)", ion.e_solvent())
+```
+
+Changing a setting clears the last result. When reusing a C-PCM solver, check `converged()` after each run. Before the
 first successful solve and after a failed or unconverged run, it returns
 `False` and both energy accessors raise `RuntimeError`.
 
@@ -180,8 +205,9 @@ first successful solve and after a failed or unconverged run, it returns
 
 | System | Quantity | Engine | PySCF | Tol. |
 |---|---|---:|---:|---|
-| H₂O RHF/6-31G* C-PCM \(\varepsilon=78.4\) | \(\Delta G_{\mathrm{el}}\) / kcal mol⁻¹ | −8.00 | −7.96 (spherical d) | 0.1 |
-| H₂O RHF/6-31G* IEF-PCM \(\varepsilon=78.4\) | \(\Delta G_{\mathrm{el}}\) / Ha | −0.012667 | −0.012658 | \(1.2\times10^{-5}\) Ha |
+| H₂O RHF/6-31G* C-PCM \(\varepsilon=78.4\) | \(\Delta G_{\mathrm{el}}\) / Ha | −0.01274510 | −0.01274510 | \(10^{-8}\) Ha |
+| H₂O⁺ UHF/6-31G* C-PCM \(\varepsilon=78.4\) | \(\Delta G_{\mathrm{el}}\) / Ha | −0.14890590 | −0.14890590 | \(10^{-8}\) Ha |
+| H₂O RHF/6-31G* IEF-PCM \(\varepsilon=78.4\) | \(\Delta G_{\mathrm{el}}\) / Ha | −0.01265803 | −0.01265803 | \(10^{-8}\) Ha |
 | H₂O RHF/6-31G* C-PCM | forces vs FD of \(G\) | — | — | \(2\times10^{-5}\) eV/Å |
 
 See the [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/solvation/REFERENCE.md).
@@ -267,10 +293,10 @@ explicit or mixable coefficient contributes no LJ.
 
 ### Python single-point evaluation
 
-This example embeds a helium atom in the field of a positive point charge.
-The two rows use the same species and type. Only the unsigned `qm` column
-selects the region. Supply finite coordinates and explicit charges in e
-on every row, with zero classical charge on each QM atom.
+In a 10 Å cube the two hydrogen atoms below are 0.75 Å apart across the
+cell face. Both are close to the positive point charge at 8 Å. The unsigned
+`qm` column selects the molecule. Supply finite coordinates and explicit
+charges in e on every row, with zero classical charge on each QM atom.
 
 ```python
 import atomiverse as atv
@@ -279,25 +305,30 @@ import numpy as np
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(10.0)
 atoms = molpy.Block()
-atoms.insert("x", np.array([0.0, 2.0]))
-atoms.insert("y", np.zeros(2))
-atoms.insert("z", np.zeros(2))
-atoms.insert("atomic_number", np.array([2, 2], np.uint64))
-atoms.insert("type_id", np.ones(2, np.uint64))
-atoms.insert("qm", np.array([1, 0], np.uint64))
-atoms.insert("charge", np.array([0.0, 0.5]))
+atoms.insert("x", np.array([0.25, 9.5, 8.0]))
+atoms.insert("y", np.full(3, 5.0))
+atoms.insert("z", np.full(3, 5.0))
+atoms.insert("atomic_number", np.array([1, 1, 8], np.uint64))
+atoms.insert("type_id", np.ones(3, np.uint64))
+atoms.insert("qm", np.array([1, 1, 0], np.uint64))
+atoms.insert("charge", np.array([0.0, 0.0, 0.25]))
 frame["atoms"] = atoms
 
-term = atv.scf.QmmmElectrostatic([], lj_cutoff=5.0, embed_cutoff=3.0)
+term = atv.scf.QmmmElectrostatic([], lj_cutoff=4.0, embed_cutoff=4.0)
 term.set_evaluator(atv.scf.RHF("STO-3G"))
 driver = atv.Evaluate(units="metal").set_evaluator(term)
-driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
+driver.set_neighbor(atv.neighbor.NeighborList(4.0, 0.3))
 driver.run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"])
 print(term.last_qm_energy(), term.last_vdw_energy())
 print(term.last_n_links(), term.last_force_residual())
 ```
+
+The engine places the second H at −0.5 Å and the charge at −2 Å in its
+private frame. The charge enters once and its force returns to the original
+MM row. This is a finite embedded molecule with no periodic electrostatic sum.
 
 Use a dedicated `RHF`, `RKS`, `UHF` or `UKS` method for the relaxed calculation.
 The coupling retains it and replaces its point charges each evaluation.
@@ -306,10 +337,14 @@ use `term.set_evaluator(atv.scf.NuclearSiteEvaluator())` instead. This diagnosti
 omits electrons and internal QM energy. All choices return reciprocal
 forces on the selected sites and omit MM self-energy.
 
-Run on one rank with the molecule whole. Both cutoffs must be positive, and
-the neighbor list must cover the larger one. Each site stands at the image
-next to its closest QM atom. A non-link MM site at or within `embed_cutoff` of any
-real QM atom interacts with the entire capped region. Supply a list of
+Run on one rank. Choose a compact region where the intended image of
+each real QM atom is the nearest image to the first QM atom. Each link H
+follows the minimum-image bond from its reconstructed host. Both cutoffs
+must be positive and the neighbor list must cover the larger one. Each
+non-link MM site at or within `embed_cutoff` of any real QM atom is placed
+beside its closest real QM atom and interacts with the entire capped region.
+The selected image can change discontinuously at a tie or cutoff crossing.
+Supply a list of
 `atv.potentials.pair.LJTypeCoeff` entries for shifted cross LJ or leave it empty as above.
 With metal units distances are in Å, energies in eV and forces in eV/Å.
 The residual sums all Frame forces immediately after embedding scatter,
@@ -409,12 +444,10 @@ charges with PySCF and checks a link atom and an MD run.
 
 ### Geometry checks for other QM/MM couplings
 
-For `QmmmElectrostatic`, `QmmmPolarizable` and `QmmmOniom`, supply each
-cut bond with its endpoints in the intended images. These couplings place
-the link hydrogen using the coordinates you supplied. They
-reject a bond whose endpoints have identical coordinates. Only
-`QmmmMechanical` reconstructs the molecule and checks the minimum-image
-bond length.
+`QmmmMechanical` and `QmmmElectrostatic` reconstruct the molecule and
+reject cut bonds of zero minimum-image length. For `QmmmPolarizable` and
+`QmmmOniom`, supply each cut bond with its endpoints in the intended images.
+These couplings use the supplied coordinates and reject coincident endpoints.
 
 `QmmmElectrostatic` and `QmmmPolarizable` also reject a QM–MM pair with
 positive Lennard–Jones well depth if the sites coincide after minimum

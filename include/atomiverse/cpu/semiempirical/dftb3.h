@@ -4,6 +4,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "atomiverse/cpu/component/qm_evaluator.h"
@@ -24,8 +25,8 @@ namespace ATV::cpu::semiempirical
 /// third-order charge fluctuation (\(U^{\mathrm{d}}\), \(\Gamma_{AB}\)) +
 /// pair repulsive. Integrals, onsite energies and Hubbard \(U\) come from
 /// static 3ob-3-1 or mio-style tables. Third-order Hubbard derivatives
-/// \(U^{\mathrm d}=dU/dq\) are **not** in those tables: they are explicit
-/// any other element or missing pair throws.
+/// \(U^{\mathrm d}=dU/dq\) are **not** in those tables: supply them explicitly.
+/// An unsupported element or missing pair throws.
 ///
 /// The SCC potential is the exact derivative
 /// \f$V_A=\partial(E^{(2)}+E^{(3)})/\partial\Delta q_A\f$, so the band
@@ -45,7 +46,7 @@ namespace ATV::cpu::semiempirical
 ///
 /// **ThreeOb:** The default cluster ignores the Frame cell. Select
 /// DftbBoundary::lattice for full 3D Γ sampling, Ewald electrostatics,
-/// image-summed orbitals and repulsion, and exponent-4 DampXH. Both use
+/// image-summed orbitals and repulsion, and configurable DampXH. Both use
 /// neutral closed shells and publish gross Mulliken charges.
 ///
 /// **MioSketch PBC:** Γ-point lattice-image walk for H⁰/S, γ/Γ, repulsive, and analytic
@@ -56,8 +57,9 @@ namespace ATV::cpu::semiempirical
 /// and so do last_energy(), last_e2() and last_e3().
 ///
 /// @code
-///   cpu::semiempirical::DFTB3 dftb3{cpu::semiempirical::DftbSkSet::MioSketch};
-///   dftb3.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
+///   cpu::semiempirical::DFTB3 dftb3{cpu::semiempirical::DftbSkSet::ThreeOb};
+///   dftb3.set_hubbard_derivatives(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
+///   dftb3.set_hydrogen_damping(3.5);
 ///   dftb3.calc_forces(frame);
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(dftb3));
 /// @endcode
@@ -80,6 +82,8 @@ class DFTB3 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::se
     DFTB3(DftbSkSet sk_set, DftbBoundary boundary)
         : SccControls("DFTB3", 50, sk_set == DftbSkSet::ThreeOb ? 0.65 : 0.3), sk_set_(sk_set), boundary_(boundary)
     {
+        if (sk_set == DftbSkSet::ThreeOb)
+            hydrogen_damping_ = 4.0;
         if ((boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice) ||
             (sk_set == DftbSkSet::MioSketch && boundary != DftbBoundary::lattice))
             throw std::invalid_argument("DFTB3: unsupported boundary for SK set");
@@ -91,6 +95,15 @@ class DFTB3 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::se
     /// @brief Spatial boundary.
     /// @return Cluster or three-dimensional lattice.
     [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
+
+    /// @brief Set short-range screening for 3ob pairs containing hydrogen, including H–H.
+    /// @param exponent Finite positive dimensionless exponent (default 4 for 3ob).
+    ///        std::nullopt disables damping while retaining full third order.
+    /// @throws std::invalid_argument for an invalid exponent or enabling damping on MioSketch.
+    void set_hydrogen_damping(std::optional<double> exponent);
+    /// @brief Hydrogen damping for both charge orders.
+    /// @return Dimensionless exponent or std::nullopt for undamped screening.
+    [[nodiscard]] std::optional<double> hydrogen_damping() const { return hydrogen_damping_; }
 
     /// @brief Set the Hubbard derivatives \(U^{\mathrm d}=dU/dq\). Every
     ///        element of an evaluated Frame needs one; there is no default.
@@ -163,6 +176,7 @@ class DFTB3 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::se
     bool warned_mixed_set_ = false;
     DftbSkSet sk_set_;
     DftbBoundary boundary_;
+    std::optional<double> hydrogen_damping_;
     std::array<double, 96> hubbard_du_ha_{};
 };
 
