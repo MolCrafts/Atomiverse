@@ -14,11 +14,15 @@
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/string_view.h>
 #include <nanobind/stl/tuple.h>
+#include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
 #include <stdexcept>
+#include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/core/internal/lj_force_switch.h"
@@ -38,6 +42,7 @@
 #include "atomiverse/cpu/potentials/class2/dihedral_class2.h"
 #include "atomiverse/cpu/potentials/class2/improper_class2.h"
 #include "atomiverse/cpu/potentials/class2/pair_lj_class2_coul_long.h"
+#include "atomiverse/cpu/potentials/class2/pair_lj_class2_soft.h"
 #endif
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/core/pppm_accuracy.h"
@@ -57,6 +62,33 @@ void validate_coulomb_weights(double s12, double s13, double s14)
 {
     if (!std::isfinite(s12) || !std::isfinite(s13) || !std::isfinite(s14))
         throw nb::value_error("Coulomb shell weights must be finite");
+}
+
+void bind_ewald_group_group(nb::module_& m)
+{
+    using Group = cpu::EwaldGroupGroup;
+    nb::class_<Group>(m, "EwaldGroupGroup",
+                      "Direct Ewald interaction of atoms.group_mask bits 1 and 2. Mount with Evaluate.set_observer. "
+                      "Writes ewald_group_energy and ewald_group_force (on bit 1 from bit 2) in run units. "
+                      "Use a periodic 3D box and a covering half list. boundary includes background energy. "
+                      "screening selects analytic erfc ('exact') or Abramowitz-Stegun 7.1.26 ('as26').")
+        .def(
+            "__init__",
+            [](Group* self, double alpha, double cutoff, double accuracy, bool boundary, const std::string& screening) {
+                if (screening != "exact" && screening != "as26")
+                    throw nb::value_error("screening must be 'exact' or 'as26'");
+                new (self) Group(alpha, cutoff, accuracy, boundary,
+                                 screening == "exact" ? Group::Screening::exact : Group::Screening::as26);
+            },
+            nb::arg("alpha"), nb::arg("cutoff"), nb::arg("accuracy") = 1e-5, nb::kw_only(), nb::arg("boundary") = true,
+            nb::arg("screening") = "exact")
+        .def_prop_ro("alpha", &Group::alpha)
+        .def_prop_ro("cutoff", &Group::neighbor_cutoff)
+        .def_prop_ro("accuracy", &Group::accuracy)
+        .def_prop_ro("boundary", &Group::boundary)
+        .def_prop_ro("screening",
+                     [](const Group& g) { return g.screening() == Group::Screening::exact ? "exact" : "as26"; })
+        .def_prop_ro("device", [](const Group&) { return "cpu"; });
 }
 } // namespace
 
@@ -83,6 +115,54 @@ SoftRun::~SoftRun()
 
 void bind_potentials(nb::module_& m)
 {
+    using Ion = cpu::AsphericalIon;
+    nb::class_<cpu::DipolarShape>(m, "DipolarShape", "DAIM self energy scale D (Ha) and beta, zeta (inverse bohr).")
+        .def(nb::init<double, double, double>(), nb::arg("D"), nb::arg("beta"), nb::arg("zeta"))
+        .def_ro("D", &cpu::DipolarShape::D)
+        .def_ro("beta", &cpu::DipolarShape::beta)
+        .def_ro("zeta", &cpu::DipolarShape::zeta);
+    nb::class_<cpu::IonRadial>(m, "IonRadial", "Exponential repulsion and damped C6, C8 dispersion in atomic units.")
+        .def(nb::init<double, double, double, double, double, double>(), nb::arg("H"), nb::arg("h"), nb::arg("C6"),
+             nb::arg("C8"), nb::arg("m6"), nb::arg("m8"))
+        .def_ro("H", &cpu::IonRadial::H)
+        .def_ro("h", &cpu::IonRadial::h)
+        .def_ro("C6", &cpu::IonRadial::C6)
+        .def_ro("C8", &cpu::IonRadial::C8)
+        .def_ro("m6", &cpu::IonRadial::m6)
+        .def_ro("m8", &cpu::IonRadial::m8);
+    nb::class_<cpu::IonLigand>(m, "IonLigand", "Two gap exponentials (Ha, inverse bohr) and radial coefficients.")
+        .def(nb::init<double, double, double, double, cpu::IonRadial>(), nb::arg("A"), nb::arg("a"), nb::arg("B"),
+             nb::arg("k"), nb::arg("radial"))
+        .def_ro("A", &cpu::IonLigand::A)
+        .def_ro("a", &cpu::IonLigand::a)
+        .def_ro("B", &cpu::IonLigand::B)
+        .def_ro("k", &cpu::IonLigand::k)
+        .def_ro("radial", &cpu::IonLigand::radial);
+    nb::class_<Ion>(
+        m, "AsphericalIon",
+        "Dipole aspherical ion model for Evaluate. Use one deformable type_id and a nonempty dict of distinct "
+        "rigid types. All type indices must be nonnegative. Supply finite coefficients in atomic units. "
+        "Self and gap parameters must be positive. Radial H, C6 and C8 must be nonnegative, with positive "
+        "h, m6 and m8 even for disabled terms. Use positive finite cutoff (run length units) and tol "
+        "(Ha/bohr), and a positive max_iter. "
+        "Includes absolute self energy. Supply charge and polarization terms separately.")
+        .def(nb::init<double, int, cpu::DipolarShape, cpu::IonRadial, std::map<int, cpu::IonLigand>, double, int>(),
+             nb::arg("cutoff"), nb::arg("ion_type"), nb::arg("shape"), nb::arg("radial"), nb::arg("ligands"),
+             nb::arg("tol") = 1e-13, nb::arg("max_iter") = 50)
+        .def_prop_ro("cutoff", &Ion::cutoff)
+        .def_prop_ro("ion_type", &Ion::ion_type)
+        .def_prop_ro("shape", &Ion::shape)
+        .def_prop_ro("radial", &Ion::radial)
+        .def_prop_ro("ligands", &Ion::ligands, nb::rv_policy::copy, "Copy of the rigid type table.")
+        .def_prop_ro("tol", &Ion::tol)
+        .def_prop_ro("max_iter", &Ion::max_iter)
+        .def_prop_ro(
+            "radius_changes", [](const Ion& p) { return to_vector_array(p.radius_changes()); }, nb::rv_policy::move,
+            "Signed radius changes (bohr) in Frame order from the last successful solve.")
+        .def_prop_ro(
+            "shape_vectors",
+            [](const Ion& p) { return to_matrix_array(p.shape_vectors(), p.radius_changes().size(), 3); },
+            nb::rv_policy::move, "Dipolar extensions (bohr), shape (N, 3), from the last successful solve.");
     nb::class_<cpu::PairZBL>(m, "PairZBL",
                              "Screened nuclear repulsion from atoms.atomic_number (1–118). Switch "
                              "from inner to outer in run length units.")
@@ -106,24 +186,40 @@ void bind_potentials(nb::module_& m)
              nb::arg("special") = Weights{1, 1, 1})
         .def_prop_ro(
             "cutoff", [](const Mie& p) { return p.pair_cutoff(); }, "Largest interaction radius in run length units.");
+    using SDKRow =
+        std::variant<std::tuple<double, double>, std::tuple<double, double, double>,
+                     std::tuple<std::string, double, double>, std::tuple<std::string, double, double, double>>;
     nb::class_<cpu::PairSDK>(m, "PairSDK",
-                             "SDK 9-6 in run units. Supply epsilon, sigma, cutoff or a complete "
-                             "zero-based {(i,j): [epsilon, sigma, optional cutoff]} table and "
-                             "cutoff. "
-                             "Shift subtracts the cutoff energy. Special weights scale 1-2, 1-3 and "
-                             "1-4 pairs.")
+                             "SDK wells in run units. Supply epsilon, sigma, cutoff for 9-6 or a complete "
+                             "zero-based {(i,j): (label, epsilon, sigma[, cutoff])} table and default cutoff. "
+                             "Choose lj9_6, lj12_4, lj12_5 or lj12_6 per row. Omitting the label selects lj9_6. "
+                             "Shift subtracts the cutoff energy. Special weights scale energy, force and virial "
+                             "for bonded 1-2, 1-3 and 1-4 pairs.")
         .def(nb::init<double, double, double, bool, Weights>(), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
              nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
-        .def(nb::init<const std::map<std::pair<int, int>, std::vector<double>>&, double, bool, Weights>(),
-             nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def(
+            "__init__",
+            [](cpu::PairSDK* self, const std::map<std::pair<int, int>, SDKRow>& coeffs, double cutoff, bool shift,
+               Weights special) {
+                using Coefficient = cpu::PairSDK::Coefficient;
+                std::map<std::pair<int, int>, Coefficient> table;
+                for (const auto& [key, row] : coeffs)
+                {
+                    table.emplace(
+                        key,
+                        std::visit([](const auto& values) { return std::make_from_tuple<Coefficient>(values); }, row));
+                }
+                new (self) cpu::PairSDK(table, cutoff, shift, special);
+            },
+            nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
         .def_prop_ro(
             "cutoff", [](const cpu::PairSDK& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
     using SW = cpu::StillingerWeber;
     nb::class_<SW>(m, "StillingerWeber",
-                   "Stillinger-Weber for Evaluate in metal units. Si treats all atoms as "
+                   "Stillinger-Weber for Evaluate, MD and Phonon in metal units. Si treats all atoms as "
                    "silicon. GaN requires atomic_number 31 (Ga) or 7 (N) on every atom. "
-                   "Set threebody=False for the pair term alone.")
+                   "Set threebody=False for the pair term alone. Phonon masses require Z=1..18.")
         .def(
             "__init__",
             [](SW* self, const std::string& name, bool threebody) {
@@ -140,6 +236,22 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const SW&) { return "cpu"; });
+    nb::class_<cpu::ReaxFFBonds>(m, "ReaxFFBonds",
+                                 "Corrected reactive bond orders and bond energy only. Supply real parameter text "
+                                 "and an atomic number to label mapping. Use real or metal units on one rank.")
+        .def(nb::init<const std::string&, const std::map<int, std::string>&>(), nb::arg("text"), nb::arg("mapping"))
+        .def_prop_ro("neighbor_cutoff", &cpu::ReaxFFBonds::neighbor_cutoff, "Bond search radius in angstrom.")
+        .def_prop_ro("device", [](const cpu::ReaxFFBonds&) { return "cpu"; })
+        .def_prop_ro(
+            "bond_orders", [](const cpu::ReaxFFBonds& term) { return to_vector_array(term.bond_orders()); },
+            nb::rv_policy::move, "Positive corrected total orders aligned with bond_tags, copied after evaluation.")
+        .def_prop_ro(
+            "bond_tags",
+            [](const cpu::ReaxFFBonds& term) {
+                using Tags = nb::ndarray<nb::numpy, TagInt, nb::ndim<2>>;
+                return to_owned_array<Tags>(term.bond_tags(), {term.bond_orders().size(), 2});
+            },
+            nb::rv_policy::move, "Copy of the endpoint tags, one row per undirected image pair.");
     nb::class_<cpu::Tersoff>(m, "Tersoff",
                              "Original Tersoff in metal units. File units must be metal if "
                              "declared. "
@@ -197,6 +309,14 @@ void bind_potentials(nb::module_& m)
                                          "Solute and solvent are relative "
                                          "permittivities. Gamma is in kJ/mol/nm², zero disables ACE.");
     first.attr("Mode") = gb.attr("Mode");
+    auto neck = nb::class_<cpu::GbN>(m, "GbN",
+                                     "Original zero-salt GB-neck solvent with ACE for Evaluate. Supply intrinsic radii "
+                                     "(1 to 2 Å in run lengths) and dimensionless scales indexed by type_id. "
+                                     "Mount a half list covering the whole solute for NoCutoff or at least the "
+                                     "exclusive cutoff in run lengths. Solute and solvent are relative permittivities. "
+                                     "Gamma is in kJ/mol/nm², zero disables ACE.");
+    neck.attr("Mode") = gb.attr("Mode");
+    python::bind_obc(neck, python::obc1_gamma);
     python::bind_obc(gb, python::obc2_gamma);
     python::bind_obc(first, python::obc1_gamma);
 
@@ -321,6 +441,31 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<std::vector<LJTypeCoeff>, double, double, std::array<double, 3>, std::array<double, 3>, bool>(),
              nb::arg("rows"), nb::arg("alpha"), nb::arg("cutoff"), nb::arg("lj_weights"), nb::arg("coul_weights"),
              nb::arg("tail"));
+    using Soft = cpu::PairLJClass2Soft;
+    nb::class_<Soft, cpu::Component>(
+        m, "PairLJClass2Soft",
+        "Soft-core class-II 9-6 pair. Epsilon is the well depth and sigma the minimum distance at full coupling, "
+        "in run units. Use lambda_ in [0,1] or {(i,j): [epsilon, sigma, lambda, optional cutoff]} with diagonals "
+        "from type zero. Missing cross pairs mix by sixth powers and require equal couplings. "
+        "Shift subtracts the cutoff energy. Special weights scale 1-2, 1-3 and 1-4 pairs.")
+        .def(nb::init<double, double, double, double, double, double, bool, Weights>(), nb::arg("epsilon"),
+             nb::arg("sigma"), nb::arg("cutoff"), nb::arg("alpha") = 0.5, nb::arg("n") = 2., nb::arg("lambda_") = 1.,
+             nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def(nb::init<const Soft::Coeffs&, double, double, double, bool, Weights>(), nb::arg("coeffs"),
+             nb::arg("cutoff"), nb::arg("alpha") = 0.5, nb::arg("n") = 2., nb::arg("shift") = false,
+             nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro("epsilon", &Soft::epsilon, "Uniform depth in energy units, or None for typed wells.")
+        .def_prop_ro("sigma", &Soft::sigma, "Uniform minimum distance in length units, or None for typed wells.")
+        .def_prop_ro("lambda_", &Soft::lambda, "Uniform coupling, or None for typed wells.")
+        .def_prop_ro("coeffs", &Soft::coeffs,
+                     "Input rows keyed by (min type, max type), with (0, 0) for a uniform well.")
+        .def_prop_ro("default_cutoff", &Soft::default_cutoff, "Input cutoff in length units before per-pair overrides.")
+        .def_prop_ro("alpha", &Soft::alpha, "Dimensionless softness.")
+        .def_prop_ro("n", &Soft::n, "Coupling exponent.")
+        .def_prop_ro("shift", &Soft::shift, "Whether to subtract each well's cutoff energy.")
+        .def_prop_ro("special", &Soft::special, "Weights for 1-2, 1-3 and 1-4 neighbors.")
+        .def_prop_ro(
+            "cutoff", [](const Soft& p) { return p.pair_cutoff(); }, "Largest interaction radius in run length units.");
 #endif
     nb::class_<cpu::task::PairLJCutParams>(m, "PairLJCut", "Lennard-Jones 12-6 pair potential.")
         .def(
@@ -389,20 +534,62 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<double, double, double, double, bool>(), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"),
              nb::arg("cutoff"), nb::arg("energy_shift") = true);
 
+    nb::class_<cpu::PairLJSmooth, cpu::Component>(
+        m, "PairLJSmooth",
+        "Uniform LJ with unit weights and no tail correction. Use epsilon >= 0 (energy), "
+        "sigma > 0 and 0 < inner <= cutoff (lengths). A cubic brings the radial force and "
+        "its slope to zero across the shell. Equal radii give truncated LJ. Set energy_shift "
+        "to remove the cutoff energy jump without changing the forces.")
+        .def(nb::init<double, double, double, double, bool>(), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("inner"),
+             nb::arg("cutoff"), nb::arg("energy_shift") = false)
+        .def_prop_ro("epsilon", &cpu::PairLJSmooth::epsilon)
+        .def_prop_ro("sigma", &cpu::PairLJSmooth::sigma)
+        .def_prop_ro("inner", &cpu::PairLJSmooth::inner)
+        .def_prop_ro("cutoff", [](const cpu::PairLJSmooth& pair) { return pair.pair_cutoff(); })
+        .def_prop_ro("energy_shift", &cpu::PairLJSmooth::energy_shift);
+
+    nb::class_<cpu::PairBornGauss, cpu::Component>(
+        m, "PairBornGauss",
+        "Bomont–Bretonnet A0 exp(-alpha r) - A1 exp(-beta (r-r0)^2). "
+        "Supply amplitudes in energy, positive alpha in inverse length, positive beta in inverse "
+        "length squared and r0 and cutoff in length. Alternatively map every unordered zero-based "
+        "type pair to (A0, alpha, A1, beta, r0). energy_shift subtracts U(cutoff). "
+        "Each special weight for 1-2, 1-3 and 1-4 interactions must be in [0, 1]. "
+        "Zero weight excludes the pair. Other coincident sites raise RuntimeError if A0 != 0 "
+        "or both A1 != 0 and r0 != 0. A pure Gaussian centered at zero has zero force there. "
+        "Register a covering NeighborList.")
+        .def(nb::init<double, double, double, double, double, double, bool, Weights>(), nb::arg("A0"), nb::arg("alpha"),
+             nb::arg("A1"), nb::arg("beta"), nb::arg("r0"), nb::arg("cutoff"), nb::arg("energy_shift") = false,
+             nb::arg("special") = Weights{1, 1, 1})
+        .def(nb::init<const cpu::PairBornGauss::TypePairs&, double, bool, Weights>(), nb::arg("coeffs"),
+             nb::arg("cutoff"), nb::arg("energy_shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro("coeffs", &cpu::PairBornGauss::coeffs,
+                     "Copy of the uniform row or a dictionary of rows keyed by (i, j) with i <= j.")
+        .def_prop_ro("energy_shift", &cpu::PairBornGauss::energy_shift, "Whether cutoff energy subtraction is enabled.")
+        .def_prop_ro("special", &cpu::PairBornGauss::special, "Weights for 1-2, 1-3 and 1-4 interactions.")
+        .def_prop_ro(
+            "cutoff", [](const cpu::PairBornGauss& p) { return p.pair_cutoff(); },
+            "Common interaction radius in run length units.");
+
     using Table = cpu::PairTable;
     using Column = std::vector<double>;
     nb::class_<Table, cpu::Component>(m, "PairTable",
-                                      "Linear energy and F/r in squared distance. Supply increasing radii, "
+                                      "Interpolate energy and F/r independently in squared distance with "
+                                      "interpolation='linear' (default) or 'spline' (clamped cubic). "
+                                      "Supply increasing radii, "
                                       "energies and radial forces in run units, or map every unordered type "
                                       "pair to (radii, energy, force, cutoff, fprime, rsq). Use None for "
                                       "the last radius and secant slopes. rsq regenerates radii uniformly "
                                       "in squared distance. Special weights apply to 1-2, 1-3 and 1-4.")
         .def(nb::init<Column, Column, Column, int, std::optional<double>, std::optional<std::array<double, 2>>, bool,
-                      Weights>(),
+                      Weights, const std::string&>(),
              nb::arg("radii"), nb::arg("energy"), nb::arg("force"), nb::arg("length"), nb::arg("cutoff") = nb::none(),
-             nb::arg("fprime") = nb::none(), nb::arg("rsq") = false, nb::arg("special") = Weights{1, 1, 1})
-        .def(nb::init<const std::map<std::pair<int, int>, Table::Samples>&, int, Weights>(), nb::arg("coeffs"),
-             nb::arg("length"), nb::arg("special") = Weights{1, 1, 1})
+             nb::arg("fprime") = nb::none(), nb::arg("rsq") = false, nb::arg("special") = Weights{1, 1, 1},
+             nb::arg("interpolation") = "linear")
+        .def(nb::init<const std::map<std::pair<int, int>, Table::Samples>&, int, Weights, const std::string&>(),
+             nb::arg("coeffs"), nb::arg("length"), nb::arg("special") = Weights{1, 1, 1},
+             nb::arg("interpolation") = "linear")
+        .def_prop_ro("interpolation", &Table::interpolation, "Squared-distance lookup mode, 'linear' or 'spline'.")
         .def_prop_ro(
             "cutoff", [](const Table& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
@@ -713,6 +900,14 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<Samples, Samples, Samples, int, Slopes>(), nb::arg("radii"), nb::arg("energies"),
              nb::arg("forces"), nb::arg("points"), nb::arg("fp") = Slopes{});
 
+    nb::class_<cpu::BondSquaredDistance, cpu::Component>(
+        m, "BondSquaredDistance",
+        "Bond energy K*(r**2-r0**2)**2. Supply finite K [energy/length**4] including any quarter "
+        "factor and nonnegative r0 [length] per zero-based bond type. Force vanishes at overlap.")
+        .def(nb::init<const std::vector<double>&, const std::vector<double>&>(), nb::arg("K"), nb::arg("r0"))
+        .def_prop_ro("K", &cpu::BondSquaredDistance::K, "Per-type coefficients in run units of energy/length**4.")
+        .def_prop_ro("r0", &cpu::BondSquaredDistance::r0, "Per-type equilibrium distances in run length units.");
+
     nb::class_<cpu::BondMorse, cpu::Component>(m, "BondMorse",
                                                "Unshifted Morse bonds D0*(1-exp(-alpha*(r-r0)))**2. Supply finite "
                                                "positive D0 [energy], alpha [inverse length] and r0 [length] per "
@@ -722,6 +917,14 @@ void bind_potentials(nb::module_& m)
                                                "row, count and allowed range before any bond is read.")
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("D0"), nb::arg("alpha"),
              nb::arg("r0"));
+
+    nb::class_<cpu::BondNanotubeStretch, cpu::Component>(
+        m, "BondNanotubeStretch",
+        "Axial energy K*(r-r0)**2 per nanotube segment. Supply one (n, m, r0) carbon or (K, r0) custom "
+        "row per raw bond type starting at zero. Use run units for r0 [length] and K [energy/length²], "
+        "both finite and positive. Carbon indices must be nonnegative integers, not both zero, and require "
+        "a physical unit scale. The force is zero at overlap.")
+        .def(nb::init<const std::vector<cpu::BondNanotubeStretch::Row>&>(), nb::arg("rows"));
 
     nb::class_<cpu::task::BondFeneParams>(m, "BondFene",
                                           "Kremer-Grest FENE bond U = -K R0^2 ln(1 - (r/R0)^2) / 2.\n\n"
@@ -819,6 +1022,22 @@ void bind_potentials(nb::module_& m)
     damped.template operator()<cpu::PairCoulDSF>("PairCoulDSF", "Damped shifted force Coulomb, including self energy.");
     damped.template operator()<cpu::PairCoulWolf>("PairCoulWolf", "Wolf Coulomb, with independent shifts and self "
                                                                   "energy.");
+
+    using Slater = ATV::python::DampedParams<cpu::PairCoulSlaterCut>;
+    nb::class_<Slater>(m, "PairCoulSlaterCut",
+                       "Hard-cut Slater electrostatics for Evaluate and local MD. Requires atoms.charge and a "
+                       "covering NeighborList. No shift or self energy.")
+        .def(nb::init<double, double, double, double, double, std::optional<double>>(), nb::arg("decay_length"),
+             nb::arg("cutoff"), nb::arg("s12") = 1., nb::arg("s13") = 1., nb::arg("s14") = 1.,
+             nb::arg("coulomb") = nb::none(),
+             "Positive finite decay length and cutoff in run lengths. Shell weights in [0,1] scale the full "
+             "interaction. Supply a positive Coulomb constant or None for run units.")
+        .def_ro("decay_length", &Slater::alpha)
+        .def_ro("cutoff", &Slater::cutoff)
+        .def_prop_ro(
+            "special_bonds", [](const Slater& p) { return nb::make_tuple(p.s12, p.s13, p.s14); },
+            "Shell weights in 1–2, 1–3, 1–4 order.")
+        .def_ro("coulomb", &Slater::coulomb, "Explicit Coulomb constant or None for run units.");
 
     nb::class_<cpu::task::PairCoulCutParams>(m, "PairCoulCut",
                                              "Truncated Coulomb pair style.\n\n"
@@ -947,13 +1166,13 @@ void bind_potentials(nb::module_& m)
                                             "the ik Green's function G(k) (alias sum, not the Essmann Euler "
                                             "modulus), the energy is coulomb/(2V) * |rho|^2 * G, and the force is "
                                             "q times the Cartesian field i*k*V gathered with the spreading "
-                                            "weights. Install it with CoulLong at the SAME alpha. It is not "
-                                            "carried by the MPI task wire.\n\n"
+                                            "weights. Install it with CoulLong at the SAME alpha. The MD task wire "
+                                            "carries the mesh and charge threshold.\n\n"
                                             "This type exists only in an extension built with ATV_BUILD_KSPACE=ON.")
         .def(
             "__init__",
             [](cpu::task::KSpacePppmParams* p, double alpha, double grid_spacing, int order,
-               std::optional<std::array<int, 3>> mesh) {
+               std::optional<std::array<int, 3>> mesh, std::optional<double> charge_threshold) {
                 if (mesh)
                 {
                     for (int v : *mesh)
@@ -963,21 +1182,25 @@ void bind_potentials(nb::module_& m)
                     }
                 }
                 new (p)
-                    cpu::task::KSpacePppmParams{alpha, grid_spacing, order, mesh.value_or(std::array<int, 3>{0, 0, 0})};
+                    cpu::task::KSpacePppmParams{alpha, grid_spacing, order, mesh.value_or(std::array<int, 3>{0, 0, 0}),
+                                                cpu::internal::pppm_charge_threshold(charge_threshold)};
             },
             nb::arg("alpha"), nb::arg("grid_spacing") = static_cast<double>(1), nb::arg("order") = 6,
-            nb::arg("mesh") = nb::none(),
+            nb::arg("mesh") = nb::none(), nb::arg("charge_threshold") = nb::none(),
             "Construct with alpha [1/length], which must equal the CoulLong "
             "alpha.\n\n"
             "  grid_spacing  target mesh spacing [length] (default 1.0). "
             "Rounded to sizes whose factors are 2, 3 and 5.\n"
             "  order         B-spline order [count, 3..12; default 6].\n"
             "  mesh          explicit (K0, K1, K2) grid points; overrides "
-            "grid_spacing. Raised to 2-3-5 sizes and to at least order + 1.")
+            "grid_spacing. Raised to 2-3-5 sizes and to at least order + 1.\n"
+            "  charge_threshold  Assign and gather only abs(q) > abs(threshold) in run charge units. "
+            "None keeps all sites. Self and background terms and CoulLong use all charges.")
         .def_static(
             "from_accuracy",
             [](nb::handle frame_obj, double accuracy, double cutoff, int order, std::optional<double> alpha,
-               std::optional<std::array<int, 3>> mesh, const std::optional<std::string>& units_style) {
+               std::optional<std::array<int, 3>> mesh, const std::optional<std::string>& units_style,
+               std::optional<double> charge_threshold) {
                 auto frame = borrow_molpy_frame(frame_obj);
                 if (!has_molpy_column(*frame, "atoms", "charge"))
                 {
@@ -1010,10 +1233,15 @@ void bind_potentials(nb::module_& m)
                 // (atomiverse.units.units_style()), never a fixed one.
                 req.unit_system = units::from_style(ATV::python::resolve_units(units_style));
                 const auto r = longrange::pppm_from_accuracy(req);
-                return cpu::task::KSpacePppmParams{r.alpha, 1.0, r.order, {r.mesh[0], r.mesh[1], r.mesh[2]}};
+                return cpu::task::KSpacePppmParams{r.alpha,
+                                                   1.0,
+                                                   r.order,
+                                                   {r.mesh[0], r.mesh[1], r.mesh[2]},
+                                                   cpu::internal::pppm_charge_threshold(charge_threshold)};
             },
             nb::arg("frame"), nb::arg("accuracy"), nb::arg("cutoff"), nb::arg("order") = 6,
             nb::arg("alpha") = nb::none(), nb::arg("mesh") = nb::none(), nb::arg("units") = nb::none(),
+            nb::arg("charge_threshold") = nb::none(),
             "Choose alpha and mesh for this frame from the relative RMS force "
             "accuracy, the real-space Coulomb cutoff, the cell and the "
             "charges. The charge and Coulomb constants come from `units`, the "
@@ -1024,7 +1252,9 @@ void bind_potentials(nb::module_& m)
             "stay fixed after this call. A later cell change rebuilds the "
             "Green's function only and does not choose the mesh again. "
             "`alpha` / `mesh` fix one of them. Install CoulLong(p.alpha, "
-            "cutoff) with the result; the same parameters run on CPU and CUDA.")
+            "cutoff) with the result. Selection by charge_threshold leaves the accuracy estimate based on all charges.")
+        .def_ro("charge_threshold", &cpu::task::KSpacePppmParams::charge_threshold,
+                "Exclusive mesh threshold in run charge units, or None for dense assignment.")
         .def_ro("alpha", &cpu::task::KSpacePppmParams::alpha, "Ewald alpha [1/length].")
         .def_ro("grid_spacing", &cpu::task::KSpacePppmParams::grid_spacing,
                 "Target mesh spacing [length] (unused when mesh is set).")
@@ -1045,6 +1275,8 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<int, int, std::array<double, 3>, int>(), nb::arg("order") = 32, nb::arg("shells") = 4,
              nb::arg("special") = std::array<double, 3>{1, 1, 1}, nb::arg("leaf_capacity") = 96)
         .def_prop_ro("device", [](const cpu::PeriodicFMM&) { return "cpu"; });
+    bind_ewald_group_group(m);
+
     nb::class_<cpu::Ewald2D>(m, "Ewald2D",
                              "Complete Coulomb interaction for a neutral orthorhombic slab, "
                              "periodic in xy and open in z. Use once with a half neighbor list "

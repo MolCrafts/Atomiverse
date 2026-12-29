@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/md/lj_cuda.cu
-/// @brief md.lj-cluster: single-GPU LJ NVE steps on the OpenMM-style
+/// @brief md.lj-cluster-cuda: single-GPU LJ NVE steps on the OpenMM-style
 ///        cluster/tile engine.
 ///
 /// Reduced-unit LJ (ε = σ = m = 1, cutoff 2.5, skin 0.3, dt 0.005) on a
@@ -60,11 +60,10 @@ cpu::Frame make_lj(int n_side)
     return frame;
 }
 
-ATV_PERF_CASE(s, {"md.lj-cluster",
+ATV_PERF_CASE(s, {"md.lj-cluster-cuda",
                   Backend::cuda,
                   Scope::steady_loop,
-                  "single-GPU LJ NVE steps, cluster/tile engine "
-                  "(compare/lj-lammps CUDA arm)",
+                  "single-GPU LJ NVE steps, cluster/tile engine",
                   {"lj-nve"},
                   0.03,
                   2e-5})

@@ -7,7 +7,7 @@ namespace
 using namespace ATV::cuda::scf;
 using namespace atv_perf;
 
-ATV_PERF_CASE(s, {"scf.npa",
+ATV_PERF_CASE(s, {"scf.npa-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "RHF natural populations and matched SCF baseline, STO-3G water chain",

@@ -1,6 +1,6 @@
 """Tag-based collective variables and sampling biases."""
 
-from ._binding import _cpp, require_domain
+from ._binding import _cpp, has_domain, require_domain
 
 require_domain(__name__, "path")
 
@@ -19,3 +19,7 @@ DihedralCV = _cpp.DihedralCV
 RmsdCV = _cpp.RmsdCV
 HarmonicBias = _cpp.HarmonicBias
 Metadynamics1D = _cpp.Metadynamics1D
+
+if has_domain("md"):
+    ABF = _cpp.ABF
+    __all__.append("ABF")

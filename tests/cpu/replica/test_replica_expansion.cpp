@@ -1,18 +1,18 @@
 /// @file tests/cpu/replica/test_replica_expansion.cpp
-/// @brief Unit tests of the replica expansion strategies of
-///        `cpu/replica/replica_expansion.h`: `LinearInterpolation` (NEB band)
-///        and `IdentityReplication` (PIMD / REMD copies).
-///
-/// Replicas come from a STRATEGY applied to one Frame, never from the user
-/// handing over N frames.
+/// @brief Unit tests of band geometry and independent replica storage.
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <bit>
+#include <cstddef>
 #include <stdexcept>
 #include <vector>
 
+#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/replica/internal/prescribed_band.h"
 #include "atomiverse/cpu/replica/replica_expansion.h"
 
 using namespace ATV;
@@ -172,4 +172,101 @@ TEST(IdentityReplication, CollapseCopiesFirstGeometryAndMetadataOnly)
     EXPECT_EQ(out.span(kAtom_fx)[0], 7);
     EXPECT_EQ(out.span(kAtom_vx)[0], 9);
     EXPECT_EQ(out.box.volume(), 8000);
+}
+
+TEST(PrescribedBand, ExpandCopiesOnlyCoordinatesInOrdinalOrder)
+{
+    auto initial = two_atoms(0, 1);
+    std::vector tail{two_atoms(0, 1), two_atoms(0, 3)};
+    tail[0].span(kAtom_y)[1] = 0.75;
+    tail[0].span(kAtom_z)[0] = -0.125;
+    tail[0].span(kAtom_mass)[0] = 10;
+    cpu::internal::PrescribedBand band(initial, tail);
+    auto images = band.expand(initial);
+    ASSERT_EQ(images.size(), 3u);
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto& source = i == 0 ? initial : tail[i - 1];
+        EXPECT_EQ(images[i].parameter, 0.5 * i);
+        EXPECT_EQ(images[i].frame.span(kAtom_mass)[0], 1);
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            for (int j = 0; j < 2; ++j)
+                EXPECT_EQ(images[i].frame.span(key)[j], source.span(key)[j]);
+        }
+    }
+    images[1].frame.span(kAtom_y)[1] = 8;
+    EXPECT_EQ(tail[0].span(kAtom_y)[1], 0.75);
+    EXPECT_EQ(images[0].frame.span(kAtom_y)[1], 0);
+    EXPECT_EQ(images[2].frame.span(kAtom_y)[1], 0);
+}
+
+TEST(PrescribedBand, ConstructorRejectsInvalidDimensions)
+{
+    auto initial = two_atoms(0, 1);
+    std::vector tail{two_atoms(0, 2)};
+    EXPECT_THROW(cpu::internal::PrescribedBand(initial, tail), std::invalid_argument);
+    tail.emplace_back(3);
+    EXPECT_THROW(cpu::internal::PrescribedBand(initial, tail), std::invalid_argument);
+}
+
+TEST(PrescribedBand, ConstructorRejectsCoincidentNeighbors)
+{
+    auto initial = two_atoms(0, 1);
+    std::vector tail{two_atoms(0, 2), two_atoms(0, 2)};
+    EXPECT_THROW(cpu::internal::PrescribedBand(initial, tail), std::invalid_argument);
+}
+
+TEST(PrescribedBand, CollapseSelectsHighestEnergy)
+{
+    auto initial = two_atoms(0, 1);
+    std::vector tail{two_atoms(0, 2), two_atoms(0, 3)};
+    cpu::internal::PrescribedBand band(initial, tail);
+    auto images = band.expand(initial);
+    images[0].frame.meta.get(kEnergy) = -1;
+    images[1].frame.meta.get(kEnergy) = 2;
+    images[2].frame.meta.get(kEnergy) = 1;
+    band.collapse(images, initial);
+    EXPECT_EQ(initial.span(kAtom_x)[1], 2);
+    EXPECT_EQ(initial.meta.get(kEnergy), 2);
+}
+
+TEST(LinearInterpolation, ExpandCopiesFixedBitsAndExactEndpoints)
+{
+    auto start = two_atoms(0.1, -0.);
+    start.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    start.span(minimizer::kAtomFixed)[0] = 1;
+    start.span(kAtom_y)[0] = -0.;
+    auto end = start;
+    end.span(kAtom_x)[1] = 3;
+    end.span(kAtom_z)[1] = -0.;
+    const auto images = cpu::LinearInterpolation(end, 8).expand(start);
+    for (const auto& image : images)
+    {
+        using Bits = std::array<std::byte, sizeof(StorageReal)>;
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            EXPECT_EQ(std::bit_cast<Bits>(image.frame.span(key)[0]), std::bit_cast<Bits>(start.span(key)[0]));
+    }
+    EXPECT_TRUE(std::signbit(images.front().frame.span(kAtom_x)[1]));
+    EXPECT_TRUE(std::signbit(images.back().frame.span(kAtom_z)[1]));
+}
+
+TEST(LinearInterpolation, ExpandRejectsInconsistentLocks)
+{
+    auto a = two_atoms(0, 1);
+    a.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    a.span(minimizer::kAtomFixed)[0] = 1;
+    auto b = a;
+    b.span(kAtom_x)[0] = -0.;
+    EXPECT_THROW((void)cpu::LinearInterpolation(b, 3).expand(a), std::invalid_argument);
+    b.span(minimizer::kAtomFixed)[0] = 0;
+    b.span(minimizer::kAtomFixed)[1] = 1;
+    EXPECT_THROW((void)cpu::LinearInterpolation(b, 3).expand(a), std::invalid_argument);
+    a.span(minimizer::kAtomFixed)[1] = 1;
+    EXPECT_THROW((void)cpu::LinearInterpolation(a, 3).expand(a), std::invalid_argument);
+    a.span(minimizer::kAtomFixed)[1] = 2;
+    EXPECT_THROW((void)cpu::LinearInterpolation(a, 3).expand(a), std::invalid_argument);
+    a.span(minimizer::kAtomFixed)[1] = 0;
+    a.blocks.emplace("fixed_axes", cpu::Block(1));
+    EXPECT_THROW((void)cpu::LinearInterpolation(a, 3).expand(a), std::invalid_argument);
 }
