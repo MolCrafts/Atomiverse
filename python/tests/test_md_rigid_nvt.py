@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from _domains import skip_module_unless
 
-skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_NEIGHBOR", "ATV_BUILD_POTENTIALS")
+skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")
 
 XYZ = np.array([[3.0, 3.0, 3.0], [4.125, 3.0, 3.0], [5.35, 3.3, 3.2], [6.52, 3.5, 3.4], [5.62, 4.4, 3.68]])
 VEL = np.array(
