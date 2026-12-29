@@ -763,6 +763,20 @@ def _pw(frame, want):
     evaluator(make)(frame, want)
 
 
+_TS_GRID = 32
+
+
+def _ts_cell():
+    """Displace the second sublattice by one reduced-grid interval.
+
+    Center both sites on quadrature points so a small strain does not
+    move a shell through the hard cutoff of the free-atom density.
+    """
+    cell = silicon_cell()
+    cell.xyz[1] = cell.cell @ [0.25 + 2 / _TS_GRID, 0.25, 0.25]
+    return cell
+
+
 def _pw_ts(frame, want):
     """Keep the reciprocal basis and the Hirshfeld quadrature fixed under uniform strain."""
 
@@ -771,7 +785,7 @@ def _pw_ts(frame, want):
         si = atv.pw.UpfPseudopotential(str(Path(__file__).resolve().parents[1] / "tests/data/pw/Si_nlcc.upf"))
         method = atv.pw.PW(potentials=[si], ecut_ry=cutoff, xc="PBE", dispersion=atv.pw.TS())
         method.set_k_points(atv.pw.MonkhorstPack((2, 1, 1), gamma_centered=True, time_reversal=False))
-        method.set_grid([48] * 3)
+        method.set_grid([_TS_GRID] * 3)
         method.set_mixing(0.25)
         method.set_convergence(1e-10)
         method.set_max_iter(150)
@@ -1190,7 +1204,7 @@ METHODS = [
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
     # plane waves
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
-    Method("ts", silicon_cell, _pw_ts, frozenset({FORCE, STRESS}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
+    Method("ts", _ts_cell, _pw_ts, frozenset({FORCE, STRESS}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-rpa", hydrogen_cell, energy_only(_gpw_rpa), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
