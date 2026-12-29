@@ -33,6 +33,7 @@
 #include "atomiverse/cpu/gpw/internal/spin_densities.h"
 #include "atomiverse/cpu/gpw/internal/stage_timer.h"
 #include "atomiverse/cpu/gpw/internal/vdw_df.h"
+#include "atomiverse/cpu/gpw/internal/xdm_moments.h"
 #include "atomiverse/cpu/linalg/density.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/cdiis_product.h"
@@ -374,7 +375,12 @@ void GammaProblem::store_state(const SpinPair& H)
 
 void GammaProblem::add_dispersion(const RealMatrix& P)
 {
-    if (needs_volumes(cfg.dispersion()))
+    if (const auto* refs = ATV::gpw::xdm_references(cfg.dispersion()))
+    {
+        require_converged(result, cfg.max_iter());
+        dispersion = xdm_energy(geometry, n_occ[0], *refs, result);
+    }
+    else if (needs_volumes(cfg.dispersion()))
     {
         dispersion = hirshfeld_dispersion_energy(geometry.grid, density_on_grid(P), geometry.atoms, !cfg.nonperiodic(),
                                                  cfg.dispersion(), result.volume_ratios);

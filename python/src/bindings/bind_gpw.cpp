@@ -32,6 +32,8 @@
 #include "atomiverse/cpu/gpw/gapw_augmentation.h"
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/gpw_atom.h"
+#include "atomiverse/cpu/gpw/internal/xdm_moments.h"
+#include "atomiverse/cpu/scf/basis_data/xdm_neutral.h"
 
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
 #include "atomiverse/cuda/gpw/gpw.cuh"
@@ -46,6 +48,8 @@ struct Summary : ATV::electronic::EnergyResult
 {
     std::vector<GapwCenter> gapw_centers;
     double e_disp;
+    decltype(GpwResult::xdm_atoms) xdm_atoms;
+    std::vector<double> volume_ratios;
     std::vector<double> mulliken_spin;
 
     decltype(GpwResult::k_frac) k_frac;
@@ -58,9 +62,9 @@ struct Summary : ATV::electronic::EnergyResult
 
     explicit Summary(const GpwResult& r)
         : ATV::electronic::EnergyResult(static_cast<const ATV::electronic::EnergyResult&>(r)),
-          gapw_centers(r.gapw_centers), e_disp(r.e_disp), mulliken_spin(r.mulliken_spin), k_frac(r.k_frac),
-          k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta),
-          fixed_rks_columns(r.fixed_rks_columns())
+          gapw_centers(r.gapw_centers), e_disp(r.e_disp), xdm_atoms(r.xdm_atoms), volume_ratios(r.volume_ratios),
+          mulliken_spin(r.mulliken_spin), k_frac(r.k_frac), k_weights(r.k_weights), eps_k(r.eps_k),
+          eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta), fixed_rks_columns(r.fixed_rks_columns())
     {
     }
 };
@@ -479,7 +483,29 @@ void bind_values(nb::module_& m)
         .def(
             "__init__", [](TS* self, bool hirshfeld) { new (self) TS{hirshfeld}; }, nb::arg("hirshfeld") = false)
         .def_ro("hirshfeld", &TS::hirshfeld, "Scale by the Hirshfeld volumes of the density; energy only.");
-    nb::class_<XDM>(m, "GpwXDM", "Exchange-hole dipole dispersion with the PBE parameters.").def(nb::init<>());
+    using Ref = ATV::dispersion::XDMReference;
+    nb::class_<Ref>(m, "GpwXDMReference", "Neutral H or O data in atomic units. Supply Z alone for the PBE tables.")
+        .def(
+            "__init__",
+            [](Ref* self, int z) {
+                const auto data = ATV::cpu::scf::internal::xdm_neutral();
+                const auto it = std::ranges::find(*data, z, &Ref::z);
+                if (it == data->end())
+                    throw std::invalid_argument("XDM neutral data require H or O");
+                new (self) Ref(*it);
+            },
+            nb::arg("z"))
+        .def(nb::init<int, double, double, std::vector<std::array<double, 4>>>(), nb::arg("z"), nb::arg("volume"),
+             nb::arg("alpha"), nb::arg("spline"))
+        .def_ro("z", &Ref::z)
+        .def_ro("volume", &Ref::volume, "Free volume [Bohr³].")
+        .def_ro("alpha", &Ref::alpha, "Polarizability [Bohr³].")
+        .def_ro("spline", &Ref::spline, "Uniform cubics of r² times the neutral density, in q.");
+    nb::class_<XDM>(m, "GpwXDM",
+                    "Omit references for fixed moments. Supply neutral data for isolated restricted PBE energy only.")
+        .def(nb::init<>())
+        .def(nb::init<std::optional<std::vector<Ref>>>(), nb::arg("references"))
+        .def_ro("references", &XDM::references);
     nb::class_<MBD>(m, "GpwMBD", "Many-body dispersion MBD@rsSCS with the PBE parameters.")
         .def(
             "__init__",
@@ -557,6 +583,12 @@ void bind_gpw(nb::module_& m)
         .def_ro("gapw_centers", &Summary::gapw_centers,
                 "Frozen populations and Hartree terms in atom order. Empty for GPW.")
         .def_ro("e_disp", &Summary::e_disp, "Dispersion contribution included in energy_ha, in Hartree.")
+        .def_ro("xdm_atoms", &Summary::xdm_atoms, "Density-derived moments and populations in Frame order.")
+        .def_ro("volume_ratios", &Summary::volume_ratios, "Hirshfeld volume divided by neutral volume.")
+        .def(
+            "xdm_pair",
+            [](const Summary& r, std::size_t i, std::size_t j) { return internal::xdm_pair(r.xdm_atoms, i, j); },
+            nb::arg("i"), nb::arg("j"), "XDM coefficients and damping radius for two rows, including the diagonal.")
         .def_ro("mulliken_spin", &Summary::mulliken_spin,
                 "Alpha minus beta Mulliken populations in electrons, in atom "
                 "order. Empty for RKS.")

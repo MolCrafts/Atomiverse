@@ -105,11 +105,14 @@ bool needs_volumes(const ATV::gpw::Dispersion& dispersion)
 {
     const auto* ts = std::get_if<ATV::gpw::TS>(&dispersion);
     const auto* mbd = std::get_if<ATV::gpw::MBD>(&dispersion);
-    return (ts != nullptr && ts->hirshfeld) || (mbd != nullptr && mbd->hirshfeld);
+    return ATV::gpw::xdm_references(dispersion) || (ts != nullptr && ts->hirshfeld) ||
+           (mbd != nullptr && mbd->hirshfeld);
 }
 
 void require_fixed_volumes(const ATV::gpw::Dispersion& dispersion)
 {
+    if (ATV::gpw::xdm_references(dispersion))
+        throw std::invalid_argument("Density-derived XDM provides energy only, without forces or stress");
     if (needs_volumes(dispersion))
     {
         throw std::invalid_argument("GPW: Hirshfeld-scaled TS and MBD give an energy only. Turn hirshfeld off for "
