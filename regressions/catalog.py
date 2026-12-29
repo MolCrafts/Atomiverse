@@ -7,7 +7,7 @@ a new method under test, add a row to ``METHODS``; no test file changes.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import atomiverse as atv
 import molpy
@@ -194,8 +194,8 @@ def _class2():
     return bond, angle, dihedral, improper
 
 
-def _start(frame, *evaluators, units="metal", observers=()):
-    """The forces at the start of a trajectory, for terms that only ``MD`` takes."""
+def _start(frame, *evaluators, units="metal", observers=(), steps=0):
+    """Evaluate terms that only ``MD`` takes, optionally advancing the trajectory."""
     driver = atv.md.MD(units=units)
     driver.enable_profiling("off")
     driver.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
@@ -204,7 +204,24 @@ def _start(frame, *evaluators, units="metal", observers=()):
         driver.set_evaluator(term)
     for observer in observers:
         driver.set_observer(observer)
-    driver.run(frame, 0)
+    driver.run(frame, steps)
+
+
+def _moving_electrodes():
+    return replace(
+        three_atoms(),
+        units="metal",
+        types=np.array([1, 3, 2]),
+        columns={"charge": np.zeros(3), "vx": [-1.0, 0.0, 1.0]},
+    )
+
+
+def _joint_electrodes(frame, want):
+    joint = atv.md.DipoleElectrodeJoint(1.0, [0.0, 0.0, 0.0, 0.1])
+    joint.add_electrode(1, -0.5)
+    joint.add_electrode(2, 0.5)
+    joint.set_rebuild_matrix_every_step(True)
+    _start(frame, atv.potentials.pair.CoulCut(5.0), observers=(joint,), steps=1)
 
 
 def _displacement_field(frame, want):
@@ -318,6 +335,7 @@ METHODS = [
     Method("born-solvent-obc1", polar_water, classical(None, lambda: atv.potentials.GbObc1([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald-slab", salt_film, classical(5.0, lambda: atv.potentials.pair.Buck(1000.0, 0.3, 0.0, 5.0), lambda: atv.longrange.Ewald2D(0.7, 5.0)), frozenset({FORCE, SYMMETRY, SIZE}), _PAIRS),
     Method("displacement-field", salt, _displacement_field, frozenset({FORCE, SYMMETRY}), (_FF, "ATV_BUILD_MD")),
+    Method("moving-electrodes", _moving_electrodes, _joint_electrodes, frozenset({SYMMETRY}), (*_PAIRS, "ATV_BUILD_MD")),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),

@@ -1187,10 +1187,10 @@ void bind_md(nb::module_& m)
              nb::arg("beta"), nb::arg("cutoff"), nb::arg("accuracy"))
         .def("add_electrode", &Joint::add_electrode, nb::arg("type"), nb::arg("psi"))
         .def("total_charge", &Joint::total_charge)
-        .def("set_thole", &Joint::set_thole, nb::arg("a"), "Set the dimensionless Thole damping > 0.")
+        .def("set_thole", &Joint::set_thole, nb::arg("a"), "Set the dimensionless Thole damping (zero disables it).")
         .def("set_convergence", &Joint::set_convergence, nb::arg("tol"), nb::arg("dipole_tol") = nb::none(),
-             "Set the relative tolerance of the outer iteration. The dipole solve follows it unless dipole_tol is "
-             "given.")
+             "Bound absolute changes in charge [e] and dipole [e·Å], or stationarity errors in periodic mode. "
+             "The inner dipole tolerance defaults to tol.")
         .def("set_max_iter", &Joint::set_max_iter, nb::arg("max_iter"), nb::arg("dipole_max_iter") = nb::none(),
              "Set the limit of the outer iteration. The dipole solve gets twice as many unless dipole_max_iter is "
              "given.")
@@ -1198,6 +1198,10 @@ void bind_md(nb::module_& m)
              "Project the total electrode charge to zero.")
         .def("set_xy_image_range", &Joint::set_xy_image_range, nb::arg("range"),
              "Sum this many periodic images on each side along x and y.")
+        .def("set_rebuild_matrix_every_step", &Joint::set_rebuild_matrix_every_step, nb::arg("rebuild"),
+             "Enable for moving electrodes with the two-argument constructor. The periodic solve always rebuilds.")
+        .def_prop_ro("rebuild_matrix_every_step", &Joint::rebuild_matrix_every_step,
+                     "Whether to rebuild the minimum-image electrode matrix each step (default False).")
         .def_prop_ro("thole_a", &Joint::thole_a)
         .def_prop_ro("tol", &Joint::tol)
         .def_prop_ro("dipole_tol", &Joint::dipole_tol)

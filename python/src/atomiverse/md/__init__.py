@@ -494,6 +494,12 @@ class MD:
         Species density requires a local CPU driver.
         Register one FixWallReflect per nonperiodic face for specular reflection after drift.
 
+        ``DipoleElectrodeJoint(eta, alpha_by_type)`` writes electrode charges
+        before force evaluation. For moving electrodes, call
+        ``joint.set_rebuild_matrix_every_step(True)`` before registration.
+        The periodic constructor with beta, cutoff and accuracy always
+        rebuilds. Read ``joint.last_mu`` in ascending atom tag order.
+
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
         Register each observer instance once. Each type selected by the
