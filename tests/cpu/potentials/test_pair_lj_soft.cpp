@@ -12,12 +12,12 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "cpu/neighbor/all_pairs_list.h"
 
 #include "cpu/potentials/pair_virial_helpers.h"
+#include "cpu/potentials/soft_cross_helpers.h"
 
 using namespace ATV;
 
@@ -339,20 +339,17 @@ TEST(PairLJSoft, LaunchRequiresCutoffCoverage)
     EXPECT_THROW(soft.launch({ctx, frame, 0, 0}), std::runtime_error);
 }
 
+TEST(PairLJSoft, BuildRejectsNonmigratingGroupMask)
+{
+    pot_test::expect_nonmigrating_mask_rejected(cpu::PairLJSoft{1, 1, 3, 0.5, 1, true});
+}
+
 TEST(PairLJSoft, InvalidateInputsRejectsChangedGroupLabels)
 {
-    auto frame = dimer(1);
-    frame.block("atoms").insert(cpu::kAtomGroupMask.key,
-                                {ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
-    frame.span(cpu::kAtomGroupMask)[0] = 1;
-    frame.span(cpu::kAtomGroupMask)[1] = 2;
-    cpu::Context ctx;
-    auto list = atv_test::all_pairs_half(2);
-    ctx.md.pair_list = &list;
-    cpu::PairLJSoft soft(1, 1, 3, 0.5, 1, true);
-    soft.build({ctx, frame});
-    frame.span(cpu::kAtomGroupMask)[1] = 3;
-    EXPECT_THROW(soft.invalidate_inputs(InputChange::Identity, {ctx, frame}), std::invalid_argument);
-    frame.block("atoms").restride("group_mask", 2);
-    EXPECT_THROW(soft.invalidate_inputs(InputChange::Identity, {ctx, frame}), std::invalid_argument);
+    pot_test::expect_changed_groups_rejected(cpu::PairLJSoft{1, 1, 3, 0.5, 1, true}, dimer(1));
+}
+
+TEST(PairLJSoft, LaunchKeepsHardPairAfterSpatialSort)
+{
+    // Shifted LJ with unit epsilon and sigma at r = 2 and cutoff 3.\n    const double energy = 4 * (1.0 / 4096 - 1.0 / 64 - 1.0 / 531441 + 1.0 / 729);\n    pot_test::expect_sorted_groups(cpu::PairLJSoft{1, 1, 3, 0.5, 1, true}, energy);
 }

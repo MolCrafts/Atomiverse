@@ -7,13 +7,13 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "cpu/neighbor/all_pairs_list.h"
 
 #include "cpu/potentials/ghost_charge_helpers.h"
 #include "cpu/potentials/pair_virial_helpers.h"
+#include "cpu/potentials/soft_cross_helpers.h"
 
 using namespace ATV;
 
@@ -169,20 +169,17 @@ TEST(PairCoulSoft, LaunchRequiresCutoffCoverage)
     EXPECT_THROW(soft.launch({ctx, frame, 0, 0}), std::runtime_error);
 }
 
+TEST(PairCoulSoft, BuildRejectsNonmigratingGroupMask)
+{
+    pot_test::expect_nonmigrating_mask_rejected(cpu::PairCoulSoft{3, 1, 0.5, 1, true});
+}
+
 TEST(PairCoulSoft, InvalidateInputsRejectsChangedGroupLabels)
 {
-    auto frame = ion_dimer(1, 1, -1);
-    frame.block("atoms").insert(cpu::kAtomGroupMask.key,
-                                {ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
-    frame.span(cpu::kAtomGroupMask)[0] = 1;
-    frame.span(cpu::kAtomGroupMask)[1] = 2;
-    cpu::Context ctx;
-    auto list = atv_test::all_pairs_half(2);
-    ctx.md.pair_list = &list;
-    cpu::PairCoulSoft soft(3, 1, 0.5, 1, true);
-    soft.build({ctx, frame});
-    frame.span(cpu::kAtomGroupMask)[1] = 3;
-    EXPECT_THROW(soft.invalidate_inputs(InputChange::Identity, {ctx, frame}), std::invalid_argument);
-    frame.block("atoms").restride("group_mask", 2);
-    EXPECT_THROW(soft.invalidate_inputs(InputChange::Identity, {ctx, frame}), std::invalid_argument);
+    pot_test::expect_changed_groups_rejected(cpu::PairCoulSoft{3, 1, 0.5, 1, true}, ion_dimer(1, 1, -1));
+}
+
+TEST(PairCoulSoft, LaunchKeepsHardPairAfterSpatialSort)
+{
+    // Shifted Coulomb with unit charges and cutoff 3 in reduced units.\n    pot_test::expect_sorted_groups(cpu::PairCoulSoft{3, 1, 0.5, 1, true}, 0.5 - 1.0 / 3);
 }
