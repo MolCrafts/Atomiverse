@@ -2,8 +2,8 @@
 // 32 x 32 x 16 waters at 3.104 spacing, lj units, periodic xy, open z.
 // Match lj/cut/tip4p/long with table 0 shift yes and pppm/tip4p slab 3,
 // skin 1 and run 0 pre yes post no. Best of five alternating samples,
-// 49,152 atoms on one AMD EPYC 9655 thread. Native Evaluate 0.578175 s,
-// Python Evaluate.run 0.637465 s, LAMMPS 22 Jul 2025 Update 4 1.07207 s.
+// 49,152 atoms on one AMD EPYC 9655 thread. Native Evaluate 0.419358 s,
+// Python Evaluate.run 0.502530 s, LAMMPS 22 Jul 2025 Update 4 1.11363 s.
 
 #include "../core/timer.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
