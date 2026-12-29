@@ -35,6 +35,7 @@
 ::: ATV::cpu::pw::PW
 ::: ATV::cpu::pw::PWParameters
 ::: ATV::cpu::pw::PWResult
+::: ATV::cpu::pw::PawPseudopotential
 ::: ATV::cpu::pw::PeriodicWannier
 ::: ATV::cpu::pw::PeriodicWannierResult
 ::: ATV::cpu::Semiempirical

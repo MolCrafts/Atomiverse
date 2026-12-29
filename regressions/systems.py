@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 import molpy
 import numpy as np
 
-MASS = {1: 1.008, 6: 12.011, 8: 15.999, 11: 22.990, 14: 28.085, 17: 35.453, 18: 39.948}
+MASS = {1: 1.008, 2: 4.002602, 6: 12.011, 8: 15.999, 11: 22.990, 14: 28.085, 17: 35.453, 18: 39.948}
 
 
 @dataclass(frozen=True)

@@ -443,6 +443,7 @@ if(ATV_BUILD_MC)
         src/cpu/montecarlo/kmc.cpp
         src/cpu/montecarlo/kinetic.cpp
         src/cpu/montecarlo/translate_move.cpp
+        src/cpu/montecarlo/transmutation_move.cpp
         src/cpu/montecarlo/internal/closure_roots.cpp
         src/cpu/montecarlo/polymer_moves.cpp
         src/cpu/montecarlo/transaction.cpp
@@ -932,6 +933,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/cvs_eom_ip.cpp
             src/cpu/scf/internal/eom_ccsd_common.cpp
             src/cpu/scf/internal/cc_diis.cpp
+            src/cpu/scf/internal/cc_pair_domains.cpp
             src/cpu/scf/internal/ci_engine.cpp
             src/cpu/scf/internal/selected_ci.cpp
             src/cpu/scf/internal/external_field.cpp
@@ -1299,6 +1301,9 @@ if(ATV_BUILD_PW)
             src/cpu/planewave/internal/xc_builder.cpp
             src/cpu/planewave/internal/veff_builder.cpp
             src/cpu/planewave/internal/davidson.cpp
+            src/cpu/planewave/internal/paw_augmentation.cpp
+            src/cpu/planewave/internal/paw_one_center.cpp
+            src/cpu/planewave/internal/paw_overlap.cpp
             src/cpu/planewave/internal/wave_fft.cpp
             src/cpu/planewave/internal/density_builder.cpp
             src/cpu/planewave/internal/convergence.cpp

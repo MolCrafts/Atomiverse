@@ -128,3 +128,11 @@ md.adaptive-timestep,molecular-dynamics/adaptive-timestep
 potentials.pair-born-gauss,force-fields/born-mayer-with-gaussian-attraction
 md.recenter,molecular-dynamics/recenter-an-unwrapped-center-of-mass-fixrecenter
 path.dimer-fixed-axes,optimization/fixed-cartesian-axes-in-dimer-searches
+scf.cpcm-uhf,multiscale/c-pcm-cosmo-ief-pcm
+montecarlo.semigrand-transmutation,sampling/semigrand-transmutation
+scf.sf-tda,excited-states/spin-flip-tda-tddft
+scf.sf-tdhf,excited-states/spin-flip-tda-tddft
+potentials.adp,force-fields/angular-dependent-potential-adp
+potentials.ti-window-records,sampling/soft-core-λ-ti-du-dλ
+pw.paw,dft/gapw-paw-uspp
+scf.local-cc,post-hf/open-shell-df-f12-local-cc

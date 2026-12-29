@@ -243,6 +243,13 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<const std::string&, const std::map<int, std::string>&>(), nb::arg("text"), nb::arg("mapping"))
         .def_prop_ro("neighbor_cutoff", &cpu::AGNI::neighbor_cutoff, "Fingerprint cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const cpu::AGNI&) { return "cpu"; });
+    nb::class_<cpu::ADP>(m, "ADP",
+                         "Angular-dependent potential for Evaluate and MD in metal units. Supply complete "
+                         "ADP file text and a mapping from atomic_number to distinct element labels.")
+        .def(nb::init<const std::string&, const std::map<int, std::string>&>(), nb::arg("text"), nb::arg("mapping"))
+        .def_prop_ro("neighbor_cutoff", &cpu::ADP::neighbor_cutoff,
+                     "Required interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::ADP&) { return "cpu"; });
     nb::class_<cpu::ReaxFFBonds>(m, "ReaxFFBonds",
                                  "Corrected reactive bond orders and bond energy only. Supply real parameter text "
                                  "and an atomic number to label mapping. Use real or metal units on one rank.")

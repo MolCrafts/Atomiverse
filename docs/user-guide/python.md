@@ -155,7 +155,7 @@ Each category is one module, and a class has one name, `atv.<category>.<name>`:
 | `recorder` | trajectory and thermo output | `md` |
 | `minimizer` | geometry and cell optimization | `minimize` |
 | `path` | reaction paths, replicas and ring polymers | `path` |
-| `sampling`, `perturbation` | endpoint work, soft-core energy differences and [switching work](../tutorial/sampling.md#measure-switching-work) | `evaluate` |
+| `sampling`, `perturbation` | endpoint work, soft-core energy differences, [switching work](../tutorial/sampling.md#measure-switching-work) and [TI window records](../tutorial/sampling.md#thermodynamic-integration-across-windows) | `evaluate`, plus `potentials` and `neighbor` for soft-core terms |
 | `bias` | collective variables and bias potentials | `path` |
 | `montecarlo` | Monte Carlo and kinetic Monte Carlo | `mc` |
 | `vibration` | Hessian, normal modes, thermochemistry, phonons | `vib` |
@@ -1725,6 +1725,32 @@ The dense solver accepts up to 512 singles across both spins and returns
 only roots above 0.001 Ha. The `channel` field is a placeholder for an
 unrestricted reference. It does not indicate spin purity.
 
+### Spin-flip UHF excitations
+
+Use the converged high-spin determinant in the
+[oxygen example](../api/electronic.md#spin-conserving-uhf-excitations).
+Both solvers retain `mf` and require integer occupations. A flip moves a
+majority-spin electron to a minority-spin virtual orbital. Alpha is the
+starting spin on ties.
+
+```python
+signed = atv.scf.SfTDA(mf).solve(n_states=5)
+poles = atv.scf.SfTDHF(mf).solve(n_states=5)
+print(signed.energy_ev, poles.energy_ev)
+```
+
+`SfTDA` keeps negative and near-zero roots. `SfTDHF` couples the reverse
+amplitudes and returns positive real poles of positive norm above
+1e-8 Hartree. The spin rotation at zero drops out, so a given index can
+refer to a different state. Both spectra are sorted in eV. The
+`ExcitationChannel.triplet` tag indicates zero dipoles and oscillator
+strengths. It says nothing about spin purity or the flip direction.
+
+The dense limits are 512 forward pairs for TDA and 256 for TDHF, even
+when requesting one root. Counts outside the forward space raise
+`ValueError`. An unconverged reference or too few physical poles raises
+`RuntimeError`.
+
 ### Spin-conserving UKS excitations
 
 To compute the lowest five Tamm–Dancoff excitations of triplet oxygen, use
@@ -2594,8 +2620,7 @@ builds the cell, computes force constants and reuses them along a reciprocal pat
 ## Monte Carlo: NVT, NPT and μVT
 
 The MD driver above moves atoms by integrating Newton's equations. Monte
-Carlo instead produces configurations by a guided random walk and never
-computes a force. The walk is a *Markov chain* — each configuration is
+Carlo samples configurations by a random walk. The walk is a *Markov chain* — each configuration is
 proposed from the previous one and from nothing else — and one step of it
 is a **trial**: a *mover* proposes a small random change, the registered
 energy sources score the changed configuration, and the proposal is either
@@ -2608,7 +2633,8 @@ accepted often enough that the chain can climb out of a local minimum.
 
 An *ensemble* is the set of macroscopic quantities held fixed, and the
 acceptance rule selects it. Configure `MC(seed=...)` with
-`set_nvt(temperature)`, `set_npt(temperature, pressure)` or
+`set_nvt(temperature)`, `set_npt(temperature, pressure)`,
+`set_semigrand(temperature, delta_mu)` or
 `set_gcmc(temperature, mu, mass)`. The constructors `MC(temperature, seed)`,
 `NptMC(temperature, pressure, seed)` and `GCMC(temperature, mu, mass, seed)`
 return the same driver with the corresponding configuration.
@@ -2668,10 +2694,9 @@ L/2 = 13.15 Å. Under `NptMC` the cell moves, so the margin has to hold at
 the smallest volume the chain visits, not just at the starting cell.
 
 After every `run()` the frame holds the current positions, the box and the
-last accepted energy in `frame.meta["energy"]`. It does **not** hold forces:
-Monte Carlo scores energies only and never assembles a gradient, so
-`fx`/`fy`/`fz` come back zeroed. Velocities are left untouched — nothing
-here moves in time.
+last accepted energy in `frame.meta["energy"]`. Semigrand MC returns
+physical forces in `fx`, `fy` and `fz`. NVT, NPT and μVT return zeroed
+force columns. Existing velocities stay unchanged.
 
 Consecutive `run()` calls **continue one Markov chain**: the tallies
 accumulate and the configuration carries over, which is what makes the
@@ -2687,11 +2712,11 @@ the first `run()`, and start a new sampler when you want a new setup.
 Statistics are sampler accessors (there are no acceptance keys on the
 frame). `attempts()`, `accepts()` and `acceptance_ratio()` aggregate over
 every move type; pass a *verb* — the kind of move a trial turned out to be,
-one of `"displace"`, `"box"`, `"insert"`, `"delete"` — for one of them. An
+one of `"displace"`, `"box"`, `"insert"`, `"delete"`, `"a_to_b"` or `"b_to_a"` — for one of them. An
 unknown name raises `ValueError`. The aggregate also counts trials that
 ended with no verb at all (a deletion drawn on an empty cell, a volume draw
 that would take V ≤ 0; both always rejected), so `attempts()` is exactly the
-number of trials run while the four named verbs can sum to less.
+number of trials run while the named verbs can sum to less.
 
 `set_neighbor` takes the ordinary `NeighborList(cutoff, skin)` but builds it
 in the MC-correct form (`every=1, delay=0, check=yes`): an accepted trial
@@ -2764,10 +2789,34 @@ use the same mass.
 Because N fluctuates, `run()` **rebuilds** the frame's `atoms` block
 whenever the population changed: every column comes back at the new N,
 including `mass` and whichever identity columns the frame carried
-(`atomic_number`, `type_id`), which the fixed-N path treats as immutable
-inputs and never writes. `InsertDeleteMove(type, atomic_number, mass)`
+(`atomic_number`, `type_id`). `InsertDeleteMove(type, atomic_number, mass)`
 stamps each identity on an inserted atom only where the frame carries that
 column.
+
+### Semigrand transmutation
+
+To sample composition at fixed N, V and T, use
+`mc.set_semigrand(temperature, delta_mu)` with
+`mc.set_mover(atv.montecarlo.TransmutationMove(type_a, type_b))`.
+Supply the temperature and chemical potential difference μ_B − μ_A in run units. Both must be finite.
+Positive `delta_mu` favours B. Zero still enables flips. The mover's read-only
+`type_a` and `type_b` properties give the IDs in that order. See the
+[periodic three-site example](../tutorial/sampling.md#sample-a-binary-composition-at-fixed-volume).
+
+Use a complete, unbonded frame with distinct nonnegative A and B IDs, equal
+positive finite masses on eligible sites and at least one A or B in
+`atoms.type_id`. Either label may initially be absent. Register the mover
+directly, without a `MoveSelector`. Supply a `NeighborList` and `LJCut`
+without tail corrections, which assume fixed populations. A per-type
+table must cover both IDs. Other labels remain spectators.
+
+Each trial changes only one force-field label. The elemental identity
+`atomic_number`, mass, charge and velocities stay fixed. Read the final
+labels from `frame["atoms"]["type_id"]`. Both `current_energy()` and the
+frame report physical energy without chemical work. A rejection restores
+the old label and recomputes its forces. Count both outcomes with
+`attempts("a_to_b")` and `attempts("b_to_a")`, and use the same direction
+names with `accepts()` and `acceptance_ratio()`.
 
 ### Kinetic Monte Carlo
 
