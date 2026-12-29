@@ -324,6 +324,7 @@ InsertDeleteMove = _cpp.InsertDeleteMove
 MoveSelector = _cpp.MoveSelector
 
 ConRotMove = _cpp.ConRotMove
+InterphaseRotationMove = _cpp.InterphaseRotationMove
 ParallelRotationMove = _cpp.ParallelRotationMove
 TorsionMove = _cpp.TorsionMove
 AtomIdentityExchangeMove = _cpp.AtomIdentityExchangeMove
@@ -348,6 +349,7 @@ __all__ = [
     "ExtendedCBMCMove",
     "GeneralizedReptationMove",
     "InsertDeleteMove",
+    "InterphaseRotationMove",
     "LibrationMove",
     "LinearEventSelector",
     "MoveSelector",

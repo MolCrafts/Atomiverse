@@ -21,6 +21,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/montecarlo/mc.h"
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
@@ -583,4 +584,50 @@ TEST(GeneralizedReptationMove, LaunchTransfersBendingCenterAndRestoresTouchedRow
     EXPECT_GT(transfers, 10);
     EXPECT_TRUE(dimer);
     EXPECT_TRUE(positive && negative);
+}
+
+namespace
+{
+using atv_test::montecarlo::limit_for_angle;
+using atv_test::montecarlo::MoverHarness;
+
+void label_interphase(cpu::Frame& frame)
+{
+    frame.block("atoms").insert(cpu::kAtomGroupMask.key,
+                                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    auto mask = frame.span(cpu::kAtomGroupMask);
+    for (int i = 0; i < frame.nlocal(); ++i)
+        mask[i] = i < 2 ? 1 : (i < frame.nlocal() - 2 ? 0 : 2);
+}
+} // namespace
+
+// Cartesian distance elimination, SymPy 1.14.0, b8e7e3a61c7e:regressions/mc/metropolis/
+// complete_closure/pins.jsonl, local. Six screw axes give D=(1+s-s^2)/(1+s^2).
+TEST(InterphaseRotationMove, LaunchRecoversBothDirectedClosuresByTag)
+{
+    for (double s : {.125, -.125})
+    {
+        const std::vector<Vec3> points{{4, 4, 4}, {5, 4, 4}, {5, 5, 4 + s}, {6, 5, 4},
+                                       {6, 6, 4}, {6, 6, 5}, {7, 6, 5},     {7, 7, 5}};
+        MoverHarness h(8);
+        initialize_polymer(h.frame, points);
+        label_interphase(h.frame);
+        const int forward = s > 0 ? 10 : 8;
+        const int reverse = s > 0 ? 8 : 10;
+        cpu::mc::InterphaseRotationMove move(limit_for_angle(h.rng, -2 * std::atan(s), forward, s > 0 ? 7 : 5));
+        move.build({h.ctx, h.frame});
+        const std::array<TagInt, 8> shuffled{18, 16, 14, 12, 17, 15, 13, 11};
+        ASSERT_TRUE(h.frame.restore_import_order(shuffled.data(), 8));
+        move.launch(h.launch());
+        ASSERT_EQ(h.txn.size(), 4u);
+        EXPECT_EQ(move.forward_count(), forward);
+        EXPECT_EQ(move.reverse_count(), reverse);
+        ASSERT_TRUE(move.log_proposal_ratio());
+        const double correction = std::exp(*move.log_proposal_ratio());
+        EXPECT_NEAR(correction, s > 0 ? 71. / 44 : 44. / 71, 1e-9);
+        EXPECT_NEAR(correction * reverse / forward, s > 0 ? 71. / 55 : 55. / 71, 1e-9);
+        const std::array<TagInt, 8> ordered{11, 12, 13, 14, 15, 16, 17, 18};
+        ASSERT_TRUE(h.frame.restore_import_order(ordered.data(), 8));
+        atv_test::montecarlo::check_closed_backbone(h.frame, points, s, false);
+    }
 }

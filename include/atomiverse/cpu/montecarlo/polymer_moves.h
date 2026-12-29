@@ -158,6 +158,47 @@ class ConRotMove : public PolymerClosureMove
     ConRotMove(const std::vector<std::array<TagInt, 8>>& paths, double max_angle, bool all_roots = false);
 };
 
+/// @brief Concerted rotation of a four-bead window between frozen stems.
+/// Supply linear chains with immutable atoms.group_mask (0 mobile, 1 or 2
+/// frozen lamella) and fixed connectivity and population throughout the run.
+class InterphaseRotationMove : public Mover
+{
+  public:
+    /// @brief Construct a uniform driver with complete closure sampling.
+    /// @param max_angle Maximum absolute rotation in radians, in (0, pi].
+    explicit InterphaseRotationMove(double max_angle);
+    [[nodiscard]] std::string name() const override { return "interphase_rotation"; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
+    void build(const BuildContext& ctx) override;
+    void launch(const LaunchContext& ctx) override;
+
+    /// @brief Count mobile segments returning to the same lamella.
+    /// @return Number of loops at build time.
+    [[nodiscard]] int loop_count() const { return loops_; }
+    /// @brief Count mobile segments joining different lamellae.
+    /// @return Number of ties at build time.
+    [[nodiscard]] int tie_count() const { return ties_; }
+    /// @brief Count forward roots after image filtering.
+    /// @return Number of choices, absent for an invalid trial.
+    [[nodiscard]] std::optional<int> forward_count() const { return forward_; }
+    /// @brief Count reverse roots after image filtering.
+    /// @return Number of choices, absent for an invalid trial.
+    [[nodiscard]] std::optional<int> reverse_count() const { return reverse_; }
+    /// @brief Last geometric correction, including the root multiplicities.
+    /// @return Dimensionless log ratio before energy, absent for an invalid trial.
+    [[nodiscard]] std::optional<double> log_proposal_ratio() const { return ratio_; }
+
+  private:
+    double max_angle_;
+    int loops_ = 0, ties_ = 0, population_ = 0;
+    std::vector<std::array<TagInt, 8>> windows_;
+    std::vector<Vec3> original_, rotated_;
+    std::optional<int> forward_, reverse_;
+    std::optional<double> ratio_;
+};
+
 /// @brief Change one driver torsion and solve three dependent torsions. Each
 /// six-atom path ends with two bonds fixing the moving tail's orientation.
 class ParallelRotationMove : public PolymerClosureMove

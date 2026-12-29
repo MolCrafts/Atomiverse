@@ -696,6 +696,18 @@ void bind_mc(nb::module_& m)
              "Rotate by up to max_angle radians. Set all_roots to sample all "
              "admissible closures uniformly. The default follows one local "
              "branch.");
+    nb::class_<cpu::mc::InterphaseRotationMove, cpu::Mover>(
+        m, "InterphaseRotationMove",
+        "Rotate four consecutive mobile beads by complete concerted closure. "
+        "Use fixed linear chains and atoms.group_mask labels 0 (mobile) and 1 or 2 (frozen lamella). "
+        "Each mobile span needs at least four beads and two matching frozen labels at each end.")
+        .def(nb::init<double>(), nb::arg("max_angle"), "Maximum absolute driver rotation in radians, in (0, pi].")
+        .def_prop_ro("loop_count", &cpu::mc::InterphaseRotationMove::loop_count, "Segments returning to one lamella.")
+        .def_prop_ro("tie_count", &cpu::mc::InterphaseRotationMove::tie_count, "Segments joining different lamellae.")
+        .def_prop_ro("forward_count", &cpu::mc::InterphaseRotationMove::forward_count, "Forward choices or None.")
+        .def_prop_ro("reverse_count", &cpu::mc::InterphaseRotationMove::reverse_count, "Reverse choices or None.")
+        .def_prop_ro("log_proposal_ratio", &cpu::mc::InterphaseRotationMove::log_proposal_ratio,
+                     "Last log correction without energy, or None for an invalid proposal.");
     nb::class_<cpu::mc::ParallelRotationMove, cpu::mc::PolymerClosureMove>(m, "ParallelRotationMove",
                                                                            "Parallel rotation with a translating tail.")
         .def(nb::init<const std::vector<std::array<TagInt, 6>>&, double, bool>(), nb::arg("paths"),
