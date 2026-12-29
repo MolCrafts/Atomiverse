@@ -209,6 +209,7 @@ ATV_CALL("ks-hessian", waters, 2, {
 ATV_CALL("ump2-hessian", oxygen, 3, {
     const auto [up, down] = triplet(frame);
     UHF hf{BasisSet::STO3G, up, down};
+    hf.set_init_guess(InitGuess::MINAO);
     hf.set_convergence(1e-12, 1e-11);
     hf.set_diis(12, 1);
     hf.set_damping(0);
