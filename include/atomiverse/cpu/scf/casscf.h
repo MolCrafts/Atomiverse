@@ -55,6 +55,4 @@ struct CASSCFResult
     std::optional<double> lowest_curvature;
 };
 
-// SC-NEVPT2 reuses the orbital driver with a private BFGS update.
-
 } // namespace ATV::cpu::scf

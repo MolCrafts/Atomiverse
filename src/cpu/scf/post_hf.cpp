@@ -896,7 +896,7 @@ BigInt CASSCF<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, B
     if (ctx.exec.forces_requested)
     {
         throw std::invalid_argument("CASSCF: nested forces are unsupported. "
-                                    "Call standalone forces(frame).");
+                                    "Call standalone calc_forces(frame) on RHF.");
     }
     const int cap = budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter();
     solve(frame, Write::Accumulate, cap, &ctx);

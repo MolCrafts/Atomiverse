@@ -237,8 +237,8 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
 
     /// @brief Set the tolerance on the orbital gradient.
     /// @param tol Bound [Hartree] (> 0) on max |g_pq|, or on the Euclidean norm
-    ///        of the packed antisymmetric generalized Fock matrix of a weighted
-    ///        average. Not set, it is `max(mf.tol, 1e-8)`, or 1e-8 with weights.
+    ///        of the packed antisymmetric generalized Fock matrix for open shells
+    ///        and ensembles. Defaults to `max(mf.tol, 1e-8)`, or 1e-8 with weights.
     void set_convergence(double tol);
     /// @brief Set the macro-iteration cap.
     /// @param max_iter Cap (>= 1). Not set, it is 50, or 500 with weights.
@@ -246,7 +246,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
 
     /// @brief Active spatial orbitals.
     [[nodiscard]] int ncas() const { return ncas_; }
-    /// @brief Active electrons (even, closed-shell).
+    /// @brief Active electrons at the reference spin projection.
     [[nodiscard]] int nelecas() const { return nelecas_; }
     /// @brief Root weights, empty for a single root.
     [[nodiscard]] const std::vector<double>& weights() const { return weights_; }
@@ -327,7 +327,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
     /// @brief Write the correlated total [eV] over or onto the saved value.
     static void store_energy(Frame& frame, double e_ev, Write write, const PriorEnergy& prior);
 
-    /// @brief Closed-shell RHF only. `what` names the throwing entry.
+    /// @brief RHF or ROHF. `what` names the throwing entry.
     void require_reference(const char* what) const;
 
     /// @brief Reference SCF, then the orbital driver. A null `nested`

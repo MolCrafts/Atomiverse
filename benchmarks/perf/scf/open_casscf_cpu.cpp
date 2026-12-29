@@ -56,5 +56,8 @@ ATV_PERF_CASE(s, {"scf.open-casscf",
     s.metric("energy", last.e_casscf, "Ha");
     s.metric("macroiterations", last.iterations, "count");
     s.metric("orbital_gradient_norm", last.orbital_gradient_norm, "Ha");
+    if (count == 8)
+        s.check_oracle("total", last.e_casscf, -747.3306431933122, 1e-8, 0., "Ha",
+                       "PySCF 2.15.1 ROHF CASSCF(8,6), triplet O2 at 1.8 Å with eight waters, STO-3G, gradient 1e-8");
 }
 } // namespace
