@@ -108,7 +108,7 @@ TEST(Dftb3Scc, MolecularHessianCombinesDirectedTermsSymmetrically)
     // Euler's theorem for the linear and quadratic parts of the potential.
     const auto v2 = k.second_order_potential(q);
     const auto v3 = k.third_order_potential(q);
-    for (int a = 0; a < 2; ++a)
+    for (std::size_t a = 0; a < q.size(); ++a)
         EXPECT_NEAR(f[2 * a] * q[0] + f[2 * a + 1] * q[1], v2[a] + 2 * v3[a], 1e-13);
 }
 

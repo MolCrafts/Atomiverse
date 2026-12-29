@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 
 namespace ATV::cpu::semiempirical
 {
@@ -93,7 +94,7 @@ struct DFTB3::Molecular
         return electrons / 2;
     }
 
-    Molecular(Frame& f, Runtime* parent, double beta, DftbBoundary boundary)
+    Molecular(Frame& f, Runtime* parent, double beta, DftbBoundary boundary, bool need_forces)
         : n(f.nlocal()), species(n), offset(n + 1), el(n), u(n), du(n), x(n), y(n), bz(n),
           dist(boundary == DftbBoundary::cluster ? static_cast<size_t>(n) * n : 0), q(n), next(n), v(n), kernel(n),
           mixer(beta, 6), occ(bind_atoms(f)), host(parent)
@@ -102,9 +103,12 @@ struct DFTB3::Molecular
             lattice = std::make_unique<internal::Dftb3Lattice>(n);
         m = offset.back();
         eigen = std::make_unique<linalg::GeneralizedEigenSolver>(m);
-        force = std::make_unique<internal::ForceScratch3ob>(m, occ);
-        for (auto& axis : forces)
-            axis.resize(n);
+        if (need_forces)
+        {
+            force = std::make_unique<internal::ForceScratch3ob>(m, occ);
+            for (auto& axis : forces)
+                axis.resize(n);
+        }
         // Convert just the 3ob inputs and outputs. A converted Frame
         // would allocate and copy unrelated columns on every driver step.
         if (units::needs_conversion(f, "electronic"))
@@ -200,18 +204,17 @@ struct DFTB3::Molecular
         return rep;
     }
 
-    double solve(Frame& f, const DFTB3& method, DFTB3* record = nullptr)
+    std::pair<double, int> solve(Frame& f, const DFTB3& method)
     {
         const double rep = prepare_geometry(f, method);
         const auto iterations = driver.run_nested(host->context(), host->frame(), method.max_iter());
-        if (record)
-        {
-            record->mutable_scc_iterations_() = static_cast<int>(iterations);
-            record->scc_residual_ = residual;
-        }
+        return {rep, static_cast<int>(iterations)};
+    }
+
+    void require_convergence() const
+    {
         if (!driver.converged())
             throw std::runtime_error("DFTB3: SCC did not converge; raise max_iter or lower the mixing fraction");
-        return rep;
     }
 
     void publish(Frame& f, bool want_forces, bool accumulate)
@@ -243,7 +246,7 @@ void DFTB3::build(const BuildContext& ctx) { prepare_(ctx.frame, ctx.runtime.exe
 void DFTB3::prepare_(Frame& frame, Runtime* host)
 {
     if (sk_set_ == DftbSkSet::ThreeOb)
-        workspace_ = std::make_shared<Molecular>(frame, host, mix_beta(), boundary_);
+        workspace_ = std::make_shared<Molecular>(frame, host, mix_beta(), boundary_, true);
     if (workspace_ && workspace_->lattice)
         workspace_->prepare_geometry(frame, *this);
 }
@@ -260,14 +263,17 @@ double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate)
     std::optional<Molecular> local;
     if (!accumulate)
     {
-        local.emplace(f, nullptr, mix_beta(), boundary_);
+        local.emplace(f, nullptr, mix_beta(), boundary_, want_forces);
     }
     else if (!workspace_)
     {
         throw std::logic_error("DFTB3: build before molecular launch");
     }
     auto& w = local ? *local : *workspace_;
-    const double rep = w.solve(f, *this, this);
+    const auto [rep, iterations] = w.solve(f, *this);
+    mutable_scc_iterations_() = iterations;
+    scc_residual_ = w.residual;
+    w.require_convergence();
     e2_ = w.kernel.second_order_energy(w.q) * units::kHartreeInEv;
     e3_ = w.kernel.third_order_energy(w.q) * units::kHartreeInEv;
     set_energy_ev_((internal::trace_product(w.p, w.h0) + rep) * units::kHartreeInEv + e2_ + e3_);
@@ -284,11 +290,12 @@ TdDftbResult DFTB3::td_casida(const Frame& frame, int n_states, int n_occ_window
     validate_derivatives_(frame);
     Frame whole = units::needs_conversion(frame, "electronic") ? units::convert(frame, "electronic") : Frame(frame);
     const cpu::internal::OpenPositions open(whole);
-    Molecular w(whole, nullptr, mix_beta(), boundary_);
+    Molecular w(whole, nullptr, mix_beta(), boundary_, false);
     TdDftbResult out;
     out.n_atoms = w.n;
     internal::select_casida_pairs(out, n_states, w.occ, w.m, n_occ_window, n_virt_window);
     w.solve(whole, *this);
+    w.require_convergence();
     auto kernel = w.kernel.molecular_hessian(w.q);
     for (double& value : kernel)
         value *= units::kHartreeInEv;
