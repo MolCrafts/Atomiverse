@@ -1,5 +1,8 @@
 // Alternating Na/Cl ring, k = 2 eV/Å² in a 10 Å cube. Gonze & Lee (1997) trace.
 // --size selects an even site count (default 16). Each call covers 101 directions.
+// atv_perf run --case vibration.phonon-polar-cpu --size 66 --threads 1 --warmup 1 --repeats 5 --json -
+// AMD EPYC 9655, one thread, load 191–195. Best of five calls at 66 sites: 119.675 ms native,
+// 110.435 ms via PhononDispersion.gamma_frequencies_cm. The closed form has no runtime.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
