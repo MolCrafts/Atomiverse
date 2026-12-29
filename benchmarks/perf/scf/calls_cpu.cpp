@@ -194,6 +194,19 @@ ATV_CALL("rks", waters, 16, { return energy(rks(XCType::PBE), frame); });
 ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); });
 ATV_CALL("rks-pbe0", waters, 16, { return energy(rks(XCType::PBE0), frame); });
 ATV_CALL("rks-pw86pbe", waters, 10, { return energy(rks(XCType::PW86PBE), frame); });
+ATV_CALL("rks-m06-2x", waters, 16, {
+    RKS ks{BasisSet::Def2SVP, XCType::M062X};
+    ks.set_grid(GridLevel::Fine);
+    ks.set_init_guess(InitGuess::MINAO);
+    ks.set_damping(0);
+    ks.set_diis(8, 1);
+    ks.set_convergence(1e-11, 1e-8);
+    ks.set_max_iter(200);
+    const auto gradient = ks.calc_forces(frame);
+    if (!ks.converged())
+        throw std::runtime_error("M06-2X did not converge");
+    return magnitude(gradient.forces);
+});
 ATV_CALL("rks-optb88", waters, 16, { return energy(rks(XCType::OptB88VdW), frame); });
 ATV_CALL("rks-wb97m", waters, 4, { return energy(rks(XCType::WB97M), frame); });
 ATV_CALL("roks", oxygen, 16, {

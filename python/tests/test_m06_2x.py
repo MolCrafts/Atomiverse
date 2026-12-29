@@ -59,8 +59,32 @@ def test_m06_2x(numbers, xyz, spin, energy, forces, observable):
     mf.set_diis(8)
     mf.set_convergence(1e-11, residual=1e-8)
     if observable == "energy":
-        assert mf.calc_energy(frame).energy_ha == pytest.approx(energy, rel=0, abs=1e-8)
+        actual_energy = mf.calc_energy(frame).energy_ha
     else:
         actual = mf.calc_forces(frame) / (27.211386245988 * _BOHR_PER_ANGSTROM)
-        np.testing.assert_allclose(actual, forces, rtol=0, atol=1e-6)
+        actual_energy = mf.energy()
     assert mf.converged()
+    references = [(energy, forces)]
+    if spin == (5, 4):
+        # The OH pi doublet has no preferred azimuth. The discrete grid
+        # splits its stationary solutions. PySCF 2.15.1 as above with
+        # dm0 = MINAO + 1e-5 |p><p| in the beta O 2p block, p along
+        # x or (x+y)/sqrt(2). Keep each energy paired with its own force.
+        references.extend(
+            [
+                (-75.63317488812747, [[0, 0, -0.007603710114576945], [0, 0, 0.007603710114579609]]),
+                (-75.633172444316, [[0, 0, -0.007596789887274191], [0, 0, 0.007596789887274191]]),
+            ]
+        )
+    reference, expected = min(references, key=lambda pair: abs(pair[0] - actual_energy))
+    assert actual_energy == pytest.approx(reference, rel=0, abs=1e-8)
+    if observable == "forces":
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-6)
+
+
+def test_m06_2x_uniform_grid():
+    method = atv.scf.RKS("def2-SVP", "M06-2X")
+    method.set_grid(100, 770)
+    assert method.grid == "SG0"
+    with pytest.raises(ValueError, match="n_radial"):
+        method.set_grid(0, 770)

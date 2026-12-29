@@ -164,6 +164,15 @@ def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
 
+def _m06_2x():
+    method = atv.scf.RKS("def2-SVP", "M06-2X", tol=1e-11)
+    # The high-order kinetic density fit needs dense angular quadrature
+    # to resolve the torque under a general rotation.
+    method.set_grid(100, 770)
+    method.set_convergence(1e-11, residual=1e-8)
+    return method
+
+
 def _vv10(frame):
     method = atv.scf.RKS("STO-3G", "WB97M", tol=1e-12)
     method.set_grid("SG1")
@@ -355,7 +364,7 @@ METHODS = [
     # molecular orbitals and densities
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
-    Method("m06-2x", water, evaluator(lambda: atv.scf.RKS("def2-SVP", "M06-2X", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("m06-2x", water, evaluator(_m06_2x), _ISOLATED, (_HF,), grid=3e-4),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
