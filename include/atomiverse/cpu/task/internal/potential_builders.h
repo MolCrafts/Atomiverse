@@ -97,7 +97,9 @@ Pair make_pair_lj_cut(const PairLJCutParams& p)
         if (!p.typed())
             return Pair{p.epsilon, p.sigma, p.cutoff};
         if constexpr (std::is_same_v<Pair, cpu::PairLJCut>)
+        {
             return Pair{p.coeffs, p.cutoff, p.mix};
+        }
         else
         {
             if (p.mix != LJCutMix::arithmetic)

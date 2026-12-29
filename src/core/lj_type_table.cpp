@@ -37,6 +37,16 @@ void check_lj_row(const LJTypeCoeff& c)
     }
 }
 
+// Preserve equal lengths exactly at the cutoff. Split the roots only if
+// forming the product loses range.
+double geometric_mean(double x, double y)
+{
+    if (x == y)
+        return x;
+    const double product = x * y;
+    return std::isnormal(product) ? std::sqrt(product) : std::sqrt(x) * std::sqrt(y);
+}
+
 bool same(double a, double b) { return std::fabs(a - b) <= 1e-12 * std::max(std::fabs(a), std::fabs(b)); }
 
 } // namespace
@@ -117,26 +127,26 @@ void LJTypeTable::sixthpower(const LJPairCoeff& a, const LJPairCoeff& b, LJPairC
     const double c = cube_ratio(a.cut_lj, b.cut_lj);
     p.sigma = std::max(a.sigma, b.sigma) * std::pow(0.5 * (1 + s * s), 1.0 / 6);
     p.cut_lj = std::max(a.cut_lj, b.cut_lj) * std::pow(0.5 * (1 + c * c), 1.0 / 6);
-    p.epsilon = std::sqrt(a.epsilon) * std::sqrt(b.epsilon) * (2 * s / (1 + s * s));
+    p.epsilon = geometric_mean(a.epsilon, b.epsilon) * (2 * s / (1 + s * s));
 }
 
 void LJTypeTable::build(int n_types, bool shift, LJCutMix rule)
 {
-    Mix mix;
+    Mix mix = nullptr;
     switch (rule)
     {
     case LJCutMix::arithmetic:
         mix = [](const LJPairCoeff& a, const LJPairCoeff& b, LJPairCoeff& p) {
-            p.epsilon = std::sqrt(a.epsilon) * std::sqrt(b.epsilon);
+            p.epsilon = geometric_mean(a.epsilon, b.epsilon);
             p.sigma = std::midpoint(a.sigma, b.sigma);
             p.cut_lj = std::midpoint(a.cut_lj, b.cut_lj);
         };
         break;
     case LJCutMix::geometric:
         mix = [](const LJPairCoeff& a, const LJPairCoeff& b, LJPairCoeff& p) {
-            p.epsilon = std::sqrt(a.epsilon) * std::sqrt(b.epsilon);
-            p.sigma = std::sqrt(a.sigma) * std::sqrt(b.sigma);
-            p.cut_lj = std::sqrt(a.cut_lj) * std::sqrt(b.cut_lj);
+            p.epsilon = geometric_mean(a.epsilon, b.epsilon);
+            p.sigma = geometric_mean(a.sigma, b.sigma);
+            p.cut_lj = geometric_mean(a.cut_lj, b.cut_lj);
         };
         break;
     case LJCutMix::sixthpower:
@@ -220,7 +230,7 @@ bool LJTypeTable::lorentz_berthelot_uniform() const
             const LJPairCoeff& p = (*this)(a, b);
             const LJPairCoeff& pa = (*this)(a, a);
             const LJPairCoeff& pb = (*this)(b, b);
-            if (!same(p.epsilon, std::sqrt(pa.epsilon) * std::sqrt(pb.epsilon)))
+            if (!same(p.epsilon, geometric_mean(pa.epsilon, pb.epsilon)))
                 return false;
             if (p.epsilon == 0.0)
                 continue;

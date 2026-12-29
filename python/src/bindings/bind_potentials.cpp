@@ -67,10 +67,19 @@ LJCutMix lj_mix(const std::vector<LJTypeCoeff>& rows, std::string_view name)
 {
     if (rows.empty())
         throw nb::value_error("LJ mixing needs at least one coefficient row");
-    const auto rule = std::find(kLJMixNames.begin(), kLJMixNames.end(), name);
+    const auto* const rule = std::ranges::find(kLJMixNames, name);
     if (rule == kLJMixNames.end())
         throw nb::value_error("mix must be arithmetic, geometric or sixthpower");
     return static_cast<LJCutMix>(rule - kLJMixNames.begin());
+}
+
+void init_ewald(cpu::task::KSpaceEwaldParams* p, double alpha, double accuracy)
+{
+    if (!(alpha > 0.0))
+        throw nb::value_error("KSpaceEwald: alpha must be > 0");
+    if (!(accuracy > 0.0 && accuracy < 1.0))
+        throw nb::value_error("KSpaceEwald: accuracy must be in (0, 1)");
+    new (p) cpu::task::KSpaceEwaldParams{alpha, accuracy};
 }
 
 void init_colloid(cpu::PairColloid* self, const std::map<std::pair<int, int>, std::vector<double>>& coeffs,
@@ -1423,18 +1432,19 @@ void bind_potentials(nb::module_& m)
             "default 6] — the width of the charge-spreading stencil per "
             "dimension.");
 
-    nb::class_<cpu::task::KSpacePppmParams>(m, "KSpacePPPM",
-                                            "Reciprocal-space half of an Ewald split evaluated as Hockney-Eastwood "
-                                            "PPPM with ik differentiation.\n\n"
-                                            "Charge is spread with cardinal B-splines on a centred stencil (for "
-                                            "odd orders the nearest grid point is the centre; smooth PME's "
-                                            "one-sided stencil sits half a cell away). The mesh is multiplied by "
-                                            "the ik Green's function G(k) (alias sum, not the Essmann Euler "
-                                            "modulus), the energy is coulomb/(2V) * |rho|^2 * G, and the force is "
-                                            "q times the Cartesian field i*k*V gathered with the spreading "
-                                            "weights. Install it with CoulLong at the SAME alpha. The MD task wire "
-                                            "carries the mesh and charge threshold for ordinary PPPM only.\n\n"
-                                            "This type exists only in an extension built with ATV_BUILD_KSPACE=ON.")
+    nb::class_<cpu::task::KSpacePppmParams>(
+        m, "KSpacePPPM",
+        "Reciprocal-space half of an Ewald split evaluated as Hockney-Eastwood "
+        "PPPM with ik differentiation.\n\n"
+        "Charge is spread with cardinal B-splines on a centred stencil (for "
+        "odd orders the nearest grid point is the centre; smooth PME's "
+        "one-sided stencil sits half a cell away). The mesh is multiplied by "
+        "the ik Green's function G(k) (alias sum, not the Essmann Euler "
+        "modulus), the energy is coulomb/(2V) * |rho|^2 * G, and the force is "
+        "q times the Cartesian field i*k*V gathered with the spreading "
+        "weights. Install it with CoulLong or PairLJCutCoulLong at the SAME alpha. The MD task wire "
+        "carries the mesh and charge threshold for ordinary PPPM only.\n\n"
+        "This type exists only in an extension built with ATV_BUILD_KSPACE=ON.")
         .def(
             "__init__",
             [](cpu::task::KSpacePppmParams* p, double alpha, double grid_spacing, int order,
@@ -1458,7 +1468,7 @@ void bind_potentials(nb::module_& m)
             },
             nb::arg("alpha"), nb::arg("grid_spacing") = static_cast<double>(1), nb::arg("order") = 6,
             nb::arg("mesh") = nb::none(), nb::arg("charge_threshold") = nb::none(), nb::arg("staggered") = false,
-            "Construct with alpha [1/length], which must equal the CoulLong "
+            "Construct with alpha [1/length], which must equal the real-space "
             "alpha.\n\n"
             "  grid_spacing  target mesh spacing [length] (default 1.0). "
             "Rounded to sizes whose factors are 2, 3 and 5.\n"
@@ -1576,28 +1586,20 @@ void bind_potentials(nb::module_& m)
              "and dimensionless reciprocal Gaussian tail threshold.")
         .def_prop_ro("device", [](const cpu::Ewald2D&) { return "cpu"; });
 
-    nb::class_<cpu::task::KSpaceEwaldParams>(m, "KSpaceEwald",
-                                             "Reciprocal-space half of an Ewald split evaluated as the direct "
-                                             "k-space sum, conducting (tinfoil) boundary: E = coulomb (2 pi / V) "
-                                             "sum_{k != 0} exp(-k^2 / 4 alpha^2) / k^2 |S(k)|^2 plus the self and "
-                                             "net-charge terms. O(N k) and FFT-free, so it exists in every build; "
-                                             "it also supplies the curvature the configurational temperature needs "
-                                             "(KSpacePME and KSpacePPPM do not). Install it with CoulLong at the "
-                                             "SAME alpha. It is not carried by the MPI task wire.")
-        .def(
-            "__init__",
-            [](cpu::task::KSpaceEwaldParams* p, double alpha, double accuracy) {
-                if (!(alpha > 0.0))
-                    throw nb::value_error("KSpaceEwald: alpha must be > 0");
-                if (!(accuracy > 0.0 && accuracy < 1.0))
-                    throw nb::value_error("KSpaceEwald: accuracy must be in (0, 1)");
-                new (p) cpu::task::KSpaceEwaldParams{alpha, accuracy};
-            },
-            nb::arg("alpha"), nb::arg("accuracy") = 1e-5,
-            "Construct with alpha [1/length], which must equal the CoulLong "
-            "alpha, and the relative accuracy that sets the spherical "
-            "reciprocal cutoff |k| <= 2 alpha sqrt(-ln accuracy) (default "
-            "1e-5).")
+    nb::class_<cpu::task::KSpaceEwaldParams>(
+        m, "KSpaceEwald",
+        "Reciprocal-space half of an Ewald split evaluated as the direct "
+        "k-space sum, conducting (tinfoil) boundary: E = coulomb (2 pi / V) "
+        "sum_{k != 0} exp(-k^2 / 4 alpha^2) / k^2 |S(k)|^2 plus the self and "
+        "net-charge terms. O(N k) and FFT-free, so it exists in every build; "
+        "it also supplies the curvature the configurational temperature needs "
+        "(KSpacePME and KSpacePPPM do not). Install it with CoulLong or PairLJCutCoulLong at the "
+        "SAME alpha. It is not carried by the MPI task wire.")
+        .def("__init__", init_ewald, nb::arg("alpha"), nb::arg("accuracy") = 1e-5,
+             "Construct with alpha [1/length], which must equal the real-space "
+             "alpha, and the relative accuracy that sets the spherical "
+             "reciprocal cutoff |k| <= 2 alpha sqrt(-ln accuracy) (default "
+             "1e-5).")
         .def_static("recommend_alpha", &cpu::KSpaceEwald::recommend_alpha, nb::arg("cutoff"),
                     nb::arg("accuracy") = 1e-5,
                     "Heuristic alpha = (1.35 - 0.15 ln accuracy) / cutoff "

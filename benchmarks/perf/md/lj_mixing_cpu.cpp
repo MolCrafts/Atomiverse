@@ -50,7 +50,9 @@ void mixed_liquid(Session& s, bool charged)
         md.set_evaluator(cpu::KSpacePPPM{0.9, {64, 64, 64}, 5});
     }
     else
+    {
         md.set_evaluator(cpu::PairLJCut{rows, 2.75, mix});
+    }
     md.set_thermo(1, {"pe", "press"});
     md.build();
     md.run(frame, 0);

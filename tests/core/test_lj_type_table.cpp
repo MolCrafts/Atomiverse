@@ -5,6 +5,7 @@
 ///        The analytic references live in `core/typed_lj_cases.h`.
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 
@@ -106,7 +107,7 @@ TEST(LJTypeTable, BuildMixesSizesAndCutoffsIndependently)
         const auto& p = t(0, 1);
         const bool geometric = rule == LJCutMix::geometric;
         const double e = geometric ? 6 : 96.0 / 65;
-        const double sigma = geometric ? std::sqrt(2.) : std::pow(32.5, 1.0 / 6);
+        const double sigma = geometric ? std::numbers::sqrt2 : std::pow(32.5, 1.0 / 6);
         const double rc = geometric ? std::sqrt(12.) : std::pow(2412.5, 1.0 / 6);
         EXPECT_NEAR(p.epsilon, e, kTol);
         EXPECT_NEAR(p.sigma, sigma, kTol);
@@ -116,11 +117,12 @@ TEST(LJTypeTable, BuildMixesSizesAndCutoffsIndependently)
         EXPECT_EQ(t(1, 2).epsilon, 0);
         EXPECT_EQ(t(1, 3).cut_lj, 0);
         EXPECT_EQ(t.max_cutoff(), 4);
-        t.set_coeff({0, 0, 4, 2, 4});
+        t.set_coeff({0, 0, 4, 2, 2.5});
+        t.set_coeff({1, 1, 9, 2, 2.5});
         t.build(4, false, rule);
         EXPECT_NEAR(t(0, 1).epsilon, 6, kTol);
         EXPECT_NEAR(t(0, 1).sigma, 2, kTol);
-        EXPECT_NEAR(t(0, 1).cut_lj, 4, kTol);
+        EXPECT_EQ(t(0, 1).cut_lj, 2.5);
         EXPECT_EQ(t(0, 1).offset, 0);
         t.set_coeff({0, 1, 1, 2, 5});
         t.set_coeff({1, 0, 2, 1});
