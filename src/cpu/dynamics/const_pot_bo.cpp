@@ -206,6 +206,7 @@ void ConstPotBO::set_thomas_fermi(double l_tf, double site_density)
     site_density_ = site_density;
     site_volume_.clear();
     matrix_ready_ = false;
+    ++screening_revision_;
 }
 
 void ConstPotBO::set_thomas_fermi(double l_tf, std::vector<double> site_volume)
@@ -218,6 +219,7 @@ void ConstPotBO::set_thomas_fermi(double l_tf, std::vector<double> site_volume)
     site_density_ = 0.0;
     site_volume_ = std::move(site_volume);
     matrix_ready_ = false;
+    ++screening_revision_;
 }
 
 double ConstPotBO::capacitance() const
@@ -410,6 +412,8 @@ void ConstPotBO::collect_electrodes_(const cpu::Frame& frame)
 // volumes supply per-site v_i.
 void ConstPotBO::add_thomas_fermi_(int nlocal)
 {
+    if (l_tf_ == 0.0)
+        return;
     if (!site_volume_.empty() && site_volume_.size() != static_cast<std::size_t>(nlocal))
         throw std::invalid_argument("ConstPotBO: site_volume size must equal the frame's nlocal");
 
@@ -511,8 +515,7 @@ void ConstPotBO::build_matrix_(const cpu::Frame& frame)
         }
     }
 
-    if (l_tf_ > 0.0)
-        add_thomas_fermi_(frame.nlocal());
+    add_thomas_fermi_(frame.nlocal());
     factor_matrix_();
 }
 

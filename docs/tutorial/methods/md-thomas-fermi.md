@@ -26,6 +26,11 @@ accept `bo.set_thomas_fermi(l_tf=0.5, site_density=1/16)` or
 the previous choice. Read it back with `bo.l_tf`, `bo.site_density` and
 `bo.site_volume`. A zero length restores perfect-metal behavior.
 
+In C++, if MD borrows the solver with `sim.set_observer_ref(bo)`, you can
+change screening between runs. Call `sim.run(frame, 0)` to refresh charges
+and forces on the same Frame without advancing time. A run with steps
+refreshes them before its first half kick.
+
 For nonzero screening, give a finite positive density or one volume per
 owned Frame row at build. Electrode volumes must be finite and positive.
 They follow atom tags across sorts and stay fixed when sites move. Ion
