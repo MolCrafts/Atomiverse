@@ -180,7 +180,8 @@ void resolve_spin(Spectrum& roots, std::vector<double>& spin, int d)
         const int k = end - start;
         if (k == 1)
             continue;
-        auto projected = Matrix::from_shape({k, k});
+        const auto size = static_cast<std::size_t>(k);
+        auto projected = Matrix::from_shape({size, size});
         auto* c = roots.vectors.data() + start * d;
         auto* sc = spin.data() + start * d;
         gemm('T', 'N', k, k, d, 1., c, d, sc, d, 0., projected.data(), k);
