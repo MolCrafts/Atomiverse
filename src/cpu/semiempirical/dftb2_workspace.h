@@ -35,6 +35,8 @@
 namespace ATV::cpu::semiempirical::internal::dftb2
 {
 
+struct BlochOrbitals;
+
 inline constexpr const char* kDftbSpinHowto = "; call set_spin(basis_data::kDftbSpinConstantsPbeHa)";
 
 /// Retained iterates in the Anderson charge mixer (dimensionless).
@@ -397,7 +399,8 @@ struct DFTB2::Workspace
         int n_at, int n_ao, int n_occ, const std::vector<const basis_data::DftbElementRow*>& el,
         const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
         const cpu::Box& box, const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta,
-        const double* dq_guess, const ATV::electronic::MonkhorstPack& k_points, Runtime* host = nullptr);
+        const double* dq_guess, const ATV::electronic::MonkhorstPack& k_points, Runtime* host = nullptr,
+        internal::dftb2::BlochOrbitals* orbitals = nullptr);
     internal::dftb2::SccResult scc_energy_unrestricted(int n_at, int n_ao, int n_alpha, int n_beta,
                                                        const std::vector<const basis_data::DftbElementRow*>& el,
                                                        const std::vector<int>& ao0, const int* type,

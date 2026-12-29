@@ -4,6 +4,7 @@
 /// Niehaus, Suhai, Della Sala, Lugli, Elstner, Seifert, Frauenheim,
 /// Phys. Rev. B 63, 085108 (2001).
 #include "dftb2_workspace.h"
+#include "td_dftb2_kmesh.h"
 
 #include <algorithm>
 #include <cmath>
@@ -85,11 +86,6 @@ void require_casida_support(const DFTB2& method, int n_states, TdDftbChannel cha
     {
         throw std::runtime_error("DFTB2::td_casida: MioSketch SK path only (linear response is not "
                                  "implemented on the 3ob tables)");
-    }
-    if (beyond_gamma(method.k_points()))
-    {
-        throw std::runtime_error("DFTB2::td_casida: Gamma point only; "
-                                 "periodic linear response is not implemented");
     }
     if (method.multiplicity() != 1)
     {
@@ -197,6 +193,10 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
 
     require_casida_support(*this, n_states, channel, n_occ_window, n_virt_window, coupling_scale);
 
+    const bool mesh = beyond_gamma(k_points_);
+    if (mesh && has_hubbard_u())
+        throw std::runtime_error("DFTB2::td_casida: multi-k not supported with u_eff");
+
     const int n_at = frame.nlocal();
     if (n_at < 1)
         throw std::invalid_argument("DFTB2::td_casida: empty frame");
@@ -244,25 +244,19 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
                                  std::to_string(n_occ) + ", n_virt=" + std::to_string(n_virt) + ")");
     }
 
-    // Ground state at THIS geometry — no cached state, no launch-order coupling.
-    const internal::GammaLattice gam =
-        build_gamma(el, x, y, z, frame.box, boundary_ == DftbBoundary::lattice, ewald_cutoff_, ewald_accuracy_);
-    DFTB2 reference(sk_set_, boundary_, charge_, multiplicity_);
-    const SccResult gs = reference.workspace_->scc_energy_restricted(n_at, n_ao, n_occ, el, ao0, type, x, y, z,
-                                                                     frame.box, gam, tol(), max_iter(), mix_beta(),
-                                                                     /*dq_guess=*/nullptr);
-
     // Dense Casida path only; matches the RKS::tddft n_ov cap.
     constexpr int kMaxPairs = 512;
     // Active window: the n_o highest occupied and n_v lowest virtual orbitals.
     const int n_o = (n_occ_window == 0) ? n_occ : std::min(n_occ_window, n_occ);
     const int n_v = (n_virt_window == 0) ? n_virt : std::min(n_virt_window, n_virt);
-    const int n_pair = n_o * n_v;
-    if (n_pair > kMaxPairs)
+    // Limit each multiplication before allocating or enumerating a large mesh.
+    int n_pair = n_o;
+    for (int factor : {n_v, k_points_.mesh[0], k_points_.mesh[1], k_points_.mesh[2]})
     {
-        throw std::runtime_error("DFTB2::td_casida: pair space " + std::to_string(n_pair) + " exceeds the dense cap " +
-                                 std::to_string(kMaxPairs) +
-                                 " — narrow n_occ_window / n_virt_window (no iterative solver)");
+        if (n_pair > kMaxPairs / factor)
+            throw std::runtime_error("DFTB2::td_casida: pair space exceeds the dense cap " + std::to_string(kMaxPairs) +
+                                     " — narrow n_occ_window / n_virt_window (no iterative solver)");
+        n_pair *= factor;
     }
     if (n_states > n_pair)
     {
@@ -277,24 +271,42 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
     out.coupling_scale = coupling_scale;
     out.pair_occ.resize(static_cast<std::size_t>(n_pair));
     out.pair_virt.resize(static_cast<std::size_t>(n_pair));
-    std::vector<double> de(static_cast<std::size_t>(n_pair), 0.0);
-    for (int io = 0; io < n_o; ++io)
+    const int pairs_per_k = n_o * n_v;
+    for (int p = 0; p < n_pair; ++p)
     {
-        const int i = n_occ - n_o + io;
-        for (int iv = 0; iv < n_v; ++iv)
+        out.pair_occ[p] = n_occ - n_o + (p % pairs_per_k) / n_v;
+        out.pair_virt[p] = n_occ + p % n_v;
+    }
+
+    // Ground state at THIS geometry — no cached state, no launch-order coupling.
+    const internal::GammaLattice gam =
+        build_gamma(el, x, y, z, frame.box, boundary_ == DftbBoundary::lattice, ewald_cutoff_, ewald_accuracy_);
+    DFTB2 reference(sk_set_, boundary_, charge_, multiplicity_);
+    if (mesh)
+    {
+        internal::dftb2::BlochOrbitals orbitals;
+        const auto gs = reference.workspace_->scc_energy_restricted_kmesh(n_at, n_ao, n_occ, el, ao0, type, x, y, z,
+                                                                          frame.box, gam, tol(), max_iter(), mix_beta(),
+                                                                          nullptr, k_points_, nullptr, &orbitals);
+        internal::dftb2::solve_bloch_casida(out, n_states, pairs_per_k, gs, orbitals, ao0, gam, spin_w_ev);
+        return out;
+    }
+    const SccResult gs = reference.workspace_->scc_energy_restricted(n_at, n_ao, n_occ, el, ao0, type, x, y, z,
+                                                                     frame.box, gam, tol(), max_iter(), mix_beta(),
+                                                                     /*dq_guess=*/nullptr);
+
+    std::vector<double> de(static_cast<std::size_t>(n_pair));
+    for (int p = 0; p < n_pair; ++p)
+    {
+        const int i = out.pair_occ[p];
+        const int a = out.pair_virt[p];
+        de[p] = (*gs.eps)(a) - (*gs.eps)(i);
+        if (!(de[p] > 0.0))
         {
-            const int a = n_occ + iv;
-            const std::size_t p = static_cast<std::size_t>(io) * n_v + iv;
-            out.pair_occ[p] = i;
-            out.pair_virt[p] = a;
-            de[p] = (*gs.eps)(a) - (*gs.eps)(i);
-            if (!(de[p] > 0.0))
-            {
-                throw std::runtime_error("DFTB2::td_casida: non-positive orbital gap eps_" + std::to_string(a) +
-                                         " - eps_" + std::to_string(i) + " = " + std::to_string(de[p]) +
-                                         " eV — the Casida sqrt(eps_a - eps_i) form requires a "
-                                         "gapped closed-shell reference");
-            }
+            throw std::runtime_error("DFTB2::td_casida: non-positive orbital gap eps_" + std::to_string(a) + " - eps_" +
+                                     std::to_string(i) + " = " + std::to_string(de[p]) +
+                                     " eV — the Casida sqrt(eps_a - eps_i) form requires a "
+                                     "gapped closed-shell reference");
         }
     }
 

@@ -1,6 +1,7 @@
 /// @file src/cpu/semiempirical/dftb2_scc_kmesh.cpp
 /// @brief Charge loop of DFTB2 on a Monkhorst-Pack mesh: Bloch H0(k), S(k), densities.
 #include "dftb2_workspace.h"
+#include "td_dftb2_kmesh.h"
 
 #include <algorithm>
 #include <cmath>
@@ -270,7 +271,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     int n_at, int n_ao, int n_occ, const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
     const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z, const cpu::Box& box,
     const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta, const double* dq_guess,
-    const ATV::electronic::MonkhorstPack& k_points, Runtime* host)
+    const ATV::electronic::MonkhorstPack& k_points, Runtime* host, internal::dftb2::BlochOrbitals* orbitals)
 {
     if (n_occ > n_ao)
         throw std::runtime_error("DFTB2 multi-k: n_occ exceeds basis size (no fractional fill)");
@@ -354,6 +355,18 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     scc_residual = outcome.residual;
     require_scc_converged(outcome.converged, scc_residual, tol, max_iter);
 
+    SccResult out;
+    out.residual = scc_residual;
+    out.iterations = iterations;
+    out.n_occ = n_occ;
+    out.kpts = kpts;
+    if (orbitals)
+    {
+        // The response needs the accepted eigensystem, before the Pulay contraction consumes it.
+        *orbitals = {std::move(Ck), std::move(Sk), std::move(eps_k)};
+        return out;
+    }
+
     // As at Γ, dq is the Mulliken output of the accepted P. Use those
     // same eigenpairs for the band sum and Pulay density. Another solve
     // at dq would produce a different P whose charges were never checked.
@@ -380,19 +393,14 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     const double e_scc = gam.energy(dq);
     const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
 
-    SccResult out;
     out.energy = e_band + e_scc + e_rep;
     out.e_band = e_band_neps;
     out.e_scc = e_scc;
     out.e_rep = e_rep;
-    out.residual = scc_residual;
-    out.iterations = iterations;
     out.dq = std::move(dq);
     out.spin.assign(static_cast<std::size_t>(n_at), 0.0);
-    out.n_occ = n_occ;
     // No real Γ orbitals here — the multi-k analytic gradient consumes the
     // Bloch pair (P(k), W(k)) below instead.
-    out.kpts = kpts;
     out.Pk = std::move(Pk);
     out.Wk = std::move(Wk);
     return out;
