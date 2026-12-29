@@ -70,7 +70,7 @@ TEST(WithSolvent, SetNonequilibriumRequiresMatchingEquilibriumCpcm)
     EXPECT_THROW(reference.set_nonequilibrium(target, 2), std::invalid_argument);
     reference.set_radii_scale(1.1);
     EXPECT_FALSE(reference.mf().has_result());
-    EXPECT_THROW(reference.e_solvent(), std::runtime_error);
+    EXPECT_THROW((void)reference.e_solvent(), std::runtime_error);
     EXPECT_THROW(in_water(SolventModel::CPCM).set_nonequilibrium(reference, 2), std::invalid_argument);
 }
 
