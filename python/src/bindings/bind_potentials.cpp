@@ -947,13 +947,13 @@ void bind_potentials(nb::module_& m)
                                             "the ik Green's function G(k) (alias sum, not the Essmann Euler "
                                             "modulus), the energy is coulomb/(2V) * |rho|^2 * G, and the force is "
                                             "q times the Cartesian field i*k*V gathered with the spreading "
-                                            "weights. Install it with CoulLong at the SAME alpha. It is not "
-                                            "carried by the MPI task wire.\n\n"
+                                            "weights. Install it with CoulLong at the SAME alpha. The MD task wire "
+                                            "carries the mesh and charge threshold.\n\n"
                                             "This type exists only in an extension built with ATV_BUILD_KSPACE=ON.")
         .def(
             "__init__",
             [](cpu::task::KSpacePppmParams* p, double alpha, double grid_spacing, int order,
-               std::optional<std::array<int, 3>> mesh) {
+               std::optional<std::array<int, 3>> mesh, std::optional<double> charge_threshold) {
                 if (mesh)
                 {
                     for (int v : *mesh)
@@ -963,21 +963,25 @@ void bind_potentials(nb::module_& m)
                     }
                 }
                 new (p)
-                    cpu::task::KSpacePppmParams{alpha, grid_spacing, order, mesh.value_or(std::array<int, 3>{0, 0, 0})};
+                    cpu::task::KSpacePppmParams{alpha, grid_spacing, order, mesh.value_or(std::array<int, 3>{0, 0, 0}),
+                                                cpu::internal::pppm_charge_threshold(charge_threshold)};
             },
             nb::arg("alpha"), nb::arg("grid_spacing") = static_cast<double>(1), nb::arg("order") = 6,
-            nb::arg("mesh") = nb::none(),
+            nb::arg("mesh") = nb::none(), nb::arg("charge_threshold") = nb::none(),
             "Construct with alpha [1/length], which must equal the CoulLong "
             "alpha.\n\n"
             "  grid_spacing  target mesh spacing [length] (default 1.0). "
             "Rounded to sizes whose factors are 2, 3 and 5.\n"
             "  order         B-spline order [count, 3..12; default 6].\n"
             "  mesh          explicit (K0, K1, K2) grid points; overrides "
-            "grid_spacing. Raised to 2-3-5 sizes and to at least order + 1.")
+            "grid_spacing. Raised to 2-3-5 sizes and to at least order + 1.\n"
+            "  charge_threshold  Assign and gather only abs(q) > abs(threshold) in run charge units. "
+            "None keeps all sites. Self and background terms and CoulLong use all charges.")
         .def_static(
             "from_accuracy",
             [](nb::handle frame_obj, double accuracy, double cutoff, int order, std::optional<double> alpha,
-               std::optional<std::array<int, 3>> mesh, const std::optional<std::string>& units_style) {
+               std::optional<std::array<int, 3>> mesh, const std::optional<std::string>& units_style,
+               std::optional<double> charge_threshold) {
                 auto frame = borrow_molpy_frame(frame_obj);
                 if (!has_molpy_column(*frame, "atoms", "charge"))
                 {
@@ -1010,10 +1014,15 @@ void bind_potentials(nb::module_& m)
                 // (atomiverse.units.units_style()), never a fixed one.
                 req.unit_system = units::from_style(ATV::python::resolve_units(units_style));
                 const auto r = longrange::pppm_from_accuracy(req);
-                return cpu::task::KSpacePppmParams{r.alpha, 1.0, r.order, {r.mesh[0], r.mesh[1], r.mesh[2]}};
+                return cpu::task::KSpacePppmParams{r.alpha,
+                                                   1.0,
+                                                   r.order,
+                                                   {r.mesh[0], r.mesh[1], r.mesh[2]},
+                                                   cpu::internal::pppm_charge_threshold(charge_threshold)};
             },
             nb::arg("frame"), nb::arg("accuracy"), nb::arg("cutoff"), nb::arg("order") = 6,
             nb::arg("alpha") = nb::none(), nb::arg("mesh") = nb::none(), nb::arg("units") = nb::none(),
+            nb::arg("charge_threshold") = nb::none(),
             "Choose alpha and mesh for this frame from the relative RMS force "
             "accuracy, the real-space Coulomb cutoff, the cell and the "
             "charges. The charge and Coulomb constants come from `units`, the "
@@ -1024,7 +1033,9 @@ void bind_potentials(nb::module_& m)
             "stay fixed after this call. A later cell change rebuilds the "
             "Green's function only and does not choose the mesh again. "
             "`alpha` / `mesh` fix one of them. Install CoulLong(p.alpha, "
-            "cutoff) with the result; the same parameters run on CPU and CUDA.")
+            "cutoff) with the result. Selection by charge_threshold leaves the accuracy estimate based on all charges.")
+        .def_ro("charge_threshold", &cpu::task::KSpacePppmParams::charge_threshold,
+                "Exclusive mesh threshold in run charge units, or None for dense assignment.")
         .def_ro("alpha", &cpu::task::KSpacePppmParams::alpha, "Ewald alpha [1/length].")
         .def_ro("grid_spacing", &cpu::task::KSpacePppmParams::grid_spacing,
                 "Target mesh spacing [length] (unused when mesh is set).")
