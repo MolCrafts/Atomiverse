@@ -27,5 +27,9 @@
 
 namespace
 {
+// atv_perf run --case component.bond.squared-distance-cpu --size 36 --threads 1
+// Python MD.run(frame, 1000) vs LAMMPS 22 Jul 2025 Update 4 run 1000, best of five alternating after 50 steps.
+// Same 46,656-atom lattice, 23,328 dimers, dt 1e-5, cutoff/skin 2.5/0.3, bond energy and virial each step.
+// AMD EPYC 9655, one thread each. Atomiverse 0.3854 s, LAMMPS 0.4981 s.
 ATV_COMPONENT("bond.squared-distance", kLattice, backend::BondSquaredDistance{{2.0}, {1.0}});
 } // namespace
