@@ -298,6 +298,7 @@ Campaign `9d6af9a65069414b83d739d432387d79`; profile `linux-x86_64-cpu1-acceptan
 | ROKS analytic gradient | ✓ | ○ | [scf/roks][scf-roks], `roks-grad-o2-sto3g`: PySCF full gradient. Python ROKS.calc_forces: triplet O₂ LSDA against PySCF with full grid response [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/roks) |
 | RKS / UKS Hessian | ✓ | ○ | [scf/rks][scf-rks], [scf/uks][scf-uks]: `Hessian<Method>::run`, FD of analytic forces, PySCF FD-gradient pins (not full CPKS). Python `scf.Hessian(ks).run(frame)` supports both references. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks) |
 | Molecular DFT+U / ΔSCF-DFT / GKS | ◐ | ○ | UKS ΔKS with frozen IMOM. Molecular DFT+U and GKS are open; periodic DFT+U is GPW (§4). [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/uks/delta-ks) |
+| Molecular XDM H/O free atoms | ✓ | ○ | [evidence](../../python/tests/test_xdm.py) |
 
 ## 2. Functionals (molecular + shared)
 
@@ -371,12 +372,13 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | PW post-force collinear minority eigenvalues and occupations | ✓ | ○ | PBE spin levels after forces against QE 7.6 for H and H₂ with signed MP1 and H with a zero Gaussian minority (rounded_pw92=True). [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/empty-spin) |
 | PW PBE fixed empty-spin mesh energy and forces | ✓ | ○ | The 4.20 Å triplet H₂ mesh passes against a fully polarized QE 7.6 start on CPU. The original cold start misses both limits. No stress qualification. |
 | PW same-element species | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/same-element-species) |
+| Frozen GAPW one-center Hartree correction | ✓ | ○ | Projected Γ densities, [local energy and populations](../tutorial/ch09-gpw.md#frozen-gapw-one-center-electrostatics). [evidence](../../python/tests/test_gapw_augmentation.py) |
 | PW BLYP RKS and UKS Fermi–Dirac stress | ✓ | ○ | Γ Si₂, magnetic skew H₃ and Si₃₂ against QE 7.6, including free energy, forces and all six analytic stress components. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/blyp) |
 | Periodic UMP2 / multi-k MP2 | ◐ | ○ | GPW; no external pin, self-pinned cases removed |
 | Periodic dRPA / URPA | ◐ | ○ | Restricted Γ PBE H₂, H₄ and water pinned to CP2K 2026.2 RI-RPA. URPA, multi-k and finite-q validation remains open. [evidence](../../python/tests/test_gpw.py) |
 | Periodic G0W0 / UGW | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed |
 | Periodic GPW Python energy and forces | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/pbe-family) Python energy and forces for H₂ and displaced Si₄, including full and folded ordinary and Γ-centered meshes against CP2K 2026.2. One Γ RKS solver also reproduces independently pinned translated and displaced PBEsol H₂ energies, forces and diagonal stresses before restoration. Shear is unsupported. |
-| GAPW / PAW / USPP | ○ | ○ | NC-UPF or GTH only |
+| GAPW / PAW / USPP | ◐ | ○ | NC-UPF or GTH only for derivatives. Restricted scalar PBE PAW energies accept resolved UPF v2 augmentation and fixed or Fermi–Dirac occupations. No PAW spin polarization, GAPW or generic USPP. [evidence](../../python/tests/test_pw_paw.py) |
 
 ### Plane-wave depth (CPU)
 

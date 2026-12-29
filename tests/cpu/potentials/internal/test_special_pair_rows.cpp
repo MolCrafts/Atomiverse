@@ -33,6 +33,32 @@ TEST(SpecialPairRows, RowsReuseStorageAcrossListGrowthAndTagChanges)
     EXPECT_EQ(moved.scales[1], 0.5);
 }
 
+TEST(SpecialPairRows, RowsKeepOriginalOffsetsWithoutExclusions)
+{
+    auto frame = atv_test::potentials::four_atom_chain();
+    auto pairs = atv_test::potentials::only_14();
+    pairs.neighbors = {2, 3, 1};
+    pairs.firstneigh[0] = 1;
+    pairs.numneigh[0] = 2;
+    pairs.total_pairs = 3;
+    cpu::internal::SpecialPairRows cache;
+    cache.build(frame, 1, 0.75, 0.5);
+    const auto view = cache.rows(frame, pairs);
+    EXPECT_EQ(view.rows.neighbors, pairs.neighbors.data());
+    EXPECT_EQ(view.rows.firstneigh, pairs.firstneigh.data());
+    ASSERT_NE(view.scales, nullptr);
+    EXPECT_EQ(view.scales[1], 0.5);
+    EXPECT_EQ(view.scales[2], 1);
+
+    pairs.neighbors[1] = 1;
+    pairs.neighbors[2] = 2;
+    ++pairs.version;
+    const auto moved = cache.rows(frame, pairs);
+    ASSERT_NE(moved.scales, nullptr);
+    EXPECT_EQ(moved.scales[1], 1);
+    EXPECT_EQ(moved.scales[2], 0.75);
+}
+
 TEST(SpecialPairRows, RowsResolveTagCollisionsBeforeExcludingNeighbors)
 {
     auto frame = atv_test::potentials::four_atom_chain();

@@ -11,6 +11,8 @@
 /// dt then fails in its own `build()`.
 #pragma once
 
+#include "atomiverse/core/unit_system.h"
+
 namespace ATV::cpu
 {
 
@@ -26,7 +28,7 @@ class TimestepProvider
     virtual ~TimestepProvider() = default;
 
     /// @brief Nuclear MD timestep [run time]; must be finite and > 0.
-    /// @return The integrator's own step size [run time] (its constructor `dt`).
+    /// @return The integrator's own step size [run time].
     [[nodiscard]] virtual double timestep() const = 0;
 };
 
@@ -47,7 +49,24 @@ class TimestepConsumer
     /// classical consumers receive the selected run time unit.
     [[nodiscard]] virtual bool timestep_in_femtoseconds() const { return false; }
 
-    /// @brief Receive the integrator timestep, before component build.
+    /// @brief Can the interval change between completed steps?
+    [[nodiscard]] virtual bool supports_adaptive_timestep() const { return true; }
+
+    /// @brief Publish a run-unit interval using this consumer's clock.
+    /// @param dt Interval in run time units.
+    /// @param clock Bound unit conversions.
+    void publish_timestep(double dt, const units::UnitSystem& clock)
+    {
+        if (timestep_in_femtoseconds())
+        {
+            if (clock.style == units::Style::lj)
+                (void)clock.physical();
+            dt = clock.time_from_femtoseconds.inverse(dt);
+        }
+        set_timestep(dt);
+    }
+
+    /// @brief Receive the integrator timestep before build or after a change.
     /// @param dt Nuclear MD timestep [run time units, or fs with `timestep_in_femtoseconds()`].
     /// @throws std::invalid_argument when dt is not finite and > 0.
     virtual void set_timestep(double dt) = 0;
