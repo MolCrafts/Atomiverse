@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/cpu/path/neb.h"
 #include "atomiverse/cpu/replica/replica_set.h"
 
@@ -71,3 +72,64 @@ TEST(BandLBFGS, LaunchRequiresEveryInteriorNormBelowTolerance)
     EXPECT_NEAR(band.frame(1).span(kAtom_y)[0], 0.05, 1e-7);
 }
 } // namespace
+
+TEST(NebCoupling, LaunchRemovesReactionsBeforeProjectionAndOnFlatTriplets)
+{
+    cpu::Frame initial(2);
+    initial.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    initial.span(minimizer::kAtomFixed)[0] = 1;
+    cpu::ReplicaSet band(initial, cpu::IdentityReplication({0., .5, 1.}));
+    cpu::Context ctx;
+    ctx.path.replicas = &band;
+    cpu::path::NebCoupling coupling(2, true, 1);
+    // V=(x²-1)²+(y-x)²/2 at y=0: Fx=3x-4x³, Fy=x.
+    for (int i = 0; i < 3; ++i)
+    {
+        const double x = .25 * (i + 1);
+        band.frame(i).span(kAtom_x)[1] = x;
+        band.frame(i).meta.get(kEnergy) = x * x * (x * x - 1.5);
+    }
+    coupling.build({ctx, initial});
+    auto& mid = band.frame(1);
+    for (int step : {0, 1, 2})
+    {
+        if (step == 2)
+            for (int i = 0; i < 3; ++i)
+                band.frame(i).meta.get(kEnergy) = 0;
+        mid.span(kAtom_fy)[0] = .5;
+        mid.span(kAtom_fx)[1] = 1;
+        coupling.launch({ctx, initial, slot_of(Phase::couple), step});
+        EXPECT_DOUBLE_EQ(mid.span(kAtom_fy)[0], 0);
+        EXPECT_DOUBLE_EQ(mid.span(kAtom_fx)[1], step == 0 ? 0 : (step == 1 ? -1 : 1));
+    }
+}
+
+TEST(BandLBFGS, LaunchIgnoresFixedForcesAndRebuildsMobileHistory)
+{
+    cpu::Frame initial(2);
+    initial.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    cpu::Context ctx;
+    cpu::path::BandLBFGS optimizer(3, .05, 3);
+    cpu::path::NebCoupling coupling(2);
+    for (int lock : {0, 1})
+    {
+        int free_row = 1 - lock;
+        initial.span(minimizer::kAtomFixed)[lock] = 1;
+        initial.span(minimizer::kAtomFixed)[free_row] = 0;
+        cpu::ReplicaSet band(initial, cpu::IdentityReplication({0., .5, 1.}));
+        ctx.path.replicas = &band;
+        auto& mid = band.frame(1);
+        mid.span(kAtom_fx)[lock] = 1e20;
+        mid.span(kAtom_fx)[free_row] = 2;
+        optimizer.build({ctx, initial});
+        optimizer.launch({ctx, initial, slot_of(Phase::search_direction), 0});
+        optimizer.launch({ctx, initial, slot_of(Phase::convergence_check), 0});
+        EXPECT_DOUBLE_EQ(optimizer.max_force(), 2);
+        EXPECT_DOUBLE_EQ(band.converged_fraction(), 1.);
+        EXPECT_NEAR(mid.span(kAtom_x)[free_row], .05, 1e-7);
+        EXPECT_EQ(mid.span(kAtom_x)[lock], 0);
+        band.frame(2).span(kAtom_x)[lock] = 1;
+        EXPECT_THROW(optimizer.build({ctx, initial}), std::invalid_argument);
+        EXPECT_THROW(coupling.build({ctx, initial}), std::invalid_argument);
+    }
+}
