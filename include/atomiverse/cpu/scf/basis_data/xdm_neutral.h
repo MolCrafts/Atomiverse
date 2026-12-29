@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <span>
 #include <utility>
 
 namespace ATV::cpu::scf::internal
@@ -170,16 +171,24 @@ inline std::shared_ptr<const std::vector<XDM::Reference>> xdm_neutral()
     // CRC Handbook, 88th ed., Å³ converted with the tabulation's Bohr.
     // Free volumes [Bohr³] are separate PBE data, independent of these knots.
     static const auto references = [] {
-        constexpr double bohr = 0.52917720859;
-        std::vector<XDM::Reference> data{{1, 8.7017290470668396, 0.6668 / (bohr * bohr * bohr), {}},
-                                         {8, 23.504820577931341, 0.8020 / (bohr * bohr * bohr), {}}};
-        for (auto& ref : data)
+        struct NeutralAtom
         {
-            const std::span<const double> weights =
-                ref.z == 1 ? std::span<const double>(hydrogen) : std::span<const double>(oxygen);
+            int z;
+            double volume, alpha;
+            std::span<const double> weights;
+        };
+        constexpr double bohr = 0.52917720859;
+        constexpr double bohr3 = bohr * bohr * bohr;
+        static constexpr std::array rows{NeutralAtom{1, 8.7017290470668396, 0.6668 / bohr3, hydrogen},
+                                         NeutralAtom{8, 23.504820577931341, 0.8020 / bohr3, oxygen}};
+        std::vector<XDM::Reference> data;
+        data.reserve(rows.size());
+        for (const auto& [z, volume, alpha, weights] : rows)
+        {
+            XDM::Reference ref{z, volume, alpha, {}};
             const auto n = weights.size();
             const double h = 1.0 / (n + 1);
-            const double factor = std::cbrt(ref.z) / (4 * std::numbers::pi * h);
+            const double factor = std::cbrt(z) / (4 * std::numbers::pi * h);
             std::vector<double> f(n + 2), curvature(n + 2), upper(n + 1);
             for (std::size_t i = 1; i <= n; ++i)
             {
@@ -204,6 +213,7 @@ inline std::shared_ptr<const std::vector<XDM::Reference>> xdm_neutral()
                 const double a = curvature[i], b = curvature[i + 1];
                 ref.spline[i] = {f[i], (f[i + 1] - f[i]) / h - h * (2 * a + b) / 6, a / 2, (b - a) / (6 * h)};
             }
+            data.push_back(std::move(ref));
         }
         return std::make_shared<const std::vector<XDM::Reference>>(std::move(data));
     }();

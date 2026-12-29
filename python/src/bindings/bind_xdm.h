@@ -37,11 +37,15 @@ void bind_xdm(nb::module_& m)
                new (self) XDM(basis_from_name(basis), a1, a2);
            },
            nb::arg("basis"), nb::arg("a1"), nb::arg("a2"), "Use STO-3G, dimensionless BJ scale a1 and offset a2 [Å].")
+        .def_prop_ro(
+            "basis", [](const XDM& self) { return std::string(basis_set_name(self.basis())); }, "Orbital basis name.")
+        .def_prop_ro("a1", &XDM::a1, "Dimensionless BJ damping scale.")
+        .def_prop_ro("a2", &XDM::a2, "BJ damping offset [Å].")
         .def(
             "calc_energy",
             [](XDM& self, const nb::object& frame, const RKSHandle& reference) {
                 const auto& method = reference.method;
-                if (method.basis() != BasisSet::STO3G || method.charge() != 0)
+                if (method.basis() != self.basis() || method.charge() != 0)
                     throw std::invalid_argument("XDM requires a neutral STO-3G reference");
                 if (!reference.completed || !method.has_result() || !method.converged())
                     throw std::runtime_error("XDM requires a converged RKS reference");

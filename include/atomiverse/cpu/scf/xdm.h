@@ -51,6 +51,12 @@ class XDM
     /// @param a2 BJ offset [Å].
     /// @param references One neutral reference per element.
     XDM(BasisSet basis, double a1, double a2, std::vector<Reference> references);
+    /// @brief Orbital basis. @return Basis selected at construction.
+    [[nodiscard]] BasisSet basis() const { return basis_; }
+    /// @brief BJ damping scale. @return Dimensionless slope.
+    [[nodiscard]] double a1() const { return a1_; }
+    /// @brief BJ damping offset. @return Offset in Å.
+    [[nodiscard]] double a2() const { return a2_; }
     /// @brief Evaluate the correction and replace the diagnostics.
     /// @param frame Isolated geometry [Å] and atomic numbers.
     /// @param determinant Matched restricted orbitals in Atomiverse AO order.

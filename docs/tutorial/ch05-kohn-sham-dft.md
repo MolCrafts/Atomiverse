@@ -238,7 +238,8 @@ The exchange-hole dipole moment (XDM) model estimates dispersion from the
 occupied orbitals. For isolated neutral closed-shell molecules containing
 only H and O, evaluate the two-body Becke–Johnson correction after a
 converged STO-3G calculation. The example uses PBE and illustrative damping
-parameters $a_1$ (dimensionless) and $a_2$ (Å).
+parameters $a_1$ (dimensionless) and $a_2$ (Å). The read-only properties
+`basis`, `a1` and `a2` return the constructor values in the same units.
 
 ```python
 import atomiverse as atv
@@ -258,6 +259,7 @@ frame["atoms"] = atoms
 ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-12)
 ks.calc_energy(frame)
 xdm = atv.scf.XDM("STO-3G", a1=0.754, a2=1.102)
+print(xdm.basis, xdm.a1, xdm.a2)
 correction = xdm.calc_energy(frame, ks)
 print(correction, xdm.atoms[0].volume, xdm.pair(0, 1).c6)
 ```

@@ -24,6 +24,14 @@ skip_module_unless("ATV_BUILD_HF")
 _A2 = 1.102 / 0.52917720859 / _ANGSTROM_IN_BOHR
 
 
+def test_constructor_parameters_are_read_only():
+    model = atv.scf.XDM("STO-3G", a1=0.8, a2=1.25)
+    assert (model.basis, model.a1, model.a2) == ("STO-3G", 0.8, 1.25)
+    for name, value in (("basis", "6-31G"), ("a1", 0.6), ("a2", 2.0)):
+        with pytest.raises(AttributeError):
+            setattr(model, name, value)
+
+
 def _decks():
     values = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/xdm_molecular.npy")
     # [GTO] normalized / raw first contraction coefficient, as in check.py:10-29.
