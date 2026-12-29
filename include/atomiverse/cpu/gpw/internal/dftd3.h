@@ -27,6 +27,7 @@
 #pragma once
 
 #include <array>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -123,8 +124,17 @@ struct D3ZeroDamping
 ///
 /// Rational damping with the complete reference set. The periodic model in
 /// `dftd3_pbe` / `dftd3_pbe_bj` keeps its distinct CN and radius conventions.
+///
+/// The atoms stand in open space. Their pairs come from a `CellList` over the
+/// larger of the two cutoffs.
 struct D3MolecularWorkspace
 {
+    D3MolecularWorkspace();
+    ~D3MolecularWorkspace();
+    /// The copy finds its own neighbors.
+    D3MolecularWorkspace(const D3MolecularWorkspace& other);
+    D3MolecularWorkspace& operator=(const D3MolecularWorkspace&) = delete;
+
     std::vector<int> z;                            ///< Elemental Z per atom.
     std::vector<std::array<double, 3>> pos;        ///< Positions [Bohr].
     std::vector<double> cn;                        ///< Coordination numbers.
@@ -148,6 +158,10 @@ struct D3MolecularWorkspace
     void evaluate(const D3MolecularReference& ref, double s6, double s8, double a1, double a2, double cn_cutoff,
                   double pair_cutoff, double& energy, std::vector<std::array<double, 3>>& forces,
                   const D3ZeroDamping* zero = nullptr, double width = 0);
+
+  private:
+    struct Neighbors;
+    std::unique_ptr<Neighbors> neighbors_;
 };
 
 /// @brief PBE-D3 (zero damping) dispersion energy and forces.
