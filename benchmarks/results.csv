@@ -101,6 +101,7 @@ pw.si-ts,cpu,,,,,Quantum ESPRESSO,,12.11,,2026-12-27
 pw.si-ts,cuda,,,,,Quantum ESPRESSO,,34.27,,2026-12-27
 pw.si2-bands-dos,cpu,,8,,,Quantum ESPRESSO 7.6,,3.83,,2026-12-27
 sampling.cbmc,cpu,,,,,OpenMM,,3.24,,2026-12-27
+sampling.coordination-cv,cpu,"50653 sites, 512 centers, quintic 2.5-7.5 A",1,AMD EPYC 9655 96-Core Processor,0.0290682,OpenMM 8.6.1.dev-b399af4,0.300657,10.34,166e2064e,2026-12-29
 sampling.fep,cpu,"46,656 sites",,,,OpenMM,,4.67,,2026-12-27
 sampling.fep,cuda,"46,656 sites",,,,OpenMM,,5.24,,2026-12-27
 sampling.generalized-reptation,cpu,,,,,OpenMM,,1.81,,2026-12-28

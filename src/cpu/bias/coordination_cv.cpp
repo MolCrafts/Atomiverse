@@ -18,8 +18,10 @@ CoordinationCV::CoordinationCV(double switch_distance, double cutoff)
         inverse_width_ = 1 / (cutoff_ - onset_);
     if (!(onset_ >= 0 && onset_ < cutoff_) || !std::isfinite(cutoff_ * cutoff_) || cutoff_ * cutoff_ == 0 ||
         !std::isfinite(inverse_width_))
+    {
         throw std::invalid_argument(
             "CoordinationCV: use finite 0 <= switch_distance < cutoff with representable width and squared cutoff");
+    }
 }
 
 void CoordinationCV::prepare(const Frame& frame, std::vector<double>& gradient)
@@ -113,8 +115,10 @@ double CoordinationCV::evaluate(const LaunchContext& ctx, double* gradient, md::
         if (strain)
             *strain += partials_[c].strain;
         if (gradient && c)
+        {
             for (std::ptrdiff_t i = 0; i < stride; ++i)
                 gradient[i] += gradient[c * stride + i];
+        }
     }
     return value;
 }

@@ -61,9 +61,13 @@ void HarmonicBias::build(const BuildContext& ctx)
 void HarmonicBias::invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx)
 {
     if (auto* contacts = std::get_if<CoordinationCV>(&cv_))
+    {
         contacts->prepare(ctx.frame, grad_);
+    }
     else if (!compact_ && !rmsd_)
+    {
         grad_.resize(3ULL * ctx.frame.capacity());
+    }
 }
 
 namespace
@@ -124,10 +128,14 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
             throw std::runtime_error("HarmonicBias: rebuild after Frame capacity growth");
         auto* output = need_gradient ? grad_.data() : nullptr;
         if constexpr (contacts)
+        {
             last_cv_ =
                 std::get<CoordinationCV>(cv_).evaluate(ctx, force ? output : nullptr, stress ? &strain : nullptr);
+        }
         else
+        {
             last_cv_ = rmsd_ ? rmsd_->residuals(f, output, true) : std::get<OwnedCV>(cv_)->evaluate(f, output);
+        }
     }
     const double d = last_cv_ - center_;
     last_u_ = 0.5 * k_ * d * d;

@@ -16,6 +16,10 @@ using namespace atv_perf;
 // OpenMM 8.6.1.dev-b399af4, CustomCVForce with one switched constant interaction group,
 // CutoffPeriodic, no exclusions or long-range correction. Evaluate energy and forces
 // at the same jittered sites, with 512 centers and 50,141 partners.
+// AMD EPYC 9655, one thread, load 170-174 on 384 logical CPUs. Best of five alternating
+// evaluations after warm-up (five calls with --repeats 1): native 0.0290682 s,
+// Python Evaluate.run including force extraction 0.0326662 s, OpenMM CPU getState
+// with energy and forces 0.300657 s. Both contexts used Threads=1.
 ATV_PERF_CASE(s, {"sampling.coordination-cv-cpu", Backend::cpu, Scope::warm_e2e, "Smooth coordination umbrella", {}})
 {
     constexpr int side = 37;

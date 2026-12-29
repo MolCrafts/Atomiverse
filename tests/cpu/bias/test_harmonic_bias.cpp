@@ -327,6 +327,7 @@ TEST(HarmonicBias, LaunchContractsCoordinationOutputsIndependentlyAcrossRebuilds
         const double contact = r == 5 ? .5 : 0.;
         const double gradient = r == 5 ? -.375 : 0.;
         for (bool forces : {false, true})
+        {
             for (bool stress : {false, true})
             {
                 pass.forces_requested = forces;
@@ -343,6 +344,7 @@ TEST(HarmonicBias, LaunchContractsCoordinationOutputsIndependentlyAcrossRebuilds
                 EXPECT_NEAR(f.meta.get(kStress)[0], 1 + (stress ? r * gradient : 0), 1e-10);
                 EXPECT_DOUBLE_EQ(f.meta.get(kStress)[1], 2);
             }
+        }
     }
 }
 
@@ -363,7 +365,8 @@ TEST(HarmonicBias, LaunchCombinesCoordinationGradientsInChunkOrder)
         f.span(kAtom_mass)[i] = 1;
         f.span(kAtom_x)[i] = 10 + 20 * ((i / 2) % 16) + 5 * (i % 2);
         f.span(kAtom_y)[i] = 10 + 20 * ((i / 32) % 16);
-        f.span(kAtom_z)[i] = 10 + 20 * (i / 512);
+        const int layer = i / 512;
+        f.span(kAtom_z)[i] = 10 + 20 * layer;
     }
     cpu::Context ctx;
     cpu::NeighborList<> list(7.5, .6);
@@ -373,13 +376,13 @@ TEST(HarmonicBias, LaunchCombinesCoordinationGradientsInChunkOrder)
     for (int threads : {1, 2})
     {
         omp_set_num_threads(threads);
-        cpu::bias::HarmonicBias bias(cpu::bias::CoordinationCV(2.5, 7.5), 2, n / 4 + .5);
+        cpu::bias::HarmonicBias bias(cpu::bias::CoordinationCV(2.5, 7.5), 2, n / 4. + .5);
         bias.build({ctx, f});
         std::fill_n(f.span(kAtom_fx).data(), n, 0.);
         f.meta.get(kStress) = {};
         bias.launch({ctx, f, 0, 0});
-        EXPECT_NEAR(bias.last_cv(), n / 4, 1e-10);
-        EXPECT_NEAR(f.meta.get(kStress)[0], -5 * .375 * (n / 2), 1e-10);
+        EXPECT_NEAR(bias.last_cv(), n / 4., 1e-10);
+        EXPECT_NEAR(f.meta.get(kStress)[0], -5 * .375 * (n / 2.), 1e-10);
         for (int i = 0; i < n; ++i)
             EXPECT_NEAR(f.span(kAtom_fx)[i], (i % 2 == 0 ? .375 : -.375), 1e-10);
     }
