@@ -109,7 +109,7 @@ function(atv_install_headers target)
     if(NOT ATV_BUILD_FEM OR NOT ATV_BUILD_MD)
         list(
             APPEND excluded
-            "^cpu/multiscale/(continuum_tie|elastic_solid|molpy_exchange|static_continuum_tie)\\.h$"
+            "^cpu/multiscale/(continuum_contact|continuum_tie|elastic_solid|molpy_exchange|static_continuum_tie)\\.h$"
         )
     endif()
     if(NOT ATV_BUILD_ANALYSIS)

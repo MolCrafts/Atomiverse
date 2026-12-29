@@ -113,6 +113,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "virtual_sites.h"
 #ifdef ATV_HAS_FEM
+#include "atomiverse/cpu/multiscale/continuum_contact.h"
 #include "atomiverse/cpu/multiscale/continuum_tie.h"
 #include "atomiverse/cpu/multiscale/elastic_solid.h"
 #include "atomiverse/cpu/multiscale/molpy_exchange.h"
@@ -2370,6 +2371,9 @@ void bind_md(nb::module_& m)
             "ConfigurationalTemperature observer, borrowed. Not mirrored "
             "into the MPI task payload.")
 #ifdef ATV_HAS_FEM
+        .def(
+            "set_observer", [](MdHandle& self, cpu::ContinuumContact& contact) { self.set_solid_(contact); },
+            nb::arg("comp"), nb::keep_alive<1, 2>(), "Borrow contact with the tetrahedral solid on the frame.")
         .def(
             "set_observer", [](MdHandle& self, cpu::ContinuumTie& tie) { self.set_solid_(tie); }, nb::arg("comp"),
             nb::keep_alive<1, 2>(),

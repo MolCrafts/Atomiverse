@@ -795,6 +795,22 @@ def _electrode_xy_images(frame, want):
     _start(frame, atv.md.ChargingWork([1, 2], [-0.5, 0.5]), observers=(bo,))
 
 
+def _continuum_contact(frame, want):
+    """Two atoms penetrate the flat top at z=5.1, one lies above it."""
+    nodes, elements = molpy.Block(), molpy.Block()
+    corners = np.array([[2, 1, 5.1], [6, 11, 5.1], [12, 1, 5.1], [6, 5, 1]])
+    for axis, column in zip("xyz", corners.T, strict=True):
+        nodes[axis] = column.copy()
+        nodes["u" + axis] = np.zeros(4)
+        nodes["u" + axis + "_load"] = np.zeros(4)
+        nodes["u" + axis + "_held"] = np.ones(4, dtype=np.int32)
+    elements["nodes"] = np.array([[0, 1, 2, 3]], dtype=np.uint64)
+    frame["nodes"], frame["elements"] = nodes, elements
+    _start(
+        frame, atv.potentials.pair.LJCut(0.0, 1.0, 5.0), units="lj", observers=(atv.multiscale.ContinuumContact(8.0),)
+    )
+
+
 def _attach_bar(frame, load=0.0):
     """Springs from the atoms to points of a stretched bar along x."""
     nodes, elements = molpy.Block(), molpy.Block()
@@ -1509,6 +1525,7 @@ METHODS = [
     Method("euler-bernoulli-beam", three_atoms, _euler_bernoulli_beam, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("thin-shell", three_atoms, _thin_shell, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("electrode-xy-images", electrode_plates, _electrode_xy_images, frozenset({SYMMETRY}), ("ATV_BUILD_MD",)),
+    Method("continuum-contact", three_atoms, _continuum_contact, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald-group-group", salt, _ewald_group_group, frozenset({FORCE, SYMMETRY}), _PAIRS),

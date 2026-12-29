@@ -207,3 +207,5 @@ md.replica-exchange-composite,sampling/t-remd
 md.brownian-drift,molecular-dynamics/brownian-dynamics
 scf.dmet,multiscale/fde-dmet-pbe-embedding
 scf.hubbard-dmet,multiscale/fde-dmet-pbe-embedding
+md.continuum-contact,multiscale/static-coupling-heat-exchange-moving-contact
+potentials.continuum-contact,multiscale/static-coupling-heat-exchange-moving-contact
