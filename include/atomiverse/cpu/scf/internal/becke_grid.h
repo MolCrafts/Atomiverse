@@ -5,9 +5,18 @@
 #include "atomiverse/cpu/scf/grid.h"
 #include <array>
 #include <cstddef>
+#include <span>
+
+namespace ATV::cpu::scf::lebedev
+{
+struct Point;
+}
 
 namespace ATV::cpu::scf::internal
 {
+
+// Exact angular rule for one shell. Unsupported point counts throw.
+std::span<const lebedev::Point> lebedev_grid(int count);
 
 // Geometry belongs to a call, rather than to any thread or global cache.
 // Atomic quadrature templates are reused per element within raw_points().

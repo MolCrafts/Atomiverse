@@ -14,13 +14,19 @@ constant ``U(r_c)`` from the energy of every pair it does count, so the energy
 reaches zero *continuously* at ``r_c`` instead of stepping there. A constant
 has zero derivative, so the force is untouched — which means the *force* still
 steps at ``r_c`` for most styles, and that discontinuity is a slow source of
-energy drift in a long run. Two styles avoid even that, by construction rather
-than by subtraction: :data:`WCA` cuts exactly at the Lennard-Jones minimum,
+energy drift in a long run. :data:`LJSmooth` brings the force and its slope
+to zero over a shell of positive width. :data:`WCA` cuts exactly at the Lennard-Jones minimum,
 where the force is already zero, and :data:`Dpd`'s weight ``1 − r/r_c``
 vanishes there on its own.
 """
 
 from atomiverse._binding import _cpp
+
+#: DAIM short-range potential and its atomic-unit self, ligand and radial coefficients.
+AsphericalIon = _cpp.AsphericalIon
+DipolarShape = _cpp.DipolarShape
+IonLigand = _cpp.IonLigand
+IonRadial = _cpp.IonRadial
 
 #: One Lennard-Jones type-pair row — ``ATV::LJTypeCoeff(type_i, type_j,
 #: epsilon [energy], sigma [length], cutoff=None [length])``. Types are the frame's per-atom type values. An unset
@@ -81,14 +87,21 @@ LJCut = _cpp.PairLJCut
 #: inside the Coulomb cutoff).
 LJCutCoulLong = _cpp.PairLJCutCoulLong
 
+#: Independent soft-core couplings and derivatives per unordered type pair.
+LJCutSoft = _cpp.PairLJCutSoft
+
 #: Implicit M site for local Evaluate. See PairLJCutTip4pCut for tag requirements.
 LJCutTip4pCut = _cpp.PairLJCutTip4pCut
 LJCutTip4pLong = _cpp.PairLJCutTip4pLong
 #: LJ at r − delta, with physical cutoff cutoff + delta.
 LJExpand = _cpp.PairLJExpand
+#: Uniform LJ with a cubic radial force from inner to cutoff. Energy shift defaults to off.
+LJSmooth = _cpp.PairLJSmooth
 
 #: Damped shifted force Coulomb with polynomial screening and self energy.
 CoulDSF = _cpp.PairCoulDSF
+#: Hard-cut electrostatics between Slater charge distributions.
+CoulSlaterCut = _cpp.PairCoulSlaterCut
 #: Wolf Coulomb with independent energy and force shifts and self energy.
 CoulWolf = _cpp.PairCoulWolf
 
@@ -109,14 +122,23 @@ CoulCut = _cpp.PairCoulCut
 #: Fixed Gaussian and point charges for Evaluate, with optional self energy.
 GaussianCoul = _cpp.PairGaussianCoul
 
+#: Improved Lennard-Jones well with exponent beta + alpha (r/rm)².
+#: Supply alpha, beta, gamma, rm, epsilon, cutoff or a complete type table and cutoff.
+LJPirani = _cpp.PairLJPirani
+
 #: Normalized Mie well. Use MieCut(epsilon, sigma, n, m, cutoff) or
 #: MieCut(coeffs, cutoff, mix="geometric") with a covering NeighborList.
 MieCut = _cpp.PairMieCut
 
 #: SDK 9–6 with explicit cross coefficients and optional energy shift.
 SDK = _cpp.PairSDK
+#: Additive explicit three-body water correction for consecutive O,H,H tags.
+E3B = _cpp.PairE3B
 #: Linear or cubic spline lookup of energy and F/r on a squared-distance grid.
 Table = _cpp.PairTable
+
+#: Scaled Uhlenbeck–Ford reference fluid with a strict cutoff.
+UhlenbeckFord = _cpp.PairUhlenbeckFord
 
 #: Morse V = D(1 − e^{−α(r − r₀)})², shifted at the cutoff —
 #: ``cpu::PairMorse(D [energy], alpha [1/length], r0 [length], cutoff [length])``. Install a neighbor
@@ -145,6 +167,9 @@ Buck = _cpp.PairBuck
 #: must be listed and unlisted pairs do not interact — Fumi-Tosi parameters
 #: are not Lorentz-Berthelot, so there is no mixing rule to fall back on.
 Born = _cpp.PairBorn
+
+#: Bomont–Bretonnet exponential repulsion and Gaussian well with a common cutoff.
+BornGauss = _cpp.PairBornGauss
 
 #: Screened Coulomb (Yukawa) U = A e^{−κr}/r, shifted at the cutoff —
 #: ``cpu::PairYukawa(A [eV·Å], kappa [1/length], cutoff [length])``. Reads no per-atom
@@ -176,31 +201,44 @@ CoulSoft = _cpp.PairCoulSoft
 Dpd = _cpp.PairDpd
 
 __all__ = [
+    "E3B",
     "SDK",
     "WCA",
     "ZBL",
+    "AsphericalIon",
     "Born",
+    "BornGauss",
     "Buck",
     "CoulCut",
     "CoulDSF",
+    "CoulSlaterCut",
     "CoulSoft",
     "CoulWolf",
+    "DipolarShape",
     "Dpd",
     "GaussianCoul",
+    "IonLigand",
+    "IonRadial",
     "LJCut",
     "LJCutCoulLong",
+    "LJCutSoft",
     "LJCutTip4pCut",
     "LJCutTip4pLong",
     "LJExpand",
+    "LJPirani",
+    "LJSmooth",
     "LJSoft",
     "LJTypeCoeff",
     "MieCut",
     "Morse",
     "R4TypeCoeff",
     "Table",
+    "UhlenbeckFord",
     "Yukawa",
 ]
 
 if hasattr(_cpp, "PairLJClass2CoulLong"):
     LJClass2CoulLong = _cpp.PairLJClass2CoulLong
     __all__.append("LJClass2CoulLong")
+    LJClass2Soft = _cpp.PairLJClass2Soft
+    __all__.append("LJClass2Soft")
