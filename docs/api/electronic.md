@@ -7,6 +7,11 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "electronic-symbols.txt"
 
+For molecular RKS and UKS, [Python exchange-correlation callbacks](../user-guide/python.md#python-exchange-correlation-callbacks)
+implement the density and gradient-product channels of `ATV::electronic::XcFunctional`.
+Pass `atv.scf.XcFunctional(callback, ingredients="rho_sigma")` as `xc` for a
+gradient-dependent energy density, or use the default `"rho"` for a local functional.
+
 The [continuum solvation example](../tutorial/molecular-environment.md#continuum-solvation)
 uses `atv.scf.CPCM` for RHF energies and forces and
 `atv.scf.UHFCPCM(basis, n_alpha, n_beta, eps=78.4, charge=0, tol=1e-11, max_iter=200)`
@@ -209,6 +214,13 @@ int main() {
 ::: ATV::cpu::scf::kNpaSpin
 
 ## Spin-conserving UHF excitations
+
+For [neutral ADC(3)](../tutorial/methods/scf-adc.md#neutral-adc3-on-uhf),
+call `atv.scf.UADC3(mf).solve(n_states)` after `mf.calc_energy(frame)`.
+The C++ equivalent is `ADC<UHF>{mf}.solve(n_states)`.
+`ADC3Result.energy_ev` includes negative and near-zero roots in ascending
+order. Each `residual_norm_ha` is at most 1e-9 Ha. The root count ranges
+from one to the dimension of the spin-conserving singles and doubles space.
 
 Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.calc_energy(frame)`.
 Call `td.solve(n_states)` for energies and length-gauge properties, then

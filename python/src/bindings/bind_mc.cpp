@@ -832,8 +832,11 @@ void bind_mc(nb::module_& m)
         m, "AtomIdentityExchangeMove",
         "Draw uniformly from fixed tag pairs and swap positions and images. "
         "Both atoms must be unbonded or have a single bond of the same type "
-        "to a common third atom. Neither may occur in an angle, dihedral or "
-        "improper. Identities and topology stay fixed.")
+        "to a common third atom. Only bonded sites may participate in higher terms. "
+        "Each affected term must use distinct owned atoms. Swapping tags must preserve "
+        "term types and multiplicities. Only endpoints of angles and proper dihedrals "
+        "may participate, and either path may reverse. Improper order is exact. "
+        "Identities and topology stay fixed.")
         .def(nb::init<std::vector<std::array<TagInt, 2>>>(), nb::arg("pairs"));
     nb::class_<cpu::mc::ReptationMove, cpu::Mover>(m, "ReptationMove",
                                                    "Slithering-snake proposal on fully flexible linear homopolymers.")

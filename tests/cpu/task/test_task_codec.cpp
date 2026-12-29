@@ -254,6 +254,8 @@ TaskSpec make_md_spec()
     entries.push_back(MDComponentEntry{MrecRecorderParams{"run/traj.mrec", /*every=*/25, /*flush_every=*/9,
                                                           /*durable=*/false},
                                        std::nullopt});
+    entries.push_back(MDComponentEntry{BrownianParams{0.01, 0.125, 1.25, 0x123456789abcdef0ULL},
+                                       MDBinding{ATV::md::Phase::initial_integrate, -7}});
     entries.push_back(MDComponentEntry{ZeroMomentumParams{71}, std::nullopt});
     entries.push_back(MDComponentEntry{KSpacePppmParams{0.27, 1.1, 5, {24, 32, 40}}, std::nullopt});
     entries.push_back(MDComponentEntry{KSpacePppmParams{0.27, 1.1, 5, {24, 32, 40}, 0.125}, std::nullopt});
@@ -569,4 +571,12 @@ TEST(TaskCodec, UnpackResultRejectsTruncation)
     const TaskResult result{17, true, "force_converged"};
     const auto bytes = pack_result(result);
     EXPECT_THROW((void)unpack_result(bytes.data(), bytes.size() - 1), std::runtime_error);
+}
+
+TEST(TaskCodec, PackRejectsStaggeredPppmWithoutChangingOrdinaryWire)
+{
+    const KSpacePppmParams mesh{0.32, 2.0, 5, {16, 18, 20}, std::nullopt, true};
+    EXPECT_NE(mesh, (KSpacePppmParams{0.32, 2.0, 5, {16, 18, 20}}));
+    const TaskSpec spec(MDTask{{MDComponentEntry{mesh, std::nullopt}}, 1});
+    EXPECT_THROW(pack(spec), std::invalid_argument);
 }

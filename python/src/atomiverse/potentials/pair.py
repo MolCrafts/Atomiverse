@@ -8,7 +8,8 @@ separation ``r``; the total is the sum over all pairs. Every style here is
 *truncated* at a cutoff ``r_c`` [length] — pairs farther apart are skipped — which
 is what keeps the sum affordable at scale and is defensible because these
 interactions are short-ranged. ``r_c`` is an explicit constructor argument
-except for :data:`Table`, which defaults to the last radius, :data:`WCA`, which derives it from σ, and :data:`LJExpand`,
+except for :data:`Table`, which defaults to the last radius, :data:`WCA` and :data:`LJCubic`,
+which derive it from σ, and :data:`LJExpand`,
 which adds delta to the nominal cutoff.
 
 Except for :data:`LJExpand`, whose shift can leave a jump,
@@ -17,15 +18,16 @@ constant ``U(r_c)`` from the energy of every pair it does count, so the energy
 reaches zero *continuously* at ``r_c`` instead of stepping there. A constant
 has zero derivative, so the force is untouched — which means the *force* still
 steps at ``r_c`` for most styles, and that discontinuity is a slow source of
-energy drift in a long run. :data:`LJSmooth` brings the force and its slope
-to zero over a shell of positive width. :data:`WCA` cuts exactly at the Lennard-Jones minimum,
+energy drift in a long run. :data:`LJCubic` joins a cubic energy tail to bring
+the force to zero. :data:`LJSmooth` brings the force and its slope to zero
+over a shell of positive width. :data:`WCA` cuts exactly at the Lennard-Jones minimum,
 where the force is already zero, and :data:`Dpd`'s weight ``1 − r/r_c``
 vanishes there on its own.
 """
 
 from atomiverse._binding import _cpp
 
-#: DAIM short-range potential and its atomic-unit self, ligand and radial coefficients.
+#: AIM/DAIM short-range potential and its atomic-unit self, ligand and radial coefficients.
 AsphericalIon = _cpp.AsphericalIon
 DipolarShape = _cpp.DipolarShape
 IonLigand = _cpp.IonLigand
@@ -33,7 +35,7 @@ IonRadial = _cpp.IonRadial
 
 #: One Lennard-Jones type-pair row — ``ATV::LJTypeCoeff(type_i, type_j,
 #: epsilon [energy], sigma [length], cutoff=None [length])``. Types are the frame's per-atom type values. An unset
-#: ``cutoff`` on a listed row is the style's global cutoff.
+#: ``cutoff`` on a listed row uses the style's default. :data:`LJCubic` requires it unset.
 LJTypeCoeff = _cpp.LJTypeCoeff
 
 #: One force-shifted r⁻⁴ attraction row — ``ATV::R4TypeCoeff(type_i, type_j,
@@ -101,6 +103,11 @@ LJExpand = _cpp.PairLJExpand
 #: Uniform LJ with a cubic radial force from inner to cutoff. Energy shift defaults to off.
 LJSmooth = _cpp.PairLJSmooth
 
+#: Use LJCubic(epsilon, sigma) or LJCubic(coeffs) with LJTypeCoeff rows.
+#: Missing crosses use geometric means. The read-only cutoff is the largest
+#: pair radius. Set special=(s12, s13, s14) for bonded weights.
+LJCubic = _cpp.PairLJCubic
+
 #: Damped shifted force Coulomb with polynomial screening and self energy.
 CoulDSF = _cpp.PairCoulDSF
 #: Hard-cut electrostatics between Slater charge distributions.
@@ -121,6 +128,9 @@ CoulWolf = _cpp.PairCoulWolf
 #: electrostatics, at the cost of a matched pair of components — live in
 #: :mod:`atomiverse.longrange`.
 CoulCut = _cpp.PairCoulCut
+
+#: Short-range well -A exp(-B r²), with signed amplitude and positive B.
+Gauss = _cpp.PairGauss
 
 #: Fixed Gaussian and point charges for Evaluate, with optional self energy.
 GaussianCoul = _cpp.PairGaussianCoul
@@ -226,9 +236,11 @@ __all__ = [
     "CoulWolf",
     "DipolarShape",
     "Dpd",
+    "Gauss",
     "GaussianCoul",
     "IonLigand",
     "IonRadial",
+    "LJCubic",
     "LJCut",
     "LJCutCoulLong",
     "LJCutSoft",

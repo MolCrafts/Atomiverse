@@ -113,6 +113,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "virtual_sites.h"
 #ifdef ATV_HAS_FEM
+#include "atomiverse/cpu/multiscale/continuum_contact.h"
 #include "atomiverse/cpu/multiscale/continuum_tie.h"
 #include "atomiverse/cpu/multiscale/elastic_solid.h"
 #include "atomiverse/cpu/multiscale/molpy_exchange.h"
@@ -132,6 +133,7 @@
 #include "units_binding.h"
 // `evaluator_setters.h` registers the force sources; `potential_headers.h` is for the
 // `PhaseBuilder` at the bottom of this file, which constructs some of them directly.
+#include "atomiverse/cpu/record/pressure_series_recorder.h"
 #include "atomiverse/cpu/record/thermo.h"
 #ifdef ATV_HAS_IO
 #include "atomiverse/cpu/record/xyz_recorder.h"
@@ -317,6 +319,13 @@ class MdHandle
         require_configurable_("set_respa");
         driver_.set_respa(ATV::python::respa_schedule(std::move(loop), levels));
         unmirrored_.emplace_back("respa");
+    }
+
+    void set_pressure_series(std::string path, int every, double epsilon_ev, int direction)
+    {
+        require_configurable_("set_pressure_series");
+        driver_.set_record(cpu::md::PressureSeries{std::move(path), every, epsilon_ev, direction});
+        unmirrored_.emplace_back("pressure_series");
     }
 
     void set_thermo(int every, std::vector<std::string> keywords)
@@ -614,6 +623,10 @@ class MdHandle
         {
             driver_.set_neighbor(std::forward<Component>(comp));
         }
+        else if constexpr (std::is_same_v<P, cpu::task::BrownianParams>)
+        {
+            driver_.set_integrator_ref(comp);
+        }
         else if constexpr (std::is_same_v<P, cpu::task::VelocityVerletParams> ||
                            std::is_same_v<P, cpu::task::ParrinelloRahmanNptParams>)
         {
@@ -749,7 +762,7 @@ class MdHandle
         cpu::Frame work = cpu::from_molpy_for_run(*fref, driver_.units().name());
         // Checked before the dispatch: a rank that owns a massless atom would
         // throw alone while the others wait in a collective call. No mirrored
-        // component places a zero-mass site or does without the masses.
+        // component places a zero-mass site.
         cpu::md::internal::require_masses(work, 0, "MD.run");
         const int n_import = work.nlocal();
         std::vector<TagInt> import_tags(static_cast<std::size_t>(std::max(n_import, 0)));
@@ -1987,11 +2000,11 @@ void bind_md(nb::module_& m)
     nb::class_<Move>(m, "FixMove",
                      "Prescribe one type's motion with MD.set_observer. The integrator supplies dt. "
                      "FixMove clears forces on that type during post_force, retaining interaction energy and virial. "
-                     "Do not combine with Langevin. Its later drag and noise change the prescribed velocity "
-                     "in the final Verlet kick. "
+                     "Use VelocityVerlet with one motion per type and no later force writers. "
                      "Reuse the same driver and Frame to continue from the original unwrapped positions.")
-        .def(nb::init<double, double, double, int, double>(), nb::arg("vx"), nb::arg("vy"), nb::arg("vz"),
-             nb::arg("type_id"), nb::arg("dt"), "Translate at constant velocity [length/time].")
+        .def(nb::init<double, double, double, int, std::optional<double>>(), nb::arg("vx"), nb::arg("vy"),
+             nb::arg("vz"), nb::arg("type_id"), nb::arg("dt") = nb::none(),
+             "Translate at constant velocity [length/time].")
         .def(nb::init<std::array<double, 3>, std::array<double, 3>, double, int, double>(), nb::arg("point"),
              nb::arg("axis"), nb::arg("period"), nb::arg("type_id"), nb::arg("dt"),
              "Rotate right-handed around the line through point [length] along axis, once per period [time].")
@@ -2001,6 +2014,7 @@ void bind_md(nb::module_& m)
         .def_prop_ro("point", &Move::point)
         .def_prop_ro("axis", &Move::axis, "Normalized rotation axis.")
         .def_prop_ro("period", &Move::period)
+        .def_prop_ro("device", [](const Move&) { return "cpu"; })
         .def_prop_ro("type_id", &Move::type_id)
         .def_prop_ro("timestep", &Move::timestep)
         .def_prop_ro("last_z", &Move::last_z, "First selected atom's unwrapped z after drift [length].");
@@ -2322,8 +2336,14 @@ void bind_md(nb::module_& m)
              "Install a whole-system Berendsen thermostat for a local run.")
         .def("set_thermostat", &MdHandle::set_temp_rescale, nb::arg("comp"),
              "Install a deterministic TempRescale thermostat for a local run.")
-        .def("set_integrator", &MdHandle::set_local_integrator_<cpu::md::Brownian>, nb::arg("comp"),
-             nb::keep_alive<1, 2>(), "Borrow a Brownian integrator for a local run.")
+        .def(
+            "set_integrator",
+            [](MdHandle& self, cpu::md::Brownian& move) {
+                self.set_categorical("set_integrator",
+                                     cpu::task::BrownianParams{move.dt(), move.D(), move.temperature(), move.seed()},
+                                     move);
+            },
+            nb::arg("comp"), nb::keep_alive<1, 2>(), "Borrow a Brownian integrator and retain its task parameters.")
         .def("set_integrator", &MdHandle::set_local_integrator_<cpu::md::NVELimit>, nb::arg("comp"),
              nb::keep_alive<1, 2>(), "Borrow a displacement-limited Verlet integrator.")
         .def("set_integrator", &MdHandle::set_local_integrator_<cpu::md::RigidNVT>, nb::arg("comp"),
@@ -2352,6 +2372,9 @@ void bind_md(nb::module_& m)
             "ConfigurationalTemperature observer, borrowed. Not mirrored "
             "into the MPI task payload.")
 #ifdef ATV_HAS_FEM
+        .def(
+            "set_observer", [](MdHandle& self, cpu::ContinuumContact& contact) { self.set_solid_(contact); },
+            nb::arg("comp"), nb::keep_alive<1, 2>(), "Borrow contact with the tetrahedral solid on the frame.")
         .def(
             "set_observer", [](MdHandle& self, cpu::ContinuumTie& tie) { self.set_solid_(tie); }, nb::arg("comp"),
             nb::keep_alive<1, 2>(),
@@ -2421,6 +2444,9 @@ void bind_md(nb::module_& m)
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::PairLJPirani& pair) { self.set_local_evaluator(pair, "lj/pirani"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator", [](MdHandle& self, cpu::UF3& term) { self.set_local_evaluator(term, "uf3"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::PairMieCut& pair) { self.set_local_evaluator(pair, "mie/cut"); },
@@ -2500,6 +2526,8 @@ void bind_md(nb::module_& m)
               self.set_categorical("set_neighbor", p, cpu::NeighborList<>{p.cutoff, p.skin});
           },
           nb::arg("comp"), "Set the neighbor list.")
+        .def("set_pressure_series", &MdHandle::set_pressure_series, nb::arg("path"), nb::arg("every"),
+             nb::arg("epsilon_ev"), nb::arg("direction"), "Write strain and reduced lab-frame pressure.")
         .def("set_thermo", &MdHandle::set_thermo, nb::arg("every"), nb::arg("keywords") = std::vector<std::string>{},
              "Print the thermo line every N steps.")
         .def(

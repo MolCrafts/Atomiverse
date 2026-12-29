@@ -469,6 +469,8 @@ void bind_cuda_classical(nb::class_<Handle>& cls)
             self.require_configurable();
             if (p.charge_threshold)
                 throw nb::value_error("KSpacePPPM: charge_threshold requires CPU execution");
+            if (p.staggered)
+                throw nb::value_error("Staggered PPPM requires local CPU execution");
             // ik differentiation, factors 2/3/5. Same alpha as CoulLong.
             if (p.mesh[0] > 0)
             {
