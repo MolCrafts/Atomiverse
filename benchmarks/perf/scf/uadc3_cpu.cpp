@@ -27,7 +27,7 @@ ATV_PERF_CASE(s, {"scf.uadc3-ee-cpu",
     s.warmup(run);
     s.measure(1, "call", run);
     const auto& e = result.energy_ev;
-    if (e.size() != 4 || !std::is_sorted(e.begin(), e.end()) ||
+    if (e.size() != 4 || !std::ranges::is_sorted(e) ||
         !std::ranges::all_of(e, [](double v) { return std::isfinite(v); }))
         throw std::runtime_error("invalid neutral ADC(3) spectrum");
     s.check_invariant("residual", std::ranges::max(result.residual_norm_ha), 1e-9, "Ha",

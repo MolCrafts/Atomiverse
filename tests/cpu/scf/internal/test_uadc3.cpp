@@ -30,16 +30,21 @@ TEST(NeutralADC3, ApplyContractsIndependentMixedPair)
     // entries, Wdd=2g, B1=v. With t=g/4 in hole-first order the ground
     // shift is -g*t*(1-g/2), t1=-v*t/2 and B2=v*t.
     xt::xtensor<double, 4> ao = xt::zeros<double>({2, 2, 2, 2});
-    constexpr double g = .2, v = .3, t = g / 4;
+    constexpr double g = .2;
+    constexpr double v = .3;
+    constexpr double t = g / 4;
     for (int i : {0, 1})
     {
         for (int j : {0, 1})
+        {
             ao(i, 1 - i, j, 1 - j) = g;
+        }
         ao(i, 1 - i, 1, 1) = ao(1, 1, i, 1 - i) = v;
     }
     const SpinOrbitalIntegrals eri(ao, identity, identity, 1, 1);
     const NeutralADC3 op(eri, {-1., -1., 1., 1.}, 2);
-    const auto s = op.apply({1., 0., 0.}), d = op.apply({0., 0., 1.});
+    const auto s = op.apply({1., 0., 0.});
+    const auto d = op.apply({0., 0., 1.});
     EXPECT_NEAR(s[0], 2 + g + g * t * (1 - g / 2) + v * v * t, 1e-13);
     EXPECT_NEAR(s[1], g + v * v * t, 1e-13);
     EXPECT_NEAR(s[2], v * (1 + t), 1e-13);
@@ -52,18 +57,28 @@ TEST(NeutralADC3, ApplyIsHermitianWithUnequalSpinSpaces)
     const xt::xtensor<double, 2> c = xt::eye<double>(4);
     xt::xtensor<double, 4> ao = xt::zeros<double>({4, 4, 4, 4});
     for (int i = 0; i < 4; ++i)
+    {
         for (int j = 0; j < 4; ++j)
+        {
             for (int k = 0; k < 4; ++k)
+            {
                 for (int l = 0; l < 4; ++l)
+                {
                     ao(i, j, k, l) = 1. / (2 + i * j + k * l + i + j + k + l);
+                }
+            }
+        }
+    }
     const SpinOrbitalIntegrals eri(ao, c, c, 2, 1);
     const NeutralADC3 op(eri, {-2., -1., -2., 1., 2., .5, 1., 2.}, 3);
     // 4+3 singles, one like-spin and 2*2*3 mixed doubles.
     ASSERT_EQ(op.diagonal().size(), 20U);
-    NeutralADC3::Vector x(20), y(20);
+    NeutralADC3::Vector x(20);
+    NeutralADC3::Vector y(20);
     std::iota(x.begin(), x.end(), -7.);
     std::iota(y.rbegin(), y.rend(), -11.);
-    const auto ax = op.apply(x), ay = op.apply(y);
+    const auto ax = op.apply(x);
+    const auto ay = op.apply(y);
     EXPECT_NEAR(std::inner_product(x.begin(), x.end(), ay.begin(), 0.),
                 std::inner_product(y.begin(), y.end(), ax.begin(), 0.), 1e-11);
 }
