@@ -1165,6 +1165,18 @@ void bind_potentials(nb::module_& m)
                       const std::vector<double>&>(),
              nb::arg("K"), nb::arg("theta0"), nb::arg("coeffs"), nb::arg("repscale") = std::vector<double>{});
 
+    nb::class_<cpu::AngleMWLC, cpu::Component>(
+        m, "AngleMWLC",
+        "Meltable wormlike chain bending, zero at a straight angle. Supply equal nonempty finite tables "
+        "indexed by angles.type_id from zero. K1 (intact), K2 (melted) and mu (melting cost) have run "
+        "energy units. The positive reference temperature is fixed in run temperature units.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>>(),
+             nb::arg("K1"), nb::arg("K2"), nb::arg("mu"), nb::arg("temperature"))
+        .def_prop_ro("K1", &cpu::AngleMWLC::K1)
+        .def_prop_ro("K2", &cpu::AngleMWLC::K2)
+        .def_prop_ro("mu", &cpu::AngleMWLC::mu)
+        .def_prop_ro("temperature", &cpu::AngleMWLC::temperature);
+
     nb::class_<cpu::AngleFourier, cpu::Component>(m, "AngleFourier",
                                                   "Local Fourier angle K(C0 + C1 cos(theta) + C2 cos(2 theta)). "
                                                   "Supply equal nonempty finite lists per zero-based angle type. "

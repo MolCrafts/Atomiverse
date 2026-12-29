@@ -30,6 +30,7 @@
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
 #include "atomiverse/cpu/potentials/angle_fourier.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
+#include "atomiverse/cpu/potentials/angle_mwlc.h"
 #include "atomiverse/cpu/potentials/bond_fene.h"
 #include "atomiverse/cpu/potentials/bond_fene_expand.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
@@ -163,6 +164,26 @@ ATV_COMPONENT("kspace.fmm", kNoGradientIonic, backend::PeriodicFMM{});
 
 using namespace atv_perf;
 using namespace atv_perf::component;
+
+ATV_PERF_CASE(s, {"component.angle.mwlc-cpu", Backend::cpu, Scope::kernel, "Meltable chain bending", {"default"}})
+{
+    auto frame = chains(s.size(36));
+    cpu::AngleMWLC angle({5.}, {0.8}, {4.2}, {1.});
+    Cpu::PairLJCut pair(1., 1., kLjCutoff);
+    pair.set_special_bonds(1., 1., 1.);
+    Cpu::MD md;
+    md.set_units("lj");
+    md.set_neighbor(Cpu::NeighborList{kLjCutoff, kSkin});
+    md.set_evaluator_ref(pair);
+    md.set_evaluator_ref(angle);
+    md.set_integrator(Cpu::VelocityVerlet{kChains.dt});
+    Timer timer(s, md, angle, frame, s.steps(200));
+    timer.warmup();
+    timer.measure();
+    s.metric("atoms", frame.nlocal(), "count");
+    s.metric("angle_energy", frame.meta.get(kEnergyAngle), "eps");
+    s.check_invariant("nonfinite", count_nonfinite(frame), 0, "count", "finite positions and velocities");
+}
 
 ATV_COMPONENT("wall.region", kPore,
               backend::md::FixWallRegion{{pore_center, pore_center, 0}, 20 * pore_spacing, "in", 10, 1, 2});
