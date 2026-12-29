@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "molpy_frame_bridge.h"
 #include "owned_buffer.h"
+#include "path_handle.h"
 #include "scf_headers.h"
 
 #include <nanobind/stl/complex.h>
@@ -28,6 +29,13 @@ class AdiabaticHandle
     }
 
     [[nodiscard]] nb::object evaluator() const { return evaluator_; }
+
+    int traverse(visitproc visit, void* arg) const
+    {
+        Py_VISIT(evaluator_.ptr());
+        return 0;
+    }
+    void clear() { evaluator_.reset(); }
 
     [[nodiscard]] auto initial_amplitudes() const
     {
@@ -102,14 +110,16 @@ class AdiabaticHandle
 
 inline void bind_adiabatic_propagation(nb::module_& m)
 {
-    nb::class_<AdiabaticHandle>(m, "AdiabaticPropagation",
+    nb::class_<AdiabaticHandle>(m, "AdiabaticPropagation", nb::type_slots(path_gc_slots<AdiabaticHandle>()),
                                 "Coherent propagation on a prescribed path. Supply TDA(RHF) for isolated excited "
                                 "singlets or a callable returning (energies [eV], skew coupling [1/fs], real "
                                 "orthonormal state columns in a fixed basis) for a Frame copy. The normalized "
                                 "initial amplitudes define the first sample's state order and phases.")
         .def(nb::init<nb::object, std::vector<std::complex<double>>>(), nb::arg("evaluator"),
              nb::arg("initial_amplitudes"))
-        .def_prop_ro("evaluator", &AdiabaticHandle::evaluator, "The supplied singlet solver or callable.")
+        .def_prop_ro("evaluator", &AdiabaticHandle::evaluator,
+                     "The propagator keeps the solver or callable alive. Python can collect unreachable "
+                     "cycles when the callable's owner also holds the propagator.")
         .def_prop_ro("initial_amplitudes", &AdiabaticHandle::initial_amplitudes, nb::rv_policy::move,
                      "An independent complex array of the normalized starting amplitudes.")
         .def("run", &AdiabaticHandle::run, nb::arg("frames"), nb::arg("times_fs"),

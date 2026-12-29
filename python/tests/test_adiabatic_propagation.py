@@ -1,6 +1,7 @@
 """Coherent amplitudes and signed singlet transport on prescribed paths."""
 
 import gc
+import weakref
 
 import atomiverse as atv
 import molpy
@@ -48,6 +49,22 @@ def test_constructor_properties_are_read_only_and_amplitudes_are_copied():
     amplitudes[:] = 0
     np.testing.assert_array_equal(method.initial_amplitudes, initial)
     np.testing.assert_array_equal(method.run([water()], [0])[0], initial)
+
+
+def test_bound_evaluator_lives_with_propagator_and_cycle_is_collectible():
+    class Model:
+        def evaluate(self, frame):
+            return [0, 1], np.zeros((2, 2)), np.eye(2)
+
+    model = Model()
+    owner = weakref.ref(model)
+    model.path = path = atv.scf.AdiabaticPropagation(model.evaluate, [1, 0])
+    del model
+    gc.collect()
+    assert path.evaluator.__self__ is owner()
+    del path
+    gc.collect()
+    assert owner() is None
 
 
 def test_run_exact_population_and_complex_coherence():
