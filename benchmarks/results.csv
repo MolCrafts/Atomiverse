@@ -10,7 +10,6 @@ component.bond.fene-expand,cpu,,,,,LAMMPS,,1.20,,2026-12-27
 component.bond.harmonic,cpu,"46,656 atoms",,,,LAMMPS,,1.04,,2026-12-28
 component.bond.harmonic,cuda,"46,656 atoms",,,,LAMMPS,,7.58,,2026-12-28
 component.bond.morse,cpu,"50,653 atoms",,,,LAMMPS,,1.12,,2026-12-28
-component.bond.squared-distance,cpu,"46,656 atoms, 23,328 dimers, 2000 steps, density 0.8, K=2, r0=1, dt=1e-5, cutoff 2.5, skin 0.3",1,AMD EPYC 9655 96-Core Processor,0.184303,LAMMPS 22 Jul 2025 Update 4,0.22734,1.23,67cd2d257,2026-12-29
 component.bond.table,cpu,,,,,LAMMPS,,1.12,,2026-12-28
 component.constraint.rattle,cpu,,,,,LAMMPS,,1.04,,2026-12-28
 component.constraint.rattle,cuda,,,,,LAMMPS,,11.49,,2026-12-28
@@ -72,7 +71,6 @@ md.gb-obc2,cpu,"70,936 atoms",,,,OpenMM,,4.01,,2026-12-27
 md.gb-obc2,cuda,"70,936 atoms",,,,OpenMM,,8.89,,2026-12-27
 md.lj-pme,cpu,"50,653 atoms",,,,LAMMPS 20250722,,7.48,,2026-12-27
 md.nanotube-stretch,cpu,"46,656 sites, four-bead chains, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.424087,LAMMPS 22 Jul 2025 Update 4,1.24801,2.94,c33979f19,2026-12-29
-md.pair-table-spline,cpu,"50653 atoms, binary liquid, 2048 RSQ nodes",1,AMD EPYC 9655 96-Core Processor,0.0230261,LAMMPS 2025.7.22.4.0,0.0478639,2.08,87101b42f,2026-12-29
 md.rpmd,cpu,,,,,OpenMM,,10.53,,2026-12-28
 md.sw,cpu,,,,,LAMMPS,,1.40,,2026-12-27
 md.temp-rescale,cpu,"46,656 LJ atoms, density 0.8, 100 steps, rescale every 10",1,AMD EPYC 9655 96-Core Processor,0.747794,LAMMPS 2025-07-22,1.35092,1.81,11ff24269,2026-12-29
@@ -130,10 +128,8 @@ scf.esp-charges,cpu,90 atoms,,,,PySCF,,4.96,,2026-12-27
 scf.fci,cpu,5 atoms,,,,PySCF,,3.80,,2026-12-27
 scf.fci,cuda,5 atoms,,,,PySCF,,15.91,,2026-12-27
 scf.g0w0,cpu,11 waters,,,,PySCF,,2.58,,2026-12-27
-scf.g0w0-linearized,cpu,"16 waters at 4 Å, STO-3G, RHF 1e-11/1e-9, native linearized G0W0",1,AMD EPYC 9655 96-Core Processor,9.60328,PySCF 2.15.1,81.6672,8.50,bc3df2064,2026-12-29
 scf.ghf,cpu,73 atoms,8,,,PySCF 2.15.1,,1.15,,2026-12-27
 scf.hf-damping,cpu,16 waters,,,,PySCF 2.15.1,,1.54,,2026-12-27
-scf.hf-diis,cpu,"88 waters, STO-3G, second oxygen z +0.0001 Bohr",1,AMD EPYC 9655 96-Core Processor,16.8723,PySCF 2.15.1,86.0292,5.10,dc669ba39,2026-12-29
 scf.hf-ecp,cpu,12 atoms,,,,PySCF 2.15.1,,1.40,,2026-12-27
 scf.hf-level-shift,cpu,30 atoms,,,,PySCF,,1.13,,2026-12-27
 scf.hf-stability,cpu,32 waters,,,,PySCF,,4.12,,2026-12-27
@@ -186,9 +182,7 @@ scf.ump2,cuda,39 atoms,2,,,PySCF 2.15.1,,1.83,,2026-12-27
 semiempirical.dftb-d3-atm,cpu,,,,,DFTB+,,4.08,,2026-12-28
 semiempirical.dftb2,cpu,,,,,DFTB+,,1.29,,2026-12-28
 semiempirical.dftb2-kpoints,cpu,,,,,DFTB+,,1.43,,2026-12-27
-semiempirical.dftb3-damping,cpu,"56 waters, 3ob-3-1, full third order, exponent 3.5, SCC 1e-10 e",1,AMD EPYC 9655 96-Core Processor,0.120323,DFTB+ 26.1,0.235963,1.96,58fa8886d,2026-12-29
 semiempirical.gfn0-forces,cpu,768 atoms,,,,xtb,,2.83,,2026-12-27
-semiempirical.gfn0-spin,cpu,"C960H1921 terminal doublet (2881 atoms), 0 K GFN0 forces, accuracy 1",1,AMD EPYC 9655 96-Core Processor,54.8575,xtb 6.8.0,87.8284,1.60,a1dff3447,2026-12-29
 semiempirical.gfn1,cpu,528 atoms,,,,xtb,,1.10,,2026-12-28
 semiempirical.gfn1,cuda,528 atoms,,,,xtb,,2.13,,2026-12-28
 semiempirical.gfn2,cpu,,,,,xtb,,1.46,,2026-12-28
@@ -198,3 +192,9 @@ semiempirical.nddo-forces-cold,cpu,384 atoms,,,,MOPAC,,3.09,,2026-12-28
 semiempirical.nddo-forces-cold,cuda,384 atoms,,,,MOPAC,,4.79,,2026-12-28
 semiempirical.xtb-bomd,cpu,,,,,xtb,,1.08,,2026-12-27
 vibration.hessian-lj,cuda,"1,000 atoms",,,,OpenMM,,54.83,,2026-12-27
+md.pair-table-spline,cpu,"50653 atoms, binary liquid, 2048 RSQ nodes",1,AMD EPYC 9655 96-Core Processor,0.0230261,LAMMPS 2025.7.22.4.0,0.0478639,2.08,87101b42f,2026-12-29
+semiempirical.gfn0-spin,cpu,"C960H1921 terminal doublet (2881 atoms), 0 K GFN0 forces, accuracy 1",1,AMD EPYC 9655 96-Core Processor,54.8575,xtb 6.8.0,87.8284,1.60,a1dff3447,2026-12-29
+component.bond.squared-distance,cpu,"46,656 atoms, 23,328 dimers, 2000 steps, density 0.8, K=2, r0=1, dt=1e-5, cutoff 2.5, skin 0.3",1,AMD EPYC 9655 96-Core Processor,0.184303,LAMMPS 22 Jul 2025 Update 4,0.22734,1.23,67cd2d257,2026-12-29
+scf.hf-diis,cpu,"88 waters, STO-3G, second oxygen z +0.0001 Bohr",1,AMD EPYC 9655 96-Core Processor,16.8723,PySCF 2.15.1,86.0292,5.10,dc669ba39,2026-12-29
+scf.g0w0-linearized,cpu,"16 waters at 4 Å, STO-3G, RHF 1e-11/1e-9, native linearized G0W0",1,AMD EPYC 9655 96-Core Processor,9.60328,PySCF 2.15.1,81.6672,8.50,bc3df2064,2026-12-29
+semiempirical.dftb3-damping,cpu,"56 waters, 3ob-3-1, full third order, exponent 3.5, SCC 1e-10 e",1,AMD EPYC 9655 96-Core Processor,0.120323,DFTB+ 26.1,0.235963,1.96,58fa8886d,2026-12-29
