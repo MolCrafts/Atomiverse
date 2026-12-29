@@ -1,6 +1,10 @@
 /// @brief Eight soft-core states evaluated on 64 snapshots, eight from each source.
 /// atv_perf run --case sampling.mbar-reduced-cpu --threads 1 --repeats 1
 /// 50,653 atoms at reduced density 0.8, cutoff 2.5 sigma, skin 0.3 sigma.
+/// On an AMD EPYC 9655, alternate five warm runs each with OpenMM 8.6.1.dev-b399af4
+/// CPU CustomNonbondedForce, one thread per program. Best times for all 512 evaluations
+/// were 13.871160 s for native Evaluate and 24.125387 s for OpenMM. In a separate
+/// alternating series, Python reduced_potentials took 15.489570 s and OpenMM 25.685109 s.
 #include "../core/perf.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
