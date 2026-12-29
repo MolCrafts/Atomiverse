@@ -40,9 +40,9 @@ component.optimizer.cg-fletcher-reeves,cuda,,,,,OpenMM,,6.93,,2026-12-27
 component.optimizer.steepest-descent,cpu,"50,001 atoms",,,,OpenMM,,25.70,,2026-12-27
 component.pair.coul-dsf,cpu,"48,668 atoms",,,,LAMMPS 20250722,,3.35,,2026-12-27
 component.pair.coul-dsf,cuda,"48,668 atoms",,,,LAMMPS 20250722,,31.24,,2026-12-27
-component.pair.coul-soft-cross,cpu,"46,656 atoms, 10 steps",1,AMD EPYC 9655 96-Core Processor,0.306541,OpenMM 8.6.1.dev-b399af4,2.89324,9.44,bcf1a27da,2026-12-29
+component.pair.coul-soft-cross,cpu,"46,656 atoms, 64 solute, 10 steps",1,AMD EPYC 9655 96-Core Processor,0.196321,OpenMM 8.6.1.dev-b399af4,2.34812,11.96,7b324bd21,2026-12-29
 component.pair.lj-expand,cpu,"48,668 atoms",,,,LAMMPS 20250722,,1.08,,2026-12-27
-component.pair.lj-soft-cross,cpu,"46,656 atoms, 10 steps",1,AMD EPYC 9655 96-Core Processor,0.153488,OpenMM 8.6.1.dev-b399af4,1.98953,12.96,bcf1a27da,2026-12-29
+component.pair.lj-soft-cross,cpu,"46,656 atoms, 64 solute, 10 steps",1,AMD EPYC 9655 96-Core Processor,0.0928376,OpenMM 8.6.1.dev-b399af4,1.36587,14.71,7b324bd21,2026-12-29
 component.pair.mie-cut,cpu,,,,,LAMMPS,,1.80,,2026-12-28
 component.pair.mie-cut,cuda,,,,,LAMMPS,,22.73,,2026-12-28
 component.pair.table,cpu,"46,656 atoms",,,,LAMMPS 20250722,,1.02,,2026-12-28
