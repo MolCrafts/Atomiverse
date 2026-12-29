@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -1732,7 +1733,12 @@ void GFN2::Evaluation::electrostatics()
     const double u0 = 2 * alpha / std::sqrt(kPi);
     const double volume = lattice->volume();
     const double zero1 = -kPi / (volume * a2);
-    const double zero3 = 4 * kPi * std::log(alpha) / volume;
+    // Finite part of 1/Gamma(s) at s=3/2 after removing the pole of
+    // the zero Fourier mode: -psi(3/2) = EulerGamma + 2 log(2) - 2.
+    const double zero3 = 2 * kPi * (2 * std::log(2 * alpha) + std::numbers::egamma - 2) / volume;
+    std::array<int, 3> reach{};
+    for (int d = 0; d < 3; ++d)
+        reach[d] = static_cast<int>(std::ceil(40. / (f.box.face_height(d) * kBohr)));
     if constexpr (!derivative)
     {
         gamma.assign(U(n_sh) * n_sh, 0.);
@@ -1759,7 +1765,19 @@ void GFN2::Evaluation::electrostatics()
             const double diagonal = f5 * inv3 - long3;
             const double axial = f5 * inv5 - long5;
             double radial = 0;
-            if (r2 <= 1600.)
+            // The short residual is summed over a parallelepiped of
+            // translations. Recover the lattice index only to test that
+            // bound. Use the original Cartesian displacement throughout.
+            bool included = true;
+            if (r2 > 1600.)
+            {
+                const auto t =
+                    f.box.to_fractional({(r[0] - xyz[a][0] + xyz[b][0]) / kBohr, (r[1] - xyz[a][1] + xyz[b][1]) / kBohr,
+                                         (r[2] - xyz[a][2] + xyz[b][2]) / kBohr});
+                for (int d = 0; d < 3; ++d)
+                    included = included && std::abs(t[d]) < reach[d] + 0.5;
+            }
+            if (included)
                 for (int i = sh0[a]; i < sh0[a + 1]; ++i)
                     for (int j = sh0[b]; j < sh0[b + 1]; ++j)
                     {
