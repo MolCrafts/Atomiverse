@@ -169,6 +169,8 @@ using namespace atv_perf::component;
 // 46,656 atoms at density 0.8, 23,328 alternating angles, periodic chains. LJ cutoff 2.5, skin 0.3.
 // Five alternating trials on AMD EPYC 9655, one thread each. Best component time 0.245272 s
 // vs LAMMPS 22 Jul 2025 Update 4 Bond 0.31849 s (mwlc only, thermo 1, dt 1e-5, run 200 twice).
+// Same melt and CPU, one shared core, best of five alternating warmed calls including neighbor setup.
+// Python Evaluate.run(frame) with shifted LJ and MWLC took 25.24 ms vs 28.34 ms for the same LAMMPS run 0.
 ATV_PERF_CASE(s, {"component.angle.mwlc-cpu", Backend::cpu, Scope::kernel, "Meltable chain bending", {"default"}})
 {
     const auto mixed = [](int side) {
