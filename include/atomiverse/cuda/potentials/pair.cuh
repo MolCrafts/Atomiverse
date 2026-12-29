@@ -31,7 +31,7 @@ class Pair : public cuda::Potential, public NeighborConsumer
 
     /// @brief The neighbor list must cover the pair interaction cutoff —
     ///        the CUDA side now reports it through the protocol like the
-    ///        CPU `PairEvaluator` (closes the historical hint gap).
+    ///        CPU `PairPotential`.
     /// @return `pair_cutoff()` [Å].
     [[nodiscard]] double neighbor_cutoff() const final { return pair_cutoff(); }
 

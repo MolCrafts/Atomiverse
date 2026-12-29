@@ -252,7 +252,7 @@ TEST(MC, BuildRejectsMissingEnergySource)
 }
 
 /// ac-001 — a nested HF node IS the energy source. RED today: `build()` throws
-/// "missing required Potential / Bias / HF / Semiempirical / PlaneWave / GPW"
+/// "missing required Potential / Bias / HF / Semiempirical / GPW"
 /// because the component-only walk skips driver nodes entirely.
 TEST(MC, BuildAcceptsNestedHfNodeAsEnergySource)
 {

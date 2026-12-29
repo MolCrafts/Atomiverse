@@ -152,8 +152,8 @@ There is **no `Capability` write-set** and no exclusive `ComponentRole`
 enum. Two orthogonal mechanisms remain:
 
 1. **Kind** — a C++ intermediate class (one header under
-   `cpu/component/`: `Potential`, `HF`, `Semiempirical`, `PlaneWave`,
-   `GPW`, `Bias`, `PathCoupling`, `Observer`, `Recorder`, `Integrator`,
+   `cpu/component/`: `Potential`, `HF`, `Semiempirical`, `GPW`,
+   `Bias`, `PathCoupling`, `Observer`, `Recorder`, `Integrator`,
    `Thermostat`, `Barostat`, `Optimizer`, `Constraint`, `Mover`).
    Presets validate with `dynamic_cast` to those types.
 2. **Role** — a `RoleFlag` bitset on `role()` (`FrameImmutable`,

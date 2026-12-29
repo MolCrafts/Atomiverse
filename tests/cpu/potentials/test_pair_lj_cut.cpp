@@ -156,7 +156,7 @@ TEST(PairLJCut, PairCutoffReportsLargestPairCutoff)
 
 TEST(PairLJCut, AsNeighborConsumerReportsConstructorCutoff)
 {
-    // PairLJCut inherits cpu::PairEvaluator, which implements
+    // PairLJCut inherits cpu::PairPotential, which implements
     // NeighborConsumer by forwarding pair_cutoff() — the consumer view
     // must report exactly the cutoff passed at construction [Å].
     cpu::PairLJCut lj(0.0104, 3.4, /*cutoff=*/6.0);

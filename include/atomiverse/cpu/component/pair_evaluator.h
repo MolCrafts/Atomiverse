@@ -35,7 +35,6 @@ class PairPotential : public Potential, public NeighborConsumer
     AccReal cutoff_;
 };
 
-using PairEvaluator = PairPotential;
 using Pair = PairPotential;
 
 } // namespace ATV::cpu
