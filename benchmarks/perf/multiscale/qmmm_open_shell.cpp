@@ -1,10 +1,12 @@
 /// @brief A methyl radical solvated by QM waters and a row of fixed MM waters.
 /// --size N gives CH3 and N-1 QM waters (neutral doublet) and 3N MM sites.
 /// Each sample starts from MINAO and includes the full list, SCF and all forces.
-/// Native command: atv_perf run --case 'multiscale.u*-qmmm-cpu' --size 4 --threads 1
-/// Python pilot, one fresh Evaluate.run vs PySCF 2.15.1 kernel and gradients on
-/// AMD EPYC 9655, one thread each, 13 QM atoms (54 AOs), 12 sites, 6-31G.
-/// UHF 2.101 vs 1.845 s, PBE UKS 4.576 vs 11.665 s (one sample, high load).
+/// atv_perf run --case multiscale.uhf-qmmm-cpu --threads 1 --size 16
+/// atv_perf run --case multiscale.uks-qmmm-cpu --threads 1 --size 10
+/// Best of five warm evaluations alternating with PySCF 2.15.1 on AMD EPYC 9655,
+/// one thread each, 6-31G, MINAO, SCF thresholds 1e-11 and 1e-8, PBE grid response.
+/// UHF (N=16, 49 QM atoms, 48 sites) took 19.5789 s vs 63.5714 s.
+/// PBE UKS (N=10, 31 QM atoms, 30 sites) took 13.1405 s vs 62.8964 s.
 #include <algorithm>
 #include <cmath>
 #include <limits>
