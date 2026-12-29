@@ -3,10 +3,10 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
-#include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
+#include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_stages.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
@@ -31,7 +31,9 @@ struct DFTB3::Molecular
     std::unique_ptr<internal::Dftb3Lattice> lattice;
     internal::ChargeMixer mixer;
     int occ;
-    std::unique_ptr<linalg::GeneralizedEigenSolver> eigen;
+    int orbital_count;
+    linalg::RealVector eps;
+    std::unique_ptr<internal::FactoredOrbitals> eigen;
     std::unique_ptr<internal::ForceScratch3ob> force;
     std::array<std::vector<AccReal>, 3> forces;
     double to_angstrom = 1, from_ev = 1, from_force = 1, from_charge = 1;
@@ -51,8 +53,11 @@ struct DFTB3::Molecular
           }},
          {scc::Phase::diagonalize, "scc_diagonalize",
           [this] {
-              eigen->solve(h, s);
-              internal::build_density(eigen->eigenvectors(), m, occ, 2, p);
+              // H is rebuilt at each shift. Reuse it for the occupied orbitals
+              // and any virtual columns needed by the response.
+              eigen->diagonalize(h, eps, [this](const auto&) { return orbital_count; });
+              eigen->backtransform(h, orbital_count);
+              internal::build_density(h, m, occ, 2, p);
           }},
          {scc::Phase::charges, "scc_charges",
           [this] {
@@ -97,12 +102,13 @@ struct DFTB3::Molecular
     Molecular(Frame& f, Runtime* parent, double beta, DftbBoundary boundary, bool need_forces)
         : n(f.nlocal()), species(n), offset(n + 1), el(n), u(n), du(n), x(n), y(n), bz(n),
           dist(boundary == DftbBoundary::cluster ? static_cast<size_t>(n) * n : 0), q(n), next(n), v(n), kernel(n),
-          mixer(beta, 6), occ(bind_atoms(f)), host(parent)
+          mixer(beta, 6), occ(bind_atoms(f)), orbital_count(occ), host(parent)
     {
         if (boundary == DftbBoundary::lattice)
             lattice = std::make_unique<internal::Dftb3Lattice>(n);
         m = offset.back();
-        eigen = std::make_unique<linalg::GeneralizedEigenSolver>(m);
+        eigen = std::make_unique<internal::FactoredOrbitals>(m);
+        eps.resize({static_cast<std::size_t>(m)});
         if (need_forces)
         {
             force = std::make_unique<internal::ForceScratch3ob>(m, occ);
@@ -207,6 +213,7 @@ struct DFTB3::Molecular
     std::pair<double, int> solve(Frame& f, const DFTB3& method, const std::array<double, 96>& derivatives)
     {
         const double rep = prepare_geometry(f, method, derivatives);
+        eigen->factor(s);
         const auto iterations = driver.run_nested(host->context(), host->frame(), method.max_iter());
         return {rep, static_cast<int>(iterations)};
     }
@@ -223,9 +230,9 @@ struct DFTB3::Molecular
         {
             for (auto& axis : forces)
                 std::ranges::fill(axis, 0.);
-            internal::analytic_forces_3ob(*force, n, m, occ, el, offset, species, x, y, bz, q, eigen->eigenvectors(),
-                                          eigen->eigenvalues(), forces[0].data(), forces[1].data(), forces[2].data(),
-                                          true, nullptr, 0, &kernel, v, p, lattice.get());
+            internal::analytic_forces_3ob(*force, n, m, occ, el, offset, species, x, y, bz, q, h, eps, forces[0].data(),
+                                          forces[1].data(), forces[2].data(), true, nullptr, 0, &kernel, v, p,
+                                          lattice.get());
             int axis = 0;
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
             {
@@ -295,13 +302,14 @@ TdDftbResult DFTB3::td_casida(const Frame& frame, int n_states, int n_occ_window
     TdDftbResult out;
     out.n_atoms = w.n;
     internal::select_casida_pairs(out, n_states, w.occ, w.m, n_occ_window, n_virt_window);
+    w.orbital_count = out.pair_virt.back() + 1;
     w.solve(whole, *this, derivatives);
     w.require_convergence();
     auto kernel = w.kernel.molecular_hessian(w.q);
     for (double& value : kernel)
         value *= units::kHartreeInEv;
-    const linalg::RealVector eps_ev = w.eigen->eigenvalues() * units::kHartreeInEv;
-    internal::solve_real_casida(out, n_states, whole, w.offset, w.s, w.eigen->eigenvectors(), eps_ev, kernel);
+    const linalg::RealVector eps_ev = w.eps * units::kHartreeInEv;
+    internal::solve_real_casida(out, n_states, whole, w.offset, w.s, w.h, eps_ev, kernel);
     return out;
 }
 } // namespace ATV::cpu::semiempirical
