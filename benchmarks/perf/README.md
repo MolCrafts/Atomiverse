@@ -109,16 +109,17 @@ Fit the central 19³ atoms (6,859) with a 0.1 eV initial hill, 0.25 Å width,
 This closed-form check has no reference runtime.
 
 Best seconds from five alternating pairs on one AMD EPYC 9655 thread
-(one-minute load 148–204), with profiling off and setup excluded.
+(one-minute load 151–178 native, 145–197 Python), with profiling off and setup excluded.
 Both builds used the same benchmark source.
 
-| 50,653 atoms, 100 steps | `59c3cca97d` | `b39870506f` |
+| 50,653 atoms, 100 steps | `7662a33a89` | `7cf9266f0c` |
 | --- | ---: | ---: |
-| Native `short-blocks` | 0.817744 | 0.873131 |
-| Native `rmsd` | 0.876232 | 0.826654 |
-| Python one-step calls | 1.503967 | 1.513432 |
+| Native `short-blocks` | 0.555179 | 0.568269 |
+| Native `rmsd` | 0.553967 | 0.593266 |
+| Python one-step calls | 2.069532 | 1.791749 |
 
 For the Python row use the same interior tags and the NumPy velocity recipe below.
+Set `md.enable_profiling("off")` before setup.
 After `md.run(frame, 0)`, time `for _ in range(100): md.run(frame, 1)` with
 `time.perf_counter()`, including Frame conversion. Warm up on a separate Frame.
 
