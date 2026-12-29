@@ -64,6 +64,37 @@ def test_directional_splitting(tensor, eps, shift):
         assert np.all(abs(values[:, 5] - analytic[5] - shift) <= np.maximum(1e-12, 1e-8 * shift))
 
 
+def test_reversing_direction_preserves_the_longitudinal_split():
+    unit = cell()
+    result = atv.vibration.Phonon().run_from_cartesian(unit, SPRING)
+    w = atv.vibration.PhononDispersion().gamma_frequencies_cm(
+        result,
+        unit,
+        directions=[[1, 2, 3], [-1, -2, -3]],
+        born_charges=[np.eye(3), -np.eye(3)],
+        dielectric=4 * np.eye(3),
+    )
+    squared = w * abs(w)
+    scale = result.frequencies[-1] ** 2
+    assert np.all(abs(squared[0] - squared[1]) / scale <= 1e-12)
+    assert np.all(abs(squared[:, 3:5] / scale - 1) <= 1e-12)
+    assert np.all(squared[:, 5] > scale)
+
+
+def test_oblique_projection_mixes_unequal_optical_modes():
+    unit = cell()
+    h = np.kron([[1, -1], [-1, 1]], np.diag([1.0, 3.0, 6.0]))
+    result = atv.vibration.Phonon().run_from_cartesian(unit, h)
+    w = atv.vibration.PhononDispersion().gamma_frequencies_cm(
+        result, unit, directions=[[1, 0, 0]], born_charges=[B, -B], dielectric=EPS
+    )
+    # Bᵀx = (2, 1, 0), εxx = 4. The xy block gains ISO times [[4, 2], [2, 1]].
+    xx, yy = TO2 / 2 + 4 * ISO, 1.5 * TO2 + ISO
+    center = (xx + yy) / 2
+    radius = np.hypot((xx - yy) / 2, 2 * ISO)
+    check_squared(w, np.array([[0.0, 0, 0, center - radius, center + radius, 3 * TO2]]))
+
+
 @pytest.mark.parametrize("project", [False, True])
 def test_origin_convention_and_path_independence(project):
     unit = cell()

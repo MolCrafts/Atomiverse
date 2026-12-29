@@ -880,14 +880,22 @@ def rigid_nvt_samples(rotation):
         yield rb.rotational_energy if rotation else rb.translational_energy
 
 
-@dataclass(frozen=True)
 class PolarSpectrum(Case):
-    name: str
-    system: System
-    needs: tuple[str, ...] = ("ATV_BUILD_VIB",)
+    name = "phonon-polar-splitting"
+    needs = ("ATV_BUILD_VIB",)
 
-
-POLAR_SPRING = PolarSpectrum(
-    "phonon-polar-splitting",
-    System(np.array([11, 17]), np.array([[0.0, 0.0, 0.0], [2.5, 2.5, 2.5]]), 5 * np.eye(3), "metal"),
-)
+    def translation_residual(self):
+        unit = System(np.array([11, 17]), np.array([[0.0, 0.0, 0.0], [2.5, 2.5, 2.5]]), 5 * np.eye(3), "metal").frame()
+        h = np.kron([[2.0, -2.0], [-2.0, 2.0]], np.eye(3))
+        result = atv.vibration.Phonon().run_from_cartesian(unit, h)
+        w = atv.vibration.PhononDispersion().gamma_frequencies_cm(
+            result,
+            unit,
+            directions=[[1, 2, 3], [-1, -2, -3]],
+            born_charges=[np.eye(3), -np.eye(3)],
+            dielectric=4 * np.eye(3),
+        )
+        # Compare squared frequencies so acoustic roundoff stays linear.
+        squared = w * abs(w)
+        scale = result.frequencies[-1] ** 2
+        return abs(squared[:, :3]) / scale, 1e-12, "1"

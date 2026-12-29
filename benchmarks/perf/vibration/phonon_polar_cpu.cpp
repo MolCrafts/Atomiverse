@@ -1,7 +1,5 @@
-// Alternating Na/Cl ring, 16 sites, k = 2 eV/Å² in a 10 Å cube. Gonze & Lee (1997) trace.
-// atv_perf run --case vibration.phonon-polar-cpu --threads 1 --warmup 1 --repeats 5 --json -
-// AMD EPYC 9655, one thread, load 138–143. Best of five samples of 48 calls, per 101 directions:
-// 4.595 ms native and 4.818 ms via PhononDispersion.gamma_frequencies_cm. Closed form has no runtime.
+// Alternating Na/Cl ring, k = 2 eV/Å² in a 10 Å cube. Gonze & Lee (1997) trace.
+// --size selects an even site count (default 16). Each call covers 101 directions.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
@@ -24,18 +22,16 @@ ATV_PERF_CASE(s, {"vibration.phonon-polar-cpu",
                   "Directional polar Gamma spectra of an alternating spring ring",
                   {"ring"}})
 {
-    constexpr int sites = 16;
+    const int sites = s.size(16);
+    if (sites < 4 || sites % 2 != 0)
+        throw std::invalid_argument("An alternating ring needs an even --size of at least 4 sites");
     constexpr int count = 101;
-    constexpr int batches = 48;
     using Tensor = std::array<std::array<double, 3>, 3>;
     const Tensor dielectric{{{4, 1, 0}, {1, 5, 0}, {0, 0, 6}}};
     std::vector<Tensor> born(sites);
-    ATV::cpu::Frame unit(sites);
-    unit.box = ATV::cpu::Box::cubic(10);
     xt::xtensor<double, 2> h = xt::zeros<double>({3 * sites, 3 * sites});
     for (int i = 0; i < sites; ++i)
     {
-        unit.span(ATV::kAtom_atomic_number)[i] = i % 2 == 0 ? 11 : 17;
         const double sign = i % 2 == 0 ? 1.0 : -1.0;
         born[i] = {{{2 * sign, sign, 0}, {0, 3 * sign, 0}, {0, 0, sign}}};
         for (int a = 0; a < 3; ++a)
@@ -55,11 +51,15 @@ ATV_PERF_CASE(s, {"vibration.phonon-polar-cpu",
     PhononDispersion path;
     std::vector<std::vector<double>> rows;
     auto compute = [&] {
-        for (int i = 0; i < batches; ++i)
-            rows = path.gamma_frequencies_cm(h, unit, 1, 1, 1, directions, born, dielectric);
+        ATV::cpu::Frame unit(sites);
+        unit.box = ATV::cpu::Box::cubic(10);
+        auto numbers = unit.span(ATV::kAtom_atomic_number);
+        for (int i = 0; i < sites; ++i)
+            numbers[i] = i % 2 == 0 ? 11 : 17;
+        rows = path.gamma_frequencies_cm(h, unit, 1, 1, 1, directions, born, dielectric);
     };
     s.warmup(compute);
-    s.measure(batches * count, "direction", compute);
+    s.measure(1, "call", compute);
 
     const double mass_sum = (sites / 2.0) * (1 / 22.98976928 + 1 / 35.45);
     const double base = 12 * nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2 * mass_sum;

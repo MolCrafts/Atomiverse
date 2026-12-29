@@ -1,11 +1,11 @@
-"""The Hessian is the derivative of the forces and knows the motions that cost nothing."""
+"""Rigid translations cost no energy. The Hessian also gives the change in forces."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, POLAR_SPRING, Case, PolarSpectrum, cases, method
+from catalog import FORCE, Case, PolarSpectrum, cases, method
 from systems import System, argon_crystal, chain, water
 
 
@@ -57,9 +57,15 @@ class Curvature(Case):
     def needs(self) -> tuple[str, ...]:
         return (*method(self.forces).needs, *self.extra)
 
+    def translation_residual(self, hessian):
+        # A shift of the whole system changes no force: the acoustic sum rule.
+        n = hessian.shape[0] // 3
+        shifts = np.tile(np.eye(3), (n, 1))
+        return abs(hessian @ shifts), self.error * np.sqrt(n), "eV/A^2"
+
 
 ROWS = [
-    POLAR_SPRING,
+    PolarSpectrum(),
     Curvature("rhf-analytic", water, _rhf, "rhf", (), 1e-4),
     Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
     Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),
@@ -74,8 +80,16 @@ ROWS = [
 ]
 
 
-@cases("row", (row for row in ROWS if isinstance(row, Curvature)))
-def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row, baseline, check):
+@cases("row", ROWS)
+def test_rigid_translations_cost_no_energy(row, baseline, check):
+    if isinstance(row, Curvature):
+        shift = row.translation_residual(_check_hessian(row, baseline, check))
+    else:
+        shift = row.translation_residual()
+    check("shift", *shift)
+
+
+def _check_hessian(row, baseline, check):
     system, solve = row.system(), method(row.forces)
     n = len(system.numbers)
     hessian = np.reshape(row.hessian(system), (3 * n, 3 * n))
@@ -87,33 +101,10 @@ def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row, base
     slope = (solve(system.moved(step), FORCE).forces - solve(system.moved(-step), FORCE).forces) / 2e-3
     check("slope", abs(hessian @ direction.ravel() + slope.ravel()), row.error, "eV/A^2")
 
-    # A shift of the whole system changes no force: the acoustic sum rule.
-    shifts = np.tile(np.eye(3), (n, 1))
-    check("shift", abs(hessian @ shifts), row.error * np.sqrt(n), "eV/A^2")
     if system.cell is None:
         # A turn takes the forces with it, at rest or not.
         start = baseline(solve) if row.system is solve.system else solve(system, FORCE)
         for name, axis in zip("xyz", np.eye(3), strict=True):
             turned = hessian @ np.cross(axis, system.xyz).ravel()
             check(f"turn_{name}", abs(turned + np.cross(axis, start.forces).ravel()), 2 * row.error, "eV/A")
-
-
-@cases("row", (row for row in ROWS if isinstance(row, PolarSpectrum)))
-def test_neutral_polar_correction_leaves_rigid_translations_free(row, check):
-    unit = row.system.frame()
-    h = np.kron([[2.0, -2.0], [-2.0, 2.0]], np.eye(3))
-    result = atv.vibration.Phonon().run_from_cartesian(unit, h)
-    w = atv.vibration.PhononDispersion().gamma_frequencies_cm(
-        result,
-        unit,
-        directions=[[1, 2, 3], [-1, -2, -3]],
-        born_charges=[np.eye(3), -np.eye(3)],
-        dielectric=4 * np.eye(3),
-    )
-    # Compare squared frequencies so acoustic roundoff stays linear.
-    squared = w * abs(w)
-    scale = result.frequencies[-1] ** 2
-    check("translation", abs(squared[:, :3]) / scale, 1e-12, "1")
-    check("reversal", abs(squared[0] - squared[1]) / scale, 1e-12, "1")
-    check("transverse", abs(squared[:, 3:5] / scale - 1), 1e-12, "1")
-    check("positive_split", (squared[:, 5] <= scale).astype(float), 0, "1")
+    return hessian
