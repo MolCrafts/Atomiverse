@@ -18,22 +18,21 @@ using namespace atv_perf;
 
 ATV_PERF_CASE(s, {"gpw.vv10-cpu", Backend::cpu, Scope::warm_e2e, "GPW PBE + original VV10, periodic water", {"energy"}})
 {
-    constexpr int side = 4;
-    constexpr int atoms = 3 * side * side * side;
+    constexpr int nx = 4, ny = 4, nz = 3;
+    constexpr int atoms = 3 * nx * ny * nz;
     constexpr double spacing = 3.15; // Å
     constexpr double dx[] = {0., 0.7586, -0.7586};
-    constexpr double edge = side * spacing;
     cpu::Frame cell(atoms);
-    cell.box = cpu::Box::orthorhombic(edge, edge, edge);
+    cell.box = cpu::Box::orthorhombic(nx * spacing, ny * spacing, nz * spacing);
     for (int i = 0; i < atoms; ++i)
     {
         const int site = i / 3;
         const int atom = i % 3;
         cell.span(kAtom_atomic_number)[i] = atom == 0 ? 8 : 1;
-        const int plane = site / (side * side);
+        const int plane = site / (ny * nz);
         cell.span(kAtom_x)[i] = spacing * (plane + 0.5) + dx[atom];
-        cell.span(kAtom_y)[i] = spacing * (site / side % side + 0.5);
-        cell.span(kAtom_z)[i] = spacing * (site % side + 0.5) + (atom == 0 ? 0. : 0.5043);
+        cell.span(kAtom_y)[i] = spacing * (site / nz % ny + 0.5);
+        cell.span(kAtom_z)[i] = spacing * (site % nz + 0.5) + (atom == 0 ? 0. : 0.5043);
     }
     using namespace cpu::gpw;
     using molrs::Element;
