@@ -32,13 +32,13 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/record/xyz_recorder.h"
+#include "cpu/record/mrec_helpers.h"
 
 #ifdef ATV_HAS_MINIMIZER
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 
 #include "cpu/minimize/minimize_output_helpers.h"
-#include "cpu/record/mrec_helpers.h"
 #endif
 
 using namespace ATV;

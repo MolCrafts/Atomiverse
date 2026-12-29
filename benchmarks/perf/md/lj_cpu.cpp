@@ -312,7 +312,7 @@ std::vector<double> forces_by_tag(const cpu::Frame& f)
 ATV_PERF_CASE(s, {"md.lj-cpu",
                   Backend::cpu,
                   Scope::steady_loop,
-                  "CPU MD steps: LJ, EAM or SW+LJ crystal (compare/lj-lammps)",
+                  "CPU MD steps: LJ, EAM or SW+LJ crystal",
                   {"lj", "eam", "sw-lj"},
                   0.03,
                   1e-5})
