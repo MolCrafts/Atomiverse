@@ -499,6 +499,8 @@ double PbMolecular::reaction(const Frame& frame, double coulomb)
     const auto q = frame.span(kAtom_charge);
     const Grid grid = lattice(shape_);
     const double kh = kappa_ * h_;
+    if (!state_->workspace)
+        throw std::logic_error("PbMolecular: grid workspace was not prepared");
     auto& work = *state_->workspace;
     auto& charge = work.charge;
     auto& wet = work.wet;
