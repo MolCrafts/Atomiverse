@@ -96,7 +96,10 @@ ImplementationFileExtensions: [c, cc, cpp, cxx, cu]
 ExcludeHeaderFilterRegex: '/(basis_data|xc/wb97m|include/atomiverse/cuda)/|lebedev_data'
 FormatStyle: file
 # The compile commands are those of GCC: its precompiled header and its own warnings mean nothing to clang.
-ExtraArgsBefore: ['-Wno-ignored-gch', '-Wno-unknown-warning-option']
+# The static analyzer finishes a function within max-nodes states, or not at all: then the default of
+# 225000 costs 3 to 7 s for each instantiation of a template. (CheckOptions does not reach this one.)
+ExtraArgsBefore: ['-Wno-ignored-gch', '-Wno-unknown-warning-option',
+                  '-Xclang', '-analyzer-config', '-Xclang', 'max-nodes=30000']
 CheckOptions:
   readability-function-cognitive-complexity.IgnoreMacros: true
   readability-function-cognitive-complexity.Threshold: 50
