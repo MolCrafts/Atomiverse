@@ -38,7 +38,7 @@ Record of the comparison with the reference program: [`regressions/md/polarizabl
 
 ### Self-consistent dipoles in Python
 
-Use `atv.potentials.PimInducedDipole` with a local driver that holds the
+Use `atv.potentials.pair.PimInducedDipole` with a local driver that holds the
 whole frame. This example uses `metal` units. It evaluates the polarization of a pair, then
 takes one 1 fs step under its polarization forces alone. For a full ion
 model, add permanent charge–charge Coulomb and short-range interactions
@@ -62,7 +62,7 @@ atoms.insert("charge", np.array([1.0, -1.0]))
 atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
 frame["atoms"] = atoms
 
-pim = atv.potentials.PimInducedDipole(20.0, [1.0, 1.5])
+pim = atv.potentials.pair.PimInducedDipole(20.0, [1.0, 1.5])
 pim.set_damping(0.39, tt_b=1.5)
 pim.set_convergence(1e-14)
 pim.set_max_iter(500)

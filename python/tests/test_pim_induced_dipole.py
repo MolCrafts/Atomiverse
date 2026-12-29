@@ -125,7 +125,7 @@ def _check(actual, expected):
 def test_run_matches_longitudinal_solution(driver, delta, alpha, a, b, m0, m1, energy, fx):
     sim, steps = driver
     frame = _dimer(delta)
-    pim = atv.potentials.PimInducedDipole(20, alpha)
+    pim = atv.potentials.pair.PimInducedDipole(20, alpha)
     pim.set_damping(a, b)
     pim.set_convergence(1e-14)
     pim.set_max_iter(500)
@@ -145,8 +145,15 @@ def test_run_matches_longitudinal_solution(driver, delta, alpha, a, b, m0, m1, e
     _check(frame.meta["stress"], virial[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]])
 
 
+def test_pim_exported_only_from_pair():
+    assert "PimInducedDipole" in atv.potentials.pair.__all__
+    assert atv.potentials.pair.PimInducedDipole is _cpp.PimInducedDipole
+    assert "PimInducedDipole" not in atv.potentials.__all__
+    assert not hasattr(atv.potentials, "PimInducedDipole")
+
+
 def test_parameters_and_results_are_read_only():
-    pim = atv.potentials.PimInducedDipole(cutoff=20, alpha_by_type=_ALPHA)
+    pim = atv.potentials.pair.PimInducedDipole(cutoff=20, alpha_by_type=_ALPHA)
     assert pim.device == "cpu"
     assert pim.cutoff == 20 and pim.alpha_by_type == list(_ALPHA)
     assert pim.thole_a == 0.39 and pim.tt_b is None
@@ -178,7 +185,7 @@ def test_parameters_and_results_are_read_only():
 
 @pytest.mark.parametrize("a,b", [(0, None), (None, -1), (np.nan, 1), (1, np.inf)])
 def test_set_damping_rejects_invalid_values(a, b):
-    pim = atv.potentials.PimInducedDipole(20, _ALPHA)
+    pim = atv.potentials.pair.PimInducedDipole(20, _ALPHA)
     with pytest.raises(ValueError, match="finite"):
         pim.set_damping(a, b)
     assert pim.thole_a == 0.39 and pim.tt_b is None
@@ -187,7 +194,7 @@ def test_set_damping_rejects_invalid_values(a, b):
 def test_set_evaluator_keeps_temporary_alive(driver):
     sim, steps = driver
     sim.set_neighbor(atv.neighbor.NeighborList(20, 0.5))
-    sim.set_evaluator(atv.potentials.PimInducedDipole(20, _ALPHA))
+    sim.set_evaluator(atv.potentials.pair.PimInducedDipole(20, _ALPHA))
     gc.collect()
     frame = _dimer()
     sim.run(frame, *steps)
@@ -196,7 +203,7 @@ def test_set_evaluator_keeps_temporary_alive(driver):
 
 def test_run_refreshes_solution_and_preserves_snapshots(driver):
     sim, steps = driver
-    pim = atv.potentials.PimInducedDipole(20, _ALPHA)
+    pim = atv.potentials.pair.PimInducedDipole(20, _ALPHA)
     sim.set_neighbor(atv.neighbor.NeighborList(20, 0.5)).set_evaluator(pim)
     sim.run(_dimer(), *steps)
     tags, moments = pim.dipole_tags, pim.last_mu
@@ -212,7 +219,7 @@ def test_run_refreshes_solution_and_preserves_snapshots(driver):
 @needs_neighbor
 def test_evaluate_converts_dipoles_between_run_and_frame_units():
     frame = _dimer()
-    pim = atv.potentials.PimInducedDipole(2, [0.001, 0])
+    pim = atv.potentials.pair.PimInducedDipole(2, [0.001, 0])
     sim = atv.Evaluate(units="nano")
     sim.set_neighbor(atv.neighbor.NeighborList(2, 0.05)).set_evaluator(pim).run(frame)
     # One active site, alpha / r² in e·nm on the evaluator and e·Å on the input frame.
@@ -226,7 +233,7 @@ def test_evaluate_converts_dipoles_between_run_and_frame_units():
 def test_set_damping_refreshes_first_verlet_kick():
     continued, fresh = _dimer(), _dimer()
     for frame in (continued, fresh):
-        pim = atv.potentials.PimInducedDipole(20, _ALPHA)
+        pim = atv.potentials.pair.PimInducedDipole(20, _ALPHA)
         md = atv.md.MD(units="metal").set_integrator(atv.md.integrator.VelocityVerlet(0.001))
         md.set_neighbor(atv.neighbor.NeighborList(20, 0.5)).set_evaluator(pim)
         if frame is continued:
@@ -240,7 +247,7 @@ def test_set_damping_refreshes_first_verlet_kick():
 @needs("ATV_BUILD_MD")
 def test_md_step_updates_induced_dipoles():
     md = atv.md.MD(units="metal").set_integrator(atv.md.integrator.VelocityVerlet(0.001))
-    pim = atv.potentials.PimInducedDipole(20, [1, 0])
+    pim = atv.potentials.pair.PimInducedDipole(20, [1, 0])
     md.set_neighbor(atv.neighbor.NeighborList(20, 0.5)).set_evaluator(pim)
     # Reverse the spatial order across a bin boundary to exercise molpy row restoration.
     frame = _dimer((-3, 0, 0))
@@ -258,7 +265,7 @@ def test_md_step_updates_induced_dipoles():
 @pytest.mark.parametrize("missing", ["charge", "type_id"])
 def test_run_requires_atom_inputs(driver, missing):
     sim, steps = driver
-    sim.set_neighbor(atv.neighbor.NeighborList(20, 0.5)).set_evaluator(atv.potentials.PimInducedDipole(20, _ALPHA))
+    sim.set_neighbor(atv.neighbor.NeighborList(20, 0.5)).set_evaluator(atv.potentials.pair.PimInducedDipole(20, _ALPHA))
     with pytest.raises((RuntimeError, ValueError, IndexError), match=missing):
         sim.run(_dimer(missing=missing), *steps)
 
@@ -268,14 +275,14 @@ def test_run_requires_covering_list(driver, cutoff):
     sim, steps = driver
     if cutoff is not None:
         sim.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.5))
-    sim.set_evaluator(atv.potentials.PimInducedDipole(20, _ALPHA))
+    sim.set_evaluator(atv.potentials.pair.PimInducedDipole(20, _ALPHA))
     with pytest.raises((RuntimeError, ValueError), match=r"(?i)neighbor|cutoff"):
         sim.run(_dimer(), *steps)
 
 
 def test_run_reports_unconverged_dipoles(driver):
     sim, steps = driver
-    pim = atv.potentials.PimInducedDipole(20, _ALPHA)
+    pim = atv.potentials.pair.PimInducedDipole(20, _ALPHA)
     pim.set_damping(None)
     pim.set_max_iter(1)
     sim.set_neighbor(atv.neighbor.NeighborList(20, 0.5)).set_evaluator(pim)

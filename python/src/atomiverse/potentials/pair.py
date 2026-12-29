@@ -1,6 +1,9 @@
 """Pair (non-bonded) potentials — ``cpu/potentials/`` pair styles.
 
-A *pair style* gives the energy of one pair of atoms as a function of their
+:data:`PimInducedDipole` solves for all induced dipoles together using the
+neighbor pairs inside the cutoff. Its polarization energy is many-body.
+
+A pairwise additive style gives the energy of one pair of atoms as a function of their
 separation ``r``; the total is the sum over all pairs. Every style here is
 *truncated* at a cutoff ``r_c`` [length] — pairs farther apart are skipped — which
 is what keeps the sum affordable at scale and is defensible because these
@@ -109,6 +112,10 @@ CoulCut = _cpp.PairCoulCut
 #: Fixed Gaussian and point charges for Evaluate, with optional self energy.
 GaussianCoul = _cpp.PairGaussianCoul
 
+#: Self-consistent polarization for Evaluate and MD. Supply cutoff [length]
+#: and alpha_by_type [length³]. Add permanent charge interactions separately.
+PimInducedDipole = _cpp.PimInducedDipole
+
 #: Normalized Mie well. Use MieCut(epsilon, sigma, n, m, cutoff) or
 #: MieCut(coeffs, cutoff, mix="geometric") with a covering NeighborList.
 MieCut = _cpp.PairMieCut
@@ -196,6 +203,7 @@ __all__ = [
     "LJTypeCoeff",
     "MieCut",
     "Morse",
+    "PimInducedDipole",
     "R4TypeCoeff",
     "Table",
     "Yukawa",
