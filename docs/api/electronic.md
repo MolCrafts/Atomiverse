@@ -251,6 +251,14 @@ Its array properties return independent NumPy copies of the energies in eV
 The `channel` value `ExcitationChannel.singlet` is a placeholder for UKS.
 Both `tda` and `alda` are true. Dipole signs depend on the eigenvector phase.
 
+For full LSDA response, `TDDFT<UKS>::calc_forces(frame, state=0)` gives
+the negative gradient of the total excited-state energy as 3N values in
+atom order. The Python [radical example](../user-guide/python.md#total-forces-on-an-excited-radical)
+uses `atv.scf.TDDFT(mf)` and returns an owned float64 array of shape
+`(N, 3)` in Frame units. Only isolated zero-based roots of a stable,
+canonical all-electron vacuum UKS reference are accepted. A new reference
+is solved for each call.
+
 Python `UHF.spin_square()` and `UKS.spin_square()` read the converged
 determinant after `calc_energy(frame)` or `calc_forces(frame)`. The return value is a
 single dimensionless ⟨S²⟩. On both classes, `spin_contamination()` returns

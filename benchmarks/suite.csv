@@ -1,0 +1,2 @@
+case,roadmap,program,options
+scf.uks-tddft-forces,excited-states/uks-lsda-tddft-total-forces,PySCF,--threads 1
