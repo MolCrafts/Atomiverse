@@ -308,8 +308,10 @@ void Rpmd::assemble(const units::UnitSystem& system, double omega, double scale)
     md_->enable_profiling(ProfileLevel::off);
     std::optional<internal::LocalPile> thermostat;
     if (pile_)
+    {
         thermostat.emplace(p_, 3ULL * band_->frame(0).nlocal(), 1., p_ * system.thermal_energy(temperature_),
                            omega * omega, dt_, pile_->tau, pile_->seed);
+    }
     md_->set_integrator(RingIntegrator{*band_, omega, dt_, scale, std::move(thermostat)});
     md_->set_evaluator(RingForces{*band_, fast_, slow_});
     md_->build();

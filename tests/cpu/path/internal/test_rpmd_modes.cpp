@@ -56,7 +56,7 @@ TEST(RpmdModes, PileHalfStepMatchesOddAndEvenImpulseAtBatchTail)
         cpu::ReplicaSet ring(frame, cpu::IdentityReplication(std::vector<double>(p)));
         for (int i : {n - 2, n - 1})
             ring.frame(0).span(kAtom_vz)[i] = 1;
-        RpmdModes modes(ring, 3, .002, 0, 2.5, LocalPile(p, 3 * n, 1., p * .8, 9., .002, .04, 41));
+        RpmdModes modes(ring, 3, .002, 0, 2.5, LocalPile(p, 3ULL * n, 1., p * .8, 9., .002, .04, 41));
         modes.pile_half_step();
         for (int j = 0; j < p; ++j, ++row)
         {
@@ -82,7 +82,7 @@ TEST(RpmdModes, PileHalfStepSamplesConditionalGaussianByMassAndMode)
         frame.span(kAtom_mass)[i] = 1 + i % 2;
     cpu::ReplicaSet ring(frame, cpu::IdentityReplication(std::vector<double>(p)));
     std::fill_n(ring.frame(0).span(kAtom_vx).data(), 2 * count, 1.);
-    RpmdModes modes(ring, 3, .002, 0, 2.5, LocalPile(p, 6 * count, 1., p * .8, 9., .002, .04, 41));
+    RpmdModes modes(ring, 3, .002, 0, 2.5, LocalPile(p, 6ULL * count, 1., p * .8, 9., .002, .04, 41));
     modes.pile_half_step();
     for (int j = 0; j < p; ++j)
     {
@@ -92,7 +92,8 @@ TEST(RpmdModes, PileHalfStepSamplesConditionalGaussianByMassAndMode)
         for (int group : {0, 1})
         {
             const double variance = p * .8 * (1 - a * a) / (2.5 * (group + 1));
-            double sum = 0, squares = 0;
+            double sum = 0;
+            double squares = 0;
             for (int i = group; i < 2 * count; i += 2)
             {
                 double value = 0;
