@@ -88,6 +88,35 @@ def test_setters_name_the_refused_parameter(h, call, name):
         call(GpwDft([h], 80, "PBE"))
 
 
+def test_vv10_grid_snapshot(h):
+    import atomiverse as atv
+
+    frame = hydrogen()
+    method = atv.gpw.GpwDft([h], 8, "PBE")
+    method.set_max_iter(1)
+    method.set_dispersion(atv.gpw.NonlocalCorrelation.vv10)
+    assert method.dispersion == atv.gpw.NonlocalCorrelation.vv10
+    method.build(frame)
+    result = method.calc_energy(frame)
+    density = result.vv10_density
+    potential = result.vv10_potential
+    assert density.shape == potential.shape == tuple(result.vv10_shape)
+    assert np.shares_memory(density, result.vv10_density)
+    assert np.shares_memory(potential, result.vv10_potential)
+    for field in (density, potential):
+        assert field.flags.c_contiguous and np.isfinite(field).all()
+        with pytest.raises(ValueError, match="read-only"):
+            field[0, 0, 0] = 0
+    saved = density.copy(), potential.copy()
+    method.set_dispersion(atv.gpw.NonlocalCorrelation.rvv10)
+    method.build(frame)
+    revised = method.calc_energy(frame)
+    assert revised.vv10_density is revised.vv10_potential is revised.vv10_shape is None
+    assert revised.e_disp != result.e_disp
+    np.testing.assert_array_equal(density, saved[0])
+    np.testing.assert_array_equal(potential, saved[1])
+
+
 def test_parameters_read_back(h):
     method = GpwDft([h], 80, "PBE", subgrid_cutoffs_ry=[20])
     assert (method.cutoff_ry, method.subgrid_cutoffs_ry, method.ngrids) == (80, [20], 2)

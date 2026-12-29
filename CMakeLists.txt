@@ -1192,6 +1192,7 @@ if(ATV_BUILD_GPW)
             # not the molecular dispersion path shared with Gaussian SCF.
             src/cpu/gpw/internal/vdw_df.cpp
             src/cpu/gpw/internal/vdw_df_kernel_data.cpp
+            src/cpu/gpw/internal/vv10.cpp
             src/cpu/gpw/internal/rvv10.cpp
             src/cpu/gpw/internal/rvv10_kernel_data.cpp
             src/cpu/gpw/internal/poisson_fft.cpp

@@ -343,7 +343,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | XDM | ◐ | ◐ | ◐ | CPU and CUDA molecular `scf::XDM` on matched neutral restricted H/O STO-3G determinants with supplied atom splines, two-body BJ energy and fixed-parameter forces ([postg pins and componentwise CPU/CUDA replay][mol-xdm]). No density response. [gpw/xdm][gpw-xdm]: free-atom path; numerical pins are independent Python reimplementations, not an accepted external oracle; private-header leaks also remain |
 | vdW-DF / rVV10 | ○ | ✓ | ○ | [gpw/vdw-df][gpw-vdw]: SC nonlocal potential + F/σ in the recorded envelope |
 | vdW-DF2 / optB88-vdW | ○ | ◐ | ○ | Same kernel path; no end-to-end pin (cases removed) |
-| VV10 (stock) | ○ | ○ | ○ | **Blocked** in GPW — no CP2K `TYPE VV10`; molecular RKS/UKS have it as part of ωB97M-V |
+| VV10 (stock) | ○ | ✓ | ○ | CPU GPW supports self-consistent original VV10 with [periodic PySCF 2.15.1 energy and potential pins](../../tests/cpu/gpw/internal/test_vv10.cpp) and the [`gpw-vv10` force regression](../../regressions/catalog.py). CP2K 2026.2 offers only revised VV10 in its nonlocal dispersion options. Molecular RKS and UKS include VV10 in ωB97M-V. |
 
 GPW dispersion has Γ and multi-k, RKS and UKS paths, with uneven evidence.
 An energy pin does not close force/stress coverage, and an independent Python
