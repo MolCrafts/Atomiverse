@@ -235,9 +235,13 @@ void PairE3B::compute(const LaunchContext& ctx)
             wi.donated[h] += pair.reverse[h].weight;
         }
         if (cache_.size() < cache_.capacity())
+        {
             cache_.push_back(pair);
+        }
         else if (suffix.row == list.inum)
+        {
             suffix = cursor;
+        }
     };
     for_each_pair(ctx, {0, 0}, process);
     for (const auto& pair : cache_)
