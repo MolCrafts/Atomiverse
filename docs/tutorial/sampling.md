@@ -713,6 +713,7 @@ compute potential energy. The iterator ignores any energy stored on the
 input and raises `ValueError` for charge-only evaluators such as `GasteigerCharges`.
 
 ```python
+import atomiverse as atv
 import molpy
 import numpy as np
 from atomiverse import Evaluate
@@ -926,3 +927,57 @@ is singular at 1, so omit that endpoint. To evaluate soft Coulomb instead,
 import `CoulSoft` from the same module, supply `CoulSoft(cutoff=8, sigma_c=3)`
 and include a per-atom `charge` column in elementary charges. Collect the
 energy differences over an ensemble for subsequent free-energy analysis.
+
+## Measure switching work
+
+Call `switching_work` once per trajectory. For $K$ switches, pass $K+1$
+couplings in protocol order and $K$ Frames taken just before the switches.
+The window evaluates both endpoints on each Frame, so the signed increment is
+$U(\lambda_{i+1}, x_i) - U(\lambda_i, x_i)$. Motion between Frames contributes
+no work. The sum has the run's energy units. It requires no temperature or
+derivative integration.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+window = atv.perturbation.SoftCorePerturbation(
+    atv.potentials.pair.LJSoft(1, 1, 3, alpha=0.5, p=2),
+    atv.neighbor.NeighborList(3, 0.3),
+    units="lj",
+)
+frames = []
+for step, distance in [(10, 1.0), (20, 1.2), (30, 1.1)]:
+    frame = molpy.Frame()
+    atv.units.annotate(frame, "lj")
+    frame.meta["trajectory_id"] = "pull"
+    frame.meta["step"] = step
+    frame.box = molpy.Box.cube(12.0)
+    atoms = molpy.Block()
+    atoms.insert("x", np.array([5.0, 5.0 + distance]))
+    for axis in "yz":
+        atoms.insert(axis, np.full(2, 5.0))
+    atoms.insert("mass", np.ones(2))
+    atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+    atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+    frame["atoms"] = atoms
+    frames.append(frame)
+
+work = window.switching_work(frames, [0, 0.5, 0.5, 1])
+for switch in work.steps:
+    print(switch.step, switch.increment, switch.endpoints.energy_b)
+print(work.trajectory_id, work.last_step, work.total_work, work.units_style)
+```
+
+Use a common nonempty string or integer `trajectory_id` and distinct integer
+`step` labels. Gaps are fine. The method reads Frames in input order and
+requires the same declared run units, LJ reference, atom order, identities,
+charges and bonded tables throughout. Use tags to distinguish equal atoms.
+The same coupling limits apply as for `run`.
+
+The middle switch here does zero work despite the change in distance.
+Each evaluated Frame retains the energy, forces and virial at its second
+coupling, even for a repeated coupling or if a later input fails.
+On a frozen path the total reduces to the final energy minus the initial
+energy. On a moving path the final forces describe only the final endpoint.

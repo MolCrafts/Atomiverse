@@ -18,6 +18,8 @@ md.ring-polymer,molecular-dynamics/pimd-skeleton
 montecarlo.grand-canonical,sampling/gcmc-μvt
 montecarlo.isobaric,sampling/npt-mc
 montecarlo.metropolis,sampling/nvt-metropolis-with-shifted-pairljcut
+path.fixed-neb,optimization/fixed-substrate-atoms-in-neb-and-string-paths
+path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 potentials.angle-cosine,force-fields/cosine-angle-kremer-grest-bending
 potentials.atoms-on-a-solid,multiscale/atoms-tied-to-an-elastic-solid
 potentials.bonded,force-fields/harmonic-bond-angle
@@ -29,6 +31,7 @@ potentials.dihedral-charmm,force-fields/charmm-torsion
 potentials.dihedral-multi-harmonic,force-fields/multi-harmonic-torsion-rb
 potentials.displacement-field,electrodes/constant-d-polarization-feedback
 potentials.dpd,force-fields/dpd
+potentials.electrode-finite-field,electrodes/finite-field-single-electrode
 potentials.ewald,force-fields/direct-ewald-pme-spme
 potentials.ewald-slab,force-fields/open-z-point-charge-ewald
 potentials.gaussian-charges,force-fields/gaussian-charge-coulomb
@@ -38,11 +41,14 @@ potentials.lj,force-fields/lj-12-6
 potentials.lj-phonon,dft/fd-phonons-ω-q
 potentials.molecule,force-fields/cut-coulomb-special-weights
 potentials.morse,force-fields/buckingham-morse
+potentials.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality
 potentials.pme,force-fields/direct-ewald-pme-spme
 potentials.pppm,force-fields/pppm-hockney-eastwood-ik
 potentials.sdk,force-fields/sdk-9-6-lj-spica-lj9_6
 potentials.soft-core,force-fields/soft-core-lj-coulomb
 potentials.sw,force-fields/stillinger-weber
+potentials.switching-work,sampling/nonequilibrium-switching-work
+potentials.sw-phonon,dft/fd-phonons-ω-q
 potentials.tersoff,force-fields/tersoff
 potentials.tip4p,force-fields/implicit-tip4p-cutoff-lj-and-coulomb
 potentials.wca,force-fields/wca-yukawa

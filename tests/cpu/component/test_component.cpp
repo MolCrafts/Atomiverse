@@ -102,9 +102,6 @@ TEST(Component, ProvidesEnergyAndForceMatchesTheClass)
     expect_provides("Potential", ProbeStub<cpu::Potential>{}, true, true);
     expect_provides("Bias", ProbeStub<cpu::Bias>{}, true, true);
     expect_provides("PathCoupling", ProbeStub<cpu::PathCoupling>{}, true, true);
-#ifdef ATV_HAS_SEMIEMPIRICAL
-    expect_provides("Semiempirical", ProbeStub<cpu::Semiempirical>{}, true, true);
-#endif
     expect_provides("GPW", ProbeStub<cpu::GPW>{}, true, true);
     expect_provides("HF", HfTag{}, true, true);
 #ifdef ATV_HAS_MD
@@ -113,6 +110,7 @@ TEST(Component, ProvidesEnergyAndForceMatchesTheClass)
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
     using namespace cpu::semiempirical;
+    expect_provides("Semiempirical", ProbeStub<cpu::Semiempirical>{}, true, true);
     expect_provides("DFTB0", DFTB0{}, true, true);
     expect_provides("DFTB2", DFTB2{DftbSkSet::MioSketch}, true, true);
     expect_provides("GFN1", GFN1{}, true, true);
