@@ -337,6 +337,32 @@ def anchored_well():
     )
 
 
+def anchored_lj():
+    x = 0.25 - np.sqrt(2 ** (1 / 3) - 1)
+    return System(
+        np.full(3, 18),
+        np.array([[0.25, 3, 4], [0.25, 5, 4], [x, 4, 4]]),
+        np.eye(3) * 8,
+        "metal",
+        columns={"fixed": np.array([1, 1, 0], dtype=np.int32)},
+    )
+
+
+def neb_lj(frame, _want):
+    end = frame.copy()
+    mobile = np.asarray(frame["atoms"]["fixed"]) == 0
+    end["atoms"]["x"] = np.asarray(frame["atoms"]["x"]) + 2 * np.sqrt(2 ** (1 / 3) - 1) * mobile
+    band = atv.path.NEB(end, 5, 2.0, climb_after=0, ftol=1e-10)
+    band.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    band.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5))
+    band.run(frame, 5)
+    assert band.converged and band.climbing_image == 2
+    peak = band.images[band.climbing_image]
+    frame.meta["energy"] = peak.meta["energy"]
+    for key in ("fx", "fy", "fz"):
+        frame["atoms"][key] = np.asarray(peak["atoms"][key])
+
+
 def fixed_band(method):
     def solve(frame, want):
         atoms = frame["atoms"]
@@ -406,6 +432,7 @@ _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 METHODS = [
     Method("fixed-string", anchored_well, fixed_band("string"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     Method("fixed-neb", anchored_well, fixed_band("neb"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
+    Method("neb-lj", anchored_lj, neb_lj, frozenset({SIZE}), ("ATV_BUILD_PATH", *_PAIRS)),
     # force fields
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
     # E = 0.01 (r² - c²), G = -0.02. Place c between the first two shells so displacements never cross it.

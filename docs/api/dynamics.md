@@ -424,11 +424,32 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 `atomiverse.path.NEB(final_frame, n_images, spring_k, climbing=True,
 climb_after=5, ftol=0.05, max_step=0.05, memory=8)` snapshots the final
-Frame. Call `set_evaluator` with one `BondHarmonic` or `BondClass2`, then
+Frame. Append force terms with `set_evaluator`, then call
 `run(initial_frame, max_iter)`. Both Frames need the same declared units,
-box, unique atom tags, atom types and species where supplied, and matching
-bonds. Supply bond topology only. Interpolation follows Cartesian positions
-in initial tag order. Choose periodic images before calling the method.
+box, unique atom tags, atom types and species where supplied. Bonds are
+optional and must match by tag when present. Bond terms require bonds.
+Angles, dihedrals and impropers are unsupported. Interpolation follows
+Cartesian positions in initial tag order. Choose periodic images before
+calling the method.
+
+- For a pair term such as `atv.potentials.pair.LJCut`, call
+  `set_neighbor(atv.neighbor.NeighborList(cutoff, skin))` once. Each
+  image maintains its own list covering all pair cutoffs. The skin adds
+  a rebuild margin. Fixed sites must be invariant under wrapping.
+- A callable receives a fresh copy of the initial Frame with the
+  current image positions. Write finite `meta["energy"]` and `atoms`
+  columns `fx`, `fy`, `fz` in Frame units, optionally a six-component
+  `meta["stress"]`. Preserve positions, atom identities, row order and
+  units. Write forces on every site, including anchors and endpoints.
+- For a mutable native method that retains geometry, pass a list or tuple
+  of distinct instances of one type in image order, including endpoints.
+  A single harmonic or Class2 bond term supplies coefficients to all images.
+
+See [callable and pair examples](../user-guide/methods.md#using-a-callable-or-a-pair-potential).
+The energy is the sum of physical terms without spring work. A callable
+adds to the total. Native terms also retain their energy breakdown.
+A failed run leaves the previous successful snapshots available.
+
 At an energy extremum, the tangent uses the ratio of the two energy
 differences. Short image spacing alone does not invalidate the direction.
 An undefined tangent raises `ValueError`, for example when three consecutive

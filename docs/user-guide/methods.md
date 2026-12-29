@@ -668,6 +668,72 @@ The endpoints stay fixed. Each image contains the physical energy and
 even when `run` returns the full budget. With `climbing=False` the band
 can converge with the saddle between images, underestimating the barrier.
 
+### Using a callable or a pair potential
+
+A band can also start from tagged Frames without bonds. In the first
+example a function evaluates the double well $V=(x^2-1)^2$ on the
+$x$ axis. It writes the physical energy and all three force components
+to a private Frame on every call. The second example uses a periodic
+Lennard-Jones pair potential. Two anchors remain fixed as the mobile
+atom passes between them. The energy at the saddle includes the
+interaction between the anchors.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+
+def sites(xyz, fixed=None):
+    f = molpy.Frame()
+    f.meta["units_style"] = "metal"
+    f.box = molpy.Box.cube(8.0)
+    atoms = molpy.Block()
+    n = len(xyz)
+    atoms.insert("tag", np.arange(1, n + 1, dtype=np.int32))
+    atoms.insert("type_id", np.zeros(n, dtype=np.uint32))
+    atoms.insert("mass", np.ones(n))
+    for key, values in zip("xyz", np.asarray(xyz, float).T, strict=True):
+        atoms.insert(key, values.copy())
+    if fixed is not None:
+        atoms.insert("fixed", np.array(fixed, np.int32))
+    f["atoms"] = atoms
+    return f
+
+
+def well(frame):
+    atoms = frame["atoms"]
+    x = np.asarray(atoms["x"])
+    frame.meta["energy"] = float(np.sum((x**2 - 1) ** 2))
+    atoms["fx"] = 4 * x * (1 - x**2)
+    atoms["fy"] = np.zeros_like(x)
+    atoms["fz"] = np.zeros_like(x)
+
+
+def barrier(band, start):
+    band.run(start, max_iter=10)
+    if not band.converged:
+        raise RuntimeError("Band did not converge")
+    return band.images[band.climbing_image].meta["energy"] - band.images[0].meta["energy"]
+
+
+band = atv.path.NEB(sites([[1, 0, 0]]), 5, spring_k=2.0, climb_after=0)
+band.set_evaluator(well)
+print(barrier(band, sites([[-1, 0, 0]])))  # 1 eV
+
+a = np.sqrt(2 ** (1 / 3) - 1)
+start, end = [sites([[0.25, 3, 4], [0.25, 5, 4], [0.25 + t, 4, 4]], [1, 1, 0]) for t in (-a, a)]
+band = atv.path.NEB(end, 5, spring_k=2.0, climb_after=0)
+band.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
+band.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+print(barrier(band, start))  # 2 eV
+```
+
+Each mobile–anchor distance changes from $2^{1/6}$ Å to 1 Å.
+The energy shift cancels in the difference. Choose continuous endpoint
+coordinates for interpolation, even across a periodic boundary. Each
+image wraps a separate copy for its neighbor list.
+
 ## Locking a substrate
 
 For a fixed-cell path on one rank, put an int32 `fixed` column on
