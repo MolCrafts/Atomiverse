@@ -6,7 +6,7 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-ATV_PERF_CASE(s, {"semiempirical.ipea-forces.cpu",
+ATV_PERF_CASE(s, {"semiempirical.ipea-forces-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "IPEA energy and analytic forces on distorted water clusters",
