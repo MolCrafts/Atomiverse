@@ -1,9 +1,9 @@
 /// @brief Fresh RHF energy and all forces for a wrapped cluster in a field of point charges.
-/// atv_perf run --case multiscale.qmmm-electrostatic-cpu --size 25 --threads 1
+/// atv_perf run --case multiscale.qmmm-electrostatic-cpu --size 25 --threads 2
 /// 75 QM atoms, 175 AOs, all 32 charges within 7 Å. Neutral singlet, MINAO, 1e-11 Eh,
 /// sqrt(1e-11) residual, 100 cycles. Best of five alternating calls after warm-up on AMD EPYC 9655.
-/// Atomiverse d2edc77a5 native 101.6404 s, Python Evaluate.run 100.8815 s. PySCF 2.15.1
-/// add_mm_charges with image selection, RHF and analytic QM and site gradients 78.8361 s.
+/// Atomiverse 9d4e8996a native 73.5638 s, Python Evaluate.run 72.7329 s. PySCF 2.15.1
+/// add_mm_charges with image selection, RHF and analytic QM and site gradients 50.5726 s.
 #include <algorithm>
 #include <cmath>
 #include <utility>
