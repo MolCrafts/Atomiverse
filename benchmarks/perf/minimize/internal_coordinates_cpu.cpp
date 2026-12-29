@@ -19,7 +19,7 @@ struct ForceCount : cpu::Component
     void initialize_forces(const cpu::LaunchContext& /*ctx*/) override { ++calls; }
 };
 
-ATV_PERF_CASE(s, {"minimize.internal_coordinates.cpu",
+ATV_PERF_CASE(s, {"minimize.internal-coordinates-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "Wilson-coordinate iterations on periodic four-site chains",

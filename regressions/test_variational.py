@@ -1,14 +1,13 @@
 """More freedom in the wave function never raises the energy."""
 
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from itertools import pairwise
 
 import atomiverse as atv
 import numpy as np
-import pytest
-from catalog import needs
+from catalog import HARTREE, Case, cases
 from systems import System, silicon_cell, water
-
-HARTREE = 27.211386245988
 
 
 def _run(method, system):
@@ -49,17 +48,22 @@ def _cutoff():
         yield f"{cutoff} Ry", _run(method, silicon_cell())
 
 
+@dataclass(frozen=True)
+class Ladder(Case):
+    name: str
+    steps: Callable[[], Iterator[tuple[str, float]]]  # what is solved and its energy [eV], less free first
+    needs: tuple[str, ...]
+
+
 ROWS = [
-    ("basis", _basis, "ATV_BUILD_HF"),
-    ("configurations", _configurations, "ATV_BUILD_HF"),
-    ("spin", _spin, "ATV_BUILD_HF"),
-    ("cutoff", _cutoff, "ATV_BUILD_PW"),
+    Ladder("basis", _basis, ("ATV_BUILD_HF",)),
+    Ladder("configurations", _configurations, ("ATV_BUILD_HF",)),
+    Ladder("spin", _spin, ("ATV_BUILD_HF",)),
+    Ladder("cutoff", _cutoff, ("ATV_BUILD_PW",)),
 ]
 
 
-@pytest.mark.parametrize("ladder", [pytest.param(f, id=name, marks=needs(flag)) for name, f, flag in ROWS])
-def test_energy_falls_with_every_step_of_the_ladder(ladder):
-    steps = list(ladder())
-    print(steps)
-    for (small, high), (large, low) in pairwise(steps):
-        assert low < high - 1e-4, f"{large} is not below {small}"
+@cases("row", ROWS)
+def test_energy_falls_with_every_step_of_the_ladder(row, check):
+    for (small, high), (large, low) in pairwise(row.steps()):
+        check(f"from {small} to {large}", low - high, -1e-4, "eV")
