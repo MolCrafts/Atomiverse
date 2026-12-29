@@ -35,14 +35,14 @@ void bind_tkatchenko_scheffler(nb::module_& m)
                 const auto& f = c.total.forces;
                 return to_force_array({f.data(), f.size()});
             },
-            "Relaxed TS forces [eV/Å].")
+            nb::rv_policy::move, "Relaxed TS forces [eV/Å].")
         .def_prop_ro(
             "fixed_forces",
             [](const Correction& c) {
                 const auto& f = c.fixed_forces;
                 return to_matrix_array({f.data(), f.size()}, f.shape(0), f.shape(1));
             },
-            "TS forces at fixed volume ratios [Ha/Bohr].");
+            nb::rv_policy::move, "TS forces at fixed volume ratios [Ha/Bohr].");
     ts.def(nb::init<RHFHandle&, double, double>(), nb::arg("rhf"), nb::arg("sr"), nb::arg("damping"),
            nb::keep_alive<1, 2>(),
            "Retain rhf. Both the radius scale sr and Fermi steepness damping are dimensionless.")
@@ -63,5 +63,6 @@ void bind_tkatchenko_scheffler(nb::module_& m)
                     throw std::runtime_error("TS correction requires a successful calc_forces(frame)");
                 return correction;
             },
+            nb::rv_policy::move,
             "Independent snapshot of the TS contribution from the last successful calc_forces call.");
 }
