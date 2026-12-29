@@ -64,10 +64,10 @@ pw.cutoff,dft/plane-wave-dft
 pw.pw,dft/plane-wave-dft
 scf.basis,hartree-fock/rhf-molecular-energy
 scf.configurations,post-hf/casscf
-scf.hf-3c,dft/hf-3c-pbeh-3c
 scf.d3,
 scf.d4,
 scf.excited-state,excited-states/cis-tda-analytic-forces
+scf.hf-3c,dft/hf-3c-pbeh-3c
 scf.mp2,post-hf/rmp2
 scf.mp2-analytic,post-hf/mp2-hessian
 scf.rhf,hartree-fock/rhf-analytic-gradient
