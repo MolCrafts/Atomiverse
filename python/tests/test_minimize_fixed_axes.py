@@ -13,24 +13,26 @@ START = np.array([[1, 2, 3], [3.25, 6, 3.75], [4.75, 7.25, 5], [7, 8, 9]])
 MASK = np.array([[93, 0, 0, 1], [7, 0, 1, 0], [41, 1, 0, 0]], dtype=np.int32)
 
 
-def chain(order, mask=MASK, whole=True, tags=(41, 7, 93, 12)):
+def chain(order, mask=MASK, whole=True, tags=(41, 7, 93, 12), start=START):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(32)
     atoms = molpy.Block()
-    for key, values in zip("xyz", START.T, strict=True):
+    for key, values in zip("xyz", start.T, strict=True):
         atoms.insert(key, values[order])
-    atoms.insert("mass", np.ones(4))
+    atoms.insert("mass", np.ones(len(start)))
     if tags is not None:
         atoms.insert("tag", np.array(tags, dtype=np.int32)[order])
     if whole:
-        atoms.insert("fixed", np.array([1, 0, 0, 1], dtype=np.int32)[order])
+        fixed = np.zeros(len(start), dtype=np.int32)
+        fixed[[0, -1]] = 1
+        atoms.insert("fixed", fixed[order])
     frame["atoms"] = atoms
     bonds = molpy.Block()
     rows = np.argsort(order).astype(np.uint32)
     bonds.insert("atomi", rows[:-1].copy())
     bonds.insert("atomj", rows[1:].copy())
-    bonds.insert("type_id", np.zeros(3, dtype=np.uint32))
+    bonds.insert("type_id", np.zeros(len(start) - 1, dtype=np.uint32))
     frame["bonds"] = bonds
     axes = molpy.Block()
     for key, values in zip(("tag", "fixed_x", "fixed_y", "fixed_z", "extra"), mask.T, strict=False):
@@ -74,6 +76,35 @@ def test_run_grounded_chain(method, order, mask):
     expected = np.array([[2, 4, 1], [0, -3, 0], [0, 0, 3], [-2, -1, -4]])
     np.testing.assert_allclose(forces[locked], expected[locked], rtol=1e-8, atol=0)
     np.testing.assert_allclose(forces[~locked], 0, rtol=0, atol=1e-8)
+
+
+@pytest.mark.parametrize("order", [[0, 1, 2, 3, 4], [3, 4, 1, 0, 2]])
+@pytest.mark.parametrize("whole", [False, True])
+def test_run_cg_resolves_free_motion_near_nonzero_minimum(order, whole):
+    # Linear interpolation between anchors gives increments 2 in x,
+    # (3,3,1,1) in y and (3,2,2,2) in z. E = (16 + 20 + 21)/2.
+    target = np.array([[1.0, 1, 1], [3, 4, 4], [5, 7, 6], [7, 8, 8], [9, 9, 10]])
+    start = target.copy()
+    start[1:4] += [[0.125, -0.25, 0], [0.25, 0, 0.125], [-0.125, 0.25, -0.125]]
+    mask = [[89, 0, 1, 0], [14, 0, 0, 1]]
+    if whole:
+        mask.append([21, 0, 1, 0])
+    else:
+        mask.extend([[21, 1, 1, 1], [44, 1, 1, 1]])
+    frame = chain(order, np.array(mask, dtype=np.int32), whole, (21, 14, 89, 35, 44), start)
+    result = driver(atv.minimizer.CG()).run(frame, 1000)
+    assert result.converged, result.stop_reason
+    rows = np.argsort(order)
+    positions = np.column_stack([frame["atoms"][d] for d in "xyz"])[rows]
+    forces = np.column_stack([frame["atoms"]["f" + d] for d in "xyz"])[rows]
+    # Right increment minus left. Every locked component has a nonzero reaction.
+    expected = np.array([[2, 3, 3], [0, 0, -1], [0, -2, 0], [0, 0, 0], [-2, -1, -2]])
+    locked = expected != 0
+    np.testing.assert_array_equal(positions[locked].view(np.uint64), start[locked].view(np.uint64))
+    np.testing.assert_allclose(positions, target, atol=1e-8, rtol=0)
+    np.testing.assert_allclose(forces[locked], expected[locked], atol=0, rtol=1e-8)
+    np.testing.assert_allclose(forces[~locked], 0, atol=1e-8, rtol=0)
+    np.testing.assert_allclose(frame.meta["energy"], 28.5, atol=0, rtol=1e-8)
 
 
 def test_run_fixed_fletcher_reeves_projects_first_step_without_whole_locks():

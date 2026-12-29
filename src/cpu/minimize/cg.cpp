@@ -94,7 +94,10 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
     // Last trial evaluated with forces (see LBFGS: trial-force reuse).
     double last_alpha = 0;
     bool last_valid = false;
+    LsSample last_sample;
     auto phi = [&](double alpha, bool need_slope) -> LsSample {
+        if (last_valid && alpha == last_alpha)
+            return last_sample;
         last_valid = false;
         rows.move(x_prev_.data(), d_prev_.data(), alpha, reactions_);
         ctx.runtime.opt.reeval_forces(need_slope);
@@ -102,8 +105,7 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
             require_finite_forces(ctx, fx, fy, fz);
         last_alpha = alpha;
         last_valid = need_slope;
-        LsSample s;
-        s.f = f.meta.get(kEnergy);
+        last_sample.f = f.meta.get(kEnergy);
         double gd_local = 0;
         const double* __restrict dir = d_prev_.data();
 #pragma omp parallel for simd schedule(static) reduction(+ : gd_local) if (parallel : n >= kParallelMinElements)
@@ -111,8 +113,8 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
         {
             gd_local += -fx[i] * dir[i * 3 + 0] + -fy[i] * dir[i * 3 + 1] + -fz[i] * dir[i * 3 + 2];
         }
-        s.dphi = global_sum(ctx, gd_local);
-        return s;
+        last_sample.dphi = global_sum(ctx, gd_local);
+        return last_sample;
     };
 
     auto search = [&]() -> LineSearchResult {
@@ -121,9 +123,27 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
         const double alpha_init = std::min(1.0, alpha_max);
         if (ls_mode_ == LineSearchMode::StrongWolfe)
         {
-            return detail::optimizer_wolfe(phi, mask_.free_count(n) < 3 * n, ls_phi0_, ls_gd0_, alpha_init, ls_c1_,
-                                           ls_c2_,
-                                           /*budget=*/20, alpha_max);
+            const bool projected = mask_.free_count(n) < dim;
+            double initial = alpha_init;
+            int budget = 20;
+            if (projected)
+            {
+                // Locked coordinates can leave a large constant energy. Locate the zero of the
+                // directional derivative by a secant step before energy differences round away.
+                // This is exact on a quadratic and preserves CG conjugacy. Limit extrapolation
+                // to one bracket expansion and check the candidate with the usual Wolfe search.
+                const auto trial = phi(alpha_init, true);
+                const double change = trial.dphi - ls_gd0_;
+                if (std::isfinite(trial.f) && change > 0)
+                {
+                    const double estimate = alpha_init * (-ls_gd0_ / change);
+                    if (estimate >= 0.1 * alpha_init && estimate < alpha_max && estimate <= 2 * alpha_init)
+                        initial = estimate;
+                }
+                --budget;
+            }
+            return detail::optimizer_wolfe(phi, projected, ls_phi0_, ls_gd0_, initial, ls_c1_, ls_c2_, budget,
+                                           alpha_max);
         }
         return armijo_backtrack(phi, ls_phi0_, ls_gd0_, alpha_init, ls_c1_, ls_contract_, /*max_evals=*/20,
                                 ls_min_alpha_);

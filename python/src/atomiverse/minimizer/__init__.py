@@ -35,8 +35,10 @@ Choose one optimizer. For a fixed cell use one of the following.
     drops the history and retries along steepest descent; when that fails too,
     the run stops without convergence.
 ``CG(alpha0=0.01, *, fixed_fletcher_reeves=False)``
-    Polak-Ribière⁺ with a strong Wolfe line search by default. For a local
-    CPU or CUDA run, set ``fixed_fletcher_reeves=True`` to use Fletcher–Reeves and
+    Polak-Ribière⁺ with a strong Wolfe line search by default. With locked
+    coordinates, CG estimates the line minimum from the forces along the
+    search direction before checking the trial step. For a local CPU or
+    CUDA run, set ``fixed_fletcher_reeves=True`` to use Fletcher–Reeves and
     advance by ``alpha0`` times the search direction without a line search
     or displacement cap. Each run starts along the force.
 ``FIRE(dt0, dt_max, …)``

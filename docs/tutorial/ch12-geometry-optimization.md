@@ -462,6 +462,14 @@ The spring pulls the second bead down with force −4. An external support
 must exert +4 to keep it there. The Frame reports the spring force.
 Only the free components enter the search and convergence test.
 
+With locked coordinates, the spring energy can stay large even when the
+remaining motion changes it by less than one floating-point increment.
+The default CG search uses the slopes at the start and at a trial point
+to estimate where the slope vanishes. For a quadratic energy this gives
+the line minimum. CG checks the proposed step against the displacement
+cap and the usual Wolfe conditions. A measured energy rise still fails
+the decrease test.
+
 Supply all four scalar int32 columns. A 1 locks a component. A 0 leaves it
 free unless `atoms.fixed` locks the whole atom. Use unique `atoms.tag`
 values and list each selected tag once, in any order. Unlisted atoms
