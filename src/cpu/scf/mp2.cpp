@@ -189,20 +189,17 @@ struct Channel
     double error = 0;
 };
 
-Channel contract_channel(const Matrix& half, const SpinBlock& left, const SpinBlock& right, bool packed,
-                         double omitted_norm)
+double channel_gap(const RealVector& left, std::size_t no, const RealVector& right, std::size_t nj)
 {
-    const auto no = left.occ.shape(1);
-    const auto nv = left.vir.shape(1);
-    const auto nj = right.occ.shape(1);
-    const auto nb = right.vir.shape(1);
-    const auto* l = left.eps.data();
-    const auto* r = right.eps.data();
+    const auto* l = left.data();
+    const auto* r = right.data();
+    const auto nv = left.size() - no;
+    const auto nb = right.size() - nj;
     // Check both extremes before the parallel sum. Every denominator is
     // monotone in each argument, and NaNs must never enter minmax_element.
-    for (const auto* spin : {&left, &right})
+    for (const auto* eps : {&left, &right})
     {
-        for (double e : spin->eps)
+        for (double e : *eps)
         {
             if (!std::isfinite(e))
                 throw std::invalid_argument("UMP2: nonfinite orbital energy");
@@ -213,7 +210,19 @@ Channel contract_channel(const Matrix& half, const SpinBlock& left, const SpinBl
     const auto [alo, ahi] = std::minmax_element(l + no, l + no + nv);
     const auto [blo, bhi] = std::minmax_element(r + nj, r + nj + nb);
     mp_denominator(*ilo, *jlo, *ahi, *bhi);
-    const double gap = -mp_denominator(*ihi, *jhi, *alo, *blo);
+    return -mp_denominator(*ihi, *jhi, *alo, *blo);
+}
+
+Channel contract_channel(const Matrix& half, const SpinBlock& left, const SpinBlock& right, bool packed,
+                         double omitted_norm)
+{
+    const auto no = left.occ.shape(1);
+    const auto nv = left.vir.shape(1);
+    const auto nj = right.occ.shape(1);
+    const auto nb = right.vir.shape(1);
+    const auto* l = left.eps.data();
+    const auto* r = right.eps.data();
+    const double gap = channel_gap(left.eps, no, right.eps, nj);
     const bool same = &left == &right;
     const auto block = finish_ovov(half, no, nv, right.occ, right.vir, packed);
     double sum = 0;
@@ -292,6 +301,59 @@ xt::xtensor<double, 4> ao2mo_pairs(const xt::xtensor<double, 4>& ERI, const xt::
     transform_pair_rows(no * nv, first, second, result.data(),
                         [&](std::size_t row, double* ao) { std::copy_n(half.data() + row * pair, pair, ao); });
     return result;
+}
+
+// Pack X[ia,P] with the auxiliary index contiguous for every occupied pair.
+std::vector<double> fitted_ov(const internal::IntegralView& ints, const RealMatrix& B, const RealMatrix& C_rm,
+                              int n_occ, int n_frozen)
+{
+    const int n_mo = static_cast<int>(C_rm.shape(1));
+    const int no = n_occ - n_frozen;
+    const int nv = n_mo - n_occ;
+    const int nq = static_cast<int>(B.shape(1));
+    if (ints.spherical() && ints.c2s.shape(1) != C_rm.shape(0))
+        throw std::invalid_argument("RI-MP2: inconsistent spherical AO dimensions");
+    RealMatrix C = xt::view(C_rm, xt::all(), xt::range(n_frozen, n_mo));
+    if (ints.spherical())
+        C = xt::linalg::dot(ints.c2s, C);
+    const int n = static_cast<int>(C.shape(0));
+    const auto nn = static_cast<std::size_t>(n) * n;
+    if (n == 0 || B.shape(0) != nn || nq == 0)
+        throw std::invalid_argument("RI-MP2: invalid fitted AO dimensions");
+
+    using linalg::internal::gemm;
+    const auto ov = static_cast<std::size_t>(no) * nv;
+    std::vector<double> x(ov * nq);
+#pragma omp parallel
+    {
+        // Each symmetric B_P is contiguous. Transform the smaller occupied
+        // side first, then multiply all columns in a panel by Cv^T together.
+        constexpr int panel = 32;
+        std::vector<double> half(static_cast<std::size_t>(n) * no * panel);
+        std::vector<double> work(ov * panel);
+#pragma omp for schedule(static)
+        for (int p = 0; p < nq; p += panel)
+        {
+            const int count = std::min(panel, nq - p);
+            // As in DensityFitting::k_signed_, view the panel as
+            // n × (n count). Its transpose times Co gives [AO,P,i].
+            gemm('T', 'N', n * count, no, n, 1.0, B.data() + p * nn, n, C.data(), n, 0.0, half.data(), n * count);
+            gemm('T', 'N', nv, no * count, n, 1.0, C.data() + static_cast<std::size_t>(n) * no, n, half.data(), n, 0.0,
+                 work.data(), nv);
+            for (int i = 0; i < no; ++i)
+            {
+                for (int a = 0; a < nv; ++a)
+                {
+                    for (int k = 0; k < count; ++k)
+                    {
+                        x[(static_cast<std::size_t>(i) * nv + a) * nq + p + k] =
+                            work[(static_cast<std::size_t>(i) * count + k) * nv + a];
+                    }
+                }
+            }
+        }
+    }
+    return x;
 }
 
 } // namespace
@@ -771,47 +833,13 @@ MP2Result ri_mp2_energy(const internal::IntegralView& ints, const SlaterDetermin
     mp_denominator(*omax, *omax, *vmin, *vmin);
     mp_denominator(*omin, *omin, *vmax, *vmax);
 
-    RealMatrix C = xt::view(C_rm, xt::all(), xt::range(n_frozen, n_mo));
-    if (ints.spherical())
-        C = xt::linalg::dot(ints.c2s, C);
-    const int n = static_cast<int>(C.shape(0));
-    const auto nn = static_cast<std::size_t>(n) * n;
-    if (B.shape(0) != nn || nq == 0)
-        throw std::invalid_argument("ri_mp2_energy: invalid fitted AO dimensions");
-
+    const auto x = fitted_ov(ints, B, C_rm, n_occ, n_frozen);
     using linalg::internal::gemm;
-    const auto ov = static_cast<std::size_t>(no) * nv;
-    std::vector<double> x(ov * nq);
     double e_os = 0;
     double e_ss = 0;
 #pragma omp parallel reduction(+ : e_os, e_ss)
     {
-        // Each symmetric B_P is contiguous. Transform the smaller occupied
-        // side first, then multiply all columns in a panel by Cv^T together.
-        constexpr int panel = 32;
-        std::vector<double> half(static_cast<std::size_t>(n) * no * panel);
-        std::vector<double> work(std::max(ov * panel, static_cast<std::size_t>(nv) * nv));
-#pragma omp for schedule(static)
-        for (int p = 0; p < nq; p += panel)
-        {
-            const int count = std::min(panel, nq - p);
-            // As in DensityFitting::k_signed_, view the panel as
-            // n × (n count). Its transpose times Co gives [AO,P,i].
-            gemm('T', 'N', n * count, no, n, 1.0, B.data() + p * nn, n, C.data(), n, 0.0, half.data(), n * count);
-            gemm('T', 'N', nv, no * count, n, 1.0, C.data() + static_cast<std::size_t>(n) * no, n, half.data(), n, 0.0,
-                 work.data(), nv);
-            for (int i = 0; i < no; ++i)
-            {
-                for (int a = 0; a < nv; ++a)
-                {
-                    for (int k = 0; k < count; ++k)
-                    {
-                        x[(static_cast<std::size_t>(i) * nv + a) * nq + p + k] =
-                            work[(static_cast<std::size_t>(i) * count + k) * nv + a];
-                    }
-                }
-            }
-        }
+        std::vector<double> work(static_cast<std::size_t>(nv) * nv);
         // G_ji = G_ij^T. Both spin sums are invariant under a,b exchange.
         const auto stride = static_cast<std::size_t>(nv) * nq;
 #pragma omp for schedule(dynamic)
@@ -838,6 +866,73 @@ MP2Result ri_mp2_energy(const internal::IntegralView& ints, const SlaterDetermin
     }
     const double e_corr = os_scale * e_os + ss_scale * e_ss;
     return {e_corr, e_scf_ha + e_corr, /*ri=*/true, n_frozen, e_os, e_ss};
+}
+
+MP2Result ri_ump2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+                         const RealMatrix& B, double os_scale, double ss_scale)
+{
+    using Spin = SlaterDeterminant::Spin;
+    // The determinant checks each MO count against its energy and occupation
+    // vectors, and both coefficient matrices have the same number of AO rows.
+    const auto transform = [&](Spin spin) {
+        const int no = det.n_electrons(spin);
+        const int nv = static_cast<int>(det.orbital_energies(spin).size()) - no;
+        if (no < 0 || nv < 0)
+            throw std::invalid_argument("RI-UMP2: invalid spin population");
+        if (no == 0 || nv == 0)
+            return std::vector<double>{};
+        return fitted_ov(ints, B, det.coefficients(spin), no, 0);
+    };
+    const auto alpha = transform(Spin::alpha);
+    const auto beta = transform(Spin::beta);
+    const int nq = static_cast<int>(B.shape(1));
+    const auto contract = [&](Spin left, Spin right, const auto& x, const auto& y) {
+        const bool same = left == right;
+        const int no = det.n_electrons(left);
+        const int nj = det.n_electrons(right);
+        const auto& l = det.orbital_energies(left);
+        const auto& r = det.orbital_energies(right);
+        const int nv = static_cast<int>(l.size()) - no;
+        const int nb = static_cast<int>(r.size()) - nj;
+        if (x.empty() || y.empty() || (same && (no < 2 || nv < 2)))
+            return 0.;
+        channel_gap(l, no, r, nj);
+        const auto stride = static_cast<std::size_t>(nq);
+        double sum = 0;
+#pragma omp parallel reduction(+ : sum)
+        {
+            std::vector<double> g(static_cast<std::size_t>(nv) * nb);
+#pragma omp for schedule(dynamic)
+            for (int i = 0; i < no; ++i)
+            {
+                for (int j = 0; j < (same ? i : nj); ++j)
+                {
+                    linalg::internal::gemm('T', 'N', nv, nb, nq, 1., x.data() + i * stride * nv, nq,
+                                           y.data() + j * stride * nb, nq, 0., g.data(), nv);
+                    // For like spins, (G_ab - G_ba)^2/D is invariant under
+                    // either swap. The four permutations cancel the 1/4.
+                    // Unlike spins need the full rectangular alpha-beta sum once.
+                    for (int b = 0; b < nb; ++b)
+                    {
+                        const auto* column = g.data() + static_cast<std::size_t>(b) * nv;
+                        for (int a = same ? b + 1 : 0; a < nv; ++a)
+                        {
+                            const double t = same ? column[a] - g[static_cast<std::size_t>(a) * nv + b] : column[a];
+                            sum += t * t / (l[i] + r[j] - l[no + a] - r[nj + b]);
+                        }
+                    }
+                }
+            }
+        }
+        return sum;
+    };
+    const double os = contract(Spin::alpha, Spin::beta, alpha, beta);
+    const double ss = contract(Spin::alpha, Spin::alpha, alpha, alpha) + contract(Spin::beta, Spin::beta, beta, beta);
+    const double corr = os_scale * os + ss_scale * ss;
+    const double total = e_scf_ha + corr;
+    if (!std::isfinite(os) || !std::isfinite(ss) || !std::isfinite(corr) || !std::isfinite(total))
+        throw std::invalid_argument("RI-UMP2: nonfinite energy");
+    return {corr, total, true, 0, os, ss};
 }
 
 } // namespace ATV::cpu::scf

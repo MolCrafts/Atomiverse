@@ -276,6 +276,18 @@ ATV_CALL("ri-mp2", waters, 8, {
     hf.set_density_fitting(RI::JK);
     return MP2{hf}.calc_energy(frame).e_tot;
 });
+ATV_CALL("ri-ump2", oxygen, 8, {
+    const auto [up, down] = triplet(frame);
+    UHF hf{BasisSet::Def2SVP, up, down};
+    hf.set_density_fitting(RI::JK);
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_damping(0.);
+    hf.set_level_shift(0.);
+    hf.set_diis(12, 5);
+    hf.set_max_iter(200);
+    hf.set_convergence(1e-12, 1e-10);
+    return MP2{hf}.calc_energy(frame).e_tot;
+});
 ATV_CALL("cc2", waters, 4, {
     auto hf = rhf();
     return CC2{hf}.calc_energy(frame).e_tot;

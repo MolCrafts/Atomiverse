@@ -340,14 +340,15 @@ MP2Result MP2<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
                                     "frozen=0, or use closed-shell RHF.");
     }
     MP2Result result{};
-    if (mf.density_fitting() != RI::None)
+    if (mf.density_fitting() != RI::None && mf.spin_ == SpinType::Unrestricted)
+    {
+        result = ri_ump2_energy(mf.integral_view_(), mf.determinant(), mf.energy(), mf.post_hf_fitted_pairs_(),
+                                os_scale_, ss_scale_);
+    }
+    else if (mf.density_fitting() != RI::None)
     {
         if (mf.spin_ != SpinType::Restricted)
-        {
-            throw std::invalid_argument("MP2::calc_energy: RI-MP2 is closed-shell only — set "
-                                        "ri=RI::None for "
-                                        "UMP2/ROMP2, or use RHF.");
-        }
+            throw std::invalid_argument("MP2::calc_energy: RI-MP2 requires a restricted or UHF reference.");
         result = ri_mp2_energy(mf.integral_view_(), mf.determinant(), mf.energy(), mf.post_hf_fitted_pairs_(), frozen_,
                                os_scale_, ss_scale_);
     }

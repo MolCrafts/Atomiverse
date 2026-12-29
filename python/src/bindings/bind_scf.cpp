@@ -881,44 +881,47 @@ void bind_scf(nb::module_& m)
         .def("last_coul_energy", &QmmmMechanical::last_coul_energy, "Classical cross Coulomb energy.")
         .def("last_n_links", &QmmmMechanical::last_n_links, "Number of link hydrogens.");
 #endif
-    rhf.def_prop_ro(
-           "density_fitting",
-           [](const MethodHandle<RHF>& self) {
-               const auto mode = self.method.density_fitting();
-               return mode == RI::None ? "none" : mode == RI::J ? "J" : "JK";
-           },
-           "Fitted matrices: 'none', 'J' or 'JK'.")
-        .def_prop_ro(
-            "aux_basis", [](const MethodHandle<RHF>& self) { return aux_basis_name(self.method.aux_basis()); },
-            "Auxiliary basis of fitted RHF and RI-MP2.")
-        .def(
-            "set_density_fitting",
-            [](MethodHandle<RHF>& self, const std::string& mode, const std::string& aux_basis) {
-                if (aux_basis != aux_basis_name(AuxBasis::Def2JKFIT))
-                {
-                    throw std::invalid_argument(std::string("aux_basis must be ") +
-                                                aux_basis_name(AuxBasis::Def2JKFIT));
-                }
-                if (mode == "none")
-                {
-                    self.method.set_density_fitting(RI::None);
-                }
-                else if (mode == "J")
-                {
-                    self.method.set_density_fitting(RI::J);
-                }
-                else if (mode == "JK")
-                {
-                    self.method.set_density_fitting(RI::JK);
-                }
-                else
-                {
-                    throw std::invalid_argument("density fitting mode must be 'none', 'J' or 'JK'");
-                }
-            },
-            nb::arg("mode"), nb::arg("aux_basis") = aux_basis_name(AuxBasis::Def2JKFIT),
-            "Use exact integrals ('none', default), fit Coulomb ('J') or fit "
-            "Coulomb and exchange ('JK'). Both fits enable RI-MP2 energies.");
+    auto bind_fit = []<class Method>(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
+        cls.def_prop_ro(
+               "density_fitting",
+               [](const MethodHandle<Method>& self) {
+                   const auto mode = self.method.density_fitting();
+                   return mode == RI::None ? "none" : mode == RI::J ? "J" : "JK";
+               },
+               "Fitted matrices: 'none', 'J' or 'JK'.")
+            .def_prop_ro(
+                "aux_basis", [](const MethodHandle<Method>& self) { return aux_basis_name(self.method.aux_basis()); },
+                "Auxiliary basis of fitted HF and RI-MP2.")
+            .def(
+                "set_density_fitting",
+                [](MethodHandle<Method>& self, const std::string& mode, const std::string& aux_basis) {
+                    if (aux_basis != aux_basis_name(AuxBasis::Def2JKFIT))
+                    {
+                        throw std::invalid_argument(std::string("aux_basis must be ") +
+                                                    aux_basis_name(AuxBasis::Def2JKFIT));
+                    }
+                    if (mode == "none")
+                    {
+                        self.method.set_density_fitting(RI::None);
+                    }
+                    else if (mode == "J")
+                    {
+                        self.method.set_density_fitting(RI::J);
+                    }
+                    else if (mode == "JK")
+                    {
+                        self.method.set_density_fitting(RI::JK);
+                    }
+                    else
+                    {
+                        throw std::invalid_argument("density fitting mode must be 'none', 'J' or 'JK'");
+                    }
+                },
+                nb::arg("mode"), nb::arg("aux_basis") = aux_basis_name(AuxBasis::Def2JKFIT),
+                "Use exact integrals ('none', default), fit Coulomb ('J') or fit "
+                "Coulomb and exchange ('JK'). Both fits enable RI-MP2 energies.");
+    };
+    bind_fit(rhf);
 
     auto bind_esp = [&]<class Model>(const char* name, const char* doc) {
         nb::class_<Model>(m, name, doc)
@@ -1571,6 +1574,7 @@ void bind_scf(nb::module_& m)
         "Whether delta_scf also returns the excited-state Löwdin charge and spin "
         "(default False).");
     bind_single_point(uhf);
+    bind_fit(uhf);
     bind_npa<ATV::cpu::scf::NPA>(uhf);
 
     using UHFTDA = ATV::cpu::scf::TDA<UHF>;
@@ -1762,8 +1766,8 @@ void bind_scf(nb::module_& m)
         .def_prop_ro("n_beta", [](const MethodHandle<ROHF>& self) { return self.method.n_beta(); });
     bind_single_point(rohf);
 
-    bind_restricted_mp<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>(m, "UMP2", "All-electron MP2 on a UHF reference.",
-                                                                   "uhf");
+    bind_restricted_mp<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>(
+        m, "UMP2", "All-electron UMP2 on UHF. J and JK reuse the fit for energies only [Hartree].", "uhf");
     bind_restricted_mp<ATV::cpu::scf::MP2<ROHF>, MethodHandle<ROHF>>(
         m, "ROMP2", "ROHF MP2 with diagonal spin-Fock denominators.", "rohf");
 

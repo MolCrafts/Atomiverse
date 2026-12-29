@@ -107,4 +107,15 @@ MP2Result romp2_energy(const internal::IntegralView& ints, const SlaterDetermina
 MP2Result ri_mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
                         const RealMatrix& B, int n_frozen = 0, double os_scale = 1.0, double ss_scale = 1.0);
 
+/// @brief All-electron canonical UMP2 using the current SCF Coulomb-metric fit.
+/// @param ints Integral view with the Cartesian-to-spherical map, if needed.
+/// @param det Converged unrestricted determinant.
+/// @param e_scf_ha Reference energy [Hartree].
+/// @param B Whitened Cartesian AO pairs by auxiliary function.
+/// @param os_scale Opposite-spin scale (dimensionless).
+/// @param ss_scale Same-spin scale (dimensionless).
+/// @return Raw spin contributions, scaled correlation and total energy [Hartree].
+MP2Result ri_ump2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+                         const RealMatrix& B, double os_scale = 1., double ss_scale = 1.);
+
 } // namespace ATV::cpu::scf
