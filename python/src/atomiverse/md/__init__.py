@@ -350,6 +350,7 @@ class MD:
 
         ``Berendsen(T_start, tau, dt, T_stop=None)`` weakly couples the whole
         system after each completed step. Use it alone on a local CPU run.
+        A ``Dpd`` evaluator can accompany it only with ``gamma=0``.
         The integrator supplies the timestep when available. The Frame's
         ``thermostat_energy`` counts heat removed from the atoms.
 
@@ -692,12 +693,11 @@ class MD:
           rejects a lone half at :meth:`build`, not here.
         * every Coulomb style reads the per-atom ``charge`` column [e] of
           the frame, and :meth:`run` refuses a frame that has none.
-        * ``potentials.pair.Dpd`` is a thermostat as well as a potential — its
-          dissipative and random terms are what hold the temperature — so
-          register it *instead of* ``NoseHoover`` / ``Langevin`` / ``CSVR``,
-          and give it the same ``dt`` as the integrator. Nothing here
-          refuses a second thermostat beside it; the result is simply
-          double-thermostatted.
+        * With ``gamma > 0``, ``potentials.pair.Dpd`` supplies a pairwise
+          thermostat. Omit other thermostats and use the integrator's
+          ``dt``. Combining it with ``Berendsen`` raises ``ValueError`` on
+          the second registration in either order. Set ``gamma=0`` for
+          conservative DPD forces alone.
         """
         if isinstance(component, _cpp.FixGravity) and self.device != "cpu":
             raise ValueError("FixGravity requires local CPU MD")

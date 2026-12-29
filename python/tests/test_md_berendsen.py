@@ -208,6 +208,25 @@ def test_whole_bath_is_exclusive(first, other):
         md.set_thermostat(other if first else bath)
 
 
+@pytest.mark.parametrize("bath_first", [True, False])
+@pytest.mark.parametrize("gamma", [0.0, 0.01])
+def test_dpd_requires_zero_friction_with_berendsen(bath_first, gamma):
+    md = atv.md.MD(device="cpu", units="lj")
+    bath = atv.md.thermostat.Berendsen(1.0, 0.2, 0.002)
+    pair = atv.potentials.pair.Dpd(25.0, gamma, 1.0, 2.5, 0.002)
+    if bath_first:
+        md.set_thermostat(bath)
+        register, component = md.set_evaluator, pair
+    else:
+        md.set_evaluator(pair)
+        register, component = md.set_thermostat, bath
+    if gamma > 0:
+        with pytest.raises(ValueError, match=r"Berendsen.*DPD"):
+            register(component)
+    else:
+        register(component)
+
+
 @pytest.mark.parametrize("first", [True, False])
 @pytest.mark.parametrize("tau", [0.0, 0.2])
 def test_nph_accepts_external_bath_and_npt_rejects_it(first, tau):

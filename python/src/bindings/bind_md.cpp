@@ -55,6 +55,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/core/profile.h"
@@ -222,6 +223,13 @@ class MdHandle
     cpu::md::MD driver_;
     std::vector<MDComponentEntry> mirror_;
 
+    static void require_conservative_dpd(const cpu::task::PairDpdParams& dpd)
+    {
+        if (dpd.gamma > 0)
+            throw std::invalid_argument("Berendsen cannot share a driver with a DPD thermostat. "
+                                        "Set gamma = 0 for conservative DPD forces.");
+    }
+
   public:
     /// @brief Refuse a configuration change once the driver has run.
     ///
@@ -303,6 +311,11 @@ class MdHandle
         require_configurable_("set_thermostat");
         if (berendsen_)
             throw std::invalid_argument("Berendsen already installed");
+        for (const auto& entry : mirror_)
+        {
+            if (const auto* dpd = std::get_if<cpu::task::PairDpdParams>(&entry.params))
+                require_conservative_dpd(*dpd);
+        }
         auto owned = std::make_unique<cpu::md::Berendsen>(bath);
         driver_.set_thermostat_ref(*owned);
         berendsen_ = std::move(owned);
@@ -483,6 +496,11 @@ class MdHandle
     {
         require_configurable_(setter);
         using P = std::decay_t<Params>;
+        if constexpr (std::is_same_v<P, cpu::task::PairDpdParams>)
+        {
+            if (berendsen_)
+                require_conservative_dpd(p);
+        }
         if constexpr (std::is_same_v<P, cpu::task::PairLJCutParams> ||
                       std::is_same_v<P, cpu::task::BondHarmonicParams> ||
                       std::is_same_v<P, cpu::task::AngleHarmonicParams> ||
