@@ -307,9 +307,8 @@ void TDHFPack::Roots::pack(ExcitedStatesResult& result, std::array<int, 2> no, s
     {
         const int end = offset + no[spin] * nv[spin];
         const std::array shape{omega.size(), static_cast<std::size_t>(no[spin]), static_cast<std::size_t>(nv[spin])};
-        const auto cols = xt::range(offset, end);
-        x[spin] = xt::reshape_view(xt::view(X, xt::all(), cols), shape);
-        y[spin] = xt::reshape_view(xt::view(Y, xt::all(), cols), shape);
+        x[spin] = xt::reshape_view(xt::view(X, xt::all(), xt::range(offset, end)), shape);
+        y[spin] = xt::reshape_view(xt::view(Y, xt::all(), xt::range(offset, end)), shape);
         offset = end;
     }
 }
