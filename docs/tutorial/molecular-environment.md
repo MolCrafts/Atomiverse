@@ -391,7 +391,7 @@ The permanent field $E$ uses the nearest images of the real QM charges
 and all other MM charges, without damping or a cutoff. The neighbor list
 must cover every such pair on one rank, excluding the skin. The two
 constructor cutoffs apply only to shifted cross LJ and embedding sites.
-Supply the intended images for the MM dipole tensor and any link bonds.
+The MM dipole tensor and any link bonds use the supplied images.
 Link hydrogens contribute to the engine energy only as part of the capped
 region and supply no separate polarization sources.
 
@@ -460,6 +460,12 @@ These couplings use the supplied coordinates and reject coincident endpoints.
 positive Lennard–Jones well depth if the sites coincide after minimum
 imaging. Both geometry checks report the zero-based QM and MM row numbers
 in a `std::invalid_argument` exception.
+
+With induction enabled (`alpha > 0`), each MM site in `QmmmPolarizable`
+must have a positive, finite nearest-image distance to every other atom.
+This includes uncharged sites, even with an empty LJ table. Each MM–MM
+pair must also have a positive, finite distance in the supplied images
+used for the dipole tensor.
 
 ## Relax a mechanically embedded molecule
 

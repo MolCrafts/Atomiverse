@@ -23,6 +23,8 @@ class NearestPairs;
 /// @brief Solve isotropic induced-dipole SCC (Applequist/Thole).
 /// @param n Number of polarizable sites.
 /// @param pos Site positions, length 3n [Å].
+///            Each pair of sites with positive polarizabilities must have a
+///            positive, finite separation in the supplied images.
 /// @param alpha Isotropic polarizability per site [Å³].
 /// @param e_perm Permanent field per site, length 3n [e/Å²].
 /// @param thole_a Thole damping (0 disables).
@@ -51,6 +53,9 @@ struct DipolePair
 /// Real QM atoms supply the charges written by the chosen engine on its
 /// private frame. Polarization forces hold these charges fixed. The permanent
 /// field uses nearest images and the MM tensor uses the supplied images.
+/// Each active MM site needs a positive, finite nearest-image distance to
+/// every other atom, including uncharged sites. Pairs of active MM sites
+/// also need a positive, finite separation in the supplied images.
 /// The full neighbor list must cover both cutoffs and every pair involving
 /// an active MM atom. Induced dipoles are written in Frame charge times length.
 class QmmmPolarizable : public Potential, public NeighborConsumer

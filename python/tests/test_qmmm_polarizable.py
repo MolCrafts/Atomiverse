@@ -160,6 +160,17 @@ def test_evaluate_uses_nearest_sources_and_open_tensor(right):
     np.testing.assert_allclose(frame["atoms"]["induced_dipole_x"], [0, moment, -moment], rtol=1e-8, atol=0)
 
 
+def test_evaluate_rejects_coincident_uncharged_mm_sites():
+    frame = molecule()
+    frame["atoms"].insert("charge", np.zeros(5))
+    for axis, column in zip("xyz", _XYZ.T, strict=True):
+        values = column.copy()
+        values[3] = values[2]
+        frame["atoms"].insert(axis, values)
+    with pytest.raises(ValueError, match="positive finite source separations"):
+        evaluate(coupling()).run(frame)
+
+
 def test_evaluate_clears_moments_without_mm_sites():
     frame = molecule()
     frame["atoms"].insert("qm", np.ones(5, np.uint64))

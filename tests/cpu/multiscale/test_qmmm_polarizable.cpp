@@ -66,6 +66,15 @@ TEST(QmmmPolarizable, SolveInducedDipolesMatchesAxialSusceptibility)
     EXPECT_NEAR(energy, -16. / 7, 1e-13);
 }
 
+TEST(QmmmPolarizable, SolveInducedDipolesRejectsCoincidentActiveSites)
+{
+    const double pos[6] = {};
+    const double alpha[2] = {1, 2};
+    const double field[6] = {};
+    std::vector<double> mu;
+    EXPECT_THROW(cpu::solve_induced_dipoles(2, pos, alpha, field, 0.39, 1e-12, 10, mu), std::invalid_argument);
+}
+
 TEST(QmmmPolarizable, SolveInducedDipolesRejectsNonfiniteUpdate)
 {
     const double pos[3] = {};
