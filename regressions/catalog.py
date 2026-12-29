@@ -274,7 +274,8 @@ def _gpw(dispersion=None):
 def _gpw_rpa(frame):
     method = _gpw()
     method.build(frame)
-    assert method.calc_energy(frame).converged
+    reference = method.calc_energy(frame)
+    assert reference.converged
     return method.direct_rpa().e_corr * HARTREE
 
 

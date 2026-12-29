@@ -220,6 +220,8 @@ std::vector<T> pair_potentials(const CorrelationOrbitals<T>& orbitals, const std
                                const Momentum& q)
 {
     const auto npts = static_cast<std::ptrdiff_t>(orbitals.grid.npts());
+    if (!std::in_range<int>(npts) || !std::in_range<int>(pairs.size()))
+        throw std::overflow_error("GPW pair potentials: grid or pair count exceeds BLAS integer range");
     std::vector<T> all(pairs.size() * static_cast<std::size_t>(npts));
     for (std::size_t p = 0; p < pairs.size(); ++p)
         std::ranges::copy(pair_potential(orbitals, pairs[p], q), all.begin() + static_cast<std::ptrdiff_t>(p) * npts);

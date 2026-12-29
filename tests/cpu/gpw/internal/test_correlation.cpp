@@ -447,6 +447,16 @@ TEST(Correlation, StoredAndDirectAssemblyAgree)
 TEST(Correlation, StoredAssemblyIntegratesRealGridTiles) { check_grid_tiles<double>(); }
 TEST(Correlation, StoredAssemblyIntegratesComplexGridTiles) { check_grid_tiles<Cplx>(); }
 
+TEST(Correlation, RpaEnergyRejectsOversizedStoredGrid)
+{
+    // The grid stride must fit a BLAS integer before any potentials are allocated.
+    auto model = gamma_model(1);
+    model.grid.n[0] = 1 << 21;
+    model.grid.n[1] = 1 << 20;
+    model.grid.n[2] = 1 << 20;
+    EXPECT_THROW(rpa_energy(model, PairAssembly::stored), std::overflow_error);
+}
+
 TEST(Correlation, RpaEnergyRejectsVanishingGap)
 {
     auto model = gamma_model(1);
