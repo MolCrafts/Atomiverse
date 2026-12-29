@@ -131,9 +131,9 @@ scf.hf-level-shift,cpu,30 atoms,,,,PySCF,,1.13,,2026-12-27
 scf.hf-stability,cpu,32 waters,,,,PySCF,,4.12,,2026-12-27
 scf.hf-x2c,cpu,"16, 32 atoms",8,,,PySCF 11.918,,1.63,,2026-12-27
 scf.ip-adc2,cpu,126 orbitals,,,,PySCF 2.15.1,,1.24,,2026-12-27
-scf.krhf,cpu,"H8 STO-3G, shifted 2x1x1, 45^3, spin 0",1,AMD EPYC 9655 96-Core Processor,2.06956,PySCF 2.15.1,28.0502,13.55,37a6c6b30,2026-12-29
+scf.krhf,cpu,"H8 STO-3G, shifted 2x1x1, 45^3, spin 0",1,AMD EPYC 9655 96-Core Processor,1.985,PySCF 2.15.1,25.6361,12.91,1ab559a0b,2026-12-29
 scf.ks-hessian,cpu,,,,,PySCF,,6.39,,2026-12-27
-scf.kuhf,cpu,"H8 STO-3G, shifted 2x1x1, 45^3, spin 4",1,AMD EPYC 9655 96-Core Processor,2.7665,PySCF 2.15.1,76.97,27.82,37a6c6b30,2026-12-29
+scf.kuhf,cpu,"H8 STO-3G, shifted 2x1x1, 45^3, spin 4",1,AMD EPYC 9655 96-Core Processor,2.57532,PySCF 2.15.1,79.3353,30.81,1ab559a0b,2026-12-29
 scf.lowdin,cpu,,,,,PySCF,,6.89,,2026-12-27
 scf.mp2-frozen-core,cpu,33 atoms,,,,PySCF,,1.89,,2026-12-27
 scf.mp2-hessian,cpu,24 atoms,,,,PySCF,,3.16,,2026-12-27

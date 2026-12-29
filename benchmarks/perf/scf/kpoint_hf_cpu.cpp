@@ -22,9 +22,9 @@ constexpr int atoms = std::size(positions);
 // PySCF 2.15.1, H8/STO-3G FFTDF, 7 Bohr cube, shifted 2x1x1, 45^3,
 // Ewald exchange. Point-charge limit of the local kernel, no projectors.
 // atv_perf run --case scf.{krhf,kuhf}-cpu --threads 1, best of five
-// alternating samples on AMD EPYC 9655, one thread each, load 138–256.
-// H8 KRHF (8,8) 2.06956 s native, 2.03433 s Python, 28.0502 s PySCF 2.15.1.
-// H8 KUHF (10,6) 2.76650 s native, 2.76072 s Python, 76.9700 s PySCF 2.15.1.
+// alternating samples on AMD EPYC 9655, one thread each, load 116–185.
+// H8 KRHF (8,8) 1.98500 s native, 1.93104 s Python, 25.6361 s PySCF 2.15.1.
+// H8 KUHF (10,6) 2.57532 s native, 2.58424 s Python, 79.3353 s PySCF 2.15.1.
 void measure(Session& s, int spin, double energy, std::span<const double, std::size_t{3} * atoms> forces)
 {
     auto call = [&] {
