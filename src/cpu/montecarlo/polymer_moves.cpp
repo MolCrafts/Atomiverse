@@ -115,6 +115,26 @@ struct Topology
         }
     }
 
+    // Given a linear component, walk from an endpoint and orient by tag.
+    void trace_chain(int start, std::vector<bool>& seen, std::vector<int>& chain, const TagInt* tags) const
+    {
+        chain.clear();
+        for (int row = start; row >= 0;)
+        {
+            seen[row] = true;
+            chain.push_back(row);
+            int next = -1;
+            for (const auto& edge : neighbors[row])
+            {
+                if (!seen[edge.first])
+                    next = edge.first;
+            }
+            row = next;
+        }
+        if (tags[chain.front()] > tags[chain.back()])
+            std::ranges::reverse(chain);
+    }
+
     int row_for(TagInt tag) const
     {
         const auto row = rows.find(tag);
@@ -1124,20 +1144,7 @@ void InterphaseRotationMove::build(const BuildContext& ctx)
     {
         if (seen[start] || graph.neighbors[start].size() != 1)
             continue;
-        chain.clear();
-        for (int row = start; row >= 0;)
-        {
-            seen[row] = true;
-            chain.push_back(row);
-            int next = -1;
-            for (const auto& edge : graph.neighbors[row])
-                if (!seen[edge.first])
-                    next = edge.first;
-            row = next;
-        }
-        if (tags[chain.front()] > tags[chain.back()])
-            std::ranges::reverse(chain);
-
+        graph.trace_chain(start, seen, chain, tags.data());
         for (std::size_t i = 0; i < chain.size();)
         {
             if (labels[chain[i]] != 0)
@@ -1154,9 +1161,13 @@ void InterphaseRotationMove::build(const BuildContext& ctx)
             if (i - first < 4)
                 throw std::invalid_argument("Supply at least four mobile beads per interphase segment");
             if (labels[chain[first - 1]] == labels[chain[i]])
+            {
                 ++loops_;
+            }
             else
+            {
                 ++ties_;
+            }
             for (auto j = first; j + 4 <= i; ++j)
             {
                 auto& window = windows_.emplace_back();
@@ -1218,8 +1229,14 @@ void InterphaseRotationMove::launch(const LaunchContext& ctx)
         // A bond is stored only on its owner, which may be either endpoint.
         int edges = 0;
         for (auto j : {i - 1, i})
+        {
+            const TagInt other = window[j == i ? i - 1 : i];
             for (int k = 0; k < counts[rows[j]]; ++k)
-                edges += partners(rows[j], k) == window[j == i ? i - 1 : i];
+            {
+                if (partners(rows[j], k) == other)
+                    ++edges;
+            }
+        }
         if (edges != 1)
             throw std::invalid_argument("Keep the interphase backbone bonds fixed throughout the run");
         const Vec3 delta = mic(frame.box, wrapped[i] - wrapped[i - 1]);

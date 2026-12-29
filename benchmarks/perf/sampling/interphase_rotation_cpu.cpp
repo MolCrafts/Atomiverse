@@ -31,17 +31,20 @@ ATV_PERF_CASE(s, {"sampling.interphase-rotation-cpu",
     {
         const int j = i / 8;
         const int k = i % 8;
+        const int layer = j / 625;
         frame.span(kAtom_tag)[i] = i;
         frame.span(kAtom_mass)[i] = 1;
         frame.span(kAtom_x)[i] = points[k].x() + 6 * (j % 25);
         frame.span(kAtom_y)[i] = points[k].y() + 6 * (j / 25 % 25);
-        frame.span(kAtom_z)[i] = points[k].z() + 6 * (j / 625);
+        frame.span(kAtom_z)[i] = points[k].z() + 6 * layer;
         frame.span(cpu::kAtomGroupMask)[i] = k < 2 ? 1 : (k < 6 ? 0 : 1 + j % 2);
     }
     frame.rebuild_tag_index(0, frame.nlocal());
     for (int i = 0; i < frame.nlocal(); ++i)
+    {
         if (i % 8 != 7)
             frame.add_bond(i, i + 1, 0);
+    }
     frame.build_special_list();
     const cpu::Frame initial(frame);
     cpu::mc::MC chain(1., 191);
@@ -54,13 +57,16 @@ ATV_PERF_CASE(s, {"sampling.interphase-rotation-cpu",
     Timer timer(s, chain, frame, steps);
     timer.warmup();
     timer.measure();
-    double frozen = 0, mobile = 0;
+    double frozen = 0;
+    double mobile = 0;
     for (int i = 0; i < frame.nlocal(); ++i)
+    {
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         {
             auto& distance = initial.span(cpu::kAtomGroupMask)[i] ? frozen : mobile;
             distance = std::max(distance, std::abs(frame.span(key)[i] - initial.span(key)[i]));
         }
+    }
     const double stretch = std::sqrt(65. / 64.) - 1;
     s.metric("atoms", frame.nlocal(), "count");
     s.check_invariant("mobile", mobile > 0 ? 0 : 1, 0, "flag", "Mobile beads moved");

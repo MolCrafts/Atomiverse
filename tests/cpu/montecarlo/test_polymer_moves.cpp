@@ -625,8 +625,9 @@ TEST(InterphaseRotationMove, LaunchRecoversBothDirectedClosuresByTag)
         ASSERT_EQ(h.txn.size(), 4u);
         EXPECT_EQ(move.forward_count(), forward);
         EXPECT_EQ(move.reverse_count(), reverse);
-        ASSERT_TRUE(move.log_proposal_ratio());
-        const double correction = std::exp(*move.log_proposal_ratio());
+        const auto log_ratio = move.log_proposal_ratio();
+        ASSERT_TRUE(log_ratio);
+        const double correction = std::exp(*log_ratio);
         EXPECT_NEAR(correction, s > 0 ? 71. / 44 : 44. / 71, 1e-9);
         EXPECT_NEAR(correction * reverse / forward, s > 0 ? 71. / 55 : 55. / 71, 1e-9);
         const std::array<TagInt, 8> ordered{11, 12, 13, 14, 15, 16, 17, 18};
@@ -722,8 +723,10 @@ TEST(InterphaseRotationMove, LaunchLeavesNoProposalForSingularOrEmptyClosure)
         MoverHarness h(8);
         std::vector<Vec3> p{{4, 4, 4}, {5, 4, 4}, {5, 5, 4.125}, {6, 5, 4}, {6, 6, 4}, {6, 6, 5}, {7, 6, 5}, {7, 7, 5}};
         if (singular)
-            for (int i = 0; i < 8; ++i)
-                p[i] = {4. + (i + 1) / 2, 4. + i / 2, 4.};
+        {
+            for (int i = 1; i < 8; ++i)
+                p[i] = p[i - 1] + (i % 2 == 1 ? Vec3::unit_x() : Vec3::unit_y());
+        }
         initialize_polymer(h.frame, p);
         label_interphase(h.frame);
         cpu::mc::InterphaseRotationMove move(limit_for_angle(h.rng, std::numbers::pi / 2, 0, 0));
@@ -751,7 +754,7 @@ TEST(InterphaseRotationMove, LaunchFiltersPeriodicRootsAndRestoresImages)
     for (int i = 0; i < 8; ++i)
     {
         auto v = p[i];
-        h.frame.box.wrap_into(v.x(), v.y(), v.z(), h.frame.span(kAtom_image).data() + 3 * i);
+        h.frame.box.wrap_into(v.x(), v.y(), v.z(), &h.frame.span(kAtom_image)(i, 0));
         h.frame.span(kAtom_x)[i] = v.x();
         h.frame.span(kAtom_y)[i] = v.y();
     }

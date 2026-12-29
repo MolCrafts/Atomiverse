@@ -664,6 +664,8 @@ def _interphase_frame(s):
     frame = _linear_polymer_frame([points, points + 10])
     frame["atoms"].insert("group_mask", np.array([1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 2, 2], dtype=np.uint64))
     frame["atoms"].insert("tag", np.arange(16, dtype=np.int32))
+    for axis in "xyz":
+        frame["atoms"].insert("i" + axis, np.zeros(16, dtype=np.int32))
     return frame
 
 
