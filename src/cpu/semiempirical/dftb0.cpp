@@ -57,13 +57,13 @@ const DftbElementRow& element_row(int z)
 struct DFTB0::Workspace
 {
     explicit Workspace(const Frame& f, const DFTB0& method);
-    [[nodiscard]] bool matches(const Frame& f) const;
+    [[nodiscard]] int update_basis(const Frame& f);
     void solve(const Frame& f, bool want_forces);
     void assemble(const Frame& f);
     void analytic_forces(const Frame& f);
 
     int n_at = 0, n_ao = 0, n_occ = 0;
-    std::vector<int> species, ao0;
+    std::vector<int> ao0;
     std::vector<const DftbElementRow*> el;
     linalg::RealMatrix H0, S, P, W;
     struct Derivatives
@@ -83,21 +83,10 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
     if (f.nlocal() < 1 || f.nlocal() > std::numeric_limits<int>::max() / 8)
         throw std::invalid_argument("DFTB0: invalid atom count");
     n_at = f.nlocal();
-    const auto type = f.span(kAtom_atomic_number);
-    species.assign(type.data(), type.data() + n_at);
     el.resize(n_at);
     ao0.resize(n_at + 1, 0);
-    int n_elec = 0;
-    for (int a = 0; a < n_at; ++a)
-    {
-        el[a] = &element_row(type[a]);
-        n_elec += static_cast<int>(el[a]->n_val);
-        ao0[a + 1] = ao0[a] + el[a]->n_ao;
-    }
-    if (n_elec % 2)
-        throw std::invalid_argument("DFTB0: odd valence electron count not supported");
+    n_occ = update_basis(f);
     n_ao = ao0.back();
-    n_occ = n_elec / 2;
     charges.resize(n_at);
     fx.resize(n_at);
     fy.resize(n_at);
@@ -129,12 +118,21 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
     scratch.resize(3 * n * static_cast<std::size_t>(n_occ));
 }
 
-bool DFTB0::Workspace::matches(const Frame& f) const
+// A neighbour rebuild can reorder rows after build. The lattice solver
+// references these vectors, so refresh them in place and retain its storage.
+int DFTB0::Workspace::update_basis(const Frame& f)
 {
-    if (f.nlocal() != n_at)
-        return false;
     const auto type = f.span(kAtom_atomic_number);
-    return std::equal(species.begin(), species.end(), type.data());
+    int n_elec = 0;
+    for (int a = 0; a < n_at; ++a)
+    {
+        el[a] = &element_row(type[a]);
+        n_elec += static_cast<int>(el[a]->n_val);
+        ao0[a + 1] = ao0[a] + el[a]->n_ao;
+    }
+    if (n_elec % 2)
+        throw std::invalid_argument("DFTB0: odd valence electron count not supported");
+    return n_elec / 2;
 }
 
 /// Non-SCC total energy and occupied eigenvectors at the current geometry.
@@ -483,10 +481,15 @@ DFTB0::~DFTB0() = default;
 DFTB0::DFTB0(DFTB0&&) noexcept = default;
 DFTB0& DFTB0::operator=(DFTB0&&) noexcept = default;
 
-void DFTB0::prepare_(const Frame& frame)
+void DFTB0::prepare_(const Frame& frame, bool allow_resize)
 {
-    if (!workspace_ || !workspace_->matches(frame))
+    if (!workspace_ || frame.nlocal() != workspace_->n_at || workspace_->update_basis(frame) != workspace_->n_occ ||
+        workspace_->ao0.back() != workspace_->n_ao)
+    {
+        if (!allow_resize)
+            throw std::invalid_argument("DFTB0: basis dimensions changed, rebuild the driver before launch");
         workspace_ = std::make_unique<Workspace>(frame, *this);
+    }
     if (!workspace_->lattice)
         return;
     if (!(frame.box.volume() > 0) || !std::isfinite(frame.box.volume()) ||
@@ -514,7 +517,7 @@ void DFTB0::build(const BuildContext& ctx)
 {
     clear_results_();
     stress_.fill(0.);
-    prepare_(ctx.frame);
+    prepare_(ctx.frame, /*allow_resize=*/true);
     mutable_charges_().reserve(workspace_->n_at);
     if (workspace_->lattice)
     {
@@ -535,7 +538,7 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
         accept_results_(frame);
         return;
     }
-    prepare_(frame);
+    prepare_(frame, run == nullptr);
     auto& work = *workspace_;
     if (work.lattice)
     {

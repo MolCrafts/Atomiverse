@@ -96,6 +96,7 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
     void build(const BuildContext& ctx) override;
     /// @brief Accumulate energy and requested forces; overwrite atomic charges.
     /// @param ctx Parent launch context.
+    /// @throws std::invalid_argument if atom, orbital or occupied counts changed since build.
     void launch(const LaunchContext& ctx) override;
 
     [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
@@ -108,7 +109,7 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
     std::array<double, 6> stress_{};
     struct Workspace;
     std::unique_ptr<Workspace> workspace_;
-    void prepare_(const Frame& frame);
+    void prepare_(const Frame& frame, bool allow_resize);
     void evaluate_(const Frame& frame, bool want_forces, bool stress = false, const LaunchContext* run = nullptr);
     void publish_(Frame& frame, bool want_forces, bool accumulate, bool stress = false) const;
 };

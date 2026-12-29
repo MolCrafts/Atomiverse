@@ -41,11 +41,11 @@ contributions and replaces charges.
 
 Choose `DftbBoundary.lattice` explicitly, including for Γ alone.
 The default `DFTB0()` treats a boxed molecule with minimum-image bonds.
-The lattice calculation needs three periodic directions, an even number
-of valence electrons and a global gap separating the same number of
-occupied bands at every sampled k. It rejects band overlap and unresolved
-Fermi degeneracy. It has no charge feedback, electronic smearing or Ewald
-charge correction.
+The lattice calculation needs three periodic directions and an even number
+of valence electrons. It fills the same number of bands at every sampled k.
+The lowest unoccupied energy across the mesh must exceed the highest
+occupied energy across the mesh by **more than** \(10^{-8}\) Hartree.
+DFTB0 has no charge feedback, electronic smearing or Ewald charge correction.
 
 ```python
 import atomiverse as atv
@@ -197,8 +197,8 @@ absolute oracle number.
   one molecule where \(\Delta q = 0\) by symmetry; the values below are still from
   a non-SCC run, not from that reduction.
 - Open shell, non-integer occupation, elements outside H/C/N/O — throw.
-- Cell stress, k-mesh, lattice images beyond the single minimum image the
-  energy already uses.
+- The molecular examples use `DftbBoundary.cluster`, with one minimum
+  image per pair and no cell stress or k-point sampling beyond Γ.
 
 ### Implementation
 
@@ -297,9 +297,9 @@ eV/Å, not \(10^{-5}\).
   an odd valence-electron count, throws. No spin, no \(+U\), no SOC.
 - **No SCC.** Do not compare these forces to a DFTB+ `SCC = Yes` run on
   water or CO. H₂ happens to agree because \(\Delta q = 0\).
-- **No cell stress, no k-mesh, no lattice sum** beyond the one minimum
-  image the energy already uses. The wrapped-H₂ example is an identity,
-  not a DFTB+ comparison.
+- **Molecular boundary.** The wrapped-H₂ example checks the single
+  minimum image used for each pair. For lattice sums, k-point meshes
+  and cell stress, see [Periodic cells and bands](#periodic-cells-and-bands).
 - **SK radial derivative is a finite difference of the interpolant.**
   The nuclear gradient is closed-form given that derivative; the radial
   piece is not analytic.

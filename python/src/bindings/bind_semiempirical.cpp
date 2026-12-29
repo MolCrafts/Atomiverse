@@ -343,7 +343,8 @@ void bind_semiempirical(nb::module_& m)
                             "vanish for a neutral cell because the charge distribution still has "
                             "a dipole. A large empty box is therefore NOT a way to get an "
                             "isolated molecule.")
-        .value("cluster", DftbBoundary::cluster, "Isolated molecule: no lattice images anywhere.")
+        .value("cluster", DftbBoundary::cluster,
+               "Molecule without a lattice sum. DFTB0 uses one minimum image per pair in a periodic box.")
         .value("lattice", DftbBoundary::lattice,
                "3-D lattice: image-summed H0/S/repulsive and, for SCC only, an Ewald-summed "
                "charge kernel.");
@@ -468,7 +469,7 @@ void bind_semiempirical(nb::module_& m)
             "Shear components are tensor entries at Gamma and on k meshes.");
     };
     nb::class_<DFTB0, cpu::Component> dftb0(
-        m, "DFTB0", "Neutral closed-shell mio-1-1 tight binding. Choose lattice for a periodic insulator.");
+        m, "DFTB0", "Neutral closed-shell mio-1-1 tight binding. A lattice requires a global gap above 1e-8 Hartree.");
     dftb0.def(nb::init<DftbBoundary>(), nb::arg("boundary") = DftbBoundary::cluster)
         .def_prop_ro("boundary", &DFTB0::boundary, "Cluster or lattice Hamiltonian.")
         .def("set_k_points", &DFTB0::set_k_points, nb::arg("k_points"), "Select a Monkhorst-Pack mesh for a lattice.")
