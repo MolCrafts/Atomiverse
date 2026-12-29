@@ -1,6 +1,7 @@
 #include "../neighbor/periodic_neighbor_fixture.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/adp.h"
+#include "force_determinism_helpers.h"
 #include <gtest/gtest.h>
 
 namespace
@@ -27,7 +28,9 @@ void launch(ADP& term, cpu::Frame& frame, bool forces = true, bool stress = true
     term.launch({ctx, frame, 0, 0, forces, stress});
     ctx.md.chunk_forces->flush();
     if (forces)
+    {
         ctx.md.comm->reverse_comm({ctx, frame, 0, 0});
+    }
     term.destroy({ctx, frame});
     list.destroy({ctx, frame});
 }
@@ -49,6 +52,7 @@ TEST(ADP, LaunchDifferentiatesPeriodicImagesForIndependentRequests)
     ADP term(table, {{13, "A"}});
     constexpr double slope = 2 + 4 + 16. / 3;
     for (bool forces : {true, false})
+    {
         for (bool stress : {true, false})
         {
             cpu::Frame f(2);
@@ -67,8 +71,11 @@ TEST(ADP, LaunchDifferentiatesPeriodicImagesForIndependentRequests)
             EXPECT_NEAR(f.span(kAtom_fx)[1], forces ? slope : 0, 1e-13);
             EXPECT_NEAR(f.meta.get(kStress)[0], stress ? -2 * slope : 0, 1e-13);
             for (int k = 1; k < 6; ++k)
+            {
                 EXPECT_EQ(f.meta.get(kStress)[k], 0);
+            }
         }
+    }
 }
 
 TEST(ADP, LaunchUsesEndpointValueAndSlopeUntilStrictCutoff)
@@ -86,14 +93,17 @@ TEST(ADP, LaunchUsesEndpointValueAndSlopeUntilStrictCutoff)
             f.span(kAtom_atomic_number)[i] = 13;
             f.span(kAtom_x)[i] = 3 + 10 * ((i / 2) % 16) + r * (i % 2);
             f.span(kAtom_y)[i] = 4 + 10 * ((i / 32) % 16);
-            f.span(kAtom_z)[i] = 4 + 10 * (i / 512);
+            const int layer = i / 512;
+            f.span(kAtom_z)[i] = 4 + 10 * layer;
         }
         launch(term, f);
         const double energy = r < 4 ? 6 + 6 / r + r * r + r * r * r * r / 6 : 0;
         const double slope = r < 4 ? 2 + (2 - 6 / r) / r + 2 * r + 2 * r * r * r / 3 : 0;
-        EXPECT_NEAR(f.meta.get(kEnergy), n / 2 * energy, 1e-8);
+        EXPECT_NEAR(f.meta.get(kEnergy), n * 0.5 * energy, 1e-8);
         for (int i = 0; i < n; ++i)
+        {
             EXPECT_NEAR(f.span(kAtom_fx)[i], i % 2 ? -slope : slope, 1e-12);
+        }
     }
 }
 
@@ -113,6 +123,27 @@ TEST(ADP, LaunchDifferentiatesEveryNeighborOfDenseRows)
     }
     launch(term, f);
     for (int i = 0; i < n; ++i)
+    {
         EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[i], -n * n * (i - (n - 1) * .5) / 64.);
+    }
+}
+
+TEST(ADP, LaunchReproducesForceChunksAtFixedTeamSize)
+{
+    auto frame = atv_test::potentials::jittered_chain(4096, 3.0, 48.0);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 13;
+    }
+    const ADP term(table, {{13, "A"}});
+    test::PeriodicNeighborFixture fixture(frame, 4.3, term.declare_ghosts());
+    auto& ctx = fixture.context;
+    ctx.units = units::from_style("metal");
+    cpu::NeighborList<> list{4., .3, 1, 0, true};
+    list.configure_lists(false, true);
+    list.build({ctx, frame});
+    list.launch({ctx, frame, 0, 0});
+    atv_test::potentials::expect_launch_bit_reproducible([] { return ADP(table, {{13, "A"}}); }, frame, ctx);
+    list.destroy({ctx, frame});
 }
 } // namespace

@@ -31,7 +31,7 @@ struct SetflGrid
     [[nodiscard]] Point locate(double x) const
     {
         const double q = x * inverse_step;
-        const int k = static_cast<int>(std::clamp(q, 0.0, double(size - 2)));
+        const int k = static_cast<int>(std::clamp(q, 0.0, static_cast<double>(size - 2)));
         return {k, std::min(q - k, 1.0), inverse_step};
     }
 };
@@ -44,7 +44,7 @@ class SetflTable
         std::vector<double> y;
         for (int i = 0; i < count; ++i)
         {
-            double value;
+            double value{};
             if (!(stream >> value) || !std::isfinite(value))
                 throw std::invalid_argument("setfl: supply the declared number of finite samples per table");
             y.push_back(value);
@@ -116,7 +116,8 @@ class Setfl
             }
         }
         read_labels(stream, mapping);
-        double drho, dr;
+        double drho{};
+        double dr{};
         if (!(stream >> rho_.size >> drho >> radius_.size >> dr >> cutoff_) || rho_.size < 2 || radius_.size < 2 ||
             !(drho > 0 && dr > 0 && cutoff_ > 0) || !std::isfinite(1 / drho) || !std::isfinite(1 / dr) ||
             !std::isfinite(cutoff_ * cutoff_))
@@ -125,8 +126,9 @@ class Setfl
         radius_.inverse_step = 1 / dr;
         for (int a = 0; a < count_; ++a)
         {
-            int number;
-            double mass, lattice;
+            int number{};
+            double mass{};
+            double lattice{};
             std::string structure;
             if (!(stream >> number >> mass >> lattice >> structure) || !std::isfinite(mass) ||
                 !std::isfinite(lattice) || mass <= 0)

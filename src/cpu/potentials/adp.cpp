@@ -16,43 +16,61 @@ ADP::ADP(std::istringstream stream, const std::map<int, std::string>& mapping)
     : tables_(stream, mapping), dipole_(tables_.read_triangle(stream)), quadrupole_(tables_.read_triangle(stream))
 {
     if (!(stream >> std::ws).eof())
+    {
         throw std::invalid_argument("ADP: unexpected data after the quadrupole tables");
+    }
 }
 
 void ADP::build(const BuildContext& ctx)
 {
     if (std::string_view(ctx.runtime.units.name()) != "metal")
+    {
         throw std::invalid_argument("ADP: use metal units (eV and angstrom)");
-    int threads = 1;
-#ifdef _OPENMP
-    threads = omp_get_max_threads();
-#endif
+    }
     if (auto* arena = ctx.runtime.md.chunk_forces)
-        arena->reserve(threads, ctx.frame.capacity());
+    {
+        arena->reserve(device::max_team(), ctx.frame.capacity());
+    }
 }
 
 void ADP::launch(const LaunchContext& ctx)
 {
     if (!ctx.runtime.md.full_pair_list)
+    {
         throw std::runtime_error("ADP: register a full neighbor list covering the file cutoff");
+    }
     const auto& frame = ctx.frame;
     if (!frame.has("atoms", kAtom_atomic_number.key))
+    {
         throw std::invalid_argument("ADP: supply atomic_number on every atom");
+    }
     const auto species = frame.span(kAtom_atomic_number);
     for (int i = 0; i < frame.n_total(); ++i)
+    {
         if (tables_.element(species[i]) < 0)
+        {
             throw std::invalid_argument("ADP: map every atomic_number to a file label");
+        }
+    }
     if (ctx.forces_requested)
     {
         if (ctx.stress_requested)
+        {
             evaluate<true, true>(ctx);
+        }
         else
+        {
             evaluate<true, false>(ctx);
+        }
     }
     else if (ctx.stress_requested)
+    {
         evaluate<false, true>(ctx);
+    }
     else
+    {
         evaluate<false, false>(ctx);
+    }
 }
 
 namespace
@@ -119,6 +137,46 @@ void ADP::evaluate(const LaunchContext& ctx) const
     const auto* species = f.span(kAtom_atomic_number).data();
     const double limit = tables_.cutoff() * tables_.cutoff();
     std::atomic<bool> invalid{false};
+    auto read = [&](int i, int a, int k, Bond& b) {
+        const int j = pl.neighbors[k];
+        const double dx = x[i] - x[j];
+        const double dy = y[i] - y[j];
+        const double dz = z[i] - z[j];
+        const double sq = dx * dx + dy * dy + dz * dz;
+        if (sq >= limit)
+        {
+            return false;
+        }
+        if (!(sq > 0))
+        {
+            invalid.store(true, std::memory_order_relaxed);
+            return false;
+        }
+        const double r = std::sqrt(sq);
+        const double inv = 1 / r;
+        const int donor = tables_.element(species[j]);
+        const int pair = internal::Setfl::pair_index(a, donor);
+        const auto p = tables_.radius(r);
+        const auto density = tables_.density(donor).sample(p);
+        const auto radial = tables_.pair(pair).sample(p);
+        const double phi = radial.value * inv;
+        auto u = dipole_[pair].sample(p);
+        auto w = quadrupole_[pair].sample(p);
+        // Cache radial derivatives divided by r for the Cartesian gradient.
+        u.derivative *= inv;
+        w.derivative *= inv;
+        b = {j,
+             dx,
+             dy,
+             dz,
+             density.value,
+             0.5 * phi,
+             density.derivative * inv,
+             0.5 * (radial.derivative - phi) * inv * inv,
+             u,
+             w};
+        return true;
+    };
     md::ForcePass pass(ctx);
     pass.for_each_chunk(pl.inum, [&](int chunk, int begin, int end, md::ForceRows rows) {
         md::Voigt6 virial;
@@ -131,59 +189,26 @@ void ADP::evaluate(const LaunchContext& ctx) const
             const int a = tables_.element(species[i]);
             const int first = pl.firstneigh[i];
             const int last = first + pl.numneigh[i];
-            auto read = [&](int k, Bond& b) {
-                const int j = pl.neighbors[k];
-                const double dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
-                const double sq = dx * dx + dy * dy + dz * dz;
-                if (sq >= limit)
-                    return false;
-                if (!(sq > 0))
-                {
-                    invalid.store(true, std::memory_order_relaxed);
-                    return false;
-                }
-                const double r = std::sqrt(sq);
-                const double inv = 1 / r;
-                const int donor = tables_.element(species[j]);
-                const int pair = internal::Setfl::pair_index(a, donor);
-                const auto p = tables_.radius(r);
-                const auto density = tables_.density(donor).sample(p);
-                const auto radial = tables_.pair(pair).sample(p);
-                const double phi = radial.value * inv;
-                auto u = dipole_[pair].sample(p);
-                auto w = quadrupole_[pair].sample(p);
-                // Cache radial derivatives divided by r for the Cartesian gradient.
-                u.derivative *= inv;
-                w.derivative *= inv;
-                b = {j,
-                     dx,
-                     dy,
-                     dz,
-                     density.value,
-                     0.5 * phi,
-                     density.derivative * inv,
-                     0.5 * (radial.derivative - phi) * inv * inv,
-                     u,
-                     w};
-                return true;
-            };
             Site site;
-            Bond extra;
+            Bond extra{};
             int size = 0;
             int replay = last;
             for (int k = first; k < last; ++k)
             {
                 Bond& b = size < capacity ? cache[size] : extra;
-                if (!read(k, b))
+                if (!read(i, a, k, b))
+                {
                     continue;
+                }
                 energy += b.half_phi;
                 site.add(b);
-                if constexpr (Forces || Stress)
+                if (size < capacity)
                 {
-                    if (size < capacity)
-                        ++size;
-                    else
-                        replay = std::min(replay, k);
+                    ++size;
+                }
+                else
+                {
+                    replay = std::min(replay, k);
                 }
             }
             const auto embedding = tables_.embedding(a, site.rho);
@@ -201,13 +226,21 @@ void ADP::evaluate(const LaunchContext& ctx) const
                         rows.fz[b.j] -= g.z();
                     }
                     if constexpr (Stress)
+                    {
                         virial.add_pair(b.dx, b.dy, b.dz, g.x(), g.y(), g.z());
+                    }
                 };
                 for (int k = 0; k < size; ++k)
+                {
                     scatter(cache[k]);
+                }
                 for (int k = replay; k < last; ++k)
-                    if (read(k, extra))
+                {
+                    if (read(i, a, k, extra))
+                    {
                         scatter(extra);
+                    }
+                }
                 if constexpr (Forces)
                 {
                     rows.fx[i] += fi.x();
@@ -219,11 +252,15 @@ void ADP::evaluate(const LaunchContext& ctx) const
         pass.store(chunk, energy, virial);
     });
     if (invalid)
+    {
         throw std::invalid_argument("ADP: supply positive interatomic distances");
+    }
     const double energy = pass.energy();
     f.meta.get(kEnergy) += energy;
     f.meta.get(kEnergyPair) += energy;
     if constexpr (Stress)
+    {
         pass.virial().flush_to(f.meta.get(kStress));
+    }
 }
 } // namespace ATV::cpu
