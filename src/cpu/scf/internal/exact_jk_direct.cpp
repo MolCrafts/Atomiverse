@@ -106,9 +106,13 @@ void digest(const double* eri, const std::array<int, 4>& dim, const TileView (&j
                     {
                         sum_ab += v * *pj[2][3].at(c, d, 1);
                         if constexpr (Mirror && packed_ket)
+                        {
                             coulomb[d] = (a == 0 && b == 0 ? 0. : coulomb[d]) + v * density_ab;
+                        }
                         else if constexpr (Mirror)
+                        {
                             coulomb[c * width + d] += v * density_ab;
+                        }
                     }
                     else if (mj)
                     {
