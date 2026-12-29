@@ -22,7 +22,7 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-mechanical-rks-cpu",
                   "Vacuum RKS with one hydrogen link and shifted LJ and Coulomb cross terms",
                   {"water"}})
 {
-    const int waters = s.size(17);
+    const int waters = s.size(16);
     if (waters < 1 || waters > 54)
         throw UsageError("Choose 1 to 54 waters for a compact cluster in the 40 Å cell");
     constexpr double g = .65;
@@ -65,6 +65,7 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-mechanical-rks-cpu",
                 frame.span(kAtom_charge)[i] = j % 2 ? -.12 : .12;
             }
         }
+        frame.rebuild_tag_index(0, frame.nlocal());
         frame.add_bond(qm - 1, qm + 1, 1);
         cpu::scf::RKS ks(cpu::scf::BasisSet::STO3G, cpu::xc::XCType::PBE);
         ks.set_grid(cpu::scf::GridLevel::Fine);
