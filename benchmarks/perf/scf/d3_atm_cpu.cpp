@@ -11,6 +11,10 @@ namespace
 using namespace atv_perf;
 using namespace ATV;
 
+// atv_perf run --case scf.d3-atm-cpu --variant bj --size 11 --threads 1 --warmup 1 --repeats 1
+// Best of five alternating energy and force calls on 1331 waters (3993 atoms, 4 Å spacing).
+// AMD EPYC 9655, one thread each, Atomiverse and simple-dftd3 1.7.0 respectively.
+// --variant bj took 24.409 s and 53.827 s. --variant zero took 21.994 s and 59.344 s.
 ATV_PERF_CASE(s, {"scf.d3-atm-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
