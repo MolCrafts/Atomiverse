@@ -16,9 +16,11 @@
 #include <vector>
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/orbital_tangent.h"
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
+#include "atomiverse/cpu/scf/internal/spinor_jk.h"
 #include "atomiverse/cpu/scf/internal/x2c.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
@@ -182,132 +184,6 @@ void spnucsp_block(const native::ShellBlock& A, const native::ShellBlock& B, con
     }
 }
 
-CMat block_of(const CMat& M, int row, int col, int n)
-{
-    CMat B = zeros(n, n);
-    const int r0 = row * n;
-    const int c0 = col * n;
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < n; ++j)
-            B(i, j) = M(r0 + i, c0 + j);
-    }
-    return B;
-}
-
-void write_block(CMat& M, int row, int col, int n, const CMat& B)
-{
-    const int r0 = row * n;
-    const int c0 = col * n;
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < n; ++j)
-            M(r0 + i, c0 + j) = B(i, j);
-    }
-}
-
-/// ghf.get_jk: J sees Paa+Pbb; K acts on each spin block.
-/// (ij|kl) chemist: J_kl = Σ_ij (ij|kl) D_ji, K_il = Σ_jk (ij|kl) D_jk.
-CMat ghf_fock(const CMat& h, const xt::xtensor<double, 4>& eri, const CMat& P)
-{
-    const int nso = static_cast<int>(h.shape(0));
-    if (nso % 2 != 0)
-        throw std::invalid_argument("ghf_fock: spin-orbital dimension");
-    const int n = nso / 2;
-    const CMat Paa = block_of(P, 0, 0, n);
-    const CMat Pab = block_of(P, 0, 1, n);
-    const CMat Pba = block_of(P, 1, 0, n);
-    const CMat Pbb = block_of(P, 1, 1, n);
-    CMat Pc = zeros(n, n);
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < n; ++j)
-            Pc(i, j) = Paa(i, j) + Pbb(i, j);
-    }
-
-    CMat J = zeros(n, n);
-    CMat Kaa = zeros(n, n);
-    CMat Kbb = zeros(n, n);
-    CMat Kab = zeros(n, n);
-    CMat Kba = zeros(n, n);
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < n; ++j)
-        {
-            for (int k = 0; k < n; ++k)
-            {
-                for (int l = 0; l < n; ++l)
-                {
-                    const Cplx g{eri(i, j, k, l), 0.0};
-                    J(k, l) += g * Pc(j, i);
-                    Kaa(i, l) += g * Paa(j, k);
-                    Kbb(i, l) += g * Pbb(j, k);
-                    Kab(i, l) += g * Pab(j, k);
-                    Kba(i, l) += g * Pba(j, k);
-                }
-            }
-        }
-    }
-    CMat F = zeros(nso, nso);
-    const CMat haa = block_of(h, 0, 0, n);
-    const CMat hab = block_of(h, 0, 1, n);
-    const CMat hba = block_of(h, 1, 0, n);
-    const CMat hbb = block_of(h, 1, 1, n);
-    CMat Faa = zeros(n, n);
-    CMat Fab = zeros(n, n);
-    CMat Fba = zeros(n, n);
-    CMat Fbb = zeros(n, n);
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < n; ++j)
-        {
-            Faa(i, j) = haa(i, j) + J(i, j) - Kaa(i, j);
-            Fab(i, j) = hab(i, j) - Kab(i, j);
-            Fba(i, j) = hba(i, j) - Kba(i, j);
-            Fbb(i, j) = hbb(i, j) + J(i, j) - Kbb(i, j);
-        }
-    }
-    write_block(F, 0, 0, n, Faa);
-    write_block(F, 0, 1, n, Fab);
-    write_block(F, 1, 0, n, Fba);
-    write_block(F, 1, 1, n, Fbb);
-    hermitize(F);
-    return F;
-}
-
-/// hf.make_rdm1 with ghf.get_occ: lowest N spinors, occupation 1,
-/// energies rounded to 9 decimals before the stable sort.
-CMat make_rdm1(const GenEigen& sol, int n_elec)
-{
-    const int n = static_cast<int>(sol.V.shape(0));
-    if (n_elec < 0 || n_elec > n)
-    {
-        throw std::invalid_argument("complex_ghf: n_electrons " + std::to_string(n_elec) +
-                                    " is outside the spinor count " + std::to_string(n));
-    }
-    std::vector<int> order(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i)
-        order[static_cast<std::size_t>(i)] = i;
-    std::ranges::stable_sort(order, [&](int a, int b) {
-        const double ea = std::round(sol.w[static_cast<std::size_t>(a)] * 1e9) / 1e9;
-        const double eb = std::round(sol.w[static_cast<std::size_t>(b)] * 1e9) / 1e9;
-        return ea < eb;
-    });
-    CMat P = zeros(n, n);
-    for (int a = 0; a < n_elec; ++a)
-    {
-        const int k = order[static_cast<std::size_t>(a)];
-        for (int p = 0; p < n; ++p)
-        {
-            const Cplx cp = sol.V(p, k);
-            for (int q = 0; q < n; ++q)
-                P(p, q) += cp * std::conj(sol.V(q, k));
-        }
-    }
-    hermitize(P);
-    return P;
-}
-
 } // namespace
 
 CMat zeros(int n, int m) { return xt::zeros<Cplx>({n, m}); }
@@ -327,24 +203,10 @@ CMat adjoint(const CMat& A)
 
 CMat mul(const CMat& A, const CMat& B)
 {
-    const int n = static_cast<int>(A.shape(0));
     const int k = static_cast<int>(A.shape(1));
-    const int m = static_cast<int>(B.shape(1));
     if (static_cast<int>(B.shape(0)) != k)
         throw std::invalid_argument("complex_ghf: matrix product shape");
-    CMat C = zeros(n, m);
-    for (int i = 0; i < n; ++i)
-    {
-        for (int p = 0; p < k; ++p)
-        {
-            const Cplx a = A(i, p);
-            if (a == Cplx{0, 0})
-                continue;
-            for (int j = 0; j < m; ++j)
-                C(i, j) += a * B(p, j);
-        }
-    }
-    return C;
+    return linalg::c_mul(A, B);
 }
 
 void hermitize(CMat& A)
@@ -670,6 +532,10 @@ ComplexMatrix x2c1e_get_hcore(const ComplexMatrix& t, const ComplexMatrix& v, co
 struct ComplexGhfCycle
 {
     IntegralWorkspace pack;
+    SpinorJK jk;
+    CMat occupied;
+    CMat virtuals;
+    double residual = 0.;
     CMat h;
     CMat S;
     CMat P;
@@ -682,11 +548,10 @@ struct ComplexGhfCycle
     bool have_previous = false;
 
     ComplexGhfCycle(const Frame& frame, BasisSet basis, int charge, bool x2c)
-        : pack(frame, basis, charge, /*compute_eri=*/true, {}, {},
-               /*compute_pvp=*/x2c)
+        : pack(frame, basis, charge, /*compute_eri=*/false, {}, {},
+               /*compute_pvp=*/x2c),
+          jk(pack.view())
     {
-        if (pack.ERI.size() == 0)
-            throw std::runtime_error("complex_ghf: stored dense ERI is required (ghf.get_jk)");
         n_elec = pack.n_electrons;
         const int nao = pack.n_basis;
         if (n_elec <= 0 || n_elec > 2 * nao)
@@ -694,6 +559,8 @@ struct ComplexGhfCycle
             throw std::invalid_argument("complex_ghf: electron count " + std::to_string(n_elec) + " does not fit in " +
                                         std::to_string(2 * nao) + " spinors");
         }
+        occupied = zeros(2 * nao, n_elec);
+        virtuals = zeros(2 * nao, 2 * nao - n_elec);
         if (x2c)
         {
             // GHF.x2c1e → SpinOrbitalX2CHelper.get_hcore / _x2c1e_get_hcore.
@@ -729,19 +596,17 @@ void complex_ghf_cycle_delete(ComplexGhfCycle* cycle) { std::default_delete<Comp
 
 void complex_ghf_cycle_fock(ComplexGhfCycle& c)
 {
-    // GHF.get_jk / get_veff: F = h + J − K. energy_elec traces this
-    // density, not the one the following eig builds. energy_tot adds Enn.
-    c.F = ghf_fock(c.h, c.pack.ERI, c.P);
-    CMat vhf = c.F;
-    const int n = static_cast<int>(c.h.shape(0));
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < n; ++j)
-            vhf(i, j) -= c.h(i, j);
-    }
-    const double e_elec = real_trace_ji(c.h, c.P) + 0.5 * real_trace_ji(vhf, c.P);
-    c.energy = e_elec + c.pack.V_nuc;
+    c.jk.step(c.P);
+    c.F = c.h + c.jk.coulomb() - c.jk.exchange();
+    hermitize(c.F);
+    c.energy = c.pack.V_nuc + 0.5 * (real_trace_ji(c.h, c.P) + real_trace_ji(c.F, c.P));
+    // The mixed Fock diagonalizes a different density. Measure stationarity
+    // here, in the orbitals that produced P, before the mix stage.
+    const auto gradient = linalg::c_dagger_mul(c.virtuals, linalg::c_mul(c.F, c.occupied));
+    c.residual = std::sqrt(frobenius_re(gradient, gradient));
 }
+
+double complex_ghf_cycle_residual(const ComplexGhfCycle& c) { return c.residual; }
 
 void complex_ghf_cycle_mix(ComplexGhfCycle& c)
 {
@@ -757,9 +622,18 @@ void complex_ghf_cycle_diagonalize(ComplexGhfCycle& c)
 
 void complex_ghf_cycle_density(ComplexGhfCycle& c)
 {
-    // GHF.get_occ (occupation 1, energies rounded to 9 decimals) then
-    // hf.make_rdm1.
-    c.P = make_rdm1(c.orbitals, c.n_elec);
+    // Eigenvalues ascend, so a stable sort on rounded energies leaves this
+    // order unchanged. Each occupied spinor contributes one electron.
+    const int n = static_cast<int>(c.orbitals.V.shape(0));
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = 0; j < c.n_elec; ++j)
+            c.occupied(i, j) = c.orbitals.V(i, j);
+        for (int j = c.n_elec; j < n; ++j)
+            c.virtuals(i, j - c.n_elec) = c.orbitals.V(i, j);
+    }
+    c.P = linalg::c_mul(c.occupied, adjoint(c.occupied));
+    hermitize(c.P);
 }
 
 ComplexGhfCycleOwner complex_ghf_cycle_open(const Frame& frame, BasisSet basis, int charge, bool x2c)

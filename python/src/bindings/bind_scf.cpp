@@ -46,6 +46,7 @@
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
 #include "bind_uccsd.h"
+#include "method_entry.h"
 #include "npa.h"
 #include "reference_run.h"
 #include "scf_headers.h"
@@ -1714,6 +1715,31 @@ void bind_scf(nb::module_& m)
                                                                    "uhf");
     bind_restricted_mp<ATV::cpu::scf::MP2<ROHF>, MethodHandle<ROHF>>(
         m, "ROMP2", "ROHF MP2 with diagonal spin-Fock denominators.", "rohf");
+
+    using ATV::cpu::scf::ComplexGHF;
+    nb::class_<ComplexGHF>(m, "ComplexGHF",
+                           "Direct complex spinor Hartree-Fock. Use contracted X2C-1e with spin-orbit coupling "
+                           "or x2c=False for a nonrelativistic core. The full molecule is required. "
+                           "Two changes below tol and a current occupied-virtual Fock norm below residual "
+                           "(default sqrt(tol)) are required, both in Hartree. Energy only.")
+        .def(
+            "__init__",
+            [](ComplexGHF* self, const std::string& basis, int charge, double tol, int max_iter, bool x2c,
+               std::optional<double> residual) {
+                new (self) ComplexGHF(basis_from_name(basis), charge, tol, max_iter, x2c, residual);
+            },
+            nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-10, nb::arg("max_iter") = 80,
+            nb::arg("x2c") = true, nb::arg("residual") = nb::none())
+        .def_prop_ro("basis", [](const ComplexGHF& method) { return ATV::cpu::scf::basis_set_name(method.basis()); })
+        .def_prop_ro("charge", &ComplexGHF::charge)
+        .def_prop_ro("tol", &ComplexGHF::tol)
+        .def_prop_ro("residual_tol", &ComplexGHF::residual_tol)
+        .def_prop_ro("max_iter", &ComplexGHF::max_iter)
+        .def_prop_ro("x2c", &ComplexGHF::x2c)
+        .def_prop_ro("energy", &ComplexGHF::energy, "Last total energy in Hartree.")
+        .def_prop_ro("iterations", &ComplexGHF::iterations)
+        .def("calc_energy", &method_energy<ComplexGHF>, nb::arg("frame"),
+             "Return an EnergyResult in Hartree and write total energy in Frame units.");
 
     using ATV::cpu::scf::GHF;
     nb::class_<MethodHandle<GHF>, ATV::cpu::DriverNode> ghf(m, "GHF", "Real two-component generalized Hartree-Fock.");

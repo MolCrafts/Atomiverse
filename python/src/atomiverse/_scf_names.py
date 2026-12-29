@@ -20,6 +20,7 @@ Counterpoise = _cpp.Counterpoise
 CounterpoiseResult = _cpp.CounterpoiseResult
 CCSDTResult = _cpp.CCSDTResult
 ChelpgCharges = _cpp.ChelpgCharges
+ComplexGHF = _cpp.ComplexGHF
 CPCM = _cpp.CPCM
 D4 = _cpp.D4
 DirectRPA = _cpp.DirectRPA

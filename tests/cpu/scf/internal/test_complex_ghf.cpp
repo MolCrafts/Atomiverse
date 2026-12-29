@@ -156,3 +156,15 @@ TEST(ComplexGhf, X2c1eGetHcoreMatchesPyscfForWater)
     EXPECT_NEAR(imag, kImag, 1e-8);
     EXPECT_NEAR(std::sqrt(frob2), kFrob, 2e-6);
 }
+
+TEST(ComplexGhf, CycleFockAtCoreGuess)
+{
+    // PySCF 2.15.1, neutral HCl (1.275 Å), Cartesian 6-31G*, contracted
+    // X2C-1e, direct GHF energy_tot(init_guess_by_1e()) before any mixing.
+    auto frame = h2();
+    frame.span(kAtom_atomic_number)[0] = 17;
+    frame.span(kAtom_z)[1] = 1.275;
+    auto cycle = cpu::scf::internal::complex_ghf_cycle_open(frame, cpu::scf::BasisSet::Pople631Gs, 0, true);
+    complex_ghf_cycle_fock(*cycle);
+    EXPECT_NEAR(complex_ghf_cycle_energy(*cycle), -454.3657420500783, 1e-8);
+}

@@ -4,7 +4,7 @@
 /// The basis is contracted and the X2C transformation is the one-electron one.
 ///   The modified-Dirac blocks are in spin-orbital form (large–small kinetic
 ///   coupling, small-component `W/(4c²) − T`). There is no Hessian, no nuclear
-///   gradient and no density fitting: this path stores the dense ERI.
+///   gradient and no density fitting: the direct build streams shell quartets.
 #pragma once
 
 #include <memory>
@@ -139,6 +139,9 @@ void complex_ghf_cycle_diagonalize(ComplexGhfCycle& cycle);
 
 /// @brief `GHF.get_occ` + `hf.make_rdm1` from the orbitals just diagonalized.
 void complex_ghf_cycle_density(ComplexGhfCycle& cycle);
+
+/// @brief Occupied–virtual Frobenius norm of the unmixed Fock [Ha].
+double complex_ghf_cycle_residual(const ComplexGhfCycle& cycle);
 
 /// @brief Last total energy [Hartree], nuclear repulsion included.
 double complex_ghf_cycle_energy(const ComplexGhfCycle& cycle);
