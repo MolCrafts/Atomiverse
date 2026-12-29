@@ -318,7 +318,7 @@ eval.build();
 eval.run(f);
 ```
 
-The multi-type `PairBorn` walks all pairs; `PairCoulCut` uses the list.
+`PairBorn` and `PairCoulCut` share the list.
 
 ### Validation (oracle: LAMMPS)
 
