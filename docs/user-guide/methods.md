@@ -213,6 +213,13 @@ element tables and coordinate conversion of 0.52917726 Å per Bohr. The
 short-range pair radii use 0.5291772083 Å per Bohr. These conventions
 can affect the last digits compared with standalone corrections.
 
+For comparisons with archived gCP output, use the coordinates that the
+XYZ reader actually read. The legacy reader truncates each coordinate
+toward zero after ten decimal places in Å. For example, in the centered
+S22-16 acetylene fragment this shortens the C–C distance from 1.207263 Å
+to 1.2072629999 Å and changes the last printed digit of gCP + SRB.
+`HF3c` uses the coordinates supplied in the Frame without this truncation.
+
 HF-3c uses fixed distance cutoffs of 40 Bohr for D3 coordination numbers,
 60 Bohr for gCP and SRB, and $\sqrt{9000}$ Bohr (about 94.87 Bohr) for
 D3 pair energies. If every distance between atoms on different fragments

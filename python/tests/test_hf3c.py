@@ -121,6 +121,23 @@ def test_calc_energy_frozen_binding(case):
         assert sum(binding) * 627.5099 == pytest.approx(-0.568930394730, abs=3 * (1e-6 + 5e-9 + 5e-11) * 627.5099)
 
 
+def test_calc_energy_acetylene_xyz_precision():
+    # S22-16 B, C C H H along z (Å). Psi4 archive above, output.ref:4476-4479.
+    # The legacy XYZ reader truncates each signed coordinate toward zero at
+    # ten decimal places (gCP 2.02 READAA). With the printed geometry, -level
+    # hf3c -grad reproduces both gCP 2.01 Egcp:4050 and gradients:4058-4061.
+    model = atv.scf.HF3c(tol=1e-12)
+    archived = (0.6037268758, -0.6035361241, -1.6694241241, 1.6671528758)
+    original = (2.900503, 1.693240, 0.627352, 3.963929)
+    centered = (0.603726875869, -0.603536124131, -1.669424124131, 1.667152875869)
+    # gCP 2.02 -level hf3c -grad on the original S22.py coordinates gives
+    # Egcp = -0.0146802398 Eh. A full-precision translation preserves it.
+    for positions, expected in ((archived, -0.0146802399), (original, -0.0146802398), (centered, -0.0146802398)):
+        frame = _frame([(z, 0, 0, r) for z, r in zip((6, 6, 1, 1), positions, strict=True)])
+        result = model.calc_energy(frame)
+        assert result.e_gcp + result.e_srb == pytest.approx(expected, abs=5e-11)
+
+
 def test_calc_energy_iodine_pair():
     # Neutral singlet I2 at 2.666 Å. PySCF 2.15.1 RHF total, conv_tol=1e-9,
     # 1.8897261245650618 Bohr/Å. Iodine MINIX is spherical def2-SVP with
