@@ -204,6 +204,7 @@ void ConstPotBO::set_thomas_fermi(double l_tf, double site_density)
     l_tf_ = l_tf;
     site_density_ = site_density;
     site_volume_.clear();
+    volume_rows_.clear();
     matrix_ready_ = false;
     ++force_revision_;
 }
@@ -219,6 +220,7 @@ void ConstPotBO::set_thomas_fermi(double l_tf, std::vector<double> site_volume)
     l_tf_ = l_tf;
     site_density_ = 0.0;
     site_volume_ = std::move(site_volume);
+    volume_rows_.clear();
     matrix_ready_ = false;
     ++force_revision_;
 }
@@ -411,21 +413,23 @@ void ConstPotBO::collect_electrodes_(const cpu::Frame& frame)
 // with 1/ε0 = 4π k_e and k_e = qqrd2e_ [eV·Å/e²]. The fixed-
 // density form uses v_i = 1/site_density for every site; the Voronoi
 // volumes supply per-site v_i.
-void ConstPotBO::add_thomas_fermi_(int nlocal)
+void ConstPotBO::add_thomas_fermi_(const Frame& frame)
 {
     const int m = n_electrode();
     constexpr double kPi = std::numbers::pi;
     const double pref = 4.0 * kPi * qqrd2e_ * l_tf_ * l_tf_;
     if (!site_volume_.empty())
     {
-        if (site_volume_.size() != static_cast<std::size_t>(nlocal))
+        if (site_volume_.size() != static_cast<std::size_t>(frame.nlocal()))
         {
             throw std::invalid_argument("ConstPotBO: site_volume size must equal the frame's "
                                         "nlocal (per-site volumes are indexed by frame row)");
         }
+        const auto tags = frame.span(kAtom_tag);
         for (int a = 0; a < m; ++a)
         {
-            const double v = site_volume_.at(input_rows_[a]);
+            const int row = volume_rows_.empty() ? input_rows_[a] : volume_rows_.at(tags[elec_atoms_[a]]);
+            const double v = site_volume_.at(row);
             if (!(v > 0.0) || !std::isfinite(v))
             {
                 throw std::invalid_argument("ConstPotBO: site_volume must be finite and > 0 [Å³] on every "
@@ -510,7 +514,7 @@ void ConstPotBO::build_matrix_(const cpu::Frame& frame)
     }
 
     if (l_tf_ > 0.0)
-        add_thomas_fermi_(frame.nlocal());
+        add_thomas_fermi_(frame);
     factor_matrix_();
 }
 

@@ -22,6 +22,11 @@
 #include "atomiverse/cpu/electrodes/charge_aspc.h"
 #include "atomiverse/cpu/electrodes/internal/gaussian_ewald_2d.h"
 
+namespace ATV::python
+{
+struct ConstPotBinding;
+}
+
 namespace ATV::cpu
 {
 class ElastanceObserver;
@@ -340,6 +345,7 @@ class ConstPotBO : public cpu::Component
 
   private:
     friend class cpu::ElastanceObserver;
+    friend struct ATV::python::ConstPotBinding;
     double eta_;
     ATV::md::ElectrodeNeutrality neutrality_ = ATV::md::ElectrodeNeutrality::Electrodes;
     bool write_electrode_forces_ = false;
@@ -353,6 +359,7 @@ class ConstPotBO : public cpu::Component
     double l_tf_ = 0.0;
     double site_density_ = 0.0;
     std::vector<double> site_volume_;
+    TagIndex volume_rows_; ///< Python input rows before the MD handle restores engine order.
     /// @brief Refuse an option that only the finite-cell solve has.
     void require_finite_cell_(const char* option) const;
     [[nodiscard]] bool neutral_() const noexcept { return neutrality_ != ATV::md::ElectrodeNeutrality::None; }
@@ -432,7 +439,7 @@ class ConstPotBO : public cpu::Component
     void build_matrix_(const cpu::Frame& frame);
     void factor_matrix_();
     /// @brief Adds the Thomas-Fermi hardness to the diagonal of the elastance.
-    void add_thomas_fermi_(int nlocal);
+    void add_thomas_fermi_(const Frame& frame);
     void build_rhs_(const cpu::Frame& frame);
     void solve_(bool use_history);
     /// @brief CG solve \(A x = b\) (row-major SPD \(A\)), starting from \(x\).

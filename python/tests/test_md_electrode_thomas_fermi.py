@@ -95,6 +95,29 @@ def test_set_thomas_fermi_refreshes_charges_on_same_frame():
         np.testing.assert_allclose(frame["atoms"]["charge"], reference[2], rtol=1e-8, atol=0)
 
 
+def test_set_thomas_fermi_uses_current_rows_on_same_frame():
+    frame = cell()
+    frame["atoms"].insert("tag", np.array([42, 17], dtype=np.int32))
+    bo = atv.md.ConstPotBO(1.2)
+    bo.add_electrode(1, -0.5)
+    bo.add_electrode(2, 1.5)
+    bo.set_neutrality("none")
+    sim = _driver(bo)
+    bo.set_thomas_fermi(0.75, site_volume=[10, 25])
+    sim.run(frame, 0)
+    np.testing.assert_allclose(frame["atoms"]["charge"], _UNEQUAL[2], rtol=1e-8, atol=0)
+
+    atoms = frame["atoms"]
+    for key in ("tag", "type_id", "z", "charge"):
+        atoms.insert(key, np.asarray(atoms[key])[::-1].copy())
+    bo.set_thomas_fermi(0.75, site_volume=[25, 10])
+    sim.run(frame, 0)
+    assert bo.site_volume == [25, 10]
+    atoms = frame["atoms"]
+    by_tag = dict(zip(atoms["tag"], atoms["charge"], strict=True))
+    np.testing.assert_allclose([by_tag[42], by_tag[17]], _UNEQUAL[2], rtol=1e-8, atol=0)
+
+
 def test_run_zero_bias():
     frame = cell()
     bo = atv.md.ConstPotBO(1.2)

@@ -144,6 +144,20 @@
 #include "atomiverse/cpu/task/task_protocol.h"
 #endif
 
+namespace ATV::python
+{
+struct ConstPotBinding
+{
+    // A new list refers to the rows entering this run. Keep its index across
+    // later chunks, even if write-back or a spatial sort changes row order.
+    static void bind_volumes(cpu::md::ConstPotBO& bo, const cpu::Frame& input, bool continued)
+    {
+        if (!bo.site_volume_.empty() && (!continued || bo.volume_rows_.empty()))
+            bo.volume_rows_ = input.meta.get(cpu::kTagIndex);
+    }
+};
+} // namespace ATV::python
+
 using namespace ATV;
 using cpu::task::MDBinding;
 using cpu::task::MDComponentEntry;
@@ -734,7 +748,7 @@ class MdHandle
     inline static std::set<const cpu::md::RigidNVT*> attached_rigid_;
     const cpu::md::RigidNVT* rigid_ = nullptr;
     inline static std::set<const cpu::Component*> attached_solvers_;
-    const cpu::Component* electrode_solver_ = nullptr;
+    cpu::Component* electrode_solver_ = nullptr;
     python::ElectrodeAttachments<cpu::ElectrodeChargeObserver> charges_;
     std::set<const cpu::Component*> electrode_observers_;
 
@@ -787,6 +801,9 @@ class MdHandle
         }
 #endif
         cpu::Frame incoming = read_atoms_(*frame);
+        auto* bo = dynamic_cast<cpu::md::ConstPotBO*>(electrode_solver_);
+        if (bo)
+            python::ConstPotBinding::bind_volumes(*bo, incoming, continued);
         std::unique_ptr<cpu::Frame> fresh;
         if (!span_fixed_ && (!continued || span_pending_))
         {
@@ -820,7 +837,11 @@ class MdHandle
             const bool same_atoms = incoming.restore_import_order(engine.data(), static_cast<int>(engine.size()));
             *work_ = std::move(incoming);
             if (!same_atoms)
+            {
                 remember_import_order_(*work_);
+                if (bo)
+                    python::ConstPotBinding::bind_volumes(*bo, *work_, false);
+            }
         }
         cpu::Frame& target = fresh ? *fresh : *work_;
         if (fresh)
@@ -1409,6 +1430,7 @@ void bind_md(nb::module_& m)
         .def("set_thomas_fermi", nb::overload_cast<double, std::vector<double>>(&BO::set_thomas_fermi), nb::arg("l_tf"),
              nb::arg("site_volume"),
              "Set finite-cell screening length [Å] and static volumes [Å³] in owned input-row order. "
+             "Each new list follows the tags entering the next run, including on a reused Frame. "
              "Zero length disables screening. For positive length, run checks the list size and "
              "requires finite positive volumes on electrode rows only.")
         .def_prop_ro("l_tf", &BO::l_tf, "Screening length [Å], zero for a perfect metal.")

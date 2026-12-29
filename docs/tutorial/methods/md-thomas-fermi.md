@@ -65,8 +65,11 @@ print(bo.capacitance)  # 0.02888144 e/V
 The volumes are static. Supply one entry in Å³ per owned atom in the
 input frame, including a placeholder such as zero for every non-electrode
 row. Here tag 42 gets 10 Å³ and tag 17 gets 25 Å³. Internal sorting keeps
-each volume with its tag. If you reorder the input for a new run, reorder
-the volumes too. For a common volume of 16 Å³, replace the setter call with
+each volume with its tag. Supply each new list in the row order of the
+next `sim.run`, even when reusing the same Frame. For example, if you
+reverse the rows to tags 17 and 42, use
+`bo.set_thomas_fermi(0.75, site_volume=[25.0, 10.0])` to keep the same
+assignment. For a common volume of 16 Å³, replace the setter call with
 `bo.set_thomas_fermi(l_tf=0.75, site_density=0.0625)` (density in Å⁻³).
 Each call replaces the previous setting. If the solver is already attached,
 call `sim.run(frame, 0)` again to refresh charges and forces without
