@@ -46,6 +46,7 @@ potentials.morse,force-fields/buckingham-morse
 potentials.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality
 potentials.pme,force-fields/direct-ewald-pme-spme
 potentials.pppm,force-fields/pppm-hockney-eastwood-ik
+potentials.pppm-charge-subset,force-fields/pppm-with-charge-threshold-mesh-assignment
 potentials.sdk,force-fields/sdk-9-6-lj-spica-lj9_6
 potentials.soft-core,force-fields/soft-core-lj-coulomb
 potentials.sw,force-fields/stillinger-weber
