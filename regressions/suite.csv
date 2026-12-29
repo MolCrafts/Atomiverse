@@ -75,6 +75,7 @@ scf.excited-state,excited-states/cis-tda-analytic-forces
 scf.mp2,post-hf/rmp2
 scf.mp2-analytic,post-hf/mp2-hessian
 scf.rhf,hartree-fock/rhf-analytic-gradient
+scf.rt-tdhf-uhf,excited-states/real-time-tdhf-uhf
 scf.rhf-analytic,hartree-fock/rhf-analytic-hessian
 scf.rks,dft/rks-molecular-gradient
 scf.spin,hartree-fock/uhf-molecular-energy

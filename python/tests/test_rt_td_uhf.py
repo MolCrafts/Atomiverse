@@ -5,7 +5,9 @@ from pathlib import Path
 import atomiverse as atv
 import numpy as np
 import pytest
-from test_scf import _h2o_pyscf_frame, _o2_frame
+from test_scf import _HAS_HF, _h2o_pyscf_frame, _make_frame, _o2_frame
+
+pytestmark = pytest.mark.skipif(not _HAS_HF, reason="requires ATV_BUILD_HF")
 
 KICK = [0.003, -0.002, 0.004]
 
@@ -49,3 +51,42 @@ def test_run_spin_response(index, geometry, counts, charge, energy):
         assert max(s.idempotency for s in samples) <= 1e-9
         traces.append(dipoles)
     assert np.max(np.abs(traces[0][2:] - traces[1][2:])) > 1e-4
+
+
+def test_run_restores_residual_on_failure():
+    hf = atv.scf.UHF("STO-3G", 5, 4, charge=1, max_iter=1)
+    hf.set_convergence(hf.tol, residual=1e-6)
+    with pytest.raises(RuntimeError):
+        atv.scf.RTTDHF(hf, 0.02, 1, KICK).run(_h2o_pyscf_frame())
+    assert hf.residual_tol == 1e-6
+
+
+def test_run_without_kick_preserves_projector():
+    hf = atv.scf.UHF("STO-3G", 5, 4, charge=1, max_iter=500)
+    samples = atv.scf.RTTDHF(hf, 0.02, 50, [0, 0, 0]).run(_h2o_pyscf_frame()).samples
+    charges, spins = hf.mulliken()
+    assert sum(charges) == pytest.approx(1)
+    assert sum(spins) == pytest.approx(1)
+    for sample in samples:
+        np.testing.assert_allclose(sample.density, samples[0].density, rtol=0, atol=1e-9)
+    with pytest.raises(AttributeError):
+        samples[0].spin_electrons = (4, 5)
+
+
+@pytest.mark.parametrize("counts", [(1, 0), (0, 1)])
+def test_run_retains_temporary_reference_with_one_empty_channel(counts):
+    frame = _make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (0, 0, 1.1)])
+    method = atv.scf.RTTDHF(atv.scf.UHF("STO-3G", *counts, charge=1), 0.02, 3, KICK)
+    for sample in method.run(frame).samples:
+        np.testing.assert_allclose(sample.spin_electrons, counts, rtol=0, atol=1e-9)
+        assert sample.electrons == pytest.approx(1)
+
+
+def test_run_equal_spins_matches_restricted_density():
+    frame = _make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (0, 0, 0.74)])
+    rhf = atv.scf.RTTDHF(atv.scf.RHF("STO-3G"), 0.02, 10, KICK).run(frame)
+    uhf = atv.scf.RTTDHF(atv.scf.UHF("STO-3G", 1, 1), 0.02, 10, KICK).run(frame)
+    for r, u in zip(rhf.samples, uhf.samples, strict=True):
+        assert r.spin_electrons is None
+        np.testing.assert_allclose(u.density, r.density, rtol=0, atol=1e-10)
+        np.testing.assert_allclose(u.dipole, r.dipole, rtol=0, atol=1e-10)

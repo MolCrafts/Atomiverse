@@ -12,6 +12,7 @@ struct RTPropagator : testing::Test
     xt::xtensor<double, 2> core = {{0., 1.}, {1., 0.}};
     xt::xtensor<double, 4> eri = xt::zeros<double>({2, 2, 2, 2});
     SlaterDeterminant det{c, {0., 1.}, {1., 0.}, 1};
+    SlaterDeterminant uhf{c, {0., 1.}, {1., 0.}, 1, c, {0., 1.}, {1., 0.}, 1};
     internal::RTPropagator rt{det, core, eri};
     internal::RTOrbitals& alpha = rt.channels.front();
 };
@@ -92,5 +93,59 @@ TEST_F(RTPropagator, SampleSubtractsElectronicMoment)
     rt.sample(s, overlap, {0, 0, 1});
     EXPECT_EQ(s.dipole[2], -.5);
     EXPECT_EQ(s.electrons, 2.);
+}
+
+TEST_F(RTPropagator, FockSharesCoulombAndKeepsSeparateComplexExchange)
+{
+    // With only (00|11) and its transpose, J_00 = g(Pa_11 + Pb_11)
+    // and K_01 = g P_01 for each spin separately.
+    eri(0, 0, 1, 1) = eri(1, 1, 0, 0) = .5;
+    internal::RTPropagator pair(uhf, core, eri);
+    auto& a = pair.channels[0];
+    auto& b = pair.channels[1];
+    a.p = {{.5, Complex(0., .5)}, {Complex(0., -.5), .5}};
+    b.p = {{.75, Complex(.25, -.25)}, {Complex(.25, .25), .25}};
+    pair.fock();
+    EXPECT_EQ(a.h(0, 0), Complex(.375, 0.));
+    EXPECT_EQ(b.h(0, 0), a.h(0, 0));
+    EXPECT_EQ(a.h(0, 1), Complex(1., -.25));
+    EXPECT_EQ(b.h(0, 1), Complex(.875, .125));
+    EXPECT_EQ(b.h(1, 0), std::conj(b.h(0, 1)));
+
+    internal::IntegralWorkspace ints;
+    ints.n_basis = 2;
+    ints.ERI = eri;
+    internal::ExactJK cache;
+    cache.prepare(ints.view());
+    internal::RTPropagator cached(uhf, core, {}, &cache);
+    cached.channels[0].p = a.p;
+    cached.channels[1].p = b.p;
+    cached.fock();
+    EXPECT_EQ(cached.channels[0].h, a.h);
+    EXPECT_EQ(cached.channels[1].h, b.h);
+}
+
+TEST_F(RTPropagator, MidpointUsesBothHalfTimeDensities)
+{
+    // Self exchange cancels each spin's own (11|11) Coulomb term.
+    // Starting in |0>, both see σ_x, so the other spin contributes
+    // g sin²(dt/2) to the midpoint. The full step starts at |0>.
+    eri(1, 1, 1, 1) = 2.;
+    internal::RTPropagator pair(uhf, core, eri);
+    pair.midpoint(.4);
+    const double shift = 2 * std::pow(std::sin(.2), 2);
+    const double frequency = std::hypot(1., shift / 2);
+    for (const auto& spin : pair.channels)
+    {
+        EXPECT_NEAR(spin.h(1, 1).real(), shift, 1e-14);
+        EXPECT_NEAR(spin.p(1, 1).real(), std::pow(std::sin(.4 * frequency) / frequency, 2), 1e-14);
+    }
+}
+
+TEST_F(RTPropagator, RequireMemoryIncludesSecondChannel)
+{
+    // 2 AOs, three snapshots. 2500 bytes fits one workspace only.
+    EXPECT_NO_THROW(internal::RTPropagator::require_memory(2, {1, 1}, 0., nullptr, .0025, false, true));
+    EXPECT_THROW(internal::RTPropagator::require_memory(2, {1, 1}, 0., nullptr, .0025, true, true), std::length_error);
 }
 } // namespace

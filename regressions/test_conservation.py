@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 import atomiverse as atv
 import molpy
 import numpy as np
-from catalog import ROTATIONS, Case, cases, dftb2
+from catalog import ROTATIONS, Case, UnrestrictedImpulse, cases, dftb2
 from systems import argon, rigid_waters, three_atoms, water
 
 KB = 8.617333262e-5  # [eV/K]
@@ -220,3 +220,12 @@ def test_rotation_preserves_rigid_geometry(row, check):
         endpoints.append((r, v))
     check("split_position", abs(endpoints[0][0] - endpoints[1][0]), 1e-12, "sigma")
     check("split_velocity", abs(endpoints[0][1] - endpoints[1][1]), 1e-12, "lj")
+
+
+@cases("row", [UnrestrictedImpulse()])
+def test_spin_populations_are_conserved(row, check):
+    samples = row.samples()
+    populations = np.array([s.spin_electrons for s in samples])
+    check("spin_populations", abs(populations - populations[0]), 1e-9, "electrons")
+    check("spin_projectors", [s.idempotency for s in samples], 1e-9, "1")
+    check("hermiticity", [s.hermiticity for s in samples], 1e-11, "1")

@@ -13,7 +13,7 @@ ATV_PERF_CASE(s, {"scf.rt-tdhf-uhf-cpu",
                   "Fresh UHF and coupled real-time TDHF on an STO-3G hydrogen chain cation",
                   {"warm"}})
 {
-    const int atoms = s.size(128);
+    const int atoms = s.size(160);
     const auto steps = s.steps(20);
     const auto prototype = uhf_tda::hydrogen_chain(atoms);
     auto run = [&] {
