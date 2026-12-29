@@ -748,10 +748,11 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const
     // A residual cannot discover an orthogonal symmetry sector. Seed the
     // low-gap neighbours retained by thick restart as well as the requested
     // frontier, leaving space for a pair of corrections per active root.
-    const int guards = std::min(n, std::max(16, 2 * k));
+    const int block = std::max(k, 8);
+    const int guards = std::min(n, 2 * block);
     for (int r : seed_indices(gaps, guards))
     {
-        if (count >= cap - 2 * std::max(k, 4) && cap < n)
+        if (count >= cap - 2 * block && cap < n)
             break;
         if (!seeds(r))
         {
@@ -794,12 +795,10 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const
         }
         auto [w2, Z] = xt::linalg::eigh(M);
 
-        // A single unconverged sector can descend below an already
-        // converged neighbour. Expand a small block around the target.
-        // Two corrections per mode leave only six expansions between
-        // restarts at eight modes. Expand four for small requests while
-        // retaining the wider guard space for clustered roots.
-        const int active = cap < n ? std::min(m, std::max(k, 4)) : k;
+        // Let the lower half of the guard space descend together. Even
+        // when the target residuals are small, unexpanded Ritz values
+        // in a different symmetry sector can still lie too high.
+        const int active = std::min(m, block);
         const int modes = std::min(m, guards);
         RpaRitzPairs ritz;
         ritz.C = xt::empty<double>({m, modes});

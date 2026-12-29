@@ -171,8 +171,7 @@ For a partial TDHF spectrum, `response.solve(1, atv.scf.ExcitationChannel.single
 requests the lowest singlet. In large spaces, TDHF restarts with both
 excitation and de-excitation amplitudes and nearby states. The initial space also includes nearby low-gap rotations to sample
 other symmetry sectors. For one requested root, the solver expands up to
-four modes and retains up to 16 at restart
-to allow more iterations between restarts. Both coupled
+eight modes and retains up to 16 at restart. Both coupled
 residual norms must fall below 1e-9 Ha. The trial space holds at most
 `max(128, 12 * n_states)` vectors. A frontier seed block larger than that
 raises `RuntimeError` to avoid splitting a near-degenerate group.

@@ -165,8 +165,9 @@ def _mp2(frame):
 
 
 def _td_amplitudes(frame):
-    reference = atv.scf.RHF("STO-3G", tol=1e-11)
-    reference.set_convergence(reference.tol, residual=1e-9)
+    # The finite differences amplify orbital errors in the excitation energy.
+    reference = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    reference.set_convergence(reference.tol, residual=1e-12)
     reference.calc_energy(frame)
     assert reference.converged()
     roots = atv.scf.TDHF(reference).solve(1)
