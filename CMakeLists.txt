@@ -1967,6 +1967,18 @@ if(ATV_BUILD_TESTS OR (ATV_BUILD_BENCHMARKS AND ATV_BUILD_MD AND ATV_BUILD_IO))
     FetchContent_MakeAvailable(googletest)
 endif()
 
+if(ATV_BUILD_TESTS OR ATV_BUILD_BENCHMARKS)
+    # atv_perf reads its own results back to compare them.
+    FetchContent_Declare(
+        nlohmann_json
+        GIT_REPOSITORY https://github.com/nlohmann/json.git
+        GIT_TAG 55f93686c01528224f448c19128836e7df245f72 # v3.12.0
+        GIT_SHALLOW TRUE
+        SYSTEM
+    )
+    FetchContent_MakeAvailable(nlohmann_json)
+endif()
+
 if(ATV_BUILD_TESTS)
     # Surface the build option as a compile definition so library code
     # that wants to enable test-only hooks can compile them in. PUBLIC so

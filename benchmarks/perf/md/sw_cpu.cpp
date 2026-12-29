@@ -1,7 +1,7 @@
 #include <cmath>
 #include <random>
 
-#include "../harness/perf.h"
+#include "../core/timer.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/sw.h"
@@ -38,12 +38,10 @@ ATV_PERF_CASE(s,
     eval.set_units("metal");
     eval.set_neighbor(cpu::md::NeighborList<>{p.cutoff(), .3});
     eval.set_evaluator(cpu::StillingerWeber{p});
-    s.instrument(eval);
     eval.build();
-    auto evaluate = [&] { eval.run(f); };
-    s.warmup(evaluate);
-    s.measure(1, "evaluation", evaluate);
-    s.attach(eval);
+    Timer timer(s, eval, f, 1);
+    timer.warmup();
+    timer.measure();
     s.metric("atoms", n, "atoms");
     s.metric("potential", f.meta.get(kEnergy), "eV");
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})

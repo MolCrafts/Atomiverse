@@ -342,7 +342,7 @@ build/cuda-perf/bin/atv_perf run --case md.residency --variant lj-nve \
   --steps 2000 --repeats 7 --threads 1 --json before.json
 ```
 
-The JSON holds one `atomiverse.perf-result/1` record per case and variant: the
+The JSON holds one `atomiverse.perf-result/2` record per case and variant: the
 samples, the checks and the build, host and device. `--timing
 components|scopes|trace` attaches the engine profile to each result; such a
 run is instrumented: never compare it. `--param KEY=VALUE` (repeatable)
@@ -351,22 +351,32 @@ benchmarks/perf/README.md. Leave `OMP_PROC_BIND` and `OMP_PLACES` unset.
 
 ### Compare
 
-A claim of a speedup or a regression rests on two builds run in turn on one
-device (before, after, after, before), so drift hits both sides alike. Compare
-the medians of at least five samples per side, and only when
+Two builds run in turn on one device, so drift hits both sides alike:
 
-- every check passed (`status` is `ok`) and one of them is a `cpu_twin` or an
-  `oracle`;
-- case, variant, size, steps, threads and options are the same;
-- GPU model, driver and precision build (`cuda_prec_mode`, `real_storage`,
-  `real_work`) are the same;
-- the GPU did not throttle and its clock was steady. Raise `--warmup` when the
-  first sample stands out: the clock ramps up for about 0.3 s, and the driver
-  compiles kernels at the first launch when the build lacks the architecture
-  of the card.
+```bash
+build/new/bin/atv_perf ab --before build/old/bin/atv_perf \
+  --case 'component.pair.*' --threads 1
+```
 
-A difference counts when it exceeds the `threshold` of the case (3 % by
-default) and its `floor_seconds`.
+`ab` runs before, after, after, before (`--rounds` repeats that) and compares.
+Results saved earlier compare with
+
+```bash
+atv_perf compare --before old-1.json old-2.json --after new-1.json new-2.json
+```
+
+Both print one row per case: the ratio of the medians with a bootstrap interval
+and a verdict, and exit 1 on a regression. `regressed` and `improved` need the
+whole interval beyond the `threshold` of the case (3 % by default) and a
+difference above its `floor_seconds`; `inconclusive` means more samples are
+needed. A pair is `ineligible`, with the reason and no ratio, when a check
+failed, a run was instrumented, the GPU throttled, a side has fewer than five
+samples, or build, host or device differ.
+
+Look at `gpu_clocks` in the result before believing a CUDA ratio: the clock must
+be steady. Raise `--warmup` when the first sample stands out: the clock ramps up
+for about 0.3 s, and the driver compiles kernels at the first launch when the
+build lacks the architecture of the card.
 
 ### Nsight
 

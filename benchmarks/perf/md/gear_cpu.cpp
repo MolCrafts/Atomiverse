@@ -1,5 +1,5 @@
 /// @brief Matched Gear MD on CPU.
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"

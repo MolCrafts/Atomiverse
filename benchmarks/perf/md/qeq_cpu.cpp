@@ -1,5 +1,5 @@
 /// @brief Repeated point-charge equilibration on replicated H2CO cells.
-#include "../harness/perf.h"
+#include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/qeq.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
@@ -52,13 +52,11 @@ ATV_PERF_CASE(s, {"md.qeq-cpu",
     sim.set_integrator(cpu::md::VelocityVerlet{0});
     sim.set_evaluator(cpu::PairCoulCut{10});
     sim.on(md::Phase::pre_force).add_ref(qeq, -50);
-    s.instrument(sim);
     sim.build();
     sim.run(f, 0);
-    auto advance = [&] { sim.run(f, steps); };
-    s.warmup(advance);
-    s.measure(steps, "step", advance);
-    s.attach(sim);
+    Timer timer(s, sim, f, steps);
+    timer.warmup();
+    timer.measure();
     s.check_invariant("neutrality", qeq.net_charge(), 1e-12, "e", "Constrained total charge");
     s.metric("objective", qeq.qeq_energy(), "eV");
 }

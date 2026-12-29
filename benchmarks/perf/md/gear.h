@@ -1,5 +1,6 @@
 /// @brief Matched Gear steps on a periodic two-species Born lattice.
 #pragma once
+#include "../core/timer.h"
 #include <array>
 #include <cmath>
 #include <optional>
@@ -75,14 +76,12 @@ ATV_PERF_CASE(s, {gear_backend == Backend::cpu ? "md.gear-cpu" : "md.gear-cuda",
     shifted.set_energy_shift(true);
     md.set_evaluator(std::move(shifted));
     md.set_integrator_ref(*gear);
-    s.instrument(md);
     md.build();
     md.run(frame, 0);
-    auto advance = [&] { md.run(frame, steps); };
-    s.warmup(advance);
+    Timer timer(s, md, frame, steps);
+    timer.warmup();
     const double xi = gear->xi();
-    s.measure(steps, "step", advance);
-    s.attach(md);
+    timer.measure();
     s.metric("atoms", n, "count");
     s.metric("potential", frame.meta.get(kEnergy), "lj");
     // Pair forces and thermostat projection conserve total momentum.

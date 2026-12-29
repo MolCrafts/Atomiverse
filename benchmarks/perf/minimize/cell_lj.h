@@ -1,5 +1,5 @@
 #pragma once
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include <cmath>
 #include <vector>

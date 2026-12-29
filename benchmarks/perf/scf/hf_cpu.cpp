@@ -25,7 +25,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "pyscf_pins.h"

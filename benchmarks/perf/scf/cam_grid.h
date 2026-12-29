@@ -1,7 +1,7 @@
 /// @file benchmarks/perf/scf/cam_grid.h
 /// @brief Common collinear spin grid for resident CAM kernel timings.
 #pragma once
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include <array>
 #include <cmath>
 #include <vector>

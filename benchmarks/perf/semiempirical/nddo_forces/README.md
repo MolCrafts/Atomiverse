@@ -1,12 +1,12 @@
 # NDDO complete force-call benchmark
 
-These harnesses time complete AM1, RM1, MNDO and PM3 force calls. None of them
+These cases time complete AM1, RM1, MNDO and PM3 force calls. None of them
 is registered with CTest. The native timing lives in the `atv_perf` cases of
 `../nddo_forces.cu` (CUDA) and `../nddo_forces_cpu.cpp` (CPU), with shared
 systems and checks in `../nddo_water.h`; this directory keeps the two
-harnesses that stay separate.
+programs that stay separate.
 
-| Harness | Target / entry | Measures |
+| Program | Target / entry | Measures |
 | --- | --- | --- |
 | `count_allocations.cpp` | `bench_nddo_allocations` | C++ allocation counts for derivative primitives and complete CPU force calls |
 | `run.py` | Python script | CPU force calls through the Python/Frame boundary |

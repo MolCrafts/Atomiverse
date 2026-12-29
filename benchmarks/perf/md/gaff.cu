@@ -29,7 +29,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "../harness/perf.h"
+#include "../core/timer.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
@@ -355,7 +355,6 @@ ATV_PERF_CASE(s, {"md.gaff-pme",
         md.set_evaluator(cuda::DihedralMultiHarmonic{sys.dc});
     md.set_integrator(cuda::md::VelocityVerlet{sys.dt_fs / kFsPerPs});
     md.build();
-    s.instrument(md);
 
     const double ke_scale = units::from_style("metal").kinetic_energy.scale();
     auto kinetic = [&](const cpu::Frame& x) {
@@ -393,9 +392,9 @@ ATV_PERF_CASE(s, {"md.gaff-pme",
 
     md.run(f, 0);
     const double e_start = f.meta.get(kEnergy) + kinetic(f);
-    s.warmup([&] { md.run(f, steps); });
-    s.measure(static_cast<double>(steps), "step", [&] { md.run(f, steps); });
-    s.attach(md);
+    Timer timer(s, md, f, steps);
+    timer.warmup();
+    timer.measure();
     const double e_end = f.meta.get(kEnergy) + f.meta.get(kKinetic);
     for (int i = 0; i < n; ++i)
     {

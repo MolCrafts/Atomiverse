@@ -1,7 +1,6 @@
 # Atomiverse project contract
 
-Project architecture, build recipes and conventions. The former agent harness
-and capability-loop orchestration have been removed. Regression case records
+Project architecture, build recipes and conventions. Regression case records
 are archived evidence, not runnable checks.
 
 ## What this repo is
@@ -788,7 +787,7 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   and sampling cadence; do not normalize by the large binding energy or treat
   short-trajectory convergence as long-time stability. Frame and borrowed
   methods must outlive the Driver that uses them, including test teardown.
-- Performance harnesses live in `benchmarks/perf/semiempirical/`, outside CTest.
+- Performance cases live in `benchmarks/perf/semiempirical/`, outside CTest.
   Report complete-call boundaries, cold/warm state, SCF controls/iterations,
   thread count and observed allocation/transfer/memory costs. A matrix-storage
   estimate or source inspection does not establish device residency.

@@ -1,4 +1,4 @@
-/// @file benchmarks/perf/harness/device_none.cpp
+/// @file benchmarks/perf/core/device_none.cpp
 /// @brief Device hooks of a CPU-only atv_perf: no device, nothing to wait on.
 #include "perf.h"
 
@@ -9,6 +9,7 @@ std::string fingerprint_json(int /*unused*/, std::string_view /*unused*/) { retu
 void synchronize() {}
 void profiler_start() {}
 void profiler_stop() {}
+std::optional<GpuReading> gpu_reading() { return std::nullopt; }
 void range_push(const char* /*unused*/) {}
 void range_pop() {}
 } // namespace atv_perf::device

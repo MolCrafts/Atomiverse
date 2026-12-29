@@ -1,5 +1,5 @@
 /// @brief Fixed plates with a moving, alternating ionic electrolyte.
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/cuda/dynamics/const_pot_bo.cuh"
 #include "atomiverse/cuda/dynamics/fix_freeze.cuh"
 #include "atomiverse/cuda/dynamics/md.cuh"

@@ -1,5 +1,5 @@
 // Dense molecular projection and the corresponding bulk force sample.
-#include "../harness/perf.h"
+#include "../core/timer.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
@@ -59,11 +59,9 @@ void measure_lj(Session& s, auto& hessian)
         if constexpr (requires { driver.set_threads(s.threads()); })
             driver.set_threads(s.threads());
         driver.build();
-        s.instrument(driver);
-        auto run = [&] { driver.run(frame); };
-        s.warmup(run);
-        s.measure(1, dense ? "hessian" : "force", run);
-        s.attach(driver);
+        Timer timer(s, driver, frame, 1);
+        timer.warmup();
+        timer.measure();
     };
     if (dense)
     {

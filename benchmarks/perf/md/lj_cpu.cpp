@@ -36,7 +36,7 @@
 #include <utility>
 #include <vector>
 
-#include "../harness/perf.h"
+#include "../core/timer.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
@@ -436,13 +436,12 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
     else
     {
         sim.build();
-        s.instrument(sim);
         sim.run(frame, 0);
         initial_checks(frame);
-        s.warmup([&] { sim.run(frame, steps); });
+        Timer timer(s, sim, frame, steps);
+        timer.warmup();
         e0 = frame.meta.get(kEnergy) + frame.meta.get(kKinetic);
-        s.measure(static_cast<double>(steps), "step", [&] { sim.run(frame, steps); });
-        s.attach(sim);
+        timer.measure();
     }
     snapshot(frame, "final");
     s.metric("atoms", frame.nlocal(), "count");

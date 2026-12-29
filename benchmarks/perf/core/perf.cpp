@@ -1,4 +1,4 @@
-/// @file benchmarks/perf/harness/perf.cpp
+/// @file benchmarks/perf/core/perf.cpp
 /// @brief atv_perf registry, Session and the perf-result JSON writer.
 #include "perf.h"
 #include "atomiverse/core/internal/environment.h"
@@ -299,12 +299,40 @@ struct ProfilerWindow
             device::profiler_stop();
     }
 };
+
+double unix_now() { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); }
+
+/// Reads the GPU clock ten times a second while samples run.
+class ClockWatch
+{
+  public:
+    ClockWatch(std::vector<GpuReading>& readings, bool on)
+    {
+        if (!on)
+            return;
+        thread_ = std::jthread([&readings](const std::stop_token& stop) {
+            while (!stop.stop_requested())
+            {
+                if (const auto reading = device::gpu_reading())
+                    readings.push_back(*reading);
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+        });
+    }
+
+  private:
+    std::jthread thread_;
+};
 } // namespace
 
-void Session::measure_impl(double units, std::string_view unit, const std::function<void()>& f,
-                           const std::function<void()>& subtract)
+void Session::set_timed(std::string_view type, std::string_view name, std::string_view host)
 {
-    if (!(units > 0))
+    timed_ = {std::string(type), std::string(name), std::string(host)};
+}
+
+void Session::measure(const Measurement& m)
+{
+    if (!(m.units > 0))
         throw std::invalid_argument("measure: units per sample must be positive");
     std::vector<std::string> labels;
     labels.reserve(static_cast<std::size_t>(options_.repeats));
@@ -313,22 +341,29 @@ void Session::measure_impl(double units, std::string_view unit, const std::funct
     samples_.reserve(samples_.size() + labels.size());
     if (reset_profile_)
         reset_profile_(); // the profile covers the samples, not the warm-up
+    ClockWatch watch(gpu_readings_, entry_.info.backend == Backend::cuda);
     ProfilerWindow window(options_.profile);
-    const auto unix_now = [] {
-        return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-    };
     for (const auto& label : labels)
     {
+        if (m.reset)
+            m.reset();
         const double start = unix_now();
-        const double base = subtract ? seconds_of(subtract) : 0.0;
+        const double base = m.subtract ? seconds_of(m.subtract) : 0.0;
+        const double recorded = m.recorded ? m.recorded() : 0.0;
         device::synchronize();
         device::range_push(label.c_str());
         const auto t0 = Clock::now();
-        f();
+        m.run();
         device::synchronize();
-        const double t = std::chrono::duration<double>(Clock::now() - t0).count();
+        double t = std::chrono::duration<double>(Clock::now() - t0).count() - base;
         device::range_pop();
-        samples_.push_back(Sample{t - base, units, std::string(unit), start, unix_now()});
+        if (m.recorded)
+        {
+            t = m.recorded() - recorded;
+            if (!(t > 0))
+                throw std::runtime_error("the component to time did not run in a sample (raise --steps)");
+        }
+        samples_.push_back(Sample{t, m.units, std::string(m.unit), start, unix_now()});
     }
 }
 
@@ -389,7 +424,7 @@ std::string Session::json(std::string_view status, std::string_view reason) cons
     const auto& info = entry_.info;
     auto opt = [](const auto& v) { return v ? std::to_string(*v) : std::string("null"); };
     std::ostringstream o;
-    o << R"({"schema":"atomiverse.perf-result/1","case":{"id":)" << json_string(info.id)
+    o << R"({"schema":"atomiverse.perf-result/2","case":{"id":)" << json_string(info.id)
       << ",\"variant\":" << json_string(variant_) << ",\"backend\":" << json_string(to_string(info.backend))
       << ",\"scope\":" << json_string(to_string(info.scope)) << ",\"summary\":" << json_string(info.summary)
       << R"(,"params":{"size":)" << opt(size_) << ",\"steps\":" << opt(steps_) << ",\"warmup\":" << options_.warmup
@@ -399,6 +434,8 @@ std::string Session::json(std::string_view status, std::string_view reason) cons
     o << "}}"
       << ",\"threshold\":" << json_number(info.threshold) << ",\"floor_seconds\":" << json_number(info.floor_seconds)
       << "}"
+      << R"(,"timed":{"type":)" << json_string(timed_[0]) << ",\"name\":" << json_string(timed_[1])
+      << ",\"host\":" << json_string(timed_[2]) << "}"
       << ",\"status\":" << json_string(status) << ",\"reason\":" << (reason.empty() ? "null" : json_string(reason))
       << ",\"timing\":" << json_string(ATV::level_name(options_.profile ? ATV::ProfileLevel::off : options_.timing))
       << ",\"profiled\":" << (options_.profile ? "true" : "false") << ",\"samples\":[";
@@ -408,6 +445,13 @@ std::string Session::json(std::string_view status, std::string_view reason) cons
           << ",\"units\":" << json_number(samples_[i].units) << ",\"unit\":" << json_string(samples_[i].unit)
           << ",\"start_unix_s\":" << json_number(samples_[i].start_unix_s)
           << ",\"end_unix_s\":" << json_number(samples_[i].end_unix_s) << "}";
+    }
+    o << "],\"gpu_clocks\":[";
+    for (std::size_t i = 0; i < gpu_readings_.size(); ++i)
+    {
+        const auto& r = gpu_readings_[i];
+        o << (i ? "," : "") << "{\"unix_s\":" << json_number(r.unix_s) << ",\"sm_mhz\":" << r.sm_mhz
+          << ",\"event_reasons\":" << r.event_reasons << "}";
     }
     o << "],\"checks\":[";
     for (std::size_t i = 0; i < checks_.size(); ++i)

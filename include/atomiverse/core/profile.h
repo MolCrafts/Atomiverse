@@ -303,6 +303,11 @@ class Profile
     /// @param site Site id < `size()`.
     /// @return The statistics.
     [[nodiscard]] const ProfileStat& stat(SiteId site) const noexcept;
+    /// @brief Accumulated intervals of one component over all its sites (one
+    ///        per phase that launches it); scopes are inside those intervals.
+    /// @param instance The component a driver mounts.
+    /// @return The statistics; `calls == 0` when it was never timed.
+    [[nodiscard]] ProfileStat stat_of(const void* instance) const noexcept;
     /// @brief Counters of a site.
     /// @param site Site id < `size()`.
     /// @return One value per `Metric`.

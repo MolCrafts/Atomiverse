@@ -1,4 +1,4 @@
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/observe/hirshfeld.h"

@@ -34,7 +34,7 @@
 #include <string>
 #include <vector>
 
-#include "../harness/perf.h"
+#include "../core/timer.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/profile.h"
 #include "atomiverse/core/unit_system.h"
@@ -332,14 +332,13 @@ ATV_PERF_CASE(s, {"md.nacl-ewald",
     if (s.threads() > 0)
         sim.set_threads(s.threads());
     sim.build();
-    s.instrument(sim);
     sim.run(frame, 0);
     // One untimed step: the Gauss constraint holds from the first step on.
     sim.run(frame, 1);
-    s.warmup([&] { sim.run(frame, steps); });
+    Timer timer(s, sim, frame, steps);
+    timer.warmup();
     const double ke0 = frame.meta.get(kKinetic);
-    s.measure(static_cast<double>(steps), "step", [&] { sim.run(frame, steps); });
-    s.attach(sim);
+    timer.measure();
     const double ke1 = frame.meta.get(kKinetic);
 
     s.metric("k_vectors", static_cast<double>(k_vector_count(sp, es)), "count");

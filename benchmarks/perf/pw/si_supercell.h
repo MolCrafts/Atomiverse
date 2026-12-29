@@ -21,7 +21,7 @@
 #include <memory>
 #include <string>
 
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw.h"

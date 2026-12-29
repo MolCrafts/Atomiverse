@@ -1,4 +1,4 @@
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/core/log.h"
 #include "atomiverse/cuda/minimize/minimize.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"

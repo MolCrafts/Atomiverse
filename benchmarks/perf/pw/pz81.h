@@ -2,7 +2,7 @@
 /// @brief Replicate the skew QE PZ81 decks in the first two lattice directions.
 #pragma once
 
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 #include "atomiverse/cpu/planewave/pw.h"
 #include <algorithm>

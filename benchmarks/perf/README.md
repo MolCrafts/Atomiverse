@@ -1,4 +1,4 @@
-# Native performance harnesses
+# Native performance cases
 
 Native timing is one executable, `atv_perf`, holding every case below, plus
 two executables that stay separate by design (the last section). None of
@@ -34,7 +34,8 @@ check failed (`wrong_answer`), 2 on an error or a usage error. Under
 `mpiexec` (a build with `ATV_USE_MPI`) every rank runs the case and rank 0
 reports.
 
-Each result (schema `atomiverse.perf-result/1`) holds the case, its
+Each result (schema `atomiverse.perf-result/2`) holds the case, what was
+timed (`timed`: a driver, or a component and its host), its
 parameters (`size`, `steps`, ..., and `options`: every `--param` the case
 read, defaults included), every timed sample with its unit count, the checks
 (`oracle`, `cpu_twin`, `invariant`), metrics, artifacts, and device (CUDA),
@@ -44,7 +45,9 @@ embeds SASS for the device. A result with no `cpu_twin` or `oracle` check is
 
 A case is `ATV_PERF_CASE(s, {id, backend, scope, summary, variants, threshold,
 floor_seconds})` in a source listed by `atv_perf_cases(SOURCES ... REQUIRES ...)`;
-the harness API is [`harness/perf.h`](harness/perf.h). Scopes: `warm_e2e`
+the API of a case is [`core/perf.h`](core/perf.h). A case times any driver, or any
+component mounted in one, with [`Timer`](core/timer.h); work that is neither goes
+through `Session::measure`. Scopes: `warm_e2e`
 (complete warm call), `steady_loop` (steps of a resident loop), `kernel`,
 `difference` (a long run minus a short one).
 
@@ -52,12 +55,30 @@ The *Gate* column lists the CMake options a case needs besides
 `ATV_BUILD_BENCHMARKS`; *FP64* is `ATV_CUDA_PREC_MODE=double` with
 `ATV_REAL_STORAGE=ATV_REAL_WORK=double`. Defaults are in parentheses.
 
+### component
+
+One component timed inside a stock driver, one row of
+[`components/catalog.h`](components/catalog.h) each; the row builds
+`component.<name>-cpu` and `component.<name>-cuda`. The time of a sample is the
+time the engine's profile attributes to that component, in every phase it runs
+in. [`components/host.h`](components/host.h) chooses the driver around it and
+the checks from what the component declares:
+
+| Component | Driver | Checks |
+| --- | --- | --- |
+| force or energy term | MD on a distorted lattice, dt 1e-5 | CUDA: energy and forces of the CPU twin; CPU: forces are the gradient of the energy |
+| integrator, thermostat, observer, ... | MD of a Lennard-Jones liquid | the state stays finite |
+| optimizer | Minimize on a Lennard-Jones crystal, restarted per sample | the energy does not rise |
+
+Reduced units, density 0.8, `--size`³ atoms (32, even). `atv_perf list` shows
+the rows. To add a component, include its header in `catalog_cpu.cpp` and
+`catalog_cuda.cu` and write one `ATV_COMPONENT` row.
+
 ### md
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
 | `md.sw-cpu` | `md/sw_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Si evaluation at 0.055 atoms/Å³ with a 0.3 Å skin, `--size`³ atoms (37). Checks net force. |
-| `md.radial-cpu`, `md.radial-cuda` | `md/radial.h` | MD, POTENTIALS, NEIGHBOR, EVALUATE (+ CUDA for GPU) | `wca yukawa buck morse fene-wca dsf wolf lj-soft coul-soft` | `--steps` (100) NVE steps on a distorted periodic lattice, density 0.8, `--size`³ atoms (32, even side), dt 1e−5 in LJ units. Soft-core coupling 0.5. Checks energy drift per atom. |
 | `md.lj-cpu` | `md/lj_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj eam sw-lj` (`eam`, `sw-lj` need MOLPY) | `--steps` (100) CPU MD steps; `--size` is the lattice side (6). LJ fcc (reduced units in metal), EAM Cu Sutton–Chen, SW+LJ Si. `--param tilt=XY,XZ,YZ` (triclinic), `nested=1` (inside an outer Driver). Runs under MPI. Checks (one rank): NVE energy change, final energy and forces against a fresh `cpu::Evaluate`, initial forces against a direct image sum (lj). Artifacts `data`, `eam`, `sw`, `initial.rank<r>.csv`, `final.rank<r>.csv`. |
 | `md.nacl-ewald` | `md/nacl_ewald.cpp` | as above | `liquid|fluid-paper|accuracy`, `liquid-paper|accuracy-config` | `--steps` (200) steps of 512-ion molten NaCl (Petravic & Delhommelle 2003): `PairBorn` (Tosi–Fumi) + `CoulLong` + `KSpaceEwald`, `GearPC` with the Gauss isokinetic or configurational thermostat. With `--timing scopes` the per-component ms/step are metrics. Checks: the initial lattice's Coulomb energy against the NaCl Madelung constant; kinetic energy held (Gauss). Artifacts `data`, `lammps`. |
 | `md.lj-cluster` | `md/lj_cuda.cu` | CUDA, MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj-nve` | `--steps` (100) single-GPU LJ NVE steps on the cluster/tile engine, reduced units, ρ = 0.8, `--size`³ atoms (22). Checks: initial energy against `cpu::Evaluate`, NVE energy change. CUDA arm of `compare/lj-lammps`. |

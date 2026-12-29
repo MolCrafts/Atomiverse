@@ -1,6 +1,6 @@
-/// @file benchmarks/perf/harness/perf.h
+/// @file benchmarks/perf/core/perf.h
 /// @brief The atv_perf case API: a static registry of performance cases, the
-///        Session a case measures through, and the device hooks the harness
+///        Session a case measures through, and the device hooks it
 ///        needs (fingerprint, synchronize, profiler window, NVTX ranges).
 ///
 /// A case is one function registered with ATV_PERF_CASE in a source file
@@ -10,17 +10,22 @@
 ///                       atv_perf::Scope::steady_loop, "steady CUDA MD",
 ///                       {"lj-nve", "lj-nh"}}) {
 ///         ... build ...
-///         s.instrument(sim);
-///         s.warmup([&] { sim.run(frame, warm); });
-///         s.measure(steps, "step", [&] { sim.run(frame, steps); });
-///         s.attach(sim);
+///         Timer timer(s, sim, frame, steps); // timer.h
+///         timer.warmup();
+///         timer.measure();
 ///     }
 ///
-/// The harness writes raw facts only (schema atomiverse.perf-result/1):
-/// samples, checks, metrics, device/host/build fingerprints and the
-/// attached profile; no statistics and no verdicts.
+/// A case that is neither a driver nor a component times a callable with
+/// Session::warmup and Session::measure. One row of components/catalog.h
+/// is enough for a component that a stock driver can host.
+///
+/// A result holds raw facts only (schema atomiverse.perf-result/2): samples,
+/// checks, metrics, device/host/build fingerprints and the attached profile.
+/// Statistics and verdicts are made from two results by compare.h.
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -107,9 +112,28 @@ struct Sample
     double seconds = 0, units = 0;
     std::string unit;
     /// Wall-clock (Unix epoch) bounds of the timed region, including the
-    /// subtracted run of a difference sample: lets the Python layer keep only
-    /// the GPU clock readings taken while samples ran.
+    /// subtracted run of a difference sample: a GPU clock reading counts
+    /// only when it was taken while a sample ran.
     double start_unix_s = 0, end_unix_s = 0;
+};
+
+/// @brief One series of samples: what runs, and where its time comes from.
+struct Measurement
+{
+    double units = 1;                 ///< units of work in one sample
+    std::string_view unit = "call";   ///< name of the unit
+    std::function<void()> run;        ///< the sample
+    std::function<void()> reset;      ///< untimed, before every sample (may be empty)
+    std::function<void()> subtract;   ///< Scope::difference: its wall time is taken off (may be empty)
+    std::function<double()> recorded; ///< running total [s] of an engine clock; empty: wall clock
+};
+
+/// @brief Clock and throttle state of the GPU while samples ran.
+struct GpuReading
+{
+    double unix_s = 0;
+    unsigned sm_mhz = 0;
+    unsigned long long event_reasons = 0; ///< NVML clock event bits
 };
 
 /// @brief One labelled scalar a case reports (never a statistic).
@@ -150,6 +174,8 @@ std::string fingerprint_json(int index, std::string_view cuda_architectures);
 void synchronize();
 void profiler_start();
 void profiler_stop();
+/// @brief Clock and throttle state now; nothing without a GPU or NVML.
+std::optional<GpuReading> gpu_reading();
 void range_push(const char* message);
 void range_pop();
 } // namespace device
@@ -195,20 +221,23 @@ class Session
 
     /// @brief Time @p f --repeats times; each sample covers @p units of
     ///        @p unit. The device is synchronized before and after each
-    ///        sample (harness code between runs, never inside one), each
+    ///        sample (this code runs between runs, never inside one), each
     ///        sample is an NVTX range atv_perf/sample/<k>, and --profile
     ///        brackets the samples with cudaProfilerStart/Stop.
     template <class F>
     void measure(double units, std::string_view unit, F&& f)
     {
-        measure_impl(units, unit, std::function<void()>(std::ref(f)), {});
+        measure({.units = units, .unit = unit, .run = std::ref(f), .reset = {}, .subtract = {}, .recorded = {}});
     }
+    /// @brief The general form: see Measurement.
+    void measure(const Measurement& m);
 
     /// @brief Scope::difference: each sample is t(long) - t(short).
     template <class Short, class Long>
     void measure_difference(double units, std::string_view unit, Short&& s, Long&& l)
     {
-        measure_impl(units, unit, std::function<void()>(std::ref(l)), std::function<void()>(std::ref(s)));
+        measure(
+            {.units = units, .unit = unit, .run = std::ref(l), .reset = {}, .subtract = std::ref(s), .recorded = {}});
     }
 
     /// @brief Compare with a number another program printed (program,
@@ -224,22 +253,26 @@ class Session
     /// @brief A labelled scalar (counts, free-memory snapshots).
     void metric(std::string_view name, double value, std::string_view unit);
 
+    /// @brief What the samples time, for the result: @p type is "driver",
+    ///        "component" or (the default) "callable".
+    void set_timed(std::string_view type, std::string_view name, std::string_view host);
+
     /// @brief Apply --timing to @p driver now and again right before the
     ///        first sample, so warm-up launches are not in the profile.
+    /// @param at_least Level the measurement itself reads its time from.
     template <class D>
-    void instrument(D& driver)
+    void instrument(D& driver, ATV::ProfileLevel at_least = ATV::ProfileLevel::off)
     {
-        const auto level = options_.profile ? ATV::ProfileLevel::off : options_.timing;
-        profile_level_ = level;
+        const auto level = std::max(timing(), at_least);
         reset_profile_ = [&driver, level] { driver.enable_profiling(level); };
         reset_profile_();
     }
     /// @brief Embed @p driver's profile (atomiverse.profile/1) in the result
-    ///        when instrument() applied a level other than off.
+    ///        when --timing asks for one.
     template <class D>
     void attach(const D& driver)
     {
-        if (profile_level_ != ATV::ProfileLevel::off)
+        if (timing() != ATV::ProfileLevel::off)
             profile_json_ = driver.profile().json();
     }
 
@@ -248,7 +281,7 @@ class Session
     ///        @p name).
     void artifact(std::string_view name, const std::function<void(std::ostream&)>& write, bool every_rank = false);
 
-    // ── harness side ─────────────────────────────────────────────────────
+    // ── for main.cpp ─────────────────────────────────────────────────────
     /// @brief The perf-result JSON of this session.
     [[nodiscard]] std::string json(std::string_view status, std::string_view reason) const;
     /// @brief True when every check passed.
@@ -257,21 +290,19 @@ class Session
     [[nodiscard]] const std::vector<Check>& checks() const { return checks_; }
 
   private:
-    void measure_impl(double units, std::string_view unit, const std::function<void()>& f,
-                      const std::function<void()>& subtract);
-
     const Entry& entry_;
     const Options& options_;
     std::string variant_;
     std::optional<int> size_;
     std::optional<BigInt> steps_;
     std::vector<std::pair<std::string, std::string>> used_params_;
+    std::array<std::string, 3> timed_{"callable", "", ""}; ///< type, name, host
     std::vector<Sample> samples_;
+    std::vector<GpuReading> gpu_readings_;
     std::vector<Check> checks_;
     std::vector<Metric> metrics_;
     std::vector<std::pair<std::string, std::string>> artifacts_;
     std::function<void()> reset_profile_;
-    ATV::ProfileLevel profile_level_ = ATV::ProfileLevel::off;
     std::string profile_json_;
 };
 

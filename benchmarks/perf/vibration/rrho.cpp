@@ -1,6 +1,6 @@
 // Connected carbon spring network. Each zero-rest bond has Hessian kI,
 // so only translations are null before projection of the rigid motions.
-#include "../harness/perf.h"
+#include "../core/timer.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
@@ -54,11 +54,9 @@ void measure(Session& s, Driver& driver)
     }
     frame.build_special_list();
     driver.build();
-    s.instrument(driver);
-    auto run = [&] { driver.run(frame); };
-    s.warmup(run);
-    s.measure(1, "hessian", run);
-    s.attach(driver);
+    Timer timer(s, driver, frame, 1);
+    timer.warmup();
+    timer.measure();
     const auto& result = driver.last_result();
     s.check_invariant("mode_count_error", double(result.frequencies.size()) - (3 * n - 6), 0, "count",
                       "Nonlinear rotor");

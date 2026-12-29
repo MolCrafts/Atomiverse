@@ -1,4 +1,5 @@
 #pragma once
+#include "../core/timer.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
@@ -47,19 +48,11 @@ void measure_distance(auto& s, auto& opt)
     opt.set_optimizer(Gradient({{1, distance}}, 0.002));
     opt.add_criterion(Criterion{1e-10});
     opt.build();
-    s.instrument(opt);
-    auto run = [&](cpu::Frame& f) {
-        if (opt.run(f, steps) != steps)
-            throw std::runtime_error("Distance run stopped before budget");
-    };
-    s.warmup([&] {
-        auto f = initial;
-        run(f);
-    });
-    std::vector<cpu::Frame> frames(s.repeats(), initial);
-    size_t next = 0;
-    s.measure(steps, "iteration", [&] { run(frames[next++]); });
-    const auto& f = frames.back();
+    cpu::Frame f = initial;
+    Timer timer(s, opt, f, steps);
+    timer.set_reset([&] { f = initial; });
+    timer.warmup();
+    timer.measure();
     const auto x = f.span(kAtom_x);
     const auto y = f.span(kAtom_y);
     const auto z = f.span(kAtom_z);

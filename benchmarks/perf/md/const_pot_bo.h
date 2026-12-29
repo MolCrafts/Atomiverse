@@ -1,4 +1,5 @@
 #pragma once
+#include "../core/timer.h"
 // Included once per backend. ATV_PERF_CASE gives its functions internal linkage.
 namespace atv_perf
 {
@@ -53,15 +54,13 @@ ATV_PERF_CASE(s, {plate_backend == Backend::cpu ? "md.const-pot-bo-cpu" : "md.co
         sim.set_observer(backend::md::FixFreeze{1});
         sim.set_observer(backend::md::FixFreeze{2});
     }
-    s.instrument(sim);
     const auto start = std::chrono::steady_clock::now();
     sim.build();
     sim.run(f, 0);
     s.metric("setup", std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), "s");
-    auto advance = [&] { sim.run(f, steps); };
-    s.warmup(advance);
-    s.measure(steps, "step", advance);
-    s.attach(sim);
+    Timer timer(s, sim, f, steps);
+    timer.warmup();
+    timer.measure();
     s.metric("electrodes", 2 * plate, "atoms");
     s.metric("electrolyte", n - 2 * plate, "atoms");
     s.metric("image_range", bo.xy_image_range(), "cells");

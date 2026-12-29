@@ -1,6 +1,6 @@
 /// @brief Fixed plates with a moving, alternating ionic electrolyte.
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/cpu/dynamics/fix_freeze.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"

@@ -1,5 +1,5 @@
 #pragma once
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/unit_constants.h"

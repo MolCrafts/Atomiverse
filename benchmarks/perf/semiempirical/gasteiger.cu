@@ -1,4 +1,4 @@
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/semiempirical/gasteiger.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"

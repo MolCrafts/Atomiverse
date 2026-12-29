@@ -29,7 +29,7 @@ the way to measure, compare and profile in
 
 ## Rules
 
-1. A new benchmark is an `ATV_PERF_CASE` in a source listed by one `atv_perf_cases()`
+1. A component gets one row in `perf/components/catalog.h`. Any other benchmark is an `ATV_PERF_CASE` in a source listed by one `atv_perf_cases()`
    line of `perf/cases.cmake`. Only programs that cannot share a process stay apart.
 2. A case checks its result (a constant of another program, the CPU twin or an
    invariant) before its time counts.

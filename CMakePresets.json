@@ -119,8 +119,8 @@
     {
       "name": "cuda-perf",
       "inherits": "cpu-unit-base",
-      "displayName": "CUDA perf harnesses (no tests)",
-      "description": "Release CUDA build of the native perf harnesses under benchmarks/perf; never registered with ctest.",
+      "displayName": "CUDA perf cases (no tests)",
+      "description": "Release CUDA build of the native perf cases under benchmarks/perf; never registered with ctest.",
       "binaryDir": "${sourceDir}/build-cuda-perf",
       "cacheVariables": {
         "ATV_BUILD_CUDA": "ON",
@@ -166,7 +166,7 @@
     {
       "name": "cuda-perf",
       "configurePreset": "cuda-perf",
-      "displayName": "Build CUDA perf harnesses"
+      "displayName": "Build CUDA perf cases"
     }
   ],
   "testPresets": [
@@ -308,7 +308,7 @@
     {
       "name": "cuda-perf",
       "displayName": "CUDA perf configure+build",
-      "description": "Configure and build the native perf harnesses for CUDA.",
+      "description": "Configure and build the native perf cases for CUDA.",
       "steps": [
         {
           "type": "configure",

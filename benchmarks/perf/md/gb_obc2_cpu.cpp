@@ -1,4 +1,4 @@
-#include "../harness/perf.h"
+#include "../core/timer.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/gb_obc2.h"
@@ -32,12 +32,10 @@ ATV_PERF_CASE(
     eval.set_units("real");
     eval.set_neighbor(cpu::md::NeighborList<>{10, 0.5});
     eval.set_evaluator(cpu::GbObc2{{1.5, 1.7}, {0.8, 0.9}, cpu::GbObc2::Mode::CutoffPeriodic, 10});
-    s.instrument(eval);
     eval.build();
-    auto evaluate = [&] { eval.run(f); };
-    s.warmup(evaluate);
-    s.measure(1, "evaluation", evaluate);
-    s.attach(eval);
+    Timer timer(s, eval, f, 1);
+    timer.warmup();
+    timer.measure();
     s.metric("potential", f.meta.get(kEnergy), "kcal/mol");
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
     {

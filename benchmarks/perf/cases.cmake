@@ -1,6 +1,8 @@
 # Every source of atv_perf: one `atv_perf_cases(...)` line, sorted by path,
 # nothing else. CMakeLists.txt defines the function and its gates.
 # .gitattributes merges this file line by line (merge=union).
+atv_perf_cases(SOURCES components/catalog_cpu.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR)
+atv_perf_cases(SOURCES components/catalog_cuda.cu REQUIRES CUDA MD MINIMIZER POTENTIALS NEIGHBOR)
 atv_perf_cases(SOURCES gpw/gpw_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES md/const_pot_bo.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/const_pot_bo.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR FP64)
@@ -11,8 +13,8 @@ atv_perf_cases(SOURCES md/gear_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/gear_cuda.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/lincs_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/lincs_cuda.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR FP64)
-atv_perf_cases(SOURCES md/lj_cpu.cpp md/radial_cpu.cpp md/qeq_cpu.cpp md/charmm_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
-atv_perf_cases(SOURCES md/lj_cuda.cu md/radial_cuda.cu md/qeq_cuda.cu md/charmm_cuda.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES md/lj_cpu.cpp md/qeq_cpu.cpp md/charmm_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES md/lj_cuda.cu md/qeq_cuda.cu md/charmm_cuda.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/lj_pme_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR KSPACE FP64)
 atv_perf_cases(SOURCES md/lj_pme_cuda.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR KSPACE FP64)
 atv_perf_cases(SOURCES md/multi_gpu.cu md/multi_gpu_md.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR EVALUATE)

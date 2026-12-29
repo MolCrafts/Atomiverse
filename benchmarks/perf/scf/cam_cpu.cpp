@@ -3,7 +3,7 @@
 #include "cam_grid.h"
 #include <vector>
 
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
 namespace

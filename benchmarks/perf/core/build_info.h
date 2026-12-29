@@ -1,4 +1,4 @@
-/// @file benchmarks/perf/harness/build_info.h
+/// @file benchmarks/perf/core/build_info.h
 /// @brief Build fingerprint of atv_perf: build_info.cpp is configured from the
 ///        CMake cache; git_info.cpp is rewritten by git_info.cmake on every
 ///        build when the commit or the dirty state changed.

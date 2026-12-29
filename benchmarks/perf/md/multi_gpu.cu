@@ -14,7 +14,7 @@
 #include <numbers>
 #include <vector>
 
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"

@@ -43,7 +43,7 @@ commit that held the comparison with another program.
 | ○ | Not implemented on that backend |
 | ◐ | Partial: foothold, restricted envelope, or incomplete external pin |
 | ✓ | Public API + end-to-end pin (external oracle or analytic) |
-| ⚡ | ✓ plus a standing performance harness vs a production twin |
+| ⚡ | ✓ plus a standing performance case vs a production twin |
 
 **✓** requires a unit test against a cited number of the literature or of another
 program, and a row in `regressions/catalog.py` where the method has energies or forces.

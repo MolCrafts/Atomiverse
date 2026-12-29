@@ -1,5 +1,6 @@
 /// @brief Matched CPU and CUDA LINCS runs on LJ trimers.
 #pragma once
+#include "../core/timer.h"
 // Included once per backend. ATV_PERF_CASE gives its functions internal linkage.
 namespace atv_perf
 {
@@ -50,17 +51,12 @@ ATV_PERF_CASE(s, {lincs_backend == Backend::cpu ? "md.lincs-cpu" : "md.lincs-cud
     md.set_evaluator(std::move(scaled));
     md.set_integrator(backend::md::VelocityVerlet{dt});
     md.set_observer(std::move(fix));
-    s.instrument(md);
     md.build();
     md.run(f, 0);
     const BigInt steps = s.steps(100);
-    auto advance = [&] {
-        if (md.run(f, steps) != steps)
-            throw std::runtime_error("LINCS run stopped early");
-    };
-    s.warmup(advance);
-    s.measure(steps, "step", advance);
-    s.attach(md);
+    Timer timer(s, md, f, steps);
+    timer.warmup();
+    timer.measure();
     s.metric("atoms", n, "count");
     s.metric("potential", f.meta.get(kEnergy), "lj");
 }

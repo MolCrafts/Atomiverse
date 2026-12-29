@@ -341,6 +341,22 @@ bool Profile::is_scope(SiteId site) const noexcept
 
 const ProfileStat& Profile::stat(SiteId site) const noexcept { return sites_[site].stat; }
 
+ProfileStat Profile::stat_of(const void* instance) const noexcept
+{
+    ProfileStat sum;
+    for (const Site& site : sites_)
+    {
+        if (instance == nullptr || site.instance != instance)
+            continue;
+        sum.total_s += site.stat.total_s;
+        sum.sumsq_s2 += site.stat.sumsq_s2;
+        sum.min_s = std::min(sum.min_s, site.stat.min_s);
+        sum.max_s = std::max(sum.max_s, site.stat.max_s);
+        sum.calls += site.stat.calls;
+    }
+    return sum;
+}
+
 const std::array<std::uint64_t, static_cast<std::size_t>(Metric::kCount)>& Profile::metrics(SiteId site) const noexcept
 {
     return sites_[site].metrics;

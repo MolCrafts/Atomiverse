@@ -3,7 +3,7 @@
 #include <cmath>
 #include <random>
 
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"

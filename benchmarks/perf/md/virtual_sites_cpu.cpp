@@ -1,5 +1,5 @@
 /// @brief Alternating weighted and out-of-plane LJ centers at liquid density.
-#include "../harness/perf.h"
+#include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/dynamics/virtual_sites.h"
@@ -57,14 +57,12 @@ ATV_PERF_CASE(
     sim.on(md::Phase::post_integrate).add_ref(place, 100);
     sim.on(md::Phase::pre_force).add_ref(place, 50);
     sim.on(md::Phase::post_force).add(cpu::md::VirtualSites::Redistribute(sites), 50);
-    s.instrument(sim);
     sim.build();
     sim.run(f, 0);
     const BigInt steps = s.steps(20);
-    auto advance = [&] { sim.run(f, steps); };
-    s.warmup(advance);
-    s.measure(steps, "step", advance);
-    s.attach(sim);
+    Timer timer(s, sim, f, steps);
+    timer.warmup();
+    timer.measure();
     s.metric("atoms", 4 * n, "count");
     s.metric("sites", n, "count");
     s.metric("potential", f.meta.get(kEnergy), "lj");

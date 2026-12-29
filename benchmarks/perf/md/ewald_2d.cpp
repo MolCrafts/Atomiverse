@@ -1,6 +1,6 @@
 /// @brief Two oppositely charged square lattices evaluated on a warm process.
 #include "atomiverse/cpu/potentials/ewald_2d.h"
-#include "../harness/perf.h"
+#include "../core/timer.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 
@@ -40,9 +40,9 @@ void planes(Session& s, Driver& eval)
     eval.set_neighbor(Neighbor{cutoff, .25});
     eval.set_evaluator(Solver{alpha, cutoff, accuracy});
     eval.build();
-    auto evaluate = [&] { eval.run(frame); };
-    s.warmup(evaluate);
-    s.measure(1, "call", evaluate);
+    Timer timer(s, eval, frame, 1);
+    timer.warmup();
+    timer.measure();
     const longrange::SlabQuadrature grid(16, 16, 4, alpha, accuracy);
     s.metric("ions", n, "atoms");
     s.metric("planar_modes", grid.modes.size(), "modes");

@@ -1,7 +1,7 @@
 # Native performance cases, one subdirectory per domain. Built only with
 # -DATV_BUILD_BENCHMARKS=ON; binaries land in <build>/bin. Never registered
 # with CTest. Every timed case is registered with ATV_PERF_CASE
-# (harness/perf.h) and linked into the one atv_perf executable (see the end
+# (core/perf.h) and linked into the one atv_perf executable (see the end
 # of this file). Two executables stay outside it by design (README.md,
 # "Separate executables"): the MPI GAFF engine run_atv_gaff and the allocation
 # counter bench_nddo_allocations (it replaces operator new process-wide).
@@ -111,21 +111,21 @@ if(ATV_BUILD_CUDA)
     set(ATV_PERF_CUDA_ARCHITECTURES "${CMAKE_CUDA_ARCHITECTURES}")
     set(ATV_PERF_CUDA_PREC_MODE "${ATV_CUDA_PREC_MODE}")
     set(ATV_PERF_NVCC "${CMAKE_CUDA_COMPILER_VERSION}")
-    set(_atv_perf_device harness/device_cuda.cu)
+    set(_atv_perf_device core/device_cuda.cu)
 else()
     set(ATV_PERF_CUDA_ARCHITECTURES "")
     set(ATV_PERF_CUDA_PREC_MODE "")
     set(ATV_PERF_NVCC "")
-    set(_atv_perf_device harness/device_none.cpp)
+    set(_atv_perf_device core/device_none.cpp)
 endif()
 set(_atv_perf_gen "${CMAKE_CURRENT_BINARY_DIR}/atv_perf")
-configure_file(harness/build_info.cpp.in "${_atv_perf_gen}/build_info.cpp" @ONLY)
+configure_file(core/build_info.cpp.in "${_atv_perf_gen}/build_info.cpp" @ONLY)
 add_custom_target(
     atv_perf_git_info
     COMMAND
         "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
         "-DOUTPUT=${_atv_perf_gen}/git_info.cpp" -P
-        "${CMAKE_CURRENT_SOURCE_DIR}/harness/git_info.cmake"
+        "${CMAKE_CURRENT_SOURCE_DIR}/core/git_info.cmake"
     BYPRODUCTS "${_atv_perf_gen}/git_info.cpp"
     COMMENT "atv_perf: refresh git sha and dirty state"
     VERBATIM
@@ -134,15 +134,19 @@ add_custom_target(
 get_property(_atv_perf_cases GLOBAL PROPERTY ATV_PERF_CASE_SOURCES)
 add_executable(
     atv_perf
-    harness/main.cpp
-    harness/perf.cpp
+    core/main.cpp
+    core/perf.cpp
+    core/compare.cpp
     ${_atv_perf_device}
     "${_atv_perf_gen}/build_info.cpp"
     "${_atv_perf_gen}/git_info.cpp"
     ${_atv_perf_cases}
 )
 add_dependencies(atv_perf atv_perf_git_info)
-target_include_directories(atv_perf PRIVATE harness)
+target_include_directories(atv_perf PRIVATE core)
 # nvtx3 is header-only (CUDA toolkit include dir); it needs only dlopen.
-target_link_libraries(atv_perf PRIVATE atomiverse ${CMAKE_DL_LIBS})
+target_link_libraries(atv_perf PRIVATE atomiverse nlohmann_json::nlohmann_json ${CMAKE_DL_LIBS})
+if(ATV_BUILD_CUDA)
+    target_link_libraries(atv_perf PRIVATE CUDA::nvml) # GPU clock while samples run
+endif()
 set_target_properties(atv_perf PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)

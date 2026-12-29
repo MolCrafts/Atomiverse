@@ -1,5 +1,6 @@
 /// @brief Matched binary liquid-density lattice with a small distortion.
 #pragma once
+#include "../core/timer.h"
 #include <cmath>
 
 // Included once per backend. ATV_PERF_CASE gives its functions internal linkage.
@@ -44,13 +45,11 @@ ATV_PERF_CASE(s, {qeq_backend == Backend::cpu ? "md.qeq-bulk-cpu" : "md.qeq-bulk
     sim.set_integrator(backend::md::VelocityVerlet{0.001});
     sim.set_evaluator(backend::PairCoulSoft{2.5, 1});
     sim.on(md::Phase::pre_force).add_ref(qeq, -50);
-    s.instrument(sim);
     sim.build();
     sim.run(f, 0);
-    auto advance = [&] { sim.run(f, steps); };
-    s.warmup(advance);
-    s.measure(steps, "step", advance);
-    s.attach(sim);
+    Timer timer(s, sim, f, steps);
+    timer.warmup();
+    timer.measure();
     s.check_invariant("neutrality", qeq.net_charge(), 1e-12, "lj", "Constrained total charge");
     s.metric("objective", qeq.qeq_energy(), "lj");
     s.metric("pair", f.meta.get(kEnergy), "lj");

@@ -1,5 +1,5 @@
 #pragma once
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/cpu/replica/replica_expansion.h"
 #include <limits>
 

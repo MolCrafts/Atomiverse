@@ -33,7 +33,7 @@
 #include <string>
 #include <vector>
 
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "../md/lj_liquid.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"

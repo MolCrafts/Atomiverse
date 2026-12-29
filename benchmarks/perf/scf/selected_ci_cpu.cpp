@@ -1,4 +1,4 @@
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/selected_ci.h"

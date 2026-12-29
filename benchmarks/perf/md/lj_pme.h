@@ -1,5 +1,6 @@
 /// @brief Matched full dispersion steps at reduced density 0.8 on a fixed mesh.
 #pragma once
+#include "../core/timer.h"
 #include <cmath>
 #include <random>
 
@@ -42,13 +43,11 @@ ATV_PERF_CASE(s, {lj_pme_backend == Backend::cpu ? "md.lj-pme-cpu" : "md.lj-pme-
         {{0, 0, .7, 1.1}, {1, 1, 1.3, .95}}, 4., .67, {96, 96, 96}, 5, longrange::LJMix::arithmetic});
     md.set_integrator(backend::md::VelocityVerlet{1e-5});
     md.set_thermo(1, {"pe", "press"});
-    s.instrument(md);
     md.build();
     md.run(frame, 0);
-    auto advance = [&] { md.run(frame, steps); };
-    s.warmup(advance);
-    s.measure(steps, "step", advance);
-    s.attach(md);
+    Timer timer(s, md, frame, steps);
+    timer.warmup();
+    timer.measure();
     s.metric("atoms", n, "count");
     s.metric("potential", frame.meta.get(kEnergy), "lj");
     double residual = 0;

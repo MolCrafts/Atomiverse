@@ -4,6 +4,7 @@
 atv_unit_test(app/test_cli_args.cpp OWN_EXE SOURCES ${CMAKE_SOURCE_DIR}/app/atomiverse/input_script.cpp INCLUDES ${CMAKE_SOURCE_DIR}/app/atomiverse)
 atv_unit_test(app/test_input_script.cpp REQUIRES MD NEIGHBOR POTENTIALS OWN_EXE SOURCES ${CMAKE_SOURCE_DIR}/app/atomiverse/input_script.cpp INCLUDES ${CMAKE_SOURCE_DIR}/app/atomiverse)
 atv_unit_test(app/test_interpreter_locator.cpp OWN_EXE SOURCES ${CMAKE_SOURCE_DIR}/app/atomiverse/interpreter_locator.cpp INCLUDES ${CMAKE_SOURCE_DIR}/app/atomiverse)
+atv_unit_test(benchmarks/perf/core/test_compare.cpp OWN_EXE SOURCES ${CMAKE_SOURCE_DIR}/benchmarks/perf/core/compare.cpp INCLUDES ${CMAKE_SOURCE_DIR}/benchmarks/perf/core LINK nlohmann_json::nlohmann_json)
 atv_unit_test(benchmarks/perf/scf/test_uhf_tda.cpp REQUIRES HF)
 atv_unit_test(core/bias/internal/test_rmsd_fit.cpp REQUIRES PATH)
 atv_unit_test(core/dispersion/internal/test_d3_zero.cpp)

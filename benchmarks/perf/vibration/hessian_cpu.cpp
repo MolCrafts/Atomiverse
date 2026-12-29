@@ -1,5 +1,5 @@
 // Public FD loop and projected modes for a regular tetrahedral spring network.
-#include "../harness/perf.h"
+#include "../core/timer.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
@@ -40,11 +40,9 @@ ATV_PERF_CASE(
     driver.on(vib::Phase::force).add(cpu::BondHarmonic{{2}, {std::sqrt(8.)}});
     driver.set_threads(s.threads());
     driver.build();
-    s.instrument(driver);
-    auto run = [&] { driver.run(frame); };
-    s.warmup(run);
-    s.measure(1, "hessian", run);
-    s.attach(driver);
+    Timer timer(s, driver, frame, 1);
+    timer.warmup();
+    timer.measure();
     const auto& result = driver.last_result();
     s.check_invariant("mode_count_error", static_cast<double>(result.frequencies.size()) - 6, 0, "count",
                       "12 coordinates less six rigid motions");

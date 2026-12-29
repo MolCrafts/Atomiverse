@@ -1,4 +1,4 @@
-/// @file benchmarks/perf/harness/main.cpp
+/// @file benchmarks/perf/core/main.cpp
 /// @brief The atv_perf command line.
 ///
 ///   atv_perf list [--json]
@@ -6,13 +6,21 @@
 ///                [--repeats 5] [--warmup 1] [--threads N] [--device K]
 ///                [--timing off|components|scopes|trace] [--profile]
 ///                [--json OUT|-] [--artifacts DIR] [--param KEY=VALUE]...
+///   atv_perf compare --before FILE... --after FILE...
+///   atv_perf ab --before BINARY [--rounds 2] RUN-OPTIONS
+///
+/// `ab` runs another build of atv_perf and this one in turn (before, after,
+/// after, before) with the same run options, then compares the pooled samples.
 ///
 /// MPI builds: atv_perf owns the MPI lifetime; every rank runs the selected
 /// cases (launch under mpiexec for multi-rank points) and rank 0 reports.
 ///
 /// Exit codes: 0 every selected case ran and passed its checks; 1 a check
-/// failed (status wrong_answer); 2 usage or runtime error.
+/// failed (status wrong_answer) or a comparison found a regression; 2 usage or
+/// runtime error.
 #include "atomiverse/core/internal/environment.h"
+#include <spawn.h>
+#include <sys/wait.h>
 #include <system_error>
 #include <unistd.h>
 
@@ -21,6 +29,7 @@
 #include <charconv>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <iostream>
@@ -29,6 +38,7 @@
 #include <vector>
 
 #include "atomiverse/core/log.h"
+#include "compare.h"
 #include "perf.h"
 
 #ifdef ATV_HAS_MPI
@@ -46,7 +56,9 @@ constexpr const char* kUsage = "usage: atv_perf list [--json]\n"
                                "                    [--timing off|components|scopes|trace] [--profile]\n"
                                "                    [--json OUT|-] [--artifacts DIR] "
                                "[--param KEY=VALUE]...\n"
-                               "exit: 0 ok, 1 a check failed, 2 usage or runtime error\n";
+                               "       atv_perf compare --before FILE... --after FILE...\n"
+                               "       atv_perf ab --before BINARY [--rounds N=2] RUN-OPTIONS\n"
+                               "exit: 0 ok, 1 a check failed or a case regressed, 2 usage or runtime error\n";
 
 template <class T>
 T parse_int(const std::string& flag, const std::string& text, T lo)
@@ -191,7 +203,7 @@ Options parse_run(int argc, char** argv)
 
 /// --threads and --device are process environment (OpenMP/OpenBLAS read
 /// their thread counts at load, CUDA its visible devices at init), so the
-/// harness sets them and re-executes itself once before anything runs.
+/// program sets them and re-executes itself once before anything runs.
 void apply_environment(const Options& o, char** argv, bool device_given)
 {
     std::vector<std::pair<std::string, std::string>> want;
@@ -267,7 +279,7 @@ std::vector<Job> select_jobs(const Options& o)
     return jobs;
 }
 
-struct Verdict
+struct Outcome
 {
     std::string status = "ok";
     std::string reason;
@@ -275,7 +287,7 @@ struct Verdict
 };
 
 /// Run the case and judge what it recorded.
-Verdict run_case(const Job& job, Session& s)
+Outcome run_case(const Job& job, Session& s)
 {
     try
     {
@@ -304,7 +316,7 @@ Verdict run_case(const Job& job, Session& s)
 }
 
 /// One line for the person who started the program.
-void print_line(std::ostream& human, const Job& job, const Session& s, const Verdict& verdict)
+void print_line(std::ostream& human, const Job& job, const Session& s, const Outcome& verdict)
 {
     human << job.entry->info.id << " [" << job.variant << "] " << verdict.status;
     if (!s.samples().empty())
@@ -312,10 +324,7 @@ void print_line(std::ostream& human, const Job& job, const Session& s, const Ver
         std::vector<double> per;
         for (const auto& smp : s.samples())
             per.push_back(smp.seconds / smp.units);
-        std::ranges::sort(per);
-        const std::size_t half = per.size() / 2;
-        const double mid = per.size() % 2 ? per[half] : 0.5 * (per[half - 1] + per[half]);
-        human << "  median " << mid * 1e6 << " us/" << s.samples().front().unit << " (n=" << per.size() << ")";
+        human << "  median " << median(per) * 1e6 << " us/" << s.samples().front().unit << " (n=" << per.size() << ")";
     }
     human << "  checks " << std::ranges::count_if(s.checks(), [](const auto& c) { return c.pass; }) << "/"
           << s.checks().size();
@@ -375,8 +384,10 @@ int run(int argc, char** argv)
     int code = 0;
     for (const auto& job : select_jobs(o))
     {
+        if (o.timing == ATV::ProfileLevel::off)
+            ATV::report_logger().set_level(spdlog::level::off); // no end-of-run tables between the results
         Session s(*job.entry, o, job.variant);
-        const Verdict verdict = run_case(job, s);
+        const Outcome verdict = run_case(job, s);
         code = std::max(code, verdict.exit_code());
         results.push_back(s.json(verdict.status, verdict.reason));
         if (root)
@@ -385,6 +396,116 @@ int run(int argc, char** argv)
     if (root)
         write_report(o.json_path, results);
     return code;
+}
+
+std::string read_file(const std::filesystem::path& path)
+{
+    std::ifstream in(path);
+    if (!in)
+        throw UsageError("cannot read " + path.string());
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+int report(const std::vector<Comparison>& rows)
+{
+    std::cout << table(rows);
+    return std::ranges::any_of(rows, [](const auto& r) { return r.verdict == Verdict::regressed; }) ? 1 : 0;
+}
+
+int compare_files(int argc, char** argv)
+{
+    std::vector<std::string> sides[2];
+    std::vector<std::string>* side = nullptr;
+    for (int a = 2; a < argc; ++a)
+    {
+        const std::string arg = argv[a];
+        if (arg == "--before" || arg == "--after")
+        {
+            side = &sides[arg == "--after" ? 1 : 0];
+        }
+        else if (side == nullptr)
+        {
+            throw UsageError("unknown argument " + arg);
+        }
+        else
+        {
+            side->push_back(read_file(arg));
+        }
+    }
+    if (sides[0].empty() || sides[1].empty())
+        throw UsageError("compare needs --before FILE... and --after FILE...");
+    return report(compare(sides[0], sides[1]));
+}
+
+/// Run @p binary with @p args and return the results it wrote.
+std::string run_binary(const std::string& binary, std::vector<std::string> args, const std::filesystem::path& out)
+{
+    args.insert(args.begin(), {binary, "run"});
+    args.insert(args.end(), {"--json", out.string()});
+    std::vector<char*> argv;
+    argv.reserve(args.size() + 1);
+    for (auto& a : args)
+        argv.push_back(a.data());
+    argv.push_back(nullptr);
+    pid_t child = 0;
+    if (const int error = posix_spawn(&child, binary.c_str(), nullptr, nullptr, argv.data(), environ); error != 0)
+        throw std::system_error(error, std::generic_category(), "cannot start " + binary);
+    int status = 0;
+    while (waitpid(child, &status, 0) < 0)
+    {
+        if (errno != EINTR)
+            throw std::system_error(errno, std::generic_category(), "waitpid");
+    }
+    if (!WIFEXITED(status) || WEXITSTATUS(status) > 1)
+        throw std::runtime_error(binary + " failed");
+    return read_file(out);
+}
+
+int interleave(int argc, char** argv)
+{
+    std::string before;
+    int rounds = 2;
+    std::vector<std::string> args;
+    for (int a = 2; a < argc; ++a)
+    {
+        const std::string arg = argv[a];
+        if (arg == "--json")
+            throw UsageError("ab writes a table, not --json");
+        if (arg != "--before" && arg != "--rounds")
+        {
+            args.push_back(arg);
+            continue;
+        }
+        if (a + 1 >= argc)
+            throw UsageError(arg + " needs a value");
+        const std::string value = argv[++a];
+        if (arg == "--before")
+        {
+            before = std::filesystem::absolute(value).string();
+        }
+        else
+        {
+            rounds = parse_int<int>(arg, value, 1);
+        }
+    }
+    if (before.empty())
+        throw UsageError("ab needs --before BINARY");
+    const std::string binaries[2] = {before, std::filesystem::read_symlink("/proc/self/exe").string()};
+    std::string pattern = (std::filesystem::temp_directory_path() / "atv_perf.XXXXXX").string();
+    if (mkdtemp(pattern.data()) == nullptr)
+        throw std::system_error(errno, std::generic_category(), "mkdtemp");
+    const std::filesystem::path dir = pattern;
+    std::vector<std::string> sides[2];
+    for (int turn = 0; turn < 2 * rounds; ++turn)
+    {
+        const int side = (turn % 4 == 1 || turn % 4 == 2) ? 1 : 0;
+        std::cout << (side == 1 ? "after:  " : "before: ") << std::flush;
+        sides[side].push_back(run_binary(binaries[side], args, dir / (std::to_string(turn) + ".json")));
+    }
+    std::filesystem::remove_all(dir);
+    return report(compare(sides[0], sides[1]));
 }
 } // namespace
 
@@ -411,6 +532,10 @@ int main(int argc, char** argv)
         }
         if (cmd == "run")
             return run(argc, argv);
+        if (cmd == "compare")
+            return compare_files(argc, argv);
+        if (cmd == "ab")
+            return interleave(argc, argv);
         if (cmd == "-h" || cmd == "--help")
         {
             std::cout << kUsage;

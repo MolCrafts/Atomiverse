@@ -1,5 +1,6 @@
 #pragma once
 /// @brief Public self-consistent TS solve on diamond silicon at Gamma.
+#include "../core/timer.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 #include "si_supercell.h"
 
@@ -23,8 +24,9 @@ void measure_ts(Session& s, const char* name)
     method.set_max_iter(150);
     method.set_mixing(0.25);
     method.build(frame);
-    s.warmup([&] { method.calc_energy(frame); });
-    s.measure(1, "call", [&] { method.calc_energy(frame); });
+    Timer timer(s, method, frame, 1);
+    timer.warmup();
+    timer.measure();
     const auto& last = method.last_result();
     require(last, name);
     if (!(last.ts_energy_ha < 0))

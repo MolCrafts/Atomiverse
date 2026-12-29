@@ -30,7 +30,7 @@
 #include <string>
 #include <vector>
 
-#include "../harness/perf.h"
+#include "../core/timer.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/sllod_flow.h"
 #include "atomiverse/core/units.h"
@@ -463,8 +463,7 @@ ATV_PERF_CASE(s, {"md.residency",
     s.warmup([&] { sim.run(frame, kWarmSteps); });
     const double e0 = frame.meta.get(kEnergy) + frame.meta.get(kKinetic);
     const int rebuilds0 = neighbor.rebuild_count();
-    s.measure(static_cast<double>(steps), "step", [&] { sim.run(frame, steps); });
-    s.attach(sim);
+    Timer(s, sim, frame, steps).measure();
     s.metric("neighbor_rebuilds", neighbor.rebuild_count() - rebuilds0, "count");
     s.metric("atoms", frame.nlocal(), "count");
     if (name == "lj-nve")

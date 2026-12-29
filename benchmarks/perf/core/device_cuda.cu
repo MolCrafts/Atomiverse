@@ -1,12 +1,15 @@
-/// @file benchmarks/perf/harness/device_cuda.cu
+/// @file benchmarks/perf/core/device_cuda.cu
 /// @brief Device hooks of a CUDA atv_perf: fingerprint of the visible device,
 ///        device synchronization between samples, the cudaProfilerStart/Stop
 ///        capture window and NVTX sample ranges (header-only nvtx3).
 #include <cuda_profiler_api.h>
 #include <cuda_runtime.h>
+#include <nvml.h>
 #include <nvtx3/nvToolsExt.h>
 
+#include <chrono>
 #include <cstdio>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -85,6 +88,28 @@ std::string fingerprint_json(int index, std::string_view cuda_architectures)
 void synchronize() { check(cudaDeviceSynchronize(), "cudaDeviceSynchronize"); }
 void profiler_start() { check(cudaProfilerStart(), "cudaProfilerStart"); }
 void profiler_stop() { check(cudaProfilerStop(), "cudaProfilerStop"); }
+
+std::optional<GpuReading> gpu_reading()
+{
+    // The NVML handle of the visible device, found once by its PCI address.
+    static const std::optional<nvmlDevice_t> gpu = []() -> std::optional<nvmlDevice_t> {
+        int dev = 0;
+        char pci[32];
+        nvmlDevice_t handle{};
+        if (nvmlInit_v2() != NVML_SUCCESS || cudaGetDevice(&dev) != cudaSuccess ||
+            cudaDeviceGetPCIBusId(pci, sizeof pci, dev) != cudaSuccess ||
+            nvmlDeviceGetHandleByPciBusId_v2(pci, &handle) != NVML_SUCCESS)
+            return std::nullopt;
+        return handle;
+    }();
+    GpuReading r;
+    if (!gpu || nvmlDeviceGetClockInfo(*gpu, NVML_CLOCK_SM, &r.sm_mhz) != NVML_SUCCESS ||
+        nvmlDeviceGetCurrentClocksEventReasons(*gpu, &r.event_reasons) != NVML_SUCCESS)
+        return std::nullopt;
+    r.unix_s = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+    return r;
+}
+
 void range_push(const char* message) { nvtxRangePushA(message); }
 void range_pop() { nvtxRangePop(); }
 } // namespace atv_perf::device

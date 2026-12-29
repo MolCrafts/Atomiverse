@@ -11,7 +11,7 @@
 /// over the samples.
 #include <cmath>
 
-#include "../harness/perf.h"
+#include "../core/timer.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -90,14 +90,13 @@ ATV_PERF_CASE(s, {"md.lj-cluster",
     sim.set_evaluator(cuda::PairLJCut{1.0, 1.0, kCutoff});
     sim.set_integrator(cuda::md::VelocityVerlet{kDt});
     sim.build();
-    s.instrument(sim);
     sim.run(frame, 0);
     s.check_cpu_twin("initial_potential_energy", frame.meta.get(kEnergy), twin_frame.meta.get(kEnergy), 0.0,
                      twin::energy_rtol(), "eps", twin::kWhy);
-    s.warmup([&] { sim.run(frame, steps); });
+    Timer timer(s, sim, frame, steps);
+    timer.warmup();
     const double e0 = frame.meta.get(kEnergy) + frame.meta.get(kKinetic);
-    s.measure(static_cast<double>(steps), "step", [&] { sim.run(frame, steps); });
-    s.attach(sim);
+    timer.measure();
     const double e1 = frame.meta.get(kEnergy) + frame.meta.get(kKinetic);
     s.metric("atoms", frame.nlocal(), "count");
     s.metric("final_energy", frame.meta.get(kEnergy), "eps");

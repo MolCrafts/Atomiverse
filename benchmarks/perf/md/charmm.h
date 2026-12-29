@@ -1,5 +1,6 @@
 /// @brief Four-site zigzag chains at reduced number density 0.8.
 #pragma once
+#include "../core/timer.h"
 #include "snapshot.h"
 #include <chrono>
 #include <cmath>
@@ -60,7 +61,6 @@ ATV_PERF_CASE(s, {chain_backend == Backend::cpu ? "md.charmm-cpu" : "md.charmm-c
 #endif
     // Match the LAMMPS deck even when MD gates virials on demand.
     sim.set_thermo(1, {"pe", "press"});
-    s.instrument(sim);
     const auto start = std::chrono::steady_clock::now();
     sim.build();
     sim.run(frame, 0);
@@ -68,10 +68,9 @@ ATV_PERF_CASE(s, {chain_backend == Backend::cpu ? "md.charmm-cpu" : "md.charmm-c
     s.metric("setup", setup.count(), "s");
     s.artifact("initial.rank0.csv", [&](std::ostream& out) { write_snapshot(out, frame); });
     const auto steps = s.steps(100);
-    auto advance = [&] { sim.run(frame, steps); };
-    s.warmup(advance);
-    s.measure(steps, "step", advance);
-    s.attach(sim);
+    Timer timer(s, sim, frame, steps);
+    timer.warmup();
+    timer.measure();
     s.metric("atoms", n, "count");
     s.metric("potential", frame.meta.get(kEnergy), "lj");
 }

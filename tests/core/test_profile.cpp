@@ -258,3 +258,29 @@ TEST(Profile, JsonListsEverySite)
     EXPECT_NE(j.find("\"key\":\"md/force/bond_harmonic\""), std::string::npos);
     EXPECT_NE(j.find("\"category\":\"bond\""), std::string::npos);
 }
+
+TEST(Profile, StatOfSumsEveryPhaseOfOneComponent)
+{
+    Profile p("cpu", "steady_clock");
+    p.set_level(ProfileLevel::components);
+    const int component = 0;
+    const int other = 0;
+    p.record(p.register_site(key("nh"), &component), 0.25);
+    p.record(p.register_site(ProfileKey{"md", "end_of_step", ProfileCategory::pair, "nh", ""}, &component), 0.5);
+    p.record(p.register_site(key("nh"), &other), 4.0);
+    const ProfileStat stat = p.stat_of(&component);
+    EXPECT_DOUBLE_EQ(stat.total_s, 0.75);
+    EXPECT_DOUBLE_EQ(stat.min_s, 0.25);
+    EXPECT_DOUBLE_EQ(stat.max_s, 0.5);
+    EXPECT_EQ(stat.calls, 2U);
+}
+
+TEST(Profile, StatOfIsEmptyForAnUnknownComponent)
+{
+    Profile p("cpu", "steady_clock");
+    p.set_level(ProfileLevel::components);
+    p.record(p.register_site(ProfileKey{"md", "runtime", ProfileCategory::comm, "comm", ""}), 1.0);
+    const int stranger = 0;
+    EXPECT_EQ(p.stat_of(&stranger).calls, 0U);
+    EXPECT_EQ(p.stat_of(nullptr).calls, 0U);
+}
