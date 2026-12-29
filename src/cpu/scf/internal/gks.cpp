@@ -320,6 +320,8 @@ void GksCycle::mix()
     {
         return;
     }
+    if (!mixer_)
+        throw std::logic_error("GKS: prepare_scf required for mixing");
     const auto weights = mixer_->solve(gram_, count_);
     f_.fill(0.);
     for (int i = 0; i < count_; ++i)

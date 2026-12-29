@@ -20,8 +20,8 @@ class CdiisWorkspace
     explicit CdiisWorkspace(std::size_t depth);
     /// Solve on the leading count slots. The result lasts until the next solve.
     std::span<const double> solve(const RealMatrix& gram, std::size_t count);
-    std::span<const double> spectrum() const { return spectrum_; }
-    bool projected() const { return projected_; }
+    [[nodiscard]] std::span<const double> spectrum() const { return spectrum_; }
+    [[nodiscard]] bool projected() const { return projected_; }
 
   private:
     std::vector<double> h_, a_, v_, spectrum_, rhs_, work_;

@@ -55,10 +55,10 @@ std::span<const double> CdiisWorkspace::solve(const RealMatrix& gram, std::size_
     const int n = static_cast<int>(count + 1);
     const auto nn = (count + 1) * (count + 1);
     h_[0] = 0.;
-    for (int j = 1; j < n; ++j)
+    for (std::size_t j = 1; j <= count; ++j)
     {
         h_[j] = h_[j * n] = 1.;
-        for (int i = 1; i < n; ++i)
+        for (std::size_t i = 1; i <= count; ++i)
         {
             const double value = gram(i - 1, j - 1);
             if (!std::isfinite(value))
@@ -88,18 +88,20 @@ std::span<const double> CdiisWorkspace::solve(const RealMatrix& gram, std::size_
         int retry = 0;
         dsyevd_("V", "L", &n, v_.data(), &n, spectrum_.data(), work_.data(), &nw, iwork_.data(), &iw, &retry);
         if (retry || !valid())
+        {
             throw std::runtime_error("CDIIS: DSYEVR info=" + std::to_string(info) + ", found=" + std::to_string(found) +
                                      "; DSYEVD info=" + std::to_string(retry) + ", incomplete or invalid eigenpairs");
+        }
     }
     projected_ = std::ranges::any_of(spectrum_, [](double x) { return std::abs(x) < 1e-14; });
     std::fill_n(rhs_.data(), n, 0.);
     if (projected_)
     {
-        for (int k = 0; k < n; ++k)
+        for (std::size_t k = 0; k <= count; ++k)
         {
             if (std::abs(spectrum_[k]) > 1e-14)
             {
-                for (int i = 0; i < n; ++i)
+                for (std::size_t i = 0; i <= count; ++i)
                     rhs_[i] += (v_[i + k * n] / spectrum_[k]) * v_[k * n];
             }
         }

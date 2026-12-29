@@ -84,7 +84,8 @@ TEST(GksCycle, DensityOccupiesThreeComplexSpinors)
     // from eig(hcore + get_veff(seed), S) and get_occ, without mixing.
     atv_test::Reference in("gks");
     std::array<double, 198> prefix{};
-    std::array<double, 36> re{}, im{};
+    std::array<double, 36> re{};
+    std::array<double, 36> im{};
     std::array<double, 144> potentials{};
     in(prefix, re, im, potentials);
     auto p = cpu::scf::internal::zeros(6, 6);

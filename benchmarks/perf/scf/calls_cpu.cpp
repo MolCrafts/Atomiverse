@@ -71,7 +71,7 @@ Frame diatomic(int number, double bond, int count)
 Frame hydrogen_triangle(int count)
 {
     Frame frame = solvated(3, count);
-    const double radius = 4 * units::kBohrInAngstrom / std::sqrt(3.);
+    const double radius = 4 * units::kBohrInAngstrom / std::numbers::sqrt3;
     for (int i = 0; i < 3; ++i)
     {
         const double angle = 2 * std::numbers::pi * i / 3;
@@ -216,7 +216,7 @@ ATV_CALL("rhf-polarizability", waters, 22, {
 // Density functionals
 // Equilateral H3 (side 4 Bohr), with one xy spin per hydrogen at
 // azimuths 0, 120 and 240 degrees. Neutral, unpolarized atoms in the waters.
-ATV_CALL("gks", hydrogen_triangle, 8, {
+ATV_CALL("gks", hydrogen_triangle, 9, {
     const std::size_t n = 3 + 7 * ((frame.nlocal() - 3) / 3);
     cpu::linalg::CplxMatrix seed({2 * n, 2 * n});
     seed.fill(0.);

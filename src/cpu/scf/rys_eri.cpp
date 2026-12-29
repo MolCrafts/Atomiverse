@@ -1862,8 +1862,7 @@ void RysProducts::reserve_scratch(const ShellBlockPairList& shells)
 {
     // The largest angular momentum on all four centres bounds every
     // recurrence and output permutation assigned to any worker.
-    const auto& largest = *std::max_element(shells.blocks.begin(), shells.blocks.end(),
-                                            [](const auto& a, const auto& b) { return a.l < b.l; });
+    const auto& largest = *std::ranges::max_element(shells.blocks, {}, &native::ShellBlock::l);
     native::RysEnv env{};
     native::init_env(env, largest, largest, largest, largest);
 #pragma omp parallel

@@ -461,7 +461,6 @@ void ExactJK::prepare_direct(double available_bytes)
     direct_products_ = std::make_shared<const RysProducts>(pairs_, omega_);
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): the screened quartet loops of the integral engine
 void ExactJK::configure_direct(int mj, int mk) const
 {
     const int nb = static_cast<int>(block_ao_.size() - 1);
@@ -489,6 +488,7 @@ void ExactJK::configure_direct(int mj, int mk) const
     }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the screened quartet loops of the integral engine
 void ExactJK::compute_direct(std::span<const JKRequest> requests, std::span<const double* const> pj,
                              std::span<const double* const> pk, Profile* profile) const
 {

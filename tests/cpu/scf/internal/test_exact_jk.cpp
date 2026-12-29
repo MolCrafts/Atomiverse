@@ -391,7 +391,9 @@ TEST(CoulombStep, StepReusesOutputForCachedAndStreamedSphericalDensities)
     internal::IntegralWorkspace ints(water(), BasisSet::Def2SVP, 0, true);
     const auto p = test_density(ints.n_basis, 0.);
     const auto q = test_density(ints.n_basis, 0.7);
-    RealMatrix jp, jq, exchange;
+    RealMatrix jp;
+    RealMatrix jq;
+    RealMatrix exchange;
     literal_jk(ints.ERI, p, jp, exchange);
     literal_jk(ints.ERI, q, jq, exchange);
     ints.ERI = {};

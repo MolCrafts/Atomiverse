@@ -672,8 +672,10 @@ const RealMatrix& ExactJK::CoulombStep::step(const RealMatrix& density)
                              unused_exchange_);
         j_.fill(0.);
         for (const auto& part : parts_)
+        {
             for (std::size_t i = 0; i < part.size(); ++i)
                 j_.data()[i] += part[i];
+        }
         return j_;
     }
 
