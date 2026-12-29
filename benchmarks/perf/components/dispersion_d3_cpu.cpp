@@ -11,9 +11,9 @@ using namespace atv_perf;
 
 // PBE BJ, 8000 periodic methanols (48000 atoms, 0.79 g/cm^3), 12/6 A cutoffs, 0.5 A skin.
 // atv_perf run --case component.pair.dispersion-d3-cpu --threads 1 --warmup 1 --repeats 1
-// Best of five alternating samples, AMD EPYC 9655, one thread each. Component 0.495184 s,
-// LAMMPS 22 Jul 2025 Update 4 Pair 2.9417 s (run 1 pre no, no integration).
-// Public Evaluate.run 0.692678 s vs run 0 post no 3.27597 s.
+// Best of five alternating samples, AMD EPYC 9655, one thread each. Component 0.372467 s,
+// LAMMPS 22 Jul 2025 Update 4 Pair 1.908 s (run 1 pre no, no integration).
+// Public Evaluate.run 0.658547 s vs run 0 post no 2.12050 s.
 ATV_PERF_CASE(s, {"component.pair.dispersion-d3-cpu",
                   Backend::cpu,
                   Scope::kernel,
