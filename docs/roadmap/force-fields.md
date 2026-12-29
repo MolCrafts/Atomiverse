@@ -139,6 +139,7 @@ stack, which reduces the total only.
 | EAM | ✓ | ○ | MPI; ghost-of-ghost halo |
 | Stillinger–Weber | ✓ | ◐ | Si and GaN, with or without angular terms. MPI tested for Si. See [`forcefield/sw/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/sw/REFERENCE.md). CPU Python Evaluate supports both tables and angular settings. |
 | MEAM / ReaxFF / AIREBO | ○ | ○ |  |
+| ReaxFF corrected bond orders and bond energy | ✓ | ○ | Single rank, real or metal units. Dissociation and terminal triple-bond stabilization only. [evidence](../../python/tests/test_reaxff_bonds.py) |
 | Tersoff | ✓ | ○ | Original style with ordered triples and radial shift through Evaluate in metal units. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/tersoff) |
 
 ## 5. Coarse-grained / ML

@@ -376,6 +376,108 @@ is still necessary: a wrong derivative can coexist with a correct energy
 ordering. Phase stability at equal pressure also requires volume relaxation
 and, at finite temperature, free-energy information.
 
+## Reactive bond orders
+
+Use `atv.potentials.ReaxFFBonds` to inspect how coordination changes the
+strength of a bond. The energy includes dissociation and terminal triple-bond
+stabilization. A complete reactive force field would also need the remaining
+many-body terms, nonbonded interactions and a charge model. A trajectory
+with this term alone therefore has limited physical meaning.
+
+This example uses the CHO parameters from [Chenoweth, van Duin and Goddard
+(2008)](https://doi.org/10.1021/jp709896w). Run it from the repository root.
+
+```python
+from pathlib import Path
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(28)
+frame.meta["units_style"] = "real"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("atomic_number", np.array([6, 8], dtype=np.uint64))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("x", np.array([27.7, 0.81]))
+atoms.insert("y", np.array([5.1, 5.22]))
+atoms.insert("z", np.array([8.2, 8.31]))
+frame["atoms"] = atoms
+
+text = Path("tests/data/reaxff_cho.txt").read_text()
+term = atv.potentials.ReaxFFBonds(text, {1: "H", 6: "C", 8: "O"})
+ev = atv.Evaluate(units="real")
+ev.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.5))
+ev.set_evaluator(term)
+ev.run(frame)
+print(term.bond_tags, term.bond_orders)  # [[1 2]], about 2.42055
+print(frame.meta["energy_bond"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+The C and O atoms bond across the periodic boundary. Each positive corrected
+order has one row of endpoint tags, smaller tag first. Distinct periodic
+images can repeat a tag pair. Both arrays are copies and the fixed topology
+stays unchanged. The term adds to `energy` and `energy_bond` in kcal/mol
+(`real`) or eV (`metal`). Forces use that energy per Å and `stress` is the
+extensive virial in energy units, ordered xx, yy, zz, xy, xz, yz.
+
+Use a single rank and a neighbor list covering 5 Å, also for local MD.
+The reader expects real-unit text with a title, counted general parameters,
+four-line atom records, two-line bond records and off-diagonal records.
+If the title declares units, use `UNITS: real` even after `#` or `!` and
+even for a `metal` run. Later sections are ignored. Supply distinct labels
+for all atomic numbers and decaying order parameters for every selected pair.
+For a frame of $N$ atoms the evaluator retains at most $32N$ half-list edges.
+Denser graphs raise an error even after a larger frame.
+See the [force-field roadmap](../roadmap/force-fields.md) for coverage.
+
+### From distance to force
+
+Following [van Duin et al. (2001)](https://doi.org/10.1021/jp004368u),
+each active channel has radial factor $a_k=\exp[p_k(r/r_k)^{n_k}]$.
+A nonpositive elemental π radius disables its channel. With order cutoff
+$c$, keep edges with $b=(1+c)a_\sigma+a_\pi+a_{\pi\pi}-c\ge0$.
+Let $U_i=\sum_{e\ni i} b_e$ and $d_i=U_i-V_i$ for valence $V_i$.
+The overcoordination correction uses
+
+$$
+f_2=\sum_{k=i,j}e^{-p_1d_k},\quad
+f_3=-\log[(e^{-p_2d_i}+e^{-p_2d_j})/2]/p_2,\quad
+F=\frac12\sum_{k=i,j}\frac{V_k+f_2}{V_k+f_2+f_3}.
+$$
+
+For the 1–3 correction use
+$G_k=[1+\exp(p_3(U_k-V'_k-p_4 b^2)+p_5)]^{-1}$,
+with geometrically mixed parameters. For each endpoint $k$, the mass in
+the parameter file selects $V'_k$. Use `Val(angle)` for masses below 21 u
+and `Val(boc)` for masses of 21 u or more.
+Disabled corrections equal one. Set $B=bFG_iG_j$,
+$(P,Q)=(a_\pi,a_{\pi\pi})F^2G_iG_j$ and $S=B-P-Q$.
+The dissociation energy is
+
+$$
+-D_\sigma S\exp[p_{be1}(1-S^{p_{be2}})]-D_\pi P-D_{\pi\pi} Q.
+$$
+
+For $B\ge1$ on terminal C–O candidates (file masses 12 and 15.999),
+or all such pairs when the integer part of $g_{37}$ is 2, add the following
+term with $T_i=\sum_{e\ni i}B_e$ and zero-based general parameters $g$.
+
+$$
+\frac{g_{10}e^{-g_7(B-2.5)^2}
+(e^{-g_3(T_i-B)}+e^{-g_3(T_j-B)})}
+{1+25e^{g_4(T_i-V_i+T_j-V_j)}}.
+$$
+
+The evaluator forms derivatives before zeroing individual corrected orders
+below $10^{-10}$. In reverse, each edge receives both endpoint derivatives
+of the energy with respect to $T$, then both derivatives with respect to $U$.
+This exchange of sums keeps the work linear in the neighbor list and retained
+edges. For displacement $\mathbf d$ the force is
+$-(dE/dr)\mathbf d/r$ and the virial contribution is $\mathbf d\otimes\mathbf F$.
+
 ## Forces and neighbor data
 
 ### Two passes for EAM

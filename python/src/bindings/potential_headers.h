@@ -50,4 +50,5 @@
 #include "atomiverse/cpu/potentials/periodic_fmm.h"
 #include "atomiverse/cpu/potentials/pb_sphere.h"
 #include "atomiverse/cpu/potentials/sw.h"
+#include "atomiverse/cpu/potentials/reaxff_bonds.h"
 #include "atomiverse/cpu/potentials/tersoff.h"
