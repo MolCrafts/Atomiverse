@@ -133,7 +133,7 @@ def test_evaluate_requires_type_id():
     driver = atv.Evaluate(device="cpu", units="metal")
     driver.set_neighbor(atv.neighbor.NeighborList(5, 0.3))
     driver.set_evaluator(atv.potentials.pair.LocalDensity(WINDOWS))
-    with pytest.raises(RuntimeError, match="type_id"):
+    with pytest.raises(ValueError, match="type_id"):
         driver.run(system(AXIS, typed=False))
 
 

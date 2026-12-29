@@ -48,12 +48,18 @@ ATV_PERF_CASE(s, {"md.pair-local-density-cpu",
     s.metric("atoms", n, "atoms");
     s.metric("potential", energy, "eV");
     s.check_invariant("pair energy", energy - frame.meta.get(kEnergyPair), 0, "eV", "Only pair forces are active");
+    double force_sq = 0;
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
     {
         double sum = 0;
         for (int i = 0; i < n; ++i)
-            sum += frame.span(key)[i];
+        {
+            const double force = frame.span(key)[i];
+            sum += force;
+            force_sq += force * force;
+        }
         s.check_invariant(key.key, sum / n, 1e-10, "eV/angstrom", "Zero net force per atom");
     }
+    s.check_invariant("cross pairs", force_sq > 0 ? 0 : 1, 0, "", "Unlike types produce nonzero gradients");
 }
 } // namespace

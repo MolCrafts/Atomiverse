@@ -18,8 +18,10 @@ PairLocalDensity::PairLocalDensity(std::vector<Window> windows)
     {
         const double width = outer * outer - inner * inner;
         if (!(inner >= 0 && outer > inner && width > 0 && std::isfinite(width) && std::isfinite(12 / width)))
+        {
             throw std::invalid_argument(
                 "LocalDensity needs finite 0 <= inner < outer with representable squared width");
+        }
         set_pair_cutoff_(std::max(pair_cutoff(), outer));
         if (centers.empty() || donors.empty())
             throw std::invalid_argument("LocalDensity needs nonempty center and neighbor type sets");
@@ -73,7 +75,7 @@ void PairLocalDensity::index_types()
     std::vector<Membership> groups(1, Membership(windows_.size()));
     for (const auto& [id, mask] : masks)
     {
-        const auto it = std::find(groups.begin(), groups.end(), mask);
+        const auto it = std::ranges::find(groups, mask);
         types_[id] = it - groups.begin();
         if (it == groups.end())
             groups.push_back(mask);
@@ -84,15 +86,17 @@ void PairLocalDensity::index_types()
     {
         auto& active = centers_.emplace_back();
         for (std::size_t k = 0; k < a.size(); ++k)
-            if (a[k] & 1)
+        {
+            if ((a[k] & 1) != 0)
                 active.push_back(k);
+        }
         for (const auto& b : groups)
         {
             auto& pair = contacts_.emplace_back();
             for (std::size_t k = 0; k < a.size(); ++k)
             {
-                const bool to_i = (a[k] & 1) && (b[k] & 2);
-                const bool to_j = (b[k] & 1) && (a[k] & 2);
+                const bool to_i = (a[k] & 1) != 0 && (b[k] & 2) != 0;
+                const bool to_j = (b[k] & 1) != 0 && (a[k] & 2) != 0;
                 if (!to_i && !to_j)
                     continue;
                 const auto& w = windows_[k];
@@ -155,7 +159,7 @@ void PairLocalDensity::accumulate(const Frame& frame, const PairList& list, cons
 // once, including isolated sites. Both endpoint tangents are horizontal.
 void PairLocalDensity::embed(int count)
 {
-    std::fill(energies_.begin(), energies_.end(), 0.);
+    std::ranges::fill(energies_, 0.);
     for (int i = 0; i < count; ++i)
     {
         for (auto k : centers_[group_[i]])
@@ -185,7 +189,7 @@ struct PairLocalDensity::Gradient
     const int* owner;
     [[nodiscard]] double cutoff_sq() const { return pair.pair_cutoff() * pair.pair_cutoff(); }
     [[nodiscard]] int row(int i) const { return i; }
-    [[nodiscard]] md::PairTerm operator()(int i, const md::PairSite& site, const md::PairChunk&) const
+    [[nodiscard]] md::PairTerm operator()(int i, const md::PairSite& site, const md::PairChunk& /*unused*/) const
     {
         const int j = owner ? owner[site.j] : site.j;
         const auto stride = pair.windows_.size();
@@ -214,8 +218,10 @@ void PairLocalDensity::compute(const LaunchContext& ctx)
     if (f.nghost() && !owner)
         throw std::runtime_error("LocalDensity needs local owners for periodic images");
     for (int image = f.nlocal(); image < f.n_total(); ++image)
+    {
         if (owner[image] < 0 || owner[image] >= f.nlocal())
             throw std::runtime_error("LocalDensity cannot resolve periodic image owner");
+    }
     if (!f.has("atoms", kAtom_type.key))
         throw std::invalid_argument("LocalDensity requires atoms.type_id");
     if (static_cast<std::size_t>(f.nlocal()) > group_.size())

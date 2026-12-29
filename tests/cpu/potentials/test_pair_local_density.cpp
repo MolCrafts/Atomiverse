@@ -61,6 +61,27 @@ TEST(PairLocalDensity, LaunchIncludesIsolatedCentersAndClampsBothTails)
     }
 }
 
+TEST(PairLocalDensity, LaunchCountsBothCentersAtGridEndpoints)
+{
+    // At r = 5 both weights are 1/2. The two windows sample opposite
+    // endpoints, with horizontal tangents even though dw/dr is nonzero.
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(20);
+    f.span(kAtom_x)[1] = 5;
+    f.span(kAtom_type)[0] = 0;
+    f.span(kAtom_type)[1] = 0;
+    PairLocalDensity pair({{1, 7, {0}, {0}, 0, .5, {1, 3}}, {1, 7, {0}, {0}, .5, 2, {4, 8}}});
+    double energy = 0;
+    pt::Voigt stress;
+    pt::run_style(pair, f, energy, stress);
+    EXPECT_DOUBLE_EQ(energy, 14);
+    EXPECT_DOUBLE_EQ(pair.channel_energies().at(0), 6);
+    EXPECT_DOUBLE_EQ(pair.channel_energies().at(1), 8);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], 0);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 0);
+    EXPECT_DOUBLE_EQ(stress.trace(), 0);
+}
+
 TEST(PairLocalDensity, LaunchHonorsIndependentForceAndStressRequests)
 {
     pt::expect_force_and_stress_requests_independent(PairLocalDensity({{1, 6, {0, 1}, {1}, 0, 12, {1, 3, -2}}}));
