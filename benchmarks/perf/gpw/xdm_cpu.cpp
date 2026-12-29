@@ -1,4 +1,7 @@
 /// @brief Two-body XDM energy on a converged isolated PBE water cluster.
+/// 12 waters, AMD EPYC 9655, one thread, best of five alternating samples.
+/// atv_perf run --case gpw.xdm-cpu --threads 1 --repeats 1 took 9.86858 s.
+/// postg 1c227da0 BJ 0.4283 2.4690 cluster.wfx pbe took 51.4767 s on the same orbitals.
 #include "../core/perf.h"
 #include "atomiverse/cpu/gpw/internal/xdm_moments.h"
 #include "atomiverse/cpu/scf/basis_data/xdm_neutral.h"
