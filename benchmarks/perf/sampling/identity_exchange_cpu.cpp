@@ -1,6 +1,9 @@
 /// @brief Fixed-composition MC on seven-site cells at liquid density.
 // atv_perf run --case sampling.identity-exchange-cpu --threads 1 --repeats 1 --warmup 0
 // 48,013 atoms, 6.75 Å cutoff, 2.5 Å skin, two warm-up trials then 100 distinct terminal pairs.
+// Best of five alternating runs on AMD EPYC 9655, one thread each, OpenMM 8.6.1.dev-b399af4 CPU
+// scoring both trial and restored coordinates with setPositions and getState(energy=True).
+// Native 3.23247 s versus 14.4544 s. Python MC.run 5.35540 s versus 14.5229 s.
 #include "../core/perf.h"
 #include "atomiverse/cpu/montecarlo/mc.h"
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
