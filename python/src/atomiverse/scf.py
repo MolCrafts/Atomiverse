@@ -245,8 +245,9 @@ Constructors
     The gap, IP (minus HOMO) and EA (plus LUMO) are in eV.
 
 ``UBSE(uhf).solve(n_states, tda=False)``
-    Call ``uhf.calc_energy(frame)`` first with exact UHF and integer Aufbau
-    occupations. Alpha and beta excitations conserve spin and share static
+    Call ``uhf.calc_energy(frame)`` with direct Coulomb, no density fitting
+    and integer Aufbau occupations. Repeat this after changing UHF stage
+    settings. Alpha and beta excitations conserve spin and share static
     screening. Set ``tda=True`` to omit de-excitations. The returned
     ``UBSEResult`` owns ``energy_ev`` (ascending neutral excitation energies)
     and ``qp_energy_ha`` (alpha and beta rows in reference orbital order).

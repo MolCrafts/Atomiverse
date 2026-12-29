@@ -13,6 +13,17 @@ TEST(UBSE, SolveRequiresConvergedUhf)
     EXPECT_THROW((void)BSE<UHF>{mf}.solve(1), std::runtime_error);
 }
 
+TEST(UBSE, SolveRejectsApproximateCoulombBeforeReference)
+{
+    UHF mf(BasisSet::STO3G, 3, 2, 1);
+    const BSE<UHF> solver(mf);
+    for (auto kind : {Coulomb::RI, Coulomb::CFMM})
+    {
+        mf.set_coulomb(kind);
+        EXPECT_THROW((void)solver.solve(1), std::invalid_argument);
+    }
+}
+
 TEST(StaticScreening, ScreenIncludesBothSpins)
 {
     // PySCF 2.15.1, H4+ input in ubse_reference.h. Frobenius norms

@@ -1541,7 +1541,8 @@ void bind_scf(nb::module_& m)
             nb::keep_alive<1, 2>())
         .def("solve", &UBSE::solve, nb::arg("n_states"), nb::arg("tda") = false,
              nb::call_guard<nb::gil_scoped_release>(),
-             "Return the lowest n_states roots after mf.calc_energy(frame). Set tda=True to omit de-excitations.");
+             "Return the lowest n_states roots. Repeat mf.calc_energy(frame) after changing UHF stage settings. "
+             "Set tda=True to omit de-excitations.");
 
     using UHFTDA = ATV::cpu::scf::TDA<UHF>;
     nb::class_<UHFTDA>(m, "UHFTDA",

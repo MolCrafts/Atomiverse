@@ -273,7 +273,10 @@ In C++, `BSE<UHF>{mf}.solve(3)` returns a `UBSEResult`. Keep the reference
 alive while using the solver. Each result owns its data. The solver leaves
 the ground-state Frame unchanged.
 
-Use converged real UHF with exact integrals and integer Aufbau occupations.
+Use converged real UHF with direct Coulomb, no density fitting and integer
+Aufbau occupations. Run `mf.calc_energy(frame)` again after changing the
+integral settings, even if you switch back to direct integrals. The solver
+rejects stale orbitals until UHF has converged again.
 Spectral \(G_0W_0\) uses all orbitals, spherical def2-universal-jkfit factors,
 direct RPA and a diagonal secant solve starting at each UHF orbital energy.
 The self-energy uses a width of \(3\eta\) with \(\eta=0.005\) Ha.

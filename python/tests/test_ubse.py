@@ -48,6 +48,14 @@ def test_solve_spin_coupled_spectrum(n, total, tda):
     np.testing.assert_allclose(first.energy_ev, expected[:3], rtol=0, atol=1e-5)
 
 
+def test_solve_rejects_stale_reference():
+    mf = _cation(6)
+    solver = atv.scf.UBSE(mf)
+    mf.set_damping(0.2)
+    with pytest.raises(RuntimeError, match="calc_energy"):
+        solver.solve(1)
+
+
 def test_solve_owns_results():
     result = atv.scf.UBSE(_cation(6)).solve(1)
     assert not result.tda

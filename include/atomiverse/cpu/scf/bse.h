@@ -91,7 +91,7 @@ class BSE<UHF>
 {
   public:
     /// @brief Borrow the method whose latest converged orbitals supply the reference.
-    /// @param mf Exact UHF method that outlives this solver.
+    /// @param mf UHF method with direct Coulomb and no density fitting. It must outlive this solver.
     explicit BSE(const UHF& mf) : mf_(mf) {}
 
     /// @brief Solve the coupled alpha and beta excitation problem.
@@ -99,7 +99,7 @@ class BSE<UHF>
     /// @param tda Omit de-excitations for the Tamm–Dancoff approximation.
     /// @return Lowest positive roots [eV] and spin-resolved quasiparticle energies [Ha].
     /// @throws std::invalid_argument For invalid counts or incompatible references.
-    /// @throws std::runtime_error For unconverged references, failed roots or unstable response.
+    /// @throws std::runtime_error For stale or unconverged references, failed roots or unstable response.
     [[nodiscard]] UBSEResult solve(int n_states, bool tda = false) const;
 
   private:

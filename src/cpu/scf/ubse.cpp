@@ -187,13 +187,13 @@ std::vector<double> spectrum(const RealMatrix& plus, const RealMatrix& minus, in
 
 UBSEResult BSE<UHF>::solve(int n_states, bool tda) const
 {
-    if (!mf_.has_result())
+    if (mf_.coulomb() != Coulomb::Direct || mf_.density_fitting() != RI::None)
     {
-        throw std::runtime_error("UBSE: converge UHF with calc_energy(frame) first");
+        throw std::invalid_argument("UBSE: use direct Coulomb and disable density fitting for UHF");
     }
-    if (mf_.density_fitting() != RI::None)
+    if (!mf_.has_result() || mf_.stages_stale_)
     {
-        throw std::invalid_argument("UBSE: exact UHF required");
+        throw std::runtime_error("UBSE: converge UHF with calc_energy(frame) under the current settings first");
     }
     const auto& det = mf_.determinant();
     using Spin = SlaterDeterminant::Spin;

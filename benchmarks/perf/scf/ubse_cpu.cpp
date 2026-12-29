@@ -1,8 +1,10 @@
 /// @brief Fresh UHF, spectral G0W0 and three neutral roots of H_N+.
 /// atv_perf run --case scf.ubse-cpu --variant full --size 32 --threads 1
-/// Public Python calls, AMD EPYC 9655, one thread, H32+ (511 singles), one warm sample:
-/// UHF.calc_energy + UBSE.solve(3) 0.233 s, PySCF 2.15.1 UHF + UGWExactDF + BSE.kernel('u') 0.460 s.
-/// Both use MINAO, 1e-11 UHF thresholds, def2-universal-jkfit, eta=0.005 Ha and 1e-9 Ha residuals.
+/// Compare with PySCF 2.15.1 UHF + UGWExactDF + BSE.kernel('u') on H32+ (511 singles).
+/// MINAO, 1e-11 UHF thresholds, def2-universal-jkfit, eta=0.005 Ha and 1e-9 Ha residuals.
+#include <array>
+#include <string>
+
 #include "atomiverse/cpu/scf/bse.h"
 #include "atomiverse/cpu/scf/uhf.h"
 #include "uhf_tda.h"
@@ -37,5 +39,12 @@ ATV_PERF_CASE(
     s.check_invariant("positive_spectrum", valid ? 0. : 1., 0., "1", "Three ordered positive finite roots");
     s.metric("singles", 0.5 * n * n - 1, "count");
     s.metric("first_root", e.at(0), "eV");
+    if (!tda && n == 32)
+    {
+        // PySCF 2.15.1, full response with residue_thresh=1e-18, energies in eV.
+        constexpr std::array roots{2.7106726621876094, 2.773350168362602, 2.806216572092093};
+        for (std::size_t i = 0; i < roots.size(); ++i)
+            s.check_oracle("root_" + std::to_string(i + 1), e.at(i), roots[i], 1e-5, 0., "eV", "PySCF 2.15.1, H32+");
+    }
 }
 } // namespace
