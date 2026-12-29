@@ -888,7 +888,9 @@ void bind_pw(nb::module_& m)
             },
             nb::arg("method"), nb::arg("frame"),
             "Run ground-state SCF and all displacement responses without modifying "
-            "the periodic Frame. For restricted Gaussian or MP1 "
+            "the periodic Frame. Folded cells repeat atoms.pw_species for each image. "
+            "Grimme D2 raises ValueError at every q because its force constants are unavailable. "
+            "For restricted Gaussian or MP1 "
             "converge method.set_extra_bands. "
             "No acoustic sum rule is imposed. Check both convergence flags "
             "before using the result.");

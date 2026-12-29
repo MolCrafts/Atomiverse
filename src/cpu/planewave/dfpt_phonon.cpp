@@ -13,6 +13,7 @@
 #include <complex>
 #include <optional>
 #include <stdexcept>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -153,6 +154,11 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
         return compute(method, native);
     }
     internal::require_secondary_scf(method);
+    if (std::holds_alternative<ATV::pw::D2>(method.dispersion()))
+    {
+        throw std::invalid_argument("DfptPhonon::compute: Grimme D2 force constants are not implemented. "
+                                    "Construct PW without dispersion for uncorrected phonons.");
+    }
     if (method.smearing() == ATV::electronic::Smearing::methfessel_paxton &&
         (method.spin_polarized() || method.mp_order() != 1 || !internal::is_gamma(q_frac_)))
     {

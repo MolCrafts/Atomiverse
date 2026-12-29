@@ -828,6 +828,14 @@ class TestDfptPhonon:
         with pytest.raises(ValueError, match="fixed occupations"):
             calc.compute(pw, _si2_frame(0.0))
 
+    @pytest.mark.parametrize("q", [(0, 0, 0), (0.5, 0, 0), (0.13, 0.21, 0)])
+    def test_compute_rejects_d2(self, q):
+        pw = PW(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY, dispersion=D2())
+        calc = atv.pw.DfptPhonon()
+        calc.set_q(q)
+        with pytest.raises(ValueError, match="D2"):
+            calc.compute(pw, _si2_frame(0.0))
+
     @pytest.mark.parametrize("spin", [False, True])
     def test_compute_rejects_direct_gga(self, spin):
         pw = _si2_method("PBE")

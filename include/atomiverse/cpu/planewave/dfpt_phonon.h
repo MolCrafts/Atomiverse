@@ -148,8 +148,9 @@ class DfptPhonon
     ///
     /// Throws `std::invalid_argument` unless the functional is pure LSDA or
     /// pure GGA at Γ or supercell Γ. For a folded calculation, grid, k mesh
-    /// and fixed multiplicity apply to the expanded cell. The NC provider is shared
-    /// with the method's SCF, force and stress operators. Partially filled
+    /// and fixed multiplicity apply to the expanded cell. Each image retains
+    /// its atom's NC provider slot. Grimme D2 is rejected at every wavevector
+    /// because the response omits its energy curvature. Partially filled
     /// bands are rejected for collinear spin and for direct finite-\(q\).
     /// Methfessel–Paxton requires restricted Γ and order 1.
     /// Converge the empty tail with `PW::set_extra_bands`.

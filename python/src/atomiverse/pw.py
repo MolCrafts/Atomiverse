@@ -78,11 +78,12 @@ exactly one provider for each atomic number in the frame.
 Scalar XML UPFs support nonlinear core correction when core_correction is true
 and PP_NLCC supplies the radial core density. Positional UPF v1 cores, USPP,
 PAW and spin-orbit potentials are refused.
-Phonons exclude NLCC. Use ``phonon = DfptPhonon()`` and
+Phonons exclude NLCC and Grimme D2. Use ``phonon = DfptPhonon()`` and
 ``phonon.set_q((0.13, 0.21, 0.0))`` for fractional reciprocal coordinates
 (default Gamma). Call ``phonon.compute(pw, frame)``
 for signed frequencies in cm⁻¹ and Cartesian force constants in eV/Å².
 Direct finite q requires LDA. GGA requires Gamma or a folded supercell.
+Each supercell image retains the primitive ``atoms.pw_species`` slots.
 For a supercell of N copies, set the grid and mesh for that cell and use
 fixed multiplicity ``1 + N * (primitive_multiplicity - 1)``. Restore primitive
 settings for direct q. Finite q requires fixed occupations. Gamma (all

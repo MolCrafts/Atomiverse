@@ -58,6 +58,11 @@ print(result.force_constants[0, 3])  # Si 0 x, Si 1 x
 ```
 
 Use norm-conserving potentials without a nonlinear core correction.
+DFPT omits the second derivatives of the Grimme D2 energy, so `compute`
+raises `ValueError` before the SCF solve at Γ and at every finite q if
+the method uses `dispersion=atv.pw.D2()`. Omit `dispersion` for uncorrected
+phonons.
+
 **Direct finite q requires LDA**, as in the LSDA example below. Pure GGA
 such as PBE works at Γ and at wavevectors that fold into a small supercell.
 The direct GGA kernel lacks the \(i\mathbf q\) terms in the response
@@ -81,7 +86,9 @@ phonon.set_q((0.0, 0.0, 0.0))  # return to Gamma
 For a small commensurate supercell the electronic mesh and explicit FFT grid
 apply to the expanded cell. For example, at `(0.5, 0, 0)` use a Γ-centered
 `(1, 2, 2)` electronic mesh and `pw.set_grid([40, 20, 20])` to match the
-primitive settings above.
+primitive settings above. If two atoms of the same element use different
+potentials, supply `atoms.pw_species` once on the primitive Frame. Each
+image retains the same zero-based indices into `pw.potentials`.
 
 A fixed spin multiplicity also applies to the **entire expanded cell**.
 To preserve the primitive spin populations in \(N\) copies, use
