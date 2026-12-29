@@ -1,5 +1,9 @@
 /// @file benchmarks/perf/scf/open_casscf_cpu.cpp
 /// @brief Fresh triplet O2 and a chain of parallel waters 6 Å away.
+/// atv_perf run --case scf.open-casscf --size 10 --threads 1
+/// Triplet O2 (1.8 Å) + 10 waters, 32 atoms, 80 STO-3G AOs. Fresh Python calls
+/// through the spin-summed density, one warm-up then best of five alternating
+/// on one AMD EPYC 9655 thread. Atomiverse 0.9713 s, PySCF 2.15.1 3.7606 s.
 #include "atomiverse/cpu/scf/rohf.h"
 #include "water_chain.h"
 
@@ -17,7 +21,7 @@ ATV_PERF_CASE(s, {"scf.open-casscf",
                   0.03,
                   1e-4})
 {
-    const int count = s.size(8);
+    const int count = s.size(10);
     if (count < 1 || count > 32)
         throw UsageError("--size must be in [1, 32]");
     const auto chain = water_chain::make(count);
@@ -56,10 +60,11 @@ ATV_PERF_CASE(s, {"scf.open-casscf",
     s.metric("energy", last.e_casscf, "Ha");
     s.metric("macroiterations", last.iterations, "count");
     s.metric("orbital_gradient_norm", last.orbital_gradient_norm, "Ha");
-    if (count == 8)
+    if (count == 8 || count == 10)
     {
-        s.check_oracle("total", last.e_casscf, -747.3306431933122, 1e-8, 0., "Ha",
-                       "PySCF 2.15.1 ROHF CASSCF(8,6), triplet O2 at 1.8 Å with eight waters, STO-3G, gradient 1e-8");
+        const double expected = count == 8 ? -747.3306431933122 : -897.253945323729;
+        s.check_oracle("total", last.e_casscf, expected, 1e-8, 0., "Ha",
+                       "PySCF 2.15.1 ROHF CASSCF(8,6), triplet O2 at 1.8 Å with water chain, STO-3G, gradient 1e-8");
     }
 }
 } // namespace
