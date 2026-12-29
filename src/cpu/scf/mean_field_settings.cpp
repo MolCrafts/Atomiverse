@@ -205,6 +205,8 @@ void MeanFieldMethod<D>::clear_mom()
 template <typename D>
 void MeanFieldMethod<D>::set_density_fitting(RI mode, AuxBasis aux_basis)
 {
+    if (ri_ != mode || aux_basis_ != aux_basis)
+        invalidate_uhf_reference_();
     set_(ri_, mode);
     set_(aux_basis_, aux_basis);
 }

@@ -27,6 +27,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>
@@ -98,6 +99,7 @@ class MP4;
 template <typename Method>
 class FCI;
 class SelectedCI;
+class UHF;
 template <typename Method>
 class CASCI;
 template <typename Method>
@@ -763,6 +765,14 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @brief Take over every setting that the caller of `other` tuned, for a solve
     ///        at another geometry. Guess histories and the MOM reference stay behind.
     void copy_settings_(const MeanFieldMethod& other);
+
+    // UHF response combines the retained determinant with the current Hamiltonian.
+    // Keep this separate from stage rewiring because mixer changes leave the reference valid.
+    void invalidate_uhf_reference_()
+    {
+        if constexpr (std::is_same_v<Derived, UHF>)
+            *has_result_sp_ = false;
+    }
 
     /// @brief Set a value that the wired stages hold a copy of.
     template <typename Value>

@@ -53,6 +53,21 @@ def test_calc_energy_rejects_partial_fit_before_publishing():
     assert frame.meta["energy"] == prior
 
 
+def test_set_density_fitting_invalidates_the_retained_uhf_reference_on_change():
+    mf = atv.scf.UHF("STO-3G", 1, 1)
+    mf.set_density_fitting("JK")
+    frame = h2_frame()
+    mf.calc_energy(frame)
+    assert mf.converged()
+    stability = atv.scf.UHFStability(mf)
+    mf.set_density_fitting("none")
+    with pytest.raises(RuntimeError, match="converged reference"):
+        stability.run()
+    mf.calc_energy(frame)
+    mf.set_density_fitting("none")
+    assert stability.run().internal_stable
+
+
 def test_calc_energy_rebuilds_fit_after_geometry_and_mode_changes():
     mf = atv.scf.UHF("STO-3G", 1, 1, tol=1e-12)
     cc = atv.scf.UCCSD(mf)
