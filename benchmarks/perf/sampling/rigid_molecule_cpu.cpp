@@ -1,6 +1,6 @@
 // atv_perf run --case sampling.rigid-molecule-cpu --size 23 --threads 1 --warmup 1 --repeats 5
 // 48,668 sites in 24,334 dimers at density 0.8. Best 100-trial sample on
-// AMD EPYC 9655 with one thread, 2.168 s (one-minute load 123 to 127).
+// AMD EPYC 9655 with one thread, 1.941 s (one-minute load 147 to 134).
 // The rigid-transform and shifted 12-6 reference is analytic and has no runtime.
 #include "../core/perf.h"
 #include "../minimize/cell_lj.h"
