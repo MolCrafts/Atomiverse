@@ -477,6 +477,50 @@ Use positive `dt`, `D` and temperature in the run's time, length²/time and
 temperature units. For example, `metal` uses ps, Å²/ps and K. The read-only
 `dt` and `D` properties retain those units.
 
+## Reactive hydrocarbon bonds
+
+Use `atv.potentials.REBO()` for the fixed second-generation C/H parameter
+set (3 July 2018) in metal units. The evaluator reads `atomic_number`
+(6 for C, 1 for H) and stable tags. It determines bonds from the current
+positions, so no bond topology is needed. Supply a neighbour list with
+at least 2 Å of interaction coverage, excluding the skin.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+xyz = np.array([[9.31, 10.0, 10.0], [10.69, 10.0, 10.0], [8.75, 10.9, 10.0], [11.25, 9.1, 10.2]])
+for axis, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, column.copy())
+atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
+atoms.insert("atomic_number", np.array([6, 6, 1, 1], dtype=np.uint64))
+atoms.insert("type_id", np.array([0, 0, 1, 1], dtype=np.uint64))
+frame["atoms"] = atoms
+
+term = atv.potentials.REBO()
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+The term adds its full energy to both `energy` and `energy_pair` (eV).
+Forces are in eV/Å and `stress` holds the extensive virial in eV in
+xx, yy, zz, xy, xz, yz order. The
+[bond order](../tutorial/ch16-many-body-potentials.md#reactive-hydrocarbon-bonds)
+includes conjugation and an internal C–C dihedral. There is no independent
+torsion or dispersion energy. See the
+[force-field roadmap](../roadmap/force-fields.md) for backend coverage.
+
+For dynamics, use the same neighbour and evaluator setters on `atv.md.MD`
+with metal units, masses, velocities and an integrator. Run REBO dynamics
+locally because the MPI task launcher cannot send this evaluator to workers.
+
 ## Nanotube axial stretch
 
 Use `atv.potentials.bond.NanotubeStretch` for the axial elasticity of a
@@ -3180,6 +3224,31 @@ in the MC-correct form (`every=1, delay=0, check=yes`): an accepted trial
 move can cross the skin at any trial, so unlike MD the rebuild check is
 never deferred.
 
+### Whole-molecule moves
+
+Use `atv.montecarlo.RigidTranslateMove(delta)` for a common shift with each
+component uniform in `[-delta, delta]` in run length units. Use
+`atv.montecarlo.RigidRotateMove(max_angle)` for a turn around the mass center.
+Supply finite positive `atoms.mass` on all bonded sites. The angular limit
+is in radians and must lie in $(0,\pi]$. The displacement limit must be
+finite and positive.
+
+Each trial selects one connected component of the Frame's bonds uniformly,
+regardless of its size. Supply at least one bond and distinct atom tags.
+Isolated atoms remain stationary. Branches and rings are allowed when
+minimum-image bonds unfold consistently. The initial image flags need
+only describe each atom's own trajectory. Crossing a face advances that
+atom's image. A trial whose wrapped bonds would unfold differently is
+rejected before moving any site and counts only in the aggregate tally.
+A valid trial counts as `"displace"`, even if rejected by Metropolis.
+
+Use a [fixed-weight selector](../tutorial/sampling.md#translating-and-rotating-a-molecule)
+to sample both translation and orientation. These moves preserve the
+current internal geometry. Other moves in a mixture may change it.
+Give each live chain its own rigid mover, including movers inside a selector.
+The mover caches the chain's bonded components between calls to `run`.
+You can reuse it once the chain has been destroyed.
+
 ### Mixed ensembles: one move per trial
 
 A trial is one proposal, so a mixed ensemble goes through a `MoveSelector`
@@ -3672,7 +3741,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_integrator` | `ParrinelloRahmanNPT(T, P, tau_T, tau_P, dt)` | Full-cell MTK NPT — cell tilts evolve; replaces the plain integrator (note the argument order) |
 | `set_observer` | `md.InitVelocity(T, seed)` | Maxwell-Boltzmann init |
 | `set_observer` | `md.ConstPotBO(eta)` | Call `bo.set_field(Ex, Ey, Ez)` [V/Å] before attachment for the [finite-field charge response](../tutorial/methods/md-electric-fields.md#neutral-electrode-python). Add `md.FixEfield(*E)` once via `set_evaluator` for the applied forces. Use `bo.set_thomas_fermi` with a common site density or per-row volumes for [finite screening](../tutorial/methods/md-thomas-fermi.md#python-screening). |
-| `set_observer` | `md.ConstPotBO(eta, alpha, cutoff, accuracy)` | For an [open-z slab](../tutorial/methods/md-constant-potential.md#open-z-ewald-cell), call `bo.set_thomas_fermi(l_tf=0.5, site_density=1/16)` for a length in Å and density in Å⁻³. Alternatively supply `site_volume` in Å³ in the row order of the next run. Zero length disables screening. |
+| `set_observer` | `md.ConstPotBO(eta, alpha, cutoff, accuracy)` | For an [open-z slab](../tutorial/methods/md-constant-potential.md#open-z-ewald-cell), choose `bo.set_solver("cg")` before attachment to solve in the neutral subspace, or keep the default `"cholesky"`. Set CG limits with `bo.set_convergence(tol)` and `bo.set_max_iter(max_iter)`. Read `bo.last_iters` after the run. Call `bo.set_thomas_fermi(l_tf=0.5, site_density=1/16)` for a length in Å and density in Å⁻³. Alternatively supply `site_volume` in Å³ in the row order of the next run. Zero length disables screening. |
 | `set_observer` | `md.PotentialProfile(n_bins, z_min, z_max)` | [Planar charge density, field and potential](../tutorial/methods/md-electrode-observables.md#potential-profile-observer) from explicit charges on either local device. The last registered window writes its edge drop to `frame.meta["potential_drop"]` |
 | `set_observer` | `md.SpeciesDensityProfile(species_types, n_bins, z_min, z_max)` | [Planar number density](../tutorial/methods/md-electrode-observables.md#species-density-profile) by force-field type, with in-window counts and a mean over steps |
 | `set_thermostat` | `NoseHoover(T, tau_T, dt)` | NVT thermostat |

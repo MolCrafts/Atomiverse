@@ -209,11 +209,13 @@ WCA = _cpp.PairWCA
 #: then dimensionless alpha=0.5, p=1 and lambda_=1. Change it with
 #: set_lambda(value) between local MD or Evaluate runs. dU_dlambda() returns the last successful run's
 #: extensive derivative in run energy units. For p < 1, lambda_ must be < 1.
+#: With cross_only=True, only unlike atoms.group_mask labels (1 and 2)
+#: couple. Within either group interactions stay hard at all couplings.
 LJSoft = _cpp.PairLJSoft
 
 #: One-leg Beutler Coulomb. Supply cutoff and sigma_c [length], then
 #: dimensionless alpha=0.5, p=1 and lambda_=1. Requires atoms.charge.
-#: set_lambda() and dU_dlambda() follow the same rules as LJSoft.
+#: cross_only, set_lambda() and dU_dlambda() follow the same rules as LJSoft.
 CoulSoft = _cpp.PairCoulSoft
 
 #: Single-amplitude pair evaluator. See ``potentials.pair.Dpd`` for units and thermostat semantics.

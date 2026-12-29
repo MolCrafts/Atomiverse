@@ -5,6 +5,17 @@
 namespace
 {
 using namespace ATV::cpu::scf;
+TEST(Nevpt2Contractions, Nevpt2MatrixVanishesForFullActiveSpace)
+{
+    // With no external orbitals all eight projectors vanish, including transition terms.
+    const xt::xtensor<double, 2> h = {{-1., 0.}, {0., 1.}};
+    const xt::xtensor<double, 2> roots = {{1., 0., 0., 0.}, {0., 0., 0., 1.}};
+    const CiSolution ci{-2., {1., 0., 0., 0.}, {1, 2}, {1, 2}};
+    const auto identity = xt::eye<double>(2);
+    const auto pt = internal::nevpt2_matrix(h, {}, ci, 0, 2, 0., identity, false, identity, roots, std::array{-2., 2.});
+    EXPECT_EQ(pt, xt::zeros<double>({2, 2}));
+}
+
 TEST(Nevpt2Contractions, Nevpt2CorrectionGroupsSpinsAndRepeatedParticles)
 {
     // Doubly occupied active level at -1, external level at +2.

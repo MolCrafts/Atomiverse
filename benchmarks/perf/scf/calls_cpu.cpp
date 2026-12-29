@@ -26,6 +26,7 @@
 #include "atomiverse/cpu/scf/counterpoise.h"
 #include "atomiverse/cpu/scf/dmet.h"
 #include "atomiverse/cpu/scf/g0w0.h"
+#include "atomiverse/cpu/scf/gf2.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/scf/response.h"
 #include "atomiverse/cpu/scf/tdhf.h"
@@ -98,6 +99,16 @@ Frame diatomic(int number, double bond, int count)
         for (const auto& key : {kAtom_x, kAtom_y, kAtom_z})
             frame.span(key)[i + 2] = chain.span(key)[i];
     }
+    return frame;
+}
+
+/// LiH at the minimum singlet gap with a chain of water molecules.
+Frame lithium_hydride(int count)
+{
+    auto frame = diatomic(1, 2.78, count);
+    frame.span(kAtom_atomic_number)[0] = 3;
+    frame.span(kAtom_mass)[0] = 6.94;
+    frame.span(kAtom_mass)[1] = 1.008;
     return frame;
 }
 
@@ -538,6 +549,50 @@ ATV_CALL("sa-casscf", waters, 1, {
     auto hf = rhf();
     return CASSCF{hf, kActive, kActive, {0.5, 0.5}}.calc_energy(frame).e_casscf;
 });
+// atv_perf run --case scf.qd-nevpt2-cpu --variant hydrogen --size 6 --threads 1 --repeats 1
+// H8, 6-31G CAS(6,6), roots 1 and 2. Best of five alternating warm calls on one AMD EPYC 9655 thread.
+// Native 0.174927 s and Python QDNEVPT2.calc_energy 0.215479 s vs PySCF 2.15.1
+// SA-CASSCF with polarized SC norms 1.77483 s, including RHF in each call.
+// For the hydrogen chain --size is the half-filled active space. Two more H atoms
+// supply one inactive orbital. In 6-31G there are size + 3 external orbitals.
+ATV_PERF_CASE(s, {"scf.qd-nevpt2-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "QD-NEVPT2 on LiH with waters or an asymmetric hydrogen chain",
+                  {"default", "hydrogen"},
+                  0.03,
+                  1e-4})
+{
+    if (s.variant() == "hydrogen")
+    {
+        const auto chain = [](int active) {
+            if (active < 4 || active > 6 || active % 2 != 0)
+                throw UsageError("hydrogen requires --size 4 or 6 (CAS(8,8) exceeds 2000 determinants)");
+            Frame frame(active + 2);
+            frame.box = cpu::Box::cubic(40.);
+            for (int i = 0; i < frame.nlocal(); ++i)
+            {
+                frame.span(kAtom_atomic_number)[i] = 1;
+                frame.span(kAtom_mass)[i] = 1.008;
+                frame.span(kAtom_x)[i] = 0;
+                frame.span(kAtom_y)[i] = 0;
+                frame.span(kAtom_z)[i] = 1.15 * i + 0.015 * i * i;
+            }
+            return frame;
+        };
+        measure(s, chain, 4, [](Frame& frame) {
+            const int active = frame.nlocal() - 2;
+            RHF hf{BasisSet::Pople631G, 0, 1e-12, 200};
+            // Roots 1 and 2 are triplets with nonzero coupling for both sizes.
+            return QDNEVPT2{hf, active, active, {0.0, 0.5, 0.5}}.calc_energy(frame).energies.front();
+        });
+        return;
+    }
+    measure(s, lithium_hydride, 8, [](Frame& frame) {
+        RHF hf{BasisSet::STO3G, 0, 1e-12, 200};
+        return QDNEVPT2{hf, 2, 2, {0.5, 0.0, 0.5}}.calc_energy(frame).energies.front();
+    });
+}
 ATV_CALL("nevpt2", waters, 1, {
     auto hf = rhf();
     return NEVPT2{hf}.calc_energy(frame, kActive, kActive).e_nevpt2;
@@ -655,6 +710,16 @@ ATV_CALL("g0w0-linearized", waters, 16, {
     if (!(std::abs(spectrum.gap_ev - gap) <= 1e-12))
         throw std::runtime_error("linearized G0W0 gap disagrees with LUMO minus HOMO");
     return spectrum.gap_ev;
+});
+// Five Cartesian STO-3G waters, 4 Å apart. Native case: atv_perf run --case scf.gf2-cpu --threads 1.
+// RHF.calc_energy(frame) + GF2(rhf).solve() vs PySCF 2.15.1 RHF + uncompressed RAGF2
+// (build_se, eig, chemical potential, pole assignments, energy_mp2). AMD EPYC 9655, one thread,
+// best of five alternating calls after warm-up. Atomiverse took 41.871 s and PySCF took 71.5491 s.
+ATV_CALL("gf2", waters, 5, {
+    auto hf = rhf();
+    hf.set_convergence(1e-11, 1e-9);
+    const auto reference = solved(std::move(hf), frame);
+    return GF2{reference}.solve().gap_ev;
 });
 
 // Charges and surroundings

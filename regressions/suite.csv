@@ -218,3 +218,14 @@ montecarlo.identity-exchange,sampling/atom-identity-exchange
 path.periodic-dihedral-hills,sampling/well-tempered-metad-1d
 path.periodic-dihedral-umbrella,sampling/umbrella-dihedral
 pw.dfpt,dft/dfpt
+montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
+md.fix-move,molecular-dynamics/constant-velocity-pull-prescribed-motion
+potentials.alchemical-cross-pairs,force-fields/solute-solvent-soft-core-decoupling
+scf.qd-nevpt2,post-hf/caspt2-pc-nevpt2-qd-nevpt2
+potentials.angle-cosine-delta,force-fields/displaced-cosine-angle-cosine-shift-and-cosine-delta
+potentials.angle-cosine-shift,force-fields/displaced-cosine-angle-cosine-shift-and-cosine-delta
+scf.gf2,excited-states/one-shot-gf2
+md.electrode-slab-cg,electrodes/full-2d-pbc-ewald-electrochemical-cell
+potentials.rebo,force-fields/rebo
+path.neb-evaluators,optimization/ci-neb
+scf.mol-ts,dft/python-access-to-molecular-ts-volumes-and-forces-with-retained-rhf

@@ -27,6 +27,7 @@
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/sd.h"
 #include "atomiverse/cpu/potentials/angle_charmm.h"
+#include "atomiverse/cpu/potentials/angle_cosine_shift.h"
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
 #include "atomiverse/cpu/potentials/angle_fourier.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
@@ -72,6 +73,7 @@
 #define ATV_COMPONENT_NAMESPACE cpu
 #define ATV_COMPONENT_SUFFIX "-cpu"
 #include "catalog.h"
+#include "mixed_liquid.h"
 #include "pore.h"
 
 namespace atv_perf::component
@@ -220,6 +222,28 @@ cpu::DihedralTable tabulated_dihedral()
 }
 
 // Pair terms
+// For style=lj and style=coul, run
+// atv_perf run --case component.pair.$style-soft-cross-cpu --size 36 --steps 10 --threads 1 --warmup 1 --repeats 1
+// 46,656 sites at density 0.8, central 64 neutral in total, charges ±0.75, cutoff 2.5, skin 0.75, p=2, lambda=0.375.
+// Best of five alternating runs on AMD EPYC 9655, one thread. Native LJ and Coulomb took 0.092838 and 0.196321 s.
+// OpenMM 8.6.1.dev-b399af4 CPU took 1.36587 and 2.34812 s for ten energy, force and derivative calls.
+//
+// Python Evaluate.run(frame) sweep on AMD EPYC 9655, one busy thread, best of five alternating warmed runs.
+// 50 x 40 x 25 sites at density 0.8, uniform jitter ±0.02 (PCG64 seed 1985), same solute, skin 0.3.
+// The one-minute load during the combined samples was 150 to 154 on 384 logical CPUs.
+// Set lambda = i/7 for i = 0..7 on mounted terms and read energy, forces and derivative at each point.
+// LJ, Coulomb and both took 0.105645, 0.185080 and 0.213700 s for 50,000 sites. OpenMM 8.6.1.dev-b399af4
+// CPU CustomNonbondedForce with a binary group flag took 0.828115, 1.703330 and 1.067102 s.
+ATV_COMPONENT("pair.lj-soft-cross", kMixedLiquid, [] {
+    backend::PairLJSoft pair{0.8, 1, 2.5, 0.5, 2, true};
+    pair.set_lambda(0.375);
+    return pair;
+}());
+ATV_COMPONENT("pair.coul-soft-cross", kMixedLiquid, [] {
+    backend::PairCoulSoft pair{2.5, 0.875, 0.5, 2, true};
+    pair.set_lambda(0.375);
+    return pair;
+}());
 // 46,656 atoms, density 0.8, skin 0.3, one thread on AMD EPYC 9655.
 // atv_perf run --case component.pair.gauss-cpu --size 36 --steps 100 --threads 1 --repeats 1
 // Best of five alternating warmed samples, 2.10182 s here and 2.5629 s for
@@ -296,6 +320,10 @@ ATV_COMPONENT("bond.squared-distance", kLattice, backend::BondSquaredDistance{{2
 ATV_COMPONENT("bond.table", kNoGradientLattice, tabulated_bond());
 ATV_COMPONENT("angle.harmonic", kChains, backend::AngleHarmonic{{5.}, {1.8}});
 ATV_COMPONENT("angle.charmm", kChains, backend::AngleCharmm{{5.}, {1.8}, {2.}, {1.6}});
+// atv_perf run --case component.angle.cosine-shift-cpu --size 36 --steps 600 --threads 1 --warmup 1 --repeats 5
+// 46,656 atoms, 23,328 bends. Five alternating groups of five on one AMD EPYC 9655 thread.
+// Best times were 0.185119 s here and 0.2389 s for LAMMPS 22 Jul 2025 Update 4 (Bond timer, only angles active).
+ATV_COMPONENT("angle.cosine-shift", kChains, backend::AngleCosineShift{{5.}, {107 * std::numbers::pi / 180}});
 ATV_COMPONENT("angle.cosine-squared", kChains, backend::AngleCosineSquared{{5.}, {1.8}});
 ATV_COMPONENT("angle.fourier", kChains, backend::AngleFourier{{5.}, {1.}, {0.5}, {0.2}});
 ATV_COMPONENT("dihedral.multi-harmonic", kChains, backend::DihedralMultiHarmonic{{{1., -1., 0.5, 0.2, 0.1}}});

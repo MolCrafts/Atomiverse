@@ -221,10 +221,56 @@ and ammonium, including the change when ATM is switched on.
 
 ## Molecular Tkatchenko–Scheffler dispersion
 
-For an isolated closed-shell H, C or O molecule use a vacuum STO-3G RHF
-reference with occupied and virtual orbitals. The reference must outlive
-the correction. This example evaluates H₂ at 0.74 Å with radius scale
-0.94 and Fermi steepness 20.
+Use a closed-shell molecule containing only H, C and O. The reference
+must be vacuum RHF with STO-3G, occupied and virtual orbitals, and no
+density fitting, X2C, other dispersion, ghosts, point charges or external
+field. Leave the Frame unboxed, even for a molecule in a large cell.
+
+The Python object keeps the RHF reference alive. One call solves RHF and
+adds the TS correction. For H₂ at 0.74 Å, use a dimensionless radius scale
+of 0.94 and Fermi steepness of 20. The read-only properties `ts.sr` and
+`ts.damping` report these two settings.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = None
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+
+rhf = atv.scf.RHF("STO-3G", charge=0, max_iter=200)
+rhf.set_convergence(1e-13, residual=1e-12)
+ts = atv.scf.TkatchenkoScheffler(rhf, sr=0.94, damping=20)
+forces = ts.calc_forces(frame)
+correction = ts.correction
+print(frame.meta["energy"], forces)  # RHF + TS, eV and eV/Å
+print(correction.energy, correction.forces)  # TS alone, eV and eV/Å
+print([atom.volume for atom in correction.atoms])
+```
+
+`calc_forces` returns an independent (N, 3) array in eV/Å. It writes the
+totals to `energy`, `energy_electronic` and the `fx`, `fy`, `fz` columns in
+Frame units. `rhf.energy()` remains the bare RHF energy in Hartree.
+
+`ts.correction` returns a snapshot of the last successful calculation and
+raises `RuntimeError` before the first success. Its `grid_points` counts
+quadrature points before screening. Each entry of `atoms` gives the
+dimensionless Hirshfeld volume ratio, scaled `alpha` (Bohr³), `c6`
+(Ha Bohr⁶), `radius` (Bohr) and `adjoint`, the energy derivative with
+respect to that ratio (Ha), in Frame order. Compare `forces` with
+`fixed_forces` (Ha/Bohr) after converting units to see the effect of
+volume relaxation.
+
+In C++, keep the reference alive for the lifetime of the correction.
 
 ```cpp
 #include "atomiverse/cuda/scf/tkatchenko_scheffler.cuh"

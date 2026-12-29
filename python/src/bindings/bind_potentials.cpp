@@ -78,6 +78,41 @@ void validate_coulomb_weights(double s12, double s13, double s14)
         throw nb::value_error("Coulomb shell weights must be finite");
 }
 
+void bind_angle_cosine_shift(nb::module_& m)
+{
+    using Shift = cpu::AngleCosineShift;
+    nb::class_<Shift, cpu::Component>(
+        m, "AngleCosineShift",
+        "Displaced cosine on two nonzero minimum-image legs. Index scale (run energy units) and theta0 "
+        "(radians) by raw angle type_id. For d = theta - theta0, shift uses -scale/2 (1 + cos d), "
+        "delta uses scale (1 - cos d). Both floor sin(theta) at 0.001 in the force denominator, "
+        "and shift also floors it in the energy.")
+        .def(
+            "__init__",
+            [](Shift* p, std::vector<double> scale, std::vector<double> theta0, const std::string& convention) {
+                if (convention != "shift" && convention != "delta")
+                    throw std::invalid_argument("CosineShift: convention must be 'shift' or 'delta'");
+                new (p) Shift(std::move(scale), std::move(theta0),
+                              convention == "shift" ? Shift::Convention::shift : Shift::Convention::delta);
+            },
+            nb::arg("scale"), nb::arg("theta0"), nb::arg("convention") = "shift")
+        .def_prop_ro("scale", &Shift::scale)
+        .def_prop_ro("theta0", &Shift::theta0)
+        .def_prop_ro("convention",
+                     [](const Shift& p) { return p.convention() == Shift::Convention::shift ? "shift" : "delta"; });
+}
+
+void bind_rebo(nb::module_& m)
+{
+    nb::class_<cpu::REBO>(m, "REBO",
+                          "Second-generation reactive C/H bond order in metal units. Supply atomic_number "
+                          "and a neighbor list. Includes the internal dihedral, without dispersion.")
+        .def(nb::init<>())
+        .def_prop_ro("neighbor_cutoff", &cpu::REBO::neighbor_cutoff,
+                     "Required interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::REBO&) { return "cpu"; });
+}
+
 void bind_ewald_group_group(nb::module_& m)
 {
     using Group = cpu::EwaldGroupGroup;
@@ -313,6 +348,7 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const SW&) { return "cpu"; });
+    bind_rebo(m);
     nb::class_<cpu::AGNI>(m, "AGNI",
                           "Elemental AGNI force predictor for Evaluate and local MD in metal units. "
                           "Pass generation 1 or 2 model text and one atomic_number-to-label mapping. "
@@ -938,6 +974,8 @@ void bind_potentials(nb::module_& m)
         });
         cls.def_prop_ro(
                "lambda_", [](const Params& p) { return p.coupling; }, "Dimensionless coupling in [0, 1].")
+            .def_ro("cross_only", &Params::cross_only,
+                    "Couple only unlike atoms.group_mask labels (1 or 2), keeping like pairs hard.")
             .def("set_lambda", &Params::set_lambda, nb::arg("lambda_"),
                  "Set the dimensionless coupling, in [0, 1] and below 1 when p < 1, between runs.")
             .def(
@@ -945,18 +983,19 @@ void bind_potentials(nb::module_& m)
                 "Extensive derivative in run energy units after a successful "
                 "run at this coupling.");
     };
-    auto lj_soft =
-        nb::class_<python::LJSoftParams>(m, "PairLJSoft",
-                                         "Beutler soft-core LJ in run units. "
-                                         "Coupling lambda_ is dimensionless.")
-            .def(nb::init<double, double, double, double, double, double>(), nb::arg("epsilon"), nb::arg("sigma"),
-                 nb::arg("cutoff"), nb::arg("alpha") = 0.5, nb::arg("p") = 1., nb::arg("lambda_") = 1.);
+    auto lj_soft = nb::class_<python::LJSoftParams>(m, "PairLJSoft",
+                                                    "Beutler soft-core LJ in run units. "
+                                                    "Coupling lambda_ is dimensionless.")
+                       .def(nb::init<double, double, double, double, double, double, bool>(), nb::arg("epsilon"),
+                            nb::arg("sigma"), nb::arg("cutoff"), nb::arg("alpha") = 0.5, nb::arg("p") = 1.,
+                            nb::arg("lambda_") = 1., nb::arg("cross_only") = false);
     soft_properties(lj_soft);
-    auto coul_soft = nb::class_<python::CoulSoftParams>(m, "PairCoulSoft",
-                                                        "Beutler soft-core Coulomb in run "
-                                                        "units. Requires per-atom charges.")
-                         .def(nb::init<double, double, double, double, double>(), nb::arg("cutoff"), nb::arg("sigma_c"),
-                              nb::arg("alpha") = 0.5, nb::arg("p") = 1., nb::arg("lambda_") = 1.);
+    auto coul_soft =
+        nb::class_<python::CoulSoftParams>(m, "PairCoulSoft",
+                                           "Beutler soft-core Coulomb in run "
+                                           "units. Requires per-atom charges.")
+            .def(nb::init<double, double, double, double, double, bool>(), nb::arg("cutoff"), nb::arg("sigma_c"),
+                 nb::arg("alpha") = 0.5, nb::arg("p") = 1., nb::arg("lambda_") = 1., nb::arg("cross_only") = false);
 
     soft_properties(coul_soft);
 
@@ -1622,6 +1661,8 @@ void bind_potentials(nb::module_& m)
             "leave entry 0 unused but it must be present. Supply equal-length "
             "finite tables. K includes the half factor. Forces use the "
             "minimum image of each leg and a sine floor of 0.001.");
+
+    bind_angle_cosine_shift(m);
 
     nb::class_<cpu::AngleCosineSquared, cpu::Component>(
         m, "AngleCosineSquared",

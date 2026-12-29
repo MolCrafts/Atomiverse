@@ -248,3 +248,12 @@ scf.wb97m-point,dft/ωb97m-v-ωb97m-no-vv10,PySCF,--size 4096 --threads 1
 path.periodic-dihedral-hills,sampling/well-tempered-metad-1d,OpenMM,--threads 1
 path.periodic-dihedral-umbrella,sampling/umbrella-dihedral,OpenMM,--threads 1
 pw.dfpt,dft/dfpt,Quantum ESPRESSO,--threads 1
+sampling.rigid-molecule,sampling/rigid-molecule-translations-and-rotations,Closed form,--size 23 --threads 1
+md.fix-move,molecular-dynamics/constant-velocity-pull-prescribed-motion,LAMMPS,--size 36 --steps 100 --threads 1
+component.pair.coul-soft-cross,force-fields/solute-solvent-soft-core-decoupling,OpenMM,--size 36 --steps 10 --threads 1
+component.pair.lj-soft-cross,force-fields/solute-solvent-soft-core-decoupling,OpenMM,--size 36 --steps 10 --threads 1
+scf.qd-nevpt2,post-hf/caspt2-pc-nevpt2-qd-nevpt2,PySCF,--variant hydrogen --size 6 --threads 1
+component.angle.cosine-shift,force-fields/displaced-cosine-angle-cosine-shift-and-cosine-delta,LAMMPS,--size 36 --steps 600 --threads 1
+scf.gf2,excited-states/one-shot-gf2,PySCF,--threads 1
+component.pair.rebo,force-fields/rebo,LAMMPS,--steps 10 --threads 1
+path.neb-evaluators-python,optimization/ci-neb,Closed-form quartic barrier,--size 256 --steps 500 --threads 1 --warmup 1 --repeats 5
