@@ -158,7 +158,7 @@ scf.rks-pw92,cpu,48 atoms,8,,,PySCF 2.15.1,,3.01,,2026-12-28
 scf.rks-tda,cpu,,,,,PySCF,,2.85,,2026-12-27
 scf.rks-tda-cam-b3lyp,cpu,,,,,PySCF,,8.32,,2026-12-28
 scf.rks-tddft,cpu,,,,,PySCF,,1.06,,2026-12-27
-scf.rks-ts,cpu,"28 waters 4 Å apart, PBE/STO-3G Fine, 1e-11 Ha, residual 1e-10",1,AMD EPYC 9655 96-Core Processor,21.2668,PySCF 2.15.1 + HORTON 2.3.5 + libMBD 0.16.0,57.8702,2.72,ac982dd0f,2026-12-29
+scf.rks-ts,cpu,"28 waters 4 Å apart, PBE/STO-3G Fine, 1e-11 Ha, residual 1e-10",1,AMD EPYC 9655 96-Core Processor,19.7133,PySCF 2.15.1 + HORTON 2.3.5 + libMBD 0.16.0,50.9422,2.58,aba314c0c,2026-12-29
 scf.rks-wb97m,cpu,4 atoms,,,,PySCF,,1.15,,2026-12-27
 scf.rohf,cpu,,,,,PySCF,,3.18,,2026-12-28
 scf.roks,cpu,50 atoms,,,,PySCF,,22.45,,2026-12-27
