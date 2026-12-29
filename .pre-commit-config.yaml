@@ -65,6 +65,13 @@ repos:
         entry: .github/check_program_names.py
         language: script
         files: ^(src|include|python/src)/
+      - id: log-through-logger
+        name: messages of the library go through core/log.h
+        entry: 'printf\(stderr|std::(cerr|cout)|std::(printf|puts)\('
+        language: pygrep
+        files: ^(src|include)/
+        # The launcher gate is noexcept, and the logger may allocate.
+        exclude: ^src/cpu/task/launcher_gate\.cpp$
       - id: read-only-bindings
         name: no writable attribute in the Python bindings (use a set_* method)
         entry: '\.def_(prop_)?rw(_static)?\('

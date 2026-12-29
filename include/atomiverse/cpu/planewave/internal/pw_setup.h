@@ -285,9 +285,6 @@ PWEnergyTerms iteration_energy(const PWWorkspace& ws, AccReal e_band, AccReal ew
 ///        ATV_DEBUG line — the single formatter path shared by the CPU
 ///        (`PW::calc_energy`) and CUDA (`cuda::pw::PW::calc_energy`) SCF loops.
 ///
-/// Host-compiled on purpose: `core/log.h` is CUDA-free, so `.cu` callers
-/// delegate their logging here instead of including the logging library.
-///
 /// @param terms    Energy decomposition from `iteration_energy()` [Hartree].
 /// @param ws       Workspace supplying the XC energy `E_xc` [Hartree].
 /// @param ew_total Ewald energy incl. the G=0 term [Hartree].

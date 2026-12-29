@@ -1,7 +1,5 @@
 /// @file core/internal/cleanup.h
 /// @brief Run a cleanup step that must not replace the failure in flight.
-///
-/// Free of log.h, so .cu and .cuh files can include it.
 #pragma once
 
 namespace ATV::detail

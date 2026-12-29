@@ -63,12 +63,12 @@
 #include "atomiverse/cuda/gpw/internal/product_collocate.cuh"
 #include "atomiverse/cuda/gpw/internal/product_weight_pack.cuh"
 
+#include "atomiverse/core/log.h"
 #include <algorithm>
 #include <array>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <complex>
-#include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <functional>
@@ -2329,9 +2329,7 @@ void GpwDft::build_force_workspace_(const GpwGeometry& geometry, const gaussian_
     }
     if (ATV::detail::environment("ATV_GPW_CUDA_TRACE"))
     {
-        std::fprintf(stderr,
-                     "[cuda gpw force cold] ao_entries=%zu geometry_bytes=%zu "
-                     "scratch_bytes=%zu W_P_bytes=%zu\n",
+        ATV_INFO_CAT("gpw", "CUDA force: ao_entries={} geometry_bytes={} scratch_bytes={} W_P_bytes={}",
                      workspace.ao_entries(), workspace.geometry_bytes(), workspace.scratch_bytes(),
                      2 * basis.size() * basis.size() * sizeof(double));
     }

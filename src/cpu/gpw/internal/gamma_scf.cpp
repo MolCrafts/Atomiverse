@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdio>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -448,7 +447,7 @@ void DensityMixing::run(const ScfDrive& scf)
                 residual = residual_();
                 if (p_.trace)
                 {
-                    std::fprintf(stderr, "[gpw] E=%.8f  dE=%.2e err=%.2e\n", e_total,
+                    ATV_INFO_CAT("gpw", "E={:.8f} dE={:.2e} err={:.2e}", e_total,
                                  std::isnan(previous_energy) ? 0.0 : std::abs(e_total - previous_energy), residual);
                 }
             };
@@ -685,7 +684,7 @@ OtResidual ClosedShellOt::measure_(int iter)
     norm_ = max_abs(gradient_);
     if (p_.trace)
     {
-        std::fprintf(stderr, "[gpw OT %2d] E=%.8f dE=%.2e gnorm=%.2e mode=%s\n", iter, e_total_,
+        ATV_INFO_CAT("gpw", "OT {:>2}: E={:.8f} dE={:.2e} gnorm={:.2e} mode={}", iter, e_total_,
                      std::abs(e_total_ - e_previous_), norm_, conjugate_ ? "CG" : "DIIS");
     }
     return {norm_, kGradientLimit};
@@ -700,7 +699,7 @@ OtResidual ClosedShellOt::measure_mixing_(int iter)
     const double residual = max_abs(error_);
     if (p_.trace)
     {
-        std::fprintf(stderr, "[gpw OT %2d] E=%.8f dE=%.2e err=%.2e mode=mixing\n", iter, e_total_,
+        ATV_INFO_CAT("gpw", "OT {:>2}: E={:.8f} dE={:.2e} err={:.2e} mode=mixing", iter, e_total_,
                      std::abs(e_total_ - e_previous_), residual);
     }
     return {residual, p_.cfg.residual_tol()};
@@ -948,7 +947,7 @@ OtResidual SpinOt::measure_(int iter)
     });
     if (p_.trace)
     {
-        std::fprintf(stderr, "[gpw OT %2d] E=%.8f dE=%.2e gnorm=%.2e\n", iter, e_total_,
+        ATV_INFO_CAT("gpw", "OT {:>2}: E={:.8f} dE={:.2e} gnorm={:.2e}", iter, e_total_,
                      std::abs(e_total_ - e_previous_), norm_);
     }
     if (norm_ < kGradientLimit && move_to_lowest_orbitals_())

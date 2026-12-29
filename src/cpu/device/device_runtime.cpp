@@ -4,11 +4,11 @@
 
 #include "atomiverse/cpu/device/device_runtime.h"
 #include "atomiverse/core/internal/environment.h"
+#include "atomiverse/core/log.h"
 
 #include "atomiverse/cpu/component/context.h"
 
 #include <chrono>
-#include <cstdio>
 #include <cstdlib>
 
 #include <dlfcn.h>
@@ -95,14 +95,12 @@ void DeviceRuntime::configure_threads(Context& ctx)
             {
                 const char* bind = ATV::detail::environment("OMP_PROC_BIND");
                 const char* places = ATV::detail::environment("OMP_PLACES");
-                std::fprintf(stderr,
-                             "[atv] warning: n_threads=%d but BLAS reports 1 thread "
-                             "(OMP_PROC_BIND=%s, OMP_PLACES=%s). Any OpenMP affinity "
-                             "setting collapses an OpenMP-threaded BLAS to one thread; "
-                             "unset both if this run is BLAS-bound (SCF, GPW, "
-                             "plane-wave, DFTB SCC).\n",
-                             ctx.n_threads, bind ? bind : "(unset)", places ? places : "(unset)");
-                std::fflush(stderr);
+                ATV_WARN("n_threads={} but BLAS reports 1 thread "
+                         "(OMP_PROC_BIND={}, OMP_PLACES={}). Any OpenMP affinity "
+                         "setting collapses an OpenMP-threaded BLAS to one thread; "
+                         "unset both if this run is BLAS-bound (SCF, GPW, "
+                         "plane-wave, DFTB SCC).",
+                         ctx.n_threads, bind ? bind : "(unset)", places ? places : "(unset)");
             }
             s_threading_warned = true;
         }

@@ -1,11 +1,10 @@
 #pragma once
 
+#include "atomiverse/core/log.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "scf_control.cuh"
 #include <chrono>
-#include <cinttypes>
 #include <condition_variable>
-#include <cstdio>
 #include <mutex>
 
 namespace ATV::cuda::gpw::internal
@@ -17,8 +16,8 @@ struct ScfTrace
 
     void print(BigInt i) const
     {
-        std::fprintf(stderr, "[cuda gpw scf %3" PRId64 "] E=%.10f  dE=%.3e  err_a=%.3e err_b=%.3e\n", i, energy, change,
-                     alpha, beta);
+        ATV_INFO_CAT("gpw", "CUDA SCF {:>3}: E={:.10f} dE={:.3e} err_a={:.3e} err_b={:.3e}", i, energy, change, alpha,
+                     beta);
     }
 };
 

@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdio>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -17,6 +16,7 @@
 #include <vector>
 
 #include "atomiverse/core/internal/environment.h"
+#include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/core_overlap.h"
 #include "atomiverse/cpu/gpw/internal/fft_cache.h"
@@ -806,8 +806,8 @@ void GpwDft::iterate_(cpu::Runtime& runtime, const std::function<void(int)>& ste
         this->metrics_.residual = loop_err_norm_;
         if (trace)
         {
-            std::fprintf(stderr, "[gpw it %2d] E=%.8f  residual=%.2e  skip=%d\n", iter, loop_e_total_, loop_err_norm_,
-                         static_cast<int>(loop_skip_update_));
+            ATV_INFO_CAT("gpw", "iteration {:>2}: E={:.8f} residual={:.2e} skip={}", iter, loop_e_total_,
+                         loop_err_norm_, static_cast<int>(loop_skip_update_));
         }
         if (poll_criteria_(iter, runtime.frame(), runtime.context()) != ATV::Verdict::Continue)
             return;

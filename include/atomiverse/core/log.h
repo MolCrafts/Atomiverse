@@ -1,8 +1,7 @@
 /// @file core/log.h
 /// @brief Project-wide logging.
 ///
-/// CUDA-free header -- do NOT include from .cuh or .cu files.
-/// Components in .cu files that need logging should delegate to .cpp helpers.
+/// Free of CUDA types; .cu and .cuh files may include it for their host code.
 ///
 /// Usage:
 /// @code

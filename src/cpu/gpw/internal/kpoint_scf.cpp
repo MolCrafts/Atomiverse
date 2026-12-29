@@ -12,7 +12,6 @@
 #include <chrono>
 #include <cmath>
 #include <complex>
-#include <cstdio>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -754,9 +753,9 @@ void KpointScf::mix_densities_(const ScfDrive& scf)
                 residual = residual_norm_();
                 if (trace_)
                 {
-                    std::fprintf(stderr, "[gpw k] E=%.8f  dE=%.2e err=%.2e mu=%.6f Ne=%.6f (nk=%d spins=%d)\n", e_total,
-                                 std::isnan(previous_energy) ? 0.0 : std::abs(e_total - previous_energy), residual,
-                                 fermi_, smear_ ? n_filled_ : n_electrons_, nk_, spins_);
+                    ATV_INFO_CAT("gpw", "k points: E={:.8f} dE={:.2e} err={:.2e} mu={:.6f} Ne={:.6f} (nk={} spins={})",
+                                 e_total, std::isnan(previous_energy) ? 0.0 : std::abs(e_total - previous_energy),
+                                 residual, fermi_, smear_ ? n_filled_ : n_electrons_, nk_, spins_);
                 }
             };
             MixStage::Op mix = [&] {
@@ -918,9 +917,9 @@ OtResidual KpointScf::measure_gradient_(int iter)
     largest = ranks_.max(largest);
     if (trace_)
     {
-        std::fprintf(stderr,
-                     "[gpw k OT %2d] E=%.8f  T=%.4f loc=%.4f es=%.4f xc=%.4f  dE=%.2e gnorm=%.2e (nk=%d "
-                     "orbitals=%d/%d)\n",
+        ATV_INFO_CAT("gpw",
+                     "k points OT {:>2}: E={:.8f} T={:.4f} loc={:.4f} es={:.4f} xc={:.4f} dE={:.2e} gnorm={:.2e} "
+                     "(nk={} orbitals={}/{})",
                      iter, e_total_, res_.e_kinetic, res_.e_loc_sr, res_.e_es, res_.e_xc,
                      std::abs(e_total_ - e_previous_), largest, nk_, n_occ_[0], n_occ_[1]);
     }

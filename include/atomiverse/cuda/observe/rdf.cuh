@@ -14,12 +14,12 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdio>
 #include <exception>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/log.h"
 #include "atomiverse/cpu/observe/trajectory_metrics.h"
 #include "atomiverse/cuda/asynchronous/async_consumer.cuh"
 
@@ -109,11 +109,8 @@ class RDF : public AsyncObserver
     {
         if (n_rejected_ > 0)
         {
-            // core/log.h is banned from .cuh/.cu TUs: report on stderr.
-            std::fprintf(stderr,
-                         "[cuda::rdf] %d frame(s) rejected by the molpy "
-                         "accumulator (shape mismatch / degenerate cell)\n",
-                         n_rejected_);
+            ATV_WARN("cuda::RDF: the accumulator rejected {} frame(s) (shape mismatch or degenerate cell)",
+                     n_rejected_);
         }
         if (acc_.n_frames() > 0)
         {
@@ -125,7 +122,7 @@ class RDF : public AsyncObserver
             }
             catch (const std::exception& e)
             {
-                std::fprintf(stderr, "[cuda::rdf] no result: %s\n", e.what());
+                ATV_WARN("cuda::RDF: no result: {}", e.what());
             }
         }
     }

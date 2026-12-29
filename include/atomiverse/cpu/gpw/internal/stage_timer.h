@@ -3,14 +3,14 @@
 #pragma once
 
 #include <chrono>
-#include <cstdio>
 
 #include "atomiverse/core/internal/environment.h"
+#include "atomiverse/core/log.h"
 
 namespace ATV::cpu::gpw::internal
 {
 
-/// @brief Prints the time since the previous mark to stderr, and nothing when
+/// @brief Logs the time since the previous mark, and nothing when
 ///        the environment variable `ATV_GPW_PROF` is not set.
 class StageTimer
 {
@@ -28,7 +28,7 @@ class StageTimer
         if (!enabled_)
             return;
         const auto now = now_();
-        std::fprintf(stderr, "%s %-14s %.1f ms\n", title_, step,
+        ATV_INFO_CAT("gpw", "{} {:<14} {:.1f} ms", title_, step,
                      std::chrono::duration<double, std::milli>(now - last_).count());
         last_ = now;
     }

@@ -17,10 +17,10 @@
 
 #include "rys_roots_iterative.h"
 
+#include "atomiverse/core/log.h"
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
-#include <cstdio>
 
 namespace ATV::cpu::scf::native
 {
@@ -355,7 +355,7 @@ int tql2(int n, double* d, const double* e, double* z)
             {
                 if (++iter > 50)
                 {
-                    std::fprintf(stderr, "ATV::rys_roots_iterative: tql2 no convergence\n");
+                    ATV_SCF_DEBUG("Rys roots: tql2 no convergence");
                     return 1;
                 }
                 double g = (d[l + 1] - d[l]) / (2.0 * ee[l]);
@@ -451,7 +451,7 @@ int rys_wheeler_partial(int n, const double* alpha, const double* beta, const do
         {
             if (!first_seen || b[i] < 0.)
             {
-                std::fprintf(stderr, "ATV::rys_roots_iterative: wheeler singular b n=%d i=%d\n", n, i);
+                ATV_SCF_DEBUG("Rys roots: wheeler singular b n={} i={}", n, i);
                 for (int k = 0; k < n; k++)
                 {
                     roots[k] = 0;
@@ -610,7 +610,7 @@ int R_dnode(const double* a, double* roots, int order)
             continue;
         if (p0 * p1init > 0)
         {
-            std::fprintf(stderr, "ATV::rys_roots_iterative: root %d not bracketed (order %d)\n", m, order);
+            ATV_SCF_DEBUG("Rys roots: root {} not bracketed (order {})", m, order);
             return 1;
         }
         double x1 = x1init;
@@ -639,7 +639,7 @@ int R_dnode(const double* a, double* roots, int order)
         {
             if (++n > 200)
             {
-                std::fprintf(stderr, "ATV::rys_roots_iterative: R_dnode no convergence\n");
+                ATV_SCF_DEBUG("Rys roots: R_dnode no convergence");
                 return 1;
             }
             double pi = poly_value1(a, order, xi);
@@ -807,8 +807,7 @@ int hessenberg_qr(double* A, int nroots)
             {
                 if (n1 == 2)
                 {
-                    std::fprintf(stderr, "ATV::rys_roots_iterative: "
-                                         "hessenberg_qr no real roots\n");
+                    ATV_SCF_DEBUG("Rys roots: hessenberg_qr no real roots");
                     return 1;
                 }
                 shift = t * .5;
@@ -817,12 +816,12 @@ int hessenberg_qr(double* A, int nroots)
             qr_step(A, nroots, n0, n1, shift);
             if (its > maxits)
             {
-                std::fprintf(stderr, "ATV::rys_roots_iterative: hessenberg_qr no convergence\n");
+                ATV_SCF_DEBUG("Rys roots: hessenberg_qr no convergence");
                 return 1;
             }
         }
     }
-    std::fprintf(stderr, "ATV::rys_roots_iterative: hessenberg_qr failed\n");
+    ATV_SCF_DEBUG("Rys roots: hessenberg_qr failed");
     return 1;
 }
 
@@ -887,7 +886,7 @@ int R_dsmit(double* cs, const double* fmt_ints, int n)
     double tmp = fmt_ints[2] + fac * fmt_ints[1];
     if (tmp <= 0)
     {
-        std::fprintf(stderr, "ATV::rys_roots_iterative: R_dsmit negative sqrt (j=1)\n");
+        ATV_SCF_DEBUG("Rys roots: R_dsmit negative sqrt (j=1)");
         for (int k = 0; k < n; k++)
             cs[1 + k * n] = 0;
         return 1;
@@ -916,7 +915,7 @@ int R_dsmit(double* cs, const double* fmt_ints, int n)
         {
             for (int k = j; k < n; k++)
                 cs[j + k * n] = 0;
-            std::fprintf(stderr, "ATV::rys_roots_iterative: R_dsmit negative sqrt (j=%d)\n", j);
+            ATV_SCF_DEBUG("Rys roots: R_dsmit negative sqrt (j={})", j);
             return j;
         }
         fac = 1 / std::sqrt(fac);
