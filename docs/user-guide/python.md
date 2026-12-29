@@ -3835,6 +3835,7 @@ and exert zero force. Add any pair interactions separately.
 #### Sinusoidal extension and shear
 
 Use `MD.set_deform("wiggle", ...)` to cycle one entry of the periodic cell.
+Run locally without the MPI launcher, which cannot send the wiggle settings to workers.
 Choose `axis` from 0 through 5 for x, y, z, yz, xz and xy respectively.
 At completed step \(k\) the selected entry is
 \(H_{ij}(0)+A\sin(2\pi k\,dt/T)\). Both edge and tilt amplitudes

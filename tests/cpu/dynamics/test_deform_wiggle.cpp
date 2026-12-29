@@ -20,6 +20,16 @@ using Remap = DeformWiggle::Remap;
 constexpr int kEnd = slot_of(md::Phase::end_of_step);
 constexpr int kExchange = slot_of(md::Phase::pre_exchange);
 
+TEST(DeformWiggle, ConstructorPreservesWaveParameters)
+{
+    const DeformWiggle drive{5, -0.25, 4, Remap::velocity, 7};
+    EXPECT_EQ(drive.axis(), 5);
+    EXPECT_DOUBLE_EQ(drive.amplitude(), -0.25);
+    EXPECT_DOUBLE_EQ(drive.period(), 4);
+    EXPECT_EQ(drive.remap(), Remap::velocity);
+    EXPECT_EQ(drive.elapsed_steps(), 7);
+}
+
 TEST(DeformWiggle, ConstructorRejectsInvalidWave)
 {
     constexpr double inf = std::numeric_limits<double>::infinity();

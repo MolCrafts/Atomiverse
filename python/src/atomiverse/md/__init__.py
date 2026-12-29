@@ -428,7 +428,8 @@ class MD:
     ) -> MD:
         """Drive one edge or tilt of the periodic cell.
 
-        For "wiggle", omit rate and dt. Add amplitude (run length units)
+        For "wiggle", run locally without the MPI launcher.
+        Omit rate and dt. Add amplitude (run length units)
         times sin(2πt/period) to entry x, y, z, yz, xz or xy (axis 0..5).
         The period uses run time units. After each final kick, remap="x"
         (default) preserves fractional positions. With remap="v", lab

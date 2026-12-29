@@ -33,6 +33,26 @@ class DeformWiggle final : public cpu::Component, public cpu::TimestepConsumer
     /// @param elapsed_steps Completed steps at restart.
     DeformWiggle(int axis, double amplitude, double period, Remap remap = Remap::position, BigInt elapsed_steps = 0);
 
+    /// @brief Identify the driven cell entry.
+    /// @return Index in the order x, y, z, yz, xz, xy (0 through 5).
+    [[nodiscard]] int axis() const noexcept { return axis_; }
+
+    /// @brief Read the configured amplitude.
+    /// @return Signed excursion [run length].
+    [[nodiscard]] double amplitude() const noexcept { return amplitude_; }
+
+    /// @brief Read the oscillation period.
+    /// @return Duration of one cycle [run time].
+    [[nodiscard]] double period() const noexcept { return period_; }
+
+    /// @brief Identify the remapping mode.
+    /// @return Position or velocity remapping.
+    [[nodiscard]] Remap remap() const noexcept { return remap_; }
+
+    /// @brief Read the initial phase offset in steps.
+    /// @return Number of steps completed before this run.
+    [[nodiscard]] BigInt elapsed_steps() const noexcept { return elapsed_steps_; }
+
     [[nodiscard]] std::string name() const override { return "deform_wiggle"; }
     [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
