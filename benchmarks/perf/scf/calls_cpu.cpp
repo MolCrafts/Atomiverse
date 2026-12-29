@@ -206,6 +206,16 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // Correlated ground states
+ATV_CALL("ump2-hessian", oxygen, 3, {
+    const auto [up, down] = triplet(frame);
+    UHF hf{BasisSet::STO3G, up, down};
+    hf.set_convergence(1e-12, 1e-11);
+    hf.set_diis(12, 1);
+    hf.set_damping(0);
+    hf.set_max_iter(200);
+    MP2 mp{hf};
+    return magnitude(Hessian{mp}.run(frame).hessian);
+});
 ATV_CALL("mp2-frozen-core", waters, 11, {
     auto hf = rhf();
     MP2 mp2{hf};

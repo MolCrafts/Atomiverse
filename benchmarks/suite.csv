@@ -151,6 +151,7 @@ scf.uhf-tda,excited-states/spin-conserving-cis-tda-uhf,PySCF,--variant h32
 scf.uks-tda,excited-states/tda-tddft-uks,PySCF,
 scf.uks-tddft,excited-states/full-lr-tddft-uks,PySCF,
 scf.ump2,post-hf/ump2,PySCF,--variant warm --size 13
+scf.ump2-hessian,post-hf/mp2-hessian,PySCF,--size 3
 semiempirical.dftb-d3-atm,semiempirical/dftb-d3-three-body-atm,DFTB+,
 semiempirical.dftb2,semiempirical/dftb2-scc,DFTB+,
 semiempirical.dftb2-kpoints,semiempirical/multi-k-periodic-dftb2,DFTB+,

@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string>
+#include <type_traits>
 #include <vector>
 
 #include <xtensor-blas/xlinalg.hpp>
@@ -539,25 +541,34 @@ vib::HessianResult Hessian<UKS>::run(Frame& frame, const SCFInitialGuess* guess)
         });
 }
 
+namespace
+{
+template <class Method>
+void check_mp2_hessian(const MP2<Method>& mp, const Method& ref, bool solvated, bool periodic)
+{
+    if (solvated)
+        throw std::invalid_argument("MP2 Hessian does not support continuum solvation");
+    if (mp.frozen() != 0 || mp.os_scale() != 1 || mp.ss_scale() != 1 || ref.density_fitting() != RI::None ||
+        ref.coulomb() != Coulomb::Direct ||
+        angular_convention(ref.basis()) != basis_data::AngularConvention::Cartesian || periodic || ref.x2c() ||
+        ref.dispersion() || !ref.ecp().empty() || !ref.ghost_atoms().empty() || !ref.point_charges().empty() ||
+        ref.external_field() != std::array<double, 3>{} || ref.mom() != MomStyle::Off || ref.is_cpmd() ||
+        ref.is_xl_bomd())
+    {
+        throw std::invalid_argument(std::string("MP2 Hessian requires molecular Cartesian ") +
+                                    (std::is_same_v<Method, RHF> ? "RHF" : "UHF") +
+                                    ", frozen=0, unscaled all-electron MP2 and no reference extensions");
+    }
+}
+} // namespace
+
 template <>
 vib::HessianResult Hessian<MP2<RHF>>::run(Frame& frame, const SCFInitialGuess* guess)
 {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) { return run(native, guess); });
     const auto& ref = *mf_->mf_;
-    if (ref.solvent_eps_ > 0.0)
-        throw std::invalid_argument("MP2 Hessian does not support continuum solvation");
-    if (mf_->frozen() != 0 || mf_->os_scale() != 1 || mf_->ss_scale() != 1 || ref.density_fitting() != RI::None ||
-        ref.coulomb() != Coulomb::Direct ||
-        angular_convention(ref.basis()) != basis_data::AngularConvention::Cartesian || ref.periodic() || ref.x2c() ||
-        ref.dispersion() || !ref.ecp().empty() || !ref.ghost_atoms().empty() || !ref.point_charges().empty() ||
-        ref.external_field() != std::array<double, 3>{} || ref.mom() != MomStyle::Off || ref.is_cpmd() ||
-        ref.is_xl_bomd())
-    {
-        throw std::invalid_argument("MP2 Hessian requires molecular Cartesian RHF, frozen=0, unscaled "
-                                    "all-electron MP2 and no reference extensions");
-    }
-
+    check_mp2_hessian(*mf_, ref, ref.solvent_eps_ > 0.0, ref.periodic());
     mf_->calc_energy(frame, guess);
     return central_difference_nuclear_hessian(frame, [&](Frame& displaced) {
         RHF fresh(ref.basis(), ref.charge());
@@ -566,6 +577,31 @@ vib::HessianResult Hessian<MP2<RHF>>::run(Frame& frame, const SCFInitialGuess* g
     });
 }
 
+template <>
+vib::HessianResult Hessian<MP2<UHF>>::run(Frame& frame, const SCFInitialGuess* guess)
+{
+    if (units::needs_conversion(frame, "electronic"))
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) { return run(native, guess); });
+    const auto& ref = *mf_->mf_;
+    check_mp2_hessian(*mf_, ref, ref.solvent_eps_ > 0.0, false);
+    mf_->calc_energy(frame, guess);
+
+    // Both signs start on the same spin solution. Never replace the bound
+    // determinant or the correlated energy with a displaced result.
+    using Spin = SlaterDeterminant::Spin;
+    SCFInitialGuess seed;
+    seed.P_alpha = ref.determinant().density(Spin::alpha);
+    seed.P_beta = ref.determinant().density(Spin::beta);
+    seed.has_alpha = true;
+    seed.has_beta = true;
+    return central_difference_nuclear_hessian(frame, [&](Frame& displaced) {
+        UHF fresh(ref.basis(), ref.n_alpha(), ref.n_beta(), ref.charge());
+        fresh.copy_settings_(ref);
+        return MP2<UHF>{fresh}.calc_forces(displaced, &seed);
+    });
+}
+
+template class Hessian<MP2<UHF>>;
 template class Hessian<MP2<RHF>>;
 template class Hessian<RHF>;
 template class Hessian<UHF>;
