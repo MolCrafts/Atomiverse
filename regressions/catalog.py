@@ -1278,6 +1278,10 @@ METHODS = [
             "dpd": lambda: atv.potentials.pair.Dpd(0.2, 1e-30, 1e-30, 5.0, 0.001),  # without its friction and noise
         }.items()
     ),
+    Method("pair-local-density", typed_argon, classical(4.35, lambda: atv.potentials.pair.LocalDensity([
+        (2.8, 4.35, [0], [1], 0, 8, [0.03, -0.08, 0.12, 0.24, 0.19]),
+        (3.1, 4.35, [1], [0, 1], 0, 12, [0.01, -0.09, 0.18, 0.14, 0.21]),
+    ])), _CRYSTAL, _PAIRS),
     Method("gauss", _sdk_mixture, classical(4.4, lambda: atv.potentials.pair.Gauss({
         (0, 0): (0.03, 0.08), (1, 1): (-0.02, 0.11), (2, 2): (0.04, 0.06), (1, 2): (0.01, 0.07, 4.35),
     }, 4.4, mix="sixthpower", shift=True)), _CRYSTAL, _PAIRS),

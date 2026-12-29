@@ -92,6 +92,7 @@ semiempirical.ipea,semiempirical/ipea-xtb
 semiempirical.mndo,semiempirical/mndo
 semiempirical.pm3,semiempirical/pm3
 semiempirical.rm1,semiempirical/rm1
+potentials.pair-local-density,force-fields/type-selective-local-density-embedding
 potentials.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline
 semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells
 fem.enhanced-hex8,finite-elements/linear-hexahedron-8-nodes
