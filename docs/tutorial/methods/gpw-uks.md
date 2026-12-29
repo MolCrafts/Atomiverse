@@ -19,7 +19,7 @@ multi-k, GGA-stress and smearing variants call `GpwDft::build(frame)` and then
 (`kEnergy`), Frame forces are eV/Å, Frame `kStress` is the Voigt virial σ·Ω
 [eV], and `GpwDft::calc_stress` / `gpw_stress_fd` return σ in eV/Å³. The pins
 compare in Ha, Ha/Bohr and Ha/Bohr³ (`last_energy_hartree()`,
-`last_stress_ha_bohr3()`, `GpwResult::e_total`).
+`last_stress_ha_bohr3()`, `GpwResult::energy_ha`).
 
 The sections cover: the Γ-point triplet O₂ energy and ⟨S²⟩ for PADE, PBE,
 BLYP, revPBE and RPBE; PADE with CP2K-style multigrid collocation; Γ-point
@@ -82,7 +82,7 @@ forces = method.calc_forces(frame)
 result = method.last_result
 assert result.converged
 assert abs(sum(result.mulliken_spin) - 1) < 1e-8
-print(result.e_total, forces)
+print(result.energy_ha, forces)
 ```
 
 Lengths are in Å. The result energy is in Ha, the Frame energy in eV and
@@ -176,7 +176,7 @@ cpu::single_point(frame, eval);
 const double e_ha = eval.last_energy_hartree();       // [Ha]
 const double e_ev = frame.meta.get(kEnergy);          // [eV]
 const double s2 = eval.last_s2();                     // Löwdin ⟨S²⟩
-const cpu::gpw::GpwResult& r = eval.last_result();    // converged, iters, …
+const cpu::gpw::GpwResult& r = eval.last_result();    // converged, iterations, …
 ```
 
 Every O₂ energy section gates the same checks: the CP2K total energy at
@@ -701,7 +701,7 @@ stationary point the force splits into
 GpwDft m = make_uks(cpu::xc::XCType::PADE);   // High-spin H₂ system, Common setup
 m.set_eps_default(1e-8);
 m.build(frame);
-const GpwResult& er = m.calc_forces(frame);  // e_total [Ha], C_occ_k / C_occ_k_beta
+const GpwResult& er = m.calc_forces(frame);  // energy_ha [Ha], C_occ_k / C_occ_k_beta
 // kAtom_f* [eV/Å]; ÷ units::kHartreePerBohrInEvPerAngstrom → Ha/Bohr
 // fx[0] < 0 < fx[1] (restoring bond); |F[0]+F[1]| ~ machine eps
 ```
@@ -766,7 +766,7 @@ UKS SCF:
 ```cpp
 GpwDft method = make_uks(cpu::xc::XCType::PADE);   // High-spin H₂ system, Common setup
 method.build(frame);
-const GpwResult& er = method.calc_energy(frame);  // er.e_total [Ha]
+const GpwResult& er = method.calc_energy(frame);  // er.energy_ha [Ha]
 
 const double h = 2e-3;
 method.set_stress_strain(h);
@@ -839,7 +839,7 @@ PBE-mislabelled path.
 ```cpp
 GpwDft energy = make_uks(cpu::xc::XCType::RevPBE);      // RPBE, BLYP likewise
 energy.build(frame);
-const auto& er = energy.calc_energy(frame);            // er.e_total [Ha]
+const auto& er = energy.calc_energy(frame);            // er.energy_ha [Ha]
 
 const double h = 2e-3;
 GpwDft m = make_uks(cpu::xc::XCType::RevPBE);
@@ -927,7 +927,7 @@ mp.set_convergence(1e-7);
 mp.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});  // 8 → 4 irreducible k
 mp.build(frame);
 const cpu::gpw::GpwResult& r = mp.calc_energy(frame);
-// r.e_total [Ha], r.converged, r.n_kpts (== 4 under TR), r.eps_k, r.k_frac
+// r.energy_ha [Ha], r.converged, r.n_kpts (== 4 under TR), r.eps_k, r.k_frac
 ```
 
 The explicit Γ point on the k path (for the Γ-limit identity) uses
@@ -1221,7 +1221,7 @@ F = E_{\mathrm{KS}} - TS,\qquad
 E_{\mathrm{entropy}} = -TS = -\sigma\sum_{\sigma,k,b} w_k\, s_{\sigma kb}.
 \]
 
-`GpwResult.e_total` [Ha] is \(F\), `e_entropy` is \(-TS\), `e_fermi` is
+`GpwResult.energy_ha` [Ha] is \(F\), `e_entropy` is \(-TS\), `e_fermi` is
 \(\mu\) [Ha], and `n_elec_occ` is \(N_{\mathrm{occ}}\).
 
 **Identities.** On multi-k H₂ (\(1\times1\times2\), both \(N_e=2\)), UKS
@@ -1261,7 +1261,7 @@ m.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.02);  // Ry
 
 m.build(frame);
 const cpu::gpw::GpwResult& r = m.calc_energy(frame);  // frame.meta[kEnergy] = F [eV]
-// r.e_total [Ha] F; r.e_fermi [Ha]; r.n_elec_occ ≈ 18; r.e_entropy [Ha] (−TS)
+// r.energy_ha [Ha] F; r.e_fermi [Ha]; r.n_elec_occ ≈ 18; r.e_entropy [Ha] (−TS)
 ```
 
 The section [`gpw-uks-metallic-stress`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/uks/REFERENCE.md)

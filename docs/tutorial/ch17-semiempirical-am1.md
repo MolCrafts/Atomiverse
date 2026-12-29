@@ -256,7 +256,7 @@ method = atv.semiempirical.AM1(device="cuda")
 method.set_convergence(density_tol=1e-10, energy_tol=1e-12)
 method.set_max_iter(1000)
 force = method.calc_forces(frame)  # owned (N, 3) array; also writes E/q/F to frame
-method.calc_energy(frame)  # returns None; overwrites E/q, preserves frame forces
+result = method.calc_energy(frame)  # energy_ha, converged, iterations; overwrites E/q, preserves frame forces
 energy_ev = frame.meta["energy"]
 
 evaluation = atv.Evaluate(device="cuda", units="metal").set_evaluator(method)

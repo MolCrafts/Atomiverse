@@ -129,11 +129,10 @@ using namespace ATV;
 
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10,
                   /*max_iter=*/100};
-rhf.calc_energy(frame);                  // returns void — results land on the object
-                                 // and on the Frame
-double e_ha = rhf.energy();                  // total energy [Hartree]
+const auto result = rhf.calc_energy(frame);  // also on the object and on the Frame
+double e_ha = result.energy_ha;              // total energy [Hartree]
 double e_ev = frame.meta.get(ATV::kEnergy);  // the same energy [eV]
-bool ok = rhf.converged();
+bool ok = result.converged;
 
 // forces:
 // cpu::scf::GradientResult g = rhf.calc_forces(frame);  // eV/Å, also written to

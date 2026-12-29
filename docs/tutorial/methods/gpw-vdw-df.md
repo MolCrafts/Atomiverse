@@ -13,7 +13,7 @@ The method is the concrete `cpu::gpw::GpwDft` with `set_dispersion` of the
 `NonlocalCorrelation` value `vdw_df`, `vdw_df2` or `rvv10` (optB88-vdW: `XCType::OptB88VdW` as the `xc`
 constructor argument plus `vdw_df`). `calc_energy(frame)` reports
 \(E_c^{\mathrm{nl}}\) on `GpwResult::e_disp` [Hartree] and folds it into
-`e_total`; `forces(frame)` runs the SCF plus analytic forces. Driver work binds
+`energy_ha`; `forces(frame)` runs the SCF plus analytic forces. Driver work binds
 the configured `GpwDft` through `cpu::gpw::GPWEvaluator`. Nonlocal flags are
 periodic-only and cover closed-shell RKS (Γ and Monkhorst–Pack k, single grid
 or REL_CUTOFF multigrid) and collinear UKS (Γ and multi-k; both spins receive
@@ -86,7 +86,7 @@ gradient:
    \(V_{\mathrm{nl}}\); add \(V_{\mathrm{nl}}\) onto the KS \(V_{\mathrm{eff}}\)
    (UKS: both spins share the total-\(\rho\) potential).
 2. **After convergence:** recompute \(E_{\mathrm{disp}}=E_c^{\mathrm{nl}}\) on
-   the SC total density → `GpwResult::e_disp`; fold into `e_total`.
+   the SC total density → `GpwResult::e_disp`; fold into `energy_ha`.
 3. **Forces:** rebuild \(V_{\mathrm{nl}}\) on the SC density and include it in
    the veff piece of `gpw_forces_from_scf` (`GpwDft::calc_forces`).
 
@@ -133,7 +133,7 @@ gpw.set_convergence(1e-7);
 gpw.set_mixing(0.4);
 gpw.set_dispersion(ATV::gpw::NonlocalCorrelation::vdw_df);  // or vdw_df2, rvv10
 gpw.build(frame);
-const auto& res = gpw.calc_energy(frame);   // res.e_disp [Ha] within 5e-5 of the pin; in e_total
+const auto& res = gpw.calc_energy(frame);   // res.e_disp [Ha] within 5e-5 of the pin; in energy_ha
 ```
 
 Driver path: `ATV::cpu::gpw::GPWEvaluator eval(std::move(dft));` bound on
@@ -341,7 +341,7 @@ gpw.set_max_iter(60);
 gpw.set_convergence(1e-7);
 gpw.set_dispersion(ATV::gpw::NonlocalCorrelation::vdw_df);  // or vdw_df2, rvv10
 gpw.build(frame);
-const cpu::gpw::GpwResult& r = gpw.calc_energy(frame);  // r.e_total, r.e_disp [Ha]
+const cpu::gpw::GpwResult& r = gpw.calc_energy(frame);  // r.energy_ha, r.e_disp [Ha]
 ```
 
 The section runs the same system twice (`ngrids = 1` and `ngrids = 4`).

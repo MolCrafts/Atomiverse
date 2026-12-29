@@ -14,7 +14,7 @@ from `GaussianBasis` / `GthPotential`, `cutoff_ry` and `xc` as constructor
 arguments). `MBD{}` without a `k_mesh` evaluates **isolated** MBD on the
 nuclear coordinates; a mesh switches to periodic Ewald dipole tensors
 with Brillouin-zone k-mesh averaging. `calc_energy(frame)` reports \(E_{\mathrm{disp}}\)
-on `GpwResult::e_disp` [Hartree] and folds it into `e_total`; `calc_forces(frame)`
+on `GpwResult::e_disp` [Hartree] and folds it into `energy_ha`; `calc_forces(frame)`
 adds \(\mathbf F^{\mathrm{MBD}}\) to the electronic forces on the Γ and the
 multi-k path; `cpu::gpw::GPWEvaluator` binds the configured method into a
 driver and, with `set_compute_stress(true)`, returns the analytic fixed-\(P\)

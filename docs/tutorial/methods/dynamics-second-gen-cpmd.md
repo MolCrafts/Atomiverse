@@ -105,7 +105,7 @@ with \(E_0\) after the first ASPC-warm production step. The soft 0.10 window
 (vs 0.05 on full-SCF BOMD / XL pins) absorbs partial-SCF heat on a short
 trajectory; the gate still fails a broken ASPC guess or a path that silently
 falls back to full BOMD. The method-identity gate is production
-`last_result().iters ≤ corrector_max_iter` once ASPC is warm. All sections also
+`last_result().iterations ≤ corrector_max_iter` once ASPC is warm. All sections also
 require finite PE, finite KE \(\ge 0\) and non-trivial after seed, finite
 coordinates, and a soft bond window. Absolute \(E_{\mathrm{tot}}\) is not
 pinned (envelope + identity only).
@@ -123,7 +123,7 @@ sim.set_evaluator_ref(eval);
 sim.build();
 sim.run(frame, 3);   // seed: full SCF fills ASPC history (K+2 = 3)
 sim.run(frame, 1);   // first ASPC-warm production step → baseline E0
-// assert eval.last_result().iters <= 5
+// assert eval.last_result().iterations <= 5
 sim.run(frame, 2);   // production drift window
 // E = frame.meta.get(kEnergy) + frame.meta.get(kKinetic)  [eV]
 ```
@@ -337,7 +337,7 @@ exclusion with the CP / XL wrappers; `CarParrinello` with OT is refused.
 | Quantity | Atomiverse / pin | CP2K twin | Tol / gate | Notes |
 | -------- | ---------------: | --------: | ---------- | ----- |
 | Relative \(\lvert E-E_0\rvert/\mathrm{scale}\) | ≤ **0.10** | envelope (re-pin) | ≤ 0.10 | soft vs full-BO 0.05 |
-| Production OT `iters` | ≤ **5** once ASPC warm | `MAX_SCF 5` sketch | ≤ `corrector_max_iter` | method identity |
+| Production OT `iterations` | ≤ **5** once ASPC warm | `MAX_SCF 5` sketch | ≤ `corrector_max_iter` | method identity |
 | O–H distances | < **1.8 Å** | — | < 1.8 | no bond explode |
 | PE after seed | < **−100 eV** | — | bound | Frame eV |
 | Seed KE | > 0 | — | non-trivial | stretch-mode seed |
@@ -399,7 +399,7 @@ cpu::electronic::SecondGenCp eval{std::move(gpw), /*aspc_k=*/1,
                                   /*corrector_max_iter=*/5};
 // … seed 2, then production 1 + 2
 const double s2 = eval.method().last_s2();
-const int iters = eval.last_result().iters;
+const int iters = eval.last_result().iterations;
 ```
 
 ### Gates

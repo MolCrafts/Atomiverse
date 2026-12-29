@@ -5,7 +5,7 @@ of PBE: two-body Becke–Johnson (rational) damping with EEQ2019 charges and
 periodic lattice sums, plus the optional Axilrod–Teller–Muto (ATM) three-body
 term at \(s_9 = 1\) (dftd4 `pbe-D4-ATM`). D4 is geometry-only — it never
 enters the Kohn–Sham potential — so it is reported on `GpwResult::e_disp`
-[Hartree], folded into `e_total`, and its analytic gradient and strain
+[Hartree], folded into `energy_ha`, and its analytic gradient and strain
 derivative are added to the ionic forces and cell stress.
 
 `GpwDft::set_dispersion` takes a `gpw::D4` value; its `three_body` adds the
@@ -285,7 +285,7 @@ gpw.set_dispersion(ATV::gpw::D4{});
 
 gpw.build(frame);
 const auto& res = gpw.calc_energy(frame);
-// res.e_disp [Ha] within 1e-8 of the offline dftd4 3.7.0 pin; res.e_total includes e_disp
+// res.e_disp [Ha] within 1e-8 of the offline dftd4 3.7.0 pin; res.energy_ha includes e_disp
 ```
 
 ### Validation

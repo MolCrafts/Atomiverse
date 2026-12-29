@@ -3,7 +3,7 @@
 Tkatchenko–Scheffler (TS) pairwise London dispersion added to Γ-point GPW DFT
 on top of PBE, in the free-atom limit (\(V/V_{\mathrm{free}}=1\)). The
 correction is geometry-only: it never enters the Kohn–Sham potential, is
-reported on `GpwResult::e_disp` [Hartree] and folded into `e_total`, and its
+reported on `GpwResult::e_disp` [Hartree] and folded into `energy_ha`, and its
 analytic ionic forces and cell stress are added to the electronic terms.
 
 `GpwDft::set_dispersion(gpw::TS{})` selects it.
@@ -81,7 +81,7 @@ the hard gate is the pure-RS value.
 
 **Electronic host.** Dispersion is geometry-only; each section still runs a
 short Γ-RKS GPW (PBE, `DZVP-MOLOPT-SR-GTH` + `GTH-PBE-q*`) so `e_disp` is
-materialized on a real `GpwResult` and included in `e_total`. Absolute QS
+materialized on a real `GpwResult` and included in `energy_ha`. Absolute QS
 \(E_{\mathrm{tot}}\) micro-Ha parity vs CP2K is **out of scope**
 (OT/grid/DIIS differences; CP2K has no stock TS).
 
@@ -206,7 +206,7 @@ only on a host with an external TS-capable engine, if product policy requires
 ## gpw-ts-ice — periodic water-dimer TS dispersion energy {#gpw-ts-ice}
 
 Gates the periodic **dispersion energy** of the water-dimer cell against the
-pure-RS pin; `e_disp` is folded into `e_total`.
+pure-RS pin; `e_disp` is folded into `energy_ha`.
 
 ```cpp
 frame.box = ATV::cpu::Box::cubic(12.0);  // Å
@@ -220,7 +220,7 @@ gpw.set_dispersion(ATV::gpw::TS{});  // replaces any other model
 gpw.build(frame);
 const auto& res = gpw.calc_energy(frame);
 // res.e_disp [Ha] within 1e-8 of the offline pure-RS / libMBD-class pin
-// res.e_total includes e_disp
+// res.energy_ha includes e_disp
 ```
 
 ### Validation
@@ -273,7 +273,7 @@ gpw.set_dispersion(ATV::gpw::TS{});
 
 gpw.build(frame);
 const auto& res = gpw.calc_forces(frame);  // SCF + analytic forces → kAtom_f* [eV/Å]
-// res.e_disp [Ha] within 1e-8 of the periodic pin; folded into res.e_total
+// res.e_disp [Ha] within 1e-8 of the periodic pin; folded into res.energy_ha
 // F(ts) − F(plain), converted to Ha/Bohr (÷ units::kHartreePerBohrInEvPerAngstrom),
 // matches ts_per.forces within 1e-7 Ha/Bohr
 ```

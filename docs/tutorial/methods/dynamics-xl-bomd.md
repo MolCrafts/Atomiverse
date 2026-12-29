@@ -112,7 +112,7 @@ sim.set_evaluator_ref(eval);   // borrow: readbacks stay live after run()
 sim.build();
 sim.run(frame, 1);             // warm-up / cold seed
 sim.run(frame, 4);             // production; frame.meta.get(kEnergy) [eV]
-// eval.last_result().{iters, converged, n_kpts, P_k}; eval.method().last_s2()
+// eval.last_result().{iterations, converged, n_kpts, P_k}; eval.method().last_s2()
 ```
 
 The propagators are public primitives (`cpu/electronic/xl_bomd.h`):
@@ -544,7 +544,7 @@ CP2K twin sketch (short NVE Quickstep MD, ASPC-class extrapolation +
 Nuclear forces of the shadow Born–Oppenheimer potential with **no iterative
 SCF** on warm MD steps, on the system of [xl-bomd-water](#xl-bomd-water) (only
 the `XlBomdLinearized{}` tag differs). The pin is the literature shadow-XL / NVE
-envelope plus **`last_result().iters == 0`** on warm steps.
+envelope plus **`last_result().iterations == 0`** on warm steps.
 
 ### Method
 
@@ -555,7 +555,7 @@ envelope plus **`last_result().iters == 0`** on warm steps.
 | 2. One diag | Generalized Fock diagonalization → \(D = q[n]\), \(C_{\mathrm{occ}}\) |
 | 3. Shadow \(E\) | \(\mathcal{E} = \mathrm{Tr}(H D) - \mathrm{Tr}(H n) + E_{\mathrm{KS}}[n]\) → `kEnergy` [eV] |
 | 4. Forces | `internal::gpw_forces_at_density(D, C_occ, H[n])` → eV/Å |
-| 5. XL advance | `xl_->advance(D)` (Table-I \(K=5\)); `last_result().iters = 0`, `converged = true` |
+| 5. XL advance | `xl_->advance(D)` (Table-I \(K=5\)); `last_result().iterations = 0`, `converged = true` |
 
 No DIIS mixing loop and no residual-threshold iteration on warm steps; savings
 apply only after `xl_->ready()` (the cold seed still pays full SCF). Warm steps
@@ -573,7 +573,7 @@ cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 // shadow-BO force path (and turns forces on) at construction.
 cpu::electronic::XlBomdForce eval{std::move(gpw), /*k=*/5,
                                   cpu::electronic::XlBomdLinearized{}};
-// sim.run(frame, 1): cold seed, iters > 0; then 2 chunks × 2 production steps
+// sim.run(frame, 1): cold seed, iterations > 0; then 2 chunks × 2 production steps
 ```
 
 ### Validation
@@ -581,9 +581,9 @@ cpu::electronic::XlBomdForce eval{std::move(gpw), /*k=*/5,
 | Quantity | Atomiverse / pin | Oracle | Tol | Notes |
 | -------- | ---------------: | ------ | --- | ----- |
 | Relative NVE drift \(\delta\) | \(\le 0.10\) | literature shadow-XL / NVE envelope | 0.10 | looser than SCF-XL 0.05 (residual heat) |
-| Warm `last_result().iters` | \(= 0\) | zero iterative SCF | — | product diagnostic |
+| Warm `last_result().iterations` | \(= 0\) | zero iterative SCF | — | product diagnostic |
 | Warm `converged` | true | stationary for shadow functional | — | |
-| Cold seed `iters` | \(> 0\), converged | full SCF seed | — | history not ready until seed |
+| Cold seed `iterations` | \(> 0\), converged | full SCF seed | — | history not ready until seed |
 | PE after seed | \(< -100\) eV | bound H₂O | — | |
 | KE after seed | \(\ge 0\), non-trivial | NVE stretch | — | |
 | \(r_{\mathrm{OH}}\) after production | both \(< 1.8\) Å | soft bond window | — | no dissociation |
@@ -646,7 +646,7 @@ exact UKS spin-degeneracy identity.
 | 2. Diags | `KOrth(S_k)` + `diagonalize_k(H_k^σ)` per (k, σ) → \(D_k^\sigma\), \(\varepsilon_k^\sigma\) (occ 2 RKS / 1 per spin) |
 | 3. Shadow \(E\) | k-weighted formula above → `kEnergy` [eV] |
 | 4. Forces | `internal::gpw_forces_from_scf` on the \((D_k, \varepsilon_k, C_k^{\mathrm{occ}})\) payload → eV/Å |
-| 5. XL advance | `advance(D_k^σ)` per (k, σ); `last_result().iters = 0`, `converged = true` |
+| 5. XL advance | `advance(D_k^σ)` per (k, σ); `last_result().iterations = 0`, `converged = true` |
 
 System: the periodic H₂ of [xl-bomd-kpoints](#xl-bomd-kpoints) at the
 [gpw-bomd-kpoints](dynamics-bomd.md#gpw-bomd-kpoints) pin settings — CUTOFF
@@ -691,8 +691,8 @@ Per-step Pot [Ha]:
 | A/B trace (linearized vs SCF-XL) | ± 1e-3 Ha | **1.099e-4 Ha** |
 | C/B spin-degeneracy identity | ± 1e-4 Ha | **2.31e-8 Ha** |
 | NVE drift envelope | ≤ 0.05 | B 4.056e-3, C 4.056e-3 (A 4.253e-3; CP2K itself 4.4e-3) |
-| Warm steps | `iters == 0`, converged, `n_kpts == 2` | ✓ |
-| Cold seed | full SCF, `iters > 0` | A/B 8 iters, C 7 |
+| Warm steps | `iterations == 0`, converged, `n_kpts == 2` | ✓ |
+| Cold seed | full SCF, `iterations > 0` | A/B 8 iters, C 7 |
 
 Fair wall (same host, OMP=8, single rank):
 
@@ -736,7 +736,7 @@ dual-spin shadow-energy fixed-point identity is unit-pinned.
 | 3. Shadow \(E\) | \(\mathcal{E}\) per the dual-spin formula → `kEnergy` [eV] |
 | 4. Forces | `internal::gpw_forces_at_density(D^α, C^α, H^α, D^β, C^β, H^β)` → eV/Å |
 | 5. ⟨S²⟩ | Löwdin at the shadow densities (Szabo & Ostlund §2.5) |
-| 6. XL advance | `advance(D^σ)` per spin; `last_result().iters = 0`, `converged = true` |
+| 6. XL advance | `advance(D^σ)` per spin; `last_result().iterations = 0`, `converged = true` |
 
 **Why O₂ and not an OH radical?** The OH doublet's cold-seed DIIS is
 pathological in this tree (locks in only at ~196 iterations at every
@@ -761,9 +761,9 @@ cpu::electronic::XlBomdForce eval{std::move(gpw), /*k=*/5,
 | Quantity | Atomiverse / pin | Oracle | Tol | Notes |
 | -------- | ---------------: | ------ | --- | ----- |
 | Relative NVE drift \(\delta\) | \(\le 0.10\); measured **1.8e-07** (8 threads) | literature shadow-XL / NVE envelope | 0.10 | looser than SCF-XL-UKS 0.05 (residual heat) |
-| Warm `last_result().iters` | \(= 0\) | zero iterative SCF | — | product diagnostic |
+| Warm `last_result().iterations` | \(= 0\) | zero iterative SCF | — | product diagnostic |
 | Warm `converged` | true | stationary for shadow functional | — | |
-| Cold seed `iters` | \(> 0\) (~23), converged | full dual-spin SCF seed | — | both spin histories seeded |
+| Cold seed `iterations` | \(> 0\) (~23), converged | full dual-spin SCF seed | — | both spin histories seeded |
 | ⟨S²⟩ (Löwdin, shadow densities) | \([1.5, 2.5]\); measured 2.0047 (seed) → 2.0047 (final) | triplet \(S(S+1)=2\) | window | at seed and every sampled step |
 | PE after seed | \(< -100\) eV | bound O₂ | — | |
 | KE after seed | \(\ge 0\), non-trivial | NVE stretch | — | |

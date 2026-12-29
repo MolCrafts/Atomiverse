@@ -215,7 +215,7 @@ from the `kConserved` channel published by `CpmdConserved` (the snippet under
   the wrapper refuses OT / `xl_bomd` / non-positive \(\mu,\Delta t\).
 - **E2E:** relative \(E_{\mathrm{cons}}\) drift ~8×10⁻⁷ (tol **0.10**) after
   \(T_e\) is engaged, read from `frame.meta[kConserved]`; production
-  `iters==0`; O–H distances < 1.8 Å; PE after warm-up < −100 eV; wall ~32 s.
+  `iterations==0`; O–H distances < 1.8 Å; PE after warm-up < −100 eV; wall ~32 s.
 
 ## cpmd-rhf-h2 — AO-basis CPMD on the SCF methods: RHF / RKS / UHF {#cpmd-rhf-h2}
 
@@ -415,7 +415,7 @@ T_{\mathrm{e}} = T_{\mathrm{e}}^\alpha + T_{\mathrm{e}}^\beta
 \]
 
 After one cold UKS SCF seed, production steps evaluate dual-spin KS
-energy/forces at the current densities (`iters==0`). Spin densities
+energy/forces at the current densities (`iterations==0`). Spin densities
 \(\rho_\alpha,\rho_\beta\); Hartree from the total density; spin-resolved
 **PADE LSD** XC (Goedecker, Teter, Hutter, *Phys. Rev. B* **54**, 1703
 (1996)); dual KS matrices \(H_\alpha,H_\beta\). Occupations are set
@@ -497,7 +497,7 @@ one `CpmdCplx` propagator per sampled Bloch \(k\), complex coefficients
 \(C_k\), with the holonomic constraint \(C_k^\dagger S_k C_k = I\) enforced by
 electronic RATTLE and the velocity constraint killing
 \(\mathrm{Herm}(C_k^\dagger S_k \dot C_k)\). Production steps run at fixed
-density (`iters == 0`). Electronic kinetic energy is
+density (`iterations == 0`). Electronic kinetic energy is
 \(T_e = \sum_k w_k \tfrac12 \mu \lVert \dot C_k\rVert_F^2\).
 
 ### System
@@ -542,7 +542,7 @@ RATTLE, and the spin-diagonal occupancy-1 EOM
 on the spin-resolved KS matrices \(H_k^\alpha / H_k^\beta\) from the
 **dual-spin fixed-density multi-k evaluation** (`max_iter == 0` at the
 propagated \(\{P_k^\alpha, P_k^\beta\}\), exported through the
-`GpwResult::H_ks_k` / `H_ks_k_beta` payload; `iters == 0` on every production
+`GpwResult::H_ks_k` / `H_ks_k_beta` payload; `iterations == 0` on every production
 step). \(T_e = \sum_k w_k \sum_\sigma \tfrac12 \mu \lVert \dot C_k^\sigma
 \rVert_F^2\). Electrons are NVE here; the multi-k electronic thermostat (one NH
 per (k, σ) channel, k-weighted totals) is the `cpmd-thermostat-kpoints` section
@@ -700,7 +700,7 @@ const double Te = eval.last_electronic_ke_ev(); // [eV]
 const double Econs = frame.meta.get(kEnergy) + frame.meta.get(kKinetic) + Te;
 ```
 
-Gates: \(E_{\mathrm{cons}}\) drift ≤ 0.05; production `iters==0`; O–H < 1.8 Å.
+Gates: \(E_{\mathrm{cons}}\) drift ≤ 0.05; production `iterations==0`; O–H < 1.8 Å.
 The orthonormality residual, velocity antisymmetry and evaluator guards have
 no unit test in the tree.
 
@@ -728,7 +728,7 @@ E_{\mathrm{therm}} = \sum_k w_k \sum_\sigma E_{\mathrm{therm}}^{(k,\sigma)}.
 The conserved diagnostic is
 \(E_{\mathrm{ext}} = T_n + T_e + E_{\mathrm{KS}} + E_{\mathrm{therm}}\); nuclei
 stay NVE; production steps use dual-spin fixed-density multi-k KS evals
-(`iters == 0`). System as [cpmd-uks-kpoints](#cpmd-uks-kpoints) (H₂, 12 Bohr ≈
+(`iterations == 0`). System as [cpmd-uks-kpoints](#cpmd-uks-kpoints) (H₂, 12 Bohr ≈
 6.350 Å, UKS \(n_\alpha = n_\beta = 1\), PADE, 100 Ry, 1×1×2 unreduced,
 \(\mu = 400\) a.u., dt 0.1 fs, 1 + 1 + 4 steps) plus the thermostat
 \(K_0 = 10^{-5}\) Ha, \(\tau_e = 50\) fs per (k, σ).

@@ -13,7 +13,7 @@ built from the lookup constructors `GaussianBasis` / `GthPotential`, `cutoff_ry`
 and `xc` as constructor arguments, then `set_dispersion` with an `MBD` or `TS`
 value whose `hirshfeld` is on, `set_k_points`, `set_spin` for UKS, and
 the SCF setters; `build(frame)` → `calc_energy(frame)`. Dispersion lands on
-`GpwResult::e_disp` [Hartree] and is folded into `e_total`; per-atom ratios on
+`GpwResult::e_disp` [Hartree] and is folded into `energy_ha`; per-atom ratios on
 `GpwResult::volume_ratios`. Driver work binds the same configured `GpwDft`
 through `cpu::gpw::GPWEvaluator`, which carries no method parameters of its
 own. All sections are CPU-only and gate the dispersion energy: Γ-UKS O₂,

@@ -13,7 +13,7 @@ combines with open-shell fillings (`set_spin`), Bloch sampling
 eval)`; the no-section variants call the method directly (`build(frame)` →
 `calc_energy(frame)`). Energy on the Frame is **eV** (`kEnergy`); the Hartree total,
 \(\langle S^2\rangle\) and the DFT+U energy are on the result
-(`last_energy_hartree()`, `last_s2()`, `GpwResult::{e_total, e_dftu, s2, n_kpts}`).
+(`last_energy_hartree()`, `last_s2()`, `GpwResult::{energy_ha, e_dftu, s2, n_kpts}`).
 
 The case runs three Γ-point sections, each pinned against a CP2K 2026.1 OT
 twin and each also running the in-tree DIIS twin on the same grids:
@@ -443,7 +443,7 @@ m.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});  // TR-fold → 4 k
 m.set_orbital_transformation(true);
 m.set_plus_u({{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0}});
 m.build(frame);
-const GpwResult& r = m.calc_energy(frame);    // r.e_total, r.e_dftu [Ha], r.n_kpts, r.iters
+const GpwResult& r = m.calc_energy(frame);    // r.energy_ha, r.e_dftu [Ha], r.n_kpts, r.iterations
 
 // A1 / A2: explicit single k instead of the mesh, {{0, 0, 0}} for Γ
 m.set_k_points(ATV::electronic::KPointList{{{0.25, 0.0, 0.0}}, {1.0}});
@@ -490,7 +490,7 @@ ot.set_eps_default(1e-7);
 ot.set_orbital_transformation(true);
 ot.set_k_points(ATV::electronic::KPointList{{{0.25, 0.0, 0.0}}, {1.0}});
 ot.build(frame);
-const auto& ro = ot.calc_energy(frame);       // ro.e_total [Ha]; ro.n_kpts; ro.k_frac
+const auto& ro = ot.calc_energy(frame);       // ro.energy_ha [Ha]; ro.n_kpts; ro.k_frac
 
 // Monkhorst–Pack 2×1×1 with time reversal (A3)
 GpwDft mp{{H}, 100.0, cpu::xc::XCType::PADE};
@@ -536,7 +536,7 @@ m.set_k_points(ATV::electronic::MonkhorstPack{{2, 1, 1}});
 m.set_orbital_transformation(true);
 m.set_plus_u({{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0}});
 m.build(frame);
-const GpwResult& r = m.calc_energy(frame);   // r.e_total, r.e_dftu [Ha], r.s2, r.n_kpts
+const GpwResult& r = m.calc_energy(frame);   // r.energy_ha, r.e_dftu [Ha], r.s2, r.n_kpts
 // A2 class: the explicit point (0.25, 0, 0)
 ```
 
@@ -580,7 +580,7 @@ ot.set_eps_default(1e-7);
 ot.set_orbital_transformation(true);
 ot.set_k_points(ATV::electronic::KPointList{{{0.25, 0.0, 0.0}}, {1.0}});
 ot.build(frame);
-const auto& res = ot.calc_energy(frame);      // res.e_total [Ha]; res.s2; res.n_kpts; res.k_frac
+const auto& res = ot.calc_energy(frame);      // res.energy_ha [Ha]; res.s2; res.n_kpts; res.k_frac
 // A3: folded 2×1×1 mesh; A1: explicit Γ vs real Γ
 ```
 
