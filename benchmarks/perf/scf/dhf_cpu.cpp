@@ -1,3 +1,7 @@
+// atv_perf run --case scf.dhf-cpu --size 8 --threads 1. Eight HCl (16 atoms), 6-31G.
+// AMD EPYC 9655, one active thread each. Best of five after warmup, core guess included.
+// Public Python calc_energy 19.1715 s, PySCF 2.15.1 DHF.scf(dm0=init_guess_by_1e()) 100.917 s.
+// Native call 19.4035 s. Full overlap metric (1e-9), SSLL, no SSSS correction or relaxed check.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/scf/dhf.h"

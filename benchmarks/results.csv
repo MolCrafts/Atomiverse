@@ -115,6 +115,7 @@ scf.counterpoise,cpu,,,,,PySCF,,13.16,,2026-12-28
 scf.cpcm,cpu,,,,,PySCF,,3.80,,2026-12-27
 scf.cvs-eom-ip-ccsd,cpu,,,,,PySCF,,2.71,,2026-12-28
 scf.delta-scf,cpu,28 atoms,,,,PySCF 2.15.1,,2.90,,2026-12-27
+scf.dhf,cpu,"8 HCl (16 atoms), 6-31G, Gaussian nuclei",1,AMD EPYC 9655 96-Core Processor,19.4035,PySCF 2.15.1,100.917,5.20,fa48c4236,2026-12-29
 scf.ea-adc2,cpu,102 AOs,,,,PySCF,,3.97,,2026-12-27
 scf.ee-adc2,cpu,,,,,PySCF,,1.57,,2026-12-27
 scf.eom-ip-ea-ccsd,cpu,,,,,PySCF,,1.35,,2026-12-28
