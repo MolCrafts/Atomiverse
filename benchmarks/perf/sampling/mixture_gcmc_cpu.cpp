@@ -9,8 +9,9 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
-namespace atv_perf
+namespace
 {
+using namespace atv_perf;
 using namespace ATV;
 
 ATV_PERF_CASE(s, {"sampling.mixture-gcmc-cpu",
@@ -68,6 +69,7 @@ ATV_PERF_CASE(s, {"sampling.mixture-gcmc-cpu",
         seen[i] = true;
         ++hosts;
     }
-    s.check_invariant("hosts", hosts - (n - (n + 4) / 5), 0, "count", "All original hosts remain in place");
+    const int expected_hosts = n - (n + 4) / 5;
+    s.check_invariant("hosts", hosts - expected_hosts, 0, "count", "All original hosts remain in place");
 }
-} // namespace atv_perf
+} // namespace

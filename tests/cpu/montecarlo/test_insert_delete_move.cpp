@@ -200,8 +200,9 @@ TEST(InsertDeleteMove, LaunchSelectsUniformGuestRankAndRestoresHostAfterCompacti
             EXPECT_DOUBLE_EQ(h.txn.require_log_proposal_ratio(), std::log(2.0 / 4));
             const int index = rank(reference);
             ++deleted[index];
-            EXPECT_EQ(h.frame.span(kAtom_tag)[2 * index], before.span(kAtom_tag)[3]);
-            EXPECT_EQ(h.frame.span(kAtom_mass)[2 * index], 12);
+            const int victim = 2 * index;
+            EXPECT_EQ(h.frame.span(kAtom_tag)[victim], before.span(kAtom_tag)[3]);
+            EXPECT_EQ(h.frame.span(kAtom_mass)[victim], 12);
             h.frame.copy_row(3, 1); // trial halo overwrites the freed slot
         }
         h.txn.rollback(h.frame);

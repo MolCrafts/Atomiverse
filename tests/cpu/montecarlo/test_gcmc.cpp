@@ -123,6 +123,7 @@ TEST(GcmcMetropolis, AfterStagesUsesGuestPopulationOnceInEachDirection)
     // Frenkel & Smit §5.6.1, T=m=1, V=512, zV=4. Insert into one guest and
     // one host or delete from two guests and one host. Bracket the same draw.
     for (const auto verb : {Verb::Insert, Verb::Delete})
+    {
         for (const double factor : {0.99, 1.01})
         {
             PolicyHarness h;
@@ -143,4 +144,5 @@ TEST(GcmcMetropolis, AfterStagesUsesGuestPopulationOnceInEachDirection)
             h.frame.meta.get(kEnergy) = std::log(prefactor / (draw * factor));
             EXPECT_EQ(policy.after_stages(h.state()), factor > 1 ? Outcome::Commit : Outcome::Rollback);
         }
+    }
 }

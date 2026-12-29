@@ -86,7 +86,6 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
         txn->begin(Transaction::Verb::Insert, ctx.frame);
         txn->set_log_proposal_ratio(guests == count ? 0.0 : std::log((count + 1.0) / (guests + 1.0)));
         txn->set_exchange_mass(mass_);
-        const int nlocal = ctx.frame.nlocal();
         // The new owner row takes the first ghost slot; the trial's own
         // exchange/borders rebuild the shell behind it, but `set_nlocal` still
         // checks owners + ghosts.
@@ -112,7 +111,7 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
             ctx.frame.has("atoms", kAtom_atomic_number.key) ? ctx.frame.span(kAtom_atomic_number).data() : nullptr;
         TagInt* __restrict sp_tag = ctx.frame.span(kAtom_tag);
 
-        const int slot = nlocal;
+        const int slot = count;
         const double u0 = u01(*rng);
         const double u1 = u01(*rng);
         const double u2 = u01(*rng);
@@ -137,42 +136,41 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
         if (sp_species)
             sp_species[slot] = atomic_number_;
         sp_tag[slot] = ctx.frame.acquire_tag();
-        ctx.frame.set_nlocal(nlocal + 1);
+        ctx.frame.set_nlocal(count + 1);
+        return;
     }
-    else
+
+    if (guests == 0)
     {
-        // ── Delete a uniformly chosen guest ──────────────────────────────
-        const int nlocal = ctx.frame.nlocal();
-        if (guests == 0)
-        {
-            // "A trial deletion from N = 0 is simply rejected" — empty
-            // proposal; the policy rolls it back without a Boltzmann draw.
-            txn->begin(Transaction::Verb::None, ctx.frame);
-            return;
-        }
-        // Select a guest rank without allocating an index list or drawing once per row.
-        std::uniform_int_distribution<int> pick(0, guests - 1);
-        int rank = pick(*rng);
-        int victim = rank;
-        if (guests != count)
-        {
-            for (victim = 0; victim < count; ++victim)
-                if (is_guest(victim) && rank-- == 0)
-                    break;
-        }
-        txn->begin(Transaction::Verb::Delete, ctx.frame);
-        txn->set_log_proposal_ratio(guests == count ? 0.0 : std::log(static_cast<double>(guests) / count));
-        txn->set_exchange_mass(mass_);
-        txn->record_touch(ctx.frame, victim); // full row, topology included
-        // The compaction survivor's source row becomes the first ghost slot
-        // once nlocal drops, and the trial's borders overwrite it with a
-        // periodic image. Rollback must restore it from the patch too, or the
-        // survivor comes back as an image of some other atom — on top of it.
-        if (victim != nlocal - 1)
-            txn->record_touch(ctx.frame, nlocal - 1);
-        ctx.frame.copy_row(victim, nlocal - 1);
-        ctx.frame.set_nlocal(nlocal - 1);
+        // "A trial deletion from N = 0 is simply rejected" — empty
+        // proposal; the policy rolls it back without a Boltzmann draw.
+        txn->begin(Transaction::Verb::None, ctx.frame);
+        return;
     }
+    // Select a guest rank without allocating an index list or drawing once per row.
+    std::uniform_int_distribution<int> pick(0, guests - 1);
+    int rank = pick(*rng);
+    int victim = rank;
+    if (guests != count)
+    {
+        for (victim = 0; victim < count; ++victim)
+        {
+            if (is_guest(victim) && rank-- == 0)
+                break;
+        }
+    }
+    txn->begin(Transaction::Verb::Delete, ctx.frame);
+    txn->set_log_proposal_ratio(guests == count ? 0.0 : std::log(static_cast<double>(guests) / count));
+    txn->set_exchange_mass(mass_);
+    txn->record_touch(ctx.frame, victim); // full row, topology included
+    // The compaction survivor's source row becomes the first ghost slot
+    // once nlocal drops, and the trial's borders overwrite it with a
+    // periodic image. Rollback must restore it from the patch too, or the
+    // survivor comes back as an image of some other atom — on top of it.
+    if (victim != count - 1)
+        txn->record_touch(ctx.frame, count - 1);
+    ctx.frame.copy_row(victim, count - 1);
+    ctx.frame.set_nlocal(count - 1);
 }
 
 } // namespace ATV::cpu::mc
