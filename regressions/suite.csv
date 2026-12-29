@@ -63,6 +63,7 @@ potentials.wca,force-fields/wca-yukawa
 potentials.yukawa,force-fields/wca-yukawa
 potentials.zbl,force-fields/zbl-screened-nuclear-repulsion
 pw.cutoff,dft/plane-wave-dft
+pw.phonon,dft/fd-phonons-ω-q
 pw.pw,dft/plane-wave-dft
 scf.basis,hartree-fock/rhf-molecular-energy
 scf.configurations,post-hf/casscf

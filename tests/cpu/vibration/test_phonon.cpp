@@ -1,8 +1,5 @@
 /// @file tests/cpu/vibration/test_phonon.cpp
-/// @brief Unit tests of `cpu::vib::Phonon` (cpu/vibration/phonon.h): build-time
-///        wiring of a GPW force source without a NeighborList.
-///
-/// Full FD spectrum is the e2e regression `reg_gpw-fd-phonon-si` (6N SCF).
+/// @brief Force-call budget, frame isolation and GPW wiring for Phonon.
 
 #include <gtest/gtest.h>
 

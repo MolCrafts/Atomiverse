@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, Case, cases, method
+from catalog import FORCE, Case, cases, method, pw
 from systems import System, argon_crystal, chain, water
 
 
@@ -44,6 +44,13 @@ def _sw_phonon(system):
     return driver.run(system.frame()).hessian
 
 
+def _pw_phonon(system):
+    frame = system.frame()
+    driver = atv.vibration.Phonon()
+    driver.set_evaluator(pw(frame))
+    return driver.run(frame).hessian
+
+
 @dataclass(frozen=True)
 class Curvature(Case):
     name: str
@@ -62,6 +69,7 @@ ROWS = [
     Curvature("rhf-analytic", water, _rhf, "rhf", (), 1e-4),
     Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
     Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),
+    Curvature("phonon", method("pw").system, _pw_phonon, "pw", ("ATV_BUILD_VIB",), 1e-3),
     Curvature("rrho-springs", chain, _rrho_springs, "rrho-springs", ("ATV_BUILD_VIB",), 1e-8),
     Curvature("lj-phonon", argon_crystal, _phonon, "lj", ("ATV_BUILD_VIB",), 1e-5),
     # Complex-step derivatives of the Si energy give directional errors of

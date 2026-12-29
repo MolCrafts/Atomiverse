@@ -169,6 +169,12 @@ including translations. Pass unit reciprocal coordinates to
 ``PhononDispersion().set_qfrac`` and call ``compute(result, frame)`` on that
 path for a ``PhononDispersionResult`` in cm⁻¹.
 
+For plane-wave forces, pass a configured ``atv.pw.PW`` to
+``Phonon.set_evaluator`` before the first run. The driver keeps it alive.
+Use a periodic frame and set the electronic grid and k points for the
+expanded cell. Each displaced SCF must converge. The fixed-cell result
+contains supercell Γ wavenumbers in cm⁻¹ and force constants in eV/Å².
+
 These names exist on an extension built with the ``vib`` module
 (``ATV_BUILD_VIB=ON``); on one built without it, importing this module raises
 ``MissingDomainError`` (an ``ImportError``) naming the flag.
