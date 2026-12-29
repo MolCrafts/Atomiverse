@@ -1,0 +1,276 @@
+/// @file cpu/potentials/agni.cpp
+/// @brief Botu and Ramprasad, Phys. Rev. B 92, 094306 (2015) and Tran et al., J. Phys. Chem. C 123, 20715 (2019).
+#include "atomiverse/cpu/potentials/agni.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <numbers>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <string_view>
+#include <xsimd/xsimd.hpp>
+
+#include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
+
+namespace ATV::cpu
+{
+namespace
+{
+using Batch = xsimd::batch<double>;
+constexpr auto lanes = Batch::size;
+
+bool next_record(std::istream& input, std::istringstream& record)
+{
+    std::string line;
+    while (std::getline(input, line))
+    {
+        const auto comment = line.find('#');
+        if (comment != std::string::npos)
+        {
+            std::istringstream header(line.substr(comment + 1));
+            std::string token;
+            while (header >> token)
+            {
+                if (token == "UNITS:" && (!(header >> token) || token != "metal"))
+                    throw std::invalid_argument("AGNI: require UNITS: metal");
+            }
+            line.resize(comment);
+        }
+        record.clear();
+        record.str(line);
+        if (record >> std::ws && !record.eof())
+            return true;
+    }
+    return false;
+}
+
+double number(std::istream& record)
+{
+    double value{};
+    if (!(record >> value) || !std::isfinite(value) || (!record.eof() && !std::isspace(record.peek())))
+        throw std::invalid_argument("AGNI: expected a finite number");
+    return value;
+}
+
+double gaussian_scale(double width)
+{
+    const double scale = -0.5 / (width * width);
+    if (!(width > 0 && scale < 0 && std::isfinite(scale)))
+        throw std::invalid_argument("AGNI: supply a positive Gaussian width");
+    return scale;
+}
+} // namespace
+
+AGNI::AGNI(const std::string& text, const std::map<int, std::string>& mapping)
+{
+    if (mapping.size() != 1 || mapping.begin()->first < 1 || mapping.begin()->first > 118)
+        throw std::invalid_argument("AGNI: map one atomic number (1..118) to the model element");
+    species_ = mapping.begin()->first;
+    std::istringstream input(text);
+    std::istringstream record;
+    std::set<std::string> seen;
+    std::size_t count{};
+    double width{};
+    while (next_record(input, record))
+    {
+        std::string key;
+        record >> key;
+        if (!seen.insert(key).second)
+            throw std::invalid_argument("AGNI: duplicate field " + key);
+        if (key == "element" || key == "interaction")
+        {
+            std::string label;
+            if (!(record >> label) || label != mapping.begin()->second)
+                throw std::invalid_argument("AGNI: element and interaction must match the mapped label");
+        }
+        else if (key == "eta")
+        {
+            while (record >> std::ws && !record.eof())
+                eta_.push_back(number(record));
+        }
+        else if (key == "generation")
+            record >> generation_;
+        else if (key == "Rc")
+            cutoff_ = number(record);
+        else if (key == "gwidth")
+            width = number(record);
+        else if (key == "sigma")
+            kernel_scale_ = gaussian_scale(number(record));
+        else if (key == "b")
+            bias_ = number(record);
+        else if (key == "n_train")
+            record >> count;
+        else if (key == "Rs" || key == "neighbors" || key == "lambda")
+            number(record);
+        else if (key != "endVar" && (key != "n_elements" || number(record) != 1))
+            throw std::invalid_argument("AGNI: unknown field or non-elemental model: " + key);
+        std::string extra;
+        if (record.bad() || (record.fail() && !record.eof()) || record >> extra)
+            throw std::invalid_argument("AGNI: invalid field " + key);
+        if (key == "endVar")
+            break;
+    }
+    for (const auto* field :
+         {"n_elements", "element", "interaction", "generation", "eta", "Rc", "n_train", "sigma", "b", "endVar"})
+    {
+        if (!seen.contains(field))
+            throw std::invalid_argument(std::string("AGNI: missing field ") + field);
+    }
+    if ((generation_ != 1 && generation_ != 2) || (generation_ == 1 && seen.contains("gwidth")))
+        throw std::invalid_argument("AGNI: use generation 1 or generation 2 with gwidth");
+    if (cutoff_ <= 0 || !std::isfinite(cutoff_ * cutoff_) || eta_.empty() ||
+        std::ranges::any_of(eta_, [](double e) { return e <= 0; }))
+        throw std::invalid_argument("AGNI: require positive Rc and eta values");
+    if (generation_ == 2)
+    {
+        radial_scale_ = gaussian_scale(width);
+        for (const auto e : eta_)
+        {
+            const double norm = 1 / (e * e * width * std::sqrt(2 * std::numbers::pi));
+            if (!(norm > 0 && std::isfinite(norm)))
+                throw std::invalid_argument("AGNI: invalid radial normalization");
+            normalization_.push_back(norm);
+        }
+    }
+    const auto dim = eta_.size();
+    // Even single-digit records need at least one character per feature. Bound allocations by the input.
+    if (!count || count > text.size() / (dim + 2) || count + lanes > training_.max_size() / dim)
+        throw std::invalid_argument("AGNI: invalid training dimensions");
+    const auto padded = (count + lanes - 1) / lanes * lanes;
+    weights_.resize(padded);
+    training_.resize(padded * dim);
+    std::vector<double> row;
+    for (std::size_t t = 0; t < count; ++t)
+    {
+        if (!next_record(input, record))
+            throw std::invalid_argument("AGNI: missing training row");
+        row.clear();
+        while (record >> std::ws && !record.eof())
+            row.push_back(number(record));
+        if (row.size() != dim + 2 && row.size() != dim + 3)
+            throw std::invalid_argument("AGNI: expected [index] features target weight");
+        const auto offset = row.size() - dim - 2;
+        if (offset && (row.front() < 0 || row.front() != std::floor(row.front())))
+            throw std::invalid_argument("AGNI: invalid training index");
+        for (std::size_t k = 0; k < dim; ++k)
+            training_[(t / lanes * dim + k) * lanes + t % lanes] = row[offset + k];
+        weights_[t] = row.back();
+    }
+    if (next_record(input, record))
+        throw std::invalid_argument("AGNI: unexpected extra training rows");
+}
+
+void AGNI::build(const BuildContext& ctx)
+{
+    if (std::string_view(ctx.runtime.units.name()) != "metal")
+        throw std::invalid_argument("AGNI: set units to metal");
+    scratch_.resize(3 * eta_.size() * device::max_team());
+}
+
+void AGNI::launch(const LaunchContext& ctx)
+{
+    if (!ctx.forces_requested)
+        return;
+    if (!ctx.runtime.md.full_pair_list)
+        throw std::runtime_error("AGNI: install a full neighbor list");
+    const auto& frame = ctx.frame;
+    if (!frame.has("atoms", kAtom_atomic_number.key))
+        throw std::invalid_argument("AGNI: set atomic_number on every atom");
+    const auto species = frame.span(kAtom_atomic_number);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        if (species[i] != species_)
+            throw std::invalid_argument("AGNI: every atomic_number must match the model");
+    }
+    if (generation_ == 1)
+        evaluate<false>(ctx);
+    else
+        evaluate<true>(ctx);
+}
+
+template <bool Shifted>
+void AGNI::evaluate(const LaunchContext& ctx)
+{
+    const auto& pairs = *ctx.runtime.md.full_pair_list;
+    auto& frame = ctx.frame;
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    const auto fx = frame.span(kAtom_fx);
+    const auto fy = frame.span(kAtom_fy);
+    const auto fz = frame.span(kAtom_fz);
+    const auto dim = eta_.size();
+    const double limit = cutoff_ * cutoff_;
+    const double frequency = std::numbers::pi / cutoff_;
+    const int threads = static_cast<int>(scratch_.size() / (3 * dim));
+#pragma omp parallel for schedule(static) num_threads(threads) if (threads > 1)
+    for (int ii = 0; ii < pairs.inum; ++ii)
+    {
+        int thread = 0;
+#ifdef _OPENMP
+        thread = omp_get_thread_num();
+#endif
+        double* vx = scratch_.data() + thread * 3 * dim;
+        double* vy = vx + dim;
+        double* vz = vy + dim;
+        std::fill_n(vx, 3 * dim, 0.);
+        const int i = pairs.ilist[ii];
+        const int first = pairs.firstneigh[i];
+        for (int n = 0; n < pairs.numneigh[i]; ++n)
+        {
+            const int j = pairs.neighbors[first + n];
+            const double dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
+            const double q = dx * dx + dy * dy + dz * dz;
+            if (!(q > 0 && q < limit))
+                continue;
+            const double r = std::sqrt(q);
+            const double w = (1 + std::cos(frequency * r)) / (2 * r);
+            for (std::size_t k = 0; k < dim; ++k)
+            {
+                double radial{};
+                if constexpr (Shifted)
+                {
+                    const double d = r - eta_[k];
+                    radial = normalization_[k] * std::exp(radial_scale_ * d * d);
+                }
+                else
+                    radial = std::exp(-eta_[k] * q);
+                vx[k] += dx * w * radial;
+                vy[k] += dy * w * radial;
+                vz[k] += dz * w * radial;
+            }
+        }
+        // One lane per training row. Share each feature load across axes and fold in file order
+        // to preserve cancellation in the signed weights. Padded lanes have zero weight.
+        std::array<double, 3> force{};
+        for (std::size_t t = 0; t < weights_.size(); t += lanes)
+        {
+            Batch sx(0.), sy(0.), sz(0.);
+            for (std::size_t k = 0; k < dim; ++k)
+            {
+                const Batch ref = Batch::load_unaligned(training_.data() + t * dim + k * lanes);
+                const Batch a = Batch(vx[k]) - ref, b = Batch(vy[k]) - ref, c = Batch(vz[k]) - ref;
+                sx += a * a;
+                sy += b * b;
+                sz += c * c;
+            }
+            const Batch weight = Batch::load_unaligned(weights_.data() + t);
+            std::array<double, lanes> terms{};
+            const std::array distances{sx, sy, sz};
+            for (std::size_t axis = 0; axis < 3; ++axis)
+            {
+                (weight * xsimd::exp(distances[axis] * Batch(kernel_scale_))).store_unaligned(terms.data());
+                for (const double term : terms)
+                    force[axis] += term;
+            }
+        }
+        fx[i] += force[0] + bias_;
+        fy[i] += force[1] + bias_;
+        fz[i] += force[2] + bias_;
+    }
+}
+} // namespace ATV::cpu

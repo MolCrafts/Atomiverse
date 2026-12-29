@@ -930,6 +930,7 @@ _MD_EVALUATORS = (
     _cpp.PairZBL,
     _cpp.PairSDK,
     _cpp.StillingerWeber,
+    _cpp.AGNI,
     _cpp.Tersoff,
 )
 if has_domain("kspace"):

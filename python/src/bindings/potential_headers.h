@@ -3,6 +3,7 @@
 ///        `.gitattributes` merges this file line by line (merge=union).
 #pragma once
 // clang-format off
+#include "atomiverse/cpu/potentials/agni.h"
 #include "atomiverse/cpu/potentials/angle_charmm.h"
 #include "atomiverse/cpu/potentials/angle_cosine.h"
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
