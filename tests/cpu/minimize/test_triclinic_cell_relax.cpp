@@ -45,7 +45,8 @@ TEST(TriclinicCellRelax, LaunchHalvesShearBeforeClampingAndMapsAffinely)
         cpu::minimizer::TriclinicCellRelax cell(4, 0.0625, 1);
         cell.build({ctx, frame});
         cell.launch({ctx, frame, slot_of(minimizer::Phase::search_direction), 0});
-        EXPECT_EQ(cell.stress_residual(), 0.0625);
+        EXPECT_EQ(cell.applied_strain(), 0.0625);
+        EXPECT_EQ(cell.stress_residual(), 20.0 / 512);
         cell.launch({ctx, frame, slot_of(minimizer::Phase::line_search), 0});
         const double map[3][3] = {{129, 6 * sign, -4 * sign}, {6 * sign, 126, 8 * sign}, {-4 * sign, 8 * sign, 131}};
         const double xyz[] = {frame.span(kAtom_x)[0], frame.span(kAtom_y)[0], frame.span(kAtom_z)[0]};

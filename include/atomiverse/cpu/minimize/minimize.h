@@ -52,7 +52,9 @@
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/driver/driver.h"
+#include "atomiverse/cpu/minimize/anisotropic_cell_relax.h"
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
+#include "atomiverse/cpu/minimize/triclinic_cell_relax.h"
 #ifdef ATV_HAS_MOLPY
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #endif
@@ -164,14 +166,31 @@ class Minimize : public Driver<ATV::minimizer::Phase>
 
     void install_defaults() override
     {
-        // A Minimize with only stop guards would never converge — the optimizer publishes
-        // metrics and nobody judges them. So the PRESET supplies the policy it is a
-        // preset for. This is what "MD-style pipelines become a default-constructed
-        // driver + criterion" means in practice: the class contributes a default, not a
-        // category.
-        //
-        // Textbook defaults; override wholesale with
-        // `opt.add_criterion(cpu::ForceConverged{ftol, ...})` before build().
+        // The same optimizer occurs once per bound phase. Resolve by value
+        // on every build, including after replacement of a borrowed optimizer.
+        std::optional<StressTarget> objective;
+        this->for_each_pending([&](const cpu::Component& c) {
+            if (const auto* tri = dynamic_cast<const TriclinicCellRelax*>(&c))
+                objective = tri->target();
+            if (const auto* ortho = dynamic_cast<const AnisotropicCellRelax*>(&c);
+                ortho && ortho->has_component_target())
+                objective = ortho->target();
+        });
+        bool has_stress = false;
+        for (auto* criterion : this->criteria_)
+        {
+            if (auto* stress = dynamic_cast<StressConverged*>(criterion))
+            {
+                stress->resolve_target(objective);
+                has_stress = true;
+            }
+        }
+        if (objective && !has_stress)
+        {
+            StressConverged stress;
+            stress.resolve_target(objective);
+            this->add_criterion(std::move(stress));
+        }
         if (!this->has_convergence_criterion())
             this->add_criterion(cpu::ForceConverged{});
 
