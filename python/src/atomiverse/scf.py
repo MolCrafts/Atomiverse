@@ -182,7 +182,9 @@ Constructors
     Use ``TDA(rhf)`` for isolated singlet excitations or a callable returning
     energies in eV, a skew velocity coupling in inverse fs and real orthonormal
     state columns in a fixed basis. Each root must have a unique absolute overlap
-    above 0.8. The path is prescribed and no surface hops occur.
+    above 0.8. The path is prescribed and no surface hops occur. The read-only
+    properties ``evaluator`` and ``initial_amplitudes`` return the supplied evaluator
+    and an independent copy of the starting vector, respectively.
 
 ``TDHF(rhf).solve(n_states, channel=ExcitationChannel.singlet)``
     Full response including de-excitations on the retained RHF reference.

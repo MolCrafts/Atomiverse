@@ -279,9 +279,12 @@ coherence = c[:, 0] * c[:, 1].conj()
 print(populations[-1], coherence[-1])
 ```
 
-Each run starts from the normalized input vector. Its length selects the
-lowest singlets, starting with the first excitation. The returned complex
-array includes the initial row and owns its data. The reference retains
+The read-only property `path.evaluator` returns the supplied solver or callable.
+`path.initial_amplitudes` returns a copy of the normalized input vector.
+Editing the copy leaves the starting state of every run unchanged.
+The vector length selects the lowest singlets, starting with the first
+excitation. The returned complex array includes the initial row and owns
+its data. The reference retains
 its previous result. No forces feed back into the path and no hops occur.
 
 For a model, replace `atv.scf.TDA(rhf)` with a function of a Frame copy.

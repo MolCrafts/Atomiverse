@@ -62,6 +62,8 @@ RealMatrix cis_overlap(const RealMatrix& m, int o, const RealMatrix& left, const
     return std::exp(2 * logdet) * dot(left, xt::transpose(transformed));
 }
 
+namespace
+{
 RootMatch match_root(const RealMatrix& overlap, size_t row)
 {
     const size_t columns = overlap.shape()[1];
@@ -81,6 +83,7 @@ RootMatch match_root(const RealMatrix& overlap, size_t row)
         throw std::runtime_error("TDA NAC: ambiguous root assignment");
     return {found, std::copysign(1., overlap(row, found))};
 }
+} // namespace
 
 std::vector<RootMatch> match_roots(const RealMatrix& overlap, size_t count)
 {
@@ -106,6 +109,6 @@ double aligned_difference(const RealMatrix& overlap, int i, int j)
     const auto b = match_root(overlap, j);
     if (a.column == b.column)
         throw std::runtime_error("TDA NAC: duplicate root assignment");
-    return b.sign * overlap(i, b.column) - a.sign * overlap(j, a.column);
+    return aligned_difference(overlap, i, j, a, b);
 }
 } // namespace ATV::cpu::scf::internal

@@ -35,6 +35,21 @@ def constant(frame):
     return [HBAR, 3 * HBAR], [[0, 0.75], [-0.75, 0]], np.eye(2)
 
 
+def test_constructor_properties_are_read_only_and_amplitudes_are_copied():
+    initial = np.array([0.6j, 0.8])
+    method = atv.scf.AdiabaticPropagation(constant, initial)
+    assert method.evaluator is constant
+    with pytest.raises(AttributeError):
+        method.evaluator = constant
+    with pytest.raises(AttributeError):
+        method.initial_amplitudes = initial
+    amplitudes = method.initial_amplitudes
+    np.testing.assert_array_equal(amplitudes, initial)
+    amplitudes[:] = 0
+    np.testing.assert_array_equal(method.initial_amplitudes, initial)
+    np.testing.assert_array_equal(method.run([water()], [0])[0], initial)
+
+
 def test_run_exact_population_and_complex_coherence():
     frame = water()
     frame.meta["energy"] = 10.0
@@ -160,6 +175,7 @@ def test_run_preserves_reference_and_stationary_frame():
     np.testing.assert_allclose(roots, EXCITATIONS, rtol=1e-8, atol=0)
     initial = np.array([0.8, 0.6j])
     path = atv.scf.AdiabaticPropagation(cis, initial)
+    assert path.evaluator is cis
     times = np.array([0, 0.1, 0.3])
     c = path.run([frame] * len(times), times)
     expected = initial * np.exp(-1j * times[:, None] * EXCITATIONS / HBAR)

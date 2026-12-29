@@ -1,7 +1,6 @@
 #pragma once
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
-#include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "owned_buffer.h"
 #include "scf_headers.h"
@@ -19,13 +18,21 @@ class AdiabaticHandle
     using Array = nb::ndarray<nb::numpy, Complex, nb::ndim<2>>;
 
   public:
-    AdiabaticHandle(nb::handle evaluator, std::vector<Complex> initial)
-        : evaluator_(evaluator), method_(std::move(initial))
+    AdiabaticHandle(nb::object evaluator, std::vector<Complex> initial)
+        : evaluator_(std::move(evaluator)), method_(std::move(initial))
     {
         if (!nb::isinstance<CIS>(evaluator_) && !PyCallable_Check(evaluator_.ptr()))
         {
             throw std::invalid_argument("Supply TDA(RHF) or a callable electronic model");
         }
+    }
+
+    [[nodiscard]] nb::object evaluator() const { return evaluator_; }
+
+    [[nodiscard]] auto initial_amplitudes() const
+    {
+        const auto values = method_.initial_amplitudes();
+        return to_owned_array<nb::ndarray<nb::numpy, Complex, nb::ndim<1>>>(values, {values.size()});
     }
 
     [[nodiscard]] Array run(const std::vector<nb::object>& inputs, const std::vector<double>& times) const
@@ -35,13 +42,6 @@ class AdiabaticHandle
         for (const auto& input : inputs)
         {
             auto ref = borrow_molpy_frame(input);
-            for (const auto* key : {"vx", "vy", "vz"})
-            {
-                if (!has_molpy_column(*ref, "atoms", key))
-                {
-                    throw std::invalid_argument("Supply atoms.vx, vy and vz on every Frame");
-                }
-            }
             frames.push_back(cpu::from_molpy(*ref));
         }
         Propagation::Evaluator evaluator = Propagation::Model([&](const cpu::Frame& frame) {
@@ -96,7 +96,7 @@ class AdiabaticHandle
         }
         return out;
     }
-    nb::handle evaluator_; // keep_alive on the Python instance
+    nb::object evaluator_;
     Propagation method_;
 };
 
@@ -107,8 +107,11 @@ inline void bind_adiabatic_propagation(nb::module_& m)
                                 "singlets or a callable returning (energies [eV], skew coupling [1/fs], real "
                                 "orthonormal state columns in a fixed basis) for a Frame copy. The normalized "
                                 "initial amplitudes define the first sample's state order and phases.")
-        .def(nb::init<nb::handle, std::vector<std::complex<double>>>(), nb::arg("evaluator"),
-             nb::arg("initial_amplitudes"), nb::keep_alive<1, 2>())
+        .def(nb::init<nb::object, std::vector<std::complex<double>>>(), nb::arg("evaluator"),
+             nb::arg("initial_amplitudes"))
+        .def_prop_ro("evaluator", &AdiabaticHandle::evaluator, "The supplied singlet solver or callable.")
+        .def_prop_ro("initial_amplitudes", &AdiabaticHandle::initial_amplitudes,
+                     "An independent complex array of the normalized starting amplitudes.")
         .def("run", &AdiabaticHandle::run, nb::arg("frames"), nb::arg("times_fs"),
              "Return owned complex amplitudes (samples, states), starting fresh. Supply "
              "ordered atoms with atomic_number and vx, vy, vz in Frame units and increasing "

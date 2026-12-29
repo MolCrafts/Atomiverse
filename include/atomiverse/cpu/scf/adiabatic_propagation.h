@@ -31,6 +31,10 @@ class AdiabaticPropagation
     /// @param initial_amplitudes Normalized complex vector (dimensionless).
     explicit AdiabaticPropagation(std::vector<std::complex<double>> initial_amplitudes);
 
+    /// @brief Inspect the normalized state used at the start of every run.
+    /// @return Read-only view of the dimensionless amplitudes in first-sample order.
+    [[nodiscard]] std::span<const std::complex<double>> initial_amplitudes() const noexcept { return initial_; }
+
     /// @brief Propagate on consecutive geometries with unique absolute overlaps above 0.8.
     /// @param frames Ordered atoms with species, positions and velocities in Frame units.
     /// @param times_fs Strictly increasing finite sample times [fs].

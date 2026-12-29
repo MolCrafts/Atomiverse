@@ -171,7 +171,7 @@ RealMatrix AdiabaticPropagation::velocity_coupling(const TDA<RHF>& solver, const
         {
             for (size_t j = 0; j < i; ++j)
             {
-                const double diff = roots[j].sign * o(i, roots[j].column) - roots[i].sign * o(j, roots[i].column);
+                const double diff = internal::aligned_difference(o, i, j, roots[i], roots[j]);
                 tau(i, j) += sign * diff * speed / (4 * internal::nac_step);
                 tau(j, i) = -tau(i, j);
             }
