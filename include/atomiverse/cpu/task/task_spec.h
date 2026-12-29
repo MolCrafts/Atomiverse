@@ -1232,6 +1232,60 @@ inline bool operator==(const JointIsotropicRelaxParams& a, const JointIsotropicR
            a.max_scale == b.max_scale && a.bulk_mod == b.bulk_mod;
 }
 
+/// @brief Mirrors all five `cpu::ForceConverged` constructor tolerances.
+///
+/// The fixed-cell stop policy, and the one a `MinimizeTask` carries unless it
+/// says otherwise. **All five** tests must hold at once for the criterion to
+/// report convergence: a geometry is converged when the forces are small, the
+/// last step moved almost nothing, and the energy stopped changing. The
+/// displacement pair is skipped on an iteration where no previous geometry
+/// exists to difference against.
+struct ForceConvergedParams
+{
+    /// @brief Largest per-atom force magnitude allowed [style force].
+    double ftol = 0.05;
+    /// @brief Root-mean-square force over all atoms allowed [style force].
+    double rms_ftol = 0.03;
+    /// @brief Largest per-atom displacement of the last step allowed [length].
+    double max_dtol = 0.002;
+    /// @brief Root-mean-square displacement of the last step allowed [length].
+    double rms_dtol = 0.001;
+    /// @brief Energy change between the last two iterations allowed [style energy].
+    double etol = 1e-5;
+};
+inline bool operator==(const ForceConvergedParams& a, const ForceConvergedParams& b)
+{
+    return a.ftol == b.ftol && a.rms_ftol == b.rms_ftol && a.max_dtol == b.max_dtol && a.rms_dtol == b.rms_dtol &&
+           a.etol == b.etol;
+}
+
+/// @brief Mirrors both `cpu::PressureConverged` constructor arguments.
+///
+/// The termination test of an isotropic variable-cell run: it reads the
+/// extensive Voigt virial `kStress` [style energy] plus the box volume, forms
+/// `P = tr(W)/(3V)` [style pressure], and declares convergence once `|P − P_target|`
+/// falls below `ptol`. Every producer writes that same extensive convention
+/// (`core/frame_schema.h`); `StressConvergedParams` reads the identical key
+/// and divides by the identical volume, and differs only in judging each
+/// diagonal component separately instead of their mean.
+///
+/// Only the TOLERANCE carries an invariant: `cpu::PressureConverged` throws on
+/// `ptol <= 0` and on nothing else, so a negative target (a tensile setpoint)
+/// is a perfectly legal payload while a non-positive tolerance is refused at
+/// `TaskSpec` construction rather than at materialization.
+struct PressureConvergedParams
+{
+    /// @brief Target pressure [style pressure]; 0 is a relaxed cell.
+    double P_target = 0.0;
+    /// @brief Absolute pressure tolerance [style pressure]; must be > 0, or
+    ///        `units::kStyleDefault` (1e-5 eV/Å³ in the run's style).
+    double ptol = units::kStyleDefault;
+};
+inline bool operator==(const PressureConvergedParams& a, const PressureConvergedParams& b)
+{
+    return a.P_target == b.P_target && a.ptol == b.ptol;
+}
+
 /// @brief Stress objective and strict tolerance [style pressure].
 /// An omitted objective follows a component-target optimizer, otherwise
 /// it tests the three normal pressures against zero.
