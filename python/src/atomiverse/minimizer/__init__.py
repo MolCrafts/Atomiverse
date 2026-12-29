@@ -297,11 +297,13 @@ class Minimize:
         Ewald split, a semiempirical method or plane-wave DFT all drive a
         geometry optimization.
 
-        Local fixed-cell runs with ``QmmmMechanical`` read ``atoms.qm``,
-        ``type_id``, ``atomic_number`` and ``charge``. The optional int32
+        Local fixed-cell runs with ``QmmmMechanical`` or ``QmmmOniom`` read
+        ``atoms.qm``, ``type_id`` and ``atomic_number``. Supply ``charge`` for
+        Coulomb interactions and ``qm_intermediate`` for three-layer ONIOM.
+        The optional int32
         ``atoms.fixed`` mask independently freezes selected coordinates.
         Cell optimizers and pressure or stress criteria raise ``RuntimeError``
-        at setup because this coupling provides no cell virial.
+        at setup because these couplings provide no cell virial.
 
         Native Gaussian methods and ``DFTB2`` are borrowed and kept alive by
         the driver, with diagnostics on the original object. Their current
