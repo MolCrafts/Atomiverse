@@ -775,3 +775,26 @@ TEST(InterphaseRotationMove, LaunchFiltersPeriodicRootsAndRestoresImages)
             EXPECT_EQ(h.frame.span(kAtom_image)(i, j), before.span(kAtom_image)(i, j));
     }
 }
+
+// Replay complete_closure/draws.cpp with seed 17. The second window is
+// the local pin, with the first mobile bead itself serving as an anchor.
+TEST(InterphaseRotationMove, LaunchShiftsTheWindowAlongALongerTie)
+{
+    MoverHarness h(9);
+    const std::vector<Vec3> p{{4, 3, 4}, {4, 4, 4}, {5, 4, 4}, {5, 5, 4.125}, {6, 5, 4},
+                              {6, 6, 4}, {6, 6, 5}, {7, 6, 5}, {7, 7, 5}};
+    initialize_polymer(h.frame, p);
+    label_interphase(h.frame);
+    h.rng.seed(17);
+    cpu::mc::InterphaseRotationMove move(.26231095886105216);
+    move.build({h.ctx, h.frame});
+    ASSERT_EQ(move.tie_count(), 1);
+    move.launch(h.launch());
+    ASSERT_EQ(h.txn.size(), 4u);
+    EXPECT_EQ(move.forward_count(), 10);
+    EXPECT_EQ(move.reverse_count(), 8);
+    for (int i = 0; i < 4; ++i)
+        EXPECT_EQ(h.txn.patch().span(kAtom_tag)[i], 14 + i);
+    EXPECT_EQ((polymer_point(h.frame, 2) - p[2]).norm(), 0.);
+    EXPECT_NEAR(h.frame.span(kAtom_z)[3], 3.875, 1e-10);
+}

@@ -134,6 +134,16 @@ Both native and Python `sample(host)` include neighbor setup (cutoff 2.5,
 skin 0.3). Python also materializes the Frame. Widom’s 1963 closed form
 provides the reference without an executable timing.
 
+### sampling
+
+`atv_perf run --case sampling.interphase-rotation-cpu --threads 1 --warmup 1 --repeats 5 --json -`
+times 100 NVT trials on 50,000 atoms in 3,125 loops and 3,125 ties. Each
+eight-bead strand has harmonic bonds ($K=0.75$, $r_0=1$), $T=1$ in LJ
+units, seed 191 and a 0.35 radian maximum rotation. On an AMD EPYC 9655
+with one active thread and a one-minute load of 143, the best samples
+were 0.077890 s native and 0.134630 s for Python `MC.run(frame, 100)`.
+The reference is a closed-form constrained measure with no executable timing.
+
 ### scf
 
 [`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,
