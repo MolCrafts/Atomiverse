@@ -2182,9 +2182,8 @@ are zero placeholders. See the [spring example](../tutorial/ch14-vibrations.md#u
 
 For `run(frame)`, the force slot takes any bound source and has **no default** — a run with
 nothing registered raises `RuntimeError`, because the Hessian of no potential
-is not a physical zero. `atv.potentials.pair.LJCut` and the Coulomb styles need a
-`NeighborList`; the O(N²) pair styles and the electronic-structure evaluators
-do not:
+is not a physical zero. Every pair style in `atv.potentials.pair` needs a `NeighborList`; the
+electronic-structure evaluators do not:
 
 ```python
 # `h2` is a molpy.Frame of two H atoms (atomic_number = 1) in a large cell.

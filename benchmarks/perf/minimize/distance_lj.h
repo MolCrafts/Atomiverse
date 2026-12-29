@@ -13,7 +13,7 @@ inline double lj_energy(cpu::Frame f)
 {
     cpu::Evaluate eval;
     eval.set_evaluator(cpu::PairLJCut{1.0, 1.0, kLjCutoff});
-    eval.set_neighbor(cpu::md::NeighborList<>{kLjCutoff, kLjSkin, 1, 0, true});
+    eval.set_neighbor(cpu::NeighborList<>{kLjCutoff, kLjSkin, 1, 0, true});
     eval.build();
     eval.run(f);
     return f.meta.get(kEnergy);

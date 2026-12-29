@@ -256,7 +256,7 @@ class SpyNeighbor : public cpu::Component, public cpu::NeighborProvider
     int n_launch = 0;
     int delay = 10;
     double reach = 0;
-    const cpu::md::PairList* published = nullptr;
+    const cpu::PairList* published = nullptr;
     [[nodiscard]] std::string name() const override { return "spy_neighbor"; }
     [[nodiscard]] bool verlet_engine() const override { return true; }
     NeighborProvider* neighbor_provider() override { return this; }
@@ -1126,7 +1126,7 @@ TEST(Runtime, LoadReconfiguresNeighborListsFromLiveConsumers)
         cpu::NeighborListMode mode_;
     } half(cpu::NeighborListMode::Half), full(cpu::NeighborListMode::Full);
     auto frame = two_atoms();
-    cpu::md::NeighborList<> nl(2.0, 0.4);
+    cpu::NeighborList<> nl(2.0, 0.4);
     PlanBuilder<cpu::Component> builder;
     builder.add({0, 0, &nl});
     builder.add({0, 1, &half});
@@ -1936,8 +1936,8 @@ TEST(Runtime, StepPlanRunsNestedMdWithVerletCommAndRestoresParent)
     SpyComm comm;
     SpyNeighbor parent_neighbor;
     SpyNeighbor child_neighbor;
-    cpu::md::PairList parent_pairs;
-    cpu::md::PairList child_pairs;
+    cpu::PairList parent_pairs;
+    cpu::PairList child_pairs;
     parent_neighbor.published = &parent_pairs;
     child_neighbor.published = &child_pairs;
     Hook parent_observer;
@@ -1993,8 +1993,8 @@ TEST(Runtime, StepPlanRestoresParentAfterNestedForceFailure)
     SpyComm comm;
     SpyNeighbor parent_neighbor;
     SpyNeighbor child_neighbor;
-    cpu::md::PairList parent_pairs;
-    cpu::md::PairList child_pairs;
+    cpu::PairList parent_pairs;
+    cpu::PairList child_pairs;
     parent_neighbor.published = &parent_pairs;
     child_neighbor.published = &child_pairs;
     Hook parent_observer;

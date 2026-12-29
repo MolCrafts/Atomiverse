@@ -121,7 +121,7 @@ cpu::Frame gold_capacitor() {
 
 // One BO solve: ConstPotBO bound on MD (default pre_force order −50).
 cpu::md::MD sim;
-sim.set_neighbor(cpu::md::NeighborList<>{12.0, 0.5});
+sim.set_neighbor(cpu::NeighborList<>{12.0, 0.5});
 sim.set_evaluator(cpu::PairCoulCut{12.0});
 sim.set_integrator(cpu::md::VelocityVerlet{0.0});
 sim.set_observer_ref(conp);

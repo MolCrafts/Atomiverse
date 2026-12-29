@@ -16,13 +16,13 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 
-namespace ATV::cpu::md
+namespace ATV::cpu
 {
 
-namespace mpi
+namespace md::mpi
 {
 struct DomainDecomposition;
-} // namespace mpi
+} // namespace md::mpi
 
 /// @brief Cell list spatial index.
 ///
@@ -49,7 +49,8 @@ class CellList
 
     /// Prepare a local Cartesian window around DD's fractional subdomain.
     /// Counts/capacity belong to Frame; DD supplies only partition geometry.
-    void init_extended(const cpu::Frame& frame, double cutoff_skin, const mpi::DomainDecomposition* dd, int capacity);
+    void init_extended(const cpu::Frame& frame, double cutoff_skin, const md::mpi::DomainDecomposition* dd,
+                       int capacity);
 
     /// @brief Full rebuild: bin atoms, build stencil.
     /// @param frame Frame to bin.
@@ -178,7 +179,7 @@ class CellList
 
     /// @brief Domain decomposition (multi-rank only; nullptr single-rank).
     /// Extended axes derive the grid extent from `dd_->sublo/subhi`.
-    const mpi::DomainDecomposition* dd_ = nullptr;
+    const md::mpi::DomainDecomposition* dd_ = nullptr;
 
     /// @brief `dd_->sublo/subhi` captured at the last `compute_grid()`.
     /// `grid_stale()` compares against the live values so NPT rescaling
@@ -249,4 +250,4 @@ class CellList
     void build_stencil();
 };
 
-} // namespace ATV::cpu::md
+} // namespace ATV::cpu

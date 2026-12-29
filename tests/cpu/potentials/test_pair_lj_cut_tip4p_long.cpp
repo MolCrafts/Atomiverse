@@ -24,7 +24,7 @@ TEST(PairLJCutTip4pLong, LaunchRetainsExcludedScreenedCorrection)
     f.add_bond(1, 2, 0);
     f.build_special_list();
     f.meta.get(kEnergy) = 0;
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 1;
     pairs.ilist.push_back(0);
     pairs.numneigh.push_back(1);

@@ -64,6 +64,8 @@ TEST(PairYukawa, LaunchMatchesAnalyticShiftedEnergyAndForce)
     f.span(kAtom_fx)[1] = f.span(kAtom_fy)[1] = f.span(kAtom_fz)[1] = 0;
 
     cpu::Context ctx;
+    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
     cpu::PairYukawa yuk(A, kappa, rc);
     yuk.build({ctx, f});
     yuk.launch({ctx, f, 0, 0});

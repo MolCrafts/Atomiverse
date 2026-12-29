@@ -843,10 +843,8 @@ inline bool operator==(const PairBuckParams& a, const PairBuckParams& b)
 /// The SINGLE-TYPE C++ constructor `PairBorn(A, rho, sigma, C, D, cutoff)` is
 /// deliberately not mirrored separately: it is expressible here as one-row
 /// vectors keyed on the frame's own type value, which is what the
-/// materializer parity test uses. That equivalence is ENERGETIC, not
-/// algorithmic — a one-row mirror still materializes the multi-type arm of
-/// `cpu::PairBorn`, which walks all pairs O(N²) instead of taking the
-/// single-type arm's `ctx.md.pair_list` fast path.
+/// materializer parity test uses. A one-row mirror
+/// materializes the multi-type arm of `cpu::PairBorn`.
 ///
 /// Type keys are frame `kAtom_type` values as-is — the force-field type
 /// index (`cpu::from_molpy` fills it from molpy `atoms.type_id`), never the

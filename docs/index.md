@@ -48,7 +48,7 @@ cpu::md::MD sim;
 sim.set_integrator(cpu::md::VelocityVerlet{0.5});     // fs
 
 sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.8});  // classical MD
-sim.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});  // cutoff, skin
+sim.set_neighbor(cpu::NeighborList<>{6.8, 0.3});  // cutoff, skin
 // or, for ab-initio MD, swap the energy source:
 // sim.set_evaluator(cpu::scf::RHF{cpu::scf::BasisSet::STO3G});
 

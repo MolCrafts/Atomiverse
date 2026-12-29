@@ -72,7 +72,7 @@ void checkLaunchRejectsPeriodicCutoffBeyondHalfWidth()
 {
     cpu::Context ctx;
     ctx.units = units::from_style("real");
-    cpu::md::PairList list;
+    cpu::PairList list;
     ctx.md.pair_list = &list;
     cpu::Frame f(1);
     f.box = cpu::Box::orthorhombic(20, 9, 18);

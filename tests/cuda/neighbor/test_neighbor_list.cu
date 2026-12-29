@@ -610,7 +610,7 @@ TEST(NeighborList, LaunchRebuildsWhenCellChangeConsumesSkin)
     EXPECT_EQ(rebuilds_after_strain(6.6, 0.0), 2);
 }
 
-// ── MD cadence: the constructor shared with `cpu::md::NeighborList` ────────
+// ── MD cadence: the constructor shared with `cpu::NeighborList` ────────
 
 namespace
 {

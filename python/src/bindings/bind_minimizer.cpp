@@ -1028,7 +1028,7 @@ void bind_minimizer(nb::module_& m)
         .def(
             "set_neighbor",
             [](MinimizeHandle& self, const cpu::task::NeighborListParams& p) {
-                self.set_categorical("set_neighbor", p, cpu::md::NeighborList<>{p.cutoff, p.skin});
+                self.set_categorical("set_neighbor", p, cpu::NeighborList<>{p.cutoff, p.skin});
             },
             nb::arg("comp"), "Set the neighbor list.")
         .def(
@@ -1158,8 +1158,7 @@ void bind_minimizer(nb::module_& m)
         .def(
             "add_neighbor_list",
             [](MinimizePhaseBuilder& self, const cpu::task::NeighborListParams& p, int order) -> MinimizePhaseBuilder& {
-                self.handle->add_on_phase(p, cpu::md::NeighborList<>{p.cutoff, p.skin},
-                                          MinimizeBinding{self.phase, order});
+                self.handle->add_on_phase(p, cpu::NeighborList<>{p.cutoff, p.skin}, MinimizeBinding{self.phase, order});
                 return self;
             },
             nb::arg("component"), nb::arg("order") = 0, nb::rv_policy::reference,

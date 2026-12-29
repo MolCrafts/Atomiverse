@@ -80,7 +80,7 @@ cpu::Frame lattice(double box)
 
 cpu::Frame run_cpu(cpu::Frame f, bool tail)
 {
-    cpu::md::NeighborList<> list{kCut, kSkin, 1, 0, true};
+    cpu::NeighborList<> list{kCut, kSkin, 1, 0, true};
     cpu::PairLJClass2CoulLong pair(rows(), kAlpha, kCut, kPcff, kPcff, tail);
     test::PeriodicNeighborFixture fixture(f, kCut + kSkin, pair.declare_ghosts());
     auto& runtime = fixture.context;

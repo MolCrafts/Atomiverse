@@ -87,7 +87,7 @@ D2Images::D2Images(const Frame& frame, double cutoff)
         y[k] = p[1];
         z[k] = p[2];
     }
-    md::CellList cells(reach, 0);
+    CellList cells(reach, 0);
     cells.init(images, reach);
     cells.build(images);
     list = cells.build_full(images);

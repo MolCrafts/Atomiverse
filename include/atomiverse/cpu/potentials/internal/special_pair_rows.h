@@ -106,7 +106,7 @@ class SpecialPairRows
 
     // Keep the source identity and version for PairLoop's row partition.
     // A null scale pointer selects the unit-weight SIMD walk.
-    View rows(const Frame& frame, const md::PairList& pairs)
+    View rows(const Frame& frame, const PairList& pairs)
     {
         auto view = md::PairRows::of(pairs);
         if (!active_)
@@ -133,7 +133,7 @@ class SpecialPairRows
     }
 
   private:
-    void rebuild(const Frame& f, const md::PairList& pairs)
+    void rebuild(const Frame& f, const PairList& pairs)
     {
         const auto owners = topology(f);
         neighbors_.clear();
@@ -177,7 +177,7 @@ class SpecialPairRows
     bool fractional_ = false;
     std::vector<int> neighbors_, numneigh_, firstneigh_;
     std::vector<double> scale_;
-    const md::PairList* source_ = nullptr;
+    const PairList* source_ = nullptr;
     unsigned long long version_ = 0;
 };
 

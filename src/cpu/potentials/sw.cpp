@@ -55,7 +55,7 @@ void StillingerWeber::build(const cpu::BuildContext& ctx)
 void StillingerWeber::launch(const cpu::LaunchContext& ctx)
 {
     cpu::Frame& f = ctx.frame;
-    const cpu::md::PairList* pl = ctx.runtime.md.full_pair_list;
+    const cpu::PairList* pl = ctx.runtime.md.full_pair_list;
     if (pl == nullptr)
         throw std::runtime_error("StillingerWeber: no neighbor list published");
 

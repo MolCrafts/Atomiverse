@@ -106,7 +106,7 @@ TEST(MoveSelector, AddOnTemporaryKeepsChainOwnedByDriver)
     cpu::mc::MC mc{1u};
     mc.set_gcmc(120.0, -0.1, 39.948);
     mc.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 8.5});
-    mc.set_neighbor(cpu::md::NeighborList<>{8.5, 1.0, 1, 0, true});
+    mc.set_neighbor(cpu::NeighborList<>{8.5, 1.0, 1, 0, true});
     mc.set_mover(cpu::mc::MoveSelector{}
                      .add(cpu::mc::TranslateMove{0.2}, 0.5)
                      .add(cpu::mc::InsertDeleteMove{1, 18, 39.948}, 0.5));

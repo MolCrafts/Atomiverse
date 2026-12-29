@@ -300,7 +300,7 @@ std::vector<MDComponentEntry> lj_entries(std::vector<MDComponentEntry> extra)
 void compose_lj(cpu::md::MD& sim)
 {
     sim.on(md::Phase::force)
-        .add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10)
+        .add(cpu::NeighborList<>{kCutoff, kSkin}, -10)
         .add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_observer(cpu::md::InitVelocity{kTinit, kSeed});
 }
@@ -385,7 +385,7 @@ std::vector<MdCase> md_cases()
                      make_lj_frame(),
                      {kNeighbor, kVerlet, kInitVelocity, {typed, std::nullopt}},
                      [=](cpu::md::MD& sim) {
-                         sim.on(md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+                         sim.on(md::Phase::force).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
                          sim.set_integrator(cpu::md::VelocityVerlet{kDt});
                          sim.set_observer(cpu::md::InitVelocity{kTinit, kSeed});
                          auto with_tail = cpu::PairLJCut{rows, kCutoff};
@@ -394,12 +394,12 @@ std::vector<MdCase> md_cases()
                          sim.set_evaluator(std::move(with_tail));
                      }});
     verlet_row("PairBuck, PairYukawa, PairWCA", make_lj_frame(),
-               {{PairBuckParams{5000.0, 0.35, 20.0, 8.0}, std::nullopt},
-                {PairYukawaParams{2.0, 0.5, 7.0}, std::nullopt},
+               {{PairBuckParams{5000.0, 0.35, 20.0, 6.0}, std::nullopt},
+                {PairYukawaParams{2.0, 0.5, 5.5}, std::nullopt},
                 {PairWcaParams{0.0125, 3.6}, std::nullopt}},
                [](cpu::md::MD& sim) {
-                   sim.set_evaluator(cpu::PairBuck{5000.0, 0.35, 20.0, 8.0});
-                   sim.set_evaluator(cpu::PairYukawa{2.0, 0.5, 7.0});
+                   sim.set_evaluator(cpu::PairBuck{5000.0, 0.35, 20.0, 6.0});
+                   sim.set_evaluator(cpu::PairYukawa{2.0, 0.5, 5.5});
                    sim.set_evaluator(cpu::PairWCA{0.0125, 3.6});
                });
     verlet_row("PairMorse, PairBorn, PairDpd", make_lj_frame(),
@@ -457,7 +457,7 @@ std::vector<MdCase> md_cases()
            std::nullopt},
           {KSpacePmeParams{kAlpha, kPmeSpacing, kPmeOrder}, std::nullopt}},
          [=](cpu::md::MD& sim) {
-             sim.on(md::Phase::force).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+             sim.on(md::Phase::force).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
              sim.set_integrator(cpu::md::VelocityVerlet{kDt});
              sim.set_observer(cpu::md::InitVelocity{kTinit, kSeed});
              auto with_r4 = cpu::PairLJCutCoulLong{rows, kAlpha, kCutoff};
@@ -939,7 +939,7 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMinimize)
         cpu::Frame direct_frame = c.frame;
         cpu::minimizer::Minimize direct;
         direct.on(minimizer::Phase::force)
-            .add(cpu::md::NeighborList<>{c.cutoff, kSkin}, -10)
+            .add(cpu::NeighborList<>{c.cutoff, kSkin}, -10)
             .add(cpu::PairLJCut{kEps, kSigma, c.cutoff}, 0);
         c.compose(direct);
         direct.build();

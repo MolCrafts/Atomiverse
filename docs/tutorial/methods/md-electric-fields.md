@@ -471,7 +471,7 @@ cpu::md::ClassicalPolarization pol;
 cpu::md::FixEfield field(0.0, 0.0, 0.1);
 
 cpu::md::MD sim;
-sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff=*/2.0, /*skin=*/0.3});
+sim.set_neighbor(cpu::NeighborList<>{/*cutoff=*/2.0, /*skin=*/0.3});
 sim.set_evaluator(cpu::atv.potentials.pair.LJCut{/*eps=*/0.0, /*sigma=*/1.0, /*cutoff=*/2.0});
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.1});
 sim.set_observer_ref(conp);    // pre_force −50

@@ -18,7 +18,7 @@ struct Tip4pSites
     std::uint64_t revision_ = 0;
     int n_sites_ = 0;
     // Null source denotes an unresolved cache; version zero is a valid list.
-    const md::PairList* sites_source_ = nullptr;
+    const PairList* sites_source_ = nullptr;
     unsigned long long sites_version_ = 0;
 
     std::vector<AccReal> fx, fy, fz;
@@ -38,7 +38,7 @@ struct Tip4pSites
         fy.resize(n);
         fz.resize(n);
     }
-    void refresh(const Frame& f, int n, int type_O_, int type_H_, double alpha_, const md::PairList* pairs)
+    void refresh(const Frame& f, int n, int type_O_, int type_H_, double alpha_, const PairList* pairs)
     {
         const int* type = f.span(kAtom_type).data();
         const TagInt* tag = std::as_const(f).span(kAtom_tag).data();

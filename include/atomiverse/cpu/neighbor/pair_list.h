@@ -13,7 +13,7 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV::cpu::md
+namespace ATV::cpu
 {
 
 /// @brief CSR neighbor list (half or full).
@@ -132,4 +132,4 @@ struct PairList
     }
 };
 
-} // namespace ATV::cpu::md
+} // namespace ATV::cpu

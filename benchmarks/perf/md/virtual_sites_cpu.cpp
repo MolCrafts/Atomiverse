@@ -53,7 +53,7 @@ ATV_PERF_CASE(
     sim.set_units("lj");
     sim.set_integrator(cpu::md::VelocityVerlet{.0001});
     sim.set_evaluator(cpu::PairLJCut{{{1, 1, 1, 1}}, 2.5});
-    sim.set_neighbor(cpu::md::NeighborList<>{2.5, .3, 10, 0, false});
+    sim.set_neighbor(cpu::NeighborList<>{2.5, .3, 10, 0, false});
     sim.on(md::Phase::post_integrate).add_ref(place, 100);
     sim.on(md::Phase::pre_force).add_ref(place, 50);
     sim.on(md::Phase::post_force).add(cpu::md::VirtualSites::Redistribute(sites), 50);

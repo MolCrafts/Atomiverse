@@ -1,3 +1,5 @@
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
 
 #include "cpu/potentials/pair_virial_helpers.h"
@@ -40,10 +42,12 @@ TEST(PairLJExpand, LaunchUsesSignedDerivativeAndPhysicalShiftAcrossBoundary)
             f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
         }
         f.meta.get(kEnergy) = 0;
-        cpu::Context ctx;
         cpu::PairLJExpand pair(1, 1, 1.5, 2.5, shift);
-        pair.build({ctx, f});
-        pair.launch({ctx, f, 0, 0});
+        cpu::Evaluate eval;
+        eval.set_neighbor(cpu::NeighborList<>{pair.neighbor_cutoff()});
+        eval.set_evaluator(std::move(pair));
+        eval.build();
+        eval.run(f);
         const double q = std::pow(0.25, 6);
         EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), shift ? 4 * q * (1 - q) : 0);
         EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], -24);
@@ -63,6 +67,8 @@ TEST(PairLJExpand, LaunchRejectsSingularDistances)
             f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
         }
         cpu::Context ctx;
+        const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+        ctx.md.pair_list = &pairs;
         cpu::PairLJExpand pair(1, 1, 0.5, 2.5);
         pair.build({ctx, f});
         EXPECT_THROW(pair.launch({ctx, f, 0, 0}), std::runtime_error);

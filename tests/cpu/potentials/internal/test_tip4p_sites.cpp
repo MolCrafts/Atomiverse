@@ -19,7 +19,7 @@ TEST(Tip4pSites, RefreshUsesClosestImagesAndUpdatesWithoutRebuilding)
     x[2] = 9;
     cpu::internal::Tip4pSites sites;
     sites.prepare(3);
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     sites.refresh(f, 3, 1, 2, .5, &pairs);
     EXPECT_DOUBLE_EQ(sites.mx_[0], 9.625);
     x[1] = 1;

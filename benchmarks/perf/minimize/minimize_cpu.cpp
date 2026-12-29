@@ -328,7 +328,7 @@ std::unique_ptr<Run> make_run(bool lj, int size, std::string_view style, int thr
     if (lj)
     {
         opt.set_evaluator(cpu::PairLJCut{1.0, 1.0, kLjCutoff});
-        opt.set_neighbor(cpu::md::NeighborList<>{kLjCutoff, kLjSkin, 1, 0, true});
+        opt.set_neighbor(cpu::NeighborList<>{kLjCutoff, kLjSkin, 1, 0, true});
         opt.on(ATV::minimizer::Phase::force).add_ref(run->open, -2000);
         opt.on(ATV::minimizer::Phase::force).add_ref(run->close, 1000);
     }
@@ -353,7 +353,7 @@ ATV_PERF_CASE(s, {"minimize.distance-cpu",
     if (s.threads() > 0)
         opt.set_threads(s.threads());
     opt.set_evaluator(cpu::PairLJCut{1, 1, kLjCutoff});
-    opt.set_neighbor(cpu::md::NeighborList<>{kLjCutoff, kLjSkin, 1, 0, true});
+    opt.set_neighbor(cpu::NeighborList<>{kLjCutoff, kLjSkin, 1, 0, true});
     measure_distance<cpu::minimizer::ProjectedGradient, cpu::minimizer::DistanceConverged>(s, opt);
 }
 
@@ -380,7 +380,7 @@ ATV_PERF_CASE(s, {"minimize.lbfgs-cpu",
         opt.set_units("metal");
         if (s.threads() > 0)
             opt.set_threads(s.threads());
-        opt.set_neighbor(cpu::md::NeighborList<>{kCutoff});
+        opt.set_neighbor(cpu::NeighborList<>{kCutoff});
         opt.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
         cpu::minimizer::LBFGS lbfgs{5, 0.01, 10};
         using cpu::minimizer::LineSearchMode;
@@ -544,7 +544,7 @@ ATV_PERF_CASE(s, {"minimize.cell-cpu",
     auto shifted = cpu::PairLJCut{1, 1, kLjCutoff};
     shifted.set_energy_shift(false);
     opt.set_evaluator(std::move(shifted));
-    opt.set_neighbor(cpu::md::NeighborList<>{kLjCutoff, kLjSkin});
+    opt.set_neighbor(cpu::NeighborList<>{kLjCutoff, kLjSkin});
     opt.on(ATV::minimizer::Phase::force).add_ref(probe, -2000);
     opt.build();
     const auto done = measure_cell(s, [&](cpu::Frame& frame) {

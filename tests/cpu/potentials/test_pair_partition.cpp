@@ -22,9 +22,9 @@ namespace
 {
 
 /// All-pairs half list over rows [0, n): row i holds i+1 .. n-1.
-cpu::md::PairList all_pairs(int n)
+cpu::PairList all_pairs(int n)
 {
-    cpu::md::PairList p;
+    cpu::PairList p;
     p.inum = n;
     p.n_rows = n;
     p.ilist.resize(n);
@@ -43,7 +43,7 @@ cpu::md::PairList all_pairs(int n)
     return p;
 }
 
-std::int64_t pairs_in(const cpu::md::PairList& p, int begin, int end)
+std::int64_t pairs_in(const cpu::PairList& p, int begin, int end)
 {
     std::int64_t s = 0;
     for (int ii = begin; ii < end; ++ii)
@@ -114,7 +114,7 @@ TEST(PairRowPartition, TeamIsEveryThreadOrOne)
 TEST(PairRowPartition, NTouchIsOnePastHighestNamedRow)
 {
     // Rows 0..2 name partners up to 5; rows past that (ghosts) are untouched.
-    cpu::md::PairList p;
+    cpu::PairList p;
     p.inum = 3;
     p.ilist = {0, 1, 2};
     p.numneigh = {2, 1, 0, 0, 0, 0, 0, 0};

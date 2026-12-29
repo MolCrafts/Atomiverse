@@ -182,7 +182,7 @@ void evaluate_frozen(cpu::Frame& frame, double cutoff, GhostCountProbe* probe = 
     domain.allocate(context);
     cpu::md::wrap_owned(frame, frame.nlocal());
     domain.bind_frame(frame, context);
-    cpu::md::NeighborList<> neighbors{cutoff, skin};
+    cpu::NeighborList<> neighbors{cutoff, skin};
     cpu::PairLJCut pair{kEps, kSigma, cutoff};
     domain.comm()->set_ghost_cutoff(std::max(1.1 * cutoff, neighbors.neighbor_reach()));
     const cpu::LaunchContext launch{context, frame, 0, 0};

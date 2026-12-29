@@ -161,7 +161,7 @@ categorical setters (a pair potential needs a neighbor list):
 ```cpp
 cpu::Evaluate eval;
 eval.set_evaluator(make_classical());
-eval.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});
+eval.set_neighbor(cpu::NeighborList<>{6.8, 0.3});
 eval.build();
 eval.run(frame);                          // frame.meta.get(kEnergy) (eV)
 ```
@@ -198,7 +198,7 @@ sim.set_thermostat(cpu::md::NoseHoover{300.0, 100.0, 0.5});   // NVT
 
 // Classical MD:
 sim.set_evaluator(make_classical());
-sim.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});
+sim.set_neighbor(cpu::NeighborList<>{6.8, 0.3});
 //   ── OR ── AIMD (swap the force provider):
 auto quantum = make_quantum();
 quantum.set_predictor(3);

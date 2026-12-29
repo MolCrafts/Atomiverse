@@ -5,6 +5,6 @@
 #include "atomiverse/cpu/longrange/lj_pme.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 namespace backend = ATV::cpu;
-using LJList = ATV::cpu::md::NeighborList<>;
+using LJList = ATV::cpu::NeighborList<>;
 constexpr auto lj_pme_backend = atv_perf::Backend::cpu;
 #include "lj_pme.h"

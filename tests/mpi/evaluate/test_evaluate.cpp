@@ -164,7 +164,7 @@ class GhostCountProbe : public cpu::Component
 void run_single_point(cpu::Frame& frame, GhostCountProbe* probe = nullptr)
 {
     cpu::Evaluate eval;
-    eval.set_neighbor(cpu::md::NeighborList<>{kCutoff});
+    eval.set_neighbor(cpu::NeighborList<>{kCutoff});
     eval.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
     if (probe != nullptr)
         eval.on(ATV::evaluate::Phase::evaluate).add_ref(*probe, +500);

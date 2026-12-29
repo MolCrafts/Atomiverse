@@ -68,7 +68,7 @@ cpu::Frame make_plate_slab()
 }
 
 /// CoulLong + KSpaceEwald with the given slab factor on the dense list.
-double slab_energy(cpu::Frame& f, const cpu::md::PairList& pairs, double alpha, double cutoff, double accuracy,
+double slab_energy(cpu::Frame& f, const cpu::PairList& pairs, double alpha, double cutoff, double accuracy,
                    std::optional<double> slab_factor)
 {
     cpu::Context ctx;
@@ -124,7 +124,7 @@ TEST(KSpaceEwald, LaunchHonoursForceAndStressRequestsIndependently)
 TEST(KSpaceEwald, LaunchWithSlabFactorShiftsEnergyOfPolarSlab)
 {
     auto frame = make_plate_slab();
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     build_dense_halflist(frame, pairs);
     const double cutoff = 5.9;
     const double alpha = 0.5;
@@ -142,7 +142,7 @@ TEST(KSpaceEwald, LaunchSlabForcesMatchFiniteDifferenceEnergy)
     // Break xy symmetry slightly so Fx/Fy are not all zero by construction.
     frame.span(kAtom_x)[0] = 3.1;
     frame.span(kAtom_y)[1] = 3.2;
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     build_dense_halflist(frame, pairs);
     const double cutoff = 5.9;
     const double alpha = 0.5;

@@ -62,7 +62,7 @@ cpu::Frame dimer(double r, double q0, double q1, int t0, int t1)
 TEST(PairGaussianCoul, LaunchAcceptsHalfRowPointingToLowerLocalIndex)
 {
     auto frame = dimer(2.5, 1.0, -1.0, 0, 0);
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.cutoff = 8.0;
     pairs.inum = 1;
     pairs.ilist = {1};
@@ -102,6 +102,8 @@ TEST(PairGaussianCoul, LaunchMatchesAnalyticGaussianDimer)
         f.span(kAtom_fx)[a] = f.span(kAtom_fy)[a] = f.span(kAtom_fz)[a] = 0;
 
     cpu::Context ctx;
+    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
     cpu::PairGaussianCoul pot(20.0, /*eta_by_type=*/{0.0, eta}, true);
     pot.build({ctx, f});
     pot.launch({ctx, f, 0, 0});
@@ -127,6 +129,8 @@ TEST(PairGaussianCoul, LaunchRecoversCoulombForPointCharges)
         f.span(kAtom_fx)[a] = f.span(kAtom_fy)[a] = f.span(kAtom_fz)[a] = 0;
 
     cpu::Context ctx;
+    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
     // empty eta table ⇒ all point
     cpu::PairGaussianCoul pot(20.0, {}, false);
     pot.build({ctx, f});
@@ -153,6 +157,8 @@ TEST(PairGaussianCoul, LaunchMatchesGaussianPointCrossEnergy)
         f.span(kAtom_fx)[a] = f.span(kAtom_fy)[a] = f.span(kAtom_fz)[a] = 0;
 
     cpu::Context ctx;
+    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
     cpu::PairGaussianCoul pot(20.0, {0.0, eta}, true);
     pot.build({ctx, f});
     pot.launch({ctx, f, 0, 0});
@@ -170,6 +176,8 @@ TEST(PairGaussianCoul, LaunchThrowsOnTypeOutsideWidthTable)
     auto f = dimer(4.0, 1.0, -1.0, /*t0=*/0, /*t1=*/2); // type 2, table has 0..1
     f.meta.get(kEnergy) = 0;
     cpu::Context ctx;
+    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
     cpu::PairGaussianCoul pot(20.0, /*eta_by_type=*/{0.0, 1.0}, true);
     pot.build({ctx, f});
     EXPECT_THROW(pot.launch({ctx, f, 0, 0}), std::out_of_range);
@@ -188,6 +196,8 @@ TEST(PairGaussianCoul, LaunchTreatsEmptyWidthTableAsPointCharges)
     auto f = dimer(r, q0, q1, /*t0=*/7, /*t1=*/9);
     f.meta.get(kEnergy) = 0;
     cpu::Context ctx;
+    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
     cpu::PairGaussianCoul pot(20.0, {}, false);
     pot.build({ctx, f});
     EXPECT_NO_THROW(pot.launch({ctx, f, 0, 0}));

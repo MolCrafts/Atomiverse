@@ -144,7 +144,7 @@ cpu::SWPotential pot(molrs::Element::Si, "stillinger-weber");
 const double cutoff = pot.cutoff();  // a*σ ≈ 3.7712 Å; need L > 2×cutoff
 
 cpu::vib::Phonon phonon(/*na=*/1, /*nb=*/1, /*nc=*/1);  // Γ of the 64-atom SC
-phonon.set_neighbor(cpu::md::NeighborList<>{cutoff, 0.3, 1, 0, false});
+phonon.set_neighbor(cpu::NeighborList<>{cutoff, 0.3, 1, 0, false});
 phonon.on(ATV::vib::Phase::force).add(cpu::StillingerWeber{pot});
 // PW/GPW: .add(std::move(pw));  // cpu::pw::PW mounted directly
 phonon.build();

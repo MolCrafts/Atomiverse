@@ -280,7 +280,7 @@ void NeighborList::build(const BuildContext& ctx)
     ++s.epoch;
 
     // Publish the pair list to the execution context for downstream pair
-    // mirroring cpu::md::NeighborList.
+    // mirroring cpu::NeighborList.
     ctx.runtime.md.pair_list = &pairs_;
     ctx.runtime.md.neighbor_cutoff = cutoff_;
     ctx.runtime.md.exclusions_baked = false;

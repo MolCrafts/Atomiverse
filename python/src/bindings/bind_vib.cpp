@@ -142,7 +142,7 @@ struct VibHandle final : python::HessianHandle<cpu::vib::Hessian>
     void set_neighbor(const cpu::task::NeighborListParams& p)
     {
         require_configurable_("set_neighbor");
-        driver().set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
+        driver().set_neighbor(cpu::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
     }
 #endif
 };

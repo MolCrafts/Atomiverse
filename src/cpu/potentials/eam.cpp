@@ -87,7 +87,7 @@ void EAM::unpack_reverse_comm(int n, const int* list, const double* buf)
 void EAM::launch(const cpu::LaunchContext& ctx)
 {
     cpu::Frame& f = ctx.frame;
-    const cpu::md::PairList* pl = ctx.runtime.md.pair_list;
+    const cpu::PairList* pl = ctx.runtime.md.pair_list;
     if (pl == nullptr)
         throw std::runtime_error("EAM: no half neighbor list published");
     const bool distributed = cpu::multi_rank_dd(ctx.runtime) ||

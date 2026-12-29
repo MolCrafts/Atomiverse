@@ -280,7 +280,7 @@ cpu::md::MD sim;
 sim.on(md::Phase::initial_integrate)
    .add(cpu::md::InitVelocity{/*T_K=*/100.0, /*seed=*/42u}, /*order=*/-999);
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt_fs=*/4.0});
-sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff=*/6.8});
+sim.set_neighbor(cpu::NeighborList<>{/*cutoff=*/6.8});
 sim.on(md::Phase::force).add(
     cpu::PairLJCut{/*eps=*/0.0104, /*sig=*/3.4, /*cutoff=*/6.8});
 sim.build();

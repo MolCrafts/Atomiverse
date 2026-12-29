@@ -246,7 +246,7 @@ cpu::md::MD sim;
 sim.on(md::Phase::initial_integrate)
    .add(cpu::md::InitVelocity{100.0, /*seed=*/42u}, /*order=*/-999);
 sim.set_evaluator(cpu::PairLJCut{/*eps=*/0.0104, /*sigma=*/3.4, /*cutoff=*/6.8});
-sim.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});
+sim.set_neighbor(cpu::NeighborList<>{6.8, 0.3});
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt=*/4.0});
 sim.set_thermo(100);
 sim.build();
@@ -381,7 +381,7 @@ constructor arguments — there is no `Config` bag:
 ```cpp
 sim.set_units("real");                    // kcal/mol, Å, fs, K, atm
 sim.set_evaluator(cpu::PairLJCut{0.2381, 3.4, 6.8});
-sim.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});
+sim.set_neighbor(cpu::NeighborList<>{6.8, 0.3});
 sim.set_integrator(cpu::md::NoseHooverNH{
     /*T_target*/ 100.0,
     /*tau_T*/ 200.0,

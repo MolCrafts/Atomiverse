@@ -88,7 +88,7 @@ namespace ATV::cpu::md
 /// @code{.cpp}
 /// cpu::md::MD sim;
 /// sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.8});
-/// sim.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});
+/// sim.set_neighbor(cpu::NeighborList<>{6.8, 0.3});
 /// sim.set_integrator(cpu::md::VelocityVerlet{0.001});
 /// sim.set_thermo(100);
 /// sim.build();
@@ -383,8 +383,7 @@ class MD : public Driver<ATV::md::Phase>
         // owned by the plugin packer
         // (`ctx.md.comm->forward_comm(*this)` / `ChargePacker`).
 
-        this->throw_if_missing_neighbor_list_(s, "MD",
-                                              "Add `sim.set_neighbor(cpu::md::NeighborList<>{cutoff, skin})`.");
+        this->throw_if_missing_neighbor_list_(s, "MD", "Add `sim.set_neighbor(cpu::NeighborList<>{cutoff, skin})`.");
     }
 
   private:

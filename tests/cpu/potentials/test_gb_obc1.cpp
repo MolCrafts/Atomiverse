@@ -59,7 +59,7 @@ TEST(GbObc1, LaunchExcludesPairAtCutoff)
 {
     cpu::Context ctx;
     ctx.units = units::from_style("real");
-    cpu::md::PairList list;
+    cpu::PairList list;
     list.inum = list.total_pairs = 1;
     list.ilist = {0};
     list.firstneigh = {0};

@@ -25,7 +25,7 @@
 #include <omp.h>
 #endif
 
-namespace ATV::cpu::md
+namespace ATV::cpu
 {
 
 namespace
@@ -67,7 +67,7 @@ void CellList::init(const cpu::Frame& frame, double cutoff_skin)
     binned_atoms_ = xt::zeros<int>({capacity_});
 }
 
-void CellList::init_extended(const cpu::Frame& frame, double cutoff_skin, const mpi::DomainDecomposition* dd,
+void CellList::init_extended(const cpu::Frame& frame, double cutoff_skin, const md::mpi::DomainDecomposition* dd,
                              int capacity)
 {
     cutoff_skin_ = cutoff_skin;
@@ -996,4 +996,4 @@ std::size_t CellList::bytes() const
     return n;
 }
 
-} // namespace ATV::cpu::md
+} // namespace ATV::cpu

@@ -222,7 +222,7 @@ int main() {
     sim.set_units("metal");
     sim.set_integrator(cpu::md::VelocityVerlet{0.001});
     sim.on(md::Phase::pre_force).add_ref(bo, -50);
-    sim.set_neighbor(cpu::md::NeighborList<>{6.0, 0.5});
+    sim.set_neighbor(cpu::NeighborList<>{6.0, 0.5});
     sim.set_evaluator(cpu::PairGaussianCoul{6.0, {0, 0.8, 1.4, 0}, true});
     sim.set_evaluator(cpu::electrodes::ChargingWork{{1}, {0.6}});
     sim.build();
@@ -299,7 +299,7 @@ conp.set_rebuild_matrix_every_step(true);  // optional if geometry moves
 
 cpu::md::MD sim;
 sim.set_units("metal");
-sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff=*/12.0, /*skin=*/0.5});
+sim.set_neighbor(cpu::NeighborList<>{/*cutoff=*/12.0, /*skin=*/0.5});
 sim.set_evaluator(cpu::PairCoulCut{/*cutoff=*/12.0});
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.0001});
 sim.on(md::Phase::pre_force).add_ref(conp, -50);   // default binding: pre_force @ -50
@@ -394,7 +394,7 @@ cg.set_convergence(1e-14);
 cg.set_max_iter(2000);
 
 cpu::md::MD sim;
-sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff=*/12.0, /*skin=*/0.5});
+sim.set_neighbor(cpu::NeighborList<>{/*cutoff=*/12.0, /*skin=*/0.5});
 sim.set_evaluator(cpu::PairCoulCut{/*cutoff=*/12.0});
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.1});
 sim.set_observer_ref(cg);
@@ -543,7 +543,7 @@ conp.set_rebuild_matrix_every_step(true);
 cpu::md::MD sim;
 sim.set_serial_on_replica();
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.1});
-sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff [Å]=*/3.0, /*skin=*/0.3});
+sim.set_neighbor(cpu::NeighborList<>{/*cutoff [Å]=*/3.0, /*skin=*/0.3});
 sim.set_evaluator(cpu::PairCoulCut{3.0});
 sim.on(md::Phase::pre_force).add_ref(conp, -50);                          // pre_force @ -50
 sim.on(ATV::md::Phase::force).add_ref(checker, +500);
@@ -761,7 +761,7 @@ sim.set_evaluator(cpu::PairLJCut{{{0, 0, 0.026532, 4.38},   // cation
                                   {1, 2, eps_aw, sig_aw},   // no wall diagonal
                                   {1, 3, eps_aw, sig_aw}},
                                  /*cutoff=*/10.0});
-sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff=*/10.0, /*skin=*/0.5});
+sim.set_neighbor(cpu::NeighborList<>{/*cutoff=*/10.0, /*skin=*/0.5});
 sim.on(md::Phase::force).add(cpu::CoulLong{/*alpha=*/0.3, /*cutoff=*/8.0});
 sim.set_evaluator(cpu::KSpacePME{/*alpha=*/0.3, /*spacing=*/0.5, /*order=*/5});
 sim.set_observer(std::move(cpot));
@@ -933,7 +933,7 @@ conp.add_electrode(/*type=*/2, /*Psi [V]=*/1.0, /*eta [1/Å]=*/0.955);
 
 cpu::md::MD sim;
 sim.set_units("metal");
-sim.set_neighbor(cpu::md::NeighborList<>{12.0, 0.5});
+sim.set_neighbor(cpu::NeighborList<>{12.0, 0.5});
 sim.set_evaluator(cpu::PairCoulCut{12.0});
 sim.set_integrator(cpu::md::VelocityVerlet{0.0});
 sim.on(md::Phase::pre_force).add_ref(conp, -50);
@@ -1070,7 +1070,7 @@ eval.set_evaluator(cpu::PairGaussianCoul{
     /*cutoff [Å]=*/40.0,
     /*eta_by_type=*/{0.0, 1.0},  // type 0 point, type 1 Gaussian
     /*include_self=*/true});
-eval.set_neighbor(cpu::md::NeighborList<>{40.0, /*skin=*/1.0});
+eval.set_neighbor(cpu::NeighborList<>{40.0, /*skin=*/1.0});
 eval.build();
 eval.run(f);
 const double E = f.meta.get(kEnergy);  // [eV]
@@ -1184,7 +1184,7 @@ conp.set_max_iter(500);
 conp.set_predictor(2);      // K=2; 0 = cold start every step
 
 cpu::md::MD sim;
-sim.set_neighbor(cpu::md::NeighborList<>{12.0, 0.5});
+sim.set_neighbor(cpu::NeighborList<>{12.0, 0.5});
 sim.set_evaluator(cpu::PairCoulCut{12.0});
 sim.set_integrator(cpu::md::VelocityVerlet{0.0});
 sim.on(md::Phase::pre_force).add_ref(conp, -50);
@@ -1299,7 +1299,7 @@ LAMMPS `units metal` time is ps; the pin inputs use `timestep 0.001` (ps)
 cpu::md::MD sim;
 sim.set_evaluator(cpu::PairLJCut{/*eps [eV]=*/0.010341, /*sigma [Å]=*/3.4,
                                  /*cutoff [Å]=*/8.0});
-sim.set_neighbor(cpu::md::NeighborList<>{8.0, 0.3});
+sim.set_neighbor(cpu::NeighborList<>{8.0, 0.3});
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/1.0});
 sim.set_observer(cpu::md::InitVelocity{/*T [K]=*/200.0, /*seed=*/99u});
 sim.set_observer(cpu::md::FixFreeze{/*wall type=*/2});
@@ -1433,7 +1433,7 @@ cpu::md::PistonElectrode probe(/*type=*/3, /*P=*/0.0,
 {
     cpu::md::MD probe_sim;
     probe_sim.set_evaluator(cpu::PairLJCut{0.10, 3.0, 4.5});
-    probe_sim.set_neighbor(cpu::md::NeighborList<>{4.5, 0.3});
+    probe_sim.set_neighbor(cpu::NeighborList<>{4.5, 0.3});
     probe_sim.set_integrator(cpu::md::VelocityVerlet{0.5});
     probe_sim.on(md::Phase::post_force).add_ref(probe, +900);
     probe_sim.on(md::Phase::post_integrate).add_ref(probe, 0);
@@ -1449,7 +1449,7 @@ piston.set_damping(20.0);  // [fs], optional
 
 cpu::md::MD sim;
 sim.set_evaluator(cpu::PairLJCut{0.10, 3.0, 4.5});
-sim.set_neighbor(cpu::md::NeighborList<>{4.5, 0.3});
+sim.set_neighbor(cpu::NeighborList<>{4.5, 0.3});
 sim.set_integrator(cpu::md::VelocityVerlet{0.5});
 sim.set_thermostat(cpu::md::NoseHoover{/*T [K]=*/300.0, /*tau_T=*/50.0, /*dt=*/0.5});
 sim.set_observer(cpu::md::InitVelocity{300.0, /*seed=*/42u});
@@ -1517,7 +1517,7 @@ contact 1.6 Å, \(r/\sigma = 0.53\)): NVE reports a NaN temperature around step
   the gates hold and the pinned quantity is a step-0 static force, but the MD
   half rides on an overlap no other engine integrates.
 - **Opposite wall frozen**, not a second piston.
-- `cpu::md::NeighborList` accepts \(r_c > L/2\) silently (library-wide
+- `cpu::NeighborList` accepts \(r_c > L/2\) silently (library-wide
   behaviour).
 
 ## dipole-electrode-joint — Coupled PIM dipoles ⊕ electrode \(Q\) {#dipole-electrode-joint}
@@ -1654,7 +1654,7 @@ joint.set_convergence(1e-12);  // the dipole solve uses the same tolerance
 joint.set_max_iter(100);       // and twice as many iterations
 
 cpu::md::MD sim;
-sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff=*/8.0, /*skin=*/0.5});
+sim.set_neighbor(cpu::NeighborList<>{/*cutoff=*/8.0, /*skin=*/0.5});
 sim.set_evaluator(cpu::PairCoulCut{/*cutoff=*/8.0});
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.1});
 sim.set_observer_ref(joint);   // pre_force @ -50

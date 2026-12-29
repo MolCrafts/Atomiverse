@@ -11,7 +11,7 @@ lookup constructors that throw on an untabulated `(element, name)` pair:
 
 ```cpp
 cpu::Evaluate eval;
-eval.set_neighbor(cpu::md::NeighborList<>{cutoff, 0.3, 1, 0, true});
+eval.set_neighbor(cpu::NeighborList<>{cutoff, 0.3, 1, 0, true});
 eval.on(evaluate::Phase::evaluate)
     .add(cpu::EAM{cpu::EAMPotential{molrs::Element::Cu, "sutton-chen"}, cutoff});
 // or: .add(cpu::StillingerWeber{cpu::SWPotential{molrs::Element::Si, "stillinger-weber"}});

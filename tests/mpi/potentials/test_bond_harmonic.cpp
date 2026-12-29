@@ -25,7 +25,7 @@ TEST(BondHarmonic, ComputeRejectsOneUncoveredBondOnEightRanks)
     frame.span(ATV::kAtom_bond_type)(0, 0) = 1;
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::VelocityVerlet{0.0});
-    sim.set_neighbor(cpu::md::NeighborList<>{6.0});
+    sim.set_neighbor(cpu::NeighborList<>{6.0});
     sim.on(ATV::md::Phase::force).add(cpu::BondHarmonic{{bond_K_eV()}, {kBondR0}});
     sim.build();
     EXPECT_THROW(sim.run(frame, 1), std::invalid_argument);

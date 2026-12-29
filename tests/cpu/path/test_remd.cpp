@@ -20,7 +20,7 @@ namespace
 void build_lj(cpu::md::MD& md, double /*T*/, void* /*unused*/)
 {
     md.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 8.5});
-    md.set_neighbor(cpu::md::NeighborList<>{8.5, 0.3});
+    md.set_neighbor(cpu::NeighborList<>{8.5, 0.3});
 }
 
 /// Argon-ish simple-cubic block, dense enough that the pair energy is real.

@@ -6,6 +6,6 @@
 #include "atomiverse/cpu/potentials/pair_born.h"
 
 namespace backend = ATV::cpu;
-using GearList = ATV::cpu::md::NeighborList<>;
+using GearList = ATV::cpu::NeighborList<>;
 constexpr auto gear_backend = atv_perf::Backend::cpu;
 #include "gear.h"

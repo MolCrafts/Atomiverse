@@ -30,7 +30,7 @@ void launch(Tersoff& term, cpu::Frame& frame, bool forces = true, bool stress = 
     test::PeriodicNeighborFixture fixture(frame, cutoff + .3, term.declare_ghosts());
     auto& ctx = fixture.context;
     ctx.units = units::from_style("metal");
-    cpu::md::NeighborList<> list{cutoff, .3, 1, 0, true};
+    cpu::NeighborList<> list{cutoff, .3, 1, 0, true};
     list.configure_lists(false, true);
     list.build({ctx, frame});
     list.launch({ctx, frame, 0, 0});

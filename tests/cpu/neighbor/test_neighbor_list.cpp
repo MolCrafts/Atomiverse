@@ -1,5 +1,5 @@
 /// @file tests/cpu/neighbor/test_neighbor_list.cpp
-/// @brief Unit tests of `cpu::md::NeighborList` (cpu/neighbor/neighbor_list.h):
+/// @brief Unit tests of `cpu::NeighborList` (cpu/neighbor/neighbor_list.h):
 ///        `decide_reneighbor` is LAMMPS `Neighbor::decide` plus the geometry
 ///        gate; `build` / `launch` / `destroy` publish the lists on the
 ///        context; `configure_lists` selects the half and full views.
@@ -99,7 +99,7 @@ bool decide_after(const Mat3& cell, double move)
 {
     auto frame = two_atoms();
     cpu::Context ctx;
-    cpu::md::NeighborList<> nl(2.0, 0.4, 1, 0, true);
+    cpu::NeighborList<> nl(2.0, 0.4, 1, 0, true);
     nl.set_atom_sort(1000, std::nullopt, false);
     nl.build({ctx, frame});
     nl.launch({ctx, frame, 0, 0});
@@ -113,17 +113,17 @@ bool decide_after(const Mat3& cell, double move)
 /// Without a skin the list takes the default of the run; a given one stays.
 TEST(NeighborList, ApplyDefaultSkinKeepsAGivenSkin)
 {
-    cpu::md::NeighborList<> open(2.0);
+    cpu::NeighborList<> open(2.0);
     open.apply_default_skin(0.7);
     EXPECT_DOUBLE_EQ(open.validated_skin(), 2.0 + 0.7 - 2.0);
-    cpu::md::NeighborList<> given(2.0, 0.0);
+    cpu::NeighborList<> given(2.0, 0.0);
     given.apply_default_skin(0.7);
     EXPECT_EQ(given.validated_skin(), 0.0);
 }
 
 TEST(NeighborList, ConstructorRejectsBadSkinAndCadence)
 {
-    using List = cpu::md::NeighborList<>;
+    using List = cpu::NeighborList<>;
     EXPECT_THROW((List{2.0, -1.0}), std::invalid_argument);
     EXPECT_THROW((List{2.0, std::numeric_limits<double>::quiet_NaN()}), std::invalid_argument);
     EXPECT_THROW((List{2.0, 0.3, 0}), std::invalid_argument);
@@ -132,7 +132,7 @@ TEST(NeighborList, ConstructorRejectsBadSkinAndCadence)
 
 TEST(NeighborList, SetAtomSortRejectsBadBinEdge)
 {
-    cpu::md::NeighborList<> list(2.0);
+    cpu::NeighborList<> list(2.0);
     EXPECT_THROW(list.set_atom_sort(1, 0.0), std::invalid_argument);
 }
 
@@ -154,7 +154,7 @@ TEST(NeighborList, BuildPublishesAtomSortState)
     f.box = cpu::Box::cubic(10.0);
 
     cpu::Context ctx;
-    cpu::md::NeighborList<> nl(/*cutoff=*/2.0);
+    cpu::NeighborList<> nl(/*cutoff=*/2.0);
     nl.set_atom_sort(/*nfreq=*/7, /*binsize=*/1.5, /*enabled=*/true);
     nl.build({ctx, f});
     ASSERT_NE(ctx.md.atom_sort, nullptr);
@@ -170,8 +170,8 @@ TEST(NeighborList, BuildDoesNotReorderRows)
     auto f = scrambled_box(4, 4.0);
     const auto before = tag_column(f);
 
-    cpu::md::NeighborList<> nl{6.0, /*skin=*/1.0, /*every=*/1, /*delay=*/0,
-                               /*check=*/false};
+    cpu::NeighborList<> nl{6.0, /*skin=*/1.0, /*every=*/1, /*delay=*/0,
+                           /*check=*/false};
     nl.set_atom_sort(/*nfreq=*/1);
 
     cpu::Context ctx;
@@ -190,8 +190,8 @@ TEST(NeighborList, ForbidRowReorderingDisablesAtomSort)
 
     // `check no`, delay 0: rebuild on every launch, so the sort cadence is
     // reached immediately. Sort at EVERY rebuild.
-    cpu::md::NeighborList<> nl{6.0, /*skin=*/1.0, /*every=*/1, /*delay=*/0,
-                               /*check=*/false};
+    cpu::NeighborList<> nl{6.0, /*skin=*/1.0, /*every=*/1, /*delay=*/0,
+                           /*check=*/false};
     nl.set_atom_sort(/*nfreq=*/1);
     nl.forbid_row_reordering();
 
@@ -207,7 +207,7 @@ TEST(NeighborList, AsNeighborProviderReturnsSelf)
 {
     // Supply side of the protocol: the driver infrastructure scan keys on
     // as_neighbor_provider(), not on name() == "neighbor_list".
-    cpu::md::NeighborList<> nl{6.0, 0.3};
+    cpu::NeighborList<> nl{6.0, 0.3};
     const cpu::NeighborProvider* np = nl.as_neighbor_provider();
     ASSERT_NE(np, nullptr);
     EXPECT_EQ(np, static_cast<const cpu::NeighborProvider*>(&nl));
@@ -217,7 +217,7 @@ TEST(NeighborList, BuildPublishesEmptyListAndLeavesItStale)
 {
     auto frame = two_atoms();
     cpu::Context ctx;
-    cpu::md::NeighborList<> nl(2.0, 0.4, 1, 10, false);
+    cpu::NeighborList<> nl(2.0, 0.4, 1, 10, false);
     nl.build({ctx, frame});
     EXPECT_EQ(nl.n_rebuilds(), 0);
     EXPECT_EQ(ctx.md.pair_list->total_pairs, 0);
@@ -230,7 +230,7 @@ TEST(NeighborList, LaunchAlwaysRebuilds)
 {
     auto frame = two_atoms();
     cpu::Context ctx;
-    cpu::md::NeighborList<> nl(2.0, 0.4, 1, 10, false);
+    cpu::NeighborList<> nl(2.0, 0.4, 1, 10, false);
     nl.build({ctx, frame});
     nl.launch({ctx, frame, 0, 0});
     EXPECT_EQ(nl.n_rebuilds(), 1);
@@ -245,7 +245,7 @@ TEST(NeighborList, DestroyUnpublishesListAndAtomSort)
 {
     auto frame = two_atoms();
     cpu::Context ctx;
-    cpu::md::NeighborList<> nl(2.0, 0.4, 1, 10, false);
+    cpu::NeighborList<> nl(2.0, 0.4, 1, 10, false);
     nl.set_atom_sort(1000, std::nullopt, false);
     nl.build({ctx, frame});
     nl.launch({ctx, frame, 0, 0});
@@ -264,7 +264,7 @@ TEST(NeighborList, ConfigureListsPublishesRequestedViews)
 {
     auto frame = two_atoms();
     cpu::Context ctx;
-    cpu::md::NeighborList<> nl(2.0, 0.4, 1, 10, false);
+    cpu::NeighborList<> nl(2.0, 0.4, 1, 10, false);
     nl.set_atom_sort(1000, std::nullopt, false);
     nl.build({ctx, frame});
     nl.launch({ctx, frame, 0, 0});
@@ -288,7 +288,7 @@ TEST(NeighborList, ConfigureListsPublishesRequestedViews)
 
 TEST(NeighborList, ConfigureListsRejectsGhostRowsWithoutFullList)
 {
-    cpu::md::NeighborList<> nl(2.0, 0.4, 1, 0, false);
+    cpu::NeighborList<> nl(2.0, 0.4, 1, 0, false);
     EXPECT_THROW(nl.configure_lists(true, false, true), std::invalid_argument);
 }
 
@@ -309,7 +309,7 @@ TEST(NeighborList, ConfigureListsTogglesFullListGhostRows)
     dd.cart_comm = MPI_COMM_WORLD;
     ctx.mpi_size = 2;
     ctx.md.dd = &dd;
-    cpu::md::NeighborList<> nl(2.0, 0.4, 1, 0, false);
+    cpu::NeighborList<> nl(2.0, 0.4, 1, 0, false);
     nl.configure_lists(false, true);
     nl.build({ctx, frame});
     nl.launch({ctx, frame, 0, 0});
@@ -336,8 +336,8 @@ TEST(NeighborList, DecideReneighborWithCheckNoRebuildsWhenDelayExpires)
 {
     auto frame = two_atoms();
     cpu::Context ctx;
-    cpu::md::NeighborList<> nl(/*cutoff=*/2.0, /*skin=*/0.4, /*every=*/1,
-                               /*delay=*/10, /*check=*/false);
+    cpu::NeighborList<> nl(/*cutoff=*/2.0, /*skin=*/0.4, /*every=*/1,
+                           /*delay=*/10, /*check=*/false);
     nl.build({ctx, frame});
     nl.launch({ctx, frame, 0, 0});
     ASSERT_EQ(nl.n_rebuilds(), 1);
@@ -365,7 +365,7 @@ TEST(NeighborList, DecideReneighborChecksDisplacementFromFirstStepByDefault)
 {
     auto frame = two_atoms();
     cpu::Context ctx;
-    cpu::md::NeighborList<> nl(/*cutoff=*/2.0, /*skin=*/0.4);
+    cpu::NeighborList<> nl(/*cutoff=*/2.0, /*skin=*/0.4);
     nl.build({ctx, frame});
     nl.launch({ctx, frame, 0, 0});
     EXPECT_FALSE(nl.decide_reneighbor(ctx, frame, true));
@@ -379,7 +379,7 @@ TEST(NeighborList, DecideReneighborChecksOnlyOwnersWithoutFoldingMotion)
     frame.set_nlocal(1);
     frame.set_nghost(1);
     cpu::Context context;
-    cpu::md::NeighborList<> neighbors(2.0, 0.4, 1, 0, true);
+    cpu::NeighborList<> neighbors(2.0, 0.4, 1, 0, true);
     neighbors.build({context, frame});
     neighbors.launch({context, frame, 0, 0});
     frame.span(kAtom_x)[1] += 0.5;
@@ -396,7 +396,7 @@ TEST(NeighborList, DecideReneighborRebuildsOnDirtyPartitionDuringDelay)
 {
     auto frame = two_atoms();
     cpu::Context ctx;
-    cpu::md::NeighborList<> nl(2.0, 0.4, 1, 10, false);
+    cpu::NeighborList<> nl(2.0, 0.4, 1, 10, false);
     nl.build({ctx, frame});
     nl.launch({ctx, frame, 0, 0});
     cpu::md::mpi::DomainDecomposition dd;
@@ -417,7 +417,7 @@ TEST(NeighborList, DecideReneighborRebuildsOnShearBeyondSkin)
 {
     auto frame = eight_atoms();
     cpu::Context context;
-    cpu::md::NeighborList<> neighbors(3.0, 0.5, 1000, 1000, true);
+    cpu::NeighborList<> neighbors(3.0, 0.5, 1000, 1000, true);
     neighbors.set_atom_sort(1000, std::nullopt, false);
     neighbors.build({context, frame});
     neighbors.launch({context, frame, 0, 0});
@@ -432,7 +432,7 @@ TEST(NeighborList, DecideReneighborRebuildsOnScalingBeyondSkin)
 {
     auto frame = two_atoms();
     cpu::Context ctx;
-    cpu::md::NeighborList<> nl(2.0, 0.4, 10, 20, true);
+    cpu::NeighborList<> nl(2.0, 0.4, 10, 20, true);
     nl.set_atom_sort(1000, std::nullopt, false);
     nl.build({ctx, frame});
     nl.launch({ctx, frame, 0, 0});
@@ -452,7 +452,7 @@ TEST(NeighborList, DecideReneighborKeepsCadenceUnderSubSkinScaling)
 {
     auto frame = two_atoms();
     cpu::Context ctx;
-    cpu::md::NeighborList<> nl(2.0, 0.4, 1, 10, true);
+    cpu::NeighborList<> nl(2.0, 0.4, 1, 10, true);
     nl.set_atom_sort(1000, std::nullopt, false);
     nl.build({ctx, frame});
     nl.launch({ctx, frame, 0, 0});
@@ -498,5 +498,5 @@ TEST(NeighborList, DecideReneighborRebuildsWhenCellChangeConsumesSkin)
 
 TEST(NeighborList, ProfileCategoryIsNeigh)
 {
-    EXPECT_EQ(cpu::md::NeighborList<>(2.0, 0.4).profile_category(), ProfileCategory::neigh);
+    EXPECT_EQ(cpu::NeighborList<>(2.0, 0.4).profile_category(), ProfileCategory::neigh);
 }

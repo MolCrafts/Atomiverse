@@ -39,6 +39,8 @@ TEST(PairWCA, LaunchGivesZeroEnergyAndForceAtCutoff)
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
 
     cpu::Context ctx;
+    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
     cpu::PairWCA wca(eps, sigma);
     wca.build({ctx, f});
     wca.launch({ctx, f, 0, 0});
@@ -69,6 +71,8 @@ TEST(PairWCA, LaunchIsRepulsiveInsideCutoff)
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
 
     cpu::Context ctx;
+    const auto pairs = atv_test::potentials::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
     cpu::PairWCA wca(eps, sigma);
     wca.build({ctx, f});
     wca.launch({ctx, f, 0, 0});

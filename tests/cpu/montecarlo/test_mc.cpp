@@ -439,8 +439,8 @@ TEST(MC, BuildForbidsRowReorderingOnNeighborList)
 {
     auto f = scrambled_box(4, 4.0);
 
-    cpu::md::NeighborList<> nl{6.0, /*skin=*/1.0, /*every=*/1, /*delay=*/0,
-                               /*check=*/false};
+    cpu::NeighborList<> nl{6.0, /*skin=*/1.0, /*every=*/1, /*delay=*/0,
+                           /*check=*/false};
     nl.set_atom_sort(/*nfreq=*/1);
 
     cpu::mc::MC mc{/*T [K]=*/300.0, /*seed=*/7u};

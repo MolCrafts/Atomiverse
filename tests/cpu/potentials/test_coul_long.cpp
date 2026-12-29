@@ -56,7 +56,7 @@ cpu::Frame two_charge_14()
     return f;
 }
 
-double run_coul(cpu::Frame& f, cpu::md::PairList& pairs, double s14, double alpha = 0.3)
+double run_coul(cpu::Frame& f, cpu::PairList& pairs, double s14, double alpha = 0.3)
 {
     f.meta.get(kEnergy) = 0;
     f.meta.get(kEnergyPair) = 0;
@@ -96,7 +96,7 @@ TEST(CoulLong, LaunchKeepsEwaldCompensationForExcludedBondedPair)
     f.add_bond(0, 1, 0);
     f.build_special_list();
 
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 2;
     pairs.ilist = {0, 1};
     pairs.numneigh = {1, 0};

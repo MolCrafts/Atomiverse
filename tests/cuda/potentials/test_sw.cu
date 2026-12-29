@@ -23,7 +23,7 @@ TEST(StillingerWeber, LaunchMatchesCpuAcrossImagesAndLongRows)
             ATV::cuda::Evaluate b;
             a.set_units("metal");
             b.set_units("metal");
-            a.set_neighbor(cpu::md::NeighborList<>{host.neighbor_cutoff(), .3});
+            a.set_neighbor(cpu::NeighborList<>{host.neighbor_cutoff(), .3});
             b.set_neighbor(ATV::cuda::NeighborList{gpu.neighbor_cutoff(), .3});
             a.set_evaluator_ref(host);
             b.set_evaluator_ref(gpu);

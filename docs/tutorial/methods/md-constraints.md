@@ -186,7 +186,7 @@ coul.set_special_bonds(0.0, 0.0, 0.0);
 
 cpu::Evaluate eval;
 eval.on(evaluate::Phase::prepare).add_ref(place, +100);
-eval.set_neighbor(cpu::md::NeighborList<>{cut, 0.3, 1, 0, true});
+eval.set_neighbor(cpu::NeighborList<>{cut, 0.3, 1, 0, true});
 eval.set_evaluator(std::move(lj));
 eval.set_evaluator(std::move(coul));
 eval.on(evaluate::Phase::finalize).add_ref(redist, -100);
@@ -334,7 +334,7 @@ tip4p.set_special_bonds(0.0, 0.0, 0.0);
 
 cpu::Evaluate eval;
 eval.set_neighbor(
-    cpu::md::NeighborList<>{tip4p.neighbor_cutoff(), 0.3, 1, 0, true});
+    cpu::NeighborList<>{tip4p.neighbor_cutoff(), 0.3, 1, 0, true});
 eval.set_evaluator(std::move(tip4p));
 eval.build();
 eval.run(frame);

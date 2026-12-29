@@ -287,7 +287,7 @@ struct LJCutSimdKernel : LJCutKernel
     const std::array<int, 2>* short_pairs = nullptr;
     const std::pair<std::size_t, int>* offsets = nullptr;
     const int* full_rows = nullptr;
-    const md::PairList* inner = nullptr;
+    const PairList* inner = nullptr;
 
     [[nodiscard]] md::PairTerm masked_term(double r2) const
     {

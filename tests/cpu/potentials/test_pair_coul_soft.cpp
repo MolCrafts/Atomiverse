@@ -40,9 +40,9 @@ cpu::Frame ion_dimer(double r, double q0, double q1)
     return f;
 }
 
-cpu::md::PairList half_list()
+cpu::PairList half_list()
 {
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 1;
     pairs.ilist = {0};
     pairs.numneigh = {1, 0};

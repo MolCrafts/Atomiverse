@@ -18,7 +18,7 @@ namespace atv_perf::minimize
 using namespace ATV;
 inline void interactions(auto& driver)
 {
-    driver.set_neighbor(cpu::md::NeighborList<>{2.5, 0.3, 1, 0, true});
+    driver.set_neighbor(cpu::NeighborList<>{2.5, 0.3, 1, 0, true});
     auto scaled = cpu::PairLJCut{0.01, 1, 2.5};
     scaled.set_special_bonds(0, 0, 0);
     driver.set_evaluator(std::move(scaled));

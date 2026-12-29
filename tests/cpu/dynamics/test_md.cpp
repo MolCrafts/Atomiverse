@@ -376,7 +376,7 @@ TEST(MD, SetIntegratorBindsVelocityVerletLikeRawAddPath)
     using namespace ATV;
     cpu::md::MD via_setters;
     via_setters.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
-    via_setters.set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin});
+    via_setters.set_neighbor(cpu::NeighborList<>{kCutoff, kSkin});
     via_setters.set_integrator(cpu::md::VelocityVerlet{kDt});
     via_setters.build();
 
@@ -388,7 +388,7 @@ TEST(MD, SetIntegratorBindsVelocityVerletLikeRawAddPath)
     via_raw.on(md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     // set_neighbor binds at the dedicated `neighbor` phase @ -10 (the
     // LAMMPS-granular skeleton), so the raw mirror must too.
-    via_raw.on(md::Phase::neighbor).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    via_raw.on(md::Phase::neighbor).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
     // VelocityVerlet::default_bindings() = {initial_integrate @ 0,
     // final_integrate @ 0} — the kick-drift-kick split. BOTH, one instance.
     via_raw.on(md::Phase::initial_integrate).add_ref(vv, 0);
@@ -406,7 +406,7 @@ TEST(MD, SetIntegratorBindsNoseHooverNHLikeRawAddPath)
 
     cpu::md::MD via_setters;
     via_setters.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
-    via_setters.set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin});
+    via_setters.set_neighbor(cpu::NeighborList<>{kCutoff, kSkin});
     via_setters.set_integrator(cpu::md::NoseHooverNH{300.0, 100.0, 0.0, 1000.0, kDt});
     via_setters.build();
 
@@ -416,7 +416,7 @@ TEST(MD, SetIntegratorBindsNoseHooverNHLikeRawAddPath)
 
     cpu::md::MD via_raw;
     via_raw.on(md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
-    via_raw.on(md::Phase::neighbor).add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
+    via_raw.on(md::Phase::neighbor).add(cpu::NeighborList<>{kCutoff, kSkin}, -10);
     // NoseHooverNH::default_bindings() = {initial_integrate @ 0,
     // final_integrate @ 0, end_of_step @ -40} — the MTK half-steps plus the
     // chain/barostat bookkeeping. All three, one instance.
@@ -435,7 +435,7 @@ TEST(MD, OnAddPlacesCustomHookBesideSetterComponents)
     using namespace ATV;
     cpu::md::MD sim;
     sim.set_evaluator(cpu::PairLJCut{kEps, kSigma, kCutoff});
-    sim.set_neighbor(cpu::md::NeighborList<>{kCutoff, kSkin});
+    sim.set_neighbor(cpu::NeighborList<>{kCutoff, kSkin});
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
     // User-defined hook through the public escape hatch:
     sim.on(md::Phase::end_of_step).add(CustomEndOfStepHook{}, +50);
@@ -477,7 +477,7 @@ TEST(MD, SetIntegratorReplacesIntegratorOfSameType)
     frame.box = ATV::cpu::Box::cubic(40.0);
     ATV::cpu::md::MD sim;
     sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
-    sim.set_neighbor(ATV::cpu::md::NeighborList<>{kCutoff, kSkin});
+    sim.set_neighbor(ATV::cpu::NeighborList<>{kCutoff, kSkin});
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{0.5});
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{2.0});
     sim.build();
@@ -535,7 +535,7 @@ TEST(MD, BuildMountsReduceWithoutHaloPluginsForNeighborList)
     ATV::cpu::md::MD sim;
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{1.0});
     sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
-    sim.set_neighbor(ATV::cpu::md::NeighborList<>{kCutoff, kSkin});
+    sim.set_neighbor(ATV::cpu::NeighborList<>{kCutoff, kSkin});
     sim.build();
 
     EXPECT_TRUE(plan_has_name(sim, "reduce")) << "Reduce must stay on the MD Plan";
@@ -548,7 +548,7 @@ TEST(MD, BuildMountsZeroStressOnceBeforeForce)
 {
     IntrospectMD sim;
     sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
-    sim.set_neighbor(ATV::cpu::md::NeighborList<>{kCutoff, kSkin});
+    sim.set_neighbor(ATV::cpu::NeighborList<>{kCutoff, kSkin});
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{kDt});
     for (int compile = 0; compile < 2; ++compile)
     {
@@ -588,7 +588,7 @@ TEST(MD, RunLeavesPerStepVirialInUnconsumedStress)
         frame.box = ATV::cpu::Box::cubic(30.0);
         ATV::cpu::md::MD sim;
         sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
-        sim.set_neighbor(ATV::cpu::md::NeighborList<>{kCutoff, kSkin});
+        sim.set_neighbor(ATV::cpu::NeighborList<>{kCutoff, kSkin});
         sim.set_integrator(ATV::cpu::md::VelocityVerlet{1e-9});
         sim.build();
         sim.run(frame, steps);
@@ -625,7 +625,7 @@ TEST(MD, BuildAcceptsPairPotentialWithNeighborList)
 {
     ATV::cpu::md::MD sim;
     sim.set_evaluator(ATV::cpu::PairLJCut{kEps, kSigma, kCutoff});
-    sim.set_neighbor(ATV::cpu::md::NeighborList<>{kCutoff, kSkin});
+    sim.set_neighbor(ATV::cpu::NeighborList<>{kCutoff, kSkin});
     sim.set_integrator(ATV::cpu::md::VelocityVerlet{kDt});
     EXPECT_NO_THROW(sim.build());
 }
@@ -638,7 +638,7 @@ TEST(MD, BuildAddsNoHaloRefreshOpForConstraintOrChargeUpdater)
     cpu::md::MD sim;
     sim.set_integrator(cpu::md::VelocityVerlet{1.0});
     sim.set_evaluator(cpu::PairLJCut{0.0103, 3.4, 2.5});
-    sim.set_neighbor(cpu::md::NeighborList<>{2.5, 0.3});
+    sim.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
     StubConstraint constraint;
     StubCharge charge;
     sim.on(ATV::md::Phase::post_integrate).add_ref(constraint);
@@ -908,7 +908,7 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
         cpu::md::MD sim;
         sim.set_units(row.style);
         sim.set_threads(1);
-        sim.set_neighbor(cpu::md::NeighborList<>{ff.pair_cut_lj, row.skin, 1, 0, false});
+        sim.set_neighbor(cpu::NeighborList<>{ff.pair_cut_lj, row.skin, 1, 0, false});
         if (row.mesh)
         {
 #ifdef ATV_HAS_KSPACE

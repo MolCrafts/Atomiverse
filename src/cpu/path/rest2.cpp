@@ -107,7 +107,7 @@ Rest2::Rest2(double temperature, double epsilon, double sigma, double cutoff, do
 // candidate has a unique image, so we can discard transient halo indices.
 struct Rest2::Neighborhood
 {
-    md::PairList list;
+    PairList list;
     Channels lengths{};
     std::vector<Channels> reference;
     [[nodiscard]] bool covers(const Frame& f, double skin) const
@@ -439,7 +439,7 @@ struct Rest2::State
                 unique &= f.box.length(d) > 2 * (h.cutoff_ + skin);
             if (unique)
                 pairs.images.resize(8ULL * f.nlocal());
-            md::NeighborList<> neighbors{h.cutoff_, skin};
+            NeighborList<> neighbors{h.cutoff_, skin};
             neighbors.set_atom_sort(1, std::nullopt, false);
             md::MD md;
             md.set_units("metal");

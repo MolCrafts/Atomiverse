@@ -48,7 +48,7 @@ ATV_PERF_CASE(s, {"md.qeq-cpu",
     qeq.set_type(3, k * 4.528, k * 13.8904);
     cpu::md::MD sim;
     sim.set_units("metal");
-    sim.set_neighbor(cpu::md::NeighborList<>{10, 2});
+    sim.set_neighbor(cpu::NeighborList<>{10, 2});
     sim.set_integrator(cpu::md::VelocityVerlet{0});
     sim.set_evaluator(cpu::PairCoulCut{10});
     sim.on(md::Phase::pre_force).add_ref(qeq, -50);
@@ -64,6 +64,6 @@ ATV_PERF_CASE(s, {"md.qeq-cpu",
 
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 namespace backend = ATV::cpu;
-using QEqList = ATV::cpu::md::NeighborList<>;
+using QEqList = ATV::cpu::NeighborList<>;
 constexpr auto qeq_backend = atv_perf::Backend::cpu;
 #include "qeq_bulk.h"

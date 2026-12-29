@@ -9,6 +9,6 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
 namespace backend = ATV::cpu;
-using ChainList = ATV::cpu::md::NeighborList<>;
+using ChainList = ATV::cpu::NeighborList<>;
 constexpr auto chain_backend = atv_perf::Backend::cpu;
 #include "charmm.h"

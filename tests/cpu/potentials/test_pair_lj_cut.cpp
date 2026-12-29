@@ -75,7 +75,7 @@ cpu::Frame plain_dimer(int ta, int tb, double r)
 double energy_of(cpu::Frame& f, cpu::PairLJCut pair, double cutoff)
 {
     cpu::Evaluate eval;
-    eval.set_neighbor(cpu::md::NeighborList<>{cutoff, 0.3, 1, 0, true});
+    eval.set_neighbor(cpu::NeighborList<>{cutoff, 0.3, 1, 0, true});
     eval.set_evaluator(std::move(pair));
     eval.enable_profiling(ATV::ProfileLevel::off);
     eval.build();
@@ -108,7 +108,7 @@ double evaluate_lj_only(cpu::Frame& frame, double eps, double sig, double cutoff
     cpu::BuildContext bctx{ctx, frame};
     cpu::LaunchContext lctx{ctx, frame, 0, 0};
 
-    cpu::md::NeighborList<> nlist(cutoff);
+    cpu::NeighborList<> nlist(cutoff);
     nlist.build(bctx);
     nlist.launch(lctx);
 
@@ -268,7 +268,7 @@ TEST(PairLJCut, LaunchSkipsTypeAboveTable)
 TEST(PairLJCut, LaunchThrowsWhenRebuildIntroducesUnknownType)
 {
     cpu::Frame f = plain_dimer(0, 0, 4.0);
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 2;
     pairs.ilist = {0, 1};
     pairs.firstneigh = {0, 1};
@@ -306,7 +306,7 @@ TEST(PairLJCut, BuildRecomputesEnergyShiftAfterToggle)
             auto f = pot_test::typed_dimer(0, 1, r);
             pair.set_energy_shift(shift);
             cpu::Evaluate eval;
-            eval.set_neighbor(cpu::md::NeighborList<>{kNeighbor, 0.5});
+            eval.set_neighbor(cpu::NeighborList<>{kNeighbor, 0.5});
             eval.set_evaluator_ref(pair);
             eval.enable_profiling(ProfileLevel::off);
             eval.build();
@@ -538,7 +538,7 @@ TEST(PairLJCut, LaunchRefreshesShortPartnersBesideFullRowsOnRebuild)
         frame.span(kAtom_x)[i] = 1.25 * i;
         frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
     }
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 2;
     pairs.n_rows = 11;
     pairs.ilist = {10, 0};
@@ -581,7 +581,7 @@ TEST(PairLJCut, LaunchKeepsExplicitCentreRowsOfFilteredSubset)
         frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0.0;
         frame.span(kAtom_tag)[i] = i + 1;
     }
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 1;
     pairs.n_rows = 3;
     pairs.ilist = {2};
@@ -745,7 +745,7 @@ TEST(PairLJCut, LaunchUsesOnlyActiveTeamWithinBuiltCapacity)
         f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 5.0;
         f.span(kAtom_type)[i] = 0;
     }
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = pairs.n_rows = 4;
     pairs.ilist = {0, 1, 2, 3};
     pairs.numneigh = {1, 0, 1, 0};
@@ -803,7 +803,7 @@ TEST(PairLJCut, LaunchUsesExplicitTriclinicImageRowsInBatchAndTail)
     Mat3 cell = Mat3::diagonal(8.0, 9.0, 10.0);
     cell(0, 1) = 1.2;
     frame.box = cpu::Box(cell);
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     pairs.inum = 1;
     pairs.ilist = {0};
     pairs.numneigh.assign(10, 0);
@@ -900,7 +900,7 @@ TEST(PairLJCut, LaunchKeepsResolvedSkinImagesOutsideCutoff)
         {
             SCOPED_TRACE(::testing::Message() << "threads=" << threads << " filtered=" << filtered);
             cpu::Frame frame = pot_test::skin_image_frame();
-            cpu::md::PairList pairs = pot_test::skin_image_pairs();
+            cpu::PairList pairs = pot_test::skin_image_pairs();
             cpu::Context context;
             context.md.pair_list = &pairs;
             cpu::PairLJCut lj{0.1, 2.0, cutoff};

@@ -65,7 +65,7 @@ void expect_forces_match_finite_difference(Make make, double tol)
     // Every pair is nearer than any periodic image (max separation 3.33 Å,
     // nearest image > 5.4 Å), so the dense owner-only list is complete.
     frame.box = cpu::Box::cubic(8.0);
-    cpu::md::PairList pairs;
+    cpu::PairList pairs;
     ATV::test::build_dense_halflist(frame, pairs);
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;

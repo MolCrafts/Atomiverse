@@ -1,7 +1,7 @@
 /// @file cpu/potentials/pair_partition.h
 /// @brief Thread team and row partition for a half pair-list kernel.
 ///
-/// A half list's rows are far from equal: under an all-pairs (or long-cutoff)
+/// A half list's rows are far from equal: under a long-cutoff
 /// list row i holds roughly N - i partners, so `schedule(static)` over rows
 /// hands the first thread most of the work. And a kernel with per-thread force
 /// buffers pays a zero and a reduce pass over every row it may touch, per
