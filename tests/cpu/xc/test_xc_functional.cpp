@@ -560,6 +560,24 @@ TEST(BuiltinXc, EvaluateBatchM062XMatchesSpinAndRestrictedPartials)
     check(XcSpin::Restricted, {5e-25, 5e-25, 0, 0, 0, 0, 0}, {});
 }
 
+TEST(BuiltinXc, EvaluateBatchM062XAtFullPolarization)
+{
+    using namespace ATV::electronic;
+    // PySCF 2.15.1 / Libxc 7.2.2 eval_xc("450,236", spin=1, deriv=1).
+    // Alpha (rho, grad, tau) = (0.37, (0.14,-0.07,0.06), 0.28), beta empty.
+    // Only the occupied spin varies in this limit.
+    const std::array<double, 1> rho{0.37}, sigma{0.0281}, tau{0.28}, zero{};
+    const XcBatch in{XcSpin::Collinear, rho, zero, sigma, zero, zero, tau, zero};
+    std::array<double, 1> f{}, va{}, vb{}, aa{}, ab{}, bb{}, ta{}, tb{};
+    XcOutput out{f, va, vb, aa, ab, bb, ta, tb};
+    BuiltinXc(XCType::M062X).evaluate(in, XcOrder::First, out);
+    EXPECT_NEAR(f[0], -0.08165620675996811, 1e-12);
+    EXPECT_NEAR(va[0], -0.19897862151937262, 1e-12);
+    EXPECT_NEAR(aa[0], 0.009058798935702158, 1e-12);
+    EXPECT_NEAR(ta[0], -0.07968576673683031, 1e-12);
+    EXPECT_EQ(ab[0], 0);
+}
+
 TEST(BuiltinXc, IngredientsM062XRequiresKineticDensity)
 {
     using I = ATV::electronic::XcIngredients;

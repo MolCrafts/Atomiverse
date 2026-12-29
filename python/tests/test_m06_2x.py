@@ -11,18 +11,19 @@ pytestmark = pytest.mark.skipif(not extension_available() or not hasattr(_cpp, "
 _BOHR_PER_ANGSTROM = 1.8897261245650618
 
 
-# PySCF 2.15.1, Libxc 7.2.2 (450,236), neutral spherical def2-SVP.
+# PySCF 2.15.1, Libxc 7.2.2 (450,236), spherical def2-SVP.
 # Bohr inputs below, RKS (5,5) or UKS as indicated. Level 3, alignment 1,
 # unsorted, small_rho_cutoff=0, minao, DIIS 8, damp=0, 200 cycles,
 # conv_tol=1e-11, conv_tol_grad=1e-8. kernel() and -grad.kernel() with
 # grid_response=True in Ha and Ha/Bohr.
 @pytest.mark.parametrize(
-    "numbers,xyz,spin,energy,forces",
+    "numbers,xyz,spin,charge,energy,forces",
     [
         (
             [8, 1, 1],
             [[0, 0, 0], [1.41, 1.09, -0.22], [-1.28, 1.13, 0.62]],
             (),
+            0,
             -76.32302226692106,
             [
                 [-0.009562977950922008, -0.006844350421356005, 0.0016460729177306677],
@@ -34,15 +35,28 @@ _BOHR_PER_ANGSTROM = 1.8897261245650618
             [8, 1],
             [[0, 0, 0], [0, 0, 1.83]],
             (5, 4),
+            0,
             -75.63321559655468,
             [[0, 0, -0.007623366577762969], [0, 0, 0.007623366577765633]],
         ),
-        ([1], [[0, 0, 0]], (1, 0), -0.49741164511284497, [[0, 0, 0]]),
+        ([1], [[0, 0, 0]], (1, 0), 0, -0.49741164511284497, [[0, 0, 0]]),
+        (
+            [8, 1, 1],
+            [[0, 0, 0], [1.41, 1.09, -0.22], [-1.28, 1.13, 0.62]],
+            (5, 4),
+            1,
+            -75.86458410099603,
+            [
+                [-0.012214972513870603, -0.046127741473101835, -0.005370518144102054],
+                [0.0522568664519385, 0.026302116758066818, -0.01092926095558916],
+                [-0.040041893938062234, 0.01982562471503435, 0.016299779099691936],
+            ],
+        ),
     ],
-    ids=["water", "OH", "H"],
+    ids=["water", "OH", "H", "water-cation"],
 )
 @pytest.mark.parametrize("observable", ["energy", "forces"])
-def test_m06_2x(numbers, xyz, spin, energy, forces, observable):
+def test_m06_2x(numbers, xyz, spin, charge, energy, forces, observable):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     frame.box = molpy.Box.cube(40.0)
@@ -52,7 +66,7 @@ def test_m06_2x(numbers, xyz, spin, energy, forces, observable):
     atoms.insert("atomic_number", np.asarray(numbers, dtype=np.uint32))
     frame["atoms"] = atoms
     method = atv.scf.UKS if spin else atv.scf.RKS
-    mf = method("def2-SVP", *spin, xc="M06-2X", tol=1e-11, max_iter=200)
+    mf = method("def2-SVP", *spin, xc="M06-2X", charge=charge, tol=1e-11, max_iter=200)
     mf.set_grid("Fine")
     mf.set_init_guess("minao")
     mf.set_damping(0.0)
@@ -65,7 +79,7 @@ def test_m06_2x(numbers, xyz, spin, energy, forces, observable):
         actual_energy = mf.energy()
     assert mf.converged()
     references = [(energy, forces)]
-    if spin == (5, 4):
+    if numbers == [8, 1]:
         # The OH pi doublet has no preferred azimuth. The discrete grid
         # splits its stationary solutions. PySCF 2.15.1 as above with
         # dm0 = MINAO + 1e-5 |p><p| in the beta O 2p block, p along

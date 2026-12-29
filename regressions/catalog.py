@@ -165,7 +165,7 @@ def _mp2(frame):
 
 
 def _m06_2x():
-    method = atv.scf.RKS("def2-SVP", "M06-2X", tol=1e-11)
+    method = atv.scf.RKS("6-31G*", "M06-2X", tol=1e-11)
     # The high-order kinetic density fit needs dense angular quadrature
     # to resolve the torque under a general rotation.
     method.set_grid(100, 770)

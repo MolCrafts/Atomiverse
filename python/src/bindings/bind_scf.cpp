@@ -567,7 +567,8 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
         .def(
             "set_grid", [](Handle& self, int radial, int angular) { self.method.set_grid(radial, angular); },
             nb::arg("radial"), nb::arg("angular"),
-            "Use an unpruned SG0 quadrature with radial shells per atom and angular Lebedev points per shell.");
+            "Use an unpruned SG0 quadrature with radial shells per atom. The angular budget "
+            "selects the largest tabulated Lebedev rule up to that size (6 to 770 points).");
 }
 
 template <XCScope Scope, typename Method>

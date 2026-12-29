@@ -23,6 +23,46 @@ Background:
 
 Record of the comparison with the reference program: [`regressions/scf/rks/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks).
 
+## M06-2X for water
+
+The [M06-2X hybrid](https://doi.org/10.1007/s00214-007-0310-x)
+combines 54% exact exchange with a semilocal functional of the density,
+its gradient and the orbital kinetic energy density. Use `xc="M06-2X"`
+(`XCType::M062X` in C++) for a closed shell. The analytic forces
+include the motion and reweighting of the atom-centred grid.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+bohr = np.array([[0, 0, 0], [1.41, 1.09, -0.22], [-1.28, 1.13, 0.62]])
+for axis, column in zip("xyz", bohr.T, strict=True):
+    atoms.insert(axis, column / 1.8897261245650618)
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+
+method = atv.scf.RKS("def2-SVP", xc="M06-2X", tol=1e-11, max_iter=200)
+method.set_grid("Fine")
+method.set_init_guess("minao")
+method.set_damping(0.0)
+method.set_diis(8)
+method.set_convergence(1e-11, residual=1e-8)
+forces = method.calc_forces(frame)
+print(method.energy(), forces)  # Ha and eV/Å
+```
+
+For energy alone, read `method.calc_energy(frame).energy_ha`. To check
+angular convergence, use `method.set_grid(100, 770)` before the solve
+for an unpruned grid of 100 radial shells and 770 Lebedev points per
+shell on every atom. M06-2X requires molecular RKS or UKS. ROKS and
+periodic grids lack the required kinetic density path.
+See the [DFT roadmap](../../roadmap/dft.md) for backend coverage.
+
 ## Semilocal optB88 for asymmetric water
 
 `OptB88VdW` selects optB88 exchange and original PW92 local correlation

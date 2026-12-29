@@ -100,14 +100,17 @@ Atomiverse selects a functional with the `XCType` enum
 |---|---|
 | LDA | `LSDA`, `PADE`, `PZ81`, `PW92` (correlation only) |
 | GGA | `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `BLYP`, `PW86PBE`, `OptB88VdW` |
-| global hybrid | `B3LYP`, `PBE0` |
+| global hybrid | `B3LYP`, `PBE0`, `M062X` |
 | double hybrid | `B2PLYP` |
 | range-separated hybrid | `CAMB3LYP`, `WB97M` |
 
-The split between
-semi-local and exact exchange is handled cleanly: the grid engine's
-`evaluate_xc` returns only the **semi-local** part, and the Fock builder adds
-the HF-exchange admixture separately, weighted by the functional's fraction:
+The molecular grid engine evaluates the **semilocal** energy density
+and first derivatives with `BuiltinXc::evaluate`. The meta-GGAs `M062X`
+and `WB97M` need the orbital kinetic energy density τ in each batch.
+The scalar `evaluate_xc` interface has no τ argument and rejects both.
+The Fock builder adds exact exchange separately. For M06-2X it uses
+54% at all distances. The fitted semilocal exchange already includes
+its weight.
 
 ```cpp
 double a = cpu::xc::hybrid_exchange_fraction(cpu::xc::XCType::B3LYP); // 0.20

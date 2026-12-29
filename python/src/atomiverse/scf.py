@@ -286,6 +286,12 @@ the VV10 term of the complete functional. An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
 
+For the angular convergence of M06-2X, compare ``method.set_grid("Fine")``
+with an unpruned grid such as ``method.set_grid(100, 770)``. The integers
+specify radial shells per atom and the angular point budget per shell.
+The latter selects the largest tabulated Lebedev rule within the budget
+(6 to 770 points).
+
 Molecular ``xc="OptB88VdW"`` combines optB88 exchange with original PW92
 local correlation. It includes no nonlocal vdW-DF
 correlation, dispersion correction or exact exchange. Set

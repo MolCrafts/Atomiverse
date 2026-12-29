@@ -194,7 +194,7 @@ ATV_CALL("rks", waters, 16, { return energy(rks(XCType::PBE), frame); });
 ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); });
 ATV_CALL("rks-pbe0", waters, 16, { return energy(rks(XCType::PBE0), frame); });
 ATV_CALL("rks-pw86pbe", waters, 10, { return energy(rks(XCType::PW86PBE), frame); });
-ATV_CALL("rks-m06-2x", waters, 16, {
+ATV_CALL("rks-m06-2x", waters, 18, {
     RKS ks{BasisSet::Def2SVP, XCType::M062X};
     ks.set_grid(GridLevel::Fine);
     ks.set_init_guess(InitGuess::MINAO);
