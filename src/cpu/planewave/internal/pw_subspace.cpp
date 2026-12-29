@@ -35,9 +35,9 @@ struct TinyRng
 // A well-conditioned panel X admits a single block Cholesky QR:
 // X†X = U†U, Q = X U⁻¹. This streams all Fourier columns together
 // instead of traversing the panel at every level of the projection tree.
-// Test G - shift I on scratch first. A positive factor bounds every
-// squared QR pivot away from the drop threshold and limits amplification
-// of Gram roundoff. Marginal panels stay intact for two-pass projections.
+// Test G - shift I on scratch first. Requiring λ_min(G) above a quarter
+// of the largest column norm squared bounds ||U⁻¹||₂ by twice the inverse
+// of that norm. Marginal panels stay intact for two-pass projections.
 bool panel_qr(double* x, int rows, int count, bool real, double min_norm2, std::vector<double>& scratch)
 {
     const auto stride = real ? 1u : 2u;
@@ -50,9 +50,13 @@ bool panel_qr(double* x, int rows, int count, bool real, double min_norm2, std::
     constexpr double one[] = {1, 0};
     constexpr double zero[] = {0, 0};
     if (real)
+    {
         dsyrk_("U", "T", &count, &rows, one, x, &rows, zero, gram, &count);
+    }
     else
+    {
         zgemm_("C", "N", &count, &count, &rows, one, x, &rows, x, &rows, zero, gram, &count);
+    }
 
     auto* shifted = gram + size;
     std::copy_n(gram, size, shifted);
