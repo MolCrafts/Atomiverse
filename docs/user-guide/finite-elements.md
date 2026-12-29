@@ -13,8 +13,8 @@ touching the other two.
 
 | Setter | Part | Choices |
 |---|---|---|
-| `set_element` | shape functions, quadrature points, faces | `LinearSegment`, `LinearTetrahedron`, `QuadraticTetrahedron`, `LinearHexahedron`, `QuadraticHexahedron` |
-| `set_weak_form` | unknowns at a node, material | `AxialBar`, `Elasticity`, `Conduction` |
+| `set_element` | shape functions, quadrature points, faces | `LinearSegment`, `LinearTriangle`, `LinearTetrahedron`, `QuadraticTetrahedron`, `LinearHexahedron`, `QuadraticHexahedron` |
+| `set_weak_form` | unknowns at a node, material | `AxialBar`, `Elasticity`, `ThinShell`, `Conduction` |
 | `set_linear_solver` | solution of `K u = f` | `ConjugateGradient`, `BandCholesky` |
 
 === "Python"
@@ -110,6 +110,7 @@ columns. All columns of the chosen weak form are required.
 | Weak form | `X` | Load |
 |---|---|---|
 | `Elasticity` | `ux`, `uy`, `uz` [m] | force [N] |
+| `ThinShell` | `ux`, `uy`, `uz` [m], `slope_x`, `slope_y` [dimensionless] | force [N] on displacement, moment [N m] on slope |
 | `AxialBar` | `ux` [m] | force [N] |
 | `Conduction` | `temperature` [K] | heat flow [W] |
 
@@ -118,6 +119,81 @@ SI units are named here, but any consistent unit system works.
 The nodes of an element follow the order of `element.nodes()`, which is that of
 VTK. A pressure becomes node loads through `element.faces()`: every node of a
 loaded face takes its share of pressure × area.
+
+## Stretch and bend a flat shell
+
+Pair `LinearTriangle` with `ThinShell(youngs_modulus, poisson_ratio, thickness)`
+for a flat, isotropic midsurface parallel to the xy plane. Use small strains
+and small slopes. Each triangle has constant membrane strain and discrete
+Kirchhoff bending. The slopes $\beta=(\partial_x u_z,\partial_y u_z)$ are
+positive derivatives. A positive `slope_x_load` does positive work as
+`slope_x` increases. The slopes do not represent rotations about the named
+axes. This model omits transverse shear, initial curvature and large rotations.
+
+For modulus $E>0$, Poisson ratio $-1<\nu<1/2$ and thickness $h>0$, the
+plane-stress law in engineering shear coordinates is
+
+$$
+C=\frac{E}{1-\nu^2}
+\begin{pmatrix}1&\nu&0\\\nu&1&0\\0&0&(1-\nu)/2\end{pmatrix}.
+$$
+
+Integrating through the thickness gives membrane stiffness $hC$ and bending
+stiffness $h^3C/12$. Symmetry cancels the coupling. For an edge with outward
+unit normal $n$, apply the traction $Nn$ and slope-conjugate moment $Mn$ per
+unit length. Split each uniform load equally between the two endpoints.
+
+`StaticProblem` requires at least one held node for each of the five fields.
+Set `slope_x_held` and `slope_y_held` to 1 at one or more nodes each. The two
+supports can be at different nodes. Fully free slopes are unsupported even
+when holding `uz` at three noncollinear nodes prevents both rigid tilts.
+
+This unit square carries tension $N_{xx}=0.225$ and bends cylindrically under
+$M_{xx}=8\times10^{-6}$. The transverse moment $M_{yy}=\nu M_{xx}$ keeps the
+transverse curvature zero. Hold all five unknowns at the origin and `uy` at
+$(1,0)$ to remove the six rigid motions. The remaining values are free.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+fem = atv.finite_element
+frame = molpy.Frame()
+nodes, elements = molpy.Block(), molpy.Block()
+x = np.array([0.0, 1.0, 1.0, 0.0])
+y = np.array([0.0, 0.0, 1.0, 1.0])
+nodes["x"], nodes["y"], nodes["z"] = x, y, np.zeros(4)
+nu, moment = 0.25, 8e-6
+loads = {
+    "ux": 0.225 * (x - 0.5),
+    "uy": np.zeros(4),
+    "uz": np.zeros(4),
+    "slope_x": moment * (x - 0.5),
+    "slope_y": nu * moment * (y - 0.5),
+}
+for name, load in loads.items():
+    nodes[name] = np.zeros(4)
+    nodes[name + "_load"] = load
+    nodes[name + "_held"] = np.array([1, name == "uy", 0, 0], dtype=np.int32)
+elements["nodes"] = np.array([[0, 1, 2], [0, 2, 3]], dtype=np.uint64)
+frame["nodes"], frame["elements"] = nodes, elements
+
+problem = fem.StaticProblem(tol=1e-10)
+problem.set_element(fem.LinearTriangle())
+shell = fem.ThinShell(11250, nu, 0.02)
+problem.set_weak_form(shell)
+problem.set_linear_solver(fem.BandCholesky())
+residual = problem.run(frame)
+print(frame["nodes"]["ux"][2], frame["nodes"]["uz"][2])  # 0.001, 0.0005
+```
+
+Read the supplied parameters through the read-only properties
+`shell.youngs_modulus`, `shell.poisson_ratio` and `shell.thickness`.
+Here $u_x=N_{xx}x/(Eh)$ and $u_z=M_{xx}x^2/(2D)$ with
+$D=Eh^3/[12(1-\nu^2)]$. Doubling the thickness halves the extension and
+reduces the deflection by a factor of eight. The discrete Kirchhoff triangle
+uses the [edge conditions of Batoz, Bathe and Ho (1980)](https://doi.org/10.1002/nme.1620151205).
 
 ## Tie atoms to a moving solid
 

@@ -16,6 +16,7 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/cartesian_hessian.h"
 #include "atomiverse/cpu/electronic/spectrum.h"
 #include "atomiverse/cpu/vibration/atomic_masses.h"
 #include "atomiverse/cpu/vibration/internal/phonon_dimensions.h"
@@ -34,6 +35,38 @@ constexpr double kTwoPi = 6.28318530717958647692;
 int encode_sc(int ia, int ib, int ic, int iu, int n_unit, int nb, int nc)
 {
     return ((ia * nb + ib) * nc + ic) * n_unit + iu;
+}
+
+// First column of the home block equivalent to the pair (origin, partner).
+int home_offset(int origin, int partner, int width, int na, int nb, int nc)
+{
+    const int a = (partner / (nb * nc) - origin / (nb * nc) + na) % na;
+    const int b = (partner / nc % nb - origin / nc % nb + nb) % nb;
+    const int c = (partner % nc - origin % nc + nc) % nc;
+    return encode_sc(a, b, c, 0, width, nb, nc);
+}
+
+// Fold equivalent origins once per path. For relative cell R, use the
+// mean of H(S, S+R) over S (indices modulo the supercell). At Gamma this
+// sums all cell pairs, preserving symmetry and the projected row sums.
+xt::xtensor<double, 2> average_cell_origins(const xt::xtensor<double, 2>& h, int n, int na, int nb, int nc)
+{
+    const int cells = na * nb * nc;
+    const int width = 3 * n;
+    xt::xtensor<long double, 2> sums = xt::zeros<long double>({width, width * cells});
+    for (int origin = 0; origin < cells; ++origin)
+    {
+        for (int partner = 0; partner < cells; ++partner)
+        {
+            const int offset = home_offset(origin, partner, width, na, nb, nc);
+            for (int i = 0; i < width; ++i)
+            {
+                for (int j = 0; j < width; ++j)
+                    sums(i, offset + j) += h(origin * width + i, partner * width + j);
+            }
+        }
+    }
+    return xt::cast<double>(sums / cells);
 }
 
 using Translation = std::array<int, 3>;
@@ -289,8 +322,9 @@ std::vector<double> omega_at_q(Matrix C, const std::vector<double>& mass)
 void validate_inputs(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit, int na, int nb, int nc)
 {
     const int n_unit = unit.nlocal();
-    const auto dim = internal::phonon_dimension(n_unit, na, nb, nc);
-    if (hessian_sc.shape(0) != dim || hessian_sc.shape(1) != dim)
+    const int n_sc = internal::supercell_atoms(n_unit, na, nb, nc);
+    const int dim = 3 * n_sc;
+    if (hessian_sc.shape(0) != static_cast<std::size_t>(dim) || hessian_sc.shape(1) != static_cast<std::size_t>(dim))
     {
         throw std::invalid_argument("PhononDispersion: hessian shape [" + std::to_string(hessian_sc.shape(0)) + "," +
                                     std::to_string(hessian_sc.shape(1)) + "] does not match 3 N_sc = " +
@@ -346,10 +380,7 @@ void validate_blocks(const xt::xtensor<double, 2>& h, int n, int na, int nb, int
     {
         for (int s = 0; s < cells; ++s)
         {
-            const int a = (s / (nb * nc) - r / (nb * nc) + na) % na;
-            const int b = (s / nc % nb - r / nc % nb + nb) % nb;
-            const int c = (s % nc - r % nc + nc) % nc;
-            const int home = encode_sc(a, b, c, 0, width, nb, nc);
+            const int home = home_offset(r, s, width, na, nb, nc);
             for (int i = 0; i < width; ++i)
             {
                 const int row = r * width + i;
@@ -357,8 +388,6 @@ void validate_blocks(const xt::xtensor<double, 2>& h, int n, int na, int nb, int
                 {
                     const int col = s * width + j;
                     const double value = h(row, col);
-                    if (!std::isfinite(value) || (row > col && value != h(col, row)))
-                        throw std::invalid_argument("PhononDispersion: Hessian must be finite and symmetric");
                     const double reference = h(i, home + j);
                     if (std::abs(value - reference) > 1e-10 * std::max(1.0, std::abs(reference)))
                         throw std::invalid_argument("PhononDispersion: Hessian blocks must agree under translation");
@@ -415,7 +444,7 @@ void PhononDispersion::set_qfrac(std::vector<std::array<double, 3>> qfrac)
 void PhononDispersion::set_diamond_path(int n_seg) { qfrac_ = electronic::fcc_band_path(n_seg); }
 
 PhononDispersionResult PhononDispersion::compute(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,
-                                                 int na, int nb, int nc) const
+                                                 int na, int nb, int nc, bool average_origins) const
 {
     validate_inputs(hessian_sc, unit, na, nb, nc);
     const int n_unit = unit.nlocal();
@@ -439,7 +468,11 @@ PhononDispersionResult PhononDispersion::compute(const xt::xtensor<double, 2>& h
     out.nc = nc;
     out.frequencies_cm.reserve(out.qfrac.size());
 
-    FourierSum sum{hessian_sc, unit, na, nb, nc, {}};
+    xt::xtensor<double, 2> averaged;
+    const bool fold = average_origins && na * nb * nc > 1;
+    if (fold)
+        averaged = average_cell_origins(hessian_sc, n_unit, na, nb, nc);
+    FourierSum sum{fold ? averaged : hessian_sc, unit, na, nb, nc, {}};
     for (const auto& q : out.qfrac)
         out.frequencies_cm.push_back(omega_at_q(sum.at(q), mass));
     return out;
@@ -449,7 +482,7 @@ PhononDispersionResult PhononDispersion::compute_from_cartesian(const Frame& uni
                                                                 const xt::xtensor<double, 2>& hessian, int na, int nb,
                                                                 int nc) const
 {
-    validate_inputs(hessian, unit, na, nb, nc);
+    ATV::internal::validate_cartesian_hessian(hessian, internal::phonon_dimension(unit.nlocal(), na, nb, nc));
     validate_geometry(unit, supercell, na, nb, nc);
     validate_blocks(hessian, unit.nlocal(), na, nb, nc);
     return compute(hessian, unit, na, nb, nc);

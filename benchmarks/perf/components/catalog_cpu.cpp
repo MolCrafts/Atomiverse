@@ -39,10 +39,12 @@
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
 #include "atomiverse/cpu/potentials/dihedral_table.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
+#include "atomiverse/cpu/potentials/pair_coul_slater_cut.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_damped_coulomb.h"
 #include "atomiverse/cpu/potentials/pair_dpd.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
+#include "atomiverse/cpu/potentials/pair_lj_smooth.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"
 #include "atomiverse/cpu/potentials/pair_morse.h"
@@ -68,6 +70,19 @@
 
 namespace atv_perf::component
 {
+namespace
+{
+constexpr Workload kChargedLiquid{[](int side) {
+                                      auto frame = liquid(side);
+                                      for (int i = 0; i < frame.nlocal(); ++i)
+                                      {
+                                          frame.span(kAtom_type)[i] = i % 2;
+                                          frame.span(kAtom_charge)[i] = i % 2 ? -0.75 : 0.75;
+                                      }
+                                      return frame;
+                                  },
+                                  36, 100, 0.002};
+} // namespace
 constexpr Workload kSdkLiquid{[](int side) {
                                   auto frame = liquid(side);
                                   auto types = values(frame, kAtom_type);
@@ -125,10 +140,21 @@ cpu::DihedralTable tabulated_dihedral()
 }
 
 // Pair terms
+// Compare the pair timer with the Pair line of a one-thread NVE run (dt 0.002, skin 0.3).
+// Use the same thermal velocities, alternating charges and 36³ starting lattice at density 0.8.
+ATV_COMPONENT("pair.coul-slater-cut", kChargedLiquid, backend::PairCoulSlaterCut{0.8, 3});
 #ifdef ATV_HAS_CLASS2
 ATV_COMPONENT("pair.lj-class2-soft", kLiquid, backend::PairLJClass2Soft{1, 1, 3, 0.5, 2, 0.375});
 #endif
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
+// atv_perf run --case component.pair.lj-smooth-cpu --size 36 --threads 1
+// Single-type lattice, 46,656 atoms at density 0.8. Best of five alternating trials on AMD EPYC 9655,
+// one thread each. For 100 MD steps the pair component took 0.626751 s here and 1.347 s in
+// LAMMPS 22 Jul 2025 Update 4 (Pair, thermo every step).
+// Separate two-type liquid, same size, density, hardware, threads and trials, 604,111 cross pairs.
+// With uniform coefficients, radii 2 and 2.5 and skin 0.3, Python Evaluate.run(frame) took 0.026536 s
+// and LAMMPS run 0 took 0.078178 s including neighbor setup. One-minute load averaged 140.
+ATV_COMPONENT("pair.lj-smooth", kLattice, backend::PairLJSmooth{1, 1, 2.0, 2.5, true});
 ATV_COMPONENT("pair.mie-cut", kLattice, backend::PairMieCut{1, 1, 14, 7, 2.5});
 ATV_COMPONENT("pair.sdk", kSdkLiquid,
               backend::PairSDK{{{{0, 0}, {"lj9_6", 0.85, 1.00}},

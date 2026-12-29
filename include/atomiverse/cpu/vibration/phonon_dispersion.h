@@ -27,7 +27,7 @@
 ///
 ///   cpu::vib::PhononDispersion path;
 ///   path.set_diamond_path(3);
-///   auto r = path.compute(pr.hessian, unit, pr.na, pr.nb, pr.nc);
+///   auto r = path.compute(pr.hessian, unit, pr.na, pr.nb, pr.nc, pr.acoustic_sum_rule);
 ///   // r.frequencies_cm[iq][ibranch]  [cm^-1]
 /// @endcode
 #pragma once
@@ -100,10 +100,13 @@ class PhononDispersion
     /// @param na         Supercell repeats along \(\mathbf{a}\) (≥1).
     /// @param nb         Supercell repeats along \(\mathbf{b}\) (≥1).
     /// @param nc         Supercell repeats along \(\mathbf{c}\) (≥1).
+    /// @param average_origins Average equivalent translated blocks before the Fourier sum.
+    ///        Pass `PhononResult::acoustic_sum_rule` to preserve projected translations
+    ///        at Γ. The default uses only the home-cell rows.
     /// @return Owned spectrum; frequencies [cm⁻¹].
     /// @throws std::invalid_argument on shape / factor / atom-count mismatch.
     [[nodiscard]] PhononDispersionResult compute(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,
-                                                 int na, int nb, int nc) const;
+                                                 int na, int nb, int nc, bool average_origins = false) const;
 
     /// @brief Interpolate supplied periodic Cartesian force constants without running forces.
     /// @param unit Fully periodic basis cell [Å], atomic numbers 1–18.

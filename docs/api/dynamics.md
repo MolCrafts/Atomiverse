@@ -48,6 +48,29 @@ zero mode and self energy). Each selection contributes to the energy, pair
 energy, forces and virial. Keep the mesh, topology and atom set fixed and
 all three periodic orthorhombic lengths above twice the cutoff.
 
+For diffuse charges, `PairCoulSlaterCut` uses the approximation of
+González-Melchor et al. (J. Chem. Phys. **125**, 224107, 2006). With
+$t=2r/\lambda$ and $Q=k w q_i q_j$, the energy and force for $r<r_c$ are
+
+$$
+U=\frac{Q}{r}[1-(1+t/2)e^{-t}],\qquad
+\mathbf F_i=\frac{Q}{r^3}[1-(1+t+t^2/2)e^{-t}](\mathbf r_i-\mathbf r_j).
+$$
+
+At coincidence the energy tends to $Q/\lambda$ and the force vanishes.
+Both vanish at and beyond the common cutoff. There is no shift, self
+energy, tail or reciprocal term. Supply Frame charges, a covering neighbor
+list and, for nonunit shell weights $w$, the special list built from bonds.
+
+Configure the pair before the first run. A driver that borrows the pair
+keeps it built across consecutive MD calls. Both setters throw
+`std::logic_error` during that time, so the cached forces and shell weights
+stay consistent. After the driver releases the pair, you can configure it
+again. Read the weights with `special_bonds()` and the explicit override
+with `coulomb_constant()`. The latter stays empty when units supply the value.
+
+::: ATV::cpu::PairCoulSlaterCut
+
 For standalone real-space electrostatics, use `PairCoulDSF` (damped shifted
 force) or `PairCoulWolf` (separate energy and force shifts). Both take
 nonnegative damping in inverse length units and a positive cutoff. Supply
@@ -271,6 +294,35 @@ without depositing. A different Frame resets the history.
 
 ::: ATV::cuda::bias::HarmonicBias
 
+## Adaptive Verlet clock
+
+Call `sim.set_adaptive_timestep(xmax, every, tmin, tmax, emax)` before
+the first run. Read the active limits through `sim.adaptive_timestep()`.
+The borrowed selector exposes `xmax()`, `frequency()` (the cadence), `tmin()`,
+`tmax()`, `emax()` and `group_mask()`. Omitted options remain empty.
+Calling `sim.unfix("adaptive_timestep")` between chunks invalidates the
+pointer and returns the driver to fixed steps at the last selected interval.
+Elapsed time is preserved. With no selector, the getter returns `nullptr`.
+
+For each integrated atom with speed \(v\), force magnitude
+\(F\) and mass \(m\), the trial interval is
+
+\[
+ h=\min\left(10^{20},\frac{X}{v},\sqrt{\frac{2Xm}{CF}},
+ \frac{E}{Fv\sqrt{CK}}\right).
+\]
+
+Here \(X\) is the displacement limit and \(E\) is the optional work limit.
+\(C\) converts force per mass to acceleration and \(K\) converts mass
+times squared velocity to energy. Omit terms with zero denominators and
+the work term when disabled. Reduce \(h\) once to the smaller of itself
+and \(X/|\mathbf v+hC\mathbf F/(2m)|\) for a nonzero drift.
+The minimum across selected atoms, clamped first from below and then
+from above, becomes the next interval. Selection takes one linear scan
+of owned rows and one minimum reduction across ranks. Both kicks and the
+drift use that same interval. See the
+[Python example](../user-guide/python.md#adaptive-verlet-timesteps).
+
 ## Multiple timesteps
 
 Install `FixLangevin` with `set_thermostat`. On CPU and CUDA, the integrator's
@@ -473,6 +525,36 @@ See the [quartic bond example](../user-guide/methods.md#finding-a-barrier-with-c
 ::: ATV::cpu::path::NebCoupling
 
 ::: ATV::cpu::path::BandLBFGS
+
+## Dimer saddle search
+
+`atv.path.Dimer(delta=0.01, dR=0.05, max_rotations=8, rot_tol=0.001, f_tol=0.05, seed=1)`
+uses the Frame's length units for the half-separation `delta` and the
+translation cap `dR`. Mount forces with `set_evaluator` and a pair
+evaluator's neighbor list with `set_neighbor`. A Python callback fills
+the energy and every force component of each copy, as in the
+[fixed-axis example](../tutorial/ch12-geometry-optimization.md#fixing-cartesian-coordinates-in-a-dimer-search).
+
+Use one rank, a fixed cell and stable atom identities. Set binary scalar
+int32 flags in `atoms.fixed` for whole atoms or in a `fixed_axes` block
+with int32 columns `tag`, `fixed_x`, `fixed_y`, `fixed_z`. Each row must
+identify a different atom by its unique `atoms.tag`. Either mask can lock
+a coordinate. Leave at least one free. The selection is read once per
+`run`. All trial probes and translations preserve locked coordinates.
+A periodic neighbor rebuild can wrap the evaluator's private copy.
+Use forces invariant under that wrapping.
+
+`run(frame, max_iter)` returns the iteration count including the accepting
+midpoint. Pass a positive budget and check `converged` and `stop_reason`.
+The final Frame holds physical midpoint energy and forces, including
+locked components, even when the budget ends with a translation.
+`max_force` is the Euclidean norm of the reflected free force across
+all atoms. Convergence requires negative curvature, `max_force < f_tol`
+and a perpendicular free endpoint force difference of norm below
+`rot_tol`. Both thresholds are forces. Change them together with
+`set_convergence(f_tol, rot_tol=0.001)`. Constructor settings and
+results are read-only. A negative mode alone cannot establish the
+number of negative eigenvalues of the Hessian.
 
 ## Intrinsic reaction coordinate
 

@@ -3,6 +3,7 @@
 ///        `.gitattributes` merges this file line by line (merge=union).
 #pragma once
 // clang-format off
+#include "atomiverse/cpu/longrange/ewald_group_group.h"
 #include "atomiverse/cpu/potentials/angle_charmm.h"
 #include "atomiverse/cpu/potentials/angle_cosine.h"
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
@@ -29,6 +30,7 @@
 #include "atomiverse/cpu/potentials/improper_cvff.h"
 #include "atomiverse/cpu/potentials/improper_harmonic.h"
 #include "atomiverse/cpu/potentials/internal/harmonic_endpoint_work.h"
+#include "atomiverse/cpu/potentials/pair_born_gauss.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_dpd.h"
@@ -37,6 +39,7 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut_tip4p_cut.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut_tip4p_long.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
+#include "atomiverse/cpu/potentials/pair_lj_smooth.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"
 #include "atomiverse/cpu/potentials/pair_morse.h"
@@ -48,4 +51,5 @@
 #include "atomiverse/cpu/potentials/periodic_fmm.h"
 #include "atomiverse/cpu/potentials/pb_sphere.h"
 #include "atomiverse/cpu/potentials/sw.h"
+#include "atomiverse/cpu/potentials/reaxff_bonds.h"
 #include "atomiverse/cpu/potentials/tersoff.h"

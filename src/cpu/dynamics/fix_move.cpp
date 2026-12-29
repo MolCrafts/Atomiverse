@@ -20,7 +20,7 @@ void FixMove::build(const BuildContext& ctx)
                                  "trajectory origins are not migrated");
     }
     origins_.clear();
-    origin_step_.reset();
+    origin_time_.reset();
     origin_set_ = false;
     internal::for_each_move_origin(ctx.frame, owned_count(ctx), type_id_, [&](int, TagInt tag, const auto& origin) {
         if (!origins_.emplace(tag, origin).second)
@@ -34,8 +34,8 @@ void FixMove::build(const BuildContext& ctx)
 void FixMove::initialize_forces(const LaunchContext& ctx)
 {
     // Continuation can refresh forces without rebuilding the origins.
-    if (!origin_step_)
-        origin_step_ = ctx.step;
+    if (!origin_time_)
+        origin_time_ = ctx.runtime.md.clock.time_at(ctx.step, timestep_);
     launch(ctx);
 }
 
@@ -89,7 +89,7 @@ void FixMove::launch(const LaunchContext& ctx)
     auto vz_a = ctx.frame.span(kAtom_vz);
     const auto image = std::as_const(ctx.frame).span(kAtom_image);
     // The driver numbers the first drift zero.
-    const double t = static_cast<double>(ctx.step - origin_step_.value_or(0) + 1) * timestep_;
+    const double t = ctx.runtime.md.clock.time_at(ctx.step + 1, timestep_) - origin_time_.value_or(0.0);
     bool first = true;
     for (int i = 0; i < n; ++i)
     {
@@ -116,7 +116,7 @@ void FixMove::launch(const LaunchContext& ctx)
 void FixMove::destroy(const DestroyContext& /*ctx*/)
 {
     origins_.clear();
-    origin_step_.reset();
+    origin_time_.reset();
     origin_set_ = false;
 }
 

@@ -94,6 +94,7 @@ TEST(PhononDispersion, ComputeRejectsBadHessianShapeOrSupercell)
     PhononDispersion path;
     EXPECT_THROW((void)path.compute(bad, unit, 2, 1, 1), std::invalid_argument);
     EXPECT_THROW((void)path.compute(bad, unit, 0, 1, 1), std::invalid_argument);
+    EXPECT_THROW((void)path.compute(bad, unit, 65536, 65536, 1), std::invalid_argument);
 }
 
 TEST(PhononDispersion, FrequenciesAtQVanishAtGammaAndAreFiniteAtZoneBoundary)

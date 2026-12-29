@@ -46,6 +46,7 @@ class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer
     TimestepConsumer* as_timestep_consumer() override { return this; }
     /// @brief Require the integrator clock.
     /// @return Always true.
+    [[nodiscard]] bool supports_adaptive_timestep() const override { return false; }
     [[nodiscard]] bool timestep_required() const override { return true; }
     /// @brief Receive the Verlet step.
     /// @param dt Positive interval [time].

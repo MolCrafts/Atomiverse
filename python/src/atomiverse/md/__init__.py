@@ -237,6 +237,8 @@ class MD:
         (the same scheme with a full, shearable cell matrix) *replace* the
         plain integrator — they integrate, thermostat and barostat in one
         step, so do not add a separate thermostat or barostat with them.
+        ``RigidNVT`` integrates all sites as rigid bodies in a fixed cell.
+        It has its own thermostat and uses the Frame's ``atoms.body_id``.
         ``NvtSllod`` likewise replaces the plain integrator and already
         thermostats peculiar velocities. Do not add a thermostat beside it.
         It runs on CPU and CUDA. The MPI launcher cannot carry it.
@@ -271,13 +273,14 @@ class MD:
             _cpp.NoseHooverNH,
             _cpp.ParrinelloRahmanNPT,
             _cpp.NvtSllod,
+            _cpp.RigidNVT,
         ):
             raise TypeError(
                 f"set_integrator expects VelocityVerlet, Brownian, NVELimit, NoseHooverNH, "
-                f"ParrinelloRahmanNPT, NvtSllod, or GearPC, got "
+                f"ParrinelloRahmanNPT, NvtSllod, RigidNVT, or GearPC, got "
                 f"{type(component).__name__}"
             )
-        if type(component) in (_cpp.Brownian, _cpp.NVELimit) and self.device != "cpu":
+        if type(component) in (_cpp.Brownian, _cpp.NVELimit, _cpp.RigidNVT) and self.device != "cpu":
             raise ValueError(f"{type(component).__name__} requires MD(device='cpu')")
         if gear_pc:
             self._require_same_device("GearPC", _GEAR_PC_TYPES[type(component)])
@@ -299,7 +302,10 @@ class MD:
         # takes an outside barostat.
         nh = type(component) is _cpp.NoseHooverNH
         pr = type(component) is _cpp.ParrinelloRahmanNPT
-        thermostats = type(component) is _cpp.Brownian or pr or (nh and component.tau_T > 0)
+        rigid = type(component) is _cpp.RigidNVT
+        if rigid and (self._deforming or getattr(self, "_barostatted", False)):
+            raise ValueError("RigidNVT requires a fixed box")
+        thermostats = rigid or type(component) is _cpp.Brownian or pr or (nh and component.tau_T > 0)
         barostats = pr or (nh and component.tau_P > 0)
         sllod = type(component) is _cpp.NvtSllod
         if self._deforming and (barostats or sllod):
@@ -324,6 +330,7 @@ class MD:
         self._integrator_thermostats = thermostats
         self._integrator_barostats = barostats
         self._nvt_sllod = sllod
+        self._rigid_nvt = rigid
         self._gear_pc = gear_pc
         self._built = False
         return self
@@ -396,6 +403,46 @@ class MD:
         self._cpp.set_run_span(int(nfirst), int(nlast))
         return self
 
+    def set_adaptive_timestep(
+        self,
+        xmax: float,
+        *,
+        every: int = 1,
+        tmin: float | None = None,
+        tmax: float | None = None,
+        emax: float | None = None,
+        group_mask: int | None = None,
+    ) -> MD:
+        """Select the next Verlet interval at setup and every *every* completed steps.
+
+        Use run length for *xmax*, run time for bounds and run energy for the
+        optional force-norm times speed work estimate *emax*. A positive
+        *group_mask* restricts estimation to matching atoms.group_mask bits.
+        The selected interval applies to all atoms. Choose before the first run.
+        """
+        self._require_same_device("adaptive timestep", "cpu")
+        self._cpp.set_adaptive_timestep(xmax, every=every, tmin=tmin, tmax=tmax, emax=emax, group_mask=group_mask)
+        self._built = False
+        return self
+
+    @property
+    def adaptive_timestep(self) -> _cpp.AdaptiveTimestep | None:
+        """Read-only interval limits, or None for fixed steps. Omitted limits remain None."""
+        self._require_same_device("adaptive timestep", "cpu")
+        return self._cpp.adaptive_timestep
+
+    @property
+    def timestep(self) -> float:
+        """Interval for the next step in run time units."""
+        self._require_same_device("timestep", "cpu")
+        return self._cpp.timestep
+
+    @property
+    def time(self) -> float:
+        """Time of the last completed step in run time units."""
+        self._require_same_device("time", "cpu")
+        return self._cpp.time
+
     def set_respa(self, loop: list[int], levels: dict[str, int] | None = None) -> MD:
         """Integrate with the multiple-timestep rRESPA scheme.
 
@@ -424,6 +471,8 @@ class MD:
         its timestep overrides *dt*. Keep 1 + rate*t positive for engineering
         compression. Only one component may control the box.
         """
+        if getattr(self, "_rigid_nvt", False):
+            raise ValueError("RigidNVT requires a fixed box")
         if (
             self._deforming
             or getattr(self, "_barostatted", False)
@@ -450,6 +499,8 @@ class MD:
         Pressure targets are in the run's pressure unit (metal: bar,
         real: atm; positive means compressive).
         """
+        if getattr(self, "_rigid_nvt", False):
+            raise ValueError("RigidNVT requires a fixed box")
         if type(component) is not _cpp.BerendsenBarostat:
             raise TypeError(f"set_barostat expects BerendsenBarostat, got {type(component).__name__}")
         if self._deforming:
@@ -500,7 +551,16 @@ class MD:
         ``binned_counts``, ``density`` and ``mean_density`` in type order.
         Register each density profile instance only once per driver.
         Species density requires a local CPU driver.
+        Register ``FixRecenter(("INIT", None, 0.0))`` to restore the initial x
+        center of mass and set its z coordinate to zero after each drift.
+
         Register one FixWallReflect per nonperiodic face for specular reflection after drift.
+
+        ``DipoleElectrodeJoint(eta, alpha_by_type)`` writes electrode charges
+        before force evaluation. For moving electrodes, call
+        ``joint.set_rebuild_matrix_every_step(True)`` before registration.
+        The periodic constructor with beta, cutoff and accuracy always
+        rebuilds. Read ``joint.last_mu`` in ascending atom tag order.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
@@ -535,6 +595,7 @@ class MD:
             (
                 _cpp.FixWallLJ1043,
                 _cpp.FixWallReflect,
+                _cpp.FixRecenter,
                 _cpp.SpeciesDensityProfile,
                 _cpp.FixSettle,
             ),
@@ -577,7 +638,7 @@ class MD:
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
                 "VirtualSites, ClassicalPolarization, PotentialProfile, "
-                "SpeciesDensityProfile, a fixed LJ wall, FixWallReflect, "
+                "SpeciesDensityProfile, a fixed LJ wall, FixWallReflect, FixRecenter, "
                 "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, DipoleElectrodeJoint, "
                 "CapacitanceChargeFluctuation, ChargeChargeAutocorr, "
                 "ElastanceObserver, ElectrodeChargeObserver, "
@@ -629,8 +690,8 @@ class MD:
         Edits to ``atoms.group_mask`` between Verlet runs take effect before
         the next half-kick if all components accept identity changes.
 
-        Register one ``FixWallLJ93``, ``FixWallLJ126`` or ``FixWallMorse``
-        per plane. MD keeps
+        Register one ``FixWallHarmonic``, ``FixWallLJ93``, ``FixWallLJ126``
+        or ``FixWallMorse`` per plane. MD keeps
         each face alive, applies it before the first kick and after each
         force evaluation, and updates its signed ``last_reaction`` in run
         force units. Run without the MPI launcher.
@@ -761,7 +822,7 @@ class MD:
         Recorders bind at ``end_of_step`` and own their stride gate. A
         record's
         ``step`` is the number of completed MD steps and it holds the state
-        after exactly that many steps (``time = step · dt``). A run of ``n``
+        after exactly that many steps (elapsed time). A run of ``n``
         steps at cadence ``k`` records the initial state and the states
         after steps ``k, 2k, …`` up to and including ``n`` (``0, k, …, n``
         when ``k`` divides ``n``); a step is never recorded twice.
@@ -936,7 +997,9 @@ _MD_EVALUATORS = (
     _cpp.FixSetForce,
     _cpp.FixSMD,
     _cpp.FixSpringSelf,
+    _cpp.FixSpringTether,
     _cpp.FixViscous,
+    _cpp.FixWallHarmonic,
     _cpp.FixWallLJ126,
     _cpp.FixWallLJ93,
     _cpp.FixWallMorse,
@@ -948,6 +1011,7 @@ _MD_EVALUATORS = (
     _cpp.PairZBL,
     _cpp.PairSDK,
     _cpp.StillingerWeber,
+    _cpp.ReaxFFBonds,
     _cpp.Tersoff,
 )
 if has_domain("kspace"):

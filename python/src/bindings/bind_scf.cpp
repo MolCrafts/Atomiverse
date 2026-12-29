@@ -573,7 +573,19 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
             nb::arg("level"),
             "Atom-centered XC quadrature for the next solve: SG0, SG1 or Fine "
             "(level-3 grid with angular pruning and the Treutler "
-            "radial/partition policy).");
+            "radial/partition policy).")
+        .def(
+            "set_grid", [](Handle& self, int radial, int angular) { self.method.set_grid(radial, angular); },
+            nb::arg("n_radial"), nb::arg("n_angular"),
+            "Use an unpruned SG0 grid with n_radial >= 1 shells per atom and exactly n_angular "
+            "Lebedev points per shell (6, 38, 50, 86, 110, 194, 266, 302, 350, 434, 590, 770 or 1454). "
+            "Invalid counts raise ValueError and leave the grid unchanged.")
+        .def_prop_ro(
+            "n_radial", [](const Handle& self) { return self.method.n_radial(); },
+            "Number of radial shells per atom for SG0.")
+        .def_prop_ro(
+            "n_angular", [](const Handle& self) { return self.method.n_angular(); },
+            "Number of Lebedev points per shell for SG0.");
 }
 
 template <XCScope Scope, typename Method>
@@ -1176,6 +1188,7 @@ void bind_scf(nb::module_& m)
         .def_ro("e_corr", &MP2Result::e_corr)
         .def_ro("e_corr_os", &MP2Result::e_corr_os)
         .def_ro("e_corr_ss", &MP2Result::e_corr_ss)
+        .def_ro("e_corr_singles", &MP2Result::e_corr_singles, "Unscaled singles energy in Hartree.")
         .def_ro("frozen", &MP2Result::frozen)
         .def_ro("ri", &MP2Result::ri);
     using ATV::scf::RTSample;
@@ -1329,7 +1342,6 @@ void bind_scf(nb::module_& m)
              "the RHF energy in frame.meta['energy'] in Frame units. "
              "rhf.mulliken() reads the resulting RHF determinant.");
 
-    using CasscfHandle = ReferenceRun<ATV::cpu::scf::CASSCF<RHF>, MethodHandle<RHF>>;
     using ATV::cpu::scf::CASSCFResult;
     nb::class_<CASSCFResult>(m, "CASSCFResult",
                              "Optimized total and correlation energies in "
@@ -1348,7 +1360,7 @@ void bind_scf(nb::module_& m)
         .def_ro("lowest_curvature", &CASSCFResult::lowest_curvature,
                 "Lowest eigenvalue of the orbital Hessian with the CI relaxed "
                 "[Hartree/rad^2]. Negative: a saddle point, not a minimum. "
-                "None when no orbital rotation changes the energy.")
+                "None for ROHF or when no orbital rotation changes the energy.")
         .def_ro("e_casscf", &CASSCFResult::e_casscf)
         .def_ro("e_corr", &CASSCFResult::e_corr)
         .def_ro("ncas", &CASSCFResult::ncas)
@@ -1356,43 +1368,6 @@ void bind_scf(nb::module_& m)
         .def_ro("ncore", &CASSCFResult::ncore)
         .def_ro("iterations", &CASSCFResult::iterations)
         .def_ro("converged", &CASSCFResult::converged);
-
-    nb::class_<CasscfHandle>(m, "CASSCF", "Closed-shell orbital-optimized active-space energy. Keeps rhf alive.")
-        .def(nb::init<MethodHandle<RHF>&, int, int>(), nb::arg("rhf"), nb::arg("ncas"), nb::arg("nelecas"),
-             nb::keep_alive<1, 2>())
-        .def(nb::init<MethodHandle<RHF>&, int, int, std::vector<double>>(), nb::arg("rhf"), nb::arg("ncas"),
-             nb::arg("nelecas"), nb::arg("weights"), nb::keep_alive<1, 2>(),
-             "Optimize a weighted average of the lowest Ms=0 roots (possibly "
-             "different spins). "
-             "Finite nonnegative weights must sum to one. Energies and packed "
-             "orbital gradient norm use Hartree.")
-        .def(
-            "set_convergence", [](CasscfHandle& self, double tol) { self.solver.set_convergence(tol); }, nb::arg("tol"),
-            "Set the tolerance on the orbital gradient [Hartree] (> 0). Not "
-            "set, it is max(rhf.tol, 1e-8), or 1e-8 with weights.")
-        .def(
-            "set_max_iter", [](CasscfHandle& self, int max_iter) { self.solver.set_max_iter(max_iter); },
-            nb::arg("max_iter"), "Set the macro-iteration cap (>= 1). Not set, it is 50, or 500 with weights.")
-        .def_prop_ro("ncas", [](const CasscfHandle& self) { return self.solver.ncas(); })
-        .def_prop_ro("nelecas", [](const CasscfHandle& self) { return self.solver.nelecas(); })
-        .def_prop_ro("weights", [](const CasscfHandle& self) { return self.solver.weights(); })
-        .def_prop_ro("tol", [](const CasscfHandle& self) { return self.solver.tol(); })
-        .def_prop_ro("max_iter", [](const CasscfHandle& self) { return self.solver.max_iter(); })
-        .def(
-            "calc_forces",
-            [](CasscfHandle& self, const nb::object& frame) {
-                auto result = self.invoke(frame, [&](auto& work) { return self.solver.calc_forces(work); });
-                return to_force_array(std::span<const double>(result.forces.data(), result.forces.size()));
-            },
-            nb::arg("frame"),
-            "Stationary single-root nuclear forces (eV/Å), Cartesian RHF only. "
-            "Writes energy and forces in Frame units.")
-        .def("calc_energy", &CasscfHandle::run<>, nb::arg("frame"),
-             "Solve RHF afresh and optimize the orbitals. Write the correlated "
-             "total in Frame units and return CASSCFResult. RHF populations "
-             "refer to the new reference determinant after success. Invalid "
-             "active spaces or unconverged orbital iterations raise "
-             "ValueError.");
 
     using SelectedCI = ReferenceRun<ATV::cpu::scf::SelectedCI, MethodHandle<RHF>>;
     using ATV::cpu::scf::SelectedCIResult;
@@ -1762,10 +1737,56 @@ void bind_scf(nb::module_& m)
         .def_prop_ro("n_beta", [](const MethodHandle<ROHF>& self) { return self.method.n_beta(); });
     bind_single_point(rohf);
 
+    auto bind_casscf = [&m]<class Ref>(const char* name) {
+        using CasscfHandle = ReferenceRun<ATV::cpu::scf::CASSCF<Ref>, MethodHandle<Ref>>;
+        nb::class_<CasscfHandle>(m, name,
+                                 "Restricted orbital-optimized active-space energy. Keeps the reference alive.")
+            .def(nb::init<MethodHandle<Ref>&, int, int>(), nb::arg("rhf"), nb::arg("ncas"), nb::arg("nelecas"),
+                 nb::keep_alive<1, 2>())
+            .def(nb::init<MethodHandle<Ref>&, int, int, std::vector<double>>(), nb::arg("rhf"), nb::arg("ncas"),
+                 nb::arg("nelecas"), nb::arg("weights"), nb::keep_alive<1, 2>(),
+                 "RHF only. Optimize a weighted average of the lowest Ms=0 roots (possibly "
+                 "different spins). "
+                 "Finite nonnegative weights must sum to one. Energies and packed "
+                 "orbital gradient norm use Hartree.")
+            .def(
+                "set_convergence", [](CasscfHandle& self, double tol) { self.solver.set_convergence(tol); },
+                nb::arg("tol"),
+                "Set the tolerance on the orbital gradient [Hartree] (> 0). Not "
+                "set, it is max(rhf.tol, 1e-8), or 1e-8 with weights.")
+            .def(
+                "set_max_iter", [](CasscfHandle& self, int max_iter) { self.solver.set_max_iter(max_iter); },
+                nb::arg("max_iter"), "Set the macro-iteration cap (>= 1). Not set, it is 50, or 500 with weights.")
+            .def_prop_ro("ncas", [](const CasscfHandle& self) { return self.solver.ncas(); })
+            .def_prop_ro("nelecas", [](const CasscfHandle& self) { return self.solver.nelecas(); })
+            .def_prop_ro("weights", [](const CasscfHandle& self) { return self.solver.weights(); })
+            .def_prop_ro("tol", [](const CasscfHandle& self) { return self.solver.tol(); })
+            .def_prop_ro("max_iter", [](const CasscfHandle& self) { return self.solver.max_iter(); })
+            .def(
+                "calc_forces",
+                [](CasscfHandle& self, const nb::object& frame) {
+                    auto result = self.invoke(frame, [&](auto& work) { return self.solver.calc_forces(work); });
+                    return to_force_array(std::span<const double>(result.forces.data(), result.forces.size()));
+                },
+                nb::arg("frame"),
+                "Stationary single-root nuclear forces (eV/Å), Cartesian RHF only. "
+                "Writes energy and forces in Frame units.")
+            .def("calc_energy", &CasscfHandle::template run<>, nb::arg("frame"),
+                 "Solve RHF or ROHF afresh and optimize the orbitals. Write the correlated "
+                 "total in Frame units and return CASSCFResult. Reference populations "
+                 "refer to the new reference determinant after success. Invalid "
+                 "active spaces or unconverged orbital iterations raise "
+                 "ValueError.");
+    };
+    bind_casscf.operator()<RHF>("CASSCF");
+    bind_casscf.operator()<ROHF>("_OpenCASSCF");
+
     bind_restricted_mp<ATV::cpu::scf::MP2<UHF>, MethodHandle<UHF>>(m, "UMP2", "All-electron MP2 on a UHF reference.",
                                                                    "uhf");
     bind_restricted_mp<ATV::cpu::scf::MP2<ROHF>, MethodHandle<ROHF>>(
-        m, "ROMP2", "ROHF MP2 with diagonal spin-Fock denominators.", "rohf");
+        m, "ROMP2",
+        "ROHF MP2 with diagonal doubles by default. Use set_semicanonical(True) for rotated doubles and singles.",
+        "rohf");
 
     using ATV::cpu::scf::GHF;
     nb::class_<MethodHandle<GHF>, ATV::cpu::DriverNode> ghf(m, "GHF", "Real two-component generalized Hartree-Fock.");
@@ -1857,6 +1878,7 @@ void bind_scf(nb::module_& m)
         "set of spatial orbitals. With B2PLYP, energy() is the hybrid KS "
         "reference energy. Use b2plyp(frame) for the correlated total. "
         "PW92 selects LDA_C_PW correlation alone without exchange. "
+        "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
     bind_vv10(rks);
     rks.def(
@@ -1961,6 +1983,7 @@ void bind_scf(nb::module_& m)
         "method computes the hybrid KS reference, without the separate "
         "scaled MP2 correlation correction. "
         "PW92 selects LDA_C_PW correlation alone without exchange. "
+        "WB97X selects the original range-separated hybrid for energies and analytic forces. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
     bind_vv10(uks);
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);

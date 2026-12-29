@@ -14,6 +14,9 @@ calls `set_spin(n_alpha=2, n_beta=1)` and reads the signed per-atom
 For the correlation energy and full singlet spectrum, see the
 [Direct RPA Python example](../tutorial/methods/scf-green-function.md#direct-rpa-in-python).
 
+The [HCl example](../tutorial/ch04-basis-sets.md#hcl-in-sto-3g) uses
+Cartesian STO-3G and reads the energy and forces from one RHF calculation.
+
 The [Python RHFHessian example](../user-guide/python.md#gaussian-scf-single-point-and-forces)
 uses `Hessian<RHF>::run(frame)` to return the Cartesian energy derivatives.
 

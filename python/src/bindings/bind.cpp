@@ -32,6 +32,7 @@
 #endif
 #ifdef ATV_HAS_MD
 #include "atomiverse/cpu/dynamics/fix_efield.h"
+#include "atomiverse/cpu/dynamics/fix_wall_harmonic.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_morse.h"
 #include "atomiverse/cpu/dynamics/fix_wall_region.h"
@@ -238,6 +239,10 @@ NB_MODULE(_atomiverse, m)
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::ReaxFFBonds& method) { self.driver.set_evaluator_ref(method); },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::Tersoff& method) { self.driver.set_evaluator_ref(method); },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
@@ -382,6 +387,13 @@ NB_MODULE(_atomiverse, m)
                 using ATV::cpu::internal::SpecialList;
                 auto special = SpecialList::build;
                 const auto components = self.driver.plan().components();
+#ifdef ATV_HAS_MD
+                for (const auto* c : components)
+                {
+                    if (const auto* wall = dynamic_cast<const ATV::cpu::md::FixWallHarmonic*>(c))
+                        views.wall_axes[wall->axis()] = true;
+                }
+#endif
                 views.defer_tag_index = std::ranges::none_of(
                     components, [](const ATV::cpu::Component* c) { return c->requires_tag_index(); });
 #if defined(ATV_HAS_POTENTIALS) || (defined(ATV_HAS_PATH) && !defined(ATV_HAS_MPI))
@@ -536,6 +548,13 @@ NB_MODULE(_atomiverse, m)
         },
         nb::arg("evaluator"));
     evaluate.def(
+        "set_observer",
+        [](EvaluateHandle& self, ATV::cpu::EwaldGroupGroup& observer) {
+            self.driver.set_observer_ref(observer);
+            self.requires_charge = true;
+        },
+        nb::arg("observer"), nb::keep_alive<1, 2>());
+    evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::Ewald2D& slab) {
             self.driver.set_evaluator_ref(slab);
@@ -632,6 +651,7 @@ NB_MODULE(_atomiverse, m)
             "set_evaluator", [](EvaluateHandle& self, Wall& wall) { self.driver.set_evaluator_ref(wall); },
             nb::arg("wall"), nb::keep_alive<1, 2>());
     };
+    bind_wall.operator()<ATV::cpu::md::FixWallHarmonic>();
     bind_wall.operator()<ATV::cpu::md::FixWallLJ93>();
     bind_wall.operator()<ATV::cpu::md::FixWallLJ126>();
     bind_wall.operator()<ATV::cpu::md::FixWallMorse>();

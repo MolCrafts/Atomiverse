@@ -159,13 +159,20 @@ converts internally on its way to the frequencies.)
 
 Scope
 -----
-For crystals, use ``Phonon(na, nb, nc)`` with LJCut or
+For crystals, use ``Phonon(na=1, nb=1, nc=1, *, acoustic_sum_rule=False)``.
+For finite displacements, call ``run(frame)`` with LJCut or
 ``atv.potentials.StillingerWeber("Si")`` and a NeighborList covering the
 interaction cutoff before adding skin. The Si potential includes angles
 unless constructed with ``threebody=False``. The driver displaces each
-coordinate by ±0.001 Å and derives masses from atomic numbers (Z = 1–18).
-Its ``run(frame)`` returns a ``PhononResult`` with all supercell modes,
-including translations. Pass unit reciprocal coordinates to
+coordinate by ±0.001 Å.
+
+To supply force constants, pass a finite symmetric float64 supercell
+matrix in eV/Å² to ``run_from_cartesian(frame, hessian_ev_ang2)``.
+Order both axes by ia, ib, ic, unit atom, then xyz. Both calls derive
+masses from the unit frame's atomic numbers (Z = 1–18) and return a
+``PhononResult`` with all 3N supercell modes, including translations.
+With ``acoustic_sum_rule=True`` the driver projects translations out of
+the Cartesian matrix before mass weighting. Pass unit reciprocal coordinates to
 ``PhononDispersion().set_qfrac`` and call ``compute(result, frame)`` on that
 path for a ``PhononDispersionResult`` in cm⁻¹.
 
