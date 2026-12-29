@@ -77,7 +77,7 @@ minimize.cell-triclinic,cpu,,,,,OpenMM,,1.05,,2026-12-27
 minimize.internal-coordinates,cpu,24 sites,1,,,OpenMM,,1.65,,2026-12-28
 multiscale.qeq,cpu,,,,,LAMMPS,,1.88,,2026-12-28
 multiscale.qeq,cuda,,,,,LAMMPS,,18.53,,2026-12-28
-multiscale.qmmm-electrostatic,cpu,"25 waters, 32 charges, RHF/STO-3G",2,AMD EPYC 9655 96-Core Processor,73.5638,PySCF 2.15.1,50.5726,0.69,9d4e8996a,2026-12-29
+multiscale.qmmm-electrostatic,cpu,"25 waters, 32 charges, RHF/STO-3G",2,AMD EPYC 9655 96-Core Processor,31.8128,PySCF 2.15.1,47.3102,1.49,e17835477,2026-12-29
 multiscale.qmmm-mechanical,cpu,"32,768 MM atoms",,,,OpenMM,,1.06,,2026-12-27
 pw.berry,cpu,,,,,Quantum ESPRESSO,,1.52,,2026-12-27
 pw.blyp-stress,cpu,,,,,Quantum ESPRESSO,,2.85,,2026-12-28

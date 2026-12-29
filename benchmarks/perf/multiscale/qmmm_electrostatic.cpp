@@ -2,8 +2,8 @@
 /// atv_perf run --case multiscale.qmmm-electrostatic-cpu --size 25 --threads 2
 /// 75 QM atoms, 175 AOs, all 32 charges within 7 Å. Neutral singlet, MINAO, 1e-11 Eh,
 /// sqrt(1e-11) residual, 100 cycles. Best of five alternating calls after warm-up on AMD EPYC 9655.
-/// Atomiverse 9d4e8996a native 73.5638 s, Python Evaluate.run 72.7329 s. PySCF 2.15.1
-/// add_mm_charges with image selection, RHF and analytic QM and site gradients 50.5726 s.
+/// Atomiverse e17835477 native 31.8128 s, Python Evaluate.run 34.5625 s. PySCF 2.15.1
+/// add_mm_charges with image selection, RHF and analytic QM and site gradients 47.3102 s.
 #include <algorithm>
 #include <cmath>
 #include <utility>
