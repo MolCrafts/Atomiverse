@@ -147,7 +147,7 @@ scf.rhf-high-l,cpu,,,,,PySCF,,2.31,,2026-12-28
 scf.rhf-multipole,cpu,16 waters,,,,PySCF,,1.27,,2026-12-27
 scf.rhf-polarizability,cpu,22 waters,,,,PySCF,,7.45,,2026-12-27
 scf.rhf-polarizability,cuda,22 waters,,,,PySCF,,14.71,,2026-12-27
-scf.rhf-ri-jk,cpu,"12 waters, RHF def2-SVP, RI-JK analytic forces",1,AMD EPYC 9655 96-Core Processor,8.18839,PySCF 2.15.1,18.987,2.32,cbdb6042b,2026-12-29
+scf.rhf-ri-jk,cpu,"12 waters, RHF def2-SVP, RI-JK analytic forces",1,AMD EPYC 9655 96-Core Processor,8.10969,PySCF 2.15.1,21.3303,2.63,f63201924,2026-12-29
 scf.ri-mp2,cpu,,,,,PySCF,,1.01,,2026-12-27
 scf.rks,cpu,,,,,PySCF,,3.06,,2026-12-27
 scf.rks-b2plyp,cpu,16 waters,,,,PySCF,,3.03,,2026-12-27
@@ -172,7 +172,7 @@ scf.tda-nac,cpu,21 atoms,,,,PySCF,,21.34,,2026-12-27
 scf.tdhf,cpu,30 waters,,,,PySCF,,4.59,,2026-12-28
 scf.uhf,cpu,,,,,PySCF,,13.19,,2026-12-28
 scf.uhf,cuda,,,,,PySCF,,25.15,,2026-12-28
-scf.uhf-ri-jk,cpu,"10 waters and OH, UHF def2-SVP, RI-JK analytic forces",1,AMD EPYC 9655 96-Core Processor,13.8775,PySCF 2.15.1,34.0242,2.45,cbdb6042b,2026-12-29
+scf.uhf-ri-jk,cpu,"10 waters and OH, UHF def2-SVP, RI-JK analytic forces",1,AMD EPYC 9655 96-Core Processor,14.5527,PySCF 2.15.1,31.4541,2.16,f63201924,2026-12-29
 scf.uhf-tda,cpu,,,,,PySCF,,9.37,,2026-12-27
 scf.uks-tda,cpu,,,,,PySCF,,6.06,,2026-12-27
 scf.uks-tddft,cpu,,,,,PySCF,,19.36,,2026-12-27

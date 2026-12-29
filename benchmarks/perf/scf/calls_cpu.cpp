@@ -284,7 +284,13 @@ ATV_CALL("hf-stability", waters, 8, {
     return Stability{hf}.run().internal_eigenvalue;
 });
 ATV_CALL("rhf-gradient", waters, 16, { return magnitude(rhf().calc_forces(frame).forces); });
+// atv_perf run --case scf.rhf-ri-jk-cpu --size 12 --threads 1 --warmup 0 --repeats 1
+// 12 waters, def2-SVP, AMD EPYC 9655, best of five after warm-up. Native 8.10969 s, Python 8.33759 s,
+// PySCF 2.15.1 density_fit with def2-universal-jkfit and auxiliary response 21.3303 s.
 ATV_CALL("rhf-ri-jk", waters, 4, { return fitted_force_norm(RHF{BasisSet::Def2SVP}, frame, InitGuess::Hcore); });
+// atv_perf run --case scf.uhf-ri-jk-cpu --size 11 --threads 1 --warmup 0 --repeats 1
+// 10 waters and OH, def2-SVP, AMD EPYC 9655, best of five after warm-up. Native 14.5527 s, Python 13.1731 s,
+// PySCF 2.15.1 density_fit with def2-universal-jkfit and auxiliary response 31.4541 s.
 ATV_CALL("uhf-ri-jk", waters_with_oh, 4, {
     const int up = 5 * ((frame.nlocal() + 1) / 3);
     return fitted_force_norm(UHF{BasisSet::Def2SVP, up, up - 1}, frame, InitGuess::MINAO);
