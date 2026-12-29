@@ -1,5 +1,10 @@
 /// @file benchmarks/perf/gpw/rks_cpu.cpp
 /// @brief Periodic PBE energy and forces from a fresh core guess.
+///
+/// 72 H atoms, AMD EPYC 9655 96-Core Processor, one rank, OMP_NUM_THREADS=8,
+/// OPENBLAS_NUM_THREADS=1 and MKL_NUM_THREADS=1. After warm-up, alternate
+/// atv_perf run --case gpw.rks-cpu --warmup 0 --repeats 1 and cp2k.psmp -i kind.inp.
+/// Best of five including setup, Atomiverse 19.7802 s and CP2K 2026.2 80.401 s (total timer).
 
 #include <array>
 #include <cmath>
