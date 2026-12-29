@@ -135,3 +135,55 @@ def test_nested_accumulation():
     driver.run(frame)
     assert frame.meta["energy"] / _HA == pytest.approx(-2 * 1.6584412257717998, abs=2e-6)
     assert frame["atoms"]["fz"][0] * _BOHR / _HA == pytest.approx(-2 * 0.1772667061636271, abs=4e-6)
+
+
+@pytest.mark.parametrize("unrestricted", [False, True])
+def test_calc_forces_negative_ewald_weight(unrestricted):
+    # PySCF 2.15.1 FFTDF, H2 in a 4 Bohr cube, shifted 8x1x1, 31^3.
+    # KRHF and KUHF (8,8) agree to 14 decimals. Madelung = -1.11932887239271 Ha.
+    frame = _frame(_H2, 4)
+    method = atv.scf.KUHF("STO-3G", 8, 8, tol=1e-11) if unrestricted else atv.scf.KRHF("STO-3G", tol=1e-11)
+    method.set_k_points(atv.scf.MonkhorstPack((8, 1, 1), time_reversal=False))
+    method.set_fft_mesh((31,) * 3)
+    forces = method.calc_forces(frame) * _BOHR / _HA
+    assert method.converged()
+    assert method.energy() == pytest.approx(-1.3990219195815108, abs=1e-6)
+    expected = [
+        [-0.0023522888839524886, -0.021791951904901463, -0.13762618157851902],
+        [0.002352288882825085, 0.021791951904273826, 0.13762618157889067],
+    ]
+    np.testing.assert_allclose(forces, expected, rtol=0, atol=2e-6)
+
+
+@pytest.mark.parametrize("unrestricted", [False, True])
+@pytest.mark.parametrize("fft", [False, True])
+def test_mesh_change_invalidates_solution_only_after_validation(unrestricted, fft):
+    method = atv.scf.KUHF("STO-3G", 1, 1, tol=1e-11) if unrestricted else atv.scf.KRHF("STO-3G", tol=1e-11)
+    method.set_fft_mesh((31,) * 3)
+    result = method.calc_energy(_frame(_H2, 4))
+    assert result.energy_ha == pytest.approx(-1.6584412257717998, abs=1e-6)
+    if fft:
+        with pytest.raises(ValueError, match="positive odd"):
+            method.set_fft_mesh((32,) * 3)
+        assert tuple(method.fft_mesh) == (31,) * 3
+        method.set_fft_mesh((31,) * 3)
+    else:
+        with pytest.raises(ValueError, match="time_reversal"):
+            method.set_k_points(atv.scf.MonkhorstPack((2, 1, 1)))
+        assert tuple(method.k_points.mesh) == (1, 1, 1)
+        method.set_k_points(atv.scf.MonkhorstPack(time_reversal=False))
+    assert method.converged()
+    assert method.energy() == result.energy_ha
+    assert method.iterations() == result.iterations > 0
+    if not unrestricted:
+        assert method.occupations == [[2.0, 0.0]]
+
+    if fft:
+        method.set_fft_mesh((33,) * 3)
+    else:
+        method.set_k_points(atv.scf.MonkhorstPack((2, 1, 1), time_reversal=False))
+    assert not method.converged()
+    assert method.iterations() == 0
+    assert method.energy() == 0
+    if not unrestricted:
+        assert method.occupations == []

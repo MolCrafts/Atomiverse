@@ -187,13 +187,30 @@ KRHF::KRHF(BasisSet basis_in, int charge_in, double tol_in, int max_iter_in, dou
 void KRHF::set_fft_mesh(std::array<int, 3> mesh)
 {
     internal::fft_grid_size(mesh);
-    fft_mesh_ = mesh;
+    if (mesh != fft_mesh_)
+    {
+        fft_mesh_ = mesh;
+        invalidate_result();
+    }
 }
 
 void KRHF::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
 {
     internal::require_full_mesh(mesh, "KRHF");
-    k_points_ = mesh;
+    if (mesh != k_points_)
+    {
+        k_points_ = mesh;
+        invalidate_result();
+    }
+}
+
+void KRHF::invalidate_result()
+{
+    status_.reset();
+    metrics_ = {};
+    energy_ha_ = 0;
+    iterations_ = 0;
+    loop_->filling = {};
 }
 
 // NOLINTNEXTLINE(bugprone-exception-escape): destroying a driver while it dispatches has to end the program
@@ -265,8 +282,6 @@ void KRHF::solve(Frame& frame, Write write, GradientResult* forces)
         loop_->cycle =
             internal::krhf_cycle_open(frame, basis_, k_points_, charge_, sigma_ha_, fft_mesh_, forces != nullptr);
         const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
-        this->status_.reset();
-        this->metrics_ = ConvergenceMetrics{};
         int executed = 0;
         for (int it = 0; it < max_iter_; ++it)
         {
@@ -277,7 +292,6 @@ void KRHF::solve(Frame& frame, Write write, GradientResult* forces)
                 break;
         }
         commit(frame, executed, max_iter_, write, forces);
-        loop_->cycle.reset();
         this->teardown_pass();
     }
     catch (...)

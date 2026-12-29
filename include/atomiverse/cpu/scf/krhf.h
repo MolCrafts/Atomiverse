@@ -37,7 +37,7 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
     bool uses_electronic_frame() const override { return true; }
     /// @brief Basis set.
     [[nodiscard]] BasisSet basis() const { return basis_; }
-    /// @brief k points of the solve. Default Γ alone.
+    /// @brief Set the k points (default Γ). A change invalidates the last solve.
     /// @param mesh Uniform mesh. The exchange couples every pair of its points,
     ///        so `time_reversal` must be false. An even axis avoids Γ unless
     ///        the mesh is centered on it. A list of points is not accepted:
@@ -45,7 +45,7 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @throws std::invalid_argument when `time_reversal` is set or an axis
     ///         has less than one point.
     void set_k_points(const ATV::electronic::MonkhorstPack& mesh);
-    /// @brief Fix the FFT quadrature for subsequent solves.
+    /// @brief Fix the FFT quadrature. A change invalidates the last solve.
     /// @param mesh Positive odd point counts along x, y and z.
     void set_fft_mesh(std::array<int, 3> mesh);
     /// @brief Requested FFT grid, absent when estimated from the primitive exponents.
@@ -151,6 +151,7 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
     void validate_components() const override {}
 
   private:
+    void invalidate_result();
     struct Loop;
     enum class Write
     {

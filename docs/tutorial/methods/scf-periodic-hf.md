@@ -74,6 +74,9 @@ them from the Gaussian exponents. Tight all-electron cores may need very
 fine meshes. Check convergence by refining the mesh and inspecting the
 raw sum of forces. A finite grid can break translation symmetry.
 
+Changing either mesh clears the convergence flag, energy, iteration count
+and any restricted occupations. An invalid mesh leaves the last solve intact.
+
 The mesh is the `MonkhorstPack` of the other periodic methods. An axis with an
 even number of points avoids Γ unless `gamma_centered` is set. The exchange sums
 over every pair of k points, so `time_reversal` must be `false`; a folded mesh is
@@ -100,7 +103,8 @@ AO leg and taking twice the real part includes its conjugate. A final exchange
 pass reuses the ordinary pair potential for all three directions, retaining
 the zero-mode exchange correction. For $M$ grid points, $K$ k points and
 $n$ orbitals the solver can cache the Gram matrix of Coulomb-weighted Fourier
-products. This costs $O(K^2 n^4)$ storage and contractions per iteration.
+products. If the Ewald weight is negative, its zero mode enters separately
+as a signed outer product. This costs $O(K^2 n^4)$ storage and contractions per iteration.
 It streams pair potentials instead when the cache and temporary panel would
 exceed 512 MiB.
 

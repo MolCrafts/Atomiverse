@@ -742,6 +742,8 @@ void build_j(const std::vector<std::vector<std::complex<double>>>& ao, const std
 
 // For a bounded working set, assemble the exchange map once. For each
 // ordered k pair B_ij = sqrt(v_q) FFT(conj(phi_i) phi_j exp(-iqr)).
+// An elongated supercell can give a negative Ewald weight. In that
+// case keep G=0 unscaled and add its signed outer product separately.
 // Parseval gives (ij|pl) = Ω/(M² K) sum_G B_ij conj(B_pl). A single
 // Gram product replaces repeated transforms by O(K² n⁴) SCF contractions.
 // Above the memory budget use the same Coulomb map in streamed rows.
@@ -765,6 +767,8 @@ void prepare_exchange(const std::vector<Panel>& ao, const std::vector<double>& c
         for (int k1 = 0; k1 < nk; ++k1)
         {
             const size_t idx = k2 * nk + k1;
+            const double* coul = coul_k.data() + idx * ng;
+            const int first = coul[0] < 0 ? 1 : 0;
             for (int g = 0; g < ng; ++g)
             {
                 double angle = 0.;
@@ -782,12 +786,20 @@ void prepare_exchange(const std::vector<Panel>& ao, const std::vector<double>& c
                 for (int g = 0; g < ng; ++g)
                     input[g] = std::conj(ao[k1][g * n + i]) * work.phase[g] * ao[k2][g * n + j];
                 fft.transform(input, out, false);
-                for (int g = 0; g < ng; ++g)
-                    out[g] *= std::sqrt(coul_k[idx * ng + g]);
+                for (int g = first; g < ng; ++g)
+                    out[g] *= std::sqrt(coul[g]);
             }
-            const auto* data = reinterpret_cast<const double*>(panel.data());
-            zgemm_("C", "N", &dim, &dim, &ng, alpha, data, &ng, data, &ng, beta,
-                   reinterpret_cast<double*>(work.integrals.data() + idx * pairs * pairs), &dim);
+            const auto* data = reinterpret_cast<const double*>(panel.data() + first);
+            auto* block = reinterpret_cast<double*>(work.integrals.data() + idx * pairs * pairs);
+            const int count = ng - first;
+            zgemm_("C", "N", &dim, &dim, &count, alpha, data, &ng, data, &ng, beta, block, &dim);
+            if (first != 0)
+            {
+                const double weight[2] = {alpha[0] * coul[0], 0.};
+                const double add[2] = {1., 0.};
+                const auto* zero = reinterpret_cast<const double*>(panel.data());
+                zgemm_("C", "N", &dim, &dim, &first, weight, zero, &ng, zero, &ng, add, block, &dim);
+            }
         }
     }
 }

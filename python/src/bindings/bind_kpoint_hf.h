@@ -14,10 +14,10 @@ template <class Method>
 void bind_kpoint_operations(nb::class_<Method>& cls)
 {
     cls.def("set_k_points", &Method::set_k_points, nb::arg("mesh"),
-            "Set the complete Monkhorst-Pack mesh with time_reversal=False.")
+            "Set the complete Monkhorst-Pack mesh with time_reversal=False. Changes clear the last solve.")
         .def_prop_ro("k_points", &Method::k_points)
         .def("set_fft_mesh", &Method::set_fft_mesh, nb::arg("mesh"),
-             "Fix positive odd FFT dimensions along x, y and z.")
+             "Fix positive odd FFT dimensions along x, y and z. Changes clear the last solve.")
         .def_prop_ro("fft_mesh", &Method::fft_mesh)
         .def_prop_ro("basis",
                      [](const Method& self) { return std::string(ATV::cpu::scf::basis_set_name(self.basis())); })
