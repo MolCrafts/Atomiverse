@@ -50,6 +50,7 @@
 #include "reference_run.h"
 #include "scf_headers.h"
 #include "xc_names.h"
+#include "xc_provider.h"
 
 #include <cmath>
 #include <memory>
@@ -566,6 +567,17 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
             "radial/partition policy).");
 }
 
+using ATV::python::PythonXc;
+
+template <typename Method>
+nb::object molecular_xc(const MethodHandle<Method>& self, XCScope scope)
+{
+    if (self.method.xc() != ATV::cpu::xc::XCType::Custom)
+        return nb::cast(xc_name(self.method.xc(), scope));
+    const auto& provider = dynamic_cast<const PythonXc&>(*self.method.xc_functional());
+    return nb::cast(&provider, nb::rv_policy::reference);
+}
+
 template <XCScope Scope, typename Method>
 void bind_open_shell_ks(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
 {
@@ -593,8 +605,8 @@ void bind_open_shell_ks(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& 
             "n_beta", [](const Handle& self) { return self.method.n_beta(); },
             "Spin-down electron count fixed at construction (read-only).")
         .def_prop_ro(
-            "xc", [](const Handle& self) { return xc_name(self.method.xc(), Scope); },
-            "Exchange-correlation functional name fixed at construction "
+            "xc", [](const Handle& self) { return molecular_xc(self, Scope); },
+            "Exchange-correlation functional fixed at construction "
             "(read-only).");
     bind_single_point(cls);
     bind_ks_grid(cls);
@@ -1793,6 +1805,14 @@ void bind_scf(nb::module_& m)
         },
         "Actual CPU HF compiler and OpenMP runtime configuration.");
 
+    nb::class_<PythonXc>(
+        m, "XcFunctional",
+        "Batched semilocal XC for RKS and UKS. With ingredients='rho', callback(a, b) returns "
+        "(f, va, vb). With 'rho_sigma', callback(a, b, aa, ab, bb) returns (f, va, vb, vaa, vab, vbb). "
+        "Inputs are owned spin densities and gradient dot products (ab unscaled). Return the energy "
+        "per volume and its first partial derivatives in atomic units as contiguous float64 NumPy vectors.")
+        .def(nb::init<nb::callable, const std::string&>(), nb::arg("callback"), nb::arg("ingredients") = "rho");
+
     nb::class_<MethodHandle<RKS>, ATV::cpu::DriverNode> rks(
         m, "RKS",
         "Restricted Kohn-Sham (RKS) density-functional theory (DFT): the "
@@ -1808,6 +1828,16 @@ void bind_scf(nb::module_& m)
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
     bind_vv10(rks);
     rks.def(
+        "__init__",
+        [](MethodHandle<RKS>* self, const std::string& basis, std::shared_ptr<PythonXc> xc, int charge, double tol,
+           int max_iter) {
+            new (self) MethodHandle<RKS>(basis_from_name(basis), std::move(xc), charge);
+            self->method.set_convergence(tol);
+            self->method.set_max_iter(max_iter);
+        },
+        nb::arg("basis"), nb::arg("xc"), nb::arg("charge") = 0, nb::arg("tol") = 1.0e-9, nb::arg("max_iter") = 100,
+        "Construct RKS with a shared XcFunctional. Each spin receives half the total density.");
+    rks.def(
            "__init__",
            [](MethodHandle<RKS>* self, const std::string& basis, const std::string& xc, int charge, double tol,
               int max_iter) {
@@ -1822,8 +1852,8 @@ void bind_scf(nb::module_& m)
            "functional or basis name raises ValueError listing the supported "
            "ones.")
         .def_prop_ro(
-            "xc", [](const MethodHandle<RKS>& self) { return xc_name(self.method.xc(), XCScope::CpuMolecular); },
-            "Exchange-correlation functional name fixed at construction "
+            "xc", [](const MethodHandle<RKS>& self) { return molecular_xc(self, XCScope::CpuMolecular); },
+            "Exchange-correlation functional fixed at construction "
             "(read-only).");
     rks.def(
            "grid_electrons", [](const MethodHandle<RKS>& self) { return self.method.grid_electrons(); },
@@ -1911,6 +1941,17 @@ void bind_scf(nb::module_& m)
         "PW92 selects LDA_C_PW correlation alone without exchange. "
         "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
     bind_vv10(uks);
+    uks.def(
+        "__init__",
+        [](MethodHandle<UKS>* self, const std::string& basis, int n_alpha, int n_beta, std::shared_ptr<PythonXc> xc,
+           int charge, double tol, int max_iter) {
+            new (self) MethodHandle<UKS>(basis_from_name(basis), n_alpha, n_beta, std::move(xc), charge);
+            self->method.set_convergence(tol);
+            self->method.set_max_iter(max_iter);
+        },
+        nb::arg("basis"), nb::arg("n_alpha"), nb::arg("n_beta"), nb::arg("xc"), nb::arg("charge") = 0,
+        nb::arg("tol") = 1.0e-8, nb::arg("max_iter") = 100,
+        "Construct UKS with a shared XcFunctional and independent spin densities.");
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);
     uks.def(
         "delta_scf",
