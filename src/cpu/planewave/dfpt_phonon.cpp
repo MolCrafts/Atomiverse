@@ -262,8 +262,10 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
 
     // ── Incommensurate / oversize: direct finite-q Sternheimer ────────
     if (cpu::xc::is_gga(method.xc()))
+    {
         throw std::invalid_argument("Direct finite-q DFPT requires LDA. For GGA use Gamma or a small "
                                     "commensurate supercell.");
+    }
     const Vec3 qv{static_cast<AccReal>(q_frac_[0]), static_cast<AccReal>(q_frac_[1]), static_cast<AccReal>(q_frac_[2])};
     const auto out =
         internal::dfpt_q_force_constants(frame, method, qv, static_cast<AccReal>(tol_), max_iter_,
