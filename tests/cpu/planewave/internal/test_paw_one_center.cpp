@@ -28,7 +28,9 @@ TEST(PawOneCenter, HarmonicsUseSignedCosineSineOrderForProjectorsAndProducts)
     const auto data = read_paw_upf(atv_test::data_path("pw/Si.paw.UPF").string());
     PawOneCenter center(data);
     const auto& ylm = center.harmonics();
-    constexpr double x = 2. / 7, y = 3. / 7, z = 6. / 7;
+    constexpr double x = 2. / 7;
+    constexpr double y = 3. / 7;
+    constexpr double z = 6. / 7;
     const double p = std::sqrt(3 / (4 * std::numbers::pi));
     const double d = std::sqrt(15 / (4 * std::numbers::pi));
     const std::array expected{p * z,
@@ -45,8 +47,12 @@ TEST(PawOneCenter, HarmonicsUseSignedCosineSineOrderForProjectorsAndProducts)
     // packed index 8+7+6+1 and expands entirely in d_xy.
     double xy = 0;
     for (const auto& channel : center.channels())
+    {
         for (const auto& term : channel.products)
+        {
             if (term.pair == 22)
                 xy += term.gaunt * ylm(term.lm, x, y, z);
+        }
+    }
     EXPECT_NEAR(xy, p * p * x * y, 1e-14);
 }

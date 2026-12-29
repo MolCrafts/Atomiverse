@@ -18,8 +18,10 @@ ATV_PERF_CASE(s, {"pw.paw-cpu",
     cpu::Frame frame(2 * n * n * n);
     Mat3 cell;
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             cell(i, j) = i == j ? 0 : pw_si::kA * n / 2;
+    }
     frame.box.set_cell(cell);
     for (int i = 0; i < frame.nlocal(); ++i)
     {

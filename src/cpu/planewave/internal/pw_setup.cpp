@@ -246,7 +246,9 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
                         ylm[m] = (*paw)(l * l + m, q[0] * inv, q[1] * inv, q[2] * inv);
                 }
                 else
+                {
                     compute_ylm(q[0], q[1], q[2], length, l, ylm.data());
+                }
                 const std::complex<AccReal> atomic_phase(std::cos(phase), -std::sin(phase));
                 for (int m = 0; m < nm; ++m)
                     beta(m, ig) = pref * im_l * ylm[m] * fl * atomic_phase;
@@ -470,8 +472,10 @@ void set_density_grid(GVectorList& gv0, const std::array<int, 3>& fft_grid, bool
             if (extent < minimum[axis] || extent % 2 != 0 || extent > std::numeric_limits<int>::max() / points)
             {
                 if (paw)
+                {
                     throw std::invalid_argument("PAW fft_grid requires even dimensions of at least 2(1 + max |h|) "
                                                 "per axis for retained density indices h and a representable size");
+                }
                 throw std::invalid_argument("PW fft_grid requires even dimensions at least as large as "
                                             "the automatic grid");
             }

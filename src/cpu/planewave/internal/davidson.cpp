@@ -57,8 +57,10 @@ std::size_t subspace_capacity(PWKPointView point, std::size_t bands)
 {
     std::size_t atomic = 0;
     for (const auto& atom : point.orbitals)
+    {
         for (const auto& orbital : atom)
             atomic += n_m_for_l(orbital.l);
+    }
     const auto expansion = std::min<std::size_t>(point.modes.count(), 8 * bands);
     const auto seeds = atomic >= bands ? atomic : expansion;
     return std::max(seeds + bands, expansion);
@@ -197,7 +199,9 @@ void ProjectorPanel::prepare(PWKPointView point, int bands, std::span<const PawB
         }
     }
     if (blocks.empty())
+    {
         overlaps.resize(2 * coupling.size() * bands);
+    }
     else
     {
         std::size_t total = 0;
