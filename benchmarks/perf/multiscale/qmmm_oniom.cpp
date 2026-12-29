@@ -1,4 +1,10 @@
 /// @brief A fresh capped molecular RHF solve and periodic ONIOM correction.
+/// atv_perf run --case multiscale.qmmm-oniom-cpu --size 27 --threads 2
+/// 50,391 atoms, 80 QM + one cap (189 AOs), 9 Å cutoff. Fresh RHF/STO-3G, MINAO,
+/// 1e-11 Eh, residual 1e-8, 100 cycles. Energy and forces, two threads, AMD EPYC 9655.
+/// Best of five alternating calls after warm-up at a14f7e2c0: Python Evaluate.run 28.3519 s,
+/// PySCF 2.15.1 + OpenMM 8.6.1.dev-b399af4 CPU (both periodic sums with offsets) 61.1955 s.
+/// Native case in the same job, best of five after warm-up: 33.8970 s.
 #include <algorithm>
 #include <cmath>
 #include <utility>
