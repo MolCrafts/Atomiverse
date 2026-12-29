@@ -902,7 +902,6 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
         const auto dir = atv_test::data_path("unit_styles") / row.style;
         const auto ff = cpu::load_lammps_coeffs((dir / "system.ff").string());
         const double* sl = ff.special_lj;
-        const double* sc = ff.special_coul;
         cpu::md::MD sim;
         sim.set_units(row.style);
         sim.set_threads(1);
@@ -911,6 +910,7 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
         {
 #ifdef ATV_HAS_KSPACE
             auto shifted = cpu::PairLJCutCoulLong{ff.lj, row.gewald, ff.pair_cut_lj};
+            const double* sc = ff.special_coul;
             shifted.set_special_bonds(sl[0], sl[1], sl[2], sc[0], sc[1], sc[2]);
             shifted.set_energy_shift(ff.energy_shift);
             sim.set_evaluator(std::move(shifted));
