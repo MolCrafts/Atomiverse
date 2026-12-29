@@ -664,10 +664,8 @@ def _gapw(frame, *, pbe_xc=False):
     density.insert("soft", z * 0.3)
     frame["gapw"] = density
     kinds = [atv.gpw.GapwKind(number, [(0, 0.5)], number, 2.0, 1.0, 0) for number in (1, 8)]
-    if pbe_xc:
-        return atv.gpw.GapwAugmentation(kinds, term=atv.gpw.GapwTerm.pbe_xc).calc_energy(frame) * HARTREE
     method = atv.gpw.GpwDft([], 600, "PBE", density_treatment="GAPW")
-    method.set_gapw_augmentation(kinds)
+    method.set_gapw_augmentation(kinds, term=atv.gpw.GapwTerm.pbe_xc if pbe_xc else atv.gpw.GapwTerm.hartree)
     method.build(frame)
     return method.calc_energy(frame).energy_ha * HARTREE
 

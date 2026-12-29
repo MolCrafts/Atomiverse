@@ -14,7 +14,8 @@ REFERENCE = Path(__file__).resolve().parents[2] / "tests/data/reference"
 
 
 @pytest.mark.parametrize("points", [80, 160, 320])
-def test_calc_energy_pbe_frozen_water(points):
+@pytest.mark.parametrize("via_gpw", [False, True])
+def test_calc_energy_pbe_frozen_water(points, via_gpw):
     # CP2K 2026.2 (9e9476c), DZVP-ALL/ALL restricted GAPW PBE, GC_SIMPLE x 302,
     # 600/60 Ry, EPS_SCF 1e-10. Geometry, cutoffs and compact phase convention
     # in tests/cpu/gpw/internal/test_gapw_xc.cpp. Final calculate_vxc_atom
@@ -46,15 +47,32 @@ def test_calc_energy_pbe_frozen_water(points):
             break
     assert grid == points
     frame = projected_frame(numbers, rows)
-    method = atv.gpw.GapwAugmentation(hartree.kinds, points, term=atv.gpw.GapwTerm.pbe_xc)
     if points == 160:
         for name in ("hard", "soft"):
             np.testing.assert_allclose(frame["gapw"][name], other["gapw"][name], atol=1e-9, rtol=0)
-    assert method.term == atv.gpw.GapwTerm.pbe_xc
-    assert method.calc_energy(frame) == pytest.approx(total, abs=1e-5, rel=0)
+    if via_gpw:
+        dft = atv.gpw.GpwDft([], 600, "PBE", density_treatment="GAPW")
+        dft.set_gapw_augmentation(hartree.kinds, radial_points=points, term=atv.gpw.GapwTerm.pbe_xc)
+        dft.build(frame)
+        result = dft.calc_energy(frame)
+        assert result.iterations == 0 and not result.converged
+        assert not result.gapw_centers
+        assert dft.last_result.xc_centers[0].v_h == result.xc_centers[0].v_h
+        dft.set_gapw_augmentation(hartree.kinds)
+        assert not dft.last_result.xc_centers
+        with pytest.raises(RuntimeError, match="build"):
+            dft.calc_energy(frame)
+        actual = result.energy_ha
+        centers = result.xc_centers
+    else:
+        method = atv.gpw.GapwAugmentation(hartree.kinds, points, term=atv.gpw.GapwTerm.pbe_xc)
+        assert method.term == atv.gpw.GapwTerm.pbe_xc
+        actual = method.calc_energy(frame)
+        assert not method.centers
+        centers = method.xc_centers
+    assert actual == pytest.approx(total, abs=1e-5, rel=0)
     assert frame.meta["energy"] == pytest.approx(total * 27.211386245988, abs=3e-4, rel=0)
-    assert not method.centers
-    for c, (pins, dh, ds, vh, vs, mult) in zip(method.xc_centers, expected, strict=True):
+    for c, (pins, dh, ds, vh, vs, mult) in zip(centers, expected, strict=True):
         th = (mult * dh) @ c.v_h
         ts = (mult * ds) @ c.v_s
         np.testing.assert_allclose([c.e_h, c.e_s, c.e_h - c.e_s, th, ts, th - ts], pins, atol=1e-5, rtol=0)

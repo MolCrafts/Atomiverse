@@ -589,8 +589,8 @@ earlier total. Always use the return value in Ha for repeated calls.
 
 ### Frozen one-center PBE exchange and correlation
 
-For a restricted, spin-summed projection, select `GapwTerm.pbe_xc` on the
-standalone evaluator. Continue the example above with the same Frame and kind.
+For a restricted, spin-summed projection, select `GapwTerm.pbe_xc` on either
+evaluator. Continue the example above with the same Frame and kind.
 
 ```python
 xc = atv.gpw.GapwAugmentation([kind], radial_points=160, term=atv.gpw.GapwTerm.pbe_xc)
@@ -599,6 +599,19 @@ center = xc.xc_centers[0]
 assert delta == center.e_h - center.e_s
 assert center.e_s == 0 and center.v_s == [0.0]
 print(delta, center.v_h[0])
+```
+
+To switch the same `GpwDft` instance from Hartree to PBE XC, set the term
+explicitly and rebuild. The constructor's `"PBE"` alone leaves the frozen
+term at its Hartree default. Read the XC correction from `energy_ha` because
+the Frame still holds the earlier Hartree energy.
+
+```python
+method.set_gapw_augmentation([kind], radial_points=160, term=atv.gpw.GapwTerm.pbe_xc)
+method.build(frame)
+result = method.calc_energy(frame)
+assert result.energy_ha == delta and not result.gapw_centers
+print(result.energy_ha, result.xc_centers[0].v_h[0])
 ```
 
 For each center and branch $t=h,s$, form $\rho_t=\phi^T D_t\phi$ and
@@ -617,8 +630,8 @@ $V_{t,ij}=\sum_q w_q[f_\rho\phi_i\phi_j+
 matrix at row $i$, column $j\le i$ from offset $i(i+1)/2+j$. Double
 off-diagonal contributions when contracting a triangle. A density–potential
 trace generally differs from the XC energy. The snapshots follow atom
-order and survive a rejected projection. Hartree remains the default and
-uses `centers` instead.
+order and survive a rejected projection. Hartree uses `result.gapw_centers`
+on `GpwDft` and `centers` on the standalone evaluator.
 
 Both branches use the same GC_SIMPLE radii $r=(1+u)/(1-u)$ with
 $u=\cos\theta$, $\theta=j\pi/(R+1)$, $j=1,\ldots,R$. Multiply

@@ -45,6 +45,7 @@ using namespace ATV::cpu::gpw;
 struct Summary : ATV::electronic::EnergyResult
 {
     std::vector<GapwCenter> gapw_centers;
+    std::vector<GapwXcCenter> xc_centers;
     double e_disp;
     std::vector<double> mulliken_spin;
 
@@ -58,9 +59,9 @@ struct Summary : ATV::electronic::EnergyResult
 
     explicit Summary(const GpwResult& r)
         : ATV::electronic::EnergyResult(static_cast<const ATV::electronic::EnergyResult&>(r)),
-          gapw_centers(r.gapw_centers), e_disp(r.e_disp), mulliken_spin(r.mulliken_spin), k_frac(r.k_frac),
-          k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta),
-          fixed_rks_columns(r.fixed_rks_columns())
+          gapw_centers(r.gapw_centers), xc_centers(r.xc_centers), e_disp(r.e_disp), mulliken_spin(r.mulliken_spin),
+          k_frac(r.k_frac), k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta), f_k(r.f_k),
+          f_k_beta(r.f_k_beta), fixed_rks_columns(r.fixed_rks_columns())
     {
     }
 };
@@ -296,8 +297,9 @@ void bind_method(nb::module_& m, const char* name)
                  "For GAPW, kinds may be empty. Call set_gapw_augmentation before build.")
             .def_prop_ro("density_treatment", [](const Handle& self) { return self.frozen() ? "GAPW" : "GPW"; })
             .def("set_gapw_augmentation", &Handle::set_gapw_augmentation, nb::arg("kinds"),
-                 nb::arg("radial_points") = 160,
-                 "Supply GapwKind profiles for the frozen projection. Build again after changing them.");
+                 nb::arg("radial_points") = 160, nb::arg("term") = GapwTerm::hartree,
+                 "Supply GapwKind profiles and select Hartree (default) or restricted PBE XC for the frozen "
+                 "projection. Call build(frame) after changing the profiles or term.");
     }
     else
     {
@@ -369,8 +371,8 @@ void bind_method(nb::module_& m, const char* name)
             },
             nb::arg("frame"),
             "Return a GpwResult and publish energy in Frame units. Check "
-            "converged for SCF. Frozen GAPW returns only the local correction in energy_ha and gapw_centers, "
-            "preserving an existing Frame energy.")
+            "converged for SCF. Frozen GAPW returns only the selected correction in energy_ha, with Hartree "
+            "gapw_centers or PBE xc_centers, preserving an existing Frame energy.")
         .def(
             "calc_stress",
             [](Handle& self, const nb::object& frame) {
@@ -566,7 +568,9 @@ void bind_gpw(nb::module_& m)
         "Multi-k eps_k and eps_k_beta are in Ha. f_k "
         "and f_k_beta are empty for fixed occupations.")
         .def_ro("gapw_centers", &Summary::gapw_centers,
-                "Frozen populations and Hartree terms in atom order. Empty for GPW.")
+                "Frozen populations and Hartree terms in atom order. Empty for PBE XC and GPW.")
+        .def_ro("xc_centers", &Summary::xc_centers,
+                "Frozen PBE energies and primitive potentials in atom order. Empty for Hartree and GPW.")
         .def_ro("e_disp", &Summary::e_disp, "Dispersion contribution included in energy_ha, in Hartree.")
         .def_ro("mulliken_spin", &Summary::mulliken_spin,
                 "Alpha minus beta Mulliken populations in electrons, in atom "

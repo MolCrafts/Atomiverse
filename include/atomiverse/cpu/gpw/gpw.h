@@ -82,7 +82,7 @@ struct PlusUOccupation
 };
 
 /// @brief GPW SCF result or isolated frozen GAPW correction.
-/// With gapw_centers, energy_ha is the one-center sum alone. No SCF was run.
+/// For GAPW, energy_ha is the selected one-center sum alone. No SCF was run.
 struct GpwResult : ATV::electronic::EnergyResult
 {
     /// @brief Count doubly occupied Bloch orbitals from fixed RKS coefficients.
@@ -90,7 +90,9 @@ struct GpwResult : ATV::electronic::EnergyResult
     /// @throws std::logic_error if the orbital dimensions disagree.
     [[nodiscard]] std::vector<std::size_t> fixed_rks_columns() const;
 
-    std::vector<GapwCenter> gapw_centers; ///< Frozen populations and Hartree terms in atom order, empty for GPW.
+    /// @brief Frozen PBE energies and primitive potentials in atom order, empty for Hartree and GPW.
+    std::vector<GapwXcCenter> xc_centers;
+    std::vector<GapwCenter> gapw_centers; ///< Frozen populations and Hartree terms, empty for PBE XC and GPW.
     double e_kinetic = 0.0;               ///< Tr(P T)  (RKS: closed P; UKS: Tr((Pα+Pβ)T)).
     double e_loc_sr = 0.0;                ///< Tr(P V_loc^sr).
     double e_nonlocal = 0.0;              ///< Tr(P V_nl).
@@ -246,7 +248,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// Un-hide `cpu::Driver::build()` (Plan compile) alongside `build(frame)`.
     using cpu::Driver<ATV::gpw::Phase>::build;
 
-    /// @brief Smooth GTH self-consistency or the isolated frozen one-center Hartree evaluation.
+    /// @brief Smooth GTH self-consistency or an isolated frozen one-center correction.
     enum class DensityTreatment
     {
         GPW,
@@ -277,10 +279,11 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// @return GPW for a smooth SCF or GAPW for frozen projections.
     [[nodiscard]] DensityTreatment density_treatment() const { return treatment_; }
 
-    /// @brief Set the one-center basis for frozen GAPW and invalidate the last build.
+    /// @brief Set the one-center basis and correction for frozen GAPW and invalidate the last build.
     /// @param kinds Species and primitive shells in atomic units.
     /// @param radial_points Gauss-Chebyshev node count.
-    void set_gapw_augmentation(std::vector<GapwKind> kinds, int radial_points = 160);
+    /// @param term Hartree by default, or restricted PBE XC with primitive potentials.
+    void set_gapw_augmentation(std::vector<GapwKind> kinds, int radial_points = 160, GapwTerm term = GapwTerm::hartree);
 
     ~GpwDft() override;
     GpwDft(const GpwDft&) = delete;
@@ -302,7 +305,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     ///         valence count, or a parameter combination is unsupported.
     void build(const Frame& reference);
 
-    /// @brief Run the GPW SCF or evaluate only the frozen GAPW local Hartree energy.
+    /// @brief Run the GPW SCF or evaluate the selected frozen GAPW correction.
     /// GAPW reads the gapw block and writes the isolated correction in Frame units.
     /// Use the const overload to preserve a total. No SCF reference is produced.
     /// Multi-k execution under initialized MPI is collective on MPI_COMM_WORLD:
