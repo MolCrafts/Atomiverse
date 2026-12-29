@@ -73,10 +73,12 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile);
 /// @param src Input frame. Unannotated values use run units.
 /// @param target_profile Run unit style.
 /// @param elsewhere Blocks handled by another importer.
-/// @param reflecting Axes with a registered wall that may be nonperiodic.
+/// @param reflecting Axes with a reflecting wall that must be nonperiodic.
+/// @param wall_axes Axes with a confining potential that may be nonperiodic.
 /// @return Private execution frame in run units.
 Frame from_molpy_for_run(const molrs::FrameRef& src, std::string_view target_profile,
-                         std::span<const std::string_view> elsewhere = {}, std::array<bool, 3> reflecting = {});
+                         std::span<const std::string_view> elsewhere = {}, std::array<bool, 3> reflecting = {},
+                         std::array<bool, 3> wall_axes = {});
 
 /// @brief Export a cpu::Frame into an existing molpy.Frame.
 ///
