@@ -374,27 +374,50 @@ double contract_fitted_pair(const FittedSpin& left, const FittedSpin& right, int
     const auto* l = left.eps.data();
     const auto* r = right.eps.data();
     const auto stride = static_cast<std::size_t>(nq);
+    // Consecutive occupied orbitals already form adjacent columns of X(Q,ia).
+    // Contract a rectangle X_left^T X_right at once to reuse both packed
+    // operands. Target 512 KiB of pair scratch, with at least one pair.
+    constexpr int extent = 256;
+    const int di = std::min(no, std::max(1, extent / nv));
+    const int dj = std::min(nj, std::max(1, extent / nb));
+    const int first = same ? 1 : 0;
     double sum = 0;
 #pragma omp parallel reduction(+ : sum)
     {
-        std::vector<double> g(static_cast<std::size_t>(nv) * nb);
-#pragma omp for schedule(dynamic)
-        for (int i = 0; i < no; ++i)
+        std::vector<double> g;
+#pragma omp for collapse(2) schedule(dynamic)
+        for (int i0 = first; i0 < no; i0 += di)
         {
-            for (int j = 0; j < (same ? i : nj); ++j)
+            for (int j0 = 0; j0 < nj; j0 += dj)
             {
-                linalg::internal::gemm('T', 'N', nv, nb, nq, 1., left.x.data() + i * stride * nv, nq,
-                                       right.x.data() + j * stride * nb, nq, 0., g.data(), nv);
-                // For like spins, (G_ab - G_ba)^2/D is invariant under
-                // either swap. The four permutations cancel the 1/4.
-                // Unlike spins need the full rectangular alpha-beta sum once.
-                for (int b = 0; b < nb; ++b)
+                const int end = std::min(i0 + di, no);
+                const int stop = std::min(j0 + dj, same ? end - 1 : nj);
+                if (j0 >= stop)
+                    continue;
+                const int rows = (end - i0) * nv;
+                const int cols = (stop - j0) * nb;
+                if (g.empty())
+                    g.resize(static_cast<std::size_t>(di * nv) * (dj * nb));
+                linalg::internal::gemm('T', 'N', rows, cols, nq, 1., left.x.data() + i0 * stride * nv, nq,
+                                       right.x.data() + j0 * stride * nb, nq, 0., g.data(), rows);
+                // Like spins use j < i and b < a. The four permutations
+                // of (G_ab - G_ba)^2/D cancel the 1/4. Unlike spins use
+                // the full rectangular sum once.
+                for (int i = i0; i < end; ++i)
                 {
-                    const auto* column = g.data() + static_cast<std::size_t>(b) * nv;
-                    for (int a = same ? b + 1 : 0; a < nv; ++a)
+                    for (int j = j0; j < (same ? std::min(i, stop) : stop); ++j)
                     {
-                        const double t = same ? column[a] - g[static_cast<std::size_t>(a) * nv + b] : column[a];
-                        sum += t * t / (l[i] + r[j] - l[no + a] - r[nj + b]);
+                        const double* pair = g.data() + (i - i0) * nv + static_cast<std::size_t>(j - j0) * nb * rows;
+                        for (int b = 0; b < nb; ++b)
+                        {
+                            const auto* column = pair + static_cast<std::size_t>(b) * rows;
+                            for (int a = same ? b + 1 : 0; a < nv; ++a)
+                            {
+                                const double t =
+                                    same ? column[a] - pair[static_cast<std::size_t>(a) * rows + b] : column[a];
+                                sum += t * t / (l[i] + r[j] - l[no + a] - r[nj + b]);
+                            }
+                        }
                     }
                 }
             }
