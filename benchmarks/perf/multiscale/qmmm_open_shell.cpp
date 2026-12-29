@@ -112,8 +112,10 @@ void embedded_cluster(Session& s, bool pbe)
     s.metric("energy", energy, "Eh");
     // PySCF 2.15.1, geometry above, point charges, MINAO, PBE level 3 with grid response.
     if (fragments == 4)
+    {
         s.check_oracle("energy", energy, pbe ? -268.639922034133 : -267.478716765216, 1e-8, 0., "Eh",
                        "PySCF 2.15.1 embedded SCF total, energy tolerance 1e-11, orbital gradient 1e-8");
+    }
     s.metric("qm_atoms", 3 * fragments + 1, "count");
     s.metric("basis_functions", 13 * fragments + 2, "count");
     s.metric("mm_sites", 3 * fragments, "count");
