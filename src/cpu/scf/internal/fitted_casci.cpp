@@ -77,10 +77,16 @@ CasciIntegrals fitted_casci(const IntegralView& ints, const xt::xtensor<double, 
     const auto extent = static_cast<std::size_t>(active);
     result.g.resize({extent, extent, extent, extent});
     for (int a = 0; a < active; ++a)
+    {
         for (int b = 0; b < active; ++b)
+        {
             for (int i = 0; i < active; ++i)
+            {
                 for (int j = 0; j < active; ++j)
                     result.g(a, b, i, j) = gram(pair_index(a, b), pair_index(i, j));
+            }
+        }
+    }
     return result;
 }
 
