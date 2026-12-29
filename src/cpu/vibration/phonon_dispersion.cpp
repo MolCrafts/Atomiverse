@@ -18,7 +18,9 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/electronic/spectrum.h"
 #include "atomiverse/cpu/vibration/atomic_masses.h"
+#include "atomiverse/cpu/vibration/internal/phonon_dimensions.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
+#include "atomiverse/cpu/vibration/supercell.h"
 
 namespace ATV::cpu::vib
 {
@@ -54,8 +56,15 @@ void shortest_translations(const cpu::Box& super, const Vec3& delta, Translation
     for (int d = 0; d < 3; ++d)
     {
         const double bound = (r + tol) / super.face_height(d);
-        lo[d] = static_cast<int>(std::ceil(-frac[d] - bound));
-        hi[d] = static_cast<int>(std::floor(-frac[d] + bound));
+        const double lower = std::ceil(-frac[d] - bound);
+        const double upper = std::floor(-frac[d] + bound);
+        // Both the loop increment and cell + image * repeats must fit.
+        constexpr int limit = std::numeric_limits<int>::max();
+        if (!(lower <= upper && lower >= -limit / repeats[d] && upper < limit &&
+              upper <= (limit - cell[d]) / repeats[d]))
+            throw std::invalid_argument("PhononDispersion: lattice image outside the index range");
+        lo[d] = static_cast<int>(lower);
+        hi[d] = static_cast<int>(upper);
     }
     images.clear();
     for (int a = lo[0]; a <= hi[0]; ++a)
@@ -279,19 +288,83 @@ std::vector<double> omega_at_q(Matrix C, const std::vector<double>& mass)
 
 void validate_inputs(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit, int na, int nb, int nc)
 {
-    if (na < 1 || nb < 1 || nc < 1)
-        throw std::invalid_argument("PhononDispersion: supercell factors na,nb,nc must be ≥ 1");
     const int n_unit = unit.nlocal();
-    if (n_unit <= 0)
-        throw std::invalid_argument("PhononDispersion: unit cell has no atoms");
-    const int n_sc = n_unit * na * nb * nc;
-    const int dim = 3 * n_sc;
-    if (static_cast<int>(hessian_sc.shape(0)) != dim || static_cast<int>(hessian_sc.shape(1)) != dim)
+    const auto dim = internal::phonon_dimension(n_unit, na, nb, nc);
+    if (hessian_sc.shape(0) != dim || hessian_sc.shape(1) != dim)
     {
         throw std::invalid_argument("PhononDispersion: hessian shape [" + std::to_string(hessian_sc.shape(0)) + "," +
                                     std::to_string(hessian_sc.shape(1)) + "] does not match 3 N_sc = " +
                                     std::to_string(dim) + " (N_unit=" + std::to_string(n_unit) + ", supercell " +
                                     std::to_string(na) + "x" + std::to_string(nb) + "x" + std::to_string(nc) + ")");
+    }
+}
+
+void validate_geometry(const Frame& unit, const Frame& supercell, int na, int nb, int nc)
+{
+    if (supercell.nlocal() != unit.nlocal() * na * nb * nc)
+        throw std::invalid_argument("PhononDispersion: supercell atom count does not match repeats");
+    for (const auto* frame : {&unit, &supercell})
+    {
+        const auto& box = frame->box;
+        if (box.periodic() != std::array{true, true, true} || !(box.volume() > 0) || !std::isfinite(box.volume()) ||
+            !std::isfinite(box.cell().norm()))
+            throw std::invalid_argument("PhononDispersion: supply fully periodic nonsingular cells");
+        if (!frame->has("atoms", kAtom_atomic_number.key))
+            throw std::invalid_argument("PhononDispersion: supply atoms.atomic_number in both frames");
+    }
+
+    const auto expected = expand_supercell(unit, na, nb, nc);
+    const double tolerance = 64 * std::numeric_limits<StorageReal>::epsilon() * expected.box.cell().norm();
+    if (!std::isfinite(tolerance) || !((supercell.box.cell() - expected.box.cell()).norm() <= tolerance))
+        throw std::invalid_argument("PhononDispersion: supercell lattice must match the diagonal repeats");
+    const auto species = supercell.span(kAtom_atomic_number);
+    const auto basis = expected.span(kAtom_atomic_number);
+    const auto x = supercell.span(kAtom_x);
+    const auto y = supercell.span(kAtom_y);
+    const auto z = supercell.span(kAtom_z);
+    const auto ex = expected.span(kAtom_x);
+    const auto ey = expected.span(kAtom_y);
+    const auto ez = expected.span(kAtom_z);
+    for (int i = 0; i < supercell.nlocal(); ++i)
+    {
+        Vec3 delta{x[i] - ex[i], y[i] - ey[i], z[i] - ez[i]};
+        if (!std::isfinite(delta.norm()))
+            throw std::invalid_argument("PhononDispersion: supply finite Cartesian positions");
+        expected.box.min_image(delta[0], delta[1], delta[2]);
+        if (species[i] != basis[i] || !(delta.norm() <= tolerance))
+            throw std::invalid_argument("PhononDispersion: supercell sites must follow image then basis order");
+    }
+}
+
+// Translation invariance means H(R,S) = H(0,S-R mod repeats). Compare contiguous
+// rows within each block, including entries the Fourier sum never reads.
+void validate_blocks(const xt::xtensor<double, 2>& h, int n, int na, int nb, int nc)
+{
+    const int width = 3 * n;
+    const int cells = na * nb * nc;
+    for (int r = 0; r < cells; ++r)
+    {
+        for (int s = 0; s < cells; ++s)
+        {
+            const int a = (s / (nb * nc) - r / (nb * nc) + na) % na;
+            const int b = (s / nc % nb - r / nc % nb + nb) % nb;
+            const int c = (s % nc - r % nc + nc) % nc;
+            const int home = encode_sc(a, b, c, 0, width, nb, nc);
+            for (int i = 0; i < width; ++i)
+            {
+                const int row = r * width + i;
+                for (int j = 0; j < width; ++j)
+                {
+                    const int col = s * width + j;
+                    const double value = h(row, col);
+                    if (!std::isfinite(value) || (row > col && value != h(col, row)))
+                        throw std::invalid_argument("PhononDispersion: Hessian must be finite and symmetric");
+                    const double reference = h(i, home + j);
+                    if (std::abs(value - reference) > 1e-10 * std::max(1.0, std::abs(reference)))
+                        throw std::invalid_argument("PhononDispersion: Hessian blocks must agree under translation");
+                }
+            }
+        }
     }
 }
 
@@ -370,6 +443,16 @@ PhononDispersionResult PhononDispersion::compute(const xt::xtensor<double, 2>& h
     for (const auto& q : out.qfrac)
         out.frequencies_cm.push_back(omega_at_q(sum.at(q), mass));
     return out;
+}
+
+PhononDispersionResult PhononDispersion::compute_from_cartesian(const Frame& unit, const Frame& supercell,
+                                                                const xt::xtensor<double, 2>& hessian, int na, int nb,
+                                                                int nc) const
+{
+    validate_inputs(hessian, unit, na, nb, nc);
+    validate_geometry(unit, supercell, na, nb, nc);
+    validate_blocks(hessian, unit.nlocal(), na, nb, nc);
+    return compute(hessian, unit, na, nb, nc);
 }
 
 std::vector<double> PhononDispersion::frequencies_at_q(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,

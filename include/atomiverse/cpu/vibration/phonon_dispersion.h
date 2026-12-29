@@ -105,6 +105,18 @@ class PhononDispersion
     [[nodiscard]] PhononDispersionResult compute(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,
                                                  int na, int nb, int nc) const;
 
+    /// @brief Interpolate supplied periodic Cartesian force constants without running forces.
+    /// @param unit Fully periodic basis cell [Å], atomic numbers 1–18.
+    /// @param supercell Repeated geometry [Å] in expand_supercell order.
+    /// @param hessian Full finite symmetric [3N,3N] matrix [eV/Å²], xyz per supercell atom.
+    ///        Translated entries must agree within 1e-10 times max(1, |home entry|).
+    /// @param na,nb,nc Positive diagonal repeats along the three lattice vectors.
+    /// @return All 3n signed wavenumbers [cm⁻¹] at each requested point, including translations.
+    /// @throws std::invalid_argument for incompatible dimensions, geometry or force constants.
+    [[nodiscard]] PhononDispersionResult compute_from_cartesian(const cpu::Frame& unit, const cpu::Frame& supercell,
+                                                                const xt::xtensor<double, 2>& hessian, int na, int nb,
+                                                                int nc) const;
+
     /// @brief Raw Cartesian Fourier force constants C(q) [eV/Å²].
     ///
     /// Sums home-cell rows over all partner images with exp(+2πi q·R).
