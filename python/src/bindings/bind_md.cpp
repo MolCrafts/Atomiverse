@@ -1255,6 +1255,18 @@ void bind_md(nb::module_& m)
              "Add a Frame atom type at potential psi [V].")
         .def("add_electrode", nb::overload_cast<int, double, double>(&BO::add_electrode), nb::arg("type"),
              nb::arg("psi"), nb::arg("eta"), "Add a type at psi [V] with its own width [1/Å].")
+        .def("set_thomas_fermi", nb::overload_cast<double, double>(&BO::set_thomas_fermi), nb::arg("l_tf"),
+             nb::arg("site_density"),
+             "Set finite-cell screening length [Å] and common site density [1/Å³]. "
+             "Both must be finite and nonnegative. Positive screening requires positive density.")
+        .def("set_thomas_fermi", nb::overload_cast<double, std::vector<double>>(&BO::set_thomas_fermi), nb::arg("l_tf"),
+             nb::arg("site_volume"),
+             "Set finite-cell screening length [Å] and static volumes [Å³] in owned input-row order. "
+             "Zero length disables screening. For positive length, run checks the list size and "
+             "requires finite positive volumes on electrode rows only.")
+        .def_prop_ro("l_tf", &BO::l_tf, "Screening length [Å], zero for a perfect metal.")
+        .def_prop_ro("site_density", &BO::site_density, "Common site density [1/Å³], zero with per-site volumes.")
+        .def_prop_ro("site_volume", &BO::site_volume, "Volume snapshot [Å³] in input order, empty with common density.")
         .def("add_electrode_charge", &BO::add_electrode_charge, nb::arg("type"), nb::arg("q_total"),
              "Set a finite total charge [e] for this type. "
              "Any fixed charge takes precedence over neutrality projection.")

@@ -382,6 +382,7 @@ void ConstPotBO::collect_electrodes_(const cpu::Frame& frame)
             psi_vec_.push_back(group.const_charge ? 0.0 : potential_units_(group.psi));
             eta_vec_.push_back(group.eta > 0.0 ? group.eta : eta_);
         });
+    input_rows_ = elec_atoms_;
     sites_.bind(frame, elec_atoms_);
     const int m = static_cast<int>(elec_atoms_.size());
     Q_.assign(static_cast<std::size_t>(m), 0.0);
@@ -425,10 +426,10 @@ void ConstPotBO::add_thomas_fermi_(int nlocal)
         }
         for (int a = 0; a < m; ++a)
         {
-            const double v = site_volume_[static_cast<std::size_t>(elec_atoms_[static_cast<std::size_t>(a)])];
-            if (!(v > 0.0))
+            const double v = site_volume_.at(input_rows_[a]);
+            if (!(v > 0.0) || !std::isfinite(v))
             {
-                throw std::invalid_argument("ConstPotBO: site_volume must be > 0 [Å³] on every "
+                throw std::invalid_argument("ConstPotBO: site_volume must be finite and > 0 [Å³] on every "
                                             "electrode row");
             }
             A_[static_cast<std::size_t>(a) * m + a] += pref / v;

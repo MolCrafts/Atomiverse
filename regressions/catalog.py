@@ -230,7 +230,7 @@ def _displacement_field(frame, want):
     _start(frame, field)
 
 
-def _electrode_finite_field(frame, want):
+def _electrode_finite_field(frame, want, *, screening=False):
     # Only the applied field contributes energy here, so check symmetry at fixed geometry.
     field = (0.08, -0.03, 0.12)
     frame["atoms"].insert("charge", np.zeros(len(frame["atoms"]["x"])))
@@ -238,6 +238,8 @@ def _electrode_finite_field(frame, want):
     bo.add_electrode(0, 0.0)
     bo.set_neutrality("electrodes")
     bo.set_field(*field)
+    if screening:
+        bo.set_thomas_fermi(0.75, site_volume=[16.0] * len(frame["atoms"]["x"]))
     _start(frame, atv.md.FixEfield(*field), units="lj", observers=(bo,))
 
 
@@ -412,6 +414,7 @@ METHODS = [
     Method("ewald-slab", salt_film, classical(5.0, lambda: atv.potentials.pair.Buck(1000.0, 0.3, 0.0, 5.0), lambda: atv.longrange.Ewald2D(0.7, 5.0)), frozenset({FORCE, SYMMETRY, SIZE}), _PAIRS),
     Method("displacement-field", salt, _displacement_field, frozenset({FORCE, SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("electrode-finite-field", three_atoms, _electrode_finite_field, frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
+    Method("electrode-thomas-fermi", three_atoms, lambda frame, want: _electrode_finite_field(frame, want, screening=True), frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),

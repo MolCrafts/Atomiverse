@@ -25,6 +25,59 @@ per-site-volume form.
 
 Record of the comparison with the reference program: [`regressions/md/thomas-fermi/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/thomas-fermi).
 
+## Two-site capacitor in Python {#python-screening}
+
+Use `atv.md.ConstPotBO(eta)` for finite-cell screening. Here the two
+electrodes are 4 Å apart in vacuum, with Gaussian width 1.2 Å⁻¹ and
+potentials −0.5 and 1.5 V. A zero-step run solves for the initial charges.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+for axis in "xy":
+    atoms.insert(axis, np.full(2, 20.0))
+atoms.insert("z", np.array([18.0, 22.0]))
+atoms.insert("tag", np.array([42, 17], dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.zeros(2))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+atv.units.annotate(frame, "metal")
+
+bo = atv.md.ConstPotBO(eta=1.2)
+bo.add_electrode(1, -0.5)
+bo.add_electrode(2, 1.5)
+bo.set_thomas_fermi(l_tf=0.75, site_volume=[10.0, 25.0])
+sim = atv.md.MD(dt=0.001, units="metal")
+sim.set_observer(bo)
+sim.set_evaluator(atv.md.FixEfield(0, 0, 0))
+sim.run(frame, 0)
+
+print(bo.total_charge(1))  # +0.05776288 e on the second registered electrode
+print(bo.capacitance)  # 0.02888144 e/V
+```
+
+The volumes are static. Supply one entry in Å³ per owned atom in the
+input frame, including a placeholder such as zero for every non-electrode
+row. Here tag 42 gets 10 Å³ and tag 17 gets 25 Å³. Internal sorting keeps
+each volume with its tag. If you reorder the input for a new run, reorder
+the volumes too. For a common volume of 16 Å³, replace the setter call with
+`bo.set_thomas_fermi(l_tf=0.75, site_density=0.0625)` (density in Å⁻³).
+Each call replaces the previous setting. Read it back through `bo.l_tf`,
+`bo.site_density` and `bo.site_volume`. The volume list is a copy.
+
+The screening length must be finite and nonnegative in Å. Zero restores a
+perfect metal. Positive screening requires a finite positive density or a
+nonempty volume list. The setter checks these conditions immediately.
+At run time the solver checks the list length and requires finite positive
+volumes on electrode rows. The four-argument open-z slab constructor
+supports only zero screening.
+
 ## Physics
 
 Scalfi, Dufils, Reeves, Rotenberg, Salanne, *J. Chem. Phys.* **153**, 174704
@@ -155,7 +208,7 @@ At \(R = 40\) the truncated sum is **+6.13 % high** at every
   continuum capacitor formulas; continuum numbers only show the trend.
 - **Real-space elastance only.** Real-space Gaussian + 2D \(xy\) images. The
   [open-z Ewald cell](md-constant-potential.md#open-z-ewald-cell) of
-  `ConstPotBO` does not accept `set_thomas_fermi`. The \(O(1/R)\)
+  `ConstPotBO` does not accept positive screening. The \(O(1/R)\)
   truncation means the image range (`set_xy_image_range`) must be raised until the answer stops
   moving (1280 here for 0.18 %).
 - **Empty vacuum only** — no electrolyte \(b\).
