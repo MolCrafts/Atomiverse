@@ -285,6 +285,13 @@ Constructors
     within double-precision machine epsilon of zero or a nonfinite linearization
     raises RuntimeError.
 
+``UADC(uhf).ip_adc3(n_states=1)``
+    Compute signed ionization energies after ``uhf.calc_energy(frame)`` with
+    all-electron direct UHF and integer Aufbau occupations. The result
+    ``UIPADC3Result`` owns ascending ``energy_ev``, ``removed_spin`` (alpha
+    or beta) and ``residual_norm_ha``. Repeat the UHF calculation after
+    changing settings. The ionization calculation leaves the Frame unchanged.
+
 ``UBSE(uhf).solve(n_states, tda=False)``
     Call ``uhf.calc_energy(frame)`` with direct Coulomb, no density fitting
     and integer Aufbau occupations. Repeat this after changing UHF stage

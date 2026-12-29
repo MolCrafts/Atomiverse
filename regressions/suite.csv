@@ -151,6 +151,7 @@ scf.uhf-stability,hartree-fock/hf-stability-analysis
 path.dimer,optimization/dimer
 fem.tet4-nodal,finite-elements/linear-tetrahedron-4-nodes
 semiempirical.dftb0-periodic,semiempirical/dftb0-periodic
+scf.uadc3-ip,excited-states/unrestricted-ip-adc-3-on-uhf
 scf.ubse,excited-states/spin-conserving-bse-g0w0-uhf
 scf.qmmm-electrostatic,multiscale/electrostatic-embedding
 montecarlo.interphase-interchain,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases

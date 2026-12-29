@@ -20,8 +20,10 @@ Matrix product(const Matrix& left, const Matrix& right)
     const int n = static_cast<int>(right.shape(1));
     Matrix result = xt::zeros<double>({m, n});
     if (m && k && n)
+    {
         cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, m, n, k, 1., left.data(), k, right.data(), n, 0.,
                     result.data(), n);
+    }
     return result;
 }
 
@@ -32,17 +34,42 @@ void scatter(Tensor& t, int i, int j, int a, int b, double value)
 }
 } // namespace
 
-UadcIp::UadcIp(const SpinOrbitalIntegrals& g, int o, const Vector& e)
+// Setup-only state. The operator retains just A, B, the two C interactions
+// and the permutations needed by a matrix-vector product.
+class UadcIp::Expansion
 {
-    const int v = static_cast<int>(e.size()) - o;
-    const auto spin = [&](int i) { return g.orbital(i).spin; };
+  public:
+    Expansion(const SpinOrbitalIntegrals& integrals, int occupied, const Vector& energies);
+    void ladders(int s, Matrix& interaction);
+    void particle_hole(int s, Matrix& interaction);
+    void finish_holes();
+    void pack(UadcIp& op, int s) const;
+
+  private:
+    [[nodiscard]] int spin(int i) const { return g.orbital(i).spin; }
+    const SpinOrbitalIntegrals& g;
+    const Vector& e;
+    int o, v;
     std::array<Pairs, 3> hh, vv, ph, ov, oo;
+    Tensor t = xt::zeros<double>({o, o, v, v});
+    Tensor u = xt::zeros<double>({o, o, v, v});
+    Tensor bare = xt::zeros<double>({o, o, v, v});
+    Tensor bmat = xt::zeros<double>({o, v, o, o});
+    Matrix singles = xt::zeros<double>({o, v});
+    Matrix h = xt::zeros<double>({o, o});
+};
+
+UadcIp::Expansion::Expansion(const SpinOrbitalIntegrals& integrals, int occupied, const Vector& energies)
+    : g(integrals), e(energies), o(occupied), v(static_cast<int>(e.size()) - o)
+{
     for (int i = 0; i < o; ++i)
     {
         for (int j = 0; j < o; ++j)
         {
             if (i > j)
+            {
                 hh[spin(i) + spin(j)].emplace_back(i, j);
+            }
             oo[1 + spin(i) - spin(j)].emplace_back(i, j);
         }
         for (int a = 0; a < v; ++a)
@@ -50,147 +77,169 @@ UadcIp::UadcIp(const SpinOrbitalIntegrals& g, int o, const Vector& e)
             ov[spin(i) + spin(o + a)].emplace_back(i, a);
             ph[1 + spin(o + a) - spin(i)].emplace_back(i, a);
             if (spin(i) == spin(o + a))
+            {
                 mp_denominator(e[i], e[i], e[o + a], e[o + a]);
+            }
         }
     }
     for (int a = 0; a < v; ++a)
+    {
         for (int b = 0; b < a; ++b)
+        {
             vv[spin(o + a) + spin(o + b)].emplace_back(a, b);
+        }
+    }
+}
 
-    Tensor t = xt::zeros<double>({o, o, v, v});
-    Tensor u = xt::zeros<double>({o, o, v, v});
-    Tensor bare = xt::zeros<double>({o, o, v, v});
-    Tensor bmat = xt::zeros<double>({o, v, o, o});
-    Matrix singles = xt::zeros<double>({o, v});
-    Matrix h = xt::zeros<double>({o, o});
+// Unique pairs absorb the 1/2 factors of both ladders. With L = g_hh T,
+// the occupied-pair part of the third-order hole block is sym(L T^T)/4.
+void UadcIp::Expansion::ladders(int s, Matrix& interaction)
+{
+    const auto& holes = hh[s];
+    const auto& particles = vv[s];
+    const auto& mixed = ov[s];
+    const auto nh = holes.size(), np = particles.size(), nm = mixed.size();
 
-    // Unique pairs absorb the 1/2 factors of both ladders. With L = g_hh T,
-    // the occupied-pair part of the third-order hole block is sym(L T^T)/4.
-    for (int s = 0; s < 3; ++s)
+    interaction.resize({nh, nh});
+    Matrix amplitudes = Matrix::from_shape({nh, np});
+    for (std::size_t p = 0; p < nh; ++p)
     {
-        const auto& holes = hh[s];
-        const auto& particles = vv[s];
-        const auto& mixed = ov[s];
-        const auto nh = holes.size(), np = particles.size(), nm = mixed.size();
-        auto& interaction = hh_[s].interaction;
-        interaction.resize({nh, nh});
-        Matrix amplitudes = Matrix::from_shape({nh, np});
-        for (std::size_t p = 0; p < nh; ++p)
+        auto [i, j] = holes[p];
+        for (std::size_t q = 0; q < nh; ++q)
         {
-            auto [i, j] = holes[p];
-            for (std::size_t q = 0; q < nh; ++q)
-                interaction(p, q) = g(i, j, holes[q].first, holes[q].second);
-            for (std::size_t q = 0; q < np; ++q)
+            interaction(p, q) = g(i, j, holes[q].first, holes[q].second);
+        }
+        for (std::size_t q = 0; q < np; ++q)
+        {
+            auto [a, b] = particles[q];
+            const double element = g(i, j, o + a, o + b);
+            amplitudes(p, q) = element / mp_denominator(e[i], e[j], e[o + a], e[o + b]);
+            scatter(t, i, j, a, b, amplitudes(p, q));
+            scatter(bare, i, j, a, b, element);
+        }
+    }
+    Matrix ladder = product(interaction, amplitudes);
+    Matrix pp = Matrix::from_shape({np, np});
+    for (std::size_t p = 0; p < np; ++p)
+    {
+        for (std::size_t q = 0; q < np; ++q)
+        {
+            pp(p, q) =
+                g(o + particles[p].first, o + particles[p].second, o + particles[q].first, o + particles[q].second);
+        }
+    }
+    Matrix particle = product(amplitudes, pp);
+    Matrix vertex = Matrix::from_shape({np, nm});
+    for (std::size_t p = 0; p < np; ++p)
+    {
+        for (std::size_t q = 0; q < nm; ++q)
+        {
+            vertex(p, q) = g(o + mixed[q].second, mixed[q].first, o + particles[p].first, o + particles[p].second);
+        }
+    }
+    const auto y = product(amplitudes, vertex);
+    for (std::size_t p = 0; p < nh; ++p)
+    {
+        auto [i, j] = holes[p];
+        for (std::size_t q = 0; q < np; ++q)
+        {
+            auto [a, b] = particles[q];
+            scatter(u, i, j, a, b, ladder(p, q) + particle(p, q));
+            for (int k = 0; k < o; ++k)
             {
-                auto [a, b] = particles[q];
-                const double element = g(i, j, o + a, o + b);
-                amplitudes(p, q) = element / mp_denominator(e[i], e[j], e[o + a], e[o + b]);
-                scatter(t, i, j, a, b, amplitudes(p, q));
-                scatter(bare, i, j, a, b, element);
+                h(i, k) += .5 * ladder(p, q) * t(k, j, a, b);
+                h(j, k) -= .5 * ladder(p, q) * t(k, i, a, b);
+                singles(k, a) -= amplitudes(p, q) * g(i, j, k, o + b);
+                singles(k, b) += amplitudes(p, q) * g(i, j, k, o + a);
             }
         }
-        Matrix ladder = product(interaction, amplitudes);
-        Matrix pp = Matrix::from_shape({np, np});
-        for (std::size_t p = 0; p < np; ++p)
-            for (std::size_t q = 0; q < np; ++q)
-                pp(p, q) =
-                    g(o + particles[p].first, o + particles[p].second, o + particles[q].first, o + particles[q].second);
-        Matrix particle = product(amplitudes, pp);
-        Matrix vertex = Matrix::from_shape({np, nm});
-        for (std::size_t p = 0; p < np; ++p)
-            for (std::size_t q = 0; q < nm; ++q)
-                vertex(p, q) = g(o + mixed[q].second, mixed[q].first, o + particles[p].first, o + particles[p].second);
-        const auto y = product(amplitudes, vertex);
-        for (std::size_t p = 0; p < nh; ++p)
+        for (std::size_t q = 0; q < nm; ++q)
         {
-            auto [i, j] = holes[p];
-            for (std::size_t q = 0; q < np; ++q)
+            auto [k, a] = mixed[q];
+            bmat(k, a, i, j) = g(i, j, o + a, k) + y(p, q);
+            bmat(k, a, j, i) = -bmat(k, a, i, j);
+            if (k == j)
             {
-                auto [a, b] = particles[q];
-                scatter(u, i, j, a, b, ladder(p, q) + particle(p, q));
-                for (int k = 0; k < o; ++k)
-                {
-                    h(i, k) += .5 * ladder(p, q) * t(k, j, a, b);
-                    h(j, k) -= .5 * ladder(p, q) * t(k, i, a, b);
-                    singles(k, a) -= amplitudes(p, q) * g(i, j, k, o + b);
-                    singles(k, b) += amplitudes(p, q) * g(i, j, k, o + a);
-                }
+                singles(i, a) += y(p, q);
             }
-            for (std::size_t q = 0; q < nm; ++q)
+            if (k == i)
             {
-                auto [k, a] = mixed[q];
-                bmat(k, a, i, j) = g(i, j, o + a, k) + y(p, q);
-                bmat(k, a, j, i) = -bmat(k, a, i, j);
-                if (k == j)
-                    singles(i, a) += y(p, q);
-                if (k == i)
-                    singles(j, a) -= y(p, q);
+                singles(j, a) -= y(p, q);
+            }
+        }
+    }
+}
+
+// K_jb,kc = <kb||cj>. X_ia,jb = T_ikac K_jb,kc contributes both
+// Pij Pab X to U and -X_li,df T_jl,df / 2 to the unsymmetrized hole block.
+void UadcIp::Expansion::particle_hole(int s, Matrix& interaction)
+{
+
+    const auto& pairs = ph[s];
+    interaction.resize({pairs.size(), pairs.size()});
+    for (std::size_t p = 0; p < pairs.size(); ++p)
+    {
+        auto [j, b] = pairs[p];
+        for (std::size_t q = 0; q < pairs.size(); ++q)
+        {
+            auto [l, c] = pairs[q];
+            interaction(p, q) = g(l, o + b, o + c, j);
+        }
+    }
+    const auto& rows = ph[2 - s];
+    Matrix panel = Matrix::from_shape({rows.size(), pairs.size()});
+    for (std::size_t p = 0; p < rows.size(); ++p)
+    {
+        auto [i, a] = rows[p];
+        for (std::size_t q = 0; q < pairs.size(); ++q)
+        {
+            panel(p, q) = t(i, pairs[q].first, a, pairs[q].second);
+        }
+    }
+    const auto x = product(panel, interaction);
+    for (std::size_t p = 0; p < rows.size(); ++p)
+    {
+        auto [i, a] = rows[p];
+        for (std::size_t q = 0; q < pairs.size(); ++q)
+        {
+            auto [j, b] = pairs[q];
+            const double value = x(p, q);
+            u(i, j, a, b) += value;
+            u(j, i, b, a) += value;
+            u(j, i, a, b) -= value;
+            u(i, j, b, a) -= value;
+            for (int l = 0; l < o; ++l)
+            {
+                h(j, l) -= .5 * value * t(l, i, a, b);
             }
         }
     }
 
-    // K_jb,kc = <kb||cj>. X_ia,jb = T_ikac K_jb,kc contributes both
-    // Pij Pab X to U and -X_li,df T_jl,df / 2 to the unsymmetrized hole block.
-    for (int s = 0; s < 3; ++s)
+    // B_i,ajk also contains Pjk sum_lb T_jlab <li||bk>.
+    Matrix vertex = Matrix::from_shape({pairs.size(), oo[s].size()});
+    for (std::size_t p = 0; p < pairs.size(); ++p)
     {
-        auto& k = ph_[s].interaction;
-        const auto& pairs = ph[s];
-        k.resize({pairs.size(), pairs.size()});
-        for (std::size_t p = 0; p < pairs.size(); ++p)
+        auto [l, b] = pairs[p];
+        for (std::size_t q = 0; q < oo[s].size(); ++q)
         {
-            auto [j, b] = pairs[p];
-            for (std::size_t q = 0; q < pairs.size(); ++q)
-            {
-                auto [l, c] = pairs[q];
-                k(p, q) = g(l, o + b, o + c, j);
-            }
-        }
-        const auto& rows = ph[2 - s];
-        Matrix panel = Matrix::from_shape({rows.size(), pairs.size()});
-        for (std::size_t p = 0; p < rows.size(); ++p)
-        {
-            auto [i, a] = rows[p];
-            for (std::size_t q = 0; q < pairs.size(); ++q)
-                panel(p, q) = t(i, pairs[q].first, a, pairs[q].second);
-        }
-        const auto x = product(panel, k);
-        for (std::size_t p = 0; p < rows.size(); ++p)
-        {
-            auto [i, a] = rows[p];
-            for (std::size_t q = 0; q < pairs.size(); ++q)
-            {
-                auto [j, b] = pairs[q];
-                const double value = x(p, q);
-                u(i, j, a, b) += value;
-                u(j, i, b, a) += value;
-                u(j, i, a, b) -= value;
-                u(i, j, b, a) -= value;
-                for (int l = 0; l < o; ++l)
-                    h(j, l) -= .5 * value * t(l, i, a, b);
-            }
-        }
-
-        // B_i,ajk also contains Pjk sum_lb T_jlab <li||bk>.
-        Matrix vertex = Matrix::from_shape({pairs.size(), oo[s].size()});
-        for (std::size_t p = 0; p < pairs.size(); ++p)
-        {
-            auto [l, b] = pairs[p];
-            for (std::size_t q = 0; q < oo[s].size(); ++q)
-                vertex(p, q) = g(l, oo[s][q].first, o + b, oo[s][q].second);
-        }
-        const auto z = product(panel, vertex);
-        for (std::size_t p = 0; p < rows.size(); ++p)
-        {
-            auto [j, a] = rows[p];
-            for (std::size_t q = 0; q < oo[s].size(); ++q)
-            {
-                auto [i, l] = oo[s][q];
-                bmat(i, a, j, l) += z(p, q);
-                bmat(i, a, l, j) -= z(p, q);
-            }
+            vertex(p, q) = g(l, oo[s][q].first, o + b, oo[s][q].second);
         }
     }
+    const auto z = product(panel, vertex);
+    for (std::size_t p = 0; p < rows.size(); ++p)
+    {
+        auto [j, a] = rows[p];
+        for (std::size_t q = 0; q < oo[s].size(); ++q)
+        {
+            auto [i, l] = oo[s][q];
+            bmat(i, a, j, l) += z(p, q);
+            bmat(i, a, l, j) -= z(p, q);
+        }
+    }
+}
 
+void UadcIp::Expansion::finish_holes()
+{
     // A = eps + sym(h) + density corrections. Form both MP2 density
     // matrices from the same occupied-first amplitude slab without permuting it.
     Matrix dh = Matrix::from_shape(std::array{o, o}), dp = Matrix::from_shape(std::array{v, v});
@@ -198,80 +247,151 @@ UadcIp::UadcIp(const SpinOrbitalIntegrals& g, int o, const Vector& e)
                 0., dh.data(), o);
     cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, v, v, o * o * v, .5, t.data(), v, t.data(), v, 0., dp.data(),
                 v);
-    for (auto [i, a] : ph[1])
+    for (const auto& [i, a] : ph[1])
+    {
         singles(i, a) /= e[i] - e[o + a];
+    }
     for (int s = 0; s < 3; ++s)
-        for (auto [i, j] : hh[s])
-            for (auto [a, b] : vv[s])
+    {
+        for (const auto& [i, j] : hh[s])
+        {
+            for (const auto& [a, b] : vv[s])
             {
                 const double value = t(i, j, a, b) + u(i, j, a, b) / mp_denominator(e[i], e[j], e[o + a], e[o + b]);
                 scatter(u, i, j, a, b, value);
             }
+        }
+    }
     const int width = o * v * v;
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, o, o, width, .25, u.data(), width, bare.data(), width, 1.,
                 h.data(), o);
-    for (auto [i, j] : oo[1])
-        for (auto [l, a] : ph[1])
+    for (const auto& [i, j] : oo[1])
+    {
+        for (const auto& [l, a] : ph[1])
+        {
             h(i, j) += singles(l, a) * g(i, l, j, o + a);
+        }
+    }
 
+    // Only the two density matrices are still needed from the doubles.
+    t = Tensor{};
+    u = Tensor{};
+    bare = Tensor{};
+    for (const auto& [i, j] : oo[1])
+    {
+        double correction = 0.;
+        for (const auto& [l, m] : oo[1])
+        {
+            correction -= dh(l, m) * g(i, l, j, m);
+        }
+        for (int a = 0; a < v; ++a)
+        {
+            for (int b = 0; b < v; ++b)
+            {
+                correction += dp(a, b) * g(i, o + a, j, o + b);
+            }
+        }
+        h(i, j) += .5 * correction;
+    }
+}
+
+void UadcIp::Expansion::pack(UadcIp& op, int s) const
+{
     // Store the signed operator, with j>k for both like and unlike holes.
     // The two orientations of a hole pair have opposite signs on expansion.
+    auto& sector = op.sectors_[s];
+    std::vector<int> occupied;
+    for (int i = 0; i < o; ++i)
+    {
+        if (spin(i) == s)
+        {
+            occupied.push_back(i);
+        }
+    }
+    const auto n = occupied.size();
+    sector.holes.resize({n, n});
+    for (std::size_t p = 0; p < n; ++p)
+    {
+        const int i = occupied[p];
+        for (std::size_t q = 0; q < n; ++q)
+        {
+            const int j = occupied[q];
+            const double value = (i == j ? e[i] : 0.) + h(i, j) + h(j, i);
+            sector.holes(p, q) = -value;
+        }
+        sector.diagonal.push_back(sector.holes(p, p));
+    }
+    xt::xtensor<int, 3> index = xt::zeros<int>({v, o, o});
+    for (int r = 0; r < 3; ++r)
+    {
+        auto& offsets = op.hh_[r].index[s];
+        for (const auto& [j, k] : hh[r])
+        {
+            for (int a = 0; a < v; ++a)
+            {
+                if (r - spin(o + a) == s)
+                {
+                    sector.diagonal.push_back(e[o + a] - e[j] - e[k]);
+                    const int pos = op.dimension(s);
+                    index(a, j, k) = pos;
+                    index(a, k, j) = -pos;
+                    offsets.push_back(pos);
+                }
+            }
+        }
+    }
+    sector.coupling.resize({n, sector.diagonal.size() - n});
+    for (int r = 0; r < 3; ++r)
+    {
+        for (const auto& [j, k] : hh[r])
+        {
+            for (int a = 0; a < v; ++a)
+            {
+                if (index(a, j, k))
+                {
+                    for (std::size_t p = 0; p < n; ++p)
+                    {
+                        sector.coupling(p, index(a, j, k) - 1 - n) = -bmat(occupied[p], a, j, k);
+                    }
+                }
+            }
+        }
+        auto& offsets = op.ph_[r].index[s];
+        for (const auto& [j, a] : ph[r])
+        {
+            for (int k = 0; k < o; ++k)
+            {
+                if (spin(k) == s + r - 1)
+                {
+                    offsets.push_back(index(a, j, k));
+                }
+            }
+        }
+    }
+}
+
+UadcIp::UadcIp(const SpinOrbitalIntegrals& g, int o, const Vector& e)
+{
+    Expansion expansion(g, o, e);
+    for (int s = 0; s < 3; ++s)
+    {
+        expansion.ladders(s, hh_[s].interaction);
+    }
+    for (int s = 0; s < 3; ++s)
+    {
+        expansion.particle_hole(s, ph_[s].interaction);
+    }
+    expansion.finish_holes();
     std::size_t workspace = 0;
     for (int s = 0; s < 2; ++s)
     {
-        auto& sector = sectors_[s];
-        std::vector<int> occupied;
-        for (int i = 0; i < o; ++i)
-            if (spin(i) == s)
-                occupied.push_back(i);
-        const auto n = occupied.size();
-        sector.holes.resize({n, n});
-        for (std::size_t p = 0; p < n; ++p)
+        expansion.pack(*this, s);
+        for (const auto* group : {&hh_, &ph_})
         {
-            const int i = occupied[p];
-            for (std::size_t q = 0; q < n; ++q)
+            for (const auto& panel : *group)
             {
-                const int j = occupied[q];
-                double value = (i == j ? e[i] : 0.) + h(i, j) + h(j, i);
-                for (auto [l, m] : oo[1])
-                    value -= dh(l, m) * g(i, l, j, m);
-                for (int a = 0; a < v; ++a)
-                    for (int b = 0; b < v; ++b)
-                        value += dp(a, b) * g(i, o + a, j, o + b);
-                sector.holes(p, q) = -value;
+                workspace = std::max(workspace, panel.index[s].size());
             }
-            sector.diagonal.push_back(sector.holes(p, p));
-        }
-        xt::xtensor<int, 3> index = xt::zeros<int>({v, o, o});
-        for (int r = 0; r < 3; ++r)
-        {
-            auto& offsets = hh_[r].index[s];
-            for (auto [j, k] : hh[r])
-                for (int a = 0; a < v; ++a)
-                    if (r - spin(o + a) == s)
-                    {
-                        sector.diagonal.push_back(e[o + a] - e[j] - e[k]);
-                        const int pos = dimension(s);
-                        index(a, j, k) = pos;
-                        index(a, k, j) = -pos;
-                        offsets.push_back(pos);
-                    }
-            workspace = std::max(workspace, offsets.size());
-        }
-        sector.coupling.resize({n, sector.diagonal.size() - n});
-        for (int r = 0; r < 3; ++r)
-        {
-            for (auto [j, k] : hh[r])
-                for (int a = 0; a < v; ++a)
-                    if (index(a, j, k))
-                        for (std::size_t p = 0; p < n; ++p)
-                            sector.coupling(p, index(a, j, k) - 1 - n) = -bmat(occupied[p], a, j, k);
-            auto& offsets = ph_[r].index[s];
-            for (auto [j, a] : ph[r])
-                for (int k = 0; k < o; ++k)
-                    if (spin(k) == s + r - 1)
-                        offsets.push_back(index(a, j, k));
-            workspace = std::max(workspace, offsets.size());
         }
     }
     input_.resize(workspace);
@@ -282,27 +402,38 @@ UadcIp::Vector UadcIp::apply(int spin, const Vector& x) const
 {
     const auto& sector = sectors_.at(spin);
     if (x.size() != sector.diagonal.size())
+    {
         throw std::invalid_argument("IP-ADC(3) vector has wrong dimension");
+    }
     const int n = static_cast<int>(sector.holes.shape(0));
     const int m = dimension(spin) - n;
     Vector y(x.size());
     if (n)
+    {
         cblas_dgemv(CblasRowMajor, CblasNoTrans, n, n, 1., sector.holes.data(), n, x.data(), 1, 0., y.data(), 1);
+    }
     if (!m)
+    {
         return y;
+    }
     cblas_dgemv(CblasRowMajor, CblasNoTrans, n, m, 1., sector.coupling.data(), m, x.data() + n, 1, 1., y.data(), 1);
     cblas_dgemv(CblasRowMajor, CblasTrans, n, m, 1., sector.coupling.data(), m, x.data(), 1, 0., y.data() + n, 1);
     for (int i = n; i < n + m; ++i)
+    {
         y[i] += sector.diagonal[i] * x[i];
+    }
 
     // C-D = hole-hole + Pjk particle-hole. Contract all spectator columns
     // together. Signed scatter implements Pjk without a second GEMM.
     for (const auto* group : {&hh_, &ph_})
+    {
         for (const auto& panel : *group)
         {
             const auto& offsets = panel.index[spin];
             if (offsets.empty())
+            {
                 continue;
+            }
             const int rows = static_cast<int>(panel.interaction.shape(0));
             const int cols = static_cast<int>(offsets.size() / rows);
             for (std::size_t i = 0; i < offsets.size(); ++i)
@@ -316,24 +447,35 @@ UadcIp::Vector UadcIp::apply(int spin, const Vector& x) const
             {
                 const int pos = offsets[i];
                 if (pos > 0)
+                {
                     y[pos - 1] += output_[i];
+                }
                 if (pos < 0)
+                {
                     y[-pos - 1] -= output_[i];
+                }
             }
         }
+    }
     return y;
 }
 
 UIPADC3Result UadcIp::solve(int count) const
 {
     if (count < 1 || count > dimension(0) + dimension(1))
+    {
         throw std::invalid_argument("IP-ADC(3): n_states outside the removal space");
+    }
     std::array<UIPADC3Result, 2> roots;
     for (int s = 0; s < 2; ++s)
+    {
         if (dimension(s))
+        {
             roots[s] = charged_davidson<UIPADC3Result, true>(
                 sectors_[s].diagonal, std::min(count, dimension(s)), [this, s](const Vector& x) { return apply(s, x); },
                 static_cast<int>(sectors_[s].holes.shape(0)));
+        }
+    }
     UIPADC3Result result;
     std::array<std::size_t, 2> next{};
     for (int i = 0; i < count; ++i)

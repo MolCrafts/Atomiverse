@@ -9,9 +9,13 @@ namespace ATV::cpu::scf
 UIPADC3Result ADC<UHF>::ip_adc3(int n_states) const
 {
     if (mf_.coulomb() != Coulomb::Direct || mf_.density_fitting() != RI::None)
+    {
         throw std::invalid_argument("IP-ADC(3) requires direct Coulomb without density fitting");
+    }
     if (!mf_.has_result() || mf_.stages_stale_)
+    {
         throw std::runtime_error("IP-ADC(3): converge UHF with calc_energy(frame) under the current settings first");
+    }
 
     const auto& det = mf_.determinant();
     using Spin = SlaterDeterminant::Spin;
@@ -19,24 +23,36 @@ UIPADC3Result ADC<UHF>::ip_adc3(int n_states) const
     const auto& cb = det.coefficients(Spin::beta);
     const auto ints = mf_.integral_view_();
     if (ints.has_ecp || ca.shape() != cb.shape())
+    {
         throw std::invalid_argument("IP-ADC(3) requires all-electron UHF with equal orbital counts");
+    }
     // Dense four-index tensors must fit size_t and their pair panels must fit BLAS integers.
     const auto n = ca.shape(1);
     if (n > std::sqrt(std::numeric_limits<int>::max()) / 2)
+    {
         throw std::length_error("IP-ADC(3) orbital space exceeds BLAS index range");
+    }
     const int na = det.n_electrons(Spin::alpha), nb = det.n_electrons(Spin::beta);
     const int o = na + nb;
     const auto va = n - na, vb = n - nb;
     if (!va || !vb || !o)
+    {
         throw std::invalid_argument("IP-ADC(3) needs electrons and virtual orbitals in each spin basis");
+    }
     const auto virtuals = va + vb;
     if (std::max(virtuals, static_cast<std::size_t>(o)) * virtuals * o > std::numeric_limits<int>::max())
+    {
         throw std::length_error("IP-ADC(3) density contraction exceeds BLAS index range");
+    }
     const auto total = o + va * na * (na - 1) / 2 + vb * nb * (nb - 1) / 2 + (va + vb) * na * nb;
     if (total > std::numeric_limits<int>::max())
+    {
         throw std::length_error("IP-ADC(3) satellite space exceeds BLAS index range");
+    }
     if (n_states < 1 || static_cast<std::size_t>(n_states) > total)
+    {
         throw std::invalid_argument("IP-ADC(3): n_states outside the removal space");
+    }
 
     std::vector<double> eps(2 * n);
     int i = 0, a = o;
@@ -47,7 +63,9 @@ UIPADC3Result ADC<UHF>::ip_adc3(int n_states) const
         {
             const double e = det.orbital_energies(spin)(p);
             if (!std::isfinite(e) || det.occupations(spin)(p) != (p < occ ? 1. : 0.))
+            {
                 throw std::invalid_argument("IP-ADC(3) requires finite energies and integer Aufbau occupations");
+            }
             eps[p < occ ? i++ : a++] = e;
         }
     }

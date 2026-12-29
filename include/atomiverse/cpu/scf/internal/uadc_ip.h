@@ -19,6 +19,7 @@ class UadcIp
     [[nodiscard]] UIPADC3Result solve(int count) const;
 
   private:
+    class Expansion;
     using Matrix = xt::xtensor<double, 2>;
     struct Panel
     {
