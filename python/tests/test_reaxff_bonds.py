@@ -12,6 +12,7 @@ from pathlib import Path
 
 import molpy
 import numpy as np
+import pytest
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
@@ -68,49 +69,127 @@ def _check(frame, term, energy, orders, totals, forces, virial):
     np.testing.assert_allclose(frame.meta["stress"], virial, rtol=1e-8, atol=0)
 
 
-def test_run_asymmetric_periodic_bonds():
-    term = atv.potentials.ReaxFFBonds(TEXT, LABELS)
-    frame = _frame(ASYM)
+OVER = [
+    [1, 12.1, 12.2, 12.3],
+    [1, 13.44, 12.42, 12.18],
+    [2, 11.55, 13.04, 12.71],
+    [2, 11.59, 11.42, 12.84],
+    [2, 11.89, 12.12, 11.24],
+    [3, 13.87, 13.54, 12.48],
+]
+CO = [[1, 27.7, 5.1, 8.2], [3, 0.81, 5.22, 8.31]]
+FAR = [[1, 5, 6, 7], [3, 11, 6, 7]]
+
+
+def _parameters(mode):
+    if mode == "bond":
+        return TEXT
+    # Dissociation only (g10 = 0), optionally retaining just one depth
+    # or disabling both order corrections. Keep the atom radii unchanged.
+    rows = TEXT.splitlines()
+    rows[12] = "0"
+    for i in range(59, 71, 2):
+        first, second = rows[i].split(), rows[i + 1].split()
+        if mode == "raw":
+            first[7] = second[6] = "0"
+        elif mode != "dissociation":
+            for j, key in enumerate(("sigma", "pi", "pipi"), 2):
+                if mode != key:
+                    first[j] = "0"
+        rows[i] = " ".join(first)
+        rows[i + 1] = " ".join(second)
+    return "\n".join(rows)
+
+
+def _references():
+    # Each length-prefixed record holds c_terms[1], xyz forces by tag,
+    # the six virials, coordination by tag and the local (i,j,B) table.
+    values = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/reaxff_bonds.npy")
+    for name, points in (("asym", ASYM), ("over", OVER), ("co", CO)):
+        modes = ["bond", "dissociation"]
+        if name == "asym":
+            modes.extend(("sigma", "pi", "pipi", "raw"))
+        for mode in modes:
+            size = int(values[0])
+            row, values = values[1 : size + 1], values[size + 1 :]
+            yield pytest.param(points, mode, row, id=f"{name}-{mode}")
+    assert not values.size
+
+
+@pytest.mark.parametrize("points, mode, row", list(_references()))
+def test_run_periodic_cho(points, mode, row):
+    term = atv.potentials.ReaxFFBonds(_parameters(mode), LABELS)
+    frame = _frame(points)
     _driver(term).run(frame)
-    _check(
-        frame,
-        term,
-        -806.3397831367635,
-        [
-            [1, 2, 1.2852434980841478],
-            [1, 4, 0.9652559655388663],
-            [1, 5, 0.968652811534558],
-            [1, 6, 0.008321149654155579],
-            [2, 3, 1.5201719648394996],
-            [2, 4, 0.00039483692804164014],
-            [2, 5, 0.00008722124827498156],
-            [2, 6, 0.962108815145576],
-            [3, 6, 0.004469658747498716],
-            [4, 5, 0.0009316591236570336],
-            [4, 6, 0.0008713893618238878],
-        ],
-        [
-            3.227473424811728,
-            3.7680063362455374,
-            1.5246416235869982,
-            0.9674538509523888,
-            0.9696716919064899,
-            0.9757710129090542,
-        ],
-        [
-            [243.52441710316313, 93.1243728880222, -8.301220914395865],
-            [40.739105444542645, -53.792918697970045, 24.51127118367984],
-            [-365.2430690218047, 120.55033308335888, -107.72337265706912],
-            [47.67353717501964, -105.19092745349758, -36.731612051822786],
-            [31.170776185719898, 71.25248307126961, 83.85782542166181],
-            [2.135233113359522, -125.94334289118306, 44.387109017946116],
-        ],
-        [
-            -922.1128141228704,
-            -330.91993703248045,
-            -137.43955083985705,
-            94.05522403659947,
-            -195.39744766007584,
-            -10.387322432126544,
-        ],
-    )
+    n = len(points)
+    forces = row[1 : 1 + 3 * n].reshape(n, 3)
+    virial = row[1 + 3 * n : 7 + 3 * n]
+    totals = row[7 + 3 * n : 7 + 4 * n]
+    orders = row[8 + 4 * n :].reshape(int(row[7 + 4 * n]), 3)
+    _check(frame, term, row[0], orders, totals, forces, virial)
+
+
+@pytest.mark.parametrize("points", [ASYM, OVER, CO, FAR])
+def test_zero_depths_leave_no_energy_or_gradient(points):
+    term = atv.potentials.ReaxFFBonds(_parameters("zero"), LABELS)
+    frame = _frame(points)
+    _driver(term).run(frame)
+    assert frame.meta["energy"] == frame.meta["energy_bond"] == 0
+    np.testing.assert_array_equal(frame.meta["stress"], np.zeros(6))
+    for key in ("fx", "fy", "fz"):
+        np.testing.assert_array_equal(frame["atoms"][key], np.zeros(len(points)))
+
+
+def test_run_reorders_tags_and_clears_dissociated_edges():
+    term = atv.potentials.ReaxFFBonds(TEXT, LABELS)
+    assert term.neighbor_cutoff == 5
+    assert term.device == "cpu"
+    driver = _driver(term)
+    frame = _frame(CO[::-1])
+    frame["atoms"].insert("tag", np.array([31, 7], dtype=np.int32))
+    driver.run(frame)
+    tags = term.bond_tags
+    orders = term.bond_orders
+    np.testing.assert_array_equal(tags, [[7, 31]])
+    np.testing.assert_allclose(orders, [2.4205502823281124], rtol=1e-8, atol=0)
+    tags[:] = 0
+    orders[:] = 0
+    np.testing.assert_array_equal(term.bond_tags, [[7, 31]])
+    assert term.bond_orders[0] > 2
+    for distance in (2.1, 3.8, 4.99, 5.01, 6.0):
+        frame = _frame([[1, 5.0, 6.0, 7.0], [3, 5.0 + distance, 6.0, 7.0]])
+        driver.run(frame)
+        if distance < 3:
+            assert term.bond_orders.size == 1
+        else:
+            assert term.bond_tags.shape == (0, 2)
+            assert term.bond_orders.shape == (0,)
+            assert frame.meta["energy"] == 0
+
+
+def test_run_requires_covering_neighbor_list():
+    term = atv.potentials.ReaxFFBonds(TEXT, LABELS)
+    for driver in [
+        atv.Evaluate(units="real"),
+        atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(4.0, 0.5)),
+    ]:
+        with pytest.raises((ValueError, RuntimeError), match=r"(?i)neighbor|cutoff"):
+            driver.set_evaluator(term).run(_frame(CO))
+
+
+def test_run_requires_species_mapping():
+    with pytest.raises((ValueError, RuntimeError), match="atomic_number"):
+        _driver(atv.potentials.ReaxFFBonds(TEXT, {6: "C"})).run(_frame(CO))
+
+
+def test_md_retains_borrowed_term():
+    frame = _frame(CO)
+    for key in ("vx", "vy", "vz"):
+        frame["atoms"].insert(key, np.zeros(2))
+    frame["atoms"].insert("mass", np.array([12.0, 15.999]))
+    driver = atv.md.MD(device="cpu", units="real")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(0.1))
+    driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.5))
+    driver.set_evaluator(atv.potentials.ReaxFFBonds(TEXT, LABELS))
+    driver.run(frame, 0)
+    np.testing.assert_allclose(frame.meta["energy"], -377.4037337719313, rtol=1e-8, atol=0)

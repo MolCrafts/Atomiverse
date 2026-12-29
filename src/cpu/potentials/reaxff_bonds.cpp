@@ -243,11 +243,11 @@ void ReaxFFBonds::correct(Edge& e)
         e.dg_b = -2 * pair.boc4 * e.b * (e.dg_i + e.dg_j);
     }
     e.corrected = e.b * e.scale;
+    // Save dB/db at fixed endpoint sums, including the logistic factors.
+    e.gradient = e.scale + e.corrected * e.dg_b;
     e.scale *= f;
     e.pi = e.p * e.scale;
     e.pipi = e.q * e.scale;
-    // Save dB/db at fixed endpoint sums, including the logistic factors.
-    e.gradient = (e.b > 0 ? e.corrected / e.b : e.scale / f) + e.corrected * e.dg_b;
     if (!std::isfinite(e.corrected + e.pi + e.pipi))
         throw std::domain_error("ReaxFFBonds: nonfinite corrected bond order");
     if (e.corrected >= 1e-10)
@@ -316,9 +316,10 @@ void ReaxFFBonds::launch(const LaunchContext& ctx)
         throw std::invalid_argument("ReaxFFBonds: set atomic_number on every atom");
     const auto species = std::as_const(frame).span(kAtom_atomic_number);
     const auto tags = std::as_const(frame).span(kAtom_tag);
-    if (frame.nlocal() != static_cast<int>(sites_.size()))
+    const int owned = frame.nlocal();
+    if (owned != static_cast<int>(sites_.size()))
         throw std::runtime_error("ReaxFFBonds: rebuild after changing atom count");
-    for (int i = 0; i < frame.nlocal(); ++i)
+    for (int i = 0; i < owned; ++i)
     {
         const int z = species[i];
         if (z < 1 || z > 118 || index_[z] < 0)
@@ -329,7 +330,7 @@ void ReaxFFBonds::launch(const LaunchContext& ctx)
     const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
     edges_.clear();
     list->for_each_pair([&](int i, int row) {
-        const int j = row < frame.nlocal() ? row : runtime.image_owner[row];
+        const int j = row < owned ? row : runtime.image_owner[row];
         const auto& pair = bonds_[sites_[i].type * elements_.size() + sites_[j].type];
         const double dx = x[i] - x[row], dy = y[i] - y[row], dz = z[i] - z[row];
         const double rr = dx * dx + dy * dy + dz * dz;

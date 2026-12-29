@@ -8,6 +8,7 @@ component.barostat.mtk,molecular-dynamics/mtk-npt-diagonal,LAMMPS,
 component.bond.fene-expand,force-fields/expanded-fene-bond-fene-expand,LAMMPS,
 component.bond.harmonic,force-fields/harmonic-bond-angle,LAMMPS,
 component.bond.morse,force-fields/morse-bond,LAMMPS,
+component.bond.reaxff,force-fields/reaxff-corrected-bond-orders-and-bond-energy,LAMMPS,--threads 1
 component.bond.table,force-fields/tabulated-bond,LAMMPS,
 component.constraint.rattle,molecular-dynamics/shake-rattle,LAMMPS,
 component.constraint.settle,molecular-dynamics/settle,LAMMPS,
