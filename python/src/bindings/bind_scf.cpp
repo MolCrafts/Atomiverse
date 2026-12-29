@@ -973,7 +973,33 @@ void bind_scf(nb::module_& m)
                 },
                 nb::arg("basis"), nb::arg("n_alpha"), nb::arg("n_beta"), nb::arg("eps") = 78.4, nb::arg("charge") = 0,
                 nb::arg("tol") = 1e-11, nb::arg("max_iter") = 200);
+            cls.def_prop_ro(
+                   "n_alpha", [](const CPCM& self) { return self.solvent.mf().n_alpha(); }, "Spin-up electron count.")
+                .def_prop_ro(
+                    "n_beta", [](const CPCM& self) { return self.solvent.mf().n_beta(); }, "Spin-down electron count.");
         }
+        cls.def_prop_ro(
+               "basis",
+               [](const CPCM& self) { return std::string(ATV::cpu::scf::basis_set_name(self.solvent.mf().basis())); },
+               "Basis-set name.")
+            .def_prop_ro(
+                "charge", [](const CPCM& self) { return self.solvent.mf().charge(); }, "Molecular charge [e].")
+            .def_prop_ro(
+                "max_iter", [](const CPCM& self) { return self.solvent.mf().max_iter(); }, "SCF iteration cap.")
+            .def_prop_ro(
+                "tol", [](const CPCM& self) { return self.solvent.mf().tol(); }, "Energy threshold [Hartree].")
+            .def_prop_ro(
+                "residual_tol", [](const CPCM& self) { return self.solvent.mf().residual_tol(); },
+                "Orbital-gradient threshold, sqrt(tol) unless explicitly set.")
+            .def_prop_ro(
+                "damping", [](const CPCM& self) { return self.solvent.mf().damping(); },
+                "Fraction of the previous density retained before DIIS.")
+            .def_prop_ro(
+                "diis_history", [](const CPCM& self) { return self.solvent.mf().diis_history(); },
+                "Maximum number of DIIS vectors, zero when disabled.")
+            .def_prop_ro(
+                "diis_start", [](const CPCM& self) { return self.solvent.mf().diis_start(); },
+                "Zero-based first cycle stored by DIIS.");
         cls.def(
                "set_convergence",
                [](CPCM& self, double tol, std::optional<double> residual) {

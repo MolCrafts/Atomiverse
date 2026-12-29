@@ -1228,6 +1228,26 @@ class TestTDDFT:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestCPCM:
+    @pytest.mark.parametrize("name,spins", [("CPCM", ()), ("UHFCPCM", (5, 4))])
+    def test_read_only_settings(self, name, spins):
+        method = getattr(atv.scf, name)("STO-3G", *spins, charge=1, tol=1e-8, max_iter=42)
+        assert (method.basis, method.charge, method.max_iter) == ("STO-3G", 1, 42)
+        assert (method.tol, method.residual_tol) == (1e-8, math.sqrt(1e-8))
+        method.set_convergence(1e-10, residual=1e-7)
+        assert (method.tol, method.residual_tol) == (1e-10, 1e-7)
+        method.set_convergence(1e-12)
+        assert (method.tol, method.residual_tol) == (1e-12, math.sqrt(1e-12))
+        method.set_damping(0.25)
+        method.set_diis(6, start=3)
+        assert (method.damping, method.diis_history, method.diis_start) == (0.25, 6, 3)
+        settings = ["basis", "charge", "max_iter", "tol", "residual_tol", "damping", "diis_history", "diis_start"]
+        if spins:
+            assert (method.n_alpha, method.n_beta) == spins
+            settings.extend(("n_alpha", "n_beta"))
+        for attr in settings:
+            with pytest.raises(AttributeError):
+                setattr(method, attr, getattr(method, attr))
+
     # PySCF 2.15.1 PCM, e_tot and scf_summary["e_solvent"], Cartesian 6-31G*,
     # SWIG order 29, eps 78.4, scale 1.2, zero probe. Core guess, no spin breaking,
     # DIIS(8,1), tol 1e-11, gradient 1e-9/sqrt(2). C2v selects one OH π orbital.

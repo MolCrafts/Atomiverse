@@ -187,7 +187,7 @@ and sum to the number of electrons after accounting for the charge.
 
 ```python
 ion = atv.scf.UHFCPCM("6-31G*", n_alpha=5, n_beta=4, charge=1)
-ion.set_convergence(1e-11, residual=1e-9)
+ion.set_convergence(ion.tol, residual=1e-9)
 ion.set_damping(0.0)
 ion.set_diis(8, start=1)
 result = ion.calc_energy(frame)

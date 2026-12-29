@@ -11,6 +11,11 @@ The [continuum solvation example](../tutorial/molecular-environment.md#continuum
 uses `atv.scf.CPCM` for RHF energies and forces and
 `atv.scf.UHFCPCM(basis, n_alpha, n_beta, eps=78.4, charge=0, tol=1e-11, max_iter=200)`
 for UHF energies. Both correspond to `WithSolvent` with `SolventModel::CPCM`.
+Read the constructor arguments as properties, including `n_alpha` and `n_beta`
+on `UHFCPCM`. Both methods also expose `radii_scale`, `damping`, `diis_history`,
+`diis_start` and `residual_tol`. These properties are read-only.
+Calling `set_convergence(tol)` restores `residual_tol` to `sqrt(tol)` even
+after an explicit residual threshold.
 After `calc_energy(frame)` converges, `energy()` gives the total and `e_solvent()`
 gives its electrostatic solvent contribution in Hartree.
 

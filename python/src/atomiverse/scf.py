@@ -101,6 +101,9 @@ Constructors
     in Hartree after convergence. Forces are unavailable. Both C-PCM
     methods accept ``set_convergence(tol, residual=None)``, ``set_damping(fraction)``
     and ``set_diis(history, start=1)``. Changing a setting clears the result.
+    Both expose the constructor arguments and ``radii_scale``, ``residual_tol``,
+    ``damping``, ``diis_history`` and ``diis_start`` as read-only properties.
+    Omitting ``residual`` restores ``residual_tol = sqrt(tol)``.
 
 ``RHF(basis, charge=0, tol=1e-9, max_iter=100, x2c=False)``
     Closed-shell Hartree-Fock. Set ``x2c=True`` for the contracted spin-free
