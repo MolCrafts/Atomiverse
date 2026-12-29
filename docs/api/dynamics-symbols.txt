@@ -11,6 +11,7 @@
 ::: ATV::cpu::BondFeneExpand
 ::: ATV::cpu::BondHarmonic
 ::: ATV::cpu::BondMorse
+::: ATV::cpu::BondSquaredDistance
 ::: ATV::cpu::BondNanotubeStretch
 ::: ATV::cpu::BondTable
 ::: ATV::cpu::CapacitanceChargeFluctuation

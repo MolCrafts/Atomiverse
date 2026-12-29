@@ -2807,6 +2807,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `pair.WCA(epsilon, sigma)` | Purely repulsive LJ, cut and shifted at `2^(1/6)·σ` — the cutoff is **derived**, not an argument. `epsilon` [eV], `sigma` [Å] |
 | `set_evaluator` | `pair.Dpd(a, gamma, temperature, cutoff, dt, seed=1)` | Groot-Warren DPD — a *thermostat* as well as a potential, so install it instead of one; stress carries the conservative virial only and the random force is redrawn every step. `a` [eV/Å] (a force), `gamma` [eV·ps/Å²], `temperature` [K], `cutoff` [Å], `dt` [ps] and must equal the integrator's |
 | `set_evaluator` | `bond.Harmonic(K, r0)` | Bond stretching `K(r − r₀)²`. `K` [eV/Å²], `r0` [Å], per bond type |
+| `set_evaluator` | `bond.SquaredDistance(K, r0)` | Harmonic in squared distance, `K(r² − r₀²)²`. Supply one coefficient [energy/length⁴] and one equilibrium length per bond type. |
 | `set_evaluator` | `bond.Morse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
 | `set_evaluator` | `bond.Table(radii, energies, forces, points, fp=[])` | Tabulated bonds with independent linear energy and force lookup. |
 | `set_evaluator` | `dihedral.Table(angles, energies, torques, points)` | Periodic linear energy and torque lookup. |
@@ -3597,6 +3598,53 @@ each grid interval, including the last to the first. The torque can
 therefore differ from the negative slope of the reported energy.
 Collinear triples with undefined torsion contribute zero. The table adds
 no endpoint pair interaction.
+
+#### Bonds harmonic in squared distance
+
+Use `atv.potentials.bond.SquaredDistance(K, r0)` in `Evaluate` or `MD` for
+$E = K(r^2-r_0^2)^2$. If your force field gives $k(r^2-r_0^2)^2/4$,
+pass `K = k/4`. In the run's units, `K` has dimensions of energy divided
+by length to the fourth power and `r0` is a nonnegative length. Supply
+finite, nonempty lists of equal length. Each bond's `type_id` indexes
+both lists directly. For types starting at 1, pad index 0 in both lists.
+The read-only properties `K` and `r0` return copies of the supplied lists.
+Editing a copy leaves the bond parameters unchanged.
+
+Each row in the bonds block connects two atom rows once. The evaluator
+uses the nearest periodic image with no radial cutoff. At equilibrium
+the energy and force vanish. At coincidence the energy is $K r_0^4$
+and the force is zero. Setting `r0` to zero gives a pure quartic bond.
+Start a new run if the topology outgrows the initial bond storage.
+
+Here the two atoms are 1.5 length units apart across the periodic boundary.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.5, 11.0]))
+atoms.insert("y", np.full(2, 4.0))
+atoms.insert("z", np.full(2, 5.0))
+atoms.insert("mass", np.ones(2))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+driver = atv.Evaluate(device="cpu", units="lj")
+bond = atv.potentials.bond.SquaredDistance(K=[2.0], r0=[1.0])
+print(bond.K, bond.r0)  # [2.0] [1.0]
+driver.set_evaluator(bond)
+driver.run(frame)
+print(frame.meta["energy_bond"])  # 3.125
+print(np.asarray(frame["atoms"]["fx"]))  # [-15.  15.]
+```
 
 #### Morse bonds
 
