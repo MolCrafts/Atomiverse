@@ -1,0 +1,2 @@
+case,backend,system,threads,machine,seconds,reference,reference_seconds,speedup,commit,date
+scf.wb97x,cpu,"14 waters, spherical def2-SVP, Fine, moving-grid forces",4,AMD EPYC 9655 96-Core Processor,13.746,PySCF 2.15.1,62.2887,4.53,5505a59b7,2026-12-29
