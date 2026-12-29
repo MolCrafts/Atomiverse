@@ -13,7 +13,8 @@ using namespace atv_perf;
 
 // atv_perf run --case sampling.remd-cpu --variant composite --size 50 --steps 50 --threads 1 --warmup 1 --repeats 5
 // Four replicas of 50,000 atoms and 25,000 dimers each, density 0.8 in LJ units.
-// Each exchange round advances every replica by five MD steps.
+// AMD EPYC 9655, one thread, 50 rounds of five MD steps. Best of five after one warm-up was 8.974 s.
+// Python Remd.run(frame, 50) on fresh copies of the same input took 8.444 s.
 // Sugita–Okamoto (1999) and the radial potentials provide a closed form without a reference time.
 ATV_PERF_CASE(s,
               {"sampling.remd-cpu", Backend::cpu, Scope::warm_e2e, "Temperature exchange of LJ dimers", {"composite"}})
