@@ -21,5 +21,5 @@ inline cpu::Frame mixed_liquid(int side)
     return frame;
 }
 
-inline constexpr Workload kMixedLiquid{mixed_liquid, 36, 5, 1e-5};
+inline constexpr Workload kMixedLiquid{mixed_liquid, 36, 10, 1e-5, true, 0.75};
 } // namespace atv_perf::component
