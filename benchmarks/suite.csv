@@ -33,6 +33,7 @@ component.kspace.pppm,force-fields/pppm-hockney-eastwood-ik,LAMMPS,
 component.optimizer.cg-fletcher-reeves,optimization/fletcher-reeves-cg,OpenMM,
 component.optimizer.steepest-descent,optimization/steepest-descent,OpenMM,
 component.pair.coul-dsf,force-fields/damped-shifted-force-coulomb,LAMMPS,
+component.pair.e3b,force-fields/e3b-explicit-three-body-water-correction,LAMMPS,--threads 1 --steps 10 --repeats 5
 component.pair.lj-expand,force-fields/expanded-lennard-jones-lj-expand,LAMMPS,
 component.pair.mie-cut,force-fields/mie-mie-cut,LAMMPS,
 component.pair.table,force-fields/linear-tabulated-pair-table-linear,LAMMPS,

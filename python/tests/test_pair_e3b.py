@@ -101,7 +101,7 @@ PINS = {
 }
 
 
-def waters(d=1.93, offset=0.37, rows=None, units="real"):
+def waters(d=1.93, offset=0.37, rows=None, units="real", tagged=True):
     b = 0.9572
     c = b * math.cos(math.radians(104.52))
     s = b * math.sin(math.radians(104.52))
@@ -119,7 +119,8 @@ def waters(d=1.93, offset=0.37, rows=None, units="real"):
     frame.meta["units_style"] = units
     frame.box = molpy.Box.from_lengths_tilts(box, [0.0, 0.0, 0.0])
     atoms = molpy.Block()
-    atoms.insert("tag", np.arange(1, 10, dtype=np.int32)[rows])
+    if tagged:
+        atoms.insert("tag", np.arange(1, 10, dtype=np.int32)[rows])
     atoms.insert("type_id", np.array([1, 2, 2] * 3, dtype=np.uint64)[rows])
     atoms.insert("mass", np.array([15.9994, 1.008, 1.008] * 3)[rows])
     for axis, values in zip("xyz", np.array(xyz)[rows].T, strict=True):
@@ -152,3 +153,127 @@ def test_run_periodic_trimer(year):
     )
     np.testing.assert_allclose(forces(frame), force, rtol=1e-8, atol=0)
     np.testing.assert_allclose(frame.meta["stress"], virial, rtol=1e-8, atol=0)
+
+
+# Same deck as PINS. Move the second oxygen along +x relative to H1,
+# which probes the derivative of the cubic switch including both endpoints.
+@pytest.mark.parametrize(
+    "distance, fx",
+    [
+        (4.99999, 0.00032068396758221194),
+        (5, 0.00032067962770092513),
+        (5.00001, 0.0003210951563805914),
+        (5.09999, 0.0017763019738289037),
+        (5.1, 0.0017762332788756113),
+        (5.10001, 0.0017761645509369439),
+        (5.19999, -0.0001575268596407952),
+        (5.2, -0.00015781073007671665),
+        (5.20001, -0.00015780839020345362),
+    ],
+)
+def test_run_switched_contact(distance, fx):
+    frame = waters(distance, offset=0)
+    evaluate(frame, atv.potentials.pair.E3B(1, 2, 2015))
+    assert forces(frame)[3] == pytest.approx(fx, rel=1e-8, abs=0)
+
+
+@pytest.mark.parametrize("index", range(4))
+def test_run_isolated_coefficient(index):
+    # Explicit coefficients in eV reproduce the corresponding real-unit pin.
+    frame = waters(units="metal")
+    coeff = np.zeros(4)
+    coeff[index] = [453000, 150, -1005, 1880][index] / 96.48533212331002
+    term = atv.potentials.pair.E3B(1, 2, *coeff[1:], coeff[0], 1.907, 4.872, 5.0, 5.2, 5.2, 0.966772)
+    evaluate(frame, term, "metal")
+    assert frame.meta["energy"] == pytest.approx(PINS[2015][1][index] * 4.184 / 96.48533212331002, rel=1e-8, abs=0)
+
+
+def test_run_preset_in_metal():
+    frame = waters(units="metal")
+    evaluate(frame, atv.potentials.pair.E3B(1, 2, 2015), "metal")
+    scale = 4.184 / 96.48533212331002
+    assert frame.meta["energy"] == pytest.approx(PINS[2015][0] * scale, rel=1e-8, abs=0)
+    np.testing.assert_allclose(forces(frame), np.array(PINS[2015][2]) * scale, rtol=1e-8, atol=0)
+
+
+def test_run_dimer_subtraction_and_reuse():
+    term = atv.potentials.pair.E3B(1, 2, 2015)
+    driver = (
+        atv.Evaluate(units="real")
+        .set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff(), 1.2))
+        .set_evaluator(term)
+    )
+    dimer_energy = 0.0
+    for start in (0, 3, 6):
+        frame = waters(rows=np.delete(np.arange(9), np.arange(start, start + 3)))
+        driver.run(frame)
+        dimer_energy += frame.meta["energy"]
+        assert term.donor_energy == term.chain_energy == term.acceptor_energy == 0
+        np.testing.assert_array_equal(forces(frame).reshape(-1, 3)[[1, 2, 4, 5]], 0.0)
+    frame = waters()
+    driver.run(frame)
+    assert frame.meta["energy"] - dimer_energy == pytest.approx(sum(PINS[2015][1][1:]), rel=1e-8, abs=0)
+    frame["atoms"].insert("tag", np.array([1, 3, 2, 4, 5, 6, 7, 8, 9], dtype=np.int32))
+    driver.run(frame)
+    expected = np.reshape(PINS[2015][2], (-1, 3))[[0, 2, 1, 3, 4, 5, 6, 7, 8]]
+    np.testing.assert_allclose(forces(frame), expected.ravel(), rtol=1e-8, atol=0)
+
+
+def test_run_additive_to_tip4p():
+    base = atv.potentials.pair.LJCutTip4pCut(1, 2, 0.15, 0.9572, math.radians(104.52), 0.155, 3.15365, 7.0)
+    results = []
+    for extra in (False, True):
+        frame = waters()
+        frame["atoms"].insert("charge", np.tile([-1.04, 0.52, 0.52], 3))
+        driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(base.neighbor_cutoff(), 1.2))
+        driver.set_evaluator(base)
+        if extra:
+            driver.set_evaluator(atv.potentials.pair.E3B(1, 2, 2015))
+        driver.run(frame)
+        results.append(np.r_[frame.meta["energy"], forces(frame), frame.meta["stress"]])
+    e, _, f, w = PINS[2015]
+    np.testing.assert_allclose(results[1] - results[0], np.r_[e, f, w], rtol=1e-8, atol=0)
+
+
+def test_md_initial_forces():
+    frame = waters()
+    driver = atv.md.MD(dt=1.0, device="cpu", units="real")
+    term = atv.potentials.pair.E3B(1, 2, 2015)
+    driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff(), 1.2))
+    driver.set_evaluator(term)
+    del term
+    driver.run(frame, 0)
+    np.testing.assert_allclose(forces(frame), PINS[2015][2], rtol=1e-8, atol=0)
+
+
+@pytest.mark.parametrize(
+    "field, value, message",
+    [
+        ("tag", 12, "hydrogen missing"),
+        ("tag", 2, "duplicate|unique"),
+        ("type_id", 3, "incorrect atom type"),
+        ("z", 9.9, "bond_bound"),
+    ],
+)
+def test_run_requires_valid_partners(field, value, message):
+    frame = waters()
+    values = np.array(frame["atoms"][field])
+    values[2] = value
+    frame["atoms"].insert(field, values)
+    with pytest.raises(RuntimeError, match=message):
+        evaluate(frame, atv.potentials.pair.E3B(1, 2, 2015))
+
+
+def test_run_requires_explicit_tags():
+    with pytest.raises(ValueError, match=r"atoms\.tag"):
+        evaluate(waters(tagged=False), atv.potentials.pair.E3B(1, 2, 2015))
+
+
+@pytest.mark.parametrize("cutoff", [None, 6.0])
+def test_build_requires_neighbor_coverage(cutoff):
+    driver = atv.Evaluate(units="real")
+    if cutoff:
+        driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 1.2))
+    driver.set_evaluator(atv.potentials.pair.E3B(1, 2, 2015))
+    with pytest.raises(RuntimeError, match=r"[Nn]eighbor"):
+        driver.build()

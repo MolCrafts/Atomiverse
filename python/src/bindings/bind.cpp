@@ -180,6 +180,7 @@ NB_MODULE(_atomiverse, m)
         const ATV::cpu::QmmmOniom* oniom = nullptr;
 #endif
         bool requires_charge = false;
+        bool water_tags = false;
 #ifdef ATV_HAS_POTENTIALS
         std::vector<ATV::cpu::task::BondHarmonicParams> springs;
         double energy_a = 0;
@@ -319,6 +320,8 @@ NB_MODULE(_atomiverse, m)
                     require_charging_work_inputs(*frame, self.driver.units().name());
 #endif
 #endif
+                if (self.water_tags)
+                    require_water_tags(*frame);
                 if (self.requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
                 {
                     throw std::runtime_error("Coulomb evaluation requires a "
@@ -482,7 +485,11 @@ NB_MODULE(_atomiverse, m)
         "set_evaluator", [](EvaluateHandle& self, ATV::cpu::PairSDK& pair) { self.driver.set_evaluator_ref(pair); },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
-        "set_evaluator", [](EvaluateHandle& self, ATV::cpu::PairE3B& pair) { self.driver.set_evaluator_ref(pair); },
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairE3B& pair) {
+            self.driver.set_evaluator_ref(pair);
+            self.water_tags = true;
+        },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",
