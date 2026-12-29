@@ -361,6 +361,10 @@ ATV_CALL("casci", waters, 8, {
     auto hf = rhf();
     return CASCI{hf}.calc_energy(frame, kActive, kActive).e_casci;
 });
+// atv_perf run --case scf.df-casci-cpu --size 36 --threads 1
+// 36 waters (108 atoms), STO-3G RI-JK RHF + CAS(4e,4o), one root, MINAO, 1e-12/1e-10.
+// AMD EPYC 9655, one thread, best of five. Native 42.121 s. Alternating Python calls
+// took 38.494 s for Atomiverse and 93.598 s for PySCF 2.15.1 DFCASCI.
 ATV_CALL("df-casci", waters, 16, {
     auto hf = rhf();
     hf.set_init_guess(InitGuess::MINAO);
