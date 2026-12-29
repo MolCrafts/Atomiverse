@@ -143,8 +143,8 @@ if has_domain("kspace"):
     #: ``cpu::KSpacePPPM(alpha [1/Å], grid_spacing [Å] = 1.0, order = 6,
     #: mesh=None, charge_threshold=None)``; ``KSpacePPPM.from_accuracy(frame, accuracy, cutoff,
     #: order=6, alpha=None, mesh=None, units=None, charge_threshold=None)``
-    #: chooses alpha and mesh for
-    #: a relative accuracy, from this frame's cell and charges (``units`` is
+    #: chooses alpha and mesh for a relative accuracy from all charges and
+    #: the cell (``units`` is
     #: the run's unit style, default :func:`atomiverse.units.units_style`).
     KSpacePPPM = _cpp.KSpacePPPM
     KSpacePPPMTip4p = _cpp.KSpacePPPMTip4p

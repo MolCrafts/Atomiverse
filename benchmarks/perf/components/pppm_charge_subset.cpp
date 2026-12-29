@@ -3,8 +3,11 @@
 #include "atomiverse/cpu/potentials/coul_long.h"
 #include "host.h"
 
-namespace atv_perf::component
+namespace
 {
+using namespace ATV;
+using namespace atv_perf;
+using namespace atv_perf::component;
 // Full split via Python MD.run(frame, 40) and LAMMPS 22 Jul 2025 Update 4
 // run 40 pre no, best of five alternating samples after five warm steps.
 // 50,000 LJ liquid sites at density 0.8, 5,000 scattered ±0.75, fixed neighbors,
@@ -27,7 +30,7 @@ ATV_PERF_CASE(s, {"component.kspace.pppm-charge-subset-cpu",
     }
     auto charges = values(frame, kAtom_charge);
     std::ranges::fill(charges, 0.0);
-    const auto pairs = charges.size() / 20;
+    const auto pairs = std::ssize(charges) / 20;
     std::fill_n(charges.begin(), pairs, 0.75);
     std::fill_n(charges.begin() + pairs, pairs, -0.75);
     std::mt19937_64 rng(37291); // NOLINT(bugprone-random-generator-seed): reproducible site selection
@@ -48,4 +51,4 @@ ATV_PERF_CASE(s, {"component.kspace.pppm-charge-subset-cpu",
     s.metric("charged", 2 * pairs, "count");
     s.check_invariant("nonfinite", count_nonfinite(frame), 0.0, "count", "finite positions and velocities");
 }
-} // namespace atv_perf::component
+} // namespace

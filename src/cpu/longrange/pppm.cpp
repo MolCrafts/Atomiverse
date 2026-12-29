@@ -1468,8 +1468,10 @@ std::size_t KSpacePPPM::memory_bytes() const
     b += rows_.capacity() * sizeof(LocalInt);
     b += owned_.capacity() * sizeof(double);
     for (const auto* plan : {&mesh_rev_, &mesh_fwd_})
+    {
         b += (plan->sends.capacity() + plan->recvs.capacity() + plan->self_src.capacity() + plan->self_dst.capacity()) *
              sizeof(GridMsg);
+    }
 #ifdef ATV_HAS_MPI
     b += grid_reqs_.capacity() * sizeof(MPI_Request);
     if (fft_)
