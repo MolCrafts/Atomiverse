@@ -2,6 +2,7 @@
 /// Increments are packed without redundant amplitudes.
 #include "atomiverse/cpu/scf/internal/uccsd_cycle.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/fitted_mo.h"
 #include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
 #include <algorithm>
 #include <cblas.h>
@@ -77,8 +78,9 @@ class SpinOrbitalIntegrals
     std::vector<SpinOrbital> so_;
 };
 
-/// @brief Fill the six independent occupied and virtual blocks.
-void gather_blocks(const SpinOrbitalIntegrals& g, CCSDSolution& solution)
+/// Fill only blocks with occupied indices. The fitted route never constructs a virtual quartet.
+template <class Integrals>
+void occupied_blocks(const Integrals& g, CCSDSolution& solution)
 {
     const int no = solution.no;
     const int nv = solution.nv;
@@ -94,8 +96,6 @@ void gather_blocks(const SpinOrbitalIntegrals& g, CCSDSolution& solution)
     ovov = xt::zeros<double>({No, Nv, No, Nv});
     auto& ovvv = solution.ovvv;
     ovvv = xt::zeros<double>({No, Nv, Nv, Nv});
-    auto& vvvv = solution.vvvv;
-    vvvv = xt::zeros<double>({Nv, Nv, Nv, Nv});
 
     for (int p = 0; p < no; ++p)
     {
@@ -131,6 +131,15 @@ void gather_blocks(const SpinOrbitalIntegrals& g, CCSDSolution& solution)
             }
         }
     }
+}
+
+void virtual_block(const SpinOrbitalIntegrals& g, CCSDSolution& solution)
+{
+    const int no = solution.no;
+    const int nv = solution.nv;
+    const auto Nv = static_cast<std::size_t>(nv);
+    auto& vvvv = solution.vvvv;
+    vvvv.resize({Nv, Nv, Nv, Nv});
     for (int p = 0; p < nv; ++p)
     {
         for (int q = 0; q < nv; ++q)
@@ -146,7 +155,8 @@ void gather_blocks(const SpinOrbitalIntegrals& g, CCSDSolution& solution)
 
 /// @brief Physical Fock matrix of the accepted density.
 /// @param ha Bare Hamiltonian in the alpha orbitals [Ha], `hb` in the beta ones.
-void build_fock(const SpinOrbitalIntegrals& g, const xt::xtensor<double, 2>& ha, const xt::xtensor<double, 2>& hb,
+template <class Integrals>
+void build_fock(const Integrals& g, const xt::xtensor<double, 2>& ha, const xt::xtensor<double, 2>& hb,
                 CCSDSolution& solution)
 {
     const int no = solution.no;
@@ -236,11 +246,12 @@ std::vector<UccsdCycle::Excitation> spin_conserving_excitations(const CCSDSoluti
 }
 } // namespace
 
-UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, double reference, int diis_history)
+UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, double reference, int diis_history,
+                       const RealMatrix* fit)
     : e_scf(reference), history(std::max(diis_history, 1))
 {
     using Spin = SlaterDeterminant::Spin;
-    if (ints.ERI.size() == 0)
+    if (!fit && ints.ERI.size() == 0)
     {
         throw std::invalid_argument("UCCSD: ERI is not materialized; need compute_eri=true.");
     }
@@ -275,7 +286,7 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
         return std::all_of(values.begin(), values.end(), [](double x) { return std::isfinite(x); });
     };
     if (!std::isfinite(reference) || !finite(eps_a) || !finite(eps_b) || !finite(Ca) || !finite(Cb) ||
-        !finite(ints.ERI) || !finite(ints.Hcore))
+        !(fit ? finite(*fit) : finite(ints.ERI)) || !finite(ints.Hcore))
         throw std::invalid_argument("UCCSD: nonfinite reference");
     solution.n_alpha = solution.n_occ_sp = na;
     solution.n_beta = nb;
@@ -298,19 +309,39 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     {
         return;
     }
-    const SpinOrbitalIntegrals g(ints.ERI, Ca, Cb, na, nb);
     const int no = na + nb;
     const int nv = nva + nvb;
     const auto No = static_cast<std::size_t>(no);
     const auto Nv = static_cast<std::size_t>(nv);
-    gather_blocks(g, solution);
 
     // Use the physical Fock at the accepted density. A converged DIIS
     // extrapolate can have different eigenvalues even for the identical
     // occupied projector.
     const auto ha = mo_hcore(ints.Hcore, Ca, n_mo);
     const auto hb = mo_hcore(ints.Hcore, Cb, n_mo);
-    build_fock(g, ha, hb, solution);
+    if (fit)
+    {
+        std::array<RealMatrix, 2> factors;
+        for (int spin = 0; spin < 2; ++spin)
+        {
+            RealMatrix c = spin ? Cb : Ca;
+            if (ints.spherical())
+                c = xt::linalg::dot(ints.c2s, c);
+            factors[spin] = fitted_mo(c, *fit);
+        }
+        const FittedIntegrals g(factors, na, nb, n_mo);
+        build_fock(g, ha, hb, solution);
+        occupied_blocks(g, solution);
+        fitted_.emplace(factors, solution);
+    }
+    else
+    {
+        const SpinOrbitalIntegrals g(ints.ERI, Ca, Cb, na, nb);
+        build_fock(g, ha, hb, solution);
+        occupied_blocks(g, solution);
+        virtual_block(g, solution);
+        Wabef.resize(solution.vvvv.shape());
+    }
     excitations = spin_conserving_excitations(solution);
     for (int k = 0; k < history; ++k)
     {
@@ -325,7 +356,8 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     for (auto* block : {&tau, &tau_h, &ladder})
         block->resize(solution.t2.shape());
     Wmnij.resize(solution.oooo.shape());
-    Wabef.resize(solution.vvvv.shape());
+    doubles_vv_.resize(solution.fvv.shape());
+    doubles_oo_.resize(solution.foo.shape());
     for (auto* block : {&left, &right, &ring, &interaction})
         block->resize(solution.ovov.shape());
     for (int m = 0; m < no; ++m)
@@ -403,17 +435,17 @@ void UccsdCycle::update()
                 for (int f = 0; f < nv; ++f)
                     s += t1(m, f) * ovvv(m, a, f, e);
             }
-            for (int m = 0; m < no; ++m)
-            {
-                for (int n = 0; n < no; ++n)
-                {
-                    for (int f = 0; f < nv; ++f)
-                        s -= 0.5 * tau_h(m, n, a, f) * oovv(m, n, e, f);
-                }
-            }
             Fvv(a, e) = s;
         }
     }
+
+    const int oo = no * no;
+    const int vv = nv * nv;
+    const int ov = no * nv;
+    // Group the occupied pair. Both virtual indices in each row are contiguous.
+    for (int mn = 0; mn < oo; ++mn)
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, nv, nv, nv, -0.5, tau_h.data() + mn * vv, nv,
+                    oovv.data() + mn * vv, nv, 1., Fvv.data(), nv);
 
     for (int m = 0; m < no; ++m)
     {
@@ -427,17 +459,12 @@ void UccsdCycle::update()
                 for (int e = 0; e < nv; ++e)
                     s += t1(n, e) * ooov(m, n, i, e);
             }
-            for (int n = 0; n < no; ++n)
-            {
-                for (int e = 0; e < nv; ++e)
-                {
-                    for (int f = 0; f < nv; ++f)
-                        s += 0.5 * tau_h(i, n, e, f) * oovv(m, n, e, f);
-                }
-            }
             Foo(m, i) = s;
         }
     }
+
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, no, no * vv, 0.5, oovv.data(), no * vv, tau_h.data(),
+                no * vv, 1., Foo.data(), no);
 
     for (int m = 0; m < no; ++m)
     {
@@ -475,113 +502,140 @@ void UccsdCycle::update()
         }
     }
 
-    for (int a = 0; a < nv; ++a)
+    if (!fitted_)
     {
-        for (int b = 0; b < nv; ++b)
+        for (int a = 0; a < nv; ++a)
         {
-            for (int e = 0; e < nv; ++e)
+            for (int b = 0; b < nv; ++b)
             {
-                for (int f = 0; f < nv; ++f)
+                for (int e = 0; e < nv; ++e)
                 {
-                    double s = vvvv(a, b, e, f);
-                    // tmp = einsum('mb,mafe->bafe', t1, ovvv)
-                    // W = vvvv - tmp + tmp.transpose(1,0,2,3)
-                    double tmp_baef = 0.0;
-                    double tmp_abef = 0.0;
-                    for (int m = 0; m < no; ++m)
-                    {
-                        tmp_baef += t1(m, b) * ovvv(m, a, f, e);
-                        tmp_abef += t1(m, a) * ovvv(m, b, f, e);
-                    }
-                    s += -tmp_baef + tmp_abef;
-                    Wabef(a, b, e, f) = s;
-                }
-            }
-        }
-    }
-
-    // Wmbej: eris_ovvo(m,b,e,j) = -ovov(m,b,j,e)
-    for (int m = 0; m < no; ++m)
-    {
-        for (int b = 0; b < nv; ++b)
-        {
-            for (int e = 0; e < nv; ++e)
-            {
-                for (int j = 0; j < no; ++j)
-                {
-                    double s = -ovov(m, b, j, e);
                     for (int f = 0; f < nv; ++f)
-                        s += t1(j, f) * ovvv(m, b, e, f);
-                    // - einsum('nb,mnej->mbej', t1, eris_oovo)
-                    // eris_oovo(m,n,e,j) = -ooov(m,n,j,e)
-                    for (int n = 0; n < no; ++n)
-                        s -= t1(n, b) * (-ooov(m, n, j, e));
-
-                    right(m, e, j, b) = s;
+                    {
+                        double s = vvvv(a, b, e, f);
+                        // tmp = einsum('mb,mafe->bafe', t1, ovvv)
+                        // W = vvvv - tmp + tmp.transpose(1,0,2,3)
+                        double tmp_baef = 0.0;
+                        double tmp_abef = 0.0;
+                        for (int m = 0; m < no; ++m)
+                        {
+                            tmp_baef += t1(m, b) * ovvv(m, a, f, e);
+                            tmp_abef += t1(m, a) * ovvv(m, b, f, e);
+                        }
+                        s += -tmp_baef + tmp_abef;
+                        Wabef(a, b, e, f) = s;
+                    }
                 }
             }
         }
     }
-    const int oo = no * no;
-    const int vv = nv * nv;
-    const int ov = no * nv;
+    // Wmbej: eris_ovvo(m,b,e,j) = -ovov(m,b,j,e)
+    // left[mb,e,j] = sum_f <mb||ef> t_jf. Fold the ooov term into right[me,jb].
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov * nv, no, nv, 1., ovvv.data(), nv, t1.data(), nv, 0.,
+                left.data(), no);
+    for (int m = 0; m < no; ++m)
+        for (int e = 0; e < nv; ++e)
+            for (int j = 0; j < no; ++j)
+                for (int b = 0; b < nv; ++b)
+                {
+                    double value = left.data()[((m * nv + b) * nv + e) * no + j] - ovov(m, b, j, e);
+                    for (int n = 0; n < no; ++n)
+                        value += t1(n, b) * ooov(m, n, j, e);
+                    right(m, e, j, b) = value;
+                }
     // Call BLAS directly: the generic cxxblas path decomposes GEMM into GEMVs.
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, oo, vv, 0.25, oovv.data(), vv, tau.data(), vv, 1.,
-                Wmnij.data(), oo);
-    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, vv, vv, oo, 0.25, tau.data(), vv, oovv.data(), vv, 1.,
-                Wabef.data(), vv);
+    // The tau-oovv-tau term occurs in both ladders. In the fitted case
+    // accumulate both quarters here and contract the occupied ladder once.
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, oo, vv, fitted_ ? 0.5 : 0.25, oovv.data(), vv, tau.data(),
+                vv, 1., Wmnij.data(), oo);
     cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, oo, vv, oo, 0.5, Wmnij.data(), oo, tau.data(), vv, 0.,
                 ladder.data(), vv);
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, vv, vv, 0.5, tau.data(), vv, Wabef.data(), vv, 1.,
-                ladder.data(), vv);
-    // W[me,jb] -= <mn||ef> (t2[jn,fb]/2 + t1[jf] t1[nb]).
-    for (int j = 0; j < no; ++j)
+    if (fitted_)
     {
-        for (int b = 0; b < nv; ++b)
+        fitted_->virtual_ladder(tau, ladder);
+        // Z[ij,ma] = sum_ef tau_ijef <ma||ef>. Permute a,b after contraction
+        // with t_mb, avoiding a dressed four-virtual intermediate.
+        for (int i = 0; i < no; ++i)
         {
-            for (int n = 0; n < no; ++n)
-            {
-                for (int f = 0; f < nv; ++f)
-                    left(j, b, n, f) = 0.5 * t2(j, n, f, b) + t1(j, f) * t1(n, b);
-            }
+            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, ov, vv, 1., tau.data() + i * no * vv, vv,
+                        ovvv.data(), vv, 0., left.data(), ov);
+            for (int j = 0; j < no; ++j)
+                cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no, 0.5, left.data() + j * ov, nv,
+                            t1.data(), nv, 0., tau_h.data() + (i * no + j) * vv, nv);
         }
+        for (auto [i, j, a, b, d] : excitations)
+            if (j >= 0)
+                ladder(i, j, a, b) += tau_h(i, j, a, b) - tau_h(i, j, b, a);
+        fitted_->rings(solution, interaction, right, ring);
     }
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov, ov, ov, -1., interaction.data(), ov, left.data(), ov, 1.,
-                right.data(), ov);
-    for (int i = 0; i < no; ++i)
+    else
     {
-        for (int a = 0; a < nv; ++a)
+        cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, vv, vv, oo, 0.25, tau.data(), vv, oovv.data(), vv, 1.,
+                    Wabef.data(), vv);
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, vv, vv, 0.5, tau.data(), vv, Wabef.data(), vv, 1.,
+                    ladder.data(), vv);
+        // W[me,jb] -= <mn||ef> (t2[jn,fb]/2 + t1[jf] t1[nb]).
+        for (int j = 0; j < no; ++j)
         {
-            for (int m = 0; m < no; ++m)
+            for (int b = 0; b < nv; ++b)
             {
-                for (int e = 0; e < nv; ++e)
-                    left(i, a, m, e) = t2(i, m, a, e);
-            }
-        }
-    }
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1., left.data(), ov, right.data(), ov, 0.,
-                ring.data(), ov);
-    for (int i = 0; i < no; ++i)
-    {
-        for (int a = 0; a < nv; ++a)
-        {
-            for (int m = 0; m < no; ++m)
-            {
-                for (int e = 0; e < nv; ++e)
+                for (int n = 0; n < no; ++n)
                 {
-                    left(i, a, m, e) = t1(i, e) * t1(m, a);
-                    right(i, a, m, e) = ovov(i, e, m, a);
+                    for (int f = 0; f < nv; ++f)
+                        left(j, b, n, f) = 0.5 * t2(j, n, f, b) + t1(j, f) * t1(n, b);
                 }
             }
         }
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov, ov, ov, -1., interaction.data(), ov, left.data(), ov,
+                    1., right.data(), ov);
+        for (int i = 0; i < no; ++i)
+        {
+            for (int a = 0; a < nv; ++a)
+            {
+                for (int m = 0; m < no; ++m)
+                {
+                    for (int e = 0; e < nv; ++e)
+                        left(i, a, m, e) = t2(i, m, a, e);
+                }
+            }
+        }
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1., left.data(), ov, right.data(), ov, 0.,
+                    ring.data(), ov);
+        for (int i = 0; i < no; ++i)
+        {
+            for (int a = 0; a < nv; ++a)
+            {
+                for (int m = 0; m < no; ++m)
+                {
+                    for (int e = 0; e < nv; ++e)
+                    {
+                        left(i, a, m, e) = t1(i, e) * t1(m, a);
+                        right(i, a, m, e) = ovov(i, e, m, a);
+                    }
+                }
+            }
+        }
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1., left.data(), ov, right.data(), ov, 1.,
+                    ring.data(), ov);
     }
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1., left.data(), ov, right.data(), ov, 1.,
-                ring.data(), ov);
     for (int a = 0; a < nv; ++a)
         Fvv(a, a) -= eps_so[no + a];
     for (int i = 0; i < no; ++i)
         Foo(i, i) -= eps_so[static_cast<std::size_t>(i)];
 
+    doubles_vv_ = Fvv;
+    doubles_oo_ = Foo;
+    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no, -0.5, t1.data(), nv, Fme.data(), nv, 1.,
+                doubles_vv_.data(), nv);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, no, nv, 0.5, Fme.data(), nv, t1.data(), nv, 1.,
+                doubles_oo_.data(), no);
+    // Reuse the ring scratch for the two singles contractions with three virtual indices.
+    for (int m = 0; m < no; ++m)
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, nv, vv, -0.5, t2.data() + m * vv, no * vv,
+                    ovvv.data() + m * nv * vv, vv, m == 0 ? 0. : 1., left.data(), nv);
+    for (int j = 0; j < no; ++j)
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, no, vv, nv, 1., t1.data(), nv, ovvv.data() + j * nv * vv,
+                    vv, 0., right.data() + j * no * vv, vv);
     maximum = l2 = 0;
     for (size_t k = 0; k < excitations.size(); ++k)
     {
@@ -604,14 +658,7 @@ void UccsdCycle::update()
                 for (int f = 0; f < nv; ++f)
                     s -= t1(n, f) * ovov(n, a, i, f);
             }
-            for (int m = 0; m < no; ++m)
-            {
-                for (int e = 0; e < nv; ++e)
-                {
-                    for (int f = 0; f < nv; ++f)
-                        s -= 0.5 * t2(i, m, e, f) * ovvv(m, a, e, f);
-                }
-            }
+            s += left.data()[i * nv + a];
             for (int m = 0; m < no; ++m)
             {
                 for (int n = 0; n < no; ++n)
@@ -624,42 +671,15 @@ void UccsdCycle::update()
         else
         {
             s = oovv(i, j, a, b) + ladder(i, j, a, b);
-            // P(ab) Σ_e t2_ijae Ftmp_be
             for (int e = 0; e < nv; ++e)
-            {
-                double Fbe = Fvv(b, e);
-                double Fae_ = Fvv(a, e);
-                for (int m = 0; m < no; ++m)
-                {
-                    Fbe -= 0.5 * t1(m, b) * Fme(m, e);
-                    Fae_ -= 0.5 * t1(m, a) * Fme(m, e);
-                }
-                s += t2(i, j, a, e) * Fbe - t2(i, j, b, e) * Fae_;
-            }
-            // − P(ij) Σ_m t2_imab Ftmp_mj
+                s += t2(i, j, a, e) * doubles_vv_(b, e) - t2(i, j, b, e) * doubles_vv_(a, e);
             for (int m = 0; m < no; ++m)
-            {
-                double Fmj = Foo(m, j);
-                double Fmi_ = Foo(m, i);
-                for (int e = 0; e < nv; ++e)
-                {
-                    Fmj += 0.5 * t1(j, e) * Fme(m, e);
-                    Fmi_ += 0.5 * t1(i, e) * Fme(m, e);
-                }
-                s -= t2(i, m, a, b) * Fmj - t2(j, m, a, b) * Fmi_;
-            }
+                s -= t2(i, m, a, b) * doubles_oo_(m, j) - t2(j, m, a, b) * doubles_oo_(m, i);
             // P(ij)P(ab) ring
             s += ring(i, a, j, b) - ring(j, a, i, b) - ring(i, b, j, a) + ring(j, b, i, a);
 
             // + P(ij) einsum('ie,jeba->ijab', t1, ovvv)
-            double v1 = 0.0;
-            double v2 = 0.0;
-            for (int e = 0; e < nv; ++e)
-            {
-                v1 += t1(i, e) * ovvv(j, e, b, a);
-                v2 += t1(j, e) * ovvv(i, e, b, a);
-            }
-            s += v1 - v2;
+            s += right.data()[(j * no + i) * vv + b * nv + a] - right.data()[(i * no + j) * vv + b * nv + a];
 
             // − P(ab) einsum('ma,ijmb->ijab', t1, ooov)
             double o1 = 0.0;
@@ -688,8 +708,8 @@ void UccsdCycle::mix()
     if (trivial)
         return;
     auto drop = [&] {
-        std::ranges::rotate(amplitudes, amplitudes.begin() + 1);
-        std::ranges::rotate(errors, errors.begin() + 1);
+        std::rotate(amplitudes.begin(), amplitudes.begin() + 1, amplitudes.begin() + count);
+        std::rotate(errors.begin(), errors.begin() + 1, errors.begin() + count);
         --count;
         for (int i = 0; i < count; ++i)
         {

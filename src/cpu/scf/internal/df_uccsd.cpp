@@ -1,0 +1,213 @@
+/// Gauss & Stanton, JCP 103, 3561 (1995), Table III, using Coulomb-metric factors.
+#include "atomiverse/cpu/scf/internal/df_uccsd.h"
+#include "atomiverse/cpu/scf/internal/fitted_mo.h"
+#include <cblas.h>
+
+namespace ATV::cpu::scf::internal
+{
+FittedIntegrals::FittedIntegrals(const std::array<RealMatrix, 2>& factors, int na, int nb, int n)
+    : stride_(n * (n + 1) / 2)
+{
+    const int aux = static_cast<int>(factors[0].shape(0));
+    const int no = na + nb;
+    orbitals_.resize(2 * n);
+    pairs_.resize(2 * stride_);
+    RealMatrix all = RealMatrix::from_shape(std::array{aux, 2 * stride_});
+    int occupied = 0;
+    int last = 2 * stride_;
+    for (int spin = 0; spin < 2; ++spin)
+    {
+        const int o = spin ? nb : na;
+        for (int p = 0; p < n; ++p)
+        {
+            const int so = p < o ? (spin ? na : 0) + p : no + (spin ? n - na : 0) + p - o;
+            orbitals_[so] = {p, spin};
+            for (int q = 0; q <= p; ++q)
+            {
+                const int pq = symmetric_pair(p, q);
+                const int col = q < o ? occupied++ : --last;
+                pairs_[spin * stride_ + pq] = col;
+                std::copy_n(&factors[spin](0, pq), aux, &all(0, col));
+            }
+        }
+    }
+    products_.resize(std::array{occupied, 2 * stride_});
+    cblas_dgemm(CblasColMajor, CblasTrans, CblasNoTrans, occupied, 2 * stride_, aux, 1., all.data(), aux, all.data(),
+                aux, 0., products_.data(), occupied);
+}
+
+double FittedIntegrals::operator()(int p, int q, int r, int s) const
+{
+    const auto chem = [this](SpinOrbital a, SpinOrbital b, SpinOrbital c, SpinOrbital d) {
+        if (a.spin != b.spin || c.spin != d.spin)
+            return 0.;
+        const int ab = pairs_[a.spin * stride_ + symmetric_pair(a.spat, b.spat)];
+        const int cd = pairs_[c.spin * stride_ + symmetric_pair(c.spat, d.spat)];
+        return products_(std::min(ab, cd), std::max(ab, cd));
+    };
+    return chem(orbital(p), orbital(r), orbital(q), orbital(s)) - chem(orbital(p), orbital(s), orbital(q), orbital(r));
+}
+
+DfUccsd::DfUccsd(const std::array<RealMatrix, 2>& factors, const CCSDSolution& s)
+{
+    const int aux = static_cast<int>(factors[0].shape(0));
+    const int vmax = std::max(s.n_vir_a, s.n_vir_b);
+    for (int spin = 0; spin < 2; ++spin)
+    {
+        auto& ch = spin_[spin];
+        ch.o = spin ? s.n_beta : s.n_alpha;
+        ch.v = spin ? s.n_vir_b : s.n_vir_a;
+        ch.first_o = spin ? s.n_alpha : 0;
+        ch.first_v = spin ? s.n_vir_a : 0;
+        ch.vv.resize(std::array{aux, ch.v * (ch.v + 1) / 2});
+        for (int a = 0; a < ch.v; ++a)
+            std::copy_n(&factors[spin](0, symmetric_pair(ch.o + a, ch.o)), static_cast<size_t>(a + 1) * aux,
+                        &ch.vv(0, symmetric_pair(a, 0)));
+    }
+    for (int i = 0; i < s.no; ++i)
+        for (int a = 0; a < s.nv; ++a)
+            transitions_[1 + (i >= s.n_alpha) - (a >= s.n_vir_a)].push_back({i, a});
+    size_t largest = 0;
+    for (const auto& group : transitions_)
+        largest = std::max(largest, group.size());
+    for (auto* array : {&x_, &y_, &w_, &z_})
+        array->resize(largest * largest);
+    const size_t ov = static_cast<size_t>(std::max(s.n_alpha, s.n_beta)) * vmax;
+    input_.resize(ov * ov);
+    output_.resize(ov * ov);
+    rows_.resize(tile * tile * aux);
+    panel_.resize(static_cast<size_t>(tile) * tile * vmax * vmax);
+    coulomb_.resize(static_cast<size_t>(tile) * tile * vmax * (vmax + 1) / 2);
+}
+
+// In each independent ij channel, 1/2 sum_ef <ab||ef> tau_ijef reduces to
+// sum_ef (ae|bf) tau_ijef by antisymmetry. Stream the lower (a,e) tile
+// triangle. The transpose gives the partner tile since B(b,f) = B(f,b).
+// Scratch O(tile² v² + o² v²), work O((naux + o²) v⁴).
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested orbital tiles and packed spin pairs
+void DfUccsd::virtual_ladder(const Tensor& tau, Tensor& ladder)
+{
+    for (const auto& u : spin_)
+    {
+        for (const auto& v : spin_)
+        {
+            if (&u == &spin_[1] && &v == &spin_[0])
+                continue;
+            const bool same = &u == &v;
+            const int pairs = same ? u.o * (u.o - 1) / 2 : u.o * v.o;
+            const int vv = u.v * v.v;
+            if (!pairs || !vv || (same && u.v < 2))
+                continue;
+            const int aux = static_cast<int>(u.vv.shape(0));
+            const int packed = v.v * (v.v + 1) / 2;
+            int row = 0;
+            for (int i = 0; i < u.o; ++i)
+                for (int j = 0; j < (same ? i : v.o); ++j, ++row)
+                    for (int a = 0; a < u.v; ++a)
+                        std::copy_n(&tau(i + u.first_o, j + v.first_o, a + u.first_v, v.first_v), v.v,
+                                    input_.data() + row * vv + a * v.v);
+            std::fill_n(output_.data(), pairs * vv, 0.);
+            for (int a = 0; a < u.v; a += tile)
+            {
+                const int na = std::min(tile, u.v - a);
+                for (int e = 0; e <= a; e += tile)
+                {
+                    const int ne = std::min(tile, u.v - e);
+                    for (int x = 0; x < na; ++x)
+                        for (int y = 0; y < ne; ++y)
+                            std::copy_n(&u.vv(0, symmetric_pair(a + x, e + y)), aux, rows_.data() + (x * ne + y) * aux);
+                    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, na * ne, packed, aux, 1., rows_.data(), aux,
+                                v.vv.data(), aux, 0., coulomb_.data(), packed);
+                    const int ab = na * v.v;
+                    const int ef = ne * v.v;
+                    for (int x = 0; x < na; ++x)
+                        for (int b = 0; b < v.v; ++b)
+                            for (int y = 0; y < ne; ++y)
+                            {
+                                auto* dst = panel_.data() + (x * v.v + b) * ef + y * v.v;
+                                const auto* src = coulomb_.data() + (x * ne + y) * packed;
+                                for (int f = 0; f < v.v; ++f)
+                                    dst[f] = src[symmetric_pair(b, f)];
+                            }
+                    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, pairs, ab, ef, 1., input_.data() + e * v.v, vv,
+                                panel_.data(), ef, 1., output_.data() + a * v.v, vv);
+                    if (a != e)
+                        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, pairs, ef, ab, 1.,
+                                    input_.data() + a * v.v, vv, panel_.data(), ef, 1., output_.data() + e * v.v, vv);
+                }
+            }
+            row = 0;
+            for (int i = 0; i < u.o; ++i)
+                for (int j = 0; j < (same ? i : v.o); ++j, ++row)
+                    for (int a = 0; a < u.v; ++a)
+                        for (int b = 0; b < (same ? a : v.v); ++b)
+                            ladder(i + u.first_o, j + v.first_o, a + u.first_v, b + v.first_v) +=
+                                output_[row * vv + a * v.v + b];
+        }
+    }
+}
+
+// A particle-hole pair has spin change d=0,+1,-1. W couples d to d,
+// whereas T and the antisymmetrized interaction couple d to -d.
+void DfUccsd::rings(const CCSDSolution& s, const Tensor& interaction, const Tensor& right, Tensor& ring)
+{
+    for (int d = 0; d < 3; ++d)
+    {
+        const auto& direct = transitions_[d];
+        const auto& opposite = transitions_[2 - d];
+        const int n = static_cast<int>(direct.size());
+        const int k = static_cast<int>(opposite.size());
+        if (!n || !k)
+            continue;
+        for (int p = 0; p < n; ++p)
+        {
+            const auto [m, e] = direct[p];
+            for (int q = 0; q < n; ++q)
+            {
+                const auto [j, b] = direct[q];
+                w_[p * n + q] = right(m, e, j, b);
+            }
+            for (int q = 0; q < k; ++q)
+            {
+                const auto [l, f] = opposite[q];
+                x_[p * k + q] = interaction(m, e, l, f);
+                y_[p * k + q] = 0.5 * s.t2(m, l, f, e) + s.t1(m, f) * s.t1(l, e);
+            }
+        }
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, n, n, k, -1., x_.data(), k, y_.data(), k, 1., w_.data(),
+                    n);
+        for (int p = 0; p < k; ++p)
+        {
+            const auto [i, a] = opposite[p];
+            for (int q = 0; q < n; ++q)
+            {
+                const auto [m, e] = direct[q];
+                x_[p * n + q] = s.t2(i, m, a, e);
+                y_[p * n + q] = s.t1(i, e) * s.t1(m, a);
+            }
+        }
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, k, n, n, 1., x_.data(), n, w_.data(), n, 0., z_.data(),
+                    n);
+        for (int p = 0; p < n; ++p)
+        {
+            const auto [m, e] = direct[p];
+            for (int q = 0; q < n; ++q)
+            {
+                const auto [j, b] = direct[q];
+                w_[p * n + q] = s.ovov(m, b, j, e);
+            }
+        }
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, k, n, n, 1., y_.data(), n, w_.data(), n, 1., z_.data(),
+                    n);
+        for (int p = 0; p < k; ++p)
+        {
+            const auto [i, a] = opposite[p];
+            for (int q = 0; q < n; ++q)
+            {
+                const auto [j, b] = direct[q];
+                ring(i, a, j, b) = z_[p * n + q];
+            }
+        }
+    }
+}
+} // namespace ATV::cpu::scf::internal

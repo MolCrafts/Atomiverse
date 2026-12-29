@@ -341,6 +341,19 @@ ATV_CALL("ri-mp2", waters, 8, {
     hf.set_density_fitting(RI::JK);
     return MP2{hf}.calc_energy(frame).e_tot;
 });
+ATV_CALL("df-uccsd", oxygen, 1, {
+    const auto [up, down] = triplet(frame);
+    UHF hf{BasisSet::Def2SVP, up, down};
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_damping(0);
+    hf.set_diis(8, 1);
+    hf.set_convergence(1e-12, 1e-9);
+    hf.set_max_iter(200);
+    hf.set_density_fitting(RI::JK);
+    CCSD cc{hf};
+    cc.set_max_iter(200);
+    return cc.calc_energy(frame).e_tot;
+});
 ATV_CALL("cc2", waters, 4, {
     auto hf = rhf();
     return CC2{hf}.calc_energy(frame).e_tot;

@@ -936,6 +936,8 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/krhf_fermi.cpp
             src/cpu/scf/internal/cfmm_j.cpp
             src/cpu/scf/internal/density_fitting.cpp
+            src/cpu/scf/internal/df_uccsd.cpp
+            src/cpu/scf/internal/fitted_mo.cpp
             src/cpu/scf/internal/xc_response_kernel.cpp
             src/cpu/scf/xc_grid_engine.cpp
             src/cpu/scf/internal/tda_gradient.cpp
