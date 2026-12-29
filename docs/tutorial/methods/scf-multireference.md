@@ -73,10 +73,13 @@ also fit the determinant space. The two
 read-only lists include root zero even for a single state. The scalar
 fields always describe that lowest root. Equal alpha and beta populations
 fix \(M_S=0\), so the spectrum includes triplets and higher integer spins.
-Energies are in ascending order. For closely spaced roots the solver
-resolves total spin, then diagonalizes the Hamiltonian within each spin
-sector. A resolvable exchange splitting therefore keeps the lower state
-first, even if it has higher spin. Only ties at eigensolver precision are
+Energies are in ascending order. When roundoff can mix nearby states,
+the solver includes their partners even beyond the requested cutoff.
+It resolves total spin within this group, then diagonalizes the Hamiltonian
+in each spin sector. This separates singlets and quintets even though they
+share the same symmetry under exchange of alpha and beta electrons.
+A resolvable exchange splitting keeps the lower state first, even if it
+has higher spin. Only ties at eigensolver precision are
 ordered by increasing spin, before truncation to `n_states`. See the [configuration interaction roadmap](../../roadmap/post-hf.md)
 for backend coverage.
 

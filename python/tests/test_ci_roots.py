@@ -50,6 +50,33 @@ def test_calc_energy_resolves_fixed_orbital_roots(numbers, xyz, space, energies,
             setattr(result, name, [])
 
 
+@pytest.mark.parametrize("space", [(), (4, 4)])
+@pytest.mark.parametrize("count", [6, 7, 8])
+def test_calc_energy_resolves_close_singlet_and_quintet(space, count):
+    # PySCF 2.15.1 direct_spin1.kernel, nroots=8, (2, 2), RHF/STO-3G
+    # with the thresholds above. Roots 6 and 8 have the same exchange parity.
+    xyz = [(0, 0, 0), (0, 0, 0.74), (0.3, 0.1, 7.0), (0.4, 0.2, 7.0 + 0.81)]
+    frame = _make_frame([1] * 4, [1.008] * 4, xyz)
+    rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    rhf.set_convergence(1e-12, residual=1e-10)
+    method = atv.scf.CASCI(rhf) if space else atv.scf.FCI(rhf)
+    method.set_n_states(count)
+    result = method.calc_energy(frame, *space)
+    energies = [
+        -2.269150490700474,
+        -1.7559505194470688,
+        -1.6626435730710738,
+        -1.3841215860633853,
+        -1.3002075743829717,
+        -1.1494327807974116,
+        -1.149432780670376,
+        -1.1494327804163214,
+    ]
+    np.testing.assert_allclose(result.root_energies, energies[:count], rtol=0, atol=1e-8)
+    np.testing.assert_allclose(np.diff(result.root_energies[5:]), np.diff(energies[5:count]), rtol=0, atol=1e-12)
+    assert result.multiplicities == [1, 3, 3, 1, 1, 1, 3, 5][:count]
+
+
 @pytest.mark.parametrize("space", [(), (2, 2)])
 def test_calc_energy_default_and_invalid_count(space):
     frame = _make_frame([1, 1], [1.008, 1.008], _H6[:2])

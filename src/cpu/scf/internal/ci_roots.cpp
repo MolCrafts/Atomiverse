@@ -19,7 +19,22 @@ namespace
 {
 using linalg::internal::gemm;
 using Matrix = xt::xtensor<double, 2>;
-constexpr double spin_window = 1e-11; // Ha, below the accepted eigenpair residual
+constexpr double spin_residual_squared = 1e-16;
+
+double energy_precision(double energy)
+{
+    return 8 * std::numeric_limits<double>::epsilon() * std::max(1., std::abs(energy));
+}
+
+// Roundoff can mix eigenvectors by O(energy precision / gap), even when
+// the eigenvalues are distinct. S^2 amplifies that mixing by at most 12:
+// S >= 4 needs at least C(8,4)^2 determinants, beyond the dense CI limit.
+// Group adjacent roots for spin resolution only. Ordering still uses the
+// original eigenvalues and ties only at energy_precision.
+bool resolve_together(double lower, double upper)
+{
+    return upper - lower <= 12 * energy_precision(lower) / std::sqrt(spin_residual_squared);
+}
 
 struct Spectrum
 {
@@ -56,7 +71,7 @@ Spectrum lowest(const Matrix& h, int count)
             !std::all_of(result.values.begin(), result.values.begin() + last,
                          [](double e) { return std::isfinite(e); }))
             throw std::runtime_error("CI: symmetric eigensolve failed");
-        if (last == n || result.values[count] - result.values[count - 1] > spin_window)
+        if (last == n || !resolve_together(result.values[count - 1], result.values[count]))
             break;
         last = n;
     }
@@ -126,7 +141,7 @@ Spectrum balanced_spectrum(const Matrix& h, int strings, int count)
         const auto& sector = take_even ? even : odd;
         const auto r = take_even ? i++ : j++;
         if (merged.values.size() >= static_cast<std::size_t>(count) &&
-            sector.values[r] - merged.values[count - 1] > spin_window)
+            !resolve_together(merged.values.back(), sector.values[r]))
             break;
         merged.values.push_back(sector.values[r]);
         const auto* column = sector.vectors.data() + r * d;
@@ -189,7 +204,7 @@ void resolve_spin(Spectrum& roots, std::vector<double>& spin, int d)
     for (int start = 0, end = 0; start < n; start = end)
     {
         end = start + 1;
-        while (end < n && roots.values[end] - roots.values[start] <= spin_window)
+        while (end < n && resolve_together(roots.values[end - 1], roots.values[end]))
             ++end;
         const int k = end - start;
         if (k == 1)
@@ -204,7 +219,7 @@ void resolve_spin(Spectrum& roots, std::vector<double>& spin, int d)
         // U^T diag(E - E0) U within each spin sector, keeping small splittings
         // accurate by subtracting the common energy before the projection.
         const double base = roots.values[start];
-        const double precision = 8 * std::numeric_limits<double>::epsilon() * std::max(1., std::abs(base));
+        const double precision = energy_precision(base);
         if (roots.values[end - 1] - base > precision)
         {
             std::vector<double> energies(k);
@@ -267,7 +282,7 @@ int multiplicity(const double* c, const double* sc, int d)
         const double diff = sc[i] - s * (s + 1) * c[i];
         error += diff * diff;
     }
-    if (!(error <= 1e-16))
+    if (!(error <= spin_residual_squared))
         throw std::runtime_error("CI: root is not spin pure");
     return 2 * s + 1;
 }
