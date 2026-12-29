@@ -47,7 +47,7 @@ class VelocityVerlet : public cpu::Integrator, public cpu::TimestepProvider
     void invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx) override { build(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;
 
-    void destroy(const DestroyContext&) override { dt_ = initial_dt_; }
+    void destroy(const DestroyContext& /*ctx*/) override { dt_ = initial_dt_; }
 
   private:
     friend class AdaptiveTimestep;

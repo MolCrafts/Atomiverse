@@ -18,7 +18,7 @@ class AdaptiveTimestep final : public Component
     [[nodiscard]] std::string name() const override { return "adaptive_timestep"; }
     [[nodiscard]] int frequency() const override { return every_; }
     [[nodiscard]] int frequency_phase() const override { return every_ - 1; }
-    [[nodiscard]] bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     void launch(const LaunchContext& ctx) override { select_(ctx, ctx.step + 1); }
 
   private:

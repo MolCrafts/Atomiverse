@@ -223,7 +223,7 @@ def test_mask_and_unsupported_clocks():
     frame = _pair()
     with pytest.raises(ValueError, match="group_mask"):
         _driver(group_mask=2).run(frame, 0)
-    frame["atoms"].insert("group_mask", np.array([1, 2], dtype=np.int32))
+    frame["atoms"].insert("group_mask", np.array([1, 2], dtype=np.uint64))
     sim = _driver(group_mask=2)
     sim.run(frame, 0)
     assert sim.timestep > 0.04
