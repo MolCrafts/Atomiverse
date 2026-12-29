@@ -831,3 +831,39 @@ def cases(argument: str, rows: Iterable[Case]):
 def claiming(principle: str):
     """Parametrize a test over the methods that claim ``principle``."""
     return cases("method", (m for m in METHODS if principle in m.claims))
+
+
+def rigid_nvt_samples(rotation):
+    """36 dimers and 36 bent trimers with separate baths at unit temperature."""
+    z, y, x = np.indices((6, 6, 5)).reshape(3, -1)
+    tile = 4 * (3 * z + y // 2)
+    ids = tile + np.array([1, 1, 2, 2, 3, 1, 4, 4, 3, 3])[5 * (y % 2) + x]
+    spacing = 1.25
+    xyz = (np.column_stack([x, y, z]) + 0.5) * spacing
+    frame = System(
+        np.full(len(ids), 18),
+        xyz,
+        np.diag([5, 6, 6]) * spacing,
+        "lj",
+        columns={"body_id": ids.astype(np.uint64), "mass": np.ones(len(ids))},
+    ).frame()
+    driver = atv.md.MD(units="lj")
+    rb = atv.md.integrator.RigidNVT(1.0, 0.05, 0.002)
+    driver.set_integrator(rb)
+    driver.set_observer(atv.md.InitVelocity(1.0, 71))
+    driver.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    driver.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
+    driver.enable_profiling("off")
+    driver.run(frame, 3000)
+    # All intrabody edges in a ten-site tile, including each long diagonal.
+    a, b = np.array([(0, 1), (0, 5), (1, 5), (2, 3), (4, 8), (4, 9), (8, 9), (6, 7)]).T
+    lengths = np.linalg.norm(xyz[a] - xyz[b], axis=1)
+    while True:
+        driver.run(frame, 15)
+        atoms = frame["atoms"]
+        pos = np.column_stack([atoms[k] for k in "xyz"]).reshape(-1, 10, 3)
+        edges = pos[:, a] - pos[:, b]
+        cell = np.array([5, 6, 6]) * spacing
+        distances = np.linalg.norm(edges - cell * np.rint(edges / cell), axis=2)
+        assert np.max(np.abs(distances - lengths)) < 1e-8
+        yield rb.rotational_energy if rotation else rb.translational_energy

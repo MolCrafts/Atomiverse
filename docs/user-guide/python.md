@@ -3014,6 +3014,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_integrator` | `VelocityVerlet(dt)` | Symplectic integrator |
 | `set_integrator` | `NVELimit(dt, xmax)` | Limit each atom’s displacement during relaxation |
 | `set_integrator` | `NoseHooverNH(T, tau_T, P, tau_P, dt, drag=0, mtchain=3, mpchain=3, couple_axis=(True,True,True), T_stop=None)` | MTK NPT (`fix npt`) — replaces the plain integrator |
+| `set_integrator` | `RigidNVT(temperature, tau, dt, tchain=10, titer=1, order=3)` | [Rigid bodies](#rigid-bodies-at-constant-temperature) with separate translation and rotation baths |
 | `set_integrator` | `ParrinelloRahmanNPT(T, P, tau_T, tau_P, dt)` | Full-cell MTK NPT — cell tilts evolve; replaces the plain integrator (note the argument order) |
 | `set_observer` | `md.InitVelocity(T, seed)` | Maxwell-Boltzmann init |
 | `set_observer` | `md.ConstPotBO(eta)` | Call `bo.set_field(Ex, Ey, Ez)` [V/Å] before attachment for the [finite-field charge response](../tutorial/methods/md-electric-fields.md#neutral-electrode-python). Add `md.FixEfield(*E)` once via `set_evaluator` for the applied forces. |
@@ -3061,6 +3062,71 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `on("end_of_step").add` | `Thermo(freq)` | Thermodynamic output |
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory (CPU only) — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
+
+#### Rigid bodies at constant temperature
+
+Use one positive integer in `atoms.body_id` for each rigid body. IDs can
+have gaps and are independent of force-field types and bond exclusions.
+Each body needs at least two distinct sites with positive masses. If a
+body crosses a periodic face, supply the integer image counters `ix`,
+`iy` and `iz` so its unwrapped coordinates describe the intended shape.
+
+The example combines a dimer and a bent trimer in reduced units.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+xyz = np.array([[3.0, 3.0, 3.0], [4.125, 3.0, 3.0], [5.35, 3.3, 3.2], [6.52, 3.5, 3.4], [5.62, 4.4, 3.68]])
+for k, values in zip("xyz", xyz.T):
+    atoms.insert(k, values.copy())
+atoms.insert("mass", np.ones(5))
+atoms.insert("type_id", np.ones(5, dtype=np.uint64))
+atoms.insert("body_id", np.array([7, 7, 23, 23, 23], dtype=np.uint64))
+atoms.insert("tag", np.arange(1, 6, dtype=np.int32))
+frame["atoms"] = atoms
+
+md = atv.md.MD(units="lj")
+rigid = atv.md.integrator.RigidNVT(temperature=0.8, tau=0.05, dt=0.001)
+md.set_integrator(rigid)
+md.set_observer(atv.md.InitVelocity(0.8, 71))
+md.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+md.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
+md.run(frame, 8)
+print(rigid.body_ids, rigid.com_velocities, rigid.angular_velocities)
+print(rigid.translational_energy, rigid.rotational_energy, rigid.temperature)
+```
+
+Each live MD driver needs its own rigid integrator. You can reuse the
+integrator after the driver releases it. A new trajectory starts both
+thermostat chains from rest and projects site velocities onto rigid motion.
+For a linear body, the two transverse moments are equal. The order of
+the split rotations still matters at finite timestep. At setup the
+integrator uses the two largest components of the body direction to
+choose a transverse axis in their coordinate plane.
+
+Between calls to `run` on the same frame, you can translate a body,
+rewrap sites or resize the cell. Keep the image counters consistent
+with the new box. If the unwrapped site offsets and velocities stay the
+same, the body keeps its rotation axes and momenta. Changing the offsets
+or velocities projects the site velocities onto rigid motion again.
+Both chains keep their history when the mode counts stay the same.
+
+Body results are sorted by ID.
+Linear bodies have no spin about their axis. The Frame retains the evaluator's
+potential energy and atomic forces, including intrabody interactions unless
+the force model excludes them. The reported stress omits constraint corrections.
+
+Use a fixed three-dimensional box, one rank and one timestep. Do not add a
+thermostat, barostat, deformation or another constraint. Both `tau` and `dt`
+are positive times in run units. Set positive `tchain` and `titer` for the
+chain length and subcycles, and `order` to 3 or 5 for the number of stages.
+See [the two temperature conventions](../tutorial/ch11-ensembles.md#rigid-body-nvt).
 
 #### Harmonic angles
 

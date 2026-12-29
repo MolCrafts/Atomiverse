@@ -237,6 +237,8 @@ class MD:
         (the same scheme with a full, shearable cell matrix) *replace* the
         plain integrator — they integrate, thermostat and barostat in one
         step, so do not add a separate thermostat or barostat with them.
+        ``RigidNVT`` integrates all sites as rigid bodies in a fixed cell.
+        It has its own thermostat and uses the Frame's ``atoms.body_id``.
         ``NvtSllod`` likewise replaces the plain integrator and already
         thermostats peculiar velocities. Do not add a thermostat beside it.
         It runs on CPU and CUDA. The MPI launcher cannot carry it.
@@ -271,13 +273,14 @@ class MD:
             _cpp.NoseHooverNH,
             _cpp.ParrinelloRahmanNPT,
             _cpp.NvtSllod,
+            _cpp.RigidNVT,
         ):
             raise TypeError(
                 f"set_integrator expects VelocityVerlet, Brownian, NVELimit, NoseHooverNH, "
-                f"ParrinelloRahmanNPT, NvtSllod, or GearPC, got "
+                f"ParrinelloRahmanNPT, NvtSllod, RigidNVT, or GearPC, got "
                 f"{type(component).__name__}"
             )
-        if type(component) in (_cpp.Brownian, _cpp.NVELimit) and self.device != "cpu":
+        if type(component) in (_cpp.Brownian, _cpp.NVELimit, _cpp.RigidNVT) and self.device != "cpu":
             raise ValueError(f"{type(component).__name__} requires MD(device='cpu')")
         if gear_pc:
             self._require_same_device("GearPC", _GEAR_PC_TYPES[type(component)])
@@ -299,7 +302,10 @@ class MD:
         # takes an outside barostat.
         nh = type(component) is _cpp.NoseHooverNH
         pr = type(component) is _cpp.ParrinelloRahmanNPT
-        thermostats = type(component) is _cpp.Brownian or pr or (nh and component.tau_T > 0)
+        rigid = type(component) is _cpp.RigidNVT
+        if rigid and (self._deforming or getattr(self, "_barostatted", False)):
+            raise ValueError("RigidNVT requires a fixed box")
+        thermostats = rigid or type(component) is _cpp.Brownian or pr or (nh and component.tau_T > 0)
         barostats = pr or (nh and component.tau_P > 0)
         sllod = type(component) is _cpp.NvtSllod
         if self._deforming and (barostats or sllod):
@@ -324,6 +330,7 @@ class MD:
         self._integrator_thermostats = thermostats
         self._integrator_barostats = barostats
         self._nvt_sllod = sllod
+        self._rigid_nvt = rigid
         self._gear_pc = gear_pc
         self._built = False
         return self
@@ -424,6 +431,8 @@ class MD:
         its timestep overrides *dt*. Keep 1 + rate*t positive for engineering
         compression. Only one component may control the box.
         """
+        if getattr(self, "_rigid_nvt", False):
+            raise ValueError("RigidNVT requires a fixed box")
         if (
             self._deforming
             or getattr(self, "_barostatted", False)
@@ -450,6 +459,8 @@ class MD:
         Pressure targets are in the run's pressure unit (metal: bar,
         real: atm; positive means compressive).
         """
+        if getattr(self, "_rigid_nvt", False):
+            raise ValueError("RigidNVT requires a fixed box")
         if type(component) is not _cpp.BerendsenBarostat:
             raise TypeError(f"set_barostat expects BerendsenBarostat, got {type(component).__name__}")
         if self._deforming:
