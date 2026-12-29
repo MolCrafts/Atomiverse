@@ -69,6 +69,8 @@
 ::: ATV::cpu::md::FixOscillatingEfield
 ::: ATV::cpu::kAtomBodyId
 ::: ATV::cpu::kAtomGroupMask
+::: ATV::cpu::kAtomInducedDipole
+::: ATV::cpu::kInducedDipoleColumn
 ::: ATV::cpu::md::FixSmdCvel
 ::: ATV::cpu::md::FixSpringSelf
 ::: ATV::cpu::md::FixSpringTether
@@ -136,6 +138,8 @@
 ::: ATV::cpu::path::Rpmd::set_local_pile
 ::: ATV::cpu::path::Rpmd::tau_centroid
 ::: ATV::cpu::PimInducedDipole
+::: ATV::cpu::PimInducedDipole::dipole_tags
+::: ATV::cpu::PimInducedDipole::force_revision
 ::: ATV::cpu::ReaxFFBonds
 ::: ATV::cpu::Tersoff
 ::: ATV::cpu::VoronoiVolume
