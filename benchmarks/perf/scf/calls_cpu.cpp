@@ -333,6 +333,37 @@ ATV_CALL("hf-stability", waters, 8, {
     const auto hf = solved(rhf(), frame);
     return Stability{hf}.run().internal_eigenvalue;
 });
+ATV_PERF_CASE(s, {"scf.rohf-stability-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Real internal curvature of triplet O2 beside a def2-SVP water chain",
+                  {"default"}})
+{
+    const int count = s.size(8);
+    auto frame = oxygen(count);
+    const auto [up, down] = triplet(frame);
+    ROHF mf(BasisSet::Def2SVP, up, down);
+    mf.set_init_guess(InitGuess::MINAO);
+    mf.set_max_iter(200);
+    mf.set_convergence(1e-11, 1e-8);
+    mf.set_damping(0.);
+    mf.set_diis(12, 1);
+    mf.set_max_memory_mb(4000.);
+    if (s.threads() > 0)
+        mf.set_threads(s.threads());
+    mf.calc_energy(frame);
+    double root = 0.;
+    const auto sample = [&] { root = Stability<ROHF>(mf).run().internal_eigenvalue; };
+    s.warmup(sample);
+    s.measure(1, "call", sample);
+    s.metric("internal", root, "Ha");
+    if (count == 8)
+        s.check_oracle("internal", root, -0.02457532142712276, 1e-6, 0., "Ha",
+                       "PySCF 2.15.1 rohf_stability, spherical def2-SVP, one root, residual 1e-7 Ha");
+    else
+        s.check_invariant("finite", std::isfinite(root) ? 0. : 1., 0., "Ha", "Finite ROHF curvature");
+}
+
 ATV_CALL("rhf-gradient", waters, 16, { return magnitude(rhf().calc_forces(frame).forces); });
 // atv_perf run --case scf.rhf-ri-jk-cpu --size 12 --threads 1 --warmup 0 --repeats 1
 // 12 waters, def2-SVP, AMD EPYC 9655, best of five after warm-up. Native 8.10969 s, Python 8.33759 s,

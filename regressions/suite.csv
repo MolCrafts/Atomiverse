@@ -147,6 +147,7 @@ gpw.gpw-rpa,dft/periodic-drpa-urpa
 scf.rhf-minao,hartree-fock/hcore-minao-initial-guesses
 path.hremd-soft,sampling/h-remd-λ-ladder
 fem.elastic-modes,finite-elements/dynamics-vibration-modes
+scf.rohf-stability,hartree-fock/hf-stability-analysis
 scf.uhf-stability,hartree-fock/hf-stability-analysis
 path.dimer,optimization/dimer
 fem.tet4-nodal,finite-elements/linear-tetrahedron-4-nodes

@@ -53,6 +53,14 @@ and spin-mixing minima and flags. See the [UHF example](../tutorial/ch03-open-sh
 
 ::: ATV::cpu::scf::UHFStabilityResult
 
+For a real ROHF reference, `Stability<ROHF>{rohf}.run()` in C++ and
+`atv.scf.Stability(rohf).run()` in Python return the internal minimum and
+its flag. See [ROHF orbital stability](../tutorial/methods/scf-rohf.md#internal-orbital-stability).
+
+::: ATV::cpu::scf::Stability< ROHF >
+
+::: ATV::cpu::scf::ROHFStabilityResult
+
 ## UCCSD ground-state energy
 
 For the all-electron UCCSD ground state, pass a UHF reference with explicit
