@@ -1338,10 +1338,11 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core, IPADC2DensityResult
             else
                 integrals = pack.ERI.size() ? internal::ao2mo_block(pack.ERI, C, C, cv, co)
                                             : internal::ao2mo_block(pack.eri_working(), C, C, cv, co);
-            const auto occupied = xt::range(0, n_occ);
-            return {xt::transpose(xt::view(integrals, xt::range(n_occ, n_mo), occupied, xt::all(), xt::all()),
-                                  {3, 2, 0, 1}),
-                    xt::transpose(xt::view(integrals, occupied, occupied, xt::all(), xt::all()), {3, 2, 0, 1})};
+            return {
+                xt::transpose(xt::view(integrals, xt::range(n_occ, n_mo), xt::range(0, n_occ), xt::all(), xt::all()),
+                              {3, 2, 0, 1}),
+                xt::transpose(xt::view(integrals, xt::range(0, n_occ), xt::range(0, n_occ), xt::all(), xt::all()),
+                              {3, 2, 0, 1})};
         }
         const double gap = 2 * (eps(n_occ) - eps(n_occ - 1));
         if (!pack.ERI.size() && cache && gap > 0)
