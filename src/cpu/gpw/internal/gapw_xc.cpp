@@ -86,7 +86,7 @@ GapwXc::GapwXc(std::span<const std::pair<int, double>> shells, int points)
     for (int l = 0; l <= highest; ++l)
     {
         for (const auto& harmonic : real_spherical_harmonics_normalized(l))
-            sample(harmonic, l, angular_.data() + 4 * stride * mode++);
+            sample(harmonic, l, angular_.data() + mode++ * 4 * stride);
     }
 
     // Lebedev degree 29 integrates every triple exactly (maximum degree 3+3+6).
@@ -163,7 +163,7 @@ double GapwXc::evaluate(std::span<const double> density, std::span<double> poten
     constexpr int tile = 16;
     const auto coefficients = static_cast<std::size_t>(modes_) * terms_;
     const auto pitch = static_cast<std::size_t>(stride);
-    const auto columns = static_cast<std::size_t>(2 * modes_);
+    const auto columns = std::size_t{2} * modes_;
     scratch.resize(coefficients + columns * points + 5 * pitch * tile + pitch);
     double* c = scratch.data();
     double* moments = c + coefficients;
