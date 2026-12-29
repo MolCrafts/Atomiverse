@@ -384,8 +384,10 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
     xc.configure_spin(method);
     VeffBuilder veff;
     // The independent recheck below rejects any band above `target`; solve
-    // with the shared final-solve margin (convergence.h).
-    DavidsonSolver davidson(bands, final_band_solve_target(target, !spin && !smear), kFinalSolveSweeps, spin && smear);
+    // with the shared final-solve margin (convergence.h). Fixed spin
+    // also solves virtual minority bands up to the majority count.
+    // Retain clustered roots across restarts for either spin filling.
+    DavidsonSolver davidson(bands, final_band_solve_target(target, !spin && !smear), kFinalSolveSweeps, spin);
     DensityBuilder density;
     std::vector<AccReal> spectrum(smear ? ns * nk * bands : 0, static_cast<AccReal>(0));
     std::exception_ptr failure;

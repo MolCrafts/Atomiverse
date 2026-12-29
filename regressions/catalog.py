@@ -763,6 +763,23 @@ def _pw(frame, want):
     evaluator(make)(frame, want)
 
 
+def _pw_ts(frame, want):
+    """Keep the reciprocal basis and the Hirshfeld quadrature fixed under uniform strain."""
+
+    def make():
+        cutoff = 12 * (silicon_cell().volume / frame.box.volume()) ** (2 / 3)
+        si = atv.pw.UpfPseudopotential(str(Path(__file__).resolve().parents[1] / "tests/data/pw/Si_nlcc.upf"))
+        method = atv.pw.PW(potentials=[si], ecut_ry=cutoff, xc="PBE", dispersion=atv.pw.TS())
+        method.set_k_points(atv.pw.MonkhorstPack((2, 1, 1), gamma_centered=True, time_reversal=False))
+        method.set_grid([48] * 3)
+        method.set_mixing(0.25)
+        method.set_convergence(1e-10)
+        method.set_max_iter(150)
+        return method
+
+    evaluator(make)(frame, want)
+
+
 def _gapw(frame):
     atoms = frame["atoms"]
     tags = np.asarray(atoms["tag"], dtype=np.int32)
@@ -1173,6 +1190,7 @@ METHODS = [
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
     # plane waves
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
+    Method("ts", silicon_cell, _pw_ts, frozenset({FORCE, STRESS}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-rpa", hydrogen_cell, energy_only(_gpw_rpa), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),

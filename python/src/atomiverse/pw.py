@@ -58,10 +58,13 @@ To include periodic Grimme D2 with PBE on the same frame::
 
 CudaPW requires CUDA 12.4+. It takes fixed
 occupations or ``set_smearing("fermi_dirac")``, closed-shell or spin-polarized, on
-any k mesh. CUDA TS needs the Gamma point alone with Fermi-Dirac and is standalone only.
+any k mesh. CUDA TS requires standalone restricted Gamma calculations
+with Fermi–Dirac occupations.
 
-Use ``dispersion=TS()`` with PW or CudaPW for restricted Gamma PBE,
-Fermi–Dirac smearing and UPF atomic densities (H through Ar). PWResult
+Use ``dispersion=TS()`` with PBE and norm-conserving UPF atomic densities
+(H through Ar). PW accepts fixed or Fermi–Dirac occupations on any supported
+k mesh, restricted or collinear. TS uses the total valence density, and
+both spin channels see the same dispersion potential. PWResult
 includes the explicit correction in ``ts_energy_ha``, site volumes in Bohr³
 in ``ts_volumes`` and dimensionless effective/free ratios in ``ts_ratios``.
 
