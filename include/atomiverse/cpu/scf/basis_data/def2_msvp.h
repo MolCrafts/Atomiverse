@@ -3,7 +3,8 @@
 ///
 /// Grimme et al., J. Chem. Phys. 143, 054107 (2015), doi:10.1063/1.4927476.
 /// H loses p polarization and uses rescaled s exponents. B–Ne have a
-/// refitted core and an extra s shell. All other rows are def2-SVP.
+/// refitted core and an extra s shell. Other elements follow the split-valence
+/// contractions, including a contracted f polarization shell on Ba.
 #pragma once
 
 #include "atomiverse/cpu/scf/basis_data/def2_svp.h"
@@ -482,6 +483,12 @@ inline const std::vector<AtomBasis>& def2_msvp()
             {2, {1.5079273157}, {1.0}},
             {2, {0.443}, {1.0}},
         };
+        // Retain the published amplitudes even for single primitives.
+        table[38].shells[8].coeff[0] = 0.448183;         // Sr d
+        table[40].shells[1].coeff[0] = 0.8852158439;     // Zr s
+        table[45].shells[1].coeff[0] = 0.87495110714057; // Rh s
+        table[56].shells[8].coeff[0] = 0.365977;         // Ba d
+        table[56].shells.push_back({3, {10.0, 3.2, 1.0, 0.32}, {0.073, 0.210, 0.350, 0.360}});
         return table;
     }();
     return data;

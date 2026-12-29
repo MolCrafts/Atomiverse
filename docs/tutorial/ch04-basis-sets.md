@@ -371,12 +371,21 @@ needs data for every element. For open shells, specify spin counts
 after core removal and molecular charge. The read-only `electron_count`
 is zero before the first solve.
 
+The gradient includes the analytic derivative of the ECP matrix. The
+comparisons below test total energies only.
+
+| Quantity | Engine | PySCF |
+|---|---:|---:|
+| \(E\)(I₂, def2-SVP+ECP) / Ha | −593.31618188 | −593.31618188 |
+| \(E\)(AuH, def2-SVP+ECP) / Ha | −135.34256701 | −135.34256701 |
+
 ### The modified split-valence basis
 
 [Grimme et al. (2015)](https://doi.org/10.1063/1.4927476) introduced
 def2-mSVP for PBEh-3c. Hydrogen has two s shells with modified exponents
 and no p shell. B through Ne use refitted [4s, 2p, 1d] contractions.
-The remaining covered elements use def2-SVP contractions. Ce through Lu
+The other rows follow the def2-SVP family. The Ba row includes an additional
+contracted f shell compared with the built-in def2-SVP table. Ce through Lu
 have no rows and raise `RuntimeError`.
 
 For example, a PBE calculation on HI keeps 26 electrons after removing
@@ -408,14 +417,6 @@ result = mf.calc_energy(frame)
 assert mf.converged() and mf.electron_count == 26
 print(result.energy_ha)
 ```
-
-The gradient includes the analytic derivative of the ECP matrix. The
-comparisons below test total energies only.
-
-| Quantity | Engine | PySCF |
-|---|---:|---:|
-| \(E\)(I₂, def2-SVP+ECP) / Ha | −593.31618188 | −593.31618188 |
-| \(E\)(AuH, def2-SVP+ECP) / Ha | −135.34256701 | −135.34256701 |
 
 ## Basis-set superposition error
 
