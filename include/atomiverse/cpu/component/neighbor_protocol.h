@@ -51,6 +51,10 @@ class NeighborConsumer
     /// @return Cutoff radius [Å]; `0` = no cutoff declared.
     [[nodiscard]] virtual AccReal neighbor_cutoff() const = 0;
 
+    /// @brief Prepare cell-dependent storage before halo refresh or rebuild.
+    /// @param frame Current geometry, including any deformation since the last force.
+    virtual void prepare_neighbor_cell(const Frame& /*unused*/) const {}
+
     [[nodiscard]] virtual NeighborListMode neighbor_list_mode() const { return NeighborListMode::Half; }
 
     /// @brief Require neighbour rows centred on ghosts as well as owners.

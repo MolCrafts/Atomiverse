@@ -571,6 +571,7 @@ void Runtime::cache_verlet_comm_()
                 verlet_.neighbor->validate_coverage(*consumer, verlet_.neighbor_comp->name(), c->name());
             if (consumer->requires_ghost_neighbor_rows() && consumer->neighbor_list_mode() != NeighborListMode::Full)
                 throw std::runtime_error("ghost-centred half neighbour lists are not supported");
+            verlet_.consumers.push_back(consumer);
             want_ghost_rows |= consumer->requires_ghost_neighbor_rows();
             want_half |= consumer->neighbor_list_mode() == NeighborListMode::Half;
             want_full |= consumer->neighbor_list_mode() == NeighborListMode::Full;
@@ -599,6 +600,9 @@ void Runtime::cache_verlet_comm_()
 
 void Runtime::apply_ghost_cutoff_()
 {
+    // A sub-skin deformation can change reciprocal storage even if the CSR survives.
+    for (const auto* consumer : verlet_.consumers)
+        consumer->prepare_neighbor_cell(*frame_);
     if (verlet_.neighbor)
         verlet_.neighbor->activate(context_);
     // A wider coordinate dependency needs the same relative-displacement

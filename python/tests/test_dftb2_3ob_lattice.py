@@ -10,7 +10,7 @@ converted with 27.211386245988 eV/Ha. Energy SCC is from detailed.out [Ha].
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
@@ -166,6 +166,7 @@ def test_coincident_periodic_atoms():
         model().calc_energy(frame)
 
 
+@needs("ATV_BUILD_POTENTIALS")
 def test_driver_uses_registered_image_rows():
     d = model()
     frame = crystal(1)
@@ -185,6 +186,24 @@ def test_driver_requires_neighbor_list():
         atv.Evaluate(units="metal").set_evaluator(model()).run(frame)
 
 
+def test_cell_tilt_refreshes_reciprocal_vectors_at_fixed_volume():
+    d = model()
+    frame = crystal(1)
+    original = frame.box
+    d.calc_stress(frame)
+    cell = np.array(original.matrix)
+    cell[0, 1] += 0.4
+    frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
+    fresh = model()
+    expected = fresh.calc_stress(frame)
+    np.testing.assert_allclose(d.calc_stress(frame), expected, atol=1e-12, rtol=0)
+    assert d.last_energy() == pytest.approx(fresh.last_energy(), abs=1e-10, rel=0)
+    frame.box = original
+    xx, yy, zz, xy, xz, yz = d.calc_stress(frame)
+    np.testing.assert_allclose([xx, xy, xz, xy, yy, yz, xz, yz, zz], PINS[1][4], atol=1e-5, rtol=0)
+    assert d.last_energy() == pytest.approx(PINS[1][0], abs=1e-5, rel=0)
+
+
 def test_changed_cell_and_ewald_split_refresh_the_same_method():
     d = model()
     d.calc_energy(crystal(1))
@@ -195,9 +214,33 @@ def test_changed_cell_and_ewald_split_refresh_the_same_method():
     assert d.last_energy() == pytest.approx(PINS[1][0], abs=1e-5, rel=0)
 
 
+@needs("ATV_BUILD_POTENTIALS")
 def test_driver_rejects_short_neighbor_list():
     frame = crystal(1)
     frame.meta["units_style"] = "metal"
     driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
     with pytest.raises(RuntimeError, match="cutoff"):
         driver.set_evaluator(model()).run(frame)
+
+
+@needs("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")
+def test_deform_expands_reciprocal_table_before_attached_force():
+    frame = crystal(1)
+    frame.meta["units_style"] = "metal"
+    atoms = frame["atoms"]
+    for axis in "xyz":
+        atoms["v" + axis] = np.zeros(6)
+    atoms["mass"] = np.array([12.0, 16.0, 14.0, 1.0, 1.0, 1.0])
+    atoms["tag"] = np.arange(1, 7, dtype=np.int32)
+    atoms["type_id"] = np.ones(6, dtype=np.uint32)
+    d = model()
+    dt = 1e-6
+    sim = atv.md.MD(dt=dt, units="metal")
+    sim.set_neighbor(atv.neighbor.NeighborList(d.neighbor_cutoff, 0.3)).set_evaluator(d)
+    sim.set_deform("erate", (5.30 / 5.17 - 1) / dt, dt, 0)
+    sim.run(frame, 1)
+    assert frame.box.matrix[0][0] == pytest.approx(5.30)
+    fresh = model()
+    expected = fresh.calc_forces(frame.copy())
+    assert d.last_energy() == pytest.approx(fresh.last_energy(), abs=1e-10, rel=0)
+    np.testing.assert_allclose(np.column_stack([frame["atoms"]["f" + a] for a in "xyz"]), expected, atol=1e-9, rtol=0)

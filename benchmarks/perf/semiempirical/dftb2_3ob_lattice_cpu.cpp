@@ -1,8 +1,6 @@
 /// @file benchmarks/perf/semiempirical/dftb2_3ob_lattice_cpu.cpp
 /// @brief Formamide crystal at Γ. --size n repeats the six-atom motif n times along each lattice vector.
-/// Pilot on AMD EPYC 9655, one thread, n=5 (750 atoms). Python Evaluate.run took
-/// 7.60 s and DFTB+ 26.1 took 23.03 s for energy, forces and stress, one run each.
-/// Native case: atv_perf run --case semiempirical.dftb2_3ob_lattice.cpu --size 5 --threads 1
+/// Native case: atv_perf run --case semiempirical.dftb2-3ob-lattice-cpu --size 5 --threads 1
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
@@ -12,7 +10,7 @@
 namespace
 {
 using namespace atv_perf;
-ATV_PERF_CASE(s, {"semiempirical.dftb2_3ob_lattice.cpu",
+ATV_PERF_CASE(s, {"semiempirical.dftb2-3ob-lattice-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "DFTB2 3ob periodic formamide, energy, charges, forces and stress",
@@ -56,6 +54,7 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2_3ob_lattice.cpu",
     auto run = [&] { eval.run(frame); };
     s.warmup(run);
     s.measure(1, "call", run);
+    s.metric("energy", model.last_energy(), "eV");
     s.metric("scc_iterations", model.last_scc_iterations(), "count");
     s.check_invariant("charge_residual", model.last_scc_residual(), model.tol(), "e", "Maximum SCC residual");
 }

@@ -527,6 +527,7 @@ class DFTB2 : public cpu::Semiempirical,
     bool phase_wants_stress(ATV::scc::Phase /*phase*/) const override { return false; }
 
   private:
+    void prepare_neighbor_cell(const Frame& frame) const override;
     /// Solves @p frame, which is in the electronic unit profile. A cluster is made whole meanwhile.
     void compute(Frame& frame, bool forces, bool stress, bool history_step, Runtime* host,
                  const LaunchContext* launch_ctx = nullptr);

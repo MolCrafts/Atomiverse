@@ -188,6 +188,14 @@ std::optional<int> DFTB2::predictor_order() const
 
 void DFTB2::reset_predictor() { workspace_->recorded = workspace_->next = 0; }
 
+void DFTB2::prepare_neighbor_cell(const Frame& frame) const
+{
+    if (!workspace_->gamma_3ob)
+        workspace_->prepare_spin(frame);
+    else
+        workspace_->gamma_3ob->prepare_cell(frame.box);
+}
+
 void DFTB2::build_on(Runtime& rt)
 {
     workspace_->prepare_dispersion(rt.frame());
@@ -452,8 +460,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const int n_at_launch = f.nlocal();
     const auto species = f.span(kAtom_atomic_number);
     const auto& prepared = workspace_->spin_species;
-    if (!host || (as_neighbor_consumer() && !workspace_->gamma_3ob) ||
-        prepared.size() != static_cast<std::size_t>(n_at_launch) ||
+    if (!host || prepared.size() != static_cast<std::size_t>(n_at_launch) ||
         !std::equal(prepared.begin(), prepared.end(), species.data()))
         workspace_->prepare_spin(f);
     const auto& shells = workspace_->shells;

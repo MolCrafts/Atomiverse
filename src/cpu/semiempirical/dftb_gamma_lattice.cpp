@@ -14,11 +14,6 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 
-// Column-major GEMM. Declared here rather than pulled in through an array
-// library for the same reason `eigensolve.h` spells out its LAPACK bindings by
-// hand: this is one call on raw buffers and it must accumulate (beta = 1)
-// straight into γ instead of materialising an N×N temporary.
-
 namespace ATV::cpu::semiempirical::internal
 {
 
@@ -150,10 +145,7 @@ void GammaLattice::add_reciprocal_(double recip_pref)
     const double* kz = ewald_.kz();
     const double* kw = ewald_.kw();
     const int ni = n_;
-    const auto n = static_cast<std::size_t>(n_);
     // Column-major (k-fastest) so the GEMM is Aᵀ·B on Kb×N operands.
-    for (auto* panel : {&cs, &sn, &csw, &snw})
-        panel->resize(kBlock * n);
     const double one = 1.0;
     for (std::size_t k0 = 0; k0 < nk; k0 += kBlock)
     {
@@ -194,33 +186,34 @@ void GammaLattice::prepare_screened(const double* u_eV, const Box& box)
     short_cutoff_ = short_range_cutoff(u_min);
 
     prepare_cell(box);
+}
+
+bool GammaLattice::same_cell(const Box& box) const
+{
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int j = 0; j < 3; ++j)
+            if (cell_(i, j) != box.cell()(i, j))
+                return false;
+    }
+    return volume_ == box.volume();
+}
+
+void GammaLattice::prepare_cell(const Box& box)
+{
+    if (!(box.volume() > 0.0) || !std::isfinite(box.volume()))
+        throw std::runtime_error("GammaLattice: periodic γ needs a cell of positive volume");
+    if (same_cell(box))
+        return;
+    ewald_.rebuild(box.inv_cell());
+    const auto n = static_cast<std::size_t>(n_);
     for (auto* axis : {&x_, &y_, &z_})
         axis->resize(n);
     g_.resize(n * n);
     for (auto* panel : {&cs, &sn, &csw, &snw})
         panel->resize(kBlock * n);
-}
-
-void GammaLattice::prepare_cell(const Box& box)
-{
-    const double volume = box.volume();
-    if (!(volume > 0.0) || !std::isfinite(volume))
-        throw std::runtime_error("GammaLattice: periodic γ needs a cell of positive volume");
-
-    bool changed = volume_ != volume;
-    for (int i = 0; i < 3; ++i)
-    {
-        for (int j = 0; j < 3; ++j)
-            changed |= cell_(i, j) != box.cell()(i, j);
-    }
-    if (changed)
-    {
-        if (volume_ != 0. && u_.empty())
-            throw std::logic_error("GammaLattice: rebuild after changing the cell");
-        ewald_.rebuild(box.inv_cell());
-        volume_ = volume;
-        cell_ = box.cell();
-    }
+    volume_ = box.volume();
+    cell_ = box.cell();
 }
 
 template <class Visit>
@@ -260,12 +253,15 @@ void GammaLattice::refresh_points(const double* x, const double* y, const double
     const auto n = static_cast<std::size_t>(n_);
     const double real_cutoff = real_cutoff_;
     const double* u_eV = u_.data();
-    prepare_cell(box);
+    if (volume_ == 0. && u_.empty())
+        prepare_cell(box); // First point-charge refresh is the build.
+    else if (!same_cell(box))
+        throw std::logic_error("GammaLattice: rebuild after changing the cell");
     const double volume = volume_;
-    x_.assign(x, x + n);
-    y_.assign(y, y + n);
-    z_.assign(z, z + n);
-    g_.assign(n * n, 0.);
+    std::copy_n(x, n, x_.begin());
+    std::copy_n(y, n, y_.begin());
+    std::copy_n(z, n, z_.begin());
+    std::ranges::fill(g_, 0.);
     auto at = [&](std::size_t a, std::size_t b) -> double& { return g_[a * n + b]; };
 
     const double C = u_.empty() ? 1. : units::coulomb;

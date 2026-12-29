@@ -99,6 +99,8 @@ class GammaLattice
     static double short_range_cutoff(double u_min_eV);
     /// Reserve storage for the given cell and atomic Hubbard energies [eV].
     void prepare_screened(const double* u_eV, const Box& box);
+    /// Rebuild reciprocal storage at the neighbor boundary, before force launch.
+    void prepare_cell(const Box& box);
     void refresh_points(const double* x, const double* y, const double* z, const Box& box,
                         const DftbImages* images = nullptr);
 
@@ -158,7 +160,7 @@ class GammaLattice
   private:
     template <class Visit>
     void walk_row(int a, const DftbImages* images, double cutoff_sq, Visit&& visit) const;
-    void prepare_cell(const Box& box);
+    [[nodiscard]] bool same_cell(const Box& box) const;
     void add_reciprocal_(double recip_pref);
     void add_cluster_gradient_(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const;
     void add_reciprocal_gradient_(double coulomb, const double* dq, double* fx, double* fy, double* fz,

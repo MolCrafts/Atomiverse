@@ -144,3 +144,16 @@ TEST(GammaLattice, RefreshPointsWithFullImageRowsIsIndependentOfEwaldSplit)
             EXPECT_NEAR(short_split.pair(a, b), long_split.pair(a, b), 1e-8);
     }
 }
+
+TEST(GammaLattice, RefreshPointsRequiresPreparedScreenedCell)
+{
+    // ceil(2 alpha sqrt(-log accuracy) Lx / 2π) rises from 4 to 5.
+    GammaLattice kernel(1, 12., 1e-12);
+    const double u[]{11.};
+    const double origin[]{0.};
+    kernel.prepare_screened(u, cpu::Box(Mat3::diagonal(5.17, 5.26, 4.19)));
+    const cpu::Box expanded(Mat3::diagonal(5.30, 5.26, 4.19));
+    EXPECT_THROW(kernel.refresh_points(origin, origin, origin, expanded), std::logic_error);
+    kernel.prepare_cell(expanded);
+    EXPECT_NO_THROW(kernel.refresh_points(origin, origin, origin, expanded));
+}
