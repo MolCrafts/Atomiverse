@@ -62,7 +62,7 @@ void Metadynamics1D::invalidate_inputs(InputChange /*unused*/, const BuildContex
 void Metadynamics1D::launch(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
-    const bool stress = (compact_ || rmsd_) && ctx.stress_requested;
+    const bool stress = (compact_ != nullptr || rmsd_ != nullptr) && ctx.stress_requested;
     const bool need_gradient = ctx.forces_requested || stress;
     internal::Tuple tuple{};
     if (compact_)

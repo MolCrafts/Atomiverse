@@ -165,7 +165,7 @@ TEST(Metadynamics1D, BuildRejectsRmsdWithoutAngstromCoordinates)
     cpu::Frame f(1);
     cpu::Context ctx;
     cpu::bias::Metadynamics1D meta(std::make_unique<cpu::bias::RmsdCV>(f), .1, .25, 300);
-    for (auto style : {"si", "lj"})
+    for (const auto* style : {"si", "lj"})
     {
         ctx.units = units::from_style(style);
         EXPECT_THROW(meta.build({ctx, f}), std::invalid_argument);
@@ -199,8 +199,10 @@ TEST(Metadynamics1D, LaunchAddsSelectedRmsdForcesAndVirialAfterReordering)
     ctx.exec.trial_evaluation = true;
     constexpr double dilation = 1.125;
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
         for (int i = 0; i < n; ++i)
             f.span(key)[i] *= dilation;
+    }
     // For one hill centered at zero, F_i = V (x_i - q_i) / (N sigma²).
     const double v = .1 * std::exp(-14. / n);
     const double factor = 2 * v / n;

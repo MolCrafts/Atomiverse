@@ -28,7 +28,9 @@ ATV_PERF_CASE(s, {"md.rmsd-metadynamics-cpu",
     cpu::Frame reference(width * width * width);
     int row = 0;
     for (int i = margin; i < side - margin; ++i)
+    {
         for (int j = margin; j < side - margin; ++j)
+        {
             for (int k = margin; k < side - margin; ++k, ++row)
             {
                 const int index = (i * side + j) * side + k;
@@ -36,8 +38,11 @@ ATV_PERF_CASE(s, {"md.rmsd-metadynamics-cpu",
                 for (auto key : {kAtom_x, kAtom_y, kAtom_z})
                     reference.span(key)[row] = initial.span(key)[index];
             }
+        }
+    }
     cpu::bias::Metadynamics1D bias(std::make_unique<cpu::bias::RmsdCV>(reference), .1, .25, 300, 10, 2);
-    cpu::Frame frame(initial), restart(initial);
+    cpu::Frame frame(initial);
+    cpu::Frame restart(initial);
     cpu::md::MD sim;
     sim.set_units("metal");
     sim.set_neighbor(cpu::NeighborList<>{liquid::kCutoff, 2.});
@@ -58,7 +63,8 @@ ATV_PERF_CASE(s, {"md.rmsd-metadynamics-cpu",
     s.metric("atoms", initial.nlocal(), "count");
     s.metric("selected", row, "count");
     s.metric("hills", static_cast<double>(bias.n_hills()), "count");
-    s.check_invariant("hill-count", std::abs(static_cast<double>(bias.n_hills()) - (steps - 1) / 2), 0, "count",
+    const BigInt expected = (steps - 1) / 2;
+    s.check_invariant("hill-count", std::abs(static_cast<double>(bias.n_hills()) - expected), 0, "count",
                       "One hill on every odd step from step three");
     s.check_invariant("finite", std::isfinite(bias.last_bias_energy()) ? 0 : 1, 0, "flag", "Finite final bias");
 }
