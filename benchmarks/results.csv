@@ -33,7 +33,7 @@ component.integrator.velocity-verlet,cpu,"50,000 atoms",,,,LAMMPS,,1.95,,2026-12
 component.kspace.ewald,cpu,"46,656 atoms",,,,LAMMPS 20250722,,2.38,,2026-12-27
 component.kspace.fmm,cpu,,,,,LAMMPS,,1.75,,2026-12-28
 component.kspace.pme,cpu,"46,656 atoms",,,,LAMMPS,,17.77,,2026-12-28
-component.kspace.pppm,cpu,,,,,LAMMPS,,2.46,,2026-12-28
+component.kspace.pppm,cpu,"46,656 ions, staggered 50^3 mesh, 10 steps",1,AMD EPYC 9655 96-Core Processor,0.244232,LAMMPS 20250722 Update 4,0.3003,1.23,387a9d045,2026-12-29
 component.kspace.pppm,cuda,,,,,LAMMPS,,41.20,,2026-12-28
 component.optimizer.cg-fletcher-reeves,cpu,,,,,OpenMM,,5.44,,2026-12-27
 component.optimizer.cg-fletcher-reeves,cuda,,,,,OpenMM,,6.93,,2026-12-27

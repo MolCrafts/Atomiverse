@@ -212,6 +212,12 @@ ATV_COMPONENT("optimizer.steepest-descent", kCrystal, backend::minimizer::Steepe
 // Long-range Coulomb terms
 ATV_COMPONENT("kspace.ewald", kIonic, backend::KSpaceEwald{::atv_perf::component::kSplitting, 1e-4});
 ATV_COMPONENT("kspace.pme", kNoGradientIonic, backend::KSpacePME{::atv_perf::component::kSplitting, 0.8, 6});
+// atv_perf run --case component.kspace.pppm-cpu --variant staggered --size 36 --threads 1
+// 46,656 alternating ions at density 0.8, order 5, 50³ grid, alpha 0.9, cutoff 3.5, skin 0.3.
+// AMD EPYC 9655, one thread, 10 warm-up + 10 NVE steps (dt 1e-5), best of five alternating trials.
+// PPPM took 0.244232 s here and 0.300300 s in LAMMPS 22 Jul 2025 Update 4 (pppm/stagger ik,
+// KISS FFT, pair_modify table 0). Python MD profiles gave 0.236781 s for PPPM and 0.457065 s
+// for the loop, against 0.834851 s for the same loop in LAMMPS. One-minute load ranged from 126 to 148.
 ATV_PERF_CASE(s, {"component.kspace.pppm-cpu",
                   atv_perf::Backend::cpu,
                   atv_perf::Scope::kernel,

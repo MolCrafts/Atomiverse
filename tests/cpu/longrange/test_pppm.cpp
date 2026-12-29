@@ -255,6 +255,7 @@ TEST(KSpacePPPM, LaunchForcesMatchFiniteDifferenceEnergy)
 TEST(KSpacePPPM, LaunchHonoursForceAndStressRequestsIndependently)
 {
     lr_test::expect_force_and_stress_requests_independent(cpu::KSpacePPPM{0.5, 0.7, 6});
+    lr_test::expect_force_and_stress_requests_independent(cpu::KSpacePPPM{0.5, 0.7, 6, std::nullopt, true});
 }
 
 TEST(KSpacePPPM, LaunchVirialTraceIsNegativeAffineEnergyDerivative)
@@ -271,6 +272,8 @@ TEST(KSpacePPPM, LaunchIsBitReproduciblePerThreadCount)
 {
     lr_test::expect_launch_bit_reproducible_per_thread_count(
         [] { return cpu::KSpacePPPM(0.35, /*grid_spacing=*/0.47, /*order=*/5); });
+    lr_test::expect_launch_bit_reproducible_per_thread_count(
+        [] { return cpu::KSpacePPPM(0.35, 0.47, 5, std::nullopt, true); });
 }
 #endif
 
@@ -407,13 +410,14 @@ TEST(KSpacePPPM, LaunchAveragesStaggeredMeshesAfterMove)
     // run 0 pe, fx and pxx * volume / 1.6021765e6. The second position
     // of the pair exchanges the meshes by translating both ions by (1,1,1).
     cpu::Frame frame(2);
-    frame.box = cpu::Box::cubic(30);
+    frame.box = cpu::Box::cubic(28);
     cpu::Context ctx;
     ctx.units = units::from_style(units::Style::metal);
     cpu::KSpacePPPM original(0.32, 2.0, 5, std::nullopt, true);
     original.build({ctx, frame});
     cpu::KSpacePPPM mesh(std::move(original));
     ASSERT_TRUE(mesh.staggered());
+    frame.box.set_cell(Mat3::diagonal(30, 30, 30)); // Refresh the influence after moving the plans.
     for (int shift : {0, 1})
     {
         for (int i = 0; i < 2; ++i)
