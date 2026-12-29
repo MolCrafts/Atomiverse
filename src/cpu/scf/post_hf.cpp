@@ -1179,9 +1179,9 @@ void CCSD<Method>::prepare_reference()
     {
         if (mf.density_fitting() == RI::J || (mf.density_fitting() == RI::None && mf.coulomb() == Coulomb::RI))
             throw std::invalid_argument("UCCSD requires exact integrals or JK fitting on the UHF reference");
-        if (mf.density_fitting() == RI::JK && (mf.periodic() || mf.coulomb() == Coulomb::CFMM || !mf.ecp().empty() ||
-                                               mf.x2c() || !mf.point_charges().empty() || mf.solvent_eps_ > 0 ||
-                                               mf.mom() != MomStyle::Off || mf.is_cpmd() || mf.is_xl_bomd()))
+        if (mf.density_fitting() == RI::JK &&
+            (mf.coulomb() == Coulomb::CFMM || !mf.ecp().empty() || mf.x2c() || !mf.point_charges().empty() ||
+             mf.solvent_eps_ > 0 || mf.mom() != MomStyle::Off || mf.is_cpmd() || mf.is_xl_bomd()))
             throw std::invalid_argument("DF-UCCSD requires molecular all-electron ground-state UHF");
     }
     if constexpr (std::is_same_v<Method, RHF>)
