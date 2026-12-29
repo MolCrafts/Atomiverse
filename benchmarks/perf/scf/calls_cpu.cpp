@@ -276,7 +276,7 @@ ATV_CALL("ri-mp2", waters, 8, {
     hf.set_density_fitting(RI::JK);
     return MP2{hf}.calc_energy(frame).e_tot;
 });
-ATV_CALL("ri-ump2", oxygen, 8, {
+ATV_CALL("ri-ump2", oxygen, 9, {
     const auto [up, down] = triplet(frame);
     UHF hf{BasisSet::Def2SVP, up, down};
     hf.set_density_fitting(RI::JK);

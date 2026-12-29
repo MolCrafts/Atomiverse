@@ -392,8 +392,8 @@ GradientResult MP2<Method>::calc_forces(Frame& frame, const SCFInitialGuess* gue
     }
     if (mf.density_fitting() != RI::None)
     {
-        throw std::invalid_argument("MP2::calc_forces: RI-MP2 gradients are not implemented — set "
-                                    "ri=RI::None");
+        throw std::invalid_argument("MP2::calc_forces: RI-MP2 gradients are not implemented — use "
+                                    "set_density_fitting(RI::None)");
     }
     if (frozen_ != 0)
     {

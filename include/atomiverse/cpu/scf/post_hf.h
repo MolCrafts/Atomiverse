@@ -44,8 +44,9 @@ class UHF;
 /// @brief Canonical MP2 on a mean-field reference.
 ///
 /// `set_frozen` and `set_spin_scaling` choose what the correlation sum counts.
-/// Closed-shell `RHF`/`RKS` → RMP2 or RI-MP2; `UHF` → UMP2; `ROHF` → ROMP2.
-/// `forces` is the nuclear gradient of E_HF + E_corr.
+/// Closed-shell `RHF`/`RKS` → RMP2 or RI-MP2; `UHF` → UMP2 or RI-UMP2; `ROHF` → ROMP2.
+/// Fitted UHF uses all electrons and reuses the J or JK fit for the energy [Hartree].
+/// `calc_forces` requires unfitted, unscaled, all-electron RHF or UHF.
 /// @tparam Method Concrete mean-field type (`RHF`, `UHF`, `ROHF`, `RKS`, …).
 template <typename Method>
 class MP2

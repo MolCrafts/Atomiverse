@@ -98,7 +98,7 @@ Constructors
     X2C-1e core in energies and analytic forces. The read-only ``x2c``
     property reports the choice. ECP centers and Hessians are incompatible
     with X2C. Property operators remain untransformed.
-    For energies set ``rhf.ri`` to ``"J"`` to fit
+    For energies use ``rhf.set_density_fitting("J")`` to fit
     Coulomb only, ``"JK"`` to fit Coulomb and exchange, or ``"none"`` (default)
     for exact integrals. The supported ``rhf.aux_basis`` is
     ``"def2-universal-jkfit"``. With Cartesian g shells, force calculations
@@ -111,7 +111,9 @@ Constructors
     N_e = sum(Z - N_core) - charge: n_alpha = (N_e + M - 1)/2 and
     n_beta = (N_e - M + 1)/2. ``n_alpha + n_beta`` must equal the frame's
     N_e; a mismatch raises ``ValueError`` at ``calc_energy`` / ``calc_forces``, once the
-    frame fixes N_e.
+    frame fixes N_e. Use ``uhf.set_density_fitting("JK")`` for fitted
+    Coulomb and spin exchange or ``"J"`` to keep exact exchange.
+    Read the selection from ``density_fitting`` and ``aux_basis``.
 
 ``RKS(basis, xc, charge=0, tol=1e-9, max_iter=100)``
     Closed-shell Kohn-Sham DFT.
@@ -179,10 +181,10 @@ Constructors
     ``set_spin_scaling(os_scale, ss_scale)`` weights the raw channels as
     ``e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss``.
     Use (1.2, 1/3) for SCS or (1.3, 0) for SOS.
-    On CPU both fitted RHF modes reuse the same auxiliary basis for RI-MP2
+    Fitted RHF and UHF reuse their J or JK fit for MP2 energies only
     and set ``result.ri`` to true. The fit is rebuilt for each new geometry.
     The total, correlation, opposite-spin and same-spin energies in
-    ``MP2Result`` and the reference energy from ``rhf.energy()`` are in Hartree.
+    ``MP2Result`` and the reference energy from ``mf.energy()`` are in Hartree.
     ``frame.meta["energy"]`` holds the correlated total in the Frame's declared
     units (eV for ``electronic``, kcal/mol for ``real``). ``set_frozen(n)`` excludes the
     ``n`` lowest occupied orbitals from the correlation sum.

@@ -874,29 +874,45 @@ MP2Result ri_ump2_energy(const internal::IntegralView& ints, const SlaterDetermi
     using Spin = SlaterDeterminant::Spin;
     // The determinant checks each MO count against its energy and occupation
     // vectors, and both coefficient matrices have the same number of AO rows.
-    const auto transform = [&](Spin spin) {
-        const int no = det.n_electrons(spin);
-        const int nv = static_cast<int>(det.orbital_energies(spin).size()) - no;
-        if (no < 0 || nv < 0)
-            throw std::invalid_argument("RI-UMP2: invalid spin population");
-        if (no == 0 || nv == 0)
-            return std::vector<double>{};
-        return fitted_ov(ints, B, det.coefficients(spin), no, 0);
+    struct ChannelFit
+    {
+        const RealVector& eps;
+        int no;
+        int nv;
+        std::vector<double> x;
     };
-    const auto alpha = transform(Spin::alpha);
-    const auto beta = transform(Spin::beta);
+    const auto channel = [&](Spin spin) {
+        const int no = det.n_electrons(spin);
+        const auto& eps = det.orbital_energies(spin);
+        const int nv = static_cast<int>(eps.size()) - no;
+        const auto& occ = det.occupations(spin);
+        for (std::size_t i = 0; i < occ.size(); ++i)
+        {
+            if (occ[i] != (i < static_cast<std::size_t>(no) ? 1. : 0.))
+                throw std::invalid_argument("RI-UMP2: expected occupied columns followed by virtual columns");
+        }
+        return ChannelFit{eps, no, nv, {}};
+    };
+    auto alpha = channel(Spin::alpha);
+    auto beta = channel(Spin::beta);
+    const bool ab = alpha.no && alpha.nv && beta.no && beta.nv;
+    const bool aa = alpha.no > 1 && alpha.nv > 1;
+    const bool bb = beta.no > 1 && beta.nv > 1;
+    if (ab)
+        channel_gap(alpha.eps, alpha.no, beta.eps, beta.no);
+    if (aa)
+        channel_gap(alpha.eps, alpha.no, alpha.eps, alpha.no);
+    if (bb)
+        channel_gap(beta.eps, beta.no, beta.eps, beta.no);
+    if (aa || ab)
+        alpha.x = fitted_ov(ints, B, det.coefficients(Spin::alpha), alpha.no, 0);
+    if (bb || ab)
+        beta.x = fitted_ov(ints, B, det.coefficients(Spin::beta), beta.no, 0);
     const int nq = static_cast<int>(B.shape(1));
-    const auto contract = [&](Spin left, Spin right, const auto& x, const auto& y) {
-        const bool same = left == right;
-        const int no = det.n_electrons(left);
-        const int nj = det.n_electrons(right);
-        const auto& l = det.orbital_energies(left);
-        const auto& r = det.orbital_energies(right);
-        const int nv = static_cast<int>(l.size()) - no;
-        const int nb = static_cast<int>(r.size()) - nj;
-        if (x.empty() || y.empty() || (same && (no < 2 || nv < 2)))
-            return 0.;
-        channel_gap(l, no, r, nj);
+    const auto contract = [&](const ChannelFit& left, const ChannelFit& right) {
+        const bool same = &left == &right;
+        const auto& [l, no, nv, x] = left;
+        const auto& [r, nj, nb, y] = right;
         const auto stride = static_cast<std::size_t>(nq);
         double sum = 0;
 #pragma omp parallel reduction(+ : sum)
@@ -926,8 +942,8 @@ MP2Result ri_ump2_energy(const internal::IntegralView& ints, const SlaterDetermi
         }
         return sum;
     };
-    const double os = contract(Spin::alpha, Spin::beta, alpha, beta);
-    const double ss = contract(Spin::alpha, Spin::alpha, alpha, alpha) + contract(Spin::beta, Spin::beta, beta, beta);
+    const double os = ab ? contract(alpha, beta) : 0.;
+    const double ss = (aa ? contract(alpha, alpha) : 0.) + (bb ? contract(beta, beta) : 0.);
     const double corr = os_scale * os + ss_scale * ss;
     const double total = e_scf_ha + corr;
     if (!std::isfinite(os) || !std::isfinite(ss) || !std::isfinite(corr) || !std::isfinite(total))

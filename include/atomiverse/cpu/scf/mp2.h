@@ -2,7 +2,7 @@
 /// @brief Canonical MP2 correlation energy (public API).
 ///
 /// User path: `MP2{rhf}.calc_energy(frame)` (closed-shell RMP2 / RI-MP2),
-/// `MP2{uhf}.calc_energy(frame)` (UMP2), or `MP2{rohf}.calc_energy(frame)` (ROMP2). Scales live
+/// `MP2{uhf}.calc_energy(frame)` (UMP2 / RI-UMP2), or `MP2{rohf}.calc_energy(frame)` (ROMP2). Scales live
 /// on `MP2`, not on the mean-field method. This header exposes only the
 /// `MP2Result` value type; the AO→MO transform kernels are private workspace
 /// declared in `internal/ao2mo.h`.
