@@ -76,6 +76,10 @@ the rows. To add a component, include its header in `catalog_cpu.cpp` and
 
 ### md
 
+`atv_perf run --case md.rmsd-metadynamics-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5 --json -`
+took 0.519113 s at best on one AMD EPYC 9655 thread for 50,653 atoms (6,859 fitted, 49 hills).
+The closed-form dilation and Gaussian reference checks accuracy only.
+
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
 | `md.rmsd-metadynamics-cpu` | `md/rmsd_metadynamics_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `rmsd` | Wall time for `--steps` (100) velocity Verlet steps of a metal-unit LJ liquid with well-tempered RMSD metadynamics on the tagged interior, `--size`³ atoms (37). Each sample starts with the same coordinates and empty history. Setup is untimed. |
