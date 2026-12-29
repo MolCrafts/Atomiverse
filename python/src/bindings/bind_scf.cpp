@@ -695,7 +695,8 @@ void bind_scf(nb::module_& m)
         "Isolated D3(BJ) energy and analytic forces in physical run units. "
         "PBE defaults, elemental Z=1..103, cutoffs in Bohr. Nonnegative s9 scales "
         "the optional ATM correction (40 Bohr per edge), which requires a "
-        "NeighborList covering all cutoffs. No periodic images or stress.")
+        "NeighborList covering all cutoffs. Use positive skin at equality or a larger cutoff. "
+        "No periodic images or stress.")
         .def(nb::init<double, double, double, double, double, double, double>(), nb::arg("s6") = 1.0,
              nb::arg("s8") = 0.7875, nb::arg("a1") = 0.4289, nb::arg("a2") = 4.4407, nb::arg("cn_cutoff") = 40.0,
              nb::arg("pair_cutoff") = 60.0, nb::arg("s9") = 0.0)
@@ -707,7 +708,8 @@ void bind_scf(nb::module_& m)
         "Isolated D3(0) energy and analytic forces in physical run units. "
         "PBE defaults, elemental Z=1..103, cutoffs in Bohr. Nonnegative s9 scales "
         "the optional ATM correction (40 Bohr per edge), which requires a "
-        "NeighborList covering all cutoffs. No periodic images or stress.")
+        "NeighborList covering all cutoffs. Use positive skin at equality or a larger cutoff. "
+        "No periodic images or stress.")
         .def(nb::init<double, double, double, double, double, double, double>(), nb::arg("s6") = 1.0,
              nb::arg("s8") = 0.722, nb::arg("rs6") = 1.217, nb::arg("rs8") = 1.0, nb::arg("cn_cutoff") = 40.0,
              nb::arg("pair_cutoff") = 60.0, nb::arg("s9") = 0.0)

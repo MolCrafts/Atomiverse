@@ -36,8 +36,9 @@
 
 namespace ATV::cpu
 {
+class Frame;
 struct LaunchContext;
-}
+} // namespace ATV::cpu
 
 namespace ATV::cpu::gpw
 {
@@ -131,7 +132,8 @@ struct D3ZeroDamping
 /// `dftd3_pbe` / `dftd3_pbe_bj` keeps its distinct CN and radius conventions.
 ///
 /// The atoms stand in open space. Mounted ATM uses the registered half list.
-/// Standalone evaluations use a CellList covering all active cutoffs.
+/// Without a covering list, isolated two-body and standalone evaluations
+/// use a half list of overlapping intervals along the molecule's longest axis.
 struct D3MolecularWorkspace
 {
     D3MolecularWorkspace();
@@ -151,6 +153,11 @@ struct D3MolecularWorkspace
     /// @param n Atom count.
     /// @param s9 Dimensionless ATM scale, zero to omit triple storage.
     void resize(std::size_t n, double s9 = 0);
+    /// @brief Read elemental Z and coordinates into the prepared buffers.
+    /// @param frame Molecular geometry in run length units.
+    /// @param to_bohr Bohr per run length unit.
+    /// @param unwrap Restore the image offsets of mounted atoms.
+    void read_frame(const Frame& frame, double to_bohr, bool unwrap);
     /// @brief Molecular D3 energy and forces for the stored geometry.
     /// @param ref Molecular reference set.
     /// @param s6 C6 scale. @param s8 C8 scale. @param a1 BJ scale.

@@ -16,17 +16,19 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numeric>
+#include <optional>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/planewave/internal/d3.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/gpw/basis_data/dftd3_reference.h"
 #include "atomiverse/cpu/gpw/internal/dispersion_pairs.h"
-#include "atomiverse/cpu/neighbor/cell_list.h"
+#include "atomiverse/cpu/neighbor/nearest_pairs.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
-#include "atomiverse/cpu/potentials/pair_loop.h"
 
 namespace ATV::cpu::gpw
 {
@@ -812,76 +814,45 @@ const D3MolecularReference& d3_molecular_reference()
 /// Half list of the atoms at their positions in Bohr, without a cell.
 struct D3MolecularWorkspace::Neighbors
 {
-    Frame frame{0};
-    CellList cells{1, 0};
     PairList list;
     D3Result triple;
-    std::vector<unsigned char> seen;
 
-    void refresh(const std::vector<std::array<double, 3>>& points, double reach)
+    // Without a provider, share the sorted atom indices among all forward
+    // rows. A separation above reach on any axis excludes the pair. Sorting
+    // costs O(n log n), then a sliding window builds the rows in O(n) space
+    // without growing a pair arena as atoms move.
+    void refresh(const std::vector<Vec3>& points, double reach)
     {
         const int n = static_cast<int>(points.size());
-        if (frame.nlocal() != n)
-            frame = Frame(n);
-        const auto x = frame.span(kAtom_x);
-        const auto y = frame.span(kAtom_y);
-        const auto z_column = frame.span(kAtom_z);
-        for (int i = 0; i < n; ++i)
+        auto& order = list.neighbors;
+        std::iota(order.begin(), order.end(), 0);
+        Vec3 extent{};
+        for (int d = 0; d < 3; ++d)
         {
-            x[i] = points[i][0];
-            y[i] = points[i][1];
-            z_column[i] = points[i][2];
+            const auto [lo, hi] = std::ranges::minmax_element(points, {}, [d](const Vec3& p) { return p[d]; });
+            extent[d] = (*hi)[d] - (*lo)[d];
         }
-        cells.init(frame, reach);
-        cells.build(frame);
-        cells.refresh_half(frame, n, list);
+        const auto axis = std::ranges::max_element(extent) - extent.begin();
+        const auto coordinate = [&](int i) { return points[i][axis]; };
+        std::ranges::sort(order, {}, coordinate);
+        int end = 0;
+        for (int row = 0; row < n; ++row)
+        {
+            const int i = order[row];
+            while (end < n && coordinate(order[end]) - coordinate(i) <= reach)
+                ++end;
+            list.ilist[row] = i;
+            list.firstneigh[i] = row + 1;
+            list.numneigh[i] = end - row - 1;
+        }
     }
 
-    std::pair<const PairList*, const int*> select(const std::vector<Vec3>& points, double reach,
-                                                  const LaunchContext* mounted, double to_bohr)
-    {
-        const PairList* candidates = &list;
-        const int* owner = nullptr;
-        if (mounted)
-        {
-            const double cutoff = reach / to_bohr;
-            candidates = &md::PairLoop::covering_list(*mounted, cutoff * cutoff, "Molecular D3 ATM");
-            if (mounted->frame.nghost())
-            {
-                const auto& md = mounted->runtime.md;
-                if (!md.image_owner || md.image_owner_rows != mounted->frame.n_total())
-                    throw std::runtime_error("Molecular D3 ATM requires every atom on one process");
-                owner = md.image_owner;
-            }
-        }
-        else
-        {
-            // The list excludes its outer radius, D3 cutoffs include theirs.
-            refresh(points, reach * (1 + 1e-12));
-        }
-        return {candidates, owner};
-    }
-
-    /// Call `visit(i, j, v, r2)` with v from j to i for each pair within the cutoff.
+    /// Use one image to identify each pair, then measure its open-space distance.
     template <class Visit>
-    void for_each(const PairList& candidates, const int* owner, const std::vector<std::array<double, 3>>& points,
-                  double cutoff, Visit&& visit)
+    void for_each(const std::optional<NearestPairs>& mounted, const std::vector<Vec3>& points, double cutoff,
+                  Visit&& visit) const
     {
-        if (owner)
-            std::ranges::fill(seen, 0);
-        candidates.for_each_pair([&](int i, int j) {
-            // The runtime maps periodic copies to the current owned rows. Only
-            // the open geometry of those rows contributes, once in either order.
-            if (owner)
-            {
-                j = owner[j];
-                if (i == j)
-                    return;
-                const auto slot = pair_slot(std::min(i, j), std::max(i, j));
-                if (seen[slot])
-                    return;
-                seen[slot] = true;
-            }
+        const auto pair = [&](int i, int j) {
             std::array<double, 3> v{};
             double r2 = 0;
             for (int d = 0; d < 3; ++d)
@@ -891,7 +862,14 @@ struct D3MolecularWorkspace::Neighbors
             }
             if (r2 <= cutoff * cutoff)
                 visit(i, j, v, r2);
-        });
+        };
+        if (!mounted)
+        {
+            list.for_each_pair(pair);
+            return;
+        }
+        for (int i = 0; i < mounted->list().inum; ++i)
+            mounted->for_each(i, [&](int j, double, double, double, double) { pair(i, j); });
     }
 };
 
@@ -906,12 +884,17 @@ D3MolecularWorkspace::D3MolecularWorkspace(const D3MolecularWorkspace& other)
 
 void D3MolecularWorkspace::resize(std::size_t n, double s9)
 {
-    s9_ = s9 < std::numeric_limits<double>::epsilon() ? 0 : s9;
-    if (s9_ != 0)
+    auto& list = neighbors_->list;
+    list.inum = static_cast<int>(n);
+    list.neighbors.resize(n);
+    list.ilist.resize(n);
+    list.firstneigh.resize(n);
+    list.numneigh.resize(n);
+    s9_ = s9;
+    if (s9_ > 0)
     {
         atm_.resize(static_cast<int>(n), nullptr);
         neighbors_->triple.forces.resize(n);
-        neighbors_->seen.resize(atm_.pairs.size());
     }
     z.resize(n);
     pos.resize(n);
@@ -919,6 +902,28 @@ void D3MolecularWorkspace::resize(std::size_t n, double s9)
     dedcn.resize(n);
     weight.resize(n);
     derivative.resize(n);
+}
+
+void D3MolecularWorkspace::read_frame(const Frame& frame, double to_bohr, bool unwrap)
+{
+    const int n = frame.nlocal();
+    if (z.size() != static_cast<std::size_t>(n))
+        throw std::runtime_error("Molecular D3: population changed, rebuild the mounted Potential");
+    if (!n)
+        return;
+    const auto numbers = frame.span(kAtom_atomic_number);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto zz = frame.span(kAtom_z);
+    const ImageInt* image = nullptr;
+    if (unwrap && frame.has("atoms", "image") && !frame.block("atoms").unset("image"))
+        image = frame.span(kAtom_image).data();
+    for (int i = 0; i < n; ++i)
+    {
+        const auto shift = image ? cpu::internal::image_offset(frame.box, image, i) : ATV::Vec3::zeros();
+        z[i] = numbers[i];
+        pos[i] = {(x[i] + shift[0]) * to_bohr, (y[i] + shift[1]) * to_bohr, (zz[i] + shift[2]) * to_bohr};
+    }
 }
 
 namespace
@@ -1043,12 +1048,21 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
     }
     if (n == 0)
         return;
-    const bool triples = s9_ != 0;
+    const bool triples = s9_ > 0;
     const double edge_cutoff = triples ? std::max(pair_cutoff, kAtmCutoff) : pair_cutoff;
     const double reach = std::max(cn_cutoff, edge_cutoff);
-    const auto [candidates, owner] = neighbors_->select(pos, reach, triples ? mounted : nullptr, to_bohr);
+    std::optional<NearestPairs> candidates;
+    const double cutoff = reach / to_bohr;
+    const auto* list = mounted ? mounted->runtime.md.pair_list : nullptr;
+    if (list && list->cutoff >= cutoff && list->cutoff + mounted->runtime.md.neighbor_skin > cutoff)
+        candidates.emplace(*mounted, NeighborListMode::Half, cutoff, "Molecular D3");
+    else if (mounted && triples)
+        throw std::runtime_error("Molecular D3 ATM needs a NeighborList covering all cutoffs with positive skin "
+                                 "or a larger neighbor cutoff");
+    else
+        neighbors_->refresh(pos, reach);
     // Every contribution within the independent CN cutoff survives.
-    neighbors_->for_each(*candidates, owner, pos, cn_cutoff,
+    neighbors_->for_each(candidates, pos, cn_cutoff,
                          [&](std::size_t i, int j, const std::array<double, 3>&, double r2) {
                              if (r2 < 1e-12)
                                  throw std::invalid_argument("Molecular D3: coincident atomic positions");
@@ -1065,7 +1079,7 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
         for (auto& images : atm_.images)
             images.clear();
     }
-    neighbors_->for_each(*candidates, owner, pos, edge_cutoff,
+    neighbors_->for_each(candidates, pos, edge_cutoff,
                          [&](std::size_t i, int j, const std::array<double, 3>& v, double r2) {
                              auto& row = rows[z[j]];
                              if (row.atom != i)
@@ -1133,7 +1147,7 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
         energy += triple.energy;
     }
     // Contract the entire CN chain.
-    neighbors_->for_each(*candidates, owner, pos, cn_cutoff,
+    neighbors_->for_each(candidates, pos, cn_cutoff,
                          [&](std::size_t i, int j, const std::array<double, 3>& v, double r2) {
                              const double r = std::sqrt(r2);
                              const double rc = ref.rcov[z[i]] + ref.rcov[z[j]];

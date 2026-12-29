@@ -4,7 +4,6 @@
 #include "atomiverse/core/dispersion/internal/d3_zero.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include <stdexcept>
 
@@ -42,20 +41,7 @@ void D3BJ::prepare_(const Frame& frame)
 void D3BJ::evaluate_(const Frame& frame, double to_bohr, const LaunchContext* mounted)
 {
     auto& ws = impl_->workspace;
-    if (ws.z.size() != static_cast<std::size_t>(frame.nlocal()))
-        throw std::runtime_error("D3BJ: population changed; rebuild the mounted Potential");
-    if (frame.nlocal())
-    {
-        const auto z = frame.span(kAtom_atomic_number);
-        const auto x = frame.span(kAtom_x);
-        const auto y = frame.span(kAtom_y);
-        const auto zz = frame.span(kAtom_z);
-        for (std::size_t i = 0; i < ws.z.size(); ++i)
-        {
-            ws.z[i] = z[i]; // Elemental Z, never the ECP effective nuclear charge.
-            ws.pos[i] = {x[i] * to_bohr, y[i] * to_bohr, zz[i] * to_bohr};
-        }
-    }
+    ws.read_frame(frame, to_bohr, mounted != nullptr);
     ws.evaluate(gpw::d3_molecular_reference(), s6_, s8_, a1_, a2_, cn_cutoff_, pair_cutoff_, impl_->result.energy,
                 impl_->result.forces, nullptr, 0, mounted, to_bohr);
 }
@@ -109,7 +95,6 @@ void D3BJ::build(const BuildContext& ctx)
 void D3BJ::invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx) { build(ctx); }
 void D3BJ::launch(const LaunchContext& ctx)
 {
-    const cpu::internal::OpenPositions open(ctx.frame);
     evaluate_(ctx.frame, impl_->mounted.to_bohr, &ctx);
     publish_(ctx.frame, ctx.forces_requested && ctx.runtime.exec.forces_requested, true);
 }

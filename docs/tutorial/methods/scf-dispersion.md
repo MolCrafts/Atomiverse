@@ -21,8 +21,8 @@ Use `D3BJ` for Becke–Johnson damping or `D3Zero` for zero damping.
 Both default to PBE pair parameters and `s9=0` (two-body dispersion).
 Set the dimensionless scale `s9=1` to include the Axilrod–Teller–Muto
 (ATM) term once per distinct triple. You can inspect the read-only
-`s9` property. A finite nonnegative fraction scales the energy and
-forces of the three-body term by the same fraction.
+`s9` property. Every finite positive value scales both the energy and
+forces of the three-body term. Only zero disables it.
 
 This example evaluates an isolated C–N–O triangle. It needs the HF,
 Evaluate, potentials and neighbor modules. No basis set or SCF is required.
@@ -49,8 +49,10 @@ for correction in (atv.scf.D3BJ(s9=1), atv.scf.D3Zero(s9=1)):
 Supply elemental `atomic_number` values from 1 through 103. The constructor
 cutoffs `cn_cutoff` (40 Bohr) and `pair_cutoff` (60 Bohr) are independent.
 Every ATM edge must be at most 40 Bohr, even if the pair cutoff is shorter.
-With ATM enabled, register a neighbor list covering the largest of these
-three cutoffs in the run's length units. Here 32 Å covers 60 Bohr.
+For any positive `s9`, set the neighbor cutoff to at least the largest of
+these three cutoffs in the run's length units. The list excludes its outer
+radius, so an equal cutoff requires a positive skin. With zero skin, use
+a strictly larger cutoff. Here 32 Å exceeds 60 Bohr.
 Only owned atoms contribute, once each, even if the list contains images.
 The calculation supplies no stress.
 

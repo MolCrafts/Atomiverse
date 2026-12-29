@@ -84,9 +84,9 @@ def _frame(numbers, xyz):
     return molpy.Frame({"atoms": atoms}, meta={"units_style": "electron"}, box=molpy.Box.cube(200))
 
 
-def _driver(potential, cutoff=60):
+def _driver(potential, cutoff=60, skin=0.3):
     driver = atv.Evaluate(units="electron")
-    driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.3))
+    driver.set_neighbor(atv.neighbor.NeighborList(cutoff, skin))
     return driver.set_evaluator(potential)
 
 
@@ -155,3 +155,31 @@ def test_atm_closing_edge_and_moved_frame(potential):
     again, force = _result(driver, permuted)
     assert again == pytest.approx(energy, rel=1e-11, abs=0)
     np.testing.assert_allclose(force, forces[[2, 0, 1]], rtol=1e-11, atol=1e-24)
+
+
+@pytest.mark.parametrize("potential", [atv.scf.D3BJ, atv.scf.D3Zero])
+@pytest.mark.parametrize("cutoff,skin", [(40, 0.3), (40.1, 0)])
+def test_atm_inclusive_edge_and_positive_scale(potential, cutoff, skin):
+    # simple-dftd3 1.7.0, dftd3_get_dispersion for this CNO triangle,
+    # PBE with s9=1 and hard cutoffs 2/40/40 Bohr. No pair term survives.
+    frame = _frame([6, 7, 8], [[0, 2, 0], [-20, 0, 0], [20, 0, 0]])
+    for scale in (1, 1e-17):
+        driver = _driver(potential(pair_cutoff=2, s9=scale), cutoff, skin)
+        for x in (20, 20.01, 20):
+            np.asarray(frame["atoms"]["x"])[2] = x
+            energy, forces = _result(driver, frame)
+            if x > 20:
+                assert energy == 0
+                np.testing.assert_array_equal(forces, 0)
+            else:
+                assert energy / scale == pytest.approx(-6.083784578619787e-11, rel=1e-11, abs=0)
+                assert forces[1, 0] / scale == pytest.approx(1.3459612905745287e-11, rel=1e-11, abs=0)
+
+
+@pytest.mark.parametrize("potential", [atv.scf.D3BJ, atv.scf.D3Zero])
+def test_atm_rejects_exclusive_list_boundary(potential):
+    frame = _frame([6, 7, 8], [[0, 2, 0], [-20, 0, 0], [20, 0, 0]])
+    with pytest.raises(RuntimeError, match="skin"):
+        _driver(potential(pair_cutoff=2, s9=1), 40, 0).run(frame)
+    with pytest.raises(RuntimeError, match=r"[Nn]eighbor"):
+        atv.Evaluate(units="electron").set_evaluator(potential(s9=1e-17)).run(frame)

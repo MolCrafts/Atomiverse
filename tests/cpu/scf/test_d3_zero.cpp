@@ -121,6 +121,7 @@ TEST(D3Zero, LaunchAccumulatesAtmWithAndWithoutForces)
     cells.refresh_half(f, 3, list);
     list.cutoff = 60;
     ctx.md.pair_list = &list;
+    ctx.md.neighbor_skin = cells.skin();
     D3Zero d3{1, .722, 1.217, 1, 40, 60, 1};
     d3.build({ctx, f});
     for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})

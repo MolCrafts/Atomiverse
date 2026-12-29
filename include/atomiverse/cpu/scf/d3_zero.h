@@ -3,7 +3,6 @@
 #pragma once
 #include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/potential.h"
-#include <limits>
 #include <memory>
 #include <string>
 
@@ -33,11 +32,9 @@ class D3Zero final : public cpu::Potential, public NeighborConsumer
 
     /// @brief Three-body scale. @return Dimensionless ATM prefactor.
     [[nodiscard]] double s9() const { return s9_; }
-    /// @brief Require a half list for mounted ATM. @return Consumer or null for two-body evaluation.
-    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
-    {
-        return s9_ >= std::numeric_limits<double>::epsilon() ? this : nullptr;
-    }
+    /// @brief Mounted ATM requires a half list covering all cutoffs, with positive skin at equality.
+    /// @return Consumer or null for two-body evaluation.
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return s9_ > 0 ? this : nullptr; }
     /// @brief Coverage is checked after run units are known. @return No unit-independent cutoff hint.
     [[nodiscard]] AccReal neighbor_cutoff() const override { return 0; }
     /// @brief Component name. @return "d3zero".
