@@ -1498,6 +1498,10 @@ dipole unknowns at fixed reciprocal grid.
 
 ### Joint solve with open z
 
+The read-only `joint.boundary` property reports `Boundary.conducting` by
+default for Ewald, `Boundary.slab` for open z, and `None` for the
+two-argument finite-cell solver.
+
 Choose `Boundary.slab` for a film that repeats in x and y. The box can
 still wrap atoms along z. The electrostatics follows each atom's unwrapped
 height \(z+H_{zz}i_z\), so changing the empty space above a film leaves
@@ -1529,6 +1533,7 @@ joint = atv.md.DipoleElectrodeJoint(
     1e-20,
     boundary=atv.md.DipoleElectrodeJoint.Boundary.slab,
 )
+assert joint.boundary == atv.md.DipoleElectrodeJoint.Boundary.slab
 joint.add_electrode(1, -0.35)
 joint.add_electrode(2, 0.60)
 joint.set_thole(0.0)

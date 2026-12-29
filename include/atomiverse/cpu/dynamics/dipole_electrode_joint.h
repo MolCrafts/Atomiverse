@@ -30,6 +30,7 @@ struct PairList;
 class Box; // frame/box.h — Spans holds a non-owning pointer
 namespace md
 {
+struct ForceRows;
 struct PairTotals;
 
 /// @brief Joint electrode \(Q\) + electrolyte induced-dipole Component.
@@ -68,9 +69,17 @@ class DipoleElectrodeJoint : public cpu::Component, public cpu::NeighborConsumer
     /// @param boundary Conducting 3D (default) or slab with open z.
     DipoleElectrodeJoint(double eta, std::vector<double> alpha_by_type, double beta, double cutoff, double accuracy,
                          Boundary boundary = Boundary::conducting);
+    /// @brief Electrostatic boundary of the direct solve.
+    /// @return The Ewald boundary, or `std::nullopt` for the finite-cell iteration.
+    [[nodiscard]] std::optional<Boundary> boundary() const noexcept
+    {
+        if (std::holds_alternative<std::monostate>(waves_))
+            return std::nullopt;
+        return std::holds_alternative<Slab>(waves_) ? Boundary::slab : Boundary::conducting;
+    }
     /// @brief Does this mode tally electrostatic forces?
     /// @return True for the periodic constructor.
-    [[nodiscard]] bool provides_force() const override { return !std::holds_alternative<std::monostate>(waves_); }
+    [[nodiscard]] bool provides_force() const override { return boundary().has_value(); }
     /// @brief Ewald uses a global matrix on one process.
     /// @return True for either Ewald boundary.
     [[nodiscard]] bool requires_full_frame() const override { return provides_force(); }
@@ -78,7 +87,7 @@ class DipoleElectrodeJoint : public cpu::Component, public cpu::NeighborConsumer
     /// @return This consumer in slab mode, otherwise null.
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
     {
-        return std::holds_alternative<Slab>(waves_) ? this : nullptr;
+        return boundary() == Boundary::slab ? this : nullptr;
     }
     /// @brief Required real-space list coverage.
     /// @return Image cutoff [Å].
@@ -296,8 +305,8 @@ class DipoleElectrodeJoint : public cpu::Component, public cpu::NeighborConsumer
     void solve_periodic_();
     /// @brief Stores charges, group totals and residuals of the solution; returns its energy.
     double stationary_energy_();
-    void real_forces_(const LaunchContext& ctx, const Spans& s, PairTotals& totals) const;
-    void wave_forces_(const LaunchContext& ctx, const Spans& s, PairTotals& totals);
+    void real_forces_(const ForceRows* forces, const Spans& s, PairTotals& totals) const;
+    void wave_forces_(const ForceRows* forces, const Spans& s, PairTotals& totals);
     /// @brief Inner PIM SCC; updates `last_mu_`. Returns max |\(\Delta\mu\)|.
     double scc_mu_(const Spans& s);
     /// @brief Field of all charges on the polarizable rows.

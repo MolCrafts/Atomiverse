@@ -1203,6 +1203,7 @@ void bind_md(nb::module_& m)
              "Project electrode charge to zero in finite mode. Ewald always neutralizes the entire system.")
         .def("set_xy_image_range", &Joint::set_xy_image_range, nb::arg("range"),
              "Sum this many periodic images on each side along x and y.")
+        .def_prop_ro("boundary", &Joint::boundary, "Ewald boundary, or None for the finite-cell iteration.")
         .def_prop_ro("thole_a", &Joint::thole_a)
         .def_prop_ro("tol", &Joint::tol)
         .def_prop_ro("dipole_tol", &Joint::dipole_tol)

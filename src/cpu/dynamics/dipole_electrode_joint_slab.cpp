@@ -7,10 +7,9 @@ namespace ATV::cpu::md
 namespace
 {
 // The initial charges need not be neutral. Only geometry sets the resolution.
-double open_span(const Frame& frame, std::vector<double>& height)
+double open_span(const Frame& frame, const StorageReal* z, std::vector<double>& height)
 {
     const auto image = frame.span(kAtom_image);
-    const auto z = frame.span(kAtom_z);
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         height[i] = z[i] + frame.box.cell()(2, 2) * image(i, 2);
@@ -27,7 +26,7 @@ std::span<const GhostField> DipoleElectrodeJoint::declare_ghosts() const
     static constexpr GhostField fields[]{GhostField::read_each_step(kAtom_x, "joint slab"),
                                          GhostField::read_each_step(kAtom_y, "joint slab"),
                                          GhostField::read_each_step(kAtom_z, "joint slab")};
-    if (!as_neighbor_consumer())
+    if (boundary() != Boundary::slab)
         return {};
     return fields;
 }
@@ -38,7 +37,7 @@ void DipoleElectrodeJoint::prepare_slab_(const Frame& frame, Slab& slab) const
     longrange::internal::validate_slab(frame.box.is_orthorhombic(), frame.nlocal(), cell_[0], cell_[1], cell_[2], 0);
     const auto n = static_cast<size_t>(frame.nlocal());
     slab.height.resize(n);
-    slab.span = open_span(frame, slab.height) + 1 / beta_;
+    slab.span = open_span(frame, frame.span(kAtom_z), slab.height) + 1 / beta_;
     slab.grid.emplace(cell_[0], cell_[1], slab.span, beta_, slab.accuracy);
     slab.normal.resize(n * slab.grid->nodes.size());
     slab.zero_real.resize(slab.normal.size());
@@ -57,7 +56,7 @@ void DipoleElectrodeJoint::refresh_slab_(const LaunchContext& ctx, Slab& slab, S
             throw std::runtime_error("joint slab requires single-rank image owners");
         s.owner = md.image_owner;
     }
-    if (!slab.grid || open_span(ctx.frame, slab.height) > slab.span)
+    if (!slab.grid || open_span(ctx.frame, s.z, slab.height) > slab.span)
         throw std::runtime_error("rebuild joint slab after increasing the occupied z span");
     s.height = slab.height.data();
 

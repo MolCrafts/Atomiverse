@@ -61,7 +61,7 @@ void DipoleElectrodeJoint::prepare_periodic_(const BuildContext& ctx)
     for (int a = 0; a < 3; ++a)
     {
         cell_[a] = frame.box.length(a);
-        if (!frame.box.is_orthorhombic() || (!periodic_axes_[a] && (a != 2 || !as_neighbor_consumer())) ||
+        if (!frame.box.is_orthorhombic() || (!periodic_axes_[a] && (a != 2 || boundary() != Boundary::slab)) ||
             !(cell_[a] > 0 && std::isfinite(cell_[a])) || cutoff_ / cell_[a] >= std::numeric_limits<int>::max() - 1)
         {
             throw std::invalid_argument("joint Ewald requires an orthorhombic cell periodic in xy (also z for 3D) with "
@@ -149,8 +149,10 @@ void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx)
         for (int a = 0; a < 3; ++a)
             last_mu_[3 * static_cast<size_t>(i) + a] = mi_[i] < 0 ? 0 : state_[mi_[i] + a];
     }
-    real_forces_(ctx, s, totals);
-    wave_forces_(ctx, s, totals);
+    const ForceRows rows{f.span(kAtom_fx), f.span(kAtom_fy), f.span(kAtom_fz)};
+    const auto* forces = ctx.forces_requested ? &rows : nullptr;
+    real_forces_(forces, s, totals);
+    wave_forces_(forces, s, totals);
     totals.flush_to(ctx);
     last_joint_iters_ = 1;
     last_joint_converged_ = true;
@@ -295,11 +297,8 @@ void DipoleElectrodeJoint::real_curvature_(const Spans& s)
     });
 }
 
-void DipoleElectrodeJoint::real_forces_(const LaunchContext& ctx, const Spans& s, PairTotals& totals) const
+void DipoleElectrodeJoint::real_forces_(const ForceRows* forces, const Spans& s, PairTotals& totals) const
 {
-    AccReal* fx = ctx.frame.span(kAtom_fx);
-    AccReal* fy = ctx.frame.span(kAtom_fy);
-    AccReal* fz = ctx.frame.span(kAtom_fz);
     const auto* charge = s.charge;
     for_each_real_pair_(s, [&](int i, int j, const Vec& t, double weight, const electrodes::internal::JointRadial& k) {
         const Vec l = moment_(i);
@@ -317,14 +316,14 @@ void DipoleElectrodeJoint::real_forces_(const LaunchContext& ctx, const Spans& s
         }
         for (int a = 0; a < 6; ++a)
             totals.virial.v[a] += force[row[a]] * t[col[a]];
-        if (i == j || !ctx.forces_requested)
+        if (i == j || !forces)
             return;
-        fx[i] += force[0];
-        fy[i] += force[1];
-        fz[i] += force[2];
-        fx[j] -= force[0];
-        fy[j] -= force[1];
-        fz[j] -= force[2];
+        forces->fx[i] += force[0];
+        forces->fy[i] += force[1];
+        forces->fz[i] += force[2];
+        forces->fx[j] -= force[0];
+        forces->fy[j] -= force[1];
+        forces->fz[j] -= force[2];
     });
 }
 
@@ -496,11 +495,8 @@ double DipoleElectrodeJoint::stationary_energy_()
 
 // Planar strain holds the phases fixed and changes the dipole projections.
 // Open-z strains instead move the sites at fixed normal frequency.
-void DipoleElectrodeJoint::wave_forces_(const LaunchContext& ctx, const Spans& s, PairTotals& totals)
+void DipoleElectrodeJoint::wave_forces_(const ForceRows* forces, const Spans& s, PairTotals& totals)
 {
-    AccReal* fx = ctx.frame.span(kAtom_fx);
-    AccReal* fy = ctx.frame.span(kAtom_fy);
-    AccReal* fz = ctx.frame.span(kAtom_fz);
     auto& virial = totals.virial.v;
     for_each_wave_(s, true, [&](const Vec& k, double scale, double strain, const double* zero, auto phase_at) {
         const double w = qqrd2e_ * scale;
@@ -522,11 +518,11 @@ void DipoleElectrodeJoint::wave_forces_(const LaunchContext& ctx, const Spans& s
         {
             const double amp = w * (batch_[2 * static_cast<size_t>(i) + 1] * sum.real() -
                                     batch_[2 * static_cast<size_t>(i)] * sum.imag());
-            if (ctx.forces_requested)
+            if (forces)
             {
-                fx[i] += amp * k[0];
-                fy[i] += amp * k[1];
-                fz[i] += amp * k[2];
+                forces->fx[i] += amp * k[0];
+                forces->fy[i] += amp * k[1];
+                forces->fz[i] += amp * k[2];
             }
             if (s.height)
             {
