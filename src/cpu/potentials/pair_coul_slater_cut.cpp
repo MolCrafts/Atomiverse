@@ -120,6 +120,8 @@ void PairCoulSlaterCut::build(const BuildContext& ctx)
 
 void PairCoulSlaterCut::compute(const LaunchContext& ctx)
 {
+    if (!resolved_constant_)
+        throw std::logic_error("Slater electrostatics requires a built evaluator");
     const auto& frame = ctx.frame;
     const double rc_sq = cutoff() * cutoff();
     const auto& pairs = md::PairLoop::covering_list(ctx, rc_sq, "coul/slater/cut");
