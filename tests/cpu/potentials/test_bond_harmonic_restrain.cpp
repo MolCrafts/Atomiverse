@@ -36,6 +36,7 @@ TEST_F(BondHarmonicRestrain, LaunchHonoursIndependentForceAndStressRequests)
     bond.build({ctx, f});
     f.span(kAtom_x)[1] = 5.25;
     for (bool force : {false, true})
+    {
         for (bool stress : {false, true})
         {
             f.meta.get(kEnergy) = 1;
@@ -49,6 +50,7 @@ TEST_F(BondHarmonicRestrain, LaunchHonoursIndependentForceAndStressRequests)
             EXPECT_EQ(f.span(kAtom_fx)[1], force ? -4 : 0);
             EXPECT_EQ(f.meta.get(kStress)[0], stress ? -9 : 0);
         }
+    }
 }
 
 TEST_F(BondHarmonicRestrain, ConstructorRejectsMissingAndNonfiniteStiffness)
@@ -116,6 +118,9 @@ TEST_F(BondHarmonicRestrain, BuildRejectsChangedUnitsAndNewIdentities)
     bond.build({ctx, f});
     bond.destroy({ctx, f});
     ctx.units = units::from_style("metal");
+    EXPECT_THROW(bond.build({ctx, f}), std::runtime_error);
+    ctx.units = units::from_style("lj");
+    ctx.units.bind_reference({"reduced", 1., 1., 1.});
     EXPECT_THROW(bond.build({ctx, f}), std::runtime_error);
     ctx.units = units::from_style("lj");
     cpu::Frame extra(3);

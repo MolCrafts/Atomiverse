@@ -13,6 +13,7 @@
 #include "snapshot.h"
 
 #include <cmath>
+#include <numbers>
 #include <random>
 #include <utility>
 
@@ -36,27 +37,29 @@ ATV_PERF_CASE(s, {"md.bond-harmonic-restrain-cpu",
     cpu::Frame frame(n);
     frame.box = cpu::Box::cubic(edge);
     std::mt19937_64 rng(20261029);
-    std::normal_distribution<double> velocity(0, std::sqrt(2.));
+    std::normal_distribution<double> velocity(0, std::numbers::sqrt2);
     for (int i = 0; i < n; ++i)
     {
         const int chain = i / side;
+        const int layer = chain / side;
         frame.span(kAtom_tag)[i] = i;
         frame.span(kAtom_type)[i] = 0;
         frame.span(kAtom_mass)[i] = 1;
         frame.span(kAtom_x)[i] = ((i % side + chain) % side + .5) * spacing;
         frame.span(kAtom_y)[i] = (chain % side + .5) * spacing;
-        frame.span(kAtom_z)[i] = (chain / side + .5) * spacing;
+        frame.span(kAtom_z)[i] = (layer + .5) * spacing;
         frame.span(kAtom_vx)[i] = velocity(rng);
         frame.span(kAtom_vy)[i] = velocity(rng);
         frame.span(kAtom_vz)[i] = velocity(rng);
     }
     frame.rebuild_tag_index(0, n);
     for (int i = 0; i < n; ++i)
+    {
         if (i % side != side - 1)
             frame.add_bond(i, i + 1, i % side % 2);
+    }
 
     cpu::md::MD melt;
-    cpu::Evaluate eval;
     const auto attach = [](auto& driver) {
         driver.set_units("lj");
         driver.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
@@ -69,12 +72,15 @@ ATV_PERF_CASE(s, {"md.bond-harmonic-restrain-cpu",
     melt.set_evaluator(cpu::BondHarmonic{{30, 30}, {spacing, spacing}});
     melt.build();
     atv_perf::advance(melt, frame, 100);
+    cpu::Frame reference(frame);
+    atv_perf::advance(melt, frame, 10);
+
+    cpu::Evaluate eval;
     attach(eval);
     eval.set_evaluator(cpu::BondHarmonicRestrain{{2, 3.5}});
     eval.build();
-    eval.run(frame);
-    s.artifact("reference.csv", [&](std::ostream& out) { write_snapshot(out, frame); });
-    atv_perf::advance(melt, frame, 10);
+    eval.run(reference);
+    s.artifact("reference.csv", [&](std::ostream& out) { write_snapshot(out, reference); });
     Timer timer(s, eval, frame, 1);
     timer.warmup();
     timer.measure();

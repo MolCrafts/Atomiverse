@@ -35,7 +35,7 @@ void BondHarmonicRestrain::resolve(const LaunchContext& ctx)
 {
     const auto& f = ctx.frame;
     const auto n = static_cast<std::size_t>(f.nlocal());
-    if (units_ && *units_ != ctx.runtime.units.name())
+    if (units_ && (*units_ != ctx.runtime.units.name() || scales_ != ctx.runtime.units.reference()))
         throw std::runtime_error("BondHarmonicRestrain: keep the reference unit style across runs");
     if (n > rows_.size() || (units_ && n > reference_.size()))
         throw std::runtime_error("BondHarmonicRestrain: use a new evaluator after adding atoms");
@@ -48,12 +48,18 @@ void BondHarmonicRestrain::resolve(const LaunchContext& ctx)
     if (f.meta.get(kTagIndex).size() != n)
         throw std::runtime_error("BondHarmonicRestrain: provide a complete index of unique atom tags");
     for (int i = 0; i < f.nlocal(); ++i)
+    {
         if (local(tags[i]) != i)
             throw std::runtime_error("BondHarmonicRestrain: provide unique indexed atom tags");
+    }
 
     if (!units_)
+    {
         capture(f);
+        scales_ = ctx.runtime.units.reference();
+    }
     else
+    {
         for (int i = 0; i < f.nlocal(); ++i)
         {
             const auto tag = tags[i];
@@ -72,6 +78,7 @@ void BondHarmonicRestrain::resolve(const LaunchContext& ctx)
                 rows_[i] = it->second;
             }
         }
+    }
     update_lengths(f);
     cache_.mark_built(ctx);
     units_ = ctx.runtime.units.name();
@@ -117,11 +124,15 @@ void BondHarmonicRestrain::update_lengths(const Frame& frame)
 void BondHarmonicRestrain::compute(const LaunchContext& ctx)
 {
     if (cache_.stale(ctx))
+    {
         resolve(ctx);
+    }
     else if (ctx.frame.box.revision() != box_revision_)
+    {
         update_lengths(ctx.frame);
+    }
     internal::harmonic_stretch(ctx, cache_, cache_.rows, k_, [&](std::ptrdiff_t t, int) { return lengths_[t]; });
 }
 
-void BondHarmonicRestrain::destroy(const DestroyContext&) { cache_.clear(); }
+void BondHarmonicRestrain::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 } // namespace ATV::cpu

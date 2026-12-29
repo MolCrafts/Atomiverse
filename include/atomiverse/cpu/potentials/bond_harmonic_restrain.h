@@ -49,6 +49,7 @@ class BondHarmonicRestrain final : public Bond
   private:
     std::vector<double> k_;
     std::optional<std::string_view> units_;
+    std::optional<units::ReducedReference> scales_;
     std::vector<std::array<double, 3>> reference_;
     TagIndex index_;
     TagInt first_tag_{};
