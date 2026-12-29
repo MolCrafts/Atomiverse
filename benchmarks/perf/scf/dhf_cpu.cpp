@@ -23,7 +23,7 @@ ATV_PERF_CASE(s, {"scf.dhf-cpu",
         for (int i = 0; i < 2 * count; ++i)
         {
             frame.span(ATV::kAtom_atomic_number)[i] = i % 2 ? 1 : 17;
-            frame.span(ATV::kAtom_x)[i] = 4. * (i / 2);
+            frame.span(ATV::kAtom_x)[i] = 4. * static_cast<double>(i / 2);
             frame.span(ATV::kAtom_y)[i] = 0.;
             frame.span(ATV::kAtom_z)[i] = i % 2 ? 1.2746 : 0.;
         }
@@ -37,7 +37,9 @@ ATV_PERF_CASE(s, {"scf.dhf-cpu",
     if (!std::isfinite(energy))
         throw std::runtime_error("Nonfinite DHF total energy");
     if (count == 8)
+    {
         s.check_oracle("energy", energy, -3691.7021123929953, 1e-7, 0., "Ha",
                        "PySCF 2.15.1 SSLL, no SSSS correction, full metric at 1e-9, core guess");
+    }
 }
 } // namespace

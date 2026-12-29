@@ -82,7 +82,8 @@ struct Attraction
         v += m[0] * m[1] * m[2];
         for (int t = 0; t < 3; ++t)
         {
-            const int x = (t + 1) % 3, y = (t + 2) % 3;
+            const int x = (t + 1) % 3;
+            const int y = (t + 2) % 3;
             s += nuclear::didj(root.g[t], i[t], j[t], a, b) * m[x] * m[y];
             cross[t] += m[t] * (nuclear::di(root.g[x], i[x], j[x], a) * nuclear::dj(root.g[y], i[y], j[y], b) -
                                 nuclear::di(root.g[y], i[y], j[y], a) * nuclear::dj(root.g[x], i[x], j[x], b));
@@ -93,7 +94,8 @@ struct Attraction
 void integrate_pair(const native::ShellBlock& a, const native::ShellBlock& b, const std::vector<native::Atom>& atoms,
                     const std::map<int, double>& exponents, Attraction* out)
 {
-    int ia[kMaxNCart][3], ib[kMaxNCart][3];
+    int ia[kMaxNCart][3];
+    int ib[kMaxNCart][3];
     fill_cart_comps(a.l, ia);
     fill_cart_comps(b.l, ib);
     double r2 = 0;
@@ -106,7 +108,9 @@ void integrate_pair(const native::ShellBlock& a, const native::ShellBlock& b, co
     {
         for (int q = 0; q < b.n_prim; ++q)
         {
-            const double aa = a.alpha[p], bb = b.alpha[q], gamma = aa + bb;
+            const double aa = a.alpha[p];
+            const double bb = b.alpha[q];
+            const double gamma = aa + bb;
             const double weight =
                 -2 * std::numbers::pi / gamma * a.coeff[p] * b.coeff[q] * std::exp(-aa * bb / gamma * r2);
             double center[3];
@@ -114,8 +118,10 @@ void integrate_pair(const native::ShellBlock& a, const native::ShellBlock& b, co
                 center[t] = (aa * a.center[t] + bb * b.center[t]) / gamma;
             const auto consume = [&](const nuclear::Recurrence& root) {
                 for (int i = 0; i < a.n_cart; ++i)
+                {
                     for (int j = 0; j < b.n_cart; ++j)
                         out[i * b.n_cart + j].add(root, ia[i], ib[j], aa, bb);
+                }
             };
             for (const auto& atom : atoms)
             {
@@ -178,7 +184,8 @@ std::pair<ComplexMatrix, ComplexMatrix> dhf_attraction(const IntegralView& ints,
                 for (int j = 0; j < b.n_cart; ++j)
                 {
                     const auto& val = pair[i * b.n_cart + j];
-                    const int r = a.ao_start + i, c = b.ao_start + j;
+                    const int r = a.ao_start + i;
+                    const int c = b.ao_start + j;
                     v(r, c) = v(c, r) = val.v;
                     w.s(r, c) = w.s(c, r) = val.s;
                     w.x(r, c) = val.cross[0];

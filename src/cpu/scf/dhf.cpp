@@ -202,9 +202,13 @@ DHF::DHF(BasisSet basis_in, int charge_in, double tol_in, int max_iter_in, std::
     if (residual_ && (!std::isfinite(*residual_) || *residual_ <= 0))
         throw std::invalid_argument("DHF: residual must be finite and positive");
     for (const auto& [z, exponent] : nuclear_exponents_)
+    {
         if (z < 1 || z > 118 || !std::isfinite(exponent) || exponent <= 0)
+        {
             throw std::invalid_argument(
                 "DHF: nuclear_exponents requires Z in 1..118 and finite positive exponents in Bohr^-2");
+        }
+    }
     this->on(ATV::scf::Phase::fock).add_ref(loop_->fock);
     this->on(ATV::scf::Phase::mix).add_ref(loop_->mix);
     this->on(ATV::scf::Phase::diagonalize).add_ref(loop_->diag);

@@ -26,13 +26,13 @@ inline ATV::cpu::linalg::CplxMatrix spinor_matrix(Reference& in, int n)
     ATV::cpu::linalg::CplxMatrix result = xt::zeros<std::complex<double>>({n, n});
     for (auto& z : result)
     {
-        double r;
+        double r = 0.;
         in(r);
         z.real(r);
     }
     for (auto& z : result)
     {
-        double i;
+        double i = 0.;
         in(i);
         z.imag(i);
     }
