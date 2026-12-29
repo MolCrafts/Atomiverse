@@ -208,6 +208,13 @@ def branched_chain() -> System:
     return replace(chain(), topology={**chain().topology, "impropers": impropers})
 
 
+def methanoate() -> System:
+    return System(
+        np.array([6, 8, 8, 1]),
+        np.array([[0, 0, 0], [1.22, 0.08, 0.03], [-0.61, 1.12, -0.04], [-0.58, -0.94, 0.08]]),
+    )
+
+
 def water() -> System:
     """One molecule without symmetry, away from the minimum."""
     return System(np.array([8, 1, 1]), np.array([[0.05, 0.02, 0.11], [0.03, 0.80, -0.47], [-0.06, -0.72, -0.51]]))

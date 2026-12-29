@@ -39,8 +39,8 @@ DFTB2::DFTB2(DftbSkSet sk_set, DftbBoundary boundary, int charge, int multiplici
         throw std::invalid_argument("DFTB2: electronic_temperature must be finite and >= 0 K");
     if (electronic_temperature > 0 && (multiplicity != 1 || boundary != DftbBoundary::cluster))
         throw std::invalid_argument("DFTB2: a positive electronic_temperature needs a closed-shell cluster");
-    if (sk_set == DftbSkSet::ThreeOb && (multiplicity != 1 || charge != 0))
-        throw std::invalid_argument("DFTB2: ThreeOb needs a neutral closed shell; use MioSketch for charge or spin");
+    if (sk_set == DftbSkSet::ThreeOb && (multiplicity != 1 || (boundary != DftbBoundary::cluster && charge != 0)))
+        throw std::invalid_argument("DFTB2: ThreeOb requires a closed shell and a neutral lattice");
     cpu::Driver<ATV::scc::Phase>::build();
 }
 
@@ -284,7 +284,6 @@ std::array<double, 6> DFTB2::calc_stress(Frame& frame)
         accept_units(frame);
         return last_stress();
     }
-    workspace_->prepare_force_3ob(frame);
     workspace_->prepare_dispersion(frame);
     compute(frame, false, true, true, nullptr);
     publish(frame, false, true, false);
@@ -499,7 +498,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
 
     if (sk_set_ == DftbSkSet::ThreeOb)
     {
-        if (want_forces && !host)
+        if ((want_forces || want_stress) && !host)
             w.prepare_force_3ob(f);
         set_energy_ev_(workspace_->launch_3ob(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, last_dq_,
                                               last_stress_, scc_residual_, mutable_scc_iterations_(), terms, host,
