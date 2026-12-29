@@ -190,11 +190,10 @@ DMETResult molecular_dmet(Frame& frame, const IntegralView& ints, const RealMatr
         const xt::xtensor<double, 2> C = xt::linalg::dot(lowdin, columns);
         auto& mo = work.try_emplace(std::pair{core, active}, ints.ERI, m, active).first->second;
         mo.transform(ints.Hcore, C, core);
-        const auto range = xt::range(core, m);
         Impurity model;
-        model.effective = xt::view(mo.inactive(), range, range);
-        model.bare = core ? mo_hcore(ints.Hcore, xt::view(C, xt::all(), range), active) : model.effective;
-        model.eri = xt::view(mo.coulomb(), range, range, xt::all(), xt::all());
+        model.effective = xt::view(mo.inactive(), xt::range(core, m), xt::range(core, m));
+        model.bare = core ? mo_hcore(ints.Hcore, xt::view(C, xt::all(), xt::range(core, m)), active) : model.effective;
+        model.eri = xt::view(mo.coulomb(), xt::range(core, m), xt::range(core, m), xt::all(), xt::all());
         return model;
     });
 }
