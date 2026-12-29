@@ -4,8 +4,8 @@ from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, FORCE_SYMMETRY, SYMMETRY, Case, cases, claiming
-from systems import water
+from catalog import FORCE, FORCE_SYMMETRY, SYMMETRY, Case, GpwBerry, cases, claiming
+from systems import hydrogen_cell, water
 
 
 def _rotation():
@@ -63,6 +63,16 @@ def test_neutral_dipole_response_is_translation_free_and_ir_bands_survive_rotati
         modes = atv.vibration.Hessian().run_from_cartesian(frame, h)
         spectra.append(atv.vibration.ir_intensities(frame, modes.normal_modes, d))
     check("rotated_bands", abs(spectra[0] - spectra[1]), 1e-6, "km/mol")
+
+
+@cases("row", [GpwBerry()])
+def test_neutral_polarization_is_translation_invariant_modulo_the_quantum(row, check):
+    system = hydrogen_cell()
+    initial = row.polarization(system)
+    # One H crosses the top face, shifting the branch of the ionic term.
+    translated = row.polarization(system.moved([0.0, 0.0, 2.8]))
+    delta = (translated.p_frac[2] - initial.p_frac[2]) / initial.quantum
+    check("translation", abs(delta - round(delta)), 1e-5, "quantum")
 
 
 @claiming(FORCE_SYMMETRY)
