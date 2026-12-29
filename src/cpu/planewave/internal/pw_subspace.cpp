@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include <algorithm>
 #include <cmath>
@@ -30,6 +31,49 @@ struct TinyRng
         return static_cast<AccReal>(state) / static_cast<AccReal>(4294967296.0) - static_cast<AccReal>(0.5);
     }
 };
+
+// A well-conditioned panel X admits a single block Cholesky QR:
+// X†X = U†U, Q = X U⁻¹. This streams all Fourier columns together
+// instead of traversing the panel at every level of the projection tree.
+// Test G - shift I on scratch first. A positive factor bounds every
+// squared QR pivot away from the drop threshold and limits amplification
+// of Gram roundoff. Marginal panels stay intact for two-pass projections.
+bool panel_qr(double* x, int rows, int count, bool real, double min_norm2, std::vector<double>& scratch)
+{
+    const auto stride = real ? 1u : 2u;
+    const auto size = static_cast<std::size_t>(count) * count * stride;
+    if (2 * size > scratch.capacity())
+        return false;
+    if (scratch.size() < 2 * size)
+        scratch.resize(2 * size);
+    auto* gram = scratch.data();
+    constexpr double one[] = {1, 0};
+    constexpr double zero[] = {0, 0};
+    if (real)
+        dsyrk_("U", "T", &count, &rows, one, x, &rows, zero, gram, &count);
+    else
+        zgemm_("C", "N", &count, &count, &rows, one, x, &rows, x, &rows, zero, gram, &count);
+
+    auto* shifted = gram + size;
+    std::copy_n(gram, size, shifted);
+    const auto diagonal = stride * (static_cast<std::size_t>(count) + 1);
+    double shift = min_norm2;
+    for (int j = 0; j < count; ++j)
+        shift = std::max(shift, gram[j * diagonal] / 4);
+    for (int j = 0; j < count; ++j)
+        shifted[j * diagonal] -= shift;
+    const auto potrf = real ? dpotrf_ : zpotrf_;
+    int info = 0;
+    potrf("U", &count, shifted, &count, &info);
+    if (info != 0)
+        return false;
+    potrf("U", &count, gram, &count, &info);
+    if (info != 0)
+        return false;
+    const auto trsm = real ? dtrsm_ : ztrsm_;
+    trsm("R", "U", "N", "N", &rows, &count, one, gram, &count, x, &rows);
+    return true;
+}
 
 } // namespace
 
@@ -74,6 +118,12 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
         }
         if (count > 1)
         {
+            if (first == kept &&
+                panel_qr(reinterpret_cast<double*>(column(first)), rows, count, real_bloch, min_norm2, overlaps))
+            {
+                kept += count;
+                return;
+            }
             const int start = kept;
             self(self, start, first, count / 2);
             self(self, start, first + count / 2, count - count / 2);
