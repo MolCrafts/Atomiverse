@@ -26,8 +26,7 @@ CasciIntegrals fitted_casci(const IntegralView& ints, const xt::xtensor<double, 
         throw std::invalid_argument("CASCI: invalid fitted AO pair dimensions");
     const int nq = static_cast<int>(pairs.shape(1));
     const auto h = mo_hcore(ints.Hcore, coefficients, m);
-    const auto window = xt::range(core, m);
-    CasciIntegrals result{ints.V_nuc, xt::view(h, window, window), {}};
+    CasciIntegrals result{ints.V_nuc, xt::view(h, xt::range(core, m), xt::range(core, m)), {}};
     for (int i = 0; i < core; ++i)
         result.core += 2 * h(i, i);
 
@@ -42,9 +41,10 @@ CasciIntegrals fitted_casci(const IntegralView& ints, const xt::xtensor<double, 
     // 2 tr(X)^2 - ||X||^2 in the core and 2 tr(X) Z - Y^T Y in the active space.
     // This fits exchange even for RI-J orbitals. Cost O(nq (n^2 m + n m^2 + active^4)).
     const int packed = active * (active + 1) / 2;
-    RealMatrix z = RealMatrix::from_shape({packed, nq});
-    RealMatrix half = RealMatrix::from_shape({n, m});
-    RealMatrix t = RealMatrix::from_shape({m, m});
+    const auto npair = static_cast<std::size_t>(packed);
+    RealMatrix z = RealMatrix::from_shape({npair, pairs.shape(1)});
+    RealMatrix half = RealMatrix::from_shape({c.shape(0), c.shape(1)});
+    RealMatrix t = RealMatrix::from_shape({c.shape(1), c.shape(1)});
     for (int p = 0; p < nq; ++p)
     {
         gemm('N', 'N', n, m, n, 1., pairs.data() + nn * p, n, c.data(), n, 0., half.data(), n);
@@ -72,9 +72,10 @@ CasciIntegrals fitted_casci(const IntegralView& ints, const xt::xtensor<double, 
             }
         }
     }
-    RealMatrix gram = RealMatrix::from_shape({packed, packed});
+    RealMatrix gram = RealMatrix::from_shape({npair, npair});
     gemm('N', 'T', packed, packed, nq, 1., z.data(), packed, z.data(), packed, 0., gram.data(), packed);
-    result.g.resize({active, active, active, active});
+    const auto extent = static_cast<std::size_t>(active);
+    result.g.resize({extent, extent, extent, extent});
     for (int a = 0; a < active; ++a)
         for (int b = 0; b < active; ++b)
             for (int i = 0; i < active; ++i)
