@@ -89,6 +89,3 @@ void Berendsen::launch(const cpu::LaunchContext& ctx)
 }
 
 } // namespace ATV::cpu::md
-#include <stdexcept>
-
-namespace ATV::cpu::md
