@@ -13,9 +13,11 @@ using namespace atv_perf;
 // atv_perf run --case sampling.gibbs-cpu --variant volume --threads 1 --warmup 1 --repeats 5
 // 28^3 + 30^3 = 48,952 atoms, density 0.8, shifted LJ (1,1,2.5), skin 0.3,
 // T*=1, seed 19. Panagiotopoulos (1987) gives closed-form ratios with no runtime.
-// AMD EPYC 9655, one busy thread, load 171–203, best of five warm batches of 100.
-// volume (dv_max=64, probability 1) 1.752 s native, 2.746 s atv.montecarlo.Gibbs.run(a,b,100).
-// --variant mc (transfer only) 2.939 s native, 1.913 s for the same Python call.
+// AMD EPYC 9655, one busy thread, 100 attempts per warm batch. Volume (dv_max=64,
+// probability 1) 0.723 s native (best of five), 1.024 s atv.montecarlo.Gibbs.run(a,b,100)
+// (best of three, load 166–181). With 23x25x40 and 30^3 sites (50,000 atoms),
+// the same Python call took 1.856 s (best of three, load 148–180).
+// --variant mc (transfer only) 2.939 s native, 1.913 s Python (best of five, load 171–203).
 ATV_PERF_CASE(
     s, {"sampling.gibbs-cpu", Backend::cpu, Scope::warm_e2e, "Two-box particle or volume exchange", {"mc", "volume"}})
 {

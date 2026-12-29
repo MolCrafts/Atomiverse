@@ -276,6 +276,25 @@ def test_constructor_requires_paired_finite_volume_options(options):
         atv.montecarlo.Gibbs(1.0, 19, units="lj", **options)
 
 
+@pytest.mark.parametrize("width", [1.0, 240.0])
+def test_run_volume_batch_scores_periodic_images_after_rejections(width):
+    # Each pair straddles a face. Its minimum-image distance is always
+    # 1.25 times the cell scale. Shifted 12-6 and its derivative as above.
+    a = _box(8, [11, 22], [[0.5, 1, 1], [7.25, 1, 1]])
+    b = _box(10, [33, 44], [[1, 0.5, 1], [1, 9.25, 1]])
+    chain = _chain(19, dv_max=width, volume_probability=1.0)
+    result = chain.run(a, b, 64)
+    if width == 240.0:
+        assert 0 < chain.accepts < chain.attempts
+    for frame, initial, axis in zip(result, (512, 1000), "xy", strict=True):
+        r = 1.25 * (frame.box.volume() / initial) ** (1 / 3)
+        assert r < 2.5
+        energy = 4 * (r**-12 - r**-6 - 2.5**-12 + 2.5**-6)
+        force = 24 * (2 * r**-13 - r**-7)
+        assert frame.meta["energy"] == pytest.approx(energy, rel=1e-8)
+        np.testing.assert_allclose(frame["atoms"]["f" + axis], [force, -force], rtol=1e-8, atol=0)
+
+
 def test_run_mixed_uses_current_counts_and_volumes_and_replays_split_calls():
     start = _box(8, [11, 22], [[1, 1, 1], [2, 2, 2]]), _box(8, [33, 44], [[2, 2, 2], [4, 4, 4]])
     options = {"dv_max": 64.0, "volume_probability": 0.5}

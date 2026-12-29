@@ -214,15 +214,39 @@ void Gibbs::validate_components() const
     }
 }
 
+void Gibbs::BoxPlan::score(Frame& frame, bool fixed_population, bool needs_tag_index)
+{
+    if (!live_)
+    {
+        frame.set_nghost(0);
+        if (needs_tag_index)
+            index_owners(frame);
+        if (!fixed_population)
+        {
+            run(frame);
+            return;
+        }
+        begin_run_(frame);
+    }
+    // Evaluate checks the skin against both particle and cell displacements
+    // on every pass, refreshing the images when the list is still valid.
+    step_once(0);
+}
+
+void Gibbs::BoxPlan::on_rollback()
+{
+    // The snapshot restores the old ghost rows. If the trial rebuilt the
+    // halo, its send lists and neighbor indices refer to different rows.
+    if (live_ && backend_->context().md.reneighbor)
+        backend_->context().md.reneighbor_requested = true;
+}
+
 void Gibbs::score()
 {
     for (int box = 0; box < 2; ++box)
     {
         auto& frame = state_[box];
-        frame.set_nghost(0);
-        if (needs_tag_index_[box])
-            index_owners(frame);
-        plans_[box].run(frame);
+        plans_[box].score(frame, volume_ && volume_->probability == 1, needs_tag_index_[box]);
         if (!std::isfinite(frame.meta.get(kEnergy)))
             throw std::runtime_error("Gibbs evaluator returned nonfinite energy");
     }
@@ -239,11 +263,13 @@ bool Gibbs::advance_step_(Runtime& runtime, Frame& frame, BigInt step)
     // Evaluate can release tag indices and overwrite forces, virials and
     // ghosts. A single-box transaction patch cannot restore both outputs.
     auto previous = state_;
-    for (auto& box : state_)
+    if (!volume_ || volume_->probability < 1)
     {
-        box.set_nghost(0);
-        if (!volume_ || volume_->probability < 1)
+        for (auto& box : state_)
+        {
+            box.set_nghost(0);
             box.grow(box.nlocal() + 1);
+        }
     }
     move_ = {};
     if (volume_)
@@ -262,6 +288,8 @@ bool Gibbs::advance_step_(Runtime& runtime, Frame& frame, BigInt step)
     }
     else
     {
+        for (auto& plan : plans_)
+            plan.on_rollback();
         state_ = std::move(previous);
     }
     return true;
@@ -288,7 +316,11 @@ void Gibbs::run(Frame& a, Frame& b, BigInt n_trials)
     auto random = rng_stream_();
     const detail::ScopeExit restore([&] { rng_stream_() = random; });
     {
-        const detail::ScopeExit finish([this] { flush_live_(); });
+        const detail::ScopeExit finish([this] {
+            for (auto& plan : plans_)
+                plan.flush_live_();
+            flush_live_();
+        });
         MC::run(state_[0], n_trials);
     }
     // Rejection of a whole batch on the published pair must also preserve

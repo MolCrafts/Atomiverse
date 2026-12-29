@@ -91,10 +91,19 @@ class Gibbs final : private MC
     [[nodiscard]] const std::optional<Trial>& last() const { return last_; }
 
   private:
+    // A volume-only batch keeps the same owners and row order throughout.
+    class BoxPlan final : public Evaluate
+    {
+      public:
+        void score(Frame& frame, bool fixed_population, bool needs_tag_index);
+        void on_rollback();
+        using Evaluate::flush_live_;
+    };
+
     Evaluate& configurable(int box);
     [[nodiscard]] std::int64_t validate(const Frame& a, const Frame& b) const;
 
-    std::array<Evaluate, 2> plans_;
+    std::array<BoxPlan, 2> plans_;
     std::array<bool, 2> has_list_{};
     std::array<bool, 2> needs_tag_index_{};
     std::array<Frame, 2> state_;
