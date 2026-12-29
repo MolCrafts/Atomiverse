@@ -91,8 +91,8 @@ class HarmonicWindows final : public cpu::Bias
     std::vector<std::shared_ptr<HarmonicBias>> windows_;
     struct Entry
     {
-        HarmonicBias* window;
-        int count;
+        HarmonicBias* window{};
+        int count{};
         int rows[4]{};
     };
     std::vector<Entry> entries_;

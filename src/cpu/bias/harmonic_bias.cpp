@@ -292,11 +292,17 @@ void HarmonicWindows::launch(const LaunchContext& ctx)
     for (const auto& entry : entries_)
     {
         if (entry.count == 2)
+        {
             apply.template operator()<2>(entry);
+        }
         else if (entry.count == 3)
+        {
             apply.template operator()<3>(entry);
+        }
         else
+        {
             apply.template operator()<4>(entry);
+        }
     }
 }
 
