@@ -245,6 +245,9 @@ for the sign convention, units and sampling window.
 Attach `atv.bias.OPES1D(cv, sigma, temperature, barrier, bias_factor=10, pace=10)`
 to top-level single-rank Verlet MD. Use positive width in CV units, positive run
 temperature, positive barrier in run energy units and a bias factor above one.
+Each constructor argument is a read-only Python property with the same name.
+Python returns an independent copy from `bias.cv`. C++ exposes a const reference
+through `bias.cv()` that remains valid while the bias owns the coordinate.
 The first kernel appears on production call `pace + 1`. Subsequent deposits occur
 every `pace` calls. Read `last_bias_energy()` and `last_bias_gradient()` after
 a run for the updated energy and slope in energy per CV unit.

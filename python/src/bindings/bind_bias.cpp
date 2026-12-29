@@ -114,7 +114,13 @@ void bind_bias(nb::module_& m)
     bind_cv.operator()<AngleCV>();
     bind_cv.operator()<DihedralCV>();
     bind_cv.operator()<RmsdCV>();
-    opes.def("n_kernels", &OPES1D::n_kernels, "Return the number of deposited kernels.")
+    opes.def_prop_ro("cv", &OPES1D::cv, nb::rv_policy::copy, "Independent copy of the collective variable.")
+        .def_prop_ro("sigma", &OPES1D::sigma, "Fixed Gaussian width in CV units.")
+        .def_prop_ro("temperature", &OPES1D::temperature, "Sampling temperature in run units.")
+        .def_prop_ro("barrier", &OPES1D::barrier, "Magnitude of the lower bias bound in run energy units.")
+        .def_prop_ro("bias_factor", &OPES1D::bias_factor, "Dimensionless well-tempered factor.")
+        .def_prop_ro("pace", &OPES1D::pace, "Production calls between deposits.")
+        .def("n_kernels", &OPES1D::n_kernels, "Return the number of deposited kernels.")
         .def("centers", &OPES1D::centers, "Copy the kernel centers in CV units.")
         .def("weights", &OPES1D::weights, "Copy the dimensionless deposition weights.")
         .def("weight_sum", &OPES1D::weight_sum, "Return the total kernel weight.")

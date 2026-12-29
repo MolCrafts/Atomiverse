@@ -45,6 +45,26 @@ def _trajectory(dt=0.0, units="lj", sigma=0.5, temperature=1, barrier=4):
     return md, bias
 
 
+@pytest.mark.parametrize(
+    "cv",
+    [
+        atv.bias.DistanceCV(1, 2),
+        atv.bias.AngleCV(1, 2, 3),
+        atv.bias.DihedralCV(1, 2, 3, 4),
+        atv.bias.RmsdCV(_pair("metal")),
+    ],
+)
+def test_constructor_exposes_read_only_parameters(cv):
+    bias = atv.bias.OPES1D(cv, 0.5, 300, 0.25, bias_factor=5, pace=2)
+    snapshot = bias.cv
+    assert isinstance(snapshot, type(cv))
+    assert snapshot is not cv and snapshot is not bias.cv
+    assert (bias.sigma, bias.temperature, bias.barrier, bias.bias_factor, bias.pace) == (0.5, 300, 0.25, 5, 2)
+    for name in ("cv", "sigma", "temperature", "barrier", "bias_factor", "pace"):
+        with pytest.raises(AttributeError):
+            setattr(bias, name, getattr(bias, name))
+
+
 def test_run_weighted_density_and_cartesian_outputs():
     # Invernizzi & Parrinello (2020), doi:10.1021/acs.jpclett.0c00497, Eqs. 5,7,8 and SI 9,10.
     # Decimal (80 digits), full Z = mean(P(center)), no compression. Reduced kBT=1,

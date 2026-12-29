@@ -132,9 +132,9 @@ bias = atv.bias.OPES1D(atv.bias.DistanceCV(1, 2), sigma=0.5, temperature=1, barr
 md = atv.md.MD(units="lj")
 md.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
 md.set_evaluator(bias)
-md.run(frame, 3)
+md.run(frame, bias.pace + 1)
 frame["atoms"].insert("x", np.array([7.5, 5.0]))
-md.run(frame, 2)
+md.run(frame, bias.pace)
 assert bias.centers() == [2, 2.5]
 frame["atoms"].insert("x", np.array([7.125, 5.0]))
 md.run(frame, 0)

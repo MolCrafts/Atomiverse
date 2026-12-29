@@ -47,6 +47,25 @@ class OPES1D final : public cpu::Bias
     /// @param ctx Ending trajectory.
     void destroy(const DestroyContext& ctx) override;
 
+    /// @brief Inspect the coordinate without transferring ownership.
+    /// @return Read-only reference valid for the lifetime of this bias.
+    [[nodiscard]] const CollectiveVariable& cv() const noexcept { return *cv_; }
+    /// @brief Read the fixed Gaussian width.
+    /// @return Standard deviation in CV units.
+    [[nodiscard]] double sigma() const noexcept { return sigma_; }
+    /// @brief Read the sampling temperature.
+    /// @return Temperature in run units.
+    [[nodiscard]] double temperature() const noexcept { return temperature_; }
+    /// @brief Read the magnitude of the lower bias bound.
+    /// @return Positive barrier in run energy units.
+    [[nodiscard]] double barrier() const noexcept { return barrier_; }
+    /// @brief Read the well-tempered bias factor.
+    /// @return Dimensionless factor greater than one.
+    [[nodiscard]] double bias_factor() const noexcept { return factor_; }
+    /// @brief Read the deposition interval.
+    /// @return Number of production calls between deposits.
+    [[nodiscard]] BigInt pace() const noexcept { return pace_; }
+
     /// @brief Read the history length.
     /// @return Number of kernels since the last build.
     [[nodiscard]] std::size_t n_kernels() const { return centers_.size(); }
