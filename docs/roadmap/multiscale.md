@@ -30,6 +30,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | OBC-I generalized Born with ACE | ✓ | ✓ | Single-rank zero-salt `GbObc1` through Python `Evaluate`, checked against OpenMM Reference with and without cutoffs, including periodic images. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/gb_obc1) Single-device CUDA Python `Evaluate` also matches the pins after repeated calls with shuffled rows. |
 | Linearized Poisson–Boltzmann reaction in a fixed sphere | ✓ | ○ | PbSphere through Evaluate and single_point, checked against the spherical Green function. [evidence](../../tests/cpu/potentials/test_pb_sphere.cpp) |
 | SMD / other GB models / PB / nonequilibrium PCM | ○ | ○ | |
+| Vertical nonequilibrium C-PCM free energy | ✓ | ○ | Molecular RHF with frozen slow polarization and a self-consistent optical response. [evidence](../../python/tests/test_scf.py) |
 
 ## 3. QM/MM
 

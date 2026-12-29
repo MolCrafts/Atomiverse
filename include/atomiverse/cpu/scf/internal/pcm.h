@@ -68,8 +68,9 @@ struct FrozenPolarization
     double eps_optical;
     double radii_scale;
     int lebedev_n;
-    xt::xtensor<double, 1> charges; ///< Slow apparent charges [e].
-    double work;                    ///< Preparation work [Hartree].
+    xt::xtensor<double, 1> charges;                       ///< Slow apparent charges [e].
+    std::shared_ptr<const xt::xtensor<double, 2>> factor; ///< Cholesky factor shared with the reference.
+    double work;                                          ///< Preparation work [Hartree].
 };
 
 /// @brief PCM reaction-field workspace (geometry-scoped).
@@ -168,8 +169,9 @@ class Pcm
                                              ///< [Hartree/e].
     xt::xtensor<double, 2> S_;               ///< Single-layer Coulomb matrix
                                              ///< [Hartree/e²].
-    /// Inverse of S for conductor models (C-PCM / COSMO). Empty for IEF-PCM.
-    xt::xtensor<double, 2> S_inv_;
+    /// The immutable conductor factor is independent of dielectric and AO basis.
+    std::shared_ptr<const xt::xtensor<double, 2>> factor_;
+    [[nodiscard]] xt::xtensor<double, 1> conductor_charges_(const xt::xtensor<double, 1>& v, double scale) const;
     /// IEF-PCM kernel K and right-hand-side matrix R (empty for conductor).
     xt::xtensor<double, 2> K_;
     xt::xtensor<double, 2> R_;

@@ -53,6 +53,27 @@ TEST(WithSolvent, ConstructorAndSettersRejectNonpositiveCavityValues)
     }
 }
 
+TEST(WithSolvent, SetNonequilibriumRequiresMatchingEquilibriumCpcm)
+{
+    using namespace cpu::scf;
+    auto reference = in_water(SolventModel::CPCM);
+    auto target = in_water(SolventModel::CPCM);
+    auto frame = hydroxide(0.95);
+    EXPECT_THROW(target.set_nonequilibrium(reference, 2), std::runtime_error);
+    ASSERT_TRUE(reference.calc_energy(frame).converged);
+    EXPECT_THROW(reference.set_nonequilibrium(reference, 2), std::invalid_argument);
+    for (auto model : {SolventModel::COSMO, SolventModel::IEFPCM})
+        EXPECT_THROW(in_water(model).set_nonequilibrium(reference, 2), std::invalid_argument);
+    target.set_nonequilibrium(reference, 2);
+    EXPECT_THROW(target.mf().calc_forces(frame), std::invalid_argument);
+    ASSERT_TRUE(target.calc_energy(frame).converged);
+    EXPECT_THROW(reference.set_nonequilibrium(target, 2), std::invalid_argument);
+    reference.set_radii_scale(1.1);
+    EXPECT_FALSE(reference.mf().has_result());
+    EXPECT_THROW(reference.e_solvent(), std::runtime_error);
+    EXPECT_THROW(in_water(SolventModel::CPCM).set_nonequilibrium(reference, 2), std::invalid_argument);
+}
+
 TEST(WithSolvent, CalcForcesIsTheNegativeEnergySlope)
 {
     for (auto model : {cpu::scf::SolventModel::CPCM, cpu::scf::SolventModel::IEFPCM})

@@ -1260,6 +1260,49 @@ class TestCPCM:
             assert target.e_solvent() == pytest.approx(solvent, abs=1e-9, rel=0)
             assert frame.meta["energy"] == pytest.approx(target.energy() * _HARTREE_IN_EV, abs=1e-9, rel=0)
 
+    def test_frozen_cavity(self):
+        reference = atv.scf.CPCM("STO-3G")
+        target = atv.scf.CPCM("6-31G")
+        reference.calc_energy(_h2o_pyscf_frame())
+        target.calc_energy(_h2o_pyscf_frame())
+        target.set_nonequilibrium(reference, 1.78)
+        assert not target.converged() and target.iterations() == 0
+        with pytest.raises(ValueError, match="radii_scale"):
+            target.set_radii_scale(1.3)
+        with pytest.raises(ValueError, match="forces"):
+            target.calc_forces(_h2o_pyscf_frame())
+        for key, values in (
+            ("x", [0.1, 0.1, 0.1]),
+            ("y", [0, -0.7572, 0.7572]),
+            ("atomic_number", [6, 1, 1]),
+        ):
+            frame = _h2o_pyscf_frame()
+            frame["atoms"][key] = np.array(values, dtype=np.uint32 if key == "atomic_number" else float)
+            with pytest.raises(ValueError, match="ordered nuclei"):
+                target.calc_energy(frame)
+            assert not target.converged()
+        reference.set_radii_scale(1.3)
+        assert not reference.converged() and reference.iterations() == 0
+        assert target.calc_energy(_h2o_pyscf_frame()).converged
+
+    def test_invalid_reference_and_dielectric(self):
+        reference = atv.scf.CPCM("STO-3G")
+        target = atv.scf.CPCM("STO-3G")
+        short = atv.scf.CPCM("STO-3G", max_iter=1)
+        assert not short.calc_energy(_h2o_pyscf_frame()).converged
+        with pytest.raises(RuntimeError, match="converged"):
+            target.set_nonequilibrium(short, 1.78)
+        reference.calc_energy(_h2o_pyscf_frame())
+        for optical in [0.99, 78.5, math.inf, math.nan]:
+            with pytest.raises(ValueError, match="eps_optical"):
+                target.set_nonequilibrium(reference, optical)
+        with pytest.raises(ValueError, match="static eps"):
+            atv.scf.CPCM("STO-3G", eps=4).set_nonequilibrium(reference, 1.78)
+        with pytest.raises(RuntimeError):
+            reference.calc_energy(molpy.Frame())
+        with pytest.raises(RuntimeError, match="converged"):
+            target.set_nonequilibrium(reference, 1.78)
+
     @pytest.mark.parametrize("value", [0, -1, math.inf, math.nan])
     def test_invalid_solvent(self, value):
         from atomiverse.scf import CPCM
@@ -1335,6 +1378,11 @@ class TestCPCM:
         assert gas.converged() and vacuum.converged()
         assert vacuum.e_solvent() == 0
         assert vacuum.energy() == pytest.approx(gas.energy(), abs=1e-9)
+        target = CPCM("STO-3G", eps=1)
+        target.set_nonequilibrium(vacuum, 1)
+        assert target.calc_energy(frame).converged
+        assert target.e_solvent() == 0
+        assert target.energy() == pytest.approx(gas.energy(), abs=1e-9)
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")

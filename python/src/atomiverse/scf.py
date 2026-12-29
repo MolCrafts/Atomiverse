@@ -92,6 +92,14 @@ Constructors
     gives the total, both in Hartree. The Frame stores the total in run units.
     Check ``converged()`` before reading either energy. Both raise
     ``RuntimeError`` unless the latest run completed and converged.
+    ``set_convergence(tol, residual=None)`` sets the energy threshold in
+    Hartree and the DIIS threshold (default square root of tol).
+    For a vertical energy, call ``target.set_nonequilibrium(reference, eps_optical)``
+    with a distinct converged equilibrium CPCM and ``1 <= eps_optical <= eps``.
+    The target retains the slow charges and their preparation work while
+    the optical response relaxes in ``target.calc_energy(frame)``. Match the
+    ordered geometry, static dielectric and radii scale. Charge and basis
+    may differ. Vertical calculations reject forces and scale changes.
 
 ``RHF(basis, charge=0, tol=1e-9, max_iter=100, x2c=False)``
     Closed-shell Hartree-Fock. Set ``x2c=True`` for the contracted spin-free

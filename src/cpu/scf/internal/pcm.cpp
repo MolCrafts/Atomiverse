@@ -225,6 +225,11 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
                     })))
         throw std::invalid_argument("Pcm: frozen surface points do not match the target cavity");
     set_nuclear_potential_();
+    if (frozen_)
+    {
+        factor_ = frozen_->factor;
+        return;
+    }
     const xt::xtensor<double, 2> D = surface_matrices_();
     if (model_ == SolventModel::IEFPCM)
     {
@@ -232,8 +237,14 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
     }
     else
     {
-        // Conductor (C-PCM / COSMO): cache S^{-1} once.
-        S_inv_ = xt::linalg::inv(S_);
+        // S is the Gaussian Coulomb Gram matrix plus nonnegative exposure
+        // corrections on its diagonal. Factor in place once, O(M³), and
+        // solve in O(M²) per density without forming an explicit inverse.
+        // The symmetric buffer is also column-major on entry to LAPACK.
+        const int n = n_tesserae();
+        if (cxxlapack::potrf('L', n, S_.data(), n) != 0)
+            throw std::runtime_error("Pcm: surface Coulomb matrix is not positive definite");
+        factor_ = std::make_shared<const xt::xtensor<double, 2>>(std::move(S_));
     }
 }
 
@@ -442,11 +453,19 @@ std::shared_ptr<const FrozenPolarization> Pcm::freeze(const xt::xtensor<double, 
     // Re-evaluate V0 after the last density step. The difference of the two
     // response operators needs just one S inverse application, even at ε = 1.
     const auto v = potential_(density);
-    xt::xtensor<double, 1> slow = xt::linalg::dot(S_inv_, v);
-    slow *= 1.0 / eps_ - 1.0 / eps_optical;
+    auto slow = conductor_charges_(v, 1.0 / eps_ - 1.0 / eps_optical);
     const double work = -0.5 * xt::sum(v * slow)();
     return std::make_shared<const FrozenPolarization>(atoms_, pos_, eps_, eps_optical, radii_scale_, lebedev_n_,
-                                                      std::move(slow), work);
+                                                      std::move(slow), factor_, work);
+}
+
+xt::xtensor<double, 1> Pcm::conductor_charges_(const xt::xtensor<double, 1>& v, double scale) const
+{
+    xt::xtensor<double, 1> q = scale * v;
+    const int n = n_tesserae();
+    if (cxxlapack::potrs('L', n, 1, factor_->data(), n, q.data(), n) != 0)
+        throw std::runtime_error("Pcm: conductor response solve failed");
+    return q;
 }
 
 Pcm::Result Pcm::solve_and_contract_(const xt::xtensor<double, 1>& v) const
@@ -467,11 +486,7 @@ Pcm::Result Pcm::solve_and_contract_(const xt::xtensor<double, 1>& v) const
     }
     else
     {
-        // Conductor: q = S^{-1} (−f V)
-        xt::xtensor<double, 1> rhs = xt::zeros<double>({static_cast<std::size_t>(nt)});
-        for (int k = 0; k < nt; ++k)
-            rhs(k) = -f_eps_ * v(k);
-        q_sym = xt::linalg::dot(S_inv_, rhs);
+        q_sym = conductor_charges_(v, -f_eps_);
     }
 
     last_q_.resize(static_cast<std::size_t>(nt));

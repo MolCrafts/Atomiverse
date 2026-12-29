@@ -11,6 +11,39 @@
 namespace ATV::cpu::scf::internal
 {
 
+TEST(Pcm, FreezeGivesTheUniformModeWorkAndVerticalResponse)
+{
+    // Six points on a sphere have four neighbours at sqrt(2)a and one
+    // opposite. Summing the Lange-Herbert kernel row gives this eigenvalue.
+    const double a = 1.2 * 1.10 * units::kAngstromInBohr;
+    const double xi = 4.84566077868 / (a * std::sqrt(4 * units::pi / 6));
+    const double eigenvalue = xi * std::sqrt(2 / units::pi) + 4 * std::erf(xi * a) / (std::sqrt(2.) * a) +
+                              std::erf(std::sqrt(2.) * xi * a) / (2 * a);
+    // The normalized s density exp(-2 alpha r²) gives erf(sqrt(2 alpha)a)/a.
+    const double alpha = 0.5;
+    const double coeff = std::pow(2 * alpha / units::pi, 0.75);
+    const native::Shell shell{1, &alpha, &coeff, {0, 0, 0}, 0, 0};
+    const double b = -std::erf(a) / a;
+    const double v0 = 1 / a + 0.25 * b;
+    const double v1 = 1 / a + 1.5 * b;
+    const double slow = -0.25 * v0 / eigenvalue; // eps_static=4, eps_optical=2
+    const double fast = -0.5 * v1 / eigenvalue;
+    const double work = -3 * slow * v0;
+
+    Pcm reference({{1, {0, 0, 0}}}, 4, 1.2, 0, 6);
+    reference.prepare({shell});
+    const auto frozen = reference.freeze({{0.25}}, 2);
+    EXPECT_NEAR(frozen->work, work, 1e-13);
+    Pcm target({{1, {0, 0, 0}}}, 4, 1.2, 0, 6, SolventModel::CPCM, frozen);
+    target.prepare({shell});
+    const auto result = target.update({{1.5}});
+    EXPECT_NEAR(result.delta_g_el, work + 6 * v1 * (slow + 0.5 * fast), 1e-13);
+    EXPECT_NEAR(result.V_pcm(0, 0), 6 * b * (slow + fast), 1e-13);
+    ASSERT_EQ(target.last_charges().size(), 6u);
+    for (double q : target.last_charges())
+        EXPECT_NEAR(q, slow + fast, 1e-13);
+}
+
 TEST(Pcm, PrepareTransformsEveryTesseraFromCartesianDimensions)
 {
     Frame frame(1);

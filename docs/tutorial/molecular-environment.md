@@ -143,7 +143,7 @@ for LiH because the cavity has no radius for lithium.
 ```python
 import molpy
 import numpy as np
-from atomiverse import scf
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -156,8 +156,8 @@ atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-gas = scf.RHF("6-31G*", tol=1e-10, max_iter=100)
-sol = scf.CPCM("6-31G*", eps=78.4, tol=1e-10, max_iter=100)
+gas = atv.scf.RHF("6-31G*", tol=1e-10, max_iter=100)
+sol = atv.scf.CPCM("6-31G*", eps=78.4, tol=1e-10, max_iter=100)
 sol.set_radii_scale(1.2)  # the default
 gas.calc_energy(frame)
 sol.calc_energy(frame)
@@ -166,11 +166,43 @@ if not (gas.converged() and sol.converged()):
 print("Electrostatic contribution (kcal/mol)", sol.e_solvent() * 627.5094740631)
 print("Total energy change (Ha)", sol.energy() - gas.energy())
 print("Solvated total (eV)", frame.meta["energy"])
+
+# Vertical double ionization of the same water molecule.
+reference = atv.scf.CPCM("STO-3G", eps=78.4, max_iter=150)
+target = atv.scf.CPCM("STO-3G", eps=78.4, charge=2, max_iter=150)
+for method in (reference, target):
+    method.set_convergence(1e-11, residual=1e-11)
+if not reference.calc_energy(frame).converged:
+    raise RuntimeError("Equilibrium reference did not converge")
+target.set_nonequilibrium(reference, eps_optical=1.78)
+vertical = target.calc_energy(frame)
+if not vertical.converged:
+    raise RuntimeError("Vertical state did not converge")
+print("Vertical gap (Ha)", vertical.energy_ha - reference.energy())
+print("Vertical solvent contribution (Ha)", target.e_solvent())
 ```
 
 `e_solvent()` gives the electrostatic charging energy in Hartree.
 The difference between the two totals also includes the cost of polarizing
 the electronic density. Neither quantity includes cavitation or dispersion.
+
+### Vertical C-PCM energies
+
+The example freezes the slow solvent polarization of neutral water while
+the fast part relaxes with the dication density. The vertical gap is about
+1.09631 Hartree. The target owns the frozen charges and the work needed to
+prepare them. Reusing or deleting the reference leaves the target unchanged.
+
+Use distinct molecular RHF C-PCM objects with the same static dielectric
+and radii scale. The optical dielectric must lie between one and the static
+value, inclusive. The charge or basis may change. Keep the ordered nuclei
+and coordinates fixed, even if you pass a fresh Frame. To change the geometry,
+solve the reference there and call `set_nonequilibrium` again. A change of
+radii scale requires a fresh target. Vertical calculations return energies
+only and reject force requests.
+
+See the [free-energy derivation](methods/scf-solvation.md#vertical-cpcm)
+for the preparation work and the limiting cases.
 
 When reusing a C-PCM solver, check `converged()` after each run. Before the
 first successful solve and after a failed or unconverged run, it returns
