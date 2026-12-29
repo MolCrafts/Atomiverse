@@ -17,18 +17,22 @@ ATV_PERF_CASE(s, {"pw.si-ts-kpoints-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "Fixed-occupation PBE with TS on a full 2x1x1 silicon mesh",
-                  {"pbe-ts"},
+                  {"pbe-ts", "tetragonal"},
                   0.03,
                   1e-3})
 {
     using namespace ATV;
     const int n = pw_si::size_of(s);
-    auto frame = pw_si::make_si_supercell(n);
+    const bool tetragonal = s.variant() == "tetragonal";
+    auto frame = pw_si::make_si_supercell(n, tetragonal);
     frame.span(kAtom_x)[0] += 0.04;
     frame.span(kAtom_y)[0] += 0.02;
-    auto si = std::make_shared<cpu::pw::UpfPseudopotential>(source_path("tests/data/pw/Si_nlcc.upf"));
+    // Match the compact free-atom profile used by the ensemble pins in the narrower cell.
+    const auto upf = tetragonal ? s.param("upf", "Si_compact.upf") : source_path("tests/data/pw/Si_nlcc.upf");
+    auto si = std::make_shared<cpu::pw::UpfPseudopotential>(upf);
     cpu::pw::PW method({si}, 12, cpu::xc::XCType::PBE, pw::TS{}, true);
-    method.set_grid({48 * n, 48 * n, 48 * n});
+    const int transverse = (tetragonal ? 36 : 48) * n;
+    method.set_grid({transverse, transverse, 48 * n});
     method.set_k_points({{2, 1, 1}, true, false});
     method.set_convergence(1e-6);
     method.set_max_iter(150);
@@ -48,6 +52,11 @@ ATV_PERF_CASE(s, {"pw.si-ts-kpoints-cpu",
     timer.warmup();
     timer.measure();
     const auto& last = method.last_result();
+    // Quantum ESPRESSO 7.6 pw.x, 12/48 Ry, fixed occupations, nosym/noinv,
+    // automatic 2 1 1 0 0 0, conv_thr=1e-6, TS threshold 1e-8. ! total energy [Ry].
+    if (n == 2)
+        s.check_oracle("energy", last.energy_ha, (tetragonal ? -270.38311831 : -541.56624534) / 2, 1e-5, 0, "Ha",
+                       "Quantum ESPRESSO 7.6");
     s.metric("atoms", frame.nlocal(), "count");
     s.metric("bands", 2 * frame.nlocal(), "count");
     s.metric("scf_iterations", last.iterations, "count");

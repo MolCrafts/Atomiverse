@@ -28,15 +28,13 @@ DATA = Path(__file__).resolve().parents[2] / "tests/data"
 CASES = ["rfd-g", "rfix-g-t", "rfix-k-t", "rfd-k", "ufix-g", "ufix-k", "ufd-k", "rfd-k-d", "rfd-k3", "ufix-g-e"]
 
 
-@pytest.fixture(scope="module")
-def silicon(tmp_path_factory):
+def write_compact_si(target):
     """Match periodic images without changing the ionic operators or NLCC.
 
     QE 7.6 counts one image per atom at each grid point. Atomiverse keeps
     all images in reach. A smooth taper of PP_RHOATOM alone gives both
     codes the same Hirshfeld partition in this small skew cell.
     """
-    target = tmp_path_factory.mktemp("ts") / "Si.upf"
     source = DATA / "pw/Si_nlcc.upf"
     text = source.read_text()
     root = ET.fromstring(text)
@@ -46,6 +44,12 @@ def silicon(tmp_path_factory):
     x = np.clip((4.9 - r) / 0.9, 0, 1)
     profile *= x * x * (3 - 2 * x)
     target.write_text(text.replace(rho, "\n" + "\n".join(map(str, profile)) + "\n"))
+
+
+@pytest.fixture(scope="module")
+def silicon(tmp_path_factory):
+    target = tmp_path_factory.mktemp("ts") / "Si.upf"
+    write_compact_si(target)
     return atv.pw.UpfPseudopotential(str(target))
 
 
