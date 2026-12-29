@@ -144,7 +144,7 @@ def test_run_requires_finite_inputs(ions, key):
 
 def test_run_requires_periodicity(ions):
     ions.box = molpy.Box.cube(24.0, pbc=[True, True, False])
-    with pytest.raises(ValueError, match="periodic"):
+    with pytest.raises(RuntimeError, match="requires periodicity"):
         measure().run(ions)
 
 
