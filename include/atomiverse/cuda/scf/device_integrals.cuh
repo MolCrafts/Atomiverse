@@ -1,10 +1,8 @@
 /// @file cuda/scf/device_integrals.cuh
 /// @brief GPU-native molecular integral kernels for s- and p-type Gaussians.
 ///
-/// Wave 0–3: pure-s launchers (`launch_1e_integrals` / `launch_eri`) — one AO
-/// per shell, F0 Boys only.
-/// Wave 4: `launch_1e_integrals_sp` / `launch_eri_sp` — Cartesian s+p (l≤1)
-/// via McMurchie–Davidson / Obara–Saika on device; matrices indexed by AO.
+/// Cartesian s and p shells (l ≤ 1) via McMurchie–Davidson and Obara–Saika on
+/// the device; matrices indexed by AO.
 ///
 /// Validated against CPU native integrals.
 #pragma once
@@ -24,39 +22,6 @@ struct SCFWorkspace;
 /// for a uniform ws.n_prim primitives per shell.
 /// @param stream Execution stream.
 void launch_position_integrals(double* moments, const SCFWorkspace& ws, const int* offsets, void* stream);
-
-/// @brief Launch fused 1e integral kernel for pure-s shells (1 AO / shell).
-///
-/// One thread per unique shell pair (i >= j). Fuses overlap, kinetic, and
-/// nuclear attraction. Writes both (i,j) and (j,i) via symmetry.
-///
-/// @param S Output overlap [n_shells × n_shells, col-major, device].
-/// @param T Output kinetic [device].
-/// @param V Output nuclear attraction [device].
-/// @param shell_alpha Exponents [n_shells × n_prim, device].
-/// @param shell_coeff Normalized coefficients [n_shells × n_prim, device].
-/// @param shell_centers Shell centers [n_shells × 3, device] (Bohr).
-/// @param atom_Z Nuclear charges [natm, device].
-/// @param atom_pos Atom positions [natm × 3, device] (Bohr).
-/// @param n_shells Number of s shells (= n_AO).
-/// @param n_prim Primitives per shell.
-/// @param natm Number of atoms.
-/// @param stream CUDA stream.
-void launch_1e_integrals(double* S, double* T, double* V, const double* shell_alpha, const double* shell_coeff,
-                         const double* shell_centers, const int* atom_Z, const double* atom_pos, int n_shells,
-                         int n_prim, int natm, void* stream);
-
-/// @brief Launch pure-s ERI kernel (full n_shells^4 tensor).
-///
-/// @param ERI Output tensor [n_shells^4, col-major, device].
-/// @param shell_alpha Exponents [n_shells × n_prim, device].
-/// @param shell_coeff Normalized coefficients [n_shells × n_prim, device].
-/// @param shell_centers Shell centers [n_shells × 3, device] (Bohr).
-/// @param n_shells Number of s shells.
-/// @param n_prim Primitives per shell.
-/// @param stream CUDA stream.
-void launch_eri(double* ERI, const double* shell_alpha, const double* shell_coeff, const double* shell_centers,
-                int n_shells, int n_prim, void* stream);
 
 /// @brief Fused 1e integrals for s+p shells (l ≤ 1), AO-indexed matrices.
 ///
@@ -106,8 +71,5 @@ void launch_overlap_minao_sp(double* B, const double* target_alpha, const double
 void launch_eri_sp(internal::EriPairOrder& order, double* ERI, const double* shell_alpha, const double* shell_coeff,
                    const double* shell_centers, const int* shell_L, const int* shell_ao_start, const int* ao_shell,
                    const int* ao_cart, int n_shells, int n_ao, int n_prim, void* stream);
-
-/// @brief Device Boys function F_0(x) host-side validation wrapper.
-void launch_boys_f0_test(const double* d_x, double* d_out, int n, void* stream);
 
 } // namespace ATV::cuda::scf

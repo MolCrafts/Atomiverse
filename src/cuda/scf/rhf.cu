@@ -86,7 +86,7 @@ int require_closed_shell_occ(const int* h_Z, int natm, int charge)
     return n_electrons / 2;
 }
 
-/// @brief CUDA-only RHF: molecular s/p STO-3G → device 1e/ERI + SCF (Wave 4).
+/// @brief CUDA-only RHF: molecular s/p STO-3G → device 1e/ERI + SCF.
 ///
 /// Builds a full-molecule shell list from `basis_data::sp_sto3g_shells(Z)`
 /// per atom (mixed Z OK). n_AO = Σ n_cart(L) with s→1, p→3.

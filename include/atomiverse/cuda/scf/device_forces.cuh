@@ -8,15 +8,12 @@
 namespace ATV::cuda::scf
 {
 
-/// @brief Pure-s RHF analytic nuclear forces on device (Wave 5 foothold).
+/// @brief s+p (l ≤ 1) RHF analytic nuclear forces on device.
 ///
 /// Assembles
 ///   ∂E/∂R = Tr[P ∂Hcore/∂R] − Tr[W ∂S/∂R] + ∂E₂ₑ/∂R + ∂V_nuc/∂R
-/// with angular-momentum raising on s primitives (raises to p; uses the same
-/// MD/OS device primitives as Wave 4). Output forces are **−∂E/∂R** in eV/Å.
-///
-/// Scope: every shell must be s (l = 0); `n_ao == n_shells`. Prefer
-/// `launch_rhf_forces_sp` for mixed s/p (and pure-s when AO maps are live).
+/// with full raise/lower on Cartesian components (p → d raise). Output forces
+/// are **−∂E/∂R** in eV/Å.
 ///
 /// @param fx,fy,fz Force columns [natm], device, eV/Å (overwritten).
 /// @param P Density [n_ao×n_ao, col-major], device (RHF factor-2 total).
@@ -25,25 +22,14 @@ namespace ATV::cuda::scf
 /// @param shell_alpha,shell_coeff Phys-normed contraction [n_shells×n_prim].
 /// @param shell_centers [n_shells×3] Bohr.
 /// @param shell_atom Atom index owning each shell [n_shells].
-/// @param atom_Z [natm], atom_pos [natm×3] Bohr.
-/// @param n_ao AO count (= n_shells for pure-s).
-/// @param n_prim Primitives per shell.
-/// @param natm Atom count.
-/// @param stream CUDA stream.
-void launch_rhf_forces_pure_s(double* fx, double* fy, double* fz, const double* P, const double* W,
-                              const double* shell_alpha, const double* shell_coeff, const double* shell_centers,
-                              const int* shell_atom, const int* atom_Z, const double* atom_pos, int n_ao, int n_prim,
-                              int natm, void* stream);
-
-/// @brief s+p (l ≤ 1) RHF analytic nuclear forces on device (Wave 6).
-///
-/// Same energy assembly as pure-s, with full raise/lower on Cartesian
-/// components (p → d raise). Ends the host force fallback for STO-3G H…O.
-/// Output forces are **−∂E/∂R** in eV/Å.
-///
 /// @param shell_L Angular momentum per shell (0 or 1) [n_shells].
 /// @param ao_shell Shell index for each AO [n_ao].
 /// @param ao_cart Cartesian component within shell [n_ao].
+/// @param atom_Z [natm], atom_pos [natm×3] Bohr.
+/// @param n_ao AO count.
+/// @param n_prim Primitives per shell.
+/// @param natm Atom count.
+/// @param stream CUDA stream.
 void launch_rhf_forces_sp(double* fx, double* fy, double* fz, const double* P, const double* W,
                           const double* shell_alpha, const double* shell_coeff, const double* shell_centers,
                           const int* shell_atom, const int* shell_L, const int* ao_shell, const int* ao_cart,

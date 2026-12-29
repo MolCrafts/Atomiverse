@@ -3,8 +3,8 @@
 ///        kinetic (Obara–Saika), nuclear attraction and electron repulsion
 ///        (McMurchie–Davidson), with room for the raised p of a derivative.
 ///
-/// Shared by the kernels of device_integrals.cu, device_forces.cu,
-/// cartesian_integrals.cu and internal/point_charges.cu.
+/// Shared by the kernels of device_integrals.cu, device_forces.cu and
+/// internal/point_charges.cu.
 ///
 /// References:
 ///   Helgaker, Jørgensen, Olsen — MD recurrence

@@ -63,7 +63,7 @@ __global__ void scale_columns_by_rsqrt_kernel(prec_t* __restrict__ U, const prec
     U[i + j * n] *= s;
 }
 
-// ── Wave 2: geometry pack without host D2H ─────────────────────────────
+// ── geometry pack without host D2H ─────────────────────────────
 // Frame stores SoA positions in Å, wrapped into the cell. The integral
 // kernels want the whole molecule as [natm×3] Bohr and
 // pure-s shell centers (= nuclear positions). One thread per atom.
@@ -335,7 +335,6 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws, PolarRespo
     scf.n_cart = n_cart;
     scf.n_prim = n_prim_;
     scf.natm = natm;
-    scf.pure_s_shells = scf.max_l == 0;
 
     // Host AO maps + phys-normed contraction
     std::vector<int> h_ao_start(static_cast<std::size_t>(n_shells));

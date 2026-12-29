@@ -3,7 +3,7 @@
 ///        route (`classify_cuda_rhf`), the Cartesian shell pack
 ///        (`pack_cartesian_shells`) and `contraction_norm`.
 ///
-/// No SCF and no integrals. The device kernels (`launch_eri_lgt1`) consume
+/// No SCF and no integrals. The device kernels of the CUDA RHF consume
 /// this pack; these tests pin the host side of that contract against
 /// `ShellList` and the basis tables.
 

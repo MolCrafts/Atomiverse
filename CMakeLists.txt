@@ -1044,7 +1044,6 @@ if(ATV_BUILD_HF)
                 src/cuda/scf/rhf_density.cu
                 src/cuda/linalg/pulay.cu
                 src/cuda/scf/diis_mixer.cu
-                src/cuda/scf/cartesian_integrals.cu
                 src/cuda/scf/device_forces.cu
                 src/cuda/scf/device_integrals.cu
                 src/cuda/scf/internal/point_charges.cu
