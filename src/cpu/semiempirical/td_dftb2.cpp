@@ -366,8 +366,7 @@ void internal::solve_real_casida(TdDftbResult& out, int n_states, const Frame& w
         if (!(lam > 0.0))
         {
             throw std::runtime_error("TD-DFTB: non-positive Casida root omega^2 = " + std::to_string(lam) +
-                                     " eV^2 (imaginary excitation — response instability); no "
-                                     "fallback value");
+                                     " eV^2 (zero mode or imaginary excitation)");
         }
         const double w = std::sqrt(lam);
         out.energy_ev[static_cast<std::size_t>(s)] = w;

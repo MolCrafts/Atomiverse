@@ -276,8 +276,13 @@ describe Rydberg states accurately.
 
 ### Limitations
 
-- Restricted closed shell at zero electronic temperature with `MioSketch`.
-  Mesh response requires an insulating lattice without a Hubbard correction.
+- Both methods require a closed shell at zero electronic temperature.
+  DFTB2 uses `MioSketch`. Mesh response requires an insulating lattice
+  without a Hubbard correction. DFTB3 covers singlets of neutral 3ob molecules.
+- Each requested Casida eigenvalue \(\omega^2\) must be strictly positive.
+  A zero mode or an imaginary excitation raises `RuntimeError` in both
+  methods, including DFTB2 at Γ. At zero energy the singlet transition
+  dipole normalization would divide by zero.
 - Dense solver, ≤ 512 occupied→virtual pairs; no Davidson.
 - No excited-state gradients or non-adiabatic couplings.
 - No long-range correction, no on-site correction — charge-transfer states are

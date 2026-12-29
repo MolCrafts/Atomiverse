@@ -114,12 +114,8 @@ class DFTB3 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::se
     /// @throws std::invalid_argument for a non-finite value.
     void set_hubbard_derivatives(const std::array<double, 96>& derivatives_ha);
     /// @brief Hubbard derivatives by atomic number.
-    /// @return Values [Ha]; zero for an element without one.
-    [[nodiscard]] const std::array<double, 96>& hubbard_du_ha() const
-    {
-        static constexpr std::array<double, 96> unset{};
-        return hubbard_du_ha_ ? *hubbard_du_ha_ : unset;
-    }
+    /// @return The supplied table [Ha], including explicit zeros, or std::nullopt before it is set.
+    [[nodiscard]] const std::optional<std::array<double, 96>>& hubbard_du_ha() const { return hubbard_du_ha_; }
 
     /// @brief Vertical singlets of a neutral closed-shell ThreeOb cluster, with the full SCC charge Hessian.
     /// @param frame Atomic numbers and positions in Frame units. Frame and last results are preserved.
@@ -127,6 +123,8 @@ class DFTB3 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::se
     /// @param n_occ_window Highest occupied orbitals to retain (zero selects all).
     /// @param n_virt_window Lowest virtual orbitals to retain (zero selects all).
     /// @return Energies [eV], transition dipoles [e·Å], oscillator strengths and dense response (up to 512 pairs).
+    /// @throws std::invalid_argument if the Hubbard derivative table is missing or incomplete.
+    /// @throws std::runtime_error if an orbital gap or a requested Casida eigenvalue ω² is zero or negative.
     [[nodiscard]] TdDftbResult td_casida(const Frame& frame, int n_states, int n_occ_window = 0,
                                          int n_virt_window = 0) const;
 

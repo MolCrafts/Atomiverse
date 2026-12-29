@@ -440,7 +440,7 @@ void bind_semiempirical(nb::module_& m)
              "frame needs one. Use k3obHubbardDerivsHa for 3ob. Only a threeob cluster accepts "
              "an explicit table of 96 zeros for the second-order limit.")
         .def_prop_ro("hubbard_du_ha", &DFTB3::hubbard_du_ha,
-                     "Hubbard derivatives by atomic number [Ha]; 0 for an element without one.")
+                     "Hubbard derivatives by atomic number [Ha], or None until a table is set.")
         .def(
             "td_casida",
             [](const DFTB3& self, nb::object frame_obj, int n_states, int n_occ_window, int n_virt_window) {
@@ -453,7 +453,7 @@ void bind_semiempirical(nb::module_& m)
             nb::arg("frame"), nb::arg("n_states"), nb::arg("n_occ_window") = 0, nb::arg("n_virt_window") = 0,
             "Return the lowest neutral closed-shell threeob cluster singlets [eV] with the full SCC charge Hessian. "
             "Uses Frame lengths and preserves the Frame and last results. Windows count frontier orbitals "
-            "(0 means all, 512 pairs maximum).")
+            "(0 means all, 512 pairs maximum). A zero or negative squared excitation energy raises RuntimeError.")
         .def("last_e2", &DFTB3::last_e2, "Quadratic SCC energy in the units of last_energy().")
         .def("last_e3", &DFTB3::last_e3, "Cubic SCC energy in the units of last_energy().");
     bind_scc_controls(dftb3);
@@ -588,7 +588,7 @@ void bind_semiempirical(nb::module_& m)
             "On insulating meshes only the Bloch arrays carry charges and response. Length-form optics are empty. "
             "Windows count frontier orbitals per k (0 means all, "
             "512 pairs maximum). Scale 0 gives bare gaps. Triplets require "
-            "the constants of set_spin.")
+            "the constants of set_spin. A zero or negative squared excitation energy raises RuntimeError.")
         .def("last_e_band", &DFTB2::last_e_band,
              "Band-structure energy sum(n_i eps_i). This and the other "
              "last_e_* terms use the units of last_energy().")

@@ -60,7 +60,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | Γ-point periodic DFTB2 | ✓ | ○ | Ewald γ energy pinned vs DFTB+; analytic F/σ on MioSketch (periodic σ unit-gated); ThreeOb is molecular only (DFTB+ 26.1 polar water pins for forces and all nine stress entries use mio-1-1). [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2) |
 | Multi-k periodic DFTB2 | ✓ | ○ | DFTB+ 26.1 polar mio-1-1 cell, folded and full 3×1×1 meshes, energy, forces and tensor stress; displaced 512-carbon diamond on a folded 2×2×2 mesh. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2) |
 | DFTB2 analytic gradient / stress | ✓ | ○ | Molecular, Γ and multi-k variants, with the pins of the rows above. No stress with +U |
-| TD-DFTB | ✓ | ○ | Closed-shell Γ mio excitation energies via DFTB2.td_casida. DFTB+ 26.1 H₄ and H₂O singlets and triplets within 1e-4 eV. Gradients, 3ob and open shells remain open. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/td-dftb) Beyond Γ, CPU mio singlets and triplets on insulating C₂ and C₄ meshes agree within 1e-4 eV with weighted Niehaus response from DFTB+ 26.1 orbitals and charge probes. Mesh optics remain open. [evidence](../../python/tests/test_td_dftb2_kmesh.py) DFTB3.td_casida covers neutral closed-shell 3ob cluster singlets. Water and formaldehyde match the projected full charge response of DFTB+ 26.1 orbitals and frozen shifts within 1e-4 eV. [evidence](../../python/tests/test_td_dftb3.py) The earlier 3ob gap now applies to periodic, triplet and open-shell response. |
+| TD-DFTB | ✓ | ○ | Closed-shell Γ mio excitation energies via DFTB2.td_casida. DFTB+ 26.1 H₄ and H₂O singlets and triplets within 1e-4 eV. Gradients and open-shell references remain open. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/td-dftb) Beyond Γ, CPU mio singlets and triplets on insulating C₂ and C₄ meshes agree within 1e-4 eV with weighted Niehaus response from DFTB+ 26.1 orbitals and charge probes. Mesh optics remain open. [evidence](../../python/tests/test_td_dftb2_kmesh.py) DFTB3.td_casida covers neutral closed-shell 3ob cluster singlets. Water and formaldehyde match the projected full charge response of DFTB+ 26.1 orbitals and frozen shifts within 1e-4 eV. [evidence](../../python/tests/test_td_dftb3.py) Periodic, triplet and open-shell 3ob response remain open. |
 | LC-DFTB / Fermi filling / GBSA | ○ | ○ | LC-DFTB and GBSA are open. Restricted molecular Fermi filling has its own row. |
 | DFTB2 molecular Fermi filling | ✓ | ○ | Restricted Γ clusters, mio and 3ob. DFTB+ 26.1 occupations, charges, entropy, internal and Mermin energies and analytic forces. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2) |
 
@@ -212,8 +212,9 @@ separately from the OpenMOPAC comparison.
 - Periodic D3 needs an orthorhombic cell. The on-site correction
   (DFTB+ `OnSiteCorrection`) is open.
 - TD-DFTB Casida supports closed-shell MioSketch at Γ and on insulating
-  k-point meshes. Mesh optical properties, 3ob and open-shell references
-  remain open.
+  k-point meshes. DFTB3 supports neutral closed-shell molecular 3ob
+  singlets. Mesh optical properties and open-shell references remain open,
+  as do periodic 3ob response and 3ob triplets.
 - Analytic (closed-form) Hessians anywhere in this chapter — all FD via
   `cpu::vib::Hessian`. xtb `--hess` is numerical too.
 - CUDA AM1/RM1/MNDO/PM3 molecular E/q/ΔHf/analytic F and Evaluate composition are

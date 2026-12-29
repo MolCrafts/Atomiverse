@@ -504,8 +504,8 @@ class DFTB2 : public cpu::Semiempirical,
     ///         `shell_resolved_spin` is true on the triplet channel, when
     ///         there is no occupied or no virtual orbital, when the pair
     ///         space exceeds the dense cap of 512, when an occupied→virtual
-    ///         gap is non-positive, or when a Casida root ω² is negative (an
-    ///         imaginary excitation — instability). No fallback values.
+    ///         gap is non-positive, or when a requested Casida eigenvalue ω²
+    ///         is zero or negative, including at Γ.
     /// @throws std::invalid_argument when `n_states`, either window, or
     ///         `coupling_scale` is out of range, or when `channel` is
     ///         `triplet` and `spin_w_ha` is empty.

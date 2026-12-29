@@ -164,7 +164,7 @@ struct DFTB3::Molecular
         const auto source_z = f.span(kAtom_z);
         for (int a = 0; a < n; ++a)
         {
-            du[a] = method.hubbard_du_ha()[z[a]];
+            du[a] = (*method.hubbard_du_ha_)[z[a]];
             x[a] = source_x[a] * to_angstrom * units::kAngstromInBohr;
             y[a] = source_y[a] * to_angstrom * units::kAngstromInBohr;
             bz[a] = source_z[a] * to_angstrom * units::kAngstromInBohr;
@@ -245,9 +245,12 @@ void DFTB3::build(const BuildContext& ctx) { prepare_(ctx.frame, ctx.runtime.exe
 
 void DFTB3::prepare_(Frame& frame, Runtime* host)
 {
-    if (sk_set_ == DftbSkSet::ThreeOb)
-        workspace_ = std::make_shared<Molecular>(frame, host, mix_beta(), boundary_, true);
-    if (workspace_ && workspace_->lattice)
+    if (sk_set_ != DftbSkSet::ThreeOb)
+        return;
+    if (boundary_ == DftbBoundary::lattice)
+        validate_derivatives_(frame);
+    workspace_ = std::make_shared<Molecular>(frame, host, mix_beta(), boundary_, true);
+    if (workspace_->lattice)
         workspace_->prepare_geometry(frame, *this);
 }
 

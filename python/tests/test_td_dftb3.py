@@ -114,7 +114,10 @@ def test_td_casida_frontier_window_in_bohr(method):
 def test_td_casida_requires_complete_table(method):
     frame = _frame("OHH")
     unset = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
-    assert list(unset.hubbard_du_ha) == [0.0] * 96
+    assert unset.hubbard_du_ha is None
+    with pytest.raises(TypeError):
+        method.set_hubbard_derivatives(unset.hubbard_du_ha)
+    assert list(method.hubbard_du_ha) == list(atv.semiempirical.k3obHubbardDerivsHa)
     with pytest.raises(ValueError, match="set_hubbard_derivatives"):
         unset.td_casida(frame, 1)
     partial = list(method.hubbard_du_ha)
@@ -123,6 +126,7 @@ def test_td_casida_requires_complete_table(method):
     with pytest.raises(ValueError, match="Z=8"):
         method.td_casida(frame, 1)
     method.set_hubbard_derivatives([0.0] * 96)
+    assert list(method.hubbard_du_ha) == [0.0] * 96
     method.calc_energy(frame)
     assert method.last_e3() == 0.0
     frame["atoms"]["atomic_number"] = np.array([9, 1, 1], dtype=np.uint32)
