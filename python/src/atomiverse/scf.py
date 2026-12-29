@@ -15,6 +15,10 @@ identity parameter is a constructor argument — the identity
 ``xc``) is read-only afterwards, and the only I/O currency is a
 ``molpy.Frame``.
 
+For isolated HF-3c energies, ``HF3c().calc_energy(frame)`` returns the
+HF/MINIX, D3(BJ), geometric counterpoise and short-range basis contributions
+in Hartree. Supply ``occupations=(n_alpha, n_beta)`` for unrestricted HF.
+
 After a converged molecular ``RHF`` or ``UHF`` call to ``calc_energy(frame)`` or
 ``calc_forces(frame)``, ``charges, spins = method.mulliken()`` returns independent
 float64 arrays in Frame order. Charges are in e and spins count alpha
@@ -48,7 +52,7 @@ neutral atomic occupations even for ions, without rescaling the trace.
 For RHF, UHF, ROHF, GHF, RKS and UKS, call ``method.set_ecp("def2-ECP")``
 before ``calc_energy(frame)`` to replace the tabulated cores. Atoms without an
 entry keep all electrons. The default empty string uses the orbital
-basis default (automatic def2-ECP for both def2-TZVPPD variants).
+basis default (automatic def2-ECP for MINIX and both def2-TZVPPD variants).
 ``method.electron_count`` is zero before the first solve and reports
 the last determinant's electron count, including the effect of charge.
 

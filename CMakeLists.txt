@@ -906,6 +906,8 @@ if(ATV_BUILD_HF)
         PRIVATE
             src/cpu/scf/slater_determinant.cpp
             src/cpu/scf/basis_set.cpp
+            src/cpu/scf/hf3c.cpp
+            src/cpu/scf/internal/hf3c_corrections.cpp
             src/cpu/scf/internal/one_electron.cpp
             src/cpu/scf/internal/core_derivatives.cpp
             src/cpu/scf/internal/scf_moments.cpp

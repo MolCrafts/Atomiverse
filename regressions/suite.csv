@@ -176,3 +176,4 @@ potentials.electrode-thomas-fermi,electrodes/thomas-fermi-metallicity
 montecarlo.gibbs,sampling/gibbs
 montecarlo.interphase-rotation,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases
 path.neb-lj,optimization/ci-neb
+scf.hf-3c,dft/hf-3c-pbeh-3c
