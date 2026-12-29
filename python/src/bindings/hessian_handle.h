@@ -64,7 +64,9 @@ struct HessianHandle
             built_ = true;
         }
         if constexpr (Partial)
+        {
             return driver_.run_partial(work);
+        }
         else
         {
             auto result = driver_.run(work);

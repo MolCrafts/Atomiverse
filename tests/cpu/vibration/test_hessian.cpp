@@ -306,7 +306,7 @@ TEST(Hessian, RunPartialDisplacesOnlyFreeAxesAndPreservesCallerOnFailure)
     for (auto key : columns)
         frame.block("fixed_axes").insert(key.key, {.dtype = ColDType::Int});
     for (int i = 0; i < 4; ++i)
-        frame.span(columns[i])[0] = (i == 0 || i == 2);
+        frame.span(columns[i])[0] = static_cast<int>(i == 0 || i == 2);
 
     int calls = 0;
     bool fail = true;

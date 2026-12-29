@@ -153,9 +153,9 @@ struct HessianWorkspace
         if (modes > std::numeric_limits<int>::max() / 3)
             throw std::invalid_argument("Partial Hessian exceeds the eigensolver workspace limit");
         // DSYEV requires at least 3D-1 entries. Use the documented bound (see internal/lapack.h).
-        lapack_work.resize(3 * modes);
+        lapack_work.resize(std::size_t{3} * modes);
         inv_sqrt_mass.resize(n);
-        r0.assign(3 * n, 0.0);
+        r0.assign(std::size_t{3} * n, 0.0);
         r0_ready = false;
         hessian = xt::zeros<double>({dim, dim});
         f_plus.assign(dim, 0.0);

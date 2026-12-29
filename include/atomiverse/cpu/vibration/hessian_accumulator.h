@@ -73,9 +73,13 @@ class HessianAccumulator : public cpu::Component
             if (!std::isfinite(value))
                 throw std::runtime_error("Hessian: nonfinite displaced force");
             if (plus)
+            {
                 ws_->f_plus[i] = value;
+            }
             else
+            {
                 ws_->hessian(row, i) = (value - ws_->f_plus[i]) / (2 * kHessianStepAngstrom);
+            }
         }
     }
 

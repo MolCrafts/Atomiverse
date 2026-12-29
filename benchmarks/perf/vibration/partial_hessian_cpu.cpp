@@ -36,13 +36,12 @@ ATV_PERF_CASE(s, {"vibration.partial-hessian-cpu",
         frame.span(kAtom_x)[i] = i + 1;
         frame.span(kAtom_y)[i] = 1;
         frame.span(kAtom_z)[i] = 1;
-        fixed[i] = i < first || i >= first + mobile;
+        fixed[i] = static_cast<int>(i < first || i >= first + mobile);
     }
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, n);
-    const auto tags = frame.span(kAtom_tag);
     for (int i = 1; i < n; ++i)
-        frame.add_bond(tags[i - 1], tags[i], 0);
+        frame.add_bond(frame.span(kAtom_tag)[i - 1], frame.span(kAtom_tag)[i], 0);
     frame.build_special_list();
 
     cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");

@@ -172,20 +172,26 @@ void Hessian::finite_difference_(const cpu::Frame& frame, std::vector<std::size_
             auto check = [&](std::array<double, 3> r) {
                 work.box.wrap_into(r[0], r[1], r[2], nullptr);
                 for (int d = 0; d < 3; ++d)
+                {
                     if (locked[d] && r[d] != origin[d])
                         throw std::invalid_argument("Supply anchors invariant under neighbor wrapping");
+                }
             };
             check(origin);
             // In a skew cell, wrapping a free direction may also shift a locked axis.
-            if (!work.box.is_orthorhombic())
-                for (int d = 0; d < 3; ++d)
-                    if (!locked[d])
-                        for (double sign : {-1., 1.})
-                        {
-                            auto shifted = origin;
-                            shifted[d] += sign * kHessianStepAngstrom;
-                            check(shifted);
-                        }
+            if (work.box.is_orthorhombic())
+                continue;
+            for (int d = 0; d < 3; ++d)
+            {
+                if (locked[d])
+                    continue;
+                for (double sign : {-1., 1.})
+                {
+                    auto shifted = origin;
+                    shifted[d] += sign * kHessianStepAngstrom;
+                    check(shifted);
+                }
+            }
         }
     }
 
