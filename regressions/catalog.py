@@ -7,7 +7,7 @@ a new method under test, add a row to ``METHODS``; no test file changes.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import atomiverse as atv
 import molpy
@@ -133,6 +133,25 @@ def energy_only(energy: Callable[[object], float]):
         frame.meta["energy"] = value
 
     return solve
+
+
+def _widom_insertion(frame):
+    """One deterministic site, with reduced length 1 Å and energy 1 eV."""
+    atoms = frame["atoms"]
+    types = np.asarray(atoms["type_id"])
+    host, sites = molpy.Frame(), molpy.Frame()
+    for target, select in ((host, types != 9), (sites, types == 9)):
+        target.box = frame.box
+        target.meta["units_style"] = "lj"
+        block = molpy.Block()
+        for key in ("x", "y", "z", "type_id"):
+            block.insert(key, np.asarray(atoms[key])[select])
+        target["atoms"] = block
+    row = atv.potentials.pair.LJTypeCoeff
+    probe = atv.montecarlo.Widom(1.25, 9, [row(9, 0, 0.5, 0.75), row(9, 3, 1, 0.875)], 2.5)
+    probe.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    probe.sample(host, sites)
+    return probe.trial_energies[0]
 
 
 def dftb2(boundary: str):
@@ -318,6 +337,7 @@ METHODS = [
     Method("born-solvent-obc1", polar_water, classical(None, lambda: atv.potentials.GbObc1([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald-slab", salt_film, classical(5.0, lambda: atv.potentials.pair.Buck(1000.0, 0.3, 0.0, 5.0), lambda: atv.longrange.Ewald2D(0.7, 5.0)), frozenset({FORCE, SYMMETRY, SIZE}), _PAIRS),
     Method("displacement-field", salt, _displacement_field, frozenset({FORCE, SYMMETRY}), (_FF, "ATV_BUILD_MD")),
+    Method("widom-mixtures", lambda: replace(three_atoms(), types=np.array([0, 9, 3])), energy_only(_widom_insertion), frozenset({SYMMETRY}), ("ATV_BUILD_MC",)),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),

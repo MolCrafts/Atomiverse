@@ -743,6 +743,69 @@ for finite insertion energies. It returns NaN until at least one insertion
 has finite energy. Call
 `w.reset()` to clear both totals and replay the seeded sequence.
 
+### Insert one probe species into a mixture
+
+For a typed snapshot, assign a force-field `type_id` to each host atom and
+give one explicit `LJTypeCoeff` for each occupied type paired with the probe.
+Either order is valid. Duplicate rows, missing rows (even for distant hosts)
+and rows unrelated to the probe raise an error. No mixing rule is applied.
+Register a neighbor list whose cutoff covers every interaction radius,
+including any per-row override. Its skin does not count toward coverage.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+
+def snapshot(positions, types=None):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "lj"
+    frame.box = molpy.Box.cube(8.0)
+    atoms = molpy.Block()
+    for axis, values in zip("xyz", np.asarray(positions, dtype=float).T, strict=True):
+        atoms.insert(axis, values.copy())
+    if types is not None:
+        atoms.insert("type_id", np.asarray(types, dtype=np.uint64))
+    frame["atoms"] = atoms
+    return frame
+
+
+host = snapshot([[7, 0.5, 0.25], [0.25, 7.25, 7.5]], [0, 3])
+sites = snapshot([[0.25, 0.5, 0.25], [4, 4, 4]])
+row = atv.potentials.pair.LJTypeCoeff
+w = atv.montecarlo.Widom(
+    temperature=1.25,
+    probe_type=9,
+    cutoff=2.5,
+    coeffs=[row(9, 0, 0.5, 0.75), row(3, 9, 1.0, 0.875)],
+    n_trials=1000,
+    seed=1,
+)
+w.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+w.sample(host, sites)
+print(w.trial_energies, w.trial_weights, w.trial_forces)
+w.reset()
+w.sample(host)
+print(w.n_insertions, w.boltzmann_avg, w.mu_ex)
+```
+
+Use complete snapshots with the same periodic orthorhombic box and `lj`
+units. `sample(host, sites)` uses one independent probe per site without
+advancing the random sequence. It leaves both Frames unchanged. Each call
+replaces the trial arrays in site order and adds all attempts to the running
+mean. Use `reset()` to clear both before switching from diagnostic sites to
+uniform random sampling. Only uniformly sampled sites estimate the spatial
+average without additional weighting.
+
+Each trial sums the shifted 12–6 energy over the nearest image of each host
+inside its pair cutoff. Host–host energies cancel and trials never interact.
+The force is the negative gradient with respect to the probe position.
+At and beyond cutoff both contributions vanish. A zero well depth gives
+zero energy and force even at coincidence. A positive well depth at coincidence
+gives infinite energy, zero weight and three NaN force components.
+An empty host needs no type column and gives unit weights.
+
 ## Temperature replica exchange
 
 Use `Remd` to sample a cold configuration while allowing exchanges with

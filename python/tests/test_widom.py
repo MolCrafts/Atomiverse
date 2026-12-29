@@ -204,7 +204,13 @@ def test_typed_sample_matches_shifted_lj():
     w = _mixture()
     host = _snapshot(_HOST, [0, 3, 6])
     sites = _snapshot(_SITES)
+    old_host, old_sites = host.copy(), sites.copy()
     w.sample(host, sites)
+    _assert_snapshot(host, old_host)
+    _assert_snapshot(sites, old_sites)
+    for key in ("trial_energies", "trial_weights", "trial_forces"):
+        with pytest.raises(AttributeError):
+            setattr(w, key, [])
     assert w.n_insertions == 4
     np.testing.assert_allclose(
         w.trial_energies, [-0.2584938395380192, -0.06923474385612804, np.inf, 0], rtol=1e-8, atol=0
@@ -223,3 +229,145 @@ def test_typed_sample_matches_shifted_lj():
     )
     assert w.boltzmann_avg == pytest.approx(0.8216702386674918, rel=1e-8, abs=0)
     assert w.mu_ex == pytest.approx(0.24552016740029764, rel=1e-8, abs=0)
+
+
+def _assert_snapshot(frame, before):
+    assert frame.meta.copy() == before.meta.copy()
+    for field in ("matrix", "origin", "pbc"):
+        np.testing.assert_array_equal(getattr(frame.box, field), getattr(before.box, field))
+    assert frame.keys() == before.keys()
+    assert set(frame["atoms"]) == set(before["atoms"])
+    for key in before["atoms"]:
+        np.testing.assert_array_equal(frame["atoms"][key], before["atoms"][key], strict=True)
+
+
+def test_typed_sample_swaps_types_at_fixed_coordinates():
+    # Same Decimal calculation as above with types 0 and 3 exchanged.
+    w = _mixture()
+    w.sample(_snapshot(_HOST, [3, 0, 6]), _snapshot(_SITES[:1]))
+    assert w.n_insertions == 1
+    assert w.trial_energies == pytest.approx([-0.442841792867602], rel=1e-8, abs=0)
+    assert w.trial_weights == pytest.approx([1.4251448166752437], rel=1e-8, abs=0)
+    np.testing.assert_allclose(
+        w.trial_forces, [[-1.7273553714816, -0.1260684275059787, -0.07564105650358722]], rtol=1e-8, atol=0
+    )
+    assert w.mu_ex == pytest.approx(-0.442841792867602, rel=1e-8, abs=0)
+    assert w.boltzmann_avg == pytest.approx(1.4251448166752437, rel=1e-8, abs=0)
+
+
+def test_typed_sample_counts_exclusions_and_replaces_last_batch():
+    w = _mixture()
+    host = _snapshot(_HOST, [0, 3, 6])
+    w.sample(host, _snapshot([_HOST[0], _HOST[0]]))
+    assert w.trial_energies == [math.inf, math.inf]
+    assert np.isnan(w.trial_forces).all()
+    assert w.trial_weights == [0, 0]
+    assert w.n_insertions == 2
+    assert w.boltzmann_avg == 0
+    assert math.isnan(w.mu_ex)
+    # Exactly at the cutoff even the unshifted force is excluded.
+    w.sample(_snapshot(_HOST[2:], [6]), _snapshot(_SITES[:1]))
+    assert w.trial_energies == [0]
+    assert w.trial_weights == [1]
+    assert w.trial_forces == [[0, 0, 0]]
+    assert w.n_insertions == 3
+    assert w.boltzmann_avg == pytest.approx(1 / 3, rel=1e-8, abs=0)
+    assert w.mu_ex == pytest.approx(1.25 * math.log(3), rel=1e-8, abs=0)
+
+
+def test_typed_sample_ideal_coincidence_and_empty_host():
+    row = atv.potentials.pair.LJTypeCoeff
+    w = atv.montecarlo.Widom(1.25, 9, [row(9, t, 0, 1) for t in (0, 3, 6)], 2.5)
+    w.set_neighbor(atv.neighbor.NeighborList(2.5))
+    empty = _host(0)
+    empty.box = molpy.Box.cube(8.0)
+    for host in (_snapshot(_HOST, [0, 3, 6]), empty):
+        w.sample(host, _snapshot(_SITES))
+        assert w.trial_energies == [0] * 4
+        assert w.trial_forces == [[0, 0, 0]] * 4
+        assert w.trial_weights == [1] * 4
+        assert w.mu_ex == 0
+        assert w.boltzmann_avg == 1
+    assert w.n_insertions == 8
+
+
+def test_typed_sample_validation_and_seed_replay():
+    # At r = sigma the unshifted energy vanishes and the force is 24 epsilon / sigma.
+    draws = (2469588189546311528, 2516265689700432462, 8323445853463659930)
+    x, y, z = (d / 2**61 for d in draws)
+    host = _snapshot([(x - 0.75, y, z)], [0])
+    w = _mixture()
+    sites = _snapshot(_SITES[:1])
+    w.sample(host, sites)
+    before = (w.n_insertions, w.boltzmann_avg, w.mu_ex, w.trial_energies, w.trial_weights, w.trial_forces)
+    for bad, error in [(_snapshot(_HOST), "type_id"), (_snapshot([(4, 4, 4)], [12]), "host type 12")]:
+        old_host, old_sites = bad.copy(), sites.copy()
+        with pytest.raises(ValueError, match=error):
+            w.sample(bad, sites)
+        _assert_snapshot(bad, old_host)
+        _assert_snapshot(sites, old_sites)
+        with pytest.raises(ValueError, match=error):
+            w.sample(bad)
+        assert (w.n_insertions, w.boltzmann_avg, w.mu_ex, w.trial_energies, w.trial_weights, w.trial_forces) == before
+    for _ in range(2):
+        w.sample(host)
+        energy = 2 * (0.3**6 - 0.3**12)
+        assert w.trial_energies == pytest.approx([energy], rel=1e-8, abs=0)
+        np.testing.assert_allclose(w.trial_forces, [[16, 0, 0]], rtol=1e-8, atol=0)
+        assert w.trial_weights == pytest.approx([math.exp(-energy / 1.25)], rel=1e-8, abs=0)
+        w.reset()
+        assert w.n_insertions == 0
+        assert w.boltzmann_avg == 0
+        assert math.isnan(w.mu_ex)
+        assert w.trial_energies == w.trial_weights == w.trial_forces == []
+
+
+def test_typed_sample_rejects_invalid_site_frames():
+    w = _mixture()
+    host = _snapshot(_HOST, [0, 3, 6])
+    with pytest.raises(ValueError, match="same box"):
+        w.sample(host, _host())
+    for bad, error in [(_host(0), "at least one"), (_host(units="metal"), "units"), (_host(y=np.nan), "finite")]:
+        bad.box = host.box
+        with pytest.raises(ValueError, match=error):
+            w.sample(host, bad)
+    assert w.n_insertions == 0
+
+
+def test_typed_sample_requires_list_covering_explicit_cutoff():
+    row = atv.potentials.pair.LJTypeCoeff(9, 0, 0, 1, cutoff=3)
+    w = atv.montecarlo.Widom(1, 9, [row], 2.5)
+    with pytest.raises(ValueError, match="set_neighbor"):
+        w.sample(_host(0))
+    with pytest.raises(ValueError, match="cutoff"):
+        w.set_neighbor(atv.neighbor.NeighborList(2.5, 5))
+    assert w.n_insertions == 0
+
+
+def test_typed_constructor_rejects_invalid_parameters():
+    row = atv.potentials.pair.LJTypeCoeff
+    valid = row(0, 9, 1, 1)
+    for rows in (
+        [],
+        [valid, row(9, 0, 1, 1)],
+        [row(0, 3, 1, 1)],
+        [row(9, -1, 1, 1)],
+        [row(0, 9, -1, 1)],
+        [row(0, 9, math.inf, 1)],
+        [row(9, 3, 0, 0)],
+        [row(9, 3, 1, np.nan)],
+        [row(9, 3, 1, 1, np.inf)],
+        [row(9, 3, 1, 1, 0)],
+    ):
+        with pytest.raises(ValueError, match=r"LJ type table|Widom"):
+            atv.montecarlo.Widom(1, 9, rows, 2.5)
+    for temperature, probe, cutoff, trials in [
+        (math.inf, 9, 2.5, 1),
+        (0, 9, 2.5, 1),
+        (1, -1, 2.5, 1),
+        (1, 9, math.inf, 1),
+        (1, 9, 0, 1),
+        (1, 9, 2.5, 0),
+    ]:
+        with pytest.raises(ValueError, match=r"LJ type table|Widom"):
+            atv.montecarlo.Widom(temperature, probe, [valid], cutoff, trials)

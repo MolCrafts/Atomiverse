@@ -272,6 +272,14 @@ class Widom(_cpp.Widom):
     for shifted LJ or (temperature, diameter, n_trials, seed,
     WidomPotential.hard_sphere) for exclusion. Pass device="cuda" for
     GPU insertion or omit device for CPU. Use one estimator per thread.
+
+    For a mixture use (temperature, probe_type, coeffs, cutoff,
+    n_trials=1000, seed=1) with one explicit LJTypeCoeff per occupied
+    host type_id. Call set_neighbor with a NeighborList covering every
+    pair cutoff. sample(host) draws uniform sites. sample(host, sites)
+    reads positions from a second Frame in the same box without drawing.
+    Both update the running mean and replace trial_energies, trial_weights
+    and trial_forces in site order. reset() clears both and rewinds the RNG.
     """
 
     def __new__(cls, *args, device="cpu", **kwargs):
