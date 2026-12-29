@@ -52,12 +52,13 @@ and spin-mixing minima and flags. See the [UHF example](../tutorial/ch03-open-sh
 
 For the all-electron UCCSD ground state, pass a UHF reference with explicit
 alpha and beta populations. Keep it alive through the solve. This example
-uses a MINAO guess for triplet oxygen at 1.2075 Å.
+uses a MINAO guess for triplet oxygen at 1.2075 Å and fits both Coulomb
+and exchange in the spherical def2-SVP orbital basis.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse import scf
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -69,10 +70,15 @@ atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, 1.2075]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
-mf = scf.UHF("STO-3G", 9, 7, tol=1e-12)
+mf = atv.scf.UHF("def2-SVP", 9, 7, tol=1e-12, max_iter=200)
 mf.set_init_guess("minao")
-mf.set_convergence(mf.tol, residual=1e-8)
-cc = scf.UCCSD(mf)
+mf.set_convergence(mf.tol, residual=1e-9)
+mf.set_diis(8, 1)
+mf.set_damping(0.0)
+mf.set_density_fitting("JK", aux_basis="def2-universal-jkfit")
+cc = atv.scf.UCCSD(mf)
+cc.set_max_iter(200)
+cc.set_convergence(1e-10)
 result = cc.calc_energy(frame)
 print(result.e_tot, result.e_corr, cc.residual_l2, cc.residual_max)
 ```
@@ -80,7 +86,10 @@ print(result.e_tot, result.e_corr, cc.residual_l2, cc.residual_max)
 Both energies are in Hartree. The last two numbers are the L2 norm and
 largest absolute component of an unmixed amplitude update. A successful
 solve writes the total energy in eV to this Frame. Failure leaves its
-previous energy intact. UCCSD correlates all electrons. See the
+previous energy intact. UCCSD correlates all electrons. The energy change
+must fall below 1e-12 Ha and the packed increment below the selected tolerance.
+The solver checks the increment again after mixing. Omit the fitting call
+to use exact integrals. Coulomb-only fitting (`"J"`) is unsupported. See the
 [UCCSD roadmap](../roadmap/post-hf.md) for basis and backend limits.
 
 ## Coupled cluster

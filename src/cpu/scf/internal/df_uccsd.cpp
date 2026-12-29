@@ -10,8 +10,8 @@ FittedIntegrals::FittedIntegrals(const std::array<RealMatrix, 2>& factors, int n
 {
     const int aux = static_cast<int>(factors[0].shape(0));
     const int no = na + nb;
-    orbitals_.resize(2 * n);
-    pairs_.resize(2 * stride_);
+    orbitals_.resize(size_t{2} * n);
+    pairs_.resize(size_t{2} * stride_);
     RealMatrix all = RealMatrix::from_shape(std::array{aux, 2 * stride_});
     int occupied = 0;
     int last = 2 * stride_;
@@ -61,12 +61,18 @@ DfUccsd::DfUccsd(const std::array<RealMatrix, 2>& factors, const CCSDSolution& s
         ch.first_v = spin ? s.n_vir_a : 0;
         ch.vv.resize(std::array{aux, ch.v * (ch.v + 1) / 2});
         for (int a = 0; a < ch.v; ++a)
+        {
             std::copy_n(&factors[spin](0, symmetric_pair(ch.o + a, ch.o)), static_cast<size_t>(a + 1) * aux,
                         &ch.vv(0, symmetric_pair(a, 0)));
+        }
     }
     for (int i = 0; i < s.no; ++i)
+    {
         for (int a = 0; a < s.nv; ++a)
-            transitions_[1 + (i >= s.n_alpha) - (a >= s.n_vir_a)].push_back({i, a});
+        {
+            transitions_[1 + static_cast<int>(i >= s.n_alpha) - static_cast<int>(a >= s.n_vir_a)].push_back({i, a});
+        }
+    }
     size_t largest = 0;
     for (const auto& group : transitions_)
         largest = std::max(largest, group.size());
@@ -75,7 +81,7 @@ DfUccsd::DfUccsd(const std::array<RealMatrix, 2>& factors, const CCSDSolution& s
     const size_t ov = static_cast<size_t>(std::max(s.n_alpha, s.n_beta)) * vmax;
     input_.resize(ov * ov);
     output_.resize(ov * ov);
-    rows_.resize(tile * tile * aux);
+    rows_.resize(static_cast<size_t>(tile) * tile * aux);
     panel_.resize(static_cast<size_t>(tile) * tile * vmax * vmax);
     coulomb_.resize(static_cast<size_t>(tile) * tile * vmax * (vmax + 1) / 2);
 }
@@ -91,7 +97,7 @@ void DfUccsd::virtual_ladder(const Tensor& tau, Tensor& ladder)
     {
         for (const auto& v : spin_)
         {
-            if (&u == &spin_[1] && &v == &spin_[0])
+            if (&u == &spin_[1] && &v == spin_.data())
                 continue;
             const bool same = &u == &v;
             const int pairs = same ? u.o * (u.o - 1) / 2 : u.o * v.o;
@@ -102,10 +108,16 @@ void DfUccsd::virtual_ladder(const Tensor& tau, Tensor& ladder)
             const int packed = v.v * (v.v + 1) / 2;
             int row = 0;
             for (int i = 0; i < u.o; ++i)
+            {
                 for (int j = 0; j < (same ? i : v.o); ++j, ++row)
+                {
                     for (int a = 0; a < u.v; ++a)
+                    {
                         std::copy_n(&tau(i + u.first_o, j + v.first_o, a + u.first_v, v.first_v), v.v,
-                                    input_.data() + row * vv + a * v.v);
+                                    input_.data() + static_cast<size_t>(row) * vv + a * v.v);
+                    }
+                }
+            }
             std::fill_n(output_.data(), pairs * vv, 0.);
             for (int a = 0; a < u.v; a += tile)
             {
@@ -114,35 +126,56 @@ void DfUccsd::virtual_ladder(const Tensor& tau, Tensor& ladder)
                 {
                     const int ne = std::min(tile, u.v - e);
                     for (int x = 0; x < na; ++x)
+                    {
                         for (int y = 0; y < ne; ++y)
-                            std::copy_n(&u.vv(0, symmetric_pair(a + x, e + y)), aux, rows_.data() + (x * ne + y) * aux);
+                        {
+                            std::copy_n(&u.vv(0, symmetric_pair(a + x, e + y)), aux,
+                                        rows_.data() + (static_cast<size_t>(x) * ne + y) * aux);
+                        }
+                    }
                     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, na * ne, packed, aux, 1., rows_.data(), aux,
                                 v.vv.data(), aux, 0., coulomb_.data(), packed);
                     const int ab = na * v.v;
                     const int ef = ne * v.v;
                     for (int x = 0; x < na; ++x)
+                    {
                         for (int b = 0; b < v.v; ++b)
+                        {
                             for (int y = 0; y < ne; ++y)
                             {
-                                auto* dst = panel_.data() + (x * v.v + b) * ef + y * v.v;
-                                const auto* src = coulomb_.data() + (x * ne + y) * packed;
+                                auto* dst = panel_.data() + (static_cast<size_t>(x) * v.v + b) * ef + y * v.v;
+                                const auto* src = coulomb_.data() + (static_cast<size_t>(x) * ne + y) * packed;
                                 for (int f = 0; f < v.v; ++f)
                                     dst[f] = src[symmetric_pair(b, f)];
                             }
-                    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, pairs, ab, ef, 1., input_.data() + e * v.v, vv,
-                                panel_.data(), ef, 1., output_.data() + a * v.v, vv);
+                        }
+                    }
+                    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, pairs, ab, ef, 1.,
+                                input_.data() + static_cast<size_t>(e) * v.v, vv, panel_.data(), ef, 1.,
+                                output_.data() + static_cast<size_t>(a) * v.v, vv);
                     if (a != e)
+                    {
                         cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, pairs, ef, ab, 1.,
-                                    input_.data() + a * v.v, vv, panel_.data(), ef, 1., output_.data() + e * v.v, vv);
+                                    input_.data() + static_cast<size_t>(a) * v.v, vv, panel_.data(), ef, 1.,
+                                    output_.data() + static_cast<size_t>(e) * v.v, vv);
+                    }
                 }
             }
             row = 0;
             for (int i = 0; i < u.o; ++i)
+            {
                 for (int j = 0; j < (same ? i : v.o); ++j, ++row)
+                {
                     for (int a = 0; a < u.v; ++a)
+                    {
                         for (int b = 0; b < (same ? a : v.v); ++b)
+                        {
                             ladder(i + u.first_o, j + v.first_o, a + u.first_v, b + v.first_v) +=
                                 output_[row * vv + a * v.v + b];
+                        }
+                    }
+                }
+            }
         }
     }
 }

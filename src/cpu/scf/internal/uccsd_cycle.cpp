@@ -444,8 +444,11 @@ void UccsdCycle::update()
     const int ov = no * nv;
     // Group the occupied pair. Both virtual indices in each row are contiguous.
     for (int mn = 0; mn < oo; ++mn)
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, nv, nv, nv, -0.5, tau_h.data() + mn * vv, nv,
-                    oovv.data() + mn * vv, nv, 1., Fvv.data(), nv);
+    {
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, nv, nv, nv, -0.5,
+                    tau_h.data() + static_cast<size_t>(mn) * vv, nv, oovv.data() + static_cast<size_t>(mn) * vv, nv, 1.,
+                    Fvv.data(), nv);
+    }
 
     for (int m = 0; m < no; ++m)
     {
@@ -534,8 +537,11 @@ void UccsdCycle::update()
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov * nv, no, nv, 1., ovvv.data(), nv, t1.data(), nv, 0.,
                 left.data(), no);
     for (int m = 0; m < no; ++m)
+    {
         for (int e = 0; e < nv; ++e)
+        {
             for (int j = 0; j < no; ++j)
+            {
                 for (int b = 0; b < nv; ++b)
                 {
                     double value = left.data()[((m * nv + b) * nv + e) * no + j] - ovov(m, b, j, e);
@@ -543,6 +549,9 @@ void UccsdCycle::update()
                         value += t1(n, b) * ooov(m, n, j, e);
                     right(m, e, j, b) = value;
                 }
+            }
+        }
+    }
     // Call BLAS directly: the generic cxxblas path decomposes GEMM into GEMVs.
     // The tau-oovv-tau term occurs in both ladders. In the fitted case
     // accumulate both quarters here and contract the occupied ladder once.
@@ -557,15 +566,20 @@ void UccsdCycle::update()
         // with t_mb, avoiding a dressed four-virtual intermediate.
         for (int i = 0; i < no; ++i)
         {
-            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, ov, vv, 1., tau.data() + i * no * vv, vv,
-                        ovvv.data(), vv, 0., left.data(), ov);
+            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, ov, vv, 1.,
+                        tau.data() + static_cast<size_t>(i) * no * vv, vv, ovvv.data(), vv, 0., left.data(), ov);
             for (int j = 0; j < no; ++j)
-                cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no, 0.5, left.data() + j * ov, nv,
-                            t1.data(), nv, 0., tau_h.data() + (i * no + j) * vv, nv);
+            {
+                cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, nv, nv, no, 0.5,
+                            left.data() + static_cast<size_t>(j) * ov, nv, t1.data(), nv, 0.,
+                            tau_h.data() + (static_cast<size_t>(i) * no + j) * vv, nv);
+            }
         }
         for (auto [i, j, a, b, d] : excitations)
+        {
             if (j >= 0)
                 ladder(i, j, a, b) += tau_h(i, j, a, b) - tau_h(i, j, b, a);
+        }
         fitted_->rings(solution, interaction, right, ring);
     }
     else
@@ -631,11 +645,16 @@ void UccsdCycle::update()
                 doubles_oo_.data(), no);
     // Reuse the ring scratch for the two singles contractions with three virtual indices.
     for (int m = 0; m < no; ++m)
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, nv, vv, -0.5, t2.data() + m * vv, no * vv,
-                    ovvv.data() + m * nv * vv, vv, m == 0 ? 0. : 1., left.data(), nv);
+    {
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, no, nv, vv, -0.5, t2.data() + static_cast<size_t>(m) * vv,
+                    no * vv, ovvv.data() + static_cast<size_t>(m) * nv * vv, vv, m == 0 ? 0. : 1., left.data(), nv);
+    }
     for (int j = 0; j < no; ++j)
-        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, no, vv, nv, 1., t1.data(), nv, ovvv.data() + j * nv * vv,
-                    vv, 0., right.data() + j * no * vv, vv);
+    {
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, no, vv, nv, 1., t1.data(), nv,
+                    ovvv.data() + static_cast<size_t>(j) * nv * vv, vv, 0.,
+                    right.data() + static_cast<size_t>(j) * no * vv, vv);
+    }
     maximum = l2 = 0;
     for (size_t k = 0; k < excitations.size(); ++k)
     {
