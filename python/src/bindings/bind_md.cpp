@@ -226,8 +226,10 @@ class MdHandle
     static void require_conservative_dpd(const cpu::task::PairDpdParams& dpd)
     {
         if (dpd.gamma > 0)
+        {
             throw std::invalid_argument("Berendsen cannot share a driver with a DPD thermostat. "
                                         "Set gamma = 0 for conservative DPD forces.");
+        }
     }
 
   public:
