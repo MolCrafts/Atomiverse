@@ -16,6 +16,9 @@ using namespace atv_perf::liquid;
 // atv_perf run --case path.neb-evaluators-cpu --size 37 --threads 1 --warmup 1 --repeats 5
 // Five images of liquid argon, 0.0177 atoms/Å³. Melt outside the timed
 // interval, then displace along the velocities in continuous coordinates.
+// AMD EPYC 9655, one thread, 50,653 atoms per image, load average 155.
+// Best of five after one warmup: 0.37348 s native, 0.32826 s for Python
+// band.run(start, 5) on the same liquid protocol (independent velocities).
 // The barrier and projected-force references are closed forms.
 ATV_PERF_CASE(s, {"path.neb-evaluators-cpu", Backend::cpu, Scope::warm_e2e, "Climbing band with LJ lists", {"lj"}})
 {

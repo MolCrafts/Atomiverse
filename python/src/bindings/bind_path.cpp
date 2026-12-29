@@ -70,12 +70,10 @@ class EvaluatedBand final : public Component
         f.meta.get(kStress) = stresses_[image];
         const auto& rows = optimizer_.rows_;
         rows.clear_reactions(f);
-        constexpr std::array positions{kAtom_x, kAtom_y, kAtom_z};
-        constexpr std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
         for (int d = 0; d < 3; ++d)
         {
-            auto x = f.span(positions[d]);
-            auto force = f.span(forces[d]);
+            auto x = f.span(internal::kPosition[d]);
+            auto force = f.span(internal::kForce[d]);
             for (int m = 0; m < rows.size(); ++m)
             {
                 const int i = rows[m];
@@ -185,11 +183,38 @@ struct PythonIrc : python::PathHandle<cpu::path::Irc>
     }
 };
 
-using ImagePass = cpu::path::internal::StaticForces;
+// Inspect the mounted components, including borrowed bond styles, before
+// any of them reads topology. Only bonds are aligned by tag at the boundary.
+class ImagePass final : public cpu::path::internal::StaticForces
+{
+  public:
+    void check_topology(bool has_bonds) const
+    {
+        for_each_pending([has_bonds](const cpu::Component& c) {
+            using Term = ATV::md::RespaTerm;
+            const auto term = c.respa_term();
+            if (term == Term::bond && !has_bonds)
+                throw std::invalid_argument("NEB: supply bonds on both endpoints for a bond evaluator");
+            if (term == Term::angle || term == Term::dihedral || term == Term::improper)
+                throw std::invalid_argument("NEB supports bond topology only");
+        });
+    }
+};
 
 struct NebImage : python::PathHandle<ImagePass>
 {
     bool shared = true;
+
+    using PathHandle::set_categorical;
+    void set_categorical(const char* setter, const cpu::task::BondHarmonicParams& p, cpu::BondHarmonic term)
+    {
+        // BondHarmonic checks the raw type indices when it resolves the bonds.
+        const auto finite = [](double value) { return std::isfinite(value); };
+        if (!std::ranges::all_of(p.K, finite) || !std::ranges::all_of(p.r0, finite))
+            throw std::invalid_argument("NEB requires finite K and r0 for each bond type");
+        PathHandle::set_categorical(setter, p, std::move(term));
+    }
+
     template <class Evaluator>
     void set_local_evaluator(Evaluator& evaluator, const char* name)
     {
@@ -219,8 +244,6 @@ struct NEB
     std::vector<nb::object> slots;
     bool running = false;
     bool has_evaluator = false;
-    bool needs_bonds = false;
-    std::vector<cpu::task::BondHarmonicParams> harmonic;
     BigInt iterations = 0;
     bool converged = false;
     int climbing_image = -1;
@@ -294,13 +317,6 @@ struct NEB
             nb::cast<NebImage&>(slot).shared = !list;
             const nb::object term = list ? nb::object(value[i]) : value;
             slot.attr("set_evaluator")(term);
-            if (i && !list)
-                continue;
-            if (nb::isinstance<cpu::task::BondHarmonicParams>(term))
-                harmonic.push_back(nb::cast<const cpu::task::BondHarmonicParams&>(term));
-            if (nb::isinstance<cpu::task::BondFeneParams>(term) ||
-                (nb::isinstance<cpu::Component>(term) && dynamic_cast<cpu::Bond*>(&nb::cast<cpu::Component&>(term))))
-                needs_bonds = true;
         }
         has_evaluator = true;
     }
@@ -339,23 +355,13 @@ struct NEB
         if (topology != bonds(end))
             throw std::invalid_argument("NEB endpoint bonds differ");
 
-        if (topology.empty() && (needs_bonds || !harmonic.empty()))
-            throw std::invalid_argument("NEB: supply bonds on both endpoints for a bond evaluator");
-        for (const auto& p : harmonic)
-        {
-            for (const auto& bond : topology)
-            {
-                const auto type = static_cast<std::size_t>(bond[2]);
-                if (type >= p.K.size() || type >= p.r0.size() || !std::isfinite(p.K[type]) ||
-                    !std::isfinite(p.r0[type]))
-                    throw std::invalid_argument("NEB requires finite K and r0 for each bond type");
-            }
-        }
         auto prototype = start.attr("copy")();
-        std::vector<ImagePass*> passes;
+        std::vector<cpu::path::internal::StaticForces*> passes;
+        passes.reserve(count);
         for (auto& slot : slots)
         {
             auto& image = nb::cast<NebImage&>(slot);
+            image.method.check_topology(!topology.empty());
             image.prototype = prototype;
             image.method.set_units(style);
             passes.push_back(&image.method);

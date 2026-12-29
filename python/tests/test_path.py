@@ -405,6 +405,35 @@ def test_neb_bondless_input_checks():
         band.run(start, 1)
 
 
+def test_neb_rejects_unaligned_higher_topology_and_nonfinite_coefficients():
+    band = NEB(endpoint(), 3, 2)
+    with pytest.raises(ValueError, match="finite K"):
+        band.set_evaluator(atv.potentials.bond.Harmonic([np.nan], [1.0]))
+    band.set_evaluator(atv.potentials.angle.Harmonic([1.0], [1.0]))
+    with pytest.raises(ValueError, match="bond topology only"):
+        band.run(endpoint(1.0), 1)
+
+
+def test_neb_collects_callback_cycle():
+    import gc
+    import weakref
+
+    class Surface:
+        def __init__(self):
+            self.band = NEB(neb_endpoint([[1, 0, 0]]), 5, 2)
+            self.band.set_evaluator(self)
+
+        def __call__(self, frame):
+            double_well(frame)
+
+    surface = Surface()
+    ref = weakref.ref(surface)
+    surface.band.run(neb_endpoint([[-1, 0, 0]]), 1)
+    del surface
+    gc.collect()
+    assert ref() is None
+
+
 def test_neb_neighbor_rejects_wrapped_anchor():
     start, end = [neb_endpoint([[-1, 0, 0], [x, 0, 0]], [1, 0]) for x in (0, 1)]
     band = NEB(end, 5, 2)
