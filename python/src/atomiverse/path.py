@@ -7,13 +7,14 @@ from ._binding import backend_type, has_domain, require_cpp, require_domain
 
 require_domain(__name__, "path")
 
+Dimer = require_cpp().Dimer
 EigenvectorFollowing = require_cpp().EigenvectorFollowing
 Irc = require_cpp().Irc
 MECP = require_cpp().MECP
 NEB = require_cpp().NEB
 SaddleConverged = require_cpp().SaddleConverged
 StringMethod = require_cpp().StringMethod
-__all__ = ["MECP", "NEB", "EigenvectorFollowing", "Irc", "SaddleConverged", "StringMethod"]
+__all__ = ["MECP", "NEB", "Dimer", "EigenvectorFollowing", "Irc", "SaddleConverged", "StringMethod"]
 
 if has_domain("md"):
     HRemd = require_cpp().HRemd
@@ -44,6 +45,13 @@ if has_domain("md"):
 
     class Rest2(require_cpp().Rest2):
         """Fixed-temperature REST2 exchange in metal units.
+
+        Supply uniform epsilon, sigma, spring and length, or pass coeffs
+        (one LJTypeCoeff per unordered atoms.type_id pair, including diagonals)
+        and bond_coeffs (bonds.type_id to (spring, length)). Both forms use a
+        common cutoff and exclude direct bonds from nonbonded interactions.
+        The read-only coeffs and bond_coeffs properties return copies with
+        the original type IDs. Uniform parameters use LJ pair (0, 0) and bond type 1.
 
         For run, pass the other slot Frames as replicas and one distinct positive
         lambda per slot, starting with the Frame supplied to run. The
@@ -127,8 +135,12 @@ if has_domain("md"):
         Physical-mass microcanonical RPMD production (mode="rpmd") currently
         requires device="cpu".
         Initialize with distinct bead Frames or start with identical copies of
-        the centroid. A periodic ring accepts ix, iy, iz on all beads or infers
-        unambiguous shortest links when all image columns are absent. Each block advances steps_per_block steps.
+        the centroid. For RPMD, omit the box for a nonperiodic ring or use
+        the same fixed, fully periodic box on every bead.
+        Supply ix, iy, iz on all beads for explicit positions r + H @ image,
+        including zero images. If omitted everywhere, the shortest Cartesian
+        links must be unique and close without winding. Positions are averaged
+        before wrapping. Each block advances steps_per_block steps.
         For ordinary PIMD (mode="pimd"), pass device="cuda" for GPU propagation.
         Local PILE requires device="cpu".
         Continue on the same unchanged Frame. Seeds are backend-specific.

@@ -84,12 +84,14 @@ ALLOWED = (
 # File formats. A reader or writer may name the program its format belongs to, and
 # only that program; notices stay forbidden there.
 FORMAT_FILES = {
+    r"(?:src|include/atomiverse)/cpu/potentials/agni\.(?:h|cpp)": r"(?i:lammps)",
     r"(?:src|include/atomiverse)/cpu/io/lammps_\w+\.(?:h|cpp)": r"(?i:lammps)",
 }
 # Everywhere else: calls to these readers, and "a LAMMPS data file" in plain words.
 FORMAT_NAMES = (
     r"\bload_lammps_(?:coeffs|data)\b|\bLammpsCoeffs\b",
     r"\bcpu/io/lammps_(?:coeffs|data|real)\.(?:h|cpp)\b",
+    r"\bLAMMPS agni files?\b",
     r"\bLAMMPS (?:coefficient|data|tersoff) files?\b",
 )
 # Names defined elsewhere, in the one file that needs them.

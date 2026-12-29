@@ -47,7 +47,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | DFTB0 | ✓ | ✓ | Non-SCC energy, Mulliken charges and analytic forces (HF + Pulay + repulsive). CPU and CUDA C++ match DFTB+ 26.1 on H₂, water, CO and a 128-atom urea cluster with mio-1-1. FP64 parity includes the weak forces in six aligned waters. CPU Python verifies all three outputs from one forces(frame) call on the same five decks. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb0) |
 | DFTB2 (SCC) | ✓ | ○ | mio-1-1 + 3ob-3-1 (H/C/N/O); `lattice` γ is Ewald |
 | DFTB3 | ✓ | ○ | Neutral closed-shell CHNO molecules with 3ob-3-1. DFTB+ 26.1 pins cover energy, gross charges and signed nuclear forces. Periodic MioSketch remains an undamped mixed set. No spin, stress, k mesh or dispersion. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb3) |
-| DFTB3 γ^h (DampXH) | ✓ | ○ | Molecular 3ob exponent 4 on X–H and H–H, including both directed Hubbard derivatives and their force contributions. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb3) |
+| DFTB3 γ^h (DampXH) | ✓ | ○ | Molecular 3ob exponent 4 on X–H and H–H, including both directed Hubbard derivatives and their force contributions. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb3) 3ob clusters and Γ lattices accept a positive X–H and H–H exponent (default 4) or no damping. Full third order retains both directed derivatives. DFTB+ 26.1 energy, charge and force pins cover 4, 3.5 and off. [evidence](../../python/tests/test_dftb3.py) |
 | DFTB3 Ewald γ | ✓ | ○ | Neutral closed-shell 3ob-3-1 at Γ with DampXH and periodic SK images. DFTB+ 26.1 pins cover energy, gross charges and signed forces. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb3) |
 | Collinear spin-DFTB2 | ✓ | ○ | MioSketch HOAO (`ShellResolvedSpin = No`); ThreeOb is closed-shell |
 | Shell-resolved collinear spin | ✓ | ○ | Molecular mio DFTB2 with full W matrices, atomic spin and analytic forces against DFTB+ 26.1 (O₂ and NO) [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2) |
@@ -57,10 +57,10 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | DFTB-D3 triclinic cell | ○ | ○ | The periodic D3 sum of DFTB2 throws unless the box is orthorhombic |
 | SK beyond H/C/N/O | ○ | ○ | mio-1-1 ships P and S; in-tree tables are H/C/N/O and throw |
 | On-site correction | ○ | ○ | DFTB+ `OnSiteCorrection` |
-| Γ-point periodic DFTB2 | ✓ | ○ | Ewald γ energy pinned vs DFTB+; analytic F/σ on MioSketch (periodic σ unit-gated); ThreeOb is molecular only (DFTB+ 26.1 polar water pins for forces and all nine stress entries use mio-1-1). [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2) |
+| Γ-point periodic DFTB2 | ✓ | ○ | Ewald γ energy pinned vs DFTB+; analytic F/σ on MioSketch (periodic σ unit-gated); ThreeOb is molecular only (DFTB+ 26.1 polar water pins for forces and all nine stress entries use mio-1-1). [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2) Update superseding the molecular restriction above. ThreeOb now covers neutral closed-shell Γ cells at 0 K. DFTB+ 26.1 pins cover energy, gross charges, signed forces and nine stress entries for 6- and 12-atom skew formamide cells. [evidence](../../python/tests/test_dftb2_3ob_lattice.py) |
 | Multi-k periodic DFTB2 | ✓ | ○ | DFTB+ 26.1 polar mio-1-1 cell, folded and full 3×1×1 meshes, energy, forces and tensor stress; displaced 512-carbon diamond on a folded 2×2×2 mesh. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2) |
 | DFTB2 analytic gradient / stress | ✓ | ○ | Molecular, Γ and multi-k variants, with the pins of the rows above. No stress with +U |
-| TD-DFTB | ✓ | ○ | Closed-shell Γ mio excitation energies via DFTB2.td_casida. DFTB+ 26.1 H₄ and H₂O singlets and triplets within 1e-4 eV. Gradients, 3ob and open shells remain open. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/td-dftb) |
+| TD-DFTB | ✓ | ○ | Closed-shell Γ mio excitation energies via DFTB2.td_casida. DFTB+ 26.1 H₄ and H₂O singlets and triplets within 1e-4 eV. Gradients, 3ob and open shells remain open. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/td-dftb) Beyond Γ, CPU mio singlets and triplets on insulating C₂ and C₄ meshes agree within 1e-4 eV with weighted Niehaus response from DFTB+ 26.1 orbitals and charge probes. Mesh optics remain open. [evidence](../../python/tests/test_td_dftb2_kmesh.py) |
 | LC-DFTB / Fermi filling / GBSA | ○ | ○ | LC-DFTB and GBSA are open. Restricted molecular Fermi filling has its own row. |
 | DFTB2 molecular Fermi filling | ✓ | ○ | Restricted Γ clusters, mio and 3ob. DFTB+ 26.1 occupations, charges, entropy, internal and Mermin energies and analytic forces. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2) |
 
@@ -211,8 +211,9 @@ separately from the OpenMOPAC comparison.
   truncates γ at the Slater–Koster cutoff.
 - Periodic D3 needs an orthorhombic cell. The on-site correction
   (DFTB+ `OnSiteCorrection`) is open.
-- TD-DFTB Casida is closed-shell MioSketch at Γ; 3ob and a collinear
-  reference are open.
+- TD-DFTB Casida supports closed-shell MioSketch at Γ and on insulating
+  k-point meshes. Mesh optical properties, 3ob and open-shell references
+  remain open.
 - Analytic (closed-form) Hessians anywhere in this chapter — all FD via
   `cpu::vib::Hessian`. xtb `--hess` is numerical too.
 - CUDA AM1/RM1/MNDO/PM3 molecular E/q/ΔHf/analytic F and Evaluate composition are

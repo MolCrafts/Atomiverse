@@ -25,13 +25,7 @@ inline auto cation(Session& s)
     const int alpha = 5 * waters;
     const int beta = alpha - 1;
     constexpr auto basis = cpu::scf::BasisSet::STO3G;
-    auto frame = make(waters);
-    // Align the chain with the molecular dipoles to distinguish its ends.
-    for (int i = 0; i < 3 * waters; ++i)
-    {
-        frame.span(kAtom_z)[i] += frame.span(kAtom_x)[i];
-        frame.span(kAtom_x)[i] = 0;
-    }
+    auto frame = aligned(waters);
     if (s.variant() == "seeded")
     {
         const auto n = std::size_t{7} * waters;

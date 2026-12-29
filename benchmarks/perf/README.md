@@ -84,6 +84,13 @@ that runs on one backend only has its row in the file of that backend.
 
 ### md
 
+`atv_perf run --case md.opes-1d-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5 --json -`
+took 0.540294 s at best on one AMD EPYC 9655 thread (one-minute load 261.77) for 50,653 atoms.
+The metal-unit liquid at 0.0177 Å⁻³ uses LJ ε = 0.0104 eV, σ = 3.4 Å, cutoff 8.5 Å, skin 2 Å
+and a 0.001 ps step. Bias the distance between tags 1 and 2 with width 0.25 Å, 300 K,
+barrier 0.25 eV, factor 10 and pace 2. The reference is the closed form of Invernizzi
+and Parrinello (2020), Eqs. 5, 7, 8 and SI 9–10, for accuracy only.
+
 `atv_perf run --case md.rmsd-metadynamics-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5 --json -`
 took 0.466973 s at best on one AMD EPYC 9655 thread for 50,653 atoms (6,859 fitted, 49 hills).
 
@@ -97,6 +104,8 @@ The closed-form dilation and Gaussian reference checks accuracy only.
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
+| `md.agni-cpu` | `md/agni_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One liquid Al evaluation. Pass `--param model=Al_Batra_2019.agni --param input=liquid.data` (molecular data file, metal). For another snapshot set `--param fx=VALUE` to the first input atom’s reference x force in eV/Å. |
+| `md.opes-1d-cpu` | `md/opes_1d_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `opes` | Time Verlet with fixed-width distance OPES from empty history, excluding setup. Check 49 kernels after 100 steps, positive normalization and finite energy. |
 | `md.rmsd-metadynamics-cpu` | `md/rmsd_metadynamics_cpu.cpp` | PATH, MD, POTENTIALS, NEIGHBOR, FP64 | `rmsd` | Wall time for `--steps` (100) velocity Verlet steps of a metal-unit LJ liquid with well-tempered RMSD metadynamics on the tagged interior, `--size`³ atoms (37). Each sample starts with the same coordinates and empty history. Setup is untimed. |
 | `md.pair-table-spline-cpu` | `md/pair_table_spline_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Evaluate call on a binary liquid of `--size`³ atoms (37), 0.0177 atoms/Å³, 0.3 Å skin. Checks net force and pair energy. Artifact `snapshot.csv`. |
 | `md.sw-cpu` | `md/sw_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Si evaluation at 0.055 atoms/Å³ with a 0.3 Å skin, `--size`³ atoms (37). Checks net force. |
@@ -115,6 +124,17 @@ The closed-form dilation and Gaussian reference checks accuracy only.
 for every listed build tree. `md/residency/compare.py A B` compares two
 `final_state` artifacts bitwise, for example from a build before and after a
 change.
+
+For `md.agni-cpu`, prepare 37³ Al atoms (26.9815385 u) on a half-offset
+simple cubic lattice at 2.37 g/cm³, periodic, in tag order. Use metal units,
+Lennard–Jones (0.075 eV, 2.5 Å, cutoff 6.25 Å), uniform velocities at
+1200 K (seed 13579), then 1500 NVT steps at 1200 K (2 fs, damping 50 fs).
+Write the molecular data file without coefficients. With the files above,
+run `atv_perf run --case md.agni-cpu --threads 1 --repeats 1` in alternation
+with LAMMPS 22 Jul 2025 Update 4, `pair_style agni`, `run 0 post no` (one
+rank and thread, sorting off, 8 Å cutoff, 0.3 Å skin). Best of five warm
+samples on AMD EPYC 9655 for 50,653 atoms was 3.970 s native and 6.076 s
+for LAMMPS. Python Evaluate took 4.035 s on the same input.
 
 ### minimize
 
@@ -135,25 +155,69 @@ Both native and Python `sample(host)` include neighbor setup (cutoff 2.5,
 skin 0.3). Python also materializes the Frame. Widom’s 1963 closed form
 provides the reference without an executable timing.
 
+### path
+
+`path.neb-initial-band-cpu` (PATH, CLASS2) times a prescribed band of quartic
+dimers. The default `class2` variant checks the energy and projected force of
+five images after one evaluation. Its `--size` is the side of a cube of dimers
+(29). The `relax` variant takes the dimer count directly, divides each segment
+into four and checks the iteration count and peak energy at evaluation 20.
+
+```sh
+atv_perf run --case path.neb-initial-band-cpu --variant relax --size 25000 --steps 20 --threads 1 --warmup 1 --repeats 5 --json -
+```
+
+### path
+
+| Case | Source | Gate | Variants | One sample and checks |
+| --- | --- | --- | --- | --- |
+| `path.dimer-fixed-axes-cpu` | `path/dimer_cpu.cpp` | PATH, FP64 | `quadratic` | One converged saddle search with one free stretch per four sites. `--size` counts sites (65,536 by default, multiple of four). Use `--size 1024` for a quick check. Checks fixed coordinates, free force norm and reaction forces. |
+
 ### scf
 
 [`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,
 functionals, correlated ground states, excited states, charges and solvent. Each
 sample starts from a fresh Frame and method; `--size` counts waters. The metric
 `value` is the number to compare with another program. Check: the same number after
-x, y and z are exchanged. The cases below have more variants and pinned references.
+x, y and z are exchanged.
+
+For `scf.wb97x-cpu`, each call computes analytic forces with grid response on
+four waters by default. The RKS calculation uses spherical def2-SVP, the Fine
+grid, a MINAO guess, zero damping and convergence thresholds of 1e-11 Ha and
+1e-8 for the residual. It checks the net force within 1e-6 eV/Å on each axis
+and returns the energy in Ha. For the 14-water comparison, set
+`OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1` for both
+programs. Run `atv_perf run --case scf.wb97x-cpu --size 14 --warmup 0 --repeats 1`
+in alternation with PySCF 2.15.1 using level 3 and full grid response.
+After one warm-up round, the best of five on an AMD EPYC 9655 was
+16.0255 s for Atomiverse and 107.685 s for PySCF.
+
+The cases below have more variants and pinned references.
+
+For `scf.romp2-cpu`, `--size` counts oxygen atoms (default 8) in a neutral doublet
+OH·(H₂O)ₙ₋₁ spaced 4 Å along the dipoles. The call returns the STO-3G ROHF plus
+semicanonical ROMP2 total energy in Ha and checks both doubles components and singles.
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
-| `scf.rhf-cpu`, `scf.uhf-cpu`, `scf.rohf-cpu`, `scf.ghf-cpu` | `scf/hf_cpu.cpp` | HF | RHF `water-sto3g|def2svp`, UHF and ROHF `o2-sto3g|def2svp`, GHF `h2|h3-sto3g` | one complete CPU HF call on a fresh Frame and method; `--size` waters (4). `--param cache_mb` (4000; 0 streams J/K), `forces=1`, `mpi=1` (collective J/K under `mpiexec`). Checks: energy and forces against the PySCF 2.15.1 pins (`scf/pyscf_pins.h`, regenerated by `scf/pin_pyscf.py`). Artifact `samples.jsonl`. |
+| `scf.rhf-cpu`, `scf.uhf-cpu`, `scf.rohf-cpu`, `scf.ghf-cpu` | `scf/hf_cpu.cpp` | HF | RHF `water-sto3g|def2svp`, `fluoroalkane-sto3g`, `chloroalkane-sto3g`, UHF and ROHF `o2-sto3g|def2svp`, GHF `h2|h3-sto3g` | one complete CPU HF call on a fresh Frame and method; `--size` waters or CH₂ units in X–(CH₂)n–X (4). `--param cache_mb` (4000; 0 streams J/K), `forces=1`, `mpi=1` (collective J/K under `mpiexec`). Checks: energy and forces against the PySCF 2.15.1 pins in `scf/pyscf_pins.h` at tabulated sizes, including both halogenated chains at `--size 6` and the chlorinated chain at `--size 13`. Artifact `samples.jsonl`. |
+| `scf.hf-diis-cpu` | `scf/calls_cpu.cpp` | HF | `default intact plus minus` | RHF/STO-3G, MINAO, eight CDIIS slots from cycle 1. The default checks axis exchange on 16 waters. The other variants report the energy, iterations and commutator norm on 12 waters unless `--size` is given. The signed variants move the second oxygen by ±0.0001 Bohr along z. |
 | `scf.uhf-tda-cpu` | `scf/uhf_tda_cpu.cpp` | HF | `cold h32` | Fresh UHF and all spin-conserving TDA roots with transition properties. |
 | `scf.uhf-tda-cuda` | `scf/uhf_tda.cu` | CUDA, HF | `cold h32` | Same spectrum and PySCF checks. |
+| `scf.g0w0-linearized-cpu` | `scf/calls_cpu.cpp` | HF | `default` | Fresh RHF (1e−11 Ha energy, 1e−9 gradient) and all direct-RPA modes on `--size` waters (16 by default, 4 Å apart) in Cartesian STO-3G. Checks the spectrum and Z factors, then returns the HOMO–LUMO gap in eV and checks it under axis exchange. |
 | `scf.rpa-cpu`, `scf.rpa-cuda` | `scf/rpa_cpu.cpp`, `scf/rpa_cuda.cu` | HF, CUDA for the device case | `warm response` | Cartesian STO-3G chain of `--size` waters (default 4). Use `warm` for RHF plus the full singlet spectrum or `response` to reuse the converged orbitals. Reports orbital counts and RHF iterations. |
 | `scf.xdm-cpu`, `scf.xdm-cuda` | `scf/xdm_cpu.cpp` | HF, FP64 | `bj` | One XDM call on a STO-3G chain of `--size` waters with five occupied Löwdin orbitals per water. Supply `--param atoms=PATH`, the free-atom densities (format: `read_atoms` in the source). Reports orbital preparation separately and checks net force. |
 | `scf.mp2-cpu` | `scf/mp2_cpu.cpp` | HF | `cold warm` | one complete CPU RHF + canonical MP2 call, STO-3G water chain, `--size` waters (4). Checks: E_tot, E_corr, E_os, E_ss against the PySCF pins (1, 2, 4, 8 waters). |
 | `scf.mp2-cuda` | `scf/mp2.cu` | CUDA, HF | `cold warm` | the same call on CUDA; `--param workspace_mb` (4096). Checks: the CPU call and the PySCF pins. Metrics: device free memory before and after (not peaks). |
 | `scf.tdhf-cuda` | `scf/tdhf.cu` | CUDA, HF | `warm` | Alternate CPU and GPU RHF plus lowest singlet TDHF for a STO-3G chain of `--size` waters (7 by default). Reports response and total seconds separately. |
 | `scf.ccsd-cuda` | `scf/ccsd.cu` | CUDA, HF | `diis` | Public RHF + CCSD energy on a STO-3G chain of `--size` waters (4). Checks correlation and total energies against CPU. For a device capacity run use `--size 22 --param twin=0 --warmup 0 --repeats 1` (unverified timing). |
+
+Run the displaced 88-water comparison with
+`atv_perf run --case scf.hf-diis-cpu --size 88 --variant plus --threads 1`.
+Each solve starts from a fresh Frame and method with a 4000 MB cache, an
+energy threshold of 1e-11 Ha and a commutator threshold of 1e-8 Ha.
+The energy pin uses PySCF 2.15.1 RHF with EVD for CDIIS and an orbital
+gradient threshold of 1e-8 Ha. See the [timings](../results.csv).
 
 For UHF-TDA, omit `--variant` for the water cation (22 roots). Use `h32`
 for the 32-hydrogen cation (511 roots, Cartesian STO-3G).

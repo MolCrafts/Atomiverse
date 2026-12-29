@@ -1,6 +1,7 @@
 /// @brief Shared metal-unit LJ inputs for MD and L-BFGS residency measurements.
 #pragma once
 #include <cmath>
+#include <optional>
 #include <random>
 
 #include "../core/perf.h"
@@ -20,10 +21,11 @@ constexpr double kMass = 39.948;
 constexpr double kTemperature = 120.0; // [K]
 inline const units::UnitSystem kUnits = units::from_style("metal");
 
-inline cpu::Frame make_liquid(int n_side, double density, bool charged)
+inline cpu::Frame make_liquid(int n_side, double density, bool charged, std::optional<int> depth = {})
 {
-    const int n = n_side * n_side * n_side;
-    const double box = std::cbrt(static_cast<double>(n) / density);
+    const int nz = depth.value_or(n_side);
+    const int n = n_side * n_side * nz;
+    const double box = std::cbrt(static_cast<double>(n_side) * n_side * n_side / density);
     const double spacing = box / static_cast<double>(n_side);
     cpu::Frame frame(n);
     std::mt19937_64 rng(20261029);
@@ -36,7 +38,7 @@ inline cpu::Frame make_liquid(int n_side, double density, bool charged)
     {
         for (int iy = 0; iy < n_side; ++iy)
         {
-            for (int iz = 0; iz < n_side; ++iz, ++i)
+            for (int iz = 0; iz < nz; ++iz, ++i)
             {
                 frame.span(kAtom_x)[i] = (ix + 0.5) * spacing;
                 frame.span(kAtom_y)[i] = (iy + 0.5) * spacing;
@@ -60,7 +62,7 @@ inline cpu::Frame make_liquid(int n_side, double density, bool charged)
         frame.span(kAtom_vy)[k] -= p[1] / n;
         frame.span(kAtom_vz)[k] -= p[2] / n;
     }
-    frame.box = cpu::Box::cubic(box);
+    frame.box = cpu::Box::orthorhombic(box, box, nz == n_side ? box : nz * spacing);
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, frame.nlocal());
     return frame;
