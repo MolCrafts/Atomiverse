@@ -359,7 +359,8 @@ void DavidsonSolver::prepare(const PWWorkspace& ws, const PWKMesh* mesh)
         const auto capacity = std::max(columns, std::min(ng, 8 * nb));
         basis_.reserve(capacity * ng);
         applied_.reserve(capacity * ng);
-        residuals_.reserve(nb * ng);
+        // Up to half a block of scratch for a thick restart.
+        residuals_.reserve((nb + nb / 2) * ng);
         panel_.coupling.reserve(projectors);
         panel_.beta.reserve(projectors * ng);
         // B†X and Q†X never coexist. Recursive Q†X panels have
@@ -456,20 +457,21 @@ class SubspaceHamiltonian
         size_ = size;
     }
 
-    /// Combine rows with the lowest @p bands eigenvectors c. H is fixed during
+    /// Combine rows with @p bands eigenvectors c starting at @p first. H is fixed during
     /// the solve, so H(Vc) = (HV)c. The ordinary transpose keeps Bloch phases.
-    void rotate(const std::vector<Complex>& rows_in, int bands, Complex* output) const
+    void rotate(const std::vector<Complex>& rows_in, int bands, Complex* output, int first = 0) const
     {
         const auto* in = reinterpret_cast<const double*>(rows_in.data());
         auto* out = reinterpret_cast<double*>(output);
         if (real_)
         {
             const int rows = 2 * ng_;
-            dgemm_("N", "N", &rows, &bands, &size_, one, in, &rows, real_vectors_.data(), &size_, zero, out, &rows);
+            dgemm_("N", "N", &rows, &bands, &size_, one, in, &rows,
+                   real_vectors_.data() + static_cast<std::size_t>(first) * size_, &size_, zero, out, &rows);
             return;
         }
-        zgemm_("N", "T", &ng_, &bands, &size_, one, in, &ng_, reinterpret_cast<const double*>(vectors_.data()), &size_,
-               zero, out, &ng_);
+        zgemm_("N", "T", &ng_, &bands, &size_, one, in, &ng_, reinterpret_cast<const double*>(vectors_.data() + first),
+               &size_, zero, out, &ng_);
     }
 
     /// Continue from the lowest @p bands Ritz vectors as the basis: the
@@ -599,8 +601,9 @@ AccReal DavidsonSolver::form_residuals_(PWWorkspace& ws, std::span<const double>
 
 void DavidsonSolver::restart_basis_(const PWWorkspace& ws, std::span<const double> eigenvalues)
 {
-    basis_.assign(ws.wfc.begin(), ws.wfc.end());
-    applied_.resize(residuals_.size());
+    // Keep any adjacent Ritz vectors already rotated into the following
+    // columns. append_corrections_ resizes both arrays to the new rank.
+    std::copy(ws.wfc.begin(), ws.wfc.end(), basis_.begin());
     for (int b = 0; b < n_bands_; ++b)
     {
         const auto first = static_cast<std::ptrdiff_t>(b) * ws.n_g;
@@ -700,6 +703,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     const AccReal tolerance2 = tol_ * tol_;
     AccReal initial_worst = 0;
     AccReal initial_block2 = 0;
+    bool compressed = false;
     for (int idavid = 0; idavid < max_iter_; ++idavid)
     {
         const auto offset = static_cast<std::size_t>(subspace.size()) * ng;
@@ -761,11 +765,31 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         }
         // The images H(Vc) = R + εψ of the retained Ritz block and its
         // projection diag(ε) need no new H·ψ.
-        if (needs_restart && capacity < ng)
+        // Once most roots have converged, a narrow correction would still
+        // cost a full cubic diagonalization and two full Ritz rotations.
+        // Compress once while there is room to grow again. Retain one
+        // adjacent Ritz vector per active root to resolve boundary clusters.
+        // Leave a full-sphere solve and its adaptive expansion intact.
+        const bool compress = !compressed && capacity < ng && n_sub > 2 * nb && unconverged <= nb / 2;
+        if ((needs_restart && capacity < ng) || compress)
         {
+            const int extra = compress ? unconverged : 0;
+            if (compress)
+            {
+                const auto block = residuals_.size();
+                residuals_.resize(block + static_cast<std::size_t>(extra) * ng);
+                auto* scratch = residuals_.data() + block;
+                for (auto* rows : {&basis_, &applied_})
+                {
+                    subspace.rotate(*rows, extra, scratch, nb);
+                    std::copy_n(scratch, residuals_.size() - block, rows->data() + block);
+                }
+                residuals_.resize(block);
+                compressed = true;
+            }
             restart_basis_(ws, subspace.eigenvalues());
-            subspace.restart(nb);
-            n_sub = nb;
+            n_sub = nb + extra;
+            subspace.restart(n_sub);
         }
         if (n_sub < capacity)
         {

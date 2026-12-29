@@ -502,6 +502,32 @@ TEST(DavidsonSolver, StepReturnsRitzApproximationWhenIterationBudgetIsSpent)
     EXPECT_GT(std::sqrt(largest_residual2), 1e-8);
 }
 
+TEST(DavidsonSolver, StepRetainsAdjacentRootWhenCorrectionBlockShrinks)
+{
+    // V = 0.4 sin(9x) leaves h=0 isolated on [-8,8]. Only the second
+    // requested root needs a correction after the kinetic seed solve.
+    // Its two plane waves h=-1,8 form a Hermitian block with |V_9|=0.2.
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    modes.h.push_back(8);
+    modes.k.push_back(0);
+    modes.l.push_back(0);
+    modes.g.emplace_back(8, 0, 0);
+    modes.ekin.push_back(.5 * 8.17 * 8.17);
+    ++ws.n_g;
+    for (int x = 0; x < ws.nr; ++x)
+        ws.V_eff_r[x] = .4 * std::sin(9 * 2 * std::acos(-1.) * x / ws.nr);
+    DavidsonSolver solver(2, 1e-11, 2);
+    solver.prepare(ws);
+    solver.step(ws);
+    const double a = modes.ekin[7];
+    const double b = modes.ekin[16];
+    EXPECT_NEAR(ws.eigenvalues[0], modes.ekin[8], 1e-12);
+    EXPECT_NEAR(ws.eigenvalues[1], .5 * (a + b - std::hypot(a - b, .4)), 1e-12);
+    EXPECT_NEAR(std::abs((a - ws.eigenvalues[1]) * ws.wfc(1, 7) + Complex(0, .2) * ws.wfc(1, 16)), 0., 1e-11);
+}
+
 TEST(DavidsonSolver, StepRetainsComplexRitzPairAcrossCapacityRestart)
 {
     GVectorList modes;
