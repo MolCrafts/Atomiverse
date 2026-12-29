@@ -228,9 +228,13 @@ void collapse_cold(ReplicaSet& band, const IdentityReplication& expansion, Frame
 {
     const auto ordered = ordered_output(band, out);
     if (ordered.empty())
+    {
         band.collapse_into(out, expansion);
+    }
     else
+    {
         expansion.collapse(ordered, out);
+    }
 }
 } // namespace internal
 

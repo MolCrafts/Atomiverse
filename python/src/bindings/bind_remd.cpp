@@ -147,32 +147,33 @@ struct RemdHandle
                        trajectory->reference != units::reduced_reference(input) ||
                        trajectory->written.changes(input, cpu::FrameInputSnapshot::state_input) != InputChange::None))
             throw std::invalid_argument("Remd: continue on the same unchanged output Frame with the same settings");
-        const bool convert = units::frame_profile(input) != system.name();
-        auto work = convert ? units::convert(input, system.name()) : std::move(input);
+        std::optional<cpu::Frame> converted;
+        if (units::frame_profile(input) != system.name())
+            converted.emplace(units::convert(input, system.name()));
+        auto& work = converted ? *converted : input;
         if (!resume && spring)
             validate_bonds(work);
         // A failed fresh run preserves the last result. Once propagation starts a
         // failed continuation must discard its partially advanced programs.
-        auto next = resume ? std::move(trajectory) : std::make_unique<Trajectory>(*this, obj, convert ? input : work);
+        auto next = resume ? std::move(trajectory) : std::make_unique<Trajectory>(*this, obj, input);
         {
             nb::gil_scoped_release release;
             next->driver.run(work, rounds);
         }
-        if (convert)
+        if (converted)
         {
-            auto output = units::convert(std::move(work), next->source, next->reference);
+            auto output = units::convert(std::move(*converted), next->source, next->reference);
             // Keep the caller's box, masses and untouched columns bit-exact.
             for (auto key : {kAtom_x, kAtom_y, kAtom_z})
                 std::copy_n(output.span(key).data(), input.nlocal(), input.span(key).data());
             input.meta.copy_serializable_from(output.meta);
-            work = std::move(input);
         }
-        cpu::to_molpy(work, *frame, false);
-        next->written.capture(work, cpu::FrameInputSnapshot::state_input);
+        cpu::to_molpy(input, *frame, false);
+        next->written.capture(input, cpu::FrameInputSnapshot::state_input);
         trajectory = std::move(next);
     }
 
-    nb::object slot_frame(int index) const
+    [[nodiscard]] nb::object slot_frame(int index) const
     {
         require_idle();
         if (!trajectory)

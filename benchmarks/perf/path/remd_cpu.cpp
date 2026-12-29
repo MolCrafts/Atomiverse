@@ -36,7 +36,8 @@ ATV_PERF_CASE(s,
         initial.span(kAtom_type)[i] = 0;
         initial.span(kAtom_x)[i] = a * (.5 + i % nx);
         initial.span(kAtom_y)[i] = a * (.5 + i / nx % ny);
-        initial.span(kAtom_z)[i] = a * (.5 + i / nx / ny);
+        const int layer = i / nx / ny;
+        initial.span(kAtom_z)[i] = a * (.5 + layer);
     }
     initial.clear_tag_index();
     initial.rebuild_tag_index(0, n);
@@ -67,6 +68,7 @@ ATV_PERF_CASE(s,
     s.measure(rounds, "round", run);
     s.metric("atoms_per_replica", n, "count");
     s.metric("cold_energy", energy, "lj");
-    s.check_oracle("attempts", attempts, rounds + (rounds + 1) / 2, 0, 0, "count", "Two even edges and one odd edge");
+    const BigInt expected = rounds + (rounds + 1) / 2;
+    s.check_oracle("attempts", attempts, expected, 0, 0, "count", "Two even edges and one odd edge");
 }
 } // namespace
