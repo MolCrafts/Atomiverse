@@ -432,18 +432,27 @@ Angles, dihedrals and impropers are unsupported. Interpolation follows
 Cartesian positions in initial tag order. Choose periodic images before
 calling the method.
 
-- For a pair term such as `atv.potentials.pair.LJCut`, call
+- Pass a parameter object such as `atv.potentials.pair.LJCut` once for
+  the whole band. Per-image lists of parameter objects are unsupported.
+  A single harmonic or Class2 bond term supplies coefficients to all images.
+- For pair terms, call
   `set_neighbor(atv.neighbor.NeighborList(cutoff, skin))` once. Each
   image maintains its own list covering all pair cutoffs. The skin adds
   a rebuild margin. Fixed sites must be invariant under wrapping.
-- A callable receives a fresh copy of the initial Frame with the
-  current image positions. Write finite `meta["energy"]` and `atoms`
+- Pass one callable to share it across images, or a list or tuple of
+  distinct callables of one type in image order, including both endpoints.
+  Mutable native methods that retain geometry require the per-image form.
+- Each callback receives a fresh copy of the initial Frame with the working
+  positions used for force evaluation. Write finite `meta["energy"]` and `atoms`
   columns `fx`, `fy`, `fz` in Frame units, optionally a six-component
   `meta["stress"]`. Preserve positions, atom identities, row order and
   units. Write forces on every site, including anchors and endpoints.
-- For a mutable native method that retains geometry, pass a list or tuple
-  of distinct instances of one type in image order, including endpoints.
-  A single harmonic or Class2 bond term supplies coefficients to all images.
+
+When a neighbor list rebuilds, all terms see positions wrapped into
+the periodic cell. A callable can therefore see coordinates that differ
+from the continuous positions in `band.images` by a lattice vector.
+Any `ix`, `iy`, `iz` flags in the callback Frame retain their initial
+values and cannot track this wrapping.
 
 See [callable and pair examples](../user-guide/methods.md#using-a-callable-or-a-pair-potential).
 The energy is the sum of physical terms without spring work. A callable

@@ -731,8 +731,13 @@ print(barrier(band, start))  # 2 eV
 
 Each mobile–anchor distance changes from $2^{1/6}$ Å to 1 Å.
 The energy shift cancels in the difference. Choose continuous endpoint
-coordinates for interpolation, even across a periodic boundary. Each
-image wraps a separate copy for its neighbor list.
+coordinates for interpolation, even across a periodic boundary.
+If you add a callable to the pair example, it sees the same working
+positions as the pair term. When the neighbor list rebuilds, the callback
+sees the first image’s mobile atom at `8.25 - a` Å, while `band.images[0]`
+keeps `0.25 - a` Å. The callback inherits any `ix`, `iy`, `iz` flags from
+the initial Frame. Use a periodic function of position here because
+those flags do not record the wrap.
 
 ## Locking a substrate
 

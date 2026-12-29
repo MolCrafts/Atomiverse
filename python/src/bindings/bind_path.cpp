@@ -513,8 +513,11 @@ void bind_path(nb::module_& m)
              nb::arg("n_images"), nb::arg("spring_k"), nb::arg("climbing") = true, nb::arg("climb_after") = 5,
              nb::arg("ftol") = 0.05, nb::arg("max_step") = 0.05, nb::arg("memory") = 8)
         .def("set_evaluator", &NEB::set_evaluator, nb::arg("evaluator"),
-             "Append a path evaluator or a function writing meta['energy'] and atoms fx, fy, fz "
-             "on a private Frame. Supply distinct mutable methods in image order.")
+             "Append one term. Pass a parameter object such as LJCut once for the whole band. "
+             "Share one callable or pass a list or tuple of distinct callables of one type in "
+             "image order, including both endpoints. Mutable native methods require the latter form. "
+             "A callable writes meta['energy'] and atoms fx, fy, fz on a private Frame. Neighbor-list "
+             "rebuilds wrap its positions while ix, iy, iz retain their initial values.")
         .def("set_neighbor", &NEB::set_neighbor, nb::arg("comp"),
              "Install one neighbor list per image covering all pair cutoffs.")
         .def("run", &NEB::run, nb::arg("initial_frame"), nb::arg("max_iter"),

@@ -307,6 +307,30 @@ def test_neb_lj_periodic_projection(climbing):
         assert f.meta["energy_bond"] == 0
 
 
+def test_neb_callable_sees_pair_positions_and_initial_image_flags():
+    # In an 8 Å cell, the first image wraps -0.25 to 7.75 for the pair list.
+    start, end = [neb_endpoint([[1.5, 4, 4], [x, 4, 4]]) for x in (-0.25, 0.25)]
+    for frame in (start, end):
+        for key in ("ix", "iy", "iz"):
+            frame["atoms"].insert(key, np.zeros(2, np.int32))
+    seen = []
+
+    def constant(frame):
+        atoms = frame["atoms"]
+        seen.append((atoms["x"][1], atoms["ix"][1]))
+        frame.meta["energy"] = 1.0
+        for key in ("fx", "fy", "fz"):
+            atoms[key] = np.zeros(2)
+
+    band = NEB(end, 3, 2, climbing=False)
+    band.set_evaluator(constant)
+    band.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    band.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5))
+    band.run(start, 1)
+    assert seen == [(7.75, 0), (0.0, 0), (0.25, 0)]
+    np.testing.assert_array_equal([f["atoms"]["x"][1] for f in band.images], [-0.25, 0.0, 0.25])
+
+
 def test_neb_anchored_lj_barrier():
     # The two mobile-anchor distances change from 2^(1/6) to 1.
     # Both shifts and the constant anchor-anchor interaction cancel.
