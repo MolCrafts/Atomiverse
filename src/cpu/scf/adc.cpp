@@ -1267,11 +1267,11 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core, IpOrder order) cons
             }
         }
         const auto g = pack.ERI.size() ? ao2mo_full(pack.ERI, C, n_mo) : ao2mo_full(pack.eri_working(), C, n_mo);
-        const auto occ = xt::range(0, n_occ);
-        const auto vir = xt::range(n_occ, n_mo);
+        auto occ = xt::range(0, n_occ);
+        auto vir = xt::range(n_occ, n_mo);
         if (extended)
         {
-            const auto core = xt::range(0, n_core);
+            auto core = xt::range(0, n_core);
             oovv = xt::view(g, occ, occ, vir, vir);
             coco = xt::view(g, core, occ, core, occ);
             ccoo = xt::view(g, core, core, occ, occ);
