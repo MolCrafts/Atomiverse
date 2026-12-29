@@ -928,6 +928,26 @@ def _embedded_hydrogen():
     )
 
 
+def _wrapped_oniom():
+    return System(
+        np.array([1, 8, 6, 18]),
+        np.array([[0.69, 0.76, 0.46], [15.85, 0.40, 0.12], [13.10, 3.43, 17.65], [1.65, -1.55, 1.8]]),
+        cell=np.array([[16.0, 3.0, -2.0], [0.0, 17.0, 2.0], [0.0, 0.0, 18.0]]),
+        units="metal",
+        types=np.arange(1, 5),
+        columns={"charge": [0.24, -0.41, 0.19, -0.15], "qm": np.array([1, 1, 0, 0], np.uint64)},
+        topology={"bonds": np.array([[1, 2]])},
+    )
+
+
+def _periodic_oniom():
+    coeff = atv.potentials.pair.LJTypeCoeff
+    lj = [coeff(1, 1, 0.006, 0.68), coeff(2, 2, 0.011, 0.92), coeff(3, 3, 0.009, 1.12), coeff(4, 4, 0.014, 1.45)]
+    rhf = atv.scf.RHF("STO-3G", tol=1e-11)
+    rhf.set_convergence(1e-11, residual=1e-8)
+    return atv.semiempirical.QmmmOniom(lj, 5.5, with_coulomb=True).set_evaluator(rhf)
+
+
 def _electrostatic():
     term = atv.scf.QmmmElectrostatic([], 4.0, 4.0)
     term.set_evaluator(atv.scf.RHF("STO-3G", tol=1e-11))
@@ -1148,6 +1168,7 @@ METHODS = [
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
     # molecular orbitals and densities
+    Method("periodic-oniom", _wrapped_oniom, classical(5.5, _periodic_oniom), frozenset({FORCE, SYMMETRY}), (_HF, _SQM, *_PAIRS)),
     Method("qmmm-electrostatic", _embedded_hydrogen, classical(4.0, _electrostatic), frozenset({FORCE, SYMMETRY}), (_HF, *_PAIRS)),
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rhf-minao", water, evaluator(lambda: atv.scf.RHF("def2-SVP", tol=1e-11)), _ISOLATED, (_HF,)),

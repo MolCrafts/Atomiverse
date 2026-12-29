@@ -26,7 +26,10 @@ ClassicalNonbonded::Energies launch(const ClassicalNonbonded& low, cpu::Frame& f
                                     bool forces)
 {
     ATV::test::ListedFrame fixture(f, low.cutoff());
-    return low.launch({fixture.context, f, 0, 0}, model, forces);
+    std::vector<int> mask(f.nlocal());
+    for (int i : model)
+        mask[i] = 1;
+    return low.launch({fixture.context, f, 0, 0}, mask, forces);
 }
 
 } // namespace

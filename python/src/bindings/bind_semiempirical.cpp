@@ -616,11 +616,14 @@ void bind_semiempirical(nb::module_& m)
 
 #ifdef ATV_HAS_POTENTIALS
     using cpu::QmmmOniom;
-    nb::class_<QmmmOniom, cpu::Component> oniom(m, "QmmmOniom",
-                                                "Mechanical ONIOM. Supply LJTypeCoeff pairs or diagonals and a common "
-                                                "cutoff in run units, which the NeighborList of the driver "
-                                                "must cover. The optional truncated Coulomb terms require "
-                                                "atoms.charge. The fixed atoms.qm mask selects the vacuum model.");
+    nb::class_<QmmmOniom, cpu::Component> oniom(
+        m, "QmmmOniom",
+        "Mechanical ONIOM. Supply LJTypeCoeff pairs or diagonals and a common "
+        "cutoff in run units, which the NeighborList of the driver "
+        "must cover. The optional truncated Coulomb terms require "
+        "atoms.charge. The fixed atoms.qm mask selects the vacuum model. "
+        "In a fixed periodic cell keep each molecular layer compact about its "
+        "first atom. Link bonds use nearest images. No cell virial or lattice sum.");
     oniom
         .def(nb::init<std::vector<LJTypeCoeff>, double, bool>(), nb::arg("coeffs"), nb::arg("cutoff"),
              nb::arg("with_coulomb") = false)
