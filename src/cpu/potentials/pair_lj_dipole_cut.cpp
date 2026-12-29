@@ -217,8 +217,14 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
                     if (xsimd::all(r2 >= B(rc2)))
                         continue;
 
-                    alignas(B) double cut2[width], lj1[width], lj2[width], lj3[width], lj4[width], offset[width];
-                    alignas(B) double weights[width], electric_weights[width];
+                    alignas(B) double cut2[width];
+                    alignas(B) double lj1[width];
+                    alignas(B) double lj2[width];
+                    alignas(B) double lj3[width];
+                    alignas(B) double lj4[width];
+                    alignas(B) double offset[width];
+                    alignas(B) double weights[width];
+                    alignas(B) double electric_weights[width];
                     for (int lane = 0; lane < width; ++lane)
                     {
                         const int j = partners[lane];
@@ -298,7 +304,12 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
                         tix += fp * (py * dz - pz * dy) - cx;
                         tiy += fp * (pz * dx - px * dz) - cy;
                         tiz += fp * (px * dy - py * dx) - cz;
-                        alignas(B) double tx[width], ty[width], tz[width], ux[width], uy[width], uz[width];
+                        alignas(B) double tx[width];
+                        alignas(B) double ty[width];
+                        alignas(B) double tz[width];
+                        alignas(B) double ux[width];
+                        alignas(B) double uy[width];
+                        alignas(B) double uz[width];
                         (fm * (jy * dz - jz * dy) + cx).store_aligned(tx);
                         (fm * (jz * dx - jx * dz) + cy).store_aligned(ty);
                         (fm * (jx * dy - jy * dx) + cz).store_aligned(tz);
