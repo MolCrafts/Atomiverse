@@ -563,7 +563,18 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
             nb::arg("level"),
             "Atom-centered XC quadrature for the next solve: SG0, SG1 or Fine "
             "(level-3 grid with angular pruning and the Treutler "
-            "radial/partition policy).");
+            "radial/partition policy).")
+        .def(
+            "set_grid", [](Handle& self, int radial, int angular) { self.method.set_grid(radial, angular); },
+            nb::arg("n_radial"), nb::arg("n_angular"),
+            "Use an unpruned SG0 grid with n_radial shells per atom and a Lebedev angular "
+            "order per shell (for example 770).")
+        .def_prop_ro(
+            "n_radial", [](const Handle& self) { return self.method.n_radial(); },
+            "Number of radial shells per atom for SG0.")
+        .def_prop_ro(
+            "n_angular", [](const Handle& self) { return self.method.n_angular(); },
+            "Requested angular order per shell for SG0.");
 }
 
 template <XCScope Scope, typename Method>

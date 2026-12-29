@@ -111,6 +111,7 @@ change.
 | `scf.uhf-tda-cpu` | `scf/uhf_tda_cpu.cpp` | HF | `cold h32` | Fresh UHF and all spin-conserving TDA roots with transition properties. |
 | `scf.uhf-tda` | `scf/uhf_tda.cu` | CUDA, HF | `cold h32` | Same spectrum and PySCF checks. |
 | `scf.rpa-cpu`, `scf.rpa-cuda` | `scf/rpa_cpu.cpp`, `scf/rpa_cuda.cu` | HF, CUDA for the device case | `warm response` | Cartesian STO-3G chain of `--size` waters (default 4). Use `warm` for RHF plus the full singlet spectrum or `response` to reuse the converged orbitals. Reports orbital counts and RHF iterations. |
+| `scf.wb97x-cpu` | `scf/wb97x_cpu.cpp` | HF | `rks-def2svp` | Fresh ωB97X analytic forces and moving-grid response on `--size` waters, 4 Å apart. Checks the net force. |
 | `scf.xdm-cpu`, `scf.xdm` (CUDA) | `scf/xdm_cpu.cpp` | HF, FP64 | `bj` | One XDM call on a STO-3G chain of `--size` waters with five occupied Löwdin orbitals per water. Supply `--param atoms=PATH`, the free-atom densities (format: `read_atoms` in the source). Reports orbital preparation separately and checks net force. |
 | `scf.mp2-cpu` | `scf/mp2_cpu.cpp` | HF | `cold warm` | one complete CPU RHF + canonical MP2 call, STO-3G water chain, `--size` waters (4). Checks: E_tot, E_corr, E_os, E_ss against the PySCF pins (1, 2, 4, 8 waters). |
 | `scf.mp2` | `scf/mp2.cu` | CUDA, HF | `cold warm` | the same call on CUDA; `--param workspace_mb` (4096). Checks: the CPU call and the PySCF pins. Metrics: device free memory before and after (not peaks). |

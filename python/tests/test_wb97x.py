@@ -26,6 +26,15 @@ if extension_available() and hasattr(_cpp, "evaluate_xc"):
 
 if extension_available() and hasattr(_cpp, "RKS"):
 
+    def test_unpruned_grid():
+        mf = atv.scf.RKS("def2-SVP", xc="WB97X")
+        mf.set_grid(99, 770)
+        assert (mf.grid, mf.n_radial, mf.n_angular) == ("SG0", 99, 770)
+        with pytest.raises(ValueError, match="at least 1"):
+            mf.set_grid(0, 770)
+        mf.set_grid("Fine")
+        assert mf.grid == "Fine"
+
     @pytest.mark.parametrize("name", ["WB97X-D", "WB97X-V", "WB97X-D3"])
     def test_wb97x_variants_rejected(name):
         with pytest.raises(ValueError, match="unknown exchange-correlation"):
