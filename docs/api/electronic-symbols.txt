@@ -76,6 +76,7 @@
 ::: ATV::cpu::scf::FCIResult
 ::: ATV::cpu::scf::G0W0
 ::: ATV::cpu::scf::G0W0Result
+::: ATV::cpu::scf::GKS
 ::: ATV::cpu::scf::GradientResult
 ::: ATV::cpu::scf::Hessian
 ::: ATV::cpu::scf::InitGuess

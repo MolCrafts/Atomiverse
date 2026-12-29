@@ -150,6 +150,7 @@ ATV::electronic::EnergyResult GKS::solve(Frame& frame, cpu::Context* parent, int
     const cpu::internal::OpenPositions open(frame);
     loop_->cycle = std::make_unique<GksCycle>(frame, basis_, charge_, loop_->seed ? &*loop_->seed : nullptr);
     const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
+    loop_->cycle->prepare_scf();
     int steps = 0;
     if (parent)
         steps = static_cast<int>(run_nested(*parent, frame, cap));

@@ -252,6 +252,66 @@ The spin counts play the same role they did in UHF. The new ingredient is the
 choice of exchange-correlation functional and the numerical grid used to
 evaluate it. The example uses LSDA because it is the clearest first step.
 
+## Noncollinear spin with molecular GKS
+
+A spinor can point in any direction. This hydrogen atom starts with its
+spin along $+y$, so the off-diagonal density is imaginary.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.zeros(1))
+atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+ks = atv.scf.GKS("STO-3G")
+spinor = np.array([1.0, 1.0j]) / np.sqrt(2)
+ks.set_initial_density(np.outer(spinor, spinor.conj()))
+print(ks.calc_fixed_energy(frame), ks.vxc[0, 1])
+result = ks.calc_energy(frame)
+print(result.energy_ha, ks.exc_ha, ks.veff)
+```
+
+Use a Hermitian complex matrix of shape $(2N,2N)$ for $N$ spatial AOs.
+All alpha AOs precede all beta AOs. The trace with the spinor overlap
+must equal the electron count. The method copies the seed and reuses
+it on each call. Without a seed, SCF starts from the core Hamiltonian.
+`calc_fixed_energy` requires a seed and leaves the Frame unchanged.
+Both calls expose independent NumPy copies of `density`, `vxc` and
+`veff` at the evaluated density. Energies and potentials are in Hartree.
+SCF also writes the total energy in Frame units.
+
+At a grid point write the spin density as
+$(nI+\mathbf m\cdot\boldsymbol\sigma)/2$. The lower-left element is
+$(m_x+i m_y)/2$. Contracting four real symmetric AO matrices suffices
+because the antisymmetric part cancels between real basis functions.
+Each block of $g$ points and $b$ active AOs costs $O(gb^2)$.
+Slater exchange and VWN5 correlation on the Fine grid use the eigenvalues
+$(n\pm |\mathbf m|)/2$. With $v_\pm$ the two density derivatives,
+
+$$
+V_{\rm xc}=\tfrac12(v_++v_-)I+
+\tfrac12(v_+-v_-)\,\hat{\mathbf m}\cdot\boldsymbol\sigma.
+$$
+
+The spin term vanishes for $|\mathbf m|<10^{-20}$ in atomic units.
+The effective potential adds the same Coulomb matrix to both diagonal
+blocks. The energy includes half the Hartree trace and the full integrated
+XC energy. The method occupies one spinor per electron and checks both
+the energy change (default $10^{-11}$ Ha) and the occupied–virtual
+gradient norm ($10^{-8}$ Ha). It raises an error after `max_iter`
+unsuccessful steps (default 200). This nonrelativistic LSDA method
+uses normalized STO-3G contractions when that basis is selected.
+It supplies no analytic nuclear forces.
+
 ## Questions for reflection
 
 How can a density theorem be exact while an LSDA result is approximate? Which study distinguishes functional error from an inadequate integration grid?

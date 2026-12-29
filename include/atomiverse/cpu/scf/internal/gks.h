@@ -21,6 +21,7 @@ class GksCycle
 {
   public:
     GksCycle(const Frame& frame, BasisSet basis, int charge, const ComplexMatrix* seed);
+    void prepare_scf();
     void fock();
     void mix();
     void diagonalize();
@@ -55,6 +56,7 @@ class GksCycle
     std::vector<int> iwork_;
     static constexpr int depth = 8;
     std::array<ComplexMatrix, depth> history_, errors_;
+    std::array<RealMatrix, depth> grams_;
     int count_ = 0, slot_ = 0;
     double previous_ = std::numeric_limits<double>::infinity();
     double delta_ = std::numeric_limits<double>::infinity();

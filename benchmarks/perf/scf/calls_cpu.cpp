@@ -190,6 +190,26 @@ ATV_CALL("rhf-polarizability", waters, 22, {
 });
 
 // Density functionals
+// Neutral atomic populations, with one unpaired electron per oxygen in
+// the dimer, evenly distributed over p and rotated by (1.1, 0.7) radians.
+ATV_CALL("gks", oxygen, 20, {
+    const std::size_t n = 10 + 7 * ((frame.nlocal() - 2) / 3);
+    cpu::linalg::CplxMatrix seed({2 * n, 2 * n});
+    seed.fill(0.);
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        const auto orbital = i < 10 ? i % 5 : (i - 10) % 7;
+        const double charge = orbital < 2 ? 2. : (orbital < 5 ? 4. / 3. : 1.);
+        const double spin = i < 10 && orbital >= 2 ? 1. / 3. : 0.;
+        seed(i, i) = 0.5 * (charge + spin * std::cos(1.1));
+        seed(i + n, i + n) = 0.5 * (charge - spin * std::cos(1.1));
+        seed(i, i + n) = std::polar(0.5 * spin * std::sin(1.1), -0.7);
+        seed(i + n, i) = std::conj(seed(i, i + n));
+    }
+    GKS method(BasisSet::STO3G);
+    method.set_initial_density(seed);
+    return method.calc_energy(frame).energy_ha;
+});
 ATV_CALL("rks", waters, 16, { return energy(rks(XCType::PBE), frame); });
 ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); });
 ATV_CALL("rks-pbe0", waters, 16, { return energy(rks(XCType::PBE0), frame); });

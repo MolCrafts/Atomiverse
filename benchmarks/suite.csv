@@ -104,6 +104,7 @@ scf.esp-charges,multiscale/merz-kollman-chelpg,PySCF,
 scf.fci,post-hf/fci-determinant-driven,PySCF,
 scf.g0w0,excited-states/g0w0-spectral,PySCF,
 scf.ghf,hartree-fock/ghf-molecular-energy,PySCF,
+scf.gks,dft/molecular-dft-u-δscf-dft-gks,PySCF,--threads 1
 scf.hf-damping,hartree-fock/linear-damping,PySCF,
 scf.hf-diis,hartree-fock/diis,PySCF,
 scf.hf-ecp,hartree-fock/effective-core-potentials,PySCF,

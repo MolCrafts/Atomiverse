@@ -43,25 +43,8 @@ GksCycle::GksCycle(const Frame& frame, BasisSet basis, int charge, const Complex
             throw std::invalid_argument("GKS: initial density trace with overlap must equal the electron count");
         next_ = *seed;
     }
-    x_ = block_diag_real(linalg::build_orthogonalization_matrix(ints_.S));
-    for (auto* a : {&f_, &tmp_, &projector_, &next_, &result_.density, &result_.vxc, &result_.veff})
+    for (auto* a : {&result_.density, &result_.vxc, &result_.veff})
         a->resize(h_.shape());
-    for (int i = 0; i < depth; ++i)
-    {
-        history_[i].resize(h_.shape());
-        errors_[i].resize(h_.shape());
-    }
-    eval_.resize(d);
-    work_.resize(h_.size() + 2 * d);
-    rwork_.resize(1 + 5 * d + 2 * h_.size());
-    iwork_.resize(3 + 5 * d);
-    if (!seed)
-    {
-        product(tmp_, x_, h_);
-        product(f_, tmp_, x_);
-        diagonalize();
-        density();
-    }
     const auto view = ints_.view();
     jk_.prepare(view, 4000., false, 0., 1e-16);
     const auto atoms = view.elemental_atoms();
@@ -77,6 +60,34 @@ GksCycle::GksCycle(const Frame& frame, BasisSet basis, int charge, const Complex
             v.resize({static_cast<std::size_t>(nc), static_cast<std::size_t>(nc)});
         w.compact.resize(static_cast<std::size_t>(nc) * nc);
         w.product.resize(static_cast<std::size_t>(nc) * XCGridBasis::kBlockSize);
+    }
+}
+
+// Fixed-density evaluation needs neither the metric inverse nor the history.
+void GksCycle::prepare_scf()
+{
+    const int d = 2 * ints_.n_basis;
+    x_ = block_diag_real(linalg::build_orthogonalization_matrix(ints_.S));
+    for (auto* a : {&f_, &tmp_, &projector_})
+        a->resize(h_.shape());
+    for (int i = 0; i < depth; ++i)
+    {
+        history_[i].resize(h_.shape());
+        errors_[i].resize(h_.shape());
+        const auto size = static_cast<std::size_t>(i + 1);
+        grams_[i].resize({size, size});
+    }
+    eval_.resize(d);
+    work_.resize(h_.size() + 2 * d);
+    rwork_.resize(1 + 5 * d + 2 * h_.size());
+    iwork_.resize(3 + 5 * d);
+    if (next_.size() == 0)
+    {
+        next_.resize(h_.shape());
+        product(tmp_, x_, h_);
+        product(f_, tmp_, x_);
+        diagonalize();
+        density();
     }
 }
 
@@ -119,7 +130,7 @@ void GksCycle::integrate()
                 const double a = 0.5 * (v[0][g] + s), beta = 0.5 * (v[0][g] - s);
                 const double weight = grid_.points[block.g0 + g].weight;
                 ATV::electronic::internal::LsdaPoint point{};
-                if (a + std::max(0., beta) >= ATV::electronic::internal::kXcVacuumDensity)
+                if (!ATV::electronic::internal::ProjectedSpinDensity(a, beta).vacuum())
                     point = ATV::electronic::internal::signed_lsda_point(a, beta);
                 sum.add(weight * point.energy_density);
                 v[0][g] = 0.5 * weight * (point.vrho_alpha + point.vrho_beta);
@@ -221,16 +232,22 @@ void GksCycle::mix()
         for (int j = 0; j < d; ++j)
             error(i, j) = tmp_(i, j) - std::conj(tmp_(j, i));
     history_[slot_] = f_;
+    // Only the replaced residual changes the Gram matrix. Copy its
+    // leading square when the history grows, then recycle physical slots.
+    const int old = count_;
     count_ = std::min(count_ + 1, depth);
-    RealMatrix gram({static_cast<std::size_t>(count_), static_cast<std::size_t>(count_)});
+    auto& gram = grams_[count_ - 1];
+    if (old > 0 && old < count_)
+        for (int i = 0; i < old; ++i)
+            for (int j = 0; j < old; ++j)
+                gram(i, j) = grams_[old - 1](i, j);
     for (int i = 0; i < count_; ++i)
-        for (int j = 0; j <= i; ++j)
-        {
-            double sum = 0;
-            for (std::size_t k = 0; k < f_.size(); ++k)
-                sum += std::real(std::conj(errors_[i].data()[k]) * errors_[j].data()[k]);
-            gram(i, j) = gram(j, i) = sum;
-        }
+    {
+        double sum = 0;
+        for (std::size_t k = 0; k < f_.size(); ++k)
+            sum += std::real(std::conj(error.data()[k]) * errors_[i].data()[k]);
+        gram(slot_, i) = gram(i, slot_) = sum;
+    }
     gradient_ = std::sqrt(0.5 * gram(slot_, slot_));
     slot_ = (slot_ + 1) % depth;
     if (count_ < 2)

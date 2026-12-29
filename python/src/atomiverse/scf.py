@@ -8,7 +8,7 @@ until the total energy and the residual stop changing. The orbitals are
 expanded in a fixed set of Gaussian functions, the *basis set*.
 
 The surface is the **concrete method** — ``RHF``, ``UHF``, ``ROHF``, ``GHF``,
-``RKS``, ``UKS``; CUDA builds additionally carry ``CudaRHF``, ``CudaRKS`` and ``CudaUHF``.
+``RKS``, ``UKS``, ``GKS``; CUDA builds additionally carry ``CudaRHF``, ``CudaRKS`` and ``CudaUHF``.
 There is no ``SCF`` facade, no ``SCFConfig`` bag and no factory: every
 identity parameter is a constructor argument — the identity
 (``basis``, ``charge``, ``n_alpha`` / ``n_beta``,
@@ -128,6 +128,14 @@ Constructors
     ``calc_forces(frame)`` returns analytic forces (eV/Å in electronic units)
     and ``energy()`` gives the same solve's total in Hartree. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
+
+``GKS(basis, charge=0, tol=1e-11, max_iter=200)``
+    Molecular noncollinear LSDA, with one electron per spinor. Supply
+    ``set_initial_density(P)`` in alpha then beta AO order for a complex
+    guess. ``calc_fixed_energy(frame)`` evaluates that guess in Hartree.
+    ``calc_energy(frame)`` solves self-consistently. Both expose ``density``,
+    ``vxc``, ``veff`` and ``exc_ha``. Potentials are in Hartree. There are
+    no analytic nuclear forces.
 
 ``RHFHessian(rhf).run(frame)``
     Run a fresh closed-shell SCF and solve nuclear CPHF. The owned float64
