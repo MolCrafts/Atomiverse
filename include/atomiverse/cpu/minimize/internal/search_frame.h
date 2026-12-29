@@ -27,8 +27,6 @@ inline cpu::Frame import_search_frame(const molrs::FrameRef& input, TagIndex ind
         return frame;
     if (profile && units::frame_profile(frame) != *profile)
         throw std::invalid_argument("Match Frame and Minimize units when using fixed_axes");
-    if (molrs::frame_block_columns(input, "fixed_axes").size() != axis_columns.size())
-        throw std::invalid_argument("Supply only fixed_axes tag, fixed_x, fixed_y, fixed_z");
     if (frame.block("atoms").unset("tag"))
         throw std::invalid_argument("Supply atoms.tag when using fixed_axes");
     const auto count = molrs::frame_block_n_rows(input, "fixed_axes");
@@ -43,6 +41,8 @@ inline cpu::Frame import_search_frame(const molrs::FrameRef& input, TagIndex ind
         frame.block("fixed_axes").insert(key.key, {.dtype = key.dtype});
         std::ranges::copy(values, frame.span(key).data());
     }
+    if (molrs::frame_block_columns(input, "fixed_axes").size() != axis_columns.size())
+        throw std::invalid_argument("Supply only fixed_axes tag, fixed_x, fixed_y, fixed_z");
     return frame;
 }
 
