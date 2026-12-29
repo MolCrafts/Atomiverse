@@ -249,6 +249,74 @@ do not establish the infinite-cutoff limit. If a trend differs, investigate
 the state, units, parameterization, truncation convention, and numerical
 implementation before assigning a unique cause.
 
+## Angular-dependent alloys
+
+Two neighborhoods can have the same radial density and different bond angles.
+The [angular-dependent potential of Apostol and Mishin](https://doi.org/10.1103/PhysRevB.83.054116)
+adds a vector and a symmetric tensor to the embedding model. For an atom of
+species $a$ and neighbors of species $b$, write $d=x_i-x_j$ using the periodic
+image of $j$, with $r=|d|$. Then
+
+$$
+\rho_i=\sum_j f_b(r),\qquad \mu_i=\sum_j u_{ab}(r)d,\qquad
+\Lambda_i=\sum_j w_{ab}(r)dd^T,\qquad Q_i=\Lambda_i-I\,\mathrm{tr}(\Lambda_i)/3,
+$$
+
+$$
+E_i=F_a(\rho_i)+\tfrac12\sum_j \phi_{ab}(r)
++\tfrac12|\mu_i|^2+\tfrac12 Q_i:Q_i .
+$$
+
+Each full neighbor row gives one site's energy and its gradient. The
+derivative of the last term is $Q_i:d\Lambda_i$, since $Q_i$ has zero trace.
+Applying each bond gradient to both ends counts both site derivatives and
+one pair force. The work grows linearly with the number of listed neighbors.
+
+Supply the text of an ADP file in metal units and map each Frame atomic number
+to a distinct element label. The file starts with three comment lines, the
+element count and labels, then $N_\rho,\Delta\rho,N_r,\Delta r,r_c$.
+Each element has a metadata record, embedding table and donor density.
+Three lower triangles follow in order, for $r\phi$, $u$ and $w$. Only the
+first is divided by distance. Cubic Hermite interpolation continues the
+first interval for negative density and uses the final value and slope above
+the last knot. Choose tables covering the intended density range. Only bonds
+with $0<r<r_c$ contribute. Coincident sites raise an error.
+
+This example uses a small synthetic table from the repository root. Replace
+it with a fitted alloy file for physical calculations.
+
+```python
+from pathlib import Path
+
+import molpy
+import numpy as np
+import atomiverse as atv
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(16)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("atomic_number", np.array([13, 29], dtype=np.uint64))
+for key, values in zip("xyz", ([1.0, 14.25], [6.0, 6.0], [7.0, 7.0])):
+    atoms.insert(key, np.array(values))
+frame["atoms"] = atoms
+
+text = Path("tests/data/synthetic.adp").read_text()
+term = atv.potentials.ADP(text, {13: "Al", 29: "Cu"})
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy_pair"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+The whole energy enters both `energy` and `energy_pair` in eV. Forces are
+in eV/Å. The configurational virial in `stress` is in eV, ordered xx, yy, zz,
+xy, xz, yz. The same term and neighbor list work with local `atv.md.MD`
+in metal units. Provide masses and velocities on the Frame for dynamics.
+
 ## Angular interactions
 
 EAM fixes metals, where bonding is non-directional and the environment enters through
@@ -414,7 +482,7 @@ You register one `NeighborList` in every case. Each evaluator declares through
 `cpu::NeighborConsumer::neighbor_list_mode()` whether it reads half or full
 rows, and the driver builds what the registered evaluators need. `cpu::EAM` uses a half
 list: it adds the density to both endpoints of a pair, and in a parallel run sums the
-ghost contributions back to the owners. `cpu::StillingerWeber` and `cpu::Tersoff`
+ghost contributions back to the owners. `cpu::ADP`, `cpu::StillingerWeber` and `cpu::Tersoff`
 use the full list.
 
 A stable-looking trajectory does not rule out a missing environment

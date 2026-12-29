@@ -129,6 +129,7 @@ stack, which reduces the total only.
 | ---------- | :-: | :--: | ----- |
 | EAM | ✓ | ○ | MPI; ghost-of-ghost halo |
 | Stillinger–Weber | ✓ | ◐ | Si and GaN, with or without angular terms. MPI tested for Si. See [`forcefield/sw/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/sw/REFERENCE.md). CPU Python Evaluate supports both tables and angular settings. |
+| Angular-dependent potential (ADP) | ✓ | ○ | Tabulated alloy site energies, forces and virial in metal units. [evidence](../../python/tests/test_adp.py) |
 | MEAM / ReaxFF / AIREBO | ○ | ○ |  |
 | Tersoff | ✓ | ○ | Original style with ordered triples and radial shift through Evaluate in metal units. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/tersoff) |
 

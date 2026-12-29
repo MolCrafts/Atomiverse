@@ -261,6 +261,30 @@ _SOFT_CUT = 1.75 ** (1 / 6) * 3.4
 _TERSOFF = "Si Si Si 3.0 1.0 1.3258 4.8381 2.0417 0.0 22.956 0.33675 1.3258 95.373 3.0 0.2 3.2394 3264.7"
 
 
+# Smooth synthetic ADP channels for the two labels of the salt lattice.
+_ADP = """Synthetic
+UNITS: metal
+F, density, r*phi, u, w
+2 A B
+6 1 7 1 5
+11 23 5.64 fcc
+0 -.4 -.7 -.9 -1 -1.05
+.5 .4 .3 .12 0 0 0
+17 35 5.64 fcc
+0 -.5 -.8 -1 -1.1 -1.15
+.6 .5 .4 .16 0 0 0
+0 3 1 .3 0 0 0
+0 4 2 .5 0 0 0
+0 5 3 .7 0 0 0
+.3 .2 .1 .05 0 0 0
+.4 .3 .2 .08 0 0 0
+.5 .4 .3 .11 0 0 0
+.08 .06 .04 .02 0 0 0
+.06 .05 .03 .01 0 0 0
+.09 .07 .05 .03 0 0 0
+"""
+
+
 _ISOLATED = frozenset({FORCE, SYMMETRY, SIZE})
 _CRYSTAL = frozenset({FORCE, STRESS, SYMMETRY, SIZE})
 _FF, _SQM, _HF = "ATV_BUILD_POTENTIALS", "ATV_BUILD_SEMIEMPIRICAL", "ATV_BUILD_HF"
@@ -282,6 +306,7 @@ METHODS = [
         lambda: atv.potentials.pair.LJCut(0.005, 3.3, 12.0, s12=0, s13=0, s14=0.5),
         lambda: atv.potentials.pair.CoulCut(12.0, s12=0, s13=0, s14=0.8),
     ), _ISOLATED, _PAIRS),
+    Method("adp", salt, classical(5.0, lambda: atv.potentials.ADP(_ADP, {11: "A", 17: "B"})), _CRYSTAL, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
     Method("soft-core", argon, classical(_SOFT_CUT, lambda: atv.potentials.pair.LJSoft(0.0104, 3.4, _SOFT_CUT, lambda_=0.5)), _CRYSTAL, _PAIRS),
     *(
