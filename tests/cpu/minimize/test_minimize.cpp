@@ -476,9 +476,13 @@ TEST(Minimize, RunReplacesAutomaticStressCheckAfterLateRegistration)
         opt.on(minimizer::Phase::force).add(StubForceEvaluator{});
         opt.build();
         if (borrow)
+        {
             opt.add_criterion_ref(criterion);
+        }
         else
+        {
             opt.add_criterion(std::move(criterion));
+        }
 
         EXPECT_FALSE(opt.is_built());
         auto frame = make_trivial_frame();
