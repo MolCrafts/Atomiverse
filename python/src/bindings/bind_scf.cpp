@@ -1305,11 +1305,13 @@ void bind_scf(nb::module_& m)
     using ATV::cpu::scf::QDNEVPT2Result;
     nb::class_<QDNEVPT2Result>(m, "QDNEVPT2Result", "Selected CAS and mixed totals in Hartree.")
         .def_ro("root_energies", &QDNEVPT2Result::root_energies)
-        .def_prop_ro("effective_hamiltonian",
-                     [](const QDNEVPT2Result& result) {
-                         const auto& h = result.effective_hamiltonian;
-                         return to_matrix_array({h.data(), h.size()}, h.shape(0), h.shape(1));
-                     })
+        .def_prop_ro(
+            "effective_hamiltonian",
+            [](const QDNEVPT2Result& result) {
+                const auto& h = result.effective_hamiltonian;
+                return to_matrix_array({h.data(), h.size()}, h.shape(0), h.shape(1));
+            },
+            nb::rv_policy::move, "Copy of the symmetric matrix in selected CAS root order [Hartree].")
         .def_ro("energies", &QDNEVPT2Result::energies);
     nb::class_<QdNevpt>(m, "QDNEVPT2", "Hermitian strongly contracted QD-NEVPT2 on closed-shell RHF.")
         .def(nb::init<MethodHandle<RHF>&, int, int, std::vector<double>>(), nb::arg("rhf"), nb::arg("ncas"),
