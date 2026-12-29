@@ -43,9 +43,8 @@ constexpr AccReal kRealBlochDefect2 = static_cast<AccReal>(1e-26);
 /// (1/Bohr) when pairing G with −G−2k: double rounding of the reciprocal
 /// lattice, far below any distinct mode spacing.
 constexpr AccReal kReflectionTolerance = static_cast<AccReal>(1e-13);
-/// A warm first Davidson sweep with a squared residual above this (0.01 Ha
-/// residual norm) means the predicted subspace is poor; restart from the
-/// full seed pool.
+/// Initial squared residual above which to reseed a stalled predictor
+/// or a warm start requiring full convergence (0.01 Ha in norm).
 constexpr AccReal kPoorWarmStart2 = static_cast<AccReal>(1e-4);
 /// Squared norm below which a projected correction is numerically zero
 /// (1e-12 in norm, a few ulps of a unit band); same value as the CUDA
