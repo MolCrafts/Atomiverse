@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include <gtest/gtest.h>
 
@@ -116,4 +117,42 @@ TEST(GFN0, BuildResizesResponseForLargerFrame)
     method.build({ctx, water});
     method.launch({ctx, water, 0, 0});
     EXPECT_NEAR(water.span(kAtom_charge)[0], -0.70179664, 1e-7);
+}
+
+TEST(GFN0, ConstructorValidatesMultiplicity)
+{
+    EXPECT_EQ(GFN0().multiplicity(), 1);
+    const GFN0 cation(1, 2);
+    EXPECT_EQ(cation.charge(), 1);
+    EXPECT_EQ(cation.multiplicity(), 2);
+    EXPECT_THROW(GFN0(0, 0), std::invalid_argument);
+    EXPECT_THROW(GFN0(0, std::numeric_limits<int>::min()), std::invalid_argument);
+}
+
+TEST(GFN0, LaunchRejectsIncompatibleSpinAndExtremeCharge)
+{
+    auto water = qm::make_water();
+    cpu::Context ctx;
+    for (int multiplicity : {2, 11, std::numeric_limits<int>::max()})
+    {
+        GFN0 method(0, multiplicity);
+        method.build({ctx, water});
+        qm::expect_throw_has<std::runtime_error>([&] { method.launch({ctx, water, 0, 0}); }, {"electron count"});
+    }
+    GFN0 excess(std::numeric_limits<int>::min(), 3);
+    excess.build({ctx, water});
+    qm::expect_throw_has<std::runtime_error>([&] { excess.launch({ctx, water, 0, 0}); }, {"basis"});
+}
+
+TEST(GFN0, LaunchGivesOneElectronEnergyAndForce)
+{
+    // xTB 6.8.0, H2+ along x at 0.74 Å, --gfn 0 --uhf 1 --chrg 1 --etemp 0 --grad --acc 1.0.
+    // gradient: SCF energy [Eh] and first H x derivative [Eh/bohr]. No paired columns.
+    auto f = qm::make_h2();
+    cpu::Context ctx;
+    GFN0 ion(1, 2);
+    ion.build({ctx, f});
+    ion.launch({ctx, f, 0, 0});
+    EXPECT_NEAR(ion.last_energy(), 1.01505561114 * 27.211386245988, 1e-4);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], -0.15112284222461 * 27.211386245988 * 1.8897261245650618, 1e-3);
 }

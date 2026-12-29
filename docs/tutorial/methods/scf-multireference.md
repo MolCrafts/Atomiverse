@@ -1,9 +1,9 @@
 # Configuration interaction and multireference methods
 
-Configuration-interaction and active-space methods built on a closed-shell RHF
-reference: Head–Gordon CIS(D) excitation energies, complete active-space CI
+Single-root CASSCF accepts RHF and ROHF. The following RHF examples cover
+Head–Gordon CIS(D) excitation energies, complete active-space CI
 (CASCI), complete active-space SCF (CASSCF) and strongly contracted NEVPT2 on
-a CASSCF reference. Each is a concrete class template wrapping the RHF it
+a CASSCF reference. Each is a concrete class template wrapping the reference it
 correlates (`post_hf.h`, `cisd.h`), mirroring the PySCF object of the same
 name: `cpu::scf::CISD<RHF>{rhf}.solve(n_states)` (after `rhf.calc_energy(frame)`),
 `cpu::scf::CASCI<RHF>{rhf}.calc_energy(frame, ncas, nelecas)`,
@@ -103,7 +103,7 @@ print(forces)
 The standalone `calc_forces(frame)` call returns the negative analytic energy gradient
 in eV/Å and writes the total energy and force columns in Frame units. It
 requires an isolated, nonrelativistic all-electron molecule, Cartesian
-orbitals and one unweighted ground-state CI root. A residual above 1e-8 Ha
+RHF orbitals and one unweighted ground-state CI root. A residual above 1e-8 Ha
 raises `ValueError` even with a looser orbital tolerance. Tighten it with
 `set_convergence` and raise the limit with `set_max_iter` if needed. Nested evaluation remains energy-only.
 
@@ -138,7 +138,7 @@ solve has iterations, and is computed only by the standalone `calc_energy`.
 For an example with two waters, see the
 [CAS(4,4) reference](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/multireference/REFERENCE.md#water-dimer-cas44).
 
-Choose a positive `ncas` and an even, nonnegative `nelecas` that fits
+For RHF choose a positive `ncas` and an even, nonnegative `nelecas` that fits
 both the molecule and the active space. The core and active orbitals must
 fit in the basis. Dense CI allows at most 14 active orbitals and 2,000
 determinants. After RHF, `calc_energy(frame)` raises `ValueError` if the space exceeds
@@ -150,6 +150,59 @@ The orbital gradient threshold defaults to `max(rhf.tol, 1e-8)` Ha and
 the limit to 50 macroiterations. Change them with `set_convergence(1e-9)`
 and `set_max_iter(80)`. Invalid dimensions or exhaustion of the macroiteration
 budget raise `ValueError` and leave the Python Frame unchanged.
+
+### Single-root CASSCF from ROHF
+
+For OH at 0.9697 Å, ROHF gives five alpha and four beta electrons.
+Leaving one doubly occupied orbital inactive gives four alpha and three
+beta electrons in five active orbitals. The inactive orbital can still rotate.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+oh = molpy.Frame()
+oh.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.9697]))
+oh["atoms"] = atoms
+oh.box = molpy.Box.cube(20.0)
+
+ref = atv.scf.ROHF("STO-3G", n_alpha=5, n_beta=4)
+ref.set_init_guess("minao")
+ref.set_convergence(1e-12, 1e-8)
+ref.set_diis(12, 1)
+ref.set_damping(0)
+mc = atv.scf.CASSCF(ref, ncas=5, nelecas=7)
+mc.set_max_iter(200)
+state = mc.calc_energy(oh)
+print(state.e_casscf, state.ncore, state.density.shape)  # about -74.387122 Ha, 1, (6, 6)
+```
+
+Each call solves ROHF and uses its common spatial orbitals in closed,
+open, then virtual order. With `delta = ref.n_alpha - ref.n_beta`,
+`nelecas - delta` must be even and nonnegative. Half that difference
+is the active beta count. The remaining active electrons are alpha.
+Each count must fit both the reference population and `ncas`.
+The determinant count is the product of the two spin string counts,
+`comb(ncas, alpha) * comb(ncas, beta)`. The same dense CI limits apply.
+
+At each rotation the lowest CI root has fixed spin projection
+`delta / 2`. Its total spin can vary. When `delta > 0`, the convergence threshold bounds
+`orbital_gradient_norm`, the Euclidean norm of the independent entries
+of the antisymmetric generalized Fock matrix, in Hartree.
+When `n_alpha == n_beta`, ROHF uses the same convergence test as unweighted
+RHF, the maximum absolute orbital derivative \(2\max_{pq}|F_{pq}-F_{qp}|\).
+The result still reports the packed norm in `orbital_gradient_norm`.
+`e_corr` is relative to ROHF. The spin-summed density includes the core.
+For a degenerate state such as OH the transverse density axes may rotate
+without changing the energy. Displacing orbitals can switch components,
+so `lowest_curvature` is `None`. Weights and `calc_forces` require RHF.
 
 ### State-averaged CASSCF
 
@@ -236,9 +289,8 @@ Record of the comparison with the reference program: [`regressions/scf/multirefe
 Spatial MOs are partitioned into a doubly occupied inactive core, an active
 space of `ncas` orbitals holding `nelecas` electrons, and external virtuals.
 The active-space CI is dense (full determinant basis, same Slater–Condon /
-FCI kernel as `FCI<RHF>`, with a frozen-core energy shift). Closed-shell RHF
-reference only: `nelecas` must be even (equal α/β in the active space); no
-UHF/ROHF/GHF path. Results are in Hartree.
+FCI kernel as `FCI<RHF>`, with a frozen-core energy shift). RHF gives equal active α and β counts.
+Single-root CASSCF also accepts ROHF. UHF and spinor references are excluded. Results are in Hartree.
 
 The H₂ sections use H(0,0,0), H(0,0,0.74) Å (Z=1;
 `Box::cubic(20)`), 2 AO, full-valence CAS(2e,2o) with `ncore=0`. On this
@@ -272,9 +324,9 @@ they do not predict the cost of a large active space.
 
 ### Shared limitations
 
-- **Closed-shell RHF** reference. CASSCF also returns the AO one-particle
-  density, state averages and single-root forces. The two-particle density is
-  not exported.
+- **Restricted references**. CASCI, NEVPT2, CASSCF state averages and
+  single-root forces require RHF. CASSCF returns the AO one-particle
+  density for RHF and ROHF. The two-particle density stays internal.
 - **Dense FCI** active-space kernel only — exponential in active size; no
   RAS/GAS or DMRG. For an adaptive product of spin strings in the full
   canonical orbital basis, use `SelectedCI{rhf}.calc_energy(frame)`. Its variational
