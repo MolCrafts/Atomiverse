@@ -83,7 +83,7 @@ def test_run_invalidates_population_cache(dimer):
 
 def test_run_rejects_overlap_and_charge(dimer):
     cp = scf.Counterpoise()
-    with pytest.raises(ValueError, match="neutral"):
+    with pytest.raises(ValueError, match="sum to the RHF charge"):
         cp.run(dimer, scf.RHF("STO-3G", charge=1))
     dimer["atoms"]["atomic_number"][0] = 1
     with pytest.raises(ValueError, match="even electron"):
@@ -103,3 +103,72 @@ def test_run_restores_after_ghost_nonconvergence(dimer):
     with pytest.raises(RuntimeError, match="B ghost"):
         scf.Counterpoise().run(dimer, method)
     assert method.ghost_atoms == [0]
+
+
+@pytest.mark.parametrize(
+    "ionic, expected",
+    [
+        (
+            True,
+            (
+                -149.52232735697032,
+                -75.31309661887404,
+                -74.05512696667361,
+                -75.31309809374142,
+                -74.05552770672958,
+                -0.00040221492334069353,
+                -0.15410377142266896,
+                -0.15370155649932826,
+            ),
+        ),
+        (
+            False,
+            (
+                -149.92487753901574,
+                -74.96302313846292,
+                -74.96302313846292,
+                -74.96302467695097,
+                -74.96302467695119,
+                -3.076976327065495e-06,
+                0.001168737910091977,
+                0.0011718148864190425,
+            ),
+        ),
+    ],
+)
+def test_run_fragment_energies(ionic, expected):
+    # PySCF 2.15.1 RHF/STO-3G, Cartesian, spin=0, coordinates below in Å.
+    # Five kernel() totals in Eh for AB, A, B, A+ghost-B, ghost-A+B, then
+    # signed BSSE, raw and corrected differences. MINAO, CDIIS(8,1),
+    # conv_tol=1e-11, conv_tol_grad=1e-8/sqrt(2), conv_check=False.
+    xyz = np.array([[x, y, z] for x in (0.0, 4.0) for y, z in [(0.0, 0.1173), (0.7572, -0.4692), (-0.7572, -0.4692)]])
+    groups = np.array([1, 1, 1, 2, 2, 2], dtype=np.uint64)
+    if ionic:
+        xyz[4] = [0.95, 0.0, 0.3673]
+        groups[4] = 1
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box.cube(30)
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array([8, 1, 1] * 2, dtype=np.uint32))
+    atoms.insert("mass", np.array([15.999, 1.008, 1.008] * 2))
+    for axis, column in zip("xyz", xyz.T, strict=True):
+        atoms.insert(axis, column.copy())
+    atoms.insert("group_mask", groups.copy())
+    frame["atoms"] = atoms
+    method = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
+    method.set_init_guess("minao")
+    method.set_convergence(1e-11, residual=1e-8)
+    method.set_diis(8, 1)
+    method.set_max_memory_mb(4000)
+    method.set_ghost_atoms([1])
+    cp = atv.scf.Counterpoise()
+    r = cp.run(frame, method, charges=(1, -1), multiplicities=(1, 1)) if ionic else cp.run(frame, method)
+    actual = (r.e_dimer, r.e_a, r.e_b, r.e_a_ghost, r.e_b_ghost, r.bsse, r.e_int_raw, r.e_int_cp)
+    np.testing.assert_allclose(actual, expected, atol=1e-8, rtol=0)
+    assert method.charge == 0
+    assert method.ghost_atoms == [1]
+    assert method.iterations() == r.iterations[-1]
+    np.testing.assert_array_equal(frame["atoms"]["group_mask"], groups)
+    for axis, column in zip("xyz", xyz.T, strict=True):
+        np.testing.assert_array_equal(frame["atoms"][axis], column)
