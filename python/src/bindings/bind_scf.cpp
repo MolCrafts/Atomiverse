@@ -988,16 +988,17 @@ void bind_scf(nb::module_& m)
     });
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
     using ATV::cpu::QmmmMechanical;
-    nb::class_<QmmmMechanical, ATV::cpu::Component>(
+    auto mechanical = nb::class_<QmmmMechanical, ATV::cpu::Component>(
         m, "QmmmMechanical",
-        "Vacuum RHF plus shifted LJ and bare Coulomb across atoms.qm. "
+        "Vacuum RHF or RKS plus shifted LJ and bare Coulomb across atoms.qm. "
         "Use with Evaluate and a NeighborList that covers lj_cutoff. "
         "Energies and cutoff follow run units. "
         "Coordinates and classical charges must be finite on every row. "
         "Periodic QM regions must fit in the nearest images around the first "
         "QM atom. Each link uses the nearest MM image to its QM host. "
-        "Link bonds must have nonzero length after imaging.")
-        .def(nb::init<std::vector<ATV::LJTypeCoeff>, double>(), nb::arg("cross_lj"), nb::arg("lj_cutoff"))
+        "Link bonds must have nonzero length after imaging. "
+        "Each vacuum evaluation clears embedding sites on the retained engine.");
+    mechanical.def(nb::init<std::vector<ATV::LJTypeCoeff>, double>(), nb::arg("cross_lj"), nb::arg("lj_cutoff"))
         .def(
             "set_evaluator",
             [](QmmmMechanical& self, MethodHandle<RHF>& engine) { self.set_evaluator_ref(engine.method); },
@@ -2214,6 +2215,12 @@ void bind_scf(nb::module_& m)
         "e_tot in its own units. Requires xc='B2PLYP' and SCF convergence.");
     bind_single_point(rks);
     bind_ks_grid(rks);
+
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+    mechanical.def(
+        "set_evaluator", [](QmmmMechanical& self, MethodHandle<RKS>& engine) { self.set_evaluator_ref(engine.method); },
+        nb::arg("engine"), nb::keep_alive<1, 2>(), "Borrow an RKS method and retain it for the coupling lifetime.");
+#endif
 
     using ATV::cpu::NuclearSiteEvaluator;
     using ATV::cpu::QmmmElectrostatic;
