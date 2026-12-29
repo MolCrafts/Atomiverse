@@ -244,3 +244,4 @@ vibration.phonon-polar,dft/directional-γ-lo-to-splitting-from-supplied-born-ten
 sampling.remd,sampling/t-remd,closed form,--variant composite --size 50 --steps 50 --threads 1
 md.brownian-lj,molecular-dynamics/brownian-dynamics,LAMMPS,--size 37 --steps 100 --threads 1
 scf.dmet,multiscale/fde-dmet-pbe-embedding,PySCF,--size 92 --threads 1
+scf.wb97m-point,dft/ωb97m-v-ωb97m-no-vv10,PySCF,--size 4096 --threads 1

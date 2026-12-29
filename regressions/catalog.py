@@ -502,6 +502,18 @@ def _romp2(frame):
     return method.calc_energy(frame).e_tot * HARTREE
 
 
+def _wb97m_triplet(frame, want):
+    """Neutral triplet methylene avoids the 1/R repulsion of two water cations."""
+    copies = int(np.count_nonzero(frame["atoms"]["atomic_number"] == 6))
+    method = atv.scf.UKS("6-31G*", 5 * copies, 3 * copies, "WB97M", tol=1e-11)
+    method.set_init_guess("minao")
+    if FORCE in want:
+        method.calc_forces(frame)
+    else:
+        method.calc_energy(frame)
+    assert method.converged()
+
+
 def _wb97x():
     # Resolve the angular variation of the B97 gradient enhancements for the torque check.
     method = atv.scf.RKS("6-31G*", "WB97X", tol=1e-11)
@@ -1604,6 +1616,9 @@ METHODS = [
     Method("sf-tda", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDA, 3)), frozenset({SYMMETRY}), (_HF,)),
     Method("sf-tdhf", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDHF, 2)), frozenset({SYMMETRY}), (_HF,)),
     Method("local-cc", water_pair, energy_only(_local_cc), frozenset({SYMMETRY}), (_HF,)),
+    Method("wb97m", water, evaluator(lambda: atv.scf.RKS("6-31G*", "WB97M", tol=1e-11)), frozenset({SYMMETRY, SIZE}), (_HF,), grid=3e-4),
+    Method("wb97m-cation", water, evaluator(lambda: atv.scf.UKS("6-31G*", 5, 4, "WB97M", charge=1, tol=1e-11)), frozenset({SYMMETRY}), (_HF,), grid=3e-4),
+    Method("wb97m-triplet", _methylene, _wb97m_triplet, frozenset({SIZE}), (_HF,), grid=3e-4),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("ubse", water, energy_only(_ubse), frozenset({SYMMETRY}), (_HF,)),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
