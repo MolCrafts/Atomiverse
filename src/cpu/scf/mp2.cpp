@@ -356,6 +356,53 @@ std::vector<double> fitted_ov(const internal::IntegralView& ints, const RealMatr
     return x;
 }
 
+struct FittedSpin
+{
+    const RealVector& eps;
+    int no;
+    int nv;
+    std::vector<double> x;
+};
+
+double contract_fitted_pair(const FittedSpin& left, const FittedSpin& right, int nq)
+{
+    const bool same = &left == &right;
+    const int no = left.no;
+    const int nj = right.no;
+    const int nv = left.nv;
+    const int nb = right.nv;
+    const auto* l = left.eps.data();
+    const auto* r = right.eps.data();
+    const auto stride = static_cast<std::size_t>(nq);
+    double sum = 0;
+#pragma omp parallel reduction(+ : sum)
+    {
+        std::vector<double> g(static_cast<std::size_t>(nv) * nb);
+#pragma omp for schedule(dynamic)
+        for (int i = 0; i < no; ++i)
+        {
+            for (int j = 0; j < (same ? i : nj); ++j)
+            {
+                linalg::internal::gemm('T', 'N', nv, nb, nq, 1., left.x.data() + i * stride * nv, nq,
+                                       right.x.data() + j * stride * nb, nq, 0., g.data(), nv);
+                // For like spins, (G_ab - G_ba)^2/D is invariant under
+                // either swap. The four permutations cancel the 1/4.
+                // Unlike spins need the full rectangular alpha-beta sum once.
+                for (int b = 0; b < nb; ++b)
+                {
+                    const auto* column = g.data() + static_cast<std::size_t>(b) * nv;
+                    for (int a = same ? b + 1 : 0; a < nv; ++a)
+                    {
+                        const double t = same ? column[a] - g[static_cast<std::size_t>(a) * nv + b] : column[a];
+                        sum += t * t / (l[i] + r[j] - l[no + a] - r[nj + b]);
+                    }
+                }
+            }
+        }
+    }
+    return sum;
+}
+
 } // namespace
 
 namespace internal
@@ -874,13 +921,6 @@ MP2Result ri_ump2_energy(const internal::IntegralView& ints, const SlaterDetermi
     using Spin = SlaterDeterminant::Spin;
     // The determinant checks each MO count against its energy and occupation
     // vectors, and both coefficient matrices have the same number of AO rows.
-    struct ChannelFit
-    {
-        const RealVector& eps;
-        int no;
-        int nv;
-        std::vector<double> x;
-    };
     const auto channel = [&](Spin spin) {
         const int no = det.n_electrons(spin);
         const auto& eps = det.orbital_energies(spin);
@@ -891,11 +931,11 @@ MP2Result ri_ump2_energy(const internal::IntegralView& ints, const SlaterDetermi
             if (occ[i] != (i < static_cast<std::size_t>(no) ? 1. : 0.))
                 throw std::invalid_argument("RI-UMP2: expected occupied columns followed by virtual columns");
         }
-        return ChannelFit{eps, no, nv, {}};
+        return FittedSpin{eps, no, nv, {}};
     };
     auto alpha = channel(Spin::alpha);
     auto beta = channel(Spin::beta);
-    const bool ab = alpha.no && alpha.nv && beta.no && beta.nv;
+    const bool ab = alpha.no > 0 && alpha.nv > 0 && beta.no > 0 && beta.nv > 0;
     const bool aa = alpha.no > 1 && alpha.nv > 1;
     const bool bb = beta.no > 1 && beta.nv > 1;
     if (ab)
@@ -909,45 +949,9 @@ MP2Result ri_ump2_energy(const internal::IntegralView& ints, const SlaterDetermi
     if (bb || ab)
         beta.x = fitted_ov(ints, B, det.coefficients(Spin::beta), beta.no, 0);
     const int nq = static_cast<int>(B.shape(1));
-    const auto contract = [&](const ChannelFit& left, const ChannelFit& right) {
-        const bool same = &left == &right;
-        const int no = left.no;
-        const int nj = right.no;
-        const int nv = left.nv;
-        const int nb = right.nv;
-        const auto* l = left.eps.data();
-        const auto* r = right.eps.data();
-        const auto stride = static_cast<std::size_t>(nq);
-        double sum = 0;
-#pragma omp parallel reduction(+ : sum)
-        {
-            std::vector<double> g(static_cast<std::size_t>(nv) * nb);
-#pragma omp for schedule(dynamic)
-            for (int i = 0; i < no; ++i)
-            {
-                for (int j = 0; j < (same ? i : nj); ++j)
-                {
-                    linalg::internal::gemm('T', 'N', nv, nb, nq, 1., left.x.data() + i * stride * nv, nq,
-                                           right.x.data() + j * stride * nb, nq, 0., g.data(), nv);
-                    // For like spins, (G_ab - G_ba)^2/D is invariant under
-                    // either swap. The four permutations cancel the 1/4.
-                    // Unlike spins need the full rectangular alpha-beta sum once.
-                    for (int b = 0; b < nb; ++b)
-                    {
-                        const auto* column = g.data() + static_cast<std::size_t>(b) * nv;
-                        for (int a = same ? b + 1 : 0; a < nv; ++a)
-                        {
-                            const double t = same ? column[a] - g[static_cast<std::size_t>(a) * nv + b] : column[a];
-                            sum += t * t / (l[i] + r[j] - l[no + a] - r[nj + b]);
-                        }
-                    }
-                }
-            }
-        }
-        return sum;
-    };
-    const double os = ab ? contract(alpha, beta) : 0.;
-    const double ss = (aa ? contract(alpha, alpha) : 0.) + (bb ? contract(beta, beta) : 0.);
+    const double os = ab ? contract_fitted_pair(alpha, beta, nq) : 0.;
+    const double ss =
+        (aa ? contract_fitted_pair(alpha, alpha, nq) : 0.) + (bb ? contract_fitted_pair(beta, beta, nq) : 0.);
     const double corr = os_scale * os + ss_scale * ss;
     const double total = e_scf_ha + corr;
     if (!std::isfinite(os) || !std::isfinite(ss) || !std::isfinite(corr) || !std::isfinite(total))
