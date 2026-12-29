@@ -108,20 +108,30 @@ Fit the central 19³ atoms (6,859) with a 0.1 eV initial hill, 0.25 Å width,
 300 K and bias factor 10. Pace 2 deposits 49 hills on steps 3, 5, …, 99.
 This closed-form check has no reference runtime.
 
-Best seconds from five alternating pairs on one AMD EPYC 9655 thread
-(one-minute load 151–178 native, 145–197 Python), with profiling off and setup excluded.
-Both builds used the same benchmark source.
+Best seconds in five alternating rounds on one AMD EPYC 9655 thread, with
+profiling off and setup excluded. One-minute load ranged from 160 to 193
+for native runs, 134 to 173 for Python LJ and 153 to 238 for Python dimers.
 
-| 50,653 atoms, 100 steps | `7662a33a89` | `7cf9266f0c` |
-| --- | ---: | ---: |
-| Native `short-blocks` | 0.555179 | 0.568269 |
-| Native `rmsd` | 0.553967 | 0.593266 |
-| Python one-step calls | 2.069532 | 1.791749 |
+| System and calls | dev `7662a33a89` | Before `6f48c518fd` | After `1392a02013` |
+| --- | ---: | ---: | ---: |
+| LJ, 50,653 atoms, native `short-blocks` | 0.918628 | 0.909760 | 0.813567 |
+| LJ, 50,653 atoms, native `rmsd` | 0.590954 | 0.516742 | 0.524968 |
+| LJ, 50,653 atoms, Python 100 × 1 | 1.578462 | 1.493016 | 1.464528 |
+| LJ, 50,653 atoms, Python 1 × 100 | 0.955347 | 1.090502 | 0.918936 |
+| Dimers, 50,000 atoms, Python 500 × 1 | 5.907449 | 6.150126 | 5.317145 |
+| Dimers, 50,000 atoms, Python 1 × 500 | 0.345253 | 0.334758 | 0.282824 |
 
-For the Python row use the same interior tags and the NumPy velocity recipe below.
-Set `md.enable_profiling("off")` before setup.
-After `md.run(frame, 0)`, time `for _ in range(100): md.run(frame, 1)` with
-`time.perf_counter()`, including Frame conversion. Warm up on a separate Frame.
+For Python, set `md.enable_profiling("off")` and warm up for five steps on a
+separate Frame. After `md.run(frame, 0)`, time `for _ in range(n): md.run(frame, 1)`
+or `md.run(frame, n)` with `time.perf_counter()`, including Frame conversion.
+Use the same interior tags for LJ. For both systems use the 240 K velocity recipe below with the corresponding atom count.
+
+For dimers, pair consecutive rows of a 25 × 40 × 50 lattice (z fastest, LJ
+spacing, cubic box 50 spacings wide). Set each initial bond to 3.45 Å along z
+and use only harmonic bonds with K = 0.1 eV/Å² and r₀ = 3.4 Å. Use the same
+mass, timestep and hill parameters as above with one `Metadynamics1D` on
+each of the first 32 bond distances. Both schedules gave 249 hills per bias
+and identical final CVs, bias energies, total energy, positions, velocities and forces.
 
 For a warm history in Python, use the same 37³ liquid and bias parameters with
 240 K velocities from NumPy `default_rng(20261029).normal(size=(50653, 3))` and remove the mean.

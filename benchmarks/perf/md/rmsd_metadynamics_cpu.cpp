@@ -14,8 +14,10 @@ using namespace ATV;
 using namespace atv_perf;
 // atv_perf run --case md.rmsd-metadynamics-cpu --variant short-blocks --size 37
 //   --steps 100 --threads 1 --warmup 1 --repeats 1 --json -
-// AMD EPYC 9655, 50,653 atoms, best of five alternating samples, 7662a33a89 → 7cf9266f0c.
-// short-blocks 0.555179 → 0.568269 s, rmsd 0.553967 → 0.593266 s.
+// AMD EPYC 9655, 50,653 atoms, best of five alternating rounds, 7662a33a89 → 1392a02013.
+// short-blocks 0.918628 → 0.813567 s, rmsd 0.590954 → 0.524968 s.
+// Python MD.run on 50,000 atoms in harmonic dimers with 32 distance biases, same CPU and thread count:
+// 500 × 1 step 5.907449 → 5.317145 s, 1 × 500 steps 0.345253 → 0.282824 s. See the perf README.
 // The deposition schedule is a closed form with no reference runtime.
 ATV_PERF_CASE(s, {"md.rmsd-metadynamics-cpu",
                   Backend::cpu,
