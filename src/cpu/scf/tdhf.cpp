@@ -2065,10 +2065,8 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
         // JH = [[A_F, C], [-Cᵀ, -A_R]]. Exchange couples X_F only to
         // the opposite direction Y_R, so C is generally rectangular.
         RealMatrix full = xt::empty<double>({p + q, p + q});
-        const auto f = xt::range(std::size_t{0}, p);
-        const auto r = xt::range(p, p + q);
-        xt::view(full, f, f) = matrix;
-        xt::view(full, r, r) = -sf_cis_A(minor, major, eri);
+        xt::view(full, xt::range(0, p), xt::range(0, p)) = matrix;
+        xt::view(full, xt::range(p, p + q), xt::range(p, p + q)) = -sf_cis_A(minor, major, eri);
         const auto ibaj = mo_transform_eri(eri, major.Co, major.Cv, minor.Cv, minor.Co);
         const auto na = minor.virt.size();
         const auto nb = major.virt.size();
