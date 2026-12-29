@@ -195,19 +195,19 @@ struct Rest2::Pairs final : PairPotential
         std::vector<int> types;
         std::vector<Channels> sums;
         std::vector<Trial> trial;
-        void resolve_types(const Frame& f, const Rest2& h)
+        void resolve_types(const Frame& f, const Rest2& hamiltonian)
         {
             const int nlocal = f.nlocal();
             // Only geometry survives a call. Resolve the current owned rows even
             // on a cache hit, and use the image owner for periodic partners.
             types.resize(nlocal);
-            if (!h.type_ids_.empty())
+            if (!hamiltonian.type_ids_.empty())
             {
                 const auto ids = f.span(kAtom_type);
                 for (int i = 0; i < nlocal; ++i)
                 {
-                    auto it = h.type_ids_.find(ids[i]);
-                    if (it == h.type_ids_.end())
+                    auto it = hamiltonian.type_ids_.find(ids[i]);
+                    if (it == hamiltonian.type_ids_.end())
                         throw std::invalid_argument("Rest2 missing LJ coefficients for atom type");
                     types[i] = it->second;
                 }
@@ -252,8 +252,15 @@ struct Rest2::Pairs final : PairPotential
         const int* mask;
         const StorageReal* q;
         const TagInt* tags;
-        Span<const int> counts;
-        Span<const TagInt> partners;
+        const int* counts;
+        const TagInt* partners;
+        std::size_t stride;
+        Kernel(const Rest2& hamiltonian, Buffers& buffers, const Frame& f, const int* image_owner)
+            : h(hamiltonian), p(buffers), owner(image_owner), mask(f.span(kAtomSolute)), q(f.span(kAtom_charge)),
+              tags(f.span(kAtom_tag)), counts(f.span(kAtom_nspecial)), partners(f.span(kAtom_special)),
+              stride(f.span(kAtom_special).cols())
+        {
+        }
         [[nodiscard]] double cutoff_sq() const noexcept { return h.cutoff_ * h.cutoff_; }
         [[nodiscard]] bool singular_at_zero(int i, int j) const noexcept
         {
@@ -277,9 +284,9 @@ struct Rest2::Pairs final : PairPotential
         md::PairTerm operator()(Row row, const md::PairSite& site, const md::PairChunk& /*unused*/) const noexcept
         {
             int i = row.i;
-            for (int a = 0; a < counts(i, 0); ++a)
+            for (int a = 0; a < counts[3ULL * i]; ++a)
             {
-                if (partners(i, a) == tags[site.j])
+                if (partners[stride * i + a] == tags[site.j])
                     return {};
             }
             const int j = owner ? owner[site.j] : site.j;
@@ -317,14 +324,7 @@ struct Rest2::Pairs final : PairPotential
                     first.images[i] = owner ? owner[i] : i;
             }
         }
-        Kernel kernel{h,
-                      second && !ctx.runtime.exec.initializing_forces ? *second : first,
-                      owner,
-                      f.span(kAtomSolute),
-                      std::as_const(f).span(kAtom_charge),
-                      std::as_const(f).span(kAtom_tag),
-                      f.span(kAtom_nspecial),
-                      f.span(kAtom_special)};
+        Kernel kernel{h, second && !ctx.runtime.exec.initializing_forces ? *second : first, f, owner};
         md::PairLoop loop;
         loop.run(ctx, kernel, "Rest2").flush_to(ctx);
     }
@@ -453,17 +453,10 @@ struct Rest2::State
     void reuse(const Rest2& h, const Neighborhood& neighborhood, Channels w, Channels other)
     {
         const int n = f.nlocal();
-        Pairs::Kernel kernel{h,
-                             pairs,
-                             nullptr,
-                             f.span(kAtomSolute),
-                             std::as_const(f).span(kAtom_charge),
-                             std::as_const(f).span(kAtom_tag),
-                             std::as_const(f).span(kAtom_nspecial),
-                             std::as_const(f).span(kAtom_special)};
-        auto x = f.span(kAtom_x);
-        auto y = f.span(kAtom_y);
-        auto z = f.span(kAtom_z);
+        Pairs::Kernel kernel{h, pairs, f, nullptr};
+        const auto* x = f.span(kAtom_x).data();
+        const auto* y = f.span(kAtom_y).data();
+        const auto* z = f.span(kAtom_z).data();
         std::vector<Trial> current(device::max_team());
         for (auto& t : current)
             t.forces.resize(n);
