@@ -2,7 +2,7 @@
 /// @brief cpu::minimizer::Minimize — concrete energy-minimizer driver.
 ///
 /// `Minimize` is the user-facing CPU geometry-optimization preset — a
-/// `Driver<minimizer::Phase>` which attaches `cpu::ForceConverged` as a build-time default in `install_defaults()`.
+/// `Driver<minimizer::Phase>` which selects a stress or force criterion in `install_defaults()`.
 /// It iterates an optimizer component (LBFGS / CG / FIRE), which publishes
 /// force/displacement/energy metrics onto `ConvergenceMetrics`, until a criterion
 /// judges them converged or `max_iter` is reached.
@@ -34,8 +34,8 @@
 /// rank 0 only.
 #pragma once
 
-#include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
 
@@ -146,12 +146,14 @@ class Minimize : public Driver<ATV::minimizer::Phase>
     void set_optimizer(O&& o)
     {
         this->set_singular_default_owned_(std::forward<O>(o), optimizer_set_, "set_optimizer");
+        invalidate_defaults_();
     }
 
     template <typename O>
     void set_optimizer_ref(O& o)
     {
         this->set_singular_default_ref_(o, optimizer_set_, "set_optimizer_ref");
+        invalidate_defaults_();
     }
 
     template <typename O>
@@ -166,6 +168,7 @@ class Minimize : public Driver<ATV::minimizer::Phase>
 
     void install_defaults() override
     {
+        invalidate_defaults_();
         // The same optimizer occurs once per bound phase. Resolve by value
         // on every build, including after replacement of a borrowed optimizer.
         std::optional<StressTarget> objective;
@@ -186,13 +189,11 @@ class Minimize : public Driver<ATV::minimizer::Phase>
             }
         }
         if (objective && !has_stress)
-        {
-            StressConverged stress;
-            stress.resolve_target(objective);
-            this->add_criterion(std::move(stress));
-        }
-        if (!this->has_convergence_criterion())
-            this->add_criterion(cpu::ForceConverged{});
+            default_criterion_ = std::make_unique<StressConverged>(*objective);
+        else if (!this->has_convergence_criterion())
+            default_criterion_ = std::make_unique<ForceConverged>();
+        if (default_criterion_)
+            this->add_criterion_ref(*default_criterion_);
 
         const auto s = this->scan_pending_infra_();
 
@@ -226,6 +227,18 @@ class Minimize : public Driver<ATV::minimizer::Phase>
     }
 
   private:
+    // A same-name replacement rebinds the plan without running install_defaults.
+    // Force a rebuild and retire only the criterion lent by this preset.
+    void invalidate_defaults_()
+    {
+        this->plan_ = {};
+        if (default_criterion_)
+        {
+            this->release_mounted_(default_criterion_.get());
+            default_criterion_.reset();
+        }
+    }
+
     DetachedRun run_impl_(cpu::Frame& frame, BigInt max_iter, bool detach_dd)
     {
         if (max_iter < 0)
@@ -307,6 +320,7 @@ class Minimize : public Driver<ATV::minimizer::Phase>
     cpu::TagIndex import_index_;
 #endif
     std::optional<std::string> optimizer_set_;
+    std::unique_ptr<cpu::Criterion> default_criterion_;
 };
 
 } // namespace ATV::cpu::minimizer

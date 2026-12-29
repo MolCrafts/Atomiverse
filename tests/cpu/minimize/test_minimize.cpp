@@ -290,6 +290,34 @@ TEST(Minimize, SetOptimizerAcceptsSameTypeTwice)
     EXPECT_NO_THROW(opt.set_optimizer(cpu::minimizer::LBFGS{}));
 }
 
+TEST(Minimize, SetOptimizerRefInvalidatesDefaultAndKeepsExplicitCriteria)
+{
+    cpu::minimizer::AnisotropicCellRelax scalar;
+    cpu::minimizer::AnisotropicCellRelax selected{cpu::StressTarget::Diagonal{0, std::nullopt, std::nullopt}};
+    cpu::ForceConverged force;
+    cpu::minimizer::Minimize opt;
+    opt.on(ATV::minimizer::Phase::force).add(StubForceEvaluator{});
+    opt.set_optimizer_ref(scalar);
+    opt.build();
+    opt.add_criterion_ref(force);
+    opt.build();
+    const auto& criteria = opt.plan().lifecycle_only;
+    ASSERT_EQ(criteria.size(), 1u);
+    EXPECT_EQ(criteria.front(), &force);
+
+    opt.set_optimizer_ref(selected);
+    EXPECT_FALSE(opt.is_built());
+    opt.build();
+    ASSERT_EQ(criteria.size(), 2u);
+    EXPECT_EQ(criteria.front(), &force);
+    EXPECT_EQ(criteria.back()->name(), "stress_converged");
+
+    opt.set_optimizer_ref(scalar);
+    opt.build();
+    ASSERT_EQ(criteria.size(), 1u);
+    EXPECT_EQ(criteria.front(), &force);
+}
+
 TEST(Minimize, SetOptimizerRejectsDifferentTypeAfterFirst)
 {
     cpu::minimizer::Minimize opt;

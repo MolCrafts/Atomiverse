@@ -1126,6 +1126,26 @@ def test_cell_automatic_convergence_at_selected_target(ortho, target):
     np.testing.assert_array_equal(frame.meta["stress"], [2, 0, 0, 0, 0, 0])
 
 
+@pytest.mark.parametrize("component", [True, False])
+def test_cell_replacement_recomputes_default_after_build(component):
+    # The x spring has |F| = 4/32 > ftol but Wxx/V = 0.25/4096 < stol.
+    # A stress test accepts it, while the default force test must continue.
+    scalar = atv.minimizer.AnisotropicCellRelax(P_target=0)
+    selected = atv.minimizer.AnisotropicCellRelax(target=(None, 0, None))
+    first, last = (scalar, selected) if component else (selected, scalar)
+    for replace in (False, True):
+        opt = Minimize(device="cpu", units="lj")
+        opt.set_evaluator(BondHarmonic([2], [2.03125]))
+        if replace:
+            opt.set_optimizer(first)
+            opt.build()
+        opt.set_optimizer(last)
+        opt.build()
+        result = opt.run(_periodic_bond(), 1)
+        assert result.converged == component
+        assert result.stop_reason == ("stress_converged" if component else "")
+
+
 @pytest.mark.parametrize("criterion_first", [True, False])
 @pytest.mark.parametrize("criterion", [{"sigma_target": 0}, {"target": (0, 0, 0, 0, 0, 1)}, {"check_x": True}])
 def test_cell_rejects_conflicting_objective(criterion_first, criterion):

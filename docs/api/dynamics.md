@@ -82,15 +82,18 @@ eval.run(f);
 Use the cell optimizers with a periodic Frame, a positive volume and
 an evaluator that supplies the extensive virial. Omit `atoms.fixed`.
 `IsotropicCellRelax` scales all edges together. `AnisotropicCellRelax`
-requires an orthorhombic box and at least one active axis. Use the same
-axes in `StressConverged`. `JointIsotropicRelax` takes a force step
+requires an orthorhombic box and at least one active axis. With scalar
+pressure the `StressConverged` mask is independent of the relaxed axes.
+`JointIsotropicRelax` takes a force step
 normalized by the largest atomic force before scaling the displaced atoms.
 
 For a component objective, construct `ATV::cpu::StressTarget` with
 `StressTarget::Components` in xx, yy, zz, xy, xz, yz order. Use
 `std::nullopt` to freeze a strain. Pass it to `TriclinicCellRelax`, or
 pass `StressTarget::Diagonal` directly to `AnisotropicCellRelax`.
-The default stress criterion follows the selected pressures. To choose
+The default stress criterion follows the selected pressures. An explicit
+stress criterion must match every selected component and pressure. A uniform
+diagonal criterion therefore conflicts with any active shear. To choose
 a tolerance in the run's pressure units, add
 `ATV::cpu::StressConverged{std::nullopt, stol}`. The triclinic
 `stress_residual()` is the maximum selected absolute pressure error.

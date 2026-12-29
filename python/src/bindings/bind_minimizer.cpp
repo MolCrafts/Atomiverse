@@ -848,8 +848,7 @@ void bind_minimizer(nb::module_& m)
         "(3V) [pressure] from the box volume V and declares convergence once "
         "|P - P_target| falls below ptol.\n\n"
         "StressConverged reads the identical entry and divides by the "
-        "identical volume; it differs only in judging each diagonal component "
-        "on its own — with an axis mask — instead of their mean.")
+        "identical volume and checks each selected component separately.")
         .def(
             "__init__",
             [](cpu::task::PressureConvergedParams* p, double P_target, std::optional<double> ptol) {
@@ -865,11 +864,14 @@ void bind_minimizer(nb::module_& m)
 
     nb::class_<cpu::task::StressConvergedParams>(m, "StressConverged",
                                                  "Require max(abs(pressure - target)) < stol on selected components. "
-                                                 "Omit the objective to follow the cell's component pressures. "
-                                                 "Otherwise the default checks the three normal pressures at zero. "
-                                                 "Use a six-entry target in xx, yy, zz, xy, xz, yz order with None "
-                                                 "for ignored entries, or sigma_target with check_x, check_y, check_z "
-                                                 "for an independent diagonal test. All pressures use run units. "
+                                                 "StressConverged(stol=...) inherits the cell's component targets "
+                                                 "or checks zero normal pressures when there are none. "
+                                                 "An explicit target (xx, yy, zz, xy, xz, yz, with None for inactive "
+                                                 "entries) must match the optimizer's component selection and values. "
+                                                 "Setting sigma_target or any of check_x, check_y, check_z selects "
+                                                 "only normal pressures, so even sigma_target=0 or check_x=True "
+                                                 "conflicts with active shears. With scalar AnisotropicCellRelax "
+                                                 "the check mask is independent. All pressures use run units. "
                                                  "Default stol is 1e-4 eV/A^3 in the run style.")
         .def(
             "__init__",

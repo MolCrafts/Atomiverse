@@ -2121,8 +2121,15 @@ pressure and mask arguments when using `target`.
 
 Every triclinic run (default six active zeros) and every independent
 orthorhombic run checks the selected pressures automatically.
-`StressConverged(stol=...)` changes the tolerance. An explicit six-entry
-criterion target must agree with the optimizer, including inactive entries.
+Use `StressConverged(stol=...)` to change the tolerance and inherit the
+optimizer's target. An explicit stress criterion must select exactly the
+same components and pressures. Supplying `sigma_target` or any of
+`check_x`, `check_y`, `check_z` selects a diagonal test. Even
+`sigma_target=0` or `check_x=True` conflicts with the default
+`TriclinicCellRelax()` because the optimizer also targets all three shears.
+With scalar `AnisotropicCellRelax(P_target=...)`, the check mask remains
+independent of the relaxed axes.
+
 The largest selected absolute error must be strictly below `stol` on the
 updated geometry. Additional criteria must pass on that same iteration.
 Reaching the iteration limit alone leaves `result.converged` false.
