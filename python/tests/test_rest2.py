@@ -327,3 +327,102 @@ def test_attempt_typed_slots(reverse, draw, accepted):
     assert d.accepted is accepted
     check_slot(x, "y" if accepted else "x", 1)
     check_slot(y, "x" if accepted else "y", 0.25, reverse)
+
+
+@pytest.mark.parametrize("missing", [0, 1])
+def test_constructor_requires_diagonal_and_cross_pairs(missing):
+    params = typed_parameters()
+    del params["coeffs"][missing]
+    with pytest.raises(ValueError, match="diagonal and cross"):
+        atv.path.Rest2(**params)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        (0, 1, 0.007, 2.3),
+        (0, 0, np.nan, 2),
+        (0, 0, 1, np.inf),
+        (0, 0, -1, 2),
+        (0, 0, 1, 0),
+        (0, 0, 1, 2, 8),
+        (-1, 0, 1, 2),
+    ],
+)
+def test_constructor_rejects_duplicate_or_invalid_pairs(bad):
+    params = typed_parameters()
+    params["coeffs"][0] = atv.potentials.pair.LJTypeCoeff(*bad)
+    with pytest.raises(ValueError, match=r"duplicate|epsilon|sigma|common cutoff|nonnegative atom types"):
+        atv.path.Rest2(**params)
+
+
+@pytest.mark.parametrize("bad", [(np.inf, 1), (1, np.nan), (-1, 1), (1, -1)])
+def test_constructor_rejects_invalid_bond_coefficients(bad):
+    params = typed_parameters()
+    params["bond_coeffs"][2] = bad
+    with pytest.raises(ValueError, match="spring and length"):
+        atv.path.Rest2(**params)
+
+
+def test_evaluate_requires_type_column():
+    h = atv.path.Rest2(**typed_parameters())
+    with pytest.raises(RuntimeError, match=r"atoms\.type_id"):
+        h.evaluate(replica(2.0), 1)
+
+
+def test_evaluate_requires_every_bond_coefficient():
+    params = typed_parameters()
+    del params["bond_coeffs"][3]
+    f = typed_replica("x")
+    f.meta["energy"] = 7.0
+    with pytest.raises(ValueError, match="bond type"):
+        atv.path.Rest2(**params).evaluate(f, 1)
+    assert f.meta["energy"] == 7.0
+
+
+def test_evaluate_rejects_duplicate_endpoints_even_with_distinct_types():
+    f = typed_replica("x")
+    f["bonds"]["atomi"][1] = 1
+    f["bonds"]["atomj"][1] = 0
+    with pytest.raises(ValueError, match="unique bonds"):
+        atv.path.Rest2(**typed_parameters()).evaluate(f, 1)
+
+
+def test_evaluate_typed_across_periodic_face_and_rebuild():
+    h = atv.path.Rest2(**typed_parameters())
+    f = typed_replica("x")
+    for shift in (0.0, -3.0, -3.02, 0.0):
+        f["atoms"]["x"][:] = (_X[:, 0] + shift) % 24
+        assert h.evaluate(f, 0.25) == pytest.approx(_PIN["x", 0.25][0], rel=1e-8, abs=0)
+        check_slot(f, "x", 0.25)
+
+
+@pytest.mark.parametrize(
+    "block,kind,error", [("atoms", 1, "atom type"), ("atoms", 8, "missing LJ"), ("bonds", 2, "topology")]
+)
+def test_attempt_rejects_mismatched_types_atomically(block, kind, error):
+    x, y = typed_replica("x"), typed_replica("y")
+    x.meta["energy"] = 7.0
+    y.meta["energy"] = 8.0
+    y[block]["type_id"][0] = kind
+    with pytest.raises(ValueError, match=error):
+        atv.path.Rest2(**typed_parameters()).attempt(x, y, 1, 0.25, 0)
+    assert x.meta["energy"] == 7.0 and y.meta["energy"] == 8.0
+    np.testing.assert_array_equal(x["atoms"]["x"], _X[:, 0])
+    np.testing.assert_array_equal(y["atoms"]["x"], _Y[:, 0])
+
+
+def test_run_stages_typed_round_before_publishing():
+    x, y, z, w = (typed_replica(label) for label in ("x", "y", "x", "y"))
+    h = atv.path.Rest2(**typed_parameters(), replicas=[y, z, w], lambdas=[1, 0.25, 0.5, 0.125])
+    w["bonds"]["type_id"][0] = 2
+    x.meta["energy"] = 7.0
+    with pytest.raises(ValueError, match="topology"):
+        h.run(x, 1, draws=[0.0, 0.0])
+    assert h.trace == ()
+    assert x.meta["energy"] == 7.0
+    np.testing.assert_array_equal(x["atoms"]["x"], _X[:, 0])
+    w["bonds"]["type_id"][0] = 1
+    assert all(d.accepted for d in h.run(x, 1, draws=[0.0, 0.0]))
+    check_slot(x, "y", 1)
+    check_slot(y, "x", 0.25)

@@ -223,6 +223,9 @@ struct Rest2::Pairs final : PairPotential
         static constexpr std::array fields = {GhostField::read_stable(kAtom_tag, "Rest2")};
         return fields;
     }
+    // REST2 (Wang, Friesner & Berne, J. Phys. Chem. B 115, 9431, 2011).
+    // For n solute endpoints accumulate the unweighted channel U_n once,
+    // scattering lambda^(n/2) times the same derivative into each slot.
     struct Kernel
     {
         const Rest2& h;
@@ -461,26 +464,35 @@ struct Rest2::State
             t.forces.resize(n);
         md::PairChunk scratch; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
         std::atomic<bool> singular{false};
-        neighborhood.list.for_each_pair_omp([&](int i, int j) {
-            double dx = x[i] - x[j];
-            double dy = y[i] - y[j];
-            double dz = z[i] - z[j];
-            f.box.min_image(dx, dy, dz);
-            const double r2 = dx * dx + dy * dy + dz * dz;
-            if (r2 >= kernel.cutoff_sq())
-                return;
-            if (r2 == 0 && kernel.singular_at_zero(i, j))
-            {
-                singular = true;
-                return;
-            }
+        const auto& list = neighborhood.list;
+#pragma omp parallel for schedule(static)
+        for (int ii = 0; ii < list.inum; ++ii)
+        {
+            const int i = list.ilist[ii];
+            const auto row = kernel.row(i);
             int rank = 0;
 #ifdef _OPENMP
             rank = omp_get_thread_num();
 #endif
-            auto term = kernel(kernel.row(i), {j, -1, 0, r2, dx, dy, dz}, scratch);
-            current[rank].add(i, j, dx, dy, dz, term.fpair);
-        });
+            for (int k = 0; k < list.numneigh[i]; ++k)
+            {
+                const int j = list.neighbors[list.firstneigh[i] + k];
+                double dx = x[i] - x[j];
+                double dy = y[i] - y[j];
+                double dz = z[i] - z[j];
+                f.box.min_image(dx, dy, dz);
+                const double r2 = dx * dx + dy * dy + dz * dz;
+                if (r2 >= kernel.cutoff_sq())
+                    continue;
+                if (r2 == 0 && kernel.singular_at_zero(i, j))
+                {
+                    singular = true;
+                    continue;
+                }
+                auto term = kernel(row, {j, -1, 0, r2, dx, dy, dz}, scratch);
+                current[rank].add(i, j, dx, dy, dz, term.fpair);
+            }
+        }
         if (singular)
             throw std::runtime_error("singular pair interaction at coincident sites");
         Trial::reduce(current, f);
