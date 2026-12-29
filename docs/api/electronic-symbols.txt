@@ -76,6 +76,8 @@
 ::: ATV::cpu::scf::FCIResult
 ::: ATV::cpu::scf::G0W0
 ::: ATV::cpu::scf::G0W0Result
+::: ATV::cpu::scf::GHF
+::: ATV::cpu::scf::GHF::coulomb_matrix
 ::: ATV::cpu::scf::GradientResult
 ::: ATV::cpu::scf::Hessian
 ::: ATV::cpu::scf::InitGuess
@@ -84,6 +86,7 @@
 ::: ATV::cpu::scf::KUHF
 ::: ATV::cpu::scf::MeanFieldMethod::diis_error
 ::: ATV::cpu::scf::MeanFieldMethod::nonlocal_energy
+::: ATV::cpu::scf::MeanFieldMethod::set_coulomb
 ::: ATV::cpu::scf::MeanFieldMethod::set_vv10
 ::: ATV::cpu::scf::MeanFieldType
 ::: ATV::cpu::scf::MP2

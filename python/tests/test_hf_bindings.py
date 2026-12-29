@@ -5,6 +5,7 @@ from __future__ import annotations
 import gc
 import math
 from functools import partial
+from pathlib import Path
 
 import atomiverse as atv
 import numpy as np
@@ -145,6 +146,72 @@ def test_ghf_forces_publish_energy_forces_and_spin_density():
     ba = np.asarray(method.spin_density_block("beta", "alpha"))
     np.testing.assert_allclose(ab, ba.T, atol=1e-14)
     np.testing.assert_allclose(ab, 0, atol=1e-14)
+
+
+def test_ghf_coulomb_settings():
+    method = atv.scf.GHF("6-31G", 2)
+    assert (method.coulomb, method.cfmm_order, method.cfmm_threshold) == ("direct", 10, 1e-9)
+    method.set_coulomb("cfmm", cfmm_order=5, cfmm_threshold=1e-7)
+    for key, value in (("coulomb", "cfmm"), ("cfmm_order", 5), ("cfmm_threshold", 1e-7)):
+        assert getattr(method, key) == value
+        with pytest.raises(AttributeError):
+            setattr(method, key, value)
+    with pytest.raises(ValueError, match="direct or cfmm"):
+        method.set_coulomb("ri")
+    with pytest.raises(ValueError, match="cfmm_order"):
+        method.set_coulomb("cfmm", cfmm_order=-1)
+    for threshold in (0.0, 1.0, math.nan):
+        with pytest.raises(ValueError, match="cfmm_threshold"):
+            method.set_coulomb("cfmm", cfmm_threshold=threshold)
+    assert (method.cfmm_order, method.cfmm_threshold) == (5, 1e-7)
+
+
+def test_ghf_coulomb_matrix_requires_completed_solve_and_owns_data():
+    method = atv.scf.GHF("6-31G", 2)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.coulomb_matrix()
+    method.calc_energy(h2_frame())
+    saved = method.coulomb_matrix()
+    method.set_coulomb("cfmm")
+    method.calc_energy(h2_frame(0.8))
+    assert not np.allclose(saved, method.coulomb_matrix())
+    with pytest.raises((RuntimeError, ValueError)):
+        method.calc_energy(molpy.Frame())
+    with pytest.raises(RuntimeError, match="converged"):
+        method.coulomb_matrix()
+
+
+def test_ghf_cfmm_mixed_spin_energy_and_spatial_coulomb():
+    # PySCF 2.15.1 direct GHF, Cartesian 6-31G, neutral, spin=0, no symmetry.
+    # Triangles in Å. Hcore charge guess with moments rotated by pi/3 per AO.
+    # kernel(dm0), DIIS 8 from cycle 0, damping 0, 1e-13 Ha / 1e-11 gradient.
+    # get_jk(dm, hermi=0)[0][:12,:12] with gto.mole.NORMALIZE_GTO=False to keep the
+    # published contraction coefficients (S00 = 1.0000000284768251).
+    xyz = np.array([(x, y, z) for z in (0.0, 40.0) for x, y in ((0.0, 0.0), (1.4, 0.0), (0.7, 0.7 * np.sqrt(3)))])
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    atoms = molpy.Block()
+    for key, column in zip("xyz", xyz.T, strict=True):
+        atoms.insert(key, column.copy())
+    atoms.insert("atomic_number", np.ones(6, dtype=np.uint32))
+    atoms.insert("mass", np.full(6, 1.008))
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(200.0)
+    method = atv.scf.GHF("6-31G", 6, max_iter=1000, spin_rotation=np.pi / 3)
+    method.set_threads(1)
+    method.set_coulomb("cfmm")
+    method.set_max_memory_mb(0.0)
+    method.set_diis(8, start=0)
+    method.set_damping(0.0)
+    method.set_convergence(1e-11, residual=1e-10)
+    method.calc_energy(frame)
+    assert method.converged() and method.residual_tol == 1e-10
+    assert method.energy() == pytest.approx(-2.9876505942521283, abs=1e-8)
+    reference = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/ghf_cfmm_j.npy")
+    np.testing.assert_allclose(method.coulomb_matrix(), reference, rtol=0, atol=1e-8)
+    ab = method.spin_density_block()
+    assert np.linalg.norm(ab) > 1e-6
+    np.testing.assert_allclose(ab.T, method.spin_density_block("beta", "alpha"), rtol=0, atol=1e-13)
 
 
 def test_ghf_density_requires_converged_result():

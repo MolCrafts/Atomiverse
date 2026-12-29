@@ -37,6 +37,7 @@
 
 #include "cpu/driver/driver_test_helpers.h"
 #include "cpu/scf/stages/scf_stage_test_helpers.h"
+#include "support/reference.h"
 
 using namespace ATV;
 using atv_test::scf::at_stage;
@@ -233,6 +234,81 @@ TEST(FockStage, LaunchSkipsWorkOutsideFockPhase)
     auto right = at_stage(rt, h2, scf::Phase::fock);
     fock.launch(right);
     EXPECT_GT(std::abs(F_a(0, 0)), 0.0);
+}
+
+// PySCF 2.15.1, GHF.get_jk(hermi=0), Cartesian 6-31G, direct_scf_tol=1e-13.
+// gto.mole.NORMALIZE_GTO=False retains the tabulated contractions.
+// Two equilateral H3 triangles (1.4 Å) 40 Å apart. D = XX^T/8 with rows
+// (cos(.37i),sin(.49i),cos(.83i)), i=1..24. The off-diagonal spin blocks
+// are transposes, individually nonsymmetric, and couple both fragments.
+TEST(FockStage, LaunchCorrectsOnlySpinSummedCoulombInGeneralizedFock)
+{
+    using namespace cpu::scf;
+    cpu::Frame frame(6);
+    frame.box = cpu::Box::cubic(200);
+    for (int i = 0; i < 6; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = i % 3 == 2 ? 0.7 : 1.4 * (i % 3);
+        frame.span(kAtom_y)[i] = i % 3 == 2 ? 0.7 * std::sqrt(3.0) : 0;
+        frame.span(kAtom_z)[i] = 40.0 * (i / 3);
+    }
+    cpu::scf::internal::IntegralWorkspace ints(frame, BasisSet::Pople631G, 0, false);
+    RealMatrix input, ref_j, ref_k;
+    atv_test::Reference pin("ghf_cfmm");
+    pin(input, ref_j, ref_k);
+    const RealMatrix h = DensityBuilder::spinor_embed(ints.Hcore);
+    ASSERT_EQ(input.shape(), h.shape());
+    cpu::Context rt;
+    cpu::BuildContext bc{rt, frame};
+    auto lc = at_stage(rt, frame, ATV::scf::Phase::fock);
+    for (double memory : {0.0, 4000.0})
+    {
+        RealMatrix density = input;
+        RealMatrix fa, fb, j;
+        double grid = 0, ex = 0, na = 0, nb = 0, solvent = 0, pcm = 0;
+        FockStage stage(true, true, cpu::xc::XCType::LSDA, GridLevel::SG0, 0, 0, -1, nullptr, ints, density, density,
+                        fa, fb, j, grid, ex, na, nb, RI::None, AuxBasis::Def2JKFIT, true, nullptr, solvent, pcm,
+                        Coulomb::CFMM, 10, 1e-9, nullptr, memory);
+        stage.build(bc);
+        for (double scale : {1.0, 0.625})
+        {
+            density = scale * input;
+            stage.launch(lc);
+            const RealMatrix k = h + j - fa;
+            EXPECT_LE(xt::amax(xt::abs(j - scale * ref_j))(), 1e-8);
+            EXPECT_LE(xt::amax(xt::abs(k - scale * ref_k))(), 1e-10);
+        }
+        const RealMatrix high_order = j;
+        FockStage monopole(true, true, cpu::xc::XCType::LSDA, GridLevel::SG0, 0, 0, -1, nullptr, ints, density, density,
+                           fa, fb, j, grid, ex, na, nb, RI::None, AuxBasis::Def2JKFIT, true, nullptr, solvent, pcm,
+                           Coulomb::CFMM, 0, 1e-9, nullptr, memory);
+        monopole.build(bc);
+        monopole.launch(lc);
+        EXPECT_GT(xt::amax(xt::abs(j - high_order))(), 1e-9);
+        EXPECT_LE(xt::amax(xt::abs(h + j - fa - 0.625 * ref_k))(), 1e-10);
+        const RealMatrix scaled = j;
+        density = input;
+        monopole.launch(lc);
+        EXPECT_LE(xt::amax(xt::abs(0.625 * j - scaled))(), 1e-10);
+    }
+}
+
+TEST(FockStage, ConstructorRejectsBothGeneralizedDensityFittingRoutes)
+{
+    using namespace cpu::scf;
+    auto frame = make_h2_frame();
+    cpu::scf::internal::IntegralWorkspace ints(frame, BasisSet::STO3G);
+    RealMatrix density, fa, fb, j;
+    double grid = 0, ex = 0, na = 0, nb = 0, solvent = 0, pcm = 0;
+    for (auto ri : {RI::None, RI::J, RI::JK})
+    {
+        const auto route = ri == RI::None ? Coulomb::RI : Coulomb::Direct;
+        EXPECT_THROW(
+            (FockStage(true, true, cpu::xc::XCType::LSDA, GridLevel::SG0, 0, 0, -1, nullptr, ints, density, density, fa,
+                       fb, j, grid, ex, na, nb, ri, AuxBasis::Def2JKFIT, true, nullptr, solvent, pcm, route)),
+            std::runtime_error);
+    }
 }
 
 #endif // ATV_HAS_HF

@@ -659,6 +659,50 @@ EDIIS/ADIIS and guesses other than Hcore throw for GHF.
 | equilateral H₃ | max \|g\| GHF / Ha·Bohr⁻¹ | 0.109386 | 0.109386 |
 | H₂ (\(R=0.74\)) | \(E_{\mathrm{GHF}}-E_{\mathrm{UHF}}\) / Ha | \(<10^{-15}\) | 0 (theorem) |
 
+### Spin-summed Coulomb matrix in real GHF
+
+The default `direct` calculation uses analytic two-electron integrals.
+With `cfmm`, the [far-field expansion](ch19-hf-large-systems.md#cfmm-for-the-hf-j-matrix)
+acts on the sum of the two diagonal spin densities. All four exchange
+blocks still use analytic integrals, including the two that mix spins.
+Density fitting, continuum solvent and distributed J/K are unavailable
+with this choice.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+# Two equilateral H3 radicals, 40 Å apart.
+xyz = np.array([(x, y, z) for z in (0.0, 40.0) for x, y in ((0.0, 0.0), (1.4, 0.0), (0.7, 0.7 * np.sqrt(3)))])
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for key, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(key, column.copy())
+atoms.insert("atomic_number", np.ones(6, dtype=np.uint32))
+atoms.insert("mass", np.full(6, 1.008))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(200.0)
+ghf = atv.scf.GHF("6-31G", 6, max_iter=1000, spin_rotation=np.pi / 3)
+ghf.set_coulomb("cfmm", cfmm_order=10, cfmm_threshold=1e-9)
+ghf.set_convergence(1e-11, residual=1e-10)
+ghf.set_diis(8, start=0)
+ghf.set_damping(0.0)
+ghf.set_max_memory_mb(0.0)
+ghf.calc_energy(frame)
+print(ghf.energy(), ghf.coulomb_matrix().shape)
+```
+
+`coulomb_matrix()` returns an owned spatial AO matrix in Hartree (12 × 12
+here). It uses the input density of the last physical Fock build, before
+the last orbital update. A failed solve makes the result unavailable.
+Read the settings through `coulomb`, `cfmm_order` and `cfmm_threshold`.
+Use `ghf.set_coulomb("direct")` to restore the default.
+The analytic force contraction uses exact integral derivatives and the
+converged spinors. It omits derivatives of the far-field approximation,
+so check forces against direct GHF before using low expansion orders.
+
 The next chapter keeps the spin-resolved structure of UHF but changes the mean
 field itself. Instead of explicit Hartree–Fock exchange, it uses an
 exchange-correlation functional on a real-space grid:
