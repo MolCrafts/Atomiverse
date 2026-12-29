@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/gfn1.cpp
-/// GFN1-xTB energy and analytic nuclear forces (organic H/C/N/O).
+/// GFN1-xTB energy and analytic nuclear forces (H/C/N/O/P/S).
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/units/frame.h"

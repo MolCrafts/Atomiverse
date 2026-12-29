@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 import molpy
 import numpy as np
 
-MASS = {1: 1.008, 6: 12.011, 8: 15.999, 11: 22.990, 14: 28.085, 17: 35.453, 18: 39.948}
+MASS = {1: 1.008, 6: 12.011, 8: 15.999, 11: 22.990, 14: 28.085, 15: 30.974, 16: 32.06, 17: 35.453, 18: 39.948}
 
 
 @dataclass(frozen=True)
@@ -165,6 +165,14 @@ def charged_chain() -> System:
 def branched_chain() -> System:
     impropers = np.array([[0, 1, 2, 3], [4, 3, 2, 1]])
     return replace(chain(), topology={**chain().topology, "impropers": impropers})
+
+
+def phosphine_sulfide() -> System:
+    """Distorted H3PS with an off-axis P–S bond."""
+    return System(
+        np.array([15, 16, 1, 1, 1]),
+        np.array([[0, 0, 0], [0.12, -0.08, 1.94], [1.31, 0.03, -0.53], [-0.62, 1.18, -0.44], [-0.71, -1.11, -0.48]]),
+    )
 
 
 def water() -> System:
