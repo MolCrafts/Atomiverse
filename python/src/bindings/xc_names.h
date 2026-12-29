@@ -32,7 +32,8 @@ struct XCName
     [[nodiscard]] constexpr bool available_in(XCScope requested) const
     {
         return scope == XCScope::Shared || scope == requested ||
-               (requested == XCScope::CpuPoint && type == ATV::cpu::xc::XCType::PW92) ||
+               (requested == XCScope::CpuPoint &&
+                (type == ATV::cpu::xc::XCType::PW92 || type == ATV::cpu::xc::XCType::WB97M)) ||
                (scope == XCScope::CpuMolecularAndPw &&
                 (requested == XCScope::CpuPw || requested == XCScope::CpuMolecular || requested == XCScope::CpuPoint));
     }
