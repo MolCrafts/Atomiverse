@@ -158,7 +158,16 @@ For the 16-atom row in [results.csv](../results.csv), run
 once to warm up and five more times, alternating with `mpiexec -n 16 cp2k.psmp -i timed.inp`
 using one thread per rank. Compare the call with the maximum total time of `mp2_main`
 for the same 80³ grid, DZV-GTH-PADE, GTH-PBE-q1 and 32-point RI-RPA with RI_63.
-On an AMD EPYC 9655 the best times were 6.29721 s and 27.916 s (CP2K 2026.2).
+Omit the suite command's `--threads 16` when reproducing this row. It overrides
+both environment variables and gives OpenBLAS 16 threads instead of one.
+On an AMD EPYC 9655 the best times were 1.86773 s and 42.855 s (CP2K 2026.2).
+
+For five periodic waters (5 × 1 × 1, 8 Bohr spacing, PBE, 400 Ry, 20 occupied
+and 20 virtual orbitals), Python `build(frame)`, `calc_energy(frame)` and
+`direct_rpa()` together took 5.63048 s on the same processor and thread settings.
+CP2K 2026.2 took 77.8367 s with `mpiexec -n 16 cp2k.psmp -i matched.inp`
+(one thread per rank, O SZV and H DZV GTH-PADE, GTH-PBE, RI_154 and RI_63,
+32 quadrature points, SCF tolerance 1e-11). Both times are best of five after warm-up.
 
 ### semiempirical
 
