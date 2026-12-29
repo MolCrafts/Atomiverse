@@ -54,7 +54,9 @@ void launch(UF3& term, cpu::Frame& f, bool forces, bool stress)
     term.launch({ctx, f, 0, 0, forces, stress});
     ctx.md.chunk_forces->flush();
     if (forces)
+    {
         ctx.md.comm->reverse_comm({ctx, f, 0, 0});
+    }
     term.destroy({ctx, f});
     list.destroy({ctx, f});
 }
@@ -92,7 +94,9 @@ TEST(UF3, LaunchDifferentiatesOneTensorCoefficientForIndependentRequests)
     text.replace(text.find("8 0 0 0"), 1, "0");
     text += triple_header + "120 ";
     for (int i = 1; i < 64; ++i)
+    {
         text += "0 ";
+    }
     UF3 term(text + "\n#\n", {{14, "Si"}});
     // Only the right-angle centre sees both legs. C000 multiplies
     // (1-a/4)^3 (1-b/4)^3 (1-c/8)^3; dE/dc=-3E/(8-c).
@@ -100,6 +104,7 @@ TEST(UF3, LaunchDifferentiatesOneTensorCoefficientForIndependentRequests)
     const double energy = 120 * std::pow(.25, 6) * std::pow(1 - c / 8, 3);
     const double shear = -9 * energy / ((8 - c) * c);
     for (bool forces : {true, false})
+    {
         for (bool stress : {true, false})
         {
             cpu::Frame f(3);
@@ -119,6 +124,7 @@ TEST(UF3, LaunchDifferentiatesOneTensorCoefficientForIndependentRequests)
             EXPECT_NEAR(f.meta.get(kStress)[3], stress ? 3 * shear : 0, 1e-15);
             EXPECT_DOUBLE_EQ(f.meta.get(kStress)[2], 0);
         }
+    }
 }
 
 TEST(UF3, LaunchCountsUnorderedTriplesBeyondResidentBatch)
@@ -131,8 +137,12 @@ TEST(UF3, LaunchCountsUnorderedTriplesBeyondResidentBatch)
                        "#UF3 POT UNITS: metal\n3B Si Si Si 0 3 uk\n8 4 4 11 11 11\n0 0 0 0 2 4 6 8 8 8 8\n" +
                        knots + knots + "7 7 7\n";
     for (int i = 0; i < 7; ++i)
+    {
         for (int j = 0; j < 7; ++j)
+        {
             text += i < 4 && j < 4 ? "1 1 1 1 0 0 0\n" : "0 0 0 0 0 0 0\n";
+        }
+    }
     UF3 term(text + "#\n", {{14, "Si"}});
     cpu::Frame f(n);
     f.box = cpu::Box::cubic(16);

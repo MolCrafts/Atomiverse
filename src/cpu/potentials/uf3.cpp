@@ -50,7 +50,9 @@ struct Grid
             const double lo = knots[s + 3];
             const double h = knots[s + 4] - lo;
             if (!(h > 0 && std::isfinite(1 / h)) || (uniform && std::abs(h - step) > 1e-10 * step))
+            {
                 throw std::invalid_argument("UF3: require increasing spans and uniform spacing for uk");
+            }
             auto& p = pieces[s];
             p[3][0] = 1;
             for (int degree = 1; degree <= 3; ++degree)
@@ -79,7 +81,9 @@ struct Grid
     {
         const int last = static_cast<int>(pieces.size()) - 1;
         if (scale > 0)
+        {
             return std::min(last, static_cast<int>((r - knots.front()) * scale));
+        }
         return static_cast<int>(std::upper_bound(knots.begin() + 4, knots.end() - 4, r) - (knots.begin() + 4));
     }
 
@@ -95,7 +99,9 @@ struct Grid
             const auto& p = pieces[s][j];
             result.value[j] = ((p[3] * t + p[2]) * t + p[1]) * t + p[0];
             if constexpr (Derivatives)
+            {
                 result.slope[j] = ((3 * p[3] * t + 2 * p[2]) * t + p[1]) * inv;
+            }
         }
         return result;
     }
@@ -125,16 +131,21 @@ struct TripleTable
         const auto* first = coefficients.data() + (std::ptrdiff_t{u.offset} * nb + v.offset) * nc + w.offset;
         for (int l = 0; l < 4; ++l)
         {
-            double p = 0, q = 0, s = 0;
+            double p{};
+            double q{};
+            double s{};
             for (int m = 0; m < 4; ++m)
             {
                 const double* row = first + (std::ptrdiff_t{l} * nb + m) * nc;
-                double value = 0, slope = 0;
+                double value{};
+                double slope{};
                 for (int n = 0; n < 4; ++n)
                 {
                     value += row[n] * w.value[n];
                     if constexpr (Derivatives)
+                    {
                         slope += row[n] * w.slope[n];
+                    }
                 }
                 p += value * v.value[m];
                 if constexpr (Derivatives)
@@ -164,69 +175,117 @@ struct Reader
     void grid(Grid& g, double cutoff, int size)
     {
         if (size < 8 || static_cast<std::size_t>(size) > limit || !(cutoff > 0 && std::isfinite(cutoff * cutoff)))
+        {
             throw std::invalid_argument("UF3: invalid knot count or cutoff");
+        }
         g.knots.resize(size);
         for (double& r : g.knots)
+        {
             if (!(input >> r) || !std::isfinite(r) || r < 0)
+            {
                 throw std::invalid_argument("UF3: expected finite nonnegative knots");
+            }
+        }
         for (int i = 0; i < 4; ++i)
+        {
             if (g.knots[i] != g.knots.front() || g.knots[size - 1 - i] != cutoff)
+            {
                 throw std::invalid_argument("UF3: clamp both ends four times and end at the cutoff");
+            }
+        }
         g.expand(uniform);
     }
 
     void values(std::vector<double>& c, std::size_t size)
     {
         if (size > limit)
+        {
             throw std::invalid_argument("UF3: coefficient count exceeds input length");
+        }
         c.resize(size);
         for (double& v : c)
+        {
             if (!(input >> v) || !std::isfinite(v))
+            {
                 throw std::invalid_argument("UF3: expected finite spline coefficients");
+            }
+        }
     }
 
     void pair(PairTable& table)
     {
-        int n, count;
-        double cutoff;
+        int n{};
+        int count{};
+        double cutoff{};
         if (!(input >> cutoff >> n))
+        {
             throw std::invalid_argument("UF3: expected pair cutoff and knot count");
+        }
         grid(table.grid, cutoff, n);
         if (!(input >> count) || count != n - 4)
+        {
             throw std::invalid_argument("UF3: pair dimension must be knot count minus four");
+        }
         std::vector<double> c;
         values(c, count);
         table.polynomial.resize(n - 7);
         for (int s = 0; s < n - 7; ++s)
+        {
             for (int j = 0; j < 4; ++j)
+            {
                 for (int k = 0; k < 4; ++k)
+                {
                     table.polynomial[s][k] += c[s + j] * table.grid.pieces[s][j][k];
+                }
+            }
+        }
     }
 
     void triple(TripleTable& table, bool symmetric)
     {
-        double a, b, c;
-        int na, nb, nc, count;
+        double a{};
+        double b{};
+        double c{};
+        int na{};
+        int nb{};
+        int nc{};
+        int count{};
         if (!(input >> c >> b >> a >> nc >> nb >> na) || a != b || c != 2 * a)
+        {
             throw std::invalid_argument("UF3: expected jk, ik, ij cutoffs 2R, R, R and knot counts");
+        }
         grid(table.c, c, nc);
         grid(table.b, b, nb);
         grid(table.a, a, na);
         if (!(input >> count >> table.nb >> table.nc) || count != na - 4 || table.nb != nb - 4 || table.nc != nc - 4 ||
             limit / count / table.nb < static_cast<std::size_t>(table.nc))
+        {
             throw std::invalid_argument("UF3: invalid ij, ik, jk coefficient dimensions");
+        }
         auto& coeff = table.coefficients;
         values(coeff, static_cast<std::size_t>(count) * table.nb * table.nc);
         if (!symmetric)
+        {
             return;
+        }
         if (table.a.knots != table.b.knots)
+        {
             throw std::invalid_argument("UF3: identical neighbours require identical leg grids");
+        }
         for (int i = 0; i < count; ++i)
+        {
             for (int j = 0; j < i; ++j)
+            {
                 for (int k = 0; k < table.nc; ++k)
+                {
                     if (coeff[(std::ptrdiff_t{i} * count + j) * table.nc + k] !=
                         coeff[(std::ptrdiff_t{j} * count + i) * table.nc + k])
+                    {
                         throw std::invalid_argument("UF3: identical neighbours require symmetric coefficients");
+                    }
+                }
+            }
+        }
     }
 };
 
@@ -253,51 +312,77 @@ struct UF3::Model
         for (const auto& [z, label] : mapping)
         {
             if (z < 1 || z > 118 || label.empty() || !labels.emplace(label, count).second)
+            {
                 throw std::invalid_argument("UF3: map atomic numbers 1..118 to distinct element labels");
+            }
             index[z] = count++;
         }
         if (!count)
+        {
             throw std::invalid_argument("UF3: supply an element mapping");
-        pairs.resize(count * count);
+        }
+        pairs.resize(static_cast<std::size_t>(count) * count);
         if (threebody)
         {
-            interactions.resize(count * count * count);
+            interactions.resize(pairs.size() * count);
         }
         Reader reader{std::istringstream(text), text.size()};
         std::string header;
         while (std::getline(reader.input >> std::ws, header))
         {
-            if (!header.starts_with("#UF3 POT UNITS: metal") ||
-                (header.size() > 21 && !std::isspace(static_cast<unsigned char>(header[21]))))
+            constexpr std::string_view prefix = "#UF3 POT UNITS: metal";
+            if (!header.starts_with(prefix) ||
+                (header.size() > prefix.size() && !std::isspace(static_cast<unsigned char>(header[prefix.size()]))))
+            {
                 throw std::invalid_argument("UF3: expected #UF3 POT UNITS: metal");
+            }
             record(reader, labels);
             std::string end;
             if (!(reader.input >> end) || end != "#")
+            {
                 throw std::invalid_argument("UF3: expected # at end of block");
+            }
         }
         for (const auto& p : pairs)
+        {
             if (p.polynomial.empty() || p.radius > p.grid.knots.back())
+            {
                 throw std::invalid_argument("UF3: supply every pair covering its three-body radii");
+            }
+        }
         for (const auto& entry : interactions)
+        {
             if (!entry.table)
+            {
                 throw std::invalid_argument("UF3: supply every centre and unordered neighbour pair");
+            }
+        }
     }
 
     void record(Reader& reader, const std::map<std::string, int>& labels)
     {
         auto& in = reader.input;
-        std::string body, i, j, k, mode;
-        int left, right;
+        std::string body;
+        std::string i;
+        std::string j;
+        std::string k;
+        std::string mode;
+        int left{};
+        int right{};
         if (!(in >> body >> i >> j) || (body != "2B" && body != "3B") || (body == "3B" && !(in >> k)) ||
             !(in >> left >> right >> mode) || left != 0 || right != 3 || (mode != "uk" && mode != "nk"))
+        {
             throw std::invalid_argument("UF3: expected 2B or 3B labels, trims 0 3 and spacing uk or nk");
+        }
         reader.uniform = mode == "uk";
         if (!labels.contains(i) || !labels.contains(j) ||
             (body == "3B" && (interactions.empty() || !labels.contains(k))))
         {
             in.ignore(std::numeric_limits<std::streamsize>::max(), '#');
             if (in)
+            {
                 in.unget();
+            }
             return;
         }
         const int center = labels.at(i);
@@ -306,7 +391,9 @@ struct UF3::Model
         if (body == "2B")
         {
             if (!p.polynomial.empty())
+            {
                 throw std::invalid_argument("UF3: duplicate pair");
+            }
             reader.pair(p);
             cutoff = std::max(cutoff, p.grid.knots.back());
             if (center != u)
@@ -318,9 +405,11 @@ struct UF3::Model
             return;
         }
         const int v = labels.at(k);
-        auto* row = interactions.data() + center * count * count;
+        auto* row = interactions.data() + std::ptrdiff_t{center} * count * count;
         if (row[u * count + v].table)
+        {
             throw std::invalid_argument("UF3: duplicate triple");
+        }
         auto& t = triples.emplace_back();
         reader.triple(t, u == v);
         row[v * count + u] = {&t, true};
@@ -329,9 +418,13 @@ struct UF3::Model
         {
             auto& leg = pairs[center * count + type];
             if (!leg.leg_grid)
+            {
                 leg.leg_grid = grid;
+            }
             else if (leg.leg_grid->knots != grid->knots)
+            {
                 leg.mixed_grids = true;
+            }
             leg.radius = std::max(leg.radius, grid->knots.back());
         }
     }
@@ -347,43 +440,62 @@ AccReal UF3::neighbor_cutoff() const { return model_->cutoff; }
 void UF3::build(const BuildContext& ctx)
 {
     if (std::string_view(ctx.runtime.units.name()) != "metal")
+    {
         throw std::invalid_argument("UF3: set units to metal");
+    }
     int threads = 1;
 #ifdef _OPENMP
     threads = omp_get_max_threads();
 #endif
     if (auto* arena = ctx.runtime.md.chunk_forces)
+    {
         arena->reserve(threads, ctx.frame.capacity());
+    }
 }
 
 void UF3::launch(const LaunchContext& ctx)
 {
     if (!ctx.runtime.md.full_pair_list)
+    {
         throw std::runtime_error("UF3: install a full neighbor list");
+    }
     const auto& f = ctx.frame;
     if (!f.has("atoms", kAtom_atomic_number.key))
+    {
         throw std::invalid_argument("UF3: set atomic_number on every atom");
+    }
     const auto species = f.span(kAtom_atomic_number);
     for (int i = 0; i < f.n_total(); ++i)
     {
         const auto z = species[i];
         if (z < 1 || z > 118 || model_->index[z] < 0)
+        {
             throw std::invalid_argument("UF3: map every Frame atomic_number to a file label");
+        }
     }
     if (ctx.forces_requested)
     {
         if (ctx.stress_requested)
+        {
             evaluate<true, true>(ctx);
+        }
         else
+        {
             evaluate<true, false>(ctx);
+        }
     }
     else if (ctx.stress_requested)
+    {
         evaluate<false, true>(ctx);
+    }
     else
+    {
         evaluate<false, false>(ctx);
+    }
 }
 
 template <bool Forces, bool Stress>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested lambdas share one centre and force accumulator
 void UF3::evaluate(const LaunchContext& ctx) const
 {
     constexpr bool derivatives = Forces || Stress;
@@ -397,10 +509,10 @@ void UF3::evaluate(const LaunchContext& ctx) const
     struct Leg
     {
         Vec3 delta;
-        int atom, type;
-        double r, inv;
-        bool cached;
-        Basis basis;
+        int atom{}, type{};
+        double r{}, inv{};
+        bool cached{};
+        Basis basis{};
     };
     std::atomic<bool> invalid{false};
     md::ForcePass pass(ctx);
@@ -416,7 +528,7 @@ void UF3::evaluate(const LaunchContext& ctx) const
             const int first = pl.firstneigh[i];
             const int last = first + pl.numneigh[i];
             const int center = model.index[species[i]];
-            const auto* pairs = model.pairs.data() + model.count * center;
+            const auto* pairs = model.pairs.data() + std::ptrdiff_t{center} * model.count;
             Vec3 fi = Vec3::zeros();
             auto next = [&](int& cursor, Leg& leg, bool tally) {
                 while (cursor < last)
@@ -451,13 +563,19 @@ void UF3::evaluate(const LaunchContext& ctx) const
                             // Both directed visits contribute a full pair energy.
                             // The opposite row supplies the other endpoint.
                             if constexpr (Forces)
+                            {
                                 fi = fi + f * 2;
+                            }
                             if constexpr (Stress)
+                            {
                                 vir.add_pair(-u.x(), -u.y(), -u.z(), f.x(), f.y(), f.z());
+                            }
                         }
                     }
                     if (r > pair.radius)
+                    {
                         continue;
+                    }
                     leg.atom = j;
                     leg.type = type;
                     leg.r = r;
@@ -465,7 +583,9 @@ void UF3::evaluate(const LaunchContext& ctx) const
                     leg.delta = u;
                     leg.cached = !pair.mixed_grids && r >= pair.leg_grid->knots.front();
                     if (leg.cached)
+                    {
                         leg.basis = pair.leg_grid->basis<derivatives>(r);
+                    }
                     return true;
                 }
                 return false;
@@ -479,7 +599,9 @@ void UF3::evaluate(const LaunchContext& ctx) const
                     fi = fi - f;
                 }
                 if constexpr (Stress)
+                {
                     vir.add_pair(leg.delta.x(), leg.delta.y(), leg.delta.z(), f.x(), f.y(), f.z());
+                }
             };
             auto triplet = [&](const Leg& j, const Leg& k) {
                 const auto entry = model.interactions[(center * model.count + j.type) * model.count + k.type];
@@ -487,7 +609,9 @@ void UF3::evaluate(const LaunchContext& ctx) const
                 const auto& a = entry.swap ? k : j;
                 const auto& b = entry.swap ? j : k;
                 if (a.r > t.a.knots.back() || b.r > t.b.knots.back())
+                {
                     return;
+                }
                 const Vec3 w = b.delta - a.delta;
                 const double c = std::sqrt(w.norm_squared());
                 if (!(c > 0))
@@ -496,7 +620,9 @@ void UF3::evaluate(const LaunchContext& ctx) const
                     return;
                 }
                 if (a.r < t.a.knots.front() || b.r < t.b.knots.front() || c < t.c.knots.front() || c > t.c.knots.back())
+                {
                     return;
+                }
                 const auto d = t.contract<derivatives>(a.cached ? a.basis : t.a.basis<derivatives>(a.r),
                                                        b.cached ? b.basis : t.b.basis<derivatives>(b.r),
                                                        t.c.basis<derivatives>(c));
@@ -516,18 +642,25 @@ void UF3::evaluate(const LaunchContext& ctx) const
             while (size < batch && next(cursor, legs[size], true))
             {
                 for (int j = 0; j < size; ++j)
+                {
                     triplet(legs[j], legs[size]);
+                }
                 ++size;
             }
             const int overflow = cursor;
-            Leg extra, earlier;
+            Leg extra;
+            Leg earlier;
             while (next(cursor, extra, true))
             {
                 for (int j = 0; j < size; ++j)
+                {
                     triplet(legs[j], extra);
+                }
                 int pos = overflow;
                 while (pos < cursor - 1 && next(pos, earlier, false) && pos < cursor)
+                {
                     triplet(earlier, extra);
+                }
             }
             if constexpr (Forces)
             {
@@ -539,11 +672,15 @@ void UF3::evaluate(const LaunchContext& ctx) const
         pass.store(chunk, energy, vir);
     });
     if (invalid)
+    {
         throw std::invalid_argument("UF3: use positive separations within the pair spline domain");
+    }
     const double energy = pass.energy();
     frame.meta.get(kEnergy) += energy;
     frame.meta.get(kEnergyPair) += energy;
     if constexpr (Stress)
+    {
         pass.virial().flush_to(frame.meta.get(kStress));
+    }
 }
 } // namespace ATV::cpu
