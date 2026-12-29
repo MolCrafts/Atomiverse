@@ -1,4 +1,9 @@
-"""Hawkins–Cramer–Truhlar solvent through Evaluate."""
+"""Hawkins–Cramer–Truhlar solvent through Evaluate.
+
+Only the symmetric 37³ lattice uses max(1e-8 × |F_ref|, 1e-12 kcal/mol/Å) per
+force component because reordering particles in OpenMM Reference changes
+near-zero components by more than 1e-8 relative through cancellation.
+"""
 
 from pathlib import Path
 
