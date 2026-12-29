@@ -105,6 +105,9 @@ cpu::DihedralTable tabulated_dihedral()
 
 // Pair terms
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
+// atv_perf run --case component.pair.lj-smooth-cpu --size 36 --threads 1
+// 46,656 atoms at density 0.8, 100 steps, best of five alternating samples on AMD EPYC 9655.
+// One thread each: 0.868649 s here, 1.3805 s for LAMMPS 22 Jul 2025 Update 4 (Pair, thermo every step).
 ATV_COMPONENT("pair.lj-smooth", kLattice, backend::PairLJSmooth{1, 1, 2.0, 2.5, true});
 ATV_COMPONENT("pair.mie-cut", kLattice, backend::PairMieCut{1, 1, 14, 7, 2.5});
 ATV_COMPONENT("pair.table", kNoGradientLattice, tabulated_pair());

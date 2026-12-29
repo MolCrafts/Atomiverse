@@ -33,6 +33,7 @@ TEST(PairLJSmooth, NeighborCutoffCoversShell)
 TEST(PairLJSmooth, LaunchRequiresCoveringList)
 {
     cpu::Frame frame(2);
+    frame.span(kAtom_x)[1] = 1.5;
     cpu::Context ctx;
     PairLJSmooth pair(1, 1, 1, 2);
     pair.build({ctx, frame});

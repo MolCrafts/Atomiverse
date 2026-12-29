@@ -12,8 +12,10 @@ PairLJSmooth::PairLJSmooth(double epsilon, double sigma, double inner, double cu
 {
     if (!(epsilon >= 0 && sigma > 0 && inner > 0 && inner <= cutoff && inner_sq_ > 0 && lj_.sigma_sq > 0) ||
         !std::isfinite(24 * epsilon) || !std::isfinite(lj_.sigma_sq) || !std::isfinite(lj_.cutoff_sq))
+    {
         throw std::invalid_argument("PairLJSmooth requires finite epsilon >= 0, sigma > 0 and 0 < inner <= cutoff "
                                     "with representable squared lengths");
+    }
     if (epsilon == 0)
         return;
 
@@ -38,10 +40,8 @@ PairLJSmooth::PairLJSmooth(double epsilon, double sigma, double inner, double cu
     if (!std::isfinite(edge) || !std::isfinite(core.fpair) || !std::isfinite(quadratic_) || !std::isfinite(cubic_) ||
         !std::isfinite(inv_width_))
         throw std::invalid_argument("PairLJSmooth coefficients exceed the representable range");
-    if (energy_shift)
-        lj_.v_shift = edge;
-    else
-        shell_offset_ = edge;
+    lj_.v_shift = energy_shift ? edge : 0;
+    shell_offset_ = energy_shift ? 0 : edge;
 }
 
 template <bool Smooth>
@@ -75,10 +75,9 @@ struct PairLJSmooth::Kernel
 
 void PairLJSmooth::compute(const LaunchContext& ctx)
 {
-    if (inner_ == pair_cutoff())
-        loop_.run(ctx, Kernel<false>{*this}, "PairLJSmooth").flush_to(ctx);
-    else
-        loop_.run(ctx, Kernel<true>{*this}, "PairLJSmooth").flush_to(ctx);
+    const auto sums = inner_ == pair_cutoff() ? loop_.run(ctx, Kernel<false>{*this}, "PairLJSmooth")
+                                              : loop_.run(ctx, Kernel<true>{*this}, "PairLJSmooth");
+    sums.flush_to(ctx);
 }
 
 } // namespace ATV::cpu
