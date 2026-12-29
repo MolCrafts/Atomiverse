@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include <cmath>
 #include <limits>
+#include <numbers>
 
 #include "atomiverse/cpu/potentials/pair_lj_pirani.h"
 #include "cpu/potentials/pair_virial_helpers.h"
@@ -103,7 +103,7 @@ TEST(PairLJPirani, LaunchTreatsExponentCrossingAsDividedDifference)
     double energy = 0;
     pt::Voigt stress;
     pt::run_style(pair, f, energy, stress);
-    const double l = std::log(2.);
+    constexpr double l = std::numbers::ln2;
     EXPECT_NEAR(energy, -(1 + 6 * l) / 64, 1e-15);
     EXPECT_NEAR(f.span(kAtom_fx)[0], 3 * (6 * l + 4 * l * l) / 64, 1e-14);
 }

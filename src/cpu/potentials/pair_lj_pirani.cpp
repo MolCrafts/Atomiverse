@@ -97,8 +97,13 @@ struct PairLJPirani::Kernel
         for (int k = 0; k < count; k += lanes)
         {
             // Inactive lanes have unit reduced distance and zero well depth.
-            alignas(B) double alpha[lanes]{}, beta[lanes]{}, gamma[lanes]{}, inv_rm2[lanes];
-            alignas(B) double epsilon[lanes]{}, offset[lanes]{}, s[lanes];
+            alignas(B) double alpha[lanes]{};
+            alignas(B) double beta[lanes]{};
+            alignas(B) double gamma[lanes]{};
+            alignas(B) double inv_rm2[lanes];
+            alignas(B) double epsilon[lanes]{};
+            alignas(B) double offset[lanes]{};
+            alignas(B) double s[lanes];
             for (int lane = 0; lane < lanes; ++lane)
             {
                 inv_rm2[lane] = s[lane] = 1.;
@@ -123,7 +128,7 @@ struct PairLJPirani::Kernel
         }
     }
 
-    md::PairTerm operator()(const Entry*, const md::PairSite& p, const md::PairChunk& chunk) const
+    md::PairTerm operator()(const Entry* /*unused*/, const md::PairSite& p, const md::PairChunk& chunk) const
     {
         const double w = scales ? scales[p.entry] : 1;
         return {w * chunk.a[p.k], w * chunk.b[p.k]};
@@ -221,8 +226,12 @@ void PairLJPirani::compute(const LaunchContext& ctx)
     const auto view = special_.rows(f, list);
     const Kernel kernel{table_.data(), width_, types, rc2, view.scales};
     if (view.direct)
+    {
         loop_.run(ctx, view.rows, internal::SpecialPairRows::Direct{kernel, special_.topology(f)}).flush_to(ctx);
+    }
     else
+    {
         loop_.run(ctx, view.rows, kernel).flush_to(ctx);
+    }
 }
 } // namespace ATV::cpu
