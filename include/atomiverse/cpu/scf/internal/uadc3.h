@@ -16,6 +16,7 @@ class NeutralADC3
     NeutralADC3(const SpinOrbitalIntegrals& eri, const Vector& energies, int occupied);
     [[nodiscard]] Vector apply(const Vector& x) const;
     [[nodiscard]] const Vector& diagonal() const { return gaps_; }
+    [[nodiscard]] const auto& singles_matrix() const { return a_; }
     [[nodiscard]] int singles() const { return static_cast<int>(single_.size()); }
 
   private:
@@ -25,6 +26,7 @@ class NeutralADC3
     struct Block
     {
         int start, size, opposite, columns;
+        std::size_t offset;
     };
     int n_;
     std::vector<Pair> single_, pairs_;
@@ -33,13 +35,14 @@ class NeutralADC3
     xt::xtensor<int, 2> index_;
     Matrix w_, t_, u_, vertex_, a_;
     std::vector<std::array<std::size_t, 4>> coupling_rows_;
+    std::vector<std::array<std::size_t, 6>> pair_rows_;
+    std::size_t workspace_ = 0;
     Vector gaps_;
 
     [[nodiscard]] double element(const Matrix& m, int p, int q, int r, int s) const;
     [[nodiscard]] double triple(const Matrix& m, int p, int q, int r, int s) const;
     [[nodiscard]] Matrix expand(const double* x) const;
-    [[nodiscard]] Matrix ladders(const Matrix& x) const;
-    void project(const Matrix& m, double* y) const;
+    void ladders(const double* x, double* y, Matrix* intermediate) const;
     void singles_block(const Matrix& g, const Matrix& amplitudes, const Matrix& singles_amplitude, const Matrix& wt);
 };
 } // namespace ATV::cpu::scf::internal

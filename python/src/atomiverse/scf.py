@@ -197,6 +197,12 @@ Constructors
     ``set_selection(select_cutoff, ci_coeff_cutoff)`` sets the size of the space.
     The result holds Hartree energies, sorted spin masks and amplitudes.
 
+``UADC3(uhf)``
+    Call ``solve(n_states)`` on the retained converged UHF reference for
+    neutral ADC(3) at fixed spin projection. The lowest signed roots in
+    ``ADC3Result.energy_ev`` have full ``residual_norm_ha`` at most 1e-9.
+    All occupied orbitals participate. No transition properties are computed.
+
 ``ADC(rhf)``
     After ``rhf.calc_energy(frame)``, use ``adc2(n_states=1)`` or ``adc2x(n_states=1)``
     for neutral singlet excitations (``ADC2Result``). Request at most the

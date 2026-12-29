@@ -59,12 +59,25 @@ ADC3Result ADC<UHF>::solve(int n_states) const
     auto action = [&](const Vector& x) { return matrix.apply(x); };
     internal::DavidsonBasis basis(action);
     const int limit = static_cast<int>(std::min<long long>(n, std::max(64LL, 12LL * n_states)));
-    std::vector<int> order(n);
-    std::iota(order.begin(), order.end(), 0);
-    const int guesses = static_cast<int>(std::min<long long>(n, 2LL * n_states + 6));
-    std::partial_sort(order.begin(), order.begin() + guesses, order.end(),
+    // Ritz vectors of the full singles block resolve close groups much
+    // earlier than orbital-gap guesses. Also seed low independent doubles.
+    const auto modes = xt::linalg::eigh(matrix.singles_matrix());
+    const auto& vectors = std::get<1>(modes);
+    const int ns = matrix.singles();
+    const int guesses = static_cast<int>(std::min<long long>(n, 2LL * n_states + 2));
+    for (int j = 0; j < std::min(ns, guesses); ++j)
+    {
+        Vector x(n);
+        for (int i = 0; i < ns; ++i)
+            x[i] = vectors(i, j);
+        basis.append(std::move(x));
+    }
+    std::vector<int> order(n - ns);
+    std::iota(order.begin(), order.end(), ns);
+    const int doubles = std::min(n - ns, n_states);
+    std::partial_sort(order.begin(), order.begin() + doubles, order.end(),
                       [&](int i, int j) { return diagonal[i] < diagonal[j]; });
-    for (int j = 0; j < guesses; ++j)
+    for (int j = 0; j < doubles; ++j)
     {
         Vector x(n);
         x[order[j]] = 1.;
@@ -88,21 +101,12 @@ ADC3Result ADC<UHF>::solve(int n_states) const
         const int m = basis.size();
         const auto [w, u] = xt::linalg::eigh(basis.project(cache));
         std::vector<Vector> corrections;
-        ADC3Result result;
+        std::vector<Vector> roots;
         for (int j = 0; j < n_states; ++j)
         {
             auto [x, r] = basis.combine(u, j);
             internal::subtract_scaled(r, w(j), x);
-            double norm = std::sqrt(basis.dot(r, r));
-            if (norm <= tolerance)
-            {
-                const double length = std::sqrt(basis.dot(x, x));
-                for (auto& v : x)
-                    v /= length;
-                r = action(x);
-                internal::subtract_scaled(r, w(j), x);
-                norm = std::sqrt(basis.dot(r, r));
-            }
+            const double norm = std::sqrt(basis.dot(r, r));
             if (!std::isfinite(norm))
                 throw std::runtime_error("Nonfinite ADC(3) residual");
             if (norm > tolerance)
@@ -110,17 +114,33 @@ ADC3Result ADC<UHF>::solve(int n_states) const
                 internal::precondition(r, w(j), diagonal);
                 corrections.push_back(std::move(r));
             }
-            result.energy_ev.push_back(w(j) * units::kHartreeInEv);
-            result.residual_norm_ha.push_back(norm);
+            roots.push_back(std::move(x));
         }
         if (corrections.empty())
+        {
+            ADC3Result result;
+            for (int j = 0; j < n_states; ++j)
+            {
+                auto& x = roots[j];
+                const double length = std::sqrt(basis.dot(x, x));
+                for (auto& v : x)
+                    v /= length;
+                auto r = action(x);
+                internal::subtract_scaled(r, w(j), x);
+                const double norm = std::sqrt(basis.dot(r, r));
+                if (!(norm <= tolerance))
+                    throw std::runtime_error("ADC(3) full residual exceeds tolerance");
+                result.energy_ev.push_back(w(j) * units::kHartreeInEv);
+                result.residual_norm_ha.push_back(norm);
+            }
             return result;
+        }
         if (m == n)
             break;
         if (m + corrections.size() > static_cast<std::size_t>(limit))
         {
-            std::vector<Vector> keep;
-            for (int j = 0; j < std::min(m, guesses); ++j)
+            auto keep = std::move(roots);
+            for (int j = n_states; j < std::min(m, guesses); ++j)
                 keep.push_back(basis.combine(u, j).first);
             basis.clear();
             for (auto& x : keep)

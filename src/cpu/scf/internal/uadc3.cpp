@@ -36,10 +36,18 @@ NeutralADC3::NeutralADC3(const SpinOrbitalIntegrals& eri, const Vector& energies
             pairs_.push_back({p, q});
         }
     }
+    std::vector<std::size_t> offset(pairs_.size());
     for (const auto& [key, group] : groups)
         if (groups.contains(-key))
+        {
             blocks_.push_back({starts.at(key), static_cast<int>(group.size()), starts.at(-key),
-                               static_cast<int>(groups.at(-key).size())});
+                               static_cast<int>(groups.at(-key).size()), workspace_});
+            for (auto [p, q] : group)
+            {
+                offset[index_(p, q)] = workspace_;
+                workspace_ += groups.at(-key).size();
+            }
+        }
     for (auto [i, a] : single_)
         gaps_.push_back(-0.5 * mp_denominator(energies[i], energies[i], energies[a], energies[a]));
     for (int spin = 0; spin <= 2; ++spin)
@@ -51,6 +59,11 @@ NeutralADC3::NeutralADC3(const SpinOrbitalIntegrals& eri, const Vector& energies
                 if (gaps_.size() >= std::numeric_limits<int>::max())
                     throw std::overflow_error("ADC(3) space too large");
                 double_.push_back({i, j, a, b});
+                const auto pos = [&](int p, int q, int r, int s) {
+                    return offset[index_(p, q)] + (index_(r, s) - starts.at(charge(r) + charge(s)));
+                };
+                pair_rows_.push_back({pos(i, j, a, b), pos(a, b, i, j), pos(i, a, j, b), pos(j, b, i, a),
+                                      pos(i, b, j, a), pos(j, a, i, b)});
                 gaps_.push_back(-mp_denominator(energies[i], energies[j], energies[a], energies[b]));
             }
     }
@@ -89,8 +102,8 @@ NeutralADC3::NeutralADC3(const SpinOrbitalIntegrals& eri, const Vector& energies
         t[j] = -g[j] / gaps_[singles() + j];
     }
     t_ = expand(t.data());
-    const auto wt = ladders(t_);
-    project(wt, t2.data());
+    Matrix wt = xt::zeros<double>({m, m});
+    ladders(t.data(), t2.data(), &wt);
     for (std::size_t j = 0; j < g.size(); ++j)
         t2[j] = t[j] - t2[j] / gaps_[singles() + j];
 
@@ -180,25 +193,33 @@ NeutralADC3::Matrix NeutralADC3::expand(const double* x) const
 
 // All particle, hole and particle-hole interactions are the same W acting
 // on a chosen pair with the complementary pair held fixed.
-NeutralADC3::Matrix NeutralADC3::ladders(const Matrix& x) const
+void NeutralADC3::ladders(const double* x, double* y, Matrix* intermediate) const
 {
-    Matrix out = xt::zeros<double>(x.shape());
+    // Only opposite spin-count blocks carry amplitudes. Store those
+    // contiguously and reuse the six signed offsets in both directions.
+    Vector input(workspace_), output(workspace_);
+    for (std::size_t j = 0; j < double_.size(); ++j)
+    {
+        const auto [a, b, c, d, e, f] = pair_rows_[j];
+        input[a] = input[b] = input[e] = input[f] = x[j];
+        input[c] = input[d] = -x[j];
+    }
     const int m = static_cast<int>(pairs_.size());
     for (auto b : blocks_)
     {
         cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, b.size, b.columns, b.size, 1., &w_(b.start, b.start), m,
-                    &x(b.start, b.opposite), m, 0., &out(b.start, b.opposite), m);
+                    input.data() + b.offset, b.columns, 0., output.data() + b.offset, b.columns);
+        if (intermediate != nullptr)
+        {
+            for (int i = 0; i < b.size; ++i)
+                std::copy_n(output.data() + b.offset + static_cast<std::size_t>(i) * b.columns, b.columns,
+                            &(*intermediate)(b.start + i, b.opposite));
+        }
     }
-    return out;
-}
-
-void NeutralADC3::project(const Matrix& m, double* y) const
-{
     for (std::size_t j = 0; j < double_.size(); ++j)
     {
-        const auto [p, q, r, s] = double_[j];
-        y[j] = element(m, p, q, r, s) + element(m, r, s, p, q) - element(m, p, r, q, s) - element(m, q, s, p, r) +
-               element(m, p, s, q, r) + element(m, q, r, p, s);
+        const auto [a, b, c, d, e, f] = pair_rows_[j];
+        y[j] = output[a] + output[b] - output[c] - output[d] + output[e] + output[f];
     }
 }
 
@@ -300,7 +321,7 @@ NeutralADC3::Vector NeutralADC3::apply(const Vector& x) const
     cblas_dgemv(CblasRowMajor, CblasNoTrans, ns, ns, 1., a_.data(), ns, x.data(), 1, 0., y.data(), 1);
     if (double_.empty())
         return y;
-    project(ladders(expand(x.data() + ns)), y.data() + ns);
+    ladders(x.data() + ns, y.data() + ns, nullptr);
     // [U†, X] t with both legs of X contracted is Z_ik c_i a_k t.
     // Accumulate its transpose and the dressed vertex transpose in the
     // same loop, so the packed Euclidean metric needs no multiplicities.
