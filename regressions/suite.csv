@@ -189,3 +189,10 @@ md.pressure-series,observables/pressureseries-sllod-p
 potentials.pppm-absolute,force-fields/pppm-hockney-eastwood-ik
 scf.ghf-cfmm,hartree-fock/cfmm-j
 vib.phonon-harmonic-thermodynamics,dft/harmonic-crystal-free-energy-and-heat-capacity
+scf.rks-def2-msvp,dft/hf-3c-pbeh-3c
+potentials.uf3,force-fields/uf3
+gpw.gpw-vv10,dft/vv10-stock
+scf.counterpoise,multiscale/counterpoise-correction
+scf.rhf-ri-jk,hartree-fock/ri-jk
+scf.uhf-ri-jk,hartree-fock/ri-jk
+scf.uadc3-ee,excited-states/unrestricted-adc-3-neutral-excitations

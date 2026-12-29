@@ -52,7 +52,7 @@ neutral atomic occupations even for ions, without rescaling the trace.
 For RHF, UHF, ROHF, GHF, RKS and UKS, call ``method.set_ecp("def2-ECP")``
 before ``calc_energy(frame)`` to replace the tabulated cores. Atoms without an
 entry keep all electrons. The default empty string uses the orbital
-basis default (automatic def2-ECP for MINIX and both def2-TZVPPD variants).
+basis default (automatic def2-ECP for MINIX, def2-mSVP and both def2-TZVPPD variants).
 ``method.electron_count`` is zero before the first solve and reports
 the last determinant's electron count, including the effect of charge.
 
@@ -252,6 +252,12 @@ Constructors
     ``set_selection(select_cutoff, ci_coeff_cutoff)`` sets the size of the space.
     The result holds Hartree energies, sorted spin masks and amplitudes.
 
+``UADC3(uhf)``
+    Call ``solve(n_states)`` on the retained converged UHF reference for
+    neutral ADC(3) at fixed spin projection. The lowest signed roots in
+    ``ADC3Result.energy_ev`` have full ``residual_norm_ha`` at most 1e-9.
+    All occupied orbitals participate. No transition properties are computed.
+
 ``ADC(rhf)``
     After ``rhf.calc_energy(frame)``, use ``adc2(n_states=1)`` or ``adc2x(n_states=1)``
     for neutral singlet excitations (``ADC2Result``). Request at most the
@@ -357,9 +363,12 @@ memory snapshots are not peak-memory measurements.
 Cartesian ``STO-3G`` covers H through Ar (Z = 1–18). See the
 `HCl example <https://molcrafts.github.io/Atomiverse/tutorial/ch04-basis-sets/#hcl-in-sto-3g>`_.
 
-``basis`` is one of ``STO-3G``, ``6-31G``, ``6-31G*``, ``6-31+G*``,
-``def2-SVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
-``aug-cc-pVDZ``, ``cc-pVDZ``;
+``basis`` is one of ``MINIX``, ``STO-3G``, ``6-31G``, ``6-31G*``, ``6-31+G*``,
+``def2-SVP``, ``def2-mSVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
+``aug-cc-pVDZ``, ``cc-pVDZ``. Spherical ``def2-mSVP`` covers H–Kr with all electrons
+and Rb–La and Hf–Rn with def2-ECP. It selects only the orbital basis and
+its core treatment. The functional and dispersion are separate choices.
+
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
 ``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. Molecular RKS and UKS

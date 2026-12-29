@@ -325,7 +325,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | Other RSH / screened hybrids | ○ | ○ | |
 | B2PLYP | ✓ | ○ | [scf/rks][scf-rks], `b2plyp-h2o`: hybrid KS + scaled RMP2 energy via `RKS.b2plyp(frame)`. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks) |
 | Other double hybrids | ○ | ○ | |
-| HF-3c / PBEh-3c / … | ◐ | ○ | HF-3c molecular energies with MINIX, D3(BJ), gCP and SRB on S22-4 and S22-8. PBEh-3c and the other composites remain open. [evidence](../../python/tests/test_hf3c.py) |
+| HF-3c / PBEh-3c / … | ◐ | ○ | [HF-3c molecular energies](../../python/tests/test_hf3c.py) with MINIX, D3(BJ), gCP and SRB on S22-4 and S22-8. Spherical def2-mSVP with automatic def2-ECP is available. PBEh-3c and the other composites remain open. [evidence](../../python/tests/test_scf.py) |
 
 ## 3. Dispersion and nonlocal correlation
 
@@ -343,7 +343,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | XDM | ◐ | ◐ | ◐ | CPU and CUDA molecular `scf::XDM` on matched neutral restricted H/O STO-3G determinants with supplied atom splines, two-body BJ energy and fixed-parameter forces ([postg pins and componentwise CPU/CUDA replay][mol-xdm]). No density response. [gpw/xdm][gpw-xdm]: free-atom path; numerical pins are independent Python reimplementations, not an accepted external oracle; private-header leaks also remain |
 | vdW-DF / rVV10 | ○ | ✓ | ○ | [gpw/vdw-df][gpw-vdw]: SC nonlocal potential + F/σ in the recorded envelope |
 | vdW-DF2 / optB88-vdW | ○ | ◐ | ○ | Same kernel path; no end-to-end pin (cases removed) |
-| VV10 (stock) | ○ | ○ | ○ | **Blocked** in GPW — no CP2K `TYPE VV10`; molecular RKS/UKS have it as part of ωB97M-V |
+| VV10 (stock) | ○ | ✓ | ○ | CPU GPW supports self-consistent original VV10 with [periodic PySCF 2.15.1 energy and potential pins](../../tests/cpu/gpw/internal/test_vv10.cpp) and the [`gpw-vv10` force regression](../../regressions/catalog.py). CP2K 2026.2 offers only revised VV10 in its nonlocal dispersion options. Molecular RKS and UKS include VV10 in ωB97M-V. |
 
 GPW dispersion has Γ and multi-k, RKS and UKS paths, with uneven evidence.
 An energy pin does not close force/stress coverage, and an independent Python

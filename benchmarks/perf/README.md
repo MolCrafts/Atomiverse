@@ -229,6 +229,9 @@ After one warm-up round, the best of five on an AMD EPYC 9655 was
 
 The cases below have more variants and pinned references.
 
+The `scf.rks-cpu` case uses PBE with STO-3G by default. Use `--variant def2-msvp --size 32`
+for spherical def2-mSVP with a core Hamiltonian guess and a Fine grid.
+
 For `scf.romp2-cpu`, `--size` counts oxygen atoms (default 8) in a neutral doublet
 OH·(H₂O)ₙ₋₁ spaced 4 Å along the dipoles. The call returns the STO-3G ROHF plus
 semicanonical ROMP2 total energy in Ha and checks both doubles components and singles.

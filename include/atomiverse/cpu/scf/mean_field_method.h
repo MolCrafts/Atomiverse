@@ -290,7 +290,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// semi-local U in the core Hamiltonian); the others keep all electrons
     /// (def2 convention: Z ≤ 36).
     /// @param family "def2-ECP" (Weigend–Ahlrichs, Rb–Rn), or empty for the
-    ///        default of the basis set (Def2TZVPPD has "def2-ECP").
+    ///        default of the basis set (MINIX, Def2MSVP and both Def2TZVPPD variants use "def2-ECP").
     /// @throws std::runtime_error for an unknown family.
     void set_ecp(std::string family);
     /// @brief ECP family set by the caller; empty means the default of the basis set.
@@ -457,7 +457,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     // ── Fock build ────────────────────────────────────────────────────
     /// @brief Fit the two-electron integrals (RI). RHF / UHF / RKS / UKS energies;
-    ///        ROHF, GHF, SOSCF and analytic forces throw.
+    ///        molecular RHF/UHF analytic forces require RI::JK and include the
+    ///        auxiliary basis response. ROHF, GHF and SOSCF reject fitting.
     /// @param mode `RI::None` is the exact integrals, `RI::J` fits the Coulomb
     ///        matrix, `RI::JK` also the exchange.
     /// @param aux_basis Auxiliary basis; an element without a row throws in

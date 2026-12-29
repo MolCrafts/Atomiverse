@@ -44,8 +44,12 @@ using namespace ATV::cpu::gpw;
 // Keep Python results independent of the next solve without copying AO matrices.
 struct Summary : ATV::electronic::EnergyResult
 {
+    using Grid = nb::ndarray<nb::numpy, const double, nb::ndim<3>>;
     std::vector<GapwCenter> gapw_centers;
     double e_disp;
+    nb::object vv10_density = nb::none();
+    nb::object vv10_potential = nb::none();
+    decltype(GpwResult::vv10_shape) vv10_shape;
     std::vector<double> mulliken_spin;
 
     decltype(GpwResult::k_frac) k_frac;
@@ -58,10 +62,16 @@ struct Summary : ATV::electronic::EnergyResult
 
     explicit Summary(const GpwResult& r)
         : ATV::electronic::EnergyResult(static_cast<const ATV::electronic::EnergyResult&>(r)),
-          gapw_centers(r.gapw_centers), e_disp(r.e_disp), mulliken_spin(r.mulliken_spin), k_frac(r.k_frac),
-          k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta),
-          fixed_rks_columns(r.fixed_rks_columns())
+          gapw_centers(r.gapw_centers), e_disp(r.e_disp), vv10_shape(r.vv10_shape), mulliken_spin(r.mulliken_spin),
+          k_frac(r.k_frac), k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta), f_k(r.f_k),
+          f_k_beta(r.f_k_beta), fixed_rks_columns(r.fixed_rks_columns())
     {
+        if (vv10_shape)
+        {
+            const auto [nx, ny, nz] = *vv10_shape;
+            vv10_density = to_owned_array<Grid, double>(r.vv10_density, {nx, ny, nz}).cast();
+            vv10_potential = to_owned_array<Grid, double>(r.vv10_potential, {nx, ny, nz}).cast();
+        }
     }
 };
 
@@ -492,7 +502,8 @@ void bind_values(nb::module_& m)
     nb::enum_<NonlocalCorrelation>(m, "GpwNonlocalCorrelation", "Nonlocal correlation in the SCF; periodic cells only.")
         .value("vdw_df", NonlocalCorrelation::vdw_df)
         .value("vdw_df2", NonlocalCorrelation::vdw_df2)
-        .value("rvv10", NonlocalCorrelation::rvv10);
+        .value("rvv10", NonlocalCorrelation::rvv10)
+        .value("vv10", NonlocalCorrelation::vv10, "Original VV10, b=5.9 and C=0.0093, added to the selected XC.");
 }
 } // namespace
 
@@ -557,6 +568,11 @@ void bind_gpw(nb::module_& m)
         .def_ro("gapw_centers", &Summary::gapw_centers,
                 "Frozen populations and Hartree terms in atom order. Empty for GPW.")
         .def_ro("e_disp", &Summary::e_disp, "Dispersion contribution included in energy_ha, in Hartree.")
+        .def_ro("vv10_shape", &Summary::vv10_shape, "Fine mesh dimensions (x, y, z), or None without VV10.")
+        .def_ro("vv10_density", &Summary::vv10_density,
+                "Read-only total valence density in electrons/Bohr³, z fastest, or None without VV10.")
+        .def_ro("vv10_potential", &Summary::vv10_potential,
+                "Read-only VV10 potential in Ha, z fastest, or None without VV10.")
         .def_ro("mulliken_spin", &Summary::mulliken_spin,
                 "Alpha minus beta Mulliken populations in electrons, in atom "
                 "order. Empty for RKS.")
