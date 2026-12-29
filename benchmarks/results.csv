@@ -4,7 +4,7 @@ component.angle.charmm,cuda,,,,,LAMMPS,,4.18,,2026-12-28
 component.angle.cosine-squared,cpu,"50,653 atoms",1,,,LAMMPS 20250722,,1.00,,2026-12-27
 component.angle.fourier,cpu,"46,656 atoms",8,,,LAMMPS,,1.58,,2026-12-27
 component.angle.harmonic,cpu,"50,001 atoms",,,,LAMMPS 20250722,,1.63,,2026-12-27
-component.angle.mwlc,cpu,"46656 atoms, 23328 MWLC angles, density 0.8, 200 steps",1,AMD EPYC 9655 96-Core Processor,0.256939,LAMMPS 22 Jul 2025 Update 4,0.25328,0.99,d64f29422,2026-12-29
+component.angle.mwlc,cpu,"46656 atoms, 23328 mixed periodic MWLC angles, density 0.8, 200 steps",1,AMD EPYC 9655 96-Core Processor,0.245272,LAMMPS 22 Jul 2025 Update 4,0.31849,1.30,15ff0191a,2026-12-29
 component.barostat.berendsen,cpu,"50,000 atoms",,,,LAMMPS,,1.69,,2026-12-27
 component.barostat.mtk,cpu,"49,152 atoms",,,,LAMMPS,,1.46,,2026-12-27
 component.bond.fene-expand,cpu,,,,,LAMMPS,,1.20,,2026-12-27
