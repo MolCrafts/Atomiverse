@@ -1,2 +1,2 @@
 case,backend,system,threads,machine,seconds,reference,reference_seconds,speedup,commit,date
-md.ewald-group-group,cpu,"50000 monovalent ions, 0.04 per cubic angstrom, overlapping groups",1,AMD EPYC 9655 96-Core Processor,1.05576,LAMMPS 2025.7.22.4.0,34.7103,32.88,bc2ee16c0,2026-12-29
+md.ewald-group-group,cpu,"50000 monovalent ions, 0.04 per cubic angstrom, overlapping groups",1,AMD EPYC 9655 96-Core Processor,1.11021,LAMMPS 2025.7.22.4.0,38.5936,34.76,17e0cba66,2026-12-29
