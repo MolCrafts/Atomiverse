@@ -8,6 +8,16 @@ void bind_restricted_mp(nb::module_& m, const char* name, const char* descriptio
 {
     using Method = ReferenceRun<Solver, Reference, Check>;
     nb::class_<Method> method(m, name, description);
+    if constexpr (requires(Solver& solver) { solver.set_semicanonical(true); })
+    {
+        method
+            .def(
+                "set_semicanonical", [](Method& self, bool enabled) { self.solver.set_semicanonical(enabled); },
+                nb::arg("enabled"), "Rotate occupied and virtual spin orbitals and include unscaled singles.")
+            .def_prop_ro(
+                "semicanonical", [](const Method& self) { return self.solver.semicanonical(); },
+                "Whether to use semicanonical doubles and singles (default False).");
+    }
     if constexpr (requires(Solver& solver) { solver.set_spin_scaling(1.0, 1.0); })
     {
         method

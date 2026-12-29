@@ -129,4 +129,38 @@ class Stability
     const Method* mf_ = nullptr;
 };
 
+/// @brief Lowest Seeger–Pople curvatures of a real unrestricted determinant [Hartree].
+struct UHFStabilityResult
+{
+    double internal_eigenvalue;        ///< Real spin-preserving rotations [Ha].
+    double real_to_complex_eigenvalue; ///< Imaginary spin-preserving rotations [Ha].
+    double uhf_to_ghf_eigenvalue;      ///< Coupled spin-mixing rotations [Ha].
+
+    /// @brief Is the internal curvature at least −1e-5 Ha?
+    [[nodiscard]] bool internal_stable() const { return internal_eigenvalue >= -1e-5; }
+    /// @brief Is the complex curvature at least −1e-5 Ha?
+    [[nodiscard]] bool real_to_complex_stable() const { return real_to_complex_eigenvalue >= -1e-5; }
+    /// @brief Is the spin-mixing curvature at least −1e-5 Ha?
+    [[nodiscard]] bool uhf_to_ghf_stable() const { return uhf_to_ghf_eigenvalue >= -1e-5; }
+};
+
+/// @brief Diagnose the latest real, integer-occupied UHF solution without rotating its orbitals.
+template <>
+class Stability<UHF>
+{
+  public:
+    /// @brief Bind a UHF reference.
+    /// @param mf Method that must outlive this analysis.
+    explicit Stability(const UHF& mf) : mf_(mf) {}
+
+    /// @brief Search all three rotation spaces without point-group restrictions.
+    /// @return Lowest curvatures [Ha] with a −1e-5 Ha stability threshold.
+    /// @throws std::runtime_error Without a converged SCF or if Davidson fails.
+    /// @throws std::invalid_argument For unsupported Hamiltonians or empty rotation spaces.
+    [[nodiscard]] UHFStabilityResult run() const;
+
+  private:
+    const UHF& mf_;
+};
+
 } // namespace ATV::cpu::scf

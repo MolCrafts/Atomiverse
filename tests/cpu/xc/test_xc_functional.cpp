@@ -779,3 +779,105 @@ TEST(XcFunctional, EvaluateXcRejectsUnsupportedEndpoint)
     EXPECT_THROW(evaluate_xc(XCType::PBEsol, .2, 0, 0, 0, 0, false, PbeEndpoint::LowDensity), std::invalid_argument);
     EXPECT_THROW(evaluate_xc(XCType::PBE, .2, 0, 0, 0, 0, false, static_cast<PbeEndpoint>(99)), std::invalid_argument);
 }
+
+TEST(XcFunctional, RshExchangeParamsWb97x)
+{
+    // Chai & Head-Gordon, JCP 128, 084106 (2008), original ωB97X.
+    constexpr auto type = XCType::WB97X;
+    const auto params = rsh_exchange_params(type);
+    EXPECT_NEAR(params.alpha, 0.157706, 1e-15);
+    EXPECT_NEAR(params.beta, 0.842294, 1e-15);
+    EXPECT_DOUBLE_EQ(params.mu, 0.3);
+    EXPECT_DOUBLE_EQ(hybrid_pt2_fraction(type), 0.);
+    EXPECT_TRUE(is_gga(type));
+    using I = ATV::electronic::XcIngredients;
+    EXPECT_EQ(BuiltinXc(type).ingredients(), I::Rho | I::Sigma);
+}
+
+TEST(BuiltinXc, EvaluateBatchWb97x)
+{
+    using namespace ATV::electronic;
+    // PySCF 2.15.1 / LibXC 7.2.2, eval_xc(464, spin=1, deriv=1).
+    // Each input is (n_up,n_down,aa,ab,bb), followed by n*exc, vrho and vsigma.
+    struct Pin
+    {
+        double a, b, aa, ab, bb;
+        std::array<double, 6> expected;
+    };
+    const Pin pins[] = {
+        {0.4,
+         0.4,
+         0.0509,
+         0.0509,
+         0.0509,
+         {-0.4066574274282925, -0.7133920187345605, -0.7133920187345605, 0.027428495417303363, 0,
+          0.027428495417303363}},
+        {0.7,
+         0.12,
+         0.14,
+         -0.02,
+         0.059,
+         {-0.4677818634627085, -0.8483198740006631, -0.47478061037784913, 0.02221830113432309, 0,
+          -0.036284331429034984}},
+        {0.3,
+         0.2,
+         0,
+         0,
+         0,
+         {-0.2174400606549708, -0.6317839995408139, -0.5623425640526795, 0.19668887786143285, 0, 0.36676328062362773}},
+        {0, 0, 0, 0, 0, {}}};
+    const BuiltinXc functional(XCType::WB97X);
+    for (const auto& p : pins)
+    {
+        XcBatch in;
+        in.spin = p.a == p.b ? XcSpin::Restricted : XcSpin::Collinear;
+        in.rho_alpha = {&p.a, 1};
+        in.rho_beta = {&p.b, 1};
+        in.sigma_aa = {&p.aa, 1};
+        in.sigma_ab = {&p.ab, 1};
+        in.sigma_bb = {&p.bb, 1};
+        std::array<double, 6> values{};
+        XcOutput out{{values.data(), 1}, {&values[1], 1}, {&values[2], 1},
+                     {&values[3], 1},    {&values[4], 1}, {&values[5], 1}};
+        functional.evaluate(in, XcOrder::First, out);
+        double energy = 0;
+        XcOutput only{{&energy, 1}};
+        functional.evaluate(in, XcOrder::Energy, only);
+        EXPECT_DOUBLE_EQ(energy, values[0]);
+        const auto swap = evaluate_xc(XCType::WB97X, p.b, p.a, p.bb, p.ab, p.aa);
+        const std::array swapped{swap.energy_density, swap.vrho_beta, swap.vrho_alpha,
+                                 swap.vsigma_bb,      swap.vsigma_ab, swap.vsigma_aa};
+        for (std::size_t i = 0; i < values.size(); ++i)
+        {
+            EXPECT_NEAR(values[i], p.expected[i], 1e-12);
+            EXPECT_NEAR(swapped[i], p.expected[i], 1e-12);
+        }
+        if (p.a == 0.4)
+        {
+            // Unpolarized eval_xc(464) at (0.8,0.2,-0.4,0.06).
+            EXPECT_NEAR((values[1] + values[2]) / 2, -0.7133920187345605, 1e-12);
+            EXPECT_NEAR((values[3] + values[4] + values[5]) / 4, 0.013714247708651681, 1e-12);
+        }
+    }
+}
+
+TEST(XcFunctional, EvaluateXcWb97xPolarizedAndDiluteLimits)
+{
+    // PySCF 2.15.1 / LibXC 7.2.2, eval_xc(464, spin=1, deriv=1).
+    // Gradients (0.15,0.04,0) and zero, then (1e-6,0,0) and (0,2e-6,0).
+    // The absent-spin derivative exceeds 1e22. Use the common XC parity
+    // check on all six raw channels, including that derivative.
+    constexpr auto type = XCType::WB97X;
+    atv_test::xc::compare_pin(evaluate_xc(type, 0.4, 0, 0.0241, 0, 0),
+                              {-0.19017231005721252, -0.6780661094967013, -0.2712864729499108, 0.06729686755623739, 0,
+                               -1.8615469551477714e22},
+                              "empty beta", 0.4);
+    atv_test::xc::compare_pin(evaluate_xc(type, 0.4, 1e-14, 0.0241, 0, 0),
+                              {-0.19017231005721547, -0.6780661094967022, -0.27434579611849197, 0.06729686755623719, 0,
+                               -4.133358241340001e20},
+                              "minority beta", 0.4 + 1e-14);
+    atv_test::xc::compare_pin(
+        evaluate_xc(type, 1e-5, 2e-5, 1e-12, 0, 4e-12),
+        {-1.9833666657661825e-7, -0.012908136141144267, -0.011161827989701634, 928.3363487023526, 0, 8957.674395605698},
+        "dilute", 3e-5);
+}

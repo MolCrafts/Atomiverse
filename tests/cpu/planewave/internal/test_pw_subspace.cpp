@@ -128,3 +128,12 @@ TEST(PwSubspace, OrthonormalizeCompactsDependentColumnsAcrossPanels)
         }
     }
 }
+
+TEST(PwSubspace, OrthonormalizeEmptyPanelPreservesCachedProjection)
+{
+    std::vector<std::complex<ATV::AccReal>> basis;
+    std::vector<std::complex<ATV::AccReal>> projected{2.};
+    std::vector<double> scratch;
+    EXPECT_EQ(orthonormalize(basis, 1, 0, 0, scratch, false, 1e-12, nullptr, {}, projected), 0);
+    EXPECT_DOUBLE_EQ(projected[0].real(), 2.);
+}
