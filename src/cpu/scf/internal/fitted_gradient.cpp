@@ -15,7 +15,6 @@
 
 #include <xtensor-blas/xlinalg.hpp>
 
-#include "atomiverse/core/log.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/rys_eri_derivatives.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
@@ -213,7 +212,6 @@ class ShellPanel
 xt::xtensor<double, 2> DensityFitting::jk_gradient(const IntegralView& ints, const RealMatrix& alpha,
                                                    const RealMatrix* beta) const
 {
-    const auto start = LogClock::now();
     const int n = n_ao_;
     const int m = n_aux_;
     if (ints.n_ao_cart() != n || ints.shell_atom.size() != ints.shells.size() ||
@@ -243,8 +241,6 @@ xt::xtensor<double, 2> DensityFitting::jk_gradient(const IntegralView& ints, con
                                      metric_weight.data(), m);
     }
     linalg::internal::syrk_lower('N', m, 1, -1.0, q.data(), m, 1.0, metric_weight.data(), m);
-    ATV_DEBUG("[df] gradient occupied pairs ms={:.1f}", elapsed_ms(start));
-    const auto t_integrals = LogClock::now();
     const auto orb = blocks_from_shells(ints.shells);
     const auto aux = blocks_from_shells(aux_list_.shells);
     const DummyS dummy;
@@ -297,7 +293,6 @@ xt::xtensor<double, 2> DensityFitting::jk_gradient(const IntegralView& ints, con
             std::rethrow_exception(failures[i]);
         result += partial[i];
     }
-    ATV_DEBUG("[df] gradient derivative contractions ms={:.1f}", elapsed_ms(t_integrals));
     return result;
 }
 
