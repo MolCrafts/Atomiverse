@@ -11,7 +11,10 @@ namespace
 using namespace atv_perf;
 using namespace ATV::cpu::semiempirical;
 
-// atv_perf run --case semiempirical.dftb-d3-triclinic-cpu --variant atm --size 4 --threads 1 --steps 1
+// 4x4x4 urea (1024 atoms), mio-1-1, 22 Bohr. AMD EPYC 9655, one busy thread each.
+// Best of five alternating warm Python calc_forces and DFTB+ 26.1 runs.
+// BJ 40.4434 s vs 65.8705 s, BJ plus ATM 47.1990 s vs 84.6549 s (native 38.9549 s).
+// atv_perf run --case semiempirical.dftb-d3-triclinic-cpu --variant pair|atm --size 4 --threads 1 --steps 1
 ATV_PERF_CASE(s, {"semiempirical.dftb-d3-triclinic-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
