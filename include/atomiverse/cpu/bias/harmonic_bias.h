@@ -64,6 +64,7 @@ class HarmonicBias : public cpu::Bias
     Compact compact_ = nullptr;
     const RmsdCV* rmsd_ = nullptr;
     void invalidate_inputs(InputChange /*unused*/, const BuildContext& /*ctx*/) override;
+    double displacement(double value);
     double last_cv_ = 0.0;
     double last_u_ = 0.0;
 };
@@ -88,6 +89,13 @@ class HarmonicWindows final : public cpu::Bias
   private:
     void resolve(const Frame& frame);
     std::vector<std::shared_ptr<HarmonicBias>> windows_;
+    struct Entry
+    {
+        HarmonicBias* window;
+        int count;
+        int rows[4]{};
+    };
+    std::vector<Entry> entries_;
     TagIndex rows_;
     std::uint64_t revision_ = 0;
 };

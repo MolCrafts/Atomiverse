@@ -69,7 +69,73 @@ struct Outputs
     double *fx = nullptr, *fy = nullptr, *fz = nullptr;
 };
 thread_local Outputs out{};
+
+// Resolve once for the first active restraint. A group does not change
+// the Frame layout or the requested quantities between tuples.
+void resolve_outputs(Frame& f, Block* block, bool force, bool stress)
+{
+    if (out.revision != f.row_revision() || out.energy.stale())
+        out = {f.row_revision(), f.meta.ref(kEnergy), {}};
+    if (force)
+    {
+        auto& atoms = block ? *block : f.block(kAtom_fx.block);
+        if (out.owner != &atoms || out.generation != atoms.generation())
+        {
+            out.owner = nullptr;
+            out.fx = atoms.span(kAtom_fx).data();
+            out.fy = atoms.span(kAtom_fy).data();
+            out.fz = atoms.span(kAtom_fz).data();
+            out.generation = atoms.generation();
+            out.owner = &atoms;
+        }
+    }
+    if (stress && !out.stress.data())
+        out.stress = f.meta.ref(kStress);
+}
+
+template <int N>
+void scatter(const internal::Tuple& tuple, double scale, bool force, bool stress)
+{
+    if (stress)
+    {
+        md::Voigt6 virial;
+        tuple.geometry.virial(N, scale, virial.v);
+        virial.flush_to(out.stress.get());
+    }
+    if (!force)
+        return;
+    auto* fx = out.fx;
+    auto* fy = out.fy;
+    auto* fz = out.fz;
+    for (int i = 0; i < N; ++i)
+    {
+        const auto* g = tuple.geometry.gradient[i];
+        const int row = tuple.rows[i];
+        fx[row] += scale * g[0];
+        fy[row] += scale * g[1];
+        fz[row] += scale * g[2];
+    }
+}
 } // namespace
+
+double HarmonicBias::displacement(double value)
+{
+    last_cv_ = value;
+    if (!std::isfinite(last_cv_))
+        throw std::runtime_error("HarmonicBias: nonfinite collective variable");
+    // Signed distance to the allowed interval. At most one wall acts.
+    double d = 0.0;
+    if (lower_ && last_cv_ < *lower_)
+    {
+        d = last_cv_ - *lower_;
+    }
+    else if (upper_ && last_cv_ > *upper_)
+    {
+        d = last_cv_ - *upper_;
+    }
+    last_u_ = 0.5 * k_ * d * d;
+    return d;
+}
 
 void HarmonicBias::launch(const LaunchContext& ctx)
 {
@@ -86,7 +152,6 @@ void HarmonicBias::launch(const LaunchContext& ctx)
 // Keep the tuple extent visible through the virial and force contractions.
 // Only custom CVs need a dense gradient in Frame row order.
 template <class CV>
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel; each CV compiles only its own branches
 void HarmonicBias::launch_impl(const LaunchContext& ctx)
 {
     constexpr bool dense = std::is_same_v<CV, CollectiveVariable>;
@@ -96,92 +161,46 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
     const bool need_gradient = force || stress;
     Block* block = nullptr;
     internal::Tuple tuple{};
+    double value = 0.0;
     if constexpr (!dense)
     {
         block = &f.block(kAtom_x.block);
         tuple = internal::BuiltinCV::evaluate<CV>(*cv_, f, need_gradient, *block);
-        last_cv_ = tuple.geometry.value;
+        value = tuple.geometry.value;
     }
     else
     {
         if (!rmsd_ && need_gradient && grad_.size() < 3ULL * f.nlocal())
             throw std::runtime_error("HarmonicBias: rebuild after Frame capacity growth");
         auto* output = need_gradient ? grad_.data() : nullptr;
-        last_cv_ = rmsd_ ? rmsd_->residuals(f, output, true) : cv_->evaluate(f, output);
+        value = rmsd_ ? rmsd_->residuals(f, output, true) : cv_->evaluate(f, output);
     }
-    if (!std::isfinite(last_cv_))
-        throw std::runtime_error("HarmonicBias: nonfinite collective variable");
-    // Signed distance to the allowed interval. At most one wall acts.
-    double d = 0.0;
-    if (lower_ && last_cv_ < *lower_)
-    {
-        d = last_cv_ - *lower_;
-    }
-    else if (upper_ && last_cv_ > *upper_)
-    {
-        d = last_cv_ - *upper_;
-    }
-    last_u_ = 0.5 * k_ * d * d;
+    const double d = displacement(value);
     if (d == 0.0)
         return;
-    if (out.revision != f.row_revision() || out.energy.stale())
-        out = {f.row_revision(), f.meta.ref(kEnergy), {}};
+    resolve_outputs(f, block, force, stress);
     out.energy.get() += last_u_;
     const double scale = -k_ * d;
-    if (!need_gradient)
-        return;
-    if (force)
+    if constexpr (!dense)
     {
-        auto& atoms = block ? *block : f.block(kAtom_fx.block);
-        if (out.owner != &atoms || out.generation != atoms.generation())
+        scatter<internal::BuiltinCV::count<CV>>(tuple, scale, force, stress);
+    }
+    else if (rmsd_ && need_gradient)
+    {
+        rmsd_->add_bias(f, grad_.data(), last_cv_, scale,
+                        force ? md::ForceRows{out.fx, out.fy, out.fz} : md::ForceRows{},
+                        stress ? &out.stress.get() : nullptr);
+    }
+    else if (force)
+    {
+        const int n = f.nlocal();
+        for (int i = 0; i < n; ++i)
         {
-            out.owner = nullptr;
-            out.fx = atoms.span(kAtom_fx).data();
-            out.fy = atoms.span(kAtom_fy).data();
-            out.fz = atoms.span(kAtom_fz).data();
-            out.generation = atoms.generation();
-            out.owner = &atoms;
+            const auto* g = grad_.data() + 3 * static_cast<std::ptrdiff_t>(i);
+            out.fx[i] += scale * g[0];
+            out.fy[i] += scale * g[1];
+            out.fz[i] += scale * g[2];
         }
-    }
-    if (stress && !out.stress.data())
-        out.stress = f.meta.ref(kStress);
-    if constexpr (dense)
-    {
-        if (rmsd_)
-        {
-            rmsd_->add_bias(f, grad_.data(), last_cv_, scale,
-                            force ? md::ForceRows{out.fx, out.fy, out.fz} : md::ForceRows{},
-                            stress ? &out.stress.get() : nullptr);
-            return;
-        }
-    }
-    else if (stress)
-    {
-        md::Voigt6 virial;
-        tuple.geometry.virial(internal::BuiltinCV::count<CV>, scale, virial.v);
-        virial.flush_to(out.stress.get());
-    }
-    if (!force)
-        return;
-    auto* fx = out.fx;
-    auto* fy = out.fy;
-    auto* fz = out.fz;
-    int n = 0;
-    if constexpr (dense)
-    {
-        n = f.nlocal();
-    }
-    else
-    {
-        n = internal::BuiltinCV::count<CV>;
-    }
-    for (int i = 0; i < n; ++i)
-    {
-        const auto* g = !dense ? tuple.geometry.gradient[i] : grad_.data() + 3 * static_cast<std::ptrdiff_t>(i);
-        const int row = !dense ? tuple.rows[i] : i;
-        fx[row] += scale * g[0];
-        fy[row] += scale * g[1];
-        fz[row] += scale * g[2];
     }
 }
 
@@ -189,13 +208,15 @@ HarmonicWindows::HarmonicWindows(std::vector<std::shared_ptr<HarmonicBias>> wind
 {
     if (windows_.empty())
         throw std::invalid_argument("HarmonicWindows: provide at least one window");
+    entries_.reserve(windows_.size());
     for (const auto& window : windows_)
     {
         // Grouped dispatch calls the compact kernel directly, bypassing virtual build and launch.
-        const auto* bias = window.get();
+        auto* bias = window.get();
         if (!bias || typeid(*bias) != typeid(HarmonicBias))
             throw std::invalid_argument("HarmonicWindows: provide built-in HarmonicBias objects");
-        if (!internal::BuiltinCV::visit(*bias->cv_, [this](const auto& tags, auto) {
+        if (!internal::BuiltinCV::visit(*bias->cv_, [this, bias](const auto& tags, auto) {
+                entries_.push_back({bias, static_cast<int>(std::size(tags))});
                 for (auto tag : tags)
                     rows_.try_emplace(tag, -1);
             }))
@@ -205,14 +226,14 @@ HarmonicWindows::HarmonicWindows(std::vector<std::shared_ptr<HarmonicBias>> wind
 
 void HarmonicWindows::build(const BuildContext& ctx)
 {
-    revision_ = 0;
+    // An independent evaluation imports a fresh Frame. Reuse the plan
+    // only after comparing its entire owned tag sequence.
+    internal::owned_tags.tags.reserve(ctx.frame.nlocal());
     resolve(ctx.frame);
 }
 
 void HarmonicWindows::resolve(const Frame& frame)
 {
-    // Halo refreshes advance the revision even when every owned tag stayed
-    // in place. The individual tuples consume the same checked predecessor.
     if (internal::owned_tags.unchanged(frame, revision_))
     {
         revision_ = frame.row_revision();
@@ -234,11 +255,11 @@ void HarmonicWindows::resolve(const Frame& frame)
     }
     if (std::ranges::any_of(rows_, [](const auto& entry) { return entry.second < 0; }))
         throw std::runtime_error("HarmonicWindows: missing tag, provide all selected atoms locally");
-    for (const auto& window : windows_)
+    for (auto& entry : entries_)
     {
-        internal::BuiltinCV::visit(*window->cv_, [&]<class CV>(const auto&, std::type_identity<CV>) {
-            internal::BuiltinCV::bind<CV>(*window->cv_, rows_, frame.row_revision());
-            window->compact_ = &HarmonicBias::launch_impl<CV>;
+        internal::BuiltinCV::visit(*entry.window->cv_, [&](const auto& ids, auto) {
+            for (int i = 0; i < entry.count; ++i)
+                entry.rows[i] = rows_.at(ids[i]);
         });
     }
     revision_ = frame.row_revision();
@@ -248,8 +269,35 @@ void HarmonicWindows::launch(const LaunchContext& ctx)
 {
     if (revision_ != ctx.frame.row_revision())
         resolve(ctx.frame);
-    for (const auto& window : windows_)
-        (window.get()->*window->compact_)(ctx);
+    auto& frame = ctx.frame;
+    auto& atoms = frame.block(kAtom_x.block);
+    const auto& columns = internal::positions(frame, atoms);
+    const bool force = ctx.forces_requested;
+    const bool stress = ctx.stress_requested;
+    bool resolved = false;
+    const auto apply = [&]<int N>(const Entry& entry) {
+        const auto tuple = internal::compact<N>(frame, columns, entry.rows, force || stress);
+        auto& window = *entry.window;
+        const double d = window.displacement(tuple.geometry.value);
+        if (d == 0.0)
+            return;
+        if (!resolved)
+        {
+            resolve_outputs(frame, &atoms, force, stress);
+            resolved = true;
+        }
+        out.energy.get() += window.last_u_;
+        scatter<N>(tuple, -window.k_ * d, force, stress);
+    };
+    for (const auto& entry : entries_)
+    {
+        if (entry.count == 2)
+            apply.template operator()<2>(entry);
+        else if (entry.count == 3)
+            apply.template operator()<3>(entry);
+        else
+            apply.template operator()<4>(entry);
+    }
 }
 
 } // namespace ATV::cpu::bias

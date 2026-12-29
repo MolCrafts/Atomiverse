@@ -278,15 +278,9 @@ struct TuplePositions
 
 inline thread_local TuplePositions tuple_positions{};
 
-template <int N>
-[[gnu::always_inline]] inline Tuple compact(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
-                                            std::uint64_t& revision, bool derivatives, const Block* block = nullptr)
+inline const TuplePositions& positions(const Frame& frame, const Block& atoms)
 {
-    if (!revision)
-        throw std::runtime_error("CV: build() not called");
-    if (revision != frame.row_revision())
-        resolve(frame, tags, rows, revision);
-    const auto& atoms = block ? *block : frame.block(kAtom_x.block);
+    const auto revision = frame.row_revision();
     auto& columns = tuple_positions;
     if (columns.revision != revision || columns.owner != &atoms || columns.generation != atoms.generation())
     {
@@ -297,6 +291,14 @@ template <int N>
                    atoms.span(kAtom_y).data(),
                    atoms.span(kAtom_z).data()};
     }
+    return columns;
+}
+
+// The caller has resolved the N rows and checked the column generation.
+template <int N>
+[[gnu::always_inline]] inline Tuple compact(const Frame& frame, const TuplePositions& columns, const int* rows,
+                                            bool derivatives)
+{
     const auto* x = columns.x;
     const auto* y = columns.y;
     const auto* z = columns.z;
@@ -320,6 +322,18 @@ template <int N>
                                           : "DihedralCV: collinear dihedral (undefined φ)");
     }
     return result;
+}
+
+template <int N>
+[[gnu::always_inline]] inline Tuple compact(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
+                                            std::uint64_t& revision, bool derivatives, const Block* block = nullptr)
+{
+    if (!revision)
+        throw std::runtime_error("CV: build() not called");
+    if (revision != frame.row_revision())
+        resolve(frame, tags, rows, revision);
+    const auto& atoms = block ? *block : frame.block(kAtom_x.block);
+    return compact<N>(frame, positions(frame, atoms), rows, derivatives);
 }
 
 // Select once at setup. Subclasses may override evaluate() and must not
@@ -352,16 +366,6 @@ struct BuiltinCV
             return false;
         }
         return true;
-    }
-
-    // A collection of windows resolves the union of its tags once per row revision.
-    template <class CV>
-    static void bind(const CollectiveVariable& base, const TagIndex& rows, std::uint64_t revision)
-    {
-        const auto& cv = static_cast<const CV&>(base);
-        for (int i = 0; i < count<CV>; ++i)
-            cv.rows_[i] = rows.at(cv.tags_[i]);
-        cv.revision_ = revision;
     }
 
     template <class CV>

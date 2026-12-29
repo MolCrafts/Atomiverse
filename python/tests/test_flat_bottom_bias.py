@@ -184,6 +184,26 @@ def test_windows_retains_live_diagnostics():
     assert frame.meta["energy"] == pytest.approx(4, rel=1e-8)
 
 
+@needs("ATV_BUILD_PATH")
+def test_group_rechecks_tags_and_refreshes_positions():
+    distance = atv.bias.HarmonicBias(atv.bias.DistanceCV(1, 2), 2, upper=1)
+    angle = atv.bias.HarmonicBias(atv.bias.AngleCV(1, 2, 3), 2, lower=pi)
+    group = atv.bias.HarmonicWindows([distance, angle])
+    driver = atv.Evaluate(units="real").set_evaluator(group)
+    # Right angle with one arm along x. Only the distance contributes along x at atom 1.
+    for tags, arm in [([1, 2, 3], 2), ([1, 2, 3], 3), ([3, 1, 2], 4)]:
+        xyz = {1: [arm, 0, 0], 2: [0, 0, 0], 3: [0, 1, 0]}
+        frame = _frame(tags, [xyz[tag] for tag in tags])
+        driver.run(frame)
+        assert frame.meta["energy"] == pytest.approx((arm - 1) ** 2 + (pi / 2) ** 2, rel=1e-8)
+        assert frame["atoms"]["fx"][tags.index(1)] == pytest.approx(-2 * (arm - 1), rel=1e-8)
+        assert angle.last_cv() == pytest.approx(pi / 2, rel=1e-8)
+    with pytest.raises(RuntimeError, match="missing tag"):
+        driver.run(_frame([3, 4, 2], [[0, 1, 0], [4, 0, 0], [0, 0, 0]]))
+    driver.run(frame)
+    assert distance.last_cv() == pytest.approx(4, rel=1e-8)
+
+
 @needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
 @pytest.mark.parametrize("grouped", [False, True])
 def test_md_accumulates_walls(grouped):

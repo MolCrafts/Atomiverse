@@ -434,7 +434,8 @@ NB_MODULE(_atomiverse, m)
                 if (std::is_same_v<ATV::StorageReal, double> && !components.empty() &&
                     std::ranges::all_of(components, [&](const ATV::cpu::Component* c) {
                         using namespace ATV::cpu;
-                        return dynamic_cast<const bias::HarmonicBias*>(c) || standard_stage(c);
+                        return dynamic_cast<const bias::HarmonicBias*>(c) ||
+                               dynamic_cast<const bias::HarmonicWindows*>(c) || standard_stage(c);
                     }))
                 {
                     special = SpecialList::omit;
