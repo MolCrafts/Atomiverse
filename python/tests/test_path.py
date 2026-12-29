@@ -113,6 +113,7 @@ def test_string_run_keeps_callable_and_isolates_frames():
 
     class Flat:
         def __call__(self, frame):
+            assert string.n_images == 3
             assert "vx" not in frame["atoms"]
             positions.append(frame["atoms"]["x"][1])
             frame.meta["energy"] = 3.0
@@ -227,6 +228,29 @@ def check_well_image(band, index, x, y, energy, fx):
     )
     for actual, expected in zip(observed, [x, y, 0, energy, energy, fx, -y, 0], strict=True):
         assert actual == pytest.approx(expected, rel=1e-8, abs=0 if expected else 1e-10)
+
+
+def test_growing_string_controls_are_read_only():
+    controls = {"spacing": 0.3, "step": 0.25, "max_iter": 2**32, "f_tol": 1 / 16}
+    band = atv.path.GrowingString(**controls)
+    for name, value in controls.items():
+        assert getattr(band, name) == value
+        with pytest.raises(AttributeError):
+            setattr(band, name, 1)
+
+
+def test_growing_string_callback_cannot_read_image_count():
+    band = atv.path.GrowingString(1.0)
+
+    def surface(frame):
+        with pytest.raises(RuntimeError, match="already running"):
+            _ = band.n_images
+        double_well(frame)
+
+    band.set_evaluator(surface)
+    assert band.n_images == 0
+    band.run(*growing_endpoints())
+    assert band.n_images == 3
 
 
 @pytest.mark.parametrize("spacing, half", [(0.25, 4), (0.3, 4), (0.5, 2), (1.0, 1)])

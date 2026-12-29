@@ -93,7 +93,14 @@ auto bind_string(nb::module_& m, const char* name)
     {
         cls.def(nb::init<double, double, BigInt, double>(), nb::arg("spacing"), nb::arg("step") = 0.01,
                 nb::arg("max_iter") = 200, nb::arg("f_tol") = 0.05)
-            .def_prop_ro("spacing", [](const PythonString& s) { return s.method.spacing(); })
+            .def_prop_ro(
+                "spacing", [](const PythonString& s) { return s.method.spacing(); }, "Growth distance.")
+            .def_prop_ro(
+                "step", [](const PythonString& s) { return s.method.step(); }, "Maximum step in length/force.")
+            .def_prop_ro(
+                "max_iter", [](const PythonString& s) { return s.method.max_iter(); }, "Total sweep budget.")
+            .def_prop_ro(
+                "f_tol", [](const PythonString& s) { return s.method.f_tol(); }, "Normal force threshold.")
             .def_prop_ro(
                 "joined",
                 [](const PythonString& s) {
@@ -152,7 +159,8 @@ auto bind_string(nb::module_& m, const char* name)
                          return s.method.converged();
                      })
         .def_prop_ro("n_images", [](const PythonString& s) {
-            s.require_idle();
+            if constexpr (growing)
+                s.require_idle();
             return s.method.n_images();
         });
     return cls;
