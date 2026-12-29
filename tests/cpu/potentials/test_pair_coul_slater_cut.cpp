@@ -100,9 +100,8 @@ TEST(PairCoulSlaterCut, LaunchResolvesOverlapAndSeriesBoundary)
         pair.launch({ctx, frame, 0, 0, true, true});
         const long double x = frame.span(kAtom_x)[1];
         const long double h = std::exp(-x);
-        const double energy = static_cast<double>(x < 1e-8L ? -0.5 : ((1 + x / 2) * h - 1) / x);
-        const double force =
-            static_cast<double>(x < 1e-8L ? x / 6 - x * x / 8 : (1 - (1 + x + x * x / 2) * h) / (x * x));
+        const auto energy = static_cast<double>(x < 1e-8L ? -0.5 : ((1 + x / 2) * h - 1) / x);
+        const auto force = static_cast<double>(x < 1e-8L ? x / 6 - x * x / 8 : (1 - (1 + x + x * x / 2) * h) / (x * x));
         EXPECT_NEAR(frame.meta.get(kEnergy), energy, 1e-13);
         EXPECT_NEAR(frame.span(kAtom_fx)[0], force, 1e-10 * force);
         EXPECT_NEAR(frame.span(kAtom_fx)[1], -force, 1e-10 * force);

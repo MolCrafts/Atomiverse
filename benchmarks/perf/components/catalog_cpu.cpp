@@ -39,6 +39,11 @@ constexpr Workload kChargedLiquid{[](int side) {
                                       return frame;
                                   },
                                   36, 100, 0.002};
+
+// Public single points, distinct from the native MD case below. One warmed thread each, best of five alternating
+// Evaluate.run(frame) and LAMMPS 22 Jul 2025 Update 4 run 0 post no calls, rebuilding lists. Same 46,656-site
+// binary liquid (300 LJ NVT steps at T=1.2, density 0.8, charges ±0.75, decay 0.8, cutoff 3, skin 0.3).
+// AMD EPYC 9655, load 71.4. Atomiverse 0.032898 s, LAMMPS 0.108077 s, 3.29x faster than LAMMPS.
 ATV_COMPONENT("pair.coul-slater-cut", kChargedLiquid, backend::PairCoulSlaterCut{0.8, 3});
 } // namespace
 } // namespace atv_perf::component
