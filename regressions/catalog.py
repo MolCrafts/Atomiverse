@@ -169,7 +169,7 @@ def ump2():
     ref = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-12, max_iter=200)
     ref.set_init_guess("minao")
     ref.set_convergence(1e-12, residual=1e-11)
-    ref.set_diis(6, start=1)
+    ref.set_diis(3, start=1)
     ref.set_damping(0)
     return atv.scf.MP2(ref)
 
