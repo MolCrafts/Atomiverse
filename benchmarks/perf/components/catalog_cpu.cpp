@@ -41,6 +41,7 @@
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_damped_coulomb.h"
 #include "atomiverse/cpu/potentials/pair_dpd.h"
+#include "atomiverse/cpu/potentials/pair_gauss.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"
@@ -124,6 +125,14 @@ cpu::DihedralTable tabulated_dihedral()
 }
 
 // Pair terms
+ATV_COMPONENT("pair.gauss", kSdkLiquid,
+              backend::PairGauss{{{{0, 0}, {1.7, 0.49}},
+                                  {{0, 1}, {1.1, 0.72, 2.7}},
+                                  {{0, 2}, {-1.2, 1.1, 2.8}},
+                                  {{1, 1}, {-0.85, 1.21, 2.5}},
+                                  {{1, 2}, {0.9, 0.91, 2.9}},
+                                  {{2, 2}, {-1.4, 0.81}}},
+                                 3.0});
 #ifdef ATV_HAS_CLASS2
 ATV_COMPONENT("pair.lj-class2-soft", kLiquid, backend::PairLJClass2Soft{1, 1, 3, 0.5, 2, 0.375});
 #endif
