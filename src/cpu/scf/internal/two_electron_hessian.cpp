@@ -28,22 +28,22 @@ namespace ATV::cpu::scf
 namespace
 {
 
-/// t-index dimension of the local Hermite E tables: t ≤ ai + bj with
-/// ai ≤ kMaxLOrbital + 2 (second-derivative raise) and bj ≤ kMaxLOrbital.
-constexpr int kD2EDim = 2 * kMaxLOrbital + 3 + 2; // 11 for f-shells
+constexpr int kSuper = 12; // four centers, three axes each
 
-/// Supermatrix dimension of one quartet's second-derivative block:
-/// 4 centers × 3 axes.
-constexpr int kSuper = 12;
-
-// McMurchie-Davidson coefficients depend only on a primitive pair, not
-// the other two centers. Tabulate up to two raises once per pair and
-// share the immutable rows across all quartets in this geometry.
+// McMurchie-Davidson coefficients and their center derivatives depend only
+// on a primitive pair. Keep the pair exponential in the quartet prefactor,
+// but include its derivatives via the Gaussian raising/lowering identity.
 class HermitePair
 {
   public:
+    struct Term
+    {
+        double value, a, b, aa, ab, bb;
+    };
+
     HermitePair(const native::ShellBlock& a, const native::ShellBlock& b)
-        : na_(a.l + 3), nb_(b.l + 3), rows_(static_cast<std::size_t>(a.n_prim) * b.n_prim * 3 * na_ * nb_ * kD2EDim, 0.)
+        : na_(a.l + 1), nb_(b.l + 1), width_(a.l + b.l + 3),
+          rows_(static_cast<std::size_t>(a.n_prim) * b.n_prim * 3 * na_ * nb_ * width_)
     {
         for (int i = 0; i < a.n_prim; ++i)
         {
@@ -53,42 +53,167 @@ class HermitePair
                 for (int d = 0; d < 3; ++d)
                 {
                     const double center = (a.alpha[i] * a.center[d] + b.alpha[j] * b.center[d]) / gamma;
-                    auto* base = rows_.data() + offset(i * b.n_prim + j, d);
-                    base[0] = 1.;
-                    for (int u = 0; u < na_; ++u)
-                    {
-                        for (int v = 0; v < nb_; ++v)
-                        {
-                            if ((u == 0 && v == 0) || u + v > a.l + b.l + 2)
-                                continue;
-                            auto* row = base + (u * nb_ + v) * std::ptrdiff_t{kD2EDim};
-                            const auto* prev = row - (v ? 1 : nb_) * std::ptrdiff_t{kD2EDim};
-                            const double shift = center - (v ? b.center[d] : a.center[d]);
-                            for (int t = 0; t <= u + v; ++t)
-                                row[t] = (t ? 0.5 / gamma * prev[t - 1] : 0.) + shift * prev[t] + (t + 1) * prev[t + 1];
-                        }
-                    }
+                    tabulate(center - a.center[d], center - b.center[d], gamma, 2 * a.alpha[i],
+                             rows_.data() + offset(i * b.n_prim + j, d, 0, 0));
                 }
             }
         }
     }
-    const double* operator()(int primitive, int axis, int i, int j) const
+
+    const Term* operator()(int primitive, int axis, int i, int j) const
     {
-        return rows_.data() + offset(primitive, axis) + (i * nb_ + j) * std::ptrdiff_t{kD2EDim};
+        return rows_.data() + offset(primitive, axis, i, j);
     }
 
   private:
-    [[nodiscard]] std::size_t offset(int primitive, int axis) const
+    void tabulate(double pa, double pb, double gamma, double twice_alpha, Term* base) const
     {
-        return (static_cast<std::size_t>(primitive) * 3 + axis) * na_ * nb_ * std::ptrdiff_t{kD2EDim};
+        // Raise A by at most two. One extra t slot supplies the recurrence's zero boundary.
+        double e[kMaxLOrbital + 3][kMaxLOrbital + 1][2 * kMaxLOrbital + 4] = {};
+        e[0][0][0] = 1.;
+        for (int i = 0; i < na_ + 2; ++i)
+        {
+            for (int j = 0; j < nb_; ++j)
+            {
+                if (i == 0 && j == 0)
+                    continue;
+                const auto* prev = j ? e[i][j - 1] : e[i - 1][j];
+                for (int t = 0; t <= i + j; ++t)
+                    e[i][j][t] = (t ? 0.5 / gamma * prev[t - 1] : 0.) + (j ? pb : pa) * prev[t] + (t + 1) * prev[t + 1];
+            }
+        }
+        for (int i = 0; i < na_; ++i)
+        {
+            for (int j = 0; j < nb_; ++j)
+            {
+                auto* row = base + (i * nb_ + j) * static_cast<std::ptrdiff_t>(width_);
+                for (int t = 0; t <= i + j + 2; ++t)
+                {
+                    auto& x = row[t];
+                    x.value = e[i][j][t];
+                    x.a = twice_alpha * e[i + 1][j][t] - (i ? i * e[i - 1][j][t] : 0.);
+                    x.aa = twice_alpha * (twice_alpha * e[i + 2][j][t] - (2 * i + 1) * x.value) +
+                           (i > 1 ? i * (i - 1) * e[i - 2][j][t] : 0.);
+                    // Translating both centers differentiates the Hermite Gaussian,
+                    // so (dA + dB) shifts its coefficient by one order.
+                    x.b = (t ? row[t - 1].value : 0.) - x.a;
+                    x.ab = (t ? row[t - 1].a : 0.) - x.aa;
+                    x.bb = (t ? row[t - 1].b : 0.) - x.ab;
+                }
+            }
+        }
     }
-    int na_, nb_;
-    std::vector<double> rows_;
+
+    [[nodiscard]] std::size_t offset(int primitive, int axis, int i, int j) const
+    {
+        return (((static_cast<std::size_t>(primitive) * 3 + axis) * na_ + i) * nb_ + j) * width_;
+    }
+    int na_, nb_, width_;
+    std::vector<Term> rows_;
 };
 
-/// Max per-axis contraction index of one side (bra or ket) after a +2
-/// raise: l + l + 2 ≤ 2·kMaxLOrbital + 2, so dimension 2·kMaxLOrbital + 3.
-constexpr int kSideDim = 2 * kMaxLOrbital + 3; // 9 for f-shells
+// Along each axis R depends on the sum of the bra and ket orders. Convolve
+// F[n] = sum_{t+u=n} (-1)^u Eab[t] Ecd[u] before touching the Coulomb table.
+// The ten channels are the value, A/B/C gradients and upper triangle of
+// the same-axis Hessian. Only the last six can reach order L_axis + 2.
+struct AxisTerm
+{
+    double value;
+    double first[3];
+    double second[6];
+};
+
+void convolve_axis(AxisTerm* out, const HermitePair::Term* bra, int left, const HermitePair::Term* ket, int right)
+{
+    const int last = left + right + 2;
+    std::fill_n(out, last + 1, AxisTerm{});
+    for (int u = 0; u <= right + 2; ++u)
+    {
+        const double sign = (u & 1) ? -1. : 1.;
+        const double k = sign * ket[u].value;
+        const double c = sign * ket[u].a;
+        const double cc = sign * ket[u].aa;
+        for (int t = 0; t <= std::min(left + 2, last - u); ++t)
+        {
+            const auto& b = bra[t];
+            auto& f = out[t + u];
+            f.value += b.value * k;
+            f.first[0] += b.a * k;
+            f.first[1] += b.b * k;
+            f.first[2] += b.value * c;
+            f.second[0] += b.aa * k;
+            f.second[1] += b.ab * k;
+            f.second[2] += b.a * c;
+            f.second[3] += b.bb * k;
+            f.second[4] += b.b * c;
+            f.second[5] += b.value * cc;
+        }
+    }
+}
+
+// Cycle (x,y,z), (y,z,x), (z,x,y). Each pass contracts the undifferentiated
+// last axis once for six same-axis and nine mixed-axis entries. The work
+// in R is O((Lx+3)(Ly+3)(Lz+3)) per Cartesian tuple, with no six-index sum.
+class QuartetCurvature
+{
+  public:
+    void add(const AxisTerm (&f)[3][4 * kMaxLOrbital + 3], const int* orders, const double* coulomb, int dim,
+             double weight)
+    {
+        const int stride[3] = {dim * dim, dim, 1};
+        for (int x = 0; x < 3; ++x)
+        {
+            const int y = (x + 1) % 3;
+            const int z = (x + 2) % 3;
+            for (int t = 0; t <= orders[x] + 2; ++t)
+            {
+                double plain = 0.;
+                double first[3] = {};
+                // At the last t only the same-axis term survives. Never read
+                // a Coulomb coefficient beyond the total order L + 2.
+                const int last = orders[y] + (t < orders[x] + 2);
+                for (int u = 0; u <= last; ++u)
+                {
+                    const auto* r = coulomb + t * stride[x] + u * stride[y];
+                    double reduced = 0.;
+                    for (int v = 0; v <= orders[z]; ++v)
+                        reduced += f[z][v].value * r[v * stride[z]];
+                    plain += f[y][u].value * reduced;
+                    for (int j = 0; j < 3; ++j)
+                        first[j] += f[y][u].first[j] * reduced;
+                }
+                for (int k = 0; k < 6; ++k)
+                    same_[x][k] += weight * plain * f[x][t].second[k];
+                for (int i = 0; i < 3; ++i)
+                    for (int j = 0; j < 3; ++j)
+                        mixed_[x][i][j] += weight * f[x][t].first[i] * first[j];
+            }
+        }
+    }
+
+    void write_upper(double* matrix) const
+    {
+        for (int x = 0; x < 3; ++x)
+        {
+            int k = 0;
+            for (int i = 0; i < 3; ++i)
+            {
+                const int row = 3 * i + x;
+                for (int j = i; j < 3; ++j)
+                    matrix[row * kSuper + 3 * j + x] = same_[x][k++];
+                for (int j = 0; j < 3; ++j)
+                {
+                    const int col = 3 * j + (x + 1) % 3;
+                    matrix[std::min(row, col) * kSuper + std::max(row, col)] = mixed_[x][i][j];
+                }
+            }
+        }
+    }
+
+  private:
+    double same_[3][6] = {};
+    double mixed_[3][3][3] = {};
+};
 
 /// @brief Density-weighted second derivatives of one shell quartet.
 /// Weight each AO tuple once and contract into the 45 independent A/B/C
@@ -99,6 +224,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                 const native::ShellBlock& D, const HermitePair& bra, const HermitePair& ket,
                                 const std::vector<double>& weights, double* M, std::vector<double>& R_scratch)
 {
+    QuartetCurvature curvature;
     const int na = A.n_cart;
     const int nb = B.n_cart;
     const int nc = C.n_cart;
@@ -207,310 +333,32 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                         }
                     }
 
-                    const auto EB = [&](int axis, int i, int j) { return bra(p * B.n_prim + q, axis, i, j); };
-                    const auto EK = [&](int axis, int i, int j) { return ket(r * D.n_prim + s, axis, i, j); };
-
-                    // Per-AO-combo assembly.
                     for (int ia = 0; ia < na; ++ia)
                     {
-                        const int* a = compsA[ia];
                         for (int ib = 0; ib < nb; ++ib)
                         {
-                            const int* b = compsB[ib];
                             for (int ic = 0; ic < nc; ++ic)
                             {
-                                const int* c = compsC[ic];
                                 for (int id = 0; id < nd; ++id)
                                 {
-                                    const int* dd = compsD[id];
                                     const int combo = ((ia * nb + ib) * nc + ic) * nd + id;
                                     const double weight = weights[combo] * pref;
-                                    if (weight == 0.0)
+                                    if (weight == 0.)
                                         continue;
 
-                                    // Per-axis vectors: base + derivatives.
-                                    double vA[3][kD2EDim];
-                                    double vB[3][kD2EDim];
-                                    double vAA[3][kD2EDim];
-                                    double vBB[3][kD2EDim];
-                                    double vAB[3][kD2EDim];
-                                    double vC[3][kD2EDim];
-                                    double vCC[3][kD2EDim];
-                                    const double* Eb0[3];
-                                    const double* Ek0[3];
+                                    AxisTerm f[3][4 * kMaxLOrbital + 3];
+                                    int orders[3];
                                     for (int d = 0; d < 3; ++d)
                                     {
-                                        const int ax = a[d];
-                                        const int bx = b[d];
-                                        const int cx = c[d];
-                                        const int dx = dd[d];
-                                        Eb0[d] = EB(d, ax, bx);
-                                        Ek0[d] = EK(d, cx, dx);
-                                        const double* Ap1 = EB(d, ax + 1, bx);
-                                        const double* Am1 = (ax > 0) ? EB(d, ax - 1, bx) : nullptr;
-                                        const double* Bp1 = EB(d, ax, bx + 1);
-                                        const double* Bm1 = (bx > 0) ? EB(d, ax, bx - 1) : nullptr;
-                                        const double* Ap2 = EB(d, ax + 2, bx);
-                                        const double* Am2 = (ax > 1) ? EB(d, ax - 2, bx) : nullptr;
-                                        const double* Bp2 = EB(d, ax, bx + 2);
-                                        const double* Bm2 = (bx > 1) ? EB(d, ax, bx - 2) : nullptr;
-                                        const double* ApBp = EB(d, ax + 1, bx + 1);
-                                        const double* ApBm = (bx > 0) ? EB(d, ax + 1, bx - 1) : nullptr;
-                                        const double* AmBp = (ax > 0) ? EB(d, ax - 1, bx + 1) : nullptr;
-                                        const double* AmBm = (ax > 0 && bx > 0) ? EB(d, ax - 1, bx - 1) : nullptr;
-                                        const double* Cp1 = EK(d, cx + 1, dx);
-                                        const double* Cm1 = (cx > 0) ? EK(d, cx - 1, dx) : nullptr;
-                                        const double* Cp2 = EK(d, cx + 2, dx);
-                                        const double* Cm2 = (cx > 1) ? EK(d, cx - 2, dx) : nullptr;
-                                        for (int t = 0; t < kD2EDim; ++t)
-                                        {
-                                            vA[d][t] = 2.0 * aa * Ap1[t] - (Am1 ? ax * Am1[t] : 0.0);
-                                            vB[d][t] = 2.0 * ab * Bp1[t] - (Bm1 ? bx * Bm1[t] : 0.0);
-                                            vAA[d][t] = 4.0 * aa * aa * Ap2[t] - 2.0 * aa * (2 * ax + 1) * Eb0[d][t] +
-                                                        (Am2 ? ax * (ax - 1) * Am2[t] : 0.0);
-                                            vBB[d][t] = 4.0 * ab * ab * Bp2[t] - 2.0 * ab * (2 * bx + 1) * Eb0[d][t] +
-                                                        (Bm2 ? bx * (bx - 1) * Bm2[t] : 0.0);
-                                            vAB[d][t] = 4.0 * aa * ab * ApBp[t] -
-                                                        (ApBm ? 2.0 * aa * bx * ApBm[t] : 0.0) -
-                                                        (AmBp ? 2.0 * ab * ax * AmBp[t] : 0.0) +
-                                                        (AmBm ? static_cast<double>(ax * bx) * AmBm[t] : 0.0);
-                                            vC[d][t] = 2.0 * ac * Cp1[t] - (Cm1 ? cx * Cm1[t] : 0.0);
-                                            vCC[d][t] = 4.0 * ac * ac * Cp2[t] - 2.0 * ac * (2 * cx + 1) * Ek0[d][t] +
-                                                        (Cm2 ? cx * (cx - 1) * Cm2[t] : 0.0);
-                                        }
+                                        const int a = compsA[ia][d];
+                                        const int b = compsB[ib][d];
+                                        const int c = compsC[ic][d];
+                                        const int e = compsD[id][d];
+                                        orders[d] = a + b + c + e;
+                                        convolve_axis(f[d], bra(p * B.n_prim + q, d, a, b), a + b,
+                                                      ket(r * D.n_prim + s, d, c, e), c + e);
                                     }
-
-                                    const int braP[3] = {a[0] + b[0], a[1] + b[1], a[2] + b[2]};
-                                    const int ketP[3] = {c[0] + dd[0], c[1] + dd[1], c[2] + dd[2]};
-
-                                    // Ket-contracted partial (plain ket,
-                                    // sign folded in): Gket[t][u][v].
-                                    double Gket[kSideDim][kSideDim][kSideDim];
-                                    for (int t = 0; t <= braP[0] + 2; ++t)
-                                    {
-                                        for (int u = 0; u <= braP[1] + 2; ++u)
-                                        {
-                                            for (int v = 0; v <= braP[2] + 2 && t + u + v <= A.l + B.l + 2; ++v)
-                                            {
-                                                double acc = 0.0;
-                                                for (int tau = 0; tau <= ketP[0]; ++tau)
-                                                {
-                                                    for (int nu = 0; nu <= ketP[1]; ++nu)
-                                                    {
-                                                        for (int ph = 0; ph <= ketP[2]; ++ph)
-                                                        {
-                                                            const double e2 = Ek0[0][tau] * Ek0[1][nu] * Ek0[2][ph];
-                                                            if (e2 == 0.0)
-                                                                continue;
-                                                            const int sg = ((tau + nu + ph) & 1) ? -1 : 1;
-                                                            acc += sg * e2 * Rat(0, t + tau, u + nu, v + ph);
-                                                        }
-                                                    }
-                                                }
-                                                Gket[t][u][v] = acc;
-                                            }
-                                        }
-                                    }
-
-                                    // Bra-contracted partial (plain bra, no
-                                    // sign): Hbra[tau][nu][phi].
-                                    double Hbra[kSideDim][kSideDim][kSideDim];
-                                    for (int tau = 0; tau <= ketP[0] + 2; ++tau)
-                                    {
-                                        for (int nu = 0; nu <= ketP[1] + 2; ++nu)
-                                        {
-                                            for (int ph = 0; ph <= ketP[2] + 2 && tau + nu + ph <= C.l + D.l + 2; ++ph)
-                                            {
-                                                double acc = 0.0;
-                                                for (int t = 0; t <= braP[0]; ++t)
-                                                {
-                                                    for (int u = 0; u <= braP[1]; ++u)
-                                                    {
-                                                        for (int v = 0; v <= braP[2]; ++v)
-                                                        {
-                                                            const double e1 = Eb0[0][t] * Eb0[1][u] * Eb0[2][v];
-                                                            if (e1 == 0.0)
-                                                                continue;
-                                                            acc += e1 * Rat(0, t + tau, u + nu, v + ph);
-                                                        }
-                                                    }
-                                                }
-                                                Hbra[tau][nu][ph] = acc;
-                                            }
-                                        }
-                                    }
-
-                                    // Bra-derivative partials K[X][i]
-                                    // (X = A(0) or B(1), first-derivative
-                                    // vector on axis i; ket indices free
-                                    // to +1).
-                                    double Kbuf[2][3][kSideDim][kSideDim][kSideDim];
-                                    for (int X = 0; X < 2; ++X)
-                                    {
-                                        for (int i = 0; i < 3; ++i)
-                                        {
-                                            const double* wx = (i == 0) ? (X == 0 ? vA[0] : vB[0]) : Eb0[0];
-                                            const double* wy = (i == 1) ? (X == 0 ? vA[1] : vB[1]) : Eb0[1];
-                                            const double* wz = (i == 2) ? (X == 0 ? vA[2] : vB[2]) : Eb0[2];
-                                            const int bx = braP[0] + (i == 0 ? 1 : 0);
-                                            const int by = braP[1] + (i == 1 ? 1 : 0);
-                                            const int bz = braP[2] + (i == 2 ? 1 : 0);
-                                            for (int tau = 0; tau <= ketP[0] + 1; ++tau)
-                                            {
-                                                for (int nu = 0; nu <= ketP[1] + 1; ++nu)
-                                                {
-                                                    for (int ph = 0;
-                                                         ph <= ketP[2] + 1 && tau + nu + ph <= C.l + D.l + 1; ++ph)
-                                                    {
-                                                        double acc = 0.0;
-                                                        for (int t = 0; t <= bx; ++t)
-                                                        {
-                                                            for (int u = 0; u <= by; ++u)
-                                                            {
-                                                                for (int v = 0; v <= bz; ++v)
-                                                                {
-                                                                    const double e1 = wx[t] * wy[u] * wz[v];
-                                                                    if (e1 == 0.0)
-                                                                        continue;
-                                                                    acc += e1 * Rat(0, t + tau, u + nu, v + ph);
-                                                                }
-                                                            }
-                                                        }
-                                                        Kbuf[X][i][tau][nu][ph] = acc;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // ── Elements among {A, B} (bra side) ──
-                                    const auto bra_elem = [&](const double* wx, int bx, const double* wy, int by,
-                                                              const double* wz, int bz) {
-                                        double acc = 0.0;
-                                        for (int t = 0; t <= bx; ++t)
-                                        {
-                                            for (int u = 0; u <= by; ++u)
-                                            {
-                                                for (int v = 0; v <= bz; ++v)
-                                                {
-                                                    const double e1 = wx[t] * wy[u] * wz[v];
-                                                    if (e1 != 0.0)
-                                                        acc += e1 * Gket[t][u][v];
-                                                }
-                                            }
-                                        }
-                                        return acc;
-                                    };
-                                    // ── Elements among {C} (ket side) ──
-                                    const auto ket_elem = [&](const double* wx, int kx, const double* wy, int ky,
-                                                              const double* wz, int kz) {
-                                        double acc = 0.0;
-                                        for (int tau = 0; tau <= kx; ++tau)
-                                        {
-                                            for (int nu = 0; nu <= ky; ++nu)
-                                            {
-                                                for (int ph = 0; ph <= kz; ++ph)
-                                                {
-                                                    const double e2 = wx[tau] * wy[nu] * wz[ph];
-                                                    if (e2 == 0.0)
-                                                        continue;
-                                                    const int sg = ((tau + nu + ph) & 1) ? -1 : 1;
-                                                    acc += sg * e2 * Hbra[tau][nu][ph];
-                                                }
-                                            }
-                                        }
-                                        return acc;
-                                    };
-                                    // ── Mixed bra-ket elements ──
-                                    const auto mixed_elem = [&](int X, int i, int j) {
-                                        const double* wx = (j == 0) ? vC[0] : Ek0[0];
-                                        const double* wy = (j == 1) ? vC[1] : Ek0[1];
-                                        const double* wz = (j == 2) ? vC[2] : Ek0[2];
-                                        const int kx = ketP[0] + (j == 0 ? 1 : 0);
-                                        const int ky = ketP[1] + (j == 1 ? 1 : 0);
-                                        const int kz = ketP[2] + (j == 2 ? 1 : 0);
-                                        double acc = 0.0;
-                                        for (int tau = 0; tau <= kx; ++tau)
-                                        {
-                                            for (int nu = 0; nu <= ky; ++nu)
-                                            {
-                                                for (int ph = 0; ph <= kz; ++ph)
-                                                {
-                                                    const double e2 = wx[tau] * wy[nu] * wz[ph];
-                                                    if (e2 == 0.0)
-                                                        continue;
-                                                    const int sg = ((tau + nu + ph) & 1) ? -1 : 1;
-                                                    acc += sg * e2 * Kbuf[X][i][tau][nu][ph];
-                                                }
-                                            }
-                                        }
-                                        return acc;
-                                    };
-
-                                    for (int su = 0; su < 9; ++su)
-                                    {
-                                        const int cX = su / 3;
-                                        const int i = su % 3;
-                                        for (int sv = su; sv < 9; ++sv)
-                                        {
-                                            const int cY = sv / 3;
-                                            const int j = sv % 3;
-                                            double val = 0.0;
-                                            if (cY <= 1)
-                                            {
-                                                // (A,A), (A,B), (B,B)
-                                                const double* wx = Eb0[0];
-                                                const double* wy = Eb0[1];
-                                                const double* wz = Eb0[2];
-                                                const double* w[3] = {wx, wy, wz};
-                                                int bnd[3] = {braP[0], braP[1], braP[2]};
-                                                if (i == j && cX == cY)
-                                                {
-                                                    w[i] = (cX == 0) ? vAA[i] : vBB[i];
-                                                    bnd[i] += 2;
-                                                }
-                                                else if (i == j)
-                                                {
-                                                    // cX = A, cY = B
-                                                    w[i] = vAB[i];
-                                                    bnd[i] += 2;
-                                                }
-                                                else
-                                                {
-                                                    w[i] = (cX == 0) ? vA[i] : vB[i];
-                                                    w[j] = (cY == 0) ? vA[j] : vB[j];
-                                                    bnd[i] += 1;
-                                                    bnd[j] += 1;
-                                                }
-                                                val = bra_elem(w[0], bnd[0], w[1], bnd[1], w[2], bnd[2]);
-                                            }
-                                            else if (cX == 2)
-                                            {
-                                                // (C,C)
-                                                const double* w[3] = {Ek0[0], Ek0[1], Ek0[2]};
-                                                int bnd[3] = {ketP[0], ketP[1], ketP[2]};
-                                                if (i == j)
-                                                {
-                                                    w[i] = vCC[i];
-                                                    bnd[i] += 2;
-                                                }
-                                                else
-                                                {
-                                                    w[i] = vC[i];
-                                                    w[j] = vC[j];
-                                                    bnd[i] += 1;
-                                                    bnd[j] += 1;
-                                                }
-                                                val = ket_elem(w[0], bnd[0], w[1], bnd[1], w[2], bnd[2]);
-                                            }
-                                            else
-                                            {
-                                                // (A,C) or (B,C)
-                                                val = mixed_elem(cX, i, j);
-                                            }
-                                            M[su * kSuper + sv] += weight * val;
-                                        }
-                                    }
+                                    curvature.add(f, orders, R_scratch.data(), Ldim, weight);
                                 }
                             }
                         }
@@ -520,6 +368,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
         }
     }
 
+    curvature.write_upper(M);
     // Translational-invariance completion: center-D rows and columns.
     for (int i = 0; i < 9; ++i)
     {
