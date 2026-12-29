@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include <xtensor-blas/xlinalg.hpp>
 
@@ -47,7 +48,7 @@ RealMatrix transform(const RealMatrix& c, const DensityFitting& df)
 }
 
 // Keep the eigensolver workspace out of the larger MO residue contraction.
-RealMatrix transition_density(const RealMatrix& ov, const RealVector& scale)
+auto transition_density(const RealMatrix& ov, const RealVector& scale)
 {
     const int m = static_cast<int>(scale.size());
     // dRPA: D² + 2 sqrt(D) F^T F sqrt(D), where both spins enter F.
@@ -80,7 +81,7 @@ RealMatrix transition_density(const RealMatrix& ov, const RealVector& scale)
     }
     RealMatrix fu = RealMatrix::from_shape(std::array{aux, m});
     gemm('N', 'N', aux, m, m, 1., ov.data(), aux, u.data(), m, 0., fu.data(), aux);
-    return fu;
+    return std::pair{std::move(omega), std::move(fu)};
 }
 } // namespace
 
@@ -211,7 +212,7 @@ UnrestrictedGW unrestricted_gw(const SlaterDeterminant& det, const IntegralView&
         }
     }
     const int aux = static_cast<int>(result.ov.shape(0));
-    const auto fu = transition_density(result.ov, scale);
+    const auto [omega, fu] = transition_density(result.ov, scale);
     RealMatrix poles = RealMatrix::from_shape(std::array{m, n});
     RealMatrix weights = RealMatrix::from_shape(std::array{m, n});
     const int pairs = n * (n + 1) / 2;
