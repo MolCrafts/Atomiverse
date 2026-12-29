@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/finite_element/molpy_exchange.h"
 
 #include "atomiverse/cpu/finite_element/rigid_plane.h"
+#include "rust/cxx.h"
 
 #include <algorithm>
 #include <cstdint>
