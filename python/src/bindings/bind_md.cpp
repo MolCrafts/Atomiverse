@@ -74,6 +74,7 @@
 #include "atomiverse/cpu/dynamics/fix_gravity.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
+#include "atomiverse/cpu/dynamics/fix_move.h"
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/dynamics/fix_setforce.h"
@@ -355,6 +356,8 @@ class MdHandle
 
     ~MdHandle()
     {
+        for (const auto* move : moves_)
+            attached_moves_.erase(move);
         for (const auto* spring : springs_)
             attached_springs_.erase(spring);
         if (electrode_solver_)
@@ -414,6 +417,12 @@ class MdHandle
                 throw std::invalid_argument("electrode observer already "
                                             "registered with this MD driver");
             }
+        }
+        if constexpr (std::is_same_v<Observer, cpu::md::FixMove>)
+        {
+            if (!attached_moves_.insert(&observer).second)
+                throw std::invalid_argument("FixMove already attached to MD");
+            moves_.push_back(&observer);
         }
         unmirrored_.push_back(observer.name());
         driver_.set_observer_ref(observer);
@@ -705,6 +714,8 @@ class MdHandle
     python::ElectrodeAttachments<cpu::ElectrodeChargeObserver> charges_;
     std::set<const cpu::Component*> electrode_observers_;
 
+    inline static std::set<const cpu::md::FixMove*> attached_moves_;
+    std::vector<const cpu::md::FixMove*> moves_;
     inline static std::set<const cpu::Bias*> attached_springs_;
     std::vector<const cpu::Bias*> springs_;
 
@@ -1747,6 +1758,27 @@ void bind_md(nb::module_& m)
     ATV::python::bind_units(
         md, [](MdHandle& h) -> cpu::md::MD& { return h.driver(); },
         [](const MdHandle& h, const char* s) { h.require_configurable_(s); });
+    using Move = cpu::md::FixMove;
+    nb::class_<Move>(m, "FixMove",
+                     "Prescribe one type's motion with MD.set_observer. The integrator supplies dt. "
+                     "Forces on that type are zeroed, retaining interaction energy and virial. "
+                     "Reuse the same driver and Frame to continue from the original unwrapped positions.")
+        .def(nb::init<double, double, double, int, double>(), nb::arg("vx"), nb::arg("vy"), nb::arg("vz"),
+             nb::arg("type_id"), nb::arg("dt"), "Translate at constant velocity [length/time].")
+        .def(nb::init<std::array<double, 3>, std::array<double, 3>, double, int, double>(), nb::arg("point"),
+             nb::arg("axis"), nb::arg("period"), nb::arg("type_id"), nb::arg("dt"),
+             "Rotate right-handed around the line through point [length] along axis, once per period [time].")
+        .def_prop_ro("vx", &Move::vx)
+        .def_prop_ro("vy", &Move::vy)
+        .def_prop_ro("vz", &Move::vz)
+        .def_prop_ro("point", &Move::point)
+        .def_prop_ro("axis", &Move::axis, "Normalized rotation axis.")
+        .def_prop_ro("period", &Move::period)
+        .def_prop_ro("type_id", &Move::type_id)
+        .def_prop_ro("timestep", &Move::timestep)
+        .def_prop_ro("last_z", &Move::last_z, "First selected atom's unwrapped z after drift [length].");
+    md.def("set_observer", &MdHandle::set_local_observer_<Move>, nb::arg("comp"), nb::keep_alive<1, 2>());
+
     using Reflect = cpu::md::FixWallReflect;
     nb::class_<Reflect>(m, "FixWallReflect",
                         "Reflect owned atoms after drift on a nonperiodic axis (0/1/2). "
