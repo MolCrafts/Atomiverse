@@ -25,7 +25,8 @@ ATV_PERF_CASE(
         frame.span(kAtom_charge)[i] = i % 2 ? 0.4 : -0.4;
         frame.span(kAtom_x)[i] = 1 + 3 * (i % side) + 0.03 * (i % 5);
         frame.span(kAtom_y)[i] = 1 + 3 * (i / side % side);
-        frame.span(kAtom_z)[i] = 1 + 3 * (i / side / side);
+        const int layer = i / side / side;
+        frame.span(kAtom_z)[i] = 1 + 3 * layer;
     }
     if (n % 2)
         frame.span(kAtom_charge)[n - 1] = 0;

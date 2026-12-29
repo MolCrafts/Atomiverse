@@ -49,7 +49,8 @@ TEST(GbN2, LaunchAddsOpenSolventEnergyAndNeutralScreeningForces)
             {0.798699, 0.506378, 0.876635}, {0.437334, 0.205844, 0.387882});
     // OpenMM 8.6.1.dev-b399af4 Reference GBSAGBn2Force, NoCutoff, ACE,
     // kappa=0, eps=1/78.5. Same xyz, q and type parameters as the Python pins.
-    std::array<double, 22> polar{}, total{};
+    std::array<double, 22> polar{};
+    std::array<double, 22> total{};
     atv_test::Reference pins("gb_n2");
     pins(polar, total);
     ASSERT_EQ(total[2], 1);
@@ -71,9 +72,11 @@ TEST(GbN2, LaunchAddsOpenSolventEnergyAndNeutralScreeningForces)
     EXPECT_NEAR(gb.polar_energy(), polar[12] / 4.184, 1e-8 * std::abs(polar[12] / 4.184));
     size_t column = 13;
     for (int i = 0; i < 3; ++i)
+    {
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         {
             const double force = total[column++] / 41.84;
             EXPECT_NEAR(f.span(key)[i], force, 1e-8 * std::abs(force));
         }
+    }
 }

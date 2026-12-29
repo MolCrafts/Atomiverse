@@ -264,10 +264,14 @@ struct ObcWalk
             };
             auto screen = [&]<bool derivative>(const auto& a, const auto& b, double r) {
                 if constexpr (gbn2)
+                {
                     return self.template screening<derivative>(a, b, r);
+                }
                 else
+                {
                     return std::array{obc_screen<derivative, obc1>(a.offset, b.scaled, r),
                                       obc_screen<derivative, obc1>(b.offset, a.scaled, r)};
+                }
             };
             // The first reduction converts directed screening sums to B and dB/dsum.
             std::fill_n(sums, n, 0.);
@@ -283,11 +287,15 @@ struct ObcWalk
             for (int i = 0; i < n; ++i)
             {
                 const auto& a = self.types_[type[i]];
-                ObcRadius result;
+                ObcRadius result{};
                 if constexpr (gbn2)
+                {
                     result = self.radius(a, reduce(i));
+                }
                 else
+                {
                     result = obc_radius<obc1>(a.radius, a.offset, reduce(i));
+                }
                 self.born_[i] = result.radius;
                 self.chain_[i] = result.chain;
             }

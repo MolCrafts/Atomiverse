@@ -46,9 +46,9 @@ void GbN2::build(const BuildContext& ctx)
         grid.push_back(a.radius);
     }
     std::ranges::sort(grid);
-    grid.erase(std::unique(grid.begin(), grid.end()), grid.end());
+    grid.erase(std::ranges::unique(grid).begin(), grid.end());
     for (auto& a : types_)
-        a.grid = std::lower_bound(grid.begin(), grid.end(), a.radius) - grid.begin();
+        a.grid = std::ranges::lower_bound(grid, a.radius) - grid.begin();
     width_ = grid.size();
     necks_.resize(width_ * width_);
     for (double& r : grid)
@@ -66,6 +66,7 @@ void GbN2::build(const BuildContext& ctx)
                     interpolate(internal::neck_m0) * (0.826836 * 10 / nm_)};
     };
     for (size_t i = 0; i < width_; ++i)
+    {
         for (size_t j = 0; j <= i; ++j)
         {
             const Neck ij = neck(grid[i], grid[j]);
@@ -73,6 +74,7 @@ void GbN2::build(const BuildContext& ctx)
             necks_[i * width_ + j] = {ij, ji};
             necks_[j * width_ + i] = {ji, ij};
         }
+    }
     internal::ObcWalk::build(*this, "GbN2", ctx);
 }
 

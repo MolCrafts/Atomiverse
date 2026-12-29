@@ -95,7 +95,7 @@ class GbN2 final : public Potential, public NeighborConsumer
     } model_;
     struct Type
     {
-        double radius, screen, alpha, beta, gamma;
+        double radius{}, screen{}, alpha{}, beta{}, gamma{};
         double offset{}, scaled{}, area_energy{};
         size_t grid{};
     };
@@ -111,7 +111,7 @@ class GbN2 final : public Potential, public NeighborConsumer
     size_t width_ = 0;
     double nm_ = 0;
     template <bool derivative>
-    std::array<double, 2> screening(const Type& a, const Type& b, double r) const;
+    [[nodiscard]] std::array<double, 2> screening(const Type& a, const Type& b, double r) const;
     static potentials::internal::ObcRadius radius(const Type& a, double sum);
     double k_ = 0;
     std::vector<Type> types_;
