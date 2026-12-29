@@ -17,6 +17,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/vibration/phonon_dispersion.h"
+#include "atomiverse/cpu/vibration/supercell.h"
 
 using namespace ATV;
 using namespace ATV::cpu::vib;
@@ -290,4 +291,52 @@ TEST(PhononDispersion, GammaFrequenciesCmRejectsOpenCellsAndNonfiniteForceConsta
     unit.box = cpu::Box::cubic(5);
     h(0, 0) = std::numeric_limits<double>::infinity();
     EXPECT_THROW(solve(), std::invalid_argument);
+}
+
+TEST(PhononDispersion, ComputeFromCartesianSplitsSignedSpringOverTiedImages)
+{
+    auto unit = mono_cubic(4);
+    unit.span(kAtom_atomic_number)[0] = 6;
+    const auto repeated = expand_supercell(unit, 2, 1, 1);
+    // Two folded bonds k = -1.25 eV/Å². At q=1/8, lambda =
+    // 4 k sin²(pi/8) / 12.011. CODATA 2014 SI conversion to cm^-1.
+    const auto h = nn_spring_hessian_2x1x1(-2.5);
+    PhononDispersion path;
+    path.set_qfrac({{0.125, 0, 0}});
+    const auto bands = path.compute_from_cartesian(unit, repeated, h, 2, 1, 1);
+    ASSERT_EQ(bands.frequencies_cm.at(0).size(), 3u);
+    for (double mode : bands.frequencies_cm.front())
+        EXPECT_NEAR(mode, -128.7553126444312, 1e-8 * 128.7553126444312);
+}
+
+TEST(PhononDispersion, ComputeFromCartesianRejectsInconsistentSupercell)
+{
+    const auto unit = mono_cubic(4);
+    auto repeated = expand_supercell(unit, 2, 1, 1);
+    auto h = nn_spring_hessian_2x1x1(2);
+    PhononDispersion path;
+    EXPECT_THROW((void)path.compute_from_cartesian(unit, repeated, h, 65536, 65536, 1), std::invalid_argument);
+    EXPECT_THROW((void)path.compute_from_cartesian(unit, repeated, h, 3, 1, 1), std::invalid_argument);
+    EXPECT_THROW((void)path.compute_from_cartesian(unit, repeated, h, 1, 2, 1), std::invalid_argument);
+    EXPECT_THROW((void)path.compute_from_cartesian(unit, unit, h, 2, 1, 1), std::invalid_argument);
+    h(5, 5) += 0.25;
+    EXPECT_THROW((void)path.compute_from_cartesian(unit, repeated, h, 2, 1, 1), std::invalid_argument);
+    h(5, 5) -= 0.25;
+    h(0, 1) = 0.5;
+    EXPECT_THROW((void)path.compute_from_cartesian(unit, repeated, h, 2, 1, 1), std::invalid_argument);
+    h(0, 1) = 0;
+    repeated.box = cpu::Box(repeated.box.cell(), {true, false, true});
+    EXPECT_THROW((void)path.compute_from_cartesian(unit, repeated, h, 2, 1, 1), std::invalid_argument);
+}
+
+TEST(PhononDispersion, ComputeFromCartesianRejectsUnrepresentableImage)
+{
+    cpu::Frame unit(2);
+    unit.box = cpu::Box::cubic(1);
+    unit.span(kAtom_atomic_number)[0] = unit.span(kAtom_atomic_number)[1] = 6;
+    unit.span(kAtom_x)[1] = 1.e12;
+    PhononDispersion path;
+    path.set_qfrac({{0.125, 0, 0}});
+    const auto h = nn_spring_hessian_2x1x1(1);
+    EXPECT_THROW((void)path.compute_from_cartesian(unit, unit, h, 1, 1, 1), std::invalid_argument);
 }

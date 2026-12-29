@@ -5,6 +5,7 @@
 ///        dense direct J. No converged SCF.
 
 #include <cmath>
+#include <numbers>
 #include <set>
 #include <span>
 #include <utility>
@@ -154,9 +155,56 @@ TEST(CfmmJ, ApplyFarCorrectionKeepsDirectJOfH2OSto3G)
     // CFMM J = exact near-field baseline + far-pair multipole correction.
     internal::CfmmJ cfmm(pack.shells, /*order=*/10, /*threshold=*/1e-9);
     cfmm.prepare();
+    ASSERT_TRUE(cfmm.far_pairs().empty());
     RealMatrix J_cfmm = J_direct;
     cfmm.apply_far_correction(P, J_cfmm);
 
     const double max_diff = max_abs_diff(J_cfmm, J_direct);
-    EXPECT_LE(max_diff, 1e-8) << "max |J_CFMM - J_direct| = " << max_diff;
+    EXPECT_EQ(max_diff, 0.0) << "max |J_CFMM - J_direct| = " << max_diff;
+}
+
+// Identical contracted functions at x=0 and 2 have a product centred at
+// x=1 by reflection. At x=61 a unit s charge therefore sees S01 / 60 at
+// order zero. The Gaussian product theorem gives the full direct limit
+// as sum(q_pq / (61 - U_pq)), with erf equal to one at this separation.
+TEST(CfmmJ, ApplyFarCorrectionResolvesDisplacedSignedProducts)
+{
+    const double exponents[] = {1, 0.25};
+    const double coefficients[] = {1, -0.1};
+    const double normalized = std::pow(2.0 / std::numbers::pi, 0.75);
+    const std::vector<native::Shell> shells{{2, exponents, coefficients, {0, 0, 0}, 0, 0},
+                                            {2, exponents, coefficients, {2, 0, 0}, 0, 0},
+                                            {1, exponents, &normalized, {61, 0, 0}, 0, 0}};
+    double overlap = 0;
+    double direct = 0;
+    for (int p = 0; p < 2; ++p)
+    {
+        for (int q = 0; q < 2; ++q)
+        {
+            const double zeta = exponents[p] + exponents[q];
+            const double charge = coefficients[p] * coefficients[q] * std::pow(std::numbers::pi / zeta, 1.5) *
+                                  std::exp(-4 * exponents[p] * exponents[q] / zeta);
+            overlap += charge;
+            direct += charge / (61 - 2 * exponents[q] / zeta);
+        }
+    }
+    ASSERT_GT(std::abs(direct - overlap / 60), 1e-9);
+    RealMatrix density = xt::zeros<double>({3, 3});
+    density(0, 1) = 0.25;
+    density(1, 0) = 0.75;
+    density(2, 2) = 1;
+    for (int order : {0, 10})
+    {
+        internal::CfmmJ cfmm(shells, order, 1e-9);
+        cfmm.prepare();
+        cfmm.prepare();
+        ASSERT_FALSE(cfmm.near_pairs().empty());
+        ASSERT_FALSE(cfmm.far_pairs().empty());
+        RealMatrix correction = xt::zeros<double>({3, 3});
+        cfmm.apply_far_correction(density, correction);
+        const double expected = order == 0 ? overlap / 60 : direct;
+        EXPECT_NEAR(direct + correction(2, 2), expected, 1e-13);
+        EXPECT_NEAR(direct + correction(0, 1), expected, 1e-13);
+        EXPECT_EQ(correction(1, 0), correction(0, 1));
+    }
 }
