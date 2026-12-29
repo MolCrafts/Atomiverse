@@ -98,13 +98,17 @@ ATV_PERF_CASE(s, {"sampling.ti-window-records-cpu",
         s.check_invariant("decoupled", decoupled, 0, "kcal/mol", "At zero coupling the energy vanishes");
         s.check_invariant("hard_endpoint", hard_endpoint, 0, "kcal/mol",
                           "At unit coupling the softening slope vanishes for p = 2");
-        s.check_oracle("interior_derivative", derivative[6 * per_window], reference, 0, 1e-8, "kcal/mol",
+        s.check_oracle("interior_derivative", derivative[snapshots / 2], reference, 0, 1e-8, "kcal/mol",
                        "OpenMM 8.6.1.dev-b399af4 Reference, CustomNonbondedForce CutoffPeriodic, "
                        "alpha=0.5, p=2, lambda=6/11, snapshot 48, getEnergyParameterDerivatives");
     };
     if (s.variant() == "lj")
+    {
         measure(cpu::PairLJSoft{.5, sigma, cutoff, .5, 2}, -110010.63853151831);
+    }
     else
+    {
         measure(cpu::PairCoulSoft{cutoff, sigma, .5, 2}, -833309.0839909383);
+    }
 }
 } // namespace
