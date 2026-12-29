@@ -183,6 +183,23 @@ def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
 
+def _xc_provider(a, b, aa, ab, bb):
+    """Slater exchange plus a bounded function of the total density gradient."""
+    va = -np.cbrt((6 / np.pi) * a)
+    vb = -np.cbrt((6 / np.pi) * b)
+    sigma = aa + 2 * ab + bb
+    f = 0.75 * (a * va + b * vb) + 0.002 * sigma / (1 + sigma)
+    derivative = 0.002 / (1 + sigma) ** 2
+    return f, va, vb, derivative, 2 * derivative, derivative
+
+
+def _provider_ks(open_shell):
+    xc = atv.scf.XcFunctional(_xc_provider, ingredients="rho_sigma")
+    if open_shell:
+        return atv.scf.UKS("STO-3G", 5, 4, xc, charge=1, tol=1e-11)
+    return atv.scf.RKS("STO-3G", xc, tol=1e-11)
+
+
 def _vv10(frame):
     method = atv.scf.RKS("STO-3G", "WB97M", tol=1e-12)
     method.set_grid("SG1")
@@ -472,6 +489,8 @@ METHODS = [
     # molecular orbitals and densities
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("rks-provider", water, evaluator(lambda: _provider_ks(False)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("uks-provider", water, evaluator(lambda: _provider_ks(True)), _ISOLATED - {SIZE}, (_HF,), grid=3e-4),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),

@@ -113,6 +113,14 @@ Constructors
     N_e; a mismatch raises ``ValueError`` at ``calc_energy`` / ``calc_forces``, once the
     frame fixes N_e.
 
+``XcFunctional(callback, ingredients="rho")``
+    Pass as ``xc`` to RKS or UKS. For spin densities ``a, b``, return
+    ``(f, va, vb)`` with the energy per volume and its partial derivatives
+    in atomic units. With ``"rho_sigma"``, also accept the gradient products
+    ``aa, ab, bb`` (unscaled dot products) and append ``vaa, vab, vbb``.
+    Inputs are owned NumPy vectors. Return contiguous float64 vectors of
+    matching length. Each method retains the provider as ``method.xc``.
+
 ``RKS(basis, xc, charge=0, tol=1e-9, max_iter=100)``
     Closed-shell Kohn-Sham DFT.
 

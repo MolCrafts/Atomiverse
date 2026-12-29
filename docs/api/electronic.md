@@ -7,6 +7,11 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "electronic-symbols.txt"
 
+For molecular RKS and UKS, [Python exchange-correlation callbacks](../user-guide/python.md#python-exchange-correlation-callbacks)
+implement the density and gradient-product channels of `ATV::electronic::XcFunctional`.
+Pass `atv.scf.XcFunctional(callback, ingredients="rho_sigma")` as `xc` for a
+gradient-dependent energy density, or use the default `"rho"` for a local functional.
+
 The [GPW Python example](../tutorial/methods/gpw-uks.md#python-spin-populations)
 calls `set_spin(n_alpha=2, n_beta=1)` and reads the signed per-atom
 `mulliken_spin` in electrons from `last_result` after `calc_forces(frame)`.
