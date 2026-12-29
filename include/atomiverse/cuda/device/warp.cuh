@@ -25,8 +25,6 @@ __device__ __forceinline__ auto subgroup()
     return cooperative_groups::tiled_partition<kSubgroupSize>(cooperative_groups::this_thread_block());
 }
 
-__device__ __forceinline__ Mask full_mask() { return (~Mask{0}) >> (sizeof(Mask) * 8 - hardware_width()); }
-
 __device__ __forceinline__ int subgroup_offset()
 {
 #ifdef ATV_GPU_HIP

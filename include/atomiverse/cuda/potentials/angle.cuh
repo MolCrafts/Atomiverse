@@ -3,13 +3,8 @@
 #pragma once
 
 #include "atomiverse/core/role.h"
-#include "atomiverse/cuda/component/potential.cuh"
-
-#include <cstdint>
-#include <functional>
-#include <vector>
-
 #include "atomiverse/cuda/component/component.cuh"
+#include "atomiverse/cuda/component/potential.cuh"
 
 namespace ATV::cuda
 {
@@ -36,12 +31,6 @@ class Angle : public cuda::Potential
     Angle() = default;
 
     virtual void compute(const LaunchContext& ctx) = 0;
-
-    const std::vector<int>& select_owned_tuples(const LaunchContext& ctx, int n_tuples,
-                                                const std::function<std::int64_t(int)>& owner_tag_of);
-
-  private:
-    std::vector<int> owned_;
 };
 
 } // namespace ATV::cuda
