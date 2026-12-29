@@ -84,8 +84,8 @@ void solve_bloch_casida(TdDftbResult& out, int n_states, int pairs_per_k, const 
     CplxMatrix X = xt::zeros<Cplx>({atoms, n});
     std::vector<double> gaps(n);
     out.bloch_transition_charge.resize(static_cast<std::size_t>(n) * atoms);
-    out.pair_k_frac.reserve(3 * static_cast<std::size_t>(n));
-    out.pair_k_weight.reserve(n);
+    out.pair_k_frac.resize(3 * static_cast<std::size_t>(n));
+    out.pair_k_weight.resize(n);
     int first = 0;
     for (std::size_t k = 0; k < gs.kpts.size(); ++k)
     {
@@ -99,43 +99,46 @@ void solve_bloch_casida(TdDftbResult& out, int n_states, int pairs_per_k, const 
         if ((copies != 1 && copies != 2) || first + copies * pairs_per_k > n)
             throw std::runtime_error("DFTB2::td_casida: inconsistent folded mesh weight");
         const double weight = point.weight / copies;
-        for (int copy = 0; copy < copies; ++copy)
+        for (int p = first; p < first + pairs_per_k; ++p)
         {
-            for (int p = first; p < first + pairs_per_k; ++p)
+            const int i = out.pair_occ[p];
+            const int a = out.pair_virt[p];
+            const double gap = eps[a] - eps[i];
+            if (!(gap > 0) || !std::isfinite(gap))
+                throw std::runtime_error("DFTB2::td_casida: invalid vertical gap");
+            const double scale = std::sqrt(weight * gap);
+            Cplx sum = 0;
+            const int partner = p + pairs_per_k;
+            for (int atom = 0; atom < atoms; ++atom)
             {
-                for (double f : point.frac)
-                    out.pair_k_frac.push_back(copy && f != 0.5 ? -f : f);
-                out.pair_k_weight.push_back(weight);
-                const int i = out.pair_occ[p];
-                const int a = out.pair_virt[p];
-                gaps[p] = eps[a] - eps[i];
-                if (!(gaps[p] > 0) || !std::isfinite(gaps[p]))
-                    throw std::runtime_error("DFTB2::td_casida: invalid vertical gap");
-                const double scale = std::sqrt(weight * gaps[p]);
-                Cplx sum = 0;
-                for (int atom = 0; atom < atoms; ++atom)
+                Cplx q = 0;
+                for (int mu = ao0[atom]; mu < ao0[atom + 1]; ++mu)
+                    q += 0.5 * (std::conj(C(mu, i)) * SC(mu, a) + std::conj(SC(mu, i)) * C(mu, a));
+                sum += q;
+                out.bloch_transition_charge[static_cast<std::size_t>(p) * atoms + atom] = q;
+                X(atom, p) = scale * q;
+                if (copies == 2)
                 {
-                    const auto index = static_cast<std::size_t>(p) * atoms + atom;
-                    Cplx q = 0;
-                    if (copy)
-                    {
-                        q = std::conj(
-                            out.bloch_transition_charge[index - static_cast<std::size_t>(pairs_per_k) * atoms]);
-                    }
-                    else
-                    {
-                        for (int mu = ao0[atom]; mu < ao0[atom + 1]; ++mu)
-                            q += 0.5 * (std::conj(C(mu, i)) * SC(mu, a) + std::conj(SC(mu, i)) * C(mu, a));
-                    }
-                    sum += q;
-                    out.bloch_transition_charge[index] = q;
-                    X(atom, p) = scale * q;
+                    out.bloch_transition_charge[static_cast<std::size_t>(partner) * atoms + atom] = std::conj(q);
+                    X(atom, partner) = std::conj(X(atom, p));
                 }
-                if (!(std::abs(sum) <= 1e-9))
-                    throw std::runtime_error("DFTB2::td_casida: non-neutral transition charge");
             }
-            first += pairs_per_k;
+            if (!(std::abs(sum) <= 1e-9))
+                throw std::runtime_error("DFTB2::td_casida: non-neutral transition charge");
+
+            for (int copy = 0; copy < copies; ++copy)
+            {
+                const int column = p + copy * pairs_per_k;
+                gaps[column] = gap;
+                out.pair_k_weight[column] = weight;
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    const double f = point.frac[axis];
+                    out.pair_k_frac[3 * column + axis] = copy && f != 0.5 ? -f : f;
+                }
+            }
         }
+        first += copies * pairs_per_k;
     }
 
     if (first != n)
