@@ -393,9 +393,8 @@ first measurement has no energy difference yet. The second lets
 `ForceConverged` check the measured energy change, displacement and forces
 against your tolerances. Allow at least two iterations for this check.
 If the criterion asks to continue, a nonzero descent direction goes through
-the usual line search. On CPU an exhausted strong Wolfe search after retry stops with
-`converged=False` and `stop_reason="lbfgs_line_search_failed"`. On CUDA it
-raises. A mixed or single build computes forces in FP32, so its force
+the usual line search. An exhausted strong Wolfe search after retry stops with
+`converged=False` and `stop_reason="lbfgs_line_search_failed"`. A mixed or single build computes forces in FP32, so its force
 tolerance must stay above about \(10^{-7}\) of the force terms that cancel.
 
 A bonded pair at its exact minimum is an example. It
@@ -403,12 +402,10 @@ pairs `LBFGS(memory=5, alpha0=1.0, max_ls=40)` with `NeighborList`,
 `PairLJCut`, `BondHarmonic` and `ForceConverged`. It also changes the
 spring constant to check that a real residual moves the atoms.
 
-Python `Minimize(device="cuda")` enables Armijo backtracking for `LBFGS`.
-The first trial uses `alpha0` with the 0.1 Å component cap. Each rejection
-halves the step. Exhausting `max_ls` or reaching the step floor without
-acceptance restores the origin and raises `RuntimeError`. Electronic
-evaluators require `SteepestDescent`. In C++, call `set_line_search()` on
-the CUDA optimizer before installation to opt into this policy.
+CUDA `LBFGS` and `CG` have the same modes, defaults and failure result. The
+device decides how many trials it evaluates and keeps the forces of the accepted
+one. In Python with `device="cuda"`, electronic evaluators require
+`SteepestDescent`.
 
 The first argument is the **mode**, not a tolerance:
 

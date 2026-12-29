@@ -262,17 +262,24 @@ def test_rejected_fixed_cg_keeps_lbfgs_dispatchable() -> None:
 
 if hasattr(_cpp, "_CudaMinimize"):
 
-    def test_cuda_lbfgs_names_a_tolerance_below_roundoff() -> None:
-        opt, frame = _stationary_dimer("cuda", ForceConverged(1e-20, 1e-20, 1e-9, 1e-9, 1e-30))
-        with pytest.raises(RuntimeError, match="above the rounding of the forces"):
-            opt.run(frame, 250)
+    @pytest.mark.parametrize("optimizer", [LBFGS, atv.minimizer.CG])
+    def test_cuda_search_relaxes_lj_like_cpu(optimizer) -> None:
+        """The default search reaches the same dimer on both devices."""
+        frames = {device: _dimer_frame(1.2 * _R_STAR) for device in ("cpu", "cuda")}
+        for device, frame in frames.items():
+            opt = Minimize(device=device)
+            opt.set_optimizer(optimizer())
+            opt.set_neighbor(NeighborList(8.5))
+            opt.set_evaluator(LJCut(0.0103, 3.4, 8.5))
+            opt.add_criterion(ForceConverged(1e-4, 1e-4, 1e-2, 1e-2, 1e-3))
+            assert opt.run(frame, 200).converged
+        for axis in "xyz":
+            np.testing.assert_allclose(frames["cuda"]["atoms"][axis], frames["cpu"]["atoms"][axis], atol=1e-2)
 
     def test_cuda_optimizer_registration() -> None:
         from atomiverse.minimizer import SteepestDescent
 
         opt = Minimize(device="cuda")
-        with pytest.raises(TypeError, match="fixed_fletcher_reeves=True"):
-            opt.set_optimizer(atv.minimizer.CG())
         with pytest.raises(ValueError, match="same device"):
             opt.set_evaluator(CoulCut(3))
         opt.set_optimizer(SteepestDescent())
@@ -381,12 +388,12 @@ if hasattr(_cpp, "_CudaMinimize") and hasattr(_cpp, "_CudaAM1"):
         electronic = getattr(atv.semiempirical, method)(device="cuda")
         if optimizer_first:
             opt.set_optimizer(optimizer)
-            with pytest.raises(ValueError, match="CUDA CG and FIRE require harmonic"):
+            with pytest.raises(ValueError, match="CUDA FIRE and fixed-step CG require harmonic"):
                 opt.set_evaluator(electronic)
             opt.set_evaluator(BondHarmonic([0.25], [8.0]))
         else:
             opt.set_evaluator(electronic)
-            with pytest.raises(ValueError, match="CUDA CG and FIRE require harmonic"):
+            with pytest.raises(ValueError, match="CUDA FIRE and fixed-step CG require harmonic"):
                 opt.set_optimizer(optimizer)
             opt.set_optimizer(SteepestDescent())
         opt.build()

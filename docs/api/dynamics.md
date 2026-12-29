@@ -217,8 +217,8 @@ Both formulas restart along the force if the direction fails to descend.
 
 In Python, `atomiverse.minimizer.CG(alpha0=0.25, fixed_fletcher_reeves=True)` selects
 this formula together with `LineSearchMode::Fixed`. Use it locally without
-the MPI launcher. With `Minimize(device="cuda")` this flag is required for
-CG and only harmonic bonds are supported as force sources for this optimizer.
+the MPI launcher. With `Minimize(device="cuda")` the fixed step supports only
+harmonic bonds as force sources; the default CG also supports `LJCut`.
 Pass `atomiverse.potentials.bond.Harmonic(K, r0)` directly to
 `set_evaluator` on either device. The [harmonic dimer example](../user-guide/python.md#cpu-geometry-minimization)
 shows the fixed displacement per unit force in metal units.
@@ -227,10 +227,8 @@ shows the fixed displacement per unit force in metal units.
 
 ::: ATV::cpu::minimizer::CG
 
-`ATV::cuda::minimizer::CG{alpha0, ATV::minimizer::CGFormula::FletcherReeves}`
-uses a fixed step and restarts along the force on a non-descent direction.
-Omitting the formula selects Polak–Ribière⁺. For matching CPU steps, select
-`ATV::cpu::minimizer::LineSearchMode::Fixed` with `cg.set_line_search(...)`.
+`ATV::cuda::minimizer::CG` takes the same arguments, defaults and
+`set_line_search(...)` policy as the CPU class.
 
 ## Harmonic RMSD restraint
 

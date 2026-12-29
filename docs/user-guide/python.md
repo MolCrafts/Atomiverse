@@ -1775,7 +1775,7 @@ Choose one fixed-cell optimizer.
 | `SteepestDescent(alpha, device="cpu", max_step=None)` | mass-weighted fixed step | you want to bound each atom’s move independently |
 | `FIRE(dt0, dt_max, …)` | damped dynamics, no line search | far from the minimum, or the force source is noisy |
 
-When a CPU `LBFGS` or `CG` line search finds no lower energy within its trial
+When an `LBFGS` or `CG` line search finds no lower energy within its trial
 budget, the optimizer drops its curvature history (CG restarts) and searches
 once more along steepest descent from the same geometry. If that fails too,
 the run stops at the last accepted geometry with `converged == False` and
@@ -1783,7 +1783,7 @@ the run stops at the last accepted geometry with `converged == False` and
 longer raises. Only an evaluator error during a trial is an exception.
 
 `memory` and `max_ls` are counts; `alpha0` is a step size in Å²/eV for `LBFGS`
-and `CG` — the trial displacement per unit force — but a dimensionless
+and `CG` — the displacement per unit force of a fixed step — but a dimensionless
 velocity-mixing fraction for `FIRE`, whose own step scale is the
 pseudo-timestep `dt0` / `dt_max`. `FIRE` integrates with unit mass and no unit
 factor (`v += dt·F`, `Δx = dt·v`), so `dt²` is likewise a displacement per
@@ -1845,7 +1845,7 @@ weighted by the ratio of successive squared force norms. An uphill or
 flat direction restarts along the force. The update uses `alpha0` directly
 (Å²/eV in metal units), without a line search or displacement cap. Reduce
 it if the energy rises. Omitting the keyword keeps Polak–Ribière⁺ with a
-strong Wolfe line search and a default trial step of 0.01.
+strong Wolfe line search.
 
 This harmonic dimer starts 2 Å beyond equilibrium. Each atom moves 0.25 Å
 toward the other on the first step. To run the same exact check on a double-precision GPU build,

@@ -288,8 +288,7 @@ ATV::BigInt relax(ATV::cpu::Frame& frame) {
     opt.set_units("metal");
     opt.set_neighbor(ATV::cuda::NeighborList{8.5});
     opt.set_evaluator(ATV::cuda::PairLJCut{0.0103, 3.4, 8.5});
-    ATV::cuda::minimizer::LBFGS method{5, 0.01, 10};
-    method.set_line_search();
+    ATV::cuda::minimizer::LBFGS method;
     opt.set_optimizer_ref(method);
     opt.add_criterion(ATV::cuda::ForceConverged{0.01});
     opt.add_criterion(ATV::cuda::StopOnNaN{});
@@ -310,8 +309,9 @@ storage grows with completed moves. FIRE and internal coordinates keep only
 the latest metrics.
 The first terminal vote freezes the state. Only completed moves count toward
 the return value, trace and output cadence. A zero budget evaluates the
-initial forces without polling criteria. Armijo backtracking preserves the
-first accepted trial and restores the origin before reporting a failed search.
+initial forces without polling criteria. CG and L-BFGS search along their
+direction in a loop that the device controls: it evaluates as many trials as the
+search needs and keeps the forces of the accepted one for the next move.
 
 A custom CUDA criterion can override `device_policy()` to bind a callback
 once per run. Enqueue a kernel on the supplied stream that reads the metrics

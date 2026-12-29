@@ -832,6 +832,7 @@ if(ATV_BUILD_GPU)
             src/cuda/minimize/internal_coordinates.cu
             src/cuda/minimize/fire.cu
             src/cuda/minimize/lbfgs.cu
+            src/cuda/minimize/line_search.cu
             src/cuda/minimize/conv_check.cu
         )
     endif()
