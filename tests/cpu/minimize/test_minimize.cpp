@@ -486,7 +486,9 @@ TEST(Minimize, RunReplacesAutomaticStressCheckAfterLateRegistration)
         EXPECT_FALSE(opt.converged());
         ASSERT_EQ(opt.plan().lifecycle_only.size(), 1u);
         if (borrow)
+        {
             EXPECT_EQ(opt.plan().lifecycle_only.front(), &criterion);
+        }
     }
 }
 
