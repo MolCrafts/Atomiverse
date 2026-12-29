@@ -145,7 +145,8 @@ void diagonalize(const RealVector& eps, const SelfEnergy& se, RealVector& w, Rea
     const int liwork = 3 + 5 * dim;
     auto work = RealVector::from_shape({static_cast<std::size_t>(lwork)});
     std::vector<int> iwork(liwork);
-    std::vector<double> off(dim), tau(dim);
+    std::vector<double> off(dim);
+    std::vector<double> tau(dim);
     int info = 0;
     dsytrd_("L", &dim, h.data(), &dim, w.data(), off.data(), tau.data(), work.data(), &lwork, &info);
     if (info)
