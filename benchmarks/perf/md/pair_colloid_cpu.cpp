@@ -2,8 +2,7 @@
 // Melt 37³ atoms at 0.0177 Å⁻³ with seed 20261029, 100 untimed 5 fs LJ steps.
 // Compare tag % 3 types in metal units with LAMMPS 22 Jul 2025, pair_style
 // colloid 8.5, neighbor 0.3 bin, run 0 pre yes post no (wheel 2025.7.22.4.0).
-// AMD EPYC 9655, 50,653 atoms, one thread, best of five alternating calls:
-// native 0.0387981 s, Python Evaluate.run(frame) 0.0521188 s, LAMMPS 0.0939470 s.
+// Each sample covers four complete force evaluations on the same liquid.
 
 #include <map>
 
@@ -49,7 +48,7 @@ ATV_PERF_CASE(
     eval.set_neighbor(cpu::NeighborList<>{liquid::kCutoff, 0.3});
     eval.set_evaluator(cpu::PairColloid{coeffs, liquid::kCutoff});
     eval.build();
-    Timer timer(s, eval, frame, 1);
+    Timer timer(s, eval, frame, 4);
     timer.warmup();
     timer.measure();
     s.artifact("snapshot.csv", [&](std::ostream& out) { write_snapshot(out, frame); });
