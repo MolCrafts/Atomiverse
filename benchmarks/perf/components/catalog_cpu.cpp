@@ -48,6 +48,9 @@
 #include "atomiverse/cpu/potentials/pair_table.h"
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
+#ifdef ATV_HAS_CLASS2
+#include "atomiverse/cpu/potentials/class2/pair_lj_class2_soft.h"
+#endif
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/longrange/pme.h"
@@ -108,6 +111,9 @@ cpu::DihedralTable tabulated_dihedral()
 }
 
 // Pair terms
+#ifdef ATV_HAS_CLASS2
+ATV_COMPONENT("pair.lj-class2-soft", kLiquid, backend::PairLJClass2Soft{1, 1, 3, 0.5, 2, 0.375});
+#endif
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
 ATV_COMPONENT("pair.mie-cut", kLattice, backend::PairMieCut{1, 1, 14, 7, 2.5});
 ATV_COMPONENT("pair.table", kNoGradientLattice, tabulated_pair());

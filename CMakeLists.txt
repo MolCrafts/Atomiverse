@@ -677,6 +677,7 @@ if(ATV_BUILD_POTENTIALS)
             src/cpu/potentials/class2/dihedral_class2.cpp
             src/cpu/potentials/class2/improper_class2.cpp
             src/cpu/potentials/class2/pair_lj_class2_coul_long.cpp
+            src/cpu/potentials/class2/pair_lj_class2_soft.cpp
             src/potentials/class2/lj_class2_table.cpp
         )
     endif()
