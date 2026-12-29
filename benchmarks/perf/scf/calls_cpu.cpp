@@ -303,7 +303,11 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // Correlated ground states
-ATV_CALL("f12-pairs", hydrogen_cluster, 15, {
+// atv_perf run --case scf.f12-pairs-cpu --size 14 --threads 1
+// 14 H2, Cartesian 6-31G RHF, STO-3G complement, projected linear and bare kinetic terms at zeta=1/Bohr.
+// AMD EPYC 9655, one thread, best of five alternating samples after warm-up. Native 12.6871 s,
+// Python 11.2051 s, PySCF 2.15.1 63.4885 s (find_cabs, int2e_yp/stg, explicit amplitude contractions).
+ATV_CALL("f12-pairs", hydrogen_cluster, 14, {
     RHF hf{BasisSet::Pople631G, 0, 1e-12, water_chain::kMaxIterations};
     hf.set_diis(8, 1);
     hf.set_init_guess(InitGuess::Hcore);
