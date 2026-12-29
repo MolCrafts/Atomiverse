@@ -33,7 +33,8 @@ ATV_PERF_CASE(s, {"scf.hf-hessian-cpu",
         {
             prototype.span(kAtom_atomic_number)[i + 2] = i % 3 == 0 ? 8 : 1;
             prototype.span(kAtom_mass)[i + 2] = i % 3 == 0 ? 15.999 : 1.008;
-            prototype.span(kAtom_x)[i + 2] = 4. * (i / 3) + xyz[i % 3][0];
+            const int molecule = i / 3;
+            prototype.span(kAtom_x)[i + 2] = 4. * molecule + xyz[i % 3][0];
             prototype.span(kAtom_y)[i + 2] = xyz[i % 3][1];
             prototype.span(kAtom_z)[i + 2] = xyz[i % 3][2];
         }
