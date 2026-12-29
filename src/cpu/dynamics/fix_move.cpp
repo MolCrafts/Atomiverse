@@ -61,8 +61,8 @@ void FixMove::build(const BuildContext& ctx)
 void FixMove::initialize_forces(const LaunchContext& ctx)
 {
     // Continuation can refresh forces without rebuilding the origins.
-    if (!origin_time_)
-        origin_time_ = ctx.runtime.md.clock.time_at(ctx.step, timestep_.value());
+    if (!origin_time_ && timestep_)
+        origin_time_ = ctx.runtime.md.clock.time_at(ctx.step, *timestep_);
     launch(ctx);
 }
 
@@ -116,7 +116,7 @@ void FixMove::launch(const LaunchContext& ctx)
     auto vz_a = ctx.frame.span(kAtom_vz);
     const auto image = std::as_const(ctx.frame).span(kAtom_image);
     // The driver numbers the first drift zero.
-    const double t = ctx.runtime.md.clock.time_at(ctx.step + 1, timestep_.value()) - origin_time_.value_or(0.0);
+    const double t = ctx.runtime.md.clock.time_at(ctx.step + 1, *timestep_) - origin_time_.value_or(0.0);
     const auto drift = [&](auto trajectory) {
         bool first = true;
         for (int i = 0; i < n; ++i)

@@ -316,7 +316,12 @@ TEST(MD, RunRejectsSecondLiveMotionForSameType)
     sim.set_evaluator(NoOpForce{});
     sim.set_observer(cpu::md::FixMove{1, 0, 0, 0});
     sim.run(frame, 1);
-    sim.set_observer(cpu::md::FixMove{0, 1, 0, 0});
+    struct Duplicate : cpu::md::FixMove
+    {
+        using FixMove::FixMove;
+        void build(const cpu::BuildContext&) override { ADD_FAILURE() << "Duplicate motion reached build"; }
+    };
+    sim.set_observer(Duplicate{0, 1, 0, 0});
     EXPECT_THROW(sim.run(frame, 1), std::invalid_argument);
 }
 
@@ -325,7 +330,7 @@ TEST(MD, RunNestedUsesChildMotionAndRestoresParentSelection)
     using namespace ATV;
     struct CheckParent : cpu::Component
     {
-        std::string name() const override { return "check_parent"; }
+        [[nodiscard]] std::string name() const override { return "check_parent"; }
         void launch(const cpu::LaunchContext& ctx) override
         {
             const auto types = ctx.runtime.md.driven_types;

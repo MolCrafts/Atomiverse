@@ -639,7 +639,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
                 throw std::invalid_argument("units: LJ reference changed during a continued run");
             validate_long_range_contract_();
             validate_components();
-            flush_new_mounts_();
+            rebind_from_live_table_(this->backend_.get());
             const auto changes = this->backend_->refresh_external_inputs();
             if (has_input_change(changes, InputChange::Identity))
                 publish_dof_(frame, this->backend_->context());
@@ -910,7 +910,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         if (attached_runtime_ != &rt)
             throw std::logic_error("nested driver belongs to another Runtime");
         this->require_mutable_();
-        flush_new_mounts_();
+        rebind_from_live_table_(&rt);
     }
 
     const Plan<cpu::Component>* execution_plan() const override { return attached_runtime_ ? &this->plan_ : nullptr; }
@@ -1710,12 +1710,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         }
     }
 
-    void flush_new_mounts_()
+    void build_new_mounts_(cpu::Runtime& runtime)
     {
-        compile_physical_contract_();
-        auto* runtime = attached_runtime_ ? attached_runtime_ : this->backend_.get();
-        if (!runtime)
-            return;
         Plan<cpu::Component> additions;
         for (auto* c : criteria_)
         {
@@ -1728,28 +1724,23 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
                 additions.lifecycle_only.push_back(binding.component);
         }
         // Runtime rolls back the entire batch if any new object fails to build.
-        runtime->build_plan(additions);
+        runtime.build_plan(additions);
         for (auto* c : additions.components())
             built_plugins_.insert(c);
         for (auto* component : this->plan_.components())
         {
             if (auto* node = component->nested_node())
-                node->refresh_on(*runtime);
+                node->refresh_on(runtime);
         }
-        rebind_from_live_table_();
     }
 
-    void rebind_from_live_table_()
+    void rebind_from_live_table_(cpu::Runtime* build_on = nullptr)
     {
+        if (build_on)
+            compile_physical_contract_();
         PlanBuilder<cpu::Component> builder;
-        for (auto& pb : this->pending_)
-        {
-            PlanBuilder<cpu::Component>::Entry e;
-            e.phase = pb.phase;
-            e.order = pb.order;
-            e.component = pb.component;
-            builder.add(e);
-        }
+        for (const auto& pb : this->pending_)
+            builder.add({pb.phase, pb.order, pb.component});
         auto next = builder.build(ATV::slot_count<PhaseEnum>());
         next.lifecycle_only.assign(criteria_.begin(), criteria_.end());
         next.requires_full_frame = requires_full_frame();
@@ -1761,10 +1752,15 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             s.forces_requested = phase_wants_forces(static_cast<PhaseEnum>(s.phase));
             s.stress_requested = phase_wants_stress(static_cast<PhaseEnum>(s.phase));
         }
-        if (next == this->plan_ && !rebind_pending_)
+        // Reject conflicting owners before building additions. A child may
+        // still have new mounts even when the parent's slots did not change.
+        rebind_pending_ = rebind_pending_ || next != this->plan_;
+        if (rebind_pending_)
+            compile_schedule_(next);
+        if (build_on)
+            build_new_mounts_(*build_on);
+        if (!rebind_pending_)
             return;
-        rebind_pending_ = true;
-        compile_schedule_(next);
         this->plan_ = std::move(next);
         refresh_constraints_();
         if (attached_runtime_)
