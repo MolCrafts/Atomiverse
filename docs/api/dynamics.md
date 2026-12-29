@@ -77,10 +77,25 @@ eval.run(f);
 
 ::: ATV::cuda::PairCoulWolf
 
+### Fixed Cartesian components
+
+For a local fixed-cell `Minimize` run with CG, L-BFGS, FIRE or steepest
+descent, insert a `fixed_axes` block with scalar int32 columns `tag`,
+`fixed_x`, `fixed_y` and `fixed_z`. Each tag must occur once in `atoms.tag`
+and at most once in the block. Flags are 0 or 1. The union of the 1 flags
+and the whole-atom `atoms.fixed` mask defines the locked coordinates.
+
+The maximum force is the largest projected atomic force norm. RMS force
+and displacement divide the squared sum by the number of free components
+(or one if all are locked). Maximum displacement uses the largest free
+component. Steepest descent omits displacement metrics. The Frame retains
+all physical forces, including those on locks. Match the Frame and run
+units. See the [example and wrapping limits](../tutorial/ch12-geometry-optimization.md#hold-selected-cartesian-components-fixed).
+
 ### Variable-cell minimization
 
 Use the cell optimizers with a periodic Frame, a positive volume and
-an evaluator that supplies the extensive virial. Omit `atoms.fixed`.
+an evaluator that supplies the extensive virial. Omit `atoms.fixed` and `fixed_axes`.
 `IsotropicCellRelax` scales all edges together. `AnisotropicCellRelax`
 requires an orthorhombic box and at least one active axis. Use the same
 axes in `StressConverged`. `JointIsotropicRelax` takes a force step

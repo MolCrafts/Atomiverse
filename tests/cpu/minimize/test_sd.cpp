@@ -186,3 +186,44 @@ TEST(SteepestDescent, LaunchClipsEachAtomAfterMassWeighting)
     EXPECT_NEAR(f.span(kAtom_x)[1], 1.5, 1e-12);
     EXPECT_NEAR(f.span(kAtom_y)[1], 2, 1e-12);
 }
+
+TEST(SteepestDescent, LaunchProjectsBeforeClippingAndMeasuresOnlyFreeAxes)
+{
+    cpu::minimizer::SteepestDescent optimizer(1., 0.025);
+
+    atv_test::minimize::expect_axis_step(optimizer, 0.025, false);
+}
+
+TEST(SteepestDescent, BuildRejectsZeroMassAndCoupledWrappingOnPartiallyMobileRows)
+{
+    cpu::Context ctx;
+    cpu::Frame frame(1);
+    atv_test::minimize::lock_y(frame);
+    SteepestDescent sd(1);
+    frame.span(kAtom_mass)[0] = 0;
+    EXPECT_THROW(sd.build({ctx, frame}), std::invalid_argument);
+    frame.span(kAtom_mass)[0] = 1;
+    auto h = cpu::Box::cubic(10).cell();
+    h(0, 1) = 1;
+    frame.box.set_cell(h);
+    EXPECT_THROW(sd.build({ctx, frame}), std::invalid_argument);
+}
+
+TEST(SteepestDescent, LaunchWrapsOnlyFreeComponents)
+{
+    cpu::Context ctx;
+    ctx.units = units::from_style("lj");
+    cpu::Frame frame(1);
+    frame.box = cpu::Box::cubic(10);
+    atv_test::minimize::lock_y(frame);
+    frame.span(kAtom_mass)[0] = 1;
+    frame.span(kAtom_y)[0] = 11;
+    frame.span(kAtom_fx)[0] = -1;
+    SteepestDescent sd(1);
+    sd.build({ctx, frame});
+    sd.launch({ctx, frame, slot_of(Phase::search_direction), 0});
+    EXPECT_EQ(frame.span(kAtom_y)[0], 11);
+    EXPECT_EQ(frame.span(kAtom_image)(0, 1), 0);
+    EXPECT_EQ(frame.span(kAtom_x)[0], 9);
+    EXPECT_EQ(frame.span(kAtom_image)(0, 0), -1);
+}

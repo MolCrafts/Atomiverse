@@ -412,7 +412,7 @@ ATV_PERF_CASE(s, {"minimize.lbfgs-cpu",
 ATV_PERF_CASE(s, {"minimize.optimizers-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
-                  "CPU Minimize iterations: Rosenbrock (overhead) or fcc LJ",
+                  "CPU Minimize iterations: Rosenbrock, fcc LJ or a constrained harmonic ring",
                   {"lj-lbfgs", "lj-cg", "lj-fire", "lj-sd", "rosen-lbfgs", "rosen-cg", "rosen-fire", "fixed-axes-sd"},
                   0.03,
                   1e-5})

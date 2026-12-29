@@ -420,6 +420,61 @@ is re-taken from $x_k$ along the same direction. The $(s, y)$ history is
 updated only on accepted steps. `min_alpha` is the smallest Armijo multiplier
 tried, and `max_ls` caps the trials of one search.
 
+## Hold selected Cartesian components fixed
+
+Use `fixed_axes` when an atom should slide along a line or across a plane.
+For example, let the second bead relax along x while holding its y and z
+coordinates fixed. The first bead is a whole-atom anchor.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(32)
+atoms = molpy.Block()
+for key, values in {"x": [1.0, 3.0], "y": [2.0, 6.0], "z": [3.0, 3.0], "mass": [1.0, 1.0]}.items():
+    atoms.insert(key, np.array(values))
+atoms.insert("tag", np.array([41, 7], dtype=np.int32))
+atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in {"atomi": 0, "atomj": 1, "type_id": 0}.items():
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+axes = molpy.Block()
+for key, value in {"tag": 7, "fixed_x": 0, "fixed_y": 1, "fixed_z": 1}.items():
+    axes.insert(key, np.array([value], dtype=np.int32))
+frame["fixed_axes"] = axes
+
+opt = atv.minimizer.Minimize(device="cpu", units="lj")
+opt.set_optimizer(atv.minimizer.SteepestDescent(0.25, device="cpu"))
+opt.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
+opt.add_criterion(atv.minimizer.ForceConverged(1e-10, 1e-10, 1e-10, 1e-10, 1e-12))
+assert opt.run(frame, 1000).converged
+assert abs(frame["atoms"]["x"][1] - 1) < 1e-8
+assert abs(frame["atoms"]["fy"][1] + 4) < 1e-8
+```
+
+The spring pulls the second bead down with force −4. An external support
+must exert +4 to keep it there. The Frame reports the spring force.
+Only the free components enter the search and convergence test.
+
+Supply all four scalar int32 columns. A 1 locks a component. A 0 leaves it
+free unless `atoms.fixed` locks the whole atom. Use unique `atoms.tag`
+values and list each selected tag once, in any order. Unlisted atoms
+keep just their whole-atom settings. Bond endpoints still use row indices.
+
+Use a single rank, matching Frame and run units, and fixed-cell CG,
+L-BFGS, FIRE or steepest descent. Steepest descent needs positive finite
+masses on partially mobile atoms. For partial locks use an orthorhombic
+box whenever steepest descent or a neighbor list wraps positions. Supply
+locked coordinates already inside the periodic box for neighbor rebuilds.
+Omit this block for cell relaxation, internal coordinates, distance
+projection, hopping and MPI launcher runs.
+
 ## Relax a bond with a fixed anchor
 
 `InternalCoordinates` uses the bonds, angles and proper torsions in the

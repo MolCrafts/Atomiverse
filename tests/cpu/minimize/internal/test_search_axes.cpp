@@ -44,4 +44,41 @@ TEST(SearchAxes, FreeAxesRejectsUnknownTagsAndOtherFlags)
     EXPECT_THROW(free_axes(masked(3)), std::invalid_argument);
     EXPECT_THROW(free_axes(masked(2, 2)), std::invalid_argument);
 }
+
+TEST(SearchAxes, BuildResolvesTagsAgainAndDropsTheMaskOnUnconstrainedFrames)
+{
+    auto f = masked(2);
+    cpu::minimizer::internal::SearchAxes axes;
+    axes.build(f, false);
+    ASSERT_NE(axes.data(), nullptr);
+    EXPECT_EQ(axes.free_count(2), 5);
+    EXPECT_EQ(axes.data()[1], 2);
+    std::swap(f.span(kAtom_tag)[0], f.span(kAtom_tag)[1]);
+    axes.build(f, false);
+    EXPECT_EQ(axes.data()[0], 2);
+    EXPECT_EQ(axes.data()[1], 0);
+    axes.build(cpu::Frame(2), true);
+    EXPECT_EQ(axes.data(), nullptr);
+    EXPECT_EQ(axes.free_count(4), 12);
+}
+
+TEST(SearchAxes, BuildRejectsMigrationAndDuplicateTags)
+{
+    auto f = masked(2);
+    cpu::minimizer::internal::SearchAxes axes;
+    EXPECT_THROW(axes.build(f, true), std::invalid_argument);
+    f.span(kAtom_tag)[0] = 2;
+    EXPECT_THROW(axes.build(f, false), std::invalid_argument);
+}
+
+TEST(SearchAxes, FreeAxesRequiresScalarIntegerColumns)
+{
+    for (auto [dtype, width] : {std::pair{ColDType::Int, 2}, std::pair{ColDType::Acc, 1}})
+    {
+        auto f = masked(2);
+        f.block("fixed_axes").erase("fixed_z");
+        f.block("fixed_axes").insert("fixed_z", {.dtype = dtype, .cols = width});
+        EXPECT_THROW(free_axes(f), std::invalid_argument);
+    }
+}
 } // namespace

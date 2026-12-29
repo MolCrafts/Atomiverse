@@ -133,3 +133,20 @@ TEST(CG, LaunchDropsFletcherReevesHistoryAtZeroGradientAndRebuild)
     fixed_step(cg, context, f);
     EXPECT_EQ(f.span(kAtom_x)[0], 5);
 }
+
+TEST(CG, LaunchProjectsBeforeClippingAndMeasuresOnlyFreeAxes)
+{
+    cpu::minimizer::CG optimizer;
+
+    atv_test::minimize::expect_axis_step(optimizer, 0.05, true);
+}
+
+TEST(CG, LaunchRestoresPartialLocksAndImagesAfterRejectedTrials)
+{
+    opt_test::expect_axis_rollback<cpu::minimizer::CG>(false);
+}
+
+TEST(CG, LaunchRestoresPartialLocksAndImagesAfterThrowingTrial)
+{
+    opt_test::expect_axis_rollback<cpu::minimizer::CG>(true);
+}

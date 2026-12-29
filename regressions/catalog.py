@@ -88,6 +88,21 @@ class Method(Case):
         return State(frame.meta["energy"], forces, virial)
 
 
+def _relax_free_axes(frame, want):
+    # At the free minimum the envelope derivative with respect to a locked
+    # coordinate equals its partial derivative. Free starting values drop out.
+    frame["atoms"].insert("fixed", np.array([1, 0, 0, 0, 1], dtype=np.int32))
+    axes = molpy.Block()
+    for key, values in {"tag": [2, 4], "fixed_x": [0, 0], "fixed_y": [1, 0], "fixed_z": [0, 1]}.items():
+        axes.insert(key, np.array(values, dtype=np.int32))
+    frame["fixed_axes"] = axes
+    opt = atv.minimizer.Minimize(device="cpu", units="metal")
+    opt.set_optimizer(atv.minimizer.LBFGS(max_ls=40))
+    opt.set_evaluator(atv.potentials.bond.Harmonic([0.0, 0.5], [0.0, 0.0]))
+    opt.add_criterion(atv.minimizer.ForceConverged(1e-10, 1e-10, 1e-10, 1e-10, 1e-12))
+    assert opt.run(frame, 1000).converged
+
+
 def classical(cutoff: float | None, *terms: Callable[[], object]):
     """Terms of a force field in one ``Evaluate``. ``None``: terms of a molecule in open space, without a pair list."""
 
@@ -284,6 +299,7 @@ _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 
 # fmt: off
 METHODS = [
+    Method("fixed-axes", chain, _relax_free_axes, frozenset({FORCE}), ("ATV_BUILD_MINIMIZER",)),
     # force fields
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
     Method("sw", silicon, classical(3.8, lambda: atv.potentials.StillingerWeber("Si")), _CRYSTAL, _PAIRS),

@@ -73,3 +73,61 @@ def test_run_grounded_chain(method, order, mask):
     expected = np.array([[2, 4, 1], [0, -3, 0], [0, 0, 3], [-2, -1, -4]])
     np.testing.assert_allclose(forces[locked], expected[locked], rtol=1e-8, atol=0)
     np.testing.assert_allclose(forces[~locked], 0, rtol=0, atol=1e-8)
+
+
+def test_run_fixed_fletcher_reeves_projects_first_step_without_whole_locks():
+    frame = chain([0, 1, 2, 3], whole=False)
+    method = atv.minimizer.CG(0.25, fixed_fletcher_reeves=True)
+    assert driver(method).run(frame, 1).iterations == 1
+    # Each free coordinate takes one quarter of the discrete Laplacian.
+    projected = np.array([[0, 4, 0.75], [-0.75, 0, 0.5], [0.75, -0.5, 0], [-2.25, -0.75, -4]])
+    positions = np.column_stack([frame["atoms"][d] for d in "xyz"])
+    np.testing.assert_allclose(positions, START + 0.25 * projected, rtol=0, atol=1e-12)
+
+
+def test_run_rejected_lbfgs_trial_returns_original_reactions():
+    mask = np.array([[7, 0, 1, 1], [93, 1, 1, 1]], dtype=np.int32)
+    frame = chain([0, 1, 2, 3], mask)
+    # B.x starts 1/32 beyond (Ax+Cx)/2. The 0.2 trial overshoots.
+    frame["atoms"]["x"][1] = 2.90625
+    result = driver(atv.minimizer.LBFGS(max_ls=1), 16).run(frame, 1)
+    assert not result.converged and "lbfgs_line_search_failed" in result.stop_reason
+    assert frame["atoms"]["x"][1] == 2.90625
+    assert frame["atoms"]["y"][1] == 6
+    np.testing.assert_allclose(frame["atoms"]["fx"][1], -2, rtol=1e-8, atol=0)
+    np.testing.assert_allclose(frame["atoms"]["fy"][1], -88, rtol=1e-8, atol=0)
+
+
+@pytest.mark.parametrize(
+    "mask",
+    [
+        MASK[:, :3],
+        np.column_stack([MASK, np.zeros(3, dtype=np.int32)]),
+        MASK.astype(float),
+        np.array([[41, 2, 0, 0]], dtype=np.int32),
+        np.array([[7, 1, 0, 0], [7, 0, 0, 1]], dtype=np.int32),
+        np.array([[999, 0, 0, 0]], dtype=np.int32),
+    ],
+)
+def test_run_rejects_malformed_axis_block(mask):
+    with pytest.raises((RuntimeError, ValueError), match="fixed_axes"):
+        driver(atv.minimizer.CG()).run(chain([0, 1, 2, 3], mask), 1)
+
+
+@pytest.mark.parametrize("tags", [None, (41, 7, 93, 7)])
+def test_run_requires_unique_explicit_atom_tags(tags):
+    with pytest.raises((RuntimeError, ValueError), match="tag"):
+        driver(atv.minimizer.CG()).run(chain([0, 1, 2, 3], tags=tags), 1)
+
+
+def test_run_rejects_axis_unit_conversion():
+    frame = chain([0, 1, 2, 3])
+    frame.meta["units_style"] = "metal"
+    with pytest.raises(ValueError, match="units"):
+        driver(atv.minimizer.CG()).run(frame, 1)
+
+
+@pytest.mark.parametrize("method", [atv.minimizer.InternalCoordinates(), atv.minimizer.IsotropicCellRelax()])
+def test_run_rejects_incompatible_updates(method):
+    with pytest.raises(ValueError, match="fixed_axes"):
+        driver(method).run(chain([0, 1, 2, 3]), 1)

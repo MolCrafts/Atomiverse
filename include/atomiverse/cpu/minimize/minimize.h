@@ -3,7 +3,7 @@
 ///
 /// `Minimize` is the user-facing CPU geometry-optimization preset — a
 /// `Driver<minimizer::Phase>` which attaches `cpu::ForceConverged` as a build-time default in `install_defaults()`.
-/// It iterates an optimizer component (LBFGS / CG / FIRE), which publishes
+/// It iterates an optimizer component (LBFGS / CG / FIRE / SteepestDescent), which publishes
 /// force/displacement/energy metrics onto `ConvergenceMetrics`, until a criterion
 /// judges them converged or `max_iter` is reached.
 ///
@@ -106,6 +106,12 @@ class Minimize : public Driver<ATV::minimizer::Phase>
     DetachedRun run_detached(cpu::Frame& frame, BigInt max_iter) { return run_impl_(frame, max_iter, true); }
 
     /// @brief User-facing entry — optimize the system stored in a molpy.Frame.
+    /// For single-rank fixed-cell CG, LBFGS, FIRE and SteepestDescent,
+    /// supply unique atoms.tag and a fixed_axes block of scalar int32 tag,
+    /// fixed_x, fixed_y and fixed_z. A 1 freezes that component in addition
+    /// to atoms.fixed. A 0 adds no lock. Match Frame and run units and
+    /// use orthorhombic wrapping for partial locks. The Frame retains
+    /// physical forces while convergence uses free components only.
     /// @param frame molpy.Frame handle (input geometry + output sink).
     /// @param max_iter Iteration budget.
     /// @return Number of iterations actually executed (≤ `max_iter`).
