@@ -166,3 +166,60 @@ def test_invalid_lj_parameters(widom, field):
 def test_invalid_hard_sphere_tag(widom):
     with pytest.raises(ValueError, match="hard_sphere"):
         widom(1.0, 2.0, 5, 1, atv.montecarlo.WidomPotential.lj_cut)
+
+
+def _snapshot(points, types=None):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "lj"
+    frame.meta["step"] = 42
+    frame.box = molpy.Box.cube(8.0)
+    atoms = molpy.Block()
+    for key, values in zip("xyz", np.asarray(points, dtype=float).T, strict=True):
+        atoms.insert(key, values.copy())
+        atoms.insert("f" + key, np.arange(len(points), dtype=float) + 0.125)
+    atoms.insert("tag", np.arange(11, 11 + len(points), dtype=np.int32))
+    atoms.insert("atomic_number", np.full(len(points), 18, dtype=np.uint32))
+    if types is not None:
+        atoms.insert("type_id", np.asarray(types, dtype=np.uint64))
+    frame["atoms"] = atoms
+    return frame
+
+
+_HOST = [(7, 0.5, 0.25), (0.25, 7.25, 7.5), (2.75, 0.5, 0.25)]
+_SITES = [(0.25, 0.5, 0.25), (0.5, 0.75, 0.5), _HOST[0], (4, 4, 4)]
+
+
+def _mixture():
+    row = atv.potentials.pair.LJTypeCoeff
+    coeffs = [row(9, 0, 0.5, 0.75), row(3, 9, 1, 0.875), row(9, 6, 0.25, 1)]
+    w = atv.montecarlo.Widom(temperature=1.25, probe_type=9, coeffs=coeffs, cutoff=2.5, n_trials=1)
+    w.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    return w
+
+
+def test_typed_sample_matches_shifted_lj():
+    # Widom (1963), DOI 10.1063/1.1734110. Python 3.12.3 Decimal, 60 digits,
+    # _HOST and _SITES in L=8 with _mixture parameters. Direct powers r^-12
+    # and r^-6 minus their cutoff values, and the analytic negative gradient.
+    w = _mixture()
+    host = _snapshot(_HOST, [0, 3, 6])
+    sites = _snapshot(_SITES)
+    w.sample(host, sites)
+    assert w.n_insertions == 4
+    np.testing.assert_allclose(
+        w.trial_energies, [-0.2584938395380192, -0.06923474385612804, np.inf, 0], rtol=1e-8, atol=0
+    )
+    np.testing.assert_allclose(w.trial_weights, [1.2297305392828866, 1.0569504153870805, 0, 1], rtol=1e-8, atol=0)
+    np.testing.assert_allclose(
+        w.trial_forces,
+        [
+            [-0.4061033791488, -0.5985246646696769, -0.3591147988018061],
+            [-0.10145217520570001, -0.14925574494096205, -0.10562964137730869],
+            [np.nan] * 3,
+            [0] * 3,
+        ],
+        rtol=1e-8,
+        atol=0,
+    )
+    assert w.boltzmann_avg == pytest.approx(0.8216702386674918, rel=1e-8, abs=0)
+    assert w.mu_ex == pytest.approx(0.24552016740029764, rel=1e-8, abs=0)

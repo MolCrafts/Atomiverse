@@ -9,7 +9,7 @@
 /// where the average is over (host configurations × uniform insertion sites)
 /// and ΔU is the interaction of the test particle with the host only.
 ///
-/// Single species, cut-and-shifted LJ or hard-sphere ΔU, single-rank.
+/// Single-rank shifted LJ (scalar or mixed host) or hard-sphere ΔU.
 /// Snapshot / conditional estimator — average Boltzmann factors, never
 /// average per-insertion μ values (Jensen bias).
 ///
@@ -17,14 +17,22 @@
 ///       Frenkel & Smit, Understanding Molecular Simulation, §7.2.1.
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <random>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "atomiverse/core/observe/internal/widom_grid.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/observer.h"
+
+#ifdef ATV_HAS_MC
+#include "atomiverse/core/lj_type_coeff.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#endif
 
 namespace ATV
 {
@@ -70,6 +78,34 @@ class Widom : public Observer
     /// @param tag Must be WidomPotential::hard_sphere.
     Widom(double temperature_K, double diameter_a, int n_trials, std::uint64_t seed, WidomPotential tag);
 
+#ifdef ATV_HAS_MC
+    /// @brief Construct a snapshot-only shifted LJ estimator for one probe in a mixture.
+    /// @param temperature Reduced temperature, with kB = 1.
+    /// @param probe_type Nonnegative type of the inserted particle.
+    /// @param coeffs Explicit symmetric probe-host rows in reduced LJ units, one per host type.
+    /// @param cutoff Default interaction radius [reduced length].
+    /// @param n_trials Uniform trials per sample without explicit sites.
+    /// @param seed MT19937-64 seed.
+    Widom(double temperature, int probe_type, const std::vector<LJTypeCoeff>& coeffs, double cutoff,
+          int n_trials = 1000, std::uint64_t seed = 1);
+
+    /// @brief Register a dedicated full-list provider for typed snapshots.
+    /// @param neighbor List covering all pair cutoffs without its skin [reduced length].
+    void set_neighbor(NeighborList<> neighbor);
+
+    /// @brief Accumulate one trial per site without advancing the random sequence.
+    /// @param host Complete typed host in a periodic orthorhombic LJ box.
+    /// @param sites Nonempty position Frame in the same box and units.
+    void sample(const Frame& host, const Frame& sites);
+
+    /// @return Last typed insertion energies in site order [reduced energy].
+    [[nodiscard]] const std::vector<double>& trial_energies() const;
+    /// @return Last typed insertion weights in site order [dimensionless].
+    [[nodiscard]] const std::vector<double>& trial_weights() const;
+    /// @return Last forces on the probe [reduced force], NaNs at repulsive coincidences.
+    [[nodiscard]] const std::vector<std::array<double, 3>>& trial_forces() const;
+#endif
+
     /// @return Host temperature [temperature].
     [[nodiscard]] double temperature() const { return temperature_; }
     /// @return Ghost insertions per sample.
@@ -78,10 +114,12 @@ class Widom : public Observer
     [[nodiscard]] std::uint64_t seed() const { return seed_; }
     /// @return Interaction of the ghost particle.
     [[nodiscard]] WidomPotential potential() const { return potential_; }
+    /// @throws std::logic_error for typed LJ.
     /// @return LJ well depth [energy], 0 for a hard sphere.
-    [[nodiscard]] double epsilon() const { return epsilon_; }
+    [[nodiscard]] double epsilon() const;
+    /// @throws std::logic_error for typed LJ.
     /// @return LJ σ or hard-sphere diameter [length].
-    [[nodiscard]] double sigma() const { return sigma_; }
+    [[nodiscard]] double sigma() const;
     /// @return LJ cutoff or hard-sphere diameter [length].
     [[nodiscard]] double cutoff() const { return cutoff_; }
 
@@ -126,6 +164,28 @@ class Widom : public Observer
     void validate_params_() const;
     void validate_snapshot_(const Frame& frame) const;
     void accumulate_frame_(const Frame& frame, bool snapshot);
+
+#ifdef ATV_HAS_MC
+    struct Interaction
+    {
+        double four_epsilon, sigma6, cutoff_sq, shift;
+    };
+    struct Trials
+    {
+        std::vector<double> energies, weights;
+        std::vector<std::array<double, 3>> forces;
+    };
+    struct Mixture
+    {
+        std::unordered_map<int, Interaction> rows;
+        double reach = 0;
+        std::optional<NeighborList<>> neighbor;
+        Trials last;
+    };
+    std::optional<Mixture> mixture_;
+    void sample_mixture_(const Frame& host, const Frame* sites);
+    [[nodiscard]] const Trials& last_trials_() const;
+#endif
 
     double temperature_;
     int n_trials_;
