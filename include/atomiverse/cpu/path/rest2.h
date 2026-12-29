@@ -42,6 +42,12 @@ class Rest2
     /// @param bond_coeffs Bond type to (spring [eV/Å²], length [Å]) for U=k(r-r0)²/2.
     Rest2(double temperature, std::vector<LJTypeCoeff> coeffs, double cutoff, double coulomb,
           std::map<int, std::pair<double, double>> bond_coeffs);
+    /// @brief Inspect the supplied LJ rows in input order with their original type IDs.
+    /// @return Well depths [eV], diameters and optional cutoffs [Å]. Uniform LJ uses one (0, 0) row.
+    [[nodiscard]] const std::vector<LJTypeCoeff>& coeffs() const { return coeffs_; }
+    /// @brief Inspect the harmonic parameters by bond type.
+    /// @return Type IDs mapped to (spring [eV/Å²], length [Å]). Uniform bonds use type 1.
+    [[nodiscard]] const std::map<int, std::pair<double, double>>& bond_coeffs() const { return bond_coeffs_; }
     /// @brief Write potential energy, forces and configurational virial.
     /// @param frame Periodic configuration with atoms.solute, charges, masses and tags.
     /// @param lambda Positive dimensionless slot parameter.
@@ -64,6 +70,7 @@ class Rest2
     struct Neighborhood;
     struct LastNeighborhood;
     std::shared_ptr<LastNeighborhood> neighborhood_; ///< Shared by copies; replicas on other threads read it.
+    std::vector<LJTypeCoeff> coeffs_;
     struct State;
     struct Pairs;
 };

@@ -119,7 +119,7 @@ Rest2::Rest2(double temperature, double epsilon, double sigma, double cutoff, do
 Rest2::Rest2(double temperature, std::vector<LJTypeCoeff> coeffs, double cutoff, double coulomb,
              std::map<int, std::pair<double, double>> bond_coeffs)
     : beta_(1 / (units::from_style("metal").boltzmann_constant() * temperature)), cutoff_(cutoff), coulomb_(coulomb),
-      bond_coeffs_(std::move(bond_coeffs)), neighborhood_(std::make_shared<LastNeighborhood>())
+      bond_coeffs_(std::move(bond_coeffs)), neighborhood_(std::make_shared<LastNeighborhood>()), coeffs_(coeffs)
 {
     if (!std::isfinite(beta_) || beta_ <= 0 || !std::isfinite(coulomb) || coulomb < 0)
         throw std::invalid_argument("Rest2 requires positive finite temperature and finite nonnegative coulomb");

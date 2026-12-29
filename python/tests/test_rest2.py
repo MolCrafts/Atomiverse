@@ -294,6 +294,27 @@ def typed_parameters():
     }
 
 
+def test_coeffs_preserve_sparse_ids_and_input_order():
+    row = atv.potentials.pair.LJTypeCoeff
+    sparse = 1_000_000_000
+    values = [(sparse, 7, 0.007, 2.3, 9.0), (7, 7, 0.005, 2.1, None), (sparse, sparse, 0.012, 2.4, None)]
+    h = atv.path.Rest2(300, [row(*v) for v in values], 9, 0, {})
+    h.coeffs.clear()
+    assert [(c.type_i, c.type_j, c.epsilon, c.sigma, c.cutoff) for c in h.coeffs] == values
+    with pytest.raises(AttributeError):
+        h.coeffs = []
+
+
+def test_bond_coeffs_preserve_sparse_ids():
+    params = typed_parameters()
+    params["bond_coeffs"] = {7: (0.45, 2.4), 1_000_000_000: (0.27, 2.9)}
+    h = atv.path.Rest2(**params)
+    h.bond_coeffs.clear()
+    assert h.bond_coeffs == params["bond_coeffs"]
+    with pytest.raises(AttributeError):
+        h.bond_coeffs = {}
+
+
 def check_slot(frame, label, scale, reverse=False):
     energy, pair, bond, forces, virial = _PIN[label, scale]
     for key, expected in zip(("energy", "energy_pair", "energy_bond"), (energy, pair, bond), strict=True):

@@ -195,6 +195,25 @@ TEST_F(Rest2, EvaluateThreeTypesAgainstReference)
         check(x.meta.get(kStress)[d], virial[d]);
 }
 
+TEST_F(Rest2, CoeffsPreserveExternalIdsAndOptionalCutoff)
+{
+    constexpr int sparse = 1000000000;
+    const cpu::path::Rest2 typed{300, {{sparse, 7, 1, 2, 5}, {7, 7, 0, 1}, {sparse, sparse, 0, 1}}, 5, 0, {}};
+    const auto& rows = typed.coeffs();
+    ASSERT_EQ(rows.size(), 3U);
+    EXPECT_EQ(rows[0].type_i, sparse);
+    EXPECT_EQ(rows[0].type_j, 7);
+    EXPECT_EQ(rows[0].cutoff, 5);
+    EXPECT_FALSE(rows[1].cutoff.has_value());
+    EXPECT_EQ(h.coeffs().front().sigma, 1);
+}
+TEST_F(Rest2, BondCoeffsPreserveExternalIds)
+{
+    constexpr int sparse = 1000000000;
+    const cpu::path::Rest2 typed{300, {{7, 7, 1, 2}}, 5, 0, {{sparse, {2, 5}}}};
+    EXPECT_EQ(typed.bond_coeffs().at(sparse), std::pair(2., 5.));
+    EXPECT_EQ(h.bond_coeffs().at(1), std::pair(2., 1.));
+}
 TEST_F(Rest2, EvaluateResolvesSparseTypesOnCachedAndPeriodicPairs)
 {
     constexpr int sparse = 1000000000;

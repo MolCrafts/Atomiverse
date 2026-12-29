@@ -3877,7 +3877,10 @@ Choose one of two parameter conventions.
   rejects missing combinations and duplicate rows. Use zero epsilon to
   disable LJ for a pair. Sigma must be positive. Map every bond type to
   its `(spring, length)` in `bond_coeffs`, or pass `{}` for no bonds.
-  Type IDs may be sparse.
+  Type IDs may be sparse. The read-only properties `h.coeffs` and
+  `h.bond_coeffs` return copies with the original IDs. The LJ rows retain
+  their input order and orientation. Uniform parameters appear as one
+  LJ row for (0, 0) and one bond entry for type 1.
 
 Both forms use unshifted 12–6 LJ and direct Coulomb (coefficient in
 eV Å/e²) at distances strictly below the same cutoff. Omit per-pair
@@ -3930,6 +3933,7 @@ h = atv.path.Rest2(
     coulomb=14.3996454784255,
     bond_coeffs={1: (0.45, 2.4), 2: (0.27, 2.9)},
 )
+print(h.coeffs[1].epsilon, h.bond_coeffs[2])
 print(h.evaluate(frame, lambda_=0.25))
 print(frame.meta["energy_pair"], frame.meta["energy_bond"])
 ```

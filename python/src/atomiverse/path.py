@@ -49,6 +49,8 @@ if has_domain("md"):
         (one LJTypeCoeff per unordered atoms.type_id pair, including diagonals)
         and bond_coeffs (bonds.type_id to (spring, length)). Both forms use a
         common cutoff and exclude direct bonds from nonbonded interactions.
+        The read-only coeffs and bond_coeffs properties return copies with
+        the original type IDs. Uniform parameters use LJ pair (0, 0) and bond type 1.
 
         For run, pass the other slot Frames as replicas and one distinct positive
         lambda per slot, starting with the Frame supplied to run. The

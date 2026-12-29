@@ -7,15 +7,12 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-// atv_perf run --case sampling.rest2-cpu --variant attempt --threads 1
-// AMD EPYC 9655, 49,152 atoms (16,384 trimers), 9 Å cutoff, one thread per program.
-// Best of five alternating calls after warmup against OpenMM 8.6.1.dev-b399af4 CPU custom forces.
-// Python evaluate(x, .25) took 43.234 vs 287.955 ms and attempt(x, y, 1, .25, 0) took 92.632 vs 1078.058 ms.
+// atv_perf run --case sampling.rest2-cpu --variant attempt --size 36 --threads 1
 ATV_PERF_CASE(
     s,
     {"sampling.rest2-cpu", Backend::cpu, Scope::warm_e2e, "Typed REST2 on periodic trimers", {"attempt", "evaluate"}})
 {
-    const int side = s.size(32);
+    const int side = s.size(36);
     if (side < 10 || side > 1024 || side % 2 != 0)
         throw UsageError("Use an even lattice side between 10 and 1024");
     constexpr double pitch = 4.27;
@@ -57,7 +54,7 @@ ATV_PERF_CASE(
                        9,
                        14.3996454784255,
                        {{1, {.45, 1.4}}, {2, {.27, 1.5}}}};
-    h.evaluate(x, .25);
+    const double low_x = h.evaluate(x, .25);
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
     {
         double sum = 0;
@@ -79,11 +76,21 @@ ATV_PERF_CASE(
     auto y = x;
     for (int i = 0; i < n; ++i)
         y.span(kAtom_y)[i] += .06 * std::cos(.31 * i);
+    // Choose the downhill direction so the acceptance probability cannot underflow
+    // on larger lattices. Keep the same ordered inputs for every timed proposal.
+    const double high_x = h.evaluate(x, 1);
+    const double low_y = h.evaluate(y, .25);
+    const double high_y = h.evaluate(y, 1);
+    if (high_y + low_x > high_x + low_y)
+        std::swap(x, y);
     const auto initial_x = x;
     const auto initial_y = y;
     const auto decision = h.attempt(x, y, 1, .25, 0);
+    s.check_invariant("acceptance", decision.probability - 1, 0, "1", "Downhill exchange has unit probability");
     s.check_invariant("exchange", x.meta.get(kEnergy) - decision.ui_y, 0, "eV",
                       "Zero draw exchanges the configurations");
+    s.check_invariant("second slot", y.meta.get(kEnergy) - decision.uj_x, 0, "eV",
+                      "The second slot receives the first configuration");
     auto run = [&] { h.attempt(x, y, 1, .25, 0); };
     auto reset = [&] {
         x = initial_x;
