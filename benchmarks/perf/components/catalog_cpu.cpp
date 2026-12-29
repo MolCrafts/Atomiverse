@@ -128,6 +128,10 @@ cpu::DihedralTable tabulated_dihedral()
 #ifdef ATV_HAS_CLASS2
 ATV_COMPONENT("pair.lj-class2-soft", kLiquid, backend::PairLJClass2Soft{1, 1, 3, 0.5, 2, 0.375});
 #endif
+// atv_perf run --case component.pair.lj-cubic-cpu --size 36 --steps 100 --threads 1
+// Three-type liquid, 46,656 atoms at density 0.8. Best of five alternating samples after 100 warm-up steps.
+// AMD EPYC 9655, 100 launches, one thread each. Component 0.788371 s, LAMMPS 2025.7.22.4.0 Pair 1.111 s.
+// Warm Python MD 0.961058 s, reference loop 1.34258 s with energy and pressure every step.
 ATV_COMPONENT("pair.lj-cubic", kSdkLiquid,
               backend::PairLJCubic{{{0, 0, 0.85, 1.0}, {1, 1, 1.2, 1.01}, {2, 2, 1.03, 0.99}, {0, 2, 0.93, 1.04}}});
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
