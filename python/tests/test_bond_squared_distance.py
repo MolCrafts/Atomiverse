@@ -8,6 +8,18 @@ import numpy as np
 import pytest
 
 
+@pytest.mark.parametrize("name", ["K", "r0"])
+def test_coefficients_are_read_only_snapshots(name):
+    tables = {"K": [2.0, 3.5, 1.0], "r0": [0.0, 1.25, 1e-200]}
+    bond = atv.potentials.bond.SquaredDistance(**tables)
+    values = getattr(bond, name)
+    assert values == tables[name]
+    values[0] = 42.0
+    assert getattr(bond, name) == tables[name]
+    with pytest.raises(AttributeError):
+        setattr(bond, name, values)
+
+
 def test_run_periodic_shared_endpoint():
     # LAMMPS 22 Jul 2025 Update 4, units lj, pair_style zero 3, bond_style gromos.
     # Input below with one-based bond types. run 0, thermo_modify norm no,

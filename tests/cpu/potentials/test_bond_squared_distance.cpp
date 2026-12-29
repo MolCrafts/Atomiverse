@@ -67,6 +67,22 @@ TEST_F(BondSquaredDistance, LaunchImagesPeriodicBondsWithIndependentRequests)
     }
 }
 
+TEST_F(BondSquaredDistance, KReturnsIndependentCoefficientsByType)
+{
+    const auto& term = bond;
+    auto values = term.K();
+    EXPECT_EQ(values, (std::vector<double>{2., 3.5}));
+    values.clear();
+    EXPECT_EQ(term.K(), (std::vector<double>{2., 3.5}));
+}
+
+TEST_F(BondSquaredDistance, R0PreservesSuppliedLengthsEvenWhenTheSquareUnderflows)
+{
+    const std::vector<double> lengths{0., 1.25, 1e-200};
+    const cpu::BondSquaredDistance term({2., 3.5, 1.}, lengths);
+    EXPECT_EQ(term.r0(), lengths);
+}
+
 TEST_F(BondSquaredDistance, ConstructorRejectsInvalidTables)
 {
     EXPECT_THROW(cpu::BondSquaredDistance({}, {}), std::invalid_argument);

@@ -12,7 +12,7 @@
 
 namespace ATV::cpu
 {
-BondSquaredDistance::BondSquaredDistance(const std::vector<double>& K, const std::vector<double>& r0)
+BondSquaredDistance::BondSquaredDistance(const std::vector<double>& K, const std::vector<double>& r0) : r0_(r0)
 {
     if (K.empty() || K.size() != r0.size())
         throw std::invalid_argument("BondSquaredDistance: supply matching nonempty K and r0 tables");
@@ -24,6 +24,13 @@ BondSquaredDistance::BondSquaredDistance(const std::vector<double>& K, const std
             throw std::invalid_argument("BondSquaredDistance: K and r0² must be finite and r0 nonnegative");
         coeffs_.push_back({K[t], squared});
     }
+}
+
+std::vector<double> BondSquaredDistance::K() const
+{
+    std::vector<double> values(coeffs_.size());
+    std::ranges::transform(coeffs_, values.begin(), &Coeff::k);
+    return values;
 }
 
 void BondSquaredDistance::build(const BuildContext& ctx)

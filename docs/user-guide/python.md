@@ -3347,6 +3347,8 @@ pass `K = k/4`. In the run's units, `K` has dimensions of energy divided
 by length to the fourth power and `r0` is a nonnegative length. Supply
 finite, nonempty lists of equal length. Each bond's `type_id` indexes
 both lists directly. For types starting at 1, pad index 0 in both lists.
+The read-only properties `K` and `r0` return copies of the supplied lists.
+Editing a copy leaves the bond parameters unchanged.
 
 Each row in the bonds block connects two atom rows once. The evaluator
 uses the nearest periodic image with no radial cutoff. At equilibrium
@@ -3376,7 +3378,9 @@ for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
 frame["bonds"] = bonds
 
 driver = atv.Evaluate(device="cpu", units="lj")
-driver.set_evaluator(atv.potentials.bond.SquaredDistance(K=[2.0], r0=[1.0]))
+bond = atv.potentials.bond.SquaredDistance(K=[2.0], r0=[1.0])
+print(bond.K, bond.r0)  # [2.0] [1.0]
+driver.set_evaluator(bond)
 driver.run(frame)
 print(frame.meta["energy_bond"])  # 3.125
 print(np.asarray(frame["atoms"]["fx"]))  # [-15.  15.]
