@@ -1,6 +1,9 @@
 """Pair (non-bonded) potentials — ``cpu/potentials/`` pair styles.
 
-A *pair style* gives the energy of one pair of atoms as a function of their
+:data:`PimInducedDipole` solves for all induced dipoles together using the
+neighbor pairs inside the cutoff. Its polarization energy is many-body.
+
+A pairwise additive style gives the energy of one pair of atoms as a function of their
 separation ``r``; the total is the sum over all pairs. Every style here is
 *truncated* at a cutoff ``r_c`` [length] — pairs farther apart are skipped — which
 is what keeps the sum affordable at scale and is defensible because these
@@ -87,6 +90,9 @@ LJCut = _cpp.PairLJCut
 #: inside the Coulomb cutoff).
 LJCutCoulLong = _cpp.PairLJCutCoulLong
 
+#: Independent soft-core couplings and derivatives per unordered type pair.
+LJCutSoft = _cpp.PairLJCutSoft
+
 #: Implicit M site for local Evaluate. See PairLJCutTip4pCut for tag requirements.
 LJCutTip4pCut = _cpp.PairLJCutTip4pCut
 LJCutTip4pLong = _cpp.PairLJCutTip4pLong
@@ -116,8 +122,19 @@ CoulWolf = _cpp.PairCoulWolf
 #: :mod:`atomiverse.longrange`.
 CoulCut = _cpp.PairCoulCut
 
+#: Short-range well -A exp(-B r²), with signed amplitude and positive B.
+Gauss = _cpp.PairGauss
+
 #: Fixed Gaussian and point charges for Evaluate, with optional self energy.
 GaussianCoul = _cpp.PairGaussianCoul
+
+#: Self-consistent polarization for Evaluate and MD. Supply cutoff [length]
+#: and alpha_by_type [length³]. Add permanent charge interactions separately.
+PimInducedDipole = _cpp.PimInducedDipole
+
+#: Improved Lennard-Jones well with exponent beta + alpha (r/rm)².
+#: Supply alpha, beta, gamma, rm, epsilon, cutoff or a complete type table and cutoff.
+LJPirani = _cpp.PairLJPirani
 
 #: Normalized Mie well. Use MieCut(epsilon, sigma, n, m, cutoff) or
 #: MieCut(coeffs, cutoff, mix="geometric") with a covering NeighborList.
@@ -125,8 +142,15 @@ MieCut = _cpp.PairMieCut
 
 #: SDK 9–6 with explicit cross coefficients and optional energy shift.
 SDK = _cpp.PairSDK
+#: Integrated Lennard-Jones spheres and points with explicit cross coefficients.
+Colloid = _cpp.PairColloid
+#: Additive explicit three-body water correction for consecutive O,H,H tags.
+E3B = _cpp.PairE3B
 #: Linear or cubic spline lookup of energy and F/r on a squared-distance grid.
 Table = _cpp.PairTable
+
+#: Scaled Uhlenbeck–Ford reference fluid with a strict cutoff.
+UhlenbeckFord = _cpp.PairUhlenbeckFord
 
 #: Morse V = D(1 − e^{−α(r − r₀)})², shifted at the cutoff —
 #: ``cpu::PairMorse(D [energy], alpha [1/length], r0 [length], cutoff [length])``. Install a neighbor
@@ -155,6 +179,9 @@ Buck = _cpp.PairBuck
 #: must be listed and unlisted pairs do not interact — Fumi-Tosi parameters
 #: are not Lorentz-Berthelot, so there is no mixing rule to fall back on.
 Born = _cpp.PairBorn
+
+#: Bomont–Bretonnet exponential repulsion and Gaussian well with a common cutoff.
+BornGauss = _cpp.PairBornGauss
 
 #: Screened Coulomb (Yukawa) U = A e^{−κr}/r, shifted at the cutoff —
 #: ``cpu::PairYukawa(A [eV·Å], kappa [1/length], cutoff [length])``. Reads no per-atom
@@ -186,12 +213,15 @@ CoulSoft = _cpp.PairCoulSoft
 Dpd = _cpp.PairDpd
 
 __all__ = [
+    "E3B",
     "SDK",
     "WCA",
     "ZBL",
     "AsphericalIon",
     "Born",
+    "BornGauss",
     "Buck",
+    "Colloid",
     "CoulCut",
     "CoulDSF",
     "CoulSlaterCut",
@@ -199,21 +229,26 @@ __all__ = [
     "CoulWolf",
     "DipolarShape",
     "Dpd",
+    "Gauss",
     "GaussianCoul",
     "IonLigand",
     "IonRadial",
     "LJCut",
     "LJCutCoulLong",
+    "LJCutSoft",
     "LJCutTip4pCut",
     "LJCutTip4pLong",
     "LJExpand",
+    "LJPirani",
     "LJSmooth",
     "LJSoft",
     "LJTypeCoeff",
     "MieCut",
     "Morse",
+    "PimInducedDipole",
     "R4TypeCoeff",
     "Table",
+    "UhlenbeckFord",
     "Yukawa",
 ]
 

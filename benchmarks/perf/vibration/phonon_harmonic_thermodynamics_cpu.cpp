@@ -1,7 +1,8 @@
 #include <Python.h>
 
-#include "../core/perf.h"
 #include "atomiverse/core/internal/scope_exit.h"
+#include "build_info.h"
+#include "perf.h"
 
 #include <memory>
 #include <stdexcept>
@@ -19,7 +20,7 @@ ATV_PERF_CASE(s, {"vibration.phonon-harmonic-thermodynamics-cpu",
     // Use the configured interpreter so its virtual environment supplies the package.
     PyConfig config;
     PyConfig_InitPythonConfig(&config);
-    auto status = PyConfig_SetBytesString(&config, &config.executable, ATV_PERF_PYTHON);
+    auto status = PyConfig_SetBytesString(&config, &config.executable, build_info::kPythonExecutable);
     if (!PyStatus_Exception(status))
         status = Py_InitializeFromConfig(&config);
     PyConfig_Clear(&config);

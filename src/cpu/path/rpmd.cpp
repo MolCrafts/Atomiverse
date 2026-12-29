@@ -22,7 +22,8 @@ using Passes = std::vector<std::unique_ptr<internal::StaticForces>>;
 class RingIntegrator final : public Integrator, public TimestepProvider
 {
   public:
-    RingIntegrator(ReplicaSet& band, double omega, double dt, double scale) : modes_(band, omega, dt, 0, scale), dt_(dt)
+    RingIntegrator(ReplicaSet& band, double omega, double dt, double scale, std::optional<internal::LocalPile> pile)
+        : modes_(band, omega, dt, 0, scale, std::move(pile)), dt_(dt)
     {
     }
     [[nodiscard]] std::string name() const override { return "ring_polymer"; }
@@ -37,11 +38,13 @@ class RingIntegrator final : public Integrator, public TimestepProvider
     {
         if (ctx.at(ATV::md::Phase::initial_integrate))
         {
+            modes_.pile_half_step();
             modes_.advance(dt_ / 2);
         }
         else
         {
             modes_.kick(dt_ / 2);
+            modes_.pile_half_step();
         }
     }
 
@@ -348,6 +351,16 @@ Rpmd::Rpmd(int beads, double temperature, double dt, double trap, units::UnitSys
     if (p_ > std::numeric_limits<int>::max() / 3)
         throw std::invalid_argument("Rpmd: too many beads");
 }
+void Rpmd::set_local_pile(double tau_centroid, std::uint64_t seed)
+{
+    if (owner_ || md_)
+        throw std::logic_error("Rpmd: set local PILE before the first run");
+    if (trap_ != 0)
+        throw std::invalid_argument("Rpmd: use Pimd for local PILE in a trap");
+    if (!(tau_centroid > 0) || !std::isfinite(tau_centroid))
+        throw std::invalid_argument("Rpmd: tau_centroid must be finite and positive");
+    pile_ = PileSettings{tau_centroid, seed};
+}
 Evaluate& Rpmd::slot(Passes& passes, int count, int index)
 {
     if (owner_)
@@ -385,7 +398,13 @@ void Rpmd::assemble(const units::UnitSystem& system, double omega, double scale)
     md_ = std::make_unique<md::MD>();
     md_->set_units(system.name());
     md_->enable_profiling(ProfileLevel::off);
-    md_->set_integrator(RingIntegrator{*band_, omega, dt_, scale});
+    std::optional<internal::LocalPile> thermostat;
+    if (pile_)
+    {
+        thermostat.emplace(p_, 3ULL * band_->frame(0).nlocal(), 1., p_ * system.thermal_energy(temperature_),
+                           omega * omega, dt_, pile_->tau, pile_->seed);
+    }
+    md_->set_integrator(RingIntegrator{*band_, omega, dt_, scale, std::move(thermostat)});
     md_->set_evaluator(RingForces{*band_, fast_, slow_});
     md_->build();
 }
@@ -486,6 +505,9 @@ void Rpmd::run(Frame& frame, BigInt steps)
         throw std::invalid_argument("Rpmd: supply atoms");
     const bool periodic = frame.box.periodic() != std::array<bool, 3>{};
     require_ring_state(frame, n, trap_ != 0, units_.style);
+    const bool interacting = !fast_.empty() || !slow_.empty();
+    if (pile_ && !interacting)
+        throw std::invalid_argument("Rpmd: local PILE requires set_evaluator or set_slow_evaluator");
     if (!owner_)
         start_ring(frame);
     // Only the force evaluator sees wrapped positions during propagation.
@@ -495,7 +517,6 @@ void Rpmd::run(Frame& frame, BigInt steps)
     const auto system = units::for_frame(units_, frame);
     const double scale = system.kinetic_energy.scale();
     const double omega2 = p_ * ATV::path::internal::pimd_spring(temperature_, p_, 1., system) / scale;
-    const bool interacting = !fast_.empty() || !slow_.empty();
     if (interacting)
     {
         if (!md_)

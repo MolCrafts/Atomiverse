@@ -23,6 +23,7 @@ enum class BasisSet
     CcPVDZ,              ///< cc-pVDZ (Dunning DZ). Table covers H and O.
     Def2TZVPPD,          ///< def2-TZVPPD (diffuse triple-zeta with polarization).
     Def2TZVPPDCartesian, ///< Same def2-TZVPPD contractions in Cartesian AOs.
+    MINIX,               ///< Spherical minimal basis for HF-3c (H–Xe).
 };
 
 /// @brief Human-readable name for a BasisSet (logs / reports).
@@ -48,7 +49,7 @@ enum class AuxBasis
 /// @brief Angular convention the basis set is defined with.
 ///
 /// STO-3G / 6-31G / 6-31G* / 6-31+G* are Cartesian (6d by definition);
-/// def2-SVP / def2-TZVP / def2-TZVPPD / aug-cc-pVDZ / cc-pVDZ are spherical (5d/7f).
+/// MINIX / def2-SVP / def2-TZVP / def2-TZVPPD / aug-cc-pVDZ / cc-pVDZ are spherical (5d/7f).
 /// Def2TZVPPDCartesian retains all Cartesian components (6d/10f/15g).
 /// cc-pVDZ is tabulated for H and O. Throws on an
 /// unknown enum value.

@@ -294,10 +294,11 @@ Campaign `9d6af9a65069414b83d739d432387d79`; profile `linux-x86_64-cpu1-acceptan
 | ROKS | ✓ | ○ | [scf/roks][scf-roks]: energy + analytic gradient. Python ROKS.calc_energy: triplet O₂ LSDA energy and determinant spin against PySCF [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/roks) |
 | RKS / UKS analytic gradient | ✓ | ○ | Campaign `2026-10-26-dft-wave2`: full forces of LSDA, PBE, PBE0, the PBE family and standard CAM; spherical def2-SVP for PBE/PBE0/CAM, including non-symmetric water and empty-spin H₂⁺. The archived external-provider pins cover scaled Slater only. Spherical def2-SVP PBEsol, revPBE and RPBE moving-grid forces agree with PySCF 2.15.1 on water, asymmetric water, H₂⁺ and triplet O₂. [scf/gga-family-def2svp](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/gga-family-def2svp/REFERENCE.md) PBEsol also matches all 69 components for the seven-water chain with terminal OH. |
 | UKS ΔKS frozen IMOM | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/uks/delta-ks) |
-| External CPU XC provider | ✓ | ○ | [Independent installed project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/xc/README.md); batched rho/sigma contract on existing RKS/UKS, energy + first derivatives; the cited force pins exercise rho-only exchange. No injected PW/GPW, ROKS, meta-GGA, hybrid or response kernel support |
+| External CPU XC provider | ✓ | ○ | [Independent installed project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/xc/README.md); batched rho/sigma contract on existing RKS/UKS, energy + first derivatives; the cited force pins exercise rho-only exchange. No injected PW/GPW, ROKS, meta-GGA, hybrid or response kernel support for callbacks. Python RKS and UKS energies and analytic forces cover both density and gradient-product callbacks against PySCF 2.15.1. [evidence](../../python/tests/test_ks_provider.py) |
 | ROKS analytic gradient | ✓ | ○ | [scf/roks][scf-roks], `roks-grad-o2-sto3g`: PySCF full gradient. Python ROKS.calc_forces: triplet O₂ LSDA against PySCF with full grid response [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/roks) |
 | RKS / UKS Hessian | ✓ | ○ | [scf/rks][scf-rks], [scf/uks][scf-uks]: `Hessian<Method>::run`, FD of analytic forces, PySCF FD-gradient pins (not full CPKS). Python `scf.Hessian(ks).run(frame)` supports both references. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks) |
 | Molecular DFT+U / ΔSCF-DFT / GKS | ◐ | ○ | UKS ΔKS with frozen IMOM. Molecular DFT+U and GKS are open; periodic DFT+U is GPW (§4). [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/uks/delta-ks) |
+| Molecular XDM H/O free atoms | ✓ | ○ | [evidence](../../python/tests/test_xdm.py) |
 
 ## 2. Functionals (molecular + shared)
 
@@ -324,7 +325,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | Other RSH / screened hybrids | ○ | ○ | |
 | B2PLYP | ✓ | ○ | [scf/rks][scf-rks], `b2plyp-h2o`: hybrid KS + scaled RMP2 energy via `RKS.b2plyp(frame)`. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks) |
 | Other double hybrids | ○ | ○ | |
-| HF-3c / PBEh-3c / … | ○ | ○ | |
+| HF-3c / PBEh-3c / … | ◐ | ○ | HF-3c molecular energies with MINIX, D3(BJ), gCP and SRB on S22-4 and S22-8. PBEh-3c and the other composites remain open. [evidence](../../python/tests/test_hf3c.py) |
 
 ## 3. Dispersion and nonlocal correlation
 
@@ -371,12 +372,13 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | PW post-force collinear minority eigenvalues and occupations | ✓ | ○ | PBE spin levels after forces against QE 7.6 for H and H₂ with signed MP1 and H with a zero Gaussian minority (rounded_pw92=True). [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/empty-spin) |
 | PW PBE fixed empty-spin mesh energy and forces | ✓ | ○ | The 4.20 Å triplet H₂ mesh passes against a fully polarized QE 7.6 start on CPU. The original cold start misses both limits. No stress qualification. |
 | PW same-element species | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/same-element-species) |
+| Frozen GAPW one-center Hartree correction | ✓ | ○ | Projected Γ densities, [local energy and populations](../tutorial/ch09-gpw.md#frozen-gapw-one-center-electrostatics). [evidence](../../python/tests/test_gapw_augmentation.py) |
 | PW BLYP RKS and UKS Fermi–Dirac stress | ✓ | ○ | Γ Si₂, magnetic skew H₃ and Si₃₂ against QE 7.6, including free energy, forces and all six analytic stress components. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/blyp) |
 | Periodic UMP2 / multi-k MP2 | ◐ | ○ | GPW; no external pin, self-pinned cases removed |
 | Periodic dRPA / URPA | ◐ | ○ | Restricted Γ PBE H₂, H₄ and water pinned to CP2K 2026.2 RI-RPA. URPA, multi-k and finite-q validation remains open. [evidence](../../python/tests/test_gpw.py) |
 | Periodic G0W0 / UGW | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed |
 | Periodic GPW Python energy and forces | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/pbe-family) Python energy and forces for H₂ and displaced Si₄, including full and folded ordinary and Γ-centered meshes against CP2K 2026.2. One Γ RKS solver also reproduces independently pinned translated and displaced PBEsol H₂ energies, forces and diagonal stresses before restoration. Shear is unsupported. |
-| GAPW / PAW / USPP | ○ | ○ | NC-UPF or GTH only |
+| GAPW / PAW / USPP | ◐ | ○ | NC-UPF or GTH only for derivatives. Restricted scalar PBE PAW energies accept resolved UPF v2 augmentation and fixed or Fermi–Dirac occupations. No PAW spin polarization, GAPW or generic USPP. [evidence](../../python/tests/test_pw_paw.py) |
 
 ### Plane-wave depth (CPU)
 
@@ -468,7 +470,7 @@ converged state. `GPWEvaluator` wraps it for the electronic propagators.
 | Translational acoustic sum rule for supercell IFCs | ✓ | ○ | [evidence](../../python/tests/test_phonon_asr.py) |
 | Periodic cell stress | ◐ | ◐ | PW has scoped closed-form CPU semilocal fixed/FD/Gaussian and CUDA Γ fixed/FD LSDA/PBE-family tensors plus CUDA multi-k restricted Fermi–Dirac LSDA/PBE-family tensors (§4); other PW domains retain numerical paths. GPW public stress remains fixed-P orthorhombic diagonal strain FD; CUDA GPW uses host assembly |
 | DFPT | ✓ | ○ | [response/dfpt][dfpt] Python Γ against QE 7.6 for fixed Si₂ and restricted Gaussian and MP1 Si₂ and Al₂. MP spin, higher orders and finite q remain open. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/dfpt) |
-| FD phonons / ω(q) | ✓ | ○ | [response/phonons][phonons]: classical SW supercell/dispersion pins; isolated GPW Si₂ energy/full forces, stationary geometry and stretch pinned to actual CP2K 2026.2 outputs, with five unprojected near-zero modes [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/phonons) Python SW Si force constants and phonons at Γ and zone boundaries. [evidence](../../python/tests/test_phonon_sw.py) |
+| FD phonons / ω(q) | ✓ | ○ | [response/phonons][phonons]: classical SW supercell/dispersion pins; isolated GPW Si₂ energy/full forces, stationary geometry and stretch pinned to actual CP2K 2026.2 outputs, with five unprojected near-zero modes [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/phonons) Python SW Si force constants and phonons at Γ and zone boundaries. [evidence](../../python/tests/test_phonon_sw.py) Supplied Cartesian force constants checked against signed chain and tied-image Bloch roots. [evidence](../../python/tests/test_phonon_supplied.py) |
 | Berry polarization | ✓ | ○ | [pw/berry-phase][pw-berry], [gpw/berry-phase][gpw-berry]; spin PW Python restricted and collinear phases against QE 7.6 [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/berry-phase) |
 | MLWF | ✓ | ○ | [pw/wannier][pw-wannier], [gpw/wannier][gpw-wannier]; spin Restricted Python replay against QE 7.6 and Wannier90 3.1.0 [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/wannier) |
 

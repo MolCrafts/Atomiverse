@@ -59,6 +59,19 @@ The cases, their options and their checks are in [`perf/README.md`](perf/README.
 the way to measure, compare and profile in
 [`docs/developer/profiling.md`](../docs/developer/profiling.md).
 
+For the Python RKS callback case, also enable `ATV_BUILD_HF` and
+`ATV_BUILD_PYTHON`. Use a Python installation with embedding support, NumPy
+and the matching molpy. From the repository root, with the build directory
+on the Python module search path, run
+
+```bash
+PYTHONPATH="python/src:build/perf" build/perf/bin/atv_perf run --case scf.rks-provider-forces-cpu --threads 1
+```
+
+The case times `RKS.calc_forces` with the `rho_sigma` exchange callback on
+18 parallel waters 4 Å apart (STO-3G, Fine grid). It checks the energy and
+force norm against the PySCF 2.15.1 values for the same functional.
+
 ### Harmonic phonon mesh
 
 Build with `ATV_BUILD_VIB`, `ATV_BUILD_PYTHON` and `ATV_BUILD_BENCHMARKS` enabled.

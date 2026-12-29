@@ -62,7 +62,7 @@ struct MolecularGrid
 {
     std::vector<GridPoint> points; ///< Points with abs(weight)>1e-30, including signed weights.
     int n_radial = 0;              ///< Radial points per atom.
-    int n_angular = 0;             ///< Lebedev angular points per atom.
+    int n_angular = 0;             ///< Lebedev points per shell for an unpruned grid.
 
     /// @brief Empty grid (no points); populated later by copy/move
     ///        assignment (e.g. a supplied fixed grid or a level-built one).

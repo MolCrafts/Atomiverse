@@ -143,7 +143,7 @@ TEST(CasscfCycle, CasciReusesSetupStorageAndMatchesDenseGroundState)
         cycle.gradient();
         EXPECT_EQ(cycle.ci.ground.c.data(), coefficients);
         EXPECT_EQ(cycle.C.data(), orbitals);
-        auto expected = dense_ci_solve(cycle.h_eff, cycle.g_act, ints.V_nuc, 1, 1);
+        auto expected = internal::dense_ci_solve(cycle.h_eff, cycle.g_act, ints.V_nuc, 1, 1);
         EXPECT_NEAR(cycle.e_cas, expected.energy, 1e-12);
         double overlap = 0;
         for (std::size_t i = 0; i < expected.c.size(); ++i)
