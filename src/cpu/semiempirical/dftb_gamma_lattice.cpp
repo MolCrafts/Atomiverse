@@ -11,6 +11,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/longrange/ewald_sum.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 
 // Column-major GEMM. Declared here rather than pulled in through an array
@@ -47,13 +48,16 @@ double d_short_range_dr_eV(double r_A, double ua_eV, double ub_eV)
 /// S decays as \f$e^{-3.2 U r}\f$ times a polynomial; rather than bound that
 /// analytically the cutoff is found by walking the real function outwards, so
 /// the prefactor is accounted for exactly.
+constexpr std::size_t kBlock = 256;
 constexpr double kShortRangeTolEv = 1.0e-12;
+
+} // namespace
 
 /// Range beyond which S(τ,τ,r) is below `kShortRangeTolEv` [Å].
 ///
 /// Evaluated at the **softest** atom present (smallest U ⇒ slowest decay), so
 /// one radius bounds every pair in the system.
-double short_range_cutoff(double u_min_eV)
+double GammaLattice::short_range_cutoff(double u_min_eV)
 {
     constexpr double kStep = 0.25;    // Å
     constexpr double kCeiling = 60.0; // Å — S is long dead well before this
@@ -63,6 +67,8 @@ double short_range_cutoff(double u_min_eV)
     return r;
 }
 
+namespace
+{
 /// Integer image half-widths covering @p cutoff along every cell axis.
 void image_extent(const cpu::Box& box, double cutoff, int nmax[3])
 {
@@ -84,12 +90,12 @@ GammaLattice::GammaLattice(int n_at, const double* u_eV, const double* x, const 
         throw std::invalid_argument("GammaLattice: accuracy must be in (0, 1)");
 
     const auto n = static_cast<std::size_t>(n_at);
-    u_.assign(u_eV, u_eV + n);
     real_cutoff_ = real_cutoff;
 
     // ── Cluster: no images, γ is the bare pair function. ─────────────────
     if (!periodic_)
     {
+        u_.assign(u_eV, u_eV + n);
         x_.assign(x, x + n);
         y_.assign(y, y + n);
         z_.assign(z, z + n);
@@ -114,15 +120,9 @@ GammaLattice::GammaLattice(int n_at, const double* u_eV, const double* x, const 
     }
 
     // ── Periodic: Ewald 1/R + real-space short range. ────────────────────
-    double u_min = u_eV[0];
-    for (std::size_t a = 1; a < n; ++a)
-        u_min = std::min(u_min, u_eV[a]);
-    if (!(u_min > 0.0))
-        throw std::runtime_error("GammaLattice: Hubbard U must be positive for every atom");
-    short_cutoff_ = short_range_cutoff(u_min);
-
     alpha_ = longrange::EwaldSum::recommend_alpha(real_cutoff, accuracy);
     ewald_ = longrange::EwaldSum{alpha_, accuracy};
+    prepare_screened(u_eV, box);
     refresh_points(x, y, z, box);
 }
 
@@ -148,7 +148,6 @@ void GammaLattice::add_reciprocal_(double recip_pref)
     const double* ky = ewald_.ky();
     const double* kz = ewald_.kz();
     const double* kw = ewald_.kw();
-    constexpr std::size_t kBlock = 256;
     const int ni = n_;
     const auto n = static_cast<std::size_t>(n_);
     // Column-major (k-fastest) so the GEMM is Aᵀ·B on Kb×N operands.
@@ -182,11 +181,27 @@ void GammaLattice::add_reciprocal_(double recip_pref)
     }
 }
 
-void GammaLattice::refresh_points(const double* x, const double* y, const double* z, const Box& box)
+void GammaLattice::prepare_screened(const double* u_eV, const Box& box)
 {
     const auto n = static_cast<std::size_t>(n_);
-    const double real_cutoff = real_cutoff_;
-    const double* u_eV = u_.data();
+    u_.assign(u_eV, u_eV + n);
+    double u_min = u_eV[0];
+    for (std::size_t a = 1; a < n; ++a)
+        u_min = std::min(u_min, u_eV[a]);
+    if (!(u_min > 0.0))
+        throw std::runtime_error("GammaLattice: Hubbard U must be positive for every atom");
+    short_cutoff_ = short_range_cutoff(u_min);
+
+    prepare_cell(box);
+    for (auto* axis : {&x_, &y_, &z_})
+        axis->resize(n);
+    g_.resize(n * n);
+    for (auto* panel : {&cs, &sn, &csw, &snw})
+        panel->resize(kBlock * n);
+}
+
+void GammaLattice::prepare_cell(const Box& box)
+{
     const double volume = box.volume();
     if (!(volume > 0.0))
         throw std::runtime_error("GammaLattice: periodic γ needs a cell of positive volume");
@@ -199,12 +214,53 @@ void GammaLattice::refresh_points(const double* x, const double* y, const double
     }
     if (changed)
     {
-        if (volume_ != 0.)
+        if (volume_ != 0. && u_.empty())
             throw std::logic_error("GammaLattice: rebuild after changing the cell");
         volume_ = volume;
         cell_ = box.cell();
         ewald_.rebuild(box.inv_cell());
     }
+}
+
+template <class Visit>
+void GammaLattice::walk_row(int a, const DftbImages* images, double cutoff_sq, Visit&& visit) const
+{
+    if (images)
+    {
+        images->for_each(a, cutoff_sq, visit);
+        return;
+    }
+    for (int n0 = -nmax_[0]; n0 <= nmax_[0]; ++n0)
+    {
+        for (int n1 = -nmax_[1]; n1 <= nmax_[1]; ++n1)
+        {
+            for (int n2 = -nmax_[2]; n2 <= nmax_[2]; ++n2)
+            {
+                const double tx = n0 * cell_(0, 0) + n1 * cell_(0, 1) + n2 * cell_(0, 2) - x_[a];
+                const double ty = n0 * cell_(1, 0) + n1 * cell_(1, 1) + n2 * cell_(1, 2) - y_[a];
+                const double tz = n0 * cell_(2, 0) + n1 * cell_(2, 1) + n2 * cell_(2, 2) - z_[a];
+                for (int b = 0; b < n_; ++b)
+                {
+                    const double dx = x_[b] + tx;
+                    const double dy = y_[b] + ty;
+                    const double dz = z_[b] + tz;
+                    const double r2 = dx * dx + dy * dy + dz * dz;
+                    if (r2 >= 1e-24 && r2 <= cutoff_sq)
+                        visit(b, dx, dy, dz, r2);
+                }
+            }
+        }
+    }
+}
+
+void GammaLattice::refresh_points(const double* x, const double* y, const double* z, const Box& box,
+                                  const DftbImages* images)
+{
+    const auto n = static_cast<std::size_t>(n_);
+    const double real_cutoff = real_cutoff_;
+    const double* u_eV = u_.data();
+    prepare_cell(box);
+    const double volume = volume_;
     x_.assign(x, x + n);
     y_.assign(y, y + n);
     z_.assign(z, z + n);
@@ -213,7 +269,6 @@ void GammaLattice::refresh_points(const double* x, const double* y, const double
 
     const double C = u_.empty() ? 1. : units::coulomb;
     const double walk_cutoff = std::max(short_cutoff_, real_cutoff);
-    const Mat3& cell = cell_;
     image_extent(box, walk_cutoff, nmax_);
 
     // Real space: erfc(αr)/r over every image inside real_cutoff, minus the
@@ -232,34 +287,15 @@ void GammaLattice::refresh_points(const double* x, const double* y, const double
     {
         const auto a = static_cast<std::size_t>(ai);
         double* row = g_.data() + a * n;
-        for (int n0 = -nmax_[0]; n0 <= nmax_[0]; ++n0)
-        {
-            for (int n1 = -nmax_[1]; n1 <= nmax_[1]; ++n1)
-            {
-                for (int n2 = -nmax_[2]; n2 <= nmax_[2]; ++n2)
-                {
-                    const double tx = n0 * cell(0, 0) + n1 * cell(0, 1) + n2 * cell(0, 2) - x[a];
-                    const double ty = n0 * cell(1, 0) + n1 * cell(1, 1) + n2 * cell(1, 2) - y[a];
-                    const double tz = n0 * cell(2, 0) + n1 * cell(2, 1) + n2 * cell(2, 2) - z[a];
-                    for (std::size_t b = 0; b < n; ++b)
-                    {
-                        const double dx = x[b] + tx;
-                        const double dy = y[b] + ty;
-                        const double dz = z[b] + tz;
-                        const double r2 = dx * dx + dy * dy + dz * dz;
-                        if (r2 < 1e-24 || r2 > walk_cut2)
-                            continue; // 1e-24 is the excluded (A,A,T=0) term
-                        const double r = std::sqrt(r2);
-                        double g = 0.0;
-                        if (r2 <= real_cut2)
-                            g += C * std::erfc(alpha_ * r) / r;
-                        if (r2 <= short_cut2)
-                            g -= short_range_eV(r, u_eV[a], u_eV[b]);
-                        row[b] += g;
-                    }
-                }
-            }
-        }
+        walk_row(ai, images, walk_cut2, [&](int b, double, double, double, double r2) {
+            const double r = std::sqrt(r2);
+            double g = 0.0;
+            if (r2 <= real_cut2)
+                g += C * std::erfc(alpha_ * r) / r;
+            if (r2 <= short_cut2)
+                g -= short_range_eV(r, u_eV[a], u_eV[b]);
+            row[b] += g;
+        });
     }
 
     add_reciprocal_(C * 8.0 * units::pi / volume);
@@ -406,9 +442,9 @@ void GammaLattice::add_reciprocal_gradient_(double coulomb, const double* dq, do
     }
 }
 
-void GammaLattice::add_gradient(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const
+void GammaLattice::add_gradient(const double* dq, double* fx, double* fy, double* fz, double* dE_de,
+                                const DftbImages* images) const
 {
-    const auto n = static_cast<std::size_t>(n_);
     const bool want_f = fx != nullptr && fy != nullptr && fz != nullptr;
     if (!want_f && dE_de == nullptr)
         return;
@@ -446,45 +482,28 @@ void GammaLattice::add_gradient(const double* dq, double* fx, double* fy, double
     {
         const auto a = static_cast<std::size_t>(ai);
         double fa[3] = {0, 0, 0};
-        for (int n0 = -nmax_[0]; n0 <= nmax_[0]; ++n0)
-        {
-            for (int n1 = -nmax_[1]; n1 <= nmax_[1]; ++n1)
+        walk_row(ai, images, walk_cut2, [&](int b, double dx, double dy, double dz, double r2) {
+            const double d[]{dx, dy, dz};
+            const double r = std::sqrt(r2);
+            double dgdr = 0.0;
+            if (r2 <= real_cut2)
             {
-                for (int n2 = -nmax_[2]; n2 <= nmax_[2]; ++n2)
-                {
-                    const double tx = n0 * cell_(0, 0) + n1 * cell_(0, 1) + n2 * cell_(0, 2) - x_[a];
-                    const double ty = n0 * cell_(1, 0) + n1 * cell_(1, 1) + n2 * cell_(1, 2) - y_[a];
-                    const double tz = n0 * cell_(2, 0) + n1 * cell_(2, 1) + n2 * cell_(2, 2) - z_[a];
-                    for (std::size_t b = 0; b < n; ++b)
-                    {
-                        const double d[3] = {x_[b] + tx, y_[b] + ty, z_[b] + tz};
-                        const double r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-                        if (r2 < 1e-24 || r2 > walk_cut2)
-                            continue;
-                        const double r = std::sqrt(r2);
-                        double dgdr = 0.0;
-                        if (r2 <= real_cut2)
-                        {
-                            dgdr -= C * (std::erfc(alpha_ * r) / r2 +
-                                         two_alpha_over_sqrtpi * std::exp(-alpha_ * alpha_ * r2) / r);
-                        }
-                        if (r2 <= short_cut2)
-                            dgdr -= d_short_range_dr_eV(r, u_[a], u_[b]);
-                        const double s = dq[a] * dq[b] * dgdr / r;
-                        const double f[3] = {s * d[0], s * d[1], s * d[2]};
-                        fa[0] += f[0];
-                        fa[1] += f[1];
-                        fa[2] += f[2];
-                        v0 += 0.5 * f[0] * d[0];
-                        v1 += 0.5 * f[1] * d[1];
-                        v2 += 0.5 * f[2] * d[2];
-                        v3 += 0.5 * (f[0] * d[1] + f[1] * d[0]);
-                        v4 += 0.5 * (f[0] * d[2] + f[2] * d[0]);
-                        v5 += 0.5 * (f[1] * d[2] + f[2] * d[1]);
-                    }
-                }
+                dgdr -= C * (std::erfc(alpha_ * r) / r2 + two_alpha_over_sqrtpi * std::exp(-alpha_ * alpha_ * r2) / r);
             }
-        }
+            if (r2 <= short_cut2)
+                dgdr -= d_short_range_dr_eV(r, u_[a], u_[b]);
+            const double s = dq[a] * dq[b] * dgdr / r;
+            const double f[3] = {s * d[0], s * d[1], s * d[2]};
+            fa[0] += f[0];
+            fa[1] += f[1];
+            fa[2] += f[2];
+            v0 += 0.5 * f[0] * d[0];
+            v1 += 0.5 * f[1] * d[1];
+            v2 += 0.5 * f[2] * d[2];
+            v3 += 0.5 * (f[0] * d[1] + f[1] * d[0]);
+            v4 += 0.5 * (f[0] * d[2] + f[2] * d[0]);
+            v5 += 0.5 * (f[1] * d[2] + f[2] * d[1]);
+        });
         if (want_f)
         {
             fx[a] += fa[0];

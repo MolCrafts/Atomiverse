@@ -366,9 +366,8 @@ void bind_semiempirical(nb::module_& m)
                "DFTB.org mio-1-1 H/C/N/O — onsite energies, Hubbard U, the "
                "two-centre grids and the spline repulsive.")
         .value("threeob", DftbSkSet::ThreeOb,
-               "DFTB.org 3ob-3-1 organic CHNO. DFTB2 has it for clusters only: it "
-               "has no lattice sum, so it rejects boundary=lattice and any "
-               "k-mesh beyond Gamma.");
+               "DFTB.org 3ob-3-1 organic CHNO. DFTB2 accepts neutral closed-shell "
+               "clusters and fully periodic Gamma cells at zero temperature.");
 
     nb::class_<DftbSpinConstant>(m, "DftbSpinConstant",
                                  "One element's shell-resolved collinear spin constants W^A_ll' "
@@ -476,7 +475,9 @@ void bind_semiempirical(nb::module_& m)
              "spin multiplicity 2S+1 and electronic_temperature [K]. A "
              "declared cell counts as a lattice, so an isolated molecule must "
              "say boundary=cluster. A positive temperature needs a "
-             "closed-shell cluster, and threeob a neutral one.")
+             "closed-shell cluster. Threeob requires a neutral closed shell. Its lattice "
+             "uses undamped second-order SCC at Gamma and needs a NeighborList in a driver.")
+        .def_prop_ro("neighbor_cutoff", &DFTB2::neighbor_cutoff, "Required periodic 3ob neighbor cutoff [Å].")
         .def_prop_ro("sk_set", &DFTB2::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB2::boundary, "Cluster or lattice Hamiltonian (see DftbBoundary).")
         .def_prop_ro("charge", &DFTB2::charge, "Net molecular charge [e].")
@@ -500,7 +501,7 @@ void bind_semiempirical(nb::module_& m)
         .def_prop_ro("u_eff", &DFTB2::u_eff, "Effective Hubbard parameter per atomic number [eV].")
         .def("set_k_points", &DFTB2::set_k_points, nb::arg("k_points"),
              "Sample the Brillouin zone on a MonkhorstPack mesh. More than Gamma "
-             "needs boundary=lattice.")
+             "needs mio with boundary=lattice.")
         .def_prop_ro("k_points", &DFTB2::k_points, nb::rv_policy::copy, "Monkhorst-Pack mesh; Gamma by default.")
         .def("set_dispersion", &DFTB2::set_dispersion, nb::arg("d3").none(),
              "Add the DFT-D3(BJ) correction with the given DftbD3 parameters; None removes it.")

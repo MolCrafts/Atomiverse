@@ -24,7 +24,9 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb_gamma_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_spin.h"
 #include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
@@ -52,7 +54,6 @@ struct Scc3obResult
     double e_rep_ha = 0;
     double residual = 0;
     int iterations = 0;
-    std::vector<double> dq;
     const linalg::RealMatrix* C = nullptr;
     const linalg::RealVector* eps = nullptr;
     int n_occ = 0;
@@ -147,7 +148,7 @@ struct DFTB2::Workspace
         else
         {
             // TD-DFTB consumes the virtual orbitals too.
-            eigen->backtransform(H, n);
+            eigen->backtransform(H, owner->sk_set_ == DftbSkSet::ThreeOb ? occupied : n);
             internal::build_density(H, n, occupied, 2., P);
         }
     }
@@ -189,6 +190,11 @@ struct DFTB2::Workspace
     std::vector<double> ps_diag, ps_diag_beta, shift_a, shift_b;
     std::vector<double> mix_in, mix_out;
 
+    std::vector<const basis_data::Dftb3obElement*> elements_3ob;
+    std::vector<int> offsets_3ob;
+    std::array<std::vector<double>, 3> coordinates_3ob;
+    std::optional<internal::GammaLattice> gamma_3ob;
+    linalg::RealMatrix block_h, block_s;
     std::optional<internal::ForceScratch3ob> force_3ob;
     std::vector<double> dV; // Converged atomic shifts for the 3ob gradient.
 
@@ -242,6 +248,38 @@ struct DFTB2::Workspace
             shells.reset();
         if (owner->multiplicity_ == 1)
         {
+            if (owner->sk_set_ == DftbSkSet::ThreeOb && n > 0)
+            {
+                elements_3ob.resize(n);
+                offsets_3ob.resize(n + 1);
+                for (auto& axis : coordinates_3ob)
+                    axis.resize(n);
+                for (int a = 0; a < n; ++a)
+                {
+                    elements_3ob[a] = &internal::element_3ob(species[a]);
+                    offsets_3ob[a + 1] = offsets_3ob[a] + elements_3ob[a]->n_ao;
+                }
+                prepare_gamma(n, offsets_3ob.back(), false);
+                mixer.reset(n, owner->mix_beta());
+                owner->last_dq_.reserve(n);
+                owner->last_spin_.reserve(n);
+                for (auto& axis : force)
+                    axis.reserve(n);
+                if (owner->boundary_ == DftbBoundary::lattice)
+                {
+                    if (!(frame.box.volume() > 0) || !std::isfinite(frame.box.volume()) ||
+                        frame.box.periodic() != std::array{true, true, true})
+                        throw std::invalid_argument(
+                            "DFTB2: ThreeOb needs a fully periodic cell of finite positive volume");
+                    if (!gamma_3ob || gamma_3ob->size() != n)
+                        gamma_3ob.emplace(n, owner->ewald_cutoff_, owner->ewald_accuracy_);
+                    for (int a = 0; a < n; ++a)
+                        dV[a] = elements_3ob[a]->hubbard_u * units::kHartreeInEv;
+                    gamma_3ob->prepare_screened(dV.data(), frame.box);
+                    block_h.resize({8, 8});
+                    block_s.resize({8, 8});
+                }
+            }
             // Both molecular SK sets have at most four orbitals per atom.
             owner->occupations_.reserve(4 * static_cast<std::size_t>(n));
             if (owner->electronic_temperature_ > 0 && n > 0)
@@ -431,11 +469,12 @@ struct DFTB2::Workspace
                                           const std::vector<int>& ao0, const std::vector<int>& Z,
                                           const std::vector<double>& x_b, const std::vector<double>& y_b,
                                           const std::vector<double>& z_b, int n_at, int n_ao, int n_occ, double tol,
-                                          int max_iter, double mix_beta, Runtime* host = nullptr);
+                                          int max_iter, double mix_beta, Runtime* host,
+                                          const internal::DftbImages* images, const double* guess);
     double launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                       bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
-                      double& out_residual, int& out_iterations, internal::dftb2::EnergyTerms& out_terms,
-                      Runtime* host = nullptr);
+                      double& out_residual, int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host,
+                      const internal::DftbImages* images, const double* guess);
 };
 
 } // namespace ATV::cpu::semiempirical

@@ -23,6 +23,7 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/electronic/aspc_predictor.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -39,8 +40,6 @@ DFTB2::DFTB2(DftbSkSet sk_set, DftbBoundary boundary, int charge, int multiplici
         throw std::invalid_argument("DFTB2: electronic_temperature must be finite and >= 0 K");
     if (electronic_temperature > 0 && (multiplicity != 1 || boundary != DftbBoundary::cluster))
         throw std::invalid_argument("DFTB2: a positive electronic_temperature needs a closed-shell cluster");
-    if (sk_set == DftbSkSet::ThreeOb && boundary != DftbBoundary::cluster)
-        throw std::invalid_argument("DFTB2: ThreeOb needs boundary=cluster; use MioSketch for a lattice");
     if (sk_set == DftbSkSet::ThreeOb && (multiplicity != 1 || charge != 0))
         throw std::invalid_argument("DFTB2: ThreeOb needs a neutral closed shell; use MioSketch for charge or spin");
     cpu::Driver<ATV::scc::Phase>::build();
@@ -52,6 +51,7 @@ void DFTB2::set_ewald(double cutoff, double accuracy)
         throw std::invalid_argument("DFTB2: the Ewald cutoff must be finite and > 0");
     if (!(accuracy > 0.0 && accuracy < 1.0))
         throw std::invalid_argument("DFTB2: the Ewald accuracy must be in (0, 1)");
+    workspace_->gamma_3ob.reset();
     ewald_cutoff_ = cutoff;
     ewald_accuracy_ = accuracy;
     reset_predictor();
@@ -84,6 +84,8 @@ void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
     }
     if (boundary_ != DftbBoundary::lattice && beyond_gamma(k_points))
         throw std::invalid_argument("DFTB2: a cluster has no reciprocal cell; a k mesh needs boundary=lattice");
+    if (sk_set_ == DftbSkSet::ThreeOb && beyond_gamma(k_points))
+        throw std::invalid_argument("DFTB2: periodic ThreeOb supports only Gamma");
     k_points_ = k_points;
     reset_predictor();
 }
@@ -281,7 +283,7 @@ void DFTB2::launch(const LaunchContext& ctx)
     const bool force = ctx.forces_requested;
     const bool stress = ctx.stress_requested && provides_system_stress();
     compute(ctx.frame, force, stress, !(ctx.runtime.exec.initializing_forces || ctx.runtime.exec.trial_evaluation),
-            ctx.runtime.exec.runtime);
+            ctx.runtime.exec.runtime, &ctx);
     publish(ctx.frame, force, stress, true);
 }
 
@@ -391,7 +393,8 @@ void DFTB2::Workspace::require_finite(bool want_forces, bool want_stress) const
     }
 }
 
-void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_step, Runtime* host)
+void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_step, Runtime* host,
+                    const LaunchContext* launch_ctx)
 {
     // A cluster has no lattice sums that would find the wrapped half of a molecule.
     std::optional<cpu::internal::OpenPositions> open;
@@ -450,7 +453,8 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const int n_at_launch = f.nlocal();
     const auto species = f.span(kAtom_atomic_number);
     const auto& prepared = workspace_->spin_species;
-    if (!host || prepared.size() != static_cast<std::size_t>(n_at_launch) ||
+    if (!host || (as_neighbor_consumer() && !workspace_->gamma_3ob) ||
+        prepared.size() != static_cast<std::size_t>(n_at_launch) ||
         !std::equal(prepared.begin(), prepared.end(), species.data()))
         workspace_->prepare_spin(f);
     const auto& shells = workspace_->shells;
@@ -469,10 +473,20 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
 
     if (sk_set_ == DftbSkSet::ThreeOb)
     {
+        std::optional<FramePairs> standalone;
+        std::optional<internal::DftbImages> images;
+        if (lattice_bc)
+        {
+            const double reach = neighbor_cutoff();
+            if (!launch_ctx)
+                standalone.emplace(f, reach, NeighborListMode::Full);
+            images.emplace(launch_ctx ? *launch_ctx : standalone->context(), reach);
+        }
         if (want_forces && !host)
             w.prepare_force_3ob(f);
         set_energy_ev_(workspace_->launch_3ob(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, last_dq_,
-                                              last_stress_, scc_residual_, mutable_scc_iterations_(), terms, host));
+                                              last_stress_, scc_residual_, mutable_scc_iterations_(), terms, host,
+                                              images ? &*images : nullptr, guess_dq));
         last_spin_.assign(static_cast<std::size_t>(f.nlocal()), 0.0);
     }
     else

@@ -67,6 +67,8 @@
 namespace ATV::cpu::semiempirical::internal
 {
 
+class DftbImages;
+
 /// @brief Dense geometry-fixed SCC charge kernel \f$\gamma_{AB}\f$ [eV].
 class GammaLattice
 {
@@ -92,7 +94,10 @@ class GammaLattice
 
     /// Periodic point charges in atomic units, with no onsite or screening.
     GammaLattice(int atoms, double cutoff_bohr, double accuracy);
-    void refresh_points(const double* x, const double* y, const double* z, const Box& box);
+    static double short_range_cutoff(double u_min_eV);
+    void prepare_screened(const double* u_eV, const Box& box);
+    void refresh_points(const double* x, const double* y, const double* z, const Box& box,
+                        const DftbImages* images = nullptr);
 
     /// @brief Atom count.
     [[nodiscard]] int size() const noexcept { return n_; }
@@ -137,7 +142,8 @@ class GammaLattice
     ///               off-diagonal entries carry both \f$ij\f$ and \f$ji\f$,
     ///               matching the caller's pair-virial convention
     ///               \f$\sigma=-\mathrm{d}E/\mathrm{d}\varepsilon/\Omega\f$.
-    void add_gradient(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const;
+    void add_gradient(const double* dq, double* fx, double* fy, double* fz, double* dE_de,
+                      const DftbImages* images = nullptr) const;
 
     /// @brief Ewald splitting parameter \f$\alpha\f$ [1/Å]; 0 in cluster mode.
     [[nodiscard]] double alpha() const noexcept { return alpha_; }
@@ -146,6 +152,9 @@ class GammaLattice
     [[nodiscard]] bool periodic() const noexcept { return periodic_; }
 
   private:
+    template <class Visit>
+    void walk_row(int a, const DftbImages* images, double cutoff_sq, Visit&& visit) const;
+    void prepare_cell(const Box& box);
     void add_reciprocal_(double recip_pref);
     void add_cluster_gradient_(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const;
     void add_reciprocal_gradient_(double coulomb, const double* dq, double* fx, double* fy, double* fz,

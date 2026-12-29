@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/driver/driver.h"
@@ -107,10 +108,11 @@ struct DftbD3
 ///   intensive cell stress is `last_stress()` [eV/Å³], with the extensive
 ///   virial on `kStress` [eV]: the pair virial of the same image bond terms.
 /// - `DftbSkSet::ThreeOb`: `basis_data/dftb_3ob_tables.h` 3ob-3-1 radial H/S +
-///   repulsive (Gaus et al., JCTC 2013; organic CHNO). A **molecular cluster**
-///   sum with a neutral closed shell only; a lattice, a k mesh, spin or charge
-///   throws. Analytic nuclear forces, and `last_stress()` with the virial of
-///   the isolated molecule, where the cell enters only through Ω.
+///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Neutral closed-shell
+///   clusters and fully periodic Γ cells. The latter require 0 K, sum the
+///   undamped second-order charge interaction by Ewald and include self-images
+///   in the analytic cell stress. An attached run needs a full NeighborList
+///   covering neighbor_cutoff().
 ///
 /// Optional **Grimme DFT-D3(BJ)** (`set_dispersion`) is a geometry-only additive
 /// correction using in-tree Grimme tables and the published DFTB3-D3(BJ)
@@ -155,6 +157,7 @@ struct DftbD3
 class DFTB2 : public cpu::Semiempirical,
               public cpu::Driver<ATV::scc::Phase>,
               public cpu::QmEvaluator,
+              public cpu::NeighborConsumer,
               public ATV::semiempirical::SccControls
 {
   public:
@@ -165,9 +168,21 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return False for +U, whose cell derivative is not implemented.
     bool provides_system_stress() const override;
 
+    /// @brief Only periodic 3ob consumes the full image list.
+    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
+    {
+        return sk_set_ == DftbSkSet::ThreeOb && boundary_ == DftbBoundary::lattice ? this : nullptr;
+    }
+    /// @return Required range of periodic 3ob interactions [Å].
+    [[nodiscard]] AccReal neighbor_cutoff() const override;
+    /// @return Both orientations of each image bond.
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    /// @return Image coordinates and stable identity for periodic 3ob.
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
+
     /// @brief SCC-DFTB2.
     /// @param sk_set Slater–Koster parameter set. ThreeOb covers neutral
-    ///        closed-shell clusters only.
+    ///        closed-shell clusters and Γ lattices.
     /// @param boundary Cluster or lattice Hamiltonian. A Frame always carries
     ///        a Box, so the box alone cannot say whether the caller means a
     ///        crystal or a molecule in a large empty cell. A declared cell
@@ -513,7 +528,8 @@ class DFTB2 : public cpu::Semiempirical,
 
   private:
     /// Solves @p frame, which is in the electronic unit profile. A cluster is made whole meanwhile.
-    void compute(Frame& frame, bool forces, bool stress, bool history_step, Runtime* host);
+    void compute(Frame& frame, bool forces, bool stress, bool history_step, Runtime* host,
+                 const LaunchContext* launch_ctx = nullptr);
     void publish(Frame& frame, bool forces, bool stress, bool accumulate) const;
     void accept_units(const Frame& frame);
     [[nodiscard]] bool has_hubbard_u() const;
