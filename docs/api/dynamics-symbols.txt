@@ -130,6 +130,9 @@
 ::: ATV::cpu::path::Remd
 ::: ATV::cpu::PbSphere
 ::: ATV::cpu::path::Rpmd
+::: ATV::cpu::path::Rpmd::pile_seed
+::: ATV::cpu::path::Rpmd::set_local_pile
+::: ATV::cpu::path::Rpmd::tau_centroid
 ::: ATV::cpu::PimInducedDipole
 ::: ATV::cpu::ReaxFFBonds
 ::: ATV::cpu::Tersoff
