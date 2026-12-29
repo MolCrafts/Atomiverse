@@ -3,7 +3,7 @@
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
@@ -305,6 +305,32 @@ def test_launch_publishes_image_forces_and_virial():
         atol=1e-5,
         rtol=0,
     )
+
+
+@needs("ATV_BUILD_MD")
+def test_launch_after_md_spatial_sort():
+    # The initial neighbour rebuild wraps the first water's second H to
+    # the far end of the 3a cell. This moves it past O rows in the bin sort.
+    frame = _water(3)
+    frame.meta["units_style"] = "metal"
+    atoms = frame["atoms"]
+    atoms["x"][:] -= 1.5
+    atoms["mass"] = np.tile([15.999, 1.008, 1.008], 3)
+    frame["atoms"] = atoms
+    method = _method("gamma")
+    md = atv.md.MD(units="metal")
+    md.set_integrator(atv.md.integrator.VelocityVerlet(1e-4))
+    md.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+    md.set_evaluator(method)
+    md.run(frame, 0)
+    energy, _, q, force, _ = PINS["fold3"]
+    assert abs(method.last_energy() - 3 * energy) < 1e-5
+    # The evaluator sees the sorted order, the driver publishes in input order.
+    assert method.last_charges()[2] == pytest.approx(q[0], abs=1e-5)
+    result = frame["atoms"]
+    np.testing.assert_allclose(result["charge"], np.tile(q, 3), atol=1e-5, rtol=0)
+    forces = np.column_stack([result["f" + k] for k in "xyz"])
+    np.testing.assert_allclose(forces.ravel(), np.tile(force, 3), atol=1e-4, rtol=0)
 
 
 @pytest.mark.parametrize("cutoff", [None, 3.0])
