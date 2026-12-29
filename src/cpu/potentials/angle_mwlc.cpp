@@ -73,8 +73,10 @@ AngleWormLikeChain::AngleWormLikeChain(std::vector<double> K1, std::vector<doubl
     {
         if (!std::isfinite(k1_[t]) || !std::isfinite(k2_[t]) || !std::isfinite(mu_[t]) ||
             !std::isfinite(temperature_[t]) || temperature_[t] <= 0)
+        {
             throw std::invalid_argument(
                 "AngleWormLikeChain: supply finite coefficients and positive finite temperatures");
+        }
     }
 }
 
@@ -85,8 +87,10 @@ void AngleWormLikeChain::build(const BuildContext& ctx)
     {
         const double tau = ctx.runtime.units.thermal_energy(temperature_[t]);
         if (!std::isfinite(tau) || tau <= 0)
+        {
             throw std::invalid_argument(
                 "AngleWormLikeChain: kB times temperature must be positive and finite in run units");
+        }
         rows_[t] = {
             k1_[t], k2_[t], std::max(0., -mu_[t]), std::max(0., mu_[t]), tau, partition(std::abs(mu_[t]) / tau).first};
     }
