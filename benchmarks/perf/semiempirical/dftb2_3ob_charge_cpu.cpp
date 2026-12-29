@@ -43,9 +43,13 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2-3ob-charge-cpu",
     std::vector<std::array<int, 4>> sites;
     const int r = static_cast<int>(std::ceil(std::cbrt(n)));
     for (int i = -r; i <= r; ++i)
+    {
         for (int j = -r; j <= r; ++j)
+        {
             for (int k = -r; k <= r; ++k)
                 sites.push_back({i * i + j * j + k * k, i, j, k});
+        }
+    }
     std::ranges::sort(sites);
     for (int w = 0; w < n; ++w)
     {

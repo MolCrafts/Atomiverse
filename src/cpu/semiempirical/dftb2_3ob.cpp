@@ -208,9 +208,13 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
         [&] {
             // At zero temperature only occupied columns contribute to P and W.
             if (filling)
+            {
                 eigen->diagonalize(H, eps);
+            }
             else
+            {
                 eigen->diagonalize(H, eps, [n_occ](const auto&) { return n_occ; });
+            }
             restricted_density(n_ao, n_occ, 1.);
         },
         [&] {
