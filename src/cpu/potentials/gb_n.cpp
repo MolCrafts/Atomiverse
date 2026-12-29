@@ -52,7 +52,7 @@ void GbN::build(const BuildContext& ctx)
     offsets_.resize(ctx.frame.nlocal());
     auto radii = model_.radii;
     std::ranges::sort(radii);
-    radii.erase(std::unique(radii.begin(), radii.end()), radii.end());
+    radii.erase(std::ranges::unique(radii).begin(), radii.end());
     stride_ = radii.size();
     radius_ids_.clear();
     for (double radius : model_.radii)
@@ -60,8 +60,10 @@ void GbN::build(const BuildContext& ctx)
     necks_.clear();
     necks_.reserve(stride_ * stride_);
     for (double ri : radii)
+    {
         for (double rj : radii)
             necks_.emplace_back(ri, rj, angstrom);
+    }
 }
 
 void GbN::launch(const LaunchContext& ctx) { internal::ObcWalk::launch<true, true>(*this, ctx); }

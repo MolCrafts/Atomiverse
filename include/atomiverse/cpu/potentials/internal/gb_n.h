@@ -23,7 +23,7 @@ struct GbNeck
             return amplitude / denominator;
         }
     };
-    Direction ij, ji;
+    Direction ij{}, ji{};
     double limit_sq;
 
     GbNeck(double ri, double rj, double angstrom);
@@ -31,7 +31,9 @@ struct GbNeck
 
 inline potentials::internal::ObcRadius gbn_radius(double radius, double a, double sum)
 {
-    constexpr double alpha = 1.09511284, beta = 1.907992938, gamma = 2.50798245;
+    constexpr double alpha = 1.09511284;
+    constexpr double beta = 1.907992938;
+    constexpr double gamma = 2.50798245;
     const double psi = a * sum;
     const double t = std::tanh(psi * (alpha + psi * (gamma * psi - beta)));
     const double slope = alpha + psi * (3 * gamma * psi - 2 * beta);

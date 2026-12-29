@@ -90,9 +90,13 @@ struct ObcWalk
         {
             const auto image = std::as_const(f).span(kAtom_image);
             if constexpr (!neck)
+            {
                 self.offsets_.resize(n);
+            }
             else if (self.offsets_.size() != static_cast<size_t>(n))
+            {
                 throw std::runtime_error("GbN: rebuild after changing atom count");
+            }
             for (int i = 0; i < n; ++i)
             {
                 self.offsets_[i] = image_offset(f.box, image, i);
