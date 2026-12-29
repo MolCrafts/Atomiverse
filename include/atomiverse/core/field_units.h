@@ -60,8 +60,10 @@ template <class Context>
 std::optional<Unit> metadata_unit(std::string_view key, const Context& context)
 {
     for (auto term : kPointEnergies)
+    {
         if (key == term.key)
             return context.energy();
+    }
     if (key == kEnergy.key || key == kEnergyPair.key || key == kEnergyBond.key || key == kEnergyAngle.key ||
         key == kEnergyDihedral.key || key == kEnergyImproper.key || key == kEnergyChargingWork.key ||
         key == kEnergyElectronic.key || key == kEnergyElectronKinetic.key || key == kEnergyElectronThermostat.key ||

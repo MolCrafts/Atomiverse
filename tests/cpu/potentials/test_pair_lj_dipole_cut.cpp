@@ -10,9 +10,8 @@ using namespace ATV;
 
 namespace
 {
-class PairLJDipoleCut : public ::testing::Test
+struct PairLJDipoleCut : ::testing::Test
 {
-  protected:
     cpu::Frame frame{2};
     cpu::PairList list = atv_test::all_pairs_half(2);
     cpu::Context ctx;
@@ -48,6 +47,7 @@ TEST_F(PairLJDipoleCut, LaunchUsesStrictIndependentCutoffsAndShiftedMixedWell)
     // Lorentz–Berthelot gives sigma=1 and epsilon=1. At r=2,
     // U_LJ = 4(2^-12 - 2^-6), U_qq = -1/2 in reduced units.
     for (double lj : {2., 4.})
+    {
         for (double el : {2., 3.})
         {
             cpu::PairLJDipoleCut pair({{0, 0, 0.25, 0.5}, {1, 1, 4, 1.5}}, lj, el);
@@ -58,6 +58,7 @@ TEST_F(PairLJDipoleCut, LaunchUsesStrictIndependentCutoffsAndShiftedMixedWell)
             const double shifted = 4. * (1. / 4096 - 1. / 64 - 1. / 16777216 + 1. / 4096);
             EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), (lj > 2 ? shifted : 0) - (el > 2 ? 0.5 : 0));
         }
+    }
 }
 
 TEST_F(PairLJDipoleCut, LaunchScalesBondedElectrostaticsAndLJSeparately)
@@ -159,10 +160,14 @@ TEST_F(PairLJDipoleCut, LaunchReducesChunkTorquesInDeterministicOrder)
         const auto first = run();
         EXPECT_EQ(first, run());
         if (threads == 1)
+        {
             serial = first;
+        }
         else
+        {
             for (std::size_t i = 0; i < first.size(); ++i)
                 EXPECT_NEAR(first[i], serial[i], 1e-12 * std::max(1., std::abs(serial[i])));
+        }
         pair.destroy({ctx, chain});
         ctx.md.chunk_forces = nullptr;
     }

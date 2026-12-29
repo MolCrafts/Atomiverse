@@ -33,8 +33,10 @@ std::span<const GhostField> PairLJDipoleCut::declare_ghosts() const
 void PairLJDipoleCut::set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14)
 {
     for (double scale : {lj12, lj13, lj14, c12, c13, c14})
+    {
         if (!std::isfinite(scale))
             throw std::invalid_argument("PairLJDipoleCut requires finite special weights");
+    }
     lj_.set_weights({lj12, lj13, lj14});
     electro_.set_weights({c12, c13, c14});
 }
@@ -46,8 +48,10 @@ void PairLJDipoleCut::build(const BuildContext& ctx)
     auto& atoms = f.block("atoms");
     const auto require_finite = [&](auto key) {
         if (!f.has("atoms", key.key) || atoms.unset(key.key))
+        {
             throw std::runtime_error("PairLJDipoleCut requires atoms." + std::string(key.key) +
                                      "; supply charge and mux, muy, muz for every site");
+        }
         const auto values = std::as_const(f).span(key);
         if (values.cols() != 1 ||
             !std::all_of(values.data(), values.data() + n, [](auto v) { return std::isfinite(v); }))
@@ -61,8 +65,10 @@ void PairLJDipoleCut::build(const BuildContext& ctx)
     for (int i = 0; i < n; ++i)
     {
         if (types[i] < 0 || types[i] == std::numeric_limits<int>::max())
+        {
             throw std::invalid_argument(
                 "PairLJDipoleCut requires nonnegative type indices with a representable type count");
+        }
         count = std::max(count, types[i] + 1);
     }
     table_.build(count, shift_);
@@ -74,8 +80,10 @@ void PairLJDipoleCut::build(const BuildContext& ctx)
             throw std::runtime_error("PairLJDipoleCut requires scalar torque components");
     }
     for (auto key : kPointEnergies)
+    {
         if (!f.meta.contains(key.key))
             f.meta.insert(key, 0.);
+    }
     source_ = nullptr;
     partition_.reserve(f.capacity());
     for (auto* scales : {&lj_, &electro_})
@@ -87,7 +95,7 @@ void PairLJDipoleCut::build(const BuildContext& ctx)
         ctx.runtime.md.chunk_forces->reserve(slots, f.capacity());
 }
 
-void PairLJDipoleCut::destroy(const DestroyContext&)
+void PairLJDipoleCut::destroy(const DestroyContext& /*ctx*/)
 {
     torques_.clear();
     source_ = nullptr;
@@ -137,7 +145,8 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
         torques_.open(team, touch);
     }
     bool singular = false;
-    const auto walk = [&]<bool Scaled>() {
+    // NOLINTNEXTLINE(readability-function-cognitive-complexity): the fused pair loop shares radial powers and angular derivatives
+    const auto walk = [&]<bool Scaled> {
 #pragma omp parallel for num_threads(team) if (team > 1) schedule(static) reduction(|| : singular)
         // NOLINTNEXTLINE(openmp-exception-escape): chunk slots are reserved at build, singularities reported after the join
         for (int chunk = 0; chunk < team; ++chunk)
@@ -272,9 +281,13 @@ void PairLJDipoleCut::compute(const LaunchContext& ctx)
         }
     };
     if (lj_.tag_count() || electro_.tag_count())
+    {
         walk.template operator()<true>();
+    }
     else
+    {
         walk.template operator()<false>();
+    }
     if (team > 1 && force)
         torques_.flush();
     if (singular)

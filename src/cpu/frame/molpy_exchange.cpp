@@ -243,6 +243,36 @@ Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting)
     return Box(cell, periodic);
 }
 
+/// Import a complete optional vector, removing stale rows on a geometry refresh.
+void copy_triple(Frame& frame, const Columns& columns, const auto& keys, ColumnSpec spec, const auto& copy_real)
+{
+    const int n = frame.nlocal();
+    const auto present = [&](auto key) { return has_column(columns, key.key); };
+    if (!std::ranges::any_of(keys, present))
+    {
+        for (auto key : keys)
+        {
+            if (frame.has("atoms", key.key))
+                frame.block("atoms").erase(key.key);
+        }
+        return;
+    }
+    if (!std::ranges::all_of(keys, present))
+    {
+        throw std::runtime_error("cpu::from_molpy: supply all three components of atoms." + std::string(keys[0].key) +
+                                 ", " + keys[1].key + ", " + keys[2].key);
+    }
+    for (auto key : keys)
+    {
+        if (!frame.has("atoms", key.key))
+            frame.block("atoms").insert(key.key, spec);
+        copy_real(key);
+        const auto* values = frame.span(key).data();
+        if (!std::all_of(values, values + n, [](auto value) { return std::isfinite(value); }))
+            throw std::runtime_error("cpu::from_molpy: expected finite values for atoms." + std::string(key.key));
+    }
+}
+
 void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& columns, internal::EmptyHost empty_host,
                    const internal::AtomViews& views, std::span<StorageReal> staging, std::array<bool, 3> reflecting,
                    bool direct)
@@ -297,30 +327,8 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         copy_real(key);
 
-    const auto copy_triple = [&](const auto& keys, ColumnSpec spec) {
-        const auto present = [&](auto key) { return has_column(columns, key.key); };
-        if (!std::ranges::any_of(keys, present))
-        {
-            for (auto key : keys)
-                if (frame.has("atoms", key.key))
-                    frame.block("atoms").erase(key.key);
-            return;
-        }
-        if (!std::ranges::all_of(keys, present))
-            throw std::runtime_error("cpu::from_molpy: supply all three components of atoms." +
-                                     std::string(keys[0].key) + ", " + keys[1].key + ", " + keys[2].key);
-        for (auto key : keys)
-        {
-            if (!frame.has("atoms", key.key))
-                frame.block("atoms").insert(key.key, spec);
-            copy_real(key);
-            const auto* values = frame.span(key).data();
-            if (!std::all_of(values, values + n, [](auto value) { return std::isfinite(value); }))
-                throw std::runtime_error("cpu::from_molpy: expected finite values for atoms." + std::string(key.key));
-        }
-    };
-    copy_triple(kPointMoments, kMomentColumn);
-    copy_triple(kPointTorques, kTorqueColumn);
+    copy_triple(frame, columns, kPointMoments, kMomentColumn, copy_real);
+    copy_triple(frame, columns, kPointTorques, kTorqueColumn, copy_real);
 
     // molpy stores ix/iy/iz as i32 (`DType::Int`, core/schema `IX`), the
     // exact width of ATV's per-component `ImageInt`, so images cross with no

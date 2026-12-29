@@ -35,7 +35,7 @@ CASES = [
 ]
 
 
-def sites(q=Q, mu=P, rotation=0):
+def sites(q=Q, mu=P, rotation=0, *, charged=True):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(12)
@@ -44,7 +44,8 @@ def sites(q=Q, mu=P, rotation=0):
     atoms.insert("tag", np.arange(1, n + 1, dtype=np.int32))
     atoms.insert("type_id", np.ones(n, np.uint64))
     atoms.insert("mass", np.ones(n))
-    atoms.insert("charge", np.asarray(q))
+    if charged:
+        atoms.insert("charge", np.asarray(q))
     for k, axis in enumerate("xyz"):
         atoms.insert(axis, X[:n, (k + rotation) % 3] % 12)
         atoms.insert("v" + axis, np.zeros(n))
@@ -128,19 +129,27 @@ def test_run_refreshes_moments_and_torques():
     assert frame.meta["energy_point_mumu"] == 0
 
 
-@pytest.mark.parametrize("fault", ["missing", "partial", "dtype", "nonfinite", "partial_torque"])
+@pytest.mark.parametrize("fault", ["missing", "partial", "nonfinite", "partial_torque"])
 def test_run_rejects_invalid_fields(fault):
     frame = sites(mu=None if fault in {"missing", "partial"} else P)
     if fault == "partial":
         frame["atoms"].insert("muy", np.ones(3))
-    elif fault == "dtype":
-        frame["atoms"].insert("mux", np.ones(3, np.int32))
     elif fault == "nonfinite":
         frame["atoms"].insert("mux", np.full(3, np.nan))
     elif fault == "partial_torque":
         frame["atoms"].insert("tqx", np.ones(3))
-    with pytest.raises((RuntimeError, ValueError), match=r"mux|three components|dtype|Float|f64"):
+    with pytest.raises((RuntimeError, ValueError), match=r"mux|three components"):
         install(atv.Evaluate(units="lj")).run(frame)
+
+
+def test_frame_rejects_integer_moments():
+    with pytest.raises(ValueError, match=r"mux.*f64"):
+        sites()["atoms"].insert("mux", np.ones(3, np.int32))
+
+
+def test_run_requires_explicit_charge():
+    with pytest.raises(RuntimeError, match="requires a charge"):
+        install(atv.Evaluate(units="lj")).run(sites(charged=False))
 
 
 if has_domain("md"):

@@ -62,6 +62,15 @@ void column(molrs::FrameRef& fr, const char* block, const char* key, std::initia
     molrs::frame_set_column_u64(fr, block, key, {rows.begin(), rows.size()});
 }
 
+TEST(MolpyExchange, FromMolpyRejectsIntegerMomentComponents)
+{
+    auto fr = tagged_chain();
+    const std::int32_t data[]{1, 2, 3, 4};
+    for (const char* key : {"mux", "muy", "muz"})
+        molrs::frame_set_column_i32(*fr, "atoms", key, {data, 4});
+    EXPECT_THROW(from_molpy(*fr), std::runtime_error);
+}
+
 TEST(MolpyExchange, ToMolpyPreservesPointVectorsByTagAfterSorting)
 {
     using namespace ATV::cpu;
