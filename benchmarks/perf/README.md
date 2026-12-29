@@ -115,7 +115,7 @@ change.
 
 | Case | Source | Gate | Variants | One sample and checks |
 | --- | --- | --- | --- | --- |
-| `path.dimer-fixed-axes-cpu` | `path/dimer_cpu.cpp` | PATH, FP64 | `quadratic` | One converged saddle search with one free stretch per four sites. `--size` counts sites (50,176 by default, multiple of four). Use `--size 1024` for a quick check. Checks fixed coordinates, free force norm and reaction forces. |
+| `path.dimer-fixed-axes-cpu` | `path/dimer_cpu.cpp` | PATH, FP64 | `quadratic` | One converged saddle search with one free stretch per four sites. `--size` counts sites (65,536 by default, multiple of four). Use `--size 1024` for a quick check. Checks fixed coordinates, free force norm and reaction forces. |
 
 ### scf
 

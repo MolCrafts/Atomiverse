@@ -42,8 +42,8 @@ class StaticForces : public Evaluate
 
     /// Publish the geometry-optimization metrics of an accepted point: its
     /// energy and forces on the free atoms, and the change since the last
-    /// point unless this is the first one. Pass sorted free_axes offsets to
-    /// restrict the metrics to free Cartesian components.
+    /// point unless this is the first one. Pass the same sorted free_axes offsets
+    /// throughout a search to measure only the free Cartesian components.
     void measure(const Frame& at, bool first, std::optional<std::span<const std::size_t>> free = std::nullopt);
     /// Let the criteria decide on the published metrics.
     Verdict judge(BigInt iteration, const Frame& at);
@@ -58,7 +58,7 @@ class StaticForces : public Evaluate
   private:
     std::optional<Frame> frame_;
     std::vector<TagInt> tags_;
-    std::array<std::vector<StorageReal>, 3> last_; ///< Last measured point.
+    std::vector<StorageReal> last_; ///< Previous positions in free-axis order or by column.
 };
 
 } // namespace ATV::cpu::path::internal

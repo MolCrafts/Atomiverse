@@ -65,7 +65,7 @@ minimize.internal-coordinates,optimization/internal-redundant-internals,OpenMM,
 multiscale.qeq,multiscale/qeq-population-analysis,LAMMPS,
 multiscale.qmmm-electrostatic,multiscale/electrostatic-embedding,OpenMM,
 multiscale.qmmm-mechanical,multiscale/mechanical-embedding,OpenMM,
-path.dimer-fixed-axes,optimization/fixed-cartesian-axes-in-dimer-searches,Closed form,--size 50176 --threads 1 --warmup 1 --repeats 5
+path.dimer-fixed-axes,optimization/fixed-cartesian-axes-in-dimer-searches,Closed form,--size 65536 --threads 1 --warmup 1 --repeats 5
 pw.berry,dft/berry-polarization,Quantum ESPRESSO,
 pw.blyp-stress,dft/pw-blyp-rks-and-uks-fermi-dirac-stress,Quantum ESPRESSO,
 pw.d2,dft/periodic-dispersion,Quantum ESPRESSO,

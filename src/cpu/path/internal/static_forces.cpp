@@ -100,29 +100,36 @@ void StaticForces::measure(const Frame& at, bool first, std::optional<std::span<
     {
         x[d] = at.span(kPosition[d]).data();
         f[d] = at.span(kForce[d]).data();
-        last_[d].resize(n);
     }
-    std::size_t j = 0;
-    for (int i = 0; i < n; ++i)
+    const std::size_t rows = n;
+    const auto count = free ? free->size() : rows;
+    last_.resize(free ? count : 3 * rows);
+    for (std::size_t j = 0; j < count;)
     {
+        const auto i = free ? (*free)[j] / 3 : j++;
         if (fixed && fixed[i])
             continue;
         double force2 = 0;
         double move2 = 0;
-        const auto accumulate = [&](std::size_t d) {
-            const double move = x[d][i] - last_[d][i];
+        const auto accumulate = [&](std::size_t d, StorageReal previous) {
+            const double move = x[d][i] - previous;
             force2 += f[d][i] * f[d][i];
             move2 += move * move;
         };
         if (free)
         {
-            while (j < free->size() && (*free)[j] / 3 == static_cast<std::size_t>(i))
-                accumulate((*free)[j++] % 3);
+            // Consecutive offsets for one atom contribute to a single norm.
+            do
+            {
+                const auto d = (*free)[j] % 3;
+                accumulate(d, std::exchange(last_[j], x[d][i]));
+                ++j;
+            } while (j < count && (*free)[j] / 3 == i);
         }
         else
         {
-            for (int d = 0; d < 3; ++d)
-                accumulate(d);
+            for (std::size_t d = 0; d < 3; ++d)
+                accumulate(d, last_[d * rows + i]);
         }
         force_max = std::max(force_max, force2);
         force_sum += force2;
@@ -139,8 +146,11 @@ void StaticForces::measure(const Frame& at, bool first, std::optional<std::span<
     m.has_displacement = !first;
     m.max_displacement = first ? 0 : std::sqrt(move_max);
     m.rms_displacement = first ? 0 : std::sqrt(move_sum / axes);
-    for (int d = 0; d < 3; ++d)
-        std::copy_n(x[d], n, last_[d].data());
+    if (!free)
+    {
+        for (std::size_t d = 0; d < 3; ++d)
+            std::copy_n(x[d], rows, last_.data() + d * rows);
+    }
 }
 
 Verdict StaticForces::judge(BigInt iteration, const Frame& at)

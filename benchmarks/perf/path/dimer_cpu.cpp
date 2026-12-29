@@ -41,16 +41,17 @@ class AnchoredStretches final : public cpu::Potential
     }
 };
 
-// atv_perf run --case path.dimer-fixed-axes-cpu --size 50176 --threads 1 --warmup 1 --repeats 5
+// atv_perf run --case path.dimer-fixed-axes-cpu --size 65536 --threads 1 --warmup 1 --repeats 5
 // Each four-site group has one free x stretch starting at +0.05 Å. Only the first
 // is unstable. The closed-form saddle has zero free force and opposite z reactions
 // of magnitude 3 eV/Å.
-// AMD EPYC 9655, one thread, load 226.70. Best of five at 50,176 sites, 113 iterations,
-// seed 42 and both tolerances 1e-10 eV/Å was 0.146609164 s native and 1.217703670 s
+// AMD EPYC 9655, one thread, load 177.94. 65,536 sites, 129 iterations,
+// seed 42 and both tolerances 1e-10 eV/Å. Best of three rounds of five native
+// searches was 0.140049338 s. Best of five was 1.197596421 s
 // through atv.path.Dimer.run with a vectorized Python callback.
 ATV_PERF_CASE(s, {"path.dimer-fixed-axes-cpu", Backend::cpu, Scope::warm_e2e, "Dimer with fixed axes", {"quadratic"}})
 {
-    const int n = s.size(50176);
+    const int n = s.size(65536);
     if (n % 4 != 0)
         throw UsageError("--size must be a multiple of four sites");
     const int groups = n / 4;
