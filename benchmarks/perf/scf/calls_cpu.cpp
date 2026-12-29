@@ -452,6 +452,16 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // Correlated ground states
+// atv_perf run --case scf.mp2-density-cpu --size 22 --threads 1
+// AMD EPYC 9655, Cartesian STO-3G, best of five on one thread. Native RHF, 22 waters at 4 Å, 8.514 s.
+// Python calc_density(order=2) including copies vs PySCF 2.15.1 fresh HF, MP2 and both AO densities,
+// alternating at the thresholds below. RHF (154 AOs) 11.391 vs 25.392 s. Replacing the first water
+// by doublet OH (0.9697 Å along z, 153 AOs) gives UHF 28.276 vs 80.662 s.
+ATV_CALL("mp2-density", waters, 18, {
+    auto hf = rhf();
+    hf.set_convergence(1e-12, 1e-10);
+    return MP2{hf}.calc_density(frame, 2).energy.e_tot;
+});
 ATV_CALL("mp2-frozen-core", waters, 11, {
     auto hf = rhf();
     MP2 mp2{hf};

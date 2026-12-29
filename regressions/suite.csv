@@ -229,3 +229,4 @@ potentials.rebo,force-fields/rebo
 path.neb-evaluators,optimization/ci-neb
 scf.mol-ts,dft/python-access-to-molecular-ts-volumes-and-forces-with-retained-rhf
 fem.brick-mesh,finite-elements/structured-brick-meshes
+scf.mp2-density,post-hf/canonical-mp2-reduced-densities

@@ -256,3 +256,4 @@ component.angle.cosine-shift,force-fields/displaced-cosine-angle-cosine-shift-an
 scf.gf2,excited-states/one-shot-gf2,PySCF,--threads 1
 component.pair.rebo,force-fields/rebo,LAMMPS,--steps 10 --threads 1
 path.neb-evaluators-python,optimization/ci-neb,Closed-form quartic barrier,--size 256 --steps 500 --threads 1 --warmup 1 --repeats 5
+scf.mp2-density,post-hf/canonical-mp2-reduced-densities,PySCF,--size 22 --threads 1
