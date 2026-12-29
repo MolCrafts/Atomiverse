@@ -241,3 +241,32 @@ def test_run_rejects_invalid_sites(points, message):
     driver.set_evaluator(atv.potentials.DispersionD3(cutoff=9.0))
     with pytest.raises((ValueError, RuntimeError), match=message):
         driver.run(_frame(points))
+
+
+def test_run_rejects_missing_species_even_with_types():
+    frame = molpy.Frame(
+        {
+            "atoms": {
+                "x": np.array([1.0, 2.4]),
+                "y": np.full(2, 2.0),
+                "z": np.full(2, 3.0),
+                "type_id": np.array([6, 8], dtype=np.uint64),
+                "tag": np.array([1, 2], dtype=np.int32),
+            }
+        },
+        meta={"units_style": "metal"},
+        box=molpy.Box.cube(28),
+    )
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(12.0, 0.5))
+    driver.set_evaluator(atv.potentials.DispersionD3())
+    with pytest.raises((ValueError, RuntimeError), match="atomic_number"):
+        driver.run(frame)
+
+
+def test_run_rejects_nonmetal_units():
+    frame = _frame(AXIS)
+    frame.meta["units_style"] = "real"
+    driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(12.0, 0.5))
+    driver.set_evaluator(atv.potentials.DispersionD3())
+    with pytest.raises((ValueError, RuntimeError), match="metal"):
+        driver.run(frame)
