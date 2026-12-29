@@ -2,6 +2,8 @@
 // Add --warmup 1 --repeats 1 --artifacts snapshots. Best of five alternating samples
 // on one AMD EPYC 9655 thread. 50,653 beads, 47,915 angles, density 0.8, unshifted
 // LJ cutoff 2.5, skin 0.3, all weights one. LAMMPS 22 Jul 2025 Update 4.
+// 100 MM3 launches took 0.363177 s vs 0.245571 s for AngleMM3::compute(1, 1)
+// with global energy and virial on the frozen snapshot.
 // End-to-end, ten Python Evaluate.run calls took 0.578316 s vs 0.806643 s
 // for ten run 0 pre yes post no calls on the same frozen snapshot.
 #include "../core/timer.h"
