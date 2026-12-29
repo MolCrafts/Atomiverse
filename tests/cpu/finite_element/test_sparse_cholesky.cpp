@@ -87,6 +87,25 @@ TEST(SparseCholesky, SolveRejectsRigidModeEvenForCompatibleLoads)
     EXPECT_THROW((void)SparseCholesky{}.solve(free_bar, RealVector{0, 0}), std::runtime_error);
 }
 
+TEST(SparseCholesky, SolveRejectsFloatingBarWithUnequalLengths)
+{
+    // EA = 1, lengths 1 and 300. Elimination leaves the middle pivot
+    // (1 + 1/300) - 1, whose cancellation affects the final pivot.
+    constexpr double k = 1.0 / 300;
+    const SparseMatrix floating({{{0, 1}, {1, -1}}, {{0, -1}, {1, 1 + k}, {2, -k}}, {{1, -k}, {2, k}}});
+    EXPECT_THROW((void)SparseCholesky{}.solve(floating, RealVector{0, 0, 0}), std::runtime_error);
+}
+
+TEST(SparseCholesky, SolveSupportedBarWithUnequalLengths)
+{
+    // EA = 1. Hold the last node. A unit force at the first stretches each segment by its length.
+    constexpr double k = 1.0 / 300;
+    const SparseMatrix supported({{{0, 1}, {1, -1}}, {{0, -1}, {1, 1 + k}}});
+    const auto u = SparseCholesky{}.solve(supported, RealVector{1, 0});
+    EXPECT_NEAR(u(0), 301.0, 1e-10);
+    EXPECT_NEAR(u(1), 300.0, 1e-10);
+}
+
 TEST(SparseCholesky, SolveRejectsPivotWithinRoundoff)
 {
     // The last Schur complement is positive but only one ulp at unit scale.

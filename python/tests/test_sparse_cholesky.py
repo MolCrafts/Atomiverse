@@ -76,11 +76,17 @@ def test_insulated_slab():
     np.testing.assert_allclose(actual, exact, rtol=1e-8, atol=0)
 
 
-def test_disconnected_bar_preserves_frame_on_failure():
-    # Holding the first segment cannot remove the second segment's rigid mode.
-    position = np.zeros((4, 3))
-    position[:, 0] = np.arange(4)
-    frame = _mesh(position, np.array([[0, 1], [2, 3]]), "ux", np.arange(4.0), np.array([1, 0, 0, 0]), np.zeros(4))
+@pytest.mark.parametrize(
+    "x, edges",
+    [([0, 1, 2, 3], [[0, 1], [2, 3]]), ([0, 1, 2, 3, 303], [[0, 1], [2, 3], [3, 4]])],
+)
+def test_disconnected_bar_preserves_frame_on_failure(x, edges):
+    # Translating all nodes from 2 onward leaves every segment strain zero,
+    # even when the last segment is 300 times longer than its neighbor.
+    n = len(x)
+    position = np.zeros((n, 3))
+    position[:, 0] = x
+    frame = _mesh(position, np.array(edges), "ux", np.arange(n, dtype=float), np.arange(n) == 0, np.zeros(n))
     with pytest.raises(RuntimeError, match="SparseCholesky"):
         _run(frame, fem.LinearSegment(), fem.AxialBar(1))
-    np.testing.assert_array_equal(frame["nodes"]["ux"], np.arange(4.0))
+    np.testing.assert_array_equal(frame["nodes"]["ux"], np.arange(n, dtype=float))

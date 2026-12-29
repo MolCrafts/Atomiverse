@@ -135,10 +135,13 @@ factorization costs $O(n + \sum_j c_j^2)$. Elimination can create new
 entries (fill), so a heavily connected mesh can still need substantial memory.
 
 Constrain every component to remove rigid motion or an arbitrary temperature
-offset. The reduced matrix must be positive definite. A nonpositive pivot
-or one indistinguishable from roundoff in the diagonal updates raises an
-exception even at zero load. The solver applies no regularization.
-`StaticProblem` checks the reduced residual before writing any solution.
+offset. The reduced matrix must be positive definite. For example, fixing
+one bar still leaves any disconnected, unsupported bar free to translate.
+`SparseCholesky` accounts for roundoff in earlier pivots when checking each
+diagonal update. A nonpositive pivot or one indistinguishable from roundoff
+raises `RuntimeError` even at zero load and leaves the Frame unchanged.
+The solver applies no regularization. `StaticProblem` checks the reduced
+residual before writing any solution.
 
 ## The mesh is a Frame
 

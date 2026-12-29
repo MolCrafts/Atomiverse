@@ -167,6 +167,7 @@ linalg::RealVector SparseCholesky::solve(const SparseMatrix& matrix, const linal
     std::vector<int> reach(n);
     std::vector<double> lower(offsets.back());
     std::vector<double> diagonal(n);
+    std::vector<double> relative_error(n);
     std::vector<double> work(n);
     for (int i = 0; i < n; ++i)
     {
@@ -190,6 +191,7 @@ linalg::RealVector SparseCholesky::solve(const SparseMatrix& matrix, const linal
 
         double pivot = work[i];
         const double original = pivot;
+        double inherited = 0;
         work[i] = 0;
         for (int p = top; p < n; ++p)
         {
@@ -201,7 +203,11 @@ linalg::RealVector SparseCholesky::solve(const SparseMatrix& matrix, const linal
             for (std::size_t k = offsets[j]; k < next[j]; ++k)
                 work[row[k]] -= t * lower[k];
             const double entry = t / diagonal[j];
-            pivot -= t * entry;
+            // The update t² / D(j) inherits the relative error of D(j)
+            // to first order. Earlier cancellation can dwarf local roundoff.
+            const double update = t * entry;
+            inherited += update * relative_error[j];
+            pivot -= update;
             row[next[j]] = i;
             lower[next[j]++] = entry;
         }
@@ -209,9 +215,11 @@ linalg::RealVector SparseCholesky::solve(const SparseMatrix& matrix, const linal
         // The nonnegative updates sum to original - pivot. Scale before
         // adding to avoid overflow for large stiffnesses.
         const double roundoff = (3.0 * (n - top) + 1) * std::numeric_limits<double>::epsilon();
-        if (!std::isfinite(pivot) || pivot <= 0 || !(pivot > roundoff * original + roundoff * (original - pivot)))
+        const double error = inherited + roundoff * original + roundoff * (original - pivot);
+        if (!std::isfinite(pivot) || pivot <= 0 || !(pivot > error))
             throw std::runtime_error("SparseCholesky: stiffness is not positive definite or is numerically singular");
         diagonal[i] = pivot;
+        relative_error[i] = error / pivot;
     }
 
     // Solve L y = P f, D z = y, Lᵀ v = z and scatter Pᵀ v.
