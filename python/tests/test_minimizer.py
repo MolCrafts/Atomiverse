@@ -496,8 +496,7 @@ _CELL_BULK_MOD: float = 0.5  # [eV/A^3] soft modulus
 _CELL_PTOL: float = 5e-4  # [eV/A^3] PressureConverged tolerance
 
 #: Pass gates: L1 > L0 + 0.05 A and |P1| < 5e-2 eV/A^3 — a skeleton
-#: expansion test, deliberately NOT an EOS equilibrium (spec
-#: py-minimize-full, DECIDED 2026-08-15).
+#: expansion test, deliberately NOT an EOS equilibrium.
 _CELL_MIN_EXPANSION: float = 0.05  # [A]
 _CELL_MAX_ABS_P: float = 5e-2  # [eV/A^3]
 
@@ -706,13 +705,8 @@ def test_joint_isotropic_relax_scales_the_atomic_step(device) -> None:
 # source MD accepts, Minimize accepts. A second copy would be free to
 # drift; these cases pin the shared object, not two agreeing dicts.
 #
-# IDENTITY ASSERTION, chosen deliberately: the contract pinned below is
-# `atomiverse.md._EVALUATOR_DISPATCH is atomiverse.minimizer._EVALUATOR_DISPATCH`
-# — both facade attributes already exist under those names today, so the
-# assertion adds no new naming, and it holds for ANY internal module the
-# shared table ends up living in. Importing the internal module by name and pinning the
-# table's name there would overfit a private detail the spec leaves to
-# the implementer.
+# The assertion compares the attributes of the two public modules, so it does
+# not depend on the internal module that holds the table.
 
 
 @needs("ATV_BUILD_MD")

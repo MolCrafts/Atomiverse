@@ -1,4 +1,4 @@
-"""Monte Carlo Python surface tests (spec: py-mc).
+"""Monte Carlo Python surface tests.
 
 Binds the claimed atomic-fluid MC domain — canonical NVT (``MC``),
 isothermal-isobaric (``NptMC``) and grand-canonical μVT (``GCMC``) — through

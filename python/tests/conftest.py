@@ -4,7 +4,7 @@ Atomiverse drivers operate directly on a ``molpy.Frame`` — there is no
 separate Atomiverse Frame type. Fixtures build ``molpy.Frame`` instances.
 
 Fixtures import from the deep canonical namespaces (the single source of
-truth per spec python-api-namespaces-am1); the top-level convenience
+truth); the top-level convenience
 re-exports are exercised separately in test_md.py / test_namespaces.py.
 """
 
