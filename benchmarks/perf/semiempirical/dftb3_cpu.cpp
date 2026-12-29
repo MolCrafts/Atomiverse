@@ -11,11 +11,7 @@ namespace
 using namespace atv_perf;
 using namespace ATV::cpu::semiempirical;
 
-// atv_perf run --case semiempirical.dftb3.cpu --size 512 --threads 1 --steps 1
-// Same 512 waters (3072 states), AMD EPYC 9655, one thread, best of five alternating fresh solves.
-// Python calc_forces with energy and charges: 46.679 s. DFTB+ 26.1 get_gradients, get_energy and
-// get_gross_charges: 63.468 s. Both use 3ob-3-1, full third order, 0 K, divide-and-conquer, SCC 1e-10 e.
-ATV_PERF_CASE(s, {"semiempirical.dftb3.cpu",
+ATV_PERF_CASE(s, {"semiempirical.dftb3-damping-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "3ob water cluster forces, --size in molecules, hydrogen exponent 3.5",
