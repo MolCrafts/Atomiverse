@@ -1,5 +1,6 @@
 #include "gfn2_lattice.h"
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 namespace ATV::cpu::semiempirical::internal
 {
@@ -15,21 +16,33 @@ Wave Gfn2Lattice::wave(Triple g, double alpha, double volume)
     return {g, w, -pref * std::expint(-x), w * (2 / k2 + 0.5 / (alpha * alpha))};
 }
 
-Gfn2Lattice::Gfn2Lattice(const Box& box)
+Gfn2Lattice::Gfn2Lattice(const Box& box, int atoms, double angstrom) : angstrom_(angstrom), n_(atoms) { prepare(box); }
+
+void Gfn2Lattice::prepare(const Box& box)
 {
-    reciprocal(box);
-    waves_.reserve(2 * waves_.size());
-    moments_.reserve(2 * moments_.size());
-    charge_.reserve(2 * charge_.size());
+    if (!(box.volume() > 0) || !std::isfinite(box.volume()) || box.periodic() != std::array<bool, 3>{true, true, true})
+        throw std::invalid_argument("GFN2 lattice needs a finite three-dimensional periodic cell");
+    reciprocal(box, true);
+}
+
+std::span<const Image> Gfn2Lattice::dispersion_row(int i)
+{
+    short_row_.clear();
+    row(i, 25., [&](const Image& image) {
+        if (short_row_.size() == short_row_.capacity())
+            throw std::logic_error("GFN2: image row exceeds the lattice bound");
+        short_row_.push_back(image);
+    });
+    return short_row_;
 }
 
 void Gfn2Lattice::update(const LaunchContext& ctx)
 {
     list_ = ctx.runtime.md.full_pair_list;
     owners_ = ctx.runtime.md.image_owner;
-    n_ = ctx.frame.nlocal();
     xyz_ = {ctx.frame.span(kAtom_x).data(), ctx.frame.span(kAtom_y).data(), ctx.frame.span(kAtom_z).data()};
-    if (!list_ || list_->inum != n_ || list_->cutoff < range / units::kAngstromInBohr)
+    if (!list_ || ctx.frame.nlocal() != n_ || list_->inum != n_ ||
+        !(list_->cutoff * angstrom_ >= range / units::kAngstromInBohr))
     {
         throw std::runtime_error("GFN2 lattice requires a registered full NeighborList covering 50 Bohr");
     }
@@ -43,28 +56,74 @@ void Gfn2Lattice::update(const LaunchContext& ctx)
         {
             if (ctx.frame.box.cell()(a, b) != cell_(a, b))
             {
-                reciprocal(ctx.frame.box);
+                reciprocal(ctx.frame.box, false);
                 return;
             }
         }
     }
 }
 
-void Gfn2Lattice::reciprocal(const Box& box)
+void Gfn2Lattice::reciprocal(const Box& run_box, bool reserve)
 {
-    cell_ = box.cell();
-    waves_.clear();
     constexpr double bohr = units::kAngstromInBohr;
-    volume_ = box.volume() * bohr * bohr * bohr;
-    // Bound translation indices by face heights, including the corners
-    // outside the short-range neighbor sphere.
-    const auto translations = [&](double radius, std::vector<Triple>& output) {
-        output.clear();
-        std::array<int, 3> limit{};
-        for (int d = 0; d < 3; ++d)
+    const Box box(run_box.cell() * angstrom_, run_box.periodic());
+    const double volume = box.volume() * bohr * bohr * bohr;
+    // Balance real and reciprocal Gaussian extents, with the short-range
+    // correction sphere setting the lower bound on alpha.
+    const double alpha = std::max(0.125, std::sqrt(units::pi) / std::cbrt(volume));
+    const double cutoff = 10.5 * alpha;
+    const auto lengths = box.lengths();
+    using Limits = std::array<int, 3>;
+    Limits charge{}, moments{}, n{};
+    std::size_t images = n_;
+    const auto shells = [](double x) {
+        if (!(x >= 0 && x < std::numeric_limits<int>::max() / 2 - 2))
+            throw std::length_error("GFN2: invalid lattice extent");
+        return static_cast<int>(std::ceil(x));
+    };
+    for (int d = 0; d < 3; ++d)
+    {
+        const double height = box.face_height(d) * bohr;
+        charge[d] = shells(40. / height);
+        moments[d] = shells(100. / height);
+        n[d] = shells(cutoff * lengths[d] * bohr / (2 * units::pi));
+        // The projection of the 25 Bohr sphere spans at most this many
+        // integer translations per atom. Allow one extra layer at setup.
+        const auto width = static_cast<std::size_t>(shells(50. / height)) + 1 + reserve;
+        if (images > short_row_.max_size() / width)
+            throw std::length_error("GFN2: too many lattice images");
+        images *= width;
+    }
+
+    // Preflight every buffer before changing any live grid. Reserve one
+    // extra shell on each face for continuous cell motion within a run.
+    const auto grid = [reserve](const Limits& limit) {
+        std::size_t size = 1;
+        for (int extent : limit)
         {
-            limit[d] = std::max(1, static_cast<int>(std::ceil(radius / (box.face_height(d) * bohr))));
+            const auto width = static_cast<std::size_t>(2 * (extent + reserve) + 1);
+            if (size > std::numeric_limits<std::size_t>::max() / width)
+                throw std::length_error("GFN2: lattice grid overflow");
+            size *= width;
         }
+        return size;
+    };
+    const auto ensure = [reserve](auto& buffer, std::size_t size) {
+        if (reserve)
+            buffer.reserve(size);
+        else if (size > buffer.capacity())
+            throw std::length_error("GFN2: cell exceeds prepared lattice capacity, restart the run with this cell");
+    };
+    ensure(origins_, 27);
+    ensure(charge_, grid(charge));
+    ensure(moments_, grid(moments));
+    ensure(waves_, grid(n) / 2);
+    ensure(short_row_, images);
+    cell_ = run_box.cell();
+    volume_ = volume;
+    alpha_ = alpha;
+    const auto translations = [&](const Limits& limit, std::vector<Triple>& output) {
+        output.clear();
         for (int i = -limit[0]; i <= limit[0]; ++i)
         {
             for (int j = -limit[1]; j <= limit[1]; ++j)
@@ -78,20 +137,11 @@ void Gfn2Lattice::reciprocal(const Box& box)
             }
         }
     };
-    translations(0., origins_);
-    translations(40., charge_);
-    translations(100., moments_);
-    // Balance real and reciprocal Gaussian extents, with the short-range
-    // correction sphere setting the lower bound on alpha.
-    alpha_ = std::max(0.125, std::sqrt(units::pi) / std::cbrt(volume_));
-    const double cutoff = 10.5 * alpha_;
-    const auto lengths = box.lengths();
+    translations({1, 1, 1}, origins_);
+    translations(charge, charge_);
+    translations(moments, moments_);
+    waves_.clear();
     const auto recip = box.recip_cell() * (1 / bohr);
-    std::array<int, 3> n{};
-    for (int d = 0; d < 3; ++d)
-    {
-        n[d] = static_cast<int>(std::ceil(cutoff * lengths[d] * bohr / (2 * units::pi)));
-    }
     for (int i = 0; i <= n[0]; ++i)
     {
         for (int j = i == 0 ? 0 : -n[1]; j <= n[1]; ++j)

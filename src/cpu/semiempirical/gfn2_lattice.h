@@ -26,7 +26,9 @@ class Gfn2Lattice
 {
   public:
     static constexpr double range = 50.;
-    explicit Gfn2Lattice(const Box& box);
+    Gfn2Lattice(const Box& box, int atoms, double angstrom);
+    void prepare(const Box& box);
+    [[nodiscard]] std::span<const Image> dispersion_row(int i);
     void update(const LaunchContext& ctx);
     template <class F>
     void row(int i, double cutoff, F visit) const
@@ -43,7 +45,7 @@ class Gfn2Lattice
             double r2 = 0;
             for (int d = 0; d < 3; ++d)
             {
-                r[d] = (static_cast<double>(xyz_[d][i]) - xyz_[d][j]) * units::kAngstromInBohr;
+                r[d] = (static_cast<double>(xyz_[d][i]) - xyz_[d][j]) * angstrom_ * units::kAngstromInBohr;
                 r2 += r[d] * r[d];
             }
             if (r2 <= cutoff * cutoff)
@@ -60,7 +62,9 @@ class Gfn2Lattice
     [[nodiscard]] double volume() const { return volume_; }
 
   private:
-    void reciprocal(const Box& box);
+    void reciprocal(const Box& box, bool reserve);
+    double angstrom_;
+    std::vector<Image> short_row_;
     const PairList* list_ = nullptr;
     const int* owners_ = nullptr;
     int n_ = 0;

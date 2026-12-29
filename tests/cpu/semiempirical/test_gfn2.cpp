@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 
 #include "cpu/semiempirical/qm_molecule_helpers.h"
@@ -58,6 +59,9 @@ TEST(GFN2, BuildRejectsSlabForLattice)
     auto frame = qm::make_water();
     frame.box = cpu::Box(Mat3::diagonal(6., 6., 6.), {true, true, false});
     cpu::Context context;
+    cpu::PairList full;
+    full.cutoff = 27.;
+    context.md.full_pair_list = &full;
     EXPECT_THROW(method.build({context, frame}), std::invalid_argument);
 }
 

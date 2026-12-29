@@ -63,6 +63,8 @@ class GFN2 : public cpu::Semiempirical,
     {
         return provides_system_stress() ? this : nullptr;
     }
+    // Plan compilation precedes the Frame. Require a full list and check
+    // its physical coverage when the length unit is known.
     [[nodiscard]] AccReal neighbor_cutoff() const override;
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
@@ -75,6 +77,7 @@ class GFN2 : public cpu::Semiempirical,
     [[nodiscard]] std::string name() const override { return "gfn2"; }
 
     void build(const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
 
@@ -86,6 +89,7 @@ class GFN2 : public cpu::Semiempirical,
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
   private:
+    [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
     struct SolveOut;
     struct Evaluation;
     std::shared_ptr<Evaluation> evaluation_;

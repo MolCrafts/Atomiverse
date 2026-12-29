@@ -1718,6 +1718,7 @@ struct PairResponse
 
 struct LatticeDispersion::Data
 {
+    D4Parameters damping;
     std::vector<int> z;
     ReferenceStates refs;
     std::vector<double> cn, adj;
@@ -1728,11 +1729,16 @@ struct LatticeDispersion::Data
     ReferenceWeights weights;
     Rows c6, dgw;
 
-    explicit Data(const std::vector<int>& numbers)
-        : z(numbers), refs(z, 3, 2, D4Reference::GFN2), cn(z.size()), adj(z.size()), gradients(z.size()),
-          pairs(z.size() * z.size()), weights(refs, z, cn, adj, 3, 2, 6), c6(z.size(), std::vector<double>(z.size())),
-          dgw(weights.gw)
+    Data(const std::vector<int>& numbers, const D4Parameters& parameters)
+        : damping(parameters), z(numbers), refs(z, 3, 2, D4Reference::GFN2), cn(z.size()), adj(z.size()),
+          gradients(z.size()), pairs(z.size() * z.size()), weights(refs, z, cn, adj, 3, 2, 6),
+          c6(z.size(), std::vector<double>(z.size())), dgw(weights.gw)
     {
+    }
+
+    [[nodiscard]] double radius(int i, int j) const
+    {
+        return damping.a1() * std::sqrt(3 * kD4R4r2[z[i]] * kD4R4r2[z[j]]) + damping.a2();
     }
 
     void edge(int i, int j, const Vector3& r, double factor)
@@ -1746,7 +1752,10 @@ struct LatticeDispersion::Data
     }
 };
 
-LatticeDispersion::LatticeDispersion(const std::vector<int>& numbers) : data_(std::make_unique<Data>(numbers)) {}
+LatticeDispersion::LatticeDispersion(const std::vector<int>& numbers, const D4Parameters& damping)
+    : data_(std::make_unique<Data>(numbers, damping))
+{
+}
 LatticeDispersion::~LatticeDispersion() = default;
 
 void LatticeDispersion::reset(std::span<const int> species)
@@ -1793,14 +1802,15 @@ void LatticeDispersion::count(int i, const DispersionImage& image)
         add_dyad(pair.cn_strain, image.r, image.r, dc);
     }
     const double rr = 3 * kD4R4r2[a] * kD4R4r2[b];
-    const double r0 = 0.52 * std::sqrt(rr) + 5.;
+    const double r0 = w.radius(i, j);
     const double r6 = r2 * r2 * r2;
     const double t6 = 1 / (r6 + std::pow(r0, 6));
     const double t8 = 1 / (r6 * r2 + std::pow(r0, 8));
     const auto sw = dispersion_switch(r2, 50., 0.05);
-    const double e = -scale * (t6 + 2.7 * rr * t8);
+    const double e = -scale * (w.damping.s6() * t6 + w.damping.s8() * rr * t8);
     pair.energy += e * sw.weight;
-    const double de = scale * r6 * (6 * t6 * t6 / r2 + 8 * 2.7 * rr * t8 * t8) * sw.weight + 2 * e * sw.dr2;
+    const double de = scale * r6 * (6 * w.damping.s6() * t6 * t6 / r2 + 8 * w.damping.s8() * rr * t8 * t8) * sw.weight +
+                      2 * e * sw.dr2;
     add_dyad(pair.strain, image.r, image.r, de);
     for (int d = 0; d < 3; ++d)
         pair.gradient[d] += de * image.r[d];
@@ -1818,11 +1828,10 @@ void LatticeDispersion::prepare()
 void LatticeDispersion::accumulate(int i, std::span<const DispersionImage> row)
 {
     auto& w = *data_;
-    const auto radius = [&](int a, int b) { return 0.52 * std::sqrt(3 * kD4R4r2[w.z[a]] * kD4R4r2[w.z[b]]) + 5.; };
     for (const auto& ij : row)
     {
         const int j = ij.atom;
-        const double rij = radius(i, j);
+        const double rij = w.radius(i, j);
         for (const auto& ik : row)
         {
             const int k = ik.atom;
@@ -1837,8 +1846,8 @@ void LatticeDispersion::accumulate(int i, std::span<const DispersionImage> row)
             }
             if (r2 > 625. || r2 < 1.e-24)
                 continue;
-            const double c9 = -5 * std::sqrt(w.c6[i][j] * w.c6[i][k] * w.c6[j][k]);
-            const auto term = atm_term(ij.squared, r2, ik.squared, rij * radius(i, k) * radius(j, k), c9,
+            const double c9 = -w.damping.s9() * std::sqrt(w.c6[i][j] * w.c6[i][k] * w.c6[j][k]);
+            const auto term = atm_term(ij.squared, r2, ik.squared, rij * w.radius(i, k) * w.radius(j, k), c9,
                                        triple_scale(i, j, k), 16., 25., 0.05, true);
             w.atm += term.energy;
             w.edge(i, j, ij.r, 2 * term.ij);

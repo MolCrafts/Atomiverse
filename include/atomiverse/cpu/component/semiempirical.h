@@ -3,6 +3,7 @@
 #pragma once
 
 #include <limits>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -85,6 +86,10 @@ class Semiempirical : public Component
     ///        does not converge throws, so an accepted one has converged.
     /// @return Energy [Hartree] and iterations.
     [[nodiscard]] ATV::electronic::EnergyResult result_() const;
+
+    /// @brief Interaction radius in Å for the standalone electronic pass.
+    /// @return No radius for methods without an image list.
+    [[nodiscard]] virtual std::optional<double> native_neighbor_cutoff_() const { return std::nullopt; }
 
     /// @brief Evaluate on a private copy and publish only requested results after success.
     /// @param frame Geometry and results in run units.

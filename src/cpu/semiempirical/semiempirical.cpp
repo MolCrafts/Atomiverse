@@ -85,7 +85,7 @@ void Semiempirical::evaluate_alone_(Frame& frame, bool forces, bool stress)
     if (stress)
         work.meta.get(kStress).fill(0.);
 
-    if (const auto* consumer = as_neighbor_consumer())
+    if (const auto cutoff = native_neighbor_cutoff_())
     {
         // The driver owns the halo and the image-to-owner map. Preserve row
         // order for the selective copy back to the caller.
@@ -102,7 +102,7 @@ void Semiempirical::evaluate_alone_(Frame& frame, bool forces, bool stress)
         };
         auto evaluate = [&](Frame& native) {
             ElectronicPass pass(forces, stress);
-            NeighborList<> list(consumer->neighbor_cutoff(), 0.);
+            NeighborList<> list(*cutoff, 0.);
             list.forbid_row_reordering();
             pass.set_neighbor(std::move(list));
             pass.on(ATV::evaluate::Phase::evaluate).add_ref(*this);

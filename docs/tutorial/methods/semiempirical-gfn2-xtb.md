@@ -110,7 +110,21 @@ existing forces and leaves the Frame unchanged on an SCC failure.
 Use `calc_forces(frame)` for nuclear forces. The default cluster boundary
 rejects stress. Standalone lattice calls install the full neighbor list.
 When mounting the method on an evaluator driver, supply a neighbor list
-covering 50 Bohr (26.46 Å) on a single process.
+covering 50 Bohr on a single process. Give the cutoff in the driver's
+length unit, for example 27 Å in metal units or 2.7 nm in nano units.
+The skin does not count toward this cutoff.
+
+```python
+driver = atv.Evaluate(units="nano")
+driver.set_neighbor(atv.neighbor.NeighborList(2.7, 0.1))
+driver.set_evaluator(method)
+driver.run(frame)
+print(frame.meta["stress"])  # extensive virial in the input Frame's energy unit
+```
+
+Cell changes between run segments refresh the lattice storage. Within a
+segment the grids have room for an extra shell in each direction. If a
+larger deformation exceeds the reserved space, restart with the new cell.
 
 At fixed fractional coordinates the virial is \(-\partial E/\partial
 \epsilon\). Each image contributes its own displacement dyadic before

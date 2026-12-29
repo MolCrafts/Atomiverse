@@ -47,7 +47,7 @@ struct DispersionImage
 class LatticeDispersion
 {
   public:
-    explicit LatticeDispersion(const std::vector<int>& numbers);
+    LatticeDispersion(const std::vector<int>& numbers, const D4Parameters& damping);
     ~LatticeDispersion();
     void reset(std::span<const int> species);
     void count(int i, const DispersionImage& image);

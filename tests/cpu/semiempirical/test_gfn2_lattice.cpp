@@ -6,6 +6,44 @@ namespace
 {
 using namespace ATV::cpu::semiempirical::internal;
 
+TEST(Gfn2Lattice, UpdateCrossesTranslationShellWithoutReallocation)
+{
+    ATV::cpu::Frame frame(1);
+    ATV::cpu::Context context;
+    ATV::cpu::PairList full;
+    full.inum = 1;
+    full.cutoff = 27.;
+    context.md.full_pair_list = &full;
+    frame.box = ATV::cpu::Box::cubic(40.1 / ATV::units::kAngstromInBohr);
+    Gfn2Lattice lattice(frame.box, 1, 1.);
+    const auto* translations = lattice.charge_translations().data();
+    // For a cube the grid has (2 ceil(40 / side) + 1)^3 entries.
+    ASSERT_EQ(lattice.charge_translations().size(), 27U);
+    frame.box = ATV::cpu::Box::cubic(39.9 / ATV::units::kAngstromInBohr);
+    lattice.update({context, frame});
+    EXPECT_EQ(lattice.charge_translations().size(), 125U);
+    EXPECT_EQ(lattice.charge_translations().data(), translations);
+}
+
+TEST(Gfn2Lattice, UpdateRequiresPreparationForLargeCellChange)
+{
+    ATV::cpu::Frame frame(1);
+    ATV::cpu::Context context;
+    ATV::cpu::PairList full;
+    full.inum = 1;
+    full.cutoff = 2.7;
+    context.md.full_pair_list = &full;
+    // A 1 nm cube spans ceil(100 / 18.897) = 6 shells in each direction.
+    Gfn2Lattice lattice(ATV::cpu::Box::cubic(1.), 1, 10.);
+    ASSERT_EQ(lattice.moment_translations().size(), 13U * 13U * 13U);
+    frame.box = ATV::cpu::Box::cubic(.5);
+    EXPECT_THROW(lattice.update({context, frame}), std::length_error);
+    EXPECT_EQ(lattice.moment_translations().size(), 13U * 13U * 13U);
+    lattice.prepare(frame.box);
+    EXPECT_NO_THROW(lattice.update({context, frame}));
+    EXPECT_EQ(lattice.moment_translations().size(), 23U * 23U * 23U);
+}
+
 TEST(Gfn2Lattice, WeightHalvesOrderedSelfImages)
 {
     EXPECT_EQ(Gfn2Lattice::weight(1, 1), 0.5);

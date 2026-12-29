@@ -6,7 +6,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "gfn2_lattice.h"
 #include "result_units.h"
-#include "xtb_basis.h"
+#include "xtb_system.h"
 
 #include <algorithm>
 #include <array>
@@ -575,16 +575,12 @@ struct GFN2::SolveOut
 struct GFN2::Evaluation
 {
     GFN2& m;
-    Evaluation(GFN2& method, const Frame& frame)
-        : m(method), n_at(frame.nlocal()), type(frame.span(kAtom_atomic_number).data())
+    Evaluation(GFN2& method, const Frame& frame) : m(method), n_at(frame.nlocal()), Z(nat)
     {
+        std::copy_n(frame.span(kAtom_atomic_number).data(), n_at, Z.begin());
     }
     int n_at;
     std::size_t nat = static_cast<std::size_t>(n_at);
-    const int* type;
-    const StorageReal* xA = nullptr;
-    const StorageReal* yA = nullptr;
-    const StorageReal* zA = nullptr;
 
     std::vector<const Gfn2ElementRow*> el = std::vector<const Gfn2ElementRow*>(nat);
     std::vector<int> ao0 = std::vector<int>(nat + 1, 0);
@@ -606,7 +602,7 @@ struct GFN2::Evaluation
     /// Radii of the multipole damping and their slope in the coordination number.
     std::vector<double> r0;
     std::vector<double> dr0dcn;
-    std::vector<int> Z = std::vector<int>(type, type + n_at);
+    std::vector<int> Z;
 
     linalg::RealMatrix& S = m.overlap_;
     linalg::RealMatrix& H0 = m.core_;
@@ -661,7 +657,7 @@ struct GFN2::Evaluation
     static std::size_t U(int i) { return static_cast<std::size_t>(i); }
     [[nodiscard]] std::size_t pair_index(int mu, int nu) const { return static_cast<std::size_t>(mu) * n_ao + nu; }
 
-    std::vector<internal::Image> short_row;
+    double angstrom = 1., charge_scale = 1., force_scale = 1.;
     internal::ChargeMixer mixer{m.mix_beta(), 6};
     double tolerance = 0;
     internal::SccResidual criterion{previous, tolerance};
@@ -681,7 +677,7 @@ struct GFN2::Evaluation
     /// Shell populations Δn and multipoles of the density.
     void moments_of_density();
     /// Self-consistent D4: C6 scaled by the SCC charges q_A.
-    scf::D4Result d4_of(const Moments& q, double s9);
+    scf::D4Result d4_of(const Moments& q, bool final);
     /// Shell potential ∂E/∂Δn_l of the isotropic terms.
     void shell_potential(const std::vector<double>& populations);
     void pack();
@@ -708,7 +704,7 @@ void GFN2::Evaluation::assign_basis()
     double n_elec = -static_cast<double>(m.charge_);
     for (int a = 0; a < n_at; ++a)
     {
-        el[static_cast<std::size_t>(a)] = &element_row(type[a]);
+        el[static_cast<std::size_t>(a)] = &element_row(Z[a]);
         const auto& e = *el[static_cast<std::size_t>(a)];
         for (int s = 0; s < e.n_shell; ++s)
             n_elec += e.refocc[s];
@@ -718,7 +714,7 @@ void GFN2::Evaluation::assign_basis()
     n_ao = ao0[nat];
     n_sh = sh0[nat];
     if (m.work_.empty() || vq.size() != static_cast<std::size_t>(n_at) ||
-        S.shape()[0] != static_cast<std::size_t>(n_ao))
+        S.shape()[0] != static_cast<std::size_t>(n_ao) || shells.size() != static_cast<std::size_t>(n_sh))
         throw std::logic_error("GFN2: rebuild after a basis size change");
     if (n_elec > 2.0 * n_ao)
         throw std::invalid_argument("GFN2: charge exceeds orbital capacity");
@@ -727,16 +723,6 @@ void GFN2::Evaluation::assign_basis()
     n_occ = static_cast<int>(std::lround(n_elec)) / 2;
     n_virt = n_ao - n_occ;
 
-    xyz.resize(nat);
-    for (int a = 0; a < n_at; ++a)
-    {
-        xyz[static_cast<std::size_t>(a)] = {static_cast<double>(xA[a]) * kBohr, static_cast<double>(yA[a]) * kBohr,
-                                            static_cast<double>(zA[a]) * kBohr};
-    }
-
-    shells.resize(static_cast<std::size_t>(n_sh));
-    ao_shell.resize(static_cast<std::size_t>(n_ao));
-    ao_atom.resize(static_cast<std::size_t>(n_ao));
     for (int a = 0; a < n_at; ++a)
     {
         const auto& e = *el[static_cast<std::size_t>(a)];
@@ -776,22 +762,14 @@ void GFN2::Evaluation::coordination_numbers()
         {
             if (a == b)
                 continue;
-            auto dx = static_cast<double>(xA[a] - xA[b]);
-            auto dy = static_cast<double>(yA[a] - yA[b]);
-            auto dz = static_cast<double>(zA[a] - zA[b]);
-            const double r = std::sqrt(dx * dx + dy * dy + dz * dz) * kBohr;
-            const double contact = rca + el[static_cast<std::size_t>(b)]->rcov * kBohr;
-            cn[static_cast<std::size_t>(a)] += cn_count(r, contact);
+            double dv[3];
+            const double r = internal::distance(xyz[a], xyz[b], dv);
         }
     }
 }
 
 void GFN2::Evaluation::shell_parameters()
 {
-    selfe.resize(static_cast<std::size_t>(n_sh));
-    hardness.resize(static_cast<std::size_t>(n_sh));
-    gam3.resize(static_cast<std::size_t>(n_sh));
-    n0sh.resize(static_cast<std::size_t>(n_sh));
     for (int a = 0; a < n_at; ++a)
     {
         const auto& e = *el[static_cast<std::size_t>(a)];
@@ -808,8 +786,6 @@ void GFN2::Evaluation::shell_parameters()
         }
     }
 
-    r0.resize(nat);
-    dr0dcn.resize(nat);
     for (int a = 0; a < n_at; ++a)
     {
         const auto& ea = *el[U(a)];
@@ -941,20 +917,8 @@ void GFN2::Evaluation::coulomb_matrix()
             double r = 0;
             if (a != b)
             {
-                auto dx = static_cast<double>(xA[a] - xA[b]);
-                auto dy = static_cast<double>(yA[a] - yA[b]);
-                auto dz = static_cast<double>(zA[a] - zA[b]);
-                r = std::sqrt(dx * dx + dy * dy + dz * dz) * kBohr;
-            }
-            const double gexp = kGfn2Gexp;
-            double gij = 0.0;
-            if (r < 1e-12)
-            {
-                gij = gam;
-            }
-            else
-            {
-                gij = 1.0 / std::pow(std::pow(r, gexp) + std::pow(gam, -gexp), 1.0 / gexp);
+                double dv[3];
+                r = internal::distance(xyz[a], xyz[b], dv);
             }
             gamma[static_cast<std::size_t>(ish) * n_sh + static_cast<std::size_t>(jsh)] = gij;
         }
@@ -970,15 +934,8 @@ double GFN2::Evaluation::repulsion() const
         for (int b = a + 1; b < n_at; ++b)
         {
             const auto& eb = *el[static_cast<std::size_t>(b)];
-            auto dx = static_cast<double>(xA[a] - xA[b]);
-            auto dy = static_cast<double>(yA[a] - yA[b]);
-            auto dz = static_cast<double>(zA[a] - zA[b]);
-            const double r = std::sqrt(dx * dx + dy * dy + dz * dz) * kBohr;
-            if (r < 1e-12)
-                continue;
-            // kexp unless *both* partners have Z≤2 (then kexplight).
-            const double kexp = (ea.z > 2 || eb.z > 2) ? kGfn2Kexp : kGfn2KexpLight;
-            const double al = std::sqrt(ea.alpha_rep * eb.alpha_rep);
+            double dv[3];
+            const double r = internal::distance(xyz[a], xyz[b], dv);
             const double zf = ea.zeff * eb.zeff;
             e += zf * std::exp(-al * std::pow(r, kexp)) / std::pow(r, kGfn2Rexp);
         }
@@ -1082,16 +1039,16 @@ void GFN2::Evaluation::moments_of_density()
     }
 }
 
-scf::D4Result GFN2::Evaluation::d4_of(const Moments& q, double s9)
+scf::D4Result GFN2::Evaluation::d4_of(const Moments& q, bool final)
 {
     if (dispersion)
     {
         scf::D4Result result;
-        result.energy = dispersion->contract(q.q, dEdq_d4, s9 != 0.);
+        result.energy = dispersion->contract(q.q, dEdq_d4, final);
         return result;
     }
     return scf::internal::fixed_charge_dispersion(scf::internal::D4Reference::GFN2, Z, xyz, q.q, kGfn2D4S6, kGfn2D4S8,
-                                                  kGfn2D4A1, kGfn2D4A2, s9, dEdq_d4);
+                                                  kGfn2D4A1, kGfn2D4A2, final ? kGfn2D4S9 : 0., dEdq_d4);
 }
 
 void GFN2::Evaluation::shell_potential(const std::vector<double>& populations)
@@ -1267,7 +1224,7 @@ void GFN2::Evaluation::shift(bool trial)
     aes_eval(mom_in);
     if (!trial || previous <= update_dispersion)
     {
-        d4_of(mom_in, 0.0); // neutral ATM has zero charge derivative
+        d4_of(mom_in, false); // neutral ATM has zero charge derivative
         update_dispersion = 0.1 * previous;
     }
     for (int a = 0; a < n_at; ++a)
@@ -1347,7 +1304,7 @@ void GFN2::Evaluation::solve_density()
 double GFN2::Evaluation::energy()
 {
     const double e_aes = aes_eval(mom);
-    d4 = d4_of(mom, kGfn2D4S9);
+    d4 = d4_of(mom, true);
     for (int a = 0; a < n_at; ++a)
         vq[U(a)] += dEdq_d4[U(a)];
     shell_potential(dn);
@@ -1380,11 +1337,8 @@ std::vector<Grad3> GFN2::Evaluation::coordination_gradient() const
         for (int b = 0; b < a; ++b)
         {
             const double rcb = el[U(b)]->rcov * kBohr;
-            auto dx = static_cast<double>(xA[a] - xA[b]);
-            auto dy = static_cast<double>(yA[a] - yA[b]);
-            auto dz = static_cast<double>(zA[a] - zA[b]);
-            const double dv[3] = {dx * kBohr, dy * kBohr, dz * kBohr};
-            const double r = std::sqrt(dot3(dv, dv));
+            double dv[3];
+            const double r = internal::distance(xyz[a], xyz[b], dv);
             if (r < 1e-12)
                 continue;
             const double dc = dcn_count_dr(r, rca + rcb) / r;
@@ -1702,9 +1656,7 @@ void GFN2::Evaluation::periodic_geometry()
     dispersion->prepare();
     for (int i = 0; i < n_at; ++i)
     {
-        short_row.clear();
-        lattice->row(i, 25., [&](const internal::Image& image) { short_row.push_back(image); });
-        dispersion->accumulate(i, short_row);
+        dispersion->accumulate(i, lattice->dispersion_row(i));
     }
 }
 
@@ -2145,21 +2097,29 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
     ao_atom.resize(nbf);
     for (auto* buffer : {&cn, &r0, &dr0dcn, &dEdcn})
         buffer->resize(nat);
-    for (auto* buffer : {&selfe, &hardness, &gam3, &n0sh, &dn_in, &dn, &vsh})
+    for (auto* buffer : {&selfe, &hardness, &gam3, &n0sh})
         buffer->resize(nsh);
     gamma.resize(nsh * nsh);
     x_in.resize(nsh + 9 * nat);
     g.resize(nat);
     mixer.reset(x_in.size(), m.mix_beta());
+    if (units::needs_conversion(ctx.frame, "electronic"))
+    {
+        const auto run =
+            units::PhysicalUnits::from_style(units::frame_profile(ctx.frame), units::reduced_reference(ctx.frame));
+        const auto native = units::PhysicalUnits::from_style("electronic");
+        angstrom = units::convert(1., run.length(), native.length());
+        charge_scale = units::convert(1., native.charge(), run.charge());
+        force_scale = units::convert(1., native.force(), run.force());
+    }
     if (m.provides_system_stress())
     {
-        lattice = std::make_unique<internal::Gfn2Lattice>(ctx.frame.box);
-        dispersion = std::make_unique<scf::internal::LatticeDispersion>(Z);
+        lattice = std::make_unique<internal::Gfn2Lattice>(ctx.frame.box, n_at, angstrom);
+        scf::internal::D4Parameters damping;
+        damping.set_damping(kGfn2D4S6, kGfn2D4S8, kGfn2D4A1, kGfn2D4A2);
+        damping.set_three_body(kGfn2D4S9);
+        dispersion = std::make_unique<scf::internal::LatticeDispersion>(Z, damping);
         tensors.resize(nat * nat);
-        std::size_t bound = nat;
-        for (int d = 0; d < 3; ++d)
-            bound *= 1 + static_cast<std::size_t>(std::ceil(50. / (kBohr * ctx.frame.box.face_height(d))));
-        short_row.reserve(bound);
     }
     using ATV::scc::Phase;
     using internal::SccStep;
@@ -2188,11 +2148,17 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
 {
     if (n_at != ctx.frame.nlocal())
         throw std::logic_error("GFN2: rebuild after a basis size change");
-    type = ctx.frame.span(kAtom_atomic_number).data();
-    std::copy_n(type, n_at, Z.begin());
-    xA = ctx.frame.span(kAtom_x).data();
-    yA = ctx.frame.span(kAtom_y).data();
-    zA = ctx.frame.span(kAtom_z).data();
+    std::copy_n(ctx.frame.span(kAtom_atomic_number).data(), n_at, Z.begin());
+    const auto xA = ctx.frame.span(kAtom_x).data();
+    const auto yA = ctx.frame.span(kAtom_y).data();
+    const auto zA = ctx.frame.span(kAtom_z).data();
+    for (int a = 0; a < n_at; ++a)
+    {
+        xyz[static_cast<std::size_t>(a)] = {static_cast<double>(xA[a]) * angstrom * kBohr,
+                                            static_cast<double>(yA[a]) * angstrom * kBohr,
+                                            static_cast<double>(zA[a]) * angstrom * kBohr};
+    }
+
     if (lattice)
     {
         lattice->update(ctx);
@@ -2264,7 +2230,17 @@ GFN2::GFN2(int charge, DftbBoundary boundary) : SccControls("GFN2", 50, 0.4), ch
         throw std::invalid_argument("GFN2 lattice requires a neutral cell");
 }
 
-AccReal GFN2::neighbor_cutoff() const { return internal::Gfn2Lattice::range / kBohr; }
+AccReal GFN2::neighbor_cutoff() const
+{
+    return evaluation_ && evaluation_->lattice ? internal::Gfn2Lattice::range / kBohr / evaluation_->angstrom : 0.;
+}
+
+std::optional<double> GFN2::native_neighbor_cutoff_() const
+{
+    if (!provides_system_stress())
+        return std::nullopt;
+    return internal::Gfn2Lattice::range / kBohr;
+}
 
 std::span<const GhostField> GFN2::declare_ghosts() const
 {
@@ -2301,10 +2277,6 @@ void GFN2::build(const BuildContext& ctx)
 {
     if (provides_system_stress())
     {
-        const auto& box = ctx.frame.box;
-        if (!(box.volume() > 0) || !std::isfinite(box.volume()) ||
-            box.periodic() != std::array<bool, 3>{true, true, true})
-            throw std::invalid_argument("GFN2 lattice needs a finite three-dimensional periodic cell");
         if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
             throw std::invalid_argument("GFN2 lattice requires a full NeighborList");
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
@@ -2364,19 +2336,14 @@ void GFN2::build(const BuildContext& ctx)
     evaluation_->prepare(ctx, shells, nbf);
 }
 
+void GFN2::invalidate_inputs(InputChange changes, const BuildContext& ctx)
+{
+    if (evaluation_ && evaluation_->lattice && has_input_change(changes, InputChange::Cell))
+        evaluation_->lattice->prepare(ctx.frame.box);
+}
+
 void GFN2::launch(const LaunchContext& ctx)
 {
-    if (units::needs_conversion(ctx.frame, "electronic"))
-    {
-        units::evaluate_in(ctx.frame, "electronic", [&](Frame& native) {
-            std::optional<Runtime::ScopedFrame> binding;
-            if (ctx.runtime.exec.runtime)
-                binding.emplace(*ctx.runtime.exec.runtime, native);
-            launch({ctx.runtime, native, ctx.stage, ctx.step, ctx.forces_requested, ctx.stress_requested});
-        });
-        accept_results_(ctx.frame);
-        return;
-    }
     std::optional<cpu::internal::OpenPositions> open;
     if (!provides_system_stress())
         open.emplace(ctx.frame);
@@ -2394,24 +2361,24 @@ void GFN2::launch(const LaunchContext& ctx)
     mutable_scc_iterations_() = out.iterations;
     mutable_charges_() = output_.q;
     accept_results_(f);
-    f.meta.get(kEnergy) += energy_ev_();
-    f.meta.get(kEnergyElectronic) += energy_ev_();
+    f.meta.get(kEnergy) += last_energy();
+    f.meta.get(kEnergyElectronic) += last_energy();
     StorageReal* qcol = f.span(kAtom_charge);
     const int n = f.nlocal();
     for (int a = 0; a < n; ++a)
-        qcol[a] = static_cast<StorageReal>(last_charges()[static_cast<std::size_t>(a)]);
+        qcol[a] = static_cast<StorageReal>(last_charges()[static_cast<std::size_t>(a)] * evaluation_->charge_scale);
     if (ctx.stress_requested && provides_system_stress())
     {
         auto& virial = f.meta.get(kStress);
         for (int k = 0; k < 6; ++k)
-            virial[k] -= out.strain[k] * units::kHartreeInEv;
+            virial[k] -= in_frame_units_(out.strain[k] * units::kHartreeInEv);
     }
     if (ctx.forces_requested)
     {
         AccReal* fx = f.span(kAtom_fx);
         AccReal* fy = f.span(kAtom_fy);
         AccReal* fz = f.span(kAtom_fz);
-        const double fac = units::kHartreePerBohrInEvPerAngstrom;
+        const double fac = units::kHartreePerBohrInEvPerAngstrom * evaluation_->force_scale;
         for (int a = 0; a < n; ++a)
         {
             fx[a] += static_cast<AccReal>(-out.grad[static_cast<std::size_t>(a)][0] * fac);
