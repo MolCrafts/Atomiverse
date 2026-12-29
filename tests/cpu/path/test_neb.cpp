@@ -73,15 +73,12 @@ TEST(BandLBFGS, LaunchRequiresEveryInteriorNormBelowTolerance)
 }
 } // namespace
 
-TEST(NebCoupling, LaunchRemovesReactionsBeforeProjectionAndOnFlatTriplets)
+TEST_F(NebCoupling, LaunchRemovesReactionsBeforeProjectionAndOnFlatTriplets)
 {
-    cpu::Frame initial(2);
+    initial = cpu::Frame(2);
     initial.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     initial.span(minimizer::kAtomFixed)[0] = 1;
-    cpu::ReplicaSet band(initial, cpu::IdentityReplication({0., .5, 1.}));
-    cpu::Context ctx;
-    ctx.path.replicas = &band;
-    cpu::path::NebCoupling coupling(2, true, 1);
+    band = cpu::ReplicaSet(initial, cpu::IdentityReplication({0., .5, 1.}));
     // V=(x²-1)²+(y-x)²/2 at y=0: Fx=3x-4x³, Fy=x.
     for (int i = 0; i < 3; ++i)
     {
