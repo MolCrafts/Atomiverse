@@ -9,6 +9,12 @@
 #include "cpu/potentials/pair_virial_helpers.h"
 #include "cpu/potentials/special_bonds_helpers.h"
 
+#ifdef ATV_HAS_MD
+#include "atomiverse/cpu/dynamics/md.h"
+#include "atomiverse/cpu/dynamics/velocity_verlet.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#endif
+
 using namespace ATV;
 using cpu::PairCoulSlaterCut;
 namespace pot_test = atv_test::potentials;
@@ -54,6 +60,27 @@ TEST(PairCoulSlaterCut, SetSpecialBondsRejectsInvalidWeights)
         EXPECT_THROW(pair.set_special_bonds(1, 1, value), std::invalid_argument);
     }
 }
+
+#ifdef ATV_HAS_MD
+TEST(PairCoulSlaterCut, SettersRejectChangesDuringContinuedMD)
+{
+    auto frame = pot_test::four_atom_chain();
+    PairCoulSlaterCut pair(3, 9);
+    {
+        cpu::md::MD sim;
+        sim.set_neighbor(cpu::NeighborList<>{9, 0.3});
+        sim.set_evaluator_ref(pair);
+        sim.set_integrator(cpu::md::VelocityVerlet{0.001});
+        sim.run(frame, 1);
+        EXPECT_THROW(pair.set_coulomb_constant(2), std::logic_error);
+        EXPECT_THROW(pair.set_special_bonds(1, 1, 0), std::logic_error);
+        sim.run(frame, 1);
+        EXPECT_LT(frame.meta.get(kEnergyPair), 0);
+    }
+    EXPECT_NO_THROW(pair.set_coulomb_constant(2));
+    EXPECT_NO_THROW(pair.set_special_bonds(1, 1, 0));
+}
+#endif
 
 TEST(PairCoulSlaterCut, BuildRejectsMissingBondShells)
 {

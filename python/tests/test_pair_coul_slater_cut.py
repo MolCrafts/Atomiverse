@@ -9,6 +9,19 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")
 
 
+def test_slater_read_only_parameters():
+    default = atv.potentials.pair.CoulSlaterCut(1.2, 9)
+    assert default.special_bonds == (1, 1, 1)
+    assert default.coulomb is None
+    pair = atv.potentials.pair.CoulSlaterCut(1.2, 9, s12=0, s13=0.25, s14=0.5, coulomb=2)
+    assert pair.special_bonds == (0, 0.25, 0.5)
+    assert pair.coulomb == 2
+    with pytest.raises(AttributeError):
+        pair.special_bonds = (1, 1, 1)
+    with pytest.raises(AttributeError):
+        pair.coulomb = 1
+
+
 def _frame(xyz, charged=True):
     frame = molpy.Frame()
     frame.meta["units_style"] = "real"
