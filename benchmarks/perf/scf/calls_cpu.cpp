@@ -6,8 +6,8 @@
 ///     ATV_CALL(name, molecule, size, { body that returns one number })
 ///
 /// The body gets a fresh `Frame& frame` and builds its methods, so a sample is
-/// everything a user waits for. `size` counts waters 4 Å apart and is the default
-/// of --size; the molecules are the functions below. The number (an energy, an
+/// everything a user waits for. The default --size counts waters 4 Å apart
+/// or hydrogen atoms for the chain cation. The number (an energy, an
 /// excitation, a norm) is the metric `value`, to set beside another program. It
 /// must stay the same when the axes are exchanged, which every case checks.
 #include <algorithm>
@@ -26,6 +26,8 @@
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/scf/response.h"
 #include "atomiverse/cpu/scf/tdhf.h"
+#include "atomiverse/cpu/scf/uhf.h"
+#include "uhf_tda.h"
 #include "water_chain.h"
 
 namespace
@@ -560,6 +562,25 @@ ATV_CALL("ea-adc2", waters, 4, {
 ATV_CALL("ee-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.adc2().energy_ev.front();
+});
+// atv_perf run --case scf.uadc3-ee-cpu --size 28 --threads 1 --repeats 5
+// H28+, Cartesian STO-3G, four spin-conserving roots. The suite compares
+// with PySCF 2.15.1 UADCEE.gen_matvec and davidson1 (lindep=1e-22).
+ATV_CALL("uadc3-ee", uhf_tda::hydrogen_chain, 32, {
+    const int alpha = frame.nlocal() / 2;
+    UHF mf{BasisSet::STO3G, alpha, alpha - 1, 1, 1e-11, 200};
+    mf.set_init_guess(InitGuess::MINAO);
+    mf.set_convergence(1e-11, 1e-10);
+    mf.calc_energy(frame);
+    const auto result = ADC<UHF>{mf}.solve(4);
+    const auto& e = result.energy_ev;
+    if (e.size() != 4 || !std::ranges::is_sorted(e) ||
+        !std::ranges::all_of(e, [](double v) { return std::isfinite(v); }))
+        throw std::runtime_error("invalid neutral ADC(3) spectrum");
+    if (result.residual_norm_ha.size() != e.size() ||
+        !std::ranges::all_of(result.residual_norm_ha, [](double r) { return r >= 0 && r <= 1e-9; }))
+        throw std::runtime_error("invalid neutral ADC(3) full residual in Hartree");
+    return e.front();
 });
 ATV_CALL("eom-ip-ea-ccsd", waters, 2, {
     auto hf = rhf();

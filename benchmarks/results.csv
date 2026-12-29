@@ -244,3 +244,4 @@ component.pair.uf3,cpu,"50,653 Si at 0.055 atoms/Å³, UF3 2B+3B",1,AMD EPYC 965
 scf.counterpoise,cpu,"42 waters with proton transfer, 126 atoms, STO-3G",1,AMD EPYC 9655 96-Core Processor,10.0551,PySCF 2.15.1,87.9353,8.75,0eb3c6b28,2026-12-29
 scf.rhf-ri-jk,cpu,"12 waters, RHF def2-SVP, RI-JK analytic forces",1,AMD EPYC 9655 96-Core Processor,8.10969,PySCF 2.15.1,21.3303,2.63,f63201924,2026-12-29
 scf.uhf-ri-jk,cpu,"10 waters and OH, UHF def2-SVP, RI-JK analytic forces",1,AMD EPYC 9655 96-Core Processor,14.5527,PySCF 2.15.1,31.4541,2.16,f63201924,2026-12-29
+scf.uadc3-ee,cpu,"H28+, Cartesian STO-3G, MINAO UHF + four EE roots",1,AMD EPYC 9655 96-Core Processor,3.47767,PySCF 2.15.1,22.0952,6.35,094e116ce,2026-12-29

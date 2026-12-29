@@ -194,3 +194,4 @@ gpw.gpw-vv10,dft/vv10-stock
 scf.counterpoise,multiscale/counterpoise-correction
 scf.rhf-ri-jk,hartree-fock/ri-jk
 scf.uhf-ri-jk,hartree-fock/ri-jk
+scf.uadc3-ee,excited-states/unrestricted-adc-3-neutral-excitations

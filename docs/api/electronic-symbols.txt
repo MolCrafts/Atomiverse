@@ -61,6 +61,7 @@
 ::: ATV::cpu::RESPCharges
 ::: ATV::cpu::scf::ADC
 ::: ATV::cpu::scf::ADC2Result
+::: ATV::cpu::scf::ADC3Result
 ::: ATV::cpu::scf::BasisSet
 ::: ATV::cpu::scf::BSE
 ::: ATV::cpu::scf::CC2

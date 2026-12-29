@@ -215,6 +215,13 @@ int main() {
 
 ## Spin-conserving UHF excitations
 
+For [neutral ADC(3)](../tutorial/methods/scf-adc.md#neutral-adc3-on-uhf),
+call `atv.scf.UADC3(mf).solve(n_states)` after `mf.calc_energy(frame)`.
+The C++ equivalent is `ADC<UHF>{mf}.solve(n_states)`.
+`ADC3Result.energy_ev` includes negative and near-zero roots in ascending
+order. Each `residual_norm_ha` is at most 1e-9 Ha. The root count ranges
+from one to the dimension of the spin-conserving singles and doubles space.
+
 Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.calc_energy(frame)`.
 Call `td.solve(n_states)` for energies and length-gauge properties, then
 `td.amplitudes()` for the jointly normalized alpha and beta blocks.

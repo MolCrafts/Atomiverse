@@ -1754,6 +1754,18 @@ void bind_scf(nb::module_& m)
     });
     bind_npa<ATV::cpu::scf::NPA>(uhf);
 
+    using ATV::cpu::scf::ADC3Result;
+    using Uadc = ATV::cpu::scf::ADC<UHF>;
+    nb::class_<ADC3Result>(m, "ADC3Result", "Neutral spin-conserving ADC(3) spectrum.")
+        .def_ro("energy_ev", &ADC3Result::energy_ev, "Signed excitation energies in ascending order, in eV.")
+        .def_ro("residual_norm_ha", &ADC3Result::residual_norm_ha, "Full residual norms in Hartree.");
+    nb::class_<Uadc>(m, "UADC3", "All-electron neutral ADC(3) on the latest converged UHF determinant.")
+        .def(
+            "__init__", [](Uadc* self, const MethodHandle<UHF>& mf) { new (self) Uadc(mf.method); }, nb::arg("mf"),
+            nb::keep_alive<1, 2>())
+        .def("solve", &Uadc::solve, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest signed roots at fixed spin projection with residual norms at most 1e-9 Ha.");
+
     using UHFStability = ATV::cpu::scf::Stability<UHF>;
     using ATV::cpu::scf::UHFStabilityResult;
     nb::class_<UHFStabilityResult>(m, "UHFStabilityResult",
