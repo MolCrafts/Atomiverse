@@ -85,9 +85,9 @@ that runs on one backend only has its row in the file of that backend.
 ### md
 
 `atv_perf run --case md.metad-multi-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5 --json -`
-took 0.905486 s at best for 50,653 atoms on one AMD EPYC 9655 thread (one-minute load 255.85).
-The same liquid through Python `md.run(frame, 100)` after zero-step setup took 0.567596 s
-at best (one thread, load 262.23). Use metal units, density 0.0177 Å⁻³, LJ ε = 0.0104 eV,
+took 0.865087 s at best for 50,653 atoms on one AMD EPYC 9655 thread (one-minute load 126.69).
+The same liquid through Python `md.run(frame, 100)` after zero-step setup took 0.600503 s
+at best (one thread, load 124.63). Use metal units, density 0.0177 Å⁻³, LJ ε = 0.0104 eV,
 σ = 3.4 Å, cutoff 8.5 Å, skin 2 Å and timestep 0.001 ps. The distance, angle and torsion
 on successive prefixes of tags (1, 2, 39, 1408) use widths (0.5 Å, π/6, π/3), initial height
 0.1 eV, 300 K, factor 10 and pace 2. Barducci et al. (2008), Eq. 3 supplies a closed form for accuracy only.
