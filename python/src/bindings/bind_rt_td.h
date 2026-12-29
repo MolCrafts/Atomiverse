@@ -14,7 +14,7 @@ void bind_rt_td(nb::module_& m, const char* name)
     nb::class_<Method> cls(m, name,
                            "Fixed-nuclei HF impulse response. Timestep and kick are in atomic "
                            "units. Set frozen=True to keep the initial Fock operators.");
-    auto bind = [&]<class Handle>() {
+    auto bind = [&]<class Handle> {
         cls.def(
             "__init__",
             [](Method* self, Handle& reference, double dt, ATV::BigInt steps, std::array<double, 3> kick, bool frozen,

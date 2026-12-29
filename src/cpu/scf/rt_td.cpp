@@ -15,6 +15,26 @@ namespace ATV::cpu::scf
 {
 namespace
 {
+void require_aufbau(const internal::IntegralView& ints, const SlaterDeterminant& det)
+{
+    using Spin = SlaterDeterminant::Spin;
+    if (!ints.embed_charges.empty() || ints.solvent_eps > 0 || ints.has_ecp || ints.n_electrons <= 0 ||
+        det.n_electrons_total() != ints.n_electrons)
+        throw std::invalid_argument("RTTDHF requires an all-electron HF reference in vacuum");
+    for (auto spin : {Spin::alpha, Spin::beta})
+    {
+        const auto& occ = det.occupations(spin);
+        const auto no = static_cast<std::size_t>(det.n_electrons(spin));
+        if (no > occ.size())
+            throw std::invalid_argument("RTTDHF has too few orbitals for the spin population");
+        for (std::size_t i = 0; i < occ.size(); ++i)
+        {
+            if (occ(i) != (i < no ? 1. : 0.))
+                throw std::invalid_argument("RTTDHF requires integral Aufbau occupations");
+        }
+    }
+}
+
 class Advance final : public Component
 {
     internal::RTPropagator& rt_;
@@ -30,8 +50,10 @@ class Advance final : public Component
             for (auto& spin : rt_.channels)
             {
                 for (std::size_t j = 0; j < spin.q.shape()[1]; ++j)
+                {
                     for (std::size_t i = 0; i < spin.q.shape()[0]; ++i)
                         spin.q(i, j) *= spin.h(i, i);
+                }
                 spin.density(spin.q);
             }
         }
@@ -118,9 +140,13 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const
         // A residual orbital gradient drives motion even without a kick.
         const auto set_residual = [hf](std::optional<double> value) {
             if constexpr (std::is_same_v<Method, RHF>)
+            {
                 hf->set_convergence(hf->tol(), value, hf->density_tol());
+            }
             else
+            {
                 hf->set_convergence(hf->tol(), value);
+            }
         };
         const ATV::detail::ScopeExit restore([&, saved = hf->residual_] { set_residual(saved); });
         set_residual(std::min(hf->residual_tol(), ATV::scf::internal::RTImpulse::gradient_limit));
@@ -139,19 +165,7 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const
     const auto [ints, determinant, cache, budget] = std::visit(prepare, reference_);
     const auto& det = *determinant;
     using Spin = SlaterDeterminant::Spin;
-    if (!ints.embed_charges.empty() || ints.solvent_eps > 0 || ints.has_ecp || ints.n_electrons <= 0 ||
-        det.n_electrons_total() != ints.n_electrons)
-        throw std::invalid_argument("RTTDHF requires an all-electron HF reference in vacuum");
-    for (auto spin : {Spin::alpha, Spin::beta})
-    {
-        const auto& occ = det.occupations(spin);
-        const auto no = static_cast<std::size_t>(det.n_electrons(spin));
-        if (no > occ.size())
-            throw std::invalid_argument("RTTDHF has too few orbitals for the spin population");
-        for (std::size_t i = 0; i < occ.size(); ++i)
-            if (occ(i) != (i < no ? 1. : 0.))
-                throw std::invalid_argument("RTTDHF requires integral Aufbau occupations");
-    }
+    require_aufbau(ints, det);
 
     const double cart = ints.n_ao_cart();
     const auto& snapshots = impulse_.snapshots;

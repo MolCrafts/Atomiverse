@@ -103,74 +103,84 @@ void RTOrbitals::density(const RTMatrix& state)
     product(p, ao_, ao_, 'N', 'C', weight_);
 }
 
-void RTPropagator::fock()
+template <std::size_t Spins>
+void RTPropagator::contract_()
 {
     const int n = static_cast<int>(core_.shape()[0]);
     // For (ij|kl) accumulate J_ji from the total real density and K_ki
     // from P_lj of each spin. Real ERIs cancel only the imaginary Coulomb
     // term. One worker owns column i of both Focks throughout.
-    auto contract = [&]<std::size_t Spins>() {
 #pragma omp parallel for if (n >= 24)
-        for (int i = 0; i < n; ++i)
+    for (int i = 0; i < n; ++i)
+    {
+        for (std::size_t a = 0; a < Spins; ++a)
         {
-            for (std::size_t a = 0; a < Spins; ++a)
-                for (int j = 0; j < n; ++j)
-                    channels[a].f_(j, i) = core_(j, i);
             for (int j = 0; j < n; ++j)
+                channels[a].f_(j, i) = core_(j, i);
+        }
+        for (int j = 0; j < n; ++j)
+        {
+            const auto* row = rows_[i * n + j];
+            if (!row)
+                continue;
+            double coulomb = 0;
+            for (int k = 0; k < n; ++k)
             {
-                const auto* row = rows_[i * n + j];
-                if (!row)
-                    continue;
-                double coulomb = 0;
-                for (int k = 0; k < n; ++k)
+                const auto* g = row + static_cast<std::ptrdiff_t>(k) * n;
+                // Contiguous ERIs and density columns. Reduction order may vary
+                // within the 1e-10 RHF and 1e-6 UHF dipole tolerances (e Bohr).
+                using V = xsimd::batch<double>;
+                using C = xsimd::batch<Complex>;
+                V direct(0.);
+                std::array<V, Spins> real;
+                std::array<V, Spins> imag;
+                real.fill(V(0.));
+                imag.fill(V(0.));
+                int l = 0;
+                constexpr int width = V::size;
+                for (; l <= n - width; l += width)
                 {
-                    const auto* g = row + static_cast<std::ptrdiff_t>(k) * n;
-                    // Contiguous ERIs and density columns. Reduction order may vary
-                    // within the 1e-10 RHF and 1e-6 UHF dipole tolerances (e Bohr).
-                    using V = xsimd::batch<double>;
-                    using C = xsimd::batch<Complex>;
-                    V direct(0.);
-                    std::array<V, Spins> real, imag;
-                    real.fill(V(0.));
-                    imag.fill(V(0.));
-                    int l = 0;
-                    constexpr int width = V::size;
-                    for (; l <= n - width; l += width)
-                    {
-                        const auto integrals = V::load_unaligned(g + l);
-                        V total(0.);
-                        for (std::size_t a = 0; a < Spins; ++a)
-                        {
-                            const auto& p = channels[a].p;
-                            total += C::load_unaligned(&p(l, k)).real();
-                            const auto exchange = C::load_unaligned(&p(l, j));
-                            real[a] = xsimd::fma(integrals, exchange.real(), real[a]);
-                            imag[a] = xsimd::fma(integrals, exchange.imag(), imag[a]);
-                        }
-                        direct = xsimd::fma(integrals, total, direct);
-                    }
-                    coulomb += xsimd::reduce_add(direct);
+                    const auto integrals = V::load_unaligned(g + l);
+                    V total(0.);
                     for (std::size_t a = 0; a < Spins; ++a)
                     {
-                        auto& spin = channels[a];
-                        Complex exchange(xsimd::reduce_add(real[a]), xsimd::reduce_add(imag[a]));
-                        for (int tail = l; tail < n; ++tail)
-                        {
-                            coulomb += g[tail] * spin.p(tail, k).real();
-                            exchange += g[tail] * spin.p(tail, j);
-                        }
-                        spin.f_(k, i) -= (Spins == 1 ? .5 : 1.) * exchange;
+                        const auto& p = channels[a].p;
+                        total += C::load_unaligned(&p(l, k)).real();
+                        const auto exchange = C::load_unaligned(&p(l, j));
+                        real[a] = xsimd::fma(integrals, exchange.real(), real[a]);
+                        imag[a] = xsimd::fma(integrals, exchange.imag(), imag[a]);
                     }
+                    direct = xsimd::fma(integrals, total, direct);
                 }
+                coulomb += xsimd::reduce_add(direct);
                 for (std::size_t a = 0; a < Spins; ++a)
-                    channels[a].f_(j, i) += coulomb;
+                {
+                    auto& spin = channels[a];
+                    Complex exchange(xsimd::reduce_add(real[a]), xsimd::reduce_add(imag[a]));
+                    for (int tail = l; tail < n; ++tail)
+                    {
+                        coulomb += g[tail] * spin.p(tail, k).real();
+                        exchange += g[tail] * spin.p(tail, j);
+                    }
+                    spin.f_(k, i) -= (Spins == 1 ? .5 : 1.) * exchange;
+                }
             }
+            for (std::size_t a = 0; a < Spins; ++a)
+                channels[a].f_(j, i) += coulomb;
         }
-    };
+    }
+}
+
+void RTPropagator::fock()
+{
     if (channels.size() == 1)
-        contract.operator()<1>();
+    {
+        contract_<1>();
+    }
     else
-        contract.operator()<2>();
+    {
+        contract_<2>();
+    }
     for (auto& spin : channels)
     {
         product(spin.work_, spin.f_, spin.c_);

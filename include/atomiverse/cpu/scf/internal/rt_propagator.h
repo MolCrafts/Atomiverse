@@ -38,5 +38,9 @@ struct RTPropagator
     const xt::xtensor<double, 2>& core_;
     xt::xtensor<double, 3> pair_rows_;
     std::vector<const double*> rows_;
+
+  private:
+    template <std::size_t Spins>
+    void contract_();
 };
 } // namespace ATV::cpu::scf::internal

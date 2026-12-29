@@ -84,9 +84,16 @@ def test_run_retains_temporary_reference_with_one_empty_channel(counts):
 
 def test_run_equal_spins_matches_restricted_density():
     frame = _make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (0, 0, 0.74)])
-    rhf = atv.scf.RTTDHF(atv.scf.RHF("STO-3G"), 0.02, 10, KICK).run(frame)
-    uhf = atv.scf.RTTDHF(atv.scf.UHF("STO-3G", 1, 1), 0.02, 10, KICK).run(frame)
+    restricted = atv.scf.RHF("STO-3G")
+    unrestricted = atv.scf.UHF("STO-3G", 1, 1)
+    # UHF normalizes the rounded STO-3G contractions. Convert RHF's AO
+    # density into the same basis, P' = diag(norm) P diag(norm).
+    _, overlap = restricted.initial_density(frame, with_overlap=True)
+    norms = np.sqrt(np.diag(overlap))
+    scale = np.outer(norms, norms).ravel(order="F")
+    rhf = atv.scf.RTTDHF(restricted, 0.02, 10, KICK).run(frame)
+    uhf = atv.scf.RTTDHF(unrestricted, 0.02, 10, KICK).run(frame)
     for r, u in zip(rhf.samples, uhf.samples, strict=True):
         assert r.spin_electrons is None
-        np.testing.assert_allclose(u.density, r.density, rtol=0, atol=1e-10)
+        np.testing.assert_allclose(u.density, scale * r.density, rtol=0, atol=1e-10)
         np.testing.assert_allclose(u.dipole, r.dipole, rtol=0, atol=1e-10)
