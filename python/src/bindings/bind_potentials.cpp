@@ -1607,6 +1607,12 @@ void bind_potentials(nb::module_& m)
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("C0"), nb::arg("C1"), nb::arg("C2"));
 
+    nb::class_<cpu::AngleMM3, cpu::Component>(
+        m, "AngleMM3",
+        "MM3 bend with independent energy and force polynomials. Supply K (energy/rad², half factor included) "
+        "and theta0 (rad) per raw angle type. Forces are nonconservative with a sine floor of 0.001.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("theta0"));
+
     nb::class_<cpu::AngleTable, cpu::Component>(m, "AngleTable",
                                                 "Tabulated bending for local Evaluate and MD. Supply one row per "
                                                 "zero-based angle type, from 0 to 180 degrees, energy in run units "

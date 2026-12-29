@@ -2,6 +2,7 @@
 # nothing else. CMakeLists.txt defines the function and its gates.
 # .gitattributes merges this file line by line (merge=union).
 atv_perf_cases(SOURCES components/adp_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR)
+atv_perf_cases(SOURCES components/angle_mm3_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES components/catalog_cpu.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR)
 atv_perf_cases(SOURCES components/catalog_cuda.cu REQUIRES CUDA MD MINIMIZER POTENTIALS NEIGHBOR)
 atv_perf_cases(SOURCES components/pppm_charge_subset.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR KSPACE)

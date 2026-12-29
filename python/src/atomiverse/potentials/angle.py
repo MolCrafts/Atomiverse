@@ -15,10 +15,11 @@ CosineSquared = _cpp.AngleCosineSquared
 
 Charmm = _cpp.AngleCharmm
 Fourier = _cpp.AngleFourier
+MM3 = _cpp.AngleMM3
 SDK = _cpp.AngleSDK
 Table = _cpp.AngleTable
 
-__all__ = ["SDK", "Charmm", "Cosine", "CosineSquared", "Fourier", "Harmonic", "Table"]
+__all__ = ["MM3", "SDK", "Charmm", "Cosine", "CosineSquared", "Fourier", "Harmonic", "Table"]
 
 if hasattr(_cpp, "AngleClass2"):
     Class2 = _cpp.AngleClass2
