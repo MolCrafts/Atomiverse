@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/pw/pw.cu
-/// @brief pw.si-supercell: complete CUDA plane-wave LSDA SCF calls on
+/// @brief pw.si-supercell-cuda: complete CUDA plane-wave LSDA SCF calls on
 ///        diamond-Si supercells (si_supercell.h), checked against the
 ///        PseudoDojo E_min band and cpu::pw::PW with the same settings.
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -15,7 +15,7 @@ using namespace ATV;
 using namespace atv_perf;
 using namespace atv_perf::pw_si;
 
-ATV_PERF_CASE(s, {"pw.si-supercell",
+ATV_PERF_CASE(s, {"pw.si-supercell-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "CUDA plane-wave LSDA SCF call, diamond-Si supercell",
@@ -42,7 +42,7 @@ ATV_PERF_CASE(s, {"pw.si-supercell",
                      "the SCF stopping point");
 }
 
-ATV_PERF_CASE(s, {"pw.pz81-derivatives",
+ATV_PERF_CASE(s, {"pw.pz81-derivatives-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "PZ81 Gamma forces and stress including setup",

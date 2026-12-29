@@ -348,6 +348,17 @@ class MdHandle
             attached_solvers_.erase(electrode_solver_);
     }
 
+    // The force evaluator takes a copy of the field when registered.
+    static void set_electrode_field(cpu::md::ConstPotBO& solver, double Ex, double Ey, double Ez)
+    {
+        if (attached_solvers_.contains(&solver))
+        {
+            throw std::invalid_argument("ConstPotBO: call set_field before MD.set_observer and use a new MD "
+                                        "driver for a different field");
+        }
+        solver.set_field(Ex, Ey, Ez);
+    }
+
     /// @brief Borrow a local observer and its live diagnostics.
     template <typename Observer>
     void set_local_observer_(Observer& observer)
@@ -1249,6 +1260,13 @@ void bind_md(nb::module_& m)
              "Neutral xy-periodic slab with open z. Width and split in inverse "
              "Å, minimum real radius in Å, dimensionless Gaussian tail. "
              "Includes all electrostatics.")
+        .def("set_field", &MdHandle::set_electrode_field, nb::arg("Ex"), nb::arg("Ey"), nb::arg("Ez"),
+             "Set the uniform field for the charge solve before MD.set_observer (V/Å in metal units). "
+             "For the applied force qE also register MD.set_evaluator(atv.md.FixEfield(Ex, Ey, Ez)) once. "
+             "The slab solver accepts only zero field.")
+        .def_prop_ro("Ex", &BO::Ex, "Charge-solve field along x [run electric field].")
+        .def_prop_ro("Ey", &BO::Ey, "Charge-solve field along y [run electric field].")
+        .def_prop_ro("Ez", &BO::Ez, "Charge-solve field along z [run electric field].")
         .def_prop_ro("last_matrix", &BO::last_matrix,
                      "Row-major slab elastance in ascending tag order, run "
                      "energy/charge².")

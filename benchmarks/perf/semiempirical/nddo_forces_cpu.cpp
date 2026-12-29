@@ -2,9 +2,9 @@
 /// @brief CPU complete NDDO force calls on distorted water clusters
 ///        (AM1, RM1, MNDO, PM3; --size = waters, default 16).
 ///
-/// semiempirical.nddo-forces.cpu-cold: each sample constructs a fresh method
+/// semiempirical.nddo-forces-cold-cpu: each sample constructs a fresh method
 /// and calls forces() (process and libraries warm, method cold).
-/// semiempirical.nddo-forces.cpu-warm: one method, `kWarmCalls` untimed calls
+/// semiempirical.nddo-forces-warm-cpu: one method, `kWarmCalls` untimed calls
 /// per --warmup, then --steps calls per sample, at a fixed geometry or along
 /// the prescribed moving sequence (electronic guess reused; not BOMD).
 /// Checks: the monomer (--size 1, fixed geometry) against the OpenMOPAC
@@ -34,7 +34,7 @@ void with_cpu_method(std::string_view method, F&& f)
     nddo_water::with_method<se::AM1, se::RM1, se::MNDO, se::PM3>(method, f);
 }
 
-ATV_PERF_CASE(s, {"semiempirical.nddo-forces.cpu-cold",
+ATV_PERF_CASE(s, {"semiempirical.nddo-forces-cold-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "CPU NDDO forces(): fresh method per call, water clusters",
@@ -72,7 +72,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-forces.cpu-cold",
     });
 }
 
-ATV_PERF_CASE(s, {"semiempirical.nddo-forces.cpu-warm",
+ATV_PERF_CASE(s, {"semiempirical.nddo-forces-warm-cpu",
                   Backend::cpu,
                   Scope::steady_loop,
                   "CPU NDDO forces(): one reused method, fixed or moving geometry",
