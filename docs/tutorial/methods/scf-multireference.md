@@ -193,9 +193,12 @@ The determinant count is the product of the two spin string counts,
 `comb(ncas, alpha) * comb(ncas, beta)`. The same dense CI limits apply.
 
 At each rotation the lowest CI root has fixed spin projection
-`delta / 2`. Its total spin can vary. The convergence threshold bounds
+`delta / 2`. Its total spin can vary. When `delta > 0`, the convergence threshold bounds
 `orbital_gradient_norm`, the Euclidean norm of the independent entries
 of the antisymmetric generalized Fock matrix, in Hartree.
+When `n_alpha == n_beta`, ROHF uses the same convergence test as unweighted
+RHF, the maximum absolute orbital derivative \(2\max_{pq}|F_{pq}-F_{qp}|\).
+The result still reports the packed norm in `orbital_gradient_norm`.
 `e_corr` is relative to ROHF. The spin-summed density includes the core.
 For a degenerate state such as OH the transverse density axes may rotate
 without changing the energy. Displacing orbitals can switch components,

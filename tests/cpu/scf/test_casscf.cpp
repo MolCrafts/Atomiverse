@@ -174,6 +174,21 @@ TEST(CasscfCycle, CasciAccumulatesIndependentRootDensitiesInPlace)
     EXPECT_EQ(std::abs(cycle.ci.ground.c(0)), 1.);
 }
 
+TEST(CasscfCycle, ResidualUsesMaximumDerivativeForEqualSpinPopulations)
+{
+    internal::IntegralWorkspace ints;
+    ints.Hcore = {{-1., 0.25}, {0.25, 1.}};
+    ints.ERI = xt::zeros<double>({2, 2, 2, 2});
+    SlaterDeterminant det(xt::eye<double>(2), {-1., 1.}, {1., 0.}, 1, xt::eye<double>(2), {-1., 1.}, {1., 0.}, 1);
+    CasscfCycle cycle(ints.view(), det, 0., 1, 2);
+    cycle.casci();
+    cycle.gradient();
+    // The only rotation mixes a doubly occupied orbital with an empty one.
+    // E(theta) = 2 h_00(theta), hence |E'(0)| = 4 |h_01|, twice the packed norm.
+    EXPECT_DOUBLE_EQ(cycle.orbital_gradient_norm, 0.5);
+    EXPECT_DOUBLE_EQ(cycle.residual(), 1.0);
+}
+
 TEST(CasscfCycle, GradientPacksEnsembleFockAndPreservesAcceptedHistory)
 {
     internal::IntegralWorkspace ints;

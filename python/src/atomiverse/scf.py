@@ -361,7 +361,9 @@ class CASSCF(_cpp.CASSCF):
     """Optimize the lowest root at the RHF or ROHF spin projection.
 
     Inactive orbitals are doubly occupied. Only RHF accepts root weights
-    or nuclear forces. ROHF returns no orbital curvature.
+    or nuclear forces. ROHF returns no orbital curvature. With equal spin
+    populations and no weights, convergence uses the largest absolute orbital
+    derivative. Otherwise it uses the packed Fock norm (orbital_gradient_norm).
     """
 
     def __new__(cls, rhf, ncas, nelecas, *args, **kwargs):

@@ -193,9 +193,9 @@ class CASCI
 /// The orbital macro-iteration is `cpu::Driver<mc::Phase>` (`rotate →
 /// casci → gradient → check`). The constructor mounts the stages with
 /// `on(phase).add`. `OrbitalGradientConverged` requires
-/// `ConvergenceMetrics::residual` to be below `tol()`. Single-root RHF
-/// publishes max |g_pq|, where g_pq = 2(F_pq - F_qp). ROHF and weighted RHF
-/// publish the Euclidean norm of the packed antisymmetric generalized
+/// `ConvergenceMetrics::residual` to be below `tol()`. Unweighted RHF and ROHF with
+/// equal populations publish max |g_pq|, where g_pq = 2(F_pq - F_qp).
+/// ROHF with unequal populations and weighted RHF publish the Euclidean norm of the packed antisymmetric generalized
 /// Fock matrix F - F^T, counting each nonredundant orbital pair once.
 ///
 /// Orbital rotations use inverse BFGS with a local symmetric rank-one update
@@ -237,8 +237,8 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
 
     /// @brief Set the tolerance on the orbital gradient.
     /// @param tol Bound [Hartree] (> 0) on max |g_pq|, or on the Euclidean norm
-    ///        of the packed antisymmetric generalized Fock matrix for open shells
-    ///        and ensembles. Defaults to `max(mf.tol, 1e-8)`, or 1e-8 with weights.
+    ///        of the packed antisymmetric generalized Fock matrix for unequal spin
+    ///        populations or weights. Defaults to `max(mf.tol, 1e-8)`, or 1e-8 with weights.
     void set_convergence(double tol);
     /// @brief Set the macro-iteration cap.
     /// @param max_iter Cap (>= 1). Not set, it is 50, or 500 with weights.
