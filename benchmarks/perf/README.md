@@ -193,12 +193,13 @@ atv_perf run --case path.neb-initial-band-cpu --variant relax --size 25000 --ste
 
 For 14 waters 4 Å apart (42 atoms, 98 STO-3G AOs), run
 `atv_perf run --case scf.mp4-cpu --size 14 --threads 1 --warmup 0 --repeats 1`.
-Alternate fresh RHF plus MP4(SDTQ) calls from Python, PySCF 2.15.1 and the native
-case, discarding the first round. Use hcore, DIIS(8, 1), no damping, 200 cycles,
-energy 1e-12 Ha and residual 1e-8. The reference contracts RCCSD updates at
-±MP2 doubles with zero singles and the leading triples moment.
-On one AMD EPYC 9655 thread, best of five times were 46.8469 s for Python,
-47.6264 s for PySCF and 44.4744 s for native.
+Alternate fresh RHF plus MP4(SDTQ) calls with PySCF 2.15.1, discarding the first
+round. Use hcore, DIIS(8, 1), no damping, at most 200 cycles, energy 1e-12 Ha
+and residual 1e-8. The reference contracts RCCSD updates at ±MP2 doubles with
+zero singles and the leading triples moment. On one AMD EPYC 9655 thread,
+the best of five native calls took 44.5731 s versus 41.4410 s for PySCF.
+In a separate comparison the best of five Python calls took 46.8469 s
+versus 47.6264 s for PySCF.
 
 [`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,
 functionals, correlated ground states, excited states, charges and solvent. Each
