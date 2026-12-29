@@ -4,8 +4,8 @@
 /// atv_perf run --case 'path.periodic-dihedral-*-cpu' --threads 1 --warmup 1 --repeats 5 --artifacts out
 /// 46,656 atoms, density 0.8, cutoff 2.5, skin 0.3. Repeat the same start.csv in Python with
 /// OMP_NUM_THREADS=1, md.run(frame, 11) then time md.run(frame, 100). Hills grow from 1 to 11.
-/// AMD EPYC 9655, one thread, load average 172–201. Best of five after one warm-up, native / Python
-/// window 0.933804 / 0.871822 s, hills 0.826120 / 1.291462 s. Closed-form reference has no runtime.
+/// AMD EPYC 9655, one thread, load average 130–146. Best of five after one warm-up, native / Python
+/// window 0.979122 / 1.046312 s, hills 0.922514 / 0.911294 s. Closed-form reference has no runtime.
 #include <iomanip>
 #include <memory>
 #include <ostream>
@@ -67,13 +67,14 @@ void measure(Session& s, Params... params)
     }
 }
 
-ATV_PERF_CASE(s,
-              {"path.periodic-dihedral-umbrella-cpu", Backend::cpu, Scope::warm_e2e, "Periodic torsion window", {"lj"}})
+ATV_PERF_CASE(
+    s, {"path.periodic-dihedral-umbrella-cpu", Backend::cpu, Scope::steady_loop, "Periodic torsion window", {"lj"}})
 {
     measure<HarmonicBias>(s, 2., -3.);
 }
 
-ATV_PERF_CASE(s, {"path.periodic-dihedral-hills-cpu", Backend::cpu, Scope::warm_e2e, "Periodic torsion hills", {"lj"}})
+ATV_PERF_CASE(s,
+              {"path.periodic-dihedral-hills-cpu", Backend::cpu, Scope::steady_loop, "Periodic torsion hills", {"lj"}})
 {
     measure<Metadynamics1D>(s, .1, .75, 1., 10., 10);
 }
