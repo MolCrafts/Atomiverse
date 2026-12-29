@@ -112,7 +112,7 @@ std::span<const GhostField> PairUhlenbeckFord::declare_ghosts() const
 
 void PairUhlenbeckFord::build(const BuildContext& ctx)
 {
-    loop_.reset();
+    loop_.build(ctx);
     special_.build(ctx.frame, weights_[0], weights_[1], weights_[2]);
 }
 
