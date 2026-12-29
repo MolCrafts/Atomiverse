@@ -11,7 +11,8 @@ parts, each replaceable on its own::
 
 ====================  ========================================================
 ``set_element``       ``LinearSegment``, ``LinearTetrahedron``,
-                      ``QuadraticTetrahedron``, ``LinearHexahedron``
+                      ``QuadraticTetrahedron``, ``LinearHexahedron``,
+                      ``QuadraticHexahedron``
 ``set_weak_form``     ``AxialBar``, ``Elasticity``, ``Conduction``
 ``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``
 ====================  ========================================================
@@ -39,8 +40,9 @@ the chosen weak form is required. Any consistent unit system works.
 ``element.faces()`` gives the share of a uniform flux that each node of a face
 carries, which turns a pressure into node loads.
 
-The linear tetrahedron and hexahedron are too stiff in bending; use
-``QuadraticTetrahedron`` or ``QuadraticHexahedron`` there.
+For bending use quadratic elements or
+``LinearHexahedron(strain=HexahedronStrain.Enhanced)`` with ``Elasticity``.
+The default ``HexahedronStrain.Standard`` also supports conduction.
 
 CPU only: there is no ``device=`` argument. The names exist on an extension
 built with the ``fem`` module (``ATV_BUILD_FEM=ON``); on one built without it,
@@ -60,6 +62,7 @@ StaticProblem = _cpp.StaticProblem
 LinearSegment = _cpp.LinearSegment
 LinearTetrahedron = _cpp.LinearTetrahedron
 QuadraticTetrahedron = _cpp.QuadraticTetrahedron
+HexahedronStrain = _cpp.HexahedronStrain
 LinearHexahedron = _cpp.LinearHexahedron
 QuadraticHexahedron = _cpp.QuadraticHexahedron
 
@@ -78,6 +81,7 @@ __all__ = [
     "Conduction",
     "ConjugateGradient",
     "Elasticity",
+    "HexahedronStrain",
     "LinearHexahedron",
     "LinearSegment",
     "LinearTetrahedron",
