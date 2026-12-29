@@ -28,7 +28,7 @@ struct alignas(64) Trial
 {
     std::vector<std::array<double, 3>> forces;
     md::Voigt6 virial;
-    void add(int i, int j, double x, double y, double z, double factor)
+    void add(int i, int j, double x, double y, double z, double factor) noexcept
     {
         double fx = x * factor;
         double fy = y * factor;
@@ -195,6 +195,24 @@ struct Rest2::Pairs final : PairPotential
         std::vector<int> types;
         std::vector<Channels> sums;
         std::vector<Trial> trial;
+        void resolve_types(const Frame& f, const Rest2& h)
+        {
+            const int nlocal = f.nlocal();
+            // Only geometry survives a call. Resolve the current owned rows even
+            // on a cache hit, and use the image owner for periodic partners.
+            types.resize(nlocal);
+            if (!h.type_ids_.empty())
+            {
+                const auto ids = f.span(kAtom_type);
+                for (int i = 0; i < nlocal; ++i)
+                {
+                    auto it = h.type_ids_.find(ids[i]);
+                    if (it == h.type_ids_.end())
+                        throw std::invalid_argument("Rest2 missing LJ coefficients for atom type");
+                    types[i] = it->second;
+                }
+            }
+        }
         void prepare(int n, Channels current, Channels proposed)
         {
             w = current;
@@ -236,8 +254,8 @@ struct Rest2::Pairs final : PairPotential
         const TagInt* tags;
         Span<const int> counts;
         Span<const TagInt> partners;
-        [[nodiscard]] double cutoff_sq() const { return h.cutoff_ * h.cutoff_; }
-        [[nodiscard]] bool singular_at_zero(int i, int j) const
+        [[nodiscard]] double cutoff_sq() const noexcept { return h.cutoff_ * h.cutoff_; }
+        [[nodiscard]] bool singular_at_zero(int i, int j) const noexcept
         {
             const int local = owner ? owner[j] : j;
             return row(i).coeffs[p.types[local]].epsilon != 0 || (h.coulomb_ != 0 && q[i] != 0 && q[local] != 0);
@@ -248,7 +266,7 @@ struct Rest2::Pairs final : PairPotential
             Trial* trial;
             const LJPairCoeff* coeffs;
         };
-        [[nodiscard]] Row row(int i) const
+        [[nodiscard]] Row row(int i) const noexcept
         {
             int rank = 0;
 #ifdef _OPENMP
@@ -256,7 +274,7 @@ struct Rest2::Pairs final : PairPotential
 #endif
             return {i, p.trial.empty() ? nullptr : &p.trial[rank], h.lj_.data() + p.types[i] * h.type_ids_.size()};
         }
-        md::PairTerm operator()(Row row, const md::PairSite& site, const md::PairChunk& /*unused*/) const
+        md::PairTerm operator()(Row row, const md::PairSite& site, const md::PairChunk& /*unused*/) const noexcept
         {
             int i = row.i;
             for (int a = 0; a < counts(i, 0); ++a)
@@ -351,20 +369,7 @@ struct Rest2::State
                 throw std::invalid_argument("Rest2 requires unique tags");
         }
         auto mask = f.span(kAtomSolute);
-        // Only geometry survives a call. Resolve the current owned rows even
-        // on a cache hit, and use the image owner for periodic partners.
-        pairs.types.resize(nlocal);
-        if (!h.type_ids_.empty())
-        {
-            const auto types = std::as_const(f).span(kAtom_type);
-            for (int i = 0; i < nlocal; ++i)
-            {
-                auto it = h.type_ids_.find(types[i]);
-                if (it == h.type_ids_.end())
-                    throw std::invalid_argument("Rest2 missing LJ coefficients for atom type");
-                pairs.types[i] = it->second;
-            }
-        }
+        pairs.resolve_types(f, h);
         auto masses = f.span(kAtom_mass);
         for (int i = 0; i < nlocal; ++i)
         {

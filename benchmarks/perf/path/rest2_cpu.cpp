@@ -14,9 +14,11 @@ ATV_PERF_CASE(
     if (side < 10 || side > 1024 || side % 2 != 0)
         throw UsageError("Use an even lattice side between 10 and 1024");
     constexpr double pitch = 4.27;
-    const int n = 3 * (side / 2) * side * side;
+    const int layers = side / 2;
+    const int molecules = layers * side * side;
+    const int n = 3 * molecules;
     cpu::Frame x(n);
-    x.box = cpu::Box::orthorhombic(pitch * side, pitch * side, pitch * (side / 2));
+    x.box = cpu::Box::orthorhombic(pitch * side, pitch * side, pitch * layers);
     x.block("atoms").insert("solute", {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
     constexpr double charge[] = {.12, -.18, .06};
     constexpr double offsets[][3] = {{0., 0., 0.}, {1.45, .1, 0.}, {-.18, 1.54, .15}};
@@ -24,14 +26,15 @@ ATV_PERF_CASE(
     {
         const int molecule = i / 3;
         const int type = i % 3;
+        const int layer = molecule / side / side;
         x.span(kAtom_tag)[i] = i + 1;
         x.span(kAtom_type)[i] = type;
-        x.span(cpu::path::kAtomSolute)[i] = molecule % 4 == 0;
+        x.span(cpu::path::kAtomSolute)[i] = molecule % 4 == 0 ? 1 : 0;
         x.span(kAtom_charge)[i] = charge[type];
         x.span(kAtom_mass)[i] = 12;
         x.span(kAtom_x)[i] = pitch * (.5 + molecule % side) + offsets[type][0];
         x.span(kAtom_y)[i] = pitch * (.5 + molecule / side % side) + offsets[type][1];
-        x.span(kAtom_z)[i] = pitch * (.5 + molecule / side / side) + offsets[type][2] + .08 * std::sin(.17 * i);
+        x.span(kAtom_z)[i] = pitch * (.5 + layer) + offsets[type][2] + .08 * std::sin(.17 * i);
     }
     x.rebuild_tag_index(0, n);
     for (int i = 1; i <= n; i += 3)
@@ -59,7 +62,7 @@ ATV_PERF_CASE(
         s.check_invariant(key.key, sum, 1e-12 * n, "eV/Å", "Internal forces sum to zero");
     }
     s.metric("atoms", n, "count");
-    s.metric("bonds", 2 * (n / 3), "count");
+    s.metric("bonds", 2 * molecules, "count");
     if (s.variant() == "evaluate")
     {
         auto run = [&] { h.evaluate(x, .25); };

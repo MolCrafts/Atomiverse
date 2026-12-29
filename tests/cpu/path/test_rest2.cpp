@@ -133,7 +133,7 @@ TEST_F(Rest2, AttemptChecksCutoffOnBothSidesOfVerletRebuild)
     }
 }
 
-TEST_F(Rest2, EvaluateTypedThreeSiteParameters)
+TEST_F(Rest2, EvaluateThreeTypesAgainstReference)
 {
     // OpenMM 8.6.1.dev-b399af4 Reference, CustomNonbondedForce (group 0,
     // unshifted 9 Å LJ + Coulomb) and periodic CustomBondForce (group 1,
@@ -149,7 +149,7 @@ TEST_F(Rest2, EvaluateTypedThreeSiteParameters)
     {
         x.span(kAtom_tag)[i] = tags[i];
         x.span(kAtom_type)[i] = i % 3;
-        x.span(kAtomSolute)[i] = i < 3;
+        x.span(kAtomSolute)[i] = i < 3 ? 1 : 0;
         x.span(kAtom_charge)[i] = q[i];
         x.span(kAtom_mass)[i] = 12;
         x.span(kAtom_x)[i] = xyz[i][0];
