@@ -195,3 +195,40 @@ def test_run_rejects_incompatible_geometry_and_form():
         frame["nodes"]["temperature" + suffix] = np.array(frame["nodes"]["ux" + suffix])
     with pytest.raises(ValueError, match="Elasticity"):
         problem.run(frame)
+
+
+def test_run_rejects_wrong_mask_type():
+    frame = _bar(None)
+    frame["nodes"]["contact_candidate"] = np.array([1.0, 0.0, 0.0])
+    problem = _problem(fe.LinearSegment(), fe.AxialBar(200), fe.RigidPlane((1, 0, 0), -0.01))
+    with pytest.raises(ValueError, match="contact_candidate"):
+        problem.run(frame)
+
+
+def test_run_rejects_nonfinite_load():
+    frame = _bar()
+    frame["nodes"]["ux_load"] = np.array([np.inf, 0.0, 0.0])
+    problem = _problem(fe.LinearSegment(), fe.AxialBar(200), fe.RigidPlane((1, 0, 0), -0.01))
+    with pytest.raises(ValueError, match="finite"):
+        problem.run(frame)
+    assert "contact_gap" not in frame["nodes"]
+
+
+def test_run_contact_cannot_replace_support():
+    # Two disconnected segments. The plane would stabilize the first segment
+    # at zero gap, but it can still translate freely when contact opens.
+    frame = molpy.Frame()
+    nodes, elements = molpy.Block(), molpy.Block()
+    nodes["x"] = np.arange(4, dtype=float)
+    nodes["y"] = np.zeros(4)
+    nodes["z"] = np.zeros(4)
+    nodes["ux"] = np.zeros(4)
+    nodes["ux_load"] = np.zeros(4)
+    nodes["ux_held"] = np.array([0, 0, 0, 1], dtype=np.int32)
+    nodes["contact_candidate"] = np.array([1, 0, 0, 0], dtype=np.int32)
+    elements["nodes"] = np.array([[0, 1], [2, 3]], dtype=np.uint64)
+    frame["nodes"], frame["elements"] = nodes, elements
+    problem = _problem(fe.LinearSegment(), fe.AxialBar(200), fe.RigidPlane((1, 0, 0), 0))
+    with pytest.raises(RuntimeError, match="positive definite"):
+        problem.run(frame)
+    assert "contact_gap" not in frame["nodes"]

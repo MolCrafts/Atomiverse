@@ -66,7 +66,7 @@ double product(const Row& row, const RealVector& values)
 RealVector minimize(const SparseMatrix& k, const RealVector& f, const LinearSolver& solver,
                     std::span<const Constraint> contacts)
 {
-    const auto active = std::count_if(contacts.begin(), contacts.end(), [](const auto& c) { return c.active; });
+    const auto active = std::ranges::count(contacts, true, &Constraint::active);
     if (active == 0)
         return solver.solve(k, f);
 
@@ -178,16 +178,14 @@ RealVector equilibrate(const SparseMatrix& k, const RealVector& f, const LinearS
     }
     // Contact must never supply a missing support. Check numerical pivots even
     // for zero loads or initially closed gaps. A first sparse open solve does this itself.
-    if (!dynamic_cast<const SparseCholesky*>(&solver) ||
-        std::any_of(contacts.begin(), contacts.end(), [](const auto& c) { return c.active; }))
+    if (!dynamic_cast<const SparseCholesky*>(&solver) || std::ranges::any_of(contacts, &Constraint::active))
         (void)SparseCholesky{}.solve(k, f);
 
     Constraint* released = nullptr;
     for (std::size_t step = 0; step < 8 * (contacts.size() + 1); ++step)
     {
         auto target = minimize(k, f, solver, contacts);
-        if (target.size() != f.size() ||
-            !std::all_of(target.begin(), target.end(), [](double v) { return std::isfinite(v); }))
+        if (target.size() != f.size() || !std::ranges::all_of(target, [](double v) { return std::isfinite(v); }))
             throw std::runtime_error("RigidPlane: invalid displacement from linear solver");
         if (advance(contacts, u, target, length))
         {
@@ -234,7 +232,8 @@ Scale scales(const Frame& frame, const SparseMatrix& whole, std::span<const int>
     for (const auto& key : kNodePosition)
     {
         const auto x = frame.span(key);
-        double low = x[0], high = x[0];
+        double low = x[0];
+        double high = x[0];
         for (int n = 0; n < nodes; ++n)
         {
             if (!std::isfinite(x[n]))
@@ -244,7 +243,8 @@ Scale scales(const Frame& frame, const SparseMatrix& whole, std::span<const int>
         }
         scale.length = std::max(scale.length, high - low);
     }
-    double stiffness = 0, motion = 0;
+    double stiffness = 0;
+    double motion = 0;
     for (int i = 0; i < whole.size(); ++i)
     {
         whole.for_row(i, [&](int, double entry) {
@@ -331,7 +331,9 @@ double reactions(const Frame& frame, const Vec3& normal, std::span<const Unknown
                  const RealVector& internal, std::span<const Constraint> contacts, std::span<const double> gaps,
                  Scale scale, std::vector<Result>& results)
 {
-    double penetration = 0, tension = 0, complementarity = 0;
+    double penetration = 0;
+    double tension = 0;
+    double complementarity = 0;
     for (const auto& c : contacts)
     {
         const double gap = gaps[c.node];
@@ -382,7 +384,10 @@ double reactions(const Frame& frame, const Vec3& normal, std::span<const Unknown
 
 double StaticProblem::solve_contact_(Frame& frame, const std::vector<int>& equation, const System& system) const
 {
+    if (!contact_ || !system.whole)
+        throw std::logic_error("StaticProblem: contact requires a plane and full stiffness");
     const auto& plane = *contact_;
+    const auto& whole = *system.whole;
     const auto& normal = plane.normal();
     if (dynamic_cast<const AxialBar*>(weak_form_.get()))
     {
@@ -404,7 +409,7 @@ double StaticProblem::solve_contact_(Frame& frame, const std::vector<int>& equat
         throw std::invalid_argument("RigidPlane requires 3D Elasticity or AxialBar");
     }
     const auto fields = unknowns();
-    const auto scale = scales(frame, *system.whole, equation, fields);
+    const auto scale = scales(frame, whole, equation, fields);
     RealVector full = xt::zeros<double>({equation.size()});
     std::vector<double> gaps(equation.size() / fields.size(), -plane.offset());
     auto contacts = constraints(frame, plane, equation, fields, full, gaps);
@@ -414,12 +419,12 @@ double StaticProblem::solve_contact_(Frame& frame, const std::vector<int>& equat
         if (equation[i] >= 0)
         {
             full(i) = u(equation[i]);
-            gaps[i / fields.size()] += normal[i % fields.size()] * full(i);
+            gaps[i / fields.size()] += normal[static_cast<int>(i % fields.size())] * full(i);
         }
     }
     std::vector<Result> results(gaps.size());
     const double error =
-        reactions(frame, normal, fields, equation, system.whole->multiply(full), contacts, gaps, scale, results);
+        reactions(frame, normal, fields, equation, whole.multiply(full), contacts, gaps, scale, results);
     if (!(error <= tol_))
         throw std::runtime_error("RigidPlane: equilibrium or contact residual exceeds tolerance");
 
