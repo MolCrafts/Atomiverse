@@ -69,6 +69,33 @@ assert bias.counts() == [0, 4, 0]
 print(bias.mean_forces(), bias.last_cv(), bias.last_bias_force())  # [0, 1, 0], 3, -1
 ```
 
+Use one ABF instance per top-level, single-rank Verlet trajectory with
+`ATV_BUILD_MD` and `ATV_BUILD_PATH` enabled. Give two unique local tags
+and a positive temperature in run units (kelvin for metal). Use conservative
+forces before feedback. Constraints on the selected atoms, virtual sites,
+other adaptive biases and multiple-time-step integration are unsupported.
+
+The window has uniform bins in run length units. The lower bound belongs
+to the window, the upper bound lies outside, and internal edges belong to
+the bin on the right. At positive distances outside the window, the bias
+and sampling both stop. Zero separation is undefined and raises an error.
+Empty bins report zero mean force and zero count.
+
+For a bin with $n$ samples including the current one and
+$S=$ `full_samples`, the feedback weight is
+$w=\min(1,\max(0,2n/S-1))$. The first half of the ramp collects data
+without feedback. For mean force $m$, the signed correction $b=-wm$
+adds $b e$ to the first atom and $-b e$ to the second. A free pair at
+full feedback therefore retains an inward radial force of $2k_BT/r$.
+The correction adds $r b e\otimes e$ to the requested configurational
+virial. Frame energy remains the physical potential energy.
+
+Only production force evaluations add samples. Setup, including
+`md.run(frame, 0)`, and trial evaluations use frozen history. Keep the
+same driver and Frame to continue sampling, even across coordinate edits.
+Passing a new Frame resets the histogram. The lists returned by
+`counts()` and `mean_forces()` are snapshots.
+
 ## Deposit hills on a tagged distance
 
 Use `Metadynamics1D` with a top-level `MD` driver on one rank. Only

@@ -601,6 +601,10 @@ class MD:
         raises ``TypeError`` listing the accepted types, including both LJ
         wall styles.
 
+        Register one ``atv.bias.ABF`` to estimate the radial mean force on an
+        unconstrained pair. It reads conservative forces after the force
+        phase and applies feedback before drives and Langevin noise.
+
         ``FixSetForce`` replaces selected axes before each Verlet kick. Use
         None to preserve a component and read original_force for the incoming sum.
 

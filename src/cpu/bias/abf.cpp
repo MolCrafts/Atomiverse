@@ -58,7 +58,7 @@ void ABF::launch(const LaunchContext& ctx)
     }
 
     // Correct quotient rounding at a representable internal edge. Intervals are left-closed.
-    int bin = std::min(static_cast<int>((r - lower_) / width_), bins_ - 1);
+    int bin = static_cast<int>(std::min((r - lower_) / width_, static_cast<double>(bins_ - 1)));
     if (bin > 0 && r < lower_ + bin * width_)
         --bin;
     else if (bin + 1 < bins_ && r >= lower_ + (bin + 1) * width_)
@@ -70,16 +70,22 @@ void ABF::launch(const LaunchContext& ctx)
     const auto& e = pair.geometry.gradient[0];
     const auto& exec = ctx.runtime.exec;
     const bool sample = ctx.forces_requested && !exec.initializing_forces && !exec.trial_evaluation;
+    Span<AccReal> force[3];
+    if (ctx.forces_requested)
+    {
+        force[0] = frame.span(kAtom_fx);
+        force[1] = frame.span(kAtom_fy);
+        force[2] = frame.span(kAtom_fz);
+    }
     if (sample)
     {
         if (n == std::numeric_limits<BigInt>::max())
             throw std::overflow_error("ABF: sample count overflow");
         // At fixed midpoint the two atoms move by +/- e dr/2. The radial shell
         // measure contributes kBT d(log r²)/dr at the sampled distance.
-        const auto fx = frame.span(kAtom_fx);
-        const auto fy = frame.span(kAtom_fy);
-        const auto fz = frame.span(kAtom_fz);
-        const double projected = 0.5 * ((fx[i] - fx[j]) * e[0] + (fy[i] - fy[j]) * e[1] + (fz[i] - fz[j]) * e[2]);
+        double projected = 0;
+        for (int d = 0; d < 3; ++d)
+            projected += 0.5 * (force[d][i] - force[d][j]) * e[d];
         ++n;
         mean += (projected + twice_kt_ / r - mean) / static_cast<double>(n);
         if (!std::isfinite(mean))
@@ -87,24 +93,39 @@ void ABF::launch(const LaunchContext& ctx)
     }
     const double weight = std::clamp(2.0 * static_cast<double>(n) / static_cast<double>(full_samples_) - 1, 0.0, 1.0);
     const double b = -weight * mean;
-    if (b != 0 && ctx.stress_requested)
+    if (b != 0)
     {
-        md::Voigt6 virial;
-        pair.geometry.virial(pair.count, b, virial.v);
-        for (double value : virial.v)
-            if (!std::isfinite(value))
-                throw std::runtime_error("ABF: nonfinite virial");
-        virial.flush_to(frame.meta.get(kStress));
-    }
-    if (b != 0 && ctx.forces_requested)
-    {
-        int axis = 0;
-        for (const auto& key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        // Validate both outputs before publishing forces or advancing the bin.
+        double first[3]{};
+        double second[3]{};
+        if (ctx.forces_requested)
         {
-            auto force = frame.span(key);
-            const auto delta = b * e[axis++];
-            force[i] += delta;
-            force[j] -= delta;
+            for (int d = 0; d < 3; ++d)
+            {
+                const double delta = b * e[d];
+                first[d] = force[d][i] + delta;
+                second[d] = force[d][j] - delta;
+                if (!std::isfinite(first[d]) || !std::isfinite(second[d]))
+                    throw std::runtime_error("ABF: nonfinite corrected force");
+            }
+        }
+        if (ctx.stress_requested)
+        {
+            md::Voigt6 virial;
+            pair.geometry.virial(pair.count, b, virial.v);
+            auto& stress = frame.meta.get(kStress);
+            for (int k = 0; k < 6; ++k)
+                if (!std::isfinite(stress[k] + virial.v[k]))
+                    throw std::runtime_error("ABF: nonfinite virial");
+            virial.flush_to(stress);
+        }
+        if (ctx.forces_requested)
+        {
+            for (int d = 0; d < 3; ++d)
+            {
+                force[d][i] = first[d];
+                force[d][j] = second[d];
+            }
         }
     }
     if (sample)
