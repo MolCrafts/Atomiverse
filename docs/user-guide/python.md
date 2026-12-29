@@ -155,7 +155,7 @@ Each category is one module, and a class has one name, `atv.<category>.<name>`:
 | `recorder` | trajectory and thermo output | `md` |
 | `minimizer` | geometry and cell optimization | `minimize` |
 | `path` | reaction paths, replicas and ring polymers | `path` |
-| `sampling`, `perturbation` | endpoint work and soft-core energy differences | `evaluate` |
+| `sampling`, `perturbation` | endpoint work, soft-core energy differences and [switching work](../tutorial/sampling.md#measure-switching-work) | `evaluate` |
 | `bias` | collective variables and bias potentials | `path` |
 | `montecarlo` | Monte Carlo and kinetic Monte Carlo | `mc` |
 | `vibration` | Hessian, normal modes, thermochemistry, phonons | `vib` |
