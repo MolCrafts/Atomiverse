@@ -595,6 +595,20 @@ def _rpmd(frame, want):
     ring.run(frame, 0)
 
 
+def paw_cutoff():
+    """Nested plane-wave spaces with fixed PAW augmentation and XC grids."""
+    cell = System(np.array([2]), np.zeros((1, 3)), np.eye(3) * (4.5 / 1.8897261245650618))
+    provider = atv.pw.PawPseudopotential(str(Path(__file__).resolve().parents[1] / "tests/data/pw/He.paw.UPF"))
+    for cutoff in (12, 20, 32):
+        method = atv.pw.PW(potentials=[provider], ecut_ry=cutoff, ecutrho_ry=400, rounded_pw92=True)
+        method.set_grid([32] * 3)
+        method.set_convergence(1e-7)
+        method.set_mixing(0.25, 8)
+        frame = cell.frame()
+        assert method.calc_energy(frame).converged
+        yield f"{cutoff} Ry", frame.meta["energy"]
+
+
 def _pw(frame, want):
     """The cutoff follows the volume: a uniform strain changes no plane wave of the basis."""
 

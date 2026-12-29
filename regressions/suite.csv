@@ -133,3 +133,4 @@ scf.sf-tda,excited-states/spin-flip-tda-tddft
 scf.sf-tdhf,excited-states/spin-flip-tda-tddft
 potentials.adp,force-fields/angular-dependent-potential-adp
 potentials.ti-window-records,sampling/soft-core-λ-ti-du-dλ
+pw.paw,dft/gapw-paw-uspp
