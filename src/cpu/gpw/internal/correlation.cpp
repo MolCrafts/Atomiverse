@@ -277,8 +277,8 @@ std::vector<T> repulsion(const CorrelationOrbitals<T>& orbitals, const std::vect
     const std::size_t n_bra = potentials.size() / npts;
     std::vector<T> result(kets.size() * n_bra);
     // V = (w / nk) sum_t rho[:, t] potentials[:, t]†. Keep a grid slice
-    // hot across ket panels and bound density scratch to 32 x 2048 scalars.
-    constexpr std::size_t kTile = 2048;
+    // hot across ket panels and bound density scratch to 32 x 512 scalars.
+    constexpr std::size_t kTile = 512;
     std::vector<T> densities(std::min(kets.size(), kPanel) * std::min(npts, kTile));
     for (std::size_t start = 0; start < npts; start += kTile)
     {
