@@ -22,6 +22,8 @@
 #include "atomiverse/cpu/component/path_coupling.h"
 #include "atomiverse/cpu/minimize/lbfgs_history.h"
 
+#include "atomiverse/cpu/replica/internal/band_rows.h"
+
 namespace ATV::cpu::path
 {
 
@@ -31,6 +33,8 @@ namespace ATV::cpu::path
 /// **overwrites** it with the NEB force. After this component the forces in the frames are not the
 /// gradient of any energy; their zero is a minimum energy path.
 ///
+/// Positions, forces and tangents below use only mobile rows of atoms.fixed.
+/// Fixed reactions are cleared, while energies include every atom.
 /// For interior image `i`, with unit tangent `τ`:
 /// @code
 ///   F = F_true - (F_true·τ)τ        (perpendicular part of the true force)
@@ -78,6 +82,7 @@ class NebCoupling : public cpu::PathCoupling
 
   private:
     friend class EvaluatedBand;
+    cpu::internal::BandRows rows_;
     bool undefined_tangent_ = false;
     double k_;
     bool climbing_;
@@ -90,7 +95,7 @@ class NebCoupling : public cpu::PathCoupling
 /// @brief L-BFGS over the whole band at once.
 ///
 /// The band's coordinate vector is the concatenation of every image, so the optimizer's
-/// dimension is `n_images × 3N` and it sees the chain as one system. That is the second
+/// dimension is `n_images × 3N` for N mobile atoms and it sees the chain as one system. That is the second
 /// caller that justified extracting `LbfgsHistory` from `cpu::minimizer::LBFGS`, where
 /// the two-loop recursion had been welded to a single Frame.
 ///
@@ -129,6 +134,7 @@ class BandLBFGS : public cpu::Optimizer
 
   private:
     friend class EvaluatedBand;
+    cpu::internal::BandRows rows_;
     int memory_;
     double max_step_;
     double ftol_;

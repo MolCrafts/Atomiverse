@@ -17,6 +17,7 @@
 #include <limits>
 #include <utility>
 
+#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/path/irc.h"
 #include "atomiverse/cpu/path/neb.h"
@@ -71,9 +72,13 @@ class EvaluatedBand final : public Component
         {
             auto x = f.span(positions[d]);
             auto force = f.span(forces[d]);
-            for (int i = 0; i < f.nlocal(); ++i)
+            const auto& rows = optimizer_.rows_;
+            if (rows.size() != f.nlocal())
+                std::fill_n(force.data(), f.nlocal(), 0.);
+            for (int m = 0; m < rows.size(); ++m)
             {
-                const int j = (image * f.nlocal() + i) * 3 + d;
+                const int i = rows[m];
+                const int j = (image * rows.size() + m) * 3 + d;
                 x[i] = optimizer_.x_[j];
                 force[i] = -optimizer_.g_[j];
             }
@@ -101,7 +106,8 @@ cpu::Frame endpoint(const nb::object& obj)
         if (molrs::frame_has_block(*ref, block) && molrs::frame_block_n_rows(*ref, block))
             throw std::invalid_argument("NEB supports bond topology only");
     }
-    auto f = cpu::from_molpy(*ref);
+    auto f = cpu::internal::materialize(*ref, cpu::internal::EmptyHost::reject, {}, std::nullopt, {},
+                                        cpu::internal::FixedAtoms::import_mask);
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
     {
         for (int i = 0; i < f.nlocal(); ++i)
@@ -227,7 +233,23 @@ struct NEB
         auto initial = endpoint(start);
         auto end = final;
         int n = initial.nlocal();
-        if (!end.restore_import_order(initial.span(kAtom_tag).data(), n))
+        const auto tags = std::as_const(initial).span(kAtom_tag);
+        // restore_import_order permutes migrating columns only. Gather the
+        // final mask by its original tags into the private copy.
+        if (final.has("atoms", "fixed") && n == final.nlocal())
+        {
+            const auto& index = std::as_const(final).meta.get(kTagIndex);
+            const auto flags = std::as_const(final).span(minimizer::kAtomFixed);
+            auto sorted = end.span(minimizer::kAtomFixed);
+            for (int i = 0; i < n; ++i)
+            {
+                const auto it = index.find(tags[i]);
+                if (it == index.end())
+                    throw std::invalid_argument("NEB endpoints need matching unique tags");
+                sorted[i] = flags[it->second];
+            }
+        }
+        if (!end.restore_import_order(tags.data(), n))
             throw std::invalid_argument("NEB endpoints need matching unique tags");
         const auto style = python::check_endpoints(initial, end, "NEB");
         const auto topology = bonds(initial);
@@ -372,7 +394,9 @@ void bind_path(nb::module_& m)
     nb::class_<NEB>(m, "NEB",
                     "Cartesian nudged elastic band. Use matching tagged bond "
                     "Frames in one unit style. Spring is energy/length², ftol "
-                    "energy/length and max_step length.")
+                    "energy/length and max_step length. Match int32 atoms.fixed by tag "
+                    "(0 mobile, 1 fixed) and supply identical fixed positions. Only "
+                    "mobile atoms enter the tangent, springs and force threshold.")
         .def(nb::init<nb::object, int, double, bool, int, double, double, int>(), nb::arg("final_frame"),
              nb::arg("n_images"), nb::arg("spring_k"), nb::arg("climbing") = true, nb::arg("climb_after") = 5,
              nb::arg("ftol") = 0.05, nb::arg("max_step") = 0.05, nb::arg("memory") = 8)

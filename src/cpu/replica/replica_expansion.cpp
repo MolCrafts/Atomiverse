@@ -3,13 +3,105 @@
 
 #include "atomiverse/cpu/replica/replica_expansion.h"
 
+#include <cmath>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
+#include "atomiverse/cpu/replica/internal/band_rows.h"
+#include "atomiverse/cpu/replica/replica_set.h"
 
 namespace ATV::cpu
 {
+
+namespace internal
+{
+using ATV::minimizer::kAtomFixed;
+
+void BandRows::validate(const Frame& start, const Frame& other, bool wrap) const
+{
+    if (start.blocks.contains("fixed_axes") || other.blocks.contains("fixed_axes"))
+        throw std::invalid_argument("Bands require whole atoms.fixed rows, not fixed_axes");
+    if (other.nlocal() != start.nlocal())
+        throw std::invalid_argument("Band images need the same atom count");
+    const auto mobile = minimizer::internal::mobile_count(other, false);
+    if (start.has("atoms", "fixed") != mobile.has_value() || mobile.value_or(other.nlocal()) != count_)
+        throw std::invalid_argument("Supply matching atoms.fixed on every band image");
+    if (!mobile || count_ == start.nlocal())
+        return;
+    const auto fixed = start.span(kAtomFixed);
+    const auto flags = other.span(kAtomFixed);
+    const auto x = start.span(kAtom_x);
+    const auto y = start.span(kAtom_y);
+    const auto z = start.span(kAtom_z);
+    const auto ox = other.span(kAtom_x);
+    const auto oy = other.span(kAtom_y);
+    const auto oz = other.span(kAtom_z);
+    for (int i = 0; i < start.nlocal(); ++i)
+    {
+        if (fixed[i] != flags[i])
+            throw std::invalid_argument("Supply matching atoms.fixed on every band image");
+        if (!fixed[i])
+            continue;
+        if (!std::isfinite(x[i]) || !std::isfinite(y[i]) || !std::isfinite(z[i]) ||
+            std::memcmp(&x[i], &ox[i], sizeof(StorageReal)) || std::memcmp(&y[i], &oy[i], sizeof(StorageReal)) ||
+            std::memcmp(&z[i], &oz[i], sizeof(StorageReal)))
+            throw std::invalid_argument("Supply finite, bit-identical positions for atoms.fixed");
+        if (wrap)
+        {
+            double a = x[i], b = y[i], c = z[i];
+            start.box.wrap_into(a, b, c, nullptr);
+            if (a != x[i] || b != y[i] || c != z[i])
+                throw std::invalid_argument("Supply atoms.fixed invariant under box wrapping");
+        }
+    }
+}
+
+void BandRows::build(const Frame& start, const Frame& end, bool wrap)
+{
+    count_ = minimizer::internal::mobile_count(start, false).value_or(start.nlocal());
+    if (!count_)
+        throw std::invalid_argument("Band needs at least one mobile atom. Check atoms.fixed");
+    validate(start, end, wrap);
+    mobile_.clear();
+    if (count_ < start.nlocal())
+    {
+        mobile_.reserve(count_);
+        const auto fixed = start.span(kAtomFixed);
+        for (int i = 0; i < start.nlocal(); ++i)
+            if (!fixed[i])
+                mobile_.push_back(i);
+    }
+}
+
+void BandRows::build(const ReplicaSet& band)
+{
+    if (band.size() < 2)
+        throw std::invalid_argument("Supply at least two band images");
+    build(band.frame(0), band.frame(1));
+    for (int i = 2; i < band.size(); ++i)
+        validate(band.frame(0), band.frame(i), false);
+}
+
+void BandRows::interpolate(Frame& out, const Frame& start, const Frame& end, double t) const
+{
+    if (t == 0)
+        return;
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
+        auto dst = out.span(key);
+        const auto left = start.span(key);
+        const auto right = end.span(key);
+        for (int j = 0; j < count_; ++j)
+        {
+            const int i = (*this)[j];
+            dst[i] = t == 1 ? right[i] : std::fma(1 - t, left[i], t * right[i]);
+        }
+    }
+}
+} // namespace internal
 
 LinearInterpolation::LinearInterpolation(cpu::Frame final_state, int n_images)
     : final_(std::move(final_state)), n_images_(n_images)
@@ -25,24 +117,8 @@ LinearInterpolation::LinearInterpolation(cpu::Frame final_state, int n_images)
 
 std::vector<Replica> LinearInterpolation::expand(const cpu::Frame& initial) const
 {
-    const int n = initial.nlocal();
-    if (final_.nlocal() != n)
-    {
-        throw std::invalid_argument("LinearInterpolation: the final state has " + std::to_string(final_.nlocal()) +
-                                    " atoms but the initial state has " + std::to_string(n) +
-                                    " — a band between different systems is not a band");
-    }
-
-    // Three DISTINCT frames are read/written below (initial / final_ / r.frame) — each
-    // keeps its own uniquely-named pointers. Sharing a name across them would silently
-    // collapse the interpolation into a copy.
-    const StorageReal* __restrict init_x = initial.span(kAtom_x);
-    const StorageReal* __restrict init_y = initial.span(kAtom_y);
-    const StorageReal* __restrict init_z = initial.span(kAtom_z);
-    const StorageReal* __restrict fin_x = final_.span(kAtom_x);
-    const StorageReal* __restrict fin_y = final_.span(kAtom_y);
-    const StorageReal* __restrict fin_z = final_.span(kAtom_z);
-
+    internal::BandRows rows;
+    rows.build(initial, final_);
     std::vector<Replica> replicas;
     replicas.reserve(n_images_);
     for (int im = 0; im < n_images_; ++im)
@@ -53,17 +129,7 @@ std::vector<Replica> LinearInterpolation::expand(const cpu::Frame& initial) cons
         const double t = static_cast<double>(im) / static_cast<double>(n_images_ - 1);
 
         Replica r{initial, t}; // copies topology, masses, types, box — all shared
-        // r.frame is a fresh frame each iteration: its spans resolve here, at this
-        // loop's boundary.
-        StorageReal* __restrict r_x = r.frame.span(kAtom_x);
-        StorageReal* __restrict r_y = r.frame.span(kAtom_y);
-        StorageReal* __restrict r_z = r.frame.span(kAtom_z);
-        for (int i = 0; i < n; ++i)
-        {
-            r_x[i] = (1.0 - t) * init_x[i] + t * fin_x[i];
-            r_y[i] = (1.0 - t) * init_y[i] + t * fin_y[i];
-            r_z[i] = (1.0 - t) * init_z[i] + t * fin_z[i];
-        }
+        rows.interpolate(r.frame, initial, final_, t);
         replicas.push_back(std::move(r));
     }
     return replicas;

@@ -8,6 +8,7 @@
 #include <limits>
 #include <stdexcept>
 
+#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/replica/replica_set.h"
 
@@ -35,7 +36,11 @@ cpu::ReplicaSet& band_of(const Context& ctx, const char* who)
 
 } // namespace
 
-void NebCoupling::build(const cpu::BuildContext& ctx) { tangent_.assign(std::size_t{3} * ctx.frame.nlocal(), 0.0); }
+void NebCoupling::build(const cpu::BuildContext& ctx)
+{
+    rows_.build(band_of(ctx, "NebCoupling"));
+    tangent_.resize(std::size_t{3} * rows_.size());
+}
 
 void NebCoupling::launch(const cpu::LaunchContext& ctx)
 {
@@ -99,6 +104,15 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx)
         const StorageReal* __restrict next_y = next.span(kAtom_y);
         const StorageReal* __restrict next_z = next.span(kAtom_z);
 
+        // Clear reactions even if the improved tangent is undefined.
+        if (rows_.size() != n)
+        {
+            const auto fixed = cur.span(ATV::minimizer::kAtomFixed);
+            for (int i = 0; i < n; ++i)
+                if (fixed[i])
+                    cur_fx[i] = cur_fy[i] = cur_fz[i] = 0;
+        }
+
         const double v_prev = prev.meta.get(kEnergy);
         const double v_cur = cur.meta.get(kEnergy);
         const double v_next = next.meta.get(kEnergy);
@@ -144,8 +158,9 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx)
 
         double d_next = 0.0;
         double d_prev = 0.0;
-        for (int i = 0; i < n; ++i)
+        for (int j = 0; j < rows_.size(); ++j)
         {
+            const int i = rows_[j];
             const double ax = next_x[i] - cur_x[i];
             const double ay = next_y[i] - cur_y[i];
             const double az = next_z[i] - cur_z[i];
@@ -154,9 +169,9 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx)
             const double by = cur_y[i] - prev_y[i];
             const double bz = cur_z[i] - prev_z[i];
             d_prev += bx * bx + by * by + bz * bz;
-            tangent_[i * 3 + 0] = w_next * ax + w_prev * bx;
-            tangent_[i * 3 + 1] = w_next * ay + w_prev * by;
-            tangent_[i * 3 + 2] = w_next * az + w_prev * bz;
+            tangent_[j * 3 + 0] = w_next * ax + w_prev * bx;
+            tangent_[j * 3 + 1] = w_next * ay + w_prev * by;
+            tangent_[j * 3 + 2] = w_next * az + w_prev * bz;
         }
         d_next = std::sqrt(d_next);
         d_prev = std::sqrt(d_prev);
@@ -176,20 +191,22 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx)
 
         // ── Project the true force ──────────────────────────────────────────────
         double f_dot_tau = 0.0;
-        for (int i = 0; i < n; ++i)
+        for (int j = 0; j < rows_.size(); ++j)
         {
+            const int i = rows_[j];
             f_dot_tau +=
-                cur_fx[i] * tangent_[i * 3 + 0] + cur_fy[i] * tangent_[i * 3 + 1] + cur_fz[i] * tangent_[i * 3 + 2];
+                cur_fx[i] * tangent_[j * 3 + 0] + cur_fy[i] * tangent_[j * 3 + 1] + cur_fz[i] * tangent_[j * 3 + 2];
         }
 
         // Replace the parallel force with the spring force, or reverse it
         // without a spring on the climbing image.
         const double correction = im == climb_idx_ ? -2.0 * f_dot_tau : k_ * (d_next - d_prev) - f_dot_tau;
-        for (int i = 0; i < n; ++i)
+        for (int j = 0; j < rows_.size(); ++j)
         {
-            cur_fx[i] += correction * tangent_[i * 3 + 0];
-            cur_fy[i] += correction * tangent_[i * 3 + 1];
-            cur_fz[i] += correction * tangent_[i * 3 + 2];
+            const int i = rows_[j];
+            cur_fx[i] += correction * tangent_[j * 3 + 0];
+            cur_fy[i] += correction * tangent_[j * 3 + 1];
+            cur_fz[i] += correction * tangent_[j * 3 + 2];
         }
     }
 }
@@ -197,7 +214,10 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx)
 void BandLBFGS::build(const cpu::BuildContext& ctx)
 {
     auto& band = band_of(ctx, "BandLBFGS");
-    const int dim = band.size() * band.frame(0).nlocal() * 3;
+    rows_.build(band);
+    if (rows_.size() > std::numeric_limits<int>::max() / 3 / band.size())
+        throw std::invalid_argument("Band exceeds L-BFGS capacity");
+    const int dim = band.size() * rows_.size() * 3;
     // Each rank has the complete band, so the reduction is the identity.
     hist_ = std::make_unique<cpu::minimizer::LbfgsHistory>(memory_, dim, [](double v) { return v; });
     x_.resize(dim);
@@ -211,7 +231,7 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx)
 {
     auto& band = band_of(ctx, "BandLBFGS");
     const int n_img = band.size();
-    const int n = band.frame(0).nlocal();
+    const int n = rows_.size();
     const int dim = n_img * n * 3;
 
     if (ctx.at(ATV::path::Phase::convergence_check))
@@ -239,9 +259,10 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx)
         const AccReal* __restrict f_fy = f.span(kAtom_fy);
         const AccReal* __restrict f_fz = f.span(kAtom_fz);
         double im_max = 0.0;
-        for (int i = 0; i < n; ++i)
+        for (int j = 0; j < rows_.size(); ++j)
         {
-            const int b = (im * n + i) * 3;
+            const int i = rows_[j];
+            const int b = (im * n + j) * 3;
             x_[b + 0] = f_x[i];
             x_[b + 1] = f_y[i];
             x_[b + 2] = f_z[i];
@@ -277,9 +298,10 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx)
         StorageReal* __restrict f_x = f.span(kAtom_x);
         StorageReal* __restrict f_y = f.span(kAtom_y);
         StorageReal* __restrict f_z = f.span(kAtom_z);
-        for (int i = 0; i < n; ++i)
+        for (int j = 0; j < rows_.size(); ++j)
         {
-            const int b = (im * n + i) * 3;
+            const int i = rows_[j];
+            const int b = (im * n + j) * 3;
             f_x[i] = x_[b + 0] + scale * dir_[b + 0];
             f_y[i] = x_[b + 1] + scale * dir_[b + 1];
             f_z[i] = x_[b + 2] + scale * dir_[b + 2];
