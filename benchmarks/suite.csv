@@ -214,3 +214,4 @@ md.fix-move-rotate,molecular-dynamics/prescribed-rotation-about-a-fixed-axis,LAM
 md.rpmd-pile,molecular-dynamics/rpmd-pile-contraction,Closed form,--size 37 --steps 100
 md.pair-ufm,force-fields/uhlenbeck-ford-reference-fluid,LAMMPS,--size 37 --threads 1
 component.pair.lj-cut-soft,force-fields/pair-specific-soft-core-lennard-jones-lj-cut-soft,LAMMPS,--threads 1
+scf.uks-tddft-forces,excited-states/uks-lsda-tddft-total-forces,PySCF,--threads 1

@@ -2105,6 +2105,54 @@ result = scf.UKSTDDFT(mf).solve(5)
 print(result.energy_ev)  # approximately 7.621, 7.642, 7.642, 8.386, 8.386 eV
 ```
 
+### Total forces on an excited radical
+
+Use `calc_forces` to differentiate the sum of the ground energy and one
+spin-conserving excitation. The water radical cation has five alpha and
+four beta electrons. State zero selects its lowest excitation.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+xyz = np.array([[0.05, 0.02, 0.11], [0.03, 0.80, -0.47], [-0.06, -0.72, -0.51]])
+for key, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(key, column.copy())
+frame["atoms"] = atoms
+
+mf = atv.scf.UKS("STO-3G", 5, 4, "LSDA", charge=1, max_iter=200)
+mf.set_init_guess("minao")
+mf.set_convergence(1e-11, 1e-9)
+mf.set_grid(99, 770)
+td = atv.scf.TDDFT(mf)
+forces = td.calc_forces(frame, state=0)
+print(forces)  # eV/Å
+```
+
+The call solves a fresh UKS reference at the supplied geometry. The Frame
+and any earlier solution of `mf` stay intact. You can also use
+`atv.scf.UKSTDDFT(mf)`. The returned NumPy array has shape `(N, 3)` and
+uses Frame force units (Ha/bohr for `electron`). To get a spectrum, run
+`mf.calc_energy(frame)` before `td.solve(n_states)`.
+
+`set_grid(n_radial, n_angular)` selects an unpruned SG0 grid with
+`n_radial` radial shells per atom and `n_angular` Lebedev points per shell.
+The radial count must be positive. The supported angular counts are 6, 38, 50, 86, 110, 194,
+266, 302, 350, 434, 590, 770 and 1454. Invalid counts raise `ValueError` and
+leave the grid and reference intact. The grid uses Treutler radial scaling
+and the original Becke adjustment on Bragg radii. The default is `"Fine"`.
+
+After changing the grid, run `mf.calc_energy(frame)` again before calling
+`UKSTDA.solve` or `TDDFT.solve`. Calling `td.calc_forces(frame)` still
+solves its own reference. See the [response tutorial](../tutorial/methods/scf-tddft.md#isolated-uks-forces)
+for the isolation criterion and restrictions.
+
 **Molecular ωB97X.** Select the original 2008 range-separated hybrid with
 `xc="WB97X"` for RKS or UKS. Dispersion-corrected variants and VV10
 are outside this model. For an open-shell OH radical, specify the two

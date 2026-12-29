@@ -231,3 +231,4 @@ scf.ci-roots,cpu,"40 waters, STO-3G RHF + CAS(4e,9o), 3 roots and spin",1,AMD EP
 md.fix-move-rotate,cpu,"46656 LJ atoms with 512 rotating, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.651565,LAMMPS 2025-07-22 Update 4,1.62721,2.50,64a6a5664,2026-12-29
 md.pair-ufm,cpu,50653 atoms,1,AMD EPYC 9655 96-Core Processor,0.0505058,LAMMPS 20250722 update 4,0.0663785,1.31,501aac338,2026-12-29
 component.pair.lj-cut-soft,cpu,"46,656 atoms, typed dimers at density 0.8, 20 pair evaluations",1,AMD EPYC 9655 96-Core Processor,0.199804,LAMMPS 22 Jul 2025 update 4,0.25505,1.28,63b6aac4d,2026-12-29
+scf.uks-tddft-forces,cpu,"C5H7 doublet, 12 atoms, STO-3G LSDA 99x770, state 1",1,AMD EPYC 9655 96-Core Processor,18.9372,PySCF 2.15.1,93.2308,4.92,2c4d4ea80,2026-12-29

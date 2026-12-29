@@ -617,7 +617,8 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
             nb::arg("n_radial"), nb::arg("n_angular"),
             "Use an unpruned SG0 grid with n_radial >= 1 shells per atom and exactly n_angular "
             "Lebedev points per shell (6, 38, 50, 86, 110, 194, 266, 302, 350, 434, 590, 770 or 1454). "
-            "Invalid counts raise ValueError and leave the grid unchanged.")
+            "Invalid counts raise ValueError and leave the grid unchanged. "
+            "Changing the grid requires a fresh SCF before response solves.")
         .def_prop_ro(
             "n_radial", [](const Handle& self) { return self.method.n_radial(); },
             "Number of radial shells per atom for SG0.")
@@ -2274,6 +2275,25 @@ void bind_scf(nb::module_& m)
         .def(
             "__init__", [](Response* self, MethodHandle<UKS>& mf) { new (self) Response{&mf}; }, nb::arg("mf"),
             nb::keep_alive<1, 2>())
+        .def(
+            "calc_forces",
+            [](const Response& self, const nb::object& frame, int state) {
+                const auto* mf = std::get_if<MethodHandle<UKS>*>(&self.reference);
+                if (!mf)
+                    throw std::invalid_argument("TDDFT::calc_forces requires UKS");
+                auto ref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*ref);
+                std::vector<double> values;
+                {
+                    nb::gil_scoped_release release;
+                    values = ATV::cpu::scf::TDDFT<UKS>((*mf)->method).calc_forces(work, state);
+                }
+                return to_force_array(values);
+            },
+            nb::arg("frame"), nb::arg("state") = 0,
+            "Return analytic forces on E_UKS + omega for an isolated zero-based LSDA root "
+            "as an owned (N,3) float64 array in Frame units. A fresh all-electron vacuum "
+            "UKS solve leaves the retained reference and Frame unchanged.")
         .def(
             "cvs",
             [](const Response& self, int n_states, int n_core, ExcitationChannel channel) {

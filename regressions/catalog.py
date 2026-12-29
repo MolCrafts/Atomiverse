@@ -445,6 +445,20 @@ def _cis(state: int):
     return solve
 
 
+def _uks_tddft(frame, want):
+    """Lowest spin-conserving excitation of the water cation."""
+    reference = atv.scf.UKS("STO-3G", 5, 4, "LSDA", charge=1, max_iter=200)
+    reference.set_convergence(1e-11, 1e-9)
+    reference.set_init_guess("minao")
+    reference.set_grid(99, 770)
+    reference.calc_energy(frame)
+    excited = atv.scf.TDDFT(reference)
+    frame.meta["energy"] += excited.solve(1).energy_ev[0]
+    if FORCE in want:
+        for k, column in zip("xyz", excited.calc_forces(frame).T, strict=True):
+            frame["atoms"].insert("f" + k, column.copy())
+
+
 def _d4(frame, want):
     method = atv.scf.D4()
     if FORCE in want:
@@ -1222,6 +1236,7 @@ METHODS = [
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("ubse", water, energy_only(_ubse), frozenset({SYMMETRY}), (_HF,)),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
+    Method("uks-tddft-forces", water, _uks_tddft, frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
     # plane waves
