@@ -19,6 +19,7 @@ atv_perf_cases(SOURCES md/lj_pme_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR KSPACE 
 atv_perf_cases(SOURCES md/lj_pme_cuda.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR KSPACE FP64)
 atv_perf_cases(SOURCES md/multi_gpu.cu md/multi_gpu_md.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/nacl_ewald.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES md/pair_table_spline_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/residency.cu REQUIRES CUDA MD KSPACE EVALUATE MINIMIZER)
 atv_perf_cases(SOURCES md/sw_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE MOLPY)
 atv_perf_cases(SOURCES md/virtual_sites_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)

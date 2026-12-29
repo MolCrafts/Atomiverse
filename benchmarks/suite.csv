@@ -1,0 +1,2 @@
+case,roadmap,program,options
+md.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline,LAMMPS,--threads 1
