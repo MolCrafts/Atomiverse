@@ -43,6 +43,11 @@
 ::: ATV::cpu::md::ClassicalPolarization
 ::: ATV::cpu::md::ConstPotBO
 ::: ATV::cpu::md::DeformWiggle
+::: ATV::cpu::md::DeformWiggle::amplitude
+::: ATV::cpu::md::DeformWiggle::axis
+::: ATV::cpu::md::DeformWiggle::elapsed_steps
+::: ATV::cpu::md::DeformWiggle::period
+::: ATV::cpu::md::DeformWiggle::remap
 ::: ATV::cpu::md::DipoleElectrodeJoint
 ::: ATV::cpu::md::FixAddForce
 ::: ATV::cpu::md::FixAveForce
