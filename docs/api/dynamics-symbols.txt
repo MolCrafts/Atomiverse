@@ -98,6 +98,7 @@
 ::: ATV::cpu::minimizer::Minimize
 ::: ATV::cpu::minimizer::SteepestDescent
 ::: ATV::cpu::PairBornGauss
+::: ATV::cpu::PairColloid
 ::: ATV::cpu::PairCoulSoft
 ::: ATV::cpu::PairDpd
 ::: ATV::cpu::PairE3B

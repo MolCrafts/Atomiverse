@@ -139,6 +139,8 @@ MieCut = _cpp.PairMieCut
 
 #: SDK 9–6 with explicit cross coefficients and optional energy shift.
 SDK = _cpp.PairSDK
+#: Integrated Lennard-Jones spheres and points with explicit cross coefficients.
+Colloid = _cpp.PairColloid
 #: Additive explicit three-body water correction for consecutive O,H,H tags.
 E3B = _cpp.PairE3B
 #: Linear or cubic spline lookup of energy and F/r on a squared-distance grid.
@@ -216,6 +218,7 @@ __all__ = [
     "Born",
     "BornGauss",
     "Buck",
+    "Colloid",
     "CoulCut",
     "CoulDSF",
     "CoulSlaterCut",

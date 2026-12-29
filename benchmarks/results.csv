@@ -73,6 +73,7 @@ md.gb-obc2,cpu,"70,936 atoms",,,,OpenMM,,4.01,,2026-12-27
 md.gb-obc2,cuda,"70,936 atoms",,,,OpenMM,,8.89,,2026-12-27
 md.lj-pme,cpu,"50,653 atoms",,,,LAMMPS 20250722,,7.48,,2026-12-27
 md.nanotube-stretch,cpu,"46,656 sites, four-bead chains, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.424087,LAMMPS 22 Jul 2025 Update 4,1.24801,2.94,c33979f19,2026-12-29
+md.pair-colloid,cpu,"50653 atoms, ternary colloid liquid, 8.5 Å cutoff, 4 force evaluations",1,AMD EPYC 9655 96-Core Processor,0.129911,LAMMPS 2025.7.22.4.0,0.287076,2.21,c9572a65c,2026-12-29
 md.sw,cpu,,,,,LAMMPS,,1.40,,2026-12-27
 md.temp-rescale,cpu,"46,656 LJ atoms, density 0.8, 100 steps, rescale every 10",1,AMD EPYC 9655 96-Core Processor,0.747794,LAMMPS 2025-07-22,1.35092,1.81,11ff24269,2026-12-29
 md.virtual-sites,cpu,"48,668 sites",,,,LAMMPS,,1.16,,2026-12-27

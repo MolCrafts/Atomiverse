@@ -33,6 +33,7 @@ atv_perf_cases(SOURCES md/nacl_ewald.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUAT
 atv_perf_cases(SOURCES md/nanotube_stretch_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/pair_born_gauss_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/opes_1d_cpu.cpp REQUIRES PATH MD POTENTIALS NEIGHBOR FP64)
+atv_perf_cases(SOURCES md/pair_colloid_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/pair_table_spline_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/pair_ufm_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/recenter_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)

@@ -3362,6 +3362,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `pair.ZBL(inner, outer)` | [Screened nuclear repulsion](#zbl-nuclear-repulsion) from atomic numbers |
 | `set_evaluator` | `pair.LJPirani(alpha, beta, gamma, rm, epsilon, cutoff)` | [Improved Lennard-Jones potential](#pirani-pairs) with a variable exponent |
 | `set_evaluator` | `pair.MieCut(epsilon, sigma, n, m, cutoff)` | [Normalized Mie potential](#mie-pairs) with optional energy shift and per-type mixing |
+| `set_evaluator` | `pair.Colloid(coeffs, cutoff, shift=False, special=(1, 1, 1))` | [Integrated colloid interactions](#integrated-colloid-interactions) between spheres and points |
 | `set_evaluator` | `pair.UhlenbeckFord(epsilon, sigma, cutoff)` | [Repulsive reference fluid](#uhlenbeckford-reference-fluid) with geometric mixing and optional energy shift |
 | `set_evaluator` | `pair.Table(radii, energy, force, length)` | [Linear or cubic pair tables](#pair-tables) with independent energy and radial force columns |
 | `set_evaluator` | `pair.Morse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
@@ -3762,6 +3763,62 @@ driver = Evaluate(device="cpu", units="metal")
 driver.set_evaluator(Fourier(K=[2], C0=[3], C1=[6], C2=[1]))
 driver.run(frame)
 print(frame.meta["energy_angle"])
+```
+
+#### Integrated colloid interactions
+
+Use `atv.potentials.pair.Colloid` with local `Evaluate` or `MD` to model
+uniform solid spheres and point particles. The
+[Everaers–Ejtehadi interaction](https://doi.org/10.1103/PhysRevE.67.041710)
+integrates a Lennard-Jones 12–6 potential over the volume of each sphere.
+A zero diameter denotes a point. Two points interact with well depth
+$A/144$ and zero crossing $\sigma$.
+
+Supply each unordered pair of `type_id` values from zero through the largest
+type exactly once. Each row gives `(A, sigma, diameter_i, diameter_j)` and
+optionally a fifth value overriding the center cutoff. In metal units the
+Hamaker constant $A$ is in eV and lengths are in Å. Use positive `sigma`,
+nonnegative diameters and equal diameters on a diagonal row. Explicit cross
+rows let you choose point–sphere interactions without mixing diameters.
+
+Both the cutoff and the center separation of interacting sites must exceed
+$(d_i+d_j)/2$. The energy and force vanish at and beyond the cutoff.
+With `shift=True`, each row subtracts its own cutoff energy inside that
+radius and leaves the force unchanged. The three `special` weights in
+$[0,1]$ multiply the resulting energy and force for 1–2, 1–3 and 1–4
+bonded neighbors. A zero weight excludes that pair.
+
+This periodic example places a point 1.75 Å from a sphere's center.
+The read-only `pair.cutoff` gives the largest resolved cutoff.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(14.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("x", np.array([1.0, 2.75]))
+atoms.insert("y", np.full(2, 2.0))
+atoms.insert("z", np.full(2, 3.0))
+frame["atoms"] = atoms
+
+coeffs = {
+    (0, 0): (144, 1, 0, 0, 3),
+    (0, 1): (71, 0.94, 0, 1.2, 3.2),
+    (1, 1): (38, 0.95, 1.2, 1.2),
+}
+pair = atv.potentials.pair.Colloid(coeffs, cutoff=4, shift=True, special=(1, 1, 1))
+driver = atv.Evaluate(device="cpu", units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
+driver.set_evaluator(pair)
+driver.run(frame)
+print(frame.meta["energy_pair"])  # about -0.129278 eV
 ```
 
 #### Born repulsion and a Gaussian well
