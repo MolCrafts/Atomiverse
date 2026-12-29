@@ -1481,11 +1481,10 @@ void bind_scf(nb::module_& m)
            "Construct with basis-set name, the spin-up (alpha) and spin-down "
            "(beta) electron counts, molecular charge [e], SCF tolerance on "
            "the energy change per iteration [Hartree] and the iteration cap. "
-           "n_alpha - n_beta = M - 1 for spin multiplicity M = 2S + 1 "
-           "(1 singlet, 2 doublet, 3 triplet), and n_alpha + n_beta must "
-           "equal N_e = sum(Z - N_core) - charge. An occupation "
-           "mismatch raises ValueError at run() / forces(), when the frame "
-           "fixes N_e. An unknown basis name raises ValueError here.")
+           "n_alpha - n_beta = 2 M_s, with either sign allowed. "
+           "n_alpha + n_beta must equal N_e = sum(Z - N_core) - charge. "
+           "An occupation mismatch raises ValueError at calc_energy(frame) "
+           "or calc_forces(frame). An unknown basis name raises ValueError here.")
         .def_prop_ro(
             "n_alpha", [](const MethodHandle<UHF>& self) { return self.method.n_alpha(); },
             "Spin-up electron count fixed at construction (read-only).")

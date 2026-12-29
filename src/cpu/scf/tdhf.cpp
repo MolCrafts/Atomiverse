@@ -1983,7 +1983,8 @@ RealMatrix sf_cis_A(const SfSpin& from, const SfSpin& to, const xt::xtensor<doub
 // Both members have the same metric and residual at the reported real pole.
 std::vector<double> sf_roots(const RealMatrix& matrix, std::size_t forward, bool tda)
 {
-    RealVector wr, wi;
+    RealVector wr;
+    RealVector wi;
     RealMatrix vectors;
     if (tda)
     {
@@ -1991,7 +1992,9 @@ std::vector<double> sf_roots(const RealMatrix& matrix, std::size_t forward, bool
         wi = xt::zeros<double>({forward});
     }
     else
+    {
         linalg::eig_nonsymmetric(matrix, wr, wi, &vectors, "SfTDHF::solve");
+    }
 
     const RealMatrix applied = xt::linalg::dot(matrix, vectors);
     std::vector<double> roots;
@@ -2085,8 +2088,10 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
     const auto roots = sf_roots(matrix, p, tda);
     const auto count = static_cast<std::size_t>(n_states);
     if (roots.size() < count)
+    {
         throw std::runtime_error("SfTDHF::solve: only " + std::to_string(roots.size()) +
                                  " positive real roots of positive norm (need " + std::to_string(count) + ")");
+    }
 
     ExcitedStatesResult out;
     out.channel = ExcitationChannel::triplet;
