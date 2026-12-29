@@ -8,33 +8,32 @@ namespace
 using namespace ATV::cpu::scf;
 using internal::UhfPolarizability;
 
-class UhfPolarizabilityTest : public ::testing::Test
+const RealMatrix c = {{1., 0.}, {0., 1.}};
+const RealVector eps = {0., 2.};
+const RealVector occ = {1., 0.};
+
+void prepare_model(internal::IntegralWorkspace& ints, internal::ExactJK& jk)
 {
-  protected:
+    // Orthonormal two-orbital model. (00|00)=0.6, (11|00)=0.4,
+    // (10|10)=0.1, with all chemist's permutations.
+    ints.n_basis = 2;
+    ints.Hcore = {{0., 0.}, {0., 2.}};
+    ints.ERI = xt::zeros<double>({2, 2, 2, 2});
+    ints.ERI(0, 0, 0, 0) = 0.6;
+    ints.ERI(1, 1, 0, 0) = ints.ERI(0, 0, 1, 1) = 0.4;
+    for (int i = 0; i < 2; ++i)
+    {
+        for (int j = 0; j < 2; ++j)
+            ints.ERI(i, 1 - i, j, 1 - j) = 0.1;
+    }
+    jk.prepare(ints.view());
+}
+
+TEST(UhfPolarizability, ApplyCouplesSpinsOnlyByCoulomb)
+{
     internal::IntegralWorkspace ints;
     internal::ExactJK jk;
-    const RealMatrix c = {{1., 0.}, {0., 1.}};
-    const RealVector eps = {0., 2.};
-    const RealVector occ = {1., 0.};
-
-    void SetUp() override
-    {
-        // Orthonormal two-orbital model. (00|00)=0.6, (11|00)=0.4,
-        // (10|10)=0.1, with all chemist's permutations.
-        ints.n_basis = 2;
-        ints.Hcore = {{0., 0.}, {0., 2.}};
-        ints.ERI = xt::zeros<double>({2, 2, 2, 2});
-        ints.ERI(0, 0, 0, 0) = 0.6;
-        ints.ERI(1, 1, 0, 0) = ints.ERI(0, 0, 1, 1) = 0.4;
-        for (int i = 0; i < 2; ++i)
-            for (int j = 0; j < 2; ++j)
-                ints.ERI(i, 1 - i, j, 1 - j) = 0.1;
-        jk.prepare(ints.view());
-    }
-};
-
-TEST_F(UhfPolarizabilityTest, ApplyCouplesSpinsOnlyByCoulomb)
-{
+    prepare_model(ints, jk);
     const SlaterDeterminant det(c, eps, occ, 1, c, eps, occ, 1);
     const UhfPolarizability response(det, ints.view(), jk);
     // Helgaker, Jørgensen and Olsen, ch. 10. Physical gap = 2 + 2(0.4) - 0.1 - 0.6.
@@ -47,16 +46,22 @@ TEST_F(UhfPolarizabilityTest, ApplyCouplesSpinsOnlyByCoulomb)
     EXPECT_NEAR(y(3), 1.8, 1e-14);
 }
 
-TEST_F(UhfPolarizabilityTest, ApplyCancelsOneElectronSelfInteraction)
+TEST(UhfPolarizability, ApplyCancelsOneElectronSelfInteraction)
 {
+    internal::IntegralWorkspace ints;
+    internal::ExactJK jk;
+    prepare_model(ints, jk);
     const SlaterDeterminant det(c, eps, occ, 1, c, eps, {0., 0.}, 0);
     const UhfPolarizability response(det, ints.view(), jk);
     // With no beta electrons, the J-K gap shift cancels the induced term exactly.
     EXPECT_NEAR(response.apply({1.})(0), 2., 1e-14);
 }
 
-TEST_F(UhfPolarizabilityTest, ConstructorRejectsInvalidReferences)
+TEST(UhfPolarizability, ConstructorRejectsInvalidReferences)
 {
+    internal::IntegralWorkspace ints;
+    internal::ExactJK jk;
+    prepare_model(ints, jk);
     const SlaterDeterminant restricted(c, eps, occ, 1);
     const SlaterDeterminant fractional(c, eps, {0.5, 0.5}, 1, c, eps, occ, 1);
     const SlaterDeterminant full(c, eps, {1., 1.}, 2, c, eps, {1., 1.}, 2);

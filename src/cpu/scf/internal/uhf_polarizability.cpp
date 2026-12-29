@@ -47,8 +47,10 @@ UhfPolarizability::UhfPolarizability(const SlaterDeterminant& det, IntegralView 
         const auto& f = det.occupations(spin);
         const auto no = static_cast<std::size_t>(det.n_electrons(spin));
         for (std::size_t i = 0; i < f.size(); ++i)
+        {
             if (f(i) != (i < no ? 1.0 : 0.0))
                 throw std::invalid_argument("Polarizability requires integer Aufbau occupations");
+        }
         size += no * (f.size() - no);
     }
     if (!size)
@@ -76,6 +78,7 @@ UhfPolarizability::UhfPolarizability(const SlaterDeterminant& det, IntegralView 
         occ_[s] = xt::view(c, xt::all(), xt::range(0, no));
         virt_[s] = xt::view(c, xt::all(), xt::range(no, m));
         for (int a = no; a < m; ++a)
+        {
             for (int i = 0; i < no; ++i)
             {
                 const double gap = eps(a) - eps(i);
@@ -83,6 +86,7 @@ UhfPolarizability::UhfPolarizability(const SlaterDeterminant& det, IntegralView 
                     throw std::runtime_error("Polarizability requires positive finite UHF orbital gaps");
                 gaps_(index++) = gap;
             }
+        }
     }
 }
 
@@ -174,7 +178,7 @@ xt::xtensor<double, 2> UhfPolarizability::solve(const MultipoleIntegrals& moment
     RealVector b = RealVector::from_shape({batch * n});
     for (std::size_t k = 0; k < diag.size(); ++k)
         diag(k) = gaps_(k % n);
-    const double min_gap = *std::min_element(gaps_.begin(), gaps_.end());
+    const double min_gap = *std::ranges::min_element(gaps_);
     xt::xtensor<double, 2> u = xt::zeros<double>(rhs.shape());
     constexpr double tolerance = 1e-10;
     for (std::size_t q = 0; q < 3; q += batch)

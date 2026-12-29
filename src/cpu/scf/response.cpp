@@ -308,8 +308,10 @@ xt::xtensor<double, 2> Polarizability<UHF>::run() const
         pack.external_field != std::array<double, 3>{})
         throw std::invalid_argument("Polarizability: use nonrelativistic all-electron UHF in field-free vacuum");
     if (mf.mom() != MomStyle::Off || mf.is_cpmd() || mf.is_xl_bomd())
+    {
         throw std::invalid_argument(
             "Polarizability: run stationary Aufbau UHF without occupation locking or propagation");
+    }
 
     internal::ExactJK local;
     const auto* jk = mf.post_hf_coulomb_cache_();
