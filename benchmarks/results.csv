@@ -123,7 +123,7 @@ scf.fci,cpu,5 atoms,,,,PySCF,,3.80,,2026-12-27
 scf.fci,cuda,5 atoms,,,,PySCF,,15.91,,2026-12-27
 scf.g0w0,cpu,11 waters,,,,PySCF,,2.58,,2026-12-27
 scf.ghf,cpu,73 atoms,8,,,PySCF 2.15.1,,1.15,,2026-12-27
-scf.ghf-direct-spinor,cpu,"8 HCl, Cartesian 6-31G*, contracted X2C-1e",1,AMD EPYC 9655 96-Core Processor,65.7724,PySCF 2.15.1,55.1791,0.84,8efb51c4e,2026-12-29
+scf.ghf-direct-spinor,cpu,"8 HCl, Cartesian 6-31G*, contracted X2C-1e",1,AMD EPYC 9655 96-Core Processor,59.6578,PySCF 2.15.1,53.6051,0.90,b867ca84a,2026-12-29
 scf.hf-damping,cpu,16 waters,,,,PySCF 2.15.1,,1.54,,2026-12-27
 scf.hf-diis,cpu,16 waters,,,,PySCF,,2.20,,2026-12-27
 scf.hf-ecp,cpu,12 atoms,,,,PySCF 2.15.1,,1.40,,2026-12-27
