@@ -243,6 +243,53 @@ Far from SCF, large coefficients can overshoot.
 near \(10^{-4}\) residual. Intended use: ADIIS/EDIIS first, then **permanent**
 switch to CDIIS when \(\max|e|\) falls below a threshold.
 
+### Checking the RHF residual
+
+For RHF, `residual_tol` bounds the Frobenius norm of $e_i$ above.
+Both the threshold and `diis_error` use Hartree regardless of the Frame unit style.
+The read-only property `diis_error` gives the value measured at the last
+accepted convergence check, before the final density update is reflected
+in a new Fock matrix. Reading it before a solve or after a failed or
+unconverged call raises `RuntimeError`.
+
+For a closed-shell projector the occupied–virtual and virtual–occupied
+blocks contribute equally, so $\|e_i\|_F = \sqrt{2}\,\|2 C_{\rm vir}^T F_i C_{\rm occ}\|_F$.
+Use this factor when comparing to an orbital gradient at the same density.
+A further diagonalization can change that density.
+
+This example moves the second oxygen of eight parallel waters by
+$10^{-4}$ Bohr along $z$. The energy should be about −599.694935923 Ha.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(52.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1] * 8, dtype=np.uint32))
+atoms.insert("mass", np.tile([15.999, 1.008, 1.008], 8))
+atoms.insert("x", np.repeat(4.0 * np.arange(8), 3))
+atoms.insert("y", np.tile([0.0, 0.7572, -0.7572], 8))
+z = np.tile([0.1173, -0.4692, -0.4692], 8)
+z[3] += 1e-4 / 1.8897261245650618
+atoms.insert("z", z)
+frame["atoms"] = atoms
+
+mf = atv.scf.RHF("STO-3G", charge=0, tol=1e-11, max_iter=200)
+mf.set_init_guess("minao")
+mf.set_diis(8, start=1)
+mf.set_damping(0.0)
+mf.set_level_shift(0.0)
+mf.set_convergence(mf.tol, residual=1e-8)
+result = mf.calc_energy(frame)
+if not result.converged:
+    raise RuntimeError("Water chain did not converge")
+print(result.energy_ha, result.iterations, mf.diis_error)
+```
+
 ### Practice
 
 ```cpp

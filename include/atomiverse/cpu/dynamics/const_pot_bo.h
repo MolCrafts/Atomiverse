@@ -153,9 +153,9 @@ class ConstPotBO : public cpu::Component
     /// @return True for the four-argument constructor.
     [[nodiscard]] bool provides_energy() const override { return alpha_ > 0; }
 
-    /// @brief Invalidate the initial charges and forces after a screening change.
-    /// @return Revision of the Thomas–Fermi parameters.
-    [[nodiscard]] std::uint64_t force_revision() const override { return screening_revision_; }
+    /// @brief Refresh initial charges and forces after screening or image range changes.
+    /// @return Revision of the electrode interaction parameters.
+    [[nodiscard]] std::uint64_t force_revision() const override { return force_revision_; }
 
     /// @brief Declares the mid-step charge rewrite; `launch` posts
     ///        `ChargePacker` through `ctx.md.comm->forward_comm`.
@@ -353,7 +353,7 @@ class ConstPotBO : public cpu::Component
     Solver solver_ = Solver::Cholesky;
     double tol_ = 1e-10;
     int max_iter_ = 500;
-    std::uint64_t screening_revision_ = 0;
+    std::uint64_t force_revision_ = 0;
     double l_tf_ = 0.0;
     double site_density_ = 0.0;
     std::vector<double> site_volume_;

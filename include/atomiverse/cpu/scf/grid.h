@@ -80,7 +80,9 @@ struct MolecularGrid
     /// @param natm  Number of atoms.
     /// @param level Named grid quality level.
     /// @param radial_points Radial point count (only used for `GridLevel::SG0`).
-    /// @param angular_points Angular point count (only used for `GridLevel::SG0`).
+    /// @param angular_points Lebedev points per SG0 shell. Supported counts are
+    ///        6, 38, 50, 86, 110, 194, 266, 302, 350, 434, 590, 770 and 1454.
+    /// @throws std::invalid_argument for an unsupported SG0 point count.
     MolecularGrid(const native::Atom* atoms, int natm, GridLevel level, int radial_points = 50,
                   int angular_points = 110);
 };
@@ -100,8 +102,7 @@ struct MolecularGrid
 /// @param radial_index Zero-based index of the radial shell.
 /// @param n_radial     Total number of radial shells for this atom.
 /// @param uniform_order Angular order to return for ::GridLevel::SG0.
-/// @return Lebedev angular order; one of
-///         {6, 38, 50, 86, 110, 194, 302, 590, 770}.
+/// @return Lebedev point count after pruning, or the supplied uniform count for SG0.
 int lebedev_order_for_shell(GridLevel level, int Z, double r, double R, int radial_index, int n_radial,
                             int uniform_order);
 

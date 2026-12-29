@@ -35,6 +35,15 @@ TEST(CG, LaunchStopsAtOriginWhenLineSearchFails)
     opt_test::expect_failed_line_search_stops_at_origin(cg, "cg_line_search_failed");
 }
 
+TEST(CG, LaunchRetriesAlongForceAfterRejectedHistoryStep)
+{
+    for (auto formula : {minimizer::CGFormula::PolakRibierePlus, minimizer::CGFormula::FletcherReeves})
+    {
+        cpu::minimizer::CG cg{0.01, formula};
+        opt_test::expect_steepest_retry(cg);
+    }
+}
+
 TEST(CG, LaunchLeavesAcceptedTrialForcesForReuse)
 {
     opt_test::expect_accepted_trial_forces_reused<cpu::minimizer::CG>();
