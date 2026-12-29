@@ -199,10 +199,12 @@ TEST(KpointHf, KrhfAssemblePreservesBlochPhaseAcrossCellBoundary)
     }
 }
 
-/// Two hydrogen atoms in a 4 bohr cube, on a 2×1×1 mesh with or without Γ.
-class KpointHfMesh : public ::testing::TestWithParam<std::pair<bool, double>>
+namespace
 {
-  protected:
+
+/// Two hydrogen atoms in a 4 bohr cube, on a 2×1×1 mesh with or without Γ.
+struct KpointHfMesh : ::testing::TestWithParam<std::pair<bool, double>>
+{
     KpointHfMesh() : mesh{{2, 1, 1}, GetParam().first, /*time_reversal=*/false}, energy(GetParam().second)
     {
         for (int i = 0; i < 2; ++i)
@@ -218,6 +220,8 @@ class KpointHfMesh : public ::testing::TestWithParam<std::pair<bool, double>>
     ATV::electronic::MonkhorstPack mesh;
     double energy; ///< [Ha]
 };
+
+} // namespace
 
 TEST_P(KpointHfMesh, KrhfCycleEnergyMatchesPyscf)
 {
