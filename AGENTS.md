@@ -358,12 +358,13 @@ isolated environment and needs no Rust toolchain.
   changes. Read the [roadmap](docs/roadmap/index.md) before planning work on
   a method. Reuse existing rows, require evidence for claims and update the
   row in the same commit as the code, tests and docs. The commit hook runs
-  `molci roadmap verify`. Render the map on `dev` only.
+  `molci roadmap verify`. Never render the map by hand: every merge into
+  `master` does it there (`.github/workflows/roadmap.yml`).
 
 ## Workflow
 
 Develop on `dev`; worktrees branch off `dev`. `dev` takes direct pushes. `master` is the
-released state: it takes only pull requests from `dev`, never a commit of its own. Where
+released state: it takes only pull requests from `dev`, never a commit of its own but the drawn roadmap. Where
 they differ, `dev` describes the current behaviour. A contributor without write access
 opens a pull request against `dev`.
 

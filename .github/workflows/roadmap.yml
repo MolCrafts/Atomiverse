@@ -1,0 +1,38 @@
+# After every merge into master, draws the roadmap of the README and the manual
+# anew. master takes only pull requests, so the drawing comes in through a small
+# one that this workflow opens and merges itself. dev is never touched.
+name: roadmap
+on:
+  push:
+    branches: [master]
+permissions:
+  contents: read
+concurrency:
+  group: roadmap
+  cancel-in-progress: true
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: MolCrafts/molcrafts-ci/actions/setup-molci@v1
+      - run: molci roadmap render --out docs/assets/roadmap --readme README.md
+      - name: Bring the new map into master
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Render the roadmap from the current documents
+          BRANCH: roadmap-${{ github.run_id }}
+        run: |
+          git add README.md docs/assets/roadmap
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -m "$TITLE"
+          git push origin "$BRANCH"
+          gh pr create --base master --head "$BRANCH" --title "$TITLE" --body "Drawn by .github/workflows/roadmap.yml after a merge into master."
+          gh pr merge "$BRANCH" --squash --delete-branch
