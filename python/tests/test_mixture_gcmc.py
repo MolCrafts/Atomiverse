@@ -47,8 +47,8 @@ def _potential(epsilon=0.25):
     return pair.LJCut([pair.LJTypeCoeff(1, 1, 1, 1.1), pair.LJTypeCoeff(2, 2, epsilon, 0.9)], 2.5, energy_shift=True)
 
 
-def _chain(mu, seed, epsilon=0.25, *, mixed_moves=False):
-    chain = atv.montecarlo.GCMC(1, mu, 1, seed, units="lj")
+def _chain(mu, seed, epsilon=0.25, *, mixed_moves=False, temperature=1, units="lj"):
+    chain = atv.montecarlo.GCMC(temperature, mu, 1, seed, units=units)
     chain.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
     chain.set_evaluator(_potential(epsilon))
     mover = atv.montecarlo.InsertDeleteMove(2, 2, 1, allow_hosts=True)
@@ -184,3 +184,33 @@ def test_run_replaces_guest_and_moves_host_at_unchanged_length(guest_tag):
     np.testing.assert_array_equal(atoms["vx"], [2, 0])
     np.testing.assert_array_equal(atoms["charge"], [-0.5, 0])
     np.testing.assert_array_equal(atoms["ix"], [3, 0])
+
+
+@pytest.mark.parametrize("style", ["si", "lj"])
+def test_run_replaces_guest_in_destination_units(style):
+    # One run mass unit is 1 g/mol. The reduced reference uses twice that mass.
+    amu = 1e-3 / 6.02214076e23
+    mass = amu if style == "si" else 0.5
+    length = 1e-10 if style == "si" else 1.0
+    frame = _frame(1)
+    reference = atv.units.ReducedReference("guest pair", 2 * amu, 1e-10, 1e-21) if style == "lj" else None
+    atv.units.annotate(frame, style, reference=reference)
+    frame.box = molpy.Box.cube(8 * length)
+    atoms = frame["atoms"].copy()
+    atoms["mass"][:] = np.array([mass, 4 * mass])
+    for axis in "xyz":
+        atoms[axis][:] = np.asarray(atoms[axis]) * length
+    frame["atoms"] = atoms
+
+    # μ = kT ln(Λ³/V) in eV for T=300 K, m=1 amu, V=(8 Å)³. Both proposals accept.
+    chain = _chain(-0.16065898310293644, 7, epsilon=0, temperature=300, units="metal")
+    assert chain.run(frame, 2) == 2
+    assert chain.accepts("delete") == chain.accepts("insert") == 1
+    assert frame.meta["units_style"] == style
+    if reference is not None:
+        assert frame.meta["units_lj_identity"] == reference.identity
+        assert frame.meta["units_lj_mass_kg"] == reference.mass_kg
+    atoms = frame["atoms"]
+    assert list(atoms["tag"]) == [91, 92]
+    np.testing.assert_allclose(atoms["mass"], [4 * mass, mass], rtol=1e-12, atol=0)
+    assert atoms["x"][0] == pytest.approx(3 * length, rel=1e-12, abs=0)

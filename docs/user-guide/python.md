@@ -3171,7 +3171,9 @@ deletion, even if the final size is unchanged. The read-only
 
 The rebuilt block carries positions (`x`, `y`, `z`), velocities (`vx`, `vy`, `vz`),
 forces (`fx`, `fy`, `fz`), image counters (`ix`, `iy`, `iz`), `tag`, `charge`, `mass`
-and whichever of `type_id` and `atomic_number` you supplied. If you omit
+and whichever of `type_id` and `atomic_number` you supplied. Supply the guest
+mass in run units. The rebuilt block uses the frame's original units and
+reduced reference, including for host and guest masses. If you omit
 `tag`, the rebuilt block identifies survivors by their original zero-based
 row numbers. Missing image counters start at zero. New guests get a fresh
 tag, the configured mass and identity, and zero velocity, charge and image

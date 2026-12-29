@@ -199,10 +199,10 @@ run while the named verbs can sum to less.
 
 What comes back on the frame
 ---------------------------
-After a single-box ``MC.run()``, the same ``molpy.Frame`` holds the current
-configuration: positions [A], the box, and the last accepted energy in
-``frame.meta["energy"]`` in run energy units (bit-identical to ``current_energy()`` — a
-rejected trial's energy never survives). Semigrand sampling writes back ``type_id`` and physical
+After a single-box equilibrium ``MC.run()``, the same ``molpy.Frame`` holds the
+accepted positions, box and ``frame.meta["energy"]`` in the frame's original
+units. This also applies to masses in a rebuilt atoms block. The sampler's
+``current_energy()`` uses run units. Semigrand sampling writes back ``type_id`` and physical
 forces, including after a rejection. NVT, NPT and muVT return
 zeroed ``fx``/``fy``/``fz``. Velocities are left untouched
 (an inserted atom gets zero velocity), since nothing here moves in time.

@@ -115,7 +115,7 @@ nb::object array_column(const In* src, std::size_t n)
 /// Leave mutable columns to to_molpy so unset fields stay absent.
 ///
 /// @param frame_obj The `molpy.Frame` whose `atoms` block is replaced.
-/// @param work Accepted native Frame with the new rows.
+/// @param work Accepted Frame with the new rows in destination units.
 void rebuild_atoms_block(const nb::object& frame_obj, const cpu::Frame& work)
 {
     const auto n = static_cast<std::size_t>(work.nlocal());
@@ -395,23 +395,30 @@ class McHandle
     void write_back_(const nb::object& frame_obj, molrs::FrameRef& fref, bool deleted)
     {
         const auto rows = molrs::frame_block_n_rows(fref, "atoms");
-        if (deleted || rows != static_cast<std::int64_t>(work_.nlocal()))
+        const bool rebuild = deleted || rows != static_cast<std::int64_t>(work_.nlocal());
+        if (rebuild)
         {
             // Export generated tags and zero defaults even for deletion-only runs.
             for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz, kAtom_charge})
                 work_.span(key);
             work_.span(kAtom_tag);
             work_.span(kAtom_image);
-            rebuild_atoms_block(frame_obj, work_);
         }
         const bool semigrand = dynamic_cast<const cpu::mc::TransmutationMove*>(mover_.get()) != nullptr;
-        if (!semigrand)
+        // Only equilibrium chains have a mover. Kinetic events leave spectator forces alone.
+        if (mover_ && !semigrand)
         {
-            // Energy-only trials leave imported forces untouched, even on rows moved by deletion.
+            // Energy-only trials leave imported forces stale, even on rows moved by deletion.
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
                 std::fill_n(work_.span(key).data(), work_.nlocal(), 0);
         }
-        cpu::to_molpy(work_, fref);
+        // Mass is immutable in ordinary exports. Seed it from the same converted
+        // snapshot as the mutable columns when a deletion has reordered the rows.
+        const auto converted = cpu::internal::converted_for_export(work_, fref);
+        const auto& output = converted ? *converted : work_;
+        if (rebuild)
+            rebuild_atoms_block(frame_obj, output);
+        cpu::to_molpy(output, fref, false);
         if (semigrand)
         {
             nb::object atoms = frame_obj["atoms"];

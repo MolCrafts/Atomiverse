@@ -175,6 +175,24 @@ def test_kmc_rejects_invalid_rates(rate):
         StateTransitions([(0, 1, rate)])
 
 
+@pytest.mark.parametrize("forces", [{}, {"fx": 1.0, "fy": -2.0, "fz": 3.0}])
+def test_kmc_zero_events_preserves_spectator_forces(forces):
+    frame = _cubic_lattice_frame(1, 20.0)
+    frame.meta["kmc_state"] = 0
+    atoms = frame["atoms"].copy()
+    for key, value in forces.items():
+        atoms.insert(key, np.array([value]))
+    frame["atoms"] = atoms
+    driver = KMC(seed=17, units="lj")
+    driver.set_event(StateTransitions([(0, 1, 2.0)]))
+    driver.set_selector(LinearEventSelector())
+    assert driver.run(frame, n_events=0) == 0
+    atoms = frame["atoms"]
+    assert {"fx", "fy", "fz"}.intersection(atoms.keys()) == forces.keys()
+    for key, value in forces.items():
+        np.testing.assert_array_equal(atoms[key], [value])
+
+
 def test_kmc_inherits_mc_run_and_stops_at_an_absorbing_state():
     frame = _cubic_lattice_frame(1, 20.0)
     frame.meta["kmc_state"] = 0
