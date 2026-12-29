@@ -1,9 +1,12 @@
 #pragma once
 #include "atomiverse/cpu/scf/rhf.h"
+#include <optional>
+#include <variant>
 
 namespace ATV::cpu::scf
 {
-/// @brief Isolated post-RHF TS with relaxed Hirshfeld forces (H, C, O).
+class RKS;
+/// @brief Isolated post-SCF TS for H, C and O. Only RHF supplies relaxed forces.
 class TkatchenkoScheffler
 {
   public:
@@ -12,6 +15,15 @@ class TkatchenkoScheffler
     /// @param sr Dimensionless radius scale.
     /// @param damping Dimensionless Fermi steepness.
     TkatchenkoScheffler(RHF& hf, double sr, double damping);
+    /// @brief Borrow a neutral vacuum PBE/STO-3G reference on the Fine grid.
+    /// @param ks RKS method that outlives this property.
+    /// @param sr Dimensionless radius scale.
+    /// @param damping Dimensionless Fermi steepness.
+    TkatchenkoScheffler(RKS& ks, double sr, double damping);
+    /// @brief Solve RKS once and write the corrected energy in Frame units.
+    /// @param frame Isolated molecule in run units (default Å). Forces are unchanged.
+    /// @return Total [Ha] with the bare reference's convergence and iteration count.
+    electronic::EnergyResult calc_energy(Frame& frame);
     /// @brief Solve RHF and publish the corrected energy and forces.
     /// @param frame Isolated molecule in run units (default Å).
     /// @return RHF + TS energy [eV] and forces [eV/Å].
@@ -33,12 +45,14 @@ class TkatchenkoScheffler
         GradientResult total;                ///< TS alone [eV and eV/Å].
         xt::xtensor<double, 2> fixed_forces; ///< TS forces at fixed volumes [Ha/Bohr].
     };
-    /// @brief The dispersion part of the last `calc_forces`.
-    [[nodiscard]] const Correction& correction() const { return correction_; }
+    /// @brief The last successful correction. Energy-only results have empty force arrays.
+    [[nodiscard]] const Correction& correction() const;
 
   private:
-    RHF& hf_;
+    template <class Method>
+    auto calculate_(Method& method, Frame& frame);
+    std::variant<RHF*, RKS*> reference_;
     double sr_, damping_;
-    Correction correction_;
+    std::optional<Correction> correction_;
 };
 } // namespace ATV::cpu::scf

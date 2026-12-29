@@ -32,5 +32,6 @@
 #include "atomiverse/cpu/scf/rpa.h"
 #include "atomiverse/cpu/scf/solvent.h"
 #include "atomiverse/cpu/scf/tdhf.h"
+#include "atomiverse/cpu/scf/tkatchenko_scheffler.h"
 #include "atomiverse/cpu/scf/uhf.h"
 #include "atomiverse/cpu/scf/uks.h"

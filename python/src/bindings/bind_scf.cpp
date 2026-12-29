@@ -2084,6 +2084,44 @@ void bind_scf(nb::module_& m)
             "xc", [](const MethodHandle<RKS>& self) { return xc_name(self.method.xc(), XCScope::CpuMolecular); },
             "Exchange-correlation functional name fixed at construction "
             "(read-only).");
+    using TS = ATV::cpu::scf::TkatchenkoScheffler;
+    using RksTS = ReferenceRun<TS, MethodHandle<RKS>>;
+    const auto ts_result = [](const RksTS& self) -> const TS::Correction& {
+        if (!self.reference.completed)
+            throw std::logic_error("TS requires a successful calculation");
+        return self.solver.correction();
+    };
+    nb::class_<RksTS>(m, "TkatchenkoScheffler",
+                      "Post-SCF dispersion for neutral isolated H/C/O molecules. Retains the PBE/STO-3G Fine-grid "
+                      "RKS reference. sr scales radii and damping sets the Fermi steepness (both dimensionless).")
+        .def(nb::init<MethodHandle<RKS>&, double, double>(), nb::arg("ks"), nb::arg("sr"), nb::arg("damping"),
+             nb::keep_alive<1, 2>())
+        .def("calc_energy", &RksTS::run<>, nb::arg("frame"),
+             "Return the corrected EnergyResult [Ha] and write total energy in Frame units. "
+             "The reference keeps the bare energy. No TS potential or forces are computed.")
+        .def_prop_ro(
+            "correction_ha",
+            [ts_result](const RksTS& self) { return ts_result(self).total.energy / ATV::units::kHartreeInEv; },
+            "Dispersion energy [Ha].")
+        .def_prop_ro(
+            "volume_ratios",
+            [ts_result](const RksTS& self) {
+                std::vector<double> values;
+                for (const auto& atom : ts_result(self).atoms)
+                    values.push_back(atom.volume);
+                return to_vector_array(values);
+            },
+            nb::rv_policy::move, "Hirshfeld third-moment ratios in Frame order.")
+        .def_prop_ro(
+            "c6",
+            [ts_result](const RksTS& self) {
+                std::vector<double> values;
+                for (const auto& atom : ts_result(self).atoms)
+                    values.push_back(atom.c6);
+                return to_vector_array(values);
+            },
+            nb::rv_policy::move, "Scaled atomic dispersion coefficients [Ha Bohr^6] in Frame order.");
+
     rks.def(
            "grid_electrons", [](const MethodHandle<RKS>& self) { return self.method.grid_electrons(); },
            "Electron count on the last physical XC grid [electrons].")

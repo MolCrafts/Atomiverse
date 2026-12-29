@@ -26,6 +26,7 @@
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/scf/response.h"
 #include "atomiverse/cpu/scf/tdhf.h"
+#include "atomiverse/cpu/scf/tkatchenko_scheffler.h"
 #include "water_chain.h"
 
 namespace
@@ -271,6 +272,15 @@ ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); 
 ATV_CALL("rks-pbe0", waters, 16, { return energy(rks(XCType::PBE0), frame); });
 ATV_CALL("rks-pw86pbe", waters, 10, { return energy(rks(XCType::PW86PBE), frame); });
 ATV_CALL("rks-optb88", waters, 16, { return energy(rks(XCType::OptB88VdW), frame); });
+ATV_CALL("rks-ts", waters, 10, {
+    frame.box = {};
+    RKS ks(BasisSet::STO3G, XCType::PBE);
+    ks.set_grid(GridLevel::Fine);
+    ks.set_convergence(1e-11, 1e-10);
+    ks.set_max_iter(150);
+    TkatchenkoScheffler ts(ks, 0.94, 20.);
+    return ts.calc_energy(frame).energy_ha;
+});
 ATV_CALL("rks-wb97m", waters, 4, { return energy(rks(XCType::WB97M), frame); });
 ATV_CALL("wb97x", waters, 4, {
     RKS ks(BasisSet::Def2SVP, XCType::WB97X);
