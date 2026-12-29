@@ -23,6 +23,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::mulliken_charge
 
+For Python, see [Hirshfeld charges from a density grid](../tutorial/ch20-hf-properties-environment.md#hirshfeld-charges-from-a-density-grid).
+
 ::: ATV::cpu::hirshfeld_charge
 
 ::: ATV::cuda::hirshfeld_charge
