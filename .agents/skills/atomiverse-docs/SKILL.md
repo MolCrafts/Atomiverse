@@ -4,8 +4,8 @@ description: >-
   Update and validate the Atomiverse Zensical manual, C++ API comments and scientific roadmap.
   Use for docs/ pages, navigation, missing API symbols or evidence for a backend capability.
 compatibility: >-
-  Use an Atomiverse checkout with uv, Zensical, molcrafts-zensical-theme and Doxygen on PATH.
-  Roadmap operations need molci. The CI docs check uses the project's docs dependencies and Doxygen.
+  Use an Atomiverse checkout with uv and Doxygen on PATH. The docs check installs Zensical
+  and molcrafts-zensical-theme in an isolated environment. Roadmap operations need molci.
 ---
 
 # Maintain the Atomiverse manual

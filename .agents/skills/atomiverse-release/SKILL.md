@@ -65,7 +65,8 @@ changing that target.
 1. Run `cmake --workflow --preset cpu-unit-all` for the CPU checks. Verify CUDA
    with `python3 .github/check.py cuda` on a GPU host or use the GPU job in
    [atomiverse-cluster](../atomiverse-cluster/SKILL.md).
-   Record the revision, configuration and results. Verify both fetch and push
+   Record the revision, [compiler and version](../../../AGENTS.md#development-toolchains),
+   configuration and results. Verify both fetch and push
    destinations of the chosen remote point to `MolCrafts/Atomiverse`. Check
    the local and remote tags and the PyPI version. If any already exists or
    a lookup fails, reconcile the state before writing. Never move a release tag.

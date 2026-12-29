@@ -6,6 +6,8 @@ This page is **install and run** only. For Driver / Component vocabulary see
 [Tutorial](../tutorial/).
 
 Requires **C++20** and **CMake ≥ 3.25**.
+To reproduce a Linux development build, follow the
+[compiler selection examples](../developer/project-contract.md#compiler-selection).
 
 ## 1. Dependencies
 
