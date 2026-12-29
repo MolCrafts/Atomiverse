@@ -28,8 +28,11 @@
 #include "atomiverse/cpu/montecarlo/mc.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 #include "atomiverse/cpu/montecarlo/translate_move.h"
+#include "atomiverse/cpu/montecarlo/transmutation_move.h"
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/montecarlo/move_selector.h"
+#include "atomiverse/cpu/montecarlo/rigid_moves.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #endif
@@ -173,6 +176,11 @@ struct TrialObserver : cpu::Component
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
 constexpr double kEps = 0.0104, kSigma = 3.4, kCut = 8.0;
 
+struct PatchProbe : cpu::mc::MC
+{
+    using MC::transaction_;
+};
+
 /// Spatially SCRAMBLED lattice: consecutive rows are far apart, so a spatial
 /// sort has something to do and will visibly permute the tag column.
 cpu::Frame scrambled_box(int side, double spacing)
@@ -292,6 +300,16 @@ TEST(MC, BuildCompilesDefaultPlanShape)
     EXPECT_EQ(slot_names(plan, static_cast<std::size_t>(P::energy)),
               (std::vector<std::string>{"zero_forces", "zero_energy", "stub_energy"}));
     EXPECT_TRUE(slot_names(plan, static_cast<std::size_t>(P::end_of_step)).empty());
+}
+
+TEST(MC, SetSemigrandRejectsBuiltDisplacementPlanBeforeFirstRun)
+{
+    cpu::mc::MC mc{300.0, 7u};
+    mc.set_mover(cpu::mc::TranslateMove{0.2});
+    mc.on(sampling::Phase::energy).add(StubEnergy{});
+    mc.build();
+    EXPECT_THROW(mc.set_semigrand(300.0, 0.), std::invalid_argument);
+    EXPECT_NO_THROW(mc.build());
 }
 
 TEST(MC, PhaseWantsForcesVetoesEnergyPhase)
@@ -416,6 +434,137 @@ TEST(MC, RunNestedErasedKeepsDecisionBoundaryAndRestoresParentServices)
 }
 
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
+TEST(MC, SetNvtRejectsBuiltTransmutationPlanBeforeFirstRun)
+{
+    cpu::mc::MC mc{7u};
+    mc.set_semigrand(1., 0.);
+    mc.set_mover(cpu::mc::TransmutationMove{0, 1});
+    mc.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
+    mc.set_evaluator(cpu::PairLJCut{1., 1., 2.5});
+    mc.build();
+    EXPECT_THROW(mc.set_nvt(1.), std::invalid_argument);
+    EXPECT_NO_THROW(mc.set_semigrand(1., 0.25));
+    EXPECT_TRUE(mc.plan().slots[slot_of(sampling::Phase::energy)].forces_requested);
+}
+
+TEST(MC, PrepareSamplingReservesTransmutationPatchAfterPeriodicGhostGrowth)
+{
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(8.);
+    frame.span(kAtom_x)[0] = 0.25;
+    frame.span(kAtom_x)[1] = 7.;
+    frame.span(kAtom_mass)[0] = frame.span(kAtom_mass)[1] = 1.;
+    frame.span(kAtom_type)[0] = 0;
+    frame.span(kAtom_type)[1] = 1;
+    const int capacity = frame.capacity();
+    PatchProbe mc;
+    mc.set_units("lj");
+    mc.set_semigrand(1., 0.);
+    mc.set_mover(cpu::mc::TransmutationMove{0, 1});
+    mc.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
+    mc.set_evaluator(cpu::PairLJCut{1., 1., 2.5});
+    mc.build();
+    mc.run(frame, 0);
+    ASSERT_GT(frame.capacity(), capacity);
+    const auto& patch = mc.transaction_().patch();
+    ASSERT_GE(patch.capacity(), 1);
+    const auto* storage = patch.span(kAtom_type).data();
+    mc.run(frame, 1);
+    EXPECT_EQ(patch.span(kAtom_type).data(), storage);
+}
+
+TEST(MC, PrepareSamplingPreservesRigidPatchAfterPeriodicGhostGrowth)
+{
+    const auto check = [](auto mover) {
+        SCOPED_TRACE(mover.name());
+        cpu::Frame frame(2);
+        frame.box = cpu::Box::cubic(8.);
+        frame.span(kAtom_x)[0] = 0.25;
+        frame.span(kAtom_x)[1] = 7.;
+        for (int i = 0; i < 2; ++i)
+        {
+            frame.span(kAtom_tag)[i] = i + 1;
+            frame.span(kAtom_type)[i] = 0;
+            frame.span(kAtom_mass)[i] = 1.;
+        }
+        frame.rebuild_tag_index(0, 2);
+        frame.add_bond(1, 2, 0);
+        const int capacity = frame.capacity();
+        PatchProbe mc;
+        mc.set_units("lj");
+        mc.set_nvt(1.);
+        mc.set_mover(std::move(mover));
+        mc.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
+        mc.set_evaluator(cpu::PairLJCut{1., 1., 2.5});
+        mc.build();
+        mc.run(frame, 0);
+        ASSERT_GT(frame.capacity(), capacity);
+        const auto& patch = mc.transaction_().patch();
+        ASSERT_GE(patch.capacity(), 2);
+        const auto* storage = patch.span(kAtom_x).data();
+        ASSERT_EQ(mc.run(frame, 1), 1);
+        EXPECT_EQ(mc.transaction_().size(), 2U);
+        EXPECT_EQ(patch.span(kAtom_x).data(), storage);
+    };
+    check(cpu::mc::RigidTranslateMove{0.1});
+    check(cpu::mc::RigidRotateMove{0.2});
+    check(cpu::mc::MoveSelector{}.add(cpu::mc::RigidTranslateMove{0.1}, 1).add(cpu::mc::RigidRotateMove{0.2}, 1));
+}
+
+TEST(MC, AdvanceStepPreservesRigidPatchDuringLaunchAfterTrialGhostGrowth)
+{
+    class BeforeMove final : public cpu::Component
+    {
+      public:
+        [[nodiscard]] const StorageReal* storage() const { return storage_; }
+        [[nodiscard]] std::string name() const override { return "before_move"; }
+        void launch(const cpu::LaunchContext& ctx) override
+        {
+            if (ctx.step != 1)
+                return;
+            EXPECT_GT(ctx.frame.nghost(), 0);
+            EXPECT_GT(ctx.frame.capacity(), ctx.frame.nlocal());
+            storage_ = ctx.runtime.mc.proposal->patch().span(kAtom_x).data();
+        }
+
+      private:
+        const StorageReal* storage_ = nullptr;
+    };
+
+    const auto check = [](auto mover) {
+        SCOPED_TRACE(mover.name());
+        auto frame = atv_test::make_trivial_frame(2);
+        frame.box = cpu::Box::cubic(8.);
+        // Start 0.01 beyond the 2.5 + 0.3 ghost layer. The first trial creates periodic ghosts.
+        frame.span(kAtom_x)[0] = frame.span(kAtom_x)[1] = 2.81;
+        frame.span(kAtom_y)[0] = 3.5;
+        frame.span(kAtom_y)[1] = 4.5;
+        frame.span(kAtom_z)[0] = frame.span(kAtom_z)[1] = 4.;
+        frame.rebuild_tag_index(0, 2);
+        frame.add_bond(1, 2, 0);
+        const int capacity = frame.capacity();
+        BeforeMove before;
+        PatchProbe mc;
+        mc.set_units("lj");
+        mc.set_nvt(1.);
+        mc.on(sampling::Phase::propose).add_ref(before, -1);
+        mc.set_mover(std::move(mover));
+        mc.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
+        mc.set_evaluator(cpu::PairLJCut{1., 1., 2.5});
+        mc.build();
+        mc.run(frame, 0);
+        ASSERT_EQ(frame.nghost(), 0);
+        ASSERT_EQ(frame.capacity(), capacity);
+        ASSERT_EQ(mc.run(frame, 2), 2);
+        ASSERT_NE(before.storage(), nullptr);
+        EXPECT_EQ(mc.transaction_().size(), 2U);
+        EXPECT_EQ(mc.transaction_().patch().span(kAtom_x).data(), before.storage());
+    };
+    check(cpu::mc::RigidTranslateMove{1.});
+    check(cpu::mc::RigidRotateMove{3.});
+    check(cpu::mc::MoveSelector{}.add(cpu::mc::RigidTranslateMove{1.}, 1).add(cpu::mc::RigidRotateMove{3.}, 1));
+}
+
 TEST(MC, BuildRejectsPairWithoutNeighborList)
 {
     cpu::mc::MC mc{300.0, 1u};

@@ -26,9 +26,11 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/pw_species.h"
+#include "atomiverse/cpu/frame/body_id.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/frame/point_dipole.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/molpy.hpp"
@@ -59,6 +61,35 @@ auto tagged_chain()
 void column(molrs::FrameRef& fr, const char* block, const char* key, std::initializer_list<std::uint64_t> rows)
 {
     molrs::frame_set_column_u64(fr, block, key, {rows.begin(), rows.size()});
+}
+
+TEST(MolpyExchange, FromMolpyRejectsIncompleteMomentComponents)
+{
+    auto fr = tagged_chain();
+    const double data[]{1, 2, 3, 4};
+    for (const char* key : {"muy", "muz"})
+        molrs::frame_set_column_f64(*fr, "atoms", key, {data, 4});
+    EXPECT_THROW(from_molpy(*fr), std::runtime_error);
+}
+
+TEST(MolpyExchange, ToMolpyPreservesPointVectorsByTagAfterSorting)
+{
+    using namespace ATV::cpu;
+    auto fr = tagged_chain();
+    const double data[] = {1, 2, 3, 4};
+    for (const char* key : {"mux", "muy", "muz", "tqx", "tqy", "tqz"})
+        molrs::frame_set_column_f64(*fr, "atoms", key, {data, 4});
+    auto work = from_molpy(*fr);
+    const ATV::TagInt order[] = {17, 91, 4, 80};
+    ASSERT_TRUE(work.restore_import_order(order, 4));
+    to_molpy(work, *fr);
+    for (const char* key : {"mux", "muy", "muz", "tqx", "tqy", "tqz"})
+    {
+        const auto values = molrs::frame_column_f64(*fr, "atoms", key);
+        ASSERT_EQ(values.size(), 4u);
+        for (int i = 0; i < 4; ++i)
+            EXPECT_EQ(values[i], 4 - i);
+    }
 }
 
 TEST(MolpyExchange, RefreshGeometryStagesCoordinatesWithoutReplacingPositions)
@@ -1413,4 +1444,23 @@ TEST(MolpyExchange, FromMolpyPreservesZeroBasedPwSlotsAndRejectsOverflow)
             EXPECT_EQ(frame.span(ATV::kAtomPwSpecies)[2], 1);
         }
     }
+}
+
+TEST(MolpyExchange, FromMolpyImportsOptionalBodyIds)
+{
+    auto fr = positions_only_frame();
+    EXPECT_FALSE(from_molpy(*fr).has("atoms", "body_id"));
+    const std::array<std::uint64_t, 3> ids{17, 4, 17};
+    molrs::frame_set_column_u64(*fr, "atoms", "body_id", ::rust::Slice<const std::uint64_t>(ids.data(), ids.size()));
+    const auto frame = from_molpy(*fr);
+    EXPECT_EQ(frame.span(ATV::cpu::kAtomBodyId)[1], 4);
+    EXPECT_EQ(frame.span(ATV::cpu::kAtomBodyId)[2], 17);
+}
+
+TEST(MolpyExchange, FromMolpyRejectsBodyIdOverflow)
+{
+    auto fr = positions_only_frame();
+    const std::array<std::uint64_t, 3> ids{17, 1ULL << 31, 17};
+    molrs::frame_set_column_u64(*fr, "atoms", "body_id", ::rust::Slice<const std::uint64_t>(ids.data(), ids.size()));
+    EXPECT_THROW(from_molpy(*fr), std::runtime_error);
 }

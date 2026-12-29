@@ -5,16 +5,23 @@
 #include "atomiverse/cpu/path/internal/static_forces.h"
 #include "atomiverse/cpu/replica/replica_set.h"
 #include <concepts>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace ATV::cpu::path
 {
-/// @brief Microcanonical physical-mass ring polymer with unwrapped bead coordinates.
+/// @brief Physical-mass ring polymer with unwrapped bead coordinates.
 ///
 /// A free or trapped ring moves by one exact rotation of its modes. With
 /// evaluators the ring is an MD run whose integrator kicks the beads and
-/// rotates the free ring, and whose force term evaluates every bead.
+/// rotates the free ring. Fast forces act on every bead and slow forces
+/// may use a contracted ring. Local PILE optionally thermostats all modes.
+/// Periodic beads share a fixed cell (fully periodic for triclinic cells).
+/// The centroid averages unwrapped coordinates. At run boundaries each
+/// bead and the centroid store wrapped r and image n with q = r + H n,
+/// where the columns of H are lattice vectors.
 class Rpmd
 {
   public:
@@ -25,6 +32,22 @@ class Rpmd
     /// @param trap Isotropic stiffness in energy per squared length.
     /// @param system Run units.
     Rpmd(int beads, double temperature, double dt, double trap = 0, units::UnitSystem system = units::UnitSystem::lj());
+    /// @brief Enable local PILE on an interacting ring before its first run.
+    /// @param tau_centroid Positive finite centroid relaxation time in run time units.
+    /// @param seed Seed for independent Gaussian streams on the full ring.
+    void set_local_pile(double tau_centroid, std::uint64_t seed = 1);
+    /// @brief Centroid thermostat setting.
+    /// @return Relaxation time in run time units, absent for microcanonical dynamics.
+    [[nodiscard]] std::optional<double> tau_centroid() const
+    {
+        return pile_ ? std::optional{pile_->tau} : std::nullopt;
+    }
+    /// @brief Local PILE random stream setting.
+    /// @return Seed, absent for microcanonical dynamics.
+    [[nodiscard]] std::optional<std::uint64_t> pile_seed() const
+    {
+        return pile_ ? std::optional{pile_->seed} : std::nullopt;
+    }
     /// @brief Append an evaluator before the first run. Every bead gets a copy.
     /// @param evaluator Component, or a method that carries its own loop.
     /// @throws std::invalid_argument With a trap.
@@ -68,7 +91,9 @@ class Rpmd
     Evaluate& slow_evaluators(int bead, int contracted_beads);
     /// @brief Supply independent initial coordinates and velocities in bead order.
     /// @param frames Matching Frames in run units.
-    /// @param infer_images Lift shortest cyclic links when image columns were absent.
+    /// @param infer_images If true, anchor bead zero and infer shortest Cartesian links.
+    ///        Ties or winding require explicit images. The default honors every
+    ///        image counter, including zero, even for long links.
     void initialize(std::vector<Frame> frames, bool infer_images = false);
     /// @brief Advance or initialize at zero steps.
     /// @param frame Same centroid Frame throughout, receiving mean positions, velocities and physical forces.
@@ -107,6 +132,12 @@ class Rpmd
     void start_ring(const Frame& frame);
     void collect_centroid(Frame& frame, double omega2, double scale, bool interacting);
 
+    struct PileSettings
+    {
+        double tau;
+        std::uint64_t seed;
+    };
+    std::optional<PileSettings> pile_;
     Passes fast_, slow_;
     bool infer_images_ = false, failed_ = false;
     std::vector<Frame> initial_;
