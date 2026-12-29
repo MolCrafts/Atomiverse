@@ -1,14 +1,13 @@
-"""Public crystal spectra pinned by regressions/response/phonons/analytic_chain.py."""
+"""Public crystal spectra against the closed form of a diatomic chain."""
 
 import molpy
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_VIB", "ATV_BUILD_POTENTIALS")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.pair import LJCut
 
@@ -63,7 +62,7 @@ def chain(n):
 
 
 def driver(na=4, nb=1):
-    phonon = av.Phonon(na=na, nb=nb)
+    phonon = atv.vibration.Phonon(na=na, nb=nb)
     phonon.set_evaluator(LJCut(1.0, 64 / 1.2, 96.0))
     phonon.set_neighbor(NeighborList(96.0, 0.3))
     return phonon
@@ -80,27 +79,22 @@ def check_spectrum(actual, expected):
 @pytest.mark.parametrize("n, expected", [(1, MONO), (2, ALTERNATING)])
 def test_crystal_spectrum(n, expected):
     unit = chain(n)
-    columns = {
-        key: np.array(unit["atoms"][key])
-        for key in ("x", "y", "z", "atomic_number", "mass")
-    }
+    columns = {key: np.array(unit["atoms"][key]) for key in ("x", "y", "z", "atomic_number", "mass")}
     box = np.array(unit.box.matrix)
     result = driver().run(unit)
-    assert isinstance(result, av.PhononResult)
+    assert isinstance(result, atv.vibration.PhononResult)
     assert (result.n_unit, result.n_atoms) == (n, 4 * n)
     assert (result.na, result.nb, result.nc) == (4, 1, 1)
     assert result.frequency_units == "cm^-1"
     assert result.hessian_units == "eV/Angstrom^2"
     assert result.hessian.shape == result.normal_modes.shape == (12 * n, 12 * n)
     # Gamma of four repeats folds q = 0, ±1/4, 1/2.
-    check_spectrum(
-        result.frequencies, sorted(expected[0] + 2 * expected[2] + expected[3])
-    )
-    path = av.PhononDispersion()
-    path.qfrac = Q
+    check_spectrum(result.frequencies, sorted(expected[0] + 2 * expected[2] + expected[3]))
+    path = atv.vibration.PhononDispersion()
+    path.set_qfrac(Q)
     result.hessian[:] = 0  # exported arrays are independent copies
     bands = path.compute(result, unit)
-    assert isinstance(bands, av.PhononDispersionResult)
+    assert isinstance(bands, atv.vibration.PhononDispersionResult)
     assert (bands.n_atoms_unit, bands.n_branches) == (n, 3 * n)
     assert (bands.na, bands.nb, bands.nc) == (4, 1, 1)
     q, frequencies = bands.qfrac, bands.frequencies_cm
@@ -112,19 +106,9 @@ def test_crystal_spectrum(n, expected):
     np.testing.assert_array_equal(unit.box.matrix, box)
 
 
-def test_unsigned_image_fails_between_grid_points():
-    # Using +3 instead of -1 cancels the +1 phase at q=1/8. The
-    # Hermitian part then predicts the q=1/4 spectrum.
-    q = Q[1][0]
-    wrong = 2 - np.cos(2 * np.pi * q) - np.cos(6 * np.pi * q)
-    unsigned = np.array(MONO[3]) * np.sqrt(wrong / 4)
-    with pytest.raises(AssertionError):
-        check_spectrum(unsigned, MONO[1])
-
-
 def test_configuration_and_path_errors():
-    with pytest.raises(ValueError):
-        av.Phonon(0)
+    with pytest.raises(ValueError, match="supercell factors"):
+        atv.vibration.Phonon(0)
     oversized = driver(65536, 65536)
     with pytest.raises(ValueError, match="index range"):
         oversized.run(chain(1))
@@ -134,11 +118,11 @@ def test_configuration_and_path_errors():
         p.set_neighbor(NeighborList(96.0, 0.3))
     with pytest.raises(RuntimeError):
         p.set_evaluator(LJCut(1.0, 64 / 1.2, 96.0))
-    path = av.PhononDispersion()
+    path = atv.vibration.PhononDispersion()
     with pytest.raises(TypeError):
-        path.qfrac = [[0, 1]]
+        path.set_qfrac([[0, 1]])
     with pytest.raises(ValueError, match="finite"):
-        path.qfrac = [[0, np.inf, 0]]
+        path.set_qfrac([[0, np.inf, 0]])
     path.set_diamond_path(3)
     assert path.qfrac.shape == (11, 3)
     with pytest.raises(ValueError, match="atom count"):

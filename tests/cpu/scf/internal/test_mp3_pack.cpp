@@ -20,14 +20,16 @@
 using namespace ATV;
 using namespace ATV::cpu::scf;
 
-namespace {
+namespace
+{
 
-cpu::Frame water() {
+cpu::Frame water()
+{
     cpu::Frame f(3);
     const int z[] = {8, 1, 1};
-    const double xyz[][3] = {
-        {0, 0, 0.1173}, {0, 0.7572, -0.4692}, {0, -0.7572, -0.4692}};
-    for (int i = 0; i < 3; ++i) {
+    const double xyz[][3] = {{0, 0, 0.1173}, {0, 0.7572, -0.4692}, {0, -0.7572, -0.4692}};
+    for (int i = 0; i < 3; ++i)
+    {
         f.span(kAtom_atomic_number)[i] = z[i];
         f.span(kAtom_x)[i] = xyz[i][0];
         f.span(kAtom_y)[i] = xyz[i][1];
@@ -39,7 +41,8 @@ cpu::Frame water() {
 
 } // namespace
 
-TEST(Mp3Pack, Mp3EnergyRejectsScreenedCacheWhenThirdOrderErrorExceedsBudget) {
+TEST(Mp3Pack, Mp3EnergyRejectsScreenedCacheWhenThirdOrderErrorExceedsBudget)
+{
     auto f = water();
     f.span(kAtom_x)[1] = 4.5;
     f.span(kAtom_x)[2] = -4.5;
@@ -55,7 +58,8 @@ TEST(Mp3Pack, Mp3EnergyRejectsScreenedCacheWhenThirdOrderErrorExceedsBudget) {
     auto occupations = RealVector::from_shape({n});
     // A synthetic determinant with a small positive gap amplifies the
     // omitted integrals enough to distinguish screening from fallback.
-    for (std::size_t p = 0; p < n; ++p) {
+    for (std::size_t p = 0; p < n; ++p)
+    {
         const double norm = std::sqrt((p == 0 ? 1.0 : 2.0) / n);
         for (std::size_t mu = 0; mu < n; ++mu)
             C(mu, p) = norm * std::cos(std::numbers::pi * (mu + 0.5) * p / n);

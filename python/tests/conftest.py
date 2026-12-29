@@ -4,14 +4,13 @@ Atomiverse drivers operate directly on a ``molpy.Frame`` — there is no
 separate Atomiverse Frame type. Fixtures build ``molpy.Frame`` instances.
 
 Fixtures import from the deep canonical namespaces (the single source of
-truth per spec python-api-namespaces-am1); the top-level convenience
+truth); the top-level convenience
 re-exports are exercised separately in test_md.py / test_namespaces.py.
 """
 
+import molpy
 import numpy as np
 import pytest
-import molpy
-
 from atomiverse._binding import _cpp, extension_available
 
 # Compute imports only when the native extension is present and carries MD.
@@ -31,6 +30,7 @@ else:
 # Pure-Python tests that must run without the C++ extension.
 _PURE_TEST_FILES = frozenset(
     {
+        "test_check_gpw_bands.py",
         "test_pure_import.py",
         "test_install_cli.py",
     }
@@ -50,7 +50,7 @@ def pytest_collection_modifyitems(config, items):
 
 def _argon_columns(n_atoms: int):
     """Simple-cubic Ar lattice columns for ``n_atoms`` atoms."""
-    side = int(round(n_atoms ** (1 / 3)))
+    side = round(n_atoms ** (1 / 3))
     scale = 3.4  # ~sigma_Ar [A]
     xs, ys, zs = [], [], []
     for ix in range(side):
@@ -140,9 +140,7 @@ def bonded_frame() -> "molpy.Frame":
     n = len(_BONDED_XYZ)
     atoms = molpy.Block()
     for axis, name in enumerate(("x", "y", "z")):
-        atoms.insert(
-            name, np.array([site[axis] for site in _BONDED_XYZ], dtype=np.float64)
-        )
+        atoms.insert(name, np.array([site[axis] for site in _BONDED_XYZ], dtype=np.float64))
     atoms.insert("mass", np.full(n, 12.011, dtype=np.float64))
     atoms.insert("atomic_number", np.full(n, 6, dtype=np.uint32))
 

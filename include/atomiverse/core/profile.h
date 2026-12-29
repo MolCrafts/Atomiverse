@@ -27,12 +27,14 @@
 
 #include "atomiverse/core/precision.h"
 
-namespace ATV {
+namespace ATV
+{
 
 /// @brief Reporting section of a site, declared by the component
-///        (`Component::profile_category()`): the eight LAMMPS timing
-///        sections plus `electronic`.
-enum class ProfileCategory : std::uint8_t {
+///        (`Component::profile_category()`): the eight MD timing sections plus
+///        `electronic`.
+enum class ProfileCategory : std::uint8_t
+{
     pair,
     bond,
     kspace,
@@ -46,7 +48,8 @@ enum class ProfileCategory : std::uint8_t {
 };
 
 /// @brief How much a run records. Each level includes the previous one.
-enum class ProfileLevel : std::uint8_t {
+enum class ProfileLevel : std::uint8_t
+{
     off,        ///< nothing is recorded
     components, ///< one interval per component launch (and Runtime comm)
     scopes,     ///< plus `ATV_PROFILE_SCOPE` regions inside components
@@ -54,14 +57,13 @@ enum class ProfileLevel : std::uint8_t {
 };
 
 /// @brief Counters a site may carry beside its time.
-enum class Metric : std::uint8_t {
+enum class Metric : std::uint8_t
+{
     launches,
     bytes_h2d,
     bytes_d2h,
     allocations,
     allocation_bytes,
-    flops,
-    eri_quartets,
     iterations,
     neighbor_rebuilds,
     kCount
@@ -80,10 +82,6 @@ std::string_view category_name(ProfileCategory category) noexcept;
 /// @param level Level.
 /// @return Static name.
 std::string_view level_name(ProfileLevel level) noexcept;
-/// @brief Name of a metric ("launches", ..., "neighbor_rebuilds").
-/// @param metric Metric.
-/// @return Static name.
-std::string_view metric_name(Metric metric) noexcept;
 /// @brief The level named `name` (the inverse of `level_name`).
 /// @param name "off", "components", "scopes" or "trace".
 /// @return The level.
@@ -91,37 +89,41 @@ std::string_view metric_name(Metric metric) noexcept;
 ProfileLevel parse_profile_level(std::string_view name);
 
 /// @brief Identity of a site. `scope` is empty for a whole launch.
-struct ProfileKey {
-    std::string node;  ///< loop node, e.g. "md"
-    std::string phase; ///< phase name, e.g. "force" ("runtime" for comm)
+struct ProfileKey
+{
+    std::string node;                                  ///< loop node, e.g. "md"
+    std::string phase;                                 ///< phase name, e.g. "force" ("runtime" for comm)
     ProfileCategory category = ProfileCategory::other; ///< reporting section
     std::string component;                             ///< component `name()`
-    std::string scope; ///< scope literal, "" for a whole launch
+    std::string scope;                                 ///< scope literal, "" for a whole launch
 
     /// @brief The key path `<node>/<phase>/<component>[/<scope>]`.
     /// @return The path (the NVTX message of the site as well).
-    std::string path() const;
+    [[nodiscard]] std::string path() const;
     bool operator==(const ProfileKey&) const = default;
 };
 
 /// @brief Accumulated intervals of one site [s].
-struct ProfileStat {
-    double total_s = 0.0; ///< sum of intervals [s]
+struct ProfileStat
+{
+    double total_s = 0.0;                                   ///< sum of intervals [s]
     double min_s = std::numeric_limits<double>::infinity(); ///< shortest [s]
     double max_s = 0.0;                                     ///< longest [s]
-    double sumsq_s2 = 0.0;   ///< sum of squared intervals [s²]
-    std::uint64_t calls = 0; ///< recorded intervals
+    double sumsq_s2 = 0.0;                                  ///< sum of squared intervals [s²]
+    std::uint64_t calls = 0;                                ///< recorded intervals
 };
 
 /// @brief Cross-rank min / mean / max of one per-rank quantity.
-struct RankSpread {
+struct RankSpread
+{
     double min = std::numeric_limits<double>::quiet_NaN(); ///< smallest rank
     double avg = std::numeric_limits<double>::quiet_NaN(); ///< rank mean
     double max = std::numeric_limits<double>::quiet_NaN(); ///< largest rank
 };
 
 /// @brief One recorded interval at `ProfileLevel::trace`.
-struct TraceEvent {
+struct TraceEvent
+{
     SiteId site = kNoSite;   ///< site of the interval
     std::uint8_t stream = 0; ///< 0 main, 1 deferred stream
     BigInt step = 0;         ///< loop step of the interval
@@ -133,7 +135,8 @@ struct TraceEvent {
 ///
 /// Declared `static const` at the scope (`ATV_PROFILE_SCOPE` does it), so
 /// the interning cost is paid once per call site. Equal literals share an id.
-class ProfileSite {
+class ProfileSite
+{
   public:
     /// Upper bound on distinct scope literals in one process.
     static constexpr std::size_t kMaxScopes = 256;
@@ -143,7 +146,7 @@ class ProfileSite {
     explicit ProfileSite(const char* literal);
     /// @brief The process-global scope id.
     /// @return Dense id < `kMaxScopes`.
-    std::uint16_t id() const noexcept { return id_; }
+    [[nodiscard]] std::uint16_t id() const noexcept { return id_; }
     /// @brief The literal of an interned scope id.
     /// @param id Id from `id()`.
     /// @return The literal ("" for an unknown id).
@@ -158,7 +161,8 @@ class ProfileSite {
 /// Built once (`set_level`, `register_site` at component build), then
 /// recorded into from the step loop without allocation. Copyable: a copy is
 /// how a rank-reduced profile is produced at the end of a run.
-class Profile {
+class Profile
+{
   public:
     /// Site capacity, reserved at construction.
     static constexpr std::size_t kMaxSites = 1024;
@@ -166,11 +170,11 @@ class Profile {
     static constexpr std::size_t kTraceCapacity = std::size_t{1} << 16;
 
     /// @brief Cross-rank statistics of a reduced profile.
-    struct Ranks {
+    struct Ranks
+    {
         int ranks = 1;                 ///< ranks of the reducing communicator
         std::vector<RankSpread> sites; ///< per site total [s]; scope sites NaN
-        std::array<RankSpread,
-                   static_cast<std::size_t>(ProfileCategory::kCount)>
+        std::array<RankSpread, static_cast<std::size_t>(ProfileCategory::kCount)>
             categories{};    ///< per-category total [s]
         RankSpread loop{};   ///< loop wall [s]
         RankSpread nlocal{}; ///< owned rows at the last step
@@ -189,13 +193,14 @@ class Profile {
     void set_level(ProfileLevel level);
     /// @brief The level in force (`off` while a `Suspension` is alive).
     /// @return Current level.
-    ProfileLevel level() const noexcept { return level_; }
+    [[nodiscard]] ProfileLevel level() const noexcept { return level_; }
 
     /// @brief Register a site (build time). Idempotent: an equal key from the
     ///        same instance returns the existing id and keeps its samples.
     ///        A second instance under an equal key (two objects of one style
     ///        in one phase) gets its own site, its component suffixed with
-    ///        an ordinal: `lj/cut`, `lj/cut#2`, ...
+    ///        an ordinal: `lj/cut`, `lj/cut#2`, ... It takes over a site that
+    ///        `release` freed before it gets a new one.
     /// @param key Site identity; `key.scope` must be empty.
     /// @param instance The object the site times (a component), or null for
     ///        a site that has no instance (Runtime comm).
@@ -203,6 +208,13 @@ class Profile {
     /// @throws std::length_error when `kMaxSites` sites exist.
     /// @throws std::invalid_argument for a key with a scope.
     SiteId register_site(ProfileKey key, const void* instance = nullptr);
+    /// @brief Free the sites of a destroyed component for its successor.
+    ///
+    /// A nested solver builds new components for every solve. Their sites
+    /// continue the ones of the components they replace, so the table does not
+    /// grow with the number of solves. Until then the samples stay readable.
+    /// @param instance The object given to `register_site`.
+    void release(const void* instance) noexcept;
 
     /// @brief Add one interval to a site (hot path: no allocation).
     ///        An unknown id is dropped and counted in `dropped_samples`.
@@ -231,45 +243,42 @@ class Profile {
     /// @param t0_ns Start since the trace origin [ns].
     /// @param t1_ns End since the trace origin [ns].
     /// @param stream 0 main, 1 deferred.
-    void trace(SiteId site, BigInt step, std::int64_t t0_ns, std::int64_t t1_ns,
-               std::uint8_t stream = 0) noexcept;
+    void trace(SiteId site, BigInt step, std::int64_t t0_ns, std::int64_t t1_ns, std::uint8_t stream = 0) noexcept;
     /// @brief Account loop wall time and the latest row counts.
     /// @param seconds Wall time added to the loop total [s].
     /// @param steps Steps completed in that time.
     /// @param nlocal Owned rows at the last step.
     /// @param nghost Ghost rows at the last step.
-    void set_loop(double seconds, BigInt steps, LocalInt nlocal,
-                  LocalInt nghost) noexcept;
+    void set_loop(double seconds, BigInt steps, LocalInt nlocal, LocalInt nghost) noexcept;
     /// @brief Clear samples, counters, gauges, trace and rank statistics;
     ///        keep every site and the level.
     void reset() noexcept;
 
     /// @brief The component site running now (scope parent).
     /// @return Site id or `kNoSite`.
-    SiteId active() const noexcept { return active_; }
+    [[nodiscard]] SiteId active() const noexcept { return active_; }
     /// @brief Mark the component site running now (Runtime only).
     /// @param site Site id or `kNoSite`.
     void set_active(SiteId site) noexcept { active_ = site; }
     /// @brief The loop step trace events are stamped with.
     /// @return Step.
-    BigInt step() const noexcept { return step_; }
+    [[nodiscard]] BigInt step() const noexcept { return step_; }
     /// @brief Set the loop step (Runtime only, once per step).
     /// @param step Step.
     void set_step(BigInt step) noexcept { step_ = step; }
     /// @brief Origin of trace offsets on the recording clock [ns].
     /// @return Origin.
-    std::int64_t trace_origin_ns() const noexcept { return trace_origin_ns_; }
+    [[nodiscard]] std::int64_t trace_origin_ns() const noexcept { return trace_origin_ns_; }
     /// @brief Set the origin of trace offsets on the recording clock [ns].
     /// @param ns Origin.
-    void set_trace_origin_ns(std::int64_t ns) noexcept {
-        trace_origin_ns_ = ns;
-    }
+    void set_trace_origin_ns(std::int64_t ns) noexcept { trace_origin_ns_ = ns; }
 
     /// @brief RAII: records nothing while alive (setup outside the loop).
-    class Suspension {
+    class Suspension
+    {
       public:
-        explicit Suspension(Profile& profile) noexcept
-            : profile_(profile), saved_(profile.level_) {
+        explicit Suspension(Profile& profile) noexcept : profile_(profile), saved_(profile.level_)
+        {
             profile_.level_ = ProfileLevel::off;
         }
         ~Suspension() { profile_.level_ = saved_; }
@@ -283,83 +292,89 @@ class Profile {
 
     /// @brief Number of sites (component and scope).
     /// @return Site count.
-    std::size_t size() const noexcept { return sites_.size(); }
+    [[nodiscard]] std::size_t size() const noexcept { return sites_.size(); }
     /// @brief Key of a site; a scope site inherits node, phase, category and
     ///        component from its parent.
     /// @param site Site id < `size()`.
     /// @return The key.
-    ProfileKey key(SiteId site) const;
+    [[nodiscard]] ProfileKey key(SiteId site) const;
     /// @brief Category of a site without building its key (no allocation);
     ///        a scope site reports its parent's.
     /// @param site Site id.
     /// @return The category (`other` for an unknown id).
-    ProfileCategory category(SiteId site) const noexcept;
+    [[nodiscard]] ProfileCategory category(SiteId site) const noexcept;
     /// @brief True for a scope site.
     /// @param site Site id < `size()`.
     /// @return Whether it is a scope site.
-    bool is_scope(SiteId site) const noexcept;
+    [[nodiscard]] bool is_scope(SiteId site) const noexcept;
     /// @brief Accumulated intervals of a site.
     /// @param site Site id < `size()`.
     /// @return The statistics.
-    const ProfileStat& stat(SiteId site) const noexcept;
+    [[nodiscard]] const ProfileStat& stat(SiteId site) const noexcept;
+    /// @brief Accumulated intervals of one component over all its sites (one
+    ///        per phase that launches it); scopes are inside those intervals.
+    /// @param instance The component a driver mounts.
+    /// @return The statistics; `calls == 0` when it was never timed.
+    [[nodiscard]] ProfileStat stat_of(const void* instance) const noexcept;
     /// @brief Counters of a site.
     /// @param site Site id < `size()`.
     /// @return One value per `Metric`.
-    const std::array<std::uint64_t, static_cast<std::size_t>(Metric::kCount)>&
-    metrics(SiteId site) const noexcept;
+    [[nodiscard]] const std::array<std::uint64_t, static_cast<std::size_t>(Metric::kCount)>& metrics(
+        SiteId site) const noexcept;
     /// @brief Recorded trace events, in recording order.
     /// @return The events.
-    std::span<const TraceEvent> trace_events() const noexcept;
+    [[nodiscard]] std::span<const TraceEvent> trace_events() const noexcept;
     /// @brief Per-category sums over component sites (scopes excluded, they
     ///        are inside their component's interval).
     /// @return One statistic per category.
-    std::array<ProfileStat, static_cast<std::size_t>(ProfileCategory::kCount)>
-    by_category() const noexcept;
+    [[nodiscard]] std::array<ProfileStat, static_cast<std::size_t>(ProfileCategory::kCount)> by_category()
+        const noexcept;
 
     /// @brief Loop wall time [s].
     /// @return Seconds.
-    double loop_seconds() const noexcept { return loop_seconds_; }
+    [[nodiscard]] double loop_seconds() const noexcept { return loop_seconds_; }
     /// @brief Steps accounted by `set_loop`.
     /// @return Steps.
-    BigInt steps() const noexcept { return steps_; }
+    [[nodiscard]] BigInt steps() const noexcept { return steps_; }
     /// @brief Owned rows at the last step, or -1.
     /// @return Rows.
-    LocalInt nlocal() const noexcept { return nlocal_; }
+    [[nodiscard]] LocalInt nlocal() const noexcept { return nlocal_; }
     /// @brief Ghost rows at the last step, or -1.
     /// @return Rows.
-    LocalInt nghost() const noexcept { return nghost_; }
+    [[nodiscard]] LocalInt nghost() const noexcept { return nghost_; }
     /// @brief Samples lost to a full table or ring or an unknown site.
     /// @return Count; > 0 marks the profile incomplete.
-    std::uint64_t dropped_samples() const noexcept { return dropped_; }
+    [[nodiscard]] std::uint64_t dropped_samples() const noexcept { return dropped_; }
     /// @brief Serialized backend name.
     /// @return "cpu" or "cuda".
-    const std::string& backend() const noexcept { return backend_; }
+    [[nodiscard]] const std::string& backend() const noexcept { return backend_; }
 
     /// @brief FNV-1a hash of the component site table (paths and categories
     ///        in order). Ranks that can be reduced together agree on it.
     /// @return Hash.
-    std::uint64_t site_table_hash() const;
+    [[nodiscard]] std::uint64_t site_table_hash() const;
     /// @brief Attach cross-rank statistics (`reduce_profile` only).
     /// @param ranks Statistics; `ranks.sites` has one entry per site.
     void set_ranks(Ranks ranks);
     /// @brief Cross-rank statistics, or null for a rank-local profile.
     /// @return Statistics or null.
-    const Ranks* ranks() const noexcept { return reduced_ ? &ranks_ : nullptr; }
+    [[nodiscard]] const Ranks* ranks() const noexcept { return reduced_ ? &ranks_ : nullptr; }
 
     /// @brief Serialize as `atomiverse.profile/1` JSON (the only export).
     /// @return One JSON object.
-    std::string json() const;
+    [[nodiscard]] std::string json() const;
 
   private:
-    struct Site {
-        ProfileKey key; ///< empty strings for a scope site (no allocation)
+    struct Site
+    {
+        ProfileKey key;                 ///< empty strings for a scope site (no allocation)
         const void* instance = nullptr; ///< object timed by a component site
         std::uint16_t ordinal = 1;      ///< instance ordinal under an equal key
+        bool released = false;          ///< the instance is destroyed
         SiteId parent = kNoSite;
         std::uint16_t scope = std::numeric_limits<std::uint16_t>::max();
         ProfileStat stat;
-        std::array<std::uint64_t, static_cast<std::size_t>(Metric::kCount)>
-            metrics{};
+        std::array<std::uint64_t, static_cast<std::size_t>(Metric::kCount)> metrics{};
     };
     static constexpr std::size_t kScopeIndex = 2048;
 
@@ -367,7 +382,7 @@ class Profile {
     std::string clock_;
     ProfileLevel level_ = ProfileLevel::off;
     std::vector<Site> sites_;
-    std::array<SiteId, kScopeIndex> scope_index_;
+    std::array<SiteId, kScopeIndex> scope_index_{};
     std::vector<TraceEvent> trace_;
     SiteId active_ = kNoSite;
     BigInt step_ = 0;
@@ -388,14 +403,11 @@ class Profile {
 /// `profile` is the backend's profile handle (`ATV::Profile*` on CPU); the
 /// backend header that defines `ATV::profile_scope` for that handle must be
 /// included (`cpu/device/profile_scope.h`). The literal is interned once.
-#define ATV_PROFILE_SCOPE_ON(profile, literal)                                 \
-    static const ::ATV::ProfileSite ATV_PROFILE_NAME_(_atv_site_,              \
-                                                      __LINE__){literal};      \
-    const auto ATV_PROFILE_NAME_(_atv_scope_, __LINE__) =                      \
-        ::ATV::profile_scope((profile),                                        \
-                             ATV_PROFILE_NAME_(_atv_site_, __LINE__))
+#define ATV_PROFILE_SCOPE_ON(profile, literal)                                                                         \
+    static const ::ATV::ProfileSite ATV_PROFILE_NAME_(_atv_site_, __LINE__){literal};                                  \
+    const auto ATV_PROFILE_NAME_(_atv_scope_, __LINE__) =                                                              \
+        ::ATV::profile_scope((profile), ATV_PROFILE_NAME_(_atv_site_, __LINE__))
 /// @brief `ATV_PROFILE_SCOPE_ON` on the profile of a launch context.
-#define ATV_PROFILE_SCOPE(ctx, literal)                                        \
-    ATV_PROFILE_SCOPE_ON((ctx).runtime.profile, literal)
+#define ATV_PROFILE_SCOPE(ctx, literal) ATV_PROFILE_SCOPE_ON((ctx).runtime.profile, literal)
 #define ATV_PROFILE_CAT_(a, b) a##b
 #define ATV_PROFILE_NAME_(a, b) ATV_PROFILE_CAT_(a, b)

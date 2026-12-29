@@ -11,18 +11,23 @@
 
 using ATV::cpu::scf::internal::SapAtomicPotential;
 
-TEST(SapAtomicPotential, ValueHasCoulombAndScreenedLimitsAndStaysAttractive) {
+TEST(SapAtomicPotential, ValueHasCoulombAndScreenedLimitsAndStaysAttractive)
+{
     const SapAtomicPotential pot(8); // oxygen
     // Near the nucleus: dominated by -Z/r.
     EXPECT_NEAR(pot.value(1e-6) * 1e-6, -8.0, 1e-2);
     // Far away: neutral-atom potential decays to zero (screened).
     EXPECT_NEAR(pot.value(50.0), 0.0, 1e-8);
     // Everywhere in between: attractive (negative).
-    for (double r = 0.1; r < 10.0; r += 0.3)
+    for (int i = 0; i < 33; ++i)
+    {
+        const double r = 0.1 + 0.3 * i;
         EXPECT_LT(pot.value(r), 0.0) << "r=" << r;
+    }
 }
 
-TEST(SapAtomicPotential, ConstructorRejectsUnsupportedElement) {
+TEST(SapAtomicPotential, ConstructorRejectsUnsupportedElement)
+{
     EXPECT_THROW(SapAtomicPotential(0), std::invalid_argument);
     EXPECT_THROW(SapAtomicPotential(119), std::invalid_argument);
 }

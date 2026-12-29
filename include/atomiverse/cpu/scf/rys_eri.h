@@ -1,23 +1,20 @@
 /// @file cpu/scf/rys_eri.h
 /// @brief Native Rys-quadrature electron repulsion integrals.
 ///
-/// This engine replicates the algorithm used by libcint / PySCF for
-/// evaluating two-electron integrals (ab|cd) over contracted Cartesian
-/// Gaussians. It is algorithmically equivalent to libcint (same Rys
-/// roots, same 2D-VRR, same HRR) and is the production ERI path in
-/// native_integrals.cpp for all s/p/d/f/g shells (l <= 4).
+/// Evaluates two-electron integrals (ab|cd) over contracted Cartesian Gaussians, s/p/d/f/g shells
+/// (l <= 4), by Rys quadrature with a two-dimensional vertical and a horizontal recurrence.
 ///
 /// Data flow per shell quartet (A B | C D):
 ///   1. For each primitive-pair quartet (p,q,r,s):
 ///        a. Compute bra/ket Gaussian-product centres P, Q and the Boys
 ///           parameter x = ρ·|P-Q|².
 ///        b. Call native::rys_roots(nroots, x, u, w) — closed-form
-///           piecewise polynomial approximation ported from libcint.
+///           piecewise polynomial approximation.
 ///        c. Per root, form the 9 Rys coefficients b00, b10, b01,
 ///           c00{xyz}, c0p{xyz}.
 ///        d. Build the 2D Rys intermediate gx[i][k], gy[i][k], gz[i][k]
-///           via the standard Obara–Saika-style recurrence along the
-///           bra (i) and ket (k) axes — see `CINTg0_2e_2d` in libcint.
+///           via the standard Obara–Saika-style recurrence along the bra (i)
+///           and ket (k) axes.
 ///   2. Apply the 2D→4D HRR to shift angular momentum from
 ///      (li+lj, 0 | lk+ll, 0) → (li, lj | lk, ll). HRR is a pure
 ///      geometric transform and does not depend on the primitive
@@ -32,17 +29,15 @@
 ///
 ///     out[ia*nb*nc*nd + ib*nc*nd + ic*nd + id] += (ia ib | ic id)
 ///
-/// @see rys_roots.h for the ported root/weight generator.
+/// @see rys_roots.h for the root/weight generator.
 /// @see native_integrals.h for the ShellBlock data structure.
 #pragma once
 
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace native {
+namespace ATV::cpu::scf::native
+{
 
 /// @brief Maximum supported angular momentum per shell (inclusive).
 constexpr int kRysMaxL = kMaxL;
@@ -62,15 +57,13 @@ static_assert((4 * kMaxLOrbital + 1) / 2 + 1 <= kRysMaxRoots);
 /// kRysMaxL and any contraction length supported by `ShellBlock`
 /// (alpha/coeff inline arrays).
 ///
-/// The function is algorithmically equivalent to libcint's
-/// `cint2e_cart` for point-nucleus, non-range-separated Coulomb.
+/// The operator is the plain, not range-separated, Coulomb interaction.
 ///
 /// @param A,B Shell blocks for the bra (electron 1), in that order.
 /// @param C,D Shell blocks for the ket (electron 2), in that order.
 /// @param out Pre-zeroed flat buffer of size
 ///            A.n_cart·B.n_cart·C.n_cart·D.n_cart.
-void rys_eri_block(const ShellBlock& A, const ShellBlock& B,
-                   const ShellBlock& C, const ShellBlock& D, double* out);
+void rys_eri_block(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D, double* out);
 
 /// @brief Block-level erf-attenuated Coulomb ERI (AB|CD)_ω.
 ///
@@ -83,9 +76,7 @@ void rys_eri_block(const ShellBlock& A, const ShellBlock& B,
 ///     d\mathbf{r}_1\,d\mathbf{r}_2
 /// \f]
 /// with \(\omega\) in Bohr\(^{-1}\). \(\omega = 0\) is defined as the bare
-/// \(1/r\) operator and is bit-identical to `rys_eri_block` (libcint
-/// convention: a zero range-separation parameter means "no attenuation",
-/// not the mathematical \(\mathrm{erf}(0\cdot r)/r = 0\) limit).
+/// \(1/r\) operator and is bit-identical to `rys_eri_block`.
 ///
 /// Output layout and accumulation semantics match `rys_eri_block`.
 ///
@@ -95,8 +86,7 @@ void rys_eri_block(const ShellBlock& A, const ShellBlock& B,
 /// @param out Pre-zeroed flat buffer of size
 ///            A.n_cart·B.n_cart·C.n_cart·D.n_cart.
 /// @throws std::invalid_argument when omega is nonfinite or < 0.
-void rys_eri_erf_block(const ShellBlock& A, const ShellBlock& B,
-                       const ShellBlock& C, const ShellBlock& D, double omega,
+void rys_eri_erf_block(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D, double omega,
                        double* out);
 
 /// @brief Block-level derivative of the ERI w.r.t. one nuclear centre.
@@ -106,9 +96,8 @@ void rys_eri_erf_block(const ShellBlock& A, const ShellBlock& B,
 /// primitive quartet (bra or ket direction extended by +1 angular
 /// momentum on the deriv side) and a nabla recurrence
 ///   f[i] = i·g[i-1] - 2α·g[i+1]
-/// to read out the derivative from the already-built grid. All three
-/// Cartesian axes share the same grid; this is the same algorithmic
-/// skeleton used by libcint's `int2e_ip1`.
+/// to read out the derivative from the already-built grid. All three Cartesian
+/// axes share the same grid.
 ///
 /// @param A,B,C,D Shell blocks in the conventional ERI ordering (AB|CD).
 /// @param deriv_center 0 = ∂/∂R_A, 1 = ∂/∂R_B, 2 = ∂/∂R_C, 3 = ∂/∂R_D.
@@ -123,8 +112,7 @@ void rys_eri_erf_block(const ShellBlock& A, const ShellBlock& B,
 ///       worst case — the +1-derivative of an (gg|gg) quartet — reaches
 ///       Ltot = 17 and stays within the `kRysMaxRoots = 9` budget served
 ///       by the iterative root finder.
-void rys_eri_block_deriv(const ShellBlock& A, const ShellBlock& B,
-                         const ShellBlock& C, const ShellBlock& D,
+void rys_eri_block_deriv(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D,
                          int deriv_center, double* out_axes);
 
 /// @brief Analytic nuclear-center derivative of the erf-attenuated ERI.
@@ -133,11 +121,7 @@ void rys_eri_block_deriv(const ShellBlock& A, const ShellBlock& B,
 /// Parameters, axis-split layout and accumulation semantics match
 /// rys_eri_block_deriv; omega is finite and >= 0 in inverse Bohr. As for
 /// rys_eri_erf_block, zero selects the bare Coulomb operator.
-void rys_eri_erf_block_deriv(const ShellBlock& A, const ShellBlock& B,
-                             const ShellBlock& C, const ShellBlock& D,
+void rys_eri_erf_block_deriv(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D,
                              int deriv_center, double omega, double* out_axes);
 
-} // namespace native
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::native

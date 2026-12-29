@@ -1,7 +1,0 @@
-chapter = "sampling.md"
-label = "Generalized reptation"
-scope = "Terminal transfers between equivalent linear homopolymers with optional uniform bending angles."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "OpenMM Reference replay in regressions/mc/generalized-reptation and warmed CPU comparison in benchmarks/compare/generalized-reptation-openmm."

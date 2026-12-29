@@ -1,0 +1,9 @@
+# What git does not track does not go into an image, except .git itself: the build records its commit.
+**/__pycache__
+.cache
+.pytest_cache
+.ruff_cache
+.wise
+build*
+dist
+site

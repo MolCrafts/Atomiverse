@@ -19,13 +19,12 @@
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// @brief The decomposed mean-field energy at one density.
-struct MeanFieldEnergy {
+struct MeanFieldEnergy
+{
     double total = 0;        ///< Total energy \(E\) [Hartree].
     double one_electron = 0; ///< \(\mathrm{Tr}[H_{\mathrm{core}}P]\) [Hartree].
     /// @brief Coulomb energy \(\tfrac12\mathrm{Tr}[J P]\) [Hartree]. Exactly 0
@@ -59,14 +58,10 @@ struct MeanFieldEnergy {
 /// @param e_pcm_fock_half \(\tfrac12\mathrm{Tr}[V_{\mathrm{pcm}}P]\) [Hartree],
 ///                    peeled out of the HF half-trace so ΔG_el replaces it.
 /// @return Total / one-electron / Coulomb energies [Hartree].
-MeanFieldEnergy mean_field_energy_at_density(
-    bool restricted, bool is_hf, const RealMatrix& Hcore,
-    const RealMatrix& F_alpha, const RealMatrix& F_beta, const RealMatrix& J,
-    const RealMatrix& P_alpha, const RealMatrix& P_beta, double e_xc_grid,
-    double e_exact_exchange, double v_nuc, double e_solvent,
-    double e_pcm_fock_half);
+MeanFieldEnergy mean_field_energy_at_density(bool restricted, bool is_hf, const RealMatrix& Hcore,
+                                             const RealMatrix& F_alpha, const RealMatrix& F_beta, const RealMatrix& J,
+                                             const RealMatrix& P_alpha, const RealMatrix& P_beta, double e_xc_grid,
+                                             double e_exact_exchange, double v_nuc, double e_solvent,
+                                             double e_pcm_fock_half);
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

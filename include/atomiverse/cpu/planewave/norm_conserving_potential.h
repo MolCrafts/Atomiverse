@@ -8,24 +8,25 @@
 #include <string>
 #include <string_view>
 
-namespace ATV::cpu::pw {
+namespace ATV::cpu::pw
+{
 
 /// @brief Published or explicitly supplied analytic GTH data, admitted as NC.
-class GthPseudopotential final
-    : public ::ATV::electronic::NormConservingPotential {
+class GthPseudopotential final : public ::ATV::electronic::NormConservingPotential
+{
   public:
     /// @brief Select a published table for one explicit element.
     GthPseudopotential(molrs::Element element, std::string_view name);
     /// @brief Use an explicitly supplied analytic GTH parameterization.
     explicit GthPseudopotential(gpw::GthPotential potential);
     ~GthPseudopotential() override;
-    int atomic_number() const noexcept override;
-    int valence() const noexcept override;
-    ::ATV::electronic::NcProjectorSetView projectors() const override;
+    [[nodiscard]] int atomic_number() const noexcept override;
+    [[nodiscard]] int valence() const noexcept override;
+    [[nodiscard]] ::ATV::electronic::NcProjectorSetView projectors() const override;
 
   protected:
-    void evaluate_local(std::span<const AccReal>, std::span<AccReal>,
-                        std::span<AccReal>) const override;
+    void evaluate_local(std::span<const AccReal> /*radius*/, std::span<AccReal> /*value*/,
+                        std::span<AccReal> /*derivative*/) const override;
 
   private:
     struct Data;
@@ -33,19 +34,19 @@ class GthPseudopotential final
 };
 
 /// @brief Read a scalar NC UPF once; reject unsupported physical channels.
-class UpfPseudopotential final
-    : public ::ATV::electronic::NormConservingPotential {
+class UpfPseudopotential final : public ::ATV::electronic::NormConservingPotential
+{
   public:
     /// @brief Load a declared NC UPF, fixing element and Ha units at admission.
     explicit UpfPseudopotential(const std::string& path);
     ~UpfPseudopotential() override;
-    int atomic_number() const noexcept override;
-    int valence() const noexcept override;
-    ::ATV::electronic::NcProjectorSetView projectors() const override;
+    [[nodiscard]] int atomic_number() const noexcept override;
+    [[nodiscard]] int valence() const noexcept override;
+    [[nodiscard]] ::ATV::electronic::NcProjectorSetView projectors() const override;
 
   protected:
-    void evaluate_local(std::span<const AccReal>, std::span<AccReal>,
-                        std::span<AccReal>) const override;
+    void evaluate_local(std::span<const AccReal> /*radius*/, std::span<AccReal> /*value*/,
+                        std::span<AccReal> /*derivative*/) const override;
 
   private:
     struct Data;

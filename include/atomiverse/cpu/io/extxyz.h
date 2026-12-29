@@ -15,8 +15,8 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Load the first frame of an (ext)XYZ file into a new cpu::Frame.
 ///
@@ -44,5 +44,4 @@ Frame load_extxyz(const std::string& path);
 /// conflicting declaration in the file is rejected; numbers are unchanged.
 Frame load_extxyz(const std::string& path, std::string_view source_profile);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -1,7 +1,0 @@
-chapter = "hartree-fock.md"
-label = "Gamma-point periodic RHF"
-scope = "Periodic lattice/truncation model and independent oracle not migrated."
-rows = []
-cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "Periodic lattice/truncation model and independent oracle not migrated."

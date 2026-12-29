@@ -8,8 +8,8 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Morse pair potential: `V(r) = D · (1 − exp(−α(r − r₀)))²`.
 ///
@@ -17,7 +17,8 @@ namespace cpu {
 /// `α`  — width parameter [Å⁻¹].
 /// `r₀` — equilibrium distance [Å].
 /// Cutoff is shifted (potential goes to zero at `cutoff`, no force tail).
-class PairMorse : public Pair {
+class PairMorse : public Pair
+{
   public:
     /// @param D       Well depth [eV].
     /// @param alpha   Width parameter [Å⁻¹].
@@ -25,15 +26,10 @@ class PairMorse : public Pair {
     /// @param cutoff  Pair cutoff [Å].
     PairMorse(double D, double alpha, double r0, double cutoff);
 
-    std::string name() const override { return "morse"; }
-
-    /// @brief Use a covering half list when available or all owned pairs.
-    const NeighborConsumer* as_neighbor_consumer() const final {
-        return nullptr;
-    }
+    [[nodiscard]] std::string name() const override { return "morse"; }
 
     /// @brief Forget the walk's cached row partition.
-    void build(const BuildContext&) override { loop_.reset(); }
+    void build(const BuildContext& /*ctx*/) override { loop_.reset(); }
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -43,5 +39,4 @@ class PairMorse : public Pair {
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

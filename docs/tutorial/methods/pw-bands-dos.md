@@ -1,30 +1,28 @@
 # Plane-wave band structure and density of states
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Non-self-consistent band structures and Gaussian-broadened densities of states
 on top of a plane-wave Kohn–Sham SCF. Two post-processors take a configured
 `cpu::pw::PW` and a Frame: `cpu::pw::Bands::compute(method, frame)`
 diagonalizes on a high-symmetry k-path and returns a `BandsResult`;
 `cpu::pw::Dos::compute(method, frame)` diagonalizes on a denser
 Monkhorst–Pack mesh and returns a `DosResult`. Both first run the `PW` SCF
-(restricted or collinear — `spin_polarized`, `multiplicity` — with fixed or
-Fermi–Dirac metallic occupations — `smearing`, `degauss` [Ry],
-`extra_bands`), freeze \(V_\mathrm{eff}\) (per spin), then recompute
-eigenvalues. Parameters are members (`Bands::n_bands`,
-`Bands::set_diamond_path(n_seg)`; `Dos::k_mesh`, `n_bands`, `sigma_ry`,
-`n_bins`); no `*Config` bag, no factories. Results are owned structs in Ry,
+(restricted or collinear — `PW::set_spin` — with fixed or
+Fermi–Dirac metallic occupations — `PW::set_smearing`,
+`PW::set_extra_bands`), freeze \(V_\mathrm{eff}\) (per spin), then recompute
+eigenvalues. `Bands` takes `set_n_bands` and `set_path` or
+`set_diamond_path(n_seg)`; `Dos` takes `set_k_points`, `set_n_bands`,
+`set_broadening` and `set_energy_axis`. Results are owned structs in Ry,
 not Frame meta. The sections cover diamond Si on the CPU backend: bands and DOS
 for every combination of restricted / collinear spin and fixed / metallic
 occupations.
 
 With fixed occupations, a restricted calculation fills each occupied band
 with two electrons. Both `Bands.compute` and `Dos.compute` reject an odd
-valence electron count, just as `PW.run` does. For an open-shell system,
-set `method.spin_polarized = True` and choose the appropriate multiplicity.
-For metallic occupations, set `method.smearing` and a positive `method.degauss`.
+valence electron count, just as `PW.calc_energy` does. For an open-shell system,
+call `method.set_spin(True)`, with a `multiplicity` when it is not the lowest one.
+For metallic occupations, call `method.set_smearing`.
 
-Case: `ctest -R '^pw/bands-dos$'` — sources and oracle record in [`regressions/pw/bands-dos/`](../../../regressions/pw/bands-dos/). One section of the case per `##` heading below: `atv_regressions --case pw/bands-dos --section <name>`.
+Record of the comparison with the reference program: [`regressions/pw/bands-dos/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/bands-dos).
 
 | | Fixed occupations | Fermi–Dirac smearing |
 | --- | --- | --- |
@@ -33,8 +31,7 @@ Case: `ctest -R '^pw/bands-dos$'` — sources and oracle record in [`regressions
 | **DOS, restricted** | [bands-dos-si](#bands-dos-si) | [dos-metallic-si](#dos-metallic-si) |
 | **DOS, collinear** | [dos-spin-si](#dos-spin-si) | [dos-spin-metallic-si](#dos-spin-metallic-si) |
 
-Roadmap: [dft.md](../../roadmap/dft.md) § bands/DOS. Requires `ATV_BUILD_PW=ON`
-(CPU build environment `buildenv-gcc/2026.03-mpich`).
+Roadmap: [dft.md](../../roadmap/dft.md) § bands/DOS. Requires `ATV_BUILD_PW=ON`.
 
 ## Python example
 
@@ -53,7 +50,7 @@ miss the original limit of \(0.1\,\mathrm{tol}\) Hartree.
 ```python
 import molpy
 import numpy as np
-from atomiverse.pw import Bands, Dos, PW, UpfPseudopotential
+from atomiverse.pw import Bands, Dos, MonkhorstPack, PW, UpfPseudopotential
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -63,25 +60,23 @@ for axis in "xyz":
 atoms.insert("mass", np.full(2, 28.0855))
 atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
 frame["atoms"] = atoms
-frame.box = molpy.Box(molpy.core.Cell.matrix(
-    [[0, 2.715, 2.715], [2.715, 0, 2.715], [2.715, 2.715, 0]]
-))
+frame.box = molpy.Box(molpy.core.Cell.matrix([[0, 2.715, 2.715], [2.715, 0, 2.715], [2.715, 2.715, 0]]))
 si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
-pw = PW(potentials=[si], ecut_ry=15, k_mesh=2, xc="LSDA")
-pw.fft_grid = [32, 32, 32]
-pw.spin_polarized = True
-pw.smearing = "fermi_dirac"
-pw.degauss = 0.02
-pw.extra_bands = 4
-pw.tol = 1e-8
-pw.mix_beta = 0.5
+pw = PW(potentials=[si], ecut_ry=15, xc="LSDA")
+pw.set_k_points(MonkhorstPack((2, 2, 2), gamma_centered=True))
+pw.set_grid([32, 32, 32])
+pw.set_spin(True)
+pw.set_smearing("fermi_dirac", width_ry=0.02)
+pw.set_extra_bands(4)
+pw.set_convergence(1e-8)
+pw.set_mixing(0.5)
 
 bands = Bands()
 bands.set_diamond_path(4)
 path = bands.compute(pw, frame)
 dos = Dos()
-dos.k_mesh = 4
-dos.sigma_ry = 0.05  # Gaussian width in Ry, finite and positive
+dos.set_k_points(MonkhorstPack((4, 4, 4), gamma_centered=True))
+dos.set_broadening(0.05)  # Gaussian width in Ry, finite and positive
 mesh = dos.compute(pw, frame)
 assert path.scf_converged and mesh.scf_converged
 print(path.eigenvalues_ry[0], path.eigenvalues_beta_ry[0])
@@ -183,8 +178,8 @@ E_\mathrm{vbm}-4\sigma \le E_F \le E_\mathrm{cbm}+4\sigma,
 \qquad \sigma=\texttt{degauss}.
 \]
 
-**DOS.** Uniform MP mesh of size `Dos::k_mesh`³, Gaussian broadening of the NSCF
-spectrum (`gaussian_dos` in `bands_dos.h`). Restricted, with the closed-shell
+**DOS.** Uniform MP mesh `Dos::k_points()`, Gaussian broadening of the NSCF
+spectrum (`gaussian_dos` in `cpu/electronic/spectrum.h`). Restricted, with the closed-shell
 weight 2 absorbed into the kernel:
 
 \[
@@ -235,16 +230,17 @@ True-metal free energies are [pw-smearing-al](pw-smearing.md#pw-smearing-al) /
 | \(n_\mathrm{elec}\) | `DosResult::n_elec_to_vbm` (to VBM, or to \(E_F\) under smear) | electrons/cell |
 | \(E_\mathrm{SCF}\) / \(F\) | `BandsResult::energy_ry` / `DosResult::scf_energy_ry` | Ry |
 
-Conversion: `cpu/planewave/qe_units.h` (`rydberg_to_ev = 13.605693`).
+Conversion: `cpu/planewave/rounded_units.h` (`rydberg_to_ev = 13.605693`).
 Implementation `src/cpu/planewave/bands_dos.cpp` (SCF → freeze
 \(V_{\mathrm{eff},\sigma}\) → NSCF Davidson on path / DOS mesh → \(\mu\) +
 Gaussian DOS). The occupation functions are declared in
 `include/atomiverse/electronic/smearing.h` and implemented in
 `src/cpu/electronic/smearing.cpp`.
 
-`tests/cpu/planewave/test_bands_dos.cpp` checks shared path endpoints,
-Gaussian DOS weights per spin state, partial-interval integration in
-`integrate_dos_to`, indirect gap extrema and invalid band counts.
+`tests/cpu/electronic/test_spectrum.cpp` checks shared path endpoints,
+Gaussian DOS weights, partial-interval integration in `integrate_dos_to` and
+indirect gap extrema. `tests/cpu/planewave/test_bands_dos.cpp` checks invalid
+band counts.
 
 ## Common setup
 
@@ -256,11 +252,11 @@ Gaussian DOS weights per spin state, partial-interval integration in
 | Cell | \((a/2)(0,1,1)\), \((a/2)(1,0,1)\), \((a/2)(1,1,0)\) |
 | PP | `tests/data/pw/Si_lda_nc.upf` (in-tree), PseudoDojo ONCVPSP-LDA-SR-noCC v0.4, ONCVPSP 3.3.0 (D. R. Hamann), \(Z_\mathrm{val}=4\), no NLCC — same family as `pw-lda-si` |
 | SCF \(E_\mathrm{cut}\) | 15 Ry (tutorial; ONCV production ~60 Ry) |
-| SCF k-mesh | \(2\times 2\times 2\) (`PW::k_mesh = 2`) |
+| SCF k-mesh | \(2\times 2\times 2\) (`PW::set_k_points`) |
 | XC | `XCType::LSDA` |
 | SCF tol | \(10^{-6}\) (density change) |
 | Bands path | Γ–X–W–L–Γ–K, `n_seg=4`, `n_bands=8` per spin |
-| DOS | MP `k_mesh=4`, `n_bands=8`, \(\sigma=0.05\) Ry, 200 bins |
+| DOS | MP \(4\times 4\times 4\), `n_bands=8`, \(\sigma=0.05\) Ry, 200 bins |
 | Smearing (metallic sections) | Fermi–Dirac, `degauss = 0.02` Ry, `extra_bands = 4` |
 
 ```cpp
@@ -278,22 +274,23 @@ cell(1, 0) = h; cell(1, 1) = 0; cell(1, 2) = h;
 cell(2, 0) = h; cell(2, 1) = h; cell(2, 2) = 0;
 frame.box.set_cell(cell);
 
-PW method{{std::make_shared<UpfPseudopotential>(upf)}, /*ecut Ry*/ 15.0, /*k_mesh 2×2×2*/ 2,
-          cpu::scf::XCType::LSDA};
-method.tol = 1e-6;
-// per section: max_iter, mix_beta, spin_polarized / multiplicity,
-//              smearing = Smearing::fermi_dirac, degauss = 0.02, extra_bands = 4
+PW method{{std::make_shared<UpfPseudopotential>(upf)}, /*ecut Ry*/ 15.0,
+          cpu::xc::XCType::LSDA};
+method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
+method.set_convergence(1e-6);
+// per section: set_max_iter, set_mixing, set_spin,
+//              set_smearing(Smearing::fermi_dirac, 0.02), set_extra_bands(4)
 
 Bands bands;
-bands.n_bands = 8;
+bands.set_n_bands(8);
 bands.set_diamond_path(4);              // Γ–X–W–L–Γ–K
 const BandsResult br = bands.compute(method, frame);
 
 Dos dos;
-dos.k_mesh = 4;
-dos.n_bands = 8;
-dos.sigma_ry = 0.05;
-dos.n_bins = 200;
+dos.set_k_points({{4, 4, 4}, /*gamma_centered=*/true});
+dos.set_n_bands(8);
+dos.set_broadening(0.05);
+dos.set_energy_axis(200);
 const DosResult dr = dos.compute(method, frame);
 ```
 
@@ -323,17 +320,8 @@ integral ≈ 8). The offline CP2K inputs use the same geometry, PADE,
 GTH-PADE-q4 + DZVP-GTH-q4, MP \(2\times2\times2\), path Γ–X–W–L–Γ–K with
 `NPOINTS 4` or `PDOS` with `NLUMO 4`, and for smearing
 \(k_B T \approx 0.02\) Ry (`ELECTRONIC_TEMPERATURE [K] 3157.75`, ≈ 3158 K) with
-`ADDED_MOS ≥ 4`; the preferred oracle is CP2K 2026.1+ Quickstep. No CP2K binary
-is available on the build host (`module avail cp2k` empty), and nothing runs
-CP2K at ctest time.
-
-**Performance (all sections): `perf_exempt`** — no CP2K binary / module on the
-build host for a fair wall twin, and absolute eigenvalues are not a CP2K twin;
-\(T_\mathrm{CP2K}\), \(r = T_\mathrm{ATV}/T_\mathrm{CP2K}\) and the ≤10× check
-are n/a. Every section is inside the ≤ 60 s single-rank CPU budget. When a CP2K
-binary is available offline, time the same geometry, record \(r\) in
-REFERENCE.md and require \(r\le 10\) (same-geometry wall only, not
-absolute-eigenvalue parity, GTH+Gaussian vs NC-UPF PW).
+`ADDED_MOS ≥ 4`. There is no timing comparison with CP2K. Every section takes
+at most 60 s on one CPU rank.
 
 ## Limitations (all sections)
 
@@ -389,11 +377,10 @@ Restricted LDA SCF with Fermi–Dirac smearing (`max_iter = 80`,
 path. \(E_g\) uses the integer-fill cut; \(E_F\) is the SCF \(\mu\).
 
 ```cpp
-method.max_iter = 80;
-method.mix_beta = 0.5;
-method.smearing = Smearing::fermi_dirac;
-method.degauss = 0.02;            // Ry
-method.extra_bands = 4;
+method.set_max_iter(80);
+method.set_mixing(0.5);
+method.set_smearing(Smearing::fermi_dirac, 0.02);            // Ry
+method.set_extra_bands(4);
 const BandsResult br = bands.compute(method, frame);
 // br.e_fermi_ry; br.gap_ry; br.e_vbm_ry / e_cbm_ry; br.energy_ry = Mermin F
 ```
@@ -421,9 +408,8 @@ requires \(\bigl|\varepsilon^\alpha - \varepsilon^\beta\bigr| \le 5\times
 10^{-4}\,\mathrm{Ry}\).
 
 ```cpp
-method.max_iter = 80;
-method.spin_polarized = true;
-method.multiplicity = 1;          // M = 0 closed-shell collinear
+method.set_max_iter(80);
+method.set_spin(true, 1);          // M = 0 closed-shell collinear
 const BandsResult br = bands.compute(method, frame);
 // br.nspin == 2; br.eigenvalues_ry (α); br.eigenvalues_beta_ry (β); br.magnetization ≈ 0
 ```
@@ -451,13 +437,11 @@ VBM and X CBM is \(\lvert\varepsilon^\alpha-\varepsilon^\beta\rvert \le
 10^{-3}\) Ry.
 
 ```cpp
-method.max_iter = 80;
-method.mix_beta = 0.5;
-method.spin_polarized = true;
-method.multiplicity = 1;              // seed M=0; free under smear
-method.smearing = Smearing::fermi_dirac;
-method.degauss = 0.02;
-method.extra_bands = 4;
+method.set_max_iter(80);
+method.set_mixing(0.5);
+method.set_spin(true, 1);              // seed M=0; free under smear
+method.set_smearing(Smearing::fermi_dirac, 0.02);
+method.set_extra_bands(4);
 const BandsResult br = bands.compute(method, frame);
 // br.nspin == 2; br.e_fermi_ry; br.gap_ry; br.magnetization; br.energy_ry = Mermin F
 ```
@@ -489,11 +473,10 @@ Restricted LDA SCF with Fermi–Dirac smearing (`max_iter = 80`,
 \(n_{\mathrm{elec}}(E_F)=\int_{-\infty}^{E_F} D(E)\,dE \approx n_e\).
 
 ```cpp
-method.max_iter = 80;
-method.mix_beta = 0.5;
-method.smearing = Smearing::fermi_dirac;
-method.degauss = 0.02;            // Ry
-method.extra_bands = 4;
+method.set_max_iter(80);
+method.set_mixing(0.5);
+method.set_smearing(Smearing::fermi_dirac, 0.02);            // Ry
+method.set_extra_bands(4);
 const DosResult dr = dos.compute(method, frame);
 // dr.e_fermi_ry, dr.n_elec_to_vbm (integral to E_F), dr.gap_ry, dr.dos
 ```
@@ -522,10 +505,9 @@ per spin. \(n_\mathrm{elec\_to\_vbm}\) integrates to the joint VBM; on \(M=0\)
 each channel holds \(\approx 4\) electrons.
 
 ```cpp
-method.max_iter = 80;
-method.mix_beta = 0.5;
-method.spin_polarized = true;
-method.multiplicity = 1;            // M = 0; N↑ = N↓ = 4
+method.set_max_iter(80);
+method.set_mixing(0.5);
+method.set_spin(true, 1);            // M = 0; N↑ = N↓ = 4
 const DosResult dr = dos.compute(method, frame);
 // dr.nspin == 2; dr.dos / dos_alpha / dos_beta; dr.n_elec_to_vbm ≈ 8; dr.gap_ry > 0
 ```
@@ -554,13 +536,11 @@ with \(\mu\) recomputed on the DOS mesh; `n_elec_to_vbm` is the integral to
 \(E_F\) and each channel holds \(\approx 4\) electrons to the same \(E_F\).
 
 ```cpp
-method.max_iter = 80;
-method.mix_beta = 0.5;
-method.spin_polarized = true;
-method.multiplicity = 1;                 // seed M = 0; N↑ = N↓ = 4
-method.smearing = Smearing::fermi_dirac;
-method.degauss = 0.02;
-method.extra_bands = 4;
+method.set_max_iter(80);
+method.set_mixing(0.5);
+method.set_spin(true, 1);                 // seed M = 0; N↑ = N↓ = 4
+method.set_smearing(Smearing::fermi_dirac, 0.02);
+method.set_extra_bands(4);
 const DosResult dr = dos.compute(method, frame);
 // dr.nspin == 2; dr.n_elec_to_vbm ≈ 8 (to E_F); dr.e_fermi_ry; |dr.magnetization| ≤ 0.1
 ```

@@ -2,8 +2,8 @@
 /// @brief Unit tests of core/ghost_contract.h: the `GhostField` factories
 ///        (`read_stable`, `read_each_step`, `reduce_to_owner`), the class
 ///        `GhostContract` (`declare` and its merge / conflict rules,
-///        `operator==`, iteration order) and the free function
-///        `base_fields::engine_contract`.
+///        `operator==`, iteration order) and the field list
+///        `base_fields::kEngine`.
 
 #include <array>
 #include <span>
@@ -17,9 +17,11 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
-GhostContract folded(std::span<const GhostField> fields) {
+GhostContract folded(std::span<const GhostField> fields)
+{
     GhostContract c;
     c.declare(fields);
     return c;
@@ -29,7 +31,8 @@ GhostContract folded(std::span<const GhostField> fields) {
 
 // ── GhostField ────────────────────────────────────────────────────────────
 
-TEST(GhostField, ReadEachStepDeclaresOneStepFreshRead) {
+TEST(GhostField, ReadEachStepDeclaresOneStepFreshRead)
+{
     constexpr std::array table = {
         GhostField::read_each_step("moving", ColDType::Storage, 1, "test"),
     };
@@ -42,7 +45,8 @@ TEST(GhostField, ReadEachStepDeclaresOneStepFreshRead) {
 /// The weaker guarantee is the cheaper one: a field that does not change
 /// while a ghost lives says so, and the compile step keeps it off the
 /// per-step pass.
-TEST(GhostField, ReadStableDeclaresStableFreshness) {
+TEST(GhostField, ReadStableDeclaresStableFreshness)
+{
     constexpr std::array table = {
         GhostField::read_stable("fixed_param", ColDType::Storage, 1, "test"),
     };
@@ -52,7 +56,8 @@ TEST(GhostField, ReadStableDeclaresStableFreshness) {
 /// A reduction is the other axis entirely — ghost→owner data flow, with no
 /// freshness to state. Keeping it out of the freshness vocabulary is why
 /// there is no single enum spanning `stable`, `step` and "force".
-TEST(GhostField, ReduceToOwnerDeclaresReduceAccess) {
+TEST(GhostField, ReduceToOwnerDeclaresReduceAccess)
+{
     constexpr std::array table = {
         GhostField::reduce_to_owner("tally", ColDType::Acc, 1, "test"),
     };
@@ -64,7 +69,8 @@ TEST(GhostField, ReduceToOwnerDeclaresReduceAccess) {
 /// Duplicate declarations collapse — two components asking for the same
 /// column must not put it on a wire twice. An identical redeclaration is
 /// normal, not a conflict.
-TEST(GhostContract, DeclareCollapsesIdenticalRedeclarationWithoutConflict) {
+TEST(GhostContract, DeclareCollapsesIdenticalRedeclarationWithoutConflict)
+{
     constexpr std::array table = {
         GhostField::read_stable("charge", ColDType::Storage, 1, "test"),
         GhostField::read_stable("charge", ColDType::Storage, 1, "test"),
@@ -78,8 +84,7 @@ TEST(GhostContract, DeclareCollapsesIdenticalRedeclarationWithoutConflict) {
 
     constexpr std::array two_declarers = {
         GhostField::read_stable("charge", ColDType::Storage, 1, "CoulLong"),
-        GhostField::read_stable("charge", ColDType::Storage, 1,
-                                "PairLJCutCoulLong"),
+        GhostField::read_stable("charge", ColDType::Storage, 1, "PairLJCutCoulLong"),
     };
     const GhostContract d = folded(two_declarers);
     EXPECT_TRUE(d.conflicts().empty());
@@ -91,7 +96,8 @@ TEST(GhostContract, DeclareCollapsesIdenticalRedeclarationWithoutConflict) {
 /// Two components asking for the same field merge, and the STRICTER
 /// guarantee wins — in either declaration order, so the folded contract is
 /// the same on every rank whatever the Plan order happens to be.
-TEST(GhostContract, DeclareKeepsStricterFreshnessInEitherOrder) {
+TEST(GhostContract, DeclareKeepsStricterFreshnessInEitherOrder)
+{
     constexpr std::array lax_first = {
         GhostField::read_stable("shared", ColDType::Storage, 1, "A"),
         GhostField::read_each_step("shared", ColDType::Storage, 1, "B"),
@@ -106,7 +112,8 @@ TEST(GhostContract, DeclareKeepsStricterFreshnessInEitherOrder) {
 
 /// One column cannot be both directions. A field read by one component and
 /// accumulated by another is a modelling contradiction.
-TEST(GhostContract, DeclareRecordsConflictForOppositeDirectionsOnOneColumn) {
+TEST(GhostContract, DeclareRecordsConflictForOppositeDirectionsOnOneColumn)
+{
     constexpr std::array table = {
         GhostField::read_stable("both_ways", ColDType::Acc, 1, "Reader"),
         GhostField::reduce_to_owner("both_ways", ColDType::Acc, 1, "Tallier"),
@@ -117,7 +124,8 @@ TEST(GhostContract, DeclareRecordsConflictForOppositeDirectionsOnOneColumn) {
     EXPECT_NE(c.conflicts()[0].reason.find("two columns"), std::string::npos);
 }
 
-TEST(GhostContract, DeclareRecordsDtypeConflictAndKeepsFirstDeclaration) {
+TEST(GhostContract, DeclareRecordsDtypeConflictAndKeepsFirstDeclaration)
+{
     constexpr std::array table = {
         GhostField::read_stable("charge", ColDType::Storage, 1, "CoulLong"),
         GhostField::read_stable("charge", ColDType::Int, 1, "SomethingElse"),
@@ -133,7 +141,8 @@ TEST(GhostContract, DeclareRecordsDtypeConflictAndKeepsFirstDeclaration) {
 
 /// Order is declaration order, and equality is order-sensitive: two ranks
 /// must agree on the wire ORDER, not merely on the membership.
-TEST(GhostContract, OperatorEqualsIsSensitiveToDeclarationOrder) {
+TEST(GhostContract, OperatorEqualsIsSensitiveToDeclarationOrder)
+{
     constexpr std::array xyz = {
         GhostField::read_each_step("x", ColDType::Storage, 1, "t"),
         GhostField::read_each_step("y", ColDType::Storage, 1, "t"),
@@ -158,8 +167,10 @@ TEST(GhostContract, OperatorEqualsIsSensitiveToDeclarationOrder) {
 /// LAMMPS' `default_comm = {"x"}`. Identity does not change while a ghost
 /// lives; forces travel the other way. The force-field type is not an engine
 /// field.
-TEST(GhostContract, EngineContractSplitsByAxis) {
-    const GhostContract c = base_fields::engine_contract();
+TEST(GhostContract, EngineFieldsSplitByAxis)
+{
+    GhostContract c;
+    c.declare(base_fields::kEngine);
     ASSERT_TRUE(c.contains("x"));
     EXPECT_EQ(c.find("x")->freshness, Freshness::step);
     ASSERT_TRUE(c.contains("tag"));
@@ -168,7 +179,7 @@ TEST(GhostContract, EngineContractSplitsByAxis) {
     EXPECT_FALSE(c.contains("atomic_number"));
     ASSERT_TRUE(c.contains("fx"));
     EXPECT_EQ(c.find("fx")->access, GhostAccess::reduce);
-    // and NOT the two the old global table shipped with no consumer
+    // and NOT fields without a consumer
     EXPECT_FALSE(c.contains("mass"));
     EXPECT_FALSE(c.contains("vx"));
 }

@@ -1,0 +1,532 @@
+/// @file tests/cpu/gpw/test_gpw.cpp
+/// @brief Unit tests of `cpu::gpw::GpwDft` (cpu/gpw/gpw.h): constructor
+///        defaults, the admission guards of `build()`, `calc_energy()`, `calc_stress()`
+///        and `build_on()`, and the identity of the Γ-real and k={Γ} paths.
+///
+/// Γ / k identity: at k = Γ the Bloch problem reduces exactly to the real Γ
+/// problem, so at the SAME input density both paths must produce the same S,
+/// the same H_KS = ∂E/∂P, and the same energy terms — to numerical precision,
+/// not to a physics tolerance. A fixed-density evaluation (max_iter == 0)
+/// probes the operators in one KS build with no SCF anywhere.
+///
+/// The comparison also guards the pruned-CSR image coalescing: duplicate
+/// per-image (point, function) entries break the KS-integrate triangle's
+/// diagonal (cross-image χ_u^{T1}·χ_u^{T2} counted once, not twice) and shift
+/// the Γ H_KS by ~5e-7 from the k={Γ} one.
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <cstddef>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include <gtest/gtest.h>
+
+#include "atomiverse/cpu/driver/driver.h"
+#include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/gpw/gaussian_basis.h"
+#include "atomiverse/cpu/gpw/gpw.h"
+#include "atomiverse/cpu/gpw/gth_potential.h"
+#include "support/log_capture.h"
+
+using namespace ATV::cpu::gpw;
+using ATV::cpu::gpw::internal::GpwAtom;
+using ATV::cpu::gpw::internal::GpwDftAccess;
+using ATV::cpu::linalg::CplxMatrix;
+using ATV::cpu::linalg::RealMatrix;
+
+namespace
+{
+
+TEST(GpwDft, CalcEnergyRejectsFrozenProjectionBeforeBuild)
+{
+    GpwDft method{{}, 80., ATV::cpu::xc::XCType::PBE, {}, GpwDft::DensityTreatment::GAPW};
+    method.set_gapw_augmentation({{1, {{0, 0.5}}, 0, 1, 4, 0}});
+    const ATV::cpu::Frame frame(1);
+    EXPECT_THROW(method.calc_energy(frame), std::logic_error);
+}
+
+TEST(GpwResult, FixedRksColumnsUsesAORowsAfterRankReduction)
+{
+    GpwResult result;
+    result.eps_k = {{-1, 0}};
+    result.C_k.emplace_back(CplxMatrix::from_shape({3, 2}));
+    result.C_occ_k.resize(1);
+    result.C_occ_k.front().resize(3);
+    EXPECT_EQ(result.fixed_rks_columns(), std::vector<std::size_t>{1});
+    result.C_occ_k.front().resize(4);
+    EXPECT_THROW((void)result.fixed_rks_columns(), std::logic_error);
+    result.C_occ_k.front().resize(9);
+    EXPECT_THROW((void)result.fixed_rks_columns(), std::logic_error);
+    result.f_k = {{1.5, 0.5}};
+    EXPECT_TRUE(result.fixed_rks_columns().empty());
+}
+
+// ── Frames for the admission guards ───────────────────────────────────────
+
+ATV::cpu::Frame stress_guard_frame()
+{
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(8);
+    frame.meta.get(kEnergy) = 17.5;
+    frame.meta.get(kStress) = {1, 2, 3, 4, 5, 6};
+    for (int i = 0; i < 2; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = 3.5 + i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 4;
+        frame.span(kAtom_fx)[i] = 3 + i;
+        frame.span(kAtom_fy)[i] = 5 + i;
+        frame.span(kAtom_fz)[i] = 7 + i;
+    }
+    return frame;
+}
+
+void expect_stress_frame_preserved(const ATV::cpu::Frame& frame)
+{
+    using namespace ATV;
+    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 17.5);
+    const MetaF64x6 virial = {1, 2, 3, 4, 5, 6};
+    EXPECT_EQ(frame.meta.get(kStress), virial);
+    for (int i = 0; i < 2; ++i)
+    {
+        EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[i], 3 + i);
+        EXPECT_DOUBLE_EQ(frame.span(kAtom_fy)[i], 5 + i);
+        EXPECT_DOUBLE_EQ(frame.span(kAtom_fz)[i], 7 + i);
+    }
+}
+
+// ── Fixed-density Γ / k={Γ} comparison ────────────────────────────────────
+
+std::vector<GpwAtom> h2_atoms()
+{
+    const auto basis = GaussianBasis(molrs::Element::H, "DZV-GTH-PADE");
+    const auto pot = GthPotential(molrs::Element::H, "GTH-PADE-q1");
+    const double rA[3] = {5.5, 6.0, 6.0};
+    const double rB[3] = {6.5, 6.0, 6.0};
+    return {GpwAtom(rA, basis, pot, 1), GpwAtom(rB, basis, pot, 1)};
+}
+
+// The 12-Bohr cell with the DZV basis is the sharp configuration: the
+// Gaussian tail radius at eps 1e-8 exceeds L/2, so basis functions reach
+// the grid through more than one lattice image.
+GpwDft fixed_density_cfg()
+{
+    GpwDft m{std::vector<Kind>{}, /*cutoff_ry=*/100.0, ATV::cpu::xc::XCType::PADE};
+    GpwDftAccess::set_cell(m, {12.0, 12.0, 12.0});
+    m.set_spin(2, 0);
+    m.set_max_iter(0); // fixed-density: one collocate→Poisson→XC→integrate
+    return m;
+}
+
+// Synthetic symmetric trial density — any symmetric P probes the operator
+// identity; no SCF is needed (or wanted) here.
+RealMatrix trial_P(std::size_t nb, double scale)
+{
+    RealMatrix P = xt::zeros<double>({nb, nb});
+    for (std::size_t i = 0; i < nb; ++i)
+    {
+        P(i, i) = scale;
+        for (std::size_t j = i + 1; j < nb; ++j)
+            P(i, j) = P(j, i) = scale * 0.1 / static_cast<double>(1 + i + j);
+    }
+    return P;
+}
+
+CplxMatrix to_cplx(const RealMatrix& A)
+{
+    CplxMatrix M = xt::zeros<std::complex<double>>({A.shape(0), A.shape(1)});
+    for (std::size_t i = 0; i < A.shape(0); ++i)
+    {
+        for (std::size_t j = 0; j < A.shape(1); ++j)
+            M(i, j) = A(i, j);
+    }
+    return M;
+}
+
+double max_abs_diff_rc(const RealMatrix& A, const CplxMatrix& B)
+{
+    double m = 0.0;
+    for (std::size_t i = 0; i < A.shape(0); ++i)
+    {
+        for (std::size_t j = 0; j < A.shape(1); ++j)
+            m = std::max(m, std::abs(A(i, j) - B(i, j).real()));
+    }
+    return m;
+}
+
+double max_im(const CplxMatrix& B)
+{
+    double m = 0.0;
+    for (std::size_t i = 0; i < B.shape(0); ++i)
+    {
+        for (std::size_t j = 0; j < B.shape(1); ++j)
+            m = std::max(m, std::abs(B(i, j).imag()));
+    }
+    return m;
+}
+
+} // namespace
+
+// ── Constructor ───────────────────────────────────────────────────────────
+
+TEST(GpwDft, ConstructorWithoutCutoffUsesCp2kMultigridDefaults)
+{
+    using namespace ATV;
+    const cpu::gpw::Kind hydrogen{molrs::Element::H, cpu::gpw::GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
+                                  cpu::gpw::GthPotential(molrs::Element::H, "GTH-PBE-q1")};
+    cpu::gpw::GpwDft method{{hydrogen}, cpu::xc::XCType::PBE};
+    EXPECT_DOUBLE_EQ(method.cutoff_ry(), 280.0);
+    EXPECT_EQ(method.ngrids(), 4);
+    EXPECT_DOUBLE_EQ(method.progression_factor(), 3.0);
+    EXPECT_DOUBLE_EQ(method.rel_cutoff(), 40.0);
+}
+
+// ── build ─────────────────────────────────────────────────────────────────
+
+TEST(GpwDft, BuildRejectsUnsupportedNetMullikenSelections)
+{
+    auto method = fixed_density_cfg();
+    const auto atoms = h2_atoms();
+    const PlusU net{molrs::Element::H, 0, 1.0, PlusUProjector::NetMulliken};
+    method.set_plus_u({net});
+    EXPECT_NO_THROW(GpwDftAccess::build(method, atoms));
+    method.set_k_points(ATV::electronic::MonkhorstPack{{2, 1, 1}});
+    EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
+    method.set_k_points(ATV::electronic::MonkhorstPack{});
+    method.set_plus_u({{molrs::Element::H, 1, 1.0, PlusUProjector::NetMulliken}});
+    EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
+}
+
+TEST(GpwDft, BuildRejectsOrbitalTransformationWithSmearing)
+{
+    auto method = fixed_density_cfg();
+    const auto atoms = h2_atoms();
+    method.set_k_points(ATV::electronic::MonkhorstPack{{2, 1, 1}});
+    method.set_smearing(ATV::electronic::Smearing::fermi_dirac);
+    EXPECT_NO_THROW(GpwDftAccess::build(method, atoms));
+    method.set_orbital_transformation(true);
+    EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
+    method.set_smearing(ATV::electronic::Smearing::none);
+    EXPECT_NO_THROW(GpwDftAccess::build(method, atoms));
+}
+
+TEST(GpwDft, RunPublishesNetMullikenBlocksAfterOneUnconvergedStep)
+{
+    auto frame = stress_guard_frame();
+    const auto h = molrs::Element::H;
+    GpwDft method{
+        {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}}, 100.0, ATV::cpu::xc::XCType::PADE};
+    method.set_spin(1, 1);
+    method.set_max_iter(1);
+    method.set_plus_u({{h, 0, 1.0, PlusUProjector::NetMulliken}});
+    method.build(frame);
+    const auto& result = method.calc_energy(frame);
+    EXPECT_FALSE(result.converged);
+    ASSERT_EQ(result.plus_u_occupations.size(), 2u);
+    for (const auto& q : result.plus_u_occupations)
+    {
+        // Two s contractions per H in DZV.
+        for (int a = 0; a < 2; ++a)
+        {
+            for (int b = 0; b < 2; ++b)
+            {
+                const int i = 2 * q.atom + a;
+                const int j = 2 * q.atom + b;
+                EXPECT_DOUBLE_EQ(q.alpha(a, b), result.P(i, j) * result.S(i, j));
+                EXPECT_DOUBLE_EQ(q.beta(a, b), result.P_beta(i, j) * result.S(i, j));
+            }
+        }
+    }
+}
+
+// The parent asks for the energy alone, as a Monte Carlo step does.
+TEST(GpwDft, RunNestedRejectsUnconvergedEnergyUnlessBudgetIsSmaller)
+{
+    const auto h = molrs::Element::H;
+    for (const int budget : {2, 1})
+    {
+        auto frame = stress_guard_frame();
+        GpwDft method{
+            {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}}, 60.0, ATV::cpu::xc::XCType::PADE};
+        method.set_max_iter(2);
+        method.build(frame);
+        ATV::cpu::Runtime runtime;
+        runtime.init();
+        runtime.set_frame(frame);
+        method.build_on(runtime);
+        auto& context = runtime.context();
+        context.exec.forces_requested = false;
+        if (budget == method.max_iter())
+        {
+            EXPECT_THROW(method.run_nested_erased(context, frame, budget), std::runtime_error);
+            expect_stress_frame_preserved(frame);
+        }
+        else
+        {
+            EXPECT_EQ(method.run_nested_erased(context, frame, budget), 1);
+            EXPECT_NE(frame.meta.get(ATV::kEnergy), 17.5);
+        }
+    }
+}
+
+TEST(GpwDft, StressRejectsNetMullikenBeforeChangingFrame)
+{
+    auto method = fixed_density_cfg();
+    method.set_plus_u({{molrs::Element::H, 0, 1.0, PlusUProjector::NetMulliken}});
+    auto frame = stress_guard_frame();
+    EXPECT_THROW(method.calc_stress(frame), std::invalid_argument);
+    expect_stress_frame_preserved(frame);
+}
+
+// ── build_on (nested Born–Oppenheimer mount) ──────────────────────────────
+
+TEST(GpwDft, BuildOnRejectsRuntimeWithoutBoundFrame)
+{
+    GpwDft method{std::vector<ATV::cpu::gpw::Kind>{}, /*cutoff_ry=*/300.0, ATV::cpu::xc::XCType::PADE};
+    ATV::cpu::Runtime runtime;
+    ATV::cpu::DriverNode& node = method;
+    // No Frame bound on the parent: refuse with a how-to, never dereference.
+    EXPECT_THROW(node.build_on(runtime), std::logic_error);
+}
+
+TEST(GpwDft, NameIsGpw)
+{
+    GpwDft method{std::vector<ATV::cpu::gpw::Kind>{}, /*cutoff_ry=*/300.0, ATV::cpu::xc::XCType::PADE};
+    EXPECT_EQ(method.name(), "gpw");
+}
+
+// ── stress ────────────────────────────────────────────────────────────────
+
+// ── run ───────────────────────────────────────────────────────────────────
+
+TEST(GpwDft, RunBuildsIdenticalOperatorsOnGammaAndSingleKPointPaths)
+{
+    auto atoms = h2_atoms();
+    std::size_t nb = 0;
+    for (const auto& at : atoms)
+        nb += at.basis.size();
+    const RealMatrix Pa = trial_P(nb, 0.5);
+    const RealMatrix Pb = trial_P(nb, 0.2);
+
+    GpwDft fg = fixed_density_cfg();
+    GpwDftAccess::build(fg, atoms);
+    const GpwResult& eg = GpwDftAccess::run(fg, atoms, nullptr, &Pa, &Pb);
+
+    GpwDft fk = fixed_density_cfg();
+    fk.set_k_points(ATV::electronic::KPointList{{{0.0, 0.0, 0.0}}, {1.0}});
+    GpwDftAccess::build(fk, atoms);
+    std::vector<CplxMatrix> Pk_a = {to_cplx(Pa)};
+    std::vector<CplxMatrix> Pk_b = {to_cplx(Pb)};
+    const GpwResult& ek = GpwDftAccess::run(fk, atoms, nullptr, nullptr, nullptr, &Pk_a, &Pk_b);
+
+    // Same functional: every energy term identical.
+    EXPECT_NEAR(eg.energy_ha, ek.energy_ha, 1e-12);
+    EXPECT_NEAR(eg.e_kinetic, ek.e_kinetic, 1e-12);
+    EXPECT_NEAR(eg.e_loc_sr, ek.e_loc_sr, 1e-12);
+    EXPECT_NEAR(eg.e_es, ek.e_es, 1e-12);
+    EXPECT_NEAR(eg.e_xc, ek.e_xc, 1e-12);
+
+    // Same operators: S and both spin KS matrices, element-wise.
+    ASSERT_GT(eg.S.shape(0), 0u);
+    ASSERT_FALSE(ek.S_k.empty());
+    EXPECT_LT(max_abs_diff_rc(eg.S, ek.S_k[0]), 1e-13);
+    ASSERT_GT(eg.H_ks.shape(0), 0u);
+    ASSERT_FALSE(ek.H_ks_k.empty());
+    EXPECT_LT(max_abs_diff_rc(eg.H_ks, ek.H_ks_k[0]), 1e-12);
+    EXPECT_LT(max_im(ek.H_ks_k[0]), 1e-14);
+    ASSERT_GT(eg.H_ks_beta.shape(0), 0u);
+    ASSERT_FALSE(ek.H_ks_k_beta.empty());
+    EXPECT_LT(max_abs_diff_rc(eg.H_ks_beta, ek.H_ks_k_beta[0]), 1e-12);
+    EXPECT_LT(max_im(ek.H_ks_k_beta[0]), 1e-14);
+}
+
+TEST(GpwDft, MoveKeepsParameters)
+{
+    using namespace ATV;
+    cpu::gpw::GpwDft original{{}, cpu::xc::XCType::PBE};
+    original.set_dispersion(pw::D2{0.75, 16, {}});
+    const auto moved = std::move(original);
+    ASSERT_TRUE(std::holds_alternative<pw::D2>(moved.dispersion()));
+    EXPECT_EQ(std::get<pw::D2>(moved.dispersion()).cutoff_bohr, 16);
+    EXPECT_EQ(moved.ngrids(), 4);
+}
+
+TEST(GpwDft, BuildRejectsNonperiodicD2)
+{
+    using namespace ATV;
+    const cpu::gpw::Kind hydrogen{molrs::Element::H, cpu::gpw::GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
+                                  cpu::gpw::GthPotential(molrs::Element::H, "GTH-PBE-q1")};
+    cpu::gpw::GpwDft method{{hydrogen}, 80, cpu::xc::XCType::PBE};
+    auto frame = stress_guard_frame();
+    method.set_dispersion(pw::D2{0.75, 16, {}});
+    method.set_nonperiodic(true);
+    EXPECT_THROW(method.build(frame), std::invalid_argument);
+    method.set_nonperiodic(false);
+    EXPECT_NO_THROW(method.build(frame));
+}
+
+TEST(GpwDft, BuildDerivesClosedShellOccupationFromEveryFrame)
+{
+    const auto h = molrs::Element::H;
+    const auto o = molrs::Element::O;
+    GpwDft method{{{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")},
+                   {o, GaussianBasis(o, "SZV-GTH-PADE"), GthPotential(o, "GTH-PADE-q6")}},
+                  60.0,
+                  ATV::cpu::xc::XCType::PADE};
+    auto frame = stress_guard_frame();
+    method.build(frame);
+    EXPECT_EQ(method.n_occ(), 1);
+    frame.span(ATV::kAtom_atomic_number)[0] = frame.span(ATV::kAtom_atomic_number)[1] = 8;
+    method.build(frame);
+    EXPECT_EQ(method.n_occ(), 6);
+    // Seven electrons are no closed shell.
+    frame.span(ATV::kAtom_atomic_number)[0] = 1;
+    EXPECT_THROW(method.build(frame), std::invalid_argument);
+}
+
+TEST(GpwDft, Mp2RejectsReferenceOfOtherParameters)
+{
+    auto frame = stress_guard_frame();
+    const auto h = molrs::Element::H;
+    GpwDft method{
+        {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}}, 40.0, ATV::cpu::xc::XCType::PADE};
+    method.set_convergence(1e-4);
+    method.build(frame);
+    ASSERT_TRUE(method.calc_energy(frame).converged);
+    EXPECT_NO_THROW((void)method.mp2(1));
+    method.set_spin(2, 0);
+    EXPECT_THROW((void)method.mp2(1), std::exception);
+}
+
+TEST(GpwDft, RunIncludesThermalEntropyInFirstBlochEnergy)
+{
+    auto frame = stress_guard_frame();
+    const auto h = molrs::Element::H;
+    GpwDft method{
+        {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}}, 100.0, ATV::cpu::xc::XCType::PADE};
+    method.set_max_iter(1);
+    method.set_k_points(ATV::electronic::MonkhorstPack{{2, 1, 1}});
+    method.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.5);
+    method.build(frame);
+    const auto& r = method.calc_energy(frame);
+    EXPECT_FALSE(r.converged);
+    EXPECT_LT(r.energy_ha, r.e_kinetic + r.e_loc_sr + r.e_es + r.e_xc);
+}
+
+TEST(GpwDft, CalcEnergyWithOrbitalTransformationLeavesAStationaryExcitedState)
+{
+    // The k points keep the mirror plane between the two atoms. The gradient
+    // of the odd orbital has no even part there, so only the occupation of the
+    // lowest orbital tells this stationary state from the minimum.
+    const auto atoms = h2_atoms();
+    const auto solve = [&](bool transformation, const std::vector<CplxMatrix>* guess) {
+        GpwDft method{std::vector<Kind>{}, /*cutoff_ry=*/40.0, ATV::cpu::xc::XCType::PADE};
+        GpwDftAccess::set_cell(method, {8.0, 8.0, 8.0});
+        method.set_orbital_transformation(transformation);
+        method.set_convergence(1e-8);
+        method.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}});
+        GpwDftAccess::build(method, atoms);
+        return GpwDftAccess::run(method, atoms, nullptr, nullptr, nullptr, guess);
+    };
+    const GpwResult ground = solve(false, nullptr);
+    ASSERT_TRUE(ground.converged);
+    std::vector<CplxMatrix> odd;
+    for (const CplxMatrix& C : ground.C_k)
+    {
+        CplxMatrix P = CplxMatrix::from_shape({C.shape(0), C.shape(0)});
+        for (std::size_t mu = 0; mu < C.shape(0); ++mu)
+        {
+            for (std::size_t nu = 0; nu < C.shape(0); ++nu)
+                P(mu, nu) = 2.0 * C(mu, 1) * std::conj(C(nu, 1));
+        }
+        odd.push_back(std::move(P));
+    }
+    const GpwResult result = solve(true, &odd);
+    EXPECT_TRUE(result.converged);
+    EXPECT_NEAR(result.energy_ha, ground.energy_ha, 1e-7);
+}
+
+namespace
+{
+
+/// Triplet O2 in a minimal basis.
+GpwResult oxygen(bool transformation, double u_ev, const ATV::electronic::MonkhorstPack& k_points, int max_iter)
+{
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(4);
+    for (int i = 0; i < 2; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 8;
+        frame.span(kAtom_x)[i] = 1.0 + 1.2 * i;
+        frame.span(kAtom_y)[i] = 1.5 + 0.1 * i;
+        frame.span(kAtom_z)[i] = 1.5;
+    }
+    const auto o = molrs::Element::O;
+    GpwDft method{{{o, GaussianBasis(o, "SZV-GTH-PADE"), GthPotential(o, "GTH-PADE-q6")}}, 60.0, cpu::xc::XCType::PADE};
+    method.set_spin(7, 5);
+    method.set_plus_u({{o, 1, u_ev}});
+    method.set_k_points(k_points);
+    method.set_convergence(1e-8);
+    method.set_max_iter(max_iter);
+    method.set_orbital_transformation(transformation);
+    method.build(frame);
+    return method.calc_energy(frame);
+}
+
+} // namespace
+
+TEST(GpwDft, CalcEnergyWithOrbitalTransformationAgreesWithDiagonalizationForTwoSpins)
+{
+    const ATV::electronic::MonkhorstPack gamma;
+    for (const double u : {0.0, 2.0})
+    {
+        const GpwResult diagonalized = oxygen(false, u, gamma, 100);
+        const GpwResult minimized = oxygen(true, u, gamma, 100);
+        ASSERT_TRUE(diagonalized.converged) << u;
+        EXPECT_TRUE(minimized.converged) << u;
+        EXPECT_NEAR(minimized.energy_ha, diagonalized.energy_ha, 2e-8) << u;
+    }
+}
+
+TEST(GpwDft, CalcEnergyWithOrbitalTransformationMinimizesTheEnergyWithPlusUAtKPoints)
+{
+    const ATV::electronic::MonkhorstPack mesh{{2, 1, 1}};
+    const GpwResult diagonalized = oxygen(false, 2.0, mesh, 100);
+    const GpwResult minimized = oxygen(true, 2.0, mesh, 40);
+    ASSERT_TRUE(diagonalized.converged);
+    EXPECT_TRUE(minimized.converged);
+    EXPECT_NEAR(minimized.energy_ha, diagonalized.energy_ha, 2e-8);
+    EXPECT_NEAR(minimized.e_dftu, diagonalized.e_dftu, 1e-6);
+}
+
+TEST(GpwDft, CalcEnergyWarnsAboutUnphysicalFillingsOfAPlusUShell)
+{
+    constexpr const char* kWarning = "has fillings far outside 0 to 1";
+    const auto h = molrs::Element::H;
+    for (const int nz : {1, 2})
+    {
+        const ATV::electronic::MonkhorstPack mesh{{1, 1, nz}};
+        atv_test::LogCapture log;
+        ASSERT_TRUE(oxygen(false, 2.0, mesh, 100).converged);
+        EXPECT_EQ(log.text().find(kWarning), std::string::npos) << nz;
+        // The two s functions of a hydrogen atom reach over the other atom.
+        auto frame = stress_guard_frame();
+        GpwDft method{
+            {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}}, 60.0, ATV::cpu::xc::XCType::PADE};
+        method.set_spin(1, 1);
+        method.set_plus_u({{h, 0, 4.0}});
+        method.set_k_points(mesh);
+        method.set_orbital_transformation(true);
+        method.build(frame);
+        ASSERT_TRUE(method.calc_energy(frame).converged) << nz;
+        EXPECT_NE(log.text().find(kWarning), std::string::npos) << nz;
+    }
+}

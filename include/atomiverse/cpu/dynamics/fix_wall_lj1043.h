@@ -1,5 +1,5 @@
 /// @file cpu/dynamics/fix_wall_lj1043.h
-/// @brief CPU Steele 10-4-3 continuum wall — LAMMPS-equivalent `fix wall/lj1043`.
+/// @brief CPU Steele 10-4-3 continuum wall.
 #pragma once
 
 #include <string>
@@ -9,14 +9,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/bias.h"
 
-namespace ATV {
-namespace cpu {
-namespace md {
+namespace ATV::cpu::md
+{
 
 /// @brief Planar Steele 10-4-3 wall potential (metal units).
 ///
-/// Mirrors LAMMPS `fix wall/lj1043` (`lammps/src/fix_wall_lj1043.cpp`):
-/// integrated LJ continuum wall (Steele, *Surf. Sci.* **36**, 317 (1973)).
+/// Integrated LJ continuum wall (Steele, *Surf. Sci.* **36**, 317 (1973)).
 ///
 /// \[
 /// V(r)=2\pi\varepsilon\left[
@@ -28,10 +26,10 @@ namespace md {
 /// with \(r\) the perpendicular distance from the wall plane to the atom on
 /// the fluid side. For \(0<r\le r_c\), \(U(r)=V(r)-V(r_c)\). At the cutoff
 /// the energy vanishes and the unshifted force remains. Both vanish beyond it.
-/// Force is \(-\nabla U\) along the wall normal with LAMMPS sign convention.
+/// Force is \(-\nabla U\) along the wall normal, positive away from the wall.
 ///
-/// Bound by default at `md::Phase::post_force` (LAMMPS POST_FORCE). For
-/// single-point Evaluate, register explicitly:
+/// Bound by default at `md::Phase::post_force`. For single-point Evaluate,
+/// register explicitly:
 /// `eval.on(evaluate::Phase::evaluate).add(FixWallLJ1043{…})`.
 ///
 /// The potential is defined only for \(r>0\): it diverges as
@@ -41,15 +39,13 @@ namespace md {
 /// position and the offending coordinate when any owned atom reaches \(r\le0\),
 /// before any of that launch's energy is written to the Frame.
 ///
-/// This deliberately diverges from LAMMPS's own `fix_wall_lj1043.cpp`, which
-/// skips such atoms silently — an inconsistency within LAMMPS, whose every
-/// other wall style raises "Particle on or inside fix wall surface" and whose
-/// documentation requires \(r>0\). We follow the documented contract.
+/// Skipping such atoms silently would hide a broken configuration.
 ///
 /// ── Not in scope ─────────────────────────────────────────────────────
 /// variable wall position, multi-wall in one object, `units lattice`,
 /// `fld yes`.
-class FixWallLJ1043 : public cpu::Bias {
+class FixWallLJ1043 : public cpu::Bias
+{
   public:
     /// @param axis Wall normal: 0 = \(x\), 1 = \(y\), 2 = \(z\).
     /// @param side Fluid side: \(-1\) = lo (atoms with coord > wall_pos),
@@ -58,20 +54,19 @@ class FixWallLJ1043 : public cpu::Bias {
     /// @param epsilon Well depth \(\varepsilon\) [eV] (must be > 0).
     /// @param sigma Length \(\sigma\) [Å] (must be > 0).
     /// @param cutoff Interaction cutoff \(r_c\) [Å] (must be > 0).
-    FixWallLJ1043(int axis, int side, double wall_pos, double epsilon,
-                  double sigma, double cutoff);
+    FixWallLJ1043(int axis, int side, double wall_pos, double epsilon, double sigma, double cutoff);
 
-    /// Public parameters (no Config bag) — mutable after construction.
-    int axis = 2;          ///< 0=x, 1=y, 2=z
-    int side = -1;         ///< -1 = lo, +1 = hi
-    double wall_pos = 0.0; ///< [Å]
-    double epsilon = 0.0;  ///< [eV]
-    double sigma = 0.0;    ///< [Å]
-    double cutoff = 0.0;   ///< [Å]
+    [[nodiscard]] int axis() const noexcept { return axis_; }            ///< Normal: 0 = x, 1 = y, 2 = z.
+    [[nodiscard]] int side() const noexcept { return side_; }            ///< -1 = lo, +1 = hi.
+    [[nodiscard]] double wall_pos() const noexcept { return wall_pos_; } ///< Plane coordinate [Å].
+    [[nodiscard]] double epsilon() const noexcept { return epsilon_; }   ///< Well depth [eV].
+    [[nodiscard]] double sigma() const noexcept { return sigma_; }       ///< Length [Å].
+    [[nodiscard]] double cutoff() const noexcept { return cutoff_; }     ///< Interaction cutoff [Å].
 
-    std::string name() const override { return "fix_wall_lj1043"; }
+    [[nodiscard]] std::string name() const override { return "fix_wall_lj1043"; }
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         // After pair / bonded / kspace; before final velocity half-kick.
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
@@ -80,12 +75,16 @@ class FixWallLJ1043 : public cpu::Bias {
     void launch(const cpu::LaunchContext& ctx) override;
 
     /// @return Last wall energy contribution written this launch [eV].
-    double last_energy() const noexcept { return last_u_; }
+    [[nodiscard]] double last_energy() const noexcept { return last_u_; }
 
   private:
+    int axis_;
+    int side_;
+    double wall_pos_;
+    double epsilon_;
+    double sigma_;
+    double cutoff_;
     double last_u_ = 0.0;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

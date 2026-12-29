@@ -1,13 +1,10 @@
 /// @file cpu/scf/internal/dhf.h
 /// @brief Four-component Dirac–Hartree–Fock cycle (private).
 ///
-/// Transplants PySCF 2.14.0 `pyscf/scf/dhf.py` (`DHF.get_hcore`,
-/// `get_ovlp`, `get_occ`, `energy_elec`, `get_jk_coulomb` via
-/// `_call_veff_llll` and `_call_veff_ssll`, `DHF.kernel`) and
-/// `pyscf/scf/hf.py` (`kernel`, `get_fock`, `eig`, `make_rdm1`,
-/// `energy_tot`) on l ≤ 1 shells. The j-adapted coefficients are
-/// `pyscf.symm.sph.sph2spinor` for l = 0 and l = 1. The driver walks
-/// the cycle; this type does not decide convergence.
+/// One Dirac–Hartree–Fock cycle on l ≤ 1 shells: core Hamiltonian, metric,
+/// occupation, energy and the (LL|LL) and (SS|LL) Coulomb blocks. The j-adapted
+/// coefficients are tabulated for l = 0 and l = 1. The driver walks the cycle;
+/// this type does not decide convergence.
 #pragma once
 
 #include <complex>
@@ -17,17 +14,16 @@
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/internal/complex_ghf.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// @brief One Dirac–Hartree–Fock SCF state.
 ///
 /// Construction is the core-Hamiltonian density (`init_guess_by_1e`:
 /// `eig` of `get_hcore`, then `get_occ` / `make_rdm1`). Each later call
 /// is one SCF stage. This type does not decide convergence.
-struct DhfCycle {
+struct DhfCycle
+{
     /// @brief Assemble `get_hcore`, `get_ovlp`, the (LL|LL)+(SS|LL)
     ///        integrals, and the core-Hamiltonian density.
     /// @param frame Geometry [Å], species in `kAtom_atomic_number`.
@@ -73,7 +69,4 @@ struct DhfCycle {
     bool have_previous = false;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

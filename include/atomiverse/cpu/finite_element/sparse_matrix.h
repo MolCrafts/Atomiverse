@@ -7,30 +7,33 @@
 
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV::cpu::fem {
+namespace ATV::cpu::fem
+{
 
 /// @brief Symmetric sparse matrix; both triangles are stored.
-class SparseMatrix {
+class SparseMatrix
+{
   public:
     /// @param rows Column → value of the stored entries of each row.
     explicit SparseMatrix(const std::vector<std::map<int, double>>& rows);
 
     /// @return Number of rows.
-    int size() const { return static_cast<int>(start_.size()) - 1; }
+    [[nodiscard]] int size() const { return static_cast<int>(start_.size()) - 1; }
 
     /// @brief Call `visit(column, value)` for each stored entry of a row, by
     ///        ascending column.
     /// @param row   Row index.
     /// @param visit The callable.
     template <typename Visit>
-    void for_row(int row, Visit&& visit) const {
+    void for_row(int row, Visit&& visit) const
+    {
         for (int i = start_[row]; i < start_[row + 1]; ++i)
             visit(column_[i], value_[i]);
     }
 
     /// @param x Vector of `size()` entries.
     /// @return The product with x.
-    linalg::RealVector multiply(const linalg::RealVector& x) const;
+    [[nodiscard]] linalg::RealVector multiply(const linalg::RealVector& x) const;
 
   private:
     std::vector<int> start_, column_;

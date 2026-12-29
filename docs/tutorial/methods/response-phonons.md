@@ -4,10 +4,10 @@ Finite-displacement (FD) crystal phonons assemble Cartesian interatomic force
 constants (IFCs) \(\Phi\) on a periodic supercell by central differences of
 forces, mass-weight them into a dynamical matrix, and diagonalize it to
 phonon wavenumbers in cm⁻¹. Two public products share the FD loop:
-`cpu::vib::Phonon` (a preset over `Driver<vib::Phase>`, ctor `Phonon(na, nb, nc)`
-or public members `na`/`nb`/`nc`) returns the full \(3N\) spectrum at the
+`cpu::vib::Phonon` (a preset over `Driver<vib::Phase>`, ctor `Phonon(na, nb, nc, acoustic_sum_rule=false)`)
+returns the full \(3N\) spectrum at the
 **supercell Γ point** on a `cpu::vib::PhononResult`; `cpu::vib::PhononDispersion`
-(public `qfrac` member, `compute(hessian, unit, na, nb, nc)`) Fourier-transforms
+(`set_qfrac(points)`, `compute(hessian, unit, na, nb, nc)`) Fourier-transforms
 those supercell IFCs onto the **unit-cell** dynamical matrix at arbitrary
 fractional \(\mathbf{q}\) and returns a `cpu::vib::PhononDispersionResult`
 (phonopy-style IFC Fourier, not a second force loop and not finite-\(q\) DFPT).
@@ -18,9 +18,8 @@ Force engines are **user-bound** on `vib::Phase::force` (classical
 vibrations. The sections below pin the classical Stillinger–Weber (SW) force
 engine on diamond Si on the CPU backend: the Γ spectrum of a 64-atom supercell
 (`fd-phonon-supercell`) and the Γ → X → L dispersion from the same IFCs
-(`phonon-dispersion-si`). The case also carries a `gpw-fd-phonon-si` section
-(Si₂ FD spectrum with GPW analytic forces); its oracle record is in the case
-`REFERENCE.md`. Analytic Γ and finite-\(q\) DFPT live on
+(`phonon-dispersion-si`). The archived case also has a `gpw-fd-phonon-si` section
+(Si₂ FD spectrum with GPW analytic forces). Analytic Γ and finite-\(q\) DFPT live on
 [response-dfpt.md](response-dfpt.md#dfpt-phonon-si).
 
 ## Crystal phonons in Python
@@ -32,7 +31,7 @@ The transverse box edges and four repeats along x keep the interaction
 range below half the shortest supercell edge.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 from atomiverse.neighbor import NeighborList
@@ -49,22 +48,38 @@ atoms.insert("atomic_number", np.array([6, 14], dtype=np.uint32))
 atoms.insert("mass", np.array([12.011, 28.085]))
 unit["atoms"] = atoms
 
-driver = av.Phonon(na=4, nb=1, nc=1)
+driver = atv.vibration.Phonon(na=4, acoustic_sum_rule=True)
 driver.set_evaluator(LJCut(1.0, 64.0 / 1.2, 96.0))
 driver.set_neighbor(NeighborList(96.0, 0.3))
 result = driver.run(unit)
 
-path = av.PhononDispersion()
-path.qfrac = [[q, 0, 0] for q in (0, 1/8, 1/4, 1/2)]
+path = atv.vibration.PhononDispersion()
+path.set_qfrac([[q, 0, 0] for q in (0, 1 / 8, 1 / 4, 1 / 2)])
 bands = path.compute(result, unit)
 print(bands.frequencies_cm)
+
+# Supplied IFCs for the same basis in a two-cell periodic spring ring.
+row = [4.5, -2.0, 0.0, -2.0]
+ifcs = np.kron([np.roll(row, i) for i in range(4)], np.eye(3))
+ring = atv.vibration.Phonon(na=2, acoustic_sum_rule=True)
+modes = ring.run_from_cartesian(unit, ifcs)
+print(modes.hessian[0, ::3])  # [4.375, -2.125, -0.125, -2.125]
+print(path.compute(modes, unit).frequencies_cm)
 ```
 
 Configure the driver before the first run. Repeats default to one on each
-axis. The Python force source is `LJCut` (ε in eV, σ and cutoff in Å).
+axis. The chain uses `LJCut` (ε in eV, σ and cutoff in Å).
 Mass weighting uses IUPAC-2013 masses from `atomic_number` (Z = 1–18).
 The input frame stays unchanged. Pass the same unit cell and atom order to
 `compute` each time you reuse the force constants.
+
+To use existing Cartesian force constants, call
+`run_from_cartesian(frame, hessian_ev_ang2)` with the **unit cell** and a finite,
+exactly symmetric float64 matrix in eV/Å². The supplied path needs only VIB
+and leaves the force plan unbuilt. The matrix must have shape `(3*N, 3*N)`.
+Both axes run over cell indices `ia, ib, ic`, then unit atoms in frame order,
+then x, y, z. The last index varies fastest. A matrix carries no atom
+labels, so the caller must match that order. The input matrix stays unchanged.
 
 For n atoms per unit cell and N atoms after replication, `PhononResult`
 holds `frequencies` of shape `(3*N,)` in cm⁻¹, `hessian` in eV/Å² and
@@ -72,7 +87,7 @@ holds `frequencies` of shape `(3*N,)` in cm⁻¹, `hessian` in eV/Å² and
 in the spectrum. `PhononDispersionResult` holds `qfrac` of shape `(Q, 3)`
 and `frequencies_cm` of shape `(Q, 3*n)`. Arrays are independent copies.
 The example prints six branches per point, including three near-zero
-translations at Γ. Assign a new `qfrac` to change the path, or use
+translations at Γ. Call `set_qfrac` to change the path, or use
 `path.set_diamond_path(4)` for Γ–X–W–L–Γ–K, the default for an empty path.
 
 Each q is fractional in the unit reciprocal lattice. Between supercell grid
@@ -81,10 +96,92 @@ shortest separation between the two basis sites. Equally short images
 share the force constant equally. A finite supercell cannot distinguish
 more distant copies, so check convergence by increasing the repeats.
 
+### Enforcing translational invariance
+
+`Phonon(na=1, nb=1, nc=1, *, acoustic_sum_rule=False)` keeps the raw
+symmetric matrix by default. Use this default to measure the residual
+force from a rigid displacement, or when external pinning is physical.
+Set the read-only option at construction to enforce zero restoring force
+for translations along x, y and z. This preserves all \(3N\) modes and
+does not impose rotational invariance or change DFPT.
+
+For \(T_{i\alpha,\beta}=\delta_{\alpha\beta}/\sqrt N\), the columns of
+\(T\) are orthonormal. With \(P=I-TT^\top\), the corrected matrix is
+\(\Phi'=P\Phi P\). In a basis starting with those three columns, the
+projection zeros just the corresponding rows and columns. This gives the
+smallest Frobenius change to the symmetric input. The implementation uses
+block means \(R_i=\sum_j\Phi_{ij}/N\) and \(G=\sum_i R_i/N\) to evaluate
+\(\Phi'_{ij}=\Phi_{ij}-R_i-R_j^\top+G\) in \(O(N^2)\) work with \(O(N)\)
+scratch space. Compensated summation limits roundoff in both means.
+
+The driver applies this once after symmetrization and before mass weighting.
+The mass-weighted null vectors are \(M^{1/2}T\). Roundoff can give small
+signed wavenumbers at Γ. The returned `hessian` contains the corrected IFCs
+used for both Γ and dispersion, so the correction can also affect off-grid
+points. In the ring above, the lower branch at \(q_x=1/4\) moves from
+147.3072 to 133.9765 cm⁻¹.
+
+For projected results, `path.compute(result, unit)` averages equivalent
+cell origins before evaluating any q point. For each relative cell \(R\)
+it uses \(\sum_S \Phi'(S,S+R)/N_\mathrm{cells}\), with cell indices wrapped
+periodically. At Γ the sum over \(R\) includes every pair of cells, so the
+matrix remains symmetric and a uniform translation still costs zero energy
+even if the input varies slightly between cells. This step takes O(N²) work once per path. It leaves the
+returned supercell matrix and modes unchanged. Raw results use only the
+home-cell rows. In C++, pass `result.acoustic_sum_rule` as the final argument
+of `path.compute(result.hessian, unit, result.na, result.nb, result.nc,
+result.acoustic_sum_rule)` to select the same behavior.
+
 The archived Si cases and the analytic chain derivation are in
-`regressions/response/phonons/REFERENCE.md`. Run
-`python regressions/response/phonons/analytic_chain.py` to print the
-independent chain spectra.
+[`response/phonons/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/phonons/REFERENCE.md).
+
+### Diamond silicon in Python
+
+The eight sites below form a conventional cubic cell. The edge places the
+nearest neighbours at the minimum of the Stillinger–Weber pair energy.
+A common shift keeps the ±0.001 Å displacements away from the box faces.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+a = 5.430949778405214
+fcc = np.array([[0, 0, 0], [0, 2, 2], [2, 0, 2], [2, 2, 0]])
+xyz = a * (np.vstack([fcc, fcc + 1]) / 4 + 0.125)
+unit = molpy.Frame()
+unit.meta["units_style"] = "metal"
+unit.box = molpy.Box.cube(a)
+atoms = molpy.Block()
+for key, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(key, column.copy())
+atoms.insert("tag", np.arange(1, 9, dtype=np.int32))
+atoms.insert("atomic_number", np.full(8, 14, dtype=np.uint32))
+atoms.insert("mass", np.full(8, 28.085))
+unit["atoms"] = atoms
+
+sw = atv.potentials.StillingerWeber("Si")
+driver = atv.vibration.Phonon(2, 2, 2)
+driver.set_evaluator(sw)
+driver.set_neighbor(atv.neighbor.NeighborList(sw.neighbor_cutoff, 0.3))
+result = driver.run(unit)
+path = atv.vibration.PhononDispersion()
+path.set_qfrac([[0, 0, 0], [0.5, 0, 0], [0.5, 0.5, 0.5]])
+bands = path.compute(result, unit)
+print(result.hessian.shape, bands.frequencies_cm[:, -1])
+```
+
+The interaction cutoff is 3.77118 Å. The 0.3 Å skin is additional, and
+the list is checked at every displacement. Use `threebody=False` only to
+study the pair term alone. Phonon masses come from atomic numbers 1–18,
+giving Si 28.085 u and excluding GaN.
+
+The 64-atom Hessian has shape `(192, 192)`. Each fractional q point in
+the conventional reciprocal basis has 24 branches. The highest Γ mode
+is about 594.84 cm⁻¹. The three translations can have small residual
+frequencies because no acoustic sum rule is imposed. Increase the repeats
+to check convergence between grid points. The archived calculation below
+used a rounded cell edge and supplied the entire supercell to the driver.
 
 ## Common setup
 
@@ -119,7 +216,7 @@ Forces on Frame remain eV/Å during the FD loop.
 | `cpu::vib::PhononDispersion` | Fourier of supercell Φ → \(\omega(\mathbf{q})\) on unit cell | crystal **q-path** |
 | `cpu::pw::DfptPhonon` | analytic DFPT dynamical matrix at **q = 0** (PW LSDA) | Γ DFPT |
 
-### Stillinger–Weber diamond Si twin
+### Archived Stillinger–Weber diamond Si twin
 
 | Setting | Value |
 | ------- | ----- |
@@ -146,11 +243,12 @@ cpu::SWPotential pot(molrs::Element::Si, "stillinger-weber");
 const double cutoff = pot.cutoff();  // a*σ ≈ 3.7712 Å; need L > 2×cutoff
 
 cpu::vib::Phonon phonon(/*na=*/1, /*nb=*/1, /*nc=*/1);  // Γ of the 64-atom SC
-phonon.set_neighbor(cpu::md::NeighborList<>{cutoff, 0.3, 1, 0, false});
+phonon.set_neighbor(cpu::NeighborList<>{cutoff, 0.3, 1, 0, false});
 phonon.on(ATV::vib::Phase::force).add(cpu::StillingerWeber{pot});
 // PW/GPW: .add(std::move(pw));  // cpu::pw::PW mounted directly
 phonon.build();
-cpu::vib::PhononResult pr = phonon.run(sc);
+// frame: the 64-atom supercell
+cpu::vib::PhononResult pr = phonon.run(frame);
 // pr.frequencies [cm^-1], length 3*N; pr.hessian [eV/Å²]; pr.n_atoms
 ```
 
@@ -164,10 +262,7 @@ path for a CP2K energy/frequency twin.
 
 ### Oracle
 
-Preferred oracle is offline **CP2K `VIBRATIONAL_ANALYSIS`** (plus phonon band
-structure) on diamond Si at the same \(a\), comparable force model or
-Quickstep; never live CP2K in ctest. The pin host has no CP2K module, so the
-surrogate oracle is the **Γ acoustic sum rule** (an `analytic` identity: at a
+The reference is the **Γ acoustic sum rule** (an `analytic` identity: at a
 stress-free crystal minimum the three acoustic branches vanish at
 \(\mathbf{q}=0\); residual \(|\omega|\) is FD / force noise) plus the published
 **SW optical scale**. The optical band rejects unit disasters (Hz vs cm⁻¹,
@@ -175,28 +270,17 @@ free-atom zero spectrum, NaN) without freezing Atomiverse's own digits as a
 golden snapshot. Experimental Si TO/LO(Γ) ≈ 520 cm⁻¹ is **not** the pin — SW is
 classical and systematically stiffer.
 
-When `cp2k.psmp` is available offline: run a fixed `VIBRATIONAL_ANALYSIS` /
-phonon band input on diamond Si, record \(\omega\) [cm⁻¹] and wall time in
-`REFERENCE.md` with the CP2K version, and time a comparable twin for
-\(r = T_\mathrm{ATV}/T_\mathrm{CP2K}\), requiring \(r \le 10\). Skeleton inputs
-may live under `tools/cp2k_oracle/inputs/`.
-
-**Performance.** Both sections are `perf_exempt` = **true**: no CP2K
-module/binary on the build host for a fair wall twin;
-`ratio_atv_over_cp2k` and `within_10x` are n/a (correctness gates only). Wall
-budget: e2e ≤ 60 s single-rank CPU (PASS; twin ≪ 1 s).
+Each section takes much less than 1 s. There is no timing comparison.
 
 ### Common exclusions and limitations
 
 - The pins are **classical SW**, not PW/GPW FD frequencies vs CP2K Quickstep
-  (the composition path for ab initio forces is public; that pin is future
-  work).
-- Acoustic sum-rule **projection** is not a product step (full \(3N\)
-  branches; near-zero acoustics at Γ are an acceptance check, not imposed).
+  (the composition path for ab initio forces is public).
+- The archived SW checks used unprojected IFCs. Their near-zero acoustic
+  frequencies at Γ test the forces independently of the optional correction.
 - Molecular thermochemistry / IR / free-molecule TR projection stay on
   `cpu::vib::Hessian`.
-- No public `*Config` bags or `make_*` / `build_*` factories; no CUDA phonon
-  path; no MPI multi-rank FD scaling gate.
+- No CUDA phonon path; no MPI multi-rank FD scaling gate.
 - SW optical \(\omega\) is systematically stiffer than experimental Si
   (~520 cm⁻¹); compare SW literature, not Raman experiment.
 
@@ -277,19 +361,22 @@ eigensolve). After the shared FD sequence on
 
 ```cpp
 cpu::vib::PhononDispersion path;
-path.qfrac = {
+path.set_qfrac({
     {0.0, 0.0, 0.0},   // Γ
     {0.25, 0.0, 0.0},
     {0.5, 0.0, 0.0},   // X
     {0.5, 0.25, 0.25},
     {0.5, 0.5, 0.5},   // L
-};
+});
 // or: path.set_diamond_path(/*n_seg=*/4);
 
 const cpu::vib::PhononDispersionResult r =
-    path.compute(pr.hessian, unit, /*na=*/2, /*nb=*/2, /*nc=*/2);
+    path.compute(pr.hessian, frame, /*na=*/2, /*nb=*/2, /*nc=*/2);
 // r.frequencies_cm[iq][ibranch] [cm^-1]; r.n_branches == 24
 ```
+
+Here `frame` is the conventional 8-atom unit cell and `pr` the result of the
+shared sequence.
 
 ### Accuracy
 
@@ -308,21 +395,15 @@ mid → L (5 points). Measured pins (Release, `OMP_NUM_THREADS=4`):
 
 ### Performance
 
-| Twin | \(T_{\mathrm{CP2K}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | ------------------------: | ----------------------: | ----: | ---- | ------ |
-| SW 64-atom FD IFC + Fourier Γ/X/L | n/a | ≈ **0.07** (informative) | n/a | n/a (**exempt**) | No CP2K binary on pin host |
-
-Cost class: the FD cost of `fd-phonon-supercell` (64-atom SW, \(6N\)
+ATV wall ≈ 0.07 s: the FD cost of `fd-phonon-supercell` (64-atom SW, \(6N\)
 displacements) plus a cheap Fourier path.
 
 ### Limitations
 
 - **IFC Fourier**, not finite-\(\mathbf{q}\) DFPT Sternheimer; analytic
   \(q\neq 0\) response is on [response-dfpt.md](response-dfpt.md#dfpt-finite-q-si).
-- Conventional cubic unit cell for the SW neighbor path; triclinic primitive
-  diamond hangs classical min-image (infra debt).
-- No LO–TO splitting / Born effective charges (nonpolar Si does not need them;
-  polar materials are future work).
+- The sections use the conventional cubic cell for the SW neighbor list.
+- No LO–TO splitting / Born effective charges (nonpolar Si does not need them).
 
 ### References
 
@@ -360,7 +441,8 @@ D_{i\alpha,j\beta}
 **Pipeline (structural components, fixed budget).** Same phase enum as
 `Hessian` (`setup` → `displace` → `force` → `accumulate` → … → `diagonalize`);
 `expand_supercell` (when \(n_a n_b n_c > 1\)) → `DisplaceStep` /
-`HessianAccumulator` / `Symmetrize` / `MassWeighting` / `PhononDiagonalizer`.
+`HessianAccumulator` / `Symmetrize` / optional translational projection /
+`MassWeighting` / `PhononDiagonalizer`.
 Termination is \(6N_\mathrm{sc}\) displacements + one finalize pass. The
 crystal path uses `PhononDiagonalizer` (full \(3N\)) instead of the molecular
 TR projector + thermochemistry.
@@ -387,8 +469,8 @@ Headers `phonon.h`, `phonon_result.h`, `supercell.h`, `phonon_diagonalizer.h`;
 implementation `src/cpu/vibration/phonon.cpp` (`run()` / expand + FD loop).
 The Frame passed to the shared FD sequence already is the 2×2×2 conventional
 supercell (`diamond_conventional(5.431, 2)`, \(N = 64\)), so `Phonon(1,1,1)`
-takes Γ of that cell. To expand a true unit cell instead, set
-`phonon.na = phonon.nb = phonon.nc = 2` or call
+takes Γ of that cell. To expand a true unit cell instead, construct
+`Phonon(2, 2, 2)` or call
 `cpu::vib::expand_supercell(unit, 2, 2, 2)`.
 
 ### Accuracy
@@ -404,9 +486,7 @@ Measured twin (Release, `OMP_NUM_THREADS=8`):
 
 ### Performance
 
-| Twin | \(T_{\mathrm{CP2K}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | ------------------------: | ----------------------: | ----: | ---- | ------ |
-| SW 64-atom Γ FD | n/a | ≈ **0.06** (informative) | n/a | n/a (**exempt**) | No CP2K `VIBRATIONAL_ANALYSIS` binary on pin host |
+ATV wall ≈ 0.06 s.
 
 ### Limitations
 

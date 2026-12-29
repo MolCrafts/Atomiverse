@@ -1,7 +1,0 @@
-chapter = "force-fields.md"
-label = "Original Tersoff bond order"
-scope = "Ordered species triples, radial shift, periodic forces and virial in metal units through Evaluate."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "LAMMPS 20250722 pins in regressions/forcefield/tersoff and standalone public comparison in benchmarks/compare/tersoff-lammps."

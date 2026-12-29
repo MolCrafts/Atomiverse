@@ -1,2904 +1,439 @@
 /// @file src/cpu/semiempirical/dftb2.cpp
-/// SCC-DFTB2 multi-element: mio-1-1 SK, explicit collinear spin (`spin_w_ha`), analytic F, 3ob.
-/// Closed-shell analytic nuclear forces on BOTH SK sets; MioSketch runs closed
-/// shell AND collinear open shell through ONE spin-resolved closed-form
-/// gradient + pair-virial cell stress (`analytic_forces_stress`).
-/// Γ-point PBC (MioSketch): lattice-summed H0/S, screened γ, and repulsive.
-/// Multi-k (MioSketch restricted): Bloch-phased complex H0(k)/S(k) on an MP
-/// mesh, plus the Bloch-sum analytic gradient and pair virial (real
-/// image-resolved P̃/W̃ from P(k)/W(k)).
-/// Optional additive Grimme D3(BJ) dispersion (molecular sum, analytic forces).
+/// @brief SCC-DFTB2 on the mio-1-1 and 3ob sets: parameters, lifecycle, results and the
+///        charge predictor. The physics is in dftb2_hamiltonian, dftb2_scc, dftb2_scc_kmesh,
+///        dftb2_3ob, dftb2_forces, dftb2_dispersion, dftb2_hubbard and td_dftb2.
 #include "atomiverse/cpu/semiempirical/dftb2.h"
-#include "atomiverse/cpu/driver/runtime.h"
-#include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
-#include "atomiverse/cpu/units/frame.h"
-#include <numeric>
+#include "dftb2_workspace.h"
+#include "result_units.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <complex>
 #include <cstddef>
-#include <limits>
+#include <memory>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
-#include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/mat3.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/electronic/aspc_predictor.h"
-#include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/cpu/linalg/eigensolve.h"
-#include "atomiverse/cpu/linalg/internal/blas.h"
-#include "atomiverse/cpu/linalg/matrix.h"
-#include "atomiverse/cpu/linalg/orbital_tangent.h"
-#include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
-#include "atomiverse/cpu/semiempirical/internal/dftb2.h"
-#include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
-#include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
-#include "atomiverse/cpu/semiempirical/internal/dftb_gamma_lattice.h"
-#include "atomiverse/cpu/semiempirical/internal/dftb_spin.h"
-#include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
-#include "atomiverse/cpu/semiempirical/internal/mio_sk_block.h"
-#include "atomiverse/cpu/semiempirical/internal/mio_sk_table.h"
-#include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
-#include "atomiverse/cpu/semiempirical/internal/scc_stages.h"
-#include "atomiverse/cpu/semiempirical/scc_method.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 
-// Complex overlap factorization and triangular solve for the Bloch basis.
-extern "C" {
-void zpotrf_(const char* uplo, const int* n, std::complex<double>* a,
-             const int* lda, int* info);
-void zhegst_(const int* itype, const char* uplo, const int* n,
-             std::complex<double>* a, const int* lda,
-             const std::complex<double>* b, const int* ldb, int* info);
-void ztrsm_(const char* side, const char* uplo, const char* transa,
-            const char* diag, const int* m, const int* n,
-            const std::complex<double>* alpha, const std::complex<double>* a,
-            const int* lda, std::complex<double>* b, const int* ldb);
-}
+namespace ATV::cpu::semiempirical
+{
+using internal::dftb2::beyond_gamma;
+using internal::dftb2::EnergyTerms;
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
-namespace {
-
-constexpr const char* kDftbSpinHowto =
-    "d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;";
-
-using basis_data::Dftb3obElement;
-using basis_data::DftbElementRow;
-using basis_data::DftbPairSkRow;
-using basis_data::kDftbElements;
-using basis_data::kDftbNElements;
-using basis_data::kDftbNPairSk;
-using basis_data::kDftbPairSk;
-using internal::analytic_forces_3ob;
-using internal::build_density;
-using internal::element_3ob;
-using internal::fill_sk_block_3ob;
-using internal::pair_3ob;
-using internal::ps_diagonal;
-using internal::rep_3ob;
-using internal::trace_product;
-using internal::weighted_density;
-
-// Hartree → eV; Bohr → Å (CODATA-aligned with common DFTB pins).
-constexpr double kHa2eV = 27.211386245988;
-constexpr double kBohr2A = 0.529177210903;
-constexpr double kA2Bohr = 1.0 / kBohr2A;
-
-const DftbElementRow& element_row(int z) {
-    for (std::size_t i = 0; i < kDftbNElements; ++i)
-        if (kDftbElements[i].z == z)
-            return kDftbElements[i];
-    throw std::runtime_error("DFTB2: unsupported element Z=" + std::to_string(z)
-                             + " (static mio-style tables cover H/C/N/O only)");
-}
-
-const DftbPairSkRow& pair_sk(int za, int zb) {
-    for (std::size_t i = 0; i < kDftbNPairSk; ++i)
-        if (kDftbPairSk[i].z_a == za && kDftbPairSk[i].z_b == zb)
-            return kDftbPairSk[i];
-    throw std::runtime_error("DFTB2: no SK table for pair Z="
-                             + std::to_string(za) + "-" + std::to_string(zb));
-}
-
-/// Retained iterates in the Anderson charge mixer (dimensionless).
-constexpr int kSccMixDepth = 6;
-
-/// A non-converged SCC is an error, never a silently returned iterate: the
-/// undamped Picard loop is a limit cycle, so "last iterate" is selected by the
-/// parity of max_scc rather than by physics.
-void require_scc_converged(bool converged, double residual, double scc_tol,
-                           int max_scc) {
-    if (converged)
-        return;
-    throw std::runtime_error(
-        "DFTB2: SCC did not converge in " + std::to_string(max_scc)
-        + " iterations (residual " + std::to_string(residual) + " e > scc_tol "
-        + std::to_string(scc_tol) + "); raise max_scc or lower mix_beta");
-}
-
-/// mio-1-1 pair cutoff [Å] (SK grid + distFudge).
-double pair_rcut_A(const DftbElementRow& ea, const DftbElementRow& eb, int za,
-                   int zb) {
-    (void)ea;
-    (void)eb;
-    return internal::MioSkTable{za, zb}.cutoff();
-}
-
-double pair_repulsive_eV(int za, int zb, double r_A) {
-    return internal::MioSkTable{za, zb}.repulsive(r_A);
-}
-
-double pair_repulsive_dE_dr(int za, int zb, double r_A) {
-    return internal::MioSkTable{za, zb}.d_repulsive_dr(r_A);
-}
-
-struct LatVec {
-    double tx, ty, tz;
-    int n0 = 0, n1 = 0, n2 = 0; ///< integer lattice indices (for Bloch phase)
-};
-
-/// @brief Enumerate lattice translations with |T| ≲ max_cut + cell edge.
-/// Columns of `cell` are lattice vectors (matches Box). Includes T = 0.
-std::vector<LatVec> enumerate_lattice(const Mat3& cell, double max_cut) {
-    const cpu::Box geometry(cell);
-    int nmax[3];
-    for (int d = 0; d < 3; ++d)
-        nmax[d] = std::max(
-            1,
-            static_cast<int>(std::ceil(max_cut / geometry.face_height(d))) + 1);
-
-    std::vector<LatVec> out;
-    out.reserve(static_cast<std::size_t>((2 * nmax[0] + 1) * (2 * nmax[1] + 1)
-                                         * (2 * nmax[2] + 1)));
-    for (int n0 = -nmax[0]; n0 <= nmax[0]; ++n0) {
-        for (int n1 = -nmax[1]; n1 <= nmax[1]; ++n1) {
-            for (int n2 = -nmax[2]; n2 <= nmax[2]; ++n2) {
-                const double tx = n0 * static_cast<double>(cell(0, 0))
-                                  + n1 * static_cast<double>(cell(0, 1))
-                                  + n2 * static_cast<double>(cell(0, 2));
-                const double ty = n0 * static_cast<double>(cell(1, 0))
-                                  + n1 * static_cast<double>(cell(1, 1))
-                                  + n2 * static_cast<double>(cell(1, 2));
-                const double tz = n0 * static_cast<double>(cell(2, 0))
-                                  + n1 * static_cast<double>(cell(2, 1))
-                                  + n2 * static_cast<double>(cell(2, 2));
-                out.push_back({tx, ty, tz, n0, n1, n2});
-            }
-        }
-    }
-    return out;
-}
-
-/// Longest range at which any mio SK / short-range γ term is still nonzero [Å].
-double max_sk_cutoff(const std::vector<const DftbElementRow*>& el) {
-    double max_cut = 0;
-    for (const auto* e : el)
-        max_cut = std::max(max_cut, e->r_cut);
-    // mio-1-1 pair cutoffs (SK grid + distFudge) may outrange element r_cut.
-    for (std::size_t i = 0; i < basis_data::kMioSkNPairs; ++i) {
-        const auto& p = basis_data::kMioSkPairs[i];
-        max_cut = std::max(max_cut, internal::MioSkTable{p.za, p.zb}.cutoff());
-    }
-    return (max_cut < 1e-12) ? 1.0 : max_cut;
-}
-
-std::vector<LatVec>
-lattice_images_for(const cpu::Box& box,
-                   const std::vector<const DftbElementRow*>& el,
-                   bool periodic) {
-    if (!periodic)
-        return {LatVec{}};
-    return enumerate_lattice(box.cell(), max_sk_cutoff(el));
-}
-
-/// Build the geometry-fixed SCC charge kernel γ for one launch.
-///
-/// γ depends on the geometry alone, so it is assembled **once** here rather
-/// than re-derived per (a, b) inside the SCC loop — which is also what makes
-/// the Ewald treatment of its 1/R half affordable.
-internal::GammaLattice build_gamma(const std::vector<const DftbElementRow*>& el,
-                                   const StorageReal* x, const StorageReal* y,
-                                   const StorageReal* z, const cpu::Box& box,
-                                   bool periodic, double ewald_cutoff,
-                                   double ewald_accuracy) {
-    const std::size_t n = el.size();
-    std::vector<double> u(n), xa(n), ya(n), za(n);
-    for (std::size_t a = 0; a < n; ++a) {
-        u[a] = el[a]->hubbard_u;
-        xa[a] = static_cast<double>(x[a]);
-        ya[a] = static_cast<double>(y[a]);
-        za[a] = static_cast<double>(z[a]);
-    }
-    return internal::GammaLattice{
-        static_cast<int>(n), u.data(), xa.data(), ya.data(),
-        za.data(),           box,      periodic,  ewald_cutoff,
-        ewald_accuracy};
-}
-
-using Cplx = std::complex<double>;
-using CplxMatrix = linalg::CplxMatrix;
-
-/// One Monkhorst–Pack sampling point: fractional κ (dimensionless) + weight.
-struct KPoint {
-    double frac[3] = {0, 0, 0};
-    double weight = 1.0;
-};
-
-struct Occupancy {
-    int n_alpha = 0;
-    int n_beta = 0;
-    bool unrestricted = false;
-};
-
-Occupancy resolve_occupancy(double n_elec, int multiplicity) {
+DFTB2::DFTB2(DftbSkSet sk_set, DftbBoundary boundary, int charge, int multiplicity, double electronic_temperature)
+    : SccControls("DFTB2", 50, 0.3), sk_set_(sk_set), boundary_(boundary), charge_(charge), multiplicity_(multiplicity),
+      electronic_temperature_(electronic_temperature), workspace_(std::make_unique<Workspace>(*this))
+{
     if (multiplicity < 1)
-        throw std::runtime_error("DFTB2: multiplicity must be >= 1");
-    if (std::fabs(n_elec - std::round(n_elec)) > 1e-9)
-        throw std::runtime_error("DFTB2: non-integer valence electron count");
-    const int n_e = static_cast<int>(std::lround(n_elec));
-    if (n_e < 0)
-        throw std::runtime_error("DFTB2: negative electron count after charge");
-    const int n_unpaired = multiplicity - 1;
-    if ((n_e - n_unpaired) % 2 != 0 || n_e < n_unpaired)
-        throw std::runtime_error("DFTB2: charge/multiplicity inconsistent with "
-                                 "valence electron count");
-    Occupancy occ;
-    occ.n_alpha = (n_e + n_unpaired) / 2;
-    occ.n_beta = (n_e - n_unpaired) / 2;
-    occ.unrestricted = (multiplicity > 1) || (n_e % 2 != 0);
-    return occ;
-}
-
-/// @brief The three energy lines DFTB+ prints in `detailed.out`, in ATV units.
-///
-/// Carried out of the launch paths purely so a caller can bisect a residual
-/// against the oracle term by term. All [eV].
-struct EnergyTerms {
-    double band = 0;      ///< Σ_i n_i ε_i — DFTB+ "Band energy"
-    double scc = 0;       ///< ½ Σ γ Δq Δq — DFTB+ "Energy SCC"
-    double repulsive = 0; ///< pair repulsive — DFTB+ "Repulsive energy"
-};
-
-struct SccResult {
-    double energy = 0;
-    /// Σ_i n_i ε_i [eV] — the DFTB+ `detailed.out` "Band energy" line.
-    double e_band = 0;
-    /// ½ Σ_AB γ_AB Δq_A Δq_B [eV] — DFTB+ "Energy SCC".
-    double e_scc = 0;
-    /// Pair repulsive sum [eV] — DFTB+ "Repulsive energy".
-    double e_rep = 0;
-    double residual = 0;
-    int iterations = 0;
-    std::vector<double> dq;
-    std::vector<double> spin; // m_A = Nα − Nβ
-    // Orbitals borrow the owning Workspace until its next solve/rebuild.
-    // Restricted-path orbitals for closed-form forces.
-    const linalg::RealMatrix* C = nullptr;
-    const linalg::RealVector* eps = nullptr;
-    int n_occ = 0;
-    // Unrestricted-path orbitals (α/β) for collinear open-shell analytic F.
-    const linalg::RealMatrix* Ca = nullptr;
-    const linalg::RealMatrix* Cb = nullptr;
-    const linalg::RealVector* eps_a = nullptr;
-    const linalg::RealVector* eps_b = nullptr;
-    int n_alpha = 0;
-    int n_beta = 0;
-    bool unrestricted = false;
-    // Multi-k path: converged Bloch densities for the analytic gradient.
-    // Restricted: P(k) = 2 Σ_o C C†, W(k) = 2 Σ_o ε C C†.
-    // Open shell: Pak/Pbk (α/β, occupation 1) and totals Pk=Pa+Pb, Wk=Wa+Wb.
-    std::vector<KPoint> kpts;
-    std::vector<CplxMatrix> Pk;
-    std::vector<CplxMatrix> Wk;
-    std::vector<CplxMatrix> Pak;
-    std::vector<CplxMatrix> Pbk;
-    std::vector<CplxMatrix> Wak;
-    std::vector<CplxMatrix> Wbk;
-};
-
-/// Build H0/S at Γ with the same boundary as the SCC kernel.
-void build_h0_s(int n_at, int n_ao,
-                const std::vector<const DftbElementRow*>& el,
-                const std::vector<int>& ao0, const int* type,
-                const StorageReal* x, const StorageReal* y,
-                const StorageReal* z, const cpu::Box& box, bool periodic,
-                linalg::RealMatrix& H0, linalg::RealMatrix& S) {
-    H0.resize({static_cast<std::size_t>(n_ao), static_cast<std::size_t>(n_ao)});
-    S.resize(H0.shape());
-    H0.fill(0.0);
-    S.fill(0.0);
-    const auto images = lattice_images_for(box, el, periodic);
-
-    // Onsite (T = 0, a = b): diagonal e_s / e_p and S = 1.
-    for (int a = 0; a < n_at; ++a) {
-        const auto& ea = *el[static_cast<std::size_t>(a)];
-        const int ia = ao0[static_cast<std::size_t>(a)];
-        H0(ia, ia) = ea.e_s;
-        S(ia, ia) = 1.0;
-        if (ea.n_ao == 4) {
-            for (int p = 1; p < 4; ++p) {
-                H0(ia + p, ia + p) = ea.e_p;
-                S(ia + p, ia + p) = 1.0;
-            }
-        }
-    }
-
-    // Lattice sum over ordered pairs (a,b) and images T of B.
-    //
-    // Threaded over A: `add_block` writes rows ia..ia+na of H0/S, and those
-    // rows belong to A alone, so ordered pairs need no synchronisation.
-#ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic, 8)
-#endif
-    for (int a = 0; a < n_at; ++a) {
-        const auto& ea = *el[static_cast<std::size_t>(a)];
-        const int ia = ao0[static_cast<std::size_t>(a)];
-        const double xa = static_cast<double>(x[a]);
-        const double ya = static_cast<double>(y[a]);
-        const double za = static_cast<double>(z[a]);
-        for (int b = 0; b < n_at; ++b) {
-            const auto& eb = *el[static_cast<std::size_t>(b)];
-            const int ib = ao0[static_cast<std::size_t>(b)];
-            const double xb = static_cast<double>(x[b]);
-            const double yb = static_cast<double>(y[b]);
-            const double zb = static_cast<double>(z[b]);
-            const double rcut = pair_rcut_A(ea, eb, type[a], type[b]);
-            const auto& sk = pair_sk(type[a], type[b]);
-            for (const auto& T : images) {
-                const double dx = xb + T.tx - xa;
-                const double dy = yb + T.ty - ya;
-                const double dz = zb + T.tz - za;
-                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                if (r < 1e-12 || r > rcut)
-                    continue;
-                internal::MioSketchPair{ea, eb, sk}.add_block(dx, dy, dz, r, H0,
-                                                              S, ia, ib);
-            }
-        }
-    }
-}
-
-double repulsive_energy(int n_at, const int* type, const StorageReal* x,
-                        const StorageReal* y, const StorageReal* z,
-                        const cpu::Box& box,
-                        const std::vector<const DftbElementRow*>& el,
-                        bool periodic) {
-    const auto images = lattice_images_for(box, el, periodic);
-    double e_rep = 0;
-    for (int a = 0; a < n_at; ++a) {
-        const auto& ea = *el[static_cast<std::size_t>(a)];
-        const double xa = static_cast<double>(x[a]);
-        const double ya = static_cast<double>(y[a]);
-        const double za = static_cast<double>(z[a]);
-        for (int b = 0; b < n_at; ++b) {
-            const auto& eb = *el[static_cast<std::size_t>(b)];
-            const double xb = static_cast<double>(x[b]);
-            const double yb = static_cast<double>(y[b]);
-            const double zb = static_cast<double>(z[b]);
-            const double rcut = pair_rcut_A(ea, eb, type[a], type[b]);
-            for (const auto& T : images) {
-                const double dx = xb + T.tx - xa;
-                const double dy = yb + T.ty - ya;
-                const double dz = zb + T.tz - za;
-                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                if (r < 1e-12 || r > rcut)
-                    continue;
-                // 1/2 for double-counting over ordered (a,b,T).
-                e_rep += 0.5 * pair_repulsive_eV(type[a], type[b], r);
-            }
-        }
-    }
-    return e_rep;
-}
-
-void apply_shift(const linalg::RealMatrix& H0, const linalg::RealMatrix& S,
-                 const std::vector<double>& potential, linalg::RealMatrix& H) {
-    for (std::size_t j = 0; j < potential.size(); ++j)
-        for (std::size_t i = 0; i < potential.size(); ++i)
-            H(i, j) = H0(i, j) + 0.5 * (potential[i] + potential[j]) * S(i, j);
-}
-
-// ── Multi-k (Bloch) restricted SCC ──────────────────────────────────────
-
-/// CP2K / DFTB+ Monkhorst–Pack: κ_d = (2r − N − 1)/(2N), r = 1..N.
-std::vector<KPoint> monkhorst_pack_mesh(const int mesh[3], bool time_reversal) {
-    for (int d = 0; d < 3; ++d)
-        if (mesh[d] < 1)
-            throw std::invalid_argument(
-                "DFTB2: k_mesh subdivision must be >= 1 (axis "
-                + std::to_string(d) + " got " + std::to_string(mesh[d]) + ")");
-
-    std::vector<KPoint> full;
-    const double w0 = 1.0 / (static_cast<double>(mesh[0]) * mesh[1] * mesh[2]);
-    for (int r0 = 1; r0 <= mesh[0]; ++r0)
-        for (int r1 = 1; r1 <= mesh[1]; ++r1)
-            for (int r2 = 1; r2 <= mesh[2]; ++r2) {
-                KPoint kp;
-                const int r[3] = {r0, r1, r2};
-                for (int d = 0; d < 3; ++d) {
-                    double f = (2.0 * r[d] - mesh[d] - 1.0)
-                               / (2.0 * static_cast<double>(mesh[d]));
-                    f -= std::floor(f + 0.5);
-                    if (f <= -0.5)
-                        f += 1.0;
-                    kp.frac[d] = f;
-                }
-                kp.weight = w0;
-                full.push_back(kp);
-            }
-
-    if (!time_reversal)
-        return full;
-
-    std::vector<KPoint> folded;
-    std::vector<bool> used(full.size(), false);
-    constexpr double tol = 1e-12;
-    auto same = [&](const double a[3], const double b[3]) {
-        for (int d = 0; d < 3; ++d) {
-            double diff = a[d] - b[d];
-            diff -= std::nearbyint(diff);
-            if (std::abs(diff) > tol)
-                return false;
-        }
-        return true;
-    };
-    for (std::size_t i = 0; i < full.size(); ++i) {
-        if (used[i])
-            continue;
-        used[i] = true;
-        KPoint kp = full[i];
-        const double neg[3] = {-kp.frac[0], -kp.frac[1], -kp.frac[2]};
-        for (std::size_t j = i + 1; j < full.size(); ++j) {
-            if (used[j])
-                continue;
-            if (same(full[j].frac, neg)) {
-                used[j] = true;
-                kp.weight += full[j].weight;
-                break;
-            }
-        }
-        folded.push_back(kp);
-    }
-    return folded;
-}
-
-Cplx bloch_phase(const double kappa[3], int n0, int n1, int n2) {
-    constexpr double kTwoPi = 6.28318530717958647692;
-    const double ang = kTwoPi * (kappa[0] * n0 + kappa[1] * n1 + kappa[2] * n2);
-    return Cplx(std::cos(ang), std::sin(ang));
-}
-
-/// Write directed real SK block scaled by complex phase into H0/S.
-void fill_sk_block_phased(const DftbElementRow& ea, const DftbElementRow& eb,
-                          const DftbPairSkRow& sk, double dx, double dy,
-                          double dz, double r, const Cplx& phase,
-                          CplxMatrix& H0, CplxMatrix& S, int ia0, int ib0) {
-    // Stage into a tiny real scratch via the shared MioSketchPair kernel
-    // (transcribed mio-1-1), then phase-multiply into complex H0/S.
-    if (r < 1e-12)
-        return;
-    const int na = ea.n_ao;
-    const int nb = eb.n_ao;
-    linalg::RealMatrix h_scratch = xt::zeros<double>({na, nb});
-    linalg::RealMatrix s_scratch = xt::zeros<double>({na, nb});
-    // add_block indexes (ia0+i, ib0+j); stage at origin of the scratch.
-    internal::MioSketchPair{ea, eb, sk}.add_block(dx, dy, dz, r, h_scratch,
-                                                  s_scratch, 0, 0);
-    for (int i = 0; i < na; ++i)
-        for (int j = 0; j < nb; ++j) {
-            H0(ia0 + i, ib0 + j) += phase * h_scratch(i, j);
-            S(ia0 + i, ib0 + j) += phase * s_scratch(i, j);
-        }
-}
-
-void hermitize_in_place(CplxMatrix& M) {
-    const int n = static_cast<int>(M.shape(0));
-    for (int i = 0; i < n; ++i) {
-        M(i, i) = Cplx(M(i, i).real(), 0.0);
-        for (int j = i + 1; j < n; ++j) {
-            const Cplx avg = 0.5 * (M(i, j) + std::conj(M(j, i)));
-            M(i, j) = avg;
-            M(j, i) = std::conj(avg);
-        }
-    }
-}
-
-/// Build lattice-summed complex H0(k)/S(k) for one fractional k-point.
-void build_h0_s_k(int n_at, int n_ao,
-                  const std::vector<const DftbElementRow*>& el,
-                  const std::vector<int>& ao0, const int* type,
-                  const StorageReal* x, const StorageReal* y,
-                  const StorageReal* z, const cpu::Box& box,
-                  const double kappa[3], CplxMatrix& H0, CplxMatrix& S) {
-    H0 = xt::zeros<Cplx>({n_ao, n_ao});
-    S = xt::zeros<Cplx>({n_ao, n_ao});
-    const auto images = lattice_images_for(box, el, /*periodic=*/true);
-
-    for (int a = 0; a < n_at; ++a) {
-        const auto& ea = *el[static_cast<std::size_t>(a)];
-        const int ia = ao0[static_cast<std::size_t>(a)];
-        H0(ia, ia) = Cplx(ea.e_s, 0.0);
-        S(ia, ia) = Cplx(1.0, 0.0);
-        if (ea.n_ao == 4) {
-            for (int p = 1; p < 4; ++p) {
-                H0(ia + p, ia + p) = Cplx(ea.e_p, 0.0);
-                S(ia + p, ia + p) = Cplx(1.0, 0.0);
-            }
-        }
-    }
-
-    for (int a = 0; a < n_at; ++a) {
-        const auto& ea = *el[static_cast<std::size_t>(a)];
-        const int ia = ao0[static_cast<std::size_t>(a)];
-        const double xa = static_cast<double>(x[a]);
-        const double ya = static_cast<double>(y[a]);
-        const double za = static_cast<double>(z[a]);
-        for (int b = 0; b < n_at; ++b) {
-            const auto& eb = *el[static_cast<std::size_t>(b)];
-            const int ib = ao0[static_cast<std::size_t>(b)];
-            const double xb = static_cast<double>(x[b]);
-            const double yb = static_cast<double>(y[b]);
-            const double zb = static_cast<double>(z[b]);
-            const double rcut = pair_rcut_A(ea, eb, type[a], type[b]);
-            const auto& sk = pair_sk(type[a], type[b]);
-            for (const auto& T : images) {
-                const double dx = xb + T.tx - xa;
-                const double dy = yb + T.ty - ya;
-                const double dz = zb + T.tz - za;
-                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                if (r < 1e-12 || r > rcut)
-                    continue;
-                const Cplx phase = bloch_phase(kappa, T.n0, T.n1, T.n2);
-                fill_sk_block_phased(ea, eb, sk, dx, dy, dz, r, phase, H0, S,
-                                     ia, ib);
-            }
-        }
-    }
-    hermitize_in_place(H0);
-    hermitize_in_place(S);
-}
-
-void apply_shift_k(int n_at, const std::vector<const DftbElementRow*>& el,
-                   const std::vector<int>& ao0, const CplxMatrix& H0,
-                   const CplxMatrix& S, const std::vector<double>& eps_at,
-                   CplxMatrix& H) {
-    H = H0;
-    for (int a = 0; a < n_at; ++a) {
-        const int ia = ao0[static_cast<std::size_t>(a)];
-        const int na = el[static_cast<std::size_t>(a)]->n_ao;
-        for (int b = 0; b < n_at; ++b) {
-            const int ib = ao0[static_cast<std::size_t>(b)];
-            const int nb = el[static_cast<std::size_t>(b)]->n_ao;
-            const double half = 0.5
-                                * (eps_at[static_cast<std::size_t>(a)]
-                                   + eps_at[static_cast<std::size_t>(b)]);
-            for (int i = 0; i < na; ++i)
-                for (int j = 0; j < nb; ++j)
-                    H(ia + i, ib + j) += half * S(ia + i, ib + j);
-        }
-    }
-}
-
-/// Cache S = L L† throughout SCC. The column-major view of row-major
-/// S is Sᵀ, so LAPACK's upper factor is U = Lᵀ.
-CplxMatrix overlap_factor_k(const CplxMatrix& S) {
-    const int n = static_cast<int>(S.shape(0));
-    CplxMatrix L = S;
-    // S - δI is positive definite exactly when every eigenvalue exceeds
-    // δ. Preserve the overlap cutoff without perturbing the physical S.
-    for (int i = 0; i < n; ++i)
-        L(i, i) -= 1e-12;
-    int info = 0;
-    zpotrf_("U", &n, L.data(), &n, &info);
-    if (info != 0)
-        throw std::runtime_error(
-            "DFTB2 multi-k: non-positive overlap eigenvalue at k");
-    L = S;
-    zpotrf_("U", &n, L.data(), &n, &info);
-    if (info != 0)
-        throw std::runtime_error("DFTB2 multi-k: overlap factorization failed");
-    return L;
-}
-
-std::pair<std::vector<double>, CplxMatrix>
-diagonalize_fock_k(CplxMatrix& H, const CplxMatrix& L) {
-    // Reduce H in place to L⁻¹ H L⁻†. The upper triangle in Fortran
-    // storage is the logical lower triangle read by eigh_hermitian.
-    const int n = static_cast<int>(H.shape(0));
-    const int itype = 1;
-    int info = 0;
-    zhegst_(&itype, "U", &n, H.data(), &n, L.data(), &n, &info);
-    if (info != 0)
-        throw std::runtime_error("DFTB2 multi-k: Fock reduction failed");
-    std::vector<double> eps;
-    CplxMatrix C;
-    linalg::eigh_hermitian(H, eps, C);
-    // Solve L† C = C' as Cᵀ U† = C'ᵀ.
-    const Cplx one(1, 0);
-    ztrsm_("R", "U", "C", "N", &n, &n, &one, L.data(), &n, C.data(), &n);
-    return {std::move(eps), std::move(C)};
-}
-
-/// P = 2 L_occ R_occ†. The column-major view of the row-major result
-/// is Pᵀ = 2 conj(R_occ) L_occᵀ. Read the occupied rows of each transpose
-/// with the original leading dimension, including when n_occ is zero.
-void occupied_product_k(const CplxMatrix& L, const CplxMatrix& R, int n_occ,
-                        CplxMatrix& P) {
-    const int n = static_cast<int>(L.shape(0));
-    P.resize({n, n});
-    const Cplx two(2, 0), zero(0, 0);
-    zgemm_("C", "N", &n, &n, &n_occ, reinterpret_cast<const double*>(&two),
-           reinterpret_cast<const double*>(R.data()), &n,
-           reinterpret_cast<const double*>(L.data()), &n,
-           reinterpret_cast<const double*>(&zero),
-           reinterpret_cast<double*>(P.data()), &n);
-}
-
-double re_trace_product_k(const CplxMatrix& P, const CplxMatrix& H0) {
-    const int n = static_cast<int>(P.shape(0));
-    double t = 0;
-    for (int mu = 0; mu < n; ++mu)
-        for (int nu = 0; nu < n; ++nu)
-            t += (P(mu, nu) * H0(nu, mu)).real();
-    return t;
-}
-
-/// Closed-form nuclear gradient (+ optional intensive cell stress) for
-/// **collinear spin-resolved** SCC-DFTB2 on the MioSketch tables.
-///
-/// ONE assembly serves both spin cases: the restricted closed shell is the
-/// degenerate limit \(C^\alpha=C^\beta\), \(\varepsilon^\alpha=\varepsilon^\beta\),
-/// \(n_\alpha=n_\beta=n_{\mathrm{occ}}\), \(m\equiv 0\) — i.e.
-/// \(P^\alpha=P^\beta=P/2\), \(W^\alpha=W^\beta=W/2\). There is deliberately no
-/// second copy of this contraction: the wrong-sign \(\gamma\) gradient of
-/// 2026-07-28 survived precisely because it was written out three times.
-///
-/// Forces: \(F=-\nabla E\) [eV/Å]. Stress: \(\sigma=-(1/\Omega)\partial
-/// E/\partial\varepsilon\) [eV/Å³] Voigt (xx,yy,zz,xy,xz,yz) — the pair virial
-/// of the very same bond terms, since affine strain maps every bond
-/// \(R\to(1+\varepsilon)R\).
-///
-/// Per ordered pair \(a<b\) and lattice image \(T\), bond \(R=R_b+T-R_a\):
-///
-/// | term | contribution to \(\partial E/\partial R\) |
-/// | ---- | ----------------------------------------- |
-/// | Hellmann–Feynman | \(\sum_\sigma P^\sigma\,\partial H^0/\partial R\) |
-/// | Pulay | \(\sum_\sigma[P^\sigma\tfrac12(\varepsilon^\sigma_a+\varepsilon^\sigma_b)-W^\sigma]\,\partial S/\partial R\) |
-/// | SCC \(\gamma\) | \(\Delta q_a\Delta q_b\,\partial\gamma_{ab}/\partial R\) (**total** Mulliken \(\Delta q\)) |
-/// | repulsive | \(\partial E_{\mathrm{rep}}/\partial R\) |
-///
-/// with \(\varepsilon^\sigma_A=\sum_B\gamma_{AB}\Delta q_B+\sigma W_A m_A\) and
-/// \(W^\sigma_{\mu\nu}=\sum_{o\in\mathrm{occ}\,\sigma}\varepsilon^\sigma_o
-/// C^\sigma_{\mu o}C^\sigma_{\nu o}\).
-///
-/// **The spin polarization sits in the Pulay slot — it does not vanish.**
-/// \(E_{\mathrm{spin}}=\tfrac12\sum_A W_A m_A^2\) carries no *explicit*
-/// geometry dependence (\(W_A\) is a constant atomic parameter and \(m_A\) is
-/// held at its SCC value), but \(m_A\) depends on geometry through \(S\).
-/// Stationarity of the SCC functional (\(\partial E/\partial P^\sigma=H^\sigma\),
-/// \(C^{\sigma\mathsf T}SC^\sigma=I\)) converts that response into exactly the
-/// \(\pm W_A m_A\) half of \(\varepsilon^\sigma_A\) multiplying
-/// \(\partial S/\partial R\) in the table. Replacing \(\varepsilon^\sigma\) by
-/// the charge-only shift breaks both \(F=-\nabla E\) and the virial for every
-/// system whose spin shift varies across atoms. (It is *uniform* for
-/// homonuclear O₂ — a uniform \(cS\) shift leaves the generalized eigenvectors
-/// invariant — which is why that case cannot detect the omission.)
-///
-/// **Γ-PBC:** walks the same lattice images as `build_h0_s` /
-/// `repulsive_energy`, not min-image. Self-images (\(a=a\), \(T\neq0\)) exert
-/// zero nuclear force and are skipped; in a dense periodic cell they do carry
-/// a virial — an open gap shared with the shipped restricted path, recorded in
-/// `regressions/semiempirical/dftb2/REFERENCE.md`.
-/// Fold γ's own gradient into the accumulators the SK walk already fills.
-///
-/// γ is Ewald-summed, so its derivative has a reciprocal half that no
-/// real-space walk can produce; `GammaLattice` owns value and derivative
-/// together so the two cannot drift apart.
-void add_gamma_gradient(const internal::GammaLattice& gam,
-                        const std::vector<double>& dq, bool want_forces,
-                        AccReal* fx, AccReal* fy, AccReal* fz, double* dE_de) {
-    const std::size_t n = dq.size();
-    const bool f =
-        want_forces && fx != nullptr && fy != nullptr && fz != nullptr;
-    if (!f && dE_de == nullptr)
-        return;
-    std::vector<double> gx, gy, gz;
-    if (f) {
-        gx.assign(n, 0.0);
-        gy.assign(n, 0.0);
-        gz.assign(n, 0.0);
-    }
-    gam.add_gradient(dq.data(), f ? gx.data() : nullptr,
-                     f ? gy.data() : nullptr, f ? gz.data() : nullptr, dE_de);
-    if (f)
-        for (std::size_t a = 0; a < n; ++a) {
-            fx[a] += static_cast<AccReal>(gx[a]);
-            fy[a] += static_cast<AccReal>(gy[a]);
-            fz[a] += static_cast<AccReal>(gz[a]);
-        }
-}
-
-template <class Density>
-void analytic_forces_stress(
-    int n_at, const std::vector<const DftbElementRow*>& el,
-    const std::vector<int>& ao0, const int* type, const StorageReal* x,
-    const StorageReal* y, const StorageReal* z, const cpu::Box& box,
-    const internal::GammaLattice& gam, const std::vector<double>& dq,
-    const std::vector<double>& mspin, const std::vector<double>& spin_w_ev,
-    const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, AccReal* fx,
-    AccReal* fy, AccReal* fz, bool want_forces,
-    double* stress_voigt /* nullable, length 6 */, const Density& Pa,
-    const Density& Pb, const internal::ShellSpin* shells = nullptr) {
-    // In resolved mode add ±(W m) at the two AO endpoints below.
-    // The charge potential remains common to every shell on the atom.
-    std::vector<double> eps_at_a(static_cast<std::size_t>(n_at), 0.0);
-    std::vector<double> eps_at_b(static_cast<std::size_t>(n_at), 0.0);
-    for (int a = 0; a < n_at; ++a) {
-        double shift = 0;
-        for (int b = 0; b < n_at; ++b)
-            shift += gam.pair(a, b) * dq[static_cast<std::size_t>(b)];
-        const double vs = shells ? 0.0
-                                 : spin_w_ev[static_cast<std::size_t>(a)]
-                                       * mspin[static_cast<std::size_t>(a)];
-        eps_at_a[static_cast<std::size_t>(a)] = shift + vs;
-        eps_at_b[static_cast<std::size_t>(a)] = shift - vs;
-    }
-
-    // One SK block spans at most 4×4 AOs (s + p). Sizing this scratch by the
-    // whole basis and re-zeroing it per pair-image made the force walk
-    // O(N²·n_ao²): 141 MB of memset for every bond in a 1088-atom cell.
-    // `set_block_derivative` assigns every element it reads back, so the
-    // scratch needs neither the size nor the zeroing.
-    constexpr int kSkBlock = 4;
-    linalg::RealMatrix dH0[3] = {xt::zeros<double>({kSkBlock, kSkBlock}),
-                                 xt::zeros<double>({kSkBlock, kSkBlock}),
-                                 xt::zeros<double>({kSkBlock, kSkBlock})};
-    linalg::RealMatrix dS[3] = {xt::zeros<double>({kSkBlock, kSkBlock}),
-                                xt::zeros<double>({kSkBlock, kSkBlock}),
-                                xt::zeros<double>({kSkBlock, kSkBlock})};
-
-    // Accumulate ∂E/∂ε (before −1/Ω) in Voigt order.
-    double dE_de[6] = {0, 0, 0, 0, 0, 0};
-
-    const auto images = lattice_images_for(box, el, gam.periodic());
-
-    for (int a = 0; a < n_at; ++a) {
-        const auto& ea = *el[static_cast<std::size_t>(a)];
-        const int ia = ao0[static_cast<std::size_t>(a)];
-        const double xa = static_cast<double>(x[a]);
-        const double ya = static_cast<double>(y[a]);
-        const double za = static_cast<double>(z[a]);
-        for (int b = a + 1; b < n_at; ++b) {
-            const auto& eb = *el[static_cast<std::size_t>(b)];
-            const int ib = ao0[static_cast<std::size_t>(b)];
-            const double xb = static_cast<double>(x[b]);
-            const double yb = static_cast<double>(y[b]);
-            const double zb = static_cast<double>(z[b]);
-            const double rcut = pair_rcut_A(ea, eb, type[a], type[b]);
-            const auto& sk = pair_sk(type[a], type[b]);
-            const double shift_a = 0.5
-                                   * (eps_at_a[static_cast<std::size_t>(a)]
-                                      + eps_at_a[static_cast<std::size_t>(b)]);
-            const double shift_b = 0.5
-                                   * (eps_at_b[static_cast<std::size_t>(a)]
-                                      + eps_at_b[static_cast<std::size_t>(b)]);
-            const int na = ea.n_ao;
-            const int nb = eb.n_ao;
-
-            for (const auto& T : images) {
-                const double dx = xb + T.tx - xa;
-                const double dy = yb + T.ty - ya;
-                const double dz = zb + T.tz - za;
-                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                if (r < 1e-12)
-                    continue;
-                const double dir[3] = {dx / r, dy / r, dz / r};
-                // ∂E/∂bond for this image = the force on atom a (F_b = −F_a).
-                double F_a[3] = {0, 0, 0};
-
-                if (r <= rcut) {
-                    internal::MioSketchPair{ea, eb, sk}.set_block_derivative(
-                        dx, dy, dz, r, dH0, dS, 0, 0);
-                    for (int k = 0; k < 3; ++k) {
-                        double acc = 0;
-                        for (int i = 0; i < na; ++i)
-                            for (int j = 0; j < nb; ++j) {
-                                const double dh = dH0[k](i, j);
-                                const double ds = dS[k](i, j);
-                                double spin = 0.0;
-                                if (shells) {
-                                    const int l = shells->ao_shell[ia + i];
-                                    const int m = shells->ao_shell[ib + j];
-                                    spin =
-                                        0.5
-                                        * (shells->shift[l] + shells->shift[m]);
-                                }
-                                acc += Pa(ia + i, ib + j)
-                                           * (dh + (shift_a + spin) * ds)
-                                       - Wa(ia + i, ib + j) * ds;
-                                acc += Pb(ia + i, ib + j)
-                                           * (dh + (shift_b - spin) * ds)
-                                       - Wb(ia + i, ib + j) * ds;
-                            }
-                        // Factor 2: only the A–B upper block is contracted.
-                        F_a[k] += 2.0 * acc;
-                    }
-
-                    // The γ share of the gradient is NOT here: γ is Ewald
-                    // summed, so its derivative has a reciprocal half that no
-                    // real-space SK walk can see. `GammaLattice::add_gradient`
-                    // owns the whole of it, below.
-                    const double dErep_dr =
-                        pair_repulsive_dE_dr(type[a], type[b], r);
-                    for (int k = 0; k < 3; ++k)
-                        F_a[k] += dErep_dr * dir[k];
-                }
-
-                if (want_forces && fx && fy && fz) {
-                    fx[a] += static_cast<AccReal>(F_a[0]);
-                    fy[a] += static_cast<AccReal>(F_a[1]);
-                    fz[a] += static_cast<AccReal>(F_a[2]);
-                    fx[b] -= static_cast<AccReal>(F_a[0]);
-                    fy[b] -= static_cast<AccReal>(F_a[1]);
-                    fz[b] -= static_cast<AccReal>(F_a[2]);
-                }
-
-                if (stress_voigt) {
-                    const double R[3] = {dx, dy, dz};
-                    dE_de[0] += F_a[0] * R[0];
-                    dE_de[1] += F_a[1] * R[1];
-                    dE_de[2] += F_a[2] * R[2];
-                    dE_de[3] += F_a[0] * R[1] + F_a[1] * R[0]; // xy
-                    dE_de[4] += F_a[0] * R[2] + F_a[2] * R[0]; // xz
-                    dE_de[5] += F_a[1] * R[2] + F_a[2] * R[1]; // yz
-                }
-            }
-        }
-    }
-
-    // Self-images (A, A+T): the bond is T alone, independent of every nuclear
-    // coordinate, so they carry **no force** — but |T| scales with the cell, so
-    // the virial must carry them. Omitting them is invisible for a molecule in
-    // a large box (every image is beyond r_cut) and wrong for any cell whose
-    // own images sit inside it.
-    if (stress_voigt) {
-        for (int a = 0; a < n_at; ++a) {
-            const auto& ea = *el[static_cast<std::size_t>(a)];
-            const int ia = ao0[static_cast<std::size_t>(a)];
-            const int na = ea.n_ao;
-            const double rcut = pair_rcut_A(ea, ea, type[a], type[a]);
-            const auto& sk = pair_sk(type[a], type[a]);
-            // ½(V_A + V_A) — the same Mulliken split as the a<b blocks.
-            // ½(ε_A + ε_A) = ε_A — the same Mulliken split as the a<b
-            // blocks, spin-resolved like them.
-            const double shift_a = eps_at_a[static_cast<std::size_t>(a)];
-            const double shift_b = eps_at_b[static_cast<std::size_t>(a)];
-            for (const auto& T : images) {
-                const double r =
-                    std::sqrt(T.tx * T.tx + T.ty * T.ty + T.tz * T.tz);
-                if (r < 1e-12 || r > rcut)
-                    continue;
-                const double dir[3] = {T.tx / r, T.ty / r, T.tz / r};
-                internal::MioSketchPair{ea, ea, sk}.set_block_derivative(
-                    T.tx, T.ty, T.tz, r, dH0, dS, 0, 0);
-                // Factor 1: the image walk already visits both T and −T, and
-                // the (a,a) block is contracted whole, not upper-triangle only.
-                // γ_AA and E_rep are each half-weighted per ordered image.
-                double dE_dT[3] = {0, 0, 0};
-                for (int k = 0; k < 3; ++k) {
-                    double acc = 0;
-                    for (int i = 0; i < na; ++i)
-                        for (int j = 0; j < na; ++j) {
-                            const double dh = dH0[k](i, j);
-                            const double ds = dS[k](i, j);
-                            acc += Pa(ia + i, ia + j) * (dh + shift_a * ds)
-                                   - Wa(ia + i, ia + j) * ds;
-                            acc += Pb(ia + i, ia + j) * (dh + shift_b * ds)
-                                   - Wb(ia + i, ia + j) * ds;
-                        }
-                    dE_dT[k] = acc;
-                }
-                // γ's own self-image virial is carried by
-                // `GammaLattice::add_gradient`, not here.
-                const double half_pair =
-                    0.5 * pair_repulsive_dE_dr(type[a], type[a], r);
-                for (int k = 0; k < 3; ++k)
-                    dE_dT[k] += half_pair * dir[k];
-
-                const double R[3] = {T.tx, T.ty, T.tz};
-                dE_de[0] += dE_dT[0] * R[0];
-                dE_de[1] += dE_dT[1] * R[1];
-                dE_de[2] += dE_dT[2] * R[2];
-                dE_de[3] += dE_dT[0] * R[1] + dE_dT[1] * R[0]; // xy
-                dE_de[4] += dE_dT[0] * R[2] + dE_dT[2] * R[0]; // xz
-                dE_de[5] += dE_dT[1] * R[2] + dE_dT[2] * R[1]; // yz
-            }
-        }
-    }
-
-    add_gamma_gradient(gam, dq, want_forces, fx, fy, fz,
-                       stress_voigt ? dE_de : nullptr);
-
-    if (stress_voigt) {
-        const double vol = box.volume();
-        if (vol <= 0.0)
-            throw std::runtime_error(
-                "DFTB2: non-positive box volume for stress");
-        for (int v = 0; v < 6; ++v)
-            stress_voigt[v] = -dE_de[v] / vol;
-    }
-}
-
-/// Closed-form nuclear gradient for **restricted multi-k** SCC-DFTB2 at fixed
-/// Δq and fixed Bloch densities. F = −∇E [eV/Å].
-///
-/// Elstner et al., Phys. Rev. B **58**, 7260 (1998) Eq. (15) carried to k ≠ Γ
-/// (DFTB+ periodic force module, Hourahine et al., J. Chem. Phys. **152**,
-/// 124101 (2020)). Substituting the Bloch sum
-/// H⁰(k)_{μa,νb} = Σ_T e^{2πi κ·n_T} h_{μν}(R_b + T − R_a) into
-/// E_band = Σ_k w_k Re Tr[P(k)H⁰(k)] and using P(k)† = P(k) collapses the band
-/// energy onto **real** image-resolved blocks
-///
-///   P̃_ij(a,b,T) = Σ_k w_k Re[ P(k)_{i_a,j_b} e^{−2πi κ·n_T} ]
-///
-/// (and W̃ from W(k)), so each (a<b, T) pair contributes the *same* pair form
-/// as the Γ path with 2P → P̃ and 2W → W̃. At Γ (one k, w = 1, κ = 0) this is
-/// an identity, not an approximation.
-///
-/// **Reality of the k-sum.** P(−k) = conj P(k) for a real real-space
-/// Hamiltonian and e^{−iθ(−k)} = conj e^{−iθ(k)}, so a ±k pair contributes
-/// w·Re(·) exactly. With `time_reversal` folding, each non-self-paired entry
-/// already stands for its conjugate partner — nothing is left to cancel. The
-/// two cases where the imaginary part must vanish on its own are checked and
-/// throw: an unfolded (full) mesh, and self-paired k (κ_d ∈ {0, ±½}).
-///
-/// Self-images (a = a + T, T ≠ 0) have bond T, independent of every nuclear
-/// coordinate, hence zero force — but |T| scales with the cell, so they are
-/// walked separately for the virial.
-///
-/// The k-mesh is defined in **fractional** coordinates, so an affine strain
-/// leaves every κ (and every Bloch phase) untouched and enters only through
-/// the image bonds: σ = −(1/Ω) Σ (∂E/∂d_α) d_β over the same terms.
-///
-/// @param dq            Converged k-integrated Mulliken Δq_A [e].
-/// @param kpts          Monkhorst–Pack points + weights (weights sum to 1).
-/// @param Pk            P(k) per k-point (AO×AO, Hermitian) [e].
-/// @param Wk            W(k) = 2Σ_o ε_o C C† per k-point [eV].
-/// @param time_reversal True when `kpts` is the ±k-folded mesh.
-/// @param fx,fy,fz      Per-atom force accumulators [eV/Å]; F is **added**.
-/// @param want_forces   Skip the force write (stress-only callers).
-/// @param stress_voigt  Nullable strain derivatives scaled by −1/V [eV/Å³],
-///                      ordered (xx,yy,zz,xy,xz,yz) with paired shear.
-void analytic_forces_restricted_kmesh(
-    int n_at, int n_ao, const std::vector<const DftbElementRow*>& el,
-    const std::vector<int>& ao0, const int* type, const StorageReal* x,
-    const StorageReal* y, const StorageReal* z, const cpu::Box& box,
-    const internal::GammaLattice& gam, const std::vector<double>& dq,
-    const std::vector<KPoint>& kpts, const std::vector<CplxMatrix>& Pk,
-    const std::vector<CplxMatrix>& Wk, bool time_reversal, AccReal* fx,
-    AccReal* fy, AccReal* fz, bool want_forces,
-    double* stress_voigt /* nullable, length 6 */,
-    const std::vector<double>& spin_w_ev,
-    // Optional collinear open-shell dual channel (empty ⇒ restricted).
-    const std::vector<double>* spin = nullptr,
-    const std::vector<CplxMatrix>* Pak = nullptr,
-    const std::vector<CplxMatrix>* Pbk = nullptr,
-    const std::vector<CplxMatrix>* Wak = nullptr,
-    const std::vector<CplxMatrix>* Wbk = nullptr) {
-    const std::size_t nk = kpts.size();
-    if (nk == 0 || Pk.size() != nk || Wk.size() != nk)
-        throw std::runtime_error("DFTB2 multi-k: missing converged Bloch "
-                                 "densities for the gradient");
-    const bool open_shell = spin != nullptr && Pak != nullptr && Pbk != nullptr
-                            && Wak != nullptr && Wbk != nullptr
-                            && !Pak->empty();
-    if (open_shell
-        && (Pak->size() != nk || Pbk->size() != nk || Wak->size() != nk
-            || Wbk->size() != nk
-            || spin->size() != static_cast<std::size_t>(n_at)))
-        throw std::runtime_error(
-            "DFTB2 multi-k open shell: dual Bloch densities size mismatch");
-
-    // ε_A = Σ_B γ_AB Δq_B — k-independent (real-space lattice-summed γ).
-    std::vector<double> dV(static_cast<std::size_t>(n_at), 0.0);
-    std::vector<double> dVa(static_cast<std::size_t>(n_at), 0.0);
-    std::vector<double> dVb(static_cast<std::size_t>(n_at), 0.0);
-    for (int a = 0; a < n_at; ++a) {
-        double shift = 0;
-        for (int b = 0; b < n_at; ++b)
-            shift += gam.pair(a, b) * dq[static_cast<std::size_t>(b)];
-        dV[static_cast<std::size_t>(a)] = shift;
-        if (open_shell) {
-            const double vs = spin_w_ev[static_cast<std::size_t>(a)]
-                              * (*spin)[static_cast<std::size_t>(a)];
-            dVa[static_cast<std::size_t>(a)] = shift + vs;
-            dVb[static_cast<std::size_t>(a)] = shift - vs;
-        }
-    }
-
-    // κ ≡ −κ (mod 1) ⇔ every 2κ_d is an integer: those points have no
-    // time-reversal partner, so their own imaginary part must vanish.
-    std::vector<char> self_paired(nk, 0);
-    for (std::size_t ik = 0; ik < nk; ++ik) {
-        bool sp = true;
-        for (int d = 0; d < 3; ++d) {
-            const double two_k = 2.0 * kpts[ik].frac[d];
-            sp = sp && std::abs(two_k - std::nearbyint(two_k)) < 1e-12;
-        }
-        self_paired[ik] = sp ? 1 : 0;
-    }
-
-    // One SK block spans at most 4×4 AOs (s + p). Sizing this scratch by the
-    // whole basis and re-zeroing it per pair-image made the force walk
-    // O(N²·n_ao²): 141 MB of memset for every bond in a 1088-atom cell.
-    // `set_block_derivative` assigns every element it reads back, so the
-    // scratch needs neither the size nor the zeroing.
-    constexpr int kSkBlock = 4;
-    linalg::RealMatrix dH0[3] = {xt::zeros<double>({kSkBlock, kSkBlock}),
-                                 xt::zeros<double>({kSkBlock, kSkBlock}),
-                                 xt::zeros<double>({kSkBlock, kSkBlock})};
-    linalg::RealMatrix dS[3] = {xt::zeros<double>({kSkBlock, kSkBlock}),
-                                xt::zeros<double>({kSkBlock, kSkBlock}),
-                                xt::zeros<double>({kSkBlock, kSkBlock})};
-
-    const auto images = lattice_images_for(box, el, gam.periodic());
-    std::vector<Cplx> conj_phase(nk);
-    double max_imag = 0;
-    // ∂E/∂ε before the −1/Ω, in Voigt order.
-    double dE_de[6] = {0, 0, 0, 0, 0, 0};
-
-    for (int a = 0; a < n_at; ++a) {
-        const auto& ea = *el[static_cast<std::size_t>(a)];
-        const int ia = ao0[static_cast<std::size_t>(a)];
-        const double xa = static_cast<double>(x[a]);
-        const double ya = static_cast<double>(y[a]);
-        const double za = static_cast<double>(z[a]);
-        for (int b = a + 1; b < n_at; ++b) {
-            const auto& eb = *el[static_cast<std::size_t>(b)];
-            const int ib = ao0[static_cast<std::size_t>(b)];
-            const double xb = static_cast<double>(x[b]);
-            const double yb = static_cast<double>(y[b]);
-            const double zb = static_cast<double>(z[b]);
-            const double rcut = pair_rcut_A(ea, eb, type[a], type[b]);
-            const auto& sk = pair_sk(type[a], type[b]);
-            const double shift = 0.5
-                                 * (dV[static_cast<std::size_t>(a)]
-                                    + dV[static_cast<std::size_t>(b)]);
-            const double shift_a =
-                open_shell ? 0.5
-                                 * (dVa[static_cast<std::size_t>(a)]
-                                    + dVa[static_cast<std::size_t>(b)])
-                           : shift;
-            const double shift_b =
-                open_shell ? 0.5
-                                 * (dVb[static_cast<std::size_t>(a)]
-                                    + dVb[static_cast<std::size_t>(b)])
-                           : shift;
-            const int na = ea.n_ao;
-            const int nb = eb.n_ao;
-
-            for (const auto& T : images) {
-                const double dx = xb + T.tx - xa;
-                const double dy = yb + T.ty - ya;
-                const double dz = zb + T.tz - za;
-                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                if (r < 1e-12 || r > rcut)
-                    continue;
-                const double dir[3] = {dx / r, dy / r, dz / r};
-                double F_a[3] = {0, 0, 0};
-
-                for (std::size_t ik = 0; ik < nk; ++ik)
-                    conj_phase[ik] =
-                        std::conj(bloch_phase(kpts[ik].frac, T.n0, T.n1, T.n2));
-
-                internal::MioSketchPair{ea, eb, sk}.set_block_derivative(
-                    dx, dy, dz, r, dH0, dS, 0, 0);
-
-                double acc[3] = {0, 0, 0};
-                for (int i = 0; i < na; ++i) {
-                    for (int j = 0; j < nb; ++j) {
-                        double p_re = 0, w_re = 0, p_im = 0, w_im = 0;
-                        double pa_re = 0, pb_re = 0, wa_re = 0, wb_re = 0;
-                        for (std::size_t ik = 0; ik < nk; ++ik) {
-                            const double wk = kpts[ik].weight;
-                            if (open_shell) {
-                                const Cplx zpa =
-                                    (*Pak)[ik](ia + i, ib + j) * conj_phase[ik];
-                                const Cplx zpb =
-                                    (*Pbk)[ik](ia + i, ib + j) * conj_phase[ik];
-                                const Cplx zwa =
-                                    (*Wak)[ik](ia + i, ib + j) * conj_phase[ik];
-                                const Cplx zwb =
-                                    (*Wbk)[ik](ia + i, ib + j) * conj_phase[ik];
-                                pa_re += wk * zpa.real();
-                                pb_re += wk * zpb.real();
-                                wa_re += wk * zwa.real();
-                                wb_re += wk * zwb.real();
-                                if (!time_reversal || self_paired[ik]) {
-                                    p_im += wk * (zpa.imag() + zpb.imag());
-                                    w_im += wk * (zwa.imag() + zwb.imag());
-                                }
-                            } else {
-                                const Cplx zp =
-                                    Pk[ik](ia + i, ib + j) * conj_phase[ik];
-                                const Cplx zw =
-                                    Wk[ik](ia + i, ib + j) * conj_phase[ik];
-                                p_re += wk * zp.real();
-                                w_re += wk * zw.real();
-                                if (!time_reversal || self_paired[ik]) {
-                                    p_im += wk * zp.imag();
-                                    w_im += wk * zw.imag();
-                                }
-                            }
-                        }
-                        max_imag = std::max(
-                            max_imag, std::max(std::abs(p_im), std::abs(w_im)));
-                        for (int k = 0; k < 3; ++k) {
-                            const double dh = dH0[k](i, j);
-                            const double ds = dS[k](i, j);
-                            if (open_shell)
-                                acc[k] +=
-                                    pa_re * (dh + shift_a * ds) - wa_re * ds
-                                    + pb_re * (dh + shift_b * ds) - wb_re * ds;
-                            else
-                                acc[k] += p_re * (dh + shift * ds) - w_re * ds;
-                        }
-                    }
-                }
-                // Factor 2: the (b,a,−T) ordered twin of this block.
-                for (int k = 0; k < 3; ++k)
-                    F_a[k] += 2.0 * acc[k];
-
-                // γ's gradient is Ewald-summed and lives in
-                // `GammaLattice::add_gradient`, not in this SK walk.
-                const double dErep_dr =
-                    pair_repulsive_dE_dr(type[a], type[b], r);
-                for (int k = 0; k < 3; ++k)
-                    F_a[k] += dErep_dr * dir[k];
-
-                if (want_forces && fx && fy && fz) {
-                    fx[a] += static_cast<AccReal>(F_a[0]);
-                    fy[a] += static_cast<AccReal>(F_a[1]);
-                    fz[a] += static_cast<AccReal>(F_a[2]);
-                    fx[b] -= static_cast<AccReal>(F_a[0]);
-                    fy[b] -= static_cast<AccReal>(F_a[1]);
-                    fz[b] -= static_cast<AccReal>(F_a[2]);
-                }
-
-                if (stress_voigt) {
-                    const double R[3] = {dx, dy, dz};
-                    dE_de[0] += F_a[0] * R[0];
-                    dE_de[1] += F_a[1] * R[1];
-                    dE_de[2] += F_a[2] * R[2];
-                    dE_de[3] += F_a[0] * R[1] + F_a[1] * R[0]; // xy
-                    dE_de[4] += F_a[0] * R[2] + F_a[2] * R[0]; // xz
-                    dE_de[5] += F_a[1] * R[2] + F_a[2] * R[1]; // yz
-                }
-            }
-        }
-    }
-
-    // Self-images (A, A+T): zero nuclear force, nonzero strain response.
-    if (stress_voigt) {
-        for (int a = 0; a < n_at; ++a) {
-            const auto& ea = *el[static_cast<std::size_t>(a)];
-            const int ia = ao0[static_cast<std::size_t>(a)];
-            const int na = ea.n_ao;
-            const double rcut = pair_rcut_A(ea, ea, type[a], type[a]);
-            const auto& sk = pair_sk(type[a], type[a]);
-            const double shift = dV[static_cast<std::size_t>(a)];
-            for (const auto& T : images) {
-                const double r =
-                    std::sqrt(T.tx * T.tx + T.ty * T.ty + T.tz * T.tz);
-                if (r < 1e-12 || r > rcut)
-                    continue;
-                const double dir[3] = {T.tx / r, T.ty / r, T.tz / r};
-                for (std::size_t ik = 0; ik < nk; ++ik)
-                    conj_phase[ik] =
-                        std::conj(bloch_phase(kpts[ik].frac, T.n0, T.n1, T.n2));
-                internal::MioSketchPair{ea, ea, sk}.set_block_derivative(
-                    T.tx, T.ty, T.tz, r, dH0, dS, 0, 0);
-
-                // Factor 1: the image walk already visits both T and −T, and
-                // the (a,a) block is contracted whole. γ_AA and E_rep are each
-                // half-weighted per ordered image.
-                double dE_dT[3] = {0, 0, 0};
-                for (int i = 0; i < na; ++i) {
-                    for (int j = 0; j < na; ++j) {
-                        double p_re = 0, w_re = 0;
-                        for (std::size_t ik = 0; ik < nk; ++ik) {
-                            const double wk = kpts[ik].weight;
-                            p_re += wk
-                                    * (Pk[ik](ia + i, ia + j) * conj_phase[ik])
-                                          .real();
-                            w_re += wk
-                                    * (Wk[ik](ia + i, ia + j) * conj_phase[ik])
-                                          .real();
-                        }
-                        for (int k = 0; k < 3; ++k) {
-                            const double ds = dS[k](i, j);
-                            dE_dT[k] +=
-                                p_re * (dH0[k](i, j) + shift * ds) - w_re * ds;
-                        }
-                    }
-                }
-                const double half_pair =
-                    0.5 * pair_repulsive_dE_dr(type[a], type[a], r);
-                for (int k = 0; k < 3; ++k)
-                    dE_dT[k] += half_pair * dir[k];
-
-                const double R[3] = {T.tx, T.ty, T.tz};
-                dE_de[0] += dE_dT[0] * R[0];
-                dE_de[1] += dE_dT[1] * R[1];
-                dE_de[2] += dE_dT[2] * R[2];
-                dE_de[3] += dE_dT[0] * R[1] + dE_dT[1] * R[0]; // xy
-                dE_de[4] += dE_dT[0] * R[2] + dE_dT[2] * R[0]; // xz
-                dE_de[5] += dE_dT[1] * R[2] + dE_dT[2] * R[1]; // yz
-            }
-        }
-    }
-
-    add_gamma_gradient(gam, dq, want_forces, fx, fy, fz,
-                       stress_voigt ? dE_de : nullptr);
-
-    if (stress_voigt) {
-        const double vol = box.volume();
-        if (vol <= 0.0)
-            throw std::runtime_error(
-                "DFTB2 multi-k: non-positive box volume for stress");
-        for (int v = 0; v < 6; ++v)
-            stress_voigt[v] = -dE_de[v] / vol;
-    }
-
-    constexpr double kImagTol = 1e-9;
-    if (max_imag > kImagTol)
-        throw std::runtime_error(
-            "DFTB2 multi-k: Bloch density k-sum did not reduce to a real force "
-            "(max |Im| "
-            + std::to_string(max_imag) + " > " + std::to_string(kImagTol)
-            + "); the ±k mesh is not time-reversal symmetric or P(k) is not "
-              "Hermitian");
-}
-
-/// Collinear open-shell multi-k SCC: dual α/β H(k) with V^σ = γ·Δq ± W m.
-
-/// @param mesh  Monkhorst–Pack subdivisions; {1,1,1} uses the real Γ path.
-/// @param time_reversal Fold ±k when multi-k.
-
-double gamma_ab_ha(double r_bohr, double ua_ha, double ub_ha) {
-    return internal::dftb_gamma::gamma_au(r_bohr, ua_ha, ub_ha);
-}
-
-struct Scc3obResult {
-    double energy_ha = 0;
-    /// Σ_i n_i ε_i [Ha] — DFTB+ "Band energy".
-    double e_band_ha = 0;
-    /// ½ Σ_AB γ_AB Δq_A Δq_B [Ha] — DFTB+ "Energy SCC".
-    double e_scc_ha = 0;
-    /// Pair repulsive sum [Ha] — DFTB+ "Repulsive energy".
-    double e_rep_ha = 0;
-    double residual = 0;
-    int iterations = 0;
-    std::vector<double> dq;
-    const linalg::RealMatrix* C = nullptr;
-    const linalg::RealVector* eps = nullptr;
-    int n_occ = 0;
-};
-
-} // namespace
-
-struct DFTB2::Workspace {
-    using Base = cpu::Driver<ATV::scc::Phase>;
-    DFTB2* owner;
-    std::optional<internal::Gfn1Filling> filling;
-    std::vector<double> scaled;
-    int pairs = -1;
-    template <class Lookup>
-    void prepare_filling(const Frame& frame, Lookup lookup) {
-        int n = 0;
-        double electrons = -static_cast<double>(owner->charge);
-        const auto species = frame.span(kAtom_atomic_number);
-        for (int a = 0; a < frame.nlocal(); ++a) {
-            const auto& element = lookup(species[a]);
-            n += element.n_ao;
-            electrons += element.n_val;
-        }
-        const int occupied = resolve_occupancy(electrons, 1).n_alpha;
-        if (!filling || pairs != occupied
-            || filling->occ.size() != static_cast<std::size_t>(n)) {
-            filling.emplace(n, occupied,
-                            internal::Gfn1Filling::HartreeWidth{
-                                owner->electronic_temperature
-                                * units::kB_ev_per_k / kHa2eV});
-            pairs = occupied;
-        }
-    }
-    void restricted_density(int n, int occupied, double to_ha) {
-        if (filling) {
-            filling->fill(eps, to_ha);
-            eigen->backtransform(H, filling->active_columns());
-            filling->density(H, P, false);
-        } else {
-            // TD-DFTB consumes the virtual orbitals too.
-            eigen->backtransform(H, n);
-            build_density(H, n, occupied, 2., P);
-        }
-    }
-    std::array<std::vector<AccReal>, 3> force;
-    std::array<std::vector<StorageReal>, 3> probe_positions;
-    std::vector<int> predictor_species;
-    std::vector<double> predictor_spin, shell_in, shell_out;
-    // Fixed slots of [atomic charges, active spins], newest weight first.
-    std::vector<double> weights, history, prediction, accepted;
-    std::size_t next = 0, recorded = 0;
-    bool predictor_resolved = false;
-    std::optional<internal::ShellSpin> shells;
-    std::array<int, 3> predictor_mesh{};
-    DftbBoundary predictor_boundary = DftbBoundary::cluster;
-    bool predictor_time_reversal = false;
-    double predictor_ewald_cutoff = 0, predictor_ewald_accuracy = 0;
-    double residual = 0, tolerance = 0;
-    int budget = -1;
-    std::array<internal::SccStep, 5> stages;
-    internal::SccResidual criterion;
-
-    explicit Workspace(DFTB2& method)
-        : owner(&method),
-          stages{{{ATV::scc::Phase::shift, "scc_shift", {}},
-                  {ATV::scc::Phase::diagonalize, "scc_diagonalize", {}},
-                  {ATV::scc::Phase::charges, "scc_charges", {}},
-                  {ATV::scc::Phase::mix, "scc_mix", {}},
-                  {ATV::scc::Phase::check, "scc_check", {}}}},
-          criterion(residual, tolerance) {
-        for (int i = 0; i < 5; ++i)
-            owner->on(static_cast<ATV::scc::Phase>(i)).add_ref(stages[i]);
-        owner->add_criterion_ref(criterion);
-    }
-
-    internal::ChargeMixer mixer{0.3, kSccMixDepth};
-
-    // Gamma-point scientific buffers survive geometries and SCC iterations.
-    // H0 and S are rebuilt for each geometry. Only the dimensions of
-    // the scratch matrices and solvers matter when atoms change order.
-    int gamma_atoms = 0;
-    linalg::RealMatrix H0, S, H, Hb, P, Pb;
-    std::optional<internal::FactoredOrbitals> eigen;
-    linalg::RealVector eps, eps_beta;
-    std::vector<double> ps_diag, ps_diag_beta, shift_a, shift_b;
-    std::vector<double> mix_in, mix_out;
-
-    std::optional<internal::ForceScratch3ob> force_3ob;
-    std::vector<double> dV; // Converged atomic shifts for the 3ob gradient.
-
-    void prepare_force_3ob(const Frame& frame) {
-        if (owner->sk_set != DftbSkSet::ThreeOb || frame.nlocal() == 0)
-            return;
-        const auto species = frame.span(kAtom_atomic_number);
-        int orbitals = 0;
-        double electrons = 0;
-        for (int a = 0; a < frame.nlocal(); ++a) {
-            const auto& element = element_3ob(species[a]);
-            orbitals += element.n_ao;
-            electrons += element.n_val;
-        }
-        const int occupied = static_cast<int>(std::lround(electrons)) / 2;
-        if (!force_3ob || !force_3ob->fits(orbitals, occupied))
-            force_3ob.emplace(orbitals, occupied);
-    }
-
-    std::vector<int> spin_species;
-    std::vector<double> atomic_w;
-
-    void prepare_spin(const Frame& frame) {
-        prepare_basis(frame);
-        prepare_predictor();
-    }
-
-    void prepare_predictor() {
-        if (weights.empty())
-            return;
-        const auto n = spin_species.size();
-        predictor_species.reserve(n);
-        predictor_spin.reserve(shells ? shells->w_ev.size() : n);
-        const auto size = n + (shells ? shell_in.size() : n);
-        prediction.resize(size);
-        accepted.resize(size);
-        // A failed solve on a smaller system must not truncate valid history.
-        if (history.size() < size * weights.size())
-            history.resize(size * weights.size());
-    }
-
-    void prepare_basis(const Frame& frame) {
-        spin_species.clear();
-        const int n = frame.nlocal();
-        const auto* species = frame.span(kAtom_atomic_number).data();
-        if (owner->multiplicity == 1 || !owner->shell_resolved_spin)
-            shells.reset();
-        if (owner->multiplicity == 1) {
-            // Both molecular SK sets have at most four orbitals per atom.
-            owner->occupations_.reserve(4 * static_cast<std::size_t>(n));
-            if (owner->electronic_temperature > 0 && n > 0) {
-                if (owner->sk_set == DftbSkSet::ThreeOb)
-                    prepare_filling(frame, element_3ob);
-                else if (owner->sk_set == DftbSkSet::MioSketch)
-                    prepare_filling(frame, element_row);
-            }
-            atomic_w.assign(n, 0.0);
-            spin_species.assign(species, species + n);
-            return;
-        }
-        if (owner->shell_resolved_spin
-            && (owner->boundary == DftbBoundary::lattice
-                || owner->sk_set != DftbSkSet::MioSketch))
-            throw std::runtime_error(
-                "DFTB2: shell_resolved_spin requires a mio cluster");
-        if (owner->spin_w_ha.empty())
-            throw std::invalid_argument(
-                std::string("DFTB2::launch: spin_w_ha is unset — ")
-                + kDftbSpinHowto);
-        if (!owner->shell_resolved_spin) {
-            internal::collapse_spin_w_ev(owner->spin_w_ha,
-                                         {species, static_cast<std::size_t>(n)},
-                                         atomic_w);
-            spin_species.assign(species, species + n);
-            return;
-        }
-        // Refill in current row order, retaining all capacity on permutation.
-        if (!shells)
-            shells.emplace();
-        shells->offset.resize(1);
-        shells->ao_shell.clear();
-        shells->w_ev.clear();
-        for (int a = 0; a < n; ++a)
-            shells->append(species[a], element_row(species[a]).n_ao,
-                           owner->spin_w_ha);
-        owner->last_spin_.reserve(n);
-        shell_in.resize(shells->shift.size());
-        shell_out.resize(shell_in.size());
-        prepare_gamma(n, static_cast<int>(shells->ao_shell.size()), true);
-        spin_species.assign(species, species + n);
-    }
-
-    void prepare_gamma(int n_at, int n_ao, bool unrestricted) {
-        const std::size_t spins =
-            unrestricted ? (shells ? shells->shift.size() : n_at) : 0;
-        const bool same = mix_in.size() == n_at + spins && eigen
-                          && gamma_atoms == n_at
-                          && H0.shape(0) == static_cast<std::size_t>(n_ao)
-                          && (eps_beta.size() != 0) == unrestricted;
-        if (same)
-            return;
-        // Publish the identity last so an allocation failure is retryable.
-        gamma_atoms = 0;
-        eigen.emplace(n_ao);
-        const auto nao = static_cast<std::size_t>(n_ao);
-        eps.resize({nao});
-        eps_beta.resize({unrestricted ? nao : 0});
-        for (auto* matrix : {&H0, &S, &H, &P})
-            matrix->resize({nao, nao});
-        if (unrestricted) {
-            Hb.resize({nao, nao});
-            Pb.resize({nao, nao});
-        }
-        ps_diag.resize(nao);
-        ps_diag_beta.resize(unrestricted ? nao : 0);
-        if (owner->sk_set == DftbSkSet::ThreeOb)
-            dV.resize(n_at);
-        shift_a.resize(nao);
-        shift_b.resize(unrestricted ? nao : 0);
-        mix_in.resize(n_at + spins);
-        mix_out.resize(mix_in.size());
-        gamma_atoms = n_at;
-    }
-
-    void set_residual(double value) { residual = value; }
-
-    template <class Shift, class Diagonalize, class Charges, class Accept,
-              class Mix>
-    SccOutcome solve(Runtime* host, int max_iter, double tol, Shift&& shift,
-                     Diagonalize&& diagonalize, Charges&& charges,
-                     Accept&& accept, Mix&& mix) {
-        if (max_iter < 0 || !std::isfinite(tol) || !(tol > 0.0))
-            throw std::invalid_argument(
-                "DFTB2: invalid SCC budget or tolerance");
-        if (budget >= 0)
-            max_iter = std::min(max_iter, budget);
-        tolerance = tol;
-        residual = std::numeric_limits<double>::infinity();
-        auto start = [&] {
-            residual = std::numeric_limits<double>::infinity();
-            shift();
-        };
-        auto finish = [&] {
-            if (criterion.accepts())
-                accept();
-            else
-                mix();
-        };
-        // reference_wrapper keeps the temporary physics closures on this call's
-        // stack. The method's stage objects and Plan persist across solves.
-        stages[0].set_step(std::ref(start));
-        stages[1].set_step(std::ref(diagonalize));
-        stages[2].set_step(std::ref(charges));
-        stages[3].set_step(std::ref(finish));
-        Frame scratch;
-        bool standalone = false, temporary_plan = false;
-        auto release = [&] {
-            if (temporary_plan)
-                host->destroy_plan(owner->plan());
-            if (standalone)
-                owner->teardown_pass();
-            for (auto& stage : stages)
-                stage.set_step({});
-        };
-        struct OnExit {
-            decltype(release)& action;
-            ~OnExit() { action(); }
-        } on_exit{release};
-        if (!host) {
-            owner->setup_pass(scratch);
-            standalone = true;
-            host = owner->backend_.get();
-        } else if (host != owner->attached_runtime_) {
-            temporary_plan = true;
-            host->build_plan(owner->plan());
-        }
-        const int iterations = static_cast<Base&>(*owner).run_nested(
-            host->context(), host->frame(), max_iter);
-        return {iterations, residual, owner->converged()};
-    }
-
-    SccResult scc_energy_restricted(
-        int n_at, int n_ao, int n_occ,
-        const std::vector<const DftbElementRow*>& el,
-        const std::vector<int>& ao0, const int* type, const StorageReal* x,
-        const StorageReal* y, const StorageReal* z, const cpu::Box& box,
-        const internal::GammaLattice& gam, double scc_tol, int max_scc,
-        double mix_beta, const double* dq_guess, Runtime* host = nullptr);
-    SccResult scc_energy_restricted_kmesh(
-        int n_at, int n_ao, int n_occ,
-        const std::vector<const DftbElementRow*>& el,
-        const std::vector<int>& ao0, const int* type, const StorageReal* x,
-        const StorageReal* y, const StorageReal* z, const cpu::Box& box,
-        const internal::GammaLattice& gam, double scc_tol, int max_scc,
-        double mix_beta, const double* dq_guess, const int mesh[3],
-        bool time_reversal, Runtime* host = nullptr);
-    SccResult scc_energy_unrestricted(
-        int n_at, int n_ao, int n_alpha, int n_beta,
-        const std::vector<const DftbElementRow*>& el,
-        const std::vector<int>& ao0, const int* type, const StorageReal* x,
-        const StorageReal* y, const StorageReal* z, const cpu::Box& box,
-        const internal::GammaLattice& gam, double scc_tol, int max_scc,
-        double mix_beta, const double* dq_guess, const double* spin_guess,
-        const std::vector<double>& spin_w_ev, Runtime* host = nullptr);
-    SccResult scc_energy_unrestricted_kmesh(
-        int n_at, int n_ao, int n_alpha, int n_beta,
-        const std::vector<const DftbElementRow*>& el,
-        const std::vector<int>& ao0, const int* type, const StorageReal* x,
-        const StorageReal* y, const StorageReal* z, const cpu::Box& box,
-        const internal::GammaLattice& gam, double scc_tol, int max_scc,
-        double mix_beta, const double* dq_guess, const double* spin_guess,
-        const int mesh[3], bool time_reversal,
-        const std::vector<double>& spin_w_ev, Runtime* host = nullptr);
-    SccResult scc_total(int n_at, int n_ao, const Occupancy& occ,
-                        const std::vector<const DftbElementRow*>& el,
-                        const std::vector<int>& ao0, const int* type,
-                        const StorageReal* x, const StorageReal* y,
-                        const StorageReal* z, const cpu::Box& box,
-                        const internal::GammaLattice& gam, double scc_tol,
-                        int max_scc, double mix_beta, const double* dq_guess,
-                        const double* spin_guess, const int mesh[3],
-                        bool time_reversal,
-                        const std::vector<double>& spin_w_ev,
-                        Runtime* host = nullptr);
-    double launch_mio(
-        const cpu::Frame& f, double scc_tol, int max_scc, double mix_beta,
-        bool with_forces, bool with_stress, int charge, int multiplicity,
-        const int k_mesh[3], bool k_time_reversal, bool periodic,
-        double ewald_cutoff, double ewald_accuracy, const double* dq_guess,
-        const double* spin_guess, const std::vector<double>& spin_w_ev,
-        std::vector<double>& out_dq, std::vector<double>& out_spin,
-        std::array<double, 6>& out_stress, double& out_residual,
-        int& out_iterations, EnergyTerms& out_terms, Runtime* host = nullptr,
-        const std::array<std::vector<StorageReal>, 3>* positions = nullptr);
-    Scc3obResult scc_3ob(const std::vector<const Dftb3obElement*>& el,
-                         const std::vector<int>& ao0, const std::vector<int>& Z,
-                         const std::vector<double>& x_b,
-                         const std::vector<double>& y_b,
-                         const std::vector<double>& z_b, int n_at, int n_ao,
-                         int n_occ, double scc_tol, int max_scc,
-                         double mix_beta, Runtime* host = nullptr);
-    double launch_3ob(const cpu::Frame& f, double scc_tol, int max_scc,
-                      double mix_beta, bool with_forces, bool with_stress,
-                      std::vector<double>& out_dq,
-                      std::array<double, 6>& out_stress, double& out_residual,
-                      int& out_iterations, EnergyTerms& out_terms,
-                      Runtime* host = nullptr);
-};
-
-SccResult DFTB2::Workspace::scc_energy_restricted(
-    int n_at, int n_ao, int n_occ, const std::vector<const DftbElementRow*>& el,
-    const std::vector<int>& ao0, const int* type, const StorageReal* x,
-    const StorageReal* y, const StorageReal* z, const cpu::Box& box,
-    const internal::GammaLattice& gam, double scc_tol, int max_scc,
-    double mix_beta, const double* dq_guess, Runtime* host) {
-    if (n_occ > n_ao)
-        throw std::runtime_error("DFTB2: n_occ exceeds basis size");
-    prepare_gamma(n_at, n_ao, false);
-    pairs = n_occ;
-    build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, box, gam.periodic(), H0, S);
-
-    const std::size_t n = static_cast<std::size_t>(n_at);
-    // A neutral start is only the *default* guess; an MD caller can hand over
-    // an extrapolated Δq from previous steps, which is what makes the SCC
-    // cheap without changing where it converges.
-    std::vector<double> dq(n, 0.0);
-    if (dq_guess)
-        std::copy(dq_guess, dq_guess + n, dq.begin());
-    std::vector<double> dq_out(n, 0.0);
-    eigen->factor(S);
-    const auto& C = H;
-    double residual = 0;
-    int iterations = 0;
-    mixer.reset(n, mix_beta);
-
-    auto& scc = *this;
-    const SccOutcome outcome = scc.solve(
-        host, max_scc, scc_tol,
-        [&] {
-            for (int a = 0; a < n_at; ++a) {
-                double shift = 0;
-                for (int b = 0; b < n_at; ++b)
-                    shift += gam.pair(a, b) * dq[static_cast<std::size_t>(b)];
-                std::fill(shift_a.begin() + ao0[a],
-                          shift_a.begin() + ao0[a + 1], shift);
-            }
-            apply_shift(H0, S, shift_a, H);
-        },
-        [&] {
-            eigen->diagonalize(H, eps);
-            restricted_density(n_ao, n_occ, 1. / kHa2eV);
-        },
-        [&] {
-            ps_diagonal(P, S, n_ao, ps_diag);
-            residual = 0;
-            for (int a = 0; a < n_at; ++a) {
-                double qa = 0;
-                const int ia = ao0[static_cast<std::size_t>(a)];
-                const int na = el[static_cast<std::size_t>(a)]->n_ao;
-                for (int i = 0; i < na; ++i)
-                    qa += ps_diag[static_cast<std::size_t>(ia + i)];
-                dq_out[static_cast<std::size_t>(a)] =
-                    qa - el[static_cast<std::size_t>(a)]->n_val;
-                residual = std::max(
-                    residual, std::abs(dq_out[static_cast<std::size_t>(a)]
-                                       - dq[static_cast<std::size_t>(a)]));
-            }
-            scc.set_residual(residual);
-        },
-        [&] { dq = dq_out; }, [&] { dq = mixer.next(dq, dq_out); });
-    iterations = outcome.iterations;
-    residual = outcome.residual;
-    require_scc_converged(outcome.converged, residual, scc_tol, max_scc);
-
-    double e_scc = 0;
-    for (int a = 0; a < n_at; ++a)
-        for (int b = 0; b < n_at; ++b)
-            e_scc += 0.5 * gam.pair(a, b) * dq[static_cast<std::size_t>(a)]
-                     * dq[static_cast<std::size_t>(b)];
-
-    const double e_rep =
-        repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
-    double e_band = 0;
-    for (int o = 0; o < (filling ? n_ao : n_occ); ++o)
-        e_band += (filling ? filling->occ[o] : 2.) * eps(o);
-
-    SccResult out;
-    // E = Tr(ρH⁰) + E² + E_rep. NOT E_band − E²: the band energy is
-    // Tr(ρH⁰) + Σ_A V_A q_A with the GROSS Mulliken population, so that route
-    // leaves a spurious Σ_A V_A q⁰_A which is linear in Δq.
-    out.energy = trace_product(P, H0) + e_scc + e_rep;
-    out.e_band = e_band;
-    out.e_scc = e_scc;
-    out.e_rep = e_rep;
-    out.residual = residual;
-    out.iterations = iterations;
-    out.dq = std::move(dq);
-    out.spin.assign(static_cast<std::size_t>(n_at), 0.0);
-    out.C = &C;
-    out.eps = &eps;
-    out.n_occ = n_occ;
-    return out;
-}
-
-SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
-    int n_at, int n_ao, int n_occ, const std::vector<const DftbElementRow*>& el,
-    const std::vector<int>& ao0, const int* type, const StorageReal* x,
-    const StorageReal* y, const StorageReal* z, const cpu::Box& box,
-    const internal::GammaLattice& gam, double scc_tol, int max_scc,
-    double mix_beta, const double* dq_guess, const int mesh[3],
-    bool time_reversal, Runtime* host) {
-    if (n_occ > n_ao)
-        throw std::runtime_error(
-            "DFTB2 multi-k: n_occ exceeds basis size (no fractional fill)");
-
-    const std::vector<KPoint> kpts = monkhorst_pack_mesh(mesh, time_reversal);
-    const std::size_t nk = kpts.size();
-    std::vector<CplxMatrix> H0k(nk), Sk(nk), Lk(nk);
-    for (std::size_t ik = 0; ik < nk; ++ik) {
-        build_h0_s_k(n_at, n_ao, el, ao0, type, x, y, z, box, kpts[ik].frac,
-                     H0k[ik], Sk[ik]);
-        Lk[ik] = overlap_factor_k(Sk[ik]);
-    }
-
-    const std::size_t n = static_cast<std::size_t>(n_at);
-    // A neutral start is only the *default* guess; an MD caller can hand over
-    // an extrapolated Δq from previous steps, which is what makes the SCC
-    // cheap without changing where it converges.
-    std::vector<double> dq(n, 0.0);
-    if (dq_guess)
-        std::copy(dq_guess, dq_guess + n, dq.begin());
-    std::vector<double> dq_out(n, 0.0);
-    double residual = 0;
-    int iterations = 0;
-    mixer.reset(n, mix_beta);
-
-    // Keep each density and its eigensystem together until the SCC verdict.
-    std::vector<CplxMatrix> Pk(nk), Ck(nk);
-    std::vector<std::vector<double>> eps_k(nk);
-    std::vector<double> dV;
-    std::vector<double> q_ao;
-
-    auto& scc = *this;
-    const SccOutcome outcome = scc.solve(
-        host, max_scc, scc_tol,
-        [&] {
-            dV.assign(n, 0.0);
-            for (int a = 0; a < n_at; ++a) {
-                double shift = 0;
-                for (int b = 0; b < n_at; ++b)
-                    shift += gam.pair(a, b) * dq[static_cast<std::size_t>(b)];
-                dV[static_cast<std::size_t>(a)] = shift;
-            }
-        },
-        [&] {
-            q_ao.assign(static_cast<std::size_t>(n_ao), 0.0);
-            for (std::size_t ik = 0; ik < nk; ++ik) {
-                CplxMatrix Hk;
-                apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], dV, Hk);
-                auto sol = diagonalize_fock_k(Hk, Lk[ik]);
-                eps_k[ik] = std::move(sol.first);
-                Ck[ik] = std::move(sol.second);
-                occupied_product_k(Ck[ik], Ck[ik], n_occ, Pk[ik]);
-                // Only diag(PS) enters Mulliken populations. Hermiticity
-                // lets both rows stream contiguously.
-                for (int mu = 0; mu < n_ao; ++mu) {
-                    double population = 0;
-                    for (int nu = 0; nu < n_ao; ++nu)
-                        population +=
-                            (Pk[ik](mu, nu) * std::conj(Sk[ik](mu, nu))).real();
-                    q_ao[static_cast<std::size_t>(mu)] +=
-                        kpts[ik].weight * population;
-                }
-            }
-        },
-        [&] {
-            residual = 0;
-            for (int a = 0; a < n_at; ++a) {
-                double qa = 0;
-                const int ia = ao0[static_cast<std::size_t>(a)];
-                const int na = el[static_cast<std::size_t>(a)]->n_ao;
-                for (int i = 0; i < na; ++i)
-                    qa += q_ao[static_cast<std::size_t>(ia + i)];
-                dq_out[static_cast<std::size_t>(a)] =
-                    qa - el[static_cast<std::size_t>(a)]->n_val;
-                residual = std::max(
-                    residual, std::abs(dq_out[static_cast<std::size_t>(a)]
-                                       - dq[static_cast<std::size_t>(a)]));
-            }
-            scc.set_residual(residual);
-        },
-        [&] { dq = dq_out; }, [&] { dq = mixer.next(dq, dq_out); });
-    iterations = outcome.iterations;
-    residual = outcome.residual;
-    require_scc_converged(outcome.converged, residual, scc_tol, max_scc);
-
-    // As at Γ, dq is the Mulliken output of the accepted P. Use those
-    // same eigenpairs for the band sum and Pulay density. Another solve
-    // at dq would produce a different P whose charges were never checked.
-    double e_band_neps = 0;
-    std::vector<CplxMatrix> Wk(nk);
-    for (std::size_t ik = 0; ik < nk; ++ik) {
-        CplxMatrix C = std::move(Ck[ik]);
-        CplxMatrix weighted = C;
-        for (int mu = 0; mu < n_ao; ++mu)
-            for (int o = 0; o < n_occ; ++o)
-                weighted(mu, o) *= eps_k[ik][static_cast<std::size_t>(o)];
-        occupied_product_k(weighted, C, n_occ, Wk[ik]);
-        for (int o = 0; o < n_occ; ++o)
-            e_band_neps +=
-                kpts[ik].weight * 2.0 * eps_k[ik][static_cast<std::size_t>(o)];
-    }
-
-    double e_band = 0;
-    for (std::size_t ik = 0; ik < nk; ++ik)
-        e_band += kpts[ik].weight * re_trace_product_k(Pk[ik], H0k[ik]);
-
-    double e_scc = 0;
-    for (int a = 0; a < n_at; ++a)
-        for (int b = 0; b < n_at; ++b)
-            e_scc += 0.5 * gam.pair(a, b) * dq[static_cast<std::size_t>(a)]
-                     * dq[static_cast<std::size_t>(b)];
-
-    const double e_rep =
-        repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
-
-    SccResult out;
-    out.energy = e_band + e_scc + e_rep;
-    out.e_band = e_band_neps;
-    out.e_scc = e_scc;
-    out.e_rep = e_rep;
-    out.residual = residual;
-    out.iterations = iterations;
-    out.dq = std::move(dq);
-    out.spin.assign(static_cast<std::size_t>(n_at), 0.0);
-    out.n_occ = n_occ;
-    // No real Γ orbitals here — the multi-k analytic gradient consumes the
-    // Bloch pair (P(k), W(k)) below instead.
-    out.kpts = kpts;
-    out.Pk = std::move(Pk);
-    out.Wk = std::move(Wk);
-    return out;
-}
-
-SccResult DFTB2::Workspace::scc_energy_unrestricted(
-    int n_at, int n_ao, int n_alpha, int n_beta,
-    const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
-    const int* type, const StorageReal* x, const StorageReal* y,
-    const StorageReal* z, const cpu::Box& box,
-    const internal::GammaLattice& gam, double scc_tol, int max_scc,
-    double mix_beta, const double* dq_guess, const double* spin_guess,
-    const std::vector<double>& spin_w_ev, Runtime* host) {
-    if (n_alpha > n_ao || n_beta > n_ao)
-        throw std::runtime_error("DFTB2: n_alpha/n_beta exceeds basis size");
-
-    prepare_gamma(n_at, n_ao, true);
-    build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, box, gam.periodic(), H0, S);
-
-    const std::size_t n = static_cast<std::size_t>(n_at);
-    std::vector<double> dq(n, 0.0);
-    const auto ns = mix_in.size() - n;
-    std::vector<double> atomic_in, atomic_out;
-    auto& mspin = shells ? shell_in : atomic_in;
-    auto& mspin_out = shells ? shell_out : atomic_out;
-    mspin.assign(ns, 0.0);
-    mspin_out.resize(ns);
-    if (dq_guess)
-        std::copy(dq_guess, dq_guess + n, dq.begin());
-    if (spin_guess)
-        std::copy(spin_guess, spin_guess + ns, mspin.begin());
-    std::vector<double> dq_out(n, 0.0);
-
-    // Place each atom’s share on its outer shell. Fixed occupations and
-    // affine mixing preserve the total magnetization.
-    if (!spin_guess && n_alpha != n_beta) {
-        const double m_tot = static_cast<double>(n_alpha - n_beta);
-        for (int a = 0; a < n_at; ++a)
-            mspin[shells ? shells->offset[a + 1] - 1 : a] =
-                m_tot / static_cast<double>(n_at);
-    }
-
-    double e_scc = 0, e_spin = 0, residual = 0;
-    int iterations = 0;
-    // dq and m are coupled by the same density: mix them as one vector.
-    mixer.reset(n + ns, mix_beta);
-    auto& Pa = P;
-    auto& Ha = H;
-    // Both spins share S throughout SCC. Their Hamiltonians are rebuilt
-    // each iteration, so retain the occupied orbitals in place for forces.
-    eigen->factor(S);
-    const SccOutcome outcome = solve(
-        host, max_scc, scc_tol,
-        [&] {
-            if (shells)
-                shells->contract(mspin);
-            for (int a = 0; a < n_at; ++a) {
-                double charge_shift = 0;
-                for (int b = 0; b < n_at; ++b)
-                    charge_shift += gam.pair(a, b) * dq[b];
-                for (int i = ao0[a]; i < ao0[a + 1]; ++i) {
-                    const double spin_shift =
-                        shells ? shells->shift[shells->ao_shell[i]]
-                               : spin_w_ev[a] * mspin[a];
-                    shift_a[i] = charge_shift + spin_shift;
-                    shift_b[i] = charge_shift - spin_shift;
-                }
-            }
-            apply_shift(H0, S, shift_a, Ha);
-            apply_shift(H0, S, shift_b, Hb);
-        },
-        [&] {
-            eigen->diagonalize(Ha, eps);
-            eigen->backtransform(Ha, n_alpha);
-            eigen->diagonalize(Hb, eps_beta);
-            eigen->backtransform(Hb, n_beta);
-            build_density(Ha, n_ao, n_alpha, 1.0, Pa);
-            build_density(Hb, n_ao, n_beta, 1.0, Pb);
-        },
-        [&] {
-            ps_diagonal(Pa, S, n_ao, ps_diag);
-            ps_diagonal(Pb, S, n_ao, ps_diag_beta);
-            std::fill(mspin_out.begin(), mspin_out.end(), 0.0);
-            residual = 0;
-            for (int a = 0; a < n_at; ++a) {
-                double qa = 0, qb = 0;
-                const int ia = ao0[static_cast<std::size_t>(a)];
-                const int na = el[static_cast<std::size_t>(a)]->n_ao;
-                for (int i = 0; i < na; ++i) {
-                    qa += ps_diag[ia + i];
-                    qb += ps_diag_beta[ia + i];
-                    if (shells)
-                        mspin_out[shells->ao_shell[ia + i]] +=
-                            ps_diag[ia + i] - ps_diag_beta[ia + i];
-                }
-                dq_out[static_cast<std::size_t>(a)] =
-                    (qa + qb) - el[static_cast<std::size_t>(a)]->n_val;
-                if (!shells)
-                    mspin_out[a] = qa - qb;
-                residual = std::max(
-                    residual, std::abs(dq_out[static_cast<std::size_t>(a)]
-                                       - dq[static_cast<std::size_t>(a)]));
-            }
-            for (std::size_t i = 0; i < ns; ++i)
-                residual =
-                    std::max(residual, std::abs(mspin_out[i] - mspin[i]));
-            set_residual(residual);
-        },
-        [&] {
-            dq = dq_out;
-            mspin = mspin_out;
-        },
-        [&] {
-            std::copy(dq.begin(), dq.end(), mix_in.begin());
-            std::copy(mspin.begin(), mspin.end(), mix_in.begin() + n);
-            std::copy(dq_out.begin(), dq_out.end(), mix_out.begin());
-            std::copy(mspin_out.begin(), mspin_out.end(), mix_out.begin() + n);
-            const auto& mixed = mixer.next(mix_in, mix_out);
-            std::copy_n(mixed.begin(), n, dq.begin());
-            std::copy_n(mixed.begin() + n, ns, mspin.begin());
-        });
-    iterations = outcome.iterations;
-    residual = outcome.residual;
-    require_scc_converged(outcome.converged, residual, scc_tol, max_scc);
-
-    e_scc = 0;
-    for (int a = 0; a < n_at; ++a)
-        for (int b = 0; b < n_at; ++b)
-            e_scc += 0.5 * gam.pair(a, b) * dq[static_cast<std::size_t>(a)]
-                     * dq[static_cast<std::size_t>(b)];
-    e_spin = 0;
-    if (shells) {
-        shells->contract(mspin);
-        for (std::size_t i = 0; i < ns; ++i)
-            e_spin += 0.5 * mspin[i] * shells->shift[i];
-    } else
-        for (int a = 0; a < n_at; ++a)
-            e_spin += 0.5 * spin_w_ev[static_cast<std::size_t>(a)]
-                      * mspin[static_cast<std::size_t>(a)]
-                      * mspin[static_cast<std::size_t>(a)];
-
-    const double e_rep =
-        repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
-    double e_band = 0;
-    for (int o = 0; o < n_alpha; ++o)
-        e_band += eps(o);
-    for (int o = 0; o < n_beta; ++o)
-        e_band += eps_beta(o);
-
-    SccResult out;
-    // E = Tr(ρH⁰) + E² + E_spin + E_rep (same convention as the restricted
-    // path): Tr(ρ^σ H^σ) carries Σ_A V_A q_A on the GROSS population.
-    out.energy =
-        trace_product(Pa, H0) + trace_product(Pb, H0) + e_scc + e_spin + e_rep;
-    out.e_band = e_band;
-    out.e_scc = e_scc;
-    out.e_rep = e_rep;
-    out.residual = residual;
-    out.iterations = iterations;
-    out.dq = std::move(dq);
-    if (!shells)
-        out.spin = std::move(mspin);
-    out.Ca = &Ha;
-    out.Cb = &Hb;
-    out.eps_a = &eps;
-    out.eps_b = &eps_beta;
-    out.n_alpha = n_alpha;
-    out.n_beta = n_beta;
-    out.unrestricted = true;
-    return out;
-}
-
-SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
-    int n_at, int n_ao, int n_alpha, int n_beta,
-    const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
-    const int* type, const StorageReal* x, const StorageReal* y,
-    const StorageReal* z, const cpu::Box& box,
-    const internal::GammaLattice& gam, double scc_tol, int max_scc,
-    double mix_beta, const double* dq_guess, const double* spin_guess,
-    const int mesh[3], bool time_reversal, const std::vector<double>& spin_w_ev,
-    Runtime* host) {
-    if (n_alpha > n_ao || n_beta > n_ao)
-        throw std::runtime_error(
-            "DFTB2 multi-k open shell: n_alpha/n_beta exceeds basis size");
-
-    const std::vector<KPoint> kpts = monkhorst_pack_mesh(mesh, time_reversal);
-    const std::size_t nk = kpts.size();
-    std::vector<CplxMatrix> H0k(nk), Sk(nk), Lk(nk);
-    for (std::size_t ik = 0; ik < nk; ++ik) {
-        build_h0_s_k(n_at, n_ao, el, ao0, type, x, y, z, box, kpts[ik].frac,
-                     H0k[ik], Sk[ik]);
-        Lk[ik] = overlap_factor_k(Sk[ik]);
-    }
-
-    const std::size_t n = static_cast<std::size_t>(n_at);
-    std::vector<double> dq(n, 0.0), mspin(n, 0.0);
-    if (dq_guess)
-        std::copy(dq_guess, dq_guess + n, dq.begin());
-    if (spin_guess)
-        std::copy(spin_guess, spin_guess + n, mspin.begin());
-    std::vector<double> dq_out(n, 0.0), mspin_out(n, 0.0);
-    if (!spin_guess && n_alpha != n_beta) {
-        const double m_tot = static_cast<double>(n_alpha - n_beta);
-        for (int a = 0; a < n_at; ++a)
-            mspin[static_cast<std::size_t>(a)] =
-                m_tot / static_cast<double>(n_at);
-    }
-
-    double residual = 0;
-    int iterations = 0;
-    mixer.reset(2 * n, mix_beta);
-    std::vector<CplxMatrix> Pak(nk), Pbk(nk), Wak(nk), Wbk(nk);
-    std::vector<double> dVc, dVs, eps_a, eps_b, qa_ao, qb_ao;
-
-    auto& scc = *this;
-    const SccOutcome outcome = scc.solve(
-        host, max_scc, scc_tol,
-        [&] {
-            dVc.assign(n, 0.0);
-            dVs.assign(n, 0.0);
-            for (int a = 0; a < n_at; ++a) {
-                double shift = 0;
-                for (int b = 0; b < n_at; ++b)
-                    shift += gam.pair(a, b) * dq[static_cast<std::size_t>(b)];
-                dVc[static_cast<std::size_t>(a)] = shift;
-                dVs[static_cast<std::size_t>(a)] =
-                    spin_w_ev[static_cast<std::size_t>(a)]
-                    * mspin[static_cast<std::size_t>(a)];
-            }
-            eps_a.resize(n);
-            eps_b.resize(n);
-            for (int a = 0; a < n_at; ++a) {
-                eps_a[static_cast<std::size_t>(a)] =
-                    dVc[static_cast<std::size_t>(a)]
-                    + dVs[static_cast<std::size_t>(a)];
-                eps_b[static_cast<std::size_t>(a)] =
-                    dVc[static_cast<std::size_t>(a)]
-                    - dVs[static_cast<std::size_t>(a)];
-            }
-        },
-        [&] {
-            qa_ao.assign(static_cast<std::size_t>(n_ao), 0.0);
-            qb_ao.assign(static_cast<std::size_t>(n_ao), 0.0);
-            for (std::size_t ik = 0; ik < nk; ++ik) {
-                CplxMatrix Ha, Hb;
-                apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_a, Ha);
-                apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_b, Hb);
-                auto sol_a = diagonalize_fock_k(Ha, Lk[ik]);
-                auto sol_b = diagonalize_fock_k(Hb, Lk[ik]);
-                const CplxMatrix& Ca = sol_a.second;
-                const CplxMatrix& Cb = sol_b.second;
-
-                CplxMatrix Pa = xt::zeros<Cplx>({n_ao, n_ao});
-                CplxMatrix Pb = xt::zeros<Cplx>({n_ao, n_ao});
-                for (int o = 0; o < n_alpha; ++o)
-                    for (int mu = 0; mu < n_ao; ++mu)
-                        for (int nu = 0; nu < n_ao; ++nu)
-                            Pa(mu, nu) += Ca(mu, o) * std::conj(Ca(nu, o));
-                for (int o = 0; o < n_beta; ++o)
-                    for (int mu = 0; mu < n_ao; ++mu)
-                        for (int nu = 0; nu < n_ao; ++nu)
-                            Pb(mu, nu) += Cb(mu, o) * std::conj(Cb(nu, o));
-                Pak[ik] = Pa;
-                Pbk[ik] = Pb;
-
-                const CplxMatrix PSa = linalg::c_mul(Pa, Sk[ik]);
-                const CplxMatrix PSb = linalg::c_mul(Pb, Sk[ik]);
-                const double w = kpts[ik].weight;
-                for (int mu = 0; mu < n_ao; ++mu) {
-                    qa_ao[static_cast<std::size_t>(mu)] +=
-                        w * PSa(mu, mu).real();
-                    qb_ao[static_cast<std::size_t>(mu)] +=
-                        w * PSb(mu, mu).real();
-                }
-            }
-        },
-        [&] {
-            residual = 0;
-            for (int a = 0; a < n_at; ++a) {
-                double qa = 0, qb = 0;
-                const int ia = ao0[static_cast<std::size_t>(a)];
-                const int na = el[static_cast<std::size_t>(a)]->n_ao;
-                for (int i = 0; i < na; ++i) {
-                    qa += qa_ao[static_cast<std::size_t>(ia + i)];
-                    qb += qb_ao[static_cast<std::size_t>(ia + i)];
-                }
-                dq_out[static_cast<std::size_t>(a)] =
-                    (qa + qb) - el[static_cast<std::size_t>(a)]->n_val;
-                mspin_out[static_cast<std::size_t>(a)] = qa - qb;
-                residual = std::max(
-                    residual, std::abs(dq_out[static_cast<std::size_t>(a)]
-                                       - dq[static_cast<std::size_t>(a)]));
-                residual = std::max(
-                    residual, std::abs(mspin_out[static_cast<std::size_t>(a)]
-                                       - mspin[static_cast<std::size_t>(a)]));
-            }
-            scc.set_residual(residual);
-        },
-        [&] {
-            dq = dq_out;
-            mspin = mspin_out;
-        },
-        [&] {
-            std::vector<double> in(dq);
-            in.insert(in.end(), mspin.begin(), mspin.end());
-            std::vector<double> mixed_in(dq_out);
-            mixed_in.insert(mixed_in.end(), mspin_out.begin(), mspin_out.end());
-            const auto& mixed = mixer.next(in, mixed_in);
-            for (std::size_t a = 0; a < n; ++a) {
-                dq[a] = mixed[a];
-                mspin[a] = mixed[n + a];
-            }
-        });
-    iterations = outcome.iterations;
-    residual = outcome.residual;
-    require_scc_converged(outcome.converged, residual, scc_tol, max_scc);
-
-    // Final densities + energy-weighted W(k) at converged (dq, m).
-    // Σ_i n_i ε_i (k-weighted, both spin channels) — the DFTB+
-    // "Band energy" line; NOT the Tr(ρH⁰) that assembles the total.
-    double e_band_neps = 0;
-    {
-        std::vector<double> dVc(n, 0.0), dVs(n, 0.0);
-        for (int a = 0; a < n_at; ++a) {
-            double shift = 0;
-            for (int b = 0; b < n_at; ++b)
-                shift += gam.pair(a, b) * dq[static_cast<std::size_t>(b)];
-            dVc[static_cast<std::size_t>(a)] = shift;
-            dVs[static_cast<std::size_t>(a)] =
-                spin_w_ev[static_cast<std::size_t>(a)]
-                * mspin[static_cast<std::size_t>(a)];
-        }
-        std::vector<double> eps_a(n), eps_b(n);
-        for (int a = 0; a < n_at; ++a) {
-            eps_a[static_cast<std::size_t>(a)] =
-                dVc[static_cast<std::size_t>(a)]
-                + dVs[static_cast<std::size_t>(a)];
-            eps_b[static_cast<std::size_t>(a)] =
-                dVc[static_cast<std::size_t>(a)]
-                - dVs[static_cast<std::size_t>(a)];
-        }
-        for (std::size_t ik = 0; ik < nk; ++ik) {
-            const double wk = kpts[ik].weight;
-            CplxMatrix Ha, Hb;
-            apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_a, Ha);
-            apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_b, Hb);
-            auto sol_a = diagonalize_fock_k(Ha, Lk[ik]);
-            auto sol_b = diagonalize_fock_k(Hb, Lk[ik]);
-            const auto& ea = sol_a.first;
-            const auto& eb = sol_b.first;
-            const CplxMatrix& Ca = sol_a.second;
-            const CplxMatrix& Cb = sol_b.second;
-            CplxMatrix Pa = xt::zeros<Cplx>({n_ao, n_ao});
-            CplxMatrix Pb = xt::zeros<Cplx>({n_ao, n_ao});
-            CplxMatrix Wa = xt::zeros<Cplx>({n_ao, n_ao});
-            CplxMatrix Wb = xt::zeros<Cplx>({n_ao, n_ao});
-            for (int o = 0; o < n_alpha; ++o) {
-                const double e_o = ea[static_cast<std::size_t>(o)];
-                for (int mu = 0; mu < n_ao; ++mu)
-                    for (int nu = 0; nu < n_ao; ++nu) {
-                        const Cplx cc = Ca(mu, o) * std::conj(Ca(nu, o));
-                        Pa(mu, nu) += cc;
-                        Wa(mu, nu) += e_o * cc;
-                    }
-                e_band_neps += wk * e_o;
-            }
-            for (int o = 0; o < n_beta; ++o) {
-                const double e_o = eb[static_cast<std::size_t>(o)];
-                for (int mu = 0; mu < n_ao; ++mu)
-                    for (int nu = 0; nu < n_ao; ++nu) {
-                        const Cplx cc = Cb(mu, o) * std::conj(Cb(nu, o));
-                        Pb(mu, nu) += cc;
-                        Wb(mu, nu) += e_o * cc;
-                    }
-                e_band_neps += wk * e_o;
-            }
-            Pak[ik] = Pa;
-            Pbk[ik] = Pb;
-            Wak[ik] = Wa;
-            Wbk[ik] = Wb;
-        }
-    }
-
-    double e_band = 0;
-    for (std::size_t ik = 0; ik < nk; ++ik) {
-        e_band += kpts[ik].weight
-                  * (re_trace_product_k(Pak[ik], H0k[ik])
-                     + re_trace_product_k(Pbk[ik], H0k[ik]));
-    }
-    double e_scc = 0;
-    for (int a = 0; a < n_at; ++a)
-        for (int b = 0; b < n_at; ++b)
-            e_scc += 0.5 * gam.pair(a, b) * dq[static_cast<std::size_t>(a)]
-                     * dq[static_cast<std::size_t>(b)];
-    double e_spin = 0;
-    for (int a = 0; a < n_at; ++a)
-        e_spin += 0.5 * spin_w_ev[static_cast<std::size_t>(a)]
-                  * mspin[static_cast<std::size_t>(a)]
-                  * mspin[static_cast<std::size_t>(a)];
-
-    // Totals for charge-only callers; dual channels for the open-shell force.
-    std::vector<CplxMatrix> Pk(nk), Wk(nk);
-    for (std::size_t ik = 0; ik < nk; ++ik) {
-        Pk[ik] = Pak[ik];
-        Wk[ik] = Wak[ik];
-        for (int mu = 0; mu < n_ao; ++mu)
-            for (int nu = 0; nu < n_ao; ++nu) {
-                Pk[ik](mu, nu) += Pbk[ik](mu, nu);
-                Wk[ik](mu, nu) += Wbk[ik](mu, nu);
-            }
-    }
-
-    const double e_rep =
-        repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
-
-    SccResult out;
-    out.energy = e_band + e_scc + e_spin + e_rep;
-    out.e_band = e_band_neps;
-    out.e_scc = e_scc;
-    out.e_rep = e_rep;
-    out.residual = residual;
-    out.iterations = iterations;
-    out.dq = std::move(dq);
-    out.spin = std::move(mspin);
-    out.n_alpha = n_alpha;
-    out.n_beta = n_beta;
-    out.unrestricted = true;
-    out.kpts = kpts;
-    out.Pk = std::move(Pk);
-    out.Wk = std::move(Wk);
-    out.Pak = std::move(Pak);
-    out.Pbk = std::move(Pbk);
-    out.Wak = std::move(Wak);
-    out.Wbk = std::move(Wbk);
-    return out;
-}
-
-SccResult DFTB2::Workspace::scc_total(
-    int n_at, int n_ao, const Occupancy& occ,
-    const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
-    const int* type, const StorageReal* x, const StorageReal* y,
-    const StorageReal* z, const cpu::Box& box,
-    const internal::GammaLattice& gam, double scc_tol, int max_scc,
-    double mix_beta, const double* dq_guess, const double* spin_guess,
-    const int mesh[3], bool time_reversal, const std::vector<double>& spin_w_ev,
-    Runtime* host) {
-    const bool multi_k = mesh[0] > 1 || mesh[1] > 1 || mesh[2] > 1;
-    if (multi_k) {
-        if (occ.unrestricted)
-            return scc_energy_unrestricted_kmesh(
-                n_at, n_ao, occ.n_alpha, occ.n_beta, el, ao0, type, x, y, z,
-                box, gam, scc_tol, max_scc, mix_beta, dq_guess, spin_guess,
-                mesh, time_reversal, spin_w_ev, host);
-        return scc_energy_restricted_kmesh(
-            n_at, n_ao, occ.n_alpha, el, ao0, type, x, y, z, box, gam, scc_tol,
-            max_scc, mix_beta, dq_guess, mesh, time_reversal, host);
-    }
-    if (!occ.unrestricted)
-        return scc_energy_restricted(n_at, n_ao, occ.n_alpha, el, ao0, type, x,
-                                     y, z, box, gam, scc_tol, max_scc, mix_beta,
-                                     dq_guess, host);
-    return scc_energy_unrestricted(
-        n_at, n_ao, occ.n_alpha, occ.n_beta, el, ao0, type, x, y, z, box, gam,
-        scc_tol, max_scc, mix_beta, dq_guess, spin_guess, spin_w_ev, host);
-}
-
-double DFTB2::Workspace::launch_mio(
-    const cpu::Frame& f, double scc_tol, int max_scc, double mix_beta,
-    bool with_forces, bool with_stress, int charge, int multiplicity,
-    const int k_mesh[3], bool k_time_reversal, bool periodic,
-    double ewald_cutoff, double ewald_accuracy, const double* dq_guess,
-    const double* spin_guess, const std::vector<double>& spin_w_ev,
-    std::vector<double>& out_dq, std::vector<double>& out_spin,
-    std::array<double, 6>& out_stress, double& out_residual,
-    int& out_iterations, EnergyTerms& out_terms, Runtime* host,
-    const std::array<std::vector<StorageReal>, 3>* positions) {
-    const int n_at = f.nlocal();
-    const int* type = f.span(kAtom_atomic_number).data();
-    const StorageReal* x =
-        positions ? (*positions)[0].data() : f.span(kAtom_x).data();
-    const StorageReal* y =
-        positions ? (*positions)[1].data() : f.span(kAtom_y).data();
-    const StorageReal* z =
-        positions ? (*positions)[2].data() : f.span(kAtom_z).data();
-    AccReal* fx = force[0].data();
-    AccReal* fy = force[1].data();
-    AccReal* fz = force[2].data();
-    out_stress.fill(0.0);
-
-    const bool multi_k = k_mesh[0] > 1 || k_mesh[1] > 1 || k_mesh[2] > 1;
-
-    std::vector<const DftbElementRow*> el(static_cast<std::size_t>(n_at));
-    std::vector<int> ao0(static_cast<std::size_t>(n_at) + 1, 0);
-    double n_elec = -static_cast<double>(charge);
-    for (int a = 0; a < n_at; ++a) {
-        el[static_cast<std::size_t>(a)] = &element_row(type[a]);
-        n_elec += el[static_cast<std::size_t>(a)]->n_val;
-        ao0[static_cast<std::size_t>(a) + 1] =
-            ao0[static_cast<std::size_t>(a)]
-            + el[static_cast<std::size_t>(a)]->n_ao;
-    }
-    const int n_ao = ao0[static_cast<std::size_t>(n_at)];
-    if (n_ao < 1)
-        throw std::runtime_error("DFTB2: no basis functions");
-
-    const Occupancy occ = resolve_occupancy(n_elec, multiplicity);
-    const internal::GammaLattice gam =
-        build_gamma(el, x, y, z, f.box, periodic, ewald_cutoff, ewald_accuracy);
-    auto res = scc_total(n_at, n_ao, occ, el, ao0, type, x, y, z, f.box, gam,
-                         scc_tol, max_scc, mix_beta, dq_guess, spin_guess,
-                         k_mesh, k_time_reversal, spin_w_ev, host);
-    out_dq = res.dq;
-    if (!shells)
-        out_spin = res.spin;
-    else if (!positions) {
-        // Displaced +U probes need only charges. Sum the accepted shell
-        // populations directly into the atomic output reserved at setup.
-        out_spin.assign(n_at, 0.0);
-        for (int a = 0; a < n_at; ++a)
-            for (int i = shells->offset[a]; i < shells->offset[a + 1]; ++i)
-                out_spin[a] += shell_in[i];
-    }
-    out_residual = res.residual;
-    out_iterations = res.iterations;
-    out_terms = {res.e_band, res.e_scc, res.e_rep};
-    const double energy = res.energy;
-
-    // Multi-k: the analytic gradient (and pair virial) contracts the Bloch
-    // pair (P(k), W(k)) instead of the real Γ orbitals. Open shell passes
-    // the dual α/β densities for spin-resolved Pulay.
-    if (multi_k) {
-        if (with_forces || with_stress) {
-            double stress_buf[6] = {0, 0, 0, 0, 0, 0};
-            if (res.unrestricted)
-                analytic_forces_restricted_kmesh(
-                    n_at, n_ao, el, ao0, type, x, y, z, f.box, gam, res.dq,
-                    res.kpts, res.Pk, res.Wk, k_time_reversal, fx, fy, fz,
-                    with_forces, with_stress ? stress_buf : nullptr, spin_w_ev,
-                    &res.spin, &res.Pak, &res.Pbk, &res.Wak, &res.Wbk);
-            else
-                analytic_forces_restricted_kmesh(
-                    n_at, n_ao, el, ao0, type, x, y, z, f.box, gam, res.dq,
-                    res.kpts, res.Pk, res.Wk, k_time_reversal, fx, fy, fz,
-                    with_forces, with_stress ? stress_buf : nullptr, spin_w_ev);
-            if (with_stress) {
-                for (int v = 0; v < 6; ++v) {
-                    out_stress[static_cast<std::size_t>(v)] = stress_buf[v];
-                }
-            }
-        }
-        return energy;
-    }
-
-    // Closed shell and collinear open shell take the SAME closed-form gradient
-    // + pair virial: the restricted case is the α/β-degenerate limit. The
-    // open-shell multi-SCC affine strain-FD stress fallback is gone.
-    const bool have_orbitals =
-        occ.unrestricted ? (res.Ca != nullptr) : (res.C != nullptr);
-    if (!((with_forces || with_stress) && have_orbitals))
-        return energy;
-
-    double stress_buf[6] = {0, 0, 0, 0, 0, 0};
-    // The gradient uses pair derivatives and the converged densities only.
-    // Reuse H0 and S after their last read in the SCC energy.
-    auto& Wa = H0;
-    auto& Wb = S;
-    if (occ.unrestricted) {
-        weighted_density(*res.Ca, *res.eps_a, n_ao, res.n_alpha, 1., Wa,
-                         scaled);
-        weighted_density(*res.Cb, *res.eps_b, n_ao, res.n_beta, 1., Wb, scaled);
-        analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, res.dq,
-                               out_spin, spin_w_ev, Wa, Wb, fx, fy, fz,
-                               with_forces, with_stress ? stress_buf : nullptr,
-                               P, Pb, shells ? &*shells : nullptr);
-    } else {
-        // Both spin channels share half of the restricted P and W.
-        if (filling) {
-            filling->density(*res.C, Wa, true);
-            Wa *= 0.5 * kHa2eV;
-        } else {
-            weighted_density(*res.C, *res.eps, n_ao, res.n_occ, 1., Wa, scaled);
-        }
-        const auto half_density = 0.5 * P;
-        analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, res.dq,
-                               res.spin, spin_w_ev, Wa, Wa, fx, fy, fz,
-                               with_forces, with_stress ? stress_buf : nullptr,
-                               half_density, half_density);
-    }
-
-    if (with_stress) {
-        for (int v = 0; v < 6; ++v) {
-            out_stress[static_cast<std::size_t>(v)] = stress_buf[v];
-        }
-    }
-    return energy;
-}
-
-Scc3obResult DFTB2::Workspace::scc_3ob(
-    const std::vector<const Dftb3obElement*>& el, const std::vector<int>& ao0,
-    const std::vector<int>& Z, const std::vector<double>& x_b,
-    const std::vector<double>& y_b, const std::vector<double>& z_b, int n_at,
-    int n_ao, int n_occ, double scc_tol, int max_scc, double mix_beta,
-    Runtime* host) {
-    auto dist = [&](int i, int j, double& dx, double& dy, double& dz) {
-        dx =
-            x_b[static_cast<std::size_t>(j)] - x_b[static_cast<std::size_t>(i)];
-        dy =
-            y_b[static_cast<std::size_t>(j)] - y_b[static_cast<std::size_t>(i)];
-        dz =
-            z_b[static_cast<std::size_t>(j)] - z_b[static_cast<std::size_t>(i)];
-        return std::sqrt(dx * dx + dy * dy + dz * dz);
-    };
-
-    prepare_gamma(n_at, n_ao, false);
-    pairs = n_occ;
-    H0.fill(0.0);
-    S.fill(0.0);
-
-    for (int a = 0; a < n_at; ++a) {
-        const auto& ea = *el[static_cast<std::size_t>(a)];
-        const int ia = ao0[static_cast<std::size_t>(a)];
-        H0(ia, ia) = ea.e_s;
-        S(ia, ia) = 1.0;
-        if (ea.n_ao == 4) {
-            for (int p = 1; p < 4; ++p) {
-                H0(ia + p, ia + p) = ea.e_p;
-                S(ia + p, ia + p) = 1.0;
-            }
-        }
-        for (int b = a + 1; b < n_at; ++b) {
-            const auto& eb = *el[static_cast<std::size_t>(b)];
-            double dx, dy, dz;
-            const double r = dist(a, b, dx, dy, dz);
-            if (r > internal::sk_cutoff_3ob(Z[a], Z[b]))
-                continue;
-            fill_sk_block_3ob(ea, eb, Z[static_cast<std::size_t>(a)],
-                              Z[static_cast<std::size_t>(b)], dx, dy, dz, r, H0,
-                              S, ia, ao0[static_cast<std::size_t>(b)]);
-        }
-    }
-
-    const std::size_t n = static_cast<std::size_t>(n_at);
-    std::vector<double> dq(n, 0.0);
-    std::vector<double> dq_out(n, 0.0);
-    eigen->factor(S);
-    const auto& C = H;
-    double e_scc = 0;
-    double residual = 0;
-    int iterations = 0;
-    mixer.reset(n, mix_beta);
-
-    auto& scc = *this;
-    const SccOutcome outcome = scc.solve(
-        host, max_scc, scc_tol,
-        [&] {
-            for (int a = 0; a < n_at; ++a) {
-                double shift = 0;
-                for (int b = 0; b < n_at; ++b) {
-                    double dx, dy, dz;
-                    const double r = (a == b) ? 0.0 : dist(a, b, dx, dy, dz);
-                    const double g =
-                        (a == b)
-                            ? el[static_cast<std::size_t>(a)]->hubbard_u
-                            : gamma_ab_ha(
-                                  r, el[static_cast<std::size_t>(a)]->hubbard_u,
-                                  el[static_cast<std::size_t>(b)]->hubbard_u);
-                    shift += g * dq[static_cast<std::size_t>(b)];
-                }
-                std::fill(shift_a.begin() + ao0[a],
-                          shift_a.begin() + ao0[a + 1], shift);
-            }
-            apply_shift(H0, S, shift_a, H);
-        },
-        [&] {
-            eigen->diagonalize(H, eps);
-            restricted_density(n_ao, n_occ, 1.);
-        },
-        [&] {
-            ps_diagonal(P, S, n_ao, ps_diag);
-            residual = 0;
-            for (int a = 0; a < n_at; ++a) {
-                double qa = 0;
-                const int ia = ao0[static_cast<std::size_t>(a)];
-                const int na = el[static_cast<std::size_t>(a)]->n_ao;
-                for (int i = 0; i < na; ++i)
-                    qa += ps_diag[static_cast<std::size_t>(ia + i)];
-                dq_out[static_cast<std::size_t>(a)] =
-                    qa - el[static_cast<std::size_t>(a)]->n_val;
-                residual = std::max(
-                    residual, std::abs(dq_out[static_cast<std::size_t>(a)]
-                                       - dq[static_cast<std::size_t>(a)]));
-            }
-            scc.set_residual(residual);
-        },
-        [&] { dq = dq_out; }, [&] { dq = mixer.next(dq, dq_out); });
-    iterations = outcome.iterations;
-    residual = outcome.residual;
-    require_scc_converged(outcome.converged, residual, scc_tol, max_scc);
-
-    e_scc = 0;
-    std::fill(dV.begin(), dV.end(), 0.);
-    for (int a = 0; a < n_at; ++a)
-        for (int b = 0; b < n_at; ++b) {
-            double dx, dy, dz;
-            const double r = (a == b) ? 0.0 : dist(a, b, dx, dy, dz);
-            const double g =
-                (a == b)
-                    ? el[static_cast<std::size_t>(a)]->hubbard_u
-                    : gamma_ab_ha(r, el[static_cast<std::size_t>(a)]->hubbard_u,
-                                  el[static_cast<std::size_t>(b)]->hubbard_u);
-            dV[a] += g * dq[b];
-            e_scc += 0.5 * g * dq[static_cast<std::size_t>(a)]
-                     * dq[static_cast<std::size_t>(b)];
-        }
-
-    // E_elec = Tr(P H0) + E_scc  (DFTB2; matches DFTB+ double-counting)
-    const double e_h0 = trace_product(P, H0);
-
-    double e_repulsive = 0;
-    for (int a = 0; a < n_at; ++a)
-        for (int b = a + 1; b < n_at; ++b) {
-            double dx, dy, dz;
-            const double r = dist(a, b, dx, dy, dz);
-            const auto& pr = pair_3ob(Z[static_cast<std::size_t>(a)],
-                                      Z[static_cast<std::size_t>(b)]);
-            e_repulsive += rep_3ob(pr, r);
-        }
-
-    double e_band = 0;
-    for (int o = 0; o < (filling ? n_ao : n_occ); ++o)
-        e_band += (filling ? filling->occ[o] : 2.) * eps(o);
-
-    Scc3obResult out;
-    out.energy_ha = e_h0 + e_scc + e_repulsive;
-    out.e_band_ha = e_band;
-    out.e_scc_ha = e_scc;
-    out.e_rep_ha = e_repulsive;
-    out.residual = residual;
-    out.iterations = iterations;
-    out.dq = std::move(dq);
-    out.C = &C;
-    out.eps = &eps;
-    out.n_occ = n_occ;
-    return out;
-}
-
-double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double scc_tol,
-                                    int max_scc, double mix_beta,
-                                    bool with_forces, bool with_stress,
-                                    std::vector<double>& out_dq,
-                                    std::array<double, 6>& out_stress,
-                                    double& out_residual, int& out_iterations,
-                                    EnergyTerms& out_terms, Runtime* host) {
-    const int n_at = f.nlocal();
-    const auto type = f.span(kAtom_atomic_number);
-    const StorageReal* x = f.span(kAtom_x);
-    const StorageReal* y = f.span(kAtom_y);
-    const StorageReal* z = f.span(kAtom_z);
-    AccReal* fx = force[0].data();
-    AccReal* fy = force[1].data();
-    AccReal* fz = force[2].data();
-    out_stress.fill(0.0);
-
-    std::vector<const Dftb3obElement*> el(static_cast<std::size_t>(n_at));
-    std::vector<int> ao0(static_cast<std::size_t>(n_at) + 1, 0);
-    std::vector<int> Z(static_cast<std::size_t>(n_at));
-    std::vector<double> xb(static_cast<std::size_t>(n_at));
-    std::vector<double> yb(static_cast<std::size_t>(n_at));
-    std::vector<double> zb(static_cast<std::size_t>(n_at));
-    double n_elec = 0;
-    for (int a = 0; a < n_at; ++a) {
-        Z[static_cast<std::size_t>(a)] = type[a];
-        el[static_cast<std::size_t>(a)] = &element_3ob(type[a]);
-        n_elec += el[static_cast<std::size_t>(a)]->n_val;
-        ao0[static_cast<std::size_t>(a) + 1] =
-            ao0[static_cast<std::size_t>(a)]
-            + el[static_cast<std::size_t>(a)]->n_ao;
-        // Å → Bohr for SK/rep (molecular; no min-image in 3ob pin path)
-        xb[static_cast<std::size_t>(a)] = static_cast<double>(x[a]) * kA2Bohr;
-        yb[static_cast<std::size_t>(a)] = static_cast<double>(y[a]) * kA2Bohr;
-        zb[static_cast<std::size_t>(a)] = static_cast<double>(z[a]) * kA2Bohr;
-    }
-    const int n_ao = ao0[static_cast<std::size_t>(n_at)];
-    if (n_ao < 1)
-        throw std::runtime_error("DFTB2(ThreeOb): no basis functions");
-    if (std::fabs(n_elec - std::round(n_elec)) > 1e-9
-        || static_cast<int>(std::lround(n_elec)) % 2 != 0)
-        throw std::runtime_error(
-            "DFTB2(ThreeOb): odd/non-integer valence electron count");
-    const int n_occ = static_cast<int>(std::lround(n_elec)) / 2;
-
-    auto res = scc_3ob(el, ao0, Z, xb, yb, zb, n_at, n_ao, n_occ, scc_tol,
-                       max_scc, mix_beta, host);
-    const double energy = res.energy_ha * kHa2eV;
-    out_terms = {res.e_band_ha * kHa2eV, res.e_scc_ha * kHa2eV,
-                 res.e_rep_ha * kHa2eV};
-    out_residual = res.residual;
-    out_iterations = res.iterations;
-    out_dq = std::move(res.dq);
-
-    // One post-SCC pair contraction serves both F and σ: the virial is the
-    // same bond terms as the gradient (no multi-SCC strain-FD product path).
-    if (with_forces || with_stress) {
-        double stress_buf[6] = {0, 0, 0, 0, 0, 0};
-        if (!force_3ob || !force_3ob->fits(n_ao, res.n_occ))
-            throw std::invalid_argument("DFTB2(ThreeOb): rebuild after "
-                                        "changing the basis or occupation");
-        if (filling)
-            filling->density(*res.C, force_3ob->W, true);
-        analytic_forces_3ob(*force_3ob, n_at, n_ao, res.n_occ, el, ao0, Z, xb,
-                            yb, zb, out_dq, *res.C, *res.eps, fx, fy, fz,
-                            with_forces, with_stress ? stress_buf : nullptr,
-                            f.box.volume(), nullptr, dV, P, nullptr,
-                            filling.has_value());
-        if (with_stress) {
-            for (int v = 0; v < 6; ++v) {
-                out_stress[static_cast<std::size_t>(v)] = stress_buf[v];
-            }
-        }
-    }
-    return energy;
-}
-
-DFTB2::DFTB2(DftbSkSet set, int net_charge, int spin_multiplicity,
-             double temperature)
-    : sk_set(set), charge(net_charge), multiplicity(spin_multiplicity),
-      electronic_temperature(temperature),
-      workspace_(std::make_unique<Workspace>(*this)) {
-    if (!std::isfinite(temperature) || temperature < 0
-        || (temperature > 0 && multiplicity != 1))
-        throw std::invalid_argument(
-            "DFTB2: electronic temperature must be finite and nonnegative [K], "
-            "positive only for singlets");
+        throw std::invalid_argument("DFTB2: multiplicity must be >= 1");
+    if (!std::isfinite(electronic_temperature) || electronic_temperature < 0)
+        throw std::invalid_argument("DFTB2: electronic_temperature must be finite and >= 0 K");
+    if (electronic_temperature > 0 && (multiplicity != 1 || boundary != DftbBoundary::cluster))
+        throw std::invalid_argument("DFTB2: a positive electronic_temperature needs a closed-shell cluster");
+    if (sk_set == DftbSkSet::ThreeOb && (multiplicity != 1 || charge != 0))
+        throw std::invalid_argument("DFTB2: ThreeOb needs a neutral closed shell; use MioSketch for charge or spin");
     cpu::Driver<ATV::scc::Phase>::build();
 }
 
-double DFTB2::electron_count() const {
-    return std::accumulate(occupations_.begin(), occupations_.end(), 0.);
-}
-DFTB2::~DFTB2() {
-    if (attached_runtime_)
-        destroy_on(*attached_runtime_);
-    else
-        this->shutdown();
+void DFTB2::set_ewald(double cutoff, double accuracy)
+{
+    if (!(cutoff > 0.0) || !std::isfinite(cutoff))
+        throw std::invalid_argument("DFTB2: the Ewald cutoff must be finite and > 0");
+    if (!(accuracy > 0.0 && accuracy < 1.0))
+        throw std::invalid_argument("DFTB2: the Ewald accuracy must be in (0, 1)");
+    workspace_->gamma_3ob.reset();
+    ewald_cutoff_ = cutoff;
+    ewald_accuracy_ = accuracy;
+    reset_predictor();
 }
 
-DFTB2::DFTB2(DFTB2&& other)
-    : cpu::Semiempirical(std::move(other)),
-      cpu::Driver<ATV::scc::Phase>(std::move(other)),
-      scc_tol(std::move(other.scc_tol)), max_scc(std::move(other.max_scc)),
-      mix_beta(std::move(other.mix_beta)), sk_set(std::move(other.sk_set)),
-      boundary(std::move(other.boundary)),
-      ewald_cutoff(std::move(other.ewald_cutoff)),
-      ewald_accuracy(std::move(other.ewald_accuracy)),
-      charge(std::move(other.charge)),
-      multiplicity(std::move(other.multiplicity)),
-      electronic_temperature(other.electronic_temperature),
-      d3(std::move(other.d3)), d3_periodic(std::move(other.d3_periodic)),
-      d3_cutoff(std::move(other.d3_cutoff)), d3_s6(std::move(other.d3_s6)),
-      d3_s8(std::move(other.d3_s8)), d3_a1(std::move(other.d3_a1)),
-      d3_a2(std::move(other.d3_a2)), k_mesh(std::move(other.k_mesh)),
-      k_time_reversal(std::move(other.k_time_reversal)),
-      u_eff(std::move(other.u_eff)), spin_w_ha(std::move(other.spin_w_ha)),
-      shell_resolved_spin(std::move(other.shell_resolved_spin)),
-      workspace_(std::move(other.workspace_)),
-      occupations_(std::move(other.occupations_)), entropy_(other.entropy_),
-      internal_energy_(other.internal_energy_),
-      energy_(std::move(other.energy_)), e_band_(std::move(other.e_band_)),
-      e_scc_(std::move(other.e_scc_)), e_rep_(std::move(other.e_rep_)),
-      e_disp_(std::move(other.e_disp_)), e_u_(std::move(other.e_u_)),
-      scc_residual_(std::move(other.scc_residual_)),
-      scc_iterations_(std::move(other.scc_iterations_)),
-      last_stress_(std::move(other.last_stress_)),
-      last_dq_(std::move(other.last_dq_)),
-      last_spin_(std::move(other.last_spin_)) {
+void DFTB2::set_dispersion(std::optional<DftbD3> d3)
+{
+    if (d3)
+    {
+        if (!(d3->cutoff > 0.0) || !std::isfinite(d3->cutoff))
+            throw std::invalid_argument("DFTB2: the D3 cutoff must be finite and > 0");
+        for (double value : {d3->s6, d3->s8, d3->a1, d3->a2})
+        {
+            if (!std::isfinite(value))
+                throw std::invalid_argument("DFTB2: the D3 damping parameters must be finite");
+        }
+        if (d3->periodic && electronic_temperature_ > 0)
+            throw std::invalid_argument("DFTB2: a positive electronic_temperature needs cluster D3");
+    }
+    dispersion_ = d3;
+    workspace_->dispersion_params = nullptr;
+}
+
+void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
+{
+    for (int n : k_points.mesh)
+    {
+        if (n < 1)
+            throw std::invalid_argument("DFTB2: every k mesh axis must be >= 1, got " + std::to_string(n));
+    }
+    if (boundary_ != DftbBoundary::lattice && beyond_gamma(k_points))
+        throw std::invalid_argument("DFTB2: a cluster has no reciprocal cell; a k mesh needs boundary=lattice");
+    if (sk_set_ == DftbSkSet::ThreeOb && beyond_gamma(k_points))
+        throw std::invalid_argument("DFTB2: periodic ThreeOb supports only Gamma");
+    k_points_ = k_points;
+    reset_predictor();
+}
+
+void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_resolved,
+                     const std::array<double, 96>& u_eff)
+{
+    if (!std::ranges::all_of(u_eff, [](double u) { return u >= 0.0 && std::isfinite(u); }))
+        throw std::invalid_argument("DFTB2: u_eff must be finite and >= 0 eV");
+    const bool hubbard = std::ranges::any_of(u_eff, [](double u) { return u > 0.0; });
+    if ((shell_resolved || hubbard) && (sk_set_ != DftbSkSet::MioSketch || electronic_temperature_ > 0))
+        throw std::invalid_argument("DFTB2: shell-resolved spin and u_eff need MioSketch at 0 K");
+    if (shell_resolved && boundary_ != DftbBoundary::cluster)
+        throw std::invalid_argument("DFTB2: shell-resolved spin needs boundary=cluster");
+    spin_w_ha_ = std::move(w_ha);
+    shell_resolved_spin_ = shell_resolved;
+    u_eff_ = u_eff;
+    workspace_->spin_species.clear();
+    reset_predictor();
+}
+
+bool DFTB2::has_hubbard_u() const
+{
+    return std::ranges::any_of(u_eff_, [](double u) { return u > 0.0; });
+}
+
+double DFTB2::last_electron_count() const { return std::accumulate(occupations_.begin(), occupations_.end(), 0.); }
+
+std::array<double, 6> DFTB2::last_stress() const
+{
+    auto stress = last_stress_;
+    for (double& value : stress)
+        value *= stress_scale_;
+    return stress;
+}
+
+void DFTB2::accept_units(const Frame& frame)
+{
+    accept_results_(frame);
+    stress_scale_ = internal::pressure_per_ev_a3(frame);
+}
+
+DFTB2::~DFTB2()
+{
+    try
+    {
+        if (attached_runtime_)
+        {
+            DFTB2::destroy_on(*attached_runtime_);
+        }
+        else
+        {
+            DFTB2::shutdown();
+        }
+    }
+    catch (...) // NOLINT(bugprone-empty-catch): the Runtime released every component before it threw
+    {
+    }
+}
+
+// Each base takes only its own part of `other`.
+// NOLINTNEXTLINE(bugprone-unsafe-to-allow-exceptions): a mounted method refuses the move
+DFTB2::DFTB2(DFTB2&& other) noexcept(false)
+    : cpu::Semiempirical(static_cast<cpu::Semiempirical&&>(other)),
+      cpu::Driver<ATV::scc::Phase>(static_cast<cpu::Driver<ATV::scc::Phase>&&>(other)),
+      SccControls(static_cast<SccControls&&>(other)), sk_set_(other.sk_set_), boundary_(other.boundary_),
+      charge_(other.charge_), multiplicity_(other.multiplicity_),
+      electronic_temperature_(other.electronic_temperature_), ewald_cutoff_(other.ewald_cutoff_),
+      ewald_accuracy_(other.ewald_accuracy_), dispersion_(other.dispersion_), k_points_(other.k_points_),
+      spin_w_ha_(std::move(other.spin_w_ha_)), shell_resolved_spin_(other.shell_resolved_spin_), u_eff_(other.u_eff_),
+      workspace_(std::move(other.workspace_)), occupations_(std::move(other.occupations_)), entropy_(other.entropy_),
+      internal_energy_(other.internal_energy_), e_band_(other.e_band_), e_scc_(other.e_scc_), e_rep_(other.e_rep_),
+      e_disp_(other.e_disp_), e_u_(other.e_u_), scc_residual_(other.scc_residual_), last_stress_(other.last_stress_),
+      stress_scale_(other.stress_scale_), last_dq_(std::move(other.last_dq_)), last_spin_(std::move(other.last_spin_))
+{
     workspace_->owner = this;
 }
 
-int DFTB2::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
-    const int previous_budget = workspace_->budget;
-    struct RestoreBudget {
-        int& value;
-        int saved;
-        ~RestoreBudget() { value = saved; }
-    } restore{workspace_->budget, previous_budget};
-    workspace_->budget = budget;
-    launch({ctx, frame, 0, 0, ctx.exec.forces_requested,
-            ctx.exec.stress_requested});
-    return scc_iterations_;
+BigInt DFTB2::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
+{
+    const ATV::detail::ScopeExit restore([this, old = workspace_->budget] { workspace_->budget = old; });
+    workspace_->budget = ATV::detail::iteration_cap(budget);
+    launch({ctx, frame, 0, 0, ctx.exec.forces_requested, ctx.exec.stress_requested});
+    return last_scc_iterations();
 }
 
-DFTB2& DFTB2::predictor(int order) & {
+void DFTB2::set_predictor(int order)
+{
     if (order < 0)
         throw std::invalid_argument("ASPC order must be non-negative");
     workspace_->weights = electronic::kolafa_aspc_weights(order + 2);
     reset_predictor();
     workspace_->prepare_predictor();
-    return *this;
+}
+
+std::optional<int> DFTB2::predictor_order() const
+{
+    const auto& weights = workspace_->weights;
+    return weights.empty() ? std::nullopt : std::optional<int>(static_cast<int>(weights.size()) - 2);
 }
 
 void DFTB2::reset_predictor() { workspace_->recorded = workspace_->next = 0; }
 
-void DFTB2::build_on(Runtime& rt) {
+// Match the length conversion in units::convert exactly. The reciprocal table
+// compares all nine entries with the solver cell, including after deformation.
+Box DFTB2::Workspace::cell_in_angstrom(const Frame& frame)
+{
+    Box box = frame.box;
+    if (units::has_frame_units(frame))
+    {
+        const auto run = units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
+        const auto native = units::PhysicalUnits::from_style("electronic");
+        const double scale = units::convert(1., run.length(), native.length());
+        if (scale != 1.)
+            box.scale_isotropic(scale);
+    }
+    return box;
+}
+
+void DFTB2::prepare_neighbor_cell(const Frame& frame) const
+{
+    if (!workspace_->gamma_3ob)
+    {
+        workspace_->prepare_spin(frame);
+    }
+    else
+    {
+        workspace_->gamma_3ob->prepare_cell(Workspace::cell_in_angstrom(frame));
+    }
+}
+
+void DFTB2::build_on(Runtime& rt)
+{
+    workspace_->prepare_dispersion(rt.frame());
     workspace_->prepare_spin(rt.frame());
     cpu::Driver<ATV::scc::Phase>::build_on(rt);
 }
 
-void DFTB2::prepare(const BuildContext& ctx) {
+void DFTB2::prepare(const BuildContext& ctx)
+{
+    workspace_->prepare_dispersion(ctx.frame);
     workspace_->prepare_spin(ctx.frame);
     cpu::Driver<ATV::scc::Phase>::build();
 }
 
-void DFTB2::build(const BuildContext& ctx) {
+void DFTB2::build(const BuildContext& ctx)
+{
     workspace_->prepare_force_3ob(ctx.frame);
     if (ctx.runtime.exec.runtime)
+    {
         build_on(*ctx.runtime.exec.runtime);
+    }
     else
+    {
         prepare(ctx);
+    }
 }
 
-void DFTB2::destroy(const DestroyContext& ctx) {
+void DFTB2::destroy(const DestroyContext& ctx)
+{
     if (attached_runtime_)
         destroy_on(*ctx.runtime.exec.runtime);
 }
 
-void DFTB2::run(const Frame& frame) {
-    compute(frame, false, false, true, nullptr);
-}
-
-void DFTB2::run(Frame& frame) {
-    if (units::needs_conversion(frame, "electronic")) {
-        units::evaluate_in(frame, "electronic",
-                           [&](Frame& native) { run(native); });
-        return;
+ATV::electronic::EnergyResult DFTB2::calc_energy(Frame& frame)
+{
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_energy(native); });
+        accept_units(frame);
+        return result_();
     }
+    workspace_->prepare_dispersion(frame);
     compute(frame, false, false, true, nullptr);
     publish(frame, false, false, false);
+    return result_();
 }
 
-void DFTB2::forces(Frame& frame) {
-    if (units::needs_conversion(frame, "electronic")) {
-        units::evaluate_in(frame, "electronic",
-                           [&](Frame& native) { forces(native); });
+void DFTB2::calc_forces(Frame& frame)
+{
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_forces(native); });
+        accept_units(frame);
         return;
     }
+    workspace_->prepare_dispersion(frame);
     compute(frame, true, false, true, nullptr);
     publish(frame, true, false, false);
 }
 
-std::array<double, 6> DFTB2::stress(Frame& frame) {
-    if (units::needs_conversion(frame, "electronic")) {
-        const auto source = units::PhysicalUnits::from_style(
-            units::frame_profile(frame), units::reduced_reference(frame));
-        const auto native = units::PhysicalUnits::from_style("electronic");
-        auto result = units::evaluate_in(
-            frame, "electronic", [&](Frame& work) { return stress(work); });
-        const units::Conversion scale(
-            native.energy()
-                / (native.length() * native.length() * native.length()),
-            source.pressure());
-        for (auto& value : result)
-            value = scale(value);
-        return result;
+std::array<double, 6> DFTB2::calc_stress(Frame& frame)
+{
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_stress(native); });
+        accept_units(frame);
+        return last_stress();
     }
     workspace_->prepare_force_3ob(frame);
+    workspace_->prepare_dispersion(frame);
     compute(frame, false, true, true, nullptr);
     publish(frame, false, true, false);
-    auto result = last_stress_;
-    if (units::has_frame_units(frame)) {
-        const auto source = units::PhysicalUnits::from_style(
-            units::frame_profile(frame), units::reduced_reference(frame));
-        const auto native = units::PhysicalUnits::from_style("electronic");
-        const units::Conversion pressure(native.pressure(), source.pressure());
-        for (auto& value : result)
-            value = pressure(value);
-    }
-    return result;
+    return last_stress();
 }
 
-bool DFTB2::provides_system_stress() const {
-    return std::none_of(u_eff.begin() + 1, u_eff.end(),
-                        [](double u) { return u != 0.0; });
-}
+bool DFTB2::provides_system_stress() const { return !has_hubbard_u(); }
 
-void DFTB2::launch(const LaunchContext& ctx) {
-    if (units::needs_conversion(ctx.frame, "electronic")) {
+void DFTB2::launch(const LaunchContext& ctx)
+{
+    if (units::needs_conversion(ctx.frame, "electronic"))
+    {
         units::evaluate_in(ctx.frame, "electronic", [&](Frame& native) {
             std::optional<Runtime::ScopedFrame> binding;
             if (ctx.runtime.exec.runtime)
                 binding.emplace(*ctx.runtime.exec.runtime, native);
-            launch({ctx.runtime, native, ctx.stage, ctx.step,
-                    ctx.forces_requested, ctx.stress_requested});
+            launch({ctx.runtime, native, ctx.stage, ctx.step, ctx.forces_requested, ctx.stress_requested});
         });
+        accept_units(ctx.frame);
         return;
     }
 
     const bool force = ctx.forces_requested;
     const bool stress = ctx.stress_requested && provides_system_stress();
-    compute(ctx.frame, force, stress,
-            !(ctx.runtime.exec.initializing_forces
-              || ctx.runtime.exec.trial_evaluation),
-            ctx.runtime.exec.runtime);
+    compute(ctx.frame, force, stress, !(ctx.runtime.exec.initializing_forces || ctx.runtime.exec.trial_evaluation),
+            ctx.runtime.exec.runtime, &ctx);
     publish(ctx.frame, force, stress, true);
 }
 
-void DFTB2::publish(Frame& frame, bool forces, bool stress,
-                    bool accumulate) const {
+void DFTB2::publish(Frame& frame, bool forces, bool stress, bool accumulate) const
+{
     auto& energy = frame.meta.get(kEnergy);
     auto& electronic = frame.meta.get(kEnergyElectronic);
-    energy = (accumulate ? energy : 0.0) + energy_;
-    electronic = (accumulate ? electronic : 0.0) + energy_ - e_disp_;
+    energy = (accumulate ? energy : 0.0) + energy_ev_();
+    electronic = (accumulate ? electronic : 0.0) + energy_ev_() - e_disp_;
     auto charges = frame.span(kAtom_charge);
     for (int a = 0; a < frame.nlocal(); ++a)
-        charges[a] = -last_dq_[static_cast<std::size_t>(a)];
-    if (forces) {
-        const std::array output{frame.span(kAtom_fx), frame.span(kAtom_fy),
-                                frame.span(kAtom_fz)};
+        charges[a] = last_charges()[static_cast<std::size_t>(a)];
+    if (forces)
+    {
+        const std::array output{frame.span(kAtom_fx), frame.span(kAtom_fy), frame.span(kAtom_fz)};
         for (int k = 0; k < 3; ++k)
+        {
             for (int a = 0; a < frame.nlocal(); ++a)
-                output[k][a] =
-                    (accumulate ? output[k][a] : 0.0) + workspace_->force[k][a];
+                output[k][a] = (accumulate ? output[k][a] : 0.0) + workspace_->force[k][a];
+        }
     }
-    if (stress) {
+    if (stress)
+    {
         auto& virial = frame.meta.get(kStress);
         for (int k = 0; k < 6; ++k)
-            virial[k] = (accumulate ? virial[k] : 0.0)
-                        + last_stress_[k] * frame.box.volume();
+            virial[k] = (accumulate ? virial[k] : 0.0) + last_stress_[k] * frame.box.volume();
     }
 }
 
-void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
-                    bool history_step, Runtime* host) {
-    if (units::needs_conversion(f, "electronic")) {
-        auto native = units::convert(f, "electronic");
-        std::optional<Runtime::ScopedFrame> binding;
-        if (host)
-            binding.emplace(*host, native);
-        compute(native, want_forces, want_stress, history_step, host);
-        return;
+void DFTB2::Workspace::predict()
+{
+    const auto depth = weights.size();
+    const auto size = prediction.size();
+    std::ranges::fill(prediction, 0.0);
+    auto slot = next;
+    for (double weight : weights)
+    {
+        slot = (slot + depth - 1) % depth;
+        const auto* snapshot = history.data() + slot * size;
+        for (std::size_t i = 0; i < size; ++i)
+            prediction[i] += weight * snapshot[i];
     }
+}
+
+void DFTB2::Workspace::accept(const std::vector<double>& dq, const std::vector<double>& spins)
+{
+    std::ranges::copy(dq, accepted.begin());
+    auto spin = accepted.begin() + static_cast<std::ptrdiff_t>(dq.size());
+    if (spins.empty())
+    {
+        std::fill(spin, accepted.end(), 0.0);
+    }
+    else
+    {
+        std::ranges::copy(spins, spin);
+    }
+}
+
+void DFTB2::Workspace::record(bool predicted)
+{
+    const auto depth = weights.size();
+    const auto size = prediction.size();
+    auto* dest = history.data() + next * size;
+    if (predicted)
+    {
+        // Kolafa corrector, depth = K + 2. Blend directly into the ring.
+        const double scf = static_cast<double>(depth) / (2 * depth - 1);
+        const double pred = static_cast<double>(depth - 1) / (2 * depth - 1);
+        for (std::size_t i = 0; i < size; ++i)
+            dest[i] = scf * accepted[i] + pred * prediction[i];
+    }
+    else
+    {
+        std::ranges::copy(accepted, dest);
+        ++recorded;
+    }
+    next = (next + 1) % depth;
+}
+
+void DFTB2::Workspace::require_finite(bool want_forces, bool want_stress) const
+{
+    if (!std::isfinite(owner->energy_ev_()))
+        throw std::runtime_error("DFTB2: non-finite total energy");
+    for (double q : owner->last_dq_)
+    {
+        if (!std::isfinite(q))
+            throw std::runtime_error("DFTB2: non-finite charge");
+    }
+    if (want_forces)
+    {
+        for (const auto& component : force)
+        {
+            for (double value : component)
+            {
+                if (!std::isfinite(value))
+                    throw std::runtime_error("DFTB2: non-finite force");
+            }
+        }
+    }
+    if (want_stress)
+    {
+        for (double value : owner->last_stress_)
+        {
+            if (!std::isfinite(value))
+                throw std::runtime_error("DFTB2: non-finite stress");
+        }
+    }
+}
+
+void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_step, Runtime* host,
+                    const LaunchContext* launch_ctx)
+{
+    // A cluster has no lattice sums that would find the wrapped half of a molecule.
+    std::optional<cpu::internal::OpenPositions> open;
+    if (boundary_ == DftbBoundary::cluster)
+        open.emplace(f);
     occupations_.clear();
     entropy_ = internal_energy_ = 0;
     bool success = false;
     auto invalidate = [&] {
-        if (!success) {
-            energy_ = std::numeric_limits<double>::quiet_NaN();
+        if (!success)
+        {
+            clear_results_();
             occupations_.clear();
             entropy_ = internal_energy_ = 0;
             last_dq_.clear();
@@ -2906,81 +441,36 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
             mutable_outer_status().reset();
         }
     };
-    struct OnExit {
-        decltype(invalidate)& action;
-        ~OnExit() { action(); }
-    } on_exit{invalidate};
+    const ATV::detail::ScopeExit on_exit(invalidate);
     mutable_outer_status().reset();
     for (auto& component : workspace_->force)
         component.assign(static_cast<std::size_t>(f.nlocal()), 0.0);
     if (f.nlocal() < 1)
         throw std::invalid_argument("DFTB2: empty frame");
-    const std::array coordinates{f.span(kAtom_x), f.span(kAtom_y),
-                                 f.span(kAtom_z)};
+    const std::array coordinates{f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z)};
     for (const auto& component : coordinates)
+    {
         for (int a = 0; a < f.nlocal(); ++a)
+        {
             if (!std::isfinite(component[a]))
                 throw std::invalid_argument("DFTB2: non-finite coordinate");
-
-    if (!(mix_beta > 0.0) || mix_beta > 1.0)
-        throw std::invalid_argument("DFTB2: mix_beta must be in (0, 1]");
-
-    if (sk_set == DftbSkSet::Unset)
-        throw std::invalid_argument(
-            "DFTB2::launch: sk_set is Unset — DFTB2 will not pick an SK set "
-            "for you");
-
-    bool any_u = false;
-    for (std::size_t z = 1; z < u_eff.size(); ++z) {
-        if (u_eff[z] != 0.0) {
-            any_u = true;
-            break;
         }
     }
-    if (any_u) {
-        if (sk_set != DftbSkSet::MioSketch)
-            throw std::runtime_error(
-                "DFTB2+U: only sk_set=MioSketch is supported (v1 foothold)");
-        if (want_stress)
-            throw std::runtime_error(
-                "DFTB2+U: stress not supported — cell virial of E_U is "
-                "not implemented");
-        if (k_mesh[0] > 1 || k_mesh[1] > 1 || k_mesh[2] > 1)
-            throw std::runtime_error(
-                "DFTB2+U: multi-k not supported with u_eff");
-    }
+
+    const bool any_u = has_hubbard_u();
+    const bool multi_k = beyond_gamma(k_points_);
+    if (any_u && want_stress)
+        throw std::runtime_error("DFTB2+U: stress not supported — cell virial of E_U is not implemented");
+    if (any_u && multi_k)
+        throw std::runtime_error("DFTB2+U: multi-k not supported with u_eff");
 
     last_stress_.fill(0.0);
     e_u_ = 0.0;
-    for (int d = 0; d < 3; ++d)
-        if (k_mesh[static_cast<std::size_t>(d)] < 1)
-            throw std::invalid_argument(
-                "DFTB2: k_mesh subdivision must be >= 1 (axis "
-                + std::to_string(d) + " got "
-                + std::to_string(k_mesh[static_cast<std::size_t>(d)]) + ")");
-    const bool multi_k = k_mesh[0] > 1 || k_mesh[1] > 1 || k_mesh[2] > 1;
-    const bool lattice_bc = boundary == DftbBoundary::lattice;
-    if (electronic_temperature > 0
-        && (lattice_bc || multi_k || any_u || d3_periodic
-            || shell_resolved_spin))
-        throw std::invalid_argument(
-            "DFTB2: Fermi filling requires restricted Gamma cluster without +U "
-            "or periodic dispersion and with shell_resolved_spin=false");
-    if (multi_k && !lattice_bc)
-        throw std::runtime_error(
-            "DFTB2: k_mesh beyond Gamma needs boundary=lattice — a cluster "
-            "has no reciprocal cell to sample");
-    if (!std::isfinite(ewald_cutoff) || !(ewald_cutoff > 0.0))
-        throw std::invalid_argument(
-            "DFTB2: ewald_cutoff must be finite and > 0");
-    if (!(ewald_accuracy > 0.0 && ewald_accuracy < 1.0))
-        throw std::invalid_argument("DFTB2: ewald_accuracy must be in (0, 1)");
+    const bool lattice_bc = boundary_ == DftbBoundary::lattice;
 
-    // When +U is active, nuclear forces come from central FD of the total
-    // energy (SCC + E_U), not the analytic SCC gradient alone — ∂E_U/∂R needs
-    // the charge response. Energy-only path stays analytic SCC + closed E_U.
-    const bool u_force_fd = any_u && want_forces;
-    const bool scc_forces = want_forces && !u_force_fd;
+    // ∂E_U/∂R needs the charge response, so +U takes its forces from
+    // differences of the total energy and not from the SCC gradient.
+    const bool scc_forces = want_forces && !any_u;
 
     EnergyTerms terms;
 
@@ -2990,632 +480,104 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
     const int n_at_launch = f.nlocal();
     const auto species = f.span(kAtom_atomic_number);
     const auto& prepared = workspace_->spin_species;
-    if (!host || prepared.size() != static_cast<std::size_t>(n_at_launch)
-        || !std::equal(prepared.begin(), prepared.end(), species.data()))
+    if (!host || prepared.size() != static_cast<std::size_t>(n_at_launch) ||
+        !std::equal(prepared.begin(), prepared.end(), species.data()))
         workspace_->prepare_spin(f);
     const auto& shells = workspace_->shells;
     const auto& spin_w_ev = workspace_->atomic_w;
-    const auto& spin_identity = shells ? shells->w_ev : spin_w_ev;
     auto& w = *workspace_;
     const auto depth = w.weights.size();
-    const bool record = depth && history_step;
-    const bool same_identity =
-        record && w.recorded
-        && w.predictor_species.size() == static_cast<std::size_t>(n_at_launch)
-        && std::equal(w.predictor_species.begin(), w.predictor_species.end(),
-                      species.data())
-        && w.predictor_resolved == shells.has_value()
-        && w.predictor_spin == spin_identity && w.predictor_mesh == k_mesh
-        && w.predictor_boundary == boundary
-        && w.predictor_time_reversal == k_time_reversal
-        && w.predictor_ewald_cutoff == ewald_cutoff
-        && w.predictor_ewald_accuracy == ewald_accuracy;
+    const bool record = (depth > 0) && history_step;
+    const bool same_identity = record && (w.recorded > 0) &&
+                               w.predictor_species.size() == static_cast<std::size_t>(n_at_launch) &&
+                               std::equal(w.predictor_species.begin(), w.predictor_species.end(), species.data());
     const bool warm = same_identity && w.recorded == depth;
-    const auto size = w.prediction.size();
-    if (warm) {
-        std::fill(w.prediction.begin(), w.prediction.end(), 0.0);
-        auto slot = w.next;
-        for (double weight : w.weights) {
-            slot = (slot + depth - 1) % depth;
-            const auto* snapshot = w.history.data() + slot * size;
-            for (std::size_t i = 0; i < size; ++i)
-                w.prediction[i] += weight * snapshot[i];
-        }
-    }
+    if (warm)
+        w.predict();
     const double* guess_dq = warm ? w.prediction.data() : nullptr;
     const double* guess_spin = warm ? guess_dq + n_at_launch : nullptr;
 
-    switch (sk_set) {
-    case DftbSkSet::Unset:
-        throw std::invalid_argument(
-            "DFTB2::launch: sk_set is Unset — DFTB2 will not pick an SK set "
-            "for you");
-    case DftbSkSet::ThreeOb:
-        if (lattice_bc)
-            throw std::runtime_error(
-                "DFTB2(ThreeOb): boundary=lattice not supported — the 3ob "
-                "radial-table path is a molecular cluster sum with no lattice "
-                "images; set boundary=cluster or use sk_set=MioSketch");
-        if (multi_k)
-            throw std::runtime_error(
-                "DFTB2(ThreeOb): multi-k not supported — the 3ob radial-table "
-                "path has no Bloch-phased H0(k)/S(k) builder (and no lattice "
-                "sum at all); use sk_set=MioSketch or k_mesh={1,1,1}");
-        if (multiplicity != 1 || charge != 0)
-            throw std::runtime_error(
-                "DFTB2(ThreeOb): open-shell/charge not supported on this path");
+    if (sk_set_ == DftbSkSet::ThreeOb)
+    {
         if (want_forces && !host)
             w.prepare_force_3ob(f);
-        energy_ = workspace_->launch_3ob(
-            f, scc_tol, max_scc, mix_beta, scc_forces, want_stress, last_dq_,
-            last_stress_, scc_residual_, scc_iterations_, terms, host);
+        set_energy_ev_(workspace_->launch_3ob(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, last_dq_,
+                                              last_stress_, scc_residual_, mutable_scc_iterations_(), terms, host,
+                                              launch_ctx, guess_dq));
         last_spin_.assign(static_cast<std::size_t>(f.nlocal()), 0.0);
-        break;
-    case DftbSkSet::MioSketch: {
-        const int mesh[3] = {k_mesh[0], k_mesh[1], k_mesh[2]};
-        energy_ = workspace_->launch_mio(
-            f, scc_tol, max_scc, mix_beta, scc_forces, want_stress, charge,
-            multiplicity, mesh, k_time_reversal, lattice_bc, ewald_cutoff,
-            ewald_accuracy, guess_dq, guess_spin, spin_w_ev, last_dq_,
-            last_spin_, last_stress_, scc_residual_, scc_iterations_, terms,
-            host);
-        break;
     }
+    else
+    {
+        set_energy_ev_(workspace_->launch_mio(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, charge_,
+                                              multiplicity_, k_points_, lattice_bc, ewald_cutoff_, ewald_accuracy_,
+                                              guess_dq, guess_spin, spin_w_ev, last_dq_, last_spin_, last_stress_,
+                                              scc_residual_, mutable_scc_iterations_(), terms, host));
     }
     // Keep the accepted predictor input independent of displaced +U probes.
-    if (record) {
-        const auto& spins = shells ? w.shell_in : last_spin_;
-        std::copy(last_dq_.begin(), last_dq_.end(), w.accepted.begin());
-        auto spin = w.accepted.begin() + n_at_launch;
-        if (spins.empty())
-            std::fill(spin, w.accepted.end(), 0.0);
-        else
-            std::copy(spins.begin(), spins.end(), spin);
+    if (record)
+    {
+        w.accept(last_dq_, shells ? w.shell_in : last_spin_);
     }
     e_band_ = terms.band;
     e_scc_ = terms.scc;
     e_rep_ = terms.repulsive;
 
-    // DFTB+U (Dudarev equal-filling on atomic Mulliken n) — post-SCC additive.
-    if (any_u) {
-        // Resolve Frame columns once at this launch boundary (13.7× rule).
-        const int n_at = f.nlocal();
-        const int* type = f.span(kAtom_atomic_number).data();
-
-        auto apply_e_u = [&](const std::vector<double>& dq) {
-            double eu = 0;
-            if (static_cast<int>(dq.size()) != n_at)
-                throw std::runtime_error("DFTB2+U: Mulliken Δq size mismatch");
-            for (int a = 0; a < n_at; ++a) {
-                const int Z = type[a];
-                if (Z < 1 || Z >= static_cast<int>(u_eff.size()))
-                    throw std::runtime_error(
-                        "DFTB2+U: atomic number out of range");
-                const double U = u_eff[static_cast<std::size_t>(Z)];
-                if (U == 0.0)
-                    continue;
-                if (!(U > 0.0) || !std::isfinite(U))
-                    throw std::invalid_argument(
-                        "DFTB2+U: u_eff[Z] must be finite and > 0 when set");
-                const auto& el = element_row(Z);
-                const double n = static_cast<double>(el.n_val)
-                                 - dq[static_cast<std::size_t>(a)];
-                const double Norb = 2.0 * static_cast<double>(el.n_ao);
-                if (Norb < 1.0)
-                    throw std::runtime_error("DFTB2+U: atom has no AOs");
-                eu += 0.5 * U * n * (1.0 - n / Norb);
-            }
-            return eu;
-        };
-
-        e_u_ = apply_e_u(last_dq_);
-        energy_ += e_u_;
-
-        if (u_force_fd) {
-            // Central FD of E_tot = E_SCC + E_U (full re-SCC at each displaced
-            // geometry). h = 1e-4 Å matches other DFTB force gates.
-            //
-            // Displace private coordinate buffers. A failed probe cannot
-            // leave the caller's geometry or physical outputs modified.
-            constexpr double h = 1e-4;
-            AccReal* fx = workspace_->force[0].data();
-            AccReal* fy = workspace_->force[1].data();
-            AccReal* fz = workspace_->force[2].data();
-            const auto source_x = f.span(kAtom_x);
-            workspace_->probe_positions[0].assign(source_x.data(),
-                                                  source_x.data() + n_at);
-            StorageReal* x = workspace_->probe_positions[0].data();
-            const auto source_y = f.span(kAtom_y);
-            workspace_->probe_positions[1].assign(source_y.data(),
-                                                  source_y.data() + n_at);
-            StorageReal* y = workspace_->probe_positions[1].data();
-            const auto source_z = f.span(kAtom_z);
-            workspace_->probe_positions[2].assign(source_z.data(),
-                                                  source_z.data() + n_at);
-            StorageReal* z = workspace_->probe_positions[2].data();
-            for (int a = 0; a < n_at; ++a) {
-                fx[a] = fy[a] = fz[a] = 0;
-            }
-            const int mesh[3] = {1, 1, 1};
-            auto e_total_at = [&]() {
-                std::vector<double> dq, spin;
-                std::array<double, 6> st{};
-                double res = 0;
-                int it = 0;
-                EnergyTerms probe_terms;
-                double e = workspace_->launch_mio(
-                    f, scc_tol, max_scc, mix_beta, false, false, charge,
-                    multiplicity, mesh, k_time_reversal, lattice_bc,
-                    ewald_cutoff, ewald_accuracy, nullptr, nullptr, spin_w_ev,
-                    dq, spin, st, res, it, probe_terms, host,
-                    &workspace_->probe_positions);
-                e += apply_e_u(dq);
-                return e;
-            };
-            for (int a = 0; a < n_at; ++a) {
-                StorageReal* coords[3] = {x, y, z};
-                AccReal* forces[3] = {fx, fy, fz};
-                for (int k = 0; k < 3; ++k) {
-                    const StorageReal x0 = coords[k][a];
-                    coords[k][a] =
-                        static_cast<StorageReal>(static_cast<double>(x0) + h);
-                    const double ep = e_total_at();
-                    coords[k][a] =
-                        static_cast<StorageReal>(static_cast<double>(x0) - h);
-                    const double em = e_total_at();
-                    coords[k][a] = x0;
-                    forces[k][a] = static_cast<AccReal>(-(ep - em) / (2.0 * h));
-                }
-            }
-        }
+    // Hubbard U (Dudarev equal-filling on atomic Mulliken n) — post-SCC
+    // additive.
+    if (any_u)
+    {
+        e_u_ = w.hubbard_energy(f, last_dq_);
+        set_energy_ev_(energy_ev_() + e_u_);
+        if (want_forces)
+            w.hubbard_forces(f, spin_w_ev, host);
     }
 
     // Optional Grimme D3(BJ): geometry-only additive correction (no SCC re-entry).
     e_disp_ = 0.0;
-    if (d3) {
-        const int n_at = f.nlocal();
-        const int* type = f.span(kAtom_atomic_number).data();
-        const StorageReal* x = f.span(kAtom_x);
-        const StorageReal* y = f.span(kAtom_y);
-        const StorageReal* z = f.span(kAtom_z);
-
-        std::vector<int> Z(static_cast<std::size_t>(n_at));
-        std::vector<std::array<double, 3>> pos(static_cast<std::size_t>(n_at));
-        for (int a = 0; a < n_at; ++a) {
-            const int zi = type[a];
-            if (!dispersion::D3Params::supports_element(zi))
-                throw std::runtime_error(
-                    "DFTB2 D3: element Z=" + std::to_string(zi)
-                    + " is not in the in-tree D3 table (no fallback)");
-            Z[static_cast<std::size_t>(a)] = zi;
-            pos[static_cast<std::size_t>(a)] = {
-                static_cast<double>(x[a]) * units::kAngstromInBohr,
-                static_cast<double>(y[a]) * units::kAngstromInBohr,
-                static_cast<double>(z[a]) * units::kAngstromInBohr};
-        }
-
-        double cell[3] = {0.0, 0.0, 0.0};
-        bool periodic = false;
-        if (d3_periodic) {
-            if (!f.box.is_orthorhombic())
-                throw std::runtime_error(
-                    "DFTB2 D3: d3_periodic requires an orthorhombic box");
-            cell[0] = f.box.length(0) * units::kAngstromInBohr;
-            cell[1] = f.box.length(1) * units::kAngstromInBohr;
-            cell[2] = f.box.length(2) * units::kAngstromInBohr;
-            periodic = true;
-        }
-        if (!(d3_cutoff > 0.0))
-            throw std::runtime_error("DFTB2 D3: d3_cutoff must be positive");
-        const gpw::D3Result res = gpw::dftd3_pbe_bj(
-            Z, pos, cell, periodic, dispersion::D3Params{},
-            d3_cutoff * units::kAngstromInBohr, d3_s6, d3_s8, d3_a1, d3_a2,
-            /*cp2k_cn=*/false, /*calculate_c9=*/false);
-
-        e_disp_ = res.energy * units::kHartreeInEv;
-        energy_ += e_disp_;
-
-        // Ha/Bohr -> eV/Angstrom for forces; also used for molecular virial.
-        const double f_conv = units::kHartreeInEv * units::kAngstromInBohr;
-        std::vector<std::array<double, 3>> f_d3_ev(
-            static_cast<std::size_t>(n_at), {0.0, 0.0, 0.0});
-        for (int a = 0; a < n_at; ++a) {
-            const auto& fa = res.forces[static_cast<std::size_t>(a)];
-            f_d3_ev[static_cast<std::size_t>(a)] = {
-                fa[0] * f_conv, fa[1] * f_conv, fa[2] * f_conv};
-        }
-
-        if (want_forces) {
-            AccReal* fx = workspace_->force[0].data();
-            AccReal* fy = workspace_->force[1].data();
-            AccReal* fz = workspace_->force[2].data();
-            for (int a = 0; a < n_at; ++a) {
-                const auto& fa = f_d3_ev[static_cast<std::size_t>(a)];
-                fx[a] += static_cast<AccReal>(fa[0]);
-                fy[a] += static_cast<AccReal>(fa[1]);
-                fz[a] += static_cast<AccReal>(fa[2]);
-            }
-        }
-
-        if (want_stress) {
-            const double vol = f.box.volume();
-            if (!(vol > 0.0))
-                throw std::runtime_error(
-                    "DFTB2 D3: non-positive box volume for stress");
-            // Analytic pair virial from dftd3 (image-aware when periodic).
-            // W [Ha] from Bohr·(Ha/Bohr); σ [eV/Å³] = W·(Ha→eV) / V_Å³.
-            const double w2e = units::kHartreeInEv / vol;
-            for (std::size_t v = 0; v < last_stress_.size(); ++v)
-                last_stress_[v] += res.virial[v] * w2e;
-        }
+    if (dispersion_)
+    {
+        e_disp_ = w.add_dispersion(f, *dispersion_, want_forces, want_stress);
+        set_energy_ev_(energy_ev_() + e_disp_);
     }
 
     // Γ, multi-k and D3 vary both off-diagonal strain entries together.
     // Each paired derivative gives twice the mechanical shear stress.
     if (want_stress)
+    {
         for (std::size_t v = 3; v < last_stress_.size(); ++v)
             last_stress_[v] *= 0.5;
+    }
 
-    internal_energy_ = energy_;
-    if (w.filling) {
-        entropy_ = w.filling->entropy;
-        energy_ -= w.filling->ts_eh() * kHa2eV;
-        occupations_ = w.filling->occ;
-    } else if (!multi_k && multiplicity == 1) {
+    internal_energy_ = energy_ev_();
+    if (w.filling)
+    {
+        entropy_ = w.filling->entropy();
+        set_energy_ev_(energy_ev_() - w.filling->ts_eh() * units::kHartreeInEv);
+        occupations_ = w.filling->occupations();
+    }
+    else if (!multi_k && multiplicity_ == 1)
+    {
         occupations_.assign(w.eps.size(), 0.);
         std::fill_n(occupations_.begin(), w.pairs, 2.);
     }
-    if (!std::isfinite(energy_))
-        throw std::runtime_error("DFTB2: non-finite total energy");
-    for (double q : last_dq_)
-        if (!std::isfinite(q))
-            throw std::runtime_error("DFTB2: non-finite charge");
-    if (want_forces)
-        for (const auto& component : workspace_->force)
-            for (double value : component)
-                if (!std::isfinite(value))
-                    throw std::runtime_error("DFTB2: non-finite force");
-    if (want_stress)
-        for (double value : last_stress_)
-            if (!std::isfinite(value))
-                throw std::runtime_error("DFTB2: non-finite stress");
+    w.require_finite(want_forces, want_stress);
     // Record the converged state for the next launch. On a warm step the
     // corrector output is what goes in — recording the raw SCC result would
     // throw away the time-reversibility the corrector buys.
-    if (record) {
-        if (!same_identity) {
+    if (record)
+    {
+        if (!same_identity)
+        {
             reset_predictor();
-            w.predictor_species.assign(species.data(),
-                                       species.data() + n_at_launch);
-            w.predictor_resolved = shells.has_value();
-            w.predictor_spin = spin_identity;
-            w.predictor_mesh = k_mesh;
-            w.predictor_boundary = boundary;
-            w.predictor_time_reversal = k_time_reversal;
-            w.predictor_ewald_cutoff = ewald_cutoff;
-            w.predictor_ewald_accuracy = ewald_accuracy;
+            w.predictor_species.assign(species.data(), species.data() + n_at_launch);
         }
-        auto* dest = w.history.data() + w.next * size;
-        if (warm) {
-            // Kolafa corrector, depth = K + 2. Blend directly into the ring.
-            const double scf = double(depth) / (2 * depth - 1);
-            const double pred = double(depth - 1) / (2 * depth - 1);
-            for (std::size_t i = 0; i < size; ++i)
-                dest[i] = scf * w.accepted[i] + pred * w.prediction[i];
-        } else {
-            std::copy(w.accepted.begin(), w.accepted.end(), dest);
-            ++w.recorded;
-        }
-        w.next = (w.next + 1) % depth;
+        w.record(warm);
     }
 
+    mutable_charges_().resize(last_dq_.size());
+    std::ranges::transform(last_dq_, mutable_charges_().begin(), std::negate{});
+    accept_units(f);
     success = true;
 }
 
-// ── Linear-response TD-DFTB (Casida) ────────────────────────────────────
-//
-// Niehaus, Suhai, Della Sala, Lugli, Elstner, Seifert, Frauenheim,
-// Phys. Rev. B 63, 085108 (2001). Lives in this translation unit so the
-// Slater-Koster / gamma / SCC machinery above is REUSED (anonymous-namespace
-// names stay visible for the rest of the TU) rather than extracted into
-// one-shot helpers or duplicated in a second method.
-
-extern "C" void dsyevr_(const char*, const char*, const char*, const int*,
-                        double*, const int*, const double*, const double*,
-                        const int*, const int*, const double*, int*, double*,
-                        double*, const int*, int*, double*, const int*, int*,
-                        const int*, int*);
-
-internal::CasidaRoots::CasidaRoots(const TdDftbResult& response, int n_states) {
-    const int n_pair = response.n_pair;
-    const bool singlet = response.channel == TdDftbChannel::singlet;
-    constexpr double zero = 0.0;
-    // DSYEVR overwrites its input. Keep the public matrix intact and read
-    // its row-major lower triangle as column-major upper.
-    // For a majority of roots, let DSYEVR use its full-spectrum solver
-    // instead of bisecting each selected eigenvalue. This computes fewer
-    // than twice the requested roots and keeps small windows selective.
-    const int last = n_states > n_pair / 2 ? n_pair : n_states;
-    auto omega = response.casida_ev2;
-    const char job = singlet ? 'V' : 'N';
-    constexpr int first = 1, query = -1;
-    lambda.resize(n_pair);
-    if (singlet)
-        vectors.resize(n_pair * last);
-    double unused = 0;
-    double* F = singlet ? vectors.data() : &unused;
-    std::vector<int> support(2 * last);
-    int found = 0, info = 0, liwork = 0;
-    double worksize = 0;
-    dsyevr_(&job, "I", "U", &n_pair, omega.data(), &n_pair, &zero, &zero,
-            &first, &last, &zero, &found, lambda.data(), F, &n_pair,
-            support.data(), &worksize, &query, &liwork, &query, &info);
-    if (info)
-        throw std::runtime_error(
-            "DFTB2::td_casida: DSYEVR workspace query failed");
-    const int lwork = static_cast<int>(worksize);
-    std::vector<double> work(lwork);
-    std::vector<int> iwork(liwork);
-    dsyevr_(&job, "I", "U", &n_pair, omega.data(), &n_pair, &zero, &zero,
-            &first, &last, &zero, &found, lambda.data(), F, &n_pair,
-            support.data(), work.data(), &lwork, iwork.data(), &liwork, &info);
-    if (info || found != last)
-        throw std::runtime_error(
-            "DFTB2::td_casida: DSYEVR failed to return requested roots");
-    lambda.resize(n_states);
-    if (singlet)
-        vectors.resize(n_pair * n_states);
-}
-
-TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
-                              TdDftbChannel channel, int n_occ_window,
-                              int n_virt_window, double coupling_scale) const {
-    if (electronic_temperature > 0)
-        throw std::invalid_argument(
-            "TD-DFTB requires zero electronic temperature");
-    if (units::needs_conversion(frame, "electronic"))
-        return td_casida(units::convert(frame, "electronic"), n_states, channel,
-                         n_occ_window, n_virt_window, coupling_scale);
-
-    // Dense Casida path only; matches the RKS::tddft n_ov cap.
-    constexpr int kMaxPairs = 512;
-
-    if (sk_set != DftbSkSet::MioSketch)
-        throw std::runtime_error(
-            "DFTB2::td_casida: MioSketch SK path only (linear response is not "
-            "implemented on the 3ob tables)");
-    if (k_mesh[0] != 1 || k_mesh[1] != 1 || k_mesh[2] != 1)
-        throw std::runtime_error(
-            "DFTB2::td_casida: Gamma point only (k_mesh must be {1,1,1}); "
-            "periodic linear response is not implemented");
-    if (multiplicity != 1)
-        throw std::runtime_error(
-            "DFTB2::td_casida: closed-shell reference only (multiplicity must "
-            "be 1); spin-polarized TD-DFTB is not implemented");
-    if (n_states < 1)
-        throw std::invalid_argument("DFTB2::td_casida: n_states must be >= 1");
-    if (n_occ_window < 0 || n_virt_window < 0)
-        throw std::invalid_argument(
-            "DFTB2::td_casida: occupied/virtual window must be >= 0 (0 = all)");
-    if (!std::isfinite(coupling_scale) || coupling_scale < 0.0)
-        throw std::invalid_argument(
-            "DFTB2::td_casida: coupling_scale must be finite and >= 0");
-    if (!(mix_beta > 0.0) || mix_beta > 1.0)
-        throw std::invalid_argument(
-            "DFTB2::td_casida: mix_beta must be in (0, 1]");
-    if (channel == TdDftbChannel::triplet) {
-        if (shell_resolved_spin)
-            throw std::runtime_error(
-                "DFTB2::td_casida: shell_resolved_spin = true is not "
-                "implemented — dftb-shell-resolved-spin");
-        if (spin_w_ha.empty())
-            throw std::invalid_argument(
-                std::string("DFTB2::td_casida: spin_w_ha is unset — ")
-                + kDftbSpinHowto);
-    }
-
-    const int n_at = frame.nlocal();
-    if (n_at < 1)
-        throw std::invalid_argument("DFTB2::td_casida: empty frame");
-    const int* type = frame.span(kAtom_atomic_number).data();
-    const StorageReal* x = frame.span(kAtom_x).data();
-    const StorageReal* y = frame.span(kAtom_y).data();
-    const StorageReal* z = frame.span(kAtom_z).data();
-
-    // Element rows + atomic-orbital offsets: the same walk launch_mio does.
-    std::vector<const DftbElementRow*> el(static_cast<std::size_t>(n_at));
-    std::vector<int> ao0(static_cast<std::size_t>(n_at) + 1, 0);
-    double n_elec = -static_cast<double>(charge);
-    for (int a = 0; a < n_at; ++a) {
-        el[static_cast<std::size_t>(a)] = &element_row(type[a]);
-        n_elec += el[static_cast<std::size_t>(a)]->n_val;
-        ao0[static_cast<std::size_t>(a) + 1] =
-            ao0[static_cast<std::size_t>(a)]
-            + el[static_cast<std::size_t>(a)]->n_ao;
-    }
-    const int n_ao = ao0[static_cast<std::size_t>(n_at)];
-    if (n_ao < 1)
-        throw std::runtime_error("DFTB2::td_casida: no basis functions");
-
-    std::vector<double> spin_w_ev(static_cast<std::size_t>(n_at), 0.0);
-    if (channel == TdDftbChannel::triplet) {
-        internal::collapse_spin_w_ev(
-            spin_w_ha, {type, static_cast<std::size_t>(n_at)}, spin_w_ev);
-    }
-
-    const Occupancy occ = resolve_occupancy(n_elec, multiplicity);
-    if (occ.unrestricted)
-        throw std::runtime_error(
-            "DFTB2::td_casida: odd electron count — closed-shell reference "
-            "required");
-    const int n_occ = occ.n_alpha;
-    const int n_virt = n_ao - n_occ;
-    if (n_occ < 1 || n_virt < 1)
-        throw std::runtime_error(
-            "DFTB2::td_casida: need at least one occupied and one virtual "
-            "orbital (n_occ="
-            + std::to_string(n_occ) + ", n_virt=" + std::to_string(n_virt)
-            + ")");
-
-    // Ground state at THIS geometry — no cached state, no launch-order coupling.
-    const internal::GammaLattice gam =
-        build_gamma(el, x, y, z, frame.box, boundary == DftbBoundary::lattice,
-                    ewald_cutoff, ewald_accuracy);
-    DFTB2 reference(sk_set, charge, multiplicity);
-    const SccResult gs = reference.workspace_->scc_energy_restricted(
-        n_at, n_ao, n_occ, el, ao0, type, x, y, z, frame.box, gam, scc_tol,
-        max_scc, mix_beta,
-        /*dq_guess=*/nullptr);
-
-    // Active window: the n_o highest occupied and n_v lowest virtual orbitals.
-    const int n_o = (n_occ_window == 0) ? n_occ : std::min(n_occ_window, n_occ);
-    const int n_v =
-        (n_virt_window == 0) ? n_virt : std::min(n_virt_window, n_virt);
-    const int n_pair = n_o * n_v;
-    if (n_pair > kMaxPairs)
-        throw std::runtime_error(
-            "DFTB2::td_casida: pair space " + std::to_string(n_pair)
-            + " exceeds the dense cap " + std::to_string(kMaxPairs)
-            + " — narrow n_occ_window / n_virt_window (no iterative solver)");
-    if (n_states > n_pair)
-        throw std::invalid_argument("DFTB2::td_casida: n_states "
-                                    + std::to_string(n_states) + " exceeds the "
-                                    + std::to_string(n_pair)
-                                    + " occupied->virtual pairs in the window");
-
-    TdDftbResult out;
-    out.n_pair = n_pair;
-    out.n_atoms = n_at;
-    out.channel = channel;
-    out.coupling_scale = coupling_scale;
-    out.pair_occ.resize(static_cast<std::size_t>(n_pair));
-    out.pair_virt.resize(static_cast<std::size_t>(n_pair));
-    std::vector<double> de(static_cast<std::size_t>(n_pair), 0.0);
-    for (int io = 0; io < n_o; ++io) {
-        const int i = n_occ - n_o + io;
-        for (int iv = 0; iv < n_v; ++iv) {
-            const int a = n_occ + iv;
-            const std::size_t p = static_cast<std::size_t>(io) * n_v + iv;
-            out.pair_occ[p] = i;
-            out.pair_virt[p] = a;
-            de[p] = (*gs.eps)(a) - (*gs.eps)(i);
-            if (!(de[p] > 0.0))
-                throw std::runtime_error(
-                    "DFTB2::td_casida: non-positive orbital gap eps_"
-                    + std::to_string(a) + " - eps_" + std::to_string(i) + " = "
-                    + std::to_string(de[p])
-                    + " eV — the Casida sqrt(eps_a - eps_i) form requires a "
-                      "gapped closed-shell reference");
-        }
-    }
-
-    // Mulliken transition charges q^{ia}_A = 1/2 sum_{mu in A}
-    //   (c_{mu i} (S c_a)_mu + c_{mu a} (S c_i)_mu).
-    const linalg::RealMatrix SC =
-        xt::linalg::dot(reference.workspace_->S, *gs.C);
-    out.transition_charge.assign(static_cast<std::size_t>(n_pair) * n_at, 0.0);
-    for (int p = 0; p < n_pair; ++p) {
-        const int i = out.pair_occ[static_cast<std::size_t>(p)];
-        const int a = out.pair_virt[static_cast<std::size_t>(p)];
-        double* qp =
-            out.transition_charge.data() + static_cast<std::size_t>(p) * n_at;
-        for (int atom = 0; atom < n_at; ++atom)
-            for (int mu = ao0[atom]; mu < ao0[atom + 1]; ++mu)
-                qp[atom] +=
-                    0.5
-                    * ((*gs.C)(mu, i) * SC(mu, a) + (*gs.C)(mu, a) * SC(mu, i));
-    }
-
-    // Pair-major buffers are column-major X^T, Y^T to BLAS.
-    // X = sqrt(D) Q, Y = X G. Restricted full response has A+B = D+4K
-    // (DFTB+ linrespcommon.F90, actionAplusB). Compute both triangles.
-    auto weighted = out.transition_charge;
-    for (int p = 0; p < n_pair; ++p) {
-        const double scale = std::sqrt(de[p]);
-        for (int a = 0; a < n_at; ++a)
-            weighted[p * n_at + a] *= scale;
-    }
-    std::vector<double> coupled(weighted.size());
-    constexpr double one = 1.0, zero = 0.0;
-    const bool singlet = channel == TdDftbChannel::singlet;
-    if (singlet) {
-        std::vector<double> gamma(static_cast<std::size_t>(n_at) * n_at);
-        for (int a = 0; a < n_at; ++a)
-            for (int b = 0; b < n_at; ++b)
-                gamma[a * n_at + b] = gam.pair(a, b);
-        dgemm_("N", "N", &n_at, &n_pair, &n_at, &one, gamma.data(), &n_at,
-               weighted.data(), &n_at, &zero, coupled.data(), &n_at);
-    } else {
-        for (int p = 0; p < n_pair; ++p)
-            for (int a = 0; a < n_at; ++a)
-                coupled[p * n_at + a] = weighted[p * n_at + a] * spin_w_ev[a];
-    }
-    const double factor = 4.0 * coupling_scale;
-    out.casida_ev2.resize(static_cast<std::size_t>(n_pair) * n_pair);
-    dgemm_("T", "N", &n_pair, &n_pair, &n_at, &factor, weighted.data(), &n_at,
-           coupled.data(), &n_at, &zero, out.casida_ev2.data(), &n_pair);
-    for (int p = 0; p < n_pair; ++p)
-        out.casida_ev2[p * n_pair + p] += de[p] * de[p];
-
-    const internal::CasidaRoots roots(out, n_states);
-
-    // Pair transition dipoles μ_ia = Σ_A q^{ia}_A R_A [e·Å].
-    std::vector<double> mu_pair;
-    if (singlet) {
-        mu_pair.resize(3 * n_pair);
-        for (int p = 0; p < n_pair; ++p) {
-            for (int a = 0; a < n_at; ++a) {
-                const double q = out.transition_charge[p * n_at + a];
-                mu_pair[3 * p] += q * x[a];
-                mu_pair[3 * p + 1] += q * y[a];
-                mu_pair[3 * p + 2] += q * z[a];
-            }
-        }
-    }
-
-    out.energy_ev.resize(static_cast<std::size_t>(n_states));
-    out.oscillator_strength.assign(static_cast<std::size_t>(n_states), 0.0);
-    out.transition_dipole.assign(static_cast<std::size_t>(n_states) * 3, 0.0);
-    for (int s = 0; s < n_states; ++s) {
-        const double lam = roots.lambda[s];
-        if (lam < 0.0)
-            throw std::runtime_error(
-                "DFTB2::td_casida: negative Casida root omega^2 = "
-                + std::to_string(lam)
-                + " eV^2 (imaginary excitation — response instability); no "
-                  "fallback value");
-        const double w = std::sqrt(lam);
-        out.energy_ev[static_cast<std::size_t>(s)] = w;
-
-        // Triplet is spin-forbidden for electric dipole → f = 0.
-        if (!singlet || !(w > 0.0))
-            continue;
-        // t_α = Σ_p √2 F_{p s} √Δε_p μ_{p,α};  μ_s = t / √ω
-        // (Casida ΩF=ω²F normalisation, length form).
-        double t[3] = {0, 0, 0};
-        for (int p = 0; p < n_pair; ++p) {
-            const double amp = std::sqrt(2.0) * roots.vectors[s * n_pair + p]
-                               * std::sqrt(de[static_cast<std::size_t>(p)]);
-            for (int axis = 0; axis < 3; ++axis)
-                t[axis] += amp * mu_pair[3 * p + axis];
-        }
-        const double inv_sqrt_w = 1.0 / std::sqrt(w);
-        for (int axis = 0; axis < 3; ++axis)
-            out.transition_dipole[static_cast<std::size_t>(s) * 3 + axis] =
-                t[axis] * inv_sqrt_w;
-        // f = (2/3) ω |μ_s|² in atomic units. |t|² is in eV Å².
-        const double t2 = t[0] * t[0] + t[1] * t[1] + t[2] * t[2];
-        out.oscillator_strength[static_cast<std::size_t>(s)] =
-            (2.0 / 3.0) * t2 * units::kEvInHartree * units::kAngstromInBohr
-            * units::kAngstromInBohr;
-    }
-
-    std::sort(de.begin(), de.end());
-    de.resize(n_states);
-    out.ks_gap_ev = std::move(de);
-    return out;
-}
-
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

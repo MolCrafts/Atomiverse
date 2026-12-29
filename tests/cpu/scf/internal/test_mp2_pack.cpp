@@ -7,10 +7,12 @@
 #include <gtest/gtest.h>
 #include <xtensor/generators/xbuilder.hpp>
 
-namespace {
+namespace
+{
 using namespace ATV::cpu::scf;
 
-TEST(Mp2Pack, RiMp2EnergyContractsActivePairsAndScalesSpinChannels) {
+TEST(Mp2Pack, RiMp2EnergyContractsActivePairsAndScalesSpinChannels)
+{
     internal::IntegralWorkspace ints;
     SlaterDeterminant det(xt::eye<double>(4), {-1, -1, 1, 1}, {1, 1, 0, 0}, 2);
     RealMatrix B = xt::zeros<double>({16, 1});
@@ -29,69 +31,106 @@ TEST(Mp2Pack, RiMp2EnergyContractsActivePairsAndScalesSpinChannels) {
     EXPECT_TRUE(active.ri);
 }
 
-TEST(Mp2Pack, RiMp2EnergyChecksFrozenBoundsBeforeTransformation) {
+TEST(Mp2Pack, RiMp2EnergyChecksFrozenBoundsBeforeTransformation)
+{
     internal::IntegralWorkspace ints;
     SlaterDeterminant det(xt::eye<double>(2), {0, 0}, {1, 0}, 1);
     for (int frozen : {-1, 2})
-        EXPECT_THROW(ri_mp2_energy(ints.view(), det, -1, {}, frozen),
-                     std::invalid_argument);
+        EXPECT_THROW(ri_mp2_energy(ints.view(), det, -1, {}, frozen), std::invalid_argument);
     const auto empty = ri_mp2_energy(ints.view(), det, -1, {}, 1);
     EXPECT_DOUBLE_EQ(empty.e_corr, 0);
     EXPECT_DOUBLE_EQ(empty.e_tot, -1);
     EXPECT_TRUE(empty.ri);
 }
 
-TEST(Mp2Pack, RiMp2EnergyRejectsInvalidActiveDenominators) {
+TEST(Mp2Pack, RiMp2EnergyRejectsInvalidActiveDenominators)
+{
     internal::IntegralWorkspace ints;
     RealMatrix B = xt::ones<double>({9, 1});
-    for (double e : {0.0, 1.0, std::numeric_limits<double>::quiet_NaN()}) {
+    for (double e : {0.0, 1.0, std::numeric_limits<double>::quiet_NaN()})
+    {
         SlaterDeterminant det(xt::eye<double>(3), {e, -1, 0}, {1, 1, 0}, 2);
-        EXPECT_THROW(ri_mp2_energy(ints.view(), det, -1, B),
-                     std::invalid_argument);
-        EXPECT_DOUBLE_EQ(ri_mp2_energy(ints.view(), det, -1, B, 1).e_corr,
-                         -0.5);
+        EXPECT_THROW(ri_mp2_energy(ints.view(), det, -1, B), std::invalid_argument);
+        EXPECT_DOUBLE_EQ(ri_mp2_energy(ints.view(), det, -1, B, 1).e_corr, -0.5);
     }
 }
 
-TEST(Mp2Pack, Romp2EnergyUsesSpinFockDiagonalsWithPackedIntegrals) {
+TEST(Mp2Pack, Romp2EnergyUsesSpinFockBlocksForDenseAndPackedIntegrals)
+{
     internal::IntegralWorkspace ints;
     ints.n_basis = 3;
     ints.ERI = xt::zeros<double>({3, 3, 3, 3});
     for (int p : {0, 2})
+    {
         for (int q : {0, 2})
             ints.ERI(p, 2 - p, q, 2 - q) = 3;
+    }
     internal::ExactJK cache;
     cache.prepare(ints.view());
-    ints.ERI = {};
-
     RealMatrix c = xt::eye<double>(3);
-    SlaterDeterminant det(c, {0, 0, 0}, {1, 1, 0}, 2, c, {0, 0, 0}, {1, 0, 0},
-                          1);
+    SlaterDeterminant det(c, {0, 0, 0}, {1, 1, 0}, 2, c, {0, 0, 0}, {1, 0, 0}, 1);
     RealMatrix fa = {{-2, 0, 0}, {0, -1, 0}, {0, 0, 1}};
     RealMatrix fb = {{-3, 0, 0}, {0, 1, 0}, {0, 0, 3}};
-    const auto result =
-        romp2_energy(ints.view(), det, fa, fb, -10, 1, 1, &cache);
+    const RealMatrix alpha = {{-2, 1, 1}, {1, -2, 0}, {1, 0, 1}};
+    const RealMatrix beta = {{-3, 0, 1}, {0, 2, 1}, {1, 1, 2}};
+    const auto dense = romp2_energy(ints.view(), det, alpha, beta, -10, 1, 1, nullptr, true);
+    ints.ERI = {};
+    const auto packed = romp2_energy(ints.view(), det, alpha, beta, -10, 1, 1, &cache, true);
+    // Equal mixing in alpha occupied (-3,-1) and beta virtual (1,3).
+    // Singles = -3/8 - 5/24. OS = -9/4 (1/8 + 1/10 + 1/6 + 1/8).
+    for (const auto& energy : {dense, packed})
+    {
+        EXPECT_NEAR(energy.e_corr_os, -93.0 / 80, 1e-14);
+        EXPECT_DOUBLE_EQ(energy.e_corr_ss, 0);
+        EXPECT_NEAR(energy.e_corr_singles, -7.0 / 12, 1e-14);
+        EXPECT_NEAR(energy.e_tot, -10 - 93.0 / 80 - 7.0 / 12, 1e-14);
+    }
+    const auto scaled = romp2_energy(ints.view(), det, alpha, beta, -10, 0, 0, &cache, true);
+    EXPECT_NEAR(scaled.e_corr, -7.0 / 12, 1e-14);
+    const auto diagonal = romp2_energy(ints.view(), det, alpha, beta, -10, 1, 1, &cache);
+    EXPECT_DOUBLE_EQ(diagonal.e_corr_os, -9.0 / 8);
+    EXPECT_DOUBLE_EQ(diagonal.e_corr_singles, 0);
+    const auto result = romp2_energy(ints.view(), det, fa, fb, -10, 1, 1, &cache);
     // Only (02|02) contributes, with denominator -2 -3 -1 -3.
     EXPECT_DOUBLE_EQ(result.e_corr_os, -1);
     EXPECT_DOUBLE_EQ(result.e_corr_ss, 0);
     EXPECT_DOUBLE_EQ(result.e_tot, -11);
 }
 
-TEST(Mp2Pack, Ump2EnergyScalesRectangularSpinBlocksAfterExchange) {
+TEST(Mp2Pack, Romp2EnergyHandlesEmptySpinSpacesAndChecksSinglesWithoutDoubles)
+{
+    internal::IntegralWorkspace ints;
+    ints.ERI = xt::zeros<double>({2, 2, 2, 2});
+    const RealMatrix c = xt::eye<double>(2);
+    const SlaterDeterminant full(c, {0, 0}, {1, 1}, 2, c, {0, 0}, {0, 0}, 0);
+    const SlaterDeterminant one(c, {0, 0}, {1, 0}, 1, c, {0, 0}, {0, 0}, 0);
+    RealMatrix f = {{-1, 1}, {1, 1}};
+    EXPECT_DOUBLE_EQ(romp2_energy(ints.view(), full, f, f, -1, 1, 1, nullptr, true).e_corr, 0);
+    EXPECT_DOUBLE_EQ(romp2_energy(ints.view(), one, f, f, -1, 1, 1, nullptr, true).e_corr, -0.5);
+    for (double value : {1.0, 2.0, std::numeric_limits<double>::quiet_NaN()})
+    {
+        f(0, 0) = value;
+        EXPECT_THROW(romp2_energy(ints.view(), one, f, c, -1, 1, 1, nullptr, true), std::invalid_argument);
+    }
+}
+
+TEST(Mp2Pack, Ump2EnergyScalesRectangularSpinBlocksAfterExchange)
+{
     internal::IntegralWorkspace ints;
     ints.ERI = xt::zeros<double>({4, 4, 4, 4});
     // (02|13) = 3, (03|12) = 1 with chemist pair symmetries.
-    for (int a : {2, 3}) {
+    for (int a : {2, 3})
+    {
         const int b = 5 - a;
         for (int p : {0, a})
+        {
             for (int r : {1, b})
-                ints.ERI(p, a - p, r, 1 + b - r) =
-                    ints.ERI(r, 1 + b - r, p, a - p) = a == 2 ? 3 : 1;
+                ints.ERI(p, a - p, r, 1 + b - r) = ints.ERI(r, 1 + b - r, p, a - p) = a == 2 ? 3 : 1;
+        }
     }
     RealMatrix alpha = xt::eye<double>(4);
     RealMatrix beta = {{0, 0, 0, 1}, {0, 0, 1, 0}, {0, 1, 0, 0}, {1, 0, 0, 0}};
-    SlaterDeterminant det(alpha, {-1, -1, 1, 1}, {1, 1, 0, 0}, 2, beta,
-                          {-2, 1, 1, 1}, {1, 0, 0, 0}, 1);
+    SlaterDeterminant det(alpha, {-1, -1, 1, 1}, {1, 1, 0, 0}, 2, beta, {-2, 1, 1, 1}, {1, 0, 0, 0}, 1);
     const auto result = ump2_energy(ints.view(), det, -10, 1.5, 0.5);
     // aa: (3-1)^2 / -4. bb: empty. ab: (3^2+1^2) / -5.
     EXPECT_DOUBLE_EQ(result.e_corr_ss, -1);
@@ -111,9 +150,11 @@ TEST(Mp2Pack, Ump2EnergyScalesRectangularSpinBlocksAfterExchange) {
     EXPECT_DOUBLE_EQ(packed.e_tot, result.e_tot);
 }
 
-TEST(Mp2Pack, Ump2EnergyRestoresScreenedNonzeroOppositeSpinIntegral) {
+TEST(Mp2Pack, Ump2EnergyRestoresScreenedNonzeroOppositeSpinIntegral)
+{
     ATV::cpu::Frame frame(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         frame.span(ATV::kAtom_atomic_number)[i] = 1;
         frame.span(ATV::kAtom_x)[i] = 8. * i;
         frame.span(ATV::kAtom_y)[i] = frame.span(ATV::kAtom_z)[i] = 0.;
@@ -135,18 +176,24 @@ TEST(Mp2Pack, Ump2EnergyRestoresScreenedNonzeroOppositeSpinIntegral) {
     EXPECT_DOUBLE_EQ(result.e_corr_os, -integral * integral / 4);
 }
 
-TEST(Mp2Pack, Ump2EnergyIncludesLastOccupiedColumnAcrossPanels) {
+TEST(Mp2Pack, Ump2EnergyIncludesLastOccupiedColumnAcrossPanels)
+{
     internal::IntegralWorkspace ints;
     ints.ERI = xt::zeros<double>({19, 19, 19, 19});
     // The last occupied alpha orbital couples to the only occupied beta
     // orbital. Both same-spin blocks vanish for this single integral.
     for (int p : {16, 18})
+    {
         for (int r : {0, 1})
             ints.ERI(p, 34 - p, r, 1 - r) = ints.ERI(r, 1 - r, p, 34 - p) = 2.;
+    }
     RealMatrix c = xt::eye<double>(19);
-    RealVector ea = xt::ones<double>({19}), eb = ea;
-    RealVector fa = xt::zeros<double>({19}), fb = fa;
-    for (int i = 0; i < 17; ++i) {
+    RealVector ea = xt::ones<double>({19});
+    RealVector eb = ea;
+    RealVector fa = xt::zeros<double>({19});
+    RealVector fb = fa;
+    for (int i = 0; i < 17; ++i)
+    {
         ea(i) = -1.;
         fa(i) = 1.;
     }
@@ -158,7 +205,8 @@ TEST(Mp2Pack, Ump2EnergyIncludesLastOccupiedColumnAcrossPanels) {
     EXPECT_EQ(result.e_corr_ss, 0.);
 }
 
-TEST(Mp2Pack, Ump2EnergyHasOnlyOppositeSpinForOneDoublyOccupiedOrbital) {
+TEST(Mp2Pack, Ump2EnergyHasOnlyOppositeSpinForOneDoublyOccupiedOrbital)
+{
     internal::IntegralWorkspace ints;
     ints.ERI = xt::ones<double>({2, 2, 2, 2});
     RealMatrix c = xt::eye<double>(2);
@@ -169,7 +217,8 @@ TEST(Mp2Pack, Ump2EnergyHasOnlyOppositeSpinForOneDoublyOccupiedOrbital) {
     EXPECT_DOUBLE_EQ(result.e_tot, -1.25);
 }
 
-TEST(Mp2Pack, Ump2EnergySkipsEmptyExcitationsEvenWithZeroGaps) {
+TEST(Mp2Pack, Ump2EnergySkipsEmptyExcitationsEvenWithZeroGaps)
+{
     internal::IntegralWorkspace ints;
     ints.ERI = xt::ones<double>({2, 2, 2, 2});
     RealMatrix c = xt::eye<double>(2);
@@ -180,17 +229,20 @@ TEST(Mp2Pack, Ump2EnergySkipsEmptyExcitationsEvenWithZeroGaps) {
     EXPECT_EQ(result.e_tot, -1);
 }
 
-TEST(Mp2Pack, Ump2EnergyRejectsInvalidOppositeSpinDenominator) {
+TEST(Mp2Pack, Ump2EnergyRejectsInvalidOppositeSpinDenominator)
+{
     internal::IntegralWorkspace ints;
     ints.ERI = xt::ones<double>({2, 2, 2, 2});
     RealMatrix c = xt::eye<double>(2);
-    for (double gap : {0.0, std::numeric_limits<double>::infinity()}) {
+    for (double gap : {0.0, std::numeric_limits<double>::infinity()})
+    {
         SlaterDeterminant det(c, {0, 0}, {1, 0}, 1, c, {0, gap}, {1, 0}, 1);
         EXPECT_THROW(ump2_energy(ints.view(), det, -1), std::invalid_argument);
     }
 }
 
-TEST(Mp2Pack, Ump2EnergyRejectsOverflowingCorrelation) {
+TEST(Mp2Pack, Ump2EnergyRejectsOverflowingCorrelation)
+{
     internal::IntegralWorkspace ints;
     ints.ERI = xt::zeros<double>({2, 2, 2, 2});
     ints.ERI(0, 1, 0, 1) = std::numeric_limits<double>::max();

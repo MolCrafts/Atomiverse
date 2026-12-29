@@ -1,40 +1,51 @@
 /// @file Periodic GPW on a borrowed molpy Frame.
+#include "bind_modules.h"
+#include "energy_result.h"
 #include "force_array.h"
+#include "k_points.h"
 #include "molpy_frame_bridge.h"
 #include "result_array.h"
+#include "smearing_names.h"
 #include "xc_names.h"
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
-#include <set>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/gpw/bands_dos.h"
-#include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/gapw_augmentation.h"
+#include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/gpw_atom.h"
 
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
-#include "atomiverse/cuda/gpw/gpw_solver.cuh"
+#include "atomiverse/cuda/gpw/gpw.cuh"
 #endif
 
-namespace {
+namespace
+{
 using namespace ATV::cpu::gpw;
 
 // Keep Python results independent of the next solve without copying AO matrices.
-struct Summary {
-    double e_total;
+struct Summary : ATV::electronic::EnergyResult
+{
+    std::vector<GapwCenter> gapw_centers;
     double e_disp;
-    bool converged;
-    int iters;
     std::vector<double> mulliken_spin;
 
     decltype(GpwResult::k_frac) k_frac;
@@ -46,279 +57,337 @@ struct Summary {
     std::vector<std::size_t> fixed_rks_columns;
 
     explicit Summary(const GpwResult& r)
-        : e_total(r.e_total), e_disp(r.e_disp), converged(r.converged),
-          iters(r.iters), mulliken_spin(r.mulliken_spin), k_frac(r.k_frac),
-          k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta),
-          f_k(r.f_k), f_k_beta(r.f_k_beta),
-          fixed_rks_columns(r.fixed_rks_columns()) {}
+        : ATV::electronic::EnergyResult(static_cast<const ATV::electronic::EnergyResult&>(r)),
+          gapw_centers(r.gapw_centers), e_disp(r.e_disp), mulliken_spin(r.mulliken_spin), k_frac(r.k_frac),
+          k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta),
+          fixed_rks_columns(r.fixed_rks_columns())
+    {
+    }
 };
 
-// A native build infers n_occ only once. Track the species used for that
-// inference and invalidate it before every rebuild, including failed ones.
+// Only a frozen calculation consumes this extra block. Keep the ordinary schema strict.
+ATV::cpu::Frame import_gapw(const molrs::FrameRef& ref)
+{
+    constexpr std::array<std::string_view, 1> blocks{"gapw"};
+    auto work = ATV::cpu::from_molpy(ref, blocks);
+    if (!molrs::frame_has_block(ref, "gapw") || molrs::frame_block_columns(ref, "gapw").size() != 5)
+        throw std::invalid_argument("Supply a gapw block with tag, i, j, hard and soft");
+    const auto n = molrs::frame_block_n_rows(ref, "gapw");
+    if (n <= 0 || n > std::numeric_limits<int>::max())
+        throw std::invalid_argument("Supply a nonempty gapw block with an int32 row count");
+    auto& block = work.blocks.emplace("gapw", ATV::cpu::Block(static_cast<int>(n))).first->second;
+    const auto insert = [&](auto key, const auto& data) {
+        if (data.size() != static_cast<std::size_t>(n))
+            throw std::invalid_argument("Supply scalar gapw columns");
+        block.insert(key.key, {.dtype = key.dtype});
+        std::copy(data.begin(), data.end(), work.span(key).data());
+    };
+    for (const auto& key : {GapwAugmentation::row, GapwAugmentation::column})
+        insert(key, molrs::frame_column_i32(ref, "gapw", key.key));
+    insert(GapwAugmentation::tag, molrs::frame_column_i32(ref, "gapw", "tag"));
+    for (const auto& key : {GapwAugmentation::hard, GapwAugmentation::soft})
+        insert(key, molrs::frame_column_f64(ref, "gapw", key.key));
+    return work;
+}
+
+void publish_gapw(const nb::object& frame, const ATV::cpu::Frame& work)
+{
+    auto meta = frame.attr("meta");
+    if (!nb::cast<bool>(meta.attr("__contains__")("energy")))
+        meta["energy"] = work.meta.get(ATV::kEnergy);
+}
+
+using Treatment = GpwDft::DensityTreatment;
+
+Treatment density_treatment_from_name(const std::string& name)
+{
+    if (name == "GPW")
+        return Treatment::GPW;
+    if (name == "GAPW")
+        return Treatment::GAPW;
+    throw std::invalid_argument("density_treatment must be GPW or GAPW");
+}
+
+/// A method and the species of its last build: a solve refuses other species,
+/// whose spin counts the build has not checked.
 template <class Method>
-struct PeriodicGpw {
-    Method solver;
+struct PeriodicGpw : Method
+{
     std::vector<int> species;
 
-    PeriodicGpw(std::vector<Kind> kinds, double cutoff, const std::string& xc,
-                double tol, int max_iter, int depth, double eps,
-                std::optional<ATV::pw::D2> dispersion, std::array<bool, 3> axes,
-                std::array<int, 3> mesh = {1, 1, 1},
-                std::vector<std::array<double, 3>> points = {},
-                std::vector<double> weights = {}, int alpha = 0, int beta = 0,
-                double width = 0, int extra = 0, double mix = 0.5,
-                double residual = 1e-5, bool grid_local = true,
-                bool gamma_centered = false, bool time_reversal = true,
-                bool nonperiodic = false, int ngrids = 1,
-                double rel_cutoff = 40., bool mt_wrap_products = false)
-        : solver(std::move(kinds), cutoff, xc_from_name(xc), {},
-                 std::move(dispersion)) {
-        require_gpw_xc(solver.xc);
-        if (solver.kinds.empty())
-            throw std::invalid_argument("Supply at least one Kind");
-        std::set<molrs::Element> elements;
-        for (const auto& k : solver.kinds)
-            if (!elements.insert(k.element).second)
-                throw std::invalid_argument(
-                    "Duplicate Kind for the same atomic number");
-        if (!std::isfinite(cutoff) || cutoff <= 0 || !std::isfinite(tol)
-            || tol <= 0 || max_iter <= 0 || depth < 0 || !(eps > 0 && eps < 1))
-            throw std::invalid_argument(
-                "Require positive finite cutoff_ry, tol and max_iter, "
-                "diis_depth >= 0 and 0 < eps_default < 1");
-        solver.stress_axes = axes;
-        if constexpr (std::is_same_v<Method, GpwDft>) {
-            if (std::any_of(mesh.begin(), mesh.end(),
-                            [](int n) { return n < 1; })
-                || points.size() != weights.size() || alpha < 0 || beta < 0
-                || !std::isfinite(width) || width < 0 || extra < 0
-                || !(mix > 0 && mix <= 1))
-                throw std::invalid_argument(
-                    "Require positive mesh dimensions, one weight per point, "
-                    "nonnegative occupations, smearing and extra bands, and 0 "
-                    "< "
-                    "mix <= 1");
-            if (static_cast<long long>(alpha) + beta
-                > std::numeric_limits<int>::max())
-                throw std::invalid_argument(
-                    "n_alpha + n_beta exceeds the supported electron count");
-            std::copy(mesh.begin(), mesh.end(), solver.k_mesh);
-            if (!std::isfinite(residual) || residual <= 0)
-                throw std::invalid_argument(
-                    "Require positive finite residual_tol");
-            solver.residual_tol = residual;
-            solver.k_gamma_centered = gamma_centered;
-            solver.k_time_reversal = time_reversal;
-            solver.k_points = std::move(points);
-            solver.k_point_weights = std::move(weights);
-            solver.n_alpha = alpha;
-            solver.n_beta = beta;
-            solver.extra_bands = extra;
-            solver.mix = mix;
-            solver.local_pp_on_grid = grid_local;
-            if (ngrids < 1 || !std::isfinite(rel_cutoff) || rel_cutoff <= 0)
-                throw std::invalid_argument(
-                    "Require ngrids >= 1 and positive finite rel_cutoff");
-            solver.nonperiodic = nonperiodic;
-            solver.mt_wrap_products = mt_wrap_products;
-            solver.ngrids = ngrids;
-            solver.rel_cutoff = rel_cutoff;
-            if (width > 0) {
-                solver.smearing = ATV::electronic::Smearing::fermi_dirac;
-                solver.degauss = width;
-            }
-        }
-        solver.tol = tol;
-        solver.max_iter = max_iter;
-        solver.diis_depth = depth;
-        solver.eps_default = eps;
+    PeriodicGpw(std::vector<Kind> kinds, double cutoff_ry, const std::string& xc,
+                std::vector<double> subgrid_cutoffs_ry)
+        : Method(require_kinds(std::move(kinds)), cutoff_ry, xc_from_name(xc), std::move(subgrid_cutoffs_ry))
+    {
     }
 
-    ATV::cpu::Frame import_frame(const molrs::FrameRef& ref,
-                                 bool building = false) const {
-        auto work = ATV::cpu::from_molpy(ref, "electronic");
-        if (!(work.box.volume() > 0) || !std::isfinite(work.box.volume()))
-            throw std::invalid_argument(
-                "GPW requires a box with positive finite volume");
-        if (!building) {
+    PeriodicGpw(std::vector<Kind> kinds, double cutoff_ry, const std::string& xc,
+                std::vector<double> subgrid_cutoffs_ry, const std::string& treatment)
+        : Method(treatment == "GAPW" ? std::move(kinds) : require_kinds(std::move(kinds)), cutoff_ry, xc_from_name(xc),
+                 std::move(subgrid_cutoffs_ry), density_treatment_from_name(treatment))
+    {
+    }
+
+    [[nodiscard]] bool frozen() const
+    {
+        if constexpr (std::is_same_v<Method, GpwDft>)
+            return this->density_treatment() == Treatment::GAPW;
+        return false;
+    }
+
+    static std::vector<Kind> require_kinds(std::vector<Kind> kinds)
+    {
+        if (kinds.empty())
+            throw std::invalid_argument("Supply at least one Kind");
+        return kinds;
+    }
+
+    [[nodiscard]] ATV::cpu::Frame import_frame(const molrs::FrameRef& ref, bool building = false) const
+    {
+        if (!frozen() && molrs::frame_has_block(ref, "gapw"))
+            throw std::invalid_argument("Use density_treatment='GAPW' with a frozen gapw block");
+        auto work = frozen() ? import_gapw(ref) : ATV::cpu::from_molpy(ref, "electronic");
+        if (!frozen() && (!(work.box.volume() > 0) || !std::isfinite(work.box.volume())))
+            throw std::invalid_argument("GPW requires a box with positive finite volume");
+        if (!building)
+        {
             const int* z = work.span(ATV::kAtom_atomic_number);
             if (species.empty())
-                throw std::logic_error(
-                    "Call build(frame) before run or forces");
-            if (!std::equal(species.begin(), species.end(), z,
-                            z + work.nlocal()))
-                throw std::invalid_argument(
-                    "Atomic numbers changed, call build(frame) again");
+            {
+                throw std::logic_error("Call build(frame) before calc_energy, calc_forces or "
+                                       "calc_stress");
+            }
+            if (!std::equal(species.begin(), species.end(), z, z + work.nlocal()))
+                throw std::invalid_argument("Atomic numbers changed, call build(frame) again");
         }
         return work;
     }
 };
+
 template <class Spectrum>
-auto compute_spectrum(const Spectrum& spectrum, PeriodicGpw<GpwDft>& method,
-                      nb::object frame) {
+auto compute_spectrum(const Spectrum& spectrum, PeriodicGpw<GpwDft>& method, const nb::object& frame)
+{
     auto ref = borrow_molpy_frame(frame);
     auto work = method.import_frame(*ref);
     nb::gil_scoped_release release;
-    return spectrum.compute(method.solver, work);
+    return spectrum.compute(method, work);
 }
-template <class Method>
-void bind_method(nb::module_& m, const char* name) {
-    using Handle = PeriodicGpw<Method>;
-    nb::class_<Handle> method(
-        m, name,
-        std::is_same_v<Method, GpwDft>
-            ? "GPW with ngrids density grids and rel_cutoff in Ry. For "
-              "isolated "
-              "Gamma-only MT set nonperiodic=True and pad every face by at "
-              "least 15% "
-              "of the cell edge. Set mt_wrap_products=True for CP2K tail "
-              "wrapping. "
-              " cutoff_ry is in Ry, tol in Ha and eps_default is "
-              "the "
-              "Gaussian screening threshold. Set k_gamma_centered=True to "
-              "include "
-              "Gamma on even mesh axes and k_time_reversal=False to retain the "
-              "full "
-              "mesh instead of combining inversion pairs. Explicit k_points "
-              "and "
-              "k_point_weights override k_mesh without folding and require "
-              "k_gamma_centered=False. Set n_alpha and n_beta to the spin "
-              "electron "
-              "counts for UKS. "
-              "At fixed Gamma occupations their sum must equal the neutral "
-              "valence "
-              "count. "
-              "Two zeros infer restricted occupations. Set "
-              "degauss_ry > 0 for Fermi-Dirac smearing. residual_tol bounds "
-              "the "
-              "SCF "
-              "commutator residual. Set local_pp_on_grid=False for analytic "
-              "short-range GTH integration. With k-points this selects "
-              "screened "
-              "Gaussian products for density and potential integration. "
-              "dispersion accepts atomiverse.pw.D2 with an inclusive cutoff in "
-              "Bohr. stress_axes selects x, y and z."
-            : "Neutral closed-shell periodic Γ GPW with fixed occupations and "
-              "one "
-              "density grid. cutoff_ry is in Ry, tol in Ha and eps_default is "
-              "the "
-              "Gaussian screening threshold. dispersion accepts "
-              "atomiverse.pw.D2 "
-              "with an inclusive cutoff in Bohr. stress_axes selects x, y and "
-              "z.");
 
-    if constexpr (std::is_same_v<Method, GpwDft>) {
-        method.def(
-            nb::init<std::vector<Kind>, double, const std::string&, double, int,
-                     int, double, std::optional<ATV::pw::D2>,
-                     std::array<bool, 3>, std::array<int, 3>,
-                     std::vector<std::array<double, 3>>, std::vector<double>,
-                     int, int, double, int, double, double, bool, bool, bool,
-                     bool, int, double, bool>(),
-            nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
-            nb::kw_only(), nb::arg("tol") = 1e-8, nb::arg("max_iter") = 100,
-            nb::arg("diis_depth") = 6, nb::arg("eps_default") = 1e-8,
-            nb::arg("dispersion") = nb::none(),
-            nb::arg("stress_axes") = std::array<bool, 3>{true, true, true},
-            nb::arg("k_mesh") = std::array<int, 3>{1, 1, 1},
-            nb::arg("k_points") = std::vector<std::array<double, 3>>{},
-            nb::arg("k_point_weights") = std::vector<double>{},
-            nb::arg("n_alpha") = 0, nb::arg("n_beta") = 0,
-            nb::arg("degauss_ry") = 0., nb::arg("extra_bands") = 0,
-            nb::arg("mix") = 0.5, nb::arg("residual_tol") = 1e-5,
-            nb::arg("local_pp_on_grid") = true,
-            nb::arg("k_gamma_centered") = false,
-            nb::arg("k_time_reversal") = true, nb::arg("nonperiodic") = false,
-            nb::arg("ngrids") = 1, nb::arg("rel_cutoff") = 40.,
-            nb::arg("mt_wrap_products") = false);
-    } else {
-        method.def(
-            nb::init<std::vector<Kind>, double, const std::string&, double, int,
-                     int, double, std::optional<ATV::pw::D2>,
-                     std::array<bool, 3>>(),
-            nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
-            nb::kw_only(), nb::arg("tol") = 1e-8, nb::arg("max_iter") = 100,
-            nb::arg("diis_depth") = 6, nb::arg("eps_default") = 1e-8,
-            nb::arg("dispersion") = nb::none(),
-            nb::arg("stress_axes") = std::array<bool, 3>{true, true, true});
-    }
-    method
-        .def_prop_ro("xc",
-                     [](const Handle& self) { return xc_name(self.solver.xc); })
-        .def_prop_ro(
-            "last_result",
-            [](const Handle& self) {
-                return Summary(self.solver.last_result());
+/// Bind the setters and getters of `GpwParameters`.
+template <class Method>
+void bind_parameters(nb::class_<PeriodicGpw<Method>>& method)
+{
+    using Handle = PeriodicGpw<Method>;
+    using ATV::electronic::KPointList;
+    using ATV::electronic::MonkhorstPack;
+    method.def_prop_ro("kinds", &Handle::kinds, "Basis and potential of each element.")
+        .def_prop_ro("cutoff_ry", &Handle::cutoff_ry, "Density grid cutoff [Ry].")
+        .def_prop_ro("subgrid_cutoffs_ry", &Handle::subgrid_cutoffs_ry, "Explicit cutoffs below the finest grid [Ry].")
+        .def("set_convergence", &Handle::set_convergence, nb::arg("tol"), nb::arg("residual") = nb::none(),
+             "Thresholds of the SCF energy change and of the commutator of Hamiltonian and density [Ha]. Without "
+             "residual the second is 1000*tol, at most 1e-5.")
+        .def_prop_ro("tol", &Handle::tol, "SCF energy threshold [Ha].")
+        .def_prop_ro("residual_tol", &Handle::residual_tol, "SCF commutator threshold [Ha].")
+        .def("set_max_iter", &Handle::set_max_iter, nb::arg("max_iter"), "Cap the SCF iterations (default 100).")
+        .def_prop_ro("max_iter", &Handle::max_iter, "Maximum SCF iterations.")
+        .def("set_diis", &Handle::set_diis, nb::arg("history"),
+             "Kohn-Sham matrices kept for the extrapolation (default 6); 0 selects linear density mixing.")
+        .def_prop_ro("diis_history", &Handle::diis_history, "DIIS history length; 0 for linear mixing.")
+        .def("set_mixing", &Handle::set_mixing, nb::arg("fraction"),
+             "Part of the new density in linear mixing, in (0, 1] (default 0.5).")
+        .def_prop_ro("mix_beta", &Handle::mix_beta, "Linear density mixing fraction.")
+        .def("set_level_shift", &Handle::set_level_shift, nb::arg("shift_ha"),
+             "Raise the virtual levels in the Gamma diagonalization [Ha].")
+        .def_prop_ro("level_shift", &Handle::level_shift, "Virtual level shift [Ha].")
+        .def("set_orbital_transformation", &Handle::set_orbital_transformation, nb::arg("on"),
+             "Minimize over the occupied orbitals instead of diagonalizing. Not with smearing.")
+        .def_prop_ro("use_ot", &Handle::use_ot, "Whether the orbital transformation replaces diagonalization.")
+        .def("set_spin", &Handle::set_spin, nb::arg("n_alpha"), nb::arg("n_beta"),
+             nb::arg("atom_guess") = std::vector<double>{},
+             "Solve the two spin densities with these valence electron counts. Without this call the method is "
+             "closed-shell. With fixed occupations at Gamma the counts must add up to the neutral valence count. "
+             "atom_guess gives the sign and relative size of the starting moment of each atom.")
+        .def_prop_ro("is_uks", &Handle::is_uks, "Whether the two spin densities are solved separately.")
+        .def_prop_ro("n_alpha", &Handle::n_alpha, "Spin-up valence electrons of set_spin.")
+        .def_prop_ro("n_beta", &Handle::n_beta, "Spin-down valence electrons of set_spin.")
+        .def_prop_ro("atom_spin_guess", &Handle::atom_spin_guess, "Starting moment of each atom.")
+        .def_prop_ro("n_occ", &Handle::n_occ, "Doubly occupied orbitals of the last build; 0 with set_spin.")
+        .def(
+            "set_smearing",
+            [](Handle& self, const std::string& kind, double width_ry, int order) {
+                self.set_smearing(smearing_kind(kind), width_ry, order);
             },
-            "Spectrum and energy snapshot of the most recent SCF.")
+            nb::arg("kind"), nb::arg("width_ry") = 0.02, nb::arg("order") = 1,
+            "Fractional occupations around the Fermi level: 'fermi_dirac', 'methfessel_paxton' or 'none'.")
+        .def_prop_ro(
+            "smearing", [](const Handle& self) { return smearing_kind_name(self.smearing()); }, "Smearing kind.")
+        .def_prop_ro("degauss", &Handle::degauss, "Smearing width [Ry].")
+        .def_prop_ro("mp_order", &Handle::mp_order, "Methfessel-Paxton order.")
+        .def("set_k_points", nb::overload_cast<const MonkhorstPack&>(&Handle::set_k_points), nb::arg("k_points"),
+             "Sample a MonkhorstPack mesh.")
+        .def("set_k_points", nb::overload_cast<KPointList>(&Handle::set_k_points), nb::arg("k_points"),
+             "Sample the points of a KPointList, without folding.")
+        .def_prop_ro("k_points", &Handle::k_points, "The sampled MonkhorstPack or KPointList.")
+        .def("set_dispersion", &Handle::set_dispersion, nb::arg("dispersion").none(),
+             "One dispersion model of atomiverse.gpw or atomiverse.pw.D2, or None.")
+        .def_prop_ro("dispersion", &Handle::dispersion, "The dispersion model, or None.")
+        .def("set_plus_u", &Handle::set_plus_u, nb::arg("shells"), "DFT+U shells; an empty list turns it off.")
+        .def_prop_ro("plus_u", &Handle::plus_u, "DFT+U shells.")
+        .def("set_nonperiodic", &Handle::set_nonperiodic, nb::arg("isolated"), nb::arg("wrap_products") = false,
+             "Isolated Gamma-only system with Martyna-Tuckerman electrostatics. Pad every face by at least 15% of the "
+             "cell edge. wrap_products lets product tails wrap around the cell.")
+        .def_prop_ro("nonperiodic", &Handle::nonperiodic, "Whether the system is isolated.")
+        .def_prop_ro("mt_wrap_products", &Handle::mt_wrap_products, "Whether product tails of an isolated system wrap.")
+        .def("set_grid", &Handle::set_grid, nb::arg("levels"), nb::arg("rel_cutoff_ry") = 40.0,
+             nb::arg("progression_factor") = 3.0, nb::arg("commensurate") = false,
+             "Number of density grids, the cutoff a product with unit exponent needs [Ry], the ratio of successive "
+             "cutoffs, and whether the grids halve the points of each axis instead.")
+        .def_prop_ro("ngrids", &Handle::ngrids, "Number of density grids.")
+        .def_prop_ro("rel_cutoff", &Handle::rel_cutoff, "Cutoff a product with unit exponent needs [Ry].")
+        .def_prop_ro("progression_factor", &Handle::progression_factor, "Ratio of successive grid cutoffs.")
+        .def_prop_ro("commensurate", &Handle::commensurate, "Whether successive grids halve the points of each axis.")
+        .def("set_local_pp_on_grid", &Handle::set_local_pp_on_grid, nb::arg("on_grid"),
+             "Integrate the local short-range GTH term on the grid (default) or analytically. With k points the "
+             "analytic choice also screens Gaussian products for density and potential.")
+        .def_prop_ro("local_pp_on_grid", &Handle::local_pp_on_grid, "Whether local short-range GTH is on the grid.")
+        .def("set_eps_default", &Handle::set_eps_default, nb::arg("eps"),
+             "Magnitude at which a Gaussian tail is cut, in (0, 1) (default 1e-8).")
+        .def_prop_ro("eps_default", &Handle::eps_default, "Gaussian tail cutoff.")
+        .def("set_lindep_threshold", &Handle::set_lindep_threshold, nb::arg("threshold"),
+             "Smallest overlap eigenvalue of a basis direction that is kept (default 1e-8).")
+        .def_prop_ro("lindep_threshold", &Handle::lindep_threshold, "Overlap eigenvalue threshold.")
+        .def("set_stress_strain", &Handle::set_stress_strain, nb::arg("step"),
+             "Strain step of the stress, in (0, 0.1) (default 2e-3).")
+        .def_prop_ro("stress_strain_h", &Handle::stress_strain_h, "Strain step of the stress.")
+        .def("set_stress_axes", &Handle::set_stress_axes, nb::arg("axes"),
+             "Mask (x, y, z) of the diagonal stress; a masked axis reports 0.")
+        .def_prop_ro("stress_axes", &Handle::stress_axes, "Axes whose diagonal stress is computed.");
+}
+
+/// Release the GIL for a correlation method on the last converged SCF.
+template <auto Compute, class Handle, class... Arguments>
+auto correlate(Handle& self, Arguments... arguments)
+{
+    if (self.species.empty())
+        throw std::logic_error("Call build(frame) before a correlation method");
+    nb::gil_scoped_release release;
+    return (self.*Compute)(arguments...);
+}
+
+template <class Method>
+void bind_method(nb::module_& m, const char* name)
+{
+    using Handle = PeriodicGpw<Method>;
+    nb::class_<Handle> method(m, name,
+                              std::is_same_v<Method, GpwDft>
+                                  ? "Periodic GPW Kohn-Sham method. cutoff_ry is the density grid cutoff in Ry; "
+                                    "subgrid_cutoffs_ry lists coarser grids in descending order. The set_* methods "
+                                    "change the other parameters, and calls take effect at the next solve."
+                                  : "Periodic GPW Kohn-Sham method on a CUDA device, with fixed occupations. It takes "
+                                    "the parameters of GpwDft; build refuses those without a device path.");
+    if constexpr (std::is_same_v<Method, GpwDft>)
+    {
+        method
+            .def(nb::init<std::vector<Kind>, double, const std::string&, std::vector<double>, const std::string&>(),
+                 nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
+                 nb::arg("subgrid_cutoffs_ry") = std::vector<double>{}, nb::kw_only(),
+                 nb::arg("density_treatment") = "GPW",
+                 "Select GPW for a smooth SCF or GAPW for the isolated frozen correction. "
+                 "For GAPW, kinds may be empty. Call set_gapw_augmentation before build.")
+            .def_prop_ro("density_treatment", [](const Handle& self) { return self.frozen() ? "GAPW" : "GPW"; })
+            .def("set_gapw_augmentation", &Handle::set_gapw_augmentation, nb::arg("kinds"),
+                 nb::arg("radial_points") = 160,
+                 "Supply GapwKind profiles for the frozen projection. Build again after changing them.");
+    }
+    else
+    {
+        method.def(nb::init<std::vector<Kind>, double, const std::string&, std::vector<double>>(), nb::arg("kinds"),
+                   nb::arg("cutoff_ry"), nb::arg("xc"), nb::arg("subgrid_cutoffs_ry") = std::vector<double>{});
+    }
+    bind_parameters<Method>(method);
+
+    if constexpr (std::is_same_v<Method, GpwDft>)
+    {
+        method.def("direct_rpa", &correlate<&GpwDft::direct_rpa, Handle, std::optional<int>, bool>,
+                   nb::arg("max_virt") = nb::none(), nb::arg("ri") = true,
+                   "After a converged canonical calc_energy(frame) with fixed occupations, "
+                   "return a GpwRpaResult snapshot. A failed run, including frame "
+                   "validation, requires a new converged run. "
+                   "e_total adds correlation to the SCF energy without replacing "
+                   "exchange. max_virt caps the virtual orbitals.");
+    }
+    method.def_prop_ro("xc", [](const Handle& self) { return xc_name(self.xc()); })
+        .def_prop_ro(
+            "last_result", [](const Handle& self) { return Summary(self.last_result()); },
+            "Snapshot of the most recent SCF or isolated frozen correction.")
         .def(
             "build",
-            [](Handle& self, nb::object frame) {
+            [](Handle& self, const nb::object& frame) {
                 auto ref = borrow_molpy_frame(frame);
                 self.species.clear();
                 auto work = self.import_frame(*ref, true);
                 const int* z = work.span(ATV::kAtom_atomic_number);
-                self.solver.n_occ = 0;
                 nb::gil_scoped_release release;
-                if constexpr (std::is_same_v<Method, GpwDft>) {
-                    const auto& m = self.solver;
-                    if (m.is_uks()
-                        && m.smearing == ATV::electronic::Smearing::none
-                        && m.k_points.empty() && m.k_mesh[0] == 1
-                        && m.k_mesh[1] == 1 && m.k_mesh[2] == 1) {
-                        long long electrons = 0;
-                        for (const auto& atom :
-                             internal::GpwDftAccess::atoms_from_frame(m, work))
-                            electrons += static_cast<long long>(atom.z_val);
-                        if (static_cast<long long>(m.n_alpha) + m.n_beta
-                            != electrons)
-                            throw std::invalid_argument(
-                                "Set n_alpha + n_beta to the neutral valence "
-                                "electron count ("
-                                + std::to_string(electrons) + ")");
+                if (!self.frozen() && self.is_uks() && !self.uses_kpath())
+                {
+                    long long electrons = 0;
+                    for (const auto& atom : internal::GpwDftAccess::atoms_from_frame(self, work))
+                        electrons += static_cast<long long>(atom.z_val);
+                    if (static_cast<long long>(self.n_alpha()) + self.n_beta() != electrons)
+                    {
+                        throw std::invalid_argument("set_spin: n_alpha + n_beta must be the neutral valence electron "
+                                                    "count (" +
+                                                    std::to_string(electrons) + ")");
                     }
                 }
-                self.solver.build(work);
+                self.build(work);
                 self.species.assign(z, z + work.nlocal());
             },
             nb::arg("frame"),
-            "Validate the orthorhombic cell and infer unset "
-            "restricted "
-            "occupations. Rebuild if atomic numbers change.")
+            "Check the orthorhombic cell and the parameters, and derive the closed-shell occupation. Build again if "
+            "atomic numbers change. Frozen GAPW checks the species and projection block without deriving occupations.")
         .def(
-            "run",
-            [](Handle& self, nb::object frame) {
+            "calc_energy",
+            [](Handle& self, const nb::object& frame) {
+                if constexpr (std::is_same_v<Method, GpwDft>)
+                    internal::GpwDftAccess::invalidate_reference(self);
                 auto ref = borrow_molpy_frame(frame);
                 auto work = self.import_frame(*ref);
                 {
                     nb::gil_scoped_release release;
-                    self.solver.run(work);
+                    self.calc_energy(work);
                 }
-                ATV::cpu::to_molpy(work, *ref);
-                return Summary(self.solver.last_result());
+                if (self.frozen())
+                {
+                    publish_gapw(frame, work);
+                }
+                else
+                {
+                    ATV::cpu::to_molpy(work, *ref);
+                }
+                return Summary(self.last_result());
             },
             nb::arg("frame"),
             "Return a GpwResult and publish energy in Frame units. Check "
-            "converged before using the energy.")
+            "converged for SCF. Frozen GAPW returns only the local correction in energy_ha and gapw_centers, "
+            "preserving an existing Frame energy.")
         .def(
-            "stress",
-            [](Handle& self, nb::object frame) {
+            "calc_stress",
+            [](Handle& self, const nb::object& frame) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = self.import_frame(*ref);
-                if constexpr (std::is_same_v<Method, GpwDft>) {
-                    auto& solver = self.solver;
-                    if (solver.is_uks() || !solver.k_points.empty()
-                        || solver.k_mesh[0] != 1 || solver.k_mesh[1] != 1
-                        || solver.k_mesh[2] != 1
-                        || solver.smearing != ATV::electronic::Smearing::none)
-                        throw std::invalid_argument(
-                            "GPW stress requires fixed-occupation Gamma RKS "
-                            "with the default k mesh and no explicit k points");
+                if constexpr (std::is_same_v<Method, GpwDft>)
+                {
+                    if (self.is_uks() || self.uses_kpath())
+                    {
+                        throw std::invalid_argument("GPW stress requires fixed-occupation Gamma RKS "
+                                                    "with the default k mesh and no explicit k points");
+                    }
                 }
-                std::array<double, 6> sigma;
+                std::array<double, 6> sigma{};
                 {
                     nb::gil_scoped_release release;
-                    sigma = self.solver.stress(work);
+                    sigma = self.calc_stress(work);
                 }
                 ATV::cpu::to_molpy(work, *ref);
                 return to_vector_array(sigma);
@@ -332,14 +401,14 @@ void bind_method(nb::module_& m, const char* name) {
             "units (eV for electronic, kcal/mol for real). Raises RuntimeError "
             "on nonconvergence.")
         .def(
-            "forces",
-            [](Handle& self, nb::object frame) {
+            "calc_forces",
+            [](Handle& self, const nb::object& frame) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = self.import_frame(*ref);
                 std::vector<double> flat;
                 {
                     nb::gil_scoped_release release;
-                    self.solver.forces(work);
+                    self.calc_forces(work);
                     const auto x = work.span(ATV::kAtom_fx);
                     const auto y = work.span(ATV::kAtom_fy);
                     const auto z = work.span(ATV::kAtom_fz);
@@ -352,36 +421,142 @@ void bind_method(nb::module_& m, const char* name) {
             },
             nb::arg("frame"),
             "Run one SCF, publish energy and forces in Frame units and return "
-            "an independent (N, 3) array in eV/Å. Raises RuntimeError on "
+            "an independent (N, 3) array in eV/Å for electronic units. Raises "
+            "RuntimeError on "
             "nonconvergence.");
+}
+
+/// Bind the values the setters of a method take.
+void bind_values(nb::module_& m)
+{
+    using namespace ATV::gpw;
+    using ATV::electronic::KPointList;
+    bind_monkhorst_pack(m);
+    nb::class_<KPointList>(m, "KPointList", "Explicit k points of a periodic calculation.")
+        .def(
+            "__init__",
+            [](KPointList* self, std::vector<std::array<double, 3>> points, std::vector<double> weights) {
+                new (self) KPointList{std::move(points), std::move(weights)};
+            },
+            nb::arg("points"), nb::arg("weights"))
+        .def_ro("points", &KPointList::points, "Fractional coordinates.")
+        .def_ro("weights", &KPointList::weights, "Relative weights, one per point.");
+
+    nb::enum_<PlusUProjector>(m, "GpwPlusUProjector", "Projector of the DFT+U occupation.")
+        .value("GrossMulliken", PlusUProjector::GrossMulliken)
+        .value("NetMulliken", PlusUProjector::NetMulliken, "Requires spin-polarized Gamma without OT or smearing.");
+    nb::class_<PlusU>(m, "GpwPlusU", "Dudarev DFT+U on one shell of one element.")
+        .def(
+            "__init__",
+            [](PlusU* self, int atomic_number, int l, double u_minus_j_ev, PlusUProjector projector) {
+                new (self) PlusU(static_cast<molrs::Element>(atomic_number), l, u_minus_j_ev, projector);
+            },
+            nb::arg("atomic_number"), nb::arg("l"), nb::arg("u_minus_j_ev"),
+            nb::arg("projector") = PlusUProjector::GrossMulliken)
+        .def_prop_ro("atomic_number", [](const PlusU& shell) { return static_cast<int>(shell.element); })
+        .def_ro("l", &PlusU::l, "Angular momentum of the shell.")
+        .def_ro("u_minus_j_ev", &PlusU::u_minus_j_ev, "Effective U-J [eV].")
+        .def_ro("projector", &PlusU::projector);
+
+    nb::class_<D3>(m, "GpwD3", "Grimme D3 with the PBE parameters.")
+        .def(
+            "__init__",
+            [](D3* self, bool becke_johnson, bool three_body, double cutoff_bohr) {
+                new (self)
+                    D3{becke_johnson ? ATV::pw::D3Damping::bj : ATV::pw::D3Damping::zero, three_body, cutoff_bohr};
+            },
+            nb::arg("becke_johnson") = false, nb::arg("three_body") = false, nb::arg("cutoff_bohr") = kD3CutoffBohr)
+        .def_prop_ro(
+            "becke_johnson", [](const D3& model) { return model.damping == ATV::pw::D3Damping::bj; },
+            "Becke-Johnson instead of zero damping.")
+        .def_ro("three_body", &D3::three_body, "Add the Axilrod-Teller-Muto term.")
+        .def_ro("cutoff_bohr", &D3::cutoff_bohr, "Pair and triple cutoff [Bohr].");
+    nb::class_<D4>(m, "GpwD4", "Grimme D4 with the PBE parameters.")
+        .def(
+            "__init__", [](D4* self, bool three_body) { new (self) D4{three_body}; }, nb::arg("three_body") = false)
+        .def_ro("three_body", &D4::three_body, "Add the Axilrod-Teller-Muto term.");
+    nb::class_<TS>(m, "GpwTS", "Tkatchenko-Scheffler pair dispersion with the PBE parameters.")
+        .def(
+            "__init__", [](TS* self, bool hirshfeld) { new (self) TS{hirshfeld}; }, nb::arg("hirshfeld") = false)
+        .def_ro("hirshfeld", &TS::hirshfeld, "Scale by the Hirshfeld volumes of the density; energy only.");
+    nb::class_<XDM>(m, "GpwXDM", "Exchange-hole dipole dispersion with the PBE parameters.").def(nb::init<>());
+    nb::class_<MBD>(m, "GpwMBD", "Many-body dispersion MBD@rsSCS with the PBE parameters.")
+        .def(
+            "__init__",
+            [](MBD* self, std::optional<std::array<int, 3>> k_mesh, bool hirshfeld) {
+                new (self) MBD{k_mesh, hirshfeld};
+            },
+            nb::arg("k_mesh") = nb::none(), nb::arg("hirshfeld") = false)
+        .def_ro("k_mesh", &MBD::k_mesh, "Mesh of the periodic sum; None treats one cell as a cluster.")
+        .def_ro("hirshfeld", &MBD::hirshfeld, "Scale by the Hirshfeld volumes of the density; energy only.");
+    nb::enum_<NonlocalCorrelation>(m, "GpwNonlocalCorrelation", "Nonlocal correlation in the SCF; periodic cells only.")
+        .value("vdw_df", NonlocalCorrelation::vdw_df)
+        .value("vdw_df2", NonlocalCorrelation::vdw_df2)
+        .value("rvv10", NonlocalCorrelation::rvv10);
 }
 } // namespace
 
-void bind_gpw(nb::module_& m) {
-    nb::class_<Kind>(
-        m, "Kind", "One species with a named Gaussian basis and GTH potential.")
+void bind_gpw(nb::module_& m)
+{
+    bind_values(m);
+    using Gapw = GapwAugmentation;
+    nb::class_<GapwKind>(m, "GapwKind",
+                         "One-center (l, exponent) shells with unnormalized radial factors. Exponents in bohr^-2.")
+        .def(nb::init<int, std::vector<std::pair<int, double>>, double, double, double, int>(),
+             nb::arg("atomic_number"), nb::arg("shells"), nb::arg("core_charge"), nb::arg("core_exponent"),
+             nb::arg("compensation_exponent"), nb::arg("compensation_lmax"))
+        .def_ro("atomic_number", &GapwKind::atomic_number)
+        .def_ro("shells", &GapwKind::shells)
+        .def_ro("core_charge", &GapwKind::core_charge)
+        .def_ro("core_exponent", &GapwKind::core_exponent)
+        .def_ro("compensation_exponent", &GapwKind::compensation_exponent)
+        .def_ro("compensation_lmax", &GapwKind::compensation_lmax);
+    nb::class_<GapwCenter>(m, "GapwCenter", "Electronic populations in electrons and local Hartree terms in Ha.")
+        .def_ro("hard", &GapwCenter::hard)
+        .def_ro("soft", &GapwCenter::soft)
+        .def_ro("monopole", &GapwCenter::monopole)
+        .def_ro("e_h", &GapwCenter::e_h)
+        .def_ro("e_z", &GapwCenter::e_z)
+        .def_ro("e_s", &GapwCenter::e_s)
+        .def_ro("e_0", &GapwCenter::e_0);
+    nb::class_<Gapw>(m, "GapwAugmentation", "Frozen one-center GAPW Hartree correction.")
+        .def(nb::init<std::vector<GapwKind>, int>(), nb::arg("kinds"), nb::arg("radial_points") = 160)
+        .def_prop_ro("kinds", &Gapw::kinds)
+        .def_prop_ro("radial_points", &Gapw::radial_points)
+        .def_prop_ro(
+            "centers", [](const Gapw& self) { return self.centers(); }, "Snapshot in atom row order.")
+        .def(
+            "calc_energy",
+            [](Gapw& self, const nb::object& frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = import_gapw(*ref);
+                const auto energy = self.calc_energy(work);
+                publish_gapw(frame, work);
+                return energy;
+            },
+            nb::arg("frame"),
+            "Return the correction in Ha from lower triangular gapw rows (tag, i, j, hard, soft). Publish energy in "
+            "Frame units only if absent.");
+    nb::class_<Kind>(m, "Kind", "One species with a named Gaussian basis and GTH potential.")
         .def(
             "__init__",
-            [](Kind* self, int atomic_number, const std::string& basis,
-               const std::string& potential) {
+            [](Kind* self, int atomic_number, const std::string& basis, const std::string& potential) {
                 if (atomic_number < 1 || atomic_number > 118)
-                    throw std::invalid_argument(
-                        "atomic_number must be in 1..118");
+                    throw std::invalid_argument("atomic_number must be in 1..118");
                 auto element = static_cast<molrs::Element>(atomic_number);
-                new (self) Kind(element, GaussianBasis(element, basis),
-                                GthPotential(element, potential));
+                new (self) Kind(element, GaussianBasis(element, basis), GthPotential(element, potential));
             },
             nb::arg("atomic_number"), nb::arg("basis"), nb::arg("potential"))
-        .def_prop_ro("atomic_number",
-                     [](const Kind& k) { return static_cast<int>(k.element); });
-    nb::class_<Summary>(
+        .def_prop_ro("atomic_number", [](const Kind& k) { return static_cast<int>(k.element); });
+    bind_energy_result(m);
+    nb::class_<Summary, ATV::electronic::EnergyResult>(
         m, "GpwResult",
-        "Independent SCF snapshot. Multi-k eps_k and eps_k_beta are in Ha. f_k "
+        "Independent SCF or frozen projection snapshot. For GAPW, energy_ha contains only the local correction. "
+        "Multi-k eps_k and eps_k_beta are in Ha. f_k "
         "and f_k_beta are empty for fixed occupations.")
-        .def_ro("e_total", &Summary::e_total, "Total energy in Hartree.")
-        .def_ro("e_disp", &Summary::e_disp,
-                "Dispersion contribution included in e_total, in Hartree.")
-        .def_ro("converged", &Summary::converged, "Whether the SCF converged.")
+        .def_ro("gapw_centers", &Summary::gapw_centers,
+                "Frozen populations and Hartree terms in atom order. Empty for GPW.")
+        .def_ro("e_disp", &Summary::e_disp, "Dispersion contribution included in energy_ha, in Hartree.")
         .def_ro("mulliken_spin", &Summary::mulliken_spin,
                 "Alpha minus beta Mulliken populations in electrons, in atom "
                 "order. Empty for RKS.")
@@ -393,8 +568,18 @@ void bind_gpw(nb::module_& m) {
         .def_ro("f_k_beta", &Summary::f_k_beta)
         .def_ro("fixed_rks_columns", &Summary::fixed_rks_columns,
                 "Doubly occupied columns per fixed RKS mesh point. Empty for "
-                "Gamma-only, UKS or smeared calculations.")
-        .def_ro("iters", &Summary::iters, "SCF iteration count.");
+                "Gamma-only, UKS or smeared calculations.");
+    nb::class_<RpaResult>(m, "GpwRpaResult", "Direct RPA snapshot. Energies and roots in Hartree.")
+        .def_ro("e_corr", &RpaResult::e_corr)
+        .def_ro("e_scf", &RpaResult::e_scf)
+        .def_ro("e_total", &RpaResult::e_total)
+        .def_ro("tr_A", &RpaResult::tr_A)
+        .def_ro("n_occ", &RpaResult::n_occ)
+        .def_ro("n_virt", &RpaResult::n_virt)
+        .def_ro("ri", &RpaResult::ri)
+        .def_ro("n_kpts", &RpaResult::n_kpts)
+        .def_ro("omega_ha", &RpaResult::omega_ha);
+
     bind_method<GpwDft>(m, "GpwDft");
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
     bind_method<ATV::cuda::gpw::GpwDft>(m, "CudaGpwDft");
@@ -435,32 +620,33 @@ void bind_gpw(nb::module_& m) {
         .def_ro("n_bands", &DosResult::n_bands);
     nb::class_<Bands>(m, "GpwBands", "Frozen bands on a fractional k path.")
         .def(nb::init<>())
-        .def_rw("n_bands", &Bands::n_bands)
-        .def_rw("kfrac", &Bands::kfrac,
-                "Fractional path points. compute rejects nonfinite coordinates "
-                "before SCF and reports the zero-based point index.")
+        .def("set_n_bands", &Bands::set_n_bands, nb::arg("count"), "Lowest bands reported at each point (default 12).")
+        .def_prop_ro("n_bands", &Bands::n_bands)
+        .def("set_path", &Bands::set_path, nb::arg("kfrac"),
+             "Follow explicit fractional points. A nonfinite coordinate is refused with the zero-based point index.")
+        .def_prop_ro("kfrac", &Bands::kfrac, "Fractional path points.")
         .def("set_diamond_path", &Bands::set_diamond_path, nb::arg("n_seg") = 4,
              "Use n_seg samples per segment including both endpoints.")
-        .def(
-            "compute", compute_spectrum<Bands>, nb::arg("method"),
-            nb::arg("frame"),
-            "Run SCF on a built method and return an independent BandsResult.");
-    nb::class_<Dos>(m, "GpwDos",
-                    "Mesh Gaussian DOS. Set use_method_k_list to preserve "
-                    "explicit quadrature.")
+        .def("compute", compute_spectrum<Bands>, nb::arg("method"), nb::arg("frame"),
+             "Run SCF on a built method and return an independent BandsResult.");
+    nb::class_<Dos>(m, "GpwDos", "Gaussian DOS on a k mesh.")
         .def(nb::init<>())
-        .def_rw("k_mesh", &Dos::k_mesh)
-        .def_rw("n_bands", &Dos::n_bands)
-        .def_rw("sigma_ha", &Dos::sigma_ha)
-        .def_rw("n_bins", &Dos::n_bins)
-        .def_rw("e_min_ha", &Dos::e_min_ha)
-        .def_rw("e_max_ha", &Dos::e_max_ha)
-        .def_rw("use_method_k_list", &Dos::use_method_k_list)
-        .def("compute", compute_spectrum<Dos>, nb::arg("method"),
-             nb::arg("frame"),
+        .def("set_k_points", &Dos::set_k_points, nb::arg("mesh").none(),
+             "MonkhorstPack mesh given to the method (default 2x2x2); None keeps the k points of the method.")
+        .def_prop_ro("k_points", &Dos::k_points)
+        .def("set_n_bands", &Dos::set_n_bands, nb::arg("count").none(),
+             "Lowest bands per k point; None (default) takes the full spectrum.")
+        .def_prop_ro("n_bands", &Dos::n_bands)
+        .def("set_broadening", &Dos::set_broadening, nb::arg("sigma_ha"), "Gaussian width [Ha] (default 0.025).")
+        .def_prop_ro("sigma_ha", &Dos::sigma_ha)
+        .def("set_energy_axis", &Dos::set_energy_axis, nb::arg("n_bins"), nb::arg("window_ha") = nb::none(),
+             "Number of bins (default 200) and the window [Ha]; without a window it follows from the levels.")
+        .def_prop_ro("n_bins", &Dos::n_bins)
+        .def_prop_ro("window_ha", &Dos::window_ha)
+        .def("compute", compute_spectrum<Dos>, nb::arg("method"), nb::arg("frame"),
              "Run SCF on a built method and return an independent DosResult.");
-    m.def("integrate_gpw_dos_to", &integrate_dos_to, nb::arg("energy_ha"),
-          nb::arg("dos"), nb::arg("cutoff_ha"),
+    m.def("integrate_gpw_dos_to", &ATV::cpu::electronic::integrate_dos_to, nb::arg("energy_ha"), nb::arg("dos"),
+          nb::arg("cutoff_ha"),
           "Integrate finite DOS samples on strictly increasing finite energies "
           "up to cutoff_ha by linear interpolation.");
 }

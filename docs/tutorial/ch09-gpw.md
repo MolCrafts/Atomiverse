@@ -34,19 +34,20 @@ cannot provide absent orbital flexibility; a large basis on a coarse grid
 can instead make forces noisy. Compatible pseudopotentials and valence
 bases remain part of the Hamiltonian definition.
 
-Set `ngrids` to the number of density grids and `rel_cutoff` (Ry) to select
-a grid for each Gaussian product. The default relative cutoff is 40 Ry.
-Atomiverse starts with one grid. Set `ngrids = 4` and pass 280 Ry to the
-constructor to use the CP2K 2026.2 default grid hierarchy. Successive levels
+`set_grid(levels, rel_cutoff_ry, progression_factor, commensurate)` sets the
+number of density grids and the relative cutoff (Ry, default 40) that selects
+a grid for each Gaussian product. With a cutoff in the
+constructor Atomiverse uses one grid; without one it uses 280 Ry and four
+levels, the CP2K 2026.2 default grid hierarchy. Successive levels
 divide the finest density cutoff by `progression_factor` at each step. For example, a 384 Ry cutoff
 and three levels give 384, 128 and 42⅔ Ry with the default factor of 3.
 
 To choose each coarser grid explicitly, pass its cutoff in Ry as the fourth
 constructor argument. For example, `GpwDft{kinds, 384.0, xc, {144.0, 72.0}}`
-creates the levels 384, 144 and 72 Ry. Set `rel_cutoff` to select where Gaussian
+creates the levels 384, 144 and 72 Ry. The relative cutoff selects where Gaussian
 products are evaluated. The density and XC calculations use the 384 Ry grid.
 
-Set `commensurate = true` to halve the point count on each axis from one
+Pass `commensurate = true` to halve the point count on each axis from one
 level to the next. The cutoff ratio is then four. With a 384 Ry cutoff,
 three levels and a 12 × 11 × 9.4 Bohr cell, the default CP2K FFTSG lengths
 give 80 × 72 × 60, 40 × 36 × 30 and 20 × 18 × 15 points.
@@ -60,7 +61,7 @@ change the numerical procedure, not the meaning of an electron density.
 ## Practice plan
 
 Begin with water at a fixed geometry and compatible oxygen and hydrogen
-data. Supply the hydrogen kind omitted in a short fragment. Verify what
+data. Verify what
 the selected nonperiodic treatment actually changes, and record the cell.
 
 At fixed orbital basis refine the density cutoff. Translate the whole
@@ -108,21 +109,22 @@ GPW follows the exact architecture of the other electronic-structure methods in
 this manual. The concrete method is `cpu::gpw::GpwDft` — a
 `cpu::Driver<gpw::Phase>` loop node (KS build → mix → diagonalize → density →
 check), Frame in / Frame out, the same shape as [`cpu::scf::RHF`](ch02-rhf.md).
-It owns per-element kinds, cutoff and XC as constructor identity, with SCF/grid
-controls as public members;
-`dft.run(frame)` writes the total energy to `frame.meta.get(kEnergy)` in eV and
-`dft.forces(frame)` additionally writes `kAtom_fx/fy/fz` in eV/Å.
+It owns per-element kinds, cutoff and XC as constructor identity, with
+checked `set_*` calls for the SCF and grid controls;
+`dft.calc_energy(frame)` writes the total energy to `frame.meta.get(kEnergy)` in eV and
+`dft.calc_forces(frame)` additionally writes `kAtom_fx/fy/fz` in eV/Å.
 
 For Born–Oppenheimer outer-loop use (Evaluate, MD, Minimize), mount `GpwDft`
 directly on the parent Driver. It runs on the parent's Runtime, accumulates
 energy/forces, and assembles stress when the parent plan consumes it.
-`cpu::gpw::GPWEvaluator` remains for electronic propagators and callers
-awaiting migration; examples using that wrapper show the transitional path.
+`cpu::gpw::GPWEvaluator` wraps a `GpwDft` as an evaluator component; the
+electronic propagators (Car–Parrinello, XL-BOMD, second-generation
+Car–Parrinello) attach to it.
 
 ## A GPW water calculation
 
 For a complete program see `examples/cpp/10_gpw.cpp`. To run the three
-blocks below, include `atomiverse/cpu/gpw/gpw_solver.h` and place them
+blocks below, include `atomiverse/cpu/gpw/gpw.h` and place them
 in order inside `main()`.
 
 **Step 1 — build the Frame.** GPW reads `frame.span(kAtom_atomic_number)` as the atomic number
@@ -163,28 +165,27 @@ The `q6`/`q1` suffixes are the valence electron counts the pseudopotential keeps
 (6 for oxygen, 1 for hydrogen) — the core is replaced by the GTH form.
 
 **Step 3 — construct and run.** `GpwDft` takes the kinds, the density cutoff
-and the functional in its constructor; SCF/grid knobs are public members (no
-public Config bag):
+and the functional in its constructor; setters change the other
+parameters:
 
 ```cpp
 cpu::gpw::GpwDft dft{{O, H},
                      400.0,                   // real-space grid resolution [Ry]
-                     cpu::xc::XCType::PBE};  // PADE (LDA) or PBE (GGA)
-dft.max_iter    = 200;
-dft.tol         = 1e-7;
-dft.residual_tol = 1e-5;
-dft.mix         = 0.3;
-dft.nonperiodic = true;                    // isolated: Martyna-Tuckerman electrostatics
+                     cpu::xc::XCType::PBE};
+dft.set_max_iter(200);
+dft.set_convergence(1e-7);
+dft.set_mixing(0.3);
+dft.set_nonperiodic(true);  // isolated: Martyna-Tuckerman electrostatics
 
 dft.build(f);                              // fail-fast validation
-const cpu::gpw::GpwResult& r = dft.run(f); // kEnergy now set (eV)
+const cpu::gpw::GpwResult& r = dft.calc_energy(f); // kEnergy now set (eV)
 
-const double e_ha = r.e_total;             // total energy (Hartree)
+const double e_ha = r.energy_ha;             // total energy (Hartree)
 const bool   ok   = r.converged;
-const int    n    = r.iters;
+const int    n    = r.iterations;
 ```
 
-Set `nonperiodic = false` for a periodic cell. Use `dft.forces(f)` to
+Leave out `set_nonperiodic` for a periodic cell. Use `dft.calc_forces(f)` to
 request forces with the SCF calculation.
 
 ### How DIIS stops
@@ -192,9 +193,9 @@ request forces with the SCF calculation.
 The first KS build establishes the energy reference. On later builds,
 GPW keeps the current density when **both** of these strict tests pass.
 
-- The absolute change in energy is below `tol` in Hartree.
+- The absolute change in energy is below `tol` in Hartree. `set_convergence(tol, residual)` sets both limits.
 - Every entry of $X^\dagger(HPS-SPH)X$ has magnitude below
-  `residual_tol` in Hartree, across all spins and k-points. Here $X$
+  `residual` in Hartree, across all spins and k-points. Here $X$
   orthonormalizes the retained basis, so $X^\dagger S X=I$.
 
 When both tests pass, the method skips mixing, diagonalization and the
@@ -210,7 +211,7 @@ roundoff amplification when residuals are nearly dependent. If the
 shifted solve fails, DIIS keeps the latest physical Hamiltonian.
 The stopping thresholds stay the same.
 
-Check `r.converged` before using derivatives. The count `r.iters` includes
+Check `r.converged` before using derivatives. The count `r.iterations` includes
 the last KS build. Reaching `max_iter` alone does not establish convergence.
 
 ### Periodic GPW on CUDA
@@ -220,7 +221,7 @@ enabled. It runs periodic H₂ with one occupied orbital and prints the
 number of completed KS builds and the energy in Hartree.
 
 ```cpp
-#include "atomiverse/cuda/gpw/gpw_solver.cuh"
+#include "atomiverse/cuda/gpw/gpw.cuh"
 #include <iostream>
 
 int main() {
@@ -234,16 +235,15 @@ int main() {
         frame.span(kAtom_z)[i] = 6.0 * units::kBohrInAngstrom;
     }
     const auto h = molrs::Element::H;
-    cuda::gpw::GpwDft method{
+    ATV::cuda::gpw::GpwDft method{
         {{h, cpu::gpw::GaussianBasis(h, "DZV-GTH-PADE"),
           cpu::gpw::GthPotential(h, "GTH-PADE-q1")}},
         80.0, cpu::xc::XCType::PADE};
-    method.nonperiodic = false;
     method.build(frame);
-    const auto& result = method.run(frame);
+    const auto& result = method.calc_energy(frame);
     if (!result.converged)
         return 1;
-    std::cout << result.iters << " builds, " << result.e_total << " Ha\n";
+    std::cout << result.iterations << " builds, " << result.energy_ha << " Ha\n";
 }
 ```
 
@@ -252,8 +252,9 @@ at a time and keeps at most two chunks in flight. The device freezes the
 accepted orbitals, density, mixing history and metrics at the first stop.
 A conditional graph skips later KS builds. At most seven extra orbital
 solves can run in scratch storage, even for a large `max_iter`.
-`result.iters` counts only completed iterations through the stop.
-Set `ATV_GPW_CUDA_TRACE=1` to print those records in order as chunks finish.
+`result.iterations` counts only completed iterations through the stop.
+Set `ATV_GPW_CUDA_TRACE=1` to log those records (logger `gpw`, level info) in
+order as chunks finish.
 Driver energy and energy change use eV. The SCF thresholds and
 commutator residual use Hartree.
 
@@ -289,16 +290,14 @@ The three electronic-structure families share the outer Driver interface:
 
 | concrete method | basis | electrostatics | chapter |
 |---|---|---|---|
-| `RHF` / `UHF` / `RKS` / `UKS` | Gaussian | analytic ERIs | [2](ch02-rhf.md)–[6](ch06-hybrid-dft.md) |
-| `PW` | plane wave | reciprocal-space FFT | [8](ch08-plane-wave.md) |
-| `GpwDft` | Gaussian + grid | grid FFT (Poisson) | 9 (this) |
+| `RHF` / `UHF` / `RKS` / `UKS` | Gaussian | analytic ERIs | [Hartree–Fock](ch02-rhf.md) to [Hybrid Functionals](ch06-hybrid-dft.md) |
+| `PW` | plane wave | reciprocal-space FFT | [Plane Waves](ch08-plane-wave.md) |
+| `GpwDft` | Gaussian + grid | grid FFT (Poisson) | this chapter |
 
 Each concrete method owns its electronic loop and writes Frame energy through
-`run(frame)`. Mount it on the parent's force phase for Born–Oppenheimer MD or
+`calc_energy(frame)`. Mount it on the parent's force phase for Born–Oppenheimer MD or
 geometry optimization; the parent requests forces/stress and the nested method
-accumulates those quantities. `GPWEvaluator` is retained for electronic
-propagators and unmigrated callers. No public `role()` / `capabilities()`
-inspection is required.
+accumulates those quantities.
 This is "swap the evaluator, keep the driver" ([Comparing Models](ch15-cross-method.md))
 paying off for a *third* electronic-structure family.
 
@@ -324,19 +323,23 @@ atoms.insert("x", np.array([5.0, 5.7586, 4.2414]))
 atoms.insert("y", np.full(3, 5.0))
 atoms.insert("z", np.array([5.0, 5.5043, 5.5043]))
 frame["atoms"] = atoms
-kinds = [Kind(8, "DZVP-MOLOPT-GTH", "GTH-PBE-q6"),
-         Kind(1, "DZVP-MOLOPT-GTH", "GTH-PBE-q1")]
-dft = GpwDft(kinds, 400, "PBE", nonperiodic=True, ngrids=4,
-             rel_cutoff=60, eps_default=1e-12, tol=1e-7, max_iter=200, mix=0.3)
+kinds = [Kind(8, "DZVP-MOLOPT-GTH", "GTH-PBE-q6"), Kind(1, "DZVP-MOLOPT-GTH", "GTH-PBE-q1")]
+dft = GpwDft(kinds, 400, "PBE")
+dft.set_nonperiodic(True)
+dft.set_grid(4, rel_cutoff_ry=60)
+dft.set_eps_default(1e-12)
+dft.set_convergence(1e-7)
+dft.set_max_iter(200)
+dft.set_mixing(0.3)
 dft.build(frame)
-forces = dft.forces(frame)
+forces = dft.calc_forces(frame)
 assert dft.last_result.converged
-print(dft.last_result.e_total, forces)  # Ha and eV/Å
+print(dft.last_result.energy_ha, forces)  # Ha and eV/Å
 ```
 
 The example uses a closed-shell Γ calculation. For an unrestricted
-calculation set `n_alpha` and `n_beta` to the valence populations of the
-two spins. See the [DFT roadmap](../roadmap/dft.md) for the supported
+calculation pass the valence populations of the two spins to
+`set_spin(n_alpha, n_beta)`. See the [DFT roadmap](../roadmap/dft.md) for the supported
 combinations of spin, k-point sampling, functionals and derivatives.
 
 For the periodic plane-wave method GPW builds on, see
@@ -345,49 +348,15 @@ see [Density Functional Theory](ch05-kohn-sham-dft.md).
 
 The example gives −17.21234134 Ha against CP2K 2026.2 at −17.21233715 Ha.
 By default, isolated calculations clip Gaussian products at each grid face.
-For a comparison with CP2K Quickstep in a small cell, set
-`mt_wrap_products=True` alongside `nonperiodic=True`. This sums tails
+For a comparison with CP2K Quickstep in a small cell, call
+`set_nonperiodic(True, wrap_products=True)`. This sums tails
 across faces while retaining only home-cell orbital pairs and the isolated
 Poisson kernel. The default periodic solver sums tails and includes image
-pairs. The Python grid defaults are `ngrids=1` and `rel_cutoff=40` Ry.
+pairs.
 
-Analytic forces must match finite differences; a known pitfall is
-`local_pp_on_grid` (member on `GpwDft`) — energy and gradient both read it
-(see `cpu/gpw/internal/local_pp.h`).
-
-The manual has now presented the two great basis families of electronic
-structure. The molecular chapters ([Hartree–Fock Theory](ch02-rhf.md) through
-[Hybrid Functionals](ch06-hybrid-dft.md)) used **atom-centered Gaussians** — compact,
-few functions per atom, but the two-electron Coulomb term costs formally
-$\mathcal{O}(N^4)$ integrals. [Plane Waves](ch08-plane-wave.md) used **plane waves** —
-a uniform basis that makes the Hartree potential an $\mathcal{O}(N \log N)$ FFT,
-but needs hundreds of functions per atom.
-
-**GPW — Gaussian and Plane Waves** — is the method that takes the best of each.
-It is the electronic-structure engine behind CP2K's *Quickstep*, and Atomiverse
-reproduces its numbers for the same input.
-
-> **The GPW idea.** Keep the *wavefunction* in a small Gaussian basis, but
-> represent the *density* on a uniform real-space grid. The Kohn-Sham matrix is
-> built in the Gaussian basis (like [Density Functional Theory](ch05-kohn-sham-dft.md)); the Hartree and
-> exchange-correlation potentials are evaluated on the grid by FFT (like
-> [Plane Waves](ch08-plane-wave.md)). A dual representation, bridged by mapping the Gaussian
-> density onto the grid and back.
-
-You will learn:
-
-1. **The concept** — the dual Gaussian/grid representation and why it scales
-   better than pure Gaussians for the electrostatics.
-2. **The representation** — the `GpwDft` Driver node (Frame in / Frame out),
-   mounted directly into outer drivers for Born–Oppenheimer work, with
-   `GPWEvaluator` retained for electronic propagators and unmigrated callers.
-3. **The C++ API** — `Element`, `Kind`, `GpwDft` (kinds + public members), and `run(frame)`,
-   walked through for an isolated water molecule.
-4. **The expected result** — comparison with CP2K Quickstep at the recorded
-   basis/grid settings and tolerances.
-5. **The validation** — against CP2K, and the honest experimental scope.
-6. **The recurring pattern** — an electronic method that drops into the same
-   Evaluate / MD / Minimize drivers as the Gaussian and plane-wave ones.
+`set_local_pp_on_grid` chooses whether the short-range local GTH term is
+integrated on the grid (default) or analytically. Energy and forces use the
+same choice, and the forces must match finite differences.
 
 GPW needs FFTW3. Configure CMake with `-DATV_BUILD_HF=ON`,
 `-DATV_BUILD_PW=ON` and `-DATV_BUILD_GPW=ON`.
@@ -395,7 +364,7 @@ GPW needs FFTW3. Configure CMake with `-DATV_BUILD_HF=ON`,
 ## Reference comparison
 
 The isolated water calculation uses a 1 mHa energy tolerance against
-the CP2K value in `regressions/gpw/rks/REFERENCE.md`. For a closer look,
+the CP2K value in [`gpw/rks/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/rks/REFERENCE.md). For a closer look,
 compare the energy terms in `GpwResult`, including `e_kinetic`,
 `e_nonlocal` and `e_xc`. The SCF energy threshold controls the change
 between iterations within a solve. It does not bound the difference
@@ -404,28 +373,19 @@ between two programs.
 ## Matched GPW validation
 
 The isolated water example uses a CP2K reference of −17.21233714 Ha.
-For periodic systems, `benchmarks/periodic/bench_gpw.py` compares total
+For periodic systems, [`benchmarks/periodic/bench_gpw.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/periodic/bench_gpw.py) compares total
 energy, every Cartesian force and the three diagonal stresses with CP2K
 Quickstep. The H₂, H₃ and Si₄ decks cover Γ and k-point sampling.
 The inputs, units and tolerances are recorded in
-`regressions/gpw/pbe-family/REFERENCE.md`. Mixing algorithms can take
+[`gpw/pbe-family/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/pbe-family/REFERENCE.md). Mixing algorithms can take
 different numbers of iterations to reach the same physical state.
 
 ## Frozen bands and Gaussian DOS
 
-With GPW and benchmarks enabled in a build directory named `build`, run
-these Si comparisons from the repository root.
-
-```bash
-python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft si-path si-weighted uks-mesh
-```
-
-Each native and Python record reports the SCF step count in `iterations`.
-The first case converges a density on a 2 × 2 × 2 mesh, then solves the
-frozen Hamiltonian at 16 path points. `Bands::set_diamond_path(4)` counts
-both endpoints of each segment. CP2K counts three intervals. The other
-two cases use the SCF mesh itself. Set `Dos::use_method_k_list` to keep
-explicit weights. Otherwise a successful DOS calculation replaces the
+Converge a density on a mesh, then solve the frozen Hamiltonian at the path
+points. `Bands::set_diamond_path(4)` counts
+both endpoints of each segment. CP2K counts three intervals. `Dos::set_k_points(std::nullopt)` keeps
+the k points of the method. Otherwise a successful DOS calculation replaces the
 method mesh with a uniform cubic one. Exceptions restore the input mesh.
 
 Read energies in Hartree and the DOS in states per Hartree. Spin rows
@@ -438,28 +398,15 @@ See the [spectral checks](../roadmap/dft.md) for coverage and limits.
 ### Sodium with a compact local pseudopotential
 
 For Na GTH-PBE-q9 the local radius is only 0.18 bohr. At 150 Ry the
-density grid resolves the short-range potential poorly. Pass
-`local_pp_on_grid=False` to `gpw.GpwDft` to integrate this term analytically.
-The default is `True`. With periodic k-points the analytic option uses
+density grid resolves the short-range potential poorly. Call
+`set_local_pp_on_grid(False)` to integrate this term analytically. With periodic k-points the analytic option uses
 the same screened Gaussian products for the SCF density and frozen bands.
-Keep `ngrids=1` for band paths. DOS uses the weighted SCF mesh.
+Keep a single density grid for band paths. DOS uses the weighted SCF mesh.
 
-With `degauss_ry=0.02` the restricted diagonalization starts with fractional
+With `set_smearing("fermi_dirac", width_ry=0.02)` the restricted diagonalization starts with fractional
 occupations at one chemical potential across the mesh. This keeps a
 degenerate shell equally occupied even in the first density. The first
 energy includes the electronic entropy. Check convergence before using it.
-
-From the source checkout with the Python extension installed, compare both
-path lengths and the mesh against CP2K at 150 and 600 Ry.
-
-```sh
-python3 -m benchmarks.periodic.gpw_spectra python na-path na-long-path na-mesh na-fine-path na-fine-long-path na-fine-mesh
-```
-
-Check `matched_failures` for each case. At 150 Ry a second run sets
-`local_pp_on_grid=True`. The `historical_freeze` check requires its
-`grid_energy_ha` to match −92.126330608378 Ha within 0.001 Ha on paths
-and 0.0001 Ha on the mesh.
 
 ### Spectra from a Python Frame
 
@@ -479,21 +426,23 @@ frame.box = molpy.Box.ortho(cell)
 atoms = molpy.Block()
 atoms.insert("atomic_number", np.full(4, 14, dtype=np.uint32))
 atoms.insert("mass", np.full(4, 28.085))
-scaled = np.array([[0, 0, 0], [.5, .5, .5], [.5, 0, .25], [0, .5, .75]])
+scaled = np.array([[0, 0, 0], [0.5, 0.5, 0.5], [0.5, 0, 0.25], [0, 0.5, 0.75]])
 for name, column in zip("xyz", (scaled * cell).T):
     atoms.insert(name, column.copy())
 frame["atoms"] = atoms
 
 si = gpw.Kind(14, "DZVP-MOLOPT-GTH", "GTH-PBE-q4")
-method = gpw.GpwDft([si], 150, "PBE", k_mesh=(2, 2, 2), eps_default=1e-7)
+method = gpw.GpwDft([si], 150, "PBE")
+method.set_k_points(gpw.MonkhorstPack((2, 2, 2)))
+method.set_eps_default(1e-7)
 method.build(frame)
 bands = gpw.Bands()
 bands.set_diamond_path(4)
 path = bands.compute(method, frame)
 mesh = method.last_result
 dos = gpw.Dos()
-dos.use_method_k_list = True
-dos.n_bins = 400
+dos.set_k_points(None)  # the mesh of the method
+dos.set_energy_axis(400)
 curve = dos.compute(method, frame)
 assert path.scf_converged and curve.scf_converged
 mesh = method.last_result
@@ -504,42 +453,39 @@ print(path.gap_ha, electrons, curve.n_elec_to_vbm)
 To inspect a full Γ-centered mesh, reuse the silicon cell above.
 
 ```python
-centered = gpw.GpwDft(
-    [si], 100, "PBE", k_mesh=(1, 1, 2),
-    k_gamma_centered=True, k_time_reversal=False,
-)
+centered = gpw.GpwDft([si], 100, "PBE")
+centered.set_k_points(gpw.MonkhorstPack((1, 1, 2), gamma_centered=True, time_reversal=False))
 centered.build(frame)
-result = centered.run(frame)
+result = centered.calc_energy(frame)
 assert result.converged
 print(result.k_frac, result.k_weights)  # z = 0 and 0.5, weights [0.5, 0.5]
 ```
 
-By default, `k_gamma_centered=False` gives the ordinary Monkhorst–Pack
-mesh and `k_time_reversal=True` combines inversion pairs. On this mesh,
+By default, `gamma_centered=False` gives the ordinary Monkhorst–Pack
+mesh and `time_reversal=True` combines inversion pairs. On this mesh,
 the ordinary points at z = ±0.25 reduce to z = −0.25 with weight 1.
 Centering shifts even axes by half a mesh spacing. Both centered points
 here are their own inverses modulo a reciprocal lattice vector, so folding
-leaves their weights unchanged. Explicit `k_points` and `k_point_weights`
-override the mesh and keep every point. Leave centering off for explicit lists.
+leaves their weights unchanged. A `gpw.KPointList` keeps every point.
 
-For a custom path, set `bands.kfrac = [(0, 0, 0), (.5, 0, .5)]` before
-calling `compute`. A nonfinite coordinate raises `ValueError` before SCF
+For a custom path, call `bands.set_path([(0, 0, 0), (.5, 0, .5)])` before
+`compute`. A nonfinite coordinate raises `ValueError`
 and identifies the point by its zero-based index.
 
-For an explicit mesh, pass `k_points=[(0, 0, 0), (.25, .25, .25)]`
-and `k_point_weights=[1, 3]` to `GpwDft`. The path stays separate from
+For an explicit mesh, pass
+`gpw.KPointList([(0, 0, 0), (.25, .25, .25)], weights=[1, 3])` to `set_k_points`. The path stays separate from
 that quadrature. With fixed occupations the mesh's `f_k` is empty.
 For a restricted fixed-fill mesh, `fixed_rks_columns` counts doubly occupied
 orbitals at each point. It is empty for Γ-only, unrestricted or smeared
 calculations. The Gaussian integral `n_elec_to_vbm` includes only half of
 each peak centered at the VBM and can differ from the electron count.
-Set `degauss_ry` to a positive width in Ry for Fermi–Dirac occupations.
-For collinear spin use `n_alpha` and `n_beta` (both positive for bands).
+Call `set_smearing("fermi_dirac", width_ry)` for Fermi–Dirac occupations.
+For collinear spin call `set_spin` (both counts positive for bands).
 Read alpha or restricted levels from `eps_k` and beta from `eps_k_beta`.
 The corresponding path arrays are `eigenvalues_ha` and
 `eigenvalues_beta_ha`. Use a periodic orthorhombic cell and a single grid.
 DOS needs a multi-point mesh or an explicit point list. Tighten
-`residual_tol` along with the SCF energy tolerance `tol` when comparing
+both thresholds of `set_convergence` when comparing
 frozen levels to SCF eigenvalues.
 
 With fixed occupations, requesting only occupied bands still gives the
@@ -551,6 +497,130 @@ this case says nothing about metallicity.
 `gpw.integrate_dos_to` accepts finite samples on any strictly increasing
 energy grid. It integrates each linear segment through the cutoff.
 For example, `gpw.integrate_dos_to([0, 1, 3], [0, 2, 6], 3)` returns 9.
+
+## Frozen GAPW one-center electrostatics
+
+Use `atv.gpw.GpwDft` with `density_treatment="GAPW"` to evaluate the local Hartree correction
+when you already have projected hard and soft density matrices for a real
+Γ-point state. It does not build projectors, solve for orbitals, or evaluate
+forces. Keep this correction separate from a smooth GTH calculation. The
+smooth-grid Hartree and compensation coupling, exchange–correlation, and
+other core terms would have to use the same GAPW density decomposition.
+
+The following example represents one electron with density
+$e^{-r^2}/\pi^{3/2}$ in the hard expansion. The compensating Gaussian has
+exponent 4 and the core charge is zero. Subtracting the two Gaussian self
+energies gives $-1/\sqrt{2\pi}$ Ha.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(10)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
+atoms.insert("tag", np.array([7], dtype=np.int32))
+for axis in "xyz":
+    atoms.insert(axis, np.array([5.0]))
+frame["atoms"] = atoms
+
+density = molpy.Block()
+for key, value in (("tag", 7), ("i", 0), ("j", 0)):
+    density.insert(key, np.array([value], dtype=np.int32))
+density.insert("hard", np.array([4 / np.sqrt(np.pi)]))
+density.insert("soft", np.array([0.0]))
+frame["gapw"] = density
+
+kind = atv.gpw.GapwKind(
+    atomic_number=1,
+    shells=[(0, 0.5)],
+    core_charge=0.0,
+    core_exponent=1.0,
+    compensation_exponent=4.0,
+    compensation_lmax=0,
+)
+method = atv.gpw.GpwDft([], 600, "PBE", density_treatment="GAPW")
+method.set_gapw_augmentation([kind], radial_points=160)
+method.build(frame)
+result = method.calc_energy(frame)
+assert abs(result.energy_ha + 1 / np.sqrt(2 * np.pi)) < 1e-10
+print(result.gapw_centers[0].monopole, frame.meta["energy"])
+```
+
+The default `density_treatment="GPW"` expects smooth GTH kinds and refuses
+a `gapw` block. For frozen GAPW the GTH list may be empty. The grid cutoff
+and functional are constructor settings for the smooth calculation and
+do not enter this integral. Supply the one-center basis before `build`,
+and build again after changing it or the atom species. Each call reads
+the current projection. The result reports only the local sum in
+`energy_ha`, with `iterations == 0` and `converged == False`. There is no
+SCF reference for orbital properties, forces or stress. This correction
+alone cannot give an all-electron GAPW total energy.
+
+For a standalone evaluation, `atv.gpw.GapwAugmentation([kind])` takes the
+same Frame directly through `calc_energy(frame)` and returns the correction
+as a scalar in Ha. Its `centers` correspond to `result.gapw_centers`.
+
+Supply one `GapwKind` per atomic number. List primitive shells in order
+as $(l,a)$ with $0\le l\le3$ and positive $a$ in bohr$^{-2}$, up to
+128 functions per kind. A function is $r^l e^{-ar^2}Y_{lm}$ without a
+radial normalization factor. The real harmonics have unit angular norm
+and order $0,+1,-1,+2,-2,\ldots$ (cosine then sine, with positive
+$x$ and $y$ for the two transverse p functions). The compensation cutoff
+is the effective maximum $L$ for this kind, from zero through $2l_{\max}$.
+Both profile exponents are positive in bohr$^{-2}$. Give the core charge
+as a nonnegative magnitude in electrons.
+
+For each atom, store the complete lower triangle once, including zeros.
+Each row of `gapw` gives an atom tag and zero-based function indices
+$i\ge j$ (int32), and two float64 coefficients `hard` and `soft`
+in atomic units. Sum spins first and keep off-diagonals undoubled.
+The method matches tags regardless of row order. The `gapw_centers` snapshot
+follows atom order and retains the last successful result if unit conversion
+fails. For reduced LJ units, supply the reference mass, length and energy
+with their identity. Each entry gives the positive-electron populations
+`hard` and `soft`, the analytic electronic difference `monopole`
+in electrons, and the four energy terms in Ha. Python publishes the
+correction in Frame units only if `energy` is absent, preserving any
+earlier total. Always use the return value in Ha for repeated calls.
+
+### Local energy and compensation
+
+Following Lippert, Hutter and Parrinello, *Theor. Chem. Acc.* **103**,
+124–140 (1999), expand each product in real harmonics using Gaunt
+integrals. For a radial coefficient $f(r)=r^n e^{-a r^2}$ the moment is
+
+$$
+M_L[f]=\frac{4\pi}{2L+1}
+\frac{\Gamma((n+L+3)/2)}{2a^{(n+L+3)/2}}.
+$$
+
+For every compensated channel take the moment of $h-s$, subtract
+$\sqrt{4\pi}Z_{\rm eff}$ in channel 00, and multiply by
+$r^L e^{-\alpha_0 r^2}/M_L[r^L e^{-\alpha_0 r^2}]$ to form $c$.
+With negative Gaussian core $z$, let $H=h+z$ and $S=s+c$. Then
+
+$$
+E_{\rm 1c}=\tfrac12\sum_{A,L,m}\int_0^\infty
+(H V_L[H]-S V_L[S])r^2\,dr
+= e_h+e_z-e_s-e_0
+$$
+
+where the last expression sums the per-center terms. Equal electronic
+matrices leave a core contribution when the two widths differ.
+The potential splits at $r$ into the inner and outer charge integrals
+with kernel $4\pi r_<^L/[(2L+1)r_>^{L+1}]$. The inner integral uses
+the Boys function and the outer integral terminates because $n-L$ is
+even. For each $L$, tabulate the bilinear form on the Gauss–Chebyshev
+grid $r=(1+\cos t)/(1-\cos t)$ with $t=i\pi/(R+1)$, $1\le i\le R$.
+For $p$ distinct radial products this costs $O(Rp^2)$ once per species
+and $O(p^2)$ per atom and magnetic component. Only the isotropic channel
+contributes to the integrated populations. The angular normalization
+uses the 302-point Lebedev rule. Increase `radial_points` (2 to 4096)
+to check convergence for very tight or diffuse shells.
 
 ## Questions for reflection
 

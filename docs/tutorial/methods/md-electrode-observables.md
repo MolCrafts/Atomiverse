@@ -14,7 +14,11 @@ import molpy
 import numpy as np
 from atomiverse import units
 from atomiverse.md import (
-    MD, ChargeChargeAutocorr, ConstPotBO, ElastanceObserver, FixEfield,
+    MD,
+    ChargeChargeAutocorr,
+    ConstPotBO,
+    ElastanceObserver,
+    FixEfield,
 )
 from atomiverse.md.integrator import VelocityVerlet
 
@@ -31,7 +35,8 @@ frame.box = molpy.Box.cube(40.0)
 units.annotate(frame, "metal")
 
 bo = ConstPotBO(eta=1.0)  # inverse angstroms
-bo.add_electrode(1, 0.0).add_electrode(2, 1.0, eta=1.5)
+bo.add_electrode(1, 0.0)
+bo.add_electrode(2, 1.0, eta=1.5)
 corr = ChargeChargeAutocorr(bo, every=2, max_lag=2)
 response = ElastanceObserver(bo)
 sim = MD(device="cpu", units="metal")
@@ -47,8 +52,8 @@ print(corr.n_samples, corr.C0, corr.C_lag(1))  # 3, zero variance and covariance
 
 Keep the electrode geometry fixed. Configure all groups and neutrality
 before running. By default the electrode charges sum to zero. With
-`bo.global_electroneutrality = True` the sum also includes electrolyte
-charges. Set `bo.electroneutrality = False` to disable projection.
+`bo.set_neutrality("system")` the sum also includes electrolyte
+charges. `bo.set_neutrality("none")` disables the projection.
 A [prescribed group charge](md-constant-charge.md) also disables projection
 for all groups.
 The driver retains the live components locally. They cannot be serialized
@@ -79,15 +84,12 @@ requires a separate measurement.
 
 ## Other electrode observables
 
-> The archived regression commands below are historical.
-
 Analysis and bookkeeping Components for classical constant-potential electrode
 cells. They never solve electrode charges: they read whatever `kAtom_charge`
 holds on the Frame (typically after `cpu::md::ConstPotBO` has updated it at
 `pre_force`) and publish observables to component members and Frame meta. All
-are Components on `cpu::md::MD` (or `cpu::Evaluate`) — no Driver category, and
-no charge solve inside `KSpace*`. Parameters are constructor arguments; there is
-no `*Config` bag and no factory.
+are Components on `cpu::md::MD` (or `cpu::Evaluate`). Parameters are
+constructor arguments.
 
 - `cpu::CapacitanceChargeFluctuation` — `Observer`, default `end_of_step` @ +50,
   bound with `set_observer_ref`: differential and integral capacitance from
@@ -99,53 +101,40 @@ no `*Config` bag and no factory.
 
 Pass only imposed potentials to `ChargingWork`. Omit groups whose total charge
 is prescribed, as in [mixed control](md-constant-potential.md#mixed-control).
-The archived case also includes the section
-`thermo-integration-capacitance` (`REQUIRES KSPACE MD`, see `case.cmake`), which
-has no section on this page.
 
-Case: `ctest -R '^md/electrode-observables$'` — sources and oracle record in [`regressions/md/electrode-observables/`](../../../regressions/md/electrode-observables/). One section of the case per `##` heading below: `atv_regressions --case md/electrode-observables --section <name>`.
+Record of the comparison with the reference program: [`regressions/md/electrode-observables/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/electrode-observables).
 
 ## Common setup
 
-- **Build:** each section below requires only the `MD` module (CPU login shell
-  with `buildenv-gcc/2026.03-mpich`, as in the top-level build instructions).
-- **Oracle: literature** for every section. These are textbook identities for
-  constant-potential electrodes; LAMMPS core has no comparable named compute
-  (the pin host also lacked the ELECTRODE package) and no MetalWalls binary was
-  installed for a live twin, so the LAMMPS-first priority does not apply. Each
-  offline pin is the closed-form evaluation of the published formula on a
-  synthetic parallel-plate assignment. Never live MetalWalls or LAMMPS in ctest.
+- **Build:** `-DATV_BUILD_MD=ON`.
+- **Reference: literature** for every section. These are textbook identities for
+  constant-potential electrodes; each pin is the closed-form evaluation of the
+  published formula on a synthetic parallel-plate assignment.
 - **Units:** \(Q\) [e], \(\Psi\) [V], energy [eV], with
-  \(1\,e\cdot 1\,\mathrm{V} = 1\,\mathrm{eV}\).
-- **Performance: `perf_exempt`** for every section — each Component is
-  \(O(N)\) charge arithmetic on a toy system, and there is no MetalWalls or
-  LAMMPS twin binary for these named post-processes on the agent host, so a fair
-  wall ratio against an oracle binary is not applicable
-  (`ratio_atv_over_oracle` n/a, `within_10x` exempt). A fair twin would need a
-  MetalWalls analysis-script harness or a custom LAMMPS post-process with the
-  same inputs and constants.
+  \(1\,e\cdot 1\,\mathrm{V} = 1\,\mathrm{eV}\). Select `metal` units on the
+  driver; its default style is `lj`.
 - **MPI:** per-electrode / per-bin charge sums are all-reduced when a domain
-  decomposition is active (`owned_count` + `MPI_Allreduce`); energies use the
-  existing energy `Reduce`.
+  decomposition is active.
 - **Out of scope for all sections:** the electrode charge solve itself
-  (`ConstPotBO`, E1–E2 of the MetalWalls map), Coulomb / Gaussian-electrode
-  terms, and production electrolyte trajectories. The capability map is
-  [metalwalls-capability-map.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/metalwalls-capability-map.md) (E1 for charging work, E10 for
-  the observers).
+  (`ConstPotBO`), Coulomb / Gaussian-electrode
+  terms, and production electrolyte trajectories. The MetalWalls capability map is
+  [metalwalls-capability-map.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/metalwalls-capability-map.md).
 
 A production MD run puts the BO charge update ahead of the observers:
 
 ```cpp
-cpu::md::ConstPotBO bo(eta);           // [1/Å]
+const double psi_top = 1.0;            // [V]
+cpu::md::ConstPotBO bo(/*eta [1/Å]=*/2.0);
 bo.add_electrode(1, 0.0);              // type, Ψ [V]
 bo.add_electrode(2, psi_top);
-bo.electroneutrality = true;
+cpu::CapacitanceChargeFluctuation cap({1, 2}, /*T [K]=*/300.0, /*Ψ1 − Ψ2 [V]=*/-psi_top);
 
 cpu::md::MD sim;
+sim.set_units("metal");
 // … neighbor, Coulomb/PME, integrator …
 sim.on(md::Phase::pre_force).add_ref(bo, -50);
 sim.set_evaluator(cpu::electrodes::ChargingWork({1, 2}, {0.0, psi_top}));
-sim.set_observer_ref(cap);             // CapacitanceChargeFluctuation / PotentialProfile
+sim.set_observer_ref(cap);             // or a PotentialProfile
 sim.build();
 sim.run(frame, nsteps);
 ```
@@ -171,7 +160,7 @@ C_{\mathrm{int}} = \langle Q\rangle/\Delta\Psi
 \]
 
 in e/V on members and on Frame meta (`kCapacitanceDiff`,
-`kCapacitanceIntegral`). The gate pins the closed-form literature formula on a
+`kCapacitanceIntegral`). The check uses the closed-form literature formula on a
 four-sample synthetic \(Q\) series (proxy for a short const-pot MD charge
 trace).
 
@@ -225,20 +214,18 @@ If \(\Delta\Psi = 0\), the integral route is disabled (`C_int` = NaN; meta key
 | Primary electrode | type list index 0 → type **1** (left wall) |
 | Binding | `cpu::md::MD` with `VelocityVerlet{0.0}` and a zero `FixAddForce` as the energy source; observer at default `end_of_step` @ +50; one `run(frame, 1)` per sample after setting the wall totals |
 
-The archived physical example uses a rounded Boltzmann constant.
-
 \[
 \langle Q\rangle = 0.5\,\mathrm{e},\qquad
 \mathrm{Var}(Q) = 0.01\,\mathrm{e}^2,
 \]
 
 \[
-k_{\mathrm{B}}T = 8.617333262\times 10^{-5}\times 300 = 0.025851999786\,\mathrm{eV},
+k_{\mathrm{B}}T = 8.617333262145\times 10^{-5}\times 300 = 0.025851999786436\,\mathrm{eV},
 \]
 
 \[
-C_{\mathrm{diff}}^{\mathrm{pin}} = \frac{0.01}{0.025851999786}
-  = 0.38681727072485284\,\mathrm{e/V},\qquad
+C_{\mathrm{diff}}^{\mathrm{pin}} = \frac{0.01}{0.025851999786436}
+  = 0.386817270718336\,\mathrm{e/V},\qquad
 C_{\mathrm{int}}^{\mathrm{pin}} = 0.5\,\mathrm{e/V}.
 \]
 
@@ -255,7 +242,8 @@ assigns equal shares of each wall charge to four stationary atoms.
 ```python
 import molpy
 import numpy as np
-from atomiverse import CapacitanceChargeFluctuation, units
+from atomiverse import units
+from atomiverse.md import CapacitanceChargeFluctuation
 from atomiverse.md import MD, FixEfield
 from atomiverse.md.integrator import VelocityVerlet
 
@@ -291,7 +279,7 @@ setting it to zero leaves the integral metadata untouched and returns NaN
 for `cap.integral_capacitance`. Call `cap.reset()` to start a new sampling
 window with the same parameters.
 
-The archived C++ example uses reduced units.
+The same samples in C++:
 
 ```cpp
 cpu::CapacitanceChargeFluctuation obs(
@@ -300,16 +288,17 @@ cpu::CapacitanceChargeFluctuation obs(
     /*delta_psi_V=*/1.0);
 
 cpu::md::MD sim;
+sim.set_units("metal");
 sim.set_integrator(cpu::md::VelocityVerlet{0.0});
 sim.set_evaluator(cpu::md::FixAddForce{0.0, 0.0, 0.0, /*type=*/1});
 sim.set_observer_ref(obs);
 sim.build();
-for (int s = 0; s < 4; ++s) {
-    set_wall_total_Q(frame, QL[s], -QL[s]);
+for (const double Q : {0.4, 0.6, 0.4, 0.6}) {
+    for (int i = 0; i < 8; ++i)  // rows 0–3 left wall, 4–7 right wall
+        frame.span(kAtom_charge)[i] = (i < 4 ? Q : -Q) / 4.0;
     sim.run(frame, 1);
 }
 
-// Results in reduced units
 const double mean_Q = obs.mean_charge();
 const double var_Q  = obs.charge_variance();
 const double C_diff = obs.differential_capacitance();    // Var/(kB T)
@@ -317,18 +306,12 @@ const double C_int  = obs.integral_capacitance();        // mean_Q / ΔΨ
 // Frame meta: kCapacitanceDiff, kCapacitanceIntegral, kElectrodeCharge
 ```
 
-Files: `capacitance_charge_fluctuation.h` (public class),
-`src/cpu/observe/capacitance_charge_fluctuation.cpp` (sum \(Q\), moments, meta
-write-back), `frame_schema.h` (`kCapacitanceDiff`, `kCapacitanceIntegral`,
-`kElectrodeCharge`), unit tests in
-`tests/cpu/observe/test_capacitance_charge_fluctuation.cpp`.
-
-### Validation (oracle: literature)
+### Validation (reference: literature)
 
 Limmer et al., *J. Chem. Phys.* **139**, 184704 (2013) (charge-fluctuation
 \(C\)); Scalfi et al. (2020); MetalWalls analysis tools.
 
-| Quantity | Atomiverse gate / pin | Literature closed form | Tol | Notes |
+| Quantity | Atomiverse | Literature closed form | Tol | Notes |
 | -------- | --------------------: | ---------------------: | --- | ----- |
 | \(N\) samples | **4** | 4 | exact | synthetic series length |
 | \(\langle Q\rangle\) [e] | **0.5** | 0.5 | **1e-12** | mean of \(\{0.4,0.6,0.4,0.6\}\) |
@@ -338,18 +321,12 @@ Limmer et al., *J. Chem. Phys.* **139**, 184704 (2013) (charge-fluctuation
 | meta `kCapacitanceDiff` | same as \(C_{\mathrm{diff}}\) | same | **1e-12** | Frame write-back |
 | meta `kCapacitanceIntegral` | same as \(C_{\mathrm{int}}\) | same | **1e-12** | Frame write-back |
 
-The Python example uses `metal` units and the exact SI definitions of
-the Boltzmann constant and elementary charge. The archived C++ check
-uses reduced units with `k_B = 1`, giving `0.01 / 300`. The regression
-checks the rounded physical value above and the reduced and metal
-values independently to an absolute tolerance of `1e-14`.
-
 ### Limitations
 
 - **Primary electrode only for moments.** Capacitance moments use type-list
   index 0; other electrodes are summed for diagnostics (`total_charge(e)`,
   `kElectrodeCharge` pack ≤3) but do not enter \(\mathrm{Var}(Q)\).
-- **Synthetic pin, not a production trajectory.** The gate uses four
+- **Synthetic pin, not a production trajectory.** The check uses four
   hand-assigned \(Q\) samples — it validates algebra and electrode selection,
   not sampling quality, equilibration, or areal \(C\) of a real electrolyte.
 - **Population variance, no block error.** No running SEM, bootstrap, or
@@ -366,7 +343,7 @@ external circuit: \(E_{\mathrm{charge}} = -\sum_i \Psi_i Q_i\).
 `cpu::electrodes::ChargingWork` is a `Potential` that reads fixed per-type
 applied potentials \(\Psi\) [V] and current per-atom charges \(Q\) [e] from the
 Frame, and accumulates energy [eV] into `kEnergy` and the dedicated channel
-`kEnergyChargingWork`. It writes no nuclear forces. The gate pins the
+`kEnergyChargingWork`. It writes no nuclear forces. The check compares the
 closed-form MetalWalls / Scalfi identity on a fixed parallel-plate assignment
 to \(-0.4\) eV within \(1\times 10^{-12}\) eV.
 
@@ -385,9 +362,8 @@ Scalfi et al. (2020; arXiv:1911.09351 eq. 12) identify
 \(q^{\mathrm{T}}\Psi = Q_L\Delta\psi\) as that work for a symmetric
 two-electrode cell and place \(-\,q^{\mathrm{T}}\Psi\) in the
 constant-potential Boltzmann weight. This section pins only the second term;
-Coulomb \(V_c\) and the Born–Oppenheimer charge solve belong to the
-constant-potential regressions (`const-pot-bo-parallel-plate`,
-`const-pot-md-nvt-short`, …).
+Coulomb \(V_c\) and the Born–Oppenheimer charge solve are on the
+[constant-potential page](md-constant-potential.md).
 
 **Pin geometry** (symmetric parallel plate, fixed charges as a proxy for
 post-const-pot \(Q\)):
@@ -440,7 +416,8 @@ holds 0.4 e in magnitude, so the two contributions of −0.2 eV give −0.4 eV.
 ```python
 import molpy
 import numpy as np
-from atomiverse import ChargingWork, MD, VelocityVerlet
+from atomiverse.md import ChargingWork, MD
+from atomiverse.md.integrator import VelocityVerlet
 
 atoms = molpy.Block()
 atoms.insert("type_id", np.repeat(np.array([1, 2], dtype=np.uint32), 4))
@@ -501,6 +478,7 @@ for (int i = 4; i < 8; ++i) {
 frame.box = cpu::Box::cubic(20.0);
 
 cpu::Evaluate eval;
+eval.set_units("metal");
 eval.set_evaluator(
     cpu::electrodes::ChargingWork(/*types=*/{1, 2},
                                  /*psi_V=*/{0.5, -0.5}));  // V
@@ -512,23 +490,18 @@ const double e_cw  = frame.meta.get(kEnergyChargingWork);     // −0.4 eV
 ```
 
 On classical MD, bind the same Component after the const-pot charge update so
-\(Q\) on the Frame is current (see **Common setup**). Files: `charging_work.h`,
-`src/cpu/electrodes/charging_work.cpp` (launch: \(-\sum\Psi_i Q_i\), meta
-write), unit tests in `tests/cpu/electrodes/test_charging_work.cpp` (parallel
-plate, Scalfi form, ZeroEnergy clear).
+\(Q\) on the Frame is current (see **Common setup**).
 
-### Validation (oracle: literature)
+### Validation (reference: literature)
 
-`oracle_version`: MetalWalls JOSS 5(53) 2373 (2020) eq.6; Scalfi et al. PCCP 22
-10480 (2020) / arXiv:1911.09351 eq.12. Public path: `cpu::Evaluate` +
-`ChargingWork` only; tolerance absolute \(1\times 10^{-12}\) eV (exact rational
-arithmetic).
+MetalWalls JOSS 5(53) 2373 (2020) eq. 6; Scalfi et al. PCCP 22
+10480 (2020) / arXiv:1911.09351 eq. 12.
 
 | Quantity | Atomiverse / pin | Literature identity | Tol | Notes |
 | -------- | ---------------: | ------------------: | --- | ----- |
-| \(E_{\mathrm{charge}}\) (`kEnergy`) | **−0.4 eV** | **−0.4 eV** | **\(1\times 10^{-12}\) eV** | gate |
+| \(E_{\mathrm{charge}}\) (`kEnergy`) | **−0.4 eV** | **−0.4 eV** | **\(1\times 10^{-12}\) eV** | |
 | \(E_{\mathrm{charge}}\) (`kEnergyChargingWork`) | **−0.4 eV** | **−0.4 eV** | **\(1\times 10^{-12}\) eV** | dedicated channel |
-| Scalfi \(E = -Q_L\Delta\psi\) | −0.4 eV | \(Q_L=0.4\), \(\Delta\psi=1.0\) | \(1\times 10^{-12}\) eV | unit-test cross-check |
+| Scalfi \(E = -Q_L\Delta\psi\) | −0.4 eV | \(Q_L=0.4\), \(\Delta\psi=1.0\) | \(1\times 10^{-12}\) eV | |
 
 ### Limitations
 
@@ -536,10 +509,7 @@ arithmetic).
   assembled here; pair/PME/Gaussian-electrode terms live elsewhere.
 - **Type-keyed \(\Psi\).** Applied potentials are fixed per atom type at
   construction; re-tagging electrode membership mid-run is not supported.
-- **No forces.** Charging work does not contribute nuclear forces; electrode
-  freeze / piston / stress are other map items.
-- **Literature oracle**, not a LAMMPS ELECTRODE binary pin — by design for this
-  formula identity.
+- **No forces.** Charging work does not contribute nuclear forces.
 
 ## potential-profile-observer — Slab electrostatic potential profile \(\Psi(z)\) {#potential-profile-observer}
 
@@ -550,9 +520,9 @@ Planar slab electrostatic potential profile \(\Psi(z)\) for classical electrode
 charge observer that bins `kAtom_charge` along \(z\) into a planar
 density \(\rho(z)\) and integrates the planar Poisson equation in MD metal units
 to \(E_z(z)\) [V/Å] and \(\Psi(z)\) [V]. Gauge: \(\Psi(z_{\min})=0\),
-\(E_z(z_{\min})=0\) at the left edge of the bin window. The gate pins the
+\(E_z(z_{\min})=0\) at the left edge of the bin window. The check compares the
 discrete piecewise-constant Poisson scheme on a synthetic two-sheet capacitor
-against the closed-form continuum identity \(E_{\mathrm{gap}}=4\pi
+with the closed-form continuum identity \(E_{\mathrm{gap}}=4\pi
 k_{\mathrm{e}}\sigma\).
 
 ### Method
@@ -570,10 +540,10 @@ E_z = -\frac{\mathrm{d}\Psi}{\mathrm{d} z},
 with
 
 \[
-k_{\mathrm{e}} = 14.399645\,\mathrm{eV\cdot Å\cdot e^{-2}}
+k_{\mathrm{e}} = 14.3996454784879\,\mathrm{eV\cdot Å\cdot e^{-2}}
 \]
 
-(rounded for the archived metal example), \(\rho\) [e/Å³], \(E_z\) [V/Å],
+in metal units, \(\rho\) [e/Å³], \(E_z\) [V/Å],
 \(\Psi\) [V]. Ideal infinite parallel-plate capacitor with surface charge
 \(\pm\sigma\):
 
@@ -625,23 +595,19 @@ Closed form / discrete pin:
 
 \[
 E_{\mathrm{gap}}^{\mathrm{pin}}
-  = 4\pi\times 14.399645\times 0.01
-  = 1.80951275785204\,\mathrm{V/Å},
+  = 4\pi\times 14.3996454784879\times 0.01
+  = 1.8095128179806\,\mathrm{V/Å},
 \]
 
 \[
 \Psi(z_{\max})^{\mathrm{pin}}
   = -E_{\mathrm{gap}}\times 9
-  = -16.28561482066836\,\mathrm{V}
+  = -16.2856153618254\,\mathrm{V}
 \]
 
 (centre-to-centre plate separation \(9\) Å under this binning). Mid-gap field
 is bin 9 (\(z=9.5\)); vacuum bins 0 and 19 have \(E_z=0\); \(\rho\) at the
 charged bins is \(\pm 0.01\) e/Å³.
-
-**Out of scope:** non-\(z\) axes, cylindrical / spherical profiles, full 3D
-Poisson; time-averaged running \(\langle\rho\rangle\), \(\langle\Psi\rangle\)
-over MD trajectories (single-shot / per-launch profiles only).
 
 ### Measure a capacitor in Python
 
@@ -690,8 +656,7 @@ In `metal`, distances are in Å, density in e/Å³, field in V/Å and
 potential in V. Both field and potential start at zero at `z_min`.
 The 20 bins cover `[0, 20)` with `dz = 1`. Both sheet centers sample
 half the gap field of 1.8095128179806 V/Å. The right edge minus left
-edge gives −16.2856153618254 V with the current SI conversion.
-The archived table below uses the rounded constant. In reduced `lj`
+edge gives −16.2856153618254 V. In reduced `lj`
 units the Coulomb constant is one and the drop is −1.1309733552923256.
 
 For a local GPU run, change the constructor to
@@ -708,7 +673,7 @@ scalar drop. Each read of `rho`, `field` or `psi` gives an independent
 list that survives subsequent steps and deletion of the observer.
 Keep a reference to the observer to read it after releasing the driver.
 
-### Validation (oracle: literature)
+### Validation (reference: literature)
 
 Planar Poisson / parallel-plate continuum (Jackson, *Classical
 Electrodynamics*, ch. 1); MetalWalls potential-profile analysis tools; Scalfi
@@ -716,44 +681,35 @@ et al. (2020) EDL profiles. The pin is the closed-form \(E_{\mathrm{gap}} = 4\pi
 k_{\mathrm{e}}\sigma\) plus the discrete piecewise-constant \(\rho\) integration
 on the two-sheet geometry above.
 
-| Quantity | Atomiverse gate / pin | Literature closed form | Tol | Notes |
+| Quantity | Atomiverse | Literature closed form | Tol | Notes |
 | -------- | --------------------: | ---------------------: | --- | ----- |
-| Continuum \(E_{\mathrm{gap}}\) [V/Å] | **1.80951275785204** | \(4\pi k_{\mathrm{e}}\sigma\) | **1e-14** | rounded constant identity |
-| \(E_z\) mid-gap bin 9 [V/Å] | **1.80951275785204** | same \(E_{\mathrm{gap}}\) | **1e-12** | \(z=9.5\) Å |
+| Continuum \(E_{\mathrm{gap}}\) [V/Å] | **1.8095128179806** | \(4\pi k_{\mathrm{e}}\sigma\) | **1e-14** | identity |
+| \(E_z\) mid-gap bin 9 [V/Å] | **1.8095128179806** | same \(E_{\mathrm{gap}}\) | **1e-12** | \(z=9.5\) Å |
 | \(E_z\) vacuum left bin 0 | **0** | 0 outside plates | **1e-12** | left of \(+Q\) sheet |
 | \(E_z\) vacuum right bin 19 | **0** | 0 outside plates | **1e-12** | right of \(-Q\) sheet |
 | \(\Psi\) bin 0 [V] | **0** | gauge \(\Psi(z_{\min})=0\) | **1e-12** | left-edge zero |
-| \(\Psi\) bin 19 [V] | **−16.28561482066836** | \(-E_{\mathrm{gap}}\times 9\) | **1e-12** | potential drop |
+| \(\Psi\) bin 19 [V] | **−16.2856153618254** | \(-E_{\mathrm{gap}}\times 9\) | **1e-12** | potential drop |
 | `potential_drop()` [V] | same as \(\Psi\) bin 19 | same | **1e-12** | member |
 | meta `kPotentialDrop` [V] | same | same | **1e-12** | Frame write-back |
 | \(\rho\) bin 5 [e/Å³] | **0.01** | \(Q/(A\Delta z)\) | **1e-12** | left sheet |
 | \(\rho\) bin 14 [e/Å³] | **−0.01** | \(-Q/(A\Delta z)\) | **1e-12** | right sheet |
 | \(\Psi\) drop vs \(-E\times 9\) | identity | algebraic | **1e-12** | centre-to-centre 9 Å |
 
-Tolerance is machine-eps scale: exact double arithmetic of the discrete scheme
-plus the shared `units::coulomb` constant. It catches wrong area, inverted
-Poisson sign, gauge mistakes, or bin-edge / bin-centre off-by-one errors.
-Recorded constants: `PIN_E_GAP 1.80951275785204`, `PIN_PSI_DROP
--16.28561482066836`, `PIN_RHO_LEFT 0.01`, `PIN_RHO_RIGHT -0.01`.
+The same numbers in Python:
 
-Offline repro (same \(k_e\) as `units::coulomb`):
-
-```bash
-python3 - <<'PY'
+```python
 import math
-ke = 14.399645
-sigma = 0.01
-E_gap = 4.0 * math.pi * ke * sigma
+
+ke = 14.3996454784879
+E_gap = 4.0 * math.pi * ke * 0.01
 print(E_gap, -E_gap * 9.0)
-PY
-# → 1.80951275785204  -16.28561482066836
 ```
 
 ### Limitations
 
 - **\(z\)-axis only.** No \(x\)/\(y\) profiles, no cylindrical / spherical
   Poisson.
-- **Synthetic pin, not a production EDL trajectory.** The gate uses two static
+- **Synthetic pin, not a production EDL trajectory.** The check uses two static
   point sheets — it validates planar Poisson algebra and units, not sampling
   quality, electrolyte layering, or long-run \(\langle\Psi(z)\rangle\).
 - **Per-launch snapshot.** No built-in running or block average of \(\rho\) or
@@ -772,7 +728,8 @@ Only the constant-potential solver requires each of its groups to be populated.
 ```python
 import molpy
 import numpy as np
-from atomiverse import ElectrodeChargeObserver, units
+from atomiverse import units
+from atomiverse.md import ElectrodeChargeObserver
 from atomiverse.md import MD, FixEfield
 from atomiverse.md.integrator import VelocityVerlet
 
@@ -780,7 +737,7 @@ frame = molpy.Frame()
 atoms = molpy.Block()
 for axis in "xy":
     atoms.insert(axis, np.full(4, 20.0))
-atoms.insert("z", np.array([16., 18., 22., 24.]))
+atoms.insert("z", np.array([16.0, 18.0, 22.0, 24.0]))
 atoms.insert("mass", np.ones(4))
 atoms.insert("type_id", np.array([2, 2, 5, 7], dtype=np.uint32))
 atoms.insert("charge", np.array([0.25, 0.25, -0.75, 0.25]))
@@ -831,9 +788,7 @@ frame["atoms"].insert("charge", np.array([0.2, 0.2, -0.65, 0.25]))
 run.run(frame, 4)
 assert history.sample_steps == [0, 2, 4, 6]
 q = np.asarray(history.sample_charges, dtype=np.float64)
-cov = Correlator("product", 3, mean="subtract", reduction="per_item").compute(
-    a=q[:, :, None], dt=2 * 0.1
-).values
+cov = Correlator("product", 3, mean="subtract", reduction="per_item").compute(a=q[:, :, None], dt=2 * 0.1).values
 print(cov[:, 0])  # type 5, lags 0 through 3 in e²
 print(cov[0] / (300 * 1.380649e-23 / 1.602176634e-19))  # e/V at 300 K
 ```

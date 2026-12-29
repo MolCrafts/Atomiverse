@@ -8,14 +8,18 @@
 
 using namespace ATV;
 
-TEST(PotentialProfile, LaunchIntegratesHalfOpenSlabsAcrossScanBlocks) {
+TEST(PotentialProfile, LaunchIntegratesHalfOpenSlabsAcrossScanBlocks)
+{
     constexpr int bins = 8193;
-    constexpr double h = 0.5, lo = 1, hi = lo + bins * h;
+    constexpr double h = 0.5;
+    constexpr double lo = 1;
+    constexpr double hi = lo + bins * h;
     constexpr double z[] = {0.75, lo, 1.25, 1.5, hi - h, hi};
     constexpr double q[] = {7, 2, -1, -1, 2, -8};
     cpu::Frame host(6);
     host.box = cpu::Box::orthorhombic(2, 4, hi + 1);
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 6; ++i)
+    {
         host.span(kAtom_tag)[i] = i + 1;
         host.span(kAtom_mass)[i] = 1;
         host.span(kAtom_z)[i] = z[i];
@@ -65,7 +69,8 @@ TEST(PotentialProfile, LaunchIntegratesHalfOpenSlabsAcrossScanBlocks) {
     ATV::cuda::destroy(frame);
 }
 
-TEST(PotentialProfile, OnRetrieveRemembersInvalidResidentAreaUntilRetrieval) {
+TEST(PotentialProfile, OnRetrieveRemembersInvalidResidentAreaUntilRetrieval)
+{
     cpu::Frame host(1);
     host.box = cpu::Box::cubic(2);
     host.span(kAtom_mass)[0] = 1;

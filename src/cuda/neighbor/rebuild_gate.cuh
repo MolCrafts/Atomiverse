@@ -5,8 +5,8 @@
 #define ATV_REBUILD_GATE_PARAM , const int* rebuild_gate
 #define ATV_REBUILD_GATE_DEFAULT , const int* rebuild_gate = nullptr
 #define ATV_REBUILD_GATE_ARG , rebuild_gate
-#define ATV_REBUILD_GATE_RETURN                                                \
-    if (rebuild_gate != nullptr && *rebuild_gate == 0)                         \
+#define ATV_REBUILD_GATE_RETURN                                                                                        \
+    if (rebuild_gate != nullptr && *rebuild_gate == 0)                                                                 \
     return
 #else
 #define ATV_REBUILD_GATE_PARAM

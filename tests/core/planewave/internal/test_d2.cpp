@@ -11,28 +11,28 @@
 
 namespace d2 = ATV::pw::internal::d2;
 
-TEST(D2, PairMatchesDampedDispersionEnergy) {
+TEST(D2, PairMatchesDampedDispersionEnergy)
+{
     const d2::D2Pair pair{12.0, 5.2};
     const double r = 4.1;
-    const double damping =
-        1 / (1 + std::exp(-d2::kSteepness * (r / pair.radius - 1)));
-    EXPECT_NEAR(d2::pair(pair, r * r).energy,
-                -pair.c6 * damping / std::pow(r, 6), 1e-15);
+    const double damping = 1 / (1 + std::exp(-d2::kSteepness * (r / pair.radius - 1)));
+    EXPECT_NEAR(d2::pair(pair, r * r).energy, -pair.c6 * damping / std::pow(r, 6), 1e-15);
 }
 
-TEST(D2, PairDerivativeMatchesFiniteDifference) {
+TEST(D2, PairDerivativeMatchesFiniteDifference)
+{
     const d2::D2Pair pair{12.0, 5.2};
     constexpr double step = 1e-5;
-    for (double squared : {9.0, 27.0, 60.0}) { // across the damping edge
+    for (double squared : {9.0, 27.0, 60.0})
+    { // across the damping edge
         const double upper = d2::pair(pair, squared + step).energy;
         const double lower = d2::pair(pair, squared - step).energy;
-        EXPECT_NEAR(d2::pair(pair, squared).derivative,
-                    (upper - lower) / (2 * step), 1e-10)
-            << squared;
+        EXPECT_NEAR(d2::pair(pair, squared).derivative, (upper - lower) / (2 * step), 1e-10) << squared;
     }
 }
 
-TEST(D2, PairSaturatesDampingBeyondQeSwitch) {
+TEST(D2, PairSaturatesDampingBeyondQeSwitch)
+{
     const d2::D2Pair pair{3.0, 2.0};
     // β (r/R − 1) ≥ 40 ⇔ r ≥ 3R: f = 1 exactly, as in QE.
     const double r = 3 * pair.radius;

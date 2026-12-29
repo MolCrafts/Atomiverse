@@ -4,21 +4,21 @@
 
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Derived quantities; does not mutate x / v / f / box / topology.
-class Observer : public Component {
+class Observer : public Component
+{
   public:
-    /// @brief Kind default: a LAMMPS fix-like step reports under Modify.
+    /// @brief Identify a measurement that can be run alone in Evaluate.
+    /// @return Primary metadata key, empty for observers requiring other terms.
+    [[nodiscard]] virtual std::string_view standalone_output() const { return {}; }
+
+    /// @brief Kind default: time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
-    Role role() const override {
-        return RoleFlag::FrameImmutable | RoleFlag::Deferred;
-    }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] Role role() const override { return RoleFlag::FrameImmutable | RoleFlag::Deferred; }
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

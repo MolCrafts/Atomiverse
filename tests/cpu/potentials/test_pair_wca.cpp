@@ -11,14 +11,17 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/pair_wca.h"
 
+#include "cpu/neighbor/all_pairs_list.h"
 #include "cpu/potentials/pair_virial_helpers.h"
 
 using namespace ATV;
 
 namespace pot_test = atv_test::potentials;
 
-TEST(PairWCA, LaunchGivesZeroEnergyAndForceAtCutoff) {
-    const double eps = 1.0, sigma = 1.0;
+TEST(PairWCA, LaunchGivesZeroEnergyAndForceAtCutoff)
+{
+    const double eps = 1.0;
+    const double sigma = 1.0;
     const double rc = std::pow(2.0, 1.0 / 6.0) * sigma;
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
@@ -37,6 +40,8 @@ TEST(PairWCA, LaunchGivesZeroEnergyAndForceAtCutoff) {
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
 
     cpu::Context ctx;
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
     cpu::PairWCA wca(eps, sigma);
     wca.build({ctx, f});
     wca.launch({ctx, f, 0, 0});
@@ -45,8 +50,11 @@ TEST(PairWCA, LaunchGivesZeroEnergyAndForceAtCutoff) {
     wca.destroy({ctx, f});
 }
 
-TEST(PairWCA, LaunchIsRepulsiveInsideCutoff) {
-    const double eps = 1.0, sigma = 1.0, r = 0.95;
+TEST(PairWCA, LaunchIsRepulsiveInsideCutoff)
+{
+    const double eps = 1.0;
+    const double sigma = 1.0;
+    const double r = 0.95;
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
@@ -64,6 +72,8 @@ TEST(PairWCA, LaunchIsRepulsiveInsideCutoff) {
         f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 0;
 
     cpu::Context ctx;
+    const auto pairs = atv_test::all_pairs_half(f.nlocal());
+    ctx.md.pair_list = &pairs;
     cpu::PairWCA wca(eps, sigma);
     wca.build({ctx, f});
     wca.launch({ctx, f, 0, 0});
@@ -78,13 +88,15 @@ TEST(PairWCA, LaunchIsRepulsiveInsideCutoff) {
 // The cutoff is not a free parameter: r_c = 2^{1/6} σ, where both the energy
 // and the force vanish. The reference sum uses the same r_c.
 
-namespace {
+namespace
+{
 constexpr double kWcaEps = 0.05;  // [eV]
 constexpr double kWcaSigma = 3.4; // [Å]
 double wca_cutoff() { return std::pow(2.0, 1.0 / 6.0) * kWcaSigma; }
 } // namespace
 
-TEST(PairWCA, LaunchVirialMatchesPairSum) {
+TEST(PairWCA, LaunchVirialMatchesPairSum)
+{
     cpu::Frame f = pot_test::cluster(1.0);
     cpu::PairWCA wca{kWcaEps, kWcaSigma};
     const double sig2 = kWcaSigma * kWcaSigma;
@@ -98,13 +110,13 @@ TEST(PairWCA, LaunchVirialMatchesPairSum) {
         1.0);
 }
 
-TEST(PairWCA, LaunchVirialTraceIsMinusThreeVdEdV) {
-    pot_test::expect_virial_trace_is_minus_three_v_dedv(
-        [] { return cpu::PairWCA{kWcaEps, kWcaSigma}; },
-        [](double l) { return pot_test::cluster(l); }, 1.0);
+TEST(PairWCA, LaunchVirialTraceIsMinusThreeVdEdV)
+{
+    pot_test::expect_virial_trace_is_minus_three_v_dedv([] { return cpu::PairWCA{kWcaEps, kWcaSigma}; },
+                                                        [](double l) { return pot_test::cluster(l); }, 1.0);
 }
 
-TEST(PairWCA, LaunchAppliesForceAndStressRequestsIndependently) {
-    pot_test::expect_force_and_stress_requests_independent(
-        cpu::PairWCA{kWcaEps, kWcaSigma});
+TEST(PairWCA, LaunchAppliesForceAndStressRequestsIndependently)
+{
+    pot_test::expect_force_and_stress_requests_independent(cpu::PairWCA{kWcaEps, kWcaSigma});
 }

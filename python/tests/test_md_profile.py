@@ -88,5 +88,5 @@ def test_enable_profiling_off_records_no_samples(device, argon_frame):
 
 @pytest.mark.parametrize("device", _DEVICES)
 def test_enable_profiling_rejects_unknown_level(device):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="unknown profile level"):
         _lj_md(device).enable_profiling("verbose")

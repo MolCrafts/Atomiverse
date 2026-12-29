@@ -6,10 +6,8 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
 
-namespace ATV {
-namespace cuda {
-namespace pw {
-namespace internal {
+namespace ATV::cuda::pw::internal
+{
 
 /// @brief Solve the Poisson equation in reciprocal space: V_H(G) = 4π ρ(G)/|G|².
 ///
@@ -23,11 +21,7 @@ namespace internal {
 /// @param d_V_H_G  Output V_H(G), n_g complex (device). May alias d_rho_G.
 /// @param n_g      Number of G-vectors.
 /// @param stream   CUDA stream to launch on (default stream if null).
-void poisson_hartree(const cufftDoubleComplex* d_rho_G, const double* d_g2,
-                     cufftDoubleComplex* d_V_H_G, int n_g,
+void poisson_hartree(const cufftDoubleComplex* d_rho_G, const double* d_g2, cufftDoubleComplex* d_V_H_G, int n_g,
                      cudaStream_t stream = nullptr);
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal

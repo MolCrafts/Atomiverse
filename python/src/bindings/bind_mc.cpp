@@ -3,6 +3,7 @@
 
 #ifdef ATV_HAS_MC
 
+#include "bind_modules.h"
 #include "evaluator_setters.h"
 #include "molpy_frame_bridge.h"
 #include "owned_buffer.h"
@@ -24,6 +25,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/precision.h"
@@ -37,6 +39,7 @@
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 #include "atomiverse/cpu/montecarlo/translate_move.h"
+#include "atomiverse/cpu/montecarlo/transmutation_move.h"
 #include "atomiverse/cpu/montecarlo/volume_move.h"
 #include "atomiverse/cpu/montecarlo/wang_landau.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -53,37 +56,40 @@
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 using Verb = ATV::cpu::mc::Transaction::Verb;
 
 /// @brief Map a Python verb name onto a `Transaction::Verb`.
-/// @param name One of `"displace"`, `"box"`, `"insert"`, `"delete"`.
+/// @param name Trial direction as used by the statistics accessors.
 /// @return The matching trial verb.
 /// @throws std::invalid_argument (Python `ValueError`) on any other string —
 ///         the statistics accessors take a verb name, never free text.
-Verb verb_from_name(std::string_view name) {
+Verb verb_from_name(std::string_view name)
+{
     if (name == "displace")
         return Verb::Displace;
     if (name == "insert")
         return Verb::Insert;
     if (name == "delete")
         return Verb::Delete;
+    if (name == "a_to_b")
+        return Verb::AtoB;
+    if (name == "b_to_a")
+        return Verb::BtoA;
     if (name == "box")
         return Verb::Box;
-    throw std::invalid_argument(
-        "unknown Monte Carlo trial verb '" + std::string(name)
-        + "'; expected one of 'displace', 'box', 'insert', 'delete' (or no "
-          "argument for the aggregate over every verb)");
+    throw std::invalid_argument("unknown Monte Carlo trial verb '" + std::string(name) +
+                                "'; expected one of 'displace', 'box', 'insert', 'delete', 'a_to_b', 'b_to_a' (or no "
+                                "argument for the aggregate over every verb)");
 }
 
 /// @brief Copy one Frame column into a fresh, numpy-owned 1-D array.
 ///
 /// The array owns its buffer through the shared `to_owned_array()` primitive
-/// (`owned_buffer.h`): molpy copies the data into its own column storage on
-/// `Block.insert`, and the engine's working frame keeps evolving afterwards,
-/// so nothing may alias either side. This wrapper adds the engine-column
-/// spelling (pointer + row count) and the dtype conversion the molpy schema
+/// so nothing may alias either side. Unlike `result_array.h`, this converts to
+/// the dtype that the molpy schema asks for.
 /// asks for — the one call site that needs a non-`double` element type, which
 /// is why it cannot go through `result_array.h`.
 ///
@@ -95,70 +101,76 @@ Verb verb_from_name(std::string_view name) {
 /// @param n Number of rows to copy.
 /// @return A 1-D numpy array of length `n` holding its own buffer.
 template <typename Out, typename In>
-nb::object numpy_column(const In* src, std::size_t n) {
+nb::object array_column(const In* src, std::size_t n)
+{
     using Column = nb::ndarray<nb::numpy, Out, nb::ndim<1>>;
     return to_owned_array<Column>(std::span<const In>(src, n), {n}).cast();
 }
 
 /// Owns the working Frame before the driver so it outlives teardown.
-struct McHandle {
-    cpu::Frame work_{0};
-    std::shared_ptr<cpu::Mover> mover_;
-    std::unique_ptr<cpu::mc::MC> driver;
-
+class McHandle
+{
+  public:
     McHandle(std::uint64_t seed, const std::optional<std::string>& units)
-        : McHandle(std::make_unique<cpu::mc::MC>(seed), units) {}
-    McHandle(double temperature, std::uint64_t seed,
-             const std::optional<std::string>& units)
-        : McHandle(std::make_unique<cpu::mc::MC>(temperature, seed), units) {}
+        : McHandle(std::make_unique<cpu::mc::MC>(seed), units)
+    {
+    }
+    McHandle(double temperature, std::uint64_t seed, const std::optional<std::string>& units)
+        : McHandle(std::make_unique<cpu::mc::MC>(temperature, seed), units)
+    {
+    }
 
     // A live chain owns a frame the driver points at and components that were
-    // built against it; neither copies nor moves meaningfully, and nanobind
+    // built against it; neither copies nor moves meaningfully, and the binding
     // probes both traits. Deleting them keeps the probes honest.
     McHandle(const McHandle&) = delete;
     McHandle& operator=(const McHandle&) = delete;
     McHandle(McHandle&&) = delete;
     McHandle& operator=(McHandle&&) = delete;
+    ~McHandle() = default;
+
+    [[nodiscard]] cpu::mc::MC& driver() { return *driver_; }
+    [[nodiscard]] const cpu::mc::MC& driver() const { return *driver_; }
 
     template <typename Params, typename Evaluator>
-    void set_categorical(const char* setter, const Params&,
-                         Evaluator evaluator) {
+    void set_categorical(const char* setter, const Params& /*unused*/, Evaluator evaluator)
+    {
         require_configurable_(setter);
-        driver->set_evaluator(std::move(evaluator));
+        driver_->set_evaluator(std::move(evaluator));
     }
 
     template <typename Evaluator>
-    void set_local_evaluator(Evaluator& evaluator, const char*) {
+    void set_local_evaluator(Evaluator& evaluator, const char* /*unused*/)
+    {
         require_configurable_("set_evaluator");
-        driver->set_evaluator_ref(evaluator);
+        driver_->set_evaluator_ref(evaluator);
     }
 
     template <typename Evaluator>
-    void set_unmirrored_evaluator(Evaluator evaluator, const char*, bool) {
+    void set_unmirrored_evaluator(Evaluator evaluator, const char* /*unused*/, bool /*unused*/)
+    {
         require_configurable_("set_evaluator");
-        driver->set_evaluator(std::move(evaluator));
+        driver_->set_evaluator(std::move(evaluator));
     }
 
     /// @brief Install the neighbor list in its MC-correct form.
     ///
-    /// delay = 0 (the NeighborList default, spelled out because a deferred
-    /// displacement check is a correctness bug here): an accepted trial move
-    /// can push an atom past the skin at any trial, and the very next trial's
-    /// energy would then be scored against a stale list — the sampled
-    /// Hamiltonian would silently stop being the one the user configured.
+    /// delay = 0, because an accepted trial move can push an atom past the skin at any
+    /// trial. A deferred displacement check would score the next trial against a stale list.
     ///
     /// @param p Cutoff [Å] and skin [Å], as the shared task mirror.
-    void set_neighbor(const cpu::task::NeighborListParams& p) {
+    void set_neighbor(const cpu::task::NeighborListParams& p) const
+    {
         require_configurable_("set_neighbor");
-        driver->set_neighbor(
-            cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
+        driver_->set_neighbor(cpu::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
     }
 
-    void set_mover(std::shared_ptr<cpu::Mover> mover) {
+    void set_mover(std::shared_ptr<cpu::Mover> mover)
+    {
         require_configurable_("set_mover");
         if (!mover)
             throw std::invalid_argument("set_mover requires a Mover");
-        driver->set_mover_ref(*mover);
+        driver_->set_mover_ref(*mover);
         mover_ = std::move(mover);
     }
 
@@ -173,7 +185,8 @@ struct McHandle {
     /// @throws std::runtime_error under the MPI launcher, or from `build()`
     ///         when a required component (Mover / energy source / neighbor
     ///         list) is missing.
-    BigInt run(nb::object frame_obj, BigInt n_trials) {
+    BigInt run(const nb::object& frame_obj, BigInt n_trials)
+    {
         if (n_trials < 0)
             throw std::invalid_argument("MC step budget must be nonnegative");
         // Probed FIRST, before any frame work: there is no MC task in the
@@ -182,25 +195,28 @@ struct McHandle {
         // would be one of them, not their average.
         const cpu::task::LauncherGate gate;
         if (gate.active())
-            throw std::runtime_error(
-                "Monte Carlo is single-rank by design (no MC task exists in "
-                "the launcher protocol); run this script outside "
-                "atomiverse-launcher / on one rank.");
-        if (!built_) {
-            driver->build();
+        {
+            throw std::runtime_error("Monte Carlo is single-rank by design (no MC task exists in "
+                                     "the launcher protocol); run this script outside "
+                                     "atomiverse-launcher / on one rank.");
+        }
+        if (!built_)
+        {
+            driver_->build();
             built_ = true;
         }
         auto fref = borrow_molpy_frame(frame_obj);
-        if (!materialized_) {
+        if (!materialized_)
+        {
             if (mover_ && mover_->changes_connectivity())
                 validate_annotations_(frame_obj);
-            work_ = cpu::from_molpy_for_run(*fref, driver->units().name());
+            work_ = cpu::from_molpy_for_run(*fref, driver_->units().name());
             materialized_ = true;
         }
-        BigInt completed;
+        BigInt completed = 0;
         {
             nb::gil_scoped_release release;
-            completed = driver->run(work_, n_trials);
+            completed = driver_->run(work_, n_trials);
         }
         write_back_(frame_obj, *fref);
         return completed;
@@ -209,31 +225,31 @@ struct McHandle {
     /// @brief Trials of one verb, or of every verb when `verb` is omitted.
     /// @param verb Trial verb name, or `std::nullopt` for the aggregate.
     /// @return Attempt count across every `run()` call so far.
-    long long attempts(const std::optional<std::string>& verb) const {
-        return verb ? driver->attempts(verb_from_name(*verb))
-                    : driver->attempts();
+    [[nodiscard]] long long attempts(const std::optional<std::string>& verb) const
+    {
+        return verb ? driver_->attempts(verb_from_name(*verb)) : driver_->attempts();
     }
 
     /// @brief Accepted trials of one verb, or of every verb.
     /// @param verb Trial verb name, or `std::nullopt` for the aggregate.
     /// @return Accept count across every `run()` call so far.
-    long long accepts(const std::optional<std::string>& verb) const {
-        return verb ? driver->accepts(verb_from_name(*verb))
-                    : driver->accepts();
+    [[nodiscard]] long long accepts(const std::optional<std::string>& verb) const
+    {
+        return verb ? driver_->accepts(verb_from_name(*verb)) : driver_->accepts();
     }
 
     /// @brief Accepted fraction, in [0, 1].
     /// @param verb Trial verb name, or `std::nullopt` for the aggregate.
     /// @return accepts / attempts, or 0.0 when nothing was attempted.
-    double acceptance_ratio(const std::optional<std::string>& verb) const {
-        return verb ? driver->acceptance_ratio(verb_from_name(*verb))
-                    : driver->acceptance_ratio();
+    [[nodiscard]] double acceptance_ratio(const std::optional<std::string>& verb) const
+    {
+        return verb ? driver_->acceptance_ratio(verb_from_name(*verb)) : driver_->acceptance_ratio();
     }
 
     /// @brief Number of atoms in the chain's current configuration.
     /// @return `nlocal` of the working frame, or 0 before the first `run()`
     ///         (no chain exists yet, so there is no configuration to count).
-    int n_atoms() const { return materialized_ ? work_.nlocal() : 0; }
+    [[nodiscard]] int n_atoms() const { return materialized_ ? work_.nlocal() : 0; }
 
     /// @brief Refuse a configuration change once the chain has started.
     ///
@@ -245,25 +261,31 @@ struct McHandle {
     ///
     /// @param setter Name of the setter being refused, for the message.
     /// @throws std::runtime_error when the chain is already running.
-    void require_configurable_(const char* setter) const {
+    void require_configurable_(const char* setter) const
+    {
         if (built_)
-            throw std::runtime_error(
-                std::string(setter)
-                + ": the sampler has already run and the execution plan is "
-                  "compiled once, so this would silently do nothing. "
-                  "Configure the sampler fully before the first run(); a "
-                  "different configuration means a new sampler object, which "
-                  "is also what starts a fresh chain.");
+        {
+            throw std::runtime_error(std::string(setter) + ": the sampler has already run and the execution plan is "
+                                                           "compiled once, so this would silently do nothing. "
+                                                           "Configure the sampler fully before the first run(); a "
+                                                           "different configuration means a new sampler object, which "
+                                                           "is also what starts a fresh chain.");
+        }
     }
 
   protected:
-    McHandle(std::unique_ptr<cpu::mc::MC> sampler,
-             const std::optional<std::string>& units)
-        : driver(std::move(sampler)) {
-        driver->set_units(ATV::python::resolve_units(units));
+    McHandle(std::unique_ptr<cpu::mc::MC> sampler, const std::optional<std::string>& units)
+        : driver_(std::move(sampler))
+    {
+        driver_->set_units(ATV::python::resolve_units(units));
     }
 
   private:
+    // The driver is destroyed first: it points at the frame and the mover.
+    cpu::Frame work_{0};
+    std::shared_ptr<cpu::Mover> mover_;
+    std::unique_ptr<cpu::mc::MC> driver_;
+
     /// @brief Export the working frame into the molpy Frame it came from.
     ///
     /// `cpu::to_molpy` writes into the EXISTING `atoms` block, so it is valid
@@ -275,62 +297,69 @@ struct McHandle {
     ///
     /// @param frame_obj The `molpy.Frame` (needed for the Python-API rebuild).
     /// @param fref The same frame borrowed as a CXX handle.
-    void write_back_(nb::object frame_obj, molrs::FrameRef& fref) {
+    void write_back_(const nb::object& frame_obj, molrs::FrameRef& fref)
+    {
         const auto rows = molrs::frame_block_n_rows(fref, "atoms");
         if (rows != static_cast<std::int64_t>(work_.nlocal()))
             rebuild_atoms_block_(frame_obj);
         cpu::to_molpy(work_, fref);
-        if (driver->changed_connectivity())
+        if (dynamic_cast<const cpu::mc::TransmutationMove*>(mover_.get()))
+        {
+            nb::object atoms = frame_obj["atoms"];
+            const auto types = array_column<std::uint32_t>(work_.span(kAtom_type).data(), work_.nlocal());
+            atoms.attr("insert")("type_id",
+                                 types.attr("astype")(atoms["type_id"].attr("dtype"), nb::arg("copy") = false));
+            frame_obj["atoms"] = atoms;
+        }
+        if (driver_->changed_connectivity())
             write_connectivity_(frame_obj);
     }
 
-    static void validate_annotations_(const nb::object& frame_obj) {
-        if (!nb::cast<bool>(
-                frame_obj.attr("keys")().attr("__contains__")("bonds")))
-            throw std::invalid_argument(
-                "Connectivity-changing MC requires a bonds block");
+    static void validate_annotations_(const nb::object& frame_obj)
+    {
+        if (!nb::cast<bool>(frame_obj.attr("keys")().attr("__contains__")("bonds")))
+            throw std::invalid_argument("Connectivity-changing MC requires a bonds block");
         const auto np = nb::module_::import_("numpy");
-        for (const bool angular : {false, true}) {
+        for (const bool angular : {false, true})
+        {
             const char* block = angular ? "angles" : "bonds";
-            if (angular
-                && !nb::cast<bool>(
-                    frame_obj.attr("keys")().attr("__contains__")(block)))
+            if (angular && !nb::cast<bool>(frame_obj.attr("keys")().attr("__contains__")(block)))
                 continue;
             const nb::object topology = frame_obj[block];
-            for (const auto& key : topology.attr("keys")()) {
+            for (const auto& key : topology.attr("keys")())
+            {
                 const auto name = nb::cast<std::string>(key);
-                if (name == "atomi" || name == "atomj"
-                    || (angular && name == "atomk"))
+                if (name == "atomi" || name == "atomj" || (angular && name == "atomk"))
                     continue;
                 const nb::object values = np.attr("asarray")(topology[key]);
-                if (nb::len(values) > 1
-                    && !nb::cast<bool>(
-                        np.attr("all")(np.attr("equal")(values, values[0]))
-                            .attr("item")()))
-                    throw std::invalid_argument(
-                        "Connectivity-changing MC requires "
-                        "uniform topology annotations");
+                if (nb::len(values) > 1 &&
+                    !nb::cast<bool>(np.attr("all")(np.attr("equal")(values, values[0])).attr("item")()))
+                {
+                    throw std::invalid_argument("Connectivity-changing MC requires "
+                                                "uniform topology annotations");
+                }
             }
         }
     }
 
-    void write_connectivity_(nb::object& frame_obj) {
+    void write_connectivity_(const nb::object& frame_obj)
+    {
         const auto& index = work_.meta.get(cpu::kTagIndex);
         const auto count = work_.span(kAtom_num_bond);
         const auto target = work_.span(kAtom_bond_atom);
         std::vector<std::uint32_t> from;
         std::vector<std::uint32_t> to;
-        for (int row = 0; row < work_.nlocal(); ++row) {
-            for (int col = 0; col < count[row]; ++col) {
+        for (int row = 0; row < work_.nlocal(); ++row)
+        {
+            for (int col = 0; col < count[row]; ++col)
+            {
                 from.push_back(row);
                 to.push_back(index.at(target(row, col)));
             }
         }
         auto bonds = frame_obj["bonds"].attr("copy")();
-        bonds.attr("insert")(
-            "atomi", numpy_column<std::uint32_t>(from.data(), from.size()));
-        bonds.attr("insert")("atomj",
-                             numpy_column<std::uint32_t>(to.data(), to.size()));
+        bonds.attr("insert")("atomi", array_column<std::uint32_t>(from.data(), from.size()));
+        bonds.attr("insert")("atomj", array_column<std::uint32_t>(to.data(), to.size()));
         frame_obj["bonds"] = std::move(bonds);
         const auto angles = work_.span(kAtom_num_angle);
         const auto ends = work_.span(kAtom_angle_atom);
@@ -338,61 +367,54 @@ struct McHandle {
         to.clear();
         std::vector<std::uint32_t> centers;
         for (int row = 0; row < work_.nlocal(); ++row)
-            for (int col = 0; col < angles[row]; ++col) {
+        {
+            for (int col = 0; col < angles[row]; ++col)
+            {
                 from.push_back(index.at(ends(row, 2 * col)));
                 centers.push_back(row);
                 to.push_back(index.at(ends(row, 2 * col + 1)));
             }
+        }
         if (centers.empty())
             return;
         auto block = frame_obj["angles"].attr("copy")();
-        block.attr("insert")(
-            "atomi", numpy_column<std::uint32_t>(from.data(), from.size()));
-        block.attr("insert")("atomj", numpy_column<std::uint32_t>(
-                                          centers.data(), centers.size()));
-        block.attr("insert")("atomk",
-                             numpy_column<std::uint32_t>(to.data(), to.size()));
+        block.attr("insert")("atomi", array_column<std::uint32_t>(from.data(), from.size()));
+        block.attr("insert")("atomj", array_column<std::uint32_t>(centers.data(), centers.size()));
+        block.attr("insert")("atomk", array_column<std::uint32_t>(to.data(), to.size()));
         frame_obj["angles"] = std::move(block);
     }
 
     /// @brief Replace the molpy `atoms` block with one at the chain's current
     ///        population, through the molpy Python API (GIL held).
     ///
-    /// Every column is rebuilt so the new block is internally consistent at
-    /// the new N — a partial rebuild would leave the untouched columns at the
-    /// old length and molpy would reject the block. `mass` and the identity
-    /// columns (`atomic_number`, `type_id`) are here because `to_molpy`
-    /// deliberately does NOT write them (per-run immutable inputs on the
-    /// fixed-N path); after an insertion they are outputs, stamped on the new
-    /// row by `InsertDeleteMove`. An identity column the input frame did not
-    /// carry is not invented on the way back.
+    /// Every column is rebuilt, because molpy rejects a block with columns of different
+    /// lengths. `mass` and the identity columns (`atomic_number`, `type_id`), which `to_molpy` does not
+    /// write, are included: `InsertDeleteMove` stamps them on an inserted row. An identity column that
+    /// the input frame did not carry is not added.
     ///
     /// @param frame_obj The `molpy.Frame` whose `atoms` block is replaced.
-    void rebuild_atoms_block_(nb::object frame_obj) {
+    void rebuild_atoms_block_(const nb::object& frame_obj)
+    {
         const auto n = static_cast<std::size_t>(work_.nlocal());
         nb::object block = nb::module_::import_("molpy").attr("Block")();
         nb::object insert = block.attr("insert");
-        insert("x", numpy_column<double>(work_.span(kAtom_x).data(), n));
-        insert("y", numpy_column<double>(work_.span(kAtom_y).data(), n));
-        insert("z", numpy_column<double>(work_.span(kAtom_z).data(), n));
-        insert("vx", numpy_column<double>(work_.span(kAtom_vx).data(), n));
-        insert("vy", numpy_column<double>(work_.span(kAtom_vy).data(), n));
-        insert("vz", numpy_column<double>(work_.span(kAtom_vz).data(), n));
-        insert("fx", numpy_column<double>(work_.span(kAtom_fx).data(), n));
-        insert("fy", numpy_column<double>(work_.span(kAtom_fy).data(), n));
-        insert("fz", numpy_column<double>(work_.span(kAtom_fz).data(), n));
-        insert("charge",
-               numpy_column<double>(work_.span(kAtom_charge).data(), n));
-        insert("mass", numpy_column<double>(work_.span(kAtom_mass).data(), n));
+        insert("x", array_column<double>(work_.span(kAtom_x).data(), n));
+        insert("y", array_column<double>(work_.span(kAtom_y).data(), n));
+        insert("z", array_column<double>(work_.span(kAtom_z).data(), n));
+        insert("vx", array_column<double>(work_.span(kAtom_vx).data(), n));
+        insert("vy", array_column<double>(work_.span(kAtom_vy).data(), n));
+        insert("vz", array_column<double>(work_.span(kAtom_vz).data(), n));
+        insert("fx", array_column<double>(work_.span(kAtom_fx).data(), n));
+        insert("fy", array_column<double>(work_.span(kAtom_fy).data(), n));
+        insert("fz", array_column<double>(work_.span(kAtom_fz).data(), n));
+        insert("charge", array_column<double>(work_.span(kAtom_charge).data(), n));
+        insert("mass", array_column<double>(work_.span(kAtom_mass).data(), n));
         // One molpy column per Frame column: species Z <-> atomic_number,
         // force-field type <-> type_id, each only when the Frame carries it.
         if (work_.has("atoms", kAtom_atomic_number.key))
-            insert("atomic_number",
-                   numpy_column<std::uint32_t>(
-                       work_.span(kAtom_atomic_number).data(), n));
+            insert("atomic_number", array_column<std::uint32_t>(work_.span(kAtom_atomic_number).data(), n));
         if (work_.has("atoms", kAtom_type.key))
-            insert("type_id", numpy_column<std::uint32_t>(
-                                  work_.span(kAtom_type).data(), n));
+            insert("type_id", array_column<std::uint32_t>(work_.span(kAtom_type).data(), n));
         frame_obj["atoms"] = block;
     }
 
@@ -401,28 +423,30 @@ struct McHandle {
 };
 
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
-struct CudaKmcHandle {
+struct CudaKmcHandle
+{
     ATV::cuda::mc::KMC driver;
     std::string units;
     CudaKmcHandle(std::uint64_t seed, const std::optional<std::string>& style)
-        : driver(seed), units(ATV::python::resolve_units(style)) {}
+        : driver(seed), units(ATV::python::resolve_units(style))
+    {
+    }
 
-    std::vector<BigInt>
-    run(const std::vector<nb::object>& objects, BigInt budget,
-        std::vector<ATV::cuda::mc::KMC::Record>* history = nullptr) {
+    std::vector<BigInt> run(const std::vector<nb::object>& objects, BigInt budget,
+                            std::vector<ATV::cuda::mc::KMC::Record>* history = nullptr)
+    {
         if (cpu::task::LauncherGate{}.active())
             throw std::runtime_error("KMC requires a single rank");
         std::vector<cpu::Frame> frames;
         frames.reserve(objects.size());
         std::unordered_set<PyObject*> seen;
-        for (auto& obj : objects) {
+        for (auto& obj : objects)
+        {
             if (!seen.insert(obj.ptr()).second)
                 throw std::invalid_argument("Use distinct KMC Frames");
-            frames.push_back(
-                cpu::from_molpy_for_run(*borrow_molpy_frame(obj), units));
+            frames.push_back(cpu::from_molpy_for_run(*borrow_molpy_frame(obj), units));
         }
-        auto counts = history ? std::vector<BigInt>{driver.run(frames.front(),
-                                                               budget, history)}
+        auto counts = history ? std::vector<BigInt>{driver.run(frames.front(), budget, history)}
                               : driver.run_ensemble(frames, budget);
         for (size_t i = 0; i < frames.size(); ++i)
             cpu::to_molpy(frames[i], *borrow_molpy_frame(objects[i]));
@@ -431,25 +455,31 @@ struct CudaKmcHandle {
 };
 #endif
 
-struct KmcHandle : McHandle {
+struct KmcHandle : McHandle
+{
     KmcHandle(std::uint64_t seed, const std::optional<std::string>& units)
-        : McHandle(std::make_unique<cpu::mc::KMC>(seed), units) {}
-
-    void set_event(std::shared_ptr<cpu::mc::Event> event) {
-        require_configurable_("set_event");
-        static_cast<cpu::mc::KMC&>(*driver).set_event(std::move(event));
+        : McHandle(std::make_unique<cpu::mc::KMC>(seed), units)
+    {
     }
 
-    void set_solver(std::shared_ptr<cpu::mc::KineticSolver> solver) {
-        require_configurable_("set_solver");
-        static_cast<cpu::mc::KMC&>(*driver).set_solver(std::move(solver));
+    void set_event(std::shared_ptr<cpu::mc::Event> event)
+    {
+        require_configurable_("set_event");
+        dynamic_cast<cpu::mc::KMC&>(driver()).set_event(std::move(event));
+    }
+
+    void set_selector(std::shared_ptr<cpu::mc::EventSelector> selector)
+    {
+        require_configurable_("set_selector");
+        dynamic_cast<cpu::mc::KMC&>(driver()).set_selector(std::move(selector));
     }
 };
 
-void bind_mc_methods(nb::class_<McHandle>& cls) {
+void bind_mc_methods(nb::class_<McHandle>& cls)
+{
     using Handle = McHandle;
     ATV::python::bind_units(
-        cls, [](Handle& h) -> cpu::mc::MC& { return *h.driver; },
+        cls, [](Handle& h) -> cpu::mc::MC& { return h.driver(); },
         [](const Handle& h, const char* s) { h.require_configurable_(s); });
     cls.def("set_neighbor", &Handle::set_neighbor, nb::arg("comp"),
             "Install the neighbor list, with a displacement check on every "
@@ -461,19 +491,15 @@ void bind_mc_methods(nb::class_<McHandle>& cls) {
              "including rejections. Returns the number of trials performed. "
              "Consecutive calls continue the same chain.")
         .def(
-            "current_energy",
-            [](const Handle& self) {
-                return static_cast<double>(self.driver->current_energy());
-            },
+            "current_energy", [](const Handle& self) { return static_cast<double>(self.driver().current_energy()); },
             "Energy [energy] of the current (last-accepted) configuration. A "
             "rejected trial's energy never survives — this is the same value "
             "written to frame.meta['energy'].")
-        .def("attempts", &Handle::attempts,
-             nb::arg("verb") = std::optional<std::string>{},
+        .def("attempts", &Handle::attempts, nb::arg("verb") = std::optional<std::string>{},
              "Trial moves attempted across every run() call.\n\n"
              "A VERB is what kind of move a trial turned out to be: "
              "'displace' (one atom moved), 'box' (the cell rescaled), "
-             "'insert' / 'delete' (one atom added or removed). Pass one of "
+             "'insert' / 'delete' (one atom added or removed), 'a_to_b' / 'b_to_a' (label flip). Pass one of "
              "those names for that verb alone; an unknown name raises "
              "ValueError.\n\n"
              "With no argument you get the aggregate, which also counts the "
@@ -481,13 +507,11 @@ void bind_mc_methods(nb::class_<McHandle>& cls) {
              "empty cell, or a volume draw that would have taken V <= 0. "
              "Those are real, decided trials (always rejected), so the "
              "aggregate is exactly the number of trials run so far, while "
-             "the four named verbs can sum to less.")
-        .def("accepts", &Handle::accepts,
-             nb::arg("verb") = std::optional<std::string>{},
+             "the named verbs can sum to less.")
+        .def("accepts", &Handle::accepts, nb::arg("verb") = std::optional<std::string>{},
              "Trial moves accepted across every run() call; same verb "
              "argument as attempts().")
-        .def("acceptance_ratio", &Handle::acceptance_ratio,
-             nb::arg("verb") = std::optional<std::string>{},
+        .def("acceptance_ratio", &Handle::acceptance_ratio, nb::arg("verb") = std::optional<std::string>{},
              "Accepted fraction in [0, 1] (0 when nothing was attempted); "
              "same verb argument as attempts(). Acceptance alone does not "
              "measure how well a chain explores the ensemble.")
@@ -498,27 +522,25 @@ void bind_mc_methods(nb::class_<McHandle>& cls) {
 }
 
 template <class Estimator>
-void bind_widom(nb::module_& m, const char* name) {
-    nb::class_<Estimator>(
-        m, name,
-        "Single-species snapshot insertion in reduced lj units (kB = 1). "
-        "Use one estimator per sampling thread.")
-        .def(nb::init<double, double, double, double, int, std::uint64_t>(),
-             nb::arg("temperature"), nb::arg("epsilon"), nb::arg("sigma"),
-             nb::arg("cutoff"), nb::arg("n_trials") = 1000, nb::arg("seed") = 1,
+void bind_widom(nb::module_& m, const char* name)
+{
+    nb::class_<Estimator> estimator(m, name,
+                                    "Snapshot insertion in reduced lj units (kB = 1). "
+                                    "Temperature must be finite and strictly positive. "
+                                    "Use one estimator per sampling thread.");
+    estimator
+        .def(nb::init<double, double, double, double, int, std::uint64_t>(), nb::arg("temperature"), nb::arg("epsilon"),
+             nb::arg("sigma"), nb::arg("cutoff"), nb::arg("n_trials") = 1000, nb::arg("seed") = 1,
              "Cut-and-shifted Lennard-Jones interaction.")
-        .def(
-            nb::init<double, double, int, std::uint64_t, cpu::WidomPotential>(),
-            nb::arg("temperature"), nb::arg("diameter"), nb::arg("n_trials"),
-            nb::arg("seed"), nb::arg("potential"),
-            "Use WidomPotential.hard_sphere with center exclusion distance "
-            "diameter.")
+        .def(nb::init<double, double, int, std::uint64_t, cpu::WidomPotential>(), nb::arg("temperature"),
+             nb::arg("diameter"), nb::arg("n_trials"), nb::arg("seed"), nb::arg("potential"),
+             "Use WidomPotential.hard_sphere with center exclusion distance "
+             "diameter.")
         .def(
             "sample",
-            [](Estimator& self, nb::object frame) {
+            [](Estimator& self, const nb::object& frame) {
                 auto ref = borrow_molpy_frame(frame);
-                const auto host = cpu::internal::materialize(
-                    *ref, cpu::internal::EmptyHost::allow);
+                const auto host = cpu::internal::materialize(*ref, cpu::internal::EmptyHost::allow);
                 units::require_frame_units(host, units::Style::lj);
                 nb::gil_scoped_release release;
                 self.sample(host);
@@ -526,25 +548,55 @@ void bind_widom(nb::module_& m, const char* name) {
             nb::arg("frame"),
             "Accumulate n_trials on a periodic lj Frame without modifying it. "
             "Nonfinite coordinates raise ValueError before any trials.")
-        .def("reset", &Estimator::reset,
-             "Clear the totals and restart the seeded sequence.")
+        .def("reset", &Estimator::reset, "Clear the totals and restart the seeded sequence.")
         .def_prop_ro("boltzmann_avg", &Estimator::boltzmann_avg,
                      "Mean insertion weight, zero before sampling. May "
                      "underflow to zero or overflow to infinity.")
         .def_prop_ro("mu_ex", &Estimator::mu_ex,
                      "Excess chemical potential in reduced energy units, NaN "
                      "until a finite insertion energy is sampled.")
-        .def_prop_ro("n_insertions", &Estimator::n_insertions,
-                     "Total attempts, including overlaps.");
+        .def_prop_ro("n_insertions", &Estimator::n_insertions, "Total attempts, including overlaps.");
+    if constexpr (std::is_same_v<Estimator, cpu::Widom>)
+    {
+        estimator
+            .def(nb::init<double, int, const std::vector<LJTypeCoeff>&, double, int, std::uint64_t>(),
+                 nb::arg("temperature"), nb::arg("probe_type"), nb::arg("coeffs"), nb::arg("cutoff"),
+                 nb::arg("n_trials") = 1000, nb::arg("seed") = 1,
+                 "Shifted LJ probe with explicit symmetric coefficients for every occupied host type.")
+            .def_prop_ro("probe_type", &Estimator::probe_type, "Force-field type of the inserted probe.")
+            .def_prop_ro("coeffs", &Estimator::coeffs, nb::rv_policy::copy,
+                         "Explicit probe-host rows in input order, including optional cutoff overrides.")
+            .def(
+                "set_neighbor",
+                [](Estimator& self, const cpu::task::NeighborListParams& p) {
+                    self.set_neighbor(cpu::NeighborList<>{p.cutoff, p.skin});
+                },
+                nb::arg("neighbor"), "Register a list covering all pair cutoffs without its skin.")
+            .def(
+                "sample",
+                [](Estimator& self, const nb::object& host, const nb::object& sites) {
+                    auto host_ref = borrow_molpy_frame(host);
+                    auto sites_ref = borrow_molpy_frame(sites);
+                    const auto frame = cpu::internal::materialize(*host_ref, cpu::internal::EmptyHost::allow);
+                    const auto points = cpu::internal::materialize(*sites_ref, cpu::internal::EmptyHost::allow);
+                    nb::gil_scoped_release release;
+                    self.sample(frame, points);
+                },
+                nb::arg("host"), nb::arg("sites"), "Sample one trial per site without drawing random numbers.")
+            .def_prop_ro("trial_energies", &Estimator::trial_energies, "Last typed insertion energies in site order.")
+            .def_prop_ro("trial_weights", &Estimator::trial_weights, "Last typed Boltzmann weights in site order.")
+            .def_prop_ro("trial_forces", &Estimator::trial_forces,
+                         "Last forces on probes, NaN at repulsive coincidences.");
+    }
 }
 
 } // namespace
 
 /// @brief Register the Monte Carlo surface on the `_atomiverse` module.
 /// @param m The extension module under construction.
-void bind_mc(nb::module_& m) {
-    nb::enum_<cpu::WidomPotential>(m, "WidomPotential",
-                                   "Ghost interaction model.")
+void bind_mc(nb::module_& m)
+{
+    nb::enum_<cpu::WidomPotential>(m, "WidomPotential", "Ghost interaction model.")
         .value("lj_cut", cpu::WidomPotential::lj_cut)
         .value("hard_sphere", cpu::WidomPotential::hard_sphere);
 
@@ -555,11 +607,15 @@ void bind_mc(nb::module_& m) {
 
     // ── Movers ──
     //
-    // Bound as the real C++ components, not as task-spec params mirrors: MC
-    // has no launcher task to stay wire-compatible with, so there is nothing
-    // for a mirror to buy.
+    // The real C++ components, not task params mirrors: MC has no launcher task.
 
     nb::class_<cpu::Mover>(m, "_Mover");
+
+    nb::class_<cpu::mc::TransmutationMove, cpu::Mover>(
+        m, "TransmutationMove", "Flip one uniformly chosen A or B type_id. Requires equal masses and set_semigrand.")
+        .def(nb::init<int, int>(), nb::arg("type_a"), nb::arg("type_b"))
+        .def_prop_ro("type_a", &cpu::mc::TransmutationMove::type_a, "Reference force-field type ID.")
+        .def_prop_ro("type_b", &cpu::mc::TransmutationMove::type_b, "Type ID favoured by positive delta_mu.");
 
     nb::class_<cpu::mc::TranslateMove, cpu::Mover>(
         m, "TranslateMove",
@@ -576,26 +632,22 @@ void bind_mc(nb::module_& m) {
         "and "
         "many trials may be rejected. A very small displacement can give "
         "a high acceptance ratio with slow exploration.")
-        .def(
-            nb::init<double>(), nb::arg("delta"),
-            "Construct with the displacement half-width delta [length] (> 0).");
+        .def(nb::init<double>(), nb::arg("delta"), "Construct with the displacement half-width delta [length] (> 0).");
 
-    nb::class_<cpu::mc::VolumeMove, cpu::Mover>(
-        m, "VolumeMove",
-        "Isotropic volume change for NPT-MC: draw dV uniformly in [-dv_max, "
-        "dv_max], then scale the cell and every atom position by the same "
-        "factor (V'/V)^(1/3) — isotropic meaning the three cell edges are "
-        "stretched by that one factor, so the cell keeps its shape.\n\n"
-        "Drawing the new volume uniformly IN V (rather than in ln V) is what "
-        "pairs with the N k_B T ln(V'/V) term of the NptMC acceptance rule; "
-        "the two belong together and neither is a free choice. A draw that "
-        "would make the volume zero or negative is rejected outright, with "
-        "no acceptance test at all.\n\n"
-        "Every atom moves, so a volume trial costs one full-frame energy "
-        "just like any other trial — but it is the only move that samples "
-        "the volume, so do not starve it in the MoveSelector weights.")
-        .def(nb::init<double>(), nb::arg("dv_max"),
-             "Construct with the volume half-width dv_max [volume] (> 0).");
+    nb::class_<cpu::mc::VolumeMove, cpu::Mover>(m, "VolumeMove",
+                                                "Isotropic volume change for NPT-MC: draw dV uniformly in [-dv_max, "
+                                                "dv_max], then scale the cell and every atom position by the same "
+                                                "factor (V'/V)^(1/3) — isotropic meaning the three cell edges are "
+                                                "stretched by that one factor, so the cell keeps its shape.\n\n"
+                                                "Drawing the new volume uniformly IN V (rather than in ln V) is what "
+                                                "pairs with the N k_B T ln(V'/V) term of the NptMC acceptance rule; "
+                                                "the two belong together and neither is a free choice. A draw that "
+                                                "would make the volume zero or negative is rejected outright, with "
+                                                "no acceptance test at all.\n\n"
+                                                "Every atom moves, so a volume trial costs one full-frame energy "
+                                                "just like any other trial — but it is the only move that samples "
+                                                "the volume, so do not starve it in the MoveSelector weights.")
+        .def(nb::init<double>(), nb::arg("dv_max"), "Construct with the volume half-width dv_max [volume] (> 0).");
 
     nb::class_<cpu::mc::InsertDeleteMove, cpu::Mover>(
         m, "InsertDeleteMove",
@@ -607,8 +659,7 @@ void bind_mc(nb::module_& m) {
         "velocity, zero charge, no bonds, and a freshly allocated atom tag "
         "(never a recycled one). The Frame must contain only this neutral, "
         "unbonded species. The mover and GCMC policy must use the same mass.")
-        .def(nb::init<int, int, double>(), nb::arg("type"),
-             nb::arg("atomic_number"), nb::arg("mass"),
+        .def(nb::init<int, int, double>(), nb::arg("type"), nb::arg("atomic_number"), nb::arg("mass"),
              "Construct with the force-field type (> 0), the species "
              "atomic_number (Z, 0..118) and the mass [mass] (> 0) stamped on "
              "inserted atoms.\n\n"
@@ -626,71 +677,51 @@ void bind_mc(nb::module_& m) {
         "volume moves, muVT as displacements + insert/delete. Registering two "
         "movers side by side would instead fire both every trial, which is "
         "not a Monte Carlo trial at all.")
-        .def(nb::init<>(),
-             "Construct an empty selector; populate with add(). A selector "
-             "that reaches run() with no child raises RuntimeError.")
-        .def("add", &cpu::mc::MoveSelector::add_child, nb::arg("mover"),
-             nb::arg("weight"), nb::rv_policy::reference,
+        .def(nb::init<>(), "Construct an empty selector; populate with add(). A selector "
+                           "that reaches run() with no child raises RuntimeError.")
+        .def("add", &cpu::mc::MoveSelector::add_child, nb::arg("mover"), nb::arg("weight"), nb::rv_policy::reference,
              "Add a mover with a positive relative trial weight.");
 
     using TagPaths = std::vector<std::vector<TagInt>>;
-    nb::class_<cpu::mc::PolymerRotationMove, cpu::Mover>(
-        m, "_PolymerRotationMove");
-    nb::class_<cpu::mc::TorsionMove, cpu::mc::PolymerRotationMove>(
-        m, "TorsionMove", "Rotate the moving fragment of a directed bond.")
-        .def(nb::init<const std::vector<std::array<TagInt, 2>>&, double>(),
-             nb::arg("paths"), nb::arg("max_angle"));
+    nb::class_<cpu::mc::PolymerRotationMove, cpu::Mover>(m, "_PolymerRotationMove");
+    nb::class_<cpu::mc::TorsionMove, cpu::mc::PolymerRotationMove>(m, "TorsionMove",
+                                                                   "Rotate the moving fragment of a directed bond.")
+        .def(nb::init<const std::vector<std::array<TagInt, 2>>&, double>(), nb::arg("paths"), nb::arg("max_angle"));
     nb::class_<cpu::mc::EndMerRotationMove, cpu::mc::PolymerRotationMove>(
-        m, "EndMerRotationMove",
-        "Rotate the last bead of each candidate terminal path.")
-        .def(nb::init<const std::vector<std::array<TagInt, 3>>&, double>(),
-             nb::arg("paths"), nb::arg("max_angle"));
+        m, "EndMerRotationMove", "Rotate the last bead of each candidate terminal path.")
+        .def(nb::init<const std::vector<std::array<TagInt, 3>>&, double>(), nb::arg("paths"), nb::arg("max_angle"));
     nb::class_<cpu::mc::LibrationMove, cpu::mc::PolymerRotationMove>(
-        m, "LibrationMove",
-        "Rotate the interior bead and its branches between fixed anchors.")
-        .def(nb::init<const std::vector<std::array<TagInt, 3>>&, double>(),
-             nb::arg("paths"), nb::arg("max_angle"));
+        m, "LibrationMove", "Rotate the interior bead and its branches between fixed anchors.")
+        .def(nb::init<const std::vector<std::array<TagInt, 3>>&, double>(), nb::arg("paths"), nb::arg("max_angle"));
     nb::class_<cpu::mc::DimerFlipMove, cpu::mc::PolymerRotationMove>(
-        m, "DimerFlipMove",
-        "Rotate two interior beads and their branches between fixed anchors.")
-        .def(nb::init<const std::vector<std::array<TagInt, 4>>&, double>(),
-             nb::arg("paths"), nb::arg("max_angle"));
+        m, "DimerFlipMove", "Rotate two interior beads and their branches between fixed anchors.")
+        .def(nb::init<const std::vector<std::array<TagInt, 4>>&, double>(), nb::arg("paths"), nb::arg("max_angle"));
     nb::class_<cpu::mc::PivotMove, cpu::mc::PolymerRotationMove>(
         m, "PivotMove",
         "Rotate one side of a directed bond about an isotropic axis through "
         "the pivot.")
-        .def(nb::init<const std::vector<std::array<TagInt, 2>>&, double>(),
-             nb::arg("paths"), nb::arg("max_angle"));
-    nb::class_<cpu::mc::PolymerClosureMove, cpu::Mover>(m,
-                                                        "_PolymerClosureMove")
-        .def_prop_ro("forward_count",
-                     &cpu::mc::PolymerClosureMove::forward_count,
+        .def(nb::init<const std::vector<std::array<TagInt, 2>>&, double>(), nb::arg("paths"), nb::arg("max_angle"));
+    nb::class_<cpu::mc::PolymerClosureMove, cpu::Mover>(m, "_PolymerClosureMove")
+        .def_prop_ro("forward_count", &cpu::mc::PolymerClosureMove::forward_count,
                      "Forward choices on the last proposal, or None.")
-        .def_prop_ro("reverse_count",
-                     &cpu::mc::PolymerClosureMove::reverse_count,
+        .def_prop_ro("reverse_count", &cpu::mc::PolymerClosureMove::reverse_count,
                      "Reverse choices on the last proposal, or None.")
-        .def_prop_ro("log_proposal_ratio",
-                     &cpu::mc::PolymerClosureMove::log_proposal_ratio,
+        .def_prop_ro("log_proposal_ratio", &cpu::mc::PolymerClosureMove::log_proposal_ratio,
                      "Last log correction without energy, or None.");
     nb::class_<cpu::mc::ConRotMove, cpu::mc::PolymerClosureMove>(
-        m, "ConRotMove",
-        "Concerted rotation with fixed end positions and orientations.")
-        .def(
-            nb::init<const std::vector<std::array<TagInt, 8>>&, double, bool>(),
-            nb::arg("paths"), nb::arg("max_angle"),
-            nb::arg("all_roots") = false,
-            "Rotate by up to max_angle radians. Set all_roots to sample all "
-            "admissible closures uniformly. The default follows one local "
-            "branch.");
-    nb::class_<cpu::mc::ParallelRotationMove, cpu::mc::PolymerClosureMove>(
-        m, "ParallelRotationMove", "Parallel rotation with a translating tail.")
-        .def(
-            nb::init<const std::vector<std::array<TagInt, 6>>&, double, bool>(),
-            nb::arg("paths"), nb::arg("max_angle"),
-            nb::arg("all_roots") = false,
-            "Rotate by up to max_angle radians. Set all_roots to sample all "
-            "admissible closures uniformly. The default follows one local "
-            "branch.");
+        m, "ConRotMove", "Concerted rotation with fixed end positions and orientations.")
+        .def(nb::init<const std::vector<std::array<TagInt, 8>>&, double, bool>(), nb::arg("paths"),
+             nb::arg("max_angle"), nb::arg("all_roots") = false,
+             "Rotate by up to max_angle radians. Set all_roots to sample all "
+             "admissible closures uniformly. The default follows one local "
+             "branch.");
+    nb::class_<cpu::mc::ParallelRotationMove, cpu::mc::PolymerClosureMove>(m, "ParallelRotationMove",
+                                                                           "Parallel rotation with a translating tail.")
+        .def(nb::init<const std::vector<std::array<TagInt, 6>>&, double, bool>(), nb::arg("paths"),
+             nb::arg("max_angle"), nb::arg("all_roots") = false,
+             "Rotate by up to max_angle radians. Set all_roots to sample all "
+             "admissible closures uniformly. The default follows one local "
+             "branch.");
     nb::class_<cpu::mc::AtomIdentityExchangeMove, cpu::Mover>(
         m, "AtomIdentityExchangeMove",
         "Draw uniformly from fixed tag pairs and swap positions and images. "
@@ -698,11 +729,9 @@ void bind_mc(nb::module_& m) {
         "to a common third atom. Neither may occur in an angle, dihedral or "
         "improper. Identities and topology stay fixed.")
         .def(nb::init<std::vector<std::array<TagInt, 2>>>(), nb::arg("pairs"));
-    nb::class_<cpu::mc::ReptationMove, cpu::Mover>(
-        m, "ReptationMove",
-        "Slithering-snake proposal on fully flexible linear homopolymers.")
-        .def(nb::init<TagPaths, double>(), nb::arg("chains"),
-             nb::arg("bond_sigma"));
+    nb::class_<cpu::mc::ReptationMove, cpu::Mover>(m, "ReptationMove",
+                                                   "Slithering-snake proposal on fully flexible linear homopolymers.")
+        .def(nb::init<TagPaths, double>(), nb::arg("chains"), nb::arg("bond_sigma"));
     nb::class_<cpu::mc::GeneralizedReptationMove, cpu::Mover>(
         m, "GeneralizedReptationMove",
         "Transfer a terminal bead between equivalent linear chains in a "
@@ -710,13 +739,11 @@ void bind_mc(nb::module_& m) {
         "uniform angle per interior bead. bond_sigma is the Cartesian Gaussian "
         "width in run length units.")
         .def(nb::init<double>(), nb::arg("bond_sigma"));
-    nb::class_<cpu::mc::CBMCMove, cpu::Mover>(
-        m, "CBMCMove",
-        "Regrow a bonded path after its first tag. Set move_branches=True to "
-        "translate attached trees.")
-        .def(nb::init<TagPaths, int, double, double, bool>(), nb::arg("paths"),
-             nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"),
-             nb::arg("move_branches") = false)
+    nb::class_<cpu::mc::CBMCMove, cpu::Mover>(m, "CBMCMove",
+                                              "Regrow a bonded path after its first tag. Set move_branches=True to "
+                                              "translate attached trees.")
+        .def(nb::init<TagPaths, int, double, double, bool>(), nb::arg("paths"), nb::arg("trials"),
+             nb::arg("bond_sigma"), nb::arg("bias_beta"), nb::arg("move_branches") = false)
         .def_prop_ro(
             "last_proposal",
             [](const cpu::mc::CBMCMove& move) -> nb::object {
@@ -734,155 +761,116 @@ void bind_mc(nb::module_& m) {
             },
             "Last completed proposal statistics including stage-major pool "
             "probabilities, or None on an incomplete attempt.");
-    nb::class_<cpu::mc::ExtendedCBMCMove, cpu::mc::CBMCMove>(
-        m, "ExtendedCBMCMove",
-        "Regrow a bonded path interior. Endpoints stay fixed. Set "
-        "move_branches=True to translate attached trees.")
-        .def(nb::init<TagPaths, int, double, double, bool>(), nb::arg("paths"),
-             nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"),
-             nb::arg("move_branches") = false);
+    nb::class_<cpu::mc::ExtendedCBMCMove, cpu::mc::CBMCMove>(m, "ExtendedCBMCMove",
+                                                             "Regrow a bonded path interior. Endpoints stay fixed. Set "
+                                                             "move_branches=True to translate attached trees.")
+        .def(nb::init<TagPaths, int, double, double, bool>(), nb::arg("paths"), nb::arg("trials"),
+             nb::arg("bond_sigma"), nb::arg("bias_beta"), nb::arg("move_branches") = false);
 
     nb::class_<cpu::mc::Event>(m, "_Event");
-    nb::class_<cpu::mc::KineticSolver>(m, "_KineticSolver");
-    nb::class_<cpu::mc::LinearKineticSolver, cpu::mc::KineticSolver>(
-        m, "LinearKineticSolver",
-        "Gillespie direct solver with linear event selection.")
+    nb::class_<cpu::mc::EventSelector>(m, "_EventSelector");
+    nb::class_<cpu::mc::LinearEventSelector, cpu::mc::EventSelector>(
+        m, "LinearEventSelector", "Gillespie direct solver with linear event selection.")
         .def(nb::init<>());
     nb::class_<cpu::mc::StateTransitions, cpu::mc::Event>(
-        m, "StateTransitions",
-        "Sparse transition model on integer Frame.meta['kmc_state'] labels.")
-        .def(nb::init<const std::vector<cpu::mc::StateTransitions::Edge>&,
-                      const std::vector<std::int64_t>&>(),
-             nb::arg("transitions"),
-             nb::arg("states") = std::vector<std::int64_t>{},
+        m, "StateTransitions", "Sparse transition model on integer Frame.meta['kmc_state'] labels.")
+        .def(nb::init<const std::vector<cpu::mc::StateTransitions::Edge>&, const std::vector<std::int64_t>&>(),
+             nb::arg("transitions"), nb::arg("states") = std::vector<std::int64_t>{},
              "Transitions as (source, destination, rate in 1/ps) tuples. "
              "List isolated state labels in states.");
 
-    nb::class_<McHandle> mc(m, "MC",
-                            "Monte Carlo driver for equilibrium trials.");
-    mc.def(nb::init<std::uint64_t, const std::optional<std::string>&>(),
-           nb::arg("seed") = 0, nb::arg("units") = nb::none())
-        .def(nb::init<double, std::uint64_t,
-                      const std::optional<std::string>&>(),
-             nb::arg("temperature"), nb::arg("seed"),
-             nb::arg("units") = nb::none(),
-             "Construct a driver with the NVT policy.")
+    nb::class_<McHandle> mc(m, "MC", "Monte Carlo driver for equilibrium trials.");
+    mc.def(nb::init<std::uint64_t, const std::optional<std::string>&>(), nb::arg("seed") = 0,
+           nb::arg("units") = nb::none())
+        .def(nb::init<double, std::uint64_t, const std::optional<std::string>&>(), nb::arg("temperature"),
+             nb::arg("seed"), nb::arg("units") = nb::none(), "Construct a driver with the NVT policy.")
         .def(
             "set_nvt",
             [](McHandle& self, double temperature) {
                 self.require_configurable_("set_nvt");
-                self.driver->set_nvt(temperature);
+                self.driver().set_nvt(temperature);
             },
             nb::arg("temperature"))
+        .def(
+            "set_semigrand",
+            [](McHandle& self, double temperature, double delta_mu) {
+                self.require_configurable_("set_semigrand");
+                self.driver().set_semigrand(temperature, delta_mu);
+            },
+            nb::arg("temperature"), nb::arg("delta_mu"),
+            "Fixed N, V, T with delta_mu = mu_B - mu_A in run energy units. Use TransmutationMove and LJCut without "
+            "tails. Returns physical energy and forces on the Frame.")
         .def(
             "set_npt",
             [](McHandle& self, double temperature, double pressure) {
                 self.require_configurable_("set_npt");
-                self.driver->set_npt(temperature, pressure);
+                self.driver().set_npt(temperature, pressure);
             },
             nb::arg("temperature"), nb::arg("pressure"))
         .def(
             "set_gcmc",
             [](McHandle& self, double temperature, double mu, double mass) {
                 self.require_configurable_("set_gcmc");
-                self.driver->set_gcmc(temperature, mu, mass);
+                self.driver().set_gcmc(temperature, mu, mass);
             },
             nb::arg("temperature"), nb::arg("mu"), nb::arg("mass"))
         .def(
             "set_wang_landau",
-            [](McHandle& self, double lower, double upper, int bins,
-               double initial, double terminal, double flatness,
+            [](McHandle& self, double lower, double upper, int bins, double initial, double terminal, double flatness,
                BigInt interval, double min_log_growth) {
                 self.require_configurable_("set_wang_landau");
-                self.driver->set_outcome(
-                    cpu::mc::WangLandau{lower, upper, bins, initial, terminal,
-                                        flatness, interval, min_log_growth});
+                self.driver().set_outcome(
+                    cpu::mc::WangLandau{lower, upper, bins, initial, terminal, flatness, interval, min_log_growth});
             },
-            nb::arg("lower"), nb::arg("upper"), nb::arg("bins"),
-            nb::arg("initial") = 1., nb::arg("terminal") = 0x1p-16,
-            nb::arg("flatness") = 0.8, nb::arg("interval") = 100,
-            nb::arg("min_log_growth") = 0.,
+            nb::arg("lower"), nb::arg("upper"), nb::arg("bins"), nb::arg("initial") = 1., nb::arg("terminal") = 0x1p-16,
+            nb::arg("flatness") = 0.8, nb::arg("interval") = 100, nb::arg("min_log_growth") = 0.,
             "Estimate log DOS on [lower, upper) in run energy units with "
             "fixed-volume displacement moves. Halve the log factor from "
             "initial at flat checks every interval trials once mean log DOS "
             "growth in this stage reaches min_log_growth. At or below "
             "terminal, continue sampling with fixed weights.")
         .def_prop_ro(
-            "wang_landau_log_dos",
-            [](const McHandle& self) {
-                return self.driver->wang_landau().log_dos();
-            },
+            "wang_landau_log_dos", [](const McHandle& self) { return self.driver().wang_landau().log_dos(); },
             "Snapshot of log densities up to a common offset.")
         .def_prop_ro(
-            "wang_landau_histogram",
-            [](const McHandle& self) {
-                return self.driver->wang_landau().histogram();
-            },
+            "wang_landau_histogram", [](const McHandle& self) { return self.driver().wang_landau().histogram(); },
             "Snapshot of visits since the last refinement.")
         .def_prop_ro(
-            "wang_landau_log_factor",
-            [](const McHandle& self) {
-                return self.driver->wang_landau().log_factor();
-            },
+            "wang_landau_log_factor", [](const McHandle& self) { return self.driver().wang_landau().log_factor(); },
             "Current log modification factor.")
         .def_prop_ro(
-            "wang_landau_refinements",
-            [](const McHandle& self) {
-                return self.driver->wang_landau().refinements();
-            },
+            "wang_landau_refinements", [](const McHandle& self) { return self.driver().wang_landau().refinements(); },
             "Completed flat histogram stages.")
         .def_prop_ro(
-            "wang_landau_current_bin",
-            [](const McHandle& self) {
-                return self.driver->wang_landau().current_bin();
-            },
+            "wang_landau_current_bin", [](const McHandle& self) { return self.driver().wang_landau().current_bin(); },
             "Zero-based occupied bin, or -1 before initialization.")
         .def_prop_ro(
-            "wang_landau_complete",
-            [](const McHandle& self) {
-                return self.driver->wang_landau().complete();
-            },
+            "wang_landau_complete", [](const McHandle& self) { return self.driver().wang_landau().complete(); },
             "True when the density estimate is frozen.")
         .def(
-            "current_volume",
-            [](const McHandle& self) {
-                return static_cast<double>(self.driver->current_volume());
-            },
+            "current_volume", [](const McHandle& self) { return static_cast<double>(self.driver().current_volume()); },
             "Volume of the current configuration.");
     bind_mc_methods(mc);
-    bind_evaluator_setters<true>(
-        mc, "Append a plane-wave evaluator for equilibrium trial energies.");
+    bind_evaluator_setters<true>(mc, "Append a plane-wave evaluator for equilibrium trial energies.");
 
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
-    nb::class_<CudaKmcHandle>(
-        m, "_CudaKMC", "CUDA kinetic Monte Carlo for fixed transition tables.")
-        .def(nb::init<std::uint64_t, const std::optional<std::string>&>(),
-             nb::arg("seed") = 0, nb::arg("units") = nb::none())
+    nb::class_<CudaKmcHandle>(m, "_CudaKMC", "CUDA kinetic Monte Carlo for fixed transition tables.")
+        .def(nb::init<std::uint64_t, const std::optional<std::string>&>(), nb::arg("seed") = 0,
+             nb::arg("units") = nb::none())
         .def_ro("units_style", &CudaKmcHandle::units)
         .def(
-            "set_event",
-            [](CudaKmcHandle& h, const cpu::mc::StateTransitions& e) {
-                h.driver.set_event(e);
-            },
-            nb::arg("event"),
-            "Upload a StateTransitions graph with rates in inverse ps.")
+            "set_event", [](CudaKmcHandle& h, const cpu::mc::StateTransitions& e) { h.driver.set_event(e); },
+            nb::arg("event"), "Upload a StateTransitions graph with rates in inverse ps.")
         .def(
-            "set_solver",
-            [](CudaKmcHandle& h, const cpu::mc::LinearKineticSolver& solver) {
-                h.driver.set_solver(solver);
-            },
-            nb::arg("solver"), "Use the direct Gillespie law.")
+            "set_selector",
+            [](CudaKmcHandle& h, const cpu::mc::LinearEventSelector& selector) { h.driver.set_selector(selector); },
+            nb::arg("selector"), "Use the direct Gillespie law.")
         .def(
-            "run",
-            [](CudaKmcHandle& h, nb::object f, BigInt n) {
-                return h.run({f}, n).front();
-            },
-            nb::arg("frame"), nb::arg("n_events"),
-            "Advance one chain and return its event count.")
+            "run", [](CudaKmcHandle& h, nb::object f, BigInt n) { return h.run({f}, n).front(); }, nb::arg("frame"),
+            nb::arg("n_events"), "Advance one chain and return its event count.")
         .def(
             "run_ensemble",
-            [](CudaKmcHandle& h, const std::vector<nb::object>& frames,
-               BigInt n) { return h.run(frames, n); },
+            [](CudaKmcHandle& h, const std::vector<nb::object>& frames, BigInt n) { return h.run(frames, n); },
             nb::arg("frames"), nb::arg("n_events"),
             "Advance independent Frames in fixed lane order and return their "
             "event counts.")
@@ -901,21 +889,17 @@ void bind_mc(nb::module_& m) {
             "clock in ps) per event.");
 #endif
 
-    nb::class_<KmcHandle, McHandle>(
-        m, "KMC", "Continuous-time kinetic Monte Carlo driver.")
-        .def(nb::init<std::uint64_t, const std::optional<std::string>&>(),
-             nb::arg("seed") = 0, nb::arg("units") = nb::none())
+    nb::class_<KmcHandle, McHandle>(m, "KMC", "Continuous-time kinetic Monte Carlo driver.")
+        .def(nb::init<std::uint64_t, const std::optional<std::string>&>(), nb::arg("seed") = 0,
+             nb::arg("units") = nb::none())
         .def(
-            "run",
-            [](KmcHandle& self, nb::object frame, BigInt n_events) {
-                return self.run(std::move(frame), n_events);
-            },
+            "run", [](KmcHandle& self, const nb::object& frame, BigInt n_events) { return self.run(frame, n_events); },
             nb::arg("frame"), nb::arg("n_events"),
             "Execute up to n_events kinetic events and return the number "
             "executed. "
             "The clock is in Frame.meta['kmc_time_ps'].")
         .def("set_event", &KmcHandle::set_event, nb::arg("event"))
-        .def("set_solver", &KmcHandle::set_solver, nb::arg("solver"));
+        .def("set_selector", &KmcHandle::set_selector, nb::arg("selector"));
 }
 
 #endif // ATV_HAS_MC

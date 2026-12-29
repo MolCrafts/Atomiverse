@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
@@ -21,12 +22,15 @@ using namespace ATV;
 using atv_test::dynamics::make_ctx;
 using atv_test::dynamics::two_movers;
 
-namespace {
+namespace
+{
 
 /// Instantaneous temperature (lj units) of `f` over `n_dof` degrees of freedom.
-double temperature(const cpu::Frame& f, int n_dof) {
+double temperature(const cpu::Frame& f, int n_dof)
+{
     double ke = 0;
-    for (int i = 0; i < f.nlocal(); ++i) {
+    for (int i = 0; i < f.nlocal(); ++i)
+    {
         const double vx = f.span(kAtom_vx)[i];
         ke += f.span(kAtom_mass)[i] * vx * vx;
     }
@@ -36,7 +40,8 @@ double temperature(const cpu::Frame& f, int n_dof) {
 
 } // namespace
 
-TEST(Berendsen, LaunchScalesVelocitiesByBerendsenFactor) {
+TEST(Berendsen, LaunchScalesVelocitiesByBerendsenFactor)
+{
     // lj units (mvv2e = boltz = 1): T_before = 1/3, T₀ = 0.5, so
     // λ ≈ 1.0025 stays inside the LAMMPS [0.8, 1.25] clamp.
     constexpr double mass = 1.0;
@@ -61,12 +66,16 @@ TEST(Berendsen, LaunchScalesVelocitiesByBerendsenFactor) {
     EXPECT_EQ(f.span(kAtom_vy)[0], 0.0);
 }
 
-TEST(Berendsen, LaunchMovesTemperatureTowardSetpointFromBothSides) {
-    constexpr double dt = 1.0, tau = 50.0, T0 = 0.5; // lj units
+TEST(Berendsen, LaunchMovesTemperatureTowardSetpointFromBothSides)
+{
+    constexpr double dt = 1.0;
+    constexpr double tau = 50.0;
+    constexpr double T0 = 0.5; // lj units
     constexpr int n_dof = 6;
 
     // Hot start cools (T = 4/3), cold start warms (T = 1/12).
-    for (double v : {2.0, 0.5}) {
+    for (double v : {2.0, 0.5})
+    {
         cpu::Frame f = two_movers(1.0, v);
         const double T_before = temperature(f, n_dof);
         cpu::md::Berendsen th(T0, tau, dt);
@@ -78,7 +87,8 @@ TEST(Berendsen, LaunchMovesTemperatureTowardSetpointFromBothSides) {
     }
 }
 
-TEST(Berendsen, LaunchUsesUpdatedConstraintDofWithoutRebuilding) {
+TEST(Berendsen, LaunchUsesUpdatedConstraintDofWithoutRebuilding)
+{
     // lj units: T = 0.4 over 5 dof, T₀ = 0.5, λ inside the clamp.
     auto frame = two_movers(1.0, 1.0);
     auto ctx = make_ctx(6);
@@ -92,7 +102,8 @@ TEST(Berendsen, LaunchUsesUpdatedConstraintDofWithoutRebuilding) {
     EXPECT_NEAR(frame.span(kAtom_vx)[1], expected, 1e-14);
 }
 
-TEST(Berendsen, LaunchLeavesZeroVelocitiesAloneRatherThanDividingByZero) {
+TEST(Berendsen, LaunchLeavesZeroVelocitiesAloneRatherThanDividingByZero)
+{
     constexpr int n_dof = 6;
     cpu::Frame f = two_movers(1.0, 0.0);
     cpu::md::Berendsen th(300.0, 50.0, 1.0);
@@ -105,23 +116,33 @@ TEST(Berendsen, LaunchLeavesZeroVelocitiesAloneRatherThanDividingByZero) {
     EXPECT_TRUE(std::isfinite(f.span(kAtom_vx)[0]));
 }
 
-TEST(Berendsen, ConstructorRejectsNonPositiveArguments) {
+TEST(Berendsen, ConstructorRejectsNonPositiveArguments)
+{
     EXPECT_THROW(cpu::md::Berendsen(0.0, 50.0, 1.0), std::invalid_argument);
     EXPECT_THROW(cpu::md::Berendsen(300.0, 0.0, 1.0), std::invalid_argument);
     EXPECT_THROW(cpu::md::Berendsen(300.0, 50.0, 0.0), std::invalid_argument);
 }
 
-TEST(Berendsen, SetTimestepReplacesConstructorTimestep) {
+TEST(Berendsen, SetTimestepReplacesConstructorTimestep)
+{
     // lj units: the frame is at T ≈ 2.7e-3, so a 300 setpoint would pin
     // λ to the 1.25 clamp for every dt. T₀ = 5e-3 keeps λ dt-dependent.
     atv_test::dynamics::expect_consumer_uses_published_timestep(
-        [](double dt) { return cpu::md::Berendsen(0.005, 100, dt); },
-        md::Phase::end_of_step);
+        [](double dt) { return cpu::md::Berendsen(0.005, 100, dt); }, md::Phase::end_of_step);
 }
 
-TEST(Berendsen, LaunchInterpolatesRampedSetpointOverRunSpan) {
+TEST(Berendsen, SetRampRejectsInvalidStopOrSpan)
+{
     cpu::md::Berendsen th(100.0, 50.0, 1.0);
-    th.set_T_stop(500.0).set_run_span(0, 10);
+    EXPECT_THROW(th.set_ramp(0.0, 0, 10), std::invalid_argument);
+    EXPECT_THROW(th.set_ramp(std::numeric_limits<double>::quiet_NaN(), 0, 10), std::invalid_argument);
+    EXPECT_THROW(th.set_ramp(500.0, 10, 10), std::invalid_argument);
+}
+
+TEST(Berendsen, LaunchInterpolatesRampedSetpointOverRunSpan)
+{
+    cpu::md::Berendsen th(100.0, 50.0, 1.0);
+    th.set_ramp(500.0, 0, 10);
     cpu::Frame f = two_movers(1.0, 0.02);
     cpu::Context ctx = make_ctx(6);
     th.build({ctx, f});

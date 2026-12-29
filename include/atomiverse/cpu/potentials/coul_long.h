@@ -1,5 +1,5 @@
 /// @file cpu/potentials/coul_long.h
-/// @brief Real-space screened Coulomb (LAMMPS `pair_style coul/long`) — CPU.
+/// @brief Real-space screened Coulomb — CPU.
 ///
 /// The short-range half of an Ewald/PME split. Evaluates
 ///
@@ -10,7 +10,7 @@
 ///
 /// For a special pair inside the cutoff, replace erfc(αr) by erfc(αr) − (1 − s)
 /// (Amber/GAFF: `set_special_bonds(0.0, 0.0, 0.5)`). Reciprocal + self terms
-/// are unchanged (LAMMPS convention).
+/// are unchanged.
 #pragma once
 
 #include <array>
@@ -28,8 +28,8 @@
 #include "atomiverse/cpu/potentials/pair_loop.h"
 #include "atomiverse/cpu/potentials/special_scale.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Real-space screened Coulomb force/energy (Ewald/PME real part).
 ///
@@ -45,16 +45,15 @@ namespace cpu {
 class CoulLong : public cpu::Potential,
                  public cpu::NeighborConsumer,
                  public cpu::LongRangeParticipant,
-                 public cpu::CurvatureSource {
+                 public cpu::CurvatureSource
+{
   public:
     /// @brief Real-space Coulomb reads the neighbour charge.
     /// @return This style's ghost declarations.
     static constexpr std::array kGhosts = {
         GhostField::read_stable(kAtom_charge, "CoulLong"),
     };
-    std::span<const GhostField> declare_ghosts() const override {
-        return kGhosts;
-    }
+    std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
 
     /// @param alpha  Ewald splitting parameter α [1/Å]. Must match the
     ///               reciprocal-space component.
@@ -63,29 +62,24 @@ class CoulLong : public cpu::Potential,
     CoulLong(double alpha, double cutoff);
 
     std::string name() const override { return "coul/long"; }
-    const NeighborConsumer* as_neighbor_consumer() const override {
-        return this;
-    }
-    const LongRangeParticipant* as_long_range_participant() const override {
-        return this;
-    }
-    LongRangeContract long_range_contract() const override {
-        return {LongRangeRole::RealSpace, alpha_, cutoff_, AccReal(0)};
+    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    const LongRangeParticipant* as_long_range_participant() const override { return this; }
+    LongRangeContract long_range_contract() const override
+    {
+        return {LongRangeRole::RealSpace, alpha_, cutoff_, static_cast<AccReal>(0)};
     }
 
     CurvatureSource* as_curvature_source() override { return this; }
-    void add_curvature(const LaunchContext& ctx,
-                       const CurvatureRows& rows) override;
+    void add_curvature(const LaunchContext& ctx, const CurvatureRows& rows) override;
 
     AccReal neighbor_cutoff() const override { return cutoff_; }
     AccReal pair_cutoff() const { return cutoff_; }
 
-    /// @brief Real-space special-bonds weights (LAMMPS special_bonds).
+    /// @brief Real-space special-bonds weights.
     /// @param s12 1-2 scale (zero still subtracts the bare interaction).
     /// @param s13 1-3 scale.
     /// @param s14 1-4 scale (Amber/GAFF: 0.5).
-    CoulLong& set_special_bonds(double s12, double s13, double s14) &;
-    CoulLong set_special_bonds(double s12, double s13, double s14) &&;
+    void set_special_bonds(double s12, double s13, double s14);
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
@@ -99,9 +93,8 @@ class CoulLong : public cpu::Potential,
     md::SpecialScaleTable special_;
     unsigned long long special_version_ = 0;
 
-    md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
+    md::PairLoop loop_;           ///< shared CPU pair walk (cached row partition)
     md::CurvatureLoop curvature_; ///< its curvature twin (`add_curvature`)
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

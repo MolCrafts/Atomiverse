@@ -1,9 +1,0 @@
-chapter = "hartree-fock.md"
-label = "Hcore / MINAO initial guesses"
-scope = "Cartesian all-electron MINAO where orbital data exist. Compare initial UHF energies, balanced spin seeds, fractional occupations and traces before SCF."
-rows = ["guess.631g.minao", "guess.631g.hcore", "guess.def2tzvppd.minao", "guess.631g.seed.minao"]
-cpu_rows = ["guess.631g.minao", "guess.631g.hcore", "guess.def2tzvppd.minao", "guess.631g.seed.minao"]
-cuda_rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "CPU occupied ANO-RCC data cover H through Cl. CUDA retains H through F auxiliary data and its STO-3G target limit. Missing auxiliary data trigger a Hcore warning with Z. Initial-energy rows use PySCF. The UHF replay checks both spin matrices and traces against PySCF 2.15.1."

@@ -149,12 +149,9 @@ Use helium before a molecular scan: one alpha and one beta electron make
 the electron count transparent. At fixed basis refine the radial and angular
 grid, then tighten SCF. Only afterward compare functionals or enlarge the basis.
 
-The retained local C++ fragment mixes undeclared solver objects and repeated
-UKS declarations. It is historical interface material, **not a runnable
-program**. The runnable `examples/cpp/02_open_shell.cpp` solves the hydrogen
-atom with the concrete UHF and UKS (LSDA) methods. Start from that complete
-example rather than trying to infer missing declarations from the fragment. No numerical result was rerun for
-this prose revision.
+The runnable `examples/cpp/02_open_shell.cpp` solves the hydrogen
+atom with the UHF and UKS (LSDA) methods. Start from that complete
+example.
 
 ## Live Atomic and H₂ Numbers
 
@@ -197,7 +194,7 @@ encoding:
     - {field: E, type: quantitative, format: ".6f"}
 ```
 
-In this retained small-basis comparison, LSDA lies slightly below UHF near
+In this small-basis comparison, LSDA lies slightly below UHF near
 equilibrium. The difference reflects a change of functional and density,
 not an independently measured exact correlation energy. At large separation,
 the approximate local functional does not recover the same separated-atom
@@ -209,12 +206,6 @@ The move from RHF to UHF changed the spin structure of the SCF problem but kept
 the Hartree-Fock mean field. The move from UHF to UKS changes something deeper:
 it keeps the same spin-resolved SCF skeleton, but it replaces explicit
 Hartree-Fock exchange with an exchange-correlation functional of the density.
-
-The retained results concern closed-shell helium, open-shell hydrogen and
-lithium, and an H₂ dissociation comparison. They illustrate how spin-resolved
-KS changes the energy model while retaining a coupled SCF structure.
-The local code fragment does not constitute a complete runnable reproduction;
-the practice plan explains how to find the complete upstream helium example.
 
 ## Numerical quadrature
 
@@ -243,23 +234,19 @@ $V_{\mathrm{xc}}^\alpha$ and $V_{\mathrm{xc}}^\beta$.
 
 ## Example configuration
 
-In the scan, the
-basic call looks like this:
+The basic call looks like this:
 
 ```cpp
-auto ints = /* use RHF{basis}.run(frame) */;
-cpu::scf::UKS uks{cpu::scf::BasisSet::STO3G, n_alpha, n_beta, XCType::LSDA};
-config.n_radial = 50;
-config.n_angular = 110;
-config.max_iter = max_iter;
-cpu::scf::UKS uks{cpu::scf::BasisSet::STO3G, n_alpha, n_beta, cpu::scf::XCType::LSDA};
-solver.build(ints);
-const auto& uks = solver.run(ints);
+cpu::scf::UKS uks{cpu::scf::BasisSet::STO3G, n_alpha, n_beta,
+                  cpu::xc::XCType::LSDA};
+uks.set_max_iter(max_iter);
+uks.calc_energy(frame);
+const double energy = frame.meta.get(kEnergy);
 ```
 
 > **Element coverage:** like the other Gaussian-basis tutorials, STO-3G here
-> supports elements **H through O (Z = 1–8)**; heavier atoms throw at
-> the method constructor path by design rather than returning a wrong number.
+> supports elements **H through O (Z = 1–8)**; heavier atoms throw in
+> `calc_energy` rather than returning a wrong number.
 
 The spin counts play the same role they did in UHF. The new ingredient is the
 choice of exchange-correlation functional and the numerical grid used to

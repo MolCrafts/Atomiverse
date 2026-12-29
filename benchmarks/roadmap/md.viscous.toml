@@ -1,7 +1,0 @@
-chapter = "molecular-dynamics.md"
-label = "Linear viscous drag (LAMMPS fix viscous)"
-scope = "Single-rank Verlet, all owned atoms, constant drag with optional type scales."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Public MD replay of LAMMPS 20250722 in regressions/md/viscous with and without LJ forces."

@@ -11,7 +11,7 @@
 ///   b = gto.basis.load("aug-cc-pvdz", "O")     # per element
 ///
 /// General contractions (multi-column blocks, e.g. the cc-pVDZ s block) are
-/// split into one ContractedShell per column by tools/gen_basis_data.py;
+/// split into one ContractedShell per column;
 /// the l sequences / shell counts below are pinned AFTER that split (the
 /// spanned AO space is identical).
 
@@ -31,7 +31,8 @@ using atv_test::basis_data::n_sph;
 
 // ── aug-cc-pVDZ table structure vs PySCF (after column split) ──────────
 
-TEST(AugCcpvdz, AugCcpvdzMatchesPyscfShellStructure) {
+TEST(AugCcpvdz, AugCcpvdzMatchesPyscfShellStructure)
+{
     const auto& t = cpu::scf::basis_data::aug_ccpvdz();
     ASSERT_GE(static_cast<int>(t.size()), 19); // Z=0..18
 
@@ -73,6 +74,4 @@ TEST(AugCcpvdz, AugCcpvdzMatchesPyscfShellStructure) {
 
 // ── Third period (Z = 11–18) ───────────────────────────────────────────
 
-TEST(AugCcpvdz, AugCcpvdzCarriesThirdPeriodRows) {
-    expect_rows_non_empty(cpu::scf::basis_data::aug_ccpvdz(), 11, 18);
-}
+TEST(AugCcpvdz, AugCcpvdzCarriesThirdPeriodRows) { expect_rows_non_empty(cpu::scf::basis_data::aug_ccpvdz(), 11, 18); }

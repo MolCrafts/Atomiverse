@@ -1,12 +1,6 @@
-// SPDX-License-Identifier: MPL-2.0
-// Copyright (C) 2015 Narbe Mardirossian and Susi Lehtola
-// From libxc 7.1.2, src/maple2c/mgga_exc/hyb_mgga_xc_wb97mv.c.
-// Upstream SHA256: b712f5d08b86339a308d222eee8f2e19a00b50aa0d13a28172948c943a7d64e7
-// Generated upstream by python/libxc_codegen.py from
-// python/mgga_exc/hyb_mgga_xc_wb97mv.py. Only EXC and VXC retained.
-// Literal xc_powr calls use the oracle compiler's folded hex values.
-// Local change: generic over real_t (binary64 and double-double).
-// MPL 2.0 terms: see MPL-2.0.txt alongside this file.
+// Energy and potential of omegaB97M at one grid point, generic over real_t
+// (binary64 and double-double). Fractional powers of constants are folded to
+// hex values.
 
 static inline void
 FUNC_NAME(const xc_func_type *p, const real_t *rho, const real_t *sigma, const real_t *tau, xc_mgga_out_params *out)

@@ -1,5 +1,5 @@
 /// @brief Weighted CHARMM chains with ordinary LJ and Coulomb exclusions.
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/cuda/dynamics/md.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"

@@ -8,7 +8,8 @@
 using namespace ATV;
 using cpu::md::FixSmdCvel;
 
-TEST(FixSmdCvel, ConstructorRejectsInvalidParameters) {
+TEST(FixSmdCvel, ConstructorRejectsInvalidParameters)
+{
     const auto inf = std::numeric_limits<double>::infinity();
     EXPECT_THROW((FixSmdCvel{0, 1, {0, 0, 0}}), std::invalid_argument);
     EXPECT_THROW((FixSmdCvel{1, inf, {0, 0, 0}}), std::invalid_argument);
@@ -17,7 +18,8 @@ TEST(FixSmdCvel, ConstructorRejectsInvalidParameters) {
     EXPECT_THROW((FixSmdCvel{1, 1, {0, 0, 0}, -1}), std::invalid_argument);
 }
 
-TEST(FixSmdCvel, BuildRejectsInvalidTrajectory) {
+TEST(FixSmdCvel, BuildRejectsInvalidTrajectory)
+{
     cpu::Context ctx;
     cpu::Frame f(1);
     FixSmdCvel pull(2, 1, {0, 0, 0}, 1, 1);
@@ -36,7 +38,8 @@ TEST(FixSmdCvel, BuildRejectsInvalidTrajectory) {
     EXPECT_THROW(pull.build({ctx, f}), std::runtime_error);
 }
 
-TEST(FixSmdCvel, InitializeForcesAddsMassWeightedSpringOnce) {
+TEST(FixSmdCvel, InitializeForcesAddsMassWeightedSpringOnce)
+{
     cpu::Context ctx;
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(8);
@@ -65,7 +68,8 @@ TEST(FixSmdCvel, InitializeForcesAddsMassWeightedSpringOnce) {
     EXPECT_EQ(f.span(kAtom_fx)[0], 0.5);
 }
 
-TEST(FixSmdCvel, LaunchProjectsWorkAlongInitialDirectionAfterSort) {
+TEST(FixSmdCvel, LaunchProjectsWorkAlongInitialDirectionAfterSort)
+{
     cpu::Context ctx;
     cpu::Frame f(2);
     f.span(kAtom_type)[0] = 1;
@@ -96,7 +100,8 @@ TEST(FixSmdCvel, LaunchProjectsWorkAlongInitialDirectionAfterSort) {
     EXPECT_EQ(pull.current_target(), 1);
 }
 
-TEST(FixSmdCvel, LaunchGuardsSmallRadiusAndKeepsGeometricEnergy) {
+TEST(FixSmdCvel, LaunchGuardsSmallRadiusAndKeepsGeometricEnergy)
+{
     cpu::Context ctx;
     cpu::Frame f(1);
     f.span(kAtom_mass)[0] = 1;
@@ -114,8 +119,10 @@ TEST(FixSmdCvel, LaunchGuardsSmallRadiusAndKeepsGeometricEnergy) {
     EXPECT_EQ(pull.accumulated_work(), 0);
 }
 
-TEST(FixSmdCvel, DestroyReleasesOnlyOwningTrajectory) {
-    cpu::Context ctx, other;
+TEST(FixSmdCvel, DestroyReleasesOnlyOwningTrajectory)
+{
+    cpu::Context ctx;
+    cpu::Context other;
     cpu::Frame f(1);
     f.span(kAtom_mass)[0] = 1;
     FixSmdCvel pull(2, 1, {1, 0, 0}, 1);

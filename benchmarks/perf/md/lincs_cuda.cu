@@ -3,7 +3,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/cuda/dynamics/fix_lincs.cuh"
 #include "atomiverse/cuda/dynamics/md.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"

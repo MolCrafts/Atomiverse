@@ -2,7 +2,7 @@
 /// @brief `bcast_frame` -- replicate the root rank's whole Frame onto every
 ///        rank of `MPI_COMM_WORLD`.
 ///
-/// The rank-0-reads / every-rank-computes primitive. Before payload traffic,
+/// Before the payload is sent,
 /// every rank collectively validates the atoms-Block column schema
 /// (`comm::column_schema_fingerprint` over `Block::resolve_columns`) and the
 /// typed metadata schema. The root then broadcasts an explicit fixed-width
@@ -33,20 +33,21 @@
 ///
 /// Degrade path: on a non-MPI build, or when MPI is not initialized, or at
 /// world size 1, the call returns immediately and the Frame is untouched
-/// (`MPI_Initialized` probe, same as `scatter_atoms_from_root`).
+/// (`MPI_Initialized` check).
 ///
-/// @see cpu/comm/atom_pack.h    `column_schema_fingerprint`, the rank
+/// @see cpu/communication/atom_pack.h    `column_schema_fingerprint`, the rank
 ///      agreement value this primitive checks before any payload
 /// @see cpu/communication/comm.h  `Comm::exchange`, the
 ///      distribute-by-ownership sibling of this replicate-everywhere call
 #pragma once
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 class Frame;
 
-namespace comm {
+namespace comm
+{
 
 /// @brief Broadcast the root rank's Frame to every rank of MPI_COMM_WORLD.
 ///
@@ -64,5 +65,4 @@ namespace comm {
 void bcast_frame(Frame& frame, int root = 0, bool adopt_source_meta = false);
 
 } // namespace comm
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

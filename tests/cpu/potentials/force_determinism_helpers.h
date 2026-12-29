@@ -30,15 +30,16 @@
 #include <omp.h>
 #endif
 
-namespace atv_test {
-namespace potentials {
+namespace atv_test::potentials
+{
 
 inline constexpr int kDeterminismThreadCounts[] = {1, 4, 8};
 inline constexpr int kDeterminismRepeats = 4;
 
 /// @brief Jittered lattice of `n` atoms, spacing `a`, chained by bonds of
 ///        type 0.
-inline ATV::cpu::Frame jittered_chain(int n, double a, double box) {
+inline ATV::cpu::Frame jittered_chain(int n, double a, double box)
+{
     using namespace ATV;
     cpu::Frame f(n);
     std::uint64_t s = 977;
@@ -47,10 +48,12 @@ inline ATV::cpu::Frame jittered_chain(int n, double a, double box) {
         return static_cast<double>(s >> 11) / 9007199254740992.0 - 0.5;
     };
     const int side = static_cast<int>(std::ceil(std::cbrt(n)));
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         f.span(kAtom_x)[i] = a * (i % side) + 0.2 * a * rnd();
         f.span(kAtom_y)[i] = a * ((i / side) % side) + 0.2 * a * rnd();
-        f.span(kAtom_z)[i] = a * (i / (side * side)) + 0.2 * a * rnd();
+        const int layer = i / (side * side);
+        f.span(kAtom_z)[i] = a * layer + 0.2 * a * rnd();
         f.span(kAtom_mass)[i] = 1.0;
         f.span(kAtom_type)[i] = 0;
         f.span(kAtom_tag)[i] = i;
@@ -63,37 +66,20 @@ inline ATV::cpu::Frame jittered_chain(int n, double a, double box) {
     return f;
 }
 
-/// @brief All-pairs half list over rows [0, n).
-inline ATV::cpu::md::PairList all_pairs_half_list(int n) {
-    ATV::cpu::md::PairList p;
-    p.cutoff = std::numeric_limits<double>::infinity(); // complete graph
-    p.inum = n;
-    p.n_rows = n;
-    p.ilist.resize(n);
-    p.numneigh.resize(n);
-    p.firstneigh.resize(n);
-    for (int i = 0; i < n; ++i) {
-        p.ilist[i] = i;
-        p.firstneigh[i] = static_cast<int>(p.neighbors.size());
-        for (int j = i + 1; j < n; ++j)
-            p.neighbors.push_back(j);
-        p.numneigh[i] = n - 1 - i;
-    }
-    p.total_pairs = static_cast<int>(p.neighbors.size());
-    p.version = 1;
-    return p;
-}
-
-struct ForceSnapshot {
+struct ForceSnapshot
+{
     double energy = 0.0;
     double stress[6] = {};
     std::vector<double> fx, fy, fz;
     bool threaded = false; ///< forces went through the chunk slots
 
-    bool operator==(const ForceSnapshot& o) const {
+    bool operator==(const ForceSnapshot& o) const
+    {
         for (int k = 0; k < 6; ++k)
+        {
             if (stress[k] != o.stress[k])
                 return false;
+        }
         return energy == o.energy && fx == o.fx && fy == o.fy && fz == o.fz;
     }
 };
@@ -101,9 +87,9 @@ struct ForceSnapshot {
 /// @brief One launch of `pot` with a published chunk arena, flushed as the
 ///        end of a Runtime slot walk would; `pot` must already be built.
 template <class Pot>
-ForceSnapshot evaluate_with_arena(Pot& pot, ATV::cpu::Context& ctx,
-                                  ATV::cpu::md::ChunkForces& arena,
-                                  ATV::cpu::Frame& f) {
+ForceSnapshot evaluate_with_arena(Pot& pot, ATV::cpu::Context& ctx, ATV::cpu::md::ChunkForces& arena,
+                                  ATV::cpu::Frame& f)
+{
     using namespace ATV;
     const int rows = f.n_total();
     for (int i = 0; i < rows; ++i)
@@ -127,14 +113,15 @@ ForceSnapshot evaluate_with_arena(Pot& pot, ATV::cpu::Context& ctx,
 /// @brief Build `make()` at each thread count and require every repeat to
 ///        match the first launch bit for bit.
 template <class Make>
-void expect_launch_bit_reproducible(Make make, ATV::cpu::Frame& f,
-                                    ATV::cpu::Context& ctx) {
+void expect_launch_bit_reproducible(Make make, ATV::cpu::Frame& f, ATV::cpu::Context& ctx)
+{
 #ifdef _OPENMP
     const int saved = omp_get_max_threads();
     const int saved_dynamic = omp_get_dynamic();
     omp_set_dynamic(0);
 #endif
-    for (const int threads : kDeterminismThreadCounts) {
+    for (const int threads : kDeterminismThreadCounts)
+    {
 #ifdef _OPENMP
         omp_set_num_threads(threads);
 #else
@@ -149,8 +136,7 @@ void expect_launch_bit_reproducible(Make make, ATV::cpu::Frame& f,
         EXPECT_EQ(first.threaded, threads > 1) << threads << " threads";
         EXPECT_NE(first.energy, 0.0);
         for (int rep = 1; rep < kDeterminismRepeats; ++rep)
-            EXPECT_TRUE(evaluate_with_arena(pot, ctx, arena, f) == first)
-                << threads << " threads, repeat " << rep;
+            EXPECT_TRUE(evaluate_with_arena(pot, ctx, arena, f) == first) << threads << " threads, repeat " << rep;
         pot.destroy({ctx, f});
         ctx.md.chunk_forces = nullptr;
     }
@@ -169,7 +155,8 @@ inline constexpr int kThreadedGhosts = 2000; // rows no pair names
 /// @brief A compact random-ish molecule: N atoms on a jittered lattice, two
 ///        LJ types, alternating charges, bonded in a chain so specials exist.
 ///        Extra ghost capacity rows that no pair names sit past N.
-inline ATV::cpu::Frame threaded_molecule(int n, int ghosts) {
+inline ATV::cpu::Frame threaded_molecule(int n, int ghosts)
+{
     using namespace ATV;
     cpu::Frame f(n);
     std::uint64_t s = 12345;
@@ -178,10 +165,12 @@ inline ATV::cpu::Frame threaded_molecule(int n, int ghosts) {
         return static_cast<double>(s >> 11) / 9007199254740992.0 - 0.5;
     };
     const int side = static_cast<int>(std::ceil(std::cbrt(n)));
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         f.span(kAtom_x)[i] = 1.6 * (i % side) + 0.3 * rnd();
         f.span(kAtom_y)[i] = 1.6 * ((i / side) % side) + 0.3 * rnd();
-        f.span(kAtom_z)[i] = 1.6 * (i / (side * side)) + 0.3 * rnd();
+        const int layer = i / (side * side);
+        f.span(kAtom_z)[i] = 1.6 * layer + 0.3 * rnd();
         f.span(kAtom_mass)[i] = 12.0;
         f.span(kAtom_type)[i] = i % 2;
         f.span(kAtom_tag)[i] = i;
@@ -198,7 +187,8 @@ inline ATV::cpu::Frame threaded_molecule(int n, int ghosts) {
     return f;
 }
 
-struct ThreadedResult {
+struct ThreadedResult
+{
     double energy;
     std::vector<double> fx, fy, fz;
 };
@@ -206,8 +196,8 @@ struct ThreadedResult {
 /// @brief One launch of `make()` on `threads` threads, with a published chunk
 ///        arena flushed as the end of a slot walk would.
 template <class Make>
-ThreadedResult run_threaded(Make make, int threads, ATV::cpu::Frame f,
-                            const ATV::cpu::md::PairList& pairs) {
+ThreadedResult run_threaded(Make make, int threads, ATV::cpu::Frame f, const ATV::cpu::PairList& pairs)
+{
     using namespace ATV;
     const int saved = omp_get_max_threads();
     omp_set_num_threads(threads);
@@ -228,7 +218,8 @@ ThreadedResult run_threaded(Make make, int threads, ATV::cpu::Frame f,
     pot.destroy({ctx, f});
     omp_set_num_threads(saved);
     ThreadedResult r{f.meta.get(kEnergy), {}, {}, {}};
-    for (int i = 0; i < rows; ++i) {
+    for (int i = 0; i < rows; ++i)
+    {
         r.fx.push_back(f.span(kAtom_fx)[i]);
         r.fy.push_back(f.span(kAtom_fy)[i]);
         r.fz.push_back(f.span(kAtom_fz)[i]);
@@ -236,11 +227,12 @@ ThreadedResult run_threaded(Make make, int threads, ATV::cpu::Frame f,
     return r;
 }
 
-inline void expect_threaded_close(const ThreadedResult& a,
-                                  const ThreadedResult& b) {
+inline void expect_threaded_close(const ThreadedResult& a, const ThreadedResult& b)
+{
     EXPECT_NEAR(a.energy, b.energy, 1e-10 * std::abs(b.energy));
     ASSERT_EQ(a.fx.size(), b.fx.size());
-    for (std::size_t i = 0; i < a.fx.size(); ++i) {
+    for (std::size_t i = 0; i < a.fx.size(); ++i)
+    {
         EXPECT_NEAR(a.fx[i], b.fx[i], 1e-10);
         EXPECT_NEAR(a.fy[i], b.fy[i], 1e-10);
         EXPECT_NEAR(a.fz[i], b.fz[i], 1e-10);
@@ -248,5 +240,4 @@ inline void expect_threaded_close(const ThreadedResult& a,
 }
 #endif
 
-} // namespace potentials
-} // namespace atv_test
+} // namespace atv_test::potentials

@@ -9,25 +9,23 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
-import atomiverse as av
+import atomiverse as atv
 
 THETA = math.radians(104.52)
 
 
 def test_constructor_and_shell_weights():
-    pair = av.PairLJCutTip4pCut(1, 2, 0.15, 0.9572, THETA, 0.155, 3.15365, 5)
+    pair = atv.potentials.pair.LJCutTip4pCut(1, 2, 0.15, 0.9572, THETA, 0.155, 3.15365, 5)
     assert pair.qdist() == 0.15
     assert pair.alpha() == pytest.approx(0.15 / (0.9572 * math.cos(THETA / 2)))
     assert pair.neighbor_cutoff() == pytest.approx(5.3)
-    assert pair.set_special_bonds(0.25, 0.5, 0) is pair
+    pair.set_special_bonds(0.25, 0.5, 0)
 
 
-@pytest.mark.parametrize(
-    "d, theta, field", [(-1, THETA, "qdist"), (0, math.pi, "theta_hoh")]
-)
+@pytest.mark.parametrize("d, theta, field", [(-1, THETA, "qdist"), (0, math.pi, "theta_hoh")])
 def test_constructor_rejects_invalid_geometry(d, theta, field):
     with pytest.raises(ValueError, match=field):
-        av.PairLJCutTip4pCut(1, 2, d, 0.9572, theta, 1, 3, 5)
+        atv.potentials.pair.LJCutTip4pCut(1, 2, d, 0.9572, theta, 1, 3, 5)
 
 
 @pytest.fixture
@@ -43,9 +41,9 @@ def waters():
     atoms.insert("y", np.array([2, 2.7, 1.3] * 2))
     atoms.insert("z", np.ones(6))
     frame["atoms"] = atoms
-    driver = av.Evaluate(device="cpu", units="lj")
-    driver.set_neighbor(av.NeighborList(5.3, 0.1))
-    driver.set_evaluator(av.PairLJCutTip4pCut(1, 2, 0.15, 0.9572, THETA, 1, 3, 5))
+    driver = atv.Evaluate(device="cpu", units="lj")
+    driver.set_neighbor(atv.neighbor.NeighborList(5.3, 0.1))
+    driver.set_evaluator(atv.potentials.pair.LJCutTip4pCut(1, 2, 0.15, 0.9572, THETA, 1, 3, 5))
     return driver, frame
 
 

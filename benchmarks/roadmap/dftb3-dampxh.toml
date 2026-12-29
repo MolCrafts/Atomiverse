@@ -1,7 +1,0 @@
-chapter = "semiempirical.md"
-label = "Molecular DFTB3 with DampXH"
-scope = "Neutral closed-shell CHNO with 3ob-3-1, explicit Hubbard derivatives, energy, gross charges and signed forces."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "DFTB+ 26.1 archive and public Python client in regressions/semiempirical/dftb3. No live benchmark row."

@@ -4,17 +4,20 @@
 
 #include <cstddef>
 
+#include <iterator>
+
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
 
 using namespace ATV::cpu::semiempirical::basis_data;
 
-TEST(DftbMioTables, ElementsCoverHcno) {
-    EXPECT_EQ(kDftbNElements, 4u);
+TEST(DftbMioTables, ElementsCoverHcno)
+{
+    EXPECT_EQ(std::size(kDftbElements), 4u);
     int mask = 0;
-    for (std::size_t i = 0; i < kDftbNElements; ++i)
-        mask |= (1 << kDftbElements[i].z);
+    for (const auto& row : kDftbElements)
+        mask |= (1 << row.z);
     EXPECT_TRUE(mask & (1 << 1));
     EXPECT_TRUE(mask & (1 << 6));
     EXPECT_TRUE(mask & (1 << 7));

@@ -2,35 +2,35 @@
 /// @brief def2-svp effective-core-potential table (auto-generated;
 ///        do not edit).
 ///
-/// Emitted by `tools/gen_basis_data.py` from PySCF's
-/// `gto.basis.load_ecp("def2-svp", El)` data, so numerical values
-/// match the PySCF ground-truth path bit-for-bit. Channel storage
-/// follows the PySCF/def2 convention: projector channels hold
-/// U_l - U_L; the LAST channel of each AtomEcp is the local part U_L
-/// (PySCF l = -1, relabeled to l = L = 1 + max projector l).
+/// Channel storage follows the def2
+/// convention: projector channels hold U_l - U_L; the LAST channel of each
+/// AtomEcp is the local part U_L (relabeled to l = L = 1 + max projector l).
 /// Exponents/coefficients in atomic units (Bohr^-2 / Hartree).
 ///
 /// Supported elements: Rb, Sr, Y, Zr, Nb, Mo, Tc, Ru, Rh, Pd, Ag, Cd, In, Sn, Sb, Te, I, Xe, Cs, Ba, La, Hf, Ta, W, Re, Os, Ir, Pt, Au, Hg, Tl, Pb, Bi, Po, At, Rn.
 /// All other Z (def2 convention: Z <= 36) are all-electron — their
 /// rows are empty AtomEcp entries.
 ///
-/// Regenerate:
-///   python tools/gen_basis_data.py --ecp def2-svp
 #pragma once
 
 #include <vector>
 
 #include "atomiverse/cpu/scf/basis_data/basis_table.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace basis_data {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace basis_data
+{
 
 /// @brief Get the def2-svp ECP table, indexed by atomic number Z.
 /// @return Reference to a static table with AtomEcp entries for
 ///         Z=1..86; position 0 and any all-electron Z are empty.
-inline const std::vector<AtomEcp>& ecp_def2() {
+inline const std::vector<AtomEcp>& ecp_def2()
+{
     static const std::vector<AtomEcp> data = []() {
         return std::vector<AtomEcp>{
             AtomEcp{}, // Z=0 unused
@@ -125,69 +125,67 @@ inline const std::vector<AtomEcp>& ecp_def2() {
                                    }},
                     }},
             // Z=39 (Y): n_core=28, 3 projector channels + local
-            AtomEcp{
-                28,
-                {
-                    EcpChannel{0,
-                               {
-                                   EcpGaussianTerm{2, 7.4880494, 135.15384412},
-                                   EcpGaussianTerm{2, 3.7440247, 15.5524413},
-                                   EcpGaussianTerm{2, 6.584212, 19.12219811},
-                                   EcpGaussianTerm{2, 3.292106, 2.43637543},
-                               }},
-                    EcpChannel{1,
-                               {
-                                   EcpGaussianTerm{2, 6.4453772, 87.78499167},
-                                   EcpGaussianTerm{2, 3.2226886, 11.56406599},
-                                   EcpGaussianTerm{2, 6.584212, 19.12219811},
-                                   EcpGaussianTerm{2, 3.292106, 2.43637543},
-                               }},
-                    EcpChannel{2,
-                               {
-                                   EcpGaussianTerm{2, 4.6584472, 29.70100072},
-                                   EcpGaussianTerm{2, 2.3292236, 5.53996847},
-                                   EcpGaussianTerm{2, 6.584212, 19.12219811},
-                                   EcpGaussianTerm{2, 3.292106, 2.43637543},
-                               }},
-                    EcpChannel{3,
-                               {
-                                   // local U_L
-                                   EcpGaussianTerm{2, 6.584212, -19.12219811},
-                                   EcpGaussianTerm{2, 3.292106, -2.43637543},
-                               }},
-                }},
+            AtomEcp{28,
+                    {
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 7.4880494, 135.15384412},
+                                       EcpGaussianTerm{2, 3.7440247, 15.5524413},
+                                       EcpGaussianTerm{2, 6.584212, 19.12219811},
+                                       EcpGaussianTerm{2, 3.292106, 2.43637543},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 6.4453772, 87.78499167},
+                                       EcpGaussianTerm{2, 3.2226886, 11.56406599},
+                                       EcpGaussianTerm{2, 6.584212, 19.12219811},
+                                       EcpGaussianTerm{2, 3.292106, 2.43637543},
+                                   }},
+                        EcpChannel{2,
+                                   {
+                                       EcpGaussianTerm{2, 4.6584472, 29.70100072},
+                                       EcpGaussianTerm{2, 2.3292236, 5.53996847},
+                                       EcpGaussianTerm{2, 6.584212, 19.12219811},
+                                       EcpGaussianTerm{2, 3.292106, 2.43637543},
+                                   }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 6.584212, -19.12219811},
+                                       EcpGaussianTerm{2, 3.292106, -2.43637543},
+                                   }},
+                    }},
             // Z=40 (Zr): n_core=28, 3 projector channels + local
-            AtomEcp{
-                28,
-                {
-                    EcpChannel{0,
-                               {
-                                   EcpGaussianTerm{2, 8.2, 150.26759106},
-                                   EcpGaussianTerm{2, 4.0897278, 18.9762165},
-                                   EcpGaussianTerm{2, 7.54, 21.09377605},
-                                   EcpGaussianTerm{2, 3.77, 3.08069427},
-                               }},
-                    EcpChannel{1,
-                               {
-                                   EcpGaussianTerm{2, 7.11, 99.62212372},
-                                   EcpGaussianTerm{2, 3.596798, 14.16873329},
-                                   EcpGaussianTerm{2, 7.54, 21.09377605},
-                                   EcpGaussianTerm{2, 3.77, 3.08069427},
-                               }},
-                    EcpChannel{2,
-                               {
-                                   EcpGaussianTerm{2, 5.35, 35.04512355},
-                                   EcpGaussianTerm{2, 2.4918215, 6.11125948},
-                                   EcpGaussianTerm{2, 7.54, 21.09377605},
-                                   EcpGaussianTerm{2, 3.77, 3.08069427},
-                               }},
-                    EcpChannel{3,
-                               {
-                                   // local U_L
-                                   EcpGaussianTerm{2, 7.54, -21.09377605},
-                                   EcpGaussianTerm{2, 3.77, -3.08069427},
-                               }},
-                }},
+            AtomEcp{28,
+                    {
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 8.2, 150.26759106},
+                                       EcpGaussianTerm{2, 4.0897278, 18.9762165},
+                                       EcpGaussianTerm{2, 7.54, 21.09377605},
+                                       EcpGaussianTerm{2, 3.77, 3.08069427},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 7.11, 99.62212372},
+                                       EcpGaussianTerm{2, 3.596798, 14.16873329},
+                                       EcpGaussianTerm{2, 7.54, 21.09377605},
+                                       EcpGaussianTerm{2, 3.77, 3.08069427},
+                                   }},
+                        EcpChannel{2,
+                                   {
+                                       EcpGaussianTerm{2, 5.35, 35.04512355},
+                                       EcpGaussianTerm{2, 2.4918215, 6.11125948},
+                                       EcpGaussianTerm{2, 7.54, 21.09377605},
+                                       EcpGaussianTerm{2, 3.77, 3.08069427},
+                                   }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 7.54, -21.09377605},
+                                       EcpGaussianTerm{2, 3.77, -3.08069427},
+                                   }},
+                    }},
             // Z=41 (Nb): n_core=28, 3 projector channels + local
             AtomEcp{28,
                     {
@@ -220,101 +218,98 @@ inline const std::vector<AtomEcp>& ecp_def2() {
                                    }},
                     }},
             // Z=42 (Mo): n_core=28, 3 projector channels + local
-            AtomEcp{
-                28,
-                {
-                    EcpChannel{0,
-                               {
-                                   EcpGaussianTerm{2, 9.7145938, 180.1031085},
-                                   EcpGaussianTerm{2, 4.6805004, 24.99722791},
-                                   EcpGaussianTerm{2, 9.45, 24.80517707},
-                                   EcpGaussianTerm{2, 4.72, 4.15378155},
-                               }},
-                    EcpChannel{1,
-                               {
-                                   EcpGaussianTerm{2, 8.1421366, 123.77275231},
-                                   EcpGaussianTerm{2, 4.6259863, 19.530228},
-                                   EcpGaussianTerm{2, 9.45, 24.80517707},
-                                   EcpGaussianTerm{2, 4.72, 4.15378155},
-                               }},
-                    EcpChannel{2,
-                               {
-                                   EcpGaussianTerm{2, 6.6184148, 48.37502229},
-                                   EcpGaussianTerm{2, 3.2487516, 8.89205274},
-                                   EcpGaussianTerm{2, 9.45, 24.80517707},
-                                   EcpGaussianTerm{2, 4.72, 4.15378155},
-                               }},
-                    EcpChannel{3,
-                               {
-                                   // local U_L
-                                   EcpGaussianTerm{2, 9.45, -24.80517707},
-                                   EcpGaussianTerm{2, 4.72, -4.15378155},
-                               }},
-                }},
+            AtomEcp{28,
+                    {
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 9.7145938, 180.1031085},
+                                       EcpGaussianTerm{2, 4.6805004, 24.99722791},
+                                       EcpGaussianTerm{2, 9.45, 24.80517707},
+                                       EcpGaussianTerm{2, 4.72, 4.15378155},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 8.1421366, 123.77275231},
+                                       EcpGaussianTerm{2, 4.6259863, 19.530228},
+                                       EcpGaussianTerm{2, 9.45, 24.80517707},
+                                       EcpGaussianTerm{2, 4.72, 4.15378155},
+                                   }},
+                        EcpChannel{2,
+                                   {
+                                       EcpGaussianTerm{2, 6.6184148, 48.37502229},
+                                       EcpGaussianTerm{2, 3.2487516, 8.89205274},
+                                       EcpGaussianTerm{2, 9.45, 24.80517707},
+                                       EcpGaussianTerm{2, 4.72, 4.15378155},
+                                   }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 9.45, -24.80517707},
+                                       EcpGaussianTerm{2, 4.72, -4.15378155},
+                                   }},
+                    }},
             // Z=43 (Tc): n_core=28, 3 projector channels + local
-            AtomEcp{
-                28,
-                {
-                    EcpChannel{0,
-                               {
-                                   EcpGaussianTerm{2, 10.4223462, 195.15916591},
-                                   EcpGaussianTerm{2, 5.036516, 28.09260333},
-                                   EcpGaussianTerm{2, 10.4, 26.56244747},
-                                   EcpGaussianTerm{2, 5.2, 4.58568054},
-                               }},
-                    EcpChannel{1,
-                               {
-                                   EcpGaussianTerm{2, 8.9504494, 135.28456622},
-                                   EcpGaussianTerm{2, 4.8544394, 21.8065043},
-                                   EcpGaussianTerm{2, 10.4, 26.56244747},
-                                   EcpGaussianTerm{2, 5.2, 4.58568054},
-                               }},
-                    EcpChannel{2,
-                               {
-                                   EcpGaussianTerm{2, 6.9456968, 54.32972942},
-                                   EcpGaussianTerm{2, 3.9705849, 11.15506795},
-                                   EcpGaussianTerm{2, 10.4, 26.56244747},
-                                   EcpGaussianTerm{2, 5.2, 4.58568054},
-                               }},
-                    EcpChannel{3,
-                               {
-                                   // local U_L
-                                   EcpGaussianTerm{2, 10.4, -26.56244747},
-                                   EcpGaussianTerm{2, 5.2, -4.58568054},
-                               }},
-                }},
+            AtomEcp{28,
+                    {
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 10.4223462, 195.15916591},
+                                       EcpGaussianTerm{2, 5.036516, 28.09260333},
+                                       EcpGaussianTerm{2, 10.4, 26.56244747},
+                                       EcpGaussianTerm{2, 5.2, 4.58568054},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 8.9504494, 135.28456622},
+                                       EcpGaussianTerm{2, 4.8544394, 21.8065043},
+                                       EcpGaussianTerm{2, 10.4, 26.56244747},
+                                       EcpGaussianTerm{2, 5.2, 4.58568054},
+                                   }},
+                        EcpChannel{2,
+                                   {
+                                       EcpGaussianTerm{2, 6.9456968, 54.32972942},
+                                       EcpGaussianTerm{2, 3.9705849, 11.15506795},
+                                       EcpGaussianTerm{2, 10.4, 26.56244747},
+                                       EcpGaussianTerm{2, 5.2, 4.58568054},
+                                   }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 10.4, -26.56244747},
+                                       EcpGaussianTerm{2, 5.2, -4.58568054},
+                                   }},
+                    }},
             // Z=44 (Ru): n_core=28, 3 projector channels + local
-            AtomEcp{
-                28,
-                {
-                    EcpChannel{0,
-                               {
-                                   EcpGaussianTerm{2, 11.1052693, 209.82297122},
-                                   EcpGaussianTerm{2, 5.4147454, 30.65472642},
-                                   EcpGaussianTerm{2, 11.36, 28.34061627},
-                                   EcpGaussianTerm{2, 5.68, 4.94462923},
-                               }},
-                    EcpChannel{1,
-                               {
-                                   EcpGaussianTerm{2, 9.7712707, 146.33618228},
-                                   EcpGaussianTerm{2, 5.0739908, 24.12787723},
-                                   EcpGaussianTerm{2, 11.36, 28.34061627},
-                                   EcpGaussianTerm{2, 5.68, 4.94462923},
-                               }},
-                    EcpChannel{2,
-                               {
-                                   EcpGaussianTerm{2, 7.6714231, 67.51589667},
-                                   EcpGaussianTerm{2, 4.1365647, 9.87010415},
-                                   EcpGaussianTerm{2, 11.36, 28.34061627},
-                                   EcpGaussianTerm{2, 5.68, 4.94462923},
-                               }},
-                    EcpChannel{3,
-                               {
-                                   // local U_L
-                                   EcpGaussianTerm{2, 11.36, -28.34061627},
-                                   EcpGaussianTerm{2, 5.68, -4.94462923},
-                               }},
-                }},
+            AtomEcp{28,
+                    {
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 11.1052693, 209.82297122},
+                                       EcpGaussianTerm{2, 5.4147454, 30.65472642},
+                                       EcpGaussianTerm{2, 11.36, 28.34061627},
+                                       EcpGaussianTerm{2, 5.68, 4.94462923},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 9.7712707, 146.33618228},
+                                       EcpGaussianTerm{2, 5.0739908, 24.12787723},
+                                       EcpGaussianTerm{2, 11.36, 28.34061627},
+                                       EcpGaussianTerm{2, 5.68, 4.94462923},
+                                   }},
+                        EcpChannel{2,
+                                   {
+                                       EcpGaussianTerm{2, 7.6714231, 67.51589667},
+                                       EcpGaussianTerm{2, 4.1365647, 9.87010415},
+                                       EcpGaussianTerm{2, 11.36, 28.34061627},
+                                       EcpGaussianTerm{2, 5.68, 4.94462923},
+                                   }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 11.36, -28.34061627},
+                                       EcpGaussianTerm{2, 5.68, -4.94462923},
+                                   }},
+                    }},
             // Z=45 (Rh): n_core=28, 3 projector channels + local
             AtomEcp{28,
                     {
@@ -347,37 +342,36 @@ inline const std::vector<AtomEcp>& ecp_def2() {
                                    }},
                     }},
             // Z=46 (Pd): n_core=28, 3 projector channels + local
-            AtomEcp{
-                28,
-                {
-                    EcpChannel{0,
-                               {
-                                   EcpGaussianTerm{2, 12.43, 240.22904033},
-                                   EcpGaussianTerm{2, 6.1707594, 35.17194347},
-                                   EcpGaussianTerm{2, 13.27, 31.92955431},
-                                   EcpGaussianTerm{2, 6.63, 5.39821694},
-                               }},
-                    EcpChannel{1,
-                               {
-                                   EcpGaussianTerm{2, 11.08, 170.41727605},
-                                   EcpGaussianTerm{2, 5.8295541, 28.47213287},
-                                   EcpGaussianTerm{2, 13.27, 31.92955431},
-                                   EcpGaussianTerm{2, 6.63, 5.39821694},
-                               }},
-                    EcpChannel{2,
-                               {
-                                   EcpGaussianTerm{2, 9.51, 69.01384488},
-                                   EcpGaussianTerm{2, 4.1397811, 11.75086158},
-                                   EcpGaussianTerm{2, 13.27, 31.92955431},
-                                   EcpGaussianTerm{2, 6.63, 5.39821694},
-                               }},
-                    EcpChannel{3,
-                               {
-                                   // local U_L
-                                   EcpGaussianTerm{2, 13.27, -31.92955431},
-                                   EcpGaussianTerm{2, 6.63, -5.39821694},
-                               }},
-                }},
+            AtomEcp{28,
+                    {
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 12.43, 240.22904033},
+                                       EcpGaussianTerm{2, 6.1707594, 35.17194347},
+                                       EcpGaussianTerm{2, 13.27, 31.92955431},
+                                       EcpGaussianTerm{2, 6.63, 5.39821694},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 11.08, 170.41727605},
+                                       EcpGaussianTerm{2, 5.8295541, 28.47213287},
+                                       EcpGaussianTerm{2, 13.27, 31.92955431},
+                                       EcpGaussianTerm{2, 6.63, 5.39821694},
+                                   }},
+                        EcpChannel{2,
+                                   {
+                                       EcpGaussianTerm{2, 9.51, 69.01384488},
+                                       EcpGaussianTerm{2, 4.1397811, 11.75086158},
+                                       EcpGaussianTerm{2, 13.27, 31.92955431},
+                                       EcpGaussianTerm{2, 6.63, 5.39821694},
+                                   }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 13.27, -31.92955431},
+                                       EcpGaussianTerm{2, 6.63, -5.39821694},
+                                   }},
+                    }},
             // Z=47 (Ag): n_core=28, 3 projector channels + local
             AtomEcp{28,
                     {
@@ -410,37 +404,36 @@ inline const std::vector<AtomEcp>& ecp_def2() {
                                    }},
                     }},
             // Z=48 (Cd): n_core=28, 3 projector channels + local
-            AtomEcp{
-                28,
-                {
-                    EcpChannel{0,
-                               {
-                                   EcpGaussianTerm{2, 13.8358689, 270.00948324},
-                                   EcpGaussianTerm{2, 6.8572704, 38.76730798},
-                                   EcpGaussianTerm{2, 15.1847957, 35.47662555},
-                                   EcpGaussianTerm{2, 7.5923978, 5.61767685},
-                               }},
-                    EcpChannel{1,
-                               {
-                                   EcpGaussianTerm{2, 12.404971, 193.82962939},
-                                   EcpGaussianTerm{2, 6.5677995, 31.89652523},
-                                   EcpGaussianTerm{2, 15.1847957, 35.47662555},
-                                   EcpGaussianTerm{2, 7.5923978, 5.61767685},
-                               }},
-                    EcpChannel{2,
-                               {
-                                   EcpGaussianTerm{2, 10.8969253, 79.193647},
-                                   EcpGaussianTerm{2, 4.6411649, 13.23082674},
-                                   EcpGaussianTerm{2, 15.1847957, 35.47662555},
-                                   EcpGaussianTerm{2, 7.5923978, 5.61767685},
-                               }},
-                    EcpChannel{3,
-                               {
-                                   // local U_L
-                                   EcpGaussianTerm{2, 15.1847957, -35.47662555},
-                                   EcpGaussianTerm{2, 7.5923978, -5.61767685},
-                               }},
-                }},
+            AtomEcp{28,
+                    {
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 13.8358689, 270.00948324},
+                                       EcpGaussianTerm{2, 6.8572704, 38.76730798},
+                                       EcpGaussianTerm{2, 15.1847957, 35.47662555},
+                                       EcpGaussianTerm{2, 7.5923978, 5.61767685},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 12.404971, 193.82962939},
+                                       EcpGaussianTerm{2, 6.5677995, 31.89652523},
+                                       EcpGaussianTerm{2, 15.1847957, 35.47662555},
+                                       EcpGaussianTerm{2, 7.5923978, 5.61767685},
+                                   }},
+                        EcpChannel{2,
+                                   {
+                                       EcpGaussianTerm{2, 10.8969253, 79.193647},
+                                       EcpGaussianTerm{2, 4.6411649, 13.23082674},
+                                       EcpGaussianTerm{2, 15.1847957, 35.47662555},
+                                       EcpGaussianTerm{2, 7.5923978, 5.61767685},
+                                   }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 15.1847957, -35.47662555},
+                                       EcpGaussianTerm{2, 7.5923978, -5.61767685},
+                                   }},
+                    }},
             // Z=49 (In): n_core=28, 3 projector channels + local
             AtomEcp{28,
                     {
@@ -469,35 +462,32 @@ inline const std::vector<AtomEcp>& ecp_def2() {
                                        EcpGaussianTerm{2, 12.539056, 13.728078},
                                        EcpGaussianTerm{2, 12.552561, 18.206866},
                                    }},
-                        EcpChannel{
-                            3,
-                            {
-                                // local U_L
-                                EcpGaussianTerm{2, 12.539056, -13.728078},
-                                EcpGaussianTerm{2, 12.552561, -18.206866},
-                            }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 12.539056, -13.728078},
+                                       EcpGaussianTerm{2, 12.552561, -18.206866},
+                                   }},
                     }},
             // Z=50 (Sn): n_core=28, 3 projector channels + local
             AtomEcp{28,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 17.420414, 279.988682},
-                                EcpGaussianTerm{2, 7.631155, 62.37781},
-                                EcpGaussianTerm{2, 12.282348, 12.576333},
-                                EcpGaussianTerm{2, 12.27215, 16.595944},
-                            }},
-                        EcpChannel{
-                            1,
-                            {
-                                EcpGaussianTerm{2, 16.131024, 66.162523},
-                                EcpGaussianTerm{2, 15.628077, 132.174396},
-                                EcpGaussianTerm{2, 7.325608, 16.339417},
-                                EcpGaussianTerm{2, 6.942519, 32.488959},
-                                EcpGaussianTerm{2, 12.282348, 12.576333},
-                                EcpGaussianTerm{2, 12.27215, 16.595944},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 17.420414, 279.988682},
+                                       EcpGaussianTerm{2, 7.631155, 62.37781},
+                                       EcpGaussianTerm{2, 12.282348, 12.576333},
+                                       EcpGaussianTerm{2, 12.27215, 16.595944},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 16.131024, 66.162523},
+                                       EcpGaussianTerm{2, 15.628077, 132.174396},
+                                       EcpGaussianTerm{2, 7.325608, 16.339417},
+                                       EcpGaussianTerm{2, 6.942519, 32.488959},
+                                       EcpGaussianTerm{2, 12.282348, 12.576333},
+                                       EcpGaussianTerm{2, 12.27215, 16.595944},
+                                   }},
                         EcpChannel{2,
                                    {
                                        EcpGaussianTerm{2, 15.514976, 36.387441},
@@ -507,35 +497,32 @@ inline const std::vector<AtomEcp>& ecp_def2() {
                                        EcpGaussianTerm{2, 12.282348, 12.576333},
                                        EcpGaussianTerm{2, 12.27215, 16.595944},
                                    }},
-                        EcpChannel{
-                            3,
-                            {
-                                // local U_L
-                                EcpGaussianTerm{2, 12.282348, -12.576333},
-                                EcpGaussianTerm{2, 12.27215, -16.595944},
-                            }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 12.282348, -12.576333},
+                                       EcpGaussianTerm{2, 12.27215, -16.595944},
+                                   }},
                     }},
             // Z=51 (Sb): n_core=28, 3 projector channels + local
             AtomEcp{28,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 16.330865, 281.071581},
-                                EcpGaussianTerm{2, 8.556542, 61.716604},
-                                EcpGaussianTerm{2, 14.444978, 15.366801},
-                                EcpGaussianTerm{2, 14.449295, 20.296138},
-                            }},
-                        EcpChannel{
-                            1,
-                            {
-                                EcpGaussianTerm{2, 14.470337, 67.45738},
-                                EcpGaussianTerm{2, 13.816194, 134.933503},
-                                EcpGaussianTerm{2, 8.424924, 14.716344},
-                                EcpGaussianTerm{2, 8.092728, 29.518512},
-                                EcpGaussianTerm{2, 14.444978, 15.366801},
-                                EcpGaussianTerm{2, 14.449295, 20.296138},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 16.330865, 281.071581},
+                                       EcpGaussianTerm{2, 8.556542, 61.716604},
+                                       EcpGaussianTerm{2, 14.444978, 15.366801},
+                                       EcpGaussianTerm{2, 14.449295, 20.296138},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 14.470337, 67.45738},
+                                       EcpGaussianTerm{2, 13.816194, 134.933503},
+                                       EcpGaussianTerm{2, 8.424924, 14.716344},
+                                       EcpGaussianTerm{2, 8.092728, 29.518512},
+                                       EcpGaussianTerm{2, 14.444978, 15.366801},
+                                       EcpGaussianTerm{2, 14.449295, 20.296138},
+                                   }},
                         EcpChannel{2,
                                    {
                                        EcpGaussianTerm{2, 14.886331, 35.447815},
@@ -545,35 +532,32 @@ inline const std::vector<AtomEcp>& ecp_def2() {
                                        EcpGaussianTerm{2, 14.444978, 15.366801},
                                        EcpGaussianTerm{2, 14.449295, 20.296138},
                                    }},
-                        EcpChannel{
-                            3,
-                            {
-                                // local U_L
-                                EcpGaussianTerm{2, 14.444978, -15.366801},
-                                EcpGaussianTerm{2, 14.449295, -20.296138},
-                            }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 14.444978, -15.366801},
+                                       EcpGaussianTerm{2, 14.449295, -20.296138},
+                                   }},
                     }},
             // Z=52 (Te): n_core=28, 3 projector channels + local
             AtomEcp{28,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 16.814473, 281.045843},
-                                EcpGaussianTerm{2, 8.793526, 61.620656},
-                                EcpGaussianTerm{2, 15.206168, 15.74545},
-                                EcpGaussianTerm{2, 15.201702, 20.742448},
-                            }},
-                        EcpChannel{
-                            1,
-                            {
-                                EcpGaussianTerm{2, 14.877801, 67.449464},
-                                EcpGaussianTerm{2, 14.269731, 134.904304},
-                                EcpGaussianTerm{2, 8.724435, 14.689547},
-                                EcpGaussianTerm{2, 8.291515, 29.415063},
-                                EcpGaussianTerm{2, 15.206168, 15.74545},
-                                EcpGaussianTerm{2, 15.201702, 20.742448},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 16.814473, 281.045843},
+                                       EcpGaussianTerm{2, 8.793526, 61.620656},
+                                       EcpGaussianTerm{2, 15.206168, 15.74545},
+                                       EcpGaussianTerm{2, 15.201702, 20.742448},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 14.877801, 67.449464},
+                                       EcpGaussianTerm{2, 14.269731, 134.904304},
+                                       EcpGaussianTerm{2, 8.724435, 14.689547},
+                                       EcpGaussianTerm{2, 8.291515, 29.415063},
+                                       EcpGaussianTerm{2, 15.206168, 15.74545},
+                                       EcpGaussianTerm{2, 15.201702, 20.742448},
+                                   }},
                         EcpChannel{2,
                                    {
                                        EcpGaussianTerm{2, 15.205008, 35.432057},
@@ -583,40 +567,37 @@ inline const std::vector<AtomEcp>& ecp_def2() {
                                        EcpGaussianTerm{2, 15.206168, 15.74545},
                                        EcpGaussianTerm{2, 15.201702, 20.742448},
                                    }},
-                        EcpChannel{
-                            3,
-                            {
-                                // local U_L
-                                EcpGaussianTerm{2, 15.206168, -15.74545},
-                                EcpGaussianTerm{2, 15.201702, -20.742448},
-                            }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 15.206168, -15.74545},
+                                       EcpGaussianTerm{2, 15.201702, -20.742448},
+                                   }},
                     }},
             // Z=53 (I): n_core=28, 3 projector channels + local
             AtomEcp{28,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 40.015835, 49.994293},
-                                EcpGaussianTerm{2, 17.429747, 281.025317},
-                                EcpGaussianTerm{2, 9.005484, 61.573326},
-                                EcpGaussianTerm{2, 19.458609, 21.84204},
-                                EcpGaussianTerm{2, 19.34926, 28.468191},
-                                EcpGaussianTerm{2, 4.823767, 0.243713},
-                                EcpGaussianTerm{2, 4.884315, 0.320804},
-                            }},
-                        EcpChannel{
-                            1,
-                            {
-                                EcpGaussianTerm{2, 15.355466, 67.442841},
-                                EcpGaussianTerm{2, 14.971833, 134.881137},
-                                EcpGaussianTerm{2, 8.960164, 14.675051},
-                                EcpGaussianTerm{2, 8.259096, 29.375666},
-                                EcpGaussianTerm{2, 19.458609, 21.84204},
-                                EcpGaussianTerm{2, 19.34926, 28.468191},
-                                EcpGaussianTerm{2, 4.823767, 0.243713},
-                                EcpGaussianTerm{2, 4.884315, 0.320804},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 40.015835, 49.994293},
+                                       EcpGaussianTerm{2, 17.429747, 281.025317},
+                                       EcpGaussianTerm{2, 9.005484, 61.573326},
+                                       EcpGaussianTerm{2, 19.458609, 21.84204},
+                                       EcpGaussianTerm{2, 19.34926, 28.468191},
+                                       EcpGaussianTerm{2, 4.823767, 0.243713},
+                                       EcpGaussianTerm{2, 4.884315, 0.320804},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 15.355466, 67.442841},
+                                       EcpGaussianTerm{2, 14.971833, 134.881137},
+                                       EcpGaussianTerm{2, 8.960164, 14.675051},
+                                       EcpGaussianTerm{2, 8.259096, 29.375666},
+                                       EcpGaussianTerm{2, 19.458609, 21.84204},
+                                       EcpGaussianTerm{2, 19.34926, 28.468191},
+                                       EcpGaussianTerm{2, 4.823767, 0.243713},
+                                       EcpGaussianTerm{2, 4.884315, 0.320804},
+                                   }},
                         EcpChannel{2,
                                    {
                                        EcpGaussianTerm{2, 15.068908, 35.439529},
@@ -642,29 +623,27 @@ inline const std::vector<AtomEcp>& ecp_def2() {
             // Z=54 (Xe): n_core=28, 3 projector channels + local
             AtomEcp{28,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 40.005184, 49.997962},
-                                EcpGaussianTerm{2, 17.812214, 281.013303},
-                                EcpGaussianTerm{2, 9.30415, 61.538255},
-                                EcpGaussianTerm{2, 20.881557, 23.089295},
-                                EcpGaussianTerm{2, 20.783443, 30.074475},
-                                EcpGaussianTerm{2, 5.253389, 0.288227},
-                                EcpGaussianTerm{2, 5.361188, 0.386924},
-                            }},
-                        EcpChannel{
-                            1,
-                            {
-                                EcpGaussianTerm{2, 15.701772, 67.439142},
-                                EcpGaussianTerm{2, 15.258608, 134.874711},
-                                EcpGaussianTerm{2, 9.292184, 14.6633},
-                                EcpGaussianTerm{2, 8.559003, 29.35473},
-                                EcpGaussianTerm{2, 20.881557, 23.089295},
-                                EcpGaussianTerm{2, 20.783443, 30.074475},
-                                EcpGaussianTerm{2, 5.253389, 0.288227},
-                                EcpGaussianTerm{2, 5.361188, 0.386924},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 40.005184, 49.997962},
+                                       EcpGaussianTerm{2, 17.812214, 281.013303},
+                                       EcpGaussianTerm{2, 9.30415, 61.538255},
+                                       EcpGaussianTerm{2, 20.881557, 23.089295},
+                                       EcpGaussianTerm{2, 20.783443, 30.074475},
+                                       EcpGaussianTerm{2, 5.253389, 0.288227},
+                                       EcpGaussianTerm{2, 5.361188, 0.386924},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 15.701772, 67.439142},
+                                       EcpGaussianTerm{2, 15.258608, 134.874711},
+                                       EcpGaussianTerm{2, 9.292184, 14.6633},
+                                       EcpGaussianTerm{2, 8.559003, 29.35473},
+                                       EcpGaussianTerm{2, 20.881557, 23.089295},
+                                       EcpGaussianTerm{2, 20.783443, 30.074475},
+                                       EcpGaussianTerm{2, 5.253389, 0.288227},
+                                       EcpGaussianTerm{2, 5.361188, 0.386924},
+                                   }},
                         EcpChannel{2,
                                    {
                                        EcpGaussianTerm{2, 15.1856, 35.436908},
@@ -678,15 +657,14 @@ inline const std::vector<AtomEcp>& ecp_def2() {
                                        EcpGaussianTerm{2, 5.253389, 0.288227},
                                        EcpGaussianTerm{2, 5.361188, 0.386924},
                                    }},
-                        EcpChannel{
-                            3,
-                            {
-                                // local U_L
-                                EcpGaussianTerm{2, 20.881557, -23.089295},
-                                EcpGaussianTerm{2, 20.783443, -30.074475},
-                                EcpGaussianTerm{2, 5.253389, -0.288227},
-                                EcpGaussianTerm{2, 5.361188, -0.386924},
-                            }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 20.881557, -23.089295},
+                                       EcpGaussianTerm{2, 20.783443, -30.074475},
+                                       EcpGaussianTerm{2, 5.253389, -0.288227},
+                                       EcpGaussianTerm{2, 5.361188, -0.386924},
+                                   }},
                     }},
             // Z=55 (Cs): n_core=46, 3 projector channels + local
             AtomEcp{46,
@@ -786,219 +764,191 @@ inline const std::vector<AtomEcp>& ecp_def2() {
             // Z=72 (Hf): n_core=60, 3 projector channels + local
             AtomEcp{60,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 14.769959, 1499.28471073},
-                                EcpGaussianTerm{2, 7.3849794, 40.28210136},
-                                EcpGaussianTerm{2, 1.78576984, -10.04672251},
-                            }},
-                        EcpChannel{
-                            1,
-                            {
-                                EcpGaussianTerm{2, 9.8494895, 397.73300533},
-                                EcpGaussianTerm{2, 4.9247445, 19.31640586},
-                                EcpGaussianTerm{2, 1.78576984, -10.04672251},
-                            }},
-                        EcpChannel{
-                            2,
-                            {
-                                EcpGaussianTerm{2, 6.0967564, 101.32980526},
-                                EcpGaussianTerm{2, 3.0483782, 5.87343821},
-                                EcpGaussianTerm{2, 1.78576984, -10.04672251},
-                            }},
-                        EcpChannel{
-                            3,
-                            {
-                                // local U_L
-                                EcpGaussianTerm{2, 1.78576984, 10.04672251},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 14.769959, 1499.28471073},
+                                       EcpGaussianTerm{2, 7.3849794, 40.28210136},
+                                       EcpGaussianTerm{2, 1.78576984, -10.04672251},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 9.8494895, 397.73300533},
+                                       EcpGaussianTerm{2, 4.9247445, 19.31640586},
+                                       EcpGaussianTerm{2, 1.78576984, -10.04672251},
+                                   }},
+                        EcpChannel{2,
+                                   {
+                                       EcpGaussianTerm{2, 6.0967564, 101.32980526},
+                                       EcpGaussianTerm{2, 3.0483782, 5.87343821},
+                                       EcpGaussianTerm{2, 1.78576984, -10.04672251},
+                                   }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 1.78576984, 10.04672251},
+                                   }},
                     }},
             // Z=73 (Ta): n_core=60, 3 projector channels + local
             AtomEcp{60,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 14.5464077, 1345.88064703},
-                                EcpGaussianTerm{2, 7.2732038, 36.7668062},
-                                EcpGaussianTerm{2, 2.01788111, -12.01796094},
-                            }},
-                        EcpChannel{
-                            1,
-                            {
-                                EcpGaussianTerm{2, 9.93556529, 378.42530145},
-                                EcpGaussianTerm{2, 4.96778243, 22.29309086},
-                                EcpGaussianTerm{2, 2.01788111, -12.01796094},
-                            }},
-                        EcpChannel{
-                            2,
-                            {
-                                EcpGaussianTerm{2, 6.34737691, 104.88395571},
-                                EcpGaussianTerm{2, 3.17368846, 8.75584805},
-                                EcpGaussianTerm{2, 2.01788111, -12.01796094},
-                            }},
-                        EcpChannel{
-                            3,
-                            {
-                                // local U_L
-                                EcpGaussianTerm{2, 2.01788111, 12.01796094},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 14.5464077, 1345.88064703},
+                                       EcpGaussianTerm{2, 7.2732038, 36.7668062},
+                                       EcpGaussianTerm{2, 2.01788111, -12.01796094},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 9.93556529, 378.42530145},
+                                       EcpGaussianTerm{2, 4.96778243, 22.29309086},
+                                       EcpGaussianTerm{2, 2.01788111, -12.01796094},
+                                   }},
+                        EcpChannel{2,
+                                   {
+                                       EcpGaussianTerm{2, 6.34737691, 104.88395571},
+                                       EcpGaussianTerm{2, 3.17368846, 8.75584805},
+                                       EcpGaussianTerm{2, 2.01788111, -12.01796094},
+                                   }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 2.01788111, 12.01796094},
+                                   }},
                     }},
             // Z=74 (W): n_core=60, 3 projector channels + local
             AtomEcp{60,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 14.3228564, 1192.39588226},
-                                EcpGaussianTerm{2, 7.1614281, 32.52293315},
-                                EcpGaussianTerm{2, 2.25888846, -14.15257947},
-                            }},
-                        EcpChannel{
-                            1,
-                            {
-                                EcpGaussianTerm{2, 10.0216411, 359.03196711},
-                                EcpGaussianTerm{2, 5.0108204, 24.03038019},
-                                EcpGaussianTerm{2, 2.25888846, -14.15257947},
-                            }},
-                        EcpChannel{
-                            2,
-                            {
-                                EcpGaussianTerm{2, 6.59799743, 108.30134897},
-                                EcpGaussianTerm{2, 3.29899871, 10.98252827},
-                                EcpGaussianTerm{2, 2.25888846, -14.15257947},
-                            }},
-                        EcpChannel{
-                            3,
-                            {
-                                // local U_L
-                                EcpGaussianTerm{2, 2.25888846, 14.15257947},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 14.3228564, 1192.39588226},
+                                       EcpGaussianTerm{2, 7.1614281, 32.52293315},
+                                       EcpGaussianTerm{2, 2.25888846, -14.15257947},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 10.0216411, 359.03196711},
+                                       EcpGaussianTerm{2, 5.0108204, 24.03038019},
+                                       EcpGaussianTerm{2, 2.25888846, -14.15257947},
+                                   }},
+                        EcpChannel{2,
+                                   {
+                                       EcpGaussianTerm{2, 6.59799743, 108.30134897},
+                                       EcpGaussianTerm{2, 3.29899871, 10.98252827},
+                                       EcpGaussianTerm{2, 2.25888846, -14.15257947},
+                                   }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 2.25888846, 14.15257947},
+                                   }},
                     }},
             // Z=75 (Re): n_core=60, 3 projector channels + local
             AtomEcp{60,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 14.0993051, 1038.95157226},
-                                EcpGaussianTerm{2, 7.0496525, 29.5617383},
-                                EcpGaussianTerm{2, 2.50865059, -16.44985227},
-                            }},
-                        EcpChannel{
-                            1,
-                            {
-                                EcpGaussianTerm{2, 10.1077169, 339.54350965},
-                                EcpGaussianTerm{2, 5.0538583, 24.91369646},
-                                EcpGaussianTerm{2, 2.50865059, -16.44985227},
-                            }},
-                        EcpChannel{
-                            2,
-                            {
-                                EcpGaussianTerm{2, 6.84861794, 111.69965275},
-                                EcpGaussianTerm{2, 3.42430897, 12.62432927},
-                                EcpGaussianTerm{2, 2.50865059, -16.44985227},
-                            }},
-                        EcpChannel{
-                            3,
-                            {
-                                // local U_L
-                                EcpGaussianTerm{2, 2.50865059, 16.44985227},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 14.0993051, 1038.95157226},
+                                       EcpGaussianTerm{2, 7.0496525, 29.5617383},
+                                       EcpGaussianTerm{2, 2.50865059, -16.44985227},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 10.1077169, 339.54350965},
+                                       EcpGaussianTerm{2, 5.0538583, 24.91369646},
+                                       EcpGaussianTerm{2, 2.50865059, -16.44985227},
+                                   }},
+                        EcpChannel{2,
+                                   {
+                                       EcpGaussianTerm{2, 6.84861794, 111.69965275},
+                                       EcpGaussianTerm{2, 3.42430897, 12.62432927},
+                                       EcpGaussianTerm{2, 2.50865059, -16.44985227},
+                                   }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 2.50865059, 16.44985227},
+                                   }},
                     }},
             // Z=76 (Os): n_core=60, 3 projector channels + local
             AtomEcp{60,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 13.8757539, 885.40571914},
-                                EcpGaussianTerm{2, 6.9378769, 25.96704014},
-                                EcpGaussianTerm{2, 2.7670751, -18.90945701},
-                            }},
-                        EcpChannel{
-                            1,
-                            {
-                                EcpGaussianTerm{2, 10.1937926, 320.08390185},
-                                EcpGaussianTerm{2, 5.0968962, 26.14876493},
-                                EcpGaussianTerm{2, 2.7670751, -18.90945701},
-                            }},
-                        EcpChannel{
-                            2,
-                            {
-                                EcpGaussianTerm{2, 7.09923846, 115.04484313},
-                                EcpGaussianTerm{2, 3.54961923, 13.62257457},
-                                EcpGaussianTerm{2, 2.7670751, -18.90945701},
-                            }},
-                        EcpChannel{
-                            3,
-                            {
-                                // local U_L
-                                EcpGaussianTerm{2, 2.7670751, 18.90945701},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 13.8757539, 885.40571914},
+                                       EcpGaussianTerm{2, 6.9378769, 25.96704014},
+                                       EcpGaussianTerm{2, 2.7670751, -18.90945701},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 10.1937926, 320.08390185},
+                                       EcpGaussianTerm{2, 5.0968962, 26.14876493},
+                                       EcpGaussianTerm{2, 2.7670751, -18.90945701},
+                                   }},
+                        EcpChannel{2,
+                                   {
+                                       EcpGaussianTerm{2, 7.09923846, 115.04484313},
+                                       EcpGaussianTerm{2, 3.54961923, 13.62257457},
+                                       EcpGaussianTerm{2, 2.7670751, -18.90945701},
+                                   }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 2.7670751, 18.90945701},
+                                   }},
                     }},
             // Z=77 (Ir): n_core=60, 3 projector channels + local
             AtomEcp{60,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 13.6522026, 732.26919978},
-                                EcpGaussianTerm{2, 6.8261013, 26.48472087},
-                                EcpGaussianTerm{2, 3.03407192, -21.53103107},
-                            }},
-                        EcpChannel{
-                            1,
-                            {
-                                EcpGaussianTerm{2, 10.2798684, 299.48947357},
-                                EcpGaussianTerm{2, 5.1399341, 26.46623354},
-                                EcpGaussianTerm{2, 3.03407192, -21.53103107},
-                            }},
-                        EcpChannel{
-                            2,
-                            {
-                                EcpGaussianTerm{2, 7.34985897, 124.45759451},
-                                EcpGaussianTerm{2, 3.67492949, 14.03599518},
-                                EcpGaussianTerm{2, 3.03407192, -21.53103107},
-                            }},
-                        EcpChannel{
-                            3,
-                            {
-                                // local U_L
-                                EcpGaussianTerm{2, 3.03407192, 21.53103107},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 13.6522026, 732.26919978},
+                                       EcpGaussianTerm{2, 6.8261013, 26.48472087},
+                                       EcpGaussianTerm{2, 3.03407192, -21.53103107},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 10.2798684, 299.48947357},
+                                       EcpGaussianTerm{2, 5.1399341, 26.46623354},
+                                       EcpGaussianTerm{2, 3.03407192, -21.53103107},
+                                   }},
+                        EcpChannel{2,
+                                   {
+                                       EcpGaussianTerm{2, 7.34985897, 124.45759451},
+                                       EcpGaussianTerm{2, 3.67492949, 14.03599518},
+                                       EcpGaussianTerm{2, 3.03407192, -21.53103107},
+                                   }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 3.03407192, 21.53103107},
+                                   }},
                     }},
             // Z=78 (Pt): n_core=60, 3 projector channels + local
             AtomEcp{60,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 13.4286513, 579.22386092},
-                                EcpGaussianTerm{2, 6.7143256, 29.66949062},
-                                EcpGaussianTerm{2, 3.30956857, -24.31437573},
-                            }},
-                        EcpChannel{
-                            1,
-                            {
-                                EcpGaussianTerm{2, 10.3659442, 280.86077422},
-                                EcpGaussianTerm{2, 5.1829721, 26.74538204},
-                                EcpGaussianTerm{2, 3.30956857, -24.31437573},
-                            }},
-                        EcpChannel{
-                            2,
-                            {
-                                EcpGaussianTerm{2, 7.60047949, 120.39644429},
-                                EcpGaussianTerm{2, 3.80023974, 15.81092058},
-                                EcpGaussianTerm{2, 3.30956857, -24.31437573},
-                            }},
-                        EcpChannel{
-                            3,
-                            {
-                                // local U_L
-                                EcpGaussianTerm{2, 3.30956857, 24.31437573},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 13.4286513, 579.22386092},
+                                       EcpGaussianTerm{2, 6.7143256, 29.66949062},
+                                       EcpGaussianTerm{2, 3.30956857, -24.31437573},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 10.3659442, 280.86077422},
+                                       EcpGaussianTerm{2, 5.1829721, 26.74538204},
+                                       EcpGaussianTerm{2, 3.30956857, -24.31437573},
+                                   }},
+                        EcpChannel{2,
+                                   {
+                                       EcpGaussianTerm{2, 7.60047949, 120.39644429},
+                                       EcpGaussianTerm{2, 3.80023974, 15.81092058},
+                                       EcpGaussianTerm{2, 3.30956857, -24.31437573},
+                                   }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 3.30956857, 24.31437573},
+                                   }},
                     }},
             // Z=79 (Au): n_core=60, 3 projector channels + local
             AtomEcp{60,
@@ -1010,14 +960,13 @@ inline const std::vector<AtomEcp>& ecp_def2() {
                                        EcpGaussianTerm{2, 4.78982, -30.4900889},
                                        EcpGaussianTerm{2, 2.39491, -5.17107381},
                                    }},
-                        EcpChannel{
-                            1,
-                            {
-                                EcpGaussianTerm{2, 10.45202, 261.19958038},
-                                EcpGaussianTerm{2, 5.22601, 26.96249604},
-                                EcpGaussianTerm{2, 4.78982, -30.4900889},
-                                EcpGaussianTerm{2, 2.39491, -5.17107381},
-                            }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 10.45202, 261.19958038},
+                                       EcpGaussianTerm{2, 5.22601, 26.96249604},
+                                       EcpGaussianTerm{2, 4.78982, -30.4900889},
+                                       EcpGaussianTerm{2, 2.39491, -5.17107381},
+                                   }},
                         EcpChannel{2,
                                    {
                                        EcpGaussianTerm{2, 7.8511, 124.79066561},
@@ -1035,47 +984,42 @@ inline const std::vector<AtomEcp>& ecp_def2() {
             // Z=80 (Hg): n_core=60, 3 projector channels + local
             AtomEcp{60,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 12.9815487, 275.73721174},
-                                EcpGaussianTerm{2, 6.4907744, 49.08921249},
-                                EcpGaussianTerm{2, 3.88579112, -30.36499643},
-                            }},
-                        EcpChannel{
-                            1,
-                            {
-                                EcpGaussianTerm{2, 10.5380958, 241.54007398},
-                                EcpGaussianTerm{2, 5.2690479, 27.39659081},
-                                EcpGaussianTerm{2, 3.88579112, -30.36499643},
-                            }},
-                        EcpChannel{
-                            2,
-                            {
-                                EcpGaussianTerm{2, 8.10172051, 127.86700761},
-                                EcpGaussianTerm{2, 4.05086026, 16.60831151},
-                                EcpGaussianTerm{2, 3.88579112, -30.36499643},
-                            }},
-                        EcpChannel{
-                            3,
-                            {
-                                // local U_L
-                                EcpGaussianTerm{2, 3.88579112, 30.36499643},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 12.9815487, 275.73721174},
+                                       EcpGaussianTerm{2, 6.4907744, 49.08921249},
+                                       EcpGaussianTerm{2, 3.88579112, -30.36499643},
+                                   }},
+                        EcpChannel{1,
+                                   {
+                                       EcpGaussianTerm{2, 10.5380958, 241.54007398},
+                                       EcpGaussianTerm{2, 5.2690479, 27.39659081},
+                                       EcpGaussianTerm{2, 3.88579112, -30.36499643},
+                                   }},
+                        EcpChannel{2,
+                                   {
+                                       EcpGaussianTerm{2, 8.10172051, 127.86700761},
+                                       EcpGaussianTerm{2, 4.05086026, 16.60831151},
+                                       EcpGaussianTerm{2, 3.88579112, -30.36499643},
+                                   }},
+                        EcpChannel{3,
+                                   {
+                                       // local U_L
+                                       EcpGaussianTerm{2, 3.88579112, 30.36499643},
+                                   }},
                     }},
             // Z=81 (Tl): n_core=60, 3 projector channels + local
             AtomEcp{60,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 12.167805, 281.284663},
-                                EcpGaussianTerm{2, 8.294909, 62.434251},
-                                EcpGaussianTerm{2, 5.626399, -15.825488},
-                                EcpGaussianTerm{2, 5.548952, -21.104021},
-                                EcpGaussianTerm{2, 2.874946, -2.915127},
-                                EcpGaussianTerm{2, 2.821451, -3.896903},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 12.167805, 281.284663},
+                                       EcpGaussianTerm{2, 8.294909, 62.434251},
+                                       EcpGaussianTerm{2, 5.626399, -15.825488},
+                                       EcpGaussianTerm{2, 5.548952, -21.104021},
+                                       EcpGaussianTerm{2, 2.874946, -2.915127},
+                                       EcpGaussianTerm{2, 2.821451, -3.896903},
+                                   }},
                         EcpChannel{1,
                                    {
                                        EcpGaussianTerm{2, 7.151492, 4.633408},
@@ -1110,14 +1054,13 @@ inline const std::vector<AtomEcp>& ecp_def2() {
             // Z=82 (Pb): n_core=60, 3 projector channels + local
             AtomEcp{60,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 12.296303, 281.285499},
-                                EcpGaussianTerm{2, 8.632634, 62.520217},
-                                EcpGaussianTerm{2, 3.887512, -12.209892},
-                                EcpGaussianTerm{2, 3.811963, -16.190291},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 12.296303, 281.285499},
+                                       EcpGaussianTerm{2, 8.632634, 62.520217},
+                                       EcpGaussianTerm{2, 3.887512, -12.209892},
+                                       EcpGaussianTerm{2, 3.811963, -16.190291},
+                                   }},
                         EcpChannel{1,
                                    {
                                        EcpGaussianTerm{2, 10.24179, 72.276897},
@@ -1181,16 +1124,15 @@ inline const std::vector<AtomEcp>& ecp_def2() {
             // Z=84 (Po): n_core=60, 3 projector channels + local
             AtomEcp{60,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 13.277227, 283.244706},
-                                EcpGaussianTerm{2, 8.399518, 62.396461},
-                                EcpGaussianTerm{2, 5.01327, -17.428295},
-                                EcpGaussianTerm{2, 4.98464, -23.380353},
-                                EcpGaussianTerm{2, 1.32676, -0.163392},
-                                EcpGaussianTerm{2, 1.528758, -0.324566},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 13.277227, 283.244706},
+                                       EcpGaussianTerm{2, 8.399518, 62.396461},
+                                       EcpGaussianTerm{2, 5.01327, -17.428295},
+                                       EcpGaussianTerm{2, 4.98464, -23.380353},
+                                       EcpGaussianTerm{2, 1.32676, -0.163392},
+                                       EcpGaussianTerm{2, 1.528758, -0.324566},
+                                   }},
                         EcpChannel{1,
                                    {
                                        EcpGaussianTerm{2, 10.665682, 71.991716},
@@ -1225,17 +1167,16 @@ inline const std::vector<AtomEcp>& ecp_def2() {
             // Z=85 (At): n_core=60, 3 projector channels + local
             AtomEcp{60,
                     {
-                        EcpChannel{
-                            0,
-                            {
-                                EcpGaussianTerm{2, 30.200832, 49.957158},
-                                EcpGaussianTerm{2, 13.612306, 283.210371},
-                                EcpGaussianTerm{2, 8.52934, 62.281052},
-                                EcpGaussianTerm{2, 5.812163, -19.870198},
-                                EcpGaussianTerm{2, 5.753715, -26.416452},
-                                EcpGaussianTerm{2, 2.513472, -0.99497},
-                                EcpGaussianTerm{2, 2.536261, -1.490701},
-                            }},
+                        EcpChannel{0,
+                                   {
+                                       EcpGaussianTerm{2, 30.200832, 49.957158},
+                                       EcpGaussianTerm{2, 13.612306, 283.210371},
+                                       EcpGaussianTerm{2, 8.52934, 62.281052},
+                                       EcpGaussianTerm{2, 5.812163, -19.870198},
+                                       EcpGaussianTerm{2, 5.753715, -26.416452},
+                                       EcpGaussianTerm{2, 2.513472, -0.99497},
+                                       EcpGaussianTerm{2, 2.536261, -1.490701},
+                                   }},
                         EcpChannel{1,
                                    {
                                        EcpGaussianTerm{2, 10.854065, 71.982371},

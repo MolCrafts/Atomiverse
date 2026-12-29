@@ -13,7 +13,8 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/semiempirical/nddo_result.h"
 
-namespace ATV::semiempirical {
+namespace ATV::semiempirical
+{
 
 /// @brief Fraction of the covalent-radius sum below which a pair is refused.
 ///
@@ -48,8 +49,7 @@ double covalent_radius_angstrom(int z);
 /// @param z Atomic numbers [n].
 /// @param x,y,z_coord Cartesian coordinates [Å], [n] each; finite.
 /// @throws std::invalid_argument when any pair is too close.
-void require_nddo_contacts(SemiEmpiricalMethod method, std::size_t n,
-                           const int* z, const StorageReal* x,
+void require_nddo_contacts(SemiEmpiricalMethod method, std::size_t n, const int* z, const StorageReal* x,
                            const StorageReal* y, const StorageReal* z_coord);
 
 } // namespace ATV::semiempirical

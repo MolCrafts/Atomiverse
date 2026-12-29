@@ -26,17 +26,20 @@ using namespace ATV;
 
 namespace opt_test = atv_test::minimize;
 
-TEST(LBFGS, LaunchRejectsNonfiniteForceBeforeCoordinatesOrMetricsChange) {
+TEST(LBFGS, LaunchRejectsNonfiniteForceBeforeCoordinatesOrMetricsChange)
+{
     cpu::minimizer::LBFGS lbfgs;
     opt_test::expect_nonfinite_force_rejected(lbfgs);
 }
 
-TEST(LBFGS, LaunchReportsNoEnergyDifferenceOnFirstMeasurement) {
+TEST(LBFGS, LaunchReportsNoEnergyDifferenceOnFirstMeasurement)
+{
     cpu::minimizer::LBFGS lbfgs;
     opt_test::expect_first_measurement_has_no_energy_difference(lbfgs);
 }
 
-TEST(LBFGS, LaunchMeasuresRoundoffOriginTwiceThenSearches) {
+TEST(LBFGS, LaunchMeasuresRoundoffOriginTwiceThenSearches)
+{
     cpu::Frame frame(1);
     frame.span(kAtom_x)[0] = 0x1p-49;
     cpu::Context context;
@@ -54,7 +57,8 @@ TEST(LBFGS, LaunchMeasuresRoundoffOriginTwiceThenSearches) {
     cpu::minimizer::LBFGS lbfgs;
     lbfgs.build({context, frame});
     well.evaluate();
-    for (int measurement = 1; measurement <= 2; ++measurement) {
+    for (int measurement = 1; measurement <= 2; ++measurement)
+    {
         opt_test::optimizer_step(lbfgs, context, frame, well);
         EXPECT_EQ(trials, 0);
         EXPECT_EQ(frame.span(kAtom_x)[0], 0x1p-49);
@@ -70,11 +74,12 @@ TEST(LBFGS, LaunchMeasuresRoundoffOriginTwiceThenSearches) {
     EXPECT_GT(trials, 0);
 }
 
-TEST(LBFGS, LaunchSearchesForResolvableDecreaseOrLargerForce) {
+TEST(LBFGS, LaunchSearchesForResolvableDecreaseOrLargerForce)
+{
     // Tiny but resolvable harmonic energy, nearby displacement with
     // unresolved energy, and ordinary force with a large energy offset.
-    for (auto [x, offset] : {std::pair{0x1p-49, 0.0}, std::pair{1e-10, 1.0},
-                             std::pair{0.1, 1e20}}) {
+    for (auto [x, offset] : {std::pair{0x1p-49, 0.0}, std::pair{1e-10, 1.0}, std::pair{0.1, 1e20}})
+    {
         SCOPED_TRACE(x);
         cpu::Frame frame(1);
         frame.span(kAtom_x)[0] = x;
@@ -96,14 +101,15 @@ TEST(LBFGS, LaunchSearchesForResolvableDecreaseOrLargerForce) {
 
 // Every trial uphill: the search fails along the quasi-Newton direction,
 // retries steepest descent once, fails again, and stops.
-TEST(LBFGS, LaunchRecoversThenStopsAtOriginWhenLineSearchFails) {
+TEST(LBFGS, LaunchRecoversThenStopsAtOriginWhenLineSearchFails)
+{
     cpu::minimizer::LBFGS lbfgs;
-    opt_test::expect_failed_line_search_stops_at_origin(
-        lbfgs, "lbfgs_line_search_failed");
+    opt_test::expect_failed_line_search_stops_at_origin(lbfgs, "lbfgs_line_search_failed");
     EXPECT_EQ(lbfgs.line_search_recoveries(), 1);
 }
 
-TEST(LBFGS, LaunchConvergesOnHarmonicWellWithoutRecovery) {
+TEST(LBFGS, LaunchConvergesOnHarmonicWellWithoutRecovery)
+{
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(50);
     frame.span(kAtom_x)[0] = 0.15;
@@ -125,25 +131,34 @@ TEST(LBFGS, LaunchConvergesOnHarmonicWellWithoutRecovery) {
     EXPECT_LT(metrics.max_force, 1e-8);
 }
 
-TEST(LBFGS, LaunchLeavesAcceptedTrialForcesForReuse) {
-    const opt_test::ReuseRun reuse =
-        opt_test::expect_accepted_trial_forces_reused<cpu::minimizer::LBFGS>();
+TEST(LBFGS, LaunchRetriesAlongForceAfterRejectedHistoryStep)
+{
+    cpu::minimizer::LBFGS lbfgs;
+    opt_test::expect_steepest_retry(lbfgs);
+    EXPECT_EQ(lbfgs.line_search_recoveries(), 1);
+}
+
+TEST(LBFGS, LaunchLeavesAcceptedTrialForcesForReuse)
+{
+    const opt_test::ReuseRun reuse = opt_test::expect_accepted_trial_forces_reused<cpu::minimizer::LBFGS>();
     EXPECT_EQ(reuse.initial, 1);
 }
 
-TEST(LBFGS, LaunchWithFixedStepEvaluatesNoTrial) {
+TEST(LBFGS, LaunchWithFixedStepEvaluatesNoTrial)
+{
     cpu::minimizer::LBFGS fixed;
-    fixed.line_search(cpu::minimizer::LineSearchMode::Fixed);
-    const opt_test::ReuseRun run =
-        opt_test::run_on_counting_well(std::move(fixed), true, false);
+    fixed.set_line_search(cpu::minimizer::LineSearchMode::Fixed);
+    const opt_test::ReuseRun run = opt_test::run_on_counting_well(std::move(fixed), true, false);
     EXPECT_EQ(run.trials, 0);
     EXPECT_EQ(run.committed, opt_test::kReuseIterations);
 }
 
-TEST(LBFGS, LaunchProjectsFixedRowsAndNormalizesByMobileCount) {
+TEST(LBFGS, LaunchProjectsFixedRowsAndNormalizesByMobileCount)
+{
     opt_test::expect_projected_step<cpu::minimizer::LBFGS>();
 }
 
-TEST(LBFGS, LaunchRestoresFixedReactionsAfterRejectedTrials) {
+TEST(LBFGS, LaunchRestoresFixedReactionsAfterRejectedTrials)
+{
     opt_test::expect_fixed_rollback<cpu::minimizer::LBFGS>();
 }

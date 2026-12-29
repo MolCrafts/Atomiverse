@@ -12,10 +12,10 @@
 
 using namespace ATV::cpu::scf;
 
-TEST(IntegralView, ElementalAtomsRestoreEcpNuclearCharge) {
+TEST(IntegralView, ElementalAtomsRestoreEcpNuclearCharge)
+{
     internal::IntegralWorkspace ints;
-    ints.atoms = {
-        {6, {0.0, 0.0, 0.0}}, {25, {0.0, 0.0, 4.04}}, {1, {1.94, 0.0, -0.72}}};
+    ints.atoms = {{6, {0.0, 0.0, 0.0}}, {25, {0.0, 0.0, 4.04}}, {1, {1.94, 0.0, -0.72}}};
     const basis_data::AtomEcp iodine_ecp{28, {}};
     ints.ecp_centers = {{{0.0, 0.0, 4.04}, &iodine_ecp, 1}};
 

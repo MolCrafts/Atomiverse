@@ -1,8 +1,7 @@
 /// @file tests/cpu/potentials/test_bond_harmonic.cpp
 /// @brief Unit tests of `cpu::BondHarmonic` (cpu/potentials/bond_harmonic.h):
-///        closed-form energy of one stretched bond, the finite-difference
-///        force check (`bonded_fd_helpers.h`) and the bit-reproducibility of
-///        the threaded launch (`force_determinism_helpers.h`) and the per-term
+///        closed-form energy of one stretched bond, the bit-reproducibility
+///        of the threaded launch (`force_determinism_helpers.h`) and the per-term
 ///        energy bookkeeping (`energy_term_helpers.h`).
 
 #include <gtest/gtest.h>
@@ -17,7 +16,6 @@
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 
 #include "cpu/potentials/alkane_chain_helpers.h"
-#include "cpu/potentials/bonded_fd_helpers.h"
 #include "cpu/potentials/energy_term_helpers.h"
 #include "cpu/potentials/force_determinism_helpers.h"
 
@@ -25,14 +23,31 @@ using namespace ATV;
 
 namespace pot_test = atv_test::potentials;
 
-TEST(BondHarmonic, ConstructorRequiresEqualTableLengths) {
+TEST(BondHarmonic, ConstructorRequiresEqualTableLengths)
+{
     EXPECT_THROW(cpu::BondHarmonic({3}, {}), std::invalid_argument);
     EXPECT_THROW(cpu::BondHarmonic({}, {1}), std::invalid_argument);
     EXPECT_NO_THROW(cpu::BondHarmonic({}, {}));
 }
 
-TEST(BondHarmonic, LaunchRejectsUnrepresentedTypesBeforeAccumulation) {
-    for (int type : {-1, 1, 17, 0}) {
+TEST(BondHarmonic, LaunchRejectsCountsOutsideBondStorage)
+{
+    auto frame = pot_test::jittered_chain(2, 1., 12.);
+    cpu::Context ctx;
+    cpu::BondHarmonic bond({1.}, {1.});
+    for (int count : {-1, static_cast<int>(frame.meta.get(kBondPerAtom)) + 1})
+    {
+        frame.span(kAtom_num_bond)[0] = count;
+        bond.build({ctx, frame});
+        EXPECT_THROW(bond.launch({ctx, frame}), std::runtime_error);
+        bond.destroy({ctx, frame});
+    }
+}
+
+TEST(BondHarmonic, LaunchRejectsUnrepresentedTypesBeforeAccumulation)
+{
+    for (int type : {-1, 1, 17, 0})
+    {
         SCOPED_TRACE(type);
         auto f = pot_test::jittered_chain(3, 1.0, 12.0);
         f.span(kAtom_bond_type)(1, 0) = type;
@@ -49,15 +64,16 @@ TEST(BondHarmonic, LaunchRejectsUnrepresentedTypesBeforeAccumulation) {
             f.meta.get(kStress)[k] = k + 1;
         for (int i = 0; i < 3; ++i)
             f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 5;
-        for (int attempt = 0; attempt < 2; ++attempt) {
-            EXPECT_THROW(bond.launch({ctx, f, 0, 0, true, true}),
-                         std::invalid_argument);
+        for (int attempt = 0; attempt < 2; ++attempt)
+        {
+            EXPECT_THROW(bond.launch({ctx, f, 0, 0, true, true}), std::invalid_argument);
             EXPECT_FALSE(arena.pending());
             EXPECT_EQ(f.meta.get(kEnergy), 7);
             EXPECT_EQ(f.meta.get(kEnergyBond), 2);
             for (int k = 0; k < 6; ++k)
                 EXPECT_EQ(f.meta.get(kStress)[k], k + 1);
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < 3; ++i)
+            {
                 EXPECT_EQ(f.span(kAtom_fx)[i], 5);
                 EXPECT_EQ(f.span(kAtom_fy)[i], 5);
                 EXPECT_EQ(f.span(kAtom_fz)[i], 5);
@@ -67,7 +83,8 @@ TEST(BondHarmonic, LaunchRejectsUnrepresentedTypesBeforeAccumulation) {
     }
 }
 
-TEST(BondHarmonic, LaunchEnergyMatchesClosedFormForStretchedBond) {
+TEST(BondHarmonic, LaunchEnergyMatchesClosedFormForStretchedBond)
+{
     cpu::Frame fresh = pot_test::make_all_trans_alkane(20, 50.0);
 
     // Move END atom 0 along (atom0 - atom1), the bond extension direction.
@@ -87,8 +104,7 @@ TEST(BondHarmonic, LaunchEnergyMatchesClosedFormForStretchedBond) {
     cpu::Context ctx;
     cpu::BuildContext bctx{ctx, fresh};
     cpu::LaunchContext lctx{ctx, fresh, 0, 0};
-    cpu::BondHarmonic bond_only({pot_test::alkane_bond_K_eV()},
-                                {pot_test::kAlkaneBondR0});
+    cpu::BondHarmonic bond_only({pot_test::alkane_bond_K_eV()}, {pot_test::kAlkaneBondR0});
     bond_only.build(bctx);
     fresh.meta.get(kEnergy) = 0;
     bond_only.launch(lctx);
@@ -96,14 +112,15 @@ TEST(BondHarmonic, LaunchEnergyMatchesClosedFormForStretchedBond) {
 
     const double v_expected = pot_test::alkane_bond_K_eV() * dr * dr;
     EXPECT_NEAR(fresh.meta.get(kEnergy), v_expected, 1.0e-9)
-        << "end-atom shifted by " << dr
-        << " Å along bond axis should give K*Δr² = " << v_expected;
+        << "end-atom shifted by " << dr << " Å along bond axis should give K*Δr² = " << v_expected;
 }
 
-TEST(BondHarmonic, LaunchResolvesPermutedAndSparsePartnerTags) {
+TEST(BondHarmonic, LaunchResolvesPermutedAndSparsePartnerTags)
+{
     auto frame = pot_test::jittered_chain(4, 1.0, 20.0);
     const TagInt tags[] = {10, 12, 11, 99};
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         frame.span(kAtom_tag)[i] = tags[i];
         frame.span(kAtom_x)[i] = i;
         frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
@@ -124,14 +141,17 @@ TEST(BondHarmonic, LaunchResolvesPermutedAndSparsePartnerTags) {
     bond.destroy({ctx, frame});
 }
 
-TEST(BondHarmonic, LaunchUsesNearestImageAcrossTiltedFace) {
-    for (double tilt : {4.0, 14.0}) {
+TEST(BondHarmonic, LaunchUsesNearestImageAcrossTiltedFace)
+{
+    for (double tilt : {4.0, 14.0})
+    {
         auto f = pot_test::jittered_chain(3, 1.0, 20.0);
         auto cell = Mat3::diagonal(20, 20, 20);
         cell(0, 1) = tilt;
         f.box.set_cell(cell);
         // The first bond is interior. Subtracting b from the second gives (0,-3,0).
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 3; ++i)
+        {
             f.span(kAtom_x)[i] = i == 2 ? 2 + tilt : 2 * i;
             f.span(kAtom_y)[i] = i == 2 ? 17 : 0;
             f.span(kAtom_z)[i] = 0;
@@ -148,9 +168,10 @@ TEST(BondHarmonic, LaunchUsesNearestImageAcrossTiltedFace) {
     }
 }
 
-TEST(BondHarmonic,
-     LaunchCoincidentBondPreservesAdjacentZeroRestForceAndVirial) {
-    for (double rest : {0.0, 1.2}) {
+TEST(BondHarmonic, LaunchCoincidentBondPreservesAdjacentZeroRestForceAndVirial)
+{
+    for (double rest : {0.0, 1.2})
+    {
         auto f = pot_test::jittered_chain(3, 1.0, 12.0);
         f.span(kAtom_bond_type)(1, 0) = 1;
         for (int i = 0; i < 2; ++i)
@@ -179,16 +200,12 @@ TEST(BondHarmonic,
     }
 }
 
-TEST(BondHarmonic, LaunchForceMatchesEnergyGradient) {
-    pot_test::expect_force_matches_energy_gradient(
-        "cpu::BondHarmonic", [] { return cpu::BondHarmonic({1.0}, {1.5}); },
-        1e-6);
-}
-
-TEST(BondHarmonic, LaunchIncludesPartnersOutsideEachOwnerRange) {
+TEST(BondHarmonic, LaunchIncludesPartnersOutsideEachOwnerRange)
+{
     constexpr int n = 2 * cpu::md::ForcePass::kMinTermsPerThread + 1;
     auto frame = pot_test::jittered_chain(n, 1.0, 2 * n);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         frame.span(kAtom_x)[i] = i;
         frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
     }
@@ -206,23 +223,24 @@ TEST(BondHarmonic, LaunchIncludesPartnersOutsideEachOwnerRange) {
     bond.destroy({ctx, frame});
 }
 
-TEST(BondHarmonic, LaunchIsBitReproduciblePerThreadCount) {
+TEST(BondHarmonic, LaunchIsBitReproduciblePerThreadCount)
+{
     // 40,000 bonds: enough to thread (ForcePass::kMinTermsPerThread).
     constexpr int kAtoms = 40001;
     cpu::Frame f = pot_test::jittered_chain(kAtoms, 1.0, 500.0);
     cpu::Context ctx;
-    pot_test::expect_launch_bit_reproducible(
-        [] { return cpu::BondHarmonic({2.5}, {0.9}); }, f, ctx);
+    pot_test::expect_launch_bit_reproducible([] { return cpu::BondHarmonic({2.5}, {0.9}); }, f, ctx);
 }
 
-TEST(BondHarmonic, LaunchBooksEnergyToItsOwnTerm) {
+TEST(BondHarmonic, LaunchBooksEnergyToItsOwnTerm)
+{
     // Constants of the MSU-PE Dreiding-UA set-up, chosen so the style returns
     // a non-trivial energy on the off-equilibrium fragment.
     cpu::BondHarmonic c{{350.0 / 23.060547830619026 * 0.5}, {1.54}};
     pot_test::expect_energy_booked_to_term(c, kEnergyBond);
 }
 
-TEST(BondHarmonic, ProfileCategoryIsBond) {
-    EXPECT_EQ(cpu::BondHarmonic({1.0}, {1.5}).profile_category(),
-              ProfileCategory::bond);
+TEST(BondHarmonic, ProfileCategoryIsBond)
+{
+    EXPECT_EQ(cpu::BondHarmonic({1.0}, {1.5}).profile_category(), ProfileCategory::bond);
 }

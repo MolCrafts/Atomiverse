@@ -13,14 +13,14 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace ATV {
-namespace cuda {
-namespace linalg {
+namespace ATV::cuda::linalg
+{
 using internal::kMaxSweeps;
 using internal::kRelativeTolerance;
 using internal::kThreads;
 
-namespace {
+namespace
+{
 constexpr int kDenseLimit = EigenSolver::jacobi_limit;
 constexpr int kMaxPairs = (kDenseLimit + 1) / 2;
 /// @brief A cooperative grid owns a cyclic Jacobi solve; all convergence is device-side.
@@ -31,14 +31,15 @@ constexpr int kMaxPairs = (kDenseLimit + 1) / 2;
 /// ping-pong is needed. Eigenvector tasks own one row and one column
 /// pair. Barriers separate every round. CUB owns reductions and final sorting.
 /// Each block replicates the small rotation table before any tile changes.
-__global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
-                                     double* eig, int n, int* status,
-                                     bool sorted) {
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel; its rounds share the grid barriers
+__global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out, double* eig, int n, int* status,
+                                     bool sorted)
+{
     using Reduce = cub::BlockReduce<double, kThreads>;
     using Sort = cub::BlockRadixSort<double, kThreads, 1, int>;
     __shared__ union {
-        typename Reduce::TempStorage reduce;
-        typename Sort::TempStorage sort;
+        Reduce::TempStorage reduce;
+        Sort::TempStorage sort;
     } storage;
     __shared__ int left[kMaxPairs], right[kMaxPairs];
     __shared__ double cosine[kMaxPairs], sine[kMaxPairs], tangent[kMaxPairs];
@@ -72,13 +73,19 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
     grid.sync();
 
     double local_max = 0;
-    for (int ij = rank; ij < nn; ij += stride) {
-        const int i = ij % n, j = ij / n;
+    for (int ij = rank; ij < nn; ij += stride)
+    {
+        const int i = ij % n;
+        const int j = ij / n;
         const double value = H[i >= j ? ij : j + i * n];
         if (!isfinite(value))
+        {
             atomicExch(status, n + 2);
+        }
         else
+        {
             local_max = fmax(local_max, fabs(value));
+        }
     }
     const double maximum = reduce_grid(local_max, ::cuda::maximum<>{});
     if (tid == 0)
@@ -89,8 +96,10 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
 
     const auto add = [](double a, double b) { return a + b; };
     double local_norm2 = 0;
-    for (int ij = rank; ij < nn; ij += stride) {
-        const int i = ij % n, j = ij / n;
+    for (int ij = rank; ij < nn; ij += stride)
+    {
+        const int i = ij % n;
+        const int j = ij / n;
         const double value = H[i >= j ? ij : j + i * n] / scale;
         A[i + j * leading] = value;
         C[i + j * leading] = i == j ? 1 : 0;
@@ -103,40 +112,49 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
 
     const int padded = n + (n & 1);
     const int pairs = padded / 2;
-    for (int sweep = 0; sweep <= kMaxSweeps; ++sweep) {
+    for (int sweep = 0; sweep <= kMaxSweeps; ++sweep)
+    {
         double off2 = 0;
-        for (int ij = rank; ij < nn; ij += stride) {
-            const int i = ij % n, j = ij / n;
+        for (int ij = rank; ij < nn; ij += stride)
+        {
+            const int i = ij % n;
+            const int j = ij / n;
             const double value = A[i + j * leading];
             if (!isfinite(value))
+            {
                 atomicExch(status, n + 2);
+            }
             else if (i != j)
+            {
                 off2 = fma(value, value, off2);
+            }
         }
         const double off_norm2 = reduce_grid(off2, add);
         if (tid == 0)
-            done = off_norm2 <= threshold2;
+            done = static_cast<int>(off_norm2 <= threshold2);
         __syncthreads();
         if (*status != 0)
             return;
         if (done || sweep == kMaxSweeps)
             break;
 
-        for (int round = 0; round < padded - 1; ++round) {
-            if (tid < pairs) {
-                const int i =
-                    tid == 0 ? padded - 1 : (round + tid) % (padded - 1);
-                const int j = tid == 0
-                                  ? round
-                                  : (round - tid + padded - 1) % (padded - 1);
+        for (int round = 0; round < padded - 1; ++round)
+        {
+            if (tid < pairs)
+            {
+                const int i = tid == 0 ? padded - 1 : (round + tid) % (padded - 1);
+                const int j = tid == 0 ? round : (round - tid + padded - 1) % (padded - 1);
                 left[tid] = i;
                 right[tid] = j;
-                double t = 0, c = 1, s = 0;
-                if (i < n && j < n) {
+                double t = 0;
+                double c = 1;
+                double s = 0;
+                if (i < n && j < n)
+                {
                     const double b = A[i + j * leading];
-                    if (b != 0) {
-                        const double delta =
-                            0.5 * (A[j + j * leading] - A[i + i * leading]);
+                    if (b != 0)
+                    {
+                        const double delta = 0.5 * (A[j + j * leading] - A[i + i * leading]);
                         t = b / (delta + copysign(hypot(delta, b), delta));
                         c = 1.0 / sqrt(::fma(t, t, 1.0));
                         s = t * c;
@@ -148,19 +166,23 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
             }
             grid.sync();
 
-            for (int task = rank; task < pairs * pairs; task += stride) {
-                const int r = task / pairs, q = task % pairs;
+            for (int task = rank; task < pairs * pairs; task += stride)
+            {
+                const int r = task / pairs;
+                const int q = task % pairs;
                 if (r > q)
                     continue;
-                const int i = left[r], j = right[r];
-                const int k = left[q], l = right[q];
-                if (r == q) {
-                    if (i < n && j < n) {
+                const int i = left[r];
+                const int j = right[r];
+                const int k = left[q];
+                const int l = right[q];
+                if (r == q)
+                {
+                    if (i < n && j < n)
+                    {
                         const double b = A[i + j * leading];
-                        A[i + i * leading] =
-                            fma(-tangent[r], b, A[i + i * leading]);
-                        A[j + j * leading] =
-                            fma(tangent[r], b, A[j + j * leading]);
+                        A[i + i * leading] = fma(-tangent[r], b, A[i + i * leading]);
+                        A[j + j * leading] = fma(tangent[r], b, A[j + j * leading]);
                         A[i + j * leading] = 0;
                         A[j + i * leading] = 0;
                     }
@@ -170,8 +192,10 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
                 const double a01 = i < n && l < n ? A[i + l * leading] : 0;
                 const double a10 = j < n && k < n ? A[j + k * leading] : 0;
                 const double a11 = j < n && l < n ? A[j + l * leading] : 0;
-                const double cr = cosine[r], sr = sine[r];
-                const double cq = cosine[q], sq = sine[q];
+                const double cr = cosine[r];
+                const double sr = sine[r];
+                const double cq = cosine[q];
+                const double sq = sine[q];
                 const double t00 = fma(-sr, a10, cr * a00);
                 const double t01 = fma(-sr, a11, cr * a01);
                 const double t10 = fma(sr, a00, cr * a10);
@@ -191,21 +215,24 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
             }
             // Rows are the fast dimension: adjacent lanes read/write adjacent
             // elements of the two eigenvector columns owned by this pair.
-            for (int task = rank; task < n * pairs; task += stride) {
-                const int row = task % n, pair = task / n;
-                const int i = left[pair], j = right[pair];
+            for (int task = rank; task < n * pairs; task += stride)
+            {
+                const int row = task % n;
+                const int pair = task / n;
+                const int i = left[pair];
+                const int j = right[pair];
                 const double x = i < n ? C[row + i * leading] : 0;
                 const double y = j < n ? C[row + j * leading] : 0;
                 if (i < n)
-                    C[row + i * leading] =
-                        fma(-sine[pair], y, cosine[pair] * x);
+                    C[row + i * leading] = fma(-sine[pair], y, cosine[pair] * x);
                 if (j < n)
                     C[row + j * leading] = fma(sine[pair], x, cosine[pair] * y);
             }
             grid.sync();
         }
     }
-    if (!done) {
+    if (!done)
+    {
         if (rank == 0)
             *status = n + 1;
         return;
@@ -219,7 +246,8 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
     grid.sync();
     if (*status != 0)
         return;
-    if (!sorted) {
+    if (!sorted)
+    {
         if (rank < n)
             eig[tid] = key[0];
         return;
@@ -231,8 +259,10 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
     __syncthreads();
     // The Jacobi work matrix is dead after sorting. Reuse it for the
     // eigenvector column permutation instead of a second n*n allocation.
-    for (int ij = rank; ij < nn; ij += stride) {
-        const int row = ij % n, col = ij / n;
+    for (int ij = rank; ij < nn; ij += stride)
+    {
+        const int row = ij % n;
+        const int col = ij / n;
         A[row + col * leading] = C[row + permutation[col] * leading];
     }
     grid.sync();
@@ -241,35 +271,30 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
 }
 } // namespace
 
-int EigenSolver::jacobi_blocks(int n) {
-    int device = 0, per_sm = 0;
+int EigenSolver::jacobi_blocks(int n)
+{
+    int device = 0;
+    int per_sm = 0;
     cudaDeviceProp props{};
     ATV_CUDA_CHECK(cudaGetDevice(&device));
     ATV_CUDA_CHECK(cudaGetDeviceProperties(&props, device));
-    ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
-        &per_sm, cyclic_jacobi_kernel, kThreads, 0));
+    ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&per_sm, cyclic_jacobi_kernel, kThreads, 0));
     const int tiles = (n * n + kThreads - 1) / kThreads;
-    const int blocks =
-        std::min({tiles, props.multiProcessorCount * per_sm, kThreads});
+    const int blocks = std::min({tiles, props.multiProcessorCount * per_sm, kThreads});
     if (!props.cooperativeLaunch || blocks < 2)
-        throw std::runtime_error(
-            "CUDA SCF Jacobi requires a cooperative multi-block grid");
+        throw std::runtime_error("CUDA SCF Jacobi requires a cooperative multi-block grid");
     return blocks;
 }
-void EigenSolver::launch_jacobi(int n, const double* matrix, double* vectors,
-                                double* values, cudaStream_t stream, int blocks,
-                                double* work, int* status, bool sorted) {
+void EigenSolver::launch_jacobi(int n, const double* matrix, double* vectors, double* values, cudaStream_t stream,
+                                int blocks, double* work, int* status, bool sorted)
+{
     void* args[] = {&matrix, &work, &vectors, &values, &n, &status, &sorted};
 #ifdef ATV_GPU_HIP
-    ATV_CUDA_CHECK(hipLaunchCooperativeKernel(
-        reinterpret_cast<void*>(cyclic_jacobi_kernel), blocks, kThreads, args,
-        0, stream));
+    ATV_CUDA_CHECK(
+        hipLaunchCooperativeKernel(reinterpret_cast<void*>(cyclic_jacobi_kernel), blocks, kThreads, args, 0, stream));
 #else
-    ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(cyclic_jacobi_kernel, blocks,
-                                               kThreads, args, 0, stream));
+    ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(cyclic_jacobi_kernel, blocks, kThreads, args, 0, stream));
 #endif
 }
 
-} // namespace linalg
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::linalg

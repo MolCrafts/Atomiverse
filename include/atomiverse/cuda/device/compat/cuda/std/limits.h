@@ -3,7 +3,8 @@
 #ifdef ATV_GPU_HIP
 #include <limits>
 
-namespace cuda::std {
+namespace cuda::std
+{
 using ::std::numeric_limits;
 }
 #else

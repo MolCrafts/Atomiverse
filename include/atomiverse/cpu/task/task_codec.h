@@ -12,7 +12,8 @@
 
 #include "atomiverse/cpu/task/task_spec.h"
 
-namespace ATV::cpu::task {
+namespace ATV::cpu::task
+{
 
 std::vector<std::byte> pack(const TaskSpec& spec);
 TaskSpec unpack(const std::byte* data, std::size_t size);

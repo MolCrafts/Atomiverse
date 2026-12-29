@@ -11,8 +11,9 @@
 /// before `launch()`.
 #pragma once
 
+#include <bit>
 #include <cstddef>
-#include <cstring>
+#include <cstdint>
 #include <iomanip>
 
 #include <gtest/gtest.h>
@@ -25,60 +26,70 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace atv_test {
-namespace scf {
+namespace atv_test::scf
+{
 
-inline ::testing::AssertionResult ScalarBitEqual(double got, double want) {
-    if (std::memcmp(&got, &want, sizeof(double)) == 0)
+inline bool same_bits(double a, double b) { return std::bit_cast<std::uint64_t>(a) == std::bit_cast<std::uint64_t>(b); }
+
+inline ::testing::AssertionResult ScalarBitEqual(double got, double want)
+{
+    if (same_bits(got, want))
         return ::testing::AssertionSuccess();
-    return ::testing::AssertionFailure()
-           << std::setprecision(17) << "got " << got << " != want " << want;
+    return ::testing::AssertionFailure() << std::setprecision(17) << "got " << got << " != want " << want;
 }
 
-inline ::testing::AssertionResult
-MatBitEqual(const ATV::cpu::scf::RealMatrix& got,
-            const ATV::cpu::scf::RealMatrix& want) {
+inline ::testing::AssertionResult MatBitEqual(const ATV::cpu::scf::RealMatrix& got,
+                                              const ATV::cpu::scf::RealMatrix& want)
+{
     if (got.shape()[0] != want.shape()[0] || got.shape()[1] != want.shape()[1])
-        return ::testing::AssertionFailure()
-               << "shape mismatch: (" << got.shape()[0] << "," << got.shape()[1]
-               << ") vs (" << want.shape()[0] << "," << want.shape()[1] << ")";
+    {
+        return ::testing::AssertionFailure() << "shape mismatch: (" << got.shape()[0] << "," << got.shape()[1]
+                                             << ") vs (" << want.shape()[0] << "," << want.shape()[1] << ")";
+    }
     for (std::size_t i = 0; i < got.shape()[0]; ++i)
-        for (std::size_t j = 0; j < got.shape()[1]; ++j) {
-            double a = got(i, j), b = want(i, j);
-            if (std::memcmp(&a, &b, sizeof(double)) != 0)
+    {
+        for (std::size_t j = 0; j < got.shape()[1]; ++j)
+        {
+            double a = got(i, j);
+            double b = want(i, j);
+            if (!same_bits(a, b))
+            {
                 return ::testing::AssertionFailure()
-                       << std::setprecision(17) << "element (" << i << "," << j
-                       << ") got " << a << " != want " << b;
+                       << std::setprecision(17) << "element (" << i << "," << j << ") got " << a << " != want " << b;
+            }
         }
+    }
     return ::testing::AssertionSuccess();
 }
 
-inline ::testing::AssertionResult
-VecBitEqual(const ATV::cpu::scf::RealVector& got,
-            const ATV::cpu::scf::RealVector& want) {
+inline ::testing::AssertionResult VecBitEqual(const ATV::cpu::scf::RealVector& got,
+                                              const ATV::cpu::scf::RealVector& want)
+{
     if (got.shape()[0] != want.shape()[0])
-        return ::testing::AssertionFailure()
-               << "size mismatch: " << got.shape()[0] << " vs "
-               << want.shape()[0];
-    for (std::size_t i = 0; i < got.shape()[0]; ++i) {
-        double a = got(i), b = want(i);
-        if (std::memcmp(&a, &b, sizeof(double)) != 0)
+        return ::testing::AssertionFailure() << "size mismatch: " << got.shape()[0] << " vs " << want.shape()[0];
+    for (std::size_t i = 0; i < got.shape()[0]; ++i)
+    {
+        double a = got(i);
+        double b = want(i);
+        if (!same_bits(a, b))
+        {
             return ::testing::AssertionFailure()
-                   << std::setprecision(17) << "element (" << i << ") got " << a
-                   << " != want " << b;
+                   << std::setprecision(17) << "element (" << i << ") got " << a << " != want " << b;
+        }
     }
     return ::testing::AssertionSuccess();
 }
 
 /// @brief A minimal LaunchContext that reports "this is `phase`" to `ctx.at`.
 template <typename PhaseEnum>
-ATV::cpu::LaunchContext at_stage(ATV::cpu::Context& rt, ATV::cpu::Frame& fr,
-                                 PhaseEnum phase, int step = 0) {
+ATV::cpu::LaunchContext at_stage(ATV::cpu::Context& rt, ATV::cpu::Frame& fr, PhaseEnum phase, int step = 0)
+{
     return ATV::cpu::LaunchContext{rt, fr, ATV::slot_of(phase), step};
 }
 
 /// @brief A symmetric positive-ish 2×2 overlap-like matrix.
-inline ATV::cpu::scf::RealMatrix sample_S() {
+inline ATV::cpu::scf::RealMatrix sample_S()
+{
     ATV::cpu::scf::RealMatrix S = xt::zeros<double>({2, 2});
     S(0, 0) = 1.0;
     S(0, 1) = 0.2;
@@ -89,7 +100,8 @@ inline ATV::cpu::scf::RealMatrix sample_S() {
 
 /// @brief Any dimensionless transform; identical on both sides of a parity
 ///        check.
-inline ATV::cpu::scf::RealMatrix sample_X() {
+inline ATV::cpu::scf::RealMatrix sample_X()
+{
     ATV::cpu::scf::RealMatrix X = xt::zeros<double>({2, 2});
     X(0, 0) = 1.0;
     X(0, 1) = -0.1;
@@ -99,7 +111,8 @@ inline ATV::cpu::scf::RealMatrix sample_X() {
 }
 
 /// @brief Symmetric 2×2 matrix [[a, b], [b, c]].
-inline ATV::cpu::scf::RealMatrix sym2(double a, double b, double c) {
+inline ATV::cpu::scf::RealMatrix sym2(double a, double b, double c)
+{
     ATV::cpu::scf::RealMatrix M = xt::zeros<double>({2, 2});
     M(0, 0) = a;
     M(0, 1) = b;
@@ -108,5 +121,4 @@ inline ATV::cpu::scf::RealMatrix sym2(double a, double b, double c) {
     return M;
 }
 
-} // namespace scf
-} // namespace atv_test
+} // namespace atv_test::scf

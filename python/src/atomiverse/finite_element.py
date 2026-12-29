@@ -10,9 +10,11 @@ parts, each replaceable on its own::
     residual = problem.run(frame)
 
 ====================  ========================================================
-``set_element``       ``LinearSegment``, ``LinearTetrahedron``,
-                      ``QuadraticTetrahedron``, ``LinearHexahedron``
-``set_weak_form``     ``AxialBar``, ``Elasticity``, ``Conduction``
+``set_element``       ``LinearSegment``, ``LinearTriangle``,
+                      ``LinearTetrahedron``, ``QuadraticTetrahedron``,
+                      ``LinearHexahedron``, ``QuadraticHexahedron``
+``set_weak_form``     ``AxialBar``, ``Elasticity``, ``ThinShell``,
+                      ``Conduction``
 ``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``
 ====================  ========================================================
 
@@ -33,14 +35,17 @@ block         column        dtype    content
 
 ``X`` is ``ux``, ``uy``, ``uz`` [m] with forces [N] for ``Elasticity``, only
 ``ux`` for ``AxialBar`` (a bar of ``LinearSegment`` along x), and
-``temperature`` [K] with a heat flow [W] for ``Conduction``. Every column of
-the chosen weak form is required. Any consistent unit system works.
+``temperature`` [K] with a heat flow [W] for ``Conduction``. For ``ThinShell`` on xy
+triangles, supply all three displacements with forces and the positive
+derivatives of ``uz``, ``slope_x`` and ``slope_y``, with moments [N m].
+Every column of the chosen weak form is required. Any consistent unit system works.
 
 ``element.faces()`` gives the share of a uniform flux that each node of a face
 carries, which turns a pressure into node loads.
 
-The linear tetrahedron and hexahedron are too stiff in bending; use
-``QuadraticTetrahedron`` or ``QuadraticHexahedron`` there.
+For bending use quadratic elements or
+``LinearHexahedron(strain=HexahedronStrain.Enhanced)`` with ``Elasticity``.
+The default ``HexahedronStrain.Standard`` also supports conduction.
 
 CPU only: there is no ``device=`` argument. The names exist on an extension
 built with the ``fem`` module (``ATV_BUILD_FEM=ON``); on one built without it,
@@ -58,14 +63,17 @@ StaticProblem = _cpp.StaticProblem
 
 #: Elements — ``cpu::fem::Element``.
 LinearSegment = _cpp.LinearSegment
+LinearTriangle = _cpp.LinearTriangle
 LinearTetrahedron = _cpp.LinearTetrahedron
 QuadraticTetrahedron = _cpp.QuadraticTetrahedron
+HexahedronStrain = _cpp.HexahedronStrain
 LinearHexahedron = _cpp.LinearHexahedron
 QuadraticHexahedron = _cpp.QuadraticHexahedron
 
 #: Weak forms — ``cpu::fem::WeakForm``.
 AxialBar = _cpp.AxialBar
 Elasticity = _cpp.Elasticity
+ThinShell = _cpp.ThinShell
 Conduction = _cpp.Conduction
 
 #: Linear solvers — ``cpu::fem::LinearSolver``.
@@ -73,15 +81,18 @@ ConjugateGradient = _cpp.ConjugateGradient
 BandCholesky = _cpp.BandCholesky
 
 __all__ = [
-    "StaticProblem",
-    "LinearSegment",
-    "LinearTetrahedron",
-    "QuadraticTetrahedron",
-    "LinearHexahedron",
-    "QuadraticHexahedron",
     "AxialBar",
-    "Elasticity",
+    "BandCholesky",
     "Conduction",
     "ConjugateGradient",
-    "BandCholesky",
+    "Elasticity",
+    "HexahedronStrain",
+    "LinearHexahedron",
+    "LinearSegment",
+    "LinearTetrahedron",
+    "LinearTriangle",
+    "QuadraticHexahedron",
+    "QuadraticTetrahedron",
+    "StaticProblem",
+    "ThinShell",
 ]

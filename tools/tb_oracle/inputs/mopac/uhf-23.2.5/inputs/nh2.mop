@@ -1,6 +1,0 @@
-AM1 UHF DOUBLET 1SCF GRADIENTS XYZ AUX(PRECISION=9) PRECISE SCFCRT=1.D-12 DISP
-nh2 radical
-Fixed Cartesian geometry
-N .02 1 -.03 1 .07 1
-H .96 1 .28 1 -.17 1
-H -.53 1 .83 1 .24 1

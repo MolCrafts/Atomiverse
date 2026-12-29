@@ -148,14 +148,13 @@ direction with a small but nonzero overlap eigenvalue is only approximately
 redundant; removing it changes the trial space and requires a threshold
 convergence test.
 
-**Algorithm.** Atomiverse exposes the threshold as
-`RHF::lindep_threshold` (or the mean-field member) (default $\tau = 10^{-8}$ on the raw $S$
-eigenvalues; PySCF ≥ 2.13 applies $10^{-6}$ by default). Each `run()` builds
+**Algorithm.** Set the threshold with
+`set_linear_dependency_threshold` (default $\tau = 10^{-8}$ on the raw $S$
+eigenvalues; PySCF ≥ 2.13 applies $10^{-6}$ by default). Each `calc_energy()` builds
 the orthogonalizer once: if nothing falls below $\tau$ the solver keeps its
-LAPACK `dsygvd` fast path — pre-existing results are bit-identical by
-construction — and only when columns are actually dropped does
-diagonalization switch to the two-step $X^\mathrm{T} F X$ path. Setting
-`lindep_threshold = 0` disables filtering entirely.
+LAPACK `dsygvd` path, and only when columns are actually dropped does
+diagonalization switch to the two-step $X^\mathrm{T} F X$ path. The
+threshold 0 disables filtering entirely.
 
 A worked pathological case: H₂ at $0.7414$ Å plus a bare proton placed
 $10^{-5}$ Å from the first hydrogen (charge $+1$, 6-31G, $n_\mathrm{ao} = 6$).
@@ -169,17 +168,10 @@ to better than $10^{-6}$ Hartree. The clean H₂/6-31G energy
 
 **Limitations.** Dropping directions makes the *energy* well-defined but the
 orbital count basis-dependent: downstream consumers must read
-$n_\mathrm{mo}$ from the result (`eigenvalues_alpha.size()`), not assume
-$n_\mathrm{ao}$. The threshold acts on raw eigenvalues — a deliberately
-simpler convention than PySCF's normalized-overlap variant — and analytic
-nuclear gradients through the filtered subspace are not yet validated.
-
-<!-- Every number quoted in this section (3.5e-12, 1.1e-10, 0.126, 2 dropped
-     columns, n_mo = 4 of 6, the 1e-6 Ha PySCF agreement, and the pinned
-     clean-H2 energy -1.1267339671 Ha) is regression-locked by
-     tests/cpu/scf/test_scf_lindep.cpp (test_cpu_scf_lindep) and
-     tests/cpu/linalg/test_eigensolve_canonical_orthogonalization.cpp
-     (test_cpu_linalg_canonical_orth). Change one side only in lockstep. -->
+$n_\mathrm{mo}$ from the result
+(`determinant().orbital_energies(Spin::alpha).size()`), not assume
+$n_\mathrm{ao}$. The threshold acts on raw eigenvalues, a
+simpler convention than PySCF's normalized-overlap variant.
 
 ## Convergence diagnostics
 
@@ -194,12 +186,12 @@ most of practice: damping, DIIS, and the level shift.
 **Damping** mixes the new density with the old one,
 $P \leftarrow (1-\alpha) P_\mathrm{new} + \alpha P_\mathrm{old}$, trading
 speed for stability. Atomiverse applies this mix after diagonalization
-until DIIS has two vectors. In Python, `rhf.damping = 0.4` sets the old
-density fraction (`RHF::damping_factor` in C++). The energy uses the
+until DIIS has two vectors. `rhf.set_damping(0.4)` sets the old
+density fraction. The energy uses the
 incoming density, so this change first affects the second reported energy.
 
 PySCF 2.15.1 mixes the current and previous Fock matrices before
-diagonalization. With `diis_start_cycle = 5` and damping 0.4 it mixes on
+diagonalization. With `set_diis(8, start=5)` and damping 0.4 it mixes on
 zero-based cycles 1 through 3. Cycle 0 has no previous Fock. With a start
 cycle of 1 the mixing window is empty. Compare converged energies for the
 same state across programs. Intermediate energies and iteration counts
@@ -208,16 +200,16 @@ can differ.
 **DIIS** (Pulay's Direct Inversion in the Iterative Subspace) extrapolates
 the Fock matrix from its recent history, choosing the combination that
 minimizes the commutator error $e = X^\mathrm{T}(FPS - SPF)X$ — zero exactly
-at self-consistency. It is the default accelerator (`RHF::use_diis`)
+at self-consistency. It is the default accelerator (`set_diis(0)` turns it off)
 and usually converges equilibrium molecules in 10–20 iterations.
 
-In Python, `diis_start_cycle` counts from zero. With a start of 4 the
+The `start` argument of `set_diis` counts from zero. With a start of 4 the
 mixer ignores cycles 0 through 3, stores the first Fock and residual at
-cycle 4 and can first extrapolate at cycle 5. `diis_space` sets the
+cycle 4 and can first extrapolate at cycle 5. `history` sets the
 maximum number of pairs independently. A full history replaces its oldest
 pair. A depth of 1 leaves no second pair for extrapolation.
 
-Each call to `run` starts with an empty history and reads the current
+Each call to `calc_energy` starts with an empty history and reads the current
 controls. A compatible converged density can still seed the next run.
 To compare iteration counts from the same initial guess, construct a fresh
 method for each schedule. This example shows how to change the schedule
@@ -240,13 +232,12 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 
 rhf = scf.RHF("def2-SVP", tol=1e-12, max_iter=200)
-rhf.init_guess = "hcore"
-rhf.damping = 0.0
-rhf.conv_tol_grad = 1e-8
+rhf.set_init_guess("hcore")
+rhf.set_damping(0.0)
+rhf.set_convergence(rhf.tol, residual=1e-8)
 for depth, start in [(2, 1), (8, 4)]:
-    rhf.diis_space = depth
-    rhf.diis_start_cycle = start
-    rhf.run(frame)
+    rhf.set_diis(depth, start=start)
+    rhf.calc_energy(frame)
     print(depth, start, rhf.converged(), rhf.iterations(), rhf.energy())  # Ha
 ```
 
@@ -263,11 +254,11 @@ call also writes the three force columns `fx`, `fy`, and `fz` on the Frame.
 ```python
 for damping in (0.0, 0.1):
     method = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
-    method.init_guess = "hcore"
-    method.damping = damping
-    method.diis_start_cycle = 5
-    method.conv_tol_grad = 1e-8
-    forces = method.forces(frame)
+    method.set_init_guess("hcore")
+    method.set_damping(damping)
+    method.set_diis(8, start=5)
+    method.set_convergence(method.tol, residual=1e-8)
+    forces = method.calc_forces(frame)
     assert method.converged()
     print(damping, method.iterations(), forces)
 ```
@@ -310,13 +301,12 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 
 rhf = scf.RHF("6-31G", tol=1e-12, max_iter=200)
-rhf.init_guess = "hcore"
-rhf.conv_tol_grad = 1e-8
-rhf.damping = 0.0
-rhf.diis_space = 8
-rhf.diis_start_cycle = 1
-rhf.level_shift = 0.5  # Hartree
-rhf.run(frame)
+rhf.set_init_guess("hcore")
+rhf.set_convergence(rhf.tol, residual=1e-8)
+rhf.set_damping(0.0)
+rhf.set_diis(8, start=1)
+rhf.set_level_shift(0.5)  # Hartree
+rhf.calc_energy(frame)
 assert rhf.converged()
 print(rhf.iterations(), rhf.energy())  # total energy in Hartree
 ```
@@ -356,7 +346,7 @@ frame.box = cpu::Box::cubic(100.0);
 
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10,
                   /*max_iter=*/100};
-rhf.run(frame);                        // eV on frame.meta.get(kEnergy)
+rhf.calc_energy(frame);                        // eV on frame.meta.get(kEnergy)
 double e_ha = rhf.energy();            // total energy [Hartree]
 ```
 
@@ -371,8 +361,8 @@ $$ E_{\mathrm{RHF}} =
 
 ## Beside the mean field
 
-`MeanFieldMethod` keeps the SCF. `run` writes the energy onto the Frame.
-`forces` writes that energy and the nuclear forces. Correlation, continuum
+`MeanFieldMethod` keeps the SCF. `calc_energy` writes the energy onto the Frame.
+`calc_forces` writes that energy and the nuclear forces. Correlation, continuum
 solvent, and the closed-shell CPHF Hessian and polarizability are other
 types. They take an `RHF`; they are not members of it.
 
@@ -389,17 +379,17 @@ frame.span(kAtom_atomic_number)[1] = 1;
 frame.box = cpu::Box::cubic(100.0);
 
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10};
-rhf.run(frame);   // frame.meta.get(kEnergy) [eV]; rhf.energy() [Hartree]
-cpu::scf::GradientResult g = rhf.forces(frame); // kAtom_fx/fy/fz [eV/Å]
+rhf.calc_energy(frame);   // frame.meta.get(kEnergy) [eV]; rhf.energy() [Hartree]
+cpu::scf::GradientResult g = rhf.calc_forces(frame); // kAtom_fx/fy/fz [eV/Å]
 
-cpu::scf::MP2Result mp2 = cpu::scf::MP2<cpu::scf::RHF>{rhf}.run(frame);
+cpu::scf::MP2Result mp2 = cpu::scf::MP2<cpu::scf::RHF>{rhf}.calc_energy(frame);
 cpu::vib::HessianResult H =
     cpu::scf::Hessian<cpu::scf::RHF>{rhf}.run(frame); // [eV/Å²]
 ```
 
-`Polarizability<RHF>::run()` does not take a Frame: call `rhf.run(frame)`
+`Polarizability<RHF>::run()` does not take a Frame: call `rhf.calc_energy(frame)`
 first, then read the 3×3 tensor [a.u.]. Continuum solvent is
-`WithSolvent<RHF>{std::move(rhf), SolventModel::CPCM, eps}.run(frame)`.
+`WithSolvent<RHF>{std::move(rhf), SolventModel::CPCM, eps}.calc_energy(frame)`.
 
 Orbital stability and CIS/TDA read that same converged determinant. They are
 not members of `RHF` (`pyscf.scf.stability.rhf_stability`,
@@ -408,7 +398,7 @@ not members of `RHF` (`pyscf.scf.stability.rhf_stability`,
 
 ```cpp
 cpu::scf::StabilityResult st = cpu::scf::Stability<cpu::scf::RHF>{rhf}.run();
-cpu::scf::ExcitedStatesResult ex = cpu::scf::TDA<cpu::scf::RHF>{rhf}.run(1);
+cpu::scf::ExcitedStatesResult ex = cpu::scf::TDA<cpu::scf::RHF>{rhf}.solve(1);
 cpu::scf::EOMEECCSDResult eom =
     cpu::scf::CCSD<cpu::scf::RHF>{rhf}.eom_ee_ccsd(frame, /*n_states=*/1);
 ```
@@ -419,7 +409,7 @@ Stretching H₂ can make a converged RHF solution unstable to spin separation.
 This example uses a bond length of 1.5 Å.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -434,9 +424,9 @@ atoms.insert("z", np.array([0.0, 1.5]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-rhf = av.RHF("STO-3G", tol=1e-12)
-rhf.run(frame)
-result = av.Stability(rhf).run()
+rhf = atv.scf.RHF("STO-3G", tol=1e-12)
+rhf.calc_energy(frame)
+result = atv.scf.Stability(rhf).run()
 print(result.internal_stable, result.external_stable)  # True False
 print(result.internal_eigenvalue, result.external_eigenvalue)  # Hartree
 ```
@@ -480,7 +470,7 @@ atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 rhf = RHF("STO-3G", tol=1e-13, max_iter=200)
-rhf.conv_tol_grad = 1e-11
+rhf.set_convergence(rhf.tol, residual=1e-11)
 alpha = rhf.polarizability(frame)
 print(alpha[2, 2])  # About 3.0663 a.u. along the bond
 ```
@@ -497,9 +487,8 @@ The response uses double precision in every CUDA precision mode.
 ## TDHF, CIS(D), and G0W0
 
 Full TDHF, CIS(D), and spectral G0W0 are not members of `RHF`.
-`TDHF<RHF>::run`, `CISD<RHF>::run`, and `G0W0<RHF>::run` read the
-determinant from a finished `run` and do not write the Frame. `run` writes
-the energy. `forces` writes the energy and the nuclear forces.
+`TDHF<RHF>::solve`, `CISD<RHF>::solve`, and `G0W0<RHF>::run` read the
+determinant from a finished `calc_energy` and do not write the Frame.
 `Hessian<RHF>::run` writes the energy and returns the nuclear Hessian.
 Open-shell Hessians use the same shape: `Hessian<UHF>::run(frame)` and
 `Hessian<ROHF>::run(frame)`.
@@ -517,13 +506,13 @@ frame.span(kAtom_atomic_number)[1] = 1;
 frame.box = cpu::Box::cubic(20.0);
 
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-12};
-rhf.run(frame); // frame.meta.get(kEnergy) [eV]
-cpu::scf::GradientResult g = rhf.forces(frame); // kAtom_fx/fy/fz [eV/Å]
+rhf.calc_energy(frame); // frame.meta.get(kEnergy) [eV]
+cpu::scf::GradientResult g = rhf.calc_forces(frame); // kAtom_fx/fy/fz [eV/Å]
 
 cpu::scf::ExcitedStatesResult tdhf =
-    cpu::scf::TDHF<cpu::scf::RHF>{rhf}.run(1); // pyscf.tdscf.rhf.TDHF
+    cpu::scf::TDHF<cpu::scf::RHF>{rhf}.solve(1); // pyscf.tdscf.rhf.TDHF
 cpu::scf::CISDResult cisd =
-    cpu::scf::CISD<cpu::scf::RHF>{rhf}.run(1); // not pyscf.ci.cisd.CISD
+    cpu::scf::CISD<cpu::scf::RHF>{rhf}.solve(1); // not pyscf.ci.cisd.CISD
 cpu::scf::G0W0Result gw =
     cpu::scf::G0W0<cpu::scf::RHF>{rhf}.run(); // pyscf.gw.gw_exact.GWExact
 cpu::vib::HessianResult H =
@@ -552,7 +541,7 @@ and perfectly meaningless.
 
 **Algorithm.** Atomiverse guards against this at the single choke point every
 Gaussian-SCF path passes through: the occupation resolution inside
-`MeanFieldMethod<D>::run`, before any allocation or iteration. It checks that
+`MeanFieldMethod<D>::calc_energy`, before any allocation or iteration. It checks that
 $n_\alpha \ge 0$, $n_\beta \ge 0$, $n_\alpha + n_\beta = N_e$, and
 $n_\alpha = n_\beta$ for a restricted spin treatment, and throws
 `std::invalid_argument` otherwise. The classic trap now fails loudly: the water
@@ -563,28 +552,15 @@ iteration ever runs.
 ```cpp
 // H2O+, 9 electrons — integrals stay private inside the method.
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/1};
-rhf.run(frame);               // throws std::invalid_argument — not silence
+rhf.calc_energy(frame);               // throws std::invalid_argument — not silence
 ```
-
-Because the guard is read-only and runs before any work, valid closed-shell
-runs take exactly the same code path as the unguarded solver — the
-neutral-water energy in this chapter is pinned to the pre-guard baseline at
-$10^{-8}$ Ha by the regression test. (The bar is not zero: the same source
-reassociates its BLAS reductions differently on x86_64 and aarch64, which
-moves the last digits by ~$10^{-12}$ Ha.)
 
 **Limitations.** The guard validates bookkeeping, not physics. A biradical
 singlet passes every check and still breaks the RHF ansatz; that failure mode
 needs the unrestricted treatment of
-[Open-Shell Systems](ch03-open-shell.md), where the companion section "Charge and
-Multiplicity Conventions" gives the full $(N_e, M) \to (n_\alpha, n_\beta)$
+[Open-Shell Systems](ch03-open-shell.md), where the section
+[Charge and spin conventions](ch03-open-shell.md#charge-and-spin-conventions) gives the full $(N_e, M) \to (n_\alpha, n_\beta)$
 resolution rules.
-
-<!-- Every number and thrown case in this section is regression-locked by
-     tests/cpu/scf/test_methods_spin_resolution.cpp (test_cpu_scf_spin_resolution):
-     H2O+ via RHF throws (OddElectronRhfThrows); the neutral-H2O
-     baseline pin (1e-8 Ha) is NeutralH2ORhfEnergyMatchesBaseline. Change one
-     side only in lockstep with the other. -->
 
 ## Koopmans’ approximation
 
@@ -644,7 +620,7 @@ the sorted orbital energies; the HOMO is the last occupied one:
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10,
                   /*max_iter=*/100};
-rhf.run(frame);
+rhf.calc_energy(frame);
 using Spin = cpu::scf::SlaterDeterminant::Spin;
 double eps_homo = rhf.determinant().homo(Spin::alpha);    // (Hartree)
 double ip_eV    = -eps_homo * 27.211386245988;            // 1 Ha = 27.211386245988 eV
@@ -692,18 +668,10 @@ it does **not** transfer cleanly to Kohn-Sham DFT orbital energies (where
 $-\varepsilon_{\mathrm{HOMO}}$ is contaminated by the exchange-correlation
 derivative discontinuity) nor to open-shell / spin-unrestricted references.
 The electron affinity from $-\varepsilon_{\mathrm{LUMO}}$ is a far worse
-approximation still, because the virtual orbitals of a neutral RHF calculation
-feel the full $N$-electron potential rather than the $N$-electron one the extra
-electron would see. For quantitative IPs, use $\Delta$SCF (separate neutral and
+approximation still, because there the relaxation and correlation errors add
+instead of cancelling. For quantitative IPs, use $\Delta$SCF (separate neutral and
 cation solves) or a correlated method — but as a zero-extra-cost readout of a
 number you already computed, Koopmans is hard to beat.
-
-<!-- Every −ε_HOMO value quoted in this section is transcribed from the pinned
-     PySCF 2.13.1 (cart=True, conv_tol=1e-12) table that is the single source
-     of truth in tests (Koopmans unit) / literature tables; the
-     eV columns are those Ha values × 27.211386245988. The anchors in
-     tests/cpu/scf/test_koopmans.cpp lock He/H2/H2O @ STO-3G + He @ 6-31G in
-     the default gate. Change one side only in lockstep with the others. -->
 
 ### Hands-on: Koopmans vs ΔSCF
 
@@ -721,7 +689,7 @@ an open shell, so the cation is a UHF run):
 ```cpp
 // Neutral N2 at the experimental bond length (1.0977 Å): RHF/6-31G*.
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs, /*charge=*/0, /*tol=*/1e-12};
-rhf.run(frame);
+rhf.calc_energy(frame);
 double e_n2 = rhf.energy();                              // [Hartree]
 
 // Koopmans, read straight off the converged determinant (zero extra cost) —
@@ -730,15 +698,15 @@ double ip_koopmans =
     -rhf.determinant().homo(cpu::scf::SlaterDeterminant::Spin::alpha)
     * 27.211386245988;                                   // [eV]
 
-// Cation N2+: one α electron removed — members only, no new API.
+// Cation N2+: one β electron removed.
 cpu::scf::UHF uhf{cpu::scf::BasisSet::Pople631Gs, /*n_alpha=*/7, /*n_beta=*/6, /*charge=*/1};   // 13 electrons: doublet
-uhf.tol = 1e-12;
-uhf.run(frame);
+uhf.set_convergence(1e-12);
+uhf.calc_energy(frame);
 double ip_delta = (uhf.energy() - e_n2) * 27.211386245988;   // [eV]
 ```
 
-The N₂ numbers (RHF//UHF 6-31G*, cart, PySCF 2.14.0 cross-checked to
-≤1e-3 eV — `n2_ionization`):
+The N₂ numbers (RHF and UHF, 6-31G* Cartesian) agree with PySCF 2.14.0 to
+≤1e-3 eV ([record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/uhf)):
 
 | quantity | value (eV) | comment |
 |---|---|---|
@@ -765,13 +733,8 @@ recipes, so do not expect 0.1 eV routinely.
 > anion is not bound (Jensen §3.4).
 
 ΔSCF here means the *ground-state* cation/anion. Non-Aufbau occupations
-(excited-state or core-hole ΔSCF) are a different tool —
-`SlaterDeterminant::with_occupation` — and come with their own collapse
-problems (MOM); they are out of scope for this chapter.
-
-The following numerical material is retained from the source snapshot.
-It was not rerun for this editorial revision; match its input and provenance
-before using it as a validation target.
+(excited-state or core-hole ΔSCF) are a different tool, `UHF::delta_scf`; see
+the [UHF page](methods/scf-uhf.md#delta-scf-n2).
 
 ## Results
 
@@ -785,9 +748,8 @@ before using it as a validation target.
 | \(\mathrm{Tr}(PS)\) | 2.000000 | 2 |
 
 The absolute error is \(\approx 4\times 10^{-5}\) Ha — well inside the
-textbook table's four-decimal rounding. SCF benchmarks pin Atomiverse RHF
-energies against PySCF to \(10^{-7}\) Ha (see
-[benchmark validation](https://github.com/MolCrafts/Atomiverse/blob/master/benchmarks/README.md)).
+textbook table's four-decimal rounding. The comparison of RHF energies with
+PySCF is kept as a [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf).
 After convergence, \(\mathrm{Tr}(PS)=N_e\) must still hold: the density
 represents two electrons in a closed-shell state.
 
@@ -799,7 +761,10 @@ Isosurfaces from the same H₂ / STO-3G RHF via `DensityCubeWriter` /
 
 ```cpp
 cpu::Evaluate eval;
-eval.on(evaluate::Phase::evaluate).add(std::move(rhf).with_gradient(false));
+eval.set_units("metal");
+rhf.set_compute_force(false);
+auto handle = rhf.result_handle(); // take it before the move
+eval.on(evaluate::Phase::evaluate).add(std::move(rhf));
 eval.on(evaluate::Phase::finalize)
     .add(cpu::recorder::DensityCubeWriter{handle, "h2_density.cube", 4.0, 0.30});
 eval.on(evaluate::Phase::finalize)

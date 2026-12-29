@@ -8,26 +8,27 @@
 
 #include "atomiverse/cuda/component/potential.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV::cuda
+{
 
 /// @brief Per-type K(C0 + C1 cos θ + C2 cos 2θ) on two nonzero legs.
-class AngleFourier : public Potential {
+class AngleFourier : public Potential
+{
   public:
     /// @brief Set equally sized finite tables indexed by zero-based angle type.
     /// @param K Energy scale in run units.
     /// @param C0 Constant term (dimensionless).
     /// @param C1 First harmonic (dimensionless).
     /// @param C2 Second harmonic (dimensionless).
-    explicit AngleFourier(const std::vector<double>& K,
-                          const std::vector<double>& C0,
-                          const std::vector<double>& C1,
+    explicit AngleFourier(const std::vector<double>& K, const std::vector<double>& C0, const std::vector<double>& C1,
                           const std::vector<double>& C2);
     /// @brief Copy coefficients from a local Fourier evaluator.
     /// @param rows Per-type scales in run energy units and dimensionless harmonics.
     explicit AngleFourier(const std::vector<ATV::internal::FourierRow>& rows);
     /// @brief Release host coefficient storage after teardown.
     ~AngleFourier() override;
+    AngleFourier(const AngleFourier&) = delete;
+    AngleFourier& operator=(const AngleFourier&) = delete;
     /// @brief Transfer coefficient storage.
     /// @param other Source evaluator.
     AngleFourier(AngleFourier&& other) noexcept;
@@ -38,20 +39,16 @@ class AngleFourier : public Potential {
 
     /// @brief Identify this potential in diagnostics.
     /// @return The style name.
-    std::string name() const override { return "fourier_angle"; }
+    [[nodiscard]] std::string name() const override { return "fourier_angle"; }
     /// @brief Report CUDA graph support.
     /// @return True because launch uses preallocated storage.
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     /// @brief Group angle work with bonded interactions.
     /// @return The bonded profiling category.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::bond;
-    }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief Select the rRESPA level for bending forces.
     /// @return The angle term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override {
-        return ATV::md::RespaTerm::angle;
-    }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::angle; }
 
     /// @brief Validate angle types and upload coefficients.
     /// @param ctx Setup context containing the device angle list.
@@ -69,5 +66,4 @@ class AngleFourier : public Potential {
     std::unique_ptr<State> state_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

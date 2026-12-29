@@ -25,9 +25,8 @@
 #include "atomiverse/cpu/component/recorder.h"
 #include "atomiverse/cpu/record/xyz.h"
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV::cpu::minimizer
+{
 
 /// @brief Append the current geometry to an XYZ file each step.
 ///
@@ -36,38 +35,34 @@ namespace minimizer {
 /// are members, reused across launches (no allocation on the steady-state
 /// path).
 ///
-/// **Step convention (LAMMPS `minimize` + `dump`).** A frame's `step` meta
-/// is the number of completed optimizer iterations and the frame is the
-/// geometry after exactly that many (LAMMPS `update->ntimestep`). The run's
-/// setup writes the initial geometry as step 0 (LAMMPS `Min::setup` →
-/// `Output::setup`); iteration `ctx.step` writes step `ctx.step + 1` when
-/// that is a multiple of `stride`; a minimization stopped by a criterion
-/// before its budget writes its final geometry even off cadence (LAMMPS
-/// `Min::run`); no step is written twice (LAMMPS `last_dump`). So a run that
-/// converges after 7 iterations at stride 3 writes steps 0, 3, 6, 7.
+/// **Step convention.** A frame's `step` meta is the number of completed
+/// optimizer iterations and the frame is the geometry after exactly that many.
+/// The run's setup writes the initial geometry as step 0; iteration `ctx.step`
+/// writes step `ctx.step + 1` when that is a multiple of `stride`; a
+/// minimization stopped by a criterion before its budget writes its final
+/// geometry even off cadence; no step is written twice. So a run that converges
+/// after 7 iterations at stride 3 writes steps 0, 3, 6, 7.
 ///
 /// MPI-aware: under multi-rank every rank joins a collective owner gather
 /// (`md::mpi::gather_for_root_io`, which enters `gather_to_root` tag-ordered)
 /// and only rank 0 writes the complete geometry.
-class TrajectoryWriter : public cpu::Recorder {
+class TrajectoryWriter : public cpu::Recorder
+{
   public:
     /// @brief Construct.
     /// @param filename Output XYZ path (appended; existing file is overwritten
     ///                 on the first launched step).
-    /// @param stride   Write every `stride` iterations. Any value below 1
-    ///                 is silently clamped to 1 (write every step) — this
-    ///                 constructor never throws. Its MD-side sibling
-    ///                 `cpu::XyzRecorder` deliberately does the opposite and
-    ///                 throws on `freq < 1`, so do not read a shared
-    ///                 contract into the two.
+    /// @param stride Write every `stride` iterations. A value below 1 is clamped to 1. Note that
+    /// `cpu::XyzRecorder` throws on `freq < 1` instead.
     explicit TrajectoryWriter(std::string filename, int stride = 1);
 
-    std::string name() const override { return "trajectory_writer"; }
+    [[nodiscard]] std::string name() const override { return "trajectory_writer"; }
     /* role via Recorder base */
 
     /// @brief Default binding: at the end of each optimizer iteration.
     /// @return One binding on `minimizer::Phase::end_of_step` (order 0).
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::end_of_step, 0)};
     }
 
@@ -82,7 +77,7 @@ class TrajectoryWriter : public cpu::Recorder {
 
     /// @brief Number of frames written so far [count]. Rank 0 only; other
     ///        ranks skip the write and stay at 0.
-    int n_frames_written() const { return n_written_; }
+    [[nodiscard]] int n_frames_written() const { return n_written_; }
 
   private:
     std::string filename_;
@@ -91,12 +86,10 @@ class TrajectoryWriter : public cpu::Recorder {
     cpu::Frame gathered_{0}; ///< multi-rank gather scratch (rank 0 only)
     int n_written_ = 0;
     bool truncated_ = false;
-    BigInt last_step_ = -1; ///< LAMMPS `last_dump`
+    BigInt last_step_ = -1; ///< last step written
 
     /// @brief Gather and write the geometry labelled `step` [iterations].
     void write_(const cpu::LaunchContext& ctx, BigInt step);
 };
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

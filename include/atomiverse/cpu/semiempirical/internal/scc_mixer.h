@@ -3,8 +3,8 @@
 ///        mixing. Users never construct this; Frame is the only I/O currency.
 ///
 /// Undamped Picard iteration of the SCC charge map is a period-2 limit cycle
-/// for polar systems: the residual never falls below `scc_tol`, the loop runs
-/// to `max_scc`, and the "converged" energy is selected by the parity of the
+/// for polar systems: the residual never falls below `tol`, the loop runs
+/// to `max_iter`, and the "converged" energy is selected by the parity of the
 /// iteration budget. Plain linear damping fixes that but needs 50–400
 /// iterations, so the shared mixer is Anderson (Pulay/DIIS on the charge
 /// residual) with linear damping as its relaxation.
@@ -13,10 +13,8 @@
 #include <cstddef>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
-namespace internal {
+namespace ATV::cpu::semiempirical::internal
+{
 
 /// @brief Anderson-mixed fixed-point iteration for an SCC population vector.
 ///
@@ -32,7 +30,8 @@ namespace internal {
 /// with the spin population m.
 ///
 /// Units: the mixed vector is Mulliken populations [e]; β is dimensionless.
-class ChargeMixer {
+class ChargeMixer
+{
   public:
     /// @brief Fix the damping and history depth of one SCC solve.
     /// @param beta Linear relaxation β ∈ (0,1] (dimensionless).
@@ -50,8 +49,7 @@ class ChargeMixer {
     /// @param x_out Population vector the SCC map produced from it [e].
     /// @return Retained next-input vector [e], valid until next/reset.
     /// @throws std::invalid_argument on empty or mismatched sizes.
-    const std::vector<double>& next(const std::vector<double>& x_in,
-                                    const std::vector<double>& x_out);
+    const std::vector<double>& next(const std::vector<double>& x_in, const std::vector<double>& x_out);
 
   private:
     /// @brief Pulay coefficients for the retained residuals.
@@ -66,7 +64,4 @@ class ChargeMixer {
     std::vector<double> gram_, rhs_, coefficients_, mixed_;
 };
 
-} // namespace internal
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical::internal

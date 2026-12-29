@@ -4,10 +4,6 @@
 writes one back. This page describes what it physically is, and why reading a
 column costs the same as reading a raw array.
 
-The representation is final. There is no parallel storage, no proxy view, no
-alias for an older member name, no dual read/write path and no fallback
-decoder.
-
 ```cpp
 class cpu::Frame {
   public:
@@ -17,9 +13,8 @@ class cpu::Frame {
 };
 ```
 
-Those three members are the whole representation. The CUDA frame is switched
-separately; that work does not change the CPU API and cannot ask the CPU side
-to keep a transitional surface alive.
+Those three members are the whole representation. `cuda::Frame` is a separate type with raw
+device pointers ([Architecture](architecture.md)).
 
 ## 1. Two levels of mapping
 
@@ -35,7 +30,7 @@ Standard atomic state lives in the `"atoms"` Block:
 - the two identity columns (below) and topology counts use native `int`;
 - global identity uses the configurable `TagInt`;
 - images use one stride-3 `ImageInt` column (int32 per component in every
-  ID build; `core/precision.h` gives the LAMMPS `imageint` comparison);
+  ID build);
 - bonds, angles, dihedrals and special lists use per-row variable-width
   topology columns;
 - runtime columns are inserted straight into the Block, carrying their own
@@ -49,8 +44,8 @@ through `double`.
 
 ### Identity: force-field type and species are two columns
 
-An atom carries two independent identities, one column each (LAMMPS
-semantics: an atom type is independent of its element):
+An atom carries two independent identities, one column each (an
+atom type is independent of its element):
 
 | Column | Key | Meaning | Read by | molpy |
 | --- | --- | --- | --- | --- |
@@ -137,13 +132,12 @@ file boundary.
 `MetaRef` also captures the meta generation. Inserting a runtime key
 invalidates older references; modifying an existing value does not change the
 schema. Boundary code works from a key-sorted serializable plan and its
-fingerprint — it never stringifies a typed value and never accepts the old
-string-meta format.
+fingerprint; it never turns a typed value into a string.
 
 ### Molecular SCF moments
 
-Successful CPU `scf::RKS` and `scf::UKS` mutable `run(Frame&)`,
-`forces(Frame&)` and nested mounts overwrite these serializable properties
+Successful CPU `scf::RKS` and `scf::UKS` mutable `calc_energy(Frame&)`,
+`calc_forces(Frame&)` and nested mounts overwrite these serializable properties
 from the final accepted density:
 
 | Key | Units | Components and origin |
@@ -159,17 +153,17 @@ charge moment, without division by two or a traceless transform. Coordinates
 are the geometry used by the accepted SCF calculation, including its molecular
 unwrapping on a nested mount.
 
-`run(const Frame&)` writes no fields. Failed/nonconverged calls leave existing
+`calc_energy(const Frame&)` writes no fields. Failed/nonconverged calls leave existing
 moment values untouched and invalidate result readiness; callers must require
 successful completion and `has_result()` before consuming them. Each key is independently
 inserted or overwritten. Existing `kDipole`, `kQuadrupole` and
 `kMultipoleOrigin` retain the observer's center-of-charge origin and Debye /
-Buckingham conventions. CUDA publication has a separate qualification stage.
+Buckingham conventions.
 
 ## 4. Box owns the cell
 
 `box` is the Frame's only cell. It owns the cell matrix together with the
-`inv_cell`, `inv_L`, `half_L` and orthogonality caches, which are refreshed in
+`inv_cell`, per-axis inverse length, face height and orthogonality caches, which are refreshed in
 the same call:
 
 ```cpp
@@ -180,9 +174,7 @@ const double volume = frame.box.volume();
 ```
 
 Every cell update goes through `Box`, which is what keeps those caches
-coherent. The Frame offers no second cell member, and `Box` offers no
-element-wise or assignment operators that would let a caller treat a `Mat3` as
-a legacy aggregate.
+coherent.
 
 ## 5. Structural operations walk the schema
 
@@ -199,19 +191,12 @@ Capacity, row movement and topology operations live on Block and Frame:
 A new column is registered through
 `frame.block("atoms").insert(key, ColumnSpec{...})`. The flags on `ColumnSpec`
 state explicitly whether it participates in migrate, exchange, border, comm or
-write-back. There is no second, hand-copied list of fields.
+write-back.
 
 ## 6. MPI moves the native schema
 
-The communication path first compiles a Block into a narrow `PackPlan`, then
-performs native byte copies row by row:
-
-```cpp
-auto plan = cpu::comm::make_exchange_plan(frame);
-cpu::comm::require_collective_schema(plan, communicator, "migration");
-const std::size_t written = cpu::comm::pack_exchange(
-    frame, plan, row, bytes, capacity);
-```
+Halo and migration compile a Block into a narrow `PackPlan` (`make_wire_plan`,
+`make_exchange_plan` in `cpu/communication/atom_pack.h`), then copy native bytes row by row.
 
 The wire fingerprint covers the sorted key and wire
 IDs, dtypes, native element widths, strides and groups, and the semantic flags.
@@ -225,16 +210,15 @@ a count-driven variable-length topology payload; unpacking scans the counts
 first, re-strides at most once when it has to, and refreshes the
 generation-bound plan.
 
-Whole-Frame broadcast and gather use that same exchange schema plus an explicit
-typed-meta and cell protocol. Sending a C++ Frame, Block, Box or variant object
+Broadcast and gather of a whole Frame send its columns, its typed meta and the cell
+(`bcast_frame`, `gather_to_root`). Sending a C++ Frame, Block, Box or variant object
 as raw memory is forbidden.
 
 ## 7. The molpy boundary
 
 `from_molpy()` is the one entry point from `molrs::Frame` to `cpu::Frame`, and
 `to_molpy()` is the one exit. Both read and write Block columns and exact typed
-meta directly: there is no intermediate SystemScalars Block, no string
-key/value metadata, and no legacy decoder.
+meta directly.
 
 The division of labour:
 
@@ -250,53 +234,26 @@ The division of labour:
   `atoms.atomic_number` through the canonical `molrs::Element`, drops the
   format column, and only then enters the strict `from_molpy`. The general
   boundary reads `atoms.atomic_number` into the species column and
-  `atoms.type_id` into the type column and does no `type` / `element` /
-  `species` fallback;
+  `atoms.type_id` into the type column, with no other name as a fallback;
 - write-back writes the result columns and serializable meta named in the
   current boundary contract, with an explicit range check on tag narrowing;
+- a v, f, mass, charge, image or tag column the source lacks is allocated as
+  zeros and marked `Block::unset`. A mutable `span` ends the mark, a const one
+  does not, and write-back skips an unset column: read such a column through a
+  const Frame. An MD run always writes v, f, image and tag, the state a later
+  run continues from;
 - CPU-local population, capacity, stride and the tag index are never
   serialized;
 - the Box crosses as explicit cell data, never as copied C++ object memory.
 
-molpy uses `molpy.Frame` / `molpy.Block` directly. Atomiverse, molpy and molpy
-share one current format version; anything else is rejected rather than
-implicitly migrated.
+A `molpy.Frame` of another bridge build is rejected
+([Python Frame boundary](python-molpy-boundary.md)).
 
-## 8. Performance discipline
+## 8. Performance
 
-Blocking the Frame does not change the computational layout a kernel sees: the
-CPU side is still contiguous SoA, and the xsimd / OpenMP inner loops still
-receive raw pointers. The only performance risk is resolving the mapping
-repeatedly *inside* an inner loop, so acceptance watches:
+A kernel sees contiguous SoA arrays; the xsimd and OpenMP inner loops receive raw pointers. The
+one risk is to resolve a column *inside* an inner loop: a string lookup costs about a
+nanosecond, and once per row that dominates. So:
 
-- the number of resolutions per `launch` is O(1) in N and in pair count;
-- steady-state MD, neighbor and communication introduce no allocation
-  attributable to the Frame representation;
-- LJ neighbor reuse and forced re-neighboring are each compared against the
-  cutover baseline;
-- `from_molpy`, write-back, pack/unpack, broadcast, halo, migration and gather
-  are measured separately;
-- the `StorageReal` / `WorkReal` / `TagInt` configuration matrix round-trips
-  bit-exactly.
-
-An early 1M-row microbenchmark measured "resolve once in `launch`, then use
-pointers" at the same speed as direct SoA pointers. A single string resolution
-costs on the order of a nanosecond; repeating that map lookup per row degrades
-by orders of magnitude. Resolving at a typed boundary is therefore an
-architectural constraint, not a style preference.
-
-## 9. What the CPU surface guarantees
-
-The source and compile-negative gates hold at least the following:
-
-- `cpu::Frame` has exactly three physical members: `blocks`, `meta`, `box`;
-- there is no separate aggregate atom storage and no SystemScalars mirror;
-- there are no legacy Frame members, Box operators, forwarding inserts or proxy
-  macros;
-- CPU production code, tests, regressions, examples, tools, the app, the Python
-  layer and the documentation teach only `span(ColKey)`, typed meta and `box`;
-- no MPI payload funnels through `double`, and runtime columns and topology
-  take part in the schema plan;
-- molpy typed-meta IDs and versions match the CXX boundary exactly;
-- CUDA remains explicitly deferred, and the CPU keeps no compatibility surface
-  on its behalf.
+- the number of resolutions per `launch` does not depend on the number of atoms or pairs;
+- steady-state MD, neighbor and communication allocate nothing for the Frame.

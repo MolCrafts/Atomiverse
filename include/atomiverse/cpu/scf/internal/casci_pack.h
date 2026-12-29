@@ -6,11 +6,11 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
-namespace internal {
+namespace internal
+{
 class ExactJK;
 }
 
@@ -29,11 +29,7 @@ class ExactJK;
 /// @return CASCI total / correlation energies [Hartree].
 /// @throws std::invalid_argument on open-shell, missing ERI, or invalid
 ///         active-space dimensions (no silent fallback).
-CASCIResult casci_energy(const internal::IntegralView& ints,
-                         const SlaterDeterminant& det, double e_scf_ha,
-                         int ncas, int nelecas,
-                         const internal::ExactJK* cached_jk = nullptr);
+CASCIResult casci_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha, int ncas,
+                         int nelecas, const internal::ExactJK* cached_jk = nullptr);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

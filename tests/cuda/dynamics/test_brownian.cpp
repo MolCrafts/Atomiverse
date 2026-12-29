@@ -20,28 +20,30 @@
 
 using namespace ATV;
 
-TEST(Brownian, ConstructorRejectsNonPositiveOrNanParameters) {
+TEST(Brownian, ConstructorRejectsNonPositiveOrNanParameters)
+{
     EXPECT_THROW(cuda::md::Brownian(0.0, 0.01, 300.0), std::invalid_argument);
     EXPECT_THROW(cuda::md::Brownian(-1.0, 0.01, 300.0), std::invalid_argument);
     EXPECT_THROW(cuda::md::Brownian(1.0, 0.0, 300.0), std::invalid_argument);
     EXPECT_THROW(cuda::md::Brownian(1.0, 0.01, 0.0), std::invalid_argument);
-    EXPECT_THROW(cuda::md::Brownian(std::numeric_limits<double>::quiet_NaN(),
-                                    0.01, 300.0),
-                 std::invalid_argument);
+    EXPECT_THROW(cuda::md::Brownian(std::numeric_limits<double>::quiet_NaN(), 0.01, 300.0), std::invalid_argument);
 }
 
-TEST(Brownian, ConstructorStoresTimestepAndDiffusionConstant) {
+TEST(Brownian, ConstructorStoresTimestepAndDiffusionConstant)
+{
     cuda::md::Brownian bd(0.5, 0.02, 300.0, /*seed=*/7);
     EXPECT_DOUBLE_EQ(bd.dt(), 0.5);
     EXPECT_DOUBLE_EQ(bd.D(), 0.02);
 }
 
-TEST(Brownian, NameIsBrownianOnTheCudaBackend) {
+TEST(Brownian, NameIsBrownianOnTheCudaBackend)
+{
     cuda::md::Brownian bd(0.5, 0.02, 300.0, /*seed=*/7);
     EXPECT_EQ(bd.name(), "brownian");
 }
 
-TEST(Brownian, DefaultBindingsCoverBothIntegratePhasesAtOrderZero) {
+TEST(Brownian, DefaultBindingsCoverBothIntegratePhasesAtOrderZero)
+{
     cuda::md::Brownian bd(0.5, 0.02, 300.0, /*seed=*/7);
     const auto bindings = bd.default_bindings();
     ASSERT_EQ(bindings.size(), 2u);
@@ -54,23 +56,24 @@ TEST(Brownian, DefaultBindingsCoverBothIntegratePhasesAtOrderZero) {
 }
 
 #ifndef ATV_HAS_CUDA
-TEST(Brownian, LaunchNamesMissingKernelInHostBuild) {
+TEST(Brownian, LaunchNamesMissingKernelInHostBuild)
+{
     cuda::md::Brownian bd(1.0, 0.01, 300.0, 1);
     cuda::Context runtime;
     cuda::Frame frame;
-    const cuda::LaunchContext final_phase{
-        runtime, frame, slot_of(md::Phase::final_integrate), 0};
+    const cuda::LaunchContext final_phase{runtime, frame, slot_of(md::Phase::final_integrate), 0};
     EXPECT_NO_THROW(bd.launch(final_phase));
 
-    const cuda::LaunchContext move{runtime, frame,
-                                   slot_of(md::Phase::initial_integrate), 0};
-    try {
+    const cuda::LaunchContext move{runtime, frame, slot_of(md::Phase::initial_integrate), 0};
+    try
+    {
         bd.launch(move);
         FAIL() << "missing kernel must throw";
-    } catch (const std::runtime_error& e) {
+    }
+    catch (const std::runtime_error& e)
+    {
         const std::string message = e.what();
-        EXPECT_NE(message.find("brownian_integrate"), std::string::npos)
-            << message;
+        EXPECT_NE(message.find("brownian_integrate"), std::string::npos) << message;
     }
 }
 #endif

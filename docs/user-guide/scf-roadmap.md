@@ -1,78 +1,39 @@
 # SCF Reading Map
 
-A short map into the **Tutorial** electronic-structure arc — not a methods
-manual. Install and concepts stay in [Getting started](getting-started.md)
-and [Core concepts](concepts.md).
+Which [Tutorial](../tutorial/index.md) chapters to open for electronic
+structure, and which headers go with them. Installation and concepts are in
+[Getting started](getting-started.md) and [Core concepts](concepts.md).
 
-All SCF tutorials share the same computational pattern:
+Every self-consistent method follows the same steps:
 
 1. start from a density guess
-2. build an effective matrix from that guess
+2. build an effective matrix from the density
 3. diagonalize the matrix
 4. rebuild the density
-5. stop when the density stops changing
+5. stop when the energy and the density stop changing
 
-What changes from chapter to chapter is not the loop itself, but what the
-matrix means physically.
+What changes from chapter to chapter is not the loop but the physical meaning
+of the matrix.
 
-## Recommended Reading Order
+## Recommended reading order
 
-Read these chapters in order:
+| Chapter | What it adds | Header to read with it |
+|---|---|---|
+| [Basis Sets](../tutorial/ch04-basis-sets.md) | orbitals as finite expansions | [`basis_set.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/basis_set.h) |
+| [Hartree–Fock Theory](../tutorial/ch02-rhf.md) | the closed-shell RHF single point | [`rhf.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/rhf.h) and the loop it shares, [`mean_field_method.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/mean_field_method.h) |
+| [Open-Shell Systems](../tutorial/ch03-open-shell.md) | separate alpha and beta orbitals, spin contamination, ROHF and GHF | [`uhf.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/uhf.h) |
+| [Self-Consistency](../tutorial/ch18-scf-techniques.md) | initial guesses, mixing, second-order SCF | [`mix_stage.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/scf/stages/mix_stage.h) |
+| [Density Functional Theory](../tutorial/ch05-kohn-sham-dft.md) | exchange–correlation functionals on a grid | [`xc_functional.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/xc/xc_functional.h) |
+| [Plane Waves](../tutorial/ch08-plane-wave.md) | periodic solids: plane waves, pseudopotentials, k-points, Ewald sums | [`pw.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/planewave/pw.h) |
+| [Gaussian and Plane Waves](../tutorial/ch09-gpw.md) | Gaussian orbitals with a plane-wave density | [`gpw.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/gpw/gpw.h) |
 
-1. [Chapter 1: The bare SCF loop](../tutorial/ch01-foundations.md)
-2. [Chapter 2: Atomic Orbitals to Single-Point RHF](../tutorial/ch02-rhf.md)
-3. [Chapter 3: Unrestricted Hartree-Fock (UHF)](../tutorial/ch03-open-shell.md)
-4. [Chapter 5: Unrestricted Kohn-Sham DFT (UKS)](../tutorial/ch05-kohn-sham-dft.md)
-5. [Chapter 8: Plane-Wave DFT for Periodic Systems](../tutorial/ch08-plane-wave.md)
+## The loop in the code
 
-Each chapter adds exactly one new idea.
+A concrete method such as `cpu::scf::RHF` **is** a `cpu::Driver<scf::Phase>`.
+Its loop has five typed stages: `fock`, `mix`, `diagonalize`, `density` and
+`check`. The stage components are in `cpu/scf/stages/`.
 
-Chapter 1 teaches feedback and convergence with a matrix model that has almost
-no chemistry in it.
-
-Chapter 2 replaces the toy matrix with real molecular integrals and introduces
-the RHF closed-shell approximation.
-
-Chapter 3 removes the "same spatial orbital for both spins" restriction and
-shows how open-shell systems require separate alpha and beta channels.
-
-Chapter 5 keeps the spin-resolved structure of UHF but replaces explicit
-Hartree-Fock exchange with exchange-correlation functionals evaluated on a grid.
-
-Chapter 8 moves from molecules to periodic solids, replacing atom-centered
-Gaussian basis sets with plane waves and introducing pseudopotentials, FFT
-acceleration, k-point sampling, and Ewald summation.
-
-## Which Tutorial Teaches What
-
-| Tutorial | Focus |
-|---|---|
-| [Ch. 1](../tutorial/ch01-foundations.md) | The bare SCF loop, no chemistry |
-| [Ch. 2](../tutorial/ch02-rhf.md) | Closed-shell RHF single point |
-| [Ch. 3](../tutorial/ch03-open-shell.md) | UHF, spin contamination, ROHF/GHF |
-| [Ch. 5](../tutorial/ch05-kohn-sham-dft.md) | Kohn–Sham DFT, grids, XC |
-| [Ch. 8](../tutorial/ch08-plane-wave.md) | Plane-wave DFT, pseudopotentials, k-points |
-
-Each chapter embeds the Practice snippet; runnable demos under `examples/` are
-optional and self-documented.
-
-## When To Use CPU Solvers Versus CUDA SCF Components
-
-If you are learning the method or validating a result, start with the CPU
-solvers. The CPU code is easier to read because the linear algebra and the SCF
-logic sit close together.
-
-If you are learning how Atomiverse expresses workflows in its staged execution
-model, read the staged SCF next. That path is more about software
-architecture: a concrete method such as `cpu::scf::RHF` **is** a
-`cpu::Driver<scf::Phase>`, and its loop is five typed stages — `fock`, `mix`,
-`diagonalize`, `density`, `check` — each a Component owned as a direct member
-under `cpu/scf/stages/`.
-
-## What To Read Alongside The Tutorials
-
-Pair each tutorial with one code-reading target:
-
-- after Chapter 1, read [`cpu::scf::solvemethods.h`methods.h) (the concrete `RHF` / `UHF` / `RKS` / `UKS`) and the loop they share, [`mean_field_method.hUHF` — the same class, with `n_alpha` / `n_beta` as constructor arguments
-- after Chapter 5, revisit `UKS` and read [`xc_functional.hpw_solver.h`pw_solver.h) and [`internal/pw_workspace.hDriver`, `Plan`, and `Component` start to make
-sense instead of feeling abstract.
+If you are learning a method or checking a result, start with the CPU classes:
+the linear algebra and the SCF logic sit close together. The
+[Developer Manual](../developer/index.md) explains `Driver`, `Plan` and
+`Component` in detail; read it after the Hartree–Fock chapter.

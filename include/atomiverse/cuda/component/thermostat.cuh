@@ -5,18 +5,16 @@
 
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV::cuda
+{
 
 /// @brief Modifies velocities to control temperature.
-class Thermostat : public Component {
+class Thermostat : public Component
+{
   public:
-    /// @brief Kind default: a LAMMPS fix-like step reports under Modify.
+    /// @brief Kind default: time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

@@ -13,18 +13,19 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV::cpu::gpw
+{
 
 /// @brief XC result on the grid (spin-unpolarized collapse: one V_xc).
-struct XcOnGrid {
+struct XcOnGrid
+{
     double e_xc = 0.0;         ///< total XC energy [Hartree].
     std::vector<double> vxc_r; ///< XC potential dE_xc/dρ at each grid point.
 };
 
 /// @brief Spin-resolved XC result (UKS / LSD).
-struct XcOnGridSpin {
+struct XcOnGridSpin
+{
     double e_xc = 0.0;         ///< total XC energy [Hartree].
     std::vector<double> vxc_a; ///< dE_xc/dρ_α on the grid.
     std::vector<double> vxc_b; ///< dE_xc/dρ_β on the grid.
@@ -40,8 +41,7 @@ struct XcOnGridSpin {
 /// @param grid  Uniform grid (supplies the integration weight).
 /// @param rho_r Total electron density on the grid, length grid.npts().
 /// @return XcOnGrid with the total energy and the real-space potential.
-XcOnGrid xc_grid_pade(const UniformGrid& grid,
-                      const std::vector<double>& rho_r);
+XcOnGrid xc_grid_pade(const UniformGrid& grid, const std::vector<double>& rho_r);
 
 /// @brief Spin-resolved PADE LSD on the grid (UKS).
 ///
@@ -52,10 +52,7 @@ XcOnGrid xc_grid_pade(const UniformGrid& grid,
 /// @param rho_a Alpha density on the grid.
 /// @param rho_b Beta density on the grid.
 /// @return Spin-resolved XC energy and potentials.
-XcOnGridSpin xc_grid_pade_lsd(const UniformGrid& grid,
-                              const std::vector<double>& rho_a,
+XcOnGridSpin xc_grid_pade_lsd(const UniformGrid& grid, const std::vector<double>& rho_a,
                               const std::vector<double>& rho_b);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

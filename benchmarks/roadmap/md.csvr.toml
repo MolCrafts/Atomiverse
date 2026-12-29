@@ -1,7 +1,0 @@
-chapter = "molecular-dynamics.md"
-label = "Bussi / CSVR"
-scope = "Whole-system and type-selected COM-biased velocity rescaling in reduced LJ units."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "The LAMMPS equilibrium pin and analytic ramp checks live in regressions/dynamics/csvr-equilibrium. The liquid timing comparison runs separately in benchmarks/compare/csvr."

@@ -1,22 +1,15 @@
 # <Method name>
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 What the method computes and where it sits relative to its neighbours
 (RHF/RKS/MP2/…, NVE/NPT/…). Two to four sentences, no pedagogy — the tutorial
 chapters own the teaching narrative.
 
 Public API: the concrete type and the members a reader calls, constructor
-arguments only (no `*Config` bags), exactly as the case sections use them.
+arguments and `set_*` calls, exactly as a reader would write them.
 
 ```cpp
 // minimal call sequence shared by the sections
 ```
-
-Case: `ctest -R '^<domain>/<method>$'` — sources and oracle record in
-[`regressions/<domain>/<method>/`](../../../regressions/<domain>/<method>/).
-One section of the case per `##` heading below:
-`atv_regressions --case <domain>/<method> --section <name>`.
 
 ## Common setup
 
@@ -27,10 +20,8 @@ nothing.
 
 ## <section> — <system / quantity> {#<section>}
 
-One `##` per section of the case; the heading anchor is the section name, so
-other pages link as `<domain>-<method>.md#<section>`. A variant documented
-here but not run by the case carries the line
-`*No section of the case runs this variant.*` directly under its heading.
+One `##` per variant; the heading anchor is its name, so other pages link as
+`<domain>-<method>.md#<section>`.
 
 ### Method
 
@@ -43,13 +34,13 @@ included.
 | -------- | ---------: | -----: | --- | ----- |
 | … | … | … | … | … |
 
-System, basis/cutoff, convergence settings, oracle version and the output line
-the pin came from. Never a number Atomiverse printed.
+System, basis/cutoff, convergence settings and oracle version. Never a number
+Atomiverse printed.
 
 ### Performance
 
-Fair wall \(r = T_{\mathrm{ATV}}/T_{\mathrm{oracle}}\) on the same settings
-class (gate \(r \le 10\)), or `perf_exempt` with the reason.
+Measured wall times and, where the reference program ran the same settings, the
+ratio \(r = T_{\mathrm{ATV}}/T_{\mathrm{reference}}\). Omit without a measurement.
 
 ### Limitations
 

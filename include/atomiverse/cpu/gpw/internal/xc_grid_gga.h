@@ -3,11 +3,11 @@
 ///        and potential on the GPW grid.
 ///
 /// The GGA counterpart of `xc_grid_pade` (LDA). Density gradients are computed
-/// spectrally (`grid_fft`), the pointwise functional is reused from the
-/// project's libxc-parity `cpu::xc::evaluate_xc`, and the gradient-dependent
-/// part of the potential is assembled via the divergence term. Closed-shell
-/// (spin-unpolarized): rho split evenly between spins. Spin-resolved
-/// (`xc_grid_gga_spin`) is the UKS path (paired with `xc_grid_pade_lsd`).
+/// spectrally (`grid_fft`), the pointwise functional is `cpu::xc::evaluate_xc`,
+/// and the gradient-dependent part of the potential is assembled via the
+/// divergence term. Closed-shell (spin-unpolarized): rho split evenly between
+/// spins. Spin-resolved (`xc_grid_gga_spin`) is the UKS path (paired with
+/// `xc_grid_pade_lsd`).
 #pragma once
 
 #include <vector>
@@ -16,9 +16,8 @@
 #include "atomiverse/cpu/gpw/internal/xc_grid.h"   // XcOnGrid, XcOnGridSpin
 #include "atomiverse/cpu/xc/xc_functional.h"       // XCType
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
+namespace ATV::cpu::gpw
+{
 
 /// @brief Evaluate a pure GGA XC energy and potential on the grid.
 ///
@@ -34,32 +33,26 @@ namespace gpw {
 /// @param order Energy alone or energy plus its first derivative. Energy
 ///              requests skip the potential's divergence FFTs.
 /// @return XC energy [Ha]; potential [Ha] is empty for an Energy request.
-XcOnGrid xc_grid_gga(const UniformGrid& grid, const std::vector<double>& rho_r,
-                     cpu::xc::XCType xc,
-                     electronic::XcOrder order = electronic::XcOrder::First);
+XcOnGrid xc_grid_gga(const UniformGrid& grid, const std::vector<double>& rho_r, cpu::xc::XCType xc,
+                     ATV::electronic::XcOrder order = ATV::electronic::XcOrder::First);
 
 /// @brief PBE GGA on the grid (`xc_grid_gga` with `XCType::PBE`).
 XcOnGrid xc_grid_pbe(const UniformGrid& grid, const std::vector<double>& rho_r);
 
 /// @brief PBEsol GGA on the grid (`xc_grid_gga` with `XCType::PBEsol`).
-XcOnGrid xc_grid_pbesol(const UniformGrid& grid,
-                        const std::vector<double>& rho_r);
+XcOnGrid xc_grid_pbesol(const UniformGrid& grid, const std::vector<double>& rho_r);
 
 /// @brief revPBE GGA on the grid (`xc_grid_gga` with `XCType::RevPBE`).
-XcOnGrid xc_grid_revpbe(const UniformGrid& grid,
-                        const std::vector<double>& rho_r);
+XcOnGrid xc_grid_revpbe(const UniformGrid& grid, const std::vector<double>& rho_r);
 
 /// @brief RPBE GGA on the grid (`xc_grid_gga` with `XCType::RPBE`).
-XcOnGrid xc_grid_rpbe(const UniformGrid& grid,
-                      const std::vector<double>& rho_r);
+XcOnGrid xc_grid_rpbe(const UniformGrid& grid, const std::vector<double>& rho_r);
 
 /// @brief BLYP GGA on the grid (`xc_grid_gga` with `XCType::BLYP`).
-XcOnGrid xc_grid_blyp(const UniformGrid& grid,
-                      const std::vector<double>& rho_r);
+XcOnGrid xc_grid_blyp(const UniformGrid& grid, const std::vector<double>& rho_r);
 
 /// @brief optB88-vdW semi-local on the grid (`XCType::OptB88VdW`).
-XcOnGrid xc_grid_optb88_vdw(const UniformGrid& grid,
-                            const std::vector<double>& rho_r);
+XcOnGrid xc_grid_optb88_vdw(const UniformGrid& grid, const std::vector<double>& rho_r);
 
 /// @brief Spin-resolved pure GGA on the grid (UKS).
 ///
@@ -75,41 +68,32 @@ XcOnGrid xc_grid_optb88_vdw(const UniformGrid& grid,
 ///              or `OptB88VdW`).
 /// @param order Energy alone or energy plus its spin-resolved first derivatives.
 /// @return XC energy [Ha]; both potentials [Ha] are empty for Energy requests.
-XcOnGridSpin
-xc_grid_gga_spin(const UniformGrid& grid, const std::vector<double>& rho_a,
-                 const std::vector<double>& rho_b, cpu::xc::XCType xc,
-                 electronic::XcOrder order = electronic::XcOrder::First);
+XcOnGridSpin xc_grid_gga_spin(const UniformGrid& grid, const std::vector<double>& rho_a,
+                              const std::vector<double>& rho_b, cpu::xc::XCType xc,
+                              ATV::electronic::XcOrder order = ATV::electronic::XcOrder::First);
 
 /// @brief Spin-resolved PBE (`xc_grid_gga_spin` with `XCType::PBE`).
-XcOnGridSpin xc_grid_pbe_spin(const UniformGrid& grid,
-                              const std::vector<double>& rho_a,
+XcOnGridSpin xc_grid_pbe_spin(const UniformGrid& grid, const std::vector<double>& rho_a,
                               const std::vector<double>& rho_b);
 
 /// @brief Spin-resolved PBEsol (`xc_grid_gga_spin` with `XCType::PBEsol`).
-XcOnGridSpin xc_grid_pbesol_spin(const UniformGrid& grid,
-                                 const std::vector<double>& rho_a,
+XcOnGridSpin xc_grid_pbesol_spin(const UniformGrid& grid, const std::vector<double>& rho_a,
                                  const std::vector<double>& rho_b);
 
 /// @brief Spin-resolved revPBE (`xc_grid_gga_spin` with `XCType::RevPBE`).
-XcOnGridSpin xc_grid_revpbe_spin(const UniformGrid& grid,
-                                 const std::vector<double>& rho_a,
+XcOnGridSpin xc_grid_revpbe_spin(const UniformGrid& grid, const std::vector<double>& rho_a,
                                  const std::vector<double>& rho_b);
 
 /// @brief Spin-resolved RPBE (`xc_grid_gga_spin` with `XCType::RPBE`).
-XcOnGridSpin xc_grid_rpbe_spin(const UniformGrid& grid,
-                               const std::vector<double>& rho_a,
+XcOnGridSpin xc_grid_rpbe_spin(const UniformGrid& grid, const std::vector<double>& rho_a,
                                const std::vector<double>& rho_b);
 
 /// @brief Spin-resolved BLYP (`xc_grid_gga_spin` with `XCType::BLYP`).
-XcOnGridSpin xc_grid_blyp_spin(const UniformGrid& grid,
-                               const std::vector<double>& rho_a,
+XcOnGridSpin xc_grid_blyp_spin(const UniformGrid& grid, const std::vector<double>& rho_a,
                                const std::vector<double>& rho_b);
 
 /// @brief Spin-resolved optB88-vdW semi-local (`XCType::OptB88VdW`).
-XcOnGridSpin xc_grid_optb88_vdw_spin(const UniformGrid& grid,
-                                     const std::vector<double>& rho_a,
+XcOnGridSpin xc_grid_optb88_vdw_spin(const UniformGrid& grid, const std::vector<double>& rho_a,
                                      const std::vector<double>& rho_b);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

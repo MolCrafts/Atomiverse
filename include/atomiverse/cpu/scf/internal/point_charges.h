@@ -16,19 +16,18 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-#include "atomiverse/cpu/component/qm_engine.h"
+#include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// @brief Point-charge electrostatic embedding: Hcore, classical energy,
 ///        and analytic gradients on QM nuclei and MM sites.
 ///
 /// Owns Bohr-converted sites after construction. Throw on non-finite input.
-class PointChargeEmbedding {
+class PointChargeEmbedding
+{
   public:
     /// @brief Construct from external charges; converts Å → Bohr.
     /// @param sites Point charges (positions [Å], charges [e]).
@@ -39,14 +38,12 @@ class PointChargeEmbedding {
     /// @param shells Cartesian AO shell descriptors (engine convention).
     /// @return (n_cart × n_cart) matrix [Hartree]; caller sandwiches with
     ///         c2s when the pack is spherical.
-    [[nodiscard]] xt::xtensor<double, 2>
-    core_matrix(const std::vector<native::Shell>& shells) const;
+    [[nodiscard]] xt::xtensor<double, 2> core_matrix(const std::vector<native::Shell>& shells) const;
 
     /// @brief Classical QM–MM nuclear attraction Σ_A Σ_C Z_A q_C / |R_A−R_C|.
     /// @param atoms QM nuclei (Z, positions [Bohr]).
     /// @return Energy contribution [Hartree].
-    [[nodiscard]] double
-    nuclear_energy(const std::vector<native::Atom>& atoms) const;
+    [[nodiscard]] double nuclear_energy(const std::vector<native::Atom>& atoms) const;
 
     /// @brief Classical MM–MM self energy Σ_{C<C'} q_C q_C' / |R_C−R_C'|.
     /// @return Energy contribution [Hartree] (0 for fewer than two charges).
@@ -61,12 +58,9 @@ class PointChargeEmbedding {
     /// @param P_cart Total density in the Cartesian AO basis (dimensionless).
     /// @param shell_to_atom Map shell index → atom index (size = n_shells).
     /// @param atoms QM nuclei for the classical nucleus–MM leg.
-    void
-    accumulate_qm_center_gradient(xt::xtensor<double, 2>& grad,
-                                  const std::vector<native::Shell>& shells,
-                                  const xt::xtensor<double, 2>& P_cart,
-                                  const std::vector<int>& shell_to_atom,
-                                  const std::vector<native::Atom>& atoms) const;
+    void accumulate_qm_center_gradient(xt::xtensor<double, 2>& grad, const std::vector<native::Shell>& shells,
+                                       const xt::xtensor<double, 2>& P_cart, const std::vector<int>& shell_to_atom,
+                                       const std::vector<native::Atom>& atoms) const;
 
     /// @brief Analytic ∂E_embed/∂R_C on embedding sites (electron + nucleus).
     ///
@@ -77,10 +71,8 @@ class PointChargeEmbedding {
     /// @param shells Cartesian AO shells.
     /// @param P_cart Total density in the Cartesian AO basis.
     /// @param atoms QM nuclei.
-    void accumulate_site_gradient(xt::xtensor<double, 2>& site_grad,
-                                  const std::vector<native::Shell>& shells,
-                                  const xt::xtensor<double, 2>& P_cart,
-                                  const std::vector<native::Atom>& atoms) const;
+    void accumulate_site_gradient(xt::xtensor<double, 2>& site_grad, const std::vector<native::Shell>& shells,
+                                  const xt::xtensor<double, 2>& P_cart, const std::vector<native::Atom>& atoms) const;
 
     /// @brief Analytic ∂E_self/∂R_C of the MM–MM Coulomb self-energy.
     /// @param[out] site_grad [n_charges, 3] [Hartree/Bohr] (added into).
@@ -94,7 +86,4 @@ class PointChargeEmbedding {
     std::vector<double> q_;                       ///< Charges [e].
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -4,31 +4,36 @@
 using namespace ATV;
 using cpu::minimizer::InternalCoordinates;
 
-TEST(InternalCoordinates, ConstructorRejectsInvalidMetric) {
+TEST(InternalCoordinates, ConstructorRejectsInvalidMetric)
+{
     EXPECT_THROW(InternalCoordinates(0), std::invalid_argument);
     EXPECT_THROW(InternalCoordinates(1, NAN), std::invalid_argument);
 }
 
-TEST(InternalCoordinates, LaunchRejectsNonfiniteForces) {
+TEST(InternalCoordinates, LaunchRejectsNonfiniteForces)
+{
     InternalCoordinates opt;
     atv_test::minimize::expect_nonfinite_force_rejected(opt);
 }
 
-TEST(InternalCoordinates, LaunchRestoresFixedReactionsAfterRejectedTrials) {
+TEST(InternalCoordinates, LaunchRestoresFixedReactionsAfterRejectedTrials)
+{
     atv_test::minimize::expect_fixed_rollback<InternalCoordinates>();
 }
 
-TEST(InternalCoordinates, LaunchStopsAfterFailedSearch) {
+TEST(InternalCoordinates, LaunchStopsAfterFailedSearch)
+{
     InternalCoordinates opt;
-    atv_test::minimize::expect_failed_line_search_stops_at_origin(
-        opt, "internal_line_search_failed");
+    atv_test::minimize::expect_failed_line_search_stops_at_origin(opt, "internal_line_search_failed");
 }
 
-TEST(InternalCoordinates, LaunchReportsMobileMetrics) {
+TEST(InternalCoordinates, LaunchReportsMobileMetrics)
+{
     atv_test::minimize::expect_projected_step<InternalCoordinates>();
 }
 
-TEST(InternalCoordinates, LaunchRetainsTranslationOutsideBondSpace) {
+TEST(InternalCoordinates, LaunchRetainsTranslationOutsideBondSpace)
+{
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(10);
     f.span(kAtom_tag)[0] = 9;
@@ -40,14 +45,14 @@ TEST(InternalCoordinates, LaunchRetainsTranslationOutsideBondSpace) {
     cpu::Context ctx;
     InternalCoordinates opt;
     opt.build({ctx, f});
-    for (auto p :
-         {minimizer::Phase::search_direction, minimizer::Phase::line_search})
+    for (auto p : {minimizer::Phase::search_direction, minimizer::Phase::line_search})
         opt.launch({ctx, f, slot_of(p), 0});
     EXPECT_NEAR(f.span(kAtom_x)[0], 0.01, 1e-8);
     EXPECT_NEAR(f.span(kAtom_x)[1], 1.01, 1e-7);
 }
 
-TEST(InternalCoordinates, BuildRejectsMultipleRanks) {
+TEST(InternalCoordinates, BuildRejectsMultipleRanks)
+{
     cpu::Context ctx;
     ctx.mpi_size = 2;
     cpu::Frame f(1);
@@ -55,8 +60,8 @@ TEST(InternalCoordinates, BuildRejectsMultipleRanks) {
     EXPECT_THROW(opt.build({ctx, f}), std::invalid_argument);
 }
 
-TEST(InternalCoordinates,
-     LaunchRestoresImagesAndEnergySharesOnReplayException) {
+TEST(InternalCoordinates, LaunchRestoresImagesAndEnergySharesOnReplayException)
+{
     cpu::Frame f(1);
     f.span(kAtom_fx)[0] = 2;
     f.span(kAtom_image)(0, 1) = 4;
@@ -72,9 +77,7 @@ TEST(InternalCoordinates,
     InternalCoordinates opt;
     opt.build({ctx, f});
     opt.launch({ctx, f, slot_of(minimizer::Phase::search_direction), 0});
-    EXPECT_THROW(
-        opt.launch({ctx, f, slot_of(minimizer::Phase::line_search), 0}),
-        std::runtime_error);
+    EXPECT_THROW(opt.launch({ctx, f, slot_of(minimizer::Phase::line_search), 0}), std::runtime_error);
     EXPECT_EQ(f.span(kAtom_image)(0, 1), 4);
     EXPECT_EQ(f.meta.get(kEnergyBond), 5);
     EXPECT_EQ(f.meta.get(kStress)[3], 6);
@@ -82,7 +85,8 @@ TEST(InternalCoordinates,
     EXPECT_FALSE(ctx.exec.trial_evaluation);
 }
 
-TEST(InternalCoordinates, LaunchMeasuresDisplacementAcrossPeriodicBoundary) {
+TEST(InternalCoordinates, LaunchMeasuresDisplacementAcrossPeriodicBoundary)
+{
     cpu::Frame f(1);
     f.box = cpu::Box::cubic(10);
     f.span(kAtom_x)[0] = 9.99;
@@ -98,8 +102,7 @@ TEST(InternalCoordinates, LaunchMeasuresDisplacementAcrossPeriodicBoundary) {
     InternalCoordinates opt;
     opt.build({ctx, f});
     for (auto p :
-         {minimizer::Phase::search_direction, minimizer::Phase::line_search,
-          minimizer::Phase::convergence_check})
+         {minimizer::Phase::search_direction, minimizer::Phase::line_search, minimizer::Phase::convergence_check})
         opt.launch({ctx, f, slot_of(p), 0});
     EXPECT_NEAR(metrics.max_displacement, 0.02, 1e-6);
 }

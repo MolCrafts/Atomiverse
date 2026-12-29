@@ -9,13 +9,10 @@
 
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
 using linalg::RealMatrix;
 using linalg::RealVector;
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

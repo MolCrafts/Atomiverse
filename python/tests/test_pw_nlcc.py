@@ -9,7 +9,7 @@ pytestmark = pytest.mark.skipif(
     not extension_available() or not hasattr(_cpp, "PW"),
     reason="extension built without ATV_BUILD_PW",
 )
-SI = Path(__file__).resolve().parents[2] / "regressions/pw/nlcc/Si.upf"
+SI = Path(__file__).resolve().parents[2] / "tests/data/pw/Si_nlcc.upf"
 
 
 def test_upf_accepts_declared_core():

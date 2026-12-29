@@ -6,10 +6,12 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV::cpu::md {
+namespace ATV::cpu::md
+{
 
 /// @brief Add linear drag to owned atoms without contributing energy or virial.
-class FixViscous final : public Component {
+class FixViscous final : public Component
+{
   public:
     /// @brief Set the drag coefficient for all positive atom types.
     /// @param gamma Finite signed force per velocity in run units.
@@ -19,21 +21,20 @@ class FixViscous final : public Component {
 
     /// @brief Identify the component.
     /// @return Component name.
-    std::string name() const override { return "fix_viscous"; }
+    [[nodiscard]] std::string name() const override { return "fix_viscous"; }
 
     /// @brief Account for time spent adding drag.
     /// @return Modify category.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
 
     /// @brief Advertise the force contribution.
     /// @return Always true.
-    bool provides_force() const override { return true; }
+    [[nodiscard]] bool provides_force() const override { return true; }
 
     /// @brief Schedule drag after force evaluation.
     /// @return MD phase and order.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
 

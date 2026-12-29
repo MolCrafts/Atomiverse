@@ -22,13 +22,14 @@ using namespace ATV;
 using Verb = cpu::mc::Transaction::Verb;
 using atv_test::montecarlo::PolicyHarness;
 
-TEST(NptMetropolis, ConstructorRejectsNegativeTemperature) {
+TEST(NptMetropolis, ConstructorRejectsNegativeTemperature)
+{
     std::mt19937_64 rng(1u);
-    EXPECT_THROW((cpu::mc::NptMetropolis{-1.0, 0.0, rng}),
-                 std::invalid_argument);
+    EXPECT_THROW((cpu::mc::NptMetropolis{-1.0, 0.0, rng}), std::invalid_argument);
 }
 
-TEST(NptMetropolis, OnStartSeedsEnergyAndVolume) {
+TEST(NptMetropolis, OnStartSeedsEnergyAndVolume)
+{
     PolicyHarness h;
     cpu::mc::NptMetropolis p{300.0, 0.0, h.rng};
     h.frame.meta.get(ATV::kEnergy) = -2.5;
@@ -37,7 +38,8 @@ TEST(NptMetropolis, OnStartSeedsEnergyAndVolume) {
     EXPECT_DOUBLE_EQ(p.current_volume(), 20.0 * 20.0 * 20.0);
 }
 
-TEST(NptMetropolis, AfterStagesCommitsZeroPressureExpansion) {
+TEST(NptMetropolis, AfterStagesCommitsZeroPressureExpansion)
+{
     // dE = 0, P = 0: arg = −N·ln(V'/V) < 0 for an expansion — deterministic.
     PolicyHarness h;
     cpu::mc::NptMetropolis p{300.0, 0.0, h.rng};
@@ -49,7 +51,8 @@ TEST(NptMetropolis, AfterStagesCommitsZeroPressureExpansion) {
     EXPECT_DOUBLE_EQ(p.current_volume(), h.frame.box.volume());
 }
 
-TEST(NptMetropolis, AfterStagesRejectsExpansionAgainstCrushingPressure) {
+TEST(NptMetropolis, AfterStagesRejectsExpansionAgainstCrushingPressure)
+{
     // P·ΔV dominates: a large expansion against a huge pressure has
     // exp(-arg) ≈ 0.
     PolicyHarness h;
@@ -62,7 +65,8 @@ TEST(NptMetropolis, AfterStagesRejectsExpansionAgainstCrushingPressure) {
         EXPECT_EQ(p.after_stages(h.state()), Outcome::Rollback);
 }
 
-TEST(NptMetropolis, AfterStagesRejectsInsertVerb) {
+TEST(NptMetropolis, AfterStagesRejectsInsertVerb)
+{
     PolicyHarness h;
     cpu::mc::NptMetropolis p{300.0, 0.0, h.rng};
     p.on_start(h.state());

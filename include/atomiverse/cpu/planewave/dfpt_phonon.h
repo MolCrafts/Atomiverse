@@ -2,25 +2,23 @@
 /// @brief DFPT phonons for the plane-wave method (Γ and finite q; CPU).
 ///
 /// Analytic dynamical matrix from density-functional perturbation theory
-/// (self-consistent Sternheimer response) instead of `6N` finite-displacement
-/// SCF solves. Pure LSDA **or pure GGA** (PBE, PBEsol, revPBE, RPBE, BLYP)
+/// (self-consistent Sternheimer response), without finite displacements. Pure LSDA **or pure GGA**
+/// (PBE, PBEsol, revPBE, RPBE, BLYP)
 /// with a UPF norm-conserving pseudopotential. **Fixed occupations** or
-/// **metallic smearing** (restricted or collinear spin) (`method.smearing` = Fermi–Dirac /
-/// Gaussian with `degauss` [Ry] and `extra_bands`) at
+/// **metallic smearing** (restricted or collinear spin) (`PW::set_smearing` with
+/// Fermi–Dirac or Gaussian and `PW::set_extra_bands`) at
 /// Γ, commensurate finite \(\mathbf{q}\), and **direct** finite-\(q\)
-/// Sternheimer. **Collinear spin** (`method.spin_polarized`) is supported
+/// Sternheimer. **Collinear spin** (`PW::set_spin`) is supported
 /// at Γ, commensurate finite \(\mathbf{q}\) (supercell Γ path), and
 /// **incommensurate** \(\mathbf{q}\) (direct Sternheimer) with fixed
 /// occupations or metallic smear: spin-resolved response with spinor
 /// \(f\in[0,1]\) and a spin XC kernel (local \(f_{\mathrm{xc}}^{\sigma\sigma'}\)
-/// for LDA; FD of `XCBuilder::step_spin` for GGA). **Restricted metallic
-/// smearing** is allowed at Γ, commensurate finite \(\mathbf{q}\), and
-/// direct finite-\(q\) Sternheimer. **Collinear spin + metallic smearing**
-/// (shared \(\mu\), spinor \(f\)) is allowed at Γ, commensurate
-/// \(\mathbf{q}\) (supercell Γ path), and **direct** finite-\(q\) Sternheimer
-/// (no \(\delta\mu\) at \(q\neq 0\)). Hybrids are rejected. Signed first-order
-/// Methfessel–Paxton (MP1) response requires restricted Γ. Default
-/// `q_frac = {0,0,0}` is the Γ path. Finite \(\mathbf{q}\) that is
+/// for LDA; FD of `XCBuilder::step_spin` for GGA). **Partially filled bands**
+/// need the restricted response at Γ or at a commensurate \(\mathbf{q}\).
+/// Collinear spin and the direct finite-\(q\) Sternheimer accept smearing only
+/// while every band is full or empty. Hybrids are rejected. Signed first-order
+/// Methfessel–Paxton (MP1) response requires restricted Γ. The
+/// default q = 0 is the Γ path. Finite \(\mathbf{q}\) that is
 /// **commensurate** with a small supercell (e.g. \(X=(1/2,0,0)\) →
 /// \(2\times1\times1\)) is evaluated as Γ-DFPT on that supercell plus IFC
 /// Fourier (exactly equivalent for rational \(q\)). **Incommensurate** (or
@@ -31,36 +29,38 @@
 /// `XCBuilder` operator used in the ground-state SCF (central FD of
 /// \(V_{\mathrm{xc}}[n]\) or `step_spin`); pure LDA keeps a local
 /// \(f_{\mathrm{xc}}\) table.
-/// Parameters are members — no public `*Config` bag (`Bands` precedent).
+/// The `set_*` functions choose q and tune the response.
 ///
 /// Reference: Baroni, de Gironcoli, Dal Corso, Giannozzi,
 /// *Rev. Mod. Phys.* **73**, 515 (2001).
 ///
 /// @code
 ///   cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si.upf")}, /*ecut_ry=*/15.0,
-///                  /*k_mesh=*/2, cpu::xc::XCType::PBE}; // pure GGA kernel OK
+///                  cpu::xc::XCType::PBE}; // pure GGA kernel OK
+///   pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 ///
 ///   cpu::pw::DfptPhonon dfpt;
-///   dfpt.q_frac = {0.3, 0.0, 0.0};   // incommensurate along Γ–X
+///   dfpt.set_q({0.3, 0.0, 0.0});      // incommensurate along Γ–X
 ///   auto r = dfpt.compute(pw, frame); // ω [cm⁻¹] at q
 /// @endcode
 #pragma once
 
 #include <array>
+#include <optional>
 
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
+namespace ATV::cpu::pw
+{
 
 /// @brief Result of a DFPT phonon calculation (Γ or finite q).
 ///
 /// Frame purity: spectra and force constants live here, never on Frame.
-struct DfptPhononResult {
+struct DfptPhononResult
+{
     /// @brief Wavenumbers [cm⁻¹], length `3N`, ascending; imaginary modes
     ///        (λ < 0) are reported as negative values.
     xt::xtensor<double, 1> frequencies;
@@ -81,8 +81,8 @@ struct DfptPhononResult {
 
     /// @brief Whether every one of the `3N` response SCFs converged.
     /// The Γ solver also requires all inner CG solves to converge for
-    /// restricted Gaussian and MP1 smearing. This includes the commensurate
-    /// supercell Γ path. For direct finite-q Gaussian calculations, check
+    /// restricted smearing. This includes the commensurate
+    /// supercell Γ path. For direct finite-q calculations, check
     /// the log for CG warnings even when this flag is true.
     bool response_converged = false;
 
@@ -101,46 +101,73 @@ struct DfptPhononResult {
 /// Hermitian dynamical matrix (masses from the IUPAC table by atomic
 /// number, the same convention as `cpu::vib`). All workspace is private
 /// and rebuilt per call; the input Frame is not mutated.
-class DfptPhonon {
+class DfptPhonon
+{
   public:
-    /// @brief Response-density L2 convergence per perturbation
-    ///        [electrons/Bohr³ per Bohr, volume-weighted grid norm].
-    double response_tol = 1e-8;
-    /// @brief Response SCF iteration cap per perturbation (dimensionless).
-    int response_max_iter = 80;
-    /// @brief Sternheimer CG relative residual tolerance (dimensionless).
-    double cg_tol = 1e-10;
-    /// @brief Sternheimer CG iteration cap (dimensionless).
-    int cg_max_iter = 200;
-    /// @brief Pulay damping fraction for the response density in (0, 1];
-    ///        the mounted PW method supplies its history depth.
-    double mix_beta = 0.5;
-    /// @brief Phonon wavevector in fractional crystal coordinates of the
-    ///        simulation cell (dimensionless). Default `{0,0,0}` = Γ.
-    ///        Rational values with supercell product ≤ 8 use the
-    ///        commensurate Γ-supercell path; other values use direct
-    ///        finite-\(q\) Sternheimer on the primitive cell.
-    std::array<double, 3> q_frac{{0.0, 0.0, 0.0}};
+    /// @brief Phonon wavevector (default Γ). Rational values with a supercell
+    ///        product ≤ 8 use the commensurate Γ-supercell path; others use
+    ///        the direct finite-\(q\) Sternheimer on the primitive cell.
+    /// @param q_frac Fractional crystal coordinates of the simulation cell.
+    /// @throws std::invalid_argument when a component is not finite.
+    void set_q(std::array<double, 3> q_frac);
+    /// @brief Phonon wavevector in fractional crystal coordinates.
+    [[nodiscard]] const std::array<double, 3>& q_frac() const { return q_frac_; }
+
+    /// @brief Convergence of each response SCF.
+    /// @param tol L2 change of the response density [electrons/Bohr³ per Bohr,
+    ///        volume-weighted grid norm], > 0. Default 1e-8.
+    /// @throws std::invalid_argument when @p tol is not finite and > 0.
+    void set_convergence(double tol);
+    /// @brief Response-density tolerance per perturbation.
+    [[nodiscard]] double tol() const { return tol_; }
+
+    /// @brief Cap on the response SCF iterations per perturbation.
+    /// @param max_iter >= 1. Default 80.
+    /// @throws std::invalid_argument when @p max_iter < 1.
+    void set_max_iter(int max_iter);
+    /// @brief Response SCF iteration cap per perturbation.
+    [[nodiscard]] int max_iter() const { return max_iter_; }
+
+    /// @brief Inner conjugate-gradient solves of the Sternheimer equations.
+    /// @param max_iter Iterations per solve, >= 1. Default 200.
+    /// @param tol Relative residual, > 0. Unset, it is 1/100 of `tol()`.
+    /// @throws std::invalid_argument for a value outside its range.
+    void set_cg(int max_iter, std::optional<double> tol = {});
+    /// @brief Relative CG residual tolerance.
+    [[nodiscard]] double cg_tol() const { return cg_tol_.value_or(1e-2 * tol_); }
+    /// @brief CG iteration cap.
+    [[nodiscard]] int cg_max_iter() const { return cg_max_iter_; }
+
+    /// @brief Pulay mixing of the response density. The history comes from
+    ///        `PW::set_mixing` of the ground-state method.
+    /// @param fraction Mixed part of the residual in (0, 1]. Default 0.5.
+    /// @throws std::invalid_argument when @p fraction is outside (0, 1].
+    void set_mixing(double fraction);
+    /// @brief Mixing fraction of the response density.
+    [[nodiscard]] double mix_beta() const { return mix_beta_; }
 
     /// @brief DFPT phonons at `q_frac` for the geometry in `frame`.
     ///
-    /// Throws `std::invalid_argument` unless `method.xc` is pure LSDA or
+    /// Throws `std::invalid_argument` unless the functional is pure LSDA or
     /// pure GGA (`hybrid_exchange_fraction == 0`). The NC provider is shared
-    /// with the method's SCF, force and stress operators. Restricted metallic
-    /// smearing is allowed at Γ, commensurate
-    /// \(\mathbf{q}\), and direct finite-\(q\) Sternheimer. Collinear spin
-    /// (fixed occupations or metallic smear) is allowed at Γ, commensurate
-    /// \(\mathbf{q}\), and incommensurate \(\mathbf{q}\).
-    /// Methfessel–Paxton requires restricted Γ and `mp_order=1`. Set
-    /// `degauss` in Ry and converge the empty tail with `extra_bands`.
+    /// with the method's SCF, force and stress operators. Partially filled
+    /// bands are rejected for collinear spin and for direct finite-\(q\).
+    /// Methfessel–Paxton requires restricted Γ and order 1.
+    /// Converge the empty tail with `PW::set_extra_bands`.
     /// The response conserves charge across the electronic k mesh.
     ///
-    /// @param method Plane-wave method (members only; not mutated).
+    /// @param method Plane-wave method, not changed.
     /// @param frame  Atom positions [Å], types (Z), simulation cell.
     /// @return Owned result with ω [cm⁻¹] and force constants [eV/Å²].
-    DfptPhononResult compute(const PW& method, const cpu::Frame& frame) const;
+    [[nodiscard]] DfptPhononResult compute(const PW& method, const cpu::Frame& frame) const;
+
+  private:
+    std::array<double, 3> q_frac_{};
+    double tol_ = 1e-8;
+    int max_iter_ = 80;
+    std::optional<double> cg_tol_;
+    int cg_max_iter_ = 200;
+    double mix_beta_ = 0.5;
 };
 
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

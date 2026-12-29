@@ -11,19 +11,15 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV {
-namespace cpu {
-namespace mc {
+namespace ATV::cpu::mc
+{
 
 /// @brief Changeset for one Monte Carlo trial move, recorded as a **Frame
 ///        patch**: the touched atoms' ORIGINAL rows held in a small
 ///        `cpu::Frame` (plus the original `Box`), and the pre-trial `nlocal`.
 ///        Rollback splices the patch back into the main Frame.
 ///
-/// This is deliberately NOT a set of parallel coordinate arrays (the user
-/// directive: Frame is the only I/O currency — no bare `old_xyz`/`new_xyz`).
-/// Holding whole rows is what makes every trial verb the same thing on
-/// rejection — "here is a Frame to restore":
+/// Whole rows are kept, so every trial verb restores in the same way:
 ///
 ///   - **Displace** — patch = the moved atom's original row.
 ///   - **Delete**   — patch = the deleted atom's FULL row, topology and all
@@ -37,40 +33,58 @@ namespace mc {
 ///   - **Box**      — patch carries the original `Box`; every rescaled row is
 ///                    recorded so coordinates restore bitwise.
 ///
-/// Rows travel by `Frame::copy_row_from` — the cross-Frame sibling of the
-/// row copy migration already uses to compact its owner array, carrying the
-/// same `kColMigrate` set. The patch is a `clone_structure` of the source,
-/// so a whole atom (topology included) moves as a per-column memcpy: `mc/`
-/// owns no atom-row serializer, and it does not borrow the migration WIRE
-/// either. Nothing here is communication, so nothing here compiles a
-/// `comm::PackPlan`.
+/// Rows are copied by `Frame::copy_row_from` with the `kColMigrate` columns; the patch is a
+/// `clone_structure` of the source.
 ///
-/// It is pure data + its own splice logic; it never reaches into the neighbor
-/// list, and it is never a member of `cpu::Frame` (Frame-purity). The driver
-/// owns it and publishes a non-owning pointer on `ctx.mc.proposal`; the Mover
-/// records, the driver's `OutcomePolicy` decides, and whoever recorded — this
+/// The driver owns the transaction and publishes a non-owning pointer on `ctx.mc.proposal`. The Mover
+/// records, the `OutcomePolicy` decides, and this object undoes. It does not touch the neighbor list.
 /// object — undoes.
-class Transaction {
+class Transaction
+{
   public:
     /// @brief What kind of trial this proposal is. Read by grand-canonical /
     ///        isobaric acceptance policies, whose acceptance rule differs by
     ///        verb.
-    enum class Verb { None, Displace, Insert, Delete, Box };
+    enum class Verb
+    {
+        None,
+        Displace,
+        Insert,
+        Delete,
+        Box,
+        AtoB,
+        BtoA
+    };
 
-    /// @brief The trial verb recorded by the Mover for this proposal.
-    Verb verb = Verb::None;
+    /// @brief The trial verb stamped by `begin`.
+    [[nodiscard]] Verb verb() const noexcept { return verb_; }
 
-    /// Explicitly declare a symmetric proposal by setting zero, or supply
-    /// log(q_reverse/q_forward) plus the proposal's measure correction.
+    /// @brief Declare the proposal probabilities: 0 for a symmetric proposal,
+    ///        else log(q_reverse/q_forward) plus the measure correction of the
+    ///        proposal.
+    ///
     /// For Box/Insert/Delete, supply the correction relative to the reference
     /// move already assumed by the ensemble policy (uniform V, or equal
     /// insert/delete with uniform position/victim). Apply each factor once.
-    /// Negative infinity means the reverse proposal is impossible.
-    std::optional<double> log_proposal_ratio;
-    std::optional<double> exchange_mass; ///< Mass of the exchanged species.
-    bool connectivity_changed = false;   ///< Trial changed the bond graph.
+    /// @param ratio Finite, or negative infinity when the reverse proposal is
+    ///        impossible.
+    void set_log_proposal_ratio(double ratio);
+    /// @brief Declared ratio, empty until the Mover sets it.
+    [[nodiscard]] std::optional<double> log_proposal_ratio() const noexcept { return log_proposal_ratio_; }
+    /// @brief Declared ratio, required by the acceptance rules.
+    /// @throws std::logic_error when the Mover did not declare one.
+    [[nodiscard]] double require_log_proposal_ratio() const;
 
-    double require_log_proposal_ratio() const;
+    /// @brief Name the species an Insert or Delete exchanges with the reservoir.
+    /// @param mass Mass > 0 of the exchanged atom.
+    void set_exchange_mass(double mass);
+    /// @brief Mass of the exchanged species, if any.
+    [[nodiscard]] std::optional<double> exchange_mass() const noexcept { return exchange_mass_; }
+
+    /// @brief Declare that the trial changed the bond graph.
+    void mark_connectivity_changed() noexcept { connectivity_changed_ = true; }
+    /// @brief Whether the trial changed the bond graph.
+    [[nodiscard]] bool connectivity_changed() const noexcept { return connectivity_changed_; }
 
     /// @brief Construct an empty changeset (the driver owns it; a Mover
     ///        fills it each `propose` phase).
@@ -105,13 +119,13 @@ class Transaction {
     void rollback(cpu::Frame& f);
 
     /// @brief Number of touched (snapshotted) rows in the patch.
-    std::size_t size() const noexcept { return touched_.size(); }
+    [[nodiscard]] std::size_t size() const noexcept { return touched_.size(); }
 
     /// @brief Main-frame row that patch row `k` restores into.
-    LocalInt touched(std::size_t k) const { return touched_[k]; }
+    [[nodiscard]] LocalInt touched(std::size_t k) const { return touched_[k]; }
 
     /// @brief The patch itself: touched atoms' original rows (+ box).
-    const cpu::Frame& patch() const noexcept { return patch_; }
+    [[nodiscard]] const cpu::Frame& patch() const noexcept { return patch_; }
 
     /// @brief Reset to an empty changeset, retaining backing storage so a
     ///        Mover reuses it across moves without per-move reallocation.
@@ -124,6 +138,10 @@ class Transaction {
     /// column memcpys.
     void prepare_patch_(const cpu::Frame& source, int required_rows);
 
+    Verb verb_ = Verb::None;
+    std::optional<double> log_proposal_ratio_;
+    std::optional<double> exchange_mass_;
+    bool connectivity_changed_ = false;
     cpu::Frame patch_{0};           ///< Original rows of touched atoms + box.
     std::vector<LocalInt> touched_; ///< Main-frame row of patch row k.
     int nlocal_before_ = -1;        ///< `nlocal` when `begin()` ran.
@@ -138,6 +156,4 @@ class Transaction {
     std::uint64_t cloned_generation_ = 0;
 };
 
-} // namespace mc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::mc

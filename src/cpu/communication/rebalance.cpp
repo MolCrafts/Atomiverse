@@ -18,13 +18,9 @@
 /// see disagreeing destinations and lose atoms. The `MPI_Allreduce` plus
 /// purely-deterministic post-processing guarantees this by construction.
 ///
-/// Algorithm transplanted from LAMMPS `src/balance.cpp` (`balance dynamic xyz`,
-/// checkout `78a7ddf`).
+/// Cut planes move along each axis until the per-slab atom counts balance.
 ///
-/// Fractional triclinic histogram coordinates follow LAMMPS src/balance.cpp,
-/// checkout a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b.
-///
-/// Copyright (2003) Sandia Corporation. GPL-2.0-only.
+/// Triclinic cells are histogrammed in fractional coordinates.
 
 #include "atomiverse/cpu/communication/rebalance.h"
 
@@ -40,22 +36,20 @@
 #include <mpi.h>
 #endif
 
-namespace ATV {
-namespace cpu {
-namespace md {
-namespace mpi {
+namespace ATV::cpu::md::mpi
+{
 
-Rebalance::Rebalance(int every, int n_bins)
-    : every_(std::max(1, every)), n_bins_(std::max(8, n_bins)) {}
+Rebalance::Rebalance(int every, int n_bins) : every_(std::max(1, every)), n_bins_(std::max(8, n_bins)) {}
 
 #ifdef ATV_HAS_MPI
 
-namespace {
+namespace
+{
 
 // Build a `n_bins`-bin histogram of wrapped positions along a given axis.
-void build_local_histogram(const Frame& frame, int n_local, int axis,
-                           const cpu::Box& box, int n_bins,
-                           std::vector<std::int64_t>& hist) {
+void build_local_histogram(const Frame& frame, int n_local, int axis, const cpu::Box& box, int n_bins,
+                           std::vector<std::int64_t>& hist)
+{
     std::fill(hist.begin(), hist.end(), 0);
     const bool ortho = box.is_orthorhombic();
     const double L = ortho ? box.length(axis) : 1.0;
@@ -65,7 +59,8 @@ void build_local_histogram(const Frame& frame, int n_local, int axis,
     // Hoisted ONCE per call (axis is fixed for the whole loop below) --
     // never resolve a span inside the per-atom loop.
     const StorageReal* __restrict q_ptr = nullptr;
-    switch (axis) {
+    switch (axis)
+    {
     case 0:
         q_ptr = frame.span(kAtom_x);
         break;
@@ -81,9 +76,9 @@ void build_local_histogram(const Frame& frame, int n_local, int axis,
     const StorageReal* x = frame.span(kAtom_x);
     const StorageReal* y = frame.span(kAtom_y);
     const StorageReal* z = frame.span(kAtom_z);
-    for (int i = 0; i < n_local; ++i) {
-        const double q =
-            ortho ? q_ptr[i] : box.to_fractional({x[i], y[i], z[i]})[axis];
+    for (int i = 0; i < n_local; ++i)
+    {
+        const double q = ortho ? q_ptr[i] : box.to_fractional({x[i], y[i], z[i]})[axis];
         double wrapped = ortho ? box.wrap_axis(q, axis) : q - std::floor(q);
         if (!ortho && wrapped >= 1.0)
             wrapped = 0.0;
@@ -101,8 +96,8 @@ void build_local_histogram(const Frame& frame, int n_local, int axis,
 // `dims_d + 1`, with `cuts.front() == 0` and `cuts.back() == 1`. Targets
 // `total / dims_d` atoms per slab; ties broken by linear interpolation
 // inside the bin where the cumulative crosses the target.
-std::vector<double> cuts_from_histogram(const std::vector<std::int64_t>& hist,
-                                        int n_bins, int dims_d) {
+std::vector<double> cuts_from_histogram(const std::vector<std::int64_t>& hist, int n_bins, int dims_d)
+{
     std::vector<double> cuts(static_cast<std::size_t>(dims_d + 1), 0.0);
     cuts.back() = 1.0;
     if (dims_d <= 1)
@@ -111,41 +106,43 @@ std::vector<double> cuts_from_histogram(const std::vector<std::int64_t>& hist,
     std::int64_t total = 0;
     for (auto v : hist)
         total += v;
-    if (total <= 0) {
+    if (total <= 0)
+    {
         // No atoms (degenerate); fall back to uniform cuts.
-        for (int k = 0; k <= dims_d; ++k) {
-            cuts[static_cast<std::size_t>(k)] =
-                static_cast<double>(k) / static_cast<double>(dims_d);
+        for (int k = 0; k <= dims_d; ++k)
+        {
+            cuts[static_cast<std::size_t>(k)] = static_cast<double>(k) / static_cast<double>(dims_d);
         }
         return cuts;
     }
 
-    const double per_slab =
-        static_cast<double>(total) / static_cast<double>(dims_d);
+    const double per_slab = static_cast<double>(total) / static_cast<double>(dims_d);
     std::int64_t cum = 0;
     int next_cut = 1; // cuts[0] is always 0 by construction
     const double inv_bins = 1.0 / static_cast<double>(n_bins);
 
-    for (int b = 0; b < n_bins && next_cut < dims_d; ++b) {
+    for (int b = 0; b < n_bins && next_cut < dims_d; ++b)
+    {
         const std::int64_t cum_after = cum + hist[static_cast<std::size_t>(b)];
         // Place every cut whose target falls inside bin b.
-        while (next_cut < dims_d) {
+        while (next_cut < dims_d)
+        {
             const double target = per_slab * static_cast<double>(next_cut);
-            if (static_cast<double>(cum_after) >= target) {
+            if (static_cast<double>(cum_after) >= target)
+            {
                 // Linearly interpolate inside bin b.
                 const double bin_start = static_cast<double>(b);
                 const double in_bin =
                     (hist[static_cast<std::size_t>(b)] > 0)
-                        ? (target - static_cast<double>(cum))
-                              / static_cast<double>(
-                                  hist[static_cast<std::size_t>(b)])
+                        ? (target - static_cast<double>(cum)) / static_cast<double>(hist[static_cast<std::size_t>(b)])
                         : 0.0;
                 const double clamped_in_bin = std::clamp(in_bin, 0.0, 1.0);
                 const double frac = (bin_start + clamped_in_bin) * inv_bins;
-                cuts[static_cast<std::size_t>(next_cut)] =
-                    std::clamp(frac, 0.0, 1.0);
+                cuts[static_cast<std::size_t>(next_cut)] = std::clamp(frac, 0.0, 1.0);
                 ++next_cut;
-            } else {
+            }
+            else
+            {
                 break;
             }
         }
@@ -153,16 +150,17 @@ std::vector<double> cuts_from_histogram(const std::vector<std::int64_t>& hist,
     }
     // Any leftover cuts (if cumulative under-shot) clamp to 1.0; this
     // shouldn't happen mathematically but keeps cuts strictly monotonic.
-    for (int k = next_cut; k < dims_d; ++k) {
+    for (int k = next_cut; k < dims_d; ++k)
+    {
         cuts[static_cast<std::size_t>(k)] = 1.0;
     }
 
     // Enforce monotonicity (FP safety).
-    for (int k = 1; k <= dims_d; ++k) {
-        if (cuts[static_cast<std::size_t>(k)]
-            < cuts[static_cast<std::size_t>(k - 1)]) {
-            cuts[static_cast<std::size_t>(k)] =
-                cuts[static_cast<std::size_t>(k - 1)];
+    for (int k = 1; k <= dims_d; ++k)
+    {
+        if (cuts[static_cast<std::size_t>(k)] < cuts[static_cast<std::size_t>(k - 1)])
+        {
+            cuts[static_cast<std::size_t>(k)] = cuts[static_cast<std::size_t>(k - 1)];
         }
     }
     return cuts;
@@ -170,7 +168,8 @@ std::vector<double> cuts_from_histogram(const std::vector<std::int64_t>& hist,
 
 } // namespace
 
-void Rebalance::launch(const cpu::LaunchContext& ctx) {
+void Rebalance::launch(const cpu::LaunchContext& ctx)
+{
     if (ctx.runtime.mpi_size <= 1)
         return;
     if (ctx.step <= 0)
@@ -192,10 +191,8 @@ void Rebalance::launch(const cpu::LaunchContext& ctx) {
 
     // 3 axis-aligned histograms. Packed into one 3*n_bins buffer for a single
     // allreduce.
-    std::vector<std::int64_t> hist_local(static_cast<std::size_t>(3 * n_bins_),
-                                         0);
-    std::vector<std::int64_t> hist_global(static_cast<std::size_t>(3 * n_bins_),
-                                          0);
+    std::vector<std::int64_t> hist_local(static_cast<std::size_t>(3 * n_bins_), 0);
+    std::vector<std::int64_t> hist_global(static_cast<std::size_t>(3 * n_bins_), 0);
 
     {
         std::vector<std::int64_t> tmp(static_cast<std::size_t>(n_bins_), 0);
@@ -207,19 +204,18 @@ void Rebalance::launch(const cpu::LaunchContext& ctx) {
         std::copy(tmp.begin(), tmp.end(), hist_local.begin() + 2 * n_bins_);
     }
 
-    MPI_Allreduce(hist_local.data(), hist_global.data(), 3 * n_bins_,
-                  MPI_INT64_T, MPI_SUM, dd->cart_comm);
+    MPI_Allreduce(hist_local.data(), hist_global.data(), 3 * n_bins_, MPI_INT64_T, MPI_SUM, dd->cart_comm);
 
     // Bisect each axis independently. dims[d] == 1 leaves cuts[d] empty so
     // the uniform-axis path stays in compute_sublo_subhi (no per-axis cost).
-    for (int d = 0; d < 3; ++d) {
-        if (dd->dims[d] <= 1) {
+    for (int d = 0; d < 3; ++d)
+    {
+        if (dd->dims[d] <= 1)
+        {
             dd->cuts[d].clear();
             continue;
         }
-        std::vector<std::int64_t> axis_hist(hist_global.begin() + d * n_bins_,
-                                            hist_global.begin()
-                                                + (d + 1) * n_bins_);
+        std::vector<std::int64_t> axis_hist(hist_global.begin() + d * n_bins_, hist_global.begin() + (d + 1) * n_bins_);
         dd->cuts[d] = cuts_from_histogram(axis_hist, n_bins_, dd->dims[d]);
     }
 
@@ -236,7 +232,4 @@ void Rebalance::launch(const cpu::LaunchContext& /*ctx*/) {}
 
 #endif // ATV_HAS_MPI
 
-} // namespace mpi
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md::mpi

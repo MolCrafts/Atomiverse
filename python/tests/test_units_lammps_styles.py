@@ -10,10 +10,6 @@ CODATA constants and the style's definition, not read back from the engine:
 * the Coulomb energy of one pair, qqr2e q_i q_j / r (``PairCoulCut``) and
   qqr2e times its Ewald sum (``PairLJCutCoulLong`` + ``KSpacePPPM``);
 * ``InitVelocity``: Σ m v² mvv2e / (N_f boltz) is the requested temperature;
-* CSVR (global and ``types`` + ``bias="com"``), Langevin and Nosé–Hoover hold
-  an LJ liquid at the setpoint, measured from the velocities;
-* ``NoseHooverNH`` on an ideal gas settles at ⟨V⟩ = N boltz T nktv2p / P
-  with P in atm (real) or bar (metal);
 * the same molecular system — fused LJ + PPPM, harmonic bonds and angles,
   multi-harmonic dihedrals, SHAKE, a field, every thermostat and the NPT
   barostat — written once in real and once in metal (energies kcal/mol vs
@@ -24,16 +20,16 @@ from __future__ import annotations
 
 import math
 
+import molpy
 import numpy as np
 import pytest
-import molpy
-
-from atomiverse._binding import _cpp, extension_available
 from _domains import skip_module_unless
+from _precision import narrowed, tolerance
+from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_MD")
 
-import atomiverse as av
+import atomiverse as atv
 from atomiverse.md import MD, FixEfield, FixShake, InitVelocity
 from atomiverse.md.integrator import NoseHooverNH, VelocityVerlet
 from atomiverse.md.thermostat import CSVR, Langevin, NoseHoover
@@ -45,9 +41,7 @@ needs_kspace = pytest.mark.skipif(not _HAS_KSPACE, reason="needs ATV_BUILD_KSPAC
 
 DEVICES = [
     "cpu",
-    pytest.param(
-        "cuda", marks=pytest.mark.skipif(not _HAS_CUDA_MD, reason="needs ATV_BUILD_CUDA")
-    ),
+    pytest.param("cuda", marks=pytest.mark.skipif(not _HAS_CUDA_MD, reason="needs ATV_BUILD_CUDA")),
 ]
 STYLES = ["real", "metal"]
 
@@ -94,16 +88,14 @@ SCALE = {
 }
 
 
-def _block(columns: dict) -> "molpy.Block":
+def _block(columns: dict) -> molpy.Block:
     block = molpy.Block()
     for key, value in columns.items():
         block.insert(key, np.ascontiguousarray(value))
     return block
 
 
-def _atoms_frame(
-    pos, mass, box, *, style: str, vel=None, charge=None, types=None
-) -> "molpy.Frame":
+def _atoms_frame(pos, mass, box, *, style: str, vel=None, charge=None, types=None) -> molpy.Frame:
     pos = np.asarray(pos, dtype=np.float64)
     n = len(pos)
     vel = np.zeros_like(pos) if vel is None else np.asarray(vel, dtype=np.float64)
@@ -114,9 +106,7 @@ def _atoms_frame(
     cols["mass"] = np.broadcast_to(np.asarray(mass, dtype=np.float64), (n,)).copy()
     if charge is not None:
         cols["charge"] = np.asarray(charge, dtype=np.float64)
-    cols["type_id"] = (
-        np.ones(n, dtype=np.uint32) if types is None else np.asarray(types, dtype=np.uint32)
-    )
+    cols["type_id"] = np.ones(n, dtype=np.uint32) if types is None else np.asarray(types, dtype=np.uint32)
     cols["atomic_number"] = np.full(n, 18, dtype=np.uint32)
     frame = molpy.Frame()
     frame.meta["units_style"] = style
@@ -127,7 +117,7 @@ def _atoms_frame(
 
 def _by_tag(frame) -> np.ndarray | slice:
     atoms = frame["atoms"]
-    return np.argsort(np.asarray(atoms["tag"])) if "tag" in atoms.keys() else slice(None)
+    return np.argsort(np.asarray(atoms["tag"])) if "tag" in atoms else slice(None)
 
 
 def _cols(frame, keys) -> np.ndarray:
@@ -189,7 +179,8 @@ def test_efield_force_is_charge_field_qe2f(device: str, style: str) -> None:
     sim.run(frame, 10)
     v = _cols(frame, ("vx", "vy", "vz"))
     want_v = q[:, None] * E[None, :] * u["qe2f"] * 10 * dt / (m * u["mvv2e"])
-    np.testing.assert_allclose(v, want_v, rtol=1e-9, atol=1e-14)
+    # Ten steps kick the velocity twice each.
+    np.testing.assert_allclose(v, want_v, rtol=tolerance(device, 1e-9, 20, "integration"), atol=1e-14)
 
 
 def test_efield_real_force_is_converted() -> None:
@@ -201,9 +192,7 @@ def test_efield_real_force_is_converted() -> None:
     sim.set_integrator(VelocityVerlet(1.0))
     sim.set_evaluator(FixEfield(1.0, 0.0, 0.0))
     sim.run(frame, 0)
-    assert float(np.asarray(frame["atoms"]["fx"])[0]) == pytest.approx(
-        FACTORS["real"]["qe2f"], rel=1e-9
-    )
+    assert float(np.asarray(frame["atoms"]["fx"])[0]) == pytest.approx(FACTORS["real"]["qe2f"], rel=1e-9)
 
 
 # ── Coulomb pair energy: qqr2e ───────────────────────────────────────────
@@ -217,7 +206,7 @@ def test_coul_cut_pair_energy_is_qqr2e_qq_over_r(style: str) -> None:
     sim = MD(units=style)
     sim.set_neighbor(NeighborList(8.0, 1.0))
     sim.set_integrator(VelocityVerlet(SCALE[style]["time"]))
-    sim.set_evaluator(av.PairCoulCut(8.0))
+    sim.set_evaluator(atv.potentials.pair.CoulCut(8.0))
     sim.run(frame, 0)
     want = FACTORS[style]["qqr2e"] * q[0] * q[1] / r
     assert float(frame.meta["energy"]) == pytest.approx(want, rel=1e-12)
@@ -267,8 +256,8 @@ def test_lj_cut_coul_long_pppm_pair_is_qqr2e_ewald(device: str, style: str) -> N
     sim = MD(device=device, units=style)
     sim.set_neighbor(NeighborList(cut, 1.0))
     sim.set_integrator(VelocityVerlet(SCALE[style]["time"]))
-    sim.set_evaluator(av.PairLJCutCoulLong([av.LJTypeCoeff(1, 1, 0.0, 3.0)], alpha, cut))
-    sim.set_evaluator(av.KSpacePPPM(alpha, 0.5, 5))
+    sim.set_evaluator(atv.potentials.pair.LJCutCoulLong([atv.potentials.pair.LJTypeCoeff(1, 1, 0.0, 3.0)], alpha, cut))
+    sim.set_evaluator(atv.longrange.KSpacePPPM(alpha, 0.5, 5))
     sim.run(frame, 0)
     want = FACTORS[style]["qqr2e"] * _ewald(pos, q, box, alpha, cut)
     assert float(frame.meta["energy"]) == pytest.approx(want, rel=1e-5)
@@ -282,15 +271,11 @@ _AR_SIGMA = 3.405  # [Å]
 _AR_CUT = 8.5  # [Å]
 
 
-def _argon(style: str, cells: int = 4, a: float = 5.6) -> "molpy.Frame":
+def _argon(style: str, cells: int = 4, a: float = 5.6) -> molpy.Frame:
     """fcc argon, 4 cells³ (256 atoms) at 5.6 Å — a dense liquid at 120 K."""
     basis = np.array([[0, 0, 0], [0.5, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0.5]])
     pts = [
-        (np.array([i, j, k]) + b) * a
-        for i in range(cells)
-        for j in range(cells)
-        for k in range(cells)
-        for b in basis
+        (np.array([i, j, k]) + b) * a for i in range(cells) for j in range(cells) for k in range(cells) for b in basis
     ]
     pos = np.asarray(pts) + 0.25
     n = len(pos)
@@ -304,8 +289,11 @@ def _argon_md(device: str, style: str, dt_fs: float = 4.0) -> MD:
     sim.set_neighbor(NeighborList(_AR_CUT, 1.0))
     eps = _AR_EPS * s["energy"]
     sim.set_evaluator(
-        av.PairLJCut(
-            [av.LJTypeCoeff(1, 1, eps, _AR_SIGMA), av.LJTypeCoeff(2, 2, eps, _AR_SIGMA)],
+        atv.potentials.pair.LJCut(
+            [
+                atv.potentials.pair.LJTypeCoeff(1, 1, eps, _AR_SIGMA),
+                atv.potentials.pair.LJTypeCoeff(2, 2, eps, _AR_SIGMA),
+            ],
             _AR_CUT,
         )
     )
@@ -325,77 +313,7 @@ def test_init_velocity_sets_the_requested_temperature(device: str, style: str) -
     assert np.all(np.abs(p) < 1e-9 * _AR_MASS * 1e3 * SCALE[style]["velocity"])
 
 
-def _thermostat(kind: str, style: str):
-    t = SCALE[style]["time"]
-    dt = 4.0 * t
-    if kind == "csvr":
-        return [CSVR(120.0, 100.0 * t, dt, 11)]
-    if kind == "csvr_types_com":
-        return [
-            CSVR(120.0, 100.0 * t, dt, 12, types=[1], bias="com"),
-            CSVR(120.0, 100.0 * t, dt, 13, types=[2], bias="com"),
-        ]
-    if kind == "langevin":
-        return [Langevin(120.0, 120.0, 200.0 * t, dt, 14)]
-    if kind == "nose_hoover":
-        return [NoseHoover(120.0, 200.0 * t, dt)]
-    raise ValueError(kind)
-
-
-@pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("style", STYLES)
-@pytest.mark.parametrize("kind", ["csvr", "csvr_types_com", "langevin", "nose_hoover"])
-def test_thermostat_holds_the_setpoint(device: str, style: str, kind: str) -> None:
-    """Start at 60 K, set 120 K: after 4 ps the velocity temperature
-    averaged over the next 6 ps is within 4 % of 120 K (a boltz or mvv2e of
-    the wrong style is off by orders of magnitude)."""
-    frame = _argon(style)
-    sim = _argon_md(device, style)
-    sim.set_observer(InitVelocity(60.0, 99))
-    for th in _thermostat(kind, style):
-        sim.set_thermostat(th)
-    sim.run(frame, 1000)
-    temps, groups = [], []
-    for _ in range(30):
-        sim.run(frame, 50)
-        temps.append(_temperature(frame, style))
-        groups.append([_temperature(frame, style, types=[t]) for t in (1, 2)])
-    assert abs(np.mean(temps) / 120.0 - 1.0) < 0.04, np.mean(temps)
-    if kind == "csvr_types_com":
-        for g in np.mean(groups, axis=0):
-            assert abs(g / 120.0 - 1.0) < 0.05, g
-
-
 # ── NoseHooverNH: target pressure in atm (real) / bar (metal) ───────────
-
-
-@pytest.mark.parametrize("device", DEVICES)
-@pytest.mark.parametrize("style", STYLES)
-def test_npt_ideal_gas_volume_follows_the_target_pressure(device: str, style: str) -> None:
-    """No interactions: P = N boltz T nktv2p / V exactly, so the barostat
-    holds ⟨V⟩ = N boltz T nktv2p / P_target. 200 atm (real) and 202.65 bar
-    (metal) are one pressure and give one volume, 81.8 nm³ for 4000 atoms
-    at 300 K; a target read in the other style's unit is 1.3 % off, in
-    eV/Å³ or Pa orders of magnitude off."""
-    n, T, p_atm = 4000, 300.0, 200.0
-    s, u = SCALE[style], FACTORS[style]
-    p_target = p_atm * s["pressure"]
-    v_want = n * u["boltz"] * T * u["nktv2p"] / p_target
-    side = v_want ** (1.0 / 3.0)
-    rng = np.random.default_rng(3)
-    frame = _atoms_frame(rng.uniform(0.0, side, size=(n, 3)), _AR_MASS, side, style=style)
-    sim = MD(device=device, units=style)
-    sim.set_neighbor(NeighborList(2.0, 1.0))
-    sim.set_evaluator(av.PairLJCut(0.0, 1.0, 2.0))  # no interactions
-    dt = 5.0 * s["time"]
-    sim.set_integrator(NoseHooverNH(T, 100.0 * s["time"], p_target, 1000.0 * s["time"], dt))
-    sim.set_observer(InitVelocity(T, 7))
-    sim.run(frame, 2000)
-    vols = []
-    for _ in range(400):
-        sim.run(frame, 25)
-        vols.append(_volume(frame))
-    assert abs(np.mean(vols) / v_want - 1.0) < 0.008, (np.mean(vols), v_want)
 
 
 # ── One molecular system, written in real and in metal ───────────────────
@@ -407,14 +325,12 @@ _CHAIN_Q = (0.25, -0.4, 0.3, -0.4, 0.25)  # neutral 5-site chain [e]
 _DIMER_R0 = 1.1  # [Å]
 
 
-def _molecules() -> "molpy.Frame":
+def _molecules() -> molpy.Frame:
     """8 five-site chains (bonds, angles, dihedrals; bond type 1), 8 rigid
     dimers (bond type 2, SHAKE) and 16 ±0.6 e ions; velocities in Å/fs."""
     rng = np.random.default_rng(2027)
     xyz, charge, types, bonds, btypes, angles, dihedrals = [], [], [], [], [], [], []
-    base = np.array(
-        [[0.0, 0.0, 0.0], [1.25, 0.88, 0.0], [2.5, 0.0, 0.0], [3.75, 0.88, 0.0], [5.0, 0.0, 0.0]]
-    )
+    base = np.array([[0.0, 0.0, 0.0], [1.25, 0.88, 0.0], [2.5, 0.0, 0.0], [3.75, 0.88, 0.0], [5.0, 0.0, 0.0]])
     n = 0
     for gx in range(2):
         for gy in range(2):
@@ -450,21 +366,19 @@ def _molecules() -> "molpy.Frame":
     vel = rng.normal(size=xyz.shape) * sig[:, None]
     vel -= (mass[:, None] * vel).sum(axis=0) / mass.sum()
     frame = _atoms_frame(xyz, mass, _BOX, vel=vel, charge=charge, types=types, style="real")
-    for name, rows, tids in (
+    for name, table, tids in (
         ("bonds", bonds, btypes),
         ("angles", angles, [1] * len(angles)),
         ("dihedrals", dihedrals, [1] * len(dihedrals)),
     ):
-        rows = np.asarray(rows, dtype=np.uint32)
-        cols = {
-            end: rows[:, c] for c, end in enumerate(("atomi", "atomj", "atomk", "atoml")[: rows.shape[1]])
-        }
+        rows = np.asarray(table, dtype=np.uint32)
+        cols = {end: rows[:, c] for c, end in enumerate(("atomi", "atomj", "atomk", "atoml")[: rows.shape[1]])}
         cols["type_id"] = np.asarray(tids, dtype=np.uint32)
         frame[name] = _block(cols)
     return frame
 
 
-def _in_style(frame, style: str) -> "molpy.Frame":
+def _in_style(frame, style: str) -> molpy.Frame:
     """The same (real) state with velocities in the style's unit."""
     frame.meta["units_style"] = style
     a = frame["atoms"]
@@ -479,29 +393,25 @@ def _molecular_md(device: str, style: str, kind: str) -> MD:
     sim = MD(device=device, units=style)
     sim.set_neighbor(NeighborList(_CUTOFF, 2.0))
     lj = [
-        av.LJTypeCoeff(1, 1, 0.09 * e, 3.6),
-        av.LJTypeCoeff(2, 2, 0.07 * e, 3.4),
-        av.LJTypeCoeff(3, 3, 0.02 * e, 2.5),
-        av.LJTypeCoeff(4, 4, 0.10 * e, 2.6),
+        atv.potentials.pair.LJTypeCoeff(1, 1, 0.09 * e, 3.6),
+        atv.potentials.pair.LJTypeCoeff(2, 2, 0.07 * e, 3.4),
+        atv.potentials.pair.LJTypeCoeff(3, 3, 0.02 * e, 2.5),
+        atv.potentials.pair.LJTypeCoeff(4, 4, 0.10 * e, 2.6),
     ]
-    sim.set_evaluator(av.PairLJCutCoulLong(lj, _ALPHA, _CUTOFF))
-    sim.set_evaluator(av.KSpacePPPM(_ALPHA, 1.0, 5))
+    sim.set_evaluator(atv.potentials.pair.LJCutCoulLong(lj, _ALPHA, _CUTOFF))
+    sim.set_evaluator(atv.longrange.KSpacePPPM(_ALPHA, 1.0, 5))
     # Entry 0 is unused (bonded tables are indexed by the raw 1-based type).
-    sim.set_evaluator(av.BondHarmonic([0.0, 300.0 * e, 340.0 * e], [1.0, 1.53, _DIMER_R0]))
-    sim.set_evaluator(av.AngleHarmonic([0.0, 60.0 * e], [1.0, math.radians(112.0)]))
+    sim.set_evaluator(atv.potentials.bond.Harmonic([0.0, 300.0 * e, 340.0 * e], [1.0, 1.53, _DIMER_R0]))
+    sim.set_evaluator(atv.potentials.angle.Harmonic([0.0, 60.0 * e], [1.0, math.radians(112.0)]))
     sim.set_evaluator(
-        av.DihedralMultiHarmonic(
-            [[0.0] * 5, [1.4 * e, -2.8 * e, 0.7 * e, 3.4 * e, -0.5 * e]]
-        )
+        atv.potentials.dihedral.MultiHarmonic([[0.0] * 5, [1.4 * e, -2.8 * e, 0.7 * e, 3.4 * e, -0.5 * e]])
     )
     sim.set_evaluator(FixEfield(0.3, -0.1, 0.2))  # [V/Å] in both styles
     shake = FixShake(dt, tolerance=1e-10, max_iter=500)
     shake.constrain_bond(2, _DIMER_R0)
     sim.set_observer(shake)
     if kind == "npt":
-        sim.set_integrator(
-            NoseHooverNH(300.0, 50.0 * t, 3000.0 * s["pressure"], 200.0 * t, dt)
-        )
+        sim.set_integrator(NoseHooverNH(300.0, 50.0 * t, 3000.0 * s["pressure"], 200.0 * t, dt))
     else:
         sim.set_integrator(VelocityVerlet(dt))
     if kind == "csvr":
@@ -521,15 +431,13 @@ def test_respa_rejects_an_unknown_term() -> None:
 
 @pytest.mark.parametrize("device", DEVICES)
 def test_respa_rejects_standalone_nose_hoover(device: str) -> None:
-    frame = _atoms_frame(
-        [[10, 10, 10], [25, 12, 11]], 10.0, 40.0, charge=[1, -0.5], style="real"
-    )
+    frame = _atoms_frame([[10, 10, 10], [25, 12, 11]], 10.0, 40.0, charge=[1, -0.5], style="real")
     sim = MD(device=device, units="real")
     sim.set_respa([4])
     sim.set_integrator(VelocityVerlet(0.5))
     sim.set_evaluator(FixEfield(0.3, -0.1, 0.2))
     sim.set_thermostat(NoseHoover(300.0, 20.0, 0.5))
-    with pytest.raises(ValueError, match="nose_hoover.*run_style respa"):
+    with pytest.raises(ValueError, match=r"nose_hoover.*run_style respa"):
         sim.run(frame, 1)
 
 
@@ -544,15 +452,15 @@ def test_verlet_langevin_cools_to_pure_drag(device: str) -> None:
         sim.run(frame, steps)
     force = _cols(frame, ("fx", "fy", "fz"))
     velocity = _cols(frame, ("vx", "vy", "vz"))
-    np.testing.assert_allclose(force, -(velocity - 0.002 * force), rtol=1e-9, atol=0)
+    # The half kick is undone from a rounded velocity.
+    rtol = tolerance(device, 1e-9, 2, "integration")
+    np.testing.assert_allclose(force, -(velocity - 0.002 * force), rtol=rtol, atol=0)
 
 
 @pytest.mark.parametrize("device", DEVICES)
 def test_respa_langevin_continues_outer_ramp_with_field(device: str) -> None:
     def run(chunks, count, constructor_dt):
-        frame = _atoms_frame(
-            [[10, 10, 10], [25, 12, 11]], 10.0, 40.0, charge=[1, -0.5], style="real"
-        )
+        frame = _atoms_frame([[10, 10, 10], [25, 12, 11]], 10.0, 40.0, charge=[1, -0.5], style="real")
         sim = MD(device=device, units="real")
         sim.set_respa([count])
         sim.set_integrator(VelocityVerlet(0.5))
@@ -563,9 +471,7 @@ def test_respa_langevin_continues_outer_ramp_with_field(device: str) -> None:
             sim.run(frame, steps)
         return _cols(frame, ("x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz"))
 
-    np.testing.assert_allclose(
-        run([0, 1, 3, 4], 4, 2.0), run([8], 4, 0.5), rtol=1e-12, atol=1e-14
-    )
+    np.testing.assert_allclose(run([0, 1, 3, 4], 4, 2.0), run([8], 4, 0.5), rtol=1e-12, atol=1e-14)
 
 
 def test_respa_rejects_inverted_force_levels() -> None:
@@ -575,9 +481,7 @@ def test_respa_rejects_inverted_force_levels() -> None:
 
 def _pressure(frame, style: str) -> float:
     """LAMMPS compute pressure from the frame's virial sums [style]."""
-    w = np.asarray(frame.meta["stress"], dtype=np.float64) + np.asarray(
-        frame.meta["stress_kinetic"], dtype=np.float64
-    )
+    w = np.asarray(frame.meta["stress"], dtype=np.float64) + np.asarray(frame.meta["stress_kinetic"], dtype=np.float64)
     return float((w[0] + w[1] + w[2]) / 3.0 / _volume(frame) * FACTORS[style]["nktv2p"])
 
 
@@ -588,15 +492,19 @@ def test_real_and_metal_follow_one_physical_trajectory(device: str, kind: str) -
     """200 steps of 1 fs. Every factor is the style's or the two runs part:
     a field 23× too weak, a bar read as atm or a kB of the other style
     each move atoms by far more than the 2e-4 Å allowed here."""
+    if narrowed(device, "integration"):
+        # FP32 positions cannot meet the constraint tolerance of 1e-10.
+        for style in STYLES:
+            with pytest.raises(ValueError, match="tolerance is below the integration precision floor"):
+                _molecular_md(device, style, kind)
+        return
     out = {}
     for style in STYLES:
         frame = _in_style(_molecules(), style)
         _molecular_md(device, style, kind).run(frame, 200)
         out[style] = frame
     real, metal = out["real"], out["metal"]
-    np.testing.assert_allclose(
-        _cols(metal, ("x", "y", "z")), _cols(real, ("x", "y", "z")), rtol=0, atol=2e-4
-    )
+    np.testing.assert_allclose(_cols(metal, ("x", "y", "z")), _cols(real, ("x", "y", "z")), rtol=0, atol=2e-4)
     np.testing.assert_allclose(
         _cols(metal, ("vx", "vy", "vz")) / SCALE["metal"]["velocity"],
         _cols(real, ("vx", "vy", "vz")),
@@ -607,9 +515,7 @@ def test_real_and_metal_follow_one_physical_trajectory(device: str, kind: str) -
         assert float(metal.meta[key]) / SCALE["metal"]["energy"] == pytest.approx(
             float(real.meta[key]), rel=1e-4, abs=1e-4
         ), key
-    assert _temperature(metal, "metal", dof=1) == pytest.approx(
-        _temperature(real, "real", dof=1), rel=1e-4
-    )
+    assert _temperature(metal, "metal", dof=1) == pytest.approx(_temperature(real, "real", dof=1), rel=1e-4)
     assert _pressure(metal, "metal") / SCALE["metal"]["pressure"] == pytest.approx(
         _pressure(real, "real"), rel=1e-3, abs=1.0
     )

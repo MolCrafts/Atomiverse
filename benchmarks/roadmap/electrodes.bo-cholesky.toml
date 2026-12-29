@@ -1,7 +1,0 @@
-chapter = "electrodes.md"
-label = "Const-pot BO (Cholesky)"
-scope = "Cached elastance and constraint factors in the constrained Gaussian BO minimum."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Public MD scalar pins in regressions/md/constant-potential/const-pot-bo-constrained.jsonl. No live scientific benchmark row."

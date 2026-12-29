@@ -1,9 +1,9 @@
 /// @file cpu/observe/voronoi_volume.h
 /// @brief Periodic Voronoi cell volumes — Thomas–Fermi site-volume companion.
 ///
-/// MetalWalls' Thomas–Fermi electrode metallicity (Scalfi et al., J. Chem.
-/// Phys. 153, 174704 (2020)) takes a per-species `voronoi_volume` next to
-/// `thomas_fermi_length`: the TF hardness is
+/// Thomas–Fermi electrode metallicity (Scalfi et al., J. Chem. Phys. 153,
+/// 174704 (2020)) needs a volume per electrode site next to the Thomas–Fermi
+/// length: the TF hardness is
 /// \(A_{ii}\mathrel{+}= 4\pi k_e l_{\mathrm{TF}}^2 / v_i\) with \(v_i\) the
 /// Voronoi volume of the electrode site. `VoronoiVolume` computes those
 /// volumes from geometry (typically on a bulk electrode crystal frame);
@@ -14,8 +14,8 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 class Frame;
 
@@ -31,9 +31,10 @@ class Frame;
 /// @code
 /// cpu::VoronoiVolume vv;
 /// std::vector<double> v = vv.volumes(bulk_gold);   // [Å³] per frame row
-/// conp.site_volume = v;                            // TF companion
+/// conp.set_thomas_fermi(/*l_tf=*/2.0, v); // Thomas–Fermi hardness
 /// @endcode
-class VoronoiVolume {
+class VoronoiVolume
+{
   public:
     VoronoiVolume() = default;
 
@@ -44,8 +45,7 @@ class VoronoiVolume {
     /// @throws std::invalid_argument on an empty frame, a nonfinite position,
     ///         a non-orthorhombic box, or a non-positive box edge.
     /// @throws std::runtime_error on coincident sites (separation < 1e-6 Å).
-    std::vector<double> volumes(const Frame& frame) const;
+    [[nodiscard]] std::vector<double> volumes(const Frame& frame) const;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

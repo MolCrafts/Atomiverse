@@ -12,27 +12,27 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
-MP4Result mp4_energy(const internal::IntegralView& ints,
-                     const SlaterDeterminant& det, double e_scf_ha,
-                     int n_frozen) {
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
+MP4Result mp4_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha, int n_frozen)
+{
     using Spin = SlaterDeterminant::Spin;
-    if (ints.ERI.size() == 0) {
+    if (ints.ERI.size() == 0)
+    {
         throw std::invalid_argument("mp4_energy: ERI is not materialized; call "
                                     "internal::IntegralWorkspace{..., "
                                     "compute_eri=true}.");
     }
-    if (det.n_electrons(Spin::alpha) != det.n_electrons(Spin::beta)) {
-        throw std::invalid_argument(
-            "mp4_energy: closed-shell reference only (n_alpha must equal "
-            "n_beta).");
+    if (det.n_electrons(Spin::alpha) != det.n_electrons(Spin::beta))
+    {
+        throw std::invalid_argument("mp4_energy: closed-shell reference only (n_alpha must equal "
+                                    "n_beta).");
     }
-    if (det.generalized()) {
-        throw std::invalid_argument(
-            "mp4_energy: GHF (spinor) reference is not supported.");
+    if (det.generalized())
+    {
+        throw std::invalid_argument("mp4_energy: GHF (spinor) reference is not supported.");
     }
 
     const xt::xtensor<double, 2> C = det.coefficients(Spin::alpha);
@@ -40,11 +40,12 @@ MP4Result mp4_energy(const internal::IntegralView& ints,
     const int n_mo = static_cast<int>(C.shape(1));
     const int n_vir = n_mo - n_occ;
 
-    if (n_frozen < 0 || n_frozen > n_occ) {
-        throw std::invalid_argument(
-            "mp4_energy: n_frozen must satisfy 0 <= n_frozen <= n_occ.");
+    if (n_frozen < 0 || n_frozen > n_occ)
+    {
+        throw std::invalid_argument("mp4_energy: n_frozen must satisfy 0 <= n_frozen <= n_occ.");
     }
-    if (n_vir == 0 || n_frozen == n_occ) {
+    if (n_vir == 0 || n_frozen == n_occ)
+    {
         return {/*e_corr=*/0.0,
                 /*e_tot=*/e_scf_ha,
                 /*e_corr_mp2=*/0.0,
@@ -74,38 +75,37 @@ MP4Result mp4_energy(const internal::IntegralView& ints,
     for (int a = 0; a < n_vir_so; ++a)
         v_so[static_cast<std::size_t>(a)] = n_occ_so_full + a;
 
-    auto eps_so = [&](int so) -> double {
-        return eps(SpinOrbital::from_packed(so).spat);
-    };
+    auto eps_so = [&](int so) -> double { return eps(SpinOrbital::from_packed(so).spat); };
 
     const int no = n_occ_so;
     const int nv = n_vir_so;
-    const std::size_t t_size =
-        static_cast<std::size_t>(no) * static_cast<std::size_t>(no)
-        * static_cast<std::size_t>(nv) * static_cast<std::size_t>(nv);
+    const std::size_t t_size = static_cast<std::size_t>(no) * static_cast<std::size_t>(no) *
+                               static_cast<std::size_t>(nv) * static_cast<std::size_t>(nv);
     std::vector<double> t2(t_size, 0.0);
     std::vector<double> u2(t_size, 0.0);
     std::vector<double> D2(t_size, 0.0);
     auto idx = [no, nv](int i, int j, int a, int b) -> std::size_t {
-        return ((static_cast<std::size_t>(i) * static_cast<std::size_t>(no)
-                 + static_cast<std::size_t>(j))
-                    * static_cast<std::size_t>(nv)
-                + static_cast<std::size_t>(a))
-                   * static_cast<std::size_t>(nv)
-               + static_cast<std::size_t>(b);
+        return ((static_cast<std::size_t>(i) * static_cast<std::size_t>(no) + static_cast<std::size_t>(j)) *
+                    static_cast<std::size_t>(nv) +
+                static_cast<std::size_t>(a)) *
+                   static_cast<std::size_t>(nv) +
+               static_cast<std::size_t>(b);
     };
 
     // First-order doubles t2 and denominators D2.
-    for (int i = 0; i < no; ++i) {
+    for (int i = 0; i < no; ++i)
+    {
         const int I = o_so[static_cast<std::size_t>(i)];
-        for (int j = 0; j < no; ++j) {
+        for (int j = 0; j < no; ++j)
+        {
             const int J = o_so[static_cast<std::size_t>(j)];
-            for (int a = 0; a < nv; ++a) {
+            for (int a = 0; a < nv; ++a)
+            {
                 const int A = v_so[static_cast<std::size_t>(a)];
-                for (int b = 0; b < nv; ++b) {
+                for (int b = 0; b < nv; ++b)
+                {
                     const int B = v_so[static_cast<std::size_t>(b)];
-                    const double denom = mp_denominator(eps_so(I), eps_so(J),
-                                                        eps_so(A), eps_so(B));
+                    const double denom = mp_denominator(eps_so(I), eps_so(J), eps_so(A), eps_so(B));
                     const std::size_t k = idx(i, j, a, b);
                     D2[k] = denom;
                     t2[k] = antisym_eri(g, I, J, A, B) / denom;
@@ -115,30 +115,36 @@ MP4Result mp4_energy(const internal::IntegralView& ints,
     }
 
     // u_ijab = ladder + ring residual (same as MP3).
-    for (int i = 0; i < no; ++i) {
+    for (int i = 0; i < no; ++i)
+    {
         const int I = o_so[static_cast<std::size_t>(i)];
-        for (int j = 0; j < no; ++j) {
+        for (int j = 0; j < no; ++j)
+        {
             const int J = o_so[static_cast<std::size_t>(j)];
-            for (int a = 0; a < nv; ++a) {
+            for (int a = 0; a < nv; ++a)
+            {
                 const int A = v_so[static_cast<std::size_t>(a)];
-                for (int b = 0; b < nv; ++b) {
+                for (int b = 0; b < nv; ++b)
+                {
                     const int B = v_so[static_cast<std::size_t>(b)];
                     double val = 0.0;
 
-                    for (int k = 0; k < no; ++k) {
+                    for (int k = 0; k < no; ++k)
+                    {
                         const int K = o_so[static_cast<std::size_t>(k)];
-                        for (int l = 0; l < no; ++l) {
+                        for (int l = 0; l < no; ++l)
+                        {
                             const int L = o_so[static_cast<std::size_t>(l)];
-                            val += 0.5 * antisym_eri(g, I, J, K, L)
-                                   * t2[idx(k, l, a, b)];
+                            val += 0.5 * antisym_eri(g, I, J, K, L) * t2[idx(k, l, a, b)];
                         }
                     }
-                    for (int c = 0; c < nv; ++c) {
+                    for (int c = 0; c < nv; ++c)
+                    {
                         const int Cc = v_so[static_cast<std::size_t>(c)];
-                        for (int d = 0; d < nv; ++d) {
+                        for (int d = 0; d < nv; ++d)
+                        {
                             const int Dd = v_so[static_cast<std::size_t>(d)];
-                            val += 0.5 * antisym_eri(g, A, B, Cc, Dd)
-                                   * t2[idx(i, j, c, d)];
+                            val += 0.5 * antisym_eri(g, A, B, Cc, Dd) * t2[idx(i, j, c, d)];
                         }
                     }
 
@@ -146,19 +152,18 @@ MP4Result mp4_energy(const internal::IntegralView& ints,
                         const int II = o_so[static_cast<std::size_t>(ii)];
                         const int AA = v_so[static_cast<std::size_t>(aa)];
                         double s = 0.0;
-                        for (int k = 0; k < no; ++k) {
+                        for (int k = 0; k < no; ++k)
+                        {
                             const int K = o_so[static_cast<std::size_t>(k)];
-                            for (int c = 0; c < nv; ++c) {
-                                const int Cc =
-                                    v_so[static_cast<std::size_t>(c)];
-                                s += antisym_eri(g, AA, K, II, Cc)
-                                     * t2[idx(jj, k, bb, c)];
+                            for (int c = 0; c < nv; ++c)
+                            {
+                                const int Cc = v_so[static_cast<std::size_t>(c)];
+                                s += antisym_eri(g, AA, K, II, Cc) * t2[idx(jj, k, bb, c)];
                             }
                         }
                         return s;
                     };
-                    val += ring_s(i, j, a, b) - ring_s(j, i, a, b)
-                           - ring_s(i, j, b, a) + ring_s(j, i, b, a);
+                    val += ring_s(i, j, a, b) - ring_s(j, i, a, b) - ring_s(i, j, b, a) + ring_s(j, i, b, a);
 
                     u2[idx(i, j, a, b)] = val;
                 }
@@ -170,13 +175,17 @@ MP4Result mp4_energy(const internal::IntegralView& ints,
     double e3 = 0.0;
     double t2_norm = 0.0; // 1/4 sum t2^2 = ||Ψ^(1)||^2
     double e4_d_conn = 0.0;
-    for (int i = 0; i < no; ++i) {
+    for (int i = 0; i < no; ++i)
+    {
         const int I = o_so[static_cast<std::size_t>(i)];
-        for (int j = 0; j < no; ++j) {
+        for (int j = 0; j < no; ++j)
+        {
             const int J = o_so[static_cast<std::size_t>(j)];
-            for (int a = 0; a < nv; ++a) {
+            for (int a = 0; a < nv; ++a)
+            {
                 const int A = v_so[static_cast<std::size_t>(a)];
-                for (int b = 0; b < nv; ++b) {
+                for (int b = 0; b < nv; ++b)
+                {
                     const int B = v_so[static_cast<std::size_t>(b)];
                     const std::size_t k = idx(i, j, a, b);
                     const double t = t2[k];
@@ -202,38 +211,44 @@ MP4Result mp4_energy(const internal::IntegralView& ints,
     // X_ia = 1/2 Σ_jbc <ja||bc> t_ijbc − 1/2 Σ_jkb <jk||ib> t_jkab
     // E_S^(4) = Σ_ia X_ia^2 / D_ia ,  D_ia = ε_i − ε_a
     double e4_s = 0.0;
-    for (int i = 0; i < no; ++i) {
+    for (int i = 0; i < no; ++i)
+    {
         const int I = o_so[static_cast<std::size_t>(i)];
-        for (int a = 0; a < nv; ++a) {
+        for (int a = 0; a < nv; ++a)
+        {
             const int A = v_so[static_cast<std::size_t>(a)];
             double X = 0.0;
-            for (int j = 0; j < no; ++j) {
+            for (int j = 0; j < no; ++j)
+            {
                 const int J = o_so[static_cast<std::size_t>(j)];
-                for (int b = 0; b < nv; ++b) {
+                for (int b = 0; b < nv; ++b)
+                {
                     const int Bb = v_so[static_cast<std::size_t>(b)];
-                    for (int c = 0; c < nv; ++c) {
+                    for (int c = 0; c < nv; ++c)
+                    {
                         const int Cc = v_so[static_cast<std::size_t>(c)];
-                        X += 0.5 * antisym_eri(g, J, A, Bb, Cc)
-                             * t2[idx(i, j, b, c)];
+                        X += 0.5 * antisym_eri(g, J, A, Bb, Cc) * t2[idx(i, j, b, c)];
                     }
                 }
             }
-            for (int j = 0; j < no; ++j) {
+            for (int j = 0; j < no; ++j)
+            {
                 const int J = o_so[static_cast<std::size_t>(j)];
-                for (int k = 0; k < no; ++k) {
+                for (int k = 0; k < no; ++k)
+                {
                     const int K = o_so[static_cast<std::size_t>(k)];
-                    for (int b = 0; b < nv; ++b) {
+                    for (int b = 0; b < nv; ++b)
+                    {
                         const int Bb = v_so[static_cast<std::size_t>(b)];
-                        X -= 0.5 * antisym_eri(g, J, K, I, Bb)
-                             * t2[idx(j, k, a, b)];
+                        X -= 0.5 * antisym_eri(g, J, K, I, Bb) * t2[idx(j, k, a, b)];
                     }
                 }
             }
             const double d1 = eps_so(I) - eps_so(A);
-            if (d1 >= 0.0) {
-                throw std::invalid_argument(
-                    "mp4_energy: non-negative singles orbital-energy "
-                    "denominator; reference is degenerate or non-aufbau.");
+            if (d1 >= 0.0)
+            {
+                throw std::invalid_argument("mp4_energy: non-negative singles orbital-energy "
+                                            "denominator; reference is degenerate or non-aufbau.");
             }
             e4_s += (X * X) / d1;
         }
@@ -248,49 +263,47 @@ MP4Result mp4_energy(const internal::IntegralView& ints,
     // for overcounting (3! × 3!). For no < 3 or nv < 3 the sum is identically
     // zero (H₂/STO-3G).
     double e4_t = 0.0;
-    if (no >= 3 && nv >= 3) {
-        for (int i = 0; i < no; ++i) {
+    if (no >= 3 && nv >= 3)
+    {
+        for (int i = 0; i < no; ++i)
+        {
             const int I = o_so[static_cast<std::size_t>(i)];
-            for (int j = 0; j < no; ++j) {
+            for (int j = 0; j < no; ++j)
+            {
                 const int J = o_so[static_cast<std::size_t>(j)];
-                for (int k = 0; k < no; ++k) {
+                for (int k = 0; k < no; ++k)
+                {
                     const int K = o_so[static_cast<std::size_t>(k)];
-                    for (int a = 0; a < nv; ++a) {
+                    for (int a = 0; a < nv; ++a)
+                    {
                         const int A = v_so[static_cast<std::size_t>(a)];
-                        for (int b = 0; b < nv; ++b) {
+                        for (int b = 0; b < nv; ++b)
+                        {
                             const int B = v_so[static_cast<std::size_t>(b)];
-                            for (int c = 0; c < nv; ++c) {
-                                const int C = v_so[static_cast<std::size_t>(c)];
+                            for (int c = 0; c < nv; ++c)
+                            {
+                                const int C_so = v_so[static_cast<std::size_t>(c)];
                                 // Build W3 with explicit P(i/jk)P(a/bc):
                                 // P(i/jk) X_ijk = X_ijk - X_jik - X_kji
                                 // (three terms; full antisym uses all 6 but
                                 // the standard compact form uses this).
-                                auto base = [&](int ii, int jj, int kk, int aa,
-                                                int bb, int cc) -> double {
-                                    const int II =
-                                        o_so[static_cast<std::size_t>(ii)];
-                                    const int JJ =
-                                        o_so[static_cast<std::size_t>(jj)];
-                                    const int KK =
-                                        o_so[static_cast<std::size_t>(kk)];
-                                    const int AA =
-                                        v_so[static_cast<std::size_t>(aa)];
-                                    const int BB =
-                                        v_so[static_cast<std::size_t>(bb)];
-                                    const int CC =
-                                        v_so[static_cast<std::size_t>(cc)];
+                                auto base = [&](int ii, int jj, int kk, int aa, int bb, int cc) -> double {
+                                    const int II = o_so[static_cast<std::size_t>(ii)];
+                                    const int JJ = o_so[static_cast<std::size_t>(jj)];
+                                    const int KK = o_so[static_cast<std::size_t>(kk)];
+                                    const int AA = v_so[static_cast<std::size_t>(aa)];
+                                    const int BB = v_so[static_cast<std::size_t>(bb)];
+                                    const int CC = v_so[static_cast<std::size_t>(cc)];
                                     double s = 0.0;
-                                    for (int e = 0; e < nv; ++e) {
-                                        const int Ee =
-                                            v_so[static_cast<std::size_t>(e)];
-                                        s += antisym_eri(g, BB, CC, Ee, KK)
-                                             * t2[idx(ii, jj, aa, e)];
+                                    for (int e = 0; e < nv; ++e)
+                                    {
+                                        const int Ee = v_so[static_cast<std::size_t>(e)];
+                                        s += antisym_eri(g, BB, CC, Ee, KK) * t2[idx(ii, jj, aa, e)];
                                     }
-                                    for (int m = 0; m < no; ++m) {
-                                        const int Mm =
-                                            o_so[static_cast<std::size_t>(m)];
-                                        s -= antisym_eri(g, Mm, CC, JJ, KK)
-                                             * t2[idx(ii, m, aa, bb)];
+                                    for (int m = 0; m < no; ++m)
+                                    {
+                                        const int Mm = o_so[static_cast<std::size_t>(m)];
+                                        s -= antisym_eri(g, Mm, CC, JJ, KK) * t2[idx(ii, m, aa, bb)];
                                     }
                                     (void)II;
                                     (void)AA;
@@ -298,24 +311,20 @@ MP4Result mp4_energy(const internal::IntegralView& ints,
                                 };
                                 // P(i/jk) P(a/bc) base:
                                 // P(p/qr) f = f(pqr) - f(qpr) - f(rqp)
-                                auto Pocc = [&](int ii, int jj, int kk, int aa,
-                                                int bb, int cc) {
-                                    return base(ii, jj, kk, aa, bb, cc)
-                                           - base(jj, ii, kk, aa, bb, cc)
-                                           - base(kk, jj, ii, aa, bb, cc);
+                                auto Pocc = [&](int ii, int jj, int kk, int aa, int bb, int cc) {
+                                    return base(ii, jj, kk, aa, bb, cc) - base(jj, ii, kk, aa, bb, cc) -
+                                           base(kk, jj, ii, aa, bb, cc);
                                 };
-                                const double W = Pocc(i, j, k, a, b, c)
-                                                 - Pocc(i, j, k, b, a, c)
-                                                 - Pocc(i, j, k, c, b, a);
-                                const double denom = eps_so(I) + eps_so(J)
-                                                     + eps_so(K) - eps_so(A)
-                                                     - eps_so(B) - eps_so(C);
+                                const double W =
+                                    Pocc(i, j, k, a, b, c) - Pocc(i, j, k, b, a, c) - Pocc(i, j, k, c, b, a);
+                                const double denom =
+                                    eps_so(I) + eps_so(J) + eps_so(K) - eps_so(A) - eps_so(B) - eps_so(C_so);
                                 if (std::fabs(W) < 1e-18)
                                     continue;
-                                if (denom >= 0.0) {
-                                    throw std::invalid_argument(
-                                        "mp4_energy: non-negative triples "
-                                        "orbital-energy denominator.");
+                                if (denom >= 0.0)
+                                {
+                                    throw std::invalid_argument("mp4_energy: non-negative triples "
+                                                                "orbital-energy denominator.");
                                 }
                                 e4_t += W * W / denom;
                             }
@@ -329,10 +338,7 @@ MP4Result mp4_energy(const internal::IntegralView& ints,
 
     const double e4 = e4_s + e4_d + e4_t + e4_q;
     const double e_corr = e2 + e3 + e4;
-    return {e_corr, e_scf_ha + e_corr, e2, e3, e4, e4_s, e4_d, e4_t,
-            e4_q,   n_frozen};
+    return {e_corr, e_scf_ha + e_corr, e2, e3, e4, e4_s, e4_d, e4_t, e4_q, n_frozen};
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -1,10 +1,8 @@
 /// @file cpu/vibration/hessian_diagonalizer.cpp
-/// @brief cpu::vib::HessianDiagonalizer — based on PySCF
-///        `pyscf/hessian/thermo.py::harmonic_analysis`.
+/// @brief cpu::vib::HessianDiagonalizer implementation.
 ///
-/// Reproduces `_get_TR`, `_get_rotor_type`, `rotation_const`, the QR
-/// translation/rotation projector, the projected diagonalization, and
-/// the `freq_au -> cm^-1` conversion. A Cartesian Rayleigh quotient
+/// Rotor classification, the QR translation/rotation projector, the projected
+/// diagonalization, and the conversion to cm^-1. A Cartesian Rayleigh quotient
 /// refines soft eigenvalues before conversion.
 
 #include "atomiverse/cpu/vibration/hessian_diagonalizer.h"
@@ -26,72 +24,93 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV::cpu::vib
+{
 
-internal::Rotor::Rotor(const std::vector<double>& mass,
-                       const std::vector<double>& r0) {
+internal::Rotor::Rotor(const std::vector<double>& mass, const std::vector<double>& r0)
+{
     const int n = static_cast<int>(mass.size());
     const int dim = 3 * n;
-    // Mass-centered atomic coordinates in Bohr (PySCF works in Bohr).
-    // r0 is the equilibrium geometry in Angstrom (link 1).
+    // Mass-centered atomic coordinates in Bohr (in Bohr). r0 is the equilibrium
+    // geometry in Angstrom (link 1).
     for (int i = 0; i < n; ++i)
         mass_sum += mass[i];
     double center[3] = {0.0, 0.0, 0.0};
     for (int i = 0; i < n; ++i)
+    {
         for (int d = 0; d < 3; ++d)
             center[d] += mass[i] * r0[3 * i + d];
-    for (int d = 0; d < 3; ++d)
-        center[d] /= mass_sum;
+    }
+    for (double& d : center)
+        d /= mass_sum;
 
     coords.resize(dim);
     for (int i = 0; i < n; ++i)
+    {
         for (int d = 0; d < 3; ++d)
-            coords[3 * i + d] =
-                (r0[3 * i + d] - center[d]) * units::kAngstromInBohr;
+            coords[3 * i + d] = (r0[3 * i + d] - center[d]) * units::kAngstromInBohr;
+    }
 
     // im = einsum('z,zr,zs->rs', mass, r, r)
     xt::xtensor<double, 2> im = xt::zeros<double>({3, 3});
     for (int z = 0; z < n; ++z)
+    {
         for (int r = 0; r < 3; ++r)
+        {
             for (int s = 0; s < 3; ++s)
                 im(r, s) += mass[z] * coords[3 * z + r] * coords[3 * z + s];
+        }
+    }
     // im = eye(3) * im.trace() - im
     const double tr = im(0, 0) + im(1, 1) + im(2, 2);
     for (int r = 0; r < 3; ++r)
+    {
         for (int s = 0; s < 3; ++s)
             im(r, s) = (r == s ? tr : 0.0) - im(r, s);
+    }
 
     auto [moments, vectors] = xt::linalg::eigh(im);
-    // PySCF _get_TR places the smallest moment on the z-axis.
+    // The smallest moment lies on the z-axis.
     for (int r = 0; r < 3; ++r)
+    {
         for (int c = 0; c < 3; ++c)
             axes[3 * r + c] = vectors(r, 2 - c);
+    }
 
     // unit_im = ATOMIC_MASS * BOHR_SI^2 ; unit_hz = HBAR / (4*pi*unit_im)
     const double unit_im = nist::ATOMIC_MASS * nist::BOHR_SI * nist::BOHR_SI;
     const double unit_hz = nist::HBAR / (4.0 * nist::PI * unit_im);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i)
+    {
         // Inertia is positive semidefinite. A linear rotor's zero moment
         // can round slightly negative after rotating the molecule.
         if (moments(i) > 0.0)
+        {
             constants[i] = unit_hz / moments(i) * 1e-9; // GHz
+        }
         else
+        {
             constants[i] = std::numeric_limits<double>::infinity();
+        }
     }
 
-    // PySCF _get_rotor_type thresholds in GHz.
+    // Rotor classification thresholds in GHz.
     if (constants[0] > 1e8 && constants[1] > 1e8 && constants[2] > 1e8)
+    {
         rank = 3;
+    }
     else if (constants[0] > 1e8 && constants[1] - constants[2] < 1e-3)
+    {
         rank = 5;
+    }
     else
+    {
         rank = 6;
+    }
 }
 
-internal::RigidBasis::RigidBasis(const std::vector<double>& mass,
-                                 const std::vector<double>& r0) {
+internal::RigidBasis::RigidBasis(const std::vector<double>& mass, const std::vector<double>& r0)
+{
     const int n = static_cast<int>(mass.size());
     const int dim = 3 * n;
     const Rotor rotor(mass, r0);
@@ -109,7 +128,8 @@ internal::RigidBasis::RigidBasis(const std::vector<double>& mass,
         v.assign(dim, 0.0);
 
     // Translational modes: Tx,Ty,Tz = massp ⊗ unit axis.
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         TR[0][3 * i + 0] = massp[i];
         TR[1][3 * i + 1] = massp[i];
         TR[2][3 * i + 2] = massp[i];
@@ -122,14 +142,20 @@ internal::RigidBasis::RigidBasis(const std::vector<double>& mass,
 
     // coords_in_rot_frame = coords.dot(paxes)
     // cx,cy,cz are the columns of that product.
-    for (int m = 0; m < n; ++m) {
+    for (int m = 0; m < n; ++m)
+    {
         double c[3] = {0.0, 0.0, 0.0};
         for (int k = 0; k < 3; ++k)
+        {
             for (int r = 0; r < 3; ++r)
                 c[k] += coords[3 * m + r] * paxes_rev[3 * r + k];
-        const double cx = c[0], cy = c[1], cz = c[2];
+        }
+        const double cx = c[0];
+        const double cy = c[1];
+        const double cz = c[2];
         // Rx = massp * (cy*ez - cz*ey), etc.
-        for (int d = 0; d < 3; ++d) {
+        for (int d = 0; d < 3; ++d)
+        {
             TR[3][3 * m + d] = massp[m] * (cy * ez[d] - cz * ey[d]);
             TR[4][3 * m + d] = massp[m] * (cz * ex[d] - cx * ez[d]);
             TR[5][3 * m + d] = massp[m] * (cx * ey[d] - cy * ex[d]);
@@ -137,15 +163,17 @@ internal::RigidBasis::RigidBasis(const std::vector<double>& mass,
     }
 }
 
-void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
+void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx)
+{
     const int n = ws_->n_atoms;
     const int dim = 3 * n;
-    if (ctx.step < 2 * dim)
+    if (ctx.step < BigInt{2} * dim)
         return; // not the finalize pass yet.
     if (!ws_->mass_weighted)
         return; // MassWeighting must run first.
 
-    if (n < 2) {
+    if (n < 2)
+    {
         // No genuine vibrational modes for a single atom.
         ws_->frequencies = xt::zeros<double>({0});
         ws_->normal_modes = xt::zeros<double>({dim, 0});
@@ -165,8 +193,8 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
     using Matrix = xt::xtensor<double, 2, xt::layout_type::column_major>;
     Matrix qr = xt::empty<double>({dim, n_tr});
     for (int c = 0; c < n_tr; ++c)
-        std::copy_n(rigid.columns[c].data(), dim, qr.data() + c * dim);
-    std::array<double, 6> tau;
+        std::copy_n(rigid.columns[c].data(), dim, qr.data() + static_cast<std::ptrdiff_t>(c) * dim);
+    std::array<double, 6> tau{};
     if (xt::lapack::geqrf(qr, tau) != 0)
         throw std::runtime_error("Hessian: rigid basis QR failed");
 
@@ -175,24 +203,20 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
     auto& work = ws_->f_plus;
     Matrix h = ws_->hessian_mw;
     auto apply_q = [&](char side, char trans, int cols) {
-        if (cxxlapack::ormqr<xt::blas_index_t>(side, trans, dim, cols, n_tr,
-                                               qr.data(), dim, tau.data(),
-                                               h.data(), dim, work.data(), dim)
-            != 0)
+        if (cxxlapack::ormqr<xt::blas_index_t>(side, trans, dim, cols, n_tr, qr.data(), dim, tau.data(), h.data(), dim,
+                                               work.data(), dim) != 0)
             throw std::runtime_error("Hessian: rigid basis transform failed");
     };
     apply_q('L', 'T', dim);
     apply_q('R', 'N', dim);
-    auto [force_const_au, projected] = xt::linalg::eigh(
-        xt::view(h, xt::range(n_tr, dim), xt::range(n_tr, dim)));
+    auto [force_const_au, projected] = xt::linalg::eigh(xt::view(h, xt::range(n_tr, dim), xt::range(n_tr, dim)));
 
     // The eigensolve consumed the projected block. Reuse the first
     // n_modes columns of h to lift and refine Q [0; v] in place.
     const int n_modes = dim - n_tr;
     auto mode = xt::view(h, xt::all(), xt::range(0, n_modes));
     xt::view(h, xt::range(0, n_tr), xt::range(0, n_modes)) = 0.0;
-    xt::noalias(xt::view(h, xt::range(n_tr, dim), xt::range(0, n_modes))) =
-        projected;
+    xt::noalias(xt::view(h, xt::range(n_tr, dim), xt::range(0, n_modes))) = projected;
     apply_q('L', 'N', n_modes);
 
     // ── Force constants -> wavenumbers ─────────────────────────────────
@@ -203,22 +227,19 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
     // Projection and eigensolve introduce absolute errors on the scale of
     // the stiffest mode. When this can cost half the significant digits,
     // recompute the Rayleigh quotient in the original Cartesian basis.
-    const double scale = std::max(std::abs(force_const_au(0)),
-                                  std::abs(force_const_au(n_modes - 1)));
-    const double soft =
-        dim * std::sqrt(std::numeric_limits<double>::epsilon()) * scale;
+    const double scale = std::max(std::abs(force_const_au(0)), std::abs(force_const_au(n_modes - 1)));
+    const double soft = dim * std::sqrt(std::numeric_limits<double>::epsilon()) * scale;
     // The displacement pass is complete. Reuse its force scratch.
     auto& displacement = ws_->f_plus;
     auto curvature = [&](int left, int right) {
         for (int j = 0; j < dim; ++j)
             displacement[j] = mode(j, right) / std::sqrt(mass[j / 3]);
         internal::Curvature sum{};
-        for (int j = 0; j < dim; ++j) {
+        for (int j = 0; j < dim; ++j)
+        {
             internal::Curvature row{};
             for (int k = 0; k < dim; ++k)
-                row = row
-                      + internal::Curvature{ws_->hessian(j, k), 0, 0}.scaled(
-                          displacement[k]);
+                row = row + internal::Curvature{ws_->hessian(j, k), 0, 0}.scaled(displacement[k]);
             double q = mode(j, left);
             row.norm = q * q;
             sum = sum + row.scaled(q / std::sqrt(mass[j / 3]));
@@ -226,31 +247,36 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
         return sum;
     };
     // Preserve the original spectral gaps until all pair choices are made.
-    for (int i = 0; i < n_modes; ++i) {
+    for (int i = 0; i < n_modes; ++i)
+    {
         ws_->frequencies(i) = force_const_au(i);
         if (std::abs(force_const_au(i)) >= soft)
             continue;
         auto a = curvature(i, i);
-        if (!internal::soft_pair(force_const_au.data(), n_modes, i, soft)) {
+        if (!internal::soft_pair(force_const_au.data(), n_modes, i, soft))
+        {
             ws_->frequencies(i) = a.value();
             continue;
         }
-        internal::SoftRotation rot(a, curvature(i, i + 1),
-                                   curvature(i + 1, i + 1));
+        internal::SoftRotation rot(a, curvature(i, i + 1), curvature(i + 1, i + 1));
         ws_->frequencies(i) = rot.first;
         ws_->frequencies(i + 1) = rot.second;
-        for (int j = 0; j < dim; ++j) {
-            double x = mode(j, i), y = mode(j, i + 1);
+        for (int j = 0; j < dim; ++j)
+        {
+            double x = mode(j, i);
+            double y = mode(j, i + 1);
             mode(j, i) = rot.c * x - rot.s * y;
             mode(j, i + 1) = rot.s * x + rot.c * y;
         }
         ++i;
     }
-    for (int i = 0; i < n_modes; ++i) {
+    for (int i = 0; i < n_modes; ++i)
+    {
         const double lambda = ws_->frequencies(i);
         // A refined near-degenerate pair can exchange order.
         int pos = i;
-        while (pos > 0 && lambda < force_const_au(pos - 1)) {
+        while (pos > 0 && lambda < force_const_au(pos - 1))
+        {
             force_const_au(pos) = force_const_au(pos - 1);
             for (int j = 0; j < dim; ++j)
                 std::swap(mode(j, pos), mode(j, pos - 1));
@@ -259,12 +285,16 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
         force_const_au(pos) = lambda;
     }
     int n_imag = 0;
-    for (int i = 0; i < n_modes; ++i) {
+    for (int i = 0; i < n_modes; ++i)
+    {
         const double lambda = force_const_au(i);
-        if (lambda < 0.0) {
+        if (lambda < 0.0)
+        {
             ws_->frequencies(i) = -std::sqrt(-lambda) * au2cm;
             ++n_imag;
-        } else {
+        }
+        else
+        {
             ws_->frequencies(i) = std::sqrt(lambda) * au2cm;
         }
     }
@@ -273,6 +303,4 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
     ws_->normal_modes = mode;
 }
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

@@ -1,7 +1,6 @@
 /// @file cuda/component/context.cuh
 /// @brief cuda::Context -- CUDA execution context: flat core state (streams
-/// + host-side box + the active loop's status/metrics) plus the classical
-/// force-pipeline slice (arch-refactor-05-context).
+/// + host-side box + the active loop's status/metrics) plus the classical force-pipeline slice.
 ///
 /// Holds stream handles as void* to keep this header CUDA-free.
 /// Components cast to cudaStream_t in their .cu implementations.
@@ -12,7 +11,9 @@
 #pragma once
 
 #include "atomiverse/core/precision.h"
+#include <cstdint>
 #include <functional>
+#include <optional>
 #include <type_traits>
 
 #include "atomiverse/core/evaluation_history.h"
@@ -22,10 +23,11 @@
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cuda/frame/box.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV::cuda
+{
 
-namespace md {
+namespace md
+{
 class DistanceConstraints;
 }
 struct PairList;
@@ -40,9 +42,9 @@ class EventRing;
 ///        split live here because they belong to the same
 ///        publish-consume chain as `pair_list`.
 ///
-/// CUDA MD nonbonded path is the **OpenMM cluster/tile engine** only
-/// (see docs/developer/project-contract.md + `cuda-openmm-md` specs). There is no style enum.
-struct DynamicsServices {
+/// CUDA MD nonbonded path is the **cluster/tile engine** only. There is no style enum.
+struct DynamicsServices
+{
     /// Global thermal DOF, published by the backend before component build.
     BigInt n_dof_global = 0;
     /// @brief Constraints per owning-atom type, published with
@@ -58,6 +60,9 @@ struct DynamicsServices {
     md::DistanceConstraints* shake = nullptr;
     /// RATTLE observers must own disjoint constraint clusters.
     md::DistanceConstraints* rattle = nullptr;
+    /// The loaded plan is an MD loop: a neighbor list runs its
+    /// `every`/`delay`/`check` cadence. Published by `Backend::load`.
+    bool md_cadence = false;
     /// The first run requested only setup and force evaluation.
     bool setup_only = false;
     /// @brief Non-owning handle to the active neighbor pair list.
@@ -84,9 +89,9 @@ struct DynamicsServices {
     double s_excl = 1.0;
     bool exclusions_baked = false; ///< Current tile masks contain exclusions.
 
-    /// @brief rRESPA schedule of the run (LAMMPS `run_style respa`), or
-    ///        null under velocity Verlet. Published by the MD driver before
-    ///        component build; host memory, read on the host only.
+    /// @brief rRESPA schedule of the run, or null under velocity Verlet.
+    ///        Published by the MD driver before component build; host memory,
+    ///        read on the host only.
     const ATV::md::Respa* respa = nullptr;
     /// @brief 0-based level of the launch in flight, -1 outside a level
     ///        (setup, neighbor and end-of-step phases, Verlet).
@@ -100,7 +105,8 @@ struct DynamicsServices {
 /// Non-owning: a Driver owns its own `IterationStatus` and `ConvergenceMetrics` and points
 /// these here for the duration of its loop. So a nested driver's components write to
 /// the NESTED loop's status, never the parent's. Mirrors `cpu::LoopServices`.
-struct LoopServices {
+struct LoopServices
+{
     /// @brief Stop channel. A component may set `stop_requested`; it must NOT set
     /// `converged` — declaring success is a Criterion's job, not a component's.
     IterationStatus* status = nullptr;
@@ -113,7 +119,8 @@ struct LoopServices {
 /// @brief Requests inherited by a nested loop on the same Backend.
 /// These flags describe evaluation intent, not physical Frame state. A nested
 /// slot narrows output requests and restores this slice even when it throws.
-struct ExecServices {
+struct ExecServices
+{
     /// Public run convention inherited by children while a fixed-convention
     /// solver temporarily prepares Context::units for its numeric arrays.
     /// Borrowed only for the synchronous unit-boundary scope.
@@ -122,26 +129,29 @@ struct ExecServices {
     bool stress_requested = true;
     bool initializing_forces = false;
     bool trial_evaluation = false;
-    Backend* backend =
-        nullptr; ///< Borrowed execution owner; never a second runtime.
+    Backend* backend = nullptr; ///< Borrowed execution owner; never a second runtime.
     EvaluationTransaction* evaluation_transaction = nullptr;
     bool energy_requested = true;
 };
 
-namespace minimizer::internal {
+namespace minimizer::internal
+{
 struct Batch;
 }
 
-struct OptimizationServices {
+struct OptimizationServices
+{
     minimizer::internal::Batch* batch = nullptr;
-    const int* enabled =
-        nullptr; ///< Device phase predicate, null outside bounded submission.
-    const int* fixed = nullptr; ///< Borrowed device atoms.fixed for this run.
-    int mobile = 0;             ///< Mobile rows when fixed is non-null.
+    const int* enabled = nullptr; ///< Device phase predicate, null outside bounded submission.
+    const int* fixed = nullptr;   ///< Borrowed device atoms.fixed for this run.
+    int mobile = 0;               ///< Mobile rows when fixed is non-null.
     /// Reentrant force-phase service owned by the active minimizer: enqueues
     /// one force-phase evaluation on the stream (no sync, no fault check —
     /// the caller judges the trial on the device).
     std::function<void()> reeval_forces;
+    /// Identity of what a graph of `reeval_forces` bakes in, or nothing when
+    /// an evaluator cannot be recorded. Null outside a minimizer.
+    std::function<std::optional<std::uint64_t>()> trial_graph_key;
 };
 
 /// @brief CUDA execution context passed to components via
@@ -149,16 +159,16 @@ struct OptimizationServices {
 ///
 /// Components must launch kernels onto these streams, never the default
 /// stream.
-struct Context {
+struct Context
+{
     void* stream = nullptr; ///< Main CUDA stream (cast to cudaStream_t in .cu).
 
-    /// @brief The run's LAMMPS `units` style (publisher: the Driver, before
-    ///        any component builds; default lj). Host-side: a component reads
-    ///        the factors it needs here and passes them to its kernels as
-    ///        launch arguments. @see cpu::Context::units
+    /// @brief The run's unit style (publisher: the Driver, before any component
+    ///        builds; default lj). Host-side: a component reads the factors it
+    ///        needs here and passes them to its kernels as launch arguments.
+    ///        @see cpu::Context::units
     units::UnitSystem units = units::UnitSystem::lj();
-    void* defer_stream =
-        nullptr; ///< Secondary stream for deferrable operations.
+    void* defer_stream = nullptr; ///< Secondary stream for deferrable operations.
 
     /// @brief The backend's profiling handle (owned by the Backend): what
     ///        `ATV_PROFILE_SCOPE(ctx, "...")` brackets on (`ctx.stream` of the
@@ -169,13 +179,9 @@ struct Context {
 
     /// @brief The **active loop node's** status and metrics.
     ///
-    /// Both are OWNED BY THE LOOP (`cuda::Driver` holds them as members), not by
-    /// the Context — the Context only points at whichever loop is currently running.
-    /// It used to be an `IterationStatus` here BY VALUE, and that is the shape of a bug
-    /// that shipped twice on the CPU side: a component (there `LBFGS`, here
-    /// `ConvCheck`) wrote `converged = true` onto the one shared status, so an inner
-    /// loop's convergence could stop the loop ABOVE it. A pointer that points at the
-    /// current loop cannot reach the loop above it.
+    /// Both are owned by the loop (`cuda::Driver` holds them as members); the Context only points
+    /// at the
+    /// loop that is running, so an inner loop cannot stop the loop above it.
     ///
     /// A component **measures** into `metrics` and may **request a stop** via `status`.
     /// It does not declare convergence: that is a `cuda::Criterion`'s job.
@@ -214,5 +220,4 @@ static_assert(std::is_trivially_copyable_v<LoopServices>);
 static_assert(std::is_trivially_copyable_v<ExecServices>);
 static_assert(!std::is_polymorphic_v<Context>);
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

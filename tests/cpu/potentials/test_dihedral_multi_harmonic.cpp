@@ -24,7 +24,8 @@ using namespace ATV;
 
 namespace pot_test = atv_test::potentials;
 
-TEST(DihedralMultiHarmonic, LaunchEnergyAtTransIsConstantOffset) {
+TEST(DihedralMultiHarmonic, LaunchEnergyAtTransIsConstantOffset)
+{
     // Dreiding-UA multi-harmonic V(180°) = C0 - C1 + C2 - C3 + C4
     //                                    = 1.73 + 4.49 + 0.776 − 6.99 + 0
     //                                    = 0.006 kcal/mol per dihedral
@@ -48,25 +49,22 @@ TEST(DihedralMultiHarmonic, LaunchEnergyAtTransIsConstantOffset) {
         << "construction; Dreiding-UA does not).";
 }
 
-TEST(DihedralMultiHarmonic, LaunchForceMatchesEnergyGradient) {
+TEST(DihedralMultiHarmonic, LaunchForceMatchesEnergyGradient)
+{
     pot_test::expect_force_matches_energy_gradient(
-        "cpu::DihedralMultiHarmonic",
-        [] {
-            return cpu::DihedralMultiHarmonic({{0.1, -0.2, 0.05, 0.3, -0.1}});
-        },
-        1e-6);
+        "cpu::DihedralMultiHarmonic", [] { return cpu::DihedralMultiHarmonic({{0.1, -0.2, 0.05, 0.3, -0.1}}); }, 1e-6);
 }
 
-TEST(DihedralMultiHarmonic, LaunchBooksEnergyToItsOwnTerm) {
+TEST(DihedralMultiHarmonic, LaunchBooksEnergyToItsOwnTerm)
+{
     // Constants of the MSU-PE Dreiding-UA set-up, chosen so the style returns
     // a non-trivial energy on the off-equilibrium fragment.
-    cpu::DihedralMultiHarmonic c{
-        {std::vector<double>{0.5, 0.0, 0.0, 0.0, 0.0}}};
+    cpu::DihedralMultiHarmonic c{{std::vector<double>{0.5, 0.0, 0.0, 0.0, 0.0}}};
     pot_test::expect_energy_booked_to_term(c, kEnergyDihedral);
 }
 
-TEST(DihedralMultiHarmonic,
-     LaunchRejectsUncoveredTypesBeforeWritingAndRetries) {
+TEST(DihedralMultiHarmonic, LaunchRejectsUncoveredTypesBeforeWritingAndRetries)
+{
     auto f = pot_test::make_all_trans_alkane(5, 20);
     cpu::Context ctx;
     cpu::LaunchContext launch{ctx, f, 0, 0};
@@ -76,7 +74,8 @@ TEST(DihedralMultiHarmonic,
     f.meta.get(kEnergyDihedral) = 3;
     f.span(kAtom_fz)[0] = 11;
     f.span(kAtom_z)[0] += 0.2;
-    for (int bad : {-1, 1}) {
+    for (int bad : {-1, 1})
+    {
         f.span(kAtom_dihedral_type)(2, 0) = bad;
         EXPECT_THROW(term.launch(launch), std::invalid_argument);
         EXPECT_EQ(f.meta.get(kEnergy), 7);
@@ -94,7 +93,8 @@ TEST(DihedralMultiHarmonic,
     empty.destroy({ctx, f});
 }
 
-TEST(DihedralMultiHarmonic, LaunchAcceptsZeroAndEmptyRowsWithActiveRows) {
+TEST(DihedralMultiHarmonic, LaunchAcceptsZeroAndEmptyRowsWithActiveRows)
+{
     auto f = pot_test::make_all_trans_alkane(6, 20);
     f.span(kAtom_dihedral_type)(2, 0) = 1;
     f.span(kAtom_dihedral_type)(3, 0) = 2;
@@ -107,7 +107,8 @@ TEST(DihedralMultiHarmonic, LaunchAcceptsZeroAndEmptyRowsWithActiveRows) {
     term.destroy({ctx, f});
 }
 
-TEST(DihedralMultiHarmonic, LaunchChecksPartnersEvenForInactiveRows) {
+TEST(DihedralMultiHarmonic, LaunchChecksPartnersEvenForInactiveRows)
+{
     auto f = pot_test::make_all_trans_alkane(4, 20);
     f.span(kAtom_dihedral_atom)(1, 0) = 99;
     cpu::Context ctx;

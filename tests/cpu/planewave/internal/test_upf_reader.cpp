@@ -2,7 +2,10 @@
 /// @brief Unit tests of `cpu::pw::internal::read_upf_v1`
 ///        (cpu/planewave/internal/upf_reader.h): parsing into Ha units and
 ///        admission errors.
+#include "atomiverse/cpu/planewave/internal/paw_data.h"
 #include "atomiverse/cpu/planewave/internal/upf_reader.h"
+#include "cpu/record/mrec_helpers.h"
+#include "support/data_path.h"
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -15,8 +18,9 @@
 using namespace ATV;
 using namespace ATV::cpu::pw::internal;
 
-TEST(UpfReader, ReadUpfV1ParsesMinimalNcFileInHartreeUnits) {
-    const char* tmpfile = "/tmp/test_minimal.upf";
+TEST(UpfReader, ReadUpfV1ParsesMinimalNcFileInHartreeUnits)
+{
+    const std::string tmpfile = atv_test::fresh_tmp_store("atv_test_minimal.upf");
     {
         std::ofstream o(tmpfile);
         o << "<UPF version=\"1.0\">\n";
@@ -57,10 +61,11 @@ TEST(UpfReader, ReadUpfV1ParsesMinimalNcFileInHartreeUnits) {
     EXPECT_EQ(upf.kb[0].beta.size(), 3u);
     EXPECT_EQ(upf.kb[0].radial_points, 3u);
 
-    std::remove(tmpfile);
+    atv_test::remove_store(tmpfile);
 }
 
-namespace {
+namespace
+{
 const std::string positional = R"(<PP_INFO>
 Example <PP_HEADER> and <PP_NLCC> are prose
 </PP_INFO>
@@ -130,14 +135,14 @@ Wavefunctions
 
 // One fixture file per test and process: ctest runs these tests in parallel
 // processes, and a shared name let one test delete another's file.
-std::string nc_fixture_path() {
-    return std::string("/tmp/atv_test_nc_admission_")
-           + ::testing::UnitTest::GetInstance()->current_test_info()->name()
-           + "_" + std::to_string(::getpid()) + ".upf";
+std::string nc_fixture_path()
+{
+    return std::string("/tmp/atv_test_nc_admission_") +
+           ::testing::UnitTest::GetInstance()->current_test_info()->name() + "_" + std::to_string(::getpid()) + ".upf";
 }
 
-void write_nc_fixture(const std::string& header,
-                      const std::string& extra = "") {
+void write_nc_fixture(const std::string& header, const std::string& extra = "")
+{
     std::ofstream out(nc_fixture_path());
     out << "<UPF>\n<PP_HEADER " << header << "/>\n"
         << "<PP_MESH>\n<PP_R>\n0 .5 1\n</PP_R>\n"
@@ -147,7 +152,8 @@ void write_nc_fixture(const std::string& header,
 }
 } // namespace
 
-TEST(UpfReader, ReadUpfV1ExpandsSparseCouplingsLikeDenseXml) {
+TEST(UpfReader, ReadUpfV1ExpandsSparseCouplingsLikeDenseXml)
+{
     std::ofstream(nc_fixture_path()) << positional;
     const auto data = read_upf_v1(nc_fixture_path());
     std::ofstream(nc_fixture_path()) << R"(<UPF>
@@ -205,7 +211,8 @@ TEST(UpfReader, ReadUpfV1ExpandsSparseCouplingsLikeDenseXml) {
     EXPECT_EQ(data.oc, xml.oc);
     ASSERT_EQ(data.kb.size(), 3u);
     ASSERT_EQ(xml.kb.size(), data.kb.size());
-    for (std::size_t index = 0; index < data.kb.size(); ++index) {
+    for (std::size_t index = 0; index < data.kb.size(); ++index)
+    {
         EXPECT_EQ(data.kb[index].beta, xml.kb[index].beta);
         EXPECT_EQ(data.kb[index].l, xml.kb[index].l);
         EXPECT_EQ(data.kb[index].radial_points, index == 1 ? 4u : 3u);
@@ -214,14 +221,13 @@ TEST(UpfReader, ReadUpfV1ExpandsSparseCouplingsLikeDenseXml) {
     EXPECT_EQ(data.d_ij, (std::vector<AccReal>{3, -.1, 0, -.1, 0, 2, 0, 2, 0}));
 }
 
-TEST(UpfReader, ReadUpfV1AcceptsLocalOnlyWithoutOrbitals) {
+TEST(UpfReader, ReadUpfV1AcceptsLocalOnlyWithoutOrbitals)
+{
     auto text = positional;
     text.replace(text.find("2 3 counts"), 3, "0 0");
-    text.erase(text.find("3P 1"),
-               text.find("</PP_HEADER>") - text.find("3P 1"));
+    text.erase(text.find("3P 1"), text.find("</PP_HEADER>") - text.find("3P 1"));
     const auto start = text.find("<PP_BETA>");
-    text.replace(start, text.find("</PP_PSWFC>") - start,
-                 "</PP_NONLOCAL>\n<PP_PSWFC>\n");
+    text.replace(start, text.find("</PP_PSWFC>") - start, "</PP_NONLOCAL>\n<PP_PSWFC>\n");
     std::ofstream(nc_fixture_path()) << text;
     const auto data = read_upf_v1(nc_fixture_path());
     std::remove(nc_fixture_path().c_str());
@@ -230,7 +236,8 @@ TEST(UpfReader, ReadUpfV1AcceptsLocalOnlyWithoutOrbitals) {
     EXPECT_TRUE(data.chi.empty());
 }
 
-TEST(UpfReader, ReadUpfV1RejectsMalformedPositionalRecords) {
+TEST(UpfReader, ReadUpfV1RejectsMalformedPositionalRecords)
+{
     const std::pair<std::string, std::string> changes[] = {
         {"NC Type", "US Type"},
         {"F NLCC", "T NLCC"},
@@ -257,8 +264,9 @@ TEST(UpfReader, ReadUpfV1RejectsMalformedPositionalRecords) {
         {"</PP_RHOATOM>", ""},
         {"</PP_RHOATOM>", "</PP_RHOATOM>\n<PP_PAW/>"},
         {"<PP_HEADER>\n0", "<PP_HEADER broken>\n0"}};
-    for (const auto& [before, after] : changes) {
-        SCOPED_TRACE(before + " -> " + after);
+    for (const auto& [before, after] : changes)
+    {
+        SCOPED_TRACE(::testing::Message() << before << " -> " << after);
         auto text = positional;
         text.replace(text.find(before), before.size(), after);
         std::ofstream(nc_fixture_path()) << text;
@@ -267,16 +275,15 @@ TEST(UpfReader, ReadUpfV1RejectsMalformedPositionalRecords) {
     std::remove(nc_fixture_path().c_str());
 }
 
-TEST(UpfReader, ReadUpfV1RejectsUnknownIdentityAndNonIntegralValence) {
+TEST(UpfReader, ReadUpfV1RejectsUnknownIdentityAndNonIntegralValence)
+{
     for (const auto& header :
-         {"element=\"Si\" z_valence=\"4\"",
-          "element=\"Si\" pseudo_type=\"US\" z_valence=\"4\"",
-          "element=\"Si\" pseudo_type=\"PAW\" z_valence=\"4\"",
-          "element=\"NoSuchElement\" pseudo_type=\"NC\" z_valence=\"4\"",
-          "pseudo_type=\"NC\" z_valence=\"4\"",
-          "element=\"Si\" pseudo_type=\"NC\" z_valence=\"4.5\"",
-          "element=\"Si\" pseudo_type=\"NC\" z_valence=\"15\"",
-          "element=\"Si\" pseudo_type=\"NC\" z_valence=\"nan\""}) {
+         {R"(element="Si" z_valence="4")", R"(element="Si" pseudo_type="US" z_valence="4")",
+          R"(element="Si" pseudo_type="PAW" z_valence="4")",
+          R"(element="NoSuchElement" pseudo_type="NC" z_valence="4")", R"(pseudo_type="NC" z_valence="4")",
+          R"(element="Si" pseudo_type="NC" z_valence="4.5")", R"(element="Si" pseudo_type="NC" z_valence="15")",
+          R"(element="Si" pseudo_type="NC" z_valence="nan")"})
+    {
         SCOPED_TRACE(header);
         write_nc_fixture(header);
         EXPECT_THROW(read_upf_v1(nc_fixture_path()), std::invalid_argument);
@@ -284,7 +291,8 @@ TEST(UpfReader, ReadUpfV1RejectsUnknownIdentityAndNonIntegralValence) {
     std::remove(nc_fixture_path().c_str());
 }
 
-TEST(UpfReader, ReadUpfV1ReadsPhysicalCoreDensity) {
+TEST(UpfReader, ReadUpfV1ReadsPhysicalCoreDensity)
+{
     write_nc_fixture("element=\"Si\" pseudo_type=\"NC\" z_valence=\"4\" "
                      "core_correction=\"T\"",
                      "<PP_NLCC size=\"3\">\n3 2 -0.125\n</PP_NLCC>");
@@ -295,14 +303,14 @@ TEST(UpfReader, ReadUpfV1ReadsPhysicalCoreDensity) {
     EXPECT_EQ(data.z_val, 4);
 }
 
-TEST(UpfReader, ReadUpfV1RejectsInconsistentCoreDensity) {
+TEST(UpfReader, ReadUpfV1RejectsInconsistentCoreDensity)
+{
     const std::string header = "element=\"Si\" pseudo_type=\"NC\" "
                                "z_valence=\"4\" core_correction=\"T\"";
     for (const auto& section :
-         {"", "<PP_NLCC>\n1 2\n</PP_NLCC>", "<PP_NLCC>\n1 nan 2\n</PP_NLCC>",
-          "<PP_NLCC size=\"4\">\n1 2 3\n</PP_NLCC>", "<PP_NLCC>\n1 2 3",
-          "<PP_NLCC/>",
-          "<PP_NLCC>\n1 2 3\n</PP_NLCC>\n<PP_NLCC>\n1 2 3\n</PP_NLCC>"}) {
+         {"", "<PP_NLCC>\n1 2\n</PP_NLCC>", "<PP_NLCC>\n1 nan 2\n</PP_NLCC>", "<PP_NLCC size=\"4\">\n1 2 3\n</PP_NLCC>",
+          "<PP_NLCC>\n1 2 3", "<PP_NLCC/>", "<PP_NLCC>\n1 2 3\n</PP_NLCC>\n<PP_NLCC>\n1 2 3\n</PP_NLCC>"})
+    {
         SCOPED_TRACE(section);
         write_nc_fixture(header, section);
         EXPECT_THROW(read_upf_v1(nc_fixture_path()), std::invalid_argument);
@@ -314,20 +322,21 @@ TEST(UpfReader, ReadUpfV1RejectsInconsistentCoreDensity) {
     std::remove(nc_fixture_path().c_str());
 }
 
-TEST(UpfReader, ReadUpfV1RejectsUnsupportedPhysicalChannels) {
-    const std::string nc = "element=\"Si\" pseudo_type=\"NC\" z_valence=\"4\" ";
-    for (const auto& flag : {"is_ultrasoft=\"T\"", "is_paw=\"true\"",
-                             "has_so=\"T\"", "core_correction=\"true\"",
-                             "relativistic=\"full\"", "is_coulomb=\"T\""}) {
+TEST(UpfReader, ReadUpfV1RejectsUnsupportedPhysicalChannels)
+{
+    const std::string nc = R"(element="Si" pseudo_type="NC" z_valence="4" )";
+    for (const auto& flag : {"is_ultrasoft=\"T\"", "is_paw=\"true\"", "has_so=\"T\"", "core_correction=\"true\"",
+                             "relativistic=\"full\"", "is_coulomb=\"T\""})
+    {
         SCOPED_TRACE(flag);
         write_nc_fixture(nc + flag);
         EXPECT_THROW(read_upf_v1(nc_fixture_path()), std::invalid_argument);
     }
-    for (const auto& tag : {"PP_NLCC", "PP_AUGMENTATION", "PP_SPIN_ORB",
-                            "PP_ADDINFO", "PP_PAW", "PP_QIJ", "PP_COULOMB"}) {
+    for (const auto& tag :
+         {"PP_NLCC", "PP_AUGMENTATION", "PP_SPIN_ORB", "PP_ADDINFO", "PP_PAW", "PP_QIJ", "PP_COULOMB"})
+    {
         SCOPED_TRACE(tag);
-        write_nc_fixture(nc,
-                         std::string("<") + tag + ">\n0 0 0\n</" + tag + ">");
+        write_nc_fixture(nc, std::string("<") + tag + ">\n0 0 0\n</" + tag + ">");
         EXPECT_THROW(read_upf_v1(nc_fixture_path()), std::invalid_argument);
         write_nc_fixture(nc, std::string("<") + tag + "/>");
         EXPECT_THROW(read_upf_v1(nc_fixture_path()), std::invalid_argument);
@@ -335,29 +344,43 @@ TEST(UpfReader, ReadUpfV1RejectsUnsupportedPhysicalChannels) {
     std::remove(nc_fixture_path().c_str());
 }
 
-TEST(UpfReader, ReadUpfV1RejectsFractionalOrPartialProjectorCutoff) {
-    const std::string nc = "element=\"Si\" pseudo_type=\"NC\" z_valence=\"4\"";
-    for (const auto& cutoff : {"3.5", "3junk", "-1", "2", "4", "nan"}) {
+TEST(UpfReader, ReadUpfV1RejectsFractionalOrPartialProjectorCutoff)
+{
+    const std::string nc = R"(element="Si" pseudo_type="NC" z_valence="4")";
+    for (const auto& cutoff : {"3.5", "3junk", "-1", "2", "4", "nan"})
+    {
         SCOPED_TRACE(cutoff);
-        write_nc_fixture(
-            nc, std::string("<PP_NONLOCAL>\n<PP_BETA angular_momentum=\"0\" "
-                            "cutoff_radius_index=\"")
-                    + cutoff
-                    + "\">\n0 .5 "
-                      "1\n</PP_BETA>\n<PP_DIJ>\n2\n</PP_DIJ>\n</PP_NONLOCAL>");
+        write_nc_fixture(nc, std::string("<PP_NONLOCAL>\n<PP_BETA angular_momentum=\"0\" "
+                                         "cutoff_radius_index=\"") +
+                                 cutoff +
+                                 "\">\n0 .5 "
+                                 "1\n</PP_BETA>\n<PP_DIJ>\n2\n</PP_DIJ>\n</PP_NONLOCAL>");
         EXPECT_THROW(read_upf_v1(nc_fixture_path()), std::invalid_argument);
     }
     std::remove(nc_fixture_path().c_str());
 }
 
-TEST(UpfReader, ReadUpfV1RejectsInvalidTokensAfterCompleteNumericRows) {
-    const std::string nc = "element=\"Si\" pseudo_type=\"NC\" z_valence=\"4\"";
-    for (const auto& row :
-         {"-2 -2 -2 garbage", "-2 -2 -2 1e999", "-2 -2 -2 nan"}) {
+TEST(UpfReader, ReadUpfV1RejectsInvalidTokensAfterCompleteNumericRows)
+{
+    const std::string nc = R"(element="Si" pseudo_type="NC" z_valence="4")";
+    for (const auto& row : {"-2 -2 -2 garbage", "-2 -2 -2 1e999", "-2 -2 -2 nan"})
+    {
         SCOPED_TRACE(row);
-        write_nc_fixture(nc,
-                         std::string("<PP_LOCAL>\n") + row + "\n</PP_LOCAL>");
+        write_nc_fixture(nc, std::string("<PP_LOCAL>\n") + row + "\n</PP_LOCAL>");
         EXPECT_THROW(read_upf_v1(nc_fixture_path()), std::invalid_argument);
     }
     std::remove(nc_fixture_path().c_str());
+}
+
+TEST(UpfReader, ReadPawUpfKeepsBothPartialWavesAndSingleAtomicGuess)
+{
+    // QE 7.6 ld1.x with embedded input. PP_DIJ is in Ry.
+    const auto path = atv_test::data_path("pw/He.paw.UPF").string();
+    EXPECT_THROW(read_upf_v1(path), std::invalid_argument);
+    const auto data = read_paw_upf(path);
+    EXPECT_EQ(data.chi.size(), 1u);
+    EXPECT_EQ(data.paw->ae.size(), 2u);
+    EXPECT_EQ(data.paw->ps.size(), 2u);
+    EXPECT_EQ(data.kb[0].radial_points, 643u);
+    EXPECT_DOUBLE_EQ(data.d_ij[1], -0.68101780342784668 / 2);
 }

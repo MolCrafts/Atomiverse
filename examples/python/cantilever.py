@@ -7,10 +7,10 @@ and loaded sideways at the other. Beam theory gives the deflection of the end,
     F L^3 / (3 E I) + F L / (kappa G A).
 
 The script solves the same beam with linear and quadratic tetrahedra and
-hexahedra on three meshes. The edges of a linear element stay straight, so it
-cannot bend and the beam comes out too stiff: much too stiff for tetrahedra,
-less so for hexahedra. The quadratic elements agree with beam theory on the
-coarsest mesh.
+hexahedra on three meshes. The linear elements overestimate stiffness in
+bending. Compare the standard eight-node brick with the same brick using
+enhanced strain to reduce shear locking. This transverse load produces both
+bending and shear, unlike a pure end couple.
 
 It shows the parts of ``atomiverse.finite_element`` (an element, a weak form
 and a linear solver, each set on its own) and the mesh as a ``molpy.Frame``.
@@ -26,18 +26,11 @@ from __future__ import annotations
 import itertools
 import sys
 
+import atomiverse as atv
 import molpy
 import numpy as np
 
-from atomiverse.finite_element import (
-    BandCholesky,
-    Elasticity,
-    LinearHexahedron,
-    LinearTetrahedron,
-    QuadraticHexahedron,
-    QuadraticTetrahedron,
-    StaticProblem,
-)
+fem = atv.finite_element
 
 YOUNGS_MODULUS = 70e9  # [Pa]
 # Beam theory ignores the sideways contraction that a clamp prevents.
@@ -51,9 +44,7 @@ def beam_theory() -> float:
     area, inertia = WIDTH**2, WIDTH**4 / 12
     shear = YOUNGS_MODULUS / (2 * (1 + POISSON_RATIO))
     kappa = 10 * (1 + POISSON_RATIO) / (12 + 11 * POISSON_RATIO)
-    return FORCE * LENGTH**3 / (3 * YOUNGS_MODULUS * inertia) + FORCE * LENGTH / (
-        kappa * shear * area
-    )
+    return FORCE * LENGTH**3 / (3 * YOUNGS_MODULUS * inertia) + FORCE * LENGTH / (kappa * shear * area)
 
 
 def cells(element) -> np.ndarray:
@@ -115,10 +106,10 @@ def deflection(element, across: int) -> tuple[int, float]:
     frame["nodes"] = nodes
     frame["elements"] = elements
 
-    problem = StaticProblem()
+    problem = fem.StaticProblem()
     problem.set_element(element)
-    problem.set_weak_form(Elasticity(YOUNGS_MODULUS, POISSON_RATIO))
-    problem.set_linear_solver(BandCholesky())
+    problem.set_weak_form(fem.Elasticity(YOUNGS_MODULUS, POISSON_RATIO))
+    problem.set_linear_solver(fem.BandCholesky())
     problem.run(frame)
     return len(rows), float(frame["nodes"]["uz"][-1])
 
@@ -128,18 +119,17 @@ def main() -> int:
     print(f"beam theory: {1e3 * exact:.4f} mm\n")
     print(f"{'element':<22} {'elements':>8} {'deflection':>13} {'error':>9}")
     passed = True
-    for element in (
-        LinearTetrahedron(),
-        LinearHexahedron(),
-        QuadraticTetrahedron(),
-        QuadraticHexahedron(),
+    for label, element in (
+        ("Linear tetrahedron", fem.LinearTetrahedron()),
+        ("Hex8 standard", fem.LinearHexahedron()),
+        ("Hex8 enhanced", fem.LinearHexahedron(strain=fem.HexahedronStrain.Enhanced)),
+        ("Quadratic tetrahedron", fem.QuadraticTetrahedron()),
+        ("Quadratic hexahedron", fem.QuadraticHexahedron()),
     ):
         for across in (1, 2, 4):
             count, end = deflection(element, across)
             error = end / exact - 1
-            print(
-                f"{type(element).__name__:<22} {count:>8} {1e3 * end:>10.4f} mm {error:>+9.2%}"
-            )
+            print(f"{label:<22} {count:>8} {1e3 * end:>10.4f} mm {error:>+9.2%}")
         passed = passed and (element.order() == 1 or abs(error) < 1e-3)
     return 0 if passed else 1
 

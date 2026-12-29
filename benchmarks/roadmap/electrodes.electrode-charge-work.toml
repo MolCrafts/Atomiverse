@@ -1,7 +1,0 @@
-chapter = "electrodes.md"
-label = "Electrode atom forces / charging work"
-scope = "Point-ion force and applied-potential work, checked separately from Gaussian pair forces in the constrained Gaussian BO minimum."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Public MD scalar pins in regressions/md/constant-potential/const-pot-bo-constrained.jsonl. No live scientific benchmark row."

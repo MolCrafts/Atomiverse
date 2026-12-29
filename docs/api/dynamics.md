@@ -11,7 +11,8 @@ Rendered from the header comments by the C++ handler of
 
 For [fixed-geometry charges](../tutorial/ch20-hf-properties-environment.md#qeq-charges-at-fixed-geometry),
 call `QEq::run(frame, "metal")` after registering the atom types. In MD,
-attach the component at `pre_force` to refresh charges as atoms move.
+attach the component at `pre_force` to refresh charges as atoms move. It then
+needs a neighbor list that covers its cutoff.
 
 ::: ATV::cpu::md::QEq
 
@@ -30,7 +31,8 @@ supply a neighbor list covering the cutoff. For example, with types 0 and 1
 and lengths in the run's units, use
 
 ```cpp
-driver.set_neighbor(ATV::cpu::md::NeighborList<>{5., .3});
+ATV::cpu::Evaluate driver;
+driver.set_neighbor(ATV::cpu::NeighborList<>{5., .3});
 driver.set_evaluator(ATV::cpu::PairLJPME{
     {{0, 0, .7, 1.1}, {1, 1, 1.3, .95}}, 5., .67, {24, 20, 30}, 6,
     ATV::longrange::LJMix::arithmetic, ATV::longrange::LJPart::full,
@@ -46,6 +48,29 @@ zero mode and self energy). Each selection contributes to the energy, pair
 energy, forces and virial. Keep the mesh, topology and atom set fixed and
 all three periodic orthorhombic lengths above twice the cutoff.
 
+For diffuse charges, `PairCoulSlaterCut` uses the approximation of
+González-Melchor et al. (J. Chem. Phys. **125**, 224107, 2006). With
+$t=2r/\lambda$ and $Q=k w q_i q_j$, the energy and force for $r<r_c$ are
+
+$$
+U=\frac{Q}{r}[1-(1+t/2)e^{-t}],\qquad
+\mathbf F_i=\frac{Q}{r^3}[1-(1+t+t^2/2)e^{-t}](\mathbf r_i-\mathbf r_j).
+$$
+
+At coincidence the energy tends to $Q/\lambda$ and the force vanishes.
+Both vanish at and beyond the common cutoff. There is no shift, self
+energy, tail or reciprocal term. Supply Frame charges, a covering neighbor
+list and, for nonunit shell weights $w$, the special list built from bonds.
+
+Configure the pair before the first run. A driver that borrows the pair
+keeps it built across consecutive MD calls. Both setters throw
+`std::logic_error` during that time, so the cached forces and shell weights
+stay consistent. After the driver releases the pair, you can configure it
+again. Read the weights with `special_bonds()` and the explicit override
+with `coulomb_constant()`. The latter stays empty when units supply the value.
+
+::: ATV::cpu::PairCoulSlaterCut
+
 For standalone real-space electrostatics, use `PairCoulDSF` (damped shifted
 force) or `PairCoulWolf` (separate energy and force shifts). Both take
 nonnegative damping in inverse length units and a positive cutoff. Supply
@@ -55,7 +80,7 @@ Special weights subtract a fraction of the bare Coulomb interaction, so
 a zero weight can leave a screened contribution. Build the Frame special
 list before using nonunit weights.
 
-The [complete C++ example](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/damped-coulomb/replay.cpp)
+The [complete C++ example](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/damped-coulomb/replay.cpp)
 uses this setup with a charged Frame named `f`:
 
 ```cpp
@@ -77,7 +102,7 @@ eval.run(f);
 
 ### Variable-cell minimization
 
-Use the C++ cell optimizers with a periodic Frame, a positive volume and
+Use the cell optimizers with a periodic Frame, a positive volume and
 an evaluator that supplies the extensive virial. Omit `atoms.fixed`.
 `IsotropicCellRelax` scales all edges together. `AnisotropicCellRelax`
 requires an orthorhombic box and at least one active axis. Use the same
@@ -114,13 +139,13 @@ int main() {
     frame.rebuild_tag_index(0, 2);
     frame.add_bond(1, 2, 0);
     frame.build_special_list();
-    cuda::minimizer::IsotropicCellRelax cell(0, 1024);
-    cell.max_scale = 0.125;
-    cuda::minimizer::Minimize opt;
+    ATV::cuda::minimizer::IsotropicCellRelax cell(0);
+    cell.set_cell_step(1024, 0.125);
+    ATV::cuda::minimizer::Minimize opt;
     opt.set_units("lj");
     opt.set_optimizer_ref(cell);
-    opt.set_evaluator(cuda::BondHarmonic{{2}, {2.25}});
-    opt.add_criterion(cuda::PressureConverged{0, 1e-12});
+    opt.set_evaluator(ATV::cuda::BondHarmonic{{2}, {2.25}});
+    opt.add_criterion(ATV::cuda::PressureConverged{0, 1e-12});
     opt.build();
     return opt.run(frame, 100) == 1 && opt.converged() ? 0 : 1;
 }
@@ -215,36 +240,103 @@ line search. Pass `ATV::minimizer::CGFormula::FletcherReeves` as the second
 constructor argument to use the ratio of successive squared gradient norms.
 Both formulas restart along the force if the direction fails to descend.
 
-In Python, `atomiverse.CG(alpha0=0.25, fixed_fletcher_reeves=True)` selects
-this formula together with `LineSearchMode::Fixed`. Use it locally without
-the MPI launcher. With `Minimize(device="cuda")` this flag is required for
-CG and only harmonic bonds are supported as force sources for this optimizer.
-Pass `atomiverse.potentials.bond.Harmonic(K, r0)` directly to
-`set_evaluator` on either device. The [harmonic dimer example](../user-guide/python.md#cpu-geometry-minimization)
-shows the fixed displacement per unit force in metal units.
+With `import atomiverse as atv`, choose the direction with
+`atv.minimizer.CG(formula=atv.minimizer.CGFormula.fletcher_reeves)`.
+The default is `CGFormula.polak_ribiere_plus`. Both `CG` and `LBFGS` take
+the keyword `line_search` with an `atv.minimizer.LineSearchMode` value
+(`fixed`, `armijo` or the default `strong_wolfe`). The attributes are
+read-only. See the [harmonic dimer example](../user-guide/python.md#cpu-geometry-minimization)
+for the units, search constants and launcher restrictions.
 
 ::: ATV::minimizer::CGFormula
 
 ::: ATV::cpu::minimizer::CG
 
-`ATV::cuda::minimizer::CG{alpha0, ATV::minimizer::CGFormula::FletcherReeves}`
-uses a fixed step and restarts along the force on a non-descent direction.
-Omitting the formula selects Polak–Ribière⁺. For matching CPU steps, select
-`ATV::cpu::minimizer::LineSearchMode::Fixed` with `cg.line_search(...)`.
+`ATV::cuda::minimizer::CG` takes the same arguments, defaults and
+`set_line_search(...)` policy as the CPU class.
 
-## Harmonic RMSD restraint
+## Adaptive biasing force
+
+Attach `atv.bias.ABF(cv, lower, upper, bins, temperature, full_samples)` once
+with `md.set_evaluator(bias)`. In C++ borrow it with
+`md.on(ATV::md::Phase::post_force).add_ref(bias, 50)` so it sees complete forces.
+See the [tagged pair example](../tutorial/sampling.md#estimate-the-radial-mean-force)
+for the sign convention, units and sampling window.
+
+## Fixed-width OPES
+
+Attach `atv.bias.OPES1D(cv, sigma, temperature, barrier, bias_factor=10, pace=10)`
+to top-level single-rank Verlet MD. Use positive width in CV units, positive run
+temperature, positive barrier in run energy units and a bias factor above one.
+Each constructor argument is a read-only Python property with the same name.
+Python returns an independent copy from `bias.cv`. C++ exposes a const reference
+through `bias.cv()` that remains valid while the bias owns the coordinate.
+The first kernel appears on production call `pace + 1`. Subsequent deposits occur
+every `pace` calls. Read `last_bias_energy()` and `last_bias_gradient()` after
+a run for the updated energy and slope in energy per CV unit.
+See the [distance example](../tutorial/sampling.md#estimate-a-density-with-fixed-width-opes)
+for normalization, the deposition clock and continuation.
+Use `md.set_evaluator(bias)` in Python or `md.set_evaluator_ref(bias)` in C++.
+
+## Aligned RMSD biases
 
 Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.
 The reference tags select the atoms to fit. Supply whole molecules in Cartesian
 coordinates. In metal units the center is in Å and the spring constant is in eV/Å².
 
-Both evaluators take ownership of a `std::unique_ptr<ATV::cpu::bias::RmsdCV>`.
+In Python, `atv.bias.RmsdCV(reference)` copies the unique `atoms.tag` values and
+centered coordinates of a nonempty `molpy.Frame`. Declare `units_style` on
+the reference. The import converts coordinates to Å, so use a driver with
+Å as its length unit. You can edit or discard the reference afterwards.
+Each `atv.bias.HarmonicBias(cv, k, center)` owns its own copy of the CV. Attach
+the window with `driver.set_evaluator(window)`. On one rank, each selected
+tag must occur once in the current Frame. Extra atoms receive no bias force.
+
+In C++, both harmonic evaluators take ownership of a `std::unique_ptr<ATV::cpu::bias::RmsdCV>`.
 Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
 `last_bias_energy()` after `Evaluate::run` returns.
+
+For [RMSD metadynamics](../tutorial/sampling.md#deposit-hills-on-aligned-rmsd),
+register `atv.bias.Metadynamics1D(cv, height=0.1, sigma=0.25, temperature=300, bias_factor=10, pace=2)`
+once with `md.set_evaluator` on a top-level single-rank MD driver in metal units.
+Here the initial height is 0.1 eV and the width is 0.25 Å. The bias copies
+the CV. Use whole tagged coordinates in a physical run style with Å lengths.
+Read `n_hills()`, `last_cv()` and `last_bias_energy()` after `md.run`.
+With the same Frame, zero steps evaluate the current bias, forces and virial
+without depositing. A different Frame resets the history.
 
 ::: ATV::cpu::bias::RmsdCV
 
 ::: ATV::cuda::bias::HarmonicBias
+
+## Adaptive Verlet clock
+
+Call `sim.set_adaptive_timestep(xmax, every, tmin, tmax, emax)` before
+the first run. Read the active limits through `sim.adaptive_timestep()`.
+The borrowed selector exposes `xmax()`, `frequency()` (the cadence), `tmin()`,
+`tmax()`, `emax()` and `group_mask()`. Omitted options remain empty.
+Calling `sim.unfix("adaptive_timestep")` between chunks invalidates the
+pointer and returns the driver to fixed steps at the last selected interval.
+Elapsed time is preserved. With no selector, the getter returns `nullptr`.
+
+For each integrated atom with speed \(v\), force magnitude
+\(F\) and mass \(m\), the trial interval is
+
+\[
+ h=\min\left(10^{20},\frac{X}{v},\sqrt{\frac{2Xm}{CF}},
+ \frac{E}{Fv\sqrt{CK}}\right).
+\]
+
+Here \(X\) is the displacement limit and \(E\) is the optional work limit.
+\(C\) converts force per mass to acceleration and \(K\) converts mass
+times squared velocity to energy. Omit terms with zero denominators and
+the work term when disabled. Reduce \(h\) once to the smaller of itself
+and \(X/|\mathbf v+hC\mathbf F/(2m)|\) for a nonzero drift.
+The minimum across selected atoms, clamped first from below and then
+from above, becomes the next interval. Selection takes one linear scan
+of owned rows and one minimum reduction across ranks. Both kicks and the
+drift use that same interval. See the
+[Python example](../user-guide/python.md#adaptive-verlet-timesteps).
 
 ## Multiple timesteps
 
@@ -323,6 +415,26 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 ::: ATV::cpu::PairLJClass2CoulLong
 
+::: ATV::cpu::PairLJClass2Soft
+
+::: ATV::cpu::PairLJClass2Soft::epsilon
+
+::: ATV::cpu::PairLJClass2Soft::sigma
+
+::: ATV::cpu::PairLJClass2Soft::lambda
+
+::: ATV::cpu::PairLJClass2Soft::coeffs
+
+::: ATV::cpu::PairLJClass2Soft::default_cutoff
+
+::: ATV::cpu::PairLJClass2Soft::alpha
+
+::: ATV::cpu::PairLJClass2Soft::n
+
+::: ATV::cpu::PairLJClass2Soft::shift
+
+::: ATV::cpu::PairLJClass2Soft::special
+
 ::: ATV::cuda::BondClass2
 
 ::: ATV::cuda::AngleClass2
@@ -377,19 +489,39 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 
 ## Nudged elastic bands
 
-`atomiverse.path.NEB(final_frame, n_images, spring_k, climbing=True,
-climb_after=5, ftol=0.05, max_step=0.05, memory=8)` snapshots the final
-Frame. Call `set_evaluator` with one `BondHarmonic` or `BondClass2`, then
-`run(initial_frame, max_iter)`. Both Frames need the same declared units,
-box, unique atom tags, atom types and species where supplied, and matching
-bonds. Supply bond topology only. Interpolation follows Cartesian positions
-in initial tag order. Choose periodic images before calling the method.
+`atv.path.NEB(final_frame, n_images, spring_k, climbing=True,
+climb_after=5, ftol=0.05, max_step=0.05, memory=8)` interpolates a
+straight Cartesian band with at least three images including both endpoints.
+For a curved starting path, pass `interior_images` in place of `n_images`.
+This nonempty sequence of Frames runs from the first interior image to
+the last. The total count is `len(interior_images) + 2`. Construction
+snapshots the final Frame and any supplied interiors.
+
+Call `set_evaluator` with one `atv.potentials.bond.Harmonic` or
+`atv.potentials.bond.Class2`, then `run(initial_frame, max_iter)`.
+All Frames need the same nonempty set of unique atom tags, declared units
+(including any reduced reference), cell and periodicity. Atom types and
+species must agree by tag wherever supplied, including column presence.
+Supply only bonds, with the same tag pairs, types and multiplicities.
+Rows and bond orientations may differ. The initial Frame provides the
+common state and output tag order.
+
+Choose periodic images before calling the method. Supplied Cartesian
+coordinates are used as given, without wrapping or redistributing images.
+Coordinates must be finite. Coincident adjacent configurations raise
+`ValueError` with their zero-based image indices.
 At an energy extremum, the tangent uses the ratio of the two energy
 differences. Short image spacing alone does not invalidate the direction.
 An undefined tangent raises `ValueError`, for example when three consecutive
 images have equal energies or the weighted displacements cancel.
 
-The image count includes both endpoints and must be at least three.
+To anchor a substrate, put the same scalar int32 `atoms.fixed` on all
+Frames, matched by tag (0 mobile, 1 locked). Locked Cartesian positions
+must be finite and bit-identical. Use one rank, a fixed cell and at least
+one mobile atom. Per-axis locks are unsupported. Only mobile rows enter
+the tangent, spring distances, L-BFGS history and force criterion.
+Energies include every atom. Locked rows have zero projected force.
+
 The spring constant has units of energy per squared length. Band L-BFGS
 retains `memory` curvature pairs and limits each Cartesian displacement to
 `max_step` in length units. After `climb_after` ordinary iterations the
@@ -397,13 +529,78 @@ highest interior image climbs. Its zero-based `climbing_image` index is
 −1 while inactive. Convergence requires every interior atomic projected
 force norm below `ftol` (energy per length) and an active climber when
 requested. The return value is `iterations`. Read `converged` and `images`
-for the outcome. See the [quartic bond example](../user-guide/methods.md#finding-a-barrier-with-climbing-image-neb).
+for the outcome. The independent output Frames hold physical energies and
+projected forces at the last evaluated coordinates, before the optimizer
+move. The endpoints stay fixed and have zero projected forces. A new run
+restarts from the snapshots and leaves the caller's Frames unchanged.
+See the [quartic bond example](../user-guide/methods.md#finding-a-barrier-with-climbing-image-neb).
 
 ::: ATV::cpu::PathDriver
 
 ::: ATV::cpu::path::NebCoupling
 
 ::: ATV::cpu::path::BandLBFGS
+
+## Dimer saddle search
+
+`atv.path.Dimer(delta=0.01, dR=0.05, max_rotations=8, rot_tol=0.001, f_tol=0.05, seed=1)`
+uses the Frame's length units for the half-separation `delta` and the
+translation cap `dR`. Mount forces with `set_evaluator` and a pair
+evaluator's neighbor list with `set_neighbor`. A Python callback fills
+the energy and every force component of each copy, as in the
+[fixed-axis example](../tutorial/ch12-geometry-optimization.md#fixing-cartesian-coordinates-in-a-dimer-search).
+
+Use one rank, a fixed cell and stable atom identities. Set binary scalar
+int32 flags in `atoms.fixed` for whole atoms or in a `fixed_axes` block
+with int32 columns `tag`, `fixed_x`, `fixed_y`, `fixed_z`. Each row must
+identify a different atom by its unique `atoms.tag`. Either mask can lock
+a coordinate. Leave at least one free. The selection is read once per
+`run`. All trial probes and translations preserve locked coordinates.
+A periodic neighbor rebuild can wrap the evaluator's private copy.
+Use forces invariant under that wrapping.
+
+`run(frame, max_iter)` returns the iteration count including the accepting
+midpoint. Pass a positive budget and check `converged` and `stop_reason`.
+The final Frame holds physical midpoint energy and forces, including
+locked components, even when the budget ends with a translation.
+`max_force` is the Euclidean norm of the reflected free force across
+all atoms. Convergence requires negative curvature, `max_force < f_tol`
+and a perpendicular free endpoint force difference of norm below
+`rot_tol`. Both thresholds are forces. Change them together with
+`set_convergence(f_tol, rot_tol=0.001)`. Constructor settings and
+results are read-only. A negative mode alone cannot establish the
+number of negative eigenvalues of the Hessian.
+
+## Intrinsic reaction coordinate
+
+`atomiverse.path.Irc(step=0.01, max_steps=500, f_tol=0.001, kick=0.05)`
+follows the steepest descent of all atoms in mass-weighted coordinates from a
+saddle to both sides ([example](../user-guide/methods.md#following-an-intrinsic-reaction-coordinate)).
+`step` and `kick` are lengths in mass-weighted coordinates, length·mass^½ of
+the Frame units. `f_tol` is the largest atomic force at which a branch ends.
+All are finite and positive. `max_steps` limits each branch.
+
+Mount the forces with `set_evaluator` and the neighbor list of a pair
+evaluator with `set_neighbor`. Each call to `set_evaluator` adds a term. A
+Python function is an evaluator too, as described for
+[strings](#fixed-image-strings).
+
+Call `run(saddle, mode)` with 3N mass-weighted numbers, xyz of each atom in
+turn, or `run(saddle, hessian)` with a `HessianResult` that has exactly one
+imaginary mode. The Frame supplies positive finite masses and is left
+unchanged. Atoms with a nonzero `fixed` column do not move. `run` raises
+`ValueError` if the energy rises along the mode. A failed run
+preserves the previous result.
+
+Read `saddle_energy`, and for each branch `forward_energies`,
+`forward_coordinates` (path length from the saddle), `forward_final_energy`,
+`forward_final_max_force`, `forward_updates` and `forward_converged`. Replace
+`forward_` with `backward_` for the opposite direction. Each history starts at
+the kick and contains one more sample than the update count.
+`forward_image(i)` and `backward_image(i)` return independent Frames with
+positions, forces and energy for zero-based indices.
+
+::: ATV::cpu::path::Irc
 
 ## Fixed-image strings
 
@@ -413,24 +610,20 @@ requires at least three images including the two endpoints, positive finite
 `step` (length/force), a positive iteration budget and finite nonnegative
 `f_tol` (force). Zero tolerance disables early stopping.
 
-Call `use_muller_brown()` for the dimensionless one-particle model.
-For any number of particles, `use_double_well()` sums
-$(x^2-1)^2+(y^2+z^2)/2$ over rows in dimensionless model units.
-For a chain, call `path.use_double_well(coupling=0.5)` before `run`.
-This adds $k|r_{i+1}-r_i|^2/2$ for each consecutive pair in Frame row
-order, with no wraparound. The finite nonnegative spring constant $k$
-defaults to zero. Both models ignore the Frame unit label when evaluating the surface.
+Mount the forces with `set_evaluator` and the neighbor list of a pair
+evaluator with `set_neighbor`. Each call to `set_evaluator` adds a term.
 
-Use `set_force_fn(fn)` to retain a serial Python evaluator. At each evaluation, write
+`set_evaluator(fn)` retains a serial Python function. At each evaluation, write
 finite `frame.meta["energy"]` and float64 columns `fx`, `fy`, `fz` in
 `frame["atoms"]` on the supplied snapshot. Use the same energy and length
 units throughout. The return value and other edits are ignored. Exceptions
-propagate to the caller.
+propagate to the caller. `CudaStringMethod` takes `BondHarmonic` and device
+evaluators that support graph capture instead.
 
 `run(start_frame, end_frame)` returns the completed update count.
 Supply nonempty Frames of the same system with matching units, row order
 and tags. The cell matrices must agree. Each of `type_id` and `atomic_number`
-must match row by row or be absent from both Frames. Each callback gets a
+must match row by row or be absent from both Frames. A Python function gets a
 fresh copy of the start Frame with the current coordinates and with energy
 and forces reset to NaN. The start Frame also supplies the template for
 exported images.
@@ -442,8 +635,15 @@ including both endpoints. Indices start at zero.
 For an interior index `1 <= i < n_images - 1`, `projected_force(i)` returns a
 fresh flat list in atom-major xyz order. It records the force perpendicular
 to the neighbor chord **before the last update**, in evaluator force units.
-A zero chord retains the full force. This is the vector used for the stop
-test, before step limiting and redistribution. See the
+An optional int32 `atoms.fixed` must match row by row (0 mobile, 1 locked)
+with bit-identical locked positions. Supply at least one mobile atom.
+Use a fixed cell and one rank. With a neighbor list the anchors must
+already be invariant under wrapping. The chord, step bound and arc length
+use only mobile rows. A zero chord retains the full mobile force.
+The stop test uses the Euclidean norm over all mobile components in
+each interior image before limiting and redistribution. Locked entries
+of `projected_force` are zero. Physical forces in `image` retain reactions.
+See the [fixed substrate example](../user-guide/methods.md#locking-a-substrate) and the
 [string example](../user-guide/methods.md#following-a-fixed-image-string).
 
 ::: ATV::cpu::path::StringMethod

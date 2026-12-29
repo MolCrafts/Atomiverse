@@ -7,18 +7,20 @@
 #include <string>
 #include <vector>
 
-namespace ATV::cpu::scf {
+namespace ATV::cpu::scf
+{
 /// @brief Physical dispersion result; Standalone Frame entries use eV and eV/Angstrom.
-struct D3BJResult {
-    double energy = 0; ///< Dispersion energy [Hartree].
-    std::vector<std::array<double, 3>>
-        forces; ///< Negative gradient [Hartree/Bohr].
+struct D3BJResult
+{
+    double energy = 0;                         ///< Dispersion energy [Hartree].
+    std::vector<std::array<double, 3>> forces; ///< Negative gradient [Hartree/Bohr].
 };
 
 /// @brief Isolated D3(BJ) Potential; two-body only (ATM=false, s9=0).
 /// Compose beside RKS/UKS with outer.on(phase).add_ref(d3).
 /// Standalone mutable entries overwrite; mounted execution accumulates once.
-class D3BJ final : public cpu::Potential {
+class D3BJ final : public cpu::Potential
+{
   public:
     /// @brief Construct with damping parameters; defaults are PBE-D3(BJ).
     /// For omegaB97M use D3BJ{1.0, 0.3908, 0.5660, 3.1280}.
@@ -26,11 +28,10 @@ class D3BJ final : public cpu::Potential {
     /// @param s8 C8 scale, dimensionless.
     /// @param a1 BJ scale, dimensionless.
     /// @param a2 BJ offset [Bohr].
-    /// @param cn_cutoff Coordination-number cutoff [Bohr], upstream default 40.
-    /// @param pair_cutoff Two-body cutoff [Bohr], upstream default 60.
-    D3BJ(double s6 = 1.0, double s8 = 0.7875, double a1 = 0.4289,
-         double a2 = 4.4407, double cn_cutoff = 40.0,
-         double pair_cutoff = 60.0);
+    /// @param cn_cutoff Coordination-number cutoff [Bohr], default 40.
+    /// @param pair_cutoff Two-body cutoff [Bohr], default 60.
+    explicit D3BJ(double s6 = 1.0, double s8 = 0.7875, double a1 = 0.4289, double a2 = 4.4407, double cn_cutoff = 40.0,
+                  double pair_cutoff = 60.0);
     ~D3BJ() override;
     D3BJ(D3BJ&&) noexcept;
     D3BJ& operator=(D3BJ&&) = delete;
@@ -40,31 +41,30 @@ class D3BJ final : public cpu::Potential {
     /// @brief Evaluate without Frame mutation, using elemental Z and xyz [Angstrom].
     /// @param frame Isolated molecule; box ignored, elemental Z includes ECP atoms.
     /// @return Owned energy/force result [Hartree, Hartree/Bohr], valid until next call.
-    const D3BJResult& run(const Frame& frame);
+    const D3BJResult& calc_energy(const Frame& frame);
     /// @brief Evaluate and overwrite kEnergy [eV]; force columns unchanged.
     /// @param frame Isolated molecule [Angstrom, elemental Z].
     /// @return Owned physical result [Hartree, Hartree/Bohr].
-    const D3BJResult& run(Frame& frame);
+    const D3BJResult& calc_energy(Frame& frame);
     /// @brief Evaluate and overwrite energy [eV] and negative gradient [eV/Angstrom].
     /// @param frame Isolated molecule [Angstrom, elemental Z].
     /// @return Owned physical result [Hartree, Hartree/Bohr].
-    const D3BJResult& forces(Frame& frame);
+    const D3BJResult& calc_forces(Frame& frame);
 
     /// @brief Component name. @return "d3bj".
-    std::string name() const override { return "d3bj"; }
+    [[nodiscard]] std::string name() const override { return "d3bj"; }
     /// @brief Molecular evaluation requires every atom. @return true.
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @brief Geometry-only evaluation can score reversible trials. @return true.
-    bool trial_invariant() const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
     /// @brief Input changes are refreshed in setup. @return true.
-    bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     /// @brief Allocate reusable workspace for the mounted Frame.
     /// @param ctx Parent-owned setup context.
     void build(const BuildContext& ctx) override;
     /// @brief Refresh workspace at a caller edit boundary.
     /// @param changes Changed fields. @param ctx Parent-owned setup context.
-    void invalidate_inputs(InputChange changes,
-                           const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
     /// @brief Accumulate in run units; honor the parent's force request.
     /// @param ctx Parent-owned execution context.
     void launch(const LaunchContext& ctx) override;

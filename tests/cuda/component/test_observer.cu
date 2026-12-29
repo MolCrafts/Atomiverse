@@ -11,21 +11,22 @@
 #include "atomiverse/core/role.h"
 #include "atomiverse/cuda/component/observer.cuh"
 
-namespace {
+namespace
+{
 
-class ProbeStub : public ATV::cuda::Observer {
+class ProbeStub : public ATV::cuda::Observer
+{
   public:
-    std::string name() const override { return "probe_stub"; }
+    [[nodiscard]] std::string name() const override { return "probe_stub"; }
     void launch(const ATV::cuda::LaunchContext& ctx) override { (void)ctx; }
 };
 
 } // namespace
 
-TEST(Observer, RoleIsFrameImmutableDeferred) {
+TEST(Observer, RoleIsFrameImmutableDeferred)
+{
     const ATV::Role r = ProbeStub{}.role();
     EXPECT_EQ(r, ATV::RoleFlag::FrameImmutable | ATV::RoleFlag::Deferred);
 }
 
-TEST(Observer, ProfileCategoryIsModify) {
-    EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::modify);
-}
+TEST(Observer, ProfileCategoryIsModify) { EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::modify); }

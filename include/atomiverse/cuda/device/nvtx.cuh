@@ -7,7 +7,7 @@
 /// `CUDA::nvtx3` target, so no CMake 3.25 requirement); the library links
 /// only `${CMAKE_DL_LIBS}`. Without an attached tool (Nsight Systems,
 /// Nsight Compute) every call is a load and a branch, so ranges are emitted
-/// whatever the `ProfileLevel` (decision E3 of the profiler design).
+/// whatever the `ProfileLevel`.
 /// Ranges come from Backend code only (`cuda::Backend`, the
 /// `cuda::ProfileScope` guard, `cuda::md::MultiGpu`); components never emit
 /// them. On HIP the layer is a no-op. @see docs/developer/profiling.md
@@ -24,9 +24,8 @@
 #include <nvtx3/nvToolsExt.h>
 #endif
 
-namespace ATV {
-namespace cuda {
-namespace nvtx {
+namespace ATV::cuda::nvtx
+{
 
 #ifndef ATV_GPU_HIP
 
@@ -37,15 +36,12 @@ using RangeId = nvtxRangeId_t;
 
 /// @brief The "atomiverse" domain, created once with its categories named.
 /// @return Domain handle (null when no tool is attached).
-inline nvtxDomainHandle_t domain() noexcept {
-    static const nvtxDomainHandle_t handle = [] {
-        const nvtxDomainHandle_t d = nvtxDomainCreateA("atomiverse");
-        for (std::uint32_t c = 0;
-             c < static_cast<std::uint32_t>(ProfileCategory::kCount); ++c)
-            nvtxDomainNameCategoryA(
-                d, c + 1,
-                std::string(category_name(static_cast<ProfileCategory>(c)))
-                    .c_str());
+inline nvtxDomainHandle_t domain() noexcept
+{
+    static auto* const handle = [] {
+        auto* const d = nvtxDomainCreateA("atomiverse");
+        for (std::uint32_t c = 0; c < static_cast<std::uint32_t>(ProfileCategory::kCount); ++c)
+            nvtxDomainNameCategoryA(d, c + 1, std::string(category_name(static_cast<ProfileCategory>(c))).c_str());
         return d;
     }();
     return handle;
@@ -54,14 +50,16 @@ inline nvtxDomainHandle_t domain() noexcept {
 /// @brief Register `text` as a domain string (build time: copies once).
 /// @param text Message, e.g. a profile key path.
 /// @return Handle for `Range` / `start` (null when no tool is attached).
-inline String register_string(const std::string& text) noexcept {
+inline String register_string(const std::string& text) noexcept
+{
     return nvtxDomainRegisterStringA(domain(), text.c_str());
 }
 
 /// @brief ARGB colour of a category, so a timeline groups by section.
 /// @param category Category.
 /// @return 0xAARRGGBB.
-inline std::uint32_t color(ProfileCategory category) noexcept {
+inline std::uint32_t color(ProfileCategory category) noexcept
+{
     constexpr std::uint32_t kColors[] = {
         0xFF4E79A7u, // pair
         0xFFF28E2Bu, // bond
@@ -82,8 +80,8 @@ inline std::uint32_t color(ProfileCategory category) noexcept {
 /// @param category Category (NVTX category id = enum value + 1).
 /// @param payload Int64 payload (the step for step ranges).
 /// @return Attributes.
-inline nvtxEventAttributes_t
-attributes(String message, ProfileCategory category, BigInt payload) noexcept {
+inline nvtxEventAttributes_t attributes(String message, ProfileCategory category, BigInt payload) noexcept
+{
     nvtxEventAttributes_t a{};
     a.version = NVTX_VERSION;
     a.size = NVTX_EVENT_ATTRIB_STRUCT_SIZE;
@@ -102,8 +100,8 @@ attributes(String message, ProfileCategory category, BigInt payload) noexcept {
 /// @param category Category.
 /// @param payload Int64 payload.
 /// @return Range id for `end`.
-inline RangeId start(String message, ProfileCategory category,
-                     BigInt payload = 0) noexcept {
+inline RangeId start(String message, ProfileCategory category, BigInt payload = 0) noexcept
+{
     const nvtxEventAttributes_t a = attributes(message, category, payload);
     return nvtxDomainRangeStartEx(domain(), &a);
 }
@@ -116,8 +114,8 @@ inline void end(RangeId id) noexcept { nvtxDomainRangeEnd(domain(), id); }
 /// @param message Registered message.
 /// @param category Category.
 /// @param payload Int64 payload.
-inline void push(String message, ProfileCategory category,
-                 BigInt payload = 0) noexcept {
+inline void push(String message, ProfileCategory category, BigInt payload = 0) noexcept
+{
     const nvtxEventAttributes_t a = attributes(message, category, payload);
     nvtxDomainRangePushEx(domain(), &a);
 }
@@ -126,20 +124,22 @@ inline void push(String message, ProfileCategory category,
 inline void pop() noexcept { nvtxDomainRangePop(domain()); }
 
 /// @brief RAII push/pop range on the calling thread.
-class Range {
+class Range
+{
   public:
     /// @brief Push a range; none for a null message (a site without a
     ///        registered name, e.g. while profiling is off).
     /// @param message Registered message.
     /// @param category Category.
     /// @param payload Int64 payload (the step for step ranges).
-    Range(String message, ProfileCategory category, BigInt payload = 0) noexcept
-        : pushed_(message != nullptr) {
+    Range(String message, ProfileCategory category, BigInt payload = 0) noexcept : pushed_(message != nullptr)
+    {
         if (pushed_)
             push(message, category, payload);
     }
     /// @brief Pop the range if one was pushed.
-    ~Range() {
+    ~Range()
+    {
         if (pushed_)
             pop();
     }
@@ -150,7 +150,7 @@ class Range {
     bool pushed_;
 };
 
-#else // ATV_GPU_HIP: annotations are a no-op (decision E3).
+#else // ATV_GPU_HIP: annotations are a no-op.
 
 using String = const void*;
 using RangeId = std::uint64_t;
@@ -159,7 +159,8 @@ inline RangeId start(String, ProfileCategory, BigInt = 0) noexcept { return 0; }
 inline void end(RangeId) noexcept {}
 inline void push(String, ProfileCategory, BigInt = 0) noexcept {}
 inline void pop() noexcept {}
-class Range {
+class Range
+{
   public:
     Range(String, ProfileCategory, BigInt = 0) noexcept {}
     Range(const Range&) = delete;
@@ -168,6 +169,4 @@ class Range {
 
 #endif
 
-} // namespace nvtx
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::nvtx

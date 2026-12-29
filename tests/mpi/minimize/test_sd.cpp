@@ -3,7 +3,8 @@
 
 using namespace ATV;
 
-TEST(SteepestDescent, BuildRejectsOneInvalidMobileMassOnEveryRank) {
+TEST(SteepestDescent, BuildRejectsOneInvalidMobileMassOnEveryRank)
+{
     atv_test::minimize::WorldContext world;
     cpu::Frame frame(1);
     frame.span(kAtom_mass)[0] = world.context.mpi_rank == 0 ? 0 : 1;

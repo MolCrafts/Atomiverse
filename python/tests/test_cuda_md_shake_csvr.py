@@ -1,24 +1,21 @@
 """SHAKE on X–H bonds together with species CSVR(types, bias="com") on
-``MD(device="cuda")``: each species' temperature, counted over the degrees of
-freedom the constraints leave, N_f = 3 N_g − 3 − (constraints owned by the
-group's atoms), settles at the setpoint.
+``MD(device="cuda")``: the thermostat counts N_f = 3 N_g − 3 − (constraints
+owned by the group's atoms), and the same random stream gives the CPU's
+kinetic and thermostat energies. The temperatures themselves are the
+``csvr-group-constraints`` row of ``regressions/test_ensemble.py``.
 
 64 X–H dimers (types 1, 2; one constrained bond each) and 64 free atoms
-(type 3), both groups at 50 K (one setpoint, so no heat flows between the
-groups and each must sit at it). Counting the dimer group over 3 N_g − 3
-would read ~17 % low, outside the 6 % band. The CPU run is identical (same
-random stream) and must agree.
+(type 3), both groups at 50 K.
 """
 
 from __future__ import annotations
 
-
+import molpy
 import numpy as np
 import pytest
-import molpy
-
-from atomiverse._binding import _cpp, extension_available
 from _domains import skip_module_unless
+from _precision import narrowed
+from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_MD")
 
@@ -39,7 +36,7 @@ _BOND = 1.09  # [Å]
 _MASS = {1: 12.011, 2: 1.008, 3: 6.94}
 
 
-def _mixture(seed: int = 5) -> "molpy.Frame":
+def _mixture(seed: int = 5) -> molpy.Frame:
     rng = np.random.default_rng(seed)
     pos, types, bonds = [], [], []
     for ix in range(_SIDE):
@@ -78,17 +75,7 @@ def _mixture(seed: int = 5) -> "molpy.Frame":
     return frame
 
 
-def _group_temperature(frame: "molpy.Frame", types, n_constraints: int) -> float:
-    a = frame["atoms"]
-    sel = np.isin(np.asarray(a["type_id"]), types)
-    m = np.asarray(a["mass"], dtype=np.float64)[sel]
-    v = np.stack([np.asarray(a[k], dtype=np.float64)[sel] for k in ("vx", "vy", "vz")], axis=1)
-    v = v - (m[:, None] * v).sum(axis=0) / m.sum()
-    dof = 3 * m.size - 3 - n_constraints
-    return float(np.sum(m[:, None] * v * v) * _MVV2E / (dof * _KB))
-
-
-def _bond_lengths(frame: "molpy.Frame") -> np.ndarray:
+def _bond_lengths(frame: molpy.Frame) -> np.ndarray:
     a = frame["atoms"]
     xyz = np.stack([np.asarray(a[k], dtype=np.float64) for k in "xyz"], axis=1)
     i = np.asarray(frame["bonds"]["atomi"], dtype=int)
@@ -98,7 +85,7 @@ def _bond_lengths(frame: "molpy.Frame") -> np.ndarray:
     return np.linalg.norm(d, axis=1)
 
 
-def _run(device: str):
+def _run(device: str) -> molpy.Frame:
     frame = _mixture()
     sim = MD(device=device, units="metal")
     sim.set_neighbor(NeighborList(8.5, 0.5))
@@ -109,28 +96,18 @@ def _run(device: str):
     sim.set_observer(shake)
     sim.set_thermostat(CSVR(50.0, 0.02, 0.001, 31, types=[1, 2], bias="com"))
     sim.set_thermostat(CSVR(50.0, 0.02, 0.001, 32, types=[3], bias="com"))
-    temps = []
-    for _ in range(80):
-        sim.run(frame, 25)
-        temps.append(
-            (
-                _group_temperature(frame, [1, 2], 64),
-                _group_temperature(frame, [1, 2], 0),
-                _group_temperature(frame, [3], 0),
-            )
-        )
-    return frame, np.asarray(temps[30:])
+    sim.run(frame, 50)
+    return frame
 
 
 @needs_cuda
-def test_shake_species_csvr_group_temperatures() -> None:
-    frame, late = _run("cuda")
-    np.testing.assert_allclose(_bond_lengths(frame), _BOND, rtol=0, atol=1e-6)
-    dimers, dimers_unconstrained, atoms = late.mean(axis=0)
-    assert abs(dimers - 50.0) < 0.06 * 50.0, dimers
-    assert abs(atoms - 50.0) < 0.06 * 50.0, atoms
-    # The constraint DOF matter: the same KE over 3 N_g − 3 reads low.
-    assert dimers_unconstrained < 0.9 * 50.0, dimers_unconstrained
-    # Same random stream on the CPU: the same trajectory.
-    _, cpu_late = _run("cpu")
-    np.testing.assert_allclose(late, cpu_late, rtol=1e-6)
+def test_shake_with_species_csvr_matches_the_cpu() -> None:
+    if narrowed("cuda", "integration"):
+        # FP32 positions cannot meet a constraint tolerance of 1e-8.
+        with pytest.raises(ValueError, match="tolerance is below the integration precision floor"):
+            _run("cuda")
+        return
+    cpu, cuda = _run("cpu"), _run("cuda")
+    np.testing.assert_allclose(_bond_lengths(cuda), _BOND, rtol=0, atol=1e-6)
+    np.testing.assert_allclose(cuda.meta["kinetic"], cpu.meta["kinetic"], rtol=1e-6)
+    np.testing.assert_allclose(cuda.meta["thermostat_energy"], cpu.meta["thermostat_energy"], rtol=1e-6)

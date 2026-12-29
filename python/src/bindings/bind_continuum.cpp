@@ -8,6 +8,7 @@
 
 #if defined(ATV_HAS_FEM) && defined(ATV_HAS_MD)
 
+#include "bind_modules.h"
 #include "molpy_frame_bridge.h"
 #include "result_array.h"
 
@@ -32,77 +33,69 @@
 namespace cpu = ATV::cpu;
 namespace fem = ATV::cpu::fem;
 
-namespace {
+namespace
+{
 
 /// Write the ties of `mesh` to a new block of a molpy.Frame. The block is made
 /// in Python because the C++ bridge writes one value per row only.
-void write_ties(const cpu::Frame& mesh, nb::object& frame) {
+void write_ties(const cpu::Frame& mesh, nb::object& frame)
+{
     const auto atom = mesh.span(cpu::kTieAtom);
     const auto nodes = mesh.span(cpu::kTieNodes);
     const auto weights = mesh.span(cpu::kTieWeights);
     const auto rows = static_cast<std::size_t>(mesh.block("ties").rows());
     const auto width = static_cast<std::size_t>(nodes.cols());
     const std::vector<std::int32_t> tag(atom.data(), atom.data() + rows);
-    const std::vector<std::uint64_t> node(nodes.data(),
-                                          nodes.data() + rows * width);
+    const std::vector<std::uint64_t> node(nodes.data(), nodes.data() + rows * width);
     const nb::object numpy = nb::module_::import_("numpy");
     const auto array = [&]<typename T>(const std::vector<T>& values) {
-        return numpy.attr("array")(nb::ndarray<nb::numpy, const T, nb::ndim<1>>(
-            values.data(), {values.size()}));
+        return numpy.attr("array")(nb::ndarray<nb::numpy, const T, nb::ndim<1>>(values.data(), {values.size()}));
     };
     nb::object block = nb::module_::import_("molpy").attr("Block")();
     block[cpu::kTieAtom.key] = array(tag);
     block[cpu::kTieNodes.key] = array(node).attr("reshape")(rows, width);
-    block[cpu::kTieWeights.key] =
-        to_matrix_array({weights.data(), rows * width}, rows, width);
+    block[cpu::kTieWeights.key] = to_matrix_array({weights.data(), rows * width}, rows, width);
     frame["ties"] = block;
 }
 
 } // namespace
 
-void bind_continuum(nb::module_& m) {
+void bind_continuum(nb::module_& m)
+{
     nb::class_<cpu::ContinuumTie, cpu::Component>(
         m, "ContinuumTie",
         "Springs between atoms and points of a solid: U = sum k |x_i - X_i|^2 "
         "/ 2. The block 'ties' of the frame says which atom is tied to which "
         "point (add_ties).")
-        .def(nb::init<double>(), nb::arg("stiffness"),
-             "stiffness k [energy/length^2] of each spring.")
-        .def_prop_ro("last_energy", &cpu::ContinuumTie::last_energy,
-                     "U [energy] at the last force evaluation.");
-    nb::class_<cpu::ElasticSolid, cpu::Component>(
-        m, "ElasticSolid",
-        "An elastic solid of finite elements that moves with the atoms tied "
-        "to it, by the timestep of the integrator.")
-        .def(nb::init<double>(), nb::arg("density"),
-             "density [mass/volume], or the mass per length for segments.")
+        .def(nb::init<double>(), nb::arg("stiffness"), "stiffness k [energy/length^2] of each spring.")
+        .def_prop_ro("last_energy", &cpu::ContinuumTie::last_energy, "U [energy] at the last force evaluation.");
+    nb::class_<cpu::ElasticSolid, cpu::Component>(m, "ElasticSolid",
+                                                  "An elastic solid of finite elements that moves with the atoms tied "
+                                                  "to it, by the timestep of the integrator.")
+        .def(nb::init<double>(), nb::arg("density"), "density [mass/volume], or the mass per length for segments.")
         .def("set_element", &cpu::ElasticSolid::set_element, nb::arg("element"))
-        .def("set_weak_form", &cpu::ElasticSolid::set_weak_form,
-             nb::arg("weak_form"))
+        .def("set_weak_form", &cpu::ElasticSolid::set_weak_form, nb::arg("weak_form"))
         .def_prop_ro("last_energy", &cpu::ElasticSolid::last_energy,
                      "Elastic energy less the work of the loads [energy] at "
                      "the last force evaluation.")
-        .def_prop_ro("last_kinetic_energy",
-                     &cpu::ElasticSolid::last_kinetic_energy,
+        .def_prop_ro("last_kinetic_energy", &cpu::ElasticSolid::last_kinetic_energy,
                      "Kinetic energy of the solid [energy] after the last "
                      "step.");
     m.def(
         "add_ties",
-        [](nb::object frame, const fem::Element& element,
-           const std::vector<ATV::TagInt>& atoms,
+        [](nb::object frame, const fem::Element& element, const std::vector<ATV::TagInt>& atoms,
            const std::vector<std::array<double, 3>>& points) {
             auto mesh = fem::from_molpy(*borrow_molpy_frame(frame), {});
             if (nb::cast<bool>(frame.attr("__contains__")("ties")))
-                throw std::invalid_argument(
-                    "add_ties: the frame already has ties");
+                throw std::invalid_argument("add_ties: the frame already has ties");
             std::vector<ATV::Vec3> at;
+            at.reserve(points.size());
             for (const auto& [x, y, z] : points)
                 at.emplace_back(x, y, z);
             cpu::add_ties(mesh, element, atoms, at);
             write_ties(mesh, frame);
         },
-        nb::arg("frame"), nb::arg("element"), nb::arg("atoms"),
-        nb::arg("points"),
+        nb::arg("frame"), nb::arg("element"), nb::arg("atoms"), nb::arg("points"),
         "Tie atoms, by tag, to points of the undeformed mesh: write the block "
         "'ties' with the shape functions around each point as weights. Rows "
         "count as tags where the atoms carry no column 'tag'.");

@@ -11,7 +11,7 @@
 /// same Driver/Component vocabulary as every other method. The plane-wave
 /// SCF loop lives inside the concrete method `cpu::pw::PW`, run through the
 /// one-pass `cpu::Evaluate` driver via the `cpu::single_point` helper — the
-/// same shape as the Gaussian methods (`cpu::scf::RHF{basis}.run(frame)`).
+/// same shape as the Gaussian methods (`cpu::scf::RHF{basis}.calc_energy(frame)`).
 ///
 /// Build:  -DATV_BUILD_PW=ON -DATV_BUILD_EXAMPLES=ON (needs FFTW3), target `09_pw`
 ///
@@ -30,6 +30,8 @@
 /// a `UpfPseudopotential` or a `GthPseudopotential`, and an empty path or
 /// name throws.
 
+#include <cstdio>
+#include <exception>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -38,19 +40,21 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 #include "atomiverse/cpu/scf/methods.h"
 
 using namespace ATV;
 
-namespace {
+namespace
+{
 
 /// @brief Silicon diamond structure: 2-atom fcc primitive cell.
 /// @param a Conventional cubic lattice constant [Å] (5.43 Å for Si).
 ///
 /// The two basis atoms sit at (0,0,0) and (a/4,a/4,a/4); the cell vectors
 /// are the fcc primitive vectors (a/2)(0,1,1), (a/2)(1,0,1), (a/2)(1,1,0).
-cpu::Frame make_silicon(double a) {
+cpu::Frame make_silicon(double a)
+{
     cpu::Frame f(2);
     f.span(ATV::kAtom_atomic_number)[0] = 14; // Si, Z = 14
     f.span(ATV::kAtom_atomic_number)[1] = 14;
@@ -80,7 +84,9 @@ cpu::Frame make_silicon(double a) {
 
 } // namespace
 
-int main(int argc, char** argv) {
+int main(int argc, char** argv)
+try
+{
     // A plane-wave run has no default pseudopotential. With no argument this
     // uses the in-tree analytic GTH parameterization for silicon; pass a UPF
     // file path to use that instead.
@@ -89,10 +95,7 @@ int main(int argc, char** argv) {
 
     std::cout << "=== Silicon (diamond) / plane-wave PBE ===\n"
               << "Cell: 2-atom fcc primitive, a = 5.43 Angstrom\n"
-              << "Pseudopotential: "
-              << (upf_path.empty() ? gth_name + " (analytic, in-tree)"
-                                   : upf_path)
-              << "\n\n";
+              << "Pseudopotential: " << (upf_path.empty() ? gth_name + " (analytic, in-tree)" : upf_path) << "\n\n";
 
     auto frame = make_silicon(5.43);
 
@@ -100,25 +103,19 @@ int main(int argc, char** argv) {
     //
     // pseudopotential : UPF file or in-tree GTH parameter set (exactly one).
     // ecut_ry  : plane-wave kinetic-energy cutoff [Ry]. Larger = more plane
-    //            waves = more complete basis. 15 Ry / k_mesh=2 keeps this
+    //            waves = more complete basis. 15 Ry on a 2x2x2 mesh keeps this
     //            tutorial fast (seconds); production silicon uses ~30 Ry and
     //            a denser k-mesh.
-    // k_mesh   : Monkhorst-Pack Brillouin-zone sampling (k_mesh^3 points).
+    // k_points : Monkhorst-Pack Brillouin-zone sampling, here centered on Gamma.
     // tol      : SCF convergence tolerance on the density change.
     constexpr double kEcutRy = 15.0;
-    constexpr int kKMesh = 2;
     cpu::pw::PW pw =
         upf_path.empty()
-            ? cpu::pw::PW{{std::make_shared<cpu::pw::GthPseudopotential>(
-                              molrs::Element::Si, gth_name)},
-                          kEcutRy,
-                          kKMesh}
-            : cpu::pw::PW{
-                  {std::make_shared<cpu::pw::UpfPseudopotential>(upf_path)},
-                  kEcutRy,
-                  kKMesh};
-    pw.tol = 1e-6;
-    pw.max_iter = 50;
+            ? cpu::pw::PW{{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, gth_name)}, kEcutRy}
+            : cpu::pw::PW{{std::make_shared<cpu::pw::UpfPseudopotential>(upf_path)}, kEcutRy};
+    pw.set_k_points({.mesh = {2, 2, 2}, .gamma_centered = true});
+    pw.set_convergence(1e-6);
+    pw.set_max_iter(50);
 
     // ── Run it through the one-pass Evaluate driver ───────────────────
     //
@@ -130,18 +127,23 @@ int main(int argc, char** argv) {
 
     const auto& result = pw.last_result();
 
-    std::cout << std::boolalpha << "Converged:    " << result.converged << " ("
-              << result.iterations << " iterations)\n"
-              << std::fixed << std::setprecision(6)
-              << "E_total:      " << result.energy << " Ry\n"
+    std::cout << std::boolalpha << "Converged:    " << result.converged << " (" << result.iterations << " iterations)\n"
+              << std::fixed << std::setprecision(6) << "E_total:      " << result.energy << " Ry\n"
               << "E_total:      " << result.energy_ha << " Hartree\n"
               << "E_total:      " << frame.meta.get(ATV::kEnergy) << " eV\n";
 
     if (upf_path.empty())
+    {
         std::cout << "\nNote: re-run against a UPF file to compare "
                      "pseudopotentials, e.g.\n"
                      "  ./09_pw tests/data/pw/Si_lda_nc.upf\n";
+    }
 
     std::cout << "\n=== Done ===\n";
     return 0;
+}
+catch (const std::exception& e)
+{
+    std::fprintf(stderr, "%s\n", e.what());
+    return 1;
 }

@@ -5,7 +5,8 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cstdint>
 
-namespace ATV::cuda::warp {
+namespace ATV::cuda::warp
+{
 
 #ifdef ATV_GPU_HIP
 using Mask = unsigned long long;
@@ -19,16 +20,13 @@ inline constexpr int kSubgroupSize = 32;
 using SubgroupMask = std::uint32_t;
 inline constexpr SubgroupMask kFullSubgroup = ~SubgroupMask{0};
 
-__device__ __forceinline__ auto subgroup() {
-    return cooperative_groups::tiled_partition<kSubgroupSize>(
-        cooperative_groups::this_thread_block());
+__device__ __forceinline__ auto subgroup()
+{
+    return cooperative_groups::tiled_partition<kSubgroupSize>(cooperative_groups::this_thread_block());
 }
 
-__device__ __forceinline__ Mask full_mask() {
-    return Mask(~Mask{0}) >> (sizeof(Mask) * 8 - hardware_width());
-}
-
-__device__ __forceinline__ int subgroup_offset() {
+__device__ __forceinline__ int subgroup_offset()
+{
 #ifdef ATV_GPU_HIP
     return (threadIdx.x % hardware_width()) & ~(kSubgroupSize - 1);
 #else
@@ -36,20 +34,15 @@ __device__ __forceinline__ int subgroup_offset() {
 #endif
 }
 
-__device__ __forceinline__ Mask subgroup_mask() {
-    return Mask{kFullSubgroup} << subgroup_offset();
-}
+__device__ __forceinline__ Mask subgroup_mask() { return Mask{kFullSubgroup} << subgroup_offset(); }
 
-__host__ __device__ constexpr int subgroups_per_block(int block) {
-    return (block + kSubgroupSize - 1) / kSubgroupSize;
-}
+__host__ __device__ constexpr int subgroups_per_block(int block) { return (block + kSubgroupSize - 1) / kSubgroupSize; }
 
-__host__ __device__ constexpr SubgroupMask lane_bit(int lane) {
-    return SubgroupMask{1} << lane;
-}
+__host__ __device__ constexpr SubgroupMask lane_bit(int lane) { return SubgroupMask{1} << lane; }
 
 template <class T>
-__device__ __forceinline__ T shuffle(T value, int lane) {
+__device__ __forceinline__ T shuffle(T value, int lane)
+{
 #ifdef ATV_GPU_HIP
     return __shfl_sync(subgroup_mask(), value, lane, kSubgroupSize);
 #else
@@ -61,18 +54,21 @@ __device__ __forceinline__ T shuffle(T value, int lane) {
 // subgroup width isolates the two clusters in a wavefront without a sync mask.
 #ifdef ATV_GPU_HIP
 template <class T>
-__device__ __forceinline__ T shuffle_converged(T value, int lane) {
+__device__ __forceinline__ T shuffle_converged(T value, int lane)
+{
     return __shfl(value, lane, kSubgroupSize);
 }
 #else
 template <class T>
-__device__ __forceinline__ T shuffle_converged(T value, int lane) {
+__device__ __forceinline__ T shuffle_converged(T value, int lane)
+{
     return shuffle(value, lane);
 }
 #endif
 
 template <class T>
-__device__ __forceinline__ T shuffle_down(T value, int delta) {
+__device__ __forceinline__ T shuffle_down(T value, int delta)
+{
 #ifdef ATV_GPU_HIP
     return __shfl_down_sync(subgroup_mask(), value, delta, kSubgroupSize);
 #else
@@ -80,7 +76,8 @@ __device__ __forceinline__ T shuffle_down(T value, int delta) {
 #endif
 }
 
-__device__ __forceinline__ void sync() {
+__device__ __forceinline__ void sync()
+{
 #ifdef ATV_GPU_HIP
     subgroup().sync();
 #else
@@ -88,34 +85,34 @@ __device__ __forceinline__ void sync() {
 #endif
 }
 
-__device__ __forceinline__ bool any(bool predicate) {
-    return __any_sync(subgroup_mask(), predicate);
+__device__ __forceinline__ bool any(bool predicate)
+{
+    return __any_sync(subgroup_mask(), static_cast<int>(predicate)) != 0;
 }
 
-__device__ __forceinline__ SubgroupMask ballot(bool predicate) {
-    return static_cast<SubgroupMask>(__ballot_sync(subgroup_mask(), predicate)
-                                     >> subgroup_offset());
+__device__ __forceinline__ SubgroupMask ballot(bool predicate)
+{
+    return static_cast<SubgroupMask>(__ballot_sync(subgroup_mask(), static_cast<int>(predicate)) >> subgroup_offset());
 }
 
-__device__ __forceinline__ int popcount(SubgroupMask mask) {
-    return __popc(mask);
-}
+__device__ __forceinline__ int popcount(SubgroupMask mask) { return __popc(mask); }
 
-__device__ __forceinline__ int first_set(SubgroupMask mask) {
-    return __ffs(static_cast<int>(mask));
-}
+__device__ __forceinline__ int first_set(SubgroupMask mask) { return __ffs(static_cast<int>(mask)); }
 
 #ifdef ATV_GPU_HIP
 template <class T>
-struct Min {
+struct Min
+{
     __device__ T operator()(T a, T b) const { return b < a ? b : a; }
 };
 template <class T>
-struct Max {
+struct Max
+{
     __device__ T operator()(T a, T b) const { return a < b ? b : a; }
 };
 template <class T>
-struct BitOr {
+struct BitOr
+{
     __device__ T operator()(T a, T b) const { return a | b; }
 };
 #else
@@ -128,7 +125,8 @@ using BitOr = cooperative_groups::bit_or<T>;
 #endif
 
 template <class Group, class T, class Op>
-__device__ __forceinline__ T reduce(const Group& subgroup, T value, Op op) {
+__device__ __forceinline__ T reduce(const Group& subgroup, T value, Op op)
+{
 #ifdef ATV_GPU_HIP
     for (int delta = kSubgroupSize / 2; delta > 0; delta /= 2)
         value = op(value, __shfl_xor(value, delta, kSubgroupSize));

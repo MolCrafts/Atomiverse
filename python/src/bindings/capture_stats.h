@@ -10,7 +10,8 @@
 /// @brief The driver's capture-buffer accounting as a dict with the keys of
 ///        a `*.mrec` store's `status.buffer` section plus `capacity` and
 ///        `captures`.
-inline nanobind::dict capture_stats_dict(const ATV::CaptureStats& s) {
+inline nanobind::dict capture_stats_dict(const ATV::CaptureStats& s)
+{
     nanobind::dict d;
     d["budget_bytes"] = s.budget_bytes;
     d["frame_bytes"] = s.frame_bytes;

@@ -1,7 +1,0 @@
-chapter = "electrodes.md"
-label = "Full 2D-PBC Ewald electrochemical cell"
-scope = "Globally neutral Gaussian ConstPotBO, open normal axis and point ions."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Closed-form Parry pins and public MD replay in regressions/md/electrode-ewald-2d. No live benchmark row."

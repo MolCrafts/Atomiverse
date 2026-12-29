@@ -8,23 +8,30 @@
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/minimize/internal/step_parameters.h"
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV::cpu::minimizer
+{
 
-IsotropicCellRelax::IsotropicCellRelax(double target, double alpha)
-    : P_target(target), alpha0(alpha) {
-    if (!(alpha > 0.0) || !std::isfinite(alpha) || !std::isfinite(P_target))
-        throw std::invalid_argument(
-            "IsotropicCellRelax: finite target pressure and positive finite "
-            "alpha required");
+IsotropicCellRelax::IsotropicCellRelax(double P_target, double alpha) : P_target_(P_target)
+{
+    ATV::minimizer::internal::require_target_pressure("IsotropicCellRelax", P_target);
+    set_cell_step(alpha);
 }
 
-double IsotropicCellRelax::pressure_from_frame_(const Frame& f) const {
+void IsotropicCellRelax::set_cell_step(double alpha0, double max_scale, std::optional<double> bulk_mod)
+{
+    ATV::minimizer::internal::require_cell_step("IsotropicCellRelax", alpha0, max_scale, bulk_mod);
+    alpha0_ = alpha0;
+    max_scale_ = max_scale;
+    bulk_mod_ = bulk_mod;
+}
+
+double IsotropicCellRelax::pressure_from_frame_(const Frame& f) const
+{
     // kStress is the extensive Voigt virial [eV] for every producer, so
     // P = tr(W)/(3V) unconditionally. Kinetic neglected for 0 K geometry
     // optimization (it lives on kStressKinetic).
@@ -34,7 +41,8 @@ double IsotropicCellRelax::pressure_from_frame_(const Frame& f) const {
     return tr / (3.0 * V);
 }
 
-void IsotropicCellRelax::build(const BuildContext& ctx) {
+void IsotropicCellRelax::build(const BuildContext& ctx)
+{
     internal::require_unconstrained_cell(ctx.frame);
     pressure_ = 0;
     p_residual_ = 0;
@@ -45,68 +53,64 @@ void IsotropicCellRelax::build(const BuildContext& ctx) {
     has_prev_ = false;
 }
 
-void IsotropicCellRelax::launch(const LaunchContext& ctx) {
+void IsotropicCellRelax::launch(const LaunchContext& ctx)
+{
     // 1 eV/Å³ in the run's style unless the caller chose a modulus.
-    const double bulk = units::resolve_style_default(
-        bulk_mod, ctx.runtime.units.ev_per_cubic_angstrom());
+    const double bulk = bulk_mod_.value_or(ctx.runtime.units.ev_per_cubic_angstrom());
     require_finite_forces(ctx);
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     // Reject bad input collectively before changing the cell or any private
     // history. In particular, min/max must never hide a NaN pressure as a cap.
-    double invalid =
-        !std::isfinite(P_target) || !(alpha0 > 0.0) || !std::isfinite(alpha0)
-        || !(max_scale >= 0.0 && max_scale < 1.0) || !(bulk > 0.0)
-        || !std::isfinite(bulk) || internal::invalid_cell_state(ctx);
+    auto invalid = static_cast<double>(internal::invalid_cell_state(ctx));
     for (double stress : f.meta.get(kStress))
+    {
         if (!std::isfinite(stress))
             invalid = 1;
-    // In the run's pressure unit (LAMMPS fix box/relax: × nktv2p).
-    const double pressure =
-        invalid ? 0.0
-                : pressure_from_frame_(f) * ctx.runtime.units.pressure.scale();
-    const double residual = pressure - P_target;
-    const double ds_unclamped = invalid ? 0.0 : alpha0 * residual / bulk;
-    if (!std::isfinite(pressure) || !std::isfinite(residual)
-        || !std::isfinite(ds_unclamped))
+    }
+    // In the run's pressure unit (× nktv2p).
+    const double pressure = (invalid != 0.0) ? 0.0 : pressure_from_frame_(f) * ctx.runtime.units.pressure.scale();
+    const double residual = pressure - P_target_;
+    const double ds_unclamped = (invalid != 0.0) ? 0.0 : alpha0_ * residual / bulk;
+    if (!std::isfinite(pressure) || !std::isfinite(residual) || !std::isfinite(ds_unclamped))
         invalid = 1;
     if (global_max(ctx, invalid) != 0)
-        throw std::runtime_error(
-            "IsotropicCellRelax: invalid parameters, volume, or pressure");
+        throw std::runtime_error("IsotropicCellRelax: invalid state, volume, or pressure");
 
-    if (ctx.at(ATV::minimizer::Phase::search_direction)) {
+    if (ctx.at(ATV::minimizer::Phase::search_direction))
+    {
         pressure_ = pressure;
         p_residual_ = std::fabs(residual);
         // Positive pressure (compressed) → expand: s > 1 when P > P_target.
-        const double ds =
-            std::max(-max_scale, std::min(max_scale, ds_unclamped));
+        const double ds = std::max(-max_scale_, std::min(max_scale_, ds_unclamped));
         scale_step_ = 1.0 + ds;
         ++step_;
         return;
     }
 
-    if (ctx.at(ATV::minimizer::Phase::line_search)) {
+    if (ctx.at(ATV::minimizer::Phase::line_search))
+    {
         const double scale = step_ > 0 ? scale_step_ : 1.0;
-        if (global_max(ctx,
-                       (!(scale > 0.0) || !std::isfinite(scale)) ? 1.0 : 0.0)
-            != 0)
+        if (global_max(ctx, (!(scale > 0.0) || !std::isfinite(scale)) ? 1.0 : 0.0) != 0)
             throw std::runtime_error("IsotropicCellRelax: invalid scale");
         auto x = f.span(kAtom_x);
         auto y = f.span(kAtom_y);
         auto z = f.span(kAtom_z);
-        double max_disp = 0, sum_d2 = 0;
-        for (int i = 0; i < n; ++i) {
+        double max_disp = 0;
+        double sum_d2 = 0;
+        for (int i = 0; i < n; ++i)
+        {
             const double dx = (scale - 1) * x[i];
             const double dy = (scale - 1) * y[i];
             const double dz = (scale - 1) * z[i];
             x[i] += dx;
             y[i] += dy;
             z[i] += dz;
-            max_disp = std::max(
-                max_disp, std::max({std::abs(dx), std::abs(dy), std::abs(dz)}));
+            max_disp = std::max({max_disp, std::abs(dx), std::abs(dy), std::abs(dz)});
             sum_d2 += dx * dx + dy * dy + dz * dz;
         }
-        if (scale != 1.0) {
+        if (scale != 1.0)
+        {
             f.box.scale_isotropic(scale);
             // Invalidate the old halo; the force boundary rebuilds neighbors
             // and recreates ghosts from the affinely moved owners.
@@ -121,16 +125,19 @@ void IsotropicCellRelax::launch(const LaunchContext& ctx) {
         return;
     }
 
-    if (ctx.at(ATV::minimizer::Phase::convergence_check)) {
+    if (ctx.at(ATV::minimizer::Phase::convergence_check))
+    {
         pressure_ = pressure;
         p_residual_ = std::fabs(residual);
         const double energy = f.meta.get(kEnergy);
         const double dE = has_prev_ ? std::fabs(energy - energy_prev_) : 1e30;
-        double max_force = 0, sum_f2 = 0;
+        double max_force = 0;
+        double sum_f2 = 0;
         const auto fx = f.span(kAtom_fx);
         const auto fy = f.span(kAtom_fy);
         const auto fz = f.span(kAtom_fz);
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             const double f2 = fx[i] * fx[i] + fy[i] * fy[i] + fz[i] * fz[i];
             max_force = std::max(max_force, std::sqrt(f2));
             sum_f2 += f2;
@@ -140,7 +147,8 @@ void IsotropicCellRelax::launch(const LaunchContext& ctx) {
         global_sum(ctx, sums, 2);
         // These metrics retain their physical units even for a cell-only step.
         // PressureConverged/StressConverged judge the Frame stress separately.
-        if (ConvergenceMetrics* m = ctx.runtime.loop.metrics) {
+        if (ConvergenceMetrics* m = ctx.runtime.loop.metrics)
+        {
             m->energy = energy;
             m->max_force = max_force;
             m->rms_force = std::sqrt(sums[0] / (3 * std::max(sums[1], 1.0)));
@@ -154,6 +162,4 @@ void IsotropicCellRelax::launch(const LaunchContext& ctx) {
     }
 }
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

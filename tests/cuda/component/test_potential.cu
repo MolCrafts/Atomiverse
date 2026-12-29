@@ -10,24 +10,20 @@
 
 #include "atomiverse/cuda/component/potential.cuh"
 
-namespace {
+namespace
+{
 
-class ProbeStub : public ATV::cuda::Potential {
+class ProbeStub : public ATV::cuda::Potential
+{
   public:
-    std::string name() const override { return "probe_stub"; }
+    [[nodiscard]] std::string name() const override { return "probe_stub"; }
     void launch(const ATV::cuda::LaunchContext& ctx) override { (void)ctx; }
 };
 
 } // namespace
 
-TEST(Potential, ProvidesEnergyReturnsTrue) {
-    EXPECT_TRUE(ProbeStub{}.provides_energy());
-}
+TEST(Potential, ProvidesEnergyReturnsTrue) { EXPECT_TRUE(ProbeStub{}.provides_energy()); }
 
-TEST(Potential, ProvidesForceReturnsTrue) {
-    EXPECT_TRUE(ProbeStub{}.provides_force());
-}
+TEST(Potential, ProvidesForceReturnsTrue) { EXPECT_TRUE(ProbeStub{}.provides_force()); }
 
-TEST(Potential, ProfileCategoryIsPair) {
-    EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::pair);
-}
+TEST(Potential, ProfileCategoryIsPair) { EXPECT_EQ(ProbeStub{}.profile_category(), ATV::ProfileCategory::pair); }

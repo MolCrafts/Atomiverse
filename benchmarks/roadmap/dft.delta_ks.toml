@@ -1,7 +1,0 @@
-chapter = "dft.md"
-label = "UKS ΔKS frozen IMOM"
-scope = "Single alpha promotions with LSDA on water and acetone."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "PySCF 2.15.1 pins and public replay in regressions/scf/uks/delta-ks await live benchmark migration."

@@ -17,15 +17,14 @@
 using namespace ATV;
 using namespace ATV::cpu::vib;
 
-TEST(Phonon, BuildAcceptsGpwEvaluatorWithoutNeighborList) {
-    const cpu::gpw::Kind Si{
-        molrs::Element::Si,
-        cpu::gpw::GaussianBasis(molrs::Element::Si, "DZVP-MOLOPT-GTH"),
-        cpu::gpw::GthPotential(molrs::Element::Si, "GTH-PBE-q4")};
+TEST(Phonon, BuildAcceptsGpwEvaluatorWithoutNeighborList)
+{
+    const cpu::gpw::Kind Si{molrs::Element::Si, cpu::gpw::GaussianBasis(molrs::Element::Si, "DZVP-MOLOPT-GTH"),
+                            cpu::gpw::GthPotential(molrs::Element::Si, "GTH-PBE-q4")};
     cpu::gpw::GpwDft dft{{Si}, /*cutoff_ry=*/150.0, cpu::xc::XCType::PADE};
-    dft.max_iter = 20;
-    dft.tol = 1e-6;
-    dft.mix = 0.4;
+    dft.set_max_iter(20);
+    dft.set_convergence(1e-6);
+    dft.set_mixing(0.4);
     cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/true);
 
     Phonon phonon(1, 1, 1);

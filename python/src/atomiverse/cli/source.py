@@ -13,13 +13,10 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 from atomiverse.cli.config import ConfigError
 
-_VERSION_RE = re.compile(
-    r'(?m)^__version__\s*=\s*["\']([^"\']+)["\']\s*$'
-)
+_VERSION_RE = re.compile(r'(?m)^__version__\s*=\s*["\']([^"\']+)["\']\s*$')
 
 
 @dataclass(frozen=True)
@@ -58,8 +55,7 @@ def package_version() -> str:
         return __version__
     except Exception as exc:  # pragma: no cover
         raise ConfigError(
-            "cannot determine atomiverse version "
-            "(package not installed and __version__ unavailable)"
+            "cannot determine atomiverse version (package not installed and __version__ unavailable)"
         ) from exc
 
 
@@ -79,7 +75,7 @@ def read_source_version(python_dir: Path) -> str:
     return match.group(1)
 
 
-def resolve_source(src: str, *, version: Optional[str] = None) -> SourceSpec:
+def resolve_source(src: str, *, version: str | None = None) -> SourceSpec:
     """Resolve and version-check a local checkout.
 
     @param src: Checkout root (or its ``python/`` directory).
@@ -94,9 +90,7 @@ def resolve_source(src: str, *, version: Optional[str] = None) -> SourceSpec:
         raise ConfigError(f"--src path does not exist: {path}")
     root = path.parent if path.name == "python" else path
     python_dir = root / "python"
-    if not (root / "CMakeLists.txt").is_file() or not (
-        python_dir / "pyproject.toml"
-    ).is_file():
+    if not (root / "CMakeLists.txt").is_file() or not (python_dir / "pyproject.toml").is_file():
         raise ConfigError(
             f"--src does not look like an Atomiverse checkout: {path} "
             "(expected CMakeLists.txt and python/pyproject.toml)"

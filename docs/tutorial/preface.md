@@ -27,12 +27,13 @@ output to a defensible interpretation.
 
 ## Working through the book
 
-The five parts form a progression. Models and mathematics establish the
-language of the calculation. Classical motion introduces trajectories and
-statistical ensembles. Molecular electrons develops basis representations
-and electronic methods. Periodic and large systems extends the spatial
-and computational setting. Structure and measurement asks what geometries,
-spectra, charges, and other observables can tell us. The final comparison
+The chapters form a progression. Foundations establishes the language of
+the calculation. Hartree–Fock and density-functional theory develop basis
+representations and electronic methods, first for molecules and then for
+periodic systems; correlation and response extend them. Classical motion
+introduces trajectories and statistical ensembles. Structure and sampling
+asks what geometries, spectra, charges, and other observables can tell us.
+The final comparison
 chapter brings these ideas together without treating different models as
 interchangeable merely because they share a software interface.
 
@@ -40,8 +41,8 @@ You can follow the complete sequence or choose a route from the
 [reading guide](index.md). For a first trajectory, begin with the foundations
 and the argon example. For molecular electronic structure, proceed from
 basis sets to Hartree–Fock theory and self-consistency. Detailed execution
-internals are collected in a developer reference, reproduced as a print
-appendix, so they need not interrupt a first encounter with the physics.
+internals are collected in a [developer reference](../developer/cpu-workflow-reference.md),
+so they need not interrupt a first encounter with the physics.
 
 Try a derivation or a small check before making a calculation larger. Write
 down what you expect and why. If the result differs, first inspect the
@@ -58,24 +59,15 @@ An energy minimum does not by itself establish a stable phase; a quiet
 temperature trace does not establish the correct ensemble; agreement with
 one reference value does not validate every force or approximation.
 
-Existing code, numerical results, and figure data are retained as reference
-material. Some code fragments omit initialization or contain placeholders;
-they are not standalone programs. This editorial work does not constitute
-a new execution of the Atomiverse engine or its benchmarks. Use a complete
-example matching a recorded source revision, and report the inputs, units,
+Some code fragments omit initialization or contain placeholders;
+they are not standalone programs. Use a complete example from `examples/`,
+and report the source revision, inputs, units,
 uncertainty, and validation relevant to the conclusion you wish to draw.
 
-## A shared source
-
-The original Markdown files remain the authoritative chapters for both
-reading and revision. The print edition assembles them through `main.tex`,
-including their mathematical notation; it does not maintain a second set
-of authored LaTeX chapters. Code remains literal. Tables retain a text-first
-layout, interactive plots have an omission notice, and static image
-references currently contribute their alternative text rather than a figure.
+## Where to find the rest
 
 Installation belongs in the user guide, implementation details in the
 developer guide, and version-dependent capabilities in the method reports
 and roadmap. This separation helps the physical explanations remain useful
-as the software evolves. Source evidence, build instructions, and the
-chapter contract are recorded in the [maintenance guide](MAINTENANCE.md).
+as the software evolves. The source files, the site build, and the
+chapter contract are described in the [maintenance guide](MAINTENANCE.md).

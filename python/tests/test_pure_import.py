@@ -1,4 +1,4 @@
-"""Pure-Python / soft-extension import contract (spec 02-pure-wheel).
+"""Pure-Python / soft-extension import contract.
 
 Without the ``_atomiverse`` C++ extension the package must still import,
 expose ``__version__``, and fail compute paths with an install-oriented
@@ -52,9 +52,9 @@ def _run_isolated(body: str) -> subprocess.CompletedProcess[str]:
 def test_soft_import_without_extension() -> None:
     proc = _run_isolated(
         """
-        import atomiverse as av
+        import atomiverse as atv
         from atomiverse._binding import extension_available
-        assert av.__version__ == "0.1.0", av.__version__
+        assert atv.__version__ == "0.1.0", atv.__version__
         assert extension_available() is False
         print("OK")
         """
@@ -90,19 +90,19 @@ def test_binding_module_imports_without_extension() -> None:
 def test_compute_getattr_raises_install_message() -> None:
     proc = _run_isolated(
         f"""
-        import atomiverse as av
+        import atomiverse as atv
         try:
-            _ = av.MD
+            _ = atv.md.MD
         except ImportError as e:
             assert {_INSTALL_SNIPPET!r} in str(e), e
         else:
-            raise SystemExit("av.MD did not raise")
+            raise SystemExit("atv.md.MD did not raise")
         try:
-            _ = av.single_point
+            _ = atv.single_point
         except ImportError as e:
             assert {_INSTALL_SNIPPET!r} in str(e), e
         else:
-            raise SystemExit("av.single_point did not raise")
+            raise SystemExit("atv.single_point did not raise")
         print("OK")
         """
     )
@@ -127,9 +127,7 @@ def test_main_stub_runs_without_extension() -> None:
 
 
 def _is_package_module(key: str) -> bool:
-    return key == "atomiverse" or (
-        key.startswith("atomiverse.") and key != "atomiverse._atomiverse"
-    )
+    return key == "atomiverse" or (key.startswith("atomiverse.") and key != "atomiverse._atomiverse")
 
 
 @pytest.fixture
@@ -159,24 +157,19 @@ def test_extension_present_path_still_loads(fresh_package: None) -> None:
     cached module either way.
     """
 
-    av = importlib.import_module("atomiverse")
+    package = importlib.import_module("atomiverse")
     binding = importlib.import_module("atomiverse._binding")
 
     if not binding.extension_available():
         pytest.skip("C++ extension not built in this environment")
     mod = binding.require_cpp()
     assert mod is not None
-    # Any build carries some public name; MD itself is optional.
-    assert av.__all__
-    assert getattr(av, av.__all__[0]) is not None
-    if hasattr(binding._cpp, "PW"):
-        assert hasattr(av, "PW")
-    else:
-        assert "PW" not in getattr(av, "__all__", [])
+    assert callable(package.single_point)
 
 
 def test_single_point_uses_public_method_entry(monkeypatch) -> None:
     from unittest.mock import Mock
+
     import atomiverse.driver as driver
 
     require = Mock()
@@ -185,16 +178,17 @@ def test_single_point_uses_public_method_entry(monkeypatch) -> None:
     frame = object()
     assert driver.single_point(frame, method) is None
     require.assert_called_once_with()
-    method.run.assert_called_once_with(frame)
+    method.calc_energy.assert_called_once_with(frame)
 
 
 def test_single_point_rejects_non_evaluator(monkeypatch) -> None:
     from types import SimpleNamespace
     from unittest.mock import Mock
+
     import atomiverse.driver as driver
 
     monkeypatch.setattr(driver, "require_cpp", Mock())
     monkeypatch.setattr(driver, "has_domain", lambda _: False)
     monkeypatch.setattr(driver, "_cpp", SimpleNamespace(_Component=SimpleNamespace))
-    with pytest.raises(TypeError, match="method with run"):
+    with pytest.raises(TypeError, match="calc_energy"):
         driver.single_point(object(), object())

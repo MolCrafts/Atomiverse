@@ -6,8 +6,8 @@
 
 #include <vector>
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 class Frame;
 struct Context;
@@ -15,20 +15,10 @@ struct Context;
 /// @brief Compute the global DOF count `3N - 3 - n_constraints` and publish it on
 ///        `ctx.md.n_dof_global`.
 ///
-/// **Single owner.** Five sites used to hardcode `3N - 3` for themselves (Thermo,
-/// InitVelocity, NoseHoover, NoseHooverNH, FixCSVR). That formula stops being true
-/// the moment anything is constrained, and the failure is silent: rigid water would
-/// report a temperature ~33 % low, and every thermostat would drive the system to
-/// the wrong setpoint, because a thermostat's target kinetic energy is
-/// `Ndof kB T / 2`.
+/// Thermo, InitVelocity and the thermostats all read this count.
 ///
-/// Called by `Driver::setup_pass()` between `set_frame()` and
-/// `build_components()`. That ordering is load-bearing — thermostats cache Ndof in
-/// their own `build()`, so a count published any later would be ignored by exactly
-/// the components that most need it.
-///
-/// Lives in a `.cpp` rather than in the `Driver` template so the driver header
-/// stays free of `<mpi.h>`.
+/// Called by `Driver::setup_pass()` between `set_frame()` and `build_components()`: thermostats cache
+/// Ndof in their own `build()`.
 ///
 /// @param ctx Execution context; `ctx.md.n_dof_global` is written.
 /// @param frame Bound system state (supplies the local atom count).
@@ -46,8 +36,6 @@ void publish_global_dof(Context& ctx, const Frame& frame, int n_constraints);
 ///        while `ctx` is used (the view points into it).
 /// @param known False when the tallies could not be formed (no `type`
 ///        column with constraints present); published as unknown.
-void publish_constraints_by_type(Context& ctx, std::vector<BigInt>& tallies,
-                                 bool known);
+void publish_constraints_by_type(Context& ctx, std::vector<BigInt>& tallies, bool known);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -10,11 +10,11 @@
 ///   triplet: \(K_{ia,jb} = (ia|f_{\alpha\alpha}-f_{\alpha\beta}|jb)\)
 ///
 /// K enters both A and B, so (A+B) gains 2K and (A−B) is unchanged. The
-/// kernel is the directional derivative of \(V^{\mathrm{xc}}_\alpha\) along
-/// the transition density (\(\delta P_\beta = \pm\delta P_\alpha\)), which
-/// is what PySCF `tdscf.rks` contracts; every built-in semi-local functional
-/// (LDA and GGA, including the semi-local part of a global hybrid) uses the
-/// same path. The AO-on-grid basis is built once per kernel.
+/// kernel is the directional derivative of \(V^{\mathrm{xc}}_\alpha\) along the
+/// transition density (\(\delta P_\beta = \pm\delta P_\alpha\)); every built-in
+/// semi-local functional (LDA and GGA, including the semi-local part of a
+/// global hybrid) uses the same path. The AO-on-grid basis is built once per
+/// kernel.
 #pragma once
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
@@ -25,13 +25,12 @@
 #include "atomiverse/cpu/scf/xc_grid_engine.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// @brief Matrix-free \(f^{\mathrm{xc}}\) kernel K of one excitation channel.
-class XcResponseKernel {
+class XcResponseKernel
+{
   public:
     /// @brief Bind a converged closed-shell determinant and its KS grid.
     /// @param det  Restricted determinant with integer occupations.
@@ -41,30 +40,30 @@ class XcResponseKernel {
     /// @param ch   Singlet or triplet spin adaptation.
     /// @throws std::invalid_argument on an unrestricted determinant, an
     ///         empty shell list or a custom functional (no fallback).
-    XcResponseKernel(const SlaterDeterminant& det, const IntegralView& pack,
-                     xc::XCType xc, const MolecularGrid& grid, Channel ch);
+    XcResponseKernel(const SlaterDeterminant& det, const IntegralView& pack, xc::XCType xc, MolecularGrid grid,
+                     Channel ch);
 
     /// @brief Rotation-space dimension n_occ·n_virt.
     /// @return n_ov (dimensionless count).
-    int n_ov() const { return no_ * nv_; }
+    [[nodiscard]] int n_ov() const { return no_ * nv_; }
 
     /// @brief K·v for one trial vector (composite index a·n_occ + i).
     /// @param v Trial amplitudes, length n_ov (dimensionless).
     /// @return K·v [Hartree].
     /// @throws std::invalid_argument when v.size() != n_ov().
-    RealVector apply(const RealVector& v) const;
+    [[nodiscard]] RealVector apply(const RealVector& v) const;
 
     /// @brief Explicit symmetric K from blockwise grid contractions.
     /// @param pairs Ordered rotation subset. Empty uses all rotations.
     /// @return Symmetric matrix on the retained rotations [Hartree].
-    RealMatrix dense(std::span<const Transition> pairs = {}) const;
+    [[nodiscard]] RealMatrix dense(std::span<const Transition> pairs = {}) const;
 
   private:
-    struct GridResponse {
+    struct GridResponse
+    {
         std::vector<double> mo, hessian;
     };
-    void linearize(const XCGridBasis::Block& block, std::vector<double>& coeff,
-                   GridResponse& response) const;
+    void linearize(const XCGridBasis::Block& block, std::vector<double>& coeff, GridResponse& response) const;
     std::vector<GridResponse> local_;
     xc::BuiltinXc functional_;
     MolecularGrid grid_;
@@ -77,7 +76,4 @@ class XcResponseKernel {
     int nv_ = 0;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -4,7 +4,8 @@
 #include <span>
 #include <vector>
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 class Frame;
 
 /// @brief Noniterative Hirshfeld charges with neutral Gaussian proatoms.
@@ -19,7 +20,5 @@ class Frame;
 /// @param beta Positive finite exponents in bohr⁻² indexed by atomic number
 /// (index zero and absent species are unused).
 /// @return Net charges in local Frame order and charge units (e if unannotated).
-std::vector<double> hirshfeld_charge(const Frame& frame,
-                                     const DensityGrid& grid,
-                                     std::span<const double> beta);
+std::vector<double> hirshfeld_charge(const Frame& frame, const DensityGrid& grid, std::span<const double> beta);
 } // namespace ATV::cpu

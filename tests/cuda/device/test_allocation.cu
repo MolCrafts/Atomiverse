@@ -11,7 +11,8 @@
 
 using namespace ATV;
 
-TEST(Allocation, DeviceMallocCountsIntoOpenScope) {
+TEST(Allocation, DeviceMallocCountsIntoOpenScope)
+{
     double* outside = nullptr;
     ATV_CUDA_CHECK(cuda::device_malloc(&outside, 64)); // no scope: uncounted
     cuda::AllocationTally tally;
@@ -31,8 +32,10 @@ TEST(Allocation, DeviceMallocCountsIntoOpenScope) {
     cudaFree(b);
 }
 
-TEST(AllocationScope, DestructorAddsTallyToInterruptedScope) {
-    cuda::AllocationTally outer, inner;
+TEST(AllocationScope, DestructorAddsTallyToInterruptedScope)
+{
+    cuda::AllocationTally outer;
+    cuda::AllocationTally inner;
     char* p = nullptr;
     char* q = nullptr;
     {

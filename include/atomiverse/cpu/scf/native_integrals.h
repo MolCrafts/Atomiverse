@@ -9,20 +9,19 @@
 ///
 /// For direct-SCF Fock building, prefer the shell-block interface:
 ///   ShellBlock + eri_block() amortize Boys/R-table computation across all
-///   angular combinations in a shell-block quartet (libcint/PySCF approach).
+///   angular combinations in a shell-block quartet.
 ///
 /// Integral matrices are private method workspace (`internal::IntegralWorkspace`);
 /// public code uses concrete methods (`RHF` / …) with Frame only.
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace native {
+namespace ATV::cpu::scf::native
+{
 
 /// @brief Contracted Gaussian shell (s and p type), single-AO view.
-/// Used for one-electron integrals and legacy direct-SCF.
-struct Shell {
+/// Used for one-electron integrals.
+struct Shell
+{
     int n_prim;          ///< Number of primitive Gaussians.
     const double* alpha; ///< Exponents [n_prim].
     const double* coeff; ///< Normalized contraction coefficients [n_prim].
@@ -31,7 +30,7 @@ struct Shell {
     int cart;            ///< Cartesian component: s->0, p->0=x,1=y,2=z.
 };
 
-/// @brief Shell block for shell-level ERI computation (libcint/PySCF approach).
+/// @brief Shell block for shell-level ERI computation.
 ///
 /// Represents all Cartesian AOs of a single angular-momentum shell:
 ///   l=0 (s): n_cart=1, function 0 = (0,0,0)
@@ -43,8 +42,9 @@ struct Shell {
 ///
 /// @see eri_block
 /// @see cpu::scf::ShellBlockPairList
-struct ShellBlock {
-    int n_prim; ///< Number of primitive Gaussians (same for all AOs in this shell).
+struct ShellBlock
+{
+    int n_prim;          ///< Number of primitive Gaussians (same for all AOs in this shell).
     const double* alpha; ///< Exponents [n_prim].
     const double* coeff; ///< Normalized contraction coefficients [n_prim].
     double center[3];    ///< Shell center in Bohr [x, y, z].
@@ -54,25 +54,20 @@ struct ShellBlock {
 };
 
 /// @brief Atom descriptor for nuclear attraction integrals.
-struct Atom {
+struct Atom
+{
     int Z;         ///< Atomic number (nuclear charge).
     double pos[3]; ///< Position in Bohr [x, y, z].
 };
 
 // ── Utility ───────────────────────────────────────────────────────────
 
-/// @brief GTO normalization (libcint convention). Delegates to ATV::gto_norm.
-/// @param l     Angular momentum quantum number.
-/// @param alpha Gaussian exponent.
-/// @return Normalization factor.
-double gto_norm(int l, double alpha);
-
 /// @brief Physical GTO normalization for s-type. Delegates to ATV::phys_norm_s.
 /// @param alpha Gaussian exponent.
 /// @return Normalization factor (2*alpha/pi)^{3/4}.
 double phys_norm(double alpha);
 
-/// @brief Physical normalization for d-type (l=2) Gaussians (libcint convention).
+/// @brief Physical normalization for d-type (l=2) Gaussians.
 /// @param alpha Exponent.
 /// @return Shared normalization factor for all six Cartesian d AOs.
 double phys_norm_d(double alpha);
@@ -82,15 +77,14 @@ double phys_norm_d(double alpha);
 /// @return Normalization factor.
 double phys_norm_p(double alpha);
 
-/// @brief Physical normalization for f-type (l=3) Gaussians (libcint
-///        convention). Delegates to ATV::phys_norm_f.
+/// @brief Physical normalization for f-type (l=3) Gaussians. Delegates to
+///        ATV::phys_norm_f.
 /// @param alpha Gaussian exponent.
 /// @return Shared normalization factor for all ten Cartesian f AOs.
 double phys_norm_f(double alpha);
 
-/// @brief Physical normalization for g-type (l=4) Gaussians (libcint
-///        convention). Delegates to ATV::phys_norm_g. Auxiliary-basis
-///        (density-fitting) shells only.
+/// @brief Physical normalization for g-type (l=4) Gaussians. Delegates to
+///        ATV::phys_norm_g. Auxiliary-basis (density-fitting) shells only.
 /// @param alpha Gaussian exponent.
 /// @return Shared normalization factor for all fifteen Cartesian g AOs.
 double phys_norm_g(double alpha);
@@ -108,45 +102,6 @@ double boys_f0(double x);
 /// @return F_n(x).
 double boys_fn(int n, double x);
 
-// ── One-electron integrals ────────────────────────────────────────────
-
-/// @brief Overlap integral between two contracted s-type shells.
-/// @details S = sum_pq c_p c_q (pi/gamma)^{3/2} exp(-mu * R^2)
-///   where gamma = alpha_p + alpha_q, mu = alpha_p*alpha_q/gamma.
-/// @param a First shell.
-/// @param b Second shell.
-/// @return Overlap integral <a|b>.
-double overlap_ss(const Shell& a, const Shell& b);
-
-/// @brief Kinetic energy integral between two contracted s-type shells.
-/// @details T_pq = mu * (3 - 2*mu*R^2) * S_pq for each primitive pair.
-/// @param a First shell.
-/// @param b Second shell.
-/// @return Kinetic integral <a|-nabla^2/2|b>.
-double kinetic_ss(const Shell& a, const Shell& b);
-
-/// @brief Nuclear attraction integral between two contracted s-type shells.
-/// @details V = sum_C (-Z_C) sum_pq c_p c_q (2pi/gamma) exp(-mu*R^2) F_0(gamma*|P-C|^2)
-///   summed over all nuclei C.
-/// @param a First shell.
-/// @param b Second shell.
-/// @param atoms Array of atoms (nuclei).
-/// @param natm Number of atoms.
-/// @return Nuclear attraction integral <a|sum(-Z/r)|b>.
-double nuclear_ss(const Shell& a, const Shell& b, const Atom* atoms, int natm);
-
-// ── Two-electron integrals ────────────────────────────────────────────
-
-/// @brief Two-electron repulsion integral (ab|cd) for s-type shells.
-/// @details (ab|cd) = sum c_p c_q c_r c_s * 2*pi^{5/2} / (g1*g2*sqrt(g1+g2))
-///            * exp(-mu1*R_AB^2 - mu2*R_CD^2) * F_0(rho*|PQ|^2)
-/// @param a Shell for electron 1, bra.
-/// @param b Shell for electron 1, ket.
-/// @param c Shell for electron 2, bra.
-/// @param d Shell for electron 2, ket.
-/// @return ERI in chemist's notation (ab|cd).
-double eri_ssss(const Shell& a, const Shell& b, const Shell& c, const Shell& d);
-
 // ── General integrals (s+p type) ─────────────────────────────────────
 
 /// @brief General overlap integral for shells with l in {0,1}.
@@ -162,14 +117,6 @@ double overlap(const Shell& a, const Shell& b);
 /// @return Kinetic integral <a|-nabla^2/2|b>.
 double kinetic(const Shell& a, const Shell& b);
 
-/// @brief General nuclear attraction integral for shells with l in {0,1}.
-/// @param a First shell.
-/// @param b Second shell.
-/// @param atoms Array of atoms (nuclei).
-/// @param natm Number of atoms.
-/// @return Nuclear attraction integral <a|sum(-Z/r)|b>.
-double nuclear(const Shell& a, const Shell& b, const Atom* atoms, int natm);
-
 /// @brief General two-electron repulsion integral for shells with l in {0,1}.
 /// @param a Shell for electron 1, bra.
 /// @param b Shell for electron 1, ket.
@@ -178,33 +125,20 @@ double nuclear(const Shell& a, const Shell& b, const Atom* atoms, int natm);
 /// @return ERI in chemist's notation (ab|cd).
 double eri(const Shell& a, const Shell& b, const Shell& c, const Shell& d);
 
-// ── Shell-block ERI (libcint/PySCF approach) ─────────────────────────
+// ── Shell-block ERI ─────────────────────────
 
 /// @brief Compute all ERIs for a shell-block quartet into a flat output buffer.
 ///
-/// @details Amortizes Boys function and R-table evaluation across all
-///   (A.n_cart × B.n_cart × C.n_cart × D.n_cart) angular combinations
-///   per primitive quartet.  For a (pp|pp) block with 3 primitives/shell
-///   (STO-3G), this reduces Boys evaluations from 81×81 to 81 (one per
-///   primitive quartet instead of one per scalar ERI call).
-///
-///   The E-coefficient tables E_bra[3][2][2][3] and E_ket[3][2][2][3] are
-///   precomputed once per primitive quartet (indexed by angular quantum number
-///   in each direction: 0 or 1), and shared across the inner angular loop.
-///   The R-table (shared for all angular combinations) is built to size
-///   [5][5][5][5] covering Ltot ≤ 4 = A.l+B.l+C.l+D.l for l_max=1.
-///
-///   Supports l ∈ {0, 1} only (s and p shells, STO-3G basis).
+/// @details (ss|ss) blocks use a closed form; every other block uses Rys quadrature (`rys_eri_block`,
+/// l ≤ 4).
 ///
 /// @param A,B Shell blocks for the bra (electron 1).
 /// @param C,D Shell blocks for the ket (electron 2).
 /// @param out Flat output buffer of size A.n_cart×B.n_cart×C.n_cart×D.n_cart.
 ///   Indexing: out[ia*B.n_cart*C.n_cart*D.n_cart + ib*C.n_cart*D.n_cart
 ///             + ic*D.n_cart + id] = (ia_in_A  ib_in_B | ic_in_C  id_in_D).
-///   The buffer is zeroed on entry and accumulated into (supports warm accumulation).
 /// @note out must be pre-zeroed; the function accumulates into it.
-void eri_block(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C,
-               const ShellBlock& D, double* out);
+void eri_block(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D, double* out);
 
 // ── Shell-block one-electron integrals ────────────────────────────────
 
@@ -239,8 +173,7 @@ void kinetic_block(const ShellBlock& A, const ShellBlock& B, double* out);
 /// @param atoms  Nuclei (charges + positions in Bohr).
 /// @param natm   Number of nuclei.
 /// @param out    Pre-zeroed buffer of size A.n_cart * B.n_cart.
-void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
-                   int natm, double* out);
+void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms, int natm, double* out);
 
 // ── Primitive-level functions (exposed for derivative code) ──────────
 
@@ -254,8 +187,8 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
 /// @param alpha_b Exponent on center B.
 /// @param B Center B position [3].
 /// @return Primitive overlap integral value.
-double overlap_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a,
-                       const double A[3], double alpha_b, const double B[3]);
+double overlap_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a, const double A[3], double alpha_b,
+                       const double B[3]);
 
 /// @brief Primitive kinetic energy integral for arbitrary Cartesian angular momenta.
 /// @details Computes the 3D kinetic integral for a single primitive pair.
@@ -267,8 +200,8 @@ double overlap_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a,
 /// @param alpha_b Exponent on center B.
 /// @param B Center B position [3].
 /// @return Primitive kinetic integral value.
-double kinetic_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a,
-                       const double A[3], double alpha_b, const double B[3]);
+double kinetic_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a, const double A[3], double alpha_b,
+                       const double B[3]);
 
 /// @brief Primitive nuclear attraction integral for one nucleus.
 /// @details McMurchie-Davidson scheme with Hermite Coulomb integrals.
@@ -282,9 +215,8 @@ double kinetic_prim_3d(const int a_ang[3], const int b_ang[3], double alpha_a,
 /// @param PC P - C vector [3].
 /// @param K_AB exp(-mu * |A-B|^2).
 /// @return Primitive nuclear attraction integral value (without -Z).
-double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
-                    const double PA[3], const double PB[3], const double PC[3],
-                    double K_AB);
+double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma, const double PA[3], const double PB[3],
+                    const double PC[3], double K_AB);
 
 /// @brief Primitive two-electron repulsion integral (McMurchie-Davidson).
 /// @details Supports angular momenta up to 2 per component (Ltot <= 8).
@@ -301,12 +233,8 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
 /// @param alpha_d Exponent on D.
 /// @param D Center D position [3].
 /// @return Primitive ERI value.
-double eri_prim(const int a_ang[3], const int b_ang[3], const int c_ang[3],
-                const int d_ang[3], double alpha_a, const double A[3],
-                double alpha_b, const double B[3], double alpha_c,
-                const double C[3], double alpha_d, const double D[3]);
+double eri_prim(const int a_ang[3], const int b_ang[3], const int c_ang[3], const int d_ang[3], double alpha_a,
+                const double A[3], double alpha_b, const double B[3], double alpha_c, const double C[3], double alpha_d,
+                const double D[3]);
 
-} // namespace native
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::native

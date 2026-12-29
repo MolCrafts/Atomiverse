@@ -1,11 +1,6 @@
 /// @file cuda/dynamics/fix_csvr.cuh
-/// @brief CUDA CSVR (Bussi) thermostat — LAMMPS `fix temp/csvr`, optionally
-///        on a type group and with the `temp/com` bias. CUDA-free header.
-///
-/// Port reference: LAMMPS `src/EXTRA-FIX/fix_temp_csvr.cpp` and
-/// `src/compute_temp_com.cpp`, e8c4c278a8.
-/// Copyright (2003) Sandia Corporation. Under Contract DE-AC04-94AL85000,
-/// the U.S. Government retains certain rights. GPL-2.0-only.
+/// @brief CUDA CSVR (Bussi) thermostat, optionally on a type group and with the
+///        center-of-mass velocity removed. CUDA-free header.
 #pragma once
 
 #include "atomiverse/core/csvr.h"
@@ -15,14 +10,15 @@
 #include "atomiverse/cuda/component/thermostat.cuh"
 #include "atomiverse/cuda/component/timestep_protocol.cuh"
 
+#include <cmath>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
-namespace ATV {
-namespace cuda {
-namespace md {
+namespace ATV::cuda::md
+{
 
 /// @brief CUDA sibling of `cpu::md::FixCSVR`: same law, same group and bias
 ///        semantics, same per-step random stream (`core/csvr.h`), so a CPU
@@ -38,14 +34,14 @@ namespace md {
 /// steps whose energy was evaluated — the steps a thermo or recorder reads).
 ///
 /// `N_f` is fixed at `build()`: the whole system's `n_dof_global`, or for a
-/// type group `3 N_g − 3 − Σ_{t∈g} n_constraints_by_type[t]` (LAMMPS
-/// `compute temp(/com)::dof_compute`, `FixShake::dof(igroup)`). Single GPU.
-class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer {
+/// type group `3 N_g − 3 − Σ_{t∈g} n_constraints_by_type[t]`. Single GPU.
+class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer
+{
   public:
     /// @brief Whole-system thermostat, no bias.
     /// @param T_start Target / ramp-start temperature [K].
-    /// @param tau     Coupling time constant [fs] (LAMMPS `Tdamp`).
-    /// @param dt      Time step [fs]; replaced by the integrator's dt.
+    /// @param tau Coupling time constant [run time units].
+    /// @param dt      Time step [run time units]; replaced by the integrator's dt.
     /// @param seed    RNG seed.
     FixCSVR(double T_start, double tau, double dt, std::uint32_t seed);
     /// @brief Group thermostat.
@@ -53,36 +49,42 @@ class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer {
     /// @param bias  Velocity bias removed before measuring/rescaling.
     /// @throws std::invalid_argument for a negative type or a non-finite /
     ///         non-positive T_start, tau or dt.
-    FixCSVR(double T_start, double tau, double dt, std::uint32_t seed,
-            std::vector<int> types, ATV::md::TemperatureBias bias);
+    FixCSVR(double T_start, double tau, double dt, std::uint32_t seed, std::vector<int> types,
+            ATV::md::TemperatureBias bias);
     ~FixCSVR() override;
+    FixCSVR(const FixCSVR&) = delete;
+    FixCSVR& operator=(const FixCSVR&) = delete;
     FixCSVR(FixCSVR&&) noexcept;
     FixCSVR& operator=(FixCSVR&&) noexcept;
 
     cuda::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     /// @throws std::invalid_argument when `dt_fs` is not finite and > 0.
     void set_timestep(double dt_fs) override;
 
-    /// @brief Ramp end temperature [K] over the span of `set_run_span`.
-    FixCSVR& set_T_stop(double T_stop) {
+    /// @brief Move the setpoint linearly from `T_start` to `T_stop` over the
+    ///        MD steps `[nfirst, nlast]` and hold it at `T_stop` afterwards.
+    /// @param T_stop Ramp end temperature > 0 [K].
+    /// @param nfirst First MD step of the ramp.
+    /// @param nlast Last MD step of the ramp, > `nfirst`.
+    void set_ramp(double T_stop, std::int64_t nfirst, std::int64_t nlast)
+    {
+        if (!(T_stop > 0.0) || !std::isfinite(T_stop))
+            throw std::invalid_argument("FixCSVR: T_stop must be finite and > 0 [K]");
+        if (nlast <= nfirst)
+            throw std::invalid_argument("FixCSVR: the ramp needs nlast > nfirst");
         T_stop_ = T_stop;
-        ++epoch_;
-        return *this;
-    }
-    /// @brief Ramp run span `[nfirst, nlast]` (MD step indices).
-    FixCSVR& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
         nfirst_ = nfirst;
         nlast_ = nlast;
         ++epoch_;
-        return *this;
     }
 
-    std::string name() const override { return "fix_csvr"; }
-    Role role() const override { return 0; }
-    bool graph_capturable() const override { return true; }
-    std::uint64_t graph_epoch() const override { return epoch_; }
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::string name() const override { return "fix_csvr"; }
+    [[nodiscard]] Role role() const override { return 0; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::uint64_t graph_epoch() const override { return epoch_; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +100)};
     }
     void build(const BuildContext& ctx) override;
@@ -91,13 +93,13 @@ class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer {
     void destroy(const DestroyContext& ctx) override;
 
     /// @return Live setpoint [K] (host mirror of the device ramp).
-    double T_target() const noexcept { return T_live_; }
+    [[nodiscard]] double T_target() const noexcept { return T_live_; }
     /// @return Group degrees of freedom `N_f` (after `build`).
-    std::int64_t n_dof() const noexcept { return n_dof_; }
+    [[nodiscard]] std::int64_t n_dof() const noexcept { return n_dof_; }
     /// @return Group force-field types (empty = every atom).
-    const std::vector<int>& types() const noexcept { return types_; }
+    [[nodiscard]] const std::vector<int>& types() const noexcept { return types_; }
     /// @return Velocity bias.
-    ATV::md::TemperatureBias bias() const noexcept { return bias_; }
+    [[nodiscard]] ATV::md::TemperatureBias bias() const noexcept { return bias_; }
 
   private:
     double T_start_, T_stop_, tau_, dt_;
@@ -114,6 +116,4 @@ class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer {
     std::unique_ptr<State> state_;
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

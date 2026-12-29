@@ -7,31 +7,34 @@
 #include "atomiverse/core/internal/electrode_sites.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
-namespace ATV {
-namespace cpu {
-namespace electrodes {
+#include <utility>
 
-ChargingWork::ChargingWork(std::vector<int> electrode_types,
-                           std::vector<double> potential_V)
-    : types_(std::move(electrode_types)), psi_V_(std::move(potential_V)) {
+namespace ATV::cpu::electrodes
+{
+
+ChargingWork::ChargingWork(std::vector<int> electrode_types, std::vector<double> potential_V)
+    : types_(std::move(electrode_types)), psi_V_(std::move(potential_V))
+{
     ATV::internal::validate_charging_work(types_, psi_V_);
 }
 
-void ChargingWork::build(const BuildContext& ctx) {
+void ChargingWork::build(const BuildContext& ctx)
+{
     psi_of_type_.clear();
     for (std::size_t k = 0; k < types_.size(); ++k)
-        psi_of_type_[types_[k]] =
-            ctx.runtime.units.electric_potential(psi_V_[k]);
+        psi_of_type_[types_[k]] = ctx.runtime.units.electric_potential(psi_V_[k]);
 }
 
-void ChargingWork::launch(const LaunchContext& ctx) {
+void ChargingWork::launch(const LaunchContext& ctx)
+{
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     const auto type = f.span(kAtom_type);
-    const auto charge = f.span(kAtom_charge);
+    const auto charge = std::as_const(f).span(kAtom_charge);
 
     double work = 0.0;
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const auto it = psi_of_type_.find(static_cast<int>(type[i]));
         if (it == psi_of_type_.end())
             continue;
@@ -43,6 +46,4 @@ void ChargingWork::launch(const LaunchContext& ctx) {
     f.meta.get(kEnergyChargingWork) += work;
 }
 
-} // namespace electrodes
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::electrodes

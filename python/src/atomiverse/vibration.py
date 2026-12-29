@@ -33,7 +33,7 @@ The mode count is the PROJECTED one
 Six of the ``3N`` Cartesian directions (five if the molecule is linear) are
 not vibrations at all: they are rigid translations and rotations of the
 whole molecule, which cost no energy and so carry no restoring force. They
-are projected out PySCF-style *before* the diagonalization, so
+are projected out *before* the diagonalization, so
 ``result.frequencies`` has exactly ``3N-6`` entries — ``3N-5`` for a linear
 molecule, and NOTHING at all (an empty array) for a lone atom, which has no
 vibration to report. A diatomic reports ONE frequency. It is never "``3N``
@@ -46,13 +46,18 @@ and ``n_imaginary`` counts them.
 
 Using a supplied Hessian
 ------------------------
-Call ``Hessian(device="cuda").run_from_cartesian(frame, hessian_ev_ang2)``
-or use the default CPU driver. Supply a finite,
-symmetric float64 NumPy array of shape (3N, 3N) in eV/Å². Order coordinates
-as x, y, z for each atom in Frame order. The driver uses standard masses
-from ``atomic_number`` and returns mass-weighted modes in columns. This
-call preserves the force plan and skips thermochemistry. Its zero
-thermochemistry fields are placeholders.
+Supply a finite, symmetric float64 NumPy array of shape (3N, 3N) in eV/Å².
+Order coordinates as x, y, z for each atom in Frame order. The driver uses
+standard masses from ``atomic_number`` and returns mass-weighted modes in
+columns. This
+call preserves the force plan. Energy and entropy fields are zero
+placeholders. Heat capacities are
+computed from the projected spectrum::
+
+    import atomiverse as atv
+
+    result = atv.vibration.Hessian().run_from_cartesian(frame, hessian_ev_ang2)
+    cv, cp = result.cv_tot, result.cp_tot  # Hartree/K per molecule at 298.15 K
 
 Finite differences require a force source
 -----------------------------------------
@@ -61,11 +66,11 @@ with nothing registered raises ``RuntimeError``, because the Hessian of no
 potential is not a physical zero. A pair style additionally needs a
 ``NeighborList``; an electronic-structure evaluator does not::
 
-    import atomiverse as av
+    import atomiverse as atv
 
-    driver = av.Hessian()
-    driver.set_evaluator(av.PairLJCut(0.0104, 3.4, 8.5))
-    driver.set_neighbor(av.NeighborList(8.5, 1.0))
+    driver = atv.vibration.Hessian()
+    driver.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
+    driver.set_neighbor(atv.neighbor.NeighborList(8.5, 1.0))
     result = driver.run(frame)
     print(result.frequencies)          # [cm^-1]
     print(result.zpe, result.g_thermal)  # [Hartree]
@@ -90,9 +95,18 @@ because a quantum oscillator cannot be brought to rest — and the
 temperature-dependent internal energy, enthalpy, entropy and Gibbs free
 energy (``u_tot``, ``h_tot``, ``s_*``, ``g_tot``, ``g_thermal``).
 
-Four constructor arguments configure it, all defaulted::
+After either Hessian call, ``result.cv_tot`` and ``result.cp_tot`` give the
+constant-volume and constant-pressure heat capacities in Hartree/K per
+molecule at the configured temperature. At 0 K both raise ``ValueError``.
+Use ``result.heat_capacities(temperature)`` for any finite positive temperature
+in kelvin without changing either property. Rotations are
+classical even at low temperature. Only strictly positive modes contribute,
+with no quasi-RRHO correction. Fixed electronic degeneracy, pressure and
+symmetry number have no effect on the capacities.
 
-    av.Hessian(temperature=298.15,   # [K]
+Four constructor arguments configure the stored values, all defaulted::
+
+    atv.vibration.Hessian(temperature=298.15,   # [K]
                pressure=1.01325,    # [bar], default metal style: 1 atm
                multiplicity=1,       # 2S+1; 1 = closed-shell singlet
                symmetry_number=1)    # rotational σ — SEE BELOW
@@ -139,17 +153,27 @@ Units
 -----
 Frequencies [cm⁻¹]; Hessian [eV/Å²]; energies (ZPE, U, H, G) [Hartree];
 entropies [Hartree/K]; temperature [run temperature]; pressure [run pressure]; positions [Å];
-forces [eV/Å]; masses [amu]. The thermochemistry is in atomic units because
-it is a faithful port of PySCF's ``thermo()``; 1 Hartree = 27.211386 eV.
+forces [eV/Å]; masses [amu]. The thermochemistry is in atomic units; 1 Hartree = 27.211386 eV.
 (The Hessian stays in the engine's own eV/Å² — the mass-weighting step
 converts internally on its way to the frequencies.)
 
 Scope
 -----
-For crystals, use ``Phonon(na, nb, nc)`` with LJCut and NeighborList.
-Its ``run(frame)`` returns a ``PhononResult`` with all supercell modes,
-including translations. Assign unit reciprocal coordinates to
-``PhononDispersion().qfrac`` and call ``compute(result, frame)`` on that
+For crystals, use ``Phonon(na=1, nb=1, nc=1, *, acoustic_sum_rule=False)``.
+For finite displacements, call ``run(frame)`` with LJCut or
+``atv.potentials.StillingerWeber("Si")`` and a NeighborList covering the
+interaction cutoff before adding skin. The Si potential includes angles
+unless constructed with ``threebody=False``. The driver displaces each
+coordinate by ±0.001 Å.
+
+To supply force constants, pass a finite symmetric float64 supercell
+matrix in eV/Å² to ``run_from_cartesian(frame, hessian_ev_ang2)``.
+Order both axes by ia, ib, ic, unit atom, then xyz. Both calls derive
+masses from the unit frame's atomic numbers (Z = 1–18) and return a
+``PhononResult`` with all 3N supercell modes, including translations.
+With ``acoustic_sum_rule=True`` the driver projects translations out of
+the Cartesian matrix before mass weighting. Pass unit reciprocal coordinates to
+``PhononDispersion().set_qfrac`` and call ``compute(result, frame)`` on that
 path for a ``PhononDispersionResult`` in cm⁻¹.
 
 These names exist on an extension built with the ``vib`` module
@@ -180,9 +204,11 @@ def Hessian(
     symmetry number for RRHO. Attach BondHarmonic, AngleHarmonic, PairLJCut
     or CoulLong plus KSpaceEwald. Pair terms require a NeighborList.
     Use run_from_cartesian(frame, hessian_ev_ang2) on either device for supplied
-    symmetric float64 curvature in eV/Å². CPU accepts AM1, IPEA and optional
-    TSV and XYZ output paths. CUDA uses
-    metal units. run(frame) preserves the frame and returns HessianResult.
+    symmetric float64 curvature in eV/Å². CPU also accepts every other bound
+    force source, such as the semiempirical methods, and optional TSV and XYZ
+    output paths. CUDA uses metal units. run(frame) preserves the frame and returns HessianResult.
+    Both paths provide result.cv_tot and result.cp_tot in Hartree/K per molecule at the
+    configured positive temperature. Use result.heat_capacities(temperature) to vary it.
     """
     native = backend_type(device, "Hessian", "_CudaHessian")
     if device == "cuda":
@@ -207,7 +233,7 @@ __all__ = [
     "Hessian",
     "HessianResult",
     "Phonon",
-    "PhononResult",
     "PhononDispersion",
     "PhononDispersionResult",
+    "PhononResult",
 ]

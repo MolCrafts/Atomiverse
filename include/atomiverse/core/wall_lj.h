@@ -5,36 +5,37 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV::md::internal {
+namespace ATV::md::internal
+{
 
-// LAMMPS stable_22Jul2025 src/fix_wall_lj{93,126}.cpp, precompute and
-// wall_particle. P selects the repulsive power, hence also the attractive one.
+// LJ 9-3 and 12-6 walls. P selects the repulsive power, hence also the
+// attractive one.
 template <int P>
-struct WallLJ {
+struct WallLJ
+{
     static_assert(P == 9 || P == 12);
-    static constexpr const char* name =
-        P == 9 ? "fix_wall_lj93" : "fix_wall_lj126";
+    static constexpr const char* name = P == 9 ? "fix_wall_lj93" : "fix_wall_lj126";
     int axis, side;
     double plane, cutoff;
     double a, b, pa, qb, offset = 0;
 
-    WallLJ(int axis_, int side_, double plane_, double epsilon, double sigma,
-           double cutoff_)
-        : axis(axis_), side(side_), plane(plane_), cutoff(cutoff_) {
-        if (axis < 0 || axis > 2 || (side != -1 && side != 1)
-            || !std::isfinite(plane))
-            throw std::invalid_argument(
-                "LJ wall requires axis 0..2, side -1 or +1 and a finite plane");
-        if (!(epsilon > 0 && sigma > 0 && cutoff > 0) || !std::isfinite(epsilon)
-            || !std::isfinite(sigma) || !std::isfinite(cutoff))
-            throw std::invalid_argument(
-                "LJ wall requires positive finite epsilon, sigma and cutoff");
+    WallLJ(int axis_, int side_, double plane_, double epsilon, double sigma, double cutoff_)
+        : axis(axis_), side(side_), plane(plane_), cutoff(cutoff_)
+    {
+        if (axis < 0 || axis > 2 || (side != -1 && side != 1) || !std::isfinite(plane))
+            throw std::invalid_argument("LJ wall requires axis 0..2, side -1 or +1 and a finite plane");
+        if (!(epsilon > 0 && sigma > 0 && cutoff > 0) || !std::isfinite(epsilon) || !std::isfinite(sigma) ||
+            !std::isfinite(cutoff))
+            throw std::invalid_argument("LJ wall requires positive finite epsilon, sigma and cutoff");
         const double s3 = sigma * sigma * sigma;
         const double s6 = s3 * s3;
-        if constexpr (P == 9) {
+        if constexpr (P == 9)
+        {
             a = (2.0 / 15) * epsilon * s6 * s3;
             b = epsilon * s3;
-        } else {
+        }
+        else
+        {
             a = 4 * epsilon * s6 * s6;
             b = 4 * epsilon * s6;
         }
@@ -43,15 +44,15 @@ struct WallLJ {
         offset = evaluate(cutoff).energy;
     }
 
-    [[noreturn]] void throw_contact(int bad, double coordinate) const {
-        throw std::runtime_error("Particle on or inside fix wall surface: atom "
-                                 + std::to_string(bad) + " on axis "
-                                 + "xyz"[axis] + ", plane "
-                                 + std::to_string(plane) + ", coordinate "
-                                 + std::to_string(coordinate));
+    [[noreturn]] void throw_contact(int bad, double coordinate) const
+    {
+        throw std::runtime_error("Particle on or inside fix wall surface: atom " + std::to_string(bad) + " on axis " +
+                                 "xyz"[axis] + ", plane " + std::to_string(plane) + ", coordinate " +
+                                 std::to_string(coordinate));
     }
 
-    struct Point {
+    struct Point
+    {
         double energy, normal_force;
     };
 
@@ -59,8 +60,11 @@ struct WallLJ {
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        Point evaluate(double d) const {
-        const double t = 1 / d, t2 = t * t, t6 = t2 * t2 * t2;
+        [[nodiscard]] Point evaluate(double d) const
+    {
+        const double t = 1 / d;
+        const double t2 = t * t;
+        const double t6 = t2 * t2 * t2;
         const double tq = P == 9 ? t2 * t : t6;
         return {tq * (a * t6 - b) - offset, t * tq * (pa * t6 - qb)};
     }

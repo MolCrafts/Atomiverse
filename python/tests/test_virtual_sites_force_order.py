@@ -10,10 +10,7 @@ from atomiverse._binding import _cpp
 from atomiverse.md import MD, FixEfield, FixWallLJ93, FixWallLJ126, VirtualSites
 from atomiverse.md.integrator import VelocityVerlet
 
-
-pytestmark = pytest.mark.parametrize(
-    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"]
-)
+pytestmark = pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
 
 
 def system(device, masses=(16.0, 1.0, 1.0, 0.0), charged=True):

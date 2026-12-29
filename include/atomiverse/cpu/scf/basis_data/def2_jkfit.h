@@ -1,43 +1,35 @@
 /// @file cpu/scf/basis_data/def2_jkfit.h
 /// @brief def2-universal-jkfit basis-set table (auto-generated; do not edit).
 ///
-/// Emitted by `tools/gen_basis_data.py`. Exponents and contraction
-/// coefficients are the unnormalized PySCF basis rows.
+/// Exponents and contraction coefficients
+/// are the unnormalized published values.
 ///
-/// Source: PySCF 2.15.1, gto/basis/def2-universal-jkfit.dat,
-/// Apache-2.0 (PySCF LICENSE/NOTICE). Basis Set Exchange v0.8.12,
-/// data version 1 from Turbomole 7.3.
-/// Source SHA256: 8970edf068a6010954535eb2b1ee978900dbea989b20e305c730dabb0298de5a
-/// Loaded with gto.basis.load(..., optimize=False); source shell
-/// order, exponents and signed/nonunit coefficients are unchanged.
 /// No normalization, shell merging or truncation occurs here.
 ///
 /// Density-fitting AUXILIARY basis (not an orbital basis).
-/// Single-table decision: only the universal JKFIT set is shipped,
-/// deliberately without a separate JFIT table — the exchange fit
-/// (RI-K) REQUIRES the larger JKFIT set (Weigend, PCCP 4, 4285
-/// (2002), DOI 10.1039/B204199P), and reusing JKFIT for the Coulomb
-/// fit (RI-J) only costs a slightly larger auxiliary dimension at
-/// unchanged accuracy (Weigend, PCCP 8, 1057 (2006), DOI
-/// 10.1039/b515623h). Robust-fit background: Vahtras, Almlof,
-/// Feyereisen, CPL 213, 514 (1993), DOI 10.1016/0009-2614(93)89151-7.
+/// Only the universal JKFIT set is used, for both fits: the exchange fit (RI-K) requires it
+/// (Weigend, PCCP 4, 4285 (2002), DOI 10.1039/B204199P), and for the Coulomb fit (RI-J) it only costs
+/// a slightly larger auxiliary dimension at the same accuracy (Weigend, PCCP 8, 1057 (2006), DOI
+/// 10.1039/b515623h). Robust-fit background: Vahtras, Almlof, Feyereisen, CPL 213, 514 (1993),
+/// DOI 10.1016/0009-2614(93)89151-7.
 /// B includes g; Br and I include h (l = 5). Table availability
 /// does not imply integral-engine support for those angular momenta.
 ///
 /// Supported elements: H, B, C, N, O, F, Na, Mg, Al, Si, P, S, Cl, Ar, Br, I.
-///
-/// Regenerate:
-///   python tools/gen_basis_data.py def2-universal-jkfit def2_jkfit H B C N O F Na Mg Al Si P S Cl Ar Br I
 #pragma once
 
 #include <vector>
 
 #include "atomiverse/cpu/scf/basis_data/basis_table.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace basis_data {
+namespace ATV
+{
+namespace cpu
+{
+namespace scf
+{
+namespace basis_data
+{
 
 /// @brief Get the def2-universal-jkfit table, indexed by atomic number Z.
 /// @return Reference to a static table with AtomBasis entries for

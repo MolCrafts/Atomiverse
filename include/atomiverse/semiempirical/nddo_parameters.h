@@ -5,19 +5,22 @@
 #include "atomiverse/semiempirical/nddo_result.h"
 #include <algorithm>
 
-namespace ATV::semiempirical {
-namespace internal {
+namespace ATV::semiempirical
+{
+namespace internal
+{
 // Forces respond linearly to projector errors even when the energy is stationary.
-constexpr double nddo_density_tolerance(double requested, bool unrestricted) {
+constexpr double nddo_density_tolerance(double requested, bool unrestricted)
+{
     return unrestricted ? std::min(requested, 1e-13) : requested;
 }
 
 // Nalpha + Nbeta = electrons, Nalpha - Nbeta = multiplicity - 1.
 // Keep the solvers' existing exception types for invalid Frame inputs.
 template <typename Error>
-int nddo_alpha_count(long long electrons, int unpaired, int orbitals,
-                     const char* too_few, const char* parity,
-                     const char* capacity) {
+int nddo_alpha_count(long long electrons, int unpaired, int orbitals, const char* too_few, const char* parity,
+                     const char* capacity)
+{
     if (electrons <= 0 || unpaired > electrons)
         throw Error(too_few);
     if ((electrons - unpaired) % 2 != 0)

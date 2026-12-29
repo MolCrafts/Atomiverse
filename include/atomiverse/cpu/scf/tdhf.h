@@ -1,14 +1,8 @@
 /// @file cpu/scf/tdhf.h
-/// @brief Excited-state result types of the TDHF/RPA and TDA (CIS) solvers
-///        (public, result-only header — mp2.h precedent).
+/// @brief Excited-state result types of the TDHF/RPA and TDA (CIS) solvers.
 ///
-/// User path: `TDA<RHF>{mf}.run` and `TDHF<RHF>{mf}.run` after `mf.run`
-/// (`pyscf.tdscf.rhf.TDA` / `TDHF`). Neither is a member of `RHF`.
-/// KS linear response is `TDA<RKS>` / `TDDFT<RKS>` / `TDA<UKS>` /
-/// `TDDFT<UKS>` (`pyscf.tdscf.rks` / `uks`). Spin-flip is `SfTDA<UHF>` /
-/// `SfTDHF<UHF>`. The eigenproblem machinery is private
-/// (`internal::TDHFPack` over the link-08 `internal::OrbitalHessian` A/B
-/// kernel) and is not part of this header.
+/// Use `TDA<RHF>{mf}.solve` and `TDHF<RHF>{mf}.solve` after `mf.calc_energy`. KS linear response is
+/// `TDA<RKS>` / `TDDFT<RKS>` / `TDA<UKS>` / `TDDFT<UKS>`; spin-flip is `SfTDA<UHF>` / `SfTDHF<UHF>`.
 ///
 /// References: Dreuw & Head-Gordon, Chem. Rev. 105, 4009 (2005),
 /// DOI 10.1021/cr0505627 (TDHF/RPA response formalism); Hirata &
@@ -23,21 +17,27 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 class Frame;
-namespace scf {
+namespace scf
+{
 class RKS;
 
 /// @brief Spin symmetry of the excitation out of a closed-shell reference
 ///        (dimensionless selector): `singlet` (spin-conserving, dipole-
 ///        allowed) or `triplet` (spin-flip manifold, dipole-forbidden from
 ///        a singlet ground state).
-enum class ExcitationChannel { singlet, triplet };
+enum class ExcitationChannel
+{
+    singlet,
+    triplet
+};
 
 /// @brief Excitation energies and length-gauge transition properties of a
 ///        TDA or TDHF/RPA solve on a converged reference.
-struct ExcitedStatesResult {
+struct ExcitedStatesResult
+{
     /// @brief Excitation energies ω_0n [eV], ascending.
     std::vector<double> energy_ev;
 
@@ -55,7 +55,8 @@ struct ExcitedStatesResult {
     std::vector<double> oscillator_strength;
 
     /// @brief Closed-shell spin channel. Unrestricted spin-conserving
-    /// response leaves this at singlet without implying spin purity.
+    /// response uses singlet and spin-flip response uses triplet for
+    /// forbidden intensity. Neither tag implies unrestricted spin purity.
     ExcitationChannel channel = ExcitationChannel::singlet;
 
     /// @brief true = Tamm-Dancoff approximation (B = 0; CIS on an HF
@@ -70,12 +71,12 @@ struct ExcitedStatesResult {
 /// @brief Tamm–Dancoff (CIS on HF) excitations of a converged closed-shell
 ///        reference.
 ///
-/// Mirrors `pyscf.tdscf.rhf.TDA(mf)`: `run` is `kernel`. Call `mf.run`
-/// first. Not a method of `RHF` or `MeanFieldMethod`. RKS / UKS use the
-/// same type with their own kernel (`TDA<RKS>` / `TDA<UKS>`).
+/// Call `mf.calc_energy` first. Not a method of `RHF` or `MeanFieldMethod`. RKS / UKS
+/// use the same type with their own kernel (`TDA<RKS>` / `TDA<UKS>`).
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
-class TDA {
+class TDA
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).
@@ -89,12 +90,10 @@ class TDA {
     ///                 triplet roots are spin-forbidden (μ = 0, f = 0).
     /// @return Excitation energies [eV], transition dipoles [a.u.],
     ///         oscillator strengths, `tda = true`.
-    /// @throws std::runtime_error when called before `mf.run`.
+    /// @throws std::runtime_error when called before `mf.calc_energy`.
     /// @throws std::invalid_argument when n_states is outside
     ///         [1, n_occ·n_virt] or the system has no virtual orbitals.
-    ExcitedStatesResult
-    run(int n_states,
-        ExcitationChannel channel = ExcitationChannel::singlet) const;
+    [[nodiscard]] ExcitedStatesResult solve(int n_states, ExcitationChannel channel = ExcitationChannel::singlet) const;
 
     /// @brief Total forces −∇(E_RHF + ω) for an isolated singlet CIS root.
     /// Solves a fresh canonical all-electron vacuum RHF at the given geometry.
@@ -103,8 +102,7 @@ class TDA {
     /// @param h Central difference step in Frame length units, ignored for analytic forces.
     /// @param analytic Use integral derivatives and one adjoint solve when true.
     /// @return Interleaved (fx,fy,fz) per atom in Frame force units.
-    std::vector<double> forces(cpu::Frame& frame, int state = 0,
-                               double h = 1e-3, bool analytic = true) const;
+    std::vector<double> calc_forces(cpu::Frame& frame, int state = 0, double h = 1e-3, bool analytic = true) const;
 
     /// @brief Singlet coupling d_ij = ⟨Ψ_i|∇_R|Ψ_j⟩ for molecular RHF.
     ///
@@ -117,16 +115,14 @@ class TDA {
     ///         Reversing the pair negates the vector.
     /// @throws std::invalid_argument For invalid indices or reference settings.
     /// @throws std::runtime_error For failed solves or unresolved roots.
-    std::vector<double> nac_vectors(cpu::Frame& frame, int state_i = 0,
-                                    int state_j = 1) const;
+    std::vector<double> nac_vectors(cpu::Frame& frame, int state_i = 0, int state_j = 1) const;
 
     /// @brief Euclidean norm of the singlet derivative coupling.
     /// @param frame Geometry in run units, left unchanged.
     /// @param state_i Zero-based singlet root.
     /// @param state_j Distinct zero-based singlet root.
     /// @return Norm in inverse run length (native Å⁻¹).
-    double nac_strength(cpu::Frame& frame, int state_i = 0,
-                        int state_j = 1) const;
+    double nac_strength(cpu::Frame& frame, int state_i = 0, int state_j = 1) const;
 
   private:
     const Method* mf_ = nullptr;
@@ -137,21 +133,22 @@ class UHF;
 /// @brief Spin-conserving CIS on a real unrestricted determinant. Both spins
 /// couple in one manifold with no singlet/triplet selector.
 template <>
-class TDA<UHF> {
+class TDA<UHF>
+{
   public:
     /// @brief Borrow a UHF reference.
     /// @param mf Reference that must outlive this solver.
     explicit TDA(const UHF& mf) : mf_(mf) {}
 
-    /// @brief Solve after UHF::run(frame), for at most 512 singles.
+    /// @brief Solve after UHF::calc_energy(frame), for at most 512 singles.
     /// @param n_states Number of lowest roots above 0.001 Ha.
     /// @return Energies [eV], length-gauge dipoles [a.u.] and strengths.
-    ExcitedStatesResult run(int n_states);
+    ExcitedStatesResult solve(int n_states);
 
     /// @brief Normalized X from the last successful solve.
     /// @return Dimensionless [root, occupied, virtual] tensors, alpha then
     /// beta. The two blocks together have unit norm per root.
-    const auto& amplitudes() const { return x_; }
+    [[nodiscard]] const auto& amplitudes() const { return x_; }
 
   private:
     const UHF& mf_;
@@ -160,12 +157,11 @@ class TDA<UHF> {
 
 /// @brief Full TDHF/RPA excitations of a converged closed-shell RHF.
 ///
-/// Mirrors `pyscf.tdscf.rhf.TDHF(mf).kernel`. Call `mf.run` first. Not a
-/// method of `RHF`. An unstable (A+B) block throws (`pyscf.scf.cphf` is
-/// not involved; the check is `pyscf.scf.stability` on that channel).
+/// Call `mf.calc_energy` first. Not a method of `RHF`. An unstable (A+B) block throws.
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
-class TDHF {
+class TDHF
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).
@@ -176,11 +172,9 @@ class TDHF {
     /// @param channel Singlet or triplet.
     /// @return Excitation energies [eV], transition dipoles [a.u.],
     ///         oscillator strengths, `tda = false`.
-    /// @throws std::runtime_error before `mf.run`, on an unstable (A+B)
+    /// @throws std::runtime_error before `mf.calc_energy`, on an unstable (A+B)
     ///         block, or when (A−B) is not positive definite.
-    ExcitedStatesResult
-    run(int n_states,
-        ExcitationChannel channel = ExcitationChannel::singlet) const;
+    [[nodiscard]] ExcitedStatesResult solve(int n_states, ExcitationChannel channel = ExcitationChannel::singlet) const;
 
   private:
     const Method* mf_ = nullptr;
@@ -188,11 +182,12 @@ class TDHF {
 
 /// @brief Full linear-response TDDFT (Casida A/B) on a KS reference.
 ///
-/// Mirrors `pyscf.tdscf.rks.TDDFT` / `pyscf.tdscf.uks.TDDFT`. Not a method
-/// of `RKS` or `UKS`. Call `mf.run` first. Instantiated for `RKS` and `UKS`.
+/// Not a method of `RKS` or `UKS`. Call `mf.calc_energy` first. Instantiated for `RKS`
+/// and `UKS`.
 /// @tparam Method Concrete mean-field type.
 template <typename Method>
-class TDDFT {
+class TDDFT
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).
@@ -203,18 +198,15 @@ class TDDFT {
     /// @param channel Singlet or triplet for closed-shell RKS. Ignored for
     ///        UKS (no singlet/triplet split on the open-shell reference).
     /// @return Excitation energies [eV] and transition properties.
-    ExcitedStatesResult
-    run(int n_states,
-        ExcitationChannel channel = ExcitationChannel::singlet) const;
+    [[nodiscard]] ExcitedStatesResult solve(int n_states, ExcitationChannel channel = ExcitationChannel::singlet) const;
 
     /// @brief Core-valence separation on a converged RKS reference.
     /// @param n_states Number of roots in the selected space.
     /// @param n_core Number of lowest occupied spatial orbitals.
     /// @param channel Singlet or triplet.
     /// @return Excitations [eV] and length-gauge transition properties.
-    ExcitedStatesResult
-    cvs(int n_states, int n_core,
-        ExcitationChannel channel = ExcitationChannel::singlet) const
+    [[nodiscard]] ExcitedStatesResult cvs(int n_states, int n_core,
+                                          ExcitationChannel channel = ExcitationChannel::singlet) const
         requires std::same_as<Method, RKS>;
 
     /// @brief Restricted energy window on a converged RKS reference.
@@ -223,36 +215,36 @@ class TDDFT {
     /// @param max_ev Inclusive upper orbital gap [eV].
     /// @param channel Singlet or triplet.
     /// @return Excitations [eV] and length-gauge transition properties.
-    ExcitedStatesResult
-    rew(int n_states, double min_ev, double max_ev,
-        ExcitationChannel channel = ExcitationChannel::singlet) const
+    [[nodiscard]] ExcitedStatesResult rew(int n_states, double min_ev, double max_ev,
+                                          ExcitationChannel channel = ExcitationChannel::singlet) const
         requires std::same_as<Method, RKS>;
 
   private:
-    ExcitedStatesResult
-    restricted(int n_states, ExcitationChannel channel, std::optional<int> core,
-               std::optional<std::array<double, 2>> window) const
+    [[nodiscard]] ExcitedStatesResult restricted(int n_states, ExcitationChannel channel, std::optional<int> core,
+                                                 std::optional<std::array<double, 2>> window) const
         requires std::same_as<Method, RKS>;
     const Method* mf_ = nullptr;
 };
 
 /// @brief Collinear spin-flip TDA (SF-CIS) on a high-spin UHF reference.
 ///
-/// Not `pyscf.tdscf.uhf.TDA` (that kernel is spin-conserving) and not a
-/// method of `UHF`. Shao, Head-Gordon & Krylov, J. Chem. Phys. 118, 4807
-/// (2003). Call `mf.run` first.
+/// Flip majority occupied to minority virtual (alpha to beta on ties).
+/// Both spins must have integer occupations. Shao, Head-Gordon &
+/// Krylov, J. Chem. Phys. 118, 4807 (2003). Call `mf.calc_energy` first.
 /// @tparam Method Concrete mean-field type. Instantiated for `UHF`.
 template <typename Method>
-class SfTDA {
+class SfTDA
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).
     explicit SfTDA(const Method& mf);
 
-    /// @brief Lowest `n_states` spin-flip TDA roots.
-    /// @param n_states Number of roots (1 ≤ n_states ≤ n_ov).
-    /// @return Excitation energies [eV]. Oscillator strengths are zero.
-    ExcitedStatesResult run(int n_states) const;
+    /// @brief Lowest signed spin-flip roots, including negative and zero energies.
+    /// @param n_states Number of roots (1 through the forward dimension, capped at 512 singles).
+    /// @return Energies [eV] with zero dipoles [e Bohr] and oscillator strengths.
+    /// @throws std::runtime_error if UHF has not converged or the space is empty or exceeds the cap.
+    [[nodiscard]] ExcitedStatesResult solve(int n_states) const;
 
   private:
     const Method* mf_ = nullptr;
@@ -260,24 +252,28 @@ class SfTDA {
 
 /// @brief Collinear spin-flip TDHF/RPA on a high-spin UHF reference.
 ///
-/// Same singles space as `SfTDA`. Not a method of `UHF`.
+/// Couple majority-to-minority excitations (alpha to beta on ties)
+/// to reverse de-excitations. Requires converged UHF with integer occupations.
 /// @tparam Method Concrete mean-field type. Instantiated for `UHF`.
 template <typename Method>
-class SfTDHF {
+class SfTDHF
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).
     explicit SfTDHF(const Method& mf);
 
-    /// @brief Lowest positive real spin-flip RPA roots.
-    /// @param n_states Number of roots (1 ≤ n_states ≤ n_ov).
-    /// @return Excitation energies [eV]. Oscillator strengths are zero.
-    ExcitedStatesResult run(int n_states) const;
+    /// @brief Lowest real poles above 1e-8 Ha with positive metric norm.
+    /// The imaginary part must be at most 1e-9 Ha in magnitude and the
+    /// metric norm of a Euclidean unit vector must exceed 1e-10.
+    /// @param n_states Number of roots (1 through the forward dimension, capped at 256 singles).
+    /// @return Energies [eV] with zero dipoles [e Bohr] and oscillator strengths.
+    /// @throws std::runtime_error for insufficient physical roots or residual above 1e-9 Ha.
+    [[nodiscard]] ExcitedStatesResult solve(int n_states) const;
 
   private:
     const Method* mf_ = nullptr;
 };
 
 } // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

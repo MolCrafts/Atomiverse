@@ -6,9 +6,11 @@
 #include <optional>
 #include <vector>
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 /// @brief Single-stage RESP for independent atomic charges on one molecule.
-class RESPCharges {
+class RESPCharges
+{
   public:
     /// @brief Set the hyperbolic restraint with fixed width 0.1 e.
     /// @param qwt Nonnegative Amber restraint weight in atomic units (zero for ordinary ESP).
@@ -25,12 +27,10 @@ class RESPCharges {
     /// @return Charges in Frame order and Frame charge units.
     /// @throws std::invalid_argument for invalid samples, geometry or species.
     /// @throws std::runtime_error for singular or unconverged restrained fits.
-    std::vector<double>
-    fit_potential(const std::vector<double>& values,
-                  const std::vector<std::array<double, 3>>& grid,
-                  const Frame& frame, double q_tot,
-                  std::optional<units::Unit> potential_unit = {},
-                  std::optional<units::Unit> grid_unit = {}) const;
+    [[nodiscard]] std::vector<double> fit_potential(const std::vector<double>& values,
+                                                    const std::vector<std::array<double, 3>>& grid, const Frame& frame,
+                                                    double q_tot, std::optional<units::Unit> potential_unit = {},
+                                                    std::optional<units::Unit> grid_unit = {}) const;
 
   private:
     double qwt_;

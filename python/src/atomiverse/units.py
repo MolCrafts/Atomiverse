@@ -4,6 +4,7 @@ A driver interprets its parameters in the chosen run style and adapts annotated
 input/output data automatically. These functions are for imports and explicit
 exchange between runs, outside numerical kernels.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -11,12 +12,14 @@ from typing import Any
 
 from atomiverse._binding import _cpp
 from atomiverse._units import STYLES
-from atomiverse._units import set_units as set_units, units_style as units_style
+from atomiverse._units import set_units as set_units
+from atomiverse._units import units_style as units_style
 
 
 @dataclass(frozen=True)
 class ReducedReference:
     """Physical scales for one reduced LJ model, in SI per particle."""
+
     identity: str
     mass_kg: float
     length_m: float

@@ -1,23 +1,38 @@
 # Electronic structure on the CPU
 
-Mean-field methods, their results, the plane-wave and GPW solvers, the semiempirical methods, and the extension point for exchange-correlation functionals.
+Mean-field methods, their results, the plane-wave and GPW methods, the semiempirical methods, and the extension point for exchange-correlation functionals.
 
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
 
 --8<-- "electronic-symbols.txt"
 
+The [continuum solvation example](../tutorial/molecular-environment.md#continuum-solvation)
+uses `atv.scf.CPCM` for RHF energies and forces and
+`atv.scf.UHFCPCM(basis, n_alpha, n_beta, eps=78.4, charge=0, tol=1e-11, max_iter=200)`
+for UHF energies. Both correspond to `WithSolvent` with `SolventModel::CPCM`.
+Read the constructor arguments as properties, including `n_alpha` and `n_beta`
+on `UHFCPCM`. Both methods also expose `radii_scale`, `damping`, `diis_history`,
+`diis_start` and `residual_tol`. These properties are read-only.
+Calling `set_convergence(tol)` restores `residual_tol` to `sqrt(tol)` even
+after an explicit residual threshold.
+After `calc_energy(frame)` converges, `energy()` gives the total and `e_solvent()`
+gives its electrostatic solvent contribution in Hartree.
+
 The [GPW Python example](../tutorial/methods/gpw-uks.md#python-spin-populations)
-sets `GpwDft(..., n_alpha=2, n_beta=1)` and reads the signed per-atom
-`mulliken_spin` in electrons from `last_result` after `forces(frame)`.
+calls `set_spin(n_alpha=2, n_beta=1)` and reads the signed per-atom
+`mulliken_spin` in electrons from `last_result` after `calc_forces(frame)`.
 
 For the correlation energy and full singlet spectrum, see the
 [Direct RPA Python example](../tutorial/methods/scf-green-function.md#direct-rpa-in-python).
 
+The [HCl example](../tutorial/ch04-basis-sets.md#hcl-in-sto-3g) uses
+Cartesian STO-3G and reads the energy and forces from one RHF calculation.
+
 The [Python RHFHessian example](../user-guide/python.md#gaussian-scf-single-point-and-forces)
 uses `Hessian<RHF>::run(frame)` to return the Cartesian energy derivatives.
 
-After `rhf.run(frame)`, use `Stability<RHF>{rhf}.run()` for real orbital
+After `rhf.calc_energy(frame)`, use `Stability<RHF>{rhf}.run()` for real orbital
 stability. The [RHF tutorial](../tutorial/ch02-rhf.md#check-whether-a-converged-rhf-state-is-stable)
 shows the Python equivalent.
 
@@ -47,17 +62,17 @@ atoms.insert("z", np.array([0.0, 1.2075]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 mf = scf.UHF("STO-3G", 9, 7, tol=1e-12)
-mf.init_guess = "minao"
-mf.conv_tol_grad = 1e-8
+mf.set_init_guess("minao")
+mf.set_convergence(mf.tol, residual=1e-8)
 cc = scf.UCCSD(mf)
-result = cc.run(frame)
+result = cc.calc_energy(frame)
 print(result.e_tot, result.e_corr, cc.residual_l2, cc.residual_max)
 ```
 
 Both energies are in Hartree. The last two numbers are the L2 norm and
 largest absolute component of an unmixed amplitude update. A successful
 solve writes the total energy in eV to this Frame. Failure leaves its
-previous energy intact. Use `frozen=0`. See the
+previous energy intact. UCCSD correlates all electrons. See the
 [UCCSD roadmap](../roadmap/post-hf.md) for basis and backend limits.
 
 ## Coupled cluster
@@ -68,9 +83,9 @@ previous energy intact. Use `frozen=0`. See the
 
 ::: ATV::cpu::scf::CCSDResult
 
-UHF starts from Hcore by default. Select `method.init_guess = "minao"`
-in Python or `method.init_guess = ATV::cpu::scf::InitGuess::MINAO` in C++
-before calling `run(frame)`. The [initial guess example](../tutorial/ch18-scf-techniques.md#initial-guesses)
+UHF starts from Hcore by default. Call `method.set_init_guess("minao")`
+in Python or `method.set_init_guess(ATV::cpu::scf::InitGuess::MINAO)` in C++
+before calling `calc_energy(frame)`. The [initial guess example](../tutorial/ch18-scf-techniques.md#initial-guesses)
 shows how to inspect both spin densities with `method.initial_density(frame)`,
 read the first energy and interpret the projected charge. For spherical
 def2-SVP, see [selecting an open-shell state](../tutorial/ch18-scf-techniques.md#selecting-an-open-shell-state)
@@ -119,7 +134,7 @@ See the [water example](../tutorial/methods/scf-uks.md#vertical-excitation-with-
 
 ::: ATV::cpu::scf::UKS::delta_scf
 
-## Spin-conserving UHF excitations
+## Natural population analysis
 
 Natural population analysis runs the borrowed molecular RHF or UHF
 reference and writes one row per atom. Use an all-electron basis
@@ -132,16 +147,16 @@ the core Hamiltonian. Restricted CUDA NPA caps the orbital gradient
 at 1e-8 and uses one shared population per spin, giving exactly zero spin.
 
 For a matched restricted calculation, use `hf = scf.RHF("STO-3G", tol=1e-12)`
-with `hf.conv_tol_grad = 1e-8` and `hf.conv_tol_dm = 1e-12` before
-`hf.npa(frame)`. The latter requires the Frobenius norm of the change in
-total AO density below the specified limit in electrons. Zero disables
-this extra check by default. CUDA RHF already checks density against
+with `hf.set_convergence(1e-12, residual=1e-8, density=1e-12)` before
+`hf.npa(frame)`. The last threshold requires the Frobenius norm of the change in
+total AO density below the specified limit in electrons. Without it
+RHF does not make this extra check. CUDA RHF already checks density against
 `tol`.
 
-CUDA NPA skips force assembly even when the reference has `compute_force`
+CUDA NPA skips force assembly even when the reference has `compute_force()`
 enabled. Existing force columns on the host Frame keep their previous
 values. CUDA UHF also releases the converged reference after NPA.
-Call `uhf.run(frame)` again before a response calculation that needs it.
+Call `uhf.calc_energy(frame)` again before a response calculation that needs it.
 
 Population and alpha minus beta spin are in electrons. Charge uses the
 Frame charge unit. Repeating NPA on the same Frame replaces all three
@@ -165,8 +180,8 @@ int main() {
     oh.span(kAtom_mass)[0] = 15.999;
     oh.span(kAtom_mass)[1] = 1.008;
     oh.span(kAtom_z)[1] = 0.96966;
-    cuda::scf::UHF hf{cpu::scf::BasisSet::STO3G, 5, 4, 0, 1e-12, 200};
-    cuda::scf::NPA{hf}.run(oh);
+    ATV::cuda::scf::UHF hf{cpu::scf::BasisSet::STO3G, 5, 4, 0, 1e-12, 200};
+    ATV::cuda::scf::NPA{hf}.run(oh);
     std::cout << oh.span(cpu::scf::kNpaCharge)[0] << '\n';
 }
 ```
@@ -181,17 +196,20 @@ int main() {
 
 ::: ATV::cpu::scf::kNpaSpin
 
-Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.run(frame)`.
-Call `td.run(n_states)` for energies and length-gauge properties, then
+## Spin-conserving UHF excitations
+
+Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.calc_energy(frame)`.
+Call `td.solve(n_states)` for energies and length-gauge properties, then
 `td.amplitudes()` for the jointly normalized alpha and beta blocks.
 
 In Python, `UHFTDA` retains the UHF reference. The dense calculation
 allows at most 512 occupied–virtual pairs across both spins, even when
 requesting just one root. The following example requests the lowest three
-roots above 0.001 Ha for triplet oxygen.
+roots above 0.001 Ha for triplet oxygen, then uses the same reference
+for both spin-flip spectra.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -205,13 +223,27 @@ atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, 1.2075]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
-mf = av.UHF("STO-3G", 9, 7, tol=1e-12, max_iter=200)
-mf.init_guess = "minao"
-mf.conv_tol_grad = 1e-12
-mf.run(frame)
-roots = av.UHFTDA(mf).run(n_states=3)
+mf = atv.scf.UHF("STO-3G", 9, 7, tol=1e-12, max_iter=200)
+mf.set_init_guess("minao")
+mf.set_convergence(mf.tol, residual=1e-12)
+mf.calc_energy(frame)
+roots = atv.scf.UHFTDA(mf).solve(n_states=3)
 print(roots.energy_ev, roots.oscillator_strength, roots.transition_dipole_au)
+for solver in (atv.scf.SfTDA, atv.scf.SfTDHF):
+    flips = solver(mf).solve(n_states=5)
+    print(solver.__name__, flips.energy_ev)
 ```
+
+## Spin-flip UHF excitations
+
+Both solvers retain `mf`. On this oxygen reference, flipping an alpha
+electron to beta lowers the spin projection by one. Reversing the populations
+reverses the flip. See the [spin-flip equations](../tutorial/methods/scf-tddft.md#sf-tddft-o2)
+for the root selection rules and reference energies.
+
+::: ATV::cpu::scf::SfTDA
+
+::: ATV::cpu::scf::SfTDHF
 
 ## Excited-state results and methods
 
@@ -221,9 +253,9 @@ print(roots.energy_ev, roots.oscillator_strength, roots.transition_dipole_au)
 
 ::: ATV::cpu::scf::TDA
 
-`TDA<RHF>::forces(frame, state, h, analytic)` returns total forces for
+`TDA<RHF>::calc_forces(frame, state, h, analytic)` returns total forces for
 an isolated molecular singlet, ordered by atom then Cartesian component.
-The Python call `av.TDA(rhf).forces(frame)` selects the first singlet
+The Python call `atv.scf.TDA(rhf).calc_forces(frame)` selects the first singlet
 (index zero) and returns an owned array in Frame force units. It solves
 fresh RHF without publishing probe results. The reference must describe
 canonical all-electron vacuum RHF. The analytic calculation requires a
@@ -231,19 +263,18 @@ packed Coulomb cache within the RHF memory budget. See the
 [example](../tutorial/electronic-excitations.md#forces-on-an-excited-state).
 
 For two distinct zero-based excited singlets, use
-`av.TDA(rhf).nac_vectors(frame, state_i=0, state_j=1)` or
+`atv.scf.TDA(rhf).nac_vectors(frame, state_i=0, state_j=1)` or
 `nac_strength` with the same arguments. The vector is an owned float64
 array of shape `(N, 3)`. The strength is its Euclidean norm. Both use
 inverse Frame length (Å⁻¹ for `electronic`). The C++ vector is flattened
-in atom order. C++ callers should omit the former unused fourth argument
-to `nac_strength`. Both calls solve fresh molecular RHF at each geometry,
+in atom order. Both calls solve fresh molecular RHF at each geometry,
 leaving the Frame and retained reference unchanged. See the
 [water example](../tutorial/electronic-excitations.md#singlet-derivative-couplings)
 for phase and root tracking.
 
 For [open-shell LSDA](../user-guide/python.md#spin-conserving-uks-excitations),
 Python `atomiverse.scf.UKSTDA(mf)` retains the UKS reference.
-After convergence, `run(n_states)` returns an owned `ExcitedStatesResult`.
+After convergence, `solve(n_states)` returns an owned `ExcitedStatesResult`.
 Its array properties return independent NumPy copies of the energies in eV
 (`energy_ev`), dimensionless `oscillator_strength`, and length-gauge dipoles
 (`transition_dipole_au`, shape `(n_states, 3)`, in e·Bohr).
@@ -251,9 +282,11 @@ The `channel` value `ExcitationChannel.singlet` is a placeholder for UKS.
 Both `tda` and `alda` are true. Dipole signs depend on the eigenvector phase.
 
 Python `UHF.spin_square()` and `UKS.spin_square()` read the converged
-determinant after `run(frame)` or `forces(frame)`. The return value is a
+determinant after `calc_energy(frame)` or `calc_forces(frame)`. The return value is a
 single dimensionless ⟨S²⟩. On both classes, `spin_contamination()` returns
 ⟨S²⟩ − S(S + 1) for S = |Nα − Nβ|/2. Both calls raise `RuntimeError`
 when the result is unavailable.
 See the [OH doublet example](../user-guide/python.md#checking-spin-in-an-unrestricted-calculation).
-[GFN1 temperature, occupations and energy units](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature)
+
+For GFN1, see
+[temperature, occupations and energy units](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature).

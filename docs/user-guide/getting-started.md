@@ -5,13 +5,13 @@ This page is **install and run** only. For Driver / Component vocabulary see
 [Core concepts](concepts.md); for theory and literature numbers see the
 [Tutorial](../tutorial/).
 
-Requires **C++20** and **CMake ≥ 3.18**.
+Requires **C++20** and **CMake ≥ 3.25**.
 
 ## 1. Dependencies
 
 | Need | Why |
 |---|---|
-| C++20 compiler + CMake ≥ 3.18 | build |
+| C++20 compiler + CMake ≥ 3.25 | build |
 | BLAS/LAPACK (OpenBLAS) | dense linear algebra in SCF |
 | Rust toolchain | molpy's CXX bridge (`molcxx`) is built via corrosion |
 | FFTW3 *(optional)* | plane-wave DFT / k-space (`ATV_BUILD_PW`) |
@@ -21,29 +21,25 @@ Requires **C++20** and **CMake ≥ 3.18**.
 
 | Option | Turns on |
 |---|---|
-| `ATV_BUILD_HF` | Gaussian SCF (RHF / UHF / RKS / UKS) |
+| `ATV_BUILD_HF` | Gaussian SCF (Hartree–Fock, Kohn–Sham DFT, post-HF); needs OpenMP |
 | `ATV_BUILD_PW` | Plane-wave DFT (needs FFTW3) |
-| `ATV_BUILD_GPW` | GPW DFT (needs RHF + PW) |
+| `ATV_BUILD_GPW` | GPW DFT (needs HF + PW) |
 | `ATV_BUILD_CUDA` | CUDA backend |
-| `ATV_BUILD_HIP` | HIP backend (requires ROCm and CMake ≥ 3.25) |
+| `ATV_BUILD_HIP` | HIP backend (requires ROCm) |
 | `ATV_BUILD_EXAMPLES` | example programs under `examples/` |
 | `ATV_BUILD_TESTS` | unit test suite |
 
-## 2. Toolchain notes (HPC / Lmod)
+## 2. Libraries outside the system paths
 
-On a generic Linux box with `gcc`, OpenBLAS and CMake already on `PATH`, skip
-to step 3.
+Skip this step if the compiler, OpenBLAS and CMake come from the system.
 
-On clusters that use **Lmod**, load modules in a **login shell** and mirror
-link-time paths into the runtime path — otherwise binaries fail with
-`libopenblas.so.0` / missing `GLIBCXX_*`:
+If they come from environment modules or a private prefix, name OpenBLAS for
+CMake and give the runtime loader the same directories as the linker.
+Otherwise a program stops with a missing `libopenblas.so.0` or `GLIBCXX_*`:
 
 ```bash
-module load buildenv-gcc/2026.03-mpich      # example: GCC 14 + OpenBLAS + FFTW
-export OPENBLAS_ROOT="$OPENBLASDIR"
+export OPENBLAS_ROOT=/path/to/openblas
 export LD_LIBRARY_PATH="$LIBRARY_PATH:$LD_LIBRARY_PATH"
-# x86_64 login node only, if default rustup is wrongly aarch64:
-export RUSTUP_TOOLCHAIN=stable-x86_64-unknown-linux-gnu
 ```
 
 ## 3. Configure and build
@@ -60,7 +56,7 @@ cmake --build build --target 01_rhf -j
 
 Add `-DATV_BUILD_PW=ON` for plane-wave, `-DATV_BUILD_TESTS=ON` for tests.
 
-For a HIP build, load your ROCm toolchain and set the target architecture
+For a HIP build, put the ROCm toolchain on `PATH` and set the target architecture
 (`gfx90a` for MI250X):
 
 ```bash
@@ -76,8 +72,8 @@ HIP MD uses eager submission by default. Start the process with
 > with `ATV_MOLPY_PATH` (environment variable or CMake option).
 > The default is the sibling `../molpy` directory.
 > The repository must contain `molcxx/`, `molpy/` and `crates/molrs-ffi/`.
-> No version is pinned; build the Python wheel and CXX bridge from this same
-> checkout. Optional bridge surfaces are reported at configure time.
+> Build the Python wheel and CXX bridge from this same
+> checkout. Configuring reports the optional bridge parts it finds.
 
 ## 4. Run a first example
 
@@ -95,14 +91,11 @@ Or a compiled example:
 ```
 
 H₂ / STO-3G restricted Hartree–Fock. You should see a converged total energy
-and a small iteration count. That proves the build chain works. Chapter 2
-walks through the theory and shows **density and HOMO cubes** produced from
-the same SCF — not a bare geometry canvas.
-
-Theory and Practice snippets: [Chapter 2](../tutorial/ch02-rhf.md). The other
-examples are indexed in `examples/README.md`. `examples/cpp/CMakeLists.txt` shows which build flags each
-one is gated behind (e.g. `09_pw` needs `ATV_BUILD_PW`, `10_gpw` needs
-`ATV_BUILD_GPW`); a target that is not configured simply does not exist.
+and a small iteration count. [Chapter 2](../tutorial/ch02-rhf.md) explains the
+theory and plots the density and HOMO of the same calculation. The other
+examples are listed with the build flags they need in `examples/README.md`
+(`09_pw` needs `ATV_BUILD_PW`, `10_gpw` needs `ATV_BUILD_GPW`). A target whose
+flags are off does not exist.
 
 Full catalog and scientific context: [Tutorial index](../tutorial/).
 
@@ -122,9 +115,10 @@ attach **components**, `build` + `run`:
 using namespace ATV;
 
 cpu::md::MD sim;
-sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.8});
-sim.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});
-sim.set_integrator(cpu::md::VelocityVerlet{0.01});
+sim.set_units("metal");                                  // eV, Å, ps
+sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.8});     // eps, sigma, cutoff
+sim.set_neighbor(cpu::NeighborList<>{6.8, 0.3});         // cutoff, skin
+sim.set_integrator(cpu::md::VelocityVerlet{0.001});      // 1 fs
 sim.build();
 sim.run(frame, 1000);
 ```
@@ -133,7 +127,9 @@ Header paths follow the **directory** a type lives in, not its namespace:
 `cpu::md::MD` is `atomiverse/cpu/dynamics/md.h`, `cpu::minimizer::Minimize` is
 `atomiverse/cpu/minimize/minimize.h`.
 
-Read energy from `frame.meta.get(ATV::kEnergy)` (eV). Details:
+Numbers are in the unit style of the run. Without `set_units` the style is
+`lj` (reduced units). `frame.meta.get(ATV::kEnergy)` holds the potential energy
+in that style, here eV. Details:
 [Core concepts](concepts.md) · [Methods](methods.md).
 
 ## 6. Recommended path

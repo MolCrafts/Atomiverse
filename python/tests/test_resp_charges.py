@@ -3,13 +3,10 @@
 import molpy
 import numpy as np
 import pytest
-
 from atomiverse._binding import _cpp, extension_available
 
 
-@pytest.mark.skipif(
-    not extension_available() or not hasattr(_cpp, "RHF"), reason="requires HF"
-)
+@pytest.mark.skipif(not extension_available() or not hasattr(_cpp, "RHF"), reason="requires HF")
 def test_fit_potential():
     from atomiverse.scf import RESPCharges
 
@@ -28,9 +25,7 @@ def test_fit_potential():
     both = RESPCharges(ihfree=False).fit_potential(volts, grid, frame, 0.0)
     assert 0 < both[0] < q[0] < 0.2
     assert sum(q) == pytest.approx(0.0, abs=1e-10)
-    assert RESPCharges(qwt=0.0).fit_potential(volts, grid, frame, 0.0) == pytest.approx(
-        [0.2, -0.2]
-    )
+    assert RESPCharges(qwt=0.0).fit_potential(volts, grid, frame, 0.0) == pytest.approx([0.2, -0.2])
     with pytest.raises(ValueError, match="qwt"):
         RESPCharges(-1.0)
     with pytest.raises(ValueError, match="probe"):

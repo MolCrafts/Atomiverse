@@ -14,7 +14,8 @@
 
 using namespace ATV;
 
-TEST(DomainDecomposition, BindRefreshesStaleRowsAtUnchangedPopulation) {
+TEST(DomainDecomposition, BindRefreshesStaleRowsAtUnchangedPopulation)
+{
     cpu::Frame frame(3);
     frame.rebuild_tag_index(0, 3);
     frame.add_bond(0, 1, 0);
@@ -36,7 +37,8 @@ TEST(DomainDecomposition, BindRefreshesStaleRowsAtUnchangedPopulation) {
 
 /// With explicit cut planes the fractional subdomain bounds are the cuts of
 /// this rank's coordinate; the (here tilted) cell does not enter.
-TEST(DomainDecomposition, ComputeSubloSubhiTakesCutsOfOwnCoordinate) {
+TEST(DomainDecomposition, ComputeSubloSubhiTakesCutsOfOwnCoordinate)
+{
     Mat3 cell = Mat3::diagonal(20.0, 10.0, 16.0);
     cell(0, 1) = 4.0;
     cell(1, 0) = 3.0;

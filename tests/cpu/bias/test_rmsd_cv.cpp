@@ -9,7 +9,8 @@
 using namespace ATV;
 using cpu::bias::RmsdCV;
 
-TEST(RmsdCV, ConstructorRejectsInvalidReference) {
+TEST(RmsdCV, ConstructorRejectsInvalidReference)
+{
     EXPECT_THROW((RmsdCV{cpu::Frame{}}), std::invalid_argument);
     cpu::Frame f(2);
     f.span(kAtom_tag)[0] = f.span(kAtom_tag)[1] = 8;
@@ -19,18 +20,27 @@ TEST(RmsdCV, ConstructorRejectsInvalidReference) {
     EXPECT_THROW((RmsdCV{f}), std::invalid_argument);
 }
 
-TEST(RmsdCV, BuildRequiresUniqueLocalMatches) {
-    cpu::Frame ref(1), f(2);
+TEST(RmsdCV, BuildRequiresUniqueLocalMatches)
+{
+    cpu::Frame ref(1);
+    cpu::Frame f(2);
     ref.span(kAtom_tag)[0] = 7;
     RmsdCV cv(ref);
     f.span(kAtom_tag)[0] = 2;
     f.span(kAtom_tag)[1] = 3;
     EXPECT_THROW(cv.build(f), std::invalid_argument);
+    f.span(kAtom_tag)[0] = 7;
+    cv.build(f);
+    cv.build(f);
     f.span(kAtom_tag)[0] = f.span(kAtom_tag)[1] = 7;
     EXPECT_THROW(cv.build(f), std::invalid_argument);
+    f.span(kAtom_tag)[1] = 3;
+    EXPECT_NO_THROW(cv.build(f));
+    EXPECT_DOUBLE_EQ(cv.evaluate(f, nullptr), 0.);
 }
 
-TEST(RmsdCV, EvaluateTracksReorderedSubsetAndZeroThreshold) {
+TEST(RmsdCV, EvaluateTracksReorderedSubsetAndZeroThreshold)
+{
     cpu::Frame f(3);
     f.span(kAtom_tag)[0] = 77;
     f.span(kAtom_tag)[1] = 12;
@@ -43,15 +53,20 @@ TEST(RmsdCV, EvaluateTracksReorderedSubsetAndZeroThreshold) {
     ref.span(kAtom_x)[1] = 17;
     cv.build(f);
     double g[9];
-    for (double delta : {0., 5e-10, 2e-9}) {
+    for (double delta : {0., 5e-10, 2e-9})
+    {
         x[1] = 2 + 2 * delta;
         const double r = cv.evaluate(f, g);
-        if (delta < 1e-9) {
+        if (delta < 1e-9)
+        {
             EXPECT_EQ(r, 0);
             for (double d : g)
                 EXPECT_EQ(d, 0);
-        } else
+        }
+        else
+        {
             EXPECT_NEAR(r, delta, 1e-15);
+        }
     }
     std::swap(f.span(kAtom_tag)[0], f.span(kAtom_tag)[2]);
     x[2] = -2;
@@ -65,11 +80,14 @@ TEST(RmsdCV, EvaluateTracksReorderedSubsetAndZeroThreshold) {
         EXPECT_EQ(g[j], 0);
 }
 
-TEST(RmsdCV, EvaluateDifferentiatesProperFitWithoutNetForceOrTorque) {
+TEST(RmsdCV, EvaluateDifferentiatesProperFitWithoutNetForceOrTorque)
+{
     cpu::Frame f(4);
     for (int i = 0; i < 4; ++i)
         f.span(kAtom_tag)[i] = 10 * i + 1;
-    auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    auto x = f.span(kAtom_x);
+    auto y = f.span(kAtom_y);
+    auto z = f.span(kAtom_z);
     x[1] = 1;
     y[2] = 2;
     z[3] = 3;
@@ -80,13 +98,17 @@ TEST(RmsdCV, EvaluateDifferentiatesProperFitWithoutNetForceOrTorque) {
     const double r = cv.evaluate(f, g);
     EXPECT_GT(r, 0);
     EXPECT_DOUBLE_EQ(r, cv.evaluate(f, nullptr));
-    double force[3]{}, torque[3]{};
+    double force[3]{};
+    double torque[3]{};
     constexpr double h = 1e-5;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         double p[] = {x[i], y[i], z[i]};
         int j = 0;
-        for (auto col : {x, y, z}) {
-            const int a = (j + 1) % 3, b = (j + 2) % 3;
+        for (auto col : {x, y, z})
+        {
+            const int a = (j + 1) % 3;
+            const int b = (j + 2) % 3;
             force[j] += g[3 * i + j];
             torque[j] += p[a] * g[3 * i + b] - p[b] * g[3 * i + a];
             col[i] = p[j] + h;
@@ -104,7 +126,8 @@ TEST(RmsdCV, EvaluateDifferentiatesProperFitWithoutNetForceOrTorque) {
         EXPECT_NEAR(d, 0, 1e-14);
 }
 
-TEST(RmsdCV, EvaluateRejectsUnbuiltAndNonfiniteInputs) {
+TEST(RmsdCV, EvaluateRejectsUnbuiltAndNonfiniteInputs)
+{
     cpu::Frame f(1);
     RmsdCV cv(f);
     EXPECT_THROW(cv.evaluate(f, nullptr), std::logic_error);
@@ -113,9 +136,11 @@ TEST(RmsdCV, EvaluateRejectsUnbuiltAndNonfiniteInputs) {
     EXPECT_THROW(cv.evaluate(f, nullptr), std::runtime_error);
 }
 
-TEST(RmsdCV, EvaluateRemovesLargeRigidTranslation) {
+TEST(RmsdCV, EvaluateRemovesLargeRigidTranslation)
+{
     cpu::Frame f(4);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 4; ++i)
+    {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_x)[i] = 0.125 * i;
         f.span(kAtom_y)[i] = i * i;
@@ -128,7 +153,8 @@ TEST(RmsdCV, EvaluateRemovesLargeRigidTranslation) {
     EXPECT_EQ(cv.evaluate(f, nullptr), 0);
 }
 
-TEST(RmsdCV, EvaluateRevalidatesOwnedSelectionAfterGrowthAndRecovery) {
+TEST(RmsdCV, EvaluateRevalidatesOwnedSelectionAfterGrowthAndRecovery)
+{
     cpu::Frame f(2);
     f.span(kAtom_tag)[0] = 7;
     f.span(kAtom_tag)[1] = 4;

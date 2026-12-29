@@ -15,14 +15,17 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace atv_test::dynamics {
+namespace atv_test::dynamics
+{
 
 /// Two free particles moving along +x with speed `v`; N_f is set explicitly so
 /// the scaling factor can be predicted in closed form.
-inline ATV::cpu::Frame two_movers(double mass, double v) {
+inline ATV::cpu::Frame two_movers(double mass, double v)
+{
     using namespace ATV;
     cpu::Frame f(2);
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i)
+    {
         f.span(kAtom_mass)[i] = mass;
         f.span(kAtom_type)[i] = 1;
         f.span(kAtom_tag)[i] = i + 1;
@@ -36,7 +39,8 @@ inline ATV::cpu::Frame two_movers(double mass, double v) {
 }
 
 /// A context whose global degree-of-freedom count is `n_dof`.
-inline ATV::cpu::Context make_ctx(int n_dof) {
+inline ATV::cpu::Context make_ctx(int n_dof)
+{
     ATV::cpu::Context ctx;
     ctx.md.n_dof_global = n_dof;
     return ctx;
@@ -46,8 +50,8 @@ inline ATV::cpu::Context make_ctx(int n_dof) {
 ///        appeared); `fresh` is built at 5. One `launch()` in `phase` must
 ///        give both the same velocities.
 template <class Component>
-void expect_launch_uses_live_dof_count(Component live, Component fresh,
-                                       ATV::md::Phase phase) {
+void expect_launch_uses_live_dof_count(Component live, Component fresh, ATV::md::Phase phase)
+{
     using namespace ATV;
     SCOPED_TRACE(live.name());
     auto a = two_movers(1.0, 0.01);

@@ -7,15 +7,23 @@
 
 #include "atomiverse/cpu/bias/collective_variable.h"
 
-namespace ATV::cuda::bias {
+namespace ATV::cuda::bias
+{
 class HarmonicBias;
 }
 
-namespace ATV::cpu::bias {
+namespace ATV::cpu::md
+{
+struct ForceRows;
+}
+
+namespace ATV::cpu::bias
+{
 
 /// @brief Equal-weight Cartesian RMSD after translation and proper rotation.
 /// Use whole coordinates in angstroms. No periodic imaging is applied.
-class RmsdCV final : public CollectiveVariable {
+class RmsdCV final : public CollectiveVariable
+{
   public:
     /// @brief Snapshot the fixed selection and its reference geometry.
     /// @param reference Nonempty Frame with unique owned tags and positions [Å].
@@ -38,15 +46,22 @@ class RmsdCV final : public CollectiveVariable {
   private:
     /// @cond
     friend class HarmonicBias;
+    friend class Metadynamics1D;
+    friend class OPES1D;
     friend class ATV::cuda::bias::HarmonicBias;
     /// @endcond
+    double residuals(const Frame& frame, double* grad, bool packed = false) const;
+    void add_bias(const Frame& frame, const double* residual, double rmsd, double scale, md::ForceRows out,
+                  MetaF64x6* stress) const;
     void resolve_tags(std::span<const TagInt> tags) const;
     void resolve(const Frame& frame) const;
 
     TagIndex selection_;
-    std::vector<std::array<double, 3>> reference_;
+    std::array<std::vector<double>, 3> reference_;
+    mutable bool contiguous_ = false;
     double reference_norm2_ = 0;
     mutable std::vector<int> rows_;
+    mutable std::vector<TagInt> resolved_tags_;
     mutable std::uint64_t revision_ = 0;
 };
 

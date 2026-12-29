@@ -1,8 +1,7 @@
 /// @file cpu/gpw/internal/gpw_forces.h
 /// @brief Analytic ionic forces for the GPW SCF (Γ RKS/UKS; k-point RKS/UKS).
 ///
-/// Replaces the 6N+1-SCF finite-difference oracle (`gpw_forces_fd`) with a
-/// single SCF solve followed by one gradient pass. At the SCF stationary point
+/// One gradient pass after a converged SCF. At the SCF stationary point
 /// the force on atom A is
 ///
 ///   F_A = -Σ_μν P_μν d(T+V_pp+V_grid)_μν/dR_A
@@ -36,36 +35,40 @@
 /// multi-k alike (`internal/dft_plus_u.h`, `subtract_dftu_pulay[_k]`).
 ///
 /// Reference: VandeVondele, Krack, Mohamed, Parrinello, Chassaing, Hutter,
-/// Comput. Phys. Commun. 167, 103 (2005) (Quickstep GPW forces).
+/// Comput. Phys. Commun. 167, 103 (2005).
 #pragma once
 
 #include <array>
 #include <vector>
 
-#include "atomiverse/cpu/gpw/gpw_solver.h" // GpwDft, internal::GpwAtom
+#include "atomiverse/cpu/gpw/gpw.h" // GpwDft, internal::GpwAtom
 
-namespace ATV {
-namespace cpu {
-namespace gpw {
-namespace internal {
+namespace ATV::cpu::gpw::internal
+{
 
 /// @brief Center derivative of one contracted Gaussian along axis k.
 GridBasisFunction deriv_bf(const GridBasisFunction& bf, int k);
 
-/// @brief Whether this ion contributes an AO operator outside the grid.
-bool has_vpp_operator(const GpwAtom& atom, bool analytic_loc);
+/// @brief The atoms with a pseudopotential matrix, in atom order.
+/// @param atoms Geometry.
+/// @param analytic_loc Whether the local part is a matrix and not on the grid.
+/// @return Pointers into @p atoms.
+std::vector<const GpwAtom*> vpp_centers(const std::vector<GpwAtom>& atoms, bool analytic_loc);
 
-/// @brief Borrow contributing GTH centers in atom order for Γ forces and strain.
-std::vector<const GpwAtom*> vpp_centers(const std::vector<GpwAtom>& atoms,
-                                        bool analytic_loc);
-
-/// @brief Γ GTH force integral over ket images within reach [Bohr].
-/// Use the same compiled product-center arithmetic for CPU and CUDA setup.
-/// Rounding at a half-cell boundary can switch the nearest projector image.
-double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
-                  const std::vector<const GpwAtom*>& centers, const double L[3],
-                  const int m[3], double reach, bool with_local,
-                  bool with_nonlocal = true);
+/// @brief ⟨a|V|b⟩ of the pseudopotentials at Γ, summed over the images of b.
+/// @param a Bra.
+/// @param b Ket.
+/// @param centers Atoms of the pseudopotentials; each one counts at its image
+///        nearest to the center of the product.
+/// @param L Cell edges [Bohr].
+/// @param m Image counts per axis.
+/// @param reach Largest distance of the two functions [Bohr].
+/// @param with_local Include the analytic local part. It must stay out when
+///        the grid holds it, or it counts twice.
+/// @param with_nonlocal Include the projectors.
+/// @return Matrix element [Hartree].
+double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b, const std::vector<const GpwAtom*>& centers,
+                  const double L[3], const int m[3], double reach, bool with_local, bool with_nonlocal = true);
 
 /// @brief Pulay density for Γ forces and stress from the final raw KS solve.
 /// @param C Canonical AO coefficients, one orbital per column.
@@ -73,46 +76,25 @@ double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
 /// @param n_occ Number of occupied columns in this channel.
 /// @param occ Electrons per occupied orbital (2 for RKS, 1 per UKS spin).
 /// @return Energy-weighted AO density [Ha], zero for an empty channel.
-linalg::RealMatrix energy_weighted_gamma(const linalg::RealMatrix& C,
-                                         const std::vector<double>& eps,
-                                         int n_occ, double occ);
-
-/// @brief Analytic GPW forces F_a = -dE/dR_a (one SCF + one gradient pass).
-///
-/// Runs `GpwDft`, then assembles the Pulay (W·dS), core-Hamiltonian (P·dT,
-/// P·dV_pp), grid (P·dV_grid against the converged V_eff) and ionic-core
-/// Hellmann–Feynman (∫V_es ∂n_c) terms analytically. Supports closed-shell RKS,
-/// Γ-point UKS, multi-k collinear UKS (`cfg.n_alpha`/`n_beta` + k mesh), and
-/// multi-k RKS/UKS **free-energy** forces under metallic FD/MP smearing
-/// (\(F=-\partial F_{\mathrm{Mermin}}/\partial R\) via fractional \(P_k,W_k\)).
-///
-/// @param atoms GPW atoms (basis + GTH PP), as for `GpwDft::run`.
-/// @param cfg   SCF configuration (grid, XC, electrostatics, UKS occupations,
-///        optional `smearing`/`degauss`/`extra_bands`).
-/// @param guess_C Optional warm-start MO coefficients for the internal SCF
-///        (e.g. the energy pass just converged at this geometry — XL-BOMD
-///        path). Default nullptr keeps the cold solve bit-for-bit. UKS ignores
-///        this warm-start (same as energy path).
-/// @return Forces [Hartree/Bohr], one xyz triple per atom, in input order.
-/// @throws std::runtime_error if the SCF does not converge.
-std::vector<std::array<double, 3>>
-gpw_forces_analytic(const std::vector<GpwAtom>& atoms, const GpwDft& cfg,
-                    const linalg::RealMatrix* guess_C = nullptr);
+linalg::RealMatrix energy_weighted_gamma(const linalg::RealMatrix& C, const std::vector<double>& eps, int n_occ,
+                                         double occ);
 
 /// @brief Analytic forces from a **converged** `GpwResult` (no second SCF).
 ///
-/// Product path for `GPWEvaluator` after its energy SCF: builds the
-/// energy-weighted density (RKS or UKS) and runs the same assembly as
-/// `gpw_forces_analytic`. Forces match the density that produced `scf.e_total`.
+/// Builds the energy-weighted density and assembles the Pulay (W·dS),
+/// core-Hamiltonian (P·dT, P·dV_pp), grid (P·dV_grid against the converged
+/// V_eff) and ionic-core Hellmann–Feynman (∫V_es ∂n_c) terms. Covers Γ and
+/// multi-k RKS/UKS; under metallic smearing these are free-energy forces
+/// (\(F=-\partial F_{\mathrm{Mermin}}/\partial R\) via fractional \(P_k,W_k\)).
+/// Forces match the density that produced `scf.energy_ha`.
 ///
 /// @param atoms Geometry + basis/PP [Bohr].
 /// @param cfg   Grid / XC / occupations (must match the SCF that produced `scf`).
 /// @param scf   Converged result (`converged` required; UKS needs β blocks).
 /// @return Forces [Hartree/Bohr], one xyz triple per atom.
 /// @throws std::runtime_error if `!scf.converged` or UKS β state is missing.
-std::vector<std::array<double, 3>>
-gpw_forces_from_scf(const GpwGeometry& geometry, const GpwDft& cfg,
-                    const GpwResult& scf, const GpwWorkspace& workspace);
+std::vector<std::array<double, 3>> gpw_forces_from_scf(const GpwGeometry& geometry, const GpwDft& cfg,
+                                                       const GpwResult& scf, const GpwWorkspace& workspace);
 
 /// @brief Analytic ionic forces at a **fixed** electronic state (no SCF).
 /// Geometry describes this assembly. Matching electronic state and workspace
@@ -124,7 +106,7 @@ gpw_forces_from_scf(const GpwGeometry& geometry, const GpwDft& cfg,
 /// \(W = 2\,C\,(C^\top H C)\,C^\top\). Collinear UKS: pass spin-resolved
 /// \(P_\alpha, C_\alpha, H_\alpha\) and \(P_\beta, C_\beta, H_\beta\) via the
 /// overload; \(W = W_\alpha + W_\beta\) with occupancy-1 spin channels.
-/// Same force assembly as `gpw_forces_analytic` after its SCF.
+/// Same force assembly as `gpw_forces_from_scf`.
 ///
 /// @param atoms Geometry + basis/PP [Bohr].
 /// @param cfg   Grid / XC / electrostatics (same functional as the energy).
@@ -133,11 +115,11 @@ gpw_forces_from_scf(const GpwGeometry& geometry, const GpwDft& cfg,
 /// @param H     KS matrix at this density [Hartree], nb × nb.
 /// @return Forces [Hartree/Bohr], one xyz triple per atom.
 /// @throws std::invalid_argument when `cfg.is_uks()` (use the UKS overload).
-std::vector<std::array<double, 3>> gpw_forces_at_density(
-    const GpwGeometry& geometry, const GpwDft& cfg, const linalg::RealMatrix& P,
-    const linalg::RealMatrix& C_occ, const linalg::RealMatrix& H,
-    const GpwResult* matching_density = nullptr,
-    const GpwWorkspace* workspace = nullptr);
+std::vector<std::array<double, 3>> gpw_forces_at_density(const GpwGeometry& geometry, const GpwDft& cfg,
+                                                         const linalg::RealMatrix& P, const linalg::RealMatrix& C_occ,
+                                                         const linalg::RealMatrix& H,
+                                                         const GpwResult* matching_density = nullptr,
+                                                         const GpwWorkspace* workspace = nullptr);
 
 /// @brief Fixed-density analytic forces for collinear Γ-UKS (CPMD path).
 ///
@@ -153,15 +135,11 @@ std::vector<std::array<double, 3>> gpw_forces_at_density(
 /// @param C_b   β occupied coefficients, nb × n_beta (S-orthonormal; empty ok if n_beta=0).
 /// @param H_b   β KS matrix [Hartree], nb × nb.
 /// @return Forces [Hartree/Bohr], one xyz triple per atom.
-std::vector<std::array<double, 3>> gpw_forces_at_density(
-    const GpwGeometry& geometry, const GpwDft& cfg,
-    const linalg::RealMatrix& P_a, const linalg::RealMatrix& C_a,
-    const linalg::RealMatrix& H_a, const linalg::RealMatrix& P_b,
-    const linalg::RealMatrix& C_b, const linalg::RealMatrix& H_b,
-    const GpwResult* matching_density = nullptr,
-    const GpwWorkspace* workspace = nullptr);
+std::vector<std::array<double, 3>> gpw_forces_at_density(const GpwGeometry& geometry, const GpwDft& cfg,
+                                                         const linalg::RealMatrix& P_a, const linalg::RealMatrix& C_a,
+                                                         const linalg::RealMatrix& H_a, const linalg::RealMatrix& P_b,
+                                                         const linalg::RealMatrix& C_b, const linalg::RealMatrix& H_b,
+                                                         const GpwResult* matching_density = nullptr,
+                                                         const GpwWorkspace* workspace = nullptr);
 
-} // namespace internal
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::internal

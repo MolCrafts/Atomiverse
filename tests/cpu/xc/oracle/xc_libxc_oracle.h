@@ -3,19 +3,20 @@
 ///
 /// libxc is NOT an Atomiverse dependency. This oracle exists solely to
 /// validate the native `xc::evaluate_xc()` implementation in
-/// `src/cpu/scf/xc_functional.cpp` against a reference library at the
-/// primitive level (single-point exc/vrho/vsigma). After sub-spec 03's
-/// primitive parity gate stays green, this directory is deletable
-/// without touching libatomiverse.
+/// `src/cpu/xc/xc_functional.cpp` against a reference library at the
+/// primitive level (single-point exc/vrho/vsigma).
 ///
 /// Production code MUST NOT include this header.
 #pragma once
 
 #include "atomiverse/cpu/xc/xc_functional.h" // for ATV::cpu::xc::XCOutput
 
-namespace ATV {
-namespace test {
-namespace xc_oracle {
+namespace ATV
+{
+namespace test
+{
+namespace xc_oracle
+{
 
 /// @brief Evaluate LSDA (Slater + VWN5 or original PZ81) via libxc.
 /// @param pz81 Select LDA_C_PZ instead of VWN5.
@@ -23,8 +24,7 @@ namespace xc_oracle {
 /// @param rho_b Beta density [electrons/Bohr^3].
 /// @return xc::XCOutput with per-volume energy and its spin-density derivatives.
 /// @note Functional IDs: XC_LDA_X plus XC_LDA_C_VWN or XC_LDA_C_PZ.
-::ATV::cpu::xc::XCOutput evaluate_lsda(double rho_a, double rho_b,
-                                       bool pz81 = false);
+::ATV::cpu::xc::XCOutput evaluate_lsda(double rho_a, double rho_b, bool pz81 = false);
 
 /// @brief Evaluate PBE or PW86 exchange with PBE correlation via libxc.
 /// @param pw86 Select original PW86 exchange.
@@ -34,9 +34,8 @@ namespace xc_oracle {
 /// @param sigma_ab grad rho_alpha . grad rho_beta.
 /// @param sigma_bb |grad rho_beta|^2.
 /// @return xc::XCOutput with per-volume energy and its spin-density derivatives.
-::ATV::cpu::xc::XCOutput evaluate_pbe(double rho_a, double rho_b,
-                                      double sigma_aa, double sigma_ab,
-                                      double sigma_bb, bool pw86 = false);
+::ATV::cpu::xc::XCOutput evaluate_pbe(double rho_a, double rho_b, double sigma_aa, double sigma_ab, double sigma_bb,
+                                      bool pw86 = false);
 
 /// @brief Evaluate Slater LDA exchange ALONE via libxc XC_LDA_X.
 /// @param rho_a Alpha density.
@@ -52,8 +51,7 @@ namespace xc_oracle {
 /// @param sigma_ab grad rho_alpha . grad rho_beta [electrons^2/Bohr^8].
 /// @param sigma_bb |grad rho_beta|^2 [electrons^2/Bohr^8].
 /// @return xc::XCOutput with B88 exchange energy_density/vrho/vsigma channels populated.
-::ATV::cpu::xc::XCOutput evaluate_gga_x_b88(double rho_a, double rho_b,
-                                            double sigma_aa, double sigma_ab,
+::ATV::cpu::xc::XCOutput evaluate_gga_x_b88(double rho_a, double rho_b, double sigma_aa, double sigma_ab,
                                             double sigma_bb);
 
 /// @brief Evaluate Lee-Yang-Parr GGA correlation ALONE via libxc
@@ -64,8 +62,7 @@ namespace xc_oracle {
 /// @param sigma_ab grad rho_alpha . grad rho_beta [electrons^2/Bohr^8].
 /// @param sigma_bb |grad rho_beta|^2 [electrons^2/Bohr^8].
 /// @return xc::XCOutput with LYP correlation energy_density/vrho/vsigma channels populated.
-::ATV::cpu::xc::XCOutput evaluate_gga_c_lyp(double rho_a, double rho_b,
-                                            double sigma_aa, double sigma_ab,
+::ATV::cpu::xc::XCOutput evaluate_gga_c_lyp(double rho_a, double rho_b, double sigma_aa, double sigma_ab,
                                             double sigma_bb);
 
 /// @brief Evaluate the RPA-parametrized VWN LDA correlation ALONE via

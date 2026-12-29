@@ -7,16 +7,17 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/bias/collective_variable.h"
 
-namespace ATV::cpu::bias::internal {
+namespace ATV::cpu::bias::internal
+{
 struct BuiltinCV;
 }
 
-namespace ATV {
-namespace cpu {
-namespace bias {
+namespace ATV::cpu::bias
+{
 
 /// @brief ξ = angle at vertex j between atoms i–j–k [rad]; Wilson B-matrix grads.
-class AngleCV : public CollectiveVariable {
+class AngleCV : public CollectiveVariable
+{
   public:
     /// @param tag_i Tag of end atom i.
     /// @param tag_j Tag of vertex atom j.
@@ -29,11 +30,9 @@ class AngleCV : public CollectiveVariable {
 
   private:
     friend struct internal::BuiltinCV;
-    TagInt tags_[3];
+    TagInt tags_[3]{};
     mutable int rows_[3]{};
     mutable std::uint64_t revision_ = 0;
 };
 
-} // namespace bias
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::bias

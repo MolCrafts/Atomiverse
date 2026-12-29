@@ -16,12 +16,14 @@ using namespace ATV;
 using namespace solid_test;
 using cpu::ElasticSolid;
 
-namespace {
+namespace
+{
 
 constexpr double kDensity = 2;
 
 /// EA / L = 4 and node mass ρ L / 2 = 2 on the mesh of `bar_with_atom`.
-std::unique_ptr<ElasticSolid> bar(double timestep) {
+std::unique_ptr<ElasticSolid> bar(double timestep)
+{
     auto solid = std::make_unique<ElasticSolid>(kDensity);
     solid->set_element(std::make_shared<cpu::fem::LinearSegment>());
     solid->set_weak_form(std::make_shared<cpu::fem::AxialBar>(8));
@@ -29,14 +31,16 @@ std::unique_ptr<ElasticSolid> bar(double timestep) {
     return solid;
 }
 
-double energy(ElasticSolid& solid, cpu::Context& context, cpu::Frame& frame) {
+double energy(ElasticSolid& solid, cpu::Context& context, cpu::Frame& frame)
+{
     launch(solid, context, frame, Phase::force);
     return solid.last_energy();
 }
 
 } // namespace
 
-TEST(ElasticSolid, SettersRejectUnusableParts) {
+TEST(ElasticSolid, SettersRejectUnusableParts)
+{
     EXPECT_THROW(ElasticSolid(0), std::invalid_argument);
     ElasticSolid solid(1);
     EXPECT_THROW(solid.set_element(nullptr), std::invalid_argument);
@@ -44,9 +48,12 @@ TEST(ElasticSolid, SettersRejectUnusableParts) {
     EXPECT_THROW(solid.set_timestep(0), std::invalid_argument);
 }
 
-TEST(ElasticSolid, LaunchKicksNodesAlongMinusEnergyGradient) {
+TEST(ElasticSolid, LaunchKicksNodesAlongMinusEnergyGradient)
+{
     auto frame = cube_with_atoms();
-    constexpr double dt = 1e-3, h = 1e-4, pull = 0.7;
+    constexpr double dt = 1e-3;
+    constexpr double h = 1e-4;
+    constexpr double pull = 0.7;
     ElasticSolid solid(kDensity);
     solid.set_element(std::make_shared<cpu::fem::QuadraticTetrahedron>());
     solid.set_weak_form(std::make_shared<cpu::fem::Elasticity>(10, 0.25));
@@ -58,10 +65,11 @@ TEST(ElasticSolid, LaunchKicksNodesAlongMinusEnergyGradient) {
     frame.span(cpu::kNodeTieForce[1])[13] = pull;
     launch(solid, context, frame, Phase::final_integrate);
     // The mass is that of a mesh without atoms, checked in test_assembly.
-    const auto mass = cpu::fem::lumped_mass(
-        frame, cpu::fem::QuadraticTetrahedron{}, kDensity);
+    const auto mass = cpu::fem::lumped_mass(frame, cpu::fem::QuadraticTetrahedron{}, kDensity);
     for (const int n : {0, 5, 13, 26})
-        for (int d = 0; d < 3; ++d) {
+    {
+        for (int d = 0; d < 3; ++d)
+        {
             auto& u = frame.span(cpu::fem::Elasticity::kUnknowns[d].value)[n];
             const double start = u;
             u = start + h;
@@ -70,13 +78,14 @@ TEST(ElasticSolid, LaunchKicksNodesAlongMinusEnergyGradient) {
             const double down = energy(solid, context, frame);
             u = start;
             const double tied = n == 13 && d == 1 ? pull : 0;
-            EXPECT_NEAR(frame.span(cpu::kNodeVelocity[d])[n] * mass[n]
-                            / (0.5 * dt),
-                        tied - (up - down) / (2 * h), 1e-8);
+            EXPECT_NEAR(frame.span(cpu::kNodeVelocity[d])[n] * mass[n] / (0.5 * dt), tied - (up - down) / (2 * h),
+                        1e-8);
         }
+    }
 }
 
-TEST(ElasticSolid, LaunchTakesOneVerletStepOfABar) {
+TEST(ElasticSolid, LaunchTakesOneVerletStepOfABar)
+{
     // The free node is loaded with 0.5 and pulled by the ties with 0.3.
     constexpr double dt = 0.1;
     auto frame = bar_with_atom();
@@ -87,7 +96,8 @@ TEST(ElasticSolid, LaunchTakesOneVerletStepOfABar) {
     solid->build({context, frame});
     EXPECT_EQ(energy(*solid, context, frame), 0);
     launch(*solid, context, frame, Phase::initial_integrate);
-    const double v = 0.05 * (0.3 + 0.5) / 2, u = dt * v;
+    const double v = 0.05 * (0.3 + 0.5) / 2;
+    const double u = dt * v;
     const auto velocity = frame.span(cpu::kNodeVelocity[0]);
     const auto value = frame.span(cpu::fem::AxialBar::kUnknowns[0].value);
     EXPECT_NEAR(velocity[0], v, 1e-15);
@@ -100,16 +110,18 @@ TEST(ElasticSolid, LaunchTakesOneVerletStepOfABar) {
     EXPECT_EQ(value[1], 0); // held
 }
 
-TEST(ElasticSolid, LaunchStressIsMinusTheStrainDerivative) {
+TEST(ElasticSolid, LaunchStressIsMinusTheStrainDerivative)
+{
     // The solid follows a strained box itself. The loads are not part of the
     // stress, and one node is held.
     auto start = cube_with_atoms();
     start.span(cpu::fem::Elasticity::kUnknowns[0].held)[3] = 1;
     for (int n = 0; n < start.block("nodes").rows(); ++n)
+    {
         for (int d = 0; d < 3; ++d)
             start.span(cpu::kNodeVelocity[d])[n] = 0.3 * std::cos(n - d);
-    const auto mass = cpu::fem::lumped_mass(
-        start, cpu::fem::QuadraticTetrahedron{}, kDensity);
+    }
+    const auto mass = cpu::fem::lumped_mass(start, cpu::fem::QuadraticTetrahedron{}, kDensity);
     cpu::Context context;
     context.exec.initializing_forces = true;
     const auto energy_after = [&](const Mat3& map, cpu::Frame& frame) {
@@ -121,31 +133,31 @@ TEST(ElasticSolid, LaunchStressIsMinusTheStrainDerivative) {
         frame.box.set_cell(map * frame.box.cell());
         double total = energy(solid, context, frame);
         for (std::size_t n = 0; n < mass.size(); ++n)
-            for (int d = 0; d < 3; ++d) {
+        {
+            for (int d = 0; d < 3; ++d)
+            {
                 const auto& unknown = cpu::fem::Elasticity::kUnknowns[d];
                 const double v = frame.span(cpu::kNodeVelocity[d])[n];
-                total += 0.5 * mass[n] * v * v
-                         + frame.span(unknown.load)[n]
-                               * frame.span(unknown.value)[n];
+                total += 0.5 * mass[n] * v * v + frame.span(unknown.load)[n] * frame.span(unknown.value)[n];
             }
+        }
         return total;
     };
     auto frame = start;
     energy_after(strain(0, 0), frame);
     const auto stress = frame.meta.get(kStress);
     constexpr double h = 1e-5;
-    for (int k = 0; k < 6; ++k) {
-        auto up = start, down = start;
-        EXPECT_NEAR(stress[k],
-                    -(energy_after(strain(k, h), up)
-                      - energy_after(strain(k, -h), down))
-                        / (2 * h),
-                    1e-7)
+    for (int k = 0; k < 6; ++k)
+    {
+        auto up = start;
+        auto down = start;
+        EXPECT_NEAR(stress[k], -(energy_after(strain(k, h), up) - energy_after(strain(k, -h), down)) / (2 * h), 1e-7)
             << k;
     }
 }
 
-TEST(ElasticSolid, LaunchIsReversibleWhileTheBoxMoves) {
+TEST(ElasticSolid, LaunchIsReversibleWhileTheBoxMoves)
+{
     // A step symmetric in time, run backwards, ends where it began.
     auto frame = cube_with_atoms();
     ElasticSolid solid(kDensity);
@@ -158,27 +170,32 @@ TEST(ElasticSolid, LaunchIsReversibleWhileTheBoxMoves) {
     const auto start = frame;
     const auto reverse = [&] {
         for (int d = 0; d < 3; ++d)
+        {
             for (int n = 0; n < frame.block("nodes").rows(); ++n)
                 frame.span(cpu::kNodeVelocity[d])[n] *= -1;
+        }
     };
     const Mat3 cell = start.box.cell();
-    for (const Mat3& next : {strain(3, 0.1) * cell, cell}) {
+    for (const Mat3& next : {strain(3, 0.1) * cell, cell})
+    {
         frame.box.set_cell(next);
-        for (const auto phase : {Phase::initial_integrate, Phase::force,
-                                 Phase::final_integrate, Phase::end_of_step})
+        for (const auto phase : {Phase::initial_integrate, Phase::force, Phase::final_integrate, Phase::end_of_step})
             launch(solid, context, frame, phase);
         reverse();
     }
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d)
+    {
         const auto& key = cpu::fem::Elasticity::kUnknowns[d].value;
-        for (int n = 0; n < frame.block("nodes").rows(); ++n) {
+        for (int n = 0; n < frame.block("nodes").rows(); ++n)
+        {
             EXPECT_NEAR(frame.span(key)[n], start.span(key)[n], 1e-13);
             EXPECT_NEAR(frame.span(cpu::kNodeVelocity[d])[n], 0, 1e-12);
         }
     }
 }
 
-TEST(ElasticSolid, LaunchCarriesARigidDirectionWithTheBox) {
+TEST(ElasticSolid, LaunchCarriesARigidDirectionWithTheBox)
+{
     // A bar along x moves sideways as a whole.
     auto frame = bar_with_atom();
     frame.span(cpu::fem::kNodePosition[1])[0] = 4;
@@ -189,14 +206,16 @@ TEST(ElasticSolid, LaunchCarriesARigidDirectionWithTheBox) {
     frame.box.scale_isotropic(1.25);
     launch(*solid, context, frame, Phase::end_of_step);
     const auto stretch = frame.span(cpu::fem::AxialBar::kUnknowns[0].value);
-    for (int n = 0; n < 2; ++n) {
+    for (int n = 0; n < 2; ++n)
+    {
         EXPECT_NEAR(frame.span(cpu::fem::kNodePosition[1])[n], 5, 1e-14);
         EXPECT_EQ(frame.span(cpu::fem::kNodePosition[0])[n], 2 * n);
         EXPECT_NEAR(stretch[n], 0.5 * n, 1e-14); // the held end follows too
     }
 }
 
-TEST(ElasticSolid, InvalidateInputsKeepsTheNodesAsGiven) {
+TEST(ElasticSolid, InvalidateInputsKeepsTheNodesAsGiven)
+{
     auto frame = bar_with_atom();
     const auto solid = bar(0.1);
     cpu::Context context;
@@ -207,7 +226,8 @@ TEST(ElasticSolid, InvalidateInputsKeepsTheNodesAsGiven) {
     EXPECT_EQ(frame.span(cpu::fem::AxialBar::kUnknowns[0].value)[1], 0);
 }
 
-TEST(ElasticSolid, BuildRequiresEveryPart) {
+TEST(ElasticSolid, BuildRequiresEveryPart)
+{
     ElasticSolid bare(1);
     expect_rejects<std::logic_error>("set_element", bare, bar_with_atom());
     bare.set_element(std::make_shared<cpu::fem::LinearSegment>());
@@ -215,21 +235,21 @@ TEST(ElasticSolid, BuildRequiresEveryPart) {
     expect_rejects<std::logic_error>("integrator", bare, bar_with_atom());
 }
 
-TEST(ElasticSolid, BuildRejectsUnstableTimestep) {
+TEST(ElasticSolid, BuildRejectsUnstableTimestep)
+{
     // The free node oscillates with ω² = 4 / 2, so the limit is 2 / ω.
-    const double limit = std::sqrt(2.0);
-    expect_rejects<std::invalid_argument>("unstable", *bar(1.001 * limit),
-                                          bar_with_atom());
+    const double limit = std::numbers::sqrt2;
+    expect_rejects<std::invalid_argument>("unstable", *bar(1.001 * limit), bar_with_atom());
     auto frame = bar_with_atom();
     cpu::Context context;
     EXPECT_NO_THROW(bar(0.999 * limit)->build({context, frame}));
 }
 
-TEST(ElasticSolid, BuildRejectsOtherUnknowns) {
+TEST(ElasticSolid, BuildRejectsOtherUnknowns)
+{
     ElasticSolid solid(1);
     solid.set_element(std::make_shared<cpu::fem::LinearSegment>());
     solid.set_weak_form(std::make_shared<cpu::fem::Conduction>(1));
     solid.set_timestep(0.1);
-    expect_rejects<std::invalid_argument>("not a displacement", solid,
-                                          bar_with_atom());
+    expect_rejects<std::invalid_argument>("not a displacement", solid, bar_with_atom());
 }

@@ -6,8 +6,10 @@
 #include "atomiverse/core/wall_lj.h"
 #include "atomiverse/cuda/component/potential.cuh"
 
-namespace ATV::cuda::md {
-namespace internal {
+namespace ATV::cuda::md
+{
+namespace internal
+{
 struct WallRecord;
 }
 
@@ -15,7 +17,8 @@ struct WallRecord;
 /// the entire face and raises a diagnostic at retrieval.
 /// @tparam P Repulsive exponent (9 or 12).
 template <int P>
-class FixWallLJ final : public cuda::Potential {
+class FixWallLJ final : public cuda::Potential
+{
   public:
     /// @brief Construct one fixed face in run units.
     /// @param axis Normal dimension (0=x, 1=y, 2=z).
@@ -24,24 +27,24 @@ class FixWallLJ final : public cuda::Potential {
     /// @param epsilon Positive potential scale [energy].
     /// @param sigma Positive LJ diameter [length].
     /// @param cutoff Positive interaction range [length].
-    FixWallLJ(int axis, int side, double wall_pos, double epsilon, double sigma,
-              double cutoff)
-        : wall_(axis, side, wall_pos, epsilon, sigma, cutoff) {}
+    FixWallLJ(int axis, int side, double wall_pos, double epsilon, double sigma, double cutoff)
+        : wall_(axis, side, wall_pos, epsilon, sigma, cutoff)
+    {
+    }
 
     /// @brief Identify the wall.
     /// @return Component name.
-    std::string name() const override { return wall_.name; }
+    [[nodiscard]] std::string name() const override { return wall_.name; }
     /// @brief Attribute wall work to the same category as CPU biases.
     /// @return ProfileCategory::modify.
-    ProfileCategory profile_category() const override {
-        return ProfileCategory::modify;
-    }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @brief Report graph support.
     /// @return True for these immutable parameters.
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     /// @brief Schedule after the ordinary force evaluation.
     /// @return MD post-force binding.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
     /// @brief Allocate the device contact and reaction record.
@@ -61,7 +64,7 @@ class FixWallLJ final : public cuda::Potential {
     void destroy(const DestroyContext& ctx) override;
     /// @brief Read the last successfully retrieved local reaction.
     /// @return Signed axial force on the face [energy/length].
-    double last_reaction() const noexcept { return reaction_; }
+    [[nodiscard]] double last_reaction() const noexcept { return reaction_; }
 
   private:
     const ATV::md::internal::WallLJ<P> wall_;

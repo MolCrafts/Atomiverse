@@ -3,7 +3,8 @@
 #ifdef ATV_GPU_HIP
 #include <rocprim/functional.hpp>
 
-namespace cuda {
+namespace cuda
+{
 template <class T = void>
 using maximum = rocprim::maximum<T>;
 }

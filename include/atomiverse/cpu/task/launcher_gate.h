@@ -1,6 +1,5 @@
 /// @file cpu/task/launcher_gate.h
-/// @brief LauncherGate -- "am I hosted by the MPI launcher?" probe
-///        (mpi-launcher-embedded-python-04).
+/// @brief LauncherGate -- "am I hosted by the MPI launcher?"
 ///
 /// The launcher executable and the `_atomiverse` extension module each link
 /// their own copy of the static atomiverse library, so a C++ global set on
@@ -8,25 +7,24 @@
 /// wide state that crosses that boundary is the environment and the shared
 /// libmpi: the launcher's `PythonHost` therefore publishes the marker
 /// `ATV_LAUNCHER=<its own PID>` before `Py_Initialize`, and the bindings'
-/// dispatch seam probes it here.
+/// gate reads it here.
 ///
 /// `active()` ⇔ marker present ∧ marker PID == getpid() ∧ MPI initialized
 /// ∧ world size > 1.
 ///
-/// **Never throws; inconsistency degrades to inactive.** A child process
-/// spawned from the user script inherits the marker but has a new PID —
-/// that shape is SILENTLY inactive (a multiprocessing pool must not print
-/// one warning per worker). Marker matching our own PID while MPI is not
-/// initialized is a genuinely inconsistent host; still inactive, but with a
+/// Never throws; an inconsistent state counts as inactive. A child process spawned from the user
+/// script inherits the marker but has a new PID, and is silently inactive. If the marker matches
+/// our own
+/// PID while MPI is not initialized, it warns once on stderr.
 /// one-time stderr warning for diagnosability.
 #pragma once
 
-namespace ATV {
-namespace cpu {
-namespace task {
+namespace ATV::cpu::task
+{
 
 /// @brief Probe for launcher hosting; constructed at the dispatch seam.
-class LauncherGate {
+class LauncherGate
+{
   public:
     /// @brief Read the marker + MPI state; never throws.
     LauncherGate() noexcept;
@@ -34,12 +32,10 @@ class LauncherGate {
     /// @brief Whether task dispatch through the launcher protocol applies.
     /// @return True only when this process IS the marker's writer AND a
     ///         multi-rank MPI world is up.
-    bool active() const noexcept { return active_; }
+    [[nodiscard]] bool active() const noexcept { return active_; }
 
   private:
     bool active_ = false;
 };
 
-} // namespace task
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::task

@@ -1,36 +1,38 @@
+#include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/uccsd_cycle.h"
 #include <gtest/gtest.h>
 
-namespace {
+namespace
+{
 using namespace ATV::cpu::scf;
 
-class UccsdCycle : public testing::Test {
-  protected:
+struct UccsdCycle : testing::Test
+{
     internal::IntegralWorkspace ints;
     RealMatrix identity = {{1., 0.}, {0., 1.}};
-    SlaterDeterminant det{identity, {-1., 1.}, {1., 0.}, 1,
-                          identity, {-1., 1.}, {1., 0.}, 1};
-    void SetUp() override {
+    SlaterDeterminant det{identity, {-1., 1.}, {1., 0.}, 1, identity, {-1., 1.}, {1., 0.}, 1};
+    void SetUp() override
+    {
         ints.Hcore = {{-1., 0.}, {0., 1.}};
         ints.ERI = xt::zeros<double>({2, 2, 2, 2});
     }
 };
 
-TEST_F(UccsdCycle, ConstructorRejectsZeroAllowedGap) {
+TEST_F(UccsdCycle, ConstructorRejectsZeroAllowedGap)
+{
     ints.Hcore(1, 1) = -1.;
-    EXPECT_THROW((internal::UccsdCycle{ints.view(), det, 0., true}),
-                 std::invalid_argument);
+    EXPECT_THROW((internal::UccsdCycle{ints.view(), det, 0., 8}), std::invalid_argument);
 }
 
-TEST_F(UccsdCycle, ConstructorRejectsNonfiniteReference) {
-    EXPECT_THROW((internal::UccsdCycle{ints.view(), det, NAN, true}),
-                 std::invalid_argument);
+TEST_F(UccsdCycle, ConstructorRejectsNonfiniteReference)
+{
+    EXPECT_THROW((internal::UccsdCycle{ints.view(), det, NAN, 8}), std::invalid_argument);
 }
 
-TEST_F(UccsdCycle, ConstructorIgnoresEmptySpinSector) {
-    SlaterDeterminant polarized{identity, {-1., 1.}, {1., 1.}, 2,
-                                identity, {-1., 1.}, {0., 0.}, 0};
-    internal::UccsdCycle cycle(ints.view(), polarized, 0., true);
+TEST_F(UccsdCycle, ConstructorIgnoresEmptySpinSector)
+{
+    SlaterDeterminant polarized{identity, {-1., 1.}, {1., 1.}, 2, identity, {-1., 1.}, {0., 0.}, 0};
+    internal::UccsdCycle cycle(ints.view(), polarized, 0., 8);
     EXPECT_TRUE(cycle.trivial);
     EXPECT_DOUBLE_EQ(cycle.e_corr, 0.);
     EXPECT_EQ(cycle.solution.t1.size(), 4u);
@@ -40,8 +42,9 @@ TEST_F(UccsdCycle, ConstructorIgnoresEmptySpinSector) {
     EXPECT_DOUBLE_EQ(cycle.solution.fvv(1, 1), 1.);
 }
 
-TEST_F(UccsdCycle, UpdateCountsOneMixedDoubleAndTwoSingles) {
-    internal::UccsdCycle cycle(ints.view(), det, 0., false);
+TEST_F(UccsdCycle, UpdateCountsOneMixedDoubleAndTwoSingles)
+{
+    internal::UccsdCycle cycle(ints.view(), det, 0., 0);
     cycle.solution.t1(0, 0) = 3.;
     cycle.solution.t1(1, 1) = 4.;
     cycle.solution.t2(0, 1, 0, 1) = cycle.solution.t2(1, 0, 1, 0) = 12.;
@@ -51,11 +54,14 @@ TEST_F(UccsdCycle, UpdateCountsOneMixedDoubleAndTwoSingles) {
     EXPECT_DOUBLE_EQ(cycle.residual(), 13.);
 }
 
-TEST_F(UccsdCycle, EnergyCountsCoulombOnceWithExchangeSigns) {
+TEST_F(UccsdCycle, EnergyCountsCoulombOnceWithExchangeSigns)
+{
     for (int p = 0; p < 2; ++p)
+    {
         for (int r = 0; r < 2; ++r)
             ints.ERI(p, 1 - p, r, 1 - r) = 0.5;
-    internal::UccsdCycle cycle(ints.view(), det, 0., false);
+    }
+    internal::UccsdCycle cycle(ints.view(), det, 0., 0);
     const auto& sol = cycle.solution;
     EXPECT_DOUBLE_EQ(sol.oovv(0, 1, 0, 1), 0.5);
     EXPECT_DOUBLE_EQ(sol.oovv(0, 1, 1, 0), -0.5);
@@ -64,8 +70,9 @@ TEST_F(UccsdCycle, EnergyCountsCoulombOnceWithExchangeSigns) {
     EXPECT_DOUBLE_EQ(cycle.e_corr, -1. / 12.);
 }
 
-TEST_F(UccsdCycle, MixDropsSingularHistory) {
-    internal::UccsdCycle cycle(ints.view(), det, 0., true);
+TEST_F(UccsdCycle, MixDropsSingularHistory)
+{
+    internal::UccsdCycle cycle(ints.view(), det, 0., 8);
     cycle.update();
     cycle.mix();
     cycle.update();

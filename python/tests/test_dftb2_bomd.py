@@ -1,9 +1,9 @@
 """Public DFTB2 force-slot and Frame continuation contracts."""
 
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-
 from _domains import needs
 
 
@@ -24,13 +24,11 @@ def water():
 
 @needs("ATV_BUILD_MD", "ATV_BUILD_SEMIEMPIRICAL")
 def test_run_continues_dftb2_from_full_velocity(water):
-    import atomiverse as av
-
-    method = av.DFTB2(av.DftbSkSet.mio).predictor(1)
-    method.boundary = av.DftbBoundary.cluster
+    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, boundary=atv.semiempirical.DftbBoundary.cluster)
+    method.set_predictor(1)
     dt = 1e-4
-    driver = av.MD(units="metal")
-    driver.set_integrator(av.VelocityVerlet(dt))
+    driver = atv.md.MD(units="metal")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(dt))
     driver.set_evaluator(method)
     initial = np.array(water["atoms"]["x"])
     driver.run(water, 1)
@@ -40,18 +38,15 @@ def test_run_continues_dftb2_from_full_velocity(water):
     expected = initial + 2 * dt * v
     driver.run(water, 1)
     np.testing.assert_allclose(water["atoms"]["x"], expected, atol=1e-10, rtol=0)
-    assert 0 <= method.last_scc_residual() <= method.scc_tol
+    assert 0 <= method.last_scc_residual() <= method.tol
 
 
 @needs("ATV_BUILD_MD", "ATV_BUILD_SEMIEMPIRICAL")
 def test_run_rejects_unconverged_initial_dftb2_force(water):
-    import atomiverse as av
-
-    method = av.DFTB2(av.DftbSkSet.mio)
-    method.boundary = av.DftbBoundary.cluster
-    method.max_scc = 1
-    driver = av.MD(units="metal")
-    driver.set_integrator(av.VelocityVerlet(1e-4))
+    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, boundary=atv.semiempirical.DftbBoundary.cluster)
+    method.set_max_iter(1)
+    driver = atv.md.MD(units="metal")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(1e-4))
     driver.set_evaluator(method)
     with pytest.raises(RuntimeError, match="SCC"):
         driver.run(water, 0)

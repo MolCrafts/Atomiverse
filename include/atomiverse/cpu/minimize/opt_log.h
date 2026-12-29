@@ -20,9 +20,8 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/recorder.h"
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV::cpu::minimizer
+{
 
 /// @brief TSV logger for geometry-optimization diagnostics.
 ///
@@ -30,19 +29,19 @@ namespace minimizer {
 /// so it works with any force evaluator (classical, SCF-based, ...).
 /// Computes step_norm = ||x - x_prev|| between successive launches.
 ///
-/// **Step convention (LAMMPS `minimize` + `thermo 1`).** The `step` column
-/// is the number of completed optimizer iterations and the row is the state
-/// after exactly that many (LAMMPS `update->ntimestep`): row 0 is the
-/// initial state written at setup (LAMMPS `Min::setup` → `Output::setup`),
-/// iteration `ctx.step` writes row `ctx.step + 1`, a minimization stopped
-/// before its budget ends on its final iteration, and no step is written
-/// twice. step_norm of row s is |x_s − x_{s−1}| (0 for row 0).
+/// **Step convention.** The `step` column is the number of completed optimizer
+/// iterations and the row is the state after exactly that many: row 0 is the
+/// initial state written at setup, iteration `ctx.step` writes row
+/// `ctx.step + 1`, a minimization stopped before its budget ends on its final
+/// iteration, and no step is written twice. step_norm of row s is |x_s −
+/// x_{s−1}| (0 for row 0).
 ///
 /// MPI-aware: every rank computes owned-row partials and joins the
 /// cross-rank reduction (the launch is collective under multi-rank);
 /// only rank 0 writes the file / stdout row. After an atom-migration
 /// reshuffle the step_norm reference is invalid and the row reports 0.
-class OptLog : public cpu::Recorder {
+class OptLog : public cpu::Recorder
+{
   public:
     /// @brief Construct.
     /// @param filename   Output TSV path.
@@ -52,7 +51,8 @@ class OptLog : public cpu::Recorder {
     std::string name() const override { return "opt_log"; }
     /* role via Recorder base */
 
-    std::vector<DefaultBinding> default_bindings() const override {
+    std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::end_of_step, 0)};
     }
 
@@ -66,7 +66,7 @@ class OptLog : public cpu::Recorder {
     void destroy(const cpu::DestroyContext& ctx) override;
 
     /// @brief Number of rows written (excluding header).
-    int n_rows() const { return n_rows_; }
+    BigInt n_rows() const { return n_rows_; }
 
   private:
     std::string filename_;
@@ -76,15 +76,13 @@ class OptLog : public cpu::Recorder {
     std::vector<double> y_prev_;
     std::vector<double> z_prev_;
     bool has_prev_ = false;
-    int n_rows_ = 0;
+    BigInt n_rows_ = 0;
     /// @brief Last observed `dd->neighbor_generation` (row-reshuffle signal).
     std::uint64_t last_generation_ = ~std::uint64_t{0};
-    BigInt last_step_ = -1; ///< last row written (LAMMPS `last_thermo`)
+    BigInt last_step_ = -1; ///< last row written
 
     /// @brief One collective row for the state after `step` iterations.
     void row_(const cpu::LaunchContext& ctx, BigInt step);
 };
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

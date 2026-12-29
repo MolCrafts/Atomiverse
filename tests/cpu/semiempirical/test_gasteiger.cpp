@@ -6,16 +6,18 @@
 using namespace ATV;
 using cpu::semiempirical::GasteigerCharges;
 
-TEST(GasteigerCharges, TypeIdRejectsUnknownLabel) {
+TEST(GasteigerCharges, TypeIdRejectsUnknownLabel)
+{
     EXPECT_THROW(GasteigerCharges::type_id("DU"), std::invalid_argument);
 }
 
-TEST(GasteigerCharges, LaunchWritesChargesByBondTag) {
+TEST(GasteigerCharges, LaunchWritesChargesByBondTag)
+{
     cpu::Frame frame(5);
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 5; ++i)
+    {
         frame.span(kAtom_tag)[i] = 17 - 2 * i;
-        frame.span(kAtom_type)[i] =
-            GasteigerCharges::type_id(i == 2 ? "c3" : "h");
+        frame.span(kAtom_type)[i] = GasteigerCharges::type_id(i == 2 ? "c3" : "h");
     }
     frame.rebuild_tag_index(0, 5);
     for (int i : {0, 1, 3, 4})
@@ -30,7 +32,7 @@ TEST(GasteigerCharges, LaunchWritesChargesByBondTag) {
         EXPECT_NEAR(q[i], -q[2] / 4, 1e-14);
 }
 
-TEST(GasteigerCharges, LaunchResolvesReorderedAtomsAfterBondChange) {
-    atv_test::check_gasteiger_reorder<
-        ATV::cpu::Evaluate, ATV::cpu::semiempirical::GasteigerCharges>();
+TEST(GasteigerCharges, LaunchResolvesReorderedAtomsAfterBondChange)
+{
+    atv_test::check_gasteiger_reorder<ATV::cpu::Evaluate, ATV::cpu::semiempirical::GasteigerCharges>();
 }

@@ -1,6 +1,6 @@
 """Translate a molpy ``ForceField`` into Atomiverse evaluators, style by style.
 
-molpy composes a force field from LAMMPS-standard styles —
+molpy composes a force field from named styles —
 ``ff.def_style(category, name, params)`` plus that style's types — and owns
 typing, parameter tables and charges. Atomiverse owns the kernels. This module
 is the seam: :func:`compile` reads every style of a force field against the
@@ -11,27 +11,27 @@ two evaluators that share a single Ewald splitting parameter.
 molpy style                 Atomiverse evaluator
 ==========================  ===========================================
 ``atom full``               (none — masses / charges are frame data)
-``pair lj/cut``             ``PairLJCut`` (``LJTypeCoeff`` rows) — per-type LJ, cross pairs
+``pair lj/cut``             ``potentials.pair.LJCut`` (``LJTypeCoeff`` rows) — per-type LJ, cross pairs
                             by the style's ``mixing``, LJ special weights
                             from ``ff.special_bonds``, the style's
                             ``cutoff`` and ``shift``
-``pair coul/cut``           ``PairCoulCut`` — Coulomb special weights, the
+``pair coul/cut``           ``potentials.pair.CoulCut`` — Coulomb special weights, the
                             style's ``cutoff``, ``coulomb`` / ``dielectric``
-``pair lj/class2``           ``PairLJClass2CoulLong`` with the real-space Ewald term
+``pair lj/class2``           ``potentials.pair.LJClass2CoulLong`` with the real-space Ewald term
 ``pair coul/long/pme``       ``KSpacePPPM`` when paired with ``lj/class2``
-``bond class2``              ``BondClass2`` (numeric source type IDs)
-``angle class2``             ``AngleClass2`` (quartic, BondBond and BondAngle)
-``dihedral class2``          ``DihedralClass2`` (signed torsion and five cross groups)
-``improper class2``          ``ImproperClass2`` (Wilson inversion and angle-angle coupling)
-``bond harmonic``           ``BondHarmonic``
-``angle harmonic``          ``AngleHarmonic``
-``dihedral opls``           ``DihedralMultiHarmonic`` (exact molpy polynomial conversion)
-``dihedral multi/harmonic`` ``DihedralMultiHarmonic``
-``dihedral periodic``       ``DihedralCharmm`` (one row per nonzero term)
-``dihedral charmm``         ``DihedralCharmm``
-``improper cvff``           ``ImproperCvff``
-``improper periodic``       ``ImproperCvff`` (molpy converts it exactly)
-``improper harmonic``       ``ImproperHarmonic``
+``bond class2``              ``potentials.bond.Class2`` (numeric source type IDs)
+``angle class2``             ``potentials.angle.Class2`` (quartic, BondBond and BondAngle)
+``dihedral class2``          ``potentials.dihedral.Class2`` (signed torsion and five cross groups)
+``improper class2``          ``potentials.improper.Class2`` (Wilson inversion and angle-angle coupling)
+``bond harmonic``           ``potentials.bond.Harmonic``
+``angle harmonic``          ``potentials.angle.Harmonic``
+``dihedral opls``           ``potentials.dihedral.MultiHarmonic`` (exact molpy polynomial conversion)
+``dihedral multi/harmonic`` ``potentials.dihedral.MultiHarmonic``
+``dihedral periodic``       ``potentials.dihedral.Charmm`` (one row per nonzero term)
+``dihedral charmm``         ``potentials.dihedral.Charmm``
+``improper cvff``           ``potentials.improper.Cvff``
+``improper periodic``       ``potentials.improper.Cvff`` (molpy converts it exactly)
+``improper harmonic``       ``potentials.improper.Harmonic``
 ==========================  ===========================================
 
 The class2 pair uses sixthpower mixing and preserves explicit IJ rows.
@@ -89,7 +89,7 @@ class ForceFieldError(ValueError):
 class Compiled(NamedTuple):
     """What :func:`compile` returns.
 
-    ``units`` is the LAMMPS style every number is in (the selected run style;
+    ``units`` is the unit style every number is in (the selected run style;
     run the drivers with it). ``frame`` is the ``molpy.Frame`` a driver runs
     on (positions, masses,
     charges, the force-field atom type as integer ``atoms.type_id``, the
@@ -105,9 +105,15 @@ class Compiled(NamedTuple):
 
 
 def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
-    forcefield: Any, frame: Any, units: str | None = None, *, reference: Any = None,
-    kspace_accuracy: float | None = None, kspace_order: int | None = None,
-    kspace_alpha: float | None = None, kspace_mesh: tuple[int, int, int] | None = None,
+    forcefield: Any,
+    frame: Any,
+    units: str | None = None,
+    *,
+    reference: Any = None,
+    kspace_accuracy: float | None = None,
+    kspace_order: int | None = None,
+    kspace_alpha: float | None = None,
+    kspace_mesh: tuple[int, int, int] | None = None,
 ) -> Compiled:
     """Translate ``forcefield`` against the typed ``frame``, style by style.
 
@@ -121,8 +127,8 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         ``charge`` [e] when a Coulomb style is present, and a box; topology blocks with their ``type`` labels, as
         ``Atomistic.to_frame()`` writes a typed molecule. It is not modified.
     units : str, optional
-        LAMMPS ``units`` style of the run the evaluators are for; default
-        :func:`atomiverse.units_style`. Parameters are converted from the force field's declared units.
+        Unit style of the run the evaluators are for; default
+        :func:`atomiverse.units.units_style`. Parameters are converted from the force field's declared units.
 
     kspace_accuracy, kspace_order
         Required relative force accuracy and interpolation order for the class2
@@ -148,10 +154,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
 
     run_units = _resolve_units(units)
     if forcefield.units is None:
-        raise ForceFieldError(
-            "the force field declares no units; its numbers mean nothing "
-            "without a LAMMPS units style"
-        )
+        raise ForceFieldError("the force field declares no units; its numbers mean nothing without a units style")
     specs = {(s.category, s.name): s for s in style_registry.GlobalRegistry().styles()}
     styles = list(forcefield.get_styles(molpy.ff.forcefield.Style))
     if any(style.category == "dihedral" and style.name == "opls" for style in styles):
@@ -178,10 +181,10 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         raise ForceFieldError("kspace settings require a reciprocal pair style")
     if frame.box is None:
         raise KeyError("the frame has no box; the neighbor list needs one")
-    if (class2_pair or "coul/cut" in pair_styles) and "charge" not in frame["atoms"].keys():
+    if (class2_pair or "coul/cut" in pair_styles) and "charge" not in frame["atoms"]:
         raise KeyError(
             "atoms.charge is missing: assign partial charges (e.g. "
-            "molpy.ff.charge.GasteigerModel or atomiverse.AM1BCCCharges) first"
+            "molpy.ff.charge.GasteigerModel or atomiverse.semiempirical.AM1BCCCharges) first"
         )
 
     work = frame.copy()
@@ -189,7 +192,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     if "type" not in atoms:
         if "type_id" not in atoms:
             raise ForceFieldError("provide atoms.type labels or numeric atoms.type_id")
-        # Numeric LAMMPS type names are also the lookup names for molpy's
+        # Numeric type names are also the lookup names for molpy's
         # materialize_params. Add labels only to this private copy.
         atoms.insert("type", np.asarray(atoms["type_id"]).astype(str))
     labels = [str(t) for t in np.asarray(atoms["type"])]
@@ -210,16 +213,17 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         if class2_pair or class2_bonded:
             # Numeric class2 rows go straight into coefficient tables. Materialize
             # only the masses and label-based bonded styles that need columns.
-            label_blocks = [_BLOCKS[s.category][0] for s in styles
-                             if s.category in _BLOCKS and s.category not in class2_bonded]
+            label_blocks = [
+                _BLOCKS[s.category][0] for s in styles if s.category in _BLOCKS and s.category not in class2_bonded
+            ]
             if "mass" not in atoms or label_blocks:
                 target = molpy.Frame()
                 target["atoms"] = atoms
                 for block in label_blocks:
-                    if block in work.keys():
+                    if block in work:
                         target[block] = work[block]
                 ff.materialize_params(target, prefix=_PREFIX)
-                for block in target.keys():
+                for block in target.keys():  # noqa: SIM118 - a Frame has no iterator
                     work[block] = target[block]
         else:
             ff.materialize_params(work, prefix=_PREFIX)
@@ -233,13 +237,14 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         else (tuple(float(w) for w in special[0]), tuple(float(w) for w in special[1]))
     )
     from atomiverse.units import _reference
+
     reference = reference or _reference(frame)
     reference_args = reference._args() if reference else (None, "")
     conv = _Converter(specs, forcefield.units, run_units, reference_args)
     if "units_style" not in frame.meta:
         raise ForceFieldError("the Frame declares no units_style; annotate its source units first")
     source_units = str(frame.meta["units_style"])
-    if "mass" not in work["atoms"].keys():
+    if "mass" not in work["atoms"]:
         # materialize_params supplied masses in force-field units.
         mass_scale = _cpp._unit_scales(forcefield.units, source_units, *reference_args)[3]
         work["atoms"].insert("mass", _dense(work["atoms"], _PREFIX + "mass", "atoms") * mass_scale)
@@ -247,7 +252,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     if class2_pair:
         # Even with zero bonded evaluators, PPPM exceptions need the bond graph.
         for category, (block, ends) in _BLOCKS.items():
-            if block in work.keys() and not any(s.category == category for s in styles):
+            if block in work and not any(s.category == category for s in styles):
                 out[block] = _topology(work[block], ends, _column(work[block], "type_id"))
     out.meta["units_style"] = source_units
     if source_units != run_units:
@@ -265,16 +270,22 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         if special is None:
             raise ForceFieldError("class2 requires explicit special_bonds weights")
         reciprocal = _class2_pppm(
-            coul, out, conv, forcefield.units, run_units, cutoff,
-            kspace_accuracy, kspace_order, kspace_alpha, kspace_mesh,
+            coul,
+            out,
+            conv,
+            forcefield.units,
+            run_units,
+            cutoff,
+            kspace_accuracy,
+            kspace_order,
+            kspace_alpha,
+            kspace_mesh,
         )
         rows, neighbor_cut = _class2_rows(lj, conv, atom_types, cutoff)
         tail = lj.params.get("tail")
         if tail not in (0, 1):
             raise ForceFieldError("lj/class2 tail must be 0 or 1")
-        pair = _cpp.PairLJClass2CoulLong(
-            rows, reciprocal.alpha, cutoff, special_lj, special_coul, bool(tail)
-        )
+        pair = _cpp.PairLJClass2CoulLong(rows, reciprocal.alpha, cutoff, special_lj, special_coul, bool(tail))
         evaluators.extend((pair, reciprocal))
         cutoffs.append(neighbor_cut)
     for style in styles:
@@ -323,10 +334,7 @@ def _check_styles(styles: list[Any]) -> None:
     for style in styles:
         key = (style.category, style.name)
         if key not in _ARMS:
-            raise ForceFieldError(
-                f"style '{style.category} {style.name}' has no Atomiverse "
-                "counterpart in this module"
-            )
+            raise ForceFieldError(f"style '{style.category} {style.name}' has no Atomiverse counterpart in this module")
         if style.category in ("pair", "atom"):
             continue
         if style.category in seen:
@@ -345,9 +353,17 @@ class _Converter:
 
     _BASES = frozenset({"E", "L", "Q", "M", "T"})
 
-    def __init__(self, specs: dict[tuple[str, str], Any], source: str = "lj", target: str = "lj", reference_args: tuple = (None, "")) -> None:
+    def __init__(
+        self,
+        specs: dict[tuple[str, str], Any],
+        source: str = "lj",
+        target: str = "lj",
+        reference_args: tuple = (None, ""),
+    ) -> None:
         self._specs = specs
-        self._scales = dict(zip(("E", "L", "Q", "M", "T"), _cpp._unit_scales(source, target, *reference_args)))
+        self._scales = dict(
+            zip(("E", "L", "Q", "M", "T"), _cpp._unit_scales(source, target, *reference_args), strict=True)
+        )
 
     def factor(self, dim: str) -> float:
         """Factor for a registry dimension such as ``E/L^2`` or ``E*L/Q^2``."""
@@ -393,15 +409,15 @@ def _column(block: Any, key: str) -> np.ndarray:
 def _dense(block: Any, key: str, block_name: str) -> np.ndarray:
     """A materialized parameter column with every row stated, or the refusal
     naming the types that lack it."""
-    if key not in block.keys():
-        raise ForceFieldError(f"{block_name}: no '{key[len(_PREFIX):]}' parameter")
+    if key not in block:
+        raise ForceFieldError(f"{block_name}: no '{key[len(_PREFIX) :]}' parameter")
     values = _column(block, key)
     valid = block.validity(key)
     if valid is not None and not all(valid):
         types = _column(block, "type")
-        missing = sorted({str(t) for t, ok in zip(types, valid) if not ok})
+        missing = sorted({str(t) for t, ok in zip(types, valid, strict=True) if not ok})
         raise ForceFieldError(
-            f"{block_name}: no '{key[len(_PREFIX):]}' parameter for type(s) "
+            f"{block_name}: no '{key[len(_PREFIX) :]}' parameter for type(s) "
             f"{missing}; the force field does not cover this system"
         )
     return values.astype(np.float64)
@@ -448,8 +464,8 @@ def _driver_frame(work: Any, atom_types: dict[str, int]) -> Any:
     out = molpy.Frame()
     out["atoms"] = block
     out.box = work.box
-    for key in work.meta.keys():
-        # LAMMPS reader metadata includes coefficient text and mass/label
+    for key in work.meta:
+        # LAMMPS data file metadata includes coefficient text and mass/label
         # documents. The source Frame retains them for the force-field reader.
         if not key.startswith("lammps_"):
             out.meta[key] = work.meta[key]
@@ -460,13 +476,21 @@ def _driver_frame(work: Any, atom_types: dict[str, int]) -> Any:
 
 
 def _class2_pppm(
-    coul, out, conv, ff_units, run_units, cutoff, kspace_accuracy, kspace_order,
-    kspace_alpha, kspace_mesh,
+    coul,
+    out,
+    conv,
+    ff_units,
+    run_units,
+    cutoff,
+    kspace_accuracy,
+    kspace_order,
+    kspace_alpha,
+    kspace_mesh,
 ):
     """Select the reciprocal settings once, preserving any explicit IR or script pins."""
     from molpy.core.constants import COULOMB_METAL, COULOMB_REAL
 
-    # molpy stores the LAMMPS unit-style constant (rounded in real and metal).
+    # molpy stores the unit-style constant (rounded in real and metal).
     # Pair and PPPM share the driver's physical UnitSystem on every launch.
     source_constant = {"real": COULOMB_REAL, "metal": COULOMB_METAL, "lj": 1.0}.get(
         ff_units, _cpp._units_from_style(ff_units).coulomb_constant
@@ -530,9 +554,15 @@ def _class2_rows(style, conv, atom_types, cutoff):
         if rc is not None:
             rc *= conv.factor("L")
             neighbor_cut = max(neighbor_cut, rc)
-        rows.append(_cpp.LJTypeCoeff(
-            ids[i], ids[j], params["epsilon"] * conv.factor("E"), params["sigma"] * conv.factor("L"), rc,
-        ))
+        rows.append(
+            _cpp.LJTypeCoeff(
+                ids[i],
+                ids[j],
+                params["epsilon"] * conv.factor("E"),
+                params["sigma"] * conv.factor("L"),
+                rc,
+            )
+        )
     missing = set(atom_types.values()) - diagonal
     if missing:
         raise ForceFieldError(f"lj/class2: missing diagonal rows for atom types {sorted(missing)}")
@@ -551,7 +581,7 @@ def _mix(rule: str, ei: float, si: float, ej: float, sj: float) -> tuple[float, 
 
 
 def _lj_cut(style: Any, conv: _Converter, atom_types: dict[str, int], special: tuple) -> tuple[Any, float]:
-    """``pair lj/cut`` → per-type ``PairLJCut`` over the frame's atom types."""
+    """``pair lj/cut`` → per-type ``potentials.pair.LJCut`` over the frame's atom types."""
     params = style.params
     if float(params.get("n", 12.0)) != 12.0 or float(params.get("m", 6.0)) != 6.0:
         raise ForceFieldError("pair lj/cut: only the 12-6 exponents have a kernel")
@@ -586,7 +616,7 @@ def _lj_cut(style: Any, conv: _Converter, atom_types: dict[str, int], special: t
 
 
 def _coul_cut(style: Any, conv: _Converter, special: tuple) -> tuple[Any, float]:
-    """``pair coul/cut`` → ``PairCoulCut`` with the style's own constant."""
+    """``pair coul/cut`` → ``potentials.pair.CoulCut`` with the style's own constant."""
     if float(style.params.get("delta", 0.0)) != 0.0:
         raise ForceFieldError("pair coul/cut: a nonzero 'delta' softening has no kernel")
     dielectric = float(style.params.get("dielectric", 1.0))
@@ -630,13 +660,13 @@ def _class2_bonded(style, conv, block, block_name, ends, out):
         fields = ("r0", "k2", "k3", "k4")
     elif style.category == "angle":
         row_class, component = _cpp.AngleClass2Coeff, _cpp.AngleClass2
-        fields = ("theta0", "k2", "k3", "k4", "bb_m", "bb_r1", "bb_r2",
-                  "ba_n1", "ba_n2", "ba_r1", "ba_r2")
+        fields = ("theta0", "k2", "k3", "k4", "bb_m", "bb_r1", "bb_r2", "ba_n1", "ba_n2", "ba_r1", "ba_r2")
     elif style.category == "improper":
         row_class, component = _cpp.ImproperClass2Coeff, _cpp.ImproperClass2
         fields = ("k", "chi0", "aa_k1", "aa_k2", "aa_k3", "aa_theta1", "aa_theta2", "aa_theta3")
     else:
         row_class, component = _cpp.DihedralClass2Coeff, _cpp.DihedralClass2
+        # fmt: off
         fields = (
             ("k1", "k2", "k3"), ("phi1", "phi2", "phi3"),
             ("mbt_a1", "mbt_a2", "mbt_a3"), "mbt_r2",
@@ -646,20 +676,23 @@ def _class2_bonded(style, conv, block, block_name, ends, out):
             "at_theta1", "at_theta2", "aat_m", "aat_theta1", "aat_theta2",
             "bb13_n", "bb13_r1", "bb13_r3",
         )
+        # fmt: on
     dims = conv.dims(style.category, "class2")
     # molpy exposes the cross fields on the numeric row. Equilibrium angles
     # and phases are in degrees. Coefficients already use inverse radians.
+    # fmt: off
     dims.update(bb_m="E/L^2", bb_r1="L", bb_r2="L", ba_n1="E/L/A",
                 ba_n2="E/L/A", ba_r1="L", ba_r2="L",
                 mbt_r2="L", ebt_r1="L", ebt_r3="L", at_theta1="A", at_theta2="A",
                 aat_m="E/A^2", aat_theta1="A", aat_theta2="A",
                 bb13_n="E/L^2", bb13_r1="L", bb13_r3="L", aa_k1="E/A^2", aa_k2="E/A^2",
                 aa_k3="E/A^2", aa_theta1="A", aa_theta2="A", aa_theta3="A")
-    for prefix, dimension in (("mbt_a", "E/L"), ("ebt_b", "E/L"), ("ebt_c", "E/L"),
-                              ("at_d", "E/A"), ("at_e", "E/A")):
+    # fmt: on
+    for prefix, dimension in (("mbt_a", "E/L"), ("ebt_b", "E/L"), ("ebt_c", "E/L"), ("at_d", "E/A"), ("at_e", "E/A")):
         dims.update({f"{prefix}{n}": dimension for n in (1, 2, 3)})
-    scales = {key: conv.factor(dims[key]) for field in fields
-              for key in ((field,) if isinstance(field, str) else field)}
+    scales = {
+        key: conv.factor(dims[key]) for field in fields for key in ((field,) if isinstance(field, str) else field)
+    }
     rows = []
     ids = set()
     for row in style.get_types():
@@ -672,7 +705,8 @@ def _class2_bonded(style, conv, block, block_name, ends, out):
         ids.add(int(key))
         try:
             values = [
-                params[field] * scales[field] if isinstance(field, str)
+                params[field] * scales[field]
+                if isinstance(field, str)
                 else tuple(params[key] * scales[key] for key in field)
                 for field in fields
             ]
@@ -690,7 +724,7 @@ def _bonded(style: Any, conv: _Converter, work: Any, out: Any) -> Any | None:
     """One bonded style → one evaluator over its topology block (or ``None``
     when the frame has no terms of that category)."""
     block_name, ends = _BLOCKS[style.category]
-    if block_name not in work.keys() or not work[block_name].n_rows:
+    if block_name not in work or not work[block_name].n_rows:
         return None
     block = work[block_name]
     if style.name == "class2":
@@ -701,7 +735,7 @@ def _bonded(style: Any, conv: _Converter, work: Any, out: Any) -> Any | None:
 
     def col(key: str) -> np.ndarray:
         # A parameter no type states takes the registry's declared default.
-        if _PREFIX + key not in block.keys() and specs[key].default is not None:
+        if _PREFIX + key not in block and specs[key].default is not None:
             return np.full(block.n_rows, float(specs[key].default) * conv.factor(dims[key]))
         return _dense(block, _PREFIX + key, block_name) * conv.factor(dims[key])
 
@@ -749,9 +783,9 @@ def _multiplicity(n: float) -> int:
 def _periodic_dihedrals(block: Any, f_k: float, f_phase: float, out: Any) -> Any | None:
     """``dihedral periodic``: one CHARMM-form row per nonzero term."""
     terms = sorted(
-        int(key[len(_PREFIX) + 1:])
-        for key in block.keys()
-        if key.startswith(_PREFIX + "k") and key[len(_PREFIX) + 1:].isdigit()
+        int(key[len(_PREFIX) + 1 :])
+        for key in block
+        if key.startswith(_PREFIX + "k") and key[len(_PREFIX) + 1 :].isdigit()
     )
     if not terms:
         raise ForceFieldError("dihedrals carry no periodic parameters")
@@ -762,7 +796,7 @@ def _periodic_dihedrals(block: Any, f_k: float, f_phase: float, out: Any) -> Any
         valid = block.validity(f"{_PREFIX}k{i}")  # fewer terms leave cells null
         period = _column(block, f"{_PREFIX}periodicity{i}")
         p_key = f"{_PREFIX}phase{i}"
-        phase = _column(block, p_key) if p_key in block.keys() else np.zeros(len(k))
+        phase = _column(block, p_key) if p_key in block else np.zeros(len(k))
         for row in range(len(k)):
             if (valid is not None and not valid[row]) or k[row] == 0.0:
                 continue

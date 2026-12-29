@@ -77,7 +77,7 @@ $r_c$, matches the all-electron potential, while inside $r_c$ it
 produces nodeless, norm-conserving pseudo valence wavefunctions with the correct
 scattering properties.
 
-CPU PW consumes an immutable `electronic::NormConservingPotential`.
+The norm-conserving PW path consumes an immutable `electronic::NormConservingPotential`.
 `cpu::pw::UpfPseudopotential(path)` reads scalar norm-conserving UPF data once;
 `cpu::pw::GthPseudopotential(element, name)` supplies published analytic GTH
 parameters. Both use the same local and Kleinman–Bylander operator path.
@@ -105,9 +105,7 @@ from atomiverse.pw import PW, UpfPseudopotential
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
-frame.box = molpy.Box(molpy.core.Cell.matrix(
-    [[5.7, 0.3, 0.2], [0, 5.5, 0.1], [0, 0, 5.3]]
-))
+frame.box = molpy.Box(molpy.core.Cell.matrix([[5.7, 0.3, 0.2], [0, 5.5, 0.1], [0, 0, 5.3]]))
 atoms = molpy.Block()
 atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
 atoms.insert("mass", np.full(2, 28.0855))
@@ -116,30 +114,33 @@ atoms.insert("y", np.array([1.25, 2.45]))
 atoms.insert("z", np.array([1.1, 2.1]))
 frame["atoms"] = atoms
 
-si = UpfPseudopotential("regressions/pw/nlcc/Si.upf")
-pw = PW(potentials=[si], ecut_ry=12, k_mesh=1, xc="PBE", ecutrho_ry=72)
-pw.fft_grid = [48] * 3
-pw.mix_beta, pw.tol, pw.max_iter = 0.25, 1e-9, 250
-pw.smearing, pw.degauss, pw.extra_bands = "fermi_dirac", 0.02, 3
-forces = pw.forces(frame)
+si = UpfPseudopotential("tests/data/pw/Si_nlcc.upf")
+pw = PW(potentials=[si], ecut_ry=12, xc="PBE", ecutrho_ry=72)
+pw.set_grid([48] * 3)
+pw.set_mixing(0.25)
+pw.set_convergence(1e-9)
+pw.set_max_iter(250)
+pw.set_smearing("fermi_dirac", width_ry=0.02)
+pw.set_extra_bands(3)
+forces = pw.calc_forces(frame)
 if not pw.last_result.converged:
     raise RuntimeError("Si SCF did not converge")
-stress = pw.stress(frame)
+stress = pw.calc_stress(frame)
 print(pw.last_result.energy_ha, pw.last_result.e_entropy / 2)
 print(forces, stress)
 ```
 
 Here the 12 Ry orbital basis stays fixed while the density cutoff rises
 from the default 48 Ry to 72 Ry. To check density convergence, vary
-`ecutrho_ry` and compare the forces and stress. An explicit `fft_grid`
-must fit the new density sphere on every axis. Omit the grid assignment
+`ecutrho_ry` and compare the forces and stress. An explicit `set_grid`
+must fit the new density sphere on every axis. Omit that call
 to let PW size the mesh and pad the XC quadrature automatically.
 
 The first line gives the free energy and its −TS contribution in Hartree.
 Keep the same method and geometry for both derivatives to reuse the SCF
 state. Forces are in eV/Å. Compression-positive stress is in eV/Å³ in
 `xx, yy, zz, xy, xz, yz` order. For fixed collinear occupations, replace
-the smearing assignment with `pw.spin_polarized, pw.multiplicity = True, 3`.
+the smearing call with `pw.set_spin(True, multiplicity=3)`.
 This gives five spin-up and three spin-down electrons.
 
 ## Basis cutoff
@@ -156,7 +157,7 @@ keeping the $\mathbf{G}$ that satisfy
 The number of plane waves scales as
 $N_G \propto E_{\mathrm{cut}}^{3/2}\,\Omega$ ($\Omega$ = cell volume).
 A typical cutoff for silicon is 30 Ry (~10³ plane waves for the 2-atom cell);
-the example uses a smaller 15 Ry so it finishes in seconds.
+`examples/cpp/09_pw.cpp` uses a smaller 15 Ry so it finishes in seconds.
 
 ## k-point sampling
 
@@ -169,18 +170,18 @@ weighted sum over a discrete **Monkhorst-Pack mesh**:
 \]
 
 A converged silicon calculation uses a $4\times4\times4$ mesh or finer; the
-example uses $2\times2\times2$ for speed (`PW::k_mesh = 2`).
+example uses $2\times2\times2$ for speed. The default is Γ alone. `set_k_points` takes a `MonkhorstPack`,
+whose `gamma_centered` keeps Γ on an even mesh. By default the mesh is folded by
+time reversal: one point of each pair ±k carries the weight of both, with the
+same energy, forces and stress.
 
 ## The plane-wave SCF cycle
 
 The self-consistent loop has the same *shape* as every other SCF in Atomiverse —
 build an effective Hamiltonian, diagonalize, rebuild the density, check
-convergence — but the ingredients are different. In the plane-wave code the loop
-lives inside the concrete method `cpu::pw::PW`, which drives its step helpers
-(`cpu::pw::internal::PoissonSolver`, `XCBuilder`, `VeffBuilder`,
-`DavidsonSolver`, `DensityBuilder`, `ConvergenceCheck`) in a fixed order. These
-helpers are owned by the solver; they are **not** Plan components and carry no
-phase enum.
+convergence — but the ingredients are different. The method `cpu::pw::PW` is a
+`cpu::Driver<pw::Phase>` and owns the loop. Its stages run in the order `veff`
+(items 1–3 below), `diagonalize`, `density`, `mix`, `check`.
 
 **1. Hartree potential (Poisson, reciprocal space).** Solve
 $V_{\mathrm{H}}(\mathbf{G}) = 4\pi\,\rho(\mathbf{G})/G^2$ for
@@ -210,10 +211,11 @@ between the diagonal-kinetic (reciprocal) and local-potential (real) spaces.
 **5. Density + mixing.** Build $\rho_{\mathrm{out}}$ from the occupied
 states. Feeding it straight back diverges, so **Pulay mixing** (DIIS in density
 space) extrapolates from the history of input/output densities; `PW`
-exposes `mix_beta` and `pulay_depth`.
+takes the mixed fraction and the length of the history in `set_mixing`.
 
-**6. Convergence.** Measured by the RMS change in density; a short warmup
-suppresses false convergence from the initial guess.
+**6. Convergence.** Measured by the L2 norm of the change in density before
+mixing, $\lVert\rho_{\mathrm{out}}-\rho_{\mathrm{in}}\rVert_2$. A sweep counts only
+when its bands were solved to their final tolerance.
 
 ### Forces with an initially empty spin channel
 
@@ -230,9 +232,7 @@ from atomiverse.pw import GthPseudopotential, PW
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
-frame.box = molpy.Box(molpy.core.Cell.matrix(
-    [[4.21, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]
-))
+frame.box = molpy.Box(molpy.core.Cell.matrix([[4.21, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]))
 atoms = molpy.Block()
 for key, value in zip("xyz", (1.2, 1.1, 1.0)):
     atoms.insert(key, np.array([value]))
@@ -240,19 +240,15 @@ atoms.insert("mass", np.array([1.008]))
 atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
 frame["atoms"] = atoms
 
-pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")],
-        ecut_ry=6.0, k_mesh=1, xc="PBE")
-pw.spin_polarized = True
-pw.multiplicity = 2
-pw.smearing = "methfessel_paxton"
-pw.mp_order = 1
-pw.degauss = 0.04  # Ry
-pw.extra_bands = 3
-pw.fft_grid = [72, 72, 72]
-pw.mix_beta = 0.35
-pw.max_iter = 250
-pw.tol = 1e-9
-forces = pw.forces(frame)  # eV/Å
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6.0, xc="PBE")
+pw.set_spin(True, multiplicity=2)
+pw.set_smearing("methfessel_paxton", width_ry=0.04)  # Ry
+pw.set_extra_bands(3)
+pw.set_grid([72, 72, 72])
+pw.set_mixing(0.35)
+pw.set_max_iter(250)
+pw.set_convergence(1e-9)
+forces = pw.calc_forces(frame)  # eV/Å
 result = pw.last_result
 print(result.converged, result.energy_ha, result.magnetization, forces)
 ```
@@ -288,7 +284,8 @@ energy.
 
 ## Build and run the example
 
-The plane-wave path needs FFTW3 at build time.
+The plane-wave path needs FFTW3 at build time. Configure with
+`-DATV_BUILD_PW=ON -DATV_BUILD_EXAMPLES=ON` and build the target `09_pw`.
 
 The example builds the 2-atom silicon diamond cell, configures `PW`
 (15 Ry, $2\times2\times2$ mesh), runs it through `cpu::single_point`, and prints the
@@ -298,13 +295,12 @@ total energy in Ry, Hartree, and eV.
 
 Use diamond silicon with explicit lattice vectors and fractional or Cartesian
 coordinates. Record the pseudopotential file and checksum, valence electrons,
-functional, cutoff units, mesh, and occupation convention. Replace placeholder
-paths with real project-relative files.
+functional, cutoff units, mesh, and occupation convention.
 
 Converge the cutoff at fixed mesh, then the mesh at fixed cutoff. Inspect
 energy per atom and stress before constructing a volume–energy curve. Cell
 changes alter the finite plane-wave space, so stress may need tighter
-convergence than energy. Historical suggestions for a production cutoff are
+convergence than energy. A cutoff suggested for another system is
 not a substitute for this study.
 
 ## Selecting Perdew–Zunger correlation
@@ -331,22 +327,20 @@ atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(6.0)
 
-pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")],
-        ecut_ry=5.0, k_mesh=1, xc="PZ81")
-pw.spin_polarized = True
-pw.multiplicity = 2
-pw.mix_beta = 0.5
-pw.max_iter = 60
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=5.0, xc="PZ81")
+pw.set_spin(True, multiplicity=2)
+pw.set_mixing(0.5)
+pw.set_max_iter(60)
 pw.build(frame)
-result = pw.run(frame)
+result = pw.calc_energy(frame)
 assert result.converged
 print(result.energy_ha, result.magnetization)
 ```
 
-For a metal, set `pw.smearing = "fermi_dirac"`, `pw.degauss = 0.02` (Ry)
-and add empty bands with `pw.extra_bands` before building. Both spin channels
+For a metal, call `pw.set_smearing("fermi_dirac", width_ry=0.02)`
+and add empty bands with `pw.set_extra_bands`. Both spin channels
 share a chemical potential. The reported energy includes the entropy term.
-The resident Γ plan requires Fermi–Dirac filling or fixed collinear spin.
+On CUDA the whole SCF runs on the device for fixed and Fermi–Dirac filling.
 See the [DFT roadmap](../roadmap/dft.md) for backend coverage.
 
 ### Adding periodic dispersion
@@ -359,15 +353,13 @@ D2 force on the atom.
 ```python
 from atomiverse.pw import D2, GthPseudopotential, PW
 
-pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")],
-        ecut_ry=5.0, k_mesh=1, xc="PBE", dispersion=D2())
-pw.spin_polarized = True
-pw.multiplicity = 2
-pw.mix_beta = 0.5
-pw.max_iter = 60
-forces = pw.forces(frame)
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=5.0, xc="PBE", dispersion=D2())
+pw.set_spin(True, multiplicity=2)
+pw.set_mixing(0.5)
+pw.set_max_iter(60)
+forces = pw.calc_forces(frame)
 assert pw.last_result.converged
-print(pw.last_result.energy_ha, forces, pw.stress(frame))
+print(pw.last_result.energy_ha, forces, pw.calc_stress(frame))
 ```
 
 `D2()` uses the PBE scale of 0.75 and a 200 Bohr image cutoff.
@@ -385,12 +377,13 @@ breakdown stays on `last_result()`). Run it through the one-pass
 ```cpp
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 
 cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-               30.0,  // wavefunction cutoff [Ry]
-               4};    // 4x4x4 Monkhorst-Pack mesh
-pw.tol      = 1e-6;   // SCF tolerance on the density change
+               30.0,       // wavefunction cutoff [Ry]
+               cpu::xc::XCType::LSDA}; // match the LDA potential; the default is PBE
+pw.set_k_points({{4, 4, 4}, /*gamma_centered=*/true});
+pw.set_convergence(1e-6);  // SCF tolerance on the density change
 
 cpu::single_point(frame, pw);           // frame.meta.get(kEnergy) (eV)
 
@@ -398,19 +391,10 @@ const auto& r = pw.last_result();
 // r.energy [Ry], r.energy_ha (Hartree), r.converged, r.iterations
 ```
 
-Low-level code uses the same explicit solver lifecycle:
-
-```cpp
-#include "atomiverse/cpu/planewave/pw_solver.h"
-cpu::pw::PW& solver = pw;  // concrete method
-solver.build(frame);
-const cpu::pw::PWResult& r = solver.run(frame);
-```
-
 By default PW selects a unique NC provider for each atomic number.
 For a file-free silicon calculation, put
 `std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4")`
-in that list.
+in that list and keep the PBE default.
 For different scalar NC physics, derive `NormConservingPotential` and supply
 immutable radial tables plus the batched local value/derivative operation.
 PW owns all transforms, force contractions and electronic iteration. The
@@ -425,8 +409,8 @@ Its valence determines the ionic charge and contribution to the electron
 count. Keep the slots with their rows when sorting atoms. If you reorder
 providers, remap the slots too. The force-field `type_id` has no effect.
 
-Run this example from the repository root with the two silicon UPFs in
-the projector case:
+Run this example from the repository root. It uses two silicon UPFs, with
+and without f projectors:
 
 ```python
 from pathlib import Path
@@ -434,22 +418,20 @@ import molpy
 import numpy as np
 from atomiverse.pw import PW, UpfPseudopotential
 
-root = Path("regressions/pw/nc-f-projectors")
-providers = [UpfPseudopotential(str(root / name))
-             for name in ("Si-f.upf", "Si-no-f.upf")]
+root = Path("tests/data/pw")
+providers = [UpfPseudopotential(str(root / name)) for name in ("Si_f.upf", "Si_no_f.upf")]
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 a = 5.43
-frame.box = molpy.Box(molpy.core.Cell.matrix(
-    ((np.ones((3, 3)) - np.eye(3)) * a / 2).tolist()))
+frame.box = molpy.Box(molpy.core.Cell.matrix(((np.ones((3, 3)) - np.eye(3)) * a / 2).tolist()))
 atoms = molpy.Block()
 for axis in "xyz":
-    atoms.insert(axis, np.array([0., a / 4 + (0.08 if axis == "x" else 0.)]))
+    atoms.insert(axis, np.array([0.0, a / 4 + (0.08 if axis == "x" else 0.0)]))
 atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
 atoms.insert("pw_species", np.array([0, 1], dtype=np.uint64))
 frame["atoms"] = atoms
-pw = PW(potentials=providers, ecut_ry=26, k_mesh=1, xc="PBE")
-print(pw.run(frame).energy_ha)
+pw = PW(potentials=providers, ecut_ry=26, xc="PBE")
+print(pw.calc_energy(frame).energy_ha)
 ```
 
 In C++, include `atomiverse/core/pw_species.h` and insert the dynamic
@@ -459,7 +441,7 @@ first provider for every atom.
 
 ## Self-consistent TS dispersion
 
-Use `ATV::pw::TS{1e-8}` as the fifth PW constructor argument. The number
+Use `ATV::pw::TS{1e-8}` as the fourth PW constructor argument. The number
 is the absolute image-shell energy threshold in Hartree. Use restricted
 Γ-point PBE, Fermi–Dirac occupations and a norm-conserving UPF with an
 atomic density for each element (H through Ar).
@@ -472,10 +454,9 @@ that plan and causes the TS solve to fail. CUDA TS runs only as a
 standalone method. A parent driver rejects it during setup because
 rebuilding the periodic grid for moving ions requires a host wait.
 
-Python `CudaPW` uses resident SCF even when dispersion is off. Use
-`k_mesh=1`, positive `max_iter` and set `smearing="fermi_dirac"` before
-calling `run`, `forces` or `stress`. The default `"none"` is supported
-only for fixed spin occupations (`spin_polarized=True`) without TS.
+Python `CudaPW` accepts fixed occupations (`"none"`) and `"fermi_dirac"` on any
+k mesh, closed-shell or spin-polarized. TS itself needs Γ alone and
+`"fermi_dirac"`.
 
 The dispersion potential changes the density during SCF. The explicit
 correction in
@@ -485,69 +466,84 @@ correction in
 
 In Python, pass `dispersion=TS(shell_tolerance_ha=1e-8)` to
 `atomiverse.pw.PW` or `atomiverse.pw.CudaPW`. The same three fields are
-read-only on the result of `run(frame)` and on `solver.last_result`.
+read-only on the result of `calc_energy(frame)` and on `solver.last_result`.
 Without TS the correction is zero and both site lists are empty.
-From the source root, run the asymmetric silicon example with
+From the source root, run three silicon atoms without symmetry with
 
-```bash
-python regressions/pw/ts-dispersion/replay.py PW tools/qe_oracle/inputs/pw-ts-dispersion/ref-ts.in
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import PW, TS, UpfPseudopotential
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box(molpy.core.Cell.matrix([[5.7, 0.3, 0.2], [0, 5.5, 0.1], [0, 0, 5.3]]))
+xyz = np.array([[1.4, 1.25, 1.1], [3.2, 2.45, 2.1], [2.19, 3.93, 3.72]])
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.full(3, 14, dtype=np.uint32))
+atoms.insert("mass", np.full(3, 28.0855))
+for axis, column in zip("xyz", xyz.T):
+    atoms.insert(axis, column.copy())
+frame["atoms"] = atoms
+
+pw = PW(
+    potentials=[UpfPseudopotential("tests/data/pw/Si_nlcc.upf")],
+    ecut_ry=12,
+    xc="PBE",
+    dispersion=TS(shell_tolerance_ha=1e-8),
+)
+pw.set_grid([48] * 3)
+pw.set_smearing("fermi_dirac", width_ry=0.02)
+pw.set_extra_bands(4)
+pw.set_mixing(0.25)
+pw.set_convergence(1e-10)
+pw.set_max_iter(250)
+forces = pw.calc_forces(frame)
+print(pw.last_result.energy_ha, pw.last_result.ts_energy_ha, forces)
 ```
 
-Replace `PW` with `CudaPW` for the device solve.
-
-For a runnable silicon example in C++, link this C++20 program against Atomiverse
-with PW enabled and run it from the source root with the repository root
-on the compiler include path. The example reads the same asymmetric Si₃
-deck used for the [QE comparison](../roadmap/dft.md#3-dispersion-and-nonlocal-correlation).
-
-```cpp
-#include "regressions/pw/ts-dispersion/case.h"
-
-int main() {
-    char program[] = "silicon";
-    char deck[] = "tools/qe_oracle/inputs/pw-ts-dispersion/ref-ts.in";
-    char* args[] = {program, deck};
-    return replay<ATV::cpu::pw::PW>(2, args);
-}
-```
+Replace `PW` with `CudaPW` for the device solve. The
+[QE comparison](../roadmap/dft.md#3-dispersion-and-nonlocal-correlation) uses the
+same three atoms.
 
 ## Implementation outline
 
 ```
 immutable NC provider + cpu::Frame (Si diamond, 2 atoms) + PW
   → PW::build(frame)         // validate identity and snapshot physical data
-  → PW::run(frame):          // geometry-dependent setup rebuilt each run:
+  → PW::calc_energy(frame):          // geometry-dependent setup rebuilt each run:
       Ewald sum, G-vectors, FFT plans, V_loc, KB projectors
-      SCF loop (internal step helpers, fixed order):
-        PoissonSolver   → V_H(G)
-        XCBuilder       → V_xc(G)  via FFT + LDA
-        VeffBuilder     → V_eff = V_loc + V_H + V_xc
-        DavidsonSolver  → lowest N_occ bands per k-point
-        DensityBuilder  → ρ(G) + Pulay mixing
-        ConvergenceCheck→ ||ρ_out − ρ_in|| < tol, before mixing
+      SCF loop (stages of pw::Phase):
+        veff        → V_H(G), V_xc(G) via FFT, V_eff = V_loc + V_H + V_xc
+        diagonalize → Davidson: lowest bands per k-point
+        density     → ρ_out(G) and the residual ||ρ_out − ρ_in||
+        mix         → Pulay mixing
+        check       → residual < tol
   → PWResult{energy [Ry], energy_ha, converged, iterations}
 ```
 
 The provider parses or constructs its data once. The geometry-dependent structures are
-rebuilt inside each `run()`, so the same solver handles a moving geometry (AIMD,
+rebuilt inside each `calc_energy()`, so the same solver handles a moving geometry (AIMD,
 optimization). Under MPI the solver distributes k-points round-robin across
 `MPI_COMM_WORLD` and Allreduces the density and band-energy accumulations.
 
-A GPU path exists as the same method shape: `cuda::pw::PW` has the same constructor and public members as `cpu::pw::PW` plus `build(reference)` / `run(frame)` /
+A GPU path exists as the same method shape: `cuda::pw::PW` has the same constructor and `set_*` functions as `cpu::pw::PW` plus `build(reference)` / `calc_energy(frame)` /
 `last_result()`, and returns the same `PWResult`. Both halves of the SCF
 iteration are device-resident: the Davidson hot path (cuFFT for $H\psi$,
 cuBLAS for the subspace algebra) and the whole density side — $\rho(G) \to
 V_H \to V_{xc} \to V_\mathrm{eff}(r)$, Pulay mixing and the energy/residual
-reductions. Per SCF iteration **no $O(N_G)$ or $O(N_r)$ array crosses
-PCIe**; what does is the $\le 8\times 8$ Pulay Gram matrix, its
-coefficients, and five energy/residual scalars. The host keeps the geometry
-work (problem assembly, per-k table binding), the Pulay coefficient solve
-(bit-for-bit the CPU's `solve_pulay_coefficients`) and the energy report.
+reductions. With fixed or Fermi–Dirac occupations the loop is one conditional
+device graph: nothing crosses PCIe until the host reads the converged result.
+Gaussian and Methfessel–Paxton smearing, and runs with an added component or
+criterion, are stepped by the host, which then reads the eigenvalues and a few
+scalars each iteration. The host keeps the geometry work: problem assembly and
+the per-k tables.
 
 ```cpp
-cuda::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si_lda_nc.upf")}, 15.0, 2, cpu::xc::XCType::LSDA};
+ATV::cuda::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si_lda_nc.upf")}, 15.0, cpu::xc::XCType::LSDA};
+pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 pw.build(frame);
-const auto& r = pw.run(frame);    // r.energy [Ry], r.energy_ha [Ha]
+const auto& r = pw.calc_energy(frame);    // r.energy [Ry], r.energy_ha [Ha]
 ```
 
 CUDA accepts builtin GTH and scalar NC-UPF providers in the same list. The
@@ -556,9 +552,8 @@ spin and fixed or smeared occupations. Each CUDA rank computes the full k mesh
 and reports `n_kpts_local == n_kpts`. CPU PW distributes k-points across MPI
 ranks.
 
-CPU↔CUDA agreement at identical settings is asserted end-to-end by
-`pw-cuda-lda-si` (`--device=both`), which also carries the
-ABINIT-class literature window.
+CPU and CUDA silicon energies at identical settings are compared in this
+[record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/rks).
 
 ## Fixed triplet hydrogen on a k mesh
 
@@ -571,7 +566,7 @@ and XC grid. These small cutoffs are for reproducing the example.
 ```python
 import molpy
 import numpy as np
-from atomiverse.pw import GthPseudopotential, PW
+from atomiverse.pw import GthPseudopotential, MonkhorstPack, PW
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -582,17 +577,15 @@ atoms.insert("z", np.array([1.0, 1.6]))
 atoms.insert("mass", np.full(2, 1.008))
 atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
 frame["atoms"] = atoms
-frame.box = molpy.Box(molpy.core.Cell.matrix(
-    [[4.2, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]
-))
-pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, k_mesh=2, xc="PBE")
-pw.spin_polarized = True
-pw.multiplicity = 3
-pw.fft_grid = (72, 72, 72)
-pw.tol = 1e-9
-pw.mix_beta = 0.35
-pw.max_iter = 250
-forces = np.asarray(pw.forces(frame)) * 0.529177210903 / 27.211386245988
+frame.box = molpy.Box(molpy.core.Cell.matrix([[4.2, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]))
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, xc="PBE")
+pw.set_k_points(MonkhorstPack((2, 2, 2), gamma_centered=True))
+pw.set_spin(True, multiplicity=3)
+pw.set_grid((72, 72, 72))
+pw.set_convergence(1e-9)
+pw.set_mixing(0.35)
+pw.set_max_iter(250)
+forces = np.asarray(pw.calc_forces(frame)) * 0.529177210903 / 27.211386245988
 result = pw.last_result
 assert result.converged and result.magnetization == 2
 print(result.energy_ha, forces)  # Ha and Ha/Bohr
@@ -603,60 +596,39 @@ well as the fixed magnetization. PW starts with zero beta density for
 this triplet. Use `starting_magnetization(1)=1.0` in QE 7.6 to match
 that initial polarization. The result agrees within 1e-5 Ha and 1e-4 Ha/Bohr.
 With that input omitted, QE reports convergence but prints a large SCF
-force correction and misses both limits. The two archived inputs in
-`regressions/pw/empty-spin/pins/` are `pbe-mesh-polarized` and `pbe-mesh`.
+force correction and misses both limits. The two inputs in
+[`pw/empty-spin/pins`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/empty-spin/pins) are `pbe-mesh-polarized` and `pbe-mesh`.
 The comparison covers unstrained energy and forces only.
-
-The following numerical material is retained from the source snapshot.
-It was not rerun for this editorial revision; match its input and provenance
-before using it as a validation target.
 
 ## Reference results: Silicon Diamond
 
-Tutorial settings: **ecut = 15 Ry**, **k_mesh = 2** (seconds, not production):
+Settings: \(a = 5.43\) Å, `Si_lda_nc.upf`, LSDA, **ecut = 15 Ry**, Γ-centred
+**2×2×2 k points** (seconds, not production):
 
 | | Atomiverse |
 |---|---:|
 | Converged | yes (5 iters) |
-| \(E_\mathrm{total}\) | **−15.670898 Ry** |
-| | **−7.835449 Ha** |
-| | **−213.213424 eV** |
+| \(E_\mathrm{total}\) | **−15.671384 Ry** |
+| | **−7.835692 Ha** |
+| | **−213.220040 eV** |
 
 For reference, the PseudoDojo deltafactor **converged** \(E_\mathrm{min}\) for
 this exact UPF is −16.916 Ry (−230.158 eV per cell at \(a_0\approx 5.47\) Å) —
 not the same ecut/k-mesh as the tutorial. Absolute PW energies shift with basis
-completeness; production acceptance in the regressions suite compares **EOS**
-(\(a_0\), \(B_0\)) rather than raw total energy. See
-the regression reference notes.
+completeness, so compare an **equation of state**
+(\(a_0\), \(B_0\)) between programs rather than the raw total energy.
 
 ```cpp
-cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("…/Si_lda_nc.upf")}, 15.0, 2};  // tutorial; ~30 Ry for production Si
+cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")}, 15.0, cpu::xc::XCType::LSDA};
+pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 cpu::single_point(frame, pw);           // frame.meta.get(kEnergy) (eV)
 auto res = pw.last_result();            // Ry / Ha on the result object
 ```
 
-This tutorial assumes you have read
-[Hartree–Fock Theory](ch02-rhf.md) and
-[Density Functional Theory](ch05-kohn-sham-dft.md).
-
-The first four tutorials covered **molecular** electronic structure with
-atom-centered Gaussian basis sets. This tutorial moves to **periodic** systems —
-crystals, surfaces, bulk materials — where the natural basis is **plane waves**.
-The Practice block below computes the energy of bulk silicon.
-
-The guiding question:
-
-> how does the SCF iteration change when we replace Gaussian basis functions
-> with plane waves, and what new physics does that unlock?
-
 ## Source references
 
-1. `pw_solver.h` — `PW` (the user-facing method), `PWResult`
-2. `internal` — the step helpers and numerics
-   (`g_vector.h`, `fft.h`, `ewald.h`, `kpoint.h`, `upf_reader.h`, …)
-
-For a converged equation-of-state validation against CP2K, see
-the end-to-end validation cases (and standing benchmarks when present).
+1. `include/atomiverse/cpu/planewave/pw.h` — `PW` (the user-facing method), `PWResult`
+2. `include/atomiverse/cpu/planewave/stages/` and `internal/` — the stages and numerics
 
 ## References
 
@@ -669,3 +641,72 @@ the end-to-end validation cases (and standing benchmarks when present).
 ## Questions for reflection
 
 Which approximation changes when only the k mesh is refined? Why can a large periodic box still differ from a genuinely isolated electrostatic calculation?
+
+## Projector augmented waves
+
+Use `PawPseudopotential` for a scalar PBE UPF version 2 file with a logarithmic
+radial mesh, full all-electron (AE) and pseudo (PS) partial waves, and
+angular-momentum-resolved augmentation functions. Supply a PAW dataset for
+each species. The following example runs from the repository root with the
+helium dataset generated from the atomic input embedded in its header.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box(molpy.core.Cell.matrix((np.eye(3) * (4.5 / 1.8897261245650618)).tolist()))
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.zeros(1))
+atoms.insert("atomic_number", np.array([2], dtype=np.uint32))
+frame["atoms"] = atoms
+he = atv.pw.PawPseudopotential("tests/data/pw/He.paw.UPF")
+pw = atv.pw.PW(potentials=[he], ecut_ry=64, ecutrho_ry=600, xc="PBE", rounded_pw92=True)
+pw.set_grid([40] * 3)
+pw.set_mixing(0.25, 8)
+pw.set_convergence(1e-8)
+pw.set_max_iter(250)
+result = pw.calc_energy(frame)
+assert result.converged
+print(result.energy_ha, result.paw_terms_ha, result.paw_residual)
+```
+
+The default fills each occupied band with two electrons. For a metal use
+`pw.set_smearing("fermi_dirac", width_ry=0.02)` and converge the number of
+empty bands with `pw.set_extra_bands(12)`. The reported energy then includes
+the entropy term. It excludes the frozen-core constant. The Frame receives
+the same energy in its run units. Check convergence with respect to both
+cutoffs and the FFT grid. The density cutoff must be at least four times
+the orbital cutoff and often needs to be much larger. For an explicit PAW
+grid each dimension must be even and at least `2(1 + max |h|)`, where
+`h` runs over the retained density Fourier indices along that axis. In the
+example above the largest absolute index is 17. The minimum is 36 points,
+while the automatic grid includes a guard cell on each side and uses 38.
+
+Following Blöchl (Phys. Rev. B **50**, 17953, 1994) and Kresse and Joubert
+(Phys. Rev. B **59**, 1758, 1999), the orbitals are orthonormal in the
+overlap metric `I + B q B†`. The augmentation density and its potential
+projection use the same pair functions. The one-centre correction to the
+band expression subtracts the contraction of the on-site density with
+its potential to avoid double counting.
+
+`paw_terms_ha` lists the AE Hartree, negative PS Hartree, AE XC and negative
+PS XC energies in Hartree. Their sum is `paw_energy_ha`. Each entry of
+`paw_density` corresponds to one atom in Frame order. For a dataset with
+N projector components it holds N(N+1)/2 entries of the upper triangle
+in row order, with doubled off-diagonal entries. Shells follow file order
+and components follow m = 0, +1, −1, +2, −2, … (cosine then sine with the
+Condon–Shortley phase). `paw_residual` is the Euclidean norm of the unmixed
+change in these entries. The SCF density check uses the larger of this norm
+and the unmixed Fourier density residual norm. Both must fall below the
+working threshold. With fixed occupations and an explicit grid this is
+`min(tol, max(2e-14, 1e-4 * tol))`.
+
+Use restricted PBE without dispersion. The spin and smearing setters reject
+incompatible choices immediately and preserve the previous settings. Spin polarization, spin–orbit data,
+other occupations, mixed NC and PAW providers, forces, stress, phonons and
+frozen-Hamiltonian analyses are unsupported. MD requires a force source,
+so it rejects a PAW-only evaluator at build time, before the first SCF.

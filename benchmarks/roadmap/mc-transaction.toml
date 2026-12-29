@@ -1,7 +1,0 @@
-chapter = "sampling.md"
-label = "Translation rollback"
-scope = "Restore the last accepted shifted LJ state across periodic crossings, empty proposals and rejected neighbor rebuilds."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Public MC replay checks tags, coordinates, images, energy, forces and virial against the dimer pins in regressions/mc/metropolis/nvt_transaction. No live benchmark row."

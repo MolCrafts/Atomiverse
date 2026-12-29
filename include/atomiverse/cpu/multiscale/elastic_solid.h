@@ -17,11 +17,11 @@
 #include "atomiverse/cpu/finite_element/weak_form.h"
 #include "atomiverse/cpu/frame/box.h"
 
-namespace ATV::cpu {
+namespace ATV::cpu
+{
 
 /// Node velocity, in the run's velocity unit.
-inline constexpr std::array kNodeVelocity{fem::node_column<AccReal>("vx"),
-                                          fem::node_column<AccReal>("vy"),
+inline constexpr std::array kNodeVelocity{fem::node_column<AccReal>("vx"), fem::node_column<AccReal>("vy"),
                                           fem::node_column<AccReal>("vz")};
 
 /// @brief Moves an elastic mesh with the velocity Verlet step of the atoms.
@@ -44,7 +44,8 @@ inline constexpr std::array kNodeVelocity{fem::node_column<AccReal>("vx"),
 /// solid.set_weak_form(std::make_shared<fem::Elasticity>(youngs, poisson));
 /// sim.set_observer_ref(solid);
 /// @endcode
-class ElasticSolid : public Bias, public TimestepConsumer {
+class ElasticSolid : public Bias, public TimestepConsumer
+{
   public:
     /// @param density Density of the solid [mass/volume], or its mass per length
     ///                for segments; positive.
@@ -57,15 +58,16 @@ class ElasticSolid : public Bias, public TimestepConsumer {
     ///                  displacements.
     void set_weak_form(std::shared_ptr<const fem::WeakForm> weak_form);
 
-    std::string name() const override { return "elastic_solid"; }
+    [[nodiscard]] std::string name() const override { return "elastic_solid"; }
     /// The first phase comes after the integrator, which may move the box. The
     /// force phase comes before that of the ties, which need the nodes
     /// where the box has taken them. The end of the step comes after the
     /// barostats and before the recorders.
-    std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
 
     TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return true; }
+    [[nodiscard]] bool supports_adaptive_timestep() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return true; }
     void set_timestep(double timestep) override;
 
     /// @throws std::logic_error if the element, the weak form or the timestep
@@ -74,14 +76,13 @@ class ElasticSolid : public Bias, public TimestepConsumer {
     ///         which the solid is certain to be unstable, or an rRESPA run.
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
-    void invalidate_inputs(InputChange changes,
-                           const BuildContext& ctx) override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
 
     /// @return Elastic energy less the work of the loads, at the last force
     ///         evaluation [energy].
-    double last_energy() const { return energy_; }
+    [[nodiscard]] double last_energy() const { return energy_; }
     /// @return Kinetic energy of the solid after the last step [energy].
-    double last_kinetic_energy() const { return kinetic_; }
+    [[nodiscard]] double last_kinetic_energy() const { return kinetic_; }
 
   private:
     void check_timestep_(const units::UnitSystem& units) const;

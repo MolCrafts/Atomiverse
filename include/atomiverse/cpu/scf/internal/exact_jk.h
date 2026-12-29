@@ -11,14 +11,16 @@
 
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 
-namespace ATV::cpu::scf::internal {
+namespace ATV::cpu::scf::internal
+{
 
 struct RysProducts;
 
 /// One density of a multi-density J/K build. A null J or K is not built, so
 /// a request can be Coulomb-only, exchange-only or both; `k_scale`
 /// multiplies the exchange during contraction (it is not applied to J).
-struct JKRequest {
+struct JKRequest
+{
     const RealMatrix* P = nullptr; ///< Density, working AO basis.
     RealMatrix* J = nullptr;       ///< Out: J_ij = sum_kl (ij|kl) P_lk.
     RealMatrix* K = nullptr;       ///< Out: k_scale sum_jl (ij|kl) P_jl.
@@ -31,7 +33,8 @@ struct JKRequest {
 /// permutation contraction, including nonsymmetric GHF spin densities. Any
 /// number of densities share one integral pass. The operator is 1/r, or
 /// erf(omega r)/r for omega > 0 (range-separated exchange).
-class ExactJK {
+class ExactJK
+{
   public:
     ExactJK() = default;
     /// @brief Refine a screened molecular Coulomb cache for post-HF use.
@@ -44,17 +47,18 @@ class ExactJK {
     /// zero selects the automatic engine's bounded-memory execution.
     /// @param omega Range-separation parameter [1/Bohr]; 0 is bare Coulomb.
     /// @param threshold Schwarz cutoff for shell pairs and quartets.
+    /// @param reserve_lr_cache Leave half the direct cache for erf exchange.
     /// @throws std::invalid_argument for a negative/nonfinite budget, cutoff or
     ///         omega, or omega > 0 with only dense ERIs available.
-    void prepare(const IntegralView& ints, double memory_mb = 4000.0,
-                 bool mpi = false, double omega = 0.0,
-                 double threshold = 1e-13);
+    void prepare(const IntegralView& ints, double memory_mb = 4000.0, bool mpi = false, double omega = 0.0,
+                 double threshold = 1e-13, bool reserve_lr_cache = false);
 
     /// Contract every request in one integral pass. Inputs and outputs are in
     /// the working AO basis, including spherical AOs.
     // Opt-in diagnostic counters for the complete-call benchmark, never SCF
     // timing policy. Worker seconds are summed across the observed OMP team.
-    struct Profile {
+    struct Profile
+    {
         double density_s = 0, bounds_s = 0, reorder_s = 0;
         double workspace_s = 0, scheduling_s = 0;
         double tile_worker_s = 0, flush_worker_s = 0;
@@ -64,25 +68,26 @@ class ExactJK {
         std::size_t block_candidates = 0, block_accepted = 0, flushes = 0;
         int threads = 1;
     };
-    void compute(std::span<const JKRequest> requests,
-                 Profile* profile = nullptr) const;
+    void compute(std::span<const JKRequest> requests, Profile* profile = nullptr) const;
     /// Single-density J and K (both built, unit exchange scale).
     void compute(const RealMatrix& P, RealMatrix& J, RealMatrix& K) const;
 
     /// SCF update: cached ERIs contract full densities; the bounded-memory
-    /// route contracts per-channel delta densities and accumulates, as in
-    /// PySCF. A channel must keep the same J/K/scale shape between calls.
+    /// route contracts per-channel delta densities and accumulates. A channel
+    /// must keep the same J/K/scale shape between calls.
     void step(std::span<const JKRequest> requests) const;
     /// Single-density incremental J and K on one channel.
-    void step(const RealMatrix& P, RealMatrix& J, RealMatrix& K,
-              int channel = 0) const;
+    void step(const RealMatrix& P, RealMatrix& J, RealMatrix& K, int channel = 0) const;
 
     /// Integral storage in bytes, including direct row descriptors and flags.
-    std::size_t cache_bytes() const {
-        return eri_count_ * sizeof(double) + direct_cache_bytes_;
-    }
+    std::size_t cache_bytes() const { return eri_count_ * sizeof(double) + direct_cache_bytes_; }
     /// Only the full eightfold tensor supports cached contraction.
     bool cached() const { return eri_ != nullptr; }
+    /// @brief Check the erf operator and working AO dimension for response.
+    bool matches_erf(int n, double mu) const
+    {
+        return mu > 0 && omega_ == mu && n == (c2s_.size() ? static_cast<int>(c2s_.shape()[1]) : n_);
+    }
     bool prepared() const { return n_ > 0; }
 
     /// Max absolute omitted Cartesian AO integral, or nullopt when there is
@@ -92,76 +97,80 @@ class ExactJK {
     /// Expand bare Coulomb ERIs [Ha] to (a,b,packed cd), completing Cartesian quartets.
     /// Return false without writing for screened spherical caches, absent
     /// caches or attenuated exchange.
-    bool expand_unscreened_coulomb(xt::xtensor<double, 3>& eri,
-                                   bool spherical) const;
+    bool expand_unscreened_coulomb(xt::xtensor<double, 3>& eri, bool spherical) const;
 
     /// Frobenius bound on discarded Cartesian integrals of a bare cache.
     [[nodiscard]] std::optional<double> coulomb_cache_frobenius_bound() const;
 
     /// Expand one canonical AO pair's row into an n × n working-basis matrix.
-    /// Requires an admitted bare Coulomb cache and space for n² doubles.
+    /// Requires an admitted bare or validated erf cache and space for n² doubles.
     void unpack_coulomb_cache_row(std::size_t pair, double* ao) const;
 
   private:
-    void fill_cache(const IntegralView& ints, double previous_threshold,
-                    double* values);
-    struct ScreenedCache {
-        struct ActivePair {
+    void fill_cache(const IntegralView& ints, double previous_threshold, double* values);
+    struct ScreenedCache
+    {
+        struct ActivePair
+        {
             int a, b;
             std::size_t row, group;
         };
-        struct Run {
+        struct Run
+        {
             int c, first, last;
             std::size_t base;
         };
         std::vector<double> bounds, p, exchange;
+        std::vector<double> panel;
+        std::vector<std::vector<double>> partial;
         std::vector<ActivePair> active_pairs;
         std::vector<std::vector<Run>> groups;
         std::size_t skipped = 0;
 
         void prepare(const ShellBlockPairList& pairs, int n);
-        bool contract(int n, int rank, int ranks, std::span<const double> eri,
-                      int mj, int mk, const double* pj, const double* pk,
-                      const double* sk, std::vector<std::vector<double>>& js,
+        bool contract(int n, int rank, int ranks, std::span<const double> eri, int mj, int mk, const double* pj,
+                      const double* pk, const double* sk, std::vector<std::vector<double>>& js,
                       std::vector<std::vector<double>>& ks);
-        bool contract_symmetric(int n, int rank, int ranks,
-                                std::span<const double> eri, const double* pj,
-                                const double* pk, const double* sk,
-                                std::vector<std::vector<double>>& js,
+        bool contract_symmetric(int n, int rank, int ranks, std::span<const double> eri, const double* pj,
+                                const double* pk, const double* sk, std::vector<std::vector<double>>& js,
                                 std::vector<std::vector<double>>& ks);
     };
     mutable ScreenedCache screened_;
-    struct History {
+    struct History
+    {
         RealMatrix P, J, K;
         double k_scale = 1.0;
         bool valid = false;
     };
 
-    // PySCF 2.15.1 lib/vhf/nr_direct.c JKArray, Apache-2.0. A worker
-    // retains at most 16 output tiles per family, independent of molecular n².
-    struct Tiles {
+    // A worker retains at most 16 output tiles per family, independent of
+    // molecular n².
+    struct Tiles
+    {
         std::vector<int> offsets, keys;
         std::vector<double> data;
         std::size_t used = 0;
         int channels = 0;
         void configure(int blocks, int m, std::size_t max_area);
-        void flush(std::vector<double>& output, const std::vector<int>& ao,
-                   int n, Profile* profile);
-        void locate(std::span<const int> needed, std::vector<double>& output,
-                    const std::vector<int>& ao, int n, Profile* profile);
+        void flush(std::vector<double>& output, const std::vector<int>& ao, int n, Profile* profile);
+        void locate(std::span<const int> needed, std::vector<double>& output, const std::vector<int>& ao, int n,
+                    Profile* profile);
     };
-    struct Worker {
+    struct Worker
+    {
         Tiles j, k;
         std::vector<double> integral, coulomb;
     };
-    struct PairBucket {
+    struct PairBucket
+    {
         int a, b;
         double schwarz = 0;
         std::vector<int> pairs;
     };
     // Triangular prefix of Schwarz-ranked pairs. A row stores Cartesian
     // blocks in the orientation of their unique direct task.
-    struct QuartetRow {
+    struct QuartetRow
+    {
         std::size_t prefix, width;
         std::vector<double> values;
     };
@@ -169,10 +178,8 @@ class ExactJK {
     mutable std::vector<QuartetRow> quartet_rows_;
     mutable std::vector<unsigned char> quartet_ready_;
     void prepare_direct(double available_bytes);
-    void compute_direct(std::span<const JKRequest> requests,
-                        const std::vector<const double*>& pj,
-                        const std::vector<const double*>& pk,
-                        Profile* profile) const;
+    void compute_direct(std::span<const JKRequest> requests, const std::vector<const double*>& pj,
+                        const std::vector<const double*>& pk, Profile* profile) const;
     std::vector<int> block_ao_, shell_block_;
     std::vector<std::size_t> density_offsets_;
     std::vector<PairBucket> pair_buckets_;

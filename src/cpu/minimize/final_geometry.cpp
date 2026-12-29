@@ -7,21 +7,19 @@
 #include "atomiverse/cpu/communication/gather_for_io.h"
 #include "atomiverse/cpu/record/xyz.h"
 
-namespace ATV {
-namespace cpu {
-namespace minimizer {
+namespace ATV::cpu::minimizer
+{
 
-FinalGeometry::FinalGeometry(std::string filename)
-    : filename_(std::move(filename)) {}
+FinalGeometry::FinalGeometry(std::string filename) : filename_(std::move(filename)) {}
 
-void FinalGeometry::launch(const cpu::LaunchContext& /*ctx*/) {
-    // Record-only: the contract is "final geometry after run()", so the
-    // gather + write happens exactly once in destroy() (end-of-run hook)
-    // instead of re-gathering and rewriting the file every end_of_step.
+void FinalGeometry::launch(const cpu::LaunchContext& /*ctx*/)
+{
+    // The final geometry is gathered and written once, in destroy().
     write_pending_ = true;
 }
 
-void FinalGeometry::destroy(const cpu::DestroyContext& ctx) {
+void FinalGeometry::destroy(const cpu::DestroyContext& ctx)
+{
     if (!write_pending_)
         return;
     write_pending_ = false;
@@ -30,8 +28,7 @@ void FinalGeometry::destroy(const cpu::DestroyContext& ctx) {
     // because write_pending_ is set identically on all ranks); returns
     // nullptr on non-root ranks.
     cpu::Frame gathered{0};
-    const cpu::Frame* src =
-        md::mpi::gather_for_root_io(ctx.frame, ctx.runtime, gathered);
+    const cpu::Frame* src = md::mpi::gather_for_root_io(ctx.frame, ctx.runtime, gathered);
     if (!src)
         return;
 
@@ -42,6 +39,4 @@ void FinalGeometry::destroy(const cpu::DestroyContext& ctx) {
     ++n_writes_;
 }
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

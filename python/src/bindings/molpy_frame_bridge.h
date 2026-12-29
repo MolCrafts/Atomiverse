@@ -1,4 +1,4 @@
-/// @file python/molpy_frame_bridge.h
+/// @file python/src/bindings/molpy_frame_bridge.h
 /// @brief Cross-extension bridge: borrow a molpy.Frame from a Python object.
 ///
 /// Atomiverse does not bind a Frame data type. The **user-facing** exchange
@@ -27,7 +27,8 @@ namespace nb = nanobind;
 ///
 /// Cached: the answer cannot change inside one process.
 /// @return The exact capsule name to hand `PyCapsule_GetPointer`.
-inline const std::string& molpy_frameref_capsule_name() {
+inline const std::string& molpy_frameref_capsule_name()
+{
     static const std::string name(molrs::frameref_capsule_name());
     return name;
 }
@@ -36,32 +37,32 @@ inline const std::string& molpy_frameref_capsule_name() {
 /// @param frame_obj A Python molpy.Frame instance.
 /// @return A handle sharing the originating frame's store.
 /// @throws std::runtime_error on a malformed or foreign frame capsule.
-inline ::rust::Box<molrs::FrameRef> borrow_molpy_frame(nb::object frame_obj) {
-    if (!nb::hasattr(frame_obj, "_ffi_frameref_capsule")) {
-        throw std::runtime_error(
-            "expected a molpy.Frame: object has no _ffi_frameref_capsule(). "
-            "Pass a molpy.Frame from the molpy package.");
+inline ::rust::Box<molrs::FrameRef> borrow_molpy_frame(nb::handle frame_obj)
+{
+    if (!nb::hasattr(frame_obj, "_ffi_frameref_capsule"))
+    {
+        throw std::runtime_error("expected a molpy.Frame: object has no _ffi_frameref_capsule(). "
+                                 "Pass a molpy.Frame from the molpy package.");
     }
     const std::string& expected = molpy_frameref_capsule_name();
-    nb::object cap_obj = frame_obj.attr("_ffi_frameref_capsule")();
+    const nb::object cap_obj = frame_obj.attr("_ffi_frameref_capsule")();
     PyObject* cap = cap_obj.ptr();
-    if (!PyCapsule_CheckExact(cap)) {
-        throw std::runtime_error(
-            "molpy.Frame._ffi_frameref_capsule() did not return a PyCapsule");
+    if (!PyCapsule_CheckExact(cap))
+    {
+        throw std::runtime_error("molpy.Frame._ffi_frameref_capsule() did not return a PyCapsule");
     }
     void* ptr = PyCapsule_GetPointer(cap, expected.c_str());
-    if (ptr == nullptr) {
+    if (ptr == nullptr)
+    {
         // PyCapsule_GetPointer set a Python error (wrong name / NULL). The
         // name carries the producer's handle-layout fingerprint, so the usual
         // cause is a molpy built separately from Atomiverse's linked molcxx.
         PyErr_Clear();
         const char* actual = PyCapsule_GetName(cap);
-        throw std::runtime_error(
-            std::string("molpy.Frame capsule is named \"")
-            + (actual ? actual : "(null)") + "\" but this build expects \""
-            + expected
-            + "\". Rebuild and install both wheels from the same local "
-              "molpy checkout and Rust toolchain.");
+        throw std::runtime_error(std::string("molpy.Frame capsule is named \"") + (actual ? actual : "(null)") +
+                                 "\" but this build expects \"" + expected +
+                                 "\". Rebuild and install both wheels from the same local "
+                                 "molpy checkout and Rust toolchain.");
     }
     const auto addr = reinterpret_cast<std::uintptr_t>(ptr);
     return molrs::frame_clone_from_addr(static_cast<std::size_t>(addr));

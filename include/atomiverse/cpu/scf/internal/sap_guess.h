@@ -3,10 +3,6 @@
 ///        initial-guess Fock matrix, F = T + V_SAP, assembled by quadrature
 ///        on the molecular DFT grid.
 ///
-/// **Internal SCF helper.** Does NOT inherit `cpu::Component` and is not
-/// registered into any Plan. Owned transiently by the concrete method's
-/// initial-guess dispatch (`MeanFieldMethod::drive_scf_core_`) and by tests.
-///
 /// SAP guess (S. Lehtola, J. Chem. Theory Comput. 15, 1593 (2019),
 /// DOI 10.1021/acs.jctc.8b01089): the effective one-electron potential is a
 /// superposition of tabulated exchange-only LDA effective atomic radial
@@ -17,16 +13,16 @@
 ///
 /// with V_A in the Gaussian-fitted error-function expansion form of
 /// sap_data.h (S. Lehtola, L. Visscher, E. Engel, J. Chem. Phys. 152, 144105
-/// (2020), DOI 10.1063/5.0004046, transcribed from PySCF's
-/// sap_grasp_large.dat). One diagonalization of `F` (done by the caller)
-/// yields the initial density — no density superposition step is needed.
+/// (2020), DOI 10.1063/5.0004046). One diagonalization of `F` (done by the
+/// caller) yields the initial density — no density superposition step is
+/// needed.
 ///
 /// **Spin-averaging limitation:** V_SAP is spin-free, so open-shell runs
 /// derive both spin channels from the same orbitals (the existing split +
 /// HOMO-LUMO-mixing rule at the dispatch site); the guess cannot break spin
 /// symmetry by itself.
 ///
-/// Unsupported elements throw (`SapAtomicPotential`) — no fallback values.
+/// Unsupported elements throw (`SapAtomicPotential`).
 #pragma once
 
 #include <vector>
@@ -37,10 +33,8 @@
 #include "atomiverse/cpu/scf/grid.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// @brief SAP guess Fock matrix in the working AO basis.
 ///
@@ -48,7 +42,8 @@ namespace internal {
 /// the Cartesian AO basis of `shells`; for spherical-convention bases the
 /// caller passes the pack's Cartesian→spherical transform so `V` and `F`
 /// come out in the same working dimension as `T`.
-class SapGuess {
+class SapGuess
+{
   public:
     /// @brief Assemble F = T + V_SAP by quadrature on `grid`.
     /// @param shells Cartesian AO shell descriptors (one entry per Cartesian
@@ -64,9 +59,8 @@ class SapGuess {
     ///               tensor for Cartesian-convention bases.
     /// @throws std::invalid_argument on an element without a tabulated SAP
     ///         potential, or on a T/c2s dimension mismatch. No fallback.
-    SapGuess(const std::vector<native::Shell>& shells, const RealMatrix& T,
-             const std::vector<native::Atom>& atoms, const MolecularGrid& grid,
-             const xt::xtensor<double, 2>& c2s);
+    SapGuess(const std::vector<native::Shell>& shells, const RealMatrix& T, const std::vector<native::Atom>& atoms,
+             const MolecularGrid& grid, const xt::xtensor<double, 2>& c2s);
 
     /// @brief SAP potential matrix V_SAP [Hartree] in the working AO
     ///        dimension of `T` (symmetric).
@@ -77,7 +71,4 @@ class SapGuess {
     RealMatrix F;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

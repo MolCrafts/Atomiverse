@@ -1,7 +1,0 @@
-chapter = "hartree-fock.md"
-label = "Native Rys ERI"
-scope = "CPU quartets through four g shells and first derivatives use up to nine roots. Live integral and resource rows remain pending."
-rows = []
-cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "CPU quartets through four g shells and first derivatives use up to nine roots. Live integral and resource rows remain pending."

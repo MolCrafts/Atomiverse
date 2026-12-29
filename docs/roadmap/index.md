@@ -1,14 +1,13 @@
 # Scientific Methods Roadmap
 
-Honest inventory of what Atomiverse can compute today: method × backend ×
-status. Rows are marked implemented only when the method is reachable from the
-public API **and** pinned by an end-to-end pinned case. Snapshot
-against **`dev`** (the development branch; `master` is the released snapshot).
+What Atomiverse can compute: method × backend × status. A row is marked
+implemented only when the method is reachable from the public API **and** its
+results are pinned to a reference. The tables follow the **`dev`** branch;
+`master` is the released snapshot.
 
 <molcrafts-roadmap src="../assets/roadmap/roadmap.json" full></molcrafts-roadmap>
 
-Each roadmap chapter has a **tutorial twin** (theory + practice). The tables
-below are the same spine as the Tutorial nav — status here, pedagogy there.
+Each roadmap chapter has a **tutorial twin** with the theory and the practice.
 
 | Roadmap | Tutorial twin |
 | ------- | ------------- |
@@ -30,43 +29,36 @@ Tutorial-only foundations (no status table): [systems](../tutorial/ch01-foundati
 [math](../tutorial/mathematical-tools.md), [workflows](../tutorial/ch00-architecture.md),
 [comparing models](../tutorial/ch15-cross-method.md).
 
-Pin / API detail for one regression: [tutorial/methods](../tutorial/methods/catalog.md).
+Settings and reference values of one method: [method pages](../tutorial/methods/catalog.md).
 Usage: [User Guide — methods](../user-guide/methods.md).
 
 ## Status
 
-The [HF chapter](hartree-fock.md#current-benchmark-evidence) now generates its
-status block from the [scientific benchmark framework](../developer/scientific-benchmarks.md).
-Its current numerical records, missing coverage and independent qualification
-gates determine the marks; archived pins are not imported as current passes.
-Other chapters retain their chapter-specific historical evidence until their
-own benchmark migration. This is not an old-runner or old-format compatibility
-path.
+Each chapter records the evidence behind its marks. Links to evidence point to
+the commit that held the comparison with another program.
 
 | Symbol | Meaning |
 | ------ | ------- |
 | ○ | Not implemented on that backend |
 | ◐ | Partial: foothold, restricted envelope, or incomplete external pin |
 | ✓ | Public API + end-to-end pin (external oracle or analytic) |
-| ⚡ | ✓ plus a standing performance harness vs a production twin |
+| ⚡ | ✓ plus a timed comparison with a production program |
 
-**✓** requires a cited literature / oracle number in a ≤ 60 s out-of-library
-consumer. Unit tests alone are not enough.
+**✓** requires a unit test against a cited number of the literature or of another
+program, and a row in `regressions/catalog.py` where the method has energies or forces.
 
-**⚡** is scarce. Today it is only the Lennard–Jones 12-6 pair style
-(CPU xsimd + CUDA cluster/tile, vs LAMMPS/Kokkos in
-`benchmarks/compare/lj-lammps/` with the `benchmarks/perf/md/` harnesses). Correct-but-unbenchmarked code stays ✓.
+**⚡** marks the Lennard–Jones 12-6 pair style on both backends (against
+LAMMPS and Kokkos in [`benchmarks/compare/lj-lammps`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/compare/lj-lammps)) and molecular
+[RHF and UHF](hartree-fock.md) on CPU (against PySCF). Correct code without
+such a comparison stays ✓.
 
-**◐** never jumps to ✓ until the chapter’s Gaps row is closed.
-
-**○** does not mean “planned” or “rejected” — it is a census, not a schedule.
+**○** does not mean “planned” or “rejected”.
 
 ### Dominance rule
 
 A method that a strictly better algorithm dominates (same purpose, same or
-lower cost, no winning regime) is **not listed**. Dominated code may still
-ship for protocol reproduction (e.g. Berendsen) — that is a docstring concern,
-not a roadmap row.
+lower cost, no winning regime) is **not listed**, even if the code has it to
+reproduce old protocols (Berendsen, for example).
 
 ## Backends
 

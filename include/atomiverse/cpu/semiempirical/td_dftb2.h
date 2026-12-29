@@ -14,11 +14,11 @@
 /// DOI 10.1103/PhysRevB.63.085108.
 #pragma once
 
+#include <complex>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace semiempirical {
+namespace ATV::cpu::semiempirical
+{
 
 /// @brief Spin symmetry of the excitation out of a closed-shell SCC-DFTB2
 ///        reference (dimensionless selector).
@@ -30,19 +30,23 @@ namespace semiempirical {
 ///   \(K^{T}_{ia,jb}=\sum_{A}q^{ia}_A W_A q^{jb}_A\). \(W_A\) [eV] is the
 ///   highest-occupied atomic orbital (HOAO) diagonal of
 ///   `DFTB2::spin_w_ha` (H \(W_{ss}\), C/N/O \(W_{pp}\)) converted Ha→eV;
-///   `spin_w_ha` itself is
-///   [Ha] (atomic units, as in DFTB+ HubbardDerivs / SpinConstants — NOT eV)
-///   and must be set or `DFTB2::td_casida` throws. Same collapse as
-///   collinear ground-state `launch()`.
-enum class TdDftbChannel { singlet, triplet };
+///   `spin_w_ha` itself is [Ha] (atomic units — NOT eV) and must be set or
+///   `DFTB2::td_casida` throws. Same collapse as collinear ground-state
+///   `launch()`.
+enum class TdDftbChannel
+{
+    singlet,
+    triplet
+};
 
 /// @brief Vertical excitation energies and the assembled Casida quantities of
 ///        one TD-DFTB linear-response solve.
 ///
-/// Vertical excitation energies, Casida matrix, and oscillator strengths.
-/// Excited-state gradients are still out of scope. Every field is a plain
-/// value type; nothing here is an input parameter bag.
-struct TdDftbResult {
+/// At Γ, use transition_charge and casida_ev2. On a mesh these and both
+/// length-form optical arrays are empty. The four Bloch arrays below are
+/// populated only on a mesh. Excited-state gradients are not available.
+struct TdDftbResult
+{
     /// @brief Excitation energies \(\omega_n\) [eV], ascending,
     ///        `n_states` entries.
     std::vector<double> energy_ev;
@@ -101,6 +105,18 @@ struct TdDftbResult {
     /// is a real check rather than a tautology.
     std::vector<double> casida_ev2;
 
+    /// @brief Complex Mulliken charges [e], row-major [n_pair, n_atoms].
+    std::vector<std::complex<double>> bloch_transition_charge;
+
+    /// @brief Hermitian weighted response [eV²], row-major [n_pair, n_pair].
+    std::vector<std::complex<double>> bloch_casida_ev2;
+
+    /// @brief Fractional reciprocal coordinates, row-major [n_pair, 3].
+    std::vector<double> pair_k_frac;
+
+    /// @brief Normalized point weight per pair, repeated for each band pair.
+    std::vector<double> pair_k_weight;
+
     /// @brief Number of occupied→virtual pairs in the active window
     ///        (dimensionless).
     int n_pair = 0;
@@ -118,6 +134,4 @@ struct TdDftbResult {
     double coupling_scale = 1.0;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

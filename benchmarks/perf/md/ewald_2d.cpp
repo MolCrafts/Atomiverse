@@ -1,6 +1,6 @@
 /// @brief Two oppositely charged square lattices evaluated on a warm process.
 #include "atomiverse/cpu/potentials/ewald_2d.h"
-#include "../harness/perf.h"
+#include "../core/timer.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 
@@ -10,17 +10,24 @@
 #include "atomiverse/cuda/potentials/ewald_2d.cuh"
 #endif
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
 template <class Solver, class Neighbor, class Driver>
-void planes(Session& s, Driver& eval) {
-    constexpr int side = 8, layer = side * side, n = 2 * layer;
-    constexpr double alpha = .8, cutoff = 7.5, accuracy = 1e-16;
+void planes(Session& s, Driver& eval)
+{
+    constexpr int side = 8;
+    constexpr int layer = side * side;
+    constexpr int n = 2 * layer;
+    constexpr double alpha = .8;
+    constexpr double cutoff = 7.5;
+    constexpr double accuracy = 1e-16;
     cpu::Frame frame(n);
     frame.box = cpu::Box::orthorhombic(16, 16, 20);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         frame.span(kAtom_tag)[i] = i + 1;
         frame.span(kAtom_type)[i] = 0;
         frame.span(kAtom_mass)[i] = 1;
@@ -33,32 +40,27 @@ void planes(Session& s, Driver& eval) {
     eval.set_neighbor(Neighbor{cutoff, .25});
     eval.set_evaluator(Solver{alpha, cutoff, accuracy});
     eval.build();
-    auto evaluate = [&] { eval.run(frame); };
-    s.warmup(evaluate);
-    s.measure(1, "call", evaluate);
+    Timer timer(s, eval, frame, 1);
+    timer.warmup();
+    timer.measure();
     const longrange::SlabQuadrature grid(16, 16, 4, alpha, accuracy);
     s.metric("ions", n, "atoms");
     s.metric("planar_modes", grid.modes.size(), "modes");
     s.metric("normal_nodes", grid.nodes.size(), "nodes");
     const auto& w = frame.meta.get(kStress);
-    s.check_invariant(
-        "virial_trace", (w[0] + w[1] + w[2] - frame.meta.get(kEnergy)) / n,
-        1e-9, "lj/atom", "Coulomb homogeneity at fixed fractional coordinates");
+    s.check_invariant("virial_trace", (w[0] + w[1] + w[2] - frame.meta.get(kEnergy)) / n, 1e-9, "lj/atom",
+                      "Coulomb homogeneity at fixed fractional coordinates");
 }
-ATV_PERF_CASE(s, {"md.ewald-2d-cpu",
-                  Backend::cpu,
-                  Scope::warm_e2e,
-                  "Open-z point-charge slab through Evaluate",
-                  {"planes"}}) {
+ATV_PERF_CASE(
+    s, {"md.ewald-2d-cpu", Backend::cpu, Scope::warm_e2e, "Open-z point-charge slab through Evaluate", {"planes"}})
+{
     cpu::Evaluate eval;
-    planes<cpu::Ewald2D, cpu::md::NeighborList<>>(s, eval);
+    planes<cpu::Ewald2D, cpu::NeighborList<>>(s, eval);
 }
 #ifdef ATV_HAS_CUDA
-ATV_PERF_CASE(s, {"md.ewald-2d-cuda",
-                  Backend::cuda,
-                  Scope::warm_e2e,
-                  "Open-z point-charge slab through Evaluate",
-                  {"planes"}}) {
+ATV_PERF_CASE(
+    s, {"md.ewald-2d-cuda", Backend::cuda, Scope::warm_e2e, "Open-z point-charge slab through Evaluate", {"planes"}})
+{
     ATV::cuda::Evaluate eval;
     planes<ATV::cuda::Ewald2D, ATV::cuda::NeighborList>(s, eval);
 }

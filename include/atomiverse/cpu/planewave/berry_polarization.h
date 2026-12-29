@@ -9,21 +9,21 @@
 /// (King-Smith & Vanderbilt, Phys. Rev. B 47, 1651 (1993); Resta,
 /// Rev. Mod. Phys. 66, 899 (1994)).
 ///
-/// **Closed shell** (`spin_polarized == false`): spin factor \(f=2\),
+/// **Closed shell**: spin factor \(f=2\),
 /// \(p^\mathrm{el}=f\varphi/2\pi\), quantum 2 for all-even valences, 1 otherwise.
-/// **Collinear spin** (`spin_polarized == true`): each spin channel has
+/// **Collinear spin** (`PW::set_spin`): each spin channel has
 /// its own occupied manifold; \(p^\mathrm{el}=(\varphi_\uparrow+
 /// \varphi_\downarrow)/2\pi\) (factor 1 per channel), total wrapped with
 /// quantum 1. Metallic smearing is rejected (insulator required).
-/// Parameters are members of `BerryPolarization` — no public `*Config`
-/// bag, no factories.
+/// The `set_*` functions of `BerryPolarization` choose the strings.
 ///
 /// @code
 ///   cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si.upf")}, /*ecut_ry=*/15.0,
-///                  /*k_mesh=*/2, cpu::xc::XCType::LSDA};
-///   // optional collinear: pw.spin_polarized = true; pw.multiplicity = 1;
+///                  cpu::xc::XCType::LSDA};
+///   pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
+///   // optional collinear: pw.set_spin(true);
 ///
-///   cpu::pw::BerryPolarization berry;   // members: k_perp, k_string
+///   cpu::pw::BerryPolarization berry;   // optional: berry.set_strings(3, 8);
 ///   auto r = berry.compute(pw, frame);
 ///   // r.p_frac[i]  — total formal polarization along a_i [e, fractional]
 ///   // r.dipole_e_ang — Cartesian cell dipole P*V [e Å]
@@ -31,15 +31,13 @@
 #pragma once
 
 #include <array>
-#include <complex>
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/planewave/pw_solver.h"
+#include "atomiverse/cpu/planewave/pw.h"
 
-namespace ATV {
-namespace cpu {
-namespace pw {
+namespace ATV::cpu::pw
+{
 
 /// @brief Result of a Berry-phase polarization calculation.
 ///
@@ -47,7 +45,8 @@ namespace pw {
 /// units of the elementary charge \(e\). Closed-shell with even ionic valences:
 /// `p_frac` wrapped into \((-1,1]\) (quantum 2). Odd valences or collinear spin:
 /// `p_frac` wrapped into \((-0.5,0.5]\) (quantum 1).
-struct BerryPolarizationResult {
+struct BerryPolarizationResult
+{
     /// String-averaged electronic Berry phase per direction [rad].
     /// Closed-shell: single-manifold \(\varphi\). Collinear: mean of the
     /// two spin phases \((\varphi_\uparrow+\varphi_\downarrow)/2\).
@@ -67,7 +66,8 @@ struct BerryPolarizationResult {
     /// `BerryPolarization::directions`).
     std::array<bool, 3> computed{};
     bool scf_converged = false; ///< Whether the preceding SCF converged.
-    double energy_ry = 0;       ///< SCF total energy [Ry].
+    /// SCF total energy including D2 or D3 [Ry].
+    double energy_ry = 0;
 };
 
 /// @brief Discretized Berry-phase polarization on the PW method
@@ -77,15 +77,24 @@ struct BerryPolarizationResult {
 /// band mixing at interior string points; the closing link
 /// \(k_{J-1}\to k_0+\mathbf b_i\) uses the periodic-gauge coefficient
 /// shift \(c_{n,k_0+\mathbf b}(\mathbf G)=c_{n,k_0}(\mathbf G+\mathbf b)\).
-class BerryPolarization {
+class BerryPolarization
+{
   public:
-    /// @brief Transverse mesh per direction (\(N_\perp^2\) strings,
-    ///        dimensionless).
-    int k_perp = 2;
-    /// @brief k-points per string \(J\) (dimensionless, >= 2).
-    int k_string = 4;
+    /// @brief k-points of the strings along each direction.
+    /// @param k_perp Transverse mesh \(N_\perp\), >= 1: \(N_\perp^2\) strings. Default 2.
+    /// @param k_string Points per string \(J\), >= 2. Default 4.
+    /// @throws std::invalid_argument for a count outside its range.
+    void set_strings(int k_perp, int k_string);
+    /// @brief Transverse mesh per direction.
+    [[nodiscard]] int k_perp() const { return k_perp_; }
+    /// @brief k-points per string.
+    [[nodiscard]] int k_string() const { return k_string_; }
+
     /// @brief Lattice directions to compute (default: all three).
-    std::array<bool, 3> directions{true, true, true};
+    /// @param directions One flag per lattice vector.
+    void set_directions(std::array<bool, 3> directions) { directions_ = directions; }
+    /// @brief Lattice directions to compute.
+    [[nodiscard]] std::array<bool, 3> directions() const { return directions_; }
 
     /// @brief Fractional k-points of all strings along direction `dir`.
     ///
@@ -95,36 +104,20 @@ class BerryPolarization {
     ///
     /// @param dir Lattice direction in [0,2].
     /// @return `k_perp^2 * k_string` fractional (crystal) k-points.
-    std::vector<std::array<double, 3>> string_kpoints(int dir) const;
+    [[nodiscard]] std::vector<std::array<double, 3>> string_kpoints(int dir) const;
 
     /// @brief SCF + Berry-phase strings for a fixed-occupation insulator.
     /// Requires a resolved indirect gap across the selected strings and spins.
     /// Omitted directions retain only the ionic sum.
-    /// @param method Plane-wave method (members only; not mutated).
+    /// @param method Plane-wave method, not changed.
     /// @param frame  Atom positions [Å], types (Z), simulation cell.
     /// @return Owned `BerryPolarizationResult` (fractional [e], dipole [e Å]).
-    BerryPolarizationResult compute(const PW& method,
-                                    const cpu::Frame& frame) const;
+    [[nodiscard]] BerryPolarizationResult compute(const PW& method, const cpu::Frame& frame) const;
+
+  private:
+    int k_perp_ = 2;
+    int k_string_ = 4;
+    std::array<bool, 3> directions_{true, true, true};
 };
 
-/// @brief \(\operatorname{Im}\ln\prod_j d_j\) of a closed string of link
-///        determinants (pure math; unit-testable without SCF).
-///
-/// Each determinant is normalized to its modulus before the product, so
-/// the result is the phase \(\in(-\pi,\pi]\) of the unimodular product.
-///
-/// @param dets Link determinants of one closed string (non-empty).
-/// @return Berry phase of the string [rad] in \((-\pi,\pi]\).
-/// @throws std::invalid_argument on an empty string or a link determinant
-///         with modulus <= 1e-12 (metallic / broken overlap).
-double phase_from_link_dets(const std::vector<std::complex<double>>& dets);
-
-/// @brief Wrap `p` into the centered interval \((-q/2,\, q/2]\).
-/// @param p       Value to wrap (any unit).
-/// @param quantum Period \(q\) (same unit, must be > 0).
-/// @return Wrapped value in \((-q/2, q/2]\).
-double wrap_centered(double p, double quantum);
-
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

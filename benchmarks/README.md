@@ -1,150 +1,126 @@
 # Benchmarks
 
-Benchmarks measure accuracy, speed and resources outside the unit suite. None
-of them is registered with CTest. The tree has one axis per directory:
+How fast Atomiverse is, by itself and next to other programs.
 
 ```text
 benchmarks/
-  README.md  __init__.py  __main__.py  framework/
-  roadmap/      <capability id>.toml, one file per capability
-  systems/      hf.json dft.json gaff.json
-  scf/          bench_{rhf,uhf,rohf,ghf,rks,uks,rmp2,rmp3,fci,selected_ci}.py  hf.py  dft.py
-  periodic/     bench_{pw,gpw}.py
-  forcefield/   bench_gaff.py
-  perf/         CMakeLists.txt  harness/  md/  minimize/  scf/  pw/  periodic/
-                semiempirical/{nddo_energy,nddo_forces}/
-  compare/      lj-lammps/  gaff-liquid/  gaff-peo-openmm/  gaff-peo-lammps/  am1-sqm/
-                nacl-ewald-lammps/
+  perf/         the native cases (C++ and CUDA), one executable: atv_perf
+  suite.csv     what is timed next to another program, one row per case
+  results.csv   how fast it was, one row per case and backend
+  suite.py      checks both tables, adds a result, draws the picture of the main README
 ```
 
-- **Framework spine** (`__main__.py`, `framework/`, `roadmap/`): the
-  `python -m benchmarks` CLI. It discovers methods, runs isolated workers,
-  compares observables, and writes reports and roadmap evidence.
-- **`systems/`**: canonical inputs that the Atomiverse and reference
-  participants share. Methods read these files and do not embed their own copies.
-- **`scf/`, `periodic/`, `forcefield/`**: framework methods. Each `bench_*.py` compares
-  public Atomiverse calls with a live independent engine. See
-  [scf/README.md](scf/README.md), [periodic/README.md](periodic/README.md) and
-  [forcefield/README.md](forcefield/README.md).
-- **`perf/`**: native C++/CUDA timing: the `atv_perf` executable (every
-  timing case, each checked against a CPU twin, an oracle or an invariant)
-  and four non-timing executables, built by CMake into `<build>/bin` and
-  driven by `python -m benchmarks perf|profile`. See [perf/README.md](perf/README.md).
-- **`compare/`**: scripts that drive Atomiverse and an external engine
-  (LAMMPS, OpenMM, AmberTools SQM) on the same input. Each subdirectory has
-  its own README.
+| Question | Where it is answered |
+| --- | --- |
+| How fast is it, and did a change make it faster? | `perf/` |
+| How fast is it next to another program? | `suite.csv`, `results.csv` |
+| Is one function or component right? | `tests/`, `python/tests/` (values of other programs are constants there) |
+| Does a whole calculation obey physics and chemistry? | [`regressions/`](../regressions/README.md) |
+
+## The unit: one case
+
+A **case** is the smallest thing that is timed and reported. It is one capability
+that a user can choose, on one backend, with one fixed input and a check of the
+result. It belongs to at most one row of the [roadmap](../docs/roadmap/index.md).
+
+There are three sizes of case. Take the first that fits:
+
+| Size | One sample is | Input | Scope in `atv_perf` | Example |
+| --- | --- | --- | --- | --- |
+| **Component** | one force term, integrator, thermostat or optimizer, inside a stock driver | 32,768 atoms or more | `kernel` | `component.pair.lj-cut-cpu` |
+| **Loop** | a fixed number of steps of a driver that is built and warm | 32,768 atoms or more, 100 steps | `steady_loop`, or `difference` when the setup must cancel | `md.lj-cluster-cuda` |
+| **Call** | one complete public call, from a fresh Frame to its result | the smallest molecule or cell that takes 0.1 s or more | `warm_e2e` | `scf.mp2-cpu` |
+
+- **Too small for a case:** a loop, a function or a phase inside a component. Its
+  time is in the [profile](../docs/developer/profiling.md) of the case around it.
+- **Too large for a case:** a workflow of several calls. Time each call.
+- **Not a new case:** another molecule or option is a *variant*, another number of
+  atoms is `--size`. One variant and one size are reported. Some older
+  cases have a smaller default than the table asks for; give them `--size`.
+- **Two backends are two cases** with the same input and the same check.
+- **One sample** takes between 0.1 s and 2 min. A case runs one warm-up and five samples.
+
+### Names
+
+A case is called `AREA.NAME-cpu` or `AREA.NAME-cuda`, in lower case with hyphens:
+`component.pair.lj-cut-cpu`, `scf.mp2-cuda`. The areas are the directories of
+`perf/`, `component` and `sampling`. The tables use the name without the backend.
+
+## Use
+
+Build with `-DATV_BUILD_BENCHMARKS=ON`, then:
+
+```bash
+build/perf/bin/atv_perf list
+build/perf/bin/atv_perf run --case md.lj-cpu --threads 1 --json before.json
+```
+
+The cases, their options and their checks are in [`perf/README.md`](perf/README.md),
+the way to measure, compare and profile in
+[`docs/developer/profiling.md`](../docs/developer/profiling.md).
+
+## Next to another program
+
+**`suite.csv` is the plan.** One row per case, measured or not:
+
+| Column | Holds |
+| --- | --- |
+| `case` | the name of the case without the backend |
+| `roadmap` | the capability it times, as `molci roadmap find` prints it |
+| `program` | the program to compare with |
+| `options` | what `atv_perf run` needs besides `--case`; empty if the defaults fit |
+
+**`results.csv` holds every result.** One row per case and backend, times in seconds:
+
+| Column | Holds |
+| --- | --- |
+| `case`, `backend` | the case, `cpu` or `cuda` |
+| `system` | the input, in a few words |
+| `threads` | CPU threads, the same for both programs |
+| `machine` | the CPU, and the GPU if one was used |
+| `seconds` | the best sample of Atomiverse |
+| `reference` | the other program and its version |
+| `reference_seconds` | its best time for the same work, **always on the CPU** |
+| `speedup` | `reference_seconds / seconds`; 2 is twice as fast |
+| `commit`, `date` | the Atomiverse commit and the day |
+
+`python3 benchmarks/suite.py status` lists what has a native case and a result.
+
+To add or renew a result:
+
+1. `python3 benchmarks/suite.py command scf.rhf` prints the `atv_perf` calls of a
+   case, on eight threads unless its `options` say otherwise.
+2. Give the other program the same input, cutoffs and convergence, on one machine in one job.
+3. Check that the results agree within the tolerance of the unit test. A wrong answer has no time.
+4. Alternate the two programs, five warm runs each, and take the best time of each.
+5. Write the row, also when Atomiverse is slower:
+
+   ```bash
+   python3 benchmarks/suite.py add scf.rhf-cpu.json --system "16 waters, STO-3G" \
+       --reference "PySCF 2.15.1" --reference-seconds 1.84
+   ```
+
+   It takes the rest from the file and replaces the old row. It refuses a wrong
+   answer, a profiled run, fewer than five samples and a build with uncommitted changes.
+
+Every merge into `master` draws the picture from `results.csv`
+([`readme.yml`](../.github/workflows/readme.yml)). Its large numbers are medians.
+Slower work is normally not merged, so the picture shows what passed, not every attempt.
+
+The rows up to 2026-12-29 come from the records of the work that added each
+capability. Those kept the ratio only, so `seconds` is empty, and `system` and
+`threads` where the record did not say. Measure them again first; from then on a
+row needs every column.
 
 ## Rules
 
-1. A framework method is `benchmarks/<domain>/bench_*.py`, exactly one level
-   deep. `__main__.py` globs `*/bench_*.py`, and each match must export a
-   `Method` named `SPEC`. A file that matches without a `SPEC` is an error.
-   Shared helpers use other names (`hf.py`, `dft.py`).
-2. Native timing lives only under `perf/<domain>/`, built only with
-   `-DATV_BUILD_BENCHMARKS=ON`. A new native benchmark is an `ATV_PERF_CASE`
-   in a source listed by one `atv_perf_cases()` line of `perf/cases.cmake`, linked
-   into `atv_perf`; it is not a new executable. Only harnesses that cannot
-   share a process (`count_allocations`, the MPI harnesses) stay standalone.
-3. `compare/` holds only scripts against external engines. They may call
-   binaries from `perf/`, but they don't declare framework methods.
-4. Inputs shared by several participants belong in `systems/`.
-5. **Results are never committed.** `.gitignore` ignores `benchmarks/**/results/`.
-   Campaigns write under `build/` or outside the source tree. A document may
-   quote a measured number together with its hardware, but it must not link
-   to a result bundle.
-
-## Framework CLI
-
-The canonical HF campaign is `tools/check.py benchmark-hf`. It builds the native
-extension and MolPy runtime from the same pinned source and uses the existing
-build receipt and independent comparison inventory. Python dependencies come
-from `python/pyproject.toml`; no second benchmark dependency list is maintained.
-Optional GPU oracles count as available only if they actually import and run.
-
-```bash
-python3 tools/check.py benchmark-hf
-uv run --project python --no-sync python -m benchmarks list
-uv run --project python --no-sync python -m benchmarks catalog
-```
-
-`run` selects coverage with `--tier {smoke,acceptance,performance}`,
-`--method` (repeatable) and `--system` (explicit IDs, marked partial). Its
-other options are `--threads`, `--repeats`, `--warmup`, `--timeout` and
-`--require-cuda`. Each method can also run as a module, for example
-`python -m benchmarks.scf.bench_rhf --tier smoke --out build/rhf-smoke`.
-
-A campaign writes:
-
-- the authoritative `results.json`;
-- every cold and warm observation and log;
-- a detailed CSV, `matrix.md` and `matrix.html`;
-- roadmap evidence, JUnit and `snapshots/benchmark.json`.
-
-The matrix's last column identifies the actual hardware and environment. A
-controlled speedup requires all of these:
-
-- five samples;
-- passing observables;
-- consistent native binary fingerprints;
-- a matched resource policy.
-
-Without them, the report shows raw times and no ratio.
-
-`--no-snapshot` writes the scientific results, tables and raw evidence without
-the optional molci CI envelope. The result protocol records this choice. By
-default, the coordinated molcrafts-ci 0.3 API is required, and an older
-envelope schema is never substituted.
-
-- `validate --input <results.json>` checks the strict result contract.
-  `molci validate-snapshot <snapshot.json>` checks the storage envelope.
-- `report --input <results.json> --out <dir>` regenerates the views from the
-  stored observations.
-- `source --out <manifest.json>` captures source hashes for moving a frozen
-  source snapshot. `run --source-manifest` checks every declared source before
-  and after execution. It doesn't infer that an installed library was compiled
-  from that source.
-- `roadmap --input <results.json> --chapter hartree-fock.md --write` updates
-  only the chapter's generated evidence block. `--check` detects drift. A
-  local dirty build, missing coverage or an unqualified CUDA window cannot
-  promote a ✓ or ⚡ mark. Performance qualification also needs the
-  capability's acceptance coverage.
-- `attest-build` gives a source-qualified build. Configure CMake first; this
-  command then runs the build and records the unchanged source, the compiler
-  settings and the native library hash. Install that exact library and pass
-  the receipt to `run`:
-
-```bash
-python -m benchmarks attest-build --build-dir build/hf-native --jobs 2 \
-  --out build/hf-build-receipt.json
-python -m benchmarks run --tier acceptance --build-receipt build/hf-build-receipt.json \
-  --out build/hf-acceptance
-```
-
-Every Atomiverse worker checks its loaded binary against the receipt. A
-receipt doesn't make a dirty tree a clean release, and it doesn't qualify
-CUDA-only residency. Keep receipts and logs under `build/` or outside the tree.
-
-The manual CI workflow includes an HF benchmark job. CUDA and HPC campaigns
-run through molq on their declared hardware and emit the same result schema.
-Historical regression gates, multi-shard merging and automated profiling are
-not implemented. They are future work, and nothing falls back to them.
-
-## Direct RPA on eight water molecules
-
-Use a Python environment with the HF-enabled Atomiverse package, molpy,
-the benchmark dependencies and PySCF. From the repository root run
-
-```bash
-OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8 \
-  python -m benchmarks.compare.direct_rpa --system water_chain8 --repeat 5
-```
-
-Each pair runs PySCF then Atomiverse with fresh RHF solvers on the same
-Cartesian STO-3G geometry. Both use a core guess, energy tolerance 1e-12 Ha
-and gradient tolerance 1e-9. Each time includes RHF and the full response.
-The reference diagonalizes the symmetric Casida matrix from PySCF's
-`dRPA.get_ab()` for all 640 singlets. Run zero checks accuracy and warms
-both engines. The final JSON line gives the best measured seconds for
-Atomiverse (`t_s`) and PySCF (`t_oracle_s`). Every pair must agree within
-1e-6 Ha on each ordered pole, trace, correlation and total energy and satisfy
-the plasmon and total energy identities within 1e-12 Ha.
+1. A component gets one row in `perf/components/catalog.h`, or in the file of its
+   backend. One CPU call of a quantum chemistry method gets one row in
+   `perf/scf/calls_cpu.cpp`. Any other benchmark is an `ATV_PERF_CASE` in a source listed
+   by one `atv_perf_cases()` line of `perf/cases.cmake`. Only programs that cannot share
+   a process stay apart.
+2. A case checks its result (a constant of another program, the CPU twin or an
+   invariant) before its time counts.
+3. Nothing here runs, installs or reads another program. Run it yourself.
+4. Raw results are never committed. Write them under `build/` or outside the tree. Only
+   the row of `results.csv` is.

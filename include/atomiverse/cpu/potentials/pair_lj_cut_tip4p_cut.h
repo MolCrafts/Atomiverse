@@ -1,18 +1,20 @@
 /// @file cpu/potentials/pair_lj_cut_tip4p_cut.h
-/// @brief LAMMPS-style `lj/cut/tip4p/cut` — LJ on O + Coulomb on TIP4P M-site (CPU).
+/// @brief LJ on O + cut Coulomb on the TIP4P M-site (CPU).
 ///
 /// Four-site water: the oxygen charge is evaluated at a massless M site along
 /// the HOH bisector (distance `qdist` from O). Forces on M are redistributed
 /// to O, H1, H2 (Feenstra, J. Comput. Chem. 20, 786 (1999)) so total force
 /// and torque on the molecule are preserved.
 ///
-/// H atoms of oxygen with tag `t` must be tags `t+1` and `t+2` (LAMMPS tip4p
-/// convention). Use the run's energy, length and charge units.
+/// H atoms of oxygen with tag `t` must be tags `t+1` and `t+2`. Use the run's
+/// energy, length and charge units.
 #pragma once
+#include "atomiverse/cpu/potentials/internal/tip4p_sites.h"
 
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -25,8 +27,8 @@
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/special_scale.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 /// @brief Cutoff LJ + cut Coulomb with TIP4P virtual M-site on oxygen.
 ///
@@ -42,7 +44,8 @@ namespace cpu {
 ///       /*cut_lj=*/10.0, /*cut_coul=*/10.0);
 ///   tip4p.set_special_bonds(0.0, 0.0, 0.0);
 /// @endcode
-class PairLJCutTip4pCut : public cpu::PairPotential {
+class PairLJCutTip4pCut : public cpu::PairPotential
+{
   public:
     /// @brief Set equilibrium water geometry and nonbonded parameters.
     /// @param type_O Oxygen type id (`kAtom_type`).
@@ -53,12 +56,11 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
     /// @param epsilon_OO LJ well depth for O–O [energy].
     /// @param sigma_OO LJ size for O–O [length].
     /// @param cut_lj LJ cutoff [length].
-    /// @param cut_coul Coulomb cutoff [length]; if ≤ 0, equals `cut_lj`.
+    /// @param cut_coul Coulomb cutoff [length]; unset, `cut_lj`.
     /// @throws std::invalid_argument for negative qdist or epsilon_OO,
     ///         nonpositive r_oh, sigma_OO or cut_lj, or θ outside (0, π).
-    PairLJCutTip4pCut(int type_O, int type_H, double qdist, double r_oh,
-                      double theta_hoh, double epsilon_OO, double sigma_OO,
-                      double cut_lj, double cut_coul = -1.0);
+    PairLJCutTip4pCut(int type_O, int type_H, double qdist, double r_oh, double theta_hoh, double epsilon_OO,
+                      double sigma_OO, double cut_lj, std::optional<double> cut_coul = std::nullopt);
 
     /// @brief The Coulomb half of this style reads the NEIGHBOUR charge, and a
     /// neighbour is a ghost across every cut.
@@ -72,9 +74,7 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
         GhostField::read_stable(kAtom_charge, "PairLJCutTip4pCut"),
         GhostField::read_stable(kAtom_type, "PairLJCutTip4pCut"),
     };
-    std::span<const GhostField> declare_ghosts() const override {
-        return kGhosts;
-    }
+    std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
 
     /// @brief Resolve each oxygen's two hydrogen tags even without bonds.
     /// @return Always true, including after a neighbor rebuild.
@@ -84,17 +84,13 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
 
     /// @brief Neighbor list must cover LJ and M-site Coulomb reach.
     /// @return Maximum of cut_lj and cut_coul + 2 qdist [length].
-    AccReal neighbor_cutoff() const override {
-        return static_cast<AccReal>(neigh_cut_);
-    }
+    AccReal neighbor_cutoff() const override { return static_cast<AccReal>(neigh_cut_); }
 
-    /// @brief LAMMPS-style special-bonds scales (applied to LJ and Coulomb).
+    /// @brief Special-bonds scales (applied to LJ and Coulomb).
     /// @param s12 Weight for 1-2 pairs (0 = exclude).
     /// @param s13 Weight for 1-3 pairs.
     /// @param s14 Weight for 1-4 pairs.
-    /// @return This pair with the weights applied.
-    PairLJCutTip4pCut& set_special_bonds(double s12, double s13, double s14) &;
-    PairLJCutTip4pCut set_special_bonds(double s12, double s13, double s14) &&;
+    void set_special_bonds(double s12, double s13, double s14);
 
     /// @brief α = qdist / (cos(θ/2) * r_oh) — dimensionless M-site scale.
     /// @return The dimensionless bisector coefficient.
@@ -106,8 +102,7 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
 
     /// @brief Place M for one water from O and two H Cartesian positions [length].
     ///        Displacement H−O is *not* min-imaged here (caller supplies images).
-    void compute_newsite(double xO, double yO, double zO, double xH1,
-                         double yH1, double zH1, double xH2, double yH2,
+    void compute_newsite(double xO, double yO, double zO, double xH1, double yH1, double zH1, double xH2, double yH2,
                          double zH2, double& xM, double& yM, double& zM) const;
 
     void build(const BuildContext& ctx) override;
@@ -117,8 +112,7 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
     void compute(const LaunchContext& ctx) override;
 
   private:
-    void ensure_sites_(const Frame& f, const md::PairList& pairs);
-    void rebuild_filtered_list_(const Frame& frame, const md::PairList& pairs);
+    void rebuild_filtered_list_(const Frame& frame, const PairList& pairs);
 
     int type_O_ = 0;
     int type_H_ = 0;
@@ -140,29 +134,19 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
     md::SpecialScaleTable special_;
 
     // Cached H indices + M-site positions (size = n_total). Row indices are
-    // valid for one neighbor build: `atom_modify sort` and `borders` renumber
+    // valid for one neighbor build: the spatial sort and `borders` renumber
     // rows only at a rebuild, so the cache is keyed on the list identity and
-    // version (LAMMPS resets `hneigh` when `neighbor->ago == 0`).
-    std::vector<int> h1_;
-    std::vector<int> h2_;
-    std::vector<char> is_O_;
-    std::vector<double> mx_, my_, mz_;
-    int n_sites_ = 0;
-    // Null source denotes an unresolved cache; version zero is a valid list.
-    const md::PairList* sites_source_ = nullptr;
-    unsigned long long sites_version_ = 0;
-
+    // version (reset when the neighbor list was just rebuilt).
+    internal::Tip4pSites sites_;
     std::vector<int> filtered_neighbors_;
-    std::vector<int>
-        filtered_entries_; ///< Source entries retain periodic image shifts.
+    std::vector<int> filtered_entries_; ///< Source entries retain periodic image shifts.
     std::vector<int> filtered_numneigh_;
     std::vector<int> filtered_firstneigh_;
     std::vector<double> filtered_scale_;
     int filtered_inum_ = 0;
     // Null source denotes an unbuilt cache; version zero is a valid list.
-    const md::PairList* filtered_source_ = nullptr;
+    const PairList* filtered_source_ = nullptr;
     unsigned long long filtered_version_ = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

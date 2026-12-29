@@ -1,7 +1,0 @@
-{
-  "temperature": 300.0,
-  "box_angstrom": 128.0,
-  "K_kcal_mol_A2": [0.5, 1.0],
-  "orders": [64, 128],
-  "equal_distance_angstrom": 1.25
-}

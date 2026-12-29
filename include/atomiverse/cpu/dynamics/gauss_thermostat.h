@@ -3,11 +3,13 @@
 ///        flow, transverse) and configurational Nosé–Hoover.
 #pragma once
 
-namespace ATV::cpu::md {
+namespace ATV::cpu::md
+{
 
 /// @brief Which kinetic temperature a Gaussian thermostat holds constant
 ///        (J. Petravic and J. Delhommelle, J. Chem. Phys. 118, 7477 (2003)).
-enum class GaussKind {
+enum class GaussKind
+{
     /// Barycentric kinetic temperature, eq. (9): every axis relative to the
     /// centre-of-mass velocity.
     Kinetic,
@@ -27,7 +29,8 @@ enum class GaussKind {
 /// degrees of freedom (`Kinetic` \(3N-3\), `Flow` \(3N-2-n_\nu\),
 /// `Transverse` \(2N-2\)). The paper normalises its temperatures by \(3N\)
 /// (eqs. 2, 4) instead; the two differ by \(N_\mathrm{dof}/3N\).
-struct GaussThermostat {
+struct GaussThermostat
+{
     GaussKind kind = GaussKind::Kinetic;
     double temperature = 0.0; ///< Target T [K] (> 0).
     int axis = 0;             ///< Field axis 0..2 (`Flow`, `Transverse`).
@@ -52,14 +55,9 @@ struct GaussThermostat {
 /// \(\sum_i\nabla_i^2 U\) of one configuration may be small or negative
 /// (attractive or Coulomb curvature) without making the dynamics singular.
 ///
-/// The earlier form \(\dot r_i = v_i + (\xi/T_0)\,\partial T_{C1}/\partial
-/// r_i\), \(\dot\xi = -Q (T_{C1}-T_0)/T_0\) (Delhommelle & Evans, Mol.
-/// Phys. 99, 1825 (2001); Petravic & Delhommelle, JCP 118, 7477 (2003),
-/// eqs. 12a–c) divides by the instantaneous Laplacian and is not used: its
-/// position feedback raises \(T_{C1}\) fastest by closing the stiffest
-/// contact, and in a Tosi–Fumi NaCl melt that runs away (one Na–Cl pair
-/// driven from 2.0 Å to 0.8 Å within ten 1 fs steps) a few hundred steps
-/// into the run.
+/// The form \(\dot\xi \propto T_{C1}-T_0\) (Delhommelle & Evans, Mol. Phys. 99, 1825 (2001);
+/// Petravic & Delhommelle, JCP 118, 7477 (2003), eqs. 12a–c) divides by the instantaneous Laplacian
+/// and is not used: its position feedback closes the stiffest contact, and an ionic melt runs away.
 ///
 /// Units (time in the run's unit, ps for `metal`): \(\xi\) is
 /// length²/(energy·time) and `Q` energy³·time²/length⁴ (eV³ ps²/Å⁴ for
@@ -69,9 +67,10 @@ struct GaussThermostat {
 /// (\(\sum F\cdot HF \approx 4.7\times10^3\) eV³/Å⁴) \(Q = 20\) gives a
 /// period of about 0.3 ps. `Q` is extensive: scale it with the number of
 /// atoms to keep that period.
-struct ConfigurationalThermostat {
+struct ConfigurationalThermostat
+{
     double temperature = 0.0; ///< Target \(T_0\) [K] (> 0).
-    double Q = 0.0; ///< Thermostat mass [energy³·time²/length⁴] (> 0).
+    double Q = 0.0;           ///< Thermostat mass [energy³·time²/length⁴] (> 0).
 };
 
 } // namespace ATV::cpu::md

@@ -17,15 +17,18 @@
 
 using namespace ATV;
 
-namespace {
-class PollDriver : public cpu::Driver<ATV::md::Phase> {
+namespace
+{
+class PollDriver : public cpu::Driver<ATV::md::Phase>
+{
   public:
     void validate_components() const override {}
     using cpu::Driver<ATV::md::Phase>::poll_criteria_;
     using cpu::Driver<ATV::md::Phase>::mutable_outer_status;
 };
 
-class Requirement : public cpu::Criterion {
+class Requirement : public cpu::Criterion
+{
   public:
     Verdict vote = Verdict::Continue;
     bool contributes_to_convergence() const override { return true; }
@@ -34,7 +37,8 @@ class Requirement : public cpu::Criterion {
     Verdict verdict(const cpu::LoopState&) override { return vote; }
 };
 
-class Guard : public cpu::Criterion {
+class Guard : public cpu::Criterion
+{
   public:
     Verdict vote = Verdict::Continue;
     std::string name() const override { return "guard"; }
@@ -43,12 +47,14 @@ class Guard : public cpu::Criterion {
 };
 
 /// A spatial Context that borrows MPI_COMM_WORLD as its cart_comm.
-struct WorldContext {
+struct WorldContext
+{
     cpu::Context context;
     cpu::md::mpi::DomainDecomposition dd;
     cpu::Frame frame{1};
 
-    WorldContext() {
+    WorldContext()
+    {
         MPI_Comm_rank(MPI_COMM_WORLD, &context.mpi_rank);
         MPI_Comm_size(MPI_COMM_WORLD, &context.mpi_size);
         dd.cart_comm = MPI_COMM_WORLD;
@@ -58,7 +64,8 @@ struct WorldContext {
 };
 } // namespace
 
-TEST(Driver, PollCriteriaRequiresEveryRequirementOnEveryRank) {
+TEST(Driver, PollCriteriaRequiresEveryRequirementOnEveryRank)
+{
     WorldContext w;
     auto& context = w.context;
     auto& frame = w.frame;
@@ -69,8 +76,7 @@ TEST(Driver, PollCriteriaRequiresEveryRequirementOnEveryRank) {
     driver.add_criterion_ref(second);
     driver.add_criterion_ref(guard);
     first.vote = Verdict::Converged;
-    second.vote =
-        context.mpi_rank == 0 ? Verdict::Converged : Verdict::Continue;
+    second.vote = context.mpi_rank == 0 ? Verdict::Converged : Verdict::Continue;
     EXPECT_EQ(driver.poll_criteria_(0, frame, context), Verdict::Continue);
     EXPECT_FALSE(driver.mutable_outer_status().converged);
     second.vote = Verdict::Converged;
@@ -81,11 +87,13 @@ TEST(Driver, PollCriteriaRequiresEveryRequirementOnEveryRank) {
     EXPECT_TRUE(driver.mutable_outer_status().converged);
 }
 
-TEST(Driver, PollCriteriaPropagatesStopFromAnyRank) {
+TEST(Driver, PollCriteriaPropagatesStopFromAnyRank)
+{
     WorldContext w;
     auto& context = w.context;
     auto& frame = w.frame;
-    for (bool stop_from_guard : {false, true}) {
+    for (bool stop_from_guard : {false, true})
+    {
         Requirement requirement;
         Guard guard;
         PollDriver driver;
@@ -93,7 +101,8 @@ TEST(Driver, PollCriteriaPropagatesStopFromAnyRank) {
         driver.add_criterion_ref(guard);
         requirement.vote = Verdict::Converged;
         EXPECT_EQ(driver.poll_criteria_(0, frame, context), Verdict::Converged);
-        if (context.mpi_rank == 0) {
+        if (context.mpi_rank == 0)
+        {
             if (stop_from_guard)
                 guard.vote = Verdict::Stop;
             else
@@ -101,14 +110,16 @@ TEST(Driver, PollCriteriaPropagatesStopFromAnyRank) {
         }
         EXPECT_EQ(driver.poll_criteria_(1, frame, context), Verdict::Stop);
         if (context.mpi_rank != 0)
-            EXPECT_EQ(driver.mutable_outer_status().reason,
-                      "criterion stop on another rank");
+        {
+            EXPECT_EQ(driver.mutable_outer_status().reason, "criterion stop on another rank");
+        }
         EXPECT_FALSE(driver.mutable_outer_status().converged);
         EXPECT_TRUE(driver.mutable_outer_status().stop_requested);
     }
 }
 
-TEST(Driver, PollCriteriaRejectsGuardConvergedFromAnyRank) {
+TEST(Driver, PollCriteriaRejectsGuardConvergedFromAnyRank)
+{
     WorldContext w;
     auto& context = w.context;
     auto& frame = w.frame;

@@ -10,12 +10,11 @@ way it is, not to assume domain knowledge.
 
 ## What to read
 
-- **[CPU Workflow Reference](cpu-workflow-reference.md)** — the detailed
-  execution fragments accompanying the tutorial, maintained here and reused
-  directly by the print appendix.
-
 - **[Architecture](architecture.md)** — start here. One CUDA-free contract
   layer in `core/`, two execution backends, a host-side `cpu::Frame` throughout.
+- **[Project contract](project-contract.md)** — the mechanisms in detail, the build
+  options and the known debt. The rules are in
+  [`AGENTS.md`](https://github.com/MolCrafts/Atomiverse/blob/dev/AGENTS.md).
 - **[CPU Backend Internals](cpu-internals.md)** — *why* the CPU side has one
   loop node and a handful of presets rather than a driver-category hierarchy,
   why termination is a policy object rather than something an algorithm decides
@@ -38,30 +37,32 @@ way it is, not to assume domain knowledge.
   typed resolution boundary that keeps a column read as cheap as a raw array;
   and the schema that drives MPI packing and the molpy boundary.
 - **[KSpace long-range electrostatics](kspace-long-range.md)** — CoulLong +
-  Ewald/PME pairing, stress, cell refresh vs rebuild, replicated-grid MPI
-  ceiling, and the accepted charged-NPT scope.
+  Ewald/PME/PPPM pairing, stress, and what follows a changing cell.
+- **[Units](unit-contract.md)** — unit styles, Frame metadata and native units.
+- **[CPU Workflow Reference](cpu-workflow-reference.md)** — the detailed
+  execution fragments accompanying the tutorial.
+- **[Exchange–correlation and spin](xc-spin-domain.md)** — the valid domain of the
+  spin-polarized functionals.
+- **[Plane-wave stress](pw-analytic-stress.md)** — the terms of the analytic stress.
+- **[Profiling](profiling.md)** — `atv_perf`, the built-in profile and Nsight.
 - **[Python / molpy boundary](python-molpy-boundary.md)** — the acyclic
-  dependency order between molpy, molpy, the C++ library, the CLI and the
+  dependency order between molpy, the C++ library, the CLI and the
   Python package.
 - **[Releasing the Python package](release.md)** — what goes to PyPI, how
   users build the native extension with pip, and how a tag is published.
-- **[Scientific benchmark framework](scientific-benchmarks.md)** — proposed
-  method-level accuracy/performance suite, hardware-annotated reports,
-  molcrafts-ci integration and evidence-derived roadmap status.
-
-- **[Project contract](project-contract.md)** — architecture, build recipes and conventions.
 
 ## Codebase map
 
 | Directory | Role |
 |---|---|
-| `core` | the CUDA-free contract layer both backends share: precision tiers, `Mat3`, units, device tags, Frame schema, the `Driver<PhaseEnum, DeviceTag>` template, `Plan`, `Stage`, `Role`, `Verdict` |
-| `cpu`, `src/cpu` | CPU backend — frame, drivers, dynamics, montecarlo, minimize, scf, planewave, gpw, semiempirical, observe |
-| `cuda`, `src/cuda` | CUDA backend — staged components, transfers, async observer bridges |
+| `core` | the CUDA-free contract layer both backends share: precision tiers, `Mat3`, units, device tags, Frame schema, the `Driver<PhaseEnum, DeviceTag>` template, `Plan`, phases, `Role`, `Verdict` |
+| `cpu`, `src/cpu` | CPU backend — frame, drivers and one directory per method domain |
+| `cuda`, `src/cuda` | CUDA backend — the same directories; device kernels, transfers, asynchronous output |
+| `electronic`, `potentials`, `semiempirical`, `portable` | tables and formulas that both backends read |
 | `tests` | **unit tests only** — one function or method each, at millisecond scale |
-| `regressions` | end-to-end cases, one directory per delivered feature, each checked against a cited external or analytic value |
-| `benchmarks` | standing performance harnesses; never registered with ctest |
-| `examples` | the numbered tutorial programs |
+| `regressions` | end-to-end checks against physical principles, one file for each principle |
+| `benchmarks` | timing of Atomiverse itself; never registered with ctest |
+| `examples` | API examples in C++, Python and for the CLI |
 | `docs` | this site |
 
 Each backend root holds **directories only** — one per pillar (`frame/`,
@@ -88,38 +89,11 @@ Ask in order:
    never a driver subclass. A new Driver preset is justified only when the loop
    *topology* is genuinely new.
 6. Does it need a test? A single-function unit test in `tests/`. Anything
-   end-to-end — a full solve, a convergence loop, a comparison against an
-   external engine — goes to `<case>` as an
-   out-of-library consumer, never to `tests/`.
+   end-to-end — a full solve, a trajectory — is a row in `regressions/`, never a file in `tests/`.
 
 ## Maintaining these docs
 
-The site is built with [Zensical](https://zensical.org) and the shared
-[MolCrafts theme](https://github.com/MolCrafts/molcrafts-zensical-theme).
-Configuration and navigation live in `zensical.toml` at the repository root.
-
-```bash
-uv run --with zensical --with molcrafts-zensical-theme zensical serve   # live preview
-uv run --with zensical --with molcrafts-zensical-theme zensical build   # → site/
-```
-
-Adding a page means two edits: the markdown file under `docs/`, and its entry in
-the `nav` table of `zensical.toml`. A page absent from `nav` is not published.
-
-**Product docs carry no custom CSS or HTML.** Write plain markdown; all styling
-and layout — including the home-page hero, which is rendered from the `hero:`
-front-matter block in `docs/index.md` — belongs to the MolCrafts theme. Do not
-add stylesheets, `extra_css`/`extra_javascript`, a `custom_dir`, raw HTML
-elements, or hand-written theme class names (`molcrafts-*`) to any page. If a
-page needs a visual treatment the theme lacks, the fix goes in the theme, not
-here. Per-product brand colour is the one exception, and it is configuration,
-not markup: `[project.extra.molcrafts].accent` in `zensical.toml`.
-
-The C++ API reference is part of the site: pages under `docs/api/` use
-`::: ATV::<qualified name>` lines (the lists are `<page>-symbols.txt`, included
-with `--8<--`), which the `cpp` mkdocstrings handler of
-`molcrafts-zensical-theme` renders from the header comments (it runs the
-`doxygen` executable internally; there is no Doxyfile). `docs/api/index.md`
-is the hand-written task map into those pages.
-
-- [Unit preparation contract](unit-contract.md)
+The rules are in `AGENTS.md`, "Documentation". The site is built with
+[Zensical](https://zensical.org) and the shared
+[MolCrafts theme](https://github.com/MolCrafts/molcrafts-zensical-theme); configuration and
+navigation live in `zensical.toml`.

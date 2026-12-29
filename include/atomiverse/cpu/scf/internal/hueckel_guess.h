@@ -2,10 +2,6 @@
 /// @brief internal::HueckelGuess — extended-Hückel initial-guess Fock matrix
 ///        for the far-from-convergence SCF start.
 ///
-/// **Internal SCF helper.** Does NOT inherit `cpu::Component` and is not
-/// registered into any Plan. Owned transiently by the concrete method's
-/// initial-guess dispatch (`MeanFieldMethod::drive_scf_core_`) and by tests.
-///
 /// Extended Hückel theory as an SCF starting point (assessed in S. Lehtola,
 /// J. Chem. Theory Comput. 15, 1593 (2019), DOI 10.1021/acs.jctc.8b01089):
 ///
@@ -20,8 +16,8 @@
 /// existing split + HOMO-LUMO-mixing rule at the dispatch site); the guess
 /// cannot break spin symmetry by itself.
 ///
-/// The VSIP (valence-state ionization potential) table is static and inline
-/// below (Hartree); unsupported (Z, l) throws — no fallback values.
+/// The VSIP (valence-state ionization potential) table is inline below (Hartree); an unsupported
+/// (Z, l) throws.
 #pragma once
 
 #include <stdexcept>
@@ -31,10 +27,8 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// @brief Wolfsberg-Helmholz constant K in F_μν = ½K(H_μμ+H_νν)S_μν
 ///        (dimensionless).
@@ -82,7 +76,8 @@ inline constexpr double kVsipHartree[kVsipMaxZ][3] = {
 /// Cartesian shell list into angular-momentum shell blocks, maps each working
 /// AO (Cartesian or spherical, decided by the dimension of `S`) to its
 /// (element, l) pair, and assembles `F` from the static VSIP table and `S`.
-class HueckelGuess {
+class HueckelGuess
+{
   public:
     /// @brief Assemble the extended-Hückel Fock matrix.
     /// @param shells Cartesian AO shell descriptors (one entry per Cartesian
@@ -95,24 +90,25 @@ class HueckelGuess {
     /// @throws std::invalid_argument on an unsupported element/shell type
     ///         (Z > 18 or l > 2), on an S dimension matching neither AO
     ///         convention, or on a shell centered on no atom. No fallback.
-    HueckelGuess(const std::vector<native::Shell>& shells, const RealMatrix& S,
-                 const std::vector<native::Atom>& atoms);
+    HueckelGuess(const std::vector<native::Shell>& shells, const RealMatrix& S, const std::vector<native::Atom>& atoms);
 
     /// @brief VSIP diagonal element for one element + shell type.
     /// @param Z Atomic number (1..18 supported).
     /// @param l Angular momentum of the shell (0=s, 1=p, 2=d).
     /// @return H_μμ = VSIP [Hartree] (negative).
     /// @throws std::invalid_argument outside the table — no fallback.
-    static double vsip(int Z, int l) {
+    static double vsip(int Z, int l)
+    {
         if (Z < 1 || Z > kVsipMaxZ)
-            throw std::invalid_argument(
-                "HueckelGuess: no VSIP tabulated for element Z="
-                + std::to_string(Z) + " (supported: 1.."
-                + std::to_string(kVsipMaxZ) + ")");
+        {
+            throw std::invalid_argument("HueckelGuess: no VSIP tabulated for element Z=" + std::to_string(Z) +
+                                        " (supported: 1.." + std::to_string(kVsipMaxZ) + ")");
+        }
         if (l < 0 || l > 2)
-            throw std::invalid_argument(
-                "HueckelGuess: no VSIP tabulated for shell type l="
-                + std::to_string(l) + " (supported: s, p, d)");
+        {
+            throw std::invalid_argument("HueckelGuess: no VSIP tabulated for shell type l=" + std::to_string(l) +
+                                        " (supported: s, p, d)");
+        }
         return kVsipHartree[Z - 1][l];
     }
 
@@ -121,7 +117,4 @@ class HueckelGuess {
     RealMatrix F;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

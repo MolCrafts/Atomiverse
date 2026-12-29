@@ -1,7 +1,0 @@
-chapter = "hartree-fock.md"
-label = "Ground-state RHF and UHF Mulliken charge and spin in Python"
-scope = "Molecular RHF and UHF populations in Cartesian and spherical bases."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "The standalone replay in regressions/scf/properties/mulliken-ground checks water, triplet oxygen and OH against PySCF 2.15.1 outside the live campaign."

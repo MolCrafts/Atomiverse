@@ -1,7 +1,5 @@
 # Born–Oppenheimer molecular dynamics
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Born–Oppenheimer MD (BOMD) integrates the nuclei with a fixed-step symplectic
 velocity Verlet and re-solves the electronic problem self-consistently on every
 ionic step. There is no fictitious electronic dynamics (Car–Parrinello) and no
@@ -16,20 +14,16 @@ concrete electronic method mounted directly at the force phase with
 (Quickstep-class Gaussian-and-plane-waves), `cpu::pw::PW` for plane-wave DFT.
 The mounted method computes analytic ionic forces because the force phase
 requests them, and writes `kEnergy` [eV] and `kAtom_f*` [eV/Å] to the Frame.
-Parameters are constructor arguments or members of the method; there is no
-`*Config` bag, no categorical electronic-structure setter, and the Frame is the
-only I/O currency. The case also carries two sections without a page here:
-`h2_rhf_sto3g_aimd` (H₂ RHF/STO-3G BOMD with `cpu::scf::RHF`, run on CPU and
-CUDA) and `bomd-d3bj-ar2-nve` (Ar₂ RHF + DFT-D3(BJ) NVE); their oracle records
-are in the case `REFERENCE.md`.
+Parameters are constructor arguments or `set_*` calls of the method.
+`cpu::scf::RHF` and the other Gaussian SCF methods mount in the same way. Select
+the `metal` unit style: Å, ps, eV and Å/ps.
 
-Case: `ctest -R '^dynamics/bomd$'` — sources and oracle record in [`regressions/dynamics/bomd/`](../../../regressions/dynamics/bomd/). One section of the case per `##` heading below: `atv_regressions --case dynamics/bomd --section <name>`.
+Reference record, which also covers H₂ RHF/STO-3G and Ar₂ RHF + D3(BJ): [`regressions/dynamics/bomd/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/dynamics/bomd).
 
 ## Common setup
 
-Build: the sections need the modules named in `case.cmake` — GPW sections
-`ATV_BUILD_GPW` (with HF + PW), PW sections `ATV_BUILD_PW`, plus `MD` and
-`ATV_BUILD_REGRESSIONS=ON` — on the CPU toolchain (`buildenv-gcc/2026.03-mpich`).
+Build with `ATV_BUILD_MD=ON` and `ATV_BUILD_GPW=ON` (needs HF and PW) or
+`ATV_BUILD_PW=ON`.
 
 ### Nuclear dynamics (NVE)
 
@@ -53,37 +47,19 @@ to bounded, non-secular error when \(\mathbf{F}\approx -\nabla E\) and the
 integrator is symplectic (Frenkel & Smit §4.3.4; Allen & Tildesley §3.2;
 Marx & Hutter, *Ab Initio Molecular Dynamics*, BOMD chapter).
 
-### Primary observable (envelope, not absolute energy)
+### Energy conservation
 
-The `gpw-bomd-water` and `pw-bomd-h` sections pin the literature symplectic /
-BOMD total-energy conservation envelope, not a golden Atomiverse total energy
-and not a live CP2K AIMD trajectory:
+The relative drift of the total energy measures the quality of a trajectory:
 
 \[
 \delta = \max_t \frac{\lvert E(t)-E_0\rvert}{\max\!\big(1,\,\lvert E_0\rvert\big)}
-  \le 0.05,
+  ,
 \]
 
 with \(E_0 =\) `frame.meta.get(kEnergy) + frame.meta.get(kKinetic)` [eV] taken
 after one warm-up step (`sim.run(frame, 1)`, which populates PE/KE/forces);
 production then runs in chunks and \(\delta\) is evaluated after each chunk.
-Every section also requires finite PE, finite KE \(\ge 0\) and finite
-coordinates over the trajectory. Absolute \(E_{\mathrm{tot}}\) is not pinned.
-
-### Oracle status (CP2K)
-
-Pins are offline; ctest never runs CP2K. For the two envelope sections no CP2K
-(or QE) binary was available on the pin host (no `cp2k` / `cp2k.psmp` /
-`cp2k.sopt`, no CP2K Lmod module on the Arrhenius login-class inventory), so
-the pin basis is the literature NVE/BOMD conservation envelope plus the
-section's finite/bounded trajectory diagnostics, and speed is `perf_exempt`
-(no fair-wall twin; regression wall budget ≤ 60 s on a login-node class CPU).
-No absolute total-energy digits or CP2K energy series are invented; when a CP2K
-AIMD twin is recorded, the status is replaced by version string + input digest
-+ measured \(\delta\), and the wall gate becomes
-\(T_{\mathrm{ATV}}/T_{\mathrm{CP2K}} \le 10\) (or blocked-speed documented
-after one optimize pass). The `gpw-bomd-kpoints` record does carry a CP2K
-2026.1 twin.
+The short runs below should stay below \(\delta = 0.05\).
 
 ### Shared limitations
 
@@ -91,7 +67,6 @@ after one optimize pass). The `gpw-bomd-kpoints` record does carry a CP2K
 - Fixed cell NVE: no barostat; the methods reject box changes after `build()`.
   Stress write (only when the plan consumes stress) and multi-rank GPW/PW MD
   are out of scope.
-- Changes to the analytic force math are gated elsewhere (force pins), not here.
 
 ### References
 
@@ -111,17 +86,15 @@ BOMD with GPW forces on every step: `cpu::gpw::GpwDft` mounted at
 `md::Phase::force`. GPW Kohn–Sham (VandeVondele et al. 2005): density matrix
 in contracted Gaussians (DZVP-MOLOPT-GTH); Hartree / XC / local short-range GTH
 PP on a uniform real-space grid; Martyna–Tuckerman isolated Poisson
-(`nonperiodic = true`). Forces are the product analytic path
+(`nonperiodic = true`). Forces are analytic
 (Hellmann–Feynman + Pulay + grid/core) written to `frame.span(kAtom_f*)`
 [eV/Å]. The SCF may warm-start from the previous step's MO coefficients when
 available. Closed-shell Γ RKS only.
 
-The system is isolated H₂O at the CP2K getting-started geometry (same twin
-family as [`gpw-forces-water`](gpw-rks.md#gpw-forces-water) and
-`gpw-water-pbe-mt`). Absolute force quality vs **CP2K 2026.1** is pinned in
-`gpw-forces-water` (max |ΔF| ≈ 3.4×10⁻⁴ Ha/Bohr at 400 Ry); this section gates
-the MD binding and NVE conservation on the product method path, which
-[`xl-bomd-water`](dynamics-xl-bomd.md#xl-bomd-water) builds on.
+The system is isolated H₂O at the CP2K getting-started geometry.
+[`gpw-forces-water`](gpw-rks.md#gpw-forces-water) compares its forces with
+**CP2K 2026.1** (max |ΔF| ≈ 3.4×10⁻⁴ Ha/Bohr at 400 Ry).
+[`xl-bomd-water`](dynamics-xl-bomd.md#xl-bomd-water) uses the same system.
 
 ### System
 
@@ -131,12 +104,11 @@ the MD binding and NVE conservation on the product method path, which
 | Masses | O 15.999 amu; H 1.008 amu |
 | Cell | cubic \(L = 10\) Å; `PERIODIC NONE` / `nonperiodic = true` |
 | XC / basis / PP | PBE / DZVP-MOLOPT-GTH / GTH-PBE-q6 (O), GTH-PBE-q1 (H) |
-| CUTOFF | **200 Ry** (forces pin uses 400 Ry) |
-| SCF | `tol = 1e-5`, `max_iter = 60`, `mix = 0.3` |
+| CUTOFF | **200 Ry** (400 Ry in the force comparison) |
+| SCF | `tol = 1e-5`, `max_iter = 60`, mixing 0.3 |
 | \(\Delta t\) | 0.5 fs |
-| Initial velocity | COM-preserving H stretch \(v_x(\mathrm{H1})=+0.0015\), \(v_x(\mathrm{H2})=-0.0015\) Å/fs |
+| Initial velocity | COM-preserving H stretch \(v_x(\mathrm{H1})=+1.5\), \(v_x(\mathrm{H2})=-1.5\) Å/ps |
 | Steps | 1 warm-up + 4 production (2 chunks) |
-| Threads | 8 |
 
 | Atom | \(x\) | \(y\) | \(z\) (Å) |
 | ---- | ----: | ----: | --------: |
@@ -144,58 +116,35 @@ the MD binding and NVE conservation on the product method path, which
 | H1 | 5.7586 | 5.0000 | 5.5043 |
 | H2 | 4.2414 | 5.0000 | 5.5043 |
 
-**Why a cheaper cutoff than the forces pin?** One ENERGY_FORCE at 400 Ry is
-~40 s wall on login-class ATV (see the `gpw-forces-water` record), so multi-step
-BOMD at that cost exceeds the ≤60 s regression gate. 200 Ry keeps the same
-method family (PBE / MOLOPT / GTH / MT / analytic forces) inside the time
-budget; absolute E/F parity at 400 Ry / 1e-7 stays the forces pin's job.
+The cutoff is lower than in the force comparison to keep the run short.
 
 ```cpp
 frame.box = cpu::Box::cubic(10.0);
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};  // kinds, cutoff [Ry], XC
-dft.max_iter = 60;  dft.tol = 1e-5;  dft.mix = 0.3;
-dft.nonperiodic = true;
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};  // kinds, cutoff [Ry], XC
+dft.set_max_iter(60);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.3);
+dft.set_nonperiodic(true);
 
 cpu::md::MD sim;
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.5});
+sim.set_units("metal");                                // Å, ps, eV
+sim.set_integrator(cpu::md::VelocityVerlet{0.0005});  // ps (0.5 fs)
 sim.on(md::Phase::force).add(std::move(dft));
 sim.build();
 sim.run(frame, 1);   // warm-up
 sim.run(frame, 2);   // production chunk (×2)
 ```
 
-No unit test in the tree covers the MD bind (≥2 MD steps, finite PE/KE at
-cheap 200 Ry settings); the gates below are the only check.
-
-### Gates
-
-| Quantity | Atomiverse / pin | Tol | Notes |
-| -------- | ---------------: | --- | ----- |
-| Relative total-energy drift \(\delta\) | measured \(\approx 1.2\times 10^{-5}\) | **0.05** | envelope |
-| PE after warm-up | finite; \(< -100\) eV | bound | PBE water is O(−10²) eV |
-| KE | finite; \(\ge 0\); non-trivial (> 1e-12 eV) after warm-up | — | |
-| Soft O–H ceiling | both \(r_{\mathrm{OH}} < 1.8\) Å | **1.8 Å** | no dissociation on the short trajectory |
-| Coordinates | finite over trajectory | — | non-explosion |
-
-Twin design for a future CP2K pin: short NVE MD Quickstep GPW on the same H₂O
-cell (PBE / DZVP-MOLOPT-GTH / GTH / MT, input `h2o_bomd_mt.inp`), recording
-version + measured drift envelope + fair wall.
-
-### Performance
-
-| Twin | \(T_{\mathrm{CP2K}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | Caveat |
-| ---- | ------------------------: | -----------------------: | ----: | ------ |
-| NVE drift (AIMD) | — | ≈ **35** (login-class, OMP=4; 1+4 steps @ 200 Ry) | **perf_exempt** | no offline CP2K binary for a multi-step AIMD fair wall |
-
-The single-point force wall vs CP2K is measured in `gpw-forces-water` (ratio
-**3.56**, within 10×) — that is ENERGY_FORCE, not this multi-step twin.
+The relative drift \(\delta\) of this run is \(\approx 1.2\times 10^{-5}\). The
+potential energy is below −100 eV and both O–H distances stay below 1.8 Å. The
+five steps take ≈ 35 s with 4 threads.
 
 ### Limitations
 
-- 200 Ry / `tol=1e-5` / 60 SCF iterations suffice for the NVE envelope inside
-  ≤60 s, not production AIMD accuracy or absolute E/F vs CP2K at 400 Ry / 1e-7.
+- 200 Ry / `tol=1e-5` suffice for this short run, not for production AIMD
+  accuracy.
 - 1 warm-up + 4 production steps.
-- No UKS, k-points, hybrid or GAPW; cell stress is `gpw-stress-water`.
+- No UKS, k-points, hybrid or GAPW in this example.
 
 ## pw-bomd-h — Plane-wave BOMD, H atom NVE {#pw-bomd-h}
 
@@ -209,15 +158,12 @@ pseudopotential is the analytic in-tree **GTH-PBE-q1**
 nonlocal projectors, so the Kleinman–Bylander term is zero. One valence
 electron is a doublet, so the SCF is collinear spin-polarized
 (`spin_polarized = true`, `multiplicity = 2`; the restricted force path rejects
-an odd electron count). Forces come from the `PW::forces` path — local
+an odd electron count). Forces come from the `PW::calc_forces` path — local
 Hellmann–Feynman + Ewald ionic contribution [eV/Å] — reusing the converged
 density, one SCF per step.
 
 A single H at the origin of a cubic cell has \(\mathbf{F}=\mathbf{0}\) by
-symmetry, giving an exact force-residual pin; a hand-set \(v_x\) supplies
-non-trivial KE so the NVE envelope is meaningful. Product force math is
-covered by `h_force_analytic` / FD unit tests; this section pins MD binding +
-NVE conservation on the symmetry-stable single-H system.
+symmetry. A hand-set \(v_x\) supplies the kinetic energy.
 
 ### System
 
@@ -226,57 +172,41 @@ NVE conservation on the symmetry-stable single-H system.
 | Species | 1 × H (\(Z=1\)) at the origin, mass 1.008 amu |
 | Cell | cubic \(L = 6\) Å |
 | Pseudopotential | GTH-PBE-q1 (analytic, local only) |
-| \(E_{\mathrm{cut}}\) / k-mesh | 5 Ry / Γ-only (`k_mesh = 1`) |
+| \(E_{\mathrm{cut}}\) / k-mesh | 5 Ry / Γ-only (the default) |
 | SCF | `tol = 1e-4`, `max_iter = 12`, `mix_beta = 0.5` |
 | \(\Delta t\) | 0.5 fs |
-| Initial velocity | \(v_x = 0.002\) Å/fs (hand-set; `InitVelocity` COM-zeros \(N=1\)) |
+| Initial velocity | \(v_x = 2\) Å/ps (hand-set; `InitVelocity` COM-zeros \(N=1\)) |
 | Steps | 1 warm-up + 10 production (5 chunks) |
 
 ```cpp
 frame.box = cpu::Box::cubic(6.0);
-cpu::pw::PW pw{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1"), 5.0, 1};  // PP, Ecut [Ry], k_mesh
-pw.tol = 1e-4;  pw.max_iter = 12;  pw.mix_beta = 0.5;
-pw.spin_polarized = true;  // lone H: N↑ = 1, N↓ = 0
-pw.multiplicity = 2;
+cpu::pw::PW pw{{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 5.0};  // PP, Ecut [Ry]; Γ only
+pw.set_convergence(1e-4);
+pw.set_max_iter(12);
+pw.set_mixing(0.5);
+pw.set_spin(true, 2);  // lone H: N↑ = 1, N↓ = 0
 
 cpu::md::MD sim;
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.5});
+sim.set_units("metal");                                // Å, ps, eV
+sim.set_integrator(cpu::md::VelocityVerlet{0.0005});  // ps (0.5 fs)
 sim.on(md::Phase::force).add(std::move(pw));
 sim.build();
 sim.run(frame, 1);   // warm-up
 sim.run(frame, 2);   // production chunk (×5)
 ```
 
-No unit test in the tree covers the MD bind (≥2 MD steps, finite PE/KE,
-residual force bound); the gates below are the only check.
-
-### Gates
-
-| Quantity | Atomiverse / pin | Tol | Notes |
-| -------- | ---------------: | --- | ----- |
-| Relative total-energy drift \(\delta\) | \(\le 0.05\) | **0.05** | envelope |
-| PE, KE | finite; KE \(\ge 0\) | — | after warm-up and each production chunk |
-| Warm-up \(\lvert\mathbf{F}\rvert\) | \(< 0.5\) eV/Å | **0.5 eV/Å** | cubic high-symmetry residual; same bound as `h_force_analytic` |
-| Coordinates | finite over trajectory | — | non-explosion |
-
-Twin design for a future CP2K pin: short NVE AIMD for single H (or H₂ with a
-real PP) in a comparable cell, recording version + measured drift envelope.
-Speed: `perf_exempt` (no offline CP2K/QE binary for a fair wall twin).
+The relative drift \(\delta\) should stay below 0.05 and the residual force
+below 0.5 eV/Å.
 
 ### Limitations
 
-- Local-only PP: the section pins force/MD binding, not production hydrogen
-  chemistry.
+- Local-only PP: not for production hydrogen chemistry.
 - Single ion with \(\mathbf{F}\approx\mathbf{0}\): free-particle NVE with
   near-flat PE; does not stress multi-atom bonding, cell stress, or long-range
   force cancellation on a molecule.
-- 5 Ry, 12 SCF iterations, `tol=1e-4`: enough for the envelope, not production
-  AIMD accuracy. Si/UPF BOMD, GGA / metallic smearing PW BOMD and thermostats
-  are not covered.
+- 5 Ry, 12 SCF iterations, `tol=1e-4`: not production AIMD accuracy.
 
 ## gpw-bomd-kpoints — Multi-k GPW BOMD, periodic H₂ NVE (DZV-GTH-PADE) {#gpw-bomd-kpoints}
-
-*No section of the case runs this variant.*
 
 ### Method
 
@@ -289,8 +219,7 @@ density), [`cpmd-kpoints`](dynamics-car-parrinello.md#cpmd-kpoints) (fictitious
 orbital dynamics) and
 [`second-gen-cpmd-kpoints`](dynamics-second-gen-cpmd.md#second-gen-cpmd-kpoints).
 After a converged step the complex densities \(\{P_k\}\) seed the next SCF
-(the k-path analogue of the Γ `guess_C`/`guess_P` block; CP2K's
-`EXTRAPOLATION USE_PREV_P`).
+(as CP2K's `EXTRAPOLATION USE_PREV_P`).
 
 At each MD step \(n\) the electronic problem is solved self-consistently on the
 sampled k set \(\{k\}\):
@@ -300,76 +229,60 @@ $$ F_k[\,\{P_{k'}\}\,]\,C_k = S_k C_k \varepsilon_k, \qquad
 
 then the nuclei advance on the k-summed analytic force
 \(F_I = -\sum_k w_k\, \partial E_k / \partial R_I\). Spin treatment is
-restricted (RKS); the UKS multi-k warm start is covered by the unit gate (the
-solver rejects a partial one-spin guess — both \(P_k^\sigma\) are seeded or
-none). The mesh is MP 1×1×2 **unreduced** (`k_time_reversal = false`, 2 k
+restricted (RKS). The mesh is MP 1×1×2 **unreduced** (`time_reversal = false`, 2 k
 points, \(w = 1/2\)), matching CP2K `FULL_GRID .TRUE.`. XC is PADE (LDA); no
 dispersion, no smearing, no thermostat. Not included: time-reversal-reduced
 meshes, XL/CPMD propagators, k-point stress.
 
 ```cpp
-cpu::gpw::GpwDft dft{kinds, 300.0, cpu::gpw::XcKind::PADE};
-dft.max_iter        = 200;
-dft.mix             = 0.3;
-dft.k_mesh[2]       = 2;        // 1×1×2
-dft.k_time_reversal = false;    // 2 k, w = 1/2 (CP2K FULL_GRID)
-dft.tol             = 1e-7;
+cpu::gpw::GpwDft dft{kinds, 300.0, cpu::xc::XCType::PADE};
+dft.set_max_iter(200);
+dft.set_mixing(0.3);
+dft.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}, /*gamma_centered=*/false, /*time_reversal=*/false});  // 1×1×2
+dft.set_convergence(1e-7);
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 
-cpu::single_point(frame, gpw);  // VV bootstrap: step-0 forces
-
-cpu::md::MD md;
-md.set_integrator(cpu::md::VelocityVerlet{0.5});   // fs
-md.set_evaluator_ref(gpw);
-md.build();
-md.run(frame, 4);               // 4 NVE steps
+cpu::md::MD sim;
+sim.set_units("metal");                                // Å, ps, eV
+sim.set_integrator(cpu::md::VelocityVerlet{0.0005});  // ps (0.5 fs)
+sim.set_evaluator_ref(gpw);
+sim.build();
+sim.run(frame, 0);               // step-0 energy and forces
+sim.run(frame, 4);               // 4 NVE steps
 ```
-
-Sources: `src/cpu/gpw/` (MD path + \(P_k\) warm start). A same-geometry
-relaunch converges in strictly fewer iterations to the same fixed point (RKS
-and UKS multi-k; recorded, no unit test in the tree gates it).
 
 ### Validation (vs CP2K)
 
-Values recorded when this page was written (no standing regression). Twin:
+System:
 periodic H₂ (bond 1.0 Bohr, cubic 12 Bohr cell), DZV-GTH-PADE / GTH-PADE-q1 /
-PADE, CUTOFF 300 Ry NGRIDS 1, MP 1×1×2 unreduced, NVE dt 0.5 fs × 4 steps, ATV
+PADE, CUTOFF 300 Ry NGRIDS 1, MP 1×1×2 unreduced, NVE dt 0.5 fs × 4 steps, Atomiverse
 `tol = 1e-7` ⇔ CP2K `EPS_SCF 1e-7`. **CP2K 2026.1** (`cp2k.psmp`) Quickstep
 AIMD (`RUN_TYPE MD` + `&KPOINTS`), single rank, OMP=8.
 
-| Quantity | Atomiverse | CP2K pin | Tol | Notes |
-| -------- | ---------: | -------: | --- | ----- |
-| Step-0 E_pot [Ha] | −1.074456793 | −1.074050184 | 1e-3 | Δ = 4.07e-4 — Γ-point periodic-GPW model band (see below) |
-| Step-0 \(F_x\) atom 0 [Ha/Bohr] | −0.339676 | −0.345535381 | 8e-3 | Δ = 5.86e-3; analytic ≡ FD to 6e-6 ([gpw-kpoint-forces](gpw-rks.md#gpw-kpoint-forces)) |
-| E_pot step 1 [Ha] | trace | −1.097682104 | 2e-3 | worst Δ over steps 1–4 = 2.33e-4 |
-| E_pot step 2 [Ha] | trace | −1.125544577 | 2e-3 | |
-| E_pot step 3 [Ha] | trace | −1.130531455 | 2e-3 | |
-| E_pot step 4 [Ha] | trace | −1.121507812 | 2e-3 | |
-| NVE drift (rel.) | 4.25e-3 | 4.4e-3 | ≤ 0.05 | dt = 0.5 fs is deliberately aggressive for this compressed bond |
-| Multi-k payload | `n_kpts == 2`, converged every step | — | exact | full \(P_k\), warm start never worse (8 ≤ 8 iters; CP2K 14 cold → 8–9 warm) |
+| Quantity | Atomiverse | CP2K | Notes |
+| -------- | ---------: | ---: | ----- |
+| Step-0 E_pot [Ha] | −1.074456793 | −1.074050184 | Δ = 4.07e-4 |
+| Step-0 \(F_x\) atom 0 [Ha/Bohr] | −0.339676 | −0.345535381 | Δ = 5.86e-3; analytic ≡ FD to 6e-6 ([gpw-kpoint-forces](gpw-rks.md#gpw-kpoint-forces)) |
+| E_pot steps 1–4 [Ha] | | −1.097682104, −1.125544577, −1.130531455, −1.121507812 | worst Δ = 2.33e-4 |
+| NVE drift (rel.) | 4.25e-3 | 4.4e-3 | dt = 0.5 fs is deliberately aggressive for this compressed bond |
+| SCF iterations | 8 | 14 cold, 8–9 warm | |
 
 The Γ control (600 Ry) shows identical energy/force deltas (4.07e-4 /
-5.85e-3), so the residual is the Γ-point periodic-GPW model band on this
-compressed periodic H₂, not a k-point defect — the multi-k machinery
-contributes < 1e-5 on top.
+5.85e-3), so the difference does not come from the k points; they
+contribute < 1e-5.
 
 ### Performance
 
-Fair wall, same host, single rank, `OMP_NUM_THREADS=8`; gate
-\(r = T_{\mathrm{ATV}}/T_{\mathrm{CP2K}} \le 10\), no exemption.
-
-| Twin | \(T_{\mathrm{CP2K}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | ------------------------: | -----------------------: | ----: | ---- | ------ |
-| H₂ NVE, 1 single point + 4 MD steps, CUTOFF 300, 2 k | 33.4 | 2.14 | **0.064** | ✓ | ATV DIIS vs CP2K direct-P mixing; same SCF tol |
+One single point and 4 MD steps at CUTOFF 300 with 2 k points take 2.14 s; CP2K
+takes 33.4 s on the same machine (one rank, 8 threads). CP2K uses direct density
+mixing, Atomiverse DIIS, both at the same SCF tolerance.
 
 ### Limitations
 
-- Converged-limit energy/force parity vs CP2K sits on the Γ-point
-  periodic-GPW model band (4e-4 Ha / 6e-3 Ha/Bohr on this system).
+- The energy and force differ from CP2K by 4e-4 Ha / 6e-3 Ha/Bohr on this system.
 - Warm start is \(P_k\) reuse only — no multi-step density extrapolation (no
   ASPC on the multi-k path).
-- The twin uses an unreduced mesh; time-reversal-reduced BOMD is not checked
-  against CP2K.
+- The comparison uses an unreduced mesh.
 
 ### References
 

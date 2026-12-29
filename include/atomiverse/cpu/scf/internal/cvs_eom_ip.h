@@ -3,16 +3,16 @@
 #include "atomiverse/cpu/scf/eom_ip_ccsd.h"
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
 
-namespace ATV::cpu::scf::internal {
-class CvsEomIp {
+namespace ATV::cpu::scf::internal
+{
+class CvsEomIp
+{
   public:
     using Vector = std::vector<double>;
-    CvsEomIp(const xt::xtensor<double, 4>& eri,
-             const xt::xtensor<double, 2>& singles,
-             const xt::xtensor<double, 4>& doubles,
-             const xt::xtensor<double, 1>& eps, int core);
-    Vector apply(const Vector& x) const;
-    EOMIPCCSDResult solve(int roots) const;
+    CvsEomIp(const xt::xtensor<double, 4>& eri, const xt::xtensor<double, 2>& singles,
+             const xt::xtensor<double, 4>& doubles, const xt::xtensor<double, 1>& eps, int core);
+    [[nodiscard]] Vector apply(const Vector& x) const;
+    [[nodiscard]] EOMIPCCSDResult solve(int roots) const;
 
   private:
     ATV::scf::internal::IpAdcSpace space;

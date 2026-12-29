@@ -26,32 +26,33 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
-namespace ATV {
-namespace cpu {
-namespace vib {
+namespace ATV::cpu::vib
+{
 
 /// @brief Structural component that displaces one Cartesian coordinate.
 ///
-/// `role() == None`; it mutates positions (an implicit frame field) but
-/// declares no `capabilities()` (Energy/Force/... are unaffected).
-class DisplaceStep : public cpu::Component {
+/// `role() == None`; it mutates positions only.
+class DisplaceStep : public cpu::Component
+{
   public:
     /// @brief Construct bound to a driver-owned workspace.
     /// @param ws Non-owning pointer to the shared Hessian workspace.
     explicit DisplaceStep(HessianWorkspace* ws) : ws_(ws) {}
 
-    std::string name() const override { return "vib_displace_step"; }
+    [[nodiscard]] std::string name() const override { return "vib_displace_step"; }
     /* role default default role 0 */
 
     /// @brief Default binding: `vib::Phase::displace` @ 0.
     /// @return Single binding placing this at the displace phase.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::vib::Phase::displace, 0)};
     }
 
     /// @brief Set frame coordinates to `R0 +/- h*e_{i.alpha}` (or restore `R0`).
     /// @param ctx Launch context; `ctx.step` is the displacement index `s`.
-    void launch(const cpu::LaunchContext& ctx) override {
+    void launch(const cpu::LaunchContext& ctx) override
+    {
         const int n = ws_->n_atoms;
         const int dim = 3 * n;
 
@@ -63,34 +64,38 @@ class DisplaceStep : public cpu::Component {
 
         // Restore every coordinate to R0 first — this both clears the
         // previous displacement and handles the final (s == 6N) restore pass.
-        for (int i = 0; i < n; ++i) {
+        for (int i = 0; i < n; ++i)
+        {
             sp_x[i] = ws_->r0[3 * i + 0];
             sp_y[i] = ws_->r0[3 * i + 1];
             sp_z[i] = ws_->r0[3 * i + 2];
         }
 
-        const int s = ctx.step;
-        if (s >= 2 * dim)
+        if (ctx.step >= BigInt{2} * dim)
             return; // finalize pass: leave the frame at R0.
 
-        const int coord = s / 2;
-        const double sign = (s % 2 == 0) ? +1.0 : -1.0;
+        const auto coord = static_cast<int>(ctx.step / 2);
+        const double sign = (ctx.step % 2 == 0) ? +1.0 : -1.0;
         const int atom = coord / 3;
         const int axis = coord % 3;
         const double shift = sign * kHessianStepAngstrom;
 
         if (axis == 0)
+        {
             sp_x[atom] += shift;
+        }
         else if (axis == 1)
+        {
             sp_y[atom] += shift;
+        }
         else
+        {
             sp_z[atom] += shift;
+        }
     }
 
   private:
     HessianWorkspace* ws_; ///< Non-owning; driver-owned.
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

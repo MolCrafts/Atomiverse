@@ -6,28 +6,32 @@
 #include <cmath>
 #include <string>
 
-namespace ATV {
-namespace longrange {
-namespace {
+namespace ATV::longrange
+{
+namespace
+{
 
-void require_same_order(int a, int b, const char* op) {
+void require_same_order(int a, int b, const char* op)
+{
     if (a != b)
         throw std::invalid_argument(std::string(op) + ": order mismatch");
 }
 
 /// (−1)^n as AccReal.
-AccReal minus_one_pow(int n) { return (n & 1) ? AccReal(-1) : AccReal(1); }
+AccReal minus_one_pow(int n) { return (n & 1) ? static_cast<AccReal>(-1) : static_cast<AccReal>(1); }
 
 } // namespace
 
 // ── M2M ─────────────────────────────────────────────────────────────────────
 
-M2M::M2M(int order) : order_(order) {
+M2M::M2M(int order) : order_(order)
+{
     if (order < 0)
         throw std::invalid_argument("M2M: order must be >= 0");
 }
 
-void M2M::apply(const MultipoleExpansion& src, MultipoleExpansion& dst) const {
+void M2M::apply(const MultipoleExpansion& src, MultipoleExpansion& dst) const
+{
     require_same_order(src.order(), order_, "M2M");
     require_same_order(dst.order(), order_, "M2M");
 
@@ -38,17 +42,20 @@ void M2M::apply(const MultipoleExpansion& src, MultipoleExpansion& dst) const {
     auto& Mdst = dst.coeffs();
     const auto& Msrc = src.coeffs();
 
-    for (int n = 0; n <= order_; ++n) {
-        for (int m = -n; m <= n; ++m) {
+    for (int n = 0; n <= order_; ++n)
+    {
+        for (int m = -n; m <= n; ++m)
+        {
             std::complex<AccReal> acc{0.0, 0.0};
-            for (int k = 0; k <= n; ++k) {
+            for (int k = 0; k <= n; ++k)
+            {
                 const int j = n - k; // child degree
-                for (int l = -k; l <= k; ++l) {
+                for (int l = -k; l <= k; ++l)
+                {
                     const int mu = m + l;
                     if (mu < -j || mu > j)
                         continue;
-                    acc += regular_solid(k, l, t)
-                           * Msrc[static_cast<std::size_t>(solid_index(j, mu))];
+                    acc += regular_solid(k, l, t) * Msrc[static_cast<std::size_t>(solid_index(j, mu))];
                 }
             }
             Mdst[static_cast<std::size_t>(solid_index(n, m))] += acc;
@@ -58,12 +65,14 @@ void M2M::apply(const MultipoleExpansion& src, MultipoleExpansion& dst) const {
 
 // ── L2L ─────────────────────────────────────────────────────────────────────
 
-L2L::L2L(int order) : order_(order) {
+L2L::L2L(int order) : order_(order)
+{
     if (order < 0)
         throw std::invalid_argument("L2L: order must be >= 0");
 }
 
-void L2L::apply(const LocalExpansion& src, LocalExpansion& dst) const {
+void L2L::apply(const LocalExpansion& src, LocalExpansion& dst) const
+{
     require_same_order(src.order(), order_, "L2L");
     require_same_order(dst.order(), order_, "L2L");
 
@@ -73,17 +82,20 @@ void L2L::apply(const LocalExpansion& src, LocalExpansion& dst) const {
     auto& Ldst = dst.coeffs();
     const auto& Lsrc = src.coeffs();
 
-    for (int j = 0; j <= order_; ++j) {
-        for (int k = -j; k <= j; ++k) {
+    for (int j = 0; j <= order_; ++j)
+    {
+        for (int k = -j; k <= j; ++k)
+        {
             std::complex<AccReal> acc{0.0, 0.0};
-            for (int n = j; n <= order_; ++n) {
+            for (int n = j; n <= order_; ++n)
+            {
                 const int nk = n - j;
-                for (int m = -n; m <= n; ++m) {
+                for (int m = -n; m <= n; ++m)
+                {
                     const int lm = m - k;
                     if (lm < -nk || lm > nk)
                         continue;
-                    acc += Lsrc[static_cast<std::size_t>(solid_index(n, m))]
-                           * regular_solid(nk, lm, t);
+                    acc += Lsrc[static_cast<std::size_t>(solid_index(n, m))] * regular_solid(nk, lm, t);
                 }
             }
             Ldst[static_cast<std::size_t>(solid_index(j, k))] += acc;
@@ -93,12 +105,14 @@ void L2L::apply(const LocalExpansion& src, LocalExpansion& dst) const {
 
 // ── M2L ─────────────────────────────────────────────────────────────────────
 
-M2L::M2L(int order) : order_(order) {
+M2L::M2L(int order) : order_(order)
+{
     if (order < 0)
         throw std::invalid_argument("M2L: order must be >= 0");
 }
 
-void M2L::apply(const MultipoleExpansion& src, LocalExpansion& dst) const {
+void M2L::apply(const MultipoleExpansion& src, LocalExpansion& dst) const
+{
     require_same_order(src.order(), order_, "M2L");
     require_same_order(dst.order(), order_, "M2L");
 
@@ -114,18 +128,21 @@ void M2L::apply(const MultipoleExpansion& src, LocalExpansion& dst) const {
     auto& L = dst.coeffs();
     const auto& M = src.coeffs();
 
-    for (int j = 0; j <= order_; ++j) {
-        for (int k = -j; k <= j; ++k) {
+    for (int j = 0; j <= order_; ++j)
+    {
+        for (int k = -j; k <= j; ++k)
+        {
             std::complex<AccReal> acc{0.0, 0.0};
-            for (int n = 0; n <= order_; ++n) {
+            for (int n = 0; n <= order_; ++n)
+            {
                 const int jn = j + n;
-                for (int m = -n; m <= n; ++m) {
+                for (int m = -n; m <= n; ++m)
+                {
                     const int mk = m - k;
                     if (mk < -jn || mk > jn)
                         continue;
-                    acc += M[static_cast<std::size_t>(solid_index(n, m))]
-                           * irregular_solid(jn, mk, t)
-                           * minus_one_pow(n + m + k);
+                    acc += M[static_cast<std::size_t>(solid_index(n, m))] * irregular_solid(jn, mk, t) *
+                           minus_one_pow(n + m + k);
                 }
             }
             L[static_cast<std::size_t>(solid_index(j, k))] += acc;
@@ -133,5 +150,4 @@ void M2L::apply(const MultipoleExpansion& src, LocalExpansion& dst) const {
     }
 }
 
-} // namespace longrange
-} // namespace ATV
+} // namespace ATV::longrange

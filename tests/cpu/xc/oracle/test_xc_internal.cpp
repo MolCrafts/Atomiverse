@@ -34,8 +34,10 @@ namespace parity = atv_test::xc;
 // LDA potential vc_a, vc_b == df_c/drho_sigma. The oracle converts
 // libxc id8 epsilon to f_c using the physical total density.
 
-TEST(XcInternal, VwnRpaCorrelationMatchesLibxc) {
-    for (const auto& pt : parity::kPoints) {
+TEST(XcInternal, VwnRpaCorrelationMatchesLibxc)
+{
+    for (const auto& pt : parity::kPoints)
+    {
         double fc, vc_a, vc_b;
         vwn_rpa_correlation(pt.rho_a, pt.rho_b, fc, vc_a, vc_b);
 
@@ -57,16 +59,18 @@ TEST(XcInternal, VwnRpaCorrelationMatchesLibxc) {
 // per-spin vrho/vsigma directly, and vsigma_ab == 0 (B88 has no
 // cross-spin gradient term).
 
-TEST(XcInternal, B88ExchangeSpinMatchesLibxc) {
-    for (const auto& pt : parity::kPoints) {
-        for (double sigma_diag : parity::kSigmaValues) {
+TEST(XcInternal, B88ExchangeSpinMatchesLibxc)
+{
+    for (const auto& pt : parity::kPoints)
+    {
+        for (double sigma_diag : parity::kSigmaValues)
+        {
             const double sigma_aa = sigma_diag;
             const double sigma_bb = sigma_diag;
             const double sigma_ab = sigma_diag;
 
             char label[256];
-            std::snprintf(label, sizeof(label), "%s, sigma=%.2f", pt.label,
-                          sigma_diag);
+            std::snprintf(label, sizeof(label), "%s, sigma=%.2f", pt.label, sigma_diag);
 
             double ex_a, vrho_a, vsigma_aa;
             double ex_b, vrho_b, vsigma_bb;
@@ -81,8 +85,7 @@ TEST(XcInternal, B88ExchangeSpinMatchesLibxc) {
             native.vsigma_ab = 0.0;
             native.vsigma_bb = vsigma_bb;
 
-            XCOutput oracle = evaluate_gga_x_b88(pt.rho_a, pt.rho_b, sigma_aa,
-                                                 sigma_ab, sigma_bb);
+            XCOutput oracle = evaluate_gga_x_b88(pt.rho_a, pt.rho_b, sigma_aa, sigma_ab, sigma_bb);
             parity::compare_gga(native, oracle, label, pt.rho_a + pt.rho_b);
         }
     }
@@ -93,20 +96,22 @@ TEST(XcInternal, B88ExchangeSpinMatchesLibxc) {
 // lyp_correlation returns f_c [Hartree/Bohr^3] and its five density/gradient
 // derivatives. Only the external oracle converts libxc epsilon to f_c.
 
-TEST(XcInternal, LypCorrelationMatchesLibxc) {
-    for (const auto& pt : parity::kPoints) {
-        for (double sigma_diag : parity::kSigmaValues) {
+TEST(XcInternal, LypCorrelationMatchesLibxc)
+{
+    for (const auto& pt : parity::kPoints)
+    {
+        for (double sigma_diag : parity::kSigmaValues)
+        {
             const double sigma_aa = sigma_diag;
             const double sigma_bb = sigma_diag;
             const double sigma_ab = sigma_diag;
 
             char label[256];
-            std::snprintf(label, sizeof(label), "%s, sigma=%.2f", pt.label,
-                          sigma_diag);
+            std::snprintf(label, sizeof(label), "%s, sigma=%.2f", pt.label, sigma_diag);
 
             double fc, vc_a, vc_b, vsigma_aa, vsigma_ab, vsigma_bb;
-            lyp_correlation(pt.rho_a, pt.rho_b, sigma_aa, sigma_ab, sigma_bb,
-                            fc, vc_a, vc_b, vsigma_aa, vsigma_ab, vsigma_bb);
+            lyp_correlation(pt.rho_a, pt.rho_b, sigma_aa, sigma_ab, sigma_bb, fc, vc_a, vc_b, vsigma_aa, vsigma_ab,
+                            vsigma_bb);
 
             XCOutput native{};
             native.energy_density = fc;
@@ -116,8 +121,7 @@ TEST(XcInternal, LypCorrelationMatchesLibxc) {
             native.vsigma_ab = vsigma_ab;
             native.vsigma_bb = vsigma_bb;
 
-            XCOutput oracle = evaluate_gga_c_lyp(pt.rho_a, pt.rho_b, sigma_aa,
-                                                 sigma_ab, sigma_bb);
+            XCOutput oracle = evaluate_gga_c_lyp(pt.rho_a, pt.rho_b, sigma_aa, sigma_ab, sigma_bb);
             parity::compare_gga(native, oracle, label, pt.rho_a + pt.rho_b);
         }
     }
@@ -129,14 +133,15 @@ TEST(XcInternal, LypCorrelationMatchesLibxc) {
 // libxc call sees ρ_α = ρ_β = ρ/2 and σ_αα = σ_αβ = σ_ββ = |∇ρ|²/4; the
 // per-channel flux is (vσ_αα + vσ_αβ/2) ∇ρ.
 
-TEST(XcInternal, RestrictedPbeBatchesMatchesLibxc) {
+TEST(XcInternal, RestrictedPbeBatchesMatchesLibxc)
+{
     constexpr int n = 32;
     std::vector<double> rho(n), gx(n), gy(n), gz(n);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n; ++i)
+    {
         const auto& pt = parity::kPoints[i % 5];
         rho[i] = 2 * pt.rho_a;
-        const double g =
-            std::sqrt(4 * parity::kSigmaValues[i % 4]) / std::sqrt(3.0);
+        const double g = std::sqrt(4 * parity::kSigmaValues[i % 4]) / std::sqrt(3.0);
         gx[i] = g;
         gy[i] = -g;
         gz[i] = g;
@@ -144,19 +149,17 @@ TEST(XcInternal, RestrictedPbeBatchesMatchesLibxc) {
     std::vector<double> energy(n), potential(n), fx(n), fy(n), fz(n);
     const double* grad[3] = {gx.data(), gy.data(), gz.data()};
     double* flux[3] = {fx.data(), fy.data(), fz.data()};
-    const int done = ATV::cpu::xc::restricted_pbe_batches(
-        n, rho.data(), grad, energy.data(), potential.data(), flux);
+    const int done = ATV::cpu::xc::restricted_pbe_batches(n, rho.data(), grad, energy.data(), potential.data(), flux);
     ASSERT_GT(done, 0);
-    for (int i = 0; i < done; ++i) {
+    for (int i = 0; i < done; ++i)
+    {
         const double sigma = gx[i] * gx[i] + gy[i] * gy[i] + gz[i] * gz[i];
-        const auto oracle = ATV::test::xc_oracle::evaluate_pbe(
-            rho[i] / 2, rho[i] / 2, sigma / 4, sigma / 4, sigma / 4);
+        const auto oracle = ATV::test::xc_oracle::evaluate_pbe(rho[i] / 2, rho[i] / 2, sigma / 4, sigma / 4, sigma / 4);
         XCOutput native{};
         native.energy_density = energy[i];
         native.vrho_alpha = native.vrho_beta = potential[i];
         parity::compare_lsda(native, oracle, "restricted PBE batch", rho[i]);
         const double factor = oracle.vsigma_aa + oracle.vsigma_ab / 2;
-        parity::expect_channel(fx[i], factor * gx[i], "flux x",
-                               "restricted PBE batch");
+        parity::expect_channel(fx[i], factor * gx[i], "flux x", "restricted PBE batch");
     }
 }

@@ -1,7 +1,7 @@
 /// @file cpu/record/profile_report.h
 /// @brief Cross-rank reduction of an `ATV::Profile` over the driver's domain
-///        communicator, and the LAMMPS-style end-of-run time and memory
-///        tables rendered from it.
+///        communicator, and the end-of-run time and memory tables rendered from
+///        it.
 ///
 /// Machine output is the profile's JSON (`Profile::json()`); these tables
 /// are the human summary. Output goes through the log module
@@ -15,8 +15,8 @@
 #include "atomiverse/core/profile.h"
 #include "atomiverse/cpu/driver/runtime.h"
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 struct Context;
 
@@ -36,10 +36,10 @@ struct Context;
 ///         rank-independent component names).
 Profile reduce_profile(const Profile& local, const Context& ctx);
 
-/// @brief Emit the LAMMPS-style section table (one row per category, then
-///        the loop), the load-balance line, the per-component table (max over
-///        ranks) and the scope table (rank-0 values). The report logger
-///        renders on rank 0 only.
+/// @brief Emit the section table (one row per category, then the loop), the
+///        load-balance line, the per-component table (max over ranks) and the
+///        scope table (rank-0 values). The report logger renders on rank 0
+///        only.
 /// @param reduced Output of `reduce_profile`.
 /// @param stage Label of the run, e.g. "md".
 void emit_profile_table(const Profile& reduced, std::string_view stage);
@@ -53,15 +53,13 @@ std::size_t read_peak_rss_kb();
 /// @brief Cross-rank-reduced memory breakdown for one run/stage. Each
 /// `cat_bytes` entry is SUMMED across ranks (total footprint), while the
 /// peak-RSS stats are per-rank min/avg/max + sum.
-struct MemReport {
-    static constexpr int kNumCat =
-        6; ///< Atoms, Pair, Bonded, Neigh, Comm, Other
-    static constexpr std::array<std::string_view, kNumCat> kNames{
-        "Atoms", "Pair", "Bonded", "Neigh", "Comm", "Other"};
-    std::array<std::size_t, kNumCat>
-        cat_bytes{};                 ///< per-category, summed over ranks
-    std::size_t accounted_bytes = 0; ///< Σ cat_bytes (AV-attributed resident)
-    double rss_sum_mb = 0.0;         ///< Σ per-rank peak RSS
+struct MemReport
+{
+    static constexpr int kNumCat = 6; ///< Atoms, Pair, Bonded, Neigh, Comm, Other
+    static constexpr std::array<std::string_view, kNumCat> kNames{"Atoms", "Pair", "Bonded", "Neigh", "Comm", "Other"};
+    std::array<std::size_t, kNumCat> cat_bytes{}; ///< per-category, summed over ranks
+    std::size_t accounted_bytes = 0;              ///< Σ cat_bytes (AV-attributed resident)
+    double rss_sum_mb = 0.0;                      ///< Σ per-rank peak RSS
     double rss_min_mb = 0.0, rss_avg_mb = 0.0, rss_max_mb = 0.0;
     int ranks = 1;
 };
@@ -73,8 +71,7 @@ struct MemReport {
 /// @param peak_rss_kb This rank's peak RSS [kB].
 /// @param ctx The run's context (communicator owner).
 /// @return The reduced breakdown.
-MemReport reduce_memory(const ComponentMemory& local, std::size_t peak_rss_kb,
-                        const Context& ctx);
+MemReport reduce_memory(const ComponentMemory& local, std::size_t peak_rss_kb, const Context& ctx);
 
 /// @brief Emit the human-readable memory table (console, rank 0): per-category
 /// total + %RSS, the AV-accounted total, the unaccounted remainder
@@ -83,5 +80,4 @@ MemReport reduce_memory(const ComponentMemory& local, std::size_t peak_rss_kb,
 /// @param stage Label of the run.
 void emit_memory_table(const MemReport& rep, std::string_view stage);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

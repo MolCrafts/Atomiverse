@@ -1,50 +1,61 @@
 """Public PW provider slots in a displaced diamond cell."""
+
 from pathlib import Path
 
 import molpy
 import numpy as np
 import pytest
-
 from atomiverse._binding import _cpp, extension_available
 
-pytestmark = pytest.mark.skipif(
-    not extension_available() or not hasattr(_cpp, "PW"), reason="requires PW"
-)
-ROOT = Path(__file__).resolve().parents[2] / "regressions/pw"
+pytestmark = pytest.mark.skipif(not extension_available() or not hasattr(_cpp, "PW"), reason="requires PW")
+DATA = Path(__file__).resolve().parents[2] / "tests/data/pw"
+# Species and position [bohr]: diamond with its second atom displaced.
+SITES = [
+    ("Si1", (0, 0, 0)),
+    ("Si2", (2.84, 2.39, 2.65)),
+    ("Si1", (0, 5.13, 5.13)),
+    ("Si2", (5.13, 0, 5.13)),
+    ("Si1", (5.13, 5.13, 0)),
+    ("Si2", (2.565, 7.695, 7.695)),
+    ("Si1", (7.695, 2.565, 7.695)),
+    ("Si2", (7.695, 7.695, 2.565)),
+]
 BOHR = 0.529177210903
 
 
 def solve(case, reverse=False, collapse=False):
     from atomiverse.pw import PW, UpfPseudopotential
 
-    deck = (ROOT / "same-element-species/qe" / f"{case}.in").read_text()
-    rows = deck.split("ATOMIC_POSITIONS bohr\n")[1].split("K_POINTS")[0].splitlines()
+    rows = SITES if case == "original" else SITES[1:] + SITES[:1]
     labels = ["Si1", "Si2"]
-    paths = ["Si-f.upf", "Si-no-f.upf"]
+    paths = ["Si_f.upf", "Si_no_f.upf"]
     if reverse:
         labels.reverse()
         paths.reverse()
-    slots = [labels.index(row.split()[0]) for row in rows]
+    slots = [labels.index(label) for label, _ in rows]
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     frame.box = molpy.Box(molpy.core.Cell.matrix((np.eye(3) * 10.26 * BOHR).tolist()))
     atoms = molpy.Block()
-    xyz = np.array([row.split()[1:] for row in rows], dtype=float) * BOHR
-    for axis, values in zip("xyz", xyz.T):
+    xyz = np.array([site for _, site in rows], dtype=float) * BOHR
+    for axis, values in zip("xyz", xyz.T, strict=True):
         atoms.insert(axis, values.copy())
     atoms.insert("atomic_number", np.full(len(rows), 14, dtype=np.uint32))
     atoms.insert("pw_species", np.array(slots, dtype=np.uint64) * (0 if collapse else 1))
     frame["atoms"] = atoms
-    pw = PW(potentials=[UpfPseudopotential(str(ROOT / "nc-f-projectors" / p)) for p in paths],
-            ecut_ry=26, k_mesh=1, xc="PBE", qe_pw92=True)
-    pw.fft_grid = [36] * 3
-    pw.tol = 1e-12
-    pw.mix_beta = 0.5
-    pw.max_iter = 200
-    forces = np.asarray(pw.forces(frame)) * BOHR / 27.211386245988
+    pw = PW(potentials=[UpfPseudopotential(str(DATA / p)) for p in paths], ecut_ry=26, xc="PBE", rounded_pw92=True)
+    pw.set_grid([36] * 3)
+    pw.set_convergence(1e-12)
+    pw.set_mixing(0.5)
+    pw.set_max_iter(200)
+    forces = np.asarray(pw.calc_forces(frame)) * BOHR / 27.211386245988
     assert pw.last_result.converged
-    return dict(energy=pw.last_result.energy_ha, forces=forces.ravel().tolist(),
-                stress=list(pw.stress(frame)), iterations=pw.last_result.iterations)
+    return {
+        "energy": pw.last_result.energy_ha,
+        "forces": forces.ravel().tolist(),
+        "stress": list(pw.calc_stress(frame)),
+        "iterations": pw.last_result.iterations,
+    }
 
 
 def test_provider_and_atom_permutations():

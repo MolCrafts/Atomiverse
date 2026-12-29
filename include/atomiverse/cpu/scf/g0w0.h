@@ -2,32 +2,35 @@
 /// @brief Spectral G0W0 on a closed-shell RHF reference (result + the
 ///        `G0W0` type; not a member of `RHF`).
 ///
-/// User path: `G0W0<RHF>{mf}.run()` after `mf.run` (not a member of
-/// `RHF`). Spectral (frequency-exact) G0W0 with direct-RPA (dRPA)
-/// screening of W — `pyscf.gw.gw_exact.GWExact(mf).kernel`, which builds
-/// `tdscf.dRPA` inside the kernel when no TD object was supplied. HF
-/// reference (the `xc='hf'` density `GWExact` requires). Quasiparticle
-/// equation solved orbit-by-orbit (nonlinear secant iteration, not linearized).
+/// User path: `G0W0<RHF>{mf}.run()` after `mf.calc_energy` (not a member of
+/// `RHF`). Spectral (frequency-exact) G0W0 with direct-RPA (dRPA) screening of
+/// W. Choose the strongest quasiparticle root per orbital (default) or
+/// linearize the quasiparticle equation about each HF orbital energy.
 ///
 /// References: Hybertsen & Louie, Phys. Rev. B 34, 5390 (1986),
 /// DOI 10.1103/PhysRevB.34.5390; van Setten et al., JCTC 11, 5665 (2015);
 /// Zhu & Chan, JCTC 17, 727 (2021) (AC companion; not this path).
 #pragma once
 
+#include <optional>
 #include <vector>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
 /// @brief Diagonal G0W0 quasiparticle energies of a closed-shell RHF reference.
-struct G0W0Result {
+struct G0W0Result
+{
     /// @brief Quasiparticle orbital energies ε_p^QP [Hartree], same order as
     ///        the RHF MO spectrum (not re-sorted).
     std::vector<double> qp_energy_ha;
 
     /// @brief Mean-field (RHF) orbital energies ε_p [Hartree].
     std::vector<double> mf_energy_ha;
+
+    /// @brief Dimensionless Z = 1 / (1 − Re Σ′) at each RHF energy, in MO order.
+    ///        Absent for nonlinear roots.
+    std::optional<std::vector<double>> z_factors;
 
     /// @brief HOMO→LUMO quasiparticle gap (ε_LUMO^QP − ε_HOMO^QP) [eV].
     double gap_ev = 0.0;
@@ -48,29 +51,32 @@ struct G0W0Result {
 
 /// @brief Spectral G0W0 quasiparticle energies of a converged closed-shell RHF.
 ///
-/// Mirrors `pyscf.gw.gw_exact.GWExact`. `run` is `kernel`: dRPA screening
-/// is built inside the call (`GWExact.kernel` constructs `tdscf.dRPA` when
-/// `tdmf` is None). Not a method of `RHF` or `MeanFieldMethod`. Call
-/// `mf.run` first.
+/// Call `mf.calc_energy` first. Each call to `run` builds the full dRPA screening.
 /// @tparam Method Concrete mean-field type. Instantiated for `RHF`.
 template <typename Method>
-class G0W0 {
+class G0W0
+{
   public:
     /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).
-    explicit G0W0(const Method& mf);
+    /// @param linearized Expand at each RHF energy with broadening 1e-8 Hartree.
+    ///        By default solve for the strongest nonlinear root.
+    explicit G0W0(const Method& mf, bool linearized = false);
+
+    /// @brief Report the selected treatment of the quasiparticle equation.
+    /// @return True for linearization at the RHF energies.
+    [[nodiscard]] bool linearized() const { return linearized_; }
 
     /// @brief Diagonal G0W0 quasiparticle spectrum.
     /// @return QP energies [Hartree], HOMO–LUMO gap / IP / EA [eV].
-    /// @throws std::runtime_error when called before `mf.run`, on a
-    ///         non-restricted reference, or when dRPA is ill-conditioned.
+    /// @throws std::runtime_error for a missing or unrestricted reference,
+    ///         ill-conditioned dRPA, or a singular or nonfinite linearization.
     /// @throws std::invalid_argument when n_occ = 0 or n_virt = 0.
-    G0W0Result run() const;
+    [[nodiscard]] G0W0Result run() const;
 
   private:
-    const Method* mf_ = nullptr;
+    const Method* mf_;
+    bool linearized_;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

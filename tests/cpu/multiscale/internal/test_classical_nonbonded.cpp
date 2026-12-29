@@ -1,80 +1,154 @@
 /// @file tests/cpu/multiscale/internal/test_classical_nonbonded.cpp
 /// @brief Unit tests of `cpu::multiscale::internal::ClassicalNonbonded`
 ///        (cpu/multiscale/internal/classical_nonbonded.h): the ONIOM
-///        low-level all-pairs LJ (subset vs full).
+///        low-level LJ and Coulomb of the whole system and of its model
+///        region, against direct sums.
+#include <algorithm>
 #include <cmath>
+#include <stdexcept>
+#include <vector>
+
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/multiscale/internal/classical_nonbonded.h"
+#include "cpu/neighbor/periodic_neighbor_fixture.h"
 
 using namespace ATV;
+using cpu::multiscale::internal::ClassicalNonbonded;
 
-TEST(ClassicalNonbonded, LaunchReturnsShiftedLjForTwoAtoms) {
+namespace
+{
+
+ClassicalNonbonded::Energies launch(const ClassicalNonbonded& low, cpu::Frame& f, const std::vector<int>& model,
+                                    bool forces)
+{
+    ATV::test::ListedFrame fixture(f, low.cutoff());
+    return low.launch({fixture.context, f, 0, 0}, model, forces);
+}
+
+} // namespace
+
+TEST(ClassicalNonbonded, LaunchReturnsShiftedLjForTwoAtoms)
+{
     const double eps = 0.01;
     const double sigma = 3.4;
     const double cutoff = 10.0;
     const double r = 5.0;
     cpu::Frame f(2);
-    f.span(kAtom_x)[0] = 0;
     f.span(kAtom_x)[1] = r;
     f.span(kAtom_type)[0] = f.span(kAtom_type)[1] = 1;
     f.span(kAtom_tag)[0] = 1;
     f.span(kAtom_tag)[1] = 2;
     f.box = cpu::Box::cubic(40);
-
-    cpu::multiscale::internal::ClassicalNonbonded nb{{{1, 1, eps, sigma}},
-                                                     cutoff};
-    f.meta.get(kEnergy) = 0;
-    const double e = nb.launch(f, {}, /*forces=*/false, /*qqrd2e=*/1.0);
+    const auto e = launch(ClassicalNonbonded{{{1, 1, eps, sigma}}, cutoff}, f, {}, false);
     const double s6 = std::pow(sigma / r, 6.0);
     const double s6c = std::pow(sigma / cutoff, 6.0);
-    const double e_expect =
-        4.0 * eps * (s6 * s6 - s6) - 4.0 * eps * (s6c * s6c - s6c);
-    EXPECT_NEAR(e, e_expect, 1e-12);
+    const double e_expect = 4.0 * eps * (s6 * s6 - s6) - 4.0 * eps * (s6c * s6c - s6c);
+    EXPECT_NEAR(e.real, e_expect, 1e-12);
+    EXPECT_EQ(e.model, 0);
 }
 
-TEST(ClassicalNonbonded, LaunchRestrictsPairsToGivenRows) {
-    // 3 atoms in a line: only rows {0,1} should see pair 0–1, not 0–2/1–2.
-    cpu::Frame f(3);
-    f.span(kAtom_x)[0] = 0;
-    f.span(kAtom_x)[1] = 5;
-    f.span(kAtom_x)[2] = 10;
-    for (int i = 0; i < 3; ++i) {
-        f.span(kAtom_type)[i] = 1;
-        f.span(kAtom_tag)[i] = i + 1;
+/// Both energies and the forces of their difference against the direct sum over
+/// nearest images, in cells wider and narrower than twice the cutoff.
+TEST(ClassicalNonbonded, LaunchMatchesDirectSumOverNearestImages)
+{
+    constexpr int n = 40;
+    const std::vector<int> model{17, 3, 30, 4, 5};
+    for (const double edge : {20., 11.})
+    {
+        SCOPED_TRACE(edge);
+        cpu::Frame f(n);
+        Mat3 cell = Mat3::diagonal(edge, edge, edge);
+        cell(0, 1) = 0.2 * edge;
+        f.box = cpu::Box(cell);
+        std::vector<Vec3> x(n);
+        std::vector<double> q(n);
+        for (int i = 0; i < n; ++i)
+        {
+            const int layer = i / 16;
+            const double e = 0.02 * std::sin(12.9 * i);
+            x[i] = f.box.to_cartesian({(i % 4) / 4. + e, (i / 4 % 4) / 4. - e, layer / 3. + e});
+            q[i] = 0.3 * std::cos(3.1 * i);
+            f.span(kAtom_x)[i] = x[i][0];
+            f.span(kAtom_y)[i] = x[i][1];
+            f.span(kAtom_z)[i] = x[i][2];
+            f.span(kAtom_charge)[i] = q[i];
+            f.span(kAtom_type)[i] = 1;
+            f.span(kAtom_tag)[i] = i + 1;
+        }
+        const double rc = 7;
+        const auto e = launch(ClassicalNonbonded{{{1, 1, 0.5, 2}}, rc, true}, f, model, true);
+        const double k = cpu::Context{}.units.coulomb_constant();
+        const double c6 = std::pow(2 / rc, 6);
+        double real = 0;
+        double region = 0;
+        std::vector<Vec3> force(n);
+        for (int i = 0; i < n; ++i)
+        {
+            for (int j = 0; j < i; ++j)
+            {
+                Vec3 d = x[i] - x[j];
+                f.box.min_image(d[0], d[1], d[2]);
+                const double r = d.norm();
+                if (r >= rc)
+                    continue;
+                const double s6 = std::pow(2 / r, 6);
+                const double energy = 2 * (s6 * s6 - s6 - c6 * c6 + c6) + k * q[i] * q[j] / r;
+                real += energy;
+                if (std::ranges::count(model, i) && std::ranges::count(model, j))
+                {
+                    region += energy;
+                    continue;
+                }
+                const Vec3 pair = d * ((12 * (2 * s6 * s6 - s6) + k * q[i] * q[j] / r) / (r * r));
+                force[i] = force[i] + pair;
+                force[j] = force[j] - pair;
+            }
+        }
+        EXPECT_NE(region, 0);
+        EXPECT_NEAR(e.real, real, 1e-11);
+        EXPECT_NEAR(e.model, region, 1e-12);
+        for (int i = 0; i < n; ++i)
+        {
+            EXPECT_NEAR(f.span(kAtom_fx)[i], force[i][0], 1e-11);
+            EXPECT_NEAR(f.span(kAtom_fy)[i], force[i][1], 1e-11);
+            EXPECT_NEAR(f.span(kAtom_fz)[i], force[i][2], 1e-11);
+        }
     }
-    f.box = cpu::Box::cubic(50);
-    cpu::multiscale::internal::ClassicalNonbonded nb{{{1, 1, 0.01, 3.4}}, 12.0};
-    const double e_full = nb.launch(f, {}, false, 1.0);
-    const double e_model = nb.launch(f, {0, 1}, false, 1.0);
-    // More pairs at longer range deepen the (shifted) attractive well.
-    EXPECT_LT(e_full, e_model);
-    EXPECT_TRUE(std::isfinite(e_model));
 }
 
-TEST(ClassicalNonbonded, LaunchRejectsUndefinedPair) {
+TEST(ClassicalNonbonded, LaunchRejectsMissingList)
+{
+    cpu::Frame f(2);
+    cpu::Context ctx;
+    const ClassicalNonbonded low{{{1, 1, 0.1, 1}}, 5};
+    EXPECT_THROW(low.launch({ctx, f, 0, 0}, {}, false), std::runtime_error);
+}
+
+TEST(ClassicalNonbonded, LaunchRejectsUndefinedPair)
+{
     cpu::Frame f(2);
     f.span(kAtom_x)[1] = 2;
     f.span(kAtom_type)[0] = 1;
     f.span(kAtom_type)[1] = 2;
-    cpu::multiscale::internal::ClassicalNonbonded low{{{1, 1, 0.1, 1}}, 5};
-    EXPECT_THROW(low.launch(f, {}, false, 1), std::invalid_argument);
+    EXPECT_THROW(launch(ClassicalNonbonded{{{1, 1, 0.1, 1}}, 5}, f, {}, false), std::invalid_argument);
 }
 
-TEST(ClassicalNonbonded, LaunchRejectsOnlyInteractingCoincidentSites) {
-    using cpu::multiscale::internal::ClassicalNonbonded;
-    cpu::Frame f(3);
-    f.span(kAtom_type)[0] = f.span(kAtom_type)[2] = 1;
+TEST(ClassicalNonbonded, LaunchRejectsOnlyInteractingCoincidentSites)
+{
+    cpu::Frame f(2);
+    f.span(kAtom_type)[0] = f.span(kAtom_type)[1] = 1;
     f.span(kAtom_charge)[0] = 1;
-    f.span(kAtom_charge)[2] = -1;
+    f.span(kAtom_charge)[1] = -1;
     const ClassicalNonbonded lj{{{1, 1, 0.1, 1}}, 5};
     const ClassicalNonbonded coul{{{1, 1, 0, 1}}, 5, true};
     const ClassicalNonbonded inactive{{{1, 1, 0, 1}}, 5};
-    EXPECT_THROW(lj.launch(f, {0, 2}, false, 1), std::invalid_argument);
-    EXPECT_THROW(coul.launch(f, {0, 2}, true, 1), std::invalid_argument);
-    EXPECT_EQ(inactive.launch(f, {0, 2}, true, 1), 0);
-    f.span(kAtom_charge)[2] = 0;
-    EXPECT_EQ(coul.launch(f, {0, 2}, false, 1), 0);
+    EXPECT_THROW(launch(lj, f, {}, false), std::invalid_argument);
+    EXPECT_THROW(launch(coul, f, {}, true), std::invalid_argument);
+    EXPECT_EQ(launch(inactive, f, {}, true).real, 0);
+    f.span(kAtom_charge)[1] = 0;
+    EXPECT_EQ(launch(coul, f, {}, false).real, 0);
 }

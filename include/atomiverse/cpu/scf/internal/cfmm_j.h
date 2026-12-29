@@ -24,17 +24,16 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal
+{
 
 /// @brief Continuous-FMM workspace for the Coulomb matrix J[P] [Hartree].
 ///
 /// Construct once per molecular shape; #prepare classifies shell-pair
 /// distributions and builds complementary near/far interaction tables;
 /// #j is called every SCF iteration with the current total density.
-class CfmmJ {
+class CfmmJ
+{
   public:
     /// @brief Own copies of the Cartesian engine shells and build parameters.
     /// @param shells     Cartesian AO shells (internal::IntegralWorkspace::shells layout);
@@ -49,17 +48,16 @@ class CfmmJ {
     ///                   default 1e-10.
     /// @throws std::invalid_argument on bad order/threshold; std::runtime_error
     ///         if shells is empty.
-    CfmmJ(const std::vector<native::Shell>& shells, int order, double threshold,
-          double schwarz_thr = 1e-10);
+    CfmmJ(const std::vector<native::Shell>& shells, int order, double threshold, double schwarz_thr = 1e-10);
 
     /// @brief Multipole truncation order p.
-    int order() const { return order_; }
+    [[nodiscard]] int order() const { return order_; }
 
     /// @brief Extent threshold ε_thr (dimensionless).
-    double threshold() const { return threshold_; }
+    [[nodiscard]] double threshold() const { return threshold_; }
 
     /// @brief Number of retained shell-pair product distributions.
-    int n_distributions() const { return static_cast<int>(dists_.size()); }
+    [[nodiscard]] int n_distributions() const { return static_cast<int>(dists_.size()); }
 
     /// @brief One-time: build product distributions, extents, near/far tables.
     ///
@@ -83,29 +81,23 @@ class CfmmJ {
     /// For an s|s pair this equals ⟨χ_i|χ_j⟩ (the 0-th multipole moment about
     /// the product centre). Used by unit tests.
     /// @param d Distribution index in [0, n_distributions).
-    double unit_monopole(int d) const;
-
-    /// @brief Product-distribution centre of distribution d [Bohr].
-    Vec3 distribution_center(int d) const;
+    [[nodiscard]] double unit_monopole(int d) const;
 
     /// @brief True if distribution d is pure s|s (far-field eligible).
-    bool distribution_spherical(int d) const;
+    [[nodiscard]] bool distribution_spherical(int d) const;
 
     /// @brief Near-field (direct ERI) canonical distribution-pair list.
-    const std::vector<std::pair<int, int>>& near_pairs() const {
-        return near_pairs_;
-    }
+    [[nodiscard]] const std::vector<std::pair<int, int>>& near_pairs() const { return near_pairs_; }
 
     /// @brief Far-field (multipole) canonical distribution-pair list.
-    const std::vector<std::pair<int, int>>& far_pairs() const {
-        return far_pairs_;
-    }
+    [[nodiscard]] const std::vector<std::pair<int, int>>& far_pairs() const { return far_pairs_; }
 
     /// @brief AO indices (i ≥ j) of distribution d.
-    std::pair<int, int> distribution_aos(int d) const;
+    [[nodiscard]] std::pair<int, int> distribution_aos(int d) const;
 
   private:
-    struct Dist {
+    struct Dist
+    {
         int i = 0;              ///< AO index i (i ≥ j)
         int j = 0;              ///< AO index j
         double schwarz = 0;     ///< √(ij|ij) [Hartree^{1/2}]
@@ -131,7 +123,4 @@ class CfmmJ {
     bool prepared_ = false;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

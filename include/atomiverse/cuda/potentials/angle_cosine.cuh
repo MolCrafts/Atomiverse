@@ -1,9 +1,8 @@
 /// @file cuda/potentials/angle_cosine.cuh
-/// @brief LAMMPS-style AngleCosine — V = K(1 + cos θ) (CUDA).
+/// @brief AngleCosine — V = K(1 + cos θ) (CUDA).
 ///
-/// Port of LAMMPS `src/MOLECULE/angle_cosine.cpp` (Sandia, GPL; checkout
-/// SHA e8c4c278a8). Same per-tuple law as `cpu::AngleCosine`
-/// (`core/angle_cosine.h`). CUDA-free header.
+/// Same per-tuple law as `cpu::AngleCosine` (`core/angle_cosine.h`). CUDA-free
+/// header.
 #pragma once
 
 #include <memory>
@@ -12,8 +11,8 @@
 
 #include "atomiverse/cuda/potentials/angle.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV::cuda
+{
 
 /// @brief Cosine angle style \(V = K(1+\cos\theta)\), per angle type.
 ///
@@ -22,17 +21,20 @@ namespace cuda {
 /// `SystemScalars::energy` / `stress` only on steps that request them.
 /// Graph-capturable: the launch depends on build-time state and the step's
 /// energy/virial requests only.
-class AngleCosine : public Angle {
+class AngleCosine : public Angle
+{
   public:
     /// @param K Angle stiffness per angle type [eV]. Non-empty, finite.
     /// @throws std::invalid_argument on an empty or non-finite K.
     explicit AngleCosine(std::vector<double> K);
     ~AngleCosine() override;
+    AngleCosine(const AngleCosine&) = delete;
+    AngleCosine& operator=(const AngleCosine&) = delete;
     AngleCosine(AngleCosine&&) noexcept;
     AngleCosine& operator=(AngleCosine&&) noexcept;
 
-    std::string name() const override { return "cosine_angle"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "cosine_angle"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     /// @brief Upload K and check every angle type against it (one D2H of the
     ///        angle types, at build only).
@@ -49,5 +51,4 @@ class AngleCosine : public Angle {
     std::unique_ptr<State> state_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

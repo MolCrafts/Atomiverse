@@ -1,7 +1,0 @@
-chapter = "dft.md"
-label = "Molecular Tkatchenko–Scheffler dispersion"
-scope = "Isolated H, C, O with RHF/STO-3G densities, neutral Hirshfeld volumes and analytic relaxed forces."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Public C++ replay in regressions/scf/dispersion/molecular-ts against archived PySCF, HORTON and libMBD pins. Native timing via scf.ts-cpu and scf.ts-cuda."

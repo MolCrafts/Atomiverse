@@ -15,18 +15,23 @@ using namespace ATV;
 
 // Dummy component for testing
 
-class DummyComponent : public cuda::Component {
+namespace
+{
+class DummyComponent : public cuda::Component
+{
   public:
-    DummyComponent(std::string n) : name_(std::move(n)) {}
+    explicit DummyComponent(std::string n) : name_(std::move(n)) {}
 
-    std::string name() const override { return name_; }
-    void launch(const cuda::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return name_; }
+    void launch(const cuda::LaunchContext& /*ctx*/) override {}
 
   private:
     std::string name_;
 };
+} // namespace
 
-TEST(PlanBuilder, BuildPlacesOperationInItsSlotOnHost) {
+TEST(PlanBuilder, BuildPlacesOperationInItsSlotOnHost)
+{
     // Plan builds on host with no CUDA API calls.
     DummyComponent comp("test");
     PlanBuilder<cuda::Component> builder;
@@ -38,7 +43,8 @@ TEST(PlanBuilder, BuildPlacesOperationInItsSlotOnHost) {
     EXPECT_EQ(plan.slots[0].ops[0].component->name(), "test");
 }
 
-TEST(PlanBuilder, BuildOrdersOperationsOfOneSlotByOrder) {
+TEST(PlanBuilder, BuildOrdersOperationsOfOneSlotByOrder)
+{
     DummyComponent b("B");
     DummyComponent a("A");
 
@@ -54,10 +60,10 @@ TEST(PlanBuilder, BuildOrdersOperationsOfOneSlotByOrder) {
     EXPECT_EQ(slot.ops[1].component->name(), "B");
 }
 
-TEST(PlanBuilder, BuildRejectsOutOfRangeSlot) {
+TEST(PlanBuilder, BuildRejectsOutOfRangeSlot)
+{
     DummyComponent comp("bad");
     PlanBuilder<cuda::Component> builder;
     builder.add({999, 0, &comp});
-    EXPECT_THROW(builder.build(ATV::slot_count<md::Phase>()),
-                 std::runtime_error);
+    EXPECT_THROW(builder.build(ATV::slot_count<md::Phase>()), std::runtime_error);
 }

@@ -7,6 +7,7 @@
 
 #ifdef ATV_HAS_FEM
 
+#include "bind_modules.h"
 #include "molpy_frame_bridge.h"
 #include "result_array.h"
 
@@ -20,13 +21,14 @@
 
 #include "atomiverse/cpu/finite_element/molpy_exchange.h"
 #include "atomiverse/cpu/finite_element/static_problem.h"
+#include "atomiverse/cpu/finite_element/thin_shell.h"
 
 namespace fem = ATV::cpu::fem;
 
-void bind_fem(nb::module_& m) {
+void bind_fem(nb::module_& m)
+{
     nb::class_<fem::Element>(m, "_Element")
-        .def("order", &fem::Element::order,
-             "Degree up to which every polynomial is reproduced.")
+        .def("order", &fem::Element::order, "Degree up to which every polynomial is reproduced.")
         .def(
             "nodes",
             [](const fem::Element& self) {
@@ -41,7 +43,8 @@ void bind_fem(nb::module_& m) {
             "faces",
             [](const fem::Element& self) {
                 std::vector<std::vector<std::pair<int, double>>> faces;
-                for (const fem::Face& face : self.faces()) {
+                for (const fem::Face& face : self.faces())
+                {
                     auto& nodes = faces.emplace_back();
                     for (const auto& [node, share] : face)
                         nodes.emplace_back(node, share);
@@ -50,11 +53,12 @@ void bind_fem(nb::module_& m) {
             },
             "The nodes on each boundary face, as (node, share of a uniform "
             "flux) pairs.");
-    nb::class_<fem::LinearSegment, fem::Element>(
-        m, "LinearSegment", "Two nodes on a line; the gradient is constant.")
+    nb::class_<fem::LinearSegment, fem::Element>(m, "LinearSegment", "Two nodes on a line; the gradient is constant.")
         .def(nb::init<>());
-    nb::class_<fem::LinearTetrahedron, fem::Element>(
-        m, "LinearTetrahedron", "Four nodes; the gradient is constant.")
+    nb::class_<fem::LinearTriangle, fem::Element>(
+        m, "LinearTriangle", "Three corners with constant surface gradients and equal shares of each edge.")
+        .def(nb::init<>());
+    nb::class_<fem::LinearTetrahedron, fem::Element>(m, "LinearTetrahedron", "Four nodes; the gradient is constant.")
         .def(nb::init<>());
     nb::class_<fem::QuadraticTetrahedron, fem::Element>(
         m, "QuadraticTetrahedron",
@@ -66,34 +70,48 @@ void bind_fem(nb::module_& m) {
         "Twenty nodes: those of a LinearHexahedron, then the edge middles "
         "around the bottom, around the top and up the sides.")
         .def(nb::init<>());
+    nb::enum_<fem::HexahedronStrain>(m, "HexahedronStrain", "Strain interpolation for LinearHexahedron.")
+        .value("Standard", fem::HexahedronStrain::Standard)
+        .value("Enhanced", fem::HexahedronStrain::Enhanced);
     nb::class_<fem::LinearHexahedron, fem::Element>(
         m, "LinearHexahedron",
         "Eight nodes: around the bottom face, then around the top face (the "
-        "order of VTK). The shares of a face are those of a parallelogram.")
-        .def(nb::init<>());
+        "order of VTK). The shares of a face are those of a parallelogram. "
+        "Standard is the default. Enhanced reduces bending stiffness from shear locking "
+        "and requires Elasticity (displacements in m, forces in N).")
+        .def(nb::init<fem::HexahedronStrain>(), nb::arg("strain") = fem::HexahedronStrain::Standard)
+        .def_prop_ro("strain", &fem::LinearHexahedron::strain, "Strain interpolation chosen at construction.");
 
     nb::class_<fem::WeakForm>(m, "_WeakForm");
-    nb::class_<fem::Elasticity, fem::WeakForm>(
-        m, "Elasticity",
-        "Small-strain isotropic elasticity. Unknowns: ux, uy, uz [m]; loads: "
-        "forces [N].")
-        .def(nb::init<double, double>(), nb::arg("youngs_modulus"),
-             nb::arg("poisson_ratio"));
-    nb::class_<fem::AxialBar, fem::WeakForm>(
-        m, "AxialBar",
-        "A straight bar along x that only stretches, for LinearSegment. "
-        "Unknown: ux [m]; load: force [N]. axial_stiffness is Young's modulus "
-        "times cross-section [N].")
+    nb::class_<fem::Elasticity, fem::WeakForm>(m, "Elasticity",
+                                               "Small-strain isotropic elasticity. Unknowns: ux, uy, uz [m]; loads: "
+                                               "forces [N].")
+        .def(nb::init<double, double>(), nb::arg("youngs_modulus"), nb::arg("poisson_ratio"));
+    nb::class_<fem::ThinShell, fem::WeakForm>(
+        m, "ThinShell",
+        "Isotropic membrane and Kirchhoff bending on LinearTriangle parallel to xy. "
+        "Young's modulus [Pa] and thickness [m] must be positive, -1 < poisson_ratio < 0.5. "
+        "Apply forces [N] to ux, uy, uz and moments [N m] to slope_x, slope_y, the positive derivatives of uz. "
+        "StaticProblem requires at least one held node for each slope even when uz supports prevent rigid tilts. "
+        "Fully free slopes are unsupported.")
+        .def(nb::init<double, double, double>(), nb::arg("youngs_modulus"), nb::arg("poisson_ratio"),
+             nb::arg("thickness"))
+        .def_prop_ro("youngs_modulus", &fem::ThinShell::youngs_modulus, "Young's modulus [Pa].")
+        .def_prop_ro("poisson_ratio", &fem::ThinShell::poisson_ratio, "Poisson's ratio [dimensionless].")
+        .def_prop_ro("thickness", &fem::ThinShell::thickness, "Full shell thickness [m].");
+    nb::class_<fem::AxialBar, fem::WeakForm>(m, "AxialBar",
+                                             "A straight bar along x that only stretches, for LinearSegment. "
+                                             "Unknown: ux [m]; load: force [N]. axial_stiffness is Young's modulus "
+                                             "times cross-section [N].")
         .def(nb::init<double>(), nb::arg("axial_stiffness"));
-    nb::class_<fem::Conduction, fem::WeakForm>(
-        m, "Conduction",
-        "Steady heat conduction. Unknown: temperature [K]; load: heat flow "
-        "[W].")
+    nb::class_<fem::Conduction, fem::WeakForm>(m, "Conduction",
+                                               "Steady heat conduction. Unknown: temperature [K]; load: heat flow "
+                                               "[W].")
         .def(nb::init<double>(), nb::arg("conductivity"));
 
     nb::class_<fem::LinearSolver>(m, "_LinearSolver");
-    nb::class_<fem::ConjugateGradient, fem::LinearSolver>(
-        m, "ConjugateGradient", "Jacobi-preconditioned conjugate gradient.")
+    nb::class_<fem::ConjugateGradient, fem::LinearSolver>(m, "ConjugateGradient",
+                                                          "Jacobi-preconditioned conjugate gradient.")
         .def(nb::init<double, int>(), nb::arg("tol"), nb::arg("max_iter"));
     nb::class_<fem::BandCholesky, fem::LinearSolver>(
         m, "BandCholesky",
@@ -101,17 +119,11 @@ void bind_fem(nb::module_& m) {
         "so number the nodes along the longest side.")
         .def(nb::init<>());
 
-    nb::class_<fem::StaticProblem>(
-        m, "StaticProblem",
-        "A linear static problem K u = f on the mesh of a molpy.Frame.")
-        .def(nb::init<double>(), nb::arg("tol") = 1e-6,
-             "tol is the largest relative residual accepted from a solver.")
-        .def("set_element", &fem::StaticProblem::set_element,
-             nb::arg("element"))
-        .def("set_weak_form", &fem::StaticProblem::set_weak_form,
-             nb::arg("weak_form"))
-        .def("set_linear_solver", &fem::StaticProblem::set_linear_solver,
-             nb::arg("linear_solver"))
+    nb::class_<fem::StaticProblem>(m, "StaticProblem", "A linear static problem K u = f on the mesh of a molpy.Frame.")
+        .def(nb::init<double>(), nb::arg("tol") = 1e-6, "tol is the largest relative residual accepted from a solver.")
+        .def("set_element", &fem::StaticProblem::set_element, nb::arg("element"))
+        .def("set_weak_form", &fem::StaticProblem::set_weak_form, nb::arg("weak_form"))
+        .def("set_linear_solver", &fem::StaticProblem::set_linear_solver, nb::arg("linear_solver"))
         .def(
             "run",
             [](const fem::StaticProblem& self, nb::object frame_obj) {

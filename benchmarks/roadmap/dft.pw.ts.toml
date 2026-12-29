@@ -1,7 +1,0 @@
-chapter = "dft.md"
-label = "Self-consistent periodic Tkatchenko–Scheffler dispersion"
-scope = "Restricted Gamma PBE, Fermi–Dirac occupations, asymmetric Si3 with NLCC."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Public PW energy, forces, stress and site volumes have paired QE 7.6 pins in regressions/pw/ts-dispersion. No live accuracy row exists."

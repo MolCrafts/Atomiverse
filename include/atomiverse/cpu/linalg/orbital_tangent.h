@@ -3,29 +3,13 @@
 ///        projection, and Löwdin re-orthonormalization of an occupied
 ///        coefficient block under a non-unit overlap metric `S`.
 ///
-/// **Why a metric appears at all.** Atom-centred basis functions are not
-/// mutually orthogonal, so their overlap matrix `S` (entries
-/// \(S_{\mu\nu} = \int \chi_\mu^{*}\chi_\nu\,d\mathbf{r}\), dimensionless,
-/// symmetric/Hermitian and positive definite) is not the identity. Orbitals
-/// expanded in such a basis are orthonormal only in the sense
-/// `C^T S C = I` (real coefficients, Γ-point — the single \(k = 0\) sampling
-/// point of a periodic cell) or `C† S C = I` (complex Bloch states at a sampled
-/// reciprocal-space wavevector \(k\), with `†` the conjugate transpose). Here
-/// `C` is the [nb x no] coefficient block, `nb` = number of basis functions,
-/// `no` = number of occupied (or otherwise active) orbitals. Everything in this
-/// header is one piece of the algebra of that constraint surface: the projector
-/// onto its tangent directions, the constrained gradient of the band energy,
-/// and the projection back onto it after roundoff.
-///
-/// Method-agnostic dense algebra — no method, basis or unit system is assumed.
-/// Consumed today by the GPW orbital-transformation (OT) minimizer
-/// (`cpu/gpw/internal/ot.h`, which adds the OT parameterization, the
-/// preconditioners and the fixed-H minimizers on top of these) and by the
-/// Car–Parrinello electronic propagators `cpu::electronic::Cpmd` /
-/// `cpu::electronic::CpmdCplx`, which integrate the same constrained manifold
-/// in time. (`cpu::electronic::XlBomd` does **not** use these primitives: it
-/// propagates a density matrix and never touches the overlap metric.) Extracted
-/// from `cpu/gpw/internal/ot` so a propagator needs no GPW dependency.
+/// Atom-centred basis functions are not mutually orthogonal: their overlap matrix `S` (entries
+/// \(S_{\mu\nu} = \int \chi_\mu^{*}\chi_\nu\,d\mathbf{r}\), dimensionless, Hermitian, positive
+/// definite) is not the identity. Orbitals are orthonormal in the sense `C^T S C = I` (real, Γ point)
+/// or `C† S C = I` (complex Bloch states at a k-point), with `C` the [nb x no] coefficient block,
+/// `nb` the number of basis functions and `no` the number of occupied orbitals. This header holds the
+/// projector onto the tangent directions of that constraint, the constrained gradient of the band
+/// energy, and the projection back onto the constraint. No method, basis or unit system is assumed.
 ///
 /// References:
 ///   - VandeVondele & Hutter, J. Chem. Phys. 118, 4365 (2003)
@@ -46,21 +30,15 @@
 #include "atomiverse/cpu/linalg/eigensolve.h" // eigh_hermitian
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV {
-namespace cpu {
-namespace linalg {
+namespace ATV::cpu::linalg
+{
 
 /// @brief Apply a scalar function through a symmetric eigendecomposition:
 ///        `f(G) = V diag(f(θ)) V^T` for `G = V diag(θ) V^T`.
 ///
-/// A *matrix function* is defined by acting on the spectrum: eigendecompose the
-/// symmetric input `G` into eigenvalues θ (a vector of length n, ascending) and
-/// orthonormal eigenvectors `V` (columns), apply the scalar `f` to each θ, and
-/// reassemble. This is how `cos(U)`, `sinc(U)`, `M^{-1}` and `M^{-1/2}` are
-/// formed on the small symmetric blocks of the OT manifold — `x^T S x` and
-/// `C^T S C` (dimensionless overlap blocks), `T + S` and `H + a S` (the
-/// preconditioner blocks in `cpu/gpw/internal/ot.h`).
-/// Header-inline free math with no owning type.
+/// The spectral definition: eigendecompose `G` into eigenvalues θ (ascending) and orthonormal
+/// eigenvectors `V` (columns), apply `f` to each θ, and reassemble. Forms `cos(U)`, `sinc(U)`,
+/// `M^{-1}` and `M^{-1/2}` on small symmetric blocks.
 ///
 /// @param G Real symmetric matrix [n x n] (units are matrix-dependent:
 ///          dimensionless for overlap blocks, Hartree for Hamiltonian blocks).
@@ -72,7 +50,8 @@ namespace linalg {
 ///          `f(θ_k)` is finite; a callable may throw.
 /// @return `V diag(f(θ)) V^T` [n x n], units of `f`'s result.
 template <typename F>
-inline RealMatrix sym_function(const RealMatrix& G, F f) {
+inline RealMatrix sym_function(const RealMatrix& G, F f)
+{
     auto [theta, V] = xt::linalg::eigh(G);
     const std::size_t n = theta.size();
     RealMatrix D = xt::zeros<double>({n, n});
@@ -98,21 +77,26 @@ inline RealMatrix sym_function(const RealMatrix& G, F f) {
 /// @throws std::runtime_error when the underlying `eigh_hermitian` (LAPACK
 ///         zheevd) fails.
 template <typename F>
-inline CplxMatrix herm_function(const CplxMatrix& G, F f) {
+inline CplxMatrix herm_function(const CplxMatrix& G, F f)
+{
     std::vector<double> theta;
     CplxMatrix V;
     eigh_hermitian(G, theta, V);
     const int n = static_cast<int>(theta.size());
     CplxMatrix out = xt::zeros<std::complex<double>>({n, n});
     for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
+    {
+        for (int j = 0; j < n; ++j)
+        {
             std::complex<double> s(0, 0);
-            for (int k = 0; k < n; ++k) {
+            for (int k = 0; k < n; ++k)
+            {
                 const double fk = f(theta[static_cast<std::size_t>(k)]);
                 s += V(i, k) * fk * std::conj(V(j, k));
             }
             out(i, j) = s;
         }
+    }
     return out;
 }
 
@@ -145,8 +129,7 @@ CplxMatrix c_dagger_mul(const CplxMatrix& A, const CplxMatrix& B);
 /// @param S Overlap matrix [nb x nb] (dimensionless).
 /// @param d Unconstrained direction [nb x no] (units of `d`).
 /// @return S-tangent direction [nb x no], units of `d`.
-RealMatrix s_tangent(const RealMatrix& C, const RealMatrix& S,
-                     const RealMatrix& d);
+RealMatrix s_tangent(const RealMatrix& C, const RealMatrix& S, const RealMatrix& d);
 
 /// @brief Projected band-energy gradient `g = (I - S C C^T)(2·occ·H C)`.
 ///
@@ -160,7 +143,7 @@ RealMatrix s_tangent(const RealMatrix& C, const RealMatrix& S,
 /// This is the self-consistent-field (SCF) error vector: `||g|| -> 0` at the
 /// self-consistent ground state of a gapped system, where
 /// `H C = S C (C^T H C)` holds — substituting it makes the two terms cancel
-/// identically. Closed-shell default `occ=2` recovers the historical factor 4;
+/// identically. The closed-shell default `occ=2` gives the factor 4;
 /// unrestricted Kohn–Sham (UKS) spin channels use `occ=1` (single occupation,
 /// `P = C C^T`).
 ///
@@ -170,8 +153,7 @@ RealMatrix s_tangent(const RealMatrix& C, const RealMatrix& S,
 /// @param C Occupied coefficients [nb x no] (dimensionless), `C^T S C = I`.
 /// @param occ Orbital occupation (dimensionless; 2 closed-shell, 1 per UKS spin).
 /// @return Gradient [nb x no] [Hartree].
-RealMatrix band_gradient(const RealMatrix& H, const RealMatrix& S,
-                         const RealMatrix& C, double occ = 2.0);
+RealMatrix band_gradient(const RealMatrix& H, const RealMatrix& S, const RealMatrix& C, double occ = 2.0);
 
 /// @brief Re-orthonormalize occupied coefficients so `C^T S C = I` (Löwdin).
 ///
@@ -200,8 +182,7 @@ RealMatrix lowdin_orthonormalize(const RealMatrix& C, const RealMatrix& S);
 /// @param S Hermitian overlap [nb x nb] (dimensionless).
 /// @param d Unconstrained direction [nb x no] (units of `d`).
 /// @return S-tangent direction [nb x no] satisfying `C† S t = 0`, units of `d`.
-CplxMatrix s_tangent_k(const CplxMatrix& C, const CplxMatrix& S,
-                       const CplxMatrix& d);
+CplxMatrix s_tangent_k(const CplxMatrix& C, const CplxMatrix& S, const CplxMatrix& d);
 
 /// @brief Projected band-energy gradient `g = (I − S C C†)(2·occ·H C)` at one
 ///        sampled k-point — the Bloch twin of `band_gradient` (see it for the
@@ -211,28 +192,7 @@ CplxMatrix s_tangent_k(const CplxMatrix& C, const CplxMatrix& S,
 /// @param C Occupied coefficients [nb x no] (dimensionless), `C† S C = I`.
 /// @param occ Closed-shell band occupation (dimensionless, default 2).
 /// @return Gradient [nb x no] [Hartree].
-CplxMatrix band_gradient_k(const CplxMatrix& H, const CplxMatrix& S,
-                           const CplxMatrix& C, double occ = 2.0);
-
-/// @brief Projected gradient with **non-uniform** band occupations \(f_i\).
-///
-/// For \(P = C \mathrm{diag}(f) C^\dagger\) the band-energy derivative is
-/// \(2 H C f\) (column \(i\) scaled by \(f_i\)); project off the S-occupied
-/// subspace. This is the scalar `occ` overload with a per-column occupation:
-/// setting every \(f_i = \mathrm{occ}\) reproduces it exactly. Used by multi-k
-/// OT with *metallic smearing* — replacing the sharp occupied/empty step by a
-/// smooth occupation function so that bands crossing the Fermi level do not make
-/// the energy discontinuous, either Fermi–Dirac (FD) or Methfessel–Paxton (MP).
-///
-/// @param H Kohn–Sham matrix at one k [nb x nb] [Hartree], Hermitian.
-/// @param S Hermitian overlap [nb x nb] (dimensionless).
-/// @param C Active coefficients [nb x no] (dimensionless), `C† S C = I`.
-/// @param f Band occupations [no] (dimensionless), closed-shell form
-///          \(f_i \in [0,2]\); entries beyond `f.size()` count as 0, which
-///          zeroes those gradient columns.
-/// @return Gradient [nb x no] [Hartree].
-CplxMatrix band_gradient_k(const CplxMatrix& H, const CplxMatrix& S,
-                           const CplxMatrix& C, const std::vector<double>& f);
+CplxMatrix band_gradient_k(const CplxMatrix& H, const CplxMatrix& S, const CplxMatrix& C, double occ = 2.0);
 
 /// @brief Löwdin re-orthonormalize so `C† S C = I`:
 ///        `C <- C (C† S C)^{-1/2}`, the Bloch twin of `lowdin_orthonormalize`.
@@ -243,6 +203,4 @@ CplxMatrix band_gradient_k(const CplxMatrix& H, const CplxMatrix& S,
 ///         (≤ 1e-16) — the basis has gone linearly dependent; no fallback value.
 CplxMatrix lowdin_orthonormalize_k(const CplxMatrix& C, const CplxMatrix& S);
 
-} // namespace linalg
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::linalg

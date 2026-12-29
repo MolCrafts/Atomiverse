@@ -8,20 +8,23 @@
 
 #include "atomiverse/cuda/potentials/bond.cuh"
 
-namespace ATV {
-namespace cuda {
+namespace ATV::cuda
+{
 
-class BondFene : public Bond {
+class BondFene : public Bond
+{
   public:
     /// @param K  Spring constants per bond type [eV/Å²].
     /// @param R0 Maximum extensions per bond type [Å].
     BondFene(std::vector<double> K, std::vector<double> R0);
     ~BondFene() override;
+    BondFene(const BondFene&) = delete;
+    BondFene& operator=(const BondFene&) = delete;
     BondFene(BondFene&&) noexcept;
     BondFene& operator=(BondFene&&) noexcept;
 
-    std::string name() const override { return "fene_bond"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "fene_bond"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
@@ -35,5 +38,4 @@ class BondFene : public Bond {
     std::unique_ptr<State> state_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

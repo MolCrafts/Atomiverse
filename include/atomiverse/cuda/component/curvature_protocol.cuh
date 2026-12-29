@@ -19,14 +19,15 @@
 #include <cstdint>
 #include <vector>
 
-namespace ATV {
-namespace cuda {
+namespace ATV::cuda
+{
 
 struct LaunchContext;
 
 /// @brief Device rows a `CurvatureSource` reads and accumulates into
 ///        (frame-row indexed, owned rows [0, `n`)).
-struct CurvatureRows {
+struct CurvatureRows
+{
     int n = 0; ///< Owned rows.
     /// The vector field \(u\) the Hessian is applied to [eV/Å].
     const double* ux = nullptr;
@@ -46,7 +47,8 @@ struct CurvatureRows {
 };
 
 /// @brief A force term that supplies the second derivatives of its energy.
-class CurvatureSource {
+class CurvatureSource
+{
   public:
     virtual ~CurvatureSource() = default;
 
@@ -58,13 +60,13 @@ class CurvatureSource {
     /// walk exactly the interactions its force walk does.
     /// @param ctx  Launch context of the calling component.
     /// @param rows Accumulators (see `CurvatureRows`).
-    virtual void add_curvature(const LaunchContext& ctx,
-                               const CurvatureRows& rows) = 0;
+    virtual void add_curvature(const LaunchContext& ctx, const CurvatureRows& rows) = 0;
 };
 
 /// @brief A force term that is not part of the interaction potential (an
 ///        applied field): excluded from the configurational temperature.
-class ExternalDrive {
+class ExternalDrive
+{
   public:
     virtual ~ExternalDrive() = default;
 
@@ -72,28 +74,25 @@ class ExternalDrive {
     /// @param ctx      Launch context (frame columns, stream).
     /// @param n        Owned rows.
     /// @param fx,fy,fz Device force rows to subtract from [eV/Å].
-    virtual void subtract_drive_force(const LaunchContext& ctx, int n,
-                                      double* fx, double* fy,
-                                      double* fz) const = 0;
+    virtual void subtract_drive_force(const LaunchContext& ctx, int n, double* fx, double* fy, double* fz) const = 0;
 
     /// @brief Changes whenever `subtract_drive_force` would enqueue different
     ///        kernel arguments; a consumer folds it into its `graph_epoch()`.
-    virtual std::uint64_t drive_epoch() const { return 0; }
+    [[nodiscard]] virtual std::uint64_t drive_epoch() const { return 0; }
 };
 
 /// @brief A component that needs every curvature source and drive of its
 ///        run (configurational temperature / thermostat).
-class CurvatureConsumer {
+class CurvatureConsumer
+{
   public:
     virtual ~CurvatureConsumer() = default;
 
     /// @brief Receive the run's force terms, before any component build.
     /// @param sources Every force term's curvature (non-owning).
     /// @param drives  Every external drive (non-owning).
-    virtual void
-    set_curvature_terms(std::vector<CurvatureSource*> sources,
-                        std::vector<const ExternalDrive*> drives) = 0;
+    virtual void set_curvature_terms(std::vector<CurvatureSource*> sources,
+                                     std::vector<const ExternalDrive*> drives) = 0;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

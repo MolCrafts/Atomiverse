@@ -9,11 +9,13 @@
 #include "atomiverse/cpu/bias/collective_variable.h"
 #include "atomiverse/cpu/component/bias.h"
 
-namespace ATV {
-namespace cpu {
-namespace bias {
+namespace ATV::cpu::bias
+{
 
-namespace internal {
+class RmsdCV;
+
+namespace internal
+{
 struct Tuple;
 }
 
@@ -21,38 +23,38 @@ struct Tuple;
 ///
 /// Well-tempered height: \(h_k = h_0 \exp(-V(s_k)/((γ-1)k_B T))\).
 /// Deposit on production calls 1 + pace, 1 + 2 pace, ... . Setup and trials only read history.
-class Metadynamics1D : public cpu::Bias {
+class Metadynamics1D : public cpu::Bias
+{
   public:
     /// @brief Bias a single CV in top-level, single-rank MD only.
     /// @param cv Owned collective variable.
     /// @param height Initial hill height h0 [run energy units].
-    /// @param sigma Hill width [CV unit].
+    /// @param sigma Hill width [CV unit]. For RMSD use whole tagged coordinates and a run length unit of Å.
     /// @param temperature T [K] for well-tempered factor.
     /// @param bias_factor γ ≥ 1 (well-tempered; γ=1 → non-WT constant height).
     /// @param pace Deposit one hill every this many launches (≥ 1).
-    Metadynamics1D(std::unique_ptr<CollectiveVariable> cv, double height,
-                   double sigma, double temperature, double bias_factor = 10.0,
-                   int pace = 10);
+    Metadynamics1D(std::unique_ptr<CollectiveVariable> cv, double height, double sigma, double temperature,
+                   double bias_factor = 10.0, int pace = 10);
 
-    std::string name() const override { return "metadynamics_1d"; }
+    [[nodiscard]] std::string name() const override { return "metadynamics_1d"; }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
     /// @return Number of hills since the last build.
-    std::size_t n_hills() const { return hills_.size(); }
+    [[nodiscard]] std::size_t n_hills() const { return hills_.size(); }
     /// @return Most recent coordinate in CV units.
-    double last_cv() const { return last_cv_; }
+    [[nodiscard]] double last_cv() const { return last_cv_; }
     /// @return Bias including any new hill in run energy units.
-    double last_bias_energy() const { return last_u_; }
+    [[nodiscard]] double last_bias_energy() const { return last_u_; }
 
   private:
-    using Compact = internal::Tuple (*)(const CollectiveVariable&, const Frame&,
-                                        bool);
+    using Compact = internal::Tuple (*)(const CollectiveVariable&, const Frame&, bool);
+    const RmsdCV* rmsd_ = nullptr;
     Compact compact_ = nullptr;
-    bool requires_md_history() const override { return true; }
+    [[nodiscard]] bool requires_md_history() const override { return true; }
     void reserve_history(BigInt launches) override;
-    void invalidate_inputs(InputChange, const BuildContext&) override;
+    void invalidate_inputs(InputChange /*unused*/, const BuildContext& /*ctx*/) override;
 
     std::unique_ptr<CollectiveVariable> cv_;
     double h0_ = 0;
@@ -61,7 +63,8 @@ class Metadynamics1D : public cpu::Bias {
     double gamma_ = 10;
     int pace_ = 10;
     BigInt step_ = 0;
-    struct Hill {
+    struct Hill
+    {
         double center, height;
     };
     std::vector<Hill> hills_;
@@ -70,6 +73,4 @@ class Metadynamics1D : public cpu::Bias {
     double last_u_ = 0;
 };
 
-} // namespace bias
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::bias

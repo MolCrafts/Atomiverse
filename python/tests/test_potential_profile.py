@@ -5,15 +5,15 @@ import gc
 import molpy
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse import NeighborList, PairLJCut
+import atomiverse as atv
 from atomiverse._binding import _cpp
-from atomiverse.md import FixEfield, MD, PotentialProfile
+from atomiverse.md import MD, FixEfield, PotentialProfile
 from atomiverse.md.integrator import VelocityVerlet
+from atomiverse.neighbor import NeighborList
 
 
 @pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
@@ -53,9 +53,7 @@ def capacitor(unboxed_capacitor):
     return frame
 
 
-@pytest.mark.parametrize(
-    "style, gap", [("metal", 1.8095128179806), ("lj", 0.12566370614359174)]
-)
+@pytest.mark.parametrize("style, gap", [("metal", 1.8095128179806), ("lj", 0.12566370614359174)])
 def test_run_samples_uniform_slabs(capacitor, style, gap, device):
     capacitor.meta["units_style"] = style
     profile = PotentialProfile(n_bins=20, z_min=0.0, z_max=20.0)
@@ -70,16 +68,7 @@ def test_run_samples_uniform_slabs(capacitor, style, gap, device):
     rho = np.zeros(20)
     rho[[5, 14]] = [0.01, -0.01]
     field = gap * (left.clip(0, 1) - right.clip(0, 1))
-    psi = (
-        -gap
-        * (
-            left.clip(0) ** 2
-            - (left - 1).clip(0) ** 2
-            - right.clip(0) ** 2
-            + (right - 1).clip(0) ** 2
-        )
-        / 2
-    )
+    psi = -gap * (left.clip(0) ** 2 - (left - 1).clip(0) ** 2 - right.clip(0) ** 2 + (right - 1).clip(0) ** 2) / 2
     assert [profile.z_center(i) for i in range(20)] == list(z)
     for sign in (1, -1):
         capacitor["atoms"].insert("charge", np.array([sign, -sign], dtype=float))
@@ -107,7 +96,7 @@ def test_run_requires_explicit_charges(capacitor, device):
     sim.set_integrator(VelocityVerlet(0.001))
     # Use a force source that has no charge requirement of its own.
     sim.set_neighbor(NeighborList(3.0))
-    sim.set_evaluator(PairLJCut(0.01, 1.0, 3.0))
+    sim.set_evaluator(atv.potentials.pair.LJCut(0.01, 1.0, 3.0))
     sim.set_observer(PotentialProfile(20, 0, 20))
     gc.collect()
     with pytest.raises(RuntimeError, match="charge"):

@@ -10,14 +10,12 @@
 
 using namespace ATV;
 
-TEST(PhysicalUnits, FromStyleGivesMolarEnergyAndElectricalDefinitions) {
+TEST(PhysicalUnits, FromStyleGivesMolarEnergyAndElectricalDefinitions)
+{
     const auto real = units::PhysicalUnits::from_style("real");
     const auto si = units::PhysicalUnits::from_style("si");
     const auto nano = units::PhysicalUnits::from_style("nano");
-    EXPECT_NEAR(units::convert(1., real.energy(), si.energy()),
-                4184. / units::avogadro, 1e-35);
-    EXPECT_NEAR(units::convert(1., real.pressure(), si.pressure()), 101325.,
-                1e-9);
-    EXPECT_NEAR(units::convert(1., nano.electric_field(), si.electric_field()),
-                1.e9, 1e-6);
+    EXPECT_NEAR(units::convert(1., real.energy(), si.energy()), 4184. / units::avogadro, 1e-35);
+    EXPECT_NEAR(units::convert(1., real.pressure(), si.pressure()), 101325., 1e-9);
+    EXPECT_NEAR(units::convert(1., nano.electric_field(), si.electric_field()), 1.e9, 1e-6);
 }

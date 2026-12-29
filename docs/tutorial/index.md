@@ -1,18 +1,17 @@
 # Principles and Practice
 
 This manual begins with physical questions and mathematical foundations,
-then develops small, interpretable Atomiverse calculations. The original
-Markdown files are the only authoritative textbook source.
+then develops small, interpretable Atomiverse calculations.
 
-Each **method-family** chapter has a **roadmap twin** — the status tables
-(CPU / CUDA / Notes). Foundations below have no roadmap page.
+Most method chapters have a **roadmap page** with the status tables
+(CPU / CUDA / Notes). The foundations have none.
 
-| Tutorial | Roadmap twin |
+| Tutorial | Roadmap page |
 | -------- | ------------ |
-| [HF](ch02-rhf.md), [open shell](ch03-open-shell.md), [basis](ch04-basis-sets.md), [SCF](ch18-scf-techniques.md) | [Hartree–Fock](../roadmap/hartree-fock.md) |
-| [KS DFT](ch05-kohn-sham-dft.md), [hybrids](ch06-hybrid-dft.md), [PW](ch08-plane-wave.md), [GPW](ch09-gpw.md) | [DFT](../roadmap/dft.md) |
+| [HF](ch02-rhf.md), [open shell](ch03-open-shell.md), [basis](ch04-basis-sets.md), [SCF](ch18-scf-techniques.md), [large systems](ch19-hf-large-systems.md) | [Hartree–Fock](../roadmap/hartree-fock.md) |
+| [KS DFT](ch05-kohn-sham-dft.md), [ROKS](methods/scf-roks.md), [hybrids](ch06-hybrid-dft.md), [PW](ch08-plane-wave.md), [GPW](ch09-gpw.md) | [DFT](../roadmap/dft.md) |
 | [Correlation](ch07-correlation.md) | [Post-Hartree–Fock](../roadmap/post-hf.md) |
-| [Electronic excitations](electronic-excitations.md) | [Excited States](../roadmap/excited-states.md) |
+| [Electronic excitations](electronic-excitations.md), [TDDFT](methods/scf-tddft.md) | [Excited States](../roadmap/excited-states.md) |
 | [Semiempirical](ch17-semiempirical-am1.md) | [Semiempirical](../roadmap/semiempirical.md) |
 | [Many-body](ch16-many-body-potentials.md), [classical MD](ch10-classical-md.md) | [Force Fields](../roadmap/force-fields.md) |
 | [MD](ch10-classical-md.md), [ensembles](ch11-ensembles.md), [vibrations](ch14-vibrations.md) | [Molecular Dynamics](../roadmap/molecular-dynamics.md) |
@@ -27,12 +26,10 @@ Read the [preface](preface.md) for scope and evidence conventions, and
 
 ## Reading order
 
-The old `chNN` filenames remain stable identifiers, not printed chapter
-numbers. New subjects use descriptive filenames.
+The groups are those of the site menu. The `chNN` filenames are stable
+identifiers, not chapter numbers.
 
-<!-- reading-order-start -->
-
-### Foundations (tutorial only)
+### Foundations
 
 | Order | Chapter |
 | --- | --- |
@@ -48,45 +45,50 @@ numbers. New subjects use descriptive filenames.
 | 5 | [Hartree–Fock Theory](ch02-rhf.md) |
 | 6 | [Open-Shell Systems](ch03-open-shell.md) |
 | 7 | [Self-Consistency](ch18-scf-techniques.md) |
+| 8 | [Efficient Electrostatics](ch19-hf-large-systems.md) |
 
 ### Density-functional theory
 
 | Order | Chapter |
 | --- | --- |
-| 8 | [Density Functional Theory](ch05-kohn-sham-dft.md) |
-| 9 | [Hybrid Functionals](ch06-hybrid-dft.md) |
-| 10 | [Plane Waves](ch08-plane-wave.md) |
-| 11 | [Gaussian and Plane Waves](ch09-gpw.md) |
+| 9 | [Density Functional Theory](ch05-kohn-sham-dft.md) |
+| 10 | [Restricted open-shell Kohn–Sham DFT (ROKS)](methods/scf-roks.md) |
+| 11 | [Hybrid Functionals](ch06-hybrid-dft.md) |
+| 12 | [Plane Waves](ch08-plane-wave.md) |
+| 13 | [Gaussian and Plane Waves](ch09-gpw.md) |
+| 14 | [GPW unrestricted Kohn–Sham (UKS)](methods/gpw-uks.md) |
 
-### Post-Hartree–Fock and response
-
-| Order | Chapter |
-| --- | --- |
-| 12 | [Electron Correlation](ch07-correlation.md) |
-| 13 | [Electronic Excitations](electronic-excitations.md) |
-| 14 | [Semiempirical Models](ch17-semiempirical-am1.md) |
-
-### Classical motion and force fields
+### Post-HF and response
 
 | Order | Chapter |
 | --- | --- |
-| 15 | [Molecular Dynamics](ch10-classical-md.md) |
-| 16 | [Statistical Ensembles](ch11-ensembles.md) |
-| 17 | [Many-Body Potentials](ch16-many-body-potentials.md) |
-| 18 | [Electrodes](electrodes.md) |
+| 15 | [Electron Correlation](ch07-correlation.md) |
+| 16 | [Electronic Excitations](electronic-excitations.md) |
+| 17 | [Linear-response TDDFT and spin-flip response](methods/scf-tddft.md) |
+| 18 | [Semiempirical Models](ch17-semiempirical-am1.md) |
 
-### Structure, sampling, measurement
+### Classical motion
 
 | Order | Chapter |
 | --- | --- |
-| 19 | [Geometry Optimization](ch12-geometry-optimization.md) |
-| 20 | [Sampling and Free Energy](sampling.md) |
-| 21 | [Trajectory Analysis](ch13-observables.md) |
-| 22 | [Molecular Vibrations](ch14-vibrations.md) |
-| 23 | [Charges and Multipoles](ch20-hf-properties-environment.md) |
-| 24 | [Molecules and Environment](molecular-environment.md) |
-| 25 | [Comparing Models](ch15-cross-method.md) |
-<!-- reading-order-end -->
+| 19 | [Molecular Dynamics](ch10-classical-md.md) |
+| 20 | [Statistical Ensembles](ch11-ensembles.md) |
+| 21 | [Many-Body Potentials](ch16-many-body-potentials.md) |
+| 22 | [Electrodes](electrodes.md) |
+| 23 | [Constant-charge electrodes](methods/md-constant-charge.md) |
+| 24 | [Electrode observables](methods/md-electrode-observables.md) |
+
+### Structure and sampling
+
+| Order | Chapter |
+| --- | --- |
+| 25 | [Geometry Optimization](ch12-geometry-optimization.md) |
+| 26 | [Sampling and Free Energy](sampling.md) |
+| 27 | [Trajectory Analysis](ch13-observables.md) |
+| 28 | [Molecular Vibrations](ch14-vibrations.md) |
+| 29 | [Charges and Multipoles](ch20-hf-properties-environment.md) |
+| 30 | [Molecules and Environment](molecular-environment.md) |
+| 31 | [Comparing Models](ch15-cross-method.md) |
 
 ## Learning routes
 
@@ -106,4 +108,4 @@ numbers. New subjects use descriptive filenames.
 - [External references](appendix-pyscf-oracle.md)
 - [User guide](../user-guide/index.md)
 - [Developer guide](../developer/index.md)
-- [Roadmap](../roadmap/index.md): capability × backend status (1:1 with method chapters above)
+- [Roadmap](../roadmap/index.md): capability × backend status

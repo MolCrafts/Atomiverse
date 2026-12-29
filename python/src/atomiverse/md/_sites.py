@@ -13,9 +13,7 @@ def FixWallLJ93(axis, side, wall_pos, epsilon, sigma, cutoff, *, device: str = "
 
     Register with MD.set_observer and read last_reaction after run.
     """
-    return backend_type(device, "FixWallLJ93", "_CudaFixWallLJ93")(
-        axis, side, wall_pos, epsilon, sigma, cutoff
-    )
+    return backend_type(device, "FixWallLJ93", "_CudaFixWallLJ93")(axis, side, wall_pos, epsilon, sigma, cutoff)
 
 
 def FixWallLJ126(axis, side, wall_pos, epsilon, sigma, cutoff, *, device: str = "cpu"):
@@ -23,6 +21,4 @@ def FixWallLJ126(axis, side, wall_pos, epsilon, sigma, cutoff, *, device: str = 
 
     Register with MD.set_observer and read last_reaction after run.
     """
-    return backend_type(device, "FixWallLJ126", "_CudaFixWallLJ126")(
-        axis, side, wall_pos, epsilon, sigma, cutoff
-    )
+    return backend_type(device, "FixWallLJ126", "_CudaFixWallLJ126")(axis, side, wall_pos, epsilon, sigma, cutoff)

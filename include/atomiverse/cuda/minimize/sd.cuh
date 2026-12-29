@@ -2,12 +2,8 @@
 /// @brief cuda::minimizer::SteepestDescent — steepest-descent Optimizer
 ///        component.
 ///
-/// `SteepestDescent` is an `Optimizer`-role component that moves atoms
-/// along the force (negative gradient) direction each iteration:
-/// `x += alpha * f / m * ftm2v`. It is hot-swappable: it plugs into the
-/// single `cuda::minimizer::Minimize` driver exactly as the CPU
-/// `cpu::minimizer::LBFGS` / `CG` Optimizer components plug into
-/// `cpu::minimizer::Minimize`.
+/// An `Optimizer`-role component of `cuda::minimizer::Minimize` that moves atoms along the force
+/// (negative gradient) direction each iteration: `x += alpha * f / m * ftm2v`.
 ///
 /// Phase sequence per iteration (driven by `cuda::minimizer::Minimize`):
 ///   search_direction (SD step) -> line_search -> force ->
@@ -16,17 +12,11 @@
 /// The driver evaluates the starting forces before the first move. A finite
 /// step can raise the energy and is never rolled back.
 ///
-/// ## It measures, it does not decide
+/// ## Metrics
 ///
-/// At `convergence_check` it runs the shared `ConvCheck` reduction and PUBLISHES the
-/// force + energy metrics into `ctx.runtime.loop.metrics`, where the loop's
-/// `cuda::Criterion`s judge them. It keeps no previous geometry (the step is applied
-/// in place, with nothing to roll back to), so it measures **no displacement** and says
-/// so — `has_displacement = false` — and `cuda::ForceConverged` then simply leaves the
-/// two displacement criteria out of its test rather than guessing.
-///
-/// A component that published nothing would be worse than useless here: the handler
-/// would read an all-zero `ConvergenceMetrics` and declare an untouched system converged.
+/// At `convergence_check` it runs the shared `ConvCheck` reduction and publishes the force and energy
+/// metrics into `ctx.runtime.loop.metrics` for the `cuda::Criterion`. It keeps no previous geometry, so
+/// it sets `has_displacement = false` and `cuda::ForceConverged` skips the two displacement criteria.
 ///
 /// @see cuda::minimizer::Minimize for the driver that owns the loop
 /// @see cuda/driver/criterion.cuh for the handler that judges the metrics
@@ -44,9 +34,8 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/minimize/conv_check.cuh"
 
-namespace ATV {
-namespace cuda {
-namespace minimizer {
+namespace ATV::cuda::minimizer
+{
 
 /// @brief Steepest-descent Optimizer component: `x += alpha * f / m * ftm2v`.
 ///
@@ -57,18 +46,18 @@ namespace minimizer {
 /// required optimization step.
 ///
 /// @see cuda::minimizer::Minimize for the driver this component plugs into
-class SteepestDescent : public cuda::Optimizer {
+class SteepestDescent : public cuda::Optimizer
+{
   public:
     /// @brief Construct a steepest-descent step.
     /// @param alpha Acceleration multiplier in squared run time units.
     /// @param max_step Optional per-atom displacement bound in run length units.
-    explicit SteepestDescent(double alpha,
-                             std::optional<double> max_step = std::nullopt);
+    explicit SteepestDescent(double alpha, std::optional<double> max_step = std::nullopt);
 
     /// @brief Component name.
     /// @return "steepest_descent".
-    std::string name() const override { return "steepest_descent"; }
-    Role role() const override { return 0; }
+    [[nodiscard]] std::string name() const override { return "steepest_descent"; }
+    [[nodiscard]] Role role() const override { return 0; }
 
     /// @brief Structural role of this component.
     /// @return ComponentRole::Optimizer.
@@ -76,7 +65,8 @@ class SteepestDescent : public cuda::Optimizer {
 
     /// @brief Default bindings: search_direction + convergence_check, both at order 0.
     /// @return The two bindings.
-    std::vector<DefaultBinding> default_bindings() const override {
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
     }
@@ -94,26 +84,22 @@ class SteepestDescent : public cuda::Optimizer {
     void destroy(const DestroyContext& ctx) override;
 
     /// @brief Step-size parameter.
-    /// @return alpha [fs].
-    double alpha() const { return alpha_; }
+    /// @return alpha [run time units].
+    [[nodiscard]] double alpha() const { return alpha_; }
 
     /// @brief Max force magnitude at the latest convergence check [eV/Angstrom].
-    double max_force() const { return conv_.max_force(); }
+    [[nodiscard]] double max_force() const { return conv_.max_force(); }
 
     /// @brief Per-step optimization trace.
-    const std::vector<ATV::minimizer::OptRecord>& trace() const {
-        return trace_;
-    }
+    [[nodiscard]] const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
     double alpha_;
     double limit_;    ///< Zero disables the displacement bound.
     BigInt step_ = 0; ///< Optimizer step counter.
 
-    ConvCheck conv_; ///< Metric reduction (publishes; never decides).
+    ConvCheck conv_;                               ///< Metric reduction (publishes; never decides).
     std::vector<ATV::minimizer::OptRecord> trace_; ///< Per-step diagnostics.
 };
 
-} // namespace minimizer
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::minimizer

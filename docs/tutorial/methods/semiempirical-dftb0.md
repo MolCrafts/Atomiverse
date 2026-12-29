@@ -10,7 +10,7 @@ Build with `ATV_BUILD_SEMIEMPIRICAL`, `ATV_BUILD_EVALUATE` and
 `ATV_BUILD_PYTHON` enabled. This example evaluates off-equilibrium water.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -24,23 +24,23 @@ atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(30.0)
 
-method = av.DFTB0()
-forces = method.forces(frame)
+method = atv.semiempirical.DFTB0()
+forces = method.calc_forces(frame)
 print(method.last_energy(), method.last_charges(), forces)
 ```
 
-Standalone `forces(frame)` replaces the energy in eV, charges in e and
+Standalone `calc_forces(frame)` replaces the energy in eV, charges in e and
 force columns in eV/Å. The returned array has shape `(N, 3)` in input order.
 Positive charge means electron deficiency. Read both accessors immediately
 after the call to avoid a second solve. For energy and charges alone,
-`run(frame)` leaves existing forces untouched. As an evaluator in
+`calc_energy(frame)` leaves existing forces untouched. As an evaluator in
 `Evaluate`, DFTB0 adds its energy and requested forces to the other
 contributions and replaces charges.
 
 ## Oracle
 
-The [reference record](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/dftb0/REFERENCE.md)
-includes DFTB+ 24.1 transcripts and 26.1 pins for two H₂ distances, water
+The [reference record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb0/REFERENCE.md)
+includes DFTB+ 24.1 and 26.1 results for two H₂ distances, water
 and CO. The 26.1 comparison also covers 16 urea molecules in an 80 Å box.
 The GEN coordinates use a slightly different Bohr conversion. Follow the
 record when reproducing the printed values.
@@ -65,7 +65,7 @@ E = \sum_i 2\varepsilon_i + E_{\mathrm{rep}}.
 \]
 
 Parameter path: static SK tables → \(H^0\), \(S\) → generalized eigenproblem
-→ occupied density and energy-weighted density → band + repulsive. In ATV
+→ occupied density and energy-weighted density → band + repulsive. In Atomiverse
 this is `ParameterSet → SK → H/S → eigen → P → repulsive → E/F` with **no**
 SCC(Hubbard, \(\gamma\)) stage. Tables are transcribed DFTB.org mio-1-1 for
 every ordered H/C/N/O pair (not an exponential sketch). Unsupported \(Z\)
@@ -107,7 +107,7 @@ closed radial form.
 | Units | \(E\) [eV], \(\mathbf{R}\) [Å], \(\mathbf{F}\) [eV/Å] |
 | Ha → eV | \(27.211386245988\) (`kHartreeInEv`) |
 | Ha/Bohr → eV/Å | \(51.42206747467393\) (`kHartreePerBohrInEvPerAngstrom`) |
-| Forces | `forces(frame)` or a parent force request → closed-form path |
+| Forces | `calc_forces(frame)`, or a driver that needs forces → closed-form path |
 
 **Geometries [Å]** (the same coordinates as the offline DFTB+ inputs):
 
@@ -120,16 +120,16 @@ closed radial form.
 
 Masses used only as Frame columns (not in the Hamiltonian): H 1.008, C 12.011,
 O 15.999. A separate geometry, H atoms at 0.20 Å and 7.60 Å inside an **8 Å**
-cube, is an ATV minimum-image identity only. DFTB+ `C` geometry does not
-wrap, so that case gates \(F = -\nabla E\) and \(\sum F = 0\), not an
+cube, is a minimum-image identity only. DFTB+ `C` geometry does not
+wrap, so that example checks \(F = -\nabla E\) and \(\sum F = 0\), not an
 absolute oracle number.
 
 **Key exclusions:**
 
 - Hubbard \(\gamma\), \(\Delta q\), SCC shift on \(S\) — that is DFTB2, a
-  different Hamiltonian. Heteronuclear water and CO **must** be pinned with
+  different Hamiltonian. Heteronuclear water and CO **must** be compared with
   `SCC = No`. An SCC transcript is not a DFTB0 number. Homonuclear H₂ is the
-  one case where \(\Delta q = 0\) by symmetry; the pins below are still from
+  one molecule where \(\Delta q = 0\) by symmetry; the values below are still from
   a non-SCC run, not from that reduction.
 - Open shell, non-integer occupation, elements outside H/C/N/O — throw.
 - Cell stress, k-mesh, lattice images beyond the single minimum image the
@@ -138,18 +138,18 @@ absolute oracle number.
 ### Implementation
 
 The snippet is off-equilibrium water; H₂ and CO are the same call with the
-coordinates in the table above.
+coordinates in the table above. The snippet mounts the method on `cpu::Evaluate`;
+`dftb0.calc_forces(frame)` gives the same results without a driver.
 
 ```cpp
 cpu::Frame frame(3);
-// O (0,0,0), H (1.05,0,0), H (-0.26,1.0,0); kAtom_atomic_number = Z, masses, tags;
-// kAtom_f* zeroed.
+// O (0,0,0), H (1.05,0,0), H (-0.26,1.0,0) [Å]; kAtom_atomic_number = Z
 frame.box = cpu::Box::cubic(30.0);
-frame.meta.get(kEnergy) = 0;
 
 cpu::semiempirical::DFTB0 dftb0;
 
 cpu::Evaluate eval;
+eval.set_units("metal");  // Å, eV
 eval.on(evaluate::Phase::evaluate).add(std::move(dftb0));
 eval.build();
 eval.run(frame);
@@ -160,21 +160,19 @@ eval.run(frame);
 
 | Path | Role |
 | ---- | ---- |
-| `dftb0.h` | Public `DFTB0` (`run`, `forces`, `last_energy`, `last_charges`) |
-| `dftb_mio_sk_tables.h` | Static mio-1-1 SK for H/C/N/O |
+| `dftb0.h` | Public `DFTB0` (`calc_energy`, `calc_forces`, `last_energy`, `last_charges`) |
+| `basis_data/dftb_mio_sk_tables.h` | Static mio-1-1 SK for H/C/N/O |
 | `src/cpu/semiempirical/dftb0.cpp` | Non-SCC solve + analytic \(F\) |
-| `regressions/semiempirical/dftb0/dftb0-analytic-forces.cpp` | This section |
+| [`semiempirical/dftb0/dftb0-analytic-forces.cpp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb0/dftb0-analytic-forces.cpp) | Program of the recorded checks |
 
 ### Validation (DFTB+)
 
 DFTB+ prints total energy in Hartree and forces in Hartree/Bohr
-(`Maximal derivative component` / force block, atomic units). The section
-multiplies by the two constants above and compares on the public eV / eV/Å
-surface. The eV figures below are that product, not a fit to an ATV residual.
+(`Maximal derivative component` / force block, atomic units). The eV and eV/Å
+figures below are these numbers times the two constants above.
 
 **H₂, \(R = 0.74\) Å.** Transcript total energy **−0.6749509324 Ha**
-(public pin **−18.3663505186 eV**). The `dftb0-h2` figure
-**−18.36635052 eV** must not move (\(\lvert\Delta\rvert \le 10^{-6}\) eV).
+(**−18.3663505186 eV**).
 \(F_{1x} = -0.001976354621\) Ha/Bohr, \(F_{2x} = +0.001976354621\) Ha/Bohr
 (all other components 0).
 
@@ -197,11 +195,11 @@ surface. The eV figures below are that product, not a fit to an ATV residual.
 | C | 0.183901804021 | 0.022987724205 | 0 |
 | O | −0.183901804021 | −0.022987724205 | 0 |
 
-**Hard-coded gates (public units):**
+**Comparison (public units):**
 
-| Quantity | Atomiverse / pin | DFTB+ 24.1 | Tol | Notes |
-| -------- | ---------------: | ---------: | --- | ----- |
-| H₂ 0.74 \(E\) [eV] | −18.3663505186 | −0.6749509324 Ha | \(1\times10^{-6}\) eV | also −18.36635052 published |
+| Quantity | Converted reference | DFTB+ 24.1 | Tol | Notes |
+| -------- | ------------------: | ---------: | --- | ----- |
+| H₂ 0.74 \(E\) [eV] | −18.3663505186 | −0.6749509324 Ha | \(1\times10^{-6}\) eV | |
 | H₂ 0.74 \(F_{1x}\) [eV/Å] | −0.1016282407 | −0.001976354621 Ha/Bohr | \(1\times10^{-5}\) eV/Å | \(F_{2x}=-F_{1x}\) |
 | H₂ 0.90 \(E\) [eV] | −18.0416012527 | −0.6630166170 Ha | \(1\times10^{-6}\) eV | stretched ss + repulsive |
 | H₂ 0.90 \(F_{1x}\) [eV/Å] | +3.3925826247 | +0.065975227977 Ha/Bohr | \(1\times10^{-5}\) eV/Å | bond pulls inward |
@@ -218,29 +216,25 @@ surface. The eV figures below are that product, not a fit to an ATV residual.
 **Tolerance rationale.** The transcript prints energy to \(10^{-10}\) Ha
 (\(\approx 3\times10^{-9}\) eV) and forces to \(\sim10^{-12}\) Ha/Bohr
 (\(\approx 5\times10^{-11}\) eV/Å). The \(10^{-6}\) eV / \(10^{-5}\) eV/Å
-gates sit above that print precision and above the central-difference
-floor of the SK interpolant derivative. They are not fitted to an ATV
-residual. A factor-of-two or a sign error in the Pulay contraction is
+tolerances sit above that print precision and above the central-difference
+floor of the SK interpolant derivative. A factor-of-two or a sign error in the Pulay contraction is
 eV/Å, not \(10^{-5}\).
 
-**Observed (Release, 1 thread; not a retune of the gates).**
-Max \(\lvert\Delta E\rvert\) vs the Ha transcript was \(8.3\times10^{-7}\) eV
-(CO). Max \(\lvert\Delta F\rvert\) stayed under the \(1\times10^{-5}\) eV/Å
-gate (H₂ 0.74 Å, \(\sim 2\times10^{-6}\) eV/Å). FD-identity max residual
+**Observed (Release, 1 thread).** Max \(\lvert\Delta E\rvert\) vs the Ha transcript was \(8.3\times10^{-7}\) eV
+(CO). Max \(\lvert\Delta F\rvert\) stayed under \(1\times10^{-5}\) eV/Å
+(H₂ 0.74 Å, \(\sim 2\times10^{-6}\) eV/Å). FD-identity max residual
 \(1.0\times10^{-6}\) eV/Å (wrapped H₂). H₂ 0.74 Å energy
-−18.3663505230 eV, \(\lvert\Delta\rvert = 3\times10^{-9}\) eV from the
-published −18.36635052 eV pin.
+−18.3663505230 eV, \(\lvert\Delta\rvert = 4\times10^{-9}\) eV from the reference.
 
 ### Limitations
 
 - **Closed shell, integer occupation, H/C/N/O only.** Any other \(Z\), or
   an odd valence-electron count, throws. No spin, no \(+U\), no SOC.
 - **No SCC.** Do not compare these forces to a DFTB+ `SCC = Yes` run on
-  water or CO. H₂ happens to agree because \(\Delta q = 0\); that is not
-  a licence to drop `SCC = No`.
+  water or CO. H₂ happens to agree because \(\Delta q = 0\).
 - **No cell stress, no k-mesh, no lattice sum** beyond the one minimum
-  image the energy already uses. The wrapped-H₂ case is an ATV identity,
-  not a DFTB+ pin.
+  image the energy already uses. The wrapped-H₂ example is an identity,
+  not a DFTB+ comparison.
 - **SK radial derivative is a finite difference of the interpolant.**
   The nuclear gradient is closed-form given that derivative; the radial
   piece is not analytic.

@@ -12,30 +12,37 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/semiempirical/nddo_geometry.h"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using ATV::semiempirical::require_nddo_contacts;
 using ATV::semiempirical::SemiEmpiricalMethod;
 
-struct Atoms {
+struct Atoms
+{
     std::vector<int> z;
     std::vector<StorageReal> x, y, w;
-    void add(int atomic_number, double px, double py = 0.0, double pz = 0.0) {
+    void add(int atomic_number, double px, double py = 0.0, double pz = 0.0)
+    {
         z.push_back(atomic_number);
         x.push_back(static_cast<StorageReal>(px));
         y.push_back(static_cast<StorageReal>(py));
         w.push_back(static_cast<StorageReal>(pz));
     }
-    void check(SemiEmpiricalMethod method = SemiEmpiricalMethod::AM1) const {
-        require_nddo_contacts(method, z.size(), z.data(), x.data(), y.data(),
-                              w.data());
+    void check(SemiEmpiricalMethod method = SemiEmpiricalMethod::AM1) const
+    {
+        require_nddo_contacts(method, z.size(), z.data(), x.data(), y.data(), w.data());
     }
 };
 
-std::string refusal(const Atoms& atoms) {
-    try {
+std::string refusal(const Atoms& atoms)
+{
+    try
+    {
         atoms.check();
-    } catch (const std::invalid_argument& error) {
+    }
+    catch (const std::invalid_argument& error)
+    {
         return error.what();
     }
     ADD_FAILURE() << "geometry was not refused";
@@ -46,27 +53,27 @@ std::string refusal(const Atoms& atoms) {
 
 // ── covalent_radius_angstrom ──────────────────────────────────────────────
 
-TEST(NddoGeometry, CovalentRadiusAngstromMatchesCorderoTable) {
+TEST(NddoGeometry, CovalentRadiusAngstromMatchesCorderoTable)
+{
     EXPECT_DOUBLE_EQ(ATV::semiempirical::covalent_radius_angstrom(1), 0.31);
     EXPECT_DOUBLE_EQ(ATV::semiempirical::covalent_radius_angstrom(6), 0.76);
     EXPECT_DOUBLE_EQ(ATV::semiempirical::covalent_radius_angstrom(35), 1.20);
     EXPECT_DOUBLE_EQ(ATV::semiempirical::covalent_radius_angstrom(86), 1.50);
 }
 
-TEST(NddoGeometry, CovalentRadiusAngstromRejectsElementsOutsideTable) {
-    EXPECT_THROW(ATV::semiempirical::covalent_radius_angstrom(0),
-                 std::invalid_argument);
-    EXPECT_THROW(ATV::semiempirical::covalent_radius_angstrom(87),
-                 std::invalid_argument);
+TEST(NddoGeometry, CovalentRadiusAngstromRejectsElementsOutsideTable)
+{
+    EXPECT_THROW(ATV::semiempirical::covalent_radius_angstrom(0), std::invalid_argument);
+    EXPECT_THROW(ATV::semiempirical::covalent_radius_angstrom(87), std::invalid_argument);
 }
 
 // ── require_nddo_contacts ─────────────────────────────────────────────────
 
-TEST(NddoGeometry, RequireNddoContactsAcceptsShortestRealBonds) {
-    for (const auto& [za, zb, r] :
-         {std::tuple{1, 1, 0.74}, std::tuple{7, 7, 1.098},
-          std::tuple{6, 8, 1.128}, std::tuple{6, 6, 1.20},
-          std::tuple{1, 9, 0.917}}) {
+TEST(NddoGeometry, RequireNddoContactsAcceptsShortestRealBonds)
+{
+    for (const auto& [za, zb, r] : {std::tuple{1, 1, 0.74}, std::tuple{7, 7, 1.098}, std::tuple{6, 8, 1.128},
+                                    std::tuple{6, 6, 1.20}, std::tuple{1, 9, 0.917}})
+    {
         Atoms atoms;
         atoms.add(za, 0.0);
         atoms.add(zb, r);
@@ -74,8 +81,8 @@ TEST(NddoGeometry, RequireNddoContactsAcceptsShortestRealBonds) {
     }
 }
 
-TEST(NddoGeometry,
-     RequireNddoContactsRefusesBelowSixTenthsOfCovalentRadiusSum) {
+TEST(NddoGeometry, RequireNddoContactsRefusesBelowSixTenthsOfCovalentRadiusSum)
+{
     // H-H limit = 0.6 x (0.31 + 0.31) = 0.372 A.
     Atoms legal;
     legal.add(1, 0.0);
@@ -91,13 +98,14 @@ TEST(NddoGeometry,
     EXPECT_THROW(coincident.check(), std::invalid_argument);
 }
 
-TEST(NddoGeometry,
-     RequireNddoContactsRefusalNamesCountIndicesElementsDistanceAndLimit) {
+TEST(NddoGeometry, RequireNddoContactsRefusalNamesCountIndicesElementsDistanceAndLimit)
+{
     // Methane plus a stray carbon 0.64 A from the central carbon: the
     // assembly fault of the original 205-atom report (C13-C101, 0.643 A).
     Atoms atoms;
     atoms.add(6, 0.0);
-    for (const double s : {0.629, -0.629}) {
+    for (const double s : {0.629, -0.629})
+    {
         atoms.add(1, s, s, 0.629);
         atoms.add(1, -s, s, -0.629);
     }
@@ -107,15 +115,15 @@ TEST(NddoGeometry,
     EXPECT_NE(message.find("before the SCF"), std::string::npos) << message;
     EXPECT_NE(message.find("1 atom pair"), std::string::npos) << message;
     EXPECT_NE(message.find("0.6 x"), std::string::npos) << message;
-    EXPECT_NE(message.find("C0-C5 0.640 A (limit 0.912 A)"), std::string::npos)
-        << message;
+    EXPECT_NE(message.find("C0-C5 0.640 A (limit 0.912 A)"), std::string::npos) << message;
 }
 
-TEST(NddoGeometry,
-     RequireNddoContactsRefusalListsClosestPairsFirstAndCountsRest) {
+TEST(NddoGeometry, RequireNddoContactsRefusalListsClosestPairsFirstAndCountsRest)
+{
     // Seven H2 "molecules" at shrinking separations, 10 A apart.
     Atoms atoms;
-    for (int k = 0; k < 7; ++k) {
+    for (int k = 0; k < 7; ++k)
+    {
         atoms.add(1, 10.0 * k);
         atoms.add(1, 10.0 * k + 0.10 + 0.02 * k);
     }

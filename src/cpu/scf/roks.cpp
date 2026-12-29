@@ -10,37 +10,22 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
-ROKS::ROKS(BasisSet basis_in, int na, int nb, xc::XCType xc_in, int charge_in)
-    : MeanFieldMethod<ROKS>(basis_in, charge_in), n_alpha(na), n_beta(nb),
-      xc(xc_in) {
+ROKS::ROKS(BasisSet basis, int n_alpha, int n_beta, xc::XCType xc, int charge) : MeanFieldMethod<ROKS>(basis, charge)
+{
+    if (xc == xc::XCType::WB97X)
+        throw std::invalid_argument("ROKS: WB97X requires RKS or UKS");
     if (xc == xc::XCType::WB97M)
         throw std::invalid_argument("ROKS: WB97M requires RKS or UKS");
     spin_ = SpinType::RestrictedOpen;
     method_ = MeanFieldType::KS;
-    xc_type_ = xc_in;
-    init_guess = InitGuess::MINAO;
-    damping_factor = 0.5;
-    grid_level = GridLevel::MatchPySCF;
-    diis_max_vectors = 6;
-    diis_start_iter = 1;
-    tol = 1e-8;
-}
-void ROKS::resolve_occupation(int) {
-    if (n_alpha < n_beta)
-        throw std::invalid_argument(
-            "ROKS::run: n_alpha (" + std::to_string(n_alpha) + ") < n_beta ("
-            + std::to_string(n_beta)
-            + ") — ROKS defines the open shell as excess alpha electrons; "
-              "swap the counts (no fallback).");
     xc_type_ = xc;
-    n_alpha_ = n_alpha;
-    n_beta_ = n_beta;
+    set_electrons_("ROKS", n_alpha, n_beta, /*excess_alpha=*/true);
+    set_damping(0.5);
+    set_diis(6);
+    set_convergence(1e-8);
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

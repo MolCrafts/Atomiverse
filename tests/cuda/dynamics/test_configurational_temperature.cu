@@ -13,15 +13,18 @@
 using namespace nacl_parity;
 
 // Born, Born with the tail, the Ewald pair, and the full driven model.
-TEST(ConfigurationalTemperature, LaunchMatchesCpuCurvatureAndTemperature) {
-    const struct {
-        const char* name;
+TEST(ConfigurationalTemperature, LaunchMatchesCpuCurvatureAndTemperature)
+{
+    const struct
+    {
+        const char* name = nullptr;
         Terms terms;
     } sets[] = {{"Born", {true, false, false, 0.0}},
                 {"BornTail", {true, false, true, 0.0}},
                 {"Ewald", {false, true, false, 0.0}},
                 {"DrivenMelt", {true, true, true, 0.5}}};
-    for (const auto& set : sets) {
+    for (const auto& set : sets)
+    {
         SCOPED_TRACE(set.name);
         expect_curvature_matches_cpu(set.terms);
     }
@@ -30,14 +33,13 @@ TEST(ConfigurationalTemperature, LaunchMatchesCpuCurvatureAndTemperature) {
 // The field is applied work, not interaction energy: with it on, the force
 // the temperature uses is the frame force minus q E, so N and T_C1 are
 // those of the undriven melt while the frame force is not.
-TEST(ConfigurationalTemperature, LaunchExcludesAppliedFieldFromTemperature) {
+TEST(ConfigurationalTemperature, LaunchExcludesAppliedFieldFromTemperature)
+{
     const Evaluation free = evaluate_cuda({true, true, false, 0.0});
     const Evaluation driven = evaluate_cuda({true, true, false, 0.5});
     const auto f0 = atoms(free.frame);
     const auto f1 = atoms(driven.frame);
-    EXPECT_GT(worst(f1, f0, &Atom::f, "force"), 1e-3)
-        << "the field did not act on the frame force";
+    EXPECT_GT(worst(f1, f0, &Atom::f, "force"), 1e-3) << "the field did not act on the frame force";
     EXPECT_NEAR(driven.force_sq, free.force_sq, kTermTol * free.force_sq);
-    EXPECT_NEAR(driven.laplacian, free.laplacian,
-                kTermTol * std::abs(free.laplacian));
+    EXPECT_NEAR(driven.laplacian, free.laplacian, kTermTol * std::abs(free.laplacian));
 }

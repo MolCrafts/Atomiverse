@@ -1,19 +1,17 @@
 /// @file cpu/scf/internal/minao.h
-/// @brief MINAO initial-density projector for PySCF-compatible SCF guess.
+/// @brief MINAO initial-density projector for the SCF guess.
 ///
-/// Mirrors `pyscf.scf.hf.init_guess_by_minao`: projects atomic fragment
-/// densities given in an ANO-derived minimal basis onto the target AO basis
-/// via cross-overlap integrals. The direct solve assumes full target rank.
-/// Real centers H through Cl have data. Ghosts contribute target AOs only.
-/// Callers select Hcore for unsupported packs.
+/// Projects atomic fragment densities given in an ANO-derived minimal basis
+/// onto the target AO basis via cross-overlap integrals. The direct solve
+/// assumes full target rank. Real centers H through Cl have data. Ghosts
+/// contribute target AOs only. Callers select Hcore for unsupported packs.
 #pragma once
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
+namespace ATV::cpu::scf
+{
 
 /// @brief Check for an all-electron pack with data for each real atom.
 /// @param integrals Target basis and atomic centers.
@@ -21,8 +19,7 @@ namespace scf {
 ///        or zero if no element caused the fallback.
 /// @param allow_spherical Enable spherical projection for full-rank UHF and KS guesses.
 /// @return Whether the MINAO projector supports this pack.
-bool minao_supported(const internal::IntegralView& integrals,
-                     int* missing_z = nullptr, bool allow_spherical = false);
+bool minao_supported(const internal::IntegralView& integrals, int* missing_z = nullptr, bool allow_spherical = false);
 
 /// @brief Build the RHF-style MINAO initial density matrix.
 ///
@@ -34,6 +31,4 @@ bool minao_supported(const internal::IntegralView& integrals,
 /// @return Density matrix P in the target AO basis (column-major).
 RealMatrix build_minao_density(const internal::IntegralView& integrals);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -1,10 +1,10 @@
 /// @file benchmarks/perf/md/multi_gpu_md.cu
-/// @brief md.multi-gpu-nve: two-GPU `MultiGpu::run_nve_pe` on a bonded LJ
+/// @brief md.multi-gpu-nve-cuda: two-GPU `MultiGpu::run_nve_pe` on a bonded LJ
 ///        lattice whose atoms drift across the subdomain boundary, so every
 ///        reneighbor migrates atoms. A sample is --steps (default 200) NVE
 ///        steps of a --size³ lattice (default 32); --param reneigh=K
 ///        (default 10). Each sample's step loop is the `multi_gpu/run` NVTX
-///        range, the window of the iron-law-10 nsys check (no host
+///        range, the window of the nsys check (no host
 ///        synchronization, no blocking copy). Check: atoms are conserved
 ///        across the migrations. Needs 2 visible GPUs.
 #include <algorithm>
@@ -12,31 +12,35 @@
 #include <string>
 #include <vector>
 
-#include "../harness/perf.h"
+#include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/communication/multi_gpu.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 
-namespace {
+namespace
+{
 using namespace ATV;
 using namespace atv_perf;
 
 // side^3 LJ lattice (spacing 1.2 sigma) with a harmonic bond between
 // x-neighbors of each row, and a uniform drift along x plus a deterministic
 // thermal jitter, so every reneighbor migrates atoms across the x split.
-cpu::Frame make_drifting_chains(int side) {
-    const double spacing = 1.2, L = side * spacing;
+cpu::Frame make_drifting_chains(int side)
+{
+    const double spacing = 1.2;
+    const double L = side * spacing;
     const int n = side * side * side;
     cpu::Frame f(n);
     f.box.set_cell(Mat3::cubic(L));
-    auto tag_of = [side](int ix, int iy, int iz) {
-        return (ix * side + iy) * side + iz;
-    };
+    auto tag_of = [side](int ix, int iy, int iz) { return (ix * side + iy) * side + iz; };
     for (int ix = 0; ix < side; ++ix)
+    {
         for (int iy = 0; iy < side; ++iy)
-            for (int iz = 0; iz < side; ++iz) {
+        {
+            for (int iz = 0; iz < side; ++iz)
+            {
                 const int i = tag_of(ix, iy, iz);
                 f.span(kAtom_x)[i] = (ix + 0.5) * spacing;
                 f.span(kAtom_y)[i] = (iy + 0.5) * spacing;
@@ -48,34 +52,41 @@ cpu::Frame make_drifting_chains(int side) {
                 f.span(kAtom_type)[i] = 0;
                 f.span(kAtom_tag)[i] = i;
             }
+        }
+    }
     f.rebuild_tag_index(0, f.nlocal());
     for (int iy = 0; iy < side; ++iy)
+    {
         for (int iz = 0; iz < side; ++iz)
+        {
             for (int ix = 0; ix < side - 1; ++ix)
                 f.add_bond(tag_of(ix, iy, iz), tag_of(ix + 1, iy, iz), 0);
+        }
+    }
     f.build_special_list();
     return f;
 }
 
-ATV_PERF_CASE(s,
-              {"md.multi-gpu-nve",
-               Backend::cuda,
-               Scope::steady_loop,
-               "two-GPU NVE with migration every reneighbor (sync-free loop)",
-               {"drifting-chains"},
-               0.03,
-               1e-5}) {
+ATV_PERF_CASE(s, {"md.multi-gpu-nve-cuda",
+                  Backend::cuda,
+                  Scope::steady_loop,
+                  "two-GPU NVE with migration every reneighbor (sync-free loop)",
+                  {"drifting-chains"},
+                  0.03,
+                  1e-5})
+{
     const int side = s.size(32);
     const BigInt steps = s.steps(200);
     const int reneigh = static_cast<int>(s.param_number("reneigh", 10));
     if (side < 8 || steps < 1 || reneigh < 1)
-        throw UsageError("md.multi-gpu-nve: --size >= 8, --steps >= 1 and "
+    {
+        throw UsageError("md.multi-gpu-nve-cuda: --size >= 8, --steps >= 1 and "
                          "--param reneigh >= 1 required");
+    }
     int visible = 0;
     ATV_CUDA_CHECK(cudaGetDeviceCount(&visible));
     if (visible < 2)
-        throw UsageError("md.multi-gpu-nve needs 2 visible GPUs, found "
-                         + std::to_string(visible));
+        throw UsageError("md.multi-gpu-nve-cuda needs 2 visible GPUs, found " + std::to_string(visible));
 
     cuda::md::MultiGpu mg(2);
     const cpu::Frame g = make_drifting_chains(side);
@@ -92,9 +103,9 @@ ATV_PERF_CASE(s,
     mg.setup_force_engine(2.5, 1.0, 1.0, 0.3);
     mg.setup_bonded({100.0}, {1.2});
     mg.enable_special_bonds();
-    s.warmup([&] { mg.run_nve_pe(steps, 0.005, reneigh); });
-    s.measure(static_cast<double>(steps), "step",
-              [&] { mg.run_nve_pe(steps, 0.005, reneigh); });
+    const auto sample = [&] { mg.run_nve_pe(steps, 0.005, reneigh); };
+    s.warmup(sample);
+    s.measure(static_cast<double>(steps), "step", sample);
     int owned = 0;
     for (int d = 0; d < mg.count(); ++d)
         owned += mg.n_local(d);

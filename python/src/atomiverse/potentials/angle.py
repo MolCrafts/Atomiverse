@@ -6,7 +6,7 @@ from atomiverse._binding import _cpp
 #: ``cpu::AngleHarmonic(K [energy/rad²] per type, theta0 [rad] per type)``.
 Harmonic = _cpp.AngleHarmonic
 
-#: Cosine angle V = K(1 + cos theta) — LAMMPS ``angle_style cosine``,
+#: Cosine angle V = K(1 + cos theta) —
 #: ``cpu::AngleCosine(K [energy] per type)`` / ``cuda::AngleCosine``.
 Cosine = _cpp.AngleCosine
 
@@ -15,8 +15,10 @@ CosineSquared = _cpp.AngleCosineSquared
 
 Charmm = _cpp.AngleCharmm
 Fourier = _cpp.AngleFourier
+SDK = _cpp.AngleSDK
+Table = _cpp.AngleTable
 
-__all__ = ["Harmonic", "Cosine", "CosineSquared", "Charmm", "Fourier"]
+__all__ = ["SDK", "Charmm", "Cosine", "CosineSquared", "Fourier", "Harmonic", "Table"]
 
 if hasattr(_cpp, "AngleClass2"):
     Class2 = _cpp.AngleClass2

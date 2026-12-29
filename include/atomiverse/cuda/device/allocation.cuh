@@ -19,16 +19,18 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace ATV {
-namespace cuda {
+namespace ATV::cuda
+{
 
 /// @brief Device allocations counted while an `AllocationScope` was open.
-struct AllocationTally {
+struct AllocationTally
+{
     std::uint64_t count = 0; ///< successful allocations
     std::uint64_t bytes = 0; ///< bytes requested by them [B]
 };
 
-namespace detail {
+namespace detail
+{
 /// The tally of the innermost open scope on this thread, or null.
 inline thread_local AllocationTally* allocation_tally = nullptr;
 } // namespace detail
@@ -39,9 +41,11 @@ inline thread_local AllocationTally* allocation_tally = nullptr;
 /// @param bytes Size [B].
 /// @return The `cudaMalloc` status.
 template <typename T>
-cudaError_t device_malloc(T** ptr, std::size_t bytes) {
+[[nodiscard]] cudaError_t device_malloc(T** ptr, std::size_t bytes)
+{
     const cudaError_t status = cudaMalloc(reinterpret_cast<void**>(ptr), bytes);
-    if (status == cudaSuccess && detail::allocation_tally) {
+    if (status == cudaSuccess && detail::allocation_tally)
+    {
         ++detail::allocation_tally->count;
         detail::allocation_tally->bytes += bytes;
     }
@@ -50,17 +54,20 @@ cudaError_t device_malloc(T** ptr, std::size_t bytes) {
 
 /// @brief RAII: counts this thread's `device_malloc` calls into `tally`
 ///        until destroyed, then adds `tally` to the scope it interrupted.
-class AllocationScope {
+class AllocationScope
+{
   public:
     /// @brief Open the scope.
     /// @param tally Destination (outlives the scope).
-    explicit AllocationScope(AllocationTally& tally) noexcept
-        : tally_(tally), outer_(detail::allocation_tally) {
+    explicit AllocationScope(AllocationTally& tally) noexcept : tally_(tally), outer_(detail::allocation_tally)
+    {
         detail::allocation_tally = &tally_;
     }
-    ~AllocationScope() {
+    ~AllocationScope()
+    {
         detail::allocation_tally = outer_;
-        if (outer_) {
+        if (outer_)
+        {
             outer_->count += tally_.count;
             outer_->bytes += tally_.bytes;
         }
@@ -73,5 +80,4 @@ class AllocationScope {
     AllocationTally* outer_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

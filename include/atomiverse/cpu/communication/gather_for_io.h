@@ -6,17 +6,17 @@
 /// gather (`gather_to_root`, tag-ordered) and only rank 0 materializes the
 /// gathered result; single-rank runs write the local frame directly.
 ///
-/// @see cpu/comm/gather.h
+/// @see cpu/communication/gather.h
 #pragma once
 
-namespace ATV {
-namespace cpu {
+namespace ATV::cpu
+{
 
 class Frame;
 struct Context;
 
-namespace md {
-namespace mpi {
+namespace md::mpi
+{
 
 /// @brief Resolve which frame a root-writing recorder should persist.
 ///
@@ -30,11 +30,8 @@ namespace mpi {
 ///                 untouched otherwise. Must outlive the returned pointer.
 /// @return Frame to write: `&frame` on single-rank runs, `&gathered` on
 ///         rank 0 under multi-rank, `nullptr` on non-root ranks (skip I/O).
-const cpu::Frame* gather_for_root_io(const cpu::Frame& frame,
-                                     const cpu::Context& runtime,
-                                     cpu::Frame& gathered);
+const cpu::Frame* gather_for_root_io(const cpu::Frame& frame, const cpu::Context& runtime, cpu::Frame& gathered);
 
-} // namespace mpi
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace md::mpi
+
+} // namespace ATV::cpu

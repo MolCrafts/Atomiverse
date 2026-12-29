@@ -43,27 +43,19 @@ by accepting more steps.
 
 ## Tolerance convergence
 
-The aspirin example above uses `max_dtol = 0.05 Å` — quite loose by
-quantum-chemistry standards. The reason is that the L-BFGS line search
-is opt-in, and a fixed-step optimizer near a minimum routinely takes
-0.05 Å — 0.2 Å steps when the gradient is small but non-vanishing.
-Setting `max_dtol = 0.001 Å` on a fixed-step run will keep the loop
-running until `max_iter`, even when the energy and forces are clearly
-at minimum.
+The aspirin run [below](#an-aspirin-calculation) uses `max_dtol = 0.1` Å — loose
+by quantum-chemistry standards, but enough for a first relaxation. Tighter
+displacement tolerances are meaningful with the default strong Wolfe line search:
+the step length follows the local curvature, so the last steps shrink with the
+gradient.
 
-Two clean cures, in order of effort:
+A fixed step (`LineSearchMode::Fixed`) needs a matched tolerance instead. If
+`alpha0` is $0.01\,\text{Å}^2/\text{eV}$ and the typical $|g|$ near the minimum is
+$0.05\,\text{eV/Å}$, a steepest-descent step is about $5 \times 10^{-4}\,\text{Å}$. A
+smaller `max_dtol` keeps the loop running until `max_iter`, even when the
+energy and forces are at the minimum.
 
-1. **Match displacement tolerance to step size.** If your `alpha0` is
-   $0.01\,\text{Å}^2/\text{eV}$ and the typical $|g|$ near minimum is
-   $0.05\,\text{eV/Å}$, the predicted step is ~$5 \times 10^{-4}\,\text{Å}$,
-   so `max_dtol = 1\text{e-}3` is appropriate. Loosen it only if you
-   are far from this regime.
-2. **Turn on the line search.** With Armijo backtracking the optimizer
-   refuses to take steps that increase the energy, and the typical step
-   length adapts to the local curvature. Tight displacement tolerances
-   become physically meaningful.
-
-The five-criterion rule means you should report all five thresholds
+Convergence is judged by five criteria, so report all five thresholds
 when you publish a geometry, not just the force tolerance.
 
 ## Failed searches
@@ -74,18 +66,18 @@ fifteen-minute fix from a two-day debug.
 
 **The optimizer is the problem** when the energy is converging
 monotonically and the forces are shrinking, but the loop hits
-`max_iter`. Symptoms in `LBFGS::trace()`: `max_force` plateaus near
-the threshold and oscillates; `step_norm` is large because the fixed
-step keeps overshooting. Cure: turn on the line search, or tighten
-`alpha0`.
+`max_iter`, or stops with `lbfgs_line_search_failed`. Symptoms in
+`LBFGS::trace()`: `max_force` plateaus near the threshold and oscillates;
+`max_displacement` stays large because a fixed step keeps overshooting. Cure:
+keep the line search on, or lower `alpha0` in fixed mode.
 
 **The SCF is the problem** when the energy jumps non-monotonically,
 the forces blow up, or the atoms move by tens of Ångström in one step.
 Symptoms: SCF's `converged()` is false; the
 trajectory shows atoms passing through each other. Cure: this is not
 an optimizer bug. Either the SCF tolerance is set too loose
-(`config.tol > 1e-6` produces noisy gradients near minimum), the
-initial guess is poor (try MINAO via `default_config`), or you are
+(`tol` above 1e-6 Hartree produces noisy gradients near minimum), the
+initial guess is poor (choose another with `set_init_guess`), or you are
 running the wrong method for the chemistry (e.g. RHF on a singlet
 biradical, or a small basis on an anion). The
 [SCF tutorials](ch02-rhf.md) cover these cases.
@@ -115,14 +107,14 @@ frame["atoms"] = atoms
 def double_well(image):
     a = image["atoms"]
     x, y, z = (a[key][0] for key in "xyz")
-    image.meta["energy"] = float((x*x - 1)**2 + y*y + 1.5*z*z)
-    a["fx"][0] = 4*x*(1 - x*x)
-    a["fy"][0] = -2*y
-    a["fz"][0] = -3*z
+    image.meta["energy"] = float((x * x - 1) ** 2 + y * y + 1.5 * z * z)
+    a["fx"][0] = 4 * x * (1 - x * x)
+    a["fy"][0] = -2 * y
+    a["fz"][0] = -3 * z
 
 
 search = EigenvectorFollowing(initial_mode=2)
-search.set_force_fn(double_well)
+search.set_evaluator(double_well)
 steps = search.run(frame, 80)
 assert search.converged
 print(steps, frame.meta["energy"], search.spectrum)  # 1 eV, curvatures -4, 2, 3
@@ -132,7 +124,8 @@ To use the same search through `Minimize`, replace the standalone
 `steps = search.run(...)` and the lines after it with the following.
 
 ```python
-from atomiverse import Minimize, SaddleConverged
+from atomiverse.minimizer import Minimize
+from atomiverse.path import SaddleConverged
 
 opt = Minimize(units="metal").set_optimizer(search)
 opt.add_criterion(SaddleConverged(search))
@@ -143,15 +136,15 @@ print(result.iterations, frame.meta["energy"], search.spectrum)
 
 Use the same search instance for both registrations. The criterion checks
 its gradient and curvature tolerances even at zero moves. Match the Frame
-units and run locally with the search's force callback alone. Additional
+units and run locally with the evaluators of the search alone. Additional
 Minimize evaluators, phase registrations and criteria are unsupported.
 
-The callback receives one private Frame reused throughout the run. Copy it
-inside the callback if you need a snapshot. Leave input fields unchanged.
-Write fresh energy and all three physical force columns in its units,
-preserving positions and atom order. The search resets the forces to NaN
-before each call. Write into the existing arrays as above to reuse their
-storage. For a snapshot of a single column, use `a["fx"].copy()`.
+The function receives a new private copy of the Frame on every call. Write
+the energy and all three physical force columns in its units. The forces are
+NaN before each call, and an energy or force that stays unset raises an error,
+as do moved or reordered atoms. `meta["stress"]` is optional. In place of a
+function, `set_evaluator` takes a force-field term or a method such as `AM1`,
+with `set_neighbor` for the pair terms.
 The last accepted point retains the physical forces, including reactions.
 Set `atoms.fixed` to 1 for a whole anchor. For individual axes add a
 `fixed_axes` block with int32 columns `tag`, `fixed_x`, `fixed_y` and
@@ -185,16 +178,11 @@ conformers may lead to different local minima; one optimization is not a
 conformational search. Compare structures with the same Hamiltonian before
 interpreting an energy difference as a physical preference.
 
-## Setup fragments
-
-These original fragments and build notes are retained for reference.
-They may omit initialization; use the complete model example when running code.
+## Reference runs
 
 > **Build flag.** The ab initio half of this chapter needs `ATV_BUILD_HF=ON`,
-> which is **OFF by default** — with it off, the `cpu::scf::…` headers are not
-> installed at all (a method domain OFF excludes its sources, headers, tests and
-> regressions). The `Minimize` preset itself is `ATV_BUILD_MINIMIZER`, ON by
-> default.
+> which is **OFF by default**. The `Minimize` preset itself is
+> `ATV_BUILD_MINIMIZER`, ON by default.
 >
 > ``bash
 > cmake -B build -DCMAKE_BUILD_TYPE=Release \
@@ -202,11 +190,16 @@ They may omit initialization; use the complete model example when running code.
 > cmake --build build -j$(nproc)
 > ``
 
+AM1 water:
+
 | | Before | After L-BFGS |
 |---|---:|---:|
 | \(E\) (eV) | −348.295963 | **−348.562886** |
 | max\|F\| (eV/Å) | 3.3135 | **0.1513** |
 | Status | — | `force_converged` |
+
+Aspirin with RHF/STO-3G, a budget of 25 steps. The force is still above the
+default `ftol` of 0.05 eV/Å at the end:
 
 | | Step 1 | Step 25 |
 |---|---:|---:|
@@ -247,7 +240,8 @@ encoding:
 ## Optimization criteria
 
 `cpu::minimizer::Minimize`
-([`cpu/minimize/minimize.hcpu::Driver<minimizer::Phase>`.
+([`cpu/minimize/minimize.h`](https://github.com/MolCrafts/Atomiverse/blob/dev/include/atomiverse/cpu/minimize/minimize.h))
+is a **preset** over the CPU loop node, `cpu::Driver<minimizer::Phase>`.
 "Preset" means: it is an ordinary driver whose constructor pre-attaches
 the pieces a geometry optimization wants — the zeroing components, and a
 termination policy. It owns the loop:
@@ -273,25 +267,26 @@ opt.add_criterion(cpu::ForceConverged{/*ftol=*/0.01, /*rms_ftol=*/0.005,
                                     /*etol=*/1e-5});
 ```
 
+A criterion that you attach replaces the default one.
+
 The optimizer component bound at `convergence_check` does not decide
 anything. It **measures** — max force, RMS force, the displacement since
 the last iteration, |ΔE| — and publishes those numbers into the loop's
 `ConvergenceMetrics`. The criterion reads them and returns a verdict. That split
 is why you ask the *driver*, never the optimizer, whether the run
 succeeded: `opt.converged()` and `opt.stop_reason()`.
-(`LBFGS::converged()` used to exist; it is gone.)
 
 Build-time validation at `Minimize::build()` checks that:
 
-1. At least one component has `role() == ComponentRole::Optimizer`.
-2. At least one component has `role() == ComponentRole::Evaluator` and
-   advertises `Capability::Energy` *or* `Capability::Force`.
+1. At least one component is an `Optimizer`.
+2. At least one component returns true from `provides_energy()` *or*
+   `provides_force()`.
 
-If either is missing, `build()` throws with an explanatory message.
-Unlike MD, the optimizer side has only one composition rule — pick
-*one* optimizer component. The two shipped optimizers, `LBFGS` and
-`CG`, are mutually exclusive in the same way Nose-Hoover and Langevin
-are.
+If either is missing, `build()` throws with an explanatory message. It also
+throws when a pair style has no neighbor list.
+Pick *one* optimizer component: `LBFGS`, `CG`, `FIRE`, `SteepestDescent`,
+`InternalCoordinates`, `ProjectedGradient` or one of the cell relaxers. A second
+`set_optimizer` call throws.
 
 ## Optimization stages
 
@@ -299,13 +294,14 @@ are.
 search_direction → line_search → force → convergence_check → end_of_step
 ```
 
-The `Minimize` preset auto-adds three infrastructure components in its
-constructor, plus its default criterion:
+The `Minimize` preset adds three infrastructure components and its default
+criterion:
 
 - `cpu::ZeroForces` at `force @ -1000`
 - `cpu::ZeroEnergy` at `force @ -999`
-- `cpu::Publish` (the async-analysis snapshot publisher) at `end_of_step @ +10`
-- `cpu::ForceConverged{}` as the loop's termination criterion
+- `cpu::ZeroStress` at `force @ -998`
+- `cpu::ForceConverged{}` as the loop's termination criterion, added by `build()`
+  when you attached no convergence criterion
 
 Note that `force` is the same logical phase as in MD — same evaluator
 components plug into both drivers. The `Zero*` components are
@@ -341,26 +337,19 @@ The constructor takes:
 cpu::minimizer::LBFGS{
     /*memory=*/   5,         // history size m
     /*alpha0=*/   0.01,      // initial step length [Å²/eV], used by LineSearchMode::Fixed
-    /*max_ls=*/   10         // maximum backtracking attempts per step
+    /*max_ls=*/   10         // maximum trial evaluations of one line search
 };
 ```
 
-**Algorithm parameters only — no tolerances.** Those three arguments are
-the whole constructor, and that is deliberate: an L-BFGS *algorithm* has
-a curvature depth, an initial step and a line-search cap. It does not
-have a convergence criterion. Stopping is the loop's business, and the
-loop's stopping criteria are the criterion's — `cpu::ForceConverged`,
-which `Minimize` attaches for you with the defaults `ftol` 0.05 eV/Å,
-`rms_ftol` 0.03 eV/Å, `max_dtol` 0.002 Å, `rms_dtol` 0.001 Å, `etol`
-1e-5 eV. To change a tolerance, change the criterion — never the
-optimizer:
+The constructor holds algorithm parameters only, no tolerances. Stopping
+belongs to the criterion, `cpu::ForceConverged`, whose defaults are `ftol` 0.05,
+`rms_ftol` 0.03, `max_dtol` 0.002, `rms_dtol` 0.001 and `etol` 1e-5. Tolerances,
+`alpha0` and `max_step` are in the units of the run: these defaults are meant for
+`metal` (eV/Å, Å, eV). To change a tolerance, change the criterion:
 
 ```cpp
 opt.add_criterion(cpu::ForceConverged{0.05, 0.03, 0.1, 0.05, 1e-3});
 ```
-
-Attaching any criterion suppresses the default one, so the five values
-above are the ones that judge the run.
 
 Convergence requires *all five* criteria — max force, RMS force, max
 displacement, RMS displacement, and energy change — to be below their
@@ -370,20 +359,23 @@ flat saddle with a tiny gradient passes but the geometry is still
 walking around. If you find yourself loosening tolerances to make a run
 succeed, prefer to loosen them all uniformly rather than disable any.
 
-**Line search is on by default.** `LBFGS::line_search` selects a
-`LineSearchMode`, and the default is `StrongWolfe` — you opt *out* of the
-line search, not into it. The three modes:
+**Line search is on by default.** `set_line_search` selects a
+`LineSearchMode`; `LBFGS` and `CG` have the same three modes on CPU and CUDA:
 
 | `LineSearchMode` | What each step does |
 |---|---|
-| `StrongWolfe` (default) | Bracket + zoom enforcing Nocedal & Wright 3.7a+3.7b. `yᵀs > 0` is automatic, so every stored curvature pair is valid. |
-| `Armijo` | Backtracking on sufficient decrease (3.6a) only — energy per trial, no gradient. |
-| `Fixed` | Legacy step `x -= min(alpha0, cap)·(-p)`. No trial evaluation at all. |
+| `StrongWolfe` (default) | Bracket + zoom for Nocedal & Wright 3.7a+3.7b, energy and forces per trial. A step that meets both has `yᵀs > 0`, so its curvature pair is valid. |
+| `Armijo` | Backtracking on sufficient decrease (3.6a) only. |
+| `Fixed` | The step `alpha0` times the direction, with no trial evaluation. `LBFGS` caps the largest component of that move at 0.1 Å, `CG` has no cap. |
 
 In `StrongWolfe` and `Armijo`, trial geometries $x_k + \alpha p$ are evaluated
-by replaying the force phase through `Context::reeval_forces`, and $\alpha$ is
-a dimensionless multiplier on the quasi-Newton direction $p = -Hg$ (initial
-trial 1.0). `alpha0` is only consulted in `Fixed` mode.
+by replaying the force phase. For a nonzero direction, the trial limit is
+$A=\max(\mathrm{max\_step}/\lVert p\rVert_\infty,\mathrm{min\_alpha})$.
+Armijo starts at $\min(1,A)$ and halves rejected steps down to
+`min_alpha`. Strong Wolfe starts at 1 if $A>1$, otherwise at $A/2$,
+doubles toward the cap and bisects a bracket. It may accept an evaluated
+endpoint with sufficient decrease when curvature cannot be achieved.
+Only `Fixed` uses `alpha0` (default 0.01).
 
 **Starting at a minimum.** When opposing forces cancel to roundoff and
 the predicted energy drop is below floating-point resolution, L-BFGS can
@@ -392,42 +384,42 @@ first measurement has no energy difference yet. The second lets
 `ForceConverged` check the measured energy change, displacement and forces
 against your tolerances. Allow at least two iterations for this check.
 If the criterion asks to continue, a nonzero descent direction goes through
-the usual line search. On CPU an exhausted strong Wolfe search after retry stops with
-`converged=False` and `stop_reason="lbfgs_line_search_failed"`.
+the usual line search.
 
-For a runnable Python example with a bonded pair at its exact minimum, run
-`python3 -B regressions/minimizer/lbfgs-stationary-roundoff/replay.py`
-from the checkout with Atomiverse and molpy installed. Pass `--device cuda`
-with a double-precision CUDA build to compare both devices. The example
-pairs `LBFGS(memory=5, alpha0=1.0, max_ls=40)` with `NeighborList`,
-`PairLJCut`, `BondHarmonic` and `ForceConverged`. It also changes the
-spring constant to check that a real residual moves the atoms.
+**A failed search.** When no trial provides sufficient decrease, L-BFGS drops
+its history and retries along steepest descent unless it already tried that
+direction. If that fails too, the atoms stay where they were and the run stops with
+`converged()` false and `stop_reason()` `lbfgs_line_search_failed`. A mixed or
+single build computes forces in FP32, so its force tolerance must stay above
+about \(10^{-7}\) of the force terms that cancel.
 
-Python `Minimize(device="cuda")` enables Armijo backtracking for `LBFGS`.
-The first trial uses `alpha0` with the 0.1 Å component cap. Each rejection
-halves the step. Exhausting `max_ls` or reaching the step floor without
-acceptance restores the origin and raises `RuntimeError`. Electronic
-evaluators require `SteepestDescent`. In C++, call `line_search()` on
-the CUDA optimizer before installation to opt into this policy.
+CUDA `LBFGS` and `CG` have the same modes, defaults and failure result. The
+device decides how many trials it evaluates and keeps the forces of the accepted
+one. In Python, use the default search with L-BFGS or Polak–Ribière⁺ CG
+on CUDA. Fixed Fletcher–Reeves requires harmonic bonds there.
+Electronic evaluators require `SteepestDescent` there.
 
-The first argument is the **mode**, not a tolerance:
+For [local Python runs](../user-guide/python.md#cpu-geometry-minimization)
+select `line_search=atv.minimizer.LineSearchMode.armijo` on either optimizer
+to try backtracking. CG has 20 trials per search and L-BFGS uses `max_ls`
+(default 10).
+
+The first argument is the mode:
 
 ```cpp
 cpu::minimizer::LBFGS step{/*memory=*/5, /*alpha0=*/0.01, /*max_ls=*/10};
-step.line_search(cpu::minimizer::LineSearchMode::Armijo,
+step.set_line_search(cpu::minimizer::LineSearchMode::Armijo,
                  /*c1=*/1e-4,        // sufficient-decrease constant, in (0,1)
                  /*c2=*/0.9,         // Wolfe curvature constant, c1 < c2 < 1
-                 /*max_step=*/0.2,   // max trial displacement [Å]; caps alpha
+                 /*max_step=*/0.2,   // largest component of a trial move [Å]
                  /*min_alpha=*/1e-8);
 opt.set_optimizer(std::move(step));
 ```
 
-Two API details that bite: `line_search()` must be called **before**
-`opt.build()`, and it returns `LBFGS&` — an lvalue reference — while `LBFGS`
-itself is move-only (it owns the curvature history). So `auto step = LBFGS{…}
-.line_search(…)` does **not** compile; declare the optimizer, configure it as
-a statement, then `set_optimizer(std::move(step))` (or `set_optimizer_ref(step)`
-to keep it alive and read `step.trace()` afterwards).
+`set_line_search()` acts from the next `opt.build()`. `LBFGS` is move-only (it owns
+the curvature history): declare the optimizer, configure it, then
+`set_optimizer(std::move(step))` (or `set_optimizer_ref(step)` to keep it alive and
+read `step.trace()` afterwards).
 
 Every trial that fails the sufficient-decrease condition
 
@@ -435,21 +427,71 @@ $$E_{k+1} - E_k \le c_1 \alpha_k g_k \cdot d_k$$
 
 rolls back: positions return to $x_k$, $\alpha_k$ is contracted, and the trial
 is re-taken from $x_k$ along the same direction. The $(s, y)$ history is
-updated only on accepted trials. `min_alpha` floors the contraction so the
-loop cannot run forever on a pathological evaluation, and `max_ls` caps the
-attempts per step.
+updated only on accepted steps. `min_alpha` is the smallest Armijo multiplier
+tried, and `max_ls` caps the trials of one search.
+
+## Relax a bond with a fixed anchor
+
+`InternalCoordinates` uses the bonds, angles and proper torsions in the
+Frame to define its search directions. Install the energy terms separately.
+The optimizer uses Cartesian descent for motion outside the span of those
+coordinates. Use one optimizer instance per local, single-rank driver with a
+fixed cell. The MPI launcher cannot serialize this optimizer.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for axis, values in zip("xyz", ([0.0, 1.2], [0.0, 0.0], [0.0, 0.0])):
+    atoms.insert(axis, np.array(values))
+atoms.insert("mass", np.full(2, 12.0))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint32))
+atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+driver = atv.minimizer.Minimize(units="metal")
+optimizer = atv.minimizer.InternalCoordinates(inverse_curvature=0.8, max_step=0.2)
+driver.set_optimizer(optimizer)
+driver.set_evaluator(atv.potentials.bond.Harmonic([0.5], [1.0]))
+driver.add_criterion(atv.minimizer.ForceConverged(1e-8, 1e-8, 1e-8, 1e-8, 1e-12))
+result = driver.run(frame, 100)
+assert result.converged
+np.testing.assert_allclose(frame["atoms"]["x"], [0.0, 1.0], atol=1e-8)
+print(result.iterations, optimizer.inner_iterations)
+```
+
+In metal units the default inverse curvature is 0.01 Å²/eV and the
+default step bound is 0.2 Å. Both must be finite and positive. The read-only
+`inner_iterations` counts LSQR iterations across connected fragments.
+A fragment solved directly by banded Cholesky adds zero to this count,
+so use `result.iterations` to check the number of outer steps.
+The optional scalar int32 `fixed` column holds each marked atom in place.
+Its reaction force remains available even though only mobile forces count
+toward convergence. Remove this minimizer-specific column before passing
+the geometry to `Evaluate`.
 
 ## Conjugate gradients
 
-`cpu::minimizer::CG` is a Polak-Ribière+ conjugate-gradient optimizer.
+`cpu::minimizer::CG` defaults to Polak–Ribière⁺ conjugate gradients.
 It publishes the same metrics as `LBFGS`, and is judged by the same
 criterion. The only thing that changes is the direction:
 
 $$\beta_k = \max\!\left(0,\; \frac{g_k \cdot (g_k - g_{k-1})}{g_{k-1} \cdot g_{k-1}}\right), \qquad d_k = -g_k + \beta_k d_{k-1}.$$
 
-The non-negativity projection on $\beta$ already restarts the algorithm
-when curvature information becomes ill-conditioned, so there is no
-periodic-restart parameter.
+For Fletcher–Reeves, use $\beta_k=\lVert g_k\rVert^2/\lVert g_{k-1}\rVert^2$.
+Select it with `formula=atv.minimizer.CGFormula.fletcher_reeves` in Python.
+Both formulas restart along the force if the direction fails to descend.
+The default strong Wolfe curvature constant is 0.1 for CG and 0.9 for
+L-BFGS. If steepest descent also fails, CG stops with `cg_line_search_failed`.
 
 To swap CG in for L-BFGS, change one line:
 
@@ -457,11 +499,7 @@ To swap CG in for L-BFGS, change one line:
 opt.set_optimizer(cpu::minimizer::CG{/*alpha0=*/0.01});
 ```
 
-The rest of the driver setup is unchanged. The hot-swap is exercised in
-[`tests/cpu/minimize/test_minimize_swap_optimizer.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/test_minimize_driver_swap_optimizer.cpp),
-which builds the same molecule twice and checks that both optimizers
-converge under the same criterion — the same `ForceConverged` object, not
-two copies of the same five numbers.
+The rest of the driver setup is unchanged.
 
 In practice, L-BFGS converges in fewer iterations than CG on
 well-conditioned problems (rigid molecules near minimum), and the
@@ -483,34 +521,29 @@ The setup, in full:
 auto frame = make_aspirin();              // aspirin geometry
 
 // RHF: no XC grid, so each step is a plain SCF + analytic gradient.
-// Every parameter is a constructor argument — there is no config bag, and
-// the integrals are private to the method.
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0,
                   /*tol=*/1e-6,             // [Hartree]
                   /*max_iter=*/200};
 
 cpu::minimizer::Minimize opt;
+opt.set_units("metal");   // eV, Å
 opt.set_optimizer(cpu::minimizer::LBFGS{5, /*alpha0=*/0.01, /*max_ls=*/10});
 opt.add_criterion(cpu::ForceConverged{
     /*ftol=*/     0.05,   // (eV/Å)
     /*rms_ftol=*/ 0.03,   // (eV/Å)
-    /*max_dtol=*/ 0.1,    // (Å) — slightly looser; L-BFGS takes ~0.05–0.2 Å steps
+    /*max_dtol=*/ 0.1,    // (Å)
     /*rms_dtol=*/ 0.05,   // (Å)
     /*etol=*/     1e-3    // (eV)
 });
 opt.on(minimizer::Phase::force).add(std::move(rhf));
 opt.build();
 
-int iters = opt.run(frame, /*max_iter=*/100);
+BigInt iters = opt.run(frame, /*max_iter=*/100);
 if (opt.converged())
     std::cout << "converged in " << iters << " iterations\n";
 else
     std::cout << "stopped: " << opt.stop_reason() << "\n";  // empty ⇒ ran out of budget
 ```
-
-Because you attached a criterion explicitly, `Minimize` does *not* also
-attach its default one — the preset supplies `ForceConverged{}` only
-when you have supplied no criterion of your own.
 
 The single line that does *all* the chemistry is
 `opt.on(minimizer::Phase::force).add(std::move(rhf))`.
@@ -523,15 +556,13 @@ coordinates back; at `convergence_check` it publishes the force,
 displacement and energy metrics that `ForceConverged` will judge.
 
 `Minimize::run` returns the number of iterations actually executed
-(≤ `max_iter`). On a converged run that number is your iteration count.
-On a non-converged run that number equals `max_iter`, and you can
-inspect `LBFGS::trace()` for the per-step record.
+(≤ `max_iter`). Ask `converged()` for success, not the count: a failed line
+search also ends the run early. `LBFGS::trace()` holds the per-step record; keep
+the optimizer alive with `set_optimizer_ref` to read it.
 
 ## Recording the search
 
-Three recorder components live under
-`minimize`
-and are designed specifically for optimization runs.
+Three recorder components are designed for optimization runs.
 
 `OptLog` writes a tab-separated row per step with `step`, `E (eV)`,
 `max_force (eV/Å)`, `rms_force (eV/Å)`, and `step_norm (Å)`. It
@@ -565,8 +596,7 @@ opt.on(minimizer::Phase::end_of_step)
 
 `OptLog`, `TrajectoryWriter` (and `Thermo`, `XyzRecorder`,
 `MrecRecorder` and the cube writers when bound in a minimization) follow
-the LAMMPS `minimize` output convention (src/min.cpp `Min::setup` /
-`Min::run`): a record's `step` is the number of completed optimizer
+one convention: a record's `step` is the number of completed optimizer
 iterations and holds the state after exactly that many. The run's setup
 writes the initial geometry as step 0; iteration *i* writes step *i* when
 it is on the stride; a minimization stopped by a criterion before its
@@ -585,7 +615,7 @@ near the outer minimum of a double well. The shifted Lennard-Jones attraction
 creates a deeper well at 1 Å. The bonded pair has full Lennard-Jones weight.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
 
@@ -606,14 +636,13 @@ frame["atoms"] = atoms
 frame["bonds"] = bonds
 frame.box = molpy.Box.cube(20.0)
 
-local = av.Minimize(units="metal")
-local.set_optimizer(av.LBFGS(memory=5, alpha0=1.0, max_ls=40))
-local.add_criterion(av.ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
-local.set_neighbor(av.NeighborList(1.5, 0.3))
-local.set_evaluator(av.PairLJCut(1.0, (19 / 40) ** (1 / 6), 1.5, s12=1.0))
-local.set_evaluator(av.BondHarmonic([57 / 200], [2.0]))
-search = av.BasinHopping(local, temperature=9252.379273311378,
-                         displacement=0.85, seed=3, max_iter=250)
+local = atv.minimizer.Minimize(units="metal")
+local.set_optimizer(atv.minimizer.LBFGS(memory=5, alpha0=1.0, max_ls=40))
+local.add_criterion(atv.minimizer.ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
+local.set_neighbor(atv.neighbor.NeighborList(1.5, 0.3))
+local.set_evaluator(atv.potentials.pair.LJCut(1.0, (19 / 40) ** (1 / 6), 1.5, s12=1.0))
+local.set_evaluator(atv.potentials.bond.Harmonic([57 / 200], [2.0]))
+search = atv.minimizer.BasinHopping(local, temperature=9252.379273311378, displacement=0.85, seed=3, max_iter=250)
 accepted = search.run(frame, hops=1)
 print(accepted, search.current_energy, search.best_energy)
 ```
@@ -642,19 +671,19 @@ Minima hopping with molecular dynamics escapes is a separate algorithm.
 
 ## Minima hopping
 
-For an isolated cluster, leave the Frame without a box. When you attach
-a neighbor list to the local minimizer, the search sizes a temporary grid
-for both the quench and the escape. It adds no periodic images or walls
-and leaves the returned Frame without a box.
+For an isolated cluster, leave the Frame without a box. A neighbor list on
+the local minimizer then sizes its grid from the atoms, for both the quench
+and the escape, and adds no periodic images or walls.
 
 Use `MinimaHopping` to escape a well by microcanonical dynamics. In this
 example the first launch reaches a well 1 eV higher. The threshold starts
 at 0.99 eV, so the search rejects that move and accepts it on the retry.
 
 ```python
-import atomiverse as av
+import atomiverse as atv
 import molpy
 import numpy as np
+
 
 def dimer(speed):
     frame = molpy.Frame()
@@ -673,11 +702,12 @@ def dimer(speed):
     frame["bonds"] = bonds
     return frame
 
-local = av.Minimize(units="metal")
-local.set_optimizer(av.LBFGS(memory=5, alpha0=1.0, max_ls=40))
-local.add_criterion(av.ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
-local.set_evaluator(av.BondClass2([av.BondClass2Coeff(1, 1., 18., -32., 15.)]))
-search = av.MinimaHopping(local, timestep=0.00002, escape_energy=1.8, threshold=0.99)
+
+local = atv.minimizer.Minimize(units="metal")
+local.set_optimizer(atv.minimizer.LBFGS(memory=5, alpha0=1.0, max_ls=40))
+local.add_criterion(atv.minimizer.ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
+local.set_evaluator(atv.potentials.bond.Class2([atv.potentials.bond.Class2Coeff(1, 1.0, 18.0, -32.0, 15.0)]))
+search = atv.minimizer.MinimaHopping(local, timestep=0.00002, escape_energy=1.8, threshold=0.99)
 frame = dimer(0)
 assert search.run(frame, 2, [dimer(1), dimer(1)]) == 1
 print(search.current_energy, search.best_energy)  # about 1 and 0 eV
@@ -717,10 +747,24 @@ surface \(V=(x^2-y^2)/2\) from (0.35, 0.25) Å. Build with
 
 ```cpp
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/path/dimer.h"
 
+using namespace ATV;
+
+class Ridge : public cpu::Potential {
+  public:
+    std::string name() const override { return "ridge"; }
+    void launch(const cpu::LaunchContext& ctx) override {
+        auto& f = ctx.frame;
+        const double x = f.span(kAtom_x)[0], y = f.span(kAtom_y)[0];
+        f.meta.get(kEnergy) += .5 * (x * x - y * y);
+        f.span(kAtom_fx)[0] -= x;
+        f.span(kAtom_fy)[0] += y;
+    }
+};
+
 int main() {
-    using namespace ATV;
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(20);
     frame.span(kAtom_tag)[0] = 1;
@@ -729,9 +773,10 @@ int main() {
     frame.span(kAtom_y)[0] = .25;
 
     cpu::path::Dimer search(.01, .03, 12, .001, .02, 42);
-    search.use_inverted_harmonic();
-    auto steps = search.run(frame, 300);
-    return search.converged() && steps == 16 ? 0 : 1;
+    search.set_units("metal");
+    search.set_evaluator(Ridge{});
+    search.run(frame, 300);
+    return search.converged() ? 0 : 1;
 }
 ```
 
@@ -739,14 +784,13 @@ The first two arguments set the half-separation and maximum translation in
 Å. The search allows 12 rotations per midpoint. It accepts negative curvature
 when the perpendicular endpoint force difference falls below 0.001 eV/Å
 and the reflected force norm falls below 0.02 eV/Å. The last argument seeds
-the initial mode for user forces. The planar example starts along y.
+the initial mode.
 
-For physical forces, replace `use_inverted_harmonic()` with
-`set_force_fn(callback)`. The callback writes energy and forces on the
-supplied Frame without moving atoms. For a CUDA build, include
-`atomiverse/cuda/path/dimer.cuh` and use `cuda::path::Dimer` with the same
-constructor and planar example. Mount physical forces with `set_evaluator`
-and any required neighbor list with `set_neighbor`. Each force evaluation
+`Ridge` stands for any evaluator of the library, such as `cpu::BondHarmonic`
+or `cpu::semiempirical::AM1`. Mount the neighbor list of a pair evaluator with
+`set_neighbor`. For a CUDA build, include `atomiverse/cuda/path/dimer.cuh` and
+use `cuda::path::Dimer` with the same constructor and a CUDA evaluator, or
+call `use_inverted_harmonic()` for this surface. Each force evaluation
 must support graph capture, preserve row order and run at every probe.
 CUDA checks convergence on the device after each rotation search. It queues
 at most two groups of eight iterations. Once the search stops, a queued
@@ -763,14 +807,141 @@ even if the count equals the budget. The returned Frame holds the physical
 midpoint energy and forces, including after a final translation. Calling
 `run` again starts from that geometry with a fresh initial mode.
 
+### Fixing Cartesian coordinates in a dimer search
+
+On the surface \(V=-x^2+y^2-3z^2+3z\), the most negative curvature
+is along \(z\). Fixing \(z=0\) leaves just one unstable direction,
+\(x\). The search rotates and translates in the free plane. The evaluator
+still sees every coordinate and returns all three forces.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([7], dtype=np.int32))
+for key, value in zip("xyz", (0.15, 0.20, 0.0), strict=True):
+    atoms.insert(key, np.array([value]))
+frame["atoms"] = atoms
+
+mask = molpy.Block()
+for key, value in zip(("tag", "fixed_x", "fixed_y", "fixed_z"), (7, 0, 0, 1), strict=True):
+    mask.insert(key, np.array([value], dtype=np.int32))
+frame["fixed_axes"] = mask
+
+
+def ridge(image):
+    sites = image["atoms"]
+    x, y, z = (sites[k] for k in "xyz")
+    assert z[0] == 0
+    image.meta["energy"] = float((-x * x + y * y - 3 * z * z + 3 * z)[0])
+    sites["fx"] = 2 * x
+    sites["fy"] = -2 * y
+    sites["fz"] = 6 * z - 3
+
+
+search = atv.path.Dimer(seed=42, rot_tol=1e-10, f_tol=1e-10)
+search.set_evaluator(ridge)
+iterations = search.run(frame, max_iter=20)
+assert search.converged and search.max_force < 1e-10
+assert frame["atoms"]["fz"][0] == -3.0
+```
+
+The midpoint reaches the origin. The force of −3 eV/Å along the locked
+axis remains on the Frame. A support would have to supply +3 eV/Å.
+To hold an entire atom, set its entry in the int32 `atoms.fixed` column
+to 1. The [Dimer API](../api/dynamics.md#dimer-saddle-search) describes
+how the masks combine and which norms control convergence.
+
+## Finding a minimum-energy crossing
+
+Use `atomiverse.path.MECP` to minimize the mean
+energy of two smooth surfaces where their energies agree. The example
+uses $E_A=x^2+(x-1)/2$ and $E_B=x^2-(x-1)/2$ along the x axis, with
+quadratic confinement in y and z. Coordinates are in Å and energies in eV.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import MECP
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.zeros(1))
+frame["atoms"] = atoms
+
+
+def surface(sign):
+    def evaluate(point):
+        a = point["atoms"]
+        x, y, z = (float(a[k][0]) for k in "xyz")
+        point.meta["energy"] = x * x + y * y + z * z + sign * (x - 1) / 2
+        a["fx"] = np.array([-2 * x - sign / 2])
+        a["fy"] = np.array([-2 * y])
+        a["fz"] = np.array([-2 * z])
+
+    return evaluate
+
+
+search = MECP(gap_tol=1e-10, force_tol=1e-10, max_step=0.2, memory=8)
+search.surface_a.set_evaluator(surface(1))
+search.surface_b.set_evaluator(surface(-1))
+updates = search.run(frame, max_iter=20)
+assert search.converged
+print(updates, frame["atoms"]["x"][0], search.energy_a, search.energy_b)
+```
+
+A surface takes a function, a force-field term, or a method such as `AM1`.
+Give a pair term its neighbor list with `search.surface_a.set_neighbor(...)`.
+Every call of a function receives a new copy of the input Frame at the trial
+geometry. Write a finite energy and all three physical force columns in the
+Frame units on every call. Keep the geometry, cell, tags, species, types
+and units unchanged. To freeze whole atoms insert an int32 `fixed` column
+in the atoms block before running. A one freezes all three coordinates,
+a zero leaves them mobile. For individual coordinates, add a `fixed_axes`
+block with int32 columns `tag`, `fixed_x`, `fixed_y`, and `fixed_z`. Each row
+matches a unique atom tag. Set a flag to one to freeze that coordinate
+or zero to leave it unchanged by this mask. Leave at least one axis free.
+
+The default gap and force tolerances are 1e-9 and 1e-7 in Frame units.
+Use `max_backtracks=0` to test a direction only at its capped step. The
+default allows 31 halvings per direction. If the quasi-Newton direction
+fails, the search can retry without history. Read `search.rejected_trials`
+for the total number of discarded trial geometries.
+
+The return value counts accepted updates. A zero budget evaluates the
+initial geometry. The `max_step` limit applies to the Euclidean norm of
+the combined mobile displacement. Convergence requires both the absolute
+value of `gap` (A minus B) within `gap_tol` and `projected_force_norm`
+within `force_tol`. The latter measures the mobile mean force tangent to
+the equality surface. At x = 1 in this example it vanishes even though the
+physical mean force is −2 eV/Å along x.
+
+Read `stop_reason` for `converged`, `max_iter`, `line_search_failed`, or
+`singular`. The last means that the mobile force difference cannot define
+a normal relative to the mobile mean force, so the projected norm is undefined.
+An evaluator error at a trial point sets `trial_error` and propagates the exception after
+publishing the last accepted point. An error at the initial geometry leaves
+the input untouched and no result available.
+The Frame retains the last accepted geometry with mean energy
+and physical mean forces, including
+fixed-atom reactions. This local search checks first-order stationarity.
+It excludes conical intersections requiring derivative coupling.
+
 ## Related workflows
 
 The exact same recipe — `Minimize` driver, `RHF` at the force
 phase, optimizer component at `search_direction` — also drives
 classical relaxation. Replace the SCF with `cpu::PairLJCut` and
-`cpu::BondHarmonic`, and you have a force-field minimization.
-The optimizer does not know the difference, and the convergence
-tolerances stay in the same units.
+`cpu::BondHarmonic`, add a neighbor list with `set_neighbor`, and you have a
+force-field minimization. The optimizer does not know the difference, and the
+convergence tolerances stay in the same units.
 
 If you came here from [Comparing Models](ch15-cross-method.md), the symmetry is
 worth pausing on. The same concrete method plugs into either driver:
@@ -778,18 +949,21 @@ worth pausing on. The same concrete method plugs into either driver:
 ```cpp
 // Geometry optimization (Optimize loop)
 cpu::minimizer::Minimize opt;
+opt.set_units("metal");
 opt.set_optimizer(cpu::minimizer::LBFGS{5, 0.01, 10});
 opt.on(minimizer::Phase::force).add(cpu::scf::RHF{basis});
 
 // Ab initio molecular dynamics (Dynamics loop)
 cpu::md::MD                sim;
-sim.set_integrator(cpu::md::VelocityVerlet{dt});
-sim.set_thermostat(cpu::md::NoseHoover{T, tau, dt});
-sim.on(md::Phase::force).add(cpu::scf::RHF{basis}.predictor(3));
+sim.set_units("metal");                                       // eV, Å, ps, K
+sim.set_integrator(cpu::md::VelocityVerlet{0.0005});
+sim.set_thermostat(cpu::md::NoseHoover{300.0, 0.1, 0.0005});
+cpu::scf::RHF              rhf{basis};
+rhf.set_predictor(3);
+sim.on(md::Phase::force).add(std::move(rhf));
 ```
 
-Two drivers, one evaluator, two ensembles. That is the architecture
-paying off.
+Two drivers, one evaluator.
 
 ## Questions for reflection
 
