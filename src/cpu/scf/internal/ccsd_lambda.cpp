@@ -333,6 +333,27 @@ void CcsdLambda::fock(const Matrix& singles)
     gemm('N', 'T', v, v, o * o * v, 2, t.data(), v, y_.data(), v, 0, &one_(o, o), n_);
     gemm('N', 'N', v, o * o * v, v, 2, lvv_.data(), v, y_.data(), v, 1, dt_.data(), v);
 
+    // Differentiate the two Fock dressings as matrix products. For each
+    // (j,b) column of J and theta, accumulate D_oo^T J - J D_vv^T and
+    // D_oo theta - theta D_vv over (i,a), with D = one_.
+    const int ov = o * v;
+    gemm('N', 'N', width, o, o, 1, direct_.data(), width, one_.data(), n_, 0, work_.data(), width);
+    gemm('N', 'T', width, o, o, 1, theta_.data(), width, one_.data(), n_, 0, other_.data(), width);
+#pragma omp parallel for
+    for (int i = 0; i < o; ++i)
+    {
+        gemm('N', 'T', ov, v, v, -1, &direct_(i, 0, 0, 0), ov, &one_(o, o), n_, 1, &work_(i, 0, 0, 0), ov);
+        gemm('N', 'N', ov, v, v, -1, &theta_(i, 0, 0, 0), ov, &one_(o, o), n_, 1, &other_(i, 0, 0, 0), ov);
+
+        // Pair exchange exposes g(ca,jb) and g(ik,jb) as submatrices
+        // of g(jb,:,:). Store 2 (L1 g_vv - g_oo L1) in the spent ring dual.
+        for (int b = 0; b < v; ++b)
+        {
+            double* block = &dual_(i, b, 0, 0);
+            gemm('N', 'N', v, o, v, 2, &g_(i, o + b, o, o), n_, singles.data(), v, 0, block, v);
+            gemm('N', 'N', v, o, o, -2, singles.data(), v, &g_(i, o + b, 0, 0), n_, 1, block, v);
+        }
+    }
     // Accumulate first with respect to theta, then apply the spin metric once.
 #pragma omp parallel for
     for (int i = 0; i < o; ++i)
@@ -343,20 +364,8 @@ void CcsdLambda::fock(const Matrix& singles)
             {
                 for (int b = 0; b < v; ++b)
                 {
-                    double z = direct_(i, a, j, b) + 2 * singles(i, a) * f_(j, o + b);
-                    double u = theta_(i, a, j, b);
-                    for (int c = 0; c < v; ++c)
-                    {
-                        z += 2 * singles(i, c) * g_(o + c, o + a, j, o + b) - one_(o + a, o + c) * direct_(i, c, j, b);
-                        u -= one_(o + c, o + a) * theta_(i, c, j, b);
-                    }
-                    for (int k = 0; k < o; ++k)
-                    {
-                        z += one_(k, i) * direct_(k, a, j, b) - 2 * singles(k, a) * g_(i, k, j, o + b);
-                        u += one_(i, k) * theta_(k, a, j, b);
-                    }
-                    work_(i, a, j, b) = z;
-                    two_(i, o + a, j, o + b) += u;
+                    work_(i, a, j, b) += direct_(i, a, j, b) + 2 * singles(i, a) * f_(j, o + b) + dual_(j, b, i, a);
+                    two_(i, o + a, j, o + b) += theta_(i, a, j, b) + other_(i, a, j, b);
                     two_(o + a, i, o + b, j) = y_(i, j, a, b);
                 }
             }
