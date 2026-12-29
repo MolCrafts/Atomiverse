@@ -1192,11 +1192,14 @@ void bind_md(nb::module_& m)
         .def(
             "__init__",
             [](ATV::md::NvtSllodSpec* p, double temperature, double tau, double dt, double rate, int direction,
-               int tchain) { new (p) ATV::md::NvtSllodSpec{temperature, tau, dt, rate, direction, tchain}; },
+               int tchain,
+               bool psllod) { new (p) ATV::md::NvtSllodSpec{temperature, tau, dt, rate, direction, tchain, psllod}; },
             nb::arg("temperature"), nb::arg("tau"), nb::arg("dt"), nb::arg("rate"), nb::arg("direction"),
-            nb::arg("tchain") = 1,
+            nb::arg("tchain") = 1, nb::arg("psllod") = false,
             "temperature [temperature], tau [time], dt [time], engineering "
-            "rate [1/time], direction 0..5, chain length tchain.");
+            "rate [1/time], direction 0..5, chain length tchain. Supply peculiar velocities. "
+            "psllod=True couples the velocity gradient to laboratory velocities.")
+        .def_ro("psllod", &ATV::md::NvtSllodSpec::psllod, "True for p-SLLOD, false for plain SLLOD.");
 
     ATV::python::bind_charging_work<cpu::electrodes::ChargingWork>(m, "ChargingWork", "cpu");
     ATV::python::bind_dfield<cpu::md::FixDfield>(m, "FixDfield", "cpu");
@@ -2332,7 +2335,8 @@ void bind_md(nb::module_& m)
         .def(
             "set_integrator",
             [](MdHandle& self, const ATV::md::NvtSllodSpec& p) {
-                self.set_nvt_sllod_(cpu::md::NvtSllod{p.temperature_K, p.tau, p.dt, p.rate, p.direction, p.tchain});
+                self.set_nvt_sllod_(
+                    cpu::md::NvtSllod{p.temperature_K, p.tau, p.dt, p.rate, p.direction, p.tchain, p.psllod});
             },
             nb::arg("comp"), "NVT SLLOD. Not mirrored into the MPI task payload.")
         .def("set_deform", &MdHandle::set_deform, nb::arg("mode"), nb::arg("rate"), nb::arg("dt"), nb::arg("axis") = 0)

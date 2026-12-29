@@ -60,8 +60,8 @@ void write_upper(Box& box, const double h[6])
 
 } // namespace
 
-NvtSllod::NvtSllod(double temperature_K, double tau, double dt, double rate, int direction, int tchain)
-    : T_(temperature_K), tau_(tau), dt_(dt), rate_(rate), dir_(direction), tchain_(tchain)
+NvtSllod::NvtSllod(double temperature_K, double tau, double dt, double rate, int direction, int tchain, bool psllod)
+    : T_(temperature_K), tau_(tau), dt_(dt), rate_(rate), dir_(direction), tchain_(tchain), psllod_(psllod)
 {
     if (!(T_ > 0.0) || !std::isfinite(T_))
         throw std::invalid_argument("NvtSllod: temperature must be positive");
@@ -154,7 +154,7 @@ double NvtSllod::peculiar_ke_(const cpu::LaunchContext& ctx) const
 // value the previous half-step left scaled.
 void NvtSllod::thermostat_(const cpu::LaunchContext& ctx, bool measure)
 {
-    // Shear still accelerates a single atom without a thermostat.
+    // Streaming still accelerates a single atom without a thermostat.
     double scale = 1.0;
     if (n_dof_ > 0 && eta_mass_[0] > 0.0)
     {
@@ -175,11 +175,15 @@ void NvtSllod::thermostat_(const cpu::LaunchContext& ctx, bool measure)
     const StorageReal* __restrict x = f.span(kAtom_x);
     const StorageReal* __restrict y = f.span(kAtom_y);
     const StorageReal* __restrict z = f.span(kAtom_z);
+    const auto sweep = [&]<bool Psllod>() {
 #pragma omp parallel for schedule(static)
-    for (int i = 0; i < n; ++i)
-    {
-        ATV::md::sllod_velocity_half(flow_, scale, x[i], y[i], z[i], vx[i], vy[i], vz[i]);
-    }
+        for (int i = 0; i < n; ++i)
+            ATV::md::sllod_velocity_half<Psllod>(flow_, scale, x[i], y[i], z[i], vx[i], vy[i], vz[i]);
+    };
+    if (psllod_)
+        sweep.operator()<true>();
+    else
+        sweep.operator()<false>();
 }
 
 void NvtSllod::nve_v_(const cpu::LaunchContext& ctx) const
@@ -244,7 +248,7 @@ void NvtSllod::nve_x_(const cpu::LaunchContext& ctx)
         }
         else
         {
-            ATV::md::sllod_drift(flow_, px, py, pz, ux, uy, uz);
+            ATV::md::sllod_drift(flow_, px, py, pz, ux, uy, uz, psllod_);
         }
         x[i] = px;
         y[i] = py;

@@ -48,6 +48,7 @@ atv_perf_cases(SOURCES md/pair_ufm_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALU
 atv_perf_cases(SOURCES md/recenter_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/residency.cu REQUIRES CUDA MD KSPACE EVALUATE MINIMIZER)
 atv_perf_cases(SOURCES md/rigid_nvt_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
+atv_perf_cases(SOURCES md/sllod_psllod_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/spring_tether_cpu.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/rmsd_metadynamics_cpu.cpp REQUIRES PATH MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/rpmd_pile_cpu.cpp REQUIRES PATH MD POTENTIALS NEIGHBOR FP64)

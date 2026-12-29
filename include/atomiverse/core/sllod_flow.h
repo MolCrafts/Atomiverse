@@ -63,6 +63,7 @@ struct NvtSllodSpec
     double rate = 0;
     int direction = kFlowX;
     int tchain = 1;
+    bool psllod = false;
 };
 
 template <typename T>
@@ -185,10 +186,11 @@ ATV_MD_HD inline void sllod_deform_bias(double x, double y, double z, const doub
     bz = h_rate[2] * lam2 + h_ratelo[2];
 }
 
-/// Plain SLLOD velocity coupling. For shear G is strictly upper triangular.
-/// Form Gc from the original peculiar velocity, before scaling. Edge flow
-/// retains its reversible split in the drift.
-template <class T>
+/// With G = Hdot H^-1, p-SLLOD uses the incoming laboratory velocity in
+/// v' = u + scale*c - dt/2 Gv. Only c = v - u is thermostatted.
+/// Edwards, Baig and Keffer, J. Chem. Phys. 124, 194104 (2006).
+/// The plain split couples shear to c and handles extension in the drift.
+template <bool Psllod = false, class T>
 ATV_MD_HD inline void sllod_velocity_half(const SllodFlow& flow, double scale, double x, double y, double z, T& vx,
                                           T& vy, T& vz)
 {
@@ -199,11 +201,14 @@ ATV_MD_HD inline void sllod_velocity_half(const SllodFlow& flow, double scale, d
     const double cx = vx - bx;
     const double cy = vy - by;
     const double cz = vz - bz;
-    const double half = flow.dir >= 3 ? .5 * flow.dt : 0.;
+    const double wx = Psllod ? vx : cx;
+    const double wy = Psllod ? vy : cy;
+    const double wz = Psllod ? vz : cz;
+    const double half = Psllod || flow.dir >= 3 ? .5 * flow.dt : 0.;
     const auto* g = flow.grad_u;
-    vx = static_cast<T>(bx + (scale * cx - half * (g[5] * cy + g[4] * cz)));
-    vy = static_cast<T>(by + (scale * cy - half * g[3] * cz));
-    vz = static_cast<T>(bz + scale * cz);
+    vx = static_cast<T>(bx + (scale * cx - half * (g[0] * wx + g[5] * wy + g[4] * wz)));
+    vy = static_cast<T>(by + (scale * cy - half * (g[1] * wy + g[3] * wz)));
+    vz = static_cast<T>(bz + (scale * cz - half * g[2] * wz));
 }
 
 /// Streaming velocity from the current position. `dtv = 0` uses boxlo.
@@ -269,11 +274,12 @@ ATV_MD_HD inline void sllod_nve_x(double& x, double& y, double& z, double& vx, d
     vy -= dthalf * grad_u[3] * vz;
 }
 
-/// Drift in laboratory coordinates for shear.
+/// Drift in laboratory coordinates for shear and p-SLLOD. The latter
+/// already includes the diagonal streaming correction in both half-steps.
 ATV_MD_HD inline void sllod_drift(const SllodFlow& flow, double& x, double& y, double& z, double& vx, double& vy,
-                                  double& vz)
+                                  double& vz, bool psllod = false)
 {
-    if (flow.dir >= 3)
+    if (psllod || flow.dir >= 3)
     {
         x += flow.dt * vx;
         y += flow.dt * vy;

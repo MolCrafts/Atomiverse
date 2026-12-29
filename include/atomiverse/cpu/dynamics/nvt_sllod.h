@@ -21,7 +21,7 @@ namespace ATV::cpu::md
 
 /// @brief NVT SLLOD with one strain-rate direction and velocity remap. Supply
 /// peculiar velocities on input. After integration the Frame holds laboratory
-/// velocities. Extension uses the reversible split drift.
+/// velocities. p-SLLOD drifts with the half-step laboratory velocity.
 ///
 /// `temperature_K` is the thermostat target, `tau` is the coupling time (100
 /// fs in the mechanical protocol), `dt` is the timestep, and `rate`
@@ -45,13 +45,20 @@ namespace ATV::cpu::md
 class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
 {
   public:
-    /// @param temperature_K Target temperature [K].
+    /// @brief Integrate one engineering strain component with a peculiar-velocity thermostat.
+    /// @param temperature_K Target temperature [run temperature units].
     /// @param tau Thermostat damping time [run time units].
     /// @param dt Timestep [run time units].
     /// @param rate Engineering strain rate [1 / run time unit].
     /// @param direction Voigt index 0..5: x y z yz xz xy.
     /// @param tchain Nosé–Hoover chain length (>= 1).
-    NvtSllod(double temperature_K, double tau, double dt, double rate, int direction, int tchain = 1);
+    /// @param psllod Couple the velocity gradient to laboratory velocities for p-SLLOD.
+    NvtSllod(double temperature_K, double tau, double dt, double rate, int direction, int tchain = 1,
+             bool psllod = false);
+
+    /// @brief Which velocity enters the streaming correction.
+    /// @return True for p-SLLOD, false for plain SLLOD.
+    [[nodiscard]] bool psllod() const { return psllod_; }
 
     [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     [[nodiscard]] std::string name() const override { return "nvt_sllod"; }
@@ -88,6 +95,7 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
     double rate_;
     int dir_;
     int tchain_;
+    bool psllod_;
     int n_dof_ = 0;
     bool armed_ = false;
     bool kicked_ = false;
