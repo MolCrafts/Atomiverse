@@ -77,6 +77,10 @@
 ::: ATV::cpu::PairDpd
 ::: ATV::cpu::PairGaussianCoul
 ::: ATV::cpu::PairLJCubic
+::: ATV::cpu::PairLJCubic::coeffs
+::: ATV::cpu::PairLJCubic::epsilon
+::: ATV::cpu::PairLJCubic::sigma
+::: ATV::cpu::PairLJCubic::special
 ::: ATV::cpu::PairLJCut
 ::: ATV::cpu::PairLJCutTip4pCut
 ::: ATV::cpu::PairLJCutTip4pLong
