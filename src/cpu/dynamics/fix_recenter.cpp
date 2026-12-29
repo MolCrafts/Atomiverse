@@ -95,7 +95,9 @@ std::array<double, 3> FixRecenter::center(const Frame& frame) const
     const ImageInt* image = frame.span(kAtom_image);
     // Sum m (r + H n) once, without assembling unwrapped positions.
     const auto sum = [&](int count, auto row) {
-        double sx = 0, sy = 0, sz = 0;
+        double sx = 0;
+        double sy = 0;
+        double sz = 0;
         [[maybe_unused]] const int team = device::team_for(count, 4096);
 #pragma omp parallel for schedule(static) reduction(+ : sx, sy, sz) num_threads(team) if (team > 1)
         for (int a = 0; a < count; ++a)
@@ -138,9 +140,13 @@ void FixRecenter::launch(const LaunchContext& ctx)
     for (int d = 0; d < 3; ++d)
     {
         if (const auto* value = std::get_if<double>(&target_[d]))
+        {
             shift_[d] = *value - com_[d];
+        }
         else
+        {
             shift_[d] = std::get<Axis>(target_[d]) == Axis::initial ? initial_[d] - com_[d] : 0;
+        }
     }
     if (shift_ == std::array<double, 3>{})
         return;
@@ -162,9 +168,13 @@ void FixRecenter::launch(const LaunchContext& ctx)
     const int n = owned_count(ctx);
     const int selected = static_cast<int>(rows.size());
     if (requires_tag_index() && selected != n)
+    {
         translate(selected, [&](int a) { return rows[a]; });
+    }
     else
+    {
         translate(n, [](int i) { return i; });
+    }
 }
 
 double FixRecenter::distance() const noexcept { return std::hypot(shift_[0], shift_[1], shift_[2]); }

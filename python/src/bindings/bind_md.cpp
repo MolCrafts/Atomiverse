@@ -823,6 +823,28 @@ cpu::md::GaussKind gauss_kind(const std::string& name)
         ("GaussThermostat: kind must be 'kinetic', 'flow' or 'transverse', got '" + name + "'").c_str());
 }
 
+cpu::md::FixRecenter::Target recenter_target(const std::array<nb::object, 3>& target)
+{
+    using Recenter = cpu::md::FixRecenter;
+    Recenter::Target axes{};
+    for (int d = 0; d < 3; ++d)
+    {
+        const auto& value = target[d];
+        if (value.is_none())
+            continue;
+        if (nb::isinstance<nb::str>(value) && nb::cast<std::string>(value) == "INIT")
+        {
+            axes[d] = Recenter::Axis::initial;
+            continue;
+        }
+        double coordinate = 0;
+        if (nb::isinstance<nb::bool_>(value) || !nb::try_cast(value, coordinate))
+            throw std::invalid_argument("FixRecenter: use a coordinate, 'INIT' or None per axis");
+        axes[d] = coordinate;
+    }
+    return axes;
+}
+
 struct MdPhaseBuilder
 {
     MdHandle* handle;
@@ -1699,22 +1721,7 @@ void bind_md(nb::module_& m)
         .def(
             "__init__",
             [](Recenter* self, const std::array<nb::object, 3>& target, std::optional<int> group_mask,
-               std::optional<int> shift_mask) {
-                Recenter::Target axes{};
-                for (int d = 0; d < 3; ++d)
-                {
-                    const auto& value = target[d];
-                    if (value.is_none())
-                        continue;
-                    if (nb::isinstance<nb::str>(value) && nb::cast<std::string>(value) == "INIT")
-                        axes[d] = Recenter::Axis::initial;
-                    else if (double coordinate; !nb::isinstance<nb::bool_>(value) && nb::try_cast(value, coordinate))
-                        axes[d] = coordinate;
-                    else
-                        throw std::invalid_argument("FixRecenter: use a coordinate, 'INIT' or None per axis");
-                }
-                new (self) Recenter(axes, group_mask, shift_mask);
-            },
+               std::optional<int> shift_mask) { new (self) Recenter(recenter_target(target), group_mask, shift_mask); },
             nb::arg("target"), nb::arg("group_mask") = nb::none(), nb::arg("shift_mask") = nb::none())
         .def_prop_ro("com", &Recenter::com, "Latest unwrapped center before translation in run length units.")
         .def_prop_ro("shift", &Recenter::shift, "Latest translation in run length units.")
