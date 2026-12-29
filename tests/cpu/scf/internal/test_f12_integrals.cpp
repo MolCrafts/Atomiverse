@@ -30,7 +30,9 @@ TEST(F12Integrals, F12SeedsApproachCoulombAndConstant)
     {
         EXPECT_NEAR(seeds[m].yukawa, 1. / (2. * m + 1.), 1e-15);
         if (m)
+        {
             EXPECT_NEAR(seeds[m].slater, 0., 1e-15);
+        }
     }
 }
 } // namespace ATV::cpu::scf::internal
