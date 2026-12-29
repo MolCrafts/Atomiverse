@@ -3,6 +3,7 @@
 ///        (cpu/path/internal/static_forces.h).
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 
 #include "atomiverse/core/fixed_atoms.h"
@@ -67,6 +68,38 @@ TEST(StaticForces, EvaluateLeavesPositionsUnwrappedAtNeighborRebuild)
         EXPECT_NEAR(f.meta.get(kEnergy), 4 * s6 * (s6 - 1), 1e-12);
         EXPECT_NEAR(f.span(kAtom_fx)[1], 24 * s6 * (2 * s6 - 1) / 1.5, 1e-12);
         EXPECT_EQ(f.span(kAtom_fx)[0], -f.span(kAtom_fx)[1]);
+    }
+    session.close();
+}
+
+TEST(StaticForces, EvaluateReusesNeighborsAfterTriclinicWrap)
+{
+    cpu::NeighborList<> neighbors{2.5, .3};
+    StaticForces forces;
+    forces.set_neighbor_ref(neighbors);
+    forces.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
+    auto f = lj_pair(2, 5);
+    auto h = Mat3::diagonal(10, 10, 10);
+    h(0, 1) = 3;
+    f.box = cpu::Box(h);
+    f.span(kAtom_y)[0] = 1;
+    f.span(kAtom_y)[1] = 12.5;
+    StaticForces::Session session(forces, f);
+    forces.evaluate(f);
+    const int builds = neighbors.n_rebuilds();
+    ASSERT_GT(builds, 0);
+    // Removing lattice vector (3,10,0) leaves a pure y separation of 1.5.
+    // Moving 0.125 stays below half the skin, moving 0.25 exceeds it.
+    for (double dy : {.125, .25})
+    {
+        f.span(kAtom_y)[1] = 12.5 + dy;
+        forces.evaluate(f);
+        EXPECT_EQ(neighbors.n_rebuilds(), builds + (dy > .15));
+        const double r = 1.5 + dy;
+        const double s6 = std::pow(r, -6);
+        EXPECT_NEAR(f.span(kAtom_fy)[1], 24 * s6 * (2 * s6 - 1) / r, 1e-12);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_y)[1], 12.5 + dy);
+        EXPECT_EQ(f.span(kAtom_image)[4], 0);
     }
     session.close();
 }
@@ -140,5 +173,28 @@ TEST(StaticForces, MeasurePublishesFreeAtomsOnly)
     forces.measure(f, false);
     EXPECT_DOUBLE_EQ(forces.metrics().max_displacement, 2);
     EXPECT_DOUBLE_EQ(forces.metrics().energy_change, .5);
+}
+
+TEST(StaticForces, MeasureGroupsFreeAxesByAtomAndCountsOnlyTheirComponents)
+{
+    StaticForces forces;
+    forces.set_evaluator(FrameFunction{[](cpu::Frame&) {}});
+    cpu::Frame f(2);
+    StaticForces::Session session(forces, f);
+    const std::array<std::size_t, 3> axes{0, 2, 4};
+    f.span(kAtom_fx)[0] = 3;
+    f.span(kAtom_fy)[0] = 100;
+    f.span(kAtom_fz)[0] = 4;
+    f.span(kAtom_fy)[1] = -2;
+    forces.measure(f, true, axes);
+    EXPECT_DOUBLE_EQ(forces.metrics().max_force, 5);
+    EXPECT_DOUBLE_EQ(forces.metrics().rms_force, std::sqrt(29. / 3));
+    f.span(kAtom_x)[0] = -3;
+    f.span(kAtom_z)[0] = 4;
+    f.span(kAtom_x)[1] = 100;
+    f.span(kAtom_y)[1] = 6;
+    forces.measure(f, false, axes);
+    EXPECT_DOUBLE_EQ(forces.metrics().max_displacement, 6);
+    EXPECT_DOUBLE_EQ(forces.metrics().rms_displacement, std::sqrt(61. / 3));
 }
 } // namespace

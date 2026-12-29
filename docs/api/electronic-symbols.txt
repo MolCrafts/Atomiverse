@@ -35,6 +35,7 @@
 ::: ATV::cpu::pw::PW
 ::: ATV::cpu::pw::PWParameters
 ::: ATV::cpu::pw::PWResult
+::: ATV::cpu::pw::PawPseudopotential
 ::: ATV::cpu::pw::PeriodicWannier
 ::: ATV::cpu::pw::PeriodicWannierResult
 ::: ATV::cpu::Semiempirical
@@ -82,11 +83,15 @@
 ::: ATV::cpu::scf::IPADC2Result
 ::: ATV::cpu::scf::KRHF
 ::: ATV::cpu::scf::KUHF
+::: ATV::cpu::scf::MeanFieldMethod::diis_error
 ::: ATV::cpu::scf::MeanFieldMethod::nonlocal_energy
 ::: ATV::cpu::scf::MeanFieldMethod::set_vv10
 ::: ATV::cpu::scf::MeanFieldType
 ::: ATV::cpu::scf::MP2
+::: ATV::cpu::scf::MP2::semicanonical
+::: ATV::cpu::scf::MP2::set_semicanonical
 ::: ATV::cpu::scf::MP2Result
+::: ATV::cpu::scf::MP2Result::e_corr_singles
 ::: ATV::cpu::scf::Polarizability
 ::: ATV::cpu::scf::NEVPT2
 ::: ATV::cpu::scf::NEVPT2Result

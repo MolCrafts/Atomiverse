@@ -21,6 +21,7 @@
 
 #include "atomiverse/cpu/finite_element/molpy_exchange.h"
 #include "atomiverse/cpu/finite_element/static_problem.h"
+#include "atomiverse/cpu/finite_element/thin_shell.h"
 
 namespace fem = ATV::cpu::fem;
 
@@ -54,6 +55,9 @@ void bind_fem(nb::module_& m)
             "flux) pairs.");
     nb::class_<fem::LinearSegment, fem::Element>(m, "LinearSegment", "Two nodes on a line; the gradient is constant.")
         .def(nb::init<>());
+    nb::class_<fem::LinearTriangle, fem::Element>(
+        m, "LinearTriangle", "Three corners with constant surface gradients and equal shares of each edge.")
+        .def(nb::init<>());
     nb::class_<fem::LinearTetrahedron, fem::Element>(m, "LinearTetrahedron", "Four nodes; the gradient is constant.")
         .def(nb::init<>());
     nb::class_<fem::QuadraticTetrahedron, fem::Element>(
@@ -66,11 +70,17 @@ void bind_fem(nb::module_& m)
         "Twenty nodes: those of a LinearHexahedron, then the edge middles "
         "around the bottom, around the top and up the sides.")
         .def(nb::init<>());
+    nb::enum_<fem::HexahedronStrain>(m, "HexahedronStrain", "Strain interpolation for LinearHexahedron.")
+        .value("Standard", fem::HexahedronStrain::Standard)
+        .value("Enhanced", fem::HexahedronStrain::Enhanced);
     nb::class_<fem::LinearHexahedron, fem::Element>(
         m, "LinearHexahedron",
         "Eight nodes: around the bottom face, then around the top face (the "
-        "order of VTK). The shares of a face are those of a parallelogram.")
-        .def(nb::init<>());
+        "order of VTK). The shares of a face are those of a parallelogram. "
+        "Standard is the default. Enhanced reduces bending stiffness from shear locking "
+        "and requires Elasticity (displacements in m, forces in N).")
+        .def(nb::init<fem::HexahedronStrain>(), nb::arg("strain") = fem::HexahedronStrain::Standard)
+        .def_prop_ro("strain", &fem::LinearHexahedron::strain, "Strain interpolation chosen at construction.");
 
     nb::class_<fem::WeakForm>(m, "_WeakForm");
     nb::enum_<fem::VolumetricStrain>(m, "VolumetricStrain")
@@ -84,6 +94,18 @@ void bind_fem(nb::module_& m)
              nb::arg("volumetric_strain") = fem::VolumetricStrain::Element)
         .def_prop_ro("volumetric_strain", &fem::Elasticity::volumetric_strain)
         .def_prop_ro("bulk_modulus", &fem::Elasticity::bulk_modulus, "Bulk modulus [Pa].");
+    nb::class_<fem::ThinShell, fem::WeakForm>(
+        m, "ThinShell",
+        "Isotropic membrane and Kirchhoff bending on LinearTriangle parallel to xy. "
+        "Young's modulus [Pa] and thickness [m] must be positive, -1 < poisson_ratio < 0.5. "
+        "Apply forces [N] to ux, uy, uz and moments [N m] to slope_x, slope_y, the positive derivatives of uz. "
+        "StaticProblem requires at least one held node for each slope even when uz supports prevent rigid tilts. "
+        "Fully free slopes are unsupported.")
+        .def(nb::init<double, double, double>(), nb::arg("youngs_modulus"), nb::arg("poisson_ratio"),
+             nb::arg("thickness"))
+        .def_prop_ro("youngs_modulus", &fem::ThinShell::youngs_modulus, "Young's modulus [Pa].")
+        .def_prop_ro("poisson_ratio", &fem::ThinShell::poisson_ratio, "Poisson's ratio [dimensionless].")
+        .def_prop_ro("thickness", &fem::ThinShell::thickness, "Full shell thickness [m].");
     nb::class_<fem::AxialBar, fem::WeakForm>(m, "AxialBar",
                                              "A straight bar along x that only stretches, for LinearSegment. "
                                              "Unknown: ux [m]; load: force [N]. axial_stiffness is Young's modulus "

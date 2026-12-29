@@ -10,10 +10,11 @@ parts, each replaceable on its own::
     residual = problem.run(frame)
 
 ====================  ========================================================
-``set_element``       ``LinearSegment``, ``LinearTetrahedron``,
-                      ``QuadraticTetrahedron``, ``LinearHexahedron``,
-                      ``QuadraticHexahedron``
-``set_weak_form``     ``AxialBar``, ``Elasticity``, ``Conduction``
+``set_element``       ``LinearSegment``, ``LinearTriangle``,
+                      ``LinearTetrahedron``, ``QuadraticTetrahedron``,
+                      ``LinearHexahedron``, ``QuadraticHexahedron``
+``set_weak_form``     ``AxialBar``, ``Elasticity``, ``ThinShell``,
+                      ``Conduction``
 ``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``
 ====================  ========================================================
 
@@ -34,8 +35,10 @@ block         column        dtype    content
 
 ``X`` is ``ux``, ``uy``, ``uz`` [m] with forces [N] for ``Elasticity``, only
 ``ux`` for ``AxialBar`` (a bar of ``LinearSegment`` along x), and
-``temperature`` [K] with a heat flow [W] for ``Conduction``. Every column of
-the chosen weak form is required. Any consistent unit system works.
+``temperature`` [K] with a heat flow [W] for ``Conduction``. For ``ThinShell`` on xy
+triangles, supply all three displacements with forces and the positive
+derivatives of ``uz``, ``slope_x`` and ``slope_y``, with moments [N m].
+Every column of the chosen weak form is required. Any consistent unit system works.
 
 ``element.faces()`` gives the share of a uniform flux that each node of a face
 carries, which turns a pressure into node loads.
@@ -44,8 +47,10 @@ For nearly incompressible materials with ``LinearTetrahedron``, use
 ``Elasticity(2.998, 0.499, volumetric_strain=VolumetricStrain.Nodal)``.
 This averages volume change at vertices and keeps shear local. The default
 ``VolumetricStrain.Element`` integrates the full energy in each element.
-Linear elements can still be stiff in bending. Check mesh convergence or
-use ``QuadraticTetrahedron`` or ``QuadraticHexahedron``.
+
+For bending, check mesh convergence and consider quadratic elements or
+``LinearHexahedron(strain=HexahedronStrain.Enhanced)`` with ``Elasticity``.
+The default ``HexahedronStrain.Standard`` also supports conduction.
 
 CPU only: there is no ``device=`` argument. The names exist on an extension
 built with the ``fem`` module (``ATV_BUILD_FEM=ON``); on one built without it,
@@ -63,8 +68,10 @@ StaticProblem = _cpp.StaticProblem
 
 #: Elements — ``cpu::fem::Element``.
 LinearSegment = _cpp.LinearSegment
+LinearTriangle = _cpp.LinearTriangle
 LinearTetrahedron = _cpp.LinearTetrahedron
 QuadraticTetrahedron = _cpp.QuadraticTetrahedron
+HexahedronStrain = _cpp.HexahedronStrain
 LinearHexahedron = _cpp.LinearHexahedron
 QuadraticHexahedron = _cpp.QuadraticHexahedron
 
@@ -72,6 +79,7 @@ QuadraticHexahedron = _cpp.QuadraticHexahedron
 AxialBar = _cpp.AxialBar
 Elasticity = _cpp.Elasticity
 VolumetricStrain = _cpp.VolumetricStrain
+ThinShell = _cpp.ThinShell
 Conduction = _cpp.Conduction
 
 #: Linear solvers — ``cpu::fem::LinearSolver``.
@@ -84,11 +92,14 @@ __all__ = [
     "Conduction",
     "ConjugateGradient",
     "Elasticity",
+    "HexahedronStrain",
     "LinearHexahedron",
     "LinearSegment",
     "LinearTetrahedron",
+    "LinearTriangle",
     "QuadraticHexahedron",
     "QuadraticTetrahedron",
     "StaticProblem",
+    "ThinShell",
     "VolumetricStrain",
 ]

@@ -7,12 +7,27 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "electronic-symbols.txt"
 
+The [continuum solvation example](../tutorial/molecular-environment.md#continuum-solvation)
+uses `atv.scf.CPCM` for RHF energies and forces and
+`atv.scf.UHFCPCM(basis, n_alpha, n_beta, eps=78.4, charge=0, tol=1e-11, max_iter=200)`
+for UHF energies. Both correspond to `WithSolvent` with `SolventModel::CPCM`.
+Read the constructor arguments as properties, including `n_alpha` and `n_beta`
+on `UHFCPCM`. Both methods also expose `radii_scale`, `damping`, `diis_history`,
+`diis_start` and `residual_tol`. These properties are read-only.
+Calling `set_convergence(tol)` restores `residual_tol` to `sqrt(tol)` even
+after an explicit residual threshold.
+After `calc_energy(frame)` converges, `energy()` gives the total and `e_solvent()`
+gives its electrostatic solvent contribution in Hartree.
+
 The [GPW Python example](../tutorial/methods/gpw-uks.md#python-spin-populations)
 calls `set_spin(n_alpha=2, n_beta=1)` and reads the signed per-atom
 `mulliken_spin` in electrons from `last_result` after `calc_forces(frame)`.
 
 For the correlation energy and full singlet spectrum, see the
 [Direct RPA Python example](../tutorial/methods/scf-green-function.md#direct-rpa-in-python).
+
+The [HCl example](../tutorial/ch04-basis-sets.md#hcl-in-sto-3g) uses
+Cartesian STO-3G and reads the energy and forces from one RHF calculation.
 
 The [Python RHFHessian example](../user-guide/python.md#gaussian-scf-single-point-and-forces)
 uses `Hessian<RHF>::run(frame)` to return the Cartesian energy derivatives.
@@ -190,7 +205,8 @@ Call `td.solve(n_states)` for energies and length-gauge properties, then
 In Python, `UHFTDA` retains the UHF reference. The dense calculation
 allows at most 512 occupied–virtual pairs across both spins, even when
 requesting just one root. The following example requests the lowest three
-roots above 0.001 Ha for triplet oxygen.
+roots above 0.001 Ha for triplet oxygen, then uses the same reference
+for both spin-flip spectra.
 
 ```python
 import atomiverse as atv
@@ -213,7 +229,21 @@ mf.set_convergence(mf.tol, residual=1e-12)
 mf.calc_energy(frame)
 roots = atv.scf.UHFTDA(mf).solve(n_states=3)
 print(roots.energy_ev, roots.oscillator_strength, roots.transition_dipole_au)
+for solver in (atv.scf.SfTDA, atv.scf.SfTDHF):
+    flips = solver(mf).solve(n_states=5)
+    print(solver.__name__, flips.energy_ev)
 ```
+
+## Spin-flip UHF excitations
+
+Both solvers retain `mf`. On this oxygen reference, flipping an alpha
+electron to beta lowers the spin projection by one. Reversing the populations
+reverses the flip. See the [spin-flip equations](../tutorial/methods/scf-tddft.md#sf-tddft-o2)
+for the root selection rules and reference energies.
+
+::: ATV::cpu::scf::SfTDA
+
+::: ATV::cpu::scf::SfTDHF
 
 ## Excited-state results and methods
 

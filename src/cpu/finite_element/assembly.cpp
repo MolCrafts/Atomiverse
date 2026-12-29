@@ -1,5 +1,7 @@
 #include "atomiverse/cpu/finite_element/assembly.h"
 
+#include "atomiverse/cpu/finite_element/internal/enhanced_strain.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -131,36 +133,48 @@ void for_each_element(const Frame& frame, const Element& element,
 
 SparseMatrix stiffness(const Frame& frame, const Element& element, const WeakForm& weak_form)
 {
+    const auto* hex = dynamic_cast<const LinearHexahedron*>(&element);
+    const bool enhanced = hex != nullptr && hex->strain() == HexahedronStrain::Enhanced;
+    const auto* material = dynamic_cast<const Elasticity*>(&weak_form);
+    if (enhanced && material == nullptr)
+        throw std::invalid_argument("LinearHexahedron: enhanced strain requires Elasticity");
+    const bool nodal = material != nullptr && material->volumetric_strain() == VolumetricStrain::Nodal;
+    if (nodal && !dynamic_cast<const LinearTetrahedron*>(&element))
+        throw std::invalid_argument("Elasticity: use LinearTetrahedron for Nodal volumetric strain or select Element");
     const int width = static_cast<int>(weak_form.unknowns().size());
     const int nodes = frame.block("nodes").rows();
     const int size = static_cast<int>(element.nodes().size()) * width;
     std::vector<std::map<int, double>> rows(static_cast<std::size_t>(nodes) * width);
     std::vector<double> matrix(static_cast<std::size_t>(size) * size);
     std::vector<bool> used(nodes, false);
-    const auto* material = dynamic_cast<const Elasticity*>(&weak_form);
-    const bool nodal = material != nullptr && material->volumetric_strain() == VolumetricStrain::Nodal;
-    if (nodal && !dynamic_cast<const LinearTetrahedron*>(&element))
-        throw std::invalid_argument("Elasticity: use LinearTetrahedron for Nodal volumetric strain or select Element");
     std::vector<NodalVolume> volumes(nodal ? nodes : 0);
     for_each_element(frame, element, [&](int e, std::span<const int> node, std::span<const Vec3> position) {
-        matrix.assign(matrix.size(), 0.0);
-        if (!integrate(element, position, [&](std::span<const Vec3> gradient, double volume) {
-                weak_form.add(gradient, volume, matrix);
-                if (!nodal)
-                    return;
-                const double share = volume / 4;
-                for (const int p : node)
-                {
-                    auto& vertex = volumes[p];
-                    vertex.weight += share;
-                    for (std::size_t a = 0; a < node.size(); ++a)
+        if (enhanced)
+        {
+            if (!internal::enhanced_stiffness(*hex, *material, position, matrix, e))
+                reject_shape(e);
+        }
+        else
+        {
+            matrix.assign(matrix.size(), 0.0);
+            if (!integrate(element, position, [&](std::span<const Vec3> gradient, double volume) {
+                    weak_form.add(gradient, volume, matrix);
+                    if (!nodal)
+                        return;
+                    const double share = volume / 4;
+                    for (const int p : node)
                     {
-                        Vec3& g = vertex.gradient[node[a]];
-                        g = g + gradient[a] * share;
+                        auto& vertex = volumes[p];
+                        vertex.weight += share;
+                        for (std::size_t a = 0; a < node.size(); ++a)
+                        {
+                            Vec3& g = vertex.gradient[node[a]];
+                            g = g + gradient[a] * share;
+                        }
                     }
-                }
-            }))
-            reject_shape(e);
+                }))
+                reject_shape(e);
+        }
         const auto global = [&](int local) { return node[local / width] * width + local % width; };
         for (int r = 0; r < size; ++r)
         {

@@ -42,6 +42,7 @@ struct ForceScratch3ob
     }
 };
 
+class DftbImages;
 class Dftb3Lattice;
 void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ,
                          const std::vector<const Dftb3obElement*>& el, const std::vector<int>& ao0,
@@ -50,5 +51,5 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ
                          const linalg::RealVector& eps, AccReal* fx, AccReal* fy, AccReal* fz, bool want_forces,
                          double* stress_voigt /* nullable, length 6 */, double vol_a3, const Dftb3Scc* third,
                          const std::vector<double>& dV, const linalg::RealMatrix& P, Dftb3Lattice* lattice = nullptr,
-                         bool weighted_ready = false);
+                         bool weighted_ready = false, const DftbImages* images = nullptr);
 } // namespace ATV::cpu::semiempirical::internal
