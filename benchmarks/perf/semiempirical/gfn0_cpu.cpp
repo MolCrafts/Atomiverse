@@ -7,7 +7,7 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-ATV_PERF_CASE(s, {"semiempirical.gfn0-forces.cpu",
+ATV_PERF_CASE(s, {"semiempirical.gfn0-forces-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "GFN0 water clusters with a fresh or reused Evaluate driver",

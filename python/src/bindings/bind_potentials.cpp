@@ -14,7 +14,9 @@
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/string_view.h>
 #include <nanobind/stl/tuple.h>
+#include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
 #include <stdexcept>
@@ -121,9 +123,9 @@ void bind_potentials(nb::module_& m)
             "Largest interaction radius in run length units.");
     using SW = cpu::StillingerWeber;
     nb::class_<SW>(m, "StillingerWeber",
-                   "Stillinger-Weber for Evaluate in metal units. Si treats all atoms as "
+                   "Stillinger-Weber for Evaluate, MD and Phonon in metal units. Si treats all atoms as "
                    "silicon. GaN requires atomic_number 31 (Ga) or 7 (N) on every atom. "
-                   "Set threebody=False for the pair term alone.")
+                   "Set threebody=False for the pair term alone. Phonon masses require Z=1..18.")
         .def(
             "__init__",
             [](SW* self, const std::string& name, bool threebody) {
@@ -392,17 +394,22 @@ void bind_potentials(nb::module_& m)
     using Table = cpu::PairTable;
     using Column = std::vector<double>;
     nb::class_<Table, cpu::Component>(m, "PairTable",
-                                      "Linear energy and F/r in squared distance. Supply increasing radii, "
+                                      "Interpolate energy and F/r independently in squared distance with "
+                                      "interpolation='linear' (default) or 'spline' (clamped cubic). "
+                                      "Supply increasing radii, "
                                       "energies and radial forces in run units, or map every unordered type "
                                       "pair to (radii, energy, force, cutoff, fprime, rsq). Use None for "
                                       "the last radius and secant slopes. rsq regenerates radii uniformly "
                                       "in squared distance. Special weights apply to 1-2, 1-3 and 1-4.")
         .def(nb::init<Column, Column, Column, int, std::optional<double>, std::optional<std::array<double, 2>>, bool,
-                      Weights>(),
+                      Weights, const std::string&>(),
              nb::arg("radii"), nb::arg("energy"), nb::arg("force"), nb::arg("length"), nb::arg("cutoff") = nb::none(),
-             nb::arg("fprime") = nb::none(), nb::arg("rsq") = false, nb::arg("special") = Weights{1, 1, 1})
-        .def(nb::init<const std::map<std::pair<int, int>, Table::Samples>&, int, Weights>(), nb::arg("coeffs"),
-             nb::arg("length"), nb::arg("special") = Weights{1, 1, 1})
+             nb::arg("fprime") = nb::none(), nb::arg("rsq") = false, nb::arg("special") = Weights{1, 1, 1},
+             nb::arg("interpolation") = "linear")
+        .def(nb::init<const std::map<std::pair<int, int>, Table::Samples>&, int, Weights, const std::string&>(),
+             nb::arg("coeffs"), nb::arg("length"), nb::arg("special") = Weights{1, 1, 1},
+             nb::arg("interpolation") = "linear")
+        .def_prop_ro("interpolation", &Table::interpolation, "Squared-distance lookup mode, 'linear' or 'spline'.")
         .def_prop_ro(
             "cutoff", [](const Table& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
@@ -722,6 +729,14 @@ void bind_potentials(nb::module_& m)
                                                "row, count and allowed range before any bond is read.")
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("D0"), nb::arg("alpha"),
              nb::arg("r0"));
+
+    nb::class_<cpu::BondNanotubeStretch, cpu::Component>(
+        m, "BondNanotubeStretch",
+        "Axial energy K*(r-r0)**2 per nanotube segment. Supply one (n, m, r0) carbon or (K, r0) custom "
+        "row per raw bond type starting at zero. Use run units for r0 [length] and K [energy/length²], "
+        "both finite and positive. Carbon indices must be nonnegative integers, not both zero, and require "
+        "a physical unit scale. The force is zero at overlap.")
+        .def(nb::init<const std::vector<cpu::BondNanotubeStretch::Row>&>(), nb::arg("rows"));
 
     nb::class_<cpu::task::BondFeneParams>(m, "BondFene",
                                           "Kremer-Grest FENE bond U = -K R0^2 ln(1 - (r/R0)^2) / 2.\n\n"

@@ -34,6 +34,7 @@
 #include "atomiverse/cpu/dynamics/fix_efield.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_morse.h"
+#include "atomiverse/cpu/dynamics/fix_wall_region.h"
 #include "atomiverse/cpu/electrodes/charging_work.h"
 #endif
 #ifdef ATV_HAS_KSPACE
@@ -622,6 +623,7 @@ NB_MODULE(_atomiverse, m)
     bind_wall.operator()<ATV::cpu::md::FixWallLJ93>();
     bind_wall.operator()<ATV::cpu::md::FixWallLJ126>();
     bind_wall.operator()<ATV::cpu::md::FixWallMorse>();
+    bind_wall.operator()<ATV::cpu::md::FixWallRegion>();
 #ifdef ATV_HAS_PATH
     bind_hremd(m);
     bind_rest2(m);

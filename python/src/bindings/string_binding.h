@@ -1,6 +1,6 @@
 #pragma once
 
-#include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "molpy_frame_bridge.h"
 #include "path_handle.h"
@@ -10,6 +10,12 @@
 #include <nanobind/stl/vector.h>
 #include <string>
 #include <string_view>
+#include <type_traits>
+
+namespace ATV::cpu::path
+{
+class StringMethod;
+}
 
 namespace ATV::python
 {
@@ -51,8 +57,13 @@ struct StringBinding : PathHandle<Method>
     BigInt run(const nb::object& start, const nb::object& end)
     {
         this->require_idle();
-        auto a = cpu::from_molpy(*borrow_molpy_frame(start));
-        auto b = cpu::from_molpy(*borrow_molpy_frame(end));
+        using cpu::internal::FixedAtoms;
+        constexpr auto policy =
+            std::is_same_v<Method, cpu::path::StringMethod> ? FixedAtoms::import_mask : FixedAtoms::reject;
+        auto a = cpu::internal::materialize(*borrow_molpy_frame(start), cpu::internal::EmptyHost::reject, {},
+                                            std::nullopt, {}, policy);
+        auto b = cpu::internal::materialize(*borrow_molpy_frame(end), cpu::internal::EmptyHost::reject, {},
+                                            std::nullopt, {}, policy);
         if (a.nlocal() != b.nlocal() ||
             !std::equal(a.span(kAtom_tag).data(), a.span(kAtom_tag).data() + a.nlocal(), b.span(kAtom_tag).data()))
             throw std::invalid_argument("StringMethod needs matching atom rows and tags");
@@ -81,10 +92,11 @@ auto bind_string(nb::module_& m, const char* name)
             },
             nb::arg("i"),
             "Copy atom-major xyz forces normal to the string at interior "
-            "image i before the last update.")
+            "image i before the last update. Fixed rows are zero.")
         .def("run", &PythonString::run, nb::arg("start_frame"), nb::arg("end_frame"),
              "Return completed updates between fixed endpoints with matching "
-             "units, cells, atom rows, tags and optional types and species.")
+             "units, cells, atom rows, tags and optional types and species. "
+             "On CPU, matching int32 atoms.fixed (0 mobile, 1 fixed) locks identical xyz rows.")
         .def(
             "image",
             [](const PythonString& s, int i) {

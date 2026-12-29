@@ -54,10 +54,14 @@ Widom::Widom(double temperature_K, double diameter_a, int n_trials_in, std::uint
 
 void Widom::validate_params_() const
 {
-    if (!(temperature_ > 0.0))
-        throw std::invalid_argument("Widom: temperature must be > 0");
+    if (!std::isfinite(temperature_) || !(temperature_ > 0.0))
+        throw std::invalid_argument("Widom: temperature must be finite and > 0");
     if (n_trials_ <= 0)
         throw std::invalid_argument("Widom: n_trials must be > 0");
+#ifdef ATV_HAS_MC
+    if (mixture_)
+        return;
+#endif
     if (!(sigma_ > 0.0))
         throw std::invalid_argument("Widom: sigma must be > 0");
     if (potential_ == WidomPotential::lj_cut)
@@ -69,11 +73,36 @@ void Widom::validate_params_() const
     }
 }
 
+double Widom::epsilon() const
+{
+#ifdef ATV_HAS_MC
+    if (mixture_)
+        throw std::logic_error("Widom: epsilon depends on the host type");
+#endif
+    return epsilon_;
+}
+
+double Widom::sigma() const
+{
+#ifdef ATV_HAS_MC
+    if (mixture_)
+        throw std::logic_error("Widom: sigma depends on the host type");
+#endif
+    return sigma_;
+}
+
 void Widom::reset()
 {
     rng_.seed(seed_);
     n_insertions_ = 0;
     weights_ = {};
+#ifdef ATV_HAS_MC
+    if (mixture_)
+    {
+        mixture_->last = {};
+        return;
+    }
+#endif
     if (potential_ == WidomPotential::lj_cut)
     {
         const double sig6 = sigma_ * sigma_ * sigma_ * sigma_ * sigma_ * sigma_;
@@ -90,6 +119,10 @@ void Widom::reset()
 
 void Widom::build(const BuildContext& ctx)
 {
+#ifdef ATV_HAS_MC
+    if (mixture_)
+        throw std::invalid_argument("Widom: typed insertion requires snapshot sample(host) or sample(host, sites)");
+#endif
     boltz_ = ctx.runtime.units.boltzmann_constant();
     reset();
 }
@@ -122,6 +155,13 @@ void Widom::validate_snapshot_(const Frame& frame) const
 
 void Widom::sample(const Frame& frame)
 {
+#ifdef ATV_HAS_MC
+    if (mixture_)
+    {
+        sample_mixture_(*mixture_, frame, nullptr);
+        return;
+    }
+#endif
     validate_snapshot_(frame);
     accumulate_frame_(frame, true);
 }
