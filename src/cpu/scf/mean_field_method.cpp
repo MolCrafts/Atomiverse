@@ -498,8 +498,8 @@ template <typename D>
 void MeanFieldMethod<D>::initialize_orbitals_(const internal::IntegralView& ints, const SCFInitialGuess* guess,
                                               internal::RhfSymmetry* symmetry, bool projection_only, bool seed_only)
 {
-    // Orthogonalization matrix X + linear-dependence handling —
-    // canonical-orth path only when columns drop.
+    // Symmetry uses canonical orthogonalization in every block.
+    // Ordinary solves switch to the canonical basis only after rank loss.
     n_dropped_ = 0;
     if (symmetry)
     {

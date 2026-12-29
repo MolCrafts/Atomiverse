@@ -3,6 +3,7 @@
 #include "../core/perf.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 
 namespace
@@ -35,7 +36,7 @@ ATV_PERF_CASE(
     };
     for (int i = 0; i <= 2 * rings; ++i)
     {
-        const double x = .7 * std::sqrt(3.) * (i - rings);
+        const double x = .7 * std::numbers::sqrt3 * (i - rings);
         for (int sign : {1, -1})
         {
             const double y = .7 * (1 + i % 2) * sign;
@@ -46,11 +47,12 @@ ATV_PERF_CASE(
             }
             else if (i == 0 || i == 2 * rings)
             {
-                add(1, x + std::copysign(.54 * std::sqrt(3.), x), y + sign * .54);
+                add(1, x + std::copysign(.54 * std::numbers::sqrt3, x), y + sign * .54);
             }
         }
     }
-    double energy = 0, residual = 0;
+    double energy = 0;
+    double residual = 0;
     int cycles = 0;
     auto run = [&] {
         RHF h{BasisSet::Pople631G, 0, 1e-11, 200};
