@@ -10,7 +10,7 @@ from atomiverse.potentials.pair import SDK
 def test_sdk_registration():
     assert atv.potentials.pair.SDK is SDK
     pair = SDK(
-        {(0, 0): [1, 1], (1, 0): [1.2, 0.95, 4], (1, 1): [0.8, 1]},
+        {(0, 0): [1, 1], (1, 0): ("lj12_5", 1.2, 0.95, 4), (1, 1): [0.8, 1]},
         cutoff=3,
         shift=True,
         special=(0, 0.25, 0.75),
@@ -121,3 +121,22 @@ def test_sdk_mixed_periodic_table(weights, energies, forces, virial, shift):
     actual = np.column_stack([atoms["f" + k] for k in "xyz"])[np.argsort(atoms["tag"])]
     np.testing.assert_allclose(actual.ravel(), forces, rtol=1e-8, atol=0)
     np.testing.assert_allclose(frame.meta["stress"], virial, rtol=1e-8, atol=0)
+
+
+@pytest.mark.parametrize("n,m", [(9, 6), (12, 4), (12, 5), (12, 6)])
+def test_sdk_labeled_well_minimum(n, m):
+    # The stationary point of the normalized n-m law has energy -epsilon.
+    radius = 1.1 * (n / m) ** (1 / (n - m))
+    pair = atv.potentials.pair.SDK({(0, 0): (f"lj{n}_{m}", 1.7, 1.1)}, 3.0)
+    frame = _evaluate([[3, 4, 5], [3 + radius, 4, 5]], [0, 0], pair)
+    for key in ("energy", "energy_pair"):
+        assert frame.meta[key] == pytest.approx(-1.7, rel=1e-8, abs=0)
+    # Absolute bound for analytic zeros in reduced units.
+    for key in ("fx", "fy", "fz"):
+        np.testing.assert_allclose(frame["atoms"][key], 0, atol=1e-12, rtol=0)
+    np.testing.assert_allclose(frame.meta["stress"], 0, atol=1e-12, rtol=0)
+
+
+def test_sdk_rejects_unknown_label():
+    with pytest.raises(ValueError, match="lj12_5"):
+        atv.potentials.pair.SDK({(0, 0): ("lj12_7", 1, 1)}, 3)
