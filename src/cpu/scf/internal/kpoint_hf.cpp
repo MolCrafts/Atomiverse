@@ -355,8 +355,12 @@ Orth canonical_x(const CMat& S)
     return o;
 }
 
-void eigh_fock(const CMat& F, const Orth& orth, std::vector<double>& eps, linalg::CplxMatrix& C)
+void eigh_fock(const CMat& F, const Orth& orth, std::vector<double>& eps, linalg::CplxMatrix& C, double shift,
+               std::span<const double> occupations)
 {
+    // For a level shift, the previous orbitals already form an S-orthonormal
+    // basis. In this basis the virtual projector is diagonal, even after rank reduction.
+    const auto& X = shift > 0 ? C : orth.X;
     const int n = F.n;
     const int m = orth.nmo;
     linalg::CplxMatrix Fm = xt::zeros<std::complex<double>>({n, m});
@@ -366,7 +370,7 @@ void eigh_fock(const CMat& F, const Orth& orth, std::vector<double>& eps, linalg
         {
             std::complex<double> s{0.0, 0.0};
             for (int k = 0; k < n; ++k)
-                s += F(i, k) * orth.X(k, j);
+                s += F(i, k) * X(k, j);
             Fm(i, j) = s;
         }
     }
@@ -377,23 +381,25 @@ void eigh_fock(const CMat& F, const Orth& orth, std::vector<double>& eps, linalg
         {
             std::complex<double> s{0.0, 0.0};
             for (int k = 0; k < n; ++k)
-                s += std::conj(orth.X(k, i)) * Fm(k, j);
+                s += std::conj(X(k, i)) * Fm(k, j);
             Hp(i, j) = s;
         }
+        if (shift > 0 && occupations[i] == 0)
+            Hp(i, i) += shift;
     }
     linalg::CplxMatrix Cp;
     linalg::eigh_hermitian(Hp, eps, Cp);
-    C = xt::zeros<std::complex<double>>({n, m});
     for (int j = 0; j < m; ++j)
     {
         for (int i = 0; i < n; ++i)
         {
             std::complex<double> s{0.0, 0.0};
             for (int k = 0; k < m; ++k)
-                s += orth.X(i, k) * Cp(k, j);
-            C(i, j) = s;
+                s += X(i, k) * Cp(k, j);
+            Fm(i, j) = s;
         }
     }
+    C = std::move(Fm);
 }
 
 void make_rdm1(const linalg::CplxMatrix& C, const std::vector<double>& occ, CMat& dm)
@@ -1306,15 +1312,18 @@ namespace
 {
 
 void eigh_all(const Setup& s, const std::vector<CMat>& f, std::vector<std::vector<double>>& eps,
-              std::vector<linalg::CplxMatrix>& cmo)
+              std::vector<linalg::CplxMatrix>& cmo, std::span<const std::vector<double>> occupations)
 {
-    const int nk = s.nk;
-    eps.resize(static_cast<std::size_t>(nk));
-    cmo.resize(static_cast<std::size_t>(nk));
-    for (int k = 0; k < nk; ++k)
+    // A negative probe correction raises occupied levels by -M. Apply a
+    // Saunders–Hillier shift of -M to virtual levels only for the orbital
+    // update. Leave F[D], its occupied-virtual residual and the energy intact.
+    const double shift = occupations.empty() ? 0. : std::max(0., -s.coul_k.front() / s.vol / s.nk);
+    eps.resize(s.nk);
+    cmo.resize(s.nk);
+    for (int k = 0; k < s.nk; ++k)
     {
-        eigh_fock(f[static_cast<std::size_t>(k)], s.orth[static_cast<std::size_t>(k)], eps[static_cast<std::size_t>(k)],
-                  cmo[static_cast<std::size_t>(k)]);
+        const auto occ = occupations.empty() ? std::span<const double>{} : std::span(occupations[k]);
+        eigh_fock(f[k], s.orth[k], eps[k], cmo[k], shift, occ);
     }
 }
 
@@ -1497,7 +1506,13 @@ void krhf_cycle_fock(KrhfCycle& c)
     c.energy = energy_elec(c.dm, s.H, c.work.vhf) + s.enuc;
 }
 
-void krhf_cycle_diagonalize(KrhfCycle& c) { eigh_all(c.setup, c.fock, c.eps, c.cmo); }
+void krhf_cycle_diagonalize(KrhfCycle& c)
+{
+    std::span<const std::vector<double>> occupations;
+    if (c.sigma == 0)
+        occupations = c.evaluated.occupations;
+    eigh_all(c.setup, c.fock, c.eps, c.cmo, occupations);
+}
 
 void krhf_cycle_density(KrhfCycle& c)
 {
@@ -1562,7 +1577,7 @@ void kuhf_cycle_diagonalize(KuhfCycle& c)
 {
     // KUHF.eig → KSCF.eig, one Hermitian diagonalization per spin.
     for (int sp = 0; sp < 2; ++sp)
-        eigh_all(c.setup, c.fock[sp], c.eps[sp], c.cmo[sp]);
+        eigh_all(c.setup, c.fock[sp], c.eps[sp], c.cmo[sp], c.occupations[sp]);
 }
 
 void kuhf_cycle_density(KuhfCycle& c)

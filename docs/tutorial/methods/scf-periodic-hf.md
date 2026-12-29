@@ -108,6 +108,14 @@ as a signed outer product. This costs $O(K^2 n^4)$ storage and contractions per 
 It streams pair potentials instead when the cache and temporary panel would
 exceed 512 MiB.
 
+For negative Madelung correction $M_{\rm Mad}$ at integer filling,
+the exchange term raises occupied levels and can reverse the orbital
+ordering between steps. The orbital update applies a Saunders–Hillier
+level shift $-M_{\rm Mad}$ to virtual levels in the previous orthonormal
+orbital basis. This diagonal addition costs $O(Kn)$ and leaves the
+occupied–virtual residual unchanged. Energy and forces use the full
+unshifted Fock matrix.
+
 ### Finite-temperature restricted filling
 
 Pass the Fermi width `sigma_ha = kBT` in Hartree as the last argument.
