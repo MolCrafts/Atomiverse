@@ -61,7 +61,7 @@ template <typename Method>
 class Polarizability
 {
   public:
-    /// @brief Bind a method. The method must outlive `*this`.
+    /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).
     explicit Polarizability(Method& mf);
 
@@ -109,7 +109,7 @@ template <typename Method>
 class Stability
 {
   public:
-    /// @brief Bind a method. The method must outlive `*this`.
+    /// @brief Bind a mean-field reference. The reference must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).
     explicit Stability(const Method& mf);
 
