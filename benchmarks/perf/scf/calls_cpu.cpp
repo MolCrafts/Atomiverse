@@ -468,6 +468,10 @@ Frame hydrogen_doublet(int pairs)
     return frame;
 }
 
+// atv_perf run --case scf.ueom-ea-ccsd-cpu --size 23 --threads 1 --warmup 0 --repeats 1
+// H47 doublet, STO-3G, four roots. Best of five alternating pairs after one warm-up pair,
+// AMD EPYC 9655, one thread each. Atomiverse 0.1.0 took 44.744550 s and PySCF 2.15.1
+// (UHF + UCCSD + EOMEA with a 1e-9 Ha right residual) took 32.527177 s.
 ATV_CALL("ueom-ea-ccsd", hydrogen_doublet, 7, {
     const int pairs = frame.nlocal() / 2;
     UHF hf(BasisSet::STO3G, pairs + 1, pairs, 0, 1e-11, 200);
