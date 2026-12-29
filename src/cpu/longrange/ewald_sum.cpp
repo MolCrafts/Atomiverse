@@ -224,7 +224,7 @@ int EwaldSum::column_team_(int n) const
                      cpu::device::team_for(pairs, kPairsPerPhaseEntry * entries)});
 }
 
-void EwaldSum::phases(const StorageReal* x, const StorageReal* y, const StorageReal* z, int n, EwaldPhases& out) const
+void EwaldSum::resize_phases(int n, EwaldPhases& out) const
 {
     out.n = n;
     out.mmax = mmax_;
@@ -234,6 +234,11 @@ void EwaldSum::phases(const StorageReal* x, const StorageReal* y, const StorageR
         out.re[a].resize(rows * static_cast<std::size_t>(n));
         out.im[a].resize(rows * static_cast<std::size_t>(n));
     }
+}
+
+void EwaldSum::phases(const StorageReal* x, const StorageReal* y, const StorageReal* z, int n, EwaldPhases& out) const
+{
+    resize_phases(n, out);
     // The atom blocks of the force kernels: each thread then finds its own
     // atoms' tables in its cache there.
     const AtomBlocks blocks(n);

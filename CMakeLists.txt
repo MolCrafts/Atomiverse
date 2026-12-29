@@ -650,6 +650,7 @@ endif()
 # CPU potentials — globbed so new pair/bond/angle/dihedral styles drop in.
 # EAM/SW table lookups use molrs::Element — omit when MOLPY is off.
 if(ATV_BUILD_POTENTIALS)
+    list(APPEND ATOMIVERSE_SRCS src/cpu/longrange/ewald_group_group.cpp)
     # Preserve the separate products and sums in the CVFF bond projection.
     set_property(
         SOURCE src/cpu/potentials/periodic_torsion.cpp
