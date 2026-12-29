@@ -18,6 +18,7 @@ md.ring-polymer,molecular-dynamics/pimd-skeleton
 md.wall-region,molecular-dynamics/harmonic-sphere-and-infinite-cylinder-walls
 md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale
 montecarlo.grand-canonical,sampling/gcmc-μvt
+montecarlo.identity-exchange,sampling/atom-identity-exchange
 montecarlo.isobaric,sampling/npt-mc
 montecarlo.metropolis,sampling/nvt-metropolis-with-shifted-pairljcut
 montecarlo.widom-mixtures,sampling/widom-insertion-in-lj-mixtures

@@ -229,6 +229,35 @@ def _exchange():
         yield from STIFFNESS * (np.linalg.norm(arms - 60 * np.round(arms / 60), axis=1) - 1) ** 2
 
 
+# Type 0 beside the probe costs one k_B T more than type 1.
+_IDENTITY_P = 1 / (1 + np.exp(1.0))
+
+
+def _identity_exchange():
+    """Only the closer terminal is within the probe cutoff, at the LJ minimum."""
+    xyz = np.array([[4, 5, 5], [5, 6, 5], [5, 5, 5], [5, 5, 6], [6, 5, 6], [5, 4, 5], [4 - 2 ** (1 / 6), 5, 5]])
+    topology = {
+        "bonds": [[0, 2], [1, 2], [2, 3], [3, 4], [2, 5]],
+        "angles": [[0, 2, 1], [0, 2, 3], [1, 2, 3]],
+        "dihedrals": [[0, 2, 3, 4], [1, 2, 3, 4]],
+        "impropers": [[0, 2, 3, 5], [1, 2, 3, 5]],
+    }
+    frame = System(np.full(7, 18), xyz, np.eye(3) * 10, "lj", types=[0, 1, 3, 3, 3, 3, 2], topology=topology).frame()
+    chain = atv.montecarlo.MC(1.0, 42, units="lj")
+    chain.set_mover(atv.montecarlo.AtomIdentityExchangeMove(pairs=[(1, 2)]))
+    p = atv.potentials
+    chain.set_evaluator(p.bond.Harmonic([0, 1], [1, 1]))
+    chain.set_evaluator(p.angle.Harmonic([0, 1], [1, 1]))
+    chain.set_evaluator(p.dihedral.Charmm([0, 1], [1, 3], [0, 0.37]))
+    chain.set_evaluator(p.improper.Cvff([0, 1], [1, -1], [1, 2]))
+    coeff = [p.pair.LJTypeCoeff(0, 2, 1, 1), p.pair.LJTypeCoeff(1, 2, 2, 1)]
+    chain.set_evaluator(p.pair.LJCut(coeff, 1.5, energy_shift=False))
+    chain.set_neighbor(atv.neighbor.NeighborList(1.5, 0.3))
+    while True:
+        chain.run(frame, 1)
+        yield frame["atoms"]["x"][0] == 4
+
+
 def _soft_box():
     """Volume of an ideal gas at P = 0.1."""
     frame = _gas(10, 5.0)
@@ -267,6 +296,7 @@ ROWS = [
     Sampler("replica-exchange", _exchange, _BOND[0], _BOND[1] - _BOND[0] ** 2, (_MD, _PATH)),
     Sampler("metropolis", _spring, 1.5, 1.5, (_MC,)),
     Sampler("grand-canonical", _open_gas, 20.0, 20.0, (_MC,)),
+    Sampler("identity-exchange", _identity_exchange, _IDENTITY_P, _IDENTITY_P * (1 - _IDENTITY_P), (_MC,)),
     Sampler("isobaric", _soft_box, 11 / 0.1, 11 / 0.1**2, (_MC,)),
 ]
 

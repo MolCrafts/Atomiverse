@@ -8,12 +8,14 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <limits>
 #include <numeric>
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/vec3.h"
@@ -312,7 +314,24 @@ TEST(AtomIdentityExchangeMove, LaunchIsInvolutionAtFixedComposition)
         {
             frame.add_bond(17, 50, 1);
             frame.add_bond(50, 83, 1);
-            frame.add_angle(116, 149, 182, 0);
+            frame.add_angle(116, 149, 182, 0); // unrelated
+            frame.add_angle(17, 50, 83, 1);    // maps to its own reversal
+            frame.add_angle(17, 50, 116, 2);
+            frame.add_angle(116, 50, 83, 2);
+            for (int copy = 0; copy < 2; ++copy)
+            {
+                frame.add_dihedral(17, 50, 116, 149, 3);
+                frame.add_dihedral(149, 116, 50, 83, 3);
+            }
+            frame.add_dihedral(17, 50, 116, 182, 4);
+            frame.add_dihedral(83, 50, 116, 182, 4);
+            frame.add_improper(17, 50, 116, 182, 5);
+            frame.add_improper(83, 50, 116, 182, 5);
+            frame.add_improper(17, 50, 83, 116, 6);
+            frame.add_improper(83, 50, 17, 116, 6);
+            // Simulate a stale partial index after row compaction.
+            frame.meta.get(kTagIndex)[17] = 3;
+            frame.meta.get(kTagIndex).erase(116);
         }
         const cpu::Frame before = frame;
         auto check = [&](bool swapped) {
@@ -330,8 +349,25 @@ TEST(AtomIdentityExchangeMove, LaunchIsInvolutionAtFixedComposition)
             }
             if (bonded)
             {
-                EXPECT_EQ(frame.span(kAtom_bond_atom)(0, 0), 50);
-                EXPECT_EQ(frame.span(kAtom_bond_atom)(1, 0), 83);
+                const auto unchanged = [&](const auto& key) {
+                    const auto saved = before.span(key);
+                    const auto live = std::as_const(frame).span(key);
+                    ASSERT_EQ(live.cols(), saved.cols());
+                    EXPECT_EQ(std::memcmp(live.data(), saved.data(), frame.nlocal() * saved.cols() * sizeof(saved[0])),
+                              0);
+                };
+                unchanged(kAtom_num_bond);
+                unchanged(kAtom_bond_type);
+                unchanged(kAtom_bond_atom);
+                unchanged(kAtom_num_angle);
+                unchanged(kAtom_angle_type);
+                unchanged(kAtom_angle_atom);
+                unchanged(kAtom_num_dihedral);
+                unchanged(kAtom_dihedral_type);
+                unchanged(kAtom_dihedral_atom);
+                unchanged(kAtom_num_improper);
+                unchanged(kAtom_improper_type);
+                unchanged(kAtom_improper_atom);
             }
         };
         move.launch(launch);
@@ -373,6 +409,9 @@ TEST(AtomIdentityExchangeMove, LaunchRejectsInvalidSitesBeforeTouchingRows)
             EXPECT_EQ(frame.span(kAtom_image)(i, 1), i);
         }
     };
+    auto unbonded = base;
+    unbonded.add_angle(11, 12, 13, 0);
+    reject(unbonded);
     auto direct = base;
     direct.add_bond(11, 13, 0);
     reject(direct);
@@ -399,6 +438,45 @@ TEST(AtomIdentityExchangeMove, LaunchRejectsInvalidSitesBeforeTouchingRows)
     reject(dihedral);
     auto improper = base;
     improper.add_improper(12, 14, 11, 15, 0);
+    reject(improper);
+    auto angle_type = angle;
+    angle_type.add_angle(13, 12, 14, 1);
+    reject(angle_type);
+    angle.add_angle(13, 12, 14, 0);
+    angle.add_angle(11, 12, 14, 0);
+    reject(angle);
+    auto centered = base;
+    centered.add_angle(12, 11, 14, 0);
+    centered.add_angle(12, 13, 14, 0);
+    reject(centered);
+    auto repeated = base;
+    repeated.add_angle(11, 12, 11, 0);
+    repeated.add_angle(13, 12, 13, 0);
+    reject(repeated);
+    auto interior = base;
+    interior.add_dihedral(12, 14, 11, 15, 0);
+    interior.add_dihedral(12, 14, 13, 15, 0);
+    reject(interior);
+    auto path = base;
+    path.add_dihedral(11, 12, 14, 15, 0);
+    auto wrong_partner = path;
+    wrong_partner.add_dihedral(13, 12, 15, 14, 0);
+    reject(wrong_partner);
+    path.add_dihedral(15, 14, 12, 13, 0);
+    path.add_dihedral(13, 12, 14, 15, 0);
+    reject(path);
+    auto owner = base;
+    owner.add_improper(12, 11, 14, 15, 0);
+    reject(owner);
+    auto reordered = improper;
+    reordered.add_improper(15, 14, 13, 12, 0);
+    reject(reordered);
+    improper.add_improper(12, 14, 13, 15, 0);
+    auto missing = improper;
+    missing.span(kAtom_improper_atom)(3, 2) = 99;
+    missing.span(kAtom_improper_atom)(3, 5) = 99;
+    reject(missing);
+    improper.add_improper(12, 14, 13, 15, 0);
     reject(improper);
     base.span(kAtom_bond_atom)(0, 0) = 99;
     cpu::LaunchContext launch{context, base, 0, 0};
