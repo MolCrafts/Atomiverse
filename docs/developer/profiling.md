@@ -56,7 +56,10 @@ in one phase (two `PairLJCut` with different type masks). Sites are
 registered with the instance pointer: the first keeps the plain key, the
 `n`-th distinct instance gets `#<n>` appended to its component
 (`md/force/lj/cut`, `md/force/lj/cut#2`). The same instance registered
-again maps to its existing site.
+again maps to its existing site. When a component is destroyed, the driver
+calls `Profile::release`, and the next instance under the same key continues
+its site. An electronic method builds new stages for every solve, so a
+trajectory keeps one site per stage.
 
 ## Levels
 

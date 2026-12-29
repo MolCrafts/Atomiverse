@@ -1419,6 +1419,7 @@ void Runtime::release_component_(cpu::Component* component)
         return;
     const ComponentUse use = it->second;
     component_users_.erase(it);
+    device_.profile().release(component);
     component_order_.erase(std::ranges::remove(component_order_, component).begin(), component_order_.end());
     // A borrowed object that died before this driver owns no resources any
     // more: its own destructor released them. Calling into it would be a

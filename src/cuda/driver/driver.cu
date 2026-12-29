@@ -477,7 +477,11 @@ void Backend::destroy_plan(const Plan<Component>& plan)
 {
     forget_graphs_();
     DestroyContext ctx{context_, frame_};
-    lifecycle_.destroy(plan, [&](Component& c) { c.destroy(ctx); });
+    std::erase_if(plan_sites_, [&](const auto& sites) { return sites->plan == &plan; });
+    lifecycle_.destroy(plan, [&](Component& c) {
+        profile_.release(&c);
+        c.destroy(ctx);
+    });
 }
 
 void Backend::prepare_run(BigInt step_idx)

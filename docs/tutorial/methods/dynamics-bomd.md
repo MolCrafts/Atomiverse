@@ -200,9 +200,6 @@ below 0.5 eV/Å.
 
 ### Limitations
 
-- The profiler keeps at most 1024 sites and every plane-wave SCF adds some, at
-  every profiling level. A long PW trajectory stops with `Profile: more than
-  1024 sites`; a two-atom silicon cell does so between 215 and 250 steps.
 - Local-only PP: not for production hydrogen chemistry.
 - Single ion with \(\mathbf{F}\approx\mathbf{0}\): free-particle NVE with
   near-flat PE; does not stress multi-atom bonding, cell stress, or long-range
