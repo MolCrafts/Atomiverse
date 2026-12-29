@@ -425,6 +425,16 @@ void bind_potentials(nb::module_& m)
             "Add the analytic LJ tail energy etail/V and pressure beyond "
             "each pair's cutoff (default off).");
 
+    nb::class_<cpu::PairLJCubic, cpu::Component>(
+        m, "PairLJCubic",
+        "Lennard-Jones 12-6 with a cubic tail. Energy and force vanish at the derived cutoff. "
+        "Supply epsilon and sigma or LJTypeCoeff rows without cutoffs. Missing crosses mix geometrically.")
+        .def(nb::init<double, double, std::array<double, 3>>(), nb::arg("epsilon"), nb::arg("sigma"),
+             nb::arg("special") = std::array<double, 3>{1, 1, 1})
+        .def(nb::init<std::vector<LJTypeCoeff>, std::array<double, 3>>(), nb::arg("coeffs"),
+             nb::arg("special") = std::array<double, 3>{1, 1, 1})
+        .def_prop_ro("cutoff", [](const cpu::PairLJCubic& pair) { return pair.pair_cutoff(); });
+
     nb::class_<cpu::PairLJExpand, cpu::Component>(
         m, "PairLJExpand",
         "Single-type LJ at r - delta in run units. Positive epsilon (energy), "

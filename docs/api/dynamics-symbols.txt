@@ -76,6 +76,7 @@
 ::: ATV::cpu::PairCoulSoft
 ::: ATV::cpu::PairDpd
 ::: ATV::cpu::PairGaussianCoul
+::: ATV::cpu::PairLJCubic
 ::: ATV::cpu::PairLJCut
 ::: ATV::cpu::PairLJCutTip4pCut
 ::: ATV::cpu::PairLJCutTip4pLong

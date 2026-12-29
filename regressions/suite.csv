@@ -42,6 +42,7 @@ potentials.improper-cvff,force-fields/cvff-improper-amber-gaff
 potentials.improper-harmonic,force-fields/harmonic-improper
 potentials.lj,force-fields/lj-12-6
 potentials.lj-class2-soft,force-fields/soft-core-class-ii-lj-9-6
+potentials.lj-cubic,force-fields/cubic-lennard-jones-lj-cubic
 potentials.lj-phonon,dft/fd-phonons-ω-q
 potentials.molecule,force-fields/cut-coulomb-special-weights
 potentials.morse,force-fields/buckingham-morse
