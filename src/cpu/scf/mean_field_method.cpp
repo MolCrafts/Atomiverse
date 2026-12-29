@@ -173,7 +173,7 @@ void MeanFieldMethod<D>::ensure_driver_built_()
     // RI (density fitting) covers the RHF/UHF and RKS/UKS Fock builds only. ROHF with RI is not
     // validated, GHF uses the exact spin-block J/K engine, and the SOSCF stepper builds an exact Fock
     // matrix that would not match a fitted loop.
-    if (ri_ != RI::None)
+    if (ri_ != RI::None || coulomb_ == Coulomb::RI)
     {
         if (rohf)
         {
@@ -183,7 +183,7 @@ void MeanFieldMethod<D>::ensure_driver_built_()
         if (generalized)
         {
             throw std::runtime_error("MeanFieldMethod: RI (density fitting) is not wired for "
-                                     "GHF (generalized spinor Fock uses exact J/K) — use "
+                                     "GHF — use direct or CFMM J with "
                                      "set_density_fitting(RI::None).");
         }
         if (soscf_)
@@ -198,11 +198,6 @@ void MeanFieldMethod<D>::ensure_driver_built_()
     {
         throw std::runtime_error("MeanFieldMethod: Coulomb::CFMM is mutually exclusive with "
                                  "RI::J/JK — pick one J route (CFMM multipole or density fitting).");
-    }
-    if (coulomb_ == Coulomb::CFMM && generalized)
-    {
-        throw std::runtime_error("MeanFieldMethod: Coulomb::CFMM is not wired for GHF — use "
-                                 "set_coulomb(Coulomb::Direct) with GHF.");
     }
     fock_stage_ = std::make_unique<FockStage>(
         restricted_, is_hf_, xc_type_, grid_level_, n_radial_, n_angular_, exact_exchange_.value_or(-1.0),

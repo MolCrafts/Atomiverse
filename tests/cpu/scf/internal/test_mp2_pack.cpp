@@ -11,6 +11,20 @@ namespace
 {
 using namespace ATV::cpu::scf;
 
+TEST(Mp2Pack, Mp2EnergyReturnsTheSignedDoublesOfTheActiveSpace)
+{
+    internal::IntegralWorkspace ints;
+    ints.ERI = xt::zeros<double>({3, 3, 3, 3});
+    ints.ERI(1, 2, 1, 2) = 2;
+    SlaterDeterminant det(xt::eye<double>(3), {-3, -1, 1}, {1, 1, 0}, 2);
+    xt::xtensor<double, 4> t;
+    const auto result = mp2_energy(ints.view(), det, -10, 1, 1., 1., nullptr, &t);
+    // One active orbital, so the single integral gives 2/(-4).
+    ASSERT_EQ(t.size(), 1u);
+    EXPECT_DOUBLE_EQ(t(0, 0, 0, 0), -0.5);
+    EXPECT_DOUBLE_EQ(result.e_corr, -1.);
+}
+
 TEST(Mp2Pack, RiMp2EnergyContractsActivePairsAndScalesSpinChannels)
 {
     internal::IntegralWorkspace ints;
@@ -131,7 +145,13 @@ TEST(Mp2Pack, Ump2EnergyScalesRectangularSpinBlocksAfterExchange)
     RealMatrix alpha = xt::eye<double>(4);
     RealMatrix beta = {{0, 0, 0, 1}, {0, 0, 1, 0}, {0, 1, 0, 0}, {1, 0, 0, 0}};
     SlaterDeterminant det(alpha, {-1, -1, 1, 1}, {1, 1, 0, 0}, 2, beta, {-2, 1, 1, 1}, {1, 0, 0, 0}, 1);
-    const auto result = ump2_energy(ints.view(), det, -10, 1.5, 0.5);
+    std::array<xt::xtensor<double, 4>, 3> t;
+    const auto result = ump2_energy(ints.view(), det, -10, 1.5, 0.5, nullptr, &t);
+    EXPECT_DOUBLE_EQ(t[0](0, 1, 0, 1), -0.5);
+    EXPECT_DOUBLE_EQ(t[0](0, 1, 1, 0), 0.5);
+    EXPECT_DOUBLE_EQ(t[1](0, 0, 0, 1), -0.6);
+    EXPECT_DOUBLE_EQ(t[2](0, 0, 0, 0), 0.);
+
     // aa: (3-1)^2 / -4. bb: empty. ab: (3^2+1^2) / -5.
     EXPECT_DOUBLE_EQ(result.e_corr_ss, -1);
     EXPECT_DOUBLE_EQ(result.e_corr_os, -2);
@@ -144,7 +164,10 @@ TEST(Mp2Pack, Ump2EnergyScalesRectangularSpinBlocksAfterExchange)
     internal::ExactJK cache;
     cache.prepare(ints.view());
     ints.ERI = {};
-    const auto packed = ump2_energy(ints.view(), det, -10, 1.5, 0.5, &cache);
+    std::array<xt::xtensor<double, 4>, 3> cached;
+    const auto packed = ump2_energy(ints.view(), det, -10, 1.5, 0.5, &cache, &cached);
+    EXPECT_DOUBLE_EQ(cached[0](0, 1, 0, 1), -0.5);
+    EXPECT_DOUBLE_EQ(cached[1](0, 0, 0, 1), -0.6);
     EXPECT_DOUBLE_EQ(packed.e_corr_ss, result.e_corr_ss);
     EXPECT_DOUBLE_EQ(packed.e_corr_os, result.e_corr_os);
     EXPECT_DOUBLE_EQ(packed.e_tot, result.e_tot);

@@ -6,6 +6,9 @@ from atomiverse._binding import _cpp
 #: ``cpu::BondHarmonic(K [energy/length²] per type, r0 [length] per type)``.
 Harmonic = _cpp.BondHarmonic
 
+#: Harmonic stretch from each bond's own initial distance, K in energy/length².
+HarmonicRestrain = _cpp.BondHarmonicRestrain
+
 #: Kremer-Grest FENE bond U = −½KR₀²ln(1 − (r/R₀)²) —
 #: ``cpu::BondFene(K [energy/length²] per type, R0 [length] per type)``. Finitely
 #: extensible and loud about it: a bond at or beyond R₀ raises
@@ -29,7 +32,7 @@ SquaredDistance = _cpp.BondSquaredDistance
 #: Spline-resampled energies and signed radial forces per raw type.
 Table = _cpp.BondTable
 
-__all__ = ["Fene", "FeneExpand", "Harmonic", "Morse", "NanotubeStretch", "SquaredDistance", "Table"]
+__all__ = ["Fene", "FeneExpand", "Harmonic", "HarmonicRestrain", "Morse", "NanotubeStretch", "SquaredDistance", "Table"]
 
 if hasattr(_cpp, "BondClass2"):
     Class2 = _cpp.BondClass2

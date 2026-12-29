@@ -51,7 +51,8 @@ class TkatchenkoScheffler
         GradientResult total;                ///< TS alone [eV and eV/Å].
         xt::xtensor<double, 2> fixed_forces; ///< TS forces at fixed volumes [Ha/Bohr].
     };
-    /// @brief The last successful correction. Energy-only results have empty force arrays.
+    /// @brief The last successful correction. A failed RKS solve invalidates its energy-only result.
+    /// @return RHF correction with forces or RKS correction with empty force arrays.
     [[nodiscard]] const Correction& correction() const;
 
   private:

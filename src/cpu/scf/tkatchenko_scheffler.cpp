@@ -83,7 +83,7 @@ TkatchenkoScheffler::TkatchenkoScheffler(RKS& ks, double sr, double damping)
 const TkatchenkoScheffler::Correction& TkatchenkoScheffler::correction() const
 {
     if (!correction_)
-        throw std::logic_error("TS requires a successful calculation");
+        throw std::logic_error("TS requires a successful calc_forces or calc_energy call");
     return *correction_;
 }
 
@@ -212,9 +212,9 @@ auto TkatchenkoScheffler::calculate_(Method& method, Frame& frame)
 
 ATV::electronic::EnergyResult TkatchenkoScheffler::calc_energy(Frame& frame)
 {
-    correction_.reset();
     if (!std::holds_alternative<RKS*>(reference_))
         throw std::invalid_argument("TS calc_energy requires RKS");
+    correction_.reset();
     auto& ks = *std::get<RKS*>(reference_);
     if (ks.xc() != xc::XCType::PBE || ks.grid_level() != GridLevel::Fine || ks.charge() != 0 || ks.exact_exchange() ||
         ks.vv10() || ks.coulomb() != Coulomb::Direct || ks.mom() != MomStyle::Off)
@@ -226,7 +226,6 @@ ATV::electronic::EnergyResult TkatchenkoScheffler::calc_energy(Frame& frame)
 
 GradientResult TkatchenkoScheffler::calc_forces(Frame& frame)
 {
-    correction_.reset();
     if (!std::holds_alternative<RHF*>(reference_))
         throw std::invalid_argument("TS forces require RHF");
     auto& hf = *std::get<RHF*>(reference_);

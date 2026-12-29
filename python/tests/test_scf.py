@@ -8,8 +8,8 @@ total energy [eV] into ``frame.meta["energy"]``, ``calc_forces(frame)`` returns 
 (Hartree / flag / count). Parameters are **constructor arguments** — basis and
 functional are strings, there is no Config bag and no factory.
 
-All goldens are hard-coded — nothing here runs
-PySCF, reads a file, or touches the network.
+Reference values are constants or tables in tests/data/reference.
+No test runs PySCF or touches the network.
 
 ===================================  =========================================
 Pinned quantity                      Source (hard-coded golden)
@@ -51,6 +51,7 @@ from __future__ import annotations
 import gc
 import importlib
 import math
+from pathlib import Path
 
 import atomiverse as atv
 import molpy
@@ -169,7 +170,60 @@ def n2_frame() -> molpy.Frame:
     return _n2_frame()
 
 
-# ── The module exists on every build (capability in __all__) ────────
+# PySCF 2.15.1, LibXC 7.2.2, neutral singlets at the geometries below
+# (Å × 1.8897261245650618). Psi4 v1.9.1 def2-msvp.gbs, spherical,
+# def2-ECP for iodine. eigvalsh(int1e_ovlp_sph) concatenated in case order.
+# RKS PBE,PBE with exact J, 1e guess, level 3 grid, small_rho_cutoff=0,
+# conv_tol=1e-11, conv_tol_grad=1e-8. Energies are kernel() in Hartree.
+@pytest.mark.parametrize(
+    "geometry, electrons, start, nao, energy",
+    [
+        pytest.param(_h2o_pyscf_frame, 10, 0, 19, -76.3137755729656, id="water"),
+        pytest.param(_n2_frame, 14, 19, 30, -109.39426552338834, id="N2"),
+        pytest.param(
+            lambda: _make_frame([30, 1, 1], [65.38, 1, 1], [(0, 0, 0), (0, 0, -1.53), (0, 0, 1.53)]),
+            32,
+            49,
+            35,
+            -1780.0072554379317,
+            id="ZnH2",
+        ),
+        pytest.param(
+            lambda: _make_frame([53, 1], [126.90, 1.008], [(0, 0, 0), (0, 0, 1.609)]),
+            26,
+            84,
+            28,
+            -298.27509408015345,
+            id="HI",
+        ),
+    ],
+)
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestDef2Msvp:
+    def test_initial_density_overlap(self, geometry, electrons, start, nao, energy):
+        method = atv.scf.UHF("def2-mSVP", electrons // 2, electrons // 2)
+        method.set_init_guess("hcore")
+        _, _, overlap = method.initial_density(geometry(), with_overlap=True)
+        assert overlap.shape == (nao, nao)
+        reference = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/def2_msvp_overlap.npy")
+        np.testing.assert_allclose(np.linalg.eigvalsh(overlap), reference[start : start + nao], atol=1e-10, rtol=0)
+
+    def test_calc_energy(self, geometry, electrons, start, nao, energy):
+        method = atv.scf.RKS("def2-mSVP", "PBE", tol=1e-11, max_iter=200)
+        method.set_init_guess("hcore")
+        method.set_grid("Fine")
+        method.set_convergence(1e-11, residual=1e-8)
+        result = method.calc_energy(geometry())
+        assert method.converged()
+        assert method.electron_count == electrons
+        assert result.energy_ha == pytest.approx(energy, abs=1e-8, rel=0)
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+def test_def2_msvp_rejects_cerium():
+    frame = _make_frame([58], [140.116], [(0, 0, 0)])
+    with pytest.raises(RuntimeError, match=r"def2-mSVP.*Z=58"):
+        atv.scf.RKS("def2-mSVP", "PBE").calc_energy(frame)
 
 
 # ── RHF: the flagship STO-3G water pin ──────────────────────────────

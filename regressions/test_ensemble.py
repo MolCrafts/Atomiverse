@@ -109,6 +109,21 @@ def _pair_on_a_spring():
     ).frame()
 
 
+def _rigid_dimer():
+    """Independent uniform centre and isotropic unit bond each contribute U(0,1)."""
+    frame = _pair_on_a_spring()
+    mc = atv.montecarlo
+    chain = mc.MC(1.0, 23, units="lj")
+    chain.set_mover(mc.MoveSelector().add(mc.RigidTranslateMove(10.0), 1).add(mc.RigidRotateMove(np.pi), 1))
+    chain.set_evaluator(atv.potentials.bond.Harmonic([0.0, 1.0], [0.0, 0.0]))
+    chain.run(frame, 100)
+    while True:
+        chain.run(frame, 20)
+        x, y = frame["atoms"]["x"]
+        dx = (y - x + 10) % 20 - 10
+        yield (x + dx / 2) % 20 / 20 + (1 + dx / 0.5) / 2
+
+
 def _spring():
     """Potential energy of two atoms on a spring, U = r^2."""
     frame = _pair_on_a_spring()
@@ -118,6 +133,40 @@ def _spring():
     while True:
         chain.run(frame, 20)
         yield frame.meta["energy"]
+
+
+def _interphase_rotation():
+    """By exchange symmetry half of the accepted moves select the loop."""
+    strand = np.array([[4, 4, 4], [5, 4, 4], [5, 5, 4.125], [6, 5, 4], [6, 6, 4], [6, 6, 5], [7, 6, 5], [7, 7, 5]])
+    labels = np.array([1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 2, 2], dtype=np.uint64)
+    starts = np.r_[0:7, 8:15]
+    system = System(
+        np.full(16, 18),
+        np.vstack((strand, strand + 10)),
+        np.eye(3) * 30,
+        "lj",
+        columns={"group_mask": labels},
+        topology={"bonds": np.column_stack((starts, starts + 1))},
+    )
+    seed = 0
+    while True:
+        for _ in range(100):
+            seed += 1
+            frame = system.frame()
+            chain = atv.montecarlo.MC(1.0, seed, units="lj")
+            chain.set_mover(atv.montecarlo.InterphaseRotationMove(0.35))
+            chain.set_evaluator(atv.potentials.bond.Harmonic([0.0, 0.75], [0.0, 1.0]))
+            chain.run(frame, 1)
+            xyz = np.column_stack([frame["atoms"][k] for k in "xyz"])
+            changed = np.any(xyz != system.xyz, axis=1)
+            assert not changed[labels != 0].any()
+            moved = changed.reshape(2, 8).any(axis=1)
+            assert moved.sum() == chain.accepts("displace")
+            if moved.any():
+                yield float(moved[0])
+                break
+        else:
+            raise AssertionError("No mobile segment moved in 100 independent proposals")
 
 
 def _diffusion():
@@ -130,6 +179,25 @@ def _diffusion():
     while True:
         driver.run(frame, 100)
         yield frame.meta["energy"]
+
+
+def _brownian_drift():
+    """One block per fresh trajectory. Scale x by its diffusion width, leaving the drift."""
+    xyz = (2 * np.indices((16, 16, 16)).reshape(3, -1).T + 1).astype(float)
+    system = System(np.full(len(xyz), 18), xyz, np.eye(3) * 32, "lj", columns={"charge": np.ones(len(xyz))})
+    seed = 2**48 + 271828
+    while True:
+        seed += 1009
+        frame = system.frame()
+        driver = atv.md.MD(device="cpu", units="lj")
+        driver.set_integrator(atv.md.integrator.Brownian(0.01, 0.125, temperature=1.25, seed=seed))
+        driver.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+        driver.set_evaluator(atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+        driver.set_evaluator(atv.md.FixEfield(5.0, 0.0, 0.0))
+        driver.run(frame, 8)
+        atoms = frame["atoms"]
+        # D F t / T = 0.04 and 2 D t = 0.02. A stronger field resolves the mean to within 5%.
+        yield from (atoms["x"] + 32 * atoms["ix"] - xyz[:, 0]) / np.sqrt(0.02)
 
 
 def _open_gas():
@@ -205,6 +273,33 @@ def _ring_polymer():
         yield polymer.radius_of_gyration_sq() / exact
 
 
+def _rpmd_pile():
+    """Normalized pair COM kinetic energies follow chi-square(3) / 3 in both centroid and Nyquist modes."""
+    count = 32
+    xyz = np.tile([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]], (count, 1))
+    frame = System(
+        np.tile([1, 8], count), xyz, units="lj", topology={"bonds": np.arange(2 * count).reshape(count, 2)}
+    ).frame()
+    mass = np.array(frame["atoms"]["mass"]).reshape(count, 2)
+    ring = atv.path.Rpmd(RING, 1.0, 0.005, units="lj")
+    ring.set_evaluator(atv.potentials.bond.Harmonic([0.0, 1.0], [0.0, 0.0]))
+    ring.set_slow_evaluator(atv.potentials.bond.Harmonic([0.0, 2.0], [0.0, 0.0]), 1)
+    ring.set_local_pile(0.02, seed=41)
+    ring.run(frame, 100)
+    # Bond forces cancel within each pair. Alternating signs select the Nyquist
+    # mode, which the one-bead contraction omits.
+    signs = (-1.0) ** np.arange(RING)
+    while True:
+        ring.run(frame, 20)
+        atoms = [frame["atoms"], *(ring.bead(b)["atoms"] for b in range(RING))]
+        v = np.array([[a["v" + axis] for axis in "xyz"] for a in atoms])
+        centroid = v[0]
+        nyquist = (v[1:] * signs[:, None, None]).mean(axis=0)
+        for mode in (centroid, nyquist):
+            momentum = (mode.reshape(3, count, 2) * mass).sum(axis=2)
+            yield from (momentum**2).sum(axis=0) / (3 * mass.sum(axis=1))
+
+
 STIFFNESS = 5.0
 _STRETCH = np.linspace(-1, 5, 60001)
 _WEIGHT = (1 + _STRETCH) ** 2 * np.exp(-STIFFNESS * _STRETCH**2)
@@ -228,6 +323,63 @@ def _exchange():
         ladder.run(frame, 50)
         arms = np.diff(np.column_stack([frame["atoms"][k] for k in "xyz"]), axis=0)
         yield from STIFFNESS * (np.linalg.norm(arms - 60 * np.round(arms / 60), axis=1) - 1) ** 2
+
+
+# Type 0 beside the probe costs one k_B T more than type 1.
+_IDENTITY_P = 1 / (1 + np.exp(1.0))
+
+
+def _identity_exchange():
+    """Only the closer terminal is within the probe cutoff, at the LJ minimum."""
+    xyz = np.array([[4, 5, 5], [5, 6, 5], [5, 5, 5], [5, 5, 6], [6, 5, 6], [5, 4, 5], [4 - 2 ** (1 / 6), 5, 5]])
+    topology = {
+        "bonds": [[0, 2], [1, 2], [2, 3], [3, 4], [2, 5]],
+        "angles": [[0, 2, 1], [0, 2, 3], [1, 2, 3]],
+        "dihedrals": [[0, 2, 3, 4], [1, 2, 3, 4]],
+        "impropers": [[0, 2, 3, 5], [1, 2, 3, 5]],
+    }
+    frame = System(np.full(7, 18), xyz, np.eye(3) * 10, "lj", types=[0, 1, 3, 3, 3, 3, 2], topology=topology).frame()
+    chain = atv.montecarlo.MC(1.0, 42, units="lj")
+    chain.set_mover(atv.montecarlo.AtomIdentityExchangeMove(pairs=[(1, 2)]))
+    p = atv.potentials
+    chain.set_evaluator(p.bond.Harmonic([0, 1], [1, 1]))
+    chain.set_evaluator(p.angle.Harmonic([0, 1], [1, 1]))
+    chain.set_evaluator(p.dihedral.Charmm([0, 1], [1, 3], [0, 0.37]))
+    chain.set_evaluator(p.improper.Cvff([0, 1], [1, -1], [1, 2]))
+    coeff = [p.pair.LJTypeCoeff(0, 2, 1, 1), p.pair.LJTypeCoeff(1, 2, 2, 1)]
+    chain.set_evaluator(p.pair.LJCut(coeff, 1.5, energy_shift=False))
+    chain.set_neighbor(atv.neighbor.NeighborList(1.5, 0.3))
+    while True:
+        chain.run(frame, 1)
+        yield frame["atoms"]["x"][0] == 4
+
+
+def _composite_exchange():
+    """Cold kinetic energy of a bound LJ dimer with the three COM modes removed."""
+    xyz = np.array([[5.4, 6, 6], [6.6, 6, 6]])
+    frame = System(np.full(2, 18), xyz, np.eye(3) * 12, "lj", topology={"bonds": np.array([[0, 1]])}).frame()
+    ladder = atv.md.Remd([1.0, 1.5], 0.01, 10, 7, 0.02, units="lj")
+    ladder.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    ladder.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5, s12=0.5))
+    ladder.set_evaluator(atv.potentials.bond.Harmonic([0.0, STIFFNESS], [0.0, 1.0]))
+    ladder.run(frame, 50)
+    while True:
+        ladder.run(frame, 1, continue_run=True)
+        yield frame.meta["kinetic"]
+
+
+def _gibbs():
+    """Ideal gas in fixed volumes 512 and 1024. N_A follows Binomial(6, 1/3)."""
+    a, b = _gas(3, 8.0), _gas(3, 1024.0 ** (1 / 3))
+    b["atoms"].insert("tag", np.arange(4, 7, dtype=np.int32))
+    chain = atv.montecarlo.Gibbs(1.0, 19, units="lj")
+    for box in (0, 1):
+        chain.set_neighbor(box, atv.neighbor.NeighborList(2.5, 0.3))
+        chain.set_evaluator(box, atv.potentials.pair.LJCut(0.0, 1.0, 2.5))
+    a, b = chain.run(a, b, 200)
+    while True:
+        a, b = chain.run(a, b, 5)
+        yield len(a["atoms"]["tag"])
 
 
 def _semigrand():
@@ -317,11 +469,18 @@ ROWS = [
     Sampler("rigid-nvt-rotation", lambda: catalog.rigid_nvt_samples(True), (2 + 3) * 36 / 2, None, (_MD,), 100),
     Sampler("configurational", _configurational, 1.0, None, (_MD,), 100),
     Sampler("brownian", _diffusion, 1.5, 1.5, (_MD,)),
+    Sampler("brownian-drift", _brownian_drift, 0.04 / np.sqrt(0.02), 1.0, (_MD,), 4096),
     Sampler("barostat", _barostat, 32.0, 32.0, (_MD,), 100),
     Sampler("ring-polymer", _ring_polymer, 1.0, 2 / 3 / 16 * (_MODES**2).sum() / _MODES.sum() ** 2, (_MD, _PATH)),
+    Sampler("rpmd-pile", _rpmd_pile, 1.0, 2 / 3, (_MD, _PATH), 640),
     Sampler("replica-exchange", _exchange, _BOND[0], _BOND[1] - _BOND[0] ** 2, (_MD, _PATH)),
+    Sampler("replica-exchange-composite", _composite_exchange, 1.5, 1.5, (_MD, _PATH)),
+    Sampler("rigid-dimer", _rigid_dimer, 1.0, 1 / 6, (_MC,)),
     Sampler("metropolis", _spring, 1.5, 1.5, (_MC,)),
+    Sampler("gibbs", _gibbs, 2.0, 4 / 3, (_MC,)),
     Sampler("grand-canonical", _open_gas, 20.0, 20.0, (_MC,)),
+    Sampler("identity-exchange", _identity_exchange, _IDENTITY_P, _IDENTITY_P * (1 - _IDENTITY_P), (_MC,)),
+    Sampler("interphase-rotation", _interphase_rotation, 0.5, 0.25, (_MC,), 32),
     # Sum exp(-U)/D over axial signs per path. The products of these sums
     # are 0.000762271184560268 (straight) and 0.000511302313488706 (crossed).
     Sampler("interphase-interchain", _interphase, 0.4014705977095044, 0.2402919568842777, (_MC,)),

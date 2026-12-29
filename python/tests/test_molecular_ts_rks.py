@@ -125,6 +125,24 @@ def test_constructor_exposes_read_only_damping():
             setattr(ts, name, 2.0)
 
 
+def test_constructor_selects_reference_and_preserves_result_contract():
+    rhf = atv.scf.TkatchenkoScheffler(rhf=atv.scf.RHF("STO-3G"), sr=0.94, damping=20.0)
+    rks = atv.scf.TkatchenkoScheffler(ks=_reference(), sr=0.94, damping=20.0)
+    frame = _frame([1, 1], [[0, 0, 0], [0, 0, 1.4]])
+    rhf.calc_forces(frame)
+    saved = rhf.correction.energy
+    rks.calc_energy(frame)
+    assert rks.correction.energy == pytest.approx(rks.correction_ha * 27.211386245988, abs=1e-12, rel=0)
+    assert rks.correction.forces.size == rks.correction.fixed_forces.size == 0
+    with pytest.raises(ValueError, match="RHF"):
+        rks.calc_forces(frame)
+    with pytest.raises(RuntimeError, match="successful"):
+        _ = rks.correction
+    with pytest.raises(ValueError, match="RKS"):
+        rhf.calc_energy(frame)
+    assert rhf.correction.energy == saved
+
+
 def test_calc_energy_hydrogen_volume_derivatives():
     # Tkatchenko & Scheffler, PRL 102, 073005 (2009). For H2 at damping 1,
     # E = -6.5 v1 v2 f / r^6, with scaled hydrogen radii 3.1 v^(1/3) Bohr.

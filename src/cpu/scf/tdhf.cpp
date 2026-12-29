@@ -35,6 +35,7 @@
 #include "atomiverse/cpu/scf/internal/stability.h"
 #include "atomiverse/cpu/scf/internal/tda_gradient.h"
 #include "atomiverse/cpu/scf/internal/tda_nac.h"
+#include "atomiverse/cpu/scf/internal/uks_tddft_gradient.h"
 #include "atomiverse/cpu/scf/internal/unrestricted_casida.h"
 #include "atomiverse/cpu/scf/internal/xc_response_kernel.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
@@ -270,6 +271,55 @@ void check_omega2(double w2, int root)
 }
 
 } // namespace
+
+void TDHFPack::Roots::pack(ExcitedStatesResult& result, int no, int nv) const
+{
+    auto& [x, y] = result.amplitudes.emplace();
+    const auto k = omega.size();
+    const std::array shape{k, static_cast<std::size_t>(no), static_cast<std::size_t>(nv)};
+    for (auto& block : x)
+        block.resize(shape);
+    for (auto& block : y)
+        block = xt::zeros<double>(shape);
+    const double sign = result.channel == ExcitationChannel::singlet ? 1.0 : -1.0;
+    // Read adjacent roots in the column-major panels while keeping a small
+    // set of destination rows hot during the occupied/virtual permutation.
+    constexpr std::size_t tile = 8;
+    for (std::size_t first = 0; first < k; first += tile)
+    {
+        for (int i = 0; i < no; ++i)
+        {
+            for (int a = 0; a < nv; ++a)
+            {
+                const int p = a * no + i;
+                for (std::size_t s = first; s < std::min(k, first + tile); ++s)
+                {
+                    x[0](s, i, a) = X(s, p) / std::numbers::sqrt2;
+                    x[1](s, i, a) = sign * x[0](s, i, a);
+                    if (!result.tda)
+                    {
+                        y[0](s, i, a) = Y(s, p) / std::numbers::sqrt2;
+                        y[1](s, i, a) = sign * y[0](s, i, a);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void TDHFPack::Roots::pack(ExcitedStatesResult& result, std::array<int, 2> no, std::array<int, 2> nv) const
+{
+    auto& [x, y] = result.amplitudes.emplace();
+    int offset = 0;
+    for (std::size_t spin = 0; spin < 2; ++spin)
+    {
+        const int end = offset + no[spin] * nv[spin];
+        const std::array shape{omega.size(), static_cast<std::size_t>(no[spin]), static_cast<std::size_t>(nv[spin])};
+        x[spin] = xt::reshape_view(xt::view(X, xt::all(), xt::range(offset, end)), shape);
+        y[spin] = xt::reshape_view(xt::view(Y, xt::all(), xt::range(offset, end)), shape);
+        offset = end;
+    }
+}
 
 bool TdhfResidual::converged(bool singlet, int root, int count) const
 {
@@ -698,10 +748,26 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const
     RealMatrix Wm = V;
     RealMatrix projected_p = xt::zeros<double>({cap, cap});
     RealMatrix projected_q = projected_p;
-    const xt::xtensor<bool, 1> seeds =
-        seed_rotations(hessian_.diagonal_plus(Channel::triplet, 0.), diag, k, "TDHFPack::rpa");
-    if (std::count(seeds.begin(), seeds.end(), true) > cap)
+    const RealVector gaps = hessian_.diagonal_plus(Channel::triplet, 0.);
+    auto seeds = seed_rotations(gaps, diag, k, "TDHFPack::rpa");
+    auto count = std::count(seeds.begin(), seeds.end(), true);
+    if (count > cap)
         throw std::runtime_error("TDHFPack::rpa: frontier seed block exceeds Davidson capacity");
+    // A residual cannot discover an orthogonal symmetry sector. Seed the
+    // low-gap neighbours retained by thick restart as well as the requested
+    // frontier, leaving space for a pair of corrections per active root.
+    const int block = std::max(k, 8);
+    const int guards = std::min(n, 2 * block);
+    for (int r : seed_indices(gaps, guards))
+    {
+        if (count >= cap - 2 * block && cap < n)
+            break;
+        if (!seeds(r))
+        {
+            seeds(r) = true;
+            ++count;
+        }
+    }
     int m = place_seeds(seeds, V);
     int first = 0;
     int restarts = 0;
@@ -737,13 +803,11 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const
         }
         auto [w2, Z] = xt::linalg::eigh(M);
 
-        // A single unconverged sector can descend below an already
-        // converged neighbour. Expand a small block around the target.
-        // Two corrections per mode leave only six expansions between
-        // restarts at eight modes. Expand four for small requests while
-        // retaining the wider guard space for clustered roots.
-        const int active = cap < n ? std::min(m, std::max(k, 4)) : k;
-        const int modes = std::min(m, std::max(16, 2 * active));
+        // Let the lower half of the guard space descend together. Even
+        // when the target residuals are small, unexpanded Ritz values
+        // in a different symmetry sector can still lie too high.
+        const int active = std::min(m, block);
+        const int modes = std::min(m, guards);
         RpaRitzPairs ritz;
         ritz.C = xt::empty<double>({m, modes});
         ritz.D = xt::empty<double>({m, modes});
@@ -837,100 +901,6 @@ xc::RshExchangeParams rks_response_exchange(const RKS& mf, bool tda)
     return rsh;
 }
 
-/// Dense Hermitian RPA from explicit A, B (Casida full LR-TDDFT). Same
-/// reduction as TDHFPack::rpa_dense_: (A−B)^{±1/2} factors + ω² gate.
-internal::TDHFPack::Roots rpa_from_ab(const RealMatrix& A, const RealMatrix& B, int n_states)
-{
-    constexpr double kFloor = 1e-10;
-    constexpr double kW2Tol = 1e-10;
-    const std::size_t n = A.shape()[0];
-    if (A.shape()[1] != n || B.shape()[0] != n || B.shape()[1] != n)
-        throw std::invalid_argument("rpa_from_ab: A/B must be square and equal");
-    if (n_states < 1 || static_cast<std::size_t>(n_states) > n)
-        throw std::invalid_argument("rpa_from_ab: n_states outside [1, n]");
-
-    RealMatrix Mp = A + B;
-    RealMatrix Mm = A - B;
-    for (std::size_t r = 0; r < n; ++r)
-    {
-        for (std::size_t c = r + 1; c < n; ++c)
-        {
-            const double vp = 0.5 * (Mp(r, c) + Mp(c, r));
-            Mp(r, c) = vp;
-            Mp(c, r) = vp;
-            const double vm = 0.5 * (Mm(r, c) + Mm(c, r));
-            Mm(r, c) = vm;
-            Mm(c, r) = vm;
-        }
-    }
-
-    // (A−B)^{p} via the shared linalg::sym_power, guarding positive-
-    // definiteness first (the primitive CLAMPS; keep the throw so behavior is
-    // unchanged — see the file-scope sym_power note above).
-    auto make_power = [&](const RealMatrix& M, double p) {
-        auto [s, U] = xt::linalg::eigh(M);
-        (void)U;
-        if (s(0) <= kFloor)
-        {
-            throw std::runtime_error("TDDFT<UKS>::solve: (A - B) is not positive definite "
-                                     "(lowest eigenvalue = " +
-                                     std::to_string(s(0)) + " Ha) — Hermitian RPA reduction undefined (no fallback)");
-        }
-        return linalg::sym_power(M, p, kFloor, "TDDFT<UKS>::solve");
-    };
-
-    const RealMatrix T = make_power(Mm, 0.5);
-    const RealMatrix Ti = make_power(Mm, -0.5);
-    RealMatrix M = xt::linalg::dot(T, RealMatrix(xt::linalg::dot(Mp, T)));
-    for (std::size_t r = 0; r < n; ++r)
-    {
-        for (std::size_t c = r + 1; c < n; ++c)
-        {
-            const double v = 0.5 * (M(r, c) + M(c, r));
-            M(r, c) = v;
-            M(c, r) = v;
-        }
-    }
-    auto [w2, Z] = xt::linalg::eigh(M);
-
-    const auto k = static_cast<std::size_t>(n_states);
-    internal::TDHFPack::Roots out;
-    out.omega = xt::zeros<double>({k});
-    out.X = xt::zeros<double>({k, n});
-    out.Y = xt::zeros<double>({k, n});
-    for (std::size_t s = 0; s < k; ++s)
-    {
-        if (w2(s) < -kW2Tol)
-        {
-            throw std::runtime_error("TDDFT<UKS>::solve: reduced RPA omega^2 = " + std::to_string(w2(s)) +
-                                     " Ha^2 (root " + std::to_string(s) +
-                                     ") is negative — imaginary excitation energy (no fallback)");
-        }
-        if (w2(s) <= kW2Tol)
-        {
-            throw std::runtime_error("TDDFT<UKS>::solve: reduced RPA omega^2 = " + std::to_string(w2(s)) +
-                                     " Ha^2 (root " + std::to_string(s) + ") is numerically zero (no fallback)");
-        }
-        const double omega = std::sqrt(w2(s));
-        out.omega(s) = omega;
-        for (std::size_t r = 0; r < n; ++r)
-        {
-            double xpy = 0.0;
-            double xmy = 0.0;
-            for (std::size_t c = 0; c < n; ++c)
-            {
-                xpy += T(r, c) * Z(c, s);
-                xmy += Ti(r, c) * Z(c, s);
-            }
-            xpy /= std::sqrt(omega);
-            xmy *= std::sqrt(omega);
-            out.X(s, r) = 0.5 * (xpy + xmy);
-            out.Y(s, r) = 0.5 * (xpy - xmy);
-        }
-    }
-    return out;
-}
-
 /// Package pack roots into the public result: eV energies for both
 /// channels; singlet channel adds length-gauge transition dipoles through
 /// the MultipoleIntegrals kernel (μ_0n = √2 Σ_ia (X+Y)_ia ⟨i|r|a⟩)
@@ -949,15 +919,6 @@ ExcitedStatesResult excited_states_result(const SlaterDeterminant& det, const in
     out.transition_dipole_au = xt::zeros<double>({k, static_cast<std::size_t>(3)});
     for (std::size_t s = 0; s < k; ++s)
         out.energy_ev[s] = roots.omega(s) * units::kHartreeInEv;
-    if (channel == ExcitationChannel::triplet)
-        return out; // spin-forbidden from the singlet ground state
-
-    // AO dipole matrices (engine Cartesian convention; spherical bases
-    // sandwich with the pack's c2s), origin at 0 — transition moments
-    // between orthogonal states are origin-independent.
-    const double origin[3] = {0.0, 0.0, 0.0};
-    const MultipoleIntegrals mi{pack.shells.data(), static_cast<int>(pack.shells.size()), origin};
-
     // occ/virt split by occupation (f = 1 ⇔ occupied) — the same
     // convention as OrbitalHessian's composite index p = a·n_occ + i.
     const RealMatrix& C = det.coefficients(SlaterDeterminant::Spin::alpha);
@@ -970,6 +931,16 @@ ExcitedStatesResult excited_states_result(const SlaterDeterminant& det, const in
         (f(p) > 0.0 ? occ : virt).push_back(p);
     const int no = static_cast<int>(occ.size());
     const int nv = static_cast<int>(virt.size());
+
+    roots.pack(out, no, nv);
+    if (channel == ExcitationChannel::triplet)
+        return out; // spin-forbidden from the singlet ground state
+
+    // AO dipole matrices (engine Cartesian convention; spherical bases
+    // sandwich with the pack's c2s), origin at 0 — transition moments
+    // between orthogonal states are origin-independent.
+    const double origin[3] = {0.0, 0.0, 0.0};
+    const MultipoleIntegrals mi{pack.shells.data(), static_cast<int>(pack.shells.size()), origin};
 
     RealMatrix Co = xt::zeros<double>({n_ao, static_cast<std::size_t>(no)});
     RealMatrix Cv = xt::zeros<double>({n_ao, static_cast<std::size_t>(nv)});
@@ -1224,6 +1195,78 @@ void fix_pair_phase(std::vector<double>& d)
 } // namespace
 
 template <>
+internal::CisSnapshot TDA<RHF>::snapshot(Frame& work, int hi, const internal::CisSnapshot* center) const
+{
+    const RHF& src = *mf_;
+    if (src.periodic() || src.density_fitting() != RI::None || src.coulomb() != Coulomb::Direct ||
+        src.mom() != MomStyle::Off || src.is_cpmd() || src.is_xl_bomd() || src.solvent_eps_ != 0 || src.mpi())
+        throw std::invalid_argument("TDA NAC requires molecular exact-integral Aufbau RHF");
+
+    auto owner = std::make_unique<RHF>(src.basis(), src.charge());
+    auto& r = *owner;
+    if (center)
+        r.central_jk_ = center->owner->post_hf_coulomb_cache_();
+    r.copy_settings_(src);
+    r.set_compute_force(false);
+    r.calc_energy(work);
+    if (!r.converged())
+        throw std::runtime_error("TDA NAC: RHF did not converge");
+    // Use the same packed Coulomb integrals as this geometry's RHF
+    // solve. Direct builds without a cache still need the dense ERIs.
+    const auto* cache = r.post_hf_coulomb_cache_();
+    if (!cache)
+        r.materialize_eri_();
+    const auto pack = r.integral_view_();
+    const auto& det = r.determinant();
+    const internal::OrbitalHessian hessian{det, pack.ERI, cache};
+    if (hi >= hessian.n_ov())
+        throw std::invalid_argument("TDA NAC: root out of range");
+    const int occupied = hessian.n_occ();
+    const internal::TDHFPack solver{hessian, internal::Channel::singlet};
+    auto roots = solver.tda(hi + 1 + std::min(2, hessian.n_ov() - hi - 1));
+    for (size_t k = 0; k < roots.omega.size(); ++k)
+    {
+        if (!(roots.omega(k) > 0.001) || (k && !(roots.omega(k) - roots.omega(k - 1) > 1e-6)))
+            throw std::runtime_error("TDA NAC: unstable or unresolved roots");
+    }
+    const auto spin = SlaterDeterminant::Spin::alpha;
+    const auto& f = det.occupations(spin);
+    const auto& c = det.coefficients(spin);
+    RealMatrix ordered = xt::empty_like(c);
+    int i = 0;
+    int a = occupied;
+    for (size_t k = 0; k < f.size(); ++k)
+    {
+        int col = f(k) > 0 ? i++ : a++;
+        for (size_t mu = 0; mu < c.shape()[0]; ++mu)
+            ordered(mu, col) = c(mu, k);
+    }
+    if (pack.spherical())
+        ordered = xt::linalg::dot(pack.c2s, ordered);
+    return {std::move(owner), occupied, std::move(ordered), std::move(roots.X), std::move(roots.omega)};
+}
+
+template <>
+RealMatrix TDA<RHF>::overlap(const internal::CisSnapshot& left, const internal::CisSnapshot& right)
+{
+    if (left.occupied != right.occupied)
+        throw std::runtime_error("TDA NAC: occupations changed");
+    if (left.orbitals.shape() != right.orbitals.shape())
+        throw std::runtime_error("TDA NAC: basis changed");
+    const auto central = left.owner->integral_view_();
+    const auto pack = right.owner->integral_view_();
+    RealMatrix cross = xt::empty<double>({central.shells.size(), pack.shells.size()});
+    for (size_t i = 0; i < central.shells.size(); ++i)
+    {
+        for (size_t j = 0; j < pack.shells.size(); ++j)
+            cross(i, j) = native::overlap(central.shells[i], pack.shells[j]);
+    }
+    const RealMatrix m =
+        xt::linalg::dot(xt::transpose(left.orbitals), RealMatrix(xt::linalg::dot(cross, right.orbitals)));
+    return internal::cis_overlap(m, left.occupied, left.amplitudes, right.amplitudes);
+}
+
+template <>
 std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i, int state_j) const
 {
     if (units::needs_conversion(frame, "electronic"))
@@ -1239,81 +1282,17 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i, int st
             value = inverse_length(value);
         return result;
     }
-    const RHF& src = *mf_;
-
     const int lo = std::min(state_i, state_j);
     const int hi = std::max(state_i, state_j);
     const bool swap = state_i > state_j;
     if (lo < 0 || lo == hi)
         throw std::invalid_argument("TDA NAC: distinct nonnegative roots required");
-    if (src.periodic() || src.density_fitting() != RI::None || src.coulomb() != Coulomb::Direct ||
-        src.mom() != MomStyle::Off || src.is_cpmd() || src.is_xl_bomd() || src.solvent_eps_ != 0 || src.mpi())
-        throw std::invalid_argument("TDA NAC requires molecular exact-integral Aufbau RHF");
-
-    // Keep the central shell storage alive. Each displaced solve owns its
-    // history, so neither a failed solve nor a prior run affects the next.
     Frame work(frame);
-    int occupied = 0;
-    auto solve = [&](RHF& r) {
-        r.copy_settings_(src);
-        r.set_compute_force(false);
-        r.calc_energy(work);
-        if (!r.converged())
-            throw std::runtime_error("TDA NAC: RHF did not converge");
-        // Use the same packed Coulomb integrals as this geometry's RHF
-        // solve. Direct builds without a cache still need the dense ERIs.
-        const auto* cache = r.post_hf_coulomb_cache_();
-        if (!cache)
-            r.materialize_eri_();
-        const auto pack = r.integral_view_();
-        const auto& det = r.determinant();
-        const internal::OrbitalHessian hessian{det, pack.ERI, cache};
-        if (hi >= hessian.n_ov())
-            throw std::invalid_argument("TDA NAC: root out of range");
-        if (occupied && occupied != hessian.n_occ())
-            throw std::runtime_error("TDA NAC: occupations changed");
-        occupied = hessian.n_occ();
-        const internal::TDHFPack solver{hessian, internal::Channel::singlet};
-        const auto roots = solver.tda(hi + 1 + std::min(2, hessian.n_ov() - hi - 1));
-        for (size_t k = 0; k < roots.omega.size(); ++k)
-        {
-            if (!(roots.omega(k) > 0.001) || (k && !(roots.omega(k) - roots.omega(k - 1) > 1e-6)))
-                throw std::runtime_error("TDA NAC: unstable or unresolved roots");
-        }
-        const auto spin = SlaterDeterminant::Spin::alpha;
-        const auto& f = det.occupations(spin);
-        const auto& c = det.coefficients(spin);
-        RealMatrix ordered = xt::empty_like(c);
-        int i = 0;
-        int a = occupied;
-        for (size_t k = 0; k < f.size(); ++k)
-        {
-            int col = f(k) > 0 ? i++ : a++;
-            for (size_t mu = 0; mu < c.shape()[0]; ++mu)
-                ordered(mu, col) = c(mu, k);
-        }
-        if (pack.spherical())
-            ordered = xt::linalg::dot(pack.c2s, ordered);
-        return std::pair{std::move(ordered), roots.X};
-    };
-    RHF center{src.basis(), src.charge()};
-    const auto [c, x] = solve(center);
-    const auto central = center.integral_view_();
+    const auto center = snapshot(work, hi);
     auto difference = [&] {
-        RHF displaced{src.basis(), src.charge()};
-        displaced.central_jk_ = center.post_hf_coulomb_cache_();
-        const auto [other, y] = solve(displaced);
-        const auto pack = displaced.integral_view_();
-        RealMatrix cross = xt::empty<double>({central.shells.size(), pack.shells.size()});
-        for (size_t i = 0; i < central.shells.size(); ++i)
-        {
-            for (size_t j = 0; j < pack.shells.size(); ++j)
-                cross(i, j) = native::overlap(central.shells[i], pack.shells[j]);
-        }
-        const RealMatrix m = xt::linalg::dot(xt::transpose(c), RealMatrix(xt::linalg::dot(cross, other)));
-        return internal::aligned_difference(internal::cis_overlap(m, occupied, x, y), lo, hi);
+        return internal::aligned_difference(overlap(center, snapshot(work, hi, &center)), lo, hi);
     };
-    constexpr double h = 0.002;
+    constexpr double h = internal::nac_step;
     std::vector<double> d;
     d.reserve(std::size_t{3} * work.nlocal());
     for (int atom = 0; atom < work.nlocal(); ++atom)
@@ -1455,43 +1434,6 @@ void coeff_blocks(const RealMatrix& C, const std::vector<int>& occ, const std::v
         for (std::size_t mu = 0; mu < n_ao; ++mu)
             Cv(mu, static_cast<std::size_t>(a)) = C(mu, static_cast<std::size_t>(virt[static_cast<std::size_t>(a)]));
     }
-}
-
-/// @brief Spin-resolved ALDA \(f^{\mathrm{xc}}\) second derivatives of LSDA
-///        (Slater + VWN5) at one density via central FD of \(v_{\mathrm{xc}}\).
-/// @param ra Alpha density [a.u.⁻³].
-/// @param rb Beta density [a.u.⁻³].
-/// @param[out] faa ∂v_α/∂ρ_α [Hartree·Bohr³].
-/// @param[out] fab ∂v_α/∂ρ_β [Hartree·Bohr³].
-/// @param[out] fbb ∂v_β/∂ρ_β [Hartree·Bohr³].
-void lsda_fxc_fd(double ra, double rb, double& faa, double& fab, double& fbb)
-{
-    // Density floor and FD step chosen so ra±h and rb±h stay positive
-    // (pow(ρ,…) in Slater/VWN5 NaNs on negative samples).
-    constexpr double kFloor = 1e-12;
-    constexpr double kH = 1e-6;
-    if (!(ra > kFloor) && !(rb > kFloor))
-    {
-        faa = fab = fbb = 0.0;
-        return;
-    }
-    ra = std::max(ra, kFloor);
-    rb = std::max(rb, kFloor);
-    const double h_a = std::min(kH, 0.1 * ra);
-    const double h_b = std::min(kH, 0.1 * rb);
-    const xc::XCOutput xp = xc::evaluate_xc(xc::XCType::LSDA, ra + h_a, rb);
-    const xc::XCOutput xm = xc::evaluate_xc(xc::XCType::LSDA, ra - h_a, rb);
-    const xc::XCOutput yp = xc::evaluate_xc(xc::XCType::LSDA, ra, rb + h_b);
-    const xc::XCOutput ym = xc::evaluate_xc(xc::XCType::LSDA, ra, rb - h_b);
-    faa = (xp.vrho_alpha - xm.vrho_alpha) / (2.0 * h_a);
-    fab = (yp.vrho_alpha - ym.vrho_alpha) / (2.0 * h_b);
-    fbb = (yp.vrho_beta - ym.vrho_beta) / (2.0 * h_b);
-    if (!std::isfinite(faa))
-        faa = 0.0;
-    if (!std::isfinite(fab))
-        fab = 0.0;
-    if (!std::isfinite(fbb))
-        fbb = 0.0;
 }
 
 } // namespace
@@ -1662,8 +1604,7 @@ double density_at(const RealMatrix& P, const double* chi)
 
 /// @brief Build spin-conserving Casida A for UKS/LSDA (pure, α_hf = 0).
 internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& det, const internal::IntegralView& pack,
-                                                     GridLevel grid_level, int n_radial, int n_angular, int n_states,
-                                                     const char* tag)
+                                                     const UKS& mf, int n_states, MolecularGrid& grid)
 {
     using Spin = SlaterDeterminant::Spin;
     const auto& Ca = det.coefficients(Spin::alpha);
@@ -1674,9 +1615,12 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
     auto Cob = w.Cob;
     auto Cvb = w.Cvb;
     if (pack.shells.empty())
-        throw std::runtime_error(std::string(tag) + ": internal::IntegralWorkspace has no shells (no fallback)");
+        throw std::runtime_error("UKS response requires AO shells");
+    if (mf.exact_exchange().value_or(0) != 0)
+        throw std::invalid_argument("UKS response requires pure LSDA");
     const auto grid_atoms = pack.elemental_atoms();
-    const MolecularGrid grid(grid_atoms.data(), static_cast<int>(grid_atoms.size()), grid_level, n_radial, n_angular);
+    grid = MolecularGrid(grid_atoms.data(), static_cast<int>(grid_atoms.size()), mf.grid_level(), mf.n_radial(),
+                         mf.n_angular());
 
     RealMatrix Pa = det.density(Spin::alpha);
     RealMatrix Pb = det.density(Spin::beta);
@@ -1725,10 +1669,7 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
 
             const double ra = density_at(Pa, chi);
             const double rb = density_at(Pb, chi);
-            double faa = 0.0;
-            double fab = 0.0;
-            double fbb = 0.0;
-            lsda_fxc_fd(ra, rb, faa, fab, fbb);
+            const auto [faa, fab, fbb] = internal::lsda_derivatives(ra, rb).f;
             if (!(std::fabs(faa) > 0.0 || std::fabs(fab) > 0.0 || std::fabs(fbb) > 0.0))
                 continue;
 
@@ -1794,6 +1735,7 @@ ExcitedStatesResult package_unrestricted(const internal::IntegralView& pack, con
     ExcitedStatesResult out;
     out.channel = ExcitationChannel::singlet; // no closed-shell S/T split
     out.tda = tda_flag;
+    roots.pack(out, {w.noa, w.nob}, {w.nva, w.nvb});
     out.alda = w.kernel == internal::UnrestrictedCasida::Kernel::Coulomb;
     out.energy_ev.resize(k);
     out.oscillator_strength.assign(k, 0.0);
@@ -1849,8 +1791,9 @@ ExcitedStatesResult TDA<UHF>::solve(int n_states)
         if (!std::isfinite(f))
             throw std::runtime_error("UHF-TDA: nonfinite transition strength");
     }
-    x_[0] = xt::reshape_view(xt::view(roots.X, xt::all(), xt::range(0, w.na)), {n_states, w.noa, w.nva});
-    x_[1] = xt::reshape_view(xt::view(roots.X, xt::all(), xt::range(w.na, w.nov)), {n_states, w.nob, w.nvb});
+    if (!result.amplitudes)
+        throw std::logic_error("UHF-TDA: missing spin amplitudes");
+    x_ = result.amplitudes->x;
     return result;
 }
 
@@ -1878,8 +1821,8 @@ ExcitedStatesResult TDA<UKS>::solve(int n_states, ExcitationChannel /*unused*/) 
     }
 
     const internal::IntegralView pack = mf.integral_view_();
-    const internal::UnrestrictedCasida w =
-        build_uks_lsda_casida_A(det, pack, mf.grid_level(), mf.n_radial(), mf.n_angular(), n_states, "TDA::solve");
+    MolecularGrid grid;
+    const auto w = build_uks_lsda_casida_A(det, pack, mf, n_states, grid);
 
     const auto roots = w.tda();
     return package_unrestricted(pack, w, roots, /*tda_flag=*/true);
@@ -1909,16 +1852,54 @@ ExcitedStatesResult TDDFT<UKS>::solve(int n_states, ExcitationChannel /*unused*/
     }
 
     const internal::IntegralView pack = mf.integral_view_();
-    const internal::UnrestrictedCasida w =
-        build_uks_lsda_casida_A(det, pack, mf.grid_level(), mf.n_radial(), mf.n_angular(), n_states, "TDDFT::solve");
+    MolecularGrid grid;
+    const auto w = build_uks_lsda_casida_A(det, pack, mf, n_states, grid);
 
-    // Pure LSDA, real MOs: B = Coulomb + fxc = A − diag(ε_a − ε_i).
-    RealMatrix B = w.A;
-    for (int p = 0; p < w.nov; ++p)
-        B(static_cast<std::size_t>(p), static_cast<std::size_t>(p)) -= w.de[static_cast<std::size_t>(p)];
-
-    const internal::TDHFPack::Roots roots = rpa_from_ab(w.A, B, n_states);
+    const auto roots = internal::LsdaSpectrum(w.A, w.de).roots(n_states);
     return package_unrestricted(pack, w, roots, /*tda_flag=*/false);
+}
+
+template <>
+std::vector<double> TDDFT<UKS>::calc_forces(cpu::Frame& frame, int state) const
+{
+    if (state < 0 || state >= 512)
+        throw std::invalid_argument("TDDFT::calc_forces: state out of range");
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        const auto source =
+            units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
+        const auto native = units::PhysicalUnits::from_style("electronic");
+        auto values = units::evaluate_in(frame, "electronic", [&](Frame& work) { return calc_forces(work, state); });
+        const units::Conversion force(native.force(), source.force());
+        for (double& value : values)
+            value = force(value);
+        return values;
+    }
+    const auto& src = *mf_;
+    if (src.xc() != xc::XCType::LSDA || src.exact_exchange().value_or(0) != 0 || src.vv10() || src.solvent_eps_ > 0 ||
+        src.x2c() || !src.ghost_atoms().empty() || !src.ecp().empty() || src.density_fitting() != RI::None ||
+        src.coulomb() != Coulomb::Direct || src.mom() != MomStyle::Off || !src.point_charges().empty() ||
+        src.dispersion() || src.external_field() != std::array<double, 3>{} || src.is_cpmd() || src.is_xl_bomd() ||
+        src.level_shift() != 0)
+        throw std::invalid_argument("TDDFT::calc_forces requires canonical all-electron vacuum UKS with pure LSDA");
+    UKS probe{src.basis(), src.n_alpha(), src.n_beta(), src.xc(), src.charge()};
+    probe.copy_settings_(src);
+    probe.calc_energy(std::as_const(frame));
+    if (!probe.converged())
+        throw std::runtime_error("TDDFT::calc_forces: SCF did not converge");
+    const auto pack = probe.integral_view_();
+    if (pack.has_ecp)
+        throw std::invalid_argument("TDDFT::calc_forces requires an all-electron basis");
+    MolecularGrid grid;
+    const auto w = build_uks_lsda_casida_A(probe.determinant(), pack, probe, state + 1, grid);
+    internal::ExactJK local;
+    const auto* jk = probe.post_hf_coulomb_cache_();
+    if (!jk)
+    {
+        local.prepare(pack, src.max_memory_mb());
+        jk = &local;
+    }
+    return internal::uks_tddft_forces(pack, *jk, probe.determinant(), w, grid, src.grid_level(), state);
 }
 
 namespace

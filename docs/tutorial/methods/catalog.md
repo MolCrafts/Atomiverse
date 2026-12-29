@@ -155,8 +155,10 @@ Coincident sites with a nonzero LJ well depth or two nonzero charges
 when Coulomb is enabled raise an error that identifies both rows.
 
 Python `Evaluate.set_evaluator` raises `ValueError` for a second
-`QmmmOniom` or for combining it with `PairLJCut` or `PairLJCutCoulLong`.
-You can add a separate `PairCoulCut` only when ONIOM Coulomb is disabled.
+`QmmmOniom` or for combining it with `atv.potentials.pair.LJCut`,
+`atv.potentials.pair.LJCutCoulLong` or `atv.potentials.pair.LJDipoleCut`.
+Disabling ONIOM Coulomb allows a separate `atv.potentials.pair.CoulCut`.
+The LJ conflict remains because ONIOM still evaluates the LJ interaction.
 These checks apply in either registration order. In C++, avoid registering
 the same classical interaction separately because it would count twice.
 

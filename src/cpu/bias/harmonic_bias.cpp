@@ -9,15 +9,25 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "compact.h"
+#include "torsion_difference.h"
 
 namespace ATV::cpu::bias
 {
 
-HarmonicBias::HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, double center)
-    : cv_(std::move(cv)), k_(k), center_(center)
+HarmonicBias::HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, double center, bool periodic)
+    : cv_(std::move(cv)), k_(k), center_(center), periodic_(periodic)
 {
     if (!cv_)
         throw std::invalid_argument("HarmonicBias: null CV");
+    if (periodic_)
+    {
+        internal::require_dihedral(*cv_);
+        if (!std::isfinite(center_))
+            throw std::invalid_argument("HarmonicBias: periodic center must be finite");
+        // Reduce with the same turn as torsion_difference. A sin/cos round trip
+        // can move an exact antipode across the cut and reverse the force.
+        center_ = std::remainder(center_, 2 * units::pi);
+    }
     if (!(k_ > 0.0))
         throw std::invalid_argument("HarmonicBias: k must be > 0");
 }
@@ -95,7 +105,7 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
         auto* output = need_gradient ? grad_.data() : nullptr;
         last_cv_ = rmsd_ ? rmsd_->residuals(f, output, true) : cv_->evaluate(f, output);
     }
-    const double d = last_cv_ - center_;
+    const double d = periodic_ ? internal::torsion_difference(last_cv_, center_) : last_cv_ - center_;
     last_u_ = 0.5 * k_ * d * d;
     if (out.revision != f.row_revision() || out.energy.stale())
         out = {f.row_revision(), f.meta.ref(kEnergy), {}};
