@@ -115,6 +115,30 @@ ATV::semiempirical::NDDOResult run_am1(cpu::semiempirical::AM1& method, const nb
     return method_energy(method, frame_obj);
 }
 
+template <class Class>
+void bind_cell_stress(Class& cls)
+{
+    cls.def(
+        "calc_stress",
+        [](typename Class::Type& self, nb::object frame_obj) {
+            require_no_launcher();
+            auto fref = borrow_molpy_frame(std::move(frame_obj));
+            auto work = cpu::from_molpy(*fref);
+            std::array<double, 6> stress{};
+            {
+                nb::gil_scoped_release release;
+                stress = self.calc_stress(work);
+            }
+            publish_energy(work, *fref);
+            return stress;
+        },
+        nb::arg("frame"),
+        "Write energy, charges and extensive virial in Frame units. "
+        "Return intensive stress (xx, yy, zz, xy, xz, yz) in the "
+        "Frame pressure unit (eV/A^3 for electronic units). "
+        "Shear components are tensor entries in the symmetric stress tensor.");
+}
+
 /// @brief Convergence, iteration cap and mixing of an SCC method.
 template <class Class>
 void bind_scc_controls(Class& cls)
@@ -337,14 +361,6 @@ void bind_semiempirical(nb::module_& m)
     bind_entries(dftb0);
     bind_last_results(dftb0);
 
-    using cpu::semiempirical::GFN2;
-    nb::class_<GFN2, cpu::Component> gfn2(m, "GFN2", "Closed-shell molecular GFN2-xTB for H/C/N/O/F.");
-    gfn2.def(nb::init<int>(), nb::arg("charge") = 0).def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].");
-    bind_scc_controls(gfn2);
-    bind_entries(gfn2);
-    bind_last_results(gfn2);
-    bind_last_scc(gfn2);
-
     // ── SCC-DFTB2 ─────────────────────────────────────────────────────
     nb::enum_<DftbBoundary>(m, "DftbBoundary",
                             "Cluster or lattice Hamiltonian — an isolated molecule or a "
@@ -358,6 +374,18 @@ void bind_semiempirical(nb::module_& m)
         .value("lattice", DftbBoundary::lattice,
                "3-D lattice: image-summed H0/S/repulsive and an Ewald-summed "
                "charge kernel.");
+
+    using cpu::semiempirical::GFN2;
+    nb::class_<GFN2, cpu::Component> gfn2(
+        m, "GFN2", "Closed-shell H/C/N/O/F GFN2-xTB. Lattice mode requires a neutral 3D periodic cell at Gamma.");
+    gfn2.def(nb::init<int, DftbBoundary>(), nb::arg("charge") = 0, nb::arg("boundary") = DftbBoundary::cluster)
+        .def_prop_ro("boundary", &GFN2::boundary)
+        .def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].");
+    bind_scc_controls(gfn2);
+    bind_entries(gfn2);
+    bind_cell_stress(gfn2);
+    bind_last_results(gfn2);
+    bind_last_scc(gfn2);
 
     nb::enum_<DftbSkSet>(m, "DftbSkSet",
                          "Which static Slater-Koster parameter set DFTB2 / "
@@ -539,25 +567,6 @@ void bind_semiempirical(nb::module_& m)
              "discontinuity or a restart. History also resets on its own "
              "when the atoms or a parameter of the Hamiltonian change.")
         .def(
-            "calc_stress",
-            [](DFTB2& self, nb::object frame_obj) {
-                require_no_launcher();
-                auto fref = borrow_molpy_frame(std::move(frame_obj));
-                auto work = cpu::from_molpy(*fref);
-                std::array<double, 6> stress{};
-                {
-                    nb::gil_scoped_release release;
-                    stress = self.calc_stress(work);
-                }
-                publish_energy(work, *fref);
-                return stress;
-            },
-            nb::arg("frame"),
-            "Write energy, charges and extensive virial in Frame units. "
-            "Return intensive stress (xx, yy, zz, xy, xz, yz) in the "
-            "Frame pressure unit (eV/A^3 for electronic units). "
-            "Shear components are tensor entries at Gamma and on k meshes.")
-        .def(
             "td_casida",
             [](const DFTB2& self, nb::object frame_obj, int n_states, TdDftbChannel channel, int n_occ_window,
                int n_virt_window, double coupling_scale) {
@@ -589,6 +598,7 @@ void bind_semiempirical(nb::module_& m)
         .def("last_mulliken_spin", &DFTB2::last_mulliken_spin,
              "Per-atom Mulliken spin population m = N_alpha - N_beta [e].");
     bind_scc_controls(dftb2);
+    bind_cell_stress(dftb2);
     bind_entries(dftb2);
     bind_last_results(dftb2);
     bind_last_scc(dftb2);

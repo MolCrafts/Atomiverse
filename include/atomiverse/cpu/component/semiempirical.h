@@ -86,9 +86,13 @@ class Semiempirical : public Component
     /// @return Energy [Hartree] and iterations.
     [[nodiscard]] ATV::electronic::EnergyResult result_() const;
 
-  private:
-    void evaluate_alone_(Frame& frame, bool forces);
+    /// @brief Evaluate on a private copy and publish only requested results after success.
+    /// @param frame Geometry and results in run units.
+    /// @param forces Publish nuclear forces.
+    /// @param stress Publish the extensive cell virial.
+    void evaluate_alone_(Frame& frame, bool forces, bool stress = false);
 
+  private:
     /// Last energy [eV].
     double energy_ = 0;
     /// Run energy units per eV; NaN while there is no result.

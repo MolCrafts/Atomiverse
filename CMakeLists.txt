@@ -423,6 +423,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         APPEND ATOMIVERSE_SRCS
         src/cpu/semiempirical/gfn1.cpp
         src/cpu/semiempirical/gfn2.cpp
+        src/cpu/semiempirical/gfn2_lattice.cpp
         src/cpu/semiempirical/ipea.cpp
     )
     if(NOT ATV_BUILD_PW)

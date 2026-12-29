@@ -4,6 +4,8 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "gfn2_lattice.h"
+#include "result_units.h"
 #include "xtb_basis.h"
 
 #include <algorithm>
@@ -544,6 +546,7 @@ struct GFN2::SolveOut
     double energy_eh = 0;
     double residual = 0;
     int iterations = 0;
+    internal::Strain strain{};
     std::vector<Grad3> grad; // ∇E [Eh/Bohr]; empty unless want_grad
 };
 
@@ -631,6 +634,24 @@ struct GFN2::Evaluation
     std::vector<Grad3> g;
     std::vector<double> dEdcn;
 
+    struct Multipole
+    {
+        Grad3 field{};
+        std::array<double, 6> hessian{};
+    };
+    std::optional<internal::Gfn2Lattice> lattice{};
+    std::optional<scf::internal::LatticeDispersion> dispersion{};
+    std::vector<Multipole> tensors{};
+    internal::Strain strain{};
+    double rep = 0;
+
+    void periodic_geometry();
+    template <bool derivative>
+    void electrostatics();
+    double periodic_aes(const Moments& q);
+    void integral_pair(int ish, int jsh, const double* Ai, const double* Aj, bool onsite);
+    void band_pair(int a, int b, const double* Ai, const double* Aj, double weight);
+    void scatter(int a, int b, const Grad3& r, const Grad3& dg, double weight);
     static std::size_t U(int i) { return static_cast<std::size_t>(i); }
     [[nodiscard]] std::size_t pair_index(int mu, int nu) const { return static_cast<std::size_t>(mu) * n_ao + nu; }
 
@@ -640,7 +661,6 @@ struct GFN2::Evaluation
     void shell_parameters();
     void integrals();
     void coulomb_matrix();
-    void center_multipoles();
     [[nodiscard]] double repulsion() const;
     /// E_AES + E_AXC and its partial derivatives in the multipoles.
     double aes_eval(const Moments& q);
@@ -792,67 +812,85 @@ void GFN2::Evaluation::integrals()
     // A screened pair can have been nonzero at the preceding geometry.
     std::ranges::fill(dip, std::array<double, 3>{});
     std::ranges::fill(quad, std::array<double, 6>{});
-    for (int ish = 0; ish < n_sh; ++ish)
+    for (int a = 0; a < n_at; ++a)
     {
-        Shell& si = shells[static_cast<std::size_t>(ish)];
-        const int a = si.atom;
-        const double* Ai = xyz[static_cast<std::size_t>(a)].data();
-        const int nai = 2 * si.l + 1;
-        for (int jsh = 0; jsh <= ish; ++jsh)
-        {
-            Shell& sj = shells[static_cast<std::size_t>(jsh)];
-            const int b = sj.atom;
-            const double* Aj = xyz[static_cast<std::size_t>(b)].data();
-            const int naj = 2 * sj.l + 1;
-            double r2 = 0;
-            for (int k = 0; k < 3; ++k)
-            {
-                const double d = Ai[k] - Aj[k];
-                r2 += d * d;
-            }
-            if (si.vanishes_with(sj, r2))
-                continue;
-            // Shells are visited in AO order, including every diagonal.
-            // Keep gaps inside the interval for arbitrary atom orderings.
-            si.partner_begin = std::min(si.partner_begin, sj.ao0);
-            sj.partner_end = si.ao0 + nai;
-            const double r = std::sqrt(r2);
-            // Π(R) = Π_l (1 + k_poly,l (R / (R_A + R_B))^{1/2}).
-            const double rr = (r > 1e-12) ? std::sqrt(r / (rpoly_of(*el[static_cast<std::size_t>(a)]) +
-                                                           rpoly_of(*el[static_cast<std::size_t>(b)])))
-                                          : 0.0;
-            const double shpi = 1.0 + el[static_cast<std::size_t>(a)]->shpoly[si.l == 0 ? 0 : 1] * rr;
-            const double shpj = 1.0 + el[static_cast<std::size_t>(b)]->shpoly[sj.l == 0 ? 0 : 1] * rr;
-            const double shpoly = shpi * shpj;
-            const double zi = si.zeta;
-            const double zj = sj.zeta;
-            const double zij = std::pow(2.0 * std::sqrt(zi * zj) / (zi + zj), kGfn2Wexp);
-            const double den = el[static_cast<std::size_t>(a)]->en - el[static_cast<std::size_t>(b)]->en;
-            const double enp = 1.0 + kGfn2Enscale * den * den;
-            const double hsc = zij * k_shell(si.l, sj.l) * enp;
-            // On-site: ½(εi+εj) S, no k-scale.
-            const double hij = 0.5 * (selfe[static_cast<std::size_t>(ish)] + selfe[static_cast<std::size_t>(jsh)]) *
-                               ((a == b) ? 1.0 : hsc * shpoly);
-            for (int u = 0; u < nai; ++u)
-            {
-                for (int v = 0; v < (ish == jsh ? u + 1 : naj); ++v)
-                {
-                    const int mu = si.ao0 + u;
-                    const int nu = sj.ao0 + v;
-                    const auto ij = pair_index(mu, nu);
-                    const auto ji = pair_index(nu, mu);
-                    double s = 0.0;
-                    shell_ints(si, Ai, sj, Aj, u, v, s, dip[ij].data(), quad[ij].data());
-                    // Global-origin integrals are symmetric before the
-                    // distinct bra and ket origin shifts below.
-                    S(mu, nu) = S(nu, mu) = s;
-                    H0(mu, nu) = H0(nu, mu) = s * hij;
-                    dip[ji] = dip[ij];
-                    quad[ji] = quad[ij];
-                }
-            }
-        }
+        const auto* ai = xyz[a].data();
+        for (int i = sh0[a]; i < sh0[a + 1]; ++i)
+            for (int j = lattice ? sh0[a] : 0; j <= i; ++j)
+                integral_pair(i, j, ai, xyz[shells[j].atom].data(), shells[j].atom == a);
+        if (lattice)
+            lattice->row(a, 30., [&](const internal::Image& image) {
+                const int b = image.atom;
+                const Grad3 zero{};
+                for (int i = sh0[a]; i < sh0[a + 1]; ++i)
+                    for (int j = sh0[b]; j < std::min(i + 1, sh0[b + 1]); ++j)
+                        integral_pair(i, j, image.r.data(), zero.data(), false);
+            });
     }
+}
+
+void GFN2::Evaluation::integral_pair(int ish, int jsh, const double* Ai, const double* Aj, bool onsite)
+{
+    auto& si = shells[ish];
+    auto& sj = shells[jsh];
+    const int a = si.atom, b = sj.atom;
+    const int nai = 2 * si.l + 1, naj = 2 * sj.l + 1;
+    double r2 = 0;
+    for (int k = 0; k < 3; ++k)
+    {
+        const double d = Ai[k] - Aj[k];
+        r2 += d * d;
+    }
+    if (si.vanishes_with(sj, r2))
+        return;
+    // Shells are visited in AO order, including every diagonal.
+    // Keep gaps inside the interval for arbitrary atom orderings.
+    si.partner_begin = std::min(si.partner_begin, sj.ao0);
+    sj.partner_end = std::max(sj.partner_end, si.ao0 + nai);
+    const double r = std::sqrt(r2);
+    // Π(R) = Π_l (1 + k_poly,l (R / (R_A + R_B))^{1/2}).
+    const double rr =
+        (r > 1e-12)
+            ? std::sqrt(r / (rpoly_of(*el[static_cast<std::size_t>(a)]) + rpoly_of(*el[static_cast<std::size_t>(b)])))
+            : 0.0;
+    const double shpi = 1.0 + el[static_cast<std::size_t>(a)]->shpoly[si.l == 0 ? 0 : 1] * rr;
+    const double shpj = 1.0 + el[static_cast<std::size_t>(b)]->shpoly[sj.l == 0 ? 0 : 1] * rr;
+    const double shpoly = shpi * shpj;
+    const double zi = si.zeta;
+    const double zj = sj.zeta;
+    const double zij = std::pow(2.0 * std::sqrt(zi * zj) / (zi + zj), kGfn2Wexp);
+    const double den = el[static_cast<std::size_t>(a)]->en - el[static_cast<std::size_t>(b)]->en;
+    const double enp = 1.0 + kGfn2Enscale * den * den;
+    const double hsc = zij * k_shell(si.l, sj.l) * enp;
+    // On-site: ½(εi+εj) S, no k-scale.
+    const double hij = 0.5 * (selfe[static_cast<std::size_t>(ish)] + selfe[static_cast<std::size_t>(jsh)]) *
+                       (onsite ? 1.0 : hsc * shpoly);
+    if (lattice && si.min_alpha * sj.min_alpha * r2 > 40 * (si.min_alpha + sj.min_alpha))
+        return;
+    for (int u = 0; u < nai; ++u)
+        for (int v = 0; v < (ish == jsh ? u + 1 : naj); ++v)
+        {
+            const int mu = si.ao0 + u, nu = sj.ao0 + v;
+            double overlap = 0;
+            Grad3 d{};
+            std::array<double, 6> q{};
+            shell_ints(si, Ai, sj, Aj, u, v, overlap, d.data(), q.data());
+            S(mu, nu) += overlap;
+            H0(mu, nu) += overlap * hij;
+            S(nu, mu) = S(mu, nu);
+            H0(nu, mu) = H0(mu, nu);
+            const auto center = [&](std::size_t index, const double* origin) {
+                double shifted[6];
+                origin_shift_quad(q.data(), d.data(), origin, overlap, shifted);
+                for (int k = 0; k < 3; ++k)
+                    dip[index][k] += d[k] - origin[k] * overlap;
+                for (int k = 0; k < 6; ++k)
+                    quad[index][k] += shifted[k];
+            };
+            center(pair_index(mu, nu), Ai);
+            if (mu != nu)
+                center(pair_index(nu, mu), Aj);
+        }
 }
 
 void GFN2::Evaluation::coulomb_matrix()
@@ -935,6 +973,8 @@ double GFN2::Evaluation::aes_eval(const Moments& q)
         for (int k = 0; k < 6; ++k)
             vth[U(a)][U(k)] += tq[k] * ea.qkernel * t[U(k)];
     }
+    if (lattice)
+        return e + periodic_aes(q);
     for (int a = 0; a < n_at; ++a)
     {
         for (int b = 0; b < a; ++b)
@@ -980,28 +1020,6 @@ double GFN2::Evaluation::aes_eval(const Moments& q)
     return e;
 }
 
-/// Integrals with the operator origin on the bra atom:
-///   dA(k,κ,ν) = ⟨κ|r_k − R_A|ν⟩,  tA(k,κ,ν) = traceless Θ about R_A.
-void GFN2::Evaluation::center_multipoles()
-{
-    for (int mu = 0; mu < n_ao; ++mu)
-    {
-        const double* Ra = xyz[U(ao_atom[U(mu)])].data();
-        const Shell& shell = shells[U(ao_shell[U(mu)])];
-        for (int nu = shell.partner_begin; nu < shell.partner_end; ++nu)
-        {
-            const double s = S(mu, nu);
-            const auto ij = pair_index(mu, nu);
-            auto& d = dip[ij];
-            auto& q = quad[ij];
-            // The quadrupole shift needs the original dipole.
-            origin_shift_quad(q.data(), d.data(), Ra, s, q.data());
-            for (int k = 0; k < 3; ++k)
-                d[U(k)] -= Ra[k] * s;
-        }
-    }
-}
-
 void GFN2::Evaluation::moments_of_density()
 {
     dn.assign(U(n_sh), 0.0);
@@ -1033,6 +1051,12 @@ void GFN2::Evaluation::moments_of_density()
 
 scf::D4Result GFN2::Evaluation::d4_of(const Moments& q, double s9)
 {
+    if (dispersion)
+    {
+        scf::D4Result result;
+        result.energy = dispersion->contract(q.q, dEdq_d4, s9 != 0.);
+        return result;
+    }
     return scf::internal::fixed_charge_dispersion(scf::internal::D4Reference::GFN2, Z, xyz, q.q, kGfn2D4S6, kGfn2D4S8,
                                                   kGfn2D4A1, kGfn2D4A2, s9, dEdq_d4);
 }
@@ -1308,7 +1332,7 @@ double GFN2::Evaluation::energy()
             e_ies += 0.5 * dn[U(ish)] * gamma[U(ish) * U(n_sh) + U(jsh)] * dn[U(jsh)];
         e3 -= dn[U(ish)] * dn[U(ish)] * dn[U(ish)] * gam3[U(ish)] / 3.0;
     }
-    const double e_rep = repulsion();
+    const double e_rep = lattice ? rep : repulsion();
 
     return e_h0 + e_ies + e3 + e_rep + d4.energy + e_aes;
 }
@@ -1347,7 +1371,6 @@ std::vector<Grad3> GFN2::Evaluation::coordination_gradient() const
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel contracts every AO derivative of the pair
 void GFN2::Evaluation::add_band_gradient()
 {
-    const auto& W = m.core_;
     // On-site self-energy CN shift: Σ_{κ∈l} P_κκ ∂h_l/∂CN.
     for (int ish = 0; ish < n_sh; ++ish)
     {
@@ -1362,119 +1385,138 @@ void GFN2::Evaluation::add_band_gradient()
 
     for (int a = 0; a < n_at; ++a)
     {
-        const auto& ea = *el[U(a)];
-        const double* Ai = xyz[U(a)].data();
-        const int is0 = sh0[U(a)];
-        for (int b = 0; b < a; ++b)
+        if (lattice)
         {
-            const auto& eb = *el[U(b)];
-            const double* Aj = xyz[U(b)].data();
-            const int js0 = sh0[U(b)];
-            const double vec[3] = {Ai[0] - Aj[0], Ai[1] - Aj[1], Ai[2] - Aj[2]};
-            const double r2 = dot3(vec, vec);
-            if (r2 < 1e-16)
+            const Grad3 zero{};
+            lattice->row(a, 30., [&](const internal::Image& image) {
+                band_pair(a, image.atom, image.r.data(), zero.data(), lattice->weight(a, image.atom));
+            });
+        }
+        else
+            for (int b = 0; b < a; ++b)
+                band_pair(a, b, xyz[a].data(), xyz[b].data(), 1.);
+    }
+}
+
+void GFN2::Evaluation::scatter(int a, int b, const Grad3& r, const Grad3& dg, double weight)
+{
+    for (int k = 0; k < 3; ++k)
+    {
+        g[a][k] += weight * dg[k];
+        g[b][k] -= weight * dg[k];
+    }
+    if (lattice)
+        internal::add_dyad(strain, dg, r, weight);
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): contract all derivatives of one shell block together
+void GFN2::Evaluation::band_pair(int a, int b, const double* Ai, const double* Aj, double weight)
+{
+    const auto& W = m.core_;
+    const auto& ea = *el[a];
+    const auto& eb = *el[b];
+    const int is0 = sh0[a], js0 = sh0[b];
+    const Grad3 vec = {Ai[0] - Aj[0], Ai[1] - Aj[1], Ai[2] - Aj[2]};
+    const double r2 = dot3(vec.data(), vec.data());
+    if (r2 < 1e-16)
+        return;
+    const double r = std::sqrt(r2);
+    const double rr = std::sqrt(r / (rpoly_of(ea) + rpoly_of(eb)));
+    const double den = ea.en - eb.en;
+    const double enp = 1.0 + kGfn2Enscale * den * den;
+
+    Grad3 dG{0, 0, 0};
+    double dcni = 0;
+    double dcnj = 0;
+    for (int sa = 0; sa < ea.n_shell; ++sa)
+    {
+        const int ish = is0 + sa;
+        const Shell& si = shells[U(ish)];
+        const double kpi = ea.shpoly[si.l == 0 ? 0 : 1];
+        const double shpi = 1.0 + kpi * rr;
+        for (int sb = 0; sb < eb.n_shell; ++sb)
+        {
+            const int jsh = js0 + sb;
+            const Shell& sj = shells[U(jsh)];
+            if (si.vanishes_with(sj, r2) ||
+                (lattice && si.min_alpha * sj.min_alpha * r2 > 40 * (si.min_alpha + sj.min_alpha)))
                 continue;
-            const double r = std::sqrt(r2);
-            const double rr = std::sqrt(r / (rpoly_of(ea) + rpoly_of(eb)));
-            const double den = ea.en - eb.en;
-            const double enp = 1.0 + kGfn2Enscale * den * den;
-
-            Grad3 dG{0, 0, 0};
-            double dcni = 0;
-            double dcnj = 0;
-            for (int sa = 0; sa < ea.n_shell; ++sa)
+            const double kpj = eb.shpoly[sj.l == 0 ? 0 : 1];
+            const double shpj = 1.0 + kpj * rr;
+            const double shpoly = shpi * shpj;
+            const double zij = std::pow(2.0 * std::sqrt(si.zeta * sj.zeta) / (si.zeta + sj.zeta), kGfn2Wexp);
+            const double hs = zij * k_shell(si.l, sj.l) * enp * shpoly;
+            const double hij = 0.5 * (selfe[U(ish)] + selfe[U(jsh)]) * hs;
+            // ∇_a ln Π = (k_i shpj + k_j shpi) (½ rr / r) / Π · R/r.
+            const double dlnpi = (kpi * shpj + kpj * shpi) * 0.5 * rr / (r * r * shpoly);
+            const double dsed_i = -ea.kcn[sa] * kXtbEvInHartree * hs;
+            const double dsed_j = -eb.kcn[sb] * kXtbEvInHartree * hs;
+            const double vscale = 0.5 * (vsh[U(ish)] + vsh[U(jsh)]);
+            for (int u = 0; u < 2 * si.l + 1; ++u)
             {
-                const int ish = is0 + sa;
-                const Shell& si = shells[U(ish)];
-                const double kpi = ea.shpoly[si.l == 0 ? 0 : 1];
-                const double shpi = 1.0 + kpi * rr;
-                for (int sb = 0; sb < eb.n_shell; ++sb)
+                const int mu = si.ao0 + u;
+                for (int v = 0; v < 2 * sj.l + 1; ++v)
                 {
-                    const int jsh = js0 + sb;
-                    const Shell& sj = shells[U(jsh)];
-                    if (si.vanishes_with(sj, r2))
-                        continue;
-                    const double kpj = eb.shpoly[sj.l == 0 ? 0 : 1];
-                    const double shpj = 1.0 + kpj * rr;
-                    const double shpoly = shpi * shpj;
-                    const double zij = std::pow(2.0 * std::sqrt(si.zeta * sj.zeta) / (si.zeta + sj.zeta), kGfn2Wexp);
-                    const double hs = zij * k_shell(si.l, sj.l) * enp * shpoly;
-                    const double hij = 0.5 * (selfe[U(ish)] + selfe[U(jsh)]) * hs;
-                    // ∇_a ln Π = (k_i shpj + k_j shpi) (½ rr / r) / Π · R/r.
-                    const double dlnpi = (kpi * shpj + kpj * shpi) * 0.5 * rr / (r * r * shpoly);
-                    const double dsed_i = -ea.kcn[sa] * kXtbEvInHartree * hs;
-                    const double dsed_j = -eb.kcn[sb] * kXtbEvInHartree * hs;
-                    const double vscale = 0.5 * (vsh[U(ish)] + vsh[U(jsh)]);
-                    for (int u = 0; u < 2 * si.l + 1; ++u)
+                    const int nu = sj.ao0 + v;
+                    double sij = 0;
+                    double ds[3];
+                    double Dip[3];
+                    double dDip[3][3];
+                    double Qint[6];
+                    double dQint[6][3];
+                    shell_sdq_grad(si, Ai, u, sj, Aj, v, sij, ds, Dip, dDip, Qint, dQint);
+                    const double pij = P(mu, nu);
+                    const double sval = 2.0 * (pij * (hij + vscale) - W(mu, nu));
+                    const double dRa[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+                    const double dRb[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+                    double tq[6];
+                    double dtqA[6][3];
+                    double dtqB[6][3];
+                    origin_shift_quad_grad(Qint, dQint, Dip, dDip, Ai, dRa, sij, ds, tq, dtqA);
+                    origin_shift_quad_grad(Qint, dQint, Dip, dDip, Aj, dRb, sij, ds, tq, dtqB);
+                    for (int k = 0; k < 3; ++k)
                     {
-                        const int mu = si.ao0 + u;
-                        for (int v = 0; v < 2 * sj.l + 1; ++v)
+                        double gk = sval * ds[k] + 2.0 * pij * hij * sij * dlnpi * vec[k];
+                        // μ_a ∋ −P d(a), μ_b ∋ −P d(b); d(X)=D−R_X S.
+                        double dm = 0;
+                        for (int al = 0; al < 3; ++al)
                         {
-                            const int nu = sj.ao0 + v;
-                            double sij = 0;
-                            double ds[3];
-                            double Dip[3];
-                            double dDip[3][3];
-                            double Qint[6];
-                            double dQint[6][3];
-                            shell_sdq_grad(si, Ai, u, sj, Aj, v, sij, ds, Dip, dDip, Qint, dQint);
-                            const double pij = P(mu, nu);
-                            const double sval = 2.0 * (pij * (hij + vscale) - W(mu, nu));
-                            const double dRa[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-                            const double dRb[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
-                            double tq[6];
-                            double dtqA[6][3];
-                            double dtqB[6][3];
-                            origin_shift_quad_grad(Qint, dQint, Dip, dDip, Ai, dRa, sij, ds, tq, dtqA);
-                            origin_shift_quad_grad(Qint, dQint, Dip, dDip, Aj, dRb, sij, ds, tq, dtqB);
-                            for (int k = 0; k < 3; ++k)
-                            {
-                                double gk = sval * ds[k] + 2.0 * pij * hij * sij * dlnpi * vec[k];
-                                // μ_a ∋ −P d(a), μ_b ∋ −P d(b); d(X)=D−R_X S.
-                                double dm = 0;
-                                for (int al = 0; al < 3; ++al)
-                                {
-                                    const double dDa = dDip[al][k] - ((al == k) ? sij : 0.0) - Ai[al] * ds[k];
-                                    const double dDb = dDip[al][k] - Aj[al] * ds[k];
-                                    dm += vmu[U(a)][U(al)] * dDa + vmu[U(b)][U(al)] * dDb;
-                                }
-                                for (int c = 0; c < 6; ++c)
-                                    dm += vth[U(a)][U(c)] * dtqA[c][k] + vth[U(b)][U(c)] * dtqB[c][k];
-                                gk -= pij * dm;
-                                dG[U(k)] += gk;
-                            }
-                            dcni += dsed_i * pij * sij;
-                            dcnj += dsed_j * pij * sij;
+                            const double dDa = dDip[al][k] - ((al == k) ? sij : 0.0) - Ai[al] * ds[k];
+                            const double dDb = dDip[al][k] - Aj[al] * ds[k];
+                            dm += vmu[U(a)][U(al)] * dDa + vmu[U(b)][U(al)] * dDb;
                         }
+                        for (int c = 0; c < 6; ++c)
+                            dm += vth[U(a)][U(c)] * dtqA[c][k] + vth[U(b)][U(c)] * dtqB[c][k];
+                        gk -= pij * dm;
+                        dG[U(k)] += gk;
                     }
+                    dcni += dsed_i * pij * sij;
+                    dcnj += dsed_j * pij * sij;
                 }
-            }
-
-            double dEies_dr = 0;
-            for (int sa = 0; sa < ea.n_shell; ++sa)
-            {
-                for (int sb = 0; sb < eb.n_shell; ++sb)
-                {
-                    dEies_dr +=
-                        dn[U(is0 + sa)] * dn[U(js0 + sb)] * dgamma_dr(r, hardness[U(is0 + sa)], hardness[U(js0 + sb)]);
-                }
-            }
-            const double kexp = (ea.z > 2 || eb.z > 2) ? kGfn2Kexp : kGfn2KexpLight;
-            const double al = std::sqrt(ea.alpha_rep * eb.alpha_rep);
-            const double erep = ea.zeff * eb.zeff * std::exp(-al * std::pow(r, kexp)) / std::pow(r, kGfn2Rexp);
-            const double dErep_dr = erep * (-al * kexp * std::pow(r, kexp - 1.0) - kGfn2Rexp / r);
-            for (int k = 0; k < 3; ++k)
-                dG[U(k)] += (dEies_dr + dErep_dr) * vec[k] / r;
-
-            dEdcn[U(a)] += dcni;
-            dEdcn[U(b)] += dcnj;
-            for (int k = 0; k < 3; ++k)
-            {
-                g[U(a)][U(k)] += dG[U(k)];
-                g[U(b)][U(k)] -= dG[U(k)];
             }
         }
     }
+
+    double dEies_dr = 0;
+    if (!lattice)
+        for (int sa = 0; sa < ea.n_shell; ++sa)
+        {
+            for (int sb = 0; sb < eb.n_shell; ++sb)
+            {
+                dEies_dr +=
+                    dn[U(is0 + sa)] * dn[U(js0 + sb)] * dgamma_dr(r, hardness[U(is0 + sa)], hardness[U(js0 + sb)]);
+            }
+        }
+    const double kexp = (ea.z > 2 || eb.z > 2) ? kGfn2Kexp : kGfn2KexpLight;
+    const double al = std::sqrt(ea.alpha_rep * eb.alpha_rep);
+    const double erep = ea.zeff * eb.zeff * std::exp(-al * std::pow(r, kexp)) / std::pow(r, kGfn2Rexp);
+    const double dErep_dr = erep * (-al * kexp * std::pow(r, kexp - 1.0) - kGfn2Rexp / r);
+    for (int k = 0; k < 3; ++k)
+        dG[U(k)] += (dEies_dr + dErep_dr) * vec[k] / r;
+
+    dEdcn[a] += weight * dcni;
+    dEdcn[b] += weight * dcnj;
+    scatter(a, b, vec, dG, weight);
 }
 
 /// Geometry dependence of the multipole energy at frozen multipoles.
@@ -1549,6 +1591,19 @@ std::vector<Grad3> GFN2::Evaluation::gradient()
     g.assign(nat, Grad3{0, 0, 0});
     dEdcn.assign(nat, 0.0);
     add_band_gradient();
+    if (lattice)
+    {
+        electrostatics<true>();
+        for (int i = 0; i < n_at; ++i)
+            lattice->row(i, 30., [&](const internal::Image& image) {
+                const int j = image.atom;
+                const double r = std::sqrt(image.squared);
+                const double derivative = dcn_count_dr(r, (el[i]->rcov + el[j]->rcov) * kBohr);
+                scatter(i, j, image.r, image.r, lattice->weight(i, j) * (dEdcn[i] + dEdcn[j]) * derivative / r);
+            });
+        dispersion->gradient(g, strain);
+        return std::move(g);
+    }
     add_multipole_gradient();
     const std::vector<Grad3> dcndr = coordination_gradient();
     for (int moved = 0; moved < n_at; ++moved)
@@ -1569,14 +1624,264 @@ std::vector<Grad3> GFN2::Evaluation::gradient()
     return std::move(g);
 }
 
+void GFN2::Evaluation::periodic_geometry()
+{
+    lattice.emplace(ctx);
+    dispersion.emplace(Z);
+    cn.assign(nat, 0.);
+    for (int i = 0; i < n_at; ++i)
+        lattice->row(i, 50., [&](const internal::Image& image) {
+            if (image.squared < 1.e-20)
+                throw std::invalid_argument("GFN2 lattice: coincident atoms");
+            dispersion->count(i, image);
+            if (image.squared > 900.)
+                return;
+            const int j = image.atom;
+            const auto& a = *el[i];
+            const auto& b = *el[j];
+            const double r = std::sqrt(image.squared);
+            const double weight = lattice->weight(i, j);
+            const double c = weight * cn_count(r, (a.rcov + b.rcov) * kBohr);
+            cn[i] += c;
+            cn[j] += c;
+            const double power = (a.z > 2 || b.z > 2) ? kGfn2Kexp : kGfn2KexpLight;
+            rep += weight * a.zeff * b.zeff * std::exp(-std::sqrt(a.alpha_rep * b.alpha_rep) * std::pow(r, power)) / r;
+        });
+    dispersion->prepare();
+    std::vector<internal::Image> short_row;
+    for (int i = 0; i < n_at; ++i)
+    {
+        short_row.clear();
+        lattice->row(i, 25., [&](const internal::Image& image) { short_row.push_back(image); });
+        dispersion->accumulate(i, short_row);
+    }
+}
+
+namespace
+{
+constexpr int first_axis[] = {0, 0, 1, 0, 1, 2};
+constexpr int second_axis[] = {0, 1, 1, 2, 2, 2};
+
+// Contraction with a symmetric tensor T. Since the quadrupoles are traceless,
+// their interaction with the dipole-dipole kernel is -Q:T/3.
+struct Projection
+{
+    Grad3 vector{};
+    std::array<double, 6> tensor{};
+    double trace = 0;
+    Projection(double qa, double qb, const Grad3& ma, const Grad3& mb, const std::array<double, 6>& ta,
+               const std::array<double, 6>& tb)
+    {
+        for (int d = 0; d < 3; ++d)
+            vector[d] = qa * mb[d] - qb * ma[d];
+        for (int k = 0; k < 6; ++k)
+        {
+            const int i = first_axis[k], j = second_axis[k];
+            tensor[k] = 0.5 * (ma[i] * mb[j] + ma[j] * mb[i]) - (qa * tb[k] + qb * ta[k]) / 3.;
+        }
+        trace = dot3(ma.data(), mb.data());
+    }
+};
+} // namespace
+
+double GFN2::Evaluation::periodic_aes(const Moments& q)
+{
+    double energy = 0;
+    for (int a = 0; a < n_at; ++a)
+        for (int b = 0; b <= a; ++b)
+        {
+            const auto& p = tensors[a * nat + b];
+            const double scale = lattice->weight(a, b);
+            const auto& ma = q.mu[a];
+            const auto& mb = q.mu[b];
+            double va = dot3(mb.data(), p.field.data());
+            double vb = -dot3(ma.data(), p.field.data());
+            for (int k = 0; k < 6; ++k)
+            {
+                const double value = -p.hessian[k] * (first_axis[k] == second_axis[k] ? 1. : 2.) / 3.;
+                va += value * q.th[b][k];
+                vb += value * q.th[a][k];
+                vth[a][k] += scale * q.q[b] * value;
+                vth[b][k] += scale * q.q[a] * value;
+            }
+            vq[a] += scale * va;
+            vq[b] += scale * vb;
+            Grad3 da{}, db{};
+            thv(p.hessian, mb.data(), da.data());
+            thv(p.hessian, ma.data(), db.data());
+            for (int k = 0; k < 3; ++k)
+            {
+                vmu[a][k] += scale * (da[k] - q.q[b] * p.field[k]);
+                vmu[b][k] += scale * (db[k] + q.q[a] * p.field[k]);
+            }
+            energy += scale * (q.q[a] * va + q.q[b] * vb + dot3(ma.data(), da.data()));
+        }
+    return energy;
+}
+
+// Split the generalized Ohno interaction at r^-3. In the real sum the
+// inverse-power terms cancel analytically against the short correction.
+// In reciprocal space the weights are 4π exp(-x)/(VG²) and 2π E1(x)/V.
+// Field and Hessian use the same Gaussian split as the point kernel.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the two passes share radial factors and shell weights
+template <bool derivative>
+void GFN2::Evaluation::electrostatics()
+{
+    const double alpha = lattice->alpha();
+    const double a2 = alpha * alpha;
+    const double u0 = 2 * alpha / std::sqrt(kPi);
+    const double volume = lattice->volume();
+    const double zero1 = -kPi / (volume * a2);
+    const double zero3 = 4 * kPi * std::log(alpha) / volume;
+    if constexpr (!derivative)
+    {
+        gamma.assign(U(n_sh) * n_sh, 0.);
+        tensors.resize(nat * nat);
+    }
+    for (int a = 0; a < n_at; ++a)
+    {
+        lattice->row(a, internal::Gfn2Lattice::range, [&](const internal::Image& image) {
+            const int b = image.atom;
+            const double weight = lattice->weight(a, b);
+            const auto& r = image.r;
+            const double r2 = image.squared;
+            const double length = std::sqrt(r2);
+            const double inv = 1 / length, inv3 = inv / r2, inv5 = inv3 / r2;
+            const double u = u0 * std::exp(-a2 * r2);
+            const double erf = std::erf(alpha * length);
+            const double long3 = erf * inv3 - u / r2;
+            const double long5 = (long3 - 2. / 3. * a2 * u) / r2;
+            const double radius = 0.5 * (r0[a] + r0[b]);
+            double f3 = 0, f5 = 0, d3 = 0, d5 = 0, c3 = 0, c5 = 0;
+            damp(length, radius, kGfn2AesDmp3, f3, d3, c3);
+            damp(length, radius, kGfn2AesDmp5, f5, d5, c5);
+            const double field = f3 * inv3 - long3;
+            const double diagonal = f5 * inv3 - long3;
+            const double axial = f5 * inv5 - long5;
+            double radial = 0;
+            if (r2 <= 1600.)
+                for (int i = sh0[a]; i < sh0[a + 1]; ++i)
+                    for (int j = sh0[b]; j < sh0[b + 1]; ++j)
+                    {
+                        const double h = 2 / (hardness[i] + hardness[j]);
+                        const double ko = 1 / std::sqrt(r2 + h * h);
+                        if constexpr (derivative)
+                            radial += dn[i] * dn[j] * (-ko * ko * ko + long3 - 1.5 * h * h * long5);
+                        else
+                            gamma[U(i) * n_sh + j] += ko - erf * inv + 0.5 * h * h * long3;
+                    }
+            if constexpr (!derivative)
+            {
+                auto& p = tensors[a * nat + b];
+                for (int k = 0; k < 3; ++k)
+                    p.field[k] += field * r[k];
+                for (int k = 0; k < 6; ++k)
+                {
+                    const int i = first_axis[k], j = second_axis[k];
+                    p.hessian[k] += (i == j ? diagonal : 0.) - 3 * axial * r[i] * r[j];
+                }
+            }
+            else
+            {
+                const Projection p(mom.q[a], mom.q[b], mom.mu[a], mom.mu[b], mom.th[a], mom.th[b]);
+                const double v = dot3(p.vector.data(), r.data());
+                const double t = rthr(p.tensor, r.data());
+                const double chain = 0.5 * weight * (c3 * inv3 * v + c5 * (inv3 * p.trace - 3 * inv5 * t));
+                dEdcn[a] += chain * dr0dcn[a];
+                dEdcn[b] += chain * dr0dcn[b];
+                radial += v * (d3 * inv * inv3 - 3 * f3 * inv5 + 3 * long5) + p.trace * (d5 * inv * inv3 - 3 * axial) -
+                          3 * t * (d5 * inv * inv5 - 5 * axial / r2 - 4. / 3. * a2 * a2 * u / r2);
+                Grad3 dg{};
+                thv(p.tensor, r.data(), dg.data());
+                for (int k = 0; k < 3; ++k)
+                    dg[k] = radial * r[k] + field * p.vector[k] - 6 * axial * dg[k];
+                scatter(a, b, r, dg, weight);
+            }
+        });
+
+        for (int b = 0; b <= a; ++b)
+        {
+            const auto delta = Grad3{xyz[a][0] - xyz[b][0], xyz[a][1] - xyz[b][1], xyz[a][2] - xyz[b][2]};
+            const double weight = lattice->weight(a, b);
+            auto& pair = tensors[a * nat + b];
+            const double self = a == b ? u0 : 0.;
+            double sum1 = zero1 - self, sum3 = zero3 - 2 * a2 * self / 3.;
+            double charge = 0, soft = 0;
+            if constexpr (derivative)
+            {
+                for (int i = sh0[a]; i < sh0[a + 1]; ++i)
+                    for (int j = sh0[b]; j < sh0[b + 1]; ++j)
+                    {
+                        const double h = 2 / (hardness[i] + hardness[j]);
+                        charge += dn[i] * dn[j];
+                        soft += 0.5 * h * h * dn[i] * dn[j];
+                    }
+                for (int d = 0; d < 3; ++d)
+                    strain[d] -= weight * (charge * zero1 - soft * zero3);
+            }
+            else
+                for (int k : {0, 2, 5})
+                    pair.hessian[k] -= 2 * a2 * self / 3.;
+            const Projection p(mom.q[a], mom.q[b], mom.mu[a], mom.mu[b], mom.th[a], mom.th[b]);
+            for (const auto& wave : lattice->waves())
+            {
+                const auto& k = wave.g;
+                const double phase = dot3(k.data(), delta.data());
+                const double cs = std::cos(phase), sn = std::sin(phase);
+                if constexpr (!derivative)
+                {
+                    sum1 += wave.w * cs;
+                    sum3 += wave.w3 * cs;
+                    for (int d = 0; d < 3; ++d)
+                        pair.field[d] += wave.w * sn * k[d];
+                    for (int d = 0; d < 6; ++d)
+                        pair.hessian[d] += wave.w * cs * k[first_axis[d]] * k[second_axis[d]];
+                }
+                else
+                {
+                    const double v = dot3(p.vector.data(), k.data());
+                    const double q = charge + rthr(p.tensor, k.data());
+                    const double amp = cs * q + sn * v;
+                    const double phase_derivative = weight * (wave.w * (cs * v - sn * q) + sn * soft * wave.w3);
+                    Grad3 dg{};
+                    thv(p.tensor, k.data(), dg.data());
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        g[a][d] += phase_derivative * k[d];
+                        g[b][d] -= phase_derivative * k[d];
+                        strain[d] -= weight * (wave.w * amp - soft * wave.w3 * cs);
+                        dg[d] = (amp * wave.slope - soft * wave.w * cs) * k[d] -
+                                wave.w * (sn * p.vector[d] + 2 * cs * dg[d]);
+                    }
+                    internal::add_dyad(strain, dg, k, weight);
+                }
+            }
+            if constexpr (!derivative)
+                for (int i = sh0[a]; i < sh0[a + 1]; ++i)
+                    for (int j = sh0[b]; j < sh0[b + 1]; ++j)
+                    {
+                        const double h = 2 / (hardness[i] + hardness[j]);
+                        gamma[U(i) * n_sh + j] += sum1 - 0.5 * h * h * sum3 + (a == b ? 1 / h : 0.);
+                        if (a != b)
+                            gamma[U(j) * n_sh + i] = gamma[U(i) * n_sh + j];
+                    }
+        }
+    }
+}
+
 GFN2::SolveOut GFN2::Evaluation::run()
 {
     assign_basis();
-    coordination_numbers();
+    if (m.provides_system_stress())
+        periodic_geometry();
+    else
+        coordination_numbers();
     shell_parameters();
     integrals();
-    coulomb_matrix();
-    center_multipoles();
+    if (lattice)
+        electrostatics<false>();
+    else
+        coulomb_matrix();
     factor_overlap();
 
     internal::ChargeMixer mixer(m.mix_beta(), 6);
@@ -1603,15 +1908,59 @@ GFN2::SolveOut GFN2::Evaluation::run()
     }
 
     out.energy_eh = energy();
-    if (ctx.forces_requested)
+    if (ctx.forces_requested || (lattice && ctx.stress_requested))
+    {
         out.grad = gradient();
+        out.strain = strain;
+    }
     return out;
 }
 
 GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) { return Evaluation{*this, ctx}.run(); }
 
+GFN2::GFN2(int charge, DftbBoundary boundary) : SccControls("GFN2", 50, 0.4), charge_(charge), boundary_(boundary)
+{
+    if (boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice)
+        throw std::invalid_argument("GFN2: unknown boundary");
+    if (provides_system_stress() && charge != 0)
+        throw std::invalid_argument("GFN2 lattice requires a neutral cell");
+}
+
+AccReal GFN2::neighbor_cutoff() const { return internal::Gfn2Lattice::range / kBohr; }
+
+std::span<const GhostField> GFN2::declare_ghosts() const
+{
+    static constexpr std::array fields{GhostField::read_each_step(kAtom_x, "GFN2"),
+                                       GhostField::read_each_step(kAtom_y, "GFN2"),
+                                       GhostField::read_each_step(kAtom_z, "GFN2")};
+    if (!provides_system_stress())
+        return {};
+    return fields;
+}
+
+std::array<double, 6> GFN2::calc_stress(Frame& frame)
+{
+    if (!provides_system_stress())
+        throw std::invalid_argument("GFN2 stress requires lattice boundary");
+    evaluate_alone_(frame, false, true);
+    auto tensor = frame.meta.get(kStress);
+    const double factor = internal::pressure_per_ev_a3(frame) / (frame.box.volume() * internal::energy_per_ev(frame));
+    for (auto& value : tensor)
+        value *= factor;
+    return tensor;
+}
+
 void GFN2::build(const BuildContext& ctx)
 {
+    if (provides_system_stress())
+    {
+        const auto& box = ctx.frame.box;
+        if (!(box.volume() > 0) || !std::isfinite(box.volume()) ||
+            box.periodic() != std::array<bool, 3>{true, true, true})
+            throw std::invalid_argument("GFN2 lattice needs a finite three-dimensional periodic cell");
+        if (!ctx.runtime.md.full_pair_list)
+            throw std::invalid_argument("GFN2 lattice requires a full NeighborList");
+    }
     const int n = ctx.frame.nlocal();
     if (n < 1)
         throw std::invalid_argument("GFN2: empty frame");
@@ -1673,7 +2022,9 @@ void GFN2::launch(const LaunchContext& ctx)
         accept_results_(ctx.frame);
         return;
     }
-    const cpu::internal::OpenPositions open(ctx.frame);
+    std::optional<cpu::internal::OpenPositions> open;
+    if (!provides_system_stress())
+        open.emplace(ctx.frame);
 
     clear_results_();
     auto& f = ctx.frame;
@@ -1692,7 +2043,13 @@ void GFN2::launch(const LaunchContext& ctx)
     const int n = f.nlocal();
     for (int a = 0; a < n; ++a)
         qcol[a] = static_cast<StorageReal>(last_charges()[static_cast<std::size_t>(a)]);
-    if (!out.grad.empty())
+    if (ctx.stress_requested && provides_system_stress())
+    {
+        auto& virial = f.meta.get(kStress);
+        for (int k = 0; k < 6; ++k)
+            virial[k] -= out.strain[k] * units::kHartreeInEv;
+    }
+    if (ctx.forces_requested)
     {
         AccReal* fx = f.span(kAtom_fx);
         AccReal* fy = f.span(kAtom_fy);
