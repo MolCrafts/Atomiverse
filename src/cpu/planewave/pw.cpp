@@ -1204,10 +1204,10 @@ void PW::electronic_derivatives_(const Frame& frame, std::vector<std::array<doub
     // functionals. Multiplicity seeds the common-mu solve and cannot predict
     // whether all minority weights vanish. Independent external evidence covers
     // Gamma and full2x2x2 meshes.
-    const bool qualified_model = xc() == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc()) ||
-                                 (xc() == cpu::xc::XCType::BLYP && smearing() == electronic::Smearing::fermi_dirac) ||
-                                 (xc() == cpu::xc::XCType::PZ81 && (smearing() == electronic::Smearing::none ||
-                                                                    smearing() == electronic::Smearing::fermi_dirac));
+    const bool qualified_model =
+        xc() == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc()) || xc() == cpu::xc::XCType::BLYP ||
+        (xc() == cpu::xc::XCType::PZ81 &&
+         (smearing() == electronic::Smearing::none || smearing() == electronic::Smearing::fermi_dirac));
     const bool empty_seed = spin_polarized() && setup_ &&
                             internal::collinear_occupations(setup_->ions.n_elec, multiplicity(), "PW stress")[1] == 0;
     const bool qualified_filling = smearing() == electronic::Smearing::none ||
