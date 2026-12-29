@@ -1,10 +1,10 @@
 # NDDO energy and charge benchmark
 
-The `atv_perf` cases `semiempirical.nddo-energy.*` time the public CPU and
+The `atv_perf` cases `semiempirical.nddo-energy-*` time the public CPU and
 CUDA AM1 and RM1 energy/charge calls (`run()`, no forces) on the water
 clusters of `../nddo_water.h` (`--size` waters, default 16: 48 atoms). They
 are energy-only native timings; forces belong to
-`semiempirical.nddo-forces.*` (`../nddo_forces/README.md`).
+`semiempirical.nddo-forces-*` (`../nddo_forces/README.md`).
 
 ## System and controls
 
@@ -23,11 +23,11 @@ residuals must converge. Every case needs `--threads 1`; the CUDA cases need
 
 | Case | Scope | One sample |
 | --- | --- | --- |
-| `semiempirical.nddo-energy.cold` | `warm_e2e` | a fresh CUDA method and a complete `run(Frame&)`: device solve plus host publication of E and q |
-| `semiempirical.nddo-energy.warm` | `steady_loop` | `--steps` (20) `run()` calls on one CUDA method |
-| `semiempirical.nddo-energy.resident` | `steady_loop` | `--steps` (20) complete steps of a benchmark-only Evaluate author component that keeps the method mounted on one device Frame and requests energy without forces or stress |
-| `semiempirical.nddo-energy.cpu-cold` | `warm_e2e` | as `cold`, on the CPU method |
-| `semiempirical.nddo-energy.cpu-warm` | `steady_loop` | `--steps` calls on one CPU method |
+| `semiempirical.nddo-energy-cold-cuda` | `warm_e2e` | a fresh CUDA method and a complete `run(Frame&)`: device solve plus host publication of E and q |
+| `semiempirical.nddo-energy-warm-cuda` | `steady_loop` | `--steps` (20) `run()` calls on one CUDA method |
+| `semiempirical.nddo-energy-resident-cuda` | `steady_loop` | `--steps` (20) complete steps of a benchmark-only Evaluate author component that keeps the method mounted on one device Frame and requests energy without forces or stress |
+| `semiempirical.nddo-energy-cold-cpu` | `warm_e2e` | as `cold`, on the CPU method |
+| `semiempirical.nddo-energy-warm-cpu` | `steady_loop` | `--steps` calls on one CPU method |
 
 CUDA context initialization happens before the samples: "cold" means a fresh
 method, not a fresh process or driver context, so library first-use costs can
@@ -40,7 +40,7 @@ count of its last step as `last_step_scf_iterations`, because its SCF loop runs
 inside one device graph.
 
 ```sh
-"$BUILD/bin/atv_perf" run --case 'semiempirical.nddo-energy.*' --variant am1 --threads 1 --json "$OUT/energy.json"
+"$BUILD/bin/atv_perf" run --case 'semiempirical.nddo-energy-*' --variant am1 --threads 1 --json "$OUT/energy.json"
 ```
 
 ## Checks
@@ -62,7 +62,7 @@ profiler marker are recorded:
 
 ```sh
 nsys profile --trace=cuda,nvtx --cuda-memory-usage=true --cuda-graph-trace=node -o "$RAW" \
-  "$BUILD/bin/atv_perf" run --case semiempirical.nddo-energy.resident --variant am1 \
+  "$BUILD/bin/atv_perf" run --case semiempirical.nddo-energy-resident-cuda --variant am1 \
   --size 16 --threads 1 --repeats 1 --profile
 ```
 

@@ -12,7 +12,7 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-ATV_PERF_CASE(s, {"multiscale.qmmm-mechanical",
+ATV_PERF_CASE(s, {"multiscale.qmmm-mechanical-cpu",
                   Backend::cpu,
                   Scope::kernel,
                   "Mechanical QM-MM LJ and Coulomb cross energy and forces",
