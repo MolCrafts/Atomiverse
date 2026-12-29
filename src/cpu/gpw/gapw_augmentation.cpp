@@ -292,7 +292,8 @@ double GapwAugmentation::calc_energy(const Frame& input)
     const int rows = input.block("gapw").rows();
     if (offsets.back() != static_cast<std::size_t>(rows))
         throw std::invalid_argument("Supply one complete lower triangle per atom in gapw");
-    std::unique_ptr<double[]> packed_h, packed_s;
+    std::unique_ptr<double[]> packed_h;
+    std::unique_ptr<double[]> packed_s;
     std::vector<unsigned char> filled;
     for (int k = 0; k < rows; ++k)
     {
