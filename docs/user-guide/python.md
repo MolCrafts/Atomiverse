@@ -2282,7 +2282,10 @@ The molecular methods add orbital-dependent exchange.
 
 **Molecular ωB97M.** Use `xc="WB97M"` for the range-separated hybrid
 meta-GGA without VV10 or a dispersion correction. The names `WB97M-V`
-and `WB97M_D3BJ` raise `ValueError`; `set_vv10` below adds VV10. This example
+and `WB97M_D3BJ` raise `ValueError`. To add two-body dispersion, mount
+`atv.scf.D3BJ(1.0, 0.3908, 0.5660, 3.1280)` after the ωB97M method on
+`atv.Evaluate`. See [standalone and combined D3(BJ) calculations](../tutorial/methods/scf-dispersion.md#composing-molecular-d3bj).
+Use `set_vv10` below for VV10. This example
 computes neutral water and its doublet cation on the same grid. Each
 `calc_forces()` call solves for the energy as well.
 
