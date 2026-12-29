@@ -12,6 +12,9 @@
 namespace atv_perf
 {
 using namespace ATV;
+// atv_perf run --case sampling.interphase-interchain-cpu --threads 1 --steps 100 --warmup 1 --repeats 5
+// AMD EPYC 9655, 50,004 beads, one thread, best of five blocks of 100 trials after warm-up.
+// Native 1.780 s, Python MC.run 1.766 s for the same deck. Analytic reference, no reference timing.
 ATV_PERF_CASE(s, {"sampling.interphase-interchain-cpu",
                   Backend::cpu,
                   Scope::steady_loop,

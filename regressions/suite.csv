@@ -15,6 +15,7 @@ md.nose-hoover,molecular-dynamics/nosé-hoover-chain-m-chain
 md.replica-exchange,sampling/t-remd
 md.ring-polymer,molecular-dynamics/pimd-skeleton
 montecarlo.grand-canonical,sampling/gcmc-μvt
+montecarlo.interphase-interchain,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases
 montecarlo.isobaric,sampling/npt-mc
 montecarlo.metropolis,sampling/nvt-metropolis-with-shifted-pairljcut
 potentials.angle-cosine,force-fields/cosine-angle-kremer-grest-bending

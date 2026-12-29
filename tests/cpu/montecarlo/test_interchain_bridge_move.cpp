@@ -20,6 +20,7 @@ constexpr double half_pi = std::numbers::pi / 2;
 // test_bridge_closure gives d=1.5 for both, then d=1.2 and 1.8.
 void mark(cpu::Frame& frame, bool angles = true)
 {
+    const auto tag = [](int i) -> TagInt { return 10 * i + 9; };
     frame.box = cpu::Box::cubic(30);
     frame.block("atoms").insert(cpu::kAtomGroupMask.key,
                                 cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
@@ -36,7 +37,7 @@ void mark(cpu::Frame& frame, bool angles = true)
         auto p = path[i % 8] + Vec3{i < 8 ? .1 : -.2, .5, .4};
         std::array<ImageInt, 3> image{};
         frame.box.wrap_into(p.x(), p.y(), p.z(), image.data());
-        frame.span(kAtom_tag)[i] = 10 * i + 9;
+        frame.span(kAtom_tag)[i] = tag(i);
         frame.span(kAtom_mass)[i] = 1;
         frame.span(kAtom_x)[i] = p.x();
         frame.span(kAtom_y)[i] = p.y();
@@ -47,13 +48,13 @@ void mark(cpu::Frame& frame, bool angles = true)
     }
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, 16);
-    const auto tags = std::as_const(frame).span(kAtom_tag);
+
     for (int i = 0; i < 16; ++i)
     {
         if (i % 8 < 7)
-            frame.add_bond(tags[i + (i == 11)], tags[i + 1 - (i == 11)], 2);
+            frame.add_bond(tag(i + (i == 11)), tag(i + 1 - (i == 11)), 2);
         if (angles && i % 8 < 6)
-            frame.add_angle(tags[i + 2], tags[i + 1], tags[i], 3);
+            frame.add_angle(tag(i + 2), tag(i + 1), tag(i), 3);
     }
     frame.build_special_list();
 }
@@ -199,5 +200,12 @@ TEST_F(InterchainBridgeTest, LaunchRequiresCoverageUnderSelector)
     mc.set_neighbor(cpu::NeighborList<>{.4, .2});
     mc.build();
     EXPECT_THROW(mc.run(frame, 1), std::runtime_error);
+}
+
+TEST_F(InterchainBridgeTest, BuildRequiresNeighborList)
+{
+    mc.set_mover_ref(move);
+    mc.set_evaluator_ref(energy);
+    EXPECT_THROW(mc.build(), std::runtime_error);
 }
 } // namespace

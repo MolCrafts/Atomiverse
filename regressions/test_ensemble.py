@@ -241,6 +241,42 @@ def _soft_box():
         yield chain.current_volume()
 
 
+def _interphase():
+    """Probability that the first labelled P is bonded to the second Q."""
+    path = np.array(
+        [
+            [0, 0, 1],
+            [0, 0, 0],
+            [5 / 12, 0.909059342886309, 0],
+            [13 / 12, 0.60349317721024, -0.679841800678349],
+            [1.5, 0, 0],
+            [3.5, 0, 1],
+        ]
+    )
+    chains = np.arange(12).reshape(2, 6)
+    topology = {
+        name: np.lib.stride_tricks.sliding_window_view(chains, width, axis=1).reshape(-1, width)
+        for name, width in (("bonds", 2), ("angles", 3))
+    }
+    frame = System(
+        np.ones(12, dtype=int),
+        8 + np.vstack([path, path - [0.3, 0, 0]]),
+        30 * np.eye(3),
+        "lj",
+        columns={"group_mask": np.tile(np.array([0, 0, 1, 2, 0, 0], dtype=np.uint64), 2)},
+        topology=topology,
+    ).frame()
+    mc = atv.montecarlo.MC(1.0, 42, units="lj")
+    mc.set_neighbor(atv.neighbor.NeighborList(0.5, 0.1))
+    mc.set_evaluator(atv.potentials.bond.Harmonic([0.0, 0.5], [0.0, 0.0]))
+    mc.set_evaluator(atv.potentials.angle.Harmonic([0.0, 1.0], [0.0, np.pi / 2]))
+    mc.set_mover(atv.montecarlo.InterchainBridgeMove(0.5, np.pi / 2))
+    while True:
+        mc.run(frame, 1)
+        bonds = frame["bonds"]
+        yield float(any({i, j} == {2, 9} for i, j in zip(bonds["atomi"], bonds["atomj"], strict=True)))
+
+
 @dataclass(frozen=True)
 class Sampler(Case):
     name: str
@@ -267,6 +303,9 @@ ROWS = [
     Sampler("replica-exchange", _exchange, _BOND[0], _BOND[1] - _BOND[0] ** 2, (_MD, _PATH)),
     Sampler("metropolis", _spring, 1.5, 1.5, (_MC,)),
     Sampler("grand-canonical", _open_gas, 20.0, 20.0, (_MC,)),
+    # Sum exp(-U)/D over axial signs per path. The products of these sums
+    # are 0.000762271184560268 (straight) and 0.000511302313488706 (crossed).
+    Sampler("interphase-interchain", _interphase, 0.4014705977095044, 0.2402919568842777, (_MC,)),
     Sampler("isobaric", _soft_box, 11 / 0.1, 11 / 0.1**2, (_MC,)),
 ]
 
