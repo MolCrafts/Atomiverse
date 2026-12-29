@@ -101,9 +101,13 @@ void check_bricks(const Element& element, std::array<int, 3> counts, Point upper
         {
             ASSERT_TRUE(count == 1 || count == 2);
             if (count == 1)
+            {
                 ++boundary;
+            }
             else
+            {
                 ++interior;
+            }
         }
         // Two exterior planes and n_d - 1 interior planes. For 2x3x4:
         // (24,16,12) boundary and (12,16,18) shared faces.
