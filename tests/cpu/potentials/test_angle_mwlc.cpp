@@ -34,7 +34,7 @@ TEST_F(AngleMWLC, ConstructorRejectsInvalidTables)
     EXPECT_THROW(cpu::AngleMWLC({INFINITY}, {1}, {1}, {1}), std::invalid_argument);
     EXPECT_THROW(cpu::AngleMWLC({1}, {NAN}, {1}, {1}), std::invalid_argument);
     EXPECT_THROW(cpu::AngleMWLC({1}, {1}, {-INFINITY}, {1}), std::invalid_argument);
-    for (double t : {0., -1., double(NAN), double(INFINITY)})
+    for (double t : {0., -1., static_cast<double>(NAN), static_cast<double>(INFINITY)})
         EXPECT_THROW(cpu::AngleMWLC({1}, {1}, {1}, {t}), std::invalid_argument);
 }
 
