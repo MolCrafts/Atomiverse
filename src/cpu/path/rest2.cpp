@@ -9,6 +9,7 @@
 #include <atomic>
 #include <mutex>
 #include <set>
+#include <span>
 #include <utility>
 
 namespace ATV::cpu::path
@@ -270,8 +271,12 @@ struct Rest2::Pairs final : PairPotential
         struct Row
         {
             int i;
-            Trial* trial;
+            int solute;
+            double coulomb_charge;
+            std::span<const TagInt> excluded;
             const LJPairCoeff* coeffs;
+            Channels& sums;
+            Trial* trial;
         };
         [[nodiscard]] Row row(int i) const noexcept
         {
@@ -279,30 +284,37 @@ struct Rest2::Pairs final : PairPotential
 #ifdef _OPENMP
             rank = omp_get_thread_num();
 #endif
-            return {i, p.trial.empty() ? nullptr : &p.trial[rank], h.lj_.data() + p.types[i] * h.type_ids_.size()};
+            const auto count = static_cast<std::size_t>(counts[3ULL * i]);
+            return {i,
+                    mask[i],
+                    h.coulomb_ * q[i],
+                    {count ? partners + stride * i : nullptr, count},
+                    h.lj_.data() + p.types[i] * h.type_ids_.size(),
+                    p.sums[i],
+                    p.trial.empty() ? nullptr : &p.trial[rank]};
         }
-        md::PairTerm operator()(Row row, const md::PairSite& site, const md::PairChunk& /*unused*/) const noexcept
+        md::PairTerm operator()(const Row& row, const md::PairSite& site,
+                                const md::PairChunk& /*unused*/) const noexcept
         {
-            int i = row.i;
-            for (int a = 0; a < counts[3ULL * i]; ++a)
+            for (const auto tag : row.excluded)
             {
-                if (partners[stride * i + a] == tags[site.j])
+                if (tag == tags[site.j])
                     return {};
             }
             const int j = owner ? owner[site.j] : site.j;
-            const int channel = mask[i] + mask[j];
+            const int channel = row.solute + mask[j];
             if (site.r2 == 0)
                 return {}; // Only noninteracting overlaps reach the kernel.
             const double inv = 1 / site.r2;
             const auto& c = row.coeffs[p.types[j]];
             const double inv6 = inv * inv * inv;
-            const double coul = h.coulomb_ * q[i] * q[j] * std::sqrt(inv);
+            const double coul = row.coulomb_charge * q[j] * std::sqrt(inv);
             const double u = inv6 * (c.lj3 * inv6 - c.lj4) + coul;
             // A centre row belongs to one PairLoop chunk, even under dynamic scheduling.
-            p.sums[i][channel] += u;
+            row.sums[channel] += u;
             const double factor = (inv6 * (c.lj1 * inv6 - c.lj2) + coul) * inv;
             if (row.trial)
-                row.trial->add(i, j, site.dx, site.dy, site.dz, p.other[channel] * factor);
+                row.trial->add(row.i, j, site.dx, site.dy, site.dz, p.other[channel] * factor);
             return {p.w[channel] * factor, p.w[channel] * u};
         }
     };
@@ -468,6 +480,7 @@ struct Rest2::State
         {
             const int i = list.ilist[ii];
             const auto row = kernel.row(i);
+            const double xi = x[i], yi = y[i], zi = z[i];
             int rank = 0;
 #ifdef _OPENMP
             rank = omp_get_thread_num();
@@ -475,9 +488,9 @@ struct Rest2::State
             for (int k = 0; k < list.numneigh[i]; ++k)
             {
                 const int j = list.neighbors[list.firstneigh[i] + k];
-                double dx = x[i] - x[j];
-                double dy = y[i] - y[j];
-                double dz = z[i] - z[j];
+                double dx = xi - x[j];
+                double dy = yi - y[j];
+                double dz = zi - z[j];
                 f.box.min_image(dx, dy, dz);
                 const double r2 = dx * dx + dy * dy + dz * dz;
                 if (r2 >= kernel.cutoff_sq())
