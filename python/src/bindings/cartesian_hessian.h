@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cmath>
 #include <nanobind/ndarray.h>
 #include <stdexcept>
 #include <xtensor/containers/xtensor.hpp>
@@ -19,10 +18,7 @@ inline xt::xtensor<double, 2> copy_cartesian_hessian(const CartesianInput& input
     {
         for (std::size_t j = 0; j < dim; ++j)
         {
-            const double value = input(i, j);
-            if (!std::isfinite(value) || (j < i && value != h(j, i)))
-                throw std::invalid_argument("Cartesian Hessian must be finite and symmetric");
-            h(i, j) = value;
+            h(i, j) = input(i, j);
         }
     }
     return h;

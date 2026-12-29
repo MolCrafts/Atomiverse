@@ -8,6 +8,7 @@
 #include <string>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/cartesian_hessian.h"
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/vibration/frequency_report.h"
@@ -158,12 +159,7 @@ HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtensor<double,
     const int n = frame.nlocal();
     if (n < 1)
         throw std::invalid_argument("Hessian::run_from_cartesian: empty frame");
-    const int dim = 3 * n;
-    if (static_cast<int>(hessian_ev_ang2.shape(0)) != dim || static_cast<int>(hessian_ev_ang2.shape(1)) != dim)
-    {
-        throw std::invalid_argument("Hessian::run_from_cartesian: hessian shape must be [3N,3N] with N=" +
-                                    std::to_string(n));
-    }
+    ATV::internal::validate_cartesian_hessian(hessian_ev_ang2, std::size_t{3} * n);
 
     // Dedicated workspace so a prior / later FD run() is not disturbed.
     HessianWorkspace ws;

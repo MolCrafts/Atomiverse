@@ -2,11 +2,11 @@
 /// @brief cpu::vib::Phonon — supercell FD phonon driver run loop.
 
 #include "atomiverse/cpu/vibration/phonon.h"
+#include "atomiverse/core/internal/cartesian_hessian.h"
 #include "atomiverse/cpu/units/frame.h"
 
 #include "atomiverse/cpu/vibration/internal/cartesian_finalize.h"
 
-#include <cmath>
 #include <utility>
 
 namespace ATV::cpu::vib
@@ -45,19 +45,7 @@ PhononResult Phonon::run(cpu::Frame& unit)
 PhononResult Phonon::run_from_cartesian(const cpu::Frame& unit, xt::xtensor<double, 2> hessian_ev_ang2)
 {
     const int n = internal::supercell_atoms(unit.nlocal(), na_, nb_, nc_);
-    const auto dim = std::size_t{3} * n;
-    if (hessian_ev_ang2.shape(0) != dim || hessian_ev_ang2.shape(1) != dim)
-        throw std::invalid_argument("Expected a [3N,3N] Cartesian Hessian");
-    for (std::size_t i = 0; i < dim; ++i)
-    {
-        for (std::size_t j = 0; j <= i; ++j)
-        {
-            if (!std::isfinite(hessian_ev_ang2(i, j)) || hessian_ev_ang2(i, j) != hessian_ev_ang2(j, i))
-            {
-                throw std::invalid_argument("Cartesian Hessian must be finite and symmetric");
-            }
-        }
-    }
+    ATV::internal::validate_cartesian_hessian(hessian_ev_ang2, std::size_t{3} * n);
 
     if (!unit.has("atoms", kAtom_atomic_number.key))
         throw std::invalid_argument("Phonon: supply atoms.atomic_number for mass weighting");
