@@ -514,10 +514,11 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     EOMIPCCSDResult cvs_eom_ip_ccsd(Frame& frame, int n_core, int n_states = 1)
         requires std::is_same_v<Method, RHF>;
 
-    /// @brief Restricted all-electron EOM-EA with spatial multiplicities.
-    /// @param frame Geometry in run units, receives the neutral CCSD total.
-    /// @param n_states Lowest real roots, from 1 through v + ov² for o occupied and v virtual orbitals.
-    /// @return E(N+1) − E(N) [eV], neutral energies and right residuals [Ha].
+    /// @brief Vertical electron attachment with all-electron molecular RHF or UHF and exact integrals.
+    /// @param frame Geometry in run units. Receives the parent CCSD total only on success.
+    /// @param n_states Positive number of lowest real roots. RHF counts spatial multiplicities.
+    ///        UHF counts both spin channels in the 1p and 2p1h space, retaining ties.
+    /// @return Signed E(N+1) − E(N) [eV], parent energies and normalized right residuals [Ha].
     EOMEACCSDResult eom_ea_ccsd(Frame& frame, int n_states = 1);
 
     /// @brief EOM-SF-CCSD spin-flip excitations. Not a member of `UHF`.

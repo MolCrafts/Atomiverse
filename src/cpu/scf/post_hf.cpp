@@ -1366,7 +1366,12 @@ Result CCSD<Method>::charged(Frame& frame, int n_states, std::optional<int> core
         if (core.value_or(1) < 1 || n_states < 1 || frozen_ != 0)
             throw std::invalid_argument("Charged EOM requires positive counts and all-electron CCSD");
         auto& mf = *mf_;
-        if (mf.periodic() || mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty())
+        if constexpr (!unrestricted)
+        {
+            if (mf.periodic())
+                throw std::invalid_argument("Charged EOM requires molecular all-electron RHF with exact integrals");
+        }
+        if (mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty())
         {
             throw std::invalid_argument("Charged EOM requires molecular all-electron HF with exact "
                                         "integrals");
