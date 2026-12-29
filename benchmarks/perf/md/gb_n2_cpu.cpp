@@ -8,9 +8,9 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-// atv_perf run --case md.gb-n2-cpu --size 37 --threads 1
+// atv_perf run --case md.gb-n2-cpu --size 37 --threads 1 --repeats 1
 // 50,653 atoms, 10 Å cutoff, energy and forces, best of five alternating samples.
-// AMD EPYC 9655, one thread each. Native 0.454990 s, OpenMM 8.6.1.dev-b399af4 CPU 1.86355 s.
+// AMD EPYC 9655, one thread each. Native 0.342826 s, OpenMM 8.6.1.dev-b399af4 CPU 1.34979 s.
 // Both polar terms use 138.93545764498222 kJ nm/mol/e².
 ATV_PERF_CASE(
     s, {"md.gb-n2-cpu", Backend::cpu, Scope::warm_e2e, "GB-Neck2 with ACE on a neutral periodic lattice", {"periodic"}})
