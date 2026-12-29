@@ -2,6 +2,7 @@
 
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include <algorithm>
+#include <functional>
 #include <utility>
 #include <vector>
 #include <xtensor-blas/xlinalg.hpp>
@@ -62,12 +63,13 @@ xt::xtensor<double, Rank> deriv_to_spherical(const xt::xtensor<double, Rank>& d_
 
 // Trace dual of Cᵀ O C. Borrow a Cartesian input, otherwise keep the
 // expanded density in caller-owned storage for the whole quartet traversal.
-inline const xt::xtensor<double, 2>& cartesian_density(const IntegralView& pack, const xt::xtensor<double, 2>& density,
+inline const xt::xtensor<double, 2>& cartesian_density(const IntegralView& pack,
+                                                       std::reference_wrapper<const xt::xtensor<double, 2>> density,
                                                        xt::xtensor<double, 2>& storage)
 {
     if (!pack.spherical())
-        return density;
-    storage = xt::linalg::dot(pack.c2s, xt::linalg::dot(density, xt::transpose(pack.c2s)));
+        return density.get();
+    storage = xt::linalg::dot(pack.c2s, xt::linalg::dot(density.get(), xt::transpose(pack.c2s)));
     return storage;
 }
 } // namespace ATV::cpu::scf::internal

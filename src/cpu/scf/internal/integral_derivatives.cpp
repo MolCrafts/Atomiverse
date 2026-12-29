@@ -559,11 +559,10 @@ double d2_cross_center(const Eval2& eval, const int a_ang[3], const int b_ang[3]
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over shell pairs and center pairs
 IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& ipack)
+    : n_atoms(static_cast<int>(ipack.atoms.size())), n_basis(ipack.n_basis)
 {
-    const int natm = static_cast<int>(ipack.atoms.size());
+    const int natm = n_atoms;
     const int n = ipack.n_ao_cart();
-    n_atoms = natm;
-    n_basis = ipack.n_basis;
     d2S = xt::zeros<double>({natm, 3, natm, 3, n, n});
     d2T = xt::zeros<double>({natm, 3, natm, 3, n, n});
     d2V = xt::zeros<double>({natm, 3, natm, 3, n, n});

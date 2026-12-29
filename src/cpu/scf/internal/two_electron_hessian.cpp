@@ -46,6 +46,7 @@ class HermitePair
         : na_(a.l + 3), nb_(b.l + 3), rows_(static_cast<std::size_t>(a.n_prim) * b.n_prim * 3 * na_ * nb_ * kD2EDim, 0.)
     {
         for (int i = 0; i < a.n_prim; ++i)
+        {
             for (int j = 0; j < b.n_prim; ++j)
             {
                 const double gamma = a.alpha[i] + b.alpha[j];
@@ -55,28 +56,31 @@ class HermitePair
                     auto* base = rows_.data() + offset(i * b.n_prim + j, d);
                     base[0] = 1.;
                     for (int u = 0; u < na_; ++u)
+                    {
                         for (int v = 0; v < nb_; ++v)
                         {
                             if ((u == 0 && v == 0) || u + v > a.l + b.l + 2)
                                 continue;
-                            auto* row = base + (u * nb_ + v) * kD2EDim;
-                            const auto* prev = row - (v ? 1 : nb_) * kD2EDim;
+                            auto* row = base + (u * nb_ + v) * std::ptrdiff_t{kD2EDim};
+                            const auto* prev = row - (v ? 1 : nb_) * std::ptrdiff_t{kD2EDim};
                             const double shift = center - (v ? b.center[d] : a.center[d]);
                             for (int t = 0; t <= u + v; ++t)
                                 row[t] = (t ? 0.5 / gamma * prev[t - 1] : 0.) + shift * prev[t] + (t + 1) * prev[t + 1];
                         }
+                    }
                 }
             }
+        }
     }
     const double* operator()(int primitive, int axis, int i, int j) const
     {
-        return rows_.data() + offset(primitive, axis) + (i * nb_ + j) * kD2EDim;
+        return rows_.data() + offset(primitive, axis) + (i * nb_ + j) * std::ptrdiff_t{kD2EDim};
     }
 
   private:
-    std::size_t offset(int primitive, int axis) const
+    [[nodiscard]] std::size_t offset(int primitive, int axis) const
     {
-        return (static_cast<std::size_t>(primitive) * 3 + axis) * na_ * nb_ * kD2EDim;
+        return (static_cast<std::size_t>(primitive) * 3 + axis) * na_ * nb_ * std::ptrdiff_t{kD2EDim};
     }
     int na_, nb_;
     std::vector<double> rows_;
@@ -518,8 +522,10 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
 
     // Translational-invariance completion: center-D rows and columns.
     for (int i = 0; i < 9; ++i)
+    {
         for (int j = 0; j < i; ++j)
             M[i * kSuper + j] = M[j * kSuper + i];
+    }
     {
         for (int i = 0; i < 3; ++i)
         {
@@ -625,7 +631,7 @@ double largest_element(const xt::xtensor<double, 2>& P, double bound)
 } // namespace
 
 void accumulate_two_electron_hessian(xt::xtensor<double, 2>& hess, const internal::IntegralView& integrals,
-                                     const xt::xtensor<double, 2>& density, double alpha_hf)
+                                     const xt::xtensor<double, 2>& P_total, double alpha_hf)
 {
     if (alpha_hf < 0.0 || alpha_hf > 1.0 + 1e-14)
     {
@@ -633,29 +639,31 @@ void accumulate_two_electron_hessian(xt::xtensor<double, 2>& hess, const interna
                                     " outside [0, 1]");
     }
     xt::xtensor<double, 2> storage;
-    const auto& P_total = internal::cartesian_density(integrals, density, storage);
-    accumulate_quartets(hess, integrals, largest_element(P_total, 1.0), [&](int mult, int i, int j, int k, int l) {
-        const double factor_J = 0.5 * mult * P_total(i, j) * P_total(k, l);
-        const double factor_K = alpha_hf == 0.0 ? 0.0
-                                                : -0.25 * mult * 0.5 * alpha_hf *
-                                                      (P_total(i, k) * P_total(j, l) + P_total(j, k) * P_total(i, l));
+    const auto& total = internal::cartesian_density(integrals, P_total, storage);
+    accumulate_quartets(hess, integrals, largest_element(total, 1.0), [&](int mult, int i, int j, int k, int l) {
+        const double factor_J = 0.5 * mult * total(i, j) * total(k, l);
+        const double factor_K =
+            alpha_hf == 0.0 ? 0.0
+                            : -0.25 * mult * 0.5 * alpha_hf * (total(i, k) * total(j, l) + total(j, k) * total(i, l));
         return factor_J + factor_K;
     });
 }
 
 void accumulate_two_electron_hessian_uhf(xt::xtensor<double, 2>& hess, const internal::IntegralView& integrals,
-                                         const xt::xtensor<double, 2>& alpha, const xt::xtensor<double, 2>& beta)
+                                         const xt::xtensor<double, 2>& Pa, const xt::xtensor<double, 2>& Pb)
 {
-    xt::xtensor<double, 2> ca, cb;
-    const auto& Pa = internal::cartesian_density(integrals, alpha, ca);
-    const auto& Pb = internal::cartesian_density(integrals, beta, cb);
-    const xt::xtensor<double, 2> P_total = Pa + Pb;
-    const double bound = largest_element(Pb, largest_element(Pa, largest_element(P_total, 1.0)));
+    xt::xtensor<double, 2> ca;
+    xt::xtensor<double, 2> cb;
+    const auto& a_cart = internal::cartesian_density(integrals, Pa, ca);
+    const auto& b_cart = internal::cartesian_density(integrals, Pb, cb);
+    const xt::xtensor<double, 2> total = a_cart + b_cart;
+    const double bound = largest_element(b_cart, largest_element(a_cart, largest_element(total, 1.0)));
     accumulate_quartets(hess, integrals, bound, [&](int mult, int i, int j, int k, int l) {
         // ½ Σ P P ĵ − ½ Σ_σ P^σ P^σ k̂ (factor-1 spins).
-        const double factor_J = 0.5 * mult * P_total(i, j) * P_total(k, l);
-        const double factor_K =
-            -0.5 * mult * 0.5 * (Pa(i, k) * Pa(j, l) + Pa(j, k) * Pa(i, l) + Pb(i, k) * Pb(j, l) + Pb(j, k) * Pb(i, l));
+        const double factor_J = 0.5 * mult * total(i, j) * total(k, l);
+        const double factor_K = -0.5 * mult * 0.5 *
+                                (a_cart(i, k) * a_cart(j, l) + a_cart(j, k) * a_cart(i, l) +
+                                 b_cart(i, k) * b_cart(j, l) + b_cart(j, k) * b_cart(i, l));
         return factor_J + factor_K;
     });
 }

@@ -60,7 +60,7 @@ void contract(const internal::IntegralView& pack, const Density& pa, const Densi
                                        pack.shell_atom[c.ao_start], pack.shell_atom[d.ao_start]};
                 if (atoms[0] == atoms[1] && atoms[0] == atoms[2] && atoms[0] == atoms[3])
                     continue;
-                const int size = a.n_cart * b.n_cart * c.n_cart * d.n_cart;
+                const auto size = static_cast<std::size_t>(a.n_cart) * b.n_cart * c.n_cart * d.n_cart;
                 tile.assign(9 * size, 0.);
                 native::internal::rys_eri_block_deriv_abc(a, b, c, d, tile.data(), tile.data() + 3 * size,
                                                           tile.data() + 6 * size);
@@ -71,18 +71,21 @@ void contract(const internal::IntegralView& pack, const Density& pa, const Densi
                     const int atom = atoms[center];
                     if (std::find(atoms.begin(), atoms.begin() + center, atom) != atoms.begin() + center)
                         continue;
-                    const int wa = (atoms[0] == atom) - (atoms[3] == atom);
-                    const int wb = (atoms[1] == atom) - (atoms[3] == atom);
-                    const int wc = (atoms[2] == atom) - (atoms[3] == atom);
+                    const int wa = static_cast<int>(atoms[0] == atom) - static_cast<int>(atoms[3] == atom);
+                    const int wb = static_cast<int>(atoms[1] == atom) - static_cast<int>(atoms[3] == atom);
+                    const int wc = static_cast<int>(atoms[2] == atom) - static_cast<int>(atoms[3] == atom);
                     for (int axis = 0; axis < 3; ++axis)
                     {
                         auto* out = alpha[thread].data() + static_cast<std::size_t>(3 * atom + axis) * n * n;
                         auto* spin =
                             pb ? beta[thread].data() + static_cast<std::size_t>(3 * atom + axis) * n * n : nullptr;
-                        int index = axis * size;
+                        auto index = axis * size;
                         for (int i = a.ao_start; i < a.ao_start + a.n_cart; ++i)
+                        {
                             for (int j = b.ao_start; j < b.ao_start + b.n_cart; ++j)
+                            {
                                 for (int k = c.ao_start; k < c.ao_start + c.n_cart; ++k)
+                                {
                                     for (int l = d.ao_start; l < d.ao_start + d.n_cart; ++l, ++index)
                                     {
                                         if (j > i || l > k || (left == right && (k > i || (k == i && l > j))))
@@ -97,6 +100,9 @@ void contract(const internal::IntegralView& pack, const Density& pa, const Densi
                                             contract_k_n<1>(n, 1, pb->data(), spin, &exchange, i, j, k, l, v);
                                         }
                                     }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -106,9 +112,13 @@ void contract(const internal::IntegralView& pack, const Density& pa, const Densi
         for (int t = 1; t < threads; ++t)
             increments.front() += increments[t];
         if (pack.spherical())
+        {
             target += internal::deriv_to_spherical(increments.front(), pack.c2s);
+        }
         else
+        {
             target += increments.front();
+        }
     };
     add(fa, alpha);
     if (fb)
@@ -118,22 +128,23 @@ void contract(const internal::IntegralView& pack, const Density& pa, const Densi
 } // namespace
 
 void accumulate_two_electron_fock_derivative(Derivative& dF, const internal::IntegralView& integrals,
-                                             const Density& density, double alpha_hf)
+                                             const Density& P_total, double alpha_hf)
 {
     if (alpha_hf < 0.0 || alpha_hf > 1.0 + 1e-14)
         throw std::invalid_argument("accumulate_two_electron_fock_derivative: alpha_hf outside [0, 1]");
     Density storage;
-    contract(integrals, internal::cartesian_density(integrals, density, storage), nullptr, -0.5 * alpha_hf, dF,
+    contract(integrals, internal::cartesian_density(integrals, P_total, storage), nullptr, -0.5 * alpha_hf, dF,
              nullptr);
 }
 
 void accumulate_two_electron_fock_derivative_uhf(Derivative& dFa, Derivative& dFb,
-                                                 const internal::IntegralView& integrals, const Density& alpha,
-                                                 const Density& beta)
+                                                 const internal::IntegralView& integrals, const Density& Pa,
+                                                 const Density& Pb)
 {
-    Density ca, cb;
-    const auto& pa = internal::cartesian_density(integrals, alpha, ca);
-    const auto& pb = internal::cartesian_density(integrals, beta, cb);
+    Density ca;
+    Density cb;
+    const auto& pa = internal::cartesian_density(integrals, Pa, ca);
+    const auto& pb = internal::cartesian_density(integrals, Pb, cb);
     contract(integrals, pa, &pb, -1., dFa, &dFb);
 }
 } // namespace ATV::cpu::scf
