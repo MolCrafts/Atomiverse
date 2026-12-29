@@ -271,3 +271,4 @@ gpw.mp2,cpu,"12 H, PBE, 3 k points, 6 occupied and 18 virtual per k",1,AMD EPYC 
 scf.uks-tddft,cpu,"C5H7 doublet, 12 atoms, STO-3G LSDA 99x770, three roots",1,AMD EPYC 9655 96-Core Processor,14.7614,PySCF 2.15.1,70.5901,4.78,24461e40f,2026-12-29
 scf.krhf,cpu,"2 distorted H2O (6 atoms) STO-3G, shifted 2x1x1, 35x35x75, spin 0",1,AMD EPYC 9655 96-Core Processor,7.62909,PySCF 2.15.1,60.313,7.91,2f408ff7a,2026-12-29
 scf.kuhf,cpu,"2 OH radicals (4 atoms) STO-3G, shifted 2x1x1, 35x35x75, spin 4",1,AMD EPYC 9655 96-Core Processor,4.9199,PySCF 2.15.1,73.3057,14.90,2f408ff7a,2026-12-29
+vibration.phonon-pw,cpu,"Si4 diamond 2x1x1, 24 displacements, Gamma PZ 20/80 Ry, 64x32x32, SCF Coulomb error <=1e-16 Ry",1,AMD EPYC 9655 96-Core Processor,9.54004,Quantum ESPRESSO 7.6,88.2652,9.25,0d269f36a,2026-12-29

@@ -268,3 +268,4 @@ gpw.mp2,dft/periodic-ump2-multi-k-mp2,PySCF,--threads 1
 scf.uks-tddft,excited-states/full-lr-tddft-uks,PySCF,--variant pentadienyl --threads 1
 scf.krhf,hartree-fock/k-point-rhf,PySCF,
 scf.kuhf,hartree-fock/k-point-uhf,PySCF,
+vibration.phonon-pw,dft/fd-phonons-ω-q,Quantum ESPRESSO,--threads 1

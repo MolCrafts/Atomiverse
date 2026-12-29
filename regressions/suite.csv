@@ -247,3 +247,4 @@ gpw.gpw-scs-mp2,dft/periodic-ri-mp2-scs-mp2-γ
 gpw.gpw-ump2,dft/periodic-ump2-multi-k-mp2
 scf.krhf,hartree-fock/k-point-rhf
 scf.kuhf,hartree-fock/k-point-uhf
+pw.phonon,dft/fd-phonons-ω-q

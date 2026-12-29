@@ -3169,6 +3169,16 @@ rotations are projected out. For a crystal use `atv.vibration.Phonon` and
 `PhononDispersion`. Hartree-Fock has an analytic Hessian in
 `atv.scf.RHFHessian`.
 
+### Crystal phonons with plane-wave forces
+
+Pass a configured `atv.pw.PW` to `atv.vibration.Phonon(na, nb, nc).set_evaluator`
+before the first run. The driver keeps the evaluator alive. Use a periodic
+frame with atomic numbers 1–18 and choose the FFT grid and electronic k
+mesh for the repeated cell. The lattice stays fixed. All 6N displaced
+SCFs must converge. The [silicon example](../tutorial/methods/response-phonons.md#plane-wave-forces-in-python)
+returns force constants in eV/Å² and all supercell Γ frequencies in cm⁻¹,
+including translations.
+
 ### Crystal phonons
 
 `atv.vibration.Phonon(na=1, nb=1, nc=1, *, acoustic_sum_rule=False)`

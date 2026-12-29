@@ -150,6 +150,7 @@ atv_perf_cases(SOURCES vibration/hessian_lj_cpu.cpp REQUIRES VIB POTENTIALS NEIG
 atv_perf_cases(SOURCES vibration/phonon_asr_cpu.cpp REQUIRES VIB FP64)
 atv_perf_cases(SOURCES vibration/phonon_polar_cpu.cpp REQUIRES VIB FP64)
 atv_perf_cases(SOURCES vibration/phonon_harmonic_thermodynamics_cpu.cpp REQUIRES VIB PYTHON)
+atv_perf_cases(SOURCES vibration/phonon_pw_cpu.cpp REQUIRES VIB PW FP64)
 atv_perf_cases(SOURCES vibration/phonon_supplied_cpu.cpp REQUIRES VIB FP64)
 atv_perf_cases(SOURCES vibration/phonon_sw_cpu.cpp REQUIRES VIB POTENTIALS NEIGHBOR MOLPY FP64)
 atv_perf_cases(SOURCES vibration/rrho.cpp REQUIRES VIB POTENTIALS FP64)
