@@ -32,7 +32,7 @@ TEST_F(AdiabaticPropagationTest, RunMatchesTwoLevelExponential)
                                   return std::tuple{std::vector{hbar, 3 * hbar}, RealMatrix{{0., .75}, {-.75, 0.}},
                                                     RealMatrix(xt::eye<double>(2))};
                               }));
-    const auto phase = std::polar(1., -2 * times[1]) / std::sqrt(2.);
+    const auto phase = std::polar(1., -2 * times[1]) / std::numbers::sqrt2;
     EXPECT_NEAR(std::abs(c(1, 0) - phase * Complex(1., .8)), 0., 1e-12);
     EXPECT_NEAR(std::abs(c(1, 1) - phase * .6), 0., 1e-12);
     EXPECT_NEAR(std::abs(c(1, 0) * std::conj(c(1, 1)) - Complex(.30, .24)), 0., 1e-12);

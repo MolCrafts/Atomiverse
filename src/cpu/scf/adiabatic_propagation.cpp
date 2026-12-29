@@ -187,8 +187,9 @@ linalg::CplxMatrix AdiabaticPropagation::run(std::span<const Frame> frames, std:
     const size_t n = initial_.size();
     constexpr double hbar = units::planck_si / (2 * units::pi * units::elementary_charge_si * 1e-15);
     CplxMatrix c = xt::zeros<Complex>({frames.size(), n});
-    std::copy(initial_.begin(), initial_.end(), c.data());
-    CplxMatrix previous = xt::empty<Complex>({n, n}), current = xt::empty<Complex>({n, n});
+    std::ranges::copy(initial_, c.data());
+    CplxMatrix previous = xt::empty<Complex>({n, n});
+    CplxMatrix current = xt::empty<Complex>({n, n});
     RealMatrix basis;
     std::optional<internal::CisSnapshot> last;
     std::vector<internal::RootMatch> gauge;
@@ -201,7 +202,8 @@ linalg::CplxMatrix AdiabaticPropagation::run(std::span<const Frame> frames, std:
     for (size_t k = 0; k < frames.size(); ++k)
     {
         std::vector<double> energy;
-        RealMatrix tau, cross;
+        RealMatrix tau;
+        RealMatrix cross;
         if (const auto* model = std::get_if<Model>(&evaluator))
         {
             RealMatrix q;

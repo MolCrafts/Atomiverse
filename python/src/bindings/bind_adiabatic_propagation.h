@@ -28,14 +28,14 @@ class AdiabaticHandle
         }
     }
 
-    Array run(const std::vector<nb::object>& inputs, const std::vector<double>& times) const
+    [[nodiscard]] Array run(const std::vector<nb::object>& inputs, const std::vector<double>& times) const
     {
         std::vector<cpu::Frame> frames;
         frames.reserve(inputs.size());
         for (const auto& input : inputs)
         {
             auto ref = borrow_molpy_frame(input);
-            for (auto key : {"vx", "vy", "vz"})
+            for (const auto* key : {"vx", "vy", "vz"})
             {
                 if (!has_molpy_column(*ref, "atoms", key))
                 {
