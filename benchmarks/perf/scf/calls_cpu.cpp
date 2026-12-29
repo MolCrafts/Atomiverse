@@ -49,11 +49,12 @@ Frame hydrogen_cluster(int count)
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         const int site = i / 2;
+        const int layer = site / 9;
         frame.span(kAtom_atomic_number)[i] = 1;
         frame.span(kAtom_mass)[i] = 1.008;
         frame.span(kAtom_x)[i] = 3. * (site % 3);
         frame.span(kAtom_y)[i] = 3. * (site / 3 % 3);
-        frame.span(kAtom_z)[i] = 3. * (site / 9) + 0.74 * (i % 2);
+        frame.span(kAtom_z)[i] = 3. * layer + 0.74 * (i % 2);
     }
     return frame;
 }

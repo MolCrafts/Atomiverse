@@ -83,7 +83,7 @@ std::size_t packed_size(std::size_t n)
 // products last so the ket always belongs to the orbital basis.
 struct Operators
 {
-    RealMatrix slater, yukawa, coulomb, twice;
+    xt::xtensor<double, 2> slater, yukawa, coulomb, twice;
 
     Operators(const std::vector<native::Shell>& shells, std::size_t n, double zeta, double threshold)
     {
@@ -114,7 +114,8 @@ struct Operators
 #pragma omp parallel
         // NOLINTNEXTLINE(openmp-exception-escape): only per-thread quartet buffers allocate
         {
-            std::vector<internal::F12Value> buffer, kinetic;
+            std::vector<internal::F12Value> buffer;
+            std::vector<internal::F12Value> kinetic;
             std::vector<double> eri;
 #pragma omp for schedule(dynamic)
             for (std::size_t i = 0; i < pairs.size(); ++i)
@@ -128,7 +129,7 @@ struct Operators
                     bra.expansion.block(ket.expansion, zeta, buffer);
                     if (mp != np)
                     {
-                        eri.resize(buffer.size());
+                        eri.assign(buffer.size(), 0.);
                         native::eri_block(bra.a, bra.b, ket.a, ket.b, eri.data());
                         if (i < count)
                             bra.expansion.block(ket.expansion, 2. * zeta, kinetic);
@@ -178,7 +179,7 @@ RealMatrix extended_orbitals(const ShellList& combined, const RealMatrix& mo)
     const RealMatrix projection = dot(mo, dot(xt::transpose(mo), cross));
     const RealMatrix gram = view(overlap, range(n, m), range(n, m)) - dot(xt::transpose(cross), projection);
     auto [w, u] = xt::linalg::eigh(gram);
-    const auto drop = std::upper_bound(w.begin(), w.end(), 1e-8) - w.begin();
+    const auto drop = std::ranges::upper_bound(w, 1e-8) - w.begin();
     if (drop == static_cast<std::ptrdiff_t>(w.size()))
         throw std::invalid_argument("F12Pairs: auxiliary basis has no independent complement");
     const auto cols = m - drop;
@@ -250,9 +251,13 @@ F12PairTerms F12Pairs::pair_terms(BasisSet auxiliary) const
                 {
                     const double x = r(i, p, j, q) * (5. * v(i, p, j, q) - v(j, p, i, q)) / (4. * zeta_);
                     if (q < n)
+                    {
                         terms.orbital += x;
+                    }
                     else
+                    {
                         terms.complement += 2. * x;
+                    }
                 }
             }
         }
