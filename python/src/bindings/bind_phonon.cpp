@@ -20,6 +20,7 @@
 #endif
 #ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#include "atomiverse/cpu/potentials/sw.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #endif
 #include "atomiverse/cpu/task/task_spec.h"
@@ -118,6 +119,11 @@ void bind_phonon(nb::module_& m)
             self.configurable().set_evaluator(cpu::task::internal::make_pair_lj_cut(p));
         },
         nb::arg("comp"), "Append an LJCut force source (eV, Angstrom).");
+    phonon.def(
+        "set_evaluator",
+        [](PhononHandle& self, cpu::StillingerWeber& comp) { self.configurable().set_evaluator_ref(comp); },
+        nb::arg("comp"), nb::keep_alive<1, 2>(),
+        "Append a Stillinger-Weber force source. Set a NeighborList covering comp.neighbor_cutoff.");
 #endif
 #ifdef ATV_HAS_NEIGHBOR
     phonon.def(
