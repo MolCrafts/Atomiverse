@@ -1187,28 +1187,43 @@ void GFN2::Evaluation::tiles(Contract contract) const
     }
 }
 
-/// The virtual-occupied block has no intra-band denominators.
+/// First-order orbital rotation K_ji = c_jᵀ ΔH c_i / (ε_i − ε_j).
+/// K is antisymmetric, so δP_ji = (f_i − f_j) K_ji in the reference
+/// orbital basis. Equal occupations cancel even within a degenerate band.
+/// Besides occupied-to-virtual mixing, rotate pairs into singles and
+/// singles back into pairs, using the same ΔH C_occ in P. The extra work
+/// for b pairs and u singles is O(n_ao b u), reusing the LAPACK workspace.
 void GFN2::Evaluation::predict()
 {
     using linalg::internal::gemm;
     for (std::size_t i = 0; i < H.size(); ++i)
         H.data()[i] -= m.reference_fock_.data()[i];
     const double* occ = Cmat.data();
-    const double* virt = occ + U(n_occ) * U(n_ao);
     double* rotation = m.work_.data();
     tiles([&](int i, int rows, int lo, int width) {
         gemm('N', 'N', rows, n_occ, width, 1., &H(i, lo), n_ao, occ + lo, n_ao, 0., P.data() + i, n_ao);
     });
-    gemm('T', 'N', n_virt, n_occ, n_ao, 1., virt, n_ao, P.data(), n_ao, 0., rotation, n_virt);
-    for (int i = 0; i < n_occ; ++i)
-    {
-        for (int a = 0; a < n_virt; ++a)
-            rotation[U(i) * U(n_virt) + U(a)] /= eps_mo(i) - eps_mo(n_occ + a);
-    }
-    // C_trial = C_occ + C_virt K. Quadratic terms are discarded on
-    // refresh, before the residual can certify convergence.
+    // Apply each block to H using only unchanged columns of Cmat.
     std::copy_n(occ, U(n_occ) * U(n_ao), H.data());
-    gemm('N', 'N', n_ao, n_occ, n_virt, 1., virt, n_ao, rotation, n_virt, 1., H.data(), n_ao);
+    const auto rotate = [&](int first, int count, int columns) {
+        const double* target = occ + U(first) * U(n_ao);
+        gemm('T', 'N', count, columns, n_ao, 1., target, n_ao, P.data(), n_ao, 0., rotation, count);
+        for (int i = 0; i < columns; ++i)
+        {
+            for (int a = 0; a < count; ++a)
+                rotation[U(i) * U(count) + U(a)] /= eps_mo(i) - eps_mo(first + a);
+        }
+        gemm('N', 'N', n_ao, columns, count, 1., target, n_ao, rotation, count, 1., H.data(), n_ao);
+    };
+    if (n_virt > 0)
+        rotate(n_occ, n_virt, n_occ);
+    const int singles = n_occ - n_paired;
+    if (n_paired > 0 && singles > 0)
+    {
+        rotate(n_paired, singles, n_paired);
+        gemm('N', 'T', n_ao, singles, n_paired, -1., occ, n_ao, rotation, singles, 1., H.data() + U(n_paired) * U(n_ao),
+             n_ao);
+    }
 }
 
 /// Refresh the dispersion shift at least once per decade of residual
@@ -1271,7 +1286,8 @@ void GFN2::Evaluation::solve_density()
 {
     for (;;)
     {
-        const bool reference = !predicting && previous < local_residual && n_paired == n_occ && n_occ > 0 && n_virt > 0;
+        const bool split = n_paired > 0 && n_paired < n_occ;
+        const bool reference = !predicting && previous < local_residual && n_occ > 0 && (n_virt > 0 || split);
         if (predicting)
         {
             predict();
@@ -1292,7 +1308,9 @@ void GFN2::Evaluation::solve_density()
             shift(false);
             continue;
         }
-        if (reference && eps_mo(n_occ) - eps_mo(n_occ - 1) > 0.01)
+        // Only unequal occupations require a gap (Hartree).
+        const auto separated = [&](int i) { return eps_mo(i) - eps_mo(i - 1) > 0.01; };
+        if (reference && (!n_virt || separated(n_occ)) && (!split || separated(n_paired)))
         {
             refresh = std::max(m.tol(), residual * residual);
             predicting = residual < local_residual;
