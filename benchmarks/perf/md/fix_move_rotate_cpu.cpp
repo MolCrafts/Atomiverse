@@ -1,5 +1,10 @@
 /// @brief Velocity Verlet with a rotating cube in a mobile Lennard-Jones liquid.
 // atv_perf run --case md.fix-move-rotate-cpu --size 36 --steps 100 --threads 1
+// AMD EPYC 9655, 46,656 unit masses at density 0.8, shifted LJ (epsilon = sigma = 1),
+// cutoff 2.5, skin 0.3, dt 0.002. Rotate 512 about (1,2,2) with period 100.
+// After 100 warm-up steps, best of five alternating 100-step calls on one thread:
+// Python MD.run 0.660819 s, LAMMPS 22 Jul 2025 Update 4 (nve on mobile atoms,
+// move rotate and setforce on rotor) 1.62721 s. Separate native timer 0.651565 s.
 #include "../components/host.h"
 #include "atomiverse/cpu/dynamics/fix_move.h"
 

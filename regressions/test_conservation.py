@@ -1,4 +1,4 @@
-"""An isolated system keeps its energy and its momentum.
+"""Isolated dynamics conserve energy and momentum. Rigid rotation preserves geometry.
 
 One row for each kind of dynamics. Whether the forces of a method fit its
 energy is the business of ``test_force.py``.
