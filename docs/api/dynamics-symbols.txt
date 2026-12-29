@@ -9,6 +9,7 @@
 ::: ATV::cpu::bias::Metadynamics1D
 ::: ATV::cpu::BondFeneExpand
 ::: ATV::cpu::BondMorse
+::: ATV::cpu::BondNanotubeStretch
 ::: ATV::cpu::BondTable
 ::: ATV::cpu::CapacitanceChargeFluctuation
 ::: ATV::cpu::ChargeChargeAutocorr
