@@ -69,3 +69,51 @@ def test_run_images_reference_by_tag():
             rtol=1e-8,
             atol=0,
         )
+
+
+def test_k_is_read_only():
+    bond = atv.potentials.bond.HarmonicRestrain([2.0, 3.5])
+    table = bond.K
+    table[0] = 99
+    assert bond.K == [2.0, 3.5]
+    with pytest.raises(AttributeError):
+        bond.K = table
+
+
+def test_run_uncapped_radial_response():
+    # Same LAMMPS deck as above. A single type 1 bond from (3,4,5) along x.
+    # Columns are r, pe=ebond, fx on atom 2, and volume * bond pressure_xx.
+    driver = atv.Evaluate(device="cpu", units="lj")
+    driver.set_evaluator(atv.potentials.bond.HarmonicRestrain([2]))
+    for r, energy, force, xx in [
+        (1.25, 0, 0, 0),
+        (0.25, 2, 4, 1),
+        (1.125, 0.03125, 0.5, 0.5625),
+        (1.25, 0, 0, 0),
+        (1.375, 0.03125, -0.5, -0.6875),
+        (2.25, 2, -4, -9),
+        (0, 3.125, 0, 0),
+    ]:
+        frame = _chain([(3, 4, 5), (3 + r, 4, 5)], [0])
+        driver.run(frame)
+        for key in ("energy", "energy_bond"):
+            assert frame.meta[key] == pytest.approx(energy, rel=1e-8, abs=0)
+        np.testing.assert_allclose(frame["atoms"]["fx"], [-force, force], rtol=1e-8, atol=0)
+        for axis in ("fy", "fz"):
+            np.testing.assert_array_equal(frame["atoms"][axis], [0, 0])
+        np.testing.assert_allclose(frame.meta["stress"], [xx, 0, 0, 0, 0, 0], rtol=1e-8, atol=0)
+
+
+def test_md_retains_reference_after_drift():
+    frame = _chain([(3, 4, 5), (4, 4, 5)], [0])
+    frame["atoms"].insert("vx", np.array([0.0, 1.0]))
+    for key in ("vy", "vz"):
+        frame["atoms"].insert(key, np.zeros(2))
+    md = atv.md.MD(device="cpu", units="lj")
+    md.set_integrator(atv.md.integrator.VelocityVerlet(0.125))
+    md.set_evaluator(atv.potentials.bond.HarmonicRestrain([2]))
+    md.run(frame, 1)
+    # Initial force is zero, so the first Verlet drift adds exactly 1/8 to r.
+    assert frame.meta["energy_bond"] == pytest.approx(0.03125, rel=1e-8, abs=0)
+    md.run(frame, 0)
+    assert frame.meta["energy_bond"] == pytest.approx(0.03125, rel=1e-8, abs=0)

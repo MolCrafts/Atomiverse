@@ -45,42 +45,57 @@ void BondHarmonicRestrain::resolve(const LaunchContext& ctx)
     const auto tags = f.span(kAtom_tag);
     const md::ResolveView view(ctx);
     const auto local = internal::local_partner(ctx, view);
-    // Consecutive reference tags need no hash table, even after a row permutation.
-    if (!units_)
-    {
-        reference_.resize(n);
-        first_tag_ = n ? tags[0] : 0;
-        index_.clear();
-    }
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
+    if (f.meta.get(kTagIndex).size() != n)
+        throw std::runtime_error("BondHarmonicRestrain: provide a complete index of unique atom tags");
     for (int i = 0; i < f.nlocal(); ++i)
-    {
-        const auto tag = tags[i];
-        if (local(tag) != i)
+        if (local(tags[i]) != i)
             throw std::runtime_error("BondHarmonicRestrain: provide unique indexed atom tags");
-        const auto offset = static_cast<std::uint64_t>(tag) - static_cast<std::uint64_t>(first_tag_);
-        if (!units_)
+
+    if (!units_)
+        capture(f);
+    else
+        for (int i = 0; i < f.nlocal(); ++i)
         {
-            if (offset != static_cast<std::uint64_t>(i) && index_.empty())
-                index_ = f.meta.get(kTagIndex);
-            reference_[i] = {x[i], y[i], z[i]};
-            rows_[i] = i;
+            const auto tag = tags[i];
+            if (index_.empty())
+            {
+                const auto offset = static_cast<std::uint64_t>(tag) - static_cast<std::uint64_t>(first_tag_);
+                if (offset >= reference_.size())
+                    throw std::runtime_error("BondHarmonicRestrain: use atom tags present in the reference");
+                rows_[i] = static_cast<int>(offset);
+            }
+            else
+            {
+                const auto it = index_.find(tag);
+                if (it == index_.end())
+                    throw std::runtime_error("BondHarmonicRestrain: use atom tags present in the reference");
+                rows_[i] = it->second;
+            }
         }
-        else if (index_.empty() && offset < reference_.size())
-            rows_[i] = static_cast<int>(offset);
-        else
-        {
-            const auto it = index_.find(tag);
-            if (it == index_.end())
-                throw std::runtime_error("BondHarmonicRestrain: use atom tags present in the reference");
-            rows_[i] = it->second;
-        }
-    }
     update_lengths(f);
     cache_.mark_built(ctx);
     units_ = ctx.runtime.units.name();
+}
+
+void BondHarmonicRestrain::capture(const Frame& f)
+{
+    const auto tags = f.span(kAtom_tag);
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const auto z = f.span(kAtom_z);
+    reference_.resize(f.nlocal());
+    first_tag_ = f.nlocal() ? tags[0] : 0;
+    bool consecutive = true;
+    for (int i = 0; i < f.nlocal(); ++i)
+    {
+        const auto offset = static_cast<std::uint64_t>(tags[i]) - static_cast<std::uint64_t>(first_tag_);
+        consecutive &= offset == static_cast<std::uint64_t>(i);
+        reference_[i] = {x[i], y[i], z[i]};
+        rows_[i] = i;
+    }
+    // Consecutive reference tags need no hash table, even after a row permutation.
+    if (!consecutive)
+        index_ = f.meta.get(kTagIndex);
 }
 
 void BondHarmonicRestrain::update_lengths(const Frame& frame)

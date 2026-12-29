@@ -58,6 +58,7 @@ class BondHarmonicRestrain final : public Bond
     std::vector<double> lengths_;
     std::uint64_t box_revision_{};
 
+    void capture(const Frame& frame);
     void resolve(const LaunchContext& ctx);
     void update_lengths(const Frame& frame);
     void compute(const LaunchContext& ctx) override;
