@@ -1,8 +1,9 @@
 /// @file benchmarks/perf/gpw/vv10_cpu.cpp
 /// @brief One self-consistent periodic PBE + original VV10 energy from the atomic guess.
 /// OMP_NUM_THREADS=16 OPENBLAS_NUM_THREADS=1 atv_perf run --case gpw.vv10-cpu --warmup 1 --repeats 3
-/// CP2K 2026.2 offers only revised VV10 for nonlocal dispersion. PySCF 2.15.1
-/// supplies fixed-density checks in the unit tests, not a matched GPW call.
+/// AMD EPYC 9655, 48 waters, 150 Ry, 16 OpenMP threads, one BLAS thread: 61.455 s best of three.
+/// CP2K 2026.2 and Quantum ESPRESSO 7.6 offer revised VV10 only for this dispersion term.
+/// PySCF 2.15.1 supplies the fixed-density pins. No matched GPW timing is available.
 #include <cmath>
 #include <stdexcept>
 
