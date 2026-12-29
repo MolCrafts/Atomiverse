@@ -268,6 +268,7 @@ class KMC(_cpp.KMC):
 class Widom(_cpp.Widom):
     """Sample a periodic orthorhombic snapshot in reduced LJ units.
 
+    Every model requires a finite, strictly positive temperature.
     Use (temperature, epsilon, sigma, cutoff, n_trials=1000, seed=1)
     for shifted LJ or (temperature, diameter, n_trials, seed,
     WidomPotential.hard_sphere) for exclusion. Pass device="cuda" for
@@ -275,7 +276,9 @@ class Widom(_cpp.Widom):
 
     For a mixture use (temperature, probe_type, coeffs, cutoff,
     n_trials=1000, seed=1) with one explicit LJTypeCoeff per occupied
-    host type_id. Call set_neighbor with a NeighborList covering every
+    host type_id. The read-only properties probe_type and coeffs preserve
+    the probe ID, row order and optional cutoff overrides.
+    Call set_neighbor with a NeighborList covering every
     pair cutoff. sample(host) draws uniform sites. sample(host, sites)
     reads positions from a second Frame in the same box without drawing.
     Both update the running mean and replace trial_energies, trial_weights

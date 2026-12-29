@@ -37,9 +37,14 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::Widom
 
+Every Widom model requires a finite, strictly positive temperature.
 For a shifted LJ mixture, construct `Widom(temperature, probe_type, coeffs,
 cutoff, n_trials, seed)` with explicit `ATV::LJTypeCoeff` rows in reduced
-units. Register a dedicated list with `set_neighbor(ATV::cpu::NeighborList<>{cutoff, skin})`.
+units. Read the probe type with `probe_type()` and the original rows with
+`coeffs()`. An unset row cutoff uses `cutoff()`. The two mixture getters
+throw `std::logic_error` for scalar models.
+
+Register a dedicated list with `set_neighbor(ATV::cpu::NeighborList<>{cutoff, skin})`.
 Its cutoff must cover every row. Use `sample(host)` for uniform positions
 or `sample(host, sites)` for a second Frame of prescribed positions in the
 same periodic orthorhombic cell. Typed estimators require standalone snapshots.

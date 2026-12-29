@@ -115,6 +115,26 @@ TEST(Widom, SampleBatchedPeriodicSitesMatchIndividualInsertions)
 }
 
 #ifdef ATV_HAS_MC
+TEST(Widom, ConstructorRetainsExplicitProbeRows)
+{
+    const cpu::Widom w(1.25, 0, {{3, 0, 1., .875, 2.}, {0, 9, .5, .75}}, 2.5);
+    EXPECT_EQ(w.probe_type(), 0);
+    const auto& rows = w.coeffs();
+    ASSERT_EQ(rows.size(), 2u);
+    EXPECT_EQ(rows[0].type_i, 3);
+    EXPECT_EQ(rows[0].type_j, 0);
+    EXPECT_EQ(rows[0].cutoff, 2.);
+    EXPECT_EQ(rows[1].type_j, 9);
+    EXPECT_FALSE(rows[1].cutoff.has_value());
+}
+
+TEST(Widom, TypedPropertiesRejectScalarInteraction)
+{
+    const cpu::Widom w(1., 1., 1., 2.5);
+    EXPECT_THROW((void)w.probe_type(), std::logic_error);
+    EXPECT_THROW((void)w.coeffs(), std::logic_error);
+}
+
 TEST(Widom, SampleTypedProbeVisitsOneImagePerHost)
 {
     // L=3, x_site=6 and x_host=1: both distances 1 and 2 are in range.

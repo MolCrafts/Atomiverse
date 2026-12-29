@@ -6,6 +6,10 @@ import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
+from _domains import skip_module_unless
+
+skip_module_unless("ATV_BUILD_MC")
+
 from atomiverse._binding import _cpp
 
 
@@ -166,6 +170,13 @@ def test_invalid_lj_parameters(widom, field):
 def test_invalid_hard_sphere_tag(widom):
     with pytest.raises(ValueError, match="hard_sphere"):
         widom(1.0, 2.0, 5, 1, atv.montecarlo.WidomPotential.lj_cut)
+
+
+def test_scalar_models_reject_infinite_temperature(widom):
+    with pytest.raises(ValueError, match="temperature"):
+        widom(math.inf, 1.0, 1.0, 2.5)
+    with pytest.raises(ValueError, match="temperature"):
+        widom(math.inf, 2.0, 5, 1, atv.montecarlo.WidomPotential.hard_sphere)
 
 
 def _snapshot(points, types=None):
@@ -342,6 +353,24 @@ def test_typed_sample_requires_list_covering_explicit_cutoff():
     with pytest.raises(ValueError, match="cutoff"):
         w.set_neighbor(atv.neighbor.NeighborList(2.5, 5))
     assert w.n_insertions == 0
+
+
+def test_typed_constructor_preserves_explicit_coefficients():
+    row = atv.potentials.pair.LJTypeCoeff
+    rows = [row(3, 9, 1, 0.875, cutoff=2.5), row(9, 0, 0.5, 0.75)]
+    w = atv.montecarlo.Widom(1.25, 9, rows, 2.5)
+    rows.clear()
+    assert w.probe_type == 9
+    assert [(r.type_i, r.type_j, r.epsilon, r.sigma, r.cutoff) for r in w.coeffs] == [
+        (3, 9, 1, 0.875, 2.5),
+        (9, 0, 0.5, 0.75, None),
+    ]
+    with pytest.raises(AttributeError):
+        w.probe_type = 0
+    with pytest.raises(AttributeError):
+        w.coeffs = []
+    with pytest.raises(AttributeError):
+        w.coeffs[0].cutoff = 1
 
 
 def test_typed_constructor_rejects_invalid_parameters():

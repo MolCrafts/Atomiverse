@@ -55,7 +55,7 @@ Widom::Widom(double temperature_K, double diameter_a, int n_trials_in, std::uint
 void Widom::validate_params_() const
 {
     if (!std::isfinite(temperature_) || !(temperature_ > 0.0))
-        throw std::invalid_argument("Widom: temperature must be > 0");
+        throw std::invalid_argument("Widom: temperature must be finite and > 0");
     if (n_trials_ <= 0)
         throw std::invalid_argument("Widom: n_trials must be > 0");
 #ifdef ATV_HAS_MC

@@ -65,7 +65,7 @@ class Widom : public Observer
 {
   public:
     /// @brief Construct a cut-and-shifted LJ Widom estimator.
-    /// @param temperature_K Host temperature [temperature].
+    /// @param temperature_K Finite, strictly positive host temperature [temperature].
     /// @param epsilon_ev LJ ε [energy].
     /// @param sigma_a LJ σ [length].
     /// @param cutoff_a Cutoff [length].
@@ -75,7 +75,7 @@ class Widom : public Observer
           std::uint64_t seed = 1);
 
     /// @brief Construct a hard-sphere Widom estimator.
-    /// @param temperature_K Host temperature [temperature].
+    /// @param temperature_K Finite, strictly positive host temperature [temperature].
     /// @param diameter_a Hard-sphere diameter σ [length].
     /// @param n_trials Ghost insertions per launch/sample.
     /// @param seed RNG seed.
@@ -84,7 +84,7 @@ class Widom : public Observer
 
 #ifdef ATV_HAS_MC
     /// @brief Construct a snapshot-only shifted LJ estimator for one probe in a mixture.
-    /// @param temperature Reduced temperature, with kB = 1.
+    /// @param temperature Finite, strictly positive reduced temperature, with kB = 1.
     /// @param probe_type Nonnegative type of the inserted particle.
     /// @param coeffs Explicit symmetric probe-host rows in reduced LJ units, one per host type.
     /// @param cutoff Default interaction radius [reduced length].
@@ -92,6 +92,15 @@ class Widom : public Observer
     /// @param seed MT19937-64 seed.
     Widom(double temperature, int probe_type, const std::vector<LJTypeCoeff>& coeffs, double cutoff,
           int n_trials = 1000, std::uint64_t seed = 1);
+
+    /// @brief Identify the inserted species in a mixture.
+    /// @return Probe force-field type.
+    /// @throws std::logic_error for scalar models.
+    [[nodiscard]] int probe_type() const;
+    /// @brief Inspect the explicit probe-host interactions in reduced LJ units.
+    /// @return Rows in input order, preserving unset cutoffs and explicit overrides.
+    /// @throws std::logic_error for scalar models.
+    [[nodiscard]] const std::vector<LJTypeCoeff>& coeffs() const;
 
     /// @brief Register a dedicated full-list provider for typed snapshots.
     /// @param neighbor List covering all pair cutoffs without its skin [reduced length].
@@ -181,6 +190,8 @@ class Widom : public Observer
     };
     struct Mixture
     {
+        int probe_type;
+        std::vector<LJTypeCoeff> coeffs;
         std::unordered_map<int, Interaction> rows;
         double reach = 0;
         std::optional<NeighborList<>> neighbor;
@@ -190,7 +201,7 @@ class Widom : public Observer
     void sample_mixture_(Mixture& model, const Frame& host, const Frame* sites);
     static void evaluate_sites_(const NearestPairs& neighbors, const std::vector<const Interaction*>& pairs, int start,
                                 int size, Trials& batch);
-    [[nodiscard]] const Trials& last_trials_() const;
+    [[nodiscard]] const Mixture& typed_model_() const;
 #endif
 
     double temperature_;

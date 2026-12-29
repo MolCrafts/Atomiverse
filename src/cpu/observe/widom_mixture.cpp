@@ -20,7 +20,7 @@ namespace ATV::cpu
 
 Widom::Widom(double temperature_in, int probe_type, const std::vector<LJTypeCoeff>& coeffs, double cutoff_in,
              int n_trials_in, std::uint64_t seed_in)
-    : mixture_(std::in_place), temperature_(temperature_in), n_trials_(n_trials_in), seed_(seed_in),
+    : mixture_(std::in_place, probe_type, coeffs), temperature_(temperature_in), n_trials_(n_trials_in), seed_(seed_in),
       potential_(WidomPotential::lj_cut), epsilon_(0), sigma_(0), cutoff_(cutoff_in)
 {
     validate_params_();
@@ -57,16 +57,18 @@ void Widom::set_neighbor(NeighborList<> neighbor)
     mixture_->neighbor.emplace(std::move(neighbor));
 }
 
-const Widom::Trials& Widom::last_trials_() const
+const Widom::Mixture& Widom::typed_model_() const
 {
     if (!mixture_)
-        throw std::logic_error("Widom: trial results require typed insertion");
-    return mixture_->last;
+        throw std::logic_error("Widom: this property requires typed insertion");
+    return *mixture_;
 }
 
-const std::vector<double>& Widom::trial_energies() const { return last_trials_().energies; }
-const std::vector<double>& Widom::trial_weights() const { return last_trials_().weights; }
-const std::vector<std::array<double, 3>>& Widom::trial_forces() const { return last_trials_().forces; }
+int Widom::probe_type() const { return typed_model_().probe_type; }
+const std::vector<LJTypeCoeff>& Widom::coeffs() const { return typed_model_().coeffs; }
+const std::vector<double>& Widom::trial_energies() const { return typed_model_().last.energies; }
+const std::vector<double>& Widom::trial_weights() const { return typed_model_().last.weights; }
+const std::vector<std::array<double, 3>>& Widom::trial_forces() const { return typed_model_().last.forces; }
 
 void Widom::sample(const Frame& host, const Frame& sites)
 {

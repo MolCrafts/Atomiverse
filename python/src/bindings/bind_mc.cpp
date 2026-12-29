@@ -513,6 +513,7 @@ void bind_widom(nb::module_& m, const char* name)
 {
     nb::class_<Estimator> estimator(m, name,
                                     "Snapshot insertion in reduced lj units (kB = 1). "
+                                    "Temperature must be finite and strictly positive. "
                                     "Use one estimator per sampling thread.");
     estimator
         .def(nb::init<double, double, double, double, int, std::uint64_t>(), nb::arg("temperature"), nb::arg("epsilon"),
@@ -549,6 +550,9 @@ void bind_widom(nb::module_& m, const char* name)
                  nb::arg("temperature"), nb::arg("probe_type"), nb::arg("coeffs"), nb::arg("cutoff"),
                  nb::arg("n_trials") = 1000, nb::arg("seed") = 1,
                  "Shifted LJ probe with explicit symmetric coefficients for every occupied host type.")
+            .def_prop_ro("probe_type", &Estimator::probe_type, "Force-field type of the inserted probe.")
+            .def_prop_ro("coeffs", &Estimator::coeffs, nb::rv_policy::copy,
+                         "Explicit probe-host rows in input order, including optional cutoff overrides.")
             .def(
                 "set_neighbor",
                 [](Estimator& self, const cpu::task::NeighborListParams& p) {

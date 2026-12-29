@@ -695,6 +695,7 @@ the random sequence. Use a complete single-species snapshot with finite float64
 coordinates and a fully periodic, zero-origin orthorhombic box.
 Declare `lj` units explicitly. All
 lengths, energies and temperatures are reduced, with $k_B = 1$.
+Every Widom model requires a finite, strictly positive temperature.
 
 ```python
 import atomiverse as atv
@@ -751,6 +752,8 @@ Either order is valid. Duplicate rows, missing rows (even for distant hosts)
 and rows unrelated to the probe raise an error. No mixing rule is applied.
 Register a neighbor list whose cutoff covers every interaction radius,
 including any per-row override. Its skin does not count toward coverage.
+The read-only properties `probe_type` and `coeffs` retain the probe ID and
+the rows in input order. A row with `cutoff=None` uses the default cutoff.
 
 ```python
 import atomiverse as atv
@@ -778,10 +781,11 @@ w = atv.montecarlo.Widom(
     temperature=1.25,
     probe_type=9,
     cutoff=2.5,
-    coeffs=[row(9, 0, 0.5, 0.75), row(3, 9, 1.0, 0.875)],
+    coeffs=[row(9, 0, 0.5, 0.75), row(3, 9, 1.0, 0.875, cutoff=2.0)],
     n_trials=1000,
     seed=1,
 )
+print(w.probe_type, [pair.cutoff for pair in w.coeffs])  # 9 [None, 2.0]
 w.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
 w.sample(host, sites)
 print(w.trial_energies, w.trial_weights, w.trial_forces)
