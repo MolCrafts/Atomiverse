@@ -25,7 +25,7 @@ option(ATV_BUILD_MD "Build classical MD domain (cpu/dynamics, cuda/dynamics)" ON
 option(ATV_BUILD_MC "Build Monte Carlo domain (cpu/montecarlo)" ON)
 option(ATV_BUILD_MINIMIZER "Build geometry optimization (cpu/minimizer, cuda/minimizer)" ON)
 option(ATV_BUILD_VIB "Build vibrational analysis (cpu/vibration)" ON)
-option(ATV_BUILD_FEM "Build static finite elements (cpu/finite_element)" ON)
+option(ATV_BUILD_FEM "Build static and dynamic finite elements (cpu/finite_element)" ON)
 option(ATV_BUILD_PATH "Build path methods + replica + bias (cpu/path, replica, bias)" ON)
 option(ATV_BUILD_SEMIEMPIRICAL "Build NDDO/AM1/RM1/DFTB semiempirical domain" ON)
 option(ATV_BUILD_CLASS2 "Build class2 force-field components" OFF)

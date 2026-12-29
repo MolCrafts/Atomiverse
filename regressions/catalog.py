@@ -60,6 +60,39 @@ class Case:
         return f"{_AREA.get(flag, flag.removeprefix('ATV_BUILD_').lower())}.{self.name}"
 
 
+class ElasticVibration(Case):
+    """Rigid motions of a free elastic mesh."""
+
+    name = "elastic-modes"
+    needs = ("ATV_BUILD_FEM",)
+
+    def translation_residual(self):
+        fem = atv.finite_element
+        element = fem.LinearHexahedron()
+        xyz = element.nodes()
+        nodes = molpy.Block()
+        for axis, coordinate in zip("xyz", xyz.T, strict=True):
+            nodes[axis] = coordinate.copy()
+            nodes[f"u{axis}"] = np.zeros(len(xyz))
+            nodes[f"u{axis}_load"] = np.zeros(len(xyz))
+            nodes[f"u{axis}_held"] = np.zeros(len(xyz), dtype=np.int32)
+        elements = molpy.Block()
+        elements["nodes"] = np.arange(len(xyz), dtype=np.uint64).reshape(1, -1)
+        frame = molpy.Frame()
+        frame["nodes"] = nodes
+        frame["elements"] = elements
+        # Density 8 on the unit cube gives unit nodal masses.
+        problem = fem.ElasticModes(8)
+        problem.set_element(element)
+        problem.set_weak_form(fem.Elasticity(10, 0.25))
+        omega, modes = problem.run(frame)
+        rigid = modes[omega == 0]
+        # Unit nodal masses make the rigid modes Euclidean orthonormal.
+        shifts = np.tile(np.eye(3), (len(xyz), 1)) / np.sqrt(len(xyz))
+        leakage = shifts - rigid.T @ (rigid @ shifts)
+        return np.linalg.norm(leakage, axis=0), 1e-10, "1"
+
+
 @dataclass(frozen=True)
 class State:
     """What a method publishes on the Frame: [eV], [eV/Å], [eV]."""
