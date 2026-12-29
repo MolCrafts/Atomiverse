@@ -14,14 +14,14 @@ VEL = np.array(
 )
 
 
-def _frame():
+def _frame(xyz=XYZ):
     atoms = molpy.Block()
     atoms.insert("tag", np.arange(1, 6, dtype=np.int32))
     atoms.insert("body_id", np.array([7, 7, 23, 23, 23], dtype=np.uint64))
     atoms.insert("type_id", np.ones(5, dtype=np.uint64))
     atoms.insert("mass", np.ones(5))
     for i, k in enumerate("xyz"):
-        atoms.insert(k, XYZ[:, i].copy())
+        atoms.insert(k, xyz[:, i].copy())
         atoms.insert("v" + k, VEL[:, i].copy())
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
@@ -147,13 +147,55 @@ PINS = {
 }
 
 
-@pytest.mark.parametrize("steps", [1, 8])
-def test_run_mixed_bodies(steps):
-    frame = _frame()
-    rb = atv.md.integrator.RigidNVT(0.8, 0.05, 0.001)
+# LAMMPS 22 Jul 2025 update 4, same commands and outputs as PINS with
+# site 1 at (3.125, 2.625, 2.65), timestep 0.005 and one uninterrupted run 20.
+TILTED = {
+    "x": [
+        [3.1606536272913246, 2.6674768380804488, 2.6253484385637447],
+        [4.15515549066366, 2.984209485151337, 3.0422074963139885],
+        [5.307561053202267, 3.3079516741472634, 3.2072919519872243],
+        [6.488301636996038, 3.4658583346476526, 3.379968413475057],
+        [5.628328191846712, 4.399503667973295, 3.6751836996599865],
+    ],
+    "v": [
+        [0.6906541636863434, 0.7497372874151522, -0.38488801434491615],
+        [0.5564646425013088, -0.2610206303128791, 0.7032297829302989],
+        [-0.7682211389025415, 0.1407692116510911, 0.12785762878995194],
+        [-0.5980573101403043, -0.6032446442621828, -0.3553269027966148],
+        [0.11915964285519648, -0.026241224491182075, -0.09087249457872039],
+    ],
+    "f": [
+        [0.13287167932435115, 0.041073578817666274, 0.046556650077251474],
+        [2.232679650440623, 0.6746382838556552, 0.3229271410545606],
+        [0.5857316233159247, 1.777408903020619, 0.8991840019629678],
+        [-3.7192823224427363, 1.28893226929682, 0.1747104284366316],
+        [0.7679993693618369, -3.78205303499076, -1.4433782215314115],
+    ],
+    "pe": -4.183001069724479,
+    "temp": 0.44460891286329157,
+    "kt": 0.7897878205425842,
+    "kr": 0.9886478309105822,
+    "vcm": [
+        [0.6235594030938258, 0.24435832855113643, 0.15917088429269133],
+        [-0.41570626872921684, -0.16290555236742424, -0.10611392286179412],
+    ],
+    "omega": [
+        [0.6064213941245952, -0.9009981548302447, -0.7621561051715056],
+        [-0.08340718425614481, 0.3980671013685015, -0.6423225590471913],
+    ],
+}
+
+
+@pytest.mark.parametrize("steps, dt, tilted", [(1, 0.001, False), (8, 0.001, False), (20, 0.005, True)])
+def test_run_mixed_bodies(steps, dt, tilted):
+    xyz0 = XYZ.copy()
+    if tilted:
+        xyz0[0] = [3.125, 2.625, 2.65]
+    frame = _frame(xyz0)
+    rb = atv.md.integrator.RigidNVT(0.8, 0.05, dt)
     md = _driver(rb)
     md.run(frame, steps)
-    pin = PINS[steps]
+    pin = TILTED if tilted else PINS[steps]
     assert rb.body_ids == [7, 23]
     assert frame.meta["energy"] == pytest.approx(pin["pe"], rel=1e-8, abs=0)
     assert rb.translational_energy == pytest.approx(pin["kt"], rel=1e-8, abs=0)
@@ -167,20 +209,34 @@ def test_run_mixed_bodies(steps):
         np.testing.assert_allclose(values, pin[key], rtol=1e-8, atol=0 if key == "f" else 1e-10)
     xyz = np.column_stack([atoms[k] for k in "xyz"])
     for i, j in ((0, 1), (2, 3), (2, 4), (3, 4)):
-        assert np.linalg.norm(xyz[i] - xyz[j]) == pytest.approx(np.linalg.norm(XYZ[i] - XYZ[j]), abs=1e-10)
+        assert np.linalg.norm(xyz[i] - xyz[j]) == pytest.approx(np.linalg.norm(xyz0[i] - xyz0[j]), abs=1e-10)
 
 
 @pytest.mark.parametrize("edit", ["translation", "cell"])
-@pytest.mark.parametrize("dt, steps", [(0.001, 8), (0.005, 20)])
-def test_run_preserves_baths_across_geometry_refresh(edit, dt, steps):
+@pytest.mark.parametrize("dt, steps, drop", [(0.001, 8, 0), (0.005, 20, 0), (0.005, 20, 3.015625), (0.005, 20, 3)])
+def test_run_preserves_baths_across_geometry_refresh(edit, dt, steps, drop):
     # A translation or a larger empty margin leaves every minimum image unchanged.
     frame = _frame()
+    if drop:
+        atoms = frame["atoms"]
+        y = XYZ[:, 1] - drop
+        atoms.insert("y", y % 12)
+        atoms.insert("iy", (y // 12).astype(np.int32))
+        for k in "xz":
+            atoms.insert("i" + k, np.zeros(5, dtype=np.int32))
     rb = atv.md.integrator.RigidNVT(0.8, 0.05, dt)
     md = _driver(rb)
     md.run(frame, 4)
+    atoms = frame["atoms"]
+    if drop == 3:
+        # One dimer site crossed the lower face. Rewrap it before the edit.
+        y = np.asarray(atoms["y"]) + 12 * np.asarray(atoms["iy"])
+        atoms.insert("y", y % 12)
+        atoms.insert("iy", (y // 12).astype(np.int32))
     if edit == "translation":
-        atoms = frame["atoms"]
         atoms.insert("x", np.asarray(atoms["x"]) + 1.0)
+    elif drop:
+        frame.box = molpy.Box.from_lengths_tilts([14.0, 12.0, 12.0], [0.0, 0.0, 0.0])
     else:
         frame.box = molpy.Box.cube(14.0)
     md.run(frame, steps - 4)
@@ -188,6 +244,8 @@ def test_run_preserves_baths_across_geometry_refresh(edit, dt, steps):
     atoms = frame["atoms"]
     shift = [1.0, 0.0, 0.0] if edit == "translation" else 0.0
     xyz = np.column_stack([atoms[k] for k in "xyz"])
+    if drop:
+        xyz[:, 1] += 12 * np.asarray(atoms["iy"]) + drop
     np.testing.assert_allclose(xyz, np.asarray(pin["x"]) + shift, rtol=1e-8, atol=1e-10)
     forces = np.column_stack([atoms["f" + k] for k in "xyz"])
     np.testing.assert_allclose(forces, pin["f"], rtol=1e-8, atol=0)

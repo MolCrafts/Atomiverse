@@ -2731,10 +2731,15 @@ print(rigid.translational_energy, rigid.rotational_energy, rigid.temperature)
 Each live MD driver needs its own rigid integrator. You can reuse the
 integrator after the driver releases it. A new trajectory starts both
 thermostat chains from rest and projects site velocities onto rigid motion.
-Between calls to `run` on the same frame, you can translate a body or
-resize the cell. If the unwrapped site offsets and velocities stay the
-same, the body keeps its rotation axes and momenta. This matters for
-linear bodies, whose transverse axes are ambiguous. Changing the offsets
+For a linear body, the two transverse moments are equal. The order of
+the split rotations still matters at finite timestep. At setup the
+integrator uses the two largest components of the body direction to
+choose a transverse axis in their coordinate plane.
+
+Between calls to `run` on the same frame, you can translate a body,
+rewrap sites or resize the cell. Keep the image counters consistent
+with the new box. If the unwrapped site offsets and velocities stay the
+same, the body keeps its rotation axes and momenta. Changing the offsets
 or velocities projects the site velocities onto rigid motion again.
 Both chains keep their history when the mode counts stay the same.
 

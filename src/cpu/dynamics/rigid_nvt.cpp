@@ -133,6 +133,29 @@ void RigidNVT::principal_axes_(const Frame& frame) const
             body.rank += moment > 0 ? 1 : 0;
             prepared_.rotations += moment >= 1.e-7 ? 1 : 0;
         }
+        // For a line, I = J (1 - u u^T). The ordered split needs a definite
+        // basis in the double eigenspace. Use the largest-pivot Jacobi frame:
+        // the first turn in the two strongest components leaves one transverse
+        // axis in that plane. The other is the projection of the remaining pole.
+        if (body.rank == 2 && moments(2) - moments(1) <= 16 * std::numeric_limits<double>::epsilon() * moments(2))
+        {
+            int pole = 0;
+            int dominant = 0;
+            for (int k = 1; k < 3; ++k)
+            {
+                if (tensor(k, k) >= tensor(pole, pole))
+                    pole = k;
+                if (tensor(k, k) < tensor(dominant, dominant))
+                    dominant = k;
+            }
+            Vec3 direction = Vec3::zeros();
+            direction[pole] = 1;
+            const auto& u = body.axis[0];
+            const Vec3 transverse = direction.cross(u).normalized();
+            // Moving the null moment to slot zero exchanges it with x.
+            const int projected_axis = pole == 0 ? dominant : pole;
+            body.axis[1] = projected_axis == 1 ? u.cross(transverse) : transverse;
+        }
         body.axis[2] = body.axis[0].cross(body.axis[1]);
         for (int i = body.begin; i < body.end; ++i)
         {
@@ -173,25 +196,33 @@ void RigidNVT::refresh_geometry_(const BuildContext& ctx, std::span<unsigned cha
     // Continuations keep membership and masses. Both lists are ordered by body ID and tag.
     // Equal moments leave the transverse axes arbitrary, but the split drift depends on
     // their order. Keep the propagated frame when only the unwrapped centre moved.
+    const ImageInt* images = std::as_const(ctx.frame).span(kAtom_image);
     for (std::size_t i = 0; i < translated.size(); ++i)
     {
         const auto& old = state_.bodies[i];
         auto& next = prepared_.bodies[i];
-        bool same = true;
-        for (int j = old.begin; j < old.end && same; ++j)
+        // A wrapped coordinate and its lattice shift can cancel almost exactly.
+        // Their rounding error enters every arm through the shared centre.
+        Vec3 scale = Vec3::zeros();
+        Vec3 error = Vec3::zeros();
+        for (int j = old.begin; j < old.end; ++j)
         {
+            const auto& member = prepared_.members[j];
+            const Vec3 shift = cpu::internal::image_offset(ctx.frame.box, images, member.row);
+            const Vec3 wrapped = next.center + member.arm - shift;
             const auto& arm = state_.members[j].arm;
-            const auto& incoming = prepared_.members[j].arm;
             for (int k = 0; k < 3; ++k)
             {
-                // Account for rounding when writing and re-centring absolute site coordinates.
-                const double scale = std::max({std::abs(old.center[k]), std::abs(next.center[k]), std::abs(arm[k])});
-                if (std::abs(incoming[k] - arm[k]) > 16 * std::numeric_limits<StorageReal>::epsilon() * scale)
-                {
-                    same = false;
-                    break;
-                }
+                scale[k] = std::max({scale[k], std::abs(shift[k]), std::abs(wrapped[k]), std::abs(arm[k])});
+                error[k] = std::max(error[k], std::abs(member.arm[k] - arm[k]));
             }
+        }
+        bool same = true;
+        for (int k = 0; k < 3; ++k)
+        {
+            const double magnitude = std::max({scale[k], std::abs(old.center[k]), std::abs(next.center[k])});
+            if (error[k] > 16 * std::numeric_limits<StorageReal>::epsilon() * magnitude)
+                same = false;
         }
         if (!same)
             continue;
