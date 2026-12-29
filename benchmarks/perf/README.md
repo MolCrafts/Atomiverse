@@ -232,7 +232,9 @@ atv_perf run --case path.neb-initial-band-cpu --variant relax --size 25000 --ste
 
 [`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,
 functionals, correlated ground states, excited states, charges and solvent. Each
-sample starts from a fresh Frame and method. `--size` normally counts waters. The metric
+sample starts from a fresh Frame and method. `--size` normally counts waters.
+For `scf.td-amplitudes-cpu`, it counts fused rings (Cartesian 6-31G*, three
+singlet TDHF roots, including the spin-block metric check). The metric
 `value` is the number to compare with another program. Check: the same number after
 x, y and z are exchanged.
 
@@ -264,6 +266,16 @@ for spherical def2-mSVP with a core Hamiltonian guess and a Fine grid.
 For `scf.romp2-cpu`, `--size` counts oxygen atoms (default 8) in a neutral doublet
 OH·(H₂O)ₙ₋₁ spaced 4 Å along the dipoles. The call returns the STO-3G ROHF plus
 semicanonical ROMP2 total energy in Ha and checks both doubles components and singles.
+
+For `scf.td-amplitudes-cpu`, run
+`OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 atv_perf run --case scf.td-amplitudes-cpu --size 2 --warmup 0 --repeats 1`.
+Use neutral planar naphthalene (18 atoms, C–C 1.40 Å and C–H 1.08 Å), Cartesian 6-31G*,
+SCF energy 1e-11 Ha, orbital and response residuals 1e-9, three singlets.
+On AMD EPYC 9655, eight threads, best of five alternating calls after warm-up,
+native TDHF took 2.5839 s. Python `mf.calc_energy(frame)`, `solve(3)` and reading
+`x` and `y` took 2.2116 s for TDHF, 1.9657 s for TDA and 20.4410 s for LSDA TDDFT
+(Fine grid). PySCF 2.15.1 `mf.kernel()` and `td.kernel()` with `nstates=3`,
+`lindep=1e-22` and level 3 LDA,VWN for TDDFT took 98.5828 s, 12.6892 s and 28.2634 s respectively.
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |

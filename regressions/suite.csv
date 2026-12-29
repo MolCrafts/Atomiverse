@@ -238,3 +238,4 @@ potentials.lj-dipole-cut,force-fields/cutoff-point-dipoles-with-lennard-jones-si
 scf.adiabatic-propagation,molecular-dynamics/prescribed-path-nonadiabatic-state-propagation
 minimizer.anisotropic-targets,optimization/variable-cell-iso-aniso-joint-atom-cell
 minimizer.triclinic-stress-target,optimization/variable-cell-triclinic
+scf.td-amplitudes,excited-states/spin-resolved-tda-tdhf-and-tddft-amplitudes

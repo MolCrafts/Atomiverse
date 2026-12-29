@@ -6,10 +6,10 @@
 ///     ATV_CALL(name, molecule, size, { body that returns one number })
 ///
 /// The body gets a fresh `Frame& frame` and builds its methods, so a sample is
-/// everything a user waits for. The default --size counts waters 4 Å apart
-/// or hydrogen atoms for the neutral and cationic chains. The number (an energy, an
-/// excitation, a norm) is the metric `value`, to set beside another program. It
-/// must stay the same when the axes are exchanged, which every case checks.
+/// everything a user waits for. The default --size counts waters 4 Å apart,
+/// hydrogen atoms for neutral and cationic chains, or fused rings for acenes.
+/// The metric `value` is an energy, excitation or norm to compare with another
+/// program. Every case checks that exchanging the axes preserves this value.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "acene.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/observe/esp_charges.h"
@@ -616,6 +617,36 @@ ATV_CALL("cis", waters, 8, {
 ATV_CALL("cis-gradient", waters, 1, {
     const auto hf = solved(rhf(), frame);
     return magnitude(TDA{hf}.calc_forces(frame));
+});
+ATV_CALL("td-amplitudes", acene, 2, {
+    auto hf = rhf(BasisSet::Pople631Gs);
+    hf.set_convergence(1e-11, 1e-9);
+    hf.calc_energy(frame);
+    if (!hf.converged())
+        throw std::runtime_error("the SCF did not converge");
+    const auto roots = TDHF{hf}.solve(3);
+    if (!roots.amplitudes)
+        throw std::runtime_error("missing TDHF amplitudes");
+    const auto& [x, y] = *roots.amplitudes;
+    for (int root = 0; root < 3; ++root)
+    {
+        double metric = 0;
+        for (int spin = 0; spin < 2; ++spin)
+        {
+            for (std::size_t i = 0; i < x[spin].shape()[1]; ++i)
+            {
+                for (std::size_t a = 0; a < x[spin].shape()[2]; ++a)
+                {
+                    const double u = x[spin](root, i, a);
+                    const double v = y[spin](root, i, a);
+                    metric += u * u - v * v;
+                }
+            }
+        }
+        if (!(std::abs(metric - 1) <= 1e-9))
+            throw std::runtime_error("invalid TDHF amplitude metric");
+    }
+    return roots.energy_ev.front();
 });
 ATV_CALL("tda-nac", waters, 1, {
     const auto hf = solved(rhf(), frame);

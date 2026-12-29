@@ -2140,6 +2140,20 @@ means more beta than alpha
 electrons on that atom. Mulliken populations depend on the basis set, so
 compare results at the same basis and geometry.
 
+### Reading excitation amplitudes
+
+After a spin-conserving `TDA`, `RKSTDA`, `UHFTDA`, `UKSTDA`, `TDHF` or
+`TDDFT` solve, unpack `xa, xb = roots.x` and `ya, yb = roots.y` as in the
+[oxygen example](../api/electronic.md#spin-conserving-uhf-excitations).
+Each read gives fresh C-contiguous float64 arrays in α, β order. Index
+`xa[state, i, a]` with zero-based indices into the roots, occupied orbitals
+and virtual orbitals of that spin. The two spins can have different shapes.
+CVS and REW retain the full shape with excluded transitions set to zero.
+
+The amplitudes are dimensionless and [jointly normalized](../tutorial/electronic-excitations.md).
+TDA returns zero arrays for Y. Both properties are `None` when a producer
+does not supply spin-conserving amplitudes.
+
 ### Hirshfeld charges
 
 With a sampled electron density, use

@@ -213,6 +213,13 @@ Constructors
     Request 1 through the number of occupied–virtual pairs. The result uses
     the same units as CIS. An unstable channel raises ``RuntimeError``.
 
+``ExcitedStatesResult.x`` and ``ExcitedStatesResult.y``
+    For spin-conserving TDA, TDHF and TDDFT, unpack ``xa, xb = roots.x``
+    and ``ya, yb = roots.y``. Each read copies the dimensionless forward
+    or backward blocks in (root, occupied, virtual) order. The squared
+    X norm minus the squared Y norm sums to one across spins per root.
+    TDA has zero Y. Both properties are None if amplitudes are absent.
+
 ``SfTDA(uhf).solve(n_states)`` / ``SfTDHF(uhf).solve(n_states)``
     After ``uhf.calc_energy(frame)``, flip from majority to minority spin
     (alpha to beta on ties). SfTDA keeps signed energies including zero.
