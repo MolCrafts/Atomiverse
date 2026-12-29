@@ -133,7 +133,8 @@ void PairSolvationWindows::compute(const LaunchContext& ctx)
             if (mask[i] == mask[p.j])
             {
                 const double inv2 = 1 / p.r2;
-                const double t = lj.sigma6 * inv2 * inv2 * inv2;
+                // Divide once by r^6 so the rounded reciprocal is not cubed.
+                const double t = lj.sigma6 / (p.r2 * p.r2 * p.r2);
                 const double g = qq * std::sqrt(inv2);
                 const double energy = g - qq * pair.coul_.inv_rc + lj.eps4 * t * (t - 1) - lj.shift;
                 sums[mask[i] - 1] += energy;
