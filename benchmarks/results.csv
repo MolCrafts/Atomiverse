@@ -248,3 +248,4 @@ component.kspace.pppm-stagger,cpu,"46,656 ions, staggered 50^3 mesh, 10 steps",1
 component.pair.lj-cubic,cpu,"46,656 atoms, three types, density 0.8, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.652673,LAMMPS 2025.7.22.4.0,0.86076,1.32,69e2e8c6e,2026-12-29
 md.lj-pme,cpu,"50,653 atoms, --variant tilted --size 37 --steps 1 --warmup 1 --repeats 1 (5 pairs)",1,AMD EPYC 9655 96-Core Processor,0.101878,"LAMMPS 20250722 ewald/disp, gewald/disp 0.67, force 1e-6",69.7015,684.17,16d404fb4,2026-12-29
 semiempirical.gfn1,cpu,"137 atoms, phosphorothioate (16 units)",1,AMD EPYC 9655 96-Core Processor,0.669388,xtb 6.8.0,0.811301,1.21,cad5071d8,2026-12-29
+md.brownian-lj,cpu,"50653 atoms, LJ density 0.8, Brownian 100 steps, 2 MPI ranks x 1 thread",1,AMD EPYC 9655 96-Core Processor,0.493985,LAMMPS 2025.7.22.4.0,1.18054,2.39,90c076df2,2026-12-29

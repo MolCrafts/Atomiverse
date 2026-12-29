@@ -111,6 +111,15 @@ through hill 550 with profiling off. On one AMD EPYC 9655 thread the 50,653-atom
 took 0.484233 s at best in three warm trials (0.470724 s over five).
 The closed-form dilation and Gaussian reference checks accuracy only.
 
+For 50,653 atoms on AMD EPYC 9655, run
+`mpiexec -n 2 atv_perf run --case md.brownian-lj-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 1 --artifacts DIR`.
+Use the exported state in LAMMPS 22 Jul 2025 Update 4 with `processors 2 1 1`,
+`fix bd all brownian 1.25 271828 gamma_t 10 rng gaussian` and `thermo 1`.
+With one thread per rank, the best of five alternating trials after 100 warm-up
+steps took 0.493985 s versus 1.18054 s for `run 100 pre no post no`.
+After separate ten-step warm-ups, starting each trial from the exported state,
+Python `sim.run(frame, 100)` took 0.497696 s versus 1.06051 s for `run 100`.
+
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
 | `md.agni-cpu` | `md/agni_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One liquid Al evaluation. Pass `--param model=Al_Batra_2019.agni --param input=liquid.data` (molecular data file, metal). For another snapshot set `--param fx=VALUE` to the first input atom’s reference x force in eV/Å. |
@@ -120,6 +129,7 @@ The closed-form dilation and Gaussian reference checks accuracy only.
 | `md.sw-cpu` | `md/sw_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Si evaluation at 0.055 atoms/Å³ with a 0.3 Å skin, `--size`³ atoms (37). Checks net force. |
 | `md.berendsen-cpu` | `md/berendsen_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, FP64 | `lj` | Velocity Verlet with Berendsen coupling at density 0.8, `--size`³ atoms (36), `--steps` (100). Checks kinetic energy and reports bath work. |
 | `md.temp-rescale-cpu` | `md/temp_rescale_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, FP64 | `lj` | Whole Verlet loop with temperature correction every ten steps at density 0.8, `--size`³ atoms (36), `--steps` (100). Checks kinetic energy against the final velocities. |
+| `md.brownian-lj-cpu` | `md/lj_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj` | Brownian motion in a distorted simple cubic lattice at density 0.8. Side 37, 100 steps, shifted LJ cutoff 2.5, skin 0.3, D = 0.125, T = 1.25, dt = 0.0001. Checks the global atom count, finite positive total squared displacement using unwrapped positions, and unchanged velocities by tag across all ranks. Run under MPI with `--artifacts DIR` for the initial data and per-rank owner snapshots. |
 | `md.lj-cpu` | `md/lj_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj eam sw-lj` (`eam`, `sw-lj` need MOLPY) | `--steps` (100) CPU MD steps; `--size` is the lattice side (6). LJ fcc (reduced units in metal), EAM Cu Sutton–Chen, SW+LJ Si. `--param tilt=XY,XZ,YZ` (triclinic), `nested=1` (inside an outer Driver). Runs under MPI. Checks (one rank): NVE energy change, final energy and forces against a fresh `cpu::Evaluate`, initial forces against a direct image sum (lj). Artifacts `data`, `eam`, `sw`, `initial.rank<r>.csv`, `final.rank<r>.csv`. |
 | `md.nacl-ewald-cpu` | `md/nacl_ewald.cpp` | as above | `liquid|fluid-paper|accuracy`, `liquid-paper|accuracy-config` | `--steps` (200) steps of 512-ion molten NaCl (Petravic & Delhommelle 2003): `PairBorn` (Tosi–Fumi) + `CoulLong` + `KSpaceEwald`, `GearPC` with the Gauss isokinetic or configurational thermostat. With `--timing scopes` the per-component ms/step are metrics. Checks: the initial lattice's Coulomb energy against the NaCl Madelung constant; kinetic energy held (Gauss). Artifacts `data`, `lammps`. |
 | `md.lj-cluster-cuda` | `md/lj_cuda.cu` | CUDA, MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj-nve` | `--steps` (100) single-GPU LJ NVE steps on the cluster/tile engine, reduced units, ρ = 0.8, `--size`³ atoms (22). Checks: initial energy against `cpu::Evaluate`, NVE energy change. |

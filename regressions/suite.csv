@@ -204,3 +204,4 @@ potentials.lj-pme,force-fields/lj-pme
 semiempirical.gfn1-ps,semiempirical/gfn1
 vib.phonon-polar-splitting,dft/directional-γ-lo-to-splitting-from-supplied-born-tensors
 md.replica-exchange-composite,sampling/t-remd
+md.brownian-drift,molecular-dynamics/brownian-dynamics
