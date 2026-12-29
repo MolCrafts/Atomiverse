@@ -446,6 +446,7 @@ atv_unit_test(cpu/potentials/test_pair_mie_cut.cpp REQUIRES EVALUATE NEIGHBOR PO
 atv_unit_test(cpu/potentials/test_pair_morse.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_partition.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_sdk.cpp REQUIRES EVALUATE NEIGHBOR POTENTIALS)
+atv_unit_test(cpu/potentials/test_pair_solvation_windows.cpp REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_table.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_ufm.cpp REQUIRES EVALUATE NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/potentials/test_pair_wca.cpp REQUIRES POTENTIALS)

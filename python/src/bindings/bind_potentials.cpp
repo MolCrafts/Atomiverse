@@ -578,6 +578,13 @@ void bind_potentials(nb::module_& m)
             "Add the analytic LJ tail energy etail/V and pressure beyond "
             "each pair's cutoff (default off).");
 
+    using Solvation = cpu::PairSolvationWindows;
+    nb::class_<Solvation, cpu::Component>(m, "_PairSolvationWindows")
+        .def(nb::init<double, double, double, double, const std::vector<std::array<double, 2>>&, std::array<double, 2>,
+                      std::array<double, 2>>())
+        .def("set_source", &Solvation::set_source)
+        .def_prop_ro("results", &Solvation::results);
+
     using CutSoft = cpu::PairLJCutSoft;
     nb::class_<CutSoft, cpu::Component>(
         m, "PairLJCutSoft",
