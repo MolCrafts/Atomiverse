@@ -248,6 +248,21 @@ def _pw(frame, want):
     evaluator(make)(frame, want)
 
 
+def _gapw(frame):
+    atoms = frame["atoms"]
+    tags = np.asarray(atoms["tag"], dtype=np.int32)
+    z = np.asarray(atoms["atomic_number"], dtype=np.float64)
+    density = molpy.Block()
+    density.insert("tag", tags.copy())
+    for key in ("i", "j"):
+        density.insert(key, np.zeros_like(tags))
+    density.insert("hard", z * 0.8)
+    density.insert("soft", z * 0.3)
+    frame["gapw"] = density
+    kinds = [atv.gpw.GapwKind(number, [(0, 0.5)], number, 2.0, 1.0, 0) for number in (1, 8)]
+    return atv.gpw.GapwAugmentation(kinds).calc_energy(frame) * HARTREE
+
+
 def _gpw(dispersion=None):
     method = atv.gpw.GpwDft([atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 400, "PBE")
     method.set_convergence(1e-9, residual=1e-8)
@@ -346,6 +361,7 @@ METHODS = [
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
     # plane waves
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
+    Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-d2", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.pw.D2())), frozenset({FORCE, STRESS}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
 ]

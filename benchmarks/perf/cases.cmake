@@ -3,6 +3,7 @@
 # .gitattributes merges this file line by line (merge=union).
 atv_perf_cases(SOURCES components/catalog_cpu.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR)
 atv_perf_cases(SOURCES components/catalog_cuda.cu REQUIRES CUDA MD MINIMIZER POTENTIALS NEIGHBOR)
+atv_perf_cases(SOURCES gpw/gapw_augmentation_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES gpw/gpw_cpu.cpp REQUIRES GPW)
 atv_perf_cases(SOURCES md/const_pot_bo.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/const_pot_bo.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR FP64)

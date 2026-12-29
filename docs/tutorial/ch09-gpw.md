@@ -498,6 +498,112 @@ this case says nothing about metallicity.
 energy grid. It integrates each linear segment through the cutoff.
 For example, `gpw.integrate_dos_to([0, 1, 3], [0, 2, 6], 3)` returns 9.
 
+## Frozen GAPW one-center electrostatics
+
+Use `atv.gpw.GapwAugmentation` to evaluate the local Hartree correction
+when you already have projected hard and soft density matrices for a real
+Γ-point state. It does not build projectors, solve for orbitals, or evaluate
+forces. Keep this correction separate from a smooth GTH calculation. The
+smooth-grid Hartree and compensation coupling, exchange–correlation, and
+other core terms would have to use the same GAPW density decomposition.
+
+The following example represents one electron with density
+$e^{-r^2}/\pi^{3/2}$ in the hard expansion. The compensating Gaussian has
+exponent 4 and the core charge is zero. Subtracting the two Gaussian self
+energies gives $-1/\sqrt{2\pi}$ Ha.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(10)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
+atoms.insert("tag", np.array([7], dtype=np.int32))
+for axis in "xyz":
+    atoms.insert(axis, np.array([5.0]))
+frame["atoms"] = atoms
+
+density = molpy.Block()
+for key, value in (("tag", 7), ("i", 0), ("j", 0)):
+    density.insert(key, np.array([value], dtype=np.int32))
+density.insert("hard", np.array([4 / np.sqrt(np.pi)]))
+density.insert("soft", np.array([0.0]))
+frame["gapw"] = density
+
+kind = atv.gpw.GapwKind(
+    atomic_number=1,
+    shells=[(0, 0.5)],
+    core_charge=0.0,
+    core_exponent=1.0,
+    compensation_exponent=4.0,
+    compensation_lmax=0,
+)
+method = atv.gpw.GapwAugmentation([kind], radial_points=160)
+energy_ha = method.calc_energy(frame)
+assert abs(energy_ha + 1 / np.sqrt(2 * np.pi)) < 1e-10
+print(method.centers[0].monopole, frame.meta["energy"])
+```
+
+Supply one `GapwKind` per atomic number. List primitive shells in order
+as $(l,a)$ with $0\le l\le3$ and positive $a$ in bohr$^{-2}$, up to
+128 functions per kind. A function is $r^l e^{-ar^2}Y_{lm}$ without a
+radial normalization factor. The real harmonics have unit angular norm
+and order $0,+1,-1,+2,-2,\ldots$ (cosine then sine, with positive
+$x$ and $y$ for the two transverse p functions). The compensation cutoff
+is the effective maximum $L$ for this kind, from zero through $2l_{\max}$.
+Both profile exponents are positive in bohr$^{-2}$. Give the core charge
+as a nonnegative magnitude in electrons.
+
+For each atom, store the complete lower triangle once, including zeros.
+Each row of `gapw` gives an atom tag and zero-based function indices
+$i\ge j$ (int32), and two float64 coefficients `hard` and `soft`
+in atomic units. Sum spins first and keep off-diagonals undoubled.
+The method matches tags regardless of row order. The `centers` snapshot
+follows atom order. Each entry gives the positive-electron populations
+`hard` and `soft`, the analytic electronic difference `monopole`
+in electrons, and the four energy terms in Ha. Python publishes the
+correction in Frame units only if `energy` is absent, preserving any
+earlier total. Always use the return value in Ha for repeated calls.
+
+### Local energy and compensation
+
+Following Lippert, Hutter and Parrinello, *Theor. Chem. Acc.* **103**,
+124–140 (1999), expand each product in real harmonics using Gaunt
+integrals. For a radial coefficient $f(r)=r^n e^{-a r^2}$ the moment is
+
+$$
+M_L[f]=\frac{4\pi}{2L+1}
+\frac{\Gamma((n+L+3)/2)}{2a^{(n+L+3)/2}}.
+$$
+
+For every compensated channel take the moment of $h-s$, subtract
+$\sqrt{4\pi}Z_{\rm eff}$ in channel 00, and multiply by
+$r^L e^{-\alpha_0 r^2}/M_L[r^L e^{-\alpha_0 r^2}]$ to form $c$.
+With negative Gaussian core $z$, let $H=h+z$ and $S=s+c$. Then
+
+$$
+E_{\rm 1c}=\tfrac12\sum_{A,L,m}\int_0^\infty
+(H V_L[H]-S V_L[S])r^2\,dr
+= e_h+e_z-e_s-e_0
+$$
+
+where the last expression sums the per-center terms. Equal electronic
+matrices leave a core contribution when the two widths differ.
+The potential splits at $r$ into the inner and outer charge integrals
+with kernel $4\pi r_<^L/[(2L+1)r_>^{L+1}]$. The inner integral uses
+the Boys function and the outer integral terminates because $n-L$ is
+even. For each $L$, tabulate the bilinear form on the Gauss–Chebyshev
+grid $r=(1+\cos t)/(1-\cos t)$ with $t=i\pi/(R+1)$, $1\le i\le R$.
+For $p$ distinct radial products this costs $O(Rp^2)$ once per species
+and $O(p^2)$ per atom and magnetic component. Only the isotropic channel
+contributes to the integrated populations. The angular normalization
+uses the 302-point Lebedev rule. Increase `radial_points` (2 to 4096)
+to check convergence for very tight or diffuse shells.
+
 ## Questions for reflection
 
 Why are basis size and density cutoff independent convergence variables? What can a rigid-translation test expose that a single energy comparison cannot?

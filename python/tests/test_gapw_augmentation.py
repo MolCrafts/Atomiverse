@@ -64,3 +64,23 @@ def test_calc_energy_frozen_water():
             [center.hard, center.soft, center.monopole, center.monopole - z], expected[:4], atol=1e-6, rtol=0
         )
         np.testing.assert_allclose([center.e_h, center.e_z, center.e_s, center.e_0], expected[4:], atol=1e-5, rtol=0)
+
+
+def test_calc_energy_preserves_total_and_matches_tags():
+    path = Path(__file__).resolve().parents[2] / "tests/data/reference/gapw_water.npy"
+    method, frame, energy, pins = water(np.load(path))
+    frame.meta["energy"] = -97.5
+    frame["atoms"]["tag"] = np.array([1, 3, 2], dtype=np.int32)
+    assert method.calc_energy(frame) == pytest.approx(energy, abs=1e-5)
+    assert frame.meta["energy"] == -97.5
+    np.testing.assert_allclose([c.monopole for c in method.centers], pins[[0, 2, 1], 2], atol=1e-6, rtol=0)
+    with pytest.raises(AttributeError):
+        method.centers[0].hard = 0.0
+
+
+def test_calc_energy_rejects_nonfinite_projection():
+    path = Path(__file__).resolve().parents[2] / "tests/data/reference/gapw_water.npy"
+    method, frame, _, _ = water(np.load(path))
+    frame["gapw"]["soft"] = np.full(len(frame["gapw"]["soft"]), np.nan)
+    with pytest.raises(ValueError, match="finite"):
+        method.calc_energy(frame)
