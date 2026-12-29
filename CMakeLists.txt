@@ -980,6 +980,8 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/rt_propagator.cpp
             src/cpu/scf/cisd.cpp
             src/cpu/scf/adc.cpp
+            src/cpu/scf/uadc.cpp
+            src/cpu/scf/internal/uadc_ip.cpp
             src/cpu/scf/internal/ea_adc.cpp
             src/cpu/scf/g0w0.cpp
             src/cpu/scf/rpa.cpp

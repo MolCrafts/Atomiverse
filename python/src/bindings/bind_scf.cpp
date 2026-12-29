@@ -1360,6 +1360,16 @@ void bind_scf(nb::module_& m)
              "Return the lowest n_states roots with a hole in the lowest "
              "n_core occupied orbitals.");
 
+    using Uadc = ATV::cpu::scf::ADC<UHF>;
+    nb::class_<Uadc>(m, "UADC", "Strict ionization ADC(2) on the latest converged canonical UHF reference.")
+        .def(
+            "__init__", [](Uadc* self, const MethodHandle<UHF>& mf) { new (self) Uadc(mf.method); }, nb::arg("uhf"),
+            nb::keep_alive<1, 2>())
+        .def("cvs_ip_adc2", &Uadc::cvs_ip_adc2, nb::arg("n_core").none(), nb::arg("n_states") = 1,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Select n_core lowest occupied orbitals per spin or None for all. Return ascending roots "
+             "of both spin sectors in eV and all-electron MP2 correlation in Hartree.");
+
     nb::class_<MP3Result>(m, "MP3Result", "Canonical RMP3 energies in Hartree.")
         .def_ro("e_tot", &MP3Result::e_tot)
         .def_ro("e_corr", &MP3Result::e_corr)
