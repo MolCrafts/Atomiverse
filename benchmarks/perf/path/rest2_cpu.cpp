@@ -9,11 +9,11 @@ using namespace atv_perf;
 
 // atv_perf run --case sampling.rest2-cpu --variant attempt --size 36 --threads 1
 // AMD EPYC 9655, 9 Å cutoff, one thread each, best of five warm alternating calls vs OpenMM 8.6.1.dev-b399af4 CPU.
-// Native attempt on 69,984 atoms (17,496 solute) took 123.411 vs 1422.449 ms.
-// Python run(frame, 1, draws=[0, 0]) on 49,152 atoms (first 2,000 solute), λ = 1, .75, .5, .25,
-// took 195.764 vs 1992.050 ms. The last two replicas add .042 sin(.21 i + .2) Å to x for site i.
-// Python attempt(x, y, 1, .25, 0) on 49,152 atoms (12,288 solute) took 118.824 vs 1182.285 ms.
-// On that same input evaluate(x, .25) took 44.330 vs 285.210 ms.
+// Native attempt on 69,984 atoms (17,496 solute) took 131.656 vs 1510.312 ms.
+// Python uses 50,000 atoms (16,666 trimers and a dimer, first 2,000 sites solute) in 32 x 32 x 17 cells.
+// evaluate(x, .25) took 40.984 vs 245.875 ms and attempt(x, y, 1, .75, 0) took 93.219 vs 1017.797 ms.
+// run(frame, 1, draws=[0, 0]) at λ = 1, .75, .5, .25 took 193.509 vs 2080.426 ms.
+// The last two replicas add .042 sin(.21 i + .2) Å to x for site i.
 ATV_PERF_CASE(
     s,
     {"sampling.rest2-cpu", Backend::cpu, Scope::warm_e2e, "Typed REST2 on periodic trimers", {"attempt", "evaluate"}})

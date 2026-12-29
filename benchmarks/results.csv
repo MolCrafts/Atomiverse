@@ -98,7 +98,7 @@ sampling.fep,cpu,"46,656 sites",,,,OpenMM,,4.67,,2026-12-27
 sampling.fep,cuda,"46,656 sites",,,,OpenMM,,5.24,,2026-12-27
 sampling.generalized-reptation,cpu,,,,,OpenMM,,1.81,,2026-12-28
 sampling.identity-exchange,cpu,,,,,OpenMM,,1.89,,2026-12-27
-sampling.rest2,cpu,"69984 atoms in 23328 trimers, 9 Å cutoff, exchange 1 and 0.25",1,AMD EPYC 9655 96-Core Processor,0.123411,OpenMM 8.6.1.dev-b399af4 CPU,1.42245,11.53,09b78cf25,2026-12-29
+sampling.rest2,cpu,"69984 atoms in 23328 trimers, 9 Å cutoff, exchange 1 and 0.25",1,AMD EPYC 9655 96-Core Processor,0.131656,OpenMM 8.6.1.dev-b399af4 CPU,1.51031,11.47,2d806ad43,2026-12-29
 sampling.umbrella,cpu,"32,768 atoms",1,,,OpenMM,,2.39,,2026-12-27
 sampling.umbrella-rmsd,cpu,"4,096 sites",,,,OpenMM,,1.25,,2026-12-28
 sampling.widom,cpu,"46,656 atoms",,,,OpenMM,,5.41,,2026-12-27
