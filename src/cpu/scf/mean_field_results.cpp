@@ -146,25 +146,29 @@ void MeanFieldMethod<D>::compute_gradient_(const Frame& frame, bool did_converge
     // DIIS can change orbital energies even at a stationary projector.
     // Contract the physical Fock in the accepted occupied space for the
     // Pulay weight. Shifted and SOSCF finishes already rediagonalize.
-    bool molecular_aufbau_rhf = false;
-    if constexpr (std::is_same_v<D, RHF>)
-        molecular_aufbau_rhf = did_converge && mom_ == MomStyle::Off && !static_cast<const D*>(this)->periodic();
-    if (fitted)
+    const bool molecular_aufbau = molecular_hf && did_converge && mom_ == MomStyle::Off;
+    if (fitted || (molecular_aufbau && !level_shift_active_() && !soscf_active_()))
     {
         const auto ints = integral_view_();
-        using Spin = SlaterDeterminant::Spin;
-        const auto alpha = internal::gather_occupied_columns(*det_sp_, Spin::alpha);
-        const auto beta = restricted_ ? RealMatrix{} : internal::gather_occupied_columns(*det_sp_, Spin::beta);
-        const auto two_e = fock_stage_->hamiltonian_.fit().jk_gradient(ints, alpha, restricted_ ? nullptr : &beta);
-        last_grad_ =
-            gradient.compute_at_density(frame, ints, alpha, fock_stage_->physical_alpha_, beta,
-                                        restricted_ ? RealMatrix{} : fock_stage_->physical_beta_, e_total_, &two_e);
-    }
-    else if (molecular_aufbau_rhf && !level_shift_active_() && !soscf_active_)
-    {
-        const RealMatrix occupied = xt::view(C_alpha_, xt::all(), xt::range(0, n_alpha_));
-        last_grad_ = gradient.compute_at_density(frame, integral_view_(), occupied, fock_stage_->physical_alpha_, {},
-                                                 {}, e_total_);
+        const auto occupied = [&](const RealMatrix& C, int count, const auto& selection) -> RealMatrix {
+            if (mom_ != MomStyle::Off)
+                return selection.occupied;
+            return xt::view(C, xt::all(), xt::range(0, count));
+        };
+        auto alpha = occupied(C_alpha_, n_alpha_, density_stage_->alpha_);
+        auto beta = restricted_ ? RealMatrix{} : occupied(C_beta_, n_beta_, density_stage_->beta_);
+        // The multiplier contraction allows an empty second channel.
+        const bool reverse = !restricted_ && n_alpha_ == 0;
+        if (reverse)
+            std::swap(alpha, beta);
+        const auto& fa = reverse ? fock_stage_->physical_beta_ : fock_stage_->physical_alpha_;
+        const auto& fb = reverse ? fock_stage_->physical_alpha_ : fock_stage_->physical_beta_;
+        xt::xtensor<double, 2> two_e;
+        if (fitted)
+            two_e = fock_stage_->hamiltonian_.fit().jk_gradient(ints, alpha, restricted_ ? nullptr : &beta);
+        const RealMatrix empty;
+        last_grad_ = gradient.compute_at_density(frame, ints, alpha, fa, beta, restricted_ ? empty : fb, e_total_,
+                                                 fitted ? &two_e : nullptr);
     }
     else
     {
@@ -172,7 +176,7 @@ void MeanFieldMethod<D>::compute_gradient_(const Frame& frame, bool did_converge
     }
     if constexpr (std::is_same_v<D, RHF>)
     {
-        if (molecular_aufbau_rhf && external_field_ == std::array<double, 3>{} && point_charges_.empty() &&
+        if (molecular_aufbau && external_field_ == std::array<double, 3>{} && point_charges_.empty() &&
             ghost_atoms_.empty() && solvent_eps_ == 0)
         {
             for (int d = 0; d < 3; ++d)

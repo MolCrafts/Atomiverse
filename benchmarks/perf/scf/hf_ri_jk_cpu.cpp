@@ -27,9 +27,18 @@ ATV_PERF_CASE(s, {"scf.hf-ri-jk-cpu",
     const bool radical = s.variant() == "uhf";
     auto frame = water_chain::make(count);
     if (radical)
+    {
         frame.set_nlocal(frame.nlocal() - 1);
+        const int h = frame.nlocal() - 1;
+        frame.span(ATV::kAtom_x)[h] -= 0.96;
+        frame.span(ATV::kAtom_y)[h] = 0.0;
+        frame.span(ATV::kAtom_z)[h] = frame.span(ATV::kAtom_z)[h - 1];
+    }
     double energy = 0;
     auto solve = [&](auto&& method) {
+        method.set_init_guess(InitGuess::MINAO);
+        method.set_damping(0.0);
+        method.set_diis(8, 1);
         method.set_density_fitting(RI::JK);
         method.set_convergence(1e-11, 1e-8);
         method.set_max_iter(200);

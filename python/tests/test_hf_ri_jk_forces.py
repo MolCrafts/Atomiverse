@@ -86,6 +86,7 @@ def test_calc_forces_ri_jk(xyz, charge, energy, expected):
         if charge or n == 2
         else atv.scf.RHF("def2-SVP", max_iter=200)
     )
+    method.set_init_guess("minao")
     method.set_density_fitting("JK", aux_basis="def2-universal-jkfit")
     method.set_convergence(1e-11, residual=1e-8)
     forces = method.calc_forces(frame)
@@ -99,7 +100,11 @@ def test_calc_forces_ri_jk(xyz, charge, energy, expected):
 def test_uhf_fit_selector_and_unsupported_j_forces():
     method = atv.scf.UHF("STO-3G", 1, 1)
     assert method.density_fitting == "none"
+    method.set_init_guess("minao")
     exact = method.calc_forces(h2_frame())
+    # PySCF 2.15.1 UHF/STO-3G H2 at 0.74 Å, conv_tol=1e-12,
+    # conv_tol_grad=1e-10, -nuc_grad_method().kernel()[0,2], Ha/Bohr.
+    assert exact[0, 2] / (27.211386245988 * 1.8897261245650618) == pytest.approx(0.027679600706794982, abs=1e-8, rel=0)
     method.set_density_fitting("J")
     assert method.aux_basis == "def2-universal-jkfit"
     with pytest.raises(RuntimeError, match="RI::JK"):

@@ -146,6 +146,7 @@ def dftb2(boundary: str):
 
 def _ri_jk(cation: bool):
     method = atv.scf.UHF("def2-SVP", 5, 4, charge=1) if cation else atv.scf.RHF("def2-SVP")
+    method.set_init_guess("minao")
     method.set_density_fitting("JK")
     method.set_convergence(1e-11, residual=1e-8)
     return method
