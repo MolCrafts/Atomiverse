@@ -95,7 +95,7 @@ pw.empty-minority-mesh,cpu,,,,,Quantum ESPRESSO 7.6,,6.53,,2026-12-27
 pw.fft-grid,cpu,,,,,Quantum ESPRESSO,,1.40,,2026-12-28
 pw.mlwf,cpu,,16,,,Quantum ESPRESSO 7.6,,8.34,,2026-12-28
 pw.nlcc,cpu,16 atoms,,,,Quantum ESPRESSO 7.6,,1.11,,2026-12-27
-pw.projected-bands,cpu,"64 atoms 3C-SiC, Gamma PBE, 128 bands, 20/80 Ry, 64^3 FFT",1,AMD EPYC 9655 96-Core Processor,43.7813,Quantum ESPRESSO 7.6,15.3316,0.35,ea3bae048,2026-12-29
+pw.projected-bands,cpu,"64 atoms 3C-SiC, Gamma PBE, 128 bands, 20/80 Ry, 64^3 FFT",1,AMD EPYC 9655 96-Core Processor,26.7412,Quantum ESPRESSO 7.6,16.5953,0.62,ff2f18d96,2026-12-29
 pw.si-supercell,cpu,,,,,Quantum ESPRESSO,,1.29,,2026-12-27
 pw.si-ts,cpu,,,,,Quantum ESPRESSO,,12.11,,2026-12-27
 pw.si-ts,cuda,,,,,Quantum ESPRESSO,,34.27,,2026-12-27
