@@ -38,8 +38,10 @@ ATV_PERF_CASE(s, {"md.spring-tether-cpu", Backend::cpu, Scope::steady_loop, "Sol
     s.metric("spring_energy", tether.last_energy(), "lj");
     bool finite = std::isfinite(frame.meta.get(kEnergy)) && std::isfinite(tether.last_energy());
     for (const auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+    {
         finite =
             finite && std::ranges::all_of(component::values(frame, key), [](double v) { return std::isfinite(v); });
+    }
     s.check_invariant("finite", finite ? 0 : 1, 0, "flag", "Finite positions, velocities and energies");
     const auto center = tether.com();
     const double extension = std::hypot(center[0] - (mid - 3), center[2] - (mid - 1)) - 1;

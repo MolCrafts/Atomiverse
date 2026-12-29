@@ -21,8 +21,10 @@ FixSpringTether::FixSpringTether(double K, std::array<std::optional<double>, 3> 
     if (!anchor[0] && !anchor[1] && !anchor[2])
         throw std::invalid_argument("FixSpringTether: enable at least one anchor axis");
     for (const auto coordinate : anchor)
+    {
         if (coordinate && !std::isfinite(*coordinate))
             throw std::invalid_argument("FixSpringTether: supply finite anchor coordinates");
+    }
 }
 
 namespace
@@ -60,7 +62,7 @@ Moments group_moments(const Frame& frame, int n, std::optional<int> mask, [[mayb
     num_threads(team) if (team > 1)
     for (int i = 0; i < n; ++i)
     {
-        if (groups)
+        if (mask)
         {
             invalid |= groups[i] < 0;
             if (!(groups[i] & *mask))
@@ -75,8 +77,10 @@ Moments group_moments(const Frame& frame, int n, std::optional<int> mask, [[mayb
         sz += m * (z[i] + shift[2]);
     }
     if (invalid || !std::isfinite(total) || total <= 0)
+    {
         throw std::invalid_argument("FixSpringTether: supply nonnegative atoms.group_mask values and select a "
                                     "nonempty group with finite positive masses and total mass");
+    }
     return {total, {sx / total, sy / total, sz / total}, groups};
 }
 } // namespace
@@ -99,8 +103,8 @@ void FixSpringTether::launch(const LaunchContext& ctx)
     double squared = 0;
     for (int j = 0; j < 3; ++j)
     {
-        if (anchor_[j])
-            d[j] = com_[j] - *anchor_[j];
+        if (const auto coordinate = anchor_[j])
+            d[j] = com_[j] - *coordinate;
         squared += d[j] * d[j];
     }
     // Regularize only the radius. Inside the guard the force magnitude
@@ -128,7 +132,7 @@ void FixSpringTether::launch(const LaunchContext& ctx)
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
     for (int i = 0; i < n; ++i)
     {
-        if (group.groups && !(group.groups[i] & *mask_))
+        if (mask_ && !(group.groups[i] & *mask_))
             continue;
         fx[i] += mass[i] * ax;
         fy[i] += mass[i] * ay;
