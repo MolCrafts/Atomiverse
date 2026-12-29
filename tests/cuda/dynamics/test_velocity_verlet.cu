@@ -202,8 +202,7 @@ TEST(VelocityVerlet, LaunchWrapCountsImageAtIntegrationPrecision)
     const cuda::mixed_t after = static_cast<cuda::mixed_t>(L - 2.0e-7) + static_cast<cuda::mixed_t>(v);
     EXPECT_EQ(host.span(kAtom_image)(0, 0), 1);
     EXPECT_NEAR(host.span(kAtom_x)[0], after - L, 1.0e-12);
-    EXPECT_EQ(host.span(kAtom_vx)[0],
-              cuda::mixed_t(v)); // zero force: velocity untouched
+    EXPECT_EQ(host.span(kAtom_vx)[0], v); // zero force: velocity untouched
     cudaStreamDestroy(stream);
     cuda::destroy(d);
 }

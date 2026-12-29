@@ -186,7 +186,7 @@ TEST(FixCSVR, LaunchWithComBiasKeepsGroupMomentum)
         }
         else
         {
-            other += std::fabs(out.span(kAtom_vx)[i] - static_cast<ATV::cuda::mixed_t>(start.span(kAtom_vx)[i]));
+            other += std::fabs(out.span(kAtom_vx)[i] - start.span(kAtom_vx)[i]);
         }
     }
     EXPECT_NEAR(p1, p0, 1e3 * kTol);
