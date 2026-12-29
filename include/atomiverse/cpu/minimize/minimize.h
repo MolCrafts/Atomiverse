@@ -226,10 +226,11 @@ class Minimize : public Driver<ATV::minimizer::Phase>
     void clear_singular_on_unfix_(std::string_view name) override
     {
         if (optimizer_set_ && *optimizer_set_ == name)
-        {
-            stress_target_ = nullptr;
             optimizer_set_.reset();
-        }
+
+        // unfix recompiles the plan immediately, even before the first build.
+        // Resolve inherited targets and restore required criteria before that rebind.
+        install_defaults();
     }
 
   private:

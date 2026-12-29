@@ -339,6 +339,46 @@ TEST(Minimize, UnfixAllowsOptimizerReplacement)
     EXPECT_NO_THROW(opt.build());
 }
 
+// The stub leaves zero virial. Mean pressure is on target, but xy misses by 0.005.
+TEST(Minimize, UnfixRestoresRequiredShearCheckAlongsidePressure)
+{
+    cpu::minimizer::Minimize opt;
+    opt.set_units("lj");
+    opt.set_optimizer(
+        cpu::minimizer::TriclinicCellRelax{cpu::StressTarget(cpu::StressTarget::Components{0, 0, 0, 0.005, 0, 0})});
+    opt.on(minimizer::Phase::force).add(StubForceEvaluator{});
+    opt.add_criterion(cpu::PressureConverged{0, 1e-8});
+    opt.build();
+    opt.unfix("stress_converged");
+
+    auto frame = make_trivial_frame();
+    opt.run(frame, 1);
+    EXPECT_FALSE(opt.converged());
+    const auto& criteria = opt.plan().lifecycle_only;
+    ASSERT_EQ(criteria.size(), 2u);
+    EXPECT_EQ(criteria.front()->name(), "pressure_converged");
+    EXPECT_EQ(criteria.back()->name(), "stress_converged");
+}
+
+// Zero virial misses the selected z pressure by 5e-5, above the borrowed tolerance.
+TEST(Minimize, UnfixResolvesBorrowedStressTargetBeforeFirstBuild)
+{
+    cpu::StressConverged criterion{std::nullopt, 1e-8};
+    cpu::minimizer::Minimize opt;
+    opt.set_units("lj");
+    opt.set_optimizer(cpu::minimizer::AnisotropicCellRelax{cpu::StressTarget::Diagonal{0, std::nullopt, -5e-5}});
+    opt.on(minimizer::Phase::force).add(StubForceEvaluator{});
+    opt.add_criterion(cpu::PressureConverged{0, 1e-8});
+    opt.add_criterion_ref(criterion);
+    opt.unfix("pressure_converged");
+
+    auto frame = make_trivial_frame();
+    opt.run(frame, 1);
+    EXPECT_FALSE(opt.converged());
+    ASSERT_EQ(opt.plan().lifecycle_only.size(), 1u);
+    EXPECT_EQ(opt.plan().lifecycle_only.front(), &criterion);
+}
+
 // ── build (install_defaults) ──────────────────────────────────────────────
 
 TEST(Minimize, BuildAcceptsPairPotentialWithNeighborList)

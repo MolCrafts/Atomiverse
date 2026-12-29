@@ -99,6 +99,11 @@ a tolerance in the run's pressure units, add
 `stress_residual()` is the maximum selected absolute pressure error.
 `applied_strain()` reports the largest absolute strain entry after clipping.
 
+For a component target, `Minimize::unfix("stress_converged")` restores the
+default stress check even if a mean pressure check remains. Removing another
+criterion preserves the selected components and the tolerance of a retained
+stress check. The next `run()` needs no explicit `build()`.
+
 ::: ATV::cpu::StressTarget
 
 ::: ATV::cpu::StressConverged
