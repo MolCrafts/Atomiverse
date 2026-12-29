@@ -8,9 +8,10 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_PATH", "ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
+from atomiverse._binding import _cpp
 
 # PATH brings NEIGHBOR through MINIMIZER. Replay additionally needs EVALUATE.
-pytestmark = pytest.mark.skipif(not hasattr(atv.path.HRemd, "attempt"), reason="needs ATV_BUILD_EVALUATE")
+pytestmark = pytest.mark.skipif(not getattr(_cpp, "_has_evaluate", False), reason="needs ATV_BUILD_EVALUATE")
 
 LAM = (0.2, 0.6, 1.0)
 D = [(0.54, 0.72, 0), (0, 0, 1.3), (0.6, 0, 0.8)]
@@ -269,3 +270,37 @@ def test_run_continues_parity_permutation_and_baths():
             "conserved",
         ]:
             np.testing.assert_array_equal(a.meta[key], b.meta[key])
+
+
+def test_attempt_cancels_large_common_bonds_before_rounding():
+    h = ladder()
+    h.set_evaluator(atv.potentials.bond.Harmonic([1e22], [1.1]))
+    d = h.attempt(walker(0), walker(1), 0, 0.001)
+    close([d.log_ratio, d.probability], TRIALS[0][-1][-2:])
+    assert d.accepted
+
+
+def test_run_without_bonds_retains_unscaled_caller_velocities():
+    h = atv.path.HRemd([0.0, 1.0], 1.0, 0.002, 1, 11, 0.1, units="lj")
+    pair = atv.potentials.pair.LJSoft(1.0, 1.0, 3.0, p=2)
+    h.set_evaluator(pair)
+    pair.set_lambda(0.0)
+    h.set_neighbor(atv.neighbor.NeighborList(3.0, 0.3))
+    f = molpy.Frame()
+    f.meta["units_style"] = "lj"
+    f.box = molpy.Box.cube(12.0)
+    f["atoms"] = walker(1)["atoms"]
+    h.run(f, 1)
+    assert f.meta["energy"] == 0
+    assert h.replica(1).meta["energy_pair"] < 0
+    np.testing.assert_array_equal(f["atoms"]["vx"], [4.0, -4.0])
+
+
+def test_replica_keeps_original_masses_after_owner_edit():
+    h = ladder()
+    frame = walker(0)
+    h.run(frame, 1)
+    atoms = frame["atoms"]
+    atoms.insert("mass", np.array([7.0, 8.0]))
+    frame["atoms"] = atoms
+    np.testing.assert_array_equal(h.replica(1)["atoms"]["mass"], [1.0, 1.0])

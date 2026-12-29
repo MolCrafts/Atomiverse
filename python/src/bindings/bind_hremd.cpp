@@ -24,6 +24,7 @@ struct HRemdHandle
     cpu::Frame work;
     cpu::FrameInputSnapshot written;
     nb::object owner;
+    nb::object replica_template;
 
     HRemdHandle(TagInt i, TagInt j, double r0, std::vector<double> ladder, double temperature, double dt, BigInt steps,
                 std::uint64_t seed, double tau, const std::optional<std::string>& style)
@@ -70,6 +71,12 @@ struct HRemdHandle
 
     void run(nb::object frame, BigInt rounds)
     {
+        if (!owner.is_valid())
+        {
+            // Masses and topology are immutable at writeback. Keep them
+            // independent of edits the caller makes after this run.
+            replica_template = frame.attr("copy")();
+        }
         auto ref = borrow_molpy_frame(frame);
         const auto* const style = driver.units().name();
         auto incoming = cpu::from_molpy(*ref);
@@ -170,7 +177,7 @@ void bind_hremd(nb::module_& m)
             "replica",
             [](const HRemdHandle& h, int index) {
                 auto f = h.driver.replica(index);
-                auto copy = h.owner.attr("copy")();
+                auto copy = h.replica_template.attr("copy")();
                 cpu::to_molpy(f, *borrow_molpy_frame(copy));
                 return copy;
             },
