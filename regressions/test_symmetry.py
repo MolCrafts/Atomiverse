@@ -12,9 +12,9 @@ def _rotation():
 
 
 @claiming(SYMMETRY)
-def test_energy_and_forces_follow_the_symmetry_of_space(method):
+def test_energy_and_forces_follow_the_symmetry_of_space(method, baseline):
     system = method.system()
-    start = method(system, FORCE)
+    start = baseline(method)
     numbers = system.numbers
     size = np.linalg.norm(start.forces)
     allowed = 1e-6 * size + 1e-7 + method.grid

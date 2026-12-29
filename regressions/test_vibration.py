@@ -52,7 +52,7 @@ ROWS = [
 @pytest.mark.parametrize(
     "row", [pytest.param(r, id=r.name, marks=needs(*method(r.forces).needs, *r.extra)) for r in ROWS]
 )
-def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row):
+def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row, baseline):
     system, solve = row.system(), method(row.forces)
     n = len(system.numbers)
     hessian = np.reshape(row.hessian(system), (3 * n, 3 * n))
@@ -69,7 +69,7 @@ def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row):
     np.testing.assert_allclose(hessian @ shifts, 0, atol=row.error * np.sqrt(n))
     if system.cell is None:
         # A turn takes the forces with it, at rest or not.
-        forces = solve(system, FORCE).forces
+        start = baseline(solve) if row.system is solve.system else solve(system, FORCE)
         for axis in np.eye(3):
             turned = hessian @ np.cross(axis, system.xyz).ravel()
-            np.testing.assert_allclose(turned, -np.cross(axis, forces).ravel(), rtol=0, atol=2 * row.error)
+            np.testing.assert_allclose(turned, -np.cross(axis, start.forces).ravel(), rtol=0, atol=2 * row.error)

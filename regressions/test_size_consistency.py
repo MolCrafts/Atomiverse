@@ -7,9 +7,9 @@ from catalog import FORCE, SIZE, claiming
 
 
 @claiming(SIZE)
-def test_two_copies_have_twice_the_energy(method):
+def test_two_copies_have_twice_the_energy(method, baseline):
     system = method.system()
-    one = method(system, FORCE)
+    one = baseline(method)
     if system.cell is None:
         # The dipole interaction of two waters falls below 1e-8 eV.
         pair = system.doubled([400.0, 0.0, 0.0])

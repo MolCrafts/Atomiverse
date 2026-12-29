@@ -7,9 +7,9 @@ STEP = 0.005  # [Å]
 
 
 @claiming(FORCE)
-def test_force_is_the_negative_energy_gradient(method):
+def test_force_is_the_negative_energy_gradient(method, baseline):
     system = method.system()
-    forces = method(system, FORCE).forces
+    forces = baseline(method).forces
     assert abs(forces).max() > 0.005  # the system is away from its minimum
     # Two random directions involve every component of every atom.
     for sample in np.random.default_rng(3).normal(size=(2, *forces.shape)):
