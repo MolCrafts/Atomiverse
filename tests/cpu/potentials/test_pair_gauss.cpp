@@ -26,6 +26,20 @@ TEST(PairGauss, LaunchRetainsDistinctOverlappingSites)
     EXPECT_EQ(stress.trace(), 0);
 }
 
+TEST(PairGauss, ConstructorPreservesTypedInputsBeforeMixing)
+{
+    const PairGauss::Coeffs rows{{{0, 0}, {1, 0.5, 1}}, {{1, 1}, {-4, 2, 4}}};
+    const std::array<double, 3> weights{0, 0.5, 1};
+    const PairGauss pair(rows, 3, "sixthpower", true, weights);
+    EXPECT_EQ(pair.coeffs(), rows);
+    EXPECT_EQ(pair.default_cutoff(), 3);
+    EXPECT_EQ(pair.mix(), "sixthpower");
+    EXPECT_TRUE(pair.shift());
+    EXPECT_EQ(pair.special(), weights);
+    EXPECT_FALSE(pair.amplitude().has_value());
+    EXPECT_FALSE(pair.B().has_value());
+}
+
 TEST(PairGauss, ConstructorRejectsInvalidWells)
 {
     constexpr double inf = std::numeric_limits<double>::infinity();

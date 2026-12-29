@@ -52,9 +52,9 @@ PairGauss::PairGauss(double amplitude, double B, double cutoff, bool shift, std:
     width_ = 0;
 }
 
-PairGauss::PairGauss(const std::map<std::pair<int, int>, std::vector<double>>& coeffs, double cutoff,
-                     const std::string& mix, bool shift, std::array<double, 3> special)
-    : PairPotential(0), weights_(special)
+PairGauss::PairGauss(const Coeffs& coeffs, double cutoff, const std::string& mix, bool shift,
+                     std::array<double, 3> special)
+    : PairPotential(0), weights_(special), default_cutoff_(cutoff), mix_(mix), shift_(shift)
 {
     if (coeffs.empty() || !(cutoff > 0 && std::isfinite(cutoff)))
         throw std::invalid_argument("gauss requires coefficients and a positive finite cutoff");
@@ -69,7 +69,7 @@ PairGauss::PairGauss(const std::map<std::pair<int, int>, std::vector<double>>& c
     for (const auto& [key, v] : coeffs)
     {
         const auto [i, j] = key;
-        if (i < 0 || j < 0 || (i != j && coeffs.contains({j, i})))
+        if (i < 0 || j < 0 || !coeffs_.emplace(std::minmax(i, j), v).second)
             throw std::invalid_argument("gauss requires unique unordered nonnegative type pairs");
         if ((v.size() != 2 && v.size() != 3) || !std::isfinite(v[0]) || !(v[1] > 0 && std::isfinite(v[1])) ||
             (v.size() == 3 && !(v[2] > 0 && std::isfinite(v[2]))))
@@ -78,20 +78,18 @@ PairGauss::PairGauss(const std::map<std::pair<int, int>, std::vector<double>>& c
     }
     for (std::size_t i = 0; i < width_; ++i)
     {
-        if (!coeffs.contains({i, i}))
+        if (!coeffs_.contains({i, i}))
             throw std::invalid_argument("gauss needs a diagonal for every type starting at 0");
     }
 
     entries_.resize(width_ * width_);
     for (std::size_t i = 0; i < width_; ++i)
     {
-        const auto x = well(coeffs.at({i, i}));
+        const auto x = well(coeffs_.at({i, i}));
         for (std::size_t j = i; j < width_; ++j)
         {
-            auto it = coeffs.find({i, j});
-            if (it == coeffs.end())
-                it = coeffs.find({j, i});
-            const auto [a, b, rc] = it == coeffs.end() ? mixed(x, well(coeffs.at({j, j})), mix) : well(it->second);
+            const auto it = coeffs_.find({i, j});
+            const auto [a, b, rc] = it == coeffs_.end() ? mixed(x, well(coeffs_.at({j, j})), mix) : well(it->second);
             const double rc2 = rc * rc;
             const auto force = static_cast<double>(-2.L * a * b);
             if (!(b > 0 && rc2 > 0 && std::isfinite(rc2) && std::isfinite(force)) || (a != 0 && force == 0))

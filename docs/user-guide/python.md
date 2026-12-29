@@ -3372,6 +3372,12 @@ sixth root of the mean sixth power. The mixed amplitude has magnitude
 $\sqrt{|A_{ii}A_{jj}|}$, multiplied for `sixthpower` by
 $2s_i^3s_j^3/(s_i^6+s_j^6)$. It is negative if either diagonal is negative.
 
+Read `pair.amplitude` and `pair.B` for a uniform well. Both are `None` for
+typed wells. `pair.coeffs` returns a copy of the input rows before mixing,
+with the smaller type first and key `(0, 0)` for a uniform well.
+`pair.default_cutoff` is the input radius before overrides. The settings
+`pair.mix`, `pair.shift` and `pair.special` are also read-only.
+
 Register a neighbor list covering `pair.cutoff`, the largest resolved
 radius in run length units, before adding the skin. This example evaluates
 a mixed well and advances the same frame in local MD.
@@ -3396,6 +3402,7 @@ frame["atoms"] = atoms
 
 coeffs = {(0, 0): [1.7, 0.49], (1, 1): [-0.85, 1.21, 2.5]}
 pair = atv.potentials.pair.Gauss(coeffs, cutoff=3.0, shift=True)
+print(pair.coeffs, pair.mix, pair.shift, pair.special)
 driver = atv.Evaluate(device="cpu", units="lj")
 driver.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
 driver.set_evaluator(pair)
