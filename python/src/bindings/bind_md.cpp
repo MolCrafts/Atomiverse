@@ -856,6 +856,28 @@ cpu::md::FixRecenter::Target recenter_target(const std::array<nb::object, 3>& ta
     return axes;
 }
 
+nb::tuple recenter_axes(const cpu::md::FixRecenter& fix)
+{
+    using Axis = cpu::md::FixRecenter::Axis;
+    nb::list axes;
+    for (const auto& axis : fix.target())
+    {
+        if (const auto* coordinate = std::get_if<double>(&axis))
+        {
+            axes.append(*coordinate);
+        }
+        else if (std::get<Axis>(axis) == Axis::initial)
+        {
+            axes.append("INIT");
+        }
+        else
+        {
+            axes.append(nb::none());
+        }
+    }
+    return nb::tuple(axes);
+}
+
 struct MdPhaseBuilder
 {
     MdHandle* handle;
@@ -1741,22 +1763,7 @@ void bind_md(nb::module_& m)
             [](Recenter* self, const std::array<nb::object, 3>& target, std::optional<int> group_mask,
                std::optional<int> shift_mask) { new (self) Recenter(recenter_target(target), group_mask, shift_mask); },
             nb::arg("target"), nb::arg("group_mask") = nb::none(), nb::arg("shift_mask") = nb::none())
-        .def_prop_ro(
-            "target",
-            [](const Recenter& fix) {
-                nb::list axes;
-                for (const auto& axis : fix.target())
-                {
-                    if (const auto* coordinate = std::get_if<double>(&axis))
-                        axes.append(*coordinate);
-                    else if (std::get<Recenter::Axis>(axis) == Recenter::Axis::initial)
-                        axes.append("INIT");
-                    else
-                        axes.append(nb::none());
-                }
-                return nb::tuple(axes);
-            },
-            "Requested x, y, z targets as run lengths, 'INIT' or None.")
+        .def_prop_ro("target", &recenter_axes, "Requested x, y, z targets as run lengths, 'INIT' or None.")
         .def_prop_ro("group_mask", &Recenter::group_mask, "Measured group bits, or None for all atoms.")
         .def_prop_ro("shift_mask", &Recenter::shift_mask,
                      "Translated group bits, or None if omitted or equal to group_mask.")
