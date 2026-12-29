@@ -1,7 +1,7 @@
 """Moving or turning a system, or renaming equal atoms, changes no physics."""
 
 import numpy as np
-from catalog import FORCE, SYMMETRY, claiming
+from catalog import FORCE, POLARIZABILITIES, SYMMETRY, cases, claiming
 
 
 def _rotation():
@@ -37,3 +37,14 @@ def test_energy_and_forces_follow_the_symmetry_of_space(method, baseline, check)
         check("torque", abs(torque), allowed * max(1, abs(system.xyz).max()), "eV")
         turn = _rotation()
         same(method(system.rotated(turn), FORCE), start.forces @ turn.T, "rotation")
+
+
+@cases("row", POLARIZABILITIES)
+def test_polarizability_follows_the_symmetry_of_space(row, check):
+    system = row.system()
+    alpha = row.tensor(system)
+    check("reciprocity", abs(alpha - alpha.T), 1e-8, "a.u.")
+    check("translation", abs(row.tensor(system.moved([0.37, -0.21, 0.53])) - alpha), 1e-5, "a.u.")
+    check("exchange", abs(row.tensor(system.swapped(1, 2)) - alpha), 1e-5, "a.u.")
+    turn = _rotation()
+    check("rotation", abs(row.tensor(system.rotated(turn)) - turn @ alpha @ turn.T), 1e-5, "a.u.")

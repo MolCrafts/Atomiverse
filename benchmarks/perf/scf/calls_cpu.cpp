@@ -60,6 +60,30 @@ Frame diatomic(int number, double bond, int count)
     return frame;
 }
 
+/// OH radical hydrogen bonded to a water, followed by waters 3.7 Å apart.
+Frame hydrated_oh(int count)
+{
+    Frame frame(2 + 3 * count);
+    frame.box = cpu::Box::cubic(20.0 + 3.7 * count);
+    const auto atom = [&](int i, int number, double x, double y, double z) {
+        frame.span(kAtom_atomic_number)[i] = number;
+        frame.span(kAtom_mass)[i] = number == 8 ? 16 : 1;
+        frame.span(kAtom_x)[i] = x;
+        frame.span(kAtom_y)[i] = y;
+        frame.span(kAtom_z)[i] = z;
+    };
+    atom(0, 8, 0, 0, 0);
+    atom(1, 1, 0.88, 0.36, 0.20);
+    for (int j = 0; j < count; ++j)
+    {
+        const double dx = 3.7 * j;
+        atom(2 + 3 * j, 8, 2.66 + dx, 0.69, 0.41);
+        atom(3 + 3 * j, 1, 3.03 + dx, 1.55, 0.63);
+        atom(4 + 3 * j, 1, 3.20 + dx, 0.03, 0.85);
+    }
+    return frame;
+}
+
 Frame oxygen(int count) { return diatomic(8, 1.207, count); } ///< triplet
 Frame iodine(int count) { return diatomic(53, 2.666, count); }
 
@@ -186,6 +210,16 @@ ATV_CALL("rhf-hessian", waters, 4, {
 });
 ATV_CALL("rhf-polarizability", waters, 22, {
     auto hf = solved(rhf(), frame);
+    return magnitude(Polarizability{hf}.run());
+});
+ATV_CALL("uhf-polarizability", hydrated_oh, 1, {
+    const int up = 5 + 5 * ((frame.nlocal() - 2) / 3);
+    UHF hf(BasisSet::AugCcPVDZ, up, up - 1, 0, 1e-11, 300);
+    hf.set_init_guess(InitGuess::MINAO);
+    hf.set_diis(12, 1);
+    hf.set_convergence(1e-11, 1e-8);
+    hf.set_max_memory_mb(4000);
+    hf.calc_energy(frame);
     return magnitude(Polarizability{hf}.run());
 });
 

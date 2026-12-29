@@ -1440,9 +1440,15 @@ Methods that run HF for you also refresh the reference. For example, after
 `scf.MP2(rhf).calc_energy(frame)`, `rhf.mulliken()` uses the RHF determinant for
 that frame, even if you never called `rhf.calc_energy(frame)` separately. The same
 applies to MP3, FCI, CASCI, CASSCF, NEVPT2, SelectedCI, CC2, CCSD, RTTDHF,
-MP2 Hessians, RHF polarizability and to UHF with UCCSD.
+MP2 Hessians, RHF and UHF polarizability, and UHF with UCCSD.
 If the run fails, `mulliken()` raises `RuntimeError` until a successful solve.
 The arrays you saved for water stay unchanged.
+
+For the water cation above, `cation.polarizability(frame)` runs one SCF and
+returns an independent 3 × 3 array in atomic units. Entry `[p, q]` is the
+derivative of dipole component `p` with respect to field component `q`.
+The call preserves forces and publishes the energy only on success.
+See the [UHF example and restrictions](../tutorial/methods/scf-uhf.md#static-dipole-polarizability).
 
 A positive charge means an electron deficit. A negative spin population
 means more beta than alpha

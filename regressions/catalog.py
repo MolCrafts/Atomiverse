@@ -293,6 +293,24 @@ _CRYSTAL = frozenset({FORCE, STRESS, SYMMETRY, SIZE})
 _FF, _SQM, _HF = "ATV_BUILD_POTENTIALS", "ATV_BUILD_SEMIEMPIRICAL", "ATV_BUILD_HF"
 _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 
+
+@dataclass(frozen=True)
+class Polarizability(Case):
+    name: str
+    system: Callable[[], System]
+    tensor: Callable[[System], np.ndarray]
+    needs: tuple[str, ...]
+
+
+def _cation_response(system):
+    method = atv.scf.UHF("STO-3G", 5, 4, charge=1, max_iter=300)
+    method.set_init_guess("minao")
+    method.set_convergence(1e-11, 1e-8)
+    return method.polarizability(system.frame())
+
+
+POLARIZABILITIES = [Polarizability("uhf-polarizability", water, _cation_response, (_HF,))]
+
 # fmt: off
 METHODS = [
     # force fields
