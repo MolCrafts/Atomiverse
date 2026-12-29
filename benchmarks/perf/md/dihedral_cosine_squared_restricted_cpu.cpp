@@ -1,5 +1,10 @@
 // atv_perf run --case md.dihedral-cosine-squared-restricted-cpu --size 36 --threads 1
 // --steps 10 --warmup 1 --repeats 1 --artifacts snapshots
+// 46,656 beads, 42,768 torsions, density 0.8, unshifted LJ cutoff 2.5, skin 0.3,
+// unit special weights. Best of five alternating batches of ten evaluations,
+// one AMD EPYC 9655 thread. LAMMPS 22 Jul 2025 Update 4 used run 0 pre yes post no.
+// Native 0.240450 s vs 0.963387 s. Python Evaluate.run 0.301797 s vs 0.761070 s.
+
 #include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/potentials/dihedral_cosine_squared_restricted.h"
 #include "chain_melt.h"
