@@ -125,6 +125,21 @@ def test_run_rotated_dimer(method, z, r):
         np.testing.assert_allclose(forces, [direction * slope * unit, -direction * slope * unit], atol=1e-6, rtol=0)
 
 
+@pytest.mark.parametrize("method,active,limit2", [(HF, 26, 1138), (PBEH, 13, 297)])
+def test_run_dimer_noise_screen(method, active, limit2):
+    # C2 still contributes at the inner radius. The closed-form overlap puts
+    # both directed weights below epsilon on either side of the fit-wide
+    # bound ceil((log(sqrt(2) / epsilon**2) / alpha)**(2 / beta)) in Bohr².
+    energy, forces = _evaluate(method, [6, 6], [[0, 0, 0], [active, 0, 0]])
+    expected, slope = _dimer(method, 6, active)
+    assert energy == pytest.approx(expected, rel=1e-12, abs=0)
+    np.testing.assert_allclose(forces[:, 0], [slope, -slope], rtol=1e-12, atol=0)
+    for r2 in (limit2 - 0.25, limit2 + 0.25):
+        energy, forces = _evaluate(method, [6, 6], [[0, 0, 0], [math.sqrt(r2), 0, 0]])
+        assert energy == 0
+        np.testing.assert_array_equal(forces, 0)
+
+
 @pytest.mark.parametrize("method", [HF, PBEH])
 def test_run_rigid_fragments(method):
     def fragment(xs):

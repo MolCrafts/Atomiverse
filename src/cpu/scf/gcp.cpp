@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 
 namespace ATV::cpu::scf
 {
@@ -69,9 +70,16 @@ struct PairData
     int n, m;
 };
 
+constexpr double noise = std::numeric_limits<double>::epsilon();
+
 struct Fit
 {
     double alpha, beta;
+    // A surviving pair needs sqrt(S) >= noise and at least one acceptor
+    // with weight * exp(-alpha R^beta) >= noise * sqrt(S). Since v >= 1/2
+    // for nonzero weights, weight <= sqrt(2). Round R² outward in Bohr².
+    const double screen_squared =
+        std::ceil(std::pow(std::log(std::numbers::sqrt2 / (noise * noise)) / alpha, 2 / beta));
     std::array<PairData, 36 * 37 / 2> pairs{};
 
     explicit Fit(bool damped) : alpha(damped ? .27649 : 1.1549), beta(damped ? 1.956 : 1.1763)
@@ -170,7 +178,6 @@ Radial evaluate_pair(const Fit& fit, const PairData& pair, double r2)
         power *= h;
     }
     const double root = std::sqrt(pair.normalization * overlap);
-    constexpr double noise = std::numeric_limits<double>::epsilon();
     if (root < noise)
         return {};
     const double exponent = fit.alpha * std::pow(r, fit.beta);
@@ -278,6 +285,7 @@ void GCP::compute(const LaunchContext& ctx)
 
     double energy = 0;
     const auto& fit = parameters(method_);
+    const double cutoff_squared = std::min(pair_cutoff() * pair_cutoff(), fit.screen_squared);
     list->for_each_pair([&](int i, int image) {
         if (image >= n && !wrapped)
             return;
@@ -295,7 +303,7 @@ void GCP::compute(const LaunchContext& ctx)
         }
         const auto dr = delta * units_.to_bohr;
         const double r2 = dr.norm_squared();
-        if (r2 > pair_cutoff() * pair_cutoff())
+        if (r2 > cutoff_squared)
             return;
         if (!(r2 > 0))
             throw std::invalid_argument("GCP: supply distinct nuclear positions");
