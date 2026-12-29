@@ -495,6 +495,15 @@ void add_atm_edge(AtmWorkspace::Partial& partial, int i, int j, const AtmWorkspa
     }
 }
 
+// Sorted lattice images of repeated sites contribute all permutations
+// of those images. Divide by the factorial of the repeated count.
+double image_multiplicity(int i, int j, int k)
+{
+    if (i == k)
+        return 1. / 6;
+    return i == j || j == k ? 0.5 : 1.;
+}
+
 // Three-body term and its derivatives. The BJ traversal already visits each
 // forward image within the common cutoff.
 template <bool Derivatives, bool Molecular = false>
@@ -562,7 +571,7 @@ void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, D3Result& result,
                         continue;
                     const auto& ac = pairs[pair_slot(i, k)];
                     const auto& bc = pairs[pair_slot(j, k)];
-                    const double weight = Molecular ? scale : i == k ? 1. / 6 : (i == j || j == k ? 0.5 : 1.);
+                    const double weight = Molecular ? scale : image_multiplicity(i, j, k);
                     const double c9 = weight * ab.root * ac.root * bc.root;
                     const auto term =
                         ATV::pw::internal::d3::triangle(ij.squared, ik.squared, z, ab.radius * ac.radius * bc.radius);
@@ -1105,7 +1114,8 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
                          });
     if (triples)
     {
-        const bool gradients = !mounted || (mounted->forces_requested && mounted->runtime.exec.forces_requested);
+        const bool gradients =
+            mounted == nullptr || (mounted->forces_requested && mounted->runtime.exec.forces_requested);
         auto& triple = neighbors_->triple;
         if (gradients)
         {
