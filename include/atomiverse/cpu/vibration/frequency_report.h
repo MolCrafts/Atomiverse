@@ -32,8 +32,7 @@ namespace ATV::cpu::vib
 
 /// @brief Recorder that writes the vibrational-frequency TSV summary.
 ///
-/// `role() == ComponentRole::Recorder` — I/O only; `capabilities()` is
-/// empty (it writes no `cpu::Frame` field).
+/// I/O only; it writes no `cpu::Frame` field.
 class FrequencyReport : public cpu::Recorder
 {
   public:
@@ -52,8 +51,6 @@ class FrequencyReport : public cpu::Recorder
 
     [[nodiscard]] std::string name() const override { return "vib_frequency_report"; }
 
-    /// @brief Structural role — Recorder (writes I/O only).
-    /// @return `ComponentRole::Recorder`.
     /* role via Recorder base */
 
     /// @brief Default binding: `vib::Phase::end_of_step` @ 0.

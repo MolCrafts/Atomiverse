@@ -7,11 +7,9 @@
 /// independent F_α/F_β) and then, once per iteration, this stage couples the
 /// two spin Focks into ONE Roothaan effective Fock F_eff so a single
 /// restricted-style diagonalization yields a single MO set (closed / open /
-/// virtual three-space solution). State flows through NAMED constructor
-/// references (const& reads, & writes) — no config struct, no workspace bag —
-/// exactly the `DiagonalizeStage` wiring style.
+/// virtual three-space solution). State is wired through constructor references.
 ///
-/// **Convention (binding, user-ruled):** the canonical ROHF projector assembly,
+/// **Convention:** the canonical ROHF projector assembly,
 /// i.e. the Guest–Saunders family of coupling coefficients:
 ///
 ///   | block      | closed | open | virtual |
@@ -27,12 +25,9 @@
 ///   F = ½ P_cᵀ F_c P_c + ½ P_oᵀ F_c P_o + ½ P_vᵀ F_c P_v
 ///     + P_oᵀ F_β P_c + P_oᵀ F_α P_v + P_vᵀ F_c P_c,     F_eff = F + Fᵀ.
 ///
-/// **PITFALL (do not "fix"):** the Roothaan / Guest–Saunders /
-/// McWeeny–Diercksen coupling-coefficient families all converge to the SAME
-/// total energy (the energy functional is the coefficient-free Pople–Nesbet
-/// one) but produce DIFFERENT orbital energies — ε are convention-bound
-/// quantities. This engine pins the canonical (Guest–Saunders) convention;
-/// orbital energies are only ever compared under it.
+/// The Roothaan / Guest–Saunders / McWeeny–Diercksen coupling coefficients all converge to the SAME
+/// total energy (the Pople–Nesbet functional does not contain them) but give DIFFERENT orbital
+/// energies.
 ///
 /// Side products for the surrounding stages:
 ///   - the TRUE spin Focks are preserved into `F_alpha_uncoupled` /

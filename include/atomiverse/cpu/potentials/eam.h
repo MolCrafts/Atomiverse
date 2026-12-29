@@ -20,16 +20,9 @@ namespace ATV::cpu
 
 /// @brief Embedded-atom-method force style (single element, analytic Sutton-Chen).
 ///
-/// The first genuinely many-body potential in the engine, and deliberately so:
-/// it is the probe that establishes what a non-pairwise style needs from the
-/// Component / Neighbor / Comm layers.
-///
-/// **Why it is not a `Pair`.** `cpu::Pair` models `fpair(r^2)` — one scalar per
-/// separation — and marks `launch()`/`role()` `final`; `set_evaluator` is a singular
-/// slot. EAM's force on `i` depends on the *density* at `i` **and at every
-/// neighbour `j`**, so it is not expressible in that shape. It therefore follows
-/// the `CoulLong` precedent instead: a plain `Component + NeighborConsumer`,
-/// registered explicitly with `.on(md::Phase::force).add_ref(eam)`.
+/// The force on `i` depends on the *density* at `i` **and at every neighbour `j`**, so it is not a
+/// `cpu::Pair`, which returns one scalar per separation. It is a `Component + NeighborConsumer`,
+/// registered with `.on(md::Phase::force).add_ref(eam)`.
 ///
 /// **Two half-list passes, one launch.** Density contributions accumulate onto
 /// both pair endpoints, then reverse communication sums ghost contributions onto

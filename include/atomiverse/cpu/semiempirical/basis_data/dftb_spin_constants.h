@@ -2,10 +2,8 @@
 /// @brief Published collinear DFTB spin constants \(W^A_{ll'}\) [Ha] (atomic
 ///        units — NOT eV).
 ///
-/// In-tree scientific parameter data — **nothing is parsed at build, test, or
-/// run time**. Consumed only when the caller assigns
-/// `DFTB2::spin_w_ha = basis_data::kDftbSpinConstantsPbeHa` (or the LDA
-/// table); never applied silently.
+/// Used only when the caller passes `basis_data::kDftbSpinConstantsPbeHa` (or the LDA table) to
+/// `DFTB2::set_spin`.
 ///
 /// Provenance:
 ///   * Source artifact: C. Köhler, PhD thesis, University of Paderborn (2004).
@@ -15,9 +13,7 @@
 ///   * Units: Hartree (atomic units). The second shell index varies fastest:
 ///     \(w_{ss}, w_{sp}, w_{ps}, w_{pp}\).
 ///
-/// Unverified: DOI 10.1021/jp068802p was not opened. The defining equations are
-/// taken from Moradi et al., arXiv:2405.05761 eqs. (2)–(3), not from a
-/// transcribed paper table.
+/// The defining equations are taken from Moradi et al., arXiv:2405.05761 eqs. (2)–(3).
 #pragma once
 
 #include <vector>

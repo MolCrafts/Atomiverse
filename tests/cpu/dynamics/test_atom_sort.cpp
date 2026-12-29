@@ -154,12 +154,11 @@ TEST(AtomSort, NotifySortedRepublishesFrameTagIndex)
         EXPECT_EQ(index.at(f.span(kAtom_tag)[row]), row);
 }
 
-/// …and it must do so **without** a decomposition. `notify_sorted` used to
-/// early-return on `dd == nullptr` before touching the Frame index, so a
-/// pipeline with sorting on and no DD would have kept a map naming the
-/// pre-sort rows: no error, no NaN, every tag silently pointing at the wrong
-/// atom. Unreachable today (`DomainRuntime::allocate` always makes a `dd`) —
-/// which is precisely why it needs a gate rather than a comment.
+/// The Frame index must be refreshed **without** a decomposition too. If
+/// `notify_sorted` returned early on `dd == nullptr`, a run with sorting on and
+/// no DD would keep a map naming the pre-sort rows: no error, no NaN, every tag
+/// silently pointing at the wrong atom. `DomainRuntime::allocate` always makes a
+/// `dd`, so only this test covers the case.
 TEST(AtomSort, NotifySortedRepublishesFrameTagIndexWithoutDecomposition)
 {
     constexpr int n = 8;

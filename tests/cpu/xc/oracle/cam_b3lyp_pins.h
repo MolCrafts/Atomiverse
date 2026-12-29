@@ -1,4 +1,4 @@
-// Historical PySCF/libxc CAM-B3LYP pins. See cam_extremes.h for LibXC 7.2.2.
+// PySCF/libxc CAM-B3LYP pins. See cam_extremes.h for LibXC 7.2.2.
 #pragma once
 #include <array>
 namespace cam_b3lyp_pin

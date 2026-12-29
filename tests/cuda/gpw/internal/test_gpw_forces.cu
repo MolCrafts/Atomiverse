@@ -426,7 +426,7 @@ TEST(GpwForceWorkspace, EvaluateContractsSparseAoAndGridTermsFromDeviceState)
     ResidentTestStream execution;
     ResidentTestBuffers scientific;
     // A two-AO sparse grid with a derivative point outside the chi support.
-    // Its huge derivative value must be ignored by g2a, as in the old kernel.
+    // Its huge derivative value must be ignored by g2a.
     ATV::cpu::gpw::CompactBasisGrid cbg;
     ATV::cpu::gpw::CompactBasisGrid cbgd;
     cbg.npts = cbgd.npts = 8;
@@ -453,8 +453,8 @@ TEST(GpwForceWorkspace, EvaluateContractsSparseAoAndGridTermsFromDeviceState)
     auto* d_v_es = scientific.upload(v_es, execution.stream);
     GpwForceWorkspace workspace;
     workspace.build(resident_test_grid(), cbg, cbgd, owner, atoms, entries, {}, execution.stream);
-    // Host mirrors no longer contain usable science or even geometry. The
-    // force body must consume its immutable cold tables and device P/W/grids.
+    // Host mirrors are poisoned, geometry included. The force body must consume its
+    // immutable cold tables and device P/W/grids.
     const double poison = std::numeric_limits<double>::quiet_NaN();
     for (auto* host : {&P, &W, &veff, &v_es, &cbg.fv, &cbgd.fv})
         std::ranges::fill(*host, poison);
@@ -547,7 +547,7 @@ TEST(GpwForceWorkspace, EvaluateMatchesCoreOverlapEnergyDerivativeAndSkipsSelfPa
     GpwForceWorkspace workspace;
     workspace.build(resident_test_grid(), cbg, cbgd, {0}, std::vector<DeviceForceAtom>(2), {}, pairs, execution.stream);
     const auto geometry_bytes = workspace.geometry_bytes();
-    // Device force evaluation cannot use the old host pair geometry.
+    // Device force evaluation cannot use the host pair geometry.
     for (auto& pair : pairs)
     {
         pair.atom_a = pair.atom_b = -1;

@@ -56,7 +56,7 @@ namespace ATV::cpu
 namespace
 {
 
-// Distributed mesh bricks currently follow uniform fractional spatial cuts.
+// Distributed mesh bricks follow uniform fractional spatial cuts.
 // Check the replicated cut table locally before FFT setup or MPI collectives;
 // the explicit replicated mesh path has no such ownership constraint.
 void require_supported_mesh_partition(const cpu::Context& ctx)
@@ -1018,11 +1018,9 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
     fft_ranks_resolved_ = mesh_nprocs;
     bool use_brick_mpi = false;
 #ifdef ATV_HAS_MPI
-    // The brick family is the multi-rank default, with pencils on every rank:
-    // on the 20,048-atom GAFF PEO/LiTFSI melt (64³ mesh, EPYC 9965, 2026-11-27,
-    // 192 ranks) every rank ran 38.9 ns/day against 36.5 for 96 pencil ranks
-    // and 33.7 for 48. ATV_PPPM_ALLREDUCE=1 forces replicated, ATV_PPPM_BRICK=1
-    // forces the world brick arm (both debug-only).
+    // The brick family is the multi-rank default, with pencils on every rank. ATV_PPPM_ALLREDUCE=1
+    // forces
+    // replicated, ATV_PPPM_BRICK=1 forces the world brick arm (both debug-only).
     if (mpi && mesh_nprocs > 1 && dd->cart_comm != MPI_COMM_NULL &&
         ATV::detail::environment("ATV_PPPM_ALLREDUCE") == nullptr)
     {

@@ -1,30 +1,12 @@
 /// @file cpu/task/internal/potential_builders.h
 /// @brief Typed real-space params -> the components they mirror.
 ///
-/// `PairLJCut`, `PairCoulCut`, `CoulLong` and `PairLJCutCoulLong` have builders too
-/// (below): several setters construct them and must agree on the table form,
-/// the special-bond weights, the energy shift, the tail and the Coulomb
-/// constant. Of the widened catalogue only ONE style needs a builder: every
-/// other pair or bonded mirror hands its fields straight to a constructor, in declaration
-/// order, and a braced construction at the call site is the whole story there.
-/// `PairBornParams` is different because the wire cannot carry a vector of
-/// STRUCTS — its variable-length primitive is a length-prefixed run of one
-/// scalar type — so the Fumi-Tosi table (the per-type-pair
-/// Born-Mayer-Huggins parameterization of a molten salt: one row of
-/// A/ρ/σ/C/D per interacting element pair) crosses as PARALLEL VECTORS and has
-/// to be transposed back into `cpu::BornTypeCoeff` rows.
-///
-/// It is a NAMED function rather than a loop repeated at each call site — the
-/// tree's default is to keep a one-call-site block inline — because it has
-/// THREE call sites: the launcher replay's explicit binding and its
-/// categorical setter (`src/cpu/task/task_materializer.cpp`), plus the shared
-/// Python evaluator setter (`python/src/bindings/evaluator_setters.h`, which
-/// serves both `MD` and `Minimize`). A transposition that reached only some of
-/// them would put different coefficients on different paths while every one of
-/// them still ran.
-///
-/// `internal`, not public API: this is a params-mirror-to-component factory,
-/// which the public C++ surface does not have — a user constructs
+/// Used where several setters construct the same component and must agree on the table form, the
+/// special-bond weights, the energy shift, the tail and the Coulomb constant (`PairLJCut`,
+/// `PairCoulCut`, `CoulLong`, `PairLJCutCoulLong`), and for `PairBornParams`: the codec has no
+/// vector of
+/// structs, so its coefficient table crosses the wire as parallel vectors and is transposed back into
+/// `cpu::BornTypeCoeff` rows here. Other mirrors pass their fields directly to a constructor.
 /// `cpu::PairBorn` from the coefficient rows directly.
 #pragma once
 
@@ -47,15 +29,8 @@ namespace ATV::cpu::task::internal
 /// @brief Transpose the parallel-vector Born mirror into coefficient rows.
 ///
 /// Row `k` of the returned table is
-/// `{type_i[k], type_j[k], A[k], rho[k], sigma[k], C[k], D[k]}` — the field
-/// order of `cpu::BornTypeCoeff`, which is also the field order of the mirror,
-/// which is also the byte order the codec writes.
-///
-/// The seven vectors must all be the same length: they are one table seen
-/// column-wise, so a short one is a row whose coefficients were never supplied,
-/// and reading past it would silently key a Born-Mayer wall on whatever
-/// followed in memory. Refused here, at the transposition, rather than at
-/// `cpu::PairBorn`'s own validation, which sees only well-formed rows.
+/// `{type_i[k], type_j[k], A[k], rho[k], sigma[k], C[k], D[k]}`, the field order of
+/// `cpu::BornTypeCoeff`. The seven vectors must have the same length.
 ///
 /// Type keys are frame `kAtom_type` values as-is (the force-field type index,
 /// molpy `atoms.type_id`) and are not renumbered.

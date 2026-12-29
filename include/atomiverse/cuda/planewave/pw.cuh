@@ -1,14 +1,11 @@
 /// @file cuda/planewave/pw.cuh
 /// @brief cuda::pw::PW — concrete plane-wave DFT method (CUDA).
 ///
-/// The CUDA twin of `cpu::pw::PW` with the same parameters
-/// (`cpu::pw::PWParameters`): `Frame` is the only I/O currency, and the self-consistency loop is owned by
-/// this method object as `cuda::Driver<pw::Phase>`. Standalone and nested
-/// calls share the same staged SCF and its accepted device density.
+/// The CUDA twin of `cpu::pw::PW` with the same parameters (`cpu::pw::PWParameters`). The
+/// self-consistency loop is a `cuda::Driver<pw::Phase>`; standalone and nested calls share it.
 ///
-/// The device path is a strict subset of the CPU path. Settings the GPU
-/// cannot honour make `calc_energy()` throw with a how-to — the class never
-/// silently degrades to a different Hamiltonian. Supported today:
+/// The device path supports a subset of the CPU path; other settings make `calc_energy()` throw.
+/// Supported:
 /// restricted (nspin = 1) with fixed closed-shell occupations **or**
 /// metallic smearing (Fermi–Dirac / Gaussian / Methfessel–Paxton) and
 /// `XCType::LSDA` or PZ81 (resident Gamma Fermi-Dirac or fixed spin) or the PBE family (`PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`);

@@ -1352,8 +1352,7 @@ void DeviceDensity::prepare_spin_mix()
         "joint unmixed spin residual");
     check_cublas(cublasSetPointerMode(blas_, pointer_mode), "restore pointer mode");
 
-    // Preserve the previous total density for the existing energy bookkeeping;
-    // convergence now uses the independently cached joint spin norm.
+    // Keep the previous total density for the energy; convergence uses the joint spin norm.
     ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_G_old_, d_rho_G_, static_cast<size_t>(ng0_) * sizeof(cufftDoubleComplex),
                                    cudaMemcpyDeviceToDevice, stream_));
 }

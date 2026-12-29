@@ -415,40 +415,13 @@ void pbe_correlation(const DensityPowers& density, double sigma_aa, double sigma
     vsigma_ab = 2.0 * rho * dH_dsigma_total;
     vsigma_bb = rho * dH_dsigma_total;
 
-    // For v_rho: more complex — H depends on ρ through t, k_s, A, ec_lda, phi
-    // Use the identity for uniform scaling:
-    // v_c^σ = (ec_lda + H) - (r_s/3) d(ec_lda+H)/dr_s ∓ (ζ∓1) d(ec_lda+H)/dζ
-    // But this gets very involved. A simpler approach for correctness:
+    // With f_c = ρ (ec_lda + H), the potential is
+    //   dfc/dρ_σ = vc_lda_σ + H + ρ dH/dρ_σ   (at fixed σ's).
     //
-    // v^σ_c = vc_lda_σ + H + dH/dρ_σ (at fixed σ's)
-    //
-    // dH/dρ_α = (∂H/∂ρ)|_ζ * (∂ρ/∂ρ_α) + (∂H/∂ζ)|_ρ * (∂ζ/∂ρ_α)
-    //         + (∂H/∂ec_lda) * (∂ec_lda/∂ρ_α)
-    //
-    // This is still complex. For a robust first implementation:
-    // v_c^α = vc_lda_a + H - (σ_total / rho) * dH_dsigma_total
-    //         + correction terms...
-    //
-    // Actually, the simplest correct form for the KS potential contribution:
-    // The PBE correlation to the Fock matrix is handled via the grid integration.
-    // The key outputs for the grid assembly are:
-    //   vrho_α, vrho_β: partial derivatives of f_c w.r.t. ρ_α, ρ_β
-    //   vsigma_αα, vsigma_αβ, vsigma_ββ: partial derivatives w.r.t. σ's
-    //
-    // where f_c = ρ * ε_c(ρ_α, ρ_β, σ's).
-    //
-    // For the rho derivatives, we need d(ρ·(ec_lda + H))/dρ_α.
-    // = (ec_lda + H) + ρ * d(ec_lda + H)/dρ_α
-    // The LDA part gives vc_lda_a = d(ρ·ec_lda)/dρ_α.
-    // So we need: vc_lda_a + H + ρ * dH/dρ_α.
-    //
-    // For numerical stability and correctness, compute dH/drho_a and dH/drho_b
-    // using direct per-spin derivatives. We avoid computing dphi/dzeta, which
-    // diverges at full polarization (zeta = +/-1), by computing dphi/drho_sigma
-    // directly with a zeta threshold.
-    //
-    // phi = [(1+zeta)^{2/3} + (1-zeta)^{2/3}]/2
-    // Define za = 1+zeta = 2*rho_a/rho, zb = 1-zeta = 2*rho_b/rho.
+    // dH/dρ_σ uses dphi/dρ_σ directly, because dphi/dzeta diverges at full polarization
+    // (zeta = +/-1):
+    //   phi = [(1+zeta)^{2/3} + (1-zeta)^{2/3}]/2,
+    //   za = 1+zeta = 2*rho_a/rho,  zb = 1-zeta = 2*rho_b/rho.
     // When za or zb < zeta_threshold, that term's derivative is clamped to 0.
 
     static constexpr double kZetaThreshold = 2.2204460492503131e-16; // DBL_EPSILON
@@ -457,8 +430,7 @@ void pbe_correlation(const DensityPowers& density, double sigma_aa, double sigma
     // dzeta/drho_a = (1-zeta)/rho = zb/rho
     // dzeta/drho_b = -(1+zeta)/rho = -za/rho
     //
-    // dphi/dzeta = (1/3)*[za^{-1/3} - zb^{-1/3}] / ... but we don't compute this.
-    // Instead: dphi/drho_sigma = sum of per-term derivatives
+    // dphi/drho_sigma is the sum of the derivatives of the two terms:
     //   d/drho_a [(1+zeta)^{2/3}] / 2 = (2/3)(1+zeta)^{-1/3} * (dzeta/drho_a) / 2
     //                                   = (1/3)*za^{-1/3} * zb/rho  [if za > threshold]
     //   d/drho_a [(1-zeta)^{2/3}] / 2 = (2/3)(1-zeta)^{-1/3} * (-dzeta/drho_a) / 2
@@ -473,12 +445,6 @@ void pbe_correlation(const DensityPowers& density, double sigma_aa, double sigma
         double term_a_da = (za > kZetaThreshold) ? (1.0 / 3.0) * (1.0 / za13) * zb / rho : 0.0;
         double term_b_da = (zb > kZetaThreshold) ? -(1.0 / 3.0) * zb23 / rho : 0.0;
         dphi_drho_a = term_a_da + term_b_da;
-
-        // Correction: re-derive term_b_da properly.
-        // d/drho_a [(1-zeta)^{2/3}] = (2/3)(1-zeta)^{-1/3} * d(1-zeta)/drho_a
-        //   d(1-zeta)/drho_a = -dzeta/drho_a = -zb/rho
-        // So d/drho_a [(1-zeta)^{2/3}] = (2/3)*zb^{-1/3}*(-zb/rho) = -(2/3)*zb^{2/3}/rho
-        // Then /2 for phi: -(1/3)*zb^{2/3}/rho  -- this matches above.
 
         double term_a_db = (za > kZetaThreshold) ? -(1.0 / 3.0) * za23 / rho : 0.0;
         double term_b_db = (zb > kZetaThreshold) ? (1.0 / 3.0) * (1.0 / zb13) * za / rho : 0.0;

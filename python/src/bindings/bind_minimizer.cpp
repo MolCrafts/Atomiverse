@@ -11,11 +11,8 @@
 ///   opt.build(); opt.run(frame, max_iter);
 /// @endcode
 ///
-/// The evaluator setters are spelled exactly as `bind_md.cpp` spells them —
-/// one typed `set_evaluator_*` per component type — because both facades read
-/// ONE dispatch table (`atomiverse/_dispatch.py`), and a table entry is a
-/// method NAME. A force source is a force source: whatever drives MD drives a
-/// geometry optimization.
+/// The evaluator setters have the names of `bind_md.cpp`: both facades read one dispatch table
+/// (`atomiverse/_dispatch.py`).
 
 #ifdef ATV_HAS_PATH
 #include "bind_eigenvector_following.h"
@@ -149,16 +146,9 @@ struct MinimizeHandle
 
     /// @brief Refuse a configuration change once the driver has run.
     ///
-    /// `Driver::build()` consumes its pending registrations, so the execution
-    /// plan is compiled exactly once and a setter called after the first
-    /// `run()` cannot reach it: it is either silently dropped or detonates the
-    /// next `run()` with a component-validation error naming the wrong
-    /// culprit. Same guard, same wording as `MdHandle::require_configurable_`
-    /// and `bind_mc.cpp`'s.
-    ///
-    /// Re-RUNNING stays legal — `cpu::minimizer::Minimize` is re-runnable by
-    /// contract (each `run()` is a complete optimization), and chunked
-    /// optimization is the normal way to interleave analysis.
+    /// `Driver::build()` compiles the plan once from the pending registrations, so a setter called
+    /// after the first `run()` cannot reach it. Same guard as `MdHandle::require_configurable_`.
+    /// Calling `run()` again is allowed: each call is a complete optimization.
     ///
     /// @param setter Name of the setter being refused, for the message.
     /// @throws std::runtime_error once `run()` has completed.
@@ -373,24 +363,13 @@ struct MinimizeHandle
 
     /// @brief Reject a chargeless frame before an electrostatic run starts.
     ///
-    /// Same guard, same rationale as `MdHandle::require_charge_column`
-    /// (`bind_md.cpp`), because both handles take the same eighteen sources:
-    /// `charge` is an *optional* per-atom column at the C++ boundary, and
-    /// `cpu::from_molpy` zero-fills an absent one, so past that point a
-    /// forgotten charge column is indistinguishable from a deliberately
-    /// neutral system — the optimization converges instantly on a Hamiltonian
-    /// with no electrostatics in it. The molpy Frame is the last place the
-    /// absence is visible, so the refusal happens here, with a how-to.
+    /// See `MdHandle::require_charge_column` (`bind_md.cpp`): `cpu::from_molpy` zero-fills an absent
+    /// `charge` column, so its absence is only visible on the molpy Frame. An explicit zero `charge`
+    /// column passes.
     ///
-    /// Intentional zeros stay expressible: insert an explicit zero `charge`
-    /// column and the check passes.
-    ///
-    /// Both registration paths count. The mirror is the whole story on the MD
-    /// side, but `MinimizeComponentParams` carries no Coulomb alternative, so
-    /// every electrostatic evaluator bound here lands in `unmirrored` and is
-    /// remembered by `unmirrored_coulomb` instead — a CoulLong the launcher
-    /// would refuse must still trip this guard on the serial path, which is
-    /// the path that actually ran it.
+    /// `MinimizeComponentParams` has no Coulomb alternative, so an electrostatic evaluator bound
+    /// here is
+    /// recorded by `unmirrored_coulomb`.
     ///
     /// @param frame Borrowed molpy Frame about to be optimized.
     /// @throws std::runtime_error when a Coulomb evaluator is registered and

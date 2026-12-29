@@ -103,8 +103,7 @@ struct CommBuffers
     /// Buffers and requests are `this`. For each index `s` the recv and
     /// send callables may invoke `post(buf, nbytes, proc, tag)` zero or
     /// more times; a zero-byte or `MPI_PROC_NULL` post is a skip. After
-    /// every index has filled, `Waitall`. MPI_BYTE throughout — a count
-    /// handshake posts `sizeof(int)` bytes. No configuration struct.
+    /// every index has filled, `Waitall`. Counts are in bytes (MPI_BYTE).
     ///
     /// @param comm Cartesian communicator.
     /// @param begin Inclusive first index of this round.
@@ -186,21 +185,15 @@ inline void pack_to(std::vector<std::byte>& buf, const Frame& frame, const PackP
 // whose `dim` coordinate falls outside [sublo, subhi) are shipped to the lo/hi
 // FACE NEIGHBOR; the loop forwards multi-subdomain movers (and the rare PBC
 // wrap-around atom) one hop per round until no rank holds an in-flight atom.
-// Uses only nearest-neighbor point-to-point + one single-int Allreduce per
-// round — O(1) point-to-point + O(log P) reduce fabric state, versus
-// MPI_Alltoallv's O(world) per-peer state that made AV's cross-node RSS blow up
-// (measured at 1024 ranks). The driver wraps positions into [0, L) before
-// exchange, so a raw coord-vs-slab compare matches
+// Only nearest-neighbor point-to-point plus one single-int Allreduce per round, so the state per
+// rank does not grow with the number of ranks as with MPI_Alltoallv. The driver wraps positions
+// into [0, L) before the exchange, so comparing a raw coordinate with the slab matches
 // DomainDecomposition::owner_of exactly.
 //
-// Round shape: the first round is **unconditional**. The Allreduce here only
-// decides whether a *further* hop is owed, and it tests
-// received-and-still-out-of-slab rather than "anyone sent something": a rank
-// that received only atoms that landed in-slab is done, which is the common
-// case and is what keeps the usual dim at ONE Allreduce. Both count and payload
-// exchanges are nonblocking pairs — the lo-going and hi-going streams have no
-// ordering between them, and two blocking Sendrecvs in a row cost two
-// serialized round trips where one Waitall costs one.
+// The first round is unconditional. The Allreduce decides whether a further hop is needed: it
+// tests for atoms received and still out of the slab, so the usual case needs one Allreduce per
+// axis. Count and payload are exchanged with nonblocking pairs: the lo-going and hi-going streams
+// have no order between them.
 void exchange_along_dim(Frame& frame, md::mpi::DomainDecomposition* dd, int dim, std::size_t payload_bytes,
                         PackPlan& plan, CommBuffers& bufs)
 {
@@ -348,9 +341,7 @@ void exchange_along_dim(Frame& frame, md::mpi::DomainDecomposition* dd, int dim,
 
 /// @brief Gather one swap's send list onto the wire.
 ///
-/// The `full_rebuild` branch is gone: it used to pick `pack_border` vs
-/// `pack_comm`, and the plan now carries its own kind. The caller passes
-/// whichever plan the pass is running on and the wire follows.
+/// The plan carries its kind (border rebuild or refresh); the wire format follows it.
 void pack_forward_for_swap(const Frame& frame, const Swap& swap, const PackPlan& plan, std::vector<std::byte>& buffer)
 {
     const auto& list = swap.sendlist;
@@ -780,16 +771,12 @@ void CommBrick::forward_comm(const cpu::LaunchContext& ctx)
     const std::size_t row_bytes = forward_plan.bytes(1);
 #endif
 
-    // One swap at a time on tag 0: standing receive, pack, blocking `MPI_Send`,
-    // wait — no send-side `Isend`/`Waitall` (that Waitall was the measured Comm
-    // wall at 256 ranks).
+    // One swap at a time on tag 0: standing receive, pack, blocking `MPI_Send`, wait. A send-side
+    // `Isend`/`Waitall` is slower at high rank counts.
     //
-    // Tag 0 is legal because `Swap::recvproc` is the OPPOSITE face's
-    // neighbour: a swap ships one way and hears back from the other, so
-    // both ranks' swap `s` are each other's partner and exactly one message
-    // is in flight per pair per swap — at `dims[d] == 2`, where both faces
-    // address the same rank, the two swaps are still separated by running
-    // them in order.
+    // Tag 0 is legal because `Swap::recvproc` is the opposite face's neighbour: exactly one message is
+    // in flight per pair and swap. At `dims[d] == 2`, where both faces address the same rank, the two
+    // swaps are separated by running them in order.
     for (int s = 0; s < nswap; ++s)
     {
         const Swap& swap = swaps_[s];
@@ -999,12 +986,9 @@ void CommBrick::exchange([[maybe_unused]] const cpu::LaunchContext& ctx)
         }
     }
 
-    // One reduction answers both questions this path used to ask separately:
-    // does anyone have an atom to home, and how wide is the widest native
-    // row on any rank. `MPI_MAX` over a 0/1 flag is the `MPI_LOR` it
-    // replaces, and the row width has to be current — a rank whose topology
-    // capacity grew must widen everyone's uniform payload stride — so it
-    // rides here rather than being cached.
+    // One reduction for two questions: does any rank have an atom to send, and how wide is the
+    // widest native row. The row width must be current, because a rank whose topology capacity grew
+    // must widen the payload stride of every rank.
     const std::uint64_t probe[2] = {static_cast<std::uint64_t>(any_local),
                                     static_cast<std::uint64_t>(plan.max_row_bytes())};
     std::uint64_t reduced[2] = {};

@@ -1,10 +1,8 @@
 /// @file cpu/scf/rys_eri.h
 /// @brief Native Rys-quadrature electron repulsion integrals.
 ///
-/// This engine evaluates two-electron integrals (ab|cd) over contracted
-/// Cartesian Gaussians by Rys quadrature with a two-dimensional vertical and a
-/// horizontal recurrence. It is the production ERI path in native_integrals.cpp
-/// for all s/p/d/f/g shells (l <= 4).
+/// Evaluates two-electron integrals (ab|cd) over contracted Cartesian Gaussians, s/p/d/f/g shells
+/// (l <= 4), by Rys quadrature with a two-dimensional vertical and a horizontal recurrence.
 ///
 /// Data flow per shell quartet (A B | C D):
 ///   1. For each primitive-pair quartet (p,q,r,s):

@@ -63,16 +63,13 @@ class HamiltonianBuilder
     /// @param n_radial   Radial grid points per atom (SG0 only).
     /// @param n_angular  Angular grid points per atom (SG0 only).
     /// @param fixed_grid Optional external grid (KS only; not owned).
-    /// @param ri         Density-fitting mode; `RI::None` (default) keeps
-    ///                   the exact-ERI path bit-identical. Non-None builds
-    ///                   the `internal::DensityFitting` workspace over the
-    ///                   method's Cartesian shells (this seam is reused by
-    ///                   the CFMM link).
+    /// @param ri         Density-fitting mode; `RI::None` (default) uses exact ERIs. Otherwise
+    ///   builds the
+    ///                  `internal::DensityFitting` workspace over the method's Cartesian shells.
     /// @param aux_basis  Auxiliary basis for the fit (ignored when
     ///                   `ri == RI::None`); an element without a table row
-    ///                   throws — no fallback.
-    /// @param coulomb    J-matrix algorithm (`Coulomb::Direct` default =
-    ///                   bit-identical vacuum path). `Coulomb::CFMM` builds
+    ///                   throws.
+    /// @param coulomb    J-matrix algorithm (default `Coulomb::Direct`). `Coulomb::CFMM` builds
     ///                   the `internal::CfmmJ` workspace; combining CFMM with
     ///                   `ri != RI::None` throws (J route is exclusive).
     /// @param cfmm_order Multipole truncation order p for CFMM (default 10).

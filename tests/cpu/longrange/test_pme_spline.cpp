@@ -3,8 +3,7 @@
 ///        `good_fft_size`, `bspline`, `spline_moduli` and
 ///        `pme_fill_atom_splines`.
 ///
-/// Expected values pinned to the pre-refactor anonymous-namespace helpers.
-/// No Frame/Component/MPI/FFTW.
+/// Expected values are frozen pins. No Frame/Component/MPI/FFTW.
 
 #include <gtest/gtest.h>
 
@@ -30,7 +29,7 @@ TEST(PmeSpline, GoodFftSizeIsAtLeastFour)
 
 TEST(PmeSpline, GoodFftSizeIsNextSmoothNumber)
 {
-    // Pre-refactor pins: smallest m ≥ n factorising into {2,3,5,7}.
+    // Smallest m ≥ n factorising into {2,3,5,7}.
     EXPECT_EQ(good_fft_size(11), 12);
     EXPECT_EQ(good_fft_size(13), 14);
     EXPECT_EQ(good_fft_size(15), 15);
@@ -60,8 +59,7 @@ TEST(PmeSpline, BsplineIsPartitionOfUnity)
 TEST(PmeSpline, BsplineOfOrderFourMatchesEssmannAppendix)
 {
     // Order-4 cardinal B-spline at frac=0: fill_bspline returns
-    // [M_4(1), M_4(2), M_4(3), 0] = [1/6, 4/6, 1/6, 0] (Essmann appendix /
-    // pre-refactor pin).
+    // [M_4(1), M_4(2), M_4(3), 0] = [1/6, 4/6, 1/6, 0] (Essmann appendix).
     double th[4];
     double dth[4];
     bspline(0.0, 4, th, dth);
@@ -79,14 +77,14 @@ TEST(PmeSpline, SplineModuliRepairsEvenOrderZeros)
     ASSERT_EQ(mod.size(), 8u);
     for (double m : mod)
         EXPECT_GT(m, 0.0);
-    // Pre-refactor pin for K=8, order=4, zero mode and Nyquist.
+    // Frozen pin for K=8, order=4, zero mode and Nyquist.
     EXPECT_NEAR(mod[0], 1.0, 1e-12); // |Σ M_4(k)|⁻² at m=0
-    EXPECT_NEAR(mod[4], 9.0, 1e-12); // pin from pre-refactor spline_moduli
+    EXPECT_NEAR(mod[4], 9.0, 1e-12); // frozen pin
 }
 
 TEST(PmeSpline, SplineModuliZeroModeIsInverseSquaredSplineSum)
 {
-    // Pre-refactor pin: |b(0)|⁻² for order 6, K=16.
+    // Frozen pin: |b(0)|⁻² for order 6, K=16.
     // M_6 values at integers → sr = Σ data[k], si=0 → mod[0] = 1/sr².
     auto mod = spline_moduli(/*K=*/16, /*n=*/6);
     ASSERT_EQ(mod.size(), 16u);

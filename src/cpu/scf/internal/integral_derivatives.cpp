@@ -116,40 +116,10 @@ void nuclear_deriv_prim_center_general(const int a_ang[3], const int b_ang[3], d
 
 /// @brief Derivative of nuclear attraction w.r.t. nuclear position C.
 ///
-/// The nucleus C appears in the Coulomb potential |r-C|^{-1}.
-/// d/dC_d V(a,b;C) is computed by finite difference of the McMurchie-Davidson
-/// R integrals w.r.t. C. Equivalently:
-///   d/dC_d V = -d/dP_d V (for the P-C dependence only, keeping K_AB constant)
-///
-/// For the McMurchie-Davidson scheme:
-///   V = (2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] R^0_{tuv}(P-C)
-///
-/// d/dC_d only affects R^0_{tuv} via its PC dependence:
-///   dR^0_{tuv}/dC_d = -dR^0_{tuv}/dPC_d = -(R^0_{t+delta_dx, u+delta_dy, v+delta_dz})
-///     at next order = -R^0 with shifted index
-///
-/// Actually, the simplest correct approach: dV/dC_d = -dV/dP_d (for R dependence).
-/// But dV/dP_d acts on both E and R. For the nuclear derivative w.r.t. C:
-///   dV/dC_d = -(2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] * dR^0_{tuv}/dPC_d
-/// where dR^0_{tuv}/dPC_d = R^0_{t+delta_dx, u+delta_dy, v+delta_dz} (at the bumped index).
-///
-/// More precisely: R^0_{tuv} depends on PC, and the derivative is:
-///   dR^0_{0,0,0}/dPC_d = R^1_{1_d, 0, 0} (via the downward recurrence)
-///   But since we build R^0 from R^m, a cleaner way is:
-///     dR^0_{tuv}/dC_d = -R^0_{t+delta_d(x), u+delta_d(y), v+delta_d(z)}  -- NO, this is wrong.
-///
-/// The correct way: from dV_pq^C/dC_d, the result is:
-///   dV/dC_d = (2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] * R^0_{t+delta_dx, u+delta_dy, v+delta_dz}
-/// where delta_dx = (d==0), etc. This comes from differentiating the Hermite Coulomb integral
-/// R^0_{tuv}(T) w.r.t. C_d.
-///
-/// Actually, the simplest and most correct formula uses translational invariance:
-/// For a two-center integral V^C_ab summed over C:
-///   d(total V)/dC_d = (contribution from C as a Gaussian center if C hosts a shell)
-///                   + (contribution from C as a nuclear charge center)
-///
-/// The nuclear contribution dV_pq^C/dC_d has already been derived. We compute it
-/// via a direct formula using Boys functions.
+/// The integral depends on A, B and C only through differences, so by translational invariance
+///   dV/dC_d = -(dV/dA_d + dV/dB_d),
+/// with both center derivatives from the angular-momentum raising formula. The -Z_C prefactor is not
+/// included.
 void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3], double alpha_a, const double A[3],
                                     double alpha_b, const double B[3], const double C[3], double dV_dC[3])
 {
@@ -169,35 +139,6 @@ void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3], doub
         PB[dd] = P[dd] - B[dd];
         PC[dd] = P[dd] - C[dd];
     }
-
-    // The derivative dV/dC_d of the McMurchie-Davidson nuclear integral
-    // w.r.t. nuclear position C is obtained by differentiating R^0_{tuv}:
-    //   dR^0_{tuv}/dC_d = -dR^0_{tuv}/dPC_d
-    // where dR^0_{tuv}/dPC_d involves the next-order R integrals.
-    //
-    // For the complete integral:
-    //   V = (2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] R^0_{tuv}
-    //
-    //   dV/dC_d = -(2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] R^0_{t+d_x, u+d_y, v+d_z}
-    //   where d_x = (d==0), d_y = (d==1), d_z = (d==2).
-    //
-    // This requires R^0 built to one higher order in direction d.
-    // We implement this by evaluating V with a bumped angular momentum
-    // on a fictitious direction, using the identity:
-    //   dV/dC_d = -(2pi/gamma) K_AB sum_{tuv} E[t]E[u]E[v] R^0_{t+d_x, u+d_y, v+d_z}
-    //
-    // This equals: -V_prim(a_ang, b_ang + delta_d) evaluated with
-    //   modified E coefficients for the b side... Actually this is not quite right.
-    //
-    // Simpler: just use the translational invariance of the total integral.
-    // For a given nucleus C:
-    //   d/dA_d V_C + d/dB_d V_C + d/dC_d V_C = 0  (translational invariance)
-    // so:
-    //   d/dC_d V_C = -(d/dA_d V_C + d/dB_d V_C)
-    //
-    // d/dA_d V_C uses angular momentum raising on center A.
-    // d/dB_d V_C uses angular momentum raising on center B.
-    // This is the cleanest approach.
 
     // Compute d/dA_d V_C (raising on center A)
     double dV_dA[3];
@@ -594,7 +535,7 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack)
 }
 
 // ═════════════════════════════════════════════════════════════════════
-// Second derivatives (hf-capability-gaps-13-cphf)
+// Second derivatives
 //
 // Double application of the angular-momentum raising formula on the
 // shared primitive kernels. Raise budget: at most +2 in total across the

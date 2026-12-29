@@ -1,58 +1,31 @@
 /// @file cpu/driver/driver.h
-/// @brief cpu::Driver — a loop node: stages + plan + criteria. **Not a category.**
+/// @brief cpu::Driver — a loop node: stages, plan and criteria.
 ///
-/// ## There is no category any more
+/// A Driver is a typed phase sequence (an enum) whose Plan binds nodes to the stages, an iteration
+/// over the stages, and a termination decided by criteria. `MD`, `Minimize`, `MC`, `Evaluate`,
+/// `Hessian` and `PathDriver` are presets: classes whose constructor attaches the default criterion
+/// and infrastructure of one kind of run (`Minimize` attaches `ForceConverged`, `MC` attaches
+/// `Metropolis`). A user can override each of these.
 ///
-/// There used to be six classes here — `EvaluateDriver`, `DynamicsDriver`,
-/// `OptimizeDriver`, `ResponseDriver`, `SamplingDriver`, `PathDriver` — one per "task
-/// type", and they differed from one another by an `if`. Evaluate ran one pass. Dynamics
-/// ran a budget. Optimize stopped on convergence. Sampling ran trials and kept or
-/// discarded each. Every new method demanded a seventh, and no user could write an
-/// eighth, because "when do we stop" was a private `if` inside a driver class.
+/// Two policy slots:
 ///
-/// Stripped to the bone, a Driver is only three things:
-///
-///   1. **Stages**      — a typed phase sequence (an enum); the Plan binds nodes to it.
-///   2. **Iteration**   — walk the stages, repeatedly.
-///   3. **Termination** — when to stop.
-///
-/// (3) was the one welded into the class hierarchy, and it is the only thing the six
-/// classes disagreed about. Take it out and hand it to a policy object, and there is
-/// nothing left for a category to be. So:
-///
-/// @code
-///   Driver<PhaseEnum, DeviceTag>      ← plan / dispatch primitive (core/driver_template.h)
-///     └─ cpu::Driver<PhaseEnum>    ← THE loop node             (this file)
-///          └─ {MD, Minimize, MC, Evaluate, Hessian, PathDriver}   ← presets
-/// @endcode
-///
-/// Four levels became two. A **preset** is not an architectural layer: it is a class
-/// whose *constructor* attaches the default criterion and infrastructure that a given
-/// kind of run wants (`Minimize` attaches `ForceConverged`, `MC` attaches `Metropolis`).
-/// It contributes defaults, not semantics, and a user can override every one of them.
-///
-/// ## The two policy slots
-///
-/// Both are user-definable, and they are orthogonal:
-///
-///   - `Criterion`     — *should the loop stop?*      `add_criterion(…)`, plural,
+///   - `Criterion`     — should the loop stop?      `add_criterion(…)`, plural,
 ///                       all requirements for success; any Stop aborts.
 ///                       A Component the driver polls. @see component/criterion.h
-///   - `OutcomePolicy` — *does this iteration count?* `set_outcome(…)`, singular.
+///   - `OutcomePolicy` — does this iteration count? `set_outcome(…)`, singular.
 ///                       @see outcome_policy.h
 ///
-/// ## What this class provides
+/// This class provides:
 ///
 ///   1. `build()` — installs infrastructure, then validates the component set.
 ///   2. The loop primitives every preset composes its `run()` from: `setup_pass`,
 ///      `step_once`, `poll_criteria_`, `teardown_pass`, plus the continuation
 ///      machinery (`begin_run_` / `flush_live_`) that MD and MC share.
-///   3. **This loop's own** `IterationStatus` + `ConvergenceMetrics` — owned here,
-///      borrowed by the Context. A nested loop cannot reach the loop above it.
+///   3. This loop's own `IterationStatus` and `ConvergenceMetrics`, borrowed by the Context.
 ///      @see LoopServices.
-///   4. The MPI contract: a criterion's verdict is all-reduced by the driver, once, so a
-///      criterion author never has to think about ranks disagreeing on when to stop.
-///   5. The categorical setter API (`set_evaluator` / `set_neighbor` / …
+///   4. The reduction of the criteria's verdicts over the ranks.
+///   5. The categorical setters (`set_evaluator` / `set_neighbor` / …
+///      `set_thermo`) and `on(phase).add`.
 ///      `set_thermo`). Plan primitive is only `on(phase).add`.
 #pragma once
 #include "atomiverse/cpu/units/frame.h"
@@ -300,15 +273,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         compile_physical_contract_();
         validate_long_range_contract_();
         validate_components();
-        // Capture Constraint components from the live mount table. Plan is a
-        // snapshot of that table; `pending_` is no longer cleared by Base::build().
-        // The count itself still has to wait for setup_pass, because
-        // it depends on the frame, which is not bound yet.
-        // Dedup by pointer: `for_each_pending` walks BINDINGS, not unique components,
-        // and FixRattle declares three (snapshot / positions / velocities). Counting
-        // it once per binding tripled the constraint count and made the driver throw
-        // "no degrees of freedom left" on a perfectly ordinary water box.
-        // `Backend::collect_component_memory` dedups the same way, for the same reason.
+        // Capture the Constraint components from the live mount table. The count itself waits for
+        // setup_pass, because it depends on the frame. Dedup by pointer: `for_each_pending` walks
+        // bindings,
+        // and one component can have several (FixRattle has three).
         refresh_constraints_();
         Base::build();
         this->plan_.lifecycle_only.assign(criteria_.begin(), criteria_.end());
@@ -329,15 +297,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
 
     /// @brief Cap the OpenMP thread count for this driver.
     ///
-    /// The engine otherwise takes whatever `omp_get_max_threads()` reports, which on a
-    /// fat node is every core — and for a small system the fork/join overhead then
-    /// dwarfs the physics by orders of magnitude. Measured on a 24-atom rigid-water
-    /// test on a 48-core node: 3974 ms at 48 threads, 5 ms at 4, 2 ms at 1. The
-    /// physics costs microseconds; the threads cost seconds.
-    ///
-    /// Until now the only way out was the `OMP_NUM_THREADS` environment variable, which
-    /// an in-process consumer (a library user, a test, a regression case) cannot set for
-    /// itself after startup. Call before `build()`.
+    /// The default is `omp_get_max_threads()`. For a small system on a node with many cores the
+    /// fork/join
+    /// overhead then exceeds the work by orders of magnitude. Call before `build()`.
     ///
     /// @param n Thread count; values < 1 are ignored.
     void set_threads(int n)
@@ -376,7 +338,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     }
 
     /// @brief Run serially on a full-replica frame even under multi-rank
-    /// MPI (Backend::set_serial_on_replica passthrough): the Backend skips
+    /// MPI (Runtime::set_serial_on_replica): the Runtime skips
     /// DD topology, so `set_frame` never partitions. For molecular
     /// whole-system evaluators (AM1/SCF/PW single points). Call before
     /// `build()`.
@@ -807,7 +769,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     /// @brief Poll on a BORROWED runtime — the nested form.
     ///
     /// A sub-driver has no `backend_` of its own (it runs on its parent's Runtime), so
-    /// the frame and Context are passed in rather than reached through a Backend this
+    /// the frame and Context are passed in rather than reached through a Runtime this
     /// node does not have. @see run_nested
     ///
     /// @param iteration Index of the iteration just completed.
@@ -969,23 +931,13 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         return needed;
     }
 
-    /// @brief Run this loop on a BORROWED Runtime — the nested entry point.
+    /// @brief Run this loop on a borrowed Runtime — the nested entry point.
     ///
-    /// The child does not own a Backend. It executes its own Plan on its parent's, so
-    /// there is no second Backend, no second Context, no rebuilt domain decomposition and
-    /// no re-bound frame — one Runtime, however deep the tree.
-    ///
-    /// ## The structural fix, in three lines
-    ///
-    /// It saves the parent's `ctx.loop`, points the Context at ITS OWN status + metrics,
-    /// and restores the parent's on exit. So while the child runs, a component that
-    /// writes convergence writes the CHILD's — and when the child converges, the verdict
-    /// lands on the child's `IterationStatus`, which the parent's loop never reads.
-    ///
-    /// **An inner loop cannot stop its enclosing loop.** Not a rule to remember: there is
-    /// no pointer from here to there. That bug shipped twice (probe 2: LBFGS wrote
-    /// `converged` unconditionally; probe 3: so the first converged NEB image would have
-    /// stopped the whole band) and this is what makes it unwritable.
+    /// The child executes its own Plan on its parent's Runtime: no second Context, domain
+    /// decomposition or
+    /// frame binding. It points `ctx.loop` at its own status and metrics and restores the parent's
+    /// on exit,
+    /// so an inner loop cannot stop its enclosing loop.
     ///
     /// @param ctx The Runtime's Context, borrowed for the duration of this loop.
     /// @param frame The system state, borrowed.
@@ -1155,16 +1107,11 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     /// `opt.add_criterion(ForceConverged{0.01});`
     /// `sim.add_criterion(StopOnNaN{});  sim.add_criterion(StopWhenTooHot{2000});`
     ///
-    /// This is the seam that used to be a class hierarchy — twice. @see
-    /// cpu/component/criterion.h
-    ///
-    /// One ownership, two registrations: the driver OWNS the moved-in criterion,
-    /// and it (1) enters the per-iteration polling list and (2) — only if the
-    /// criterion declares phase bindings (`default_bindings()` non-empty, e.g. an
-    /// `ScfConverged` that binds `check` to measure) — is ALSO borrowed into the
-    /// Plan via `add_ref` so its stage runs. A verdict-only criterion (no bindings,
-    /// the common case) is polled without a scheduled launch, but still participates
-    /// in Plan build/destroy. @see poll_criteria_
+    /// The driver owns the moved-in criterion and polls it every iteration. If the criterion declares
+    /// phase bindings (`default_bindings()` non-empty, e.g. an `ScfConverged` that binds `check` to
+    /// measure), it is also borrowed into the Plan via `add_ref`, so that its stage runs. A criterion
+    /// without bindings still takes part in Plan build/destroy. @see poll_criteria_
+    /// @see cpu/component/criterion.h
     ///
     /// @tparam C A cpu::Criterion subclass (rvalue only; use `add_criterion_ref`
     ///         to borrow).
@@ -1262,7 +1209,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     // A singular slot holds one component. A re-call with a component of the
     // same name replaces the mounted one; another name is refused.
 
-    /// @brief Backend side of unmounting `c`: destroy it if a live run built
+    /// @brief Runtime side of unmounting `c`: destroy it if a live run built
     ///        it, and drop it as a criterion.
     void release_mounted_(cpu::Component* c)
     {
@@ -1643,17 +1590,13 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
 
     void negotiate_timestep_(const units::UnitSystem* prepared = nullptr)
     {
-        // ── The nuclear timestep is single-sourced from the integrator ────
+        // ── The integrator gives the nuclear timestep ────
         //
-        // The integrator owns the clock. Anything that must advance on the
-        // SAME clock — a Car-Parrinello electronic propagator, an
-        // extended-Lagrangian density — used to re-declare `dt` as its own
-        // member, and "must match the nuclear dt" was a docs-only contract: no
-        // runtime check was even possible, so a typo bought a silently wrong
-        // trajectory instead of an error. The dt is published by a
-        // `TimestepProvider` and pushed here, when the live contract is compiled
-        // — i.e. strictly before any component `build()` — so a consumer can
-        // already validate it in its own build.
+        // A `TimestepProvider` publishes the dt; it is pushed here to every component that must
+        // advance on
+        // the same clock (a Car-Parrinello electronic propagator, an extended-Lagrangian density),
+        // before any
+        // component `build()`, so that a consumer can validate it there.
         struct PublishedDt
         {
             std::string owner;
@@ -1689,15 +1632,11 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             }
         }
 
-        // Collect the consumers BEFORE validating anything: whether the
-        // published dt must be *usable* is a question only a consumer can ask.
-        // A run with no consumer never reads the value — the shipped
-        // energy-only MPI harnesses register `VelocityVerlet{0.0}` purely to
-        // satisfy MD's Integrator requirement and deliberately move nothing —
-        // so rejecting dt = 0 there would fail a setup that is, for that run,
-        // entirely well defined. The CONFLICT check above is different in kind
-        // and stays unconditional: two clocks are ambiguous whether or not
-        // anybody reads them.
+        // Collect the consumers first: whether the published dt is usable only matters to a
+        // consumer. A run
+        // without one may register `VelocityVerlet{0.0}`. The conflict check above is
+        // unconditional: two
+        // clocks are ambiguous whether or not anybody reads them.
         struct PendingConsumer
         {
             cpu::TimestepConsumer* consumer{};
@@ -1883,7 +1822,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     cpu::Runtime* attached_runtime_ = nullptr; ///< Borrowed parent, never owned.
     // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
-    bool live_ = false; ///< Backend live between first run() and teardown.
+    bool live_ = false; ///< Runtime live between first run() and teardown.
     // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it
     BigInt step_counter_ = 0; ///< Cumulative step index across run() calls.
     // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it

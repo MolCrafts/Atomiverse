@@ -9,9 +9,8 @@
 /// every count (with N > 1 the replica has MPI peers but must not use them).
 /// No MD.run.
 ///
-/// Plugin columns reach the wire through a published `GhostContract`
-/// (comm-maint-09-schema), declared here by `publish_wire` in place of a
-/// mounted component.
+/// Plugin columns reach the wire through a published `GhostContract`, declared
+/// here by `publish_wire` in place of a mounted component.
 ///
 /// Serial (mpi_size==1) ghost counts for the 8-atom cube live in
 /// tests/cpu/communication/test_comm_brick.cpp.
@@ -467,7 +466,7 @@ TEST(CommBrick, ForwardCommRefreshesRowMajorPluginColumnOnTwoOrEightRanks)
     }
 }
 
-/// The shape `PairDpd` produces: a scalar read at `each_step` freshness
+/// The shape `PairDpd` produces: a scalar declared with `read_each_step`
 /// alongside x/y/z, so the wire is four scalars and stays field-major.
 /// Presence is implied by the requirement, not declared separately: the
 /// value is checked on the ghosts straight out of `borders()`, before any

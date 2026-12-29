@@ -9,15 +9,10 @@
 /// internal energy U, enthalpy H, entropy S and Gibbs free energy G, each
 /// component separately, then aggregates the totals.
 ///
-/// All thermodynamic quantities are reported in Hartree (Eh) and Eh/K. The
-/// acceptance compares the electronic-energy-independent thermal Gibbs
-/// correction `G_tot - E0`, so the component reports U/H/G with the electronic
-/// energy set to zero — `g_thermal` is exactly that correction.
+/// All thermodynamic quantities are reported in Hartree (Eh) and Eh/K. U, H and G are reported with the
+/// electronic energy set to zero, so `g_thermal` is the thermal correction `G_tot - E0`.
 ///
-/// The rotational symmetry number sigma is **supplied** per molecule
-/// (`symmetry_number`) — point-group / sigma auto-detection is
-/// out of scope for this link. Parameters are constructor arguments
-/// and setters.
+/// The caller supplies the rotational symmetry number sigma (`symmetry_number`); it is not detected.
 #pragma once
 
 #include <string>
@@ -33,10 +28,8 @@ namespace ATV::cpu::vib
 
 /// @brief Observer component computing harmonic thermochemistry.
 ///
-/// `role() == ComponentRole::Observer` — it derives thermodynamic
-/// quantities from the normal-mode frequencies and writes them into the
-/// shared `HessianWorkspace`; it performs no I/O and writes no
-/// `cpu::Frame` field, so `capabilities()` is empty.
+/// An observer: it derives thermodynamic quantities from the normal-mode frequencies and writes them
+/// into the shared `HessianWorkspace`; it performs no I/O and writes no `cpu::Frame` field.
 class Thermochem : public cpu::Observer
 {
   public:

@@ -1,10 +1,7 @@
 /// @file cuda/neighbor/atom_cell_sort.cu
-/// @brief Device-side cell-sort of one Frame's OWNED atoms (spec
-///        multi-gpu-atom-cell-sort-01-permute).
+/// @brief Device-side cell-sort of one Frame's owned atoms (see atom_cell_sort.cuh).
 ///
-/// See atom_cell_sort.cuh for the contract and the exact per-atom stride map.
-/// The cell-key kernel mirrors atom cell_of convention byte-for-byte so the
-/// sort order agrees with the grid the Verlet build later bins against.
+/// The cell-key kernel uses the cell convention of the Verlet build.
 
 #include "atom_cell_sort.cuh"
 

@@ -1,20 +1,14 @@
 /// @file cpu/minimize/cg.h
 /// @brief CG — Nonlinear conjugate-gradient Optimizer component.
 ///
-/// Pluggable alternative to `cpu::minimizer::LBFGS` inside
-/// `cpu::minimizer::Minimize`. Same outer contract: binds
-/// `search_direction` (computes the step) and `convergence_check`
-/// (publishes force / displacement / energy metrics onto `ConvergenceMetrics`,
-/// where a `Criterion` — by default `cpu::ForceConverged` — judges them).
-/// The component measures; it never declares convergence.
+/// Alternative to `cpu::minimizer::LBFGS` inside `cpu::minimizer::Minimize`. Binds
+/// `search_direction` (computes the step) and `convergence_check` (publishes force / displacement /
+/// energy metrics onto `ConvergenceMetrics`). A `Criterion`, by default `cpu::ForceConverged`, judges
+/// them.
 ///
 /// Start along -g. Subsequent directions use d = -g + β d_prev with
 /// β from ATV::minimizer::CGFormula. Restart along -g after a zero
 /// previous gradient or whenever the proposed direction fails g·d < 0.
-///
-/// Convergence is not this class's business: `CG` and `LBFGS` publish the
-/// identical `ConvergenceMetrics`, and one `Criterion` (`cpu::ForceConverged`)
-/// judges both, not two copies of the same five tolerances.
 ///
 /// References:
 ///   Polak & Ribière, ESAIM Math. Modelling Numer. Anal. 3, 35 (1969)
@@ -54,7 +48,7 @@ class CG : public cpu::Optimizer
     /// `StrongWolfe` (default) enforces N&W 3.7a+3.7b along the CG direction;
     /// a small `c2` (0.1) keeps the conjugate direction a descent direction
     /// (N&W §5.2). `Armijo` enforces only sufficient decrease; `Fixed`
-    /// reproduces the legacy `x += alpha0 * d` step. Must be called before
+    /// takes the step `x += alpha0 * d`. Must be called before
     /// `opt.build()`.
     /// @param mode      Fixed / Armijo / StrongWolfe (default StrongWolfe).
     /// @param c1        Sufficient-decrease constant (default 1e-4).

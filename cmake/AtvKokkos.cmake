@@ -1,4 +1,4 @@
-# Kokkos backend foothold. OFF excludes the library and its test.
+# Kokkos backend. OFF excludes the library and its test.
 # Kokkos itself is not vendored: find_package, or add_subdirectory an
 # external tree. Never copy it in.
 
@@ -66,8 +66,7 @@ else()
         )
     endif()
     message(STATUS "ATV_BUILD_KOKKOS: building external Kokkos from ${_atv_kokkos_src}")
-    # Serial only. Do not inherit a CUDA or OpenMP execution space for this
-    # foothold; the kernel names Kokkos::Serial.
+    # Serial only. Do not inherit a CUDA or OpenMP execution space: the kernel names Kokkos::Serial.
     set(Kokkos_ENABLE_SERIAL ON CACHE BOOL "ATV Kokkos foothold: Serial CPU execution space" FORCE)
     set(Kokkos_ENABLE_OPENMP
         OFF

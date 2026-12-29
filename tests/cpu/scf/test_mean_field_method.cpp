@@ -40,7 +40,7 @@ namespace
 {
 
 /// @brief XC provider that needs the density Laplacian, which the
-///        molecular grids cannot supply (τ is now supplied for meta-GGAs).
+///        molecular grids cannot supply (τ is supplied for meta-GGAs).
 class LaplacianFunctional final : public ATV::electronic::XcFunctional
 {
   public:

@@ -175,10 +175,7 @@ def load_toml_config(path: Path | str) -> InstallConfig:
             raise ConfigError(f"unknown config section [{section}]")
         if not isinstance(body, Mapping):
             raise ConfigError(f"[{section}] must be a table")
-        # presence of a per-module table does not alone enable the module;
-        # [modules] does. But if the module is listed with options, require
-        # it be enabled (or enable it implicitly when the table is non-empty
-        # only if modules already said so). Spec: modules table enables.
+        # A per-module table does not enable the module: [modules] does.
         for key, value in body.items():
             key_s = str(key)
             if key_s in GLOBAL_OPTION_KEYS:

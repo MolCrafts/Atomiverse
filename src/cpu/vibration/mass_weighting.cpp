@@ -44,9 +44,8 @@ void MassWeighting::launch(const cpu::LaunchContext& ctx)
 
     // eV/Angstrom^2 -> Hartree/Bohr^2, then divide by sqrt(m_i m_j).
     // Index c maps to atom c/3, axis c%3, so the per-coordinate mass is
-    // inv_sqrt_m[c/3]. The result lands in `hessian_mw`; the raw link-1
-    // `hessian` (eV/Angstrom^2) is left untouched so HessianResult keeps
-    // reporting it in the link-1 units.
+    // inv_sqrt_m[c/3]. The result lands in `hessian_mw`; `hessian` (eV/Angstrom^2) is left untouched,
+    // because HessianResult reports it.
     constexpr double unit_conv = nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2;
     for (int ic = 0; ic < dim; ++ic)
     {

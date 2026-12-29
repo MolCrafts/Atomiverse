@@ -11,7 +11,7 @@ namespace
 /// @brief Fold Miller (h,k,l) onto the half-complex grid index, mirroring the
 ///        CPU pad loops. Returns the linear index and sets @p conj.
 ///
-/// The `kx > nx/2` test deliberately excludes `kx == nx/2`: at the Nyquist
+/// The `kx > nx/2` test excludes `kx == nx/2`: at the Nyquist
 /// plane the mirror is itself, so G and −G collide with conjugate values.
 /// See the race note in grid_map.cuh — unreachable on the PW path because the
 /// FFT grid spans ~2× the G-sphere extent.

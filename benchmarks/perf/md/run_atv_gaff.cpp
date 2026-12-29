@@ -1,7 +1,7 @@
 /// @file benchmarks/perf/md/run_atv_gaff.cpp
-/// @brief MPI GAFF MD timing bench vs LAMMPS paper config.
+/// @brief MPI timing of GAFF MD.
 ///
-/// Aligns with figures/flexible (Gudla–Zhang) / ref_lammps packmol_n100:
+/// The defaults are the following LAMMPS settings:
 ///   units real (the run is `units real`: kcal/mol, Å, fs, atm, K)
 ///   atom_style full, special_bonds amber
 ///   pair_style lj/cut/coul/long 10 10  (fused PairLJCutCoulLong)
@@ -426,12 +426,8 @@ int main(int argc, char** argv)
         // sqrt at the end (the max of the squares is the square of the max);
         // `fnorm` reduces the sum of squares with SUM, then takes the sqrt.
         //
-        // The reverse halo this relies on is `ctx.md.comm` (Evaluate
-        // linear wrap) plus `md::mpi::Reduce` on the evaluate slot.
-        // Before that wrap this branch ran
-        // with ZERO ghost atoms at np > 1 and every quantity here silently
-        // lost its cross-rank part (MIL0PEGM18 24k: E = 1684.070 eV at np=1
-        // vs 1241.720 eV at np=8); `widebox_parity.sh` is what reports it.
+        // The reverse halo is `ctx.md.comm` (the linear step of Evaluate) plus `md::mpi::Reduce`
+        // on the evaluate slot.
         {
             const AccReal* fx = frame.span(kAtom_fx);
             const AccReal* fy = frame.span(kAtom_fy);

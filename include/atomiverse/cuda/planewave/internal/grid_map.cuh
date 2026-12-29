@@ -27,8 +27,7 @@ namespace ATV::cuda::pw::internal
 /// cell with *conjugate* values, making the winner nondeterministic (the CPU
 /// pad loop is deterministic last-wins, so the backends could disagree).
 /// Unreachable on the plane-wave path: the FFT grid spans ~2× the G-sphere
-/// extent, so |h| never reaches nx/2. Any future caller with a tighter grid
-/// must revisit this.
+/// extent, so |h| never reaches nx/2. A tighter grid breaks this.
 ///
 /// @param d_gspace      n_g complex G-space values (device).
 /// @param d_h,d_k,d_l   n_g Miller indices each (device).

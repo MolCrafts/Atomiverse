@@ -1,8 +1,8 @@
 /// @file tests/cuda/minimize/test_minimize.cu
 /// @brief Unit tests of `cuda::minimizer::Minimize` (cuda/minimize/minimize.cuh):
 ///        the iteration budget of `run`, the default convergence requirement
-///        `build` installs (and keeps out when the user set one), and the LAMMPS `minimize` output step convention
-///        of the loop (`cuda::MrecRecorder`, `cuda::XyzRecorder`,
+///        `build` installs (and keeps out when the user set one), and the
+///        LAMMPS `minimize` output step convention
 ///        `cuda::Thermo`).
 ///
 /// LAMMPS (src/min.cpp, src/min_cg.cpp, src/output.cpp, e8c4c278a8):

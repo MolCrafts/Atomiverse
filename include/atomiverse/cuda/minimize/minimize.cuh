@@ -1,16 +1,11 @@
 /// @file cuda/minimize/minimize.cuh
 /// @brief cuda::minimizer::Minimize — the CUDA energy-minimizer preset.
 ///
-/// `Minimize` is the single user-facing CUDA minimizer: a
-/// `cuda::Driver<minimizer::Phase>` that owns a `run(frame, max_iter)` loop and a
-/// build-time `validate_components()` contract (≥ 1 `Optimizer` and ≥ 1
-/// plugin that `provides_energy()` or `provides_force()`).
+/// A `cuda::Driver<minimizer::Phase>` with a `run(frame, max_iter)` loop and a build-time
+/// `validate_components()` (≥ 1 `Optimizer` and ≥ 1 plugin that `provides_energy()` or
+/// `provides_force()`).
 ///
-/// There is no `cuda::OptimizeDriver` category above it any more. "Stop when converged"
-/// is not a *kind of driver*, it is a **policy**: `install_defaults()` attaches a
-/// `cuda::ForceConverged` handler when the user attached none, and the user can replace
-/// it — tighten the tolerances, add a NaN guard, compose both — without touching a
-/// driver class or an optimizer:
+/// `install_defaults()` adds a `cuda::ForceConverged` criterion when the user added none:
 ///
 /// @code{.cpp}
 ///   cuda::minimizer::Minimize min;
@@ -19,14 +14,12 @@
 ///   min.add_criterion(cuda::StopOnNaN{});                     // …and composes with it
 /// @endcode
 ///
-/// Algorithms are hot-swappable components, not driver subclasses:
-/// `cuda::minimizer::SteepestDescent`, `cuda::minimizer::CG` and
-/// `cuda::minimizer::LBFGS` are Optimizer components plugged in via `add()`. Each of
-/// them **measures and publishes** into `ctx.runtime.loop.metrics` (via the shared
-/// `cuda::minimizer::ConvCheck`) and **decides nothing** — the handler decides. This
-/// mirrors `cpu::minimizer::Minimize` exactly.
+/// `cuda::minimizer::SteepestDescent`, `cuda::minimizer::CG` and `cuda::minimizer::LBFGS` are Optimizer
+/// components set with `set_optimizer()`. They publish their metrics into
+/// `ctx.runtime.loop.metrics` (via
+/// `cuda::minimizer::ConvCheck`); the criterion judges them.
 ///
-/// The constructor adds only infrastructure components. The phase-agnostic `Zero*`
+/// The constructor adds only infrastructure components: the phase-agnostic `Zero*`
 /// initializers (`cuda/component/zero.cuh`) are bound explicitly to `minimizer::Phase`.
 ///
 /// @see cuda::Driver for the loop primitives + the handler slot
@@ -79,7 +72,7 @@ struct Batch;
 /// min.set_evaluator(cuda::PairLJCut{1.0, 1.0, 3.0});
 /// min.build();          // install_defaults() → validate_components() → compile Plan
 /// BigInt iters = min.run(frame, 500);
-/// bool ok = min.converged();          // the LOOP knows — not the optimizer
+/// bool ok = min.converged();
 /// @endcode
 ///
 /// Inheritance: Minimize → cuda::Driver<minimizer::Phase> →
@@ -99,9 +92,7 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase>
 
     /// @brief Iterate to convergence, or up to `max_iter` iterations.
     ///
-    /// The Optimizer PUBLISHED its metrics during the step; the handlers judge them
-    /// here. Neither `CG` nor `LBFGS` decides its own convergence any more — which is
-    /// why a nested optimizer can no longer stop this loop.
+    /// The Optimizer publishes its metrics during the step; the criteria judge them here.
     ///
     /// @param frame Host-resident system state; transferred H2D, minimized
     ///        on the device, retrieved D2H, updated in place.

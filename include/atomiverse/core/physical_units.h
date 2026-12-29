@@ -1,5 +1,5 @@
 /// @file core/physical_units.h
-/// Physical boundary profiles. SI scales are independent of the historical
+/// Unit profiles at the boundary. SI scales are independent of the
 /// equation conversions resolved once for classical kernels.
 #pragma once
 #include "atomiverse/core/unit_constants.h"

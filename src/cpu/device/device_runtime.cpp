@@ -1,6 +1,5 @@
 /// @file cpu/device/device_runtime.cpp
-/// @brief cpu::device::DeviceRuntime implementation (moved out of the former
-///        CPU execution engine by backend-mirror-05-dissolve).
+/// @brief cpu::device::DeviceRuntime implementation.
 
 #include "atomiverse/cpu/device/device_runtime.h"
 #include "atomiverse/core/internal/environment.h"
@@ -62,22 +61,16 @@ void DeviceRuntime::configure_threads(Context& ctx)
     ctx.n_threads = 1;
 #endif
 
-    // Thread affinity is a **trade-off**, not a free win, and the direction
-    // depends on which hot path a run is in:
+    // Thread affinity is a trade-off:
     //
-    //   * ATV's own OpenMP loops (pair styles, neighbour build, the SK and γ
-    //     walks) want pinned threads — migration costs NUMA and cache.
-    //   * BLAS/LAPACK-bound paths (SCF, GPW, plane-wave, and the DFTB SCC,
-    //     whose cost is one dense generalized eigenproblem per iteration) can
-    //     lose an order of magnitude: an OpenMP-threaded BLAS can collapse to a
-    //     single thread as soon as **any** OpenMP affinity is requested.
-    //     Measured with OMP_NUM_THREADS=16: the BLAS reports 16 threads with no
-    //     affinity set and 1 under `OMP_PROC_BIND=close`, `=spread`, `=true`,
-    //     or any `OMP_PLACES` — dgemm 807 → 106 GFLOP/s, and a 2432² dsygvd
-    //     0.52 s → 9.7 s.
+    //   * The OpenMP loops of this library (pair styles, neighbour build, the SK and γ walks) want
+    //     pinned threads: migration costs NUMA locality and cache.
+    //   * Paths bound by BLAS/LAPACK (SCF, GPW, plane-wave, DFTB SCC) can lose an order of magnitude:
+    //     an OpenMP-threaded BLAS can fall back to one thread as soon as any OpenMP affinity is
+    //     requested (`OMP_PROC_BIND` or `OMP_PLACES`).
     //
-    // So this does not recommend a setting. It reports the one state that is
-    // unambiguously wrong: several OpenMP threads while BLAS runs on one.
+    // So no setting is recommended. Only the state that is certainly wrong is reported: several OpenMP
+    // threads while BLAS runs on one.
     static bool s_threading_warned = false;
     if (!s_threading_warned && ctx.n_threads > 1)
     {

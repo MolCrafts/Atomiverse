@@ -2,7 +2,7 @@
 /// @brief Unit tests of `cpu::scf::internal::BeckeGrid`
 ///        (cpu/scf/internal/becke_grid.h): raw PySCF-level-3 points and
 ///        moving-weight responses against frozen PySCF 2.15.1 pins, tile tails,
-///        thread determinism and legacy grid levels. No SCF.
+///        thread determinism and grid levels. No SCF.
 
 #ifdef ATV_HAS_HF
 

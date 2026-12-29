@@ -228,7 +228,7 @@ class Component
     ///        `cpu::Component::as_neighbor_consumer()`).
     ///
     /// Pair evaluators (`cuda::Pair` subclasses) return `this`;
-    /// `cuda::md::MD::install_infra_` probes it for the missing-NL gate —
+    /// `cuda::Driver` queries it to detect a missing neighbor list —
     /// no `dynamic_cast`, no `name()` matching. Default: not a consumer.
     /// @return The consumer view of this component, or `nullptr`.
     [[nodiscard]] virtual const NeighborConsumer* as_neighbor_consumer() const { return nullptr; }
@@ -356,8 +356,8 @@ class Component
     /// graph that contains it — so it runs exactly once per in-loop
     /// execution even when `launch()` itself is not called. It must not
     /// touch the device. It is the one place a component may block the
-    /// stepping thread, and only for the sanctioned exception to iron law
-    /// 10: an asynchronous recorder whose byte budget is full waits here,
+    /// stepping thread, and only in one case: an asynchronous recorder whose byte budget is full
+    /// waits here,
     /// on a host condition variable, until its writer frees space (lossless
     /// backpressure); with space it returns at once. A throw stops the run.
     /// Default: nothing.
@@ -395,7 +395,7 @@ class Component
     ///        written the host Frame back.
     ///
     /// The one point after setup where a component may read device-decided
-    /// state synchronously (iron law 10) and fail the run: a throw here
+    /// state synchronously and fail the run: a throw here
     /// propagates out of the driver's `run()`; the host Frame already holds
     /// the retrieved state. Default: nothing.
     ///
@@ -413,9 +413,8 @@ class Component
 
     /// @brief Heap/device bytes this component owns (workspaces, rings,
     ///        comm buffers). Mirrors `cpu::Component::memory_bytes()`
-    ///        so both backends expose the same core reporting set; the
-    ///        driver-side memory summary consumption lands with
-    ///        arch-refactor-04. Default 0 for stateless components.
+    ///        so both backends report the same set. Default 0 for stateless
+    ///        components.
     [[nodiscard]] virtual std::size_t memory_bytes() const { return 0; }
 };
 

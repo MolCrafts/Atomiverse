@@ -1,11 +1,9 @@
 /// @file cpu/potentials/pair_loop.h
 /// @brief `PairLoop` — the one CPU half-list pair traversal.
 ///
-/// Every CPU pair style used to carry its own walk: CSR traversal, cutoff
-/// test, Newton-third-law scatter, threaded force buffers, virial and
-/// energy sums — and several were serial. This header holds that walk once; a
-/// style owns a `PairLoop` (it caches the row partition of the list it walks) and supplies
-/// only the per-pair physics as a kernel:
+/// Holds the CSR traversal, the cutoff test, the Newton-third-law scatter, the threaded force buffers
+/// and the virial and energy sums of every CPU pair style. A style owns a `PairLoop` (it caches the row
+/// partition of the list it walks) and supplies the per-pair physics as a kernel:
 ///
 /// @code{.cpp}
 /// struct Kernel {

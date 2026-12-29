@@ -28,13 +28,11 @@
 /// G are ik forces: Ê(k) = i k G(k) ρ̂(k), interpolated with the same
 /// B-spline θ that spread the charge.
 ///
-/// **Half spectrum.** The reference form transforms the full complex mesh and
-/// keeps the real part of each inverse ik transform; both engines use an
-/// r2c/c2r pair. `pppm_half_mode` folds each stored mode m together with its
-/// conjugate partner −m so the two are the same sum: at a Nyquist index (h =
-/// −K/2 of an even mesh, which is its own negative) the partner's wavevector is
+/// **Half spectrum.** The reference is the full complex mesh with the real part of each inverse ik
+/// transform; both engines use an r2c/c2r pair. `pppm_half_mode` folds each stored mode m with its
+/// conjugate partner −m, which gives the same sum: at a Nyquist index (h =
+/// −K/2 of an even mesh, its own negative) the partner's wavevector is
 /// not −k, and the ik derivative along that index cancels in the real part.
-/// Nothing is zeroed by hand; the fold gives it.
 #pragma once
 
 #include <algorithm>

@@ -36,11 +36,8 @@ namespace
 
 constexpr int kDihedralBlock = 128;
 
-// Dihedral kernel has ~30+ double locals (b1/b2/b3 cross products,
-// fi/fk/fl decomposition); register pressure approaches Hopper's
-// 255-reg limit. Cap at 128 threads/block to give the compiler more
-// register budget per thread before spilling
-// (cuda-md-review-cleanup-06-launch-config-streams).
+// The kernel holds more than 30 double locals (cross products, force decomposition) and comes
+// close to the limit of 255 registers, so cap it at 128 threads per block.
 __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
     const pos_t* __restrict__ x, const pos_t* __restrict__ y, const pos_t* __restrict__ z, fixed_t* __restrict__ fx,
     fixed_t* __restrict__ fy, fixed_t* __restrict__ fz, ForceFault* fault, EnergyTerm energy,
@@ -90,8 +87,7 @@ __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
         b3y = y[l] - y[k];
         b3z = z[l] - z[k];
 
-        // Minimum image via cached inv_l on the by-value Box
-        // (cuda-md-review-cleanup-04-box-by-value-pbc).
+        // Minimum image via cached inv_l on the by-value Box.
         box.min_image(b1x, b1y, b1z);
         box.min_image(b2x, b2y, b2z);
         box.min_image(b3x, b3y, b3z);
@@ -154,13 +150,6 @@ __global__ __launch_bounds__(kDihedralBlock, 4) void multi_harmonic_dihedral_k(
             //   F_l = -dV/dcos · ∂cos/∂b3
             //   F_j = -F_i + dV/dcos · ∂cos/∂b2
             //   F_k = -dV/dcos · ∂cos/∂b2 - F_l
-            //
-            // Note: dv_dcos stays a single outer factor for clarity. The
-            // previous CUDA kernel used a wrong textbook decomposition
-            // `F_i = a11·n1_hat` that was missing the b2-direction component of
-            // ∂cos/∂b1 entirely — the force vector had no projection along the
-            // dihedral's central bond, so each dihedral pumped net momentum
-            // into the system and stage-1 PE simulations failed to thermalise.
             const force_t n1h_x = n1x;
             const force_t n1h_y = n1y;
             const force_t n1h_z = n1z; // already normalized

@@ -1,9 +1,7 @@
 /// @file cpu/scf/fci.cpp
-/// @brief Implementation of the tiny determinant-basis full-CI solver (see
-///        fci.h). The determinant bitstring enumeration and the Slater-Condon
-///        Case A-D matrix elements (with Jordan-Wigner phases) now live in the
-///        shared internal/ci_engine.h; this file assembles the dense CI matrix
-///        via that engine and runs the dense eigh.
+/// @brief Determinant-basis full-CI solver for small systems (see fci.h). The determinant strings and
+///        the Slater-Condon matrix elements (with Jordan-Wigner phases) are in
+///        internal/ci_engine.h; this file assembles the dense CI matrix and diagonalizes it.
 ///
 /// Combinatorics sanity check (by hand):
 ///   H2 / STO-3G: n_mo = 2, n_alpha = n_beta = 1

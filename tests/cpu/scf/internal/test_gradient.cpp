@@ -115,8 +115,7 @@ TEST(ScfGradient, ComputeGivesZeroForceOnSingleAtomInSphericalBasis)
 /// The Generalized (GHF spinor) gradient path input-validates its
 /// determinant: a non-spinor (collinear restricted) SlaterDeterminant is
 /// rejected with std::invalid_argument, on an ECP pack and on a spherical
-/// pack. GHF spinor forces on spherical packs remain a follow-up (no PySCF
-/// oracle).
+/// pack.
 TEST(ScfGradient, ComputeRejectsNonSpinorDeterminantForGeneralizedSpin)
 {
     {

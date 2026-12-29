@@ -369,9 +369,7 @@ TEST(Pppm, PppmSelectMeshArmUsesBrickWorldWhenAllRanksRunFft)
 
 TEST(Pppm, PppmSelectMeshArmUsesBrickSubgroupForFewerFftRanks)
 {
-    // Falsified-policy pin: the old `mesh <= 64^3 && ranks >= 16 -> replicated`
-    // rule picked Replicated at np=64, contradicted by measurement (brick
-    // 4.78 s vs replicated 5.43 s) — 32 planes on 64 ranks is a subgroup.
+    // The arm depends on the mesh planes and ranks only: 32 planes on 64 ranks is a subgroup.
     EXPECT_EQ(cpu::pppm_select_mesh_arm(32, 64, 32), cpu::PppmMeshArm::BrickSubgroup);
     EXPECT_EQ(cpu::pppm_select_mesh_arm(32, 256, 32), cpu::PppmMeshArm::BrickSubgroup);
     EXPECT_EQ(cpu::pppm_select_mesh_arm(31, 8, 1), cpu::PppmMeshArm::BrickSubgroup);

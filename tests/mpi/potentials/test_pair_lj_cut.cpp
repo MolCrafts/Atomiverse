@@ -10,12 +10,9 @@
 /// O(N²) minimum-image brute force computed from a pristine copy of the
 /// global frame.
 ///
-/// Because the same configuration is checked at both 1 rank and 8 ranks
-/// against the same oracle, it is simultaneously the "1-rank vs 8-rank
-/// energy comparison" the cpu-md-parallel-perf acceptance contract (ac-003)
-/// requires, and the equivalence guard for ac-001 (multi-rank half-stencil
-/// must yield the identical pair set) and ac-002 (multi-rank per-pair-shift
-/// LJ kernel must equal the min-image kernel).
+/// The same configuration is checked at 1 rank and 8 ranks against the same oracle,
+/// so the multi-rank half-stencil must yield the identical pair set and the
+/// multi-rank per-pair-shift LJ kernel must equal the min-image kernel.
 ///
 /// The box / cutoff are sized so each 2×2×2 rank slab has ≥3 cells per axis,
 /// which is the precondition that activates the half-stencil + per-cell-shift

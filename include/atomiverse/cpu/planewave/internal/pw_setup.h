@@ -92,10 +92,8 @@ struct PWSetup
 /// That path occupies every band with exactly two electrons, so `n_elec / 2`
 /// bands hold `n_elec` electrons only when `n_elec` is even. On an odd count
 /// the integer division silently drops one electron and the run reports a
-/// converged energy for the wrong system — which is why this is a throw, not
-/// a clamp, and why `PW::calc_energy`, `pw_forces_analytic` and `pw_stress` all call
-/// it: an energy the force path refuses to differentiate is not an energy the
-/// energy path may quietly report.
+/// converged energy for the wrong system, so this throws. The energy, final-state, stress and
+/// band-structure paths all call it.
 ///
 /// Not called on the spin-polarized path (the α/β split has its own parity
 /// rule) nor with metallic smearing (fractional occupations accept an odd

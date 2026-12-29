@@ -1,5 +1,5 @@
 /// @file cpu/scf/internal/cphf_pack.cpp
-/// @brief CPHF linear response (link-08 σ₊ kernel as the LHS) + analytic
+/// @brief CPHF linear response (left-hand side: the σ₊ kernel) + analytic
 ///        RHF nuclear-Hessian assembly. See cphf_pack.h for the equations
 ///        and references (Pople et al. 1979, DOI 10.1002/qua.560160825).
 
@@ -198,10 +198,9 @@ void CphfPack::solve()
 
     // Preconditioned conjugate gradient per right-hand side (shared
     // linalg::solve_pcg); ¹(A+B) is symmetric positive definite at an
-    // internally stable RHF solution. solve_pcg stops at tol·‖b‖, whereas the
-    // pre-refactor loop stopped at cg_tol·max(1,‖b‖); scaling tol per RHS
-    // reproduces that exact absolute threshold (behavior-preserving). The
-    // null-RHS skip is kept — solve_pcg would divide 0/0 on b = 0.
+    // internally stable RHF solution. solve_pcg stops at tol·‖b‖; scaling tol per right-hand side
+    // gives the absolute threshold cg_tol·max(1,‖b‖). Zero right-hand sides are skipped:
+    // solve_pcg would divide 0/0.
     const RealVector diag = oh_.diagonal_plus(Channel::singlet);
     for (int x = 0; x < n3; ++x)
     {

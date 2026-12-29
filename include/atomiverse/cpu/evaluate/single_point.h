@@ -1,11 +1,7 @@
 /// @file cpu/evaluate/single_point.h
-/// @brief cpu::single_point — free-function syntactic sugar for one-shot
-///        evaluator / method-driver runs.
+/// @brief cpu::single_point — one evaluation with one evaluator or method.
 ///
-/// **NOT a class.** The spec's binding rules permit a helper function as
-/// sugar for the `Evaluate + evaluator` pattern, but explicitly forbid a
-/// `SinglePoint` driver class — single-point energy is one outer
-/// `Evaluate` task, not its own driver category.
+/// Builds a `cpu::Evaluate`, runs it once and returns.
 ///
 /// Binds via `on(phase).add_ref`:
 /// - **Method-driver** (`cpu::scf::RHF` etc.): nested driver node, budget

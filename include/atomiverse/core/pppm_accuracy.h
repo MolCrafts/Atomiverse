@@ -8,7 +8,7 @@
 /// The mesh is chosen once, for the initial cell. A later cell change refreshes
 /// the Green's function at those counts and does not choose them again.
 ///
-/// Deviations, each deliberate:
+/// Conventions:
 ///  * The Atomiverse stencil wraps one period, so a mesh axis is never below
 ///    order + 1; a smaller mesh is raised to the smallest 2·3·5 size ≥ order +
 ///    1 (the rule `KSpacePPPM` applies to a spacing-derived mesh) before α is

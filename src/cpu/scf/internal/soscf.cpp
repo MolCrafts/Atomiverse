@@ -6,15 +6,14 @@
 /// the real rotation C ← C·exp(K), K_ai = κ_ai, K_ia = −κ_ai; Helgaker,
 /// Jørgensen, Olsen ch. 10):
 ///   RHF (spin-adapted spatial rotation, both spins share κ):
-///     g_ai = 4 F_ai,  H = 4·¹(A+B)  — the 08-link σ-kernel supplies
+///     g_ai = 4 F_ai,  H = 4·¹(A+B)  — the σ-kernel supplies
 ///     (A+B)·v; the singlet channel is the energy-minimization Hessian.
 ///   UHF (independent per-spin rotations, concatenated α then β):
 ///     g^σ_ai = 2 F^σ_ai,
 ///     H^σσ_{ai,bj} = 2[δδ(ε_a−ε_i) + 2(ai|bj)^σσ − (ab|ij)^σσ − (aj|bi)^σσ]
 ///     H^αβ_{ai,bj} = 4 (a^α i^α | b^β j^β)
 ///     — contracted matrix-free from the unrestricted MO-ERI occ-virt
-///     blocks held here (the 08 kernel is restricted-only; audit note in
-///     the spec). H is never assembled as an n_rot × n_rot matrix.
+///     blocks held here (the σ-kernel is restricted-only). H is never assembled.
 
 #include "atomiverse/cpu/scf/internal/soscf.h"
 

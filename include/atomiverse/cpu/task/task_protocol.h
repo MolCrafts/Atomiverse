@@ -1,15 +1,13 @@
 /// @file cpu/task/task_protocol.h
-/// @brief The two-verb MPI task protocol: RUN_TASK / SHUTDOWN
-///        (mpi-launcher-embedded-python-03).
+/// @brief The two-verb MPI task protocol: RUN_TASK / SHUTDOWN.
 ///
 /// Rank 0 (`TaskDispatcher`) makes ONE task-granular broadcast per submitted
-/// task — a fixed `CommandHeader`, the TaskSpec bytes (02's codec), and the
-/// Frame (01's `cpu::comm::bcast_frame`) — then EVERY rank (rank 0 included)
+/// task — a fixed `CommandHeader`, the TaskSpec bytes (`task_codec.h`), and the
+/// Frame (`cpu::comm::bcast_frame`) — then EVERY rank (rank 0 included)
 /// enters the same native compute path: `TaskMaterializer` (construction is
 /// materialize + build) followed by its task-kind-agnostic `run(frame)`.
 /// Worker ranks (`WorkerLoop`) block between tasks and never exit before
-/// SHUTDOWN. There are exactly two verbs; per-object sync verbs
-/// (CREATE_SYSTEM/…) are contractually out of scope.
+/// SHUTDOWN.
 ///
 /// **Lockstep discipline.** Every rank participates in every collective in
 /// the same order. Local failures in unpack/materialize/build and in run are
@@ -18,28 +16,24 @@
 /// every rank skip the rest of the task in unison; `dispatch()` throws on
 /// rank 0 and workers return to blocking (the session survives). Collectives
 /// *inside* `build()`/`run()` stay lockstep because the same TaskSpec runs
-/// the same deterministic code path on every rank; an asymmetric mid-run
-/// collective failure is out of this protocol's recovery scope (same
-/// boundary as today's native MPI runs).
+/// the same deterministic code path on every rank; an asymmetric collective failure in the middle of a
+/// run cannot be recovered.
 ///
 /// **Results.** After an MD or Minimize task the owning decomposition is released from
-/// the materialized driver (`test_eam_multirank` pattern) and the owners are
+/// the materialized driver and the owners are
 /// gathered to rank 0 (`gather_to_root` → `to_frame`, which carries
 /// x/v/f/mass/charge/type/tag/image + cell); serializable Frame metadata needs no gather
 /// (the Reduce component all-reduces global scalars onto every rank each
 /// step). SinglePoint frames are full replicas — rank 0's own post-run frame
-/// IS the result. Frame remains the only state currency; `TaskResult` is a
-/// separate control-plane record (iterations, convergence, stop reason).
+/// IS the result. `TaskResult` is a
 ///
 /// **Communicator.** The protocol supports `comm == MPI_COMM_WORLD` (or a congruent
 /// communicator with identical ranks): the Frame broadcast rides
-/// `cpu::comm::bcast_frame`, which is WORLD-fixed by the
-/// `scatter_atoms_from_root` precedent. Communicator parameterization is a
-/// chain-01 boundary, not this layer's.
+/// `cpu::comm::bcast_frame`, which uses MPI_COMM_WORLD.
 ///
 /// **Shutdown ordering.** Neither class owns its communicator (no dup, no
 /// free) and destructors make no MPI calls; each task's driver is a local of
-/// the execution path, so `Backend::shutdown()`/`release_comm()` complete
+/// the execution path, so its MPI resources are released
 /// before the worker re-enters its blocking broadcast. The caller (the
 /// launcher's `main`) owns `MPI_Finalize`.
 ///

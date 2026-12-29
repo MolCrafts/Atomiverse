@@ -95,7 +95,7 @@ TEST_F(ConvergenceCheck, ResetScopesRhfGradientLimitToOneSolve)
 TEST_F(ConvergenceCheck, StepRejectsStationaryDensityWithOrbitalError)
 {
     // Delta P is exactly zero, while the pre-extrapolation physical Fock
-    // commutator is not. Density-only convergence used to accept this state.
+    // commutator is not. A density-only check would accept this state.
     set_entry(alpha_error, 1e-2);
     EXPECT_EQ(step(0), 0);
     EXPECT_EQ(step(1), 0);

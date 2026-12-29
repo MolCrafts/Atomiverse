@@ -1,8 +1,8 @@
 /// @file cuda/gpw/internal/ao_diis_eigen.cuh
 /// @brief Device Pulay DIIS + cuSOLVER dense eigen for GPW Γ RKS/UKS mid-SCF.
 ///
-/// CUDA twin of host `cpu::linalg::internal::DIISMixer` + `diagonalize_fock` /
-/// `diagonalize_fock_shifted` + `build_density_matrix` used inside
+/// CUDA twin of host `cpu::linalg::internal::DIISMixer` + `diagonalize_fock` +
+/// `build_density_matrix` used inside
 /// `cuda::gpw::GpwDft::calc_energy` after the device KS product stage builds H.
 ///
 /// Work stays on device: commutator residual
@@ -14,10 +14,7 @@
 ///
 /// One instance is one spin channel: RKS uses a single device with
 /// `occ_factor=2`; collinear UKS composes two (`n_alpha`/`n_beta`,
-/// `occ_factor=1` each) — cuda-gpw-uks-device-diis.
-///
-/// Domain-local to `cuda::gpw::internal` — does not consume `cuda::scf`
-/// helpers (GPW isolation). Public method surface stays `GpwDft`.
+/// `occ_factor=1` each).
 #pragma once
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -70,7 +67,7 @@ class AoDiisEigenDevice
 
     /// @brief Form DIIS residual from a **device-resident** H (D2D into `d_H_`).
     ///
-    /// CUDA-only iron law path: mid-SCF never H2Ds the KS matrix.
+    /// The KS matrix is never uploaded during the SCF.
     ///
     /// @param d_H Device column-major H [Hartree], length n*n (may alias `d_H_`).
     /// @return Device max |e_ij| [Ha], valid until advance().

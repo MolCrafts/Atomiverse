@@ -16,8 +16,7 @@ namespace ATV::cpu::semiempirical
 ///
 /// Electronic tight-binding without self-consistent charge: Slater–Koster
 /// H0/S from static in-tree tables, generalized eigen, band energy + pair
-/// repulsive. Forces, when requested, are the closed-form non-SCC gradient
-/// (Hellmann–Feynman + Pulay + repulsive) — not a finite difference, and
+/// repulsive. Forces are the closed-form non-SCC gradient (Hellmann–Feynman + Pulay + repulsive),
 /// with no Hubbard / γ / Δq term (contrast @ref DFTB2). Tables:
 /// all ordered H/C/N/O pairs from transcribed DFTB.org mio-1-1
 /// (`basis_data/dftb_mio_sk_tables.h` via `internal/mio_sk_table.h` /

@@ -2,8 +2,7 @@
 /// @brief Unit tests of `ATV::longrange::EwaldSum` (cpu/longrange/ewald_sum.h)
 ///        pure math.
 ///
-/// Expected values are pinned to the pre-refactor reciprocal-space
-/// implementation (bit-identical formulas moved into the facade).
+/// Expected values are frozen reference outputs of the direct Ewald sum.
 /// No Frame/Component/MPI.
 
 #include <gtest/gtest.h>
@@ -279,15 +278,15 @@ TEST(EwaldSum, ConstructorRejectsAccuracyOutsideUnitInterval)
 
 TEST(EwaldSum, RecommendAlphaMatchesLammpsHeuristic)
 {
-    // Pin: (1.35 − 0.15·ln(1e-5)) / 10  from pre-refactor KSpaceEwald.
+    // Pin: (1.35 − 0.15·ln(1e-5)) / 10.
     const double expected = (1.35 - 0.15 * std::log(1e-5)) / 10.0;
     EXPECT_DOUBLE_EQ(EwaldSum::recommend_alpha(10.0, 1e-5), expected);
     EXPECT_GT(expected, 0.3);
     EXPECT_LT(expected, 0.32);
 }
 
-// Two opposite charges in a 10 Å cubic box, α = 0.3, accuracy 1e-5: pins
-// from the pre-refactor direct-Ewald kernel (same gcut/α/accuracy).
+// Two opposite charges in a 10 Å cubic box, α = 0.3, accuracy 1e-5: frozen
+// direct-Ewald values.
 
 TEST(EwaldSum, RebuildKeepsPositiveHalfSphereOfCubicKVectors)
 {
@@ -328,9 +327,8 @@ TEST(EwaldSum, ReciprocalEnergyVirialMatchesPinnedTwoIonEnergy)
     double stress[6];
     sum.reciprocal_energy_virial(sr.data(), si.data(), L * L * L, e_recip, stress);
 
-    // Pin from pre-refactor implementation output (same formula, same α/acc)
-    // in lj units (qqrd2e = 1): the metal-unit pin 1.5075250344529976
-    // divided by k_e = 14.399645.
+    // Frozen value in lj units (qqrd2e = 1): the metal-unit pin
+    // 1.5075250344529976 divided by k_e = 14.399645.
     EXPECT_NEAR(e_recip, 0.10469181944784046, 1e-12);
 }
 

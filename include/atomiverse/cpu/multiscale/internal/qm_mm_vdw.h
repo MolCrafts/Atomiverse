@@ -1,5 +1,5 @@
 /// @file cpu/multiscale/internal/qm_mm_vdw.h
-/// @brief QM–MM 12-6 LJ (shifted), Lorentz–Berthelot mixing (esmm-qmmm-03).
+/// @brief QM–MM 12-6 LJ (shifted), Lorentz–Berthelot mixing.
 #pragma once
 
 #include <unordered_map>

@@ -1,8 +1,8 @@
 /// @file tests/cpu/task/test_launcher_gate.cpp
 /// @brief Unit tests for `cpu::task::LauncherGate` — the "am I hosted by the
-///        MPI launcher?" probe (mpi-launcher-embedded-python-04, ac-002).
+///        MPI launcher?" check.
 ///
-/// Contract under test (spec revision 2026-07-15): `active()` ⇔ marker
+/// Contract under test: `active()` ⇔ marker
 /// `ATV_LAUNCHER` present ∧ marker PID == getpid() ∧ MPI initialized ∧
 /// world size > 1 — and **every** inconsistency degrades to inactive,
 /// never a throw. The child-process shape (inherited marker, foreign PID)
@@ -96,9 +96,8 @@ TEST_F(LauncherGate, ConstructorStaysInactiveAndSilentWithoutMarker)
 // ── Foreign-PID marker: the inherited-env child-process shape ─────────────
 //
 // A child python spawned from the launcher-hosted user script inherits
-// ATV_LAUNCHER but has a new PID. This was the review defect the spec
-// revision fixes: it must be SILENTLY inactive — no throw, no warning
-// (a multiprocessing pool must not print one warning per worker).
+// ATV_LAUNCHER but has a new PID. It must be SILENTLY inactive: no throw, no
+// warning (a multiprocessing pool must not print one warning per worker).
 
 TEST_F(LauncherGate, ConstructorStaysInactiveAndSilentForForeignPidMarker)
 {

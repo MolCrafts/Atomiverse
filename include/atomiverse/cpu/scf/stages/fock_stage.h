@@ -58,10 +58,9 @@ class FockStage : public cpu::Component
     /// @param e_exact_exchange Hybrid exact-exchange energy, Hartree (write).
     /// @param int_n_alpha  Grid-integrated α electron count (KS only) (write).
     /// @param int_n_beta   Grid-integrated β electron count (KS only) (write).
-    /// @param ri           Density-fitting mode (RI::None = exact ERIs,
-    ///                     bit-identical shipping path). Combining a
-    ///                     non-None mode with `generalized` throws — the
-    ///                     GHF spinor build uses exact J/K and has no RI wiring.
+    /// @param ri           Density-fitting mode (RI::None = exact ERIs). Any
+    ///                    other mode with `generalized` throws: the GHF spinor
+    ///                    build uses exact J/K only.
     /// @param aux_basis    Auxiliary basis for the fit (ignored when
     ///                     `ri == RI::None`).
     /// @param generalized  True for the GHF spinor build: `P_alpha` then

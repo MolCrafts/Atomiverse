@@ -285,13 +285,9 @@ void NoseHooverNH::nhc_baro_half(double half_dt)
 /// Half step of the per-axis barostat momentum `ε̇_α`.
 ///
 /// **Pressure coupling.** When all three axes are barostatted (`pdim_ == 3`),
-/// every axis is driven by the *averaged* pressure `trace(σ)/(3V)`, so the
-/// three `ε̇_α` stay equal — a single isotropic volume DOF. When only some axes
-/// are active, each uses its own diagonal stress `σ_αα/V`. Honouring this
-/// averaging is what makes the all-axes case reduce **bit-for-bit** to the
-/// legacy isotropic scalar `G_ε` (msu-pe-align-01 ac-004 regression guard) —
-/// driving the three axes from the slightly-unequal instantaneous per-axis
-/// stress would be a different (still valid) trajectory.
+/// every axis is driven by the averaged pressure `trace(σ)/(3V)`, so the
+/// three `ε̇_α` stay equal: a single isotropic volume degree of freedom. When only some axes
+/// are active, each uses its own diagonal stress `σ_αα/V`.
 ///
 /// The MTK correction is twice the kinetic energy of the active axes
 /// divided by the product of the number of active axes and the atom count.
@@ -304,19 +300,15 @@ void NoseHooverNH::update_eps_dot(const cpu::LaunchContext& ctx, double half_dt)
 
     // Standard MTK sign convention (Tuckerman 2006): pressure positive ⇔
     // compressive. `frame.meta.get(kStress)[0..2]` holds the per-axis
-    // pair-virial diagonal; the kinetic diagonal `2·KE_α` is computed fresh
-    // from the current velocities (NOT `frame.meta.get(kStressKinetic)`, which
-    // holds the previous step's end-of-step velocities, before
-    // `kick_v_by_force` / `scale_v_by_baro` — a stale kinetic part pumped a
-    // runaway box drift).
+    // pair-virial diagonal; the kinetic diagonal `2·KE_α` is computed
+    // from the current velocities. `frame.meta.get(kStressKinetic)` holds the previous step's
+    // velocities, before `kick_v_by_force` / `scale_v_by_baro`; that stale kinetic part would make
+    // the box drift.
     //
-    // Why a *fresh per-axis* kinetic diagonal: `scale_v_by_baro` scales
-    // velocity component α by `exp(-ε̇_α·dt/2)`, removing `2·ε̇_α·KE_α`
-    // from the atom KE. For the per-axis Trotter split to be symplectic,
-    // the barostat must absorb exactly that — i.e. axis α's driving
-    // pressure must carry its OWN `2·KE_α`, not a `2·KE/3` isotropic
-    // estimate. Driving a genuinely-anisotropic barostat from the
-    // isotropic KE split leaves a residual that drifts the MTK
+    // The kinetic diagonal is per axis: `scale_v_by_baro` scales velocity component α by
+    // `exp(-ε̇_α·dt/2)` and so removes `2·ε̇_α·KE_α` from the atoms. For the per-axis Trotter
+    // split to be symplectic the barostat must absorb exactly that, so the pressure of axis α
+    // carries its own `2·KE_α`, not the isotropic `2·KE/3`; otherwise the MTK Hamiltonian drifts.
     // Hamiltonian secularly (caught by Slow_AnisoNptConserves…).
     const std::array<double, 3> ke_axis = compute_axis_KE(ctx);
 
@@ -325,8 +317,7 @@ void NoseHooverNH::update_eps_dot(const cpu::LaunchContext& ctx, double half_dt)
     const auto& vir = f.meta.get(kStress);
     // Per-axis virial + kinetic diagonal, with the averaging of coupled axes:
     //   * couple_xy  → average (xx,yy) only; z independent (semi-isotropic)
-    //   * pdim==3 and not couple_xy → full ISO average of all three
-    //     (bit-identical to the legacy scalar G_ε)
+    //   * pdim==3 and not couple_xy → isotropic average of all three
     double diag[3] = {vir[0] + 2.0 * ke_axis[0], vir[1] + 2.0 * ke_axis[1], vir[2] + 2.0 * ke_axis[2]};
     if (couple_xy_ && couple_axis_[0] && couple_axis_[1])
     {
@@ -396,15 +387,11 @@ void NoseHooverNH::update_eps_dot(const cpu::LaunchContext& ctx, double half_dt)
     }
 }
 
-/// Atomiverse generalises the legacy isotropic `exp(-(1+3/N_dof)·ε̇·dt/2)`
-/// to a per-axis factor: velocity component α scales by
-/// `exp(-(ε̇_α + mtk_term2)·dt/2)`. A rigid axis (`couple_axis_[α]==false`,
-/// `ε̇_α == 0`) still receives the global `mtk_term2` coupling.
+/// Velocity component α scales by `exp(-(ε̇_α + mtk_term2)·dt/2)`. A rigid axis
+/// (`couple_axis_[α]==false`, `ε̇_α == 0`) still gets the global `mtk_term2` coupling.
 ///
-/// `mtk_term2 = Σ_{α active} ε̇_α / (pdim·N)`. For `pdim=3` with
-/// `Σ_active ε̇ = 3·ε̇` this reduces to `ε̇/N`, and combined with `n_dof ≈ 3N`
-/// the per-axis factor matches the legacy `exp(-(1+3/N_dof)·ε̇·dt/2)` at
-/// equipartition.
+/// `mtk_term2 = Σ_{α active} ε̇_α / (pdim·N)`. For `pdim=3` with `Σ_active ε̇ = 3·ε̇` this is
+/// `ε̇/N`, and with `n_dof ≈ 3N` the factor is the isotropic `exp(-(1+3/N_dof)·ε̇·dt/2)`.
 void NoseHooverNH::scale_v_by_baro(const cpu::LaunchContext& ctx, double half_dt)
 {
     auto& f = ctx.frame;
@@ -438,15 +425,9 @@ void NoseHooverNH::scale_v_by_baro(const cpu::LaunchContext& ctx, double half_dt
         sp_vz[i] = sp_vz[i] * sz * sz;
     }
 
-    // KE bookkeeping. Isotropic fast-path: when all three scale factors
-    // are identical (the all-axes-coupled case, or any case where the
-    // active `ε̇_α` happen to coincide) the cached `KE_global_` scales
-    // multiplicatively — algebraically identical to the legacy
-    // `KE_global_ *= scale*scale` and MPI-safe without a reduction
-    // (ac-004 bit-stability). Otherwise the per-axis scaling does not
-    // factor through a single scalar, so `KE_global_` is recomputed
-    // from the post-scale velocities (`compute_global_KE` is itself
-    // MPI-aware, summing across ranks).
+    // KE bookkeeping. When all three scale factors are identical, the cached `KE_global_` scales
+    // with them and needs no reduction. Otherwise it is recomputed from the scaled velocities
+    // (`compute_global_KE` sums over the ranks).
     if (sx == sy && sy == sz)
     {
         KE_global_ *= (sx * sx) * (sx * sx);
@@ -588,25 +569,13 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx, double dt)
     }
     f.box.set_cell(cell);
 
-    // The per-rank slab bounds (sublo/subhi) were set by Backend::set_frame
-    // from the box at that point. NPT just changed the box -- if we don't
-    // refresh the slab, the next Migrate / HaloExchange will see
-    // owned-atom positions that no longer fit the stale boundary, yielding
-    // out-of-range cell-list indices and a crash. compute_sublo_subhi is
-    // O(1) (three multiplies) and is called identically on every rank, so
-    // the partition stays consistent.
+    // The box has changed, so refresh this rank's slab bounds (sublo/subhi): the next exchange would
+    // otherwise compare positions with stale boundaries and produce out-of-range cell indices.
+    // compute_sublo_subhi gives the same partition on every rank.
     //
-    // We deliberately do NOT bump `neighbor_generation` here. An earlier
-    // revision did, to force a full halo rebuild + migration every NPT
-    // step — a workaround for the MSU-PE multi-rank collapse that was in
-    // fact a stale special-bonds exclusion map in `PairLJCut` (fixed
-    // there). Forcing per-step reneighbor made the 8-rank run ~10×
-    // slower for no correctness benefit: `Comm::exchange` (every_=10) and
-    // `CommBrick` (every_=10 + position-only refresh in between,
-    // which already rescales ghosts as the box breathes) keep the halo valid on
-    // the standard cadence. Migration still fires promptly whenever an owner
-    // crosses a slab boundary because the refreshed `sublo/subhi` above feeds
-    // the next scheduled migration.
+    // `neighbor_generation` is not bumped: `Comm::exchange` and `CommBrick` keep the halo valid at
+    // their usual cadence (the refresh in between rescales the ghosts with the box), and an owner that
+    // crosses a slab boundary migrates at the next exchange.
     if (cpu::multi_rank_dd(ctx.runtime))
     {
         ctx.runtime.md.dd->compute_sublo_subhi(f.box);
@@ -712,13 +681,10 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx)
                 Q_t_[static_cast<std::size_t>(k)] = kT_ * tau_T2;
         }
 
-        // First half of Trotter (P1 -- P6). The barostat chain runs before the
-        // atom chain: the baro chain is integrated *before* the atom chain so
-        // the velocity scaling applied by `nhc_atoms_half` sees an `eps_dot`
-        // that already reflects the baro-NHC update. Swapping these two breaks
-        // Trotter symmetry with `end_of_step` and pumps a sustained
-        // positive drift into `eps_dot` (~3e-4 /fs) that inflates the
-        // box without bound (see spec nose-hoover-npt-trotter-fix.md).
+        // First half of the Trotter splitting (P1 -- P6). The barostat chain runs before the
+        // atom chain, so that the velocity scaling of `nhc_atoms_half` sees the updated `eps_dot`.
+        // Swapping the two breaks the Trotter symmetry with `end_of_step`: `eps_dot` drifts and the box
+        // inflates without bound.
         if (thermostat_)
             nhc_atoms_half(ctx, half_dt); // P2
         if (barostat_)

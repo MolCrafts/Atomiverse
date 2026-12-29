@@ -2,12 +2,12 @@
 /// @brief Unit tests of `cpu::scf::internal::EcpIntegrals`
 ///        (cpu/scf/internal/ecp_integrals.h): the semi-local ECP U matrix of
 ///        `matrix()` against external PySCF ECPscalar pins — the real def2-ECP
-///        on iodine (probe A) and a synthetic f-channel ECP (probe B) — and
+///        on iodine (case A) and a synthetic f-channel ECP (case B) — and
 ///        its symmetry. No SCF.
 ///
 /// Pinned oracle: PySCF 2.14.0, run externally (never a test dependency).
 ///
-/// U-matrix pins (probe A, real def2-ECP on I; engine Cartesian AO basis):
+/// U-matrix pins (case A, real def2-ECP on I; engine Cartesian AO basis):
 ///
 ///   mol = gto.M(atom="I 0 0 0; H 0 0 3.0", unit="Bohr", cart=True,
 ///               basis={"I":[[0,[1.0,1.0]],[1,[0.9,1.0]],[2,[0.8,1.0]]],
@@ -15,7 +15,7 @@
 ///               ecp={"I":"def2-svp"})
 ///   U = mol.intor("ECPscalar")
 ///
-/// U-matrix pins (probe B, SYNTHETIC f-projector channel — def2-ECP itself
+/// U-matrix pins (case B, SYNTHETIC f-projector channel — def2-ECP itself
 /// carries projectors only up to l=2/d, so the high-l type-2 path is pinned
 /// through a user-defined PySCF ECP):
 ///
@@ -94,7 +94,7 @@ void add_shell(std::vector<cpu::scf::native::Shell>& shells, std::vector<std::ve
 }
 
 /// def2-ECP on I at the origin, probed by s/p/d shells on I and s/f shells
-/// on a ghost H 3 Bohr up z (probe A of the PySCF ECPscalar oracle).
+/// on a ghost H 3 Bohr up z (case A of the PySCF ECPscalar oracle).
 /// AO order: 0 s(I) | 1-3 p(I) | 4-9 d(I) | 10 s(H) | 11-20 f(H).
 struct IodineProbe
 {
@@ -174,7 +174,7 @@ TEST(EcpIntegrals, MatrixMatchesPyscfForSyntheticFChannel)
     ASSERT_EQ(shells.size(), 15u);
 
     // Synthetic semi-local ECP: one f (l=3) projector + local U_L, exactly
-    // the user-defined PySCF ECP of probe B in the file header. The local channel
+    // the user-defined PySCF ECP of case B in the file header. The local channel
     // sits last (relabeled l = L = 4).
     const AtomEcp ecp{10,
                       {EcpChannel{3, {EcpGaussianTerm{2, 1.0, 5.0}}}, EcpChannel{4, {EcpGaussianTerm{2, 1.5, -3.0}}}}};

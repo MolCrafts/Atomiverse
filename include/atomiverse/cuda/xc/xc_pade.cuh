@@ -1,11 +1,9 @@
 /// @file cuda/xc/xc_pade.cuh
 /// @brief Real-space GTH Padé LDA XC on the GPW uniform grid — device path.
 ///
-/// Thin CUDA foothold mirroring `cpu::gpw::xc_grid_pade` /
+/// Mirrors `cpu::gpw::xc_grid_pade` /
 /// `evaluate_xc(XCType::PADE)`. Per-point arithmetic is transcribed from
-/// `src/cpu/xc/pade.cpp` so device results match the CPU oracle to ~1e-12. Not
-/// a full GPW SCF product: density collocation, KS integrate, and the outer
-/// Driver loop stay on CPU.
+/// `src/cpu/xc/pade.cpp` so device results match the CPU oracle to ~1e-12.
 #pragma once
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>

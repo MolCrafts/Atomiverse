@@ -1,11 +1,9 @@
 /// @file cpu/observe/species_density_profile.h
 /// @brief SpeciesDensityProfile — per-species number-density profile ρ_s(z).
 ///
-/// EDL production observable (map §8/§9): bins owned atoms of each requested
-/// `kAtom_type` along \(z\) into instantaneous and run-mean number densities.
-/// Companion to `PotentialProfile` (charge-only): the pair resolves an
-/// electric double layer into its Ψ(z) response and its per-species layering
-/// (cation crowding at the negative electrode, anion at the positive one).
+/// Bins owned atoms of each requested `kAtom_type` along \(z\) into instantaneous and run-mean number
+/// densities. Together with `PotentialProfile` (charge only) it resolves the layering of an electric
+/// double layer.
 ///
 /// Frame-immutable Observer; does **not** move atoms or touch charges. Bin
 /// volume is `Lx · Ly · dz` from the Frame box at each launch.

@@ -45,9 +45,8 @@ void LBFGS::steepest_descent_(int dim, double& gg, double& dir_max)
 
 double LBFGS::reduce_(double v) const
 {
-    // `hist_` must not know MPI exists — that coupling is exactly what welded the
-    // two-loop recursion to the frame. So the all-reduce is bound here, where a
-    // LaunchContext is in scope, and handed to the history as a plain double->double.
+    // `hist_` does not know MPI. The all-reduce is bound here, where a LaunchContext is in scope, and
+    // passed to the history as a double->double function.
     return ls_ctx_ ? global_sum(*ls_ctx_, v) : v;
 }
 
@@ -120,12 +119,12 @@ void LBFGS::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRow
     const AccReal* __restrict fy = rows.fy;
     const AccReal* __restrict fz = rows.fz;
     const auto& xp = hist_->x_prev();
-    // Fixed mode (or no re-eval handle available): legacy single step.
+    // Fixed mode (or no re-eval handle available): single step.
     if (ls_mode_ == LineSearchMode::Fixed || !ctx.runtime.opt.reeval_forces)
     {
         double alpha = alpha0_;
         if (ls_dir_max_ > 1e-20)
-            alpha = std::min(alpha0_, 0.1 / ls_dir_max_); // legacy 0.1 Å cap
+            alpha = std::min(alpha0_, 0.1 / ls_dir_max_); // cap of 0.1 Å
         rows.move(xp.data(), direction_.data(), alpha);
         return;
     }

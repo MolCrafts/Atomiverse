@@ -1,5 +1,5 @@
 /// @file tests/cpu/electrodes/test_charging_work.cpp
-/// @brief Unit tests for cpu::electrodes::ChargingWork (E1 charging work).
+/// @brief Unit tests for cpu::electrodes::ChargingWork.
 ///
 /// Pins MetalWalls JOSS eq. (6) second term \(E = -\sum \Psi_i Q_i\) on a
 /// fixed parallel-plate charge assignment (no e2e MD, no external engine).

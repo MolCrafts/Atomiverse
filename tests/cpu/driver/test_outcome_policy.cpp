@@ -2,19 +2,16 @@
 /// @brief Unit tests for `cpu::Metropolis`, the NVT `OutcomePolicy`
 ///        (`include/atomiverse/cpu/driver/outcome_policy.h`).
 ///
-/// True unit tests: `after_stages()` is called directly against a hand-built
-/// `LoopState`. No driver run — a full
-/// `cpu::mc::MC::run()` is an end-to-end path and belongs to
-/// `regressions/`, not to this ms-scale suite.
+/// `after_stages()` is called directly against a hand-built `LoopState`; no
+/// driver runs.
 ///
 /// The contract under test is the **verb** contract. `Metropolis` implements
 /// one ensemble (canonical, fixed N and V), so `exp(-βΔE)` is the whole
 /// acceptance rule only for a `Displace` proposal. A `Box` / `Insert` /
 /// `Delete` trial carries the volume and particle-number prefactors that
 /// `NptMetropolis` and `GcmcMetropolis` supply; judging one by `exp(-βΔE)`
-/// alone samples no defined ensemble at all, so it must throw rather than
-/// silently accept — the same guard both siblings already have
-/// (npt_mc.h:90, gcmc.h:104).
+/// alone samples no defined ensemble at all, so it must throw, as both
+/// siblings do for the verbs they do not implement.
 
 #include <gtest/gtest.h>
 

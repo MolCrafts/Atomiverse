@@ -6,7 +6,7 @@
 /// derivatives. Closed-shell and unrestricted.
 ///
 /// Scope: canonical RMP2 / UMP2, no frozen core, no RI, Cartesian AO packs
-/// (STO-3G / Pople). Spherical / frozen / SCS / ROMP2 gradients are follow-ups.
+/// (STO-3G / Pople).
 #pragma once
 
 #include "atomiverse/cpu/frame/frame.h"

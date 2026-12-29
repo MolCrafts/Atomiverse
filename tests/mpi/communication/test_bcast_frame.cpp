@@ -1,6 +1,5 @@
 /// @file tests/mpi/communication/test_bcast_frame.cpp
-/// @brief cpu::comm::bcast_frame roundtrip tests
-///        (mpi-launcher-embedded-python-01).
+/// @brief cpu::comm::bcast_frame roundtrip tests.
 ///
 /// Launched under `mpirun -n N`. Runs at N=1, 2, 4 per CTest config.
 /// bcast_frame is a collective on MPI_COMM_WORLD: the root rank packs every

@@ -409,7 +409,7 @@ void ConstPotBO::collect_electrodes_(const cpu::Frame& frame)
 // Thomas–Fermi metallicity (Scalfi et al. JCP 153, 174704 (2020)):
 // U_TF^(2) = Σ_i (l_TF² / (2 ε0 v_i)) Q_i² ⇒ A_ii += l_TF² / (ε0 v_i)
 // with 1/ε0 = 4π k_e and k_e = qqrd2e_ [eV·Å/e²]. The fixed-
-// density foothold uses v_i = 1/site_density for every site; the Voronoi
+// density form uses v_i = 1/site_density for every site; the Voronoi
 // volumes supply per-site v_i.
 void ConstPotBO::add_thomas_fermi_(int nlocal)
 {
@@ -589,7 +589,7 @@ void ConstPotBO::build_rhs_(const cpu::Frame& frame)
     }
 
     // b stores Φ_electrolyte − E·r so that RHS = Ψ − b = Ψ − Φ_elyt + E·r.
-    // Φ_ext = −E·r (U = q Φ_ext = −q E·r). Ex=Ey=Ez=0 → E1 path unchanged.
+    // Φ_ext = −E·r (U = q Φ_ext = −q E·r).
     const double ex = field_units_(Ex_);
     const double ey = field_units_(Ey_);
     const double ez = field_units_(Ez_);

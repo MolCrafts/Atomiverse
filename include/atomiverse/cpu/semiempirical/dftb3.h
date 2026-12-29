@@ -23,10 +23,8 @@ namespace ATV::cpu::semiempirical
 /// Elstner DFTB2 skeleton: electronic tight-binding + second-order SCC +
 /// third-order charge fluctuation (\(U^{\mathrm{d}}\), \(\Gamma_{AB}\)) +
 /// pair repulsive. Integrals, onsite energies and Hubbard \(U\) come from
-/// static 3ob-3-1 or mio-style tables (no runtime
-/// `.skf` parser, no public factory). Third-order Hubbard derivatives
-/// \(U^{\mathrm d}=dU/dq\) are **not** in that table — they are explicit
-/// `set_hubbard_derivatives` input [Ha] (atomic units — NOT eV). Supported Z: 1, 6, 7, 8;
+/// static 3ob-3-1 or mio-style tables. Third-order Hubbard derivatives
+/// \(U^{\mathrm d}=dU/dq\) are **not** in those tables: they are explicit
 /// any other element or missing pair throws.
 ///
 /// The SCC potential is the exact derivative
@@ -42,10 +40,8 @@ namespace ATV::cpu::semiempirical
 /// on \f$\partial S/\partial R\f$, the fixed-Δq
 /// \f$\partial(E^{(2)}+E^{(3)})/\partial R\f$ (both the \f$\gamma\f$ and the
 /// non-symmetric \f$\Gamma\f$ radial derivatives), and the pair repulsive
-/// gradient. Because \f$H=\partial E/\partial P\f$ exactly, the density is
-/// stationary and no coupled-perturbed charge response is needed; gated
-/// against re-SCC finite differences. This is **not** a
-/// finite-difference path: one SCC solve per force evaluation, not \f$6N+1\f$.
+/// gradient. Because \f$H=\partial E/\partial P\f$ exactly, the density is stationary and no
+/// coupled-perturbed charge response is needed.
 ///
 /// **ThreeOb:** The default cluster ignores the Frame cell. Select
 /// DftbBoundary::lattice for full 3D Γ sampling, Ewald electrostatics,

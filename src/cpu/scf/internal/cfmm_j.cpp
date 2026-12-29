@@ -212,10 +212,9 @@ void CfmmJ::apply_far_correction(const RealMatrix& P_total, RealMatrix& J) const
         return;
 
     const double thr = schwarz_thr_;
-    // Pure s|s multipoles are monopoles about the product centre: M2L+L2P
-    // at the bra centre reduces exactly to q/R. Use the closed form for the
-    // production loop (and still construct M2L once below so the link-20
-    // operator stays linked / exercised on the first far pair).
+    // The multipoles of s|s products are monopoles about the product centre: M2L+L2P at the bra
+    // centre reduces to q/R, and the loop below uses this closed form. The M2L operator is applied
+    // once, to the first far pair; its result is not used.
     if (!far_pairs_.empty() && order_ > 0)
     {
         const auto& pr0 = far_pairs_.front();

@@ -82,11 +82,10 @@ std::string probe_major_minor(std::string python)
 
 int PythonHost::run()
 {
-    // Runtime interpreter discovery (chain link 05): the environment the
-    // launcher runs in — an activated venv/conda env or ATV_PYTHON —
-    // decides which Python is embedded. PyConfig's getpath then computes
-    // sys.prefix / site-packages from THAT interpreter (pyvenv.cfg
-    // honoured). No fallback to build-time paths.
+    // Runtime interpreter discovery: the environment the launcher runs in (an
+    // activated venv/conda env or ATV_PYTHON) decides which Python is embedded.
+    // PyConfig's getpath then computes sys.prefix / site-packages from THAT
+    // interpreter (pyvenv.cfg honoured). There is no build-time default.
     const InterpreterLocator locator;
     const std::string built = std::to_string(PY_MAJOR_VERSION) + "." + std::to_string(PY_MINOR_VERSION);
     InterpreterLocator::check_abi(probe_major_minor(locator.executable()), built);
@@ -130,7 +129,7 @@ int PythonHost::run()
     // Runs the script as __main__, prints any traceback, finalizes the
     // interpreter, and returns the process exit code. Driver destructors
     // inside the script run during interpreter teardown here — before the
-    // caller broadcasts SHUTDOWN and finalizes MPI (the Backend::shutdown-
+    // caller broadcasts SHUTDOWN and finalizes MPI (the Runtime::shutdown-
     // before-MPI_Finalize ordering holds by construction).
     return Py_RunMain();
 }

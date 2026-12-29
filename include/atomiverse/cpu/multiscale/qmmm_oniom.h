@@ -39,7 +39,7 @@ namespace ATV::cpu
 /// Do **not** also bind the same classical low table via a second evaluator
 /// (double-counts \(E_{\mathrm{low}}(\mathrm{real})\)).
 ///
-/// v1 is mechanical ONIOM (no electrostatic embedding of high in the MM
+/// The coupling is mechanical ONIOM (no electrostatic embedding of high in the MM
 /// environment). Svensson et al., *J. Phys. Chem.* **100**, 19357 (1996).
 class QmmmOniom : public Potential
 {

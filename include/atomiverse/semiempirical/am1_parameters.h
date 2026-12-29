@@ -82,7 +82,7 @@ double am1_atomic_heat_kcal_mol(int z);
 
 /// @brief eV → kcal/mol factor of NDDO thermochemistry.
 ///
-/// 2018 CODATA: e·N_A·10⁻³/4.184. The legacy 23.061 shifts ΔHf by ~8·10⁻³
+/// 2018 CODATA: e·N_A·10⁻³/4.184. The older value 23.061 shifts ΔHf by ~8·10⁻³
 /// kcal/mol on a triatomic.
 inline constexpr double kAm1EvToKcalMol = 23.060547830619029;
 

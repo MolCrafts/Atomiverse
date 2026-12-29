@@ -32,7 +32,7 @@ using namespace ATV;
 namespace
 {
 
-// ── Stub force families for the factory-dispatch test (force-infra-01 P1.5) ──
+// ── Stub force families for the factory-dispatch test ──
 // Minimal cuda::Pair / cuda::KSpace subclasses that do no physics, only count
 // how many times the engine dispatches their compute() — proving MultiGpu drives
 // arbitrary force families polymorphically through the factory seam.
@@ -133,7 +133,7 @@ cpu::Frame make_bonded_grid(double L)
 }
 } // namespace
 
-// multigpu-bonded P2.4/P2.5: after partition + halo, the per-subdomain flat
+// After partition + halo, the per-subdomain flat
 // bond lists re-materialized from per-atom topology (partner tags resolved to
 // local/ghost rows) must, mapped back to global tags, exactly reproduce the
 // single global bond set — each bond owned by exactly one GPU, none dropped.
@@ -202,7 +202,7 @@ TEST(MultiGpu, RebuildBondedTuplesReproducesGlobalBondSetOnTwoGpus)
     EXPECT_EQ(got, ref); // no dropped cross-GPU bonds, no duplicates
 }
 
-// multigpu-bonded-03/04: cross-GPU BondHarmonic + AngleHarmonic +
+// Cross-GPU BondHarmonic + AngleHarmonic +
 // DihedralMultiHarmonic. The total bonded force on each owned atom (and on ghost
 // partners, then reverse_comm'd home) plus the total bonded energy must match a
 // single-GPU run. Cross-GPU bonds/angles/dihedrals exercise the ghost-deposit +
@@ -250,7 +250,7 @@ TEST(MultiGpu, ComputeBondedForcesMatchesSingleGpuOnTwoGpus)
     }
 }
 
-// multigpu-bonded-04 P4.3/P4.4: full PE = LJ (special-bonds excluded) + bonded.
+// Full PE = LJ (special-bonds excluded) + bonded.
 // The combined per-atom force and total energy on 2/4 GPUs must match a 1-GPU
 // run — exercises cross-GPU special-bonds exclusion (1-2 partner is a ghost on
 // the owner) together with the cross-GPU bonded forces.
@@ -298,12 +298,11 @@ TEST(MultiGpu, ComputeForcesMatchesSingleGpuWithSpecialBondsOnTwoGpus)
 }
 
 // Owned-row pair gating: ghost rows must carry ONLY bonded deposits when
-// reverse_comm ships them home. With zero-strength bonds the total energy is
-// pure LJ and every cross-boundary pair is live, exposing the historical
-// double-count (ghost-row LJ forces scatter-added onto owners ≈ 2x boundary
-// force; cross-boundary pair energy counted on both GPUs). The bonded-grid
-// FullPotentialParity test cannot see this — its bond energy dominates the
-// 1e-3 relative band — so this one pins the LJ-only parity TIGHT.
+// pure LJ and every cross-boundary pair is live, so ghost-row LJ forces
+// scatter-added onto owners (≈ 2x boundary force) or a cross-boundary pair
+// energy counted on both GPUs would show. In the bonded-grid
+// FullPotentialParity test the bond energy dominates the 1e-3 relative band, so
+// this test pins the LJ-only parity TIGHT.
 TEST(MultiGpu, ComputeForcesCountsCrossBoundaryLjPairsOnceOnTwoGpus)
 {
     cuda::md::MultiGpu mg;
@@ -344,10 +343,10 @@ TEST(MultiGpu, ComputeForcesCountsCrossBoundaryLjPairsOnceOnTwoGpus)
     }
 }
 
-// force-infra-01 P1.5: the engine composes force families by abstract base via
+// The engine composes force families by abstract base via
 // caller-injected factories. Inject a stub cuda::Pair and a stub cuda::KSpace
 // and assert compute_forces() dispatches each once per subdomain — proving
-// MultiGpu is potential-agnostic (no hardcoded PairLJCut, and a KSpace slot).
+// MultiGpu is potential-agnostic.
 TEST(MultiGpu, ComputeForcesDispatchesInjectedForceFamilies)
 {
     cuda::md::MultiGpu mg; // works on any GPU count (single-GPU included)
@@ -593,14 +592,12 @@ cpu::Frame make_grid_n(int s, double L)
 
 TEST(MultiGpu, BuildHaloSendsOverlapBandOnceOnTwoGpus)
 {
-    // Regression for the dims==2 double-send bug: along an axis split into
-    // exactly 2 subdomains, both faces point to the SAME neighbor (periodic
-    // self-pair). An atom in the overlap band (within cutoff of BOTH shared
-    // boundaries) used to be sent TWICE, and the min-image force kernel then
-    // counted it twice -> doubled force. Here spacing 2.0 with cutoff 4.5 puts
+    // Along an axis split into exactly 2 subdomains, both faces point to the SAME
+    // neighbor (periodic self-pair). An atom in the overlap band (within cutoff of
+    // BOTH shared boundaries) must be sent once (mode=2 single send): sent twice,
+    // the min-image force kernel counts it twice. Spacing 2.0 with cutoff 4.5 puts
     // many atoms in the overlap band AND makes them genuine cross-boundary
-    // neighbors, so the bug would break parity. The dedup (mode=2 single send)
-    // restores it.
+    // neighbors.
     auto g = make_grid_n(6, 16.0); // box/2 = 8; slab width 8, overlap band [3.5,4.5]
     const int n = g.nlocal();      // spacing 2.667 > sigma -> gentle forces
     for (int i = 0; i < n; ++i)

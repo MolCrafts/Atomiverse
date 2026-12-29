@@ -1,6 +1,6 @@
 /// @file benchmarks/perf/md/residency.cu
 /// @brief Steady-state CUDA MD (md.residency) and the CUDA L-BFGS loop
-///        (minimize.lbfgs), the cases of the iron-law-10 residency audit
+///        (minimize.lbfgs), the cases of the device-residency audit
 ///        (docs/developer/profiling.md, Nsight).
 ///
 /// md.residency: build one MD driver for the variant, run --warmup warm-up

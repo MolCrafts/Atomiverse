@@ -17,8 +17,8 @@
 /// \(V_{\mathrm{eff},\sigma}\) (fixed occupations; insulator only). Centers
 /// are concatenated α then β; see `PeriodicWannierResult::spin`.
 ///
-/// The `set_*` functions of `PeriodicWannier` tune the localization. No
-/// metallic smearing / disentanglement in this product path.
+/// The `set_*` functions of `PeriodicWannier` tune the localization. Metallic smearing and
+/// disentanglement are not supported.
 ///
 /// @code
 ///   cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si.upf")}, /*ecut_ry=*/15.0,

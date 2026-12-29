@@ -7,7 +7,7 @@
 ///
 /// Every control decision of a step (thermostat scale, deformed cell, box
 /// flip) is made on the device from device-resident state; the host only
-/// enqueues kernels (iron law 10). The flow struct is read through a device
+/// enqueues kernels. The flow struct is read through a device
 /// pointer, so its cell is the one the device last wrote.
 
 #include "atomiverse/cpu/dynamics/internal/masses.h"
@@ -422,7 +422,7 @@ void NvtSllod::build(const BuildContext& ctx)
     step_ = 0;
 
     // The strain origin h0 is the built cell. Read it here: launch() never
-    // reads the device back (iron law 10).
+    // reads the device back.
     Device host{};
     {
         auto& flow = host.flow;

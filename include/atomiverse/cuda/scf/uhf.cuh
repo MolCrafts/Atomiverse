@@ -15,8 +15,7 @@
 /// solve. Only geometry-independent element constants are uploaded at setup. An
 /// element without a MINAO table keeps the core-Hamiltonian start.
 ///
-/// ΔSCF uses a promoted alpha determinant and independent spin selectors. `Hessian<UHF>`,
-/// `SfTDA<UHF>`, and `CCSD<UHF>` are not members.
+/// ΔSCF uses a promoted alpha determinant and independent spin selectors.
 ///
 /// Units: `kEnergy` [eV]; forces `kAtom_f*` [eV/Å]; `energy()` [Hartree].
 ///

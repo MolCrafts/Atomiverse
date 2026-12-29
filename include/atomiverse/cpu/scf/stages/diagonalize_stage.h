@@ -1,21 +1,14 @@
 /// @file cpu/scf/stages/diagonalize_stage.h
 /// @brief cpu::scf::DiagonalizeStage — the `scf::Phase::diagonalize` component.
 ///
-/// Wraps the closed numeric kernel `internal::EigenSolver` (generalized
-/// symmetric eigenproblem F C = S C ε) as an `scf::Phase`-bound `cpu::Component`,
-/// with iteration state flowing through NAMED constructor references — no
-/// config struct, no workspace bag, no Context slice. `launch()` reproduces the
-/// shipping solver's diagonalize step byte-for-byte (path selection, restricted
-/// β reuse):
+/// Solves the generalized symmetric eigenproblem F C = S C ε with `internal::EigenSolver`; the
+/// iteration state is wired through constructor references.
 ///   - `n_dropped > 0` → `EigenSolver::step_orthogonal(F, X)` (canonical
 ///     orthogonalization dropped near-linear-dependent columns);
-///   - otherwise       → `EigenSolver::step(F, S)` (healthy-basis dsygvd);
-///   - restricted reuses the α eigenpair for β (a copy, matching the reference).
+///   - otherwise       → `EigenSolver::step(F, S)` (dsygvd);
+///   - restricted copies the α eigenpair to β.
 ///
-/// The `EigenSolver` stays a closed kernel held PRIVATELY here; it does NOT
-/// inherit `cpu::Component`.
-///
-/// SOSCF branch (hf-capability-gaps-09): when a `internal::SOSCFStepper` is
+/// SOSCF branch: when a `internal::SOSCFStepper` is
 /// wired and the method-owned activation latch is set, `launch()` routes the
 /// orbital update through the CIAH rotation (`stepper->step()`) instead of
 /// the eigensolve — orbital energies are then semicanonical until the

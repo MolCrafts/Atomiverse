@@ -1,7 +1,7 @@
 /// @file tests/cpu/scf/stages/test_diagonalize_stage.cpp
 /// @brief Unit tests of `cpu::scf::DiagonalizeStage`
 ///        (cpu/scf/stages/diagonalize_stage.h): its launch() reproduces the
-///        closed `internal::EigenSolver` bit-identically (restricted,
+///        `internal::EigenSolver` bit-identically (restricted,
 ///        unrestricted, and the orthogonal path when columns were dropped).
 
 #ifdef ATV_HAS_HF

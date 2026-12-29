@@ -95,7 +95,7 @@ double CellList::halo_pad_() const noexcept
     // second exceeds the first and rows land outside a cutoff_skin-only
     // window — where bin_atoms's clamp folds them into the edge cell
     // silently. Take the deeper one. Zero (no halo built yet, or
-    // single-rank) leaves today's cutoff_skin margin untouched.
+    // single-rank) leaves the cutoff_skin margin.
     return dd_ != nullptr ? std::max(cutoff_skin_, dd_->ghost_shell_width) : cutoff_skin_;
 }
 
@@ -129,24 +129,16 @@ void CellList::compute_grid(const cpu::Frame& frame)
     // O(local atoms) instead of O(global box). Without DD, the
     // whole-cell window uses the same padding and raw-coordinate rule.
     //
-    // CRITICAL: the local window is a slice of the GLOBAL bin lattice —
-    // the cell size comes from the global box edge and the origin snaps to an
-    // integer multiple of it. The owner-ghost Newton dedup in refresh_half
-    // classifies a pair as home-cell (tag tie-break on both ranks) or
-    // forward-cell (exactly one rank scans it) from CELL INDices; that
-    // classification is only rank-symmetric when cell boundaries coincide
-    // across ranks. A free-floating origin (sublo - cutoff_skin, not
-    // lattice-aligned) lets the same boundary pair land home-cell on one rank
-    // and forward-cell on the other → double-counted or dropped pair forces
-    // (measured: +2.5% step-1 pressure error on the 8-rank NPT gate).
-    // Compute the global bin FIRST and subtract an integer window offset.
-    // Subtracting a rank-dependent floating origin before division can round
-    // an exact boundary into different bins on the owner and ghost ranks.
+    // The local window is a slice of the global bin lattice: the cell size comes from the global box
+    // edge and the origin is an integer multiple of it. refresh_half classifies an owner-ghost pair as
+    // home-cell (tag tie-break on both ranks) or forward-cell (scanned by exactly one rank) from cell
+    // indices, so the cell boundaries must coincide across ranks; otherwise pairs are counted twice or
+    // dropped. Compute the global bin first and subtract an integer window offset: subtracting a
+    // rank-dependent floating-point origin before the division can round a boundary into different
+    // bins on the owner and the ghost rank.
     //
-    // The margin widens with the halo's ghost shell but the CELL EDGE does
-    // not: it stays `L / floor(L / (0.5 * cutoff_skin))`, derived from the GLOBAL
-    // box, so a deeper shell buys more cells rather than bigger ones and
-    // the cross-rank lattice argued above survives untouched.
+    // The margin widens with the halo's ghost shell; the cell edge stays
+    // `L / floor(L / (0.5 * cutoff_skin))` of the global box.
     int nc[3];
     double cs[3];
     const double pad = halo_pad_();
@@ -320,11 +312,9 @@ void CellList::build_stencil()
 void CellList::bin_atoms(const cpu::Frame& frame, int n_active)
 {
     int n = (n_active < 0) ? frame.n_total() : n_active;
-    // Grow the per-atom arrays if the active count (n_local + n_ghost) exceeds
-    // the capacity captured at init. Previously every rank held nlocal ==
-    // global N so the init-time capacity always dominated; with right-sized
-    // per-rank storage the ghost count can push `n` past it (and the frame
-    // capacity can grow on a thin-subdomain halo overflow), so size on demand.
+    // Grow the per-atom arrays if the active count (n_local + n_ghost) exceeds their capacity: the
+    // ghost count is not bounded by the number of atoms at init, and the frame capacity can grow in a
+    // halo overflow.
     if (n > capacity_)
     {
         capacity_ = n;
@@ -401,20 +391,11 @@ void CellList::bin_atoms(const cpu::Frame& frame, int n_active)
 
 void CellList::build(const cpu::Frame& frame, int n_active)
 {
-    // The NPT barostat (or Deform) may have rescaled the box since the
-    // cell grid was last sized. `compute_grid()` derives the per-axis
-    // cell counts (`ncx_/ncy_/ncz_`) and cell sizes (`csx_/csy_/csz_`)
-    // from the current box edge; the stencil depends on the cell
-    // counts. If we re-bin into a grid sized for the *old* box, atoms
-    // past the stale grid extent get their cell index clamped into the
-    // boundary row (`bin_atoms` clamps to `[0, ncx_-1]`), so real
-    // neighbour pairs land in cells the stale stencil never visits and
-    // are silently dropped — the pair virial then decays toward zero and an NPT
-    // run inflates without bound (covered by the NPT parity test in
-    // tests/cpu/md). Resize the grid whenever the box edge has moved since the
-    // last build — and, for the subdomain-local multi-rank grid, whenever this
-    // rank's sublo/subhi moved (RCB rebalance, or NPT rescale propagated
-    // through compute_sublo_subhi).
+    // A barostat or Deform may have changed the box since the cell grid was sized. compute_grid()
+    // derives the cell counts, the cell sizes and the stencil from the box edge. In a stale grid
+    // `bin_atoms` clamps the atoms past its extent into the boundary row and the stencil misses
+    // neighbour pairs. So resize the grid whenever the box edge, or this rank's sublo/subhi, has
+    // moved since the last build.
     if (grid_stale(frame))
     {
         compute_grid(frame);

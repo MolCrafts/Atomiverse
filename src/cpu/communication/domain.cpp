@@ -110,10 +110,8 @@ void DomainDecomposition::choose_dims(int world_size, double lx, double ly, doub
     // Enumerate every factor triple (dx, dy, dz) of P and minimize the
     // per-rank half-surface wx*wy + wy*wz + wz*wx (wd = Ld/dd): the halo
     // ghost volume each rank ships per step is proportional to it. Strict
-    // `<` with DESCENDING iteration keeps the choice deterministic AND
-    // makes equal-cost ties (e.g. any cubic box) resolve to the same
-    // descending-dims orientation `MPI_Dims_create` used to produce —
-    // cubic-box decompositions are bit-compatible with the old behavior.
+    // `<` with descending iteration makes the choice deterministic; equal costs (e.g. a cubic box)
+    // resolve to descending dims.
     double best = std::numeric_limits<double>::infinity();
     for (int dx = world_size; dx >= 1; --dx)
     {
@@ -151,19 +149,16 @@ void DomainDecomposition::init_topology(MPI_Comm world, double lx, double ly, do
         return;
     }
 
-    // Do NOT use MPI_Cart_create -- on some MPI libraries the resulting
-    // sub-communicator triggers a segfault inside MPI_Finalize when any user
-    // MPI_Comm_free has been issued or when the same process repeatedly creates
-    // Cartesian comms (e.g. across GoogleTest cases). Compute the brick
-    // decomposition directly on top of the world communicator using simple rank
-    // arithmetic; this is functionally equivalent and avoids that bug entirely.
+    // Do not use MPI_Cart_create: with some MPI libraries the resulting communicator causes a segfault
+    // inside MPI_Finalize after an MPI_Comm_free, or when one process creates Cartesian communicators
+    // repeatedly. The brick decomposition is computed by rank arithmetic on the world communicator.
     cart_comm = world;
 
     // Box-aware processor grid: more cuts along longer axes, minimizing
     // per-rank halo surface. `choose_dims` honors the `ATV_FORCE_DIMS=Nx,Ny,Nz`
     // diagnostic override and falls back to a near-cubic factorization when the
-    // box is not yet known (lx/ly/lz == 0, e.g. Backend::init before a frame is
-    // bound — the grid is re-derived box-aware in Backend::set_frame before the
+    // box is not yet known (lx/ly/lz == 0, e.g. Runtime::init before a frame is
+    // bound — the grid is re-derived box-aware in Runtime::set_frame before the
     // initial partition).
     choose_dims(world_size, lx, ly, lz, dims);
 
@@ -253,19 +248,10 @@ void DomainDecomposition::partition_atoms(ATV::cpu::Frame& frame)
 
     compute_sublo_subhi(frame.box);
 
-    // First-run vs subsequent-run scoping. On the first partition
-    // we scan the entire user-supplied atom array because we don't yet know
-    // which atoms belong to this rank. On subsequent calls -- e.g. when a
-    // user invokes `Driver::run()` twice in a row -- the array's tail rows
-    // hold stale ghost positions and old owner copies left over by halo and
-    // by the previous compaction. Re-scanning those would let the same
-    // physical atom be picked again as an extra owner (its stale FCC
-    // position is unchanged, its post-step compacted copy is at a different
-    // slot), and the resulting two near-identical "owner" rows blow up LJ.
-    // On a re-partition the previously-owned rows [0, n_local) are the
-    // authoritative owner set (Migrate already re-homed any cross-slab
-    // drifters at pre_force); we only need to re-scan that range, not the
-    // stale ghost/old-owner rows beyond it.
+    // On the first partition every row of the input is scanned. On later calls (a second
+    // `Driver::run()`) only the owned rows [0, n_local) count: the rows beyond hold stale ghosts
+    // and old
+    // owner copies, and scanning them would pick the same atom twice.
     const bool first_partition = !partitioned;
     const int n_to_iterate = frame.nlocal();
     std::vector<int> owned_indices;
@@ -370,10 +356,8 @@ void DomainDecomposition::partition_atoms(ATV::cpu::Frame& frame)
     //     rank -- otherwise an owner-ghost LJ pair that is bonded but
     //     ownership-routed away would not be excluded and would blow up.
     //
-    // Trade-off: each rank scans all O(N) tuples per force call instead
-    // of just its O(N/ranks) owned subset. For < 1M-atom systems this is
-    // a ~1 ms tax per step. A future optimisation can split: keep full
-    // topology for the LJ exclusion build, filter for the force pass.
+    // Trade-off: each rank scans all O(N) tuples per force call instead of its O(N/ranks) owned subset
+    // (~1 ms per step below 1M atoms).
     ++neighbor_generation;
     partitioned = true;
 }

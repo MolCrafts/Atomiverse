@@ -1,5 +1,5 @@
 /// @file cpu/dynamics/dipole_electrode_joint.h
-/// @brief Coupled PIM induced dipoles ⊕ constant-potential electrode \(Q\) (E5).
+/// @brief Coupled PIM induced dipoles ⊕ constant-potential electrode \(Q\).
 ///
 /// Alternating BO electrode solve and Thole-damped induced-dipole SCC until
 /// joint residual converges. Component on `cpu::md::MD` at `pre_force` —
@@ -31,7 +31,7 @@ struct PairTotals;
 
 /// @brief Joint electrode \(Q\) + electrolyte induced-dipole Component.
 ///
-/// Parallel-plate (E5 foothold):
+/// Parallel-plate cell:
 /// @code
 /// cpu::md::DipoleElectrodeJoint joint(/*eta=*/2.0, /*alpha=*/{0,0,0,1.0,1.5});
 /// joint.add_electrode(1, 0.0);

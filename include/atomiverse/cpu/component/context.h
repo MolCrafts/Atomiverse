@@ -61,15 +61,13 @@ class Transaction;
 
 class Comm;
 
-/// @brief Classical force-pipeline services (publishers: `Backend`,
+/// @brief Classical force-pipeline services (publishers: `Runtime`,
 ///        `NeighborList`, `cpu::md::MD`).
 struct DynamicsServices
 {
     /// @brief Non-owning handle to the MD spatial decomposition.
-    /// Allocated by `Backend::init()`, populated by `Backend::set_frame()`.
-    /// The full type is deliberately not included here so `cpu::Context`
-    /// stays free of MD-specific includes (SCF / minimizer do not need
-    /// MPI headers transitively).
+    /// Published by `communication::DomainRuntime`. The full type is not included here, so that
+    /// `cpu::Context` stays free of MPI headers.
     md::mpi::DomainDecomposition* dd = nullptr;
 
     /// @brief The run's ghost contract — every mounted component's
@@ -247,7 +245,7 @@ struct OptimizeServices
     /// frame's *current* geometry. An Optimizer component calls it during
     /// the `line_search` phase to evaluate trial geometries `x + alpha p`
     /// without owning a loop — the Driver still owns the outer loop.
-    /// `need_grad` is reserved for a future energy-only fast path. Always
+    /// `need_grad` is reserved. Always
     /// check for non-null before calling.
     std::function<void(bool need_grad)> reeval_forces = nullptr;
 
@@ -285,11 +283,10 @@ struct PathServices
 
     /// @brief Which replica the backend's active frame currently IS.
     ///
-    /// The Path driver runs the `force` phase once per replica, re-pointing the
-    /// backend at each replica's Frame in turn; during those passes this says
-    /// which one. In the band-wide phases (`couple`, `search_direction`,
-    /// `convergence_check`) it is -1: those components see the whole set through
-    /// `replicas`, not the one active frame.
+    /// The Path driver runs the `force` phase once per replica and points the Runtime at each replica's
+    /// Frame in turn; during those passes this says which one. In the band-wide phases (`couple`,
+    /// `search_direction`, `convergence_check`) it is -1: those components see the whole set through
+    /// `replicas`.
     int active = -1;
 };
 
@@ -308,24 +305,18 @@ struct LoopServices
     ConvergenceMetrics* metrics = nullptr;
 };
 
-/// @brief The Runtime executing this node tree (publisher: `Backend::init()`).
+/// @brief The Runtime executing this node tree.
 ///
-/// **A Driver does not own a Runtime — it is handed to one to execute.** That is what
-/// makes nesting cheap: a sub-driver runs its own Plan on its PARENT's Backend, so the
-/// Backend does not double, the domain decomposition is not rebuilt, the frame is not
-/// re-bound, and MPI does not split. One Runtime, one Context, one DD — however deep the
-/// loop tree goes.
-///
-/// Non-owning, and deliberately a back-pointer: the Backend owns the Context, and
-/// publishes itself here in `init()` so a node reached through a `LaunchContext` can ask
-/// the Runtime to execute a Plan. @see cpu::DriverNode
+/// A nested driver runs its own Plan on its parent's Runtime, so there is one Runtime, one Context and
+/// one domain decomposition for the whole tree. Non-owning back-pointer: the Runtime owns the Context
+/// and publishes itself here. @see cpu::DriverNode
 struct ExecServices
 {
     /// Public run convention inherited by children while a fixed-convention
     /// solver temporarily prepares Context::units for its numeric arrays.
     /// Borrowed only for the synchronous unit-boundary scope.
     const units::UnitSystem* inherited_units = nullptr;
-    /// @brief The Backend running this node tree. Null outside a run.
+    /// @brief The Runtime running this node tree. Null outside a run.
     Runtime* runtime = nullptr;
     /// Physical evaluation transaction; nested solves borrow this ledger.
     EvaluationTransaction* evaluation_transaction = nullptr;
@@ -336,15 +327,11 @@ struct ExecServices
     /// @brief The force-request veto channel — how an energy-only phase reaches
     ///        the slots of the drivers nested inside it.
     ///
-    /// A slot flag alone (`StageSlot::forces_requested`) stops at the node
-    /// boundary: a nested driver runs its OWN Plan, whose slots were stamped by
-    /// ITS `phase_wants_forces` — and a method loop asks for forces at every SCF
+    /// A slot flag (`StageSlot::forces_requested`) stops at the node
+    /// boundary: a nested driver runs its own Plan, and a method loop asks for forces at every SCF
     /// stage. So the Runtime ANDs the outer slot's flag into this field around a
-    /// nested dispatch (saving and restoring it, so a later phase of the same
-    /// step is unaffected), and every `LaunchContext` it builds carries
-    /// `slot.forces_requested && exec.forces_requested`. The AND is what
-    /// propagates one outer veto through arbitrary nesting depth — and what
-    /// keeps the same node under MD's `force` phase assembling its gradient.
+    /// nested dispatch (saving and restoring it), and every `LaunchContext` it builds carries
+    /// `slot.forces_requested && exec.forces_requested`.
     ///
     /// True outside any veto, which is every loop but MC's trial `energy` phase.
     bool forces_requested = true;
@@ -389,18 +376,13 @@ struct Context
 
     /// @brief The **active loop node's** status and metrics.
     ///
-    /// Both are OWNED BY THE LOOP, not by the Context — the Context only points at
-    /// whichever loop is currently running. That indirection is the entire fix for a bug
-    /// that shipped twice:
+    /// Both are owned by the loop; the Context points at the loop that is running, so a nested loop
+    /// cannot
+    /// reach its parent's.
     ///
-    ///   - probe 2: `LBFGS` wrote `converged = true` onto the one shared status;
-    ///   - probe 3: so the first NEB image to converge would have stopped the whole chain.
-    ///
-    /// With the status living on the loop node, a nested loop physically cannot reach its
-    /// parent's — it is not a rule to remember, it is a pointer that does not go there.
-    ///
-    /// A component **measures** into `metrics` and may **request a stop** via `status`.
-    /// It does not declare convergence: that is a `Criterion`'s job.
+    /// A component measures into `metrics` and may request a stop via `status`. Convergence is
+    /// decided by
+    /// a `Criterion`.
     LoopServices loop;
 
     ExecServices exec;       ///< The Runtime executing this node tree.

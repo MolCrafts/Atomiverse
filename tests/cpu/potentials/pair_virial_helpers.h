@@ -15,18 +15,12 @@
 /// 1. **Against a direct pair sum.** The six Voigt components must equal
 ///    \(\sum f_{\text{pair}}\,\Delta_a \Delta_b\) recomputed here over the same
 ///    pair list. This is what catches a kernel that gets energy and forces
-///    right and the virial wrong — the shape of the defect that shipped: the
-///    `PairLJCut` xsimd ket loop guarded its six batch reduction chains with a
-///    loop-invariant `if (do_virial)`, and GCC 14.3 at the project's own
-///    Release flags (`-O3 -march=native`, AVX-512) dropped most of the
-///    accumulation. Energy and forces were exact to 1e-17; the virial trace was
-///    60 % short.
+///    right and the virial wrong, for example when the compiler drops part of a
+///    SIMD reduction chain.
 ///
 /// 2. **Against \(-3V\,\mathrm{d}E/\mathrm{d}V\).** Scale every coordinate and
 ///    the cell by the same \(\lambda\) and the virial trace is fixed by the
-///    energy alone. This is what catches a style that writes no virial at all —
-///    the shape `PairBorn`, `PairBuck`, `PairMorse`, `PairWCA`, `PairYukawa`,
-///    `PairGaussianCoul`, `PairDpd` and `PairLJCutTip4pCut` all shipped with.
+///    energy alone. This is what catches a style that writes no virial at all.
 ///    Both statements are exact algebra: no literature value, no golden, and
 ///    no dependence on optimisation flags.
 ///

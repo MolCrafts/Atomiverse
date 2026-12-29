@@ -38,7 +38,7 @@ void write_xyz_frame(const std::string& path, const std::vector<int>& atomic_num
 /// `read_mrec_frame`. The checkpoint door: one frame, whole, replaced on every
 /// call — for a streaming trajectory use cpu::MrecRecorder. The record stores
 /// species as `atoms.atomic_number` (no `element` symbols).
-/// @param path store path; must not use the retired `.zarr` suffix (molpy
+/// @param path store path; must not use the `.zarr` suffix (molpy
 /// refuses it), conventionally `*.mrec`. @param atomic_number per-atom atomic
 /// number Z, the engine's `kAtom_atomic_number` (0..118; 0 is the wildcard).
 /// @param x,y,z per-atom coordinates [Å]. @param field_names one name per

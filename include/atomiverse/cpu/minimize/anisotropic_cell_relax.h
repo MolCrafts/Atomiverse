@@ -13,10 +13,10 @@
 namespace ATV::cpu::minimizer
 {
 
-/// @brief Diagonal-cell steepest-descent Optimizer (anisotropic skeleton).
+/// @brief Steepest-descent optimizer for the diagonal of the cell.
 ///
 /// Reads Voigt stress on `kStress`; independently scales axes toward
-/// target pressure \(P_{\mathrm{target}}\) (same on each axis for v1).
+/// target pressure \(P_{\mathrm{target}}\) (the same on each axis).
 ///
 /// `kStress` is the **extensive Voigt virial [eV]** for every producer
 /// (core/frame_schema.h), so the per-axis pressure is σ_dd/V

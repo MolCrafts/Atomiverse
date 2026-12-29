@@ -1,5 +1,5 @@
 /// @file cpu/dynamics/const_pot_bo.h
-/// @brief Constant-potential Born–Oppenheimer electrode charge solve (E1/E2).
+/// @brief Constant-potential Born–Oppenheimer electrode charge solve.
 ///
 /// Gaussian elastance matrix \(A\), dense Cholesky **or** CG, optional
 /// electroneutrality, and optional Kolafa ASPC charge predictor for CG
@@ -44,10 +44,10 @@ struct ElectrodeGroup
 ///
 /// The default width is a constructor argument, everything else has a setter
 /// that checks its values and drops the matrix when it depends on them.
-/// Optional Thomas–Fermi metallicity (map E7 / Scalfi et al. 2020):
+/// Optional Thomas–Fermi metallicity (Scalfi et al. 2020):
 /// `set_thomas_fermi` hardens the elastance diagonal.
 ///
-/// Parallel-plate (E1):
+/// Parallel plates:
 /// @code
 /// cpu::md::ConstPotBO conp(/*eta [1/Å]=*/2.0);
 /// conp.add_electrode(/*type=*/1, /*Psi [V]=*/0.0);
@@ -70,7 +70,7 @@ struct ElectrodeGroup
 /// // after a step: conq.electrode_potential(1) − conq.electrode_potential(0)
 /// @endcode
 ///
-/// Finite-field + single electrode (E3, Dufils-style): one wall, free total
+/// Finite-field + single electrode (Dufils-style): one wall, free total
 /// charge, external field on the BO RHS \((AQ)_i=\Psi_i-b_i+\mathbf{E}\cdot\mathbf{r}_i\).
 /// Compose with `FixEfield` for forces:
 /// @code

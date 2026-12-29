@@ -55,7 +55,7 @@ class NeighborConsumer
 
     /// @brief Require neighbour rows centred on ghosts as well as owners.
     /// Independent of full/half pair counting; ordinary full lists (e.g. SW)
-    /// only need owned centres. Currently supported for full lists.
+    /// only need owned centres. Supported for full lists.
     [[nodiscard]] virtual bool requires_ghost_neighbor_rows() const { return false; }
 
     /// @brief How far the MPI halo must reach for this component [Å].

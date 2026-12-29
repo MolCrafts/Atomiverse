@@ -168,9 +168,9 @@ bool MeanFieldMethod<D>::prepare_projection_(const Frame& frame)
 template <typename D>
 void MeanFieldMethod<D>::refuse_unsupported_(const internal::IntegralView& ints) const
 {
-    // SOSCF is HF-only in this link: the CIAH Hessian products carry no XC
+    // SOSCF is HF-only: the CIAH Hessian products carry no XC
     // second-order kernel, so a Kohn-Sham run would silently Newton-step the
-    // wrong surface. Refuse — no fallback.
+    // wrong surface. Refuse.
     if (soscf_ && !is_hf_)
     {
         throw std::invalid_argument("MeanFieldMethod::calc_energy: soscf is supported for HF "

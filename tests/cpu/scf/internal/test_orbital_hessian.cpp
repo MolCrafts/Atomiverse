@@ -295,7 +295,7 @@ TEST(OrbitalHessian, DensePlusAndMinusGiveSingletAFormulaOnH2)
     const double de = ref.det.orbital_energy(SlaterDeterminant::Spin::alpha, 1) -
                       ref.det.orbital_energy(SlaterDeterminant::Spin::alpha, 0);
     EXPECT_NEAR(A(0, 0), de + 2.0 * v_aijb - v_ijab, 1e-12);
-    // ac-002: the δδ(ε_a − ε_i) diagonal term, coupling terms subtracted.
+    // The δδ(ε_a − ε_i) diagonal term, coupling terms subtracted.
     EXPECT_NEAR(A(0, 0) - (2.0 * v_aijb - v_ijab), de, 1e-12);
 }
 

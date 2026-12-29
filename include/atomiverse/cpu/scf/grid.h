@@ -39,10 +39,8 @@ struct RadialPoint
 ///
 /// Selects the radial scheme, the angular Lebedev order set, and the
 /// pruning policy for atom-centered DFT quadrature grids.
-///   - `SG0`:        legacy uniform-order grid (`n_radial`, `n_angular`
-///                   honoured verbatim, Treutler-Ahlrichs radial, no
-///                   per-shell angular pruning). Kept bit-for-bit
-///                   compatible with the pre-pruning default (50, 110).
+/// - `SG0`:        uniform-order grid (`n_radial` and `n_angular` taken as given,
+///                 Treutler-Ahlrichs radial, no per-shell angular pruning).
 ///   - `SG1`:        Gill-Johnson-Pople SG-1 standard grid
 ///                   (Chem. Phys. Lett. 209, 506 (1993)) -- Euler-Maclaurin
 ///                   radial (50 points), 5-region Lebedev pruning with

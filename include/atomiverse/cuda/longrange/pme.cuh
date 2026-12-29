@@ -140,7 +140,7 @@ class KSpacePME : public KSpace
     static bool valid_plan(FftPlan plan) { return plan >= 0; }
 #endif
     FftPlan forward_plan_ = kInvalidPlan; ///< R2C/D2Z.
-    FftPlan inverse_plan_ = kInvalidPlan; ///< C2R/Z2D. PPPM is batch 3.
+    FftPlan inverse_plan_ = kInvalidPlan; ///< C2R/Z2D.
 };
 
 /// @brief Hockney–Eastwood ik PPPM on the shared CUDA mesh path.

@@ -6,8 +6,7 @@
 /// `DisplaceStep`, `HessianAccumulator`, `Symmetrize`) cooperate on one
 /// `[3N,3N]` matrix plus the equilibrium-geometry cache. The driver
 /// (`cpu::vib::Hessian`) owns one `HessianWorkspace` and hands each
-/// component a non-owning pointer at construction — exactly as the
-/// driver owns its component set today. No state lives on `cpu::Frame`.
+/// component a non-owning pointer at construction. No state lives on `cpu::Frame`.
 #pragma once
 
 #include <vector>
@@ -50,7 +49,7 @@ struct HessianWorkspace
     ///        them with the next `-h` forces to write one Hessian row.
     std::vector<double> f_plus;
 
-    // ── Vibrational-frequency link (phase4-vibrations-02) ──────────────
+    // ── Vibrational frequencies ──────────────
     //
     // The `MassWeighting` and `HessianDiagonalizer` components cooperate on the
     // fields below during the finalize pass, after `Symmetrize`.
@@ -58,7 +57,7 @@ struct HessianWorkspace
     /// @brief Mass-weighted Hessian `H^mw` in atomic units
     ///        (Hartree/Bohr^2/amu), shape `[3N,3N]`. `MassWeighting`
     ///        derives it from `hessian` without mutating `hessian` — so
-    ///        `HessianResult.hessian` keeps the raw link-1 eV/Angstrom^2
+    ///        `HessianResult.hessian` keeps the raw eV/Angstrom^2
     ///        matrix. `HessianDiagonalizer` consumes this buffer.
     xt::xtensor<double, 2> hessian_mw;
 
@@ -84,7 +83,7 @@ struct HessianWorkspace
     /// @brief Linear-vs-nonlinear classification produced by `HessianDiagonalizer`.
     bool is_linear = false;
 
-    // ── Thermochemistry link (phase4-vibrations-03) ────────────────────
+    // ── Thermochemistry ────────────────────
     //
     // Written by `cpu::vib::Thermochem` during the `thermochem` pass;
     // `cpu::vib::Hessian::run()` copies them into `HessianResult`. All in

@@ -5,10 +5,8 @@
 ///   correction of the exchange divergence. RHF uses vhf = J − ½K; UHF uses J =
 ///   Ja+Jb and vhf = J−K per spin. k-points are Γ-centered and not wrapped.
 ///
-/// v1 is all-electron s functions on an orthorhombic cell. l > 0 throws
-/// naming the missing collocation kernel — no host molecular-ERI fill.
-/// KUHF reuses the same FFT J/K; only the spin assembly differs. The
-/// iteration lives on `cpu::scf::KUHF` (`Driver<scf::Phase>`), not here.
+/// All-electron s functions on an orthorhombic cell; l > 0 throws. KUHF uses the same FFT J/K; only the
+/// spin assembly differs. The iteration lives on `cpu::scf::KUHF` (`Driver<scf::Phase>`), not here.
 #pragma once
 
 #include <array>

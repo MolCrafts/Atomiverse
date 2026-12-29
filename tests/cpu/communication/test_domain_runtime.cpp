@@ -5,11 +5,10 @@
 ///        the single-rank partition and decides who keeps the tag maps.
 ///
 /// `DomainRuntime` frees the tag→row map when nothing resolves global tags at
-/// run time (~50 B/atom, twice). The predicate used to be
-/// `!frame.has_bonded()`, which asks the wrong question: a component can name
-/// atoms by tag and carry no topology at all (`FixSettle` is handed water
-/// triples as tags and has no bonds). The need is now declared
-/// (`Component::requires_tag_index`) and handed to `bind_frame`; the
+/// run time (~50 B/atom, twice). `!frame.has_bonded()` is not the right
+/// predicate: a component can name atoms by tag and carry no topology at all
+/// (`FixSettle` is handed water triples as tags and has no bonds). The need is
+/// declared (`Component::requires_tag_index`) and handed to `bind_frame`; the
 /// driver-side scan that feeds it is tested with `Driver`.
 
 #include <gtest/gtest.h>
@@ -148,7 +147,7 @@ TEST(DomainRuntime, BindFrameReleasesTagMapsWhenNothingResolvesTags)
 TEST(DomainRuntime, BindFrameKeepsTagIndexWhenRequired)
 {
     cpu::Frame f = two_atoms();
-    ASSERT_FALSE(f.has_bonded()); // the old predicate would drop it here
+    ASSERT_FALSE(f.has_bonded()); // a has_bonded() predicate would drop the index
 
     cpu::Context ctx;
     cpu::communication::DomainRuntime dr;

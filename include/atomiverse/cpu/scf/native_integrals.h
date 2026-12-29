@@ -19,7 +19,7 @@ namespace ATV::cpu::scf::native
 {
 
 /// @brief Contracted Gaussian shell (s and p type), single-AO view.
-/// Used for one-electron integrals and legacy direct-SCF.
+/// Used for one-electron integrals.
 struct Shell
 {
     int n_prim;          ///< Number of primitive Gaussians.
@@ -129,26 +129,14 @@ double eri(const Shell& a, const Shell& b, const Shell& c, const Shell& d);
 
 /// @brief Compute all ERIs for a shell-block quartet into a flat output buffer.
 ///
-/// @details Amortizes Boys function and R-table evaluation across all
-///   (A.n_cart × B.n_cart × C.n_cart × D.n_cart) angular combinations
-///   per primitive quartet.  For a (pp|pp) block with 3 primitives/shell
-///   (STO-3G), this reduces Boys evaluations from 81×81 to 81 (one per
-///   primitive quartet instead of one per scalar ERI call).
-///
-///   The E-coefficient tables E_bra[3][2][2][3] and E_ket[3][2][2][3] are
-///   precomputed once per primitive quartet (indexed by angular quantum number
-///   in each direction: 0 or 1), and shared across the inner angular loop.
-///   The R-table (shared for all angular combinations) is built to size
-///   [5][5][5][5] covering Ltot ≤ 4 = A.l+B.l+C.l+D.l for l_max=1.
-///
-///   Supports l ∈ {0, 1} only (s and p shells, STO-3G basis).
+/// @details (ss|ss) blocks use a closed form; every other block uses Rys quadrature (`rys_eri_block`,
+/// l ≤ 4).
 ///
 /// @param A,B Shell blocks for the bra (electron 1).
 /// @param C,D Shell blocks for the ket (electron 2).
 /// @param out Flat output buffer of size A.n_cart×B.n_cart×C.n_cart×D.n_cart.
 ///   Indexing: out[ia*B.n_cart*C.n_cart*D.n_cart + ib*C.n_cart*D.n_cart
 ///             + ic*D.n_cart + id] = (ia_in_A  ib_in_B | ic_in_C  id_in_D).
-///   The buffer is zeroed on entry and accumulated into (supports warm accumulation).
 /// @note out must be pre-zeroed; the function accumulates into it.
 void eri_block(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D, double* out);
 

@@ -4,7 +4,7 @@
 /// Excited-state force F_n = −∇_R (E_HF + ω_n) in eV/Å using skeleton
 /// integral derivatives + unrelaxed CIS difference / transition densities
 /// (Foresman et al.; Maurice & Head-Gordon). Orbital response via one
-/// Z-vector solve on the link-08 singlet (A+B) kernel.
+/// Z-vector solve on the singlet (A+B) kernel of `OrbitalHessian`.
 #pragma once
 
 #include <vector>

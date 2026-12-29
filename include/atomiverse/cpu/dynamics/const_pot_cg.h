@@ -1,5 +1,5 @@
 /// @file cpu/dynamics/const_pot_cg.h
-/// @brief Constant-potential electrode charge solve via conjugate gradient (E2).
+/// @brief Constant-potential electrode charge solve via conjugate gradient.
 ///
 /// Same Gaussian elastance \(A\) and electrolyte RHS \(b\) as `ConstPotBO`, but
 /// solves \(A Q = \Psi-b\) (and the neutrality projector) with Jacobi-PCG
@@ -39,7 +39,7 @@ class ConstPotCG : public cpu::Component
     [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @param eta Gaussian charge width \(\eta\) [1/Å] (shared by all
-    ///            electrode sites in v1).
+    ///            electrode sites).
     explicit ConstPotCG(double eta);
 
     /// @brief Register one electrode group (type + applied potential).

@@ -183,8 +183,7 @@ xt::xtensor<double, 2> internal::IntegralWorkspace::overlap(const ShellList& she
         return S;
     }
 
-    // Diagonal blocks determine exactly the same row and column
-    // self-normalization as the former complete Cartesian-matrix recipe.
+    // The diagonal blocks give the self-normalization of rows and columns.
     using Block = std::array<double, kBlockBuf1e>;
     std::vector<Block> diagonal(nb);
     std::vector<Block> local(nb);

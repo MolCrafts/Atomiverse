@@ -50,8 +50,7 @@ void min_image_reference(double& dx, double& dy, double& dz, const Mat3& cell)
         dz += lz;
 }
 
-/// @brief Reference: floor-based axis wrap (matches the pre-refactor
-///        `wrap_to_box` static-inline copies).
+/// @brief Reference: floor-based axis wrap.
 double wrap_axis_reference(double q, double L)
 {
     if (L <= 0.0)
@@ -141,7 +140,7 @@ Mat3 general_cell()
 
 } // namespace
 
-// ── ac-001: API surface ────────────────────────────────────────────────
+// ── API surface ────────────────────────────────────────────────
 
 TEST(Box, OrthorhombicSetsLengthsAndVolume)
 {
@@ -240,7 +239,7 @@ TEST(Box, LengthsAreCellColumnNorms)
     EXPECT_NEAR(lt[2], 5.0, 1e-12);
 }
 
-// ── ac-006: ortho min-image numerical parity ───────────────────────────
+// ── Ortho min-image numerical parity ───────────────────────────
 
 TEST(Box, MinImageMatchesOrthorhombicReference)
 {
@@ -287,7 +286,7 @@ TEST(Box, MinImageMatchesOrthorhombicReference)
     }
 }
 
-// ── ac-007: triclinic min-image roundtrip identity ─────────────────────
+// ── Triclinic min-image roundtrip identity ─────────────────────
 
 TEST(Box, MinImageMatchesLatticeOracleForSingleShear)
 {
@@ -566,7 +565,7 @@ TEST(Box, SetCellRejectsSingularOrNonFiniteCellWithoutChange)
     EXPECT_DOUBLE_EQ(box.volume(), 125);
 }
 
-// ── ac-009: cache coherence after mutation ─────────────────────────────
+// ── Cache coherence after mutation ─────────────────────────────
 
 TEST(Box, ScaleIsotropicRefreshesCache)
 {
@@ -650,7 +649,7 @@ TEST(Box, RevisionAdvancesOnEveryMutationAndAssignment)
     EXPECT_DOUBLE_EQ(box.length(1), 9.0);
 }
 
-// ── ac-008: xsimd batch parity ─────────────────────────────────────────
+// ── xsimd batch parity ─────────────────────────────────────────
 
 TEST(Box, MinImageBatchMatchesScalarMinImage)
 {

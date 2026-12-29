@@ -5,11 +5,10 @@
 /// by successive Jacobi rotations that maximize
 /// \(\sum_i|\langle\mathbf r\rangle_i|^2\) (Foster & Boys, Rev. Mod. Phys.
 /// 32, 300 (1960)). Multipole AO matrices come from `MultipoleIntegrals`
-/// about the Cartesian origin. Parameters are members of `WannierCenters` —
-/// no public `*Config` bag, no factories.
+/// about the Cartesian origin.
 ///
-/// Foothold scope: restricted RHF/RKS with integer occupations. Periodic
-/// Marzari–Vanderbilt / multi-k MLWF is deferred (roadmap §11).
+/// Restricted RHF/RKS with integer occupations. For periodic systems see
+/// `cpu::gpw::PeriodicWannier` and `cpu::pw::PeriodicWannier`.
 ///
 /// @code
 ///   cpu::scf::RHF rhf{BasisSet::STO3G};

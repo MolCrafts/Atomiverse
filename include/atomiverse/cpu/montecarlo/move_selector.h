@@ -26,10 +26,9 @@ namespace ATV::cpu::mc
 /// @brief A Mover of Movers: each trial it draws which child move type to
 ///        attempt, with the configured weights, and fires exactly that one.
 ///
-/// Registering two Movers side by side on the `propose` phase would fire BOTH
-/// every trial — one trial per iteration is the Monte Carlo contract, so a
-/// mixed-move ensemble (NPT: displacements + volume moves; μVT: displacements
-/// + insert/delete) goes through this selector instead:
+/// Two Movers on the `propose` phase would both fire in every trial, but a trial is one move. Mixed
+/// moves (NPT: displacements and volume moves; μVT: displacements and insert/delete) therefore go
+/// through this selector:
 ///
 /// @code{.cpp}
 ///   mc.set_mover(cpu::mc::MoveSelector{}
@@ -87,8 +86,6 @@ class MoveSelector : public cpu::Mover
     /// @return "move_selector".
     [[nodiscard]] std::string name() const override { return "move_selector"; }
 
-    /// @brief Structural role.
-    /// @return `ComponentRole::Mover`.
     /* role via Mover base */
 
     /// @brief Default binding: the `propose` phase, order 0.

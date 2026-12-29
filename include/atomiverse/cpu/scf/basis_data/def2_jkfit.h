@@ -7,19 +7,15 @@
 /// No normalization, shell merging or truncation occurs here.
 ///
 /// Density-fitting AUXILIARY basis (not an orbital basis).
-/// Single-table decision: only the universal JKFIT set is shipped,
-/// deliberately without a separate JFIT table — the exchange fit
-/// (RI-K) REQUIRES the larger JKFIT set (Weigend, PCCP 4, 4285
-/// (2002), DOI 10.1039/B204199P), and reusing JKFIT for the Coulomb
-/// fit (RI-J) only costs a slightly larger auxiliary dimension at
-/// unchanged accuracy (Weigend, PCCP 8, 1057 (2006), DOI
-/// 10.1039/b515623h). Robust-fit background: Vahtras, Almlof,
-/// Feyereisen, CPL 213, 514 (1993), DOI 10.1016/0009-2614(93)89151-7.
+/// Only the universal JKFIT set is used, for both fits: the exchange fit (RI-K) requires it
+/// (Weigend, PCCP 4, 4285 (2002), DOI 10.1039/B204199P), and for the Coulomb fit (RI-J) it only costs
+/// a slightly larger auxiliary dimension at the same accuracy (Weigend, PCCP 8, 1057 (2006), DOI
+/// 10.1039/b515623h). Robust-fit background: Vahtras, Almlof, Feyereisen, CPL 213, 514 (1993),
+/// DOI 10.1016/0009-2614(93)89151-7.
 /// B includes g; Br and I include h (l = 5). Table availability
 /// does not imply integral-engine support for those angular momenta.
 ///
 /// Supported elements: H, B, C, N, O, F, Na, Mg, Al, Si, P, S, Cl, Ar, Br, I.
-///
 #pragma once
 
 #include <vector>

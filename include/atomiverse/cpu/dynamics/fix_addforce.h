@@ -27,14 +27,13 @@ namespace ATV::cpu::md
 /// with \(\mathbf{F}^{\mathrm{add}}\) in eV/Å, \(\mathbf{F}\) in eV/Å,
 /// \(U\) in eV. Unwrapped coordinates use orthorhombic image flags
 /// (\(\mathbf{r}^{\mathrm{u}} = \mathbf{r} + \mathrm{image}\cdot\mathbf{L}\));
-/// triclinic unwrap is not supported in this foothold (throws if non-ortho).
+/// triclinic unwrap is not supported (throws if non-ortho).
 ///
 /// Bound by default at `md::Phase::post_force` so pair / bonded / kspace forces
 /// accumulate first. For single-point Evaluate, register explicitly:
 /// `eval.on(evaluate::Phase::evaluate).add(FixAddForce{Fx,Fy,Fz,type})`.
 ///
-/// ── Not in scope (see spec `constant-force-pull-ion`) ──────────────── forces
-/// that vary in space or time, region selection, a user-defined energy, the
+/// Not supported: forces that vary in space or time, region selection, a user-defined energy, the
 /// RESPA level, a pulling spring, and a virial tally for the added force.
 class FixAddForce : public cpu::Bias
 {

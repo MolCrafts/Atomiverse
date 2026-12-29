@@ -30,7 +30,7 @@ namespace ATV::cpu::mc
 /// way down to N = 0) there is no atom to pick, so it proposes nothing either
 /// and stamps `Transaction::Verb::None` for the policy to reject.
 ///
-/// Role `Mover`, capabilities `None` (it moves atoms; it writes no energy /
+/// A `Mover` (it moves atoms; it writes no energy /
 /// force field).
 class TranslateMove : public cpu::Mover
 {
@@ -44,8 +44,6 @@ class TranslateMove : public cpu::Mover
     /// @return "translate".
     [[nodiscard]] std::string name() const override { return "translate"; }
 
-    /// @brief Structural role.
-    /// @return `ComponentRole::Mover`.
     /* role via Mover base */
 
     /// @brief Default binding: the `propose` phase, order 0.

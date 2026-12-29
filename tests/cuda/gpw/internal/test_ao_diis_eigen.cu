@@ -3,7 +3,7 @@
 ///        (cuda/gpw/internal/ao_diis_eigen.cuh): DIIS residual, eigen /
 ///        density, force-state finalisation, DIIS steps and the coupled UKS
 ///        Pulay step against host oracles (no full SCF).
-/// Host oracles: `gpw_diis_error`, `diagonalize_fock`, `build_density_matrix`.
+/// Host oracles: `linalg::diis_error`, `diagonalize_fock`, `build_density_matrix`.
 
 #include "atomiverse/cpu/linalg/density.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"

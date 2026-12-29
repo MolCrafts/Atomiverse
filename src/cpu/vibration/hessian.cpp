@@ -31,7 +31,7 @@ namespace
 /// instead of the curvature `k`. Orders `-1000`/`-999` mirror `md::MD` and
 /// `vib::Phonon`, so every driver's force slot has the same head.
 ///
-/// Called from **every** construction path (`wire_full_chain` and the
+/// Called from **every** construction path (`wire_full_chain_` and the
 /// `WithoutAccumulator` ctor) exactly once, so the two wiring sites cannot
 /// drift apart.
 ///
@@ -44,14 +44,13 @@ void wire_zeroing(Driver& driver)
 
 /// @brief Register the full vibrational-analysis component chain.
 ///
-/// Auto-registers the four numerical-Hessian structural components, the
-/// two frequency components, and the three thermochemistry-link
+/// two frequency components, and the thermochemistry
+/// components, all bound to the driver-owned shared workspace. On
 /// components, all bound to the driver-owned shared workspace. On
 /// `vib::Phase::diagonalize` the ordering is Symmetrize (-1) ->
 /// MassWeighting (0) -> HessianDiagonalizer (+1); on `vib::Phase::thermochem`
 /// the Thermochem Observer runs; on `vib::Phase::end_of_step` the
 /// FrequencyReport (0) and NormalModeWriter (+1) Recorders run.
-///
 } // namespace
 
 void Hessian::wire_full_chain_(HessianWorkspace* ws, double temperature, double pressure, int multiplicity,

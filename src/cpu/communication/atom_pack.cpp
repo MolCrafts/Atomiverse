@@ -510,8 +510,6 @@ std::size_t unpack_exchange_wire(Frame& frame, PackPlan& plan, int row, const st
             scan.skip(col.row_bytes());
     }
     // Must match kGroups.size() (Bond, Angle, Dihedral, Improper, Special).
-    // A too-short array was a silent OOB when Improper was added — arm64
-    // stack layout sometimes papered over it; Linux x86_64 did not.
     std::array<int, kGroups.size()> counts{};
     for (std::size_t gi = 0; gi < kGroups.size(); ++gi)
     {

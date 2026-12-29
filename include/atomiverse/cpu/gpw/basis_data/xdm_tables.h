@@ -20,7 +20,7 @@ namespace cpu {
 namespace gpw {
 
 /// @brief Number of free-atom XDM rows (Z = 1 .. kXdmNFree). Only H and O are
-///        populated for the ice water-dimer foothold; other Z throw.
+///        populated; other Z throw.
 constexpr int kXdmNFree = 10;
 
 /// @brief Free-atom XDM parameters: [Z-1] = {α, M1, M2, M3} [a.u.].

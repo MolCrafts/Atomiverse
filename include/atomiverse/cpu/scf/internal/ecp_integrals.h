@@ -4,8 +4,7 @@
 ///
 /// Not a user type: `internal::IntegralWorkspace` builds it from Frame-derived shells and
 /// adds the resulting U matrix into the nuclear-attraction block of Hcore
-/// BEFORE any Cartesian→spherical sandwich. Never included from a
-/// facade-public header (tests may include it).
+/// BEFORE any Cartesian→spherical sandwich.
 ///
 /// Method: McMurchie, Davidson, J. Comput. Phys. 44, 289 (1981) — type-1
 /// (local channel U_L, plane-wave-like expansion about the ECP center) and

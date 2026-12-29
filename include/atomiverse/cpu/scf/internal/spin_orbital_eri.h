@@ -1,17 +1,12 @@
 /// @file cpu/scf/internal/spin_orbital_eri.h
-/// @brief Single authoritative spin-orbital ERI antisymmetrization + the MP
-///        aufbau energy-denominator guard (private post-HF workspace).
+/// @brief Spin-orbital ERI antisymmetrization and the MP aufbau energy-denominator guard (private
+///        post-HF helpers).
 ///
-/// The four post-HF methods that build a spin-orbital residual (CCSD, CISD,
-/// MP3, MP4) each used to carry a private copy of the same two helpers: a
-/// spatial+spin label and the physicist-notation antisymmetrized integral
-/// \f$\langle pq\Vert rs\rangle\f$ from the chemist MO tensor \f$(pq|rs)\f$.
-/// They collapse here to one inline definition. Two spin-orbital enumeration
-/// orders coexist unchanged: CCSD/CISD walk block-spin order (all α then all
-/// β) with `SpinOrbital` labels; MP3/MP4 walk interleaved order
-/// (`so = 2·spat + spin`) with bit-packed integer indices — the packed
-/// overload decodes via `SpinOrbital::from_packed` and forwards to the one
-/// struct implementation, so both call paths run identical float ops.
+/// The antisymmetrized integral \f$\langle pq\Vert rs\rangle\f$ (physicist notation) from the
+/// chemist MO
+/// tensor \f$(pq|rs)\f$. Two spin-orbital orders are in use: CCSD/CISD walk block-spin order (all α,
+/// then all β) with `SpinOrbital` labels; MP3/MP4 walk interleaved order (`so = 2·spat + spin`) with
+/// packed integer indices, which the packed overload decodes via `SpinOrbital::from_packed`.
 ///
 /// Reference: Szabo & Ostlund, *Modern Quantum Chemistry*, Dover (1996),
 /// §2.4 (spin-orbital ERIs) and §6.5 (Møller–Plesset aufbau denominators).
@@ -25,9 +20,7 @@
 namespace ATV::cpu::scf
 {
 
-/// @brief Spin-orbital label: spatial MO index plus spin channel. A two-int
-///        tag value (not a parameter bag), used to gather the chemist MO ERI
-///        and compare spins in `antisym_eri`.
+/// @brief Spin-orbital label: spatial MO index plus spin channel.
 struct SpinOrbital
 {
     int spat; ///< Spatial MO index.

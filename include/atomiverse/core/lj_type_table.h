@@ -1,10 +1,8 @@
 /// @file core/lj_type_table.h
 /// @brief One typed LJ (+ r⁻⁴) coefficient table for every backend.
 ///
-/// ATV differences, each deliberate: a type with no diagonal row has no LJ
-/// site (every pair it is in that has no explicit row gets ε = 0 and a zero
-/// cutoff) instead of an error; the r⁻⁴ attraction is an ATV-native term
-/// carried in the same per-pair record.
+/// A type with no diagonal row has no LJ site: every pair it is in that has no explicit row gets
+/// ε = 0 and a zero cutoff. The r⁻⁴ attraction is in the same per-pair record.
 #pragma once
 
 #include <cmath>

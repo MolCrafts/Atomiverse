@@ -34,7 +34,7 @@ namespace ATV::cpu::md
 /// - `post_integrate @ 0` — restore \(x\), zero \(v\) after initial half
 /// - `final_integrate @ +200` — zero \(v\) after final half
 ///
-/// @note Electrode / constant-potential walls (E1): freeze the electrode type
+/// @note Electrode / constant-potential walls: freeze the electrode type
 ///       so charge solve may update \(Q\) without integrating nuclear motion.
 class FixFreeze : public cpu::Constraint, public cpu::ConstraintProvider
 {

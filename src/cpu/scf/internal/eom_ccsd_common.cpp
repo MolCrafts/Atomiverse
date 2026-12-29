@@ -3,10 +3,6 @@
 ///        (see internal/eom_ccsd_common.h): make_tau, the full Gauss–Stanton
 ///        intermediates (as the EomImds computing constructor), and the dense
 ///        dgeev glue.
-///
-/// The intermediate math is byte-identical to the former per-TU `build_imds`
-/// (EE == EA verbatim; IP is a subset of the same expressions). It is now built
-/// exactly once, in the EomImds constructor.
 
 #include "atomiverse/cpu/scf/internal/eom_ccsd_common.h"
 

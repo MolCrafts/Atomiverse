@@ -103,7 +103,7 @@ TEST(PairCoulSoft, LaunchAtLambdaOneMatchesShiftedHardCoulomb)
 
 TEST(PairCoulSoft, LaunchAtIntermediateLambdaMatchesClosedForm)
 {
-    // Goldens from Beutler map (python3, 2026-07-23).
+    // Goldens from the Beutler map.
     const double r = 3.0;
     const double rc = 10.0;
     const double lam = 0.5;

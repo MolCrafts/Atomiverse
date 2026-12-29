@@ -401,9 +401,8 @@ void Runtime::refresh_plan_(BigInt step_idx)
     // ghost column (a Coulomb style's charge) would otherwise read rows the
     // halo never filled, silently.
     comm_contract_stale_ = true;
-    // The schema is now folded; hold the Frame to it before anything runs.
-    // Iron law 4, applied once for the whole component set instead of each
-    // component remembering to check its own fields.
+    // The schema is folded: check the Frame against it once, for the whole component set, before
+    // anything runs.
     if (frame_ != nullptr)
     {
         check_ghosts(verlet_.ghost, *frame_, "driver build");
@@ -1138,9 +1137,8 @@ void Runtime::step_stage(int slot, BigInt step_idx)
 
 // ── Nested plans ─────────────────────────────────────────────────────────────
 //
-// A sub-driver runs its own Plan on ITS PARENT'S runtime — this one. No second
-// runtime, no second Context, no rebuilt domain decomposition, no re-bound
-// frame. The nested plan's ops record their own profile sites,
+// A sub-driver runs its own Plan on its parent's runtime: the same Context, domain
+// decomposition and frame. The nested plan's ops record their own profile sites,
 // `<child node>/<phase>/<component>` (`scf/fock/...`), inside the parent op
 // that dispatched them (the `nested_driver` site is inclusive): a physical
 // child re-registers through `refresh_plan_`, any other child borrows the
@@ -1149,28 +1147,18 @@ void Runtime::step_stage(int slot, BigInt step_idx)
 //
 // ## Resolution windows on the replay paths
 //
-// `Runtime::step` is the reference semantics: it opens a window around each
-// COMPONENT launch and closes it — `end_resolution_window` deactivates — before
-// the next op, so a driver op is dispatched with NO constrained window active.
-// A nested node's own driver-level lookups (MeanFieldMethod's force-span
-// epilogue, for one; its SCF loop parks its own window already) are therefore
-// charged to nobody.
+// `Runtime::step` opens a window around each component launch and closes it
+// (`end_resolution_window` deactivates) before the next op, so a driver op is dispatched with no
+// window active, and the driver-level lookups of a nested node are charged to nobody.
 //
-// Both replay paths below can be entered from INSIDE a live window: `run_slot_`
-// is called from an Optimizer's `launch` via `ctx.opt.reeval_forces`, and
-// `step_plan` from a driver nested under such a call. So every op here —
-// component and driver alike — saves the caller's window first and restores it
-// afterwards. `restore_resolution_window` writes count, budget and active back
-// together, so the caller resumes with its own count untouched and never pays
-// for the nested work (before this, a nested RHF billed each line-search trial
-// to the enclosing optimizer and blew its component budget after a few trials).
+// Both replay paths below can be entered from inside a live window: `run_slot_` is called from an
+// Optimizer's `launch` via `ctx.opt.reeval_forces`, and `step_plan` from a driver nested under such
+// a call. So every op here, component or driver, saves the caller's window first and restores it
+// afterwards: `restore_resolution_window` writes count, budget and active back together, and the
+// caller does not pay for the nested work.
 //
-// A driver op is handed the default-constructed window — inactive, the exact
-// state a step-level dispatch sees. It deliberately gets no
-// `end_resolution_window`: that pairing exists only to run the NAMED overrun
-// check, and a driver op has no component-sized budget to check against.
-// `restore` alone is the complete counterpart to a saved snapshot (there is no
-// window stack to unwind — `ResolutionState` is three atomics).
+// A driver op gets the default-constructed (inactive) window and no `end_resolution_window`: that
+// call only checks a component's budget, and a driver op has none.
 
 void Runtime::build_plan(const Plan<cpu::Component>& plan)
 {
@@ -1456,23 +1444,14 @@ void Runtime::run_slot_(int slot_index, BigInt step_idx)
     const ATV::detail::ScopeExit restore_caller_window(
         [this, saved = frame_->resolution_window()] { frame_->restore_resolution_window(saved); });
     frame_->restore_resolution_window(ResolutionWindow{});
-    // Replay every binding of one phase on the current frame — used for
-    // line-search trial evaluations. Re-entrant: must not touch the profile
-    // sites (op_handle_ indices belong to the outer step) and must not
-    // recurse. Frequency gating is bypassed: a trial is not a simulation step.
-    // Nested driver ops dispatch exactly the way step_plan does, resolution
-    // window and force-request veto included: this replay runs INSIDE the
-    // calling component's window (an Optimizer's, via ctx.opt.reeval_forces),
-    // so the node is handed the step-level state and the caller's window is put
-    // back afterwards — see the section note above step_plan. A line-search
-    // trial inherits the enclosing phase's force policy, which for Minimize's
-    // `force` phase is "yes": the search direction IS the gradient.
-    // The replayed ops are deliberately untimed (a trial is not a step, and
-    // op_handle_ indices belong to the bound plan's step); a nested driver
-    // they re-enter records its own sites through step_plan.
-    // Evaluate/Minimize force replay wraps `ctx.md.comm` the same way
-    // `step_linear_` does (nflag XOR + reverse), otherwise a line-search
-    // trial would see stale ghosts after the Plan lost CommBrick/Recv.
+    // Replay every binding of one phase on the current frame, for line-search trials.
+    // Re-entrant: it does not touch the profile sites (op_handle_ indices belong to the outer step) and
+    // does not recurse. Frequency gating is bypassed: a trial is not a simulation step.
+    // Nested driver ops are dispatched as in step_plan; the resolution window is saved and restored as
+    // described above. A trial inherits the force policy of the enclosing phase, which is "yes" for
+    // Minimize's `force` phase.
+    // The replay wraps `ctx.md.comm` as `step_linear_` does (nflag XOR + reverse); otherwise a trial
+    // would see stale ghosts.
     const bool wrap = is_linear_force_slot_(slot_index);
     if (wrap)
     {

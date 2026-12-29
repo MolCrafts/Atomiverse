@@ -2,9 +2,8 @@
 /// @brief cpu::vib::HessianDiagonalizer — TR projection + diagonalization of the
 ///        mass-weighted Hessian into normal-mode frequencies.
 ///
-/// Bound at `vib::Phase::diagonalize` at order +1 (last), after link 1's
-/// `Symmetrize` (@ -1) and this spec's `MassWeighting` (@ 0). On the finalize
-/// pass it computes the harmonic modes:
+/// Bound at `vib::Phase::diagonalize` at order +1, after `Symmetrize` (@ -1) and `MassWeighting` (@ 0).
+/// On the finalize pass it computes the harmonic modes:
 ///
 ///   1. Recenter atomic coordinates on the mass center.
 ///   2. Build the 6 (or 5) mass-weighted translation/rotation vectors:
@@ -19,9 +18,6 @@
 ///   6. Convert force constants to wavenumbers via `nist_constants.h`
 ///      (negative for imaginary `lambda < 0`).
 ///   7. Lift the eigenvectors back to the full `3N` Cartesian basis.
-///
-/// `cpu::vib::HessianDiagonalizer` is namespace-scoped — distinct from
-/// `cpu::scf::internal::HessianDiagonalizer` (a different namespace, no clash).
 #pragma once
 
 #include <string>
@@ -38,8 +34,7 @@ namespace ATV::cpu::vib
 /// @brief Structural component that diagonalizes the mass-weighted
 ///        Hessian into projected vibrational frequencies.
 ///
-/// `role() == None` and `capabilities()` empty — it writes the
-/// frequency fields of the shared workspace, not a `cpu::Frame` field.
+/// `role() == None`; it writes the frequency fields of the shared workspace, not a `cpu::Frame` field.
 class HessianDiagonalizer : public cpu::Component
 {
   public:

@@ -54,8 +54,8 @@ namespace ATV::cpu::semiempirical::internal::dftb2
 ///
 /// **Γ-PBC:** walks the same lattice images as `build_h0_s` /
 /// `repulsive_energy`, not min-image. Self-images (\(a=a\), \(T\neq0\)) exert
-/// zero nuclear force and are skipped; in a dense periodic cell they do carry
-/// a virial — an open gap shared with the shipped restricted path.
+/// zero nuclear force and are skipped. In a dense periodic cell they do carry a virial, which is
+/// missing here.
 template <class Density>
 void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
                             const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,

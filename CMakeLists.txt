@@ -54,7 +54,7 @@ if(ATV_BUILD_CUDA)
         endif()
     endif()
     enable_language(CUDA)
-    # CUDA sources that include xtensor (through cpu/frame.h) need C++20 too:
+    # CUDA sources that include xtensor (through cpu/frame/frame.h) need C++20 too:
     # nvcc cannot parse GCC 13's `<concepts>` at -std=c++17.
     set(CMAKE_CUDA_STANDARD 20)
     set(CMAKE_CUDA_STANDARD_REQUIRED ON)
@@ -1951,7 +1951,7 @@ if(ATV_BUILD_TESTS OR ATV_BUILD_BENCHMARKS)
     enable_testing()
 endif()
 
-# Kokkos Serial foothold (atomiverse_kokkos). OFF returns immediately
+# Kokkos Serial backend (atomiverse_kokkos). OFF returns immediately
 # and adds no sources. Included after atomiverse so Kokkos's own
 # project() cannot rewrite the main library's flags.
 include("${CMAKE_SOURCE_DIR}/cmake/AtvKokkos.cmake")

@@ -10,8 +10,7 @@
 ///   |R_A − R_B| > r_ext(A) + r_ext(B).
 ///
 /// Reference: White, Johnson, Gill, Head-Gordon, *Chem. Phys. Lett.* **230**, 8
-/// (1994), DOI: 10.1016/0009-2614(94)01128-1. Consumed by HF CFMM-J (chain link
-/// 21); does not modify the FMM tree of link 20.
+/// (1994), DOI: 10.1016/0009-2614(94)01128-1.
 #pragma once
 
 #include <cmath>

@@ -117,7 +117,7 @@ void check_cache_equivalence(ATV::cpu::xc::XCType xc, bool is_gga, const char* l
 
 } // namespace
 
-// ── ac-001: cached vs rebuild bitwise equality ─────────────────────────
+// ── Cached vs rebuild bitwise equality ─────────────────────────
 
 TEST(XcGridEngine, EvaluateXcBatchedCachedBasisMatchesRebuild)
 {

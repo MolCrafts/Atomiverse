@@ -144,7 +144,7 @@ TEST(PairDpd, LaunchPreservesSmallForceAfterThermostatCancellation)
     auto b = a;
     cpu::PairDpd host_pair{25, 4.5, 1, 2.5, 0.005, 37291};
     cuda::PairDpd device_pair{25, 4.5, 1, 2.5, 0.005, 37291};
-    // At this draw the old single-word deposit lost over 1e-9 of Fz.
+    // At this draw a single-word deposit loses over 1e-9 of Fz.
     host_pair.set_step(25126);
     device_pair.set_step(25126);
     cpu::Evaluate host;

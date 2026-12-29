@@ -1,7 +1,7 @@
 /// @file tests/cpu/multiscale/internal/test_qm_mm_vdw.cpp
 /// @brief Unit tests of `cpu::multiscale::internal::QmMmVdw`
 ///        (cpu/multiscale/internal/qm_mm_vdw.h): QM–MM LJ mixing and pair
-///        selection (esmm-qmmm-03).
+///        selection.
 
 #include <cmath>
 #include <stdexcept>

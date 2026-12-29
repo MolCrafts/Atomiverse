@@ -1,14 +1,10 @@
 /// @file cpu/driver/runtime.h
-/// @brief cpu::Runtime -- the CPU loop runtime: Plan dispatch + component
-///        lifecycle, composed from communication / device / asynchronous
-///        sub-runtimes.
+/// @brief cpu::Runtime -- the CPU loop runtime: Plan dispatch and component lifecycle.
 ///
-/// backend-mirror-05-dissolve replaced the former god-class: domain
-/// decomposition now lives in `communication::DomainRuntime`, thread + profile
-/// setup in `device::DeviceRuntime`, the asynchronous frame capture in
-/// `cpu::CaptureBuffer`. This type owns those three, binds the Frame,
-/// and dispatches Plans (one per driver node in the tree). It operates directly
-/// on the user's cpu::Frame (zero-copy, zero transfer).
+/// It owns a `communication::DomainRuntime` (domain decomposition), a `device::DeviceRuntime` (threads,
+/// profile) and a `cpu::CaptureBuffer` (asynchronous frame capture), binds the Frame,
+/// and dispatches Plans, one per driver node in the tree. It operates directly
+/// on the user's cpu::Frame, without a copy.
 ///
 /// One Runtime is shared by a whole driver tree: a sub-driver runs its own Plan
 /// on its parent's Runtime (published on `Context::exec.runtime`), so nesting

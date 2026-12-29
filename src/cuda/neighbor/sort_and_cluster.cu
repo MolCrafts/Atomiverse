@@ -281,7 +281,7 @@ __global__ void scatter_and_aabb(const int* __restrict__ sorted_indices, const p
     int i = ci * kClusterSize + lane;
     bool valid = (i < num_atoms);
 
-    // Phase 1: Scatter
+    // Scatter
     T vx;
     T vy;
     T vz;
@@ -319,7 +319,7 @@ __global__ void scatter_and_aabb(const int* __restrict__ sorted_indices, const p
         cluster_count[ci] = (last > first) ? (last - first) : 0;
     }
 
-    // Phase 2: AABB via Cooperative Groups warp reductions.
+    // AABB via Cooperative Groups warp reductions.
     T lo_x = valid ? vx : huge;
     T lo_y = valid ? vy : huge;
     T lo_z = valid ? vz : huge;

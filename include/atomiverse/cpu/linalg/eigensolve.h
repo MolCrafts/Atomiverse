@@ -23,10 +23,7 @@
 /// eigenproblems that are not Hermitian) and `eigh_hermitian` (complex
 /// Hermitian, LAPACK zheevd — for k-point/Bloch matrices).
 ///
-/// Method-agnostic dense linear algebra: consumed by `cpu::scf`, `cpu::gpw`
-/// (including its k-point branch), `cpu::semiempirical`, and — through
-/// `cpu::linalg::herm_function` in `cpu/linalg/orbital_tangent.h` — by the
-/// `cpu::electronic` propagators.
+/// The solvers are method-agnostic dense linear algebra.
 #pragma once
 
 #include <algorithm>
@@ -83,8 +80,6 @@ inline RealMatrix power_from_eigenpairs(const auto& lambda, const auto& U, doubl
 /// orthogonalizer and the (A±B)^{±1/2} transforms of Casida linear-response /
 /// random-phase-approximation (RPA) theory (the `floor` variant is what
 /// time-dependent Hartree-Fock uses to tame near-null modes).
-/// Header-inline free math with no owning type — the factory-ban exception for
-/// ownerless pure math.
 ///
 /// @param M     Real symmetric matrix, n × n (dimensionless or Hartree,
 ///              matrix-dependent). Read-only; the eigensolver copies internally.

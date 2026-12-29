@@ -109,7 +109,7 @@ void Barostat::launch(const cpu::LaunchContext& ctx)
 
     // Keep this rank's slab bounds in lockstep with the rescaled box —
     // same as NoseHooverNH. Migration classifies owners against
-    // `sublo/subhi` (absolute) while `dest_rank_for` uses box-length
+    // `sublo/subhi` (absolute) while `owner_of` uses box-length
     // fractions, and the subdomain-local cell grid derives its extents
     // from these bounds; letting them go stale degrades both as the box
     // breathes.

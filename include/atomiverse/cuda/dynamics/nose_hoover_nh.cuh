@@ -3,12 +3,11 @@
 ///        or NVT (`tau_P == 0`, barostat off).
 ///
 /// CUDA sibling of `cpu::md::NoseHooverNH`. Same algorithm (Tuckerman
-/// 2006 / Shinoda 2004 MTK) and Trotter ordering (P1–P11), same `mtk_term1` /
-/// `mtk_term2`. The barostat is a single chain over the active `ε̇_α` set with
+/// 2006 / Shinoda 2004 MTK), Trotter ordering (P1–P11) and MTK coupling
+/// terms. The barostat is a single chain over the active `ε̇_α` set with
 /// per-axis `couple_axis[]` guards; non-coupled axes have `ε̇_α ≡ 0`. Pressure
 /// is positive ⇔ compressive; per-axis driving pressure
-/// `P_α = (σ_αα + 2·KE_α)/V` averaged over coupled axes when `pdim==3` (the
-/// legacy isotropic case is bit-identical at equipartition).
+/// `P_α = (σ_αα + 2·KE_α)/V` averaged over coupled axes when `pdim==3`.
 ///
 /// **Replaces (do not add alongside)** `cuda::md::VelocityVerlet` +
 /// `cuda::md::NoseHoover` + `cuda::md::Barostat`. Rewrites
@@ -16,7 +15,7 @@
 /// `end_of_step` so downstream observers (`Thermo`, recorders) see
 /// post-NPT values.
 ///
-/// Single-GPU scope (`msu-pe-validation` fixed-scope #1). The pressure sign is
+/// Single GPU only. The pressure sign is
 /// the one of `frame.scalars->stress` and Berendsen. Trotter ordering across
 /// the three MD phases mirrors `cpu::md::NoseHooverNH::launch`:
 ///
@@ -105,13 +104,12 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider
     /// @brief rRESPA hooks (chains and barostat outermost, kicks on every
     ///        level, remap and drift innermost).
     [[nodiscard]] bool supports_respa() const override { return true; }
-    /// @brief Pair/bonded virial must be on for the barostat — otherwise
-    ///        P = 2KE/V only and the cell explodes (GH200 1335298, +28% in 80
-    ///        steps). NVT does not read it.
+    /// @brief The barostat needs the pair/bonded virial: without it P = 2KE/V only and the cell
+    ///        explodes. NVT does not read it.
     [[nodiscard]] bool requires_system_stress() const override { return barostat_; }
     /* role via Integrator base */
     /// @brief Write-set: MTK: propagates x and v, and scales the cell.
-    /// @brief Reads — consumes `Stress` to drive ε̇ via `update_eps_dot_`.
+    /// @brief Reads — consumes `Stress` to drive ε̇.
 
     [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {

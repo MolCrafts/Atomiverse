@@ -4,12 +4,9 @@
 /// Pseudopotential, cutoff, k-mesh, functional and the dispersion term are
 /// constructor arguments; the `set_*` functions of `PWParameters` tune the
 /// SCF. Frame is the only I/O.
-/// Self-consistency is a **Driver loop**: `PW` derives
-/// `cpu::Driver<ATV::pw::Phase>`. All product SCF paths (restricted
-/// fixed-occupation, collinear fixed-occupation, restricted metallic
-/// smearing, collinear + metallic smearing) are owned as stages
-/// (`veff → diagonalize → density → mix → check`) with path-local StepFns.
-/// Workflow entry: mount it with `outer.on(phase).add(pw)` or call
+/// Self-consistency is a Driver loop: `PW` derives from `cpu::Driver<ATV::pw::Phase>`, and the SCF
+/// runs the stages `veff → diagonalize → density → mix → check` for fixed occupations and metallic
+/// smearing, restricted or collinear. Mount it with `outer.on(phase).add(pw)` or call
 /// `build`/`calc_energy` directly.
 ///
 /// @code
@@ -338,9 +335,8 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
 /// Central differences of the SCF total energy in each Cartesian coordinate:
 /// \(F_{i\alpha} = -[E(R_{i\alpha}+h) - E(R_{i\alpha}-h)] / 2h\), with \(E\)
 /// converted from the solver's Ry to eV by `rounded_units::rydberg_to_ev` so the
-/// result is in the engine's eV/Å. That is \(6N\) full SCF solves for \(N\)
-/// atoms, so this is the correctness oracle for `PW::calc_forces`, never
-/// the production path.
+/// result is in the engine's eV/Å. That is \(6N\) full SCF solves for \(N\) atoms: a check of
+/// `PW::calc_forces`, not a production path.
 ///
 /// @param frame  Geometry [Å]; not mutated (each solve runs on a displaced
 ///               copy).

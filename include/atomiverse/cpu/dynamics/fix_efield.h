@@ -52,9 +52,7 @@ namespace ATV::cpu::md
 ///
 /// CUDA twin: `cuda::md::FixEfield` (same law, same energy convention).
 ///
-/// ── Not in scope (see spec `external-efield-md`) ──────────────────────
-/// variable (`v_`) fields, region keyword, dipole torque, energy keyword
-/// for minimization-only variable energy.
+/// Not supported: fields that vary, region selection, dipole torque.
 class FixEfield : public cpu::Bias, public cpu::ExternalDrive
 {
   public:

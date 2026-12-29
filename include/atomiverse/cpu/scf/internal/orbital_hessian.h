@@ -1,8 +1,7 @@
 /// @file cpu/scf/internal/orbital_hessian.h
 /// @brief **PRIVATE** MO-basis orbital Hessian A/B kernel for the closed-shell
-///        (RHF) reference: matrix-free σ-vectors σ± = (A ± B)·v plus explicit
-///        dense builds for small systems — the shared foundation of stability
-///        analysis (this link), SOSCF, CPHF, and TDHF.
+///        (RHF) reference: matrix-free σ-vectors σ± = (A ± B)·v plus explicit dense builds for small
+///        systems. Used by stability analysis, SOSCF, CPHF and TDHF.
 ///
 /// Closed-shell spatial-orbital blocks (real orbitals, chemist notation
 /// (pq|rs), all values Hartree; i,j occupied, a,b virtual):
@@ -202,15 +201,13 @@ class OrbitalHessian
     ///        correlation energy \(E_c=\tfrac12(\sum_s\Omega_s-\mathrm{Tr}\,A)\),
     ///        and the RPA \(X,Y\) amplitudes used for screening in G0W0.
     ///
-    /// The \((A-B)^{\pm1/2}\) factors use `linalg::sym_power`; a positive-
-    /// definiteness guard on \(\lambda_{\min}(A-B)\le\)`kAmBFloor` and the
-    /// \(\omega^2\) guard at `kOmega2Tol` are preserved from the pre-refactor
-    /// per-method solves (no fallback — both throw).
+    /// The \((A-B)^{\pm1/2}\) factors use `linalg::sym_power`. Throws when
+    /// \(\lambda_{\min}(A-B)\le\)`kAmBFloor` or an \(\omega^2\) is below `kOmega2Tol`.
     /// @param ch       Excitation channel (dRPA uses `singlet`).
     /// @param alpha_hf Exact-exchange admixture in [0, 1] (dRPA uses 0).
     /// @return Excitation energies, \(E_c\), \(\mathrm{Tr}\,A\), and \(X,Y\).
     /// @throws std::runtime_error when \(A-B\) is not positive definite or an
-    ///         \(\omega^2\) root is negative / numerically zero (no fallback).
+    ///         \(\omega^2\) root is negative / numerically zero.
     [[nodiscard]] DirectRpaResult direct_rpa(Channel ch, double alpha_hf) const;
 
   private:

@@ -48,8 +48,7 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
         force_t rkj_y = y[k] - y[j];
         force_t rkj_z = z[k] - z[j];
 
-        // Minimum image via cached inv_l on the by-value Box
-        // (cuda-md-review-cleanup-04-box-by-value-pbc).
+        // Minimum image via cached inv_l on the by-value Box.
         box.min_image(rij_x, rij_y, rij_z);
         box.min_image(rkj_x, rkj_y, rkj_z);
 

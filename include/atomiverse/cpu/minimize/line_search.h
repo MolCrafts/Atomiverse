@@ -1,20 +1,14 @@
 /// @file cpu/minimize/line_search.h
 /// @brief Backend-agnostic line-search numerics for the CPU optimizers.
 ///
-/// Pure 1-D line-search routines shared by `cpu::minimizer::LBFGS` and
-/// `cpu::minimizer::CG`. They are templated over a caller-supplied `phi`
-/// functor that evaluates the 1-D restriction
+/// 1-D line searches for `cpu::minimizer::LBFGS` and `cpu::minimizer::CG`, templated over a functor
 ///
 ///     phi(alpha) = f(x_k + alpha * p_k)
 ///
-/// along a descent direction `p_k`, returning the objective value and
-/// (on request) the directional derivative `phi'(alpha) = g(x_k + alpha
-/// p_k) . p_k`. The functor owns everything backend-specific: writing the
-/// trial geometry into the frame, triggering a force re-evaluation, the
-/// owned-row partials, and — under MPI — the global reduction that makes
-/// `phi`/`phi'` identical on every rank. The numerics here are therefore
-/// domain-decomposition-correct by construction as long as the functor
-/// reduces: this file performs no I/O, no MPI, and no allocation.
+/// along a descent direction `p_k`, which returns the objective value and on request the directional
+/// derivative `phi'(alpha) = g(x_k + alpha p_k) . p_k`. The functor writes the trial geometry,
+/// evaluates the forces and, under MPI, reduces, so that `phi` and `phi'` are the same on every rank.
+/// This file performs no I/O, no MPI and no allocation.
 ///
 /// Conditions and algorithms follow Nocedal & Wright, *Numerical
 /// Optimization* 2e (N&W): Armijo eq. 3.6a, strong-Wolfe eqs. 3.7a/3.7b,
@@ -31,7 +25,7 @@ namespace ATV::cpu::minimizer
 /// @brief Which line-search policy an optimizer uses for its step.
 enum class LineSearchMode
 {
-    Fixed,      ///< Legacy fixed/SD-scaled step (no trial re-evaluation).
+    Fixed,      ///< Fixed step (no trial evaluation).
     Armijo,     ///< Backtracking that enforces sufficient decrease only.
     StrongWolfe ///< Bracketing + zoom enforcing the strong-Wolfe conditions.
 };

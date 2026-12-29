@@ -307,7 +307,7 @@ __global__ void store_direction(Frame::Atoms a, const mixed_t* __restrict__ xc, 
     store_position(a.z, a.z_corr, i, pos[2]);
 }
 
-/// Enqueue directly on the legacy default stream or inside an enclosing
+/// Enqueue directly on the default stream or inside an enclosing
 /// capture; otherwise capture once into `ring` and replay.
 template <class Enqueue>
 void replay(GraphRing& ring, cudaStream_t stream, Enqueue&& enqueue)
@@ -449,7 +449,7 @@ void LBFGS::launch(const LaunchContext& ctx)
         if (searches_())
             search_.begin(ctx, d_ring_state_, /*hold=*/true);
     };
-    // The legacy default stream cannot be captured (component tests drive
+    // The default stream cannot be captured (component tests drive
     // the optimizer on it); an enclosing capture records the kernels itself.
     if (ctx.runtime.opt.batch)
     {

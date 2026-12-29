@@ -606,7 +606,7 @@ TEST(Multigrid, BuildProductsImageCellIndexIsConsistent)
 }
 
 // Γ reduction: a uniform per-cell stack (every D[c] the same P) reproduces the
-// shipped single-density collocation exactly.
+// single-density collocation exactly.
 TEST(Multigrid, CollocateProductsCellsWithUniformStackReducesToGamma)
 {
     const CellsToyCase t;
@@ -637,7 +637,7 @@ TEST(Multigrid, CollocateProductsCellsWithUniformStackReducesToGamma)
     }
 }
 
-// Γ reduction: the cell-summed per-cell integration reproduces the shipped
+// Γ reduction: the cell-summed per-cell integration reproduces the
 // single-density integration exactly.
 TEST(Multigrid, IntegrateProductsCellsSummedOverCellsReducesToGamma)
 {
@@ -828,7 +828,7 @@ TEST(Multigrid, MultigridCollocateRhoMatchesManualLevelLoop)
 
     const std::vector<double> P = symmetric_rand(nb, 5u);
 
-    // Manual multi-level composition (the old forked loop).
+    // Manual multi-level composition .
     std::vector<double> rho_manual(static_cast<std::size_t>(mg.levels[0].npts()), 0.0);
     for (std::size_t l = 0; l < mg.levels.size(); ++l)
     {

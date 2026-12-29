@@ -1,10 +1,9 @@
 /// @file tests/semiempirical/test_rm1_parameters.cpp
 /// @brief Unit tests of semiempirical/rm1_parameters.h: `rm1_parameter`
-///        covers the v1 elements and returns RM1's own rows
+///        covers the supported elements and returns RM1's own rows
 ///        (not AM1's), every row carries derived columns equal to MOPAC
 ///        `calpar.F90` of its own parameters, and RM1 oxygen's `eisol` is not
-///        AM1's value shifted by the one-electron change (the RM1 ΔHf(H2O)
-///        fossil).
+///        AM1's value shifted by the one-electron change.
 
 #include <cmath>
 
@@ -22,7 +21,7 @@ TEST(Rm1Parameters, Rm1ParameterCoversHcoNotHe)
     EXPECT_NE(ATV::semiempirical::rm1_parameter(1), nullptr);
     EXPECT_NE(ATV::semiempirical::rm1_parameter(6), nullptr);
     EXPECT_NE(ATV::semiempirical::rm1_parameter(8), nullptr);
-    EXPECT_EQ(ATV::semiempirical::rm1_parameter(2), nullptr); // He not in v1 table
+    EXPECT_EQ(ATV::semiempirical::rm1_parameter(2), nullptr); // He not in the table
 }
 
 TEST(Rm1Parameters, Rm1ParameterReturnsRm1ValuesNotAm1)

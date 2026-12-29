@@ -59,13 +59,11 @@ namespace ATV::cpu::minimizer
 /// performs a backtracking line search with Armijo condition.
 /// Binds to search_direction + line_search + convergence_check phases.
 ///
-/// At the `convergence_check` phase it **publishes** force / displacement /
-/// energy metrics onto `ConvergenceMetrics`; it never judges them. The convergence
-/// *policy* is a `Criterion` — by default `cpu::ForceConverged`, which owns
-/// the five tolerances (`ftol`, `rms_ftol`, `max_dtol`, `rms_dtol`, `etol`).
-/// Changing a tolerance therefore never touches the algorithm:
+/// At `convergence_check` it publishes force / displacement / energy metrics onto
+/// `ConvergenceMetrics`. A `Criterion`, by default `cpu::ForceConverged`, judges them with the
+/// tolerances `ftol`, `rms_ftol`, `max_dtol`, `rms_dtol`, `etol`:
 /// @code
-///   opt.add_criterion(cpu::ForceConverged{/*ftol=*/0.02, /*rms_ftol=*/0.01});
+/// opt.add_criterion(cpu::ForceConverged{/*ftol=*/0.02, /*rms_ftol=*/0.01});
 /// @endcode
 ///
 /// At step 0: steepest descent (no history). From step 1: L-BFGS direction.
@@ -93,7 +91,7 @@ class LBFGS : public cpu::Optimizer
     /// dimensionless multiplier on `p` (initial trial 1.0). `StrongWolfe`
     /// enforces N&W conditions 3.7a+3.7b (so `yᵀs > 0` is automatic and every
     /// stored curvature pair is valid); `Armijo` enforces only 3.6a (energy
-    /// per trial, no gradient). `Fixed` reproduces the legacy step
+    /// per trial, no gradient). `Fixed` takes the step
     /// `x -= min(alpha0, cap)·(-p)` with no trial evaluation.
     ///
     /// In both search modes, if forces cancel to roundoff at the starting

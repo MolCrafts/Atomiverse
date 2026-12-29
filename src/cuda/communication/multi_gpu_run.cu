@@ -34,7 +34,7 @@ using namespace internal; // multi_gpu_rows.cuh
 // ── Profiling (enable_profiling) ─────────────────────────────────────────
 //
 // Each phase is bracketed on every device's compute stream by that device's
-// EventRing: no device is synchronized for it (iron law 10); samples are
+// EventRing: no device is synchronized for it; samples are
 // harvested by non-blocking queries each step and after the run's final
 // synchronization.
 

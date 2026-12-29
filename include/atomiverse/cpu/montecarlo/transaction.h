@@ -19,10 +19,7 @@ namespace ATV::cpu::mc
 ///        `cpu::Frame` (plus the original `Box`), and the pre-trial `nlocal`.
 ///        Rollback splices the patch back into the main Frame.
 ///
-/// This is deliberately NOT a set of parallel coordinate arrays (the user
-/// directive: Frame is the only I/O currency — no bare `old_xyz`/`new_xyz`).
-/// Holding whole rows is what makes every trial verb the same thing on
-/// rejection — "here is a Frame to restore":
+/// Whole rows are kept, so every trial verb restores in the same way:
 ///
 ///   - **Displace** — patch = the moved atom's original row.
 ///   - **Delete**   — patch = the deleted atom's FULL row, topology and all
@@ -36,18 +33,11 @@ namespace ATV::cpu::mc
 ///   - **Box**      — patch carries the original `Box`; every rescaled row is
 ///                    recorded so coordinates restore bitwise.
 ///
-/// Rows travel by `Frame::copy_row_from` — the cross-Frame sibling of the
-/// row copy migration already uses to compact its owner array, carrying the
-/// same `kColMigrate` set. The patch is a `clone_structure` of the source,
-/// so a whole atom (topology included) moves as a per-column memcpy: `mc/`
-/// owns no atom-row serializer, and it does not borrow the migration WIRE
-/// either. Nothing here is communication, so nothing here compiles a
-/// `comm::PackPlan`.
+/// Rows are copied by `Frame::copy_row_from` with the `kColMigrate` columns; the patch is a
+/// `clone_structure` of the source.
 ///
-/// It is pure data + its own splice logic; it never reaches into the neighbor
-/// list, and it is never a member of `cpu::Frame` (Frame-purity). The driver
-/// owns it and publishes a non-owning pointer on `ctx.mc.proposal`; the Mover
-/// records, the driver's `OutcomePolicy` decides, and whoever recorded — this
+/// The driver owns the transaction and publishes a non-owning pointer on `ctx.mc.proposal`. The Mover
+/// records, the `OutcomePolicy` decides, and this object undoes. It does not touch the neighbor list.
 /// object — undoes.
 class Transaction
 {

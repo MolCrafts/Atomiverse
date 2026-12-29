@@ -13,7 +13,7 @@
 /// Solved tightly the ionic dynamics is time-reversible with no secular
 /// energy drift — unlike dissipative predictor / loose-SCF schemes.
 ///
-/// `set_symplectic(false)` keeps the wave-4 adiabatic foothold twin
+/// `set_symplectic(false)` selects the adiabatic variant
 /// (CG + ASPC on `ConstPotBO` each `pre_force`). Component on
 /// `cpu::md::MD` at `pre_force`; never a Driver category, never in KSpace*.
 #pragma once

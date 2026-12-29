@@ -626,10 +626,9 @@ TEST(TaskMaterializer, ConstructorRejectsZeroCaptureBufferBytes)
     }
 }
 #else
-// Gating contract (py-recorder-xyz ac-001): the params struct and the wire ID
-// are unconditional, so an IO-less build still DECODES a payload naming the
-// recorder — and must then refuse it loudly at materialize time rather than
-// running a trajectory-less MD. Same shape as `throw_kspace_not_built`.
+// The params struct and the wire ID are unconditional, so an IO-less build still
+// DECODES a payload naming the recorder — and must then refuse it at materialize
+// time rather than running an MD without a trajectory.
 TEST(TaskMaterializer, ConstructorRejectsXyzRecorderWithoutIo)
 {
     std::vector<MDComponentEntry> entries;

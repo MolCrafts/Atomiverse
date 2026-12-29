@@ -6,29 +6,19 @@
 /// `cpu::Evaluate::install_defaults` mounts `md::mpi::Reduce`. Halo /
 /// exchange / reverse live on `ctx.md.comm` (`Runtime::step_linear_`).
 ///
-/// The consequence is silent, not loud. `Runtime::set_frame` still partitions
-/// the frame into per-rank slabs (`src/cpu/communication/domain_runtime.cpp:73`),
-/// so every rank ends up owning a slab with ZERO ghost atoms; the neighbor list
-/// then enumerates intra-slab pairs only and every cross-boundary interaction
-/// is dropped outright — no throw, no warning, just a systematically too-small
-/// energy that gets worse the more ranks you use (measured: 2.3-5% per bonded
-/// component on a 24k-atom GAFF system at np=2). Nothing reduces the per-rank
-/// partials either, so `frame.meta.get(kEnergy)` is a rank-local number
-/// masquerading as a system total.
+/// Without them the result is silently wrong: `Runtime::set_frame` partitions the
+/// frame into per-rank slabs, so without ghosts every cross-boundary interaction
+/// is dropped, and without the reduction `frame.meta.get(kEnergy)` is a
+/// rank-local number.
 ///
-/// The two cases below state the contract Evaluate must satisfy, mirroring
-/// Minimize's single-phase shape on `evaluate::Phase::evaluate` (which is also
-/// this workflow's `neighbor_phase`, `include/atomiverse/cpu/driver/driver.h:128`):
+/// The two cases below state the contract Evaluate must satisfy on
+/// `evaluate::Phase::evaluate` (which is also this workflow's `neighbor_phase`):
 ///
 ///   1. `RunLeavesSystemEnergyMatchingBruteForce` — the energy a user reads off the Frame
 ///      after `eval.run(frame)` equals the O(N^2) minimum-image oracle,
-///      independent of rank count. Fails today at 2 ranks (missing ghosts AND
-///      missing reduction), passes at 1 rank (the serial guardrail: the fix
-///      must not perturb the single-rank number by so much as a ULP).
+///      independent of rank count.
 ///   2. `RunPopulatesGhostShellOnSpatialRanks` — the halo shell is non-empty at 2 ranks and
-///      the partition conserves the lattice. This is the halo-specific
-///      statement: a fix that only added the reduction would satisfy neither
-///      case, and a fix that only added the halo would satisfy this one alone.
+///      the partition conserves the lattice. This is the halo-specific statement.
 ///
 /// Oracle: in-file O(N^2) minimum-image sum over a pristine copy of the global
 /// frame. No third-party read, no RNG, no wall clock — the lattice is fixed and
@@ -176,10 +166,9 @@ void run_single_point(cpu::Frame& frame, GhostCountProbe* probe = nullptr)
 
 // ── 1. The energy on the Frame is the system energy, at any rank count ──
 //
-// RED at world == 2: with no auto-injected halo the cross-slab pairs never
-// enter the CSR, and with no auto-injected reduction the number left on the
-// Frame is this rank's partial. GREEN guardrail at world == 1, where every
-// injected component is a documented no-op.
+// Without the halo the cross-slab pairs never enter the CSR, and without the
+// reduction the number left on the Frame is this rank's partial. At world == 1
+// both are no-ops.
 TEST(Evaluate, RunLeavesSystemEnergyMatchingBruteForceOnOneOrTwoRanks)
 {
     int world = 0;

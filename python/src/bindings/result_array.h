@@ -1,23 +1,9 @@
 /// @file python/src/bindings/result_array.h
 /// @brief Owned numpy arrays for dense double result data (1-D and 2-D).
 ///
-/// A driver result object (`cpu::vib::HessianResult`, …) publishes dense
-/// `xt::xtensor<double, N>` members that Python wants as numpy arrays. The
-/// engine's storage cannot be aliased: the result the binding hands back is a
-/// copy the caller may outlive the driver with, and the driver's own cached
-/// copy is overwritten by the next `run()`. Both functions are therefore thin
-/// shape wrappers over the shared `to_owned_array()` primitive
-/// (`owned_buffer.h`), which allocates, copies and attaches an `nb::capsule`
-/// deleter — a capsule is the owner object, a raw pointer plus the
-/// function that frees it, which numpy keeps alive as the array's base. The
-/// buffer's lifetime therefore follows the numpy array and nothing in the
-/// engine has to stay alive.
-///
-/// Sibling of `force_array.h`, not a replacement for it: that header is the
-/// one *typed* `(n_atoms, 3)` [eV/Å] force currency, with the mis-sized-buffer
-/// check that only makes sense for forces. These two functions carry no
-/// physical meaning at all — they are the shape-preserving copy every other
-/// dense double result needs.
+/// The driver overwrites its cached result (`cpu::vib::HessianResult`, …) in the next `run()`, so the
+/// arrays are copies with their own buffer (`owned_buffer.h`). `force_array.h` is the typed
+/// `(n_atoms, 3)` [eV/Å] variant with a size check.
 #pragma once
 
 #include "owned_buffer.h"

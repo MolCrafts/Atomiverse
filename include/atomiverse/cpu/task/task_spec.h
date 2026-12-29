@@ -113,8 +113,7 @@ struct PairLJCutParams
     std::vector<R4TypeCoeff> r4 = {};
     /// Analytic tail correction (`set_tail_correction`).
     bool tail = false;
-    /// Energy shift (`set_energy_shift`): subtract V(r_c) per pair. Default on,
-    /// the historical behaviour of `cpu::PairLJCut`.
+    /// Energy shift (`set_energy_shift`): subtract V(r_c) per pair. Default on, as in `cpu::PairLJCut`.
     bool energy_shift = true;
 
     /// @brief Which constructor this mirror selects (one rule for every
@@ -551,25 +550,14 @@ struct CoulLongParams
 /// @brief Wire mirror of `cpu::KSpacePME(alpha, grid_spacing, order)` — the
 ///        reciprocal-space half of the same Ewald/PME split.
 ///
-/// Smooth Particle-Mesh Ewald (Essmann et al., J. Chem. Phys. 103, 8577
-/// (1995)) evaluates the long-range half on a grid instead of by an O(N²)
-/// double sum: each point charge is smeared onto nearby mesh points with
-/// B-spline weights (piecewise-polynomial interpolation weights that sum to
-/// one), the mesh is transformed by a fast Fourier transform (FFT),
-/// multiplied point-by-point by the *influence function* — the
-/// reciprocal-space kernel `exp(−π²m²/α²)/m²` of the smooth Ewald term,
-/// times a B-spline de-convolution factor, so it depends only on the cell,
-/// α and the spline order — and transformed back. That is O(N log N)
-/// instead of O(N²).
+/// Smooth Particle-Mesh Ewald (Essmann et al., J. Chem. Phys. 103, 8577 (1995)).
 ///
-/// The solver needs `ATV_BUILD_KSPACE`, but this mirror does not: the wire
-/// layer is always compiled, so a payload naming PME stays decodable on a build
-/// without the solver and is rejected with a how-to when `TaskMaterializer`
-/// tries to construct it.
+/// The solver needs `ATV_BUILD_KSPACE`, but this mirror does not: a payload naming PME can be
+/// decoded on
+/// a build without the solver and is rejected when `TaskMaterializer` tries to construct it.
 ///
-/// No field is defaulted here: every wire payload states `grid_spacing` and
-/// `order` explicitly. The C++ defaults (1.0 Å, order 6) are supplied by
-/// whoever builds this struct (e.g. the Python binding), not by the wire
+/// No field is defaulted here: every wire payload states `grid_spacing` and `order` explicitly.
+/// `cpu::KSpacePME`'s constructor throws on `alpha <= 0`,
 /// layer. `cpu::KSpacePME`'s constructor throws on `alpha <= 0`,
 /// `grid_spacing <= 0` or `order < 3`, so an out-of-range payload fails at
 /// materialization rather than producing a wrong reciprocal sum.
@@ -702,28 +690,18 @@ struct PWPotentialInput
 /// @brief Built-in pseudopotential and SCF payload for `cpu::pw::PW` — the
 ///        plane-wave DFT method as an MD force source (plane-wave BOMD).
 ///
-/// Like `AM1Params` it rides the categorical evaluator slot, so a
-/// launcher payload can drive Born-Oppenheimer dynamics on a plane-wave
-/// Hamiltonian — the electrons re-converged at every geometry the nuclei
-/// reach. Forces contract the accepted state of that one SCF. The wire
-/// carries explicit built-in data identity; arbitrary local providers are
-/// not serialized. Python mounts the original method through a borrowed node.
+/// The electrons are re-converged at every geometry and the forces use that SCF. The wire carries the
+/// identity of built-in data only; local pseudopotential providers are not serialized.
 ///
-/// The solver itself needs `ATV_BUILD_PW`, but this mirror does not: the wire
-/// layer is always compiled, so a payload naming PW stays decodable on a build
-/// without the solver and is refused with a how-to when `TaskMaterializer`
-/// tries to construct it — exactly the `KSpacePmeParams` / `XyzRecorderParams`
-/// arrangement.
+/// The solver needs `ATV_BUILD_PW`, but this mirror does not: a payload naming PW can be decoded on a
+/// build without the solver and is refused when `TaskMaterializer` tries to construct it.
 ///
-/// Two members cross the wire as plain `int` rather than as their C++ enums
-/// (`cpu::xc::XCType`, `ATV::electronic::Smearing`): those enums live in headers
-/// behind the build flag, and this struct is compiled unconditionally. The
-/// materializer casts them back on the way in, so the enumerator VALUES are
+/// `cpu::xc::XCType` and `ATV::electronic::Smearing` cross the wire as plain `int`, because their
+/// headers are behind the build flag. The enumerator VALUES are therefore part of the wire contract.
 /// part of the wire contract.
 ///
-/// Field order is the declaration order below, which is what `task_codec`
-/// writes and `task_materializer` replays; this declaration therefore doubles
-/// as the byte layout. Defaults are `cpu::pw::PW`'s own, member for member.
+/// Field order is the byte layout: `task_codec` writes and `task_materializer` replays the fields in
+/// declaration order. Defaults are those of `cpu::pw::PW`.
 struct PWParams
 {
     /// One NC potential per element in the frame.
@@ -833,24 +811,14 @@ inline bool operator==(const PairBuckParams& a, const PairBuckParams& b)
 /// \(U(r)=A e^{(\sigma-r)/\rho}-C/r^{6}+D/r^{8}\), shifted at the cutoff
 /// unless `energy_shift` is false.
 ///
-/// The C++ constructor takes a `std::vector<cpu::BornTypeCoeff>`, i.e. a
-/// vector of STRUCTS, which the codec's variable-length primitive cannot
-/// express: its only such primitive is a length-prefixed run of one scalar
-/// type. So the table crosses as PARALLEL VECTORS — the `BondHarmonicParams`
-/// shape, one row per index across all seven vectors — and the materializer
-/// rebuilds the coefficient structs from them.
-///
-/// The SINGLE-TYPE C++ constructor `PairBorn(A, rho, sigma, C, D, cutoff)` is
-/// deliberately not mirrored separately: it is expressible here as one-row
-/// vectors keyed on the frame's own type value, which is what the
-/// materializer parity test uses. A one-row mirror
-/// materializes the multi-type arm of `cpu::PairBorn`.
+/// The codec has no vector of structs, so the table crosses as parallel vectors, one row per index
+/// across all seven, and the materializer rebuilds the coefficient structs. A one-row table stands for
+/// the single-type constructor `PairBorn(A, rho, sigma, C, D, cutoff)`.
 ///
 /// Type keys are frame `kAtom_type` values as-is — the force-field type
 /// index (`cpu::from_molpy` fills it from molpy `atoms.type_id`), never the
 /// species — and are not renumbered. Every interacting pair must be
-/// listed; unlisted pairs do not interact (Fumi-Tosi parameters are not
-/// Lorentz-Berthelot, so there is no silent mixing).
+/// listed; unlisted pairs do not interact (no mixing).
 struct PairBornParams
 {
     /// @brief First type of each row (frame `kAtom_type`).
@@ -912,9 +880,7 @@ inline bool operator==(const PairYukawaParams& a, const PairYukawaParams& b)
 /// \(r_c = 2^{1/6}\sigma\), so \(U(r_c)=F(r_c)=0\) and the style is purely
 /// repulsive.
 ///
-/// There is NO cutoff field, deliberately: the cutoff is derived from σ, not
-/// chosen, which is the whole point of the style. This is therefore the only
-/// two-double pair payload on the wire.
+/// There is no cutoff field: the cutoff follows from σ.
 struct PairWcaParams
 {
     /// @brief Well depth of the parent LJ, ε [energy].
@@ -934,25 +900,12 @@ inline bool operator==(const PairWcaParams& a, const PairWcaParams& b)
 /// force \(F^C = a\,w(r)\hat r\), \(w = 1 - r/r_c\), plus a pairwise
 /// dissipative/random thermostat with \(\sigma^2 = 2\gamma k_B T\).
 ///
-/// The seed is a `std::uint64_t` — `cpu::PairDpd`'s own type — where
-/// `FixLangevinParams` and `FixCsvrParams` carry `std::uint32_t` ones. It is
-/// written through the `u64` codec primitive, so the layout is eight bytes
-/// and not four.
+/// The seed is a `std::uint64_t` (eight bytes on the wire). The multi-component constructor with a
+/// square `a_matrix[t_i][t_j]` is not mirrored: the codec has no vector of vectors.
 ///
-/// Not mirrored: the MULTI-COMPONENT constructor taking a square
-/// `a_matrix[t_i][t_j]`. A vector-of-vectors has no codec primitive (the same
-/// reason `PairBornParams` is parallel vectors), and unlike the Born table it
-/// is a DENSE square matrix rather than a list of keyed rows, so it is not
-/// expressible as one flat run either. Its indices are frame `kAtom_type`
-/// values as-is, so a faithful mirror would also have to carry
-/// max(type) + 1 rows.
-///
-/// Two behaviours a caller has to know, both documented on the C++ class:
-/// `kStress` carries the CONSERVATIVE virial only (the thermostat terms have
-/// zero mean and \(F^R\propto1/\sqrt{dt}\)), and the random force is redrawn
-/// every loop step from the `{seed, step, i, j}` stream, `i`/`j` being atom
-/// INDICES — so a run is reproducible for a given seed, step budget and atom
-/// ordering, and a single point is not reproducible across different steps
+/// `kStress` carries the CONSERVATIVE virial only (the thermostat terms have zero mean and
+/// \(F^R\propto1/\sqrt{dt}\)), and the random force is redrawn every loop step from the
+/// `{seed, step, i, j}` stream, `i`/`j` being atom tags. A single point therefore depends on the step
 /// unless γ = 0.
 struct PairDpdParams
 {
@@ -1105,14 +1058,7 @@ inline bool operator==(const FixEfieldParams& a, const FixEfieldParams& b)
 
 /// @brief Mirrors the `cpu::minimizer::LBFGS` constructor exactly.
 ///
-/// L-BFGS (limited-memory Broyden-Fletcher-Goldfarb-Shanno) is a quasi-Newton
-/// optimizer: instead of building the full second-derivative matrix it
-/// reconstructs its action on the gradient from the last `memory`
-/// displacement/gradient-change pairs, then backtracks along that direction
-/// until the energy has dropped enough (the Armijo condition).
-///
-/// Convergence tolerances are absent for the same reason as in `CGParams`:
-/// they belong to the criterion, not the algorithm.
+/// Limited-memory BFGS. Convergence tolerances belong to the criterion.
 struct LBFGSParams
 {
     /// @brief Number of stored correction pairs [count]. More memory buys a
@@ -1131,20 +1077,10 @@ inline bool operator==(const LBFGSParams& a, const LBFGSParams& b)
 
 /// @brief Wire mirror of the one `cpu::minimizer::CG` constructor argument.
 ///
-/// `CG` is the Polak-Ribière⁺ conjugate-gradient Optimizer: the search
-/// direction is steepest descent plus a β-weighted memory of the previous
-/// direction, with β clamped at zero so an ill-conditioned region restarts
-/// into plain steepest descent.
+/// Polak-Ribière⁺ conjugate gradient. Convergence tolerances belong to the criterion.
 ///
-/// Convergence tolerances are deliberately absent — they belong to the
-/// criterion (`ForceConvergedParams` and friends), which is exactly what lets
-/// one stop policy judge `LBFGS`, `CG` and `FIRE` alike.
-///
-/// Not mirrored: `CG::set_line_search(mode, c1, c2, max_step, min_alpha)`. It is a
-/// post-construction selector rather than a constructor argument, so a
-/// launcher-dispatched CG run gets the C++ defaults (StrongWolfe, c1 = 1e-4,
-/// c2 = 0.1, max_step = 0.2 Å, min_alpha = 1e-8) — the documented-omission
-/// arrangement `PairCoulCutParams` already uses for `set_special_bonds`.
+/// Not mirrored: `CG::set_line_search(mode, c1, c2, max_step, min_alpha)`. A launcher-dispatched CG run
+/// gets the C++ defaults (StrongWolfe, c1 = 1e-4, c2 = 0.1, max_step = 0.2 Å, min_alpha = 1e-8).
 struct CGParams
 {
     /// @brief Step size α₀ [length²/energy] — the trial step along the conjugate
@@ -1404,12 +1340,8 @@ inline bool operator==(const StressConvergedParams& a, const StressConvergedPara
 
 /// @brief The stop policy a `MinimizeTask` carries — one criterion, typed.
 ///
-/// A fixed-cell run terminates on forces; a variable-cell run terminates on
-/// pressure or on stress. `MinimizeTask::convergence` was a bare
-/// `ForceConvergedParams` blob until the cell relaxers landed, which made a
-/// pressure-terminated payload inexpressible. The default alternative stays
-/// `ForceConvergedParams`, so a default-constructed `MinimizeTask` still means
-/// what it always did.
+/// A fixed-cell run stops on forces; a variable-cell run stops on pressure or on stress. The default
+/// is `ForceConvergedParams`.
 using MinimizeCriterionParams = std::variant<ForceConvergedParams, PressureConvergedParams, StressConvergedParams>;
 
 /// @brief Stable wire IDs for the criterion alternatives.
@@ -1458,11 +1390,9 @@ enum class ComponentId : std::uint16_t
     /// XYZ trajectory sink — `cpu::XyzRecorder`. Decodable everywhere;
     /// materializable only where `ATV_BUILD_IO` compiled the writer in.
     XyzRecorder = 19,
-    // ID 20 is retired with the single-provider PW payload.
-    // The rest of the CPU minimize domain. `CG` and `FIRE` are fixed-cell
-    // alternatives to `LBFGS`; the four relaxers below them move the BOX and
-    // terminate on `PressureConverged` / `StressConverged` rather than on
-    // forces. All six are Minimize-only.
+    // ID 20 is reserved: do not reuse it.
+    // `CG` and `FIRE` are fixed-cell alternatives to `LBFGS`; the four relaxers below them move the box
+    // and stop on `PressureConverged` / `StressConverged`. All six are Minimize-only.
     CG = 21,   ///< Polak-Ribière⁺ conjugate gradient — `cpu::minimizer::CG`.
     FIRE = 22, ///< Bitzek FIRE 1.0 — `cpu::minimizer::FIRE`.
     /// Isotropic variable-cell relax — `cpu::minimizer::IsotropicCellRelax`.

@@ -709,16 +709,12 @@ constexpr long kMinScatterChunks = 8;
 
 /// @brief Chunk count for a product scatter whose accumulator is a block.
 ///
-/// A function of the accumulator size **only** — the OpenMP thread count must
-/// never enter it, or the grouping of summands at a grid point becomes a
-/// property of the runtime and the reduction stops being reproducible.
+/// A function of the accumulator size only: with the OpenMP thread count in it, the grouping of
+/// the summands at a grid point and so the result would depend on the runtime.
 ///
-/// `block_reduce_chunks` caps the count from a 64 MiB accumulator budget, which
-/// on a production grid (CUTOFF 400, ~144³ points ⇒ ~24 MB per accumulator)
-/// yields 2 and would strangle parallel width; `kMinScatterChunks` restores the
-/// footprint of per-thread buffers at 8 threads. The
-/// stated cost: on a node wider than the chunk count, the scatter's effective
-/// parallel width is capped there.
+/// `block_reduce_chunks` caps the count from a 64 MiB accumulator budget, which gives 2 on a large
+/// grid (~144³ points, ~24 MB per accumulator); `kMinScatterChunks` keeps the scatter parallel. On
+/// a node with more threads than chunks the parallel width is the chunk count.
 ///
 /// @param block_bytes Size of one accumulator block [bytes].
 /// @return Chunk count (dimensionless), at least `kMinScatterChunks`.
@@ -839,8 +835,7 @@ std::vector<double> collocate_products(const UniformGrid& grid, const std::vecto
     const long np = static_cast<long>(prods.size());
     const long nt = static_cast<long>(tasks.size());
     // Shell task list (built once in build_products): density weights →
-    // task-parallel collocate on contiguous monom ranges (no geometry re-scan,
-    // no index packing). Same private-grid reduction as before.
+    // task-parallel collocation on contiguous monomial ranges, reduced over private grids.
     std::vector<double> wts(static_cast<std::size_t>(np), 0.0);
 #pragma omp parallel for schedule(dynamic, 64)
     for (long ip = 0; ip < np; ++ip)

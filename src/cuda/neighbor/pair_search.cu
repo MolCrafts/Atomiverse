@@ -20,8 +20,7 @@ namespace ATV::cuda::md::nlist
 namespace
 {
 // Templated on `bool Ortho` so the triclinic min_image branch is
-// dead-eliminated from the orthorhombic specialization
-// (cuda-md-review-cleanup-04-box-by-value-pbc).
+// dead-eliminated from the orthorhombic specialization.
 template <bool Ortho, typename T>
 __device__ T min_aabb_dist_sq(T ci_min_x, T ci_min_y, T ci_min_z, T ci_max_x, T ci_max_y, T ci_max_z, T cj_min_x,
                               T cj_min_y, T cj_min_z, T cj_max_x, T cj_max_y, T cj_max_z, bool periodic,

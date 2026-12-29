@@ -63,8 +63,8 @@ void store_forces(Frame& frame, const double* fx, const double* fy, const double
 /// @brief Free all device memory in a CUDA Frame.
 ///
 /// Frees all per-atom, system-scalar, box, and topology device pointers.
-/// The SCF workspace and neighbor pair list are no longer frame-owned --
-/// their owning components free them. cudaFree(nullptr) is safe, so
+/// The SCF workspace and the neighbor pair list belong to their components and are not freed here.
+/// cudaFree(nullptr) is safe, so
 /// unallocated fields are handled. Resets the Frame to zero after freeing.
 ///
 /// @param frame CUDA Frame to free (zeroed after this call).

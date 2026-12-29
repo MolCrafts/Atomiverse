@@ -452,9 +452,8 @@ struct Dummy
 
 // ── rys_eri_block ──────────────────────────────────────────────────────
 
-// The old McMurchie-Davidson `eri_block` is only accurate to ~1e-7
-// against libcint (documented drift), so its comparison tolerance has
-// to be looser than the direct-vs-libcint test below. This test still
+// The McMurchie-Davidson reference is only accurate to ~1e-7 against libcint, so the tolerance is
+// looser than in the direct-vs-libcint test below. This test still
 // catches gross algebraic errors in rys_eri_block (H2O and CO, STO-3G).
 TEST(RysEri, RysEriBlockMatchesMcMurchieDavidsonDenseEri)
 {
@@ -478,18 +477,13 @@ TEST(RysEri, RysEriBlockMatchesMcMurchieDavidsonDenseEri)
     }
 }
 
-// ── thread_local ERI-reuse determinism guard (spec scf-review-06, ac-005) ─
+// ── Thread determinism of the ERI scratch buffers ─
 //
-// The planned optimization converts the per-quartet `ang_idx`
-// (rys_eri_block_canonical) and the non-canonical `scratch` (rys_eri_block)
-// from heap-allocated locals to `static thread_local` buffers. This test pins
-// that the SAME (la,lb,lc,ld) block quartet evaluated serially and inside a
-// `#pragma omp parallel` region — every thread recomputing the identical
-// quartet into its own buffer — yields bit-for-bit identical results, so no
-// thread_local scratch bleeds across workers. Passes today (each call has its
-// own local buffers); it stays the guard after the thread_local conversion
-// lands. A d-shell quartet is chosen so the angular-index precompute
-// (`ang_idx`) is non-trivial.
+// The SAME (la,lb,lc,ld) block quartet evaluated serially and inside a
+// `#pragma omp parallel` region, every thread recomputing the identical quartet
+// into its own buffer, must yield bit-for-bit identical results: no scratch
+// buffer (`ang_idx`, `scratch`) may bleed across workers. A d-shell quartet
+// makes the angular-index precompute non-trivial.
 TEST(RysEri, RysEriBlockIsBitwiseIdenticalAcrossThreads)
 {
     auto frame = make_water();
@@ -1045,7 +1039,7 @@ TEST(RysEri, RysEriErfBlockMatchesPyscfPins)
     // One s primitive, α = 1 Bohr^{-2}, libcint-normalized coeff.
     // Offline pin: PySCF 2.14.0 `mol.intor('int2e_cart')` with
     // `mol.omega = 0.33`, atom H at origin, basis [[0, [1.0, 1.0]]],
-    // cart=True, unit=Bohr, 2026-08-17.
+    // cart=True, unit=Bohr.
     {
         const double alpha = 1.0;
         const double coeff = native::phys_norm(1.0);

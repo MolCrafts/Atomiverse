@@ -2,12 +2,10 @@
 /// @brief Smooth Particle-Mesh Ewald reciprocal sum — CPU. Requires
 /// `ATV_BUILD_KSPACE`.
 ///
-/// Thin Frame/MPI/FFT wrapper over
-/// `atomiverse/cpu/longrange/{pme_spline, pme_influence}`. A drop-in
-/// replacement for `KSpaceEwald`: same real-space `CoulLong`, same self /
-/// net-charge terms, but the O(N²) reciprocal sum is replaced by B-spline
-/// charge spreading → FFT → influence-function multiply → inverse FFT → force
-/// interpolation, giving O(N log N) scaling.
+/// Frame/MPI/FFT wrapper over `atomiverse/cpu/longrange/{pme_spline, pme_influence}`. It takes the
+/// place of `KSpaceEwald`, with the same real-space `CoulLong` and the same self and net-charge terms;
+/// the reciprocal sum is B-spline charge spreading → FFT → influence-function multiply → inverse FFT →
+/// force interpolation, which scales as O(N log N).
 ///
 /// Smooth PME of Essmann et al., J. Chem. Phys. 103, 8577 (1995):
 ///   E_recip = qqrd2e/(2πV) · Σ_{m≠0} exp(−π²m²/α²)/m² · B(m) · |F(Q)(m)|²
@@ -17,9 +15,8 @@
 /// **Performance.** Influence geometry tables are rebuilt only when the mesh or
 /// cell changes (not every step). FFT plans are estimated, not measured
 /// (deterministic across processes). Under MPI (replicated grid) only rank 0
-/// runs FFT + influence + iFFT; the force grid is broadcast — every rank still
-/// spreads owned charges and interpolates. (Distributed slab FFT is a future
-/// scalability refinement.)
+/// runs FFT + influence + iFFT; the force grid is broadcast. Every rank spreads its owned charges
+/// and interpolates its own forces.
 #pragma once
 
 #include <complex>

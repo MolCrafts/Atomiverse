@@ -1,18 +1,15 @@
 /// @file core/pair_kernel.h
 /// @brief Backend-agnostic, potential-neutral pairwise force/energy kernels.
 ///
-/// force-infra-03: the per-pair force *math* lives here, ONCE, decoupled from
-/// the neighbor traversal/reduction (which stays per-backend — CPU SIMD
-/// ket-loop, CUDA Verlet kernel). A `PairKernel` maps a squared distance (and
+/// The per-pair force and energy, independent of the neighbor traversal and reduction of each
+/// backend. A `PairKernel` maps a squared distance (and
 /// the pair's charges) to a `PairContribution` — the scalar `fpair` such that
-/// the force on atom *i* is `fpair * (r_i - r_j)`, plus the pair potential
-/// energy. LJ is just one instance; Coulomb real-space is a co-equal instance.
+/// the force on atom *i* is `fpair * (r_i - r_j)`, plus the pair potential energy.
 ///
-/// Every kernel is templated on the scalar type `T` so ONE definition
-/// instantiates for `double` (CPU scalar tail), a SIMD batch (CPU ket-loop),
-/// and the CUDA device real/work type. Each term masks its own cutoff
-/// branch-free (multiply by a 0/1 `T`), so combined styles with different
-/// LJ/Coulomb cutoffs compose correctly and vectorize.
+/// Every kernel is templated on the scalar type `T`: `double` (CPU scalar tail), a SIMD batch (CPU
+/// inner loop) and the CUDA device types. Each term masks its own cutoff
+/// branch-free (multiply by a 0/1 `T`), so styles with different
+/// LJ and Coulomb cutoffs combine and vectorize.
 ///
 /// Both backends include it from core: the CUDA cluster-tile engine (through
 /// the tile terms of `cuda/potentials/pair_kernel.cuh`) and the CPU

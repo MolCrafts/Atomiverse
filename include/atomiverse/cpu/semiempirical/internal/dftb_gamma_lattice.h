@@ -17,11 +17,9 @@
 ///
 /// The short-range piece \f$S\f$ (Elstner `expGamma`, `dftb_gamma.h`) decays
 /// exponentially and is safe to truncate. The \f$1/R\f$ piece is **not**: its
-/// lattice sum is only conditionally convergent, so cutting it at a sphere
-/// leaves a \f$\gamma\f$ that is not positive definite. Doing that gave
-/// \f$E^{(2)}<0\f$ and a 37 eV error on a 24-atom water cell. The \f$1/R\f$
-/// lattice sum is therefore taken as a standard Ewald sum with a neutralising
-/// background, reusing `ATV::longrange::EwaldSum` for the reciprocal tables.
+/// lattice sum is only conditionally convergent, and cutting it at a sphere leaves a \f$\gamma\f$ that
+/// is not positive definite. It is therefore a standard Ewald sum with a neutralising background, with
+/// the reciprocal tables of `ATV::longrange::EwaldSum`.
 ///
 /// From the published DFTB2 functional (Elstner et al., *Phys. Rev. B* **58**,
 /// 7260 (1998), DOI 10.1103/PhysRevB.58.7260) and Ewald's lattice sum (P. P.
@@ -54,12 +52,9 @@
 ///
 /// ## Cost
 ///
-/// Storage is dense \f$N^2\f$ doubles (9.5 MB at N = 1088). DFTB itself is
-/// \f$O(N^3)\f$ dense diagonalisation, so this is not the binding limit; if it
-/// ever becomes one the answer is a matrix-free short-range neighbour list
-/// plus cached \f$\cos/\sin\f$ tables, not a smaller cutoff.
+/// Storage is dense \f$N^2\f$ doubles (9.5 MB at N = 1088).
 ///
-/// Internal — never on a public include path. Units: positions [Å], Hubbard U
+/// Units: positions [Å], Hubbard U
 /// [eV], \f$\gamma\f$ [eV], \f$\alpha\f$ [1/Å].
 #pragma once
 
@@ -130,12 +125,8 @@ class GammaLattice
     /// @brief Accumulate the \f$\gamma\f$ share of the nuclear gradient and
     ///        the cell derivative at **fixed** \f$\Delta q\f$.
     ///
-    /// The value and the derivative live on one type deliberately: the SCC
-    /// kernel is assembled from a real-space walk, an Ewald reciprocal sum, a
-    /// self term and a background term, and \f$F=-\nabla E\f$ only holds if
-    /// the gradient walks exactly those same four pieces. Splitting them
-    /// across two files is how a truncated \f$1/R\f$ ends up in one and not
-    /// the other.
+    /// Walks the same four pieces as the value (real-space walk, Ewald reciprocal sum, self term,
+    /// background term), as \f$F=-\nabla E\f$ requires. Change both together.
     ///
     /// @param dq     Mulliken fluctuations [e], length `size()`.
     /// @param fx     Force x accumulator [eV/Å], length `size()`; nullable.

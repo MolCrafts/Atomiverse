@@ -118,7 +118,7 @@ TEST(TaskSpec, ConstructorRejectsInvalidCriterionTolerance)
 {
     // `convergence` is a criterion variant; a default-constructed one is the
     // `ForceConverged` arm, so the tolerance check has to reach INTO the
-    // alternative rather than trusting the struct it used to be.
+    // alternative.
     MinimizeTask bad_tol{{}, 10, {}};
     std::get<ForceConvergedParams>(bad_tol.convergence).ftol = std::numeric_limits<double>::quiet_NaN();
     EXPECT_THROW(TaskSpec(std::move(bad_tol)), std::invalid_argument);

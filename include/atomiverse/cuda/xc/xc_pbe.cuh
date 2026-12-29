@@ -23,17 +23,13 @@ namespace ATV::cuda::xc
 /// output. Spin-unpolarized (ζ = 0 exactly, since ρ_α = ρ_β = ρ/2 bitwise): the
 /// spin interpolation f(ζ), its derivative, ζ⁴ and dφ/dρ_σ all vanish
 /// identically in IEEE arithmetic, so only the paramagnetic PW92 channel and
-/// the φ = 1 PBE correlation survive — the same exact collapse the ζ = 0 VWN5
-/// kernel documents in xc_lda.cuh, applied to the CPU's PBE branch term for
-/// term.
+/// the φ = 1 PBE correlation survive.
 ///
 /// The kernel fuses the two per-point pieces of `XCBuilder::step`'s GGA grid
 /// loop: the `evaluate_xc` call and the flux assembly
 /// `flux_d = (vσ_aa + ½ vσ_ab) ∂_d ρ`. The gradient arrays are OVERWRITTEN
 /// in place with the flux (each thread reads its own three gradient values
-/// before writing them), because after this kernel the divergence pass needs
-/// only the flux — mirroring how the CPU reuses its scratch lifetime, with
-/// three fewer nr-sized device buffers.
+/// before writing them), because after this kernel the divergence pass needs only the flux.
 ///
 /// The output `d_vxc_r` is the LOCAL part v_ρ only; the caller subtracts the
 /// divergence of the flux (`v_xc = v_ρ − ∇·flux`) after its own FFT pass,

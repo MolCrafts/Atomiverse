@@ -31,8 +31,7 @@ namespace ATV::cpu::vib
 
 /// @brief Structural component that displaces one Cartesian coordinate.
 ///
-/// `role() == None`; it mutates positions (an implicit frame field) but
-/// declares no `capabilities()` (Energy/Force/... are unaffected).
+/// `role() == None`; it mutates positions only.
 class DisplaceStep : public cpu::Component
 {
   public:

@@ -1,13 +1,12 @@
 /// @file tests/cpu/gpw/internal/test_gth_integrals.cpp
 /// @brief Unit tests of cpu/gpw/internal/gth_integrals.h: the analytic GTH
 ///        matrix elements `gth_local_sr`, `gth_projector_overlap` and
-///        `gth_nonlocal` (GPW spec D3).
+///        `gth_nonlocal`.
 ///
 /// The integral machinery is checked against exact closed forms (derivable by
 /// hand for same-center s-Gaussians), against the Gaussian-product symmetry
-/// <a|O|b> == <b|O|a>, and for finiteness / correct limits. Full GTH-convention
-/// parity (normalization, solid-harmonic sign conventions) is validated later
-/// against CP2K at GPW milestone M1; here we prove the integral bookkeeping.
+/// <a|O|b> == <b|O|a>, and for finiteness / correct limits. Parity of the full
+/// GTH convention (normalization, solid-harmonic signs) is not tested here.
 
 #include <cmath>
 #include <numbers>

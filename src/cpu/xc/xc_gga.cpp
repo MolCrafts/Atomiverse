@@ -1,10 +1,8 @@
 /// @file cpu/xc/xc_gga.cpp
 /// @brief Becke-88 GGA exchange and Lee-Yang-Parr GGA correlation.
 ///
-/// These two semi-local functionals are the GGA building blocks of the
-/// B3LYP / BLYP hybrid family. They are kept in this translation unit
-/// (separate from `xc_functional.cpp`) to honour the 800-line source-file
-/// cap; shared declarations live in `xc_internal.h`.
+/// The GGA building blocks of the B3LYP / BLYP hybrid family; shared declarations are in
+/// `xc_internal.h`.
 ///
 /// All formulas use atomic units (Hartree energy, Bohr length). Each
 /// functional is spin-polarized and closed-shell-correct as the

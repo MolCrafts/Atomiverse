@@ -318,12 +318,9 @@ TEST(Frame, InsertFieldRestoresErasedColumnZeroFilled)
 
 TEST(Frame, GrowPreservesLiveRowsAndZeroesTail)
 {
-    // Regression pin for a real data-loss bug: grow() trusted
-    // xt::xtensor::resize to keep the prefix, and it does NOT — the first
-    // GCMC insertion past the initial capacity (a chunked 64 → 4160 grow)
-    // zeroed every live atom, collapsed them onto the origin, and froze the
-    // Markov chain on a NaN energy. grow() now reallocates through
-    // set_capacity's explicit copy.
+    // xt::xtensor::resize does NOT keep the prefix, so grow() reallocates through
+    // set_capacity's explicit copy. Without it the first GCMC insertion past the
+    // initial capacity (a chunked 64 → 4160 grow) zeroes every live atom.
     cpu::Frame frame(45); // ctor floors capacity at 64
     for (int i = 0; i < 45; ++i)
     {
@@ -345,8 +342,8 @@ TEST(Frame, GrowPreservesLiveRowsAndZeroesTail)
     EXPECT_EQ(frame.span(kAtom_tag)[50], 50);
 }
 
-/// A registry extension column survives a chunked reallocation (the probe-4
-/// bug class), with a zeroed tail.
+/// A registry extension column survives a chunked reallocation, with a zeroed
+/// tail.
 TEST(Frame, GrowPreservesExtensionColumn)
 {
     cpu::Frame frame(3);
@@ -455,7 +452,7 @@ TEST(Frame, AcquireTagSeedsPastLiveMaximum)
 
 TEST(Frame, AcquireTagStaysUniqueAcrossInsertDeleteCycles)
 {
-    // ac-004: 1000 random insert/delete cycles never produce a duplicate
+    // 1000 random insert/delete cycles never produce a duplicate
     // tag. Delete = compact-last-into-victim (the GCMC deletion primitive);
     // insert = write a fresh row at nlocal with acquire_tag().
     cpu::Frame frame(8);
@@ -496,7 +493,7 @@ TEST(Frame, AddImproperCountsSeparatelyFromDihedrals)
     EXPECT_EQ(frame.span(kAtom_num_dihedral)[1], 1);
 }
 
-// ── Resolution discipline (ac-003) ──────────────────────────────────────────
+// ── Resolution discipline ──────────────────────────────────────────
 
 TEST(Frame, ResolutionCountCountsSpanAndHasLookups)
 {
@@ -518,7 +515,7 @@ TEST(Frame, EndResolutionWindowThrowsOverBudget)
     EXPECT_THROW(frame.end_resolution_window("greedy_component"), std::logic_error);
 }
 
-// ── Generation-aware stale handles (frame-block-04 ac-010) ─────────────────
+// ── Generation-aware stale handles ─────────────────
 
 TEST(Frame, GrowInvalidatesOutstandingSpans)
 {

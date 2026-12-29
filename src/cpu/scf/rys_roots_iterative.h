@@ -35,7 +35,7 @@ constexpr int kIterativeRysMaxRoots = 9;
 /// @brief Compute Rys quadrature roots and weights for nroots 6 through 9
 ///        via the iterative modified-Gram-Schmidt scheme.
 ///
-/// @details Drop-in replacement for the closed-form `rys_root1..5`
+/// @details Counterpart of the closed-form `rys_root1..5`
 ///   branches when the Rys order exceeds 5. The output convention is
 ///   identical to `native::rys_roots`: `u[i]` stores the transformed root t_i^2
 ///   / (1 - t_i^2), `w[i]` the associated quadrature weight. Callers must size

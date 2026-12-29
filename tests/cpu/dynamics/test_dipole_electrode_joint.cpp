@@ -1,6 +1,6 @@
 /// @file tests/cpu/dynamics/test_dipole_electrode_joint.cpp
 /// @brief Unit tests of `cpu::md::DipoleElectrodeJoint`
-///        (cpu/dynamics/dipole_electrode_joint.h, E5 joint Q–μ): constructor
+///        (cpu/dynamics/dipole_electrode_joint.h): constructor
 ///        and build checks and what one `launch()` solves and writes.
 #include <gtest/gtest.h>
 
@@ -20,7 +20,7 @@ using md::ElectrodeNeutrality;
 namespace
 {
 
-/// Minimal parallel-plate + two electrolyte ions (spec geometry, R=0).
+/// Minimal parallel-plate + two electrolyte ions (R=0).
 cpu::Frame toy_cell()
 {
     cpu::Frame f(4);
@@ -178,7 +178,7 @@ TEST(DipoleElectrodeJoint, LaunchProjectsPeriodicChargeAndDipoles)
     joint.add_electrode(2, 1);
     joint.build({ctx, f});
     joint.launch({ctx, f, 0, 0});
-    // Conducting periodic E5 scalar pin.
+    // Conducting periodic scalar pin.
     EXPECT_NEAR(joint.total_charge(1), .06717861781082564, 1e-12);
     EXPECT_NEAR(joint.last_mu()[8], .0664529252837237, 1e-12);
     EXPECT_NEAR(f.span(kAtom_fz)[2], 1.022993677574729, 1e-12);

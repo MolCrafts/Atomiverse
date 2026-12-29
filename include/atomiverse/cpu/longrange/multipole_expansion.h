@@ -10,7 +10,7 @@
 /// FMM operators use the factorial-scaled complex form for translation.
 ///
 /// Coulomb kernel is **dimensionless** Σ q_i q_j / r_ij. Conversion e²/Å → eV
-/// (`core/units.h`) is applied by the HF/CFMM wiring (chain link 21), not here.
+/// (`core/units.h`) is applied by the caller, not here.
 /// Coefficients and energies use AccReal (always double).
 #pragma once
 

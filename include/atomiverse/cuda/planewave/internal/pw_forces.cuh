@@ -55,7 +55,7 @@ void accumulate_local_forces_device(const cufftDoubleComplex* d_rho_G, const dou
 /// @param n_elec    Valence electron count (smear μ search; ignored if not smear).
 /// @param accumulate_into Optional parent device Frame: add the resident force
 ///        directly after unit conversion, returning no host vector. Only the
-///        existing classical host Ewald contribution is uploaded in this mode.
+///        host Ewald contribution is uploaded in this mode.
 std::vector<std::array<double, 3>> pw_forces_analytic_impl(
     const cpu::Frame& frame, DeviceDensity& den, DeviceBandSolver& solver, const cpu::pw::internal::PWIons& ions,
     const cpu::pw::internal::GVectorList& density_modes, std::span<const AccReal> k_weights,

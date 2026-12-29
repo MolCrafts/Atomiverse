@@ -9,9 +9,8 @@
 /// 6^3 rock-salt lattice does not double-count: the static energy matches
 /// Madelung on 1 and 2 ranks and the tag-gathered forces vanish by symmetry.
 ///
-/// Mesh-arm selector: pins the arms of the `KSpacePPPM` mesh selector: the FFT pencils live on
-/// every rank by default, and on cart ranks `[0, fft_ranks)` when the
-/// constructor names fewer.
+/// Mesh-arm selector: the FFT pencils live on every rank by default, and on cart
+/// ranks `[0, fft_ranks)` when the constructor names fewer.
 ///
 ///   * world 1 → `mesh_arm() == Replicated`, explicit `fft_ranks = 1` is a
 ///     no-op on the energy (same code path ⇒ bitwise identical);
@@ -26,7 +25,7 @@
 ///     ghost extents of LAMMPS's centred stencil (`Grid3d::ghost_grid` with
 ///     `set_stencil_atom(-nlower, nupper)` and the odd-order 0.5 shift).
 ///
-/// Geometry (grilling-corrected): cubic L = 18 Å with spacing 3.2 Å gives
+/// Geometry: cubic L = 18 Å with spacing 3.2 Å gives
 /// `ceil(18 / 3.2) = 6`, `pppm_fft_size(6) = 6`; order 5 needs K ≥ 6 so the
 /// order clamp leaves it alone. Eight ±1 e point charges, net neutral, off every cell edge and off the
 /// 2×2×1 domain cuts at 9 Å.

@@ -51,9 +51,7 @@ namespace ATV::cpu::md
 ///     delta    = clamp((step − nfirst) / (nlast − nfirst), 0, 1)
 ///     T_live   = T_start + delta·(T_stop − T_start)
 ///
-/// With `T_stop ==
-/// T_start` (the default) the ramp is the constant `T_start`, i.e. no
-/// behavioural change for existing callers.
+/// With `T_stop == T_start` (the default) the setpoint is constant.
 ///
 /// Bound at `post_force @ +500` so the thermostat forces are added
 /// after every physical-force evaluator has accumulated, but before

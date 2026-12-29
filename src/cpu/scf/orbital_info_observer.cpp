@@ -48,7 +48,7 @@ void OrbitalInfoObserver::launch(const cpu::LaunchContext& ctx)
 
     // homo()/lumo() are occupation-defined [Hartree]; lumo() returns homo()
     // when the channel has no virtual orbital (minimal basis on H-like
-    // systems), matching the historical observer semantics.
+    // systems).
     homo_eV_ = det.homo(SlaterDeterminant::Spin::alpha) * units::kHartreeInEv;
     lumo_eV_ = det.lumo(SlaterDeterminant::Spin::alpha) * units::kHartreeInEv;
     double gap = lumo_eV_ - homo_eV_;

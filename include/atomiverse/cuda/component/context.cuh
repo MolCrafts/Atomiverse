@@ -1,7 +1,6 @@
 /// @file cuda/component/context.cuh
 /// @brief cuda::Context -- CUDA execution context: flat core state (streams
-/// + host-side box + the active loop's status/metrics) plus the classical
-/// force-pipeline slice (arch-refactor-05-context).
+/// + host-side box + the active loop's status/metrics) plus the classical force-pipeline slice.
 ///
 /// Holds stream handles as void* to keep this header CUDA-free.
 /// Components cast to cudaStream_t in their .cu implementations.
@@ -180,13 +179,9 @@ struct Context
 
     /// @brief The **active loop node's** status and metrics.
     ///
-    /// Both are OWNED BY THE LOOP (`cuda::Driver` holds them as members), not by
-    /// the Context — the Context only points at whichever loop is currently running.
-    /// It used to be an `IterationStatus` here BY VALUE, and that is the shape of a bug
-    /// that shipped twice on the CPU side: a component (there `LBFGS`, here
-    /// `ConvCheck`) wrote `converged = true` onto the one shared status, so an inner
-    /// loop's convergence could stop the loop ABOVE it. A pointer that points at the
-    /// current loop cannot reach the loop above it.
+    /// Both are owned by the loop (`cuda::Driver` holds them as members); the Context only points
+    /// at the
+    /// loop that is running, so an inner loop cannot stop the loop above it.
     ///
     /// A component **measures** into `metrics` and may **request a stop** via `status`.
     /// It does not declare convergence: that is a `cuda::Criterion`'s job.

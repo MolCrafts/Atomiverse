@@ -61,6 +61,6 @@ TEST(MeanFieldMethod, RunRejectsSoscfForKohnSham)
 {
     cpu::Frame f = make_h2_frame();
     RKS rks{BasisSet::STO3G, cpu::xc::XCType::PBE};
-    rks.set_soscf(true); // HF-only in this link — no fallback
+    rks.set_soscf(true); // HF-only
     EXPECT_THROW(rks.calc_energy(f), std::invalid_argument);
 }

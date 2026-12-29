@@ -1,12 +1,8 @@
 /// @file cpu/scf/internal/ccsd_gradient.h
-/// @brief **PRIVATE** closed-shell CCSD nuclear gradient workspace.
+/// @brief **PRIVATE** closed-shell CCSD nuclear gradient.
 ///
-/// This link: central finite difference of the analytic CCSD total energy (h =
-/// 1e-4 Bohr) on the same RHF→`CCSD::calc_energy` path. Density-based analytic (λ +
-/// Lagrangian 2-RDM + Z-vector) is a follow-up.
-///
-/// Scope: canonical closed-shell CCSD, no frozen core, Cartesian AO packs
-/// (STO-3G / Pople). Spherical / frozen / UCCSD are follow-up links.
+/// Central finite difference of the CCSD total energy (h = 1e-4 Bohr): RHF and `CCSD::calc_energy` run
+/// at every displaced geometry. Canonical closed-shell CCSD, no frozen core, Cartesian AO packs only.
 #pragma once
 
 #include "atomiverse/cpu/frame/frame.h"

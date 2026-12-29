@@ -3,74 +3,31 @@
 ///        electronic degrees of freedom (DOF): velocity-Verlet plus RATTLE
 ///        constraints, with an optional Nosé–Hoover electronic thermostat.
 ///
-/// **The problem.** Born–Oppenheimer molecular dynamics re-converges the
-/// electrons at every nuclear step — a self-consistent-field (SCF) solve, the
-/// iteration that makes the electronic Hamiltonian consistent with the density
-/// it produces — and that is where nearly all the cost sits. Car–Parrinello
-/// molecular dynamics (CPMD) instead gives the electronic wavefunction its own
-/// classical dynamics: the coefficients that expand the occupied molecular
-/// orbitals (MOs) in the basis are given a *fictitious* mass \(\mu\) and are
-/// integrated in time alongside the nuclei, so after one cold (from-scratch)
-/// SCF solve no further SCF iteration is needed (Car & Parrinello,
-/// Phys. Rev. Lett. 55, 2471 (1985)).
+/// Car–Parrinello MD gives the coefficients of the occupied orbitals a fictitious mass \(\mu\) and
+/// integrates them alongside the nuclei, so after one converged SCF no further SCF iteration is needed
+/// (Car & Parrinello, Phys. Rev. Lett. 55, 2471 (1985)).
 ///
-/// **Symbols used throughout this header.** \(n_b\) = number of basis
-/// functions; \(n_{\mathrm{occ}}\) = number of occupied orbitals propagated;
-/// \(C\) = the \(n_b \times n_{\mathrm{occ}}\) block of MO coefficients
-/// (dimensionless) and \(\dot C\) its time derivative [a.u. time\(^{-1}\)];
-/// \(H\) = the Kohn–Sham (KS) matrix, i.e. the effective one-electron
-/// Hamiltonian in the basis [Hartree]; \(S\) = the basis-overlap matrix
-/// (dimensionless); \(P\) = the one-particle density matrix; \(T_e\) = the
-/// fictitious electronic kinetic energy [Hartree]; \(I\) = the identity.
+/// **Symbols.** \(C\): \(n_b \times n_{\mathrm{occ}}\) block of MO coefficients (dimensionless);
+/// \(\dot C\): its time derivative [a.u. time\(^{-1}\)]; \(H\): Kohn–Sham matrix [Hartree]; \(S\):
+/// overlap matrix (dimensionless); \(P\): density matrix; \(T_e\): fictitious electronic kinetic
+/// energy [Hartree].
 ///
-/// **Real-valued Γ (`Cpmd`).** Γ ("Gamma") is the single \(k = 0\) sampling
-/// point of a periodic cell, where every matrix may be taken real. \(C\) is
-/// \(n_b\times n_{\mathrm{occ}}\) real; \(P = 2 C C^\top\) for restricted
-/// Kohn–Sham (RKS — both spins share one set of orbitals), or
-/// \(P_\sigma = C_\sigma C_\sigma^\top\) per spin channel \(\sigma\) for
-/// unrestricted Kohn–Sham (UKS — spins get independent orbitals). The equation
-/// of motion is
-/// \(\mu\,\ddot C = -(I - S C C^\top)\,(2\cdot\mathrm{occ}\,H C)\): minus the
-/// band-energy gradient, projected onto the directions that keep the
-/// orthonormality constraint below satisfied (`linalg::band_gradient`).
+/// **Real Γ (`Cpmd`).** \(P = 2 C C^\top\) for RKS, \(P_\sigma = C_\sigma C_\sigma^\top\) per spin
+/// channel for UKS. The equation of motion is
+/// \(\mu\,\ddot C = -(I - S C C^\top)\,(2\cdot\mathrm{occ}\,H C)\) (`linalg::band_gradient`).
 ///
-/// **The constraint, and what RATTLE is.** The propagated orbitals must stay
-/// orthonormal in the overlap metric, \(C^\top S C = I\). That is a *holonomic*
-/// constraint — a condition on the coordinates themselves, not on their
-/// velocities. RATTLE enforces it from inside the integrator in two stages: the
-/// position stage solves for the multiplier \(\Lambda\) such that
-/// \(C' = C_{\mathrm{raw}} + C\Lambda\) satisfies \(C'^\top S C' = I\)
-/// exactly, and the velocity stage removes the part of \(\dot C\) that would
-/// drift off the constraint surface, i.e. enforces
-/// \(\mathrm{sym}(C^\top S \dot C) = 0\). It is the velocity form of SHAKE
-/// (Andersen, J. Comput. Phys. 52, 24 (1983)) applied to this matrix-valued
-/// electronic constraint.
+/// **RATTLE** (Andersen, J. Comput. Phys. 52, 24 (1983)) keeps \(C^\top S C = I\). The position stage
+/// solves for \(\Lambda\) such that \(C' = C_{\mathrm{raw}} + C\Lambda\) satisfies
+/// \(C'^\top S C' = I\); the velocity stage enforces \(\mathrm{sym}(C^\top S \dot C) = 0\).
 ///
-/// **Complex multi-k (`CpmdCplx`).** In a periodic solid the orbitals are Bloch
-/// states labelled by a reciprocal-space wavevector \(k\); sampling more than
-/// Γ makes the coefficients complex and yields one independent propagator per
-/// sampled \(k\). The constraint becomes \(C_k^\dagger S_k C_k = I\)
-/// (\(\dagger\) = conjugate transpose), velocity RATTLE kills
-/// \(\mathrm{Herm}(C_k^\dagger S_k \dot C_k)\), and the force is the complex
-/// S-tangent gradient (`linalg::band_gradient_k`). Each instance reports its
-/// own \(T_e^{(k)}\); the total is the k-weighted sum \(\sum_k w_k T_e^{(k)}\)
-/// (quadrature weights \(w_k\) sum to 1), formed by the consumer, not here.
+/// **Complex multi-k (`CpmdCplx`).** One propagator per sampled \(k\), with
+/// \(C_k^\dagger S_k C_k = I\), \(\mathrm{Herm}(C_k^\dagger S_k \dot C_k) = 0\) and the force
+/// `linalg::band_gradient_k`. Each instance reports its own \(T_e^{(k)}\); the caller forms the
+/// weighted sum \(\sum_k w_k T_e^{(k)}\).
 ///
-/// **Optional Nosé–Hoover electronic thermostat.** One extra friction variable
-/// \(\xi\) is coupled to \(\dot C\) and driven so that \(T_e\) is regulated
-/// toward a target \(K_0\), instead of letting the fictitious electrons heat up
-/// and drag energy out of the nuclei (Blöchl & Parrinello,
-/// Phys. Rev. B 45, 9413 (1992); textbook treatment in Marx & Hutter,
-/// *Ab initio Molecular Dynamics*, CUP 2009). Both classes implement the same
-/// half-steps and honour `set_thermostat`: real-Γ `Cpmd` directly, and the multi-k GPW
-/// consumer thermostats one `CpmdCplx` per (k, σ) channel, k-weighting the
-/// published \(T_e\) and \(E_{\mathrm{therm}}\) totals.
-///
-/// Method-agnostic electronic-DOF propagation on `cpu/linalg` matrices: the
-/// only inputs are the KS matrix \(H\), the overlap \(S\) and the occupied
-/// coefficients, so any mean-field method can drive it. Consumed today by
-/// `cpu::gpw::GPWEvaluator` in `CarParrinello`: Γ RKS/UKS via `Cpmd`; multi-k
-/// RKS/UKS via a vector of `CpmdCplx`, one per (k, σ) channel.
+/// **Optional Nosé–Hoover electronic thermostat** (`set_thermostat`). A friction variable \(\xi\)
+/// coupled to \(\dot C\) regulates \(T_e\) toward a target \(K_0\) (Blöchl & Parrinello,
+/// Phys. Rev. B 45, 9413 (1992); Marx & Hutter, *Ab initio Molecular Dynamics*, CUP 2009).
 #pragma once
 
 #include <optional>

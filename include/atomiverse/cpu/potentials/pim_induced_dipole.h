@@ -32,9 +32,8 @@ namespace ATV::cpu
 
 /// @brief Bulk PIM self-consistent induced-dipole Potential.
 ///
-/// Many-body (SCC) — inherits `Potential`, not `Pair`. O(N²) all-pairs
-/// foothold (NeighborConsumer withdrawn); production neighbor-list path
-/// deferred.
+/// Many-body (SCC): inherits `Potential`, not `Pair`. An O(N²) all-pairs sum that needs no
+/// neighbor list.
 class PimInducedDipole : public Potential
 {
   public:

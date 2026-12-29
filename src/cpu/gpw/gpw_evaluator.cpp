@@ -64,14 +64,10 @@ Propagator make_propagator(const Mode& mode)
     return propagator;
 }
 
-/// Publish the two CPMD electronic energies [eV] on the frame, so Observers,
-/// Thermo and `cpu::md::CpmdConserved` see the adiabaticity signal that used
-/// to be reachable only through `last_electronic_ke_ev()`. Called from every
-/// CPMD branch (Γ and multi-k, RKS and collinear UKS) plus the cold seed,
-/// which publishes zeros — the electronic degrees of freedom have not moved
-/// yet.
-/// The keys are open-schema (not pre-inserted by `Frame(int)`), so the first
-/// launch inserts and later launches overwrite (the `kDipole` pattern).
+/// Publish the two CPMD electronic energies [eV] on the frame for observers, Thermo and
+/// `cpu::md::CpmdConserved`. Called from every CPMD branch (Γ and multi-k, RKS and collinear UKS)
+/// and from the cold seed, which publishes zeros. The first launch inserts the keys, later ones
+/// overwrite them.
 /// @param frame Frame to write.
 /// @param te_ev Fictitious electronic kinetic energy \(T_e\) [eV].
 /// @param etherm_ev Electronic Nosé–Hoover thermostat energy [eV].

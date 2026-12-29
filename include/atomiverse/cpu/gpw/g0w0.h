@@ -1,8 +1,8 @@
 /// @file cpu/gpw/g0w0.h
 /// @brief GPW spectral G0W0 quasiparticle result (public value type).
 ///
-/// User path: `GpwDft::g0w0(atoms)` after a converged `calc_energy()` — the GPW
-/// analogue of molecular `G0W0<RHF>::run()` (`cpu/scf/g0w0.h`). Supports:
+/// Returned by `GpwDft::g0w0(atoms)` after a converged `calc_energy()`; the molecular counterpart
+/// is `G0W0<RHF>::run()` (`cpu/scf/g0w0.h`). Supports:
 /// - **Γ RKS** (real MOs; RI-GPW or Poisson) and **multi-k RKS**
 ///   (complex Bloch + **finite-\(q\) inter-\(k\)** dRPA; RI-GPW product);
 /// - **Γ / multi-k UKS** unrestricted spectral G0W0 (UGW): spin-conserving
@@ -24,9 +24,8 @@
 ///   \omega = \varepsilon_p + \mathrm{Re}\,\Sigma_{c,p}(\omega)
 ///            + \Sigma_{x,p} - v_{\mathrm{xc},p}.
 /// \f]
-///
-/// References: Hybertsen & Louie, Phys. Rev. B **34**, 5390 (1986); Furche, J.
-/// Chem. Phys. **114**, 5982 (2001); the molecular counterpart is
+/// References: Hybertsen & Louie, Phys. Rev. B **34**, 5390 (1986); Furche, J. Chem. Phys. **114**,
+/// 5982 (2001).
 /// `G0W0<RHF>::run`.
 #pragma once
 

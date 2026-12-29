@@ -17,7 +17,7 @@ static CUlogsCallbackHandle g_log_handle = nullptr;
 
 static void cuda_log_callback(void* /*userData*/, CUlogLevel level, char* message, size_t /*length*/)
 {
-    // CUlogLevel values are not yet publicly documented; treat everything
+    // CUlogLevel values are not publicly documented; treat everything
     // at warn-or-above so CUDA internal errors surface visibly.
     (void)level;
     ATV_WARN("[CUDA] {}", message);
