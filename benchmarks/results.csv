@@ -250,3 +250,4 @@ md.lj-pme,cpu,"50,653 atoms, --variant tilted --size 37 --steps 1 --warmup 1 --r
 semiempirical.gfn1,cpu,"137 atoms, phosphorothioate (16 units)",1,AMD EPYC 9655 96-Core Processor,0.669388,xtb 6.8.0,0.811301,1.21,cad5071d8,2026-12-29
 md.brownian-lj,cpu,"50653 atoms, LJ density 0.8, Brownian 100 steps, 2 MPI ranks x 1 thread",1,AMD EPYC 9655 96-Core Processor,0.493985,LAMMPS 2025.7.22.4.0,1.18054,2.39,90c076df2,2026-12-29
 scf.dmet,cpu,"92 H, STO-3G, 31 fragments",1,AMD EPYC 9655 96-Core Processor,1.47341,PySCF 2.15.1,3.68292,2.50,6371f3d75,2026-12-29
+scf.uhf-x2c,cpu,"Cl·(HCl)5, 11 atoms, UHF X2C-1e Cartesian 6-31G* forces",1,AMD EPYC 9655 96-Core Processor,5.51645,PySCF 2.15.1,17.4552,3.16,6c3deee22,2026-12-29

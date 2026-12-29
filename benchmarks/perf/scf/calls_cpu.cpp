@@ -351,6 +351,10 @@ ATV_CALL("hf-x2c", waters, 16, {
     hf.set_x2c(true);
     return energy(std::move(hf), frame);
 });
+// atv_perf run --case scf.uhf-x2c-cpu --size 5 --threads 1 --warmup 0 --repeats 1
+// Cl·(HCl)5, 11 atoms, 124 Cartesian 6-31G* AOs, contracted spin-free X2C-1e.
+// AMD EPYC 9655, one thread, best of five alternating calls after warm-up.
+// Native 5.51645 s, Python 6.04916 s, PySCF 2.15.1 UHF.sfx2c1e (xuncontract=False) 17.4552 s.
 ATV_CALL("uhf-x2c", chlorine_cluster, 5, {
     const int up = 9 * (1 + frame.nlocal() / 2);
     UHF method{BasisSet::Pople631Gs, up, up - 1, 0, 1e-11, 200};
