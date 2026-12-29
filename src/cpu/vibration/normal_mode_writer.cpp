@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <fstream>
 #include <iomanip>
@@ -56,7 +57,7 @@ void NormalModeWriter::launch(const cpu::LaunchContext& ctx)
         double max_norm = 0.0;
         for (int i = 0; i < n; ++i)
         {
-            auto* comp = disp.data() + 3 * i;
+            auto* comp = disp.data() + std::size_t{3} * i;
             for (int d = 0; d < 3; ++d)
                 comp[d] = ws_->normal_modes(3 * i + d, k) * inv_sqrt_m[i];
             const double nrm = std::sqrt(comp[0] * comp[0] + comp[1] * comp[1] + comp[2] * comp[2]);

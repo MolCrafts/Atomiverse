@@ -1,7 +1,8 @@
 // atv_perf run --case vibration.partial-hessian-cpu --size 4096 --threads 1 --warmup 1 --repeats 5
 // 4096 carbons, 4095 zero-rest bonds, rows 2016 through 2079 mobile (192 coordinates).
-// AMD EPYC 9655, one thread, 1 min load 119.05. Best of five calls after one warm-up
-// was 41.069 ms native and 32.690 ms for Python 3.12.3 driver.run_partial(frame) including import.
+// AMD EPYC 9655, one thread, best of five calls after one warm-up. Native took 32.135 ms
+// (1 min load 165.34). Python 3.12.3 driver.run_partial(frame) took 31.652 ms including
+// Frame import (1 min load 130.50).
 // Fixed-end Dirichlet chain, k=4 eV/Å², m=12.011 u. The sine spectrum has no executable to time.
 #include "../core/perf.h"
 #include "atomiverse/core/fixed_atoms.h"
