@@ -57,7 +57,7 @@ class Gibbs
     void set_evaluator(int box, E&& evaluator)
     {
         auto& plan = configurable(box);
-        if (!evaluator.provides_energy() || !evaluator.trial_invariant() || evaluator.frequency() != 1)
+        if (!evaluator.provides_energy() || !evaluator.trial_invariant() || evaluator.frequency() > 1)
             throw std::invalid_argument("Gibbs requires a trial-invariant energy evaluator on every attempt");
         plan.set_evaluator(std::forward<E>(evaluator));
     }

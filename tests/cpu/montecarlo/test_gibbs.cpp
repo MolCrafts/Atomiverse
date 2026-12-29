@@ -45,4 +45,115 @@ TEST(Gibbs, RunTransfersOneParticleWithTheVolumeRatio)
     chain.run(a, b, 1);
     EXPECT_NEAR(*chain.last()->log_ratio, -std::log(8.), 1e-12);
 }
+
+TEST(Gibbs, RunRejectsEmptyDonorWithoutRedrawing)
+{
+    cpu::Frame a, b(1);
+    a.box = b.box = cpu::Box::cubic(8);
+    b.span(kAtom_tag)[0] = 11;
+    b.span(kAtom_mass)[0] = 1;
+    b.span(kAtom_type)[0] = 1;
+    Gibbs chain(1, 1);
+    configure(chain);
+    // The first five uniform numbers from mt19937_64(1) are below
+    // one half. Only the sixth direction selects the occupied box.
+    chain.run(a, b, 5);
+    EXPECT_EQ(chain.attempts(), 5);
+    EXPECT_EQ(chain.accepts(), 0);
+    ASSERT_TRUE(chain.last());
+    EXPECT_FALSE(chain.last()->tag);
+    EXPECT_FALSE(chain.last()->log_ratio);
+    chain.run(a, b, 1);
+    EXPECT_EQ(chain.accepts(), 1);
+    EXPECT_EQ(a.nlocal(), 1);
+    EXPECT_EQ(b.nlocal(), 0);
+    EXPECT_THROW(chain.set_units("metal"), std::logic_error);
+}
+
+TEST(Gibbs, RunRequiresBothPlansBeforeDrawing)
+{
+    cpu::Frame a, b;
+    a.box = b.box = cpu::Box::cubic(8);
+    for (int side = 0; side < 2; ++side)
+    {
+        for (int fault = 0; fault < 3; ++fault)
+        {
+            Gibbs chain(1, 1);
+            for (int box = 0; box < 2; ++box)
+            {
+                if (box != side || fault != 0)
+                    chain.set_neighbor(box, cpu::NeighborList<>{box == side && fault == 1 ? 1. : 2.5, .3});
+                if (box != side || fault != 2)
+                    chain.set_evaluator(box, cpu::PairLJCut{1, 1, 2.5});
+            }
+            EXPECT_THROW(chain.run(a, b, 1), std::exception);
+            EXPECT_EQ(chain.attempts(), 0);
+            EXPECT_FALSE(chain.last());
+        }
+    }
+}
+
+struct RejectPopulation : cpu::Potential
+{
+    [[nodiscard]] std::string name() const override { return "reject_population"; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
+    void launch(const cpu::LaunchContext& ctx) override
+    {
+        if (ctx.frame.nlocal() == 2)
+            throw std::runtime_error("trial population");
+    }
+};
+
+TEST(Gibbs, RunPreservesBothFramesOnSecondEvaluationFailure)
+{
+    cpu::Frame a(1), b(1);
+    a.box = b.box = cpu::Box::cubic(8);
+    a.span(kAtom_tag)[0] = 11;
+    b.span(kAtom_tag)[0] = 22;
+    for (auto* f : {&a, &b})
+    {
+        f->span(kAtom_mass)[0] = 1;
+        f->span(kAtom_type)[0] = 1;
+        f->span(kAtom_fx)[0] = 5;
+        f->meta.set(kEnergy, 7.);
+    }
+    Gibbs chain(1, 1);
+    configure(chain);
+    chain.set_evaluator(1, RejectPopulation{});
+    const auto first = a.row_revision();
+    const auto second = b.row_revision();
+    EXPECT_THROW(chain.run(a, b, 1), std::runtime_error);
+    EXPECT_EQ(a.row_revision(), first);
+    EXPECT_EQ(b.row_revision(), second);
+    for (auto* f : {&a, &b})
+    {
+        EXPECT_EQ(f->span(kAtom_fx)[0], 5);
+        EXPECT_EQ(f->meta.get(kEnergy), 7.);
+    }
+    EXPECT_EQ(chain.attempts(), 0);
+    EXPECT_FALSE(chain.last());
+}
+
+TEST(Gibbs, RunRejectsInvalidFrames)
+{
+    EXPECT_THROW((Gibbs{0, 1}), std::invalid_argument);
+    Gibbs chain(1, 1);
+    configure(chain);
+    cpu::Frame a(1), b(1);
+    a.span(kAtom_tag)[0] = 11;
+    b.span(kAtom_tag)[0] = 22;
+    a.span(kAtom_mass)[0] = 1;
+    b.span(kAtom_mass)[0] = 2;
+    a.box = cpu::Box::cubic(8);
+    EXPECT_THROW(chain.run(a, b, 0), std::invalid_argument);
+    b.box = a.box;
+    EXPECT_THROW(chain.run(a, b, -1), std::invalid_argument);
+    EXPECT_THROW(chain.run(a, a, 0), std::invalid_argument);
+    b.span(kAtom_mass)[0] = 0;
+    EXPECT_THROW(chain.run(a, b, 0), std::invalid_argument);
+    b.span(kAtom_mass)[0] = 2;
+    b.ensure_bonded_storage();
+    EXPECT_THROW(chain.run(a, b, 0), std::invalid_argument);
+}
+
 } // namespace
