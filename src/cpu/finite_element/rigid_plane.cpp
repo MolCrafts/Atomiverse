@@ -276,17 +276,22 @@ Scale scales(const Frame& frame, const SparseMatrix& whole, std::span<const int>
 std::vector<Constraint> constraints(const Frame& frame, const RigidPlane& plane, std::span<const int> equation,
                                     std::span<const Unknown> fields, RealVector& full, std::vector<double>& gaps)
 {
-    if (!frame.has("nodes", kContactCandidate.key))
-        throw std::invalid_argument("set nodes.contact_candidate to an int32 column of zeros and ones");
+    constexpr auto how_to = "set nodes.contact_candidate to one int32 0 or 1 per node";
+    const auto& nodes = frame.block(kContactCandidate.block);
+    const auto& columns = nodes.columns();
+    const auto column = columns.find(kContactCandidate.key);
+    if (column == columns.end() || column->second.unset() || column->second.dtype() != kContactCandidate.dtype ||
+        column->second.cols() != 1)
+        throw std::invalid_argument(how_to);
     const auto mask = frame.span(kContactCandidate);
     const auto& normal = plane.normal();
     std::vector<Constraint> contacts;
-    for (int n = 0; n < frame.block("nodes").rows(); ++n)
+    for (int n = 0; n < nodes.rows(); ++n)
     {
-        if (mask.cols() != 1 || (mask[n] != 0 && mask[n] != 1))
-            throw std::invalid_argument("set nodes.contact_candidate to one 0 or 1 per node");
         if (mask[n] == 1)
             contacts.push_back({n, 0});
+        else if (mask[n] != 0)
+            throw std::invalid_argument(how_to);
     }
     for (int d = 0; d < 3; ++d)
     {

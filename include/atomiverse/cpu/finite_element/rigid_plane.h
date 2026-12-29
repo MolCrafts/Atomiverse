@@ -10,7 +10,8 @@
 namespace ATV::cpu::fem
 {
 
-/// @brief Nodes subject to contact (1) or unconstrained by the plane (0).
+/// @brief Required int32 mask. Set each node to 1 for contact or 0 to leave it unconstrained.
+/// An explicit all-zero mask selects no nodes. An unset column is invalid.
 inline constexpr auto kContactCandidate = node_column<int>("contact_candidate");
 
 /// @brief Signed distance [m], contact force [N] and support force [N] on each node.
