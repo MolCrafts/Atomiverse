@@ -12,6 +12,8 @@
 namespace ATV::cpu::bias
 {
 
+class RmsdCV;
+
 namespace internal
 {
 struct Tuple;
@@ -27,13 +29,16 @@ class Metadynamics1D : public cpu::Bias
     /// @brief Bias a single CV in top-level, single-rank MD only.
     /// @param cv Owned collective variable.
     /// @param height Initial hill height h0 [run energy units].
-    /// @param sigma Hill width [CV unit].
+    /// @param sigma Hill width [CV unit]. For RMSD use whole tagged coordinates and a run length unit of Å.
     /// @param temperature T [K] for well-tempered factor.
     /// @param bias_factor γ ≥ 1 (well-tempered; γ=1 → non-WT constant height).
     /// @param pace Deposit one hill every this many launches (≥ 1).
+    /// @param periodic For DihedralCV only, use the nearest displacement in (−π, π] radians.
     Metadynamics1D(std::unique_ptr<CollectiveVariable> cv, double height, double sigma, double temperature,
-                   double bias_factor = 10.0, int pace = 10);
+                   double bias_factor = 10.0, int pace = 10, bool periodic = false);
 
+    /// @brief Whether the bias wraps torsion differences. The measured CV stays signed.
+    [[nodiscard]] bool periodic() const { return periodic_; }
     [[nodiscard]] std::string name() const override { return "metadynamics_1d"; }
 
     void build(const BuildContext& ctx) override;
@@ -48,6 +53,7 @@ class Metadynamics1D : public cpu::Bias
 
   private:
     using Compact = internal::Tuple (*)(const CollectiveVariable&, const Frame&, bool);
+    const RmsdCV* rmsd_ = nullptr;
     Compact compact_ = nullptr;
     [[nodiscard]] bool requires_md_history() const override { return true; }
     void reserve_history(BigInt launches) override;
@@ -59,6 +65,7 @@ class Metadynamics1D : public cpu::Bias
     double temperature_ = 300;
     double gamma_ = 10;
     int pace_ = 10;
+    bool periodic_;
     BigInt step_ = 0;
     struct Hill
     {

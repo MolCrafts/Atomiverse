@@ -18,6 +18,7 @@
 #include "atomiverse/cpu/gpw/internal/mt_poisson.h"
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/quasiparticle_root.h"
 
 namespace ATV::cpu::gpw::internal
@@ -106,10 +107,10 @@ struct Pair
     const T* right;
     double gap; ///< Orbital energy of the virtual minus the occupied one [Hartree].
 
-    void density(long npts, T* rho) const
+    void density(std::size_t npts, T* rho, std::size_t offset = 0) const
     {
-        for (long g = 0; g < npts; ++g)
-            rho[g] = conjugate(left[g]) * right[g];
+        for (std::size_t g = 0; g < npts; ++g)
+            rho[g] = conjugate(left[offset + g]) * right[offset + g];
     }
 };
 
@@ -219,6 +220,8 @@ std::vector<T> pair_potentials(const CorrelationOrbitals<T>& orbitals, const std
                                const Momentum& q)
 {
     const auto npts = static_cast<std::ptrdiff_t>(orbitals.grid.npts());
+    if (!std::in_range<int>(npts) || !std::in_range<int>(pairs.size()))
+        throw std::overflow_error("GPW pair potentials: grid or pair count exceeds BLAS integer range");
     std::vector<T> all(pairs.size() * static_cast<std::size_t>(npts));
     for (std::size_t p = 0; p < pairs.size(); ++p)
         std::ranges::copy(pair_potential(orbitals, pairs[p], q), all.begin() + static_cast<std::ptrdiff_t>(p) * npts);
@@ -233,13 +236,24 @@ double integral_weight(const CorrelationOrbitals<T>& orbitals)
     return orbitals.grid.weight() / orbitals.nk();
 }
 
-/// C = A B† with rows of n values, for matrices stored by rows.
+/// C = factor A B† + beta C. A is packed, B and C retain their row strides.
 template <class T>
-void multiply_adjoint(std::ptrdiff_t rows, std::ptrdiff_t columns, std::ptrdiff_t n, double factor, const T* a,
-                      const T* b, T* c, std::ptrdiff_t row_stride)
+void multiply_adjoint(int rows, int columns, int n, double factor, const T* a, const T* b, int b_stride, double beta,
+                      T* c, int row_stride)
 {
-    cxxblas::gemm<xt::blas_index_t>(cxxblas::RowMajor, cxxblas::NoTrans, cxxblas::ConjTrans, rows, columns, n,
-                                    T(factor), a, n, b, n, T(0.0), c, row_stride);
+    // Column-major BLAS sees the transpose of each row-major buffer.
+    // Compute Cᵀ = (Bᵀ)† Aᵀ directly, including B's full grid stride.
+    if constexpr (std::is_same_v<T, double>)
+    {
+        linalg::internal::gemm('T', 'N', columns, rows, n, factor, b, b_stride, a, n, beta, c, row_stride);
+    }
+    else
+    {
+        const double scale[2] = {factor, 0.0};
+        const double accumulate[2] = {beta, 0.0};
+        zgemm_("C", "N", &columns, &rows, &n, scale, reinterpret_cast<const double*>(b), &b_stride,
+               reinterpret_cast<const double*>(a), &n, accumulate, reinterpret_cast<double*>(c), &row_stride);
+    }
 }
 
 /// Copy the triangle bra ≤ ket of a Hermitian matrix to the other one.
@@ -264,16 +278,24 @@ std::vector<T> repulsion(const CorrelationOrbitals<T>& orbitals, const std::vect
     const auto npts = static_cast<std::size_t>(orbitals.grid.npts());
     const std::size_t n_bra = potentials.size() / npts;
     std::vector<T> result(kets.size() * n_bra);
-    std::vector<T> densities(std::min(kets.size(), kPanel) * npts);
-    for (std::size_t first = 0; first < kets.size(); first += kPanel)
+    // V = (w / nk) sum_t rho[:, t] potentials[:, t]†. Keep a grid slice
+    // hot across ket panels and bound density scratch to 32 x 512 scalars.
+    constexpr std::size_t kTile = 512;
+    std::vector<T> densities(std::min(kets.size(), kPanel) * std::min(npts, kTile));
+    for (std::size_t start = 0; start < npts; start += kTile)
     {
-        const std::size_t count = std::min(kPanel, kets.size() - first);
-        for (std::size_t p = 0; p < count; ++p)
-            kets[first + p].density(orbitals.grid.npts(), densities.data() + p * npts);
-        const std::size_t columns = hermitian ? first + count : n_bra;
-        multiply_adjoint(static_cast<std::ptrdiff_t>(count), static_cast<std::ptrdiff_t>(columns),
-                         static_cast<std::ptrdiff_t>(npts), integral_weight(orbitals), densities.data(),
-                         potentials.data(), result.data() + first * n_bra, static_cast<std::ptrdiff_t>(n_bra));
+        const std::size_t width = std::min(kTile, npts - start);
+        for (std::size_t first = 0; first < kets.size(); first += kPanel)
+        {
+            const std::size_t count = std::min(kPanel, kets.size() - first);
+            for (std::size_t p = 0; p < count; ++p)
+                kets[first + p].density(width, densities.data() + p * width, start);
+            const std::size_t columns = hermitian ? first + count : n_bra;
+            multiply_adjoint(static_cast<int>(count), static_cast<int>(columns), static_cast<int>(width),
+                             integral_weight(orbitals), densities.data(), potentials.data() + start,
+                             static_cast<int>(npts), start == 0 ? 0.0 : 1.0, result.data() + first * n_bra,
+                             static_cast<int>(n_bra));
+        }
     }
     if (hermitian)
         mirror(result, n_bra);
@@ -554,7 +576,7 @@ void add_poles(const CorrelationOrbitals<T>& orbitals, const Transfer& transfer,
                     product[g] = screened[g] * orbital[g];
             }
             multiply_adjoint(n_orb, n_orb, npts, integral_weight(orbitals), products.data(), channel.orbital(to, 0),
-                             elements.data(), n_orb);
+                             npts, 0.0, elements.data(), n_orb);
             for (int m = 0; m < n_orb; ++m)
             {
                 const double sign = m < channel.n_occ ? -1.0 : 1.0;
@@ -702,6 +724,8 @@ std::vector<double> orbitals_on_grid(const CompactBasisGrid& basis, const linalg
         throw std::invalid_argument("orbitals_on_grid: the orbitals are not in the matrix");
     const auto npts = static_cast<std::ptrdiff_t>(basis.npts);
     std::vector<double> values(static_cast<std::size_t>(count) * basis.npts, 0.0);
+    // Each active point occurs once, so each thread owns whole orbital sums.
+#pragma omp parallel for schedule(static)
     for (std::size_t point = 0; point < basis.gidx.size(); ++point)
     {
         double* column = values.data() + basis.gidx[point];
@@ -722,6 +746,7 @@ std::vector<Cplx> orbitals_on_grid(const KpointBasisGrid& basis, int ik, const l
         throw std::invalid_argument("orbitals_on_grid: the orbitals are not in the matrix");
     const auto npts = static_cast<std::ptrdiff_t>(basis.npts);
     std::vector<Cplx> values(static_cast<std::size_t>(count) * basis.npts);
+#pragma omp parallel for schedule(static)
     for (std::ptrdiff_t g = 0; g < npts; ++g)
     {
         const Cplx* chi = basis.chi[ik].data() + g * basis.nb;

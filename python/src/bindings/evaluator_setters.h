@@ -239,7 +239,14 @@ void bind_evaluator_setters(nb::class_<Handle>& cls, [[maybe_unused]] const char
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_kspace_pppm"),
         [](Handle& self, const ATV::cpu::task::KSpacePppmParams& p) {
-            self.set_categorical("set_evaluator", p, p.component<ATV::cpu::KSpacePPPM>());
+            if (p.staggered)
+            {
+                self.set_unmirrored_evaluator(p.component<ATV::cpu::KSpacePPPM>(), "Staggered PPPM", true);
+            }
+            else
+            {
+                self.set_categorical("set_evaluator", p, p.component<ATV::cpu::KSpacePPPM>());
+            }
         },
         nb::arg("comp"),
         "Append ik PPPM, the Hockney-Eastwood reciprocal half. build() "

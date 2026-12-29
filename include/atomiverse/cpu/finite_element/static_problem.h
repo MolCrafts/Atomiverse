@@ -5,7 +5,6 @@
 
 #include <memory>
 #include <span>
-#include <vector>
 
 #include "atomiverse/cpu/finite_element/element.h"
 #include "atomiverse/cpu/finite_element/linear_solver.h"
@@ -14,6 +13,11 @@
 
 namespace ATV::cpu::fem
 {
+
+namespace internal
+{
+class ReducedEquations;
+}
 
 /// @brief A linear static problem on the mesh of a Frame (see mesh.h).
 ///
@@ -55,12 +59,8 @@ class StaticProblem
     double run(Frame& frame) const;
 
   private:
-    struct System
-    {
-        SparseMatrix k;
-        linalg::RealVector f;
-    };
-    [[nodiscard]] System assemble_(const Frame& frame, const std::vector<int>& equation) const;
+    friend class internal::ReducedEquations;
+    [[nodiscard]] std::span<const Unknown> require_parts_() const;
 
     double tol_;
     std::shared_ptr<const Element> element_;

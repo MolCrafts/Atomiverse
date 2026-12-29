@@ -1,7 +1,8 @@
 # Linear-response TD-DFTB (Casida)
 
 Use `DFTB2.td_casida` to compute vertical excitations of a closed-shell
-molecule. Each call converges a fresh restricted SCC ground state and leaves
+molecule or a periodic insulator. Use `DFTB3.td_casida` for singlets of an
+isolated 3ob molecule. Each call converges a fresh restricted SCC ground state and leaves
 the input Frame unchanged. Set `frame.meta["units_style"]` to `"electronic"`
 for positions and box lengths in Å or `"electron"` for bohr. If the field is
 absent, lengths default to Å. Excitation energies are always in eV.
@@ -54,7 +55,7 @@ and 19.33511 eV. The lowest transition has zero Mulliken transition charge
 by reflection symmetry through the molecular plane. It stays at the bare
 gap in both channels.
 
-`TdDftbResult` gives energies in ascending order. The dimensionless oscillator
+`TdDftbResult` gives energies in ascending order. At Γ the dimensionless oscillator
 strengths and transition dipoles (e·Å) vanish for triplets. Reshape the flat
 lists in row-major order. The dipoles have three entries per state,
 `transition_charge` has `n_atoms` entries per pair, and `casida_ev2` is a
@@ -64,6 +65,108 @@ square matrix of order `n_pair`. The zero-based indices `pair_occ` and
 The defaults use all orbitals and full coupling (λ = 1). Use positive window
 sizes to retain the highest occupied and lowest virtual orbitals. The last
 call above isolates the HOMO–LUMO pair and switches off coupling (λ = 0).
+
+## Third-order singlets
+
+Use the water Frame above with the published 3ob-3-1 Hubbard derivatives.
+The cluster must have a neutral, closed-shell, gapped H/C/N/O reference.
+The SCC tolerance is a charge tolerance in elementary charges. The query
+preserves the Frame and the method's last ground-state results.
+
+```python
+third = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
+third.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
+third.set_convergence(1e-12)
+third.set_max_iter(300)
+states = third.td_casida(frame, 3)
+print(states.energy_ev, states.oscillator_strength)
+```
+
+All occupied–virtual pairs contribute by default. Use `n_occ_window` and
+`n_virt_window` to stay within 512 pairs. Truncating the orbital space
+changes the coupled energies. The number of requested roots alone does
+not truncate that space.
+
+At fixed geometry let \(q\) be electron excess (negative gross charge) and
+\(G_{AB}=U'_A\,\partial\gamma_{AB}/\partial U_A\), with
+\(G_{AA}=U'_A/2\). The derivative includes hydrogen damping when enabled.
+Differentiating the [third-order energy](https://doi.org/10.1021/ct100684s)
+twice gives the symmetric charge Hessian
+
+\[
+ F_{AB}=\gamma_{AB}+\tfrac23\left[\delta_{AB}(Gq)_A+
+ q_A G_{AB}+q_B G_{BA}\right].
+\]
+
+Each atom pair contributes both directed terms in one quadratic-cost
+pass over the SCC pairs. With orbital gaps \(D\) and
+[Niehaus transition charges](https://doi.org/10.1103/PhysRevB.63.085108)
+\(Q\), set \(X=\sqrt D Q\). The singlet matrix is
+\(\Omega=D^2+4XFX^\mathsf{T}\) because \(A-B=D\) and
+\(A+B=D+4QFQ^\mathsf{T}\). Setting all derivatives to zero recovers
+\(F=\gamma\) with the selected [damping](semiempirical-dftb3.md).
+
+## Vertical excitations in a periodic chain
+
+Sample the dimerized carbon chain at three points along its axis. The
+default lattice boundary includes images along all three directions.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([6, 6], dtype=np.uint32),
+            "x": np.array([0.0, 1.20]),
+            "y": np.zeros(2),
+            "z": np.zeros(2),
+        }
+    }
+)
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.ortho([2.70, 18.0, 18.0])
+method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
+method.set_convergence(1e-12)
+method.set_ewald(10.0, 1e-12)
+method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
+result = method.td_casida(frame, 8)
+print(result.energy_ev)
+charges = np.asarray(result.bloch_transition_charge).reshape(result.n_pair, result.n_atoms)
+omega = np.asarray(result.bloch_casida_ev2).reshape(result.n_pair, result.n_pair)
+points = np.asarray(result.pair_k_frac).reshape(result.n_pair, 3)
+```
+
+The first seven singlets lie near 7.32925 eV and the eighth near 7.82223 eV.
+There are 48 pairs, with four occupied and four virtual orbitals at each
+point. The windows select frontier bands independently at each point.
+The 512-pair limit counts all points even when time reversal folds the
+ground-state grid. The indirect gap must be positive.
+
+For each vertical transition \(p=(k,i,a)\), let \(B=SC\) at that point and
+\(D_p=\varepsilon_{ak}-\varepsilon_{ik}\). The complex charges are
+
+\[
+ Q_{Ap}=\tfrac12\sum_{\mu\in A}
+ (C_{\mu i}^* B_{\mu a}+B_{\mu i}^* C_{\mu a}),\qquad
+ X_{Ap}=\sqrt{w_k D_p}\,Q_{Ap}.
+\]
+
+All transitions have zero momentum transfer. One Hermitian matrix
+\(\Omega=\mathrm{diag}(D_p^2)+4\lambda X^\dagger G X\) couples the whole
+mesh through the periodic SCC kernel for singlets or the diagonal spin
+constants for triplets. A folded pair contributes conjugate columns with
+half its combined weight each. This preserves dark states and multiplicities.
+Changing orbital phases preserves the spectrum.
+
+The read-only lists above hold complex charges in e, the response in eV²
+and fractional reciprocal coordinates. Each entry of `pair_k_weight` gives
+the normalized weight of the corresponding point. The real Γ arrays are
+empty on a mesh. So are `transition_dipole` and `oscillator_strength`,
+because the molecular length-form position operator does not describe
+periodic optical transitions.
 
 ## td-dftb-h2 — TD-DFTB singlet / triplet — H₂ (+ H₂O) {#td-dftb-h2}
 
@@ -173,8 +276,13 @@ describe Rydberg states accurately.
 
 ### Limitations
 
-- Restricted closed shell, molecular Γ point, `MioSketch` only — ThreeOb,
-  multi-k and open shell all throw.
+- Both methods require a closed shell at zero electronic temperature.
+  DFTB2 uses `MioSketch`. Mesh response requires an insulating lattice
+  without a Hubbard correction. DFTB3 covers singlets of neutral 3ob molecules.
+- Each requested Casida eigenvalue \(\omega^2\) must be strictly positive.
+  A zero mode or an imaginary excitation raises `RuntimeError` in both
+  methods, including DFTB2 at Γ. At zero energy the singlet transition
+  dipole normalization would divide by zero.
 - Dense solver, ≤ 512 occupied→virtual pairs; no Davidson.
 - No excited-state gradients or non-adiabatic couplings.
 - No long-range correction, no on-site correction — charge-transfer states are
