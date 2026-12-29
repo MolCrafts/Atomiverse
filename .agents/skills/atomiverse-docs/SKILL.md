@@ -51,9 +51,9 @@ Use `molci roadmap` for changes. Never edit the marks or drawings by hand.
    evidence and a regression row for methods with energies or forces. A CUDA
    claim also requires the principal computation to run on the device. A CPU
    fallback leaves the CUDA gap open.
-4. Run `molci roadmap verify` and check the affected ID again. Regenerate the
-   map only on `dev` with `molci roadmap render --out docs/assets/roadmap --readme README.md`.
-   Leave generated assets and the README map out of feature branches.
+4. Run `molci roadmap verify` and check the affected ID again. Leave the
+   generated assets and the README map alone: every merge into `master` draws them
+   there (`.github/workflows/readme.yml`).
 
 ## Verify the result
 

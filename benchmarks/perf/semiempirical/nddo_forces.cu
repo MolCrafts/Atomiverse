@@ -4,10 +4,10 @@
 ///        against the same-settings CPU result (and, for the monomer, the
 ///        OpenMOPAC pins).
 ///
-/// semiempirical.nddo-forces.cold (warm_e2e): each sample constructs a fresh
+/// semiempirical.nddo-forces-cold-cuda (warm_e2e): each sample constructs a fresh
 /// CUDA method and calls forces(): device solve plus host publication of E,
 /// q and F. CUDA context start-up is outside every sample.
-/// semiempirical.nddo-forces.resident (steady_loop): a benchmark-only
+/// semiempirical.nddo-forces-resident-cuda (steady_loop): a benchmark-only
 /// Evaluate author component keeps the method mounted on one device Frame;
 /// a sample is --steps complete mounted steps. In moving mode a device
 /// component writes the prescribed geometry inside the step. E, q and F are
@@ -72,7 +72,7 @@ double free_device_bytes()
     return static_cast<double>(free);
 }
 
-ATV_PERF_CASE(s, {"semiempirical.nddo-forces.cold",
+ATV_PERF_CASE(s, {"semiempirical.nddo-forces-cold-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "CUDA NDDO forces(): fresh method per call, water clusters",
@@ -183,7 +183,7 @@ class ResidentEvaluate final : public cuda::Evaluate
     }
 };
 
-ATV_PERF_CASE(s, {"semiempirical.nddo-forces.resident",
+ATV_PERF_CASE(s, {"semiempirical.nddo-forces-resident-cuda",
                   Backend::cuda,
                   Scope::steady_loop,
                   "CUDA NDDO in a resident Evaluate loop, fixed or moving geometry",

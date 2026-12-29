@@ -1,5 +1,5 @@
 /// @file benchmarks/perf/scf/mp2.cu
-/// @brief scf.mp2: complete CUDA RHF + canonical MP2 calls on STO-3G
+/// @brief scf.mp2-cuda: complete CUDA RHF + canonical MP2 calls on STO-3G
 ///        water chains (--size waters, default 4).
 ///
 /// "cold": each sample is the first run of a fresh cuda::scf RHF/MP2
@@ -49,7 +49,7 @@ wc::Result cpu_mp2(cpu::Frame frame)
     return mp2.calc_energy(frame);
 }
 
-ATV_PERF_CASE(s, {"scf.mp2",
+ATV_PERF_CASE(s, {"scf.mp2-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "complete CUDA RHF + canonical MP2 call, STO-3G water chain",
