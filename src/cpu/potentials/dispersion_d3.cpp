@@ -246,14 +246,14 @@ void DispersionD3::launch(const LaunchContext& ctx)
     else if (damping_ == "zerom")
         evaluate([](const Pair& pair, double rr) -> Radial {
             // Modified zero PBE has s8 = 0. beta is in inverse angstrom.
-            const double x = std::sqrt(rr) / (2.340218 * pair.radius);
-            const double t = x + .129434 * pair.radius;
+            const double scaled = std::sqrt(rr) / (2.340218 * pair.radius);
+            const double t = scaled + .129434 * pair.radius;
             const double t2 = t * t;
             const double t6 = t2 * t2 * t2;
             const double power = t6 * t6 * t2;
             const double f = power / (power + 6);
             const double value = f / (rr * rr * rr);
-            return {value, value * (14 * (1 - f) * x / t - 6) / rr};
+            return {value, value * (14 * (1 - f) * scaled / t - 6) / rr};
         });
     else
         evaluate([s8 = damping_ == "bj" ? .7875 : .358940](const Pair& pair, double rr) -> Radial {
