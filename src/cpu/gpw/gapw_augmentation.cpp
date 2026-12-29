@@ -76,6 +76,7 @@ struct Channel
 {
     std::vector<std::vector<Coupling>> angular;
     std::vector<double> metric, moments, populations;
+    double nuclear_moment = 0;
     double core = 0;
     double compensator = 0;
 
@@ -116,7 +117,10 @@ struct Channel
         linalg::internal::gemm('T', 'N', n, n, points, 0.5, density.data(), points, potential.data(), points, 0,
                                metric.data(), n);
         if (l == 0)
-            core = -std::sqrt(four_pi) * kind.core_charge / moments[n - 2];
+        {
+            nuclear_moment = -std::sqrt(four_pi) * kind.core_charge;
+            core = nuclear_moment / moments[n - 2];
+        }
         if (l <= kind.compensation_lmax)
             compensator = 1 / moments.back();
         if (!std::ranges::all_of(metric, [](double x) { return std::isfinite(x); }) || !std::isfinite(core) ||
@@ -124,8 +128,7 @@ struct Channel
             throw std::invalid_argument("GapwKind: use numerically resolvable Gaussian exponents");
     }
 
-    void accumulate(const double* hard, const double* soft, double nuclear_moment, GapwCenter& result,
-                    std::vector<double>& scratch) const
+    void accumulate(const double* hard, const double* soft, GapwCenter& result, std::vector<double>& scratch) const
     {
         const int n = static_cast<int>(moments.size());
         scratch.resize(4 * moments.size());
@@ -174,10 +177,9 @@ struct Channel
 struct GapwAugmentation::Basis
 {
     int count = 0;
-    double nuclear_moment;
     std::vector<Channel> channels;
 
-    Basis(const GapwKind& kind, int points) : nuclear_moment(-std::sqrt(four_pi) * kind.core_charge)
+    Basis(const GapwKind& kind, int points)
     {
         struct Primitive
         {
@@ -318,8 +320,7 @@ double GapwAugmentation::calc_energy(const Frame& input)
         {
             for (const auto& channel : basis[i]->channels)
             {
-                channel.accumulate(h.data() + offsets[i], s.data() + offsets[i], basis[i]->nuclear_moment, results[i],
-                                   scratch);
+                channel.accumulate(h.data() + offsets[i], s.data() + offsets[i], results[i], scratch);
             }
         }
     }
@@ -336,13 +337,15 @@ double GapwAugmentation::calc_energy(const Frame& input)
 
 double GapwAugmentation::calc_energy(Frame& frame)
 {
-    const auto energy = calc_energy(std::as_const(frame));
     const auto target =
         units::has_frame_units(frame)
             ? units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame))
             : units::PhysicalUnits::from_style("electronic");
-    frame.meta.get(kEnergy) =
-        energy * units::PhysicalUnits::from_style("electron").energy().scale / target.energy().scale;
+    constexpr auto hartree = units::PhysicalUnits::from_style(units::Style::electron).energy();
+    const units::Conversion to_frame(hartree, target.energy());
+    auto& output = frame.meta.get(kEnergy);
+    const auto energy = calc_energy(std::as_const(frame));
+    output = to_frame(energy);
     return energy;
 }
 } // namespace ATV::cpu::gpw

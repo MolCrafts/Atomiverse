@@ -563,7 +563,9 @@ Each row of `gapw` gives an atom tag and zero-based function indices
 $i\ge j$ (int32), and two float64 coefficients `hard` and `soft`
 in atomic units. Sum spins first and keep off-diagonals undoubled.
 The method matches tags regardless of row order. The `centers` snapshot
-follows atom order. Each entry gives the positive-electron populations
+follows atom order and retains the last successful result if unit conversion
+fails. For reduced LJ units, supply the reference mass, length and energy
+with their identity. Each entry gives the positive-electron populations
 `hard` and `soft`, the analytic electronic difference `monopole`
 in electrons, and the four energy terms in Ha. Python publishes the
 correction in Frame units only if `energy` is absent, preserving any
