@@ -687,13 +687,11 @@ const Method& nested_method(const TaskMaterializer& mat)
     throw std::logic_error("the plan holds no such method");
 }
 
-#if defined(ATV_HAS_SEMIEMPIRICAL) || defined(ATV_HAS_PW)
 /// @brief An MD task whose only force source is `params`.
 TaskSpec md_task_with(MDComponentParams params)
 {
     return TaskSpec(MDTask{{kVerlet, {std::move(params), std::nullopt}}, 1});
 }
-#endif
 
 #ifdef ATV_HAS_SEMIEMPIRICAL
 TEST(TaskMaterializer, ConstructorPassesEveryAm1Parameter)

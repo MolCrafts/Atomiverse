@@ -20,12 +20,12 @@ Dftb3Lattice::Dftb3Lattice(int atoms, double cutoff)
 double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, const std::vector<int>& offset,
                              const std::vector<double>& u, const std::vector<double>& du, std::vector<double>& x,
                              std::vector<double>& y, std::vector<double>& z, linalg::RealMatrix& h,
-                             linalg::RealMatrix& s, Dftb3Scc& kernel)
+                             linalg::RealMatrix& s, Dftb3Scc& kernel, std::optional<double> exponent)
 {
     const int n = points.size();
     if (!(box.volume() > 0) || !std::isfinite(box.volume()) || box.periodic() != std::array<bool, 3>{true, true, true})
         throw std::invalid_argument("DFTB3: lattice requires a fully periodic 3D cell");
-    double cut[9][9]{};
+    GammaScreening screening[9][9]{};
     double max_bond = 0;
     for (int a = 0; a < n; ++a)
     {
@@ -34,12 +34,13 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
         box.wrap_into(x[a], y[a], z[a], nullptr);
         for (int b = 0; b <= a; ++b)
         {
-            auto& limit = cut[species[a]][species[b]];
-            if (limit == 0.0)
+            auto& entry = screening[species[a]][species[b]];
+            if (entry.cutoff == 0.0)
             {
                 max_bond = std::max(
                     {max_bond, sk_cutoff_3ob(species[a], species[b]), pair_3ob(species[a], species[b]).rep_cutoff});
-                limit = cut[species[b]][species[a]] = Dftb3Scc::screening_cutoff(u[a], u[b]);
+                entry = screening[species[b]][species[a]] =
+                    GammaScreening(species[a], species[b], u[a], u[b], exponent);
             }
         }
     }
@@ -83,7 +84,7 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
             const auto& eb = element_3ob(zb);
             const auto& pair = pair_3ob(za, zb);
             const double sk = sk_cutoff_3ob(za, zb);
-            const double screen = cut[za][zb];
+            const auto& [screen, damping] = screening[za][zb];
             const double radius = std::max({sk, screen, pair.rep_cutoff});
             const auto ab = a * species.size() + b;
             const auto ba = b * species.size() + a;
@@ -132,13 +133,12 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
                         }
                         if (r <= screen)
                         {
-                            const bool hydrogen = za == 1 || zb == 1;
-                            const DampedGamma g(r, u[a], u[b], hydrogen);
+                            const DampedGamma g(r, u[a], u[b], damping);
                             forward.gamma += g.value - 1 / r;
                             forward.directed += g.u * du[a];
                             if (a != b)
                             {
-                                const DampedGamma other(r, u[b], u[a], hydrogen);
+                                const DampedGamma other(r, u[b], u[a], damping);
                                 reverse.directed += other.u * du[b];
                                 const double dir[] = {vx / r, vy / r, vz / r};
                                 for (int d = 0; d < 3; ++d)

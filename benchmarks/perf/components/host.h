@@ -224,6 +224,13 @@ void mount(typename B::MD& md, C& part, double dt)
     {
         if constexpr (std::derived_from<C, typename B::NeighborConsumer>)
             md.set_neighbor(typename B::NeighborList{reach<B>(part), kSkin});
+        else if constexpr (B::kBackend == Backend::cpu)
+        {
+            // Use the same skin test as bulk MD. Without a list every step
+            // rebuilds the halo and invalidates the resolved bond rows.
+            if (part.profile_category() == ProfileCategory::bond)
+                md.set_neighbor(typename B::NeighborList{kLjCutoff, kSkin});
+        }
         if constexpr (requires { typename B::KSpace; })
         {
             if constexpr (std::derived_from<C, typename B::KSpace>)

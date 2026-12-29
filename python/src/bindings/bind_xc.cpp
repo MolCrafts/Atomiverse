@@ -23,6 +23,7 @@ void bind_xc(nb::module_& m)
         "endpoint"_a = PbeEndpoint::Native,
         "Evaluate a spin point in atomic units. Return energy per volume, "
         "two local potentials and aa, ab, bb Gram derivatives. PW92 returns "
-        "the PW92 LDA correlation alone. PW86PBE masks small exchange "
+        "the PW92 LDA correlation alone. WB97X returns the semilocal contribution only. "
+        "PW86PBE masks small exchange "
         "gradients. LowDensity requires PBE.");
 }

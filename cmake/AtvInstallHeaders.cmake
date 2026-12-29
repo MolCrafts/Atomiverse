@@ -15,6 +15,7 @@ function(atv_install_headers target)
         list(
             APPEND excluded
             "^(cpu|cuda)/dynamics/"
+            "^cpu/record/pressure_series_recorder\\.h$"
             "^cpu/electrodes/"
             "^cuda/communication/multi_gpu\\.cuh$"
             "^cuda/record/(pressure_series|mrec_recorder)\\.cuh$"
@@ -82,6 +83,7 @@ function(atv_install_headers target)
         list(
             APPEND excluded
             "^(cpu/|cuda/)?potentials/"
+            "^cpu/longrange/ewald_group_group\\.h$"
             "^cpu/task/internal/potential_builders\\.h$"
         )
     endif()
@@ -90,6 +92,9 @@ function(atv_install_headers target)
     endif()
     if(NOT ATV_BUILD_EVALUATE)
         list(APPEND excluded "^(cpu|cuda)/evaluate/")
+    endif()
+    if(NOT ATV_BUILD_MD OR NOT ATV_BUILD_EVALUATE)
+        list(APPEND excluded "^cpu/path/internal/hremd_soft\\.h$")
     endif()
     if(NOT ATV_BUILD_SEMIEMPIRICAL)
         list(
