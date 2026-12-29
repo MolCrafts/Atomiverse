@@ -1201,9 +1201,17 @@ def test_triclinic_first_converged_geometry_satisfies_six_spring_law():
         dr = lengths - rest
         forces = -2 * (dr / lengths)[:, None] * vectors
         w = (vectors.T @ forces)[voigt]
-        errors = w / abs(np.linalg.det(h)) - target
+        volume = abs(np.linalg.det(h))
+        # A rounded bond length changes the last bits of its force, which
+        # subtraction of the nearly attained target amplifies. Check the
+        # six signed errors by virtual work using the published site forces.
+        # Independently check every force and W against Hooke's law above.
+        site_forces = np.column_stack([frame["atoms"]["f" + k] for k in "xyz"])[1:]
+        errors = (vectors.T @ site_forces)[voigt] / volume - target
         _check_spring_state(frame, h, xyz, dr @ dr, np.vstack((-forces.sum(axis=0), forces)), w, errors, target)
-        return result, max(abs(errors))
+        peak = max(abs(w / volume - target))
+        assert max(abs(errors)) == pytest.approx(peak, rel=1e-8, abs=0)
+        return result, peak
 
     result, peak = run(5000)
     assert result.converged and result.stop_reason == "stress_converged" and peak < stol
