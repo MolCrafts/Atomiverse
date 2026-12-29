@@ -612,9 +612,9 @@ void expect_store_frame_is(const std::string& path, std::uint64_t index, const c
     auto tag = molrs::frame_column_i32(*fr, "atoms", "tag");
     ASSERT_EQ(tag.size(), static_cast<std::size_t>(ref.nlocal()));
     const auto* rtag = ref.span(kAtom_tag).data();
-    const std::pair<const char*, const double*> cols[] = {{"x", ref.span(kAtom_x)},   {"y", ref.span(kAtom_y)},
-                                                          {"z", ref.span(kAtom_z)},   {"vx", ref.span(kAtom_vx)},
-                                                          {"vy", ref.span(kAtom_vy)}, {"vz", ref.span(kAtom_vz)}};
+    const std::pair<const char*, const StorageReal*> cols[] = {{"x", ref.span(kAtom_x)},   {"y", ref.span(kAtom_y)},
+                                                               {"z", ref.span(kAtom_z)},   {"vx", ref.span(kAtom_vx)},
+                                                               {"vy", ref.span(kAtom_vy)}, {"vz", ref.span(kAtom_vz)}};
     for (const auto& [name, want] : cols)
     {
         auto got = molrs::frame_column_f64(*fr, "atoms", name);
@@ -662,7 +662,7 @@ TEST(MrecRecorder, ConsumeRecordsStatesAfterZeroThroughNSteps)
             for (int j = 0; j < b.nlocal(); ++j)
             {
                 if (a.span(kAtom_tag)[i] == b.span(kAtom_tag)[j])
-                    d = std::max(d, std::abs(a.span(kAtom_x)[i] - b.span(kAtom_x)[j]));
+                    d = std::max<double>(d, std::abs(a.span(kAtom_x)[i] - b.span(kAtom_x)[j]));
             }
         }
         ASSERT_GT(d, 1e-4);

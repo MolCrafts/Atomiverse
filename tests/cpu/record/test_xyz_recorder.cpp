@@ -365,7 +365,7 @@ TEST(XyzRecorder, LaunchWritesStateAfterEachCompletedCadenceStep)
         const cpu::Frame b = state_after(4);
         double d = 0.0;
         for (int j = 0; j < kN; ++j)
-            d = std::max(d, std::abs(a.span(ATV::kAtom_x)[j] - b.span(ATV::kAtom_x)[j]));
+            d = std::max<double>(d, std::abs(a.span(ATV::kAtom_x)[j] - b.span(ATV::kAtom_x)[j]));
         ASSERT_GT(d, 1e-5);
     }
     for (std::size_t f = 0; f < frames.size(); ++f)

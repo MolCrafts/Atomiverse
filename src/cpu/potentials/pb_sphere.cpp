@@ -174,7 +174,7 @@ void PbSphere::launch(const LaunchContext& ctx)
                     }
                     else
                     {
-                        local[k] += q[i] * last[0];
+                        local[k] += static_cast<double>(q[i]) * last[0];
                     }
                 }
             }

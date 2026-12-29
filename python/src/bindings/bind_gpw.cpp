@@ -53,9 +53,9 @@ struct Summary : ATV::electronic::EnergyResult
     std::vector<std::size_t> fixed_rks_columns;
 
     explicit Summary(const GpwResult& r)
-        : ATV::electronic::EnergyResult(r), e_disp(r.e_disp), mulliken_spin(r.mulliken_spin), k_frac(r.k_frac),
-          k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta),
-          fixed_rks_columns(r.fixed_rks_columns())
+        : ATV::electronic::EnergyResult(static_cast<const ATV::electronic::EnergyResult&>(r)), e_disp(r.e_disp),
+          mulliken_spin(r.mulliken_spin), k_frac(r.k_frac), k_weights(r.k_weights), eps_k(r.eps_k),
+          eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta), fixed_rks_columns(r.fixed_rks_columns())
     {
     }
 };

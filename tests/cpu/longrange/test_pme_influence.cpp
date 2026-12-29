@@ -46,12 +46,12 @@ TEST(PmeInfluence, PmeInterpolateForcesAppliesInverseTransposeInSkewCell)
     const Mat3 identity = Mat3::diagonal(1.0, 1.0, 1.0);
     const Vec3 s{0.23, 0.37, 0.41};
     const Vec3 r = h * s;
-    const StorageReal x[] = {r[0]};
-    const StorageReal y[] = {r[1]};
-    const StorageReal z[] = {r[2]};
-    const StorageReal sx[] = {s[0]};
-    const StorageReal sy[] = {s[1]};
-    const StorageReal sz[] = {s[2]};
+    const StorageReal x[] = {static_cast<StorageReal>(r[0])};
+    const StorageReal y[] = {static_cast<StorageReal>(r[1])};
+    const StorageReal z[] = {static_cast<StorageReal>(r[2])};
+    const StorageReal sx[] = {static_cast<StorageReal>(s[0])};
+    const StorageReal sy[] = {static_cast<StorageReal>(s[1])};
+    const StorageReal sz[] = {static_cast<StorageReal>(s[2])};
     const int K[3] = {8, 10, 12};
     constexpr int order = 4;
     int base[3];

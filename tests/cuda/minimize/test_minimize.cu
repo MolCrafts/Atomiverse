@@ -297,7 +297,7 @@ void expect_store_frame_is(const std::string& path, std::uint64_t index, const c
     auto tag = molrs::frame_column_i32(*fr, "atoms", "tag");
     ASSERT_EQ(tag.size(), static_cast<std::size_t>(kN));
     const auto* rtag = ref.span(kAtom_tag).data();
-    const std::pair<const char*, const double*> cols[] = {
+    const std::pair<const char*, const StorageReal*> cols[] = {
         {"x", ref.span(kAtom_x)}, {"y", ref.span(kAtom_y)}, {"z", ref.span(kAtom_z)}};
     for (const auto& [name, want] : cols)
     {
@@ -423,8 +423,8 @@ TEST(Minimize, RunAdvancesStateOnEveryIteration)
         double d = 0.0;
         for (int j = 0; j < kN; ++j)
         {
-            d = std::max(d, std::abs(a.span(kAtom_x)[j] - b.span(kAtom_x)[j]) +
-                                std::abs(a.span(kAtom_y)[j] - b.span(kAtom_y)[j]));
+            d = std::max<double>(d, std::abs(a.span(kAtom_x)[j] - b.span(kAtom_x)[j]) +
+                                        std::abs(a.span(kAtom_y)[j] - b.span(kAtom_y)[j]));
         }
         EXPECT_GT(d, 100 * kTol) << "iterations " << i << " and " << i + 1;
         const double ea = a.meta.get(kEnergy);

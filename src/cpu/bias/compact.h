@@ -273,7 +273,7 @@ struct TuplePositions
     std::uint64_t revision;
     const Block* owner;
     std::uint64_t generation;
-    const double *x, *y, *z;
+    const StorageReal *x, *y, *z;
 };
 
 inline thread_local TuplePositions tuple_positions{};

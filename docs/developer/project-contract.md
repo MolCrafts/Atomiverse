@@ -43,7 +43,7 @@ ctest --test-dir build --output-on-failure
 | `ATV_BUILD_CLASS2` | OFF | class2 force-field terms |
 | `ATV_USE_MPI` | OFF | MD domain decomposition and distributed CPU J/K |
 | `ATV_BUILD_{TESTS,EXAMPLES,BENCHMARKS,PYTHON}` | OFF | target groups |
-| `ATV_REAL_STORAGE`, `ATV_REAL_WORK` | `double` | CPU per-atom storage and kernel precision |
+| `ATV_REAL_STORAGE`, `ATV_REAL_WORK` | `double` | CPU per-atom storage and kernel precision; `check.py float` compiles the `float` build, the tolerances of the tests are for `double` |
 | `ATV_CUDA_PREC_MODE` | `double` | CUDA precision: `double`, `mixed` or `single` |
 | `ATV_ID_SIZE` | `bigbig` | 64-bit `TagInt` (`smallbig`: 32-bit) |
 

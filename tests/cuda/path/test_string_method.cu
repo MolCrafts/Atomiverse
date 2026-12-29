@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/path/string_method.h"
 #include "atomiverse/cuda/driver/criterion.cuh"
 #include "atomiverse/cuda/path/string_method.cuh"
+#include <array>
 #include <gtest/gtest.h>
 
 #include "../../support/device_surfaces.cuh"
@@ -37,13 +38,17 @@ TEST(StringMethod, RunMatchesCpuAcrossTilesAndPartialChunks)
         ref.image(i, x);
         device.image(i, y);
         EXPECT_NEAR(device.energy(i), ref.energy(i), kTol * std::abs(ref.energy(i)));
-        for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz})
-        {
-            auto u = x.span(key);
-            auto v = y.span(key);
-            for (int j = 0; j < n; ++j)
-                ASSERT_NEAR(u[j], v[j], kTol);
-        }
+        const auto compare = [&](const auto& keys) {
+            for (auto key : keys)
+            {
+                auto u = x.span(key);
+                auto v = y.span(key);
+                for (int j = 0; j < n; ++j)
+                    ASSERT_NEAR(u[j], v[j], kTol);
+            }
+        };
+        compare(std::array{kAtom_x, kAtom_y, kAtom_z});
+        compare(std::array{kAtom_fx, kAtom_fy, kAtom_fz});
         if (i && i < 6)
         {
             auto p = ref.projected_force(i);

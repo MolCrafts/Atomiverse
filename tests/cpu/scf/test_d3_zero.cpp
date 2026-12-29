@@ -25,7 +25,9 @@ TEST(D3Zero, LaunchAccumulatesInRunUnitsAndHonorsForceRequests)
     cpu::Frame f(2);
     f.span(kAtom_atomic_number)[0] = 1;
     f.span(kAtom_atomic_number)[1] = 2;
-    for (auto k : {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz})
+    for (auto k : {kAtom_x, kAtom_y, kAtom_z})
+        f.span(k)[0] = f.span(k)[1] = 0;
+    for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
         f.span(k)[0] = f.span(k)[1] = 0;
     cpu::Context ctx;
     ctx.units = units::from_style("electron");

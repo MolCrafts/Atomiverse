@@ -274,6 +274,8 @@ target_compile_definitions(
     PRIVATE ATV_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
 )
 target_include_directories(atv_test_data PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+# support/reference.h, which its users include, reads .npy files.
+target_link_libraries(atv_test_data PUBLIC xtensor)
 
 # ── the unit tests, one line per file ─────────────────────────────────
 include(unit_tests.cmake)

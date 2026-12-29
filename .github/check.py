@@ -173,10 +173,11 @@ def configuration(kind: str) -> dict[str, str]:
     from atomiverse.cli.config import PRODUCT_MODULES, InstallConfig
     from atomiverse.cli.source import resolve_source
 
+    real = "float" if kind == "float" else "double"
     modules = {name: name not in ("cuda", "hip") or name == kind for name in PRODUCT_MODULES}
     config = InstallConfig(
         modules=modules,
-        options={"mpi": False, "real_storage": "double", "real_work": "double", "id_size": "bigbig"},
+        options={"mpi": False, "real_storage": real, "real_work": real, "id_size": "bigbig"},
         unbound={
             "ATV_BUILD_ANALYSIS": "ON",
             "ATV_BUILD_IO": "ON",
@@ -227,6 +228,7 @@ def native(kind: str = "cpu") -> Path:
     wheel = only(build / "dist", "atomiverse-*.whl")
     ships(wheel, "py.typed", "_atomiverse.pyi")
     install(wheel)
+    built.clear()  # the environment holds one wheel
     built.add(kind)
     return build / "cmake"
 
@@ -422,6 +424,11 @@ def check_regressions() -> None:
     """The laws of physics, end to end (regressions/README.md)."""
     native()
     run(PYTHON, "-m", "pytest", "regressions", "-q")
+
+
+def check_float() -> None:
+    """Everything compiles with single-precision atom columns; the tests have tolerances for double."""
+    native("float")
 
 
 def check_docs() -> None:

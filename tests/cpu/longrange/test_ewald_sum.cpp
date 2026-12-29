@@ -36,8 +36,8 @@ struct Reciprocal
 
 /// The phase-table kernels (`EwaldSum::phases` + `structure_factor` +
 /// `add_forces`) with `threads` OpenMP threads available.
-Reciprocal tabulated(const EwaldSum& sum, const std::vector<double>& x, const std::vector<double>& y,
-                     const std::vector<double>& z, const std::vector<double>& q, double volume, int threads)
+Reciprocal tabulated(const EwaldSum& sum, const std::vector<StorageReal>& x, const std::vector<StorageReal>& y,
+                     const std::vector<StorageReal>& z, const std::vector<StorageReal>& q, double volume, int threads)
 {
 #ifdef _OPENMP
     const int saved = omp_get_max_threads();
@@ -66,8 +66,8 @@ Reciprocal tabulated(const EwaldSum& sum, const std::vector<double>& x, const st
 
 /// The textbook sum the tables replace: one cosine and one sine of k·r per
 /// (k, atom) pair, S(k) = Σ q e^{ik·r}, F_i = 2K q_i Σ A_k Im(e^{ik·r_i} S̄_k) k.
-Reciprocal direct(const EwaldSum& sum, const std::vector<double>& x, const std::vector<double>& y,
-                  const std::vector<double>& z, const std::vector<double>& q, double volume)
+Reciprocal direct(const EwaldSum& sum, const std::vector<StorageReal>& x, const std::vector<StorageReal>& y,
+                  const std::vector<StorageReal>& z, const std::vector<StorageReal>& q, double volume)
 {
     const std::size_t nk = sum.size();
     const std::size_t n = q.size();
@@ -126,7 +126,8 @@ struct GeneralCell
     Mat3 h = Mat3::diagonal(14.0, 12.5, 13.3);
     EwaldSum sum{0.4, 1e-9};
     double volume = 0;
-    std::vector<double> x, y, z, q, ux, uy, uz;
+    std::vector<StorageReal> x, y, z, q;
+    std::vector<double> ux, uy, uz;
 
     GeneralCell()
     {
@@ -313,10 +314,10 @@ TEST(EwaldSum, ReciprocalEnergyVirialMatchesPinnedTwoIonEnergy)
     const double L = 10.0;
     EwaldSum sum(0.3, 1e-5);
     sum.rebuild(inv_cubic(L));
-    const double x[2] = {2.0, 7.0};
-    const double y[2] = {3.0, 6.0};
-    const double z[2] = {4.0, 5.0};
-    const double q[2] = {1.0, -1.0};
+    const StorageReal x[2] = {2.0, 7.0};
+    const StorageReal y[2] = {3.0, 6.0};
+    const StorageReal z[2] = {4.0, 5.0};
+    const StorageReal q[2] = {1.0, -1.0};
     std::vector<double> sr(sum.size());
     std::vector<double> si(sum.size());
     ATV::longrange::EwaldPhases ph;
@@ -364,10 +365,10 @@ TEST(EwaldSum, AddForcesObeysNewtonThirdLawOnNeutralPair)
     const double L = 10.0;
     EwaldSum sum(0.3, 1e-5);
     sum.rebuild(inv_cubic(L));
-    const double x[2] = {2.0, 7.0};
-    const double y[2] = {3.0, 6.0};
-    const double z[2] = {4.0, 5.0};
-    const double q[2] = {1.0, -1.0};
+    const StorageReal x[2] = {2.0, 7.0};
+    const StorageReal y[2] = {3.0, 6.0};
+    const StorageReal z[2] = {4.0, 5.0};
+    const StorageReal q[2] = {1.0, -1.0};
     std::vector<double> sr(sum.size());
     std::vector<double> si(sum.size());
     ATV::longrange::EwaldPhases ph;

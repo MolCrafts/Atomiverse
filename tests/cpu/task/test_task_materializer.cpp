@@ -264,7 +264,9 @@ void expect_frames_bitwise_equal(const cpu::Frame& got, const cpu::Frame& want)
     for (int i = 0; i < want.nlocal(); ++i)
     {
         SCOPED_TRACE("atom " + std::to_string(i));
-        for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz, kAtom_fx, kAtom_fy, kAtom_fz})
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+            EXPECT_EQ(got.span(key)[i], want.span(key)[i]);
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
             EXPECT_EQ(got.span(key)[i], want.span(key)[i]);
     }
 }

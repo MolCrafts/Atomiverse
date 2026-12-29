@@ -155,14 +155,15 @@ class Irc::Path
     {
         branch.energies.push_back(here_.energy);
         branch.coordinates.push_back(coordinate);
-        for (const auto& keys : {internal::kPosition, internal::kForce})
-        {
+        const auto append = [&](const auto& keys) {
             for (auto key : keys)
             {
                 const auto column = frame_.span(key);
                 branch.samples.insert(branch.samples.end(), column.data(), column.data() + n_);
             }
-        }
+        };
+        append(internal::kPosition);
+        append(internal::kForce);
         const auto image = static_cast<BigInt>(branch.energies.size()) - 1;
         irc_.measure(frame_, image == 0);
         branch.max_force = irc_.metrics().max_force;
@@ -302,14 +303,15 @@ void Irc::image_(const Branch& branch, BigInt i, cpu::Frame& out) const
     out.meta.get(kEnergy) = energy;
     const size_t n = out.nlocal();
     const double* column = branch.samples.data() + 6 * n * image;
-    for (const auto& keys : {internal::kPosition, internal::kForce})
-    {
+    const auto extract = [&](const auto& keys) {
         for (auto key : keys)
         {
             std::copy_n(column, n, out.span(key).data());
             column += n;
         }
-    }
+    };
+    extract(internal::kPosition);
+    extract(internal::kForce);
 }
 
 void Irc::run(const cpu::Frame& saddle, std::span<const double> mode)

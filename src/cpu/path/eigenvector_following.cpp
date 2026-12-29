@@ -137,11 +137,12 @@ class EigenvectorFollowing::Step final : public Optimizer
     }
     void publish()
     {
-        for (auto columns : {positions, forces})
-        {
+        const auto copy = [&](const auto& columns) {
             for (auto key : columns)
                 std::copy_n(trial.span(key).data(), frame.nlocal(), frame.span(key).data());
-        }
+        };
+        copy(positions);
+        copy(forces);
         frame.meta.get(kEnergy) = trial.meta.get(kEnergy);
         frame.meta.get(kStress) = trial.meta.get(kStress);
     }

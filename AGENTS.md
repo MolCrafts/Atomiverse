@@ -276,7 +276,8 @@ the `atomiverse-cluster` skill. A change to CUDA numerics also runs with
 | AddressSanitizer, UndefinedBehaviorSanitizer | the unit tests | `master` (`check.py sanitize`, `-DATV_SANITIZE=address,undefined`) |
 
 `master` also builds with MPI and runs the multi-rank tests (`check.py mpi`). A build without MPI
-does not see that code: a parameter that looks unused there may be needed.
+does not see that code: a parameter that looks unused there may be needed. It also compiles
+single-precision atom columns (`check.py float`): spell a column type `StorageReal`, never `double`.
 `check.py versions` keeps the pins of `python/pyproject.toml` and the hooks together.
 Worktrees share compiled objects through `ccache` and link with `lld`, when these are
 installed.

@@ -278,13 +278,13 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
         // a borrowed spectator column will stay on the molpy Frame.
         if (direct && !required && views.real.contains(key.key))
             return;
-        auto* destination = frame.span(key).data();
         if (required && !staging.empty())
         {
-            destination = staging.data() + offset;
+            std::copy_n(values.data(), n, staging.data() + offset);
             offset += count;
+            return;
         }
-        std::copy_n(values.data(), n, destination);
+        std::copy_n(values.data(), n, frame.span(key).data());
     };
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         copy_real(key, true);
