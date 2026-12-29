@@ -702,20 +702,31 @@ void build_j(const std::vector<std::vector<std::complex<double>>>& ao, const std
     const int ng = mesh[0] * mesh[1] * mesh[2];
     auto& rho = work.rho;
     std::ranges::fill(rho, 0.0);
+    // A(g,mu) and D are row-major. BLAS sees their transposes, so
+    // D^T A^T gives (A D)^T. Reuse the exchange scratch one grid tile
+    // at a time to keep each product local until its contraction.
+    constexpr int tile = 512;
+    const double one[2] = {1., 0.};
+    const double zero[2] = {};
+    auto* panel = work.aodm.front().data();
     for (int k = 0; k < nk; ++k)
     {
-        const auto& aok = ao[static_cast<std::size_t>(k)];
-        for (int g = 0; g < ng; ++g)
+        for (int start = 0; start < ng; start += tile)
         {
-            std::complex<double> s{0.0, 0.0};
-            for (int nu = 0; nu < nao; ++nu)
+            const int count = std::min(tile, ng - start);
+            const auto* basis = ao[k].data() + static_cast<size_t>(start) * nao;
+            zgemm_("N", "N", &nao, &count, &nao, one, reinterpret_cast<const double*>(dm[k].a.data()), &nao,
+                   reinterpret_cast<const double*>(basis), &nao, zero, reinterpret_cast<double*>(panel), &nao);
+            for (int g = 0; g < count; ++g)
             {
-                std::complex<double> aod{0.0, 0.0};
-                for (int mu = 0; mu < nao; ++mu)
-                    aod += aok[static_cast<std::size_t>(g) * nao + mu] * dm[static_cast<std::size_t>(k)](mu, nu);
-                s += aod * std::conj(aok[static_cast<std::size_t>(g) * nao + nu]);
+                double density = 0.;
+                for (int nu = 0; nu < nao; ++nu)
+                {
+                    const auto i = static_cast<size_t>(g) * nao + nu;
+                    density += panel[i].real() * basis[i].real() + panel[i].imag() * basis[i].imag();
+                }
+                rho[start + g] += density;
             }
-            rho[static_cast<std::size_t>(g)] += s;
         }
     }
     const double inv_nk = 1.0 / static_cast<double>(nk);
@@ -726,23 +737,28 @@ void build_j(const std::vector<std::vector<std::complex<double>>>& ao, const std
         rho[static_cast<std::size_t>(g)] *= coul[static_cast<std::size_t>(g)];
     fft.transform(rho, true);
     const double w = vol / static_cast<double>(ng);
-    auto& vj = work.vj;
-    for (auto& m : vj)
-        std::ranges::fill(m.a, 0.0);
+    // J = A† diag(w V) A. Accumulate J^T in the same row-major layout.
     for (int k = 0; k < nk; ++k)
     {
-        const auto& aok = ao[static_cast<std::size_t>(k)];
-        for (int g = 0; g < ng; ++g)
+        auto& j = work.vj[k];
+        for (int start = 0; start < ng; start += tile)
         {
-            const double vr = rho[static_cast<std::size_t>(g)].real() * w;
-            for (int mu = 0; mu < nao; ++mu)
+            const int count = std::min(tile, ng - start);
+            const auto* basis = ao[k].data() + static_cast<size_t>(start) * nao;
+            for (int g = 0; g < count; ++g)
             {
-                const std::complex<double> bra = std::conj(aok[static_cast<std::size_t>(g) * nao + mu]) * vr;
+                const double vr = rho[start + g].real() * w;
                 for (int nu = 0; nu < nao; ++nu)
-                    vj[static_cast<std::size_t>(k)](mu, nu) += bra * aok[static_cast<std::size_t>(g) * nao + nu];
+                {
+                    const auto i = static_cast<size_t>(g) * nao + nu;
+                    panel[i] = vr * basis[i];
+                }
             }
+            zgemm_("N", "C", &nao, &nao, &count, one, reinterpret_cast<const double*>(panel), &nao,
+                   reinterpret_cast<const double*>(basis), &nao, start == 0 ? zero : one,
+                   reinterpret_cast<double*>(j.a.data()), &nao);
         }
-        vj[static_cast<std::size_t>(k)].hermitize();
+        j.hermitize();
     }
 }
 
