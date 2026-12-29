@@ -107,6 +107,8 @@ class MoveSelector : public cpu::Mover
             throw std::logic_error("MoveSelector: already active in a run");
         std::unordered_set<const Mover*> seen;
         validate_tree_(seen);
+        if (changes_connectivity() && std::ranges::any_of(seen, &Mover::requires_fixed_connectivity))
+            throw std::invalid_argument("MoveSelector: cannot mix fixed and changing bond graphs");
         std::size_t built = 0;
         try
         {

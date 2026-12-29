@@ -699,6 +699,77 @@ the last valid proposal even if Metropolis rejected it and restored the
 coordinates, images and energy. They return `None` before the first attempt
 and after a failed closure.
 
+### Rotate an anchored loop or tie
+
+Use `InterphaseRotationMove` for a linear polymer between crystalline stems.
+Set `atoms.group_mask` to 0 for mobile beads and to 1 or 2 for the two
+lamellae. These labels describe the material. The move imposes no geometric
+wall. Each uninterrupted mobile segment needs at least four beads, with
+two consecutive frozen beads of the same label at each end. Equal end
+labels make a loop and different labels make a tie.
+
+This example makes one tie. Set the last two labels to 1 to make a loop.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+xyz = np.array(
+    [
+        [4, 4, 4],
+        [5, 4, 4],
+        [5, 5, 4.125],
+        [6, 5, 4],
+        [6, 6, 4],
+        [6, 6, 5],
+        [7, 6, 5],
+        [7, 7, 5],
+    ],
+    dtype=float,
+)
+atoms = molpy.Block()
+for axis, values in zip("xyz", xyz.T):
+    atoms.insert(axis, values.copy())
+atoms.insert("mass", np.ones(8))
+atoms.insert("tag", np.arange(8, dtype=np.int32))
+atoms.insert("group_mask", np.array([1, 1, 0, 0, 0, 0, 2, 2], dtype=np.uint64))
+bonds = molpy.Block()
+bonds.insert("atomi", np.arange(7, dtype=np.uint32))
+bonds.insert("atomj", np.arange(1, 8, dtype=np.uint32))
+bonds.insert("type_id", np.zeros(7, dtype=np.uint32))
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(30.0)
+frame.meta["units_style"] = "lj"
+frame["atoms"], frame["bonds"] = atoms, bonds
+
+mc = atv.montecarlo.MC(1.0, seed=191, units="lj")
+move = atv.montecarlo.InterphaseRotationMove(max_angle=0.35)
+mc.set_mover(move)
+mc.set_evaluator(atv.potentials.bond.Harmonic([0.75], [1.0]))
+mc.run(frame, 100)
+print(move.loop_count, move.tie_count, mc.accepts("displace"))
+print(move.forward_count, move.reverse_count, move.log_proposal_ratio)
+```
+
+Use a single rank and a fixed NVT ensemble. Keep tags, labels, box and
+bonds fixed for the run. Branches, rings and unanchored ends are invalid.
+The move preserves stem coordinates and images, strand winding, backbone
+lengths and consecutive bends. It never exchanges chains. A move selector
+rejects combinations with movers that change connectivity.
+
+The mover orders each chain from the endpoint with the smaller tag and
+draws uniformly from all runs of four consecutive mobile beads. A segment
+of $m$ mobile beads contributes $m-3$ choices but counts once in
+`loop_count` or `tie_count`. Two beads on each side stay still for that
+trial. The driver rotates uniformly within ±`max_angle` radians, up to π.
+The target is the Boltzmann distribution in flat torsion measure conditioned
+on fixed endpoint position and outgoing direction. Integrating out the five
+dependent torsions gives the factor $1/D$. Complete closure uses the
+acceptance rule above after excluding roots with incompatible bond images.
+An empty, singular, unresolved or non-invertible closure consumes one
+attempt, leaves the frame unchanged and clears all three proposal diagnostics.
+
 ## Exchange terminal sites
 
 Pass a fixed list of tag pairs. Each tag must identify exactly one owned

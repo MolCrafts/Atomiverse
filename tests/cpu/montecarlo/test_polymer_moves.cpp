@@ -7,9 +7,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <numbers>
 #include <numeric>
 #include <random>
 #include <stdexcept>
@@ -629,5 +632,143 @@ TEST(InterphaseRotationMove, LaunchRecoversBothDirectedClosuresByTag)
         const std::array<TagInt, 8> ordered{11, 12, 13, 14, 15, 16, 17, 18};
         ASSERT_TRUE(h.frame.restore_import_order(ordered.data(), 8));
         atv_test::montecarlo::check_closed_backbone(h.frame, points, s, false);
+    }
+}
+
+TEST(InterphaseRotationMove, ConstructorRejectsInvalidAngularRange)
+{
+    for (double angle :
+         {0., -1., 3.15, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(cpu::mc::InterphaseRotationMove{angle}, std::invalid_argument);
+}
+
+TEST(InterphaseRotationMove, BuildCountsLongSegmentsOnce)
+{
+    MoverHarness h(15);
+    initialize_polymer(h.frame, std::vector<Vec3>(15));
+    label_interphase(h.frame);
+    auto mask = h.frame.span(cpu::kAtomGroupMask);
+    mask[7] = mask[8] = 1;
+    cpu::mc::InterphaseRotationMove move(.35);
+    move.build({h.ctx, h.frame});
+    EXPECT_EQ(move.loop_count(), 1);
+    EXPECT_EQ(move.tie_count(), 1);
+}
+
+TEST(InterphaseRotationMove, BuildRejectsMissingAmbiguousAndUnanchoredLabels)
+{
+    MoverHarness h(8);
+    initialize_polymer(h.frame, std::vector<Vec3>(8));
+    cpu::mc::InterphaseRotationMove move(.35);
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    label_interphase(h.frame);
+    auto mask = h.frame.span(cpu::kAtomGroupMask);
+    for (int label : {0, 2, 3, -1})
+    {
+        mask[0] = label;
+        EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    }
+    mask[0] = mask[2] = 1;
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    std::fill_n(mask.data(), 8, 1);
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+}
+
+TEST(InterphaseRotationMove, BuildRejectsRingsBranchesAndDuplicateBonds)
+{
+    for (int target : {18, 15, 12})
+    {
+        MoverHarness h(8);
+        initialize_polymer(h.frame, std::vector<Vec3>(8));
+        label_interphase(h.frame);
+        h.frame.add_bond(11, target, 0);
+        cpu::mc::InterphaseRotationMove move(.35);
+        EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    }
+}
+
+TEST(InterphaseRotationMove, BuildRejectsInvalidBondCountsAndDuplicateTags)
+{
+    MoverHarness h(8);
+    initialize_polymer(h.frame, std::vector<Vec3>(8));
+    label_interphase(h.frame);
+    cpu::mc::InterphaseRotationMove move(.35);
+    h.frame.span(kAtom_num_bond)[0] = h.frame.span(kAtom_bond_atom).cols() + 1;
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::invalid_argument);
+    h.frame.span(kAtom_num_bond)[0] = 1;
+    h.frame.span(kAtom_tag)[1] = 11;
+    EXPECT_THROW(move.build({h.ctx, h.frame}), std::runtime_error);
+}
+
+TEST(InterphaseRotationMove, LaunchRejectsChangedConnectivityOrPopulation)
+{
+    MoverHarness h(8);
+    initialize_polymer(h.frame, std::vector<Vec3>(8));
+    label_interphase(h.frame);
+    cpu::mc::InterphaseRotationMove move(.35);
+    move.build({h.ctx, h.frame});
+    h.frame.span(kAtom_num_bond)[0] = 0;
+    EXPECT_THROW(move.launch(h.launch()), std::invalid_argument);
+    h.frame.set_nlocal(7);
+    EXPECT_THROW(move.launch(h.launch()), std::invalid_argument);
+}
+
+TEST(InterphaseRotationMove, LaunchLeavesNoProposalForSingularOrEmptyClosure)
+{
+    // A planar zigzag is singular. On the regular branch a pi/2 rotation
+    // gives |P2'-P6|^2 = 545/64 > (sqrt(129/64) + sqrt(2))^2 through P4.
+    for (bool singular : {false, true})
+    {
+        MoverHarness h(8);
+        std::vector<Vec3> p{{4, 4, 4}, {5, 4, 4}, {5, 5, 4.125}, {6, 5, 4}, {6, 6, 4}, {6, 6, 5}, {7, 6, 5}, {7, 7, 5}};
+        if (singular)
+            for (int i = 0; i < 8; ++i)
+                p[i] = {4. + (i + 1) / 2, 4. + i / 2, 4.};
+        initialize_polymer(h.frame, p);
+        label_interphase(h.frame);
+        cpu::mc::InterphaseRotationMove move(limit_for_angle(h.rng, std::numbers::pi / 2, 0, 0));
+        move.build({h.ctx, h.frame});
+        move.launch(h.launch());
+        EXPECT_EQ(h.txn.verb(), cpu::mc::Transaction::Verb::None);
+        EXPECT_FALSE(move.forward_count());
+        EXPECT_FALSE(move.reverse_count());
+        EXPECT_FALSE(move.log_proposal_ratio());
+        for (int i = 0; i < 8; ++i)
+            EXPECT_EQ((polymer_point(h.frame, i) - p[i]).norm(), 0.);
+    }
+}
+
+// SymPy 1.14.0, same elimination as the local pin, record "images".
+// At half-width 1.003 one root on each side violates the bond image.
+TEST(InterphaseRotationMove, LaunchFiltersPeriodicRootsAndRestoresImages)
+{
+    MoverHarness h(8);
+    const std::vector<Vec3> p{{.25, .25, 0},   {1.25, .25, 0},  {1.25, 1.25, .125}, {2.25, 1.25, 0},
+                              {2.25, 2.25, 0}, {2.25, 2.25, 1}, {3.25, 2.25, 1},    {3.25, 3.25, 1}};
+    initialize_polymer(h.frame, p);
+    label_interphase(h.frame);
+    h.frame.box = cpu::Box::cubic(2.006);
+    for (int i = 0; i < 8; ++i)
+    {
+        auto v = p[i];
+        h.frame.box.wrap_into(v.x(), v.y(), v.z(), h.frame.span(kAtom_image).data() + 3 * i);
+        h.frame.span(kAtom_x)[i] = v.x();
+        h.frame.span(kAtom_y)[i] = v.y();
+    }
+    const cpu::Frame before(h.frame);
+    cpu::mc::InterphaseRotationMove move(limit_for_angle(h.rng, -2 * std::atan(.125), 9, 7));
+    move.build({h.ctx, h.frame});
+    move.launch(h.launch());
+    ASSERT_EQ(move.forward_count(), 9);
+    EXPECT_EQ(move.reverse_count(), 7);
+    EXPECT_EQ(h.frame.span(kAtom_image)(2, 2), -1);
+    EXPECT_NEAR(h.frame.span(kAtom_z)[2], 2.006 - .125, sizeof(StorageReal) == 8 ? 1e-10 : 1e-6);
+    h.txn.rollback(h.frame);
+    for (int i = 0; i < 8; ++i)
+    {
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            EXPECT_EQ(h.frame.span(key)[i], before.span(key)[i]);
+        for (int j = 0; j < 3; ++j)
+            EXPECT_EQ(h.frame.span(kAtom_image)(i, j), before.span(kAtom_image)(i, j));
     }
 }

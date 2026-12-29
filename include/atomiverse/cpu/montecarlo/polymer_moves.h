@@ -174,6 +174,8 @@ class InterphaseRotationMove : public Mover
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
+    [[nodiscard]] bool requires_fixed_connectivity() const override { return true; }
+
     /// @brief Count mobile segments returning to the same lamella.
     /// @return Number of loops at build time.
     [[nodiscard]] int loop_count() const { return loops_; }

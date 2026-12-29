@@ -17,6 +17,7 @@ md.replica-exchange,sampling/t-remd
 md.ring-polymer,molecular-dynamics/pimd-skeleton
 md.wall-region,molecular-dynamics/harmonic-sphere-and-infinite-cylinder-walls
 montecarlo.grand-canonical,sampling/gcmc-μvt
+montecarlo.interphase-rotation,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases
 montecarlo.isobaric,sampling/npt-mc
 montecarlo.metropolis,sampling/nvt-metropolis-with-shifted-pairljcut
 montecarlo.widom-mixtures,sampling/widom-insertion-in-lj-mixtures

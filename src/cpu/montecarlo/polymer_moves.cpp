@@ -102,6 +102,8 @@ struct Topology
         const auto types = frame.span(kAtom_bond_type);
         for (int i = 0; i < frame.nlocal(); ++i)
         {
+            if (count[i] < 0 || count[i] > partners.cols() || count[i] > types.cols())
+                throw std::invalid_argument("Supply valid per-atom bond counts for polymer moves");
             for (int j = 0; j < count[i]; ++j)
             {
                 const auto partner = rows.find(partners(i, j));
@@ -1202,6 +1204,8 @@ void InterphaseRotationMove::launch(const LaunchContext& ctx)
         if (it == index.end() || it->second < 0 || it->second >= population_ || tags[it->second] != window[i])
             throw std::invalid_argument("Keep all interphase tags owned and indexed throughout the run");
         const int row = it->second;
+        if (counts[row] < 0 || counts[row] > partners.cols() || counts[row] > 2)
+            throw std::invalid_argument("Keep the interphase backbone bonds fixed throughout the run");
         rows[i] = row;
         if (i >= 2 && i < 6 && labels[row] != 0)
             throw std::invalid_argument("Keep atoms.group_mask fixed during interphase rotation");
