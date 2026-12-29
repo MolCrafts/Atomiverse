@@ -1,5 +1,6 @@
 #include <memory>
 #include <new>
+#include <type_traits>
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
@@ -18,6 +19,7 @@
 #include "atomiverse/cpu/bias/distance_cv.h"
 #include "atomiverse/cpu/bias/harmonic_bias.h"
 #include "atomiverse/cpu/bias/metadynamics_1d.h"
+#include "atomiverse/cpu/bias/opes_1d.h"
 #include "atomiverse/cpu/bias/rmsd_cv.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 
@@ -37,19 +39,21 @@ void bind_bias(nb::module_& m)
 {
     using ATV::TagInt;
     using namespace nb::literals;
-    nb::class_<DistanceCV>(m, "DistanceCV", "Minimum-image distance between two atom tags in run length units.")
+    nb::class_<CollectiveVariable>(m, "_CollectiveVariable");
+    nb::class_<DistanceCV, CollectiveVariable>(m, "DistanceCV",
+                                               "Minimum-image distance between two atom tags in run length units.")
         .def(nb::init<TagInt, TagInt>(), "tag_i"_a, "tag_j"_a);
-    nb::class_<AngleCV>(m, "AngleCV", "Angle in radians at the middle atom tag.")
+    nb::class_<AngleCV, CollectiveVariable>(m, "AngleCV", "Angle in radians at the middle atom tag.")
         .def(nb::init<TagInt, TagInt, TagInt>(), "tag_i"_a, "tag_j"_a, "tag_k"_a);
-    nb::class_<DihedralCV>(m, "DihedralCV",
-                           "Signed torsion in radians for four ordered atom tags. Exactly planar "
-                           "trans gives +pi after minimum imaging.")
+    nb::class_<DihedralCV, CollectiveVariable>(m, "DihedralCV",
+                                               "Signed torsion in radians for four ordered atom tags. Exactly planar "
+                                               "trans gives +pi after minimum imaging.")
         .def(nb::init<TagInt, TagInt, TagInt, TagInt>(), "tag_i"_a, "tag_j"_a, "tag_k"_a, "tag_l"_a);
-    nb::class_<RmsdCV>(m, "RmsdCV",
-                       "Snapshot a molpy.Frame with unique atoms.tag and whole Cartesian "
-                       "positions converted from units_style to angstroms. On one rank, fit "
-                       "the same "
-                       "tags with equal weights by translation and proper rotation.")
+    nb::class_<RmsdCV, CollectiveVariable>(m, "RmsdCV",
+                                           "Snapshot a molpy.Frame with unique atoms.tag and whole Cartesian "
+                                           "positions converted from units_style to angstroms. On one rank, fit "
+                                           "the same "
+                                           "tags with equal weights by translation and proper rotation.")
         .def(
             "__init__",
             [](RmsdCV* self, const nb::object& reference) {
@@ -84,13 +88,23 @@ void bind_bias(nb::module_& m)
         m, "HarmonicBias",
         "Own a copy of cv. Supply center or keyword bounds lower and/or upper. "
         "The energy is k/2 times the squared distance outside the allowed interval. "
-        "Use finite positive k in run energy per squared CV unit. Torsion differences are unwrapped. "
+        "Use finite positive k in run energy per squared CV unit. Torsion bounds use direct differences. "
         "Use angstroms for RMSD.");
     auto bind_window = [&harmonic]<class CV> {
         using Bound = std::optional<double>;
-        harmonic.def("__init__", &init_bias<HarmonicBias, CV, double, double>, "cv"_a, "k"_a, "center"_a)
-            .def("__init__", &init_bias<HarmonicBias, CV, double, Bound, Bound>, "cv"_a, "k"_a, nb::kw_only(),
-                 "lower"_a = nb::none(), "upper"_a = nb::none());
+        if constexpr (std::is_same_v<CV, DihedralCV>)
+        {
+            harmonic.def(
+                "__init__", &init_bias<HarmonicBias, CV, double, double, bool>, "cv"_a, "k"_a, "center"_a,
+                nb::kw_only(), "periodic"_a = false,
+                "Use periodic=True for the nearest difference from a finite center in radians, with ties at +pi.");
+        }
+        else
+        {
+            harmonic.def("__init__", &init_bias<HarmonicBias, CV, double, double>, "cv"_a, "k"_a, "center"_a);
+        }
+        harmonic.def("__init__", &init_bias<HarmonicBias, CV, double, Bound, Bound>, "cv"_a, "k"_a, nb::kw_only(),
+                     "lower"_a = nb::none(), "upper"_a = nb::none());
     };
     bind_window.operator()<DistanceCV>();
     bind_window.operator()<AngleCV>();
@@ -99,6 +113,7 @@ void bind_bias(nb::module_& m)
     harmonic.def_prop_ro("k", &HarmonicBias::k)
         .def_prop_ro("lower", &HarmonicBias::lower)
         .def_prop_ro("upper", &HarmonicBias::upper)
+        .def_prop_ro("periodic", &HarmonicBias::periodic, "Whether torsion differences wrap.")
         .def("last_cv", &HarmonicBias::last_cv, "Return the last coordinate in length units or radians.")
         .def("last_bias_energy", &HarmonicBias::last_bias_energy, "Return this window's last energy in run units.")
         .def_prop_ro("device", [](const HarmonicBias&) { return "cpu"; });
@@ -118,15 +133,51 @@ void bind_bias(nb::module_& m)
         "starting at pace + 1. Use run energy for height, CV units for sigma "
         "and kelvin for temperature. Set bias_factor=1 for constant heights. "
         "For RMSD use whole tagged coordinates and sigma in angstroms with an angstrom run style.");
+    auto opes = nb::class_<OPES1D, ATV::cpu::Component>(
+        m, "OPES1D",
+        "Fixed-width OPES in top-level single-rank Verlet MD. Copy cv and deposit on production "
+        "calls 1 + pace, 1 + 2*pace, ... . Use positive sigma in CV units, temperature in run units, "
+        "barrier in run energy units and bias_factor > 1. Torsion differences are unwrapped. "
+        "For RMSD use whole coordinates in angstroms.");
     auto bind_cv = [&]<class CV> {
-        meta.def("__init__", &init_bias<Metadynamics1D, CV, double, double, double, double, int>, "cv"_a, "height"_a,
-                 "sigma"_a, "temperature"_a, "bias_factor"_a = 10.0, "pace"_a = 10);
+        opes.def("__init__", &init_bias<OPES1D, CV, double, double, double, double, ATV::BigInt>, "cv"_a, "sigma"_a,
+                 "temperature"_a, "barrier"_a, "bias_factor"_a = 10.0, "pace"_a = 10);
+        if constexpr (std::is_same_v<CV, DihedralCV>)
+        {
+            meta.def("__init__", &init_bias<Metadynamics1D, CV, double, double, double, double, int, bool>, "cv"_a,
+                     "height"_a, "sigma"_a, "temperature"_a, "bias_factor"_a = 10.0, "pace"_a = 10, nb::kw_only(),
+                     "periodic"_a = false,
+                     "Use periodic=True for the nearest difference from each hill in radians, with ties at +pi. The "
+                     "default is "
+                     "direct subtraction.");
+        }
+        else
+        {
+            meta.def("__init__", &init_bias<Metadynamics1D, CV, double, double, double, double, int>, "cv"_a,
+                     "height"_a, "sigma"_a, "temperature"_a, "bias_factor"_a = 10.0, "pace"_a = 10);
+        }
     };
     bind_cv.operator()<DistanceCV>();
     bind_cv.operator()<AngleCV>();
     bind_cv.operator()<DihedralCV>();
     bind_cv.operator()<RmsdCV>();
+    opes.def_prop_ro("cv", &OPES1D::cv, nb::rv_policy::copy, "Independent copy of the collective variable.")
+        .def_prop_ro("sigma", &OPES1D::sigma, "Fixed Gaussian width in CV units.")
+        .def_prop_ro("temperature", &OPES1D::temperature, "Sampling temperature in run units.")
+        .def_prop_ro("barrier", &OPES1D::barrier, "Magnitude of the lower bias bound in run energy units.")
+        .def_prop_ro("bias_factor", &OPES1D::bias_factor, "Dimensionless well-tempered factor.")
+        .def_prop_ro("pace", &OPES1D::pace, "Production calls between deposits.")
+        .def("n_kernels", &OPES1D::n_kernels, "Return the number of deposited kernels.")
+        .def("centers", &OPES1D::centers, "Copy the kernel centers in CV units.")
+        .def("weights", &OPES1D::weights, "Copy the dimensionless deposition weights.")
+        .def("weight_sum", &OPES1D::weight_sum, "Return the total kernel weight.")
+        .def("normalization", &OPES1D::normalization, "Return Z in inverse CV units, zero before deposition.")
+        .def("last_cv", &OPES1D::last_cv, "Return the last coordinate in CV units.")
+        .def("last_bias_energy", &OPES1D::last_bias_energy, "Return the updated bias in run energy units.")
+        .def("last_bias_gradient", &OPES1D::last_bias_gradient, "Return dV/ds in run energy per CV unit.")
+        .def_prop_ro("device", [](const OPES1D&) { return "cpu"; });
     meta.def("n_hills", &Metadynamics1D::n_hills, "Return the number of hills since the last build.")
+        .def_prop_ro("periodic", &Metadynamics1D::periodic, "Whether torsion differences wrap.")
         .def("last_cv", &Metadynamics1D::last_cv, "Return the last coordinate in length units or radians.")
         .def("last_bias_energy", &Metadynamics1D::last_bias_energy,
              "Return the bias including any new hill in run energy units.")

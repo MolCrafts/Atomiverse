@@ -247,3 +247,24 @@ def test_signed_torsion_and_fitted_rmsd():
     assert window.last_bias_energy() == pytest.approx(0.25, rel=1e-8)
     np.testing.assert_allclose(frame["atoms"]["fy"], [-0.5, 0.5], rtol=1e-8)
     np.testing.assert_allclose(frame.meta["stress"], [0, -2, 0, 0, 0, 0], rtol=1e-8, atol=1e-10)
+
+
+@needs("ATV_BUILD_PATH")
+def test_group_wraps_only_the_periodic_torsion_center():
+    tags = [17, 4, 81, 39]
+    frame = _frame(tags, [[2, 3, 2], [2, 2, 2], [3, 2, 2], [3, 2, 1]])
+    cv = atv.bias.DihedralCV(*tags)
+    point = atv.bias.HarmonicBias(cv, 2, center=pi, periodic=True)
+    band = atv.bias.HarmonicBias(cv, 2, lower=pi / 2, upper=pi)
+    with pytest.raises(TypeError):
+        atv.bias.HarmonicBias(cv, 2, lower=pi / 2, periodic=True)
+    group = atv.bias.HarmonicWindows([point, band])
+    atv.Evaluate(units="real").set_evaluator(group).run(frame)
+    # At -π/2 the nearest displacement is +π/2 and the lower wall gives -π.
+    # The first arm points along +y about the x axis, so dφ/dz₁ = -1.
+    assert point.periodic and not band.periodic
+    assert point.last_cv() == band.last_cv() == pytest.approx(-pi / 2, rel=1e-8)
+    assert point.last_bias_energy() == pytest.approx(pi**2 / 4, rel=1e-8)
+    assert band.last_bias_energy() == pytest.approx(pi**2, rel=1e-8)
+    assert frame.meta["energy"] == pytest.approx(5 * pi**2 / 4, rel=1e-8)
+    assert frame["atoms"]["fz"][0] == pytest.approx(-pi, rel=1e-8)

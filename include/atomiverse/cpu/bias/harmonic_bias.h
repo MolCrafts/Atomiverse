@@ -2,6 +2,7 @@
 /// @brief Harmonic restraints on a point, an interval or a single bound.
 #pragma once
 
+#include <concepts>
 #include <memory>
 #include <optional>
 #include <string>
@@ -17,7 +18,7 @@ namespace ATV::cpu::bias
 class RmsdCV;
 
 /// @brief Harmonic restraint. Built-in distance, angle, dihedral and RMSD CVs also
-/// contribute the requested virial. The signed torsion displacement is unwrapped.
+/// contribute the requested virial. Torsion differences are direct by default.
 class HarmonicBias : public cpu::Bias
 {
   public:
@@ -25,7 +26,9 @@ class HarmonicBias : public cpu::Bias
     /// @param cv Owned collective variable.
     /// @param k Positive force constant [run energy / CV-unit²].
     /// @param center Bias centre ξ0 [CV unit].
-    HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, double center);
+    /// @param periodic For DihedralCV only, use the nearest displacement in (−π, π] radians.
+    template <std::same_as<bool> Periodic = bool>
+    HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, double center, Periodic periodic = false);
 
     /// @brief Restrain the CV to an interval with at least one finite endpoint.
     /// @param cv Owned collective variable.
@@ -42,6 +45,8 @@ class HarmonicBias : public cpu::Bias
     /// @return Upper bound or point center [CV unit], if present.
     [[nodiscard]] std::optional<double> upper() const { return upper_; }
 
+    /// @brief Whether the bias wraps torsion differences. The measured CV stays signed.
+    [[nodiscard]] bool periodic() const { return periodic_; }
     [[nodiscard]] std::string name() const override { return "harmonic_bias"; }
     /* role via Potential/kind base */
 
@@ -57,6 +62,7 @@ class HarmonicBias : public cpu::Bias
     double k_;
     std::optional<double> lower_;
     std::optional<double> upper_;
+    bool periodic_ = false;
     std::vector<double> grad_;
     template <class CV>
     void launch_impl(const LaunchContext& ctx);

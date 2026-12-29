@@ -36,6 +36,91 @@ Record of the comparison with the reference program: [`regressions/md/polarizabl
   Coulomb constant is then `units::coulomb`, 14.3996454784879 eV·Å/e², and times
   are in ps.
 
+### Self-consistent dipoles in Python
+
+Use `atv.potentials.pair.PimInducedDipole` with a local driver that holds the
+whole frame. This example uses `metal` units. It evaluates the polarization of a pair, then
+takes one 1 fs step under its polarization forces alone. For a full ion
+model, add permanent charge–charge Coulomb and short-range interactions
+as separate evaluators.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(50)
+atoms = molpy.Block()
+for axis, offset in zip("xyz", (1, -2, 2), strict=True):
+    atoms.insert(axis, np.array([10.0, 10.0 + offset]))
+    atoms.insert("v" + axis, np.zeros(2))
+atoms.insert("mass", np.full(2, 12.0))
+atoms.insert("tag", np.array([17, 3], dtype=np.int32))
+atoms.insert("charge", np.array([1.0, -1.0]))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+frame["atoms"] = atoms
+
+pim = atv.potentials.pair.PimInducedDipole(20.0, [1.0, 1.5])
+pim.set_damping(0.39, tt_b=1.5)
+pim.set_convergence(1e-14)
+pim.set_max_iter(500)
+
+single = atv.Evaluate(units="metal")
+single.set_neighbor(atv.neighbor.NeighborList(pim.cutoff, 0.5))
+single.set_evaluator(pim)
+single.run(frame)
+print(pim.last_pol_energy)  # about -0.05083657 eV
+moments = np.column_stack([frame["atoms"]["induced_dipole_" + axis] for axis in "xyz"])
+print(moments[0])  # e·Å for the first input atom (tag 17)
+
+md = atv.md.MD(units="metal")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+md.set_neighbor(atv.neighbor.NeighborList(pim.cutoff, 0.5))
+md.set_evaluator(pim)
+md.run(frame, 1)
+print(pim.last_pol_iters, pim.last_pol_energy)
+```
+
+Supply `charge` and an unsigned `type_id` for each atom. Types index
+`alpha_by_type` starting at zero. A site with zero or unlisted polarizability
+contributes its charge to the field and has zero induced dipole. The neighbor
+list must cover the cutoff. Only the nearest image of each other atom inside
+the cutoff contributes, even in small boxes.
+
+Choose the parameters in the driver's units, even when the input Frame uses
+a different style.
+
+| Quantity | Run unit | `metal` example | `nano` |
+| --- | --- | --- | --- |
+| Cutoff | length | Å | nm |
+| Polarizability | length³ | Å³ | nm³ |
+| Tang–Toennies inverse range `tt_b` | inverse length | Å⁻¹ | nm⁻¹ |
+| Tolerance `tol` and moments `last_mu` | charge × length | e·Å | e·nm |
+
+The default Thole factor is 0.39 (dimensionless). Tang–Toennies damping
+is off by default. Use `set_damping(None, 1.5)` for Tang–Toennies alone
+or `set_damping(None)` for bare interactions. Thole screening requires
+two polarizable sites. After a damping or convergence change, MD recomputes
+the initial forces before the next velocity update.
+
+The iteration stops when every dipole component changes by less than
+`tol` (default 10⁻¹⁰ in run units). A nonfinite update or failure to converge
+within `max_iter` (default 100) raises `RuntimeError`. A failed solve
+leaves `last_pol_converged` false and the snapshot arrays empty.
+
+Both drivers write `induced_dipole_x`, `induced_dipole_y` and
+`induced_dipole_z` to `frame["atoms"]` in the original atom order and the
+Frame's charge × length units. The evaluator returns independent copies
+of `last_mu` and `dipole_tags` in solver order, which may differ after
+neighbor sorting. For example, a `nano` run on a `metal` Frame returns
+`last_mu` in e·nm and writes the atom columns in e·Å.
+
+In the example, `last_pol_energy` is the polarization contribution in eV.
+The Frame accumulates total energy, forces in eV/Å and the virial
+in `frame.meta["stress"]` in eV, ordered xx, yy, zz, xy, xz, yz.
+
 ### Evaluate an induced dipole pair
 
 Use a single device with a cluster neighbor list covering the real-space
@@ -143,16 +228,18 @@ only — there is no long-range path for the induced-dipole field (pairing with
 - J. Applequist, J. R. Carl, K.-K. Fung, *J. Am. Chem. Soc.* **94**, 2952 (1972) (isotropic damped point-dipole SCC)
 - Capability map: [metalwalls-capability-map.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/metalwalls-capability-map.md)
 
-## Dipole aspherical ion model (DAIM)
+## Aspherical ion models (AIM and DAIM)
 
 Use `atv.potentials.pair.AsphericalIon` to relax the short-range shape of
 one deformable species in a cage of rigid ligands. Each oxygen has a signed
 radius change $s$ and a vector $\boldsymbol\nu$ pointing toward extension.
-These four lengths describe the shape through rank one. The model omits
-quadrupolar deformation. Charges and electric dipoles require separate terms.
+Omit `eta` for the dipolar model (DAIM). Supply a positive finite `eta`
+in inverse bohr for AIM, which also relaxes a symmetric traceless tensor
+$\kappa$ of lengths. Charges and electric dipoles require separate terms.
 
 For a ligand at displacement $r\mathbf u$ from oxygen, set
-$\rho=r-s-\mathbf u\cdot\boldsymbol\nu$. In atomic units the unlike pair
+$\rho=r-s-\mathbf u\cdot\boldsymbol\nu-(3\mathbf u\mathbf u^T-I):\kappa$.
+For DAIM set $\kappa=0$. In atomic units the unlike pair
 contributes $P(\rho)+V(r)$, where
 
 $$
@@ -164,14 +251,32 @@ f_l(x)&=1-e^{-x}\sum_{j=0}^l x^j/j!.
 $$
 
 Oxygen pairs use only their own $V$. Rigid pairs contribute zero. Each
-oxygen also contributes $2D\cosh(\beta s)+\exp(\zeta^2|\boldsymbol\nu|^2)-1$,
-including $2D$ for an isolated oxygen. Use the nearest periodic image on a
-single process and a strict cutoff with no shift or tail correction.
+oxygen contributes the absolute self energy
+
+$$
+2D\cosh(\beta s)+\exp(\zeta^2|\boldsymbol\nu|^2)-1
++\exp(\eta^2\kappa:\kappa)-1.
+$$
+
+The quadrupolar self energy vanishes for DAIM. The double contraction counts
+both entries of each off-diagonal pair. An isolated oxygen contributes $2D$.
+See [Jahn and Madden, Eqs. 5–6](https://doi.org/10.1016/j.pepi.2007.04.002).
+Use the nearest periodic image on a single process and a strict cutoff
+with no shift or tail correction.
 
 Each gap depends on one oxygen, so the minimization splits into independent
-four-variable Newton solves. With $w=(1,\mathbf u)$ and $S=-P'(\rho)$,
+Newton solves with four variables for DAIM and nine for AIM. Write
+$\kappa=\sum_m x_m E_m$ in a Frobenius-orthonormal basis consisting of
+$\mathrm{diag}(1,-1,0)/\sqrt{2}$, $\mathrm{diag}(-1,-1,2)/\sqrt{6}$ and
+three symmetric off-diagonal pairs with entries $1/\sqrt{2}$. Then
+$\kappa:\kappa=\sum_m x_m^2$. Append the five components
+$3\mathbf u^T E_m \mathbf u$ to $w=(1,\mathbf u)$ for AIM. With $S=-P'(\rho)$,
 each ligand adds $S w$ to the gradient and $P'' w w^T$ to the Hessian.
 Adding the positive self curvature gives a positive definite block.
+For a vector of dipole or tensor coordinates $y$ with squared inverse length
+$\lambda=\zeta^2$ or $\eta^2$, the self gradient is
+$2\lambda\exp(\lambda|y|^2)y$ and its Hessian is
+$2\lambda\exp(\lambda|y|^2)(I+2\lambda yy^T)$.
 Each iteration costs linear time in the local neighbor count. Backtracking
 controls the step. The default limit is 50 steps and the maximum absolute
 gradient must reach $10^{-13}$ Ha/bohr. Set `max_iter` and `tol` at construction.
@@ -182,11 +287,11 @@ rotation of $\mathbf u$,
 
 $$
 \mathbf F=(S-V'(r))\mathbf u-
-\frac{S}{r}(I-\mathbf u\mathbf u^T)\boldsymbol\nu.
+\frac{S}{r}(I-\mathbf u\mathbf u^T)(\boldsymbol\nu+6\kappa\mathbf u).
 $$
 
 The opposite force acts on oxygen. The pair adds $r\mathbf u\otimes\mathbf F$
-to the configurational virial, stored as xx, yy, zz, xy, xz, yz in
+to the configurational virial, stored without volume division as xx, yy, zz, xy, xz, yz in
 `frame.meta["stress"]`.
 
 ### A distorted Si cage
@@ -204,8 +309,9 @@ term, but `h`, `m6` and `m8` must still be positive. Use a positive finite
 
 Read the constructor settings through properties of the same names.
 `term.ligands` returns a copy. With metal units the Frame reports eV and
-eV/Å. The two shape properties return copies in bohr in Frame order, with
-zeros on the rigid sites.
+eV/Å. The shape properties return copies in bohr in Frame order, with
+zeros on the rigid sites. `shape_tensors` has shape `(N, 6)` in the same
+order as the virial and returns zeros for DAIM.
 
 ```python
 import atomiverse as atv
@@ -240,6 +346,24 @@ print(frame.meta["energy"], term.radius_changes[0], term.shape_vectors[0])
 The radius contracts by about 0.47645 bohr. The vector points away
 from the closest Si, with components approximately
 $(-0.023902,-0.023902,-0.011951)$ bohr.
+
+### Adding quadrupolar deformation
+
+Continue with the same Frame and use illustrative atomic-unit parameters.
+Here both radial terms are disabled so that the deformation controls the
+entire pair interaction. These coefficients demonstrate the API and do
+not represent a fit to silica.
+
+```python
+radial = pair.IonRadial(0, 1, 0, 0, 1, 1)
+ligand = pair.IonLigand(1, 1, 1, 2, radial)
+aim = pair.AsphericalIon(4 * bohr, 0, pair.DipolarShape(1, 1, 1), radial, {1: ligand}, eta=2)
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(aim.cutoff, 0.3))
+driver.set_evaluator(aim)
+driver.run(frame)
+print(frame.meta["energy"], aim.shape_tensors[0])
+```
 
 ## pim-induced-dipole-bulk — Bulk PIM induced dipoles, two-site ion pair {#pim-induced-dipole-bulk}
 

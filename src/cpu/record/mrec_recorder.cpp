@@ -90,7 +90,7 @@ void MrecRecorder::write_(const cpu::LaunchContext& ctx, BigInt step)
     // The time axis is the completed-step count on the integrator's clock,
     // present only when an integrator pushed a dt.
     const bool has_time = dt_fs_ > 0.0;
-    const double time = has_time ? static_cast<double>(step) * dt_fs_ : 0.0;
+    const double time = has_time ? ctx.runtime.md.clock.time_at(step, dt_fs_) : 0.0;
     append_frame(*tag_ordered_(src), static_cast<std::int64_t>(step), time, has_time);
     ++n_written_;
 }

@@ -10,15 +10,28 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "compact.h"
+#include "torsion_difference.h"
 
 namespace ATV::cpu::bias
 {
 
-HarmonicBias::HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, double center)
+// Only a bool selects periodic mode. A numeric fourth argument is an upper bound.
+template <std::same_as<bool> Periodic>
+HarmonicBias::HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, double center, Periodic periodic)
     : HarmonicBias(std::move(cv), k, center, std::nullopt)
 {
-    upper_ = center;
+    if (periodic)
+    {
+        internal::require_dihedral(*cv_);
+        // Reduce with the same turn as torsion_difference. A sin/cos round trip
+        // can move an exact antipode across the cut and reverse the force.
+        lower_ = std::remainder(center, 2 * units::pi);
+        periodic_ = true;
+    }
+    upper_ = lower_;
 }
+
+template HarmonicBias::HarmonicBias(std::unique_ptr<CollectiveVariable>, double, double, bool);
 
 HarmonicBias::HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, std::optional<double> lower,
                            std::optional<double> upper)
@@ -125,7 +138,11 @@ double HarmonicBias::displacement(double value)
         throw std::runtime_error("HarmonicBias: nonfinite collective variable");
     // Signed distance to the allowed interval. At most one wall acts.
     double d = 0.0;
-    if (lower_ && last_cv_ < *lower_)
+    if (periodic_)
+    {
+        d = internal::torsion_difference(last_cv_, *lower_);
+    }
+    else if (lower_ && last_cv_ < *lower_)
     {
         d = last_cv_ - *lower_;
     }
