@@ -415,8 +415,9 @@ ATV_CALL("ks-hessian", waters, 2, {
     return magnitude(Hessian{ks}.run(frame).hessian);
 });
 
-ATV_CALL("uks-lsda-hessian", oxygen, 3, {
+ATV_CALL("uks-lsda-hessian", oxygen, 2, {
     auto ks = uks(frame, XCType::LSDA);
+    ks.set_convergence(1e-11, 1e-9);
     ks.set_init_guess(InitGuess::MINAO);
     return magnitude(Hessian{ks}.run(frame).hessian);
 });
