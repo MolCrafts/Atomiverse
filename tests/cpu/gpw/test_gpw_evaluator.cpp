@@ -224,3 +224,12 @@ TEST(GPWEvaluator, LaunchPropagatesOrbitalsOfExplicitKPoint)
     EXPECT_NEAR(cp.method().last_energy_hartree(), seed, 1e-6);
     EXPECT_GT(cp.method().last_electronic_ke_ev(), 0.0);
 }
+
+// The electronic step is in fs in every unit style, also behind the wrapper.
+TEST(GPWEvaluator, TimestepInFemtosecondsHoldsBehindCarParrinello)
+{
+    cpu::electronic::CarParrinello cp(h2_eval(), 400.0);
+    cpu::Component& component = cp;
+    ASSERT_NE(component.as_timestep_consumer(), nullptr);
+    EXPECT_TRUE(component.as_timestep_consumer()->timestep_in_femtoseconds());
+}
