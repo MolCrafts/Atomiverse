@@ -71,9 +71,9 @@ class HessianAccumulator : public cpu::Component
             // Match DisplaceStep before periodic wrapping. Far from the origin,
             // rounding can change the separation differently for each mobile row.
             const double origin = ws_->r0[ws_->coordinate(row)];
-            const double upper = static_cast<StorageReal>(origin + kHessianStepAngstrom);
-            const double lower = static_cast<StorageReal>(origin - kHessianStepAngstrom);
-            span = upper - lower;
+            const auto upper = static_cast<StorageReal>(origin + kHessianStepAngstrom);
+            const auto lower = static_cast<StorageReal>(origin - kHessianStepAngstrom);
+            span = static_cast<double>(upper) - static_cast<double>(lower);
         }
 
         // For R=R0+Eq, only E^T F contributes. Pair adjacent signs directly into a contiguous row of E^T H E.
