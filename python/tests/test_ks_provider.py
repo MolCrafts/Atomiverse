@@ -111,6 +111,45 @@ def test_provider_energy_and_forces(radical, ingredients, energy, forces):
     np.testing.assert_array_equal(np.column_stack([frame["atoms"][key] for key in keys]), actual)
 
 
+@pytest.mark.parametrize("ingredients", ["rho", "rho_sigma"])
+def test_provider_parameters_are_read_only(ingredients):
+    xc = atv.scf.XcFunctional(exchange, ingredients)
+    assert xc.callback is exchange
+    assert xc.ingredients == ingredients
+    with pytest.raises(AttributeError):
+        xc.callback = exchange
+    with pytest.raises(AttributeError):
+        xc.ingredients = ingredients
+
+
+@pytest.mark.parametrize("method, spins", [(atv.scf.RKS, ()), (atv.scf.UKS, (1, 1))])
+@pytest.mark.parametrize("invalid, message", [({"tol": 0.0}, "set_convergence"), ({"max_iter": 0}, "set_max_iter")])
+def test_rejected_method_releases_callback(method, spins, invalid, message):
+    def callback(a, b):
+        return exchange(a, b)
+
+    ref = weakref.ref(callback)
+    with pytest.raises(ValueError, match=message):
+        method("STO-3G", *spins, xc=atv.scf.XcFunctional(callback), **invalid)
+    del callback
+    gc.collect()
+    assert ref() is None
+
+
+@pytest.mark.parametrize(
+    "ingredients, callback",
+    [
+        ("rho", lambda a, b: (a * a, 2 * a, 0 * b)),
+        ("rho_sigma", lambda a, b, aa, ab, bb: (aa, 0 * a, 0 * b, np.ones_like(aa), 0 * ab, 0 * bb)),
+    ],
+)
+def test_only_rks_requires_spin_symmetric_derivatives(ingredients, callback):
+    xc = atv.scf.XcFunctional(callback, ingredients)
+    with pytest.raises(ValueError, match="RKS"):
+        atv.scf.RKS("STO-3G", xc).calc_energy(h2_frame())
+    assert atv.scf.UKS("STO-3G", 1, 1, xc).calc_energy(h2_frame()).converged
+
+
 def test_shared_provider_keeps_callback_and_releases_it():
     retained = []
     sizes = set()

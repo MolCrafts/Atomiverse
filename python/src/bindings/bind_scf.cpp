@@ -154,6 +154,15 @@ class MethodHandle : public ATV::cpu::DriverNode
     {
     }
 
+    // Validate while construction can still unwind the owned method and its XC provider.
+    template <typename... Args>
+        requires std::is_constructible_v<Method, Args...>
+    MethodHandle(double tol, int max_iter, Args&&... args) : MethodHandle(std::forward<Args>(args)...)
+    {
+        method.set_convergence(tol);
+        method.set_max_iter(max_iter);
+    }
+
     /// @brief Run one SCF on a borrowed molpy.Frame.
     /// @param frame_obj A `molpy.Frame`; total energy [eV] lands on its meta.
     ///        Forces are not computed here — fx/fy/fz round-trip unchanged.
@@ -1810,8 +1819,14 @@ void bind_scf(nb::module_& m)
         "Batched semilocal XC for RKS and UKS. With ingredients='rho', callback(a, b) returns "
         "(f, va, vb). With 'rho_sigma', callback(a, b, aa, ab, bb) returns (f, va, vb, vaa, vab, vbb). "
         "Inputs are owned spin densities and gradient dot products (ab unscaled). Return the energy "
-        "per volume and its first partial derivatives in atomic units as contiguous float64 NumPy vectors.")
-        .def(nb::init<nb::callable, const std::string&>(), nb::arg("callback"), nb::arg("ingredients") = "rho");
+        "per volume and its first partial derivatives in atomic units as contiguous float64 NumPy vectors. "
+        "At equal spin densities and gradients RKS requires va == vb and, for 'rho_sigma', vaa == vbb. "
+        "UKS uses independent spin derivatives.")
+        .def(nb::init<nb::callable, const std::string&>(), nb::arg("callback"), nb::arg("ingredients") = "rho")
+        .def_prop_ro("callback", &PythonXc::callback, "The retained Python callable.")
+        .def_prop_ro("ingredients", [](const PythonXc& xc) {
+            return xc.ingredients() == ATV::electronic::XcIngredients::Rho ? "rho" : "rho_sigma";
+        });
 
     nb::class_<MethodHandle<RKS>, ATV::cpu::DriverNode> rks(
         m, "RKS",
@@ -1831,9 +1846,7 @@ void bind_scf(nb::module_& m)
         "__init__",
         [](MethodHandle<RKS>* self, const std::string& basis, std::shared_ptr<PythonXc> xc, int charge, double tol,
            int max_iter) {
-            new (self) MethodHandle<RKS>(basis_from_name(basis), std::move(xc), charge);
-            self->method.set_convergence(tol);
-            self->method.set_max_iter(max_iter);
+            new (self) MethodHandle<RKS>(tol, max_iter, basis_from_name(basis), std::move(xc), charge);
         },
         nb::arg("basis"), nb::arg("xc"), nb::arg("charge") = 0, nb::arg("tol") = 1.0e-9, nb::arg("max_iter") = 100,
         "Construct RKS with a shared XcFunctional. Each spin receives half the total density.");
@@ -1945,9 +1958,7 @@ void bind_scf(nb::module_& m)
         "__init__",
         [](MethodHandle<UKS>* self, const std::string& basis, int n_alpha, int n_beta, std::shared_ptr<PythonXc> xc,
            int charge, double tol, int max_iter) {
-            new (self) MethodHandle<UKS>(basis_from_name(basis), n_alpha, n_beta, std::move(xc), charge);
-            self->method.set_convergence(tol);
-            self->method.set_max_iter(max_iter);
+            new (self) MethodHandle<UKS>(tol, max_iter, basis_from_name(basis), n_alpha, n_beta, std::move(xc), charge);
         },
         nb::arg("basis"), nb::arg("n_alpha"), nb::arg("n_beta"), nb::arg("xc"), nb::arg("charge") = 0,
         nb::arg("tol") = 1.0e-8, nb::arg("max_iter") = 100,

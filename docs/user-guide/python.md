@@ -1546,10 +1546,18 @@ For example, a term depending only on `aa + 2*ab + bb` contributes twice
 as much to `vab` as to `vaa`. Supply first derivatives even for
 `calc_energy` because the SCF potential needs them.
 
+RKS uses one potential for both spins. At equal spin densities and
+gradients, the callback must return `va == vb` and, for `"rho_sigma"`,
+`vaa == vbb` at every point. RKS raises `ValueError` if either equality
+fails. UKS uses both derivatives independently, even when the spin
+densities coincide.
+
 Inputs are independent NumPy vectors that can be retained. Each output
 must be a finite, contiguous one-dimensional NumPy `float64` array of
 the same length. Each method retains the provider and its callable.
 The read-only `method.xc` returns that provider or the built-in name.
+On a provider, `xc.callback` and `xc.ingredients` are read-only and return
+the original callable and the selected ingredient string.
 Use a deterministic, thread-safe callback since grid workers can evaluate
 batches in any order. Callback exceptions propagate to the caller.
 

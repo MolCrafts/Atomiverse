@@ -9,6 +9,7 @@
 #include <nanobind/stl/shared_ptr.h>
 
 #include <algorithm>
+#include <cmath>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -37,6 +38,7 @@ class PythonXc final : public electronic::XcFunctional
         }
     }
 
+    [[nodiscard]] const nb::callable& callback() const noexcept { return callback_; }
     [[nodiscard]] Ingredients ingredients() const noexcept override { return ingredients_; }
     [[nodiscard]] bool supports(Spin spin, Order order) const noexcept override
     {
@@ -87,6 +89,14 @@ class PythonXc final : public electronic::XcFunctional
             copy(3, "vaa", out.vsigma_aa);
             copy(4, "vab", out.vsigma_ab);
             copy(5, "vbb", out.vsigma_bb);
+        }
+        if (in.spin == Spin::Restricted)
+        {
+            // RKS builds one potential. Leave nonfinite outputs to XcFunctional::evaluate.
+            const auto symmetric = [](double x, double y) { return x == y || !std::isfinite(x) || !std::isfinite(y); };
+            if (!std::ranges::equal(out.vrho_alpha, out.vrho_beta, symmetric) ||
+                (sigma && !std::ranges::equal(out.vsigma_aa, out.vsigma_bb, symmetric)))
+                throw std::invalid_argument("RKS requires va == vb and, for rho_sigma, vaa == vbb");
         }
     }
 };
