@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -642,12 +643,16 @@ struct GFN2::Evaluation
     std::unique_ptr<internal::Gfn2Lattice> lattice{};
     std::unique_ptr<scf::internal::LatticeDispersion> dispersion{};
     std::vector<Multipole> tensors{};
+    static constexpr std::size_t wave_block = 256;
+    std::vector<std::array<std::complex<double>, wave_block>> phases;
     internal::Strain strain{};
     double rep = 0;
 
     void periodic_geometry();
     template <bool derivative>
     void electrostatics();
+    template <bool derivative>
+    void reciprocal_block(std::span<const internal::Wave> waves, bool first);
     double periodic_aes(const Moments& q);
     template <bool derivative>
     void far_field(int a, int b, const Grad3& delta);
@@ -1926,11 +1931,6 @@ void GFN2::Evaluation::electrostatics()
     const double alpha = lattice->alpha();
     const double a2 = alpha * alpha;
     const double u0 = 2 * alpha / std::sqrt(kPi);
-    const double volume = lattice->volume();
-    const double zero1 = -kPi / (volume * a2);
-    // Finite part of 1/Gamma(s) at s=3/2 after removing the pole of
-    // the zero Fourier mode: -psi(3/2) = EulerGamma + 2 log(2) - 2.
-    const double zero3 = 2 * kPi * (2 * std::log(2 * alpha) + std::numbers::egamma - 2) / volume;
     if constexpr (!derivative)
     {
         gamma.assign(U(n_sh) * n_sh, 0.);
@@ -2018,9 +2018,42 @@ void GFN2::Evaluation::electrostatics()
         {
             const auto delta = Grad3{xyz[a][0] - xyz[b][0], xyz[a][1] - xyz[b][1], xyz[a][2] - xyz[b][2]};
             far_field<derivative>(a, b, delta);
+        }
+    }
+    const std::span waves{lattice->waves()};
+    // The zero mode and self terms also apply to an empty reciprocal grid.
+    for (std::size_t offset = 0; offset < waves.size() || offset == 0; offset += wave_block)
+    {
+        reciprocal_block<derivative>(waves.subspan(offset, std::min(wave_block, waves.size() - offset)), offset == 0);
+    }
+}
+
+// exp(i G·(Ra-Rb)) = za conj(zb). Evaluate the trigonometric functions
+// O(atoms * waves) times per pass. Tiling keeps scratch linear in atoms.
+template <bool derivative>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): both passes contract the same phase and shell pairs
+void GFN2::Evaluation::reciprocal_block(std::span<const internal::Wave> waves, bool first)
+{
+    const double alpha = lattice->alpha();
+    const double a2 = alpha * alpha;
+    const double u0 = 2 * alpha / std::sqrt(kPi);
+    const double volume = lattice->volume();
+    const double zero1 = first ? -kPi / (volume * a2) : 0.;
+    // Finite part of 1/Gamma(s) at s=3/2 after removing the pole of
+    // the zero Fourier mode: -psi(3/2) = EulerGamma + 2 log(2) - 2.
+    const double zero3 = first ? 2 * kPi * (2 * std::log(2 * alpha) + std::numbers::egamma - 2) / volume : 0.;
+    for (int a = 0; a < n_at; ++a)
+    {
+        const Grad3 r{xyz[a][0] - xyz[0][0], xyz[a][1] - xyz[0][1], xyz[a][2] - xyz[0][2]};
+        for (std::size_t t = 0; t < waves.size(); ++t)
+        {
+            phases[a][t] = std::polar(1., dot3(waves[t].g.data(), r.data()));
+        }
+        for (int b = 0; b <= a; ++b)
+        {
             const double weight = internal::Gfn2Lattice::weight(a, b);
             auto& pair = tensors[a * nat + b];
-            const double self = a == b ? u0 : 0.;
+            const double self = first && a == b ? u0 : 0.;
             double sum1 = zero1 - self;
             double sum3 = zero3 - 2 * a2 * self / 3.;
             double charge = 0;
@@ -2049,12 +2082,13 @@ void GFN2::Evaluation::electrostatics()
                 }
             }
             const Projection p(mom.q[a], mom.q[b], mom.mu[a], mom.mu[b], mom.th[a], mom.th[b]);
-            for (const auto& wave : lattice->waves())
+            for (std::size_t t = 0; t < waves.size(); ++t)
             {
+                const auto& wave = waves[t];
                 const auto& k = wave.g;
-                const double phase = dot3(k.data(), delta.data());
-                const double cs = std::cos(phase);
-                const double sn = std::sin(phase);
+                const auto phase = phases[a][t] * std::conj(phases[b][t]);
+                const double cs = phase.real();
+                const double sn = phase.imag();
                 if constexpr (!derivative)
                 {
                     sum1 += wave.w * cs;
@@ -2094,7 +2128,7 @@ void GFN2::Evaluation::electrostatics()
                     for (int j = sh0[b]; j < sh0[b + 1]; ++j)
                     {
                         const double h = 2 / (hardness[i] + hardness[j]);
-                        gamma[U(i) * n_sh + j] += sum1 - 0.5 * h * h * sum3 + (a == b ? 1 / h : 0.);
+                        gamma[U(i) * n_sh + j] += sum1 - 0.5 * h * h * sum3 + (first && a == b ? 1 / h : 0.);
                         if (a != b)
                         {
                             gamma[U(j) * n_sh + i] = gamma[U(i) * n_sh + j];
@@ -2137,6 +2171,7 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
         damping.set_three_body(kGfn2D4S9);
         dispersion = std::make_unique<scf::internal::LatticeDispersion>(Z, damping);
         tensors.resize(nat * nat);
+        phases.resize(nat);
     }
     using ATV::scc::Phase;
     using internal::SccStep;
