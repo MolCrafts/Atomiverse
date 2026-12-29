@@ -1228,6 +1228,7 @@ void bind_md(nb::module_& m)
              "Includes all electrostatics.")
         .def("set_xy_image_range", &BO::set_xy_image_range, nb::arg("range"),
              "Sum this many images on each side along x and y. Zero (default) uses the minimum image. "
+             "Changing the range refreshes charges and forces at the start of the next run. "
              "The open-z Ewald slab accepts only zero and retains its own periodic sum.")
         .def_prop_ro("xy_image_range", &BO::xy_image_range, "Half-range of the explicit xy image sum in cells.")
         .def_prop_ro("last_matrix", &BO::last_matrix,

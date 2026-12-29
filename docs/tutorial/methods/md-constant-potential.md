@@ -130,8 +130,17 @@ print(bo.xy_image_range, bo.total_charge(1))  # 2, about 0.095714 e
 
 For these two sites in vacuum, neutrality gives
 \(Q_2=-Q_1=(\Psi_2-\Psi_1)/(A_{11}+A_{22}-2A_{12})\).
-The printed charge is for 25 cells. Check convergence by increasing \(R\)
-at fixed geometry. The neutral capacitor response converges only as
+The printed charge is for 25 cells. To check convergence at fixed geometry,
+change the range and run zero steps on the same Frame. The next run recomputes
+the charges and forces before the first velocity update.
+
+```python
+bo.set_xy_image_range(1)
+sim.run(frame, 0)
+print(bo.xy_image_range, bo.total_charge(1))  # 1, about 0.110394 e
+```
+
+The neutral capacitor response converges only as
 \(O(1/R)\), while the cost per site pair grows as \(O(R^2)\).
 
 ## Open-z Ewald cell

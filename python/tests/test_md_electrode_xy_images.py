@@ -19,7 +19,7 @@ SLOPES = (0.2051402787063437, 0.11039397217951742, 0.09571363418533363)
 VOLTAGES = (0.10027614447868034, 0.2998861284626777, 0.3693520363374866)
 
 
-def _solve(bo, *, with_ion=False):
+def _plate_frame(with_ion=False):
     positions = [(3.0, 3.0, 18.0), (3.0, 3.0, 22.0)]
     if with_ion:
         frame = cell([1, 2, 3], [0.0, 0.0, 1.0])
@@ -29,6 +29,11 @@ def _solve(bo, *, with_ion=False):
     for axis, values in zip("xyz", zip(*positions, strict=True), strict=True):
         frame["atoms"].insert(axis, np.array(values))
     frame.box = molpy.Box.from_lengths_tilts([6, 8 if with_ion else 6, 40], [0, 0, 0])
+    return frame
+
+
+def _solve(bo, *, with_ion=False):
+    frame = _plate_frame(with_ion)
     sim = atv.md.MD(units="metal")
     sim.set_integrator(atv.md.integrator.VelocityVerlet(0.1))
     sim.set_evaluator(atv.md.FixEfield(0, 0, 0))
@@ -81,6 +86,33 @@ def test_voltage_at_fixed_charge(images, voltage):
     assert [bo.total_charge(0), bo.total_charge(1)] == pytest.approx([-0.05, 0.05], rel=1e-8, abs=0)
     assert bo.delta_psi == pytest.approx(voltage, rel=1e-8, abs=0)
     assert bo.neutrality_residual == pytest.approx(0, rel=0, abs=1e-12)
+
+
+@pytest.mark.parametrize("initial", [0, 1, 2])
+@pytest.mark.parametrize("steps", [0, 1])
+def test_set_xy_image_range_refreshes_charge_and_first_kick(initial, steps):
+    frame = _plate_frame()
+    bo = atv.md.ConstPotBO(0.35)
+    bo.add_electrode(1, 0.0)
+    bo.add_electrode(2, 1.0, 0.65)
+    bo.set_xy_image_range(initial)
+    dt, field = 0.001, 0.1
+    sim = atv.md.MD(units="metal")
+    sim.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+    sim.set_evaluator(atv.md.FixEfield(field, 0, 0))
+    sim.set_observer(bo)
+    sim.run(frame, 0)
+    assert bo.total_charge(1) == pytest.approx(SLOPES[initial], rel=1e-8, abs=0)
+
+    bo.set_xy_image_range(1)
+    sim.run(frame, steps)
+    q = SLOPES[1]
+    assert bo.total_charge(1) == pytest.approx(q, rel=1e-8, abs=0)
+    assert frame["atoms"]["charge"] == pytest.approx([-q, q], rel=1e-8, abs=0)
+    # Verlet drift from rest, mass 1 u. Convert eV/(Å u) to Å/ps² in metal units.
+    ftm2v = 1.602176634e-19 * 6.02214076e23 / 10
+    dx = 0.5 * (steps * dt) ** 2 * q * field * ftm2v
+    assert frame["atoms"]["x"] == pytest.approx([3 - dx, 3 + dx], rel=0, abs=1e-12)
 
 
 def test_set_xy_image_range():
