@@ -91,8 +91,6 @@ class ParrinelloRahmanNPT : public cpu::Integrator, public cpu::TimestepProvider
 
     /// @brief Live strain-rate tensor \(\dot{\varepsilon}\) [1/fs] (diagnostic).
     [[nodiscard]] const Mat3& strain_rate() const { return eps_dot_; }
-    /// @brief Alias of @ref strain_rate.
-    [[nodiscard]] const Mat3& cell_velocity() const { return eps_dot_; }
 
   private:
     double nktv2p_ = 1.0; ///< The run's nktv2p (pressure → energy/volume).
