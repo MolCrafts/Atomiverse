@@ -1003,20 +1003,32 @@ XCOutput wb97x_semilocal(double ra, double rb, double aa, double bb)
     double corr = 0, va = 0, vb = 0;
     pw92_correlation<true, true>(n.alpha, n.beta, corr, va, vb);
     double pair = corr - (a.correlation + b.correlation);
-    // Near full polarization, subtracting two majority energies loses the
-    // minority contribution. Integrate the minority potential from zero:
-    // v(t) = v(0) + c t^(1/3) + O(t), t = minority/majority.
+    // Near full polarization the opposite-spin energy is O(minority).
+    // Subtract the polarized limit analytically before scaling by dq/dsigma.
+    // The radial difference of n*G_F is the integral of v_F over the
+    // minority interval. Its midpoint error is O((minority/rho)^2) relative.
     const double small = std::min(n.alpha, n.beta);
-    const double large = std::max(n.alpha, n.beta);
-    if (small < 1e-8 * large)
+    if (small < 1e-7 * rho)
     {
-        const double rs = radius / std::max(n.alpha13, n.beta13);
-        double p = 0, f = 0, radial = 0;
+        constexpr double eps = std::numeric_limits<double>::epsilon();
+        const double t = small / rho;
+        const double rs = radius / std::cbrt(rho);
+        const double mid = radius / std::cbrt(rho - 0.5 * small);
+        double p = 0, f = 0, stiffness = 0, fm = 0, radial = 0;
         pw92_G<true>(rs, kPW92_P, p, radial);
         pw92_G<true>(rs, kPW92_F, f, radial);
-        const double spin_term =
-            (f - p) * std::cbrt(2 * small / large) / electronic::internal::kSpinInterpolationDenominator;
-        pair = small * ((n.alpha > n.beta ? vb : va) + 2.0 / 3.0 * spin_term) -
+        pw92_G<true>(rs, kPW92_A, stiffness, radial);
+        pw92_G<true>(mid, kPW92_F, fm, radial);
+        // The fractional spin powers are clipped at epsilon, including
+        // the absent channel of the fully polarized reference.
+        const double minority = std::max(2 * t, eps);
+        const double delta = (2 * electronic::internal::kCubeRootTwo * std::expm1((4.0 / 3.0) * std::log1p(-t)) +
+                              minority * std::cbrt(minority) - eps * std::cbrt(eps)) /
+                             electronic::internal::kSpinInterpolationDenominator;
+        const double z = 1 - 2 * t;
+        const double weight = 2 * t * (1 + z) * (1 + z * z);
+        pair = small * (fm - mid * radial / 3) +
+               rho * (delta * (f - p) + (1 + delta) * weight * (p - f - stiffness / 1.709921)) -
                (n.alpha > n.beta ? b.correlation : a.correlation);
     }
     const auto os = enhance(opposite_spin, 0.006, 0.5 * (a.q + b.q));
