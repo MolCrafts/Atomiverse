@@ -515,6 +515,16 @@ def _electrode_finite_field(frame, want):
     _start(frame, atv.md.FixEfield(*field), units="lj", observers=(bo,))
 
 
+def _electrode_slab_hardness(frame, want):
+    # At fixed voltage the differentiated energy includes the charging work once.
+    types, volts = [0, 1], [-2.0, 2.0]
+    bo = atv.md.ConstPotBO(1.3, 0.5, 10, 1e-20)
+    for site_type, psi in zip(types, volts, strict=True):
+        bo.add_electrode(site_type, psi)
+    bo.set_thomas_fermi(l_tf=0.5, site_volume=[12, 16, 24])
+    _start(frame, atv.md.ChargingWork(types, volts), observers=(bo,))
+
+
 def _spring_tether(frame, want):
     tags = frame["atoms"]["tag"]
     frame["atoms"].insert("group_mask", np.where(tags % 3 == 0, 3, 1).astype(np.uint64))
@@ -937,6 +947,7 @@ METHODS = [
     Method("moving-electrodes", _moving_electrodes, _joint_electrodes, frozenset({SYMMETRY}), (*_PAIRS, "ATV_BUILD_MD")),
     Method("widom-mixtures", lambda: replace(three_atoms(), types=np.array([0, 9, 3])), energy_only(_widom_insertion), frozenset({SYMMETRY}), ("ATV_BUILD_MC",)),
     Method("electrode-finite-field", three_atoms, _electrode_finite_field, frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
+    Method("electrode-slab-hardness", polar_water, _electrode_slab_hardness, frozenset({FORCE}), (_FF, "ATV_BUILD_MD")),
     Method("spring-tether", salt, _spring_tether, frozenset({FORCE}), ("ATV_BUILD_MD", _FF)),
     Method("wall-region", three_atoms, lambda frame, want: _start(
         frame, atv.md.FixWallRegion((6, 5, 5), 2.5, "in", 1, 1.5),

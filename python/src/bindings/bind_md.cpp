@@ -1383,6 +1383,18 @@ void bind_md(nb::module_& m)
              "Neutral xy-periodic slab with open z. Width and split in inverse "
              "Å, minimum real radius in Å, dimensionless Gaussian tail. "
              "Includes all electrostatics.")
+        .def("set_thomas_fermi", nb::overload_cast<double, double>(&BO::set_thomas_fermi), nb::arg("l_tf"),
+             nb::arg("site_density"),
+             "Set screening length [Å] and common site density [1/Å³] before MD.set_observer. "
+             "Replaces site volumes. Zero length restores a perfect metal.")
+        .def("set_thomas_fermi", nb::overload_cast<double, std::vector<double>>(&BO::set_thomas_fermi), nb::arg("l_tf"),
+             nb::arg("site_volume"),
+             "Set screening length [Å] and static volumes [Å³] before MD.set_observer. "
+             "Supply one per owned Frame row at build. Electrode volumes must be finite and positive. "
+             "Ion entries are ignored. Replaces the common density. Zero length disables screening.")
+        .def_prop_ro("l_tf", &BO::l_tf, "Thomas–Fermi screening length [Å].")
+        .def_prop_ro("site_density", &BO::site_density, "Common site density [1/Å³], zero with per-site volumes.")
+        .def_prop_ro("site_volume", &BO::site_volume, "Static volumes [Å³] in build order, empty with common density.")
         .def("set_field", &MdHandle::set_electrode_field, nb::arg("Ex"), nb::arg("Ey"), nb::arg("Ez"),
              "Set the uniform field for the charge solve before MD.set_observer (V/Å in metal units). "
              "For the applied force qE also register MD.set_evaluator(atv.md.FixEfield(Ex, Ey, Ez)) once. "
