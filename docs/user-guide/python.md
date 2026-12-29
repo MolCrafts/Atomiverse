@@ -3618,7 +3618,10 @@ order, starting at the first index for like neighbours and at zero otherwise.
 For each pair supply $2N$ angle midpoints in ascending order from 0° to 180°.
 This takes $N^2(N+1)$ rows for like neighbours and $2N^3$ otherwise.
 The linear table convention selects the nearest sample. Both outer half
-intervals include their endpoints. Beyond them the contribution vanishes.
+intervals include their endpoints. A positive leg length outside these
+intervals gives zero contribution. Every leg inside a positive cutoff must
+have positive length. Coincident atoms raise `ValueError` even outside the
+sampled interval or when the centre has no second neighbour.
 Subtracting $10^{-8}$ in length units or degrees before binning assigns
 interior ties to the lower bin.
 

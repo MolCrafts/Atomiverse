@@ -2,10 +2,20 @@
 
 from itertools import product
 
-import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
+from _domains import built, skip_module_unless
+
+skip_module_unless("ATV_BUILD_POTENTIALS")
+
+import atomiverse as atv
+from atomiverse._binding import _cpp
+
+if not hasattr(_cpp._Evaluate, "set_neighbor"):
+    pytest.skip("needs ATV_BUILD_NEIGHBOR", allow_module_level=True)
+
+DRIVERS = [atv.Evaluate] + ([atv.md.MD] if built("ATV_BUILD_MD") else [])
 
 
 def _tables():
@@ -176,21 +186,21 @@ def _frame(labels, xyz):
     return f
 
 
-@pytest.mark.parametrize("driver", [atv.Evaluate, atv.md.MD])
+@pytest.mark.parametrize("driver", DRIVERS)
 @pytest.mark.parametrize("labels,xyz,energy,forces,stress", _PINS)
 def test_run_periodic_triplet(driver, labels, xyz, energy, forces, stress):
     f = _frame(labels, xyz)
     sim = driver(device="cpu", units="metal")
     sim.set_neighbor(atv.neighbor.NeighborList(3.5, 0.3))
     sim.set_evaluator(atv.potentials.pair.ThreeBodyTable({0: "A", 1: "B"}, _tables()))
-    if driver is atv.md.MD:
+    if driver is atv.Evaluate:
+        args = (f,)
+    else:
         sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
         sim.set_thermo(1, keywords=["pe", "press"])
+        args = (f, 0)
     for _ in range(2):
-        if driver is atv.md.MD:
-            sim.run(f, 0)
-        else:
-            sim.run(f)
+        sim.run(*args)
         order = np.argsort(f["atoms"]["tag"])
         actual = np.column_stack([f["atoms"]["f" + axis][order] for axis in "xyz"])
         np.testing.assert_allclose([f.meta["energy"], f.meta["energy_pair"]], energy, rtol=1e-8, atol=0)
