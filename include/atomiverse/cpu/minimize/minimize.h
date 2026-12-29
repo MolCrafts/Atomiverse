@@ -189,9 +189,13 @@ class Minimize : public Driver<ATV::minimizer::Phase>
             }
         }
         if (objective && !has_stress)
+        {
             default_criterion_ = std::make_unique<StressConverged>(*objective);
+        }
         else if (!this->has_convergence_criterion())
+        {
             default_criterion_ = std::make_unique<ForceConverged>();
+        }
         if (default_criterion_)
             this->add_criterion_ref(*default_criterion_);
 
