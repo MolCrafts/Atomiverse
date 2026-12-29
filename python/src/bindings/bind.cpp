@@ -482,6 +482,9 @@ NB_MODULE(_atomiverse, m)
         "set_evaluator", [](EvaluateHandle& self, ATV::cpu::PairSDK& pair) { self.driver.set_evaluator_ref(pair); },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
+        "set_evaluator", [](EvaluateHandle& self, ATV::cpu::PairE3B& pair) { self.driver.set_evaluator_ref(pair); },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::PairLJCutTip4pCut& pair) {
             self.driver.set_evaluator_ref(pair);

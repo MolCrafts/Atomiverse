@@ -407,6 +407,23 @@ void bind_potentials(nb::module_& m)
             "cutoff", [](const Table& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
 
+    using E3B = cpu::PairE3B;
+    nb::class_<E3B>(
+        m, "PairE3B",
+        "Additive E3B water correction for consecutive O,H,H tags. Use preset 2011 or 2015 in real or metal "
+        "units, or give energies, inverse-length decays and lengths in run units. Each O-H must stay within "
+        "bond_bound.")
+        .def(nb::init<int, int, int>(), nb::arg("type_O"), nb::arg("type_H"), nb::arg("preset"))
+        .def(nb::init<int, int, double, double, double, double, double, double, double, double, double, double>(),
+             nb::arg("type_O"), nb::arg("type_H"), nb::arg("ea"), nb::arg("eb"), nb::arg("ec"), nb::arg("e2"),
+             nb::arg("k3"), nb::arg("k2"), nb::arg("rs"), nb::arg("rc3"), nb::arg("rc2"), nb::arg("bond_bound"))
+        .def(
+            "neighbor_cutoff", [](const E3B& pair) { return pair.neighbor_cutoff(); }, "Required reach before skin.")
+        .def_prop_ro("two_body_energy", &E3B::two_body_energy, "Last oxygen pair energy in run units.")
+        .def_prop_ro("donor_energy", &E3B::donor_energy, "Last double donation energy in run units.")
+        .def_prop_ro("chain_energy", &E3B::chain_energy, "Last chain energy in run units.")
+        .def_prop_ro("acceptor_energy", &E3B::acceptor_energy, "Last double acceptance energy in run units.");
+
     using LongWater = cpu::PairLJCutTip4pLong;
     using Weights = std::array<double, 3>;
     nb::class_<LongWater>(m, "PairLJCutTip4pLong",

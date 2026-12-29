@@ -115,6 +115,8 @@ MieCut = _cpp.PairMieCut
 
 #: SDK 9–6 with explicit cross coefficients and optional energy shift.
 SDK = _cpp.PairSDK
+#: Additive explicit three-body water correction for consecutive O,H,H tags.
+E3B = _cpp.PairE3B
 #: Linear energy and force over radius on a squared-distance grid.
 Table = _cpp.PairTable
 
@@ -176,6 +178,7 @@ CoulSoft = _cpp.PairCoulSoft
 Dpd = _cpp.PairDpd
 
 __all__ = [
+    "E3B",
     "SDK",
     "WCA",
     "ZBL",
