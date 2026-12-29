@@ -95,10 +95,10 @@ void BondHarmonic::compute(const LaunchContext& ctx)
     if (invalid_type)
     {
         cache_.clear();
-        throw std::invalid_argument("BondHarmonic: supply K and r0 for every raw bond type "
-                                    "(0 <= type < K.size())");
+        throw std::invalid_argument(
+            "Harmonic stretch: supply a coefficient row for each raw bond type starting at zero");
     }
-    cache_.require_complete(ctx, "BondHarmonic", issue);
+    cache_.require_complete(ctx, "Harmonic stretch", issue);
     if (rebuild)
     {
         cache_.mark_built(ctx);

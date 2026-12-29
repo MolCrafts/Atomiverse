@@ -8,6 +8,7 @@
 ::: ATV::cpu::bias::HarmonicBias
 ::: ATV::cpu::bias::Metadynamics1D
 ::: ATV::cpu::BondFeneExpand
+::: ATV::cpu::BondHarmonic
 ::: ATV::cpu::BondMorse
 ::: ATV::cpu::BondNanotubeStretch
 ::: ATV::cpu::BondTable

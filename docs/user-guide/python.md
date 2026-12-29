@@ -371,7 +371,8 @@ reordering atoms preserves their draws.
 Use `atv.potentials.bond.NanotubeStretch` for the axial elasticity of a
 coarse-grained carbon nanotube. Each bond connects two beads. Supply a row
 for each raw `bonds.type_id`, starting at zero. For one-based types, include
-a valid unused row at index zero.
+a valid unused row at index zero. A missing coefficient row raises
+`ValueError` during evaluation.
 
 - A carbon row `(n, m, r0)` takes two nonnegative integer chiral indices,
   conventionally $n \ge m \ge 0$, with at least one nonzero. The run must
@@ -380,6 +381,12 @@ a valid unused row at index zero.
   length squared. Custom rows alone also work in reduced units.
 - Use finite, positive values for $K$ and for the rest length $r_0$ in run
   length units. You can mix both kinds of row in one table.
+
+For both `bond.NanotubeStretch` and `bond.Harmonic`, supply a flat
+`bonds` block with one row per bond. Frame conversion counts the rows
+owned by each `atomi` to populate the native `num_bond` field. On each
+topology rebuild, the evaluator raises `RuntimeError` if an owned atom's
+count is negative or exceeds `bond_per_atom`, the number of slots per atom.
 
 The carbon model uses the radius $R$ in Å and axial rigidity $A$ in eV/Å
 from the [mesoscopic nanotube model](https://doi.org/10.1103/PhysRevB.71.165417).

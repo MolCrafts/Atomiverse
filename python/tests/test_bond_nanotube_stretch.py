@@ -63,3 +63,13 @@ def test_axial_force_changes_sign_at_equilibrium(row, strain):
 def test_constructor_requires_integral_indices():
     with pytest.raises(TypeError):
         atv.potentials.bond.NanotubeStretch([(2.5, 4, 14.0)])
+
+
+def test_missing_carbon_row_reports_raw_bond_type():
+    frame = _frame([(0, 0, 0), (14, 0, 0)], [0, 0], None, bonds=[(0, 1)])
+    frame.meta["units_style"] = "metal"
+    frame["bonds"].insert("type_id", np.array([1], dtype=np.uint64))
+    driver = atv.Evaluate(device="cpu", units="metal")
+    driver.set_evaluator(atv.potentials.bond.NanotubeStretch([(10, 10, 14.0)]))
+    with pytest.raises(ValueError, match="coefficient row for each raw bond type starting at zero"):
+        driver.run(frame)
