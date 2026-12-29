@@ -1,4 +1,4 @@
-"""Static finite elements (mirrors the ``cpu/finite_element/`` backend dir).
+"""Static finite elements and elastic modes (mirrors the ``cpu/finite_element/`` backend dir).
 
 A ``StaticProblem`` solves ``K u = f`` on a mesh and is assembled from three
 parts, each replaceable on its own::
@@ -15,6 +15,10 @@ parts, each replaceable on its own::
 ``set_weak_form``     ``AxialBar``, ``Elasticity``, ``Conduction``
 ``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``
 ====================  ========================================================
+
+For free vibrations, set the element and elastic weak form on
+``ElasticModes(density)``. Its ``run(frame)`` returns angular frequencies and
+mass-normalized modes without changing the mesh. Held components are zero.
 
 The mesh is a ``molpy.Frame``
 -----------------------------
@@ -55,6 +59,7 @@ require_domain(__name__, "fem")
 
 #: Joins the parts and solves — ``cpu::fem::StaticProblem``.
 StaticProblem = _cpp.StaticProblem
+ElasticModes = _cpp.ElasticModes
 
 #: Elements — ``cpu::fem::Element``.
 LinearSegment = _cpp.LinearSegment
@@ -77,6 +82,7 @@ __all__ = [
     "BandCholesky",
     "Conduction",
     "ConjugateGradient",
+    "ElasticModes",
     "Elasticity",
     "LinearHexahedron",
     "LinearSegment",
