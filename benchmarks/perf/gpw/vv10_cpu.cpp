@@ -1,54 +1,65 @@
 /// @file benchmarks/perf/gpw/vv10_cpu.cpp
-/// @brief Periodic VV10 from total density through the real-space potential.
-/// A simple cubic array of 64 normalized Gaussian sites on a 32³ mesh.
-/// atv_perf run --case gpw.vv10-cpu --threads 16
-/// PySCF 2.15.1 _vv10nlc on the same spectral gradients and 17³ inner images,
-/// including beta once. The bound in Ha covers the finite-image boundary.
+/// @brief One self-consistent periodic PBE + original VV10 energy from the atomic guess.
+/// atv_perf run --case gpw.vv10-cpu --threads 16 --warmup 1 --repeats 3
+/// CP2K 2026.2 offers only revised VV10 for nonlocal dispersion. PySCF 2.15.1
+/// supplies fixed-density checks in the unit tests, not a matched GPW call.
 #include <cmath>
-#include <numeric>
-#include <vector>
+#include <stdexcept>
 
 #include "../core/perf.h"
-#include "atomiverse/cpu/gpw/internal/vdw_df.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/gpw/gpw.h"
+#include "atomiverse/cpu/xc/xc_functional.h"
 
 namespace
 {
+using namespace ATV;
 using namespace atv_perf;
-using namespace ATV::cpu::gpw;
 
-ATV_PERF_CASE(s, {"gpw.vv10-cpu", Backend::cpu, Scope::kernel, "Periodic original VV10 energy and potential", {"grid"}})
+ATV_PERF_CASE(s, {"gpw.vv10-cpu", Backend::cpu, Scope::warm_e2e, "GPW PBE + original VV10, periodic water", {"energy"}})
 {
-    const UniformGrid grid{{32, 32, 32}, {40., 40., 40.}};
-    std::vector<double> rho(grid.npts());
-    for (long i = 0; i < grid.npts(); ++i)
+    constexpr int side = 3;
+    constexpr int atoms = 3 * side * side * side;
+    constexpr double spacing = 3.15; // Å
+    constexpr double edge = side * spacing;
+    cpu::Frame cell(atoms);
+    cell.box = cpu::Box::orthorhombic(edge, edge, edge);
+    for (int i = 0; i < atoms; ++i)
     {
-        double r[3]{};
-        grid.point(i, r);
-        double r2 = 0;
-        for (double x : r)
-        {
-            const double dx = std::remainder(x - 5., 10.);
-            r2 += dx * dx;
-        }
-        rho[i] = std::exp(-1.25 * r2);
+        const int site = i / 3;
+        const int atom = i % 3;
+        cell.span(kAtom_atomic_number)[i] = atom == 0 ? 8 : 1;
+        cell.span(kAtom_x)[i] = spacing * (site / (side * side) + 0.5) + (atom == 0   ? 0.
+                                                                          : atom == 1 ? 0.7586
+                                                                                      : -0.7586);
+        cell.span(kAtom_y)[i] = spacing * (site / side % side + 0.5);
+        cell.span(kAtom_z)[i] = spacing * (site % side + 0.5) + (atom == 0 ? 0. : 0.5043);
     }
-    const double scale = 64 / (grid.weight() * std::accumulate(rho.begin(), rho.end(), 0.));
-    for (double& n : rho)
-        n *= scale;
-    NonlocalVdwOnGrid result;
-    const auto evaluate = [&] { result = nonlocal_vdw_on_grid(grid, rho, ATV::gpw::NonlocalCorrelation::vv10, true); };
-    s.warmup(evaluate);
-    s.measure(1, "call", evaluate);
-    s.check_oracle("energy", result.energy, 0.30936376979337304, 1e-6, 0., "Ha",
-                   "PySCF 2.15.1 _vv10nlc, b=5.9 C=0.0093, 64 sites, 40 Bohr cube, 32^3 grid, M=8");
-    s.metric("energy", result.energy, "Ha");
-    s.metric("grid_points", static_cast<double>(grid.npts()), "count");
-    double error = 0;
-    for (std::size_t i = 0; i < rho.size(); ++i)
-    {
-        error =
-            std::max(error, std::abs(result.v_r.at(i) - result.v_r.at((i + std::size_t{8} * 32 * 32) % rho.size())));
-    }
-    s.check_invariant("translation", error, 1e-10, "Ha", "Equivalent sites one lattice spacing apart");
+    using namespace cpu::gpw;
+    using molrs::Element;
+    GpwDft method{{{Element::O, GaussianBasis(Element::O, "DZVP-MOLOPT-GTH"), GthPotential(Element::O, "GTH-PBE-q6")},
+                   {Element::H, GaussianBasis(Element::H, "DZVP-MOLOPT-GTH"), GthPotential(Element::H, "GTH-PBE-q1")}},
+                  150.,
+                  cpu::xc::XCType::PBE};
+    method.set_grid(1);
+    method.set_convergence(1e-7);
+    method.set_dispersion(ATV::gpw::NonlocalCorrelation::vv10);
+    method.build(cell);
+    const auto call = [&] {
+        auto frame = cell;
+        method.calc_energy(frame);
+    };
+    s.warmup(call);
+    s.measure(1, "call", call);
+    const auto& result = method.last_result();
+    if (!result.converged || !result.vv10_shape || !std::isfinite(result.energy_ha) || result.e_disp == 0.)
+        throw std::runtime_error("GPW VV10 requires a converged energy and nonlocal grid");
+    const double total = result.e_kinetic + result.e_loc_sr + result.e_es + result.e_xc + result.e_disp;
+    s.check_invariant("total_energy", std::abs(total - result.energy_ha), 1e-10, "Ha",
+                      "The final energy includes the published nonlocal term once");
+    s.metric("atoms", atoms, "count");
+    s.metric("scf_iterations", result.iterations, "count");
+    s.metric("energy", result.energy_ha, "Ha");
+    s.metric("dispersion", result.e_disp, "Ha");
 }
 } // namespace

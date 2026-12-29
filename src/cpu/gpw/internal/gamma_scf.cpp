@@ -115,6 +115,7 @@ struct GammaProblem
     const GpwDft& cfg;
     const IonicTerms& ions;
     GpwWorkspace& workspace;
+    NonlocalGrid nonlocal{geometry.grid, nonlocal_correlation(cfg.dispersion())};
     int nb;
     int spins;         ///< Number of spin channels.
     double degeneracy; ///< Electrons per filled orbital.
@@ -256,7 +257,6 @@ double GammaProblem::potential_(const SpinPair& P)
             rho_beta = density_on_grid(P[1]);
     }
     timer.mark("collocate");
-    const auto nonlocal = nonlocal_correlation(cfg.dispersion());
     double e_local = 0.0;
     const auto take = [&](auto& ks) {
         e_local = ks.e_locgrid;
@@ -268,14 +268,14 @@ double GammaProblem::potential_(const SpinPair& P)
     if (spins == 1)
     {
         auto ks = ks_grid_build_rks(geometry.grid, rho, ions.density, ions.local_potential, cfg.xc(), cfg.nonperiodic(),
-                                    nonlocal);
+                                    &nonlocal);
         take(ks);
         workspace.veff = std::move(ks.veff);
     }
     else
     {
         auto ks = ks_grid_build_uks(geometry.grid, rho, rho_beta, ions.density, ions.local_potential, cfg.xc(),
-                                    cfg.nonperiodic(), nonlocal);
+                                    cfg.nonperiodic(), &nonlocal);
         take(ks);
         workspace.veff_a = std::move(ks.veff_a);
         workspace.veff_b = std::move(ks.veff_b);
@@ -372,9 +372,9 @@ void GammaProblem::store_state(const SpinPair& H)
 
 void GammaProblem::add_dispersion(const RealMatrix& P)
 {
-    if (const auto nonlocal = nonlocal_correlation(cfg.dispersion()))
+    if (nonlocal)
     {
-        finish_nonlocal(result, geometry.grid, density_on_grid(P), *nonlocal);
+        nonlocal.finish(result, density_on_grid(P));
         return;
     }
     double dispersion = ions.dispersion;

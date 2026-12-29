@@ -294,6 +294,7 @@ class KpointScf
     const GpwDft& cfg_;
     const IonicTerms& ions_;
     GpwWorkspace& ws_;
+    NonlocalGrid nonlocal_{geometry_.grid, nonlocal_correlation(cfg_.dispersion())};
     KRanks ranks_ = KRanks::world();
     int nb_;
     int nk_;
@@ -539,7 +540,6 @@ CplxMatrix KpointScf::grid_matrix_(int s, int ik, const std::vector<std::vector<
 double KpointScf::build_hamiltonian_(const SpinMatrices& P)
 {
     StageTimer timer("[gpw prof k]", ranks_.rank == 0);
-    const auto nonlocal = nonlocal_correlation(cfg_.dispersion());
     const std::vector<double> rho = density_on_grid_(P[0]);
     const std::vector<double> rho_beta = spins_ == 2 ? density_on_grid_(P[1]) : std::vector<double>{};
     timer.mark("collocate");
@@ -554,14 +554,14 @@ double KpointScf::build_hamiltonian_(const SpinMatrices& P)
     if (spins_ == 1)
     {
         auto ks = ks_grid_build_rks(geometry_.grid, rho, ions_.density, ions_.local_potential, cfg_.xc(),
-                                    /*nonperiodic=*/false, nonlocal);
+                                    /*nonperiodic=*/false, &nonlocal_);
         take(ks);
         ws_.veff = std::move(ks.veff);
     }
     else
     {
         auto ks = ks_grid_build_uks(geometry_.grid, rho, rho_beta, ions_.density, ions_.local_potential, cfg_.xc(),
-                                    /*nonperiodic=*/false, nonlocal);
+                                    /*nonperiodic=*/false, &nonlocal_);
         take(ks);
         ws_.veff_a = std::move(ks.veff_a);
         ws_.veff_b = std::move(ks.veff_b);
@@ -1088,8 +1088,8 @@ void KpointScf::finish_()
         }
         return rho;
     };
-    if (const auto nonlocal = nonlocal_correlation(cfg_.dispersion()))
-        finish_nonlocal(res_, geometry_.grid, total_density(res_.P_k, res_.P_k_beta), *nonlocal);
+    if (nonlocal_)
+        nonlocal_.finish(res_, total_density(res_.P_k, res_.P_k_beta));
     else
     {
         res_.e_disp = ions_.dispersion;

@@ -216,19 +216,19 @@ GpwWorkspace grid_potentials(const GpwGeometry& geometry, const GpwDft& cfg, con
     std::vector<double> v_local;
     const auto n_ion =
         ionic_density(geometry.grid, geometry.atoms, !cfg.nonperiodic(), cfg.local_pp_on_grid() ? &v_local : nullptr);
-    const auto nonlocal = nonlocal_correlation(cfg.dispersion());
+    NonlocalGrid nonlocal(geometry.grid, nonlocal_correlation(cfg.dispersion()));
     GpwWorkspace potentials;
     if (rho.spin_resolved())
     {
         auto ks = ks_grid_build_uks(geometry.grid, rho.channel(0), rho.channel(1), n_ion, v_local, cfg.xc(),
-                                    cfg.nonperiodic(), nonlocal);
+                                    cfg.nonperiodic(), &nonlocal);
         potentials.v_es = std::move(ks.v_es);
         potentials.veff_a = std::move(ks.veff_a);
         potentials.veff_b = std::move(ks.veff_b);
     }
     else
     {
-        auto ks = ks_grid_build_rks(geometry.grid, rho.total(), n_ion, v_local, cfg.xc(), cfg.nonperiodic(), nonlocal);
+        auto ks = ks_grid_build_rks(geometry.grid, rho.total(), n_ion, v_local, cfg.xc(), cfg.nonperiodic(), &nonlocal);
         potentials.v_es = std::move(ks.v_es);
         potentials.veff = std::move(ks.veff);
     }

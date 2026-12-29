@@ -1,5 +1,5 @@
 /// @file tests/cpu/gpw/internal/test_vdw_df.cpp
-/// @brief Unit tests of cpu/gpw/internal/vdw_df.h: `nonlocal_vdw_on_grid`,
+/// @brief Unit tests of cpu/gpw/internal/vdw_df.h: `NonlocalGrid::evaluate`,
 ///        the nonlocal RPS functional: demand, derivative and parallel identities
 ///        on a tiny analytic periodic density. No SCF or external process.
 #include <array>
@@ -36,15 +36,15 @@ TEST(VdwDf, NonlocalVdwOnGridEnergyAgreesAcrossDemandAndThreadWidths)
     {
         SCOPED_TRACE(static_cast<int>(kind));
         atv_test::gpw::set_width(1);
-        const auto energy = nonlocal_vdw_on_grid(grid, rho, kind, false);
-        const auto first = nonlocal_vdw_on_grid(grid, rho, kind, true);
+        const auto energy = internal::NonlocalGrid(grid, kind).evaluate(rho, false);
+        const auto first = internal::NonlocalGrid(grid, kind).evaluate(rho, true);
         EXPECT_TRUE(energy.v_r.empty());
         ASSERT_EQ(first.v_r.size(), rho.size());
         EXPECT_TRUE(std::isfinite(first.energy));
         EXPECT_GT(std::abs(first.energy), 1e-8);
         EXPECT_DOUBLE_EQ(energy.energy, first.energy);
         atv_test::gpw::set_width(8);
-        const auto parallel = nonlocal_vdw_on_grid(grid, rho, kind, true);
+        const auto parallel = internal::NonlocalGrid(grid, kind).evaluate(rho, true);
         EXPECT_DOUBLE_EQ(parallel.energy, first.energy);
         for (std::size_t g = 0; g < rho.size(); ++g)
             EXPECT_DOUBLE_EQ(parallel.v_r[g], first.v_r[g]) << "grid point " << g;
@@ -81,9 +81,9 @@ TEST(VdwDf, NonlocalVdwOnGridPotentialIsEnergyDirectionalDerivative)
     for (const auto kind : {NonlocalCorrelation::vdw_df, NonlocalCorrelation::vdw_df2, NonlocalCorrelation::rvv10})
     {
         SCOPED_TRACE(static_cast<int>(kind));
-        const auto first = nonlocal_vdw_on_grid(grid, rho, kind, true);
-        const double ep = nonlocal_vdw_on_grid(grid, plus, kind, false).energy;
-        const double em = nonlocal_vdw_on_grid(grid, minus, kind, false).energy;
+        const auto first = internal::NonlocalGrid(grid, kind).evaluate(rho, true);
+        const double ep = internal::NonlocalGrid(grid, kind).evaluate(plus, false).energy;
+        const double em = internal::NonlocalGrid(grid, kind).evaluate(minus, false).energy;
         double derivative = 0;
         for (std::size_t g = 0; g < rho.size(); ++g)
             derivative += first.v_r[g] * direction[g] * grid.weight();
@@ -102,8 +102,8 @@ TEST(VdwDf, FinishNonlocalReplacesOnlyTheTrialEnergy)
         result.e_nonlocal = 0.42;
         result.e_disp = 0.25;
         result.energy_ha = -1.75;
-        const auto final = nonlocal_vdw_on_grid(grid, rho, kind, true);
-        internal::finish_nonlocal(result, grid, rho, kind);
+        const auto final = internal::NonlocalGrid(grid, kind).evaluate(rho, true);
+        internal::NonlocalGrid(grid, kind).finish(result, rho);
         EXPECT_NEAR(result.energy_ha, -2 + final.energy, 1e-14);
         EXPECT_DOUBLE_EQ(result.e_disp, final.energy);
         EXPECT_EQ(result.e_nonlocal, 0.42);
