@@ -951,6 +951,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/cisd.cpp
             src/cpu/scf/adc.cpp
             src/cpu/scf/internal/ea_adc.cpp
+            src/cpu/scf/internal/ip_adc2x.cpp
             src/cpu/scf/g0w0.cpp
             src/cpu/scf/rpa.cpp
             src/cpu/scf/bse.cpp

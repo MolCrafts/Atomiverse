@@ -36,6 +36,7 @@
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/ip_adc.h"
+#include "atomiverse/cpu/scf/internal/ip_adc2x.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
@@ -1181,8 +1182,17 @@ IPADC2Result ADC<Method>::cvs_ip_adc2(int n_core, int n_states) const
 }
 
 template <typename Method>
-IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const
+IPADC2Result ADC<Method>::cvs_ip_adc2x(int n_core, int n_states) const
 {
+    if (n_core < 1)
+        throw std::invalid_argument("ADC::cvs_ip_adc2x requires positive n_core");
+    return solve_ip(n_states, n_core, IpOrder::Extended);
+}
+
+template <typename Method>
+IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core, IpOrder order) const
+{
+    const bool extended = order == IpOrder::Extended;
     const Method& mf = *mf_;
     if (!mf.has_result())
         throw std::runtime_error("ADC::ip_adc2: no SCF result — call calc_energy(frame) first");
@@ -1208,6 +1218,7 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const
     // Reuse the bare RHF cache only if the omitted integrals cannot move
     // either MP2 or an eigenvalue by more than 1e-8 Ha.
     using Block = xt::xtensor<double, 4>;
+    Block oovv, coco, ccoo;
     const auto [ovvo, ovoo] = [&]() -> std::pair<Block, Block> {
         const auto* cache = mf.post_hf_coulomb_cache_();
         const double gap = 2 * (eps(n_occ) - eps(n_occ - 1));
@@ -1226,24 +1237,53 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const
                 const double occ = norm2(co);
                 const double vir = norm2(cv);
                 const double delta = *ao * occ * vir;
-                // Both blocks share the (ia|AO pair) half transform.
-                const auto g = ao2mo_cached_ov(*cache, co, cv, C, co);
-                const auto v = xt::view(g, xt::all(), xt::all(), xt::range(n_occ, n_mo), xt::all());
-                const double gnorm = std::sqrt(xt::sum(xt::square(v))());
-                const double error = *ao * occ * std::sqrt(3 * occ * vir) + 3 * delta * (2 * gnorm + delta) / gap;
-                if (error <= 1e-8)
-                    return {v, xt::view(g, xt::all(), xt::all(), xt::range(0, n_occ), xt::all())};
+                if (extended)
+                {
+                    const Matrix cc = xt::view(C, xt::all(), xt::range(0, n_core));
+                    auto ovvo = ao2mo_cached_ov(*cache, co, cv, cv, co);
+                    const double gnorm = std::sqrt(xt::sum(xt::square(ovvo))());
+                    // CVS compression cannot increase the norm. Add the hole
+                    // ladder, two attractions and exchange with ||S||² = 3.
+                    const double error = *ao * occ * std::sqrt(3 * occ * vir) + 3 * delta * (2 * gnorm + delta) / gap +
+                                         *ao * occ * occ + 5 * delta;
+                    if (error <= 1e-8)
+                    {
+                        oovv = ao2mo_cached_ov(*cache, co, co, cv, cv);
+                        coco = ao2mo_cached_ov(*cache, cc, co, cc, co);
+                        ccoo = ao2mo_cached_ov(*cache, cc, cc, co, co);
+                        return {std::move(ovvo), ao2mo_cached_ov(*cache, co, cv, co, cc)};
+                    }
+                }
+                else
+                {
+                    // Both blocks share the (ia|AO pair) half transform.
+                    const auto g = ao2mo_cached_ov(*cache, co, cv, C, co);
+                    const auto v = xt::view(g, xt::all(), xt::all(), xt::range(n_occ, n_mo), xt::all());
+                    const double gnorm = std::sqrt(xt::sum(xt::square(v))());
+                    const double error = *ao * occ * std::sqrt(3 * occ * vir) + 3 * delta * (2 * gnorm + delta) / gap;
+                    if (error <= 1e-8)
+                        return {v, xt::view(g, xt::all(), xt::all(), xt::range(0, n_occ), xt::all())};
+                }
             }
         }
         const auto g = pack.ERI.size() ? ao2mo_full(pack.ERI, C, n_mo) : ao2mo_full(pack.eri_working(), C, n_mo);
-        return {xt::view(g, xt::range(0, n_occ), xt::range(n_occ, n_mo), xt::range(n_occ, n_mo), xt::range(0, n_occ)),
-                xt::view(g, xt::range(0, n_occ), xt::range(n_occ, n_mo), xt::range(0, n_occ), xt::range(0, n_occ))};
+        const auto occ = xt::range(0, n_occ);
+        const auto vir = xt::range(n_occ, n_mo);
+        if (extended)
+        {
+            const auto core = xt::range(0, n_core);
+            oovv = xt::view(g, occ, occ, vir, vir);
+            coco = xt::view(g, core, occ, core, occ);
+            ccoo = xt::view(g, core, core, occ, occ);
+        }
+        return {xt::view(g, occ, vir, vir, occ), xt::view(g, occ, vir, occ, xt::range(0, space.core()))};
     }();
     const auto t2 = mp2_t2_(ovvo, eps);
     const auto Mij = compute_mij_ip_(t2, ovvo, eps, n_occ, n_vir, space.core());
     IPADC2Result out;
     out.e_corr_mp2_ha = mp2_corr_ha_(t2, ovvo, n_occ, n_vir);
-    out.energy_ev = internal::ip_adc_roots(space, Mij, ovoo, eps, n_states);
+    out.energy_ev = extended ? internal::IpAdc2x(space, Mij, eps, ovoo, ovvo, oovv, coco, ccoo).roots(n_states)
+                             : internal::ip_adc_roots(space, Mij, ovoo, eps, n_states);
     for (double& energy : out.energy_ev)
         energy *= units::kHartreeInEv;
     return out;

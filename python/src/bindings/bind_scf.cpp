@@ -1186,7 +1186,12 @@ void bind_scf(nb::module_& m)
         .def("cvs_ip_adc2", &Adc::cvs_ip_adc2, nb::arg("n_core"), nb::arg("n_states") = 1,
              nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest n_states roots with a hole in the lowest "
-             "n_core occupied orbitals.");
+             "n_core occupied orbitals.")
+        .def("cvs_ip_adc2x", &Adc::cvs_ip_adc2x, nb::arg("n_core"), nb::arg("n_states") = 1,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return CVS-IP-ADC(2)-x roots in eV and all-electron MP2 correlation in Ha. "
+             "Select c = n_core lowest occupied orbitals (1 to o) and request 1 to "
+             "c + v*c*(2*o-c) roots including satellites for v virtuals.");
 
     nb::class_<MP3Result>(m, "MP3Result", "Canonical RMP3 energies in Hartree.")
         .def_ro("e_tot", &MP3Result::e_tot)
