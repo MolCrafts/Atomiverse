@@ -1155,7 +1155,9 @@ void bind_potentials(nb::module_& m)
                     req.accuracy = *absolute_force;
                 }
                 else
+                {
                     req.accuracy = *accuracy;
+                }
                 req.cutoff = *cutoff;
                 req.order = order;
                 for (int r = 0; r < 3; ++r)
