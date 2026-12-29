@@ -174,6 +174,54 @@ The nodes of an element follow the order of `element.nodes()`, which is that of
 VTK. A pressure becomes node loads through `element.faces()`: every node of a
 loaded face takes its share of pressure × area.
 
+## Generate a brick mesh and solve for temperature
+
+Use `atv.finite_element.add_brick_mesh(frame, element, counts, lower, upper)`
+to divide an axis-aligned box into uniform cells. Give three positive cell
+counts and two finite corners in x, y, z order. Each upper coordinate must
+exceed the lower one, with enough precision to distinguish adjacent nodes.
+`LinearHexahedron` shares corners and `QuadraticHexahedron` also shares edge
+midpoints. Both strain options of the linear brick give the same mesh.
+
+The call returns `None` and adds positions and connectivity in place. It
+requires both mesh blocks to be absent and preserves atoms, box, metadata
+and other blocks. Select boundaries by coordinate. The generator numbers
+nodes in layers along the axis with the most cells to keep the band solver's
+memory use small.
+
+For steady conduction with constant conductivity and no sources, the
+temperature $T = 10 + 2x + 3y + 5z$ satisfies Laplace's equation. Prescribe it
+on all six faces and solve for the 35 interior temperatures.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+fe = atv.finite_element
+frame = molpy.Frame()
+element = fe.QuadraticHexahedron()
+lower, upper = (1, 2, 3), (5, 11, 19)
+fe.add_brick_mesh(frame, element, (2, 3, 4), lower, upper)
+nodes = frame["nodes"]
+xyz = np.column_stack([nodes[d] for d in "xyz"])
+boundary = np.any((xyz == lower) | (xyz == upper), axis=1)
+exact = 10 + xyz @ [2, 3, 5]
+nodes["temperature"] = np.where(boundary, exact, 0.0)
+nodes["temperature_held"] = boundary.astype(np.int32)
+nodes["temperature_load"] = np.zeros(len(xyz))
+
+problem = fe.StaticProblem(tol=1e-10)
+problem.set_element(element)
+problem.set_weak_form(fe.Conduction(1.0))
+problem.set_linear_solver(fe.BandCholesky())
+assert problem.run(frame) < 1e-10
+np.testing.assert_allclose(frame["nodes"]["temperature"], exact, rtol=1e-8, atol=0)
+```
+
+For the eight-node version, use `fe.LinearHexahedron()` with the default
+strain option. The same boundary conditions leave six interior nodes.
+
 ## Stretch and bend a flat shell
 
 Pair `LinearTriangle` with `ThinShell(youngs_modulus, poisson_ratio, thickness)`

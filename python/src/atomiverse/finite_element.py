@@ -42,6 +42,11 @@ block         column        dtype    content
 ``temperature`` [K] with a heat flow [W] for ``Conduction``. For ``ThinShell`` on xy
 triangles, supply all three displacements with forces and the positive
 derivatives of ``uz``, ``slope_x`` and ``slope_y``, with moments [N m].
+Use ``add_brick_mesh(frame, element, counts, lower, upper)`` to add positions
+and connectivity to a frame without either mesh block. It returns None.
+Give three positive cell counts and increasing bounds in xyz order for a
+uniform box of linear or quadratic hexahedra.
+
 Every column of the chosen weak form is required. Any consistent unit system works.
 
 ``element.faces()`` gives the share of a uniform flux that each node of a face
@@ -68,6 +73,7 @@ from atomiverse._binding import _cpp, require_domain
 require_domain(__name__, "fem")
 
 #: Mesh problems.
+add_brick_mesh = _cpp.add_brick_mesh
 StaticProblem = _cpp.StaticProblem
 ElasticModes = _cpp.ElasticModes
 
@@ -108,4 +114,5 @@ __all__ = [
     "StaticProblem",
     "ThinShell",
     "VolumetricStrain",
+    "add_brick_mesh",
 ]
