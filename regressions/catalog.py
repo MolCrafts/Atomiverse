@@ -135,12 +135,21 @@ def energy_only(energy: Callable[[object], float]):
     return solve
 
 
-def dftb2(boundary: str, sk_set: str = "mio"):
+def dftb2(boundary: str):
     method = atv.semiempirical.DFTB2(
-        getattr(atv.semiempirical.DftbSkSet, sk_set), boundary=getattr(atv.semiempirical.DftbBoundary, boundary)
+        atv.semiempirical.DftbSkSet.mio, boundary=getattr(atv.semiempirical.DftbBoundary, boundary)
     )
     method.set_convergence(1e-11)
     method.set_max_iter(200)
+    return method
+
+
+def dftb2_3ob_periodic():
+    se = atv.semiempirical
+    method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice)
+    method.set_convergence(1e-11)
+    method.set_max_iter(200)
+    method.set_ewald(12.0, 1e-12)
     return method
 
 
@@ -330,7 +339,7 @@ METHODS = [
     Method("pm3", water, evaluator(lambda: atv.semiempirical.PM3()), _ISOLATED, (_SQM,)),
     Method("dftb0", water, evaluator(lambda: atv.semiempirical.DFTB0()), _ISOLATED, (_SQM,)),
     Method("dftb2", water, evaluator(lambda: dftb2("cluster")), _ISOLATED, (_SQM,)),
-    Method("dftb2-3ob-periodic", water_box, evaluator(lambda: dftb2("lattice", "threeob")), _CRYSTAL - {SIZE}, (_SQM,)),
+    Method("dftb2-3ob-periodic", water_box, evaluator(dftb2_3ob_periodic), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb3", water, evaluator(dftb3), _ISOLATED, (_SQM,)),
     Method("gfn0", water, evaluator(lambda: atv.semiempirical.GFN0()), _ISOLATED, (_SQM,)),

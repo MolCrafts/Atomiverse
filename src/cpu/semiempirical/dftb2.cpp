@@ -191,9 +191,13 @@ void DFTB2::reset_predictor() { workspace_->recorded = workspace_->next = 0; }
 void DFTB2::prepare_neighbor_cell(const Frame& frame) const
 {
     if (!workspace_->gamma_3ob)
+    {
         workspace_->prepare_spin(frame);
+    }
     else
+    {
         workspace_->gamma_3ob->prepare_cell(frame.box);
+    }
 }
 
 void DFTB2::build_on(Runtime& rt)

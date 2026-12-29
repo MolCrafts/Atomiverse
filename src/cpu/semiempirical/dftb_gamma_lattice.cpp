@@ -254,9 +254,13 @@ void GammaLattice::refresh_points(const double* x, const double* y, const double
     const double real_cutoff = real_cutoff_;
     const double* u_eV = u_.data();
     if (volume_ == 0. && u_.empty())
+    {
         prepare_cell(box); // First point-charge refresh is the build.
+    }
     else if (!same_cell(box))
+    {
         throw std::logic_error("GammaLattice: rebuild after changing the cell");
+    }
     const double volume = volume_;
     std::copy_n(x, n, x_.begin());
     std::copy_n(y, n, y_.begin());
