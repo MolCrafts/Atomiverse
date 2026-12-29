@@ -1,7 +1,11 @@
 /// @brief Joint charge/LJ windows for a two-site neutral solute in a periodic liquid.
 /// atv_perf run --case sampling.solvation-windows-cpu --threads 1 --warmup 1 --repeats 5
 /// 50,653 sites, density 0.8, cutoff 2.5 sigma, skin 0.3 sigma.
-/// Six charge and seven LJ grid points share (0, 1), with two snapshots per source.
+/// Six charge and seven LJ grid points share (0, 1). Two frames per source give 24 snapshots.
+/// AMD EPYC 9655, one active thread each, one-minute load 185–202. Best of five
+/// alternating warm runs (native --repeats 1 per round) for 12 states at 300 K:
+/// atv.sampling.solvation_windows consumed in full 1.050552 s, native Evaluate 0.891927 s,
+/// OpenMM 8.6.1.dev-b399af4 CPU 1.850615 s (masked hard term and one cross group).
 #include "../core/perf.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/group_mask.h"
