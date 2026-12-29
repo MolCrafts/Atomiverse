@@ -5,13 +5,13 @@ This page is **install and run** only. For Driver / Component vocabulary see
 [Core concepts](concepts.md); for theory and literature numbers see the
 [Tutorial](../tutorial/).
 
-Requires **C++20** and **CMake ≥ 3.18**.
+Requires **C++20** and **CMake ≥ 3.25**.
 
 ## 1. Dependencies
 
 | Need | Why |
 |---|---|
-| C++20 compiler + CMake ≥ 3.18 | build |
+| C++20 compiler + CMake ≥ 3.25 | build |
 | BLAS/LAPACK (OpenBLAS) | dense linear algebra in SCF |
 | Rust toolchain | molpy's CXX bridge (`molcxx`) is built via corrosion |
 | FFTW3 *(optional)* | plane-wave DFT / k-space (`ATV_BUILD_PW`) |
@@ -25,7 +25,7 @@ Requires **C++20** and **CMake ≥ 3.18**.
 | `ATV_BUILD_PW` | Plane-wave DFT (needs FFTW3) |
 | `ATV_BUILD_GPW` | GPW DFT (needs HF + PW) |
 | `ATV_BUILD_CUDA` | CUDA backend |
-| `ATV_BUILD_HIP` | HIP backend (requires ROCm and CMake ≥ 3.25) |
+| `ATV_BUILD_HIP` | HIP backend (requires ROCm) |
 | `ATV_BUILD_EXAMPLES` | example programs under `examples/` |
 | `ATV_BUILD_TESTS` | unit test suite |
 

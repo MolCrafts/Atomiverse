@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.18)
+cmake_minimum_required(VERSION 3.25)
 
 # Single source of truth for the release version. python/pyproject.toml and
 # python/src/atomiverse/__init__.py must match it; the Python native-install
@@ -27,7 +27,6 @@ if(ATV_BUILD_CUDA AND ATV_BUILD_HIP)
     message(FATAL_ERROR "ATV_BUILD_CUDA and ATV_BUILD_HIP are mutually exclusive")
 endif()
 if(ATV_BUILD_HIP)
-    cmake_minimum_required(VERSION 3.25)
     enable_language(HIP)
     set(CMAKE_HIP_STANDARD 20)
     set(CMAKE_HIP_STANDARD_REQUIRED ON)
@@ -171,36 +170,42 @@ endif()
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/deps")
 
 # ── Dependencies ──
+# Archives of one commit: a clone would fetch the whole history into every build tree.
 
 include(FetchContent)
 FetchContent_Declare(
     xtl
-    GIT_REPOSITORY https://github.com/xtensor-stack/xtl.git
-    GIT_TAG c52350e283b98e5d69dbc50726925a1f8e16c57c # 0.8.2
+    URL
+        https://github.com/xtensor-stack/xtl/archive/c52350e283b98e5d69dbc50726925a1f8e16c57c.tar.gz # 0.8.2
+    URL_HASH SHA256=dc659dacad0edcd263d994027b0e397768d6f951a65991b4357f4dd11414648d
     SYSTEM
 )
 FetchContent_Declare(
     xtensor
-    GIT_REPOSITORY https://github.com/xtensor-stack/xtensor.git
-    GIT_TAG f115228a7fc277b9be1bef34572831f8fd53ac73 # 0.27.1
+    URL
+        https://github.com/xtensor-stack/xtensor/archive/f115228a7fc277b9be1bef34572831f8fd53ac73.tar.gz # 0.27.1
+    URL_HASH SHA256=fad3c8e944bb6e1f1909c291aeb6f7bd3859055e2783bca9acd50c3b74d40880
     SYSTEM
 )
 FetchContent_Declare(
     xtensor-blas
-    GIT_REPOSITORY https://github.com/xtensor-stack/xtensor-blas.git
-    GIT_TAG 836a8047413eb64ce8e034ab6ab7ce1608562bfc # 0.23.0
+    URL
+        https://github.com/xtensor-stack/xtensor-blas/archive/836a8047413eb64ce8e034ab6ab7ce1608562bfc.tar.gz # 0.23.0
+    URL_HASH SHA256=316ed75e7424607ff4d8d6f62f81eb1aaa4dddf17e21c69177444c5da32a3069
     SYSTEM
 )
 FetchContent_Declare(
     spdlog
-    GIT_REPOSITORY https://github.com/gabime/spdlog.git
-    GIT_TAG 79524ddd08a4ec981b7fea76afd08ee05f83755d # v1.17.0
+    URL
+        https://github.com/gabime/spdlog/archive/79524ddd08a4ec981b7fea76afd08ee05f83755d.tar.gz # v1.17.0
+    URL_HASH SHA256=c6dee844e35a54cc80e3ab76aae2310763e0b49c7397549dfa4d4657d9737138
     SYSTEM
 )
 FetchContent_Declare(
     xsimd
-    GIT_REPOSITORY https://github.com/xtensor-stack/xsimd.git
-    GIT_TAG e88a72831858123924f7118f345dfe5d70d95991 # 14.3.0
+    URL
+        https://github.com/xtensor-stack/xsimd/archive/e88a72831858123924f7118f345dfe5d70d95991.tar.gz # 14.3.0
+    URL_HASH SHA256=9b9f6d92f4502d7d60861282deee7b5d3e2ea84ed29aceaa02d7e25f1c01de89
     SYSTEM
 )
 set(SPDLOG_INSTALL ON CACHE BOOL "Install public C++ dependency" FORCE)
@@ -1626,8 +1631,9 @@ endif()
 if(ATV_BUILD_MOLPY)
     FetchContent_Declare(
         Corrosion
-        GIT_REPOSITORY https://github.com/corrosion-rs/corrosion
-        GIT_TAG 1499b14e4906a2890f5cee1547c8848db261753d # v0.6.1
+        URL
+            https://github.com/corrosion-rs/corrosion/archive/1499b14e4906a2890f5cee1547c8848db261753d.tar.gz # v0.6.1
+        URL_HASH SHA256=68556a48c0b00264565e158935dc3f1e7656f06e9a2837fd49612f41dbac7ab8
     )
     FetchContent_MakeAvailable(Corrosion)
     # The molpy repository ships its C++ bridge in molcxx/.
@@ -1961,8 +1967,9 @@ if(ATV_BUILD_TESTS OR (ATV_BUILD_BENCHMARKS AND ATV_BUILD_MD AND ATV_BUILD_IO))
 
     FetchContent_Declare(
         googletest
-        GIT_REPOSITORY https://github.com/google/googletest.git
-        GIT_TAG 52eb8108c5bdec04579160ae17225d66034bd723 # v1.17.0
+        URL
+            https://github.com/google/googletest/archive/52eb8108c5bdec04579160ae17225d66034bd723.tar.gz # v1.17.0
+        URL_HASH SHA256=745c55415660044610f7fcd3af7a6420d5de16a7dbb9ebfe2e131275676232be
         SYSTEM
     )
     FetchContent_MakeAvailable(googletest)
@@ -1972,9 +1979,9 @@ if(ATV_BUILD_TESTS OR ATV_BUILD_BENCHMARKS)
     # atv_perf reads its own results back to compare them.
     FetchContent_Declare(
         nlohmann_json
-        GIT_REPOSITORY https://github.com/nlohmann/json.git
-        GIT_TAG 55f93686c01528224f448c19128836e7df245f72 # v3.12.0
-        GIT_SHALLOW TRUE
+        URL
+            https://github.com/nlohmann/json/archive/55f93686c01528224f448c19128836e7df245f72.tar.gz # v3.12.0
+        URL_HASH SHA256=67f4cdd9ca930c9c1e130af4a437c7fc98fab77a2846fc2d2a14b4943831f8ef
         SYSTEM
     )
     FetchContent_MakeAvailable(nlohmann_json)

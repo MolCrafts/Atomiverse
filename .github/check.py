@@ -146,6 +146,16 @@ def tool_path(env: dict[str, str]) -> dict[str, str]:
     return env
 
 
+def share_rust(tree: Path) -> Path:
+    """Compile the Rust side of molpy once for all build trees: its sources are the same (molpy_cache)."""
+    tree.mkdir(parents=True, exist_ok=True)
+    if os.name == "posix" and not (tree / "cargo").exists():
+        shared = molpy_cache() / "cargo"
+        shared.mkdir(parents=True, exist_ok=True)
+        (tree / "cargo").symlink_to(shared)
+    return tree
+
+
 built: set[str] = set()
 
 
@@ -210,6 +220,7 @@ def native(kind: str = "cpu") -> Path:
     defines = configuration(kind)
     from atomiverse.cli.build import build_env, build_wheel_command
 
+    share_rust(build / "cmake")
     shutil.rmtree(build / "dist", ignore_errors=True)
     command = build_wheel_command(ROOT / "python", build, defines, python=str(PYTHON))
     run(*command, env=tool_path(build_env(jobs())))
@@ -353,7 +364,7 @@ def check_tidy_diff() -> None:
 
 def cpp_build(kind: str, **extra: str) -> Path:
     """Compile the C++ library and its unit tests, without the Python package."""
-    tree = WORK / kind / "cmake"
+    tree = share_rust(WORK / kind / "cmake")
     off = dict.fromkeys(("ATV_BUILD_PYTHON", "ATV_BUILD_EXAMPLES", "ATV_BUILD_BENCHMARKS"), "OFF")
     defines = configuration(kind) | off | extra
     options = [f"-D{name}={value}" for name, value in defines.items()]
