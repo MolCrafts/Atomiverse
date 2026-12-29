@@ -27,7 +27,8 @@ inline void check_operators(const PublishedSi& potential)
         data.projectors[1].l != 0 || data.projectors[2].l != 1)
         throw std::runtime_error("published projector radial/l ordering");
     const auto overlap = [&](int a, int b) {
-        const auto x = data.projectors[a].beta, y = data.projectors[b].beta;
+        const auto x = data.projectors[a].beta;
+        const auto y = data.projectors[b].beta;
         const auto n = std::min(x.size(), y.size());
         if (n != PublishedSi::projector_points || n >= data.radius.size())
             throw std::runtime_error("projector must be the declared exact prefix");
@@ -61,8 +62,9 @@ inline void check_operators(const PublishedSi& potential)
             got += data.coupling[i * 3 + j] * measured[j];
         near(got, action[i], 3e-11, "nonlocal radial action [Ha]");
     }
-    const std::array<Real, 5> radius = {0, Real(.2), Real(.44), Real(1), Real(20)};
-    std::array<Real, 5> value{}, derivative{};
+    const std::array<Real, 5> radius = {0, Real{.2}, Real{.44}, Real{1}, Real{20}};
+    std::array<Real, 5> value{};
+    std::array<Real, 5> derivative{};
     potential.local_r(radius, value, derivative);
     near(value[0], PublishedSi::c1 - 4 * std::sqrt(2 / std::numbers::pi) / PublishedSi::rloc, 1e-13,
          "local smooth origin [Ha]");
@@ -73,7 +75,8 @@ inline void check_operators(const PublishedSi& potential)
     {
         constexpr Real step = 1e-5;
         const std::array<Real, 2> displaced = {radius[i] - step, radius[i] + step};
-        std::array<Real, 2> values{}, slopes{};
+        std::array<Real, 2> values{};
+        std::array<Real, 2> slopes{};
         potential.local_r(displaced, values, slopes);
         near(derivative[i], (values[1] - values[0]) / (2 * step), 2e-7, "local analytic derivative [Ha/Bohr]");
     }

@@ -16,9 +16,7 @@
 
 #include <string>
 
-namespace ATV
-{
-namespace app
+namespace ATV::app
 {
 
 /// @brief Embeds CPython and runs one script as `__main__`.
@@ -43,5 +41,4 @@ class PythonHost
     char** argv_;
 };
 
-} // namespace app
-} // namespace ATV
+} // namespace ATV::app
