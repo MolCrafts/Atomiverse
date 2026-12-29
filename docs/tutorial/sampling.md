@@ -1359,6 +1359,110 @@ derivative can be nonzero. At λ = 1 use p ≥ 1 and avoid overlapping sites.
 For an isothermal free energy, average dU/dλ within each equilibrium
 window at the same temperature and integrate those means over λ externally.
 
+### Two-leg absolute solvation windows
+
+Use `atv.sampling.solvation_windows` on fixed-volume equilibrium samples to
+measure all target energies and both coupling derivatives for each snapshot.
+For a neutral solute S in solvent W, the Hamiltonian is
+
+$$
+U(x;c,l)=U_{SS}(x)+U_{WW}(x)+\sum_{i\in S,j\in W}[C(c)+L(l)].
+$$
+
+Both couplings describe appearance. Descending grids decouple charges first,
+then sterics, $(1,1)\to(0,1)\to(0,0)$. Ascending grids visit the exact
+reverse path. The join has one stream of samples. At equal standard states
+with identical internal Hamiltonians the hydration free energy in this model
+is $G(1,1)-G(0,0)=-\Delta G_{\rm decouple}$. A single snapshot energy
+difference does not estimate this quantity.
+
+For raw minimum-image distance $r<r_c$, set
+$D_b=r^6+\alpha_b\sigma_b^6(1-b)^{p_b}$ for $b=c,l$,
+$t=\sigma_l^6/D_l$ and $t_c=(\sigma_l/r_c)^6$. The shifted Beutler laws
+(Beutler et al., *Chem. Phys. Lett.* **222**, 529, 1994) are
+
+$$
+C=c K q_iq_j(D_c^{-1/6}-1/r_c),\qquad
+L=4l\epsilon(t^2-t-t_c^2+t_c).
+$$
+
+Here $K$ is the run's Coulomb constant and $\sigma_l$ is `sigma`. Each
+intragroup pair uses both laws at unit coupling and contributes to neither
+partial. For $b v(D_b)$ the partial is
+$v-b v'\alpha_b\sigma_b^6p_b(1-b)^{p_b-1}$ and the force on $i$ is
+$-6 b r^4 v'(\mathbf r_i-\mathbf r_j)$. Zero coupling can leave a nonzero
+partial. One neighbor walk evaluates the fixed terms once and the cross
+terms at each target, with work proportional to the accepted intragroup
+pairs plus the number of cross pairs times the number of states.
+
+Supply uniform positive parameters in run units and a neighbor list covering
+the cutoff. The dimensionless `alpha` and `power` pairs are ordered charge,
+LJ and default to (0.5, 0.5) and (2, 2). Powers must be at least one.
+Use a fixed box with periodic face heights at least twice the cutoff, unique
+atom tags, unchanged charges and atom order, and uint64 `group_mask`
+values 1 (solute) and 2 (solvent). Both groups must be present. Coincident
+sites are singular at the hard endpoint. This direct cutoff model excludes
+bonded topology, special pair exclusions, switching, tails and reciprocal
+terms.
+
+This small example reuses a geometry to show the record layout. For an
+estimate, replace each stream with samples equilibrated at its source state.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+atv.units.annotate(frame, "real")
+frame.box = molpy.Box.cube(30)
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
+atoms.insert("type_id", np.zeros(4, dtype=np.uint32))
+atoms.insert("mass", np.full(4, 12.0))
+atoms.insert("charge", np.array([0.45, -0.45, -0.32, 0.32]))
+atoms.insert("group_mask", np.array([1, 1, 2, 2], dtype=np.uint64))
+atoms.insert("x", np.array([1.0, 4.4, 28.3, 29.4]))
+atoms.insert("y", np.array([2.5, 3.1, 4.9, 8.3]))
+atoms.insert("z", np.array([3.0, 3.6, 4.5, 3.9]))
+frame["atoms"] = atoms
+windows = [[(i, frame)] for i in range(5)]
+records = list(
+    atv.sampling.solvation_windows(
+        atv.neighbor.NeighborList(8, 0.3),
+        windows,
+        charge_grid=(1, 0.4, 0),
+        lj_grid=(1, 0.65, 0),
+        epsilon=0.5,
+        sigma=3,
+        sigma_c=2.8,
+        cutoff=8,
+        temperature=300,
+        units="real",
+    )
+)
+u_kn = np.column_stack([r["solvation"]["u"] for r in records])
+N_k = np.bincount([r.meta["source_index"] for r in records], minlength=5)
+```
+
+Use strictly monotone grids including both endpoints in the same direction.
+Supply one iterable of (ID, Frame) pairs per state, in path order. IDs are
+integers or nonempty strings unique within a source. Each yielded copy
+preserves step and trajectory metadata and contains the source forces
+(`fx`, `fy`, `fz`) in input order. Metadata includes `source_index`,
+`sample_id`, `direction`, `temperature`, `units_style` and `thermal_energy`.
+The `solvation` block lists `state`, `c`, `l`, `ss`, `ww`, `sw`, `energy`,
+`dU_dc`, `dU_dl` and `u` for every target. Energies and partials here are
+in kcal/mol and $u=U/(k_BT)$ is dimensionless.
+
+For external MBAR analysis use the target-by-sample matrix and source
+counts above. For BAR take signed target differences of reduced potentials
+on each adjacent pair of ensembles. For TI use each sample's source row,
+average the partials per source, then integrate $\langle U_c\rangle dc$
+and $\langle U_l\rangle dl$ separately. Keep both partials at the join,
+one for each tangent. Reversal flips the signed increments and leaves the
+partials at each state unchanged.
+
 ## Measure switching work
 
 Call `switching_work` once per trajectory. For $K$ switches, pass $K+1$

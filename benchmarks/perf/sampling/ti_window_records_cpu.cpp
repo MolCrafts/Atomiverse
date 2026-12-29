@@ -11,9 +11,10 @@
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 
+#include "window_liquid.h"
+
 #include <array>
 #include <cmath>
-#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -28,10 +29,7 @@ ATV_PERF_CASE(s, {"sampling.ti-window-records-cpu",
                   "Soft-core energy and coupling derivative at liquid density",
                   {"lj", "coul"}})
 {
-    constexpr int side = 37;
-    constexpr int n = side * side * side;
-    constexpr double spacing = 120.0 / side;
-    const double sigma = spacing * std::cbrt(0.8);
+    const double sigma = window_liquid::spacing * std::cbrt(0.8);
     const double cutoff = 2.5 * sigma;
     constexpr int windows = 12;
     constexpr int per_window = 8;
@@ -40,25 +38,8 @@ ATV_PERF_CASE(s, {"sampling.ti-window-records-cpu",
     frames.reserve(snapshots);
     for (int id = 0; id < snapshots; ++id)
     {
-        auto& frame = frames.emplace_back(n);
-        frame.box = cpu::Box::cubic(side * spacing);
-        for (int i = 0; i < n; ++i)
-        {
-            frame.span(kAtom_tag)[i] = i;
-            frame.span(kAtom_mass)[i] = 12;
-            frame.span(kAtom_type)[i] = 0;
-            frame.span(kAtom_charge)[i] = i == n - 1 ? 0 : (i % 2 ? .5 : -.5);
-            // Reproducible jitter on a 1/2048 nm grid, exact in single precision.
-            auto coordinate = [&](int axis, int cell) {
-                auto h = static_cast<std::uint32_t>(i + 1 + n * (3 * id + axis)) * 2654435761U;
-                h = (h ^ (h >> 16)) * 2246822519U;
-                const double x = spacing * (cell + .5) + .15 * (h / 2147483648. - 1);
-                return std::round(x * 204.8) / 204.8;
-            };
-            frame.span(kAtom_x)[i] = coordinate(0, i % side);
-            frame.span(kAtom_y)[i] = coordinate(1, i / side % side);
-            frame.span(kAtom_z)[i] = coordinate(2, i / side / side);
-        }
+        auto& frame = frames.emplace_back(window_liquid::n);
+        window_liquid::fill(frame, id);
     }
 
     auto measure = [&](auto pair, double reference) {

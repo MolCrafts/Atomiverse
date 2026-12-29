@@ -134,6 +134,7 @@ montecarlo.semigrand-transmutation,sampling/semigrand-transmutation
 scf.sf-tda,excited-states/spin-flip-tda-tddft
 scf.sf-tdhf,excited-states/spin-flip-tda-tddft
 potentials.adp,force-fields/angular-dependent-potential-adp
+potentials.solvation-windows,sampling/mbar-absolute-solvation-bar-campaigns
 potentials.ti-window-records,sampling/soft-core-λ-ti-du-dλ
 pw.paw,dft/gapw-paw-uspp
 scf.local-cc,post-hf/open-shell-df-f12-local-cc

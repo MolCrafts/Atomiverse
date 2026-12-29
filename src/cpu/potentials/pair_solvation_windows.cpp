@@ -78,6 +78,7 @@ void PairSolvationWindows::compute(const LaunchContext& ctx)
     const int* mask = f.span(kAtomGroupMask);
     const StorageReal* charge = f.span(kAtom_charge);
     double net = 0;
+    double magnitude = 0;
     int solute = 0;
     for (int i = 0; i < f.nlocal(); ++i)
     {
@@ -87,9 +88,10 @@ void PairSolvationWindows::compute(const LaunchContext& ctx)
         {
             ++solute;
             net += charge[i];
+            magnitude += std::abs(charge[i]);
         }
     }
-    if (solute == 0 || solute == f.nlocal() || !(std::abs(net) <= 1e-10))
+    if (solute == 0 || solute == f.nlocal() || !std::isfinite(magnitude) || !(std::abs(net) <= 1e-10 * magnitude))
         throw std::invalid_argument("Supply a neutral solute and nonempty solvent via atoms.group_mask");
     if (ctx.runtime.md.chunk_forces && device::max_team() > 1 &&
         static_cast<std::size_t>(device::max_team()) * md::PairRowPartition::kChunksPerThread >

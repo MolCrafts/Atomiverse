@@ -169,6 +169,30 @@ def classical(cutoff: float | None, *terms: Callable[[], object]):
     return solve
 
 
+def _solvation_pair():
+    system = polar_water().doubled([2.6, 1.4, 1.9])
+    masks = np.repeat(np.array([1, 2], dtype=np.uint64), 3)
+    return replace(system, columns={**system.columns, "group_mask": masks})
+
+
+def _solvation_windows(frame, want):
+    (result,) = atv.sampling.solvation_windows(
+        atv.neighbor.NeighborList(8, 0.3),
+        [[], [(0, frame)], [], []],
+        charge_grid=(1, 0.4, 0),
+        lj_grid=(1, 0),
+        epsilon=0.01,
+        sigma=0.8,
+        sigma_c=1.2,
+        cutoff=8,
+        temperature=300,
+        units="metal",
+    )
+    frame.meta["energy"] = result["solvation"]["energy"][1]
+    if FORCE in want:
+        frame["atoms"] = result["atoms"]
+
+
 def _ti_window(frame, want):
     term = atv.potentials.pair.CoulSoft(8, 3, p=2, lambda_=0.68)
     windows = [("water", term.lambda_, 300, [(0, frame)])]
@@ -1160,6 +1184,7 @@ METHODS = [
         6.166772,
         lambda: atv.potentials.pair.E3B(0, 1, *(e / 96.48533212331002 for e in (150, -1005, 1880, 453000)), 1.907, 4.872, 5.0, 5.2, 5.2, 0.966772),
     ), frozenset({FORCE, STRESS, SYMMETRY}), _PAIRS),
+    Method("solvation-windows", _solvation_pair, _solvation_windows, frozenset({FORCE, SYMMETRY}), (*_PAIRS, "ATV_BUILD_EVALUATE")),
     Method("ti-window-records", polar_water, _ti_window, frozenset({SIZE}), _PAIRS),
     Method("tip4p", tip4p_pair, classical(12.3, lambda: atv.potentials.pair.LJCutTip4pCut(0, 1, 0.15, 0.9572, 1.8242, 0.0067, 3.154, 12.0)), frozenset({FORCE, SYMMETRY}), _PAIRS),
     Method("born-solvent-gbn2", polar_water, classical(12.0, lambda: atv.potentials.GbN2([1.5, 1.2], [1.061039, 1.425952], [0.867814, 0.788440], [0.876635, 0.798699], [0.387882, 0.437334], atv.potentials.GbN2.Mode.CutoffNonPeriodic, 12.0)), _ISOLATED, _PAIRS),

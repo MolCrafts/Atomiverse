@@ -67,7 +67,7 @@ def test_solvation_windows_against_reference(reverse):
         pins = pins[:, ::-1]
     records = _measure(
         [samples] * 5,
-        charge_grid=(1, 0.4, 0) if not reverse else (0, 0.4, 1),
+        charge_grid=(0, 0.4, 1) if reverse else (1, 0.4, 0),
         lj_grid=(0, 0.65, 1) if reverse else (1, 0.65, 0),
     )
     assert len(records) == 20
@@ -89,3 +89,97 @@ def test_solvation_windows_against_reference(reverse):
             assert np.all(actual[:, [4, 6, 7]] == 0) and np.ptp(block["u"]) == 0
         assert frames[index].meta["energy"] == -99 and "fx" not in frames[index]["atoms"]
         assert "solvation" not in frames[index]
+
+
+@pytest.mark.parametrize(
+    "param, value",
+    [
+        ("charge_grid", []),
+        ("charge_grid", (1, 0.6, 0.6, 0)),
+        ("charge_grid", (1, 0.2, 0.4, 0)),
+        ("charge_grid", (0, 1)),
+        ("lj_grid", (0.9, 0.65, 0)),
+        ("lj_grid", (1, np.nan, 0)),
+        ("lj_grid", (1, 0.1)),
+        ("power", (1, 0.5)),
+        ("alpha", (np.inf, 1)),
+        ("temperature", 0),
+    ],
+)
+def test_solvation_windows_reject_invalid_parameter(param, value):
+    with pytest.raises(ValueError, match=r"grids|coefficients|temperature"):
+        _measure([[(0, _frame())]] * 5, **{param: value})
+
+
+@pytest.mark.parametrize("field", ["tag", "charge", "group_mask"])
+def test_solvation_windows_require_fields(field):
+    frame = _frame()
+    del frame["atoms"][field]
+    with pytest.raises(ValueError, match=field):
+        _measure([[(0, frame)]] * 5)
+
+
+@pytest.mark.parametrize("mask", [[1, 1, 1, 1], [2, 2, 2, 2], [1, 2, 2, 2], [1, 1, 2, 3], [0, 1, 2, 2]])
+def test_solvation_windows_reject_invalid_partition(mask):
+    frame = _frame()
+    frame["atoms"]["group_mask"] = np.array(mask, np.uint64)
+    with pytest.raises(ValueError, match="group_mask"):
+        _measure([[(0, frame)]] * 5)
+
+
+@pytest.mark.parametrize("change", ["charge", "group_mask", "units", "box", "duplicate"])
+def test_solvation_windows_keep_hamiltonian_and_identity_fixed(change):
+    second = _frame()
+    match = "changed"
+    if change == "group_mask":
+        second["atoms"][change] = np.array([2, 2, 1, 1], np.uint64)
+    elif change == "charge":
+        second["atoms"][change] = np.zeros(4)
+    elif change == "units":
+        second.meta["units_style"] = "metal"
+        match = "unit style"
+    elif change == "box":
+        second.box = molpy.Box.cube(32)
+    else:
+        match = "duplicate"
+    with pytest.raises(ValueError, match=match):
+        _measure([[(0, _frame()), (int(change != "duplicate"), second)]] * 5)
+
+
+def test_solvation_windows_require_covering_neighbor():
+    samples = [[(0, _frame())]] * 5
+    with pytest.raises(TypeError, match="NeighborList"):
+        _measure(samples, neighbor=None)
+    with pytest.raises((ValueError, RuntimeError), match=r"cutoff|NeighborList"):
+        _measure(samples, neighbor=atv.neighbor.NeighborList(7, 0.1))
+
+
+def test_solvation_windows_reject_overlap_even_at_decoupled_source():
+    frame = _frame()
+    for axis in "xyz":
+        values = frame["atoms"][axis].copy()
+        values[2] = values[0]
+        frame["atoms"][axis] = values
+    with pytest.raises(RuntimeError, match="singular"):
+        _measure([[], [], [], [], [(1, frame)]])
+
+
+def test_solvation_windows_reject_bonded_topology():
+    frame = _frame()
+    frame["bonds"] = molpy.Block({"atomi": np.array([1], np.uint64), "atomj": np.array([3], np.uint64)})
+    with pytest.raises(ValueError, match="bonded"):
+        _measure([[(0, frame)]] * 5)
+
+
+@pytest.mark.parametrize("count", [4, 6])
+def test_solvation_windows_require_one_stream_per_state(count):
+    with pytest.raises(ValueError, match="zip"):
+        _measure([[]] * count)
+
+
+@pytest.mark.parametrize("bad", [np.inf, np.nan])
+def test_solvation_windows_reject_nonfinite_charges(bad):
+    frame = _frame()
+    frame["atoms"]["charge"][2] = bad
+    with pytest.raises((ValueError, RuntimeError), match="finite"):
+        _measure([[(0, frame)]] * 5)
