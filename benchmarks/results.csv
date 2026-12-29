@@ -120,7 +120,7 @@ scf.cis-gradient,cpu,48 atoms,8,,,PySCF 3.3992,,1.72,,2026-12-27
 scf.counterpoise,cpu,,,,,PySCF,,13.16,,2026-12-28
 scf.cvs-eom-ip-ccsd,cpu,,,,,PySCF,,2.71,,2026-12-28
 scf.delta-scf,cpu,28 atoms,,,,PySCF 2.15.1,,2.90,,2026-12-27
-scf.df-uccsd,cpu,"Triplet O2 + H2O, 5 atoms, 52 spherical def2-SVP orbitals, def2-universal-jkfit",1,AMD EPYC 9655 96-Core Processor,12.3949,PySCF 2.15.1,22.2946,1.80,d6c490a98,2026-12-29
+scf.df-uccsd,cpu,"Triplet O2 + H2O, 5 atoms, 52 spherical def2-SVP orbitals, def2-universal-jkfit",1,AMD EPYC 9655 96-Core Processor,13.4706,PySCF 2.15.1,21.9364,1.63,32801a4aa,2026-12-29
 scf.ea-adc2,cpu,102 AOs,,,,PySCF,,3.97,,2026-12-27
 scf.ee-adc2,cpu,,,,,PySCF,,1.57,,2026-12-27
 scf.eom-ip-ea-ccsd,cpu,,,,,PySCF,,1.35,,2026-12-28
