@@ -5,8 +5,7 @@ from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-import pytest
-from catalog import FORCE, method, needs
+from catalog import FORCE, Case, cases, method
 from systems import System, argon_crystal, water
 
 
@@ -32,13 +31,17 @@ def _phonon(system):
 
 
 @dataclass(frozen=True)
-class Curvature:
+class Curvature(Case):
     name: str
     system: Callable[[], System]
     hessian: Callable[[System], np.ndarray]
     forces: str  # the row of the catalogue with the same energy
     extra: tuple[str, ...]  # Hessian requirements in addition to those of the force calculation
     error: float  # [eV/Å²]
+
+    @property
+    def needs(self) -> tuple[str, ...]:
+        return (*method(self.forces).needs, *self.extra)
 
 
 ROWS = [
@@ -49,27 +52,25 @@ ROWS = [
 ]
 
 
-@pytest.mark.parametrize(
-    "row", [pytest.param(r, id=r.name, marks=needs(*method(r.forces).needs, *r.extra)) for r in ROWS]
-)
-def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row, baseline):
+@cases("row", ROWS)
+def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row, baseline, check):
     system, solve = row.system(), method(row.forces)
     n = len(system.numbers)
     hessian = np.reshape(row.hessian(system), (3 * n, 3 * n))
-    np.testing.assert_allclose(hessian, hessian.T, rtol=0, atol=row.error)
+    check("asymmetry", abs(hessian - hessian.T), row.error, "eV/A^2")
 
     direction = np.random.default_rng(19).normal(size=(n, 3))
     direction /= np.linalg.norm(direction)
     step = 1e-3 * direction
     slope = (solve(system.moved(step), FORCE).forces - solve(system.moved(-step), FORCE).forces) / 2e-3
-    np.testing.assert_allclose(hessian @ direction.ravel(), -slope.ravel(), rtol=0, atol=row.error)
+    check("slope", abs(hessian @ direction.ravel() + slope.ravel()), row.error, "eV/A^2")
 
     # A shift of the whole system changes no force: the acoustic sum rule.
     shifts = np.tile(np.eye(3), (n, 1))
-    np.testing.assert_allclose(hessian @ shifts, 0, atol=row.error * np.sqrt(n))
+    check("shift", abs(hessian @ shifts), row.error * np.sqrt(n), "eV/A^2")
     if system.cell is None:
         # A turn takes the forces with it, at rest or not.
         start = baseline(solve) if row.system is solve.system else solve(system, FORCE)
-        for axis in np.eye(3):
+        for name, axis in zip("xyz", np.eye(3), strict=True):
             turned = hessian @ np.cross(axis, system.xyz).ravel()
-            np.testing.assert_allclose(turned, -np.cross(axis, start.forces).ravel(), rtol=0, atol=2 * row.error)
+            check(f"turn_{name}", abs(turned + np.cross(axis, start.forces).ravel()), 2 * row.error, "eV/A")

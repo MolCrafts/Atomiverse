@@ -1,12 +1,13 @@
-"""Every method that the regressions check, one row each.
+"""Every method that the regressions check, one row each, and what a row is.
 
 A test file states one principle and loops over the rows that claim it. To put
-a new method under test, add a row to ``METHODS``; no test file changes.
+a new method under test, add a row to ``METHODS`` and its name to ``suite.csv``;
+no test file changes.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 import atomiverse as atv
@@ -37,6 +38,21 @@ from systems import (
 FORCE, STRESS, SYMMETRY, SIZE = "force", "stress", "symmetry", "size"
 HARTREE = 27.211386245988  # [eV]
 _DOMAIN = {flag: module for module, (flag, _) in DOMAINS.items()}
+_AREA = {"ATV_BUILD_HF": "scf", "ATV_BUILD_MC": "montecarlo"}  # where the Python module has another name
+CASES: set[str] = set()  # every case that a test file registered
+
+
+class Case:
+    """What all rows share: a ``name`` and the ``ATV_BUILD_*`` flags it ``needs``."""
+
+    name: str
+    needs: tuple[str, ...]
+
+    @property
+    def id(self) -> str:
+        """AREA.NAME, where the area is the Python module that the first flag builds."""
+        flag = self.needs[0]
+        return f"{_AREA.get(flag, flag.removeprefix('ATV_BUILD_').lower())}.{self.name}"
 
 
 @dataclass(frozen=True)
@@ -49,7 +65,7 @@ class State:
 
 
 @dataclass(frozen=True)
-class Method:
+class Method(Case):
     name: str
     system: Callable[[], System]
     solve: Callable[[object, set], None]  # (frame, what is wanted of FORCE, STRESS)
@@ -229,6 +245,17 @@ def _displacement_field(frame, want):
     _start(frame, field)
 
 
+def _electrode_finite_field(frame, want):
+    # Only the applied field contributes energy here, so check symmetry at fixed geometry.
+    field = (0.08, -0.03, 0.12)
+    frame["atoms"].insert("charge", np.zeros(len(frame["atoms"]["x"])))
+    bo = atv.md.ConstPotBO(1.2)
+    bo.add_electrode(0, 0.0)
+    bo.set_neutrality("electrodes")
+    bo.set_field(*field)
+    _start(frame, atv.md.FixEfield(*field), units="lj", observers=(bo,))
+
+
 def _tied_atoms(frame, want):
     """Springs from the atoms to points of a stretched bar along x."""
     nodes, elements = molpy.Block(), molpy.Block()
@@ -270,6 +297,21 @@ def _gpw(dispersion=None):
     return method
 
 
+def switching_work(frame, _want):
+    """At fixed geometry U(0) = 0, so work and the final potential share all derivatives."""
+    window = atv.perturbation.SoftCorePerturbation(
+        atv.potentials.pair.LJSoft(0.0104, 3.4, _SOFT_CUT, p=1),
+        atv.neighbor.NeighborList(_SOFT_CUT, 0.3),
+        units="metal",
+    )
+    frames = (frame.copy(), frame.copy(), frame)
+    for step, snapshot in enumerate(frames):
+        snapshot.meta["trajectory_id"] = "frozen"
+        snapshot.meta["step"] = step
+    result = window.switching_work(frames, (0, 0.125, 0.125, 0.5))
+    frame.meta["energy"] = result.total_work
+
+
 # The minimum of the pair energy at half coupling: a pair that crosses the cutoff there feels no force.
 _SOFT_CUT = 1.75 ** (1 / 6) * 3.4
 # J. Tersoff, Phys. Rev. B 38, 9902 (1988), the set Si(C).
@@ -292,6 +334,10 @@ METHODS = [
         lambda: atv.potentials.angle.Harmonic([0.0, 2.5], [0.0, 1.95]),
         lambda: atv.potentials.dihedral.Fourier([[], [atv.potentials.dihedral.TorsionTerm(0.06, 3, 0.0), atv.potentials.dihedral.TorsionTerm(0.02, 1, 0.0)]]),
     ), _ISOLATED, _PAIRS),
+    Method("nanotube-stretch", lambda: System(
+        np.full(3, 6), np.array([[3., 5., 6.], [16.5, 7., 9.], [30., 8., 10.]]),
+        cell=np.diag([72., 80., 96.]), units="metal", topology={"bonds": np.array([[0, 1], [1, 2]])},
+    ), classical(18., lambda: atv.potentials.bond.NanotubeStretch([(32., 14.), (10, 10, 14.)])), _CRYSTAL, _PAIRS),
     Method("molecule", charged_chain, classical(
         12.0,
         lambda: atv.potentials.pair.LJCut(0.005, 3.3, 12.0, s12=0, s13=0, s14=0.5),
@@ -299,6 +345,7 @@ METHODS = [
     ), _ISOLATED, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
     Method("soft-core", argon, classical(_SOFT_CUT, lambda: atv.potentials.pair.LJSoft(0.0104, 3.4, _SOFT_CUT, lambda_=0.5)), _CRYSTAL, _PAIRS),
+    Method("switching-work", argon, switching_work, _CRYSTAL, _PAIRS),
     *(
         Method(name, argon, classical(8.5, term), _CRYSTAL, _PAIRS)
         for name, term in {
@@ -333,6 +380,7 @@ METHODS = [
     Method("born-solvent-obc1", polar_water, classical(None, lambda: atv.potentials.GbObc1([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald-slab", salt_film, classical(5.0, lambda: atv.potentials.pair.Buck(1000.0, 0.3, 0.0, 5.0), lambda: atv.longrange.Ewald2D(0.7, 5.0)), frozenset({FORCE, SYMMETRY, SIZE}), _PAIRS),
     Method("displacement-field", salt, _displacement_field, frozenset({FORCE, SYMMETRY}), (_FF, "ATV_BUILD_MD")),
+    Method("electrode-finite-field", three_atoms, _electrode_finite_field, frozenset({SYMMETRY}), (_FF, "ATV_BUILD_MD")),
     Method("atoms-on-a-solid", three_atoms, _tied_atoms, frozenset({FORCE}), (_FF, "ATV_BUILD_MD", "ATV_BUILD_FEM")),
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),
@@ -385,7 +433,13 @@ def method(name: str) -> Method:
     return next(m for m in METHODS if m.name == name)
 
 
+def cases(argument: str, rows: Iterable[Case]):
+    """Parametrize a test over ``rows`` and register them."""
+    rows = list(rows)
+    CASES.update(row.id for row in rows)
+    return pytest.mark.parametrize(argument, [pytest.param(row, id=row.id, marks=needs(*row.needs)) for row in rows])
+
+
 def claiming(principle: str):
     """Parametrize a test over the methods that claim ``principle``."""
-    rows = [pytest.param(m, id=m.name, marks=needs(*m.needs)) for m in METHODS if principle in m.claims]
-    return pytest.mark.parametrize("method", rows)
+    return cases("method", (m for m in METHODS if principle in m.claims))
