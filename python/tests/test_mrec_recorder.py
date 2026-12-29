@@ -21,6 +21,7 @@ import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
+from _precision import motion_tolerance, tolerance
 from atomiverse._binding import _cpp, extension_available
 
 # The recorders are bound with the MD driver (ATV_BUILD_MD).
@@ -267,12 +268,37 @@ class TestMrecRecorderCuda:
         gpu_steps, gpu_time, gpu_frames = _read_all(gpu_path)
         assert cpu_steps == gpu_steps == [0, 1, 2]
         assert cpu_time == pytest.approx(gpu_time)
-        # FP64 device tier: only integrator/reduction rounding differs.
-        atol = 1e-9
+        # FP64: only integrator/reduction rounding differs. In FP32 also the
+        # LJ terms of the six neighbours at 5 Å, read from rounded coordinates.
+        s6 = (3.4 / 5.0) ** 6
+        slope = 6 * 24 * 0.0104 * (2 * s6 + 1) * s6 / 5.0
+        curvature = 6 * 4 * 0.0104 * (156 * s6 + 42) * s6 / 5.0**2
+        speed = max(np.abs(cpu_frames[-1]["atoms"][k]).max() for k in ("vx", "vy", "vz"))
+        dx, dv = motion_tolerance(
+            "cuda",
+            2,
+            _DT,
+            stiffness=curvature,
+            force=slope,
+            mass=39.948,
+            extent=20.0,
+            speed=speed,
+        )
+        df = curvature * dx + tolerance("cuda", 0.0, curvature * 20.0 + slope)
+        # Sums over the 64 atoms, whose errors are independent: the energy
+        # moves with the force, the virial with force * r and the kinetic
+        # energy with m v dv.
+        du = 8 * (slope * dx + tolerance("cuda", 0.0, slope * 20.0))
+        dw = 8 * 5.0 * df
+        dk = 8 * 39.948 * speed * (dv + tolerance("cuda", 0.0, speed, "integration"))
+        bounds = {"x": dx, "v": dv, "f": df, "energy": du, "energy_pair": du, "kinetic": dk, "stress": dw}
+        bounds |= {"mass": tolerance("cuda", 0.0, 39.948, "integration"), "charge": tolerance("cuda", 0.0, 0.1)}
+        bounds = {key: max(1e-9, bound) for key, bound in bounds.items()}
         for a, b in zip(cpu_frames, gpu_frames, strict=True):
             for col in _INT_COLUMNS:
                 np.testing.assert_array_equal(a["atoms"][col], b["atoms"][col], col)
             for col in _FLOAT_COLUMNS:
+                atol = bounds[col if col in ("mass", "charge") else "x" if col in "xyz" else col[0]]
                 np.testing.assert_allclose(a["atoms"][col], b["atoms"][col], rtol=0, atol=atol, err_msg=col)
             np.testing.assert_allclose(a.box.matrix, b.box.matrix, rtol=0, atol=0)
             # The per-term breakdown matches too: LJ is all pair energy.
@@ -281,7 +307,7 @@ class TestMrecRecorderCuda:
                     np.asarray(a.meta[key], dtype=np.float64),
                     np.asarray(b.meta[key], dtype=np.float64),
                     rtol=0,
-                    atol=atol,
+                    atol=bounds[key],
                     err_msg=key,
                 )
 
@@ -352,6 +378,11 @@ def _state_after(device: str, steps: int) -> molpy.Frame:
     return frame
 
 
+#: Two CUDA runs give the same bits; step 0 compares the stored coordinates of
+#: the 20 Å cell, rounded in an FP32 build, with the FP64 ones of the input.
+_CUDA_ATOL: float = tolerance("cuda", 1e-9, 0.5 * 20.0, "integration") if _HAS_CUDA_MD else 1e-9
+
+
 def _assert_frame_is(recorded: molpy.Frame, oracle: molpy.Frame, atol: float) -> None:
     for col in ("x", "y", "z", "vx", "vy", "vz"):
         np.testing.assert_allclose(
@@ -397,9 +428,9 @@ class TestMrecRecorderLammpsSteps:
         steps, time, frames = _read_all(path)
         assert steps == [0, 2, 4, 6, 8]
         assert time == pytest.approx([s * _DT for s in steps])
-        _assert_oracle_separates_steps("cuda", 1e-9)
+        _assert_oracle_separates_steps("cuda", _CUDA_ATOL)
         for step, fr in zip(steps, frames, strict=True):
-            _assert_frame_is(fr, _state_after("cuda", step), 1e-9)
+            _assert_frame_is(fr, _state_after("cuda", step), _CUDA_ATOL)
 
 
 # ── Lossless backpressure (CUDA) ─────────────────────────────────────────
@@ -433,9 +464,9 @@ class TestMrecRecorderCudaLossless:
         steps, time, frames = _read_all(path)
         assert steps == list(range(n_steps + 1))
         assert time == pytest.approx([s * _DT for s in steps])
-        _assert_oracle_separates_steps("cuda", 1e-9)
+        _assert_oracle_separates_steps("cuda", _CUDA_ATOL)
         for step, fr in zip(steps, frames, strict=True):
-            _assert_frame_is(fr, _state_after("cuda", step), 1e-9)
+            _assert_frame_is(fr, _state_after("cuda", step), _CUDA_ATOL)
         status = MrecFile(Path(path)).status()
         assert status["state"] == "succeeded"
         assert status["frames_written"] == n_steps + 1
@@ -500,4 +531,4 @@ class TestMrecRecorderCudaLossless:
         steps, _, frames = _read_all(path)
         assert steps == list(range(n_steps + 1))
         for step, fr in zip(steps, frames, strict=True):
-            _assert_frame_is(fr, _state_after("cuda", step), 1e-9)
+            _assert_frame_is(fr, _state_after("cuda", step), _CUDA_ATOL)

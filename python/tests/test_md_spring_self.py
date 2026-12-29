@@ -5,6 +5,7 @@ import gc
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from _precision import tolerance
 
 skip_module_unless("ATV_BUILD_MD")
 
@@ -76,4 +77,6 @@ def test_run_keeps_temporary_across_crossing(argon_frame, n_atoms, device):
     sim.run(argon_frame, 0)
     sim.run(argon_frame, 1)
     assert argon_frame["atoms"]["ix"][0] == 1
-    assert argon_frame["atoms"]["fx"][0] == pytest.approx(-0.02)
+    # F = -k (x - x0) with k = 1, from positions of up to one box edge.
+    bound = tolerance(device, 2e-8, 2 * edge, "integration")
+    assert argon_frame["atoms"]["fx"][0] == pytest.approx(-0.02, abs=bound)

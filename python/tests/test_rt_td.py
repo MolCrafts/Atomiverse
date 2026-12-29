@@ -3,6 +3,7 @@
 import atomiverse as atv
 import numpy as np
 import pytest
+from _precision import tolerance
 from atomiverse._binding import _cpp, extension_available
 
 
@@ -48,10 +49,12 @@ def test_rt_td(prefix, frozen):
     if prefix == "Cuda":
         cpu = atv.scf.RTTDHF(atv.scf.RHF("STO-3G"), *pulse).run(frame)
         assert frame.meta["energy"] == pytest.approx(energy, rel=1e-9)
+        # The density follows the rounded bond of 0.74 Å: P = 1 / (1 + S), |dP/dR| < 1 / Å.
+        bound = tolerance("cuda", 1e-10, 0.74, "integration")
         for actual, expected in zip(samples, cpu.samples, strict=True):
             assert actual.time == expected.time
-            assert actual.dipole == pytest.approx(expected.dipole, rel=1e-9, abs=1e-10)
-            assert actual.density == pytest.approx(expected.density, rel=1e-9, abs=1e-10)
+            assert actual.dipole == pytest.approx(expected.dipole, rel=1e-9, abs=bound)
+            assert actual.density == pytest.approx(expected.density, rel=1e-9, abs=bound)
             assert actual.electrons == pytest.approx(expected.electrons, abs=1e-10)
             assert actual.hermiticity <= 1e-11
             assert actual.idempotency <= 1e-9

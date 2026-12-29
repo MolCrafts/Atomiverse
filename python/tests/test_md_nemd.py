@@ -22,6 +22,7 @@ import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from _precision import motion_tolerance, tolerance
 
 skip_module_unless("ATV_BUILD_MD")
 
@@ -421,12 +422,14 @@ class TestGearPC:
         sim.set_integrator(second)
         frame = _rock_salt(_SPACING, jitter=0.25, temperature=1800.0, seed=5)
         sim.run(frame, 20)
-        assert _constrained_temperature(frame, "kinetic") == pytest.approx(1000.0, rel=1e-12)
+        # The projection scales every velocity: v^2 rounds twice.
+        rel = tolerance(device, 1e-12, 2, "integration")
+        assert _constrained_temperature(frame, "kinetic") == pytest.approx(1000.0, rel=rel)
         assert second.constraint_drift > 0.0
         assert first.constraint_drift == 0.0
 
     @staticmethod
-    def _assert_same_state(a: molpy.Frame, b: molpy.Frame, atol: float) -> None:
+    def _assert_same_state(a: molpy.Frame, b: molpy.Frame, atol_x: float, atol_v: float) -> None:
         """Positions (minimum image in the cubic cell) and velocities."""
 
         def cols(frame: molpy.Frame, keys: tuple[str, ...]) -> np.ndarray:
@@ -435,8 +438,40 @@ class TestGearPC:
         edge = _SIDE * _SPACING
         dx = cols(a, ("x", "y", "z")) - cols(b, ("x", "y", "z"))
         dx -= edge * np.round(dx / edge)
-        np.testing.assert_allclose(dx, 0.0, rtol=0, atol=atol)
-        np.testing.assert_allclose(cols(a, ("vx", "vy", "vz")), cols(b, ("vx", "vy", "vz")), rtol=0, atol=atol)
+        np.testing.assert_allclose(dx, 0.0, rtol=0, atol=atol_x)
+        np.testing.assert_allclose(cols(a, ("vx", "vy", "vz")), cols(b, ("vx", "vy", "vz")), rtol=0, atol=atol_v)
+
+    @staticmethod
+    def _rounding_bounds(device: str, frame: molpy.Frame, steps: int) -> tuple[float, float, float]:
+        """Bounds of positions [Å], velocities [Å/ps] and ξ between runs whose forces
+        round differently (another device, another pair orientation); zero in
+        FP64. An ion has six neighbours at the spacing r: the Born repulsion
+        b exp((s - r)/rho) and the bare Coulomb term give the slopes and
+        curvatures. ξ integrates (sum F^2 - k_B T D) / Q with Q = 1, D the
+        Laplacian of the energy, to which only the Born term adds.
+        """
+        r, rho = _SPACING, 0.317
+        born = 0.2109630 * math.exp((2.755 - r) / rho)
+        slope = born / rho + _COULOMB_EV_A / r**2
+        curvature = born / rho**2 + 2 * _COULOMB_EV_A / r**3
+        mass = _MASS_NA * _MVV2E
+        dx, dv = motion_tolerance(
+            device,
+            steps,
+            _DT,
+            stiffness=6 * curvature,
+            force=6 * slope,
+            mass=mass,
+            extent=_SIDE * r,
+            speed=max(np.abs(np.asarray(frame["atoms"][k])).max() for k in ("vx", "vy", "vz")),
+        )
+        extent = _SIDE * r
+        force = np.linalg.norm([np.asarray(frame["atoms"][k]) for k in ("fx", "fy", "fz")])
+        df = 6 * curvature * dx + tolerance(device, 0.0, 6 * (curvature * extent + slope))
+        laplacian = math.sqrt(_N) * 6 * born / rho**3 * (dx + tolerance(device, 0.0, extent))
+        laplacian += tolerance(device, 0.0, _N * 6 * born / rho**2)
+        dxi = steps * _DT * (2 * force * df + _BOLTZ * 1000.0 * laplacian)
+        return dx, dv, dxi
 
     def _configurational_md(self, device: str) -> tuple[MD, GearPC]:
         gear = GearPC(_DT, ConfigurationalThermostat(1000.0, 1.0), device=device)
@@ -455,7 +490,7 @@ class TestGearPC:
         sim2, gear2 = self._configurational_md(device)
         sim2.run(chunked, 40)
         sim2.run(chunked, 40)
-        self._assert_same_state(chunked, once, 1e-10)
+        self._assert_same_state(chunked, once, 1e-10, 1e-10)
         assert gear2.xi == pytest.approx(gear.xi, rel=1e-10)
 
     @pytest.mark.parametrize("device", _DEVICES)
@@ -477,8 +512,10 @@ class TestGearPC:
         sim.run(frame, 40)
         sim2, gear2 = self._configurational_md(device)
         sim2.run(fresh, 40)
-        self._assert_same_state(frame, fresh, 1e-10)
-        assert gear.xi == pytest.approx(gear2.xi, rel=1e-10)
+        # An edited velocity keeps the neighbour list, a new MD builds its own.
+        dx, dv, dxi = self._rounding_bounds(device, frame, 40)
+        self._assert_same_state(frame, fresh, max(1e-10, dx), max(1e-10, dv))
+        assert gear.xi == pytest.approx(gear2.xi, rel=1e-10, abs=max(1e-12, dxi))
 
     @pytest.mark.parametrize("device", _DEVICES)
     def test_another_frame_starts_an_independent_simulation(self, device: str) -> None:
@@ -493,13 +530,13 @@ class TestGearPC:
         sim.run(other, 40)
         sim2, gear2 = self._configurational_md(device)
         sim2.run(fresh, 40)
-        self._assert_same_state(other, fresh, 1e-10)
+        self._assert_same_state(other, fresh, 1e-10, 1e-10)
         assert gear.xi == pytest.approx(gear2.xi, rel=1e-10)
 
     @pytest.mark.skipif(not _HAS_CUDA_MD, reason="needs ATV_BUILD_CUDA")
     def test_two_runs_agree_between_devices(self) -> None:
         """Two consecutive 100-step runs from one melt give the same ξ and
-        trajectory on the CPU and on CUDA (FP64)."""
+        trajectory on the CPU and on CUDA."""
         frames, xi = {}, {}
         for device in ("cpu", "cuda"):
             frame = _rock_salt(_SPACING, jitter=0.25, temperature=1500.0, seed=7)
@@ -507,8 +544,9 @@ class TestGearPC:
             sim.run(frame, 100)
             sim.run(frame, 100)
             frames[device], xi[device] = frame, gear.xi
-        self._assert_same_state(frames["cuda"], frames["cpu"], 1e-8)
-        assert xi["cuda"] == pytest.approx(xi["cpu"], rel=1e-8)
+        dx, dv, dxi = self._rounding_bounds("cuda", frames["cpu"], 200)
+        self._assert_same_state(frames["cuda"], frames["cpu"], max(1e-8, dx), max(1e-8, dv))
+        assert xi["cuda"] == pytest.approx(xi["cpu"], rel=1e-8, abs=max(1e-12, dxi))
 
     def test_a_second_thermostat_beside_gear_is_refused(self) -> None:
         """GearPC thermostats inside its own step; another thermostat would

@@ -35,6 +35,7 @@ import molpy
 import numpy as np
 import pytest
 from _domains import needs, skip_module_unless
+from _precision import tolerance
 from atomiverse._binding import _cpp
 
 skip_module_unless("ATV_BUILD_MINIMIZER")
@@ -210,9 +211,8 @@ def test_cg_minimizes_dimer_to_rmin(replace_fixed: bool) -> None:
     assert "force_converged" in result.stop_reason
 
 
-@pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"])
-def test_lbfgs_keeps_stationary_dimer_at_roundoff(device) -> None:
-    """A dimer at its exact minimum stays there."""
+def _stationary_dimer(device: str, criterion: ForceConverged) -> tuple[Minimize, molpy.Frame]:
+    """A dimer whose bond pulls as hard as its LJ term pushes."""
     frame = _dimer_frame(1.0, 20.0)
     frame.meta["units_style"] = "metal"
     frame["atoms"].insert("type_id", np.ones(2, dtype=np.uint32))
@@ -222,19 +222,32 @@ def test_lbfgs_keeps_stationary_dimer_at_roundoff(device) -> None:
     frame["bonds"] = bonds
     opt = Minimize(device=device, units="metal")
     opt.set_optimizer(LBFGS(memory=5, alpha0=1.0, max_ls=40))
-    opt.add_criterion(ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
+    opt.add_criterion(criterion)
     opt.set_neighbor(NeighborList(1.5, 0.3))
     opt.set_evaluator(LJCut(1.0, (19 / 40) ** (1 / 6), 1.5, s12=1.0))
     opt.set_evaluator(BondHarmonic([57 / 200], [2.0]))
+    return opt, frame
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"])
+def test_lbfgs_keeps_stationary_dimer_at_roundoff(device) -> None:
+    """A dimer at its exact minimum stays there."""
+    # The LJ terms at r = 1 cancel the pull of the bond: their magnitudes set
+    # what a rounded force and energy can resolve.
+    s6 = 19 / 40
+    force_bound = tolerance(device, 1e-9, 24 * s6 * (2 * s6 + 1) + 57 / 100)
+    energy_terms = 4 * s6 * (s6 + 1) + 57 / 200
+    etol = tolerance(device, 1e-13, energy_terms)
+    opt, frame = _stationary_dimer(device, ForceConverged(force_bound, force_bound, 1e-9, 1e-9, etol))
 
     result = opt.run(frame, 250)
     assert result.converged and result.stop_reason == "force_converged"
     assert result.iterations == 2
-    assert abs(frame.meta["energy"] + 0.5526520394549912) <= 1e-12
+    assert abs(frame.meta["energy"] + 0.5526520394549912) <= tolerance(device, 1e-12, energy_terms)
     for axis in "xyz":
         np.testing.assert_array_equal(frame["atoms"][axis], [0, int(axis == "x")])
         force = np.asarray(frame["atoms"]["f" + axis])
-        assert np.isfinite(force).all() and np.max(np.abs(force)) <= 1e-9
+        assert np.isfinite(force).all() and np.max(np.abs(force)) <= force_bound
 
 
 def test_rejected_fixed_cg_keeps_lbfgs_dispatchable() -> None:
@@ -248,6 +261,11 @@ def test_rejected_fixed_cg_keeps_lbfgs_dispatchable() -> None:
 
 
 if hasattr(_cpp, "_CudaMinimize"):
+
+    def test_cuda_lbfgs_names_a_tolerance_below_roundoff() -> None:
+        opt, frame = _stationary_dimer("cuda", ForceConverged(1e-20, 1e-20, 1e-9, 1e-9, 1e-30))
+        with pytest.raises(RuntimeError, match="above the rounding of the forces"):
+            opt.run(frame, 250)
 
     def test_cuda_optimizer_registration() -> None:
         from atomiverse.minimizer import SteepestDescent

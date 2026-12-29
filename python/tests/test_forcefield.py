@@ -16,6 +16,7 @@ import math
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from _precision import tolerance
 
 skip_module_unless("ATV_BUILD_MD")
 
@@ -240,9 +241,16 @@ def test_compile_torsion_cuda_matches_cpu(style, coefficients, reflect):
         np.testing.assert_array_equal(np.asarray(atoms["tag"])[order], np.sort(tags))
         forces.append(np.column_stack([atoms[k] for k in ("fx", "fy", "fz")])[order])
 
-    for key in ("energy", "stress"):
-        np.testing.assert_allclose(actual.meta[key], reference.meta[key], rtol=1e-9, equal_nan=False)
-    np.testing.assert_allclose(forces[1], forces[0], rtol=1e-9, equal_nan=False)
+    # A coordinate below 8 Å rounds, and turns a bond of at least 0.9 Å. The
+    # torsion k cos(n phi) has derivatives k n and k n^2.
+    turn = 8 / 0.9
+    amplitude = sum(abs(v) for name, v in coefficients.items() if name.startswith("k"))
+    order = 4 if style == "opls" else 3
+    energy_bound = tolerance("cuda", 0.0, amplitude * order * turn)
+    force_bound = tolerance("cuda", 0.0, amplitude * order**2 * turn / 0.9)
+    for key, bound in (("energy", energy_bound), ("stress", force_bound)):
+        np.testing.assert_allclose(actual.meta[key], reference.meta[key], rtol=1e-9, atol=bound, equal_nan=False)
+    np.testing.assert_allclose(forces[1], forces[0], rtol=1e-9, atol=force_bound, equal_nan=False)
 
 
 def test_compile_rejects_charmm_pair_weight():

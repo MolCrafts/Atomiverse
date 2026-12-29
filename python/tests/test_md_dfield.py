@@ -5,6 +5,7 @@ import gc
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from _precision import tolerance
 
 skip_module_unless("ATV_BUILD_MD")
 
@@ -63,7 +64,9 @@ def test_run_unwraps_crossing_charge(device, argon_frame, n_atoms):
     sim.set_evaluator(field)
     sim.run(argon_frame, 1)
     assert max(argon_frame["atoms"]["iz"]) == 1
-    assert field.last_Pz == pytest.approx((initial + 4 * n_atoms) / 6.8**3, abs=1e-12)
+    # Each unwrapped z reaches two box edges; the roundings of the atoms add in quadrature.
+    bound = tolerance(device, 1e-12, np.sqrt(n_atoms) * 2 * 6.8 / 6.8**3, "integration")
+    assert field.last_Pz == pytest.approx((initial + 4 * n_atoms) / 6.8**3, abs=bound)
 
 
 def test_run_after_other_borrower_is_destroyed(device, argon_frame, n_atoms):
