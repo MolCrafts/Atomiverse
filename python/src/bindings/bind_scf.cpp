@@ -1448,6 +1448,8 @@ void bind_scf(nb::module_& m)
                            "(-HOMO) and EA (+LUMO) are in eV. Check converged before use.")
         .def_ro("qp_energy_ha", &G0W0Result::qp_energy_ha)
         .def_ro("mf_energy_ha", &G0W0Result::mf_energy_ha)
+        .def_ro("z_factors", &G0W0Result::z_factors,
+                "Dimensionless Z at RHF energies in MO order, or None for nonlinear roots.")
         .def_ro("n_occ", &G0W0Result::n_occ)
         .def_ro("converged", &G0W0Result::converged)
         .def_ro("gap_ev", &G0W0Result::gap_ev)
@@ -1455,12 +1457,17 @@ void bind_scf(nb::module_& m)
         .def_ro("ea_ev", &G0W0Result::ea_ev);
     nb::class_<SpectralGW>(m, "G0W0", "Spectral G0W0 with direct-RPA screening on RHF.")
         .def(
-            "__init__", [](SpectralGW* self, MethodHandle<RHF>& reference) { new (self) SpectralGW(reference.method); },
-            nb::arg("rhf"), nb::keep_alive<1, 2>())
+            "__init__",
+            [](SpectralGW* self, MethodHandle<RHF>& reference, bool linearized) {
+                new (self) SpectralGW(reference.method, linearized);
+            },
+            nb::arg("rhf"), nb::arg("linearized") = false, nb::keep_alive<1, 2>())
+        .def_prop_ro("linearized", &SpectralGW::linearized)
         .def("run", &SpectralGW::run, nb::call_guard<nb::gil_scoped_release>(),
              "Reuse the converged RHF determinant without changing the Frame. "
-             "Return G0W0Result with converged true only if every nonlinear "
-             "root has residual below 1e-8 Hartree.");
+             "Solve for the strongest root by default. With linearized=True, expand at each RHF "
+             "energy (broadening 1e-8 Hartree) and return Z factors. Singular or nonfinite "
+             "linearizations raise RuntimeError.");
 
     nb::class_<MethodHandle<UHF>, ATV::cpu::DriverNode> uhf(
         m, "UHF",

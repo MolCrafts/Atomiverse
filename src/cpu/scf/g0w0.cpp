@@ -7,7 +7,7 @@
 /// amplitude). Diagonal self-energy Σ_c(ω) is the spectral sum over RPA poles;
 /// the QP equation
 ///   ω = ε_p + Re Σ_c(ω) + v_x,p − v_mf,p
-/// is solved for its strongest root (for pure HF, v_x − v_mf cancels to ~0).
+/// is solved for its strongest root or linearized at ε_p. RHF exchange cancels.
 
 #include "atomiverse/cpu/scf/g0w0.h"
 
@@ -32,7 +32,7 @@ namespace ATV::cpu::scf
 {
 
 template <typename Method>
-G0W0<Method>::G0W0(const Method& mf) : mf_(&mf)
+G0W0<Method>::G0W0(const Method& mf, bool linearized) : mf_(&mf), linearized_(linearized)
 {
 }
 
@@ -117,6 +117,8 @@ G0W0Result G0W0<Method>::run() const
     out.mf_energy_ha.assign(eps_raw.begin(), eps_raw.end());
     out.qp_energy_ha = out.mf_energy_ha;
     out.converged = true;
+    if (linearized_)
+        out.z_factors.emplace(out.mf_energy_ha.size());
     // (ia|pm) = (ia|mp). Contract only m >= p and save each off-diagonal
     // result in the redundant lower triangle of the MO tensor. Once Casida
     // is built, its OV index can serve as the pole index in those slots.
@@ -139,6 +141,36 @@ G0W0Result G0W0<Method>::run() const
         {
             for (int m = p + 1; m < n_mo; ++m)
                 eri(s / n_vir, n_occ + s % n_vir, m, p) = tdm(m, s);
+        }
+        if (linearized_)
+        {
+            // Re[1/(d ± iη)] and its derivative share one reciprocal.
+            // Accumulate all modes in O(n_mo * nov) per orbital without storing poles.
+            constexpr double eta = 1e-8; // Hartree
+            constexpr double eta2 = eta * eta;
+            const double ep = eps_raw(p);
+            double sigma = 0.0;
+            double derivative = 0.0;
+            for (int s = 0; s < nov; ++s)
+            {
+                for (int m = 0; m < n_mo; ++m)
+                {
+                    const double d = ep - eps_raw(m) + (m < n_occ ? Om(s) : -Om(s));
+                    const double inverse = 1.0 / (d * d + eta2);
+                    const double weight = tdm(m, s) * tdm(m, s) * inverse;
+                    sigma += weight * d;
+                    derivative += weight * (eta2 - d * d) * inverse;
+                }
+            }
+            if (!std::isfinite(sigma) || !std::isfinite(derivative) || derivative == 1.0)
+                throw std::runtime_error("G0W0::run: nonfinite or singular self-energy linearization");
+            const double z = 1.0 / (1.0 - derivative);
+            const double energy = ep + z * sigma;
+            if (!std::isfinite(z) || !std::isfinite(energy))
+                throw std::runtime_error("G0W0::run: nonfinite linearized quasiparticle result");
+            (*out.z_factors)[static_cast<std::size_t>(p)] = z;
+            out.qp_energy_ha[static_cast<std::size_t>(p)] = energy;
+            continue;
         }
         std::vector<internal::SelfEnergyPole> poles;
         poles.reserve(static_cast<std::size_t>(n_mo) * nov);
