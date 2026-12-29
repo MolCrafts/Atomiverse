@@ -413,6 +413,15 @@ differences. Short image spacing alone does not invalidate the direction.
 An undefined tangent raises `ValueError`, for example when three consecutive
 images have equal energies or the weighted displacements cancel.
 
+To anchor a substrate, put the same scalar int32 `atoms.fixed` on both
+Frames, matched by tag (0 mobile, 1 locked). Locked Cartesian positions
+must be finite and bit-identical. Use one rank, a fixed cell and at least
+one mobile atom. Per-axis locks are unsupported. Only mobile rows enter
+the tangent, spring distances, L-BFGS history and force criterion.
+The energies in `images` include every atom. The forces are projected,
+with zeros at both endpoints and on locked rows. Each snapshot corresponds
+to the evaluated positions before the last optimizer step.
+
 The image count includes both endpoints and must be at least three.
 The spring constant has units of energy per squared length. Band L-BFGS
 retains `memory` curvature pairs and limits each Cartesian displacement to
@@ -493,8 +502,15 @@ including both endpoints. Indices start at zero.
 For an interior index `1 <= i < n_images - 1`, `projected_force(i)` returns a
 fresh flat list in atom-major xyz order. It records the force perpendicular
 to the neighbor chord **before the last update**, in evaluator force units.
-A zero chord retains the full force. This is the vector used for the stop
-test, before step limiting and redistribution. See the
+An optional int32 `atoms.fixed` must match row by row (0 mobile, 1 locked)
+with bit-identical locked positions. Supply at least one mobile atom.
+Use a fixed cell and one rank. With a neighbor list the anchors must
+already be invariant under wrapping. The chord, step bound and arc length
+use only mobile rows. A zero chord retains the full mobile force.
+The stop test uses the Euclidean norm over all mobile components in
+each interior image before limiting and redistribution. Locked entries
+of `projected_force` are zero. Physical forces in `image` retain reactions.
+See the [fixed substrate example](../user-guide/methods.md#locking-a-substrate) and the
 [string example](../user-guide/methods.md#following-a-fixed-image-string).
 
 ::: ATV::cpu::path::StringMethod

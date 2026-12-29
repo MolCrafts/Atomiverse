@@ -1,7 +1,7 @@
 #!/bin/bash
 # MPS packing throughput: K concurrent CUDA MD processes on one GPU under
 # NVIDIA MPS. Run inside a GPU allocation after building atv_perf with the
-# md.residency case (ATV_BUILD_BENCHMARKS, ATV_BUILD_CUDA, ATV_BUILD_KSPACE)
+# md.residency-cuda case (ATV_BUILD_BENCHMARKS, ATV_BUILD_CUDA, ATV_BUILD_KSPACE)
 # in each tree to compare.
 #
 #   mps_pack.sh OUT BUILD_DIR [BUILD_DIR ...]
@@ -29,7 +29,7 @@ for build in "$@"; do
       for K in 1 2 4 8; do
         start=$(date +%s.%N)
         for ((p = 0; p < K; ++p)); do
-          "$build/bin/atv_perf" run --case md.residency --variant $c --size $side \
+          "$build/bin/atv_perf" run --case md.residency-cuda --variant $c --size $side \
             --steps "$STEPS" --repeats 1 --threads 1 \
             --json "$OUT/log-$tree-$c-$side-$K-$p.json" >/dev/null 2>&1 &
         done

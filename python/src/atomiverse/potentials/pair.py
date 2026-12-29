@@ -116,7 +116,7 @@ MieCut = _cpp.PairMieCut
 
 #: SDK 9–6 with explicit cross coefficients and optional energy shift.
 SDK = _cpp.PairSDK
-#: Linear energy and force over radius on a squared-distance grid.
+#: Linear or cubic spline lookup of energy and F/r on a squared-distance grid.
 Table = _cpp.PairTable
 
 #: Morse V = D(1 − e^{−α(r − r₀)})², shifted at the cutoff —

@@ -50,5 +50,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | FEP (same soft-core path) | ✓ | ✓ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/free-energy) |
 | WHAM (multi-window) | ○ | ○ | Needs a molpy WHAM solver; umbrella regression carries a smoke WHAM only |
 | Widom insertion | ✓ | ◐ | Snapshots in reduced LJ units on CPU and CUDA (`Widom.sample`); end-of-step observer on CPU only. [record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis/widom_snapshot.py) |
+| Widom insertion in LJ mixtures | ✓ | ○ | Explicit probe–host rows and per-site insertion energies, forces and weights on snapshots. [evidence](../../python/tests/test_widom.py) |
 | Bidirectional endpoint work records | ✓ | ✓ | Two fixed-topology Evaluate instances, signed work pinned to OpenMM Reference and the harmonic oscillator partition function |
+| Nonequilibrium switching work | ✓ | ○ | [evidence](../../python/tests/test_perturbation.py) |
 | MBAR / absolute solvation / BAR campaigns | ○ | ○ | |

@@ -10,8 +10,8 @@ programs that stay separate.
 | --- | --- | --- |
 | `count_allocations.cpp` | `bench_nddo_allocations` | C++ allocation counts for derivative primitives and complete CPU force calls |
 | `run.py` | Python script | CPU force calls through the Python/Frame boundary |
-| `../nddo_forces.cu` | `atv_perf` cases `semiempirical.nddo-forces.cold`, `.resident` | CUDA force calls against a CPU twin, and a resident Evaluate loop |
-| `../nddo_forces_cpu.cpp` | `atv_perf` cases `semiempirical.nddo-forces.cpu-cold`, `.cpu-warm` | Native CPU force calls |
+| `../nddo_forces.cu` | `atv_perf` cases `semiempirical.nddo-forces-cold-cuda`, `-resident-cuda` | CUDA force calls against a CPU twin, and a resident Evaluate loop |
+| `../nddo_forces_cpu.cpp` | `atv_perf` cases `semiempirical.nddo-forces-cold-cpu`, `-warm-cpu` | Native CPU force calls |
 
 ## System and controls
 
@@ -89,16 +89,16 @@ The CUDA cases need `ATV_BUILD_SEMIEMPIRICAL`, `ATV_BUILD_CUDA`,
 
 ```sh
 cmake --build "$BUILD" --target atv_perf
-"$BUILD/bin/atv_perf" run --case 'semiempirical.nddo-forces.*' --size 16 \
+"$BUILD/bin/atv_perf" run --case 'semiempirical.nddo-forces-*' --size 16 \
   --threads 1 --json "$OUT"
 ```
 
 | Case | Scope | One sample |
 | --- | --- | --- |
-| `semiempirical.nddo-forces.cold` | `warm_e2e` | fresh method, `forces()` with host publication of E, q and F |
-| `semiempirical.nddo-forces.resident` | `steady_loop` | `--steps` mounted Evaluate steps on one device Frame, ending in a checked stream synchronization; in moving mode a device component writes the geometry inside the step |
-| `semiempirical.nddo-forces.cpu-cold` | `warm_e2e` | as `cold`, on the CPU method |
-| `semiempirical.nddo-forces.cpu-warm` | `steady_loop` | `--steps` calls on one CPU method |
+| `semiempirical.nddo-forces-cold-cuda` | `warm_e2e` | fresh method, `forces()` with host publication of E, q and F |
+| `semiempirical.nddo-forces-resident-cuda` | `steady_loop` | `--steps` mounted Evaluate steps on one device Frame, ending in a checked stream synchronization; in moving mode a device component writes the geometry inside the step |
+| `semiempirical.nddo-forces-cold-cpu` | `warm_e2e` | as `cold`, on the CPU method |
+| `semiempirical.nddo-forces-warm-cpu` | `steady_loop` | `--steps` calls on one CPU method |
 
 The resident timer excludes setup, the warm-up steps, teardown and result
 downloads; full E, q and F are downloaded and checked only after the last
@@ -140,7 +140,7 @@ closing profiler marker require complete collection.
 
 ```sh
 nsys profile --trace=cuda,nvtx --cuda-memory-usage=true --cuda-graph-trace=node -o "$RAW" \
-  "$BUILD/bin/atv_perf" run --case semiempirical.nddo-forces.resident --variant am1-moving \
+  "$BUILD/bin/atv_perf" run --case semiempirical.nddo-forces-resident-cuda --variant am1-moving \
   --size 16 --threads 1 --repeats 1 --profile
 ```
 
