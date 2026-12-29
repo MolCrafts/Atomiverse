@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/scf/slater_determinant.h"
 #include "atomiverse/cpu/scf/uhf.h"
 #include <limits>
+#include <random>
 #include <xtensor-blas/xlinalg.hpp>
 
 namespace ATV::cpu::scf
@@ -67,6 +68,17 @@ ADC3Result ADC<UHF>::solve(int n_states) const
     {
         Vector x(n);
         x[order[j]] = 1.;
+        basis.append(std::move(x));
+    }
+    // Low diagonal entries can all miss a symmetry sector. Mix independent
+    // directions across both spins and doubles, including that sector even
+    // when its first diagonal entry is high.
+    std::mt19937 generator(42);
+    std::uniform_real_distribution<double> sample(-1., 1.);
+    for (int j = 0; j < n_states && basis.size() < n; ++j)
+    {
+        Vector x(n);
+        std::generate(x.begin(), x.end(), [&] { return sample(generator); });
         basis.append(std::move(x));
     }
     linalg::RealMatrix cache = xt::zeros<double>({limit, limit});
