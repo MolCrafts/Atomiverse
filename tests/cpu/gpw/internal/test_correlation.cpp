@@ -5,6 +5,7 @@
 #include <cmath>
 #include <complex>
 #include <numbers>
+#include <type_traits>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -161,6 +162,142 @@ Supercell supercell_model()
     model.mesh.channels.push_back(std::move(mesh));
     model.doubled.channels.push_back(std::move(doubled));
     return model;
+}
+
+constexpr std::array kTileGrids{std::array{6, 6, 6}, std::array{8, 8, 8}, std::array{16, 16, 8},
+                                std::array{15, 15, 15}};
+constexpr double kTileLength = 5.0;
+const double kTileNorm = 1.0 / (kTileLength * std::sqrt(kTileLength));
+
+/// In a cubic cell of side L, the normalized first harmonic paired with
+/// the constant orbital has V = 4π / (L³ |2π/L|²).
+constexpr double kHarmonicIntegral = 1.0 / (std::numbers::pi * kTileLength);
+
+template <class T>
+CorrelationOrbitals<T> harmonic_model(const std::array<int, 3>& dims)
+{
+    CorrelationOrbitals<T> model;
+    model.k_frac = {{0.0, 0.0, 0.0}};
+    for (int d = 0; d < 3; ++d)
+    {
+        model.grid.n[d] = dims[d];
+        model.grid.L[d] = kTileLength;
+    }
+    auto& channel = model.channels.emplace_back();
+    channel.n_occ = 1;
+    channel.n_virt = 1;
+    channel.energies = {{-0.5, 0.5}};
+    auto& values = channel.values.emplace_back(model.grid.npts(), kTileNorm);
+    for (long g = 0; g < model.grid.npts(); ++g)
+    {
+        double r[3];
+        model.grid.point(g, r);
+        const double angle = 2.0 * std::numbers::pi * r[0] / kTileLength;
+        if constexpr (std::is_same_v<T, double>)
+        {
+            values.push_back(kTileNorm * std::numbers::sqrt2 * std::cos(angle));
+        }
+        else
+        {
+            values.push_back(std::polar(kTileNorm, angle + 0.37));
+        }
+    }
+    return model;
+}
+
+/// A short second ket panel and a rectangular 35 by 6 spin block.
+template <class T>
+CorrelationOrbitals<T> spin_panel_model(const std::array<int, 3>& dims)
+{
+    auto model = harmonic_model<T>(dims);
+    auto& channel = model.channels.front();
+    auto& values = channel.values.front();
+    channel.n_occ = 2;
+    channel.n_virt = 3;
+    for (int p = 2; p < 12; ++p)
+    {
+        channel.energies[0].push_back(0.5 + 0.1 * p);
+        for (long g = 0; g < model.grid.npts(); ++g)
+        {
+            const double angle = (0.013 * p + 0.01) * g;
+            if constexpr (std::is_same_v<T, double>)
+            {
+                values.push_back(kTileNorm * std::cos(angle));
+            }
+            else
+            {
+                values.push_back(std::polar(kTileNorm, angle + p));
+            }
+        }
+    }
+    auto& beta = model.channels.emplace_back(channel);
+    beta.n_occ = 5;
+    beta.n_virt = 7;
+    return model;
+}
+
+template <class T>
+void check_rpa_harmonic()
+{
+    const double omega = std::sqrt(1.0 + 4.0 * kHarmonicIntegral);
+    for (const auto& dims : kTileGrids)
+    {
+        SCOPED_TRACE(::testing::PrintToString(dims));
+        const auto model = harmonic_model<T>(dims);
+        const auto rpa = rpa_energy(model, PairAssembly::stored);
+        ASSERT_EQ(rpa.excitations.size(), 1U);
+        EXPECT_NEAR(rpa.excitations.front(), omega, 1e-12);
+        EXPECT_NEAR(rpa.trace, 1.0 + 2.0 * kHarmonicIntegral, 1e-12);
+        EXPECT_NEAR(rpa.correlation, 0.5 * (omega - 1.0 - 2.0 * kHarmonicIntegral), 1e-12);
+    }
+}
+
+/// A running wave has zero MP2 self-pair integral because the momenta do not sum to zero.
+template <class T>
+void check_mp2_harmonic()
+{
+    for (const auto& dims : kTileGrids)
+    {
+        SCOPED_TRACE(::testing::PrintToString(dims));
+        const auto model = harmonic_model<T>(dims);
+        const auto mp2 = mp2_energies(model, PairAssembly::stored);
+        const double expected = std::is_same_v<T, double> ? -kHarmonicIntegral * kHarmonicIntegral / 2.0 : 0.0;
+        EXPECT_NEAR(mp2.opposite_spin, expected, 1e-12);
+        EXPECT_EQ(mp2.same_spin, 0.0);
+    }
+}
+
+template <class T>
+void check_mp2_panels()
+{
+    for (const auto& dims : kTileGrids)
+    {
+        SCOPED_TRACE(::testing::PrintToString(dims));
+        const auto model = spin_panel_model<T>(dims);
+        const auto stored = mp2_energies(model, PairAssembly::stored);
+        const auto direct = mp2_energies(model, PairAssembly::direct);
+        EXPECT_LT(direct.opposite_spin, 0.0);
+        EXPECT_LT(direct.same_spin, 0.0);
+        EXPECT_NEAR(stored.opposite_spin, direct.opposite_spin, 1e-10);
+        EXPECT_NEAR(stored.same_spin, direct.same_spin, 1e-10);
+    }
+}
+
+template <class T>
+void check_rpa_panels()
+{
+    for (const auto& dims : kTileGrids)
+    {
+        SCOPED_TRACE(::testing::PrintToString(dims));
+        const auto model = spin_panel_model<T>(dims);
+        const auto assembled = rpa_energy(model, PairAssembly::stored);
+        const auto reference = rpa_energy(model, PairAssembly::direct);
+        EXPECT_NEAR(assembled.correlation, reference.correlation, 1e-10);
+        EXPECT_NEAR(assembled.trace, reference.trace, 1e-10);
+        ASSERT_EQ(assembled.excitations.size(), reference.excitations.size());
+        for (std::size_t i = 0; i < reference.excitations.size(); ++i)
+            EXPECT_NEAR(assembled.excitations[i], reference.excitations[i], 1e-10);
+    }
 }
 
 } // namespace
@@ -354,6 +491,28 @@ TEST(Correlation, StoredAndDirectAssemblyAgree)
         EXPECT_NEAR(rpa_energy(model, PairAssembly::stored).correlation,
                     rpa_energy(model, PairAssembly::direct).correlation, 1e-10);
     }
+}
+
+TEST(Correlation, RpaEnergyMatchesHarmonicOnRealGridTiles) { check_rpa_harmonic<double>(); }
+TEST(Correlation, RpaEnergyMatchesHarmonicOnComplexGridTiles) { check_rpa_harmonic<Cplx>(); }
+
+TEST(Correlation, Mp2EnergiesMatchHarmonicOnRealGridTiles) { check_mp2_harmonic<double>(); }
+TEST(Correlation, Mp2EnergiesMatchHarmonicOnComplexGridTiles) { check_mp2_harmonic<Cplx>(); }
+
+TEST(Correlation, Mp2EnergiesMatchDirectOnRealGridTiles) { check_mp2_panels<double>(); }
+TEST(Correlation, Mp2EnergiesMatchDirectOnComplexGridTiles) { check_mp2_panels<Cplx>(); }
+
+TEST(Correlation, RpaEnergyMatchesDirectOnRealGridTiles) { check_rpa_panels<double>(); }
+TEST(Correlation, RpaEnergyMatchesDirectOnComplexGridTiles) { check_rpa_panels<Cplx>(); }
+
+TEST(Correlation, RpaEnergyRejectsOversizedStoredGrid)
+{
+    // The grid stride must fit a BLAS integer before any potentials are allocated.
+    auto model = gamma_model(1);
+    model.grid.n[0] = 1 << 21;
+    model.grid.n[1] = 1 << 20;
+    model.grid.n[2] = 1 << 20;
+    EXPECT_THROW(rpa_energy(model, PairAssembly::stored), std::overflow_error);
 }
 
 TEST(Correlation, RpaEnergyRejectsVanishingGap)

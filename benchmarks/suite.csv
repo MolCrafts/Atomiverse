@@ -34,9 +34,12 @@ component.optimizer.cg-fletcher-reeves,optimization/fletcher-reeves-cg,OpenMM,
 component.optimizer.steepest-descent,optimization/steepest-descent,OpenMM,
 component.pair.coul-dsf,force-fields/damped-shifted-force-coulomb,LAMMPS,
 component.pair.coul-soft-cross,force-fields/solute-solvent-soft-core-decoupling,OpenMM,--size 36 --steps 10 --threads 1
+component.pair.e3b,force-fields/e3b-explicit-three-body-water-correction,LAMMPS,--threads 1 --steps 10 --repeats 5
+component.pair.lj-class2-soft,force-fields/soft-core-class-ii-lj-9-6,LAMMPS,--size 36 --steps 50 --threads 1
 component.pair.lj-expand,force-fields/expanded-lennard-jones-lj-expand,LAMMPS,
 component.pair.lj-soft-cross,force-fields/solute-solvent-soft-core-decoupling,OpenMM,--size 36 --steps 10 --threads 1
 component.pair.mie-cut,force-fields/mie-mie-cut,LAMMPS,
+component.pair.sdk,force-fields/sdk-mixed-12-4-12-5-and-12-6-pairs,LAMMPS,--size 36 --steps 100 --threads 1
 component.pair.table,force-fields/linear-tabulated-pair-table-linear,LAMMPS,
 component.pair.tersoff,force-fields/tersoff,LAMMPS,
 component.pair.tip4p-cut,force-fields/implicit-tip4p-cutoff-lj-and-coulomb,LAMMPS,
@@ -49,24 +52,26 @@ component.wall.reflect,molecular-dynamics/fixed-specular-walls-wall-reflect,LAMM
 gpw.bands,dft/gpw-bands-dos,CP2K,
 gpw.geometry,dft/periodic-analytic-forces,CP2K,
 gpw.rks,dft/γ-point-rks,CP2K,
-gpw.rpa,dft/periodic-drpa-urpa,CP2K,
 gpw.si-kpoints,dft/k-point-rks,CP2K,
 gpw.smearing,dft/metallic-smearing,CP2K,
 gpw.stress,dft/periodic-cell-stress,CP2K,
 gpw.uks,dft/γ-k-point-uks,CP2K,
+md.agni,force-fields/elemental-agni-force-prediction,LAMMPS,--threads 1 --param input=liquid.data --param model=Al_Batra_2019.agni
+md.gb-n,multiscale/gbn-generalized-born-with-ace,OpenMM,--size 37 --threads 1
 md.gb-obc1,multiscale/obc-i-generalized-born-with-ace,OpenMM,
 md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--size 37
 md.lj-pme,force-fields/lj-pme,LAMMPS,
 md.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality,LAMMPS,--size 36 --steps 100 --threads 1
-md.rpmd,molecular-dynamics/periodic-lennard-jones-rpmd,OpenMM,
+md.pair-colloid,force-fields/integrated-colloid-interactions,LAMMPS,--threads 1
+md.pressure-series,observables/pressureseries-sllod-p,LAMMPS,--size 36 --steps 100 --threads 1
 md.sw,force-fields/stillinger-weber,LAMMPS,
+md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale,LAMMPS,--size 36 --steps 100 --threads 1
 md.virtual-sites,molecular-dynamics/virtual-sites,LAMMPS,--size 37
 md.wall-region,molecular-dynamics/harmonic-sphere-and-infinite-cylinder-walls,LAMMPS,--threads 1
 minimize.cell,optimization/variable-cell-iso-aniso-joint-atom-cell,OpenMM,
 minimize.cell-triclinic,optimization/variable-cell-triclinic,OpenMM,
 minimize.internal-coordinates,optimization/internal-redundant-internals,OpenMM,
 multiscale.qeq,multiscale/qeq-population-analysis,LAMMPS,
-multiscale.qmmm-electrostatic,multiscale/electrostatic-embedding,OpenMM,
 multiscale.qmmm-mechanical,multiscale/mechanical-embedding,OpenMM,
 pw.berry,dft/berry-polarization,Quantum ESPRESSO,
 pw.blyp-stress,dft/pw-blyp-rks-and-uks-fermi-dirac-stress,Quantum ESPRESSO,
@@ -85,7 +90,6 @@ sampling.cbmc,sampling/cbmc-fixed-endpoint-cbmc,OpenMM,
 sampling.fep,sampling/fep-same-soft-core-path,OpenMM,
 sampling.generalized-reptation,sampling/generalized-reptation,OpenMM,
 sampling.identity-exchange,sampling/atom-identity-exchange,OpenMM,
-sampling.rest2,sampling/rest2-solute-tempering,OpenMM,
 sampling.umbrella,sampling/umbrella-distance-angle,OpenMM,
 sampling.umbrella-rmsd,sampling/umbrella-aligned-rmsd,OpenMM,
 sampling.widom,sampling/widom-insertion,OpenMM,
@@ -107,9 +111,7 @@ scf.eom-ip-ea-ccsd,excited-states/eom-ip-ea-ccsd,PySCF,
 scf.esp-charges,multiscale/merz-kollman-chelpg,PySCF,
 scf.fci,post-hf/fci-determinant-driven,PySCF,
 scf.g0w0,excited-states/g0w0-spectral,PySCF,
-scf.ghf,hartree-fock/ghf-molecular-energy,PySCF,
 scf.hf-damping,hartree-fock/linear-damping,PySCF,
-scf.hf-diis,hartree-fock/diis,PySCF,
 scf.hf-ecp,hartree-fock/effective-core-potentials,PySCF,
 scf.hf-level-shift,hartree-fock/level-shift,PySCF,
 scf.hf-stability,hartree-fock/hf-stability-analysis,PySCF,
@@ -122,7 +124,6 @@ scf.mp2-hessian,post-hf/mp2-hessian,PySCF,
 scf.mulliken,multiscale/mulliken,PySCF,
 scf.nevpt2,post-hf/sc-nevpt2,PySCF,
 scf.npa,multiscale/npa,PySCF,--size 30
-scf.rhf,hartree-fock/rhf-molecular-energy,PySCF,--variant water-sto3g --size 16
 scf.rhf-gradient,hartree-fock/rhf-analytic-gradient,PySCF,
 scf.rhf-hessian,hartree-fock/rhf-analytic-hessian,PySCF,
 scf.rhf-high-l,hartree-fock/native-rys-eri,PySCF,
@@ -166,3 +167,70 @@ semiempirical.nddo-forces-cold,semiempirical/nuclear-forces-chno-molecules,MOPAC
 semiempirical.xtb-bomd,molecular-dynamics/dftb-xtb-md,xtb,
 vibration.hessian-lj,molecular-dynamics/fd-hessian-cpu-vib-hessian-cuda-vib-hessian,OpenMM,
 md.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline,LAMMPS,--threads 1
+semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells,xtb,--size 960 --threads 1
+component.bond.squared-distance,force-fields/harmonic-bond-in-squared-distance,LAMMPS,--size 36 --steps 2000 --threads 1
+scf.hf-diis,hartree-fock/diis,PySCF,--size 88 --variant plus --threads 1
+scf.g0w0-linearized,excited-states/g0w0-spectral,PySCF,--size 16 --threads 1
+semiempirical.dftb3-damping,semiempirical/dftb3-γ-h-dampxh,DFTB+,--size 56 --steps 1 --threads 1
+scf.open-casscf,post-hf/casscf,PySCF,--size 10 --threads 1
+component.pair.coul-slater-cut,force-fields/cutoff-slater-charge-distributions,LAMMPS,--threads 1 --size 36 --steps 10
+component.pair.lj-smooth,force-fields/force-smoothed-lennard-jones-lj-smooth,LAMMPS,--size 36 --threads 1
+sampling.rest2,sampling/rest2-solute-tempering,OpenMM,--variant attempt --size 36 --threads 1
+md.spring-tether,molecular-dynamics/fixed-point-center-of-mass-spring-tether,LAMMPS,--size 36 --steps 100 --threads 1
+scf.romp2,post-hf/romp2,PySCF,--size 29 --threads 1
+vibration.phonon-asr,dft/translational-acoustic-sum-rule-for-supercell-ifcs,Closed-form spring spectrum,--threads 1
+vibration.phonon-dispersion,dft/translational-acoustic-sum-rule-for-supercell-ifcs,Closed-form spring spectrum,--threads 1
+md.rpmd,molecular-dynamics/periodic-lennard-jones-rpmd,OpenMM,--size 25 --param depth=5 --param beads=16 --threads 1 --warmup 3
+scf.rhf,hartree-fock/molecular-sto-3g-h-through-ar,PySCF,--variant chloroalkane-sto3g --size 13 --param forces=1 --threads 1
+md.ewald-group-group,force-fields/ewald-group-interaction-energy-and-force,LAMMPS,--threads 1
+component.kspace.pppm-charge-subset,force-fields/pppm-with-charge-threshold-mesh-assignment,LAMMPS,--threads 1 --size 36 --steps 100 --repeats 5
+md.rigid-nvt,molecular-dynamics/general-rigid-bodies,LAMMPS,--size 40 --steps 100 --threads 1
+scf.wb97x,dft/molecular-ωb97x,PySCF,--size 14 --threads 4
+md.wall-harmonic,force-fields/fixed-harmonic-wall-wall-harmonic,LAMMPS,
+component.bond.reaxff,force-fields/reaxff-corrected-bond-orders-and-bond-energy,LAMMPS,--threads 1
+semiempirical.dftb2-3ob-lattice,semiempirical/γ-point-periodic-dftb2,DFTB+,--size 5 --threads 1
+md.adaptive-timestep,molecular-dynamics/adaptive-timestep,LAMMPS,--threads 1
+md.pair-born-gauss,force-fields/born-mayer-with-gaussian-attraction,LAMMPS,--threads 1
+md.recenter,molecular-dynamics/recenter-an-unwrapped-center-of-mass-fixrecenter,LAMMPS,--size 37 --steps 100 --threads 1 --warmup 1 --repeats 5
+path.dimer-fixed-axes,optimization/fixed-cartesian-axes-in-dimer-searches,Closed form,--size 65536 --threads 1 --warmup 1 --repeats 5
+scf.cpcm-uhf,multiscale/c-pcm-cosmo-ief-pcm,PySCF,
+sampling.semigrand-transmutation,sampling/semigrand-transmutation,Closed form,--size 37 --steps 100 --threads 1
+component.adp,force-fields/angular-dependent-potential-adp,LAMMPS,--param table=AlCu.adp --threads 1
+sampling.ti-window-records,sampling/soft-core-λ-ti-du-dλ,OpenMM,--threads 1
+pw.paw,dft/gapw-paw-uspp,Quantum ESPRESSO,--size 2 --threads 1
+scf.local-cc,post-hf/open-shell-df-f12-local-cc,PySCF,--size 4 --threads 1
+md.opes-1d,sampling/multi-walker-opes-abf,Closed form,--size 37 --steps 100 --threads 1
+component.pair.lj-pirani,force-fields/improved-lennard-jones-lj-pirani,LAMMPS,--size 36 --threads 1
+gpw.gapw-augmentation,dft/frozen-gapw-one-center-hartree-correction,CP2K,--threads 1 --size 256
+gpw.rpa,dft/periodic-drpa-urpa,CP2K,--threads 16
+scf.hf-guess,hartree-fock/hcore-minao-initial-guesses,PySCF,--variant seed-def2svp --size 120 --threads 1
+scf.uhf-stability,hartree-fock/hf-stability-analysis,PySCF,--size 15 --threads 1
+path.dimer,optimization/dimer,Closed-form quadratic saddle,--threads 1
+semiempirical.dftb0-periodic,semiempirical/dftb0-periodic,DFTB+,--variant diamond --size 4 --threads 1
+scf.ubse,excited-states/spin-conserving-bse-g0w0-uhf,PySCF,--variant full --size 32 --threads 1
+multiscale.qmmm-electrostatic,multiscale/electrostatic-embedding,PySCF,--threads 2
+sampling.interphase-interchain,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases,Axial two-bridge v1 (closed form),--variant lj --threads 1 --steps 100 --warmup 1 --repeats 5
+md.gb-n2,multiscale/gbn2-generalized-born-with-ace,OpenMM,--size 37 --threads 1
+vibration.ir-projection,molecular-dynamics/harmonic-infrared-intensities,CODATA 2014 closed form,--size 256 --threads 1 --warmup 1 --repeats 5
+scf.ci-roots,post-hf/fixed-orbital-casci-and-fci-roots,PySCF,--variant casci --threads 1
+md.fix-move-rotate,molecular-dynamics/prescribed-rotation-about-a-fixed-axis,LAMMPS,--size 36 --steps 100 --threads 1
+md.rpmd-pile,molecular-dynamics/rpmd-pile-contraction,Closed form,--size 37 --steps 100
+md.pair-ufm,force-fields/uhlenbeck-ford-reference-fluid,LAMMPS,--size 37 --threads 1
+component.pair.lj-cut-soft,force-fields/pair-specific-soft-core-lennard-jones-lj-cut-soft,LAMMPS,--threads 1
+scf.uks-tddft-forces,excited-states/uks-lsda-tddft-total-forces,PySCF,--threads 1
+md.berendsen,molecular-dynamics/periodic-temperature-rescaling-temprescale,LAMMPS,--size 36 --steps 100 --threads 1
+md.deform-wiggle,molecular-dynamics/sinusoidal-cell-deformation-wiggle-flip-free,LAMMPS,--size 36 --steps 100 --threads 1
+sampling.gibbs,sampling/gibbs,Closed form (Panagiotopoulos 1987),--threads 1 --warmup 1 --repeats 5
+sampling.interphase-rotation,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases,Closed-form constrained measure,--threads 1 --steps 200 --warmup 1 --repeats 5
+path.neb-evaluators,optimization/ci-neb,Closed form,--size 23 --threads 1 --warmup 1 --repeats 5
+component.pair.gauss,force-fields/short-range-gaussian-wells,LAMMPS,--size 36 --steps 100 --threads 1
+vibration.phonon-supplied,dft/fd-phonons-ω-q,Closed form,--threads 1 --repeats 5
+md.bond-harmonic-restrain,force-fields/restrained-harmonic-bonds,LAMMPS,--size 36 --threads 1
+scf.uhf-polarizability,hartree-fock/uhf-static-polarizability,PySCF,--threads 1
+scf.rks-provider-energy,dft/external-cpu-xc-provider,PySCF,--threads 1
+scf.rks-provider-forces,dft/external-cpu-xc-provider,PySCF,--threads 1
+scf.uks-provider-energy,dft/external-cpu-xc-provider,PySCF,--threads 1
+scf.uks-provider-forces,dft/external-cpu-xc-provider,PySCF,--threads 1
+md.pppm,force-fields/pppm-hockney-eastwood-ik,LAMMPS,--size 36 --steps 100 --threads 1
+scf.ghf,hartree-fock/ghf-molecular-energy,PySCF,--variant cfmm-631g --size 16 --threads 1 --param cache_mb=0
+vibration.phonon-harmonic-thermodynamics,dft/harmonic-crystal-free-energy-and-heat-capacity,Closed-form harmonic oscillator,--threads 1
