@@ -708,4 +708,5 @@ working threshold. With fixed occupations and an explicit grid this is
 Use restricted PBE without dispersion. The spin and smearing setters reject
 incompatible choices immediately and preserve the previous settings. Spin polarization, spin–orbit data,
 other occupations, mixed NC and PAW providers, forces, stress, phonons and
-frozen-Hamiltonian analyses are unsupported.
+frozen-Hamiltonian analyses are unsupported. MD requires a force source,
+so it rejects a PAW-only evaluator at build time, before the first SCF.

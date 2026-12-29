@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include "atomiverse/cpu/planewave/pw.h"
+#include <algorithm>
 #include <numbers>
 #include <numeric>
 #ifdef ATV_HAS_MPI
@@ -197,9 +198,9 @@ double PawAugmentation::finish(PWWorkspace& ws, DensityBuilder& density, double&
     }
 #endif
     energy += correction_;
-    ws.rho_G_old = ws.rho_G;
-    density.extract(ws, ws.rho_G);
     const int ng = ws.n_g;
+    std::copy_n(ws.rho_G.begin(), ng, in_.begin());
+    density.extract(ws, ws.rho_G);
     std::size_t index = 0;
     double residual = 0;
     for (std::size_t a = 0; a < blocks_.size(); ++a)
@@ -235,7 +236,6 @@ double PawAugmentation::finish(PWWorkspace& ws, DensityBuilder& density, double&
     double charge = 0;
     for (int g = 0; g < ng; ++g)
     {
-        in_[g] = ws.rho_G_old[g];
         out_[g] = ws.rho_G[g];
         charge += std::norm(out_[g] - in_[g]);
     }

@@ -248,8 +248,8 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     /// @return true.
     bool provides_energy() const override { return true; }
     /// @brief Force source for an outer loop's validation.
-    /// @return true.
-    bool provides_force() const override { return true; }
+    /// @return True for norm-conserving potentials, false for energy-only PAW.
+    bool provides_force() const override { return paw_.empty(); }
 
     /// @brief Nested mount: remember the parent Runtime the SCF runs on.
     /// @param rt Parent Runtime.

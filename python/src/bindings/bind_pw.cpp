@@ -25,7 +25,7 @@
 /// plus positions [Å] and the box; a frame missing that column is refused by
 /// the molpy → Frame conversion before any solve starts.
 ///
-/// Hand a `PW` to `MD.set_evaluator` and the run becomes plane-wave
+/// Hand a norm-conserving `PW` to `MD.set_evaluator` and the run becomes plane-wave
 /// Born-Oppenheimer dynamics: the driver borrows the same method as a
 /// nested node, which re-converges the electrons at every geometry and
 /// accumulates energy and analytic forces from that one SCF.
@@ -324,7 +324,8 @@ void bind_method(nb::module_& m, const char* name)
                 },
                 nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"), nb::arg("xc") = "PBE",
                 nb::arg("dispersion") = nb::none(), nb::arg("rounded_pw92") = false, nb::arg("ecutrho_ry") = nb::none(),
-                "Restricted scalar PAW energies with PBE and fixed or Fermi-Dirac occupations.")
+                "Restricted scalar PAW energies with PBE and fixed or Fermi-Dirac occupations. "
+                "PAW cannot supply forces to MD.")
             .def_prop_ro("ecutrho_ry", &PW::ecutrho_ry, "Density cutoff in Ry (default and minimum 4 * ecut_ry).")
             .def_prop_ro("rounded_pw92", &PW::rounded_pw92,
                          "Use the published PW92 rounding in PBE-family correlation "

@@ -1,4 +1,5 @@
 #include "si_supercell.h"
+#include <cmath>
 
 namespace
 {
@@ -55,13 +56,24 @@ ATV_PERF_CASE(s, {"pw.paw-cpu",
     method.build(frame);
     s.set_timed("driver", method.plan().node_name(), "");
     auto solve = [&] {
-        if (!method.calc_energy(frame).converged)
-            throw std::runtime_error("PAW SCF did not converge");
+        const auto& sample = method.calc_energy(frame);
+        if (!sample.converged || !std::isfinite(sample.energy_ha))
+            throw std::runtime_error("PAW SCF failed to produce a finite converged energy");
     };
     s.warmup(solve);
     s.measure(1, "call", solve);
-    s.metric("energy_ha", method.last_result().energy_ha, "Ha");
+    const auto& result = method.last_result();
+    s.check_invariant("population", result.n_elec_occ - 4 * frame.nlocal(), 1e-8, "electrons",
+                      "Four valence electrons per Si atom");
+    s.check_invariant("paw_residual", result.paw_residual, 1e-11, "", "Fixed-grid on-site density threshold");
+    // QE 7.6, Si.paw.UPF, same displacements, grids and cutoffs. The
+    // ! total energy is in Ry. The primitive cell used conv_thr=1e-12 Ry.
+    if (n == 1)
+        s.check_oracle("energy", result.energy_ha, -92.11316434 / 2, 1e-5, 0, "Ha", "QE 7.6");
+    if (n == 2)
+        s.check_oracle("energy", result.energy_ha, -745.89134610 / 2, 1e-5, 0, "Ha", "QE 7.6");
+    s.metric("energy_ha", result.energy_ha, "Ha");
     s.metric("atoms", frame.nlocal(), "count");
-    s.metric("scf_iterations", method.last_result().iterations, "count");
+    s.metric("scf_iterations", result.iterations, "count");
 }
 } // namespace
