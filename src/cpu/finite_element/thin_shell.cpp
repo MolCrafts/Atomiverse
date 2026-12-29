@@ -125,26 +125,18 @@ void ThinShell::add(std::span<const Vec3> gradient, double area, std::span<doubl
     // coefficients to a common binary spacing at the sum of absolute entries.
     // Then Kii = -sum(Kij, j != i) is exact, with at most one spacing of
     // rounding error from the two edges. Only the lower triangle is stored.
-    double scale = 0;
-    for (std::size_t i = 0; i < block.size(); i += 3)
-    {
-        scale += block[i][i];
-        for (std::size_t j = 0; j < i; j += 3)
-            scale += 2 * std::abs(block[i][j]);
-    }
+    auto& ab = block[3][0];
+    auto& ac = block[6][0];
+    auto& bc = block[6][3];
+    const double scale = block[0][0] + block[3][3] + block[6][6] + 2 * (std::abs(ab) + std::abs(ac) + std::abs(bc));
     if (scale > 0 && std::isfinite(scale))
     {
         const double spacing = scale - std::nextafter(scale, 0.0);
-        for (std::size_t i = 0; i < block.size(); i += 3)
-        {
-            block[i][i] = 0;
-            for (std::size_t j = 0; j < i; j += 3)
-            {
-                block[i][j] = spacing * std::round(block[i][j] / spacing);
-                block[i][i] -= block[i][j];
-                block[j][j] -= block[i][j];
-            }
-        }
+        for (double* entry : {&ab, &ac, &bc})
+            *entry = spacing * std::round(*entry / spacing);
+        block[0][0] = -(ab + ac);
+        block[3][3] = -(ab + bc);
+        block[6][6] = -(ac + bc);
     }
     accumulate(block, std::array{2, 3, 4, 7, 8, 9, 12, 13, 14});
 }
