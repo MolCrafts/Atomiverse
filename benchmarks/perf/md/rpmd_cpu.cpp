@@ -4,6 +4,8 @@
 // Unshifted LJ, 1 fs, 120 K, 240 K initial velocities (NumPy default_rng seed 20261029).
 // AMD EPYC 9655, one thread, load 98–144. Python 0.991 s, OpenMM 8.6.1 CPU
 // RPMDIntegrator with thermostat off and periodic NonbondedForce 19.864 s.
+// Native shifted LJ and OpenMM 8.6.1 CPU CustomNonbondedForce, same ring and CPU,
+// one thread, load 114–203, best of five alternating intervals 1.050 s and 21.392 s.
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/path/rpmd.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
