@@ -2,7 +2,8 @@
 // 50,653 atoms at 0.0177 Å⁻³, seed 20261029, 100 untimed 5 fs steps, types by tag parity.
 // Compare the same metal-unit snapshot with LAMMPS 22 Jul 2025 Update 4,
 // morse/smooth/linear 8.5, skin 0.3, run 0 pre yes post no with pair pressure.
-// Each sample covers four complete force evaluations.
+// AMD EPYC 9655, one thread, best of five alternating samples of four full force evaluations.
+// Native 0.105744 s, Python Evaluate.run(frame) 0.126946 s, LAMMPS 0.208250 s.
 
 #include <map>
 #include <vector>
