@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <numeric>
 #include <stdexcept>
 #include <utility>
@@ -166,9 +167,10 @@ BigInt Dimer::run(Frame& frame, BigInt max_iter)
         internal::DimerRotation rotation(mode, perpendicular, delta_);
         for (int rot = 0; rot < max_rotations_ && rotation.residual >= rot_tol_; ++rot)
         {
-            const double angle = rotation.trial_angle();
-            if (angle == 0)
-                break;
+            // A tiny trial angle makes the fit singular even when the residual
+            // exceeds tolerance. Probe the same plane at 1 - cos(2θ) = 1.
+            const double trial_angle = rotation.trial_angle();
+            const double angle = trial_angle == 0 ? std::numbers::pi / 4 : trial_angle;
             internal::rotate_mode(trial, mode, perpendicular, angle, rotation.residual);
             end_force_difference_(frame, end, axes, trial, work);
             const double c1 = -dot(work, trial) / (2 * delta_);

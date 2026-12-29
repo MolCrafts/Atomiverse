@@ -203,3 +203,4 @@ gpw.gapw-augmentation,dft/frozen-gapw-one-center-hartree-correction,CP2K,--threa
 gpw.rpa,dft/periodic-drpa-urpa,CP2K,--threads 16
 scf.hf-guess,hartree-fock/hcore-minao-initial-guesses,PySCF,--variant seed-def2svp --size 120 --threads 1
 scf.uhf-stability,hartree-fock/hf-stability-analysis,PySCF,--size 15 --threads 1
+path.dimer,optimization/dimer,Closed-form quadratic saddle,--threads 1

@@ -166,6 +166,12 @@ provides the reference without an executable timing.
 
 ### path
 
+`atv_perf run --case path.dimer-cpu --threads 1 --warmup 1 --repeats 5`
+requires PATH and FP64. Each sample times one Dimer search on a coupled
+quadratic with one unstable mode. The case checks convergence, zero energy
+and the full force norm at the saddle. Use `--size 256` for a quick check
+of the same problem. The timing default is 12,544 sites.
+
 `path.neb-initial-band-cpu` (PATH, CLASS2) times a prescribed band of quartic
 dimers. The default `class2` variant checks the energy and projected force of
 five images after one evaluation. Its `--size` is the side of a cube of dimers
