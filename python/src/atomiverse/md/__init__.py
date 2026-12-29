@@ -832,17 +832,20 @@ class MD:
         return self
 
     def set_pressure_series(self, path: str, every: int, epsilon_ev: float, direction: int) -> MD:
-        """Record −P* during one continuous CUDA run.
+        """Write strain, −P* and cell at step zero and every stride thereafter.
 
-        ``NvtSllod`` restarts its strain clock when the driver is built
-        again, and a chunked ``run`` builds again. The series is written
-        from inside the single deform ``run``. ``direction`` is 0..5.
-        Rows are the initial state
-        (step 0, strain 0), then the state after every ``every``-th
-        completed step; the ``step`` column counts completed steps.
+        Use directions 0..5 for x, y, z, yz, xz, xy. Extension is relative
+        to the initial edge. Shear is the current tilt divided by the initial
+        perpendicular edge, including any initial tilt and jumps at flips.
+        Pressure includes lab-frame kinetic stress. Step zero uses the input
+        velocities before the first streaming kick. Use a positive energy
+        scale in eV (σ = 1 Å) or reduced units for unscaled LJ.
+
+        CPU files include the run unit style and any LJ reference in a
+        comment below the column names. Runs on the same CPU Frame retain
+        the reference cell and omit duplicate rows. On CUDA use one
+        continuous deformation run.
         """
-        if self.device != "cuda":
-            raise ValueError("pressure series is recorded on the CUDA driver")
         self._cpp.set_pressure_series(str(path), int(every), float(epsilon_ev), int(direction))
         self._built = False
         return self

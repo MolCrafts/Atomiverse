@@ -184,3 +184,4 @@ scf.uhf-polarizability,hartree-fock/uhf-static-polarizability
 scf.rks-provider,dft/external-cpu-xc-provider
 scf.uks-provider,dft/external-cpu-xc-provider
 potentials.aim,electrodes/aim-daim
+md.pressure-series,observables/pressureseries-sllod-p

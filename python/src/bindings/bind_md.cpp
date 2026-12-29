@@ -132,6 +132,7 @@
 #include "units_binding.h"
 // `evaluator_setters.h` registers the force sources; `potential_headers.h` is for the
 // `PhaseBuilder` at the bottom of this file, which constructs some of them directly.
+#include "atomiverse/cpu/record/pressure_series_recorder.h"
 #include "atomiverse/cpu/record/thermo.h"
 #ifdef ATV_HAS_IO
 #include "atomiverse/cpu/record/xyz_recorder.h"
@@ -317,6 +318,13 @@ class MdHandle
         require_configurable_("set_respa");
         driver_.set_respa(ATV::python::respa_schedule(std::move(loop), levels));
         unmirrored_.emplace_back("respa");
+    }
+
+    void set_pressure_series(std::string path, int every, double epsilon_ev, int direction)
+    {
+        require_configurable_("set_pressure_series");
+        driver_.set_record(cpu::md::PressureSeries{std::move(path), every, epsilon_ev, direction});
+        unmirrored_.emplace_back("pressure_series");
     }
 
     void set_thermo(int every, std::vector<std::string> keywords)
@@ -2500,6 +2508,8 @@ void bind_md(nb::module_& m)
               self.set_categorical("set_neighbor", p, cpu::NeighborList<>{p.cutoff, p.skin});
           },
           nb::arg("comp"), "Set the neighbor list.")
+        .def("set_pressure_series", &MdHandle::set_pressure_series, nb::arg("path"), nb::arg("every"),
+             nb::arg("epsilon_ev"), nb::arg("direction"), "Write strain and reduced lab-frame pressure.")
         .def("set_thermo", &MdHandle::set_thermo, nb::arg("every"), nb::arg("keywords") = std::vector<std::string>{},
              "Print the thermo line every N steps.")
         .def(

@@ -469,6 +469,7 @@ if(ATV_BUILD_MD)
     list(
         APPEND ATOMIVERSE_SRCS
         src/cpu/dynamics/adaptive_timestep.cpp
+        src/cpu/record/pressure_series_recorder.cpp
         src/cpu/dynamics/init.cpp
         src/cpu/dynamics/cpmd_conserved.cpp
         src/cpu/dynamics/velocity_verlet.cpp
