@@ -830,6 +830,36 @@ def _thin_shell(frame, want):
             frame["atoms"].insert("f" + k, column.copy())
 
 
+def _rigid_plane_contact(frame, want):
+    """Vary plane position inside closure. The contact reaction is dU/dh."""
+    fem = atv.finite_element
+    z = frame["atoms"]["z"]
+    offset = -0.01 + 0.01 * (z[0] - z[1])
+    nodes, elements = molpy.Block(), molpy.Block()
+    nodes["x"] = np.arange(3, dtype=float)
+    nodes["y"] = np.zeros(3)
+    nodes["z"] = np.zeros(3)
+    nodes["ux"] = np.array([0.0, 0.0, -0.03])
+    nodes["ux_load"] = np.zeros(3)
+    nodes["ux_held"] = np.array([0, 0, 1], dtype=np.int32)
+    nodes["contact_candidate"] = np.array([1, 0, 0], dtype=np.int32)
+    elements["nodes"] = np.array([[0, 1], [1, 2]], dtype=np.uint64)
+    frame["nodes"], frame["elements"] = nodes, elements
+    problem = fem.StaticProblem(tol=1e-11)
+    problem.set_element(fem.LinearSegment())
+    problem.set_weak_form(fem.AxialBar(200))
+    problem.set_linear_solver(fem.BandCholesky())
+    problem.set_contact(fem.RigidPlane((1, 0, 0), offset))
+    problem.run(frame)
+    # Two unit segments, each storing EA (Δu)² / (2 Δx).
+    frame.meta["energy"] = float(100 * np.sum(np.diff(frame["nodes"]["ux"]) ** 2))
+    if FORCE in want:
+        reaction = frame["nodes"]["contact_fx"][0]
+        frame["atoms"].insert("fx", np.zeros(3))
+        frame["atoms"].insert("fy", np.zeros(3))
+        frame["atoms"].insert("fz", np.array([-0.01, 0.01, 0]) * reaction)
+
+
 def _euler_bernoulli_beam(frame, want):
     """A clamped beam driven by a tip moment M linear in the atomic y coordinates."""
     weights = np.array([1.0, -2.0, 1.0])
@@ -1396,6 +1426,7 @@ METHODS = [
     ), frozenset({FORCE}), ("ATV_BUILD_MD",)),
     Method("tet4-nodal", three_atoms, _tet4_nodal, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("enhanced-hex8", three_atoms, _enhanced_hex8, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
+    Method("rigid-plane-contact", three_atoms, _rigid_plane_contact, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("sparse-cholesky", three_atoms, lambda frame, want: _enhanced_hex8(frame, want, atv.finite_element.SparseCholesky()), frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("euler-bernoulli-beam", three_atoms, _euler_bernoulli_beam, frozenset({FORCE}), ("ATV_BUILD_FEM",)),
     Method("thin-shell", three_atoms, _thin_shell, frozenset({FORCE}), ("ATV_BUILD_FEM",)),

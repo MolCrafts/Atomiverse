@@ -13,6 +13,20 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::fem::StaticProblem::set_linear_solver
 
+::: ATV::cpu::fem::StaticProblem::set_contact
+
+::: ATV::cpu::fem::StaticProblem::contact
+
+::: ATV::cpu::fem::RigidPlane
+
+::: ATV::cpu::fem::RigidPlane::normal
+
+::: ATV::cpu::fem::RigidPlane::offset
+
+::: ATV::cpu::fem::kContactCandidate
+
+::: ATV::cpu::fem::kContactResults
+
 ::: ATV::cpu::fem::StaticProblem::unknowns
 
 ::: ATV::cpu::fem::StaticProblem::run

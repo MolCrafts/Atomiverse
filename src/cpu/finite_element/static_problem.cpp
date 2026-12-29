@@ -108,7 +108,11 @@ double StaticProblem::run(Frame& frame) const
     }
     const auto unknowns = weak_form_->unknowns();
     const std::vector<int> equation = number_equations(frame, unknowns);
-    const auto [k, f] = assemble_(frame, equation);
+    const auto system = assemble_(frame, equation);
+    if (contact_)
+        return solve_contact_(frame, equation, system);
+    const auto& k = system.k;
+    const auto& f = system.f;
     const linalg::RealVector u = linear_solver_->solve(k, f);
     const double residual = relative_residual(k, u, f);
     if (!(residual <= tol_))
@@ -145,7 +149,7 @@ StaticProblem::System StaticProblem::assemble_(const Frame& frame, const std::ve
             load[n * width + i] = loads[n];
         }
     }
-    const SparseMatrix whole = stiffness(frame, *element_, *weak_form_);
+    SparseMatrix whole = stiffness(frame, *element_, *weak_form_);
     const std::size_t equations = std::count_if(equation.begin(), equation.end(), [](int row) { return row >= 0; });
     std::vector<std::map<int, double>> rows(equations);
     linalg::RealVector f = xt::zeros<double>({equations});
@@ -166,7 +170,7 @@ StaticProblem::System StaticProblem::assemble_(const Frame& frame, const std::ve
             }
         });
     }
-    return {SparseMatrix(rows), std::move(f)};
+    return {SparseMatrix(rows), std::move(f), contact_ ? std::optional(std::move(whole)) : std::nullopt};
 }
 
 } // namespace ATV::cpu::fem

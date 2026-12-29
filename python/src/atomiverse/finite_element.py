@@ -19,6 +19,12 @@ parts, each replaceable on its own::
                       ``SparseCholesky``
 ====================  ========================================================
 
+For frictionless contact use ``problem.set_contact(RigidPlane((1, 0, 0), -0.01))``
+and mark candidates with ``nodes.contact_candidate`` (int32, 1 or 0). The plane
+constrains their displaced positions to the positive side of the unit normal.
+Read ``contact_gap`` [m], ``contact_fx``, ``contact_fy``, ``contact_fz`` and the
+corresponding ``support_fx``, ``support_fy``, ``support_fz`` [N] from the nodes.
+
 For free vibrations, set the element and elastic weak form on
 ``ElasticModes(density)``. Its ``run(frame)`` returns angular frequencies and
 mass-normalized modes without changing the mesh. Held components are zero.
@@ -72,6 +78,7 @@ require_domain(__name__, "fem")
 
 #: Mesh problems.
 StaticProblem = _cpp.StaticProblem
+RigidPlane = _cpp.RigidPlane
 ElasticModes = _cpp.ElasticModes
 
 #: Elements — ``cpu::fem::Element``.
@@ -111,6 +118,7 @@ __all__ = [
     "LinearTriangle",
     "QuadraticHexahedron",
     "QuadraticTetrahedron",
+    "RigidPlane",
     "SparseCholesky",
     "StaticProblem",
     "ThinShell",

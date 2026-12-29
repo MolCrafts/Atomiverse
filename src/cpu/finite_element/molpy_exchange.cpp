@@ -1,5 +1,7 @@
 #include "atomiverse/cpu/finite_element/molpy_exchange.h"
 
+#include "atomiverse/cpu/finite_element/rigid_plane.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -44,7 +46,7 @@ void insert_column(Frame& dst, const ColKey<T>& key, const Values& values)
 
 } // namespace
 
-Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns)
+Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns, bool contact)
 {
     Frame dst;
     dst.blocks.emplace("nodes", Block(row_count(src, "nodes")));
@@ -59,6 +61,18 @@ Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns)
         real(value);
         real(load);
         insert_column(dst, held, molrs::frame_column_i32(src, held.block, held.key));
+    }
+
+    if (contact)
+    {
+        try
+        {
+            insert_column(dst, kContactCandidate, molrs::frame_column_i32(src, "nodes", kContactCandidate.key));
+        }
+        catch (const rust::Error&)
+        {
+            throw std::invalid_argument("set nodes.contact_candidate to an int32 column of zeros and ones");
+        }
     }
 
     const auto nodes = molrs::frame_column_u64(src, kElementNodes.block, kElementNodes.key);
@@ -83,15 +97,21 @@ Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns)
     return dst;
 }
 
-void to_molpy(const Frame& src, molrs::FrameRef& dst, std::span<const Unknown> unknowns)
+void to_molpy(const Frame& src, molrs::FrameRef& dst, std::span<const Unknown> unknowns, bool contact)
 {
     const int rows = src.block("nodes").rows();
     if (molrs::frame_block_n_rows(dst, "nodes") != rows)
         throw std::invalid_argument("fem::to_molpy: the frames have different numbers of nodes");
+    const auto write = [&](const ColKey<AccReal>& key) {
+        const auto value = src.span(key);
+        molrs::frame_set_column_f64(dst, "nodes", key.key, {value.data(), static_cast<std::size_t>(rows)});
+    };
     for (const Unknown& unknown : unknowns)
+        write(unknown.value);
+    if (contact)
     {
-        const auto value = src.span(unknown.value);
-        molrs::frame_set_column_f64(dst, "nodes", unknown.value.key, {value.data(), static_cast<std::size_t>(rows)});
+        for (const auto& key : kContactResults)
+            write(key);
     }
 }
 
