@@ -1,4 +1,9 @@
 /// @brief Fixed-cell optimization of a capped water cluster with a mobile MM partner.
+/// atv_perf run --case multiscale.qmmm-opt-electrostatic-cpu --size 8 --threads 1
+/// AMD EPYC 9655, 23 QM atoms + one cap, 10 MM atoms, 56 basis functions.
+/// Best of five alternating pairs after warm-up, PySCF 2.15.1 + OpenMM 8.6.1.dev-b399af4.
+/// Native 78.879 s vs 103.638 s. Separate Minimize.run(frame, 100) comparison
+/// on one thread, 87.610 s vs 98.103 s. Both took 21 steps and 30 trials.
 #include <algorithm>
 #include <cmath>
 

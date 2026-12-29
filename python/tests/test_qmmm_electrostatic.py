@@ -87,8 +87,9 @@ def test_driver_validates_embedding_fields(changes, pattern, minimize):
         driver.set_neighbor(atv.neighbor.NeighborList(5, 0.3))
     else:
         driver = evaluate(term)
+    args = (frame, 0) if minimize else (frame,)
     with pytest.raises((RuntimeError, ValueError), match=pattern):
-        driver.run(frame, *((0,) if minimize else ()))
+        driver.run(*args)
 
 
 def test_evaluate_requires_engine():
