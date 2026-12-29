@@ -144,3 +144,58 @@ def test_slater_periodic_outputs(driver, xyz, decay, eps, energy, forces, virial
     actual = np.column_stack([atoms[k] for k in ("fx", "fy", "fz")])
     np.testing.assert_allclose(actual[rows], forces, rtol=1e-8, atol=0)
     np.testing.assert_allclose(frame.meta["stress"], virial, rtol=1e-8, atol=0)
+
+
+@pytest.mark.parametrize("r", [9.0, 9.25])
+def test_slater_excludes_cutoff_and_skin(r):
+    frame = _frame([(1, 2, 3), (1 + r, 2, 3)])
+    sim = atv.Evaluate(units="real")
+    sim.set_neighbor(atv.neighbor.NeighborList(9, 0.5))
+    sim.set_evaluator(atv.potentials.pair.CoulSlaterCut(1.2, 9))
+    sim.run(frame)
+    assert frame.meta["energy"] == frame.meta["energy_pair"] == 0
+    for key in ("fx", "fy", "fz"):
+        np.testing.assert_array_equal(frame["atoms"][key], [0, 0])
+    np.testing.assert_array_equal(frame.meta["stress"], np.zeros(6))
+
+
+def test_slater_bare_limit():
+    # At this length the screening exponential rounds to zero.
+    frame = _frame([(1, 2, 3), (5, 2, 3)])
+    sim = atv.Evaluate(units="real")
+    sim.set_neighbor(atv.neighbor.NeighborList(9, 0.5))
+    pair = atv.potentials.pair.CoulSlaterCut(1e-200, 9, coulomb=1)
+    assert pair.decay_length == 1e-200 and pair.cutoff == 9
+    sim.set_evaluator(pair)
+    sim.run(frame)
+    energy = -0.8 * 0.65 / 4
+    assert frame.meta["energy"] == pytest.approx(energy, rel=1e-12)
+    np.testing.assert_allclose(frame["atoms"]["fx"], [-energy / 4, energy / 4], rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize("cutoff", [None, 8.9])
+def test_slater_requires_covering_list(cutoff):
+    sim = atv.Evaluate(units="real")
+    if cutoff is not None:
+        sim.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.5))
+    sim.set_evaluator(atv.potentials.pair.CoulSlaterCut(1.2, 9))
+    with pytest.raises(RuntimeError, match=r"(?i)neighbor|cutoff"):
+        sim.run(_frame([(1, 2, 3), (2, 2, 3)]))
+
+
+def test_slater_requires_charge():
+    sim = atv.Evaluate(units="real")
+    sim.set_neighbor(atv.neighbor.NeighborList(9, 0.5))
+    sim.set_evaluator(atv.potentials.pair.CoulSlaterCut(1.2, 9))
+    with pytest.raises(RuntimeError, match="charge"):
+        sim.run(_frame([(1, 2, 3), (2, 2, 3)], charged=False))
+
+
+@pytest.mark.parametrize("weight", [0.0, 0.25])
+def test_slater_scales_full_bonded_interaction(bonded_frame, weight):
+    # Unit bond and lambda=2 give t=1. No other site carries charge.
+    bonded_frame["atoms"].insert("charge", np.array([1.0, -1.0, 0.0, 0.0]))
+    sim = atv.Evaluate(units="lj").set_neighbor(atv.neighbor.NeighborList(4, 0.5))
+    sim.set_evaluator(atv.potentials.pair.CoulSlaterCut(2, 4, s12=weight)).run(bonded_frame)
+    assert bonded_frame.meta["energy"] == pytest.approx(-weight * (1 - 1.5 / np.e), rel=1e-12, abs=0)
+    assert bonded_frame["atoms"]["fx"][0] == pytest.approx(weight * (1 - 2.5 / np.e), rel=1e-12, abs=0)
