@@ -128,9 +128,11 @@ def test_ramp_by_tag(start, stop, axes, chunks):
     atoms.insert("type_id", np.array([1, 2], dtype=np.uint64))
     atoms.insert("mass", np.ones(2))
     free = np.array([-0.5, 0.25, 0.5])
+    positions = np.array([[7.875, 2, 0.125], [3, 5, 4]])
+    velocities = np.array([[10, 1, -2], free])
     for d, axis in enumerate("xyz"):
-        atoms.insert(axis, np.array([[7.875, 2, 0.125], [3, 5, 4]])[:, d].copy())
-        atoms.insert("v" + axis, np.array([[10, 1, -2], free])[:, d].copy())
+        atoms.insert(axis, positions[:, d].copy())
+        atoms.insert("v" + axis, velocities[:, d].copy())
         atoms.insert("i" + axis, np.array([d - 1, 0], dtype=np.int32))
     frame["atoms"] = atoms
     sim = atv.md.MD(units="lj")
@@ -159,4 +161,43 @@ def test_ramp_by_tag(start, stop, axes, chunks):
             ("i", np.zeros((2, 3))),
         ):
             actual = np.column_stack([atoms[prefix + a] for a in "xyz"])[order]
-            np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=0)
+            if prefix == "i":
+                np.testing.assert_array_equal(actual, expected)
+            else:
+                np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=1e-10)
+
+
+def test_ramp_rejects_unsupported_device_and_fractional_step():
+    with pytest.raises(ValueError, match="ramps require"):
+        atv.md.FixSpringSelf(2, ramp=(0, 0, 2), device="cuda")
+    with pytest.raises(TypeError):
+        atv.md.FixSpringSelf(2, ramp=(0, 0.5, 2))
+    with pytest.raises(ValueError, match="first < last"):
+        atv.md.FixSpringSelf(2, ramp=(0, 2, 2))
+
+
+def test_ramp_refresh_and_new_frame(argon_frame):
+    sim = atv.md.MD(units="lj")
+    sim.set_integrator(VelocityVerlet(0.001))
+    spring = atv.md.FixSpringSelf(4.0, "x", ramp=(0.0, 0, 4))
+    sim.set_evaluator(spring)
+    atoms = argon_frame["atoms"]
+    for axis in "xyz":
+        atoms.insert("v" + axis, np.zeros(len(atoms["x"])))
+    argon_frame["atoms"] = atoms
+    sim.run(argon_frame, 2)
+    atoms = argon_frame["atoms"]
+    atoms["x"][0] += 0.25
+    argon_frame["atoms"] = atoms
+    sim.run(argon_frame, 0)
+    assert spring.last_energy == pytest.approx(0.0625)
+    assert argon_frame["atoms"]["fx"][0] == pytest.approx(-0.5)
+    fresh = argon_frame.copy()
+    sim.run(fresh, 0)
+    assert spring.last_energy == 0
+    atoms = fresh["atoms"]
+    atoms["x"][0] += 0.25
+    fresh["atoms"] = atoms
+    sim.run(fresh, 0)
+    assert spring.last_energy == pytest.approx(0.125)
+    assert fresh["atoms"]["fx"][0] == pytest.approx(-1.0)

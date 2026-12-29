@@ -172,6 +172,7 @@ scf.open-casscf,post-hf/casscf,PySCF,--size 10 --threads 1
 component.pair.coul-slater-cut,force-fields/cutoff-slater-charge-distributions,LAMMPS,--threads 1 --size 36 --steps 10
 component.pair.lj-smooth,force-fields/force-smoothed-lennard-jones-lj-smooth,LAMMPS,--size 36 --threads 1
 sampling.rest2,sampling/rest2-solute-tempering,OpenMM,--variant attempt --size 36 --threads 1
+md.spring-self-ramp,molecular-dynamics/linear-stiffness-ramp-for-per-atom-springs,LAMMPS,--size 36 --steps 100 --threads 1
 md.spring-tether,molecular-dynamics/fixed-point-center-of-mass-spring-tether,LAMMPS,--size 36 --steps 100 --threads 1
 scf.romp2,post-hf/romp2,PySCF,--size 29 --threads 1
 vibration.phonon-asr,dft/translational-acoustic-sum-rule-for-supercell-ifcs,Closed-form spring spectrum,--threads 1
