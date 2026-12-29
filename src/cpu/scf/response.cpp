@@ -21,6 +21,7 @@
 #include "atomiverse/cpu/scf/internal/stability.h"
 #include "atomiverse/cpu/scf/internal/ucphf_pack.h"
 #include "atomiverse/cpu/scf/internal/uhf_polarizability.h"
+#include "atomiverse/cpu/scf/internal/uks_lsda_hessian.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/scf/nuclear_hessian.h"
 #include "atomiverse/cpu/scf/post_hf.h"
@@ -557,6 +558,32 @@ vib::HessianResult Hessian<UKS>::run(Frame& frame, const SCFInitialGuess* guess)
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) { return run(native, guess); });
     UKS& mf = *mf_;
+    if (mf.xc() == xc::XCType::LSDA && mf.exact_exchange().value_or(0.) == 0 && !mf.vv10() &&
+        mf.density_fitting() == RI::None && mf.coulomb() == Coulomb::Direct &&
+        angular_convention(mf.basis()) == basis_data::AngularConvention::Cartesian && !mf.x2c() && !mf.dispersion() &&
+        mf.ecp().empty() && mf.ghost_atoms().empty() && mf.solvent_eps_ == 0 && mf.point_charges().empty() &&
+        mf.external_field() == std::array<double, 3>{} && mf.mom() == MomStyle::Off && !mf.is_cpmd() &&
+        !mf.is_xl_bomd())
+    {
+        mf.calc_energy(frame, guess);
+        const auto pack = mf.integral_view_();
+        check_hessian_preconditions("Hessian::run", mf.converged(), mf.stop_reason(), pack);
+        internal::ExactJK local;
+        const auto* jk = mf.post_hf_coulomb_cache_();
+        if (!jk)
+        {
+            local.prepare(pack, mf.max_memory_mb());
+            jk = &local;
+        }
+        const auto atoms = pack.elemental_atoms();
+        const MolecularGrid grid(atoms.data(), frame.nlocal(), mf.grid_level(), mf.n_radial(), mf.n_angular());
+        vib::HessianResult out;
+        out.n_atoms = frame.nlocal();
+        out.hessian =
+            internal::uks_lsda_hessian(pack, *jk, mf.determinant(), grid, mf.grid_level(), mf.max_memory_mb());
+        out.hessian *= units::kHartreeInEv / (units::kBohrInAngstrom * units::kBohrInAngstrom);
+        return out;
+    }
     SCFInitialGuess ref_guess;
     return finite_difference_hessian(
         mf, mf.solvent_eps_ > 0, frame, guess,

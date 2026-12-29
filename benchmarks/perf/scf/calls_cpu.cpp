@@ -415,6 +415,12 @@ ATV_CALL("ks-hessian", waters, 2, {
     return magnitude(Hessian{ks}.run(frame).hessian);
 });
 
+ATV_CALL("uks-lsda-hessian", oxygen, 3, {
+    auto ks = uks(frame, XCType::LSDA);
+    ks.set_init_guess(InitGuess::MINAO);
+    return magnitude(Hessian{ks}.run(frame).hessian);
+});
+
 // Correlated ground states
 ATV_CALL("mp2-frozen-core", waters, 11, {
     auto hf = rhf();

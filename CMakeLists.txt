@@ -946,6 +946,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/xc_response_kernel.cpp
             src/cpu/scf/xc_grid_engine.cpp
             src/cpu/scf/internal/tda_gradient.cpp
+            src/cpu/scf/internal/uks_lsda_hessian.cpp
             src/cpu/scf/internal/uks_tddft_gradient.cpp
             src/cpu/scf/internal/transition_space.cpp
             src/cpu/scf/internal/tda_nac.cpp
