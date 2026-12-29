@@ -568,7 +568,10 @@ void Runtime::cache_verlet_comm_()
         if (const auto* consumer = c->as_neighbor_consumer())
         {
             if (verlet_.neighbor)
-                verlet_.neighbor->validate_coverage(*consumer, verlet_.neighbor_comp->name(), c->name());
+            {
+                verlet_.neighbor->validate_coverage(*consumer, verlet_.neighbor_comp->name(), c->name(),
+                                                    context_.units);
+            }
             if (consumer->requires_ghost_neighbor_rows() && consumer->neighbor_list_mode() != NeighborListMode::Full)
                 throw std::runtime_error("ghost-centred half neighbour lists are not supported");
             verlet_.consumers.push_back(consumer);
@@ -588,7 +591,7 @@ void Runtime::cache_verlet_comm_()
         verlet_.ghost.declare(c->declare_ghosts());
         if (const auto* nc = c->as_neighbor_consumer())
         {
-            const double halo = nc->halo_cutoff();
+            const double halo = nc->cutoff_conversion(context_.units)(nc->halo_cutoff());
             if (!std::isfinite(halo) || halo < 0)
                 throw std::runtime_error(c->name() + ": invalid halo cutoff");
             verlet_.consumer_halo_cutoff = std::max(verlet_.consumer_halo_cutoff, halo);

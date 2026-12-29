@@ -198,6 +198,7 @@ struct DFTB2::Workspace
     std::optional<internal::ForceScratch3ob> force_3ob;
     std::vector<double> dV; // Converged atomic shifts for the 3ob gradient.
 
+    static Box cell_in_angstrom(const Frame& frame);
     void prepare_3ob(const Frame& frame);
     void prepare_force_3ob(const Frame& frame)
     {

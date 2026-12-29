@@ -56,7 +56,7 @@ void DFTB2::Workspace::prepare_3ob(const Frame& frame)
             gamma_3ob.emplace(n, owner->ewald_cutoff_, owner->ewald_accuracy_);
         for (int a = 0; a < n; ++a)
             dV[a] = elements_3ob[a]->hubbard_u * units::kHartreeInEv;
-        gamma_3ob->prepare_screened(dV.data(), frame.box);
+        gamma_3ob->prepare_screened(dV.data(), cell_in_angstrom(frame));
         block_h.resize({8, 8});
         block_s.resize({8, 8});
     }
@@ -260,7 +260,10 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
         const double reach = owner->neighbor_cutoff();
         if (launch_ctx)
         {
-            rows.emplace(*launch_ctx, reach);
+            // ScopedFrame converts coordinates, but the borrowed list retains the parent units.
+            const auto& runtime = launch_ctx->runtime;
+            const auto* parent = runtime.exec.inherited_units;
+            rows.emplace(*launch_ctx, owner->cutoff_conversion(parent ? *parent : runtime.units)(reach));
         }
         else
         {

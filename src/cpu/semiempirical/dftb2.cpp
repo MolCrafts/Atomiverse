@@ -188,6 +188,22 @@ std::optional<int> DFTB2::predictor_order() const
 
 void DFTB2::reset_predictor() { workspace_->recorded = workspace_->next = 0; }
 
+// Match the length conversion in units::convert exactly. The reciprocal table
+// compares all nine entries with the solver cell, including after deformation.
+Box DFTB2::Workspace::cell_in_angstrom(const Frame& frame)
+{
+    Box box = frame.box;
+    if (units::has_frame_units(frame))
+    {
+        const auto run = units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
+        const auto native = units::PhysicalUnits::from_style("electronic");
+        const double scale = units::convert(1., run.length(), native.length());
+        if (scale != 1.)
+            box.scale_isotropic(scale);
+    }
+    return box;
+}
+
 void DFTB2::prepare_neighbor_cell(const Frame& frame) const
 {
     if (!workspace_->gamma_3ob)
@@ -196,7 +212,7 @@ void DFTB2::prepare_neighbor_cell(const Frame& frame) const
     }
     else
     {
-        workspace_->gamma_3ob->prepare_cell(frame.box);
+        workspace_->gamma_3ob->prepare_cell(Workspace::cell_in_angstrom(frame));
     }
 }
 

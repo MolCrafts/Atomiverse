@@ -379,13 +379,25 @@ frame.meta["units_style"] = "metal"
 driver = atv.Evaluate(units="metal")
 driver.set_neighbor(atv.neighbor.NeighborList(method.neighbor_cutoff, 0.3))
 driver.set_evaluator(method).run(frame)
+
+# The same cell in Bohr, with a 30 Bohr cutoff and a 0.3 Bohr skin.
+water = atv.units.convert(frame, "electron")
+atomic = atv.Evaluate(units="electron")
+atomic.set_neighbor(atv.neighbor.NeighborList(30.0, 0.3))
+atomic.set_evaluator(method).run(water)
 ```
 
 The standalone calls return forces in eV/Å and mechanical stress in
 eV/Å³ in the order xx, yy, zz, xy, xz, yz. The Frame stores the virial
-in eV, equal to stress times volume. The attached driver uses metal units
-(bar for intensive stress). Set the Ewald parameters before reading the
-required list cutoff. All image owners must be on the same rank.
+in eV, equal to stress times volume. With a driver, `last_stress()` uses
+the run pressure unit (bar for `metal`, Pa for `electron`). The Frame
+virial uses the run energy unit (eV or Hartree, respectively).
+
+Set the Ewald parameters before reading `method.neighbor_cutoff`. Both
+the Ewald cutoff and this required range are in Å. Supply the neighbor
+list cutoff and skin in the driver's length unit. Here 15.75 Å is
+about 29.76 Bohr, so a 30 Bohr list covers the interactions without
+counting the skin. All image owners must be on the same rank.
 
 Each translated Slater–Koster block enters the Γ matrices once per
 direction. The repulsion and bond virial take half the sum over directed

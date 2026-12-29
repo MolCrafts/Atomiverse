@@ -179,6 +179,51 @@ def test_driver_uses_registered_image_rows():
     )
 
 
+@needs("ATV_BUILD_POTENTIALS")
+@pytest.mark.parametrize(
+    "units, cutoff, pressure_per_ev_a3", [("electron", 30.0, 1.602176634e11), ("nano", 1.6, 1.602176634e5)]
+)
+def test_driver_converts_periodic_water_cell_and_image_range(units, cutoff, pressure_per_ev_a3):
+    frame = molpy.Frame(
+        {
+            "atoms": {
+                "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+                "x": np.array([1.0, 1.98, 0.74]),
+                "y": np.array([1.0, 1.02, 1.96]),
+                "z": np.array([1.0, 0.97, 1.12]),
+            }
+        }
+    )
+    frame.box = crystal(1).box
+    frame.meta["units_style"] = "electronic"
+    water = atv.units.convert(frame, units)
+    reference = model()
+    forces = reference.calc_forces(frame)
+    stress = reference.calc_stress(frame)
+
+    d = model()
+    driver = atv.Evaluate(units=units).set_neighbor(atv.neighbor.NeighborList(cutoff, 0.3))
+    driver.set_evaluator(d).run(water)
+    result = atv.units.convert(water, "electronic")
+    assert result.meta["energy"] == pytest.approx(frame.meta["energy"], abs=1e-10, rel=0)
+    np.testing.assert_allclose(result["atoms"]["charge"], frame["atoms"]["charge"], atol=1e-10, rtol=0)
+    np.testing.assert_allclose(
+        np.column_stack([result["atoms"]["f" + axis] for axis in "xyz"]), forces, atol=1e-9, rtol=0
+    )
+    np.testing.assert_allclose(result.meta["stress"], frame.meta["stress"], atol=1e-10, rtol=0)
+    np.testing.assert_allclose(np.asarray(d.last_stress()) / pressure_per_ev_a3, stress, atol=1e-12, rtol=0)
+
+
+@needs("ATV_BUILD_POTENTIALS")
+def test_driver_rejects_short_bohr_cutoff_even_with_skin():
+    d = model()
+    frame = atv.units.convert(crystal(1), "electron")
+    # The same number of Bohr as Å is too short, even when the skin spans the difference.
+    driver = atv.Evaluate(units="electron").set_neighbor(atv.neighbor.NeighborList(d.neighbor_cutoff, 16.0))
+    with pytest.raises(RuntimeError, match="cutoff"):
+        driver.set_evaluator(d).run(frame)
+
+
 def test_driver_requires_neighbor_list():
     frame = crystal(1)
     frame.meta["units_style"] = "metal"

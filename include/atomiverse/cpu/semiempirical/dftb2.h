@@ -527,6 +527,10 @@ class DFTB2 : public cpu::Semiempirical,
     bool phase_wants_stress(ATV::scc::Phase /*phase*/) const override { return false; }
 
   private:
+    [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override
+    {
+        return run.length_from_angstrom;
+    }
     void prepare_neighbor_cell(const Frame& frame) const override;
     /// Solves @p frame, which is in the electronic unit profile. A cluster is made whole meanwhile.
     void compute(Frame& frame, bool forces, bool stress, bool history_step, Runtime* host,
