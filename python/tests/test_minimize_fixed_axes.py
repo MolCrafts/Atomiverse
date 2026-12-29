@@ -109,7 +109,9 @@ def test_run_cg_resolves_free_motion_near_nonzero_minimum(order, whole):
 
 def test_run_fixed_fletcher_reeves_projects_first_step_without_whole_locks():
     frame = chain([0, 1, 2, 3], whole=False)
-    method = atv.minimizer.CG(0.25, fixed_fletcher_reeves=True)
+    method = atv.minimizer.CG(
+        0.25, formula=atv.minimizer.CGFormula.fletcher_reeves, line_search=atv.minimizer.LineSearchMode.fixed
+    )
     assert driver(method).run(frame, 1).iterations == 1
     # Each free coordinate takes one quarter of the discrete Laplacian.
     projected = np.array([[0, 4, 0.75], [-0.75, 0, 0.5], [0.75, -0.5, 0], [-2.25, -0.75, -4]])
