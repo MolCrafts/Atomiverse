@@ -52,7 +52,14 @@ class ThreeBodyTable : public Potential, public NeighborConsumer
         double cut_sq, lower, upper, step;
         std::size_t n;
         std::vector<Sample> rows;
+        struct AngleEdge
+        {
+            double cosine;
+            std::size_t upper_bin;
+        };
+        std::vector<AngleEdge> edges;
         [[nodiscard]] std::size_t bin(double radius) const;
+        [[nodiscard]] std::size_t angle_bin(double cosine) const;
     };
 
     std::map<int, std::size_t> index_;

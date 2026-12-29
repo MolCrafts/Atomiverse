@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <utility>
@@ -16,6 +17,12 @@
 
 namespace ATV::cpu
 {
+namespace
+{
+constexpr double angle_bias = 1e-8;
+constexpr double degrees = 180 / std::numbers::pi;
+} // namespace
+
 ThreeBodyTable::ThreeBodyTable(const std::map<int, std::string>& mapping, Tables tables)
 {
     std::map<std::string, std::size_t> labels;
@@ -52,7 +59,22 @@ ThreeBodyTable::ThreeBodyTable(const std::map<int, std::string>& mapping, Tables
         if (!(step > 0 && std::isfinite(last + step / 2)))
             throw std::invalid_argument("ThreeBodyTable: radial spacing or endpoint out of range");
         auto& section = sections_[(labels.at(i) * width_ + labels.at(j)) * width_ + labels.at(k)];
-        section = {cut * cut, first - step / 2, last + step / 2, step, n, std::move(rows)};
+        section = {cut * cut, first - step / 2, last + step / 2, step, n, std::move(rows), {}};
+
+        // Index by cosine in cells of width 1/N². Consecutive interior edges
+        // are farther apart even at the poles (cos(d) - cos(2d), d = pi/2N).
+        // Thus only the edge nearest the cell midpoint can cross that cell.
+        // Store it once per cell, plus the closed endpoint at cosine -1.
+        section.edges.reserve(2 * n * n + 1);
+        double edge = std::cos((90.0 / n + angle_bias) / degrees);
+        for (std::size_t h = 2; h < 2 * n; ++h)
+        {
+            const double next = std::cos((h * (90.0 / n) + angle_bias) / degrees);
+            const auto end = static_cast<std::size_t>((1 - (edge + next) / 2) * (n * n) + 0.5);
+            section.edges.resize(end, {edge, h - 1});
+            edge = next;
+        }
+        section.edges.resize(2 * n * n + 1, {edge, 2 * n - 1});
         cutoff_ = std::max(cutoff_, cut);
     }
     if (cutoff_ == 0)
@@ -68,6 +90,16 @@ std::size_t ThreeBodyTable::Section::bin(double radius) const
         return n;
     // Bias ties towards the lower sample, including the closed upper edge.
     return std::min(n - 1, static_cast<std::size_t>(std::max(0.0, radius - lower - 1e-8) / step));
+}
+
+std::size_t ThreeBodyTable::Section::angle_bin(double cosine) const
+{
+    cosine = std::clamp(cosine, -1.0, 1.0);
+    const auto& edge = edges[static_cast<std::size_t>((1 - cosine) * (n * n))];
+    // At a biased boundary, preserve the rounding of the angle in degrees.
+    if (std::abs(cosine - edge.cosine) <= 16 * std::numeric_limits<double>::epsilon())
+        return static_cast<std::size_t>(std::max(0.0, std::acos(cosine) * degrees - angle_bias) / (90.0 / n));
+    return edge.upper_bin - (cosine > edge.cosine);
 }
 
 std::span<const GhostField> ThreeBodyTable::declare_ghosts() const
@@ -173,8 +205,7 @@ class ThreeBodyTable::Walk
                     continue;
                 const auto offset = p * n + q - (a.label == b.label ? p * (p + 1) / 2 : 0);
                 const double cosine = u.d.dot(v.d) / (u.radius * v.radius);
-                const double angle = std::acos(std::clamp(cosine, -1.0, 1.0)) * (180 / std::numbers::pi);
-                const auto h = static_cast<std::size_t>(std::max(0.0, angle - 1e-8) / (90.0 / n));
+                const auto h = table.angle_bin(cosine);
                 const auto& row = table.rows[offset * (2 * n) + h];
                 energy += row[6];
                 if (forces_ || stress_)

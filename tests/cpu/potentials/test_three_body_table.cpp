@@ -1,8 +1,10 @@
 #include "../neighbor/periodic_neighbor_fixture.h"
 #include "atomiverse/cpu/potentials/three_body_table.h"
 
+#include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
+#include <numbers>
 
 namespace
 {
@@ -104,6 +106,32 @@ TEST(ThreeBodyTable, LaunchIncludesSupportEdgesAndBiasesTiesDown)
     EXPECT_EQ(energy(3, 0, 4), 6);
     EXPECT_EQ(energy(3 + 2e-8, 0, 4), 10);
     EXPECT_EQ(energy(3, -2e-8, 4), 7);
+}
+
+TEST(ThreeBodyTable, LaunchSelectsBothSidesOfEveryAngularBoundary)
+{
+    auto tables = centered();
+    constexpr int n = 7;
+    // Only the central CAA section is active. Give each of its angular
+    // samples energy equal to its index in the first radial pair.
+    std::vector<ThreeBodyTable::Sample> rows(n * n * (n + 1));
+    for (int h = 0; h < 2 * n; ++h)
+        rows[h][6] = h;
+    tables.at({"C", "A", "A"}) = {5.5, n, 2, 4, std::move(rows)};
+    ThreeBodyTable term({{0, "C"}, {1, "A"}}, std::move(tables));
+    for (int h = 1; h < 2 * n; ++h)
+    {
+        for (double shift : {-0.01, 0.01})
+        {
+            const double angle = (h * 90.0 / n + shift) * std::numbers::pi / 180;
+            cpu::Frame f(3);
+            f.span(kAtom_x)[1] = 2;
+            f.span(kAtom_x)[2] = 2 * std::cos(angle);
+            f.span(kAtom_y)[2] = 2 * std::sin(angle);
+            evaluate(term, f, false, false);
+            EXPECT_EQ(f.meta.get(kEnergy), shift < 0 ? h - 1 : h);
+        }
+    }
 }
 
 TEST(ThreeBodyTable, LaunchRoutesForcesAndVirialSeparately)
