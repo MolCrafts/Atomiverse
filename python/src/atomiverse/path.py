@@ -13,8 +13,9 @@ Irc = require_cpp().Irc
 MECP = require_cpp().MECP
 NEB = require_cpp().NEB
 SaddleConverged = require_cpp().SaddleConverged
+GrowingString = require_cpp().GrowingString
 StringMethod = require_cpp().StringMethod
-__all__ = ["MECP", "NEB", "Dimer", "EigenvectorFollowing", "Irc", "SaddleConverged", "StringMethod"]
+__all__ = ["MECP", "NEB", "Dimer", "EigenvectorFollowing", "GrowingString", "Irc", "SaddleConverged", "StringMethod"]
 
 if has_domain("md"):
     HRemd = require_cpp().HRemd

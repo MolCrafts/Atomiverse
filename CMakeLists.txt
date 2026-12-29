@@ -635,6 +635,7 @@ if(ATV_BUILD_PATH)
         src/cpu/path/dimer.cpp
         src/cpu/path/mecp.cpp
         src/cpu/path/eigenvector_following.cpp
+        src/cpu/path/growing_string.cpp
         src/cpu/path/string_method.cpp
         src/cpu/path/irc.cpp
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/bias/abf.cpp>

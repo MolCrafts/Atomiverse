@@ -22,6 +22,7 @@
 
 #include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/path/growing_string.h"
 #include "atomiverse/cpu/path/irc.h"
 #include "atomiverse/cpu/path/neb.h"
 #include "atomiverse/cpu/path/path_driver.h"
@@ -373,6 +374,8 @@ void bind_path(nb::module_& m)
     ATV::python::bind_eigenvector_following(m);
     auto string = python::bind_string<cpu::path::StringMethod>(m, "StringMethod");
     python::bind_path_evaluators(string);
+    auto growing = python::bind_string<cpu::path::GrowingString>(m, "GrowingString");
+    python::bind_path_evaluators(growing);
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
     bind_cuda_string(m);
 #endif
