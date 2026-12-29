@@ -33,8 +33,11 @@ component.kspace.pppm,force-fields/pppm-hockney-eastwood-ik,LAMMPS,
 component.optimizer.cg-fletcher-reeves,optimization/fletcher-reeves-cg,OpenMM,
 component.optimizer.steepest-descent,optimization/steepest-descent,OpenMM,
 component.pair.coul-dsf,force-fields/damped-shifted-force-coulomb,LAMMPS,
+component.pair.e3b,force-fields/e3b-explicit-three-body-water-correction,LAMMPS,--threads 1 --steps 10 --repeats 5
+component.pair.lj-class2-soft,force-fields/soft-core-class-ii-lj-9-6,LAMMPS,--size 36 --steps 50 --threads 1
 component.pair.lj-expand,force-fields/expanded-lennard-jones-lj-expand,LAMMPS,
 component.pair.mie-cut,force-fields/mie-mie-cut,LAMMPS,
+component.pair.sdk,force-fields/sdk-mixed-12-4-12-5-and-12-6-pairs,LAMMPS,--size 36 --steps 100 --threads 1
 component.pair.table,force-fields/linear-tabulated-pair-table-linear,LAMMPS,
 component.pair.tersoff,force-fields/tersoff,LAMMPS,
 component.pair.tip4p-cut,force-fields/implicit-tip4p-cutoff-lj-and-coulomb,LAMMPS,
@@ -51,11 +54,15 @@ gpw.si-kpoints,dft/k-point-rks,CP2K,
 gpw.smearing,dft/metallic-smearing,CP2K,
 gpw.stress,dft/periodic-cell-stress,CP2K,
 gpw.uks,dft/γ-k-point-uks,CP2K,
+md.agni,force-fields/elemental-agni-force-prediction,LAMMPS,--threads 1 --param input=liquid.data --param model=Al_Batra_2019.agni
+md.gb-n,multiscale/gbn-generalized-born-with-ace,OpenMM,--size 37 --threads 1
 md.gb-obc1,multiscale/obc-i-generalized-born-with-ace,OpenMM,
 md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--size 37
 md.lj-pme,force-fields/lj-pme,LAMMPS,
 md.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality,LAMMPS,--size 36 --steps 100 --threads 1
+md.pair-colloid,force-fields/integrated-colloid-interactions,LAMMPS,--threads 1
 md.sw,force-fields/stillinger-weber,LAMMPS,
+md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale,LAMMPS,--size 36 --steps 100 --threads 1
 md.virtual-sites,molecular-dynamics/virtual-sites,LAMMPS,--size 37
 md.wall-region,molecular-dynamics/harmonic-sphere-and-infinite-cylinder-walls,LAMMPS,--threads 1
 minimize.cell,optimization/variable-cell-iso-aniso-joint-atom-cell,OpenMM,
@@ -160,13 +167,6 @@ semiempirical.nddo-forces-cold,semiempirical/nuclear-forces-chno-molecules,MOPAC
 semiempirical.xtb-bomd,molecular-dynamics/dftb-xtb-md,xtb,
 vibration.hessian-lj,molecular-dynamics/fd-hessian-cpu-vib-hessian-cuda-vib-hessian,OpenMM,
 md.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline,LAMMPS,--threads 1
-component.pair.e3b,force-fields/e3b-explicit-three-body-water-correction,LAMMPS,--threads 1 --steps 10 --repeats 5
-component.pair.lj-class2-soft,force-fields/soft-core-class-ii-lj-9-6,LAMMPS,--size 36 --steps 50 --threads 1
-component.pair.sdk,force-fields/sdk-mixed-12-4-12-5-and-12-6-pairs,LAMMPS,--size 36 --steps 100 --threads 1
-md.agni,force-fields/elemental-agni-force-prediction,LAMMPS,--threads 1 --param input=liquid.data --param model=Al_Batra_2019.agni
-md.gb-n,multiscale/gbn-generalized-born-with-ace,OpenMM,--size 37 --threads 1
-md.pair-colloid,force-fields/integrated-colloid-interactions,LAMMPS,--threads 1
-md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale,LAMMPS,--size 36 --steps 100 --threads 1
 semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells,xtb,--size 960 --threads 1
 component.bond.squared-distance,force-fields/harmonic-bond-in-squared-distance,LAMMPS,--size 36 --steps 2000 --threads 1
 scf.hf-diis,hartree-fock/diis,PySCF,--size 88 --variant plus --threads 1
