@@ -2739,7 +2739,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `longrange.KSpacePME(alpha, grid_spacing=1.0, order=6)` | Ewald/PME **reciprocal-space** half; only on `ATV_BUILD_KSPACE=ON` wheels |
 | `set_evaluator` | `pair.ZBL(inner, outer)` | [Screened nuclear repulsion](#zbl-nuclear-repulsion) from atomic numbers |
 | `set_evaluator` | `pair.MieCut(epsilon, sigma, n, m, cutoff)` | [Normalized Mie potential](#mie-pairs) with optional energy shift and per-type mixing |
-| `set_evaluator` | `pair.Table(radii, energy, force, length)` | [Linear pair tables](#linear-pair-tables) with independent energy and radial force columns |
+| `set_evaluator` | `pair.Table(radii, energy, force, length)` | [Linear or cubic pair tables](#pair-tables) with independent energy and radial force columns |
 | `set_evaluator` | `pair.Morse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
 | `set_evaluator` | `pair.Buck(A, rho, C, cutoff)` | Buckingham `A e^{−r/ρ} − C/r⁶`, shifted at the cutoff. `A` [eV], `rho` [Å], `C` [eV·Å⁶], `cutoff` [Å] |
 | `set_evaluator` | `pair.Born(type_i, type_j, A, rho, sigma, C, D, cutoff)` | Born-Mayer-Huggins / Fumi-Tosi table, one entry per row across the parallel sequences; type keys are **force-field types** (the frame's `type_id`), unlisted pairs do not interact. `A` [eV], `rho` [Å], `sigma` [Å], `C` [eV·Å⁶], `D` [eV·Å⁸], `cutoff` [Å] |
@@ -3073,7 +3073,7 @@ driver.run(frame)
 print(frame.meta["energy_angle"])
 ```
 
-#### Linear pair tables
+#### Pair tables
 
 Use `atv.potentials.pair.Table` with local
 `Evaluate` or `MD`. Supply at least two increasing positive radii, energies
@@ -3111,7 +3111,8 @@ print(frame.meta["energy"], frame["atoms"]["fx"])  # 4.0 and [-5.5, 5.5]
 in squared distance. Energy and force divided by radius are interpolated
 independently on that grid. For LAMMPS R tables supply evenly spaced
 radii. Set `rsq=True` for RSQ tables to regenerate radii from the endpoints.
-An RSQ table with matching length and full range uses the columns directly.
+The default `interpolation="linear"` uses the columns directly for an RSQ
+table with matching length and full range.
 Otherwise clamped cubic splines in radius resample both columns. Endpoint
 energy slopes are minus the supplied radial forces. Optional
 `fprime=(left, right)` gives force slopes in energy per length squared.
@@ -3128,6 +3129,38 @@ unordered pair of zero-based `atoms.type_id` values through the largest
 type exactly once to `(radii, energy, force, cutoff, fprime, rsq)`.
 Use `None` for default cutoff or slopes. There is no mixing. Cover the
 largest radius returned by `pair.cutoff` with the neighbor list.
+For either constructor, the read-only property `pair.interpolation`
+reports `"linear"` (the default) or `"spline"`.
+
+Choose `interpolation="spline"` for a clamped cubic lookup in
+$q=r^2$ for every type pair. This mode always fits the input columns in
+radius first, including matching RSQ tables. It then fits energy and
+$G=F/r$ independently in $q$. The force on the first atom is
+$G(\mathbf r_i-\mathbf r_j)$ in the nearest image. It can differ from
+the negative gradient of the interpolated energy. Check the consistency
+of the two input columns before using a table for energy conservation.
+
+At each end of the lookup grid the energy slope is $-G/2$. A supplied
+force slope $F'$ gives $dG/dq=(F'-G)/(2q)$ at the first radius and, for a
+full table, the last radius. With no slopes, or at a shortened outer cutoff,
+the corresponding slope comes from a one-sided secant over one tenth of
+a lookup interval in $q$. The supplied outer slope still shapes the
+initial radial spline.
+
+For example, use the two-atom frame above with different tables for like
+and unlike pairs. The cross table has a shorter cutoff.
+
+```python
+like = ([1, 2, 3], [4, 2.5, 0], [1, 2, 3], None, (1, 1), False)
+cross = ([1, 2, 3], [5.25, 2.25, -2.75], [2, 4, 6], 2.5, (2, 2), False)
+pair = atv.potentials.pair.Table({(0, 0): like, (0, 1): cross, (1, 1): like}, length=64, interpolation="spline")
+assert pair.interpolation == "spline"
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_neighbor(atv.neighbor.NeighborList(pair.cutoff, 0.3))
+driver.set_evaluator(pair)
+driver.run(frame)
+np.testing.assert_allclose(frame.meta["energy"], 2.25)
+```
 
 #### ZBL nuclear repulsion
 
