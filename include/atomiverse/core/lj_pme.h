@@ -243,7 +243,9 @@ __host__ __device__
         window *= pppm_powsinxx(u, 2 * order);
     }
     if constexpr (Tilted)
+    {
         pppm_wavevector(h[0], h[1], h[2], geometry, k);
+    }
     else
     {
         for (int d = 0; d < 3; ++d)

@@ -99,7 +99,8 @@ TEST(PairLJPME, BuildRejectsShortFaceEvenWithLongEdges)
 TEST(PairLJPME, LaunchRefreshesAtFixedVolumeForShearAndReplacement)
 {
     cpu::Context ctx;
-    cpu::Frame first(1), second(1);
+    cpu::Frame first(1);
+    cpu::Frame second(1);
     auto cell = cpu::Box::cubic(10).cell();
     const auto shear = [&](cpu::Frame& f, double tilt) {
         cell(0, 1) = tilt;

@@ -109,13 +109,14 @@ struct PairLJPME::State
     {
         const auto& mesh = pair.mesh_;
         const int nz = mesh[2] / 2 + 1;
-        double gf[7];
-        longrange::pppm_gf_b_fill(pair.order_, gf);
+        const int order = pair.order_;
+        double gf[7]{};
+        longrange::pppm_gf_b_fill(order, gf);
 #pragma omp parallel for if (modes > 32768)
         for (int j = 0; j < modes; ++j)
         {
             const int m[] = {j / nz / mesh[1], j / nz % mesh[1], j % nz};
-            spectral[j] = lj_half_mode<Tilted>(m, mesh.data(), geometry, pair.alpha_, pair.order_, gf);
+            spectral[j] = lj_half_mode<Tilted>(m, mesh.data(), geometry, pair.alpha_, order, gf);
         }
     }
 

@@ -584,11 +584,13 @@ METHODS = [
     Method("born-solvent", polar_water, classical(None, lambda: atv.potentials.GbObc2([1.5, 1.2], [0.85, 0.85])), _ISOLATED, (_FF,)),
     Method("ewald", salt, ionic(lambda: atv.longrange.KSpaceEwald(0.7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE")),
     Method("pme", salt, ionic(lambda: atv.longrange.KSpacePME(0.7, 0.35, 6)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-4),
+    # The unshifted cutoff lies between neighbors at 9.69092 and 9.69689 Å
+    # so the force and strain displacements leave the pair set unchanged.
     Method("lj-pme", lambda: replace(
         argon(6).strained([[0, .12, -.08], [0, 0, .06], [0, 0, 0]]), types=np.arange(6**3) % 2,
-    ), classical(8.5, lambda: atv.longrange.PairLJPME(
+    ), classical(9.694, lambda: atv.longrange.PairLJPME(
         [atv.potentials.pair.LJTypeCoeff(0, 0, .01, 3.2), atv.potentials.pair.LJTypeCoeff(1, 1, .0144, 3.6125)],
-        8.5, .32, (64, 64, 64), order=7, mix=atv.longrange.LJMix.arithmetic,
+        9.694, .32, (64, 64, 64), order=7, mix=atv.longrange.LJMix.arithmetic,
     )), frozenset({FORCE, STRESS, SYMMETRY}), (*_PAIRS, "ATV_BUILD_KSPACE")),
     Method("pppm", salt, ionic(lambda: atv.longrange.KSpacePPPM(0.7, 0.35, 7)), _CRYSTAL, (*_PAIRS, "ATV_BUILD_KSPACE"), grid=1e-5),
     Method("neb-initial-band", _neb_dimer, _neb_initial_band, frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
