@@ -23,10 +23,7 @@ ATV_PERF_CASE(s, {"md.config-temperature-equilibrium-cpu",
                   "Born liquid with configurational temperature every ten Verlet steps",
                   {"born"}})
 {
-    const int side = s.size(36);
-    if (side < 6 || side > 1290)
-        throw UsageError("Born liquid needs a side in [6,1290]");
-    auto initial = component::typed_liquid(side);
+    auto initial = component::typed_liquid(s.size(36));
     constexpr double dt = component::kLiquid.dt;
     constexpr double r = 2.5;
     const std::vector<cpu::BornTypeCoeff> coeffs{{1, 1, 2 / (3 * std::pow(r, 6)), r / 6, r, 1, r * r / 4}};
