@@ -696,8 +696,10 @@ void GFN2::Evaluation::assign_basis()
     if (unpaired == 0 && electrons % 2 != 0)
         throw std::runtime_error("GFN2: odd valence count requires an even multiplicity");
     if (unpaired > electrons || unpaired > 2 * BigInt{n_ao} - electrons || (electrons - unpaired) % 2 != 0)
+    {
         throw std::invalid_argument(
             "GFN2: choose a multiplicity compatible with the valence count and orbital capacity");
+    }
     n_paired = static_cast<int>((electrons - unpaired) / 2);
     n_occ = n_paired + static_cast<int>(unpaired);
     n_virt = n_ao - n_occ;
