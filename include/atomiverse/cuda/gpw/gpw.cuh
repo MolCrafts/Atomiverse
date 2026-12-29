@@ -163,11 +163,11 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode, pu
     bool provides_energy() const { return true; }
     bool provides_force() const { return true; }
     bool provides_system_stress() const { return true; }
-    int default_budget() const override { return max_iter(); }
+    BigInt default_budget() const override { return max_iter(); }
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
     /// @brief Evaluate on the parent's stream, accumulating requested outputs.
     /// @throws std::runtime_error if the SCF does not converge in `budget`.
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt budget) override;
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;
 
   protected:

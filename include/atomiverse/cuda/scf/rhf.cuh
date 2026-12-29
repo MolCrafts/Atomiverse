@@ -147,7 +147,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
 
     /// @brief Nested budget is the SCF iteration cap.
     /// @return `max_iter()` [dimensionless].
-    int default_budget() const override { return max_iter_; }
+    BigInt default_budget() const override { return max_iter_; }
 
     /// @brief Compile the stage Plan and allocate the workspace once.
     ///
@@ -160,7 +160,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     /// @param budget SCF iterations; `< 0` or `0` uses `max_iter()`.
     /// @return Iterations executed.
     /// @throws std::runtime_error when the SCF does not converge.
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt budget) override;
 
     /// @brief Drop a live device workspace, if `run_nested` was interrupted.
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;

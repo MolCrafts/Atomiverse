@@ -279,7 +279,7 @@ void KRHF::calc_energy(const Frame& frame)
 
 void KRHF::calc_energy(Frame& frame) { solve(frame, Write::Overwrite); }
 
-int KRHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+BigInt KRHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
 {
     if (units::needs_conversion(frame, "electronic"))
     {
@@ -292,8 +292,8 @@ int KRHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
         throw std::runtime_error("cpu::scf::KRHF: nested run has no Runtime");
     loop_->cycle = internal::krhf_cycle_open(frame, basis_, k_points_, charge_, sigma_ha_);
     const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
-    const int cap = budget > 0 ? budget : max_iter_;
-    const int executed = cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap);
+    const int cap = budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter_;
+    const auto executed = static_cast<int>(cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap));
     commit(frame, executed, cap, Write::Accumulate);
     return executed;
 }

@@ -11,6 +11,7 @@
 #pragma once
 
 #include "atomiverse/core/input_change.h"
+#include "atomiverse/core/precision.h"
 
 namespace ATV
 {
@@ -44,7 +45,7 @@ class DriverNode
     /// @param f   System state.
     /// @param budget Iteration budget for this nested run.
     /// @return Iterations actually executed (≤ budget).
-    virtual int run_nested_erased(Context& ctx, Frame& f, int budget) = 0;
+    virtual BigInt run_nested_erased(Context& ctx, Frame& f, BigInt budget) = 0;
 
     /// @brief Destroy this loop's components on `rt` (reverse Plan order).
     /// @param rt Parent Backend.
@@ -63,7 +64,7 @@ class DriverNode
 
     /// @brief Default nested-run budget when the caller passes budget < 0.
     /// @return Preset-specific default (0 unless overridden).
-    [[nodiscard]] virtual int default_budget() const { return 0; }
+    [[nodiscard]] virtual BigInt default_budget() const { return 0; }
 
     /// Energy/force and clock contracts survive node type erasure.
     [[nodiscard]] virtual bool provides_energy() const { return false; }

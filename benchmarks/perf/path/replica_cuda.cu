@@ -8,7 +8,7 @@ namespace
 using namespace ATV;
 using namespace atv_perf::replica;
 namespace gpu = ATV::cuda;
-__global__ void advance(gpu::ReplicaBand band, const long long* step, int n, int budget)
+__global__ void advance(gpu::ReplicaBand band, const long long* step, int n, BigInt budget)
 {
     const int i = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
     if (i >= n || *step + 1 == budget)
@@ -19,10 +19,11 @@ __global__ void advance(gpu::ReplicaBand band, const long long* step, int n, int
 }
 class InteriorStep final : public gpu::Optimizer, public gpu::BandOperation
 {
-    int atoms_, budget_;
+    int atoms_;
+    BigInt budget_;
 
   public:
-    InteriorStep(int atoms, int budget) : atoms_(atoms), budget_(budget) {}
+    InteriorStep(int atoms, BigInt budget) : atoms_(atoms), budget_(budget) {}
     [[nodiscard]] std::string name() const override { return "interior_step"; }
     [[nodiscard]] bool graph_capturable() const override { return true; }
     void launch(const gpu::LaunchContext& ctx) override

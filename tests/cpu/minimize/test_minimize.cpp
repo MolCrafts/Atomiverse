@@ -141,7 +141,7 @@ class HarmonicMethodNode : public cpu::Driver<ATV::scf::Phase>, public cpu::HF, 
         pending = false;
     }
 
-    int run_nested_erased(cpu::Context& context, cpu::Frame& f, int /*budget*/) final
+    BigInt run_nested_erased(cpu::Context& context, cpu::Frame& f, BigInt /*budget*/) final
     {
         ++calls;
         // Park the resolution window like a real method node does

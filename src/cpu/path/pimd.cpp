@@ -15,7 +15,7 @@
 namespace ATV::cpu::path
 {
 
-Pimd::Pimd(int n_beads, double temperature, double dt, int steps_per_block, std::uint64_t seed, double k_external)
+Pimd::Pimd(int n_beads, double temperature, double dt, BigInt steps_per_block, std::uint64_t seed, double k_external)
     : n_beads_(n_beads), temperature_(temperature), dt_(dt), steps_per_block_(steps_per_block), seed_(seed),
       k_external_(k_external)
 {
@@ -122,7 +122,7 @@ void Pimd::run(cpu::Frame& frame, BigInt n_blocks)
     }
     else
     {
-        modes_->advance(dt_ * steps_per_block_ * n_blocks);
+        modes_->advance(dt_ * static_cast<double>(steps_per_block_) * static_cast<double>(n_blocks));
     }
     collapse_centroid_(frame);
 }

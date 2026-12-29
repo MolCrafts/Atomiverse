@@ -155,10 +155,9 @@ registered as tests.
   forwarding or `#error` tombstones.
 - **No analysis math in C++** on either backend; it belongs to molpy.
 - **Known debt is not extended.** The CPU/CUDA execution split, CUDA
-  multi-GPU (`cuda::MultiGpu`), nested electronic methods, residual `int`
-  step counters and divergent ES public shapes are listed in the contract's
-  "Known debt"; do not build on them. Namespace/directory alignment is a
-  deliberate follow-up, not a drive-by.
+  multi-GPU (`cuda::MultiGpu`), nested electronic methods and divergent ES
+  public shapes are listed in the contract's "Known debt"; do not build on them.
+  Namespace/directory alignment is a deliberate follow-up, not a drive-by.
 
 ### Conventions
 

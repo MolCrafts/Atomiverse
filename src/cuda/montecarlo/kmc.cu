@@ -41,7 +41,8 @@ __device__ double uniform_open(unsigned hi, unsigned lo)
     return (static_cast<double>((static_cast<unsigned long long>(hi) << 20) | (lo >> 12)) + 0.5) * 0x1p-52;
 }
 
-__global__ void evolve(Channels g, Lanes a, int n, unsigned long long seed, int steps, int* active, KMC::Record* trace)
+__global__ void evolve(Channels g, Lanes a, int n, unsigned long long seed, BigInt steps, int* active,
+                       KMC::Record* trace)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n || a.status[i])
@@ -53,7 +54,7 @@ __global__ void evolve(Channels g, Lanes a, int n, unsigned long long seed, int 
     double last_wait = 0;
     curandStatePhilox4_32_10_t rng;
     curand_init(seed, i, 4 * (a.offset[i] + done), &rng);
-    for (int k = 0; k < steps; ++k)
+    for (BigInt k = 0; k < steps; ++k)
     {
         int lo = g.rows[s];
         int hi = g.rows[s + 1];
@@ -125,7 +126,7 @@ struct Batch final : Component
     std::uint64_t seed;
     int* live;
     KMC::Record* trace;
-    int steps = 0;
+    BigInt steps = 0;
 
     Batch(Channels graph, Lanes data, int size, std::uint64_t key, int* active, KMC::Record* records)
         : channels(graph), lanes(data), n(size), seed(key), live(active), trace(records)
@@ -216,7 +217,7 @@ class KineticLoop final : public Driver<Phase>
         backend_->build_components();
         for (BigInt i = 0; remaining > 0 && window.admit(); ++i)
         {
-            batch.steps = static_cast<int>(std::min<BigInt>(remaining, chunk));
+            batch.steps = std::min<BigInt>(remaining, chunk);
             remaining -= batch.steps;
             backend_->execute_phases(i, slot_of(Phase::propose), slot_of(Phase::end_of_step) + 1);
         }

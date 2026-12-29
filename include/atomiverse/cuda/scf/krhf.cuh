@@ -77,7 +77,7 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publ
 
     /// @brief Nested budget is the SCF iteration cap.
     /// @return `max_iter()` [dimensionless].
-    int default_budget() const override { return max_iter_; }
+    BigInt default_budget() const override { return max_iter_; }
 
     /// @brief Compile the stage Plan. Device buffers wait until the solve.
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
@@ -96,7 +96,7 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publ
     /// @param frame Parent device frame.
     /// @param budget SCF iterations; `<= 0` uses `max_iter()`.
     /// @return Iterations executed.
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt budget) override;
 
     /// @brief Drop a device workspace left open by an interrupted nest.
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;

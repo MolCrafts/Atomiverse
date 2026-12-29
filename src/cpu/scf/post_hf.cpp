@@ -839,7 +839,7 @@ CASSCFResult CASSCF<Method>::iterate(Frame& frame, Write write, int cap, cpu::Co
     loop_->criterion.set_tolerance(tol());
     if (nested)
     {
-        const int executed = cpu::Driver<ATV::mc::Phase>::run_nested(*nested, frame, cap);
+        const auto executed = static_cast<int>(cpu::Driver<ATV::mc::Phase>::run_nested(*nested, frame, cap));
         return finish(frame, executed, cap, write, prior);
     }
     this->setup_pass(frame);
@@ -893,7 +893,7 @@ CASSCFResult CASSCF<Method>::calc_energy(const Frame& frame)
 }
 
 template <typename Method>
-int CASSCF<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+BigInt CASSCF<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
 {
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::CASSCF: nested run has no Runtime");
@@ -902,7 +902,7 @@ int CASSCF<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int 
         throw std::invalid_argument("CASSCF: nested forces are unsupported. "
                                     "Call standalone forces(frame).");
     }
-    const int cap = budget > 0 ? budget : max_iter();
+    const int cap = budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter();
     solve(frame, Write::Accumulate, cap, &ctx);
     return executed_;
 }
@@ -1104,7 +1104,7 @@ CCSDResult CCSD<Method>::solve_amplitudes(Frame& frame, Write write, const Prior
     typename Loop::Hold hold(*this, mf.integral_view_(), mf.determinant(), mf.energy());
     if (nested)
     {
-        const int executed = cpu::Driver<ATV::cc::Phase>::run_nested(*nested, frame, cap);
+        const auto executed = static_cast<int>(cpu::Driver<ATV::cc::Phase>::run_nested(*nested, frame, cap));
         return finish(frame, executed, cap, write, prior);
     }
     return walk_amplitudes(frame, write, prior, cap);
@@ -1222,7 +1222,7 @@ GradientResult CCSD<Method>::calc_forces(Frame& frame)
 }
 
 template <typename Method>
-int CCSD<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+BigInt CCSD<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
 {
     if (units::needs_conversion(frame, "electronic"))
     {
@@ -1247,7 +1247,7 @@ int CCSD<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int bu
     using ReferenceFrame = std::conditional_t<std::is_same_v<Method, UHF>, const Frame, Frame>;
     drive_converged(mf, static_cast<ReferenceFrame&>(frame), nullptr, "CCSD::calc_energy");
     mf.materialize_eri_();
-    const int cap = budget > 0 ? budget : max_iter();
+    const int cap = budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter();
     solve_amplitudes(frame, Write::Accumulate, prior, cap, &ctx);
     return executed_;
 }
@@ -1564,7 +1564,7 @@ CC2Result CC2<Method>::solve(Frame& frame, Write write, int cap, cpu::Context* n
     typename Loop::Hold hold(*this, mf.integral_view_(), mf.determinant(), mf.energy());
     if (nested)
     {
-        const int executed = cpu::Driver<ATV::cc::Phase>::run_nested(*nested, frame, cap);
+        const auto executed = static_cast<int>(cpu::Driver<ATV::cc::Phase>::run_nested(*nested, frame, cap));
         return finish(frame, executed, cap, write, prior);
     }
     return walk_amplitudes(frame, write, prior, cap);
@@ -1612,7 +1612,7 @@ CC2Result CC2<Method>::calc_energy(const Frame& frame)
 }
 
 template <typename Method>
-int CC2<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+BigInt CC2<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
 {
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::CC2: nested run has no Runtime");
@@ -1621,7 +1621,7 @@ int CC2<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int bud
         throw std::invalid_argument("CC2: nuclear forces are not implemented — this method "
                                     "provides energy only");
     }
-    const int cap = budget > 0 ? budget : max_iter();
+    const int cap = budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter();
     solve(frame, Write::Accumulate, cap, &ctx);
     return executed_;
 }

@@ -8,10 +8,11 @@ using namespace ATV;
 using namespace atv_perf::replica;
 class InteriorStep final : public cpu::Optimizer
 {
-    int atoms_, budget_;
+    int atoms_;
+    BigInt budget_;
 
   public:
-    InteriorStep(int atoms, int budget) : atoms_(atoms), budget_(budget) {}
+    InteriorStep(int atoms, BigInt budget) : atoms_(atoms), budget_(budget) {}
     [[nodiscard]] std::string name() const override { return "interior_step"; }
     void launch(const cpu::LaunchContext& ctx) override
     {

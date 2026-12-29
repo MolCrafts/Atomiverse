@@ -636,9 +636,9 @@ void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame)
     mount_(ctx, frame);
 }
 
-int RHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget)
+BigInt RHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt budget)
 {
-    return drive_loop_(ctx, frame, budget, compute_force_ && ctx.exec.forces_requested);
+    return drive_loop_(ctx, frame, ATV::detail::iteration_cap(budget), compute_force_ && ctx.exec.forces_requested);
 }
 
 void RHF::release_backend_()

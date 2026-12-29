@@ -283,7 +283,7 @@ struct ThermalScc
         if (overlap_band + 128 >= sys.n_ao / 2)
             overlap_band = sys.n_ao - 1;
         out.residual = 0;
-        out.iterations = scc.run_nested(host.context(), host.frame(), max_iter);
+        out.iterations = static_cast<int>(scc.run_nested(host.context(), host.frame(), max_iter));
         if (!scc.converged())
         {
             throw std::runtime_error(fmt::format("GFN1: SCC did not converge in {} iterations (residual {:.12e} "

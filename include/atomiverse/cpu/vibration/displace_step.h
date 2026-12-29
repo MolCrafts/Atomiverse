@@ -75,9 +75,8 @@ class DisplaceStep : public cpu::Component
         if (ctx.step >= BigInt{2} * dim)
             return; // finalize pass: leave the frame at R0.
 
-        const int s = static_cast<int>(ctx.step);
-        const int coord = s / 2;
-        const double sign = (s % 2 == 0) ? +1.0 : -1.0;
+        const auto coord = static_cast<int>(ctx.step / 2);
+        const double sign = (ctx.step % 2 == 0) ? +1.0 : -1.0;
         const int atom = coord / 3;
         const int axis = coord % 3;
         const double shift = sign * kHessianStepAngstrom;

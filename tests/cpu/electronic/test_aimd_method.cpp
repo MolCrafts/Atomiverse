@@ -31,11 +31,11 @@ struct MethodProbe final
     [[nodiscard]] bool provides_force() const { return true; }
     [[nodiscard]] bool requires_full_frame() const { return true; }
     [[nodiscard]] bool requires_tag_index() const { return false; }
-    [[nodiscard]] int default_budget() const { return 37; }
+    [[nodiscard]] ATV::BigInt default_budget() const { return 37; }
     [[nodiscard]] bool timestep_required() const { return cpmd_; }
     void set_timestep(double value) { dt = value; }
     void build_on(ATV::cpu::Runtime& /*unused*/) { ++builds; }
-    int run_nested_erased(ATV::cpu::Context& /*unused*/, ATV::cpu::Frame& /*unused*/, int budget)
+    ATV::BigInt run_nested_erased(ATV::cpu::Context& /*unused*/, ATV::cpu::Frame& /*unused*/, ATV::BigInt budget)
     {
         ++launches;
         return budget;

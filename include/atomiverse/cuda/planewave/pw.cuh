@@ -190,13 +190,13 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode, public 
     bool provides_energy() const { return true; }
     bool provides_force() const { return true; }
     bool provides_system_stress() const { return true; }
-    int default_budget() const override { return max_iter(); }
+    BigInt default_budget() const override { return max_iter(); }
 
     /// @brief Mount stages on the parent's existing Backend and device Frame.
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
     /// @brief Evaluate on the parent's execution, accumulating requested outputs.
     /// @throws std::runtime_error if the SCF does not converge in `budget`.
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& device, int budget) override;
+    BigInt run_nested_erased(cuda::Context& ctx, cuda::Frame& device, BigInt budget) override;
     /// @brief Detach stages without destroying the parent execution owner.
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;
 

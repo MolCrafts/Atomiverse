@@ -102,7 +102,7 @@ void MeanFieldMethod<D>::destroy_on(cpu::Runtime& rt)
 }
 
 template <typename D>
-int MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int budget)
+BigInt MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, BigInt budget)
 {
     // The ASPC predictor is MD-only, and this is the only place that can see
     // otherwise. `mc::Transaction::rollback` restores a rejected trial's
@@ -155,7 +155,7 @@ int MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int 
         opts.write_energy = true;
         opts.accumulate = true; // in-plan: the driver zeroed; we are a co-author
         if (budget > 0)
-            opts.max_iter = budget;
+            opts.max_iter = ATV::detail::iteration_cap(budget);
         drive_scf_(f, nullptr, opts);
         if (!this->converged())
         {
@@ -198,7 +198,7 @@ int MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int 
     // converged(). Only a budget below the method's own cap asks for a
     // truncated solve.
     if (budget > 0)
-        opts.max_iter = budget;
+        opts.max_iter = ATV::detail::iteration_cap(budget);
     opts.unconverged = budget > 0 && budget < max_iter_ ? Unconverged::accept : Unconverged::refuse;
     drive_scf_(f, nullptr, opts);
     return iterations_;
@@ -595,7 +595,7 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons)
 #define ATV_INST_MEAN_FIELD(T)                                                                                         \
     template void MeanFieldMethod<T>::build_on(cpu::Runtime& rt);                                                      \
     template void MeanFieldMethod<T>::destroy_on(cpu::Runtime& rt);                                                    \
-    template int MeanFieldMethod<T>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int budget);                  \
+    template BigInt MeanFieldMethod<T>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, BigInt budget);            \
     template void MeanFieldMethod<T>::engage_xl_bomd_();                                                               \
     template void MeanFieldMethod<T>::set_timestep(double dt_fs);                                                      \
     template void MeanFieldMethod<T>::validate_cpmd_config_() const;                                                   \

@@ -5,6 +5,7 @@
 /// Commands map to public ctor args / categorical setters — no Config bag.
 #pragma once
 
+#include "atomiverse/core/precision.h"
 #include "atomiverse/core/unit_system.h"
 #include <iosfwd>
 #include <optional>
@@ -49,7 +50,7 @@ struct InputDeck
     int thermo_every = 0;
     double velocity_T = -1.0; ///< [temperature]; <0 = no InitVelocity
     unsigned velocity_seed = 42;
-    int run_steps = 0;
+    BigInt run_steps = 0;
     bool have_run = false;
 
     /// @return Mass of the created atoms [mass].

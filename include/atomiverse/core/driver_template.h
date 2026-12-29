@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -26,6 +27,7 @@
 #include "atomiverse/core/capture_buffer.h"
 #include "atomiverse/core/device.h"
 #include "atomiverse/core/plan.h"
+#include "atomiverse/core/precision.h"
 #include "atomiverse/core/profile.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/unit_system.h"
@@ -42,6 +44,13 @@ struct PluginIdentity
 
 namespace detail
 {
+
+/// @brief The budget of a nested loop as the iteration cap of an electronic
+///        solver, whose iterations are `int`: a larger budget means no cap.
+[[nodiscard]] constexpr int iteration_cap(BigInt budget) noexcept
+{
+    return static_cast<int>(std::clamp<BigInt>(budget, -1, std::numeric_limits<int>::max()));
+}
 
 /// @brief Unresolved binding collected before `Driver::build()`.
 template <typename Component>
@@ -112,7 +121,7 @@ class PhaseBuilder
 
     /// @brief Register an owned nested loop using the backend's node protocol.
     template <typename Nested>
-    PhaseBuilder& add(Nested&& child, int order = 0, int budget = -1)
+    PhaseBuilder& add(Nested&& child, int order = 0, BigInt budget = -1)
         requires(
             std::is_base_of_v<typename backend_traits<DeviceTag>::driver_node_type, std::remove_reference_t<Nested>> &&
             !std::is_base_of_v<Component, std::remove_reference_t<Nested>> && !std::is_lvalue_reference_v<Nested>)
@@ -126,7 +135,7 @@ class PhaseBuilder
 
     /// @brief Borrow a nested loop; the caller owns its lifetime.
     template <typename Nested>
-    PhaseBuilder& add_ref(Nested& child, int order = 0, int budget = -1)
+    PhaseBuilder& add_ref(Nested& child, int order = 0, BigInt budget = -1)
         requires(std::is_base_of_v<typename backend_traits<DeviceTag>::driver_node_type, Nested> &&
                  !std::is_base_of_v<Component, Nested>)
     {
@@ -156,10 +165,10 @@ class PhaseBuilder
     }
 
     template <typename Node>
-    PhaseBuilder& mount_nested(std::unique_ptr<Node> owned, Node* node, int order, int budget)
+    PhaseBuilder& mount_nested(std::unique_ptr<Node> owned, Node* node, int order, BigInt budget)
     {
         require_mutable_();
-        const int cap = budget < 0 ? node->default_budget() : budget;
+        const BigInt cap = budget < 0 ? node->default_budget() : budget;
         const auto [energy, force] = backend_traits<DeviceTag>::node_outputs(*node);
         auto slot = backend_traits<DeviceTag>::template nested_slot<Node>(std::move(owned), node, cap, energy, force);
         Component* raw = slot.get();

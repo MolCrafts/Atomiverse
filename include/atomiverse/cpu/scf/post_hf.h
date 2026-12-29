@@ -264,7 +264,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
 
     /// @brief Nested budget is the macro-iteration cap.
     /// @return `max_iter()` [dimensionless].
-    int default_budget() const override { return max_iter(); }
+    BigInt default_budget() const override { return max_iter(); }
 
     /// @brief Orbital stages do not assemble nuclear forces.
     /// @return False.
@@ -295,7 +295,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
     /// @param frame Parent frame.
     /// @param budget Macro iterations; `<= 0` uses `max_iter()`.
     /// @return Iterations the orbital driver walked.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget) override;
 
   protected:
     /// @brief The method is the energy source; no extra component is required.
@@ -435,7 +435,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
 
     /// @brief Nested budget is the amplitude iteration cap.
     /// @return `max_iter()` [dimensionless].
-    int default_budget() const override { return max_iter(); }
+    BigInt default_budget() const override { return max_iter(); }
 
     /// @brief Amplitude stages do not assemble nuclear forces.
     /// @return False. `run_nested_erased` writes forces when the parent asks.
@@ -507,7 +507,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     /// @param frame Parent frame.
     /// @param budget Amplitude iterations; `<= 0` uses `max_iter`.
     /// @return Iterations the amplitude driver walked.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget) override;
 
   protected:
     /// @brief The method is the energy source; no extra component is required.
@@ -600,7 +600,7 @@ class CC2 : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeIterat
 
     /// @brief Nested budget is the amplitude iteration cap.
     /// @return `max_iter()` [dimensionless].
-    int default_budget() const override { return max_iter(); }
+    BigInt default_budget() const override { return max_iter(); }
 
     /// @brief Amplitude stages do not assemble nuclear forces.
     /// @return False.
@@ -632,7 +632,7 @@ class CC2 : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeIterat
     /// @param frame Parent frame.
     /// @param budget Amplitude iterations; `<= 0` uses `max_iter`.
     /// @return Iterations the amplitude driver walked.
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget) override;
 
   protected:
     /// @brief The method is the energy source; no extra component is required.

@@ -95,7 +95,7 @@ class MP2 : public cuda::DriverNode
     [[nodiscard]] bool provides_force() const { return false; }
     /// @brief Reference SCF iteration budget [dimensionless].
     /// @return Bound reference iteration cap.
-    [[nodiscard]] int default_budget() const override;
+    [[nodiscard]] BigInt default_budget() const override;
     /// @brief Prepare the borrowed RHF plan on the parent's execution owner.
     /// @param ctx Parent CUDA context.
     /// @param frame Parent device Frame.
@@ -105,7 +105,7 @@ class MP2 : public cuda::DriverNode
     /// @param frame Parent device Frame.
     /// @param budget Reference SCF iteration limit; <=0 uses the RHF cap.
     /// @return Reference SCF iterations executed.
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt budget) override;
     /// @brief Report an invalid energy of any nested solve of this run.
     /// @param ctx Parent CUDA context.
     void retrieve_nested(cuda::Context& ctx) override;

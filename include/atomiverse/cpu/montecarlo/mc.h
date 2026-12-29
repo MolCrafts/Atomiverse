@@ -47,7 +47,7 @@ class MC : public Driver<ATV::sampling::Phase>
     /// the same Frame continue the run. An absorbing state stops early.
     BigInt run(cpu::Frame& frame, BigInt budget);
     void build_on(cpu::Runtime& runtime) override;
-    int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
+    BigInt run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget) override;
 
     /// Install one proposal generator. Use MoveSelector to mix moves.
     template <typename M>

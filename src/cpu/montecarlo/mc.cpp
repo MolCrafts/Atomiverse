@@ -71,7 +71,7 @@ void MC::build_on(cpu::Runtime& runtime)
     bootstrapped_ = false;
 }
 
-int MC::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
+BigInt MC::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budget)
 {
     if (!ctx.exec.runtime)
         throw std::runtime_error("MC nested execution requires a parent Runtime");
@@ -87,7 +87,7 @@ int MC::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
     ctx.loop.status = &this->mutable_outer_status();
     ctx.loop.metrics = &this->metrics();
     cpu::Runtime::ScopedPlan active(runtime, this->plan(), 0);
-    return static_cast<int>(advance_(runtime, frame, budget));
+    return advance_(runtime, frame, budget);
 }
 
 void MC::install_defaults()

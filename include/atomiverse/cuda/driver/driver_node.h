@@ -7,6 +7,7 @@
 /// (`run_nested_erased`); it does not allocate a second device Frame.
 #pragma once
 #include "atomiverse/core/input_change.h"
+#include "atomiverse/core/precision.h"
 
 namespace ATV::cuda
 {
@@ -34,7 +35,7 @@ class DriverNode
     /// @param budget Iteration budget; `< 0` uses `default_budget()`.
     /// @return Iterations executed (≤ budget), or zero when the count
     ///         remains on the device until retrieval.
-    virtual int run_nested_erased(Context& ctx, Frame& frame, int budget) = 0;
+    virtual BigInt run_nested_erased(Context& ctx, Frame& frame, BigInt budget) = 0;
 
     /// @brief Finalize deferred results after the parent checks device faults.
     /// @param ctx Parent context at the retrieval boundary.
@@ -48,7 +49,7 @@ class DriverNode
 
     /// @brief Nested budget when the caller passes `< 0`.
     /// @return Preset default (0 unless overridden).
-    [[nodiscard]] virtual int default_budget() const { return 0; }
+    [[nodiscard]] virtual BigInt default_budget() const { return 0; }
 
     [[nodiscard]] virtual bool supports_input_changes(InputChange changes) const
     {
