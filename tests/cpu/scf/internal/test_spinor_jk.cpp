@@ -35,7 +35,7 @@ TEST(SpinorJK, StepMatchesDirectComplexBlocksAndIncrements)
     spin::SpinorJK jk(pack.view());
     EXPECT_FALSE(jk.engine().cached());
     EXPECT_EQ(jk.engine().cache_bytes(), 0u);
-    constexpr std::size_t budget = 64 * 1024;
+    constexpr std::size_t budget = 65536;
     spin::SpinorJK retained(pack.view(), budget);
     EXPECT_FALSE(retained.engine().cached());
     EXPECT_GT(retained.engine().cache_bytes(), 0u);
