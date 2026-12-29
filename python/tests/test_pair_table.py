@@ -117,7 +117,7 @@ def test_spline_mixed_tables(driver):
 
 
 @pytest.mark.parametrize("driver", [atv.Evaluate, atv.md.MD])
-@pytest.mark.parametrize("index, pe", enumerate([0.11464718260570815, -0.20050467246294937, 2.669356470014959]))
+@pytest.mark.parametrize("index, pe", [(0, 0.11464718260570815), (1, -0.20050467246294937), (2, 2.669356470014959)])
 def test_spline_isolated_dimer(driver, index, pe):
     rows = slice(2 * index, 2 * index + 2)
     types = _TYPES[rows]

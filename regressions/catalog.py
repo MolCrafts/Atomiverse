@@ -270,6 +270,10 @@ _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 METHODS = [
     # force fields
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
+    # E = 0.01 (r² - c²), G = -0.02. Place c between the first two shells so displacements never cross it.
+    Method("pair-table-spline", argon, classical(4.35, lambda: atv.potentials.pair.Table(
+        [1, 4.35], [-0.179225, 0], [-0.02, -0.087], 17, fprime=(-0.02, -0.02), interpolation="spline",
+    )), _CRYSTAL, _PAIRS),
     Method("sw", silicon, classical(3.8, lambda: atv.potentials.StillingerWeber("Si")), _CRYSTAL, _PAIRS),
     Method("bonded", chain, classical(
         4.0,
@@ -290,8 +294,6 @@ METHODS = [
             "wca": lambda: atv.potentials.pair.WCA(0.0104, 3.4),
             "yukawa": lambda: atv.potentials.pair.Yukawa(2000.0, 3.0, 8.5),
             "morse": lambda: atv.potentials.pair.Morse(0.0124, 1.4, 3.9, 8.5),
-            # E = 0.001 (r² - 8.5²), G = -0.002 are linear and constant in r².
-            "pair-table-spline": lambda: atv.potentials.pair.Table([1, 8.5], [-0.07125, 0], [-0.002, -0.017], 17, fprime=(-0.002, -0.002), interpolation="spline"),
             "sdk": lambda: atv.potentials.pair.SDK(0.0104, 3.4, 8.5, shift=True),
             "zbl": lambda: atv.potentials.pair.ZBL(3.0, 6.0),
             "dpd": lambda: atv.potentials.pair.Dpd(0.2, 1e-30, 1e-30, 5.0, 0.001),  # without its friction and noise
