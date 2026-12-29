@@ -301,6 +301,50 @@ def _gpw(dispersion=None):
     return method
 
 
+def anchored_well():
+    return System(
+        np.ones(4, dtype=int),
+        np.array([[7.25, 8, 8], [4, 8, 8], [6, 8, 8], [10, 8, 8]]),
+        units="metal",
+        columns={"fixed": np.array([0, 1, 1, 1], dtype=np.int32)},
+        topology={"bonds": [[0, 1], [0, 2], [0, 3], [2, 3]]},
+    )
+
+
+def fixed_band(method):
+    def solve(frame, want):
+        atoms = frame["atoms"]
+        fixed = np.asarray(atoms["fixed"])
+        locked = fixed == 1
+        # The last bond joins two anchors, so the peak has a nonzero extensive energy.
+        frame["bonds"]["type_id"] = np.tile(np.array([1, 2, 2, 2], dtype=np.uint64), len(fixed) // 4)
+        end = frame.copy()
+        end["atoms"]["x"] = np.asarray(atoms["x"]) + 1.5 * ~locked
+        bond = atv.potentials.bond
+        term = bond.Class2([bond.Class2Coeff(1, 4, -2, 0, 1), bond.Class2Coeff(2, 2, 0.25, 0, 0)])
+        if method == "string":
+            band = atv.path.StringMethod(9, f_tol=1e-10)
+            band.set_evaluator(term)
+            band.run(frame, end)
+            images = [band.image(i) for i in range(band.n_images)]
+        else:
+            band = atv.path.NEB(end, 9, 2.0, ftol=1e-10)
+            band.set_evaluator(term)
+            band.run(frame, 100)
+            images = band.images
+        assert band.converged
+        for image in images:
+            np.testing.assert_array_equal(image["atoms"]["fixed"], fixed)
+            for k in "xyz":
+                assert np.asarray(image["atoms"][k])[locked].tobytes() == np.asarray(atoms[k])[locked].tobytes()
+        peak = max(images, key=lambda image: image.meta["energy"])
+        frame.meta["energy"] = peak.meta["energy"]
+        for k in ("fx", "fy", "fz"):
+            atoms[k] = np.asarray(peak["atoms"][k])
+
+    return solve
+
+
 def switching_work(frame, _want):
     """At fixed geometry U(0) = 0, so work and the final potential share all derivatives."""
     window = atv.perturbation.SoftCorePerturbation(
@@ -329,6 +373,8 @@ _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 
 # fmt: off
 METHODS = [
+    Method("fixed-string", anchored_well, fixed_band("string"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
+    Method("fixed-neb", anchored_well, fixed_band("neb"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     # force fields
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, _PAIRS),
     Method("sw", silicon, classical(3.8, lambda: atv.potentials.StillingerWeber("Si")), _CRYSTAL, _PAIRS),
