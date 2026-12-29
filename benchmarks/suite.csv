@@ -118,7 +118,7 @@ scf.mp2-hessian,post-hf/mp2-hessian,PySCF,
 scf.mulliken,multiscale/mulliken,PySCF,
 scf.nevpt2,post-hf/sc-nevpt2,PySCF,
 scf.npa,multiscale/npa,PySCF,--size 30
-scf.rhf,hartree-fock/rhf-molecular-energy,PySCF,--variant water-sto3g --size 16
+scf.rhf,hartree-fock/molecular-sto-3g-h-through-ar,PySCF,--variant chloroalkane-sto3g --size 13 --param forces=1 --threads 1
 scf.rhf-gradient,hartree-fock/rhf-analytic-gradient,PySCF,
 scf.rhf-hessian,hartree-fock/rhf-analytic-hessian,PySCF,
 scf.rhf-high-l,hartree-fock/native-rys-eri,PySCF,
