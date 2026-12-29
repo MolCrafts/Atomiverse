@@ -287,9 +287,9 @@ class MD:
                 "NoseHooverNH on an orthorhombic cell with device='cuda', or "
                 "run ParrinelloRahmanNPT with device='cpu'"
             )
-        if type(component) is _cpp.NvtSllod and getattr(self, "_thermostatted", False):
+        if type(component) is _cpp.NvtSllod and getattr(self, "_thermostat_type", None) is not None:
             raise ValueError("NvtSllod already thermostats; do not also set a thermostat")
-        if gear_pc and getattr(self, "_thermostatted", False):
+        if gear_pc and getattr(self, "_thermostat_type", None) is not None:
             raise ValueError(
                 "GearPC carries its own thermostat (GaussThermostat or "
                 "ConfigurationalThermostat); do not also set a thermostat"
@@ -306,7 +306,7 @@ class MD:
             raise ValueError("set_deform already controls the box")
         clash = (
             "thermostat"
-            if thermostats and getattr(self, "_thermostatted", False)
+            if thermostats and getattr(self, "_thermostat_type", None) is not None
             else "barostat"
             if barostats and getattr(self, "_barostatted", False)
             else None
@@ -347,6 +347,11 @@ class MD:
         set on one driver. A thermostat never
         joins ``NvtSllod`` or an NPT integrator, which already thermostat.
 
+        ``Berendsen(T_start, tau, dt, T_stop=None)`` weakly couples the whole
+        system after each completed step. Use it alone on a local CPU run.
+        The integrator supplies the timestep when available. The Frame's
+        ``thermostat_energy`` counts heat removed from the atoms.
+
         ``TempRescale`` corrects the whole system every N completed steps.
         It uses no timestep and requires a local CPU run.
 
@@ -369,25 +374,30 @@ class MD:
                 "set_barostat(BerendsenBarostat) for the split recipe, or "
                 "NoseHooverNH with tau_T = 0 for NPH)"
             )
-        if type(component) is _cpp.TempRescale:
+        previous = getattr(self, "_thermostat_type", None)
+        if previous is _cpp.Berendsen or (previous is not None and type(component) is _cpp.Berendsen):
+            raise ValueError("Berendsen acts on all atoms and cannot share the driver with another thermostat")
+        if type(component) in (_cpp.Berendsen, _cpp.TempRescale):
             if self.device != "cpu":
-                raise ValueError("TempRescale requires MD(device='cpu')")
+                raise ValueError(f"{type(component).__name__} requires MD(device='cpu')")
         elif type(component) not in (_cpp.NoseHoover, _cpp.Langevin, _cpp.CSVR):
             raise TypeError(
-                f"set_thermostat expects TempRescale, NoseHoover, Langevin, or CSVR, got {type(component).__name__}"
+                "set_thermostat expects Berendsen, TempRescale, NoseHoover, Langevin, or CSVR, "
+                f"got {type(component).__name__}"
             )
-        self._thermostatted = True
         self._cpp.set_thermostat(component)
+        self._thermostat_type = type(component)
         self._built = False
         return self
 
     def set_run_span(self, nfirst: int, nlast: int) -> MD:
         """Fix the temperature ramp to ``[nfirst, nlast]`` before the first chunk.
 
-        Applies to ``TempRescale``, ``Langevin`` and the ``NoseHooverNH``
+        Applies to ``Berendsen``, ``TempRescale``, ``Langevin`` and the ``NoseHooverNH``
         ``T_stop`` ramp. Continuation keeps the step counter (both
         devices), so one cool is many ``run(chunk)`` calls on one driver and
-        the span is the whole cool. Without it the first ``run(n)`` sets
+        the span is the whole cool. For Berendsen and TempRescale, setup
+        leaves the implicit span open until the first positive run sets
         ``[0, n]``. Call this after ``set_thermostat`` / ``set_integrator``
         and before ``run``.
         """

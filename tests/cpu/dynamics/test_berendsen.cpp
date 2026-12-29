@@ -12,6 +12,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/dynamics/berendsen.h"
+#include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/frame/frame.h"
 
 #include "cpu/dynamics/thermostat_dof_helpers.h"
@@ -43,7 +44,7 @@ double temperature(const cpu::Frame& f, int n_dof)
 TEST(Berendsen, LaunchScalesVelocitiesByBerendsenFactor)
 {
     // lj units (mvv2e = boltz = 1): T_before = 1/3, T₀ = 0.5, so
-    // λ ≈ 1.0025 stays inside the LAMMPS [0.8, 1.25] clamp.
+    // λ ≈ 1.0025.
     constexpr double mass = 1.0;
     constexpr double v = 1.0;
     constexpr double dt = 1.0;
@@ -56,6 +57,7 @@ TEST(Berendsen, LaunchScalesVelocitiesByBerendsenFactor)
 
     cpu::md::Berendsen th(T0, tau, dt);
     cpu::Context ctx = make_ctx(n_dof);
+    cpu::md::KineticEnergy{}.launch({ctx, f, slot_of(md::Phase::end_of_step), 0});
     th.build({ctx, f});
     th.launch({ctx, f, ATV::slot_of(md::Phase::end_of_step), 0});
 
@@ -80,6 +82,7 @@ TEST(Berendsen, LaunchMovesTemperatureTowardSetpointFromBothSides)
         const double T_before = temperature(f, n_dof);
         cpu::md::Berendsen th(T0, tau, dt);
         cpu::Context ctx = make_ctx(n_dof);
+        cpu::md::KineticEnergy{}.launch({ctx, f, slot_of(md::Phase::end_of_step), 0});
         th.build({ctx, f});
         th.launch({ctx, f, ATV::slot_of(md::Phase::end_of_step), 0});
         const double T_after = temperature(f, n_dof);
@@ -89,10 +92,11 @@ TEST(Berendsen, LaunchMovesTemperatureTowardSetpointFromBothSides)
 
 TEST(Berendsen, LaunchUsesUpdatedConstraintDofWithoutRebuilding)
 {
-    // lj units: T = 0.4 over 5 dof, T₀ = 0.5, λ inside the clamp.
+    // lj units: T = 0.4 over 5 dof, T₀ = 0.5.
     auto frame = two_movers(1.0, 1.0);
     auto ctx = make_ctx(6);
     cpu::md::Berendsen thermostat(0.5, 100.0, 1.0);
+    cpu::md::KineticEnergy{}.launch({ctx, frame, slot_of(md::Phase::end_of_step), 0});
     thermostat.build({ctx, frame});
     ctx.md.n_dof_global = 5;
     const double before = temperature(frame, 5);
@@ -102,16 +106,15 @@ TEST(Berendsen, LaunchUsesUpdatedConstraintDofWithoutRebuilding)
     EXPECT_NEAR(frame.span(kAtom_vx)[1], expected, 1e-14);
 }
 
-TEST(Berendsen, LaunchLeavesZeroVelocitiesAloneRatherThanDividingByZero)
+TEST(Berendsen, LaunchRejectsZeroTemperatureBeforeScaling)
 {
     constexpr int n_dof = 6;
     cpu::Frame f = two_movers(1.0, 0.0);
     cpu::md::Berendsen th(300.0, 50.0, 1.0);
     cpu::Context ctx = make_ctx(n_dof);
+    cpu::md::KineticEnergy{}.launch({ctx, f, slot_of(md::Phase::end_of_step), 0});
     th.build({ctx, f});
-    th.launch({ctx, f, ATV::slot_of(md::Phase::end_of_step), 0});
-    // T sits in the denominator of the Berendsen factor; with no kinetic
-    // energy the rescale is undefined and the step must be skipped, not fudged.
+    EXPECT_THROW(th.launch({ctx, f, ATV::slot_of(md::Phase::end_of_step), 0}), std::runtime_error);
     EXPECT_EQ(f.span(kAtom_vx)[0], 0.0);
     EXPECT_TRUE(std::isfinite(f.span(kAtom_vx)[0]));
 }
@@ -125,8 +128,6 @@ TEST(Berendsen, ConstructorRejectsNonPositiveArguments)
 
 TEST(Berendsen, SetTimestepReplacesConstructorTimestep)
 {
-    // lj units: the frame is at T ≈ 2.7e-3, so a 300 setpoint would pin
-    // λ to the 1.25 clamp for every dt. T₀ = 5e-3 keeps λ dt-dependent.
     atv_test::dynamics::expect_consumer_uses_published_timestep(
         [](double dt) { return cpu::md::Berendsen(0.005, 100, dt); }, md::Phase::end_of_step);
 }
@@ -145,7 +146,8 @@ TEST(Berendsen, LaunchInterpolatesRampedSetpointOverRunSpan)
     th.set_ramp(500.0, 0, 10);
     cpu::Frame f = two_movers(1.0, 0.02);
     cpu::Context ctx = make_ctx(6);
+    cpu::md::KineticEnergy{}.launch({ctx, f, slot_of(md::Phase::end_of_step), 0});
     th.build({ctx, f});
-    th.launch({ctx, f, ATV::slot_of(md::Phase::end_of_step), 5});
+    th.launch({ctx, f, ATV::slot_of(md::Phase::end_of_step), 4});
     EXPECT_NEAR(th.T_target(), 300.0, 1e-12); // halfway
 }

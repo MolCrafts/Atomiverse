@@ -61,6 +61,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/dynamics/barostat.h"
+#include "atomiverse/cpu/dynamics/berendsen.h"
 #include "atomiverse/cpu/dynamics/brownian.h"
 #include "atomiverse/cpu/dynamics/configurational_temperature.h"
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
@@ -196,6 +197,7 @@ class MdHandle
     // Declared BEFORE `driver_`: members are destroyed in reverse declaration
     // order, so a borrowed component outlives the driver that references it.
     std::optional<cpu::md::NoseHooverNH> npt_owned_;
+    std::unique_ptr<cpu::md::Berendsen> berendsen_;
     std::vector<std::unique_ptr<cpu::md::TempRescale>> rescale_owned_;
     std::vector<std::unique_ptr<cpu::md::FixLangevin>> langevin_owned_;
 #ifdef ATV_HAS_IO
@@ -294,6 +296,17 @@ class MdHandle
         require_configurable_("set_deform");
         ATV::python::register_deform<cpu::md::Deform>(driver_, mode, rate, dt, axis);
         unmirrored_.emplace_back("deform");
+    }
+
+    void set_berendsen(const cpu::md::Berendsen& bath)
+    {
+        require_configurable_("set_thermostat");
+        if (berendsen_)
+            throw std::invalid_argument("Berendsen already installed");
+        auto owned = std::make_unique<cpu::md::Berendsen>(bath);
+        driver_.set_thermostat_ref(*owned);
+        berendsen_ = std::move(owned);
+        unmirrored_.emplace_back("Berendsen");
     }
 
     void set_temp_rescale(const cpu::md::TempRescale& bath)
@@ -677,17 +690,19 @@ class MdHandle
 
     /// @brief Fix the ramp span of the thermostats and the NPT
     ///        `T_stop` ramp to `[nfirst, nlast]` for every trajectory.
-    void set_run_span(std::int64_t nfirst, std::int64_t nlast)
+    void set_run_span(BigInt nfirst, BigInt nlast)
     {
         require_configurable_("set_run_span");
-        if (!npt_owned_ && langevin_owned_.empty() && rescale_owned_.empty())
+        if (!berendsen_ && !npt_owned_ && langevin_owned_.empty() && rescale_owned_.empty())
         {
-            throw std::runtime_error("set_run_span requires a TempRescale or Langevin "
+            throw std::runtime_error("set_run_span requires a Berendsen, TempRescale or Langevin "
                                      "thermostat or a NoseHooverNH "
                                      "integrator");
         }
         if (nlast <= nfirst)
             throw std::invalid_argument("run span nlast must be greater than nfirst");
+        if (berendsen_)
+            berendsen_->set_run_span(nfirst, nlast);
         if (npt_owned_)
             npt_owned_->set_run_span(nfirst, nlast);
         for (auto& langevin : langevin_owned_)
@@ -760,6 +775,8 @@ class MdHandle
             span_pending_ = n_steps == 0;
             if (n_steps > 0)
             {
+                if (berendsen_)
+                    berendsen_->set_run_span(0, n_steps);
                 for (auto& bath : rescale_owned_)
                     bath->set_run_span(0, n_steps);
             }
@@ -1473,6 +1490,18 @@ void bind_md(nb::module_& m)
             "timestep (full VelocityVerlet step or outer rRESPA step). dt "
             "applies only if no timestep is published.");
 
+    nb::class_<cpu::md::Berendsen>(
+        m, "Berendsen",
+        "Weakly couple all velocities to a fixed or ramped target after each completed step. "
+        "Positive tau and dt use run time units. Temperatures use run temperature units. "
+        "Heat removed accumulates in thermostat_energy. This bath suppresses kinetic fluctuations.")
+        .def(nb::init<double, double, double, std::optional<double>>(), nb::arg("T_start"), nb::arg("tau"),
+             nb::arg("dt"), nb::arg("T_stop") = nb::none())
+        .def_prop_ro("T_start", &cpu::md::Berendsen::T_start)
+        .def_prop_ro("T_stop", &cpu::md::Berendsen::T_stop)
+        .def_prop_ro("tau", &cpu::md::Berendsen::tau)
+        .def_prop_ro("dt", &cpu::md::Berendsen::dt);
+
     nb::class_<cpu::md::TempRescale>(
         m, "TempRescale",
         "Rescale all velocities every N completed steps outside an inclusive temperature window. "
@@ -1990,6 +2019,8 @@ void bind_md(nb::module_& m)
                     cpu::md::FixCSVR{p.T_start, p.tau, p.dt, p.seed, p.types, cpu::task::csvr_bias(p.bias)});
             },
             nb::arg("comp"), "Set the thermostat (CSVR).")
+        .def("set_thermostat", &MdHandle::set_berendsen, nb::arg("comp"),
+             "Install a whole-system Berendsen thermostat for a local run.")
         .def("set_thermostat", &MdHandle::set_temp_rescale, nb::arg("comp"),
              "Install a deterministic TempRescale thermostat for a local run.")
         .def("set_integrator", &MdHandle::set_local_integrator_<cpu::md::Brownian>, nb::arg("comp"),
@@ -2197,7 +2228,7 @@ void bind_md(nb::module_& m)
         .def(
             "build", [](MdHandle& self) { self.driver().build(); }, "Compile the execution plan.")
         .def("set_run_span", &MdHandle::set_run_span, nb::arg("nfirst"), nb::arg("nlast"),
-             "Fix the TempRescale / Langevin / NoseHooverNH T_stop ramp to [nfirst, "
+             "Fix the Berendsen / TempRescale / Langevin / NoseHooverNH T_stop ramp to [nfirst, "
              "nlast] completed steps for a trajectory of several run() "
              "calls.")
         .def("run", &MdHandle::run, nb::arg("frame"), nb::arg("n_steps"),

@@ -2786,6 +2786,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_observer` | `md.PotentialProfile(n_bins, z_min, z_max)` | [Planar charge density, field and potential](../tutorial/methods/md-electrode-observables.md#potential-profile-observer) from explicit charges on either local device. The last registered window writes its edge drop to `frame.meta["potential_drop"]` |
 | `set_observer` | `md.SpeciesDensityProfile(species_types, n_bins, z_min, z_max)` | [Planar number density](../tutorial/methods/md-electrode-observables.md#species-density-profile) by force-field type, with in-window counts and a mean over steps |
 | `set_thermostat` | `NoseHoover(T, tau_T, dt)` | NVT thermostat |
+| `set_thermostat` | `Berendsen(T_start, tau, dt, T_stop=None)` | [Weak coupling](#berendsen-temperature-control) of all velocities after each step. |
 | `set_thermostat` | `TempRescale(every, T_start, T_stop, window, fraction)` | [Periodic temperature rescaling](#periodic-temperature-rescaling) of all velocities after constraints. |
 | `set_thermostat` | `Langevin(T_start, T_stop, damp, dt, seed)` | On CPU and CUDA, the integrator’s published timestep sets the random force amplitude (full `VelocityVerlet` step or outer rRESPA step). `dt` applies only if no timestep is published. |
 | `set_thermostat` | `CSVR(T, tau, dt, seed, types=[], bias="none")` | Bussi velocity rescale (`fix temp/csvr`), CPU and CUDA; `types` = thermostatted force-field types (empty: all), `bias="com"` = `compute temp/com`; plural (one per group) |
@@ -3647,6 +3648,46 @@ The bond uses the nearest periodic image. Its energy is zero at `r0` and
 approaches `D0` as the distance increases. It stays in the topology at
 every separation. Coincident atoms retain the energy at zero distance
 and exert zero force. Add any pair interactions separately.
+
+#### Berendsen temperature control
+
+To reproduce a weak-coupling protocol, run this from the repository root.
+The bath target falls from 100 K to 80 K in eight steps. The coupling time
+is 0.1 ps and the time step is 0.001 ps in metal units.
+
+```python
+import atomiverse as atv
+from examples.python.md_lj_argon import build_argon_frame
+
+frame = build_argon_frame()
+sim = atv.md.MD(device="cpu", units="metal")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+sim.set_neighbor(atv.neighbor.NeighborList(6.8, 0.5))
+sim.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 6.8))
+sim.set_observer(atv.md.InitVelocity(100.0, 42))
+sim.set_thermostat(atv.md.thermostat.Berendsen(100.0, tau=0.1, dt=0.001, T_stop=80.0))
+sim.set_run_span(0, 8)
+for steps in (0, 3, 5):
+    sim.run(frame, steps)
+print(frame.meta["thermostat_energy"], frame.meta["conserved"])  # eV
+```
+
+Use one bath on a local CPU driver without the MPI launcher. Supply finite,
+positive temperatures and times in run units. The integrator's timestep
+overrides `dt`. Omit `T_stop` for a constant target. For a ramp across
+chunks, set the span before the first run. Otherwise the first positive
+run on each new Frame defines the span. Setup exchanges no heat. Each
+completed step uses the interpolated target at that step and the target
+stays at its endpoint after the ramp.
+
+After constraints the bath scales all velocities, including centre-of-mass
+motion, by \(\sqrt{1+(\Delta t/\tau)(T_*/T-1)}\). The measured temperature
+uses \(3N-3-N_\mathrm{constraints}\) degrees of freedom. With none, the
+bath does nothing. A zero or nonfinite temperature or an invalid square
+root raises an error. The Frame accumulates \(K_\mathrm{before}-K_\mathrm{after}\)
+in `thermostat_energy`, positive for cooling. The diagnostic `conserved`
+adds this work to potential and kinetic energy. Berendsen coupling
+suppresses kinetic fluctuations. Use `CSVR` for canonical sampling.
 
 #### Periodic temperature rescaling
 

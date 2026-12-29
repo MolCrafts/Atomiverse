@@ -3,6 +3,7 @@ gpw.gpw,dft/periodic-analytic-forces
 gpw.gpw-d2,dft/periodic-dispersion
 md.abf,sampling/multi-walker-opes-abf
 md.barostat,molecular-dynamics/mtk-npt-diagonal
+md.berendsen,molecular-dynamics/periodic-temperature-rescaling-temprescale
 md.brownian,molecular-dynamics/brownian-dynamics
 md.configurational,molecular-dynamics/configurational-nosé-hoover-thermostat
 md.constraints,molecular-dynamics/shake-rattle

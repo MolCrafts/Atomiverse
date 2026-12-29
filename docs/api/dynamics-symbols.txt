@@ -34,6 +34,7 @@
 ::: ATV::cpu::mc::PolymerClosureMove
 ::: ATV::cpu::mc::WangLandau
 ::: ATV::cpu::mc::GeneralizedReptationMove
+::: ATV::cpu::md::Berendsen
 ::: ATV::cpu::md::Brownian
 ::: ATV::cpu::md::ClassicalPolarization
 ::: ATV::cpu::md::ConstPotBO

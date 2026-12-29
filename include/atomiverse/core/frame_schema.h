@@ -307,7 +307,7 @@ inline constexpr MetaKey<double> kEnergyElectronic{"energy_electronic", true};
 inline constexpr MetaKey<double> kKinetic{"kinetic", true};
 inline constexpr MetaKey<double> kConserved{"conserved", true};
 /// @brief Accumulated heat-bath energy of velocity rescaling,
-///        \(\tilde H = -\sum \Delta K\) [run energy units]. Each `TempRescale` or `FixCSVR`
+///        \(\tilde H = -\sum \Delta K\) [run energy units]. Each `Berendsen`, `TempRescale` or `FixCSVR`
 ///        instance adds its own transfer, so several group thermostats share
 ///        one bookkeeping term and
 ///        `kConserved = kEnergy + K + kThermostatEnergy`. Persistent across
