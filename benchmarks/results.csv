@@ -69,7 +69,7 @@ md.gb-n,cpu,"50,653 atoms, periodic GBn with ACE, 10 Å cutoff",1,AMD EPYC 9655 
 md.gb-obc1,cpu,,,,,OpenMM,,3.53,,2026-12-27
 md.gb-obc2,cpu,"70,936 atoms",,,,OpenMM,,4.01,,2026-12-27
 md.gb-obc2,cuda,"70,936 atoms",,,,OpenMM,,8.89,,2026-12-27
-md.lj-pme,cpu,"50,653 atoms, --variant tilted --size 37 --steps 1 --warmup 1 --repeats 1 (5 pairs)",1,AMD EPYC 9655 96-Core Processor,0.120834,LAMMPS 20250722 ewald/disp,57.3897,474.95,57dc37e50,2026-12-29
+md.lj-pme,cpu,"50,653 atoms, --variant tilted --size 37 --steps 1 --warmup 1 --repeats 1 (5 pairs)",1,AMD EPYC 9655 96-Core Processor,0.101878,"LAMMPS 20250722 ewald/disp, gewald/disp 0.67, force 1e-6",69.7015,684.17,16d404fb4,2026-12-29
 md.nanotube-stretch,cpu,"46,656 sites, four-bead chains, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.424087,LAMMPS 22 Jul 2025 Update 4,1.24801,2.94,c33979f19,2026-12-29
 md.rpmd,cpu,,,,,OpenMM,,10.53,,2026-12-28
 md.sw,cpu,,,,,LAMMPS,,1.40,,2026-12-27
