@@ -1,6 +1,6 @@
 # Finite elements
 
-A static problem on a mesh, and the three interfaces it is assembled from.
+Static problems and elastic vibration modes share the same mesh, elements and weak forms.
 
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
@@ -16,6 +16,18 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::fem::StaticProblem::unknowns
 
 ::: ATV::cpu::fem::StaticProblem::run
+
+::: ATV::cpu::fem::ElasticModes
+
+::: ATV::cpu::fem::ElasticModes::density
+
+::: ATV::cpu::fem::ElasticModes::set_element
+
+::: ATV::cpu::fem::ElasticModes::set_weak_form
+
+::: ATV::cpu::fem::ElasticModes::unknowns
+
+::: ATV::cpu::fem::ElasticModes::run
 
 ::: ATV::cpu::fem::Element
 

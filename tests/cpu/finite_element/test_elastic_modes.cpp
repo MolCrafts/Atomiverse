@@ -57,8 +57,10 @@ TEST(ElasticModes, RunRejectsFullyHeldMesh)
     problem.set_weak_form(std::make_shared<Elasticity>(10, 0.25));
     auto frame = fem_test::cube(*element, problem.unknowns(), 1);
     for (const auto& field : problem.unknowns())
+    {
         for (int n = 0; n < frame.block("nodes").rows(); ++n)
             frame.span(field.held)[n] = 1;
+    }
     EXPECT_THROW((void)problem.run(frame), std::invalid_argument);
 }
 

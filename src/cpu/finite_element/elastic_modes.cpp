@@ -59,7 +59,9 @@ std::pair<std::vector<double>, std::vector<double>> ElasticModes::run(const Fram
         });
     }
     else if (element_->dimension() != 3)
+    {
         throw std::invalid_argument("ElasticModes: use a volume element with Elasticity");
+    }
 
     // Free bodies are allowed. Each nonzero hold removes just one component.
     const std::size_t nodes = frame.block("nodes").rows();
@@ -76,8 +78,10 @@ std::pair<std::vector<double>, std::vector<double>> ElasticModes::run(const Fram
     }
     int free_count = 0;
     for (int& row : equation)
+    {
         if (row == 0)
             row = free_count++;
+    }
     if (free_count == 0)
         throw std::invalid_argument("ElasticModes: leave at least one displacement component free");
 
@@ -144,8 +148,10 @@ std::pair<std::vector<double>, std::vector<double>> ElasticModes::run(const Fram
             throw std::runtime_error("ElasticModes: nonfinite or negative squared frequency");
         omega[mode] = lambda <= tolerance ? 0 : std::sqrt(lambda);
         for (std::size_t r = 0; r < equation.size(); ++r)
+        {
             if (const int i = equation[r]; i >= 0)
                 modes[mode * equation.size() + r] = inverse_root[r / width] * a(i, mode);
+        }
     }
     return {std::move(omega), std::move(modes)};
 }

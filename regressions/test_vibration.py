@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, Case, cases, method
+from catalog import FORCE, Case, ElasticVibration, cases, method
 from systems import System, argon_crystal, water
 
 
@@ -74,3 +74,14 @@ def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row, base
         for name, axis in zip("xyz", np.eye(3), strict=True):
             turned = hessian @ np.cross(axis, system.xyz).ravel()
             check(f"turn_{name}", abs(turned + np.cross(axis, start.forces).ravel()), 2 * row.error, "eV/A")
+
+
+@cases("row", [ElasticVibration()])
+def test_free_mesh_translations_lie_in_the_zero_frequency_space(row, check):
+    omega, modes = row()
+    rigid = modes[omega == 0]
+    # With unit nodal masses the modal mass product is the Euclidean product.
+    count = modes.shape[1] // 3
+    shifts = np.tile(np.eye(3), (count, 1)) / np.sqrt(count)
+    leakage = shifts - rigid.T @ (rigid @ shifts)
+    check("shift", np.linalg.norm(leakage, axis=0), 1e-10, "1")

@@ -2,13 +2,14 @@
 
 `StaticProblem` solves the static problem `K u = f` on a mesh: how a body
 deforms under a load, or how heat spreads through it. There is no time step and
-no driver loop. [`ElasticSolid`](#tie-atoms-to-a-moving-solid) moves an elastic
+no driver loop. [`ElasticModes`](#find-the-vibration-modes) computes natural
+frequencies and mode shapes. [`ElasticSolid`](#tie-atoms-to-a-moving-solid) moves an elastic
 mesh together with atoms. What is available on which backend is on the
 [roadmap page](../roadmap/finite-elements.md).
 
 ## Assemble a problem
 
-A problem has three parts. Each has its own setter and can be replaced without
+A static problem has three parts. Each has its own setter and can be replaced without
 touching the other two.
 
 | Setter | Part | Choices |
@@ -84,6 +85,64 @@ loaded face takes its share of pressure × area.
 
 [`examples/python/cantilever.py`](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/python/cantilever.py)
 builds the meshes, loads them and compares the deflection with beam theory.
+
+## Find the vibration modes
+
+Use `ElasticModes` to find the natural frequencies and displacement shapes
+of an undamped mesh. For a straight bar along x, pair `LinearSegment` with
+`AxialBar` and give mass per length in kg/m. For a solid, pair a volume
+element with `Elasticity` and give mass per volume in kg/m³.
+
+This bar has eight equal segments, one fixed end and a free tip.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+fem = atv.finite_element
+nodes = molpy.Block()
+nodes["x"] = 0.5 * np.arange(9)
+for key in ("y", "z", "ux", "ux_load"):
+    nodes[key] = np.zeros(9)
+nodes["ux_held"] = (np.arange(9) == 0).astype(np.int32)
+elements = molpy.Block()
+j = np.arange(8, dtype=np.uint64)
+elements["nodes"] = np.column_stack((j, j + 1))
+frame = molpy.Frame()
+frame["nodes"] = nodes
+frame["elements"] = elements
+
+problem = fem.ElasticModes(density=4.0)
+problem.set_element(fem.LinearSegment())
+problem.set_weak_form(fem.AxialBar(axial_stiffness=18.0))
+omega, modes = problem.run(frame)
+print(omega[0])  # about 0.831703 rad/s
+print(modes[0])  # nine displacements, starting with zero
+```
+
+A nonzero `X_held` fixes the increment of that component to zero. Leave at
+least one component free. The displacement and load columns are required
+but their values do not enter the linear vibration problem. The mesh stays
+unchanged. You can change the holds and call `run` again.
+
+For $f$ free components out of $D$ total, `omega` has shape `(f,)` and
+`modes` has shape `(f, D)`. Rows follow increasing angular frequency
+(rad/s in SI), including zero-frequency rigid motions. Each row lists the
+components of each node in order (`ux` for bars or `ux, uy, uz` for solids).
+The rows have unit modal mass and units of kg$^{-1/2}$ in SI. Their signs
+are arbitrary and a repeated frequency can have different orthonormal bases.
+
+The solver assembles the full stiffness and lumped nodal masses before
+restricting to free components. Each component shares its node's mass.
+For the reduced matrices $K_f$ and $M_f$, it diagonalizes
+$A=M_f^{-1/2}K_f M_f^{-1/2}$. An orthonormal eigenvector $q$ gives
+$\phi_f=M_f^{-1/2}q$ with $K_f\phi_f=\omega^2 M_f\phi_f$.
+These are continuous-time frequencies of the discrete mesh.
+Squared frequencies within $8 f \epsilon \lVert A\rVert_\infty$ of zero
+are set to zero, where $\epsilon$ is double-precision machine epsilon.
+Larger negative values raise an error. The dense eigensolve takes
+$O(f^3)$ time and $O(f^2)$ workspace, plus $O(fD)$ storage for the result.
 
 ## Tie atoms to a moving solid
 
