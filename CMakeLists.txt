@@ -954,6 +954,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/g0w0.cpp
             src/cpu/scf/rpa.cpp
             src/cpu/scf/bse.cpp
+            src/cpu/scf/ubse.cpp
             src/cpu/scf/rhf.cpp
             src/cpu/scf/krhf.cpp
             src/cpu/scf/kuhf.cpp
@@ -984,6 +985,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/mp4.cpp
             src/cpu/scf/ccsd.cpp
             src/cpu/scf/internal/uccsd_cycle.cpp
+            src/cpu/scf/internal/unrestricted_gw.cpp
             src/cpu/scf/ccsd_spatial.cpp
             src/cpu/scf/ccsd_triples.cpp
             src/cpu/scf/eom_ee_ccsd.cpp

@@ -1521,6 +1521,28 @@ void bind_scf(nb::module_& m)
     bind_single_point(uhf);
     bind_npa<ATV::cpu::scf::NPA>(uhf);
 
+    using UBSE = ATV::cpu::scf::BSE<UHF>;
+    using ATV::cpu::scf::UBSEResult;
+    nb::class_<UBSEResult>(m, "UBSEResult", "Spin-conserving excitations and spectral G0W0 poles.")
+        .def_ro("tda", &UBSEResult::tda)
+        .def_prop_ro(
+            "energy_ev", [](const UBSEResult& r) { return to_vector_array(r.energy_ev); },
+            "Ascending excitation energies in eV.")
+        .def_prop_ro(
+            "qp_energy_ha",
+            [](const UBSEResult& r) {
+                const auto& qp = r.qp_energy_ha;
+                return to_matrix_array({qp.data(), qp.size()}, 2, qp.shape(1));
+            },
+            "Quasiparticle energies in Hartree, alpha and beta rows in original orbital order.");
+    nb::class_<UBSE>(m, "UBSE", "Spin-conserving BSE on converged exact UHF with def2-universal-jkfit screening.")
+        .def(
+            "__init__", [](UBSE* self, const MethodHandle<UHF>& mf) { new (self) UBSE(mf.method); }, nb::arg("mf"),
+            nb::keep_alive<1, 2>())
+        .def("solve", &UBSE::solve, nb::arg("n_states"), nb::arg("tda") = false,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest n_states roots after mf.calc_energy(frame). Set tda=True to omit de-excitations.");
+
     using UHFTDA = ATV::cpu::scf::TDA<UHF>;
     nb::class_<UHFTDA>(m, "UHFTDA",
                        "Spin-conserving CIS on a retained UHF reference. Run "
