@@ -81,7 +81,6 @@ def test_displaced_forces(index):
 
 
 def check_spectrum(repeats, reference):
-    dim = 6 * repeats
     frame = silicon()
     driver = atv.vibration.Phonon(repeats, 1, 1)
     driver.set_evaluator(pw(repeats))
@@ -89,6 +88,11 @@ def check_spectrum(repeats, reference):
     result = driver.run(frame)
     check_input(frame)
     assert (result.n_unit, result.n_atoms, result.na, result.nb, result.nc) == (2, 2 * repeats, repeats, 1, 1)
+    check_modes(result, reference)
+
+
+def check_modes(result, reference):
+    dim = 3 * result.n_atoms
     assert result.frequency_units == "cm^-1"
     assert result.hessian_units == "eV/Angstrom^2"
     hessian, modes, freq = result.hessian, result.normal_modes, result.frequencies
@@ -116,6 +120,27 @@ def check_spectrum(repeats, reference):
 
 def test_unit_cell_spectrum():
     check_spectrum(1, np.load(DATA / "reference/phonon_pw_si2.npy"))
+
+
+def test_two_image_spectrum():
+    # Quantum ESPRESSO 7.6 pw.x, same settings and XML reduction as the
+    # primitive Si2 pin above, with the orthorhombic cell doubled along x.
+    # The unequal edges separate the three modes folded from the zone edge.
+    unit = molpy.Frame()
+    unit.meta["units_style"] = "metal"
+    unit.box = molpy.Box(molpy.core.Cell.matrix(np.diag([2.45, 2.8, 3.2]).tolist()))
+    atoms = molpy.Block()
+    for axis in "xyz":
+        atoms.insert(axis, np.zeros(1))
+    atoms.insert("atomic_number", np.array([14], dtype=np.uint32))
+    atoms.insert("mass", np.array([MASS]))
+    atoms.insert("pw_species", np.array([1], dtype=np.uint64))
+    unit["atoms"] = atoms
+    driver = atv.vibration.Phonon(2, 1, 1)
+    driver.set_evaluator(pw(1))  # 32³ grid on the expanded cell
+    result = driver.run(unit)
+    assert (result.n_unit, result.n_atoms, result.na, result.nb, result.nc) == (1, 2, 2, 1, 1)
+    check_modes(result, np.load(DATA / "reference/phonon_pw_si2_orthorhombic.npy"))
 
 
 def test_repeated_unit_cell():

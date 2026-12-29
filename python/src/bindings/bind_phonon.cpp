@@ -36,18 +36,14 @@ namespace
 
 struct PhononHandle
 {
-    // The frame must outlive driver teardown. All output belongs to the
-    // result, so never write a displaced frame back into the caller.
-    cpu::Frame unit{0};
     Phonon driver;
-    bool built = false;
     std::mutex running;
 
     PhononHandle(int a, int b, int c) : driver(a, b, c) {}
 
     Phonon& configurable()
     {
-        if (built)
+        if (driver.is_built())
             throw std::runtime_error("Configure Phonon before the first run()");
         return driver;
     }
@@ -58,12 +54,9 @@ struct PhononHandle
         if (!lock)
             throw std::runtime_error("This Phonon is already running");
         auto ref = borrow_molpy_frame(frame);
-        unit = cpu::from_molpy_for_run(*ref, driver.units().name());
-        if (!built)
-        {
+        auto unit = cpu::from_molpy_for_run(*ref, driver.units().name());
+        if (!driver.is_built())
             driver.build();
-            built = true;
-        }
         nb::gil_scoped_release release;
         return driver.run(unit);
     }

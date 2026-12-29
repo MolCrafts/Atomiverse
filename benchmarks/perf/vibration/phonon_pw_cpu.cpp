@@ -1,22 +1,24 @@
 #include "../core/timer.h"
 #include "../pw/si_supercell.h"
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
 #include "atomiverse/cpu/vibration/phonon.h"
 
 #include <cmath>
 #include <memory>
+#include <numbers>
 
 namespace
 {
 using namespace ATV;
 using namespace atv_perf;
 
-// atv_perf run --case vibration.phonon-pw-cpu --threads 1 --warmup 0 --repeats 1
-// AMD EPYC 9655, 1 thread, one warm-up round then best of five alternating sweeps:
-// Si4 native 12.164 s, Python Phonon.run 10.276 s, Quantum ESPRESSO 7.6 pw.x
-// plus centered differences and diagonalization 74.824 s. Diagnostic times only:
-// PW density tolerance 1e-12, reference energy threshold 1e-16 Ry for converged forces.
+// atv_perf run --case vibration.phonon-pw-cpu --threads 1 --warmup 1 --repeats 5 --json si4.json
+// For alternating runs, split these into one warm-up pair and five measured
+// pairs, collecting the five native samples for suite.py add. Quantum ESPRESSO
+// 7.6 pw.x, one rank and thread, from scratch, PZ, nosym/noinv, conv_thr=1e-16 Ry.
+// Include centered XML force differences, symmetrization and diagonalization.
 // Diamond Si, double the first primitive vector. Each of the 24 displacements
 // solves eight doubly occupied bands at Gamma, 20/80 Ry and 64 x 32 x 32.
 ATV_PERF_CASE(s, {"vibration.phonon-pw-cpu",
@@ -57,6 +59,13 @@ ATV_PERF_CASE(s, {"vibration.phonon-pw-cpu",
     Timer timer(s, driver, unit, 1);
     timer.warmup();
     timer.measure();
+    // Bound the SCF Coulomb residual in Ry for every converged displacement.
+    // 4 pi V sum_{G != 0} |delta rho(G)|^2 / G^2 <= V L^2 ||delta rho||^2 / pi,
+    // since |G| >= 2 pi / L for the longest cell vector L. Here V=a^3/2, L^2=2a^2.
+    const double a = edge * units::kAngstromInBohr;
+    const double residual_bound = std::pow(a, 5) * method.tol() * method.tol() / std::numbers::pi;
+    s.check_invariant("scf_coulomb_residual_bound", residual_bound, 1e-16, "Ry",
+                      "Density tolerance must ensure the same SCF accuracy as conv_thr");
     const auto& result = driver.last_result();
     s.check_invariant("mode_count_error", static_cast<double>(result.frequencies.size()) - 12, 0, "count",
                       "Three modes per Si atom");
