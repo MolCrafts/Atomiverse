@@ -51,6 +51,7 @@ TEST_F(AngleMM3, LaunchHonorsForceAndVirialRequestsBelowSineFloor)
     // eangle, gather_atoms f and pressure NULL angle * volume / nktv2p.
     frame.span(kAtom_y)[2] = 0.000244140625;
     for (bool force : {false, true})
+    {
         for (bool virial : {false, true})
         {
             frame.meta.get(kEnergy) = frame.meta.get(kEnergyAngle) = 0;
@@ -59,15 +60,12 @@ TEST_F(AngleMM3, LaunchHonorsForceAndVirialRequestsBelowSineFloor)
             angle.launch({ctx, frame, 0, 0, force, virial});
             EXPECT_NEAR(frame.meta.get(kEnergy), 4.094548069612178, 4e-8);
             EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyAngle), frame.meta.get(kEnergy));
-            if (force)
-                EXPECT_NEAR(frame.span(kAtom_fy)[0], 3.1404326545500316, 3e-8);
-            else
-                EXPECT_EQ(frame.span(kAtom_fy)[0], 0);
-            if (virial)
-                EXPECT_NEAR(frame.meta.get(kStress)[3], 1.8718436178843947e-7, 1.8e-15);
-            else
-                EXPECT_EQ(frame.meta.get(kStress)[3], 0);
+            const double fy = force ? 3.1404326545500316 : 0;
+            const double xy = virial ? 1.8718436178843947e-7 : 0;
+            EXPECT_NEAR(frame.span(kAtom_fy)[0], fy, force ? 3e-8 : 0);
+            EXPECT_NEAR(frame.meta.get(kStress)[3], xy, virial ? 1.8e-15 : 0);
         }
+    }
 }
 
 TEST_F(AngleMM3, LaunchCollinearLegsHaveZeroTransverseProjection)
@@ -79,8 +77,10 @@ TEST_F(AngleMM3, LaunchCollinearLegsHaveZeroTransverseProjection)
         angle.launch({ctx, frame, 0, 0, true, true});
         EXPECT_GT(frame.meta.get(kEnergyAngle), 0);
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        {
             for (int i = 0; i < 3; ++i)
                 EXPECT_EQ(frame.span(key)[i], 0);
+        }
         for (double w : frame.meta.get(kStress))
             EXPECT_EQ(w, 0);
     }

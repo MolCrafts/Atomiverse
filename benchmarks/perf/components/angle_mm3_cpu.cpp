@@ -39,12 +39,13 @@ ATV_PERF_CASE(s, {"component.angle.mm3-cpu",
     for (int i = 0; i < n; ++i)
     {
         const int chain = i / side;
+        const int layer = chain / side;
         frame.span(kAtom_tag)[i] = i + 1;
         frame.span(kAtom_type)[i] = 1;
         frame.span(kAtom_mass)[i] = 1;
         frame.span(kAtom_x)[i] = ((i % side + chain) % side + .5) * spacing;
         frame.span(kAtom_y)[i] = (chain % side + .5) * spacing;
-        frame.span(kAtom_z)[i] = (chain / side + .5) * spacing;
+        frame.span(kAtom_z)[i] = (layer + .5) * spacing;
         frame.span(kAtom_vx)[i] = velocity(rng);
         frame.span(kAtom_vy)[i] = velocity(rng);
         frame.span(kAtom_vz)[i] = velocity(rng);

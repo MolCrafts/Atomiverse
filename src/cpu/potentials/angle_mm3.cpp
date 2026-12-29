@@ -1,10 +1,19 @@
 #include "atomiverse/cpu/potentials/angle_mm3.h"
 #include "atomiverse/core/internal/angle_harmonic.h"
 #include "atomiverse/cpu/device/team.h"
-#include "atomiverse/cpu/potentials/internal/angle_loop.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
+
+// Round products separately in the polynomial and projection. Fusing
+// either changes the small residual when Cartesian terms cancel.
+#ifdef __clang__
+#pragma clang fp contract(off)
+#elif defined(__GNUC__)
+#pragma GCC optimize("fp-contract=off")
+#endif
+
+#include "atomiverse/cpu/potentials/internal/angle_loop.h"
 
 namespace ATV::cpu
 {
