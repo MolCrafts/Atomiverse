@@ -44,6 +44,7 @@ class SparseMatrix
     [[nodiscard]] linalg::RealVector multiply(const linalg::RealVector& x) const;
 
   private:
+    friend class StaticProblem;
     friend SparseMatrix stiffness(const Frame&, const Element&, const WeakForm&);
 
     std::vector<int> start_, column_;

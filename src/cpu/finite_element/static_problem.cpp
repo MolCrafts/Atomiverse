@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <map>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -151,7 +150,22 @@ StaticProblem::System StaticProblem::assemble_(const Frame& frame, const std::ve
     }
     SparseMatrix whole = stiffness(frame, *element_, *weak_form_);
     const std::size_t equations = std::count_if(equation.begin(), equation.end(), [](int row) { return row >= 0; });
-    std::vector<std::map<int, double>> rows(equations);
+    // Free equations retain node order, so filtering a compressed row preserves
+    // sorted, unique columns. Count only retained entries before allocating.
+    std::size_t entries = 0;
+    for (int r = 0; r < whole.size(); ++r)
+    {
+        if (equation[r] < 0)
+            continue;
+        whole.for_row(r, [&](int c, double) {
+            if (equation[c] >= 0)
+                ++entries;
+        });
+    }
+    SparseMatrix reduced({});
+    reduced.start_.reserve(equations + 1);
+    reduced.column_.reserve(entries);
+    reduced.value_.reserve(entries);
     linalg::RealVector f = xt::zeros<double>({equations});
     for (int r = 0; r < whole.size(); ++r)
     {
@@ -162,15 +176,17 @@ StaticProblem::System StaticProblem::assemble_(const Frame& frame, const std::ve
         whole.for_row(r, [&](int c, double entry) {
             if (const int column = equation[c]; column >= 0)
             {
-                rows[row][column] = entry;
+                reduced.column_.push_back(column);
+                reduced.value_.push_back(entry);
             }
             else
             {
                 f(row) -= entry * value[c];
             }
         });
+        reduced.start_.push_back(static_cast<int>(reduced.column_.size()));
     }
-    return {SparseMatrix(rows), std::move(f), contact_ ? std::optional(std::move(whole)) : std::nullopt};
+    return {std::move(reduced), std::move(f), contact_ ? std::optional(std::move(whole)) : std::nullopt};
 }
 
 } // namespace ATV::cpu::fem
