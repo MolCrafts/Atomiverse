@@ -89,7 +89,7 @@ correlation form.
 ### Practice
 
 ```cpp
-cpu::scf::RKS rks{cpu::scf::BasisSet::STO3G, cpu::scf::XCType::BLYP};
+cpu::scf::RKS rks{cpu::scf::BasisSet::STO3G, cpu::xc::XCType::BLYP};
 rks.set_convergence(1e-10);
 rks.set_max_iter(100);
 rks.calc_energy(frame);   // rks.energy() [Ha]; kEnergy [eV] on the Frame
@@ -349,7 +349,7 @@ offline oracle and as `Hessian<ROHF>`.
 
 ```cpp
 // H₂O: Z = 8,1,1; 20 Å cubic box (gas phase)
-ATV::cpu::scf::RKS rks{ATV::cpu::scf::BasisSet::STO3G, ATV::cpu::scf::XCType::LSDA};
+ATV::cpu::scf::RKS rks{ATV::cpu::scf::BasisSet::STO3G, ATV::cpu::xc::XCType::LSDA};
 rks.set_convergence(1e-12);
 rks.set_max_iter(200);
 rks.set_grid(ATV::cpu::scf::GridLevel::Fine);

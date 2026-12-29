@@ -57,7 +57,7 @@ kuhf.calc_energy(frame);
 double triplet_ha = kuhf.energy();
 
 // Restricted calculation with the same mesh and Frame.
-cuda::scf::KRHF gpu{cpu::scf::BasisSet::STO3G};
+ATV::cuda::scf::KRHF gpu{cpu::scf::BasisSet::STO3G};
 gpu.set_k_points(mesh);
 gpu.calc_energy(frame);
 ```

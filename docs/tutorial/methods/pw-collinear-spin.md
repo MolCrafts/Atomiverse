@@ -186,7 +186,7 @@ frame.span(kAtom_z)[1] = 1.2075;         // R(O–O) [Å]
 frame.box = cpu::Box::cubic(8.0);
 
 PW pw{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/O_ONCV_PBE-1.2.upf")},
-      12.0, cpu::scf::XCType::PBE};   // true collinear spin-GGA
+      12.0, cpu::xc::XCType::PBE};   // true collinear spin-GGA
 pw.set_convergence(5e-4);                           // density L2
 pw.set_max_iter(60);
 pw.set_mixing(0.3, 5);
@@ -319,8 +319,8 @@ v_{\rho_\sigma}
 This is **not** PBE called with forced \(\sigma=0\) per spin channel.
 
 ```cpp
-PW pbe{{std::make_shared<UpfPseudopotential>(upf)}, 12.0, cpu::scf::XCType::PBE};    // settings as in Common setup
-PW lsda{{std::make_shared<UpfPseudopotential>(upf)}, 12.0, cpu::scf::XCType::LSDA};  // GGA activation twin
+PW pbe{{std::make_shared<UpfPseudopotential>(upf)}, 12.0, cpu::xc::XCType::PBE};    // settings as in Common setup
+PW lsda{{std::make_shared<UpfPseudopotential>(upf)}, 12.0, cpu::xc::XCType::LSDA};  // GGA activation twin
 const double de = std::fabs(r_pbe.energy_ha - r_lsda.energy_ha);    // gate: > 1e-4 Ha
 ```
 

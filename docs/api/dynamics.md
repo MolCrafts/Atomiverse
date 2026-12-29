@@ -114,13 +114,13 @@ int main() {
     frame.rebuild_tag_index(0, 2);
     frame.add_bond(1, 2, 0);
     frame.build_special_list();
-    cuda::minimizer::IsotropicCellRelax cell(0);
+    ATV::cuda::minimizer::IsotropicCellRelax cell(0);
     cell.set_cell_step(1024, 0.125);
-    cuda::minimizer::Minimize opt;
+    ATV::cuda::minimizer::Minimize opt;
     opt.set_units("lj");
     opt.set_optimizer_ref(cell);
-    opt.set_evaluator(cuda::BondHarmonic{{2}, {2.25}});
-    opt.add_criterion(cuda::PressureConverged{0, 1e-12});
+    opt.set_evaluator(ATV::cuda::BondHarmonic{{2}, {2.25}});
+    opt.add_criterion(ATV::cuda::PressureConverged{0, 1e-12});
     opt.build();
     return opt.run(frame, 100) == 1 && opt.converged() ? 0 : 1;
 }

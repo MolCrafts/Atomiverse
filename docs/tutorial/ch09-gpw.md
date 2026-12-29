@@ -233,7 +233,7 @@ int main() {
         frame.span(kAtom_z)[i] = 6.0 * units::kBohrInAngstrom;
     }
     const auto h = molrs::Element::H;
-    cuda::gpw::GpwDft method{
+    ATV::cuda::gpw::GpwDft method{
         {{h, cpu::gpw::GaussianBasis(h, "DZV-GTH-PADE"),
           cpu::gpw::GthPotential(h, "GTH-PADE-q1")}},
         80.0, cpu::xc::XCType::PADE};

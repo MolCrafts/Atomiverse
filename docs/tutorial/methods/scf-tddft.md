@@ -217,7 +217,7 @@ both the ground-state Fock and the response kernel. Related:
 [h2-b3lyp-rpa-tddft](#h2-b3lyp-rpa-tddft).
 
 ```cpp
-cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::scf::XCType::B3LYP);
+cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::xc::XCType::B3LYP);
 rks.set_convergence(1e-10);
 rks.set_max_iter(100);
 rks.calc_energy(f);
@@ -301,7 +301,7 @@ semi-local without \(\alpha_{\mathrm{hf}}\). Hybrid TDA:
 [h2-b3lyp-hybrid-tda](#h2-b3lyp-hybrid-tda).
 
 ```cpp
-cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::scf::XCType::PBE);
+cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::xc::XCType::PBE);
 rks.set_convergence(1e-10);
 rks.set_max_iter(100);
 rks.calc_energy(f);
@@ -365,7 +365,7 @@ The section uses ROKS → UKS (`XCType::LSDA` and
 Common setup:
 
 ```cpp
-cpu::scf::UKS uks(cpu::scf::BasisSet::STO3G, 9, 7, cpu::scf::XCType::LSDA);
+cpu::scf::UKS uks(cpu::scf::BasisSet::STO3G, 9, 7, cpu::xc::XCType::LSDA);
 uks.set_convergence(1e-12);
 uks.set_max_iter(200);
 uks.set_grid(cpu::scf::GridLevel::Fine);

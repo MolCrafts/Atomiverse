@@ -182,7 +182,7 @@ const double e_disp = d4.calc_energy(frame);    // [Hartree]
 Optional fold-in on a mean-field method (not used by the section):
 
 ```cpp
-ATV::cpu::scf::RKS rks{ATV::cpu::scf::BasisSet::STO3G, ATV::cpu::scf::XCType::PBE};
+ATV::cpu::scf::RKS rks{ATV::cpu::scf::BasisSet::STO3G, ATV::cpu::xc::XCType::PBE};
 rks.set_dispersion(ATV::cpu::scf::D4{});
 rks.calc_energy(frame);
 const double ed = rks.energy_disp();       // [Hartree]

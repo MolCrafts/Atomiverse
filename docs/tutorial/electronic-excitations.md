@@ -105,10 +105,10 @@ int main() {
         frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 0;
         frame.span(kAtom_z)[i] = 0.74 * i;
     }
-    cuda::scf::RHF mf{cpu::scf::BasisSet::STO3G, 0, 1e-12, 200};
+    ATV::cuda::scf::RHF mf{cpu::scf::BasisSet::STO3G, 0, 1e-12, 200};
     mf.set_compute_force(false);
     mf.calc_energy(frame);
-    cuda::scf::TDHF<cuda::scf::RHF> response{mf};
+    ATV::cuda::scf::TDHF<ATV::cuda::scf::RHF> response{mf};
     const auto s = response.solve(1);
     const auto t = response.solve(1, cpu::scf::ExcitationChannel::triplet);
     std::cout << s.energy_ev[0] << ' ' << s.oscillator_strength[0]
@@ -293,8 +293,8 @@ int main() {
         frame.span(kAtom_z)[i] = i ? .37 : -.37; // angstrom
     }
     frame.box = cpu::Box::cubic(40.);
-    cuda::scf::RHF hf(cpu::scf::BasisSet::STO3G, 0, 1e-12, 200, 0., false);
-    cuda::scf::RTTDHF rt(hf, .01, 100, {0., 0., 1e-4}, false, 10);
+    ATV::cuda::scf::RHF hf(cpu::scf::BasisSet::STO3G, 0, 1e-12, 200, 0., false);
+    ATV::cuda::scf::RTTDHF rt(hf, .01, 100, {0., 0., 1e-4}, false, 10);
     auto trace = rt.run(frame);
     std::cout << trace.samples.back().dipole[2] << '\n';
 }

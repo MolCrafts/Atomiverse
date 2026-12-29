@@ -53,7 +53,7 @@ closed-shell occupations (`Smearing::none`); uniform Monkhorst–Pack mesh
 \(E[\mathrm{eV}] = E[\mathrm{Ry}]\times 13.605693\) (`cpu/planewave/rounded_units.h`).
 
 `PW`'s XC default may be GGA-PBE; pure LDA (Slater + PW92,
-`cpu::scf::XCType::LSDA`) must be passed to the constructor. Each section passes its in-tree UPF in the list of element providers.
+`cpu::xc::XCType::LSDA`) must be passed to the constructor. Each section passes its in-tree UPF in the list of element providers.
 
 ## Common setup
 
@@ -152,7 +152,7 @@ band (not CP2K Quickstep absolute energy).
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
-          cpu::scf::XCType::LSDA};
+          cpu::xc::XCType::LSDA};
 method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_convergence(1e-6);
 method.set_max_iter(50);
@@ -259,7 +259,7 @@ Hellmann–Feynman (plus PP projectors) via `pw.calc_forces(frame)`; on ideal di
 sites lattice symmetry requires \(\mathbf{F}=\mathbf{0}\) for every atom.
 
 ```cpp
-PW pbe{{std::make_shared<UpfPseudopotential>(upf)}, 15.0, cpu::scf::XCType::PBE};  // true GGA (spectral ∇ρ)
+PW pbe{{std::make_shared<UpfPseudopotential>(upf)}, 15.0, cpu::xc::XCType::PBE};  // true GGA (spectral ∇ρ)
 pbe.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 pbe.set_convergence(1e-5);
 pbe.set_max_iter(40);
@@ -269,7 +269,7 @@ pbe.build(frame);
 const PWResult r_pbe = pbe.calc_energy(frame);  // copy: forces() overwrites last_result()
 pbe.calc_forces(frame);                      // own SCF; kAtom_fx/fy/fz [eV/Å], kEnergy [eV]
 
-PW lda{{std::make_shared<UpfPseudopotential>(upf)}, 15.0, cpu::scf::XCType::LSDA};  // activation twin
+PW lda{{std::make_shared<UpfPseudopotential>(upf)}, 15.0, cpu::xc::XCType::LSDA};  // activation twin
 lda.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 ```
 
@@ -348,7 +348,7 @@ cells (\(h = 2\times 10^{-3}\) default).
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, 15.0,
-          cpu::scf::XCType::LSDA};
+          cpu::xc::XCType::LSDA};
 method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_convergence(1e-6);
 method.set_max_iter(50);

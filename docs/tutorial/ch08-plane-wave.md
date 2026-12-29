@@ -542,7 +542,7 @@ scalars each iteration. The host keeps the geometry work: problem assembly and
 the per-k tables.
 
 ```cpp
-cuda::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si_lda_nc.upf")}, 15.0, cpu::xc::XCType::LSDA};
+ATV::cuda::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si_lda_nc.upf")}, 15.0, cpu::xc::XCType::LSDA};
 pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 pw.build(frame);
 const auto& r = pw.calc_energy(frame);    // r.energy [Ry], r.energy_ha [Ha]

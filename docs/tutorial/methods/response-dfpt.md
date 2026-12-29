@@ -4,7 +4,7 @@ Density-functional perturbation theory (DFPT) computes the phonon dynamical
 matrix analytically from self-consistent first-order density response
 (Sternheimer equations) instead of \(6N\) finite-displacement SCF solves. It
 runs on top of the plane-wave method `cpu::pw::PW`
-(`PW{std::make_shared<UpfPseudopotential>(path), ecut_Ry, cpu::scf::XCType}` and its
+(`PW{std::make_shared<UpfPseudopotential>(path), ecut_Ry, cpu::xc::XCType}` and its
 `set_*` functions for the SCF, the spin and the smearing). The calculator is
 `cpu::pw::DfptPhonon` — `set_q` (default Γ), `set_convergence`,
 `set_max_iter`, `set_cg`, `set_mixing` — and
@@ -279,7 +279,7 @@ frame.box.set_cell(cell);
 
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
           10.0,                      // [Ry]
-          cpu::scf::XCType::LSDA};   // or XCType::PBE
+          cpu::xc::XCType::LSDA};   // or XCType::PBE
 method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_convergence(1e-8);
 method.set_max_iter(200);
@@ -428,7 +428,7 @@ FFT grid).
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::PBE};   // pure GGA kernel
+          10.0, cpu::xc::XCType::PBE};   // pure GGA kernel
 method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 ```
 
@@ -505,7 +505,7 @@ regression checks against both parents' pins
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::PBE};   // pure GGA kernel
+          10.0, cpu::xc::XCType::PBE};   // pure GGA kernel
 method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_spin(true);              // joint spin × GGA response
 ```
@@ -645,7 +645,7 @@ match the fixed-occupation spin × GGA parent to four decimals.
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::PBE};
+          10.0, cpu::xc::XCType::PBE};
 method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_spin(true, 1);
 method.set_smearing(Smearing::fermi_dirac, 0.02);
@@ -690,7 +690,7 @@ terms. Restricted LSDA, fixed occupations, 1×1×1 k-mesh.
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::LSDA};
+          10.0, cpu::xc::XCType::LSDA};
 method.set_convergence(1e-8);
 method.set_max_iter(200);
 
@@ -744,7 +744,7 @@ acceptance is identity with that restricted spectrum plus the same windows.
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::LSDA};
+          10.0, cpu::xc::XCType::LSDA};
 method.set_spin(true, 1);   // M = 0 closed-shell collinear
 method.set_convergence(1e-6);
 method.set_mixing(0.4);
@@ -787,7 +787,7 @@ LA, LO, TO (doublet) in the literature LDA ordering. The minimal settings
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::LSDA};  // Γ on 2×1×1 SC ≡ fold of primitive X
+          10.0, cpu::xc::XCType::LSDA};  // Γ on 2×1×1 SC ≡ fold of primitive X
 
 DfptPhonon dfpt;
 dfpt.set_q({0.5, 0.0, 0.0});       // X of the primitive cell
@@ -837,7 +837,7 @@ eigenvector phases identify the folded X branch.
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::PBE};  // pure GGA kernel
+          10.0, cpu::xc::XCType::PBE};  // pure GGA kernel
 // dfpt: X response settings (set_q({0.5, 0, 0}), 1e-4 / 0.25 / 1e-8 / 120)
 ```
 
@@ -879,7 +879,7 @@ API but not gated here).
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::LSDA};  // on the 2×1×1 supercell path
+          10.0, cpu::xc::XCType::LSDA};  // on the 2×1×1 supercell path
 method.set_smearing(Smearing::fermi_dirac, 0.02);             // Ry
 method.set_extra_bands(0);            // gapped twin; open metals use > 0
 // dfpt: X response settings (set_q({0.5, 0, 0}), 1e-4 / 0.25 / 1e-8 / 120)
@@ -932,7 +932,7 @@ spin + smear path is covered by
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::LSDA};
+          10.0, cpu::xc::XCType::LSDA};
 method.set_spin(true, 1);
 method.set_smearing(Smearing::fermi_dirac, 0.02); // Ry
 method.set_extra_bands(0);
@@ -980,7 +980,7 @@ joint kernel must reproduce the restricted finite-q GGA parent.
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::PBE};  // pure GGA kernel
+          10.0, cpu::xc::XCType::PBE};  // pure GGA kernel
 method.set_spin(true);              // joint spin × GGA response
 // dfpt: X response settings (set_q({0.5, 0, 0}), 1e-4 / 0.25 / 1e-8 / 120)
 ```
@@ -1025,7 +1025,7 @@ kernel must reproduce the fixed-occupation finite-q spin × GGA parent.
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
-          10.0, cpu::scf::XCType::PBE};
+          10.0, cpu::xc::XCType::PBE};
 method.set_spin(true);
 method.set_smearing(Smearing::fermi_dirac, 0.02);
 method.set_extra_bands(0);

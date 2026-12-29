@@ -292,7 +292,7 @@ asserts it).
 
 ```cpp
 constexpr double dt = 0.05; // fs
-cpu::scf::RKS rks_base{cpu::scf::BasisSet::STO3G, cpu::scf::XCType::LSDA};  // or RHF / UHF{basis, n_a, n_b} / UKS
+cpu::scf::RKS rks_base{cpu::scf::BasisSet::STO3G, cpu::xc::XCType::LSDA};  // or RHF / UHF{basis, n_a, n_b} / UKS
 rks_base.set_convergence(1e-9);
 cpu::electronic::CarParrinelloMethod<cpu::scf::RKS> rks{std::move(rks_base),
                                                         /*mu_au=*/1000.0};

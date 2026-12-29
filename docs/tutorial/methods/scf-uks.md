@@ -199,7 +199,7 @@ ROKS warm-start → UKS Hessian:
 
 ```cpp
 // O₂: Z=8, r = 1.2075 Å along z; 20 Å cubic box (gas phase)
-ATV::cpu::scf::ROKS roks{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, ATV::cpu::scf::XCType::LSDA};
+ATV::cpu::scf::ROKS roks{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, ATV::cpu::xc::XCType::LSDA};
 roks.set_convergence(1e-12);
 roks.set_max_iter(200);
 roks.set_grid(ATV::cpu::scf::GridLevel::Fine);
@@ -212,7 +212,7 @@ guess.P_beta = roks.determinant().density(Spin::beta);
 guess.has_alpha = true;
 guess.has_beta = true;
 
-ATV::cpu::scf::UKS uks{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, ATV::cpu::scf::XCType::LSDA};
+ATV::cpu::scf::UKS uks{ATV::cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, ATV::cpu::xc::XCType::LSDA};
 uks.set_convergence(1e-12);
 uks.set_max_iter(200);
 uks.set_grid(ATV::cpu::scf::GridLevel::Fine);

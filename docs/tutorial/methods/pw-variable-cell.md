@@ -91,7 +91,7 @@ set_diamond_si(frame, kA0);       // fcc primitive: type 14, mass 28.0855,
                                   // atom 1 at (a/4.0)(1,1,1), cell (a/2)(0,1,1)…
 
 PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
-          cpu::scf::XCType::LSDA};
+          cpu::xc::XCType::LSDA};
 method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_convergence(1e-6);
 method.set_max_iter(40);

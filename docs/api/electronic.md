@@ -165,8 +165,8 @@ int main() {
     oh.span(kAtom_mass)[0] = 15.999;
     oh.span(kAtom_mass)[1] = 1.008;
     oh.span(kAtom_z)[1] = 0.96966;
-    cuda::scf::UHF hf{cpu::scf::BasisSet::STO3G, 5, 4, 0, 1e-12, 200};
-    cuda::scf::NPA{hf}.run(oh);
+    ATV::cuda::scf::UHF hf{cpu::scf::BasisSet::STO3G, 5, 4, 0, 1e-12, 200};
+    ATV::cuda::scf::NPA{hf}.run(oh);
     std::cout << oh.span(cpu::scf::kNpaCharge)[0] << '\n';
 }
 ```

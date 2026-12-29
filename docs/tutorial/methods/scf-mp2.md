@@ -183,8 +183,8 @@ Keep the RHF reference alive for the lifetime of the correlation object.
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "atomiverse/cuda/scf/mp2.cuh"
 
-cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 200, 0.0, false};
-cuda::scf::MP2 correlation{rhf};
+ATV::cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 200, 0.0, false};
+ATV::cuda::scf::MP2 correlation{rhf};
 correlation.set_spin_scaling(1.2, 1.0 / 3.0);  // SCS; both are 1 for plain MP2
 const auto result = correlation.calc_energy(frame);
 ```

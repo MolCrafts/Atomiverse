@@ -191,7 +191,7 @@ frame.span(kAtom_y)[1] = 0;
 frame.span(kAtom_z)[1] = 0.74;
 frame.box = cpu::Box::cubic(20.0);
 
-cuda::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1,
+ATV::cuda::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1,
                    /*n_beta=*/0, /*charge=*/1};
 uhf.calc_energy(frame);  // frame.meta.get(kEnergy) [eV]; uhf.energy() [Hartree]
 cpu::scf::GradientResult g = uhf.calc_forces(frame); // kAtom_fx/fy/fz [eV/Å]

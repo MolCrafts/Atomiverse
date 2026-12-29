@@ -201,7 +201,7 @@ f.box.set_cell(cell);
 
 PW pw{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Fe_ONCV_PBE-1.2.upf")},
       12.0,                        // algorithm pin (not production ecut)
-      cpu::scf::XCType::PBE};
+      cpu::xc::XCType::PBE};
 pw.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 pw.set_convergence(2e-3);                     // density L2
 pw.set_max_iter(30);

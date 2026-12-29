@@ -107,8 +107,8 @@ semi-local and exact exchange is handled cleanly: the grid engine's
 the HF-exchange admixture separately, weighted by the functional's fraction:
 
 ```cpp
-double a = cpu::scf::hybrid_exchange_fraction(cpu::scf::XCType::B3LYP); // 0.20
-bool   g = cpu::scf::is_gga(cpu::scf::XCType::B3LYP);                   // true
+double a = cpu::scf::hybrid_exchange_fraction(cpu::xc::XCType::B3LYP); // 0.20
+bool   g = cpu::scf::is_gga(cpu::xc::XCType::B3LYP);                   // true
 ```
 
 `hybrid_exchange_fraction` returns `0.0` for pure functionals — the signal
@@ -137,7 +137,7 @@ using namespace ATV;
 
 cpu::Frame frame = /* H2O, positions in Å, type = Z */;
 
-cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, cpu::scf::XCType::B3LYP};  // or XCType::PBE0
+cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, cpu::xc::XCType::B3LYP};  // or XCType::PBE0
 rks.set_max_iter(300);
 
 rks.calc_energy(frame);                  // eV energy on frame.meta[kEnergy]
@@ -177,7 +177,7 @@ Putting the pieces together, a complete single-point-energy-and-forces
 routine for a hybrid is:
 
 ```cpp
-auto run_hybrid = [](cpu::Frame& frame, cpu::scf::XCType xc) {
+auto run_hybrid = [](cpu::Frame& frame, cpu::xc::XCType xc) {
     cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, xc};
     rks.set_max_iter(300);
     return rks.calc_forces(frame);   // runs the SCF, then the analytic gradient
@@ -199,7 +199,7 @@ provides B3LYP forces to whichever driver it is plugged into.
 cpu::minimizer::Minimize opt;
 opt.set_optimizer(cpu::minimizer::LBFGS{/* memory, alpha0, max_ls */});
 opt.add_criterion(cpu::ForceConverged{/* the five tolerances */});
-cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, cpu::scf::XCType::B3LYP};
+cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, cpu::xc::XCType::B3LYP};
 opt.on(minimizer::Phase::force).add(std::move(rks));
 opt.build();
 opt.run(frame, /*max_iter=*/100);
@@ -260,7 +260,7 @@ const double h_ang = 1e-3 / ATV::units::kAngstromInBohr;   // 1e-3 Bohr in Å
 auto e_at = [&](int A, int d, double h) {         // E at a displaced geometry
     cpu::Frame moved = frame;
     /* shift atom A's coordinate d by h [Å] */
-    cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, cpu::scf::XCType::B3LYP};
+    cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, cpu::xc::XCType::B3LYP};
     rks.calc_energy(moved);
     return rks.energy();                          // [Hartree]
 };

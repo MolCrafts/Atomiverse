@@ -28,7 +28,7 @@ rhf.calc_energy(frame);                       // frame.meta.get(kEnergy) [eV]
 ```
 
 ```cpp
-cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10};
+ATV::cuda::scf::RHF rhf{cpu::scf::BasisSet::STO3G, /*charge=*/0, /*tol=*/1e-10};
 rhf.calc_energy(frame);                       // same Frame, same key, same units
 ```
 
@@ -85,7 +85,7 @@ Open shell is the same shape. `n_alpha` and `n_beta` are constructor
 arguments, and `run` / `forces` still take one `cpu::Frame`:
 
 ```cpp
-cuda::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1,
+ATV::cuda::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1,
                    /*n_beta=*/0, /*charge=*/1};
 uhf.calc_energy(frame);                       // frame.meta.get(kEnergy) [eV]
 cpu::scf::GradientResult g = uhf.calc_forces(frame); // kAtom_fx/fy/fz [eV/Å]
@@ -111,8 +111,8 @@ Either method also binds as an evaluator inside an outer driver, again with the
 same call on both devices:
 
 ```cpp
-cuda::Evaluate eval;
-eval.set_evaluator(cuda::scf::RHF{cpu::scf::BasisSet::STO3G});
+ATV::cuda::Evaluate eval;
+eval.set_evaluator(ATV::cuda::scf::RHF{cpu::scf::BasisSet::STO3G});
 eval.build();
 eval.run(frame);
 ```

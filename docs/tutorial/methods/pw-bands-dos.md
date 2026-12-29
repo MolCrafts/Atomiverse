@@ -276,7 +276,7 @@ cell(2, 0) = h; cell(2, 1) = h; cell(2, 2) = 0;
 frame.box.set_cell(cell);
 
 PW method{{std::make_shared<UpfPseudopotential>(upf)}, /*ecut Ry*/ 15.0,
-          cpu::scf::XCType::LSDA};
+          cpu::xc::XCType::LSDA};
 method.set_k_points({{2, 2, 2}, /*gamma_centered=*/true});
 method.set_convergence(1e-6);
 // per section: set_max_iter, set_mixing, set_spin,

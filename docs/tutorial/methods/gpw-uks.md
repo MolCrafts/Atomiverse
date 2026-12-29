@@ -1140,7 +1140,7 @@ revPBE, which revises \(\kappa\) in the *rational* PBE \(F_x\) (see
 so the twin input uses nested `&GGA_X_RPBE` / `&GGA_C_PBE` subsections.
 
 Atomiverse routes RPBE through the shared GGA grid path used for PBE,
-PBEsol, revPBE and BLYP (`xc_grid_rpbe_spin`, `cpu::scf::XCType::RPBE`). The
+PBEsol, revPBE and BLYP (`xc_grid_rpbe_spin`, `cpu::xc::XCType::RPBE`). The
 code is the Common setup snippet with `cpu::xc::XCType::RPBE`, plus a PBE
 run for the activation gate \(|E_{\mathrm{RPBE}}-E_{\mathrm{PBE}}| > 10^{-4}\)
 Ha. The closed-shell twin is [gpw-rpbe-water](gpw-rks.md#gpw-rpbe-water).
