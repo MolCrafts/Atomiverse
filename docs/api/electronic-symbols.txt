@@ -29,6 +29,7 @@
 ::: ATV::cpu::gpw::GthNonlocalChannel
 ::: ATV::cpu::gpw::GthPotential
 ::: ATV::cpu::gpw::Kind
+::: ATV::cpu::gpw::Mp2Result
 ::: ATV::cpu::gpw::RpaResult
 ::: ATV::cpu::gpw::PlusU
 ::: ATV::cpu::gpw::PlusUOccupation

@@ -3169,6 +3169,16 @@ rotations are projected out. For a crystal use `atv.vibration.Phonon` and
 `PhononDispersion`. Hartree-Fock has an analytic Hessian in
 `atv.scf.RHFHessian`.
 
+### Crystal phonons with plane-wave forces
+
+Pass a configured `atv.pw.PW` to `atv.vibration.Phonon(na, nb, nc).set_evaluator`
+before the first run. The driver keeps the evaluator alive. Use a periodic
+frame with atomic numbers 1–18 and choose the FFT grid and electronic k
+mesh for the repeated cell. The lattice stays fixed. All 6N displaced
+SCFs must converge. The [silicon example](../tutorial/methods/response-phonons.md#plane-wave-forces-in-python)
+returns force constants in eV/Å² and all supercell Γ frequencies in cm⁻¹,
+including translations.
+
 ### Crystal phonons
 
 `atv.vibration.Phonon(na=1, nb=1, nc=1, *, acoustic_sum_rule=False)`
@@ -3431,7 +3441,15 @@ column.
 ### Gibbs transfers
 
 Use `atv.montecarlo.Gibbs(temperature, seed, units="lj")` for two periodic
-boxes at fixed volumes and a common temperature. Register a separate
+boxes at a common temperature. By default the chain transfers particles
+at fixed volumes. Supply both keyword arguments `dv_max` and
+`volume_probability` to exchange volume at fixed total volume.
+For example, `atv.montecarlo.Gibbs(1.0, 19, units="lj", dv_max=400.0, volume_probability=0.5)`
+chooses either move with equal probability. Use a finite positive half-width
+in run length cubed and a probability in (0, 1]. A probability of 1
+keeps each particle count fixed.
+
+Register a separate
 `set_neighbor(i, list)` and `set_evaluator(i, pair)` for each box index 0
 and 1, even when one is empty. Each list must cover its `LJCut` cutoff.
 Use one rank and the same unit style and reduced reference for both Frames.
@@ -3447,16 +3465,20 @@ With 64-bit native tags (`bigbig`, the CMake default), all int32 tags fit.
 Use matching identity columns (`type_id` and/or
 `atomic_number`) and the same optional charge, velocity and image fields.
 Absent optional fields stay absent. When supplied, image counters reset
-to zero for the transferred particle. Bonds, additional annotations and
-volume moves are unsupported.
+to zero for the transferred particle. Volume exchange scales both cell matrices and
+positions isotropically and leaves particle attributes and image counters
+unchanged. Bonds and additional annotations are unsupported.
 
 `a, b = chain.run(a, b, n_trials)` returns two new Frames with energies and
 forces and leaves both inputs unchanged. Pass the returned pair to the same chain to
 continue its seeded stream. Zero trials score both boxes without a draw.
-Read cumulative `attempts` and `accepts`, and `last` for the donor index,
-tag, proposed position, joint energy change, log ratio and decision.
-An empty donor leaves the tag, position and both energy-related fields
-unset. See the [six-particle example](../tutorial/sampling.md#transfer-particles-between-two-boxes).
+Read cumulative `attempts` and `accepts` across both move types. Before the
+first attempt `last` is `None`. Afterwards this dictionary reports
+`delta_energy`, the unclipped `log_ratio` and `accepted`. A transfer sets
+`donor`, `tag` and `position`. A volume attempt sets `delta_volume`, the
+signed proposal for box 0, even on rejection. Unused entries are `None`.
+An empty donor or invalid volume counts as a rejection without scoring
+a trial, so both energy-related entries remain `None`. See the [six-particle example](../tutorial/sampling.md#transfer-particles-between-two-boxes).
 
 ### Semigrand transmutation
 
@@ -3874,6 +3896,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `pair.Colloid(coeffs, cutoff, shift=False, special=(1, 1, 1))` | [Integrated colloid interactions](#integrated-colloid-interactions) between spheres and points |
 | `set_evaluator` | `pair.UhlenbeckFord(epsilon, sigma, cutoff)` | [Repulsive reference fluid](#uhlenbeckford-reference-fluid) with geometric mixing and optional energy shift |
 | `set_evaluator` | `pair.Table(radii, energy, force, length)` | [Linear or cubic pair tables](#pair-tables) with independent energy and radial force columns |
+| `set_evaluator` | `pair.ThreeBodyTable(mapping, tables)` | [Tabulated triplets](#tabulated-three-body-interactions) with independent forces and energies |
 | `set_evaluator` | `pair.Morse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
 | `set_evaluator` | `pair.Buck(A, rho, C, cutoff)` | Buckingham `A e^{−r/ρ} − C/r⁶`, shifted at the cutoff. `A` [eV], `rho` [Å], `C` [eV·Å⁶], `cutoff` [Å] |
 | `set_evaluator` | `pair.BornGauss(A0, alpha, A1, beta, r0, cutoff)` | [Born repulsion and a Gaussian well](#born-repulsion-and-a-gaussian-well) with optional energy shift |
@@ -4612,6 +4635,74 @@ driver.set_evaluator(pair)
 driver.run(frame)
 np.testing.assert_allclose(frame.meta["energy"], 2.25)
 ```
+
+#### Tabulated three-body interactions
+
+Use `atv.potentials.pair.ThreeBodyTable(mapping, tables)` to supply independent
+forces and energies for a centre and two neighbours. The following example
+has one contributing triplet. Its two legs have length 2 Å and their endpoints
+lie 4 Å apart, beyond the 3 Å leg cutoff.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+atoms.insert("x", np.array([6.0, 4.0, 8.0]))
+atoms.insert("y", np.full(3, 6.0))
+atoms.insert("z", np.full(3, 6.0))
+frame["atoms"] = atoms
+
+# N = 2 gives three radial pairs and four angular bins per pair.
+rows = [(0.1, 0.1, -0.1, 0.0, -0.1, 0.0, 0.25)] * 12
+term = atv.potentials.pair.ThreeBodyTable({0: "A"}, {("A", "A", "A"): (3.0, 2, 1.0, 3.0, rows)})
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+assert frame.meta["energy_pair"] == 0.25
+```
+
+Map each nonnegative `type_id` to a label. Labels may repeat. Supply a
+`(cut, N, rmin, rmax, rows)` tuple for every ordered label triple
+`(I, J, K)`, including both orders of unlike neighbours. All lengths are
+in run units. An image of J at centre I enters strictly inside the cutoff
+of `(I, J, J)`. The mixed cutoff contributes to the required list coverage.
+There is no additional cutoff between neighbours or two-body energy.
+
+The lower neighbour tag selects J. Images sharing a tag use lexicographic
+displacement order. For order-sensitive data this can differ from programs
+that follow neighbour-list order. Supply exchange-consistent tables when
+the answer should be invariant to renumbering.
+
+Each radial axis has $N \ge 2$ equally spaced knots from positive `rmin` to
+`rmax`. For each first radial index, enumerate the second index in ascending
+order, starting at the first index for like neighbours and at zero otherwise.
+For each pair supply $2N$ angle midpoints in ascending order from 0° to 180°.
+This takes $N^2(N+1)$ rows for like neighbours and $2N^3$ otherwise.
+The linear table convention selects the nearest sample. Both outer half
+intervals include their endpoints. A positive leg length outside these
+intervals gives zero contribution. Every leg inside a positive cutoff must
+have positive length. Coincident atoms raise `ValueError` even outside the
+sampled interval or when the centre has no second neighbour.
+Subtracting $10^{-8}$ in length units or degrees before binning assigns
+interior ties to the lower bin.
+
+Each row is `(f11, f12, f21, f22, f31, f32, U)`. With the table already
+selected, order the displacement vectors $a,b$ by increasing length, keeping
+tag order on a tie. Their lengths index the two radial axes. The centre,
+first radial neighbour and second radial neighbour receive respectively
+$a f_{11}+b f_{12}$, $a f_{21}+(b-a) f_{22}$ and $b f_{31}+(b-a) f_{32}$.
+Coefficients have units of energy per length squared. The extensive virial
+uses the outer products of each leg with its neighbour force. Each triplet
+adds $U$ once. Choose balanced coefficients for momentum conservation.
+The tabulated forces need not differentiate the piecewise constant energy.
 
 #### ZBL nuclear repulsion
 

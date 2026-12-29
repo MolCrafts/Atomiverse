@@ -145,6 +145,48 @@ class Rotation(Case):
 ROTATIONS = [Rotation("fix-move-rotate", (0.1, 5, 5), (1, 2, 2), 0.64)]
 
 
+class ConfigTemperatureEquilibrium(Case):
+    """Independent canonical trajectories of a smooth Born fluid in reduced units."""
+
+    name = "config-temperature-equilibrium"
+    needs = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
+
+    def samples(self, seed):
+        side, dt = 6, 0.002
+        n = side**3
+        rng = np.random.default_rng(seed)
+        xyz = (np.indices((side,) * 3).reshape(3, -1).T + 0.5) / np.cbrt(0.8)
+        xyz += rng.uniform(-0.02, 0.02, (n, 3))
+        v = rng.normal(size=(n, 3))
+        v -= v.mean(axis=0)
+        frame = System(
+            np.full(n, 18),
+            xyz,
+            np.eye(3) * side / np.cbrt(0.8),
+            "lj",
+            types=np.ones(n),
+            columns={"mass": np.ones(n), "vx": v[:, 0], "vy": v[:, 1], "vz": v[:, 2]},
+        ).frame()
+        r = 2.5
+        observer = atv.md.ConfigurationalTemperature(every=10)
+        driver = atv.md.MD(units="lj")
+        driver.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+        driver.set_neighbor(atv.neighbor.NeighborList(r, 0.3))
+        # Both radial derivatives vanish at the cutoff, so the trace has no surface term.
+        driver.set_evaluator(atv.potentials.pair.Born([1], [1], [2 / (3 * r**6)], [r / 6], [r], [1.0], [r**2 / 4], r))
+        driver.set_thermostat(atv.md.thermostat.CSVR(1.0, 0.1, dt, seed + 10000))
+        driver.set_observer(observer)
+        driver.enable_profiling("off")
+        # Equilibrate for 12 thermostat relaxation times plus one step to align
+        # each subsequent velocity with the observer's sample at the end of the call.
+        driver.run(frame, 601)
+        for _ in range(80):
+            driver.run(frame, 10)
+            assert observer.samples == 1
+            assert 0 < observer.laplacian < np.inf
+            yield frame, observer
+
+
 @dataclass(frozen=True)
 class State:
     """What a method publishes on the Frame: [eV], [eV/Å], [eV]."""
@@ -832,6 +874,24 @@ def _joint_electrodes(frame, want):
     _start(frame, atv.potentials.pair.CoulCut(5.0), observers=(joint,), steps=1)
 
 
+def _metad_multi(frame, want):
+    """Probe the same joint distance-angle hill under each displacement and strain."""
+    driver = atv.md.MD(units="lj")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(0.0))
+    bias = atv.bias.Metadynamics([atv.bias.DistanceCV(1, 2), atv.bias.AngleCV(1, 2, 3)], 0.1, [0.5, 0.5], 1, pace=1)
+    driver.set_evaluator(bias)
+    xyz = np.column_stack([frame["atoms"][axis] for axis in "xyz"])
+    reference = three_atoms().xyz
+    reference[0] = reference[1] - [1.5, 0.8, 0]
+    for axis, column in zip("xyz", reference.T, strict=True):
+        frame["atoms"].insert(axis, column.copy())
+    driver.run(frame, 2)
+    for axis, column in zip("xyz", xyz.T, strict=True):
+        frame["atoms"].insert(axis, column.copy())
+    driver.run(frame, 0)
+    assert bias.n_hills() == 1
+
+
 def _opes_1d(frame, want):
     """Freeze the same two unequal kernels for every displacement and strain."""
     driver = atv.md.MD(units="lj")
@@ -1284,6 +1344,17 @@ def _gapw(frame):
     return method.calc_energy(frame).energy_ha * HARTREE
 
 
+def _periodic_dimer():
+    """An off-axis dimer with nonzero forces in both singlet and triplet states."""
+    return System(np.ones(2, dtype=int), np.array([[0.12, 0.17, 0.19], [0.32, 0.29, 0.91]]), np.eye(3) * 2.2)
+
+
+def _krhf():
+    method = atv.scf.KRHF("STO-3G", tol=1e-11)
+    method.set_k_points(atv.scf.MonkhorstPack((2, 1, 1), time_reversal=False))
+    return method
+
+
 def _gpw(dispersion=None):
     method = atv.gpw.GpwDft([atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 400, "PBE")
     method.set_convergence(1e-9, residual=1e-8)
@@ -1496,6 +1567,27 @@ def _cell_pressure(target):
 def _sdk_mixture():
     system = argon()
     return replace(system, types=np.arange(len(system.numbers)) % 3)
+
+
+def _hydrogen_cluster(n):
+    xyz = np.array([[1, 1, 1], [1.7, 1.2, 1.1], [2.7, 2.6, 2.5], [3.3, 2.9, 2.7]])
+    return System(np.ones(n, dtype=int), xyz[:n], cell=4.2 * np.eye(3))
+
+
+def _gpw_scs_mp2(frame):
+    method = _gpw()
+    method.build(frame)
+    assert method.calc_energy(frame).converged
+    return method.mp2(os_scale=1.2, ss_scale=1 / 3).e_corr * HARTREE
+
+
+def _gpw_ump2(frame):
+    method = _gpw()
+    method.set_spin(2, 1)
+    method.set_k_points(atv.gpw.MonkhorstPack((3, 1, 1), time_reversal=False))
+    method.build(frame)
+    assert method.calc_energy(frame).converged
+    return method.mp2().e_corr * HARTREE
 
 
 def _gpw_rpa(frame):
@@ -1712,6 +1804,11 @@ METHODS = [
     Method("agni", silicon, classical(5, lambda: atv.potentials.AGNI(_AGNI, {14: "Si"})), frozenset({FORCE_SYMMETRY}), _PAIRS),
     Method("adp", salt, classical(5.0, lambda: atv.potentials.ADP(_ADP, {11: "A", 17: "B"})), _CRYSTAL, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
+    Method("three-body-table", silicon, classical(3.2, lambda: atv.potentials.pair.ThreeBodyTable(
+        {0: "Si"}, {("Si", "Si", "Si"): (3.2, 2, 2., 3., [
+            (0.1, 0.1, -0.1, h * 0.01, -0.1, -h * 0.01, 0.05 * (h + 1)) for h in range(12)
+        ])},
+    )), frozenset({SYMMETRY, SIZE}), _PAIRS),
     Method("alchemical-cross-pairs", alchemical_argon, classical(
         4.35,
         lambda: atv.potentials.pair.LJSoft(0.0104, 3.4, 4.35, p=2, lambda_=0.375, cross_only=True),
@@ -1789,6 +1886,7 @@ METHODS = [
     Method("electrode-joint-slab", _electrode_slab, _joint_slab, frozenset({FORCE, SYMMETRY}), (*_PAIRS, "ATV_BUILD_MD")),
     Method("wall-harmonic", argon, classical(None, lambda: atv.md.FixWallHarmonic(0, -1, 0.0, 0.5, 3.0)), frozenset({FORCE, STRESS}), ("ATV_BUILD_MD",), strain="axes"),
     Method("flat-bottom-bias", lambda: argon(3), classical(None, lambda: atv.bias.HarmonicBias(atv.bias.DistanceCV(1, 2), 2.0, lower=1.0, upper=2.0)), frozenset({FORCE, STRESS}), ("ATV_BUILD_PATH",)),
+    Method("metad-multi", three_atoms, _metad_multi, frozenset({FORCE, STRESS}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
     Method("opes-1d", three_atoms, _opes_1d, frozenset({FORCE, STRESS}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
     Method("rmsd-metadynamics", lambda: argon(3), _rmsd_metadynamics, frozenset({FORCE, STRESS}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
     Method("abf", polar_water, _abf, frozenset({SYMMETRY}), ("ATV_BUILD_MD", "ATV_BUILD_PATH")),
@@ -1880,6 +1978,8 @@ METHODS = [
     Method("wb97x", water, evaluator(_wb97x), _ISOLATED, (_HF,), grid=3e-4),
     Method("uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("krhf", _periodic_dimer, evaluator(_krhf), frozenset({FORCE, SYMMETRY}), (_HF,)),
+    Method("kuhf", _periodic_dimer, evaluator(lambda: atv.scf.KUHF("STO-3G", 2, 0, tol=1e-11)), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("dmet", _dmet_dimer, energy_only(_dmet), frozenset({SYMMETRY}), (_HF,)),
     Method("hubbard-dmet", _dmet_dimer, energy_only(_hubbard_dmet), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("rks-def2-msvp", water, evaluator(lambda: atv.scf.RKS("def2-mSVP", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
@@ -1920,6 +2020,8 @@ METHODS = [
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-custom-kind", hydrogen_cell, evaluator(_gpw_custom_kind), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
+    Method("gpw-scs-mp2", lambda: _hydrogen_cluster(4), energy_only(_gpw_scs_mp2), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
+    Method("gpw-ump2", lambda: _hydrogen_cluster(3), energy_only(_gpw_ump2), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-rpa", hydrogen_cell, energy_only(_gpw_rpa), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-d2", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.pw.D2())), frozenset({FORCE, STRESS}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-vv10", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.gpw.NonlocalCorrelation.vv10)), frozenset({FORCE}), ("ATV_BUILD_GPW",)),

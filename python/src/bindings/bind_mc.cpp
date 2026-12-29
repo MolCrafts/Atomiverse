@@ -644,15 +644,23 @@ void bind_mc(nb::module_& m)
 {
     using cpu::mc::Gibbs;
     nb::class_<Gibbs>(m, "Gibbs",
-                      "Fixed-volume particle transfer between two unbonded periodic boxes at one temperature.")
+                      "Exchange particles between two periodic boxes. Supply dv_max (run length cubed) "
+                      "and volume_probability in (0, 1] together to exchange volume. Use 1 for fixed counts.")
         .def(
             "__init__",
-            [](Gibbs* self, double temperature, std::uint64_t seed, const std::optional<std::string>& units) {
+            [](Gibbs* self, double temperature, std::uint64_t seed, const std::optional<std::string>& units,
+               std::optional<double> dv_max, std::optional<double> volume_probability) {
                 const auto style = ATV::python::resolve_units(units);
-                new (self) Gibbs(temperature, seed);
+                if (dv_max.has_value() != volume_probability.has_value())
+                    throw std::invalid_argument("Gibbs requires dv_max and volume_probability together");
+                std::optional<Gibbs::VolumeExchange> volume;
+                if (dv_max)
+                    volume = Gibbs::VolumeExchange{*dv_max, *volume_probability};
+                new (self) Gibbs(temperature, seed, volume);
                 self->set_units(style);
             },
-            nb::arg("temperature"), nb::arg("seed"), nb::arg("units") = nb::none())
+            nb::arg("temperature"), nb::arg("seed"), nb::arg("units") = nb::none(), nb::kw_only(),
+            nb::arg("dv_max") = nb::none(), nb::arg("volume_probability") = nb::none())
         .def(
             "set_neighbor",
             [](Gibbs& self, int box, const cpu::task::NeighborListParams& p) {
@@ -679,6 +687,7 @@ void bind_mc(nb::module_& m)
                 const auto& t = *self.last();
                 nb::dict result;
                 result["donor"] = t.donor;
+                result["delta_volume"] = t.delta_volume;
                 result["tag"] = t.tag;
                 result["position"] = t.position;
                 result["delta_energy"] = t.delta_energy;
@@ -686,7 +695,7 @@ void bind_mc(nb::module_& m)
                 result["accepted"] = t.accepted;
                 return result;
             },
-            "Last attempt in run units, or None before the first direction draw.");
+            "Last trial with donor or signed delta_volume for box 0, or None before the first draw.");
 
     nb::enum_<cpu::WidomPotential>(m, "WidomPotential", "Ghost interaction model.")
         .value("lj_cut", cpu::WidomPotential::lj_cut)

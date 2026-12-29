@@ -260,7 +260,7 @@ void HarmonicWindows::resolve(const Frame& frame)
     // The map owns all its entries before the first launch, even after sorting.
     for (auto& entry : rows_)
         entry.second = -1;
-    const auto tags = frame.span(kAtom_tag);
+    const auto* tags = internal::columns.tags(frame);
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         const auto it = rows_.find(tags[i]);
@@ -288,12 +288,12 @@ void HarmonicWindows::launch(const LaunchContext& ctx)
         resolve(ctx.frame);
     auto& frame = ctx.frame;
     auto& atoms = frame.block(kAtom_x.block);
-    const auto& columns = internal::positions(frame, atoms);
+    const auto positions = internal::columns.positions(frame, &atoms);
     const bool force = ctx.forces_requested;
     const bool stress = ctx.stress_requested;
     bool resolved = false;
     const auto apply = [&]<int N>(const Entry& entry) {
-        const auto tuple = internal::compact<N>(frame, columns, entry.rows, force || stress);
+        const auto tuple = internal::compact<N>(frame, positions, entry.rows, force || stress);
         auto& window = *entry.window;
         const double d = window.displacement(tuple.geometry.value);
         if (d == 0.0)

@@ -426,11 +426,11 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// Runs at the geometry the last `calc_energy()` converged on.
     /// @param max_virt Virtual orbitals to keep, per spin for UMP2; not given, all.
     /// @param ri Assemble \((ia|jb)\) with RI-GPW. Isolated cells always use Poisson.
-    /// @param os_scale Factor of the opposite-spin part in `e_corr`.
-    /// @param ss_scale Factor of the same-spin part in `e_corr`.
-    /// @return The owned MP2 result (valid until the next `mp2()`).
+    /// @param os_scale Finite factor of the opposite-spin part in `e_corr`.
+    /// @param ss_scale Finite factor of the same-spin part in `e_corr`.
+    /// @return The owned MP2 result in Hartree per cell (valid until the next `mp2()`).
     /// @throws std::logic_error before `build()` or a converged `calc_energy()`.
-    /// @throws std::invalid_argument with OT (no canonical virtuals),
+    /// @throws std::invalid_argument for nonfinite factors, nonpositive caps, smearing or OT,
     ///         when multi-k `C_k` / `C_k_beta` is missing, when multi-k
     ///         and `!ri` or without all points of a uniform mesh, when no virtuals remain, or for a vanishing
     ///         min HOMO–LUMO gap (< 1e-6 Ha).
@@ -527,6 +527,9 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     {
         return treatment_ == DensityTreatment::GPW && result_.converged && solved_revision_ == revision();
     }
+
+    /// @brief Reject a fractional reference for methods that partition occupied and virtual orbitals.
+    void require_fixed_occupations_(const std::string& caller) const;
 
     /// @brief Refuse a correlation method without a converged reference.
     /// @param caller Name for the message.
