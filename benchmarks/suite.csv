@@ -61,6 +61,7 @@ md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--size 37
 md.lj-pme,force-fields/lj-pme,LAMMPS,
 md.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality,LAMMPS,--size 36 --steps 100 --threads 1
 md.pair-colloid,force-fields/integrated-colloid-interactions,LAMMPS,--threads 1
+md.pair-morse-smooth-linear,force-fields/force-shifted-morse-morse-smooth-linear,LAMMPS,--size 37 --threads 1
 md.pressure-series,observables/pressureseries-sllod-p,LAMMPS,--size 36 --steps 100 --threads 1
 md.sw,force-fields/stillinger-weber,LAMMPS,
 md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale,LAMMPS,--size 36 --steps 100 --threads 1
@@ -258,4 +259,3 @@ component.pair.rebo,force-fields/rebo,LAMMPS,--steps 10 --threads 1
 path.neb-evaluators-python,optimization/ci-neb,Closed-form quartic barrier,--size 256 --steps 500 --threads 1 --warmup 1 --repeats 5
 scf.mp2-density,post-hf/canonical-mp2-reduced-densities,PySCF,--size 22 --threads 1
 component.angle.mwlc,force-fields/meltable-wormlike-chain-angle-mwlc,LAMMPS,
-md.pair-morse-smooth-linear,force-fields/force-shifted-morse-morse-smooth-linear,LAMMPS,--size 37 --threads 1

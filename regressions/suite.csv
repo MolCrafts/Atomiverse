@@ -52,6 +52,7 @@ potentials.lj-phonon,dft/fd-phonons-ω-q
 potentials.molecule,force-fields/cut-coulomb-special-weights
 potentials.morse,force-fields/buckingham-morse
 potentials.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality
+potentials.pair-morse-smooth-linear,force-fields/force-shifted-morse-morse-smooth-linear
 potentials.pme,force-fields/direct-ewald-pme-spme
 potentials.pppm,force-fields/pppm-hockney-eastwood-ik
 potentials.rrho-springs,molecular-dynamics/rrho-heat-capacities
@@ -231,4 +232,3 @@ scf.mol-ts,dft/python-access-to-molecular-ts-volumes-and-forces-with-retained-rh
 fem.brick-mesh,finite-elements/structured-brick-meshes
 scf.mp2-density,post-hf/canonical-mp2-reduced-densities
 potentials.angle-mwlc,force-fields/meltable-wormlike-chain-angle-mwlc
-potentials.pair-morse-smooth-linear,force-fields/force-shifted-morse-morse-smooth-linear
