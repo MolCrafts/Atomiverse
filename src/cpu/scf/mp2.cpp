@@ -397,7 +397,7 @@ double contract_fitted_pair(const FittedSpin& left, const FittedSpin& right, int
                 const int rows = (end - i0) * nv;
                 const int cols = (stop - j0) * nb;
                 if (g.empty())
-                    g.resize(static_cast<std::size_t>(di * nv) * (dj * nb));
+                    g.resize(static_cast<std::size_t>(di) * nv * dj * nb);
                 linalg::internal::gemm('T', 'N', rows, cols, nq, 1., left.x.data() + i0 * stride * nv, nq,
                                        right.x.data() + j0 * stride * nb, nq, 0., g.data(), rows);
                 // Like spins use j < i and b < a. The four permutations
@@ -407,7 +407,8 @@ double contract_fitted_pair(const FittedSpin& left, const FittedSpin& right, int
                 {
                     for (int j = j0; j < (same ? std::min(i, stop) : stop); ++j)
                     {
-                        const double* pair = g.data() + (i - i0) * nv + static_cast<std::size_t>(j - j0) * nb * rows;
+                        const auto offset = static_cast<std::size_t>(j - j0) * nb * rows;
+                        const auto* pair = g.data() + offset + static_cast<std::size_t>(i - i0) * nv;
                         for (int b = 0; b < nb; ++b)
                         {
                             const auto* column = pair + static_cast<std::size_t>(b) * rows;
