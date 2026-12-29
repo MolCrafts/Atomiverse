@@ -136,6 +136,7 @@
 ::: ATV::cpu::VoronoiVolume
 ::: ATV::cpu::vib::Hessian::run_from_cartesian
 ::: ATV::cpu::vib::ir_intensities
+::: ATV::cpu::vib::HessianResult
 ::: ATV::cpu::vib::Phonon::acoustic_sum_rule
 ::: ATV::cpu::vib::Phonon::run_from_cartesian
 ::: ATV::cpu::vib::Thermochem::heat_capacities

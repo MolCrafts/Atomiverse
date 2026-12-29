@@ -52,6 +52,7 @@
 #include "atomiverse/cpu/vibration/hessian.h"
 #include "atomiverse/cpu/vibration/hessian_result.h"
 #include "atomiverse/cpu/vibration/ir_intensities.h"
+#include "atomiverse/cpu/vibration/nist_constants.h"
 #include "atomiverse/cpu/vibration/thermochem.h"
 
 #ifdef ATV_HAS_NEIGHBOR
@@ -242,6 +243,28 @@ void bind_vib(nb::module_& m)
             "MASS-WEIGHTED, so the Cartesian displacement of atom i along "
             "mode k is column[3i:3i+3] / sqrt(m_i) with m_i [amu] — the same "
             "un-weighting the XYZ animations apply.")
+        .def_prop_ro(
+            "reduced_masses",
+            [](const HessianResult& r) {
+                const auto& modes = r.normal_modes;
+                // Keep the snapshot alive while NumPy reads its columns without copying the matrix.
+                nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::c_contig> view(
+                    modes.data(), {modes.shape(0), modes.shape(1)}, nb::cast(&r, nb::rv_policy::reference));
+                return nb::module_::import_("atomiverse.vibration")
+                    .attr("_reduced_masses")(view, to_vector_array(r.mass_amu));
+            },
+            "Reduced masses [amu] for unit Cartesian displacements, in frequency order. "
+            "Includes zero and imaginary modes. Empty for one atom.")
+        .def_prop_ro(
+            "force_constants",
+            [](const HessianResult& r) {
+                namespace nist = cpu::vib::nist;
+                return nb::module_::import_("atomiverse.vibration")
+                    .attr("_force_constants")(nb::cast(&r, nb::rv_policy::reference), nist::au2wavenumber(),
+                                              nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2);
+            },
+            "Harmonic curvatures [eV/Å²] along unit Cartesian displacements, in frequency order. "
+            "Negative for imaginary modes and zero at zero frequency. Empty for one atom.")
         .def_prop_ro(
             "n_atoms", [](const HessianResult& r) { return r.n_atoms; },
             "Number of atoms N in the analysed frame (the Hessian is "

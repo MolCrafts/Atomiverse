@@ -2627,8 +2627,8 @@ nuclear Cartesian coordinates — the **Hessian** — is what turns a single
 geometry into a spectrum. `Hessian.run(frame)` builds it by central finite differences:
 it displaces every Cartesian coordinate by ±h (h = 1e-3 Å), differences the
 forces the registered evaluator returns, symmetrizes, mass-weights, projects
-out the translations and rotations and diagonalizes the rest. That is **6N
-force evaluations** for N atoms, so the cost is the force source's.
+out the translations and rotations and diagonalizes the rest. That takes
+**6N displaced force evaluations** for N atoms and one at the restored geometry.
 
 Minimize first. The harmonic approximation only means anything at a
 stationary point; on a non-stationary geometry the driver does not fail, it
@@ -2660,6 +2660,7 @@ atoms.insert("x", np.zeros(2))
 atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, r_min]))
 atoms.insert("atomic_number", np.full(2, 18, dtype=np.uint32))  # Ar
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)  # > 2 × cutoff: isolated dimer
 
@@ -2669,18 +2670,27 @@ driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 1.0))
 
 result = driver.run(frame)
 print(result.frequencies)  # ≈ [26.4564] — one mode: 3N-5 = 1 for a diatomic
+print(result.reduced_masses)  # [39.948] amu
+print(result.force_constants)  # about [0.102824] eV/Å²
 print(result.is_linear, result.n_imaginary)  # True 0
 print(result.hessian.shape, result.normal_modes.shape)  # (6, 6) (6, 1)
 print(result.zpe, result.g_thermal)  # [Hartree]
 print(result.s_tot)  # [Hartree/K]
 ```
 
-`run()` also writes the frame back: the positions return to the equilibrium
-geometry they arrived with, and the force columns hold the forces evaluated
-there.
+`run()` evaluates forces on a private copy and leaves the input frame unchanged.
 
-The one frequency is the analytic well curvature: with
-`k = V''(r_min) = 72 ε / (2^(1/3) σ²)` and the reduced mass μ = m_Ar/2, the
+Both molecular Hessian calls return fresh float64 arrays for
+`reduced_masses` (amu) and `force_constants` (eV/Å²). Each entry follows
+the corresponding column of `normal_modes` and the same index in
+`frequencies`. The properties use unit-length Cartesian displacements.
+For this equal-mass stretch that gives the atomic mass and twice the bond
+stiffness. Zero and imaginary modes have zero and negative force constants,
+respectively. A single atom gives arrays of shape `(0,)`. Within a degenerate
+subspace the individual properties depend on the basis the solver chooses.
+
+In the bond-length coordinate, the well curvature is
+`k = V''(r_min) = 72 ε / (2^(1/3) σ²)` and the reduced mass is μ = m_Ar/2. The
 stretch is `ν̃ = √(k/μ) / (2πc) = 26.456348 cm⁻¹`. The only error budget
 between that closed form and the printed number is the central-difference
 truncation at h = 1e-3 Å, which is 2.1 × 10⁻⁶ relative.
@@ -2698,8 +2708,8 @@ or omit `device` for the default driver. Supply a finite,
 symmetric float64 NumPy array of shape (3N, 3N) in eV/Å², ordered by atom
 with x, y, z together. This call needs no evaluator and leaves the force
 plan unchanged. You can configure forces until the first `run(frame)`.
-It skips thermochemistry, so all thermochemistry fields
-are zero placeholders. See the [spring example](../tutorial/ch14-vibrations.md#using-a-supplied-cartesian-hessian).
+The stored energy and entropy fields are zero placeholders. Heat capacities
+`cv_tot` and `cp_tot` remain available at positive temperature. See the [spring example](../tutorial/ch14-vibrations.md#using-a-supplied-cartesian-hessian).
 
 For `run(frame)`, the force slot takes any bound source and has **no default** — a run with
 nothing registered raises `RuntimeError`, because the Hessian of no potential
