@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
 #include <stdexcept>
 #include <vector>
 
@@ -43,9 +44,17 @@ TEST(Elasticity, ConstructorSelectsVolumeRule)
     EXPECT_EQ(Elasticity(2.998, 0.499).volumetric_strain(), VolumetricStrain::Element);
     const Elasticity material(2.998, 0.499, VolumetricStrain::Nodal);
     EXPECT_EQ(material.volumetric_strain(), VolumetricStrain::Nodal);
-    // B = E / (3 (1 − 2ν)).
-    EXPECT_NEAR(material.bulk_modulus(), 1499.0 / 3, 1e-12 * (1499.0 / 3));
     EXPECT_THROW(Elasticity(1, 0, static_cast<VolumetricStrain>(-1)), std::invalid_argument);
+}
+
+TEST(Elasticity, BulkModulusMatchesHydrostaticCompression)
+{
+    // Isotropic Hooke's law gives B = E / (3 (1 − 2ν)). As ν approaches −1,
+    // B approaches E/9 even though λ and μ diverge with opposite signs.
+    const Elasticity material(2.998, 0.499, VolumetricStrain::Nodal);
+    EXPECT_NEAR(material.bulk_modulus(), 1499.0 / 3, 1e-12 * (1499.0 / 3));
+    const Elasticity auxetic(9, std::nextafter(-1.0, 0.0), VolumetricStrain::Nodal);
+    EXPECT_NEAR(auxetic.bulk_modulus(), 1, 1e-12);
 }
 
 TEST(Elasticity, AddNodalKeepsOnlyDeviatoricStress)

@@ -8,8 +8,7 @@ namespace ATV::cpu::fem
 {
 
 Elasticity::Elasticity(double youngs_modulus, double poisson_ratio, VolumetricStrain volumetric_strain)
-    : lambda_(youngs_modulus * poisson_ratio / ((1 + poisson_ratio) * (1 - 2 * poisson_ratio))),
-      mu_(youngs_modulus / (2 * (1 + poisson_ratio))), volumetric_strain_(volumetric_strain)
+    : youngs_modulus_(youngs_modulus), poisson_ratio_(poisson_ratio), volumetric_strain_(volumetric_strain)
 {
     if (volumetric_strain != VolumetricStrain::Element && volumetric_strain != VolumetricStrain::Nodal)
         throw std::invalid_argument("Elasticity needs Element or Nodal volumetric strain");
@@ -22,7 +21,11 @@ Elasticity::Elasticity(double youngs_modulus, double poisson_ratio, VolumetricSt
 
 void Elasticity::add(std::span<const Vec3> gradient, double volume, std::span<double> matrix) const
 {
-    const double lambda = volumetric_strain_ == VolumetricStrain::Element ? lambda_ : -2 * mu_ / 3;
+    const double nu = poisson_ratio_;
+    const double mu = youngs_modulus_ / (2 * (1 + nu));
+    const double lambda = volumetric_strain_ == VolumetricStrain::Element
+                              ? youngs_modulus_ * nu / ((1 + nu) * (1 - 2 * nu))
+                              : -2 * mu / 3;
     const std::size_t size = 3 * gradient.size();
     for (std::size_t a = 0; a < gradient.size(); ++a)
     {
@@ -30,13 +33,13 @@ void Elasticity::add(std::span<const Vec3> gradient, double volume, std::span<do
         {
             const Vec3& ga = gradient[a];
             const Vec3& gb = gradient[b];
-            const double diagonal = mu_ * ga.dot(gb);
+            const double diagonal = mu * ga.dot(gb);
             for (int i = 0; i < 3; ++i)
             {
                 for (int j = 0; j < 3; ++j)
                 {
                     matrix[(3 * a + i) * size + 3 * b + j] +=
-                        volume * (lambda * ga[i] * gb[j] + mu_ * ga[j] * gb[i] + (i == j ? diagonal : 0));
+                        volume * (lambda * ga[i] * gb[j] + mu * ga[j] * gb[i] + (i == j ? diagonal : 0));
                 }
             }
         }

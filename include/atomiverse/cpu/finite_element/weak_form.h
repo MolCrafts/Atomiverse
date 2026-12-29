@@ -62,8 +62,8 @@ class Elasticity final : public WeakForm
     [[nodiscard]] VolumetricStrain volumetric_strain() const { return volumetric_strain_; }
 
     /// @brief Compute the isotropic bulk modulus.
-    /// @return λ + 2μ/3 [Pa].
-    [[nodiscard]] double bulk_modulus() const { return lambda_ + 2 * mu_ / 3; }
+    /// @return E / (3 (1 − 2ν)) [Pa].
+    [[nodiscard]] double bulk_modulus() const { return youngs_modulus_ / (3 * (1 - 2 * poisson_ratio_)); }
 
     [[nodiscard]] std::span<const Unknown> unknowns() const override { return kUnknowns; }
     /// @brief Add the local integrand. Nodal uses −2μ/3 in place of λ
@@ -72,7 +72,7 @@ class Elasticity final : public WeakForm
     void add(std::span<const Vec3> gradient, double volume, std::span<double> matrix) const override;
 
   private:
-    double lambda_, mu_;
+    double youngs_modulus_, poisson_ratio_;
     VolumetricStrain volumetric_strain_;
 };
 

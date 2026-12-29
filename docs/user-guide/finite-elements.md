@@ -89,7 +89,9 @@ U=\mu\sum_e V_e\,\mathrm{dev}\,\varepsilon_e:\mathrm{dev}\,\varepsilon_e
 +\frac{B}{2}\sum_p W_p\bar\theta_p^2 .
 $$
 
-Here $B=\lambda+2\mu/3$. This is the small-strain average nodal pressure
+The bulk modulus is $B=E/[3(1-2\nu)]$. Computing it directly from Young's
+modulus and Poisson's ratio avoids cancellation in $\lambda+2\mu/3$ near
+$\nu=-1$. The nodal rule uses the small-strain average nodal pressure
 formulation of Bonet and Burton (1998). For affine displacements all dilations
 agree, so both rules give the same forces. Otherwise the bulk energy decreases
 by the weighted variance $B\sum_p\sum_{e\ni p}w_e(\theta_e-\bar\theta_p)^2/2$.
