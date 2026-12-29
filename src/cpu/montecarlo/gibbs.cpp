@@ -1,5 +1,7 @@
 #include "atomiverse/cpu/montecarlo/gibbs.h"
 #include "atomiverse/core/internal/scope_exit.h"
+#include "atomiverse/cpu/montecarlo/internal/gibbs_volume.h"
+#include "atomiverse/cpu/montecarlo/move_selector.h"
 #include "atomiverse/cpu/units/frame.h"
 
 #include <cmath>
@@ -13,7 +15,7 @@ namespace
 class TransferMove final : public Mover
 {
   public:
-    TransferMove(Frame& second, Gibbs::Transfer& move) : second_(second), move_(move) {}
+    TransferMove(Frame& second, Gibbs::Trial& move) : second_(second), move_(move) {}
 
     [[nodiscard]] std::string name() const override { return "gibbs_transfer"; }
     [[nodiscard]] bool requires_full_frame() const override { return true; }
@@ -23,7 +25,6 @@ class TransferMove final : public Mover
         auto& rng = *ctx.runtime.mc.rng;
         auto& proposal = *ctx.runtime.mc.proposal;
         std::uniform_real_distribution<double> unit;
-        move_ = {};
         move_.donor = unit(rng) < 0.5 ? 0 : 1;
         auto& from = move_.donor == 0 ? ctx.frame : second_;
         auto& to = move_.donor == 0 ? second_ : ctx.frame;
@@ -62,13 +63,13 @@ class TransferMove final : public Mover
 
   private:
     Frame& second_;
-    Gibbs::Transfer& move_;
+    Gibbs::Trial& move_;
 };
 
-class TransferPolicy final : public OutcomePolicy
+class JointPolicy final : public OutcomePolicy
 {
   public:
-    TransferPolicy(double temperature, Gibbs::Transfer& move) : temperature_(temperature), move_(move) {}
+    JointPolicy(double temperature, Gibbs::Trial& move) : temperature_(temperature), move_(move) {}
 
     [[nodiscard]] const char* name() const override { return "gibbs_metropolis"; }
 
@@ -86,7 +87,7 @@ class TransferPolicy final : public OutcomePolicy
         if (proposal.verb() == Transaction::Verb::None)
             return Outcome::Rollback;
         if (!move_.delta_energy)
-            throw std::logic_error("Gibbs transfer requires the joint energy change");
+            throw std::logic_error("Gibbs trial requires the joint energy change");
         const double ratio = proposal.require_log_proposal_ratio() - beta_ * *move_.delta_energy;
         move_.log_ratio = ratio;
         if (ratio >= 0 || std::log(std::uniform_real_distribution<double>{}(*s.runtime.mc.rng)) < ratio)
@@ -96,7 +97,7 @@ class TransferPolicy final : public OutcomePolicy
 
   private:
     double temperature_;
-    Gibbs::Transfer& move_;
+    Gibbs::Trial& move_;
     double beta_{};
 };
 
@@ -107,12 +108,32 @@ void index_owners(Frame& frame)
 }
 } // namespace
 
-Gibbs::Gibbs(double temperature, std::uint64_t seed) : MC(seed, EmptyPlan{})
+Gibbs::Gibbs(double temperature, std::uint64_t seed, std::optional<VolumeExchange> volume)
+    : MC(seed, EmptyPlan{}), volume_(volume)
 {
     if (!std::isfinite(temperature) || temperature <= 0)
         throw std::invalid_argument("Gibbs requires a finite positive temperature");
-    on(sampling::Phase::propose).add(TransferMove{state_[1], move_});
-    set_outcome(TransferPolicy{temperature, move_});
+    if (!volume_)
+    {
+        on(sampling::Phase::propose).add(TransferMove{state_[1], move_});
+    }
+    else
+    {
+        const double p = volume_->probability;
+        if (!(p > 0 && p <= 1))
+            throw std::invalid_argument("Gibbs requires volume_probability in (0, 1]");
+        internal::GibbsVolumeMove exchange{state_[1], move_.delta_volume, volume_->dv_max};
+        if (p == 1)
+        {
+            on(sampling::Phase::propose).add(std::move(exchange));
+        }
+        else
+        {
+            on(sampling::Phase::propose)
+                .add(MoveSelector{}.add(std::move(exchange), p).add(TransferMove{state_[1], move_}, 1 - p));
+        }
+    }
+    set_outcome(JointPolicy{temperature, move_});
 }
 
 Evaluate& Gibbs::configurable(int box)
@@ -178,6 +199,8 @@ std::int64_t Gibbs::validate(const Frame& a, const Frame& b) const
         if (!has_list_[box])
             throw std::invalid_argument("Gibbs requires set_neighbor for both boxes");
     }
+    if (volume_ && !std::isfinite(a.box.volume() + b.box.volume()))
+        throw std::invalid_argument("Gibbs requires finite total volume");
     return next;
 }
 
@@ -219,10 +242,14 @@ bool Gibbs::advance_step_(Runtime& runtime, Frame& frame, BigInt step)
     for (auto& box : state_)
     {
         box.set_nghost(0);
-        box.grow(box.nlocal() + 1);
+        if (!volume_ || volume_->probability < 1)
+            box.grow(box.nlocal() + 1);
     }
+    move_ = {};
+    if (volume_)
+        transaction_().reserve_rows(frame, frame.nlocal());
     runtime.step_stage(slot_of(sampling::Phase::propose), step);
-    if (move_.tag)
+    if (transaction_().verb() != Transaction::Verb::None)
     {
         score();
         move_.delta_energy = (state_[0].meta.get(kEnergy) - previous[0].meta.get(kEnergy)) +
