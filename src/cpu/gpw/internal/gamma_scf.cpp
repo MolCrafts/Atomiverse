@@ -22,6 +22,7 @@
 #include <spdlog/spdlog.h>
 
 #include "atomiverse/core/internal/environment.h"
+#include "atomiverse/core/log.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/gpw/internal/dft_plus_u.h"
 #include "atomiverse/cpu/gpw/internal/gamma_matrices.h"
@@ -544,10 +545,11 @@ void DensityMixing::finish_spin_(bool converged)
 
 // ── Orbital transformation ──────────────────────────────────────────────────
 
-// Both minimizers move along geodesics of the occupied space. A DIIS over the
-// preconditioned gradients gives the first directions. It hands over to
-// conjugate gradients when the gradient stops shrinking, and the last digits
-// come from diagonalizations.
+// Both minimizers move along geodesics of the occupied space. Two spins use
+// conjugate gradients on the total energy throughout. The closed shell starts
+// with a DIIS over the preconditioned gradients, hands over to conjugate
+// gradients when the gradient stops shrinking, and mixes Hamiltonians at the
+// end.
 constexpr double kEnergyGap = 0.08; ///< Smallest virtual shift of the preconditioner [Hartree].
 constexpr int kDiisDepth = 7;
 constexpr double kDiisStep = 0.15;
@@ -869,39 +871,31 @@ class SpinOt
     [[nodiscard]] SpinPair moved_(double step) const;
 
     OtResidual measure_(int iter);
-    void update_(int iter);
-    void choose_method_(int iter);
-    void use_conjugate_gradients_();
-    void mix_();
+    void update_();
+    bool move_to_lowest_orbitals_();
     void set_direction_();
     void line_search_();
 
     GammaProblem& p_;
-    double limit_; ///< Largest gradient of a converged state [Hartree].
-    SpinPair C_;   ///< Occupied orbitals.
+    SpinPair C_; ///< Occupied orbitals.
     SpinPair H_;
     double e_total_ = 0.0;
     double e_previous_ = 0.0;
+    double stationary_energy_ = std::numeric_limits<double>::infinity(); ///< Lowest one that was left [Hartree].
 
-    OtOrbitalDiis directions_[2] = {OtOrbitalDiis(kDiisDepth, kDiisStep), OtOrbitalDiis(kDiisDepth, kDiisStep)};
-    std::optional<OtPrecondSingleInverse> inverse_[2];
     SpinPair gradient_;
     SpinPair preconditioned_;
     SpinPair previous_preconditioned_;
     SpinPair direction_;
     double slope_ = 0.0;
+    OtLineSearch steps_;
     double norm_ = 0.0;
     double previous_norm_ = 1e300;
     double previous_product_ = 1.0;
-    bool conjugate_ = false;
     bool has_previous_ = false;
-    int stalls_ = 0;
 };
 
-SpinOt::SpinOt(GammaProblem& problem, const SpinPair& C)
-    : p_(problem),
-      // The +U potential can leave a floor in the gradient at a stable energy.
-      limit_(problem.shells.empty() ? kGradientLimit : 1e-2)
+SpinOt::SpinOt(GammaProblem& problem, const SpinPair& C) : p_(problem)
 {
     for_each_filled_([&](int s) { C_[s] = linalg::lowdin_orthonormalize(first_columns(C[s], p_.n_occ[s]), p_.m.S); });
 }
@@ -909,8 +903,8 @@ SpinOt::SpinOt(GammaProblem& problem, const SpinPair& C)
 void SpinOt::run(const OtDrive& ot)
 {
     ot([&](int iter) { return measure_(iter); },
-       [&](int iter) {
-           update_(iter);
+       [&](int /*iter*/) {
+           update_();
            return false;
        },
        p_.result);
@@ -926,10 +920,6 @@ OtResidual SpinOt::measure_(int iter)
 {
     if (iter == 0)
         e_total_ = p_.build(densities_(C_), H_);
-    if (iter % (conjugate_ ? 1 : kDiisInverseEvery) == 0)
-        for_each_filled_([&](int s) { inverse_[s].emplace(H_[s], p_.m.S, C_[s], kEnergyGap); });
-    if (iter > 0 && iter % kDiisRestartEvery == 0 && !conjugate_)
-        for_each_filled_([&](int s) { directions_[s].reset(); });
     p_.result.iters = iter + 1;
     p_.result.e_total = e_total_;
     norm_ = 0.0;
@@ -939,103 +929,71 @@ OtResidual SpinOt::measure_(int iter)
     });
     if (p_.trace)
     {
-        std::fprintf(stderr, "[gpw OT %2d] E=%.8f dE=%.2e gnorm=%.2e mode=%s\n", iter, e_total_,
-                     std::abs(e_total_ - e_previous_), norm_, conjugate_ ? "CG" : "DIIS");
+        std::fprintf(stderr, "[gpw OT %2d] E=%.8f dE=%.2e gnorm=%.2e\n", iter, e_total_,
+                     std::abs(e_total_ - e_previous_), norm_);
     }
-    const bool energy_decides = !p_.shells.empty() && iter >= 5;
-    return {norm_, energy_decides ? std::numeric_limits<double>::infinity() : limit_};
+    if (norm_ < kGradientLimit && move_to_lowest_orbitals_())
+        return measure_(iter);
+    return {norm_, kGradientLimit};
 }
 
-void SpinOt::update_(int iter)
+void SpinOt::update_()
 {
-    // Diagonalizations finish the solve. With +U they would leave the
-    // potential of the shells behind the density.
-    constexpr double kMixingGradient = 1e-2;
-    choose_method_(iter);
+    if (norm_ > 1.2 * previous_norm_)
+        has_previous_ = false;
     previous_norm_ = norm_;
     e_previous_ = e_total_;
-    if (p_.shells.empty() && iter > 0 && norm_ < kMixingGradient)
-    {
-        mix_();
-        return;
-    }
-    for_each_filled_(
-        [&](int s) { preconditioned_[s] = linalg::s_tangent(C_[s], p_.m.S, inverse_[s]->apply(gradient_[s])); });
+    for_each_filled_([&](int s) {
+        const OtPrecondSingleInverse inverse(H_[s], p_.m.S, C_[s], kEnergyGap);
+        preconditioned_[s] = linalg::s_tangent(C_[s], p_.m.S, inverse.apply(gradient_[s]));
+    });
     set_direction_();
     line_search_();
 }
 
-void SpinOt::use_conjugate_gradients_()
+/// The gradient also vanishes when a lower orbital is empty that symmetry
+/// keeps out of the occupied space. Put the electrons into the lowest orbitals
+/// of the current Hamiltonian then, unless an earlier move from such a state
+/// did not lower the energy.
+/// @return Whether the orbitals changed.
+bool SpinOt::move_to_lowest_orbitals_()
 {
-    conjugate_ = true;
-    has_previous_ = false;
-    for (auto& history : directions_)
-        history.reset();
-}
-
-/// DIIS over two spins stops far from the minimum, so it only starts the solve.
-void SpinOt::choose_method_(int iter)
-{
-    constexpr int kDiisSteps = 7;
-    if (iter == 0)
-        return;
-    if (!conjugate_)
+    constexpr double kExcess = 1e-6; // of the band energy [Ha]
+    SpinPair lowest;
+    for_each_filled_([&](int s) { lowest[s] = occupied_eigenvectors(H_[s], p_.m.S, p_.n_occ[s]); });
+    if (band_energy_(C_) - band_energy_(lowest) < kExcess)
+        return false;
+    if (!(e_total_ < stationary_energy_ - p_.cfg.tol()))
     {
-        stalls_ = norm_ > 0.98 * previous_norm_ ? stalls_ + 1 : 0;
-        if (stalls_ >= 2 || iter >= kDiisSteps)
-            use_conjugate_gradients_();
+        ATV_WARN("GPW: the orbital transformation found no minimum with the lowest orbitals occupied");
+        return false;
     }
-    if (conjugate_ && norm_ > 1.2 * previous_norm_)
-        has_previous_ = false;
-}
-
-/// Mix the density with the one of the current eigenvectors.
-void SpinOt::mix_()
-{
-    const auto set_eigenvectors = [&] {
-        for_each_filled_([&](int s) { C_[s] = occupied_eigenvectors(H_[s], p_.m.S, p_.n_occ[s]); });
-    };
-    SpinPair P = densities_(C_);
-    set_eigenvectors();
-    const SpinPair next = densities_(C_);
-    // Mixing damps an oscillation that a nearly converged state does not have.
-    const double share = norm_ < 10.0 * limit_ ? 1.0 : 0.5;
-    for (int s = 0; s < 2; ++s)
-        P[s] = (1.0 - share) * P[s] + share * next[s];
-    e_total_ = p_.build(P, H_);
-    // The next gradient is then the one of the new Hamiltonian.
-    set_eigenvectors();
+    stationary_energy_ = e_total_;
+    C_ = std::move(lowest);
+    e_total_ = p_.build(densities_(C_), H_);
     has_previous_ = false;
+    return true;
 }
 
 void SpinOt::set_direction_()
 {
     const RealMatrix& S = p_.m.S;
     const SpinPair& z = preconditioned_;
-    if (!conjugate_)
+    double beta = 0.0;
+    if (has_previous_)
     {
-        for_each_filled_(
-            [&](int s) { direction_[s] = linalg::s_tangent(C_[s], S, directions_[s].direction(gradient_[s], z[s])); });
+        double change = 0.0;
+        for_each_filled_([&](int s) { change += inner(gradient_[s], z[s] - previous_preconditioned_[s]); });
+        beta = std::max(0.0, change / previous_product_);
     }
-    else
-    {
-        double beta = 0.0;
-        if (has_previous_)
-        {
-            double change = 0.0;
-            for_each_filled_([&](int s) { change += inner(gradient_[s], z[s] - previous_preconditioned_[s]); });
-            beta = std::max(0.0, change / previous_product_);
-        }
-        for_each_filled_([&](int s) {
-            direction_[s] =
-                has_previous_ ? linalg::s_tangent(C_[s], S, -z[s] + beta * direction_[s]) : RealMatrix(-z[s]);
-        });
-        previous_preconditioned_ = z;
-        previous_product_ = sum_inner_(gradient_, z);
-        if (previous_product_ < 1e-300)
-            previous_product_ = 1.0;
-        has_previous_ = true;
-    }
+    for_each_filled_([&](int s) {
+        direction_[s] = has_previous_ ? linalg::s_tangent(C_[s], S, -z[s] + beta * direction_[s]) : RealMatrix(-z[s]);
+    });
+    previous_preconditioned_ = z;
+    previous_product_ = sum_inner_(gradient_, z);
+    if (previous_product_ < 1e-300)
+        previous_product_ = 1.0;
+    has_previous_ = true;
     slope_ = sum_inner_(gradient_, direction_);
     if (slope_ >= 0.0)
     {
@@ -1053,35 +1011,20 @@ SpinPair SpinOt::moved_(double step) const
     return C;
 }
 
-/// Shorten the step until the energy decreases enough. The last trial leaves
-/// its Hamiltonian in place.
+/// Move along the direction. The last trial leaves its Hamiltonian in place.
 void SpinOt::line_search_()
 {
-    constexpr double kDecrease = 1e-4;
-    constexpr int kTrials = 50;
     SpinPair C;
     for_each_filled_([&](int s) { C[s] = ot_parameterize(C_[s], direction_[s], p_.m.S); });
-    double step = std::min(parabola_minimum(band_energy_(C_), band_energy_(C), slope_, 1.0), longest_step(norm_));
-    int trial = 0;
-    for (;; ++trial)
-    {
+    const double band_step = parabola_minimum(band_energy_(C_), band_energy_(C), slope_, 1.0);
+    e_total_ = steps_.minimize(e_total_, slope_, band_step, [&](double step) {
         C = moved_(step);
         SpinPair H;
         const double e = p_.build(densities_(C), H);
-        if (e <= e_total_ + kDecrease * step * slope_ || trial + 1 == kTrials)
-        {
-            H_ = std::move(H);
-            e_total_ = e;
-            break;
-        }
-        const double excess = e - e_total_ - slope_ * step;
-        const double shorter = excess > 1e-300 ? -slope_ * step * step / (2.0 * excess) : 0.5 * step;
-        step = std::min(std::max(shorter, 0.1 * step), 0.5 * step);
-    }
+        H_ = std::move(H);
+        return e;
+    });
     C_ = std::move(C);
-    // Several trials mean that the DIIS directions are bad.
-    if (!conjugate_ && trial >= 2)
-        use_conjugate_gradients_();
 }
 
 // ── Initial state ───────────────────────────────────────────────────────────

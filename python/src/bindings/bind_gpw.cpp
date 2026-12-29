@@ -138,7 +138,7 @@ void bind_parameters(nb::class_<PeriodicGpw<Method>>& method)
              "Raise the virtual levels in the Gamma diagonalization [Ha].")
         .def_prop_ro("level_shift", &Handle::level_shift, "Virtual level shift [Ha].")
         .def("set_orbital_transformation", &Handle::set_orbital_transformation, nb::arg("on"),
-             "Minimize over the occupied orbitals instead of diagonalizing.")
+             "Minimize over the occupied orbitals instead of diagonalizing. Not with smearing.")
         .def_prop_ro("use_ot", &Handle::use_ot, "Whether the orbital transformation replaces diagonalization.")
         .def("set_spin", &Handle::set_spin, nb::arg("n_alpha"), nb::arg("n_beta"),
              nb::arg("atom_guess") = std::vector<double>{},

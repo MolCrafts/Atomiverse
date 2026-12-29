@@ -1,18 +1,11 @@
 /// @file cpu/gpw/internal/ot.h
 /// @brief Orbital Transformation (OT) for GPW SCF.
 ///
-/// **Internal GPW helper.** Does NOT inherit `cpu::Component`. Product Γ path
-/// Product Γ OT (oracle twin class):
-///   - MINIMIZER DIIS (g·e metric, safeguarded) + fixed STEPSIZE geodesic (1 KS
-///     per outer); PR+ CG fallback on energy-ascent / stall
-///   - PRECONDITIONER FULL_SINGLE_INVERSE (occupied projector + min-ev shift,
-///     ENERGY_GAP 0.08 Ha) dense SPD inverse
-///   - OUTER period rebuilds precond without wiping DIIS history
-///   - OUTER_SCF polish (no DFT+U): once projected residual is moderate,
-///     hand residual SCF to Pulay DIIS on H (closes energy+err)
-///
-/// Pure fixed-step OT-DIIS plateaus at ~3.8e-3, so an outer Pulay loop finishes
-/// the convergence.
+/// Conjugate gradients on the total energy (`OtLineSearch`) with the
+/// FULL_SINGLE_INVERSE preconditioner (occupied projector and lowest-eigenvalue
+/// shift, ENERGY_GAP 0.08 Ha, dense inverse). The closed shell at Γ starts with
+/// `OtOrbitalDiis` and ends with Pulay mixing of the Hamiltonian, because a
+/// fixed-step DIIS stops at a gradient of about 3.8e-3.
 ///
 /// Parameterization (orthonormality-preserving for any S-tangent `x`,
 /// `C0^T S x = 0`):
@@ -26,7 +19,7 @@
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
 
-#include <span>
+#include <functional>
 #include <vector>
 
 namespace ATV::cpu::gpw::internal
@@ -118,6 +111,27 @@ class OtOrbitalDiis
     std::vector<RealMatrix> hist_g_; ///< gradients for the g·e DIIS metric
 };
 
+/// @brief Step length of a conjugate-gradient iteration on the total energy.
+///
+/// The band energy of a fixed Hamiltonian has the slope of the total energy,
+/// but not its curvature: the response of the Hartree and exchange-correlation
+/// potentials is missing. The ratio of the two minima varies slowly, so the
+/// one of the last search corrects the first trial of the next.
+class OtLineSearch
+{
+  public:
+    /// @brief Find a step close to the minimum along a direction.
+    /// @param start Energy at zero step [Ha].
+    /// @param slope Derivative of the energy at zero step [Ha], negative.
+    /// @param band_step Step to the minimum of the band energy, positive.
+    /// @param energy Moves by a step from the start and returns the energy [Ha].
+    /// @return Energy of the last call, whose step is the accepted one [Ha].
+    double minimize(double start, double slope, double band_step, const std::function<double(double)>& energy);
+
+  private:
+    double ratio_ = 1.0;
+};
+
 // ── Complex (Bloch / multi-k) OT ───────────────────────────────────────────
 
 linalg::CplxMatrix ot_parameterize_k(const linalg::CplxMatrix& C0, const linalg::CplxMatrix& x,
@@ -132,27 +146,5 @@ class OtPrecondSingleInverseK
   private:
     linalg::CplxMatrix m_inv_;
 };
-
-/// @brief Rotate orbitals to the eigenvectors of the Hamiltonian within their
-///        own space, together with the matrices attached to them.
-/// @param C S-orthonormal orbitals, one per column; rotated to C U.
-/// @param H Hamiltonian [Ha]. @param S Overlap.
-/// @param attached Matrices with one column per orbital, such as a search
-///        direction d; each becomes d U, so that \(C d^\dagger\) stays.
-/// @return Eigenvalues [Ha], ascending.
-std::vector<double> diagonalize_subspace_k(linalg::CplxMatrix& C, const linalg::CplxMatrix& H,
-                                           const linalg::CplxMatrix& S,
-                                           std::span<linalg::CplxMatrix* const> attached = {});
-
-struct OtFixedResultK
-{
-    linalg::CplxMatrix C;
-    double band_energy = 0.0;
-    int iters = 0;
-    bool converged = false;
-};
-
-OtFixedResultK ot_minimize_fixed_k(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S,
-                                   const linalg::CplxMatrix& T, const linalg::CplxMatrix& C0, double tol, int max_iter);
 
 } // namespace ATV::cpu::gpw::internal

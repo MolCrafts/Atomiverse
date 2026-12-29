@@ -2,8 +2,8 @@
 /// @brief Unit tests of the orbital-transformation kernels
 ///        (cpu/gpw/internal/ot.h).
 
-#include <array>
-#include <complex>
+#include <cmath>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -11,9 +11,8 @@
 
 #include "atomiverse/cpu/gpw/internal/ot.h"
 
-using ATV::cpu::gpw::internal::diagonalize_subspace_k;
 using ATV::cpu::gpw::internal::occupied_eigenvectors;
-using ATV::cpu::linalg::CplxMatrix;
+using ATV::cpu::gpw::internal::OtLineSearch;
 using ATV::cpu::linalg::RealMatrix;
 
 TEST(OccupiedEigenvectors, SpanLowestOrthonormalSolutionsOfHcEqualsSce)
@@ -41,40 +40,31 @@ TEST(OccupiedEigenvectors, SpanLowestOrthonormalSolutionsOfHcEqualsSce)
     EXPECT_LT(eps(1, 1), e3(2, 2));
 }
 
-TEST(Ot, DiagonalizeSubspaceKKeepsTheDirectionOfTheDensity)
+TEST(OtLineSearch, MinimizeCorrectsTheBandStepAndRemembersTheCorrection)
 {
-    using Cplx = std::complex<double>;
-    const CplxMatrix h = {{{-1.0, 0.0}, {0.3, 0.2}, {0.1, -0.1}},
-                          {{0.3, -0.2}, {0.5, 0.0}, {-0.2, 0.4}},
-                          {{0.1, 0.1}, {-0.2, -0.4}, {-0.4, 0.0}}};
-    const CplxMatrix s = {{{1.0, 0.0}, {0.2, 0.1}, {0.0, 0.0}},
-                          {{0.2, -0.1}, {1.0, 0.0}, {0.1, 0.0}},
-                          {{0.0, 0.0}, {0.1, 0.0}, {1.0, 0.0}}};
-    const CplxMatrix start = {{{0.9, 0.1}, {0.2, 0.0}}, {{0.1, -0.3}, {0.8, 0.2}}, {{0.0, 0.4}, {-0.5, 0.1}}};
-    const CplxMatrix before = ATV::cpu::linalg::lowdin_orthonormalize_k(start, s);
-    const CplxMatrix direction = {{{0.3, -0.1}, {0.1, 0.5}}, {{-0.2, 0.0}, {0.4, 0.1}}, {{0.7, 0.2}, {0.0, -0.3}}};
-    CplxMatrix c = before;
-    CplxMatrix d = direction;
-    const auto energies = diagonalize_subspace_k(c, h, s, std::array{&d});
+    // The band energy sees a quarter of the curvature of the energy.
+    constexpr double kMinimum = 0.25;
+    constexpr double kBandStep = 1.0;
+    std::vector<double> trials;
+    const auto energy = [&](double step) {
+        trials.push_back(step);
+        return 2.0 * (step - kMinimum) * (step - kMinimum);
+    };
+    OtLineSearch search;
+    EXPECT_NEAR(search.minimize(energy(0.0), -4.0 * kMinimum, kBandStep, energy), 0.0, 1e-14);
+    EXPECT_NEAR(trials.back(), kMinimum, 1e-14);
+    trials.clear();
+    search.minimize(2.0 * kMinimum * kMinimum, -4.0 * kMinimum, kBandStep, energy);
+    ASSERT_EQ(trials.size(), 1u);
+    EXPECT_NEAR(trials[0], kMinimum, 1e-14);
+}
 
-    const CplxMatrix band = ATV::cpu::linalg::c_dagger_mul(c, ATV::cpu::linalg::c_mul(h, c));
-    ASSERT_EQ(energies.size(), 2u);
-    EXPECT_LT(energies[0], energies[1]);
-    for (std::size_t i = 0; i < 2; ++i)
-    {
-        for (std::size_t j = 0; j < 2; ++j)
-            EXPECT_NEAR(std::abs(band(i, j) - (i == j ? energies[i] : 0.0)), 0.0, 1e-12);
-    }
-    EXPECT_GT(std::abs(c(0, 0) - before(0, 0)), 0.01);
-    // The first-order change of the density along the direction is d C†.
-    for (std::size_t mu = 0; mu < 3; ++mu)
-    {
-        for (std::size_t nu = 0; nu < 3; ++nu)
-        {
-            Cplx change = 0;
-            for (std::size_t o = 0; o < 2; ++o)
-                change += d(mu, o) * std::conj(c(nu, o)) - direction(mu, o) * std::conj(before(nu, o));
-            EXPECT_NEAR(std::abs(change), 0.0, 1e-12);
-        }
-    }
+TEST(OtLineSearch, MinimizeAcceptsOnlyALowerEnergy)
+{
+    // A steep wall behind the minimum: the parabola through the first trial
+    // is wrong.
+    const auto energy = [](double step) { return -step + std::exp(8.0 * step) / 100.0; };
+    OtLineSearch search;
+    const double slope = -1.0 + 0.08;
+    EXPECT_LT(search.minimize(energy(0.0), slope, 2.0, energy), energy(0.0));
 }

@@ -6,35 +6,32 @@ manifold \(C^\dagger S C = I\) instead of a dense generalized eigensolve +
 Pulay DIIS every outer step. The only switch is
 `cpu::gpw::GpwDft::set_orbital_transformation` (default off). It
 combines with open-shell fillings (`set_spin`), Bloch sampling
-(`set_k_points`), Dudarev `set_plus_u`, and metallic `set_smearing`. The sections bind the configured method through
+(`set_k_points`) and Dudarev `set_plus_u`. It does **not** combine with
+`set_smearing`: `build()` refuses the pair, see
+[Smearing](#smearing). The sections bind the configured method through
 `cpu::gpw::GPWEvaluator(std::move(dft), …)` and run `cpu::single_point(frame,
 eval)`; the no-section variants call the method directly (`build(frame)` →
 `calc_energy(frame)`). Energy on the Frame is **eV** (`kEnergy`); the Hartree total,
-\(\langle S^2\rangle\) and the DFT+U, Fermi-level and entropy pieces are on the
-result (`last_energy_hartree()`, `last_s2()`, `GpwResult::{e_total, e_dftu,
-e_fermi, e_entropy, n_elec_occ, s2, n_kpts}`).
+\(\langle S^2\rangle\) and the DFT+U energy are on the result
+(`last_energy_hartree()`, `last_s2()`, `GpwResult::{e_total, e_dftu, s2, n_kpts}`).
 
 The case runs three Γ-point sections, each pinned against a CP2K 2026.1 OT
 twin and each also running the in-tree DIIS twin on the same grids:
 `ot-minimizer-water` (closed-shell RKS), `ot-uks-o2` (collinear UKS) and
-`ot-dftu` (UKS + DFT+U). The multi-k, smearing and combined variants below
+`ot-dftu` (UKS + DFT+U). The multi-k and combined variants below
 have no section; their recorded values are kept for reference. Build with
 `-DATV_BUILD_GPW=ON` (GPW needs FFTW3) in the `buildenv-gcc/2026.03-mpich`
 login environment.
 
-| Variant | Spin | k | DFT+U | Smearing | Section |
-| ------- | ---- | - | ----- | -------- | ------- |
-| [ot-minimizer-water](#ot-minimizer-water) | RKS | Γ | — | — | yes |
-| [ot-uks-o2](#ot-uks-o2) | UKS | Γ | — | — | yes |
-| [ot-dftu](#ot-dftu) | UKS | Γ | ✓ | — | yes |
-| [ot-kpoints](#ot-kpoints) | RKS | multi-k | — | — | — |
-| [ot-uks-kpoints](#ot-uks-kpoints) | UKS | multi-k | — | — | — |
-| [ot-dftu-kpoints](#ot-dftu-kpoints) | RKS | multi-k | ✓ | — | — |
-| [ot-uks-dftu](#ot-uks-dftu) | UKS | multi-k | ✓ | — | — |
-| [ot-smearing](#ot-smearing) | RKS | multi-k | — | FD | — |
-| [ot-uks-smearing](#ot-uks-smearing) | UKS | multi-k | — | FD | — |
-| [ot-dftu-smearing](#ot-dftu-smearing) | RKS | multi-k | ✓ | FD | — |
-| [ot-uks-dftu-smearing](#ot-uks-dftu-smearing) | UKS | multi-k | ✓ | FD | — |
+| Variant | Spin | k | DFT+U | Section |
+| ------- | ---- | - | ----- | ------- |
+| [ot-minimizer-water](#ot-minimizer-water) | RKS | Γ | — | yes |
+| [ot-uks-o2](#ot-uks-o2) | UKS | Γ | — | yes |
+| [ot-dftu](#ot-dftu) | UKS | Γ | ✓ | yes |
+| [ot-kpoints](#ot-kpoints) | RKS | multi-k | — | — |
+| [ot-uks-kpoints](#ot-uks-kpoints) | UKS | multi-k | — | — |
+| [ot-dftu-kpoints](#ot-dftu-kpoints) | RKS | multi-k | ✓ | — |
+| [ot-uks-dftu](#ot-uks-dftu) | UKS | multi-k | ✓ | — |
 
 Record of the comparison with the reference program: [`regressions/gpw/orbital-transformation/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/orbital-transformation).
 
@@ -65,43 +62,39 @@ g = (I - S C_0 C_0^\dagger)\,(4 H C_0);
 
 open-shell UKS uses occupation **1** per spin channel
 (\(P_\sigma = C_\sigma C_\sigma^\dagger\)) with the gradient formed per spin
-manifold (`internal/ot.h`). Under metallic smearing the active subspace is
-\(n_{\mathrm{occ}} + \max(\texttt{extra\_bands},1)\) (or the full AO spectrum,
-below) with non-uniform occupations \(f_i\) and \(P = C\,\mathrm{diag}(f)\,C^\dagger\):
+manifold (`internal/ot.h`).
 
-\[
-g = (I - S C C^\dagger)\,(2 H C f)\ \ \text{(RKS, } f_i\in[0,2]\text{)},\qquad
-g_\sigma = (I - S C_\sigma C_\sigma^\dagger)\,(H_\sigma C_\sigma f_\sigma)\ \ \text{(UKS, } f\in[0,1]\text{)}
-\]
+**Minimization.** Preconditioned Polak–Ribière+ conjugate gradients on the
+total energy, jointly over all spins and k points: \(H\) is the derivative of
+the energy, with the +U term included, so the projected gradient is exact at
+every step and its largest element decides convergence (1×10⁻⁵ Ha). One line
+search per step (`OtLineSearch`): the band energy of the fixed Hamiltonian
+gives the first trial, corrected by the ratio of the true to the band minimum in
+the last search, and a parabola through the slope and the total energy of the
+trial refines it. The preconditioners are dense and internal:
+FULL_SINGLE_INVERSE-style at Γ (the class of the twins) and \(M = H + a S\) at
+k points. Two details:
 
-(column \(i\) of \(HC\) scaled by \(f_i\); `ot_gradient_k(..., f)`).
+- Γ RKS starts with a fixed-step DIIS over the preconditioned gradients and
+  ends with Pulay mixing of \(H\).
+- The gradient also vanishes in a state that leaves a lower orbital of another
+  symmetry empty. At convergence with two spins or k points the occupied bands
+  are compared with the lowest ones of the final Hamiltonian; if they differ,
+  the minimization goes on from the lowest ones. It finds a local minimum: a
+  +U functional can have several.
 
-**Minimization.** Preconditioned conjugate gradient on the manifold. Dense
-in-tree preconditioners (internal, not public API): FULL_KINETIC \(M = T + S\)
-and FULL_SINGLE_INVERSE-style \(M = H + a S\) (the CP2K default class for gapped
-systems, used by the twins). The outer SCF rebuilds \(H\) from the collocated
-density until residual / energy criteria meet `tol`. Algorithm by combination:
-
-- Γ RKS / UKS, multi-k RKS / UKS without U: joint Polak–Ribière+ CG with Armijo
-  line search on the rebuilt total energy (one step per outer; joint over the
-  concatenated spin × k variables on multi-k UKS).
-- multi-k with integer occupations: the gradient also vanishes in a state that
-  leaves a lower orbital of another symmetry empty. At convergence the occupied
-  bands are compared with the lowest ones of the final Hamiltonian; if they
-  differ, the minimization goes on from the lowest ones.
-- multi-k with `plus_u`, integer occupations: CP2K-style OUTER_SCF — rebuild
-  every \(H_k^\sigma\) (including \(V_U^\sigma\)) from the k-summed density, then
-  a **fixed-H** OT band minimize on each local \((k,\sigma)\)
-  (`ot_minimize_fixed_k`; no Armijo one-step on this path).
-- smearing (with or without U): free-energy PR+ with Armijo over the **full**
-  AO spectrum per spin channel with fractional occupations.
-
-All routes share the energy assembly (`build_k_energy` / `build_uks_k_energy`)
-of the corresponding DIIS path.
+**Smearing.**{#smearing} OT varies orbitals that are filled or empty. With
+fractional occupations the active orbitals span the whole basis, where the
+projected gradient is zero for any density, and only the occupations are left to
+change. That is an unmixed fixed-point iteration and not a minimization, so
+`build()` throws for `set_smearing` together with
+`set_orbital_transformation(true)`. Diagonalize for a metal or a small gap
+([gpw-metallic-smearing](gpw-rks.md#gpw-metallic-smearing),
+[gpw-uks-smearing](gpw-uks.md#gpw-uks-smearing)).
 
 **DIIS twin path.** OT off (default): generalized diagonalization of
 \((H_k^\sigma,S_k)\) + density mixing (`set_mixing`, ignored with OT). For a
-gapped ground state (or the same Mermin minimum under smearing) both paths
+gapped ground state both paths
 reach the same self-consistent fixed point on identical grids; every variant
 gates \(\lvert E_{\mathrm{OT}}-E_{\mathrm{DIIS}}\rvert\).
 
@@ -129,41 +122,13 @@ variants were taken with the bare-\(\hat V\) +U scatter; the code applies the
 variational \(\tfrac12(\hat V S + S\hat V)\) form, and those values are not
 re-measured.
 
-**Metallic smearing (Mermin free energy).** With
-\(x = (\varepsilon-\mu)/\sigma\) and \(\sigma =\) `degauss` (Ry on the public
-surface, converted to Ha inside the SCF):
-
-| Kind | Spinless \(f(x)\) | Public enum |
-| ---- | ----------------- | ----------- |
-| Fixed integer | step fill of `n_occ` | `Smearing::none` |
-| Fermi–Dirac | \(1/(1+e^{x})\) → closed-shell band \(f_b\in[0,2]\) | `Smearing::fermi_dirac` |
-| Methfessel–Paxton order \(N\) | MP series of order `mp_order` | `Smearing::methfessel_paxton` |
-
-One chemical potential \(\mu\) enforces
-\(N_{\mathrm{elec}} = \sum_{k,b} w_k\, f_b(\varepsilon_{kb},\mu,\sigma) = Z_{\mathrm{val}}\cdot N_{\mathrm{atoms}}\)
-(UKS: summed over \(\alpha+\beta\) with spin-orbital fillings \(f\in[0,1]\),
-`spin_degen = 1` via the shared `cpu::pw::internal` occupation fill).
-Fermi–Dirac entropy \(s = -[f\ln f + (1-f)\ln(1-f)]\):
-
-\[
-F = E_{\mathrm{KS}} - TS,\qquad
-E_{\mathrm{entropy}} = -\sigma\sum_{\sigma kb} w_k\, s_{\sigma kb},\qquad
-\texttt{GpwResult::e\_total} = F,\quad
-\texttt{e\_entropy} = -TS,\quad
-\texttt{e\_fermi} = \mu .
-\]
-
-The orbitals span the whole basis; under UKS smearing `n_alpha` / `n_beta` only
-seed the initial density and the magnetization is free.
-
 ## Common systems
 
 **H₂ toy** (all multi-k H₂ variants): periodic cubic **8 × 8 × 8 Bohr** cell, H at
 \((L/2 \pm 0.7,\, L/2,\, L/2)\) = (3.3, 4.0, 4.0) and (4.7, 4.0, 4.0) Bohr
 (Frame in Å via `units::kBohrInAngstrom`), DZV-GTH-PADE / GTH-PADE-q1, PADE,
 **100 Ry** single density grid (`NGRIDS 1` on the twins). +U variants: H
-\(L=0\), \(U-J=4.0\) eV, `PLUS_U_METHOD MULLIKEN`. Smearing variants:
-Fermi–Dirac `degauss = 0.02` Ry (CP2K \(T_e = 3157.75\) K, `ADDED_MOS 2`), explicit \(\kappa = (1/4,0,0)\) with weight 1.
+\(L=0\), \(U-J=4.0\) eV, `PLUS_U_METHOD MULLIKEN`.
 
 ```cpp
 constexpr double b2a = units::kBohrInAngstrom;  // Frame is Å
@@ -181,44 +146,6 @@ const cpu::gpw::Kind H{molrs::Element::H,
                        cpu::gpw::GthPotential(molrs::Element::H, "GTH-PADE-q1")};
 ```
 
-**BCC Na** (OT + smearing variants): conventional cubic cell, \(a = 4.225\) Å,
-2 Na at (0,0,0) and (½,½,½) = (2.1125, 2.1125, 2.1125) Å, `DZVP-MOLOPT-SR-GTH` /
-`GTH-PBE-q9` (\(Z_{\mathrm{val}}=9\) → \(N_e=18\)), PADE, **150 Ry**,
-Monkhorst–Pack \(2\times2\times2\) with time-reversal fold, Fermi–Dirac
-`degauss = 0.02` Ry, `tol=1e-6`, `eps_default=1e-7`,
-a DIIS history of 6, mixing 0.4, OT `max_iter=200` (DIIS 120). CP2K 2026.1 DIIS +
-FERMI_DIRAC twin (`na_ot_fermi_dirac.inp`; ADDED_MOS 4, \(T_e = 3157.75\) K):
-example \(E_{\mathrm{tot}}\) **−92.76593904 Ha** (not an ATV pin), wall
-**~89.5** s — same system class as
-[gpw-metallic-smearing](gpw-rks.md#gpw-metallic-smearing) /
-[gpw-uks-smearing](gpw-uks.md#gpw-uks-smearing). Grid / `EPS_DEFAULT` /
-rel-cutoff defaults leave a ~0.6 Ha class offset, so the absolute free energy is
-not a gate.
-
-```cpp
-const double a = 4.225; // Å
-const double frac[2][3] = {{0.0, 0.0, 0.0}, {0.5, 0.5, 0.5}};
-cpu::Frame frame(2);
-for (int i = 0; i < 2; ++i) {
-    frame.span(kAtom_atomic_number)[i] = 11;
-    frame.span(kAtom_x)[i] = frac[i][0] * a;
-    frame.span(kAtom_y)[i] = frac[i][1] * a;
-    frame.span(kAtom_z)[i] = frac[i][2] * a;
-}
-frame.box = cpu::Box::cubic(a);
-GpwDft m{{cpu::gpw::Kind{molrs::Element::Na,
-                         cpu::gpw::GaussianBasis(molrs::Element::Na, "DZVP-MOLOPT-SR-GTH"),
-                         cpu::gpw::GthPotential(molrs::Element::Na, "GTH-PBE-q9")}},
-         150.0, cpu::xc::XCType::PADE};
-m.set_max_iter(200);
-m.set_convergence(1e-6);
-m.set_eps_default(1e-7);
-m.set_mixing(0.4);
-m.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});
-m.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.02);  // Ry
-m.set_orbital_transformation(true);
-```
-
 ## Oracle
 
 Offline **CP2K 2026.1** (`cp2k.psmp`), never live from ctest; inputs under
@@ -226,9 +153,9 @@ Offline **CP2K 2026.1** (`cp2k.psmp`), never live from ctest; inputs under
 `MINIMIZER DIIS`, `PRECONDITIONER FULL_SINGLE_INVERSE`, `OUTER_SCF`). CP2K
 2026.1 hard-aborts OT with k-points (`OT not possible with kpoint
 calculations`, `qs_scf_initialization.F`) and its OT keeps fixed integer
-occupations (no OT+SMEAR). The multi-k and smearing variants are therefore
+occupations (no OT+SMEAR). The multi-k variants are therefore
 gated by in-tree identities (OT ≡ DIIS, complex \(k=\Gamma\) ≡ real Γ, U
-activation, electron count) plus a frozen ATV absolute (1×10⁻³ Ha); their CP2K
+activation) plus a frozen ATV absolute (1×10⁻³ Ha); their CP2K
 inputs are DIIS / DIAGONALIZATION twins of the same fixed point, never a fair OT
 wall, so those variants are `perf_exempt` unless a DIIS-class wall is quoted.
 Fair walls report the **OT-only** time: the regression binaries also run the DIIS
@@ -242,12 +169,11 @@ baseline (host, binary provenance, timer convention) is
   small-system ratios do not forecast it. No MPI multi-rank OT scaling gate.
 - Forces / stress / BOMD under OT are not acceptance pins here.
 - The PW backend has no OT switch (`docs/roadmap/dft.md` OT column: GPW ✓,
-  PW ○, CUDA ○); no CUDA GPW OT / DFT+U / smear.
-- No ROKS / spin projection; no cold / Marzari–Vanderbilt smearing enum; no
-  non-collinear / SOC. Liechtenstein full \(U,J\) and GAPW / PAW projectors are
+  PW ○, CUDA ○); no CUDA GPW OT / DFT+U.
+- No ROKS / spin projection; no non-collinear / SOC. Liechtenstein full \(U,J\) and GAPW / PAW projectors are
   out of scope.
 - Γ pins are energy-class (milli-Ha) against CP2K multigrid (`NGRIDS 4` /
-  `REL_CUTOFF 40`) from ATV's single density grid; H₂ / Na microcases are
+  `REL_CUTOFF 40`) from ATV's single density grid; H₂ microcases are
   numerical fixtures, not chemistry claims.
 
 ## References
@@ -262,12 +188,9 @@ baseline (host, binary provenance, timer convention) is
 - P.-O. Löwdin, *Phys. Rev.* **97**, 1509 (1955) — \(\langle S^2\rangle\) of unrestricted determinants
 - S. L. Dudarev et al., *Phys. Rev. B* **57**, 1505 (1998) — simplified \(U\);
   V. I. Anisimov, J. Zaanen, O. K. Andersen, *Phys. Rev. B* **44**, 943 (1991) — DFT+U
-- N. D. Mermin, *Phys. Rev.* **137**, A1441 (1965) — finite-\(T\) free energy;
-  Methfessel & Paxton, *Phys. Rev. B* **40**, 3616 (1989)
 - Related: DIIS UKS [gpw-uks-o2-gamma](gpw-uks.md#gpw-uks-o2-gamma); DIIS +U
   [gpw-dftu-nio](gpw-dft-plus-u.md#gpw-dftu-nio); multi-k UKS
-  [gpw-kpoints-uks](gpw-uks.md#gpw-kpoints-uks); PW metallic smearing
-  [pw-smearing-al](pw-smearing.md#pw-smearing-al); narrative
+  [gpw-kpoints-uks](gpw-uks.md#gpw-kpoints-uks); narrative
   [Ch. 9 GPW](../ch09-gpw.md); roadmap [`docs/roadmap/dft.md`](../../roadmap/dft.md) §10
 
 ## ot-minimizer-water — Γ RKS OT, isolated H₂O / PBE {#ot-minimizer-water}
@@ -298,8 +221,9 @@ const bool ok = eval.last_result().converged;
 ```
 
 The regression uses `250` Ry (budget); the tutorial class in
-`examples/cpp/10_gpw.cpp` is `400` Ry. No unit test in the tree covers OT
-(fixed-H OT, mini-H₂ OT≈DIIS, member toggle).
+`examples/cpp/10_gpw.cpp` is `400` Ry. The unit tests
+(`tests/cpu/gpw/test_gpw.cpp`) compare OT with diagonalization for triplet O₂
+with and without +U.
 
 ### Validation (vs CP2K)
 
@@ -495,8 +419,8 @@ parity, or sparse OT.
 ## ot-dftu-kpoints — Multi-k RKS OT + DFT+U, H₂ toy {#ot-dftu-kpoints}
 
 
-Complex multi-k OT with Dudarev DFT+U — integer occupations, OUTER_SCF +
-fixed-H OT per \(k\) (**Common method**). Neither Γ-only OT+U
+Complex multi-k OT with Dudarev DFT+U: the joint minimization of the total
+energy with \(E_U\) included (**Common method**). Neither Γ-only OT+U
 ([ot-dftu](#ot-dftu)) nor multi-k DIIS+U
 ([gpw-dftu-kpoints](gpw-dft-plus-u.md#gpw-dftu-kpoints)) covers it alone. The
 CP2K input `h2_ot_dftu_kpoints.inp` is the DIAGONALIZATION + DIRECT_P_MIXING
@@ -540,59 +464,16 @@ ATV wall for A1–A3 (Release) ≈ **15–25** s.
 ### Limitations
 
 - Toy H \(L=0\) U on DZV PADE — an SCF-combo fixture, not a correlated-solid pin.
-- Multi-k UKS OT+U is [ot-uks-dftu](#ot-uks-dftu); with smearing,
-  [ot-dftu-smearing](#ot-dftu-smearing).
-
-## ot-dftu-smearing — Multi-k RKS OT + DFT+U + Fermi–Dirac, H₂ toy {#ot-dftu-smearing}
-
-
-Closed-shell multi-k OT + Dudarev DFT+U + Fermi–Dirac occupations (Mermin free
-energy): free-energy PR+ Armijo OT on the full AO spectrum with fractional
-\(f\), \(V_U\) folded into each \(H_k\) via `build_k_energy`. Same fixed point as
-multi-k DIIS + U + FD on identical grids. One explicit general
-\(\kappa = (1/4,0,0)\), periodic cell (not MT). CP2K twin: multi-k DIIS +
-FERMI_DIRAC + PLUS_U (`&DIAGONALIZATION` + `&SMEAR METHOD FERMI_DIRAC` +
-`ADDED_MOS 2`). **`perf_exempt`**.
-
-```cpp
-// H2 toy (Common systems)
-GpwDft m{{H}, 100.0, cpu::xc::XCType::PADE};
-m.set_max_iter(220);
-m.set_convergence(1e-7);
-m.set_mixing(0.35);
-m.set_k_points(ATV::electronic::KPointList{{{0.25, 0.0, 0.0}}, {1.0}});
-m.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.02);  // Ry (CP2K Te ≈ 3157.75 K)
-m.set_plus_u({{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0}});
-m.set_orbital_transformation(true);
-m.build(frame);
-const GpwResult& r = m.calc_energy(frame);   // r.e_total = F; r.e_dftu, r.e_fermi, r.e_entropy; r.n_elec_occ ≈ 2
-```
-
-### Recorded validation
-
-SCF `tol=1e-7`, `max_iter` 160–220, mix 0.35 (DIIS twin).
-
-| Quantity | Atomiverse | Twin / notes | Tol | Gate |
-| -------- | ---------: | ------------ | --- | ---- |
-| \(F_{\mathrm{OT}}\) (U=4, FD) | **−1.081998158198 Ha** | frozen ATV absolute | \(10^{-3}\) Ha | A6 |
-| \(F_{\mathrm{DIIS}}\) same | −1.081997918765 Ha | same grids as OT | — | A1 |
-| \(\lvert F_{\mathrm{OT}}-F_{\mathrm{DIIS}}\rvert\) | **2.4×10⁻⁷ Ha** | fixed-point parity | \(\le 10^{-4}\) Ha | A2 |
-| \(E_U\) (OT) | ≈ −8.57×10⁻⁴ Ha | non-trivial; OT vs DIIS \(E_U\) | \(\le 10^{-3}\) Ha | A3 |
-| \(N_e=\sum w f\) | **2.0** | valence count | \(10^{-5}\) | A4 |
-| \(F(U=0)\) OT+FD | −1.108020857737 Ha | activation baseline | — | A5 |
-| \(\lvert F(U)-F(0)\rvert\) | ≈ **0.026 Ha** | U activation floor | \(\ge 10^{-4}\) Ha | A5 |
-| OT / DIIS iters | 11 / 42 | diagnostic | — | — |
-
-Walls: OT-only **~0.169** s (Release, OMP=4); full check A0–A7 **≈ 0.4** s.
+- Multi-k UKS OT+U is [ot-uks-dftu](#ot-uks-dftu).
 
 ## ot-kpoints — Multi-k RKS OT, compact H₂ {#ot-kpoints}
 
 
 Closed-shell multi-k OT on complex Bloch \(C_k\) (\(C_k^\dagger S_k C_k = I\)
-per \(k\), Hermitian \(H_k,S_k\), k-summed density, joint CG + Armijo). Multi-k OT
+per \(k\), Hermitian \(H_k,S_k\), k-summed density, joint CG). Multi-k OT
 energy vs in-tree multi-k DIIS on identical grids, plus a frozen ATV absolute.
 The CP2K OT+KPOINTS input ships but cannot run on 2026.1; fair wall
-**`perf_exempt`**. With U, smearing or UKS see the sibling variants.
+**`perf_exempt`**. With U or UKS see the sibling variants.
 
 ```cpp
 // H2 toy (Common systems); explicit single k = (1/4, 0, 0) — CP2K GENERAL twin
@@ -629,56 +510,11 @@ SCF `max_iter` up to 200, `tol=1e-8`. CP2K OT settings in the shipped input:
 recorded check runs several OT+DIIS constructions (A1–A5) and is not a
 single-path fair twin.
 
-## ot-smearing — Multi-k RKS OT + Fermi–Dirac, BCC Na {#ot-smearing}
-
-
-OT with metallic occupations on multi-k closed-shell RKS: the manifold grows
-to \(n_{\mathrm{occ}} + \max(\texttt{extra\_bands},1)\), occupations are FD/MP
-(shared with the PW path) and the projected gradient uses non-uniform band
-occupations (**Common method**). Gate: free energy OT+FD ≡ DIIS+FD, \(N_e=18\),
-frozen \(F\). The CP2K twin is DIIS + FERMI_DIRAC (stock CP2K OT does not combine
-with SMEAR). Fair OT-only wall ratio \(r \approx 0.20\) (≤10×).
-
-```cpp
-// BCC Na (Common systems)
-// r.e_total = F; r.e_fermi [Ha]; r.n_elec_occ ≈ 18; r.e_entropy (−TS); r.n_kpts > 1
-```
-
-DIIS twin: same members with OT off.
-
-### Recorded validation
-
-| Quantity | Atomiverse | Tol | Notes |
-| -------- | ---------: | --- | ----- |
-| Free energy \(F\) (OT) | **−92.1263304935 Ha** | **\(10^{-3}\) Ha** | frozen ATV absolute (A5) |
-| Free energy \(F\) (DIIS twin) | −92.1263306084 Ha | — | same grids |
-| \(\lvert F_{\mathrm{OT}}-F_{\mathrm{DIIS}}\rvert\) | **1.15×10⁻⁷ Ha** | ≤ \(10^{-4}\) Ha | identity (A3) |
-| \(N_{\mathrm{occ}}=\sum w f\) | **18.0** | \(10^{-5}\) | valence count (A4) |
-| OT iters | 12 | — | diagnostic |
-
-Further gates: A1 `build` accepts RKS OT + FD; A2 OT+FD converges with finite
-\(E_F\), entropy and multi-k active.
-
-### Performance
-
-Cutoff 150 Ry, PADE, multi-k \(2^3\), single rank, `OMP_NUM_THREADS=4`.
-
-| Twin | Wall [s] | \(r\) | ≤10× | Caveat |
-| ---- | -------: | ----: | ---- | ------ |
-| CP2K DIIS+FD (`na_ot_fermi_dirac.inp`) | **~89.5** | — | — | DIIS+SMEAR, not OT+SMEAR |
-| ATV OT+FD only (fair) | **~18.2** | **~0.20** | ✓ | primary ratio |
-
-\(r \approx 18.2 / 89.5 \approx 0.20 \ll 10\) — dual-gate throughput against a
-DIIS twin, not a same-algorithm OT race. Methfessel–Paxton is available via the
-members and unit tests; the recorded gate is Fermi–Dirac.
-
 ## ot-uks-dftu — Multi-k UKS OT + DFT+U, high-spin H₂ {#ot-uks-dftu}
 
 
-Multi-k collinear UKS OT with Dudarev DFT+U (integer occupations): OT applied
-per \((k,\sigma)\) with OUTER_SCF + fixed-H OT (`ot_minimize_fixed_k`); without
-`plus_u`, multi-k UKS OT uses the dual-spin loop of
-[ot-uks-kpoints](#ot-uks-kpoints). High-spin H₂ (\(N_\alpha=2\), \(N_\beta=0\),
+Multi-k collinear UKS OT with Dudarev DFT+U: the dual-spin loop of
+[ot-uks-kpoints](#ot-uks-kpoints) with \(E_U\) in the energy. High-spin H₂ (\(N_\alpha=2\), \(N_\beta=0\),
 two valence e⁻ on GTH-q1 H). CP2K twin: multi-k UKS DIAGONALIZATION +
 DIRECT_P_MIXING ALPHA 0.35 + PLUS_U (fixed-point documentation only).
 **`perf_exempt`**.
@@ -718,58 +554,12 @@ A3 MP **2×1×1** with time reversal. ATV: `tol=1e-7`, `max_iter=200`.
 
 ATV wall (A1–A3, OMP=8, Release) **≈ 0.48 s**.
 
-## ot-uks-dftu-smearing — Multi-k UKS OT + DFT+U + Fermi–Dirac, H₂ toy {#ot-uks-dftu-smearing}
-
-
-The full stack on multi-k collinear UKS: OT, Dudarev DFT+U and Fermi–Dirac
-occupations. The U + smear path uses free-energy PR+ Armijo OT on the full AO
-spectrum per spin with one \(\mu\) over \(\alpha+\beta\) (\(f_\sigma\in[0,1]\)) and
-\(V_U^\sigma\) folded into \(H_k^\sigma\) (`build_uks_k_energy`). Equal-spin seed
-(\(n_\alpha=n_\beta=1\), CP2K `MULTIPLICITY 1`) keeps DIIS and free-energy OT on
-the same Mermin minimum; a high-spin integer seed (\(n_\alpha=2\), \(n_\beta=0\))
-can leave DIIS metastable while OT finds the lower closed-shell-like minimum.
-CP2K twin: multi-k UKS DIIS + FERMI_DIRAC + PLUS_U (`DIAGONALIZATION` +
-`DIRECT_P_MIXING` ALPHA 0.35); `&OT` under the same setup aborts.
-**`perf_exempt`**.
-
-```cpp
-// H2 toy (Common systems)
-GpwDft m{{H}, 100.0, cpu::xc::XCType::PADE};
-m.set_spin(1, 1);  // equal-spin seed under FD
-m.set_max_iter(220);
-m.set_convergence(1e-7);
-m.set_mixing(0.35);
-m.set_k_points(ATV::electronic::KPointList{{{0.25, 0.0, 0.0}}, {1.0}});
-m.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.02);  // Ry
-m.set_plus_u({{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0}});
-m.set_orbital_transformation(true);
-m.build(frame);
-const GpwResult& r = m.calc_energy(frame);   // r.e_total = F; r.e_dftu; r.n_elec_occ ≈ 2
-```
-
-### Recorded validation
-
-ATV: `tol=1e-7`, `max_iter=160` (DIIS) / `220` (OT), mix 0.35; gates A0–A6.
-
-| Quantity | Atomiverse | Tol | Notes |
-| -------- | ---------: | --- | ----- |
-| \(F_{\mathrm{OT}}\) (U=4, FD) [Ha] | **−1.081998158198** | **1×10⁻³** (A6 frozen) | primary absolute |
-| \(F_{\mathrm{DIIS}}\) same [Ha] | −1.081997968639 | — | same grids |
-| \(\lvert F_{\mathrm{OT}}-F_{\mathrm{DIIS}}\rvert\) | **1.9×10⁻⁷** | ≤ **1×10⁻⁴** (A2) | decisive fixed point |
-| \(E_U\) (OT) [Ha] | ≈ −8.57×10⁻⁴ | non-trivial; OT vs DIIS ≤ 1×10⁻³ (A3) | `r.e_dftu` |
-| \(N_e\) | **2.0** | 1×10⁻⁵ (A4) | valence count |
-| \(F(U=0)\) OT+FD [Ha] | −1.108020857737 | — | activation baseline |
-| \(\lvert F(U)-F(0)\rvert\) | ≈ 0.026 | ≥ **1×10⁻⁴** (A5) | U activation floor |
-| OT / DIIS iters | 11 / 43 | converged (A1) | |
-
-OT-only wall ≈ **0.325** s (OMP=4, Release), indicative only.
-
 ## ot-uks-kpoints — Multi-k UKS OT, high-spin H₂ {#ot-uks-kpoints}
 
 
 Multi-k collinear UKS OT on the complex Bloch path with dual spin manifolds
-(occupation 1 per spin; joint PR+ CG over spin × k with Armijo on the rebuilt
-total energy), between multi-k RKS OT ([ot-kpoints](#ot-kpoints)) and Γ UKS OT
+(occupation 1 per spin; joint PR+ CG over spin × k on the total
+energy), between multi-k RKS OT ([ot-kpoints](#ot-kpoints)) and Γ UKS OT
 ([ot-uks-o2](#ot-uks-o2)). Gates: OT ≡ DIIS, real Γ ≡ k-path Γ, frozen ATV
 absolute. The CP2K input documents a DIAG multi-k UKS twin only.
 **`perf_exempt`**.
@@ -806,42 +596,3 @@ Compact high-spin H₂ multi-k UKS DIAG on CP2K does not converge reliably
 class as [gpw-kpoints-uks](gpw-uks.md#gpw-kpoints-uks); multi-k UKS forces and
 stress are [gpw-kpoint-uks-forces](gpw-uks.md#gpw-kpoint-uks-forces) /
 [gpw-kpoint-uks-stress](gpw-uks.md#gpw-kpoint-uks-stress) (DIIS).
-
-## ot-uks-smearing — Multi-k UKS OT + Fermi–Dirac, BCC Na {#ot-uks-smearing}
-
-
-Collinear UKS OT with Fermi–Dirac occupations on a multi-k mesh: fractional
-spin-orbital \(f_{\sigma kb}\in[0,1]\), one \(\mu\), Mermin free energy, OT
-manifold expanded to the full independent AO spectrum. Seed integers
-\(n_\alpha=10\), \(n_\beta=8\) set the cold-start ferro density only; BCC Na is
-non-magnetic and the seed collapses under smear (residual magnetization is not
-an observable here). Gate: OT+FD ≡ DIIS+FD, \(N_e=18\), frozen \(F\). CP2K twin:
-DIIS + LSD + FERMI_DIRAC. Fair OT-only wall ratio \(r \approx 0.12\) (OMP=4).
-
-```cpp
-// BCC Na (Common systems), UKS seed
-m.set_spin(10, 8);  // ferro seed; free under smear
-// r.e_total = F; r.e_fermi [Ha]; r.n_elec_occ ≈ 18; r.e_entropy
-```
-
-### Recorded validation
-
-| Quantity | Atomiverse | Tol | Notes |
-| -------- | ---------: | --- | ----- |
-| \(F\) OT [Ha] | **−92.1263304935** | \(10^{-3}\) Ha | frozen ATV absolute (A5) |
-| \(F\) DIIS twin (ATV) [Ha] | −92.1263306080 | — | same grids |
-| \(\lvert F_{\mathrm{OT}}-F_{\mathrm{DIIS}}\rvert\) | **1.15×10⁻⁷** | ≤ \(10^{-4}\) (A3) | identity |
-| \(N_{\mathrm{occ}}\) | **18.0** | \(10^{-5}\) (A4) | electron count |
-| OT iters | 12 | — | |
-
-Further gates: A1 `build` accepts UKS OT + FD; A2 OT+FD and DIIS+FD converge
-with multi-k active; A6 finite \(E_F\) and entropy term.
-
-### Performance
-
-Cutoff 150 Ry, PADE, multi-k \(2^3\), single rank, `OMP_NUM_THREADS=4`.
-
-| Twin | Wall [s] | \(r\) | ≤10× | Caveat |
-| ---- | -------: | ----: | ---- | ------ |
-| CP2K DIIS+LSD+FD twin | **~89.5** | — | — | no OT+kpoints twin exists |
-| ATV OT+FD only | **~10.3** | **~0.115** | ✓ | fair OT-only wall |

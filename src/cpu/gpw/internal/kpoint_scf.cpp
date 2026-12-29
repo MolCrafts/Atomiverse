@@ -278,15 +278,13 @@ class KpointScf
     double residual_norm_();
     void diagonalize_();
     void update_density_();
-    void minimize_plus_u_(const OtDrive& ot);
     void minimize_(const OtDrive& ot);
-    void refresh_occupations_();
     bool move_to_lowest_orbitals_();
     void density_of_orbitals_();
     OtResidual measure_gradient_(int iter);
     void search_direction_();
-    [[nodiscard]] double trial_step_() const;
-    void line_search_(double step);
+    [[nodiscard]] double band_step_() const;
+    void line_search_();
 
     void store_mesh_();
     void store_orbitals_();
@@ -310,7 +308,6 @@ class KpointScf
     BlochMatrices T_;
     BlochMatrices V_pseudo_;
     std::vector<KOrth> orth_;
-    int min_rank_ = 0; ///< Fewest independent basis directions of any k point.
 
     bool smear_;
     double width_ha_;
@@ -325,7 +322,7 @@ class KpointScf
 
     SpinMatrices P_;
     SpinMatrices H_;
-    SpinMatrices C_; ///< All orbitals while mixing, the active ones in OT.
+    SpinMatrices C_; ///< All orbitals while mixing, the occupied ones in OT.
     SpinBands occupations_;
 
     // Mixing.
@@ -334,7 +331,6 @@ class KpointScf
     SpinBands energies_;
 
     // Orbital transformation.
-    int n_active_[2] = {0, 0};
     SpinMatrices gradient_;
     SpinMatrices preconditioned_;
     SpinMatrices previous_preconditioned_;
@@ -344,6 +340,7 @@ class KpointScf
     double stationary_energy_ = std::numeric_limits<double>::infinity(); ///< Lowest one that was left [Ha].
     bool hamiltonian_is_current_ = false;
     double slope_ = 0.0;
+    OtLineSearch steps_;
     double e_total_ = 0.0;
     double e_previous_ = 0.0;
 
@@ -395,10 +392,6 @@ GpwResult KpointScf::run(const BlochGuess& guess, const ScfDrive& scf, const OtD
     if (!cfg_.use_ot())
     {
         mix_densities_(scf);
-    }
-    else if (!shells_.empty() && !smear_)
-    {
-        minimize_plus_u_(ot);
     }
     else
     {
@@ -452,12 +445,10 @@ void KpointScf::orthogonalize_basis_()
 {
     const int needed = std::max(n_occ_[0], n_occ_[1]);
     orth_.reserve(S_.size());
-    min_rank_ = nb_;
     for (std::size_t k = 0; k < S_.size(); ++k)
     {
         orth_.emplace_back(S_[k], cfg_.lindep_threshold());
         const int rank = static_cast<int>(orth_.back().X.shape(1));
-        min_rank_ = std::min(min_rank_, rank);
         if (needed > rank)
         {
             throw std::runtime_error("GPW k points: " + std::to_string(needed) + " occupied orbitals exceed the " +
@@ -641,22 +632,19 @@ void KpointScf::start_(const BlochGuess& guess)
 {
     if (cfg_.use_ot())
     {
-        // Smeared orbitals span the whole basis, so that the minimum is the
-        // one of a full diagonalization.
         for (int s = 0; s < spins_; ++s)
         {
-            n_active_[s] = smear_ ? min_rank_ : n_occ_[s];
             for (auto& f : occupations_[s])
-                f.assign(static_cast<std::size_t>(n_active_[s]), degeneracy_);
+                f.assign(static_cast<std::size_t>(n_occ_[s]), degeneracy_);
         }
-        if (std::max(n_active_[0], n_active_[1]) < 1)
+        if (std::max(n_occ_[0], n_occ_[1]) < 1)
             throw std::runtime_error("GPW k points: the orbital transformation needs at least one orbital");
     }
-    if (guess.P != nullptr && !(cfg_.use_ot() && smear_))
+    if (guess.P != nullptr)
     {
         start_from_(guess);
     }
-    else if (smear_ && !cfg_.use_ot() && spins_ == 1)
+    else if (smear_ && spins_ == 1)
     {
         start_thermal_();
     }
@@ -689,7 +677,7 @@ void KpointScf::start_cold_()
         {
             P_[s][ik] = filled_density_(C, s);
             if (cfg_.use_ot())
-                C_[s][ik] = orthonormal(columns(C, 0, static_cast<std::size_t>(n_active_[s])), S_[ik]);
+                C_[s][ik] = orthonormal(columns(C, 0, static_cast<std::size_t>(n_occ_[s])), S_[ik]);
         }
     });
 }
@@ -830,48 +818,7 @@ void KpointScf::update_density_()
 
 // ── Orbital transformation ──────────────────────────────────────────────────
 
-/// Integer occupations with +U: minimize the band energy of a fixed
-/// Hamiltonian, then rebuild it. The gradient of the total energy is not the
-/// one of a fixed Hamiltonian here, which stalls a joint line search.
-void KpointScf::minimize_plus_u_(const OtDrive& ot)
-{
-    constexpr double kInnerTolerance = 1e-7;
-    constexpr int kInnerSteps = 80;
-    ot(
-        [&](int iter) -> OtResidual {
-            density_of_orbitals_();
-            e_total_ = build_hamiltonian_(P_);
-            res_.iters = iter + 1;
-            res_.e_total = e_total_;
-            const double change = std::abs(e_total_ - e_previous_);
-            if (trace_)
-            {
-                std::fprintf(stderr, "[gpw k OT+U %2d] E=%.8f  U=%.4f  dE=%.2e (nk=%d spins=%d)\n", iter, e_total_,
-                             res_.e_dftu, change, nk_, spins_);
-            }
-            // The inner solves have their own limit; the energy decides.
-            return {change, std::numeric_limits<double>::infinity()};
-        },
-        [&](int /*iter*/) {
-            e_previous_ = e_total_;
-            for (int ik = ranks_.rank; ik < nk_; ik += ranks_.nprocs)
-            {
-                for (int s = 0; s < spins_; ++s)
-                {
-                    if (n_active_[s] > 0)
-                    {
-                        C_[s][ik] =
-                            ot_minimize_fixed_k(H_[s][ik], S_[ik], T_[ik], C_[s][ik], kInnerTolerance, kInnerSteps).C;
-                    }
-                }
-            }
-            density_of_orbitals_();
-            return false;
-        },
-        res_);
-}
-
-/// Minimize the total (free) energy with one conjugate-gradient step for all
+/// Minimize the total energy with one conjugate-gradient step for all
 /// k points and spins per iteration.
 void KpointScf::minimize_(const OtDrive& ot)
 {
@@ -881,7 +828,7 @@ void KpointScf::minimize_(const OtDrive& ot)
        [&](int /*iter*/) {
            e_previous_ = e_total_;
            search_direction_();
-           line_search_(trial_step_());
+           line_search_();
            return false;
        },
        res_);
@@ -894,29 +841,6 @@ void KpointScf::density_of_orbitals_()
         for (int s = 0; s < spins_; ++s)
             P_[s][ik] = occupied_density_k(C_[s][ik], occupations_[s][ik]);
     }
-}
-
-/// Fill the eigenvectors of the Hamiltonian within the space of the orbitals
-/// anew when the occupations are smeared. Equal occupations do not depend on
-/// the choice of orbitals in that space.
-void KpointScf::refresh_occupations_()
-{
-    if (!smear_)
-        return;
-    SpinBands energies(H_.size(), std::vector<std::vector<double>>(static_cast<std::size_t>(nk_)));
-    for (int s = 0; s < spins_; ++s)
-    {
-        for (int ik = ranks_.rank; ik < nk_; ik += ranks_.nprocs)
-        {
-            // The conjugate directions belong to these orbitals.
-            std::vector<CplxMatrix*> attached;
-            if (has_direction_ && n_active_[s] > 0)
-                attached = {&direction_[s][ik], &previous_preconditioned_[s][ik]};
-            energies[s][ik] = diagonalize_subspace_k(C_[s][ik], H_[s][ik], S_[ik], attached);
-        }
-        ranks_.share(energies[s], static_cast<std::size_t>(n_active_[s]));
-    }
-    occupations_ = fill_(energies);
 }
 
 /// The gradient also vanishes when a lower orbital is empty that symmetry
@@ -933,7 +857,7 @@ bool KpointScf::move_to_lowest_orbitals_()
     {
         for (int s = 0; s < spins_; ++s)
         {
-            const auto n = static_cast<std::size_t>(n_active_[s]);
+            const auto n = static_cast<std::size_t>(n_occ_[s]);
             if (n == 0)
                 continue;
             const auto [energies, C] = diagonalize_k(H_[s][ik], orth_[ik]);
@@ -953,7 +877,7 @@ bool KpointScf::move_to_lowest_orbitals_()
     stationary_energy_ = e_total_;
     for (int s = 0; s < spins_; ++s)
     {
-        if (n_active_[s] > 0)
+        if (n_occ_[s] > 0)
             C_[s] = std::move(lowest[s]);
     }
     hamiltonian_is_current_ = false;
@@ -967,12 +891,6 @@ OtResidual KpointScf::measure_gradient_(int iter)
     // The accepted trial step of the previous iteration left H and the energy
     // of these orbitals.
     e_total_ = hamiltonian_is_current_ ? res_.e_total : build_hamiltonian_(P_);
-    refresh_occupations_();
-    if (smear_)
-    {
-        density_of_orbitals_();
-        e_total_ = build_hamiltonian_(P_);
-    }
     hamiltonian_is_current_ = true;
     res_.iters = iter + 1;
     res_.e_total = e_total_;
@@ -984,12 +902,11 @@ OtResidual KpointScf::measure_gradient_(int iter)
     {
         for (int s = 0; s < spins_; ++s)
         {
-            if (n_active_[s] == 0)
+            if (n_occ_[s] == 0)
                 continue;
             const CplxMatrix& C = C_[s][ik];
             CplxMatrix& g = gradient_[s][ik];
-            g = smear_ ? linalg::band_gradient_k(H_[s][ik], S_[ik], C, occupations_[s][ik])
-                       : linalg::band_gradient_k(H_[s][ik], S_[ik], C, degeneracy_);
+            g = linalg::band_gradient_k(H_[s][ik], S_[ik], C, degeneracy_);
             largest = std::max(largest, max_abs(g));
             const OtPrecondSingleInverseK inverse(H_[s][ik], S_[ik], C);
             preconditioned_[s][ik] = linalg::s_tangent_k(C, S_[ik], inverse.apply(g));
@@ -999,20 +916,15 @@ OtResidual KpointScf::measure_gradient_(int iter)
     if (trace_)
     {
         std::fprintf(stderr,
-                     "[gpw k OT %2d] E=%.8f  T=%.4f loc=%.4f es=%.4f xc=%.4f  dE=%.2e gnorm=%.2e mu=%.6f (nk=%d "
+                     "[gpw k OT %2d] E=%.8f  T=%.4f loc=%.4f es=%.4f xc=%.4f  dE=%.2e gnorm=%.2e (nk=%d "
                      "orbitals=%d/%d)\n",
                      iter, e_total_, res_.e_kinetic, res_.e_loc_sr, res_.e_es, res_.e_xc,
-                     std::abs(e_total_ - e_previous_), largest, fermi_, nk_, n_active_[0], n_active_[1]);
+                     std::abs(e_total_ - e_previous_), largest, nk_, n_occ_[0], n_occ_[1]);
     }
-    // Fractional occupations and +U leave a floor in the projected gradient
-    // while the energy is stable; after some steps the energy alone decides.
-    const bool soft = smear_ || !shells_.empty();
-    if (soft && iter > 15)
-        return {largest, std::numeric_limits<double>::infinity()};
-    const double limit = soft ? 5e-4 : 1e-5;
-    if (!smear_ && largest < limit && move_to_lowest_orbitals_())
+    constexpr double kGradientLimit = 1e-5; // [Ha]
+    if (largest < kGradientLimit && move_to_lowest_orbitals_())
         return measure_gradient_(iter);
-    return {largest, limit};
+    return {largest, kGradientLimit};
 }
 
 /// Polak-Ribière direction for all k points and spins together.
@@ -1023,7 +935,7 @@ void KpointScf::search_direction_()
     {
         for (int s = 0; s < spins_; ++s)
         {
-            if (n_active_[s] == 0)
+            if (n_occ_[s] == 0)
                 continue;
             const CplxMatrix& g = gradient_[s][ik];
             const CplxMatrix& z = preconditioned_[s][ik];
@@ -1042,7 +954,7 @@ void KpointScf::search_direction_()
     {
         for (int s = 0; s < spins_; ++s)
         {
-            if (n_active_[s] == 0)
+            if (n_occ_[s] == 0)
                 continue;
             const CplxMatrix& g = gradient_[s][ik];
             CplxMatrix& z = preconditioned_[s][ik];
@@ -1063,14 +975,14 @@ void KpointScf::search_direction_()
 }
 
 /// Minimum of the parabola through the band energy of the fixed Hamiltonians.
-double KpointScf::trial_step_() const
+double KpointScf::band_step_() const
 {
     double band[2] = {0.0, 0.0}; // at the orbitals, after a full step
     for (int ik = ranks_.rank; ik < nk_; ik += ranks_.nprocs)
     {
         for (int s = 0; s < spins_; ++s)
         {
-            if (n_active_[s] == 0)
+            if (n_occ_[s] == 0)
                 continue;
             const CplxMatrix& H = H_[s][ik];
             const CplxMatrix& C = C_[s][ik];
@@ -1081,26 +993,21 @@ double KpointScf::trial_step_() const
     }
     ranks_.sum(band);
     const double curvature = 2.0 * (band[1] - band[0] - slope_);
-    double step = curvature > 1e-300 ? -slope_ / curvature : 1.0;
-    if (!(step > 0.0))
-        step = 1.0;
-    return std::min(step, 2.0);
+    const double step = curvature > 1e-300 ? -slope_ / curvature : 1.0;
+    return step > 0.0 ? step : 1.0;
 }
 
-/// Shorten the step until the total energy decreases enough, then move there.
-/// The last trial leaves its Hamiltonians and energy in place.
-void KpointScf::line_search_(double step)
+/// Move along the direction. The last trial leaves its Hamiltonians and energy
+/// in place.
+void KpointScf::line_search_()
 {
-    constexpr double kDecrease = 1e-4;
-    constexpr int kTrials = 50;
     SpinMatrices C(C_);
-    for (int trial = 0;; ++trial)
-    {
+    e_total_ = steps_.minimize(e_total_, slope_, band_step_(), [&](double step) {
         for (int ik = ranks_.rank; ik < nk_; ik += ranks_.nprocs)
         {
             for (int s = 0; s < spins_; ++s)
             {
-                if (n_active_[s] > 0)
+                if (n_occ_[s] > 0)
                 {
                     C[s][ik] = linalg::lowdin_orthonormalize_k(
                         ot_parameterize_k(C_[s][ik], step * direction_[s][ik], S_[ik]), S_[ik]);
@@ -1108,18 +1015,10 @@ void KpointScf::line_search_(double step)
                 P_[s][ik] = occupied_density_k(C[s][ik], occupations_[s][ik]);
             }
         }
-        const double e = build_hamiltonian_(P_);
-        if (e <= e_total_ + kDecrease * step * slope_ || trial + 1 == kTrials)
-        {
-            e_total_ = e;
-            res_.e_total = e;
-            C_ = std::move(C);
-            return;
-        }
-        const double excess = e - e_total_ - slope_ * step;
-        const double shorter = excess > 1e-300 ? -slope_ * step * step / (2.0 * excess) : 0.5 * step;
-        step = std::min(std::max(shorter, 0.1 * step), 0.5 * step);
-    }
+        return build_hamiltonian_(P_);
+    });
+    res_.e_total = e_total_;
+    C_ = std::move(C);
 }
 
 // ── Result ──────────────────────────────────────────────────────────────────

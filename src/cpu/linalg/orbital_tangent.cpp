@@ -100,22 +100,6 @@ CplxMatrix band_gradient_k(const CplxMatrix& H, const CplxMatrix& S, const CplxM
     return W - c_mul(S, c_mul(C, c_dagger_mul(C, W)));
 }
 
-CplxMatrix band_gradient_k(const CplxMatrix& H, const CplxMatrix& S, const CplxMatrix& C, const std::vector<double>& f)
-{
-    const int nb = static_cast<int>(C.shape(0));
-    const int no = static_cast<int>(C.shape(1));
-    CplxMatrix HC = c_mul(H, C); // [nb x no]
-    // W[:,i] = 2 f_i (H C)[:,i]  — fractional band occupations in [0, 2].
-    for (int o = 0; o < no; ++o)
-    {
-        const double fo = (o < static_cast<int>(f.size())) ? f[static_cast<std::size_t>(o)] : 0.0;
-        const double s = 2.0 * fo;
-        for (int mu = 0; mu < nb; ++mu)
-            HC(mu, o) *= s;
-    }
-    return HC - c_mul(S, c_mul(C, c_dagger_mul(C, HC)));
-}
-
 CplxMatrix lowdin_orthonormalize_k(const CplxMatrix& C, const CplxMatrix& S)
 {
     const CplxMatrix G = c_dagger_mul(C, c_mul(S, C));
