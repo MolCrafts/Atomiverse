@@ -49,3 +49,23 @@ TEST(GFN2, LaunchRejectsChangedBasisBeforeScc)
     method.build({ctx, water});
     EXPECT_THROW(method.launch({ctx, h2, 0, 0}), std::logic_error);
 }
+
+TEST(GFN2, ConstructorRejectsChargedLattice) { EXPECT_THROW((GFN2{1, DftbBoundary::lattice}), std::invalid_argument); }
+
+TEST(GFN2, BuildRejectsSlabForLattice)
+{
+    GFN2 method(0, DftbBoundary::lattice);
+    auto frame = qm::make_water();
+    frame.box = cpu::Box(Mat3::diagonal(6., 6., 6.), {true, true, false});
+    cpu::Context context;
+    EXPECT_THROW(method.build({context, frame}), std::invalid_argument);
+}
+
+TEST(GFN2, BuildRequiresNeighborProviderForLattice)
+{
+    GFN2 method(0, DftbBoundary::lattice);
+    auto frame = qm::make_water();
+    frame.box = cpu::Box::cubic(6.);
+    cpu::Context context;
+    EXPECT_THROW(method.build({context, frame}), std::invalid_argument);
+}

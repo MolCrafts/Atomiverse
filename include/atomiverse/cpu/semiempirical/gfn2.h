@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -72,6 +73,7 @@ class GFN2 : public cpu::Semiempirical,
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
+    void destroy(const DestroyContext& ctx) override;
 
     [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
     void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
@@ -83,7 +85,7 @@ class GFN2 : public cpu::Semiempirical,
   private:
     struct SolveOut;
     struct Evaluation;
-    SolveOut solve(const LaunchContext& ctx);
+    std::shared_ptr<Evaluation> evaluation_;
 
     linalg::RealMatrix inverse_cholesky_, orbitals_, reference_fock_;
     linalg::RealVector energies_;

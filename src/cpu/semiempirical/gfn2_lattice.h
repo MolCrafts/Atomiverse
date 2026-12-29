@@ -25,8 +25,9 @@ struct Wave
 class Gfn2Lattice
 {
   public:
-    static constexpr double range = 100.;
-    explicit Gfn2Lattice(const LaunchContext& ctx);
+    static constexpr double range = 50.;
+    explicit Gfn2Lattice(const Box& box);
+    void update(const LaunchContext& ctx);
     template <class F>
     void row(int i, double cutoff, F visit) const
     {
@@ -51,16 +52,22 @@ class Gfn2Lattice
     }
     [[nodiscard]] static double weight(int i, int j) { return i == j ? 0.5 : 1.; }
     [[nodiscard]] static Wave wave(Triple g, double alpha, double volume);
+    [[nodiscard]] const auto& charge_translations() const { return charge_; }
+    [[nodiscard]] const auto& moment_translations() const { return moments_; }
+    [[nodiscard]] const auto& origins() const { return origins_; }
     [[nodiscard]] const auto& waves() const { return waves_; }
     [[nodiscard]] double alpha() const { return alpha_; }
     [[nodiscard]] double volume() const { return volume_; }
 
   private:
-    const PairList* list_;
-    const int* owners_;
-    int n_;
-    std::array<const StorageReal*, 3> xyz_;
-    double volume_, alpha_;
+    void reciprocal(const Box& box);
+    const PairList* list_ = nullptr;
+    const int* owners_ = nullptr;
+    int n_ = 0;
+    std::array<const StorageReal*, 3> xyz_{};
+    double volume_ = 0, alpha_ = 0;
+    Mat3 cell_;
     std::vector<Wave> waves_;
+    std::vector<Triple> charge_, moments_, origins_;
 };
 } // namespace ATV::cpu::semiempirical::internal

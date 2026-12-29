@@ -835,7 +835,9 @@ void atomic_c6(const ReferenceStates& refs, const std::vector<int>& Z, const std
                std::vector<std::vector<double>>& c6)
 {
     const int n = static_cast<int>(Z.size());
-    c6.assign(static_cast<std::size_t>(n), std::vector<double>(static_cast<std::size_t>(n), 0.0));
+    c6.resize(n);
+    for (auto& row : c6)
+        row.resize(n);
     for (int i = 0; i < n; ++i)
     {
         const int zi = Z[static_cast<std::size_t>(i)];
@@ -919,23 +921,7 @@ double triple_scale(int ii, int jj, int kk)
     return 0.5;     // ijj' / iji'
 }
 
-// Smooth cutoff, differentiated with respect to squared distance for the ATM
-// edge derivatives. Callers reject r² > cutoff².
-struct DispersionSwitch
-{
-    double weight;
-    double dr2;
-};
-
-DispersionSwitch dispersion_switch(double r2, double cutoff, double width)
-{
-    const double inner = cutoff - width;
-    if (width == 0 || r2 <= inner * inner)
-        return {1, 0};
-    const double r = std::sqrt(r2);
-    const double x = (cutoff - r) / width;
-    return {x * x * x * (10 + x * (-15 + 6 * x)), -15 * x * x * (1 - x) * (1 - x) / (width * r)};
-}
+using internal::dispersion_switch;
 
 struct AtmTerm
 {
@@ -1204,6 +1190,9 @@ struct ReferenceWeights
     ReferenceWeights(const ReferenceStates& refs, const std::vector<int>& Z, const std::vector<double>& cn_d,
                      const std::vector<double>& q, double ga, double gc, double wf);
 
+    void update(const ReferenceStates& refs, const std::vector<int>& Z, const std::vector<double>& cn_d,
+                const std::vector<double>& q, double ga, double gc, double wf);
+
     std::vector<std::vector<double>> gw, gwk, charge_scale, dgwk_dcn, dscale_dq;
 };
 
@@ -1218,6 +1207,13 @@ ReferenceWeights::ReferenceWeights(const ReferenceStates& refs, const std::vecto
     for (auto* rows : {&gw, &gwk, &charge_scale, &dgwk_dcn, &dscale_dq})
         rows->assign(static_cast<std::size_t>(n), std::vector<double>(static_cast<std::size_t>(mref) + 1, 0.0));
 
+    update(refs, Z, cn_d, q, ga, gc, wf);
+}
+
+void ReferenceWeights::update(const ReferenceStates& refs, const std::vector<int>& Z, const std::vector<double>& cn_d,
+                              const std::vector<double>& q, double ga, double gc, double wf)
+{
+    const int n = static_cast<int>(Z.size());
     constexpr double eps_norm = 1.0e-150;
     for (int iat = 0; iat < n; ++iat)
     {
@@ -1228,8 +1224,7 @@ ReferenceWeights::ReferenceWeights(const ReferenceStates& refs, const std::vecto
         const double cni = cn_d[static_cast<std::size_t>(iat)];
         const double qi = q[static_cast<std::size_t>(iat)];
 
-        std::vector<double> expw(static_cast<std::size_t>(nref + 1), 0.0);
-        std::vector<double> dexpw(static_cast<std::size_t>(nref + 1), 0.0);
+        std::array<double, kD4MaxRef + 1> expw{}, dexpw{};
         double norm_sum = 0.0;
         double dnorm_sum = 0.0;
         double maxcn = 0.0;
@@ -1734,7 +1729,8 @@ struct LatticeDispersion::Data
 
     explicit Data(const std::vector<int>& numbers)
         : z(numbers), refs(z, 3, 2, D4Reference::GFN2), cn(z.size()), adj(z.size()), gradients(z.size()),
-          pairs(z.size() * z.size()), weights(refs, z, cn, adj, 3, 2, 6), dgw(weights.gw)
+          pairs(z.size() * z.size()), weights(refs, z, cn, adj, 3, 2, 6), c6(z.size(), std::vector<double>(z.size())),
+          dgw(weights.gw)
     {
     }
 
@@ -1751,6 +1747,23 @@ struct LatticeDispersion::Data
 
 LatticeDispersion::LatticeDispersion(const std::vector<int>& numbers) : data_(std::make_unique<Data>(numbers)) {}
 LatticeDispersion::~LatticeDispersion() = default;
+
+void LatticeDispersion::reset(std::span<const int> species)
+{
+    auto& w = *data_;
+    if (species.size() != w.z.size())
+        throw std::logic_error("D4: atom count changed, rebuild the method");
+    for (int z : species)
+        if (z < 1 || z > kD4MaxElem || w.refs.offset[z] < 0)
+            throw std::logic_error("D4: species changed, rebuild the method");
+    std::ranges::copy(species, w.z.begin());
+    std::ranges::fill(w.cn, 0.);
+    std::ranges::fill(w.adj, 0.);
+    std::ranges::fill(w.gradients, Vector3{});
+    std::ranges::fill(w.pairs, PairResponse{});
+    w.strain = {};
+    w.atm = 0.;
+}
 
 void LatticeDispersion::count(int i, const DispersionImage& image)
 {
@@ -1789,7 +1802,7 @@ void LatticeDispersion::count(int i, const DispersionImage& image)
 void LatticeDispersion::prepare()
 {
     auto& w = *data_;
-    w.weights = ReferenceWeights(w.refs, w.z, w.cn, w.adj, 3., 2., 6.);
+    w.weights.update(w.refs, w.z, w.cn, w.adj, 3., 2., 6.);
     atomic_c6(w.refs, w.z, w.weights.gw, w.c6);
     for (auto& row : w.dgw)
         std::ranges::fill(row, 0.);

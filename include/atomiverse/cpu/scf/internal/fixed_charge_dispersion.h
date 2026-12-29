@@ -1,5 +1,6 @@
 #pragma once
 #include "atomiverse/cpu/scf/dftd4.h"
+#include <cmath>
 #include <memory>
 #include <span>
 
@@ -16,6 +17,24 @@ inline void add_dyad(std::array<double, 6>& t, const std::array<double, 3>& grad
     t[5] += 0.5 * scale * (grad[1] * r[2] + grad[2] * r[1]);
 }
 
+// Smooth cutoff, differentiated with respect to squared distance for the ATM
+// edge derivatives. Callers reject r² > cutoff².
+struct DispersionSwitch
+{
+    double weight;
+    double dr2;
+};
+
+inline DispersionSwitch dispersion_switch(double r2, double cutoff, double width)
+{
+    const double inner = cutoff - width;
+    if (width == 0 || r2 <= inner * inner)
+        return {1, 0};
+    const double r = std::sqrt(r2);
+    const double x = (cutoff - r) / width;
+    return {x * x * x * (10 + x * (-15 + 6 * x)), -15 * x * x * (1 - x) * (1 - x) / (width * r)};
+}
+
 struct DispersionImage
 {
     int atom;
@@ -30,6 +49,7 @@ class LatticeDispersion
   public:
     explicit LatticeDispersion(const std::vector<int>& numbers);
     ~LatticeDispersion();
+    void reset(std::span<const int> species);
     void count(int i, const DispersionImage& image);
     void prepare();
     void accumulate(int i, std::span<const DispersionImage> row);

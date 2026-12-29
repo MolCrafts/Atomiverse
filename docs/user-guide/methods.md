@@ -450,6 +450,9 @@ PM3, DFTB0, GFN0 and GFN1.
   GFN2 also accepts fluorine in isolated, closed-shell molecules with
   integer occupations. See the [hydrogen fluoride example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
   for energy, charges and signed forces in input order.
+  For a neutral three-dimensional periodic cell, select
+  `boundary=atv.semiempirical.DftbBoundary.lattice` and call
+  `method.calc_stress(frame)`. See the [triclinic example](../tutorial/methods/semiempirical-gfn2-xtb.md#periodic-stress).
 
 Mount an NDDO method directly in the parent phase; its SCF uses the parent's
 Runtime. Standalone `calc_energy(Frame&)` overwrites energy and charges and
