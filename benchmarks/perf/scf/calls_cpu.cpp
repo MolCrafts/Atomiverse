@@ -322,6 +322,7 @@ ATV_PERF_CASE(s, {"scf.rks-pbe0-cpu", Backend::cpu, Scope::warm_e2e, "waters", {
 }
 ATV_CALL("uks-pbe0", oxygen, 16, {
     auto ks = uks(frame, XCType::PBE0);
+    ks.set_init_guess(InitGuess::MINAO);
     ks.set_exact_exchange(0.40);
     ks.set_convergence(1e-11, 1e-8);
     return energy(std::move(ks), frame);

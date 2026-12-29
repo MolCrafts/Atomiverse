@@ -807,6 +807,7 @@ def exchange_case(request):
     if request.param == "oh":
         frame = _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0.582, 0, 0.776)])
         method = atv.scf.UKS("STO-3G", 5, 4, "PBE0", max_iter=200)
+        method.set_init_guess("minao")
         method.set_level_shift(0.5)
     else:
         frame = _h2o_pyscf_frame()
