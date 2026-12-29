@@ -188,9 +188,11 @@ Constructors
     ``n`` lowest occupied orbitals from the correlation sum.
 
 ``MP2Hessian(mp2).run(frame)``
-    Differentiate canonical all-electron RHF-MP2 forces at ±0.0001 Bohr
+    Differentiate canonical all-electron RHF-MP2 or UHF-MP2 forces at ±0.0001 Bohr
     in a Cartesian basis. Return an unweighted (3N, 3N) matrix in eV/Å²
     and write the original geometry's total energy in Frame units.
+    UHF uses fixed spin populations and seeds each displaced solve from
+    both original densities. Use unscaled molecular MP2 without fitting.
 
 ``SelectedCI(rhf)``
     Run fresh molecular RHF and one adaptive variational ground state.

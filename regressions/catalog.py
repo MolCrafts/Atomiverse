@@ -164,6 +164,16 @@ def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
 
+def ump2():
+    """All-electron doublet water cation for energy and curvature."""
+    ref = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-12, max_iter=200)
+    ref.set_init_guess("minao")
+    ref.set_convergence(1e-12, residual=1e-11)
+    ref.set_diis(6, start=1)
+    ref.set_damping(0)
+    return atv.scf.MP2(ref)
+
+
 def _vv10(frame):
     method = atv.scf.RKS("STO-3G", "WB97M", tol=1e-12)
     method.set_grid("SG1")
@@ -434,6 +444,7 @@ METHODS = [
     Method("rhf", water, evaluator(lambda: atv.scf.RHF("6-31G*", tol=1e-11)), _ISOLATED, (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("ump2", water, energy_only(lambda f: ump2().calc_energy(f).e_tot * HARTREE), frozenset({SYMMETRY}), (_HF,)),
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("d3", water_pair, classical(None, lambda: atv.scf.D3Zero()), _ISOLATED, (_HF,)),

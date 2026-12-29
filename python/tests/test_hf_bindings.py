@@ -1152,6 +1152,166 @@ def test_mp2_hessian_rejects_frozen_and_failed_reference():
         np.testing.assert_array_equal(frame["atoms"][key], values)
 
 
+# PySCF 2.15.1, Cartesian STO-3G, MINAO, symmetry off, doublets (5,4).
+# OH along z at 0.97 Å and H2O+ at water_frame() coordinates in Å.
+# UHF thresholds 1e-12 Ha / 1e-11, DIIS(12,1), no damping, 200 cycles.
+# Canonical UMP2(frozen=0), ucphf.solve(tol=1e-12). Central differences
+# of Gradients.kernel() at ±1e-4 Bohr seeded from the central spin densities.
+# Symmetrized upper triangles in Ha/Bohr² (raw max skew 2.01e-7).
+@pytest.mark.parametrize(
+    "charge, hf_energy, total, s2, upper",
+    [
+        (
+            0,
+            -74.36266919476724,
+            -74.37848003750469,
+            0.7532619423481393,
+            [
+                -0.04030029963,
+                -2.495599699e-8,
+                0.0,
+                0.04030030018,
+                2.496223681e-8,
+                0.0,
+                -0.04030033548,
+                0.0,
+                2.482340815e-8,
+                0.04030033548,
+                0.0,
+                0.7393820768,
+                0.0,
+                0.0,
+                -0.7393820768,
+                -0.04030030073,
+                -2.482964796e-8,
+                0.0,
+                -0.04030033548,
+                0.0,
+                0.7393820769,
+            ],
+        ),
+        (
+            1,
+            -74.65589871362084,
+            -74.68356403970203,
+            0.7552020403312625,
+            [
+                -0.1074039965,
+                0.0,
+                0.0,
+                0.05370209807,
+                0.0,
+                0.0,
+                0.05370209848,
+                0.0,
+                0.0,
+                1.009013376,
+                0.0,
+                0.0,
+                -0.5045066875,
+                0.4323684552,
+                0.0,
+                -0.5045066875,
+                -0.4323684552,
+                0.5931677891,
+                0.0,
+                0.3432675198,
+                -0.2965838953,
+                0.0,
+                -0.3432675198,
+                -0.2965838953,
+                -0.05939113586,
+                0.0,
+                0.0,
+                0.005688937758,
+                0.0,
+                0.0,
+                0.5381942973,
+                -0.3878179874,
+                0.0,
+                -0.03368761022,
+                0.04455046706,
+                0.2832004467,
+                0.0,
+                -0.04455046706,
+                0.01338344944,
+                -0.05939113626,
+                0.0,
+                0.0,
+                0.5381942973,
+                0.3878179874,
+                0.2832004467,
+            ],
+        ),
+    ],
+)
+def test_ump2_hessian_matches_relaxed_gradients(charge, hf_energy, total, s2, upper):
+    if charge:
+        frame = water_frame()
+        for key in ("fx", "fy", "fz"):
+            frame["atoms"].insert(key, np.full(3, 0.25))
+    else:
+        frame = diatomic_frame(0.97, element=8, mass=15.999)
+        frame["atoms"]["atomic_number"] = np.array([8, 1], dtype=np.uint32)
+        frame["atoms"]["mass"] = np.array([15.999, 1.008])
+    saved = {k: np.asarray(frame["atoms"][k]).copy() for k in ("x", "y", "z", "fx", "fy", "fz")}
+    ref = atv.scf.UHF("STO-3G", 5, 4, charge=charge, tol=1e-12, max_iter=200)
+    ref.set_init_guess("minao")
+    ref.set_convergence(1e-12, residual=1e-11)
+    ref.set_diis(6, start=1)
+    ref.set_damping(0)
+    driver = atv.scf.MP2Hessian(atv.scf.MP2(ref))
+    h = driver.run(frame)
+    n = 3 * len(saved["x"])
+    assert h.shape == (n, n) and np.isfinite(h).all()
+    np.testing.assert_array_equal(h, h.T)
+    expected = np.zeros_like(h)
+    i, j = np.triu_indices(n)
+    expected[i, j] = expected[j, i] = upper
+    scale = 27.211386245988 * 1.8897261245650618**2
+    np.testing.assert_allclose(h / scale, expected, atol=1e-5, rtol=0)
+    for key, values in saved.items():
+        np.testing.assert_array_equal(frame["atoms"][key], values)
+    assert ref.converged() and (ref.n_alpha, ref.n_beta) == (5, 4)
+    assert ref.spin_square() == pytest.approx(s2, abs=1e-7)
+    assert ref.energy() == pytest.approx(hf_energy, abs=1e-7)
+    energy = frame.meta["energy"]
+    assert energy / 27.211386245988 == pytest.approx(total, abs=1e-7)
+    assert atv.scf.UMP2(ref).calc_energy(frame).e_tot == pytest.approx(energy / 27.211386245988, abs=1e-10)
+    del ref
+    gc.collect()
+    frame["atoms"]["z"] = saved["z"] + 0.01 * np.arange(n // 3)
+    assert not np.allclose(driver.run(frame), h)
+    frame["atoms"]["z"] = saved["z"]
+    frame.meta["units_style"] = "real"
+    converted = driver.run(frame)
+    del driver
+    np.testing.assert_allclose(converted / scale, expected, atol=1e-5, rtol=0)
+    assert frame.meta["energy"] == pytest.approx(energy * 23.060547830619, abs=1e-8)
+
+
+def test_ump2_hessian_rejects_unsupported_and_failed_references():
+    with pytest.raises(TypeError):
+        atv.scf.MP2Hessian(atv.scf.MP2(atv.scf.ROHF("STO-3G", 5, 4, charge=1)))
+    frame = water_frame()
+    frame.meta["energy"] = -314.15
+    saved = np.asarray(frame["atoms"]["z"]).copy()
+    mp = atv.scf.UMP2(atv.scf.UHF("STO-3G", 5, 4, charge=1, max_iter=1))
+    driver = atv.scf.MP2Hessian(mp)
+    mp.set_frozen(1)
+    with pytest.raises(ValueError, match="frozen"):
+        driver.run(frame)
+    mp.set_frozen(0)
+    mp.set_spin_scaling(1, 0)
+    with pytest.raises(ValueError, match="unscaled"):
+        driver.run(frame)
+    mp.set_spin_scaling(1, 1)
+    with pytest.raises(ValueError, match="converge"):
+        driver.run(frame)
+    assert frame.meta["energy"] == -314.15
+    np.testing.assert_array_equal(frame["atoms"]["z"], saved)
+
+
 def test_stability_reads_latest_reference_and_owns_results():
     rhf = scf.RHF("STO-3G")
     analysis = scf.Stability(rhf)

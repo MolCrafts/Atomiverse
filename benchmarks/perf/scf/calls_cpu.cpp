@@ -60,6 +60,20 @@ Frame diatomic(int number, double bond, int count)
     return frame;
 }
 
+Frame hydrogen_and_waters(int count)
+{
+    const Frame chain = waters(count);
+    Frame frame(1 + chain.nlocal());
+    frame.box = chain.box;
+    frame.span(kAtom_atomic_number)[0] = 1;
+    frame.span(kAtom_mass)[0] = 1.008;
+    frame.span(kAtom_x)[0] = -6.;
+    frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0.;
+    for (int i = 0; i < chain.nlocal(); ++i)
+        frame.copy_row_from(chain, i + 1, i);
+    return frame;
+}
+
 Frame oxygen(int count) { return diatomic(8, 1.207, count); } ///< triplet
 Frame iodine(int count) { return diatomic(53, 2.666, count); }
 
@@ -206,12 +220,12 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // Correlated ground states
-ATV_CALL("ump2-hessian", oxygen, 3, {
-    const auto [up, down] = triplet(frame);
-    UHF hf{BasisSet::STO3G, up, down};
+ATV_CALL("ump2-hessian", hydrogen_and_waters, 3, {
+    const int pairs = 5 * ((frame.nlocal() - 1) / 3);
+    UHF hf{BasisSet::STO3G, pairs + 1, pairs};
     hf.set_init_guess(InitGuess::MINAO);
     hf.set_convergence(1e-12, 1e-11);
-    hf.set_diis(12, 1);
+    hf.set_diis(4, 1);
     hf.set_damping(0);
     hf.set_max_iter(200);
     MP2 mp{hf};

@@ -25,6 +25,16 @@ namespace ATV::cpu::scf::internal
 /// @return Pair-symmetrized density [p,q,r,s].
 xt::xtensor<double, 4> mp2_pair_density(const xt::xtensor<double, 4>& t2, const RealMatrix& Co, const RealMatrix& Cv);
 
+/// @brief Pair-symmetrized opposite-spin AO density [p,q,r,s].
+/// @param t2 Dimensionless doubles [iα,jβ,aα,bβ].
+/// @param Co Occupied alpha coefficients.
+/// @param Cv Virtual alpha coefficients.
+/// @param Co2 Occupied beta coefficients.
+/// @param Cv2 Virtual beta coefficients.
+/// @return Density with alpha on the first AO pair.
+xt::xtensor<double, 4> ump2_pair_density(const xt::xtensor<double, 4>& t2, const RealMatrix& Co, const RealMatrix& Cv,
+                                         const RealMatrix& Co2, const RealMatrix& Cv2);
+
 /// @brief Analytic RMP2 nuclear forces [eV/Å] on the total MP2 energy
 ///        E_HF + E_corr.
 /// @param frame     Geometry [Å] (read-only positions).

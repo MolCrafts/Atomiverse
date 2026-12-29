@@ -20,27 +20,28 @@ namespace ATV::cpu::scf
 
 struct SCFInitialGuess;
 
-/// @brief Nuclear Hessian beside a mean-field method. Not a member of it.
+/// @brief Nuclear Hessian of a mean-field or correlated method.
 ///
 /// `run` drives a fresh SCF. RHF and UHF solve nuclear CPHF. RKS, UKS, and ROHF
 /// differentiate analytic `forces` with `central_difference_nuclear_hessian`;
-/// the closed form for Kohn–Sham is not this path. For `MP2<RHF>`, central
+/// the closed form for Kohn–Sham is not this path. For `MP2<RHF>` and `MP2<UHF>`, central
 /// differences of all-electron Cartesian MP2 forces use a fresh vacuum
-/// reference at each displacement (±1e-4 Bohr). Active continuum solvation is
+/// reference at each displacement (±1e-4 Bohr). UHF reuses both central spin
+/// densities as guesses at fixed spin populations. Active continuum solvation is
 /// rejected before the reference SCF. The bound method retains the undisplaced
 /// solution and publishes its correlated energy in Frame units. No mass
 /// weighting is applied.
-/// @tparam Method `RHF`, `UHF`, `RKS`, `UKS`, `ROHF`, or `MP2<RHF>`.
+/// @tparam Method `RHF`, `UHF`, `RKS`, `UKS`, `ROHF`, `MP2<RHF>`, or `MP2<UHF>`.
 template <typename Method>
 class Hessian
 {
   public:
-    /// @brief Bind a mean-field reference. The reference must outlive `*this`.
-    /// @param mf Mean-field method (not copied).
+    /// @brief Bind a method. The method must outlive `*this`.
+    /// @param mf Method (not copied).
     explicit Hessian(Method& mf);
 
     /// @brief Nuclear Hessian [eV/Å²]. RHF also fills the atomic polar tensor.
-    /// @param frame Geometry [Å]. Energy [eV] written to `kEnergy`.
+    /// @param frame Geometry and output energy (`kEnergy`) in Frame units.
     /// @param guess Optional density guess for the reference SCF (UHF/UKS
     ///        multi-minima). Ignored by callers that pass nullptr.
     /// @return Symmetric `[3N, 3N]` Hessian. Frequency fields stay empty.
@@ -60,7 +61,7 @@ template <typename Method>
 class Polarizability
 {
   public:
-    /// @brief Bind a mean-field reference. The reference must outlive `*this`.
+    /// @brief Bind a method. The method must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).
     explicit Polarizability(Method& mf);
 
@@ -108,7 +109,7 @@ template <typename Method>
 class Stability
 {
   public:
-    /// @brief Bind a mean-field reference. The reference must outlive `*this`.
+    /// @brief Bind a method. The method must outlive `*this`.
     /// @param mf Mean-field method that has already been run (not copied).
     explicit Stability(const Method& mf);
 

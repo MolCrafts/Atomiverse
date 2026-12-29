@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, Case, cases, method
+from catalog import FORCE, Case, cases, method, ump2
 from systems import System, argon_crystal, water
 
 
@@ -15,6 +15,10 @@ def _rhf(system):
 
 def _mp2(system):
     return atv.scf.MP2Hessian(atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12))).run(system.frame())
+
+
+def _ump2(system):
+    return atv.scf.MP2Hessian(ump2()).run(system.frame())
 
 
 def _am1(system):
@@ -47,6 +51,7 @@ class Curvature(Case):
 ROWS = [
     Curvature("rhf-analytic", water, _rhf, "rhf", (), 1e-4),
     Curvature("mp2-analytic", water, _mp2, "mp2", (), 1e-4),
+    Curvature("ump2-hessian", water, _ump2, "ump2", (), 1e-4),
     Curvature("am1-displacements", water, _am1, "am1", ("ATV_BUILD_VIB",), 1e-3),
     Curvature("lj-phonon", argon_crystal, _phonon, "lj", ("ATV_BUILD_VIB",), 1e-5),
 ]
