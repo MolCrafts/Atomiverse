@@ -13,13 +13,16 @@ using namespace atv_perf;
 // Neutral HCl on a 3.8 Å lattice, alternating 1.275 Å bonds along z.
 // Fresh contracted X2C-1e, Cartesian 6-31G*, core guess, direct 1e-13,
 // CDIIS(8), energy 1e-11 Ha and occupied–virtual norm 1e-8 Ha.
+// atv_perf run --case scf.ghf-direct-spinor-cpu --size 8 --threads 1 --warmup 0 --repeats 1
+// Five alternating solves after warm-up, AMD EPYC 9655, one thread each.
+// Best of five for 8 HCl (168 AOs) was 72.3455 s here and 58.8467 s for PySCF 2.15.1.
 ATV_PERF_CASE(s, {"scf.ghf-direct-spinor-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "Direct complex GHF with contracted X2C-1e on HCl clusters",
                   {}})
 {
-    const int count = s.size(10);
+    const int count = s.size(8);
     if (count < 1)
         throw UsageError("--size must be positive");
     int side = 1;
@@ -59,7 +62,12 @@ ATV_PERF_CASE(s, {"scf.ghf-direct-spinor-cpu",
     s.metric("scf_iterations", result.iterations, "count");
     s.check_invariant("frame_energy", std::abs(published - result.energy_ha), 1e-10, "Ha",
                       "Frame conversion to Hartree");
-    if (count == 1)
+    if (count == 8)
+    {
+        s.check_oracle("energy", result.energy_ha, -3692.0399427888883, 1e-8, 0., "Ha",
+                       "PySCF 2.15.1 direct GHF with contracted X2C-1e on the eight-HCl lattice");
+    }
+    else if (count == 1)
     {
         s.check_oracle("energy", result.energy_ha, -461.51187816282436, 1e-8, 0., "Ha",
                        "PySCF 2.15.1 contracted X2C-1e HCl");
