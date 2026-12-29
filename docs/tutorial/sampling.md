@@ -859,8 +859,8 @@ energy differences over an ensemble for subsequent free-energy analysis.
 
 ### Thermodynamic integration across windows
 
-For a selective build, enable the evaluator, soft-core potentials and neighbor list
-with `python -m atomiverse config evaluate potentials neighbor`.
+For a selective build, run `python -m atomiverse config evaluate potentials neighbor --src .`
+from the Atomiverse checkout root with the molpy checkout available.
 
 For thermodynamic integration (TI), measure the energy and its derivative
 at the coupling where each snapshot was sampled. Supply windows in the
@@ -895,7 +895,7 @@ windows = [
 ]
 neighbor = atv.neighbor.NeighborList(8, 0.3)
 term = atv.potentials.pair.LJSoft(0.5, 3, 8, p=2)
-for row in atv.sampling.ti_window_records(term, neighbor, windows, units="real"):
+for row in atv.sampling.ti_windows(term, neighbor, windows, units="real"):
     print(row.state, row.sample_id, row.lambda_, row.temperature, row.units_style, row.energy, row.dU_dlambda)
 ```
 

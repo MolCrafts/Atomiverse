@@ -3,7 +3,7 @@
 /// 50,653 atoms, reduced density 0.8, cutoff 2.5 sigma, skin 0.3 sigma.
 /// Five warm runs alternating with OpenMM 8.6.1.dev-b399af4 CPU CustomNonbondedForce
 /// (energy and lambda derivative), AMD EPYC 9655, one thread each. Best seconds for
-/// native Evaluate / fully consumed Python ti_window_records / OpenMM, by --variant
+/// native Evaluate / fully consumed Python ti_windows / OpenMM, by --variant
 /// lj 2.725552 / 2.707200 / 6.923195, coul 4.180528 / 4.139615 / 17.608889.
 #include "../core/perf.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"

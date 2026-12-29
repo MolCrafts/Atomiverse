@@ -183,7 +183,7 @@ class TIRecord:
     dU_dlambda: float
 
 
-def ti_window_records(
+def ti_windows(
     term,
     neighbor,
     windows: Iterable[tuple[str, float, float, Iterable[tuple[str | int, Frame]]]],

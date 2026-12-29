@@ -54,7 +54,7 @@ def test_window_records_against_reference(power, coulomb):
     neighbor = atv.neighbor.NeighborList(8, 0.3)
     driver = atv.Evaluate(units="real").set_neighbor(neighbor).set_evaluator(term)
     windows = ((s, lam, t, ((i, _frame(i)) for i in ids)) for s, lam, t, ids in _WINDOWS)
-    records = list(atv.sampling.ti_window_records(term, neighbor, windows, units="real"))
+    records = list(atv.sampling.ti_windows(term, neighbor, windows, units="real"))
     labels = [(i, lam, s, t, "real") for s, lam, t, ids in _WINDOWS for i in ids]
     for row, expected, pin in zip(records, labels, reference, strict=True):
         assert isinstance(row, atv.sampling.TIRecord)
@@ -94,7 +94,7 @@ def test_window_records_leave_mounted_term_and_repeated_frame_unchanged(term, ne
         yield 1, frame
 
     windows = [("cold", 0.0, 295, samples()), ("warm", 0.7, 310, [(1, frame)])]
-    records = atv.sampling.ti_window_records(term, neighbor, windows, units="real")
+    records = atv.sampling.ti_windows(term, neighbor, windows, units="real")
     first = next(records)
     assert (first.sample_id, first.state, first.energy) == ("1", "cold", 0)
     assert term.lambda_ == 0.3 and term.dU_dlambda() == derivative
@@ -121,14 +121,14 @@ def test_window_records_leave_mounted_term_and_repeated_frame_unchanged(term, ne
 def test_window_records_validate_coupling_even_for_empty_window(neighbor, coupling):
     pair = atv.potentials.pair.LJSoft(0.5, 3, 8, p=0.5, lambda_=0.2)
     with pytest.raises(ValueError, match="lambda"):
-        list(atv.sampling.ti_window_records(pair, neighbor, [("a", coupling, 300, [])]))
+        list(atv.sampling.ti_windows(pair, neighbor, [("a", coupling, 300, [])]))
     assert pair.lambda_ == 0.2
 
 
 @pytest.mark.parametrize("temperature", [0, -1, np.nan, np.inf])
 def test_window_records_reject_invalid_temperature(term, neighbor, temperature):
     with pytest.raises(ValueError, match="thermal energy"):
-        list(atv.sampling.ti_window_records(term, neighbor, [("a", 0, temperature, [])]))
+        list(atv.sampling.ti_windows(term, neighbor, [("a", 0, temperature, [])]))
 
 
 @pytest.mark.parametrize("key", [None, True, 0.5, " ", 1])
@@ -136,7 +136,7 @@ def test_window_records_reject_invalid_or_duplicate_ids(term, neighbor, key):
     frame = _frame(1)
     windows = [("a", 0, 300, [(1, frame), (key, frame)])]
     with pytest.raises(ValueError, match="snapshot ID"):
-        list(atv.sampling.ti_window_records(term, neighbor, windows, units="real"))
+        list(atv.sampling.ti_windows(term, neighbor, windows, units="real"))
 
 
 @pytest.mark.parametrize("change", ["unit style", "LJ reference", "topology"])
@@ -149,7 +149,7 @@ def test_window_records_require_compatible_snapshots_across_windows(term, neighb
         atv.units.annotate(second, "lj")
         second["atoms"]["charge"][0] = 0.1
     windows = [("a", 0, 1, [(1, first)]), ("b", 1, 1, [(1, second)])]
-    records = atv.sampling.ti_window_records(term, neighbor, windows, units="lj")
+    records = atv.sampling.ti_windows(term, neighbor, windows, units="lj")
     assert next(records).energy == 0
     with pytest.raises(ValueError, match=change):
         next(records)
@@ -159,17 +159,17 @@ def test_window_records_require_charges_for_coulomb(term, neighbor):
     frame = _frame(1, charged=False)
     windows = [("a", 0.4, 300, [(1, frame)])]
     with pytest.raises(RuntimeError, match="charge"):
-        next(atv.sampling.ti_window_records(term, neighbor, windows, units="real"))
+        next(atv.sampling.ti_windows(term, neighbor, windows, units="real"))
     assert frame.meta["energy"] == -99
     assert term.lambda_ == 0.3
 
 
 def test_window_records_require_soft_term(neighbor):
     with pytest.raises(TypeError, match="LJSoft"):
-        list(atv.sampling.ti_window_records(object(), neighbor, []))
+        list(atv.sampling.ti_windows(object(), neighbor, []))
 
 
 @pytest.mark.parametrize("label", [None, 1, " "])
 def test_window_records_require_state_label(term, neighbor, label):
     with pytest.raises(ValueError, match="state label"):
-        list(atv.sampling.ti_window_records(term, neighbor, [(label, 0, 300, [])]))
+        list(atv.sampling.ti_windows(term, neighbor, [(label, 0, 300, [])]))

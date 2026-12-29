@@ -105,7 +105,7 @@ def classical(cutoff: float | None, *terms: Callable[[], object]):
 def _ti_window(frame, want):
     term = atv.potentials.pair.CoulSoft(8, 3, p=2, lambda_=0.68)
     windows = [("water", term.lambda_, 300, [(0, frame)])]
-    record = next(atv.sampling.ti_window_records(term, atv.neighbor.NeighborList(8, 0.3), windows, units="metal"))
+    record = next(atv.sampling.ti_windows(term, atv.neighbor.NeighborList(8, 0.3), windows, units="metal"))
     if FORCE in want:
         classical(8, lambda: term)(frame, want)
     frame.meta["energy"] = record.energy
