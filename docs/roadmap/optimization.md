@@ -44,6 +44,7 @@ triclinic cell updates require an evaluator with triclinic support.
 | Growing string | ○ | ○ | Growing a path requires inserting images during optimization. |
 | Fixed-image simplified string | ✓ | ✓ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/chain-of-states) |
 | Fixed substrate atoms in NEB and string paths | ✓ | ○ | [evidence](../../python/tests/test_path_fixed_class2.py) |
+| Fixed Cartesian axes in dimer searches | ✓ | ○ | [evidence](../../python/tests/test_dimer.py) |
 | IRC | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/saddle-search) |
 | Eigenvector-following TS | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/ef-ts) |
 | MECP / conical intersection | ◐ | ○ | Smooth two-surface MECP. Conical intersections remain open. [evidence](../../tests/cpu/path/test_mecp.cpp) |

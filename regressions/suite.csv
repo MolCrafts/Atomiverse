@@ -126,3 +126,4 @@ semiempirical.dftb2-3ob-periodic,semiempirical/γ-point-periodic-dftb2
 md.adaptive-timestep,molecular-dynamics/adaptive-timestep
 potentials.pair-born-gauss,force-fields/born-mayer-with-gaussian-attraction
 md.recenter,molecular-dynamics/recenter-an-unwrapped-center-of-mass-fixrecenter
+path.dimer-fixed-axes,optimization/fixed-cartesian-axes-in-dimer-searches

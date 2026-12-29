@@ -526,6 +526,36 @@ See the [quartic bond example](../user-guide/methods.md#finding-a-barrier-with-c
 
 ::: ATV::cpu::path::BandLBFGS
 
+## Dimer saddle search
+
+`atv.path.Dimer(delta=0.01, dR=0.05, max_rotations=8, rot_tol=0.001, f_tol=0.05, seed=1)`
+uses the Frame's length units for the half-separation `delta` and the
+translation cap `dR`. Mount forces with `set_evaluator` and a pair
+evaluator's neighbor list with `set_neighbor`. A Python callback fills
+the energy and every force component of each copy, as in the
+[fixed-axis example](../tutorial/ch12-geometry-optimization.md#fixing-cartesian-coordinates-in-a-dimer-search).
+
+Use one rank, a fixed cell and stable atom identities. Set binary scalar
+int32 flags in `atoms.fixed` for whole atoms or in a `fixed_axes` block
+with int32 columns `tag`, `fixed_x`, `fixed_y`, `fixed_z`. Each row must
+identify a different atom by its unique `atoms.tag`. Either mask can lock
+a coordinate. Leave at least one free. The selection is read once per
+`run`. All trial probes and translations preserve locked coordinates.
+A periodic neighbor rebuild can wrap the evaluator's private copy.
+Use forces invariant under that wrapping.
+
+`run(frame, max_iter)` returns the iteration count including the accepting
+midpoint. Pass a positive budget and check `converged` and `stop_reason`.
+The final Frame holds physical midpoint energy and forces, including
+locked components, even when the budget ends with a translation.
+`max_force` is the Euclidean norm of the reflected free force across
+all atoms. Convergence requires negative curvature, `max_force < f_tol`
+and a perpendicular free endpoint force difference of norm below
+`rot_tol`. Both thresholds are forces. Change them together with
+`set_convergence(f_tol, rot_tol=0.001)`. Constructor settings and
+results are read-only. A negative mode alone cannot establish the
+number of negative eigenvalues of the Hessian.
+
 ## Intrinsic reaction coordinate
 
 `atomiverse.path.Irc(step=0.01, max_steps=500, f_tol=0.001, kick=0.05)`
