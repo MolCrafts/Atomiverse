@@ -58,11 +58,17 @@ constexpr double kOverlapExponent = 80.0;
 
 // One immutable primitive contraction per element and shell. An instance
 // on a particular atom adds its AO offset and its geometry-dependent level.
+struct Contraction
+{
+    Shell shell;
+    double extent;
+};
+
 struct Gfn0Shell
 {
-    const Shell* contraction;
+    const Contraction* contraction;
     int atom, ao0, ang, valence;
-    double zeta, extent;
+    double zeta;
     double level, dcn, dq;
 };
 
@@ -141,7 +147,7 @@ struct Workspace
     std::span<Grad3> residual_derivative;
     std::span<double> gradient, cn_gradient, lambda;
     std::span<Gfn0Shell> shells;
-    const std::array<Shell, 3>* contractions;
+    const std::array<Contraction, 3>* contractions;
     std::vector<const Gfn0Element*>& elements;
 };
 
@@ -380,7 +386,7 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
     for (int i = 0; i < nsh; ++i)
     {
         const auto& u = shells[i];
-        const auto& a = *u.contraction;
+        const auto& a = u.contraction->shell;
         for (int m = 0; m < a.nao; ++m)
         {
             const int mu = u.ao0 + m;
@@ -394,9 +400,9 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
                 continue;
             double d[3];
             const double r = internal::distance(xyz[u.atom], xyz[v.atom], d);
-            if (r * r > u.extent + v.extent)
+            if (r * r > u.contraction->extent + v.contraction->extent)
                 continue;
-            const auto& b = *v.contraction;
+            const auto& b = v.contraction->shell;
             const ShellOverlap overlap(a, b, r * r, kOverlapExponent);
             const ShellPolynomial poly(a, b, r);
             const double km = internal::hamiltonian_scale(u, v, el[u.atom]->en_ham - el[v.atom]->en_ham);
@@ -465,7 +471,7 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
     for (int i = 0; i < nsh; ++i)
     {
         const auto& u = shells[i];
-        const auto& a = *u.contraction;
+        const auto& a = u.contraction->shell;
         double population = 0;
         for (int m = 0; m < a.nao; ++m)
             population += P(u.ao0 + m, u.ao0 + m) * kXtbEvInHartree;
@@ -476,9 +482,9 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
                 continue;
             double d[3];
             const double r = internal::distance(xyz[u.atom], xyz[v.atom], d);
-            if (r * r > u.extent + v.extent)
+            if (r * r > u.contraction->extent + v.contraction->extent)
                 continue;
-            const auto& b = *v.contraction;
+            const auto& b = v.contraction->shell;
             const ShellOverlap overlap(a, b, r * r, kOverlapExponent);
             const ShellPolynomial poly(a, b, r);
             const double km = internal::hamiltonian_scale(u, v, el[u.atom]->en_ham - el[v.atom]->en_ham);
@@ -544,9 +550,18 @@ double energy_gfn0(std::vector<double>& qat, const StorageReal* x, const Storage
     auto& el = work.elements;
     const auto n_elec = internal::resolve_elements({type, static_cast<std::size_t>(n_at)}, chrg, el);
     int nao = 0;
-    for (const auto* e : el)
-        for (int l = 0; l < e->n_shell; ++l)
-            nao += 2 * e->ang[l] + 1;
+    std::size_t nsh = 0;
+    for (int i = 0; i < n_at; ++i)
+    {
+        const auto& e = *el[i];
+        const auto& contractions = work.contractions[el[i] - basis_data::kGfn0Elements];
+        for (int j = 0; j < e.n_shell; ++j)
+        {
+            work.shells[nsh++] = {&contractions[j], i,           nao,        e.ang[j],       e.valence[j],
+                                  e.zeta[j],        e.self_e[j], -e.k_cn[j], -e.k_q_shell[j]};
+            nao += contractions[j].shell.nao;
+        }
+    }
     const internal::Gfn0Filling filling(n_elec, multiplicity - 1, nao);
 
     std::vector<Grad3> xyz(static_cast<std::size_t>(n_at));
@@ -593,27 +608,12 @@ double energy_gfn0(std::vector<double>& qat, const StorageReal* x, const Storage
                                       /*s9=*/0.0);
     }
 
-    int ao0 = 0;
-    std::size_t nsh = 0;
-    for (int i = 0; i < n_at; ++i)
+    for (auto& sh : work.shells.first(nsh))
     {
-        const auto& e = *el[i];
-        const auto& contractions = work.contractions[el[i] - basis_data::kGfn0Elements];
-        const double q = qat[i];
-        for (int j = 0; j < e.n_shell; ++j)
-        {
-            const auto& sh = contractions[j];
-            // R² > 80/min(alpha) + 80/min(beta) excludes all primitive pairs.
-            const double extent =
-                kOverlapExponent / std::ranges::min_element(sh.prim, {}, &internal::basis::Prim::a)->a;
-            work.shells[nsh++] = {
-                &sh,          i,
-                ao0,          sh.l,
-                e.valence[j], e.zeta[j],
-                extent,       e.self_e[j] - e.k_cn[j] * cn[i] - e.k_q_shell[j] * q - e.k_q_atom * q * q,
-                -e.k_cn[j],   -e.k_q_shell[j] - 2 * e.k_q_atom * q};
-            ao0 += sh.nao;
-        }
+        const double q = qat[sh.atom];
+        const double quadratic = el[sh.atom]->k_q_atom * q;
+        sh.level += sh.dcn * cn[sh.atom] + (sh.dq - quadratic) * q;
+        sh.dq -= 2 * quadratic;
     }
     const double e_h0 = eht_energy(el, xyz, n_at, work.shells.first(nsh), nao, filling, want_grad, dcndr, work, g);
     return e_h0 + e_rep + e_ies + e_d4 + e_srb;
@@ -623,7 +623,7 @@ double energy_gfn0(std::vector<double>& qat, const StorageReal* x, const Storage
 
 struct GFN0::Basis
 {
-    std::array<Shell, 3> contractions[basis_data::kGfn0NElements];
+    std::array<Contraction, 3> contractions[basis_data::kGfn0NElements];
     std::vector<Gfn0Shell> shells;
     std::vector<const Gfn0Element*> elements;
 };
@@ -649,12 +649,14 @@ void GFN0::build(const BuildContext& ctx)
         auto& row = basis_->contractions[i];
         for (int j = 0; j < e.n_shell; ++j)
         {
-            auto& sh = row[j];
+            auto& sh = row[j].shell;
             sh.l = e.ang[j];
             sh.nao = 2 * sh.l + 1;
             sh.rad = e.rad_ang;
             sh.shpoly = 0.01 * e.shell_poly[sh.l];
-            internal::basis::fill_shell_prims(sh, e, j, e.valence[j] ? nullptr : &row[0]);
+            internal::basis::fill_shell_prims(sh, e, j, e.valence[j] ? nullptr : &row[0].shell);
+            // R² > 80/min(alpha) + 80/min(beta) excludes all primitive pairs.
+            row[j].extent = kOverlapExponent / std::ranges::min_element(sh.prim, {}, &internal::basis::Prim::a)->a;
         }
     }
     // A driver phase can request forces at any launch.

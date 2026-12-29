@@ -86,6 +86,7 @@ semiempirical.dftb2,semiempirical/dftb2-scc
 semiempirical.dftb2-periodic,semiempirical/γ-point-periodic-dftb2
 semiempirical.dftb3,semiempirical/dftb3
 semiempirical.gfn0,semiempirical/gfn0
+semiempirical.gfn0-ps,semiempirical/gfn0
 semiempirical.gfn1,semiempirical/gfn1
 semiempirical.gfn2,semiempirical/gfn2
 semiempirical.ipea,semiempirical/ipea-xtb
