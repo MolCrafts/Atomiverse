@@ -2,7 +2,9 @@
 // Melt 37³ atoms at 0.0177 Å⁻³ with seed 20261029, 100 untimed 5 fs LJ steps.
 // Compare tag % 3 types in metal units with LAMMPS 22 Jul 2025, pair_style
 // colloid 8.5, neighbor 0.3 bin, run 0 pre yes post no (wheel 2025.7.22.4.0).
-// Each sample covers four complete force evaluations on the same liquid.
+// AMD EPYC 9655, 50,653 atoms, one thread, best of five alternating samples.
+// Four full force evaluations per sample took 0.129911 s native,
+// 0.154317 s via Python Evaluate.run(frame) and 0.287076 s in LAMMPS.
 
 #include <map>
 
