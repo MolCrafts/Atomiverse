@@ -415,6 +415,7 @@ def build_extensions(tree: Path) -> None:
     for project in sorted(path.parent for path in (ROOT / "examples/extensions").glob("*/CMakeLists.txt")):
         build = builds / project.name
         options = [f"-DCMAKE_PREFIX_PATH={prefix}", "-DCMAKE_BUILD_TYPE=Release", "-DBLA_VENDOR=OpenBLAS"]
+        options.append("-DCMAKE_COMPILE_WARNING_AS_ERROR=ON")
         run("cmake", "-S", project, "-B", build, "-G", "Ninja", *options)
         run("cmake", "--build", build, "--parallel", jobs())
 

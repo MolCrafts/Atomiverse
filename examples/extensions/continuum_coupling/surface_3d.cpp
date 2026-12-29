@@ -226,8 +226,9 @@ void run()
         const auto a = record.read<TagInt>(), b = record.read<TagInt>();
         require(a >= 0 && a < count && b >= 0 && b < count && a != b);
         record.finish();
-        require(frame.span(kAtom_x)[a] != frame.span(kAtom_x)[b] || frame.span(kAtom_y)[a] != frame.span(kAtom_y)[b] ||
-                frame.span(kAtom_z)[a] != frame.span(kAtom_z)[b]);
+        const auto i_a = static_cast<std::size_t>(a), i_b = static_cast<std::size_t>(b);
+        const auto apart = [&](auto key) { return frame.span(key)[i_a] != frame.span(key)[i_b]; };
+        require(apart(kAtom_x) || apart(kAtom_y) || apart(kAtom_z));
         frame.add_bond(a, b, 0);
     }
     read_ties(frame, sites, nodes);

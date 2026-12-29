@@ -199,31 +199,46 @@ TEST(KpointHf, KrhfAssemblePreservesBlochPhaseAcrossCellBoundary)
     }
 }
 
+/// Two hydrogen atoms in a 4 bohr cube, on a 2×1×1 mesh with or without Γ.
+class KpointHfMesh : public ::testing::TestWithParam<std::pair<bool, double>>
+{
+  protected:
+    KpointHfMesh() : mesh{{2, 1, 1}, GetParam().first, /*time_reversal=*/false}, energy(GetParam().second)
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            frame.span(kAtom_atomic_number)[i] = 1;
+            frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 0;
+            frame.span(kAtom_z)[i] = i * 1.4 * units::kBohrInAngstrom;
+        }
+        frame.box = cpu::Box::cubic(4 * units::kBohrInAngstrom);
+    }
+
+    cpu::Frame frame{2};
+    ATV::electronic::MonkhorstPack mesh;
+    double energy; ///< [Ha]
+};
+
+TEST_P(KpointHfMesh, KrhfCycleEnergyMatchesPyscf)
+{
+    auto cycle = cpu::scf::internal::krhf_cycle_open(frame, HydrogenCell::basis, mesh, 0);
+    cpu::scf::internal::krhf_cycle_fock(*cycle);
+    EXPECT_NEAR(cpu::scf::internal::krhf_cycle_energy(*cycle), energy, 1e-6);
+}
+
+TEST_P(KpointHfMesh, KuhfCycleEnergyMatchesPyscf)
+{
+    auto cycle = cpu::scf::internal::kuhf_cycle_open(frame, HydrogenCell::basis, mesh, 2, 2, 0);
+    cpu::scf::internal::kuhf_cycle_fock(*cycle);
+    EXPECT_NEAR(cpu::scf::internal::kuhf_cycle_energy(*cycle), energy, 1e-6);
+}
+
 // The energy of the density of the core Hamiltonian. PySCF 2.14.0 gives it as
 // `mf.energy_tot(mf.get_init_guess(key="1e"))` with `make_kpts(mesh,
 // with_gamma_point=...)`, FFTDF and exxdiv="ewald".
-TEST(KpointHf, KrhfCycleEnergyMatchesPyscfOnCenteredAndShiftedMeshes)
-{
-    using namespace cpu::scf::internal;
-    cpu::Frame frame(2);
-    for (int i = 0; i < 2; ++i)
-    {
-        frame.span(kAtom_atomic_number)[i] = 1;
-        frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 0;
-        frame.span(kAtom_z)[i] = i * 1.4 * units::kBohrInAngstrom;
-    }
-    frame.box = cpu::Box::cubic(4 * units::kBohrInAngstrom);
-    for (const auto& [centered, energy] : {std::pair{true, -1.4471748215213551}, {false, -1.4751374324036228}})
-    {
-        const ATV::electronic::MonkhorstPack mesh{{2, 1, 1}, centered, /*time_reversal=*/false};
-        auto restricted = krhf_cycle_open(frame, HydrogenCell::basis, mesh, 0);
-        krhf_cycle_fock(*restricted);
-        EXPECT_NEAR(krhf_cycle_energy(*restricted), energy, 1e-6) << centered;
-        auto unrestricted = kuhf_cycle_open(frame, HydrogenCell::basis, mesh, 2, 2, 0);
-        kuhf_cycle_fock(*unrestricted);
-        EXPECT_NEAR(kuhf_cycle_energy(*unrestricted), energy, 1e-6) << centered;
-    }
-}
+INSTANTIATE_TEST_SUITE_P(CenteredAndShifted, KpointHfMesh,
+                         ::testing::Values(std::pair{true, -1.4471748215213551},
+                                           std::pair{false, -1.4751374324036228}));
 
 TEST(KpointHf, KrhfAssembleRejectsOddMeshPopulation)
 {
