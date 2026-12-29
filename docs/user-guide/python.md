@@ -2299,7 +2299,7 @@ driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 1.0))
 result = driver.run(frame)
 print(result.frequencies)  # ≈ [26.4564] — one mode: 3N-5 = 1 for a diatomic
 print(result.reduced_masses)  # [39.948] amu
-print(result.force_constants)  # about [0.1029] eV/Å²
+print(result.force_constants)  # about [0.102824] eV/Å²
 print(result.is_linear, result.n_imaginary)  # True 0
 print(result.hessian.shape, result.normal_modes.shape)  # (6, 6) (6, 1)
 print(result.zpe, result.g_thermal)  # [Hartree]
