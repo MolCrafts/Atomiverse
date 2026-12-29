@@ -13,8 +13,8 @@ TEST(GrowingString, ConstructorRejectsInvalidControls)
 {
     EXPECT_THROW(GrowingString(0.), std::invalid_argument);
     EXPECT_THROW(GrowingString(-1.), std::invalid_argument);
-    EXPECT_THROW(GrowingString(INFINITY), std::invalid_argument);
-    EXPECT_THROW(GrowingString(NAN), std::invalid_argument);
+    EXPECT_THROW(GrowingString{INFINITY}, std::invalid_argument);
+    EXPECT_THROW(GrowingString{NAN}, std::invalid_argument);
     EXPECT_THROW(GrowingString(1., 0.), std::invalid_argument);
     EXPECT_THROW(GrowingString(1., 1., 0), std::invalid_argument);
     EXPECT_THROW(GrowingString(1., 1., 1, -1.), std::invalid_argument);
