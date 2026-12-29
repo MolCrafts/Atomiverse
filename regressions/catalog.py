@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 import atomiverse as atv
 import molpy
@@ -234,12 +235,12 @@ def _tied_atoms(frame, want):
     )
 
 
-def _pw(frame, want):
+def _pw(frame, want, *, xc="PBE"):
     """The cutoff follows the volume: a uniform strain changes no plane wave of the basis."""
 
     def make():
         cutoff = 20 * (silicon_cell().volume / frame.box.volume()) ** (2 / 3)
-        method = atv.pw.PW(potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=cutoff, xc="PBE")
+        method = atv.pw.PW(potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=cutoff, xc=xc)
         method.set_k_points(atv.pw.MonkhorstPack((2, 2, 2), gamma_centered=True))
         method.set_convergence(1e-10)
         method.set_max_iter(100)
@@ -346,6 +347,7 @@ METHODS = [
     Method("d4", water_pair, _d4, _ISOLATED, (_HF,)),
     # plane waves
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
+    Method("pw-blyp", silicon_cell, partial(_pw, xc="BLYP"), frozenset({STRESS}), ("ATV_BUILD_PW",), strain="volume"),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-d2", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.pw.D2())), frozenset({FORCE, STRESS}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
 ]

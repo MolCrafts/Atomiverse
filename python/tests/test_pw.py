@@ -381,6 +381,15 @@ class TestPwIdentity:
             PW(potentials=None, ecut_ry=_ECUT_RY)
 
 
+# Quantum ESPRESSO 7.6, pw.x SCF, BLYP, Gamma, nosym/noinv, native GTH
+# tables, explicit smooth and dense grids as below, conv_thr=diago_thr_init=1e-12.
+# Si2 uses 4/6 bands and H3 uses 2/5 per spin (fixed/smeared). H3 uses
+# tot_magnetization=1 for fixed and starting_magnetization=(mult-1)/3 otherwise.
+# ! total energy / 2 [Ha], smearing contrib. (-TS) [Ry], total magnetization,
+# and total stress [Ry/bohr^3] converted to eV/Å³ in xx yy zz xy xz yz order.
+_H3_BLYP_STRESS = (-0.05095316, 0.01503391, -0.04492913, 0.01593554, 0.00644363, 0.02358196)
+
+
 # ── forces(frame): (N,3) [eV/Å] + write-back ─────────────────────────
 
 
@@ -424,6 +433,101 @@ class TestPwForces:
         written = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
         np.testing.assert_allclose(written, forces, atol=1e-4, rtol=0)
         assert frame.meta["energy"] == pytest.approx(_PIN_FORCE_PATH_ENERGY_EV, abs=_TOL_PIN_ENERGY_EV)
+
+    @pytest.mark.parametrize(
+        "mult,kind,energy,entropy,moment,reference",
+        [
+            (
+                1,
+                "none",
+                -7.47413885,
+                0.0,
+                0.0,
+                (0.06992781, 0.02590674, -0.04650744, 0.03274334, 0.00811743, -0.01203797),
+            ),
+            (
+                1,
+                "gaussian",
+                -7.55831571,
+                -0.02196774,
+                0.0,
+                (-0.01629363, -0.01257509, -0.01119142, -0.00590284, -0.00525186, -0.00511506),
+            ),
+            (
+                1,
+                "methfessel_paxton",
+                -7.55279291,
+                -0.00987312,
+                0.0,
+                (-0.01659111, -0.01255489, -0.01101973, -0.00574491, -0.00513067, -0.00499294),
+            ),
+            (
+                1,
+                "fermi_dirac",
+                -7.57656846,
+                -0.06718591,
+                0.0,
+                (-0.01595758, -0.01250255, -0.01129609, -0.00680630, -0.00596160, -0.00555118),
+            ),
+            (2, "none", -1.44714817, 0.0, 1.0, _H3_BLYP_STRESS),
+            (2, "gaussian", -1.44714817, 0.0, 1.0, _H3_BLYP_STRESS),
+            (2, "methfessel_paxton", -1.44714817, 0.0, 1.0, _H3_BLYP_STRESS),
+            (4, "methfessel_paxton", -1.44714817, 0.0, 1.0, _H3_BLYP_STRESS),
+            (
+                2,
+                "fermi_dirac",
+                -1.447478385,
+                -0.00374947,
+                0.97,
+                (-0.05073188, 0.01475020, -0.04496769, 0.01572070, 0.00630591, 0.02338915),
+            ),
+        ],
+    )
+    def test_blyp_stress(self, mult, kind, energy, entropy, moment, reference):
+        """A stress-only request publishes the SCF and the extensive virial."""
+        spin = mult != 1
+        if spin:
+            z, mass, cut, g, mix, name = 1, 1.008, 6, 72, 0.35, _GTH_H
+            cell = [[4.2, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]
+            xyz = [[1.2, 1.1, 1.0], [2.1, 1.6, 1.3], [1.6, 2.25, 1.8]]
+        else:
+            z, mass, cut, g, mix, name = 14, 28.0855, 12, 40, 0.2, _GTH_SI
+            a = 4.2 if kind == "none" else 6.0
+            cell = [[a, 0.3, 0.2], [0.0, a, 0.1], [0.0, 0.0, a]]
+            xyz = [[2.0, 2.0, 2.0], [3.8, 3.2, 3.0]]
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        atoms = molpy.Block()
+        for axis, col in zip("xyz", np.array(xyz).T, strict=True):
+            atoms.insert(axis, col.copy())
+        atoms.insert("mass", np.full(len(xyz), mass))
+        atoms.insert("atomic_number", np.full(len(xyz), z, dtype=np.uint32))
+        frame["atoms"] = atoms
+        frame.box = molpy.Box(molpy.core.Cell.matrix(cell))
+        pw = atv.pw.PW(xc="BLYP", potentials=[atv.pw.GthPseudopotential(z, name)], ecut_ry=cut, ecutrho_ry=4 * cut)
+        pw.set_grid((g,) * 3)
+        pw.set_mixing(0.55 if mult == 4 else mix)
+        pw.set_max_iter(250)
+        pw.set_convergence(1e-9)
+        if spin:
+            pw.set_spin(True, multiplicity=mult)
+        if kind != "none":
+            pw.set_smearing(kind, width_ry=0.02, order=1)
+            pw.set_extra_bands(3 if spin else 2)
+        stress = pw.calc_stress(frame)
+        result = pw.last_result
+        assert result.converged
+        assert result.energy_ha == pytest.approx(energy, abs=1e-5, rel=0)
+        assert result.e_entropy == pytest.approx(entropy, abs=1e-5, rel=0)
+        assert result.magnetization == pytest.approx(moment, abs=0.005, rel=0)
+        if spin and kind == "methfessel_paxton":
+            assert min(result.final_occupations) < 0
+            assert max(result.final_occupations) > 1
+        np.testing.assert_allclose(stress, reference, atol=2e-3, rtol=0)
+        shear = 3 + np.argmax(np.abs(reference[3:]))
+        assert abs(reference[shear]) > 2e-3
+        assert stress[shear] * reference[shear] > 0
+        np.testing.assert_allclose(frame.meta["stress"], stress * frame.box.volume(), atol=1e-12, rtol=0)
 
     def test_stress_publishes_the_extensive_virial(self) -> None:
         """The returned stress is per volume [eV/Å³], the Frame's is not [eV];

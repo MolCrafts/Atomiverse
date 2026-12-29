@@ -16,11 +16,11 @@ struct PWDensityView;
 /// @brief Whether Methfessel–Paxton filling may use the closed-form stress
 ///        tensor instead of the strain finite difference.
 ///
-/// Admitted settings are those with a regression: first order, for LSDA and the
-/// four pure PBE variants, restricted or collinear, at actual Gamma and on
-/// general k meshes. An empty minority seed is
-/// qualified only for LSDA. Signed occupations and
-/// the signed LSDA minority density (`electronic/vwn5_endpoint.h`) are kept unchanged.
+/// First order only, for restricted or collinear LSDA, BLYP and the four
+/// pure PBE variants. LSDA and BLYP admit an empty minority seed because
+/// the common chemical potential determines the final spin populations.
+/// Keep signed occupations and the signed LSDA minority density
+/// (`electronic/vwn5_endpoint.h`) unchanged.
 /// @param functional Exchange-correlation functional.
 /// @param order Methfessel–Paxton order.
 /// @param empty_seed Whether the nominal minority electron count is zero.
