@@ -7,12 +7,11 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-// atv_perf run --case path.rest2-cpu --variant evaluate|attempt --threads 1
-// Same 49,152 atoms (16,384 trimers, 9 Å cutoff), AMD EPYC 9655, one compute thread.
-// Python Rest2 vs OpenMM 8.6.1.dev-b399af4 CPU custom forces, best of five alternating calls after warmup.
-// evaluate(x, .25): 40.691 vs 279.683 ms. attempt(x, y, 1, .25, 0): 93.804 vs 1113.032 ms.
+// atv_perf run --case sampling.rest2-cpu --variant attempt --threads 1
+// Compare the same 16,384 trimers with periodic custom pair and bond forces.
 ATV_PERF_CASE(
-    s, {"path.rest2-cpu", Backend::cpu, Scope::warm_e2e, "Typed REST2 on periodic trimers", {"evaluate", "attempt"}})
+    s,
+    {"sampling.rest2-cpu", Backend::cpu, Scope::warm_e2e, "Typed REST2 on periodic trimers", {"attempt", "evaluate"}})
 {
     const int side = s.size(32);
     if (side < 10 || side > 1024 || side % 2 != 0)
@@ -78,11 +77,20 @@ ATV_PERF_CASE(
     auto y = x;
     for (int i = 0; i < n; ++i)
         y.span(kAtom_y)[i] += .06 * std::cos(.31 * i);
+    const auto initial_x = x;
+    const auto initial_y = y;
     const auto decision = h.attempt(x, y, 1, .25, 0);
     s.check_invariant("exchange", x.meta.get(kEnergy) - decision.ui_y, 0, "eV",
                       "Zero draw exchanges the configurations");
     auto run = [&] { h.attempt(x, y, 1, .25, 0); };
-    s.warmup(run);
-    s.measure(1, "attempt", run);
+    auto reset = [&] {
+        x = initial_x;
+        y = initial_y;
+    };
+    s.warmup([&] {
+        reset();
+        run();
+    });
+    s.measure({.unit = "attempt", .run = run, .reset = reset, .subtract = {}, .recorded = {}});
 }
 } // namespace
