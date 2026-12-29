@@ -109,7 +109,7 @@
       "name": "cuda-unit",
       "inherits": "cpu-unit-base",
       "displayName": "CUDA unit (classical; optional physics OFF)",
-      "description": "CUDA unit gate on a GPU host. CMAKE_CUDA_ARCHITECTURES comes from ATV_CUDA_ARCHITECTURES (e.g. 120 for a quick native build).",
+      "description": "CUDA unit gate on a GPU host, for the GPUs of that host unless ATV_CUDA_ARCHITECTURES names others.",
       "binaryDir": "${sourceDir}/build-cuda-unit",
       "cacheVariables": {
         "ATV_BUILD_CUDA": "ON",
