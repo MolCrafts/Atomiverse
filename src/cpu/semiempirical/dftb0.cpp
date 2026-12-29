@@ -462,18 +462,23 @@ void DFTB0::publish(Frame& frame, bool want_forces, bool accumulate) const
     frame.meta.get(kEnergyElectronic) = (accumulate ? frame.meta.get(kEnergyElectronic) : 0.0) + energy_ev_();
 }
 
-void DFTB0::calc_energy(const Frame& frame) { evaluate(frame, false); }
+ATV::electronic::EnergyResult DFTB0::calc_energy(const Frame& frame)
+{
+    evaluate(frame, false);
+    return result_();
+}
 
-void DFTB0::calc_energy(Frame& frame)
+ATV::electronic::EnergyResult DFTB0::calc_energy(Frame& frame)
 {
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_energy(native); });
         accept_results_(frame);
-        return;
+        return result_();
     }
     evaluate(frame, false);
     publish(frame, false, false);
+    return result_();
 }
 
 void DFTB0::calc_forces(Frame& frame)

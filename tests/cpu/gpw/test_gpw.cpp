@@ -320,7 +320,7 @@ TEST(GpwDft, RunBuildsIdenticalOperatorsOnGammaAndSingleKPointPaths)
     const GpwResult& ek = GpwDftAccess::run(fk, atoms, nullptr, nullptr, nullptr, &Pk_a, &Pk_b);
 
     // Same functional: every energy term identical.
-    EXPECT_NEAR(eg.e_total, ek.e_total, 1e-12);
+    EXPECT_NEAR(eg.energy_ha, ek.energy_ha, 1e-12);
     EXPECT_NEAR(eg.e_kinetic, ek.e_kinetic, 1e-12);
     EXPECT_NEAR(eg.e_loc_sr, ek.e_loc_sr, 1e-12);
     EXPECT_NEAR(eg.e_es, ek.e_es, 1e-12);
@@ -410,7 +410,7 @@ TEST(GpwDft, RunIncludesThermalEntropyInFirstBlochEnergy)
     method.build(frame);
     const auto& r = method.calc_energy(frame);
     EXPECT_FALSE(r.converged);
-    EXPECT_LT(r.e_total, r.e_kinetic + r.e_loc_sr + r.e_es + r.e_xc);
+    EXPECT_LT(r.energy_ha, r.e_kinetic + r.e_loc_sr + r.e_es + r.e_xc);
 }
 
 TEST(GpwDft, CalcEnergyWithOrbitalTransformationLeavesAStationaryExcitedState)
@@ -443,7 +443,7 @@ TEST(GpwDft, CalcEnergyWithOrbitalTransformationLeavesAStationaryExcitedState)
     }
     const GpwResult result = solve(true, &odd);
     EXPECT_TRUE(result.converged);
-    EXPECT_NEAR(result.e_total, ground.e_total, 1e-7);
+    EXPECT_NEAR(result.energy_ha, ground.energy_ha, 1e-7);
 }
 
 namespace
@@ -485,7 +485,7 @@ TEST(GpwDft, CalcEnergyWithOrbitalTransformationAgreesWithDiagonalizationForTwoS
         const GpwResult minimized = oxygen(true, u, gamma, 100);
         ASSERT_TRUE(diagonalized.converged) << u;
         EXPECT_TRUE(minimized.converged) << u;
-        EXPECT_NEAR(minimized.e_total, diagonalized.e_total, 2e-8) << u;
+        EXPECT_NEAR(minimized.energy_ha, diagonalized.energy_ha, 2e-8) << u;
     }
 }
 
@@ -496,7 +496,7 @@ TEST(GpwDft, CalcEnergyWithOrbitalTransformationMinimizesTheEnergyWithPlusUAtKPo
     const GpwResult minimized = oxygen(true, 2.0, mesh, 40);
     ASSERT_TRUE(diagonalized.converged);
     EXPECT_TRUE(minimized.converged);
-    EXPECT_NEAR(minimized.e_total, diagonalized.e_total, 2e-8);
+    EXPECT_NEAR(minimized.energy_ha, diagonalized.energy_ha, 2e-8);
     EXPECT_NEAR(minimized.e_dftu, diagonalized.e_dftu, 1e-6);
 }
 

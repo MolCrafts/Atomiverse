@@ -111,11 +111,11 @@ class DFTB3 : public cpu::Semiempirical, public ATV::semiempirical::SccControls
 
     /// @brief Replace the energy and gross charges, preserving forces.
     /// @param frame Atomic numbers and positions in Frame units.
-    /// @return Results on frame in its unit style.
-    void calc_energy(Frame& frame) override;
+    /// @return Total energy [Hartree] and iterations of the converged solve.
+    ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
+    using cpu::Semiempirical::calc_energy;
     /// @brief Replace energy, gross charges and nuclear forces.
     /// @param frame Atomic numbers and positions in Frame units.
-    /// @return Results on frame in its unit style.
     void calc_forces(Frame& frame) override;
 
     /// @brief Prepare 3ob matrices, force scratch and the nested SCC plan.
@@ -147,9 +147,6 @@ class DFTB3 : public cpu::Semiempirical, public ATV::semiempirical::SccControls
     ///        whenever `launch` returned (it throws otherwise).
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
-    /// @brief SCC iterations the last solve took (dimensionless).
-    [[nodiscard]] int last_scc_iterations() const { return scc_iterations_; }
-
   private:
     struct Molecular;
     std::shared_ptr<Molecular> workspace_;
@@ -158,7 +155,6 @@ class DFTB3 : public cpu::Semiempirical, public ATV::semiempirical::SccControls
     double e2_ = 0;
     double e3_ = 0;
     double scc_residual_ = 0;
-    int scc_iterations_ = 0;
     bool warned_mixed_set_ = false;
     DftbSkSet sk_set_;
     DftbBoundary boundary_;

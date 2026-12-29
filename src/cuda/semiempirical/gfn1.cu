@@ -917,7 +917,7 @@ void GFN1::on_retrieve(const BuildContext& ctx)
     internal_energy_ = (st.internal + st.nuclear) * units::kHartreeInEv;
     entropy_ = st.entropy;
     electron_count_ = st.trace;
-    scc_iterations_ = st.iterations;
+    mutable_scc_iterations_() = st.iterations;
     scc_residual_ = st.metrics.residual;
     accept_results_(ctx);
 }

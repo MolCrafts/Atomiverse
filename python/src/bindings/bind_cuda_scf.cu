@@ -40,7 +40,7 @@ void bind_method(nb::class_<CudaHfHandle<Method>>& cls)
     using Handle = CudaHfHandle<Method>;
     cls.def("calc_energy", &Handle::run, nb::arg("frame"),
             "Energy-only public C++ solve. Writes Frame energy [eV], preserves "
-            "forces, and completes cudaDeviceSynchronize before returning.")
+            "forces, completes cudaDeviceSynchronize and returns the EnergyResult.")
         .def(
             "energy", [](const Handle& self) { return self.method.energy(); },
             "Last successful standalone energy [Hartree]; throws before "

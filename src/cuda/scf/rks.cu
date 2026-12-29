@@ -245,14 +245,19 @@ void RKS::set_max_iter(int n)
     max_iter_ = n;
 }
 
-void RKS::calc_energy(cpu::Frame& frame)
+ATV::electronic::EnergyResult RKS::calc_energy(const cpu::Frame& frame)
+{
+    cpu::Frame scratch(frame);
+    return calc_energy(scratch);
+}
+
+ATV::electronic::EnergyResult RKS::calc_energy(cpu::Frame& frame)
 {
     iterations_ = 0;
     mutable_outer_status().reset();
     if (units::needs_conversion(frame, "electronic"))
     {
-        units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) { calc_energy(native); });
-        return;
+        return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) { return calc_energy(native); });
     }
     const int na = frame.nlocal();
     if (na <= 0 || na > 215)
@@ -324,6 +329,7 @@ void RKS::calc_energy(cpu::Frame& frame)
         }
         throw;
     }
+    return {energy_, true, iterations_};
 }
 
 double RKS::energy() const

@@ -495,8 +495,8 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
 
 void GPWEvaluator::add_energy_(cpu::Frame& frame) const
 {
-    frame.meta.get(kEnergy) += last_.e_total * ATV::units::kHartreeInEv;
-    frame.meta.get(kEnergyElectronic) += last_.e_total * ATV::units::kHartreeInEv;
+    frame.meta.get(kEnergy) += last_.energy_ha * ATV::units::kHartreeInEv;
+    frame.meta.get(kEnergyElectronic) += last_.energy_ha * ATV::units::kHartreeInEv;
 }
 
 std::vector<std::array<double, 3>> GPWEvaluator::forces_from_scf_(const GpwResult& scf) const
@@ -945,7 +945,7 @@ std::vector<std::array<double, 3>> GPWEvaluator::second_gen_forces_() const
 // After the cold full-SCF seed (xl history ready): one H[n] build from
 // the auxiliary density n, one diagonalization → D = q[n], shadow
 // energy E = Tr(H D) − Tr(H n) + E_KS[n], forces at (D, H[n]). No
-// iterative SCF (iters = 0). Γ UKS is spin-diagonal: dual auxiliary
+// iterative SCF (iterations = 0). Γ UKS is spin-diagonal: dual auxiliary
 // densities n^α/n^β, one dual-KS build, one diagonalization per spin
 // (occ 1), E = Σ_σ [Tr(H^σ D^σ) − Tr(H^σ n^σ)] + E_KS[n^α,n^β].
 // The cold seed is the SCF of `solve_`, whose first advance fills the
@@ -987,12 +987,12 @@ void GPWEvaluator::shadow_(const Step& step)
         last_.C_beta = std::move(C_beta);
         last_.eps_beta.assign(eps_beta.begin(), eps_beta.end());
     }
-    last_.e_total = shadow + last_.e_total;
+    last_.energy_ha = shadow + last_.energy_ha;
     last_.P = D;
     last_.C = std::move(C);
     last_.eps.assign(eps.begin(), eps.end());
     last_.converged = true; // stationary for the shadow functional
-    last_.iters = 0;
+    last_.iterations = 0;
 
     if (!step.initializing)
     {
@@ -1090,9 +1090,9 @@ void GPWEvaluator::shadow_k_(const Step& step)
                 xl_k_beta_[k].advance(last_.P_k_beta[k]);
         }
     }
-    last_.e_total += shadow;
+    last_.energy_ha += shadow;
     last_.converged = true; // stationary for the shadow functional
-    last_.iters = 0;
+    last_.iterations = 0;
     add_energy_(step.frame);
 
     // The C_k are exact eigenvectors of H_k[n], so the off-BO energy-weighted

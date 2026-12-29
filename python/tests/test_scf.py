@@ -204,6 +204,13 @@ class TestRHF:
         _, method = rhf_h2o
         assert method.converged() is True
 
+    def test_calc_energy_returns_the_result(self) -> None:
+        frame, method = _h2o_pyscf_frame(), RHF("STO-3G")
+        result = method.calc_energy(frame)
+        assert isinstance(result, atv.scf.EnergyResult)
+        assert result.energy_ha == method.energy()
+        assert (result.converged, result.iterations) == (True, method.iterations())
+
     def test_iterations_positive(self, rhf_h2o: tuple[molpy.Frame, RHF]) -> None:
         """``iterations()`` reports the loop count of the last run."""
         _, method = rhf_h2o

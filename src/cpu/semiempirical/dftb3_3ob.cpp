@@ -249,7 +249,7 @@ double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate)
     }
     auto& w = local ? *local : *workspace_;
     const double rep = w.prepare_geometry(f, *this);
-    scc_iterations_ = w.driver.run_nested(w.host->context(), w.host->frame(), max_iter());
+    mutable_scc_iterations_() = w.driver.run_nested(w.host->context(), w.host->frame(), max_iter());
     scc_residual_ = w.residual;
     if (!w.driver.converged())
         throw std::runtime_error("DFTB3: SCC did not converge; raise max_iter or lower the mixing fraction");

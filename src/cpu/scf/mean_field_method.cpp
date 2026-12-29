@@ -701,17 +701,18 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
 // ── Entry points ─────────────────────────────────────────────────────────────
 
 template <typename D>
-void MeanFieldMethod<D>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
+ATV::electronic::EnergyResult MeanFieldMethod<D>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
 {
     refuse_standalone_cpmd(cpmd_, "MeanFieldMethod::calc_energy");
     DriveOpts opts;
     opts.write_energy = true; // Frame-out: the mutating entry always writes.
     opts.forces = false;
     drive_scf_(frame, guess, opts);
+    return {e_total_, this->converged(), iterations_};
 }
 
 template <typename D>
-void MeanFieldMethod<D>::calc_energy(const Frame& frame, const SCFInitialGuess* guess)
+ATV::electronic::EnergyResult MeanFieldMethod<D>::calc_energy(const Frame& frame, const SCFInitialGuess* guess)
 {
     refuse_standalone_cpmd(cpmd_, "MeanFieldMethod::calc_energy");
     // The SCF writes no field, but it moves wrapped atoms while it runs.
@@ -720,6 +721,7 @@ void MeanFieldMethod<D>::calc_energy(const Frame& frame, const SCFInitialGuess* 
     opts.write_energy = false;
     opts.forces = false;
     drive_scf_(whole, guess, opts);
+    return {e_total_, this->converged(), iterations_};
 }
 
 template <typename D>

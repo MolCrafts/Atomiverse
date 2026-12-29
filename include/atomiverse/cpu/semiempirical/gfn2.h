@@ -59,8 +59,6 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
 
     /// @brief Last SCC residual (populations and multipoles).
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
-    /// @brief SCC iterations of the last solve.
-    [[nodiscard]] int last_scc_iterations() const { return scc_iterations_; }
 
   private:
     struct SolveOut;
@@ -83,7 +81,6 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     std::vector<std::array<double, 6>> quad_, vth_;
     std::vector<double> dn_in_, dn_, vsh_, vq_, dEdq_d4_, packed_;
     double scc_residual_ = 0;
-    int scc_iterations_ = 0;
     int charge_;
 };
 

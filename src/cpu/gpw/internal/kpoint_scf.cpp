@@ -716,7 +716,7 @@ void KpointScf::evaluate_density_(const BlochGuess& guess)
     P_[0] = *guess.P;
     if (spins_ == 2)
         P_[1] = *guess.P_beta;
-    res_.e_total = build_hamiltonian_(P_);
+    res_.energy_ha = build_hamiltonian_(P_);
     SpinMatrices H = all_hamiltonians_();
     store_mesh_();
     for (int s = 0; s < spins_; ++s)
@@ -727,7 +727,7 @@ void KpointScf::evaluate_density_(const BlochGuess& guess)
     }
     res_.S_k = S_;
     res_.converged = true;
-    res_.iters = 0;
+    res_.iterations = 0;
     finish_();
 }
 
@@ -749,7 +749,7 @@ void KpointScf::mix_densities_(const ScfDrive& scf)
         [&](double& e_total, double& residual, const double& previous_energy) {
             KsBuildStage::Op build = [&] {
                 e_total = build_hamiltonian_(P_);
-                res_.e_total = e_total;
+                res_.energy_ha = e_total;
                 residual = residual_norm_();
                 if (trace_)
                 {
@@ -892,10 +892,10 @@ OtResidual KpointScf::measure_gradient_(int iter)
     density_of_orbitals_();
     // The accepted trial step of the previous iteration left H and the energy
     // of these orbitals.
-    e_total_ = hamiltonian_is_current_ ? res_.e_total : build_hamiltonian_(P_);
+    e_total_ = hamiltonian_is_current_ ? res_.energy_ha : build_hamiltonian_(P_);
     hamiltonian_is_current_ = true;
-    res_.iters = iter + 1;
-    res_.e_total = e_total_;
+    res_.iterations = iter + 1;
+    res_.energy_ha = e_total_;
 
     double largest = 0.0;
     gradient_.assign(H_.size(), BlochMatrices(static_cast<std::size_t>(nk_)));
@@ -1019,7 +1019,7 @@ void KpointScf::line_search_()
         }
         return build_hamiltonian_(P_);
     });
-    res_.e_total = e_total_;
+    res_.energy_ha = e_total_;
     C_ = std::move(C);
 }
 
@@ -1099,7 +1099,7 @@ void KpointScf::finish_()
         res_.e_disp = hirshfeld_dispersion_energy(geometry_.grid, total_density(), geometry_.atoms, /*periodic=*/true,
                                                   cfg_.dispersion(), res_.volume_ratios);
     }
-    res_.e_total += res_.e_disp;
+    res_.energy_ha += res_.e_disp;
 
     // The forces of a closed shell read the density that built the last
     // Hamiltonian only when it is converged; smeared Bloch tables rebuild it

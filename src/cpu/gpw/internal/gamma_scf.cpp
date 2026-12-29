@@ -397,7 +397,7 @@ void GammaProblem::add_dispersion(const RealMatrix& P)
                                                  cfg.dispersion(), result.volume_ratios);
     }
     result.e_disp = dispersion;
-    result.e_total += dispersion;
+    result.energy_ha += dispersion;
 }
 
 // ── Density mixing ──────────────────────────────────────────────────────────
@@ -443,7 +443,7 @@ void DensityMixing::run(const ScfDrive& scf)
         [&](double& e_total, double& residual, const double& previous_energy) {
             KsBuildStage::Op build = [&] {
                 e_total = p_.build(P_, H_);
-                p_.result.e_total = e_total;
+                p_.result.energy_ha = e_total;
                 residual = residual_();
                 if (p_.trace)
                 {
@@ -459,7 +459,7 @@ void DensityMixing::run(const ScfDrive& scf)
         p_.result);
     // The last density of an unconverged loop has no Hamiltonian yet.
     if (!converged)
-        p_.result.e_total = p_.build(P_, H_);
+        p_.result.energy_ha = p_.build(P_, H_);
     p_.store_state(H_);
     if (p_.spins == 1)
     {
@@ -553,7 +553,7 @@ void DensityMixing::finish_spin_(bool converged)
     GpwResult& r = p_.result;
     // Net populations are published for the returned density, with its energy.
     if (!p_.net_blocks.empty())
-        r.e_total = p_.build({r.P, r.P_beta}, H_);
+        r.energy_ha = p_.build({r.P, r.P_beta}, H_);
     if (!converged || !p_.net_blocks.empty())
         P_ = {r.P, r.P_beta};
     r.mulliken_spin =
@@ -663,7 +663,7 @@ void ClosedShellOt::run(const OtDrive& ot)
                               },
                               p_.result);
     RealMatrix P = p_.density(C_, 0);
-    p_.result.e_total = e_total_;
+    p_.result.energy_ha = e_total_;
     p_.store_state(H_);
     p_.result.H_ks = std::move(H_[0]);
     if (converged || gave_up)
@@ -678,8 +678,8 @@ OtResidual ClosedShellOt::measure_(int iter)
         P_[0] = p_.density(C_, 0);
         e_total_ = p_.build(P_, H_);
     }
-    p_.result.iters = iter + 1;
-    p_.result.e_total = e_total_;
+    p_.result.iterations = iter + 1;
+    p_.result.energy_ha = e_total_;
     gradient_ = linalg::band_gradient(H_[0], p_.m.S, C_);
     norm_ = max_abs(gradient_);
     if (p_.trace)
@@ -693,8 +693,8 @@ OtResidual ClosedShellOt::measure_(int iter)
 OtResidual ClosedShellOt::measure_mixing_(int iter)
 {
     e_total_ = p_.build(P_, H_);
-    p_.result.iters = iter + 1;
-    p_.result.e_total = e_total_;
+    p_.result.iterations = iter + 1;
+    p_.result.energy_ha = e_total_;
     error_ = linalg::diis_error(H_[0], P_[0], p_.m.S, p_.orthogonalizer());
     const double residual = max_abs(error_);
     if (p_.trace)
@@ -927,7 +927,7 @@ void SpinOt::run(const OtDrive& ot)
        },
        p_.result);
     GpwResult& r = p_.result;
-    r.e_total = e_total_;
+    r.energy_ha = e_total_;
     p_.store_state(H_);
     r.mulliken_spin =
         mulliken_spin_populations(r.P, r.P_beta, p_.m.S, p_.shells.tags, static_cast<int>(p_.geometry.atoms.size()));
@@ -938,8 +938,8 @@ OtResidual SpinOt::measure_(int iter)
 {
     if (iter == 0)
         e_total_ = p_.build(densities_(C_), H_);
-    p_.result.iters = iter + 1;
-    p_.result.e_total = e_total_;
+    p_.result.iterations = iter + 1;
+    p_.result.energy_ha = e_total_;
     norm_ = 0.0;
     for_each_filled_([&](int s) {
         gradient_[s] = linalg::band_gradient(H_[s], p_.m.S, C_[s], 1.0);
@@ -1139,7 +1139,7 @@ void evaluate_density(GammaProblem& p, const GammaGuess& guess)
     const SpinPair P = initial_state(p, guess).P;
     SpinPair H;
     GpwResult& r = p.result;
-    r.e_total = p.build(P, H);
+    r.energy_ha = p.build(P, H);
     r.P = P[0];
     r.H_ks = std::move(H[0]);
     r.S = p.m.S;
@@ -1149,7 +1149,7 @@ void evaluate_density(GammaProblem& p, const GammaGuess& guess)
         r.H_ks_beta = std::move(H[1]);
     }
     r.converged = true;
-    r.iters = 0;
+    r.iterations = 0;
     p.add_dispersion(p.spins == 2 ? RealMatrix(P[0] + P[1]) : P[0]);
 }
 

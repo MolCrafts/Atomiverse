@@ -57,12 +57,12 @@ void run_case(Session& s, const cpu::Frame& frame, double reference_ha, Call cal
     s.warmup(call);
     cpu::gpw::GpwResult last;
     s.measure(1, "call", [&] { last = call(); });
-    if (!last.converged || !std::isfinite(last.e_total))
+    if (!last.converged || !std::isfinite(last.energy_ha))
         throw std::runtime_error("GPW SCF did not converge (raise --param max_iter)");
     s.metric("atoms", frame.nlocal(), "count");
-    s.metric("scf_iterations", last.iters, "count");
-    s.metric("energy_ha", last.e_total, "Ha");
-    s.check_oracle("energy", last.e_total, reference_ha, 1e-3, 0.0, "Ha",
+    s.metric("scf_iterations", last.iterations, "count");
+    s.metric("energy_ha", last.energy_ha, "Ha");
+    s.check_oracle("energy", last.energy_ha, reference_ha, 1e-3, 0.0, "Ha",
                    "CP2K Quickstep, same basis, potential and cutoff; the grids of the "
                    "two programs differ (docs/tutorial/methods/gpw-rks.md)");
 }

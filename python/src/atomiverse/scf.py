@@ -70,8 +70,8 @@ Example::
     import atomiverse as atv
 
     rhf = atv.scf.RHF(basis="STO-3G", charge=0, tol=1e-9, max_iter=100)
-    rhf.calc_energy(frame)                     # frame.meta["energy"] is eV
-    print(rhf.energy(), rhf.converged(), rhf.iterations())   # Hartree
+    result = rhf.calc_energy(frame)            # frame.meta["energy"] is eV
+    print(result.energy_ha, result.converged, result.iterations)
 
     forces = rhf.calc_forces(frame)         # (N, 3) numpy array [eV/A]
 

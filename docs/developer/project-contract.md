@@ -490,7 +490,6 @@ The order of work is in AGENTS.md, Architecture. Each method slice:
   (`cpu/multiscale/internal/qm_subsystem.h`).
 - **Residual `int` step counters:** a nested loop takes its budget as `int`
   (`Driver::run_nested`, `run_nested_erased`, the PhaseBuilder budgets).
-- **Shapes of the electronic methods.** `calc_energy` returns nothing for Gaussian SCF and
-  DFTB, but a result for PW, GPW and NDDO. DFTB2 is itself a `Driver<scc::Phase>`; DFTB3,
-  GFN1 and GFN2 use the helper `SccDriver` (`cpu/semiempirical/scc_method.h`). DFTB0, DFTB3
-  and GFN0 are no `QmEvaluator`, so QM/MM cannot use them.
+- **Shapes of the electronic methods.** DFTB2 is itself a `Driver<scc::Phase>`; DFTB3, GFN1
+  and GFN2 use the helper `SccDriver` (`cpu/semiempirical/scc_method.h`). DFTB0, DFTB3 and
+  GFN0 are no `QmEvaluator`, so QM/MM cannot use them.

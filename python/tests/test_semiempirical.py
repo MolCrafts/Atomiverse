@@ -215,7 +215,10 @@ class TestContract:
 
     def test_run_writes_no_force_columns(self, make) -> None:
         frame, method = self.frame(), make()
-        method.calc_energy(frame)
+        result = method.calc_energy(frame)
+        assert isinstance(result, atv.semiempirical.EnergyResult)
+        assert result.converged and result.iterations >= 0
+        assert result.energy_ha * 27.211386245988 == pytest.approx(frame.meta["energy"], rel=1e-9)
         assert not {"fx", "fy", "fz"} & set(frame["atoms"].keys())
         other = self.frame()
         atv.single_point(other, make())

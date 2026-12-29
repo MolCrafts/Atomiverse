@@ -91,8 +91,8 @@ try
     const double e_ha = eval.last_energy_hartree();
     std::cout << std::fixed << std::setprecision(8);
     std::cout << "GPW H2O single-point (PBE, DZVP-MOLOPT-GTH, MT)\n"
-              << "  converged : " << (eval.last_result().converged ? "yes" : "no") << " in " << eval.last_result().iters
-              << " iters\n"
+              << "  converged : " << (eval.last_result().converged ? "yes" : "no") << " in "
+              << eval.last_result().iterations << " iters\n"
               << "  E_total   : " << e_ha << " Hartree   (" << frame.meta.get(ATV::kEnergy) << " eV)\n"
               << "  CP2K ref  : -17.21233714 Hartree\n"
               << "  |dE|      : " << std::abs(e_ha + 17.21233714458516) << " Hartree\n";

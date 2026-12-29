@@ -57,6 +57,7 @@
 #include "atomiverse/cpu/gpw/stages/mix_stage.h"
 #include "atomiverse/cpu/linalg/matrix.h" // RealMatrix
 #include "atomiverse/cpu/xc/xc_functional.h"
+#include "atomiverse/electronic/energy_result.h"
 #include "atomiverse/electronic/smearing.h"
 #include "atomiverse/molpy.hpp"
 
@@ -80,14 +81,13 @@ struct PlusUOccupation
 };
 
 /// @brief GPW SCF result with an energy decomposition.
-struct GpwResult
+struct GpwResult : ATV::electronic::EnergyResult
 {
     /// @brief Count doubly occupied Bloch orbitals from fixed RKS coefficients.
     /// @return Column counts in mesh order, empty for Γ-only, UKS or smearing.
     /// @throws std::logic_error if the orbital dimensions disagree.
     [[nodiscard]] std::vector<std::size_t> fixed_rks_columns() const;
 
-    double e_total = 0.0;    ///< total energy [Hartree] (free energy \(F\) when smearing).
     double e_kinetic = 0.0;  ///< Tr(P T)  (RKS: closed P; UKS: Tr((Pα+Pβ)T)).
     double e_loc_sr = 0.0;   ///< Tr(P V_loc^sr).
     double e_nonlocal = 0.0; ///< Tr(P V_nl).
@@ -164,8 +164,6 @@ struct GpwResult
     double s2 = 0.0; ///< ⟨S²⟩ (Löwdin; RKS → 0; UKS after convergence).
     /// @brief Mulliken spin populations m_A = Nα−Nβ [e] per atom (empty if RKS).
     std::vector<double> mulliken_spin;
-    bool converged = false;
-    int iters = 0;
 
     /// @name Converged wavefunction (populated on convergence; empty otherwise).
     /// RKS: `P == build_density_matrix(C, n_occ, ·, 2)` from the closed H.

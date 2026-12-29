@@ -20,6 +20,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
+#include "atomiverse/electronic/energy_result.h"
 #include "atomiverse/electronic/k_points.h"
 
 namespace ATV::cpu::scf
@@ -105,11 +106,13 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF
 
     /// @brief Run SCF. Overwrites `kEnergy` and `kEnergyElectronic` [eV].
     /// @param frame Orthorhombic cell, positions [Å], species in `kAtom_atomic_number`.
-    void calc_energy(Frame& frame);
+    /// @return Total energy [Hartree] and iterations of the converged SCF.
+    ATV::electronic::EnergyResult calc_energy(Frame& frame);
 
     /// @brief Run SCF without writing the Frame.
     /// @param frame Orthorhombic cell (read only).
-    void calc_energy(const Frame& frame);
+    /// @return Total energy [Hartree] and iterations of the converged SCF.
+    ATV::electronic::EnergyResult calc_energy(const Frame& frame);
 
     /// @brief Analytic forces are not implemented.
     /// @param frame Unused.

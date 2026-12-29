@@ -585,7 +585,18 @@ void UHF::ground_state_(cpu::Frame& frame, CCSD<UHF>& correlation)
     calc_energy(frame);
 }
 
-void UHF::calc_energy(cpu::Frame& frame) { run_(frame, nullptr); }
+ATV::electronic::EnergyResult UHF::calc_energy(cpu::Frame& frame)
+{
+    run_(frame, nullptr);
+    return {energy(), converged(), iterations_};
+}
+
+ATV::electronic::EnergyResult UHF::calc_energy(const cpu::Frame& frame)
+{
+    cpu::Frame scratch(frame);
+    return calc_energy(scratch);
+}
+
 void UHF::run_(cpu::Frame& frame, Populations* populations)
 {
     energy_available_ = false;

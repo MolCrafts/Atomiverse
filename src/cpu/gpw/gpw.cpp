@@ -41,7 +41,7 @@ using linalg::RealMatrix;
 void internal::GpwWorkspace::apply_d2(pw::internal::DispersionTerm term, GpwResult& result)
 {
     result.e_disp += term.energy_ha;
-    result.e_total += term.energy_ha;
+    result.energy_ha += term.energy_ha;
     d2_forces = std::move(term.forces_ha_bohr);
     d2_virial = term.virial_ha;
 }
@@ -356,7 +356,7 @@ GpwResult& GpwDft::calc_energy(Frame& frame)
     }
 
     GpwResult& res = calc_energy(std::as_const(frame));
-    frame.meta.get(kEnergy) = res.e_total * units::kHartreeInEv;
+    frame.meta.get(kEnergy) = res.energy_ha * units::kHartreeInEv;
     return res;
 }
 
@@ -387,7 +387,7 @@ GpwResult& GpwDft::calc_forces(Frame& frame)
         fy[i] = f[1] * units::kHartreePerBohrInEvPerAngstrom;
         fz[i] = f[2] * units::kHartreePerBohrInEvPerAngstrom;
     }
-    frame.meta.get(kEnergy) = res.e_total * units::kHartreeInEv;
+    frame.meta.get(kEnergy) = res.energy_ha * units::kHartreeInEv;
     return res;
 }
 
@@ -491,8 +491,8 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
             internal::gpw_stress_at_state_impl(*geometry_, *this, res, workspace_, stress_strain_h(), stress_axes());
     }
     // The hosting phase owns zeroing, so every write is `+=`.
-    frame.meta.get(kEnergy) += res.e_total * units::kHartreeInEv;
-    frame.meta.get(kEnergyElectronic) += res.e_total * units::kHartreeInEv;
+    frame.meta.get(kEnergy) += res.energy_ha * units::kHartreeInEv;
+    frame.meta.get(kEnergyElectronic) += res.energy_ha * units::kHartreeInEv;
     if (ctx.exec.forces_requested)
     {
         AccReal* __restrict fx = frame.span(kAtom_fx);
@@ -518,7 +518,7 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
                 sigma[static_cast<std::size_t>(k)] * units::kHartreePerBohr3InEvPerAngstrom3 * vol;
         }
     }
-    return res.iters;
+    return res.iterations;
 }
 
 // ── internal::GpwDftAccess — the atom-level door ────────────────────────────
@@ -797,11 +797,11 @@ void GpwDft::iterate_(cpu::Runtime& runtime, const std::function<void(int)>& ste
         mutable_outer_status().reset();
         loop_iteration_ = iter;
         loop_prev_energy_ = iter > 0 ? loop_e_total_ : std::numeric_limits<double>::quiet_NaN();
-        res.iters = iter + 1;
+        res.iterations = iter + 1;
         step(iter);
-        res.iters = iter + 1;
+        res.iterations = iter + 1;
         if (!loop_ot_path_)
-            res.e_total = loop_e_total_;
+            res.energy_ha = loop_e_total_;
         this->metrics_.energy = loop_e_total_ * units::kHartreeInEv;
         this->metrics_.residual = loop_err_norm_;
         if (trace)
@@ -839,7 +839,7 @@ bool GpwDft::drive_stage_loop_(GpwResult& res)
     }
     res.converged = this->converged();
     if (!loop_ot_path_)
-        res.e_total = loop_e_total_;
+        res.energy_ha = loop_e_total_;
     return res.converged;
 }
 
@@ -868,7 +868,7 @@ bool GpwDft::drive_path_ot_(OtMeasure measure, OtUpdate update, GpwResult& res)
     ensure_path_stages_(
         [&, measure = std::move(measure)] {
             std::tie(loop_err_norm_, loop_residual_tol_) = measure(loop_iteration_);
-            loop_e_total_ = res.e_total;
+            loop_e_total_ = res.energy_ha;
         },
         [] {}, [] {},
         [&, update = std::move(update)] {

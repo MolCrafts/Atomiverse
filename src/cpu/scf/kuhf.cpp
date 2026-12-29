@@ -261,13 +261,18 @@ void KUHF::solve(Frame& frame, Write write)
     }
 }
 
-void KUHF::calc_energy(const Frame& frame)
+ATV::electronic::EnergyResult KUHF::calc_energy(const Frame& frame)
 {
     Frame scratch(frame);
     solve(scratch, Write::None);
+    return {energy_ha_, this->converged(), iterations_};
 }
 
-void KUHF::calc_energy(Frame& frame) { solve(frame, Write::Overwrite); }
+ATV::electronic::EnergyResult KUHF::calc_energy(Frame& frame)
+{
+    solve(frame, Write::Overwrite);
+    return {energy_ha_, this->converged(), iterations_};
+}
 
 int KUHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
 {

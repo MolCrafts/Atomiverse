@@ -220,7 +220,7 @@ TEST(GPWEvaluator, LaunchPropagatesOrbitalsOfExplicitKPoint)
     cp.launch({context, frame, 0, 0});
     const double seed = cp.method().last_energy_hartree();
     cp.launch({context, frame, 0, 1});
-    EXPECT_EQ(cp.method().last_result().iters, 0);
+    EXPECT_EQ(cp.method().last_result().iterations, 0);
     EXPECT_NEAR(cp.method().last_energy_hartree(), seed, 1e-6);
     EXPECT_GT(cp.method().last_electronic_ke_ev(), 0.0);
 }

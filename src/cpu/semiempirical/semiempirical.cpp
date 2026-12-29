@@ -46,7 +46,22 @@ void Semiempirical::accept_results_(const Frame& frame)
     energy_scale_ = semiempirical::internal::energy_per_ev(frame);
 }
 
-void Semiempirical::calc_energy(Frame& frame) { evaluate_alone_(frame, false); }
+ATV::electronic::EnergyResult Semiempirical::result_() const
+{
+    return {energy_ * units::kEvInHartree, true, scc_iterations_};
+}
+
+ATV::electronic::EnergyResult Semiempirical::calc_energy(Frame& frame)
+{
+    evaluate_alone_(frame, false);
+    return result_();
+}
+
+ATV::electronic::EnergyResult Semiempirical::calc_energy(const Frame& frame)
+{
+    Frame scratch(frame);
+    return calc_energy(scratch);
+}
 
 void Semiempirical::calc_forces(Frame& frame) { evaluate_alone_(frame, true); }
 

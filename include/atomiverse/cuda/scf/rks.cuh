@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/driver/driver.cuh"
+#include "atomiverse/electronic/energy_result.h"
 
 namespace ATV::cuda::scf
 {
@@ -43,8 +44,13 @@ class RKS : public cuda::Driver<ATV::scf::Phase>
     [[nodiscard]] int max_iter() const { return max_iter_; }
     /// @brief Solve and write the energy in Frame units.
     /// @param frame Nuclear geometry and atomic numbers.
+    /// @return Total energy [Hartree] and iterations of the converged SCF.
     /// @throws std::runtime_error if the iteration limit is reached.
-    void calc_energy(cpu::Frame& frame);
+    ATV::electronic::EnergyResult calc_energy(cpu::Frame& frame);
+    /// @brief Same solve without writing the Frame.
+    /// @param frame Nuclear geometry and atomic numbers.
+    /// @return As above.
+    ATV::electronic::EnergyResult calc_energy(const cpu::Frame& frame);
     /// @brief Report the accepted total.
     /// @return Energy [Ha].
     double energy() const;

@@ -94,7 +94,7 @@ double scf_energy_ha(const std::vector<GpwAtom>& atoms, const GpwDft& method, co
         kpath ? &reference.P_k : nullptr, kpath && uks ? &reference.P_k_beta : nullptr);
     if (!r.converged)
         throw std::runtime_error("gpw_stress_fd: SCF did not converge");
-    return r.e_total;
+    return r.energy_ha;
 }
 
 /// Terms of L that depend on the density on the grid [Hartree].
@@ -514,7 +514,7 @@ std::array<double, 6> GpwDft::calc_stress(Frame& frame)
         sigma[k] *= units::kHartreePerBohr3InEvPerAngstrom3;
         st[k] = sigma[k] * vol;
     }
-    frame.meta.get(kEnergy) = scf.e_total * units::kHartreeInEv;
+    frame.meta.get(kEnergy) = scf.energy_ha * units::kHartreeInEv;
     if (ATV::units::has_frame_units(frame))
     {
         const auto source = ATV::units::PhysicalUnits::from_style(ATV::units::frame_profile(frame),

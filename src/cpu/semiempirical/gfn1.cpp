@@ -495,7 +495,7 @@ void GFN1::launch(const LaunchContext& ctx)
     set_energy_ev_(internal_energy_ - thermal.filling->ts_eh() * units::kHartreeInEv);
     accept_results_(f);
     scc_residual_ = out.residual;
-    scc_iterations_ = out.iterations;
+    mutable_scc_iterations_() = out.iterations;
     f.meta.get(kEnergy) += energy_ev_() * work_->energy;
     f.meta.get(kEnergyElectronic) += energy_ev_() * work_->energy;
 

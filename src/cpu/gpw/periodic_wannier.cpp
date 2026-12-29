@@ -252,7 +252,7 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
     const GpwResult& res = method.calc_energy(frame);
     PeriodicWannierResult out;
     out.scf_converged = res.converged;
-    out.energy_ha = res.e_total;
+    out.energy_ha = res.energy_ha;
     if (!res.converged)
     {
         ATV_WARN("PeriodicWannier: SCF did not converge; continuing with "

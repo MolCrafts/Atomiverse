@@ -50,11 +50,12 @@ class DFTB0 : public cpu::Semiempirical
 
     /// @brief Overwrite energy and charges; preserve existing forces.
     /// @param frame Input geometry and result destination.
-    void calc_energy(Frame& frame) override;
+    /// @return Total energy [Hartree]; no iterations.
+    ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
     /// @brief Evaluate energy and charges without modifying the input Frame.
     /// @param frame Input geometry; results remain on the method.
-    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the base has no entry for a read-only Frame
-    void calc_energy(const Frame& frame);
+    /// @return As above.
+    ATV::electronic::EnergyResult calc_energy(const Frame& frame) override;
     /// @brief Overwrite energy, charges and analytic forces.
     /// @param frame Input geometry and result destination.
     void calc_forces(Frame& frame) override;

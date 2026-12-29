@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/electronic/energy_result.h"
+
 namespace ATV::semiempirical
 {
 
@@ -18,14 +20,10 @@ enum class SemiEmpiricalMethod
 };
 
 /// @brief Physical results of an NDDO method; no execution workspace.
-struct NDDOResult
+struct NDDOResult : ATV::electronic::EnergyResult
 {
     SemiEmpiricalMethod method = SemiEmpiricalMethod::AM1;
-    bool converged = false;
-    int iterations = 0;
-    /// @brief Total electronic + nuclear energy [Hartree].
-    double electronic_energy_hartree = 0.0;
-    /// @brief Total electronic + nuclear energy [eV] (same quantity as Hartree).
+    /// @brief `energy_ha` in eV.
     double total_energy_ev = 0.0;
     double heat_of_formation_kcal_mol = 0.0;
     std::vector<double> mulliken_charges;

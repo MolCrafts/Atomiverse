@@ -66,6 +66,7 @@
 #include "atomiverse/cpu/scf/stages/rohf_couple_stage.h"
 #include "atomiverse/cpu/scf/stages/scf_converged.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
+#include "atomiverse/electronic/energy_result.h"
 
 namespace ATV::cpu
 {
@@ -690,15 +691,18 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///        wavefunction via `determinant()`.
     /// @param frame  Geometry (Å) + Z in the atomic_number column.
     /// @param guess  Optional density guess.
+    /// @return Total energy [Hartree] and convergence record. An SCF that stops at
+    ///         `max_iter()` returns its last iterate with `converged` false.
     /// @throws std::logic_error under Car–Parrinello — Car–Parrinello is a
     ///         nested-MD-force-slot method (there is no nuclear trajectory
     ///         for the electrons to follow at a standalone single point).
-    void calc_energy(Frame& frame, const SCFInitialGuess* guess = nullptr);
+    ATV::electronic::EnergyResult calc_energy(Frame& frame, const SCFInitialGuess* guess = nullptr);
     /// @brief Const-geometry energy (does not write Frame meta or move
     ///        atoms). Results via `energy()`/`converged()`/`determinant()`.
     /// @param frame  Geometry; left untouched.
     /// @param guess  Optional density guess.
-    void calc_energy(const Frame& frame, const SCFInitialGuess* guess = nullptr);
+    /// @return As above.
+    ATV::electronic::EnergyResult calc_energy(const Frame& frame, const SCFInitialGuess* guess = nullptr);
 
     /// @brief Analytic forces [eV/Å] after (or including) a fresh SCF.
     /// RHF with Cartesian g shells caps the DIIS residual tolerance at
