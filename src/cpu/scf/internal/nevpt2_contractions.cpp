@@ -518,7 +518,7 @@ Matrix nevpt2_matrix(const Matrix& h0, std::span<const double> first, const CiSo
             }
         }
     }
-    if (!std::all_of(correction.begin(), correction.end(), [](double x) { return std::isfinite(x); }))
+    if (!std::ranges::all_of(correction, [](double x) { return std::isfinite(x); }))
         throw std::runtime_error("NEVPT2: singular Dyall denominator");
     return correction;
 }

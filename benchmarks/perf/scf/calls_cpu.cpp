@@ -317,6 +317,9 @@ ATV_CALL("sa-casscf", waters, 1, {
     auto hf = rhf();
     return CASSCF{hf, kActive, kActive, {0.5, 0.5}}.calc_energy(frame).e_casscf;
 });
+// atv_perf run --case scf.qd-nevpt2-cpu --size 8 --threads 1 --repeats 1
+// LiH + 8 waters (26 atoms), STO-3G CAS(2,2), roots 0 and 2. Best of five alternating warm calls on
+// AMD EPYC 9655 with one thread: 1.69199 s here, 1.53412 s for PySCF 2.15.1 SA-CASSCF and polarized SC norms.
 ATV_CALL("qd-nevpt2", lithium_hydride, 8, {
     auto hf = rhf();
     hf.set_convergence(1e-12, 1e-6);

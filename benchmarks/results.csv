@@ -143,6 +143,7 @@ scf.mulliken,cpu,40 waters,,,,PySCF,,8.14,,2026-12-27
 scf.nevpt2,cpu,,,,,PySCF,,1.18,,2026-12-27
 scf.npa,cpu,30 waters,,,,PySCF,,4.26,,2026-12-28
 scf.npa,cuda,30 waters,,,,PySCF,,6.56,,2026-12-28
+scf.qd-nevpt2,cpu,"LiH at 2.78 Å + 8 waters, STO-3G, SA-CAS(2,2), roots 0 and 2",1,AMD EPYC 9655 96-Core Processor,1.69199,PySCF 2.15.1,1.53412,0.91,02ce6809e,2026-12-29
 scf.rhf,cpu,16 waters,,,,PySCF,,1.08,,2026-12-27
 scf.rhf-gradient,cpu,,,,,PySCF,,2.50,,2026-12-27
 scf.rhf-hessian,cpu,16 waters,,,,PySCF,,1.22,,2026-12-28

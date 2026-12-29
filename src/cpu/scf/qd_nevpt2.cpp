@@ -31,8 +31,10 @@ void internal::add_dyall_pattern(xt::xtensor<double, 2>& correction, std::span<c
         moments[i] = 1 / gap;
     }
     for (std::size_t i = 0; i < n; ++i)
+    {
         for (std::size_t j = i; j < n; ++j)
             correction(i, j) -= 0.5 * gram[i * n + j] * (moments[i] + moments[j]);
+    }
 }
 
 QDNEVPT2Result qd_nevpt2_energy(const CasscfCycle& cycle)
