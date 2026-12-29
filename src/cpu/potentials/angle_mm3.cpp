@@ -28,11 +28,14 @@ void AngleMM3::compute(const LaunchContext& ctx)
     internal::angle_loop(ctx, cache_, K_.size(), "AngleMM3", [this]<bool Gradient>(int type, double cosine) {
         const double d = std::acos(cosine) - theta0_[type];
         const double kd = K_[type] * d;
-        const double energy = kd * d * (1 + d * (-0.802141 + d * (0.183837 + d * (-0.131664 + d * 0.237090))));
+        const double d2 = d * d;
+        const double d3 = d2 * d;
+        const double d4 = d3 * d;
+        const double energy = kd * d * (1 - 0.802141 * d + 0.183837 * d2 - 0.131664 * d3 + 0.237090 * d4);
         if constexpr (!Gradient)
             return std::pair{energy, 0.0};
 
-        const double q = -2 * kd * (1 + d * (-1.203211 + d * (0.367674 + d * (-0.3239159 + d * 0.711270))));
+        const double q = -2 * kd * (1 - 1.203211 * d + 0.367674 * d2 - 0.3239159 * d3 + 0.711270 * d4);
         // Limit the angular-to-Cartesian force conversion near collinearity.
         const double sine = std::max(0.001, std::sqrt(1 - cosine * cosine));
         return std::pair{energy, q / sine};

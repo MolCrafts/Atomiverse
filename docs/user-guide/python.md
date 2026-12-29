@@ -3509,6 +3509,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
 | `set_evaluator` | `angle.Fourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
+| `set_evaluator` | `angle.MM3(K, theta0)` | Sixth-order bending energy and independent angular force. Supply K in energy/rad² and theta0 in radians. |
 | `set_evaluator` | `angle.Table(angles_deg, energies, forces_per_degree, points, interpolation="linear", fp=[])` | Tabulated bending with independent signed forces. |
 | `set_evaluator` | `angle.Cosine(K)` | LAMMPS `angle_style cosine` `K(1 + cos θ)`, minimum at θ = π (Kremer–Grest bending). `K` [eV], per angle type. Also on `MD(device="cuda")`, where the angle slot holds one style |
 | `set_evaluator` | `angle.CosineSquared(K, theta0)` | LAMMPS `angle_style cosine/squared` uses `K(cos θ − cos θ₀)²`. Supply K in run energy units and θ₀ in radians per angle type. |
@@ -3840,6 +3841,62 @@ driver.set_evaluator(
 )
 driver.run(frame)
 print(frame.meta["energy_angle"])
+```
+
+#### MM3 anharmonic angles
+
+Use `atv.potentials.angle.MM3(K, theta0)` with local `Evaluate` or `MD`.
+Supply two nonempty, equally long lists of finite values. Each angle's
+`type_id` indexes both lists directly, starting at zero. Give `K` in run
+energy units per radian squared, with the factor of one half already
+included, and `theta0` in radians. The three columns `atomi`, `atomj`
+and `atomk` hold zero-based atom rows. Both minimum-image legs from
+the center `atomj` must have nonzero length.
+
+For the angular displacement $d=\theta-\theta_0$, the bend contributes
+energy $E$ and signed angular force $q$ given by
+
+$$
+\begin{aligned}
+E &= K d^2 (1 - 0.802141d + 0.183837d^2 - 0.131664d^3 + 0.237090d^4), \\
+q &= -2 K d (1 - 1.203211d + 0.367674d^2 - 0.3239159d^3 + 0.711270d^4).
+\end{aligned}
+$$
+
+These independent polynomials make the force **nonconservative**.
+Use this convention to reproduce MM3 bending forces. Avoid it when
+you need energy gradients, stress from energy derivatives or exact
+energy conservation. Cartesian forces and the virial use
+$q/\max(0.001,\sin\theta)$, including near straight and folded angles.
+
+Here the first leg crosses the periodic boundary. The resulting right
+angle is compressed relative to its 107.5 degree equilibrium value.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([19.0, 0.0, 0.0]))
+atoms.insert("y", np.array([0.0, 0.0, 1.0]))
+atoms.insert("z", np.zeros(3))
+atoms.insert("mass", np.full(3, 12.0))
+atoms.insert("type_id", np.ones(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.array([0], dtype=np.uint64))
+frame["angles"] = angles
+
+term = atv.potentials.angle.MM3(K=[4.125], theta0=[107.5 / 180 * np.pi])
+driver = atv.Evaluate(units="metal")
+driver.set_evaluator(term).run(frame)
+print(frame.meta["energy_angle"], frame["atoms"]["fy"], frame.meta["stress"])
 ```
 
 #### Fourier angles
