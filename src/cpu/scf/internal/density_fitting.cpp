@@ -312,7 +312,7 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     }
 
     std::vector<std::size_t> offsets(pairs_.size());
-    const auto indices = retained_pairs(orb_blocks, pairs_, q_pair_, max_aux, kSchwarzThr, n_ao_, offsets);
+    auto indices = retained_pairs(orb_blocks, pairs_, q_pair_, max_aux, kSchwarzThr, n_ao_, offsets);
     RealMatrix M3 = xt::zeros<double>({indices.size(), static_cast<std::size_t>(n_aux_)});
 
 #pragma omp parallel for schedule(dynamic)
@@ -397,6 +397,8 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
             slice[mn] = slice[nm] = fitted(r, q);
         }
     }
+    pair_rows_ = std::move(indices);
+    packed_B_ = std::move(fitted);
     ATV_DEBUG("[df] B contraction ms={:.1f}", elapsed_ms(t_gemm));
 }
 
@@ -405,17 +407,31 @@ RealMatrix DensityFitting::j_fitted(const RealMatrix& P_total) const
     const auto n = static_cast<std::size_t>(n_ao_);
     if (P_total.shape(0) != n || P_total.shape(1) != n)
         throw std::invalid_argument("DensityFitting::j_fitted: expected square AO density");
-    // B indexes pairs as μ*n + ν. Transpose into column-major storage
-    // and reuse the input buffer for J = B (Bᵀ p).
-    RealMatrix pairs = xt::transpose(P_total);
-    const int rows = n_ao_ * n_ao_;
+    // B = E packed_B, where E expands reflected rows and leaves screened
+    // rows zero. Contract Eᵀ p first, so both GEMVs read only the retained
+    // pairs. Within a diagonal shell each orientation has its own row.
+    const int rows = static_cast<int>(pair_rows_.size());
+    auto pairs = RealVector::from_shape({pair_rows_.size()});
+    for (std::size_t r = 0; r < pair_rows_.size(); ++r)
+    {
+        const auto [mn, nm] = pair_rows_[r];
+        pairs(r) = P_total(mn / n_ao_, mn % n_ao_);
+        if (mn != nm)
+            pairs(r) += P_total(nm / n_ao_, nm % n_ao_);
+    }
     RealVector gamma = RealVector::from_shape({static_cast<std::size_t>(n_aux_)});
     const int inc = 1;
     const double one = 1.0;
     const double zero = 0.0;
-    dgemv_("T", &rows, &n_aux_, &one, B_.data(), &rows, pairs.data(), &inc, &zero, gamma.data(), &inc);
-    dgemv_("N", &rows, &n_aux_, &one, B_.data(), &rows, gamma.data(), &inc, &zero, pairs.data(), &inc);
-    return xt::transpose(pairs);
+    dgemv_("T", &rows, &n_aux_, &one, packed_B_.data(), &rows, pairs.data(), &inc, &zero, gamma.data(), &inc);
+    dgemv_("N", &rows, &n_aux_, &one, packed_B_.data(), &rows, gamma.data(), &inc, &zero, pairs.data(), &inc);
+    RealMatrix J = xt::zeros<double>({n, n});
+    for (std::size_t r = 0; r < pair_rows_.size(); ++r)
+    {
+        const auto [mn, nm] = pair_rows_[r];
+        J(mn / n_ao_, mn % n_ao_) = J(nm / n_ao_, nm % n_ao_) = pairs(r);
+    }
+    return J;
 }
 
 RealMatrix DensityFitting::k_fitted(const RealMatrix& C_occ) const

@@ -202,6 +202,36 @@ TEST(DensityFitting, JFittedMatchesDenseJWithinFitError)
     EXPECT_GT(dj, 1e-9) << "suspiciously exact J fit (dense path leak?)";
 }
 
+// PySCF 2.15.1, four H on x in Bohr at x_ang * 1.8897261245650618,
+// STO-3G, df.DF(mol, auxbasis="def2-universal-jkfit").get_jk(
+// np.arange(1.,17.).reshape(4,4)/16, hermi=0, with_k=False)[0] in Ha.
+TEST(DensityFitting, JFittedSumsBothDensityOrientationsAndLeavesScreenedPairsZero)
+{
+    cpu::Frame f(4);
+    const double x[] = {0.0, 0.74, 20.0, 20.74};
+    RealMatrix density = RealMatrix::from_shape({4, 4});
+    for (int i = 0; i < 4; ++i)
+    {
+        f.span(kAtom_atomic_number)[i] = 1;
+        f.span(kAtom_x)[i] = x[i];
+        f.span(kAtom_y)[i] = 0.0;
+        f.span(kAtom_z)[i] = 0.0;
+        for (int j = 0; j < 4; ++j)
+            density(i, j) = (4 * i + j + 1) / 16.0;
+    }
+    f.box = cpu::Box::cubic(50.0);
+    internal::IntegralWorkspace pack{f, BasisSet::STO3G};
+    internal::DensityFitting df(pack.shells, pack.atoms, AuxBasis::Def2JKFIT);
+    const RealMatrix J = df.j_fitted(density);
+    const double expected[][4] = {{0.529288582463911, 0.3735258512880786, 0, 0},
+                                  {0.3735258512880786, 0.5959297049816712, 0, 0},
+                                  {0, 0, 1.8724162201292696, 1.265228050940661},
+                                  {0, 0, 1.265228050940661, 1.9356008367257633}};
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+            expect_pin(J(i, j), expected[i][j], "fitted Coulomb");
+}
+
 // Dense exact K from the stored ERI tensor (chemist notation):
 //   K_il = Σ_jk (ij|kl) P_jk.
 TEST(DensityFitting, KFittedFromDensityMatchesDenseKWithinFitError)

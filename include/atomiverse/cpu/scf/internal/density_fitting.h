@@ -155,6 +155,9 @@ class DensityFitting
     };
     static constexpr int kTile = 32;
     std::vector<Support> support_;
+    // Coulomb uses the screened block triangle before expansion for exchange.
+    std::vector<std::pair<int, int>> pair_rows_;
+    RealMatrix packed_B_;
     int n_ao_ = 0;
     int n_aux_ = 0;
     double lindep_threshold_;
