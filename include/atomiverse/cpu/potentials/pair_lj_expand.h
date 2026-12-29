@@ -31,7 +31,11 @@ class PairLJExpand final : public Potential, public NeighborConsumer
     /// @return Nominal cutoff plus delta [length].
     [[nodiscard]] AccReal pair_cutoff() const { return cutoff_; }
 
-    /// @brief Radius for a supplied list. The minimum-image walk needs no list.
+    /// @brief Ask the driver for a neighbor list.
+    /// @return This interaction.
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+
+    /// @brief Radius the neighbor list has to cover.
     /// @return Physical cutoff [length].
     [[nodiscard]] AccReal neighbor_cutoff() const override { return cutoff_; }
 

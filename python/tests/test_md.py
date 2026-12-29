@@ -997,11 +997,30 @@ class TestPairStyleCatalogue:
         """
         sim = MD()
         sim.set_integrator(VelocityVerlet(_STATIC_DT))
+        sim.set_neighbor(NeighborList(10.0, 0.3))
         sim.set_evaluator(evaluator)
         sim.run(frame, 0)
         return float(frame.meta["energy"])
 
     # ── pair styles ────────────────────────────────────────────────
+
+    def test_missing_neighbor_list_is_an_error(self) -> None:
+        """No pair style walks all pairs in place of a list."""
+        from atomiverse.potentials import pair
+
+        styles = (
+            pair.Buck(A=1000.0, rho=0.3, C=50.0, cutoff=8.0),
+            pair.LJExpand(1.0, 1.0, 0.25, 2.5),
+            pair.Morse(D=0.5, alpha=1.5, r0=2.0, cutoff=6.0),
+            pair.WCA(epsilon=1.0, sigma=1.0),
+            pair.Yukawa(A=2.0, kappa=0.5, cutoff=8.0),
+        )
+        for style in styles:
+            sim = MD()
+            sim.set_integrator(VelocityVerlet(_STATIC_DT))
+            sim.set_evaluator(style)
+            with pytest.raises(RuntimeError, match="no neighbor list was registered"):
+                sim.run(_pair_frame(2.5), 0)
 
     def test_buck_energy(self) -> None:
         """Buckingham U = A e^{-r/ρ} − C/r⁶, shifted to zero at the cutoff.
@@ -1075,11 +1094,6 @@ class TestPairStyleCatalogue:
         −0.358325792596… eV (the shift is larger than the well term at
         this separation, so the shifted value is negative).
 
-        Morse is the tree's "one new pair style = two files"
-        demonstration and walks all pairs O(N²) by design
-        (cpu/potentials/pair_morse.h:1-15) — a two-atom energy is
-        exactly the scale that claim is honest at, and the binding's own
-        docstring is expected to carry the same caveat.
         """
         from atomiverse.potentials.pair import Morse
 

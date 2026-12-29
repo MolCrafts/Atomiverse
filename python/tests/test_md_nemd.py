@@ -233,6 +233,7 @@ class TestTosiFumiTable:
         frame.box = molpy.Box.cube(20.0)
         sim = MD(units="metal")
         sim.set_integrator(VelocityVerlet(_DT))
+        sim.set_neighbor(NeighborList(_CUT, 0.5))
         sim.set_evaluator(_tosi_fumi())
         sim.run(frame, 0)
         assert float(frame.meta["energy"]) == pytest.approx(self._published(pair, r), abs=2e-6)
@@ -279,6 +280,7 @@ class TestPairBornCutoffTreatment:
         frame.box = molpy.Box.cube(self._BOX)
         sim = MD(units="metal")
         sim.set_integrator(VelocityVerlet(_DT))
+        sim.set_neighbor(NeighborList(self._CUTOFF, 0.5))
         sim.set_evaluator(born)
         sim.run(frame, 0)
         return float(frame.meta["energy"])
@@ -358,6 +360,7 @@ class TestConfigurationalTemperature:
         observer = ConfigurationalTemperature()
         sim = MD(units="metal")
         sim.set_integrator(VelocityVerlet(_DT))
+        sim.set_neighbor(NeighborList(8.0, 0.5))
         sim.set_evaluator(
             Born(
                 type_i=[_TYPE_NA],
