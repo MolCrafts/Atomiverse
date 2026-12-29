@@ -206,8 +206,8 @@ def _mp2(frame):
 
 
 def _qd_nevpt2(frame):
-    rhf = atv.scf.RHF("STO-3G", tol=1e-12)
-    return atv.scf.QDNEVPT2(rhf, 2, 2, [0.5, 0.5]).calc_energy(frame).energies[0] * HARTREE
+    rhf = atv.scf.RHF("6-31G", tol=1e-12)
+    return atv.scf.QDNEVPT2(rhf, 2, 2, [0.5, 0.0, 0.5]).calc_energy(frame).energies[0] * HARTREE
 
 
 def _vv10(frame):

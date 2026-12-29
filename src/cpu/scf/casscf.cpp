@@ -511,6 +511,18 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view, const SlaterDetermi
         return;
     }
     bfgs.emplace(pairs.size(), ncas, std::get<Nevpt2Reference>(source).energy_tol);
+    if (!weights.empty())
+    {
+        // Start from canonical RHF gaps, which include the screening
+        // of the nuclei by the other electrons. The first CI solve
+        // supplies the fractional occupations for the curvature.
+        const auto& eps = det.orbital_energies(Spin::alpha);
+        for (std::size_t i = 0; i < pairs.size(); ++i)
+        {
+            const auto [p, q] = pairs[i];
+            bfgs->inverse(i, i) = eps(q) - eps(p);
+        }
+    }
     const auto packed = packed_eri;
     const auto m = static_cast<std::size_t>(ncore) + ncas;
     const auto ao = C.shape(0);
@@ -1047,8 +1059,17 @@ void internal::CasscfBfgs::update(CasscfCycle& cycle)
         for (std::size_t i = 0; i < m; ++i)
         {
             auto [p, q] = cycle.pairs[i];
-            const double gap = cycle.h_mo(q, q) - cycle.h_mo(p, p);
-            inverse(i, i) = 1.0 / std::max(0.5, 4 * std::abs(gap));
+            if (cycle.weights.empty())
+            {
+                const double gap = cycle.h_mo(q, q) - cycle.h_mo(p, p);
+                inverse(i, i) = 1.0 / std::max(0.5, 4 * std::abs(gap));
+            }
+            else
+            {
+                // d²E/dκ² ≈ 2 (n_p - n_q) (ε_q - ε_p) at the reference.
+                const double curvature = 2 * (cycle.density(p, p) - cycle.density(q, q)) * inverse(i, i);
+                inverse(i, i) = 1 / std::max(0.1, std::abs(curvature));
+            }
         }
     }
     else
