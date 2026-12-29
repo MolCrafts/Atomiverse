@@ -6,14 +6,13 @@
 ///   V   = λ k_C q_i q_j (1/r_λ − 1/r_c)     for r < r_c
 ///   F   = λ k_C q_i q_j (r⁴ / r_λ⁷) · r_vec   (fpair form)
 ///
-/// Cutoff is on the raw distance r (PairCoulCut convention). The hard shift makes the
-/// left limit zero at full coupling only in general.
+/// Cutoff is on the raw distance r (PairCoulCut convention). The hard shift leaves a
+/// nonzero left limit in general for 0 < λ < 1.
 ///
 /// Refs: Beutler et al., Chem. Phys. Lett. 222, 529 (1994);
 ///       One-leg soft-core Coulomb for free-energy interactions.
 #pragma once
 
-#include <array>
 #include <bit>
 #include <span>
 #include <string>

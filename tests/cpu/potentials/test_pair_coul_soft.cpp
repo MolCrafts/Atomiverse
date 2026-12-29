@@ -7,6 +7,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "cpu/neighbor/all_pairs_list.h"
@@ -128,4 +129,60 @@ TEST(PairCoulSoft, DeclareGhostsReadsChargeAtStableFreshness)
 {
     const cpu::PairCoulSoft coul_soft{/*cutoff=*/9.0, /*sigma_c=*/3.0};
     pot_test::expect_declares_ghost_charge_read_at_stable_freshness(coul_soft);
+}
+
+TEST(PairCoulSoft, DeclareGhostsIncludesGroupsOnlyForCrossCoupling)
+{
+    const cpu::PairCoulSoft soft(3, 1, 0.5, 1, true);
+    EXPECT_TRUE(soft.cross_only());
+    EXPECT_TRUE(soft.requires_full_frame());
+    GhostContract contract;
+    contract.declare(soft.declare_ghosts());
+    ASSERT_TRUE(contract.contains("group_mask"));
+    EXPECT_EQ(contract.find("group_mask")->access, GhostAccess::read);
+    EXPECT_EQ(contract.find("group_mask")->freshness, Freshness::stable);
+    pot_test::expect_declares_ghost_charge_read_at_stable_freshness(soft);
+    const cpu::PairCoulSoft all(3, 1);
+    GhostContract ordinary;
+    ordinary.declare(all.declare_ghosts());
+    EXPECT_FALSE(ordinary.contains("group_mask"));
+    EXPECT_FALSE(all.requires_full_frame());
+}
+
+TEST(PairCoulSoft, BuildRequiresRegisteredHalfList)
+{
+    auto frame = ion_dimer(1, 1, -1);
+    cpu::Context ctx;
+    cpu::PairCoulSoft soft(3, 1);
+    EXPECT_THROW(soft.build({ctx, frame}), std::runtime_error);
+}
+
+TEST(PairCoulSoft, LaunchRequiresCutoffCoverage)
+{
+    auto frame = ion_dimer(1, 1, -1);
+    cpu::Context ctx;
+    auto list = atv_test::all_pairs_half(2);
+    list.cutoff = 2.9;
+    ctx.md.pair_list = &list;
+    cpu::PairCoulSoft soft(3, 1);
+    soft.build({ctx, frame});
+    EXPECT_THROW(soft.launch({ctx, frame, 0, 0}), std::runtime_error);
+}
+
+TEST(PairCoulSoft, InvalidateInputsRejectsChangedGroupLabels)
+{
+    auto frame = ion_dimer(1, 1, -1);
+    frame.block("atoms").insert(cpu::kAtomGroupMask.key,
+                                {ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
+    frame.span(cpu::kAtomGroupMask)[0] = 1;
+    frame.span(cpu::kAtomGroupMask)[1] = 2;
+    cpu::Context ctx;
+    auto list = atv_test::all_pairs_half(2);
+    ctx.md.pair_list = &list;
+    cpu::PairCoulSoft soft(3, 1, 0.5, 1, true);
+    soft.build({ctx, frame});
+    frame.span(cpu::kAtomGroupMask)[1] = 3;
+    EXPECT_THROW(soft.invalidate_inputs(InputChange::Identity, {ctx, frame}), std::invalid_argument);
+    frame.block("atoms").restride("group_mask", 2);
+    EXPECT_THROW(soft.invalidate_inputs(InputChange::Identity, {ctx, frame}), std::invalid_argument);
 }

@@ -88,6 +88,18 @@ class Method(Case):
         return State(frame.meta["energy"], forces, virial)
 
 
+def alchemical_argon() -> System:
+    system = argon()
+    rows = np.arange(len(system.numbers))
+    return replace(
+        system,
+        columns={
+            "group_mask": np.where(rows % 4 < 2, 1, 2).astype(np.uint64),
+            "charge": np.where(rows % 2 == 0, 0.1, -0.1),
+        },
+    )
+
+
 def classical(cutoff: float | None, *terms: Callable[[], object]):
     """Terms of a force field in one ``Evaluate``. ``None``: terms of a molecule in open space, without a pair list."""
 
@@ -408,6 +420,11 @@ METHODS = [
         lambda: atv.potentials.pair.CoulCut(12.0, s12=0, s13=0, s14=0.8),
     ), _ISOLATED, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
+    Method("alchemical-cross-pairs", alchemical_argon, classical(
+        4.35,
+        lambda: atv.potentials.pair.LJSoft(0.0104, 3.4, 4.35, p=2, lambda_=0.375, cross_only=True),
+        lambda: atv.potentials.pair.CoulSoft(4.35, 3.0, p=2, lambda_=0.375, cross_only=True),
+    ), _CRYSTAL, _PAIRS),
     Method("soft-core", argon, classical(_SOFT_CUT, lambda: atv.potentials.pair.LJSoft(0.0104, 3.4, _SOFT_CUT, lambda_=0.5)), _CRYSTAL, _PAIRS),
     Method("switching-work", argon, switching_work, _CRYSTAL, _PAIRS),
     *(

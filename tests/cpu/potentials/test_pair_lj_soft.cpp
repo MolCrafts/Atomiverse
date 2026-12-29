@@ -12,6 +12,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "cpu/neighbor/all_pairs_list.h"
@@ -298,4 +299,60 @@ TEST(PairLJSoft, DUDlambdaIntegratesToEnergyDifference)
 TEST(PairLJSoft, LaunchAppliesForceAndStressRequestsIndependently)
 {
     pot_test::expect_force_and_stress_requests_independent(cpu::PairLJSoft{0.01, 1.0, pot_test::kVirialCutoff});
+}
+
+TEST(PairLJSoft, DeclareGhostsIncludesGroupsOnlyForCrossCoupling)
+{
+    const cpu::PairLJSoft soft(1, 1, 3, 0.5, 1, true);
+    EXPECT_TRUE(soft.cross_only());
+    EXPECT_TRUE(soft.requires_full_frame());
+    GhostContract contract;
+    contract.declare(soft.declare_ghosts());
+    ASSERT_TRUE(contract.contains("group_mask"));
+    EXPECT_EQ(contract.find("group_mask")->access, GhostAccess::read);
+    EXPECT_EQ(contract.find("group_mask")->freshness, Freshness::stable);
+
+    const cpu::PairLJSoft all(1, 1, 3);
+    GhostContract ordinary;
+    ordinary.declare(all.declare_ghosts());
+    EXPECT_FALSE(ordinary.contains("group_mask"));
+    EXPECT_FALSE(all.requires_full_frame());
+}
+
+TEST(PairLJSoft, BuildRequiresRegisteredHalfList)
+{
+    auto frame = dimer(1);
+    cpu::Context ctx;
+    cpu::PairLJSoft soft(1, 1, 3);
+    EXPECT_THROW(soft.build({ctx, frame}), std::runtime_error);
+}
+
+TEST(PairLJSoft, LaunchRequiresCutoffCoverage)
+{
+    auto frame = dimer(1);
+    cpu::Context ctx;
+    auto list = atv_test::all_pairs_half(2);
+    list.cutoff = 2.9;
+    ctx.md.pair_list = &list;
+    cpu::PairLJSoft soft(1, 1, 3);
+    soft.build({ctx, frame});
+    EXPECT_THROW(soft.launch({ctx, frame, 0, 0}), std::runtime_error);
+}
+
+TEST(PairLJSoft, InvalidateInputsRejectsChangedGroupLabels)
+{
+    auto frame = dimer(1);
+    frame.block("atoms").insert(cpu::kAtomGroupMask.key,
+                                {ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
+    frame.span(cpu::kAtomGroupMask)[0] = 1;
+    frame.span(cpu::kAtomGroupMask)[1] = 2;
+    cpu::Context ctx;
+    auto list = atv_test::all_pairs_half(2);
+    ctx.md.pair_list = &list;
+    cpu::PairLJSoft soft(1, 1, 3, 0.5, 1, true);
+    soft.build({ctx, frame});
+    frame.span(cpu::kAtomGroupMask)[1] = 3;
+    EXPECT_THROW(soft.invalidate_inputs(InputChange::Identity, {ctx, frame}), std::invalid_argument);
+    frame.block("atoms").restride("group_mask", 2);
+    EXPECT_THROW(soft.invalidate_inputs(InputChange::Identity, {ctx, frame}), std::invalid_argument);
 }

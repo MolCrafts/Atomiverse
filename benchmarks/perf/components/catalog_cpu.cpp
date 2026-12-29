@@ -59,6 +59,7 @@
 #define ATV_COMPONENT_NAMESPACE cpu
 #define ATV_COMPONENT_SUFFIX "-cpu"
 #include "catalog.h"
+#include "mixed_liquid.h"
 #include "pore.h"
 
 // The rows below run on the CPU only. Move a row to catalog.h, and its header to
@@ -108,6 +109,16 @@ cpu::DihedralTable tabulated_dihedral()
 }
 
 // Pair terms
+ATV_COMPONENT("pair.lj-soft-cross", kMixedLiquid, [] {
+    backend::PairLJSoft pair{0.8, 1, 3, 0.5, 2, true};
+    pair.set_lambda(0.375);
+    return pair;
+}());
+ATV_COMPONENT("pair.coul-soft-cross", kMixedLiquid, [] {
+    backend::PairCoulSoft pair{3, 0.875, 0.5, 2, true};
+    pair.set_lambda(0.375);
+    return pair;
+}());
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
 ATV_COMPONENT("pair.mie-cut", kLattice, backend::PairMieCut{1, 1, 14, 7, 2.5});
 ATV_COMPONENT("pair.table", kNoGradientLattice, tabulated_pair());
