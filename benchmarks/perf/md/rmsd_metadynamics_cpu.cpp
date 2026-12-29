@@ -1,4 +1,4 @@
-/// @brief Time aligned RMSD metadynamics inside a metal-unit LJ trajectory.
+/// @brief Time a metal-unit LJ trajectory with aligned RMSD metadynamics.
 #include "../core/timer.h"
 #include "atomiverse/cpu/bias/metadynamics_1d.h"
 #include "atomiverse/cpu/bias/rmsd_cv.h"
@@ -15,7 +15,7 @@ using namespace atv_perf;
 ATV_PERF_CASE(s, {"md.rmsd-metadynamics-cpu",
                   Backend::cpu,
                   Scope::steady_loop,
-                  "Tagged interior of an LJ liquid with well-tempered hills",
+                  "Velocity Verlet MD with an LJ liquid and well-tempered RMSD hills",
                   {"rmsd"}})
 {
     const int side = s.size(37);
@@ -51,7 +51,7 @@ ATV_PERF_CASE(s, {"md.rmsd-metadynamics-cpu",
     sim.set_integrator(cpu::md::VelocityVerlet{.001});
     sim.build();
     const BigInt steps = s.steps(100);
-    Timer timer(s, sim, bias, frame, steps);
+    Timer timer(s, sim, frame, steps);
     timer.set_reset([&] {
         // Changing Frame identity starts a fresh history. Exclude setup from the sample.
         sim.run(restart, 0);
