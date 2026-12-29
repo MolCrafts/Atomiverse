@@ -91,7 +91,7 @@ std::vector<Side> hexahedron_sides()
 struct Jacobian
 {
     std::array<Vec3, 3> dual; ///< gradient of each reference coordinate
-    double measure = 0;       ///< volume or length per reference unit; 0 = unusable
+    double measure = 0;       ///< volume, area or length per reference unit; 0 = unusable
 };
 
 Jacobian jacobian(int dimension, std::span<const Vec3> position, std::span<const Vec3> local)
@@ -113,6 +113,19 @@ Jacobian jacobian(int dimension, std::span<const Vec3> position, std::span<const
         }
         return out;
     }
+    if (dimension == 2)
+    {
+        const Vec3 normal = tangent[0].cross(tangent[1]);
+        const double area = normal.norm();
+        if (area > 0 && std::isfinite(area))
+        {
+            const Vec3 unit = normal / area;
+            out.measure = area;
+            out.dual[0] = tangent[1].cross(unit) / area;
+            out.dual[1] = unit.cross(tangent[0]) / area;
+        }
+        return out;
+    }
     const std::array<Vec3, 3> cross{tangent[1].cross(tangent[2]), tangent[2].cross(tangent[0]),
                                     tangent[0].cross(tangent[1])};
     const double det = tangent[0].dot(cross[0]);
@@ -130,9 +143,11 @@ Jacobian jacobian(int dimension, std::span<const Vec3> position, std::span<const
 Element::Element(ElementTable table) : table_(std::move(table))
 {
     const std::size_t size = table_.nodes.size();
-    if (table_.dimension != 1 && table_.dimension != 3)
-        throw std::invalid_argument("Element: the dimension must be 1 or 3");
-    if (size == 0 || table_.monomials.size() != size)
+    if (table_.dimension < 1 || table_.dimension > 3)
+        throw std::invalid_argument("Element: the dimension must be 1, 2 or 3");
+    if (size <= static_cast<std::size_t>(table_.dimension))
+        throw std::invalid_argument("Element: give more nodes than reference dimensions");
+    if (table_.monomials.size() != size)
         throw std::invalid_argument("Element: give as many monomials as nodes");
     if (table_.points.empty() || table_.sides.empty())
         throw std::invalid_argument("Element: give the quadrature points and the sides");
@@ -191,6 +206,17 @@ LinearSegment::LinearSegment()
                .points = {{{0.5, 0, 0}, 1.0}},
                .faces = {{{0, 1}}, {{1, 1}}},
                .sides = {{{1, 0, 0}, 0}, {{-1, 0, 0}, 1}}})
+{
+}
+
+LinearTriangle::LinearTriangle()
+    : Element({.dimension = 2,
+               .order = 1,
+               .nodes = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}},
+               .monomials = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}},
+               .points = {{{kThird, kThird, 0}, 0.5}},
+               .faces = {{{0, 0.5}, {1, 0.5}}, {{1, 0.5}, {2, 0.5}}, {{2, 0.5}, {0, 0.5}}},
+               .sides = {{{1, 0, 0}, 0}, {{0, 1, 0}, 0}, {{-1, -1, 0}, 1}}})
 {
 }
 
@@ -395,9 +421,13 @@ std::optional<Vec3> locate(const Element& element, std::span<const Vec3> positio
         at = at + move;
         if (move.norm() > kConverged)
             continue;
-        // A line can only follow the point along itself.
-        const bool beside = element.dimension() == 1 && gap.norm() > kEdgeSlack * measure;
-        if (beside || !element.contains(at))
+        // Convergence of the tangential step alone also accepts points off the element.
+        if (element.dimension() == 1 && gap.norm() > kEdgeSlack * measure)
+            return std::nullopt;
+        if (element.dimension() == 2 &&
+            std::abs(gap.dot(dual[0].cross(dual[1]))) * measure > kEdgeSlack * std::sqrt(measure))
+            return std::nullopt;
+        if (!element.contains(at))
             return std::nullopt;
         return at;
     }

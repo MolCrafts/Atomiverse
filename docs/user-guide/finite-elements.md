@@ -2,20 +2,21 @@
 
 `StaticProblem` solves the static problem `K u = f` on a mesh: how a body
 deforms under a load, or how heat spreads through it. There is no time step and
-no driver loop. [`ElasticSolid`](#tie-atoms-to-a-moving-solid) moves an elastic
+no driver loop. [`ElasticModes`](#find-the-vibration-modes) computes natural
+frequencies and mode shapes. [`ElasticSolid`](#tie-atoms-to-a-moving-solid) moves an elastic
 mesh together with atoms. What is available on which backend is on the
 [roadmap page](../roadmap/finite-elements.md).
 
 ## Assemble a problem
 
-A problem has three parts. Each has its own setter and can be replaced without
+A static problem has three parts. Each has its own setter and can be replaced without
 touching the other two.
 
 | Setter | Part | Choices |
 |---|---|---|
-| `set_element` | shape functions, quadrature points, faces | `LinearSegment`, `LinearTetrahedron`, `QuadraticTetrahedron`, `LinearHexahedron`, `QuadraticHexahedron` |
-| `set_weak_form` | unknowns at a node, material | `AxialBar`, `Elasticity`, `Conduction` |
-| `set_linear_solver` | solution of `K u = f` | `ConjugateGradient`, `BandCholesky` |
+| `set_element` | shape functions, quadrature points, faces | `LinearSegment`, `LinearTriangle`, `LinearTetrahedron`, `QuadraticTetrahedron`, `LinearHexahedron`, `QuadraticHexahedron` |
+| `set_weak_form` | unknowns at a node, material | `AxialBar`, `EulerBernoulliBeam`, `Elasticity`, `ThinShell`, `Conduction` |
+| `set_linear_solver` | solution of `K u = f` | `ConjugateGradient`, `BandCholesky`, `SparseCholesky` |
 
 === "Python"
 
@@ -49,6 +50,10 @@ touching the other two.
 `run` writes the solution to the frame and returns the relative residual, which
 it computes itself. It throws when the residual exceeds the tolerance given to
 `StaticProblem`; the usual cause is a body that is still free to move.
+
+Linear tetrahedra can be too stiff in bending. Use quadratic elements or,
+for nearly incompressible materials, try the
+[nodal rule](#nearly-incompressible-linear-tetrahedra).
 
 ### Bending with eight nodes
 
@@ -94,6 +99,104 @@ on the same meshes.
 along the longest side of the body. `ConjugateGradient` needs memory for the
 nonzero entries only.
 
+Use `SparseCholesky()` for a direct solve when connected nodes can be far
+apart in the Frame. For example, the middle of this two-segment bar is
+stored last. The end displacements give a linear field, and the unit
+point load adds another 0.5 m at the middle.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+nodes, elements = molpy.Block(), molpy.Block()
+nodes["x"] = np.array([0.0, 2.0, 1.0])
+nodes["y"] = np.zeros(3)
+nodes["z"] = np.zeros(3)
+nodes["ux"] = np.array([2.0, 3.0, 0.0])
+nodes["ux_held"] = np.array([1, 1, 0], dtype=np.int32)
+nodes["ux_load"] = np.array([0.0, 0.0, 1.0])
+elements["nodes"] = np.array([[0, 2], [2, 1]], dtype=np.uint64)
+frame["nodes"], frame["elements"] = nodes, elements
+
+fem = atv.finite_element
+problem = fem.StaticProblem(tol=1e-10)
+problem.set_element(fem.LinearSegment())
+problem.set_weak_form(fem.AxialBar(axial_stiffness=1.0))
+problem.set_linear_solver(fem.SparseCholesky())
+residual = problem.run(frame)
+np.testing.assert_allclose(frame["nodes"]["ux"], [2.0, 3.0, 3.0])
+```
+
+The solver reorders only the free equations. In each connected component
+it eliminates the two sides of a breadth-first level before that level
+(George, 1973, nested dissection). It factors $P K P^T = L D L^T$ with
+unit lower triangular $L$ and diagonal $D$ (Davis, 2005, Algorithm 849).
+Triangular solves and inverse permutation restore the original node order.
+For $n$ equations and $c_j$ entries below the diagonal in factor column
+$j$, storage and substitution cost $O(n + \sum_j c_j)$ and numerical
+factorization costs $O(n + \sum_j c_j^2)$. Elimination can create new
+entries (fill), so a heavily connected mesh can still need substantial memory.
+
+Constrain every component to remove rigid motion or an arbitrary temperature
+offset. The reduced matrix must be positive definite. For example, fixing
+one bar still leaves any disconnected, unsupported bar free to translate.
+`SparseCholesky` accounts for roundoff in earlier pivots when checking each
+diagonal update. A nonpositive pivot or one indistinguishable from roundoff
+raises `RuntimeError` even at zero load and leaves the Frame unchanged.
+The solver applies no regularization. `StaticProblem` checks the reduced
+residual before writing any solution.
+
+## Nearly incompressible linear tetrahedra
+
+When Poisson's ratio approaches 0.5, the bulk modulus grows large. Penalizing
+every tetrahedron's change of volume separately can make a bent mesh much too
+stiff (volumetric locking). With `LinearTetrahedron`, select
+`VolumetricStrain.Nodal` to average volume change at shared vertices.
+
+```python
+import atomiverse as atv
+
+fe = atv.finite_element
+problem = fe.StaticProblem(tol=1e-10)
+problem.set_element(fe.LinearTetrahedron())
+material = fe.Elasticity(2.998, 0.499, volumetric_strain=fe.VolumetricStrain.Nodal)
+problem.set_weak_form(material)
+problem.set_linear_solver(fe.BandCholesky())
+print(material.bulk_modulus)  # 1499 / 3 in the units of Young's modulus
+```
+
+The default `VolumetricStrain.Element` integrates the entire elastic energy
+within each element. The nodal rule keeps the deviatoric strain local. For
+each vertex $p$ it averages the dilation $\theta_e=\nabla\cdot u_e$ of
+incident tetrahedra with weights $w_e=V_e/4$. The total strain energy is
+
+$$
+W_p=\sum_{e\ni p}w_e,\qquad
+\bar\theta_p=\frac{1}{W_p}\sum_{e\ni p} w_e\theta_e,\qquad
+U=\mu\sum_e V_e\,\mathrm{dev}\,\varepsilon_e:\mathrm{dev}\,\varepsilon_e
++\frac{B}{2}\sum_p W_p\bar\theta_p^2 .
+$$
+
+The bulk modulus is $B=E/[3(1-2\nu)]$. Computing it directly from Young's
+modulus and Poisson's ratio avoids cancellation in $\lambda+2\mu/3$ near
+$\nu=-1$. The nodal rule uses the small-strain average nodal pressure
+formulation of Bonet and Burton (1998). For affine displacements all dilations
+agree, so both rules give the same forces. Otherwise the bulk energy decreases
+by the weighted variance $B\sum_p\sum_{e\ni p}w_e(\theta_e-\bar\theta_p)^2/2$.
+Nodes on different elements sharing a vertex can now couple, increasing the
+matrix bandwidth. The rule requires a finite bulk modulus ($-1<\nu<0.5$)
+and only accepts four-node tetrahedra.
+
+Run [`python examples/python/tet4_bending.py`](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/python/tet4_bending.py)
+from the repository root. The example builds the Frame and compares both
+rules on successive meshes at $\nu=0.499$. For curvature $\kappa=0.001$,
+the exact displacement $\kappa(-xy,(x^2-z^2)/2,yz)$ gives a tip displacement
+of $2\kappa$ and load work of $\mu\kappa^2/3$. The example checks both
+errors against 2% on the finest nodal mesh. A small linear solver residual
+alone gives no bound on the discretization error.
+
 ## The mesh is a Frame
 
 Python takes a `molpy.Frame`, C++ a `cpu::Frame`, with the same blocks and
@@ -110,7 +213,9 @@ columns. All columns of the chosen weak form are required.
 | Weak form | `X` | Load |
 |---|---|---|
 | `Elasticity` | `ux`, `uy`, `uz` [m] | force [N] |
+| `ThinShell` | `ux`, `uy`, `uz` [m], `slope_x`, `slope_y` [dimensionless] | force [N] on displacement, moment [N m] on slope |
 | `AxialBar` | `ux` [m] | force [N] |
+| `EulerBernoulliBeam` | `ux`, `uy` [m], `rotation_z` [rad] | force [N] on displacement, moment [N m] on rotation |
 | `Conduction` | `temperature` [K] | heat flow [W] |
 
 SI units are named here, but any consistent unit system works.
@@ -118,6 +223,197 @@ SI units are named here, but any consistent unit system works.
 The nodes of an element follow the order of `element.nodes()`, which is that of
 VTK. A pressure becomes node loads through `element.faces()`: every node of a
 loaded face takes its share of pressure × area.
+
+## Bend a planar beam
+
+Pair `LinearSegment` with `EulerBernoulliBeam(axial_stiffness, flexural_rigidity)`
+for static extension and bending of slender beams in the xy plane. Supply
+positive, finite $EA$ [N] and $EI$ [N m²], where $A$ is the cross-sectional
+area and $I$ its second moment about the bending axis. The model assumes small
+strains and rotations and neglects transverse shear.
+
+Each joint shares `ux`, `uy` and `rotation_z` across all incident segments, so
+it transmits a moment even if a segment's node order is reversed. A positive
+`rotation_z_load` turns the joint counterclockwise about +z. Set a field's
+`_held` column to 1 to prescribe its value. A clamp holds all three fields.
+`StaticProblem` requires at least one held value of each field, so it cannot
+solve a beam with every rotation free.
+
+This 5 m cantilever has a joint 2 m from the clamp. A 0.6 N tip force points
+along the transverse normal $(-4/5,3/5)$. The tip deflection is
+$PL^3/(3EI)=0.025$ m and the tip rotation is $PL^2/(2EI)=0.0075$ rad.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+fem = atv.finite_element
+frame = molpy.Frame()
+nodes, elements = molpy.Block(), molpy.Block()
+nodes["x"] = np.array([0.0, 1.2, 3.0])
+nodes["y"] = np.array([0.0, 1.6, 4.0])
+nodes["z"] = np.zeros(3)
+for name, load in [("ux", -0.48), ("uy", 0.36), ("rotation_z", 0.0)]:
+    nodes[name] = np.zeros(3)
+    nodes[name + "_held"] = np.array([1, 0, 0], dtype=np.int32)
+    nodes[name + "_load"] = np.array([0.0, 0.0, load])
+elements["nodes"] = np.array([[0, 1], [2, 1]], dtype=np.uint64)
+frame["nodes"], frame["elements"] = nodes, elements
+
+problem = fem.StaticProblem(tol=1e-10)
+problem.set_element(fem.LinearSegment())
+problem.set_weak_form(fem.EulerBernoulliBeam(axial_stiffness=30000, flexural_rigidity=1000))
+problem.set_linear_solver(fem.BandCholesky())
+residual = problem.run(frame)
+solution = frame["nodes"]
+w = -0.8 * solution["ux"][2] + 0.6 * solution["uy"][2]
+print(w, solution["rotation_z"][2])
+```
+
+The segment geometry and axial displacement are linear. The transverse
+displacement is a cubic Hermite polynomial fixed by the transverse displacement
+and rotation at each end. This represents the exact bending field under an end
+force or couple on a straight uniform cantilever, even with unequal segments.
+
+## Stretch and bend a flat shell
+
+Pair `LinearTriangle` with `ThinShell(youngs_modulus, poisson_ratio, thickness)`
+for a flat, isotropic midsurface parallel to the xy plane. Use small strains
+and small slopes. Each triangle has constant membrane strain and discrete
+Kirchhoff bending. The slopes $\beta=(\partial_x u_z,\partial_y u_z)$ are
+positive derivatives. A positive `slope_x_load` does positive work as
+`slope_x` increases. The slopes do not represent rotations about the named
+axes. This model omits transverse shear, initial curvature and large rotations.
+
+For modulus $E>0$, Poisson ratio $-1<\nu<1/2$ and thickness $h>0$, the
+plane-stress law in engineering shear coordinates is
+
+$$
+C=\frac{E}{1-\nu^2}
+\begin{pmatrix}1&\nu&0\\\nu&1&0\\0&0&(1-\nu)/2\end{pmatrix}.
+$$
+
+Integrating through the thickness gives membrane stiffness $hC$ and bending
+stiffness $h^3C/12$. Symmetry cancels the coupling. For an edge with outward
+unit normal $n$, apply the traction $Nn$ and slope-conjugate moment $Mn$ per
+unit length. Split each uniform load equally between the two endpoints.
+
+`StaticProblem` requires at least one held node for each of the five fields.
+Set `slope_x_held` and `slope_y_held` to 1 at one or more nodes each. The two
+supports can be at different nodes. Fully free slopes are unsupported even
+when holding `uz` at three noncollinear nodes prevents both rigid tilts.
+
+This unit square carries tension $N_{xx}=0.225$ and bends cylindrically under
+$M_{xx}=8\times10^{-6}$. The transverse moment $M_{yy}=\nu M_{xx}$ keeps the
+transverse curvature zero. Hold all five unknowns at the origin and `uy` at
+$(1,0)$ to remove the six rigid motions. The remaining values are free.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+fem = atv.finite_element
+frame = molpy.Frame()
+nodes, elements = molpy.Block(), molpy.Block()
+x = np.array([0.0, 1.0, 1.0, 0.0])
+y = np.array([0.0, 0.0, 1.0, 1.0])
+nodes["x"], nodes["y"], nodes["z"] = x, y, np.zeros(4)
+nu, moment = 0.25, 8e-6
+loads = {
+    "ux": 0.225 * (x - 0.5),
+    "uy": np.zeros(4),
+    "uz": np.zeros(4),
+    "slope_x": moment * (x - 0.5),
+    "slope_y": nu * moment * (y - 0.5),
+}
+for name, load in loads.items():
+    nodes[name] = np.zeros(4)
+    nodes[name + "_load"] = load
+    nodes[name + "_held"] = np.array([1, name == "uy", 0, 0], dtype=np.int32)
+elements["nodes"] = np.array([[0, 1, 2], [0, 2, 3]], dtype=np.uint64)
+frame["nodes"], frame["elements"] = nodes, elements
+
+problem = fem.StaticProblem(tol=1e-10)
+problem.set_element(fem.LinearTriangle())
+shell = fem.ThinShell(11250, nu, 0.02)
+problem.set_weak_form(shell)
+problem.set_linear_solver(fem.BandCholesky())
+residual = problem.run(frame)
+print(frame["nodes"]["ux"][2], frame["nodes"]["uz"][2])  # 0.001, 0.0005
+```
+
+Read the supplied parameters through the read-only properties
+`shell.youngs_modulus`, `shell.poisson_ratio` and `shell.thickness`.
+Here $u_x=N_{xx}x/(Eh)$ and $u_z=M_{xx}x^2/(2D)$ with
+$D=Eh^3/[12(1-\nu^2)]$. Doubling the thickness halves the extension and
+reduces the deflection by a factor of eight. The discrete Kirchhoff triangle
+uses the [edge conditions of Batoz, Bathe and Ho (1980)](https://doi.org/10.1002/nme.1620151205).
+
+## Find the vibration modes
+
+Use `ElasticModes` to find the natural frequencies and displacement shapes
+of an undamped mesh. For a straight bar along x, pair `LinearSegment` with
+`AxialBar` and give mass per length in kg/m. For a solid, pair a volume
+element with `Elasticity` and give mass per volume in kg/m³.
+
+This bar has eight equal segments, one fixed end and a free tip.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+fem = atv.finite_element
+nodes = molpy.Block()
+nodes["x"] = 0.5 * np.arange(9)
+for key in ("y", "z", "ux", "ux_load"):
+    nodes[key] = np.zeros(9)
+nodes["ux_held"] = (np.arange(9) == 0).astype(np.int32)
+elements = molpy.Block()
+j = np.arange(8, dtype=np.uint64)
+elements["nodes"] = np.column_stack((j, j + 1))
+frame = molpy.Frame()
+frame["nodes"] = nodes
+frame["elements"] = elements
+
+problem = fem.ElasticModes(density=4.0)
+problem.set_element(fem.LinearSegment())
+problem.set_weak_form(fem.AxialBar(axial_stiffness=18.0))
+omega, modes = problem.run(frame)
+print(omega[0])  # about 0.831703 rad/s
+print(modes[0])  # nine displacements, starting with zero
+```
+
+A nonzero `X_held` fixes the increment of that component to zero. Leave at
+least one component free. The displacement and load columns are required
+but their values do not enter the linear vibration problem. The mesh stays
+unchanged. You can change the holds and call `run` again.
+
+For $f$ free components out of $D$ total, `omega` has shape `(f,)` and
+`modes` has shape `(f, D)`. Rows follow increasing angular frequency
+(rad/s in SI), including zero-frequency rigid motions. Each row lists the
+components of each node in order (`ux` for bars or `ux, uy, uz` for solids).
+The rows have unit modal mass and units of kg⁻¹ᐟ² in SI. Their signs
+are arbitrary and a repeated frequency can have different orthonormal bases.
+
+The solver assembles the full stiffness and lumped nodal masses before
+restricting to free components. Each component shares its node's mass.
+For the reduced matrices $K_f$ and $M_f$, it diagonalizes
+$A=M_f^{-1/2}K_f M_f^{-1/2}$. An orthonormal eigenvector $q$ gives
+$\phi_f=M_f^{-1/2}q$ with $K_f\phi_f=\omega^2 M_f\phi_f$.
+These are continuous-time frequencies of the discrete mesh.
+Squared frequencies within $8 f \epsilon \lVert A\rVert_\infty$ of zero
+are set to zero, where $\epsilon$ is double-precision machine epsilon.
+Larger negative values raise an error. The dense eigensolve takes
+$O(f^3)$ time and $O(f^2)$ workspace, plus $O(fD)$ storage for the result.
+
+With 32-bit LAPACK integers, the workspace length $1 + 6f + 2f^2$ limits
+the solve to **32,766 free displacement components**, even if more memory
+is available. Count one component per bar node or three per solid node,
+then subtract each held component. For example, a solid with 10,923 nodes
+and three held components has exactly 32,766 free components.
 
 ## Tie atoms to a moving solid
 
@@ -207,6 +503,79 @@ must add up to one; fill short rows with a node of weight zero.
 follows an exact vibration through the junction of a chain and a bar;
 [`13_continuum_3d.cpp`](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/cpp/13_continuum_3d.cpp)
 strikes a crystal that stands on a block.
+
+### Hold the atoms fixed and equilibrate the solid
+
+Use `StaticContinuumTie` to find the displacement and the force on each
+prescribed atom in one static solve. This bar of length 2 Å has axial
+stiffness $EA=8$ eV/Å. A spring of stiffness 12 eV/Å² connects its tip to an
+atom 0.25 Å beyond it.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+fem = atv.finite_element
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms, nodes, elements = molpy.Block(), molpy.Block(), molpy.Block()
+atoms["tag"] = np.array([17], dtype=np.int32)
+for axis, x in zip("xyz", (2.25, 0.0, 0.0), strict=True):
+    atoms[axis] = np.array([x])
+    nodes[axis] = np.array([0.0, 2.0 if axis == "x" else 0.0])
+nodes["ux"] = np.zeros(2)
+nodes["ux_load"] = np.zeros(2)
+nodes["ux_held"] = np.array([1, 0], dtype=np.int32)
+elements["nodes"] = np.array([[0, 1]], dtype=np.uint64)
+frame["atoms"], frame["nodes"], frame["elements"] = atoms, nodes, elements
+
+segment = fem.LinearSegment()
+atv.multiscale.add_ties(frame, segment, [17], [[2.0, 0.0, 0.0]])
+problem = fem.StaticProblem()
+problem.set_element(segment)
+problem.set_weak_form(fem.AxialBar(8.0))
+problem.set_linear_solver(fem.BandCholesky())
+tie = atv.multiscale.StaticContinuumTie(problem, stiffness=12.0)
+print(tie.calc_energy(frame))  # 0.09375 eV
+print(tie.calc_forces(frame))  # [[-0.75  0.  0.]] eV/Å
+print(frame["nodes"]["ux"])  # [0.  0.1875] Å
+```
+
+Each call solves afresh and writes all results. Use either call when you
+need both energy and forces. The method copies the configured problem,
+including its solver and residual tolerance. Use `AxialBar` along x or
+`Elasticity` in three dimensions, with the usual supports and all atoms
+on one rank. Supply one consistent unit system for mesh, loads and atoms.
+No velocity, mass or time step is needed.
+
+Let $N_t$ interpolate the reference nodes $X$ at attachment $t$.
+Choose the nearest image of $d_t=x_{i(t)}-N_t X$ and keep it fixed.
+With $g_t=d_t-N_t u$, the stored energy and potential are
+
+$$
+U=\tfrac12 u^T K u+\tfrac k2\sum_t |g_t|^2,
+\qquad \Pi=U-f^T u .
+$$
+
+Stationarity adds $k N_t^T N_t$ to the stiffness and $k N_t^T d_t$ to
+the load on each displacement axis. Held displacements move to the right
+hand side. For a row of width $W$ with $m$ nonzero weights on free nodes,
+assembly scans $O(W + mW)$ weights per axis, including padding, and
+makes $m^2$ matrix updates. All rows share one sparse solve.
+An image change at equilibrium
+raises an error. Keep the reference points fixed between calls and move
+the atoms to probe another configuration.
+
+- `frame.meta["stored_energy"]` holds $U$ and `frame.meta["energy"]` holds
+  $\Pi$, the return value of `calc_energy`.
+- `calc_forces` returns the atom forces in row order, also in `atoms.fx`,
+  `fy` and `fz`. Each tie contributes $-k g_t$ to its atom by tag and
+  $N_t^T k g_t$ to the node forces $q$ in `nodes.fx`, `fy` and `fz`.
+- `nodes.reaction_x`, `reaction_y` and `reaction_z` give the forces of the
+  supports on the mesh, $K u-f-q$. Free rows vanish to solver accuracy.
+  The transverse axes of a bar are rigid and their reactions equal $-q$.
 
 ### Use another solid solver
 
