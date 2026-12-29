@@ -40,10 +40,10 @@ class Dissection
         std::swap(position_[order_[a]], position_[order_[b]]);
     }
 
-    int sweep(int begin, int end)
+    int sweep(int begin, int end, int width = 1)
     {
-        level_[begin] = 0;
-        int tail = begin + 1;
+        int tail = begin + width;
+        std::fill(level_.begin() + begin, level_.begin() + tail, 0);
         for (int head = begin; head < tail; ++head)
         {
             matrix_.for_row(order_[head], [&](int neighbor, double value) {
@@ -63,22 +63,38 @@ class Dissection
         for (int first = begin; first < end;)
         {
             const int last = sweep(first, end);
-            // Start again from the far end of this connected component.
-            exchange(first, last - 1);
-            sweep(first, last);
-            // No edge skips a level. Removing the median level leaves at
-            // most half the vertices on either side, bounding recursion.
-            const int mid = first + (last - first) / 2;
-            int left = mid;
-            int right = mid + 1;
-            while (left > first && level_[left - 1] == level_[mid])
-                --left;
-            while (right < last && level_[right] == level_[mid])
-                ++right;
-            if (left > first && right < last)
+            // Singleton levels form a path already ordered from one end.
+            const int size = last - first;
+            if (level_[last - 1] == size - 1)
             {
-                split(first, left);
-                split(right, last);
+                first = last;
+                continue;
+            }
+
+            // Sweep from the whole farthest level so that vertices sharing
+            // a neighbor can be eliminated together before that neighbor.
+            int front = last - 1;
+            while (front > first && level_[front - 1] == level_[last - 1])
+                --front;
+            for (int i = front; i < last; ++i)
+                exchange(first + (i - front), i);
+            sweep(first, last, last - front);
+
+            // No edge skips a level. Keep the separator inside the component
+            // even if the median lies in an end level. Recurse only on sides
+            // of at most half the size, retaining sweep order on a wider side.
+            const int depth = level_[last - 1];
+            if (depth >= 2)
+            {
+                const int median = level_[first + size / 2];
+                const auto levels =
+                    std::equal_range(level_.begin() + first, level_.begin() + last, std::clamp(median, 1, depth - 1));
+                const int left = static_cast<int>(levels.first - level_.begin());
+                const int right = static_cast<int>(levels.second - level_.begin());
+                if (left - first <= size / 2)
+                    split(first, left);
+                if (last - right <= size / 2)
+                    split(right, last);
                 std::rotate(order_.begin() + left, order_.begin() + right, order_.begin() + last);
                 for (int i = left; i < last; ++i)
                     position_[order_[i]] = i;

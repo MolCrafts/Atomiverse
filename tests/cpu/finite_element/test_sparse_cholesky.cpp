@@ -50,6 +50,30 @@ TEST(SparseCholesky, SolveWithFillAcrossACycle)
         EXPECT_NEAR(value, 1.0, 1e-14);
 }
 
+TEST(SparseCholesky, SolveGroundedStarWithPointLoad)
+{
+    // Each spoke and the hub's tether to ground have unit stiffness.
+    // Only the loaded spoke and the tether stretch, each by one.
+    constexpr int n = 1024;
+    for (const int hub : {0, n / 2})
+    {
+        std::vector<std::map<int, double>> rows(n);
+        rows[hub][hub] = n;
+        for (int i = 0; i < n; ++i)
+        {
+            if (i == hub)
+                continue;
+            rows[i][i] = 1;
+            rows[i][hub] = rows[hub][i] = -1;
+        }
+        RealVector load = xt::zeros<double>({n});
+        load(n - 1) = 1;
+        const auto u = SparseCholesky{}.solve(SparseMatrix(rows), load);
+        for (int i = 0; i < n; ++i)
+            EXPECT_NEAR(u(i), i == n - 1 ? 2.0 : 1.0, 1e-14);
+    }
+}
+
 TEST(SparseCholesky, SolveEmptyWhenAllValuesHeld)
 {
     const auto u = SparseCholesky{}.solve(SparseMatrix({}), xt::zeros<double>({0}));
