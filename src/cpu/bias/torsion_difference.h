@@ -1,11 +1,13 @@
 /// @file src/cpu/bias/torsion_difference.h
 #pragma once
 
+#include <cmath>
 #include <stdexcept>
 #include <typeinfo>
 
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/bias/dihedral_cv.h"
+#include "compact.h"
 
 namespace ATV::cpu::bias::internal
 {
@@ -22,9 +24,19 @@ inline void require_dihedral(const CollectiveVariable& cv)
 inline double torsion_difference(double s, double center)
 {
     const double d = s - center;
+    if (std::abs(d) == units::pi)
+    {
+        // At either rounded half turn a positive residual puts the
+        // displacement just past the cut. Only an exact tie defaults to +pi.
+        Expansion<3> residual;
+        residual.add(s);
+        residual.add(-center);
+        residual.add(-d);
+        return residual.leading() > 0 ? -units::pi : units::pi;
+    }
     if (d > units::pi)
         return (s - units::pi) - (center + units::pi);
-    if (d <= -units::pi)
+    if (d < -units::pi)
         return (s + units::pi) - (center - units::pi);
     return d;
 }

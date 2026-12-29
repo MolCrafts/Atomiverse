@@ -334,7 +334,10 @@ center is direct by default, so opposite sides of the cut can be nearly 2π apar
 For example, continue with the four tags above and move the last atom
 through trans. The window and hills below use the nearest displacement
 in (−π, π], choosing +π at an exact half turn. The energy has a cusp at
-that tie. The measured `last_cv()` still changes sign across trans.
+that tie. If subtraction rounds a nearby displacement to a half turn,
+the force keeps the direction of the shorter arc. For example, with a
+center of π, a small positive torsion gives a negative displacement.
+The measured `last_cv()` still changes sign across trans.
 
 ```python
 frame["atoms"]["y"][3] = 1.0

@@ -286,6 +286,21 @@ def test_window_signed_torsion(u, t):
 
 
 @needs("ATV_BUILD_PATH")
+@pytest.mark.parametrize("center", [-pi, pi])
+@pytest.mark.parametrize("z", [-(2**-53), 0.0, 2**-53])
+def test_periodic_window_force_at_rounded_half_turn(center, z):
+    frame = torsion_frame(0)
+    frame["atoms"]["y"][3] = 6
+    frame["atoms"]["z"][:] = [0, 0, 0, z]
+    window = atv.bias.HarmonicBias(atv.bias.DihedralCV(1, 2, 3, 4), 2, center, periodic=True)
+    atv.Evaluate(units="metal").set_evaluator(window).run(frame)
+    # Azimuth from the negative y axis, with ds/dz_1 = -1.
+    d = atan2(-z, -1) if z else pi
+    assert window.last_cv() == z
+    assert frame["atoms"]["fz"][0] == pytest.approx(2 * d, rel=1e-12)
+
+
+@needs("ATV_BUILD_PATH")
 def test_periodic_window_arguments():
     cv = atv.bias.DihedralCV(1, 2, 3, 4)
     with pytest.raises(TypeError):

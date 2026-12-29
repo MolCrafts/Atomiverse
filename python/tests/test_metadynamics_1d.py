@@ -1,7 +1,7 @@
 """Native CV ownership and hill history across public MD calls."""
 
 import gc
-from math import atan2, cos, exp, sin, tan, tau
+from math import atan2, cos, exp, pi, sin, tan, tau
 
 import atomiverse as atv
 import numpy as np
@@ -128,6 +128,25 @@ def test_run_signed_torsion_hills(u, t, width, gamma):
             kt = 300 * (1.380649e-23 / 1.602176634e-19)
             height = 0.1 if gamma == 1 else 0.1 * exp(-old / ((gamma - 1) * kt))
             check_torsion(frame, bias, t, old + height, scale)
+
+
+@needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
+@pytest.mark.parametrize("z", [-(2**-53), 0.0, 2**-53])
+def test_periodic_hill_force_at_rounded_half_turn(z):
+    frame = torsion_frame(0)
+    frame["atoms"]["z"][:] = 0
+    bias = atv.bias.Metadynamics1D(atv.bias.DihedralCV(1, 2, 3, 4), 1, 1, 300, 1, 1, periodic=True)
+    md = atv.md.MD(dt=0.0, units="metal")
+    md.set_evaluator(bias)
+    md.run(frame, 2)
+    assert bias.n_hills() == 1 and bias.last_cv() == pi
+    frame["atoms"]["y"][3] = 6
+    frame["atoms"]["z"][3] = z
+    md.run(frame, 0)
+    # Unit Gaussian centered on the negative y axis, with ds/dz_1 = -1.
+    d = atan2(-z, -1) if z else pi
+    assert bias.last_cv() == z
+    assert frame["atoms"]["fz"][0] == pytest.approx(-d * exp(-0.5 * d**2), rel=1e-12)
 
 
 @needs("ATV_BUILD_PATH")
