@@ -62,7 +62,8 @@ void PairE3B::build(const BuildContext& ctx)
     cache_.reserve(16 * count);
 }
 
-PairE3B::Contact PairE3B::contact(const Vec3& d) const
+// Each oxygen pair tests four contacts. Keep the temporary O-H vectors in registers.
+[[gnu::always_inline]] inline PairE3B::Contact PairE3B::contact(const Vec3& d) const
 {
     const double q2 = d.norm_squared();
     if (q2 >= rc3_ * rc3_)

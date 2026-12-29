@@ -120,7 +120,7 @@ class PairE3B final : public PairPotential
         std::array<double, 3> displacement;
         Contact forward[2], reverse[2];
     };
-    [[nodiscard]] Contact contact(const Vec3& d) const;
+    [[nodiscard]] inline Contact contact(const Vec3& d) const;
 
     int oxygen_, hydrogen_;
     double ea_, eb_, ec_, e2_, k3_, k2_, rs_, rc3_, rc2_, bound_;
