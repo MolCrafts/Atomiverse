@@ -20,9 +20,13 @@ inputs, reference values and a standalone C++ IP example, `cvs-ip-adc2.cpp`.
 ## Neutral ADC(3) on UHF
 
 Use a converged real canonical UHF determinant with integer, occupied-first
-orbitals. The following OH doublet has five alpha and four beta electrons.
-Its lowest root is slightly negative. Sorting by magnitude or applying a
-positive-energy cutoff would change the spectrum.
+orbitals. Within each spin channel, every virtual orbital must lie strictly
+above every occupied orbital. A zero or negative gap makes the reference
+invalid. The correlated excitation energies can be negative or zero.
+
+The following OH doublet has five alpha and four beta electrons. Its lowest
+root is slightly negative. Sorting by magnitude or applying a positive-energy
+cutoff would change the spectrum.
 
 ```python
 import atomiverse as atv
@@ -50,7 +54,9 @@ print(roots.energy_ev)
 print(roots.residual_norm_ha)
 ```
 
-The C++ call is `ADC<UHF>{mf}.solve(4)`. Python retains the reference.
+The C++ call is `ADC<UHF>{mf}.solve(4)`. The two fields of `ADC3Result`
+give signed energies in ascending order (`energy_ev`) and the corresponding
+full residual norms (`residual_norm_ha`). Python retains the reference.
 Each solve reads the latest converged determinant and preserves the Frame.
 The spin projection stays fixed. The roots can mix different total spins.
 The calculation correlates all occupied orbitals with exact in-core integrals.
@@ -132,9 +138,9 @@ has two ADC(2)-x states at 4.84024 eV. Calling `adc.adc2x(2)` includes
 the first of these, and `adc.adc2x(3)` includes both. Only the
 requested states must meet the Davidson residual threshold of 1e-8.
 
-## Common setup
+## Common setup for the RHF methods
 
-### Theory shared by all variants
+### Theory for ADC(2) and its variants
 
 - **Reference:** restricted closed-shell HF; canonical MOs and chemist
   MO ERIs after `RHF::calc_energy`.
@@ -161,7 +167,7 @@ shared by `adc2` and `adc2x`.
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
 rhf.set_convergence(1e-12);
 rhf.set_max_iter(200);
-rhf.calc_energy(frame);                       // required before any ADC call
+rhf.calc_energy(frame);                       // required before any ADC<RHF> call
 
 const cpu::scf::ADC2Result adc =
     cpu::scf::ADC<cpu::scf::RHF>{rhf}.adc2(/*n_states=*/1);
