@@ -626,6 +626,23 @@ void bind_potentials(nb::module_& m)
             "cutoff", [](const Table& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
 
+    using Buffered = cpu::PairBuffered147;
+    using Overrides = std::map<std::pair<int, int>, std::array<double, 2>>;
+    nb::class_<Buffered>(
+        m, "PairBuffered147",
+        "Buffered 14-7 van der Waals energy. Map each type to (R-min diameter, well depth[, reduction]) "
+        "in run units. A reduction in (0,1) moves a singly bonded site towards its parent. "
+        "Supply Frame bonds and a bound on reduced bond lengths. The switch starts at taper "
+        "(default 0.9 cutoff). Special scales cover 1-2 through 1-5. Pair overrides give (R, depth).")
+        .def(nb::init<const std::map<int, std::vector<double>>&, double, double, std::optional<double>,
+                      std::array<double, 4>, const Overrides&>(),
+             nb::arg("coeffs"), nb::arg("cutoff"), nb::kw_only(), nb::arg("bond_bound"), nb::arg("taper") = nb::none(),
+             nb::arg("special") = std::array<double, 4>{0, 0, 1, 1}, nb::arg("overrides") = Overrides{})
+        .def_prop_ro("cutoff", &Buffered::cutoff, "Outer site cutoff in run length units.")
+        .def_prop_ro(
+            "neighbor_cutoff", [](const Buffered& pair) { return pair.neighbor_cutoff(); },
+            "Required atomic list reach before skin.");
+
     using E3B = cpu::PairE3B;
     nb::class_<E3B>(
         m, "PairE3B",

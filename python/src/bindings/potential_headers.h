@@ -34,6 +34,7 @@
 #include "atomiverse/cpu/potentials/internal/harmonic_endpoint_work.h"
 #include "atomiverse/cpu/potentials/pair_born_gauss.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
+#include "atomiverse/cpu/potentials/pair_buffered_147.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_dpd.h"
 #include "atomiverse/cpu/potentials/pair_e3b.h"

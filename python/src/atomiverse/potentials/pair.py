@@ -146,6 +146,9 @@ Morse = _cpp.PairMorse
 #: +D/r⁸ term that cures it.
 Buck = _cpp.PairBuck
 
+#: Buffered 14-7 on bonded reduced sites, with cubic-mean and HHG mixing.
+Buffered147 = _cpp.PairBuffered147
+
 #: Born-Mayer-Huggins U = A e^{(σ−r)/ρ} − C/r⁶ + D/r⁸, shifted at the cutoff —
 #: ``cpu::PairBorn``. The Fumi-Tosi
 #: short-range half of a molten-salt model; the Coulomb term is a separate
@@ -203,6 +206,7 @@ __all__ = [
     "Born",
     "BornGauss",
     "Buck",
+    "Buffered147",
     "CoulCut",
     "CoulDSF",
     "CoulSlaterCut",
