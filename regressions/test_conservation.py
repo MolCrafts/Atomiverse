@@ -12,8 +12,7 @@ from dataclasses import dataclass, replace
 import atomiverse as atv
 import molpy
 import numpy as np
-import pytest
-from catalog import BATHS, dftb2, needs
+from catalog import Case, cases, dftb2
 from systems import argon, rigid_waters, three_atoms, water
 
 KB = 8.617333262e-5  # [eV/K]
@@ -74,17 +73,25 @@ def _multiple_steps(dt):
 
 
 @dataclass(frozen=True)
-class Dynamics:
+class Dynamics(Case):
     name: str
     frame: Callable[[], molpy.Frame]
     driver: Callable[[float], atv.md.MD]
     dt: float  # [ps]
     steps: int
     bound: float  # energy error per atom at dt [eV]
-    needs: tuple[str, ...] = ()
+    needs: tuple[str, ...] = ("ATV_BUILD_MD",)
+
+
+@dataclass(frozen=True)
+class Bath(Case):
+    name: str
+    thermostat: Callable[[], object]
+    needs: tuple[str, ...] = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
 
 
 ROWS = [
+    Bath("temp-rescale", lambda: atv.md.thermostat.TempRescale(2, 2.0, 0.25, 0.01, 0.5)),
     Dynamics("force-field", lambda: _with_velocities(argon(), 94.4), _classical, 0.010, 400, 1e-4),
     Dynamics(
         "electronic-structure",
@@ -93,7 +100,7 @@ ROWS = [
         0.0004,
         400,
         1e-3,
-        ("ATV_BUILD_SEMIEMPIRICAL",),
+        ("ATV_BUILD_MD", "ATV_BUILD_SEMIEMPIRICAL"),
     ),
     Dynamics("multiple-steps", lambda: _with_velocities(rigid_waters(), 300), _multiple_steps, 0.002, 500, 5e-4),
     Dynamics("constraints", lambda: _with_velocities(rigid_waters(), 300), _constrained, 0.002, 500, 1e-4),
@@ -113,22 +120,21 @@ def _run(row, dt, steps, samples=20):
     return np.array(energies) - energies[0], max(momenta)
 
 
-@pytest.mark.parametrize("row", [pytest.param(r, id=r.name, marks=needs("ATV_BUILD_MD", *r.needs)) for r in ROWS])
-def test_energy_and_momentum_are_conserved(row):
+@cases("row", (row for row in ROWS if isinstance(row, Dynamics)))
+def test_energy_and_momentum_are_conserved(row, check):
     coarse, momentum = _run(row, row.dt, row.steps)
     fine, _ = _run(row, row.dt / 2, 2 * row.steps)
     n = len(row.frame()["atoms"]["mass"])
-    print(row.name, "error per atom [eV]", abs(coarse).max() / n, abs(fine).max() / n, "momentum", momentum)
-    assert momentum < 1e-9
-    assert abs(coarse).max() / n < row.bound
+    check("momentum", momentum, 1e-9, "1")
+    check("energy_per_atom", abs(coarse) / n, row.bound, "eV")
     # Velocity Verlet is of second order: half the step, a quarter of the error.
-    assert abs(fine).max() < 0.4 * abs(coarse).max()
+    check("error_at_half_the_step", abs(fine).max() / abs(coarse).max(), 0.4, "1")
     # and symplectic: the error swings, it does not grow.
-    assert abs(coarse[11:]).max() < 3 * abs(coarse[1:11]).max()
+    check("error_growth", abs(coarse[11:]).max() / abs(coarse[1:11]).max(), 3, "1")
 
 
-@pytest.mark.parametrize("bath", [pytest.param(bath, id=name, marks=needs("ATV_BUILD_MD")) for name, bath in BATHS])
-def test_constrained_bath_work(bath):
+@cases("row", (row for row in ROWS if isinstance(row, Bath)))
+def test_constrained_bath_work(row, check):
     """Translation of a rigid pair and a free atom exchanges only heat with the bath."""
     system = replace(
         three_atoms(),
@@ -145,9 +151,9 @@ def test_constrained_bath_work(bath):
     constraint = atv.md.FixRattle(dt, tolerance=1e-12)
     constraint.constrain_bond(1, 1.0)
     driver.set_observer(constraint)
-    driver.set_thermostat(bath())
+    driver.set_thermostat(row.thermostat())
     driver.set_run_span(0, 24)
-    totals, heat = [], []
+    totals, heat, published, bonds, momentum = [], [], [], [], []
     for count in (0, 1, 4, 7, 3, 9):
         driver.run(frame, count)
         atoms = frame["atoms"]
@@ -157,7 +163,11 @@ def test_constrained_bath_work(bath):
         mass = np.asarray(atoms["mass"])
         heat.append(frame.meta["thermostat_energy"])
         totals.append(0.5 * np.sum(mass[:, None] * v**2) + heat[-1])
-        assert np.linalg.norm(xyz[1] - xyz[0]) == pytest.approx(1.0, abs=1e-12)
-        np.testing.assert_allclose(mass @ v, 0.0, atol=1e-12)
-    assert np.ptp(heat) > 0
-    np.testing.assert_allclose(totals, totals[0], rtol=1e-13, atol=0)
+        published.append(frame.meta["conserved"])
+        bonds.append(np.linalg.norm(xyz[1] - xyz[0]))
+        momentum.append(mass @ v)
+    check("bond_length_error", abs(np.array(bonds) - 1), 1e-12, "sigma")
+    check("momentum", np.abs(momentum), 1e-12, "lj")
+    check("missing_heat_exchange", float(np.ptp(heat) == 0), 0, "1")
+    check("relative_energy_drift", abs(np.array(totals) - totals[0]) / totals[0], 1e-13, "1")
+    check("published_energy_error", abs(np.array(published) - totals) / totals[0], 1e-13, "1")
