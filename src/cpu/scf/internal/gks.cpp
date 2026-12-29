@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <omp.h>
+#include <xsimd/xsimd.hpp>
 
 namespace ATV::cpu::scf::internal
 {
@@ -136,16 +137,59 @@ void GksCycle::integrate_block(const XCGridBasis::Block& block, Workspace& w, En
     }
     // Eigenvalues of (n I + m.sigma)/2. Differentiate the norm
     // only away from the unpolarized limit. Reuse rho as w*dE/dP.
-    for (int g = 0; g < ng; ++g)
+    namespace xc = ATV::electronic::internal;
+    using Batch = xsimd::batch<double>;
+    constexpr int width = Batch::size;
+    for (int g = 0; g < ng;)
     {
+        // Evaluate the same three VWN channels across independent grid points.
+        // Keep the signed continuation, vacuum test and tail on the scalar path.
+        if (g <= ng - width)
+        {
+            const auto n = Batch::load_unaligned(v[0].data() + g);
+            const auto x = Batch::load_unaligned(v[1].data() + g);
+            const auto y = Batch::load_unaligned(v[2].data() + g);
+            const auto z = Batch::load_unaligned(v[3].data() + g);
+            const auto norm = xsimd::sqrt(x * x + y * y + z * z);
+            const auto up = 0.5 * (n + norm);
+            const auto down = 0.5 * (n - norm);
+            if (xsimd::all((down >= Batch(xc::kSpinDensityFloor)) & (up + down >= Batch(xc::kXcVacuumDensity))))
+            {
+                Batch va, vb;
+                const auto ec = xc::VwnSpinBlend<Batch>::correlation<true>(up, down, va, vb);
+                constexpr double cx = -xc::kSlaterExchange * xc::kCubeRootTwo;
+                const auto exa = cx * xsimd::cbrt(up);
+                const auto exb = cx * xsimd::cbrt(down);
+                va += (4.0 / 3.0) * exa;
+                vb += (4.0 / 3.0) * exb;
+                std::array<double, width> weights;
+                std::array<double, width> energy;
+                ((up + down) * ec + up * exa + down * exb).store_unaligned(energy.data());
+                for (int lane = 0; lane < width; ++lane)
+                {
+                    weights[lane] = grid_.points[block.g0 + g + lane].weight;
+                    sum.add(weights[lane] * energy[lane]);
+                }
+                const auto half = 0.5 * Batch::load_unaligned(weights.data());
+                const auto magnetic = norm >= Batch(1e-20);
+                const auto scale =
+                    xsimd::select(magnetic, half * (va - vb), Batch(0.0)) / xsimd::select(magnetic, norm, Batch(1.0));
+                (half * (va + vb)).store_unaligned(v[0].data() + g);
+                (scale * x).store_unaligned(v[1].data() + g);
+                (scale * y).store_unaligned(v[2].data() + g);
+                (scale * z).store_unaligned(v[3].data() + g);
+                g += width;
+                continue;
+            }
+        }
         const double s = std::sqrt(v[1][g] * v[1][g] + v[2][g] * v[2][g] + v[3][g] * v[3][g]);
         const double a = 0.5 * (v[0][g] + s);
         const double beta = 0.5 * (v[0][g] - s);
         const double weight = grid_.points[block.g0 + g].weight;
-        ATV::electronic::internal::LsdaPoint point{};
-        if (!ATV::electronic::internal::ProjectedSpinDensity(a, beta).vacuum())
+        xc::LsdaPoint point{};
+        if (!xc::ProjectedSpinDensity(a, beta).vacuum())
         {
-            point = ATV::electronic::internal::signed_lsda_point(a, beta);
+            point = xc::signed_lsda_point(a, beta);
         }
         sum.add(weight * point.energy_density);
         v[0][g] = 0.5 * weight * (point.vrho_alpha + point.vrho_beta);
@@ -154,6 +198,7 @@ void GksCycle::integrate_block(const XCGridBasis::Block& block, Workspace& w, En
         {
             v[k][g] *= scale;
         }
+        ++g;
     }
     for (int k = 0; k < 4; ++k)
     {
