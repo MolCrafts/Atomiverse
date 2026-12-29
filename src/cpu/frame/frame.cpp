@@ -1226,49 +1226,6 @@ void Frame::build_special_list()
     }
 }
 
-void Frame::reshuffle_topology_to_tags()
-{
-    if (!has_bonded())
-        return;
-    const int n = nlocal();
-    const TagInt* tags = std::as_const(*this).span(kAtom_tag).data();
-    std::vector<int> source(static_cast<std::size_t>(n), -1);
-    for (int row = 0; row < n; ++row)
-    {
-        if (tags[row] < 0 || tags[row] >= n)
-            throw std::runtime_error("Frame topology reshuffle requires dense tags [0,n)");
-        source[static_cast<std::size_t>(row)] = static_cast<int>(tags[row]);
-    }
-
-    auto refs = atoms_block_().resolve_columns(kColMigrate);
-    struct Snapshot
-    {
-        ColumnRef ref;
-        std::vector<std::byte> bytes;
-    };
-    std::vector<Snapshot> snapshots;
-    for (const auto& ref : refs)
-    {
-        if (ref.group == ColGroup::Core)
-            continue;
-        Snapshot snap{ref, {}};
-        snap.bytes.resize(static_cast<std::size_t>(n) * ref.row_bytes());
-        if (!snap.bytes.empty())
-            std::memcpy(snap.bytes.data(), ref.bytes(), snap.bytes.size());
-        snapshots.push_back(std::move(snap));
-    }
-    for (auto& snap : snapshots)
-    {
-        const std::size_t width = snap.ref.row_bytes();
-        auto* dst = snap.ref.mutable_bytes();
-        for (int row = 0; row < n; ++row)
-        {
-            std::memcpy(dst + static_cast<std::size_t>(row) * width,
-                        snap.bytes.data() + static_cast<std::size_t>(source[row]) * width, width);
-        }
-    }
-}
-
 bool Frame::restore_import_order(const TagInt* original, int n)
 {
     if (original == nullptr || n != nlocal() || n <= 1)

@@ -19,9 +19,6 @@ inline constexpr double kKcalPerMolInEv =
     units::convert<units::PhysicalUnits::from_style(units::Style::real).energy(),
                    units::PhysicalUnits::from_style(units::Style::metal).energy()>(1.);
 
-/// @brief Convert energy from kcal/mol to eV.
-inline double kcal_per_mol_to_ev(double e_kcal) { return e_kcal * kKcalPerMolInEv; }
-
 /// @brief Convert degrees to radians.
 inline double degree_to_rad(double deg) { return deg * ATV::units::kDegreeInRad; }
 

@@ -42,8 +42,6 @@ class Metadynamics : public cpu::Bias
     void launch(const LaunchContext& ctx) override;
 
     [[nodiscard]] int ndim() const { return static_cast<int>(cvs_.size()); }
-    /// @brief Number of collective variables (alias of `ndim`).
-    [[nodiscard]] int n_cv() const { return ndim(); }
     [[nodiscard]] int n_hills() const { return static_cast<int>(heights_.size()); }
     /// @brief Last CV vector (size ndim).
     [[nodiscard]] const std::vector<double>& last_cv() const { return last_s_; }

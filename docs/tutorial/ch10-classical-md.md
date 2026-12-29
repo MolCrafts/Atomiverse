@@ -302,8 +302,8 @@ appear:
    `set_integrator` categorical setter (singular — a second call throws).
    It binds at `initial_integrate @ 0` (first half-kick + position drift)
    and `final_integrate @ 0` (second half-kick). The factor between
-   $f$ in eV/Å, $m$ in amu, $v$ in Å/fs is the metal-units conversion
-   constant `1 / units::mass_v2_to_energy` — handled internally; the user sees physical
+   $f$ in eV/Å, $m$ in amu, $v$ in Å/fs is `UnitSystem::velocity_impulse`
+   of the metal units — handled internally; the user sees physical
    units on every public field.
 3. **`NeighborList`** goes through `set_neighbor`, which places it at the
    driver's `neighbor_phase @ -10` — for MD the dedicated `neighbor` phase,

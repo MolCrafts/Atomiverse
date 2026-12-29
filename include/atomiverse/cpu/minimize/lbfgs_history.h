@@ -89,7 +89,6 @@ class LbfgsHistory
     /// @brief The last saved point — the base point a line search steps out from.
     [[nodiscard]] const std::vector<double>& x_prev() const { return x_prev_; }
     [[nodiscard]] const std::vector<double>& g_prev() const { return g_prev_; }
-    [[nodiscard]] bool has_prev() const { return has_prev_; }
 
     /// @brief How many curvature pairs are currently stored (`<= memory`).
     [[nodiscard]] int stored() const { return n_stored_; }

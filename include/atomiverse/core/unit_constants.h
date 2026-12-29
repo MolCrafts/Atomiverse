@@ -186,16 +186,6 @@ inline constexpr double kB_ev_per_k = boltzmann_si / elementary_charge_si;
 // 1 bar = 10⁵ Pa.
 inline constexpr double bar_to_ev_per_a3 = 6.241509074460763e-7;
 
-// ── MD "metal" internal coupling ────────────────
-//
-// Å / eV / fs / amu / K is not SI-consistent; this factor makes Newton's
-// second law and the kinetic-energy formula work without any SI
-// intermediate:
-//
-//   acceleration [Å/fs²] = force[eV/Å] / mass[amu] / mass_v2_to_energy
-//   KE [eV]              = 0.5 * mass_v2_to_energy * mass[amu] * v² [Å²/fs²]
-inline constexpr double mass_v2_to_energy = (1.e-3 / avogadro) * 1.e10 / elementary_charge_si;
-
 // Electrostatic coupling of one elementary-charge pair at 1 Å, in eV
 // (CODATA). Electronic-structure Hamiltonians (SCF, PW, DFTB, NDDO,
 // Hartree) keep this constant. Classical MD multiplies the run's qqrd2e.

@@ -907,8 +907,8 @@ TEST(Halo, RebuildSendlistIncludesRowsOnBandEdges)
     cpu::comm::Halo list;
     list.setup(split_x_dd(/*rank=*/0), test_box(), kHaloCutoff, /*my_rank=*/0);
 
-    list.rebuild_sendlist(/*iswap=*/0, frame, /*sources_end=*/10);
-    list.rebuild_sendlist(/*iswap=*/1, frame, /*sources_end=*/10);
+    list.rebuild_sendlist(/*iswap=*/0, frame, /*first=*/0, /*last=*/10);
+    list.rebuild_sendlist(/*iswap=*/1, frame, /*first=*/0, /*last=*/10);
 
     // q <= 3.0  -> x = 0, 1, 2, 3   (row 3 sits ON the edge and ships)
     EXPECT_EQ(list[0].sendlist, (std::vector<int>{0, 1, 2, 3}));
@@ -922,15 +922,15 @@ TEST(Halo, RebuildSendlistScansOnlyUpToSourcesEnd)
     cpu::comm::Halo list;
     list.setup(split_x_dd(/*rank=*/0), test_box(), kHaloCutoff, /*my_rank=*/0);
 
-    list.rebuild_sendlist(/*iswap=*/0, frame, /*sources_end=*/12);
-    list.rebuild_sendlist(/*iswap=*/1, frame, /*sources_end=*/12);
+    list.rebuild_sendlist(/*iswap=*/0, frame, /*first=*/0, /*last=*/12);
+    list.rebuild_sendlist(/*iswap=*/1, frame, /*first=*/0, /*last=*/12);
 
     // row 10 (x = -0.5) enters the lo band; row 11 (x = 10.5) the hi band.
     EXPECT_EQ(list[0].sendlist, (std::vector<int>{0, 1, 2, 3, 10}));
     EXPECT_EQ(list[1].sendlist, (std::vector<int>{7, 8, 9, 11}));
 
     // Shrinking the scan back drops them again (refill, not append).
-    list.rebuild_sendlist(/*iswap=*/0, frame, /*sources_end=*/10);
+    list.rebuild_sendlist(/*iswap=*/0, frame, /*first=*/0, /*last=*/10);
     EXPECT_EQ(list[0].sendlist, (std::vector<int>{0, 1, 2, 3}));
 }
 
@@ -953,7 +953,7 @@ TEST(Halo, RebuildSendlistSelectsByFractionalCoordinateInTriclinicCell)
         frame.span(kAtom_y)[i] = point[1];
         frame.span(kAtom_z)[i] = point[2];
     }
-    halo.rebuild_sendlist(0, frame, 2);
+    halo.rebuild_sendlist(0, frame, /*first=*/0, /*last=*/2);
     ASSERT_EQ(halo[0].sendlist.size(), 1u);
     EXPECT_EQ(halo[0].sendlist[0], 0);
 }
@@ -1079,8 +1079,8 @@ TEST(Halo, InvalidateClearsIndicesKeepsGeometry)
     const cpu::Frame frame = x_chain_frame();
     cpu::comm::Halo list;
     list.setup(split_x_dd(/*rank=*/0), test_box(), kHaloCutoff, /*my_rank=*/0);
-    list.rebuild_sendlist(/*iswap=*/0, frame, /*sources_end=*/10);
-    list.rebuild_sendlist(/*iswap=*/1, frame, /*sources_end=*/10);
+    list.rebuild_sendlist(/*iswap=*/0, frame, /*first=*/0, /*last=*/10);
+    list.rebuild_sendlist(/*iswap=*/1, frame, /*first=*/0, /*last=*/10);
     const int next_slot = list.commit_recv(0, 3, 10);
     (void)list.commit_recv(1, 2, next_slot);
     ASSERT_FALSE(list[0].sendlist.empty());

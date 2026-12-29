@@ -233,28 +233,17 @@ class Halo
     /// @brief Derive and expand rank-consistent rounds for production transport.
     void setup_uniform(const md::mpi::DomainDecomposition& dd, const Box& box, double halo_cutoff, int my_rank);
 
-    /// @brief Refill one swap's send list from the current positions.
+    /// @brief Refill one swap's send list from a bounded row window.
     ///
-    /// Scans rows `[0, sources_end)` of the frame's `x`/`y`/`z` column for
-    /// the swap's `dim` and keeps every row inside the band
+    /// Scans rows `[first, last)` of the frame's `x`/`y`/`z` column for the
+    /// swap's `dim` and keeps every row inside the band
     /// `slablo <= q <= slabhi`. The list is cleared first (refill, not
     /// append); its heap capacity is preserved.
     ///
-    /// Cascading is the caller's to express through `sources_end`: axis 0
-    /// scans owners, axis 1 scans owners + axis-0 ghosts, and so on. The
-    /// swap table itself knows nothing about staging.
-    ///
-    /// @param iswap Swap index in `[0, size())`.
-    /// @param frame Frame holding the positions [Angstrom] to scan.
-    /// @param sources_end Exclusive upper row bound of the scan.
-    /// @throws std::runtime_error if `iswap` or `sources_end` is out of
-    ///         range.
-    void rebuild_sendlist(int iswap, const Frame& frame, int sources_end);
-
-    /// @brief Refill one swap's send list from a bounded row window.
-    ///
-    /// The same band predicate over rows `[first, last)` instead of
-    /// `[0, last)`. The lower bound is what a **forwarding round** needs:
+    /// Cascading is the caller's to express through `last`: axis 0 scans
+    /// owners, axis 1 scans owners + axis-0 ghosts, and so on. The swap table
+    /// itself knows nothing about staging. The lower bound is what a
+    /// **forwarding round** needs:
     /// round `r > 1` of an axis offers exactly the ghost rows round `r - 1`
     /// delivered — one contiguous slot range covering both of that round's
     /// faces — and must not re-ship the owners round 1 already sent, which
