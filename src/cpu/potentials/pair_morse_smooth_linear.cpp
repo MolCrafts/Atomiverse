@@ -68,8 +68,14 @@ struct PairMorseSmoothLinear::Kernel
         for (int k = 0; k < count; k += lanes)
         {
             // PairLoop pads distances only. Zero entries deactivate unused lanes.
-            alignas(B) double depth[lanes], alpha[lanes], r0[lanes], cutoff[lanes];
-            alignas(B) double cutoff2[lanes], amplitude[lanes], offset[lanes], slope[lanes];
+            alignas(B) double depth[lanes];
+            alignas(B) double alpha[lanes];
+            alignas(B) double r0[lanes];
+            alignas(B) double cutoff[lanes];
+            alignas(B) double cutoff2[lanes];
+            alignas(B) double amplitude[lanes];
+            alignas(B) double offset[lanes];
+            alignas(B) double slope[lanes];
             for (int lane = 0; lane < lanes; ++lane)
             {
                 const auto e = k + lane < count ? ri[type[js[k + lane]]] : Entry{};
@@ -91,7 +97,7 @@ struct PairMorseSmoothLinear::Kernel
         }
     }
 
-    md::PairTerm operator()(const Entry*, const md::PairSite& p, const md::PairChunk& chunk) const
+    md::PairTerm operator()(const Entry* /*unused*/, const md::PairSite& p, const md::PairChunk& chunk) const
     {
         const double w = scales ? scales[p.entry] : 1;
         return {w * chunk.a[p.k], w * chunk.b[p.k]};
