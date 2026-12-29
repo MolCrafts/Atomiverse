@@ -1,5 +1,5 @@
 /// @file cpu/scf/adc.h
-/// @brief ADC(2) / ADC(2)-x excitation energies (public API, result-only).
+/// @brief Excitation, attachment and ionization energies on RHF and UHF references.
 ///
 /// User path: `ADC<RHF>{mf}.adc2` / `adc2x` / `ip_adc2` /
 /// `cvs_ip_adc2` / `ea_adc2` after `mf.calc_energy` (not a member of `RHF`). EE is
@@ -16,6 +16,7 @@
 ///   (vvvv / oovv / ovvo / oooo).
 #pragma once
 
+#include <string>
 #include <vector>
 
 namespace ATV::cpu::scf
@@ -122,6 +123,39 @@ class ADC
   private:
     [[nodiscard]] IPADC2Result solve_ip(int n_states, int n_core) const;
     const Method* mf_ = nullptr;
+};
+
+class UHF;
+
+/// @brief Unrestricted IP-ADC(3) spectrum, with one entry per root.
+struct UIPADC3Result
+{
+    /// @brief Ascending signed E(N−1) − E(N) [eV].
+    std::vector<double> energy_ev;
+    /// @brief Removed electron spin ("alpha" or "beta").
+    std::vector<std::string> removed_spin;
+    /// @brief Norm of each normalized eigenvector's residual [Ha].
+    std::vector<double> residual_norm_ha;
+};
+
+/// @brief Ionization from a real canonical unrestricted determinant.
+template <>
+class ADC<UHF>
+{
+  public:
+    /// @brief Borrow a UHF reference.
+    /// @param mf Method that must outlive this object.
+    explicit ADC(const UHF& mf) : mf_(mf) {}
+
+    /// @brief Solve the non-Dyson IP-ADC(3) eigenproblem with all orbitals.
+    /// @param n_states Number of lowest roots across the two removal sectors.
+    /// @return Signed ionization energies [eV], spin labels and residuals [Ha].
+    /// @throws std::invalid_argument For invalid counts or incompatible references.
+    /// @throws std::runtime_error For stale or unconverged references or eigenvectors.
+    [[nodiscard]] UIPADC3Result ip_adc3(int n_states = 1) const;
+
+  private:
+    const UHF& mf_;
 };
 
 } // namespace ATV::cpu::scf

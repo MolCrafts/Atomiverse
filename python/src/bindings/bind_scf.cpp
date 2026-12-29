@@ -1679,6 +1679,24 @@ void bind_scf(nb::module_& m)
         .def("run", &UHFStability::run, nb::call_guard<nb::gil_scoped_release>(),
              "Diagnose real, complex and spin-mixing rotations of the latest converged UHF reference.");
 
+    using UADC = ATV::cpu::scf::ADC<UHF>;
+    using ATV::cpu::scf::UIPADC3Result;
+    nb::class_<UIPADC3Result>(m, "UIPADC3Result",
+                              "Signed IP-ADC(3) energies and spin labels in ascending energy order.")
+        .def_prop_ro(
+            "energy_ev", [](const UIPADC3Result& r) { return to_vector_array(r.energy_ev); }, nb::rv_policy::move,
+            "E(N-1) - E(N) in eV.")
+        .def_ro("removed_spin", &UIPADC3Result::removed_spin, "Removed electron spin, alpha or beta.")
+        .def_prop_ro(
+            "residual_norm_ha", [](const UIPADC3Result& r) { return to_vector_array(r.residual_norm_ha); },
+            nb::rv_policy::move, "Normalized eigenpair residuals in Hartree.");
+    nb::class_<UADC>(m, "UADC", "All-electron ionization on a retained, converged direct UHF reference.")
+        .def(
+            "__init__", [](UADC* self, const MethodHandle<UHF>& mf) { new (self) UADC(mf.method); }, nb::arg("mf"),
+            nb::keep_alive<1, 2>())
+        .def("ip_adc3", &UADC::ip_adc3, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
+             "Lowest signed IP-ADC(3) roots across both spins. Repeat calc_energy(frame) after changing UHF settings.");
+
     using UBSE = ATV::cpu::scf::BSE<UHF>;
     using ATV::cpu::scf::UBSEResult;
     nb::class_<UBSEResult>(m, "UBSEResult", "Spin-conserving excitations and spectral G0W0 poles.")

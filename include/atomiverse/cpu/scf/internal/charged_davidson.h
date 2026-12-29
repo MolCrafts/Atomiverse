@@ -5,6 +5,7 @@
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 #include <vector>
 namespace ATV::cpu::scf::internal
@@ -106,8 +107,8 @@ inline void precondition(std::vector<double>& residual, double value, const std:
 }
 
 // Block Davidson with cached images. Both borders are independent for J != J^T.
-template <class Result, class Action>
-Result charged_davidson(const std::vector<double>& diagonal, int roots, Action apply)
+template <class Result, bool Hermitian = false, class Action>
+Result charged_davidson(const std::vector<double>& diagonal, int roots, Action apply, int singles = 0)
 {
     using Vector = std::vector<double>;
     const int n = static_cast<int>(diagonal.size());
@@ -120,7 +121,26 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
     std::iota(order.begin(), order.end(), 0);
     std::ranges::sort(order, [&](int i, int j) { return diagonal[i] < diagonal[j]; });
     const int guesses = n <= limit ? n : static_cast<int>(std::min<long long>(limit / 2, 2LL * roots + 8));
-    for (int k = 0; k < guesses; ++k)
+    // An invariant satellite subspace can be invisible from one-hole guesses alone.
+    int seeds = guesses;
+    if constexpr (Hermitian)
+    {
+        if (n > limit)
+        {
+            std::vector<int> extra;
+            int holes = 0;
+            int satellites = 0;
+            for (int index : order)
+            {
+                int& count = index < singles ? holes : satellites;
+                if (count++ < roots + 2)
+                    extra.push_back(index);
+            }
+            seeds = static_cast<int>(extra.size());
+            order = std::move(extra);
+        }
+    }
+    for (int k = 0; k < seeds; ++k)
     {
         Vector x(n);
         x[order[k]] = 1;
@@ -133,17 +153,26 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         const linalg::RealMatrix matrix = basis.project(projected);
         linalg::RealMatrix right;
         linalg::RealVector wr;
-        linalg::RealVector wi;
-        linalg::eig_nonsymmetric(matrix, wr, wi, &right, "charged EOM");
         std::vector<int> real;
-        for (int k = 0; k < m; ++k)
+        if constexpr (Hermitian)
         {
-            if (wi(k) == 0)
-                real.push_back(k);
+            std::tie(wr, right) = xt::linalg::eigh(matrix);
+            real.resize(m);
+            std::iota(real.begin(), real.end(), 0);
         }
-        std::ranges::sort(real, [&](int i, int j) { return wr(i) < wr(j); });
-        if (static_cast<int>(real.size()) < roots)
-            throw std::runtime_error("Insufficient real charged EOM roots");
+        else
+        {
+            linalg::RealVector wi;
+            linalg::eig_nonsymmetric(matrix, wr, wi, &right, "charged EOM");
+            for (int k = 0; k < m; ++k)
+            {
+                if (wi(k) == 0)
+                    real.push_back(k);
+            }
+            std::ranges::sort(real, [&](int i, int j) { return wr(i) < wr(j); });
+            if (static_cast<int>(real.size()) < roots)
+                throw std::runtime_error("Insufficient real charged EOM roots");
+        }
         Result result;
         std::vector<Vector> keep;
         std::vector<Vector> corrections;
@@ -153,7 +182,7 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
             auto [x, res] = basis.combine(right, k);
             subtract_scaled(res, wr(k), x);
             double norm = std::sqrt(dot(res, res));
-            if (norm <= 1e-9)
+            if (norm <= 1e-9 && (!Hermitian || corrections.empty()))
             {
                 double length = std::sqrt(dot(x, x));
                 for (auto& value : x)
@@ -175,7 +204,8 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         }
         if (corrections.empty())
         {
-            result.converged = true;
+            if constexpr (!Hermitian)
+                result.converged = true;
             return result;
         }
         if (m == n)
