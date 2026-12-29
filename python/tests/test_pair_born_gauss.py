@@ -32,7 +32,8 @@ def _evaluate(mode, shift=False, driver=atv.Evaluate, xyz=_XYZ, types=_TYPES, sw
     atoms = molpy.Block()
     atoms.insert("tag", np.arange(1, len(xyz) + 1, dtype=np.int32))
     atoms.insert("mass", np.ones(len(xyz)))
-    atoms.insert("type_id", np.array(types, dtype=np.uint64) ^ int(swap))
+    if types is not None:
+        atoms.insert("type_id", np.array(types, dtype=np.uint64) ^ int(swap))
     for axis, values in zip("xyz", np.asarray(xyz, dtype=float).T, strict=True):
         atoms.insert(axis, values.copy())
     frame["atoms"] = atoms
@@ -62,7 +63,7 @@ def _evaluate(mode, shift=False, driver=atv.Evaluate, xyz=_XYZ, types=_TYPES, sw
     return np.r_[frame.meta["energy"], frame.meta["energy_pair"], forces.ravel(), stress]
 
 
-@pytest.mark.parametrize("row,mode", enumerate(_CASES))
+@pytest.mark.parametrize("row,mode", list(enumerate(_CASES)))
 def test_evaluate_periodic_mixture(row, mode):
     np.testing.assert_allclose(_evaluate(mode, shift=row >= 5), _PINS[row], rtol=1e-8, atol=0)
 
@@ -104,3 +105,8 @@ def test_uniform_coefficients_and_read_only_cutoff():
         pair.cutoff = 6
     with pytest.raises(TypeError):
         atv.potentials.pair.BornGauss({(0, 0): (1, 2, 3, 4)}, 5)
+
+
+def test_typed_coefficients_require_force_field_types():
+    with pytest.raises((ValueError, RuntimeError), match="type_id"):
+        _evaluate("BG", types=None)
