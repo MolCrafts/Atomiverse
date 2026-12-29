@@ -122,6 +122,7 @@ scf.esp-charges,cpu,90 atoms,,,,PySCF,,4.96,,2026-12-27
 scf.fci,cpu,5 atoms,,,,PySCF,,3.80,,2026-12-27
 scf.fci,cuda,5 atoms,,,,PySCF,,15.91,,2026-12-27
 scf.g0w0,cpu,11 waters,,,,PySCF,,2.58,,2026-12-27
+scf.g0w0-linearized,cpu,"16 waters at 4 Å, STO-3G, RHF 1e-11/1e-9, native linearized G0W0",1,AMD EPYC 9655 96-Core Processor,9.60328,PySCF 2.15.1,81.6672,8.50,bc3df2064,2026-12-29
 scf.ghf,cpu,73 atoms,8,,,PySCF 2.15.1,,1.15,,2026-12-27
 scf.hf-damping,cpu,16 waters,,,,PySCF 2.15.1,,1.54,,2026-12-27
 scf.hf-diis,cpu,16 waters,,,,PySCF,,2.20,,2026-12-27
