@@ -16,6 +16,7 @@
 ::: ATV::cpu::BondFeneExpand
 ::: ATV::cpu::BondHarmonic
 ::: ATV::cpu::BondHarmonicRestrain
+::: ATV::cpu::BondMM3
 ::: ATV::cpu::BondMorse
 ::: ATV::cpu::BondSquaredDistance
 ::: ATV::cpu::BondNanotubeStretch

@@ -1187,6 +1187,15 @@ void bind_potentials(nb::module_& m)
         .def_prop_ro("K", &cpu::BondSquaredDistance::K, "Per-type coefficients in run units of energy/length**4.")
         .def_prop_ro("r0", &cpu::BondSquaredDistance::r0, "Per-type equilibrium distances in run length units.");
 
+    nb::class_<cpu::BondMM3, cpu::Component>(
+        m, "BondMM3",
+        "MM3 stretch K*d**2*(1-u+7*u**2/12) with d=r-r0 and u=2.55*d/angstrom. Supply finite K "
+        "[energy/length**2] including any half factor and nonnegative r0 [length] per zero-based "
+        "bond type. Requires a physical length scale. Force vanishes at overlap.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("r0"))
+        .def_prop_ro("K", &cpu::BondMM3::K, "Per-type stiffnesses in run units of energy/length**2.")
+        .def_prop_ro("r0", &cpu::BondMM3::r0, "Per-type equilibrium distances in run length units.");
+
     nb::class_<cpu::BondMorse, cpu::Component>(m, "BondMorse",
                                                "Unshifted Morse bonds D0*(1-exp(-alpha*(r-r0)))**2. Supply finite "
                                                "positive D0 [energy], alpha [inverse length] and r0 [length] per "

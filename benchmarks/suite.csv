@@ -260,3 +260,4 @@ scf.mp2-density,post-hf/canonical-mp2-reduced-densities,PySCF,--size 22 --thread
 component.angle.mwlc,force-fields/meltable-wormlike-chain-angle-mwlc,LAMMPS,
 multiscale.uhf-qmmm,multiscale/electrostatic-embedding,PySCF,--size 16 --threads 1
 multiscale.uks-qmmm,multiscale/electrostatic-embedding,PySCF,--size 10 --threads 1
+md.bond-mm3,force-fields/anharmonic-mm3-bond-stretching,LAMMPS,--size 37 --steps 10 --threads 1
