@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/charged_davidson.h"
 #include "atomiverse/cpu/scf/internal/eom_ip_ccsd_pack.h"
+#include <algorithm>
 #include <limits>
 
 namespace ATV::cpu::scf::internal
@@ -31,11 +32,13 @@ EomEeSinglet::EomEeSinglet(const Tensor& e, const Matrix& s, const Tensor& doubl
     : o(static_cast<int>(s.shape()[0])), v(static_cast<int>(s.shape()[1])), p(static_cast<int>(s.size())), t(doubles),
       diagonal(dimension(o, v)), direct({s.size(), s.size()}), exchange(direct.shape()), g(t.shape()),
       r(direct.shape()), crossed(r.shape()), theta(r.shape()), ring(r.shape()), swap_ring(r.shape()), r2(t.shape()),
-      ladder(t.shape()), half(t.shape())
+      half(t.shape())
 {
     const size_t O = o;
     const size_t V = v;
-    holes.resize({O, O, O, O});
+    const size_t pairs = O * (O + 1) / 2;
+    ladder.resize({pairs, V * V});
+    Tensor holes({O, O, O, O});
     particles.resize({V, V, V, V});
     q.resize({O, V, O, O});
     up.resize({O, V, V, V});
@@ -43,6 +46,15 @@ EomEeSinglet::EomEeSinglet(const Tensor& e, const Matrix& s, const Tensor& doubl
     particle_response.resize(up.shape());
     ChargedIntermediates blocks(e, s, t, eps);
     blocks.holes(e, s, t, holes, q);
+    // ia >= jb implies i >= j. Retain only those output columns of W(kl,ij),
+    // keeping every ordered kl in the contraction.
+    hole_rows.resize({O * O, pairs});
+    for (size_t kl = 0; kl < O * O; ++kl)
+    {
+        auto* dest = &hole_rows(kl, 0);
+        for (size_t i = 0; i < O; ++i)
+            dest = std::copy_n(holes.data() + (kl * O + i) * O, i + 1, dest);
+    }
     blocks.particles(e, s, t, particles, up, down, g);
     blocks.complete(e, s);
     loo = std::move(blocks.loo);
@@ -172,8 +184,14 @@ EomEeSinglet::Vector EomEeSinglet::apply(const Vector& x)
 
     // The only sixth-order contractions per image: hole and particle
     // ladders in (ij,ab), direct and exchange rings in (ia,jb).
-    gemm('N', 'T', vv, oo, oo, 1, r2.data(), vv, holes.data(), oo, 0, ladder.data(), vv);
-    gemm('T', 'N', vv, oo, vv, 1, particles.data(), vv, r2.data(), vv, 1, ladder.data(), vv);
+    // Both ladders produce o(o+1)/2 rows. Temporarily pack R(ij,cd) in half
+    // for the particle ladder, which leaves the occupied pair unchanged.
+    const int pairs = static_cast<int>(ladder.shape()[0]);
+    gemm('N', 'T', vv, pairs, oo, 1, r2.data(), vv, hole_rows.data(), pairs, 0, ladder.data(), vv);
+    auto* dest = half.data();
+    for (int i = 0; i < o; ++i)
+        dest = std::copy_n(&r2(i, 0, 0, 0), (i + 1) * vv, dest);
+    gemm('T', 'N', vv, pairs, vv, 1, particles.data(), vv, half.data(), vv, 1, ladder.data(), vv);
     gemm('N', 'N', p, p, p, 1, theta.data(), p, direct.data(), p, 0, ring.data(), p);
     gemm('N', 'N', p, p, p, -1, r.data(), p, exchange.data(), p, 1, ring.data(), p);
     gemm('N', 'N', p, p, p, 1, crossed.data(), p, exchange.data(), p, 0, swap_ring.data(), p);
@@ -200,7 +218,7 @@ EomEeSinglet::Vector EomEeSinglet::apply(const Vector& x)
         {
             const int j = jb / v;
             const int b = jb % v;
-            y[pos++] = ladder(i, j, a, b) + partner(i, a, j, b) + partner(j, b, i, a);
+            y[pos++] = ladder(i * (i + 1) / 2 + j, a * v + b) + partner(i, a, j, b) + partner(j, b, i, a);
         }
     }
     return y;

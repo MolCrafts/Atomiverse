@@ -64,6 +64,20 @@ TEST_F(EomEeSinglet, ApplyCouplesSinglesAndPairSymmetricDoubles)
               -.121229, .0133165, .122112});
 }
 
+TEST_F(EomEeSinglet, ApplyAddsBothLaddersToEachOccupiedPair)
+{
+    // Three occupied orbitals, one virtual. With only (ii|jj) and (33|33)
+    // nonzero, each double has coefficient 4 + (ii|jj) + (33|33).
+    s = xt::zeros<double>({3, 1});
+    t = xt::zeros<double>({3, 3, 1, 1});
+    eps = {-1., -1., -1., 1.};
+    eri(2, 2, 0, 0) = eri(0, 0, 2, 2) = 2.;
+    eri(2, 2, 1, 1) = eri(1, 1, 2, 2) = 3.;
+    eri(3, 3, 3, 3) = 1.;
+    const auto sigma = Operator(eri, s, t, eps).apply({0., 0., 0., 1., 2., 3., 4., 5., 6.});
+    EXPECT_EQ(sigma, (std::vector<double>{0., 0., 0., 5., 10., 15., 28., 40., 30.}));
+}
+
 TEST_F(EomEeSinglet, DimensionRejectsEmptyAndOversizedSpaces)
 {
     EXPECT_THROW(Operator::dimension(1, 0), std::invalid_argument);

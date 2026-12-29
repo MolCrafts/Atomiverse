@@ -22,11 +22,12 @@ class EomEeSinglet
     int o, v, p;
     const Tensor& t;
     Vector diagonal;
-    Matrix loo, lvv, direct, exchange;
-    Tensor holes, particles, q, up, down, g, h, particle_response;
+    Matrix loo, lvv, direct, exchange, hole_rows;
+    Tensor particles, q, up, down, g, h, particle_response;
 
     // Reused between Davidson images. Pair matrices use (ia,jb), tensors (ij,ab).
     Matrix r, crossed, theta, ring, swap_ring, doo, dvv;
-    Tensor r2, ladder, half;
+    Tensor r2, half;
+    Matrix ladder; // (ij,ab) with i >= j
 };
 } // namespace ATV::cpu::scf::internal
