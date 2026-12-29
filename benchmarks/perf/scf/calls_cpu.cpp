@@ -341,6 +341,24 @@ ATV_CALL("ri-mp2", waters, 8, {
     hf.set_density_fitting(RI::JK);
     return MP2{hf}.calc_energy(frame).e_tot;
 });
+ATV_CALL(
+    "mp4", waters, 8,
+    {
+        RHF hf{BasisSet::STO3G, 0, 1e-12, water_chain::kMaxIterations};
+        hf.set_convergence(hf.tol(), 1e-8);
+        hf.set_init_guess(InitGuess::Hcore);
+        hf.set_diis(8, 1);
+        hf.set_damping(0);
+        const auto result = MP4{hf}.calc_energy(frame);
+        if (!std::isfinite(result.e_tot) || std::abs(result.e_tot - hf.energy() - result.e_corr) > 1e-10)
+            throw std::runtime_error("inconsistent MP4 energy");
+        return result.e_tot;
+    },
+    [](Session& session, int count, double value) {
+        if (count == 14)
+            session.check_oracle("e_tot", value, -1050.1399132573765, 1e-8, 0., "Ha",
+                                 "PySCF 2.15.1, 14 waters 4 A apart, STO-3G, RHF and MP4 via RCCSD moments");
+    });
 ATV_CALL("cc2", waters, 4, {
     auto hf = rhf();
     return CC2{hf}.calc_energy(frame).e_tot;

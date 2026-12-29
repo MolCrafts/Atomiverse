@@ -250,18 +250,20 @@ in a `cpu::scf::SCFInitialGuess` to `mp2.calc_energy(frame, &guess)`. See
 
 ## Common setup and oracle
 
-- The examples below use PySCF **2.14.0**. The separate
+- The references use PySCF **2.14.0** unless specified otherwise. The separate
   [UMP2 spin-channel record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2/REFERENCE.md#open-shell-ump2-spin-channels)
   uses PySCF **2.15.1** and includes a second set of pins with
   a gradient threshold of 1e-11. Both use Cartesian AOs and `conv_tol=1e-12`.
-  PySCF has no `mp.MP3` / `mp.MP4`. The corresponding pins
-  rebuild the diagrams on PySCF RHF orbitals and `ao2mo` MO ERIs.
-- **Water** (RMP2 sections): O (0, 0, 0.1173), H (0, ±0.7572, −0.4692) Å.
+  PySCF has no `mp.MP3` or `mp.MP4` driver.
+- **Water** (RMP2 and RMP4) has O (0, 0, 0.1173) and H (0, ±0.7572, −0.4692) Å.
+  The RMP4 references use the PySCF **2.15.1** determinant Hamiltonian
+  in STO-3G with zero or one frozen orbital.
 - **Triplet O₂** (UMP2 / ROMP2 sections): O(0, 0, 0); O(0, 0, 1.2075) Å,
   charge 0, \(2S=2\), \(n_\alpha=9\), \(n_\beta=7\), STO-3G, cubic box 20 Å.
-- **H₂** (MP3 / MP4 sections): H(0, 0, 0); H(0, 0, 0.74) Å, charge 0,
-  singlet (\(2S=0\)), STO-3G; AO / MO 2 / 2 (1 occupied spatial MO); RHF,
-  canonical, no frozen core; `tol = 1e-12`, `max_iter = 100`.
+- **H₂** (RMP3 and RMP4) has H (0, 0, 0) and H (0, 0, 0.74) Å. The neutral
+  singlet in STO-3G has one occupied and one virtual spatial orbital.
+  The all-electron references evaluate the diagrams with PySCF **2.14.0**
+  canonical RHF orbitals and `ao2mo` integrals (`tol = 1e-12`, `max_iter = 100`).
 - Configure with `-DATV_BUILD_HF=ON`. For the CUDA examples also set
   `-DATV_BUILD_CUDA=ON`.
 - The timing tables report \(T_{\mathrm{ATV}}/T_{\mathrm{PySCF}}\).
@@ -790,6 +792,12 @@ within an absolute \(10^{-8}\) Ha. Both RHF calculations use an energy
 threshold of \(10^{-12}\) Ha and a residual threshold of \(10^{-8}\)
 for the Frobenius norm of the orthonormal commutator in Atomiverse
 and the orbital gradient norm in PySCF.
+
+For H₂ at 0.74 Å, the all-electron test checks the PySCF 2.14.0 RHF
+energy within \(10^{-7}\) Ha and each perturbation order, the correlation
+energy and the total within \(10^{-6}\) Ha. The fourth-order increment
+is −0.001711078792 Ha, giving −0.019685225019 Ha of correlation and
+a total energy of −1.136444532416 Ha.
 
 - R. Krishnan, M. J. Frisch and J. A. Pople, *J. Chem. Phys.* **72**, 4244 (1980).
 - R. J. Bartlett, *Annu. Rev. Phys. Chem.* **32**, 359 (1981).

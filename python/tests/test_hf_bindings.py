@@ -407,6 +407,20 @@ def test_cpu_mp3_publishes_correlated_total_and_retains_rhf_energy():
         np.testing.assert_array_equal(np.asarray(frame["atoms"][key]), np.full(2, value))
 
 
+def test_cpu_mp4_all_electron_h2():
+    # H2 at 0.74 Å, STO-3G, MP diagrams on PySCF 2.14.0 RHF orbitals and ao2mo integrals.
+    rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=100)
+    rhf.set_threads(1)
+    result = atv.scf.MP4(rhf).calc_energy(h2_frame())
+    assert result.frozen == 0 and rhf.converged()
+    assert rhf.energy() == pytest.approx(-1.116759307396, abs=1e-7, rel=0)
+    assert result.e_corr_mp2 == pytest.approx(-0.013138073590, abs=1e-6, rel=0)
+    assert result.e_corr_mp3 == pytest.approx(-0.004836072637, abs=1e-6, rel=0)
+    assert result.e_corr_mp4 == pytest.approx(-0.001711078792, abs=1e-6, rel=0)
+    assert result.e_corr == pytest.approx(-0.019685225019, abs=1e-6, rel=0)
+    assert result.e_tot == pytest.approx(-1.136444532416, abs=1e-6, rel=0)
+
+
 # PySCF 2.15.1, neutral singlet water_frame in Å × 1.8897261245650618,
 # Cartesian STO-3G, RHF settings below, conv_tol_grad=1e-8. Apply
 # direct_spin1.contract_2e with h1e_for_cas after freezing 0 or 1 MO.
