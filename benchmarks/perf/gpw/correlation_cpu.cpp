@@ -35,8 +35,9 @@ ATV_PERF_CASE(s, {"gpw.rpa-cpu",
         {
             const int atom = 2 * site + end;
             const double sign = end == 0 ? -1.0 : 1.0;
+            const int plane = site / 4;
             frame.span(kAtom_atomic_number)[atom] = 1;
-            frame.span(kAtom_x)[atom] = (3.5 + 7 * (site / 4) + sign * 0.55) * bohr;
+            frame.span(kAtom_x)[atom] = (3.5 + 7 * plane + sign * 0.55) * bohr;
             frame.span(kAtom_y)[atom] = (3.5 + 7 * (site / 2 % 2) + sign * 0.25) * bohr;
             frame.span(kAtom_z)[atom] = (3.5 + 7 * (site % 2) + sign * 0.20) * bohr;
         }

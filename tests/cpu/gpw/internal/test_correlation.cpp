@@ -361,7 +361,7 @@ TEST(Correlation, StoredAndDirectAssemblyAgree)
 /// the constant orbital has V = 4π / (L³ |2π/L|²). A running wave has
 /// zero MP2 self-pair integral because the two momenta do not sum to zero.
 template <class T>
-void check_grid_tiles()
+static void check_grid_tiles()
 {
     constexpr double length = 5.0;
     const double norm = 1.0 / (length * std::sqrt(length));
@@ -388,9 +388,13 @@ void check_grid_tiles()
             model.grid.point(g, r);
             const double angle = 2.0 * std::numbers::pi * r[0] / length;
             if constexpr (std::is_same_v<T, double>)
+            {
                 values.push_back(norm * std::numbers::sqrt2 * std::cos(angle));
+            }
             else
+            {
                 values.push_back(std::polar(norm, angle + 0.37));
+            }
         }
         const auto rpa = rpa_energy(model, PairAssembly::stored);
         ASSERT_EQ(rpa.excitations.size(), 1U);
@@ -412,9 +416,13 @@ void check_grid_tiles()
             {
                 const double angle = (0.013 * p + 0.01) * g;
                 if constexpr (std::is_same_v<T, double>)
+                {
                     values.push_back(norm * std::cos(angle));
+                }
                 else
+                {
                     values.push_back(std::polar(norm, angle + p));
+                }
             }
         }
         auto& beta = model.channels.emplace_back(channel);

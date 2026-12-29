@@ -242,7 +242,9 @@ void multiply_adjoint(int rows, int columns, int n, double factor, const T* a, c
     // Column-major BLAS sees the transpose of each row-major buffer.
     // Compute Cᵀ = (Bᵀ)† Aᵀ directly, including B's full grid stride.
     if constexpr (std::is_same_v<T, double>)
+    {
         linalg::internal::gemm('T', 'N', columns, rows, n, factor, b, b_stride, a, n, beta, c, row_stride);
+    }
     else
     {
         const double scale[2] = {factor, 0.0};
