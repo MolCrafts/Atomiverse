@@ -96,6 +96,7 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/core/respa.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -235,13 +236,7 @@ class MD : public cuda::Driver<ATV::md::Phase>
                 this->backend_->mark_inputs_dirty();
                 if (!live_)
                 {
-                    try
-                    {
-                        this->backend_->shutdown();
-                    }
-                    catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-                    {
-                    }
+                    ATV::detail::cleanup("cuda::md::MD", [&] { this->backend_->shutdown(); });
                     this->built_plugins_.clear();
                 }
             }
@@ -256,15 +251,7 @@ class MD : public cuda::Driver<ATV::md::Phase>
     ~MD() override
     {
         if (this->backend_)
-        {
-            try
-            {
-                this->backend_->shutdown();
-            }
-            catch (...) // NOLINT(bugprone-empty-catch): a destructor must not throw
-            {
-            }
-        }
+            ATV::detail::cleanup("cuda::md::MD", [&] { this->backend_->shutdown(); });
     }
     MD(const MD&) = delete;
     MD& operator=(const MD&) = delete;

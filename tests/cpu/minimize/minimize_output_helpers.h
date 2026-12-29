@@ -41,6 +41,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
+#include "cpu/record/mrec_helpers.h"
 #include "support/log_capture.h"
 
 namespace atv_test::minimize_output
@@ -125,15 +126,6 @@ inline double energy_after(int iters)
     opt.build();
     opt.run(frame, iters); // iters = 0: the setup evaluation only
     return frame.meta.get(kEnergy);
-}
-
-/// @brief A path in the system temp directory with nothing at it.
-inline std::string fresh_tmp(const char* name)
-{
-    const auto p = std::filesystem::temp_directory_path() / name;
-    std::error_code ec;
-    std::filesystem::remove_all(p, ec);
-    return p.string();
 }
 
 struct XyzFrame

@@ -317,11 +317,11 @@ Checked on the RTX 5090 with an LJ MD run of 32,768 atoms and 1,000 steps at
 
 `cuda::MultiGpu::enable_profiling(level)` registers one site per phase and
 device, `multi_gpu/<group>/<phase>@gpu<s>` (for example
-`multi_gpu/step/compute_forces@gpu1`). The group is `step` (`vv_first`,
-`forward_comm`, `force`, `compute_forces`, `vv_second`, ...) or
+`multi_gpu/step/compute_forces@gpu1`). The group is `step`
+(`integrate_first`, `forward_comm`, `compute_forces`, `integrate_final`, ...) or
 `reneighbor` (`migrate`, `cell_sort`, `build_halo`, `nlist`, ...). It also creates one event ring per device on that device's
-stream; `profile()` returns the profile. `run_nve_nlist` / `run_nve_pe`
-harvest every step and close the loop after their final synchronization. The
+stream; `profile()` returns the profile. `run_nve_pe`
+harvests every step and closes the loop after its final synchronization. The
 host NVTX range of a phase is named without the `@gpu<s>` suffix, since it
 spans every device. The step loop of a run is the NVTX range
 `multi_gpu/run` and its end-of-run wait `multi_gpu/retrieve`: the loop

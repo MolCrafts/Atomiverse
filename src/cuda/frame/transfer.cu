@@ -86,6 +86,10 @@ void copy_h2d(D* d_dst, const H* h_src, std::size_t n)
 }
 
 /// @brief Copy a device column of type D to a host column (tier H).
+///
+/// A device type narrower than the host's holds the caller's value rounded.
+/// Where the device still holds exactly that rounding, nothing has changed the
+/// value and the host keeps its own: a run does not round what it only read.
 template <typename H, typename D>
 void copy_d2h(H* h_dst, const D* d_src, int n)
 {
@@ -106,7 +110,10 @@ void copy_d2h(H* h_dst, const D* d_src, int n)
             }
         }
         for (int i = 0; i < n; ++i)
-            h_dst[i] = static_cast<H>(tmp[i]);
+        {
+            if (static_cast<D>(h_dst[i]) != tmp[i])
+                h_dst[i] = static_cast<H>(tmp[i]);
+        }
     }
 }
 
@@ -123,7 +130,9 @@ void upload_position(pos_t* d_primary, pos_t* d_correction, const H* h_src, int 
         ATV_CUDA_CHECK(cudaMemcpy(d_correction, lo.data(), n * sizeof(pos_t), cudaMemcpyHostToDevice));
 }
 
-/// @brief Reconstruct a device coordinate column on the host.
+/// @brief Reconstruct a device coordinate column on the host. A coordinate the
+///        device still holds as uploaded stays as the caller gave it, as in
+///        `copy_d2h`.
 template <typename H>
 void download_position(H* h_dst, const pos_t* d_primary, const pos_t* d_correction, int n)
 {
@@ -133,7 +142,13 @@ void download_position(H* h_dst, const pos_t* d_primary, const pos_t* d_correcti
     if constexpr (cuda::kPositionCorrection)
         ATV_CUDA_CHECK(cudaMemcpy(lo.data(), d_correction, n * sizeof(pos_t), cudaMemcpyDeviceToHost));
     for (int i = 0; i < n; ++i)
-        h_dst[i] = static_cast<H>(cuda::load_position(hi.data(), lo.data(), i));
+    {
+        pos_t primary = 0;
+        auto correction = static_cast<pos_t>(0);
+        cuda::split_position(static_cast<cuda::mixed_t>(h_dst[i]), primary, correction);
+        if (primary != hi[i] || correction != lo[i])
+            h_dst[i] = static_cast<H>(cuda::load_position(hi.data(), lo.data(), i));
+    }
 }
 
 /// @brief Decode a device fixed-point force column on the host.
@@ -534,6 +549,10 @@ cuda::Frame to_cuda(const Frame& frame, int capacity)
         }
     }
 
+    // A pageable copy returns once its source is staged, not once the bytes
+    // are on the device. Streams made with cudaStreamNonBlocking do not wait
+    // for the default stream, so the Frame is handed out only when it is there.
+    ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
     complete = true;
     return d;
 }
@@ -703,6 +722,7 @@ void update_inputs(const cpu::Frame& src, Frame& dst, InputChange changes)
         }
         ATV_CUDA_CHECK(cudaMemcpy(dst.box, cell, sizeof(cell), cudaMemcpyHostToDevice));
     }
+    ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr)); // as in cpu::to_cuda
 }
 
 void to_cpu(const Frame& src, cpu::Frame& dst, bool copy_forces)

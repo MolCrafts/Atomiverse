@@ -33,7 +33,7 @@ namespace mo = atv_test::minimize_output;
 // early stop after 5 ends on row 5 without repeating it.
 TEST(OptLog, LaunchWritesTheStateAfterEachIterationOnce)
 {
-    const std::string path = mo::fresh_tmp("atv_min_optlog.tsv");
+    const std::string path = atv_test::fresh_tmp_store("atv_min_optlog.tsv");
     {
         cpu::Frame frame = mo::make_frame();
         cpu::minimizer::Minimize opt;
@@ -73,7 +73,7 @@ TEST(OptLog, LaunchWritesTheStateAfterEachIterationOnce)
 // %12.6e", on the logger of the other tables.
 TEST(OptLog, LaunchPrintsTheTableOnTheReportLogger)
 {
-    const std::string path = mo::fresh_tmp("atv_min_optlog_print.tsv");
+    const std::string path = atv_test::fresh_tmp_store("atv_min_optlog_print.tsv");
     atv_test::LogCapture log{&report_logger};
     {
         cpu::Frame frame = mo::make_frame();

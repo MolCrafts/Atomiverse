@@ -21,13 +21,11 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <system_error>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -55,6 +53,7 @@
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/record/recorder.cuh"
 #include "atomiverse/cuda/record/thermo.cuh"
+#include "cpu/record/mrec_helpers.h"
 #include "cuda/precision_helpers.h"
 #ifdef ATV_HAS_IO
 #include "atomiverse/cuda/record/mrec_recorder.cuh"
@@ -184,20 +183,6 @@ cpu::Frame state_after(int iters)
     min.build();
     EXPECT_EQ(min.run(frame, iters), iters);
     return frame;
-}
-
-std::string fresh_tmp(const char* name)
-{
-    const auto p = std::filesystem::temp_directory_path() / name;
-    std::error_code ec;
-    std::filesystem::remove_all(p, ec);
-    return p.string();
-}
-
-void remove_path(const std::string& path)
-{
-    std::error_code ec;
-    std::filesystem::remove_all(path, ec);
 }
 
 /// @brief Every recorded atom sits on a distinct oracle atom.
@@ -460,7 +445,7 @@ TEST(Minimize, RunWritesFinalStateOffCadenceAfterEarlyStop)
 {
     {
         SCOPED_TRACE("xyz");
-        const std::string path = fresh_tmp("atv_cuda_min_xyz.xyz");
+        const std::string path = atv_test::fresh_tmp_store("atv_cuda_min_xyz.xyz");
         {
             cpu::Frame frame = make_frame();
             cuda::minimizer::Minimize min;
@@ -478,12 +463,12 @@ TEST(Minimize, RunWritesFinalStateOffCadenceAfterEarlyStop)
             SCOPED_TRACE("frame " + std::to_string(f));
             expect_positions_are(frames[f], state_after(want[f]));
         }
-        remove_path(path);
+        atv_test::remove_store(path);
     }
 #ifdef ATV_HAS_IO
     {
         SCOPED_TRACE("mrec");
-        const std::string path = fresh_tmp("atv_cuda_min_stop.mrec");
+        const std::string path = atv_test::fresh_tmp_store("atv_cuda_min_stop.mrec");
         StepLog rec{path, 3};
         {
             cpu::Frame frame = make_frame();
@@ -501,7 +486,7 @@ TEST(Minimize, RunWritesFinalStateOffCadenceAfterEarlyStop)
             SCOPED_TRACE("frame " + std::to_string(f));
             expect_store_frame_is(path, f, state_after(static_cast<int>(rec.steps[f])));
         }
-        remove_path(path);
+        atv_test::remove_store(path);
     }
 #endif
 }
@@ -522,7 +507,7 @@ TEST(Minimize, RunPrintsThermoAtSetupCadenceAndFinalIteration)
     for (const Case& c : {Case{3, 50, 7, {0, 3, 6, 7}}, Case{0, 6, 0, {0, 6}}, Case{2, 6, 0, {0, 2, 4, 6}}})
     {
         SCOPED_TRACE("every " + std::to_string(c.every) + " budget " + std::to_string(c.budget));
-        const std::string path = fresh_tmp("atv_cuda_min_thermo.dat");
+        const std::string path = atv_test::fresh_tmp_store("atv_cuda_min_thermo.dat");
         {
             cpu::Frame frame = make_frame();
             cuda::minimizer::Minimize min;
@@ -541,7 +526,7 @@ TEST(Minimize, RunPrintsThermoAtSetupCadenceAndFinalIteration)
             EXPECT_NEAR(pe, want, 1e-7 * std::abs(want) + 1e-12) << "step " << step;
         }
         EXPECT_EQ(steps, c.want);
-        remove_path(path);
+        atv_test::remove_store(path);
     }
 }
 
@@ -552,7 +537,7 @@ TEST(Minimize, RunPrintsThermoAtSetupCadenceAndFinalIteration)
 TEST(Minimize, RunWritesNoStepTwiceAndForcesNothingAtMaxiter)
 {
     {
-        const std::string path = fresh_tmp("atv_cuda_min_once.mrec");
+        const std::string path = atv_test::fresh_tmp_store("atv_cuda_min_once.mrec");
         StepLog rec{path, 3};
         {
             cpu::Frame frame = make_frame();
@@ -565,10 +550,10 @@ TEST(Minimize, RunWritesNoStepTwiceAndForcesNothingAtMaxiter)
             rec.close();
         }
         EXPECT_EQ(rec.steps, (std::vector<std::int64_t>{0, 3, 6}));
-        remove_path(path);
+        atv_test::remove_store(path);
     }
     {
-        const std::string path = fresh_tmp("atv_cuda_min_maxiter.mrec");
+        const std::string path = atv_test::fresh_tmp_store("atv_cuda_min_maxiter.mrec");
         StepLog rec{path, 4};
         {
             cpu::Frame frame = make_frame();
@@ -581,7 +566,7 @@ TEST(Minimize, RunWritesNoStepTwiceAndForcesNothingAtMaxiter)
         }
         EXPECT_EQ(rec.steps, (std::vector<std::int64_t>{0, 4}));
         expect_store_frame_is(path, 1, state_after(4));
-        remove_path(path);
+        atv_test::remove_store(path);
     }
 }
 #endif

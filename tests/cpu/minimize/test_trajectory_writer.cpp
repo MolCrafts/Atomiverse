@@ -29,7 +29,7 @@ namespace mo = atv_test::minimize_output;
 // geometry, iterations 3 and 6, and the final iteration 7 off cadence.
 TEST(TrajectoryWriter, FinalOutputWritesTheFinalStateOffCadenceAfterEarlyStop)
 {
-    const std::string path = mo::fresh_tmp("atv_min_traj_stop.xyz");
+    const std::string path = atv_test::fresh_tmp_store("atv_min_traj_stop.xyz");
     {
         cpu::Frame frame = mo::make_frame();
         cpu::minimizer::Minimize opt;
@@ -58,7 +58,7 @@ TEST(TrajectoryWriter, LaunchWritesOnCadenceOnlyWhenBudgetIsExhausted)
          {std::pair<int, std::vector<long long>>{4, {0, 4}}, std::pair<int, std::vector<long long>>{3, {0, 3, 6}}})
     {
         SCOPED_TRACE("stride " + std::to_string(stride));
-        const std::string path = mo::fresh_tmp("atv_min_traj_budget.xyz");
+        const std::string path = atv_test::fresh_tmp_store("atv_min_traj_budget.xyz");
         cpu::Frame frame = mo::make_frame();
         cpu::minimizer::Minimize opt;
         mo::mount(opt);

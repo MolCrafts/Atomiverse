@@ -88,24 +88,6 @@ __global__ void collocate_products_sphere_kernel(const DeviceProduct* __restrict
     visit_periodic_product(grid, window, cache, ProductAxis{grid, product}, scatter);
 }
 
-__global__ void integrate_rho_kernel(const double* __restrict__ rho, long nr, double* __restrict__ acc)
-{
-    __shared__ double s[256];
-    const long i = static_cast<long>(blockIdx.x) * blockDim.x + static_cast<long>(threadIdx.x);
-    s[threadIdx.x] = (i < nr) ? rho[i] : 0.0;
-    __syncthreads();
-    for (int stride = blockDim.x / 2; stride > 0; stride >>= 1)
-    {
-        if (threadIdx.x < stride)
-            s[threadIdx.x] += s[threadIdx.x + stride];
-        __syncthreads();
-    }
-    if (threadIdx.x == 0)
-        atomicAdd(acc, s[0]);
-}
-
-__global__ void scale_scalar_kernel(double* x, double factor) { *x *= factor; }
-
 } // namespace
 
 void collocate_products(const CollocateGridDesc& grid, const DeviceProduct* d_prods, int nprod, double* d_rho,
@@ -135,22 +117,6 @@ void collocate_products(const CollocateGridDesc& grid, const DeviceProduct* d_pr
             d_prods, nprod, grid.n[0], grid.n[1], grid.n[2], grid.L[0], grid.L[1], grid.L[2], grid.origin[0],
             grid.origin[1], grid.origin[2], d_rho);
     }
-}
-
-void collocate_product(const CollocateGridDesc& grid, const DeviceProduct* d_prod, double* d_rho, cudaStream_t stream)
-{
-    collocate_products(grid, d_prod, 1, d_rho, stream);
-}
-
-void collocate_integrate_rho(const double* d_rho, long nr, double w, double* d_sum, cudaStream_t stream)
-{
-    ATV_CUDA_CHECK(cudaMemsetAsync(d_sum, 0, sizeof(double), stream));
-    if (nr <= 0)
-        return;
-    constexpr int kBlock = 256;
-    const int grid_dim = static_cast<int>((nr + kBlock - 1) / static_cast<long>(kBlock));
-    integrate_rho_kernel<<<grid_dim, kBlock, 0, stream>>>(d_rho, nr, d_sum);
-    scale_scalar_kernel<<<1, 1, 0, stream>>>(d_sum, w);
 }
 
 } // namespace ATV::cuda::gpw::internal

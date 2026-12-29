@@ -24,6 +24,7 @@ import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from _precision import narrowed, tolerance
 from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_MD")
@@ -178,7 +179,8 @@ def test_efield_force_is_charge_field_qe2f(device: str, style: str) -> None:
     sim.run(frame, 10)
     v = _cols(frame, ("vx", "vy", "vz"))
     want_v = q[:, None] * E[None, :] * u["qe2f"] * 10 * dt / (m * u["mvv2e"])
-    np.testing.assert_allclose(v, want_v, rtol=1e-9, atol=1e-14)
+    # Ten steps kick the velocity twice each.
+    np.testing.assert_allclose(v, want_v, rtol=tolerance(device, 1e-9, 20, "integration"), atol=1e-14)
 
 
 def test_efield_real_force_is_converted() -> None:
@@ -450,7 +452,9 @@ def test_verlet_langevin_cools_to_pure_drag(device: str) -> None:
         sim.run(frame, steps)
     force = _cols(frame, ("fx", "fy", "fz"))
     velocity = _cols(frame, ("vx", "vy", "vz"))
-    np.testing.assert_allclose(force, -(velocity - 0.002 * force), rtol=1e-9, atol=0)
+    # The half kick is undone from a rounded velocity.
+    rtol = tolerance(device, 1e-9, 2, "integration")
+    np.testing.assert_allclose(force, -(velocity - 0.002 * force), rtol=rtol, atol=0)
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -488,6 +492,12 @@ def test_real_and_metal_follow_one_physical_trajectory(device: str, kind: str) -
     """200 steps of 1 fs. Every factor is the style's or the two runs part:
     a field 23× too weak, a bar read as atm or a kB of the other style
     each move atoms by far more than the 2e-4 Å allowed here."""
+    if narrowed(device, "integration"):
+        # FP32 positions cannot meet the constraint tolerance of 1e-10.
+        for style in STYLES:
+            with pytest.raises(ValueError, match="tolerance is below the integration precision floor"):
+                _molecular_md(device, style, kind)
+        return
     out = {}
     for style in STYLES:
         frame = _in_style(_molecules(), style)

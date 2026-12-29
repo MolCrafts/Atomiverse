@@ -4,6 +4,7 @@ import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from _precision import tolerance
 
 skip_module_unless("ATV_BUILD_MD")
 
@@ -68,13 +69,15 @@ def test_run_books_current_charges(types, charges, volts, expected, local_run, d
     assert work.device == device
     simulation, steps = local_run
     simulation.set_evaluator(work)
+    # E = -sum q V rounds each charge once.
+    bound = tolerance(device, 1e-12, np.abs(charges).sum() * np.abs(volts).max())
     for _ in range(2):
         simulation.run(frame, *steps)
         for key in ("fx", "fy", "fz"):
             np.testing.assert_array_equal(frame["atoms"][key], 0)
         np.testing.assert_array_equal(frame.meta["stress"], 0)
         for value in (frame.meta["energy"], frame.meta["energy_charging_work"], work.last_work):
-            assert value == pytest.approx(expected, abs=1e-12, rel=0)
+            assert value == pytest.approx(expected, abs=bound, rel=0)
 
 
 def test_run_preserves_field_force_and_adds_energy(device):
@@ -172,7 +175,9 @@ def test_run_permuted_groups_preserve_field_by_tag():
                 result = np.r_[forces.ravel(), stress, energy]
                 if baseline is None:
                     baseline = result
-                np.testing.assert_allclose(result, baseline, rtol=1e-9, atol=0, equal_nan=False)
+                # The field energy and virial sum q E x over the unwrapped positions.
+                bound = tolerance(backend, 0.0, np.abs([0.25, -0.5, 0.125, 0.125]).sum() * 0.2 * 20.0, "integration")
+                np.testing.assert_allclose(result, baseline, rtol=1e-9, atol=bound, equal_nan=False)
 
 
 if hasattr(_cpp, "_CudaMD"):

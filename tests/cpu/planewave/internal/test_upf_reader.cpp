@@ -3,6 +3,7 @@
 ///        (cpu/planewave/internal/upf_reader.h): parsing into Ha units and
 ///        admission errors.
 #include "atomiverse/cpu/planewave/internal/upf_reader.h"
+#include "cpu/record/mrec_helpers.h"
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -17,7 +18,7 @@ using namespace ATV::cpu::pw::internal;
 
 TEST(UpfReader, ReadUpfV1ParsesMinimalNcFileInHartreeUnits)
 {
-    const char* tmpfile = "/tmp/test_minimal.upf";
+    const std::string tmpfile = atv_test::fresh_tmp_store("atv_test_minimal.upf");
     {
         std::ofstream o(tmpfile);
         o << "<UPF version=\"1.0\">\n";
@@ -58,7 +59,7 @@ TEST(UpfReader, ReadUpfV1ParsesMinimalNcFileInHartreeUnits)
     EXPECT_EQ(upf.kb[0].beta.size(), 3u);
     EXPECT_EQ(upf.kb[0].radial_points, 3u);
 
-    std::remove(tmpfile);
+    atv_test::remove_store(tmpfile);
 }
 
 namespace

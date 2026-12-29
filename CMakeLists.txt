@@ -50,7 +50,7 @@ if(ATV_BUILD_CUDA)
         if(DEFINED ENV{ATV_CUDA_ARCHITECTURES} AND NOT "$ENV{ATV_CUDA_ARCHITECTURES}" STREQUAL "")
             set(CMAKE_CUDA_ARCHITECTURES "$ENV{ATV_CUDA_ARCHITECTURES}")
         else()
-            set(CMAKE_CUDA_ARCHITECTURES "90")
+            set(CMAKE_CUDA_ARCHITECTURES "90;120")
         endif()
     endif()
     enable_language(CUDA)
@@ -259,6 +259,7 @@ endif()
 set(ATOMIVERSE_SRCS
     # Cross-cutting core (logging registry, metrics)
     src/core/capture_ledger.cpp
+    src/core/cleanup.cpp
     # Grimme D3 reference tables shared by GPW, molecular D3(BJ), DFTB/xTB
     # and plane-wave D3.
     src/core/dispersion/dftd3_parameters.cpp
@@ -741,10 +742,14 @@ if(ATV_BUILD_GPU)
                 src/cuda/electrodes/charging_work.cu
             )
         endif()
-        # multi_gpu.cu links launch_nve_limit_* of nve_limit.cu: keep both under MD.
+        # multi_gpu_run.cu links launch_nve_limit_* of nve_limit.cu: keep both under MD.
         list(
             APPEND ATOMIVERSE_SRCS
             src/cuda/communication/multi_gpu.cu
+            src/cuda/communication/multi_gpu_bonded.cu
+            src/cuda/communication/multi_gpu_halo.cu
+            src/cuda/communication/multi_gpu_migration.cu
+            src/cuda/communication/multi_gpu_run.cu
             src/cuda/dynamics/velocity_verlet.cu
             src/cuda/dynamics/nve_limit.cu
             src/cuda/dynamics/fix_langevin.cu
@@ -1055,7 +1060,9 @@ if(ATV_BUILD_HF)
                 src/cuda/scf/rhf_density.cu
                 src/cuda/linalg/pulay.cu
                 src/cuda/scf/diis_mixer.cu
+                src/cuda/scf/device_forces.cu
                 src/cuda/scf/device_integrals.cu
+                src/cuda/scf/internal/point_charges.cu
                 src/cuda/scf/hermite_integrals.cu
                 src/cuda/scf/uhf.cu
                 src/cuda/scf/tdhf.cu

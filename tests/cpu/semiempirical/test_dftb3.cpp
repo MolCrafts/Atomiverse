@@ -20,6 +20,7 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_hubbard_derivs.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
 
+#include "cpu/record/mrec_helpers.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 #include "support/wrapped_molecule.h"
 
@@ -102,8 +103,7 @@ TEST(DFTB3, LaunchWarnsOnceForMioSketchAndReturnsEnergy)
     DFTB3 d3{DftbSkSet::MioSketch};
     d3.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
 
-    const std::string path = "atv_test_dftb3_sk_set.log";
-    std::remove(path.c_str());
+    const std::string path = atv_test::fresh_tmp_store("atv_test_dftb3_sk_set.log");
     LogConfig lc;
     lc.console = false;
     lc.logfile = path;

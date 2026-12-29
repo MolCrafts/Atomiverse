@@ -133,9 +133,6 @@ class AsyncConsumer : public Component, public CaptureSink
     ///        (setup / final passes).
     void capture_now(const LaunchContext& ctx, BigInt step, CaptureKind kind);
 
-    /// @brief Last step delivered; -1 before any.
-    [[nodiscard]] BigInt last_step() const noexcept { return last_step_; }
-
     friend class CaptureBuffer;
 
   private:

@@ -60,18 +60,4 @@ void xc_lda_grid_lsd(const double* d_rho_a, const double* d_rho_b, double* d_vxc
 void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double w, double* d_Exc,
                cudaStream_t stream = nullptr);
 
-/// @brief Accumulate E_xc = w · Σ_i (ρ_α+ρ_β)_i ε_xc,i (spin-resolved).
-///
-/// Mirrors `cpu::gpw::xc_grid_pade_lsd`.
-///
-/// @param d_rho_a Alpha density, nr reals (device).
-/// @param d_rho_b Beta density, nr reals (device).
-/// @param d_exc_r Per-electron XC energy density, nr reals (device).
-/// @param nr      Number of real-space grid points.
-/// @param w       Grid weight V_cell/npts [Bohr³].
-/// @param d_Exc   Output scalar E_xc [Hartree], 1 double (device). Overwritten.
-/// @param stream  CUDA stream (default stream if null).
-void xc_energy_lsd(const double* d_rho_a, const double* d_rho_b, const double* d_exc_r, int nr, double w, double* d_Exc,
-                   cudaStream_t stream = nullptr);
-
 } // namespace ATV::cuda::xc

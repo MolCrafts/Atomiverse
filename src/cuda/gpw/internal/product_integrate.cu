@@ -252,7 +252,7 @@ void accumulate_product_center_forces(const CollocateGridDesc& grid, const Devic
     }
     const auto check = [](cudaError_t error) {
         if (error != cudaSuccess)
-            throw std::runtime_error(std::string("accumulate_product_center_forces: ") + cudaGetErrorString(error));
+            cuda::throw_error(error, "accumulate_product_center_forces");
     };
     const long npts = grid.npts();
     check(cudaMemsetAsync(d_peak, 0, sizeof(double), stream));
@@ -287,12 +287,6 @@ void integrate_products(const CollocateGridDesc& grid, const DeviceProduct* d_pr
             d_prods, nprod, grid.n[0], grid.n[1], grid.n[2], grid.L[0], grid.L[1], grid.L[2], grid.origin[0],
             grid.origin[1], grid.origin[2], d_V, d_acc);
     }
-}
-
-void integrate_product(const CollocateGridDesc& grid, const DeviceProduct* d_prod, const double* d_V, double* d_acc,
-                       cudaStream_t stream)
-{
-    integrate_products(grid, d_prod, 1, d_V, d_acc, stream);
 }
 
 } // namespace ATV::cuda::gpw::internal

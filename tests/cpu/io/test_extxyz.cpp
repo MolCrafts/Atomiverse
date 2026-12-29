@@ -21,6 +21,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/io/extxyz.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "cpu/record/mrec_helpers.h"
 
 using ATV::cpu::Frame;
 using ATV::cpu::load_extxyz;
@@ -31,7 +32,7 @@ namespace
 // Write `content` to a unique temp file and return its path.
 std::string write_temp(const std::string& tag, const std::string& content)
 {
-    const std::string path = (std::filesystem::temp_directory_path() / ("atv_extxyz_" + tag + ".xyz")).string();
+    const std::string path = atv_test::fresh_tmp_store(("atv_extxyz_" + tag + ".xyz").c_str());
     std::ofstream out(path);
     out << content;
     out.close();

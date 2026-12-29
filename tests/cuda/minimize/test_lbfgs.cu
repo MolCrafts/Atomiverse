@@ -356,9 +356,13 @@ TEST(LBFGS, LaunchLimitsRoundoffHoldToTwoUnmovedMeasurements)
         double displacement, force, energy;
         bool hold;
     };
-    for (const auto c : {Case{0, 0, 1e-14, -1, true}, Case{1, 0, 1e-14, -1, true}, Case{1, 0.1, 1e-14, -1, false},
-                         Case{2, 0, 1e-14, -1, false}, Case{0, 0, 1e-14, 0, false}, Case{0, 0, 1e-13, -1, false},
-                         Case{0, 0, 2e-5, -1, false}, Case{0, 0, 1e-14, NAN, false}})
+    // The hold covers the roundoff of the force type: the same multiple of
+    // its epsilon in every precision (1 in FP64).
+    constexpr double unit = std::numeric_limits<cuda::force_t>::epsilon() / std::numeric_limits<double>::epsilon();
+    for (const auto c :
+         {Case{0, 0, unit * 1e-14, -1, true}, Case{1, 0, unit * 1e-14, -1, true}, Case{1, 0.1, unit * 1e-14, -1, false},
+          Case{2, 0, unit * 1e-14, -1, false}, Case{0, 0, unit * 1e-14, 0, false}, Case{0, 0, unit * 1e-13, -1, false},
+          Case{0, 0, 2e-5, -1, false}, Case{0, 0, unit * 1e-14, NAN, false}})
     {
         SCOPED_TRACE(c.completed);
         auto host = edge_atom(9.95);
@@ -388,10 +392,8 @@ TEST(LBFGS, LaunchLimitsRoundoffHoldToTwoUnmovedMeasurements)
         };
         opt.launch(dev.at(minimizer::Phase::line_search));
         ATV_CUDA_CHECK(cudaMemcpy(&state, batch.device, sizeof(state), cudaMemcpyDeviceToHost));
-        // Reduced precision can encode a sub-tick input as exactly zero.
-        const bool held = c.hold || (std::isfinite(c.energy) && cuda::decode_force<double>(force) == 0);
-        EXPECT_EQ(state.failure == 0, held);
-        EXPECT_EQ(state.enabled, int(held));
+        EXPECT_EQ(state.failure == 0, c.hold);
+        EXPECT_EQ(state.enabled, int(c.hold));
         ImageInt image{};
         ATV_CUDA_CHECK(cudaMemcpy(&image, f.atoms.image, sizeof(image), cudaMemcpyDeviceToHost));
         EXPECT_EQ(image, 127);

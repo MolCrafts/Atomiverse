@@ -38,16 +38,6 @@ namespace ATV::cuda::gpw::internal
 void integrate_products(const CollocateGridDesc& grid, const DeviceProduct* d_prods, int nprod, const double* d_V,
                         double* d_acc, cudaStream_t stream = nullptr);
 
-/// @brief Integrate a single product (convenience wrapper).
-///
-/// @param grid   Orthorhombic grid descriptor (host).
-/// @param d_prod Device pointer to one product.
-/// @param d_V    Device potential, length grid.npts().
-/// @param d_acc  Device scalar accumulator (overwritten).
-/// @param stream CUDA stream (default stream if null).
-void integrate_product(const CollocateGridDesc& grid, const DeviceProduct* d_prod, const double* d_V, double* d_acc,
-                       cudaStream_t stream = nullptr);
-
 /// @brief Nuclear forces of the grid energy w Σ_g V_g ρ_g at fixed V and P.
 ///
 /// Device counterpart of

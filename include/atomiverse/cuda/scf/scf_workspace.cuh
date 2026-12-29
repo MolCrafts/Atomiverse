@@ -77,8 +77,6 @@ struct SCFWorkspace
     int n_prim = 0;                   ///< Primitives per shell (host-cached).
     int n_shells = 0;                 ///< Number of shells (host-cached).
     int natm = 0;                     ///< Number of atoms (host-cached).
-    /// True when every shell is s (l=0) — pure-s force kernel is valid.
-    bool pure_s_shells = false;
     /// True when device s/p integral path owns shell SoA + AO maps.
     bool device_sp_shells = false;
     bool polar_response = false; ///< Static response needs precise orbitals.

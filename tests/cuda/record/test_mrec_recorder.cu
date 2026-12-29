@@ -34,7 +34,6 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
-#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -53,6 +52,7 @@
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/record/mrec_recorder.cuh"
 #include "atomiverse/molpy.hpp"
+#include "cpu/record/mrec_helpers.h"
 #include "cuda/precision_helpers.h"
 
 using namespace ATV;
@@ -65,20 +65,6 @@ constexpr double kSigma = 3.4;  // [Å]
 constexpr double kCutoff = 6.0; // [Å]
 constexpr double kSkin = 0.3;   // [Å]
 constexpr double kDt = 1.0;     // [fs]
-
-std::string fresh_tmp_store(const char* name)
-{
-    const auto p = std::filesystem::temp_directory_path() / name;
-    std::error_code ec;
-    std::filesystem::remove_all(p, ec);
-    return p.string();
-}
-
-void remove_store(const std::string& path)
-{
-    std::error_code ec;
-    std::filesystem::remove_all(path, ec);
-}
 
 /// @brief Two rows of five interacting argon atoms in a 30 Å box (the CPU
 ///        recorder test fixture).
@@ -253,7 +239,7 @@ TEST(MrecRecorder, CaptureColumnsCoverRecordedColumnsTagAndImages)
 // the crossing carry ix = 1 with x back inside the cell.
 TEST(MrecRecorder, ConsumeWritesFramesWithStepCellAndImages)
 {
-    const std::string path = fresh_tmp_store("atv_cuda_mrec_flight.mrec");
+    const std::string path = atv_test::fresh_tmp_store("atv_cuda_mrec_flight.mrec");
     cuda::MrecRecorder rec{path, /*freq=*/2, /*flush_every=*/0,
                            /*durable=*/false};
     {
@@ -301,7 +287,7 @@ TEST(MrecRecorder, ConsumeWritesFramesWithStepCellAndImages)
         }
     }
     EXPECT_TRUE(crossed) << "atom 0 must have been wrapped by the last frame";
-    remove_store(path);
+    atv_test::remove_store(path);
 }
 
 // ── 3. CPU ↔ CUDA parity ────────────────────────────────────────────────
@@ -312,8 +298,8 @@ TEST(MrecRecorder, ConsumeWritesFramesWithStepCellAndImages)
 // velocities, forces and energies within the device precision tier.
 TEST(MrecRecorder, ConsumeMatchesCpu)
 {
-    const std::string cpu_path = fresh_tmp_store("atv_mrec_parity_cpu.mrec");
-    const std::string gpu_path = fresh_tmp_store("atv_mrec_parity_gpu.mrec");
+    const std::string cpu_path = atv_test::fresh_tmp_store("atv_mrec_parity_cpu.mrec");
+    const std::string gpu_path = atv_test::fresh_tmp_store("atv_mrec_parity_gpu.mrec");
     {
         cpu::Frame frame = make_lj_frame();
         cpu::md::MD sim;
@@ -370,8 +356,8 @@ TEST(MrecRecorder, ConsumeMatchesCpu)
         for (std::size_t c = 0; c < 6; ++c)
             EXPECT_NEAR(wa[c], wb[c], tol) << "stress[" << c << "]";
     }
-    remove_store(cpu_path);
-    remove_store(gpu_path);
+    atv_test::remove_store(cpu_path);
+    atv_test::remove_store(gpu_path);
 }
 
 // ── 4. With room in the buffer, a held writer never stalls the loop ─────
@@ -383,7 +369,7 @@ TEST(MrecRecorder, ConsumeMatchesCpu)
 // appended in step order.
 TEST(MrecRecorder, ConsumeNeverStallsLoopWhileBufferHasRoom)
 {
-    const std::string path = fresh_tmp_store("atv_cuda_mrec_held.mrec");
+    const std::string path = atv_test::fresh_tmp_store("atv_cuda_mrec_held.mrec");
     std::promise<void> open;
     HeldRecorder rec{path, /*freq=*/1, open.get_future().share()};
     {
@@ -412,7 +398,7 @@ TEST(MrecRecorder, ConsumeNeverStallsLoopWhileBufferHasRoom)
     // MD pushed the integrator dt (timestep protocol): time = step · dt.
     EXPECT_EQ(rec.times(), (std::vector<double>{0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0}));
     ASSERT_EQ(committed(path), 7u);
-    remove_store(path);
+    atv_test::remove_store(path);
 }
 
 // ── 5. One recorder records one run ──────────────────────────────────────
@@ -421,7 +407,7 @@ TEST(MrecRecorder, ConsumeNeverStallsLoopWhileBufferHasRoom)
 // first capture (the setup capture), and the store keeps its three frames.
 TEST(MrecRecorder, RequireOpenRefusesRunAfterClose)
 {
-    const std::string path = fresh_tmp_store("atv_cuda_mrec_closed.mrec");
+    const std::string path = atv_test::fresh_tmp_store("atv_cuda_mrec_closed.mrec");
     cuda::MrecRecorder rec{path, /*freq=*/1, 0, false};
     cpu::Frame frame = make_lj_frame();
     cuda::md::MD sim;
@@ -441,7 +427,7 @@ TEST(MrecRecorder, RequireOpenRefusesRunAfterClose)
         EXPECT_NE(std::string(e.what()).find("closed"), std::string::npos) << e.what();
     }
     EXPECT_EQ(committed(path), 3u);
-    remove_store(path);
+    atv_test::remove_store(path);
 }
 
 // ── 6. Identity columns: exactly what the device frame carries ───────────
@@ -485,7 +471,7 @@ bool has_atoms_column(const molrs::FrameRef& fr, const char* col)
 ///        a zero-filled species — and `cpu::from_molpy` restores them.
 void check_identity_round_trip(Identity which, const char* store)
 {
-    const std::string path = fresh_tmp_store(store);
+    const std::string path = atv_test::fresh_tmp_store(store);
     {
         cpu::Frame frame = make_identity_frame(which);
         cuda::md::MD sim;
@@ -529,7 +515,7 @@ void check_identity_round_trip(Identity which, const char* store)
                 EXPECT_EQ(back.span(kAtom_atomic_number)[i], 6 + i % 2) << "row " << i;
         }
     }
-    remove_store(path);
+    atv_test::remove_store(path);
 }
 
 } // namespace
@@ -657,7 +643,7 @@ void expect_store_frame_is(const std::string& path, std::uint64_t index, const c
 // with time = step · dt.
 TEST(MrecRecorder, ConsumeRecordsStatesAfterZeroThroughNSteps)
 {
-    const std::string path = fresh_tmp_store("atv_cuda_mrec_lammps.mrec");
+    const std::string path = atv_test::fresh_tmp_store("atv_cuda_mrec_lammps.mrec");
     StepLog rec{path, /*freq=*/2};
     cpu::Frame frame = make_moving_lj_frame();
     {
@@ -691,7 +677,7 @@ TEST(MrecRecorder, ConsumeRecordsStatesAfterZeroThroughNSteps)
         expect_store_frame_is(path, f, cuda_state_after(static_cast<int>(rec.steps()[f])));
     }
     expect_store_frame_is(path, 3, frame); // the state run() handed back
-    remove_store(path);
+    atv_test::remove_store(path);
 }
 
 // Continued run() calls on the same frame extend one step axis; the
@@ -701,7 +687,7 @@ TEST(MrecRecorder, ConsumeRecordsStatesAfterZeroThroughNSteps)
 // fail the worker.
 TEST(MrecRecorder, ConsumeWritesContinuedRunBoundaryStepOnce)
 {
-    const std::string path = fresh_tmp_store("atv_cuda_mrec_continued.mrec");
+    const std::string path = atv_test::fresh_tmp_store("atv_cuda_mrec_continued.mrec");
     StepLog rec{path, /*freq=*/2};
     {
         cpu::Frame frame = make_moving_lj_frame();
@@ -721,7 +707,7 @@ TEST(MrecRecorder, ConsumeWritesContinuedRunBoundaryStepOnce)
         EXPECT_DOUBLE_EQ(rec.times()[f], static_cast<double>(rec.steps()[f]) * kDt);
         expect_store_frame_is(path, f, cuda_state_after(static_cast<int>(rec.steps()[f])));
     }
-    remove_store(path);
+    atv_test::remove_store(path);
 }
 
 // ── 8. Lossless backpressure under a byte budget ─────────────────────────
@@ -799,7 +785,7 @@ void check_slow_writer_loses_nothing(std::uint64_t frames, const char* store)
 {
     constexpr int kEvery = 2;
     constexpr int kSteps = 10;
-    const std::string path = fresh_tmp_store(store);
+    const std::string path = atv_test::fresh_tmp_store(store);
     const std::uint64_t frame = mrec_frame_bytes(10);
     const std::uint64_t budget = frames * frame;
     SlowRecorder rec{path, kEvery, std::chrono::milliseconds(20)};
@@ -835,7 +821,7 @@ void check_slow_writer_loses_nothing(std::uint64_t frames, const char* store)
     EXPECT_EQ(status_number(status, "peak_bytes"), static_cast<double>(budget));
     EXPECT_EQ(status_number(status, "blocked_episodes"), static_cast<double>(st.blocked_episodes));
     EXPECT_GT(status_number(status, "blocked_seconds"), 0.0);
-    remove_store(path);
+    atv_test::remove_store(path);
 }
 
 } // namespace
@@ -857,7 +843,7 @@ TEST(MrecRecorder, AppendFrameLosesNothingBehindOneFrameBudget)
 // the two frames written before the failure and its status says failed.
 TEST(MrecRecorder, AppendFrameFailureStopsRunPromptlyAndMarksStatusFailed)
 {
-    const std::string path = fresh_tmp_store("atv_cuda_mrec_fail.mrec");
+    const std::string path = atv_test::fresh_tmp_store("atv_cuda_mrec_fail.mrec");
     FailingRecorder rec{path, /*fail_at=*/2};
     {
         cpu::Frame frame = make_lj_frame();
@@ -897,14 +883,14 @@ TEST(MrecRecorder, AppendFrameFailureStopsRunPromptlyAndMarksStatusFailed)
     EXPECT_NE(status.find(R"("type":"WriteError")"), std::string::npos) << status;
     EXPECT_NE(status.find("No space left on device"), std::string::npos) << status;
     EXPECT_NE(status.find(R"("frames_written":2)"), std::string::npos) << status;
-    remove_store(path);
+    atv_test::remove_store(path);
 }
 
 // A run with room to spare drains completely before run() returns, never
 // blocks, and its status records the buffer it used.
 TEST(MrecRecorder, CloseWritesSucceededStatusOfDrainedRun)
 {
-    const std::string path = fresh_tmp_store("atv_cuda_mrec_ok.mrec");
+    const std::string path = atv_test::fresh_tmp_store("atv_cuda_mrec_ok.mrec");
     cuda::MrecRecorder rec{path, /*freq=*/2, 0, false};
     {
         cpu::Frame frame = make_lj_frame();
@@ -929,14 +915,14 @@ TEST(MrecRecorder, CloseWritesSucceededStatusOfDrainedRun)
     EXPECT_EQ(status_number(status, "blocked_episodes"), 0.0);
     EXPECT_EQ(status_number(status, "blocked_seconds"), 0.0);
     EXPECT_EQ(status.find(R"("error")"), std::string::npos) << status;
-    remove_store(path);
+    atv_test::remove_store(path);
 }
 
 // A budget one byte short of a frame cannot hold any frame: the driver
 // refuses it when the run starts, naming both sizes.
 TEST(MrecRecorder, OnBuildLeavesNoStoreWhenBudgetIsRefused)
 {
-    const std::string path = fresh_tmp_store("atv_cuda_mrec_tiny.mrec");
+    const std::string path = atv_test::fresh_tmp_store("atv_cuda_mrec_tiny.mrec");
     const std::uint64_t frame = mrec_frame_bytes(10);
     cuda::MrecRecorder rec{path, /*freq=*/1, 0, false};
     cpu::Frame state = make_lj_frame();

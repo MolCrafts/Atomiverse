@@ -16,6 +16,7 @@ import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from _precision import motion_tolerance, tolerance
 from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_MD")
@@ -99,6 +100,21 @@ def _molecular_md(device: str, *, charmm: bool, inner: float = 0.0) -> MD:
     return sim
 
 
+#: 1 amu·Å²/ps² in eV (CODATA 2018), and the second derivative of a bond term,
+#: 2K [eV/Å²]: by far the stiffest term of the chain.
+_MVV2E = 1.0364269656262175e-4
+_BOND_STIFFNESS = 2 * 13.0
+
+
+def _bond_energy_rounding(frame: molpy.Frame) -> float:
+    """Σ|dE/dr|·L of the bond terms [eV]: the bond energy per relative rounding
+    of the coordinates, errors of the independent bonds added in quadrature."""
+    xyz = _cols(frame, ("x", "y", "z"))
+    i, j = (np.asarray(frame["bonds"][k], dtype=int) for k in ("atomi", "atomj"))
+    r = np.linalg.norm(xyz[j] - xyz[i], axis=1)
+    return float(np.linalg.norm(_BOND_STIFFNESS * (r - 1.53)) * _BOX)
+
+
 def _by_tag(frame: molpy.Frame) -> np.ndarray:
     atoms = frame["atoms"]
     return np.argsort(np.asarray(atoms["tag"])) if "tag" in atoms else slice(None)
@@ -124,24 +140,35 @@ class TestCudaMolecularParity:
         # The bonded forces did act (the step is not a free flight).
         dv = _cols(cpu, ("vx", "vy", "vz")) - _cols(start, ("vx", "vy", "vz"))
         assert np.max(np.abs(dv)) > 1e-3
+        # Two bonds meet at an inner atom; no bond is stretched past 1 Å.
+        dx, dv = motion_tolerance(
+            "cuda",
+            1,
+            0.001,
+            stiffness=2 * _BOND_STIFFNESS,
+            force=2 * _BOND_STIFFNESS,
+            mass=14.027 * _MVV2E,
+            extent=_BOX,
+            speed=np.max(np.abs(_cols(cpu, ("vx", "vy", "vz")))),
+        )
         np.testing.assert_allclose(
             _cols(gpu, ("vx", "vy", "vz")),
             _cols(cpu, ("vx", "vy", "vz")),
             rtol=0,
-            atol=1e-8,
+            atol=max(1e-8, dv),
         )
         np.testing.assert_allclose(
             _cols(gpu, ("x", "y", "z")),
             _cols(cpu, ("x", "y", "z")),
             rtol=0,
-            atol=1e-10,
+            atol=max(1e-10, dx),
         )
         for key in ("energy", "energy_bond", "energy_angle", "energy_dihedral"):
             np.testing.assert_allclose(
                 float(gpu.meta[key]),
                 float(cpu.meta[key]),
                 rtol=1e-9,
-                atol=1e-9,
+                atol=tolerance("cuda", 1e-9, _bond_energy_rounding(start)),
                 err_msg=key,
             )
 
@@ -159,7 +186,8 @@ class TestCudaMolecularParity:
         for device in ("cpu", "cuda"):
             f = _chains()
             _molecular_md(device, charmm=False).run(f, 0)
-            assert float(f.meta["energy_bond"]) == pytest.approx(expect, rel=1e-10)
+            bound = tolerance(device, 1e-10 * expect, _bond_energy_rounding(frame))
+            assert float(f.meta["energy_bond"]) == pytest.approx(expect, rel=0, abs=bound)
 
     def test_multi_harmonic_beyond_cos4_is_refused_on_cuda(self) -> None:
         sim = MD(device="cuda", units="metal")

@@ -173,11 +173,11 @@ TEST(FixFreeze, LaunchRestoresReorderedRowsLikeCpu)
     for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
         std::fill_n(f.span(key).data(), 3, 0.25);
     StreamDeviceInput moved(f);
+    auto actual = f; // still displaced: the values below come from the device
     const auto phase = slot_of(md::Phase::post_integrate);
     cpu_wall.launch({ctx, f, phase, 1});
     gpu.launch({moved.context, moved.frame, phase, 1});
     ATV_CUDA_CHECK(cudaStreamSynchronize(moved.stream));
-    auto actual = f;
     ATV::cuda::to_cpu(moved.frame, actual);
     for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
     {

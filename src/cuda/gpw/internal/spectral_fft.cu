@@ -6,6 +6,7 @@
 /// 1/N. Layout idx = (i0 * n1 + i1) * n2c + i2.
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/gpw/internal/spectral_fft.cuh"
 
 #include <numbers>
@@ -35,8 +36,7 @@ void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
     {
-        throw std::runtime_error(std::string("cuda::gpw SpectralFftDevice: ") + what + " failed (" +
-                                 cudaGetErrorString(e) + ")");
+        cuda::throw_error(e, std::string("cuda::gpw SpectralFftDevice: ") + what + " failed");
     }
 }
 

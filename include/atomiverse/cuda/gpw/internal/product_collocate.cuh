@@ -84,22 +84,4 @@ struct DeviceProduct
 void collocate_products(const CollocateGridDesc& grid, const DeviceProduct* d_prods, int nprod, double* d_rho,
                         cudaStream_t stream = nullptr, unsigned long long* fraction = nullptr);
 
-/// @brief Collocate a single product (convenience wrapper).
-///
-/// @param grid   Orthorhombic grid descriptor (host).
-/// @param d_prod Device pointer to one product.
-/// @param d_rho  Device density buffer, length grid.npts().
-/// @param stream CUDA stream (default stream if null).
-void collocate_product(const CollocateGridDesc& grid, const DeviceProduct* d_prod, double* d_rho,
-                       cudaStream_t stream = nullptr);
-
-/// @brief Integrate ρ over the grid: Σ_g ρ_g · w → device scalar.
-///
-/// @param d_rho  Device density, length nr.
-/// @param nr     Number of real-space points.
-/// @param w      Grid weight V_cell/npts [Bohr³].
-/// @param d_sum  Output scalar (device), overwritten.
-/// @param stream CUDA stream (default stream if null).
-void collocate_integrate_rho(const double* d_rho, long nr, double w, double* d_sum, cudaStream_t stream = nullptr);
-
 } // namespace ATV::cuda::gpw::internal

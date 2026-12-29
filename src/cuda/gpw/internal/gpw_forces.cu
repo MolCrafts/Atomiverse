@@ -5,6 +5,7 @@
 /// in the force hot path. Formulas match CPU `gpw_forces_from_scf` grid terms.
 #include "atomiverse/cpu/gpw/internal/local_pp.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/gpw/internal/gpw_forces.cuh"
 
 #include "compact_grid.cuh"
@@ -260,7 +261,7 @@ namespace
 void force_check(cudaError_t error, const char* operation)
 {
     if (error != cudaSuccess)
-        throw std::runtime_error(std::string("GpwForceWorkspace: ") + operation + ": " + cudaGetErrorString(error));
+        cuda::throw_error(error, std::string("GpwForceWorkspace: ") + operation);
 }
 void validate_compact_grid(const cpu::gpw::CompactBasisGrid& grid, int nfunc)
 {

@@ -14,6 +14,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/io/lammps_data.h"
+#include "cpu/record/mrec_helpers.h"
 
 using ATV::kAtom_charge;
 using ATV::kAtom_nspecial;
@@ -30,7 +31,7 @@ namespace
 
 std::string write_temp(const std::string& tag, const std::string& content)
 {
-    const auto path = (std::filesystem::temp_directory_path() / ("atv_lmpdata_" + tag + ".data")).string();
+    const auto path = atv_test::fresh_tmp_store(("atv_lmpdata_" + tag + ".data").c_str());
     std::ofstream out(path);
     out << content;
     out.close();

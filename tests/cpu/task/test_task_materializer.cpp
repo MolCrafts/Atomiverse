@@ -84,6 +84,7 @@
 #endif
 #include "atomiverse/cpu/task/task_materializer.h"
 #include "atomiverse/cpu/task/task_spec.h"
+#include "cpu/record/mrec_helpers.h"
 
 using namespace ATV;
 using namespace ATV::cpu::task;
@@ -574,27 +575,21 @@ void run_recorded_pair(MDComponentParams params, auto native)
 
 TEST(TaskMaterializer, RunWritesTheFramesOfXyzRecorder)
 {
-    const auto dir = std::filesystem::temp_directory_path();
-    const auto path_a = (dir / "atv_task_xyz_spec.xyz").string();
-    const auto path_b = (dir / "atv_task_xyz_direct.xyz").string();
-    std::filesystem::remove(path_a);
-    std::filesystem::remove(path_b);
+    const auto path_a = atv_test::fresh_tmp_store("atv_task_xyz_spec.xyz");
+    const auto path_b = atv_test::fresh_tmp_store("atv_task_xyz_direct.xyz");
     run_recorded_pair(XyzRecorderParams{path_a, 2}, cpu::XyzRecorder{path_b, 2});
     const auto frames = read_xyz_atom_lines(path_a);
     EXPECT_EQ(frames.size(), 2u); // steps 0 and 2
     EXPECT_EQ(frames, read_xyz_atom_lines(path_b));
-    std::filesystem::remove(path_a);
-    std::filesystem::remove(path_b);
+    atv_test::remove_store(path_a);
+    atv_test::remove_store(path_b);
 }
 
 // The store is committed when the driver that owns the recorder is destroyed.
 TEST(TaskMaterializer, RunWritesTheFramesOfMrecRecorder)
 {
-    const auto dir = std::filesystem::temp_directory_path();
-    const auto path_a = (dir / "atv_task_mrec_spec.mrec").string();
-    const auto path_b = (dir / "atv_task_mrec_direct.mrec").string();
-    std::filesystem::remove_all(path_a);
-    std::filesystem::remove_all(path_b);
+    const auto path_a = atv_test::fresh_tmp_store("atv_task_mrec_spec.mrec");
+    const auto path_b = atv_test::fresh_tmp_store("atv_task_mrec_direct.mrec");
     run_recorded_pair(MrecRecorderParams{path_a, 2, 0, false}, cpu::MrecRecorder{path_b, 2, 0, false});
     for (std::uint64_t f = 0; f < 2; ++f)
     { // steps 0 and 2
@@ -610,8 +605,8 @@ TEST(TaskMaterializer, RunWritesTheFramesOfMrecRecorder)
         }
     }
     EXPECT_THROW(molrs::read_mrec_trajectory_frame({path_a.data(), path_a.size()}, 2), std::exception);
-    std::filesystem::remove_all(path_a);
-    std::filesystem::remove_all(path_b);
+    atv_test::remove_store(path_a);
+    atv_test::remove_store(path_b);
 }
 
 TEST(TaskMaterializer, ConstructorRejectsZeroCaptureBufferBytes)

@@ -6,8 +6,8 @@ The CUDA handle takes the CPU parameter objects unchanged —
 through one Python surface:
 
 * parity: one step from the same state on CPU and CUDA agrees to the
-  stated tolerance (double-precision CUDA build, ``ATV_CUDA_PREC_MODE``
-  default; 64-bit fixed-point forces resolve 2.4e-13 eV/Å);
+  stated tolerance (64-bit fixed-point forces resolve 2.4e-13 eV/Å; an
+  FP32 build widens it by the rounding of ``_state_bounds``);
 * refusals: combinations the CUDA backend cannot run (or that make no
   sense on either device) raise with a how-to.
 
@@ -22,6 +22,7 @@ import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from _precision import motion_tolerance, narrowed, tolerance
 from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_MD")
@@ -48,6 +49,7 @@ needs_kspace = pytest.mark.skipif(not _HAS_KSPACE, reason="needs ATV_BUILD_KSPAC
 #: runs in: k_B [eV/K] and 1 amu·Å²/ps² in eV (CODATA 2018).
 _KB = 8.617333262145179e-5
 _MVV2E = 1.0364269656262175e-4
+_COULOMB = 14.399645478485  # [eV Å / e²]
 
 #: Ar Lennard-Jones (LAMMPS-style metal units).
 _EPS = 0.0104  # [eV]
@@ -144,6 +146,11 @@ def _velocities(frame: molpy.Frame) -> np.ndarray:
     return v[_by_tag(frame)]
 
 
+def _momentum_size(frame: molpy.Frame) -> float:
+    """|m v| over all atoms: their independent roundings add in quadrature."""
+    return float(np.linalg.norm(_columns(frame, "mass")[:, None] * _velocities(frame)))
+
+
 @needs_cuda
 class TestCudaNoseHooverNvt:
     def test_langevin_and_nose_hoover_both_accepted(self) -> None:
@@ -172,8 +179,9 @@ class TestCudaInitVelocity:
         sim.run(frame, 0)
         assert _temperature(frame) == pytest.approx(120.0, rel=1e-6)
         m = _columns(frame, "mass")
+        bound = tolerance("cuda", 1e-9, _momentum_size(frame), "integration")
         for key in ("vx", "vy", "vz"):
-            assert abs(float(np.sum(m * _columns(frame, key)))) < 1e-9
+            assert abs(float(np.sum(m * _columns(frame, key)))) < bound
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
@@ -226,13 +234,16 @@ def _resting_frame(order: np.ndarray | None = None) -> molpy.Frame:
 @needs_cuda
 def test_same_seed_draws_the_same_velocities_on_both_devices() -> None:
     """InitVelocity(T, seed) gives every atom the same velocity on the CPU
-    and on CUDA (FP64): one draw, keyed by tag."""
+    and on CUDA: one draw, keyed by tag."""
     v = {}
     for device in ("cpu", "cuda"):
         frame = _resting_frame()
         _seeded_md(device).run(frame, 0)
         v[device] = _velocities(frame)
-    np.testing.assert_allclose(v["cuda"], v["cpu"], rtol=0, atol=1e-12 * np.abs(v["cpu"]).max())
+    # The draw, the removed drift and the rescaling round once each.
+    largest = np.abs(v["cpu"]).max()
+    atol = tolerance("cuda", 1e-12 * largest, 3 * largest, "integration")
+    np.testing.assert_allclose(v["cuda"], v["cpu"], rtol=0, atol=atol)
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
@@ -331,20 +342,90 @@ class TestCudaNoseHooverNh:
 # ── CPU ↔ CUDA one-step parity ──────────────────────────────────────
 
 #: Same state, same parameters, one step: the two backends differ only in
-#: summation order (double CUDA build), so 1e-9 relative is generous.
+#: summation order (FP64 arithmetic), so 1e-9 relative is generous.
 _RTOL = 1e-9
 _ATOL_X = 1e-10  # [Å]
 _ATOL_V = 1e-9  # [Å/ps]
 
 
-def _assert_same_state(cpu_frame, cuda_frame, *, box: bool) -> None:
-    np.testing.assert_allclose(_unwrapped(cuda_frame), _unwrapped(cpu_frame), rtol=_RTOL, atol=_ATOL_X)
-    np.testing.assert_allclose(_velocities(cuda_frame), _velocities(cpu_frame), rtol=_RTOL, atol=_ATOL_V)
+def _bond_terms(frame: molpy.Frame, charge: float = 0.0) -> tuple[float, float, float]:
+    """Magnitudes of one nearest-neighbour bond of the simple cubic lattice:
+    energy [eV], first [eV/Å] and second [eV/Å²] derivative. An atom has six
+    such neighbours, a cell three bonds per atom."""
+    r = float(np.asarray(frame.box.lengths)[0]) / _SIDE
+    s6 = (_SIG / r) ** 6
+    coulomb = _COULOMB * charge**2
+    energy = 4 * _EPS * (s6 + 1) * s6 + coulomb / r
+    slope = 24 * _EPS * (2 * s6 + 1) * s6 / r + coulomb / r**2
+    curvature = abs(4 * _EPS * (156 * s6 - 42) * s6) / r**2 + 2 * coulomb / r**3
+    return energy, slope, curvature
+
+
+def _state_bounds(
+    device: str, frame: molpy.Frame, steps: int, charge: float = 0.0, pairs_at_cutoff: int = 0
+) -> tuple[float, float]:
+    """Position and velocity bounds after ``steps`` steps of 2 fs [Å, Å/ps].
+
+    The second derivatives of the neighbours carry the FP32 coordinate errors
+    into the force. Each of ``pairs_at_cutoff`` pairs passes within one
+    rounding of the cutoff at one evaluation, where one device still counts
+    the truncated force and the other does not.
+    """
+    edge = float(np.asarray(frame.box.lengths)[0])
+    _, slope, curvature = _bond_terms(frame, charge)
+    dx, dv = motion_tolerance(
+        device,
+        steps,
+        0.002,
+        stiffness=6 * curvature,
+        force=6 * slope,
+        mass=_MASS * _MVV2E,
+        extent=edge,
+        speed=np.abs(_velocities(frame)).max(),
+    )
+    if narrowed(device):
+        s6 = (_SIG / _CUTOFF) ** 6
+        kick = pairs_at_cutoff * 24 * _EPS * (1 - 2 * s6) * s6 / _CUTOFF / (_MASS * _MVV2E) * 0.002
+        dv += kick
+        dx += kick * steps * 0.002
+    return max(_ATOL_X, dx), max(_ATOL_V, dv)
+
+
+def _box_bounds(device: str, frame: molpy.Frame, steps: int, charge: float = 0.0) -> tuple[float, float]:
+    """Bounds of a barostatted cell, (N + 1) k_B 50 K (0.2 ps)² its mass:
+    relative edge, conserved energy [eV]. Zero in FP64.
+
+    The pair terms of the lattice are equal and round alike, so their errors
+    add up over the N bonds of an axis; the coordinate errors are independent
+    and add in quadrature. The virial drives the strain rate over the run, the
+    strain follows it.
+    """
+    n = _SIDE**3
+    edge = float(np.asarray(frame.box.lengths)[0])
+    r = edge / _SIDE
+    energy, slope, curvature = _bond_terms(frame, charge)
+    virial = tolerance(device, 0.0, n * slope * r + math.sqrt(n) * (curvature * r + slope) * edge)
+    strain = virial / ((n + 1) * _KB * 50.0 * 0.2**2) * (steps * 0.002) ** 2
+    # s^12 rounds six times; the energy moves with the bond as slope.
+    conserved = tolerance(device, 0.0, 3 * n * 6 * energy + math.sqrt(3 * n) * slope * edge)
+    return strain, conserved
+
+
+def _assert_same_state(
+    cpu_frame, cuda_frame, *, box: bool, steps: int, device: str = "cuda", pairs_at_cutoff: int = 0
+) -> None:
+    atol_x, atol_v = _state_bounds(device, cpu_frame, steps, pairs_at_cutoff=pairs_at_cutoff)
+    strain = _box_bounds(device, cpu_frame, steps)[0] if box else 0.0
+    # The positions scale with the cell, the velocities against its strain rate.
+    atol_x += strain * float(np.asarray(cpu_frame.box.lengths)[0])
+    atol_v += strain / (steps * 0.002) * np.abs(_velocities(cpu_frame)).max()
+    np.testing.assert_allclose(_unwrapped(cuda_frame), _unwrapped(cpu_frame), rtol=_RTOL, atol=atol_x)
+    np.testing.assert_allclose(_velocities(cuda_frame), _velocities(cpu_frame), rtol=_RTOL, atol=atol_v)
     if box:
         np.testing.assert_allclose(
             np.asarray(cuda_frame.box.lengths),
             np.asarray(cpu_frame.box.lengths),
-            rtol=1e-12,
+            rtol=max(1e-12, strain),
         )
 
 
@@ -382,6 +463,8 @@ class TestCudaCsvr:
     def test_split_run_preserves_noise_clock_and_bath(self, group):
         reference = None
         for device in ("cpu", "cuda"):
+            # A step kicks a velocity twice and rescales it: three roundings.
+            roundings = tolerance(device, 0.0, 3 * 17, "integration")
             for chunks in ((17,), (5, 1, 11)):
                 frame = _two_species(_ar_frame(3.8, 120.0))
                 frame["atoms"].insert("tag", np.arange(1, _SIDE**3 + 1, dtype=np.int32))
@@ -400,7 +483,8 @@ class TestCudaCsvr:
                 velocity = _velocities(frame)
                 if group:
                     np.testing.assert_array_equal(velocity[::2], initial[::2])
-                    np.testing.assert_allclose(_group_momentum(frame, 2), momentum, rtol=1e-9, atol=0)
+                    atol = roundings * _momentum_size(frame)
+                    np.testing.assert_allclose(_group_momentum(frame, 2), momentum, rtol=1e-9, atol=atol)
                 for key in ("fx", "fy", "fz"):
                     np.testing.assert_array_equal(_columns(frame, key), 0)
                 np.testing.assert_array_equal(frame.meta["stress"], 0)
@@ -415,8 +499,12 @@ class TestCudaCsvr:
                 )
                 if reference is None:
                     reference = state
-                for value, expected in zip(state, reference, strict=True):
-                    np.testing.assert_allclose(value, expected, rtol=1e-9, atol=0)
+                speed = np.abs(velocity).max()
+                edge = float(np.asarray(frame.box.lengths)[0])
+                energy = _MASS * _MVV2E * np.sum(initial**2)
+                scales = (speed * 17 * 0.002 + edge, speed, energy, energy, energy)
+                for value, expected, scale in zip(state, reference, scales, strict=True):
+                    np.testing.assert_allclose(value, expected, rtol=1e-9, atol=roundings * scale)
 
     @pytest.mark.parametrize("steps", [1, 5])
     def test_global_parity(self, steps: int) -> None:
@@ -433,11 +521,16 @@ class TestCudaCsvr:
             frames[device] = frame
         before = _ar_frame(3.8, 120.0)
         assert not np.allclose(_velocities(frames["cpu"]), _velocities(before))
-        _assert_same_state(frames["cpu"], frames["cuda"], box=False)
+        # At step 2 atoms 52 and 195 are 8.5000006 Å apart, 6e-7 Å outside the cutoff.
+        _assert_same_state(frames["cpu"], frames["cuda"], box=False, steps=steps, pairs_at_cutoff=int(steps > 2))
+        # Each step books the kinetic energy it removes: sum m v dv, independent per atom.
+        _, dv = _state_bounds("cuda", before, steps, pairs_at_cutoff=int(steps > 2))
+        atol = steps * _MVV2E * _momentum_size(before) * dv if narrowed("cuda") else 0.0
         np.testing.assert_allclose(
             frames["cuda"].meta["thermostat_energy"],
             frames["cpu"].meta["thermostat_energy"],
             rtol=1e-9,
+            atol=atol,
         )
 
     @pytest.mark.parametrize("steps", [1, 5])
@@ -453,7 +546,7 @@ class TestCudaCsvr:
             sim.set_thermostat(CSVR(60.0, 0.01, 0.002, 12, types=[2], bias="com"))
             sim.run(frame, steps)
             frames[device] = frame
-        _assert_same_state(frames["cpu"], frames["cuda"], box=False)
+        _assert_same_state(frames["cpu"], frames["cuda"], box=False, steps=steps)
 
     def test_com_bias_keeps_the_group_drift(self) -> None:
         """A strongly coupled (τ = 1 fs) COM-biased thermostat on the drifting
@@ -473,7 +566,9 @@ class TestCudaCsvr:
             sim.run(frame, 1)
             momenta[label] = (_group_momentum(frame, 2), _group_momentum(frame, 1))
             momenta[label + "_v"] = _velocities(frame)
-        np.testing.assert_allclose(momenta["csvr"][0], momenta["nve"][0], rtol=1e-10, atol=1e-10)
+        # Removing the drift, scaling and restoring it round a velocity three times.
+        atol = tolerance("cuda", 1e-10, 3 * _momentum_size(frame), "integration")
+        np.testing.assert_allclose(momenta["csvr"][0], momenta["nve"][0], rtol=1e-10, atol=atol)
         # The other species is not touched at all.
         np.testing.assert_allclose(momenta["csvr"][1], momenta["nve"][1], rtol=1e-12, atol=1e-12)
         assert not np.allclose(momenta["csvr_v"], momenta["nve_v"])
@@ -495,7 +590,7 @@ class TestCpuCudaParity:
             frames[device] = frame
         before = _ar_frame(3.8, 120.0)
         assert not np.allclose(_velocities(frames["cpu"]), _velocities(before))
-        _assert_same_state(frames["cpu"], frames["cuda"], box=False)
+        _assert_same_state(frames["cpu"], frames["cuda"], box=False, steps=steps)
 
     @pytest.mark.parametrize("steps", [1, 5])
     def test_nose_hoover_nh(self, steps: int) -> None:
@@ -508,11 +603,12 @@ class TestCpuCudaParity:
             frames[device] = frame
         v0 = _ar_frame(3.5, 50.0).box.volume()
         assert frames["cpu"].box.volume() != v0
-        _assert_same_state(frames["cpu"], frames["cuda"], box=True)
+        _assert_same_state(frames["cpu"], frames["cuda"], box=True, steps=steps)
         np.testing.assert_allclose(
             frames["cuda"].meta["conserved"],
             frames["cpu"].meta["conserved"],
             rtol=1e-9,
+            atol=_box_bounds("cuda", frames["cpu"], steps)[1],
         )
 
     @needs_kspace
@@ -532,12 +628,16 @@ class TestCpuCudaParity:
             sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.2, 0.002))
             sim.run(frame, 1)
             frames[device] = frame
-        np.testing.assert_allclose(_unwrapped(frames["cuda"]), _unwrapped(frames["cpu"]), rtol=0, atol=1e-8)
-        np.testing.assert_allclose(_velocities(frames["cuda"]), _velocities(frames["cpu"]), rtol=0, atol=1e-9)
+        dx, dv = _state_bounds("cuda", frames["cpu"], 1, charge=0.5)
+        strain, _ = _box_bounds("cuda", frames["cpu"], 1, charge=0.5)
+        dx += strain * float(np.asarray(frames["cpu"].box.lengths)[0])
+        dv += strain / 0.002 * np.abs(_velocities(frames["cpu"])).max()
+        np.testing.assert_allclose(_unwrapped(frames["cuda"]), _unwrapped(frames["cpu"]), rtol=0, atol=max(1e-8, dx))
+        np.testing.assert_allclose(_velocities(frames["cuda"]), _velocities(frames["cpu"]), rtol=0, atol=dv)
         np.testing.assert_allclose(
             np.asarray(frames["cuda"].box.lengths),
             np.asarray(frames["cpu"].box.lengths),
-            rtol=1e-9,
+            rtol=max(1e-9, strain),
         )
 
 
@@ -592,7 +692,7 @@ class TestNphTakesAnOutsideThermostat:
             frames.append(_ar_frame(3.5, 120.0))
             sim.run(frames[-1], 5)
         assert frames[0].box.volume() > _ar_frame(3.5, 120.0).box.volume()
-        _assert_same_state(*frames, box=True)
+        _assert_same_state(*frames, box=True, steps=5, device=device)
 
     def test_barostat_after_nph(self, device: str) -> None:
         sim = _lj_md(device)

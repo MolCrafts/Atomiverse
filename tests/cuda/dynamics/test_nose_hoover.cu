@@ -121,7 +121,7 @@ TEST(NoseHoover, LaunchLeavesZeroDofSystemUntouched)
     ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
     ATV::cuda::to_cpu(input.frame, host);
     thermostat.destroy({input.context, input.frame});
-    EXPECT_EQ(host.span(kAtom_vx)[0], ATV::cuda::mixed_t(0.01));
+    EXPECT_EQ(host.span(kAtom_vx)[0], 0.01);
 }
 
 TEST(NoseHoover, LaunchMatchesCpuAfterOneMdStep) { atv_test::dynamics::expect_one_step_matches_cpu("NoseHoover"); }

@@ -77,6 +77,14 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publ
 
     /// @brief Integer filling only. One SCF on the parent's device frame. Accumulates the energy
     ///        scalar [eV].
+    ///
+    /// Reads the positions and the cell of the parent frame back to the host,
+    /// once per call. They cannot stay on the device: the host sizes the device
+    /// arrays of the solve from them (the lattice images of the AO pairs from
+    /// the spread of the atoms, the bands kept at each k point from the
+    /// overlap eigenvalues) and sums the Ewald energy of the nuclei. A solve
+    /// costs many times this copy of 3N+9 numbers, and the method has no
+    /// forces, so it only adds an energy to a parent step.
     /// @param ctx Parent context (stream + loop slot, restored on exit).
     /// @param frame Parent device frame.
     /// @param budget SCF iterations; `<= 0` uses `max_iter()`.

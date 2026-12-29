@@ -38,6 +38,7 @@
 #include "atomiverse/cpu/minimize/minimize.h"
 
 #include "cpu/minimize/minimize_output_helpers.h"
+#include "cpu/record/mrec_helpers.h"
 #endif
 
 using namespace ATV;
@@ -132,15 +133,6 @@ std::vector<XyzFrame> parse_xyz(const std::string& path)
     return frames;
 }
 
-/// @brief Fresh tmp path for one test, pre-cleaned.
-std::string fresh_tmp_path(const char* name)
-{
-    const auto p = std::filesystem::temp_directory_path() / name;
-    std::error_code ec;
-    std::filesystem::remove(p, ec);
-    return p.string();
-}
-
 /// @brief One deterministic LJ MD run whose only recorder is an owned
 ///        `XyzRecorder{path, freq}`.
 void run_lj_md_with_recorder(const std::string& path, int freq, int n_steps)
@@ -166,7 +158,7 @@ void run_lj_md_with_recorder(const std::string& path, int freq, int n_steps)
 // state included.
 TEST(XyzRecorder, NFramesWrittenCountsFramesOnDisk)
 {
-    const std::string path = fresh_tmp_path("atv_xyz_recorder_cadence.xyz");
+    const std::string path = atv_test::fresh_tmp_store("atv_xyz_recorder_cadence.xyz");
 
     // Borrowed (`set_record_ref`) so `n_frames_written()` is still reachable
     // after the run. Declared BEFORE the driver: the driver holds a
@@ -205,7 +197,7 @@ TEST(XyzRecorder, NFramesWrittenCountsFramesOnDisk)
 // file over — it must not extend the previous run's trajectory.
 TEST(XyzRecorder, LaunchTruncatesExistingFileOnFirstWrite)
 {
-    const std::string path = fresh_tmp_path("atv_xyz_recorder_truncate.xyz");
+    const std::string path = atv_test::fresh_tmp_store("atv_xyz_recorder_truncate.xyz");
 
     run_lj_md_with_recorder(path, /*freq=*/2, /*n_steps=*/6);
     ASSERT_TRUE(std::filesystem::exists(path));
@@ -229,7 +221,7 @@ TEST(XyzRecorder, LaunchTruncatesExistingFileOnFirstWrite)
 // not asserted — molpy iterates a hash map, so only presence is stable.
 TEST(XyzRecorder, LaunchWritesFrameWithLatticeStepAndFiniteCoordinates)
 {
-    const std::string path = fresh_tmp_path("atv_xyz_recorder_content.xyz");
+    const std::string path = atv_test::fresh_tmp_store("atv_xyz_recorder_content.xyz");
 
     run_lj_md_with_recorder(path, /*freq=*/1, /*n_steps=*/1);
 
@@ -356,7 +348,7 @@ void expect_frame_is(const XyzFrame& f, const cpu::Frame& ref)
 // after exactly that many steps; the last is the state run() handed back.
 TEST(XyzRecorder, LaunchWritesStateAfterEachCompletedCadenceStep)
 {
-    const std::string path = fresh_tmp_path("atv_xyz_recorder_lammps.xyz");
+    const std::string path = atv_test::fresh_tmp_store("atv_xyz_recorder_lammps.xyz");
     cpu::Frame frame = make_moving_lj_frame();
     {
         cpu::md::MD sim;
@@ -392,7 +384,7 @@ TEST(XyzRecorder, LaunchWritesStateAfterEachCompletedCadenceStep)
 // boundary step once.
 TEST(XyzRecorder, SetupOutputSkipsBoundaryStepAlreadyWritten)
 {
-    const std::string path = fresh_tmp_path("atv_xyz_recorder_continued.xyz");
+    const std::string path = atv_test::fresh_tmp_store("atv_xyz_recorder_continued.xyz");
     {
         cpu::Frame frame = make_moving_lj_frame();
         cpu::md::MD sim;
@@ -425,7 +417,7 @@ TEST(XyzRecorder, SetupOutputSkipsBoundaryStepAlreadyWritten)
 TEST(XyzRecorder, FinalOutputWritesEarlyStopState)
 {
     namespace mo = atv_test::minimize_output;
-    const std::string path = mo::fresh_tmp("atv_min_xyzrec_stop.xyz");
+    const std::string path = atv_test::fresh_tmp_store("atv_min_xyzrec_stop.xyz");
     {
         cpu::Frame frame = mo::make_frame();
         cpu::minimizer::Minimize opt;

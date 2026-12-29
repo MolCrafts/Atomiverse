@@ -7,6 +7,7 @@
 /// inverse-normalize by 1/Nf.
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/gpw/internal/multigrid_transfer.cuh"
 
 #include <cmath>
@@ -34,8 +35,7 @@ void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
     {
-        throw std::runtime_error(std::string("cuda::gpw MultigridTransferDevice: ") + what + " failed (" +
-                                 cudaGetErrorString(e) + ")");
+        cuda::throw_error(e, std::string("cuda::gpw MultigridTransferDevice: ") + what + " failed");
     }
 }
 

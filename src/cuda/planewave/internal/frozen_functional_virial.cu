@@ -951,7 +951,7 @@ struct FrozenFunctionalWorkspace::Impl
             if (polarized)
                 den.assemble_veff_spin(channel);
             solver.enqueue_final_bands(
-                {ng, bands, dC + static_cast<std::size_t>(channel) * ng * bands, residual_work, device_norms, {}},
+                {ng, bands, dC + static_cast<std::size_t>(channel) * ng * bands, residual_work, device_norms},
                 d_spectrum + static_cast<std::size_t>(channel) * bands, device_packet->bands + channel, band_tolerance,
                 resident && !polarized && filling == electronic::Smearing::fermi_dirac ? solver.cached_ritz(0, 0)
                                                                                        : nullptr,

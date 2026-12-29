@@ -42,6 +42,7 @@
 #endif
 
 #include "cpu/driver/driver_test_helpers.h"
+#include "cpu/record/mrec_helpers.h"
 
 namespace
 {
@@ -208,12 +209,11 @@ TEST(Hessian, RunYieldsAnalyticCurvatureForAccumulatingSource)
 {
     ATV::cpu::Frame frame = atom_at_origin();
 
-    const std::string tmp = ::testing::TempDir();
     ATV::cpu::vib::Hessian hess(
         /*temperature=*/298.15, /*pressure=*/1.01325,
         /*multiplicity=*/1, /*symmetry_number=*/1,
-        /*frequency_tsv=*/tmp + "atv_test_hessian_zeroing_freq.tsv",
-        /*mode_xyz_prefix=*/tmp + "atv_test_hessian_zeroing_mode");
+        /*frequency_tsv=*/atv_test::fresh_tmp_store("atv_test_hessian_zeroing_freq.tsv"),
+        /*mode_xyz_prefix=*/atv_test::fresh_tmp_store("atv_test_hessian_zeroing_mode"));
     hess.on(ATV::vib::Phase::force).add(AccumulatingHarmonic{kSpring});
     hess.set_threads(1);
     hess.enable_profiling(ATV::ProfileLevel::off);

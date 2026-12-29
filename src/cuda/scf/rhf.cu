@@ -28,6 +28,7 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/rhf_reflection.h"
 #include "atomiverse/core/units.h"
@@ -44,7 +45,7 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/ccsd.cuh"
-#include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/device_forces.cuh"
 #include "atomiverse/cuda/scf/internal/ip_adc.cuh"
 #include "atomiverse/cuda/scf/internal/lowdin.cuh"
 #include "atomiverse/cuda/scf/internal/nuclear_charges.cuh"
@@ -85,7 +86,7 @@ int require_closed_shell_occ(const int* h_Z, int natm, int charge)
     return n_electrons / 2;
 }
 
-/// @brief CUDA-only RHF: molecular s/p STO-3G → device 1e/ERI + SCF (Wave 4).
+/// @brief CUDA-only RHF: molecular s/p STO-3G → device 1e/ERI + SCF.
 ///
 /// Builds a full-molecule shell list from `basis_data::sp_sto3g_shells(Z)`
 /// per atom (mixed Z OK). n_AO = Σ n_cart(L) with s→1, p→3.
@@ -725,13 +726,7 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame)
     catch (...)
     {
         energy_available_ = false;
-        try
-        {
-            release_backend_();
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-        {
-        }
+        ATV::detail::cleanup("cuda::scf::RHF", [&] { release_backend_(); });
         throw;
     }
     return result;
@@ -759,13 +754,7 @@ void RHF::run_(cpu::Frame& frame, const AfterSCF& after, Populations* population
     catch (...)
     {
         energy_available_ = false;
-        try
-        {
-            release_backend_();
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-        {
-        }
+        ATV::detail::cleanup("cuda::scf::RHF", [&] { release_backend_(); });
         throw;
     }
 }
@@ -795,13 +784,7 @@ void RHF::run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip, intern
     catch (...)
     {
         energy_available_ = false;
-        try
-        {
-            release_backend_();
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-        {
-        }
+        ATV::detail::cleanup("cuda::scf::RHF", [&] { release_backend_(); });
         throw;
     }
 }

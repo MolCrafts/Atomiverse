@@ -394,7 +394,9 @@ first measurement has no energy difference yet. The second lets
 against your tolerances. Allow at least two iterations for this check.
 If the criterion asks to continue, a nonzero descent direction goes through
 the usual line search. On CPU an exhausted strong Wolfe search after retry stops with
-`converged=False` and `stop_reason="lbfgs_line_search_failed"`.
+`converged=False` and `stop_reason="lbfgs_line_search_failed"`. On CUDA it
+raises. A mixed or single build computes forces in FP32, so its force
+tolerance must stay above about \(10^{-7}\) of the force terms that cancel.
 
 A bonded pair at its exact minimum is an example. It
 pairs `LBFGS(memory=5, alpha0=1.0, max_ls=40)` with `NeighborList`,

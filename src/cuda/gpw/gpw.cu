@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
 /// @file cuda/gpw/gpw.cu
 /// @brief `cuda::gpw::GpwDft` — Γ and multi-k RKS/UKS DIIS.
@@ -37,6 +38,7 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 
 #include "atomiverse/core/gpw/internal/diis_gate.h"
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/gpw/internal/core_overlap.h"
 #include "atomiverse/cpu/gpw/internal/gpw_forces.h"
@@ -128,7 +130,7 @@ constexpr double kProductWindowEps = 2.0e-2;
 void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
-        throw std::runtime_error(std::string("cuda::gpw::GpwDft: ") + what + ": " + cudaGetErrorString(e));
+        cuda::throw_error(e, std::string("cuda::gpw::GpwDft: ") + what);
 }
 
 /// @brief c[i] = a[i] + b[i] (device; used for H0=T+Vpp and H=H0+V).
@@ -980,13 +982,7 @@ GpwDft::GpwDft(std::vector<cpu::gpw::Kind> kinds, cpu::xc::XCType xc) : GpwDft(s
 
 GpwDft::~GpwDft()
 {
-    try
-    {
-        release_backend_();
-    }
-    catch (...) // NOLINT(bugprone-empty-catch): release_backend_ frees everything before it throws
-    {
-    }
+    ATV::detail::cleanup("cuda::gpw::GpwDft", [&] { release_backend_(); });
 }
 // NOLINTNEXTLINE(bugprone-exception-escape): moving a method while its loop dispatches has to end the program
 GpwDft::GpwDft(GpwDft&& other) noexcept
@@ -1676,13 +1672,7 @@ GpwResult& GpwDft::standalone_(const cpu::Frame& geometry, const RealMatrix* gue
     catch (...)
     {
         loop_->clear();
-        try
-        {
-            release_backend_();
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-        {
-        }
+        ATV::detail::cleanup("cuda::gpw::GpwDft", [&] { release_backend_(); });
         throw;
     }
     return result_;

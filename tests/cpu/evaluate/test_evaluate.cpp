@@ -289,7 +289,7 @@ TEST(Evaluate, RunPublishesNestedMethodDriverEnergy)
 TEST(Evaluate, RunWritesItsStateAsStepZero)
 {
     namespace mo = atv_test::minimize_output;
-    const std::string path = mo::fresh_tmp("atv_eval_xyz.xyz");
+    const std::string path = atv_test::fresh_tmp_store("atv_eval_xyz.xyz");
     mo::LogCapture capture;
     {
         cpu::Frame frame = mo::make_frame();

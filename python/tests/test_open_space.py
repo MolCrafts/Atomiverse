@@ -5,6 +5,7 @@ import molpy
 import numpy as np
 import pytest
 from _domains import needs
+from _precision import tolerance
 from atomiverse._binding import _cpp
 
 BOX = 30.0
@@ -148,7 +149,7 @@ def _cuda_rks(frame):
     ],
 )
 @needs("ATV_BUILD_POTENTIALS")
-def test_wrapped_input_with_image_flags(run):
+def test_wrapped_input_with_image_flags(run, request):
     """A Frame as an MD run leaves it: atoms in the cell, their images counted."""
     whole = _water([0.1, BOX / 2, BOX / 2])
     wrapped = _water([0.1, BOX / 2, BOX / 2])
@@ -163,7 +164,10 @@ def test_wrapped_input_with_image_flags(run):
     energy, forces = run(whole)
     got, got_forces = run(wrapped)
     assert abs(energy) > 1e-6
-    assert got == pytest.approx(energy, abs=1e-7)
+    # Single storage rounds the wrapped coordinate (up to BOX) and the energy
+    # moves with a force below 5 eV/Å.
+    device = request.node.callspec.id.rsplit("-", 1)[-1]
+    assert got == pytest.approx(energy, abs=tolerance(device, 1e-7, 5 * BOX, "integration"))
     np.testing.assert_allclose(got_forces, forces, atol=1e-6)
     np.testing.assert_allclose(wrapped["atoms"]["x"], torn, atol=1e-6)
 

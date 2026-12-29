@@ -76,7 +76,7 @@ TEST(Thermo, ConsumeUsesUnitsCapturedAtBuild)
         using cuda::Thermo::on_destroy;
         using cuda::Thermo::Thermo;
     };
-    const auto path = fresh_tmp("atv_cuda_thermo_native_units.dat");
+    const auto path = atv_test::fresh_tmp_store("atv_cuda_thermo_native_units.dat");
     cuda::Context runtime;
     runtime.units = units::from_style(units::Style::real);
     runtime.md.n_dof_global = 3;
@@ -98,51 +98,51 @@ TEST(Thermo, ConsumeUsesUnitsCapturedAtBuild)
     ASSERT_EQ(rows[0].size(), 2u);
     EXPECT_NEAR(rows[0][0], 300., 1.e-5);
     EXPECT_NEAR(rows[0][1], 4184. / (6.02214076e23 * 1.e-30 * 101325.), .01);
-    remove_file(path);
+    atv_test::remove_store(path);
 }
 
 // A fresh 6-step run at every 2 prints steps 0, 2, 4, 6.
 TEST(Thermo, ConsumePrintsStatesAfterZeroThroughNSteps)
 {
-    const std::string path = fresh_tmp("atv_cuda_thermo_fresh.dat");
+    const std::string path = atv_test::fresh_tmp_store("atv_cuda_thermo_fresh.dat");
     const auto rows = thermo_rows(2, {6}, path);
     EXPECT_EQ(steps_of(rows), (std::vector<long long>{0, 2, 4, 6}));
     expect_rows_are_oracle_states(rows);
-    remove_file(path);
+    atv_test::remove_store(path);
 }
 
 // The last step of a run is printed off cadence (LAMMPS `next_thermo =
 // MIN(next_thermo, update->laststep)`).
 TEST(Thermo, SamplesFinalStepPrintsLastStepOffCadence)
 {
-    const std::string path = fresh_tmp("atv_cuda_thermo_last.dat");
+    const std::string path = atv_test::fresh_tmp_store("atv_cuda_thermo_last.dat");
     const auto rows = thermo_rows(2, {5}, path);
     EXPECT_EQ(steps_of(rows), (std::vector<long long>{0, 2, 4, 5}));
     expect_rows_are_oracle_states(rows);
-    remove_file(path);
+    atv_test::remove_store(path);
 }
 
 // Every run opens with the current state (LAMMPS `Output::setup` runs
 // `thermo->compute(0)` on every run), so step 4 opens the second run too.
 TEST(Thermo, SetupOutputOpensContinuedRunWithCurrentState)
 {
-    const std::string path = fresh_tmp("atv_cuda_thermo_continued.dat");
+    const std::string path = atv_test::fresh_tmp_store("atv_cuda_thermo_continued.dat");
     const auto rows = thermo_rows(2, {4, 4}, path);
     EXPECT_EQ(steps_of(rows), (std::vector<long long>{0, 2, 4, 4, 6, 8}));
     expect_rows_are_oracle_states(rows);
-    remove_file(path);
+    atv_test::remove_store(path);
 }
 
 // LAMMPS `thermo 0`: the first and the last step of every run only — the
 // cadence never fires; the setup line and the reported final step do.
 TEST(Thermo, FrequencyZeroPrintsOnlyFirstAndLastStep)
 {
-    const std::string path = fresh_tmp("atv_cuda_thermo_zero.dat");
+    const std::string path = atv_test::fresh_tmp_store("atv_cuda_thermo_zero.dat");
     auto rows = thermo_rows(0, {6}, path);
     EXPECT_EQ(steps_of(rows), (std::vector<long long>{0, 6}));
     expect_rows_are_oracle_states(rows);
     rows = thermo_rows(0, {4, 4}, path);
     EXPECT_EQ(steps_of(rows), (std::vector<long long>{0, 4, 4, 8}));
     expect_rows_are_oracle_states(rows);
-    remove_file(path);
+    atv_test::remove_store(path);
 }

@@ -24,16 +24,4 @@ __host__ __device__ inline uint32_t morton_3d(uint32_t x, uint32_t y, uint32_t z
     return (expand_bits(x) << 2) | (expand_bits(y) << 1) | expand_bits(z);
 }
 
-/// @brief Compute Morton code from fractional coordinates in [0,1).
-template <typename T>
-__host__ __device__ inline uint32_t morton_from_frac(T fx, T fy, T fz)
-{
-    const uint32_t resolution = 1023; // 10-bit per axis
-    auto clamp = [](T v, T lo, T hi) { return v < lo ? lo : (v > hi ? hi : v); };
-    auto ix = static_cast<uint32_t>(clamp(fx * 1024, T(0), T(resolution)));
-    auto iy = static_cast<uint32_t>(clamp(fy * 1024, T(0), T(resolution)));
-    auto iz = static_cast<uint32_t>(clamp(fz * 1024, T(0), T(resolution)));
-    return morton_3d(ix, iy, iz);
-}
-
 } // namespace ATV::cuda::md::nlist

@@ -2,6 +2,7 @@
 /// @brief Device Pulay DIIS + cuSOLVER eigen for GPW Γ RKS/UKS mid-SCF.
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/gpw/internal/ao_diis_eigen.cuh"
 
 #include "atomiverse/cuda/device/launch.cuh"
@@ -26,7 +27,7 @@ namespace
 void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
-        throw std::runtime_error(std::string("AoDiisEigenDevice: ") + what + ": " + cudaGetErrorString(e));
+        cuda::throw_error(e, std::string("AoDiisEigenDevice: ") + what);
 }
 
 void check_cublas(cublasStatus_t s, const char* what)

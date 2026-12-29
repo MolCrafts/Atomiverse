@@ -1,6 +1,7 @@
 #include "atomiverse/cuda/vibration/hessian.cuh"
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cpu/vibration/atomic_masses.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
@@ -561,15 +562,7 @@ cpu::vib::HessianResult Hessian::run(cpu::Frame& frame)
     catch (...)
     {
         if (backend_)
-        {
-            try
-            {
-                backend_->shutdown();
-            }
-            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-            {
-            }
-        }
+            ATV::detail::cleanup("cuda::vib::Hessian", [&] { backend_->shutdown(); });
         built_plugins_.clear();
         pass_->ws = nullptr;
         throw;

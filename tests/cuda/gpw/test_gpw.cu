@@ -13,11 +13,13 @@
 #include "atomiverse/cuda/gpw/gpw.cuh"
 #include "atomiverse/cuda/gpw/internal/gpw_access.cuh"
 
+#include <cmath>
 #include <exception>
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include <xtensor/containers/xarray.hpp>
@@ -262,6 +264,55 @@ TEST(GpwDft, RunRejectsUnsupportedScfExtensionsBeforeDispatch)
 }
 
 // ── forces ─────────────────────────────────────────────────────────────────
+
+/// Derivatives that the CPU assembles from the state of the device SCF agree
+/// with those of the CPU method at the same state. The loose tolerances accept
+/// an early iterate, the same one on both.
+TEST(GpwDft, HostAssembledForcesAndStressMatchCpu)
+{
+    using namespace ATV;
+    const auto method = [](auto type, bool uks, bool k_mesh) {
+        typename decltype(type)::type m{{{molrs::Element::H, GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
+                                          GthPotential(molrs::Element::H, "GTH-PADE-q1")}},
+                                        80.0,
+                                        XCType::PADE};
+        if (uks)
+            m.set_spin(2, 0);
+        if (k_mesh)
+            m.set_k_points(electronic::MonkhorstPack{{2, 1, 1}, false, false});
+        m.set_convergence(1e3, 1e3);
+        return m;
+    };
+    cpu::Frame geometry = h2_frame();
+    geometry.span(kAtom_y)[1] += 0.2;
+    geometry.span(kAtom_z)[0] -= 0.1;
+    for (const auto& [uks, k_mesh] : {std::pair{true, false}, {false, true}, {true, true}})
+    {
+        SCOPED_TRACE(::testing::Message() << "uks " << uks << ", k mesh " << k_mesh);
+        cpu::Frame on_cpu = geometry;
+        cpu::Frame on_device = geometry;
+        auto host = method(std::type_identity<cpu::gpw::GpwDft>{}, uks, k_mesh);
+        auto device = method(std::type_identity<cuda::gpw::GpwDft>{}, uks, k_mesh);
+        host.build(on_cpu);
+        device.build(on_device);
+        host.calc_forces(on_cpu);
+        device.calc_forces(on_device);
+        EXPECT_EQ(device.last_result().iters, host.last_result().iters);
+        EXPECT_NEAR(on_device.meta.get(kEnergy), on_cpu.meta.get(kEnergy), 1e-9);
+        for (int i = 0; i < 2; ++i)
+        {
+            EXPECT_GT(std::abs(on_cpu.span(kAtom_fx)[i]), 1.0);
+            EXPECT_NEAR(on_device.span(kAtom_fx)[i], on_cpu.span(kAtom_fx)[i], 1e-8);
+            EXPECT_NEAR(on_device.span(kAtom_fy)[i], on_cpu.span(kAtom_fy)[i], 1e-8);
+            EXPECT_NEAR(on_device.span(kAtom_fz)[i], on_cpu.span(kAtom_fz)[i], 1e-8);
+        }
+        const auto expected = host.calc_stress(on_cpu);
+        const auto stress = device.calc_stress(on_device);
+        EXPECT_GT(std::abs(expected[0]), 1e-2);
+        for (int k = 0; k < 6; ++k)
+            EXPECT_NEAR(stress[k], expected[k], 1e-10) << "component " << k;
+    }
+}
 
 TEST(GpwDft, ForcesRejectsUnbuiltMethod)
 {

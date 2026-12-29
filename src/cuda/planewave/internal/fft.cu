@@ -3,6 +3,7 @@
 ///        Built only with ATV_BUILD_PW && ATV_BUILD_CUDA.
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/fft.cuh"
 #include <stdexcept>
 #include <string>
@@ -24,8 +25,7 @@ void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
     {
-        throw std::runtime_error(std::string("cuda::pw FFTPlan3D: ") + what + " failed (" + cudaGetErrorString(e) +
-                                 ")");
+        cuda::throw_error(e, std::string("cuda::pw FFTPlan3D: ") + what + " failed");
     }
 }
 } // namespace

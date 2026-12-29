@@ -14,6 +14,7 @@ import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from _precision import narrowed
 from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_MD")
@@ -101,6 +102,11 @@ def _run(device: str) -> molpy.Frame:
 
 @needs_cuda
 def test_shake_with_species_csvr_matches_the_cpu() -> None:
+    if narrowed("cuda", "integration"):
+        # FP32 positions cannot meet a constraint tolerance of 1e-8.
+        with pytest.raises(ValueError, match="tolerance is below the integration precision floor"):
+            _run("cuda")
+        return
     cpu, cuda = _run("cpu"), _run("cuda")
     np.testing.assert_allclose(_bond_lengths(cuda), _BOND, rtol=0, atol=1e-6)
     np.testing.assert_allclose(cuda.meta["kinetic"], cpu.meta["kinetic"], rtol=1e-6)

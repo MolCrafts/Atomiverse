@@ -15,47 +15,26 @@
 
 #include "atomiverse/cpu/io/frame_writer.h"
 #include "atomiverse/molpy.hpp"
+#include "cpu/record/mrec_helpers.h"
 #include "rust/cxx.h"
-
-namespace
-{
-
-std::string tmp_path(const char* name) { return (std::filesystem::temp_directory_path() / name).string(); }
-
-void remove_path(const std::string& path)
-{
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
-}
-
-/// A fresh `*.mrec` path: removes whatever a previous run left there.
-std::string tmp_mrec(const char* name)
-{
-    auto p = std::filesystem::temp_directory_path() / name;
-    std::error_code ec;
-    std::filesystem::remove_all(p, ec);
-    return p.string();
-}
-
-} // namespace
 
 // ── write_xyz_frame ────────────────────────────────────────────────────────
 
 TEST(FrameWriter, WriteXyzFrameCreatesFile)
 {
-    const std::string path = tmp_path("atv_molpy_cpu_write_xyz.xyz");
-    remove_path(path);
+    const std::string path = atv_test::fresh_tmp_store("atv_molpy_cpu_write_xyz.xyz");
+    atv_test::remove_store(path);
     const std::array<double, 9> box = {10, 0, 0, 0, 10, 0, 0, 0, 10};
     ATV::cpu::write_xyz_frame(path, {1}, {0.0}, {0.0}, {0.0}, box,
                               /*append=*/false);
     EXPECT_TRUE(std::filesystem::exists(path));
-    remove_path(path);
+    atv_test::remove_store(path);
 }
 
 TEST(FrameWriter, WriteXyzFrameRejectsAtomicNumberWithoutSymbol)
 {
-    const std::string path = tmp_path("atv_molpy_cpu_write_xyz_bad.xyz");
-    remove_path(path);
+    const std::string path = atv_test::fresh_tmp_store("atv_molpy_cpu_write_xyz_bad.xyz");
+    atv_test::remove_store(path);
     const std::array<double, 9> box = {10, 0, 0, 0, 10, 0, 0, 0, 10};
     // kAtom_atomic_number carries Z: a negative value has no atomic-number spelling
     // and is refused before it crosses; Z > 118 is molpy's refusal.
@@ -64,7 +43,7 @@ TEST(FrameWriter, WriteXyzFrameRejectsAtomicNumberWithoutSymbol)
                  std::invalid_argument);
     EXPECT_THROW(ATV::cpu::write_xyz_frame(path, {119}, {0.0}, {0.0}, {0.0}, box, /*append=*/false),
                  std::runtime_error);
-    remove_path(path);
+    atv_test::remove_store(path);
 }
 
 // ── write_mrec_frame ───────────────────────────────────────────────────────
@@ -74,7 +53,7 @@ TEST(FrameWriter, WriteXyzFrameRejectsAtomicNumberWithoutSymbol)
 
 TEST(FrameWriter, WriteMrecFrameReplacesRecordWithItsFields)
 {
-    const std::string path = tmp_mrec("atv_cpu_write_mrec_frame.mrec");
+    const std::string path = atv_test::fresh_tmp_store("atv_cpu_write_mrec_frame.mrec");
     const std::array<double, 9> box = {5, 0, 0, 0, 5, 0, 0, 0, 5};
     ATV::cpu::write_mrec_frame(path, {8, 1}, {0.0, 1.0}, {0.5, 0.25}, {0.0, -1.0}, box, {"q", "w"},
                                {-0.8, 0.4, 1.0, 2.0});
@@ -97,7 +76,7 @@ TEST(FrameWriter, WriteMrecFrameReplacesRecordWithItsFields)
 
 TEST(FrameWriter, WriteMrecFrameRejectsMalformedInput)
 {
-    const std::string path = tmp_mrec("atv_cpu_write_mrec_frame_bad.mrec");
+    const std::string path = atv_test::fresh_tmp_store("atv_cpu_write_mrec_frame_bad.mrec");
     const std::array<double, 9> box = {5, 0, 0, 0, 5, 0, 0, 0, 5};
     // A field_data length other than n_fields x n_atoms.
     EXPECT_THROW(ATV::cpu::write_mrec_frame(path, {8, 1}, {0.0, 1.0}, {0.0, 0.0}, {0.0, 0.0}, box, {"q"}, {1.0}),

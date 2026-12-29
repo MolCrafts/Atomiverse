@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 /// @file cuda/scf/krhf.cu
 /// @brief Device SCF step for cuda::scf::KRHF.
 ///
@@ -59,7 +60,7 @@ struct Z
 void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
-        throw std::runtime_error(std::string("cuda::scf::KRHF: ") + what + ": " + cudaGetErrorString(e));
+        cuda::throw_error(e, std::string("cuda::scf::KRHF: ") + what);
 }
 
 void check_sol(cusolverStatus_t s, const char* what)

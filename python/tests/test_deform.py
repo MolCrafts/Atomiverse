@@ -4,6 +4,7 @@ import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from _precision import tolerance
 
 skip_module_unless("ATV_BUILD_MD")
 
@@ -56,7 +57,9 @@ def test_set_deform_preserves_fractional_positions(device, mode, axis, rate, til
             np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=0)
             order = np.argsort(sample["atoms"]["tag"])
             xyz = np.stack([sample["atoms"][k] for k in "xyz"])[:, order]
-            np.testing.assert_allclose(np.linalg.solve(actual, xyz), fractional, rtol=1e-12)
+            # A step rounds the remapped position once, a fraction of the cell.
+            atol = tolerance(device, 0.0, elapsed + 1, "integration")
+            np.testing.assert_allclose(np.linalg.solve(actual, xyz), fractional, rtol=1e-12, atol=atol)
 
 
 @pytest.mark.parametrize(
@@ -134,7 +137,11 @@ def test_set_deform_returns_requested_virial_after_compression(device, tmp_path,
     # Initially outside the cutoff, the pair contributes only after remap.
     # Drift must precede deformation so the displacement scales too.
     distance = (2.6 + vx * 0.1) * 0.9
-    np.testing.assert_allclose(np.ptp(frame["atoms"]["x"]), distance, rtol=1e-12)
+    largest = np.max(frame["atoms"]["x"])
+    atol = tolerance(device, 0.0, 2 * largest, "integration")
+    np.testing.assert_allclose(np.ptp(frame["atoms"]["x"]), distance, rtol=1e-12, atol=atol)
     inv6 = distance**-6
     xx = 24 * inv6 * (2 * inv6 - 1)
-    np.testing.assert_allclose(frame.meta["stress"], [xx, 0, 0, 0, 0, 0], rtol=1e-9, atol=1e-12)
+    # A coordinate rounding enters the twelfth power of 1 / distance.
+    atol = tolerance(device, 1e-12, 24 * inv6 * (2 * inv6 + 1) * 12 * largest / distance)
+    np.testing.assert_allclose(frame.meta["stress"], [xx, 0, 0, 0, 0, 0], rtol=1e-9, atol=atol)

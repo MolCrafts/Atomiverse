@@ -42,7 +42,7 @@ cpu::Frame pressure_input()
 // lab-frame kinetic tensor through the shared row formula.
 TEST(PressureSeries, ConsumeWritesStateAfterEachRowStep)
 {
-    const std::string path = fresh_tmp("atv_cuda_pressure_series.dat");
+    const std::string path = atv_test::fresh_tmp_store("atv_cuda_pressure_series.dat");
     {
         cpu::Frame frame = pressure_input();
         cuda::md::MD sim;
@@ -102,5 +102,5 @@ TEST(PressureSeries, ConsumeWritesStateAfterEachRowStep)
         }
         previous = want.minus_p_star[0];
     }
-    remove_file(path);
+    atv_test::remove_store(path);
 }

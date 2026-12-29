@@ -4,6 +4,7 @@ import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from _precision import tolerance
 
 skip_module_unless("ATV_BUILD_MINIMIZER")
 
@@ -43,10 +44,15 @@ def test_step_scales_by_mass_and_clips_each_vector(device, cap, fractions):
     expected[1:] -= np.outer(fractions, [3.0, 4.0, 0.0])
     force = expected[0] - expected
     force[0] = -force[1:].sum(axis=0)
+    # A step rounds the force and its share of the step length; the position
+    # reaches 6. The force follows from the moved position, K = 0.5 twice.
+    largest = np.abs(force).max()
+    x_bound = max(1e-12, tolerance(device, 0.0, 2 * largest) + tolerance(device, 0.0, 6.0, "integration"))
+    f_bound = max(1e-12, x_bound + tolerance(device, 0.0, 6.0 + largest))
     out = frame["atoms"]
     for i, axis in enumerate("xyz"):
-        np.testing.assert_allclose(out[axis], expected[:, i], atol=1e-12, rtol=0)
-        np.testing.assert_allclose(out["f" + axis], force[:, i], atol=1e-12, rtol=0)
+        np.testing.assert_allclose(out[axis], expected[:, i], atol=x_bound, rtol=0)
+        np.testing.assert_allclose(out["f" + axis], force[:, i], atol=f_bound, rtol=0)
         np.testing.assert_array_equal(out["v" + axis], np.arange(3))
     np.testing.assert_array_equal(out["fixed"], [1, 0, 0])
     np.testing.assert_array_equal(out["mass"], [0, 1, 4])

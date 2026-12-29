@@ -5,6 +5,7 @@
 /// loops are device kernels — no host loops over grid points.
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/gpw/internal/poisson_fft.cuh"
 #include "grid_energy.cuh"
 
@@ -37,8 +38,7 @@ void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
     {
-        throw std::runtime_error(std::string("cuda::gpw PoissonFftDevice: ") + what + " failed (" +
-                                 cudaGetErrorString(e) + ")");
+        cuda::throw_error(e, std::string("cuda::gpw PoissonFftDevice: ") + what + " failed");
     }
 }
 

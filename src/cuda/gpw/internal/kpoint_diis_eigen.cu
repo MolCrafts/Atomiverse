@@ -2,6 +2,7 @@
 /// @brief Device multi-k Pulay DIIS + cuSOLVER complex Hermitian eigen.
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_diis_eigen.cuh"
 
 #include "atomiverse/cuda/device/launch.cuh"
@@ -29,7 +30,7 @@ using Cplx = std::complex<double>;
 void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
-        throw std::runtime_error(std::string("KpointDiisEigenDevice: ") + what + ": " + cudaGetErrorString(e));
+        cuda::throw_error(e, std::string("KpointDiisEigenDevice: ") + what);
 }
 
 void check_cublas(cublasStatus_t s, const char* what)

@@ -28,6 +28,7 @@
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
 #include "atomiverse/cuda/planewave/internal/ts_dispersion.cuh"
 
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/planewave/internal/grid_map.cuh"
@@ -701,14 +702,8 @@ void DeviceDensity::free_all()
     if (stream_)
     {
         cudaStreamSynchronize(stream_);
-        try
-        {
-            fft_.set_stream(nullptr);
-            xc_fft_.set_stream(nullptr);
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): the plans go away right after
-        {
-        }
+        ATV::detail::cleanup("cuda::pw::DeviceDensity", [&] { fft_.set_stream(nullptr); });
+        ATV::detail::cleanup("cuda::pw::DeviceDensity", [&] { xc_fft_.set_stream(nullptr); });
     }
     device_free(d_h_);
     device_free(d_k_);

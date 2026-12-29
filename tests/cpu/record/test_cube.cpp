@@ -19,6 +19,7 @@
 #include "atomiverse/cpu/observe/density.h"
 #include "atomiverse/cpu/record/cube.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "cpu/record/mrec_helpers.h"
 
 using namespace ATV;
 
@@ -29,11 +30,7 @@ namespace
 struct CubeFile
 {
     std::filesystem::path path;
-    explicit CubeFile(const char* stem) : path(std::filesystem::temp_directory_path() / (std::string(stem) + ".cube"))
-    {
-        std::error_code ec;
-        std::filesystem::remove(path, ec);
-    }
+    explicit CubeFile(const char* stem) : path(atv_test::fresh_tmp_store((std::string(stem) + ".cube").c_str())) {}
     CubeFile(const CubeFile&) = delete;
     CubeFile& operator=(const CubeFile&) = delete;
     ~CubeFile()

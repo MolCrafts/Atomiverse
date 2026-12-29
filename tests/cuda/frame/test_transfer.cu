@@ -78,6 +78,28 @@ TEST(Transfer, ToCpuRestoresPositionsCopiedByToCuda)
     cuda::destroy(d_frame);
 }
 
+// A copy from pageable host memory may return before its last bytes reach the
+// device. The solvers read a fresh Frame on their own non-blocking streams,
+// which do not wait for the default stream that carried the upload.
+TEST(Transfer, ToCudaFinishesItsUploadsBeforeReturning)
+{
+    cudaStream_t stream = nullptr;
+    ASSERT_EQ(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking), cudaSuccess);
+    int stale = 0;
+    for (int trial = 0; trial < 2000; ++trial)
+    {
+        const double edge = 10.0 + trial;
+        auto resident = cpu::to_cuda(make_frame(1, edge));
+        cuda::geom_t cell[9];
+        ASSERT_EQ(cudaMemcpyAsync(cell, resident.box, sizeof(cell), cudaMemcpyDeviceToHost, stream), cudaSuccess);
+        ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        stale += static_cast<int>(cell[0] != edge || cell[4] != edge || cell[8] != edge);
+        cuda::destroy(resident);
+    }
+    EXPECT_EQ(stale, 0);
+    EXPECT_EQ(cudaStreamDestroy(stream), cudaSuccess);
+}
+
 TEST(Transfer, ToCpuWithoutForcesKeepsHostForces)
 {
     cpu::Frame frame(1);
@@ -95,6 +117,35 @@ TEST(Transfer, ToCpuWithoutForcesKeepsHostForces)
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fy)[0], -2.5);
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fz)[0], 5.0);
     cuda::destroy(resident);
+}
+
+// Positions, velocities and charges may be FP32 on the device. A run must not
+// hand back the rounded value of an input that it only read.
+TEST(Transfer, ToCpuKeepsInputsTheDeviceStillHoldsUnchanged)
+{
+    cpu::Frame frame = make_frame(2, 20.0);
+    const double given[] = {1.0 / 3.0, 0.4}; // neither is an FP32 number
+    for (const auto& key : {kAtom_x, kAtom_vx, kAtom_charge})
+    {
+        frame.span(key)[0] = given[0];
+        frame.span(key)[1] = given[1];
+    }
+    cuda::Frame device = cpu::to_cuda(frame);
+    const auto moved = static_cast<cuda::pos_t>(5.5);
+    const auto kicked = static_cast<cuda::mixed_t>(-2.5);
+    const auto charged = static_cast<cuda::force_t>(0.25);
+    ATV_CUDA_CHECK(cudaMemcpy(device.atoms.x + 1, &moved, sizeof(moved), cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(device.atoms.vx + 1, &kicked, sizeof(kicked), cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(device.atoms.charge + 1, &charged, sizeof(charged), cudaMemcpyHostToDevice));
+    cuda::to_cpu(device, frame);
+    EXPECT_EQ(frame.span(kAtom_x)[0], given[0]);
+    EXPECT_EQ(frame.span(kAtom_vx)[0], given[0]);
+    EXPECT_EQ(frame.span(kAtom_charge)[0], given[0]);
+    // Mixed precision keeps the uploaded FP32 remainder of 0.4 beside 5.5.
+    EXPECT_NEAR(frame.span(kAtom_x)[1], 5.5, 1e-7);
+    EXPECT_EQ(frame.span(kAtom_vx)[1], -2.5);
+    EXPECT_EQ(frame.span(kAtom_charge)[1], 0.25);
+    cuda::destroy(device);
 }
 
 TEST(Transfer, ToCpuLeavesColumnsTheCallerDidNotGiveUnset)
