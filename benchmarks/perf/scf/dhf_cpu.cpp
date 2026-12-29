@@ -23,7 +23,8 @@ ATV_PERF_CASE(s, {"scf.dhf-cpu",
         for (int i = 0; i < 2 * count; ++i)
         {
             frame.span(ATV::kAtom_atomic_number)[i] = i % 2 ? 1 : 17;
-            frame.span(ATV::kAtom_x)[i] = 4. * static_cast<double>(i / 2);
+            const int molecule = i / 2;
+            frame.span(ATV::kAtom_x)[i] = 4. * molecule;
             frame.span(ATV::kAtom_y)[i] = 0.;
             frame.span(ATV::kAtom_z)[i] = i % 2 ? 1.2746 : 0.;
         }
