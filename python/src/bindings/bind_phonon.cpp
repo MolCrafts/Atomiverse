@@ -187,11 +187,11 @@ void bind_phonon(nb::module_& m)
                 auto frame = cpu::from_molpy_for_run(*ref, "metal");
                 if (frame.nlocal() != result.n_unit)
                     throw std::invalid_argument("unit atom count must match PhononResult.n_unit");
-                const auto& snapshot = path;
                 nb::gil_scoped_release release;
-                return snapshot.compute(result.hessian, frame, result.na, result.nb, result.nc);
+                return path.compute(result.hessian, frame, result.na, result.nb, result.nc, result.acoustic_sum_rule);
             },
             nb::arg("result"), nb::arg("unit"),
             "Return PhononDispersionResult using the original unit frame and "
-            "atom order.");
+            "atom order. Projected results average equivalent cell origins before "
+            "interpolation. Raw results use only the home cell.");
 }

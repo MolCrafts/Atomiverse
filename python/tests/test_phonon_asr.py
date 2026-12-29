@@ -108,6 +108,50 @@ def test_run_from_cartesian_ring(options):
         assert abs(bands.frequencies_cm[1, 0] ** 2 / FACTOR**2 - RAW[1, 0]) > 0.01
 
 
+def test_run_from_cartesian_centers_dense_periodic_curvature():
+    # For each axis P vvᵀ P = (Pv)(Pv)ᵀ, with Pv alternating between ±0.15.
+    v = np.tile([1.0, 0.7], 256)
+    raw = np.kron(np.outer(v, v), np.eye(3))
+    driver = atv.vibration.Phonon(4, 8, 8, acoustic_sum_rule=True)
+    h = driver.run_from_cartesian(unit_cell(), raw).hessian
+    np.testing.assert_array_equal(h, h.T)
+    assert abs(h.reshape(1536, 512, 3).sum(axis=1)).max() <= 1e-12 * abs(raw).max()
+    np.testing.assert_allclose(h[0, ::3], np.tile([0.0225, -0.0225], 256), rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize("site", [0, 6])
+def test_compute_averages_projected_origins(site):
+    unit = unit_cell()
+    h = ring([4, -2, 0, -2])
+    h[site, site] += 0.5
+    path = atv.vibration.PhononDispersion()
+    path.set_qfrac([[q, 0, 0] for q in (0, 0.25, 0.5)])
+    result = atv.vibration.Phonon(na=2, acoustic_sum_rule=True).run_from_cartesian(unit, h)
+    w = path.compute(result, unit).frequencies_cm
+    roots = w * abs(w) / FACTOR**2
+    np.testing.assert_allclose(roots[0, :3], 0, atol=ZERO)
+
+    # The x perturbation is 0.5 uuᵀ with u=(3,-1,-1,-1)/4 up to translation.
+    # Averaging its two origins adds 1/16 to the Γ spring and 1/4 to C at X.
+    # At q=1/4 the same-species intercell terms vanish and |C_CS|²=2(2+1/32)².
+    mc, ms = MASS[0], MASS[3]
+    inv_mass = 1 / mc + 1 / ms
+    np.testing.assert_allclose(roots[0, 3:], np.array([4, 4, 4.0625]) * inv_mass, rtol=1e-8, atol=0)
+    a, b = 4.15625 / mc, 4.03125 / ms
+    split = math.hypot((a - b) / 2, math.sqrt(2 / (mc * ms)) * 2.03125)
+    mid = (a + b) / 2
+    half = 2 * inv_mass
+    gap = math.hypot(2 / mc - 2 / ms, math.sqrt(8 / (mc * ms)))
+    expected = sorted([half - gap, half + gap] * 2 + [mid - split, mid + split])
+    np.testing.assert_allclose(roots[1], expected, rtol=1e-8, atol=0)
+    np.testing.assert_allclose(roots[2], [4 / ms] * 3 + [4 / mc] * 2 + [4.25 / mc], rtol=1e-8, atol=0)
+
+    # Raw interpolation samples only the home cell, even for inequivalent origins.
+    raw = atv.vibration.Phonon(na=2).run_from_cartesian(unit, h)
+    x = path.compute(raw, unit).frequencies_cm[2, -1]
+    assert x**2 / FACTOR**2 == pytest.approx((4.5 if site == 0 else 4) / mc, rel=1e-8)
+
+
 def test_run_from_cartesian_preserves_compliant_ifcs():
     driver = atv.vibration.Phonon(na=2, acoustic_sum_rule=True)
     exact = ring([4, -2, 0, -2])

@@ -60,14 +60,9 @@ PhononResult Phonon::run_from_cartesian(const cpu::Frame& unit, xt::xtensor<doub
 
 PhononResult Phonon::publish(HessianWorkspace& ws, int n_unit)
 {
-    last_result_ = PhononResult{std::move(ws.frequencies),
-                                std::move(ws.hessian),
-                                std::move(ws.normal_modes),
-                                ws.n_atoms,
-                                n_unit,
-                                na_,
-                                nb_,
-                                nc_};
+    last_result_ = PhononResult{
+        std::move(ws.frequencies), std::move(ws.hessian), std::move(ws.normal_modes), ws.n_atoms, n_unit, na_, nb_, nc_,
+        acoustic_sum_rule_};
     return last_result_;
 }
 

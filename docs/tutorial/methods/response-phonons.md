@@ -112,7 +112,7 @@ projection zeros just the corresponding rows and columns. This gives the
 smallest Frobenius change to the symmetric input. The implementation uses
 block means \(R_i=\sum_j\Phi_{ij}/N\) and \(G=\sum_i R_i/N\) to evaluate
 \(\Phi'_{ij}=\Phi_{ij}-R_i-R_j^\top+G\) in \(O(N^2)\) work with \(O(N)\)
-scratch space.
+scratch space. Compensated summation limits roundoff in both means.
 
 The driver applies this once after symmetrization and before mass weighting.
 The mass-weighted null vectors are \(M^{1/2}T\). Roundoff can give small
@@ -120,6 +120,17 @@ signed wavenumbers at Γ. The returned `hessian` contains the corrected IFCs
 used for both Γ and dispersion, so the correction can also affect off-grid
 points. In the ring above, the lower branch at \(q_x=1/4\) moves from
 147.3072 to 133.9765 cm⁻¹.
+
+For projected results, `path.compute(result, unit)` averages equivalent
+cell origins before evaluating any q point. For each relative cell \(R\)
+it uses \(\sum_S \Phi'(S,S+R)/N_\mathrm{cells}\), with cell indices wrapped
+periodically. At Γ the sum over \(R\) includes every pair of cells, so the
+matrix remains symmetric and a uniform translation still costs zero energy
+even if the input varies slightly between cells. This step takes O(N²) work once per path. It leaves the
+returned supercell matrix and modes unchanged. Raw results use only the
+home-cell rows. In C++, pass `result.acoustic_sum_rule` as the final argument
+of `path.compute(result.hessian, unit, result.na, result.nb, result.nc,
+result.acoustic_sum_rule)` to select the same behavior.
 
 The archived Si cases and the analytic chain derivation are in
 [`response/phonons/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/phonons/REFERENCE.md).

@@ -96,7 +96,7 @@ ATV_PERF_CASE(s, {"vibration.phonon-dispersion-cpu",
     }
     path.set_qfrac(std::move(points));
     PhononDispersionResult bands;
-    auto compute = [&] { bands = path.compute(h, unit, side, side, side); };
+    auto compute = [&] { bands = path.compute(h, unit, side, side, side, /*average_origins=*/true); };
     s.warmup(compute);
     s.measure(101, "q", compute);
     const double factor = nist::au2wavenumber() * std::sqrt(nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2);

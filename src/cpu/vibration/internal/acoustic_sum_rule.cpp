@@ -21,21 +21,31 @@ void AcousticSumRule::project(xt::xtensor<double, 2>& h, double* means)
 {
     const auto dim = h.shape(0);
     const double scale = 3.0 / static_cast<double>(dim);
+    // Kahan summation at both levels. A bias in either mean is repeated
+    // across every site when taking the residual of a projected row.
+    auto accumulate = [](double& sum, double& error, double term) {
+        const double adjusted = term - error;
+        const double next = sum + adjusted;
+        error = (next - sum) - adjusted;
+        sum = next;
+    };
     std::array<double, 9> grand{};
+    std::array<double, 9> grand_error{};
     for (std::size_t i = 0; i < dim; ++i)
     {
         const double* row = h.data() + i * dim;
         std::array<double, 3> sum{};
+        std::array<double, 3> error{};
         for (std::size_t j = 0; j < dim; j += 3)
         {
-            sum[0] += row[j];
-            sum[1] += row[j + 1];
-            sum[2] += row[j + 2];
+            for (std::size_t b = 0; b < 3; ++b)
+                accumulate(sum[b], error[b], row[j + b]);
         }
         for (std::size_t b = 0; b < 3; ++b)
         {
             means[3 * i + b] = sum[b] * scale;
-            grand[3 * (i % 3) + b] += means[3 * i + b];
+            const auto index = 3 * (i % 3) + b;
+            accumulate(grand[index], grand_error[index], means[3 * i + b]);
         }
     }
     for (std::size_t a = 0; a < 3; ++a)

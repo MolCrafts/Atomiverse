@@ -2235,7 +2235,9 @@ Order both axes by repeat indices a, b, c, unit atom, then xyz.
 Set `acoustic_sum_rule=True` at construction to project out uniform
 translations before mass weighting. Both calls retain all modes and
 return the corrected Cartesian matrix as `result.hessian`.
-`PhononDispersion.compute(result, frame)` uses that matrix at every q.
+`PhononDispersion.compute(result, frame)` averages equivalent cell origins
+before interpolation when projection is enabled. The raw path uses only the
+home cell.
 See the [worked examples](../tutorial/methods/response-phonons.md#crystal-phonons-in-python).
 
 ## Monte Carlo: NVT, NPT and μVT
