@@ -101,6 +101,30 @@ TEST_F(AngleMWLC, LaunchStraightHasZeroEnergyAndForceForStrongMelting)
     EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], 0);
 }
 
+TEST_F(AngleMWLC, LaunchMatchesTwoStateSumAtPopulationBoundaries)
+{
+    // At a right angle s = 1. Swap the two levels and compare with the
+    // Boltzmann sum and its exact derivative on both sides of each boundary.
+    for (double gap : {0., 0.03125, 0.09375, 0.7, 3.4, 15.25, 37.99, 38., 40., 700.})
+    {
+        for (bool swap : {false, true})
+        {
+            const double k1 = swap ? gap : 0.;
+            const double k2 = swap ? 0. : gap;
+            cpu::AngleMWLC angle({k1}, {k2}, {0.}, {1.});
+            f.meta.get(kEnergy) = f.meta.get(kEnergyAngle) = 0;
+            f.meta.get(kStress).fill(0);
+            angle.build({ctx, f});
+            angle.launch({ctx, f, 0, 0, false, true});
+            const double z = std::exp(-gap);
+            EXPECT_NEAR(f.meta.get(kEnergyAngle), -std::log((1 + z) / 2), 1e-14);
+            const double slope = gap * z / (1 + z);
+            EXPECT_NEAR(-f.meta.get(kStress)[3], slope, 1e-14 * slope);
+            angle.destroy({ctx, f});
+        }
+    }
+}
+
 TEST_F(AngleMWLC, BuildRebindsThermalEnergy)
 {
     // At s=1, K1=ln 2 and a flat melted state give intact probability
