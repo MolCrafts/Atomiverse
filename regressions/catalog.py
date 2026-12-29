@@ -282,6 +282,21 @@ def _gpw(dispersion=None):
     return method
 
 
+def switching_work(frame, _want):
+    """At fixed geometry U(0) = 0, so work and the final potential share all derivatives."""
+    window = atv.perturbation.SoftCorePerturbation(
+        atv.potentials.pair.LJSoft(0.0104, 3.4, _SOFT_CUT, p=1),
+        atv.neighbor.NeighborList(_SOFT_CUT, 0.3),
+        units="metal",
+    )
+    frames = (frame.copy(), frame.copy(), frame)
+    for step, snapshot in enumerate(frames):
+        snapshot.meta["trajectory_id"] = "frozen"
+        snapshot.meta["step"] = step
+    result = window.switching_work(frames, (0, 0.125, 0.125, 0.5))
+    frame.meta["energy"] = result.total_work
+
+
 # The minimum of the pair energy at half coupling: a pair that crosses the cutoff there feels no force.
 _SOFT_CUT = 1.75 ** (1 / 6) * 3.4
 # J. Tersoff, Phys. Rev. B 38, 9902 (1988), the set Si(C).
@@ -311,6 +326,7 @@ METHODS = [
     ), _ISOLATED, _PAIRS),
     Method("tersoff", silicon, classical(3.2, lambda: atv.potentials.Tersoff(_TERSOFF, {14: "Si"})), _CRYSTAL, _PAIRS),
     Method("soft-core", argon, classical(_SOFT_CUT, lambda: atv.potentials.pair.LJSoft(0.0104, 3.4, _SOFT_CUT, lambda_=0.5)), _CRYSTAL, _PAIRS),
+    Method("switching-work", argon, switching_work, _CRYSTAL, _PAIRS),
     *(
         Method(name, argon, classical(8.5, term), _CRYSTAL, _PAIRS)
         for name, term in {

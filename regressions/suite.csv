@@ -43,6 +43,7 @@ potentials.pppm,force-fields/pppm-hockney-eastwood-ik
 potentials.sdk,force-fields/sdk-9-6-lj-spica-lj9_6
 potentials.soft-core,force-fields/soft-core-lj-coulomb
 potentials.sw,force-fields/stillinger-weber
+potentials.switching-work,sampling/nonequilibrium-switching-work
 potentials.tersoff,force-fields/tersoff
 potentials.tip4p,force-fields/implicit-tip4p-cutoff-lj-and-coulomb
 potentials.wca,force-fields/wca-yukawa

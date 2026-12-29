@@ -57,6 +57,13 @@ The *Gate* column lists the CMake options a case needs besides
 
 ### component
 
+For 100 soft-core switches, time `window.switching_work(frames, [(i/100)**2 for i in range(101)])`
+with `time.perf_counter` on 100 prelabelled copies of `argon(37).frame()`
+(50,653 atoms at 0.02071 Å⁻³). Use metal units, `LJSoft(0.0104, 3.4, 8.5)`
+and `NeighborList(8.5, 0.3)`. One thread on AMD EPYC 9655 took 3.010 s
+(best of five after one warm-up). The fixed-coordinate reference is the
+closed-form endpoint difference, with no separate program to time.
+
 One component timed inside a stock driver, one row of
 [`components/catalog.h`](components/catalog.h) each; the row builds
 `component.<name>-cpu` and `component.<name>-cuda`. The time of a sample is the
