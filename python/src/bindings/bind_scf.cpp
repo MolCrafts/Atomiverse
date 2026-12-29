@@ -1008,8 +1008,8 @@ void bind_scf(nb::module_& m)
                                     "Excitations in ascending energy order. Array properties return "
                                     "independent float64 copies.")
         .def_ro("channel", &ExcitedStatesResult::channel,
-                "Closed-shell spin channel. For unrestricted response, singlet "
-                "is a placeholder and does not imply spin purity.")
+                "For unrestricted response, singlet labels spin conservation and triplet labels "
+                "dark spin flips. Neither specifies spin purity or flip direction.")
         .def_ro("tda", &ExcitedStatesResult::tda, "Whether the Tamm-Dancoff approximation was used.")
         .def_ro("alda", &ExcitedStatesResult::alda, "Whether the ALDA kernel was applied.")
         .def_prop_ro(
@@ -1533,6 +1533,23 @@ void bind_scf(nb::module_& m)
              "Return the lowest n_states roots above 0.001 Ha as an "
              "ExcitedStatesResult. Dense limit of 512 singles across both "
              "spins.");
+
+    using SfTDA = ATV::cpu::scf::SfTDA<UHF>;
+    nb::class_<SfTDA>(m, "SfTDA", "Majority-to-minority spin-flip CIS on a retained, converged UHF reference.")
+        .def(
+            "__init__", [](SfTDA* self, const MethodHandle<UHF>& mf) { new (self) SfTDA(mf.method); }, nb::arg("mf"),
+            nb::keep_alive<1, 2>())
+        .def("solve", &SfTDA::solve, nb::arg("n_states"), nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest signed energies in eV, including zero. Dense limit of 512 forward singles.");
+
+    using SfTDHF = ATV::cpu::scf::SfTDHF<UHF>;
+    nb::class_<SfTDHF>(m, "SfTDHF",
+                       "Spin-flip response with reverse amplitudes on a retained, converged UHF reference.")
+        .def(
+            "__init__", [](SfTDHF* self, const MethodHandle<UHF>& mf) { new (self) SfTDHF(mf.method); }, nb::arg("mf"),
+            nb::keep_alive<1, 2>())
+        .def("solve", &SfTDHF::solve, nb::arg("n_states"), nb::call_guard<nb::gil_scoped_release>(),
+             "Return positive, real, positive-norm forward poles in eV. Dense limit of 256 forward singles.");
 
     using ATV::cpu::scf::CCSDResult;
     using Uccsd = ATV::cpu::scf::CCSD<UHF>;

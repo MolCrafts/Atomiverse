@@ -164,6 +164,14 @@ Constructors
     Request 1 through the number of occupied–virtual pairs. The result uses
     the same units as CIS. An unstable channel raises ``RuntimeError``.
 
+``SfTDA(uhf).solve(n_states)`` / ``SfTDHF(uhf).solve(n_states)``
+    After ``uhf.calc_energy(frame)``, flip from majority to minority spin
+    (alpha to beta on ties). SfTDA keeps signed energies including zero.
+    SfTDHF couples reverse amplitudes and keeps positive real poles of
+    positive norm above 1e-8 Hartree. The retained reference must converge.
+    Both return ``ExcitedStatesResult`` with energies in eV. The triplet
+    tag indicates zero transition moments and strengths for either direction.
+
 ``Stability(rhf).run()``
     Read the latest converged RHF determinant. The returned ``StabilityResult``
     gives the lowest singlet and triplet roots in Hartree, stability flags
