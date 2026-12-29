@@ -301,36 +301,42 @@ void EwaldSum::structure_factor(const EwaldPhases& ph, const StorageReal* q, int
 {
     const int n_columns = static_cast<int>(columns_.size());
     const int team = column_team_(n);
+    // Reuse each atom block's z phases across adjacent columns before
+    // streaming the next block. Limit the tile to 16 columns (64 KiB of
+    // y phases at kBlock atoms) and retain enough work for dynamic pickup.
+    constexpr int max_tile = 16;
+    const int tile = std::clamp(n_columns / team / static_cast<int>(kMinColumnsPerThread), 1, max_tile);
 #pragma omp parallel for num_threads(team) if (team > 1) schedule(dynamic, 1)
-    for (int c = 0; c < n_columns; ++c)
+    for (int first = 0; first < n_columns; first += tile)
     {
-        const Column col = columns_[c];
-        for (int k = col.begin; k < col.end; ++k)
-        {
-            sr[k] = 0.0;
-            si[k] = 0.0;
-        }
+        const int last = std::min(first + tile, n_columns);
+        std::fill(sr + columns_[first].begin, sr + columns_[last - 1].end, 0.0);
+        std::fill(si + columns_[first].begin, si + columns_[last - 1].end, 0.0);
         alignas(64) double qr[kBlock];
         alignas(64) double qi[kBlock];
         for (int j0 = 0; j0 < n; j0 += kBlock)
         {
             const int jn = std::min(kBlock, n - j0);
-            column_phase(ph, col.mx, col.my, j0, jn, q, qr, qi);
-            for (int k = col.begin; k < col.end; ++k)
+            for (int c = first; c < last; ++c)
             {
-                const int mz = col.mz0 + (k - col.begin);
-                const double* __restrict cz = ph.cos_row(2, mz) + j0;
-                const double* __restrict sz = ph.sin_row(2, mz) + j0;
-                double re = 0.0;
-                double im = 0.0;
-#pragma omp simd reduction(+ : re, im)
-                for (int j = 0; j < jn; ++j)
+                const Column col = columns_[c];
+                column_phase(ph, col.mx, col.my, j0, jn, q, qr, qi);
+                for (int k = col.begin; k < col.end; ++k)
                 {
-                    re += qr[j] * cz[j] - qi[j] * sz[j];
-                    im += qr[j] * sz[j] + qi[j] * cz[j];
+                    const int mz = col.mz0 + (k - col.begin);
+                    const double* __restrict cz = ph.cos_row(2, mz) + j0;
+                    const double* __restrict sz = ph.sin_row(2, mz) + j0;
+                    double re = 0.0;
+                    double im = 0.0;
+#pragma omp simd reduction(+ : re, im)
+                    for (int j = 0; j < jn; ++j)
+                    {
+                        re += qr[j] * cz[j] - qi[j] * sz[j];
+                        im += qr[j] * sz[j] + qi[j] * cz[j];
+                    }
+                    sr[k] += re;
+                    si[k] += im;
                 }
-                sr[k] += re;
-                si[k] += im;
             }
         }
     }
