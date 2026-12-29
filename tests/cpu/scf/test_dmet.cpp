@@ -22,6 +22,7 @@ TEST(Dmet, SchmidtSpaceSeparatesCoreBathAndEmptyRows)
     EXPECT_DOUBLE_EQ(c(0, 2), 1);
     EXPECT_NEAR(std::abs(c(3, 3)), 1, 1e-14);
     for (int p = 0; p < 4; ++p)
+    {
         for (int r = 0; r < 4; ++r)
         {
             double overlap = 0;
@@ -29,6 +30,7 @@ TEST(Dmet, SchmidtSpaceSeparatesCoreBathAndEmptyRows)
                 overlap += c(i, p) * c(i, r);
             EXPECT_NEAR(overlap, p == r ? 1 : 0, 1e-14);
         }
+    }
 }
 
 TEST(Dmet, SchmidtSpaceThresholdsSquaredWeights)

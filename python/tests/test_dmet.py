@@ -125,3 +125,20 @@ def test_invalid_graph(edges):
 def test_invalid_parameters(t, u):
     with pytest.raises(ValueError, match="finite"):
         atv.scf.HubbardDMET(t, u)
+
+
+def test_interacting_chain_with_core_and_bath():
+    # Half-filled four-site open chain at t=1. The occupied projector
+    # (I - sign(h))/2 gives bath weights 4/5 and 1/5 on the opposite
+    # sublattice. The projected hopping magnitude is |h|_ii = (h²+I)_ii/sqrt(5).
+    # Bath double occupancy costs 17U/25 plus twice the core field 4U/25.
+    # Thus both ionic states cost U, and the covalent singlet costs 4U/25.
+    # Half the hopping energy plus U times the site double occupancy gives E_i.
+    frame = _frame(range(4), [1, 2, 4, 8], bonds=[(0, 1), (1, 2), (2, 3)])
+    u = 4
+    d = np.array([2, 3, 3, 2]) / np.sqrt(5)
+    gap = np.hypot(21 * u / 25, 4 * d)
+    ionic = (1 - 21 * u / (25 * gap)) / 2
+    shares = -4 * d**2 / gap + u * ionic / 2
+    result = atv.scf.HubbardDMET(1, u).calc_energy(frame)
+    _check(result, shares.sum(), shares, [1] * 4, [1] * 4)

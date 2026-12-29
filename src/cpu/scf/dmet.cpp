@@ -33,8 +33,10 @@ SchmidtSpace schmidt_space(const RealMatrix& occupied, std::span<const int> frag
         inside.at(row) = true;
     std::vector<int> environment;
     for (std::size_t i = 0; i < n; ++i)
+    {
         if (!inside[i])
             environment.push_back(static_cast<int>(i));
+    }
 
     // The squared singular values are per-spin occupations, in descending
     // order. The thin left vectors already have unit norm on the environment.
@@ -51,9 +53,13 @@ SchmidtSpace schmidt_space(const RealMatrix& occupied, std::span<const int> frag
         {
             const double weight = sigma * sigma;
             if (weight >= 1 - tau)
+            {
                 ++core;
+            }
             else if (weight > tau)
+            {
                 ++bath;
+            }
         }
     }
     const int size = static_cast<int>(fragment.size());
@@ -102,12 +108,14 @@ Impurity hubbard_impurity(const SchmidtSpace& space, const xt::xtensor<double, 2
         for (int k = 0; k < core; ++k)
             density += columns(i, k) * columns(i, k);
         for (int p = 0; p < active; ++p)
+        {
             for (int q = 0; q < active; ++q)
             {
                 const double pair = A(i, p) * A(i, q);
                 products(i, p * active + q) = pair;
                 model.effective(p, q) += u * density * pair;
             }
+        }
     }
     auto g = xt::linalg::dot(xt::transpose(products), products);
     g *= u;
@@ -127,8 +135,10 @@ Fragments fragments(const Frame& frame, std::span<const int> owners)
         throw std::invalid_argument(message);
     const auto masks = frame.span(kAtomGroupMask);
     for (int i = 0; i < frame.nlocal(); ++i)
+    {
         if (masks[i] <= 0 || !std::has_single_bit(static_cast<unsigned>(masks[i])))
             throw std::invalid_argument(message);
+    }
     Fragments groups;
     for (std::size_t p = 0; p < owners.size(); ++p)
         groups[masks[owners[p]]].push_back(static_cast<int>(p));
@@ -220,6 +230,7 @@ DMETResult HubbardDMET::calc_energy(Frame& frame) const
     const auto partners = frame.span(kAtom_bond_atom);
     xt::xtensor<double, 2> h = xt::zeros<double>({n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int k = 0; k < count[i]; ++k)
         {
             const auto row = index.find(partners(i, k));
@@ -230,6 +241,7 @@ DMETResult HubbardDMET::calc_energy(Frame& frame) const
                 throw std::invalid_argument("HubbardDMET: supply each undirected edge once without self bonds");
             h(i, j) = h(j, i) = -t_;
         }
+    }
     const auto [energies, vectors] = xt::linalg::eigh(h);
     const int half = n / 2;
     if (!(energies(half) - energies(half - 1) > 1e-12 * t_))
