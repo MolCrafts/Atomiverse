@@ -555,6 +555,14 @@ std::vector<std::complex<AccReal>> ewald_dynamical_matrix_q(const std::vector<Ve
 
 namespace
 {
+AccReal real_overlap(int ng, const Cx* a, const Cx* b)
+{
+    AccReal sum = 0;
+    for (int g = 0; g < ng; ++g)
+        sum += a[g].real() * b[g].real() + a[g].imag() * b[g].imag();
+    return sum;
+}
+
 // Independent CG recurrences with a shared H and occupied projector. Compress
 // the unconverged columns after each sweep so the two BLAS products for
 // X − U(U†X) and the nonlocal operator only see active bands. The work arrays
@@ -567,7 +575,7 @@ int solve_sternheimer_block(const PWWorkspace& ws, const Cx* occupied, int n_occ
     const int bands = static_cast<int>(energies.size());
     std::vector<Cx> overlaps(energies.size() * n_occ);
     auto project = [&](Cx* vectors, int count) {
-        if (!n_occ || !count)
+        if (!n_occ)
             return;
         constexpr double one[]{1, 0};
         constexpr double negative[]{-1, 0};
@@ -578,14 +586,10 @@ int solve_sternheimer_block(const PWWorkspace& ws, const Cx* occupied, int n_occ
         zgemm_("C", "N", &n_occ, &count, &ng, one, u, &ng, v, &ng, zero, inner, &n_occ);
         zgemm_("N", "N", &ng, &count, &n_occ, negative, u, &ng, inner, &n_occ, one, v, &ng);
     };
-    const auto dot = [ng](const Cx* a, const Cx* b) {
-        AccReal sum = 0;
-        for (int g = 0; g < ng; ++g)
-            sum += a[g].real() * b[g].real() + a[g].imag() * b[g].imag();
-        return sum;
-    };
-    std::vector<Cx> direction(residual.size()), image(residual.size());
-    std::vector<AccReal> stop(bands), rz(bands);
+    std::vector<Cx> direction(residual.size());
+    std::vector<Cx> image(residual.size());
+    std::vector<AccReal> stop(bands);
+    std::vector<AccReal> rz(bands);
     std::vector<int> active(bands);
     project(residual.data(), bands);
     project(x, bands);
@@ -604,9 +608,9 @@ int solve_sternheimer_block(const PWWorkspace& ws, const Cx* occupied, int n_occ
     {
         active[b] = b;
         const auto* rhs = residual.data() + static_cast<std::size_t>(b) * ng;
-        stop[b] = tol * tol * dot(rhs, rhs);
+        stop[b] = tol * tol * real_overlap(ng, rhs, rhs);
     }
-    if (std::any_of(x, x + residual.size(), [](Cx value) { return value != Cx{}; }))
+    if (std::ranges::any_of(std::span(x, residual.size()), [](Cx value) { return value != Cx{}; }))
     {
         apply(x, bands);
         for (std::size_t i = 0; i < residual.size(); ++i)
@@ -621,8 +625,10 @@ int solve_sternheimer_block(const PWWorkspace& ws, const Cx* occupied, int n_occ
         for (int i = 0; i < count; ++i)
         {
             const int b = active[i];
-            auto* r = residual.data() + static_cast<std::size_t>(b) * ng;
-            if (dot(r, r) <= stop[b])
+            if (iterations[b] > max_iter)
+                continue;
+            const auto* r = residual.data() + static_cast<std::size_t>(b) * ng;
+            if (real_overlap(ng, r, r) <= stop[b])
             {
                 iterations[b] = step;
                 continue;
@@ -650,7 +656,8 @@ int solve_sternheimer_block(const PWWorkspace& ws, const Cx* occupied, int n_occ
         {
             const int b = active[i];
             const auto offset = static_cast<std::size_t>(i) * ng;
-            const auto next = dot(residual.data() + static_cast<std::size_t>(b) * ng, image.data() + offset);
+            const auto next =
+                real_overlap(ng, residual.data() + static_cast<std::size_t>(b) * ng, image.data() + offset);
             const auto beta = step ? next / rz[b] : 0;
             rz[b] = next;
             for (int g = 0; g < ng; ++g)
@@ -662,20 +669,13 @@ int solve_sternheimer_block(const PWWorkspace& ws, const Cx* occupied, int n_occ
             const int b = active[i];
             const auto offset = static_cast<std::size_t>(i) * ng;
             const auto dest = static_cast<std::size_t>(b) * ng;
-            const auto curvature = dot(direction.data() + offset, image.data() + offset);
+            const auto curvature = real_overlap(ng, direction.data() + offset, image.data() + offset);
             if (!(curvature > 0))
             {
                 iterations[b] = max_iter + 1;
                 ++stalled;
-                --count;
-                active[i] = active[count];
-                if (i != count)
-                {
-                    const auto last = static_cast<std::size_t>(count) * ng;
-                    std::copy_n(direction.data() + last, ng, direction.data() + offset);
-                    std::copy_n(image.data() + last, ng, image.data() + offset);
-                }
-                --i;
+                // Discard this band at the next compaction. Other directions
+                // and images keep their current column indices for this sweep.
                 continue;
             }
             const auto alpha = rz[b] / curvature;
@@ -1439,7 +1439,8 @@ class PerturbationSolver
             wave_fft_.bind(ws_);
             panel_.prepare(ws_.point(), filled);
             const auto ng = static_cast<std::size_t>(block_q.ng);
-            std::vector<Cx> rhs(ng * filled), solutions(rhs.size());
+            std::vector<Cx> rhs(ng * filled);
+            std::vector<Cx> solutions(rhs.size());
             std::vector<int> iterations(filled);
             for (int b = 0; b < filled; ++b)
             {
@@ -1602,7 +1603,7 @@ template <class Scalar>
 bool add_all_responses(CoordinateMatrix<Scalar>& C, const FrozenGroundState<Scalar>& state, const PW& method,
                        ResponseLimits limits, AccReal mix_beta)
 {
-    // A restricted calculation solves its coordinates in parallel: each
+    // A restricted calculation solves its coordinates in parallel. Each
     // writes only its own column, on scratch of the worker. The others leave
     // the threads to the transforms.
     const bool parallel = state.channels == 1;

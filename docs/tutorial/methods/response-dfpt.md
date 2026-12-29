@@ -168,7 +168,7 @@ commensurate \(\mathbf{q}\):
 2. Expand the primitive `Frame` with `vib::expand_supercell`.
 3. Run the Γ assembly on the supercell (same response tolerances).
 4. Fourier-transform the supercell IFC with
-   `PhononDispersion::frequencies_at_q` at `q_frac` of the **primitive** cell.
+   `PhononDispersion::force_constants_at_q` at `q_frac` of the **primitive** cell.
 5. Mass-weight and report the primitive \(3N\) branches.
 
 In the lattice gauge,
@@ -694,7 +694,7 @@ For \(\mathbf{q}=(0.3,0,0)\) no integer \(n\le 6\) satisfies
 \(n\cdot 0.3\in\mathbb{Z}\), so the commensurate gate fails and
 `DfptPhonon::compute` runs `internal::dfpt_q_force_constants`: one
 ground-state SCF, \(3N\) complex responses, Hermitian \(C(\mathbf{q})\),
-Hartree + LDA \(f_{xc}\) screening, Bloch-phased Ewald + ASR, KB nonlocal
+Hartree + LDA \(f_{xc}\) screening, Bloch-phased Ewald without ASR, KB nonlocal
 terms. Restricted LSDA, fixed occupations, 1×1×1 k-mesh.
 
 ```cpp
@@ -713,37 +713,32 @@ dfpt.set_mixing(0.2);
 
 ### Accuracy
 
-There is no CP2K \(\omega(q)\) reference, so the gate uses windows around the
-measured ATV spectrum under the minimal twin (Release, OMP=8):
+For the Python example above, Quantum ESPRESSO 7.6 gives the following
+optical frequencies in ascending order without an acoustic sum rule or
+a macroscopic electric field. The comparison uses a 5.43 Å lattice
+constant, 10/40 Ry wavefunction and density cutoffs, fixed occupations,
+and a silicon mass of 28.085 u.
 
-| Quantity | Atomiverse | Oracle / pin | Tol / gate | Notes |
-| -------- | ---------: | -----------: | ---------- | ----- |
-| SCF energy (GS) | **−14.544 Ry** | ATV measured | reported | Minimal twin |
-| \(\omega(q)\) [cm⁻¹] | **692.9, 726.9, 726.9, 944.1, 1023.5, 1023.5** | ATV measured | — | Degenerate pairs (2–3), (5–6) |
-| low-3 \(\lvert\omega\rvert\) | 693, 727, 727 | window | **[400, 900]** cm⁻¹ | Unit / path integrity |
-| high-3 \(\lvert\omega\rvert\) | 944, 1023, 1023 | window | **[700, 1300]** cm⁻¹ | Same |
-| \(n_{\mathrm{imag}}\) | **0** | — | \(\le 0\) | Hard |
-| max asymmetry | ≈ **29.6** eV/Å² | — | \(\le 50\) eV/Å² | Hermitian residual |
-| SCF / response | both converged | — | `true` | Hard |
-| Literature mid-ΓX (LDA) | — | ~100–500 cm⁻¹ acoustic/optic band (converged) | **not** a tight pin | Twin biases **high** at 10 Ry / Γ-only \(k\) |
+| Fractional wavevector | Optical frequencies (cm⁻¹) |
+| --- | --- |
+| Γ | 580.025, 580.025, 580.025 |
+| (½, 0, 0) | 422.987, 480.335, 480.335 |
+| ±(0.13, 0.21, 0) | 492.794, 517.752, 523.456 |
 
-### Performance
-
-ATV wall ≈ 7 s.
-
-### Limitations
-
-- One fractional \(q\) on a **minimal** twin (10 Ry, \(1\times1\times1\)) —
-  spectrum sits high vs Giannozzi mid-ΓX; not a production phonon band.
-- `max_asymmetry` ~ 30 eV/Å² is accepted (≤ 50); tighter hermiticity may need
-  denser response settings.
+The folded unit test uses a smaller 6/24 Ry basis and a 16³ primitive FFT
+grid to keep the test short. Its optical frequencies are 404.436, 446.549
+and 446.549 cm⁻¹. The tests compare each complex entry within
+0.001 eV/Å² and each optical branch within 1 cm⁻¹. The primitive-cell
+energy is −7.805172795 Ha. These checks establish agreement at the same
+discretization. Converge the basis, electronic mesh and quadrature for
+the material of interest.
 
 ## dfpt-spin-incommensurate — Incommensurate q, collinear spin, LSDA {#dfpt-spin-incommensurate}
 
 Collinear-spin response on the direct finite-\(q\) path
 at \(\mathbf{q}=(0.3,0,0)\), closed-shell \(M=0\). The
-collinear twin of [dfpt-incommensurate-si](#dfpt-incommensurate-si); the
-acceptance is identity with that restricted spectrum plus the same windows.
+collinear twin of [dfpt-incommensurate-si](#dfpt-incommensurate-si); compare
+the two spectra at identical cutoffs, grids and convergence thresholds.
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
@@ -760,23 +755,6 @@ dfpt.set_max_iter(120);
 dfpt.set_cg(200, 1e-8);
 dfpt.set_mixing(0.2);
 ```
-
-### Accuracy
-
-Measured (Release, OMP=8):
-
-| Quantity | Atomiverse / pin | Oracle / twin | Tol / gate | Notes |
-| -------- | ---------------: | ------------: | ---------- | ----- |
-| \(\omega(q)\) [cm⁻¹] | **692.90, 726.85, 726.85, 944.07, 1023.46, 1023.46** | restricted twin same within **0.1** cm⁻¹ (`dfpt-incommensurate-si`) | identity \(M=0\) | 6 branches ascending |
-| \(\lvert\omega\rvert\) sorted | 693, 727, 727, 944, 1023, 1023 | — | low-3 ∈ [400, 900]; high-3 ∈ [700, 1300] | unit-disaster windows |
-| \(n_{\mathrm{imag}}\) | **0** | 0 | \(\le 0\) | no soft instability at pin |
-| max asymmetry \(A\) | ≈ **29.6** eV/Å² | — | \(\le 50\) | before Hermitian projection |
-| SCF / response | both converged | required | flags true | ground-state + \(3N\) responses |
-| Literature mid-ΓX | biased **high** (10 Ry, Γ-\(k\)) | Giannozzi *et al.* PRB **43**, 7231 (1991) | not a hard pin | minimal twin, not quantitative LDA |
-
-### Performance
-
-ATV wall ≈ 11 s.
 
 ## dfpt-finite-q-si — Commensurate q = X, restricted LSDA {#dfpt-finite-q-si}
 
@@ -916,8 +894,7 @@ Collinear spin with Fermi–Dirac smearing on the **direct** finite-\(q\) path
 (`internal::dfpt_q_force_constants` → `dfpt_q_spin_impl`) at
 \(\mathbf{q}=(0.3,0,0)\): spin-resolved Sternheimer with projector on bands
 with \(f\ge 10^{-8}\) at \(\mathbf{k}+\mathbf{q}\), occupation weights from the
-ground-state \(f_{\sigma nk}\) at the shared \(\mu\), no \(\delta\mu\). Gates
-freeze ATV spectra on the same Hamiltonian as the fixed-occupation
+ground-state \(f_{\sigma nk}\) at the shared \(\mu\), no \(\delta\mu\). Compare with the fixed-occupation
 [dfpt-spin-incommensurate](#dfpt-spin-incommensurate). The commensurate
 spin + smear path is covered by
 [dfpt-finite-q-smearing](#dfpt-finite-q-smearing) at X and
@@ -933,28 +910,6 @@ method.set_convergence(1e-6);
 method.set_mixing(0.4);
 // dfpt: incommensurate response settings (set_q({0.3, 0, 0}), 1e-4 / 0.2 / 1e-8 / 120)
 ```
-
-### Accuracy
-
-Release, OMP=8:
-
-| Quantity | Pin | Tol / gate | Notes |
-| -------- | --: | ---------- | ----- |
-| \(\omega(\mathbf{q})\) [cm⁻¹] | **692.90, 726.85, 726.85, 944.07, 1023.46, 1023.46** | — | measured ATV print |
-| \(\lvert\omega\rvert\) low 3 | 693, 727, 727 | ∈ **[400, 900]** | unit-disaster window |
-| \(\lvert\omega\rvert\) high 3 | 944, 1023, 1023 | ∈ **[700, 1300]** | same |
-| \(n_{\mathrm{imag}}\) | **0** | \(\le 0\) | no soft modes on this twin |
-| Asymmetry \(\max\lvert C-C^\dagger\rvert/2\) | **29.6 eV/Å²** | \(\le 50\) | pre-Hermitian projection |
-| Twin match | identical print to `dfpt-spin-incommensurate` | printed precision | gapped FD fill |
-
-**CP2K sketch** (not an absolute twin): Quickstep GPW, PADE/LDA, GTH-PADE +
-DZVP-MOLOPT-SR-GTH (Si q4), LSD / unrestricted multiplicity 1, SMEAR
-FERMI_DIRAC \(T_e \approx 3158\) K (\(\approx 0.02\) Ry \(k_B T\)), fractional
-\(\mathbf{q}\approx(0.3, 0, 0)\) or the closest commensurate mesh.
-
-### Performance
-
-ATV wall ≈ 11 s: 2-atom primitive, 6 responses × 2 spin, OMP=8; ≤ 60 s budget.
 
 ## dfpt-gga-spin-finite-q-si — Commensurate q = X, collinear spin × pure GGA {#dfpt-gga-spin-finite-q-si}
 

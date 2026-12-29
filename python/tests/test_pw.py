@@ -830,13 +830,15 @@ class TestDfptPhonon:
     # QE 7.6 pw.x + ph.x, Si_lda_nc.upf, 5.43 Å fcc diamond, fixed SLA VWN,
     # 10/40 Ry, 4 bands, no symmetry, 2³ Γ-centered k, FFT 20³, Si 28.085 u.
     # conv_thr=1e-12, diago_thr_init=1e-13, tr2_ph=1e-14, no ASR or dielectric term.
+    # The doubled-cell case uses 6/24 Ry and FFT 16³ on the same primitive
+    # mesh, with conv_thr=1e-14, diago_thr_init=1e-15 and tr2_ph=1e-16.
     # si.dyn atom-pair rows, xyz within atom, real + i imaginary, multiplied by
     # 13.605693122994 / 0.529177210903². Optical freq lines in ascending cm⁻¹.
     @pytest.mark.parametrize(
         "index, q, optical",
         [
             (0, (0, 0, 0), [580.024916, 580.024951, 580.025365]),
-            (1, (0.5, 0, 0), [422.987204, 480.335176, 480.335275]),
+            (1, (0.5, 0, 0), [404.435745, 446.548791, 446.548821]),
             (2, (0.13, 0.21, 0), [492.794466, 517.752077, 523.456229]),
             (3, (-0.13, -0.21, 0), [492.794466, 517.752077, 523.456229]),
         ],
@@ -845,10 +847,11 @@ class TestDfptPhonon:
         data = Path(__file__).resolve().parents[2] / "tests/data"
         ref = np.load(data / "reference/pw_dfpt_q.npy")[index]
         upf = atv.pw.UpfPseudopotential(str(data / "pw/Si_lda_nc.upf"))
-        pw = atv.pw.PW(potentials=[upf], ecut_ry=10, xc="LSDA")
-        scale = 2 if index == 1 else 1
-        pw.set_grid([20 * scale, 20, 20])
-        pw.set_k_points(atv.pw.MonkhorstPack((2 // scale, 2, 2), gamma_centered=True, time_reversal=False))
+        folded = index == 1
+        pw = atv.pw.PW(potentials=[upf], ecut_ry=6 if folded else 10, xc="LSDA")
+        pw.set_grid([32, 16, 16] if folded else [20, 20, 20])
+        mesh = (1, 2, 2) if folded else (2, 2, 2)
+        pw.set_k_points(atv.pw.MonkhorstPack(mesh, gamma_centered=True, time_reversal=False))
         pw.set_convergence(1e-10)
         pw.set_max_iter(200)
         pw.set_smearing("none")
@@ -870,6 +873,21 @@ class TestDfptPhonon:
         if index == 0:
             # Final ! total energy / 2 [Ha] on the primitive mesh.
             assert pw.calc_energy(frame).energy_ha == pytest.approx(-7.805172795, abs=1e-5, rel=0)
+
+    def test_compute_opposite_q(self):
+        frame = _si2_frame(0.0)
+        pw = _si2_method("LSDA")
+        pw.set_smearing("none")
+        calc = atv.pw.DfptPhonon()
+        calc.set_q((0.13, 0.21, 0))
+        plus = calc.compute(pw, frame)
+        calc.set_q((-0.13, -0.21, 0))
+        minus = calc.compute(pw, frame)
+        assert plus.scf_converged and minus.scf_converged
+        assert plus.response_converged and minus.response_converged
+        np.testing.assert_allclose(plus.force_constants, minus.force_constants, atol=1e-5, rtol=0)
+        np.testing.assert_allclose(plus.force_constants_imag, -minus.force_constants_imag, atol=1e-5, rtol=0)
+        np.testing.assert_allclose(plus.frequencies, minus.frequencies, atol=1e-3, rtol=0)
 
     def test_compute_reports_stalled_fixed_cg(self):
         pw = _si2_method("LSDA")
