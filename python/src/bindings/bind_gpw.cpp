@@ -531,14 +531,11 @@ void bind_gpw(nb::module_& m)
         .def(nb::init<std::vector<GapwKind>, int, GapwTerm>(), nb::arg("kinds"), nb::arg("radial_points") = 160,
              nb::arg("term") = GapwTerm::hartree)
         .def_prop_ro("term", &Gapw::term)
-        .def_prop_ro(
-            "xc_centers", [](const Gapw& self) { return self.xc_centers(); },
-            "PBE snapshots in atom order, empty for Hartree.")
+        .def_prop_ro("xc_centers", &Gapw::xc_centers, nb::rv_policy::copy,
+                     "PBE snapshots in atom order, empty for Hartree.")
         .def_prop_ro("kinds", &Gapw::kinds)
         .def_prop_ro("radial_points", &Gapw::radial_points)
-        .def_prop_ro(
-            "centers", [](const Gapw& self) { return self.centers(); },
-            "Hartree snapshots in atom order, empty for PBE.")
+        .def_prop_ro("centers", &Gapw::centers, nb::rv_policy::copy, "Hartree snapshots in atom order, empty for PBE.")
         .def(
             "calc_energy",
             [](Gapw& self, const nb::object& frame) {
