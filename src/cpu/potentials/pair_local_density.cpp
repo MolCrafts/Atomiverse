@@ -115,24 +115,51 @@ void PairLocalDensity::build(const BuildContext& ctx)
         throw std::length_error("LocalDensity site table too large");
     group_.resize(n);
     sites_.resize(n * windows_.size());
+    counts_.resize(n);
+    partners_.reserve(n * md::kPairChunk);
     loop_.build(ctx);
 }
 
-void PairLocalDensity::accumulate(const Frame& frame, const PairList& list, const int* owner)
+md::PairRows PairLocalDensity::accumulate(const Frame& frame, const PairList& list, const int* owner)
 {
     const auto x = frame.span(kAtom_x);
     const auto y = frame.span(kAtom_y);
     const auto z = frame.span(kAtom_z);
     const auto stride = windows_.size();
+    auto rows = md::PairRows::of(list);
+    // A type change can alter the filtered rows even without a list rebuild.
+    // Walk the original list directly if it exceeds the reserved scratch.
+    const bool filter = list.neighbors.size() <= partners_.capacity();
+    if (filter)
+    {
+        partners_.resize(list.neighbors.size());
+        rows.numneigh = counts_.data();
+        rows.neighbors = partners_.data();
+        loop_.reset();
+    }
     for (int row = 0; row < list.inum; ++row)
     {
         const int i = list.ilist[row];
         const auto* pairs = contacts_.data() + group_[i] * centers_.size();
         double* left = sites_.data() + i * stride;
         const int first = list.firstneigh[i];
-        for (int p = 0; p < list.numneigh[i]; ++p)
+        if (filter)
         {
-            const int image = list.neighbors[first + p];
+            // Compact in list order for both passes. Keep the image for geometry
+            // and select by owner membership in either direction.
+            int count = 0;
+            for (int p = 0; p < list.numneigh[i]; ++p)
+            {
+                const int image = list.neighbors[first + p];
+                const int j = owner ? owner[image] : image;
+                partners_[first + count] = image;
+                count += !pairs[group_[j]].empty();
+            }
+            counts_[i] = count;
+        }
+        for (int p = 0; p < rows.numneigh[i]; ++p)
+        {
+            const int image = rows.neighbors[first + p];
             const int j = owner ? owner[image] : image;
             const double dx = static_cast<double>(x[i]) - x[image];
             const double dy = static_cast<double>(y[i]) - y[image];
@@ -151,6 +178,7 @@ void PairLocalDensity::accumulate(const Frame& frame, const PairList& list, cons
             }
         }
     }
+    return rows;
 }
 
 // Replace densities in place with dE/d(rho). Every selected center contributes
@@ -233,11 +261,11 @@ void PairLocalDensity::compute(const LaunchContext& ctx)
         group_[i] = it == types_.end() ? 0 : it->second;
     }
     std::fill_n(sites_.begin(), f.nlocal() * windows_.size(), 0.);
-    accumulate(f, list, owner);
+    const auto rows = accumulate(f, list, owner);
     embed(f.nlocal());
     md::PairTotals totals;
     if (ctx.forces_requested || ctx.stress_requested)
-        totals = loop_.run(ctx, md::PairRows::of(list), Gradient{*this, owner});
+        totals = loop_.run(ctx, rows, Gradient{*this, owner});
     totals.energy = std::accumulate(energies_.begin(), energies_.end(), 0.);
     totals.flush_to(ctx);
 }

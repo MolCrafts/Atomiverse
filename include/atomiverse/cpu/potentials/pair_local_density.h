@@ -53,7 +53,7 @@ class PairLocalDensity final : public PairPotential
     struct Gradient;
     void index_types();
     void compute(const LaunchContext& ctx) override;
-    void accumulate(const Frame& frame, const PairList& list, const int* owner);
+    md::PairRows accumulate(const Frame& frame, const PairList& list, const int* owner);
     void embed(int count);
 
     std::vector<Window> windows_;
@@ -64,6 +64,7 @@ class PairLocalDensity final : public PairPotential
     std::vector<std::vector<Contact>> contacts_;
     std::vector<std::size_t> group_;
     std::vector<double> sites_;
+    std::vector<int> counts_, partners_;
     md::PairLoop loop_;
 };
 } // namespace ATV::cpu
