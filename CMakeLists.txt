@@ -916,6 +916,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/cvs_eom_ip.cpp
             src/cpu/scf/internal/eom_ccsd_common.cpp
             src/cpu/scf/internal/cc_diis.cpp
+            src/cpu/scf/internal/cc_pair_domains.cpp
             src/cpu/scf/internal/ci_engine.cpp
             src/cpu/scf/internal/selected_ci.cpp
             src/cpu/scf/internal/external_field.cpp

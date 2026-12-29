@@ -1570,6 +1570,22 @@ void bind_scf(nb::module_& m)
     bind_amplitude_iteration(ccsd);
     ccsd.def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def(
+            "set_pno_threshold",
+            [](RestrictedCCSD& self, std::optional<double> threshold) { self.solver.set_pno_threshold(threshold); },
+            nb::arg("threshold").none(),
+            "Select fixed MP2 pair domains for molecular RHF energies. Zero retains all virtuals, None restores "
+            "canonical CCSD.")
+        .def_prop_ro("pno_threshold", [](const RestrictedCCSD& self) { return self.solver.pno_threshold(); })
+        .def_prop_ro(
+            "pno_ranks", [](const RestrictedCCSD& self) { return self.solver.pno_ranks(); },
+            "Retained ranks by lower triangular occupied pair, excluding frozen orbitals.")
+        .def_prop_ro(
+            "pno_first_residual", [](const RestrictedCCSD& self) { return self.solver.pno_first_residual(); },
+            "Initial maxima of absolute singles and projected doubles residuals in Hartree.")
+        .def_prop_ro(
+            "pno_residual", [](const RestrictedCCSD& self) { return self.solver.pno_residual(); },
+            "Final maxima of absolute singles and projected doubles residuals in Hartree.")
+        .def(
             "set_frozen", [](RestrictedCCSD& self, int frozen) { self.solver.set_frozen(frozen); }, nb::arg("frozen"),
             "Exclude the lowest occupied orbitals from the correlation (>= 0, 0). EOM needs 0.")
         .def_prop_ro("frozen", [](const RestrictedCCSD& self) { return self.solver.frozen(); })

@@ -29,7 +29,7 @@ namespace ATV::cpu::scf
 {
 
 CcsdSpatialCycle::CcsdSpatialCycle(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
-                                   int diis_history, bool cc2_on, int frozen)
+                                   int diis_history, bool cc2_on, int frozen, std::optional<double> pno_threshold)
 {
     using Spin = SlaterDeterminant::Spin;
     if (!std::isfinite(e_scf_ha))
@@ -66,6 +66,13 @@ CcsdSpatialCycle::CcsdSpatialCycle(const internal::IntegralView& ints, const Sla
     if (nv <= 0)
     {
         // No virtuals → no excitations → zero correlation (e.g. He/STO-3G).
+        if (pno_threshold)
+        {
+            const auto occupied = static_cast<std::size_t>(no);
+            t2.resize({occupied, occupied, 0, 0});
+            domains.emplace(t2, *pno_threshold);
+            first_residual = projected_residual;
+        }
         trivial = true;
         return;
     }
@@ -125,6 +132,11 @@ CcsdSpatialCycle::CcsdSpatialCycle(const internal::IntegralView& ints, const Sla
         }
     }
 
+    if (pno_threshold)
+    {
+        domains.emplace(t2, *pno_threshold);
+        domains->project(t2);
+    }
     allocate_residuals();
 }
 
@@ -267,6 +279,15 @@ void CcsdSpatialCycle::update()
         update_ccsd_doubles(Fvv, Foo);
     }
 
+    if (domains)
+    {
+        double singles = 0;
+        for (std::size_t k = 0; k < t1.size(); ++k)
+            singles = std::max(singles, std::abs(eia.data()[k] * (t1new.data()[k] - t1.data()[k])));
+        projected_residual = {singles, domains->update(t2, eijab, t2new)};
+        if (!first_residual)
+            first_residual = projected_residual;
+    }
     // Jacobi increment Δt = t_new − t. The mix stage consumes amp/err.
     std::size_t p = 0;
     const auto pack = [&](const auto& current, const auto& next) {
@@ -636,6 +657,8 @@ void CcsdSpatialCycle::mix()
         const std::vector<double> ext = diis->step(amp, err);
         std::copy_n(ext.data(), t1.size(), t1.data());
         std::copy_n(ext.data() + t1.size(), t2.size(), t2.data());
+        if (domains)
+            domains->project(t2);
     }
     else
     {

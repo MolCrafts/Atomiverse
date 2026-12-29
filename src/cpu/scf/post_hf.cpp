@@ -146,6 +146,20 @@ class AmpStage : public cpu::Component
         const double ha = cycle.e_scf + cycle.e_corr;
         ctx.runtime.loop.metrics->energy = ha * units::kHartreeInEv;
         ctx.runtime.loop.metrics->residual = cycle.residual();
+        if constexpr (std::is_same_v<Cycle, CcsdSpatialCycle>)
+        {
+            if (cycle.domains)
+            {
+                // Pulay may move a small incoming step away from the root.
+                const double incoming = cycle.residual();
+                if (incoming < controls_.tol())
+                    cycle.update();
+                // Express the equation norm in units of the amplitude criterion.
+                const auto [r1, r2] = cycle.projected_residual;
+                ctx.runtime.loop.metrics->residual =
+                    std::max({incoming, cycle.residual(), (std::max(r1, r2) / 1e-10) * controls_.tol()});
+            }
+        }
         if constexpr (std::is_same_v<Cycle, internal::UccsdCycle>)
         {
             ctx.runtime.loop.metrics->energy_change = cycle.energy_change * units::kHartreeInEv;
@@ -970,8 +984,8 @@ struct CCSD<Method>::Loop
         {
             if constexpr (!std::is_same_v<Method, UHF>)
             {
-                loop->cycle =
-                    std::make_unique<Cycle>(ints, det, e_scf_ha, method.diis_history(), false, method.frozen_);
+                loop->cycle = std::make_unique<Cycle>(ints, det, e_scf_ha, method.diis_history(), false, method.frozen_,
+                                                      method.pno_threshold_);
             }
             else
             {
@@ -1083,6 +1097,12 @@ CCSDResult CCSD<Method>::finish(Frame& frame, int executed, int cap, Write write
         l2_ = cycle.residual();
         maximum_ = cycle.maximum;
     }
+    else if (cycle.domains)
+    {
+        pno_ranks_ = cycle.domains->ranks();
+        pno_first_ = cycle.first_residual;
+        pno_final_ = cycle.projected_residual;
+    }
     const double e_corr = cycle.e_corr;
     const double e_scf = cycle.e_scf;
     const int reported = cycle.trivial ? 0 : executed;
@@ -1136,14 +1156,30 @@ CCSDResult CCSD<Method>::walk_amplitudes(Frame& frame, Write write, const PriorE
 }
 
 template <typename Method>
+void CCSD<Method>::prepare_reference()
+{
+    clear_pno();
+    const auto& mf = *mf_;
+    refuse_ks(mf.method_, "CCSD::calc_energy");
+    if (mf.spin_ != SpinType::Restricted && !std::is_same_v<Method, UHF>)
+        throw std::invalid_argument("CCSD::calc_energy: requires RHF or UHF");
+    if constexpr (std::is_same_v<Method, RHF>)
+    {
+        if (pno_threshold_ && (mf.periodic() || mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct ||
+                               !mf.ecp().empty() || !mf.point_charges().empty() || mf.solvent_eps_ > 0 ||
+                               mf.mom() != MomStyle::Off || mf.is_cpmd() || mf.is_xl_bomd()))
+            throw std::invalid_argument(
+                "PNO-CCSD requires molecular all-electron ground-state RHF with exact integrals");
+    }
+}
+
+template <typename Method>
 CCSDResult CCSD<Method>::calc_energy(Frame& frame)
 {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) { return calc_energy(native); });
     Method& mf = *mf_;
-    refuse_ks(mf.method_, "CCSD::calc_energy");
-    if (mf.spin_ != SpinType::Restricted && !std::is_same_v<Method, UHF>)
-        throw std::invalid_argument("CCSD::calc_energy: requires RHF or UHF");
+    prepare_reference();
     const PriorEnergy prior = capture(frame);
     // Only the completed UCCSD solve may publish an energy.
     using ReferenceFrame = std::conditional_t<std::is_same_v<Method, UHF>, const Frame, Frame>;
@@ -1202,6 +1238,8 @@ xt::xtensor<double, 2> CCSD<Method>::differentiate_(const Frame& frame) const
 template <typename Method>
 GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write, cpu::Context* nested)
 {
+    if (pno_threshold_)
+        throw std::invalid_argument("PNO-CCSD supports ground-state energies only");
     Method& mf = *mf_;
     refuse_ks(mf.method_, "CCSD::calc_forces");
     if (mf.spin_ != SpinType::Restricted)
@@ -1291,9 +1329,7 @@ BigInt CCSD<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, Big
         return executed_;
     }
     Method& mf = *mf_;
-    refuse_ks(mf.method_, "CCSD::calc_energy");
-    if (mf.spin_ != SpinType::Restricted && !std::is_same_v<Method, UHF>)
-        throw std::invalid_argument("CCSD::calc_energy: requires RHF or UHF");
+    prepare_reference();
     const PriorEnergy prior = capture(frame);
     // Only the completed UCCSD solve may publish an energy.
     using ReferenceFrame = std::conditional_t<std::is_same_v<Method, UHF>, const Frame, Frame>;
@@ -1307,6 +1343,8 @@ BigInt CCSD<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, Big
 template <typename Method>
 EOMEECCSDResult CCSD<Method>::eom_ee_ccsd(Frame& frame, int n_states)
 {
+    if (pno_threshold_)
+        throw std::invalid_argument("PNO-CCSD supports ground-state energies only");
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) { return eom_ee_ccsd(native, n_states); });
     Method& mf = *mf_;
@@ -1358,6 +1396,8 @@ template <typename Method>
 template <class Result>
 Result CCSD<Method>::charged(Frame& frame, int n_states, std::optional<int> core)
 {
+    if (pno_threshold_)
+        throw std::invalid_argument("PNO-CCSD supports ground-state energies only");
     if constexpr (!std::is_same_v<Method, RHF>)
     {
         throw std::invalid_argument("Charged EOM requires a closed-shell RHF reference");
@@ -1436,6 +1476,8 @@ EOMSFCCSDResult CCSD<Method>::eom_sf_ccsd(Frame& frame, int n_states, const SCFI
 template <typename Method>
 CCSDTResult CCSD<Method>::ccsd_t(Frame& frame)
 {
+    if (pno_threshold_)
+        throw std::invalid_argument("PNO-CCSD supports ground-state energies only");
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) { return ccsd_t(native); });
     Method& mf = *mf_;
