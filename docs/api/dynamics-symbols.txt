@@ -2,6 +2,7 @@
 ::: ATV::cpu::AGNI
 ::: ATV::cpu::AngleCharmm
 ::: ATV::cpu::AngleFourier
+::: ATV::cpu::AngleFourierSimple
 ::: ATV::cpu::AngleSDK
 ::: ATV::cpu::AngleTable
 ::: ATV::cpu::bias::ABF

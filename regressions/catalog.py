@@ -1050,6 +1050,7 @@ METHODS = [
         Method(name, branched_chain, classical(4.0, term), _ISOLATED, _PAIRS)
         for name, term in {
             "angle-cosine": lambda: atv.potentials.angle.Cosine([0.0, 1.5]),
+            "angle-fourier-simple": lambda: atv.potentials.angle.FourierSimple([0, 2], [0, -0.375], [0, 3]),
             "dihedral-charmm": lambda: atv.potentials.dihedral.Charmm([0.0, 0.06], [1, 3], [0.0, 0.4]),
             "dihedral-multi-harmonic": lambda: atv.potentials.dihedral.MultiHarmonic([[], [0.05, 0.04, -0.03, 0.06]]),
             "improper-harmonic": lambda: atv.potentials.improper.Harmonic([0.0, 0.8], [0.0, 0.2]),
