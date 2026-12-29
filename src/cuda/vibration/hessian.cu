@@ -245,6 +245,7 @@ struct Workspace
         }
         cpu::vib::internal::RigidBasis rigid(mass, xyz);
         output.temperature = t;
+        output.mass_amu = mass;
         thermal = profile != nullptr;
         if (thermal)
             model.prepare(rigid, *profile, t, p, spin, symmetry);

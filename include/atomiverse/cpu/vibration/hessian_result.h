@@ -10,13 +10,14 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
 
 namespace ATV::cpu::vib
 {
 
-/// @brief Raw numerical (central-difference) molecular Hessian.
+/// @brief Molecular Hessian from force differences or supplied Cartesian curvature.
 ///
 /// The Hessian is the matrix of second derivatives of the
 /// Born-Oppenheimer energy with respect to nuclear Cartesian
@@ -51,7 +52,10 @@ struct HessianResult
     ///        `imaginary_freq=False` chemistry convention.
     xt::xtensor<double, 1> frequencies;
 
-    /// @brief Normal-mode eigenvectors, shape `[3N, n_modes]`. Column `k`
+    /// @brief IUPAC atomic masses [amu] used for projection, one per atom in Hessian row-block order.
+    std::vector<double> mass_amu;
+
+    /// @brief Orthonormal mass-weighted eigenvectors, shape `[3N, n_modes]`. Column `k`
     ///        is mode `k` lifted back to the full `3N` Cartesian basis;
     ///        `n_modes == frequencies.size()`.
     xt::xtensor<double, 2> normal_modes;

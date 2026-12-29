@@ -135,6 +135,7 @@ HessianResult Hessian::run(cpu::Frame& frame)
     last_result_.units = "eV/Angstrom^2";
     last_result_.frequencies = workspace_->frequencies;
     last_result_.normal_modes = workspace_->normal_modes;
+    last_result_.mass_amu = workspace_->mass_amu;
     last_result_.n_imaginary = workspace_->n_imaginary;
     last_result_.is_linear = workspace_->is_linear;
     last_result_.zpe = workspace_->zpe;
@@ -224,6 +225,7 @@ HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtensor<double,
     last_result_.hessian = ws.hessian;
     last_result_.frequencies = ws.frequencies;
     last_result_.normal_modes = ws.normal_modes;
+    last_result_.mass_amu = ws.mass_amu;
     last_result_.n_imaginary = ws.n_imaginary;
     last_result_.is_linear = ws.is_linear;
     // Thermo not run on this path.

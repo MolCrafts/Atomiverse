@@ -176,6 +176,8 @@ These names exist on an extension built with the ``vib`` module
 
 from __future__ import annotations
 
+import numpy as np
+
 from atomiverse._binding import _cpp, backend_type, require_domain
 
 require_domain(__name__, "vib")
@@ -216,6 +218,19 @@ def Hessian(
 #: harmonic-oscillator (RRHO) thermochemistry [Hartree, Hartree/K] taken
 #: relative to an electronic energy of zero.
 HessianResult = _cpp.HessianResult
+
+
+def _reduced_masses(modes: np.ndarray, masses: np.ndarray) -> np.ndarray:
+    """Reciprocal squared lengths of the unweighted columns, in amu."""
+    columns = modes.reshape(masses.size, 3, modes.shape[1])
+    return 1.0 / np.einsum("iaj,iaj,i->j", columns, columns, 1.0 / masses, optimize=False)
+
+
+def _force_constants(result: HessianResult, au_to_cm: float, curvature_to_au: float) -> np.ndarray:
+    """Undo the signed square root and mass weighting to recover eV/Å²."""
+    frequency = result.frequencies / au_to_cm
+    return result.reduced_masses * frequency * np.abs(frequency) / curvature_to_au
+
 
 Phonon = _cpp.Phonon
 PhononResult = _cpp.PhononResult
