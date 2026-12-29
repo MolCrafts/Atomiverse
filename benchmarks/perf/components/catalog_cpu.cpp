@@ -168,9 +168,9 @@ ATV_COMPONENT("pair.lj-class2-soft", kLiquid, backend::PairLJClass2Soft{1, 1, 3,
 // atv_perf run --case component.pair.lj-dipole-cut-cpu --size 36 --steps 10 --threads 1 --repeats 1
 // Best of five alternating trials on AMD EPYC 9655, one thread each, 46,656 sites at density 0.8.
 // Ten NVE steps after ten warm-up steps, dt 0.002, skin 0.3, thermo every step. Pair time was
-// 0.520964 s here and 1.1967 s in LAMMPS 22 Jul 2025 Update 4 (one-minute load 169–230).
-// On a shared liquid snapshot after 320 steps at dt 0.003, same sizes and cutoffs, Python
-// Evaluate.run(frame) took 0.120802 s and run 0 took 0.258738 s including setup (load 115–126).
+// 0.322463 s here and 1.0819 s in LAMMPS 22 Jul 2025 Update 4 (one-minute load 208–235).
+// On one core with the same cutoffs and a common liquid snapshot after 320 steps at dt 0.003, Python
+// Evaluate.run(frame) took 0.0972765 s and run 0 took 0.279397 s including setup (load 131).
 ATV_COMPONENT("pair.lj-dipole-cut", kDipolarLiquid, backend::PairLJDipoleCut{{{0, 0, 1, 1}}, 2.5, 3.4});
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
 // atv_perf run --case component.pair.lj-smooth-cpu --size 36 --threads 1
