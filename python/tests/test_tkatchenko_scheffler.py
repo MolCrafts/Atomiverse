@@ -44,6 +44,15 @@ def _rhf():
     return reference
 
 
+def test_constructor_parameters_are_read_only():
+    ts = atv.scf.TkatchenkoScheffler(_rhf(), sr=0.87, damping=18.5)
+    assert (ts.sr, ts.damping) == (0.87, 18.5)
+    with pytest.raises(AttributeError):
+        ts.sr = 0.94
+    with pytest.raises(AttributeError):
+        ts.damping = 20
+
+
 @pytest.mark.parametrize("pin", _PINS, ids=["dimer", "methanol", "shift"])
 def test_calc_forces_and_correction(pin):
     frame = _frame(pin)

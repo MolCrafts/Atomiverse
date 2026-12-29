@@ -228,7 +228,8 @@ field. Leave the Frame unboxed, even for a molecule in a large cell.
 
 The Python object keeps the RHF reference alive. One call solves RHF and
 adds the TS correction. For H₂ at 0.74 Å, use a dimensionless radius scale
-of 0.94 and Fermi steepness of 20.
+of 0.94 and Fermi steepness of 20. The read-only properties `ts.sr` and
+`ts.damping` report these two settings.
 
 ```python
 import atomiverse as atv

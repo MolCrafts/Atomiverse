@@ -459,7 +459,7 @@ def _uks_tddft(frame, want):
             frame["atoms"].insert("f" + k, column.copy())
 
 
-def _mol_ts(frame, want):
+def _mol_ts(frame, _want):
     # Even the displaced energy reads use the joint energy and force solve.
     frame.box = None
     atv.scf.TkatchenkoScheffler(rhf_sto3g(), 0.94, 20).calc_forces(frame)
