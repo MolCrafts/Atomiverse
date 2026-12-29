@@ -16,6 +16,78 @@
 namespace ATV::cpu::fem
 {
 
+namespace
+{
+
+// Overwrite the mass-weighted stiffness with its orthonormal eigenvectors.
+// A leading column with zeros below the first subdiagonal needs no
+// Householder reflector. Reduce only the remaining t by t block: its
+// first coordinate is fixed by Q, so the coupling to the prefix survives.
+// This costs O(t³) for reduction and O(f t²) to lift all f eigenvectors.
+std::vector<double> solve_modes(linalg::RealMatrix& a, int first, double norm)
+{
+    const int free_count = static_cast<int>(a.shape()[0]);
+    // As in DSYEVD, keep the matrix in the safe range for reduction.
+    const double small = std::sqrt(std::numeric_limits<double>::min() / std::numeric_limits<double>::epsilon());
+    const bool rescale = norm > 0 && (norm < small || norm > 1 / small);
+    if (rescale)
+    {
+        for (double& value : a)
+            value /= norm;
+    }
+
+    const int tail = free_count - first;
+    // Split the DSYEVD workspace into eigenvectors, the off-diagonal,
+    // reflector coefficients and DSTEDC scratch (1 + 4f + f²).
+    auto vectors = linalg::RealMatrix::from_shape(a.shape());
+    const int lw = 1 + 4 * free_count + free_count * free_count;
+    const int liw = 3 + 5 * free_count;
+    std::vector<double> omega(free_count);
+    std::vector<double> off_diagonal(free_count);
+    std::vector<double> tau(tail);
+    std::vector<double> work(lw);
+    std::vector<int> iwork(liw);
+    for (int i = 0; i < first; ++i)
+    {
+        omega[i] = a(i, i);
+        if (i + 1 < free_count)
+            off_diagonal[i] = a(i + 1, i);
+    }
+    int info = 0;
+    if (tail > 0)
+    {
+        dsytrd_("L", &tail, &a(first, first), &free_count, omega.data() + first, off_diagonal.data() + first,
+                tau.data(), work.data(), &lw, &info);
+    }
+    if (info == 0)
+    {
+        dstedc_("I", &free_count, omega.data(), off_diagonal.data(), vectors.data(), &free_count, work.data(), &lw,
+                iwork.data(), &liw, &info);
+    }
+    if (info == 0 && tail > 0)
+    {
+        dormtr_("L", "L", "N", &tail, &free_count, &a(first, first), &free_count, tau.data(), &vectors(first, 0),
+                &free_count, work.data(), &lw, &info);
+    }
+    if (info != 0)
+        throw std::runtime_error("ElasticModes: eigensolver failed with info " + std::to_string(info));
+    a = std::move(vectors);
+
+    // Allow roundoff on either side of zero at the backward error scale.
+    const double tolerance = 8 * std::numeric_limits<double>::epsilon() * free_count * norm;
+    for (double& value : omega)
+    {
+        if (rescale)
+            value *= norm;
+        if (!std::isfinite(value) || value < -tolerance)
+            throw std::runtime_error("ElasticModes: nonfinite or negative squared frequency");
+        value = value <= tolerance ? 0 : std::sqrt(value);
+    }
+    return omega;
+}
+
+} // namespace
+
 ElasticModes::ElasticModes(double density) : density_(density)
 {
     if (!(density > 0) || !std::isfinite(density))
@@ -127,65 +199,11 @@ std::pair<std::vector<double>, std::vector<double>> ElasticModes::run(const Fram
         norm = std::max(norm, sum);
     }
 
-    // A leading column with zeros below the first subdiagonal needs no
-    // Householder reflector. Reduce only the remaining t by t block: its
-    // first coordinate is fixed by Q, so the coupling to the prefix survives.
-    // This costs O(t³) for reduction and O(f t²) to lift all f eigenvectors.
-    std::vector<double> omega(f);
-    {
-        // As in DSYEVD, keep the matrix in the safe range for reduction.
-        const double small = std::sqrt(std::numeric_limits<double>::min() / std::numeric_limits<double>::epsilon());
-        const bool rescale = norm > 0 && (norm < small || norm > 1 / small);
-        if (rescale)
-        {
-            for (double& value : a)
-                value /= norm;
-        }
-
-        const int tail = free_count - first;
-        // Split the DSYEVD workspace into eigenvectors, the off-diagonal,
-        // reflector coefficients and DSTEDC scratch (1 + 4f + f²).
-        auto vectors = linalg::RealMatrix::from_shape(a.shape());
-        const int lw = static_cast<int>(workspace - f * f - 2 * f);
-        const int liw = 3 + 5 * free_count;
-        std::vector<double> off_diagonal(f), tau(tail), work(lw);
-        std::vector<int> iwork(liw);
-        for (int i = 0; i < first; ++i)
-        {
-            omega[i] = a(i, i);
-            if (i + 1 < free_count)
-                off_diagonal[i] = a(i + 1, i);
-        }
-        int info = 0;
-        if (tail > 0)
-            dsytrd_("L", &tail, &a(first, first), &free_count, omega.data() + first, off_diagonal.data() + first,
-                    tau.data(), work.data(), &lw, &info);
-        if (info == 0)
-            dstedc_("I", &free_count, omega.data(), off_diagonal.data(), vectors.data(), &free_count, work.data(), &lw,
-                    iwork.data(), &liw, &info);
-        if (info == 0 && tail > 0)
-            dormtr_("L", "L", "N", &tail, &free_count, &a(first, first), &free_count, tau.data(), &vectors(first, 0),
-                    &free_count, work.data(), &lw, &info);
-        if (info != 0)
-            throw std::runtime_error("ElasticModes: eigensolver failed with info " + std::to_string(info));
-        a = std::move(vectors);
-        if (rescale)
-        {
-            for (double& value : omega)
-                value *= norm;
-        }
-    }
-
-    // Allow roundoff on either side of zero at the backward error scale.
     // A column q of the orthogonal eigenbasis gives φ = M_f^(-1/2) q.
-    const double tolerance = 8 * std::numeric_limits<double>::epsilon() * free_count * norm;
+    auto omega = solve_modes(a, first, norm);
     std::vector<double> modes(f * equation.size());
     for (int mode = 0; mode < free_count; ++mode)
     {
-        const double lambda = omega[mode];
-        if (!std::isfinite(lambda) || lambda < -tolerance)
-            throw std::runtime_error("ElasticModes: nonfinite or negative squared frequency");
-        omega[mode] = lambda <= tolerance ? 0 : std::sqrt(lambda);
         for (std::size_t r = 0; r < equation.size(); ++r)
         {
             if (const int i = equation[r]; i >= 0)
