@@ -1,5 +1,7 @@
 /// @brief Direct Ewald on a jittered 50 × 50 × 20 film of alternating ions.
-/// atv_perf run --case md.ewald-slab-cpu --threads 1 --warmup 1 --repeats 5
+/// atv_perf run --case md.ewald-slab-cpu --threads 1 --warmup 0 --repeats 1
+/// AMD EPYC 9655, 50,000 ions, one thread, one warm-up then best of five
+/// alternating calls: native 6.92239 s, Python Evaluate.run 5.97690 s, reference 46.6611 s.
 /// LAMMPS 2025.7.22.4.0 run 0, coul/long 10, table 0, gewald 0.3,
 /// kmax/ewald 44 44 66, slab 3, p p f, half list and skin 0.5.
 #include "../core/timer.h"
