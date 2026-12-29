@@ -101,6 +101,7 @@
 ::: ATV::cpu::PairE3B
 ::: ATV::cpu::PairGaussianCoul
 ::: ATV::cpu::PairLJCut
+::: ATV::cpu::PairLJCutSoft
 ::: ATV::cpu::PairLJCutTip4pCut
 ::: ATV::cpu::PairLJCutTip4pLong
 ::: ATV::cpu::PairLJExpand

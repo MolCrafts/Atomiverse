@@ -161,3 +161,4 @@ scf.fci-roots,post-hf/fixed-orbital-casci-and-fci-roots
 md.fix-move-rotate,molecular-dynamics/prescribed-rotation-about-a-fixed-axis
 md.rpmd-pile,molecular-dynamics/rpmd-pile-contraction
 potentials.ufm,force-fields/uhlenbeck-ford-reference-fluid
+potentials.lj-cut-soft,force-fields/pair-specific-soft-core-lennard-jones-lj-cut-soft
