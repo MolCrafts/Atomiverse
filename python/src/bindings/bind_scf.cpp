@@ -574,9 +574,20 @@ void bind_ks_grid(nb::class_<Handle, Bases...>& cls)
 {
     constexpr auto method = [](auto& self) -> auto& {
         if constexpr (requires { self.solvent.mf(); })
+        {
             return self.solvent.mf();
+        }
         else
+        {
             return self.method;
+        }
+    };
+    const auto set_grid = [method](Handle& self, auto... args) {
+        method(self).set_grid(args...);
+        if constexpr (requires { self.solvent.mf(); })
+        {
+            self.completed = false;
+        }
     };
     using ATV::cpu::scf::GridLevel;
     cls.def_prop_ro(
@@ -596,35 +607,30 @@ void bind_ks_grid(nb::class_<Handle, Bases...>& cls)
            "Name of the XC quadrature: SG0, SG1 or Fine (the default).")
         .def(
             "set_grid",
-            [method](Handle& self, const std::string& level) {
+            [set_grid](Handle& self, const std::string& level) {
                 if (level == "SG0")
                 {
-                    method(self).set_grid(GridLevel::SG0);
+                    set_grid(self, GridLevel::SG0);
                 }
                 else if (level == "SG1")
                 {
-                    method(self).set_grid(GridLevel::SG1);
+                    set_grid(self, GridLevel::SG1);
                 }
                 else if (level == "Fine")
                 {
-                    method(self).set_grid(GridLevel::Fine);
+                    set_grid(self, GridLevel::Fine);
                 }
                 else
                 {
                     throw std::invalid_argument("grid must be SG0, SG1 or Fine");
                 }
-                self.completed = self.completed && method(self).has_result();
             },
             nb::arg("level"),
             "Atom-centered XC quadrature for the next solve: SG0, SG1 or Fine "
             "(level-3 grid with angular pruning and the Treutler "
             "radial/partition policy).")
         .def(
-            "set_grid",
-            [method](Handle& self, int radial, int angular) {
-                method(self).set_grid(radial, angular);
-                self.completed = self.completed && method(self).has_result();
-            },
+            "set_grid", [set_grid](Handle& self, int radial, int angular) { set_grid(self, radial, angular); },
             nb::arg("n_radial"), nb::arg("n_angular"),
             "Use an unpruned SG0 grid with n_radial >= 1 shells per atom and exactly n_angular "
             "Lebedev points per shell (6, 38, 50, 86, 110, 194, 266, 302, 350, 434, 590, 770 or 1454). "

@@ -203,7 +203,10 @@ and the doublet cation with separate spin densities. The XC grid defaults
 to `Fine`. Select `SG0` or `SG1` by name, or use `set_grid(50, 302)`
 for 50 radial shells with 302 angular points each. This changes the XC
 quadrature only. Both methods use the same cavity limits as `CPCM` and
-provide energies only.
+provide energies only. With a partially occupied degenerate shell, UKS
+orients the initial core orbitals consistently in vacuum and in solution.
+Later iterations can relax freely. Compare the same orbital occupation
+when several open-shell solutions exist.
 
 ```python
 neutral = atv.scf.RKSCPCM("6-31G*", "PBE")
