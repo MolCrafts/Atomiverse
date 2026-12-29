@@ -97,6 +97,32 @@ bool inversion(const Legs& r, double k, double target, double& energy, Legs& for
     }
     return true;
 }
+
+template <bool Force, bool Stress>
+void scatter(const int* tuple, const Legs& r, const Legs& force, md::ForceRows rows, md::Voigt6& virial)
+{
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto& f = force[i];
+        if constexpr (Force)
+        {
+            const int atom = tuple[i + 1];
+            rows.fx[atom] += f.x();
+            rows.fy[atom] += f.y();
+            rows.fz[atom] += f.z();
+        }
+        if constexpr (Stress)
+            virial.add_pair(r[i].x(), r[i].y(), r[i].z(), f.x(), f.y(), f.z());
+    }
+    if constexpr (Force)
+    {
+        const auto total = force[0] + force[1] + force[2];
+        const int centre = tuple[0];
+        rows.fx[centre] -= total.x();
+        rows.fy[centre] -= total.y();
+        rows.fz[centre] -= total.z();
+    }
+}
 } // namespace
 
 ImproperInversionHarmonic::ImproperInversionHarmonic(std::vector<double> K, std::vector<double> omega0)
@@ -135,6 +161,7 @@ void ImproperInversionHarmonic::compute(const LaunchContext& ctx)
     md::ForcePass pass(ctx);
     std::atomic<bool> invalid{false};
     auto evaluate = [&]<bool Force, bool Stress>() {
+        constexpr bool gradient = Force || Stress;
         pass.for_each_chunk(
             static_cast<int>(cache_.flat.size() / 5), [&](int chunk, int begin, int end, md::ForceRows rows) {
                 double energy = 0;
@@ -152,34 +179,13 @@ void ImproperInversionHarmonic::compute(const LaunchContext& ctx)
                                     static_cast<double>(z[atom]) - z[centre]};
                         frame.box.min_image(r[i].x(), r[i].y(), r[i].z());
                     }
-                    if (!inversion < Force || Stress > (r, k_[type] / 3., omega0_[type], energy, force))
+                    if (!inversion<gradient>(r, k_[type] / 3., omega0_[type], energy, force))
                     {
                         invalid.store(true, std::memory_order_relaxed);
                         break;
                     }
-                    if constexpr (Force || Stress)
-                    {
-                        for (int i = 0; i < 3; ++i)
-                        {
-                            const auto& f = force[i];
-                            if constexpr (Force)
-                            {
-                                const int atom = tuple[i + 1];
-                                rows.fx[atom] += f.x();
-                                rows.fy[atom] += f.y();
-                                rows.fz[atom] += f.z();
-                            }
-                            if constexpr (Stress)
-                                virial.add_pair(r[i].x(), r[i].y(), r[i].z(), f.x(), f.y(), f.z());
-                        }
-                        if constexpr (Force)
-                        {
-                            const auto total = force[0] + force[1] + force[2];
-                            rows.fx[centre] -= total.x();
-                            rows.fy[centre] -= total.y();
-                            rows.fz[centre] -= total.z();
-                        }
-                    }
+                    if constexpr (gradient)
+                        scatter<Force, Stress>(tuple, r, force, rows, virial);
                 }
                 pass.store(chunk, energy, virial);
             });

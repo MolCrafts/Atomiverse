@@ -6,7 +6,7 @@ from pathlib import Path
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
@@ -22,36 +22,61 @@ _CASES = list(product((1, -1), permutations((1, 2, 3)), ("flat_target", "offset"
 
 
 @pytest.mark.parametrize("index", range(len(_CASES)))
-def test_evaluate_inversion(index):
+@pytest.mark.parametrize("driver", ["evaluate", pytest.param("md", marks=needs("ATV_BUILD_MD"))])
+def test_inversion(index, driver):
     mirror, outer, mode = _CASES[index]
     legs = np.array([[0, 0, 0], [1.25, 0.375, -0.25], [-0.5, 1.125, 0.5], [0.25, -0.875, 0.75]])
     legs[:, 2] *= mirror
     xyz = (legs + np.array([11.75, 0.25, 11.625])) % 12
+    # Reorder the MD input and use explicit nonconsecutive tags in both drivers.
+    order = np.array([2, 0, 3, 1]) if driver == "md" else np.arange(4)
+    tags = np.array([11, 23, 37, 41], dtype=np.uint64)
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(12.0)
     frame.meta["units_style"] = "lj"
     atoms = molpy.Block()
-    for key, values in zip("xyz", xyz.T, strict=True):
+    for key, values in zip("xyz", xyz[order].T, strict=True):
         atoms.insert(key, values.copy())
     atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
+    atoms.insert("tag", tags[order])
     atoms.insert("mass", np.ones(4))
     frame["atoms"] = atoms
     tuples = [(0, *outer)]
     if mode == "mixed":
         tuples.append((1, 0, 2, 3))
     impropers = molpy.Block()
-    for key, values in zip("ijkl", np.array(tuples, dtype=np.uint64).T, strict=True):
+    for key, values in zip("ijkl", np.argsort(order)[tuples].astype(np.uint64).T, strict=True):
         impropers.insert("atom" + key, values.copy())
     impropers.insert("type_id", np.arange(len(tuples), dtype=np.uint64))
     frame["impropers"] = impropers
     term = atv.potentials.improper.InversionHarmonic(
         K=[3.75, 1.625], omega0=np.deg2rad([0 if mode == "flat_target" else 17, 41])
     )
-    atv.Evaluate(units="lj").set_evaluator(term).run(frame)
+    if driver == "evaluate":
+        atv.Evaluate(units="lj").set_evaluator(term).run(frame)
+    else:
+        md = atv.md.MD(units="lj")
+        md.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
+        md.set_neighbor(atv.neighbor.NeighborList(4.0, 0.3))
+        md.set_evaluator(term)
+        md.run(frame, 0)
     forces = np.column_stack([frame["atoms"]["f" + key] for key in "xyz"])
+    by_id = np.argsort(frame["atoms"]["tag"])
+    np.testing.assert_array_equal(np.asarray(frame["atoms"]["tag"])[by_id], tags)
+    forces = forces[by_id]
     stress = frame.meta["stress"]
     actual = np.r_[frame.meta["energy"], frame.meta["energy_improper"], forces.ravel(), stress]
     np.testing.assert_allclose(actual, _PINS[index], rtol=1e-8, atol=0)
     np.testing.assert_allclose(forces.sum(axis=0), 0, atol=1e-12)
     np.testing.assert_allclose(np.cross(legs, forces).sum(axis=0), 0, atol=1e-12)
     assert abs(sum(stress[:3])) < 1e-12
+
+
+def test_coefficients_are_read_only():
+    term = atv.potentials.improper.InversionHarmonic([3.75], [0.2])
+    assert term.K == [3.75]
+    assert term.omega0 == [0.2]
+    with pytest.raises(AttributeError):
+        term.K = [2.0]
+    with pytest.raises(AttributeError):
+        term.omega0 = [0.0]

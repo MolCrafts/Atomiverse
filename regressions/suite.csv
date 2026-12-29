@@ -45,6 +45,7 @@ potentials.ewald-slab,force-fields/open-z-point-charge-ewald
 potentials.gaussian-charges,force-fields/gaussian-charge-coulomb
 potentials.improper-cvff,force-fields/cvff-improper-amber-gaff
 potentials.improper-harmonic,force-fields/harmonic-improper
+potentials.improper-inversion-harmonic,force-fields/harmonic-inversion-improper
 potentials.lj,force-fields/lj-12-6
 potentials.lj-class2-soft,force-fields/soft-core-class-ii-lj-9-6
 potentials.lj-phonon,dft/fd-phonons-ω-q
