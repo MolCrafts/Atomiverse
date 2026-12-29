@@ -474,8 +474,6 @@ The order of work is in AGENTS.md, Architecture. Each method slice:
 
 ## Known debt (do not extend)
 
-- **Input refresh.** The slab sums of `cuda/potentials/ewald_2d.cuh` refuse a changed cell or
-  charge between runs. QM/MM does not forward input changes to its private QM frame.
 - **CUDA minimizer host waits.** `Minimize` waits for the device at every iteration when a
   criterion runs on the host or a component does not support the device predicate
   (`src/cuda/minimize/minimize.cu`). On that path an evaluator that cannot be captured in a
