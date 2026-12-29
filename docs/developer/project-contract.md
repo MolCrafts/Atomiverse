@@ -23,9 +23,10 @@ ctest --test-dir build --no-tests=error --output-on-failure
   checkout and the same Rust.
 - `libopenblas.so.0` or `GLIBCXX_… not found` at run time means that the libraries of the
   compiler environment are on the link path only: add them to `LD_LIBRARY_PATH`.
-- CUDA needs the toolkit. `ATV_CUDA_ARCHITECTURES` (environment) or
-  `-DCMAKE_CUDA_ARCHITECTURES` names the GPU, e.g. 80 for an A100, 90 for a GH200, 120 for
-  an RTX 5090; the default is `90;120`.
+- CUDA needs the toolkit. The code is compiled for the GPUs that `nvidia-smi` finds on the
+  building machine, and without one for all tested generations (`80;90;120`). To build for
+  another machine, name its GPU in `ATV_CUDA_ARCHITECTURES` (environment) or
+  `-DCMAKE_CUDA_ARCHITECTURES`: 80 for an A100, 90 for a GH200, 120 for an RTX 5090.
 - Copying sources into a build tree that is used again must not keep older timestamps:
   the changed files would not be compiled.
 
@@ -52,9 +53,33 @@ explains how to select CPU, CUDA and MPI tests.
 | `ATV_BUILD_{TESTS,EXAMPLES,BENCHMARKS,PYTHON}` | OFF | target groups |
 | `ATV_REAL_STORAGE`, `ATV_REAL_WORK` | `double` | CPU per-atom storage and kernel precision; `check.py float` compiles the `float` build, the tolerances of the tests are for `double` |
 | `ATV_CUDA_PREC_MODE` | `double` | CUDA precision: `double`, `mixed` or `single` |
+| `ATV_CPU_ARCH` | `native` | `-march` of the C++ code; name an older CPU for a build that moves to other machines |
 | `ATV_ID_SIZE` | `bigbig` | 64-bit `TagInt` (`smallbig`: 32-bit) |
 
 The domains and their dependencies are in `cmake/AtvProductModules.cmake`.
+
+### Container images
+
+| Image | From | Use |
+| --- | --- | --- |
+| tools only: GCC, clang, Rust, uv, optionally CUDA | `.ci/docker/build.sh <name>` | build and check a mounted checkout; the name says what is in it |
+| `runtime-image`: Atomiverse installed | `docker.Makefile`, stage `official` of `Dockerfile` | run calculations |
+| `devel-image`: the same, with source and tools | `docker.Makefile`, stage `dev` of `Dockerfile` | change Atomiverse and build it again |
+
+```bash
+image=atomiverse-ubuntu26.04-gcc15-clang23        # append -cuda13.5 for CUDA
+.ci/docker/build.sh $image
+docker run --rm -v "$PWD:$PWD" -w "$PWD" $image python3 .github/check.py cpp
+
+make -f docker.Makefile                           # CUDA_VERSION=13.5 or CUDA_VERSION= to choose
+```
+
+`docker.Makefile` looks for the GPUs of the machine: with one, the image holds the CPU and the
+CUDA code for these GPUs, without one the CPU code only. The tag names what it holds. A build
+in a container that sees a GPU (`--gpus all`) finds its architecture the same way.
+
+The scripts in `.ci/docker/common/` install one thing each and serve both. They use public
+sources only. A proxy or mirror of a site belongs to the configuration of its docker.
 
 ## Architecture
 
