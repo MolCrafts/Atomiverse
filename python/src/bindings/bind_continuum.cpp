@@ -1,8 +1,7 @@
 /// @file python/src/bindings/bind_continuum.cpp
-/// @brief Atoms tied to a finite-element solid: `cpu::ContinuumTie`,
-///        `cpu::ElasticSolid` and `cpu::add_ties`.
+/// @brief Atoms coupled to a finite-element solid by ties or contact.
 ///
-/// Both components are live objects that `MD.set_observer` borrows, so their
+/// The components are live objects that `MD.set_observer` borrows, so their
 /// energies stay readable from Python. The solid crosses with the atoms in one
 /// molpy.Frame (`cpu/multiscale/molpy_exchange.h`).
 
@@ -69,6 +68,7 @@ void bind_continuum(nb::module_& m)
         "k/2 times squared distance to the closest exterior point. Nodal fx, fy, fz include "
         "both contact and tie reactions. Use one image and a single Verlet timestep.")
         .def(nb::init<double>(), nb::arg("stiffness"), "Finite positive stiffness k [energy/length^2].")
+        .def_prop_ro("stiffness", &cpu::ContinuumContact::stiffness, "Contact stiffness k [energy/length^2].")
         .def_prop_ro("last_energy", &cpu::ContinuumContact::last_energy,
                      "Contact energy at the last force evaluation.");
     nb::class_<cpu::ContinuumTie, cpu::Component>(

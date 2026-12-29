@@ -38,6 +38,10 @@ class ContinuumContact : public Bias
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
 
+    /// @brief Read the harmonic penalty for penetration.
+    /// @return Contact stiffness k [energy/length²].
+    [[nodiscard]] double stiffness() const noexcept { return stiffness_; }
+
     /// @return Contact energy at the last force evaluation [energy].
     [[nodiscard]] double last_energy() const { return energy_; }
 

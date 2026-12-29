@@ -31,6 +31,12 @@ TEST(ContinuumContact, ConstructorRejectsInvalidStiffness)
     EXPECT_THROW(ContinuumContact{std::numeric_limits<double>::quiet_NaN()}, std::invalid_argument);
 }
 
+TEST(ContinuumContact, StiffnessReturnsConstructorValue)
+{
+    const ContinuumContact contact(3.75);
+    EXPECT_DOUBLE_EQ(contact.stiffness(), 3.75);
+}
+
 TEST(ContinuumContact, BuildRejectsInvalidSolids)
 {
     ContinuumContact contact(8);

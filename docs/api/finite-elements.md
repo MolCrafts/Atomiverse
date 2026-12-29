@@ -109,6 +109,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::ContinuumContact
 
+::: ATV::cpu::ContinuumContact::stiffness
+
 ::: ATV::cpu::ContinuumContact::last_energy
 
 ::: ATV::cpu::ContinuumTie

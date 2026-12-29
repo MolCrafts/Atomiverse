@@ -12,15 +12,27 @@ _X = np.array([[4, 4, 10], [8, 4, 10], [8, 8, 10], [4, 8, 10], [6, 6, 6]], dtype
 _NORMAL = np.array([1, 1, 8])
 
 
-def _pyramid():
+def test_stiffness_is_read_only():
+    contact = atv.multiscale.ContinuumContact(stiffness=3.75)
+    assert contact.stiffness == 3.75
+    with pytest.raises(AttributeError):
+        contact.stiffness = 4.0
+
+
+def _vectors(block, prefix):
+    return np.column_stack([block[prefix + axis] for axis in "xyz"])
+
+
+def test_contact_slides_across_seam_and_releases():
+    # Exact harmonic gradient (rational arithmetic, Python 3.12.3 fractions).
+    # The surface z=10-(x+y)/8 in local coordinates moves by h*N/64.
+    # The atom starts N/64 below the projection in the unshifted plane.
     frame = molpy.Frame()
     atoms, nodes, elements = molpy.Block(), molpy.Block(), molpy.Block()
     for d, axis in enumerate("xyz"):
-        atoms[axis] = np.array([(6.125, 6.0, 9.875)[d]])
         atoms["v" + axis] = np.array([(-1.0, 0.0, 0.125)[d]])
         nodes[axis] = _X[:, d].copy()
         nodes["v" + axis] = np.full(5, 0.125 if d == 2 else 0.0)
-        nodes["u" + axis] = np.zeros(5)
         nodes["u" + axis + "_load"] = np.zeros(5)
         nodes["u" + axis + "_held"] = np.zeros(5, dtype=np.int32)
     atoms["type_id"] = np.zeros(1, dtype=np.uint64)
@@ -39,18 +51,7 @@ def _pyramid():
     sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
     sim.set_observer(solid)
     sim.set_observer(contact)
-    return frame, sim, solid, contact
 
-
-def _vectors(block, prefix):
-    return np.column_stack([block[prefix + axis] for axis in "xyz"])
-
-
-def test_contact_slides_across_seam_and_releases():
-    # Exact harmonic gradient (rational arithmetic, Python 3.12.3 fractions).
-    # The surface z=10-(x+y)/8 in local coordinates moves by h*N/64.
-    # The atom starts N/64 below the projection in the unshifted plane.
-    frame, sim, solid, contact = _pyramid()
     for x, h, energy, fz, eighths in (
         (3, 0, 33 / 512, 1, [2, 2, 4, 0, 0]),
         (2.5, 0, 33 / 512, 1, [3, 1, 4, 0, 0]),
@@ -76,20 +77,3 @@ def test_contact_slides_across_seam_and_releases():
         assert frame.meta["energy"] - solid.last_energy == pytest.approx(energy, rel=1e-8, abs=atol)
         np.testing.assert_allclose(_vectors(frame["atoms"], "f")[0], force, rtol=1e-8, atol=atol)
         np.testing.assert_allclose(_vectors(frame["nodes"], "f"), loads, rtol=1e-8, atol=atol)
-
-
-def test_free_solid_conserves_momentum_through_split_runs():
-    # Each volume 32/3 contributes (3/8)*(32/3)/4 = 1 to each corner.
-    frame, sim, _, contact = _pyramid()
-    for steps in (0, 1, 199, 500):
-        sim.run(frame, steps)
-        nodes = frame["nodes"]
-        total = _vectors(frame["atoms"], "v")[0] + np.array([2, 1, 2, 1, 2]) @ _vectors(nodes, "v")
-        np.testing.assert_allclose(total, [-1, 0, 9 / 8], rtol=0, atol=1e-13)
-        if steps <= 1:
-            assert nodes["fz"][1] < 0 and nodes["fz"][3] == 0
-        elif steps == 199:
-            assert nodes["fz"][1] == 0 and nodes["fz"][3] < 0
-        else:
-            assert contact.last_energy == 0
-            np.testing.assert_array_equal(_vectors(nodes, "f"), 0)

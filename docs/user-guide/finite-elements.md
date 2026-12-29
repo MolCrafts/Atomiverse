@@ -312,8 +312,9 @@ rank and a single Verlet timestep short enough to resolve the penalty.
 
 At every force evaluation an interior atom at $x$ projects onto the closest
 exterior point $q$ of the displaced mesh, including edges and vertices.
-For $k>0$ in energy per length squared, the energy is $k|q-x|^2/2$ and the
-atom feels $F=k(q-x)$. A face node with barycentric weight $w_a$ receives
+The read-only property `contact.stiffness` gives $k>0$ in energy per length
+squared. The energy is $k|q-x|^2/2$ and the atom feels $F=k(q-x)$.
+A face node with barycentric weight $w_a$ receives
 $-w_a F$. Sliding changes the weights. An atom on or outside the surface
 has zero contact energy and force. There is no radius or adhesion.
 When several closest points exist, the gradient can jump. The first face
@@ -353,6 +354,7 @@ solid = atv.multiscale.ElasticSolid(density=0.375)
 solid.set_element(atv.finite_element.LinearTetrahedron())
 solid.set_weak_form(atv.finite_element.Elasticity(2.0, 0.25))
 contact = atv.multiscale.ContinuumContact(stiffness=8.0)
+assert contact.stiffness == 8.0
 sim = atv.md.MD(units="lj")
 sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))
 sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.5))
