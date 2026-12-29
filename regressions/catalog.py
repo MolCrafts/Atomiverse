@@ -320,6 +320,14 @@ def anchored_well():
     )
 
 
+def _dimer_step(frame, _want):
+    # One and two isolated bonds both take an uncapped half-force step.
+    search = atv.path.Dimer(dR=0.5, rot_tol=1e-12)
+    search.set_evaluator(atv.potentials.bond.Harmonic([0.0, 0.125], [0.0, 0.0]))
+    assert search.run(frame, 1) == 1
+    assert not search.converged
+
+
 def fixed_band(method):
     def solve(frame, want):
         atoms = frame["atoms"]
@@ -382,6 +390,10 @@ _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 
 # fmt: off
 METHODS = [
+    Method("dimer", lambda: System(
+        np.array([1, 1]), np.array([[0., 0., 0.], [1., 0., 0.]]),
+        units="metal", topology={"bonds": np.array([[0, 1]])},
+    ), _dimer_step, frozenset({SYMMETRY, SIZE}), ("ATV_BUILD_PATH", _FF)),
     Method("fixed-string", anchored_well, fixed_band("string"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     Method("fixed-neb", anchored_well, fixed_band("neb"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     # force fields

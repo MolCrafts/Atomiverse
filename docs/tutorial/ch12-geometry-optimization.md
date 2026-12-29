@@ -731,8 +731,47 @@ minima enter history.
 
 Start near a candidate transition state. The dimer samples forces on either
 side of the current geometry, rotates toward a direction of low curvature
-and reverses the force along that direction. This example searches the
-surface \(V=(x^2-y^2)/2\) from (0.35, 0.25) Å. Build with
+and reverses the force along that direction. The search is local. Different starting
+geometries and initial modes can lead to different saddles. Check the
+vibrational modes independently if you need to establish the saddle order.
+
+Here the surface \(V=(x^2-y^2)/2\) has an unstable direction along \(y\).
+Start at (0.35, 0.25, 0) Å. In Python the evaluator receives a private copy
+of the Frame at each midpoint and endpoint. Fill its energy and all three
+physical force columns, including the zero force along \(z\).
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+
+def ridge(point):
+    atoms = point["atoms"]
+    x, y = atoms["x"], atoms["y"]
+    point.meta["energy"] = float(0.5 * (x[0] ** 2 - y[0] ** 2))
+    atoms["fx"] = -x
+    atoms["fy"] = y.copy()
+    atoms["fz"] = np.zeros_like(x)
+
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for axis, value in zip("xyz", [0.35, 0.25, 0.0]):
+    atoms.insert(axis, np.array([value]))
+frame["atoms"] = atoms
+search = atv.path.Dimer(delta=0.01, dR=0.03, max_rotations=12, f_tol=0.02, seed=42)
+search.set_evaluator(ridge)
+iterations = search.run(frame, max_iter=300)
+assert search.converged and search.stop_reason == "dimer_saddle"
+print(iterations, frame.meta["energy"], search.max_force)
+```
+
+Read the final midpoint from `frame` even if the iteration limit was reached.
+The [Dimer API](../api/dynamics.md#dimer-saddle-search) describes the two
+force tests and how to restart. For the same calculation in C++, build with
 `ATV_BUILD_PATH=ON` and link against `atomiverse`.
 
 ```cpp

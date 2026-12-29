@@ -1,5 +1,6 @@
 #include "bind_eigenvector_following.h"
 #include "bind_modules.h"
+#include "dimer_handle.h"
 #include "frame_guards.h"
 #include "mecp_handle.h"
 #include "molpy_frame_bridge.h"
@@ -309,6 +310,7 @@ struct NEB
 
 void bind_path(nb::module_& m)
 {
+    ATV::python::bind_dimer(m);
     ATV::python::bind_mecp(m);
     ATV::python::bind_eigenvector_following(m);
     auto string = python::bind_string<cpu::path::StringMethod>(m, "StringMethod");

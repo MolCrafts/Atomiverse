@@ -430,6 +430,37 @@ for the outcome. See the [quartic bond example](../user-guide/methods.md#finding
 
 ::: ATV::cpu::path::BandLBFGS
 
+## Dimer saddle search
+
+`atv.path.Dimer(delta=0.01, dR=0.05, max_rotations=8, rot_tol=0.001, f_tol=0.05, seed=1)`
+searches locally from one midpoint. The Frame sets the units. The half-separation
+`delta` and translation cap `dR` are lengths. The two tolerances are forces.
+Read these parameters as properties and change the stopping thresholds together
+with `set_convergence(f_tol, rot_tol=0.001)`.
+
+Each `set_evaluator(term)` adds a force term. Supply a pair evaluator's
+neighbor list with `set_neighbor`. A callable receives a fresh Frame copy and
+must fill finite `meta["energy"]` and `atoms` columns `fx`, `fy`, `fz`.
+Keep atom identities, order, positions and units unchanged. See the
+[ridge example](../tutorial/ch12-geometry-optimization.md#finding-a-saddle-with-a-dimer).
+
+`run(frame, max_iter)` requires atoms, a positive iteration budget and
+unconstrained coordinates. Omit both `atoms.fixed` and `fixed_axes`.
+Each run initializes the mode from `seed` and retains it between steps.
+At each midpoint the search attempts at most `max_rotations` rotations.
+It tests for negative curvature, a perpendicular endpoint force difference
+of norm below `rot_tol` and a reflected midpoint force of norm below `f_tol`
+before taking a translation.
+
+The return value counts iterations, including a final successful check.
+On return the input Frame holds the last evaluated midpoint, energy and
+physical forces. `max_force` is the Euclidean norm over all 3N force components.
+Reflection preserves this norm. On success `converged` is true and
+`stop_reason` is `"dimer_saddle"`. On exhaustion they are false and `""`,
+even if the last translation reached a stationary point. A callback exception
+propagates without writing a partial result. Result properties require a
+completed run and the search cannot be reentered from a callback.
+
 ## Intrinsic reaction coordinate
 
 `atomiverse.path.Irc(step=0.01, max_steps=500, f_tol=0.001, kick=0.05)`
