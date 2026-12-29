@@ -109,6 +109,7 @@ sampling.umbrella-rmsd,cpu,"4,096 sites",,,,OpenMM,,1.25,,2026-12-28
 sampling.widom,cpu,"46,656 atoms",,,,OpenMM,,5.41,,2026-12-27
 sampling.widom,cuda,"46,656 atoms",,,,OpenMM,,176.57,,2026-12-27
 scf.casci,cpu,24 atoms,,,,PySCF,,2.04,,2026-12-27
+scf.casci-gradient,cpu,"26 waters, 78 atoms, 182 Cartesian STO-3G AOs, RHF + CASCI(2,2) forces",1,AMD EPYC 9655 96-Core Processor,6.86107,PySCF 2.15.1,78.0314,11.37,010d86299,2026-12-29
 scf.casscf,cpu,,,,,PySCF,,5.34,,2026-12-28
 scf.casscf-gradient,cpu,,,,,PySCF,,9.86,,2026-12-28
 scf.cc2,cpu,16 waters,,,,PySCF,,16.93,,2026-12-27

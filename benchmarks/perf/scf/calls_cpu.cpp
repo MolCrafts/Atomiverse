@@ -361,6 +361,10 @@ ATV_CALL("casci", waters, 8, {
     auto hf = rhf();
     return CASCI{hf}.calc_energy(frame, kActive, kActive).e_casci;
 });
+// atv_perf run --case scf.casci-gradient-cpu --size 26 --threads 1 --warmup 1 --repeats 1
+// 26 waters (78 atoms), Cartesian STO-3G, fresh RHF and CASCI(2,2) forces.
+// AMD EPYC 9655, one thread, best of five alternating calls: native 6.86107 s,
+// Python calc_forces 6.39196 s, PySCF 2.15.1 RHF + CASCI + Gradients 78.0314 s.
 ATV_CALL("casci-gradient", waters, 26, {
     auto hf = rhf();
     hf.set_convergence(1e-12, 1e-10);
