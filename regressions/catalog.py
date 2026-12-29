@@ -226,6 +226,18 @@ def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
 
+def _f12_pairs(frame):
+    """Occupied trace of the bare Yukawa and kinetic terms at zeta = 1/Bohr."""
+    rhf = atv.scf.RHF("def2-SVP", tol=1e-12, max_iter=200)
+    rhf.set_convergence(1e-12, residual=1e-10)
+    rhf.calc_energy(frame)
+    y = atv.scf.F12Pairs(rhf, 1.0).run().yukawa
+    r = atv.scf.F12Pairs(rhf, 2.0).run().slater
+    v = -(5 * np.einsum("iijj", y) - np.einsum("ijji", y)) / 4
+    b = (7 * np.einsum("iijj", r) + np.einsum("ijji", r)) / 32
+    return (v + b) * HARTREE
+
+
 def _linearized_gap(frame):
     rhf = atv.scf.RHF("STO-3G", max_iter=200)
     rhf.set_convergence(1e-11, 1e-9)
@@ -754,6 +766,7 @@ METHODS = [
     Method("rhf-cdiis", displaced_water_chain, _rhf_cdiis, frozenset({FORCE}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("f12-pairs", water, energy_only(_f12_pairs), frozenset({SYMMETRY}), (_HF,)),
     Method("g0w0-linearized-gap", water, energy_only(_linearized_gap), frozenset({SYMMETRY}), (_HF,)),
     Method("open-casscf", _oxygen, energy_only(_open_casscf), frozenset({SYMMETRY}), (_HF,)),
     Method("romp2", lambda: System(np.array([8, 8]), np.array([[0., 0., 0.], [0., 0., 1.2075]])), energy_only(_romp2), frozenset({SYMMETRY}), (_HF,)),

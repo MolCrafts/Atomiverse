@@ -1172,7 +1172,7 @@ void bind_scf(nb::module_& m)
              "RHF.");
 
     using ATV::cpu::scf::F12PairResult;
-    using ATV::cpu::scf::F12Pairs;
+    using PairHandle = ReferenceRun<ATV::cpu::scf::F12Pairs, MethodHandle<RHF>>;
     const auto pair_array = [](const xt::xtensor<double, 4>& values) {
         const auto o = values.shape(0);
         return to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<4>>>(
@@ -1180,20 +1180,24 @@ void bind_scf(nb::module_& m)
     };
     nb::class_<F12PairResult>(m, "F12PairResult", "Occupied spatial tensors (ij|kl) in chemists' order.")
         .def_prop_ro(
-            "slater", [pair_array](const F12PairResult& r) { return pair_array(r.slater); },
+            "slater", [pair_array](const F12PairResult& r) { return pair_array(r.slater); }, nb::rv_policy::move,
             "Read-only exp(-zeta r12) matrix elements, dimensionless.")
         .def_prop_ro(
-            "yukawa", [pair_array](const F12PairResult& r) { return pair_array(r.yukawa); },
+            "yukawa", [pair_array](const F12PairResult& r) { return pair_array(r.yukawa); }, nb::rv_policy::move,
             "Read-only exp(-zeta r12)/r12 matrix elements in Hartree.");
-    nb::class_<F12Pairs>(m, "F12Pairs", "Retain a molecular RHF reference and a positive zeta in inverse Bohr.")
+    nb::class_<PairHandle>(m, "F12Pairs", "Retain a molecular RHF reference and a positive zeta in inverse Bohr.")
+        .def(nb::init<MethodHandle<RHF>&, double>(), nb::arg("rhf"), nb::arg("zeta"), nb::keep_alive<1, 2>())
+        .def_prop_ro("zeta", [](const PairHandle& self) { return self.solver.zeta(); })
         .def(
-            "__init__",
-            [](F12Pairs* self, MethodHandle<RHF>& ref, double zeta) { new (self) F12Pairs(ref.method, zeta); },
-            nb::arg("rhf"), nb::arg("zeta"), nb::keep_alive<1, 2>())
-        .def_prop_ro("zeta", &F12Pairs::zeta)
-        .def("run", &F12Pairs::run, nb::call_guard<nb::gil_scoped_release>(),
-             "Use the latest converged integer occupations. Return two owned (o,o,o,o) tensors without changing "
-             "energy.");
+            "run",
+            [](const PairHandle& self) {
+                if (!self.reference.completed)
+                    throw std::runtime_error("F12Pairs requires a completed, converged RHF calculation");
+                nb::gil_scoped_release release;
+                return self.solver.run();
+            },
+            "Use the latest converged integer occupations. Return two owned (o,o,o,o) tensors without changing "
+            "energy.");
 
     nb::class_<MP2Result>(m, "MP2Result", "Canonical or fitted MP2 energies in Hartree.")
         .def_ro("e_tot", &MP2Result::e_tot)
