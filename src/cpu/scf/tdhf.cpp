@@ -28,6 +28,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/scf/basis_eval.h"
 #include "atomiverse/cpu/scf/grid.h"
+#include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/one_electron.h"
@@ -1408,26 +1409,6 @@ ExcitedStatesResult TDHF<Method>::solve(int n_states, ExcitationChannel channel)
 namespace
 {
 
-/// @brief Four-index MO transform: out[p,q,r,s] = Σ C0(μ,p) C1(ν,q) C2(λ,r)
-///        C3(σ,s) T[μνλσ] (chemist order). Same reshape/dot pattern as
-///        OrbitalHessian::transform_block_.
-xt::xtensor<double, 4> mo_transform_eri(const xt::xtensor<double, 4>& eri_ao, const RealMatrix& C0,
-                                        const RealMatrix& C1, const RealMatrix& C2, const RealMatrix& C3)
-{
-    xt::xtensor<double, 4> cur;
-    const RealMatrix* Cs[4] = {&C3, &C2, &C1, &C0};
-    for (int round = 0; round < 4; ++round)
-    {
-        const auto& input = round == 0 ? eri_ao : cur;
-        const auto sh = input.shape();
-        auto flat = xt::reshape_view(input, {sh[0] * sh[1] * sh[2], sh[3]});
-        xt::xtensor<double, 2> h = xt::linalg::dot(flat, *Cs[round]);
-        auto next = xt::reshape_view(h, {sh[0], sh[1], sh[2], Cs[round]->shape()[1]});
-        cur.assign(xt::transpose(next, {3, 0, 1, 2}));
-    }
-    return cur;
-}
-
 /// @brief Occupied / virtual column indices for integer occupations on one
 ///        spin channel (f = 1 ⇔ occupied, f = 0 ⇔ virtual).
 void split_occ_virt(const RealVector& f, std::vector<int>& occ, std::vector<int>& virt)
@@ -1455,8 +1436,9 @@ void split_occ_virt(const RealVector& f, std::vector<int>& occ, std::vector<int>
 }
 
 /// @brief Extract occupied / virtual coefficient blocks from C.
-void coeff_blocks(const RealMatrix& C, const std::vector<int>& occ, const std::vector<int>& virt, RealMatrix& Co,
-                  RealMatrix& Cv)
+template <typename Matrix>
+void coeff_blocks(const RealMatrix& C, const std::vector<int>& occ, const std::vector<int>& virt, Matrix& Co,
+                  Matrix& Cv)
 {
     const std::size_t n_ao = C.shape()[0];
     const int no = static_cast<int>(occ.size());
@@ -1953,14 +1935,16 @@ struct SfSpin
 
     const RealVector& energy;
     std::vector<int> occ, virt;
-    RealMatrix Co, Cv;
+    xt::xtensor<double, 2> Co, Cv;
 };
 
 // Spin orthogonality removes the direct term. Each A block couples flips
 // within a single direction, with virtual index varying fastest.
-RealMatrix sf_cis_A(const SfSpin& from, const SfSpin& to, const xt::xtensor<double, 4>& eri)
+RealMatrix sf_cis_A(const SfSpin& from, const SfSpin& to, const xt::xtensor<double, 4>& eri,
+                    const internal::ExactJK* cache)
 {
-    const auto ijab = mo_transform_eri(eri, from.Co, from.Co, to.Cv, to.Cv);
+    const auto ijab = cache ? ao2mo_cached_ov(*cache, from.Co, from.Co, to.Cv, to.Cv)
+                            : internal::ao2mo_block(eri, from.Co, from.Co, to.Cv, to.Cv);
     const auto nv = to.virt.size();
     const auto n = from.occ.size() * nv;
     RealMatrix A = xt::empty<double>({n, n});
@@ -2035,7 +2019,8 @@ std::vector<double> sf_roots(const RealMatrix& matrix, std::size_t forward, bool
     return roots;
 }
 
-ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pack, int n_states, bool tda)
+ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pack, const internal::ExactJK* cache,
+                                int n_states, bool tda)
 {
     if (!mf.has_result() || !mf.converged())
         throw std::runtime_error("Spin-flip response: converge UHF with calc_energy(frame) first");
@@ -2059,18 +2044,19 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
         throw std::runtime_error("Spin-flip response exceeds dense threshold " + std::to_string(cap));
 
     xt::xtensor<double, 4> scratch;
-    if (!pack.ERI.size())
+    if (!cache && !pack.ERI.size())
         scratch = pack.eri_working();
     const auto& eri = pack.ERI.size() ? pack.ERI : scratch;
-    RealMatrix matrix = sf_cis_A(major, minor, eri);
+    RealMatrix matrix = sf_cis_A(major, minor, eri, cache);
     if (q != 0)
     {
         // JH = [[A_F, C], [-Cᵀ, -A_R]]. Exchange couples X_F only to
         // the opposite direction Y_R, so C is generally rectangular.
         RealMatrix full = xt::empty<double>({p + q, p + q});
         xt::view(full, xt::range(0, p), xt::range(0, p)) = matrix;
-        xt::view(full, xt::range(p, p + q), xt::range(p, p + q)) = -sf_cis_A(minor, major, eri);
-        const auto ibaj = mo_transform_eri(eri, major.Co, major.Cv, minor.Cv, minor.Co);
+        xt::view(full, xt::range(p, p + q), xt::range(p, p + q)) = -sf_cis_A(minor, major, eri, cache);
+        const auto ibaj = cache ? ao2mo_cached_ov(*cache, major.Co, major.Cv, minor.Cv, minor.Co)
+                                : internal::ao2mo_block(eri, major.Co, major.Cv, minor.Cv, minor.Co);
         const auto na = minor.virt.size();
         const auto nb = major.virt.size();
         for (std::size_t col = 0; col < q; ++col)
@@ -2109,13 +2095,17 @@ ExcitedStatesResult sf_response(const UHF& mf, const internal::IntegralView& pac
 template <typename Method>
 ExcitedStatesResult SfTDA<Method>::solve(int n_states) const
 {
-    return sf_response(*mf_, mf_->integral_view_(), n_states, true);
+    const auto pack = mf_->integral_view_();
+    const auto* cache = pack.spherical() ? nullptr : mf_->post_hf_coulomb_cache_();
+    return sf_response(*mf_, pack, cache, n_states, true);
 }
 
 template <typename Method>
 ExcitedStatesResult SfTDHF<Method>::solve(int n_states) const
 {
-    return sf_response(*mf_, mf_->integral_view_(), n_states, false);
+    const auto pack = mf_->integral_view_();
+    const auto* cache = pack.spherical() ? nullptr : mf_->post_hf_coulomb_cache_();
+    return sf_response(*mf_, pack, cache, n_states, false);
 }
 
 template <typename Method>
