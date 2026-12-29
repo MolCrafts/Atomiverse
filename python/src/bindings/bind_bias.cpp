@@ -38,9 +38,10 @@ void bind_bias(nb::module_& m)
     using ATV::TagInt;
     using namespace nb::literals;
     nb::class_<CollectiveVariable>(m, "_CollectiveVariable");
-    nb::class_<CoordinationCV>(m, "CoordinationCV",
-                               "Smooth contact count for HarmonicBias on one rank. Use atoms.group_mask bits 1 and 2 "
-                               "and a NeighborList covering cutoff. Distances use run length units.")
+    nb::class_<CoordinationCV>(
+        m, "CoordinationCV",
+        "Smooth contact count for HarmonicBias on one rank. Use uint64 atoms.group_mask bits 1 and 2 "
+        "and a NeighborList covering cutoff. Distances use run length units.")
         .def(nb::init<double, double>(), "switch_distance"_a, "cutoff"_a)
         .def_prop_ro("switch_distance", &CoordinationCV::switch_distance)
         .def_prop_ro("cutoff", &CoordinationCV::cutoff);

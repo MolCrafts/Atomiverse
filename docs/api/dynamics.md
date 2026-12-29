@@ -300,6 +300,35 @@ See the [distance example](../tutorial/sampling.md#estimate-a-density-with-fixed
 for normalization, the deposition clock and continuation.
 Use `md.set_evaluator(bias)` in Python or `md.set_evaluator_ref(bias)` in C++.
 
+## Coordination windows
+
+`atv.bias.CoordinationCV(switch_distance, cutoff)` defines a dimensionless
+contact count for `atv.bias.HarmonicBias(cv, k, center)`. The read-only
+distances use run length units with \(0\le a<b\). A distinct pair contributes
+one through \(a\), zero from \(b\) and \(1-10t^3+15t^4-6t^5\) between them,
+where \(t=(r-a)/(b-a)\) uses the nearest image distance.
+
+Supply nonnegative integer (`numpy.uint64` through $2^{31}-1$) `atoms.group_mask` values. Bits of value 1 and
+2 select two nonempty groups, 3 selects both and 0 neither. Higher bits are
+ignored. Overlap counts an unordered pair once. Use one rank with a registered
+neighbor list whose cutoff reaches \(b\) independently of its skin.
+Give a finite dimensionless center and finite positive `k` in run energy units.
+Read the count with `last_cv()` and the window energy with `last_bias_energy()`.
+
+In C++, pass the switch by value to the window.
+
+```cpp
+ATV::cpu::bias::CoordinationCV contacts{2.5, 7.5};
+ATV::cpu::bias::HarmonicBias window{contacts, 2.5, 1.25};
+ATV::cpu::Evaluate driver;
+driver.set_units("real");
+driver.set_neighbor(ATV::cpu::NeighborList<>{7.5, 0.6});
+driver.set_evaluator_ref(window);
+```
+
+See the [complete Python example](../tutorial/sampling.md#restrain-a-smooth-contact-count)
+for Frame construction, evaluation and integration with Velocity Verlet.
+
 ## Aligned RMSD biases
 
 Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.

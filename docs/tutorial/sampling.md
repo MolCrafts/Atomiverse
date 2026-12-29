@@ -397,6 +397,79 @@ use `md.set_evaluator(window)` on an `atv.md.MD` driver with an integrator.
 After a run, `last_cv()` and `last_bias_energy()` describe the last
 evaluation of that window. The Frame reports the combined results.
 
+### Restrain a smooth contact count
+
+Use a coordination window when you want to favor a number of contacts
+without choosing which neighbors must supply them. Set the two lowest bits
+of the nonnegative integer (`numpy.uint64`, at most $2^{31}-1$) `atoms.group_mask` column. A value of 1 selects
+group A, 2 selects B, 3 selects both and 0 selects neither. Higher bits do
+not affect the count. Both groups need a member. The same atom can be the
+only member of both, in which case the count is zero.
+
+For each distinct unordered pair joining A and B, take its nearest periodic
+distance \(r\). Overlapping groups count the pair once. For switch onset
+\(a\), cutoff \(b\) and \(t=(r-a)/(b-a)\), the pair weight is
+
+\[
+s(r)=\begin{cases}
+1 & r\le a,\\
+1-10t^3+15t^4-6t^5 & a<r<b,\\
+0 & r\ge b.
+\end{cases}
+\]
+
+The first two derivatives vanish at each end. The dimensionless sum
+\(C=\sum s(r)\) gives the energy \(U=k(C-C_0)^2/2\). In the switch,
+\(s'=-30t^2(1-t)^2/(b-a)\), so a pair with displacement
+\(\mathbf d=\mathbf r_i-\mathbf r_j\) contributes
+\(-k(C-C_0)s'\mathbf d/r\) to atom \(i\) and the opposite force to atom
+\(j\). The virial uses that same image displacement. Outside the switch
+the force is zero, including at coincidence.
+
+Here the atoms are 5 Å apart across the periodic face, halfway through
+the switch. The resulting half contact costs 0.703125 kcal/mol. The MD
+example uses only the restraint so its effect is easy to see. Add the
+physical interaction terms with further `set_evaluator` calls for production.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "real"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.full(2, 39.948))
+atoms.insert("group_mask", np.array([1, 2], dtype=np.uint64))
+for axis in "xyz":
+    atoms.insert(axis, np.array([1.25, 26.25]) if axis == "x" else np.full(2, 5.0))
+    atoms.insert("v" + axis, np.zeros(2))
+frame["atoms"] = atoms
+
+cv = atv.bias.CoordinationCV(2.5, 7.5)
+window = atv.bias.HarmonicBias(cv, k=2.5, center=1.25)
+driver = atv.Evaluate(units="real")
+driver.set_neighbor(atv.neighbor.NeighborList(7.5, 0.6))
+driver.set_evaluator(window).run(frame)
+np.testing.assert_allclose([window.last_cv(), window.last_bias_energy()], [0.5, 0.703125])
+
+md = atv.md.MD(units="real")
+md.set_integrator(atv.md.integrator.VelocityVerlet(0.5))
+md.set_neighbor(atv.neighbor.NeighborList(7.5, 0.6))
+md.set_evaluator(atv.bias.HarmonicBias(cv, k=2.5, center=1.25))
+md.run(frame, 10)
+print(frame.meta["energy"])
+```
+
+Use one rank and a neighbor list covering \(b\) before the skin is added.
+Both distances use run length units and must satisfy \(0\le a<b\).
+The center is dimensionless and the positive stiffness has run energy units.
+Replicating the cell changes the total count, so the global quadratic bias
+generally does not scale linearly with system size.
+
 ### Restrain the shape of a tagged subset
 
 Use a reference Frame containing just the atoms to fit. The example

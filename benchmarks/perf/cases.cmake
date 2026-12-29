@@ -64,6 +64,7 @@ atv_perf_cases(SOURCES multiscale/qmmm_electrostatic.cpp REQUIRES HF POTENTIALS 
 atv_perf_cases(SOURCES multiscale/qmmm_mechanical.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES observe/hirshfeld_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES observe/widom_mixture_cpu.cpp REQUIRES MC NEIGHBOR)
+atv_perf_cases(SOURCES path/coordination_cv_cpu.cpp REQUIRES PATH EVALUATE NEIGHBOR FP64)
 atv_perf_cases(SOURCES path/dimer_cpu.cpp REQUIRES PATH FP64)
 atv_perf_cases(SOURCES path/fixed_images_cpu.cpp REQUIRES PATH CLASS2 FP64)
 atv_perf_cases(SOURCES path/neb_evaluators_cpu.cpp REQUIRES PATH EVALUATE NEIGHBOR POTENTIALS)

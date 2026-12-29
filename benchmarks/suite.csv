@@ -85,6 +85,7 @@ pw.si-supercell,dft/plane-wave-dft,Quantum ESPRESSO,
 pw.si-ts,dft/periodic-dispersion,Quantum ESPRESSO,
 pw.si2-bands-dos,dft/bands-dos-post-process,Quantum ESPRESSO,
 sampling.cbmc,sampling/cbmc-fixed-endpoint-cbmc,OpenMM,
+sampling.coordination-cv,sampling/umbrella-smooth-coordination-number,OpenMM,--threads 1 --warmup 1 --repeats 5
 sampling.fep,sampling/fep-same-soft-core-path,OpenMM,
 sampling.generalized-reptation,sampling/generalized-reptation,OpenMM,
 sampling.identity-exchange,sampling/atom-identity-exchange,OpenMM,
