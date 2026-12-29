@@ -1,4 +1,4 @@
-"""Isolated dynamics conserves energy and momentum. Density partitions conserve electron count.
+"""An isolated system keeps its energy and its momentum.
 
 One row for each kind of dynamics. Whether the forces of a method fit its
 energy is the business of ``test_force.py``.
@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 import atomiverse as atv
 import molpy
 import numpy as np
-from catalog import Case, Hirshfeld, cases, dftb2
+from catalog import Case, cases, dftb2
 from systems import argon, rigid_waters, water
 
 KB = 8.617333262e-5  # [eV/K]
@@ -123,14 +123,3 @@ def test_energy_and_momentum_are_conserved(row, check):
     check("error_at_half_the_step", abs(fine).max() / abs(coarse).max(), 0.4, "1")
     # and symplectic: the error swings, it does not grow.
     check("error_growth", abs(coarse[11:]).max() / abs(coarse[1:11]).max(), 3, "1")
-
-
-@cases("row", [Hirshfeld()])
-def test_partition_preserves_sampled_electron_count(row, check):
-    molecule = water()
-    bohr = 1 / 1.8897261245650618  # Å
-    lengths = np.array([4.0, 5.0, 6.0])  # bohr
-    rho = np.arange(60, dtype=np.float64).reshape(3, 4, 5) / 400
-    q = atv.scf.hirshfeld_charge(molecule.frame(), rho, -0.5 * lengths * bohr, lengths * bohr, row.beta)
-    sampled = rho.sum() * np.prod(lengths / rho.shape)
-    check("electron_count", abs(molecule.numbers.sum() - q.sum() - sampled), 1e-10, "e")

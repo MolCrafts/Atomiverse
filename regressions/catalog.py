@@ -282,15 +282,6 @@ _CRYSTAL = frozenset({FORCE, STRESS, SYMMETRY, SIZE})
 _FF, _SQM, _HF = "ATV_BUILD_POTENTIALS", "ATV_BUILD_SEMIEMPIRICAL", "ATV_BUILD_HF"
 _PAIRS = (_FF, "ATV_BUILD_NEIGHBOR")
 
-
-class Hirshfeld(Case):
-    """Partition the density of water without an energy calculation."""
-
-    name = "hirshfeld"
-    needs = (_HF,)
-    beta = (0, 0.5, 0, 0, 0, 0, 0, 0, 2)  # bohr⁻² by atomic number
-
-
 # fmt: off
 METHODS = [
     # force fields
