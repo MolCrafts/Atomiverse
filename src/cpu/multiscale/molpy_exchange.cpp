@@ -31,7 +31,8 @@ void read_ties(const molrs::FrameRef& src, Frame& out)
     const auto nodes = molrs::frame_column_u64(src, "ties", "nodes");
     const auto weights = molrs::frame_column_f64(src, "ties", "weights");
     const std::size_t rows = atom.size();
-    if (rows == 0 || nodes.size() % rows != 0 || weights.size() != nodes.size())
+    if (rows == 0 || rows != static_cast<std::size_t>(molrs::frame_block_n_rows(src, "ties")) || nodes.empty() ||
+        nodes.size() % rows != 0 || weights.size() != nodes.size())
     {
         throw std::invalid_argument("solid_from_molpy: 'nodes' and 'weights' of the ties need one row "
                                     "per atom and the same width");
@@ -72,7 +73,15 @@ Frame solid_from_molpy(const molrs::FrameRef& src)
         {
             out.block("nodes").insert(key.key, {.dtype = key.dtype});
             if (has_node_column(src, key.key))
-                std::ranges::copy(molrs::frame_column_f64(src, "nodes", key.key), out.span(key).data());
+            {
+                const auto values = molrs::frame_column_f64(src, "nodes", key.key);
+                if (values.size() != static_cast<std::size_t>(out.block("nodes").rows()))
+                {
+                    throw std::invalid_argument("solid_from_molpy: '" + std::string(key.key) +
+                                                "' needs one value per node");
+                }
+                std::ranges::copy(values, out.span(key).data());
+            }
         }
     }
     if (molrs::frame_has_block(src, "ties"))

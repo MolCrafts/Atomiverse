@@ -67,7 +67,9 @@ def GFN1(
     *,
     device: str = "cpu",
 ):
-    """GFN1-xTB for isolated H/C/N/O molecules.
+    """GFN1-xTB for isolated H/C/N/O molecules, also P and S on CPU.
+
+    P and S each contribute nine orbitals (3s, 3p, 3d).
 
     Set multiplicity to one plus the unpaired count. Above 0.1 K CPU
     open shells use separate Fermi levels on shared orbitals and the

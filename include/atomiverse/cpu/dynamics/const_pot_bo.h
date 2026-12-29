@@ -101,7 +101,9 @@ class ConstPotBO : public cpu::Component
     /// @param eta Gaussian charge width \(\eta\) [1/Å] (shared default for
     ///            every electrode group registered without its own width).
     explicit ConstPotBO(double eta);
-    /// @brief Globally neutral, dense xy-periodic constant-potential solve with open z.
+    /// @brief Globally neutral xy-periodic constant-potential solve with open z.
+    /// Both Cholesky (default) and CG solve for neutral variations around the
+    /// uniform charge that balances the ions. Slab CG starts without a predictor.
     /// The slab energy includes Thomas–Fermi self energy when enabled. Add
     /// ChargingWork once for the fixed-voltage potential.
     /// @param eta Default electrode width [1/Å].
@@ -158,7 +160,7 @@ class ConstPotBO : public cpu::Component
     /// @return True for the four-argument constructor.
     [[nodiscard]] bool provides_energy() const override { return alpha_ > 0; }
 
-    /// @brief Refresh initial charges and forces after screening or image range changes.
+    /// @brief Refresh initial charges and forces after interaction or solver changes.
     /// @return Revision of the electrode interaction parameters.
     [[nodiscard]] std::uint64_t force_revision() const override { return force_revision_; }
 
@@ -210,7 +212,8 @@ class ConstPotBO : public cpu::Component
     [[nodiscard]] int n_electrode() const { return static_cast<int>(elec_atoms_.size()); }
 
     /// @brief CG iterations used on the last launch (0 if dense Cholesky).
-    /// @return Iteration count of the primary \(A Q = \mathrm{rhs}\) CG.
+    /// @return Primary CG count, zero for a single slab site. The slab retains
+    /// the last successful count after driver release until the next build.
     [[nodiscard]] int last_iters() const { return last_iters_; }
 
     /// @brief Whether the last CG launch used an ASPC warm-start guess.
@@ -303,6 +306,10 @@ class ConstPotBO : public cpu::Component
     [[nodiscard]] Solver solver() const noexcept { return solver_; }
 
     /// @brief Convergence of the conjugate gradient.
+    /// Tightening the tolerance refreshes finite-cell CG constraint responses
+    /// on the next solve. Slab CG checks the recomputed reduced residual with
+    /// an additional absolute cap of 1e-12 in run energy per charge. Failure
+    /// throws before writing the charges to the Frame.
     /// @param tol Bound on \(\lVert A Q - \mathrm{rhs}\rVert_2
     ///            / \lVert\mathrm{rhs}\rVert_2\), > 0.
     void set_convergence(double tol);
@@ -371,6 +378,7 @@ class ConstPotBO : public cpu::Component
 
     double alpha_ = 0, cutoff_ = 0, accuracy_ = 0, offset_ = 0, projected_error_ = 0;
     using Kernel = electrodes::internal::GaussianEwald2D;
+    static constexpr double kSlabPotentialTolerance = 1e-12;
     std::optional<Kernel> slab_;
     std::vector<Kernel::Position> positions_, cached_sites_;
     std::vector<double> widths_;

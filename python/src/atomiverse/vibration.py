@@ -200,6 +200,13 @@ Supply periodic frames in image (ia, ib, ic) then basis order with xyz per atom.
 Masses follow atomic numbers 1–18. The method checks translated blocks, shares
 force constants among shortest images and keeps all signed branches in cm⁻¹.
 
+For a 3D insulator with analytic zero-field force constants, call
+``path.gamma_frequencies_cm(result, frame, directions=d, born_charges=z, dielectric=eps)``.
+Supply nonzero Cartesian vectors (Q, 3), neutral Born charges (N, 3, 3)
+in e indexed by unit atom, polarization and displacement, and symmetric
+positive definite electronic relative permittivity (3, 3). The signed
+Γ limits (Q, 3N) in cm⁻¹ leave the fractional path unchanged.
+
 These names exist on an extension built with the ``vib`` module
 (``ATV_BUILD_VIB=ON``); on one built without it, importing this module raises
 ``MissingDomainError`` (an ``ImportError``) naming the flag.

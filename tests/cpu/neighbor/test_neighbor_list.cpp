@@ -315,6 +315,72 @@ TEST(NeighborList, LaunchRestoresTrialViewsOnlyForMatchingOwnerAndImageRows)
 }
 #endif
 
+// Repeated single passes may change an image even with stationary owners.
+// The distance test is strict at the reach, including for a new default skin.
+TEST(NeighborList, LaunchRechecksImagesAndReachAcrossBuilds)
+{
+    auto frame = two_atoms();
+    frame.set_nlocal(1);
+    frame.set_nghost(1);
+    cpu::Context ctx;
+    cpu::NeighborList<> nl(1.0);
+    nl.apply_default_skin(0.5);
+    nl.configure_lists(true, true);
+    const auto check = [&](int count) {
+        nl.build({ctx, frame});
+        EXPECT_TRUE(nl.decide_reneighbor(ctx, frame, true));
+        const auto version = nl.pairs().version;
+        nl.launch({ctx, frame});
+        EXPECT_GT(nl.pairs().version, version);
+        EXPECT_EQ(nl.pairs().total_pairs, count);
+        EXPECT_EQ(ctx.md.full_pair_list->total_pairs, count);
+        nl.destroy({ctx, frame});
+    };
+    check(1);
+    check(1);
+    frame.span(kAtom_x)[1] = 2.5;
+    check(0);
+    nl.apply_default_skin(0.75);
+    check(1);
+}
+
+// For a triclinic owner-image pair of unlike tag parity, the larger tag owns it.
+TEST(NeighborList, LaunchRechecksTriclinicOwnershipAcrossBuilds)
+{
+    auto frame = two_atoms();
+    frame.set_nlocal(1);
+    frame.set_nghost(1);
+    auto cell = Mat3::diagonal(10, 10, 10);
+    cell(0, 1) = 1;
+    frame.box.set_cell(cell);
+    cpu::Context ctx;
+    cpu::NeighborList<> nl(1.0, 0.3);
+    frame.span(kAtom_tag)[1] = 2;
+    for (int tag : {1, 3, 3, 1})
+    {
+        frame.span(kAtom_tag)[0] = tag;
+        nl.build({ctx, frame});
+        nl.launch({ctx, frame});
+        EXPECT_EQ(nl.pairs().total_pairs, tag > 2 ? 1 : 0);
+        nl.destroy({ctx, frame});
+    }
+#ifdef ATV_HAS_MC
+    // Start MC on the same rows, then change only the owner tag on rollback.
+    cpu::mc::Transaction proposal;
+    ctx.mc.proposal = &proposal;
+    nl.build({ctx, frame});
+    nl.launch({ctx, frame, 0, -1});
+    EXPECT_EQ(nl.pairs().total_pairs, 0);
+    frame.set_nghost(0);
+    nl.launch({ctx, frame, 0, 0});
+    frame.set_nghost(1);
+    frame.span(kAtom_tag)[0] = 3;
+    nl.launch({ctx, frame, 0, 0});
+    EXPECT_EQ(nl.pairs().total_pairs, 1);
+    nl.destroy({ctx, frame});
+#endif
+}
+
 TEST(NeighborList, DestroyUnpublishesListAndAtomSort)
 {
     auto frame = two_atoms();
