@@ -14,13 +14,19 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
 #include "atomiverse/cpu/scf/cart.h"
+#include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/esp_integrals.h"
+#include "atomiverse/cpu/scf/internal/f12_integrals.h"
+#include "atomiverse/cpu/scf/internal/integrals.h"
+#include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
+#include "support/reference.h"
 #include <cmath>
 #include <cstddef>
 #include <gtest/gtest.h>
 #include <vector>
+#include <xtensor/views/xview.hpp>
 
 using namespace ATV::cpu::scf::native;
 
@@ -73,6 +79,103 @@ constexpr double kRefERI_0101 = 0.29759054552702718;
 constexpr double kRefTol = 1e-12;
 
 } // namespace
+
+// PySCF 2.15.1, spherical def2-SVP, neutral singlet water at the
+// Angstrom coordinates below. Mole.intor_by_shell on each quartet,
+// flattened in C order for (yp,stg) at zeta=0.5,1 and stg at 2 Bohr^-1.
+TEST(NativeIntegrals, F12BlockMatchesSphericalShellElements)
+{
+    using namespace ATV::cpu::scf;
+    ATV::cpu::Frame frame(3);
+    constexpr double coordinates[][3] = {{0., 0., 0.}, {0.11, 0.76, 0.59}, {-0.07, -0.73, 0.63}};
+    for (int i = 0; i < 3; ++i)
+    {
+        frame.span(ATV::kAtom_atomic_number)[i] = i == 0 ? 8 : 1;
+        frame.span(ATV::kAtom_mass)[i] = i == 0 ? 15.999 : 1.008;
+        frame.span(ATV::kAtom_x)[i] = coordinates[i][0];
+        frame.span(ATV::kAtom_y)[i] = coordinates[i][1];
+        frame.span(ATV::kAtom_z)[i] = coordinates[i][2];
+    }
+    const internal::IntegralWorkspace pack{frame, BasisSet::Def2SVP, 0, false};
+    const auto blocks = blocks_from_shells(pack.shells);
+    ASSERT_EQ(blocks.size(), 12u);
+    const auto transform = [&](int shell) -> RealMatrix {
+        int start = 0;
+        for (int i = 0; i < shell; ++i)
+            start += 2 * blocks[i].l + 1;
+        const auto& s = blocks[shell];
+        return xt::view(pack.c2s, xt::range(s.ao_start, s.ao_start + s.n_cart), xt::range(start, start + 2 * s.l + 1));
+    };
+    internal::F12SeedCache cache;
+    atv_test::Reference pins("f12_shells");
+    constexpr int quartets[][4] = {{1, 1, 1, 1}, {1, 4, 5, 8}, {6, 3, 5, 11}, {3, 8, 9, 5}};
+    for (const auto& [zeta, slater] : {std::pair{0.5, false}, {0.5, true}, {1., false}, {1., true}, {2., true}})
+    {
+        for (const auto& [a, b, c, d] : quartets)
+        {
+            const internal::F12Pair bra(blocks[a], blocks[b]);
+            const internal::F12Pair ket(blocks[c], blocks[d]);
+            std::vector<internal::F12Value> buffer;
+            bra.block(ket, zeta, cache, buffer);
+            xt::xtensor<double, 4> cart =
+                xt::empty<double>({blocks[a].n_cart, blocks[b].n_cart, blocks[c].n_cart, blocks[d].n_cart});
+            ASSERT_EQ(buffer.size(), cart.size());
+            for (std::size_t k = 0; k < buffer.size(); ++k)
+                cart.data()[k] = slater ? buffer[k].slater : buffer[k].yukawa;
+            const auto spherical = internal::ao2mo_block(cart, transform(a), transform(b), transform(c), transform(d));
+            for (double value : spherical)
+            {
+                double expected = 0.;
+                pins(expected);
+                EXPECT_NEAR(value, expected, 1e-10) << a << b << c << d << " zeta=" << zeta;
+            }
+        }
+    }
+}
+
+TEST(NativeIntegrals, F12BlockResolvesDistantTightDensities)
+{
+    // Two normalized s densities at R=4 Angstrom, zeta=1. Convolution
+    // with their relative Gaussian gives exp(1/(4 alpha)-R)/R for Y
+    // and its negative zeta derivative for R. The omitted erfc tails
+    // are below exp(-57000). PySCF 2.15.1 int2e_stg instead gives
+    // 0.011838311194788408 at both 4 and 16 Angstrom for this input.
+    constexpr double alpha = 1000.;
+    const double norm = native::phys_norm(alpha);
+    const double distance = 4. * ATV::units::kAngstromInBohr;
+    const native::ShellBlock a{1, &alpha, &norm, {0, 0, 0}, 0, 1, 0};
+    const native::ShellBlock b{1, &alpha, &norm, {distance, 0, 0}, 0, 1, 1};
+    using ATV::cpu::scf::internal::F12Pair;
+    ATV::cpu::scf::internal::F12SeedCache cache;
+    std::vector<ATV::cpu::scf::internal::F12Value> block;
+    F12Pair(a, a).block(F12Pair(b, b), 1., cache, block);
+    const double y = std::exp(0.25 / alpha - distance) / distance;
+    EXPECT_NEAR(block[0].yukawa, y, 1e-15);
+    EXPECT_NEAR(block[0].slater, y * (distance - 0.5 / alpha), 1e-15);
+}
+
+TEST(NativeIntegrals, F12BlockPermutesBraAndKet)
+{
+    using ATV::cpu::scf::internal::F12Pair;
+    ATV::cpu::scf::internal::F12SeedCache cache;
+    H2Setup h;
+    const auto& a = h.blocks[0];
+    auto p = h.blocks[1];
+    p.l = 1;
+    p.n_cart = 3;
+    const F12Pair ap(a, p);
+    const F12Pair pa(p, a);
+    const F12Pair aa(a, a);
+    std::vector<ATV::cpu::scf::internal::F12Value> direct;
+    std::vector<ATV::cpu::scf::internal::F12Value> permuted;
+    ap.block(aa, 1., cache, direct);
+    aa.block(pa, 1., cache, permuted);
+    for (int i = 0; i < 3; ++i)
+    {
+        EXPECT_NEAR(direct[i].slater, permuted[i].slater, 1e-13);
+        EXPECT_NEAR(direct[i].yukawa, permuted[i].yukawa, 1e-13);
+    }
+}
 
 // ── boys_f0 ──────────────────────────────────────────────────────────
 

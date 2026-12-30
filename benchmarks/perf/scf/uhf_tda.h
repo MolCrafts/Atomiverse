@@ -13,11 +13,13 @@
 namespace atv_perf::uhf_tda
 {
 
-inline ATV::cpu::Frame hydrogen_chain(int n)
+inline ATV::cpu::Frame hydrogen_chain(int atoms)
 {
     using namespace ATV;
-    cpu::Frame frame(n);
-    for (int i = 0; i < n; ++i)
+    if (atoms < 4 || atoms % 2 != 0)
+        throw std::invalid_argument("expected an even number of hydrogen atoms, at least four");
+    cpu::Frame frame(atoms);
+    for (int i = 0; i < atoms; ++i)
     {
         frame.span(kAtom_atomic_number)[i] = 1;
         frame.span(kAtom_mass)[i] = 1.008;
@@ -26,7 +28,7 @@ inline ATV::cpu::Frame hydrogen_chain(int n)
         frame.span(kAtom_y)[i] = 0.;
         frame.span(kAtom_z)[i] = i % 2 * (i < 2 ? 1.10 : 0.74);
     }
-    frame.box = cpu::Box::cubic(std::max(70., 2. * n));
+    frame.box = cpu::Box::cubic(std::max({70., 1.5 * atoms + 20., 2. * atoms}));
     return frame;
 }
 

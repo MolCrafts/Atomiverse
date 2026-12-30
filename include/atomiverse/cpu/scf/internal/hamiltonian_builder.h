@@ -88,12 +88,12 @@ class HamiltonianBuilder
     [[nodiscard]] const ExactJK& coulomb_engine() const { return exact_; }
 
     /// @brief Borrow the fit until the next prepare().
-    /// @return Whitened Cartesian AO pairs by spherical auxiliary function.
-    [[nodiscard]] const RealMatrix& fitted_pairs() const
+    /// @return The prepared density-fitting workspace.
+    [[nodiscard]] const DensityFitting& fit() const
     {
         if (!df_)
             throw std::logic_error("SCF density fitting was not prepared");
-        return df_->b_tensor();
+        return *df_;
     }
 
     /// @brief Build F from the current α/β densities.

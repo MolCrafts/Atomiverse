@@ -637,8 +637,8 @@ GradientResult ScfGradient::compute(const Frame& frame, const internal::Integral
 
 GradientResult ScfGradient::compute_at_density(const Frame& frame, const internal::IntegralView& integrals,
                                                const RealMatrix& C_occ_alpha, const RealMatrix& F_alpha,
-                                               const RealMatrix& C_occ_beta, const RealMatrix& F_beta,
-                                               double e_ha) const
+                                               const RealMatrix& C_occ_beta, const RealMatrix& F_beta, double e_ha,
+                                               const xt::xtensor<double, 2>* fitted) const
 {
     const int n = integrals.n_basis;
     const bool restricted = (spin_ == SpinType::Restricted);
@@ -724,7 +724,7 @@ GradientResult ScfGradient::compute_at_density(const Frame& frame, const interna
     }
 
     return assemble_(frame, integrals, P, Pa, Pb, W, e_ha,
-                     /*generalized_det=*/nullptr);
+                     /*generalized_det=*/nullptr, fitted);
 }
 
 xt::xtensor<double, 2> ScfGradient::xc_contribution(const internal::IntegralView& integrals,
@@ -955,7 +955,8 @@ void add_solvent_gradient(xt::xtensor<double, 2>& grad, const internal::Integral
 GradientResult ScfGradient::assemble_(const Frame& frame, const internal::IntegralView& integrals,
                                       const xt::xtensor<double, 2>& P, const xt::xtensor<double, 2>& Pa,
                                       const xt::xtensor<double, 2>& Pb, const xt::xtensor<double, 2>& W,
-                                      double e_scf_ha, const SlaterDeterminant* generalized_det) const
+                                      double e_scf_ha, const SlaterDeterminant* generalized_det,
+                                      const xt::xtensor<double, 2>* fitted) const
 {
     // Spherical-convention packs (def2 family) are supported: the derivative
     // integrals are sandwiched through the stored c2s in IntegralDerivPack, and
@@ -1029,7 +1030,11 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
     // needs P^{αβ}/P^{βα}, which the two spin densities do not carry.
     const auto t_two_e = LogClock::now();
     xt::xtensor<double, 2> grad_two_e = xt::zeros<double>({natm, 3});
-    if (generalized)
+    if (fitted)
+    {
+        grad_two_e = *fitted;
+    }
+    else if (generalized)
     {
         accumulate_two_electron_gradient(grad_two_e, integrals, P, *generalized_det, method_, spin_, xc_type_);
     }

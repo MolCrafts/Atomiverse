@@ -130,7 +130,7 @@ TEST(TaskSpec, ConstructorRejectsInvalidCriterionTolerance)
     MinimizeTask bad_ptol{{}, 10, PressureConvergedParams{0.0, 0.0}};
     EXPECT_THROW(TaskSpec(std::move(bad_ptol)), std::invalid_argument);
 
-    MinimizeTask bad_stol{{}, 10, StressConvergedParams{0.0, -1e-4, true, true, true}};
+    MinimizeTask bad_stol{{}, 10, StressConvergedParams{UniformStress{}, -1e-4}};
     EXPECT_THROW(TaskSpec(std::move(bad_stol)), std::invalid_argument);
 }
 
@@ -138,7 +138,7 @@ TEST(TaskSpec, ConstructorRejectsStressCriterionWithEveryAxisMasked)
 {
     // `StressConverged` refuses an all-masked axis set (it would judge
     // nothing and declare victory); the wire mirror must refuse it too.
-    MinimizeTask all_masked{{}, 10, StressConvergedParams{0.0, 1e-4, false, false, false}};
+    MinimizeTask all_masked{{}, 10, StressConvergedParams{UniformStress{0, {false, false, false}}, 1e-4}};
     EXPECT_THROW(TaskSpec(std::move(all_masked)), std::invalid_argument);
 }
 
@@ -149,4 +149,18 @@ TEST(TaskSpec, ConstructorRejectsCountPhaseSentinel)
 
     MinimizeTask min{{MinimizeComponentEntry{LBFGSParams{}, MinimizeBinding{ATV::minimizer::Phase::COUNT, 0}}}, 1, {}};
     EXPECT_THROW(TaskSpec(std::move(min)), std::invalid_argument);
+}
+
+TEST(TaskSpec, ConstructorRejectsEmptyAndNonfiniteComponentTargets)
+{
+    MinimizeTask empty{{}, 1, StressConvergedParams{cpu::StressTarget::Components{}, 0.01}};
+    EXPECT_THROW(TaskSpec(std::move(empty)), std::invalid_argument);
+    TriclinicCellRelaxParams tri;
+    tri.target[5] = std::numeric_limits<double>::infinity();
+    MinimizeTask bad{{{tri, std::nullopt}}, 1, StressConvergedParams{}};
+    EXPECT_THROW(TaskSpec(std::move(bad)), std::invalid_argument);
+    AnisotropicCellRelaxParams ortho;
+    ortho.target = cpu::StressTarget::Diagonal{};
+    MinimizeTask frozen{{{ortho, std::nullopt}}, 1, StressConvergedParams{}};
+    EXPECT_THROW(TaskSpec(std::move(frozen)), std::invalid_argument);
 }

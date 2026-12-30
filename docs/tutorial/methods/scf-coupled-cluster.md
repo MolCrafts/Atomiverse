@@ -58,6 +58,44 @@ The amplitude tolerance bounds the largest absolute change before mixing.
 Exhausting the iteration cap raises `ValueError`. With no virtual orbitals,
 the correlation energy and amplitude iteration count are both zero.
 
+### One- and two-body densities
+
+Use the H₂ frame above to obtain both reduced density matrices from one solve.
+
+```python
+import atomiverse as atv
+
+cc = atv.scf.CCSD(atv.scf.RHF("STO-3G", tol=1e-12))
+cc.set_convergence(1e-11)
+state = cc.calc_density(frame)
+d, gamma = state.rdm1, state.rdm2
+print(state.e_tot, state.e_corr, d.shape, gamma.shape)
+print(state.t_residual, state.lambda_residual)
+```
+
+The dimensionless, spin-summed arrays use the working AO basis. Each access
+returns an independent NumPy copy. For overlap \(S\), \(\mathrm{Tr}(SD)=N\).
+The chemist ordering of \(\Gamma_{pqrs}\) gives the total energy in Hartree as
+\(E_\mathrm{nuc}+\mathrm{Tr}(hD)+\frac12\sum_{pqrs}(pq|rs)\Gamma_{pqrs}\).
+Reversing both pairs preserves the tensor. Reversing just one generally changes it.
+
+The calculation keeps canonical molecular RHF orbitals fixed and solves for
+amplitude response only. For \(L=E+\lambda^T R\), stationarity gives
+\(J^T\lambda=-\partial E/\partial T\). Differentiating the same Lagrangian
+with respect to the one- and two-electron integrals yields both densities.
+The implementation absorbs singles into different bra and ket orbital factors,
+then differentiates the doubles contractions in reverse order. This costs
+\(O(n^6)\) per iteration and \(O(n^4)\) memory for \(n\) basis functions.
+It includes neither orbital response nor triples.
+
+Use an unshifted, all-electron reference with exact integrals. Set
+`cc.set_frozen(k)` to exclude the lowest \(k\) occupied orbitals from
+correlation while retaining at least one. Both densities include every electron.
+Without virtual orbitals the result is the determinant density. The reported
+norms cover singles and one triangle of doubles in occupied–virtual pair order.
+The right solve also requires energy changes below \(10^{-12}\) Ha.
+A failed solve raises `ValueError` before publishing the total in Frame units.
+
 ### Fixed pair natural orbitals
 
 Use a dimensionless occupation threshold to restrict the virtual space of
@@ -92,7 +130,7 @@ In addition to the amplitude tolerance, both maximum absolute residuals
 The energy includes no correction for discarded pairs.
 
 This energy calculation requires molecular all-electron ground-state RHF
-with exact integrals. Forces, triples and EOM require disabling pair domains.
+with exact integrals. Densities, forces, triples and EOM require disabling pair domains.
 The dense CCSD contractions still scale as the sixth power of system size.
 Changing the occupied orbitals can change a truncated result. When an
 occupation crosses the cutoff along a geometry scan, the rank changes
@@ -260,6 +298,23 @@ CCSD oracle: `pyscf.cc.CCSD(mf)`, `conv_tol=1e-12`.
 The H₂ example uses a restricted reference. For open-shell ground-state
 energies, pass a UHF reference to CCSD as in the
 [triplet O₂ example](../../api/electronic.md#uccsd-ground-state-energy).
+For density-fitted UCCSD, select `"JK"` on the molecular UHF reference.
+The solver transforms each whitened auxiliary matrix into the two orbital
+bases as \(B^s_P = C_s^T B_P C_s\). It rebuilds the physical Fock matrix
+at the accepted density and uses its diagonal in the amplitude denominators.
+The same fit supplies the correlation integrals.
+
+In the Gauss–Stanton equations (J. Chem. Phys. **103**, 3561, Table III),
+the bare virtual ladder in a spin channel \(s,t\) becomes
+\(\sum_{Pef} B^s_{P,ae} B^t_{P,bf} \tau_{ij}^{ef}\).
+The antisymmetry of the doubles includes exchange for equal spins.
+For opposite spins the two spin orderings cancel the factor of one half.
+Tiling the virtual pairs avoids storing a four-virtual tensor. The occupied
+ladder also supplies the quadratic doubles term of the virtual ladder.
+
+Use exact integrals for spin-flip EOM. The fitted energy assumes a
+ground-state molecule with full exchange and no dispersion correction,
+embedding environment or effective core potentials.
 UCCSD treats all electrons and provides neither triples
 corrections nor gradients. The example does not compute λ amplitudes,
 a density or a Hessian.

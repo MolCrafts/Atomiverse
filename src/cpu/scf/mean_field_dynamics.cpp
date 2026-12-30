@@ -305,12 +305,8 @@ void MeanFieldMethod<D>::validate_cpmd_config_() const
     }
 
     // Fock builds / one-electron operators the CP force does not cover.
-    if (ri_ != RI::None)
-    {
-        throw std::invalid_argument("MeanFieldMethod: cpmd excludes density fitting — the analytic "
-                                    "gradient of a density-fitted energy needs the 2-/3-center "
-                                    "derivative integrals, which ScfGradient does not carry.");
-    }
+    if (ri_ != RI::None || coulomb_ == Coulomb::RI)
+        throw std::invalid_argument("MeanFieldMethod: cpmd requires an unfitted Fock build.");
     if (x2c_)
     {
         throw std::invalid_argument("MeanFieldMethod: cpmd is not supported with x2c — the "

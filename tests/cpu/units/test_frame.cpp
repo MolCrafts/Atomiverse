@@ -11,7 +11,11 @@
 
 #include "atomiverse/core/physical_units.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/point_dipole.h"
 #include "atomiverse/cpu/units/frame.h"
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/longrange/ewald_columns.h"
+#endif
 
 using namespace ATV;
 
@@ -96,6 +100,31 @@ TEST(Frame, ConvertScalesRealToMetal)
     EXPECT_DOUBLE_EQ(original.span(kAtom_vx)[0], .5);
 }
 
+TEST(Frame, ConvertScalesPointMomentsAsChargeTimesLengthAndTorquesAsEnergy)
+{
+    auto f = physical_frame();
+    for (auto key : cpu::kPointMoments)
+    {
+        f.block("atoms").insert(key.key, cpu::kMomentColumn);
+        f.span(key)[0] = 1;
+    }
+    for (auto key : cpu::kPointTorques)
+    {
+        f.block("atoms").insert(key.key, cpu::kTorqueColumn);
+        f.span(key)[0] = 23.060547830619;
+    }
+    for (auto key : kPointEnergies)
+        f.meta.insert(key, 23.060547830619);
+    auto si = units::convert(f, "si");
+    // The elementary charge in coulombs times one angstrom in metres.
+    EXPECT_NEAR(si.span(cpu::kPointMoments[0])[0], 1.602176634e-29, 1e-39);
+    auto metal = units::convert(f, "metal");
+    for (auto key : cpu::kPointTorques)
+        EXPECT_NEAR(metal.span(key)[0], 1., 1e-12);
+    for (auto key : kPointEnergies)
+        EXPECT_NEAR(metal.meta.get(key), 1., 1e-12);
+}
+
 TEST(Frame, ConvertRoundTripsEveryPhysicalStyleThroughSi)
 {
     const auto original = physical_frame();
@@ -135,6 +164,23 @@ TEST(Frame, ConvertScalesMomentsOfTheElectronicMethods)
     EXPECT_NEAR(nano.meta.get(kScfDipole)[1], .2, 1e-14);
     EXPECT_NEAR(nano.meta.get(kScfQuadrupoleRaw)[8], .03, 1e-14);
 }
+
+#ifdef ATV_HAS_POTENTIALS
+TEST(Frame, ConvertScalesOnlyKnownEwaldColumnsAsEnergy)
+{
+    auto f = physical_frame();
+    for (const auto& key : cpu::kAtomEwald)
+    {
+        f.block(key.block).insert(key.key, cpu::kEwaldColumn);
+        f.span(key)[0] = 23.060547830619; // kcal/mol per eV
+    }
+    const auto metal = units::convert(f, "metal");
+    for (const auto& key : cpu::kAtomEwald)
+        EXPECT_NEAR(metal.span(key)[0], 1., 1e-12);
+    f.block("atoms").insert("ewald_virial_unknown", cpu::kEwaldColumn);
+    EXPECT_THROW(units::convert(f, "metal"), std::invalid_argument);
+}
+#endif
 
 TEST(Frame, ConvertRejectsUnknownFloatingFieldsWithoutChangingSource)
 {

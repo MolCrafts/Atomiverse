@@ -182,9 +182,11 @@ void MC::prepare_sampling_(cpu::Runtime& runtime, cpu::Frame& frame)
     if (bootstrapped_)
         return;
     score_(runtime, -1);
-    // Periodic images can grow the atoms block during the first score, invalidating an earlier patch.
-    if (semigrand_(this->outcome_.get()))
-        proposal_.reserve_rows(frame, 1);
+    // Periodic ghosts can grow the atoms block during the first score. Refresh the mover's
+    // full reservation on that layout. Semigrand flips need one row.
+    const int rows = std::max(proposal_.patch().capacity(), semigrand_(this->outcome_.get()) ? 1 : 0);
+    if (rows > 0)
+        proposal_.reserve_rows(frame, rows);
     this->start_outcome_(frame, runtime.context());
     current_energy_ = frame.meta.get(kEnergy);
     bootstrapped_ = true;
@@ -225,6 +227,10 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step)
         if (derived_index && !reuse)
             frame.rebuild_tag_index(0, frame.nlocal());
     };
+    // A previous trial's ghost rebuild can invalidate the patch layout. Refresh the
+    // largest mover reservation before launching the next proposal.
+    if (const int rows = proposal_.patch().capacity(); rows > 0)
+        proposal_.reserve_rows(frame, rows);
     proposal_.begin(Transaction::Verb::None, frame);
     auto outcome = Outcome::Rollback;
     try
