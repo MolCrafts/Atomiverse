@@ -1,9 +1,12 @@
 #include "atomiverse/cpu/potentials/dihedral_quadratic.h"
+#include "atomiverse/cpu/frame/box_simd.h"
 #include "internal/dihedral_tuples.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numbers>
 #include <stdexcept>
@@ -14,6 +17,117 @@ namespace
 {
 constexpr double angle_floor = 1e-3;
 constexpr double sine_floor = 1e-5;
+
+using Batch = xsimd::batch<double>;
+constexpr int lanes = Batch::size;
+
+// Evaluate independent torsions together. Keep scalar accumulation order for
+// energy, virial and overlapping force rows, including repeated endpoints.
+bool batch_torsions(const LaunchContext& ctx, const int* tuples, const StorageReal* x, const StorageReal* y,
+                    const StorageReal* z, const auto& coefficients, md::ForceRows rows, double& energy,
+                    md::Voigt6& virial)
+{
+    using Vector = std::array<Batch, 3>;
+    alignas(Batch) double stiffness[lanes];
+    alignas(Batch) double phase[lanes];
+    int indices[4][lanes];
+    for (int lane = 0; lane < lanes; ++lane)
+    {
+        const auto* tuple = tuples + 5 * lane;
+        const auto& coeff = coefficients[tuple[4]];
+        if (coeff.stiffness == 0)
+            return false;
+        stiffness[lane] = coeff.stiffness;
+        phase[lane] = coeff.phi0;
+        for (int j = 0; j < 4; ++j)
+            indices[j][lane] = tuple[j];
+    }
+    const auto position = [&](int j) {
+        const auto ids = xsimd::batch<std::int64_t>::load_unaligned(indices[j]);
+        return Vector{Batch::gather(x, ids), Batch::gather(y, ids), Batch::gather(z, ids)};
+    };
+    const auto bond = [&](const Vector& a, const Vector& b) {
+        Vector r{b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+        ctx.frame.box.min_image_batch(r[0], r[1], r[2]);
+        return r;
+    };
+    const auto dot = [](const Vector& a, const Vector& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    const auto cross = [](const Vector& a, const Vector& b) {
+        return Vector{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+    };
+    const auto r2 = position(1);
+    const auto r3 = position(2);
+    const auto a = bond(position(0), r2);
+    const auto b = bond(r2, r3);
+    const auto c = bond(r3, position(3));
+    const auto u = cross(a, b);
+    const auto v = cross(b, c);
+    const Batch uu = dot(u, u);
+    const Batch vv = dot(v, v);
+    const Batch bb = dot(b, b);
+    const Batch floor = angle_floor * angle_floor * bb;
+    // (u x v).b / |b| = (u.c)|b|. The common |u||v| divisor cancels
+    // in atan2, and the endpoint forces need only squared normal lengths.
+    const Batch length = xsimd::sqrt(bb);
+    const Batch sine = dot(u, c) * length;
+    const Batch cosine = dot(u, v);
+    const Batch norm2 = uu * vv;
+    // Keep the scalar conventions at degenerate bonds, sine floors and
+    // the discontinuities of the signed angle and the one-turn correction.
+    if (!xsimd::all((bb >= 1e-20) & (uu >= 1e-20) & (vv >= 1e-20) & (uu > floor * dot(a, a)) &
+                    (vv > floor * dot(c, c)) & xsimd::isfinite(norm2) &
+                    (sine * sine > sine_floor * sine_floor * norm2)))
+        return false;
+    constexpr double pi = std::numbers::pi;
+    const Batch raw = xsimd::atan2(sine, cosine) - Batch::load_aligned(phase);
+    if (!xsimd::all(xsimd::abs(xsimd::abs(raw) - pi) > 1e-12))
+        return false;
+    const Batch delta = xsimd::select(raw > pi, raw - 2 * pi, xsimd::select(raw < -pi, raw + 2 * pi, raw));
+    const Batch kd = Batch::load_aligned(stiffness) * delta;
+    alignas(Batch) double energies[lanes];
+    (kd * delta).store_aligned(energies);
+    for (double value : energies)
+        energy += value;
+    if (!ctx.forces_requested && !ctx.stress_requested)
+        return true;
+
+    // Same central-bond projections as forces_from_dE_dphi.
+    const Batch torque = 2. * kd * length;
+    const Batch left = torque / uu;
+    const Batch right = -torque / vv;
+    const Batch inv = 1. / bb;
+    const Batch p = dot(a, b) * inv;
+    const Batch q = dot(c, b) * inv;
+    double* columns[] = {rows.fx, rows.fy, rows.fz};
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const Batch first = left * u[axis];
+        const Batch last = right * v[axis];
+        const Batch middle = q * last - p * first;
+        if (ctx.forces_requested)
+        {
+            alignas(Batch) double forces[4][lanes];
+            first.store_aligned(forces[0]);
+            (middle - first).store_aligned(forces[1]);
+            (-middle - last).store_aligned(forces[2]);
+            last.store_aligned(forces[3]);
+            for (int lane = 0; lane < lanes; ++lane)
+                for (int j = 0; j < 4; ++j)
+                    columns[axis][indices[j][lane]] += forces[j][lane];
+        }
+        if (ctx.stress_requested)
+        {
+            for (int d = 0; d <= axis; ++d)
+            {
+                alignas(Batch) double values[lanes];
+                (-a[d] * first - b[d] * middle + c[d] * last).store_aligned(values);
+                for (double value : values)
+                    virial.v[d == axis ? axis : 2 + d + axis] += value;
+            }
+        }
+    }
+    return true;
+}
 
 // Near a straight bond the floor changes the cosine itself. Replace each
 // |normal| by |bond| |central bond| max(sin(angle), 0.001) in both the
@@ -83,9 +197,19 @@ void DihedralQuadratic::compute(const LaunchContext& ctx)
         [&](int chunk, int begin, int end, md::ForceRows rows) {
             double energy = 0;
             md::Voigt6 virial;
+            int next_batch = frame.box.is_orthorhombic() ? begin : end;
             for (int t = begin; t < end; ++t)
             {
                 const auto* tuple = cache_.flat.data() + 5 * static_cast<std::ptrdiff_t>(t);
+                if (t == next_batch && end - t >= lanes)
+                {
+                    next_batch += lanes;
+                    if (batch_torsions(ctx, tuple, x.data(), y.data(), z.data(), coefficients_, rows, energy, virial))
+                    {
+                        t += lanes - 1;
+                        continue;
+                    }
+                }
                 const auto [stiffness, phi0] = coefficients_[tuple[4]];
                 if (stiffness == 0)
                     continue;

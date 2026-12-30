@@ -177,7 +177,8 @@ _CASES = [
 
 @pytest.mark.parametrize("driver", [atv.Evaluate, atv.md.MD])
 @pytest.mark.parametrize("xyz, coefficients, energy, force, stress", _CASES)
-def test_run_signed_torsions(driver, xyz, coefficients, energy, force, stress):
+@pytest.mark.parametrize("copies", [1, 9])
+def test_run_signed_torsions(driver, xyz, coefficients, energy, force, stress, copies):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.ortho([10.0, 11.0, 12.0])
@@ -189,7 +190,9 @@ def test_run_signed_torsions(driver, xyz, coefficients, energy, force, stress):
     atoms.insert("type_id", np.zeros(len(xyz), dtype=np.uint64))
     frame["atoms"] = atoms
     tuples = molpy.Block()
-    types = np.arange(len(coefficients), dtype=np.uint32)
+    # Repeating each pinned term makes batches share endpoints. By
+    # superposition every extensive output grows by the same factor.
+    types = np.tile(np.arange(len(coefficients), dtype=np.uint32), copies)
     for offset, name in enumerate(("atomi", "atomj", "atomk", "atoml")):
         tuples.insert(name, types + offset)
     tuples.insert("type_id", types)
@@ -208,7 +211,7 @@ def test_run_signed_torsions(driver, xyz, coefficients, energy, force, stress):
     atoms = frame["atoms"]
     forces = np.column_stack([atoms["f" + axis] for axis in "xyz"])[np.argsort(atoms["tag"])]
     actual = np.r_[frame.meta["energy"], frame.meta["energy_dihedral"], forces.ravel(), frame.meta["stress"]]
-    expected = np.r_[energy, energy, force, stress]
+    expected = copies * np.r_[energy, energy, force, stress]
     nonzero = expected != 0
     np.testing.assert_allclose(actual[nonzero], expected[nonzero], rtol=1e-8, atol=0)
     # With b along x only Wxy and Wxz need cancellation of moments.
