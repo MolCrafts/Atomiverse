@@ -41,6 +41,15 @@ TEST_F(AngleCross, ConstructorRejectsInvalidTables)
     EXPECT_THROW(cpu::AngleCross({1}, {2}, {3}, {1}, {1}, {INFINITY}), std::invalid_argument);
 }
 
+TEST_F(AngleCross, DeclareGhostsCoversBondedEndpoints)
+{
+    GhostContract expected;
+    expected.declare(base_fields::kEngine);
+    GhostContract actual;
+    actual.declare(angle.declare_ghosts());
+    EXPECT_EQ(actual, expected);
+}
+
 TEST_F(AngleCross, LaunchAccumulatesOnlyEnergy)
 {
     frame.meta.get(kEnergy) = 3;
