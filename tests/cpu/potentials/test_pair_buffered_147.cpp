@@ -67,3 +67,33 @@ TEST(PairBuffered147, LaunchRequiresPaddedHalfList)
     ctx.md.pair_list = &list;
     EXPECT_THROW(pair.launch({ctx, f}), std::runtime_error);
 }
+
+TEST(PairBuffered147, LaunchBatchesAndTailAgreeAtMinimumDiameter)
+{
+    // Halgren (1992), U(R)=-epsilon. The probes are mutually noninteracting.
+    constexpr int probes = 19;
+    cpu::Frame f(probes + 1);
+    f.box = cpu::Box::cubic(20);
+    for (int i = 0; i <= probes; ++i)
+    {
+        f.span(kAtom_tag)[i] = i;
+        f.span(kAtom_type)[i] = i == 0 ? 0 : 1;
+        f.span(kAtom_x)[i] = i == 0 ? 0 : 3;
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
+        f.span(kAtom_fx)[i] = 0;
+    }
+    f.rebuild_tag_index(0, probes + 1);
+    cpu::PairBuffered147 pair{{{0, {3, 0}}, {1, {3, 0}}}, 4, 1, 3.5, {1, 1, 1, 1}, {{{0, 1}, {3, 2}}}};
+    cpu::Context ctx;
+    auto list = atv_test::all_pairs_half(probes + 1);
+    ctx.md.pair_list = &list;
+    pair.build({ctx, f});
+    pair.launch({ctx, f});
+    EXPECT_NEAR(f.meta.get(kEnergy), -2. * probes, 1e-12);
+    const double force = 14. / 3 * (1 / 1.07 - 1 / 1.12);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], probes * force, 1e-12);
+    for (int i = 1; i <= probes; ++i)
+    {
+        EXPECT_NEAR(f.span(kAtom_fx)[i], -force, 1e-13);
+    }
+}

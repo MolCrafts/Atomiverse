@@ -16,14 +16,18 @@ PairBuffered147::PairBuffered147(const std::map<int, std::vector<double>>& coeff
     if (coeffs.empty() || !(onset_ > 0 && onset_ < cutoff && bound_ > 0 && std::isfinite(bound_)))
         throw std::invalid_argument("Buffered147 needs coefficients, 0 < taper < cutoff and positive bond_bound");
     for (double s : special)
+    {
         if (!(std::isfinite(s) && s >= 0))
             throw std::invalid_argument("Buffered147 special weights must be finite and nonnegative");
+    }
     for (const auto& [id, c] : coeffs)
     {
         if (id < 0 || (c.size() != 2 && c.size() != 3) || !(c[0] > 0 && c[1] >= 0) ||
             !std::ranges::all_of(c, [](double x) { return std::isfinite(x); }))
+        {
             throw std::invalid_argument(
                 "Buffered147 needs nonnegative type IDs and finite (diameter > 0, depth >= 0[, reduction])");
+        }
         const double k = c.size() == 3 ? c[2] : 0;
         if (k < 0 || k > 1)
             throw std::invalid_argument("Buffered147 reduction must lie in [0,1]");
@@ -39,14 +43,17 @@ PairBuffered147::PairBuffered147(const std::map<int, std::vector<double>>& coeff
         const auto [i, j] = ids;
         if (!classes_.contains(i) || !classes_.contains(j) || (i != j && overrides.contains({j, i})) ||
             !(values[0] > 0 && values[1] >= 0 && std::isfinite(values[0]) && std::isfinite(values[1])))
+        {
             throw std::invalid_argument(
                 "Buffered147 overrides require unique known pairs and finite positive R, nonnegative depth");
+        }
     }
     for (const auto& [i, a] : coeffs)
     {
         for (const auto& [j, b] : coeffs)
         {
-            const double aa = a[0] * a[0], bb = b[0] * b[0];
+            const double aa = a[0] * a[0];
+            const double bb = b[0] * b[0];
             double r = (aa * a[0] + bb * b[0]) / (aa + bb);
             const double sum = std::sqrt(a[1]) + std::sqrt(b[1]);
             double e = sum == 0 ? 0 : 4 * a[1] * b[1] / (sum * sum);
@@ -58,7 +65,8 @@ PairBuffered147::PairBuffered147(const std::map<int, std::vector<double>>& coeff
                 r = it->second[0];
                 e = it->second[1];
             }
-            const double r3 = r * r * r, r7 = r3 * r3 * r;
+            const double r3 = r * r * r;
+            const double r7 = r3 * r3 * r;
             const double numerator = e * std::pow(1.07, 7) * r7;
             if (!(r7 > 0 && std::isfinite(numerator)))
                 throw std::invalid_argument("Buffered147 mixed coefficients out of range");
@@ -94,7 +102,9 @@ void PairBuffered147::prepare(const Frame& f)
     const auto types = f.span(kAtom_type);
     const auto counts = f.span(kAtom_nspecial);
     const auto partners = f.span(kAtom_special);
-    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const auto z = f.span(kAtom_z);
     if (static_cast<std::size_t>(n) > sites_.size())
         throw std::runtime_error("Buffered147 needs a rebuild after increasing atom capacity");
     for (int i = 0; i < n; ++i)
@@ -140,6 +150,7 @@ void PairBuffered147::mark_shells(int i, int n, Span<const int> counts, Span<con
     };
     // Mark distance four first. A shorter path wins even when its scale is one.
     if (special_[3] != 1)
+    {
         for (int k = counts(i, 1); k < counts(i, 2); ++k)
         {
             const int p = resolve(partners(i, k));
@@ -150,10 +161,13 @@ void PairBuffered147::mark_shells(int i, int n, Span<const int> counts, Span<con
                     marks_[q] = {i, special_[3]};
             }
         }
+    }
     int k = 0;
     for (int tier = 0; tier < 3; ++tier)
+    {
         for (; k < counts(i, tier); ++k)
             marks_[resolve(partners(i, k))] = {i, special_[tier]};
+    }
 }
 
 namespace
@@ -221,7 +235,9 @@ void PairBuffered147::compute(const LaunchContext& ctx)
     if (f.nghost() && (!runtime.image_owner || runtime.image_owner_rows != f.n_total()))
         throw std::runtime_error("Buffered147 needs local owners of periodic images");
     prepare(f);
-    const auto x = f.span(kAtom_x).data(), y = f.span(kAtom_y).data(), z = f.span(kAtom_z).data();
+    const auto x = f.span(kAtom_x).data();
+    const auto y = f.span(kAtom_y).data();
+    const auto z = f.span(kAtom_z).data();
     const double rc2 = cutoff_ * cutoff_;
     md::PairTotals totals;
     const auto counts = std::as_const(f).span(kAtom_nspecial);
@@ -292,7 +308,9 @@ void PairBuffered147::compute(const LaunchContext& ctx)
     // affine site map once per owner, leaving other evaluators' forces intact.
     if (ctx.forces_requested)
     {
-        auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy), fz = f.span(kAtom_fz);
+        auto fx = f.span(kAtom_fx);
+        auto fy = f.span(kAtom_fy);
+        auto fz = f.span(kAtom_fz);
         for (int i = 0; i < n; ++i)
         {
             const auto& s = sites_[i];

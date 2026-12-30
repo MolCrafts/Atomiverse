@@ -42,8 +42,8 @@ class PairBuffered147 final : public PairPotential
     struct Site
     {
         Vec3 offset, force;
-        int parent, type;
-        double shift;
+        int parent{}, type{};
+        double shift{};
     };
     struct Mark
     {

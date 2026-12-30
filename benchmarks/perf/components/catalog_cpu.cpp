@@ -313,8 +313,10 @@ ATV_PERF_CASE(s, {"component.pair.buffered-147-cpu",
     s.check_invariant("pair energy", energy - frame.meta.get(kEnergyPair), 0, "kcal/mol",
                       "Only pair forces are active");
     if (side == 26)
+    {
         s.check_oracle("energy", energy, 17044.01582793796, 0, 1e-8, "kcal/mol",
                        "LAMMPS 22 Jul 2025 update 4, thermo pe");
+    }
 }
 #endif
 
