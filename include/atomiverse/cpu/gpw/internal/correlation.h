@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <vector>
 
+#include "atomiverse/cpu/gpw/g0w0.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/linalg/matrix.h"
@@ -100,20 +101,24 @@ RpaEnergy rpa_energy(const CorrelationOrbitals<T>& orbitals, PairAssembly assemb
 struct Quasiparticles
 {
     std::vector<std::vector<double>> energies;
-    std::vector<std::vector<double>> exchange; ///< Diagonal of Σ_x, with the interaction cut off
-                                               ///< at the boundary of the crystal of the mesh.
+    std::vector<std::vector<double>> exchange; ///< Diagonal of Σ_x.
     std::vector<std::vector<double>> xc;       ///< Diagonal of the local v_xc.
     bool converged = true;                     ///< Whether every equation was solved.
 };
+
+/// @brief Pair solved rows with their reference bands and locate the direct and indirect gaps.
+G0W0Result report_levels(Quasiparticles levels, std::vector<std::vector<double>> reference, int n_occ);
 
 /// @brief Diagonal G0W0 with the direct RPA poles of the screening.
 /// @param orbitals Channels with all orbitals whose level is wanted.
 /// @param v_xc Local exchange-correlation potential of the first channel on
 ///        the grid [Hartree].
+/// @param exchange Boundary treatment of the exchange interaction.
 /// @throws std::invalid_argument for a mesh that is not uniform along the axes
 ///         of the cell.
 /// @throws std::runtime_error for a vanishing gap or an unstable response.
 template <class T>
-Quasiparticles quasiparticles(const CorrelationOrbitals<T>& orbitals, const std::vector<double>& v_xc);
+Quasiparticles quasiparticles(const CorrelationOrbitals<T>& orbitals, const std::vector<double>& v_xc,
+                              G0W0Exchange exchange = G0W0Exchange::crystal);
 
 } // namespace ATV::cpu::gpw::internal

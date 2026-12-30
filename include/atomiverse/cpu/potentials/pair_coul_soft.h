@@ -6,13 +6,13 @@
 ///   V   = λ k_C q_i q_j (1/r_λ − 1/r_c)     for r < r_c
 ///   F   = λ k_C q_i q_j (r⁴ / r_λ⁷) · r_vec   (fpair form)
 ///
-/// Cutoff is on the raw distance r (PairCoulCut convention). Shift so V(r_c)=0.
+/// Cutoff is on the raw distance r (PairCoulCut convention). The hard shift leaves a
+/// nonzero left limit in general for 0 < λ < 1.
 ///
 /// Refs: Beutler et al., Chem. Phys. Lett. 222, 529 (1994);
 ///       One-leg soft-core Coulomb for free-energy interactions.
 #pragma once
 
-#include <array>
 #include <bit>
 #include <span>
 #include <string>
@@ -48,31 +48,27 @@ class PairCoulSoft : public Pair
     /// @return The bit representation of the dimensionless coupling.
     [[nodiscard]] std::uint64_t force_revision() const override { return std::bit_cast<std::uint64_t>(lambda_); }
 
-    /// @param cutoff  Interaction cutoff on raw r [Å].
-    /// @param sigma_c Soft-core length parameter [Å] (> 0).
+    /// @param cutoff  Interaction cutoff on raw r [run length].
+    /// @param sigma_c Soft-core length parameter [run length] (> 0).
     /// @param alpha   Soft-core strength (dimensionless, default 0.5).
     /// @param p       Soft-core λ power (dimensionless, default 1).
+    /// @param cross_only Couple only unlike atoms.group_mask labels (1 or 2). Like pairs stay hard.
+    ///                   Set kColMigrate in the column flags so labels follow atoms through sorting.
     /// @throws std::invalid_argument if any length/α/p is non-positive.
-    PairCoulSoft(double cutoff, double sigma_c, double alpha = 0.5, double p = 1.0);
+    PairCoulSoft(double cutoff, double sigma_c, double alpha = 0.5, double p = 1.0, bool cross_only = false);
 
-    /// @brief The softened Coulomb kernel reads the NEIGHBOUR charge, and a
-    /// neighbour is a ghost across every cut.
-    ///
-    /// `stable`, matching `CoulLong` / `PairLJCutCoulLong`: a fixed-charge
-    /// model never changes it, and a fluctuating-charge owner (QEq,
-    /// constant-potential electrodes) refreshes ghosts itself through
-    /// `ChargePacker` on the self-initiated `ForwardPacker` path.
-    /// @return This style's ghost declarations.
-    static constexpr std::array kGhosts = {
-        GhostField::read_stable(kAtom_charge, "PairCoulSoft"),
-    };
-    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
+    /// @brief Whether only pairs across the two groups depend on lambda.
+    [[nodiscard]] bool cross_only() const { return cross_only_; }
+    [[nodiscard]] bool requires_full_frame() const override { return cross_only_; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
 
     [[nodiscard]] std::string name() const override { return "coul/soft"; }
 
     void build(const BuildContext& ctx) override;
 
-    /// @brief Analytic ∂U/∂λ [eV] for the last compute() (single config).
+    /// @brief Analytic ∂U/∂λ [run energy] for the last compute() (single config).
     /// @return Sum of per-pair ∂V/∂λ at the last launch geometry.
     [[nodiscard]] double dU_dlambda() const { return dU_dlambda_; }
 
@@ -81,6 +77,7 @@ class PairCoulSoft : public Pair
 
   private:
     potentials::internal::CoulSoftCoefficients coeffs_;
+    bool cross_only_;
     double lambda_ = 1;
     double dU_dlambda_ = 0;
 

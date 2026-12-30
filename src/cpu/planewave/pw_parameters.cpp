@@ -18,12 +18,18 @@ namespace ATV::cpu::pw
 PWParameters::PWParameters(const char* owner,
                            std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials,
                            double ecut_ry, cpu::xc::XCType xc, ATV::pw::Dispersion dispersion)
-    : potentials_(std::move(potentials)), ecut_ry_(ecut_ry), xc_(xc), dispersion_(std::move(dispersion))
+    : PWParameters(owner, ecut_ry, xc, std::move(dispersion))
+{
+    internal::validate_nc_providers(potentials, owner);
+    potentials_ = std::move(potentials);
+}
+
+PWParameters::PWParameters(const char* owner, double ecut_ry, cpu::xc::XCType xc, ATV::pw::Dispersion dispersion)
+    : ecut_ry_(ecut_ry), xc_(xc), dispersion_(std::move(dispersion))
 {
     if (!(ecut_ry_ > 0) || !std::isfinite(ecut_ry_))
         throw std::invalid_argument(std::string(owner) + ": ecut_ry must be finite and > 0 [Ry]");
     internal::validate_dispersion(dispersion_, xc_);
-    internal::validate_nc_providers(potentials_, owner);
 }
 
 void PWParameters::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
@@ -61,6 +67,9 @@ void PWParameters::set_mixing(double fraction, int history)
 
 void PWParameters::set_spin(bool polarized, std::optional<int> multiplicity)
 {
+    // The PAW constructor alone has no norm-conserving providers.
+    if (potentials_.empty() && polarized)
+        throw std::invalid_argument("PAW requires restricted spin");
     if (multiplicity && *multiplicity < 1)
         throw std::invalid_argument("PW: multiplicity must be >= 1 (got " + std::to_string(*multiplicity) + ")");
     if (!polarized && multiplicity && *multiplicity != 1)
@@ -78,6 +87,13 @@ void PWParameters::set_smearing(ATV::electronic::Smearing kind, double width_ry,
     {
         smearing_ = kind;
         return;
+    }
+    if (kind != ATV::electronic::Smearing::fermi_dirac)
+    {
+        if (potentials_.empty())
+            throw std::invalid_argument("PAW requires fixed or Fermi-Dirac occupations");
+        if (std::holds_alternative<ATV::pw::TS>(dispersion_))
+            throw std::invalid_argument("PW TS requires fixed or Fermi-Dirac occupations");
     }
     if (!(width_ry > 0) || !std::isfinite(width_ry))
     {

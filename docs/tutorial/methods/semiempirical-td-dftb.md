@@ -1,7 +1,8 @@
 # Linear-response TD-DFTB (Casida)
 
 Use `DFTB2.td_casida` to compute vertical excitations of a closed-shell
-molecule or a periodic insulator. Each call converges a fresh restricted SCC ground state and leaves
+molecule or a periodic insulator. Use `DFTB3.td_casida` for singlets of an
+isolated 3ob molecule. Each call converges a fresh restricted SCC ground state and leaves
 the input Frame unchanged. Set `frame.meta["units_style"]` to `"electronic"`
 for positions and box lengths in Å or `"electron"` for bohr. If the field is
 absent, lengths default to Å. Excitation energies are always in eV.
@@ -64,6 +65,46 @@ square matrix of order `n_pair`. The zero-based indices `pair_occ` and
 The defaults use all orbitals and full coupling (λ = 1). Use positive window
 sizes to retain the highest occupied and lowest virtual orbitals. The last
 call above isolates the HOMO–LUMO pair and switches off coupling (λ = 0).
+
+## Third-order singlets
+
+Use the water Frame above with the published 3ob-3-1 Hubbard derivatives.
+The cluster must have a neutral, closed-shell, gapped H/C/N/O reference.
+The SCC tolerance is a charge tolerance in elementary charges. The query
+preserves the Frame and the method's last ground-state results.
+
+```python
+third = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
+third.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
+third.set_convergence(1e-12)
+third.set_max_iter(300)
+states = third.td_casida(frame, 3)
+print(states.energy_ev, states.oscillator_strength)
+```
+
+All occupied–virtual pairs contribute by default. Use `n_occ_window` and
+`n_virt_window` to stay within 512 pairs. Truncating the orbital space
+changes the coupled energies. The number of requested roots alone does
+not truncate that space.
+
+At fixed geometry let \(q\) be electron excess (negative gross charge) and
+\(G_{AB}=U'_A\,\partial\gamma_{AB}/\partial U_A\), with
+\(G_{AA}=U'_A/2\). The derivative includes hydrogen damping when enabled.
+Differentiating the [third-order energy](https://doi.org/10.1021/ct100684s)
+twice gives the symmetric charge Hessian
+
+\[
+ F_{AB}=\gamma_{AB}+\tfrac23\left[\delta_{AB}(Gq)_A+
+ q_A G_{AB}+q_B G_{BA}\right].
+\]
+
+Each atom pair contributes both directed terms in one quadratic-cost
+pass over the SCC pairs. With orbital gaps \(D\) and
+[Niehaus transition charges](https://doi.org/10.1103/PhysRevB.63.085108)
+\(Q\), set \(X=\sqrt D Q\). The singlet matrix is
+\(\Omega=D^2+4XFX^\mathsf{T}\) because \(A-B=D\) and
+\(A+B=D+4QFQ^\mathsf{T}\). Setting all derivatives to zero recovers
+\(F=\gamma\) with the selected [damping](semiempirical-dftb3.md).
 
 ## Vertical excitations in a periodic chain
 
@@ -235,8 +276,13 @@ describe Rydberg states accurately.
 
 ### Limitations
 
-- Restricted closed shell at zero electronic temperature with `MioSketch`.
-  Mesh response requires an insulating lattice without a Hubbard correction.
+- Both methods require a closed shell at zero electronic temperature.
+  DFTB2 uses `MioSketch`. Mesh response requires an insulating lattice
+  without a Hubbard correction. DFTB3 covers singlets of neutral 3ob molecules.
+- Each requested Casida eigenvalue \(\omega^2\) must be strictly positive.
+  A zero mode or an imaginary excitation raises `RuntimeError` in both
+  methods, including DFTB2 at Γ. At zero energy the singlet transition
+  dipole normalization would divide by zero.
 - Dense solver, ≤ 512 occupied→virtual pairs; no Davidson.
 - No excited-state gradients or non-adiabatic couplings.
 - No long-range correction, no on-site correction — charge-transfer states are

@@ -4,7 +4,7 @@ Finite-displacement (FD) crystal phonons assemble Cartesian interatomic force
 constants (IFCs) \(\Phi\) on a periodic supercell by central differences of
 forces, mass-weight them into a dynamical matrix, and diagonalize it to
 phonon wavenumbers in cm⁻¹. Two public products share the FD loop:
-`cpu::vib::Phonon` (a preset over `Driver<vib::Phase>`, ctor `Phonon(na, nb, nc)`)
+`cpu::vib::Phonon` (a preset over `Driver<vib::Phase>`, ctor `Phonon(na, nb, nc, acoustic_sum_rule=false)`)
 returns the full \(3N\) spectrum at the
 **supercell Γ point** on a `cpu::vib::PhononResult`; `cpu::vib::PhononDispersion`
 (`set_qfrac(points)`, `compute(hessian, unit, na, nb, nc)`) Fourier-transforms
@@ -48,22 +48,46 @@ atoms.insert("atomic_number", np.array([6, 14], dtype=np.uint32))
 atoms.insert("mass", np.array([12.011, 28.085]))
 unit["atoms"] = atoms
 
-driver = atv.vibration.Phonon(na=4, nb=1, nc=1)
+driver = atv.vibration.Phonon(na=4, acoustic_sum_rule=True)
 driver.set_evaluator(LJCut(1.0, 64.0 / 1.2, 96.0))
 driver.set_neighbor(NeighborList(96.0, 0.3))
 result = driver.run(unit)
 
 path = atv.vibration.PhononDispersion()
 path.set_qfrac([[q, 0, 0] for q in (0, 1 / 8, 1 / 4, 1 / 2)])
-bands = path.compute(result, unit)
+bands = path.compute(result, unit, with_modes=True)
 print(bands.frequencies_cm)
+D, V = bands.dynamical_matrices, bands.normal_modes
+print(D.shape, V.shape)  # both (4, 6, 6)
+# At q = (1/4, 0, 0), check that the mode columns diagonalize D.
+diagonal = V[2].conj().T @ D[2] @ V[2]
+np.testing.assert_allclose(diagonal, np.diag(diagonal.diagonal()), atol=1e-14)
+
+# Supplied IFCs for the same basis in a two-cell periodic spring ring.
+row = [4.5, -2.0, 0.0, -2.0]
+ifcs = np.kron([np.roll(row, i) for i in range(4)], np.eye(3))
+ring = atv.vibration.Phonon(na=2, acoustic_sum_rule=True)
+modes = ring.run_from_cartesian(unit, ifcs)
+print(modes.hessian[0, ::3])  # [4.375, -2.125, -0.125, -2.125]
+print(path.compute(modes, unit).frequencies_cm)
 ```
 
 Configure the driver before the first run. Repeats default to one on each
 axis. The chain uses `LJCut` (ε in eV, σ and cutoff in Å).
-Mass weighting uses IUPAC-2013 masses from `atomic_number` (Z = 1–18).
+Both the supercell and the dispersion use isotope-averaged IUPAC 2013
+weights from `atomic_number` (Z = 1–42, 44–60, 62–83 or 90–92).
+They ignore `mass`. An unsupported number raises `ValueError`. Check that
+the evaluator also has parameters for the elements in the unit cell.
 The input frame stays unchanged. Pass the same unit cell and atom order to
 `compute` each time you reuse the force constants.
+
+To use existing Cartesian force constants, call
+`run_from_cartesian(frame, hessian_ev_ang2)` with the **unit cell** and a finite,
+exactly symmetric float64 matrix in eV/Å². The supplied path needs only VIB
+and leaves the force plan unbuilt. The matrix must have shape `(3*N, 3*N)`.
+Both axes run over cell indices `ia, ib, ic`, then unit atoms in frame order,
+then x, y, z. The last index varies fastest. A matrix carries no atom
+labels, so the caller must match that order. The input matrix stays unchanged.
 
 For n atoms per unit cell and N atoms after replication, `PhononResult`
 holds `frequencies` of shape `(3*N,)` in cm⁻¹, `hessian` in eV/Å² and
@@ -80,8 +104,316 @@ shortest separation between the two basis sites. Equally short images
 share the force constant equally. A finite supercell cannot distinguish
 more distant copies, so check convergence by increasing the repeats.
 
+### Complex polarizations along a path
+
+By default, `path.compute(result, unit)` returns frequencies and leaves
+`dynamical_matrices` and `normal_modes` as `None`. With `with_modes=True`,
+both are independent `complex128` arrays of shape `(Q, 3*n, 3*n)`.
+At each point `i`, `D[i]` is the Hermitian mass-weighted dynamical matrix
+in Hartree/Bohr²/amu. Rows follow unit atoms in frame order, then x, y, z.
+The dimensionless columns `V[i, :, j]` are orthonormal and correspond to
+`frequencies_cm[i, j]` in ascending order. Negative wavenumbers indicate
+negative eigenvalues. This ordering can change the character of branch
+`j` at a crossing.
+
+The phase is \(\exp(+2\pi i\,\mathbf q\cdot\mathbf R)\) for integer
+cell translation \(\mathbf R\), with no basis offset in the exponent.
+For a Cartesian displacement pattern, divide each atom's three components
+by the square root of its mass in amu, multiply by the cell phase and take
+the real part. An overall phase is arbitrary. Within a degenerate group,
+compare the projector \(V_g V_g^\dagger\) formed from all its columns,
+since any unitary rotation of them describes the same modes.
+
+The solver diagonalizes the Hermitian part of the Fourier sum once for
+each distinct pair \(\{\mathbf q,-\mathbf q\}\). Real force constants
+give \(D(-\mathbf q)=D(\mathbf q)^*\), where the star denotes elementwise
+complex conjugation. The opposite point therefore has the same frequencies
+and conjugate polarizations. Only exact matches share a solve, and the
+results follow the input order, including repeated points.
+Requesting both arrays adds \(2Q(3n)^2\) complex numbers to the result.
+The ordinary path omits the nonanalytic LO–TO term. For polar insulators
+see [Directional limits at Gamma](#directional-limits-at-gamma).
+
+### Harmonic crystal thermodynamics
+
+Use a Brillouin-zone integration mesh with weights for the full zone.
+The default diamond path samples symmetry lines for plotting and has no
+integration weights. For the spring ring above, the four equally spaced
+points along the chain reduce to three because \(q_x=\pm1/4\) have the
+same frequencies. Reuse `modes` and `unit` from the example.
+
+```python
+mesh = atv.vibration.PhononDispersion()
+mesh.set_qfrac([[0, 0, 0], [0.25, 0, 0], [0.5, 0, 0]])
+bands = mesh.compute(modes, unit)
+free_energy_ev, cv_ev_per_k = atv.vibration.phonon_thermodynamics(
+    bands.frequencies_cm,
+    bands.qfrac,
+    [1, 2, 1],
+    [0, 10, 300, 1200],
+    gamma_tolerance_cm=1e-3,
+)
+print(free_energy_ev, cv_ev_per_k)
+```
+
+For each wavenumber \(s\) in cm⁻¹, let \(E=100hcs\) in joules and
+\(x=E/(k_BT)\). The partition function \(Z=1/[2\sinh(x/2)]\) gives
+
+\[
+F_s = E/2 + k_BT\ln(1-e^{-x}), \qquad
+C_{V,s}=k_B\left[\frac{x e^{-x/2}}{1-e^{-x}}\right]^2 .
+\]
+
+At 0 K use \(F_s=E/2\) and \(C_{V,s}=0\). Sum the branches at each
+point, then average those sums with \(w_q/\sum_q w_q\). Dividing by
+the elementary charge gives eV/cell and eV/(cell K) for the input
+basis, in temperature order. These are purely vibrational contributions
+at fixed volume. They exclude the static lattice energy, gas translation
+and rotation, and pressure corrections.
+
+Pass finite real arrays of shapes `(Q, 3N)`, `(Q, 3)`, `(Q,)` and `(P,)`
+for N basis atoms, Q points and P temperatures in kelvin. Temperatures
+and weights must be nonnegative with at least one positive weight.
+By default every mode must be positive, including at Γ and at points
+of zero weight. This keeps the modes of a pinned crystal.
+
+Set `gamma_tolerance_cm` only when three modes at each Γ represent
+free translations. Frequencies alone cannot establish that assignment.
+At each point within 1e−12 of integers in all fractional coordinates,
+exactly three absolute wavenumbers must be at or below this finite
+nonnegative tolerance. Only these three are omitted, without changing
+the weights. All other modes must be positive, including soft modes
+away from Γ. A monatomic Γ-only mesh with translations removed gives
+zero for both quantities. Check mesh convergence before interpreting
+a finite-grid result.
+
+### Enforcing translational invariance
+
+`Phonon(na=1, nb=1, nc=1, *, acoustic_sum_rule=False)` keeps the raw
+symmetric matrix by default. Use this default to measure the residual
+force from a rigid displacement, or when external pinning is physical.
+Set the read-only option at construction to enforce zero restoring force
+for translations along x, y and z. This preserves all \(3N\) modes and
+does not impose rotational invariance or change DFPT.
+
+For \(T_{i\alpha,\beta}=\delta_{\alpha\beta}/\sqrt N\), the columns of
+\(T\) are orthonormal. With \(P=I-TT^\top\), the corrected matrix is
+\(\Phi'=P\Phi P\). In a basis starting with those three columns, the
+projection zeros just the corresponding rows and columns. This gives the
+smallest Frobenius change to the symmetric input. The implementation uses
+block means \(R_i=\sum_j\Phi_{ij}/N\) and \(G=\sum_i R_i/N\) to evaluate
+\(\Phi'_{ij}=\Phi_{ij}-R_i-R_j^\top+G\) in \(O(N^2)\) work with \(O(N)\)
+scratch space. Compensated summation limits roundoff in both means.
+
+The driver applies this once after symmetrization and before mass weighting.
+The mass-weighted null vectors are \(M^{1/2}T\). Roundoff can give small
+signed wavenumbers at Γ. The returned `hessian` contains the corrected IFCs
+used for both Γ and dispersion, so the correction can also affect off-grid
+points. In the ring above, the lower branch at \(q_x=1/4\) moves from
+147.3072 to 133.9765 cm⁻¹.
+
+For projected results, `path.compute(result, unit)` averages equivalent
+cell origins before evaluating any q point. For each relative cell \(R\)
+it uses \(\sum_S \Phi'(S,S+R)/N_\mathrm{cells}\), with cell indices wrapped
+periodically. At Γ the sum over \(R\) includes every pair of cells, so the
+matrix remains symmetric and a uniform translation still costs zero energy
+even if the input varies slightly between cells. This step takes O(N²) work once per path. It leaves the
+returned supercell matrix and modes unchanged. Raw results use only the
+home-cell rows. In C++, pass `result.acoustic_sum_rule` as the final argument
+of `path.compute(result.hessian, unit, result.na, result.nb, result.nc,
+result.acoustic_sum_rule)` to select the same behavior.
+
 The archived Si cases and the analytic chain derivation are in
 [`response/phonons/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/phonons/REFERENCE.md).
+
+### Plane-wave forces in Python
+
+With VIB and PW enabled, run this example from the repository root. It
+doubles the first primitive lattice vector of diamond silicon. Each of
+the 12 Cartesian coordinates of the four-atom cell gets two independent
+force calculations at ±0.001 Å with the lattice fixed.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+a = 5.43
+cell = (np.ones((3, 3)) - np.eye(3)) * (a / 2)
+unit = molpy.Frame()
+unit.meta["units_style"] = "metal"
+unit.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.0, a / 4]))
+atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 28.085))
+unit["atoms"] = atoms
+
+si = atv.pw.UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+pw = atv.pw.PW(potentials=[si], ecut_ry=20, ecutrho_ry=80, xc="PZ81")
+pw.set_grid([64, 32, 32])
+pw.set_mixing(0.5)
+pw.set_max_iter(200)
+pw.set_convergence(1e-12)
+driver = atv.vibration.Phonon(2, 1, 1)
+driver.set_evaluator(pw)
+result = driver.run(unit)
+print(result.frequencies)
+```
+
+The driver keeps the evaluator alive. Configure both before the first
+run and leave the evaluator idle while the driver uses it. PW needs a
+periodic box and no neighbor list. If more than one potential describes
+one element, supply zero-based `pw_species` indices as a uint64 atom
+column. The driver repeats those indices with the basis. Mass weighting
+uses the same IUPAC 2013 weights as the supercell calculation above.
+
+Choose the electronic k points and FFT grid for the **expanded cell**.
+The grid above doubles along the replicated direction. Every displaced
+SCF must converge or the run raises an exception and leaves the input
+unchanged. Force noise is amplified by the inverse displacement, so check
+the spectrum against tighter SCF thresholds, larger cutoffs, denser k
+meshes and larger supercells before interpreting soft modes.
+
+The example returns a 12 by 12 Hessian in eV/Å² and 12 signed wavenumbers
+in cm⁻¹ at supercell Γ. They include translations and modes folded from
+the primitive zone boundary. This coarse electronic Γ-only example has
+two negative wavenumbers, which denote imaginary frequencies.
+
+### Directional limits at Gamma
+
+In a 3D insulating crystal, a longitudinal polarization creates a macroscopic
+electric field. Its restoring force can raise the longitudinal optical (LO)
+frequency above the transverse optical (TO) frequencies. Start with **analytic
+force constants at zero macroscopic field**. Including the field in the input
+would count its contribution twice.
+
+This example uses a model spring between Na and Cl sites. The dielectric
+tensor and effective charges are illustrative. The two directions give
+different splittings because both tensors are anisotropic.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+unit = molpy.Frame()
+unit.meta["units_style"] = "metal"
+unit.box = molpy.Box.ortho([5.0, 5.0, 5.0])
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.0, 2.5]))
+atoms.insert("atomic_number", np.array([11, 17], dtype=np.uint32))
+unit["atoms"] = atoms
+
+h = np.kron([[2.0, -2.0], [-2.0, 2.0]], np.eye(3))  # eV/Å²
+result = atv.vibration.Phonon().run_from_cartesian(unit, h)
+b = np.array([[2.0, 1, 0], [0, 3, 0], [0, 0, 1]])
+path = atv.vibration.PhononDispersion()
+limits = path.gamma_frequencies_cm(
+    result,
+    unit,
+    directions=[[1, 0, 0], [0, 1, 0]],
+    born_charges=[b, -b],
+    dielectric=[[4, 1, 0], [1, 5, 0], [0, 0, 6]],
+)
+print(limits[:, 3:])  # two optical triplets in cm⁻¹
+```
+
+Supply one Born tensor per unit atom in the original order.
+In elementary charges, \(Z_{\kappa,\alpha\beta}=\Omega\,\partial
+P_\alpha/\partial u_{\kappa\beta}\) has polarization along rows and
+displacement along columns. Use the symmetric positive definite **relative
+electronic** permittivity \(\epsilon_\infty\). All vectors and tensors are
+Cartesian. The finite, nonzero approach vector \(d\) can have either sign
+and any length.
+
+With \(P=\sum_\kappa Z_\kappa u_\kappa/\Omega\), eliminating the longitudinal
+field from \(d^\top(\epsilon_\infty E+4\pi P)=0\) adds the cell energy
+\(2\pi\Omega(d^\top P)^2/(d^\top\epsilon_\infty d)\). Differentiating twice
+gives the [Gonze–Lee correction](https://doi.org/10.1103/PhysRevB.55.10355)
+in Hartree atomic units, with the **unit-cell** volume \(\Omega\) in bohr³,
+
+\[
+ v_\kappa = Z_\kappa^\top d/\sqrt{m_\kappa},\qquad
+ D(d) = D_{\rm analytic}(\Gamma) +
+ \frac{4\pi vv^\top}{\Omega\,d^\top\epsilon_\infty d}.
+\]
+
+Both terms use the same masses in amu before conversion to cm⁻¹.
+The analytic matrix is formed once using the same origin convention as
+`compute`. Each rank-one update costs \(O(N^2)\) before the \(O(N^3)\)
+real symmetric eigenvalue solve. The result contains one ascending row of
+\(3N\) signed wavenumbers per direction. Negative values denote instabilities.
+
+For this spring, two optical roots stay at \(\omega^2=kS\), where
+\(S=1/m_{\rm Na}+1/m_{\rm Cl}\). The third gains
+\(4\pi S\lVert B^\top d\rVert^2/(\Omega d^\top\epsilon_\infty d)\).
+Several branches can mix in a general crystal. Charge neutrality keeps
+the correction orthogonal to all rigid translations. Each component must
+satisfy \(\lvert\sum_\kappa Z_\kappa\rvert\le
+10^{-12}\max(1,\sum_\kappa\lvert Z_\kappa\rvert)\) in elementary charges.
+
+This call leaves the fractional path unchanged. It neither generates
+response tensors via DFPT nor interpolates dipole interactions at finite q.
+
+### Supplying Cartesian force constants
+
+If you already have the full supercell Hessian, call
+`PhononDispersion.compute_from_cartesian` directly. This example uses two
+repeats of a carbon chain. Both nearest neighbours fold onto the same
+partner, so the block includes two springs per Cartesian direction.
+The negative spring gives a negative wavenumber away from Γ.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+
+def carbon_chain(n):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.ortho([2.0 * n, 8.0, 8.0])
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.full(n, 6, dtype=np.uint32))
+    atoms.insert("x", 2.0 * np.arange(n))
+    atoms.insert("y", np.zeros(n))
+    atoms.insert("z", np.zeros(n))
+    frame["atoms"] = atoms
+    return frame
+
+
+unit, supercell = carbon_chain(1), carbon_chain(2)
+block = 2 * np.diag([7.5, 2.0, -1.25])
+hessian = np.block([[block, -block], [-block, block]])
+path = atv.vibration.PhononDispersion()
+path.set_qfrac([[0, 0, 0], [0.125, 0, 0], [0.5, 0, 0]])
+bands = path.compute_from_cartesian(unit, supercell, hessian, 2, 1, 1, hessian_units="eV/Angstrom^2")
+print(bands.frequencies_cm)
+```
+
+Supply periodic frames with nonsingular cells and `atomic_number`.
+The method uses IUPAC-2013 masses from these numbers. For a unit cell
+with n atoms, repeat its lattice columns by the positive integers
+`na, nb, nc`. Number the supercell atoms from zero as
+`((ia * nb + ib) * nc + ic) * n + i`, where `i` is the basis index.
+The site must equal the translated basis position modulo the supercell.
+The tolerance on the Cartesian distance and on the Frobenius norm of the
+cell difference is 64 times the atom storage precision's machine epsilon
+times the Frobenius norm of the expected supercell matrix.
+
+Pass a finite, symmetric `float64` array of shape `(3*N, 3*N)` in xyz order
+per atom, with N = n × na × nb × nc. Read-only and strided arrays work.
+The required `hessian_units="eV/Angstrom^2"` declares the units of this
+unweighted energy Hessian. You are responsible for matching the array to
+the supplied frame and units. Every block for cells R and S must equal
+the home block at S − R modulo the repeats, to within
+`1e-10 * max(1, abs(home entry))` in eV/Å². All rows are checked before
+the same shortest-image interpolation as above. The result keeps all
+3n signed branches in cm⁻¹. No evaluator, acoustic sum rule or rigid-mode
+projection is applied.
 
 ### Diamond silicon in Python
 
@@ -121,8 +453,8 @@ print(result.hessian.shape, bands.frequencies_cm[:, -1])
 
 The interaction cutoff is 3.77118 Å. The 0.3 Å skin is additional, and
 the list is checked at every displacement. Use `threebody=False` only to
-study the pair term alone. Phonon masses come from atomic numbers 1–18,
-giving Si 28.085 u and excluding GaN.
+study the pair term alone. The mass table gives Si 28.085 u and also
+includes Ga (69.723 u) and N (14.007 u).
 
 The 64-atom Hessian has shape `(192, 192)`. Each fractional q point in
 the conventional reciprocal basis has 24 branches. The highest Γ mode
@@ -176,7 +508,7 @@ Forces on Frame remain eV/Å during the FD loop.
 | SW parameters | Stillinger & Weber, *Phys. Rev. B* **31**, 5262 (1985) |
 | FD step \(h\) | \(10^{-3}\) Å (`kHessianStepAngstrom`) |
 | Neighbor | always-rebuild (`check=false`), cutoff \(a\sigma\) |
-| Masses | IUPAC-2013 via `cpu::vib::mass_amu(Z)` (regression mass 28.0855 amu) |
+| Masses | Si lookup 28.085 u via `cpu::vib::mass_amu(Z)`. The historical input used 28.0855 u. |
 | `Phonon` factors | \(n_a=n_b=n_c=1\) on the already-built supercell (Γ of that cell) |
 
 Fractional diamond sites are tiled over \(2^3\) conventional 8-atom cells;
@@ -224,8 +556,8 @@ Each section takes much less than 1 s. There is no timing comparison.
 
 - The pins are **classical SW**, not PW/GPW FD frequencies vs CP2K Quickstep
   (the composition path for ab initio forces is public).
-- Acoustic sum-rule **projection** is not a product step (full \(3N\)
-  branches; near-zero acoustics at Γ are an acceptance check, not imposed).
+- The archived SW checks used unprojected IFCs. Their near-zero acoustic
+  frequencies at Γ test the forces independently of the optional correction.
 - Molecular thermochemistry / IR / free-molecule TR projection stay on
   `cpu::vib::Hessian`.
 - No CUDA phonon path; no MPI multi-rank FD scaling gate.
@@ -262,8 +594,8 @@ D_{\alpha\beta}(\kappa\kappa';\mathbf{q})
   = \frac{1}{\sqrt{m_\kappa m_{\kappa'}}}
     \sum_{\ell'}
     \Phi_{\alpha\beta}(0\kappa,\,\ell'\kappa')
-    \,e^{i\mathbf{q}\cdot\mathbf{R}_{\ell'}}
-  \qquad[\mathrm{a.u.}].
+    \,e^{2\pi i\mathbf{q}\cdot\mathbf{R}_{\ell'}}
+  \qquad[\mathrm{Hartree}/(\mathrm{Bohr}^2\,\mathrm{amu})].
 \]
 
 Branches at each \(\mathbf{q}\) are sorted ascending. \(\mathbf{q}\) is given
@@ -351,7 +683,8 @@ displacements) plus a cheap Fourier path.
 - **IFC Fourier**, not finite-\(\mathbf{q}\) DFPT Sternheimer; analytic
   \(q\neq 0\) response is on [response-dfpt.md](response-dfpt.md#dfpt-finite-q-si).
 - The sections use the conventional cubic cell for the SW neighbor list.
-- No LO–TO splitting / Born effective charges (nonpolar Si does not need them).
+- Ordinary Fourier interpolation omits the macroscopic field. For polar crystals use
+  [directional limits at Gamma](#directional-limits-at-gamma) with supplied Born tensors.
 
 ### References
 
@@ -389,7 +722,8 @@ D_{i\alpha,j\beta}
 **Pipeline (structural components, fixed budget).** Same phase enum as
 `Hessian` (`setup` → `displace` → `force` → `accumulate` → … → `diagonalize`);
 `expand_supercell` (when \(n_a n_b n_c > 1\)) → `DisplaceStep` /
-`HessianAccumulator` / `Symmetrize` / `MassWeighting` / `PhononDiagonalizer`.
+`HessianAccumulator` / `Symmetrize` / optional translational projection /
+`MassWeighting` / `PhononDiagonalizer`.
 Termination is \(6N_\mathrm{sc}\) displacements + one finalize pass. The
 crystal path uses `PhononDiagonalizer` (full \(3N\)) instead of the molecular
 TR projector + thermochemistry.

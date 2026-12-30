@@ -29,6 +29,24 @@ TEST(DIISMixer, StepUsesOneCoefficientVectorForCoupledSpins)
     }
 }
 
+TEST(DIISMixer, StepResolvesSmallOrthogonalResidualsWithoutChangingHistory)
+{
+    const cdiis_test::Threads threads;
+    DIISMixer mixer(2, 0, 0, 1e8);
+    const RealMatrix f = {{1.}};
+    const RealMatrix g = {{3.}};
+    const RealMatrix zero = {{0.}};
+    const RealMatrix a = {{1e-9}};
+    const RealMatrix b = {{2e-9}};
+    mixer.step(f, a, f, zero);
+    const auto [alpha, beta] = mixer.step(g, zero, g, b);
+    // min c1² + 4 c2² with c1+c2=1 gives weights 4/5 and 1/5.
+    EXPECT_NEAR(alpha(0, 0), 1.4, 1e-12);
+    EXPECT_NEAR(beta(0, 0), 1.4, 1e-12);
+    EXPECT_DOUBLE_EQ(mixer.gram()(0, 0), 1e-18);
+    EXPECT_DOUBLE_EQ(mixer.gram()(1, 1), 4e-18);
+}
+
 TEST(DIISMixer, StepRegularizesDependentResidualsByTheirOwnNorm)
 {
     DIISMixer mixer(2, 0.25);

@@ -269,6 +269,7 @@ TEST(Minao, BuildMinaoDensityMatchesPyscf)
         double trace, first, last;
     };
     for (const auto& pin : {AtomicPin{11, 10.99943909491162, 2.1136669423210215, 6.0217960155632415e-06},
+                            AtomicPin{16, 15.996483263285986, 2.158221041989326, 0.21686754440928324},
                             AtomicPin{17, 16.994691656270504, 2.165036718040385, 0.2716060220217136}})
     {
         SCOPED_TRACE(pin.z);

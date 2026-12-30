@@ -36,32 +36,37 @@ TEST(DfptPhonon, ComputeRejectsMethfesselPaxtonBeforeScfOrSupercellWork)
 {
     const std::array<std::array<double, 3>, 3> q{{{0., 0., 0.}, {.5, 0., 0.}, {.3141592653589793, 0., 0.}}};
     // Restricted and spin-polarized, at Gamma, a zone-boundary and a general q.
-    for (bool spin : {false, true})
+    for (int order : {1, 2, 3, 4})
     {
-        for (std::size_t path = 0; path < q.size(); ++path)
+        for (bool spin : {false, true})
         {
-            SCOPED_TRACE(::testing::Message() << "spin=" << spin << " q path=" << path);
-            PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6.};
-            method.set_spin(spin, spin ? 2 : 1);
-            method.set_smearing(ATV::electronic::Smearing::methfessel_paxton, .04, !spin && path == 0 ? 2 : 1);
-            DfptPhonon phonon;
-            phonon.set_q(q[path]);
+            for (std::size_t path = 0; path < q.size(); ++path)
+            {
+                if (!spin && path == 0 && order <= 3)
+                    continue;
+                SCOPED_TRACE(::testing::Message() << "order=" << order << " spin=" << spin << " q path=" << path);
+                PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6.};
+                method.set_spin(spin, spin ? 2 : 1);
+                method.set_smearing(ATV::electronic::Smearing::methfessel_paxton, .04, order);
+                DfptPhonon phonon;
+                phonon.set_q(q[path]);
 
-            // An empty Frame has no SCF model. The specific admission message
-            // proves rejection precedes frame validation and every q-path's
-            // work.
-            cpu::Frame frame;
-            try
-            {
-                (void)phonon.compute(method, frame);
-                ADD_FAILURE() << "MP response was admitted";
-            }
-            catch (const std::invalid_argument& error)
-            {
-                EXPECT_NE(std::string(error.what())
-                              .find("signed Methfessel-Paxton response is not "
-                                    "implemented"),
-                          std::string::npos);
+                // An empty Frame has no SCF model. The specific admission message
+                // proves rejection precedes frame validation and every q-path's
+                // work.
+                cpu::Frame frame;
+                try
+                {
+                    (void)phonon.compute(method, frame);
+                    ADD_FAILURE() << "MP response was admitted";
+                }
+                catch (const std::invalid_argument& error)
+                {
+                    EXPECT_NE(std::string(error.what())
+                                  .find("signed Methfessel-Paxton response is not "
+                                        "implemented"),
+                              std::string::npos);
+                }
             }
         }
     }

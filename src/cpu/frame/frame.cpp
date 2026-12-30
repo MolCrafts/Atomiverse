@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/frame/internal/next_tag.h"
 
 #include <algorithm>
 #include <array>
@@ -929,16 +930,13 @@ void Frame::grow_group(ColGroup group, int count)
 
 TagInt Frame::acquire_tag()
 {
-    auto next = meta.ref(kNextTag);
-    if (next.get() < 0)
-    {
-        const TagInt* tags = std::as_const(*this).span(kAtom_tag).data();
-        TagInt top = -1;
-        for (int i = 0; i < n_total(); ++i)
-            top = std::max(top, tags[i]);
-        next.get() = static_cast<std::int64_t>(top + 1);
-    }
-    return static_cast<TagInt>(next.get()++);
+    internal::seed_next_tag(*this);
+    auto& next = meta.get(kNextTag);
+    if (next == internal::kTagsExhausted)
+        throw std::overflow_error("Frame: no fresh atom tag available");
+    const auto tag = static_cast<TagInt>(next);
+    next = internal::tag_after(tag);
+    return tag;
 }
 
 void Frame::clear_tag_index()

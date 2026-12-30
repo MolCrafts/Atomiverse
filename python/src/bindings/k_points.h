@@ -7,6 +7,7 @@
 #include <nanobind/stl/array.h>
 
 #include <array>
+#include <nanobind/stl/vector.h>
 
 #include "atomiverse/electronic/k_points.h"
 
@@ -32,4 +33,22 @@ inline void bind_monkhorst_pack(nb::module_& m)
                 "Shift the mesh so that it contains Gamma. An odd mesh always does.")
         .def_ro("time_reversal", &MonkhorstPack::time_reversal,
                 "Keep one point of each pair (k, -k) with the weight of both.");
+}
+
+/// @brief Register explicit fractional points once across periodic domains.
+/// @param m Extension module.
+inline void bind_k_point_list(nb::module_& m)
+{
+    using ATV::electronic::KPointList;
+    if (nb::type<KPointList>().is_valid())
+        return;
+    nb::class_<KPointList>(m, "KPointList", "Explicit k points of a periodic calculation.")
+        .def(
+            "__init__",
+            [](KPointList* self, std::vector<std::array<double, 3>> points, std::vector<double> weights) {
+                new (self) KPointList{std::move(points), std::move(weights)};
+            },
+            nb::arg("points"), nb::arg("weights"))
+        .def_ro("points", &KPointList::points, "Fractional coordinates.")
+        .def_ro("weights", &KPointList::weights, "Relative weights, one per point.");
 }

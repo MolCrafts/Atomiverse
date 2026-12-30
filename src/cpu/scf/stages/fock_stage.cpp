@@ -29,15 +29,10 @@ FockStage::FockStage(bool restricted, bool is_hf, xc::XCType xc_type, GridLevel 
       e_exact_exchange_(e_exact_exchange), int_n_alpha_(int_n_alpha), int_n_beta_(int_n_beta), pcm_(pcm),
       e_solvent_(e_solvent), e_pcm_fock_half_(e_pcm_fock_half)
 {
-    if (generalized_ && ri_ != RI::None)
+    if (generalized_ && (ri_ != RI::None || coulomb_ == Coulomb::RI))
     {
         throw std::runtime_error("FockStage: RI (density fitting) is not wired for the "
-                                 "generalized (GHF) spinor Fock build. Use ri = RI::None with GHF.");
-    }
-    if (generalized_ && coulomb_ == Coulomb::CFMM)
-    {
-        throw std::runtime_error("FockStage: Coulomb::CFMM is not wired for the generalized "
-                                 "(GHF) spinor Fock build — use coulomb = Coulomb::Direct.");
+                                 "generalized (GHF) spinor Fock build. Use RI::None and direct or CFMM J.");
     }
     if (generalized_ && pcm_ != nullptr)
     {
@@ -102,7 +97,7 @@ void FockStage::build_physical_fock_()
                                                 {&Pbb, nullptr, &Kbb, 1.0, 2},
                                                 {&Pab, nullptr, &Kab, 1.0, 3},
                                                 {&Pba, nullptr, &Kba, 1.0, 4}};
-        hamiltonian_.exact_jk(requests);
+        hamiltonian_.step_jk(requests);
 
         const RealMatrix& h = integrals_.Hcore;
         RealMatrix F = xt::zeros<double>({2 * n, 2 * n});
@@ -159,7 +154,7 @@ void FockStage::build_physical_fock_()
         e_solvent_ = pcm.delta_g_el;
         // ½ Tr[V_pcm P_total] is the piece already present in the HF
         // ½ Tr[(H+F)P] energy once V_pcm sits on F; DensityStage peels it off
-        // and replaces it with the free-energy ΔG_el = ½ q·V.
+        // and replaces it with the complete solvent free energy.
         e_pcm_fock_half_ = 0.5 * xt::sum(pcm.V_pcm * P_tot)();
     }
     physical_alpha_ = F_alpha_;

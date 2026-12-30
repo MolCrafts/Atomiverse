@@ -4,7 +4,6 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 
 #include <string>
-#include <string_view>
 #include <vector>
 
 namespace ATV::cpu
@@ -53,7 +52,6 @@ class BondSquaredDistance final : public Bond
     // Squaring can underflow, so the kernel table cannot recover the supplied lengths.
     std::vector<double> r0_;
 
-    std::string_view resolve_bonds(const LaunchContext& ctx);
     void compute(const LaunchContext& ctx) override;
 };
 } // namespace ATV::cpu

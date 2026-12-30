@@ -3,10 +3,11 @@
 ///        (cpu/scf/internal/x2c.h): dh^X2C/dR matches a central difference
 ///        of X2cWorkspace::hcore and is translationally invariant.
 ///
-/// No SCF. H2/STO-3G and a degenerate model Hamiltonian.
+/// No SCF. Contracted molecular bases and a degenerate model Hamiltonian.
 /// The analytic tensor follows pyscf.x2c.sfx2c1e_grad.gen_sf_hfw.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 #include <gtest/gtest.h>
@@ -45,7 +46,7 @@ cpu::scf::internal::IntegralWorkspace pack_at(double z_h_ang)
                                                  /*compute_pvp=*/true};
 }
 
-/// Analytic dh^X2C/dR on the H2/STO-3G geometry z_H = 0.74 Å.
+/// Analytic dh^X2C/dR in the contracted basis.
 xt::xtensor<double, 4> analytic_gradient(const cpu::scf::internal::IntegralWorkspace& p0)
 {
     const auto view = p0.view();
@@ -54,7 +55,73 @@ xt::xtensor<double, 4> analytic_gradient(const cpu::scf::internal::IntegralWorks
     return cpu::scf::internal::x2c_hcore_gradient(p0.S, p0.T, p0.V, p0.W, dpack.dS, dpack.dT, dpack.dV, dW);
 }
 
+// PySCF 2.15.1 UHF.sfx2c1e(), spin=1, point nuclei, Cartesian 6-31G*,
+// approx=1e, xuncontract=False, c=137.03599967994, Å × 1.8897261245650618.
+// normalized_h_0j and normalized_dh_atom1_0j are get_hcore()[0,j] and
+// hcore_generator(mol)(1)[:,0,j] divided by sqrt(S[0,0] S[j,j]) for the
+// first s functions on atoms 0 and 1 (Ha and Ha/bohr).
+struct CorePin
+{
+    int element;
+    int charge;
+    int j;
+    std::array<double, 3> x, y, z;
+    double h;
+    std::array<double, 3> dh;
+};
+
+constexpr CorePin pins[] = {{17,
+                             0,
+                             19,
+                             {0, 2.27, 3.42},
+                             {0, 0.41, 0.91},
+                             {0, -0.19, 0.16},
+                             -7.161153623192605e-05,
+                             {0.00039353396219570864, 7.07776358812501e-05, -3.3398801560401754e-05}},
+                            {8,
+                             1,
+                             15,
+                             {0.05, 0.03, -0.06},
+                             {0.02, 0.80, -0.72},
+                             {0.11, -0.47, -0.51},
+                             -1.0629480828058586,
+                             {-0.048243759132995605, 1.884918078250925, -1.400812053267354}}};
+
+cpu::scf::internal::IntegralWorkspace contracted_integrals(const CorePin& pin)
+{
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::cubic(20.0);
+    frame.span(kAtom_atomic_number)[0] = pin.element;
+    frame.span(kAtom_atomic_number)[1] = 1;
+    frame.span(kAtom_atomic_number)[2] = pin.element == 17 ? 17 : 1;
+    std::ranges::copy(pin.x, frame.span(kAtom_x).data());
+    std::ranges::copy(pin.y, frame.span(kAtom_y).data());
+    std::ranges::copy(pin.z, frame.span(kAtom_z).data());
+    return {frame, cpu::scf::BasisSet::Pople631Gs, pin.charge, /*compute_eri=*/false, {}, {}, /*compute_pvp=*/true};
+}
+
 } // namespace
+
+TEST(X2cWorkspace, HcoreMatchesContractedMolecularPins)
+{
+    for (const auto& pin : pins)
+    {
+        const auto p = contracted_integrals(pin);
+        const cpu::scf::internal::X2cWorkspace workspace{p.S, p.T, p.V, p.W};
+        EXPECT_NEAR(workspace.hcore()(0, pin.j) / std::sqrt(p.S(0, 0) * p.S(pin.j, pin.j)), pin.h, 1e-9);
+    }
+}
+
+TEST(X2c, X2cHcoreGradientMatchesContractedMolecularPins)
+{
+    for (const auto& pin : pins)
+    {
+        const auto p = contracted_integrals(pin);
+        const auto dh = analytic_gradient(p);
+        for (std::size_t axis = 0; axis < 3; ++axis)
+            EXPECT_NEAR(dh(1, axis, 0, pin.j) / std::sqrt(p.S(0, 0) * p.S(pin.j, pin.j)), pin.dh[axis], 1e-9);
+    }
+}
 
 TEST(X2c, X2cHcoreGradientMatchesCentralDifferenceOnH2)
 {

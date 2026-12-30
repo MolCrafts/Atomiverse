@@ -24,6 +24,37 @@ using namespace ATV;
 using namespace ATV::cpu::pw::internal;
 using atv_test::planewave::SampledNc;
 
+TEST(NcPotentialData, ConstructorAdmitsOnlyExplicitBareIonsWithoutMesh)
+{
+    NcPotentialData ion(cpu::pw::CoulombIon{118});
+    EXPECT_TRUE(ion.bare_coulomb);
+    EXPECT_EQ(ion.z_val, 118);
+    EXPECT_TRUE(ion.r.empty());
+    EXPECT_TRUE(ion.v_loc.empty());
+    EXPECT_EQ(ion.n_proj(), 0);
+    ion.bare_coulomb = false;
+    EXPECT_THROW(ion.validate(), std::invalid_argument);
+}
+
+TEST(NcPotentialData, ValidateRejectsScreenedChargeOrPayloadOnBareIon)
+{
+    NcPotentialData ion(cpu::pw::CoulombIon{2});
+    ion.z_val = 1;
+    EXPECT_THROW(ion.validate(), std::invalid_argument);
+    ion.z_val = 2;
+    for (auto* field : {&ion.r, &ion.rab, &ion.v_loc, &ion.rho_atom, &ion.rho_core, &ion.d_ij, &ion.oc})
+    {
+        field->push_back(1);
+        EXPECT_THROW(ion.validate(), std::invalid_argument);
+        field->clear();
+    }
+    ion.kb.emplace_back();
+    EXPECT_THROW(ion.validate(), std::invalid_argument);
+    ion.kb.clear();
+    ion.chi.emplace_back();
+    EXPECT_THROW(ion.validate(), std::invalid_argument);
+}
+
 TEST(NcPotentialData, ConstructorSnapshotsRadialDataAndSamplesOneLocalBatch)
 {
     SampledNc provider;

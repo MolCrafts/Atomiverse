@@ -41,3 +41,12 @@ TEST(TdaNac, AlignedDifferenceRejectsAmbiguity)
     const RealMatrix m = {{0.7, 0.7}, {0.7, -0.7}};
     EXPECT_THROW(aligned_difference(m, 0, 1), std::runtime_error);
 }
+
+TEST(TdaNac, MatchRootsRejectsDuplicateAndAmbiguousAssignments)
+{
+    const RealMatrix duplicate = {{.9, 0.}, {-.9, 0.}};
+    const RealMatrix competing = {{.9, .9}, {.1, .2}};
+    EXPECT_THROW(match_roots(duplicate, 2), std::runtime_error);
+    EXPECT_THROW(match_roots(competing, 2), std::runtime_error);
+    EXPECT_THROW(match_roots(RealMatrix({{.8, 0.}, {0., 1.}}), 2), std::runtime_error);
+}

@@ -13,6 +13,7 @@
 
 #ifdef ATV_HAS_MD
 #include "atomiverse/cpu/dynamics/barostat.h"
+#include "atomiverse/cpu/dynamics/brownian.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_efield.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
@@ -258,6 +259,9 @@ cpu::md::NoseHooverNH ramped_nose_hoover_nh(const NoseHooverNhParams& p, std::in
     return nh;
 }
 
+#endif // ATV_HAS_MD
+
+#if defined(ATV_HAS_SEMIEMPIRICAL) && (defined(ATV_HAS_MD) || defined(ATV_HAS_EVALUATE))
 /// @brief Build the `AM1` method an `AM1Params` payload describes.
 ///
 /// The same payload serves a `SinglePointTask`, where the caller reads back
@@ -270,7 +274,6 @@ cpu::md::NoseHooverNH ramped_nose_hoover_nh(const NoseHooverNhParams& p, std::in
 /// @param p Typed AM1 params (charge [e], multiplicity, SCF iteration cap,
 ///          density residual tolerance, energy tolerance [eV]).
 /// @return The method, ready to mount.
-#ifdef ATV_HAS_SEMIEMPIRICAL
 cpu::semiempirical::AM1 am1_method(const AM1Params& p)
 {
     cpu::semiempirical::AM1 method{p.charge, p.multiplicity};
@@ -280,6 +283,7 @@ cpu::semiempirical::AM1 am1_method(const AM1Params& p)
 }
 #endif
 
+#ifdef ATV_HAS_MD
 #ifdef ATV_HAS_PW
 /// @brief Build the `PW` method a `PWParams` payload describes.
 ///
@@ -458,6 +462,10 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64
 #else
                     throw_kspace_not_built();
 #endif
+                }
+                else if constexpr (std::is_same_v<P, BrownianParams>)
+                {
+                    bind(cpu::md::Brownian{p.dt, p.D, p.temperature, p.seed});
                 }
                 else if constexpr (std::is_same_v<P, VelocityVerletParams>)
                 {
@@ -648,6 +656,10 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64
 #else
                 throw_kspace_not_built();
 #endif
+            }
+            else if constexpr (std::is_same_v<P, BrownianParams>)
+            {
+                driver.set_integrator(cpu::md::Brownian{p.dt, p.D, p.temperature, p.seed});
             }
             else if constexpr (std::is_same_v<P, VelocityVerletParams>)
             {

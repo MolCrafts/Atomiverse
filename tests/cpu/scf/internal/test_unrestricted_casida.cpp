@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/unit_constants.h"
+
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/unrestricted_casida.h"
 
@@ -46,6 +48,65 @@ TEST(UnrestrictedCasida, ConstructorContractsRotatedNoncontiguousOrbitals)
     EXPECT_DOUBLE_EQ(j.A(3, 4), 1.6);
     EXPECT_DOUBLE_EQ(jk.A(3, 4), 1.6);
     EXPECT_DOUBLE_EQ(jk.A(5, 3), -1.2);
+}
+
+TEST(UnrestrictedCasida, ConstructorProjectsMixedBlockAndNoncontiguousCore)
+{
+    const RealMatrix c = xt::eye<double>(4);
+    SlaterDeterminant det(c, {-1., 1., -2., 2.}, {1., 0., 1., 0.}, 2, c, {0., 1., 2., 3.}, {1., 0., 0., 0.}, 1);
+    internal::IntegralWorkspace pack;
+    pack.ERI = xt::zeros<double>({4, 4, 4, 4});
+    // With identity MOs each element reads a single chemist integral.
+    pack.ERI(2, 3, 0, 1) = 0.25;
+    pack.ERI(2, 1, 2, 1) = 0.5;
+    const UnrestrictedCasida w(det, pack, 5, UnrestrictedCasida::Kernel::Coulomb, 1);
+    EXPECT_EQ(w.na, 2);
+    EXPECT_EQ(w.nb, 3);
+    EXPECT_EQ(w.de, (std::vector<double>{3., 4., 1., 2., 3.}));
+    EXPECT_DOUBLE_EQ(w.A(0, 0), 3.5);
+    EXPECT_DOUBLE_EQ(w.A(1, 2), 0.25);
+    EXPECT_DOUBLE_EQ(w.A(2, 1), 0.25);
+}
+
+TEST(UnrestrictedCasida, ConstructorAllowsEitherEmptySpinButRejectsEmptyUnion)
+{
+    const RealMatrix c = xt::eye<double>(3);
+    const RealVector f = {1., 0., 0.};
+    SlaterDeterminant det(c, {0., 1., 2.}, f, 1, c, {0., 3., 4.}, f, 1);
+    internal::IntegralWorkspace pack;
+    pack.ERI = xt::zeros<double>({3, 3, 3, 3});
+    constexpr auto j = UnrestrictedCasida::Kernel::Coulomb;
+    const double ev = ATV::units::kHartreeInEv;
+    const UnrestrictedCasida a(det, pack, 1, j, std::array{ev, ev});
+    EXPECT_EQ(a.nb, 0);
+    EXPECT_DOUBLE_EQ(a.A(0, 0), 1.);
+    const UnrestrictedCasida b(det, pack, 1, j, std::array{4 * ev, 4 * ev});
+    EXPECT_EQ(b.na, 0);
+    EXPECT_DOUBLE_EQ(b.A(0, 0), 4.);
+    EXPECT_THROW(UnrestrictedCasida(det, pack, 1, j, std::array{0., 1.}), std::invalid_argument);
+    EXPECT_THROW(UnrestrictedCasida(det, pack, 2, j, std::array{ev, ev}), std::invalid_argument);
+}
+
+TEST(UnrestrictedCasida, ConstructorLimitsSelectedPairsAndContractsSparseDiagonal)
+{
+    // 2 * 17 * 17 = 578 raw pairs. Integer energies make precisely
+    // the 17 diagonal gaps in each spin equal to 17 Ha.
+    const RealMatrix c = xt::eye<double>(34);
+    const RealVector e = xt::arange<double>(34);
+    RealVector f = xt::zeros<double>({34});
+    std::fill_n(f.data(), 17, 1.);
+    SlaterDeterminant det(c, e, f, 17, c, e, f, 17);
+    internal::IntegralWorkspace pack;
+    constexpr auto j = UnrestrictedCasida::Kernel::Coulomb;
+    EXPECT_THROW(UnrestrictedCasida(det, pack, 1, j, std::array{0., 1000.}), std::runtime_error);
+    pack.ERI = xt::zeros<double>({34, 34, 34, 34});
+    pack.ERI(0, 17, 16, 33) = pack.ERI(16, 33, 0, 17) = .125;
+    const double gap = 17 * ATV::units::kHartreeInEv;
+    const UnrestrictedCasida w(det, pack, 34, j, std::array{gap, gap});
+    EXPECT_EQ(w.nov, 34);
+    EXPECT_DOUBLE_EQ(w.A(0, 33), .125);
+    EXPECT_DOUBLE_EQ(w.A(16, 17), .125);
+    EXPECT_DOUBLE_EQ(w.A(10, 10), 17.);
 }
 
 TEST(UnrestrictedCasida, ConstructorRejectsFractionalOccupations)

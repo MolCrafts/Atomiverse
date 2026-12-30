@@ -11,12 +11,11 @@ namespace ATV::cpu::scf
 
 /// @brief Closed-shell canonical MP4(SDTQ) energy from a converged RHF reference.
 ///
-/// Spin-orbital fourth-order PT:
-/// - first-order doubles \(t_{ij}^{ab}=\langle ij\|ab\rangle/D_{ijab}\);
-/// - \(E^{(2)}=\tfrac14\sum t\langle ij\|ab\rangle\);
-/// - ladder+ring residual \(u_{ijab}\) → \(E^{(3)}=\tfrac14\sum t\,u\);
-/// - second-order singles, doubles residual, triples, and renormalization
-///   \(E_Q^{(4)}=-E^{(2)}\|\Psi^{(1)}\|^2\) complete \(E^{(4)}\).
+/// For first-order doubles \(t\) and fluctuation potential \(W\),
+/// each rank contributes the squared moment \(|(Wt)_I|^2\) divided by
+/// the occupied-minus-virtual energy difference \(\Delta_I\).
+/// The quadruples channel includes normalization,
+/// \(E_Q^{(4)}=\sum_{I\in Q}|(Wt)_I|^2/\Delta_I-E^{(2)}\|t\|^2\).
 ///
 /// Frozen-core: lowest `n_frozen` spatial occupied MOs (both spins) are
 /// excluded from the correlated SO set.

@@ -4,12 +4,20 @@
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/frame/body_id.h"
 #include "atomiverse/cpu/frame/group_mask.h"
+#include "atomiverse/cpu/frame/hirshfeld_ratio.h"
+#include "atomiverse/cpu/frame/induced_dipole.h"
+#include "atomiverse/cpu/frame/point_dipole.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/units/frame.h"
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/longrange/ewald_columns.h"
+#endif
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -59,6 +67,13 @@ Columns validate_columns(const molrs::FrameRef& src, const char* block, std::ini
             continue;
         if (mask && column == mask->key)
             continue;
+        if (std::string_view(block) == "atoms" &&
+            (internal::is_induced_dipole(column) || column == kAtomHirshfeldRatio.key))
+            continue;
+#ifdef ATV_HAS_POTENTIALS
+        if (std::string_view(block) == "atoms" && internal::is_ewald_column(column))
+            continue;
+#endif
         if (!(intermediate && column == "qm_intermediate") && !(qm_mask && column == "qm") &&
             !contains(column, allowed))
             throw std::runtime_error("cpu::from_molpy: unsupported column '" + std::string(block) + "." + column + "'");
@@ -93,7 +108,9 @@ Columns validate_exchange_schema(const molrs::FrameRef& src, std::span<const std
                                                  "fz",      "mass",        "charge",     "atomic_number",
                                                  "type_id", "type",        "element",    "formal_charge",
                                                  "h_count", "is_aromatic", "tag",        "ix",
-                                                 "iy",      "iz",          "group_mask", "pw_species"},
+                                                 "iy",      "iz",          "group_mask", "pw_species",
+                                                 "mux",     "muy",         "muz",        "tqx",
+                                                 "tqy",     "tqz",         "body_id"},
                                   fixed, qm_mask, intermediate, mask);
     validate_columns(src, "bonds", {"atomi", "atomj", "type_id", "type", "bond_type", "bond_number"});
     validate_columns(src, "angles", {"atomi", "atomj", "atomk", "type_id", "type"});
@@ -206,7 +223,7 @@ std::span<const std::int32_t> read_i32(const molrs::FrameRef& src, const interna
 }
 
 /// The cell of the source; an empty Box when it defines none.
-Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting)
+Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting, const internal::AtomViews& views)
 {
     if (!molrs::frame_has_box(src))
         return {};
@@ -222,10 +239,10 @@ Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting)
     for (int d = 0; d < 3; ++d)
     {
         periodic[d] = source.pbc[d];
-        if (!periodic[d] && !reflecting[d])
+        if (!periodic[d] && !reflecting[d] && !views.open_axes[d] && !views.open_solute)
         {
             throw std::runtime_error("cpu::from_molpy: a defined cell requires periodicity "
-                                     "or a reflecting wall on each axis");
+                                     "or a confining wall on each axis unless an evaluator supports open boundaries");
         }
         if (periodic[d] && reflecting[d])
             throw std::invalid_argument("FixWallReflect: make the wall axis nonperiodic");
@@ -237,6 +254,36 @@ Box import_box(const molrs::FrameRef& src, std::array<bool, 3> reflecting)
             cell(i, j) = static_cast<AccReal>(source.h[i * 3 + j]);
     }
     return Box(cell, periodic);
+}
+
+/// Import a complete optional vector, removing stale rows on a geometry refresh.
+void copy_triple(Frame& frame, const Columns& columns, const auto& keys, ColumnSpec spec, const auto& copy_real)
+{
+    const int n = frame.nlocal();
+    const auto present = [&](auto key) { return has_column(columns, key.key); };
+    if (!std::ranges::any_of(keys, present))
+    {
+        for (auto key : keys)
+        {
+            if (frame.has("atoms", key.key))
+                frame.block("atoms").erase(key.key);
+        }
+        return;
+    }
+    if (!std::ranges::all_of(keys, present))
+    {
+        throw std::runtime_error("cpu::from_molpy: supply all three components of atoms." + std::string(keys[0].key) +
+                                 ", " + keys[1].key + ", " + keys[2].key);
+    }
+    for (auto key : keys)
+    {
+        if (!frame.has("atoms", key.key))
+            frame.block("atoms").insert(key.key, spec);
+        copy_real(key);
+        const auto* values = frame.span(key).data();
+        if (!std::all_of(values, values + n, [](auto value) { return std::isfinite(value); }))
+            throw std::runtime_error("cpu::from_molpy: expected finite values for atoms." + std::string(key.key));
+    }
 }
 
 void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& columns, internal::EmptyHost empty_host,
@@ -293,6 +340,27 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         copy_real(key);
 
+    copy_triple(frame, columns, kPointMoments, kMomentColumn, copy_real);
+    copy_triple(frame, columns, kPointTorques, kTorqueColumn, copy_real);
+
+    const auto copy_results = [&](const auto& keys, ColumnSpec spec) {
+        for (const auto& key : keys)
+        {
+            if (!has_column(columns, key.key))
+                continue;
+            if (!frame.has(key.block, key.key))
+                frame.block(key.block).insert(key.key, spec);
+            copy_real(key);
+        }
+    };
+    copy_results(std::array{kAtomHirshfeldRatio}, kHirshfeldRatioColumn);
+    if (!has_column(columns, kAtomHirshfeldRatio.key) && frame.has("atoms", kAtomHirshfeldRatio.key))
+        frame.block("atoms").erase(kAtomHirshfeldRatio.key);
+    copy_results(kAtomInducedDipole, kInducedDipoleColumn);
+#ifdef ATV_HAS_POTENTIALS
+    copy_results(kAtomEwald, kEwaldColumn);
+#endif
+
     // molpy stores ix/iy/iz as i32 (`DType::Int`, core/schema `IX`), the
     // exact width of ATV's per-component `ImageInt`, so images cross with no
     // narrowing; `frame_column_i32` rejects any other column dtype.
@@ -322,15 +390,23 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
     if (std::ranges::none_of(axes, [&](const char* axis) { return has_column(columns, axis); }))
         atoms.mark_unset("image");
 
-    frame.box = import_box(src, reflecting);
+    frame.box = import_box(src, reflecting, views);
 }
 
 /// Whether the private Frame of a repeated import holds nothing that the next
 /// one could miss: topology, optional dynamic fields and unborrowed columns.
 bool can_reuse_storage(const molrs::FrameRef& src, const Columns& columns, const internal::AtomViews& views)
 {
-    if (!views.integer.contains("tag") || has_column(columns, "group_mask") || has_column(columns, "pw_species"))
+    if (!views.integer.contains("tag") || has_column(columns, "group_mask") || has_column(columns, "pw_species") ||
+        has_column(columns, "body_id") || has_column(columns, "mux") || has_column(columns, "tqx"))
         return false;
+    const auto present = [&](const auto& key) { return has_column(columns, key.key); };
+    if (present(kAtomHirshfeldRatio) || std::ranges::any_of(kAtomInducedDipole, present))
+        return false;
+#ifdef ATV_HAS_POTENTIALS
+    if (std::ranges::any_of(kAtomEwald, present))
+        return false;
+#endif
     const auto unborrowed = [&](const auto& borrowed) {
         return [&](const char* key) { return has_column(columns, key) && !borrowed.contains(key); };
     };
@@ -436,57 +512,46 @@ void scatter_bonds(const molrs::FrameRef& src, const internal::AtomViews& views,
     }
 }
 
-void scatter_angles(const molrs::FrameRef& src, Frame& frame, std::span<const TagInt> tags, int na)
+template <ColGroup Group>
+void scatter_centered(const molrs::FrameRef& src, Frame& frame, std::span<const TagInt> tags, int count)
 {
-    auto atomi = endpoint_tags(src, "angles", "atomi", na, tags);
-    auto atomj = endpoint_tags(src, "angles", "atomj", na, tags);
-    auto atomk = endpoint_tags(src, "angles", "atomk", na, tags);
-    auto kind = topology_column(src, "angles", "type_id", na);
-    for (int k = 0; k < na; ++k)
-        frame.add_angle(atomi[k], atomj[k], atomk[k], checked_int(kind[k], "topology type_id"));
-}
-
-void scatter_dihedrals(const molrs::FrameRef& src, Frame& frame, std::span<const TagInt> tags, int nd)
-{
-    const int n = frame.nlocal();
-    auto atomi = endpoint_tags(src, "dihedrals", "atomi", nd, tags);
-    const auto owners = topology_column(src, "dihedrals", "atomj", nd);
-    check_endpoints({owners.data(), owners.size()}, "dihedrals", "atomj", tags.size());
-    auto atomk = endpoint_tags(src, "dihedrals", "atomk", nd, tags);
-    auto atoml = endpoint_tags(src, "dihedrals", "atoml", nd, tags);
-    auto kind = topology_column(src, "dihedrals", "type_id", nd);
-    // As for bonds, molpy supplies owner rows directly. Count first so
-    // every quartet can be scattered in input order with one restride.
-    auto degrees = frame.span(kAtom_num_dihedral);
+    constexpr bool angle = Group == ColGroup::Angle;
+    constexpr bool improper = Group == ColGroup::Improper;
+    constexpr int stride = angle ? 2 : 3;
+    constexpr auto block = angle ? "angles" : improper ? "impropers" : "dihedrals";
+    constexpr auto num = angle ? kAtom_num_angle : improper ? kAtom_num_improper : kAtom_num_dihedral;
+    const auto atomi = endpoint_tags(src, block, "atomi", count, tags);
+    const auto owners = topology_column(src, block, "atomj", count);
+    check_endpoints({owners.data(), owners.size()}, block, "atomj", tags.size());
+    const auto atomk = endpoint_tags(src, block, "atomk", count, tags);
+    std::vector<TagInt> atoml;
+    if constexpr (!angle)
+        atoml = endpoint_tags(src, block, "atoml", count, tags);
+    const auto kind = topology_column(src, block, "type_id", count);
+    // J is already an atom row. Size its storage once, then scatter the
+    // ordered partner tags directly, preserving input order within each J.
+    auto degrees = frame.span(num);
     int width = 0;
     for (auto row : owners)
         width = std::max(width, ++degrees[row]);
-    checked_int(3ULL * width, "dihedral partner stride");
-    frame.grow_dihedral_per_atom(width);
-    auto counts = frame.span(kAtom_num_dihedral);
-    std::fill_n(counts.data(), n, 0);
-    auto atoms = frame.span(kAtom_dihedral_atom);
-    auto types = frame.span(kAtom_dihedral_type);
-    for (int k = 0; k < nd; ++k)
+    checked_int(static_cast<std::uint64_t>(stride) * width, angle      ? "angle partner stride"
+                                                            : improper ? "improper partner stride"
+                                                                       : "dihedral partner stride");
+    frame.grow_group(Group, width);
+    auto counts = frame.span(num);
+    std::fill_n(counts.data(), frame.nlocal(), 0);
+    auto atoms = frame.span(angle ? kAtom_angle_atom : improper ? kAtom_improper_atom : kAtom_dihedral_atom);
+    auto types = frame.span(angle ? kAtom_angle_type : improper ? kAtom_improper_type : kAtom_dihedral_type);
+    for (int k = 0; k < count; ++k)
     {
         const int row = static_cast<int>(owners[k]);
         const int slot = counts[row]++;
-        atoms(row, 3 * slot) = atomi[k];
-        atoms(row, 3 * slot + 1) = atomk[k];
-        atoms(row, 3 * slot + 2) = atoml[k];
+        atoms(row, stride * slot) = atomi[k];
+        atoms(row, stride * slot + 1) = atomk[k];
+        if constexpr (!angle)
+            atoms(row, stride * slot + 2) = atoml[k];
         types(row, slot) = checked_int(kind[k], "topology type_id");
     }
-}
-
-void scatter_impropers(const molrs::FrameRef& src, Frame& frame, std::span<const TagInt> tags, int ni)
-{
-    auto atomi = endpoint_tags(src, "impropers", "atomi", ni, tags);
-    auto atomj = endpoint_tags(src, "impropers", "atomj", ni, tags);
-    auto atomk = endpoint_tags(src, "impropers", "atomk", ni, tags);
-    auto atoml = endpoint_tags(src, "impropers", "atoml", ni, tags);
-    auto kind = topology_column(src, "impropers", "type_id", ni);
-    for (int k = 0; k < ni; ++k)
-        frame.add_improper(atomi[k], atomj[k], atomk[k], atoml[k], checked_int(kind[k], "topology type_id"));
 }
 
 } // namespace
@@ -572,6 +637,7 @@ try
     }
     constexpr auto any = static_cast<std::uint64_t>(std::numeric_limits<int>::max());
     import_int_column(src, columns, frame, kAtomPwSpecies, any);
+    import_int_column(src, columns, frame, kAtomBodyId, any);
     import_int_column(src, columns, frame, kAtomGroupMask, any);
     if (views.qm_intermediate)
         import_int_column(src, columns, frame, kAtomQmIntermediate, 1);
@@ -616,11 +682,11 @@ try
     if (nb > 0)
         scatter_bonds(src, views, frame, tags, nb);
     if (na > 0)
-        scatter_angles(src, frame, tags, na);
+        scatter_centered<ColGroup::Angle>(src, frame, tags, na);
     if (nd > 0)
-        scatter_dihedrals(src, frame, tags, nd);
+        scatter_centered<ColGroup::Dihedral>(src, frame, tags, nd);
     if (ni > 0)
-        scatter_impropers(src, frame, tags, ni);
+        scatter_centered<ColGroup::Improper>(src, frame, tags, ni);
     if (special == SpecialList::build)
         frame.build_special_list();
 
@@ -647,10 +713,14 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile)
 }
 
 Frame from_molpy_for_run(const molrs::FrameRef& src, std::string_view target_profile,
-                         std::span<const std::string_view> elsewhere, std::array<bool, 3> reflecting)
+                         std::span<const std::string_view> elsewhere, std::array<bool, 3> reflecting,
+                         std::array<bool, 3> open_axes)
 {
+    internal::AtomViews views;
+    views.open_axes = open_axes;
     return internal::materialize(src, internal::EmptyHost::reject, {}, target_profile, elsewhere,
-                                 internal::FixedAtoms::reject, internal::SpecialList::build, false, {}, {}, reflecting);
+                                 internal::FixedAtoms::reject, internal::SpecialList::build, false, views, {},
+                                 reflecting);
 }
 
 } // namespace ATV::cpu

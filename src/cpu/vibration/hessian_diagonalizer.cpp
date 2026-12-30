@@ -7,6 +7,7 @@
 
 #include "atomiverse/cpu/vibration/hessian_diagonalizer.h"
 
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/vibration/internal/rigid_basis.h"
 #include "atomiverse/cpu/vibration/internal/soft_modes.h"
 #include <algorithm>
@@ -166,11 +167,47 @@ internal::RigidBasis::RigidBasis(const std::vector<double>& mass, const std::vec
 void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx)
 {
     const int n = ws_->n_atoms;
-    const int dim = 3 * n;
-    if (ctx.step < BigInt{2} * dim)
+    const int dim = ws_->dimension();
+    if (ctx.step < ws_->final_step())
         return; // not the finalize pass yet.
     if (!ws_->mass_weighted)
         return; // MassWeighting must run first.
+
+    const double au2cm = nist::au2wavenumber();
+    auto wavenumber = [&](double lambda) {
+        if (!std::isfinite(lambda))
+            throw std::runtime_error("Hessian: nonfinite eigenvalue");
+        if (lambda < 0)
+            ++ws_->n_imaginary;
+        return std::copysign(std::sqrt(std::abs(lambda)) * au2cm, lambda);
+    };
+    ws_->n_imaginary = 0;
+    if (!ws_->mobile.empty())
+    {
+        // Rigid motion against fixed anchors can cost energy. Keep the entire
+        // restricted spectrum, including exact zeros and unstable directions.
+        const int lwork = static_cast<int>(ws_->lapack_work.size());
+        int info = 0;
+        dsyev_("V", "U", &dim, ws_->hessian_mw.data(), &dim, ws_->frequencies.data(), ws_->lapack_work.data(), &lwork,
+               &info);
+        if (info != 0)
+            throw std::runtime_error("Partial Hessian eigensolve failed");
+        for (double& value : ws_->frequencies)
+            value = wavenumber(value);
+        // LAPACK columns are rows in the overwritten row-major symmetric buffer.
+        for (int i = 0; i < dim; ++i)
+        {
+            const auto row = ws_->mobile[i];
+            for (int j = 0; j < dim; ++j)
+            {
+                const double q = ws_->hessian_mw(j, i);
+                if (!std::isfinite(q))
+                    throw std::runtime_error("Partial Hessian: nonfinite eigenvector");
+                ws_->normal_modes(row, j) = q;
+            }
+        }
+        return;
+    }
 
     if (n < 2)
     {
@@ -222,7 +259,6 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx)
     // ── Force constants -> wavenumbers ─────────────────────────────────
     // freq_au = sqrt(force_const_au); imaginary modes (lambda<0) reported
     // as negative wavenumbers (imaginary_freq=False convention).
-    const double au2cm = nist::au2wavenumber();
     ws_->frequencies = xt::zeros<double>({n_modes});
     // Projection and eigensolve introduce absolute errors on the scale of
     // the stiffest mode. When this can cost half the significant digits,
@@ -284,21 +320,8 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx)
         }
         force_const_au(pos) = lambda;
     }
-    int n_imag = 0;
     for (int i = 0; i < n_modes; ++i)
-    {
-        const double lambda = force_const_au(i);
-        if (lambda < 0.0)
-        {
-            ws_->frequencies(i) = -std::sqrt(-lambda) * au2cm;
-            ++n_imag;
-        }
-        else
-        {
-            ws_->frequencies(i) = std::sqrt(lambda) * au2cm;
-        }
-    }
-    ws_->n_imaginary = n_imag;
+        ws_->frequencies(i) = wavenumber(force_const_au(i));
 
     ws_->normal_modes = mode;
 }

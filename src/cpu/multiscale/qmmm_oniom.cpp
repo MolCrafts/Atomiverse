@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/component/owned_range.h"
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/driver/runtime.h"
 #ifdef ATV_HAS_HF
 #include "atomiverse/cpu/scf/rhf.h"
 #include <tuple>
@@ -49,6 +50,11 @@ bool QmmmOniom::Middle::same_method() const
 
 void QmmmOniom::build(const BuildContext& ctx)
 {
+    if (ctx.runtime.exec.runtime && ctx.runtime.exec.runtime->stress_consumed())
+    {
+        throw std::runtime_error(
+            "QmmmOniom provides no cell virial. Use a fixed cell without pressure or stress criteria.");
+    }
     const auto& atoms = ctx.frame.blocks.at("atoms");
     if (atoms.contains(kAtomQmIntermediate.key) != has_middle_evaluators())
         throw std::invalid_argument("Supply atoms.qm_intermediate and set_middle_evaluators together");
@@ -76,6 +82,7 @@ void QmmmOniom::build(const BuildContext& ctx)
         if (!any)
             throw std::invalid_argument("Select a nonempty atoms.qm inside atoms.qm_intermediate");
     }
+    sub_.set_image_molecule(true);
     sub_.build(ctx, cpu::multi_rank_dd(ctx.runtime) ? ctx.runtime.mpi_size : 1,
                /*require_embedding=*/false);
     if (middle_)
@@ -84,6 +91,7 @@ void QmmmOniom::build(const BuildContext& ctx)
         {
             if (middle_->cancel && layer == &middle_->model)
                 continue;
+            layer->set_image_molecule(true);
             layer->set_link_scale(sub_.link_scale());
             layer->set_reset_history_each_launch(sub_.reset_history_each_launch());
             layer->build(ctx, 1, false);
@@ -107,9 +115,9 @@ void QmmmOniom::launch(const LaunchContext& ctx)
         middle_->model.launch(ctx, middle_->ms);
         middle_->intermediate.launch(ctx, middle_->mi);
     }
-    const auto& region = middle_ ? middle_->intermediate : sub_;
+    const auto mask = ctx.frame.span(middle_ ? kAtomQmIntermediate : kAtomQm);
     const bool forces = ctx.forces_requested && ctx.runtime.exec.forces_requested;
-    const auto low = low_.launch(ctx, region.qm_rows(), forces);
+    const auto low = low_.launch(ctx, std::span(mask.data(), ctx.frame.nlocal()), forces);
     e_low_real_ = low.real;
     e_low_model_ = low.model;
 

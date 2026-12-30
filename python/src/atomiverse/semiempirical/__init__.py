@@ -11,7 +11,11 @@ more than a classical force field, and it is only as good as its fit.
 For closed-shell H/C/N/O molecules, pass ``IPEA()`` to
 ``Hessian.set_evaluator``. The driver returns the Cartesian Hessian in eV/Å² and projected modes in cm⁻¹.
 
-Every method has the same entries. ``calc_energy(frame)`` writes the energy and the
+For vertical singlet sticks of an isolated neutral closed-shell H/C/N/O molecule,
+use ``StdaXtb(frame, energy_cutoff_ev=18.0).solve(3)``. This reads the geometry
+once and returns energies in eV and dimensionless oscillator strengths.
+
+For energy evaluators, ``calc_energy(frame)`` writes the energy and the
 atom charges and leaves force columns alone; ``single_point(frame, method)`` is
 the same call. It returns the total energy [Hartree], ``converged`` and ``iterations``:
 an ``EnergyResult``, which for the NDDO methods also has the terms of ``AM1Result``.
@@ -67,12 +71,26 @@ def GFN1(
     *,
     device: str = "cpu",
 ):
-    """GFN1-xTB for isolated H/C/N/O molecules.
+    """GFN1-xTB for isolated H/C/N/O molecules, also P and S on CPU.
+
+    P and S each contribute nine orbitals (3s, 3p, 3d).
 
     Set multiplicity to one plus the unpaired count. Above 0.1 K CPU
     open shells use separate Fermi levels on shared orbitals and the
     thermal constant of the reference data (3.166808578545117e-6 Hartree/K).
     CUDA requires a singlet.
+    On CPU, last_orbital_energies() copies all accepted spatial levels in ascending
+    order, aligned with last_occupations(). last_homo_lumo_gap() uses the integer
+    alpha count before smearing. Both use eV regardless of Frame units.
+    A missing frontier level gives a NaN gap even with a valid spectrum.
+
+    On CPU, SCC failure or a change to the convergence tolerance, mixing
+    fraction or iteration limit restores the initial result state. Orbital
+    energies, occupations and charges are empty. The gap, free energy and
+    internal energy are NaN. Electron count, entropy, SCC iterations and
+    residual are zero. Rejected or unchanged settings preserve the result.
+    Failed calc_energy and calc_forces calls leave the Frame unchanged.
+
     CPU iteration counts include any initial block charge estimates.
     Convergence always requires the full molecular shell residual.
     calc_energy(frame) writes free energy. calc_forces(frame) also returns analytic forces.
@@ -175,8 +193,8 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
     return backend_type(device, "AM1BCCCharges", "_CudaAM1BCCCharges")(method, correction)
 
 
-#: Non-SCC mio-1-1 energy, charges and forces for neutral closed-shell CHNO.
 IPEA = _cpp.IPEA
+#: Non-SCC neutral closed-shell CHNO molecules (mio or threeob) and insulating lattices (mio).
 DFTB0 = _cpp.DFTB0
 GFN0 = _cpp.GFN0
 
@@ -202,6 +220,8 @@ GFN0 = _cpp.GFN0
 #:     )
 #:     d.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa)
 DFTB2 = _cpp.DFTB2
+StdaXtb = _cpp.StdaXtb
+StdaXtbResult = _cpp.StdaXtbResult
 TdDftbChannel = _cpp.TdDftbChannel
 TdDftbResult = _cpp.TdDftbResult
 
@@ -210,7 +230,10 @@ DFTB3 = _cpp.DFTB3
 #: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
 k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
 
-#: Closed-shell GFN2-xTB for isolated H/C/N/O/F molecules.
+#: Restricted GFN2-xTB for H/C/N/O/F/P/S at 0 K. The default is an isolated singlet.
+#: Set multiplicity=2 for a doublet or multiplicity=3 for a triplet.
+#: For a neutral periodic singlet, use boundary=DftbBoundary.lattice and
+#: calc_stress(frame) for compression-positive tensor stress at Gamma.
 GFN2 = _cpp.GFN2
 
 #: Cluster vs lattice Hamiltonian of the frame. These are
@@ -218,15 +241,20 @@ GFN2 = _cpp.GFN2
 #: box is NOT a way to get an isolated molecule once γ is Ewald-summed.
 DftbBoundary = _cpp.DftbBoundary
 
-#: Which transcribed Slater-Koster set DFTB2 and DFTB3 use (``mio`` or
-#: ``threeob``); the required first argument of both.
+#: Slater-Koster set (``mio`` or ``threeob``). DFTB0 defaults to mio.
+#: Pass the set first to DFTB2 and DFTB3.
 DftbSkSet = _cpp.DftbSkSet
 
 #: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
 DftbD3 = _cpp.DftbD3
 
-#: Regular k-point mesh for ``DFTB2.set_k_points``.
+#: Shell integrals [Ha] for the molecular on-site correction.
+DftbOnsiteIntegral = _cpp.DftbOnsiteIntegral
+
+#: Regular k-point mesh for periodic DFTB calculations.
 MonkhorstPack = _cpp.MonkhorstPack
+#: Explicit fractional reciprocal coordinates and relative weights.
+KPointList = _cpp.KPointList
 
 #: One element's shell-resolved collinear spin constants \(W^A_{ll'}\) [Ha].
 DftbSpinConstant = _cpp.DftbSpinConstant
@@ -255,14 +283,18 @@ __all__ = [
     "AM1Result",
     "DftbBoundary",
     "DftbD3",
+    "DftbOnsiteIntegral",
     "DftbSkSet",
     "DftbSpinConstant",
     "EnergyResult",
     "GasteigerCharges",
+    "KPointList",
     "MNDOResult",
     "MonkhorstPack",
     "PM3Result",
     "RM1Result",
+    "StdaXtb",
+    "StdaXtbResult",
     "TdDftbChannel",
     "TdDftbResult",
     "k3obHubbardDerivsHa",

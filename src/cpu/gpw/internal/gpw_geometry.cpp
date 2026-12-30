@@ -38,9 +38,8 @@ using Harmonic = std::vector<CartTerm>;
 const std::vector<std::vector<Harmonic>>& harmonics()
 {
     static const std::vector<std::vector<Harmonic>> table = [] {
-        constexpr int kMaxL = 6; // more than any GTH or MOLOPT basis has
         std::vector<std::vector<Harmonic>> shells;
-        for (int l = 0; l <= kMaxL; ++l)
+        for (int l = 0; l <= GaussianBasisSet::kMaxL; ++l)
         {
             std::vector<Harmonic> shell;
             for (const auto& terms : real_solid_harmonics(l))
@@ -123,12 +122,12 @@ GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms, std::array<double,
     }
 }
 
-void GpwGeometry::assemble_bloch_grid(std::vector<electronic::KPoint> sampled, double eps)
+void GpwGeometry::assemble_bloch_grid(std::vector<electronic::KPoint> sampled, double eps, BlochLayout layout)
 {
     kpoints = std::move(sampled);
     if (product_grid.levels.empty())
     {
-        kbg = build_kpoint_basis_grid(grid, ao.basis, kpoints, eps);
+        kbg = build_kpoint_basis_grid(grid, ao.basis, kpoints, eps, layout);
     }
     else
     {

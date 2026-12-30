@@ -16,11 +16,12 @@ EVALUATOR_DISPATCH: dict[type, str] = {
     _cpp.PairLJCut: "set_evaluator_pair_lj_cut",
     _cpp.PairLJCutCoulLong: "set_evaluator_pair_lj_cut_coul_long",
     _cpp.PairCoulDSF: "set_evaluator_pair_coul_dsf",
+    _cpp.PairCoulSlaterCut: "set_evaluator_pair_coul_slater_cut",
     _cpp.PairCoulWolf: "set_evaluator_pair_coul_wolf",
     _cpp.PairCoulCut: "set_evaluator_pair_coul_cut",
     _cpp.CoulLong: "set_evaluator_coul_long",
     # Direct reciprocal Ewald needs no FFT: unconditional, beside the task
-    # wire like KSpacePPPM (local runs only).
+    # wire (local runs only).
     _cpp.KSpaceEwald: "set_evaluator_kspace_ewald",
     _cpp.BondHarmonic: "set_evaluator_bond_harmonic",
     _cpp.AngleHarmonic: "set_evaluator_angle_harmonic",
@@ -68,7 +69,20 @@ if has_domain("pw"):
 #: extension carries.
 CONCRETE_METHOD_TYPES: tuple[type, ...] = tuple(
     getattr(_cpp, name)
-    for name in ("AM1", "RM1", "MNDO", "PM3", "DFTB2", "_CudaAM1", "_CudaRM1", "_CudaMNDO", "_CudaPM3", "_CudaGFN1")
+    for name in (
+        "AM1",
+        "RM1",
+        "MNDO",
+        "PM3",
+        "DFTB2",
+        "KRHF",
+        "KUHF",
+        "_CudaAM1",
+        "_CudaRM1",
+        "_CudaMNDO",
+        "_CudaPM3",
+        "_CudaGFN1",
+    )
     if hasattr(_cpp, name)
 )
 

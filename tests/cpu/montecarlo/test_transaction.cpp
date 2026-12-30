@@ -345,3 +345,22 @@ TEST(Transaction, BeginClearsWhatThePreviousTrialDeclared)
     EXPECT_FALSE(t.exchange_mass().has_value());
     EXPECT_FALSE(t.connectivity_changed());
 }
+
+TEST(Transaction, MarkConnectivityChangedInvalidatesAcrossRollbackClearAndBegin)
+{
+    cpu::Frame frame(2);
+    cpu::mc::Transaction txn;
+    const auto initial = txn.connectivity_epoch();
+    txn.begin(Verb::Displace, frame);
+    txn.mark_connectivity_changed();
+    EXPECT_TRUE(txn.connectivity_changed());
+    txn.rollback(frame);
+    txn.clear();
+    EXPECT_FALSE(txn.connectivity_changed());
+    EXPECT_GT(txn.connectivity_epoch(), initial);
+    const auto next = txn.connectivity_epoch();
+    txn.begin(Verb::None, frame);
+    EXPECT_EQ(txn.connectivity_epoch(), next);
+    txn.mark_connectivity_changed();
+    EXPECT_GT(txn.connectivity_epoch(), next);
+}

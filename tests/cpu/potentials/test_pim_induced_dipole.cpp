@@ -12,6 +12,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/induced_dipole.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/pim_induced_dipole.h"
 #include "cpu/neighbor/periodic_neighbor_fixture.h"
@@ -123,6 +124,78 @@ void undamped_two_site(double r, double q0, double q1, double a0, double a1, dou
 }
 
 } // namespace
+
+TEST(PimInducedDipole, ForceRevisionTracksDampingAndConvergenceSettings)
+{
+    cpu::PimInducedDipole pim(20.0, {1.0});
+    const auto initial = pim.force_revision();
+    pim.set_damping(0.39);
+    EXPECT_EQ(pim.force_revision(), initial);
+    pim.set_damping(std::nullopt);
+    const auto bare = pim.force_revision();
+    EXPECT_NE(bare, initial);
+    pim.set_damping(std::nullopt, 1.5);
+    const auto screened = pim.force_revision();
+    EXPECT_NE(screened, bare);
+    pim.set_convergence(1e-12);
+    const auto tighter = pim.force_revision();
+    EXPECT_NE(tighter, screened);
+    pim.set_max_iter(500);
+    EXPECT_NE(pim.force_revision(), tighter);
+}
+
+TEST(PimInducedDipole, DipoleTagsFollowOwnedRowsIncludingInactiveSites)
+{
+    auto f = ion_pair(3.0, 1.0, -1.0, 1, 2);
+    f.span(kAtom_tag)[0] = 17;
+    cpu::Context ctx;
+    ctx.md.full_pair_list = &kPair;
+    cpu::PimInducedDipole pim(20.0, {0.0, 1.0});
+    pim.build({ctx, f});
+    pim.launch({ctx, f, 0, 0});
+    ASSERT_EQ(pim.dipole_tags().size(), 2u);
+    EXPECT_EQ(pim.dipole_tags()[0], 17);
+    EXPECT_EQ(pim.dipole_tags()[1], 2);
+    ASSERT_EQ(pim.last_mu().size(), 6u);
+    EXPECT_NEAR(pim.last_mu()[0], 1.0 / 9.0, 1e-12); // alpha / r²
+    EXPECT_DOUBLE_EQ(pim.last_mu()[3], 0.0);
+    EXPECT_NEAR(f.span(cpu::kAtomInducedDipole[0])[0], 1.0 / 9.0, 1e-12);
+
+    f.span(kAtom_type)[0] = 0;
+    f.span(kAtom_tag)[0] = 23;
+    pim.launch({ctx, f, 0, 0});
+    ASSERT_EQ(pim.dipole_tags().size(), 2u);
+    EXPECT_EQ(pim.dipole_tags()[0], 23);
+    EXPECT_EQ(pim.last_mu(), std::vector<double>(6, 0.0));
+
+    for (const auto& key : cpu::kAtomInducedDipole)
+    {
+        EXPECT_DOUBLE_EQ(f.span(key)[0], 0.0);
+        EXPECT_DOUBLE_EQ(f.span(key)[1], 0.0);
+    }
+    f.set_nlocal(0);
+    pim.launch({ctx, f, 0, 0});
+    EXPECT_TRUE(pim.dipole_tags().empty());
+    EXPECT_TRUE(pim.last_mu().empty());
+}
+
+TEST(PimInducedDipole, LaunchInvalidatesPreviousSolutionOnFailure)
+{
+    auto f = ion_pair(3.0, 1.0, -1.0, 1, 2);
+    cpu::Context ctx;
+    ctx.md.full_pair_list = &kPair;
+    cpu::PimInducedDipole pim(20.0, {0.0, 1.0, 1.5});
+    pim.build({ctx, f});
+    pim.launch({ctx, f, 0, 0});
+    ASSERT_LT(pim.last_pol_energy(), 0.0);
+    pim.set_max_iter(1);
+    EXPECT_THROW(pim.launch({ctx, f, 0, 0}), std::runtime_error);
+    EXPECT_FALSE(pim.last_pol_converged());
+    EXPECT_EQ(pim.last_pol_iters(), 1);
+    EXPECT_DOUBLE_EQ(pim.last_pol_energy(), 0.0);
+    EXPECT_TRUE(pim.last_mu().empty());
+    EXPECT_TRUE(pim.dipole_tags().empty());
+}
 
 TEST(PimInducedDipole, LaunchMatchesUndampedTwoSiteClosedForm)
 {

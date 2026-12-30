@@ -6,7 +6,10 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/context.h"
+#include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/units/frame.h"
 #include "result_units.h"
 
 namespace ATV::cpu
@@ -65,7 +68,7 @@ ATV::electronic::EnergyResult Semiempirical::calc_energy(const Frame& frame)
 
 void Semiempirical::calc_forces(Frame& frame) { evaluate_alone_(frame, true); }
 
-void Semiempirical::evaluate_alone_(Frame& frame, bool forces)
+void Semiempirical::evaluate_alone_(Frame& frame, bool forces, bool stress)
 {
     // launch() accumulates, and an SCC can fail after a partial write.
     clear_results_();
@@ -79,27 +82,68 @@ void Semiempirical::evaluate_alone_(Frame& frame, bool forces)
             std::fill_n(work.span(key).data(), work.nlocal(), 0.);
     }
 
-    Context context;
-    context.exec.forces_requested = forces;
-    context.exec.stress_requested = false;
-    try
+    if (stress)
+        work.meta.get(kStress).fill(0.);
+
+    if (const auto cutoff = native_neighbor_cutoff_())
     {
-        build({context, work});
-        launch({context, work, 0, 0, forces, false});
+        // The driver owns the halo and the image-to-owner map. Preserve row
+        // order for the selective copy back to the caller.
+        class ElectronicPass final : public Evaluate
+        {
+          public:
+            ElectronicPass(bool force, bool virial) : force_(force), virial_(virial) {}
+            bool uses_electronic_frame() const override { return true; }
+            bool phase_wants_forces(ATV::evaluate::Phase /*phase*/) const override { return force_; }
+            bool phase_wants_stress(ATV::evaluate::Phase /*phase*/) const override { return virial_; }
+
+          private:
+            bool force_, virial_;
+        };
+        auto evaluate = [&](Frame& native) {
+            ElectronicPass pass(forces, stress);
+            NeighborList<> list(*cutoff, 0.);
+            list.forbid_row_reordering();
+            pass.set_neighbor(std::move(list));
+            pass.on(ATV::evaluate::Phase::evaluate).add_ref(*this);
+            pass.run(native);
+        };
+        if (units::needs_conversion(work, "electronic"))
+        {
+            units::evaluate_in(work, "electronic", evaluate);
+        }
+        else
+        {
+            evaluate(work);
+        }
+        accept_results_(work);
     }
-    catch (...)
+    else
     {
+        Context context;
+        context.exec.forces_requested = forces;
+        context.exec.stress_requested = stress;
         try
         {
-            destroy({context, work});
+            build({context, work});
+            launch({context, work, 0, 0, forces, stress});
         }
-        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
+        catch (...)
         {
+            try
+            {
+                destroy({context, work});
+            }
+            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
+            {
+            }
+            throw;
         }
-        throw;
+        destroy({context, work});
     }
-    destroy({context, work});
 
+    if (stress)
+        frame.meta.get(kStress) = work.meta.get(kStress);
     frame.meta.get(kEnergy) = work.meta.get(kEnergy);
     frame.meta.get(kEnergyElectronic) = work.meta.get(kEnergyElectronic);
     std::copy_n(work.span(kAtom_charge).data(), frame.nlocal(), frame.span(kAtom_charge).data());

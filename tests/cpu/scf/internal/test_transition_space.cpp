@@ -29,6 +29,15 @@ TEST(TransitionSpace, ConstructorOrdersCoreTiesAndIncludesBothWindowEdges)
     EXPECT_EQ(TransitionSpace(occ, virt, ev, ev).pairs().size(), 1u);
 }
 
+TEST(TransitionSpace, ConstructorAllowsEmptySpinOnlyByRequest)
+{
+    const RealVector occ = {-1.};
+    const RealVector virt = {1.};
+    const TransitionSpace empty(occ, virt, 0., 1., TransitionSpace::Empty::Allow);
+    EXPECT_TRUE(empty.pairs().empty());
+    EXPECT_THROW(TransitionSpace(occ, virt, 1., 0., TransitionSpace::Empty::Allow), std::invalid_argument);
+}
+
 TEST(TransitionSpace, ConstructorRejectsInvalidCountsAndWindows)
 {
     const RealVector occ = {-1.};

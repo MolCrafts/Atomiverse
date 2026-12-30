@@ -405,7 +405,9 @@ def check_sanitize() -> None:
 def check_mpi() -> None:
     """The multi-rank unit tests."""
     # A test has up to 8 ranks, more than a hosted runner has cores.
+    # Open MPI 4 reads the first name, Open MPI 5 only the second.
     os.environ["OMPI_MCA_rmaps_base_oversubscribe"] = "1"  # noqa: SIM112 -- its name
+    os.environ["PRTE_MCA_rmaps_default_mapping_policy"] = ":oversubscribe"  # noqa: SIM112 -- its name
     ctest(cpp_build("mpi", ATV_USE_MPI="ON", ATV_TEST_TIMEOUT_SECONDS="120"), "-L", "mpi", timeout="120")
 
 

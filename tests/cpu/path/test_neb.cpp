@@ -46,6 +46,19 @@ TEST_F(NebCoupling, LaunchProjectsAndSpringsBeforeClimbing)
     EXPECT_DOUBLE_EQ(band.frame(2).span(kAtom_fy)[0], 4.);
 }
 
+TEST_F(NebCoupling, LaunchWeightsBentTangentAtMaximum)
+{
+    // Henkelman and Jónsson, JCP 113, 9978 (2000). At image 2 the gaps
+    // are 4 and 2. The higher neighbor is ahead, so the weighted tangent
+    // is (2, 0)/2 + (0, 3). Spring force along it is 2*(3-2).
+    band.frame(3).span(kAtom_x)[0] = 3;
+    band.frame(3).span(kAtom_y)[0] = 3;
+    coupling.launch({ctx, initial, slot_of(Phase::couple), 0});
+    const double correction = 2 / std::sqrt(10.) - 15. / 10.;
+    EXPECT_NEAR(band.frame(2).span(kAtom_fx)[0], 3 + correction, 1e-12);
+    EXPECT_NEAR(band.frame(2).span(kAtom_fy)[0], 4 + 3 * correction, 1e-12);
+}
+
 TEST_F(NebCoupling, LaunchReflectsHighestInteriorWithoutSpring)
 {
     band.frame(3).meta.get(kEnergy) = 6;

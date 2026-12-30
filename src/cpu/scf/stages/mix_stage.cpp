@@ -9,6 +9,7 @@
 #include <utility>
 
 #include <xtensor/core/xmath.hpp>
+#include <xtensor/core/xnoalias.hpp>
 #include <xtensor/reducers/xreducer.hpp>
 
 #include "atomiverse/cpu/scf/internal/level_shift.h"
@@ -75,7 +76,12 @@ void MixStage::launch(const cpu::LaunchContext& ctx)
         {
             if (restricted_)
             {
-                F_alpha_ = diis_.step(F_alpha_, err_alpha_);
+                // The single-channel solve leaves the beta buffer free.
+                // Keep the physical alpha residual intact for convergence.
+                const bool scale = restricted_error_scale_ != 1.;
+                if (scale)
+                    xt::noalias(err_beta_) = restricted_error_scale_ * err_alpha_;
+                F_alpha_ = diis_.step(F_alpha_, scale ? err_beta_ : err_alpha_);
                 F_beta_ = F_alpha_;
             }
             else

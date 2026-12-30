@@ -44,7 +44,10 @@ namespace ATV::cpu
 /// environment). Svensson et al., *J. Phys. Chem.* **100**, 19357 (1996).
 ///
 /// The low level walks the driver's neighbor list, which must cover the
-/// cutoff. Two atoms interact through their nearest image.
+/// cutoff. Two real atoms interact through their nearest image, including
+/// cut bonds. In a fixed periodic cell each compact molecular layer is
+/// reconstructed around its first prepared atom. Each link follows the
+/// nearest displacement from its own host. No cell virial or lattice sum.
 class QmmmOniom : public Potential, public NeighborConsumer
 {
   public:

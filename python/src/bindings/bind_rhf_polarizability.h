@@ -1,4 +1,4 @@
-/// @brief Shared Python frame boundary for static RHF response.
+/// @brief Shared Python frame boundary for static HF response.
 #pragma once
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
@@ -29,6 +29,6 @@ void bind_rhf_polarizability(nb::class_<Handle, Options...>& rhf, Solve solve)
             return result;
         },
         nb::arg("frame"),
-        "Return the static RHF dipole polarizability (3, 3) [a.u.]. "
-        "Write the energy only on success and preserve forces.");
+        "Return the static HF dipole polarizability (3, 3) [a.u.]. "
+        "Rows are dipole axes and columns are field axes. Write the energy only on success and preserve forces.");
 }

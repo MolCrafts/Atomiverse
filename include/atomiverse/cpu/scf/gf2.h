@@ -2,7 +2,7 @@
 /// @brief One-shot second-order Green's function (G0F2 / GF2) quasiparticle
 ///        energies.
 ///
-/// Use `GF2<RHF>{mf}.run()` after `mf.calc_energy`.
+/// Use `GF2<RHF>{mf}.solve()` after `mf.calc_energy`.
 /// Builds the second-order self-energy in the auxiliary (Lehmann) representation
 /// from the HF Green's function (2h1p + 2p1h), solves the Dyson equation once
 /// with the HF Fock matrix, and reports the physical poles as quasiparticle
@@ -20,9 +20,10 @@ namespace ATV::cpu::scf
 /// @brief One-shot GF2 quasiparticle spectrum of a closed-shell RHF reference.
 struct GF2Result
 {
-    /// @brief Quasiparticle pole energies ε_p^QP [Hartree] for the physical
-    ///        poles with the largest weight near each HF MO (HOMO/LUMO pair
-    ///        always present; full qmo spectrum may be larger).
+    /// @brief One pole per HF MO [Hartree]. HOMO and LUMO are the physical
+    ///        removal and addition edges (total residue >= 1e-11). Other MOs
+    ///        maximize orbital residue on their side of the cut, breaking ties
+    ///        by proximity to the HF energy then by ascending pole index.
     std::vector<double> qp_energy_ha;
 
     /// @brief Mean-field (RHF) orbital energies ε_p [Hartree].
@@ -39,7 +40,7 @@ struct GF2Result
     /// @brief Vertical ionization potential −ε_HOMO^QP [eV].
     double ip_ev = 0.0;
 
-    /// @brief Vertical electron affinity ε_LUMO^QP [eV].
+    /// @brief Vertical addition energy (positive sign convention) ε_LUMO^QP [eV].
     double ea_ev = 0.0;
 
     /// @brief Galitskii–Migdal correlation energy from the one-shot SE
@@ -52,8 +53,11 @@ struct GF2Result
     /// @brief Number of occupied spatial MOs (closed-shell).
     int n_occ = 0;
 
-    /// @brief true when the Dyson spectrum yielded a well-defined HOMO/LUMO
-    ///        chemical-potential cut (N-electron Aufbau).
+    /// @brief Target minus integrated removal weight [electrons, including spin].
+    ///        A one-shot calculation need not conserve particle number exactly.
+    double electron_count_error = 0.0;
+
+    /// @brief True if the absolute electron count error is below 1e-6 electrons.
     bool converged = false;
 };
 
@@ -73,11 +77,13 @@ class GF2
 
     /// @brief One-shot Dyson poles from the HF Green's function.
     /// @return QP energies [Hartree], HOMO–LUMO gap / IP / EA [eV],
-    ///         Galitskii–Migdal e_corr [Hartree].
-    /// @throws std::runtime_error when called before `mf.calc_energy` or on a
-    ///         non-restricted reference.
-    /// @throws std::invalid_argument when n_occ = 0 or n_virt = 0.
-    [[nodiscard]] GF2Result run() const;
+    ///         Galitskii–Migdal e_corr [Hartree] and all poles even if the
+    ///         electron count misses tolerance. A result requires a separated
+    ///         cut and all Dyson residuals at most 1e-9 Hartree.
+    /// @throws std::runtime_error for an unconverged reference or unusable spectrum.
+    /// @throws std::invalid_argument unless occupied and virtual orbitals form separate
+    ///         integer-occupation blocks in ascending energy order.
+    [[nodiscard]] GF2Result solve() const;
 
   private:
     const Method* mf_ = nullptr;

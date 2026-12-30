@@ -1,4 +1,5 @@
 #pragma once
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/verdict.h"
@@ -46,7 +47,7 @@ class SteepestDescent final : public cpu::Optimizer
   private:
     double alpha_;
     std::optional<double> max_step_;
-    std::optional<int> mobile_;
+    cpu::internal::SearchAxes mask_;
     ConvergenceMetrics metrics_{};
     bool measured_ = false;
 };

@@ -58,6 +58,26 @@ TEST(FixOscillatingEfield, FieldZFollowsCosineSchedule)
     EXPECT_NEAR(osc.field_z(125), 0.2 * std::cos(2.0 * M_PI * 125.0 / 1000.0), 1e-15);
 }
 
+TEST(FixOscillatingEfield, FieldQueriesProjectFixedStepsWhileLastFieldUsesElapsedTime)
+{
+    auto f = two_ions();
+    cpu::Context ctx;
+    cpu::md::FixOscillatingEfield osc(1., -2., 3., 2., 0.5);
+    osc.launch({ctx, f, slot_of(md::Phase::post_force), 0});
+    ctx.md.clock = {1, 0.5};
+    osc.set_timestep(0.4);
+    // The applied field at T/4 stays zero. Fixed-step projections use the new interval.
+    EXPECT_NEAR(osc.last_Ex(), 0., 1e-15);
+    EXPECT_NEAR(osc.last_Ey(), 0., 1e-15);
+    EXPECT_NEAR(osc.last_Ez(), 0., 1e-15);
+    const double projected = std::cos(0.4 * M_PI);
+    EXPECT_NEAR(osc.field_x(1), projected, 1e-15);
+    EXPECT_NEAR(osc.field_y(1), -2 * projected, 1e-15);
+    EXPECT_NEAR(osc.field_z(1), 3 * projected, 1e-15);
+    osc.launch({ctx, f, slot_of(md::Phase::post_force), 1});
+    EXPECT_NEAR(osc.last_Ex(), std::cos(0.9 * M_PI), 1e-15);
+}
+
 TEST(FixOscillatingEfield, LaunchAppliesForceAndEnergyOfStepField)
 {
     auto f = two_ions();

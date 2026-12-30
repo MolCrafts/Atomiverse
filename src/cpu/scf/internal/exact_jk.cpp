@@ -11,7 +11,9 @@
 #include <cstdlib>
 #include <fstream>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
+#include <xtensor/generators/xbuilder.hpp>
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/cart.h"
@@ -51,6 +53,7 @@ double resident_mb()
 #endif
     return 0;
 }
+
 // Visit each symmetry-unique AO quartet once. Block-pair order is not AO-pair
 // order, so only a diagonal block quartet needs the ab >= cd filter.
 // The cache and its complement use opposite selections on the same bounds.
@@ -163,6 +166,112 @@ void visit_quartets(const ShellBlockPairList& pairs, int left, Consume&& consume
         }
     }
 }
+
+// Inversion about the bounding-box midpoint sends a Gaussian of degree l
+// to (-1)^l times its partner. Require an exact involution of the actual
+// contracted basis, including any local spherical transformations. The
+// O(shells^2) map lets one integral evaluation serve two distinct quartets
+// without assuming a symmetry of the density or changing the packed layout.
+struct ShellInversion
+{
+    std::vector<int> ao;
+    std::vector<int> pair;
+
+    ShellInversion(const ShellBlockPairList& list, const std::vector<RealMatrix>& transforms,
+                   const std::vector<int>& starts)
+    {
+        const auto& blocks = list.blocks;
+        std::array<double, 3> sum{};
+        for (int k = 0; k < 3; ++k)
+        {
+            const auto [lo, hi] = std::ranges::minmax_element(blocks, {}, [k](const auto& b) { return b.center[k]; });
+            sum[k] = lo->center[k] + hi->center[k];
+        }
+        const int count = static_cast<int>(blocks.size());
+        std::vector<int> image(count, -1);
+        bool moved = false;
+        for (int i = 0; i < count; ++i)
+        {
+            if (image[i] >= 0)
+                continue;
+            const auto& a = blocks[i];
+            for (int j = i; j < count; ++j)
+            {
+                const auto& b = blocks[j];
+                if (image[j] >= 0 || a.l != b.l || list.block_data[i] != list.block_data[j])
+                    continue;
+                // Check both differences so rounding cannot hide a displacement.
+                bool match = true;
+                for (int k = 0; k < 3; ++k)
+                    match &= sum[k] - a.center[k] == b.center[k] && sum[k] - b.center[k] == a.center[k];
+                if (!match || (!transforms.empty() && transforms[i] != transforms[j]))
+                    continue;
+                image[i] = j;
+                image[j] = i;
+                moved |= i != j;
+                break;
+            }
+            if (image[i] < 0)
+                return;
+        }
+        if (!moved)
+            return;
+
+        ao.resize(list.n_basis);
+        for (int i = 0; i < count; ++i)
+        {
+            const auto start = [&](int j) { return starts.empty() ? blocks[j].ao_start : starts[j]; };
+            const int size = starts.empty() ? blocks[i].n_cart : 2 * blocks[i].l + 1;
+            std::iota(ao.data() + start(i), ao.data() + start(i) + size, start(image[i]));
+        }
+        std::vector<int> index(blocks.size() * (blocks.size() + 1) / 2, -1);
+        for (int i = 0; i < static_cast<int>(list.pairs.size()); ++i)
+        {
+            const auto& p = list.pairs[i];
+            index[pair_index(p.si, p.sj)] = i;
+        }
+        pair.reserve(list.pairs.size());
+        for (const auto& p : list.pairs)
+            pair.push_back(index[pair_index(image[p.si], image[p.sj])]);
+    }
+
+    void fill_row(const ShellBlockPairList& list, int left, const auto& missing, double omega,
+                  const std::vector<RealMatrix>& transforms, const std::vector<int>& starts,
+                  const RysProducts& workspace, double* values) const
+    {
+        // The lower packed shell quartet owns both writes. A missing
+        // image or a different screening decision leaves a singleton.
+        int sign = 0;
+        const auto select = [&](const ShellBlockPair& bra, const ShellBlockPair& ket) {
+            if (!missing(bra, ket))
+                return false;
+            sign = 0;
+            const int right = static_cast<int>(&ket - list.pairs.data());
+            const int x = pair[left];
+            const int y = pair[right];
+            if (x < 0 || y < 0 || !missing(list.pairs[x], list.pairs[y]))
+                return true;
+            const auto here = pair_index(left, right);
+            const auto there = pair_index(x, y);
+            if (here < there)
+            {
+                const auto& b = list.blocks;
+                const int degree = b[bra.si].l + b[bra.sj].l + b[ket.si].l + b[ket.sj].l;
+                sign = degree % 2 ? -1 : 1;
+            }
+            return here <= there;
+        };
+        const auto store = [&](int a, int b, int c, int d, double v) {
+            values[pair_index(pair_index(a, b), pair_index(c, d))] = v;
+            if (sign)
+            {
+                values[pair_index(pair_index(ao[a], ao[b]), pair_index(ao[c], ao[d]))] = sign * v;
+            }
+        };
+        visit_quartets(list, left, store, select, omega, transforms.empty() ? nullptr : &transforms,
+                       starts.empty() ? nullptr : &starts, nullptr, {}, workspace.pairs);
+    }
+};
 
 // Compile-time density counts for the common cases (RHF/KS: 1, UHF: 2,
 // GHF: 4 exchange blocks), runtime loop otherwise.
@@ -290,7 +399,7 @@ void contract_packed_rows(int n, int rank, int ranks, const double* eri, int mj,
 } // namespace
 
 void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, double omega, double threshold,
-                      bool reserve_lr_cache)
+                      bool reserve_lr_cache, Budget budget)
 {
     if (!std::isfinite(threshold) || threshold < 0)
         throw std::invalid_argument("Schwarz cutoff must be finite and nonnegative");
@@ -300,6 +409,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
         throw std::invalid_argument("ExactJK: range-separation omega must be finite and >= 0");
     const auto start = LogClock::now();
     history_.clear();
+    step_requests_.clear();
     omega_ = omega;
     rank_ = 0;
     ranks_ = 1;
@@ -324,8 +434,13 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
     density_offsets_.clear();
     pair_buckets_.clear();
     workers_.clear();
-    std::vector<double>().swap(tiled_pj_);
-    std::vector<double>().swap(tiled_pk_);
+    partial_j_.clear();
+    partial_k_.clear();
+    cartesian_.clear();
+    transform_work_ = {};
+    cartesian_output_ = {};
+    std::vector<double>().swap(packed_j_);
+    std::vector<double>().swap(packed_k_);
     std::vector<double>().swap(direct_j_);
     std::vector<double>().swap(direct_k_);
     shell_dj_.clear();
@@ -351,6 +466,8 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
         throw std::invalid_argument("ExactJK requires a nonempty AO basis");
     if (dense && omega_ > 0)
         throw std::invalid_argument("ExactJK: erf-attenuated exchange needs shells, not dense ERIs");
+    if (budget == Budget::direct_rows && ints.ERI.size())
+        throw std::invalid_argument("Direct row storage requires shells without stored ERIs");
     const bool from_dense = ints.ERI.size() != 0 && omega_ == 0;
     const auto n = static_cast<std::size_t>(n_);
     const auto np = n * (n + 1) / 2;
@@ -366,7 +483,8 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
     // Admission: nbf**4 / 1e6 + current memory < 0.95 * budget, in MB. Use
     // actual s8 bytes as well, since n**4 underestimates tiny s8 arrays.
     const double estimate = std::max(std::pow(static_cast<double>(n), 4), static_cast<double>(count) * sizeof(double));
-    int cache = static_cast<int>(from_dense || estimate / 1e6 + resident_mb() < .95 * memory_mb);
+    int cache =
+        static_cast<int>(budget == Budget::process && (from_dense || estimate / 1e6 + resident_mb() < .95 * memory_mb));
 #ifdef ATV_HAS_MPI
     if (ranks_ > 1)
         MPI_Allreduce(MPI_IN_PLACE, &cache, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
@@ -384,6 +502,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
         if (from_dense)
         {
             compress_eri(ints.ERI, n_, values.get());
+            screened_.prepare(pairs_, n_);
         }
         else
         {
@@ -397,7 +516,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
         n_ = ints.n_ao_cart();
         if (ints.spherical())
             c2s_ = ints.c2s;
-        const double available = (.95 * memory_mb - resident_mb()) * 1e6;
+        const double available = (budget == Budget::direct_rows ? memory_mb : .95 * memory_mb - resident_mb()) * 1e6;
         prepare_direct(reserve_lr_cache ? .5 * available : available);
     }
     ATV_INFO("[exact_jk] cache_bytes={} build_ms={:.3f} mpi_ranks={} omega={}", cache_bytes(), elapsed_ms(start),
@@ -407,10 +526,10 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
 ExactJK::ExactJK(const IntegralView& ints, const ExactJK& source, double threshold)
 {
     if (!source.coulomb_cache_screening_bound() || source.pairs_.blocks.empty() || source.n_ != ints.n_basis ||
-        ints.shells.empty() || !(threshold > 0 && threshold < source.pairs_.threshold))
+        ints.shells.empty() || !(threshold >= 0 && threshold < source.pairs_.threshold))
     {
         throw std::invalid_argument("ExactJK: expected a screened Coulomb "
-                                    "cache and a smaller positive threshold");
+                                    "cache and a smaller nonnegative threshold");
     }
     n_ = source.n_;
     pairs_ = ShellBlockPairList(ints, threshold);
@@ -482,9 +601,15 @@ void ExactJK::fill_cache(const IntegralView& ints, double previous_threshold, do
         return true;
     };
     const RysProducts workspace(pairs_, omega_);
+    const ShellInversion inversion(pairs_, transforms, starts);
 #pragma omp parallel for schedule(dynamic)
     for (int left = 0; left < static_cast<int>(pairs_.pairs.size()); ++left)
     {
+        if (!inversion.pair.empty() && stationary.empty())
+        {
+            inversion.fill_row(pairs_, left, missing, omega_, transforms, starts, workspace, values);
+            continue;
+        }
         visit_quartets(
             pairs_, left,
             [&](int a, int b, int c, int d, double v) { values[pair_index(pair_index(a, b), pair_index(c, d))] = v; },
@@ -552,6 +677,25 @@ bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 3>& eri, bool spheri
     }
     for (const auto& pair : pairs_.pairs)
         all.pairs[pair_index(pair.si, pair.sj)] = pair;
+    // The cache already supplied zeros for absent pairs. The Gaussian
+    // product exponent ab/(a+b) increases in both arguments. If even the
+    // most diffuse product underflows, every quartet with this pair is
+    // zero. Test once per missing pair before the quadratic quartet walk.
+    std::erase_if(all.pairs, [&](const ShellBlockPair& pair) {
+        if (pair.schwarz != 0.)
+            return false;
+        const auto& a = all.blocks[pair.si];
+        const auto& b = all.blocks[pair.sj];
+        const double alpha = *std::min_element(a.alpha, a.alpha + a.n_prim);
+        const double beta = *std::min_element(b.alpha, b.alpha + b.n_prim);
+        double r2 = 0.;
+        for (int d = 0; d < 3; ++d)
+        {
+            const double dx = a.center[d] - b.center[d];
+            r2 += dx * dx;
+        }
+        return std::exp(-alpha * beta / (alpha + beta) * r2) == 0.;
+    });
     const auto omitted = [&](const ShellBlockPair& a, const ShellBlockPair& b) {
         return a.schwarz == 0 || b.schwarz == 0 || a.schwarz * b.schwarz < pairs_.threshold;
     };
@@ -611,6 +755,13 @@ std::optional<double> ExactJK::coulomb_cache_frobenius_bound() const
 void ExactJK::unpack_coulomb_cache_row(std::size_t pair, double* ao) const
 {
     const auto n = static_cast<std::size_t>(n_);
+    // A screened-out bra has no stored quartets. Clear the reused AO
+    // buffer without gathering zeros from the packed pair triangle.
+    if (!screened_.bounds.empty() && screened_.bounds[pair] == 0.)
+    {
+        std::fill_n(ao, n * n, 0.);
+        return;
+    }
     const double* const eri = eri_.get();
     std::size_t other = 0;
     for (std::size_t a = 0; a < n; ++a)
@@ -624,6 +775,84 @@ void ExactJK::unpack_coulomb_cache_row(std::size_t pair, double* ao) const
     }
 }
 
+ExactJK::CoulombStep::CoulombStep(const IntegralView& ints, double memory_mb, double threshold)
+{
+    engine_.prepare(ints, memory_mb, false, 0., threshold);
+    engine_.reserve_contraction(1, 0);
+    const auto nao = static_cast<std::size_t>(ints.n_basis);
+    j_.resize({nao, nao});
+    if (engine_.cached())
+        return;
+
+    j_.fill(0.);
+    previous_.resize(j_.shape());
+    previous_.fill(0.);
+    delta_.resize(j_.shape());
+    increment_.resize(j_.shape());
+    RysProducts::reserve_scratch(engine_.pairs_);
+}
+
+const RealMatrix& ExactJK::CoulombStep::step(const RealMatrix& density)
+{
+    if (density.shape() != j_.shape())
+        throw std::invalid_argument("Coulomb density dimension mismatch");
+    if (engine_.cached())
+    {
+        const JKRequest request{&density, &j_, nullptr};
+        engine_.compute({&request, 1});
+        return j_;
+    }
+
+    for (std::size_t i = 0; i < density.size(); ++i)
+        delta_.data()[i] = density.data()[i] - previous_.data()[i];
+    const JKRequest request{&delta_, &increment_, nullptr};
+    engine_.compute({&request, 1});
+    std::copy_n(density.data(), density.size(), previous_.data());
+    for (std::size_t i = 0; i < j_.size(); ++i)
+        j_.data()[i] += increment_.data()[i];
+    return j_;
+}
+
+void ExactJK::reserve_contraction(std::size_t nj, std::size_t nk)
+{
+    if (!prepared())
+        throw std::logic_error("ExactJK::reserve_contraction before prepare");
+    const auto n = static_cast<std::size_t>(n_);
+    pj_.reserve(nj);
+    pk_.reserve(nk);
+    scales_.reserve(nk);
+    packed_j_.reserve(n * n * nj);
+    packed_k_.reserve(n * n * nk);
+    if (cached())
+    {
+        const auto reserve = [](auto& parts, std::size_t size) {
+            parts.resize(omp_get_max_threads());
+            for (auto& part : parts)
+                part.reserve(size);
+        };
+        reserve(partial_j_, n * n * nj);
+        reserve(partial_k_, n * n * nk);
+        return;
+    }
+    const auto ns = pairs_.blocks.size();
+    const auto nb = block_ao_.size() - 1;
+    shell_dj_.reserve(ns * ns);
+    shell_dk_.reserve(ns * ns);
+    block_dj_.reserve(nb * nb);
+    block_dk_.reserve(nb * nb);
+    direct_j_.reserve(n * n * nj);
+    direct_k_.reserve(n * n * nk);
+    configure_workers(static_cast<int>(nj), static_cast<int>(nk));
+    if (c2s_.size())
+    {
+        cartesian_.resize(nj + nk);
+        for (auto& matrix : cartesian_)
+            matrix.resize({n, n});
+        transform_work_.resize({c2s_.shape()[1], n});
+        cartesian_output_.resize({n, n});
+    }
+}
+
 void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) const
 {
     if (profile)
@@ -632,12 +861,12 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
     if (n_ <= 0)
         throw std::logic_error("ExactJK::compute before prepare");
     const std::size_t nao = c2s_.size() ? c2s_.shape()[1] : n_;
-    const std::size_t nr = requests.size();
-    // Engine-basis densities (Cartesian on the streamed spherical route).
-    std::vector<RealMatrix> engine(nr);
-    std::vector<const double*> j_densities;
-    std::vector<const double*> k_densities;
-    for (std::size_t r = 0; r < nr; ++r)
+    pj_.clear();
+    pk_.clear();
+    scales_.clear();
+    if (c2s_.size() && cartesian_.size() < requests.size())
+        cartesian_.resize(requests.size());
+    for (std::size_t r = 0; r < requests.size(); ++r)
     {
         const JKRequest& q = requests[r];
         if (!q.P)
@@ -645,79 +874,91 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
         if (q.P->shape()[0] != nao || q.P->shape()[1] != nao)
             throw std::invalid_argument("ExactJK density dimension mismatch");
         if (c2s_.size())
-            engine[r] = transform_ao_matrix(*q.P, c2s_);
+            transform_ao_matrix(*q.P, c2s_, transform_work_, cartesian_[r]);
+        const auto* p = c2s_.size() ? cartesian_[r].data() : q.P->data();
         if (q.J)
-            j_densities.push_back(c2s_.size() ? engine[r].data() : q.P->data());
+            pj_.push_back(p);
         if (q.K)
-            k_densities.push_back(c2s_.size() ? engine[r].data() : q.P->data());
+        {
+            pk_.push_back(p);
+            scales_.push_back(q.k_scale);
+        }
     }
-    const auto density = [&](std::size_t r) { return c2s_.size() ? engine[r].data() : requests[r].P->data(); };
     if (profile)
         profile->density_s = elapsed_ms(start) * .001;
     if (!cached())
     {
-        compute_direct(requests, j_densities, k_densities, profile);
+        compute_direct(requests, profile);
         return;
     }
     const int nt = omp_get_max_threads();
     const std::size_t nn = static_cast<std::size_t>(n_) * n_;
-    // Interleaved J and K densities (element-major) and their requests.
-    std::vector<std::size_t> jr;
-    std::vector<std::size_t> kr;
-    for (std::size_t r = 0; r < nr; ++r)
-    {
-        if (requests[r].J)
-            jr.push_back(r);
-        if (requests[r].K)
-            kr.push_back(r);
-    }
-    const int mj = static_cast<int>(jr.size());
-    const int mk = static_cast<int>(kr.size());
-    const auto interleave = [&](const std::vector<std::size_t>& rows) {
-        const std::size_t m = rows.size();
-        std::vector<double> packed(nn * m);
+    const auto pack = [nn, nt](const auto& densities, auto& packed, auto& parts) {
+        const auto m = densities.size();
+        packed.resize(nn * m);
         for (std::size_t t = 0; t < m; ++t)
         {
-            const double* p = density(rows[t]);
             for (std::size_t i = 0; i < nn; ++i)
-                packed[i * m + t] = p[i];
+                packed[i * m + t] = densities[t][i];
         }
-        return packed;
+        // Only participating workers fill a partial. A smaller team must
+        // never reduce a previous call's contributions.
+        parts.resize(nt);
+        for (auto& part : parts)
+            part.clear();
     };
-    const std::vector<double> dj_in = interleave(jr);
-    const std::vector<double> dk_in = interleave(kr);
-    std::vector<double> scale(mk);
-    for (int t = 0; t < mk; ++t)
-        scale[t] = requests[kr[t]].k_scale;
-    std::vector<std::vector<double>> js(nt);
-    std::vector<std::vector<double>> ks(nt);
-    if (!screened_.contract(n_, rank_, ranks_, {eri_.get(), eri_count_}, mj, mk, dj_in.data(), dk_in.data(),
-                            scale.data(), js, ks) &&
-        !exact_jk_detail::try_contract_dense_cache(n_, rank_, ranks_, {eri_.get(), eri_count_}, mj, mk, dj_in.data(),
-                                                   dk_in.data(), scale.data(), js, ks))
+    pack(pj_, packed_j_, partial_j_);
+    pack(pk_, packed_k_, partial_k_);
+    const int mj = static_cast<int>(pj_.size());
+    const int mk = static_cast<int>(pk_.size());
+    const auto* dj = packed_j_.data();
+    const auto* dk = packed_k_.data();
+    const auto* scale = scales_.data();
+    const std::span<const double> eri{eri_.get(), eri_count_};
+    // Both cached workers and all exchange panels share one folded Coulomb density.
+    if (mj == 1 && mk > 0)
     {
-        contract_packed_rows(n_, rank_, ranks_, eri_.get(), mj, mk, dj_in.data(), dk_in.data(), scale.data(), js, ks);
-    }
-    const auto emit = [&](const std::vector<std::vector<double>>& parts, int m, int t, RealMatrix* out) {
-        RealMatrix M = xt::zeros<double>({n_, n_});
-        for (int th = 0; th < nt; ++th)
+        auto& p = screened_.p;
+        std::size_t index = 0;
+        for (int a = 0; a < n_; ++a)
         {
+            for (int b = 0; b < a; ++b, ++index)
+                p[index] = dj[a + b * n_] + dj[b + a * n_];
+            p[index++] = dj[a + a * n_];
+        }
+    }
+    if (!screened_.contract(n_, rank_, ranks_, eri, mj, mk, dj, dk, scale, partial_j_, partial_k_) &&
+        !exact_jk_detail::try_contract_dense_cache(n_, rank_, ranks_, eri, screened_.bounds, mj, mk, screened_.p, dk,
+                                                   scale, partial_j_, partial_k_))
+    {
+        contract_packed_rows(n_, rank_, ranks_, eri.data(), mj, mk, dj, dk, scale, partial_j_, partial_k_);
+    }
+    // Cached integrals are already in the working AO basis.
+    const auto emit = [&](const auto& parts, int m, int t, RealMatrix& out) {
+        out.resize({nao, nao});
+        out.fill(0.);
+        for (const auto& part : parts)
+        {
+            if (part.empty())
+                continue;
             for (std::size_t i = 0; i < nn; ++i)
-                M.data()[i] += parts[th][i * m + t];
+                out.data()[i] += part[i * m + t];
         }
 #ifdef ATV_HAS_MPI
         if (ranks_ > 1)
-            sum_over_ranks(M.data(), nn);
+            sum_over_ranks(out.data(), nn);
 #endif
-        if (c2s_.size())
-            M = transform_ao_matrix(M, xt::transpose(c2s_));
-        *out = std::move(M);
     };
-    for (int t = 0; t < mj; ++t)
-        emit(js, mj, t, requests[jr[t]].J);
-    for (int t = 0; t < mk; ++t)
-        emit(ks, mk, t, requests[kr[t]].K);
-    ATV_DEBUG("[exact_jk] jk_ms={:.3f} densities={}", elapsed_ms(start), nr);
+    int j = 0;
+    int k = 0;
+    for (const auto& q : requests)
+    {
+        if (q.J)
+            emit(partial_j_, mj, j++, *q.J);
+        if (q.K)
+            emit(partial_k_, mk, k++, *q.K);
+    }
+    ATV_DEBUG("[exact_jk] jk_ms={:.3f} densities={}", elapsed_ms(start), requests.size());
 }
 
 void ExactJK::compute(const RealMatrix& P, RealMatrix& J, RealMatrix& K) const
@@ -753,14 +994,15 @@ void ExactJK::step(std::span<const JKRequest> requests) const
         return h.valid && (h.J.size() > 0) == (q.J != nullptr) && (h.K.size() > 0) == (q.K != nullptr) &&
                (!q.K || h.k_scale == q.k_scale) && h.P.shape() == q.P->shape();
     };
-    std::vector<RealMatrix> delta(requests.size());
-    std::vector<JKRequest> work(requests.begin(), requests.end());
+    auto& work = step_requests_;
+    work.assign(requests.begin(), requests.end());
     for (std::size_t r = 0; r < requests.size(); ++r)
     {
         if (usable(requests[r]))
         {
-            delta[r] = *requests[r].P - history_[requests[r].channel].P;
-            work[r].P = &delta[r];
+            auto& h = history_[requests[r].channel];
+            h.delta.assign(*requests[r].P - h.P);
+            work[r].P = &h.delta;
         }
     }
     compute(work);
@@ -772,13 +1014,14 @@ void ExactJK::step(std::span<const JKRequest> requests) const
         if (usable(q))
         {
             if (q.J)
-                *q.J += h.J;
+                q.J->plus_assign(h.J);
             if (q.K)
-                *q.K += h.K;
+                q.K->plus_assign(h.K);
         }
-        h.P = *q.P;
-        h.J = q.J ? *q.J : RealMatrix{};
-        h.K = q.K ? *q.K : RealMatrix{};
+        h.P.assign(*q.P);
+        const RealMatrix empty;
+        h.J.assign(q.J ? *q.J : empty);
+        h.K.assign(q.K ? *q.K : empty);
         h.k_scale = q.k_scale;
         h.valid = true;
     }

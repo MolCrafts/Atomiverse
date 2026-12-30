@@ -8,7 +8,11 @@ BondClass2::BondClass2(std::vector<BondClass2Coeff> rows)
     : rows_(potentials::class2::prepare_rows(std::move(rows), "BondClass2"))
 {
 }
-void BondClass2::build(const BuildContext& ctx) { internal::reserve_bonded_forces(ctx); }
+void BondClass2::build(const BuildContext& ctx)
+{
+    cache_.flat.reserve(3ULL * ctx.frame.capacity() * ctx.frame.meta.get(kBondPerAtom));
+    internal::reserve_bonded_forces(ctx);
+}
 void BondClass2::compute(const LaunchContext& ctx)
 {
     const auto partner = ctx.frame.span(kAtom_bond_atom);

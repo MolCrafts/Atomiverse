@@ -23,16 +23,18 @@ struct BondClass2Coeff
     double r0, k2, k3, k4;
 };
 
-/// @brief PCFF angle row in ordered 1-2-3 convention. theta0 is in radians,
-/// and k2, k3, k4 are energy / radian to the corresponding power.
+/// @brief Class-II angle row in ordered 1-2-3 convention. theta0 is in radians,
+/// and k2 through k6 use run energy / radian to the corresponding power.
+/// Lengths use run units. Zero k5 and k6 give the quartic bend.
 /// bb_m is energy / length², ba_n1 and ba_n2 are energy / (length radian).
 /// Each coupling has its own two equilibrium lengths (1-2, 2-3).
 struct AngleClass2Coeff
 {
-    int type_id;
-    double theta0, k2, k3, k4;
-    double bb_m, bb_r1, bb_r2;
-    double ba_n1, ba_n2, ba_r1, ba_r2;
+    int type_id = 0;
+    double theta0 = 0, k2 = 0, k3 = 0, k4 = 0;
+    double bb_m = 0, bb_r1 = 0, bb_r2 = 0;
+    double ba_n1 = 0, ba_n2 = 0, ba_r1 = 0, ba_r2 = 0;
+    double k5 = 0, k6 = 0;
 };
 /// @brief PCFF torsion parameters for one ordered 1-2-3-4 source type.
 /// Harmonic triples are in n=1,2,3 order. Lengths use run units and angles
@@ -68,7 +70,8 @@ inline bool all_finite(std::initializer_list<double> values)
 inline bool finite_row(const BondClass2Coeff& c) { return all_finite({c.r0, c.k2, c.k3, c.k4}); }
 inline bool finite_row(const AngleClass2Coeff& c)
 {
-    return all_finite({c.theta0, c.k2, c.k3, c.k4, c.bb_m, c.bb_r1, c.bb_r2, c.ba_n1, c.ba_n2, c.ba_r1, c.ba_r2});
+    return all_finite(
+        {c.theta0, c.k2, c.k3, c.k4, c.k5, c.k6, c.bb_m, c.bb_r1, c.bb_r2, c.ba_n1, c.ba_n2, c.ba_r1, c.ba_r2});
 }
 inline bool finite_row(const DihedralClass2Coeff& c)
 {

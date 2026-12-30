@@ -47,8 +47,10 @@ class NVT
         : dt_(dt), T_(T), tau_(tau), thermostat_(thermostat), seed_(seed)
     {
         if (!(dt > 0.0) || !std::isfinite(dt) || !(T > 0.0) || !std::isfinite(T) || !(tau > 0.0) || !std::isfinite(tau))
+        {
             throw std::invalid_argument(
                 "NVT: dt [run time units], T [K] and tau [run time units] must be finite and > 0");
+        }
     }
 
     /// @brief Move the target linearly from `T` to `T_stop` over the MD steps

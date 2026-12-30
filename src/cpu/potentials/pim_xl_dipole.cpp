@@ -106,8 +106,10 @@ void PimXlDipole::launch(const LaunchContext& ctx)
     for (long i = 0; i < n; ++i)
     {
         for (long c = 0; c < 3; ++c)
+        {
             d(static_cast<std::size_t>(history_row_[i]), static_cast<std::size_t>(c)) =
                 mu[static_cast<std::size_t>(3 * i + c)];
+        }
     }
 
     if (last_warm_)

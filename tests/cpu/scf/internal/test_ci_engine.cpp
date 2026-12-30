@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -24,6 +25,20 @@ namespace
 {
 
 namespace scf = ATV::cpu::scf;
+
+TEST(DenseCiWorkspace, DiagonalizeSelectsLowestEigenpairsInOrder)
+{
+    // The two 2x2 blocks have equal diagonals and unit coupling.
+    // Their symmetric and antisymmetric vectors have energies d +/- 1.
+    scf::internal::DenseCiWorkspace ci;
+    ci.prepare(2, 1, 1);
+    ci.matrix = {{2., 1., 0., 0.}, {1., 2., 0., 0.}, {0., 0., -2., 1.}, {0., 0., 1., -2.}};
+    ci.diagonalize(2);
+    EXPECT_NEAR(ci.ground.energy, -3., 1e-12);
+    EXPECT_NEAR(ci.eigenvalues[1], -1., 1e-12);
+    EXPECT_NEAR(std::abs(ci.ground.c(2) - ci.ground.c(3)), std::sqrt(2.), 1e-12);
+    EXPECT_NEAR(std::abs(ci.matrix(1, 2) + ci.matrix(1, 3)), std::sqrt(2.), 1e-12);
+}
 
 // 2-spatial-orbital / 2-electron hand case.
 //   h = [[-1.0, 0.1], [0.1, -0.5]]
@@ -206,12 +221,12 @@ TEST(CiEngine, CiDimensionChecksCompleteSectorBeforeEnumeration)
 TEST(CiEngine, DenseCiSolveMeasuresNormalizedGroundState)
 {
     scf::CiDiagnostics state{};
-    const auto sol = scf::dense_ci_solve(make_h2(), make_g2(), kVnuc, 1, 1, &state);
+    const auto sol = scf::internal::dense_ci_solve(make_h2(), make_g2(), kVnuc, 1, 1, &state);
     EXPECT_EQ(sol.c.size(), 4u);
     EXPECT_LE(state.residual, 1e-10);
     EXPECT_NEAR(state.alpha, 1., 1e-10);
     EXPECT_NEAR(state.beta, 1., 1e-10);
-    scf::dense_ci_solve(make_h2(), make_g2(), kVnuc, 2, 2, &state);
+    scf::internal::dense_ci_solve(make_h2(), make_g2(), kVnuc, 2, 2, &state);
     EXPECT_EQ(state.residual, 0.);
     EXPECT_EQ(state.alpha, 2.);
     EXPECT_EQ(state.beta, 2.);

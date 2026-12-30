@@ -6,8 +6,15 @@ Use a neutral closed-shell molecule containing H, C, N or O. The molecular
 calculation uses raw distances even when the Frame carries a box. It does
 not include periodic images, spin polarization, cell stress or dispersion.
 Supply the published Hubbard derivatives in Hartree explicitly. The table
-is indexed by atomic number. Missing, zero or nonfinite entries for any
-atom in the Frame raise an error.
+is indexed by atomic number. The read-only property `method.hubbard_du_ha`
+returns `None` until you set the table, then returns the supplied values.
+An absent table, a nonfinite entry or a zero
+for a required element in a partially filled table raises an error. For
+a 3ob cluster, `method.set_hubbard_derivatives([0.0] * 96)` explicitly
+selects the second-order limit for both ground and excited states.
+Also call `method.set_hydrogen_damping(None)` to recover ordinary undamped
+3ob DFTB2. See [third-order singlets](semiempirical-td-dftb.md#third-order-singlets)
+for the response calculation.
 
 ```python
 import atomiverse as atv
@@ -95,7 +102,7 @@ q_Aq_B\left[\partial_R\gamma_{AB}+
 The force uses the negative gradient, including the derivatives of the
 orbital, overlap and repulsive terms.
 
-## Periodic 3ob-3-1 at Γ
+## Periodic 3ob-3-1
 
 Choose `boundary=atv.semiempirical.DftbBoundary.lattice` explicitly. The default
 `cluster` ignores the cell regardless of its size. For the water Frame above,
@@ -122,11 +129,61 @@ The Hamiltonian, overlap and repulsion include periodic images. Ewald
 summation handles the Coulomb tail. The example disables damping for the
 short-range image terms. Use `periodic.set_hydrogen_damping(4.0)` to restore
 the 3ob default.
-Changing the supercell changes Γ sampling. Compare against the same supercell
-in DFTB+. This option supplies no stress, spin polarization, dispersion or
-additional k points. `DftbSkSet.mio` always uses an undamped finite image sum
-and accepts only the lattice boundary. Enabling damping on this set raises
-`ValueError`.
+The mixed set `DftbSkSet.mio` uses an undamped finite image sum at Γ.
+Enabling damping on this set raises `ValueError`.
+
+### Sampling beyond Γ
+
+For a periodic 3ob cell, use either a regular mesh or an explicit list.
+The following two choices sample the same three points for the water cell
+above. The first combines the weights of time-reversed partners. The second
+retains every point in the supplied order.
+
+```python
+se = atv.semiempirical
+periodic.set_hydrogen_damping(4.0)
+periodic.set_k_points(se.MonkhorstPack((3, 1, 1)))
+print(periodic.k_points.mesh, periodic.calc_forces(frame))
+periodic.set_k_points(se.KPointList([(-1 / 3, 0, 0), (0, 0, 0), (1 / 3, 0, 0)], [1, 1, 1]))
+periodic.calc_energy(frame)
+print(frame.meta["energy"], frame["atoms"]["charge"])
+```
+
+Coordinates are fractional in the reciprocal lattice. Weights must be
+finite and nonnegative, with a positive sum. The method normalizes them.
+Use `time_reversal=False` to keep a full regular mesh, or
+`periodic.set_k_points(se.MonkhorstPack())` to return to Γ alone.
+Clusters and the mixed mio set accept only Γ. Spin polarization, stress
+and dispersion are outside this calculation.
+
+Standalone calls construct the image list from the Frame. For a driver run
+beyond Γ, register a neighbor list that covers `periodic.neighbor_cutoff`
+in Å, converted to the driver's length unit. All periodic image owners must
+be local to one rank. For example, in the metal style lengths are in Å.
+
+```python
+frame.meta["units_style"] = "metal"
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(periodic.neighbor_cutoff, 0.3))
+driver.set_evaluator(periodic).run(frame)
+print(frame.meta["energy"])
+```
+
+Each image with integer translation \(n\) contributes to \(H^0(k)\)
+and \(S(k)\) with phase \(\exp(2\pi i k\cdot n)\). At zero temperature,
+fill the weighted spectrum up to a common chemical potential. States
+degenerate at that level share one fractional occupation. A common gap
+permits the same doubly occupied prefix at every point. One SCC update
+uses the weighted sum of \(\mathrm{Re}\,\mathrm{diag}[P(k)S(k)]\).
+The electronic one-body energy is the corresponding weighted trace
+of \(P(k)H^0(k)\). Add the two charge terms and repulsion once per cell.
+
+The overlap factor is reused through the SCC loop. With \(m\) orbitals
+and \(N_k\) sampled points, dense diagonalization costs \(O(N_k m^3)\)
+per iteration and storage is \(O(N_k m^2)\). For forces, inverse transform
+the accepted density and energy-weighted density using the conjugate
+phase. A self image contributes to the matrices but its displacement
+does not change when its owner moves.
 
 ## Mixed set: mio-1-1 with 3ob Hubbard derivatives
 
@@ -295,7 +352,7 @@ For homonuclear H₂ at \(r=0.74\) Å, \(\Delta q\equiv 0\) so
 | Item | Status |
 | ---- | ------ |
 | Absolute \(E\) vs DFTB+ for H₂O | use the 3ob method; see the linked record |
-| Spin / k-mesh / cell stress / D3 / TD-DFTB on DFTB3 | not implemented |
+| Spin / cell stress / D3 / TD-DFTB on DFTB3 | not implemented |
 
 ## References
 

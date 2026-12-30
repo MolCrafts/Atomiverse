@@ -39,6 +39,7 @@ class ImproperHarmonic : public Improper
     void compute(const LaunchContext& ctx) override;
 
   private:
+    friend class ATV::cpu::internal::BondedTypes;
     std::vector<double> K_;
     std::vector<double> chi0_;
 

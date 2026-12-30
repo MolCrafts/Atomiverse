@@ -17,6 +17,7 @@
 
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
+#include <xtensor/views/xview.hpp>
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
@@ -201,6 +202,69 @@ TEST(DensityFitting, JFittedMatchesDenseJWithinFitError)
     EXPECT_GT(dj, 1e-9) << "suspiciously exact J fit (dense path leak?)";
 }
 
+// Coulomb-metric factorization (Vahtras et al., Chem. Phys. Lett. 213,
+// 514, 1993). Contract the full AO tensor with a nonsymmetric probe to
+// distinguish the two orientations, including on a p-shell diagonal block.
+TEST(DensityFitting, JFittedMatchesFullPairContractionWithScreenedRows)
+{
+    auto frame = h2_frame(20.0);
+    frame.span(kAtom_atomic_number)[0] = frame.span(kAtom_atomic_number)[1] = 8;
+    internal::IntegralWorkspace pack{frame, BasisSet::STO3G};
+    internal::DensityFitting df(pack.shells, pack.atoms, AuxBasis::Def2JKFIT);
+    const int n = df.n_ao();
+    const auto& factors = df.b_tensor();
+    RealMatrix probe = RealMatrix::from_shape({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = 0; j < n; ++j)
+            probe(i, j) = std::cos(0.7 * i + 0.3 * j);
+    }
+    const auto actual = df.j_fitted(probe);
+    RealMatrix expected = xt::zeros<double>({n, n});
+    for (int q = 0; q < df.n_aux(); ++q)
+    {
+        double gamma = 0.0;
+        for (int ij = 0; ij < n * n; ++ij)
+            gamma += factors(ij, q) * probe(ij / n, ij % n);
+        for (int ij = 0; ij < n * n; ++ij)
+            expected(ij / n, ij % n) += factors(ij, q) * gamma;
+    }
+    EXPECT_LT(max_abs_diff(actual, expected, n), 1e-12);
+}
+
+// PySCF 2.15.1, four H on x in Bohr at x_ang * 1.8897261245650618,
+// STO-3G, df.DF(mol, auxbasis="def2-universal-jkfit").get_jk(
+// np.arange(1.,17.).reshape(4,4)/16, hermi=0, with_k=False)[0] in Ha.
+TEST(DensityFitting, JFittedSumsBothDensityOrientationsAndLeavesScreenedPairsZero)
+{
+    cpu::Frame f(4);
+    const double x[] = {0.0, 0.74, 20.0, 20.74};
+    RealMatrix density = RealMatrix::from_shape({4, 4});
+    for (int i = 0; i < 4; ++i)
+    {
+        f.span(kAtom_atomic_number)[i] = 1;
+        f.span(kAtom_x)[i] = x[i];
+        f.span(kAtom_y)[i] = 0.0;
+        f.span(kAtom_z)[i] = 0.0;
+        for (int j = 0; j < 4; ++j)
+            density(i, j) = (4 * i + j + 1) / 16.0;
+    }
+    f.box = cpu::Box::cubic(50.0);
+    const AtomList atoms(f);
+    const ShellList basis(atoms, BasisSet::STO3G, /*normalize_sto3g=*/true);
+    internal::DensityFitting df(basis.shells, atoms.atoms, AuxBasis::Def2JKFIT);
+    const RealMatrix J = df.j_fitted(density);
+    const double expected[][4] = {{0.529288582463911, 0.3735258512880786, 0, 0},
+                                  {0.3735258512880786, 0.5959297049816712, 0, 0},
+                                  {0, 0, 1.8724162201292696, 1.265228050940661},
+                                  {0, 0, 1.265228050940661, 1.9356008367257633}};
+    for (int i = 0; i < 4; ++i)
+    {
+        for (int j = 0; j < 4; ++j)
+            expect_pin(J(i, j), expected[i][j], "fitted Coulomb");
+    }
+}
+
 // Dense exact K from the stored ERI tensor (chemist notation):
 //   K_il = Σ_jk (ij|kl) P_jk.
 TEST(DensityFitting, KFittedFromDensityMatchesDenseKWithinFitError)
@@ -308,4 +372,66 @@ TEST(DensityFitting, ConstructorRejectsNearSingularMetric)
     cpu::Frame f = h2_frame(1e-7);
     internal::IntegralWorkspace pack{f, BasisSet::STO3G};
     EXPECT_THROW(internal::DensityFitting(pack.shells, pack.atoms, AuxBasis::Def2JKFIT), std::runtime_error);
+}
+
+// PySCF 2.15.1, STO-3G, def2-universal-jkfit, coordinates in Å multiplied
+// by 1.8897261245650618. Occupy the lowest generalized Hcore eigenvectors.
+// For each atom, contract twice the atom's AO rows of Gradients.get_veff
+// with the density and add veff.aux (auxbasis_response=True), in Ha/Bohr.
+TEST(DensityFitting, JkGradientRestrictedAndEqualSpinH2)
+{
+    const H2Fit h2;
+    const RealMatrix occ = xt::view(h2.C, xt::all(), xt::range(0, 1));
+    for (const RealMatrix* beta : {static_cast<const RealMatrix*>(nullptr), &occ})
+    {
+        const auto g = h2.df.jk_gradient(h2.pack, occ, beta);
+        for (int d = 0; d < 3; ++d)
+        {
+            const double expected = d == 2 ? 0.38248854643408914 : 0.0;
+            expect_pin(g(0, d), expected, "H2 first");
+            expect_pin(g(1, d), -expected, "H2 second");
+        }
+    }
+}
+
+TEST(DensityFitting, JkGradientEmptyBetaTripletH2)
+{
+    const H2Fit h2;
+    const RealMatrix empty;
+    const auto g = h2.df.jk_gradient(h2.pack, h2.C, &empty);
+    for (int d = 0; d < 3; ++d)
+    {
+        const double expected = d == 2 ? -0.2691948615352091 : 0.0;
+        expect_pin(g(0, d), expected, "triplet first");
+        expect_pin(g(1, d), -expected, "triplet second");
+    }
+}
+
+TEST(DensityFitting, JkGradientUnequalSpinsH3)
+{
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::cubic(50.0);
+    constexpr double xyz[][3] = {{0.02, 0.04, 0.07}, {0.69, -0.18, 0.31}, {-0.27, 0.91, 0.4}};
+    for (int i = 0; i < 3; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = xyz[i][0];
+        frame.span(kAtom_y)[i] = xyz[i][1];
+        frame.span(kAtom_z)[i] = xyz[i][2];
+    }
+    internal::IntegralWorkspace pack{frame, BasisSet::STO3G};
+    internal::DensityFitting df{pack.shells, pack.atoms, AuxBasis::Def2JKFIT};
+    internal::EigenSolver solver;
+    const auto [eps, C] = solver.step(pack.Hcore, pack.S);
+    const RealMatrix alpha = xt::view(C, xt::all(), xt::range(0, 2));
+    const RealMatrix beta = xt::view(C, xt::all(), xt::range(0, 1));
+    const auto g = df.jk_gradient(pack, alpha, &beta);
+    constexpr double expected[][3] = {{0.29422457971105204, 0.14165822931153302, 0.23882651510605413},
+                                      {-0.3082838941394624, 0.04059705600318119, -0.14438359397172013},
+                                      {0.014059314428410219, -0.18225528531471424, -0.09444292113433402}};
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int d = 0; d < 3; ++d)
+            expect_pin(g(i, d), expected[i][d], "H3 doublet");
+    }
 }

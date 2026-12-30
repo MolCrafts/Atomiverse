@@ -21,7 +21,7 @@ namespace ATV::cpu::md
 
 /// @brief NVT SLLOD with one strain-rate direction and velocity remap. Supply
 /// peculiar velocities on input. After integration the Frame holds laboratory
-/// velocities. Extension uses the reversible split drift.
+/// velocities. All directions drift with the half-step laboratory velocity.
 ///
 /// `temperature_K` is the thermostat target, `tau` is the coupling time (100
 /// fs in the mechanical protocol), `dt` is the timestep, and `rate`
@@ -29,8 +29,8 @@ namespace ATV::cpu::md
 /// (`x y z yz xz xy`). `tchain` is the Nosé–Hoover chain length (default 1).
 ///
 /// One step: `initial_integrate` thermostats with the peculiar KE carried from
-/// the previous `final_integrate` (fresh only on the first step after
-/// `build()`), kicks and moves; `final_integrate` kicks, measures the peculiar
+/// the previous `final_integrate` (remeasured after a position or
+/// velocity edit), kicks and moves; `final_integrate` kicks, measures the peculiar
 /// KE and thermostats; `end_of_step` deforms the cell and decides a box flip
 /// when a tilt passes half its box length. A decided flip forces the next step
 /// to reneighbor; its `pre_exchange` installs the flipped tilts, flips the
@@ -45,15 +45,27 @@ namespace ATV::cpu::md
 class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
 {
   public:
-    /// @param temperature_K Target temperature [K].
+    /// @brief Integrate one engineering strain component with a peculiar-velocity thermostat.
+    /// @param temperature_K Target temperature [run temperature units].
     /// @param tau Thermostat damping time [run time units].
     /// @param dt Timestep [run time units].
     /// @param rate Engineering strain rate [1 / run time unit].
     /// @param direction Voigt index 0..5: x y z yz xz xy.
     /// @param tchain Nosé–Hoover chain length (>= 1).
-    NvtSllod(double temperature_K, double tau, double dt, double rate, int direction, int tchain = 1);
+    /// @param psllod Couple the velocity gradient to laboratory velocities for p-SLLOD.
+    NvtSllod(double temperature_K, double tau, double dt, double rate, int direction, int tchain = 1,
+             bool psllod = false);
 
-    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
+    /// @brief Which velocity enters the streaming correction.
+    /// @return True for p-SLLOD, false for plain SLLOD.
+    [[nodiscard]] bool psllod() const { return psllod_; }
+
+    [[nodiscard]] bool supports_input_changes(InputChange changes) const override
+    {
+        return !has_input_change(changes, InputChange::Cell | InputChange::Identity);
+    }
+    void invalidate_inputs(InputChange changes, const cpu::BuildContext& ctx) override;
+
     [[nodiscard]] std::string name() const override { return "nvt_sllod"; }
     [[nodiscard]] const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
     [[nodiscard]] double timestep() const override { return dt_; }
@@ -79,7 +91,7 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
     [[nodiscard]] double peculiar_ke_(const cpu::LaunchContext& ctx) const;
     void nve_v_(const cpu::LaunchContext& ctx) const;
     void nve_x_(const cpu::LaunchContext& ctx);
-    void pre_exchange_(const cpu::LaunchContext& ctx);
+    void wrap_(cpu::Frame& frame, bool flip);
     void end_of_step_(const cpu::LaunchContext& ctx);
 
     double T_;
@@ -88,10 +100,11 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
     double rate_;
     int dir_;
     int tchain_;
+    bool psllod_;
     int n_dof_ = 0;
     bool armed_ = false;
     bool kicked_ = false;
-    long long step_ = 0;
+    BigInt step_ = 0;
     ATV::md::SllodFlow flow_{};
     std::vector<double> eta_;      ///< Chain positions.
     std::vector<double> eta_dot_;  ///< Chain velocities [1 / run time unit].

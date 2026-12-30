@@ -48,9 +48,7 @@ def beam_theory() -> float:
 
 
 def cells(element) -> np.ndarray:
-    """Node positions of the elements that fill the unit cube."""
-    if len(element.faces()) == 6:  # a hexahedron
-        return element.nodes()[None]
+    """Node positions of the six tetrahedra that fill the unit cube."""
     # One tetrahedron per order in which the three axes are walked.
     tetrahedra = []
     for axes in itertools.permutations(range(3)):
@@ -62,7 +60,7 @@ def cells(element) -> np.ndarray:
 
 
 def mesh(element, across: int) -> tuple[np.ndarray, np.ndarray]:
-    """Cut the beam into cubes, and every cube into six tetrahedra if need be.
+    """Cut the beam into cubes and each cube into six tetrahedra.
 
     Returns the node positions [m], numbered along the beam, and the node rows
     of each element.
@@ -90,28 +88,35 @@ def end_load(element, position: np.ndarray, rows: np.ndarray) -> np.ndarray:
 
 def deflection(element, across: int) -> tuple[int, float]:
     """Solve one mesh; return its number of elements and the deflection [m]."""
-    position, rows = mesh(element, across)
+    frame = molpy.Frame()
+    if isinstance(element, (fem.LinearHexahedron, fem.QuadraticHexahedron)):
+        fem.add_brick_mesh(frame, element, (10 * across, across, across), (0, 0, 0), (LENGTH, WIDTH, WIDTH))
+        nodes = frame["nodes"]
+        position = np.column_stack([nodes[axis] for axis in "xyz"])
+        rows = frame["elements"]["nodes"]
+    else:
+        position, rows = mesh(element, across)
+        nodes, elements = molpy.Block(), molpy.Block()
+        for d, axis in enumerate("xyz"):
+            nodes[axis] = position[:, d].copy()
+        elements["nodes"] = rows
+        frame["nodes"], frame["elements"] = nodes, elements
+        nodes = frame["nodes"]
+
     load = end_load(element, position, rows)
     clamped = (position[:, 0] == 0).astype(np.int32)
-
-    nodes = molpy.Block()
-    for d, axis in enumerate("xyz"):
-        nodes[axis] = position[:, d].copy()
+    tip = np.flatnonzero(np.all(position == [LENGTH, WIDTH, WIDTH], axis=1)).item()
+    for axis in "xyz":
         nodes[f"u{axis}"] = np.zeros(len(position))
         nodes[f"u{axis}_load"] = load if axis == "z" else np.zeros(len(position))
         nodes[f"u{axis}_held"] = clamped
-    elements = molpy.Block()
-    elements["nodes"] = rows
-    frame = molpy.Frame()
-    frame["nodes"] = nodes
-    frame["elements"] = elements
 
     problem = fem.StaticProblem()
     problem.set_element(element)
     problem.set_weak_form(fem.Elasticity(YOUNGS_MODULUS, POISSON_RATIO))
     problem.set_linear_solver(fem.BandCholesky())
     problem.run(frame)
-    return len(rows), float(frame["nodes"]["uz"][-1])
+    return len(rows), float(frame["nodes"]["uz"][tip])
 
 
 def main() -> int:

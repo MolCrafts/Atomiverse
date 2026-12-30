@@ -32,6 +32,7 @@ void resolve_class2(const LaunchContext& ctx, md::BondedTupleCache& cache, const
     long long error[2] = {0, valid};
     if (stale)
     {
+        cache.invalidate();
         cache.flat.clear();
         cache.rows = 0;
         const md::ResolveView view(ctx);
@@ -39,14 +40,17 @@ void resolve_class2(const LaunchContext& ctx, md::BondedTupleCache& cache, const
         {
             for (int m = 0; m < counts[owner]; ++m)
             {
-                const auto atoms = endpoints(view, owner, m);
-                const int id = types(owner, m);
+                const auto key = cache.coefficient(types(owner, m));
+                if (!key)
+                    continue;
+                const int id = *key;
                 const auto row = std::ranges::lower_bound(rows, id, {}, &Row::type_id);
                 if (row == rows.end() || row->type_id != id)
                 {
                     error[1] = std::max(error[1], static_cast<long long>(id));
                     continue;
                 }
+                const auto atoms = endpoints(view, owner, m);
                 if (std::ranges::find(atoms, -1) != atoms.end())
                 {
                     error[0] = 1;

@@ -65,10 +65,9 @@ std::vector<const GpwAtom*> vpp_centers(const std::vector<GpwAtom>& atoms, bool 
 /// @param reach Largest distance of the two functions [Bohr].
 /// @param with_local Include the analytic local part. It must stay out when
 ///        the grid holds it, or it counts twice.
-/// @param with_nonlocal Include the projectors.
 /// @return Matrix element [Hartree].
 double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b, const std::vector<const GpwAtom*>& centers,
-                  const double L[3], const int m[3], double reach, bool with_local, bool with_nonlocal = true);
+                  const double L[3], const int m[3], double reach, bool with_local);
 
 /// @brief Pulay density for Γ forces and stress from the final raw KS solve.
 /// @param C Canonical AO coefficients, one orbital per column.

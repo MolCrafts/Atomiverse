@@ -1,6 +1,5 @@
-#include "../neighbor/periodic_neighbor_fixture.h"
-#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/tersoff.h"
+#include "tersoff_helpers.h"
 #include <cmath>
 #include <gtest/gtest.h>
 
@@ -24,25 +23,6 @@ TEST(Tersoff, NeighborCutoffAccountsForShift)
 
 using namespace ATV;
 
-void launch(Tersoff& term, cpu::Frame& frame, bool forces = true, bool stress = true)
-{
-    const double cutoff = term.neighbor_cutoff();
-    test::PeriodicNeighborFixture fixture(frame, cutoff + .3, term.declare_ghosts());
-    auto& ctx = fixture.context;
-    ctx.units = units::from_style("metal");
-    cpu::NeighborList<> list{cutoff, .3, 1, 0, true};
-    list.configure_lists(false, true);
-    list.build({ctx, frame});
-    list.launch({ctx, frame, 0, 0});
-    term.build({ctx, frame});
-    term.launch({ctx, frame, 0, 0, forces, stress});
-    ctx.md.chunk_forces->flush();
-    if (forces)
-        ctx.md.comm->reverse_comm({ctx, frame, 0, 0});
-    term.destroy({ctx, frame});
-    list.destroy({ctx, frame});
-}
-
 TEST(Tersoff, LaunchDifferentiatesPeriodicTripletForIndependentRequests)
 {
     Tersoff term(record, {{14, "Si"}}, 0.12);
@@ -57,7 +37,7 @@ TEST(Tersoff, LaunchDifferentiatesPeriodicTripletForIndependentRequests)
             f.span(kAtom_y)[i] = i == 2 ? 6.8 : 4;
             f.span(kAtom_z)[i] = 4;
         }
-        launch(term, f, forces, stress);
+        test::launch_tersoff(term, f, forces, stress);
         return f;
     };
     const double h = 1e-6;
@@ -88,7 +68,7 @@ TEST(Tersoff, LaunchCountsEveryNeighborBeyondScratchCapacity)
         f.span(kAtom_x)[i] = 4 + .02 * i;
         f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 4;
     }
-    launch(term, f);
+    test::launch_tersoff(term, f);
     EXPECT_NEAR(f.meta.get(kEnergy), -70 * std::sqrt(69.), 1e-10);
 }
 
@@ -110,7 +90,7 @@ TEST(Tersoff, LaunchReducesIsolatedBondsAcrossChunksAtCutoff)
             const int layer = i / 512;
             f.span(kAtom_z)[i] = 4 + 8 * layer;
         }
-        launch(term, f);
+        test::launch_tersoff(term, f);
         if (r == 2)
         {
             const double rep = 30 * std::exp(-2 * r);

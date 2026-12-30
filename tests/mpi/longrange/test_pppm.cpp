@@ -199,12 +199,14 @@ struct ArmRun
 /// @brief Build CoulLong + KSpacePPPM, run exactly one static step, report.
 /// @param fft_ranks Unset: every rank (the default arm).
 /// @param order Charge-assignment order.
-ArmRun run_arm(std::optional<int> fft_ranks, int order = kOrder)
+/// @param frame Full input before distribution.
+/// @param threshold Exclusive mesh charge threshold in e.
+ArmRun run_arm(std::optional<int> fft_ranks, int order = kOrder, cpu::Frame frame = make_charges(),
+               std::optional<double> threshold = std::nullopt)
 {
-    cpu::Frame frame = make_charges();
     // Held by reference so the accessors can be read after the run: a moved-in
     // evaluator would leave this object empty.
-    cpu::KSpacePPPM kspace{kAlpha, kSpacing, order, fft_ranks};
+    cpu::KSpacePPPM kspace{kAlpha, kSpacing, order, fft_ranks, threshold};
 
     cpu::md::MD sim;
     sim.set_units("metal");
@@ -617,4 +619,37 @@ TEST(KSpacePPPM, ComputeThrowsEverywhereForOutOfRangeAtomOnTwoOrFourRanks)
     sim.set_evaluator_ref(kspace);
     sim.build();
     EXPECT_THROW(sim.run(frame, 1), std::runtime_error);
+}
+
+TEST(KSpacePPPM, ComputeKeepsRanksWithoutSelectedSitesInBrickSolveOnTwoOrFourRanks)
+{
+    ASSERT_TRUE(atv_test::world_size_is({2, 4}));
+    // Both active sites lie in the lower x half. All other sites lie beyond the pair
+    // cutoff and contribute only to the self and background corrections.
+    auto frame = make_charges();
+    auto q = frame.span(kAtom_charge);
+    std::fill_n(q.data(), kNAtoms, 0.0);
+    q[1] = -1.0;
+    q[3] = 1.0;
+    const auto dense = run_arm(std::nullopt, kOrder, frame);
+    q[0] = 0.125;
+    q[6] = -0.0625;
+    const auto subset = run_arm(std::nullopt, kOrder, frame, 0.125);
+    EXPECT_EQ(subset.arm, cpu::PppmMeshArm::BrickWorld);
+    const double correction = units::from_style("metal").coulomb_constant() *
+                              (-kAlpha * (0.125 * 0.125 + 0.0625 * 0.0625) / std::sqrt(units::pi) -
+                               units::pi * 0.0625 * 0.0625 / (2 * kAlpha * kAlpha * frame.box.volume()));
+    EXPECT_NEAR(subset.energy, dense.energy + correction, 1e-10);
+    if (world_rank() == 0)
+    {
+        ASSERT_EQ(subset.gathered.n_total, kNAtoms);
+        ASSERT_EQ(dense.gathered.n_total, kNAtoms);
+        for (int i = 0; i < kNAtoms; ++i)
+        {
+            EXPECT_EQ(subset.gathered.tag[i], dense.gathered.tag[i]);
+            EXPECT_NEAR(subset.gathered.fx[i], dense.gathered.fx[i], kForceAbs);
+            EXPECT_NEAR(subset.gathered.fy[i], dense.gathered.fy[i], kForceAbs);
+            EXPECT_NEAR(subset.gathered.fz[i], dense.gathered.fz[i], kForceAbs);
+        }
+    }
 }

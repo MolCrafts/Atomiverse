@@ -66,6 +66,7 @@ class ElasticSolid : public Bias, public TimestepConsumer
     [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
 
     TimestepConsumer* as_timestep_consumer() override { return this; }
+    [[nodiscard]] bool supports_adaptive_timestep() const override { return false; }
     [[nodiscard]] bool timestep_required() const override { return true; }
     void set_timestep(double timestep) override;
 

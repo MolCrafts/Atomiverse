@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -37,6 +38,7 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/component/criterion.h"
+#include "atomiverse/cpu/driver/stress_target.h"
 
 namespace ATV::cpu
 {
@@ -119,8 +121,7 @@ class ForceConverged : public Criterion
 /// `IsotropicCellRelax` / `JointIsotropicRelax` run.
 ///
 /// `StressConverged` is the per-axis sibling: it reads the same extensive key
-/// and divides by the same volume, but judges each diagonal component on its
-/// own instead of their mean, and can mask axes out.
+/// and compares each selected normal or shear pressure with its own target.
 class PressureConverged : public Criterion
 {
   public:
@@ -180,29 +181,9 @@ class PressureConverged : public Criterion
     double ptol_;
 };
 
-/// @brief Converged when every relaxed diagonal stress is at its target.
-///
-/// Same input as `PressureConverged` — the **extensive** Voigt virial
-/// \(W_{ab}\) [style energy] on `kStress`, for every producer
-/// (`core/frame_schema.h`) — and the same divide by the cell volume \(V\).
-/// What differs is the *shape* of the test: instead of the mean
-/// \(\mathrm{tr}(W)/(3V)\), this one judges each diagonal component
-/// separately as the intensive stress in the run's pressure unit
-///
-/// \[ \sigma_{dd} = W_{dd}/V\,\texttt{nktv2p},\qquad d \in \{x,y,z\}, \]
-///
-/// and returns `Converged` once \(\max_d |\sigma_{dd} -
-/// \sigma_{\mathrm{target}}|\) over the **unmasked** axes falls below `stol`
-/// (default 1e-4 eV/Å³ in the run's style, `units::kStyleDefault`).
-/// Producers that naturally compute an intensive stress (a nested `PW`
-/// when the plan reads stress, GPW `GPWEvaluator::compute_stress`) multiply by
-/// the volume at the Frame write, so they land on the same convention as the
-/// classical pair/bonded virials and need no special handling here.
-///
-/// Per-axis maskable: pair the mask with `AnisotropicCellRelax::relax_*` so a
-/// constrained axis's reaction stress — the stress the frozen axis pushes back
-/// with, which no cell step is driving to the target — cannot block
-/// convergence.
+/// @brief Test the maximum absolute error over selected stress components.
+/// With no explicit objective Minimize uses the mounted component targets.
+/// The standalone default tests the three normal pressures against zero.
 class StressConverged : public Criterion
 {
   public:
@@ -213,27 +194,39 @@ class StressConverged : public Criterion
     /// @return True.
     [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
-    /// @brief Construct the per-axis diagonal-stress test.
-    /// @param sigma_target Target diagonal stress [run's pressure unit]
-    ///        (0 = relaxed cell).
-    /// @param stol Absolute stress tolerance [run's pressure unit]; > 0, or
-    ///             `units::kStyleDefault` for 1e-4 eV/Å³ in the run's style.
-    /// @param check_x Judge σ_xx.
-    /// @param check_y Judge σ_yy.
-    /// @param check_z Judge σ_zz.
-    /// @throws std::invalid_argument for a nonfinite target, a nonpositive
-    ///         or nonfinite tolerance, or when every axis is masked.
-    explicit StressConverged(double sigma_target = 0.0, double stol = units::kStyleDefault, bool check_x = true,
-                             bool check_y = true, bool check_z = true)
-        : sigma_target_(sigma_target), stol_(stol), check_{check_x, check_y, check_z}
+    /// @brief Follow the cell objective when one is mounted.
+    /// @param stol Absolute tolerance [style pressure].
+    explicit StressConverged(std::nullopt_t /*follow_optimizer*/ = std::nullopt, double stol = units::kStyleDefault)
+        : StressConverged(StressTarget(0.), stol)
     {
-        if (!std::isfinite(sigma_target) || !std::isfinite(stol) || !(stol > 0.0 || stol == units::kStyleDefault))
-        {
-            throw std::invalid_argument("StressConverged: finite target and "
-                                        "positive finite stol required");
-        }
-        if (!check_x && !check_y && !check_z)
-            throw std::invalid_argument("StressConverged: every axis masked");
+        follow_ = true;
+    }
+
+    /// @brief Judge a uniform diagonal pressure with independent axis selection.
+    /// @param sigma_target Pressure [style pressure].
+    /// @param stol Absolute tolerance [style pressure].
+    /// @param check_x,check_y,check_z Active normal components.
+    explicit StressConverged(double sigma_target, double stol = units::kStyleDefault, bool check_x = true,
+                             bool check_y = true, bool check_z = true)
+        : StressConverged(StressTarget(sigma_target, {check_x, check_y, check_z}), stol)
+    {
+    }
+
+    /// @brief Judge a selected stress tensor.
+    /// @param target Component pressures and selection.
+    /// @param stol Strict tolerance [style pressure], default 1e-4 eV/Å³ in the run style.
+    explicit StressConverged(StressTarget target, double stol = units::kStyleDefault) : target_(target), stol_(stol)
+    {
+        if (!std::isfinite(stol) || !(stol > 0.0 || stol == units::kStyleDefault))
+            throw std::invalid_argument("StressConverged: positive finite stol required");
+    }
+
+    /// @brief Check an explicit target against the mounted optimizer without changing the criterion.
+    /// @param objective Selected component pressures [style pressure].
+    void validate_target(const StressTarget& objective) const
+    {
+        if (!follow_ && target_ != objective)
+            throw std::invalid_argument("StressConverged target or selection conflicts with cell optimizer");
     }
 
     /// @brief Identifier reported as the stop reason.
@@ -243,41 +236,24 @@ class StressConverged : public Criterion
     /// @brief Verdict-only: nothing to measure, nothing to launch.
     void launch(const LaunchContext& /*ctx*/) override {}
 
-    /// @brief Judge every unmasked diagonal stress of the current Frame.
-    /// @param s Iteration index, frame, context, metrics.
-    /// @return `Converged` when the largest unmasked |σ_dd − sigma_target| is
-    ///         below `stol` [run's pressure unit], else `Continue`.
-    /// Invalid volume or nonfinite stress on a selected axis returns `Stop`.
+    /// @brief Judge the current geometry, without strain scaling or clipping.
+    /// @param s Current iteration state.
+    /// @return Stop on invalid data, Converged below tolerance, otherwise Continue.
     Verdict verdict(const LoopState& s) override
     {
-        // kStress is the extensive Voigt virial [eV] (core/frame_schema.h), so
-        // the intensive stress this criterion judges is st[d]/V. Comparing
-        // st[d] itself against `stol` would put an energy against a pressure
-        // tolerance — off by the cell volume (~10³ Å³), which fires on the
-        // first iteration and reports an unrelaxed cell as converged.
-        const double V = s.frame.box.volume();
-        if (!std::isfinite(V) || !(V > 0.0))
+        const auto& target = follow_ && s.stress_target ? *s.stress_target : target_;
+        const auto r =
+            target.residual(s.frame.meta.get(kStress), s.frame.box.volume(), s.runtime.units.pressure.scale());
+        if (!std::isfinite(r.peak))
             return Verdict::Stop;
-        const auto& st = s.frame.meta.get(kStress);
-        double r = 0.0;
-        for (std::size_t d = 0; d < 3; ++d)
-        {
-            if (check_[d])
-            {
-                const double residual = std::fabs(st[d] / V * s.runtime.units.pressure.scale() - sigma_target_);
-                if (!std::isfinite(residual))
-                    return Verdict::Stop;
-                r = std::max(r, residual);
-            }
-        }
         const double stol = units::resolve_style_default(stol_, 1e-4 * s.runtime.units.ev_per_cubic_angstrom());
-        return (r < stol) ? Verdict::Converged : Verdict::Continue;
+        return (r.peak < stol) ? Verdict::Converged : Verdict::Continue;
     }
 
   private:
-    double sigma_target_;
+    StressTarget target_;
     double stol_;
-    bool check_[3]{};
+    bool follow_ = false;
 };
 
 /// @brief A coupled chain is converged when every replica is.

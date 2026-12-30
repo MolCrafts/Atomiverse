@@ -2,8 +2,8 @@
 /// @brief cpu::minimizer::Minimize — concrete energy-minimizer driver.
 ///
 /// `Minimize` is the user-facing CPU geometry-optimization preset — a
-/// `Driver<minimizer::Phase>` which attaches `cpu::ForceConverged` as a build-time default in `install_defaults()`.
-/// It iterates an optimizer component (LBFGS / CG / FIRE), which publishes
+/// `Driver<minimizer::Phase>` which selects a stress or force criterion in `install_defaults()`.
+/// It iterates an optimizer component (LBFGS / CG / FIRE / SteepestDescent), which publishes
 /// force/displacement/energy metrics onto `ConvergenceMetrics`, until a criterion
 /// judges them converged or `max_iter` is reached.
 ///
@@ -35,7 +35,11 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
+#include <bit>
+#include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
 
@@ -52,9 +56,11 @@
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/driver/driver.h"
-#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
+#include "atomiverse/cpu/minimize/anisotropic_cell_relax.h"
+#include "atomiverse/cpu/minimize/triclinic_cell_relax.h"
 #ifdef ATV_HAS_MOLPY
-#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
+#include "atomiverse/cpu/frame/internal/search_frame.h"
 #endif
 
 namespace ATV::cpu::minimizer
@@ -72,8 +78,8 @@ namespace ATV::cpu::minimizer
 /// (e.g. `SCF`).
 ///
 /// Inheritance: Minimize → Driver<minimizer::Phase> →
-/// Driver<minimizer::Phase, cpu::device_tag>. The convergence test is a `ForceConverged`
-/// criterion that `install_defaults()` attaches; the user can replace it.
+/// Driver<minimizer::Phase, cpu::device_tag>. Component stress targets require
+/// matching stress convergence. Other optimizers default to force convergence.
 /// Driver provides the shared categorical setters and slot variables.
 // NOLINTNEXTLINE(bugprone-exception-escape): moving a driver that is bound to a Runtime has to throw.
 class Minimize : public Driver<ATV::minimizer::Phase>
@@ -105,14 +111,19 @@ class Minimize : public Driver<ATV::minimizer::Phase>
     DetachedRun run_detached(cpu::Frame& frame, BigInt max_iter) { return run_impl_(frame, max_iter, true); }
 
     /// @brief User-facing entry — optimize the system stored in a molpy.Frame.
+    /// For single-rank fixed-cell CG, LBFGS, FIRE and SteepestDescent,
+    /// supply unique atoms.tag and a fixed_axes block of scalar int32 tag,
+    /// fixed_x, fixed_y and fixed_z. A 1 freezes that component in addition
+    /// to atoms.fixed. A 0 adds no lock. Match Frame and run units and
+    /// use orthorhombic wrapping for partial locks. The Frame retains
+    /// physical forces while convergence uses free components only.
     /// @param frame molpy.Frame handle (input geometry + output sink).
     /// @param max_iter Iteration budget.
     /// @return Number of iterations actually executed (≤ `max_iter`).
 #ifdef ATV_HAS_MOLPY
     BigInt run(molrs::FrameRef& frame, BigInt max_iter)
     {
-        cpu::Frame work = cpu::internal::materialize(frame, cpu::internal::EmptyHost::reject, std::move(import_index_),
-                                                     this->units().name(), {}, cpu::internal::FixedAtoms::import_mask);
+        cpu::Frame work = cpu::internal::import_search_frame(frame, std::move(import_index_), this->units().name());
         const BigInt iters = run(work, max_iter);
         cpu::to_molpy(work, frame);
         import_index_ = std::move(work.meta.get(kTagIndex));
@@ -144,12 +155,14 @@ class Minimize : public Driver<ATV::minimizer::Phase>
     void set_optimizer(O&& o)
     {
         this->set_singular_default_owned_(std::forward<O>(o), optimizer_set_, "set_optimizer");
+        invalidate_defaults_();
     }
 
     template <typename O>
     void set_optimizer_ref(O& o)
     {
         this->set_singular_default_ref_(o, optimizer_set_, "set_optimizer_ref");
+        invalidate_defaults_();
     }
 
     template <typename O>
@@ -164,16 +177,35 @@ class Minimize : public Driver<ATV::minimizer::Phase>
 
     void install_defaults() override
     {
-        // A Minimize with only stop guards would never converge — the optimizer publishes
-        // metrics and nobody judges them. So the PRESET supplies the policy it is a
-        // preset for. This is what "MD-style pipelines become a default-constructed
-        // driver + criterion" means in practice: the class contributes a default, not a
-        // category.
-        //
-        // Textbook defaults; override wholesale with
-        // `opt.add_criterion(cpu::ForceConverged{ftol, ...})` before build().
-        if (!this->has_convergence_criterion())
-            this->add_criterion(cpu::ForceConverged{});
+        invalidate_defaults_();
+        // The optimizer owns the objective. Pass it to criteria only when polling this loop.
+        this->for_each_pending([&](const cpu::Component& c) {
+            if (const auto* tri = dynamic_cast<const TriclinicCellRelax*>(&c))
+                stress_target_ = &tri->target();
+            if (const auto* ortho = dynamic_cast<const AnisotropicCellRelax*>(&c);
+                ortho && ortho->has_component_target())
+                stress_target_ = &ortho->target();
+        });
+        bool has_stress = false;
+        for (auto* criterion : this->criteria_)
+        {
+            if (const auto* stress = dynamic_cast<const StressConverged*>(criterion))
+            {
+                if (stress_target_)
+                    stress->validate_target(*stress_target_);
+                has_stress = true;
+            }
+        }
+        if (stress_target_ && !has_stress)
+        {
+            default_criterion_ = std::make_unique<StressConverged>();
+        }
+        else if (!this->has_convergence_criterion())
+        {
+            default_criterion_ = std::make_unique<ForceConverged>();
+        }
+        if (default_criterion_)
+            this->add_criterion_ref(*default_criterion_);
 
         const auto s = this->scan_pending_infra_();
 
@@ -204,19 +236,43 @@ class Minimize : public Driver<ATV::minimizer::Phase>
     {
         if (optimizer_set_ && *optimizer_set_ == name)
             optimizer_set_.reset();
+
+        // unfix recompiles the plan immediately, even before the first build.
+        // Resolve inherited targets and restore required criteria before that rebind.
+        install_defaults();
     }
 
   private:
+    // A same-name replacement rebinds the plan without running install_defaults.
+    // Force a rebuild and retire only the criterion lent by this preset.
+    void invalidate_defaults_()
+    {
+        this->plan_ = {};
+        stress_target_ = nullptr;
+        if (default_criterion_)
+        {
+            this->release_mounted_(default_criterion_.get());
+            default_criterion_.reset();
+        }
+    }
+
     DetachedRun run_impl_(cpu::Frame& frame, BigInt max_iter, bool detach_dd)
     {
         if (max_iter < 0)
             throw std::invalid_argument("Minimize iteration budget must be nonnegative");
         // Neighbor rebuilds wrap owned rows before force evaluation. Reject
         // anchors that would change coordinates or image at that boundary.
-        if (frame.has("atoms", "fixed") && this->scan_pending_infra_().has_neighbor_list)
+        if ((frame.has("atoms", "fixed") || frame.blocks.contains("fixed_axes")) &&
+            this->scan_pending_infra_().has_neighbor_list)
         {
-            internal::mobile_count(frame, false);
-            const auto fixed = frame.span(internal::kAtomFixed);
+            cpu::internal::SearchAxes mask;
+            mask.build(frame, false);
+            mask.require_independent_wrapping(frame);
+            const auto* fixed = mask.data();
+            const auto changed = [](StorageReal before, StorageReal after) {
+                using Bits = std::array<std::byte, sizeof(StorageReal)>;
+                return std::bit_cast<Bits>(before) != std::bit_cast<Bits>(after);
+            };
             const auto x = frame.span(kAtom_x);
             const auto y = frame.span(kAtom_y);
             const auto z = frame.span(kAtom_z);
@@ -228,9 +284,10 @@ class Minimize : public Driver<ATV::minimizer::Phase>
                 double b = y[i];
                 double c = z[i];
                 frame.box.wrap_into(a, b, c, nullptr);
-                if (a != x[i] || b != y[i] || c != z[i])
+                if (((fixed[i] & 1) && changed(x[i], a)) || ((fixed[i] & 2) && changed(y[i], b)) ||
+                    ((fixed[i] & 4) && changed(z[i], c)))
                 {
-                    throw std::invalid_argument("Neighbor rebuild would move atoms.fixed. Supply "
+                    throw std::invalid_argument("Neighbor rebuild would move atoms.fixed or fixed_axes. Supply "
                                                 "anchors invariant under box wrapping.");
                 }
             }
@@ -288,6 +345,7 @@ class Minimize : public Driver<ATV::minimizer::Phase>
     cpu::TagIndex import_index_;
 #endif
     std::optional<std::string> optimizer_set_;
+    std::unique_ptr<cpu::Criterion> default_criterion_;
 };
 
 } // namespace ATV::cpu::minimizer

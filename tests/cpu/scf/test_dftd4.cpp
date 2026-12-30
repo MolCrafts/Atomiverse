@@ -98,18 +98,42 @@ TEST(Dftd4, FixedChargeDispersionRespondsToFluorineCharge)
     EXPECT_NEAR(dq, (energy(q + h) - minus) / (2 * h), 1e-12);
 }
 
+TEST(Dftd4, FixedChargeDispersionRespondsToPhosphorusAndSulfur)
+{
+    using namespace cpu::scf::internal;
+    std::vector<double> shift;
+    // Positive charge contracts the reference polarizabilities. Each
+    // positive shift weakens the attractive two-body dispersion energy.
+    auto pair = [&](double p, double s) {
+        return fixed_charge_dispersion(D4Reference::GFN2, {15, 16}, {{0, 0, 0}, {4, 0, 0}}, {p, s}, 1, 2.7, 0.52, 5, 0,
+                                       shift)
+            .energy;
+    };
+    const double neutral = pair(0, 0);
+    ASSERT_EQ(shift.size(), 2u);
+    EXPECT_GT(shift[0], 0.);
+    EXPECT_GT(shift[1], 0.);
+    EXPECT_LT(neutral, 0.);
+    EXPECT_GT(pair(0.1, 0), neutral);
+    EXPECT_GT(pair(0, 0.1), neutral);
+}
+
 TEST(Dftd4, FixedChargeDispersionRejectsMissingGfn2References)
 {
     using namespace cpu::scf::internal;
     std::vector<double> shift;
-    try
+    for (int z : {10, 14, 17})
     {
-        fixed_charge_dispersion(D4Reference::GFN2, {10, 1}, {{0, 0, 0}, {2, 0, 0}}, {0, 0}, 1, 2.7, 0.52, 5, 0, shift);
-        FAIL() << "expected missing neon references";
-    }
-    catch (const std::runtime_error& e)
-    {
-        EXPECT_NE(std::string(e.what()).find("GFN2 D4 requires H/C/N/O/F"), std::string::npos);
+        try
+        {
+            fixed_charge_dispersion(D4Reference::GFN2, {z, 1}, {{0, 0, 0}, {2, 0, 0}}, {0, 0}, 1, 2.7, 0.52, 5, 0,
+                                    shift);
+            FAIL() << "expected missing references for Z=" << z;
+        }
+        catch (const std::runtime_error& e)
+        {
+            EXPECT_NE(std::string(e.what()).find("GFN2 D4 requires H/C/N/O/F/P/S"), std::string::npos);
+        }
     }
 }
 
@@ -184,8 +208,8 @@ TEST(D4, ForcesDifferentiateChargeResponseAndNeutralTriples)
     x[2] = 1.3;
     f.span(kAtom_y)[2] = 3.5;
     f.span(kAtom_z)[2] = 0.7;
-    double pair[2];
-    double atm[2];
+    double pair[2] = {};
+    double atm[2] = {};
     for (int q : {0, 1})
     {
         D4 method;

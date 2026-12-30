@@ -23,7 +23,11 @@ DihedralClass2::DihedralClass2(std::vector<DihedralClass2Coeff> rows)
     : rows_(potentials::class2::prepare_rows(std::move(rows), "DihedralClass2"))
 {
 }
-void DihedralClass2::build(const BuildContext& ctx) { internal::reserve_bonded_forces(ctx); }
+void DihedralClass2::build(const BuildContext& ctx)
+{
+    cache_.flat.reserve(5ULL * ctx.frame.capacity() * ctx.frame.meta.get(kDihedralPerAtom));
+    internal::reserve_bonded_forces(ctx);
+}
 void DihedralClass2::compute(const LaunchContext& ctx)
 {
     const auto partner = ctx.frame.span(kAtom_dihedral_atom);

@@ -5,28 +5,91 @@
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 namespace ATV::cpu::internal
 {
-struct Tip4pSites
+struct WaterTags
 {
     std::vector<int> h1_;
     std::vector<int> h2_;
     std::vector<char> is_O_;
-    std::vector<StorageReal> mx_, my_, mz_;
     std::uint64_t revision_ = 0;
     int n_sites_ = 0;
     // Null source denotes an unresolved cache; version zero is a valid list.
     const PairList* sites_source_ = nullptr;
     unsigned long long sites_version_ = 0;
 
-    std::vector<AccReal> fx, fy, fz;
-    void resize_sites(int n)
+    void resize_tags(int n)
     {
         h1_.resize(n);
         h2_.resize(n);
         is_O_.resize(n);
+    }
+    void resolve(const Frame& f, int n, int type_O_, int type_H_, const PairList* pairs, const char* model)
+    {
+        const int* type = f.span(kAtom_type).data();
+        const TagInt* tag = std::as_const(f).span(kAtom_tag).data();
+        const auto& index = f.meta.get(kTagIndex);
+        // Resolve H partners once per neighbor build: a rebuild is the only
+        // point where exchange / atom sort / borders renumber rows, and a sort
+        // keeps the row count, so the count alone cannot detect it (reset when
+        // the neighbor list was just rebuilt).
+        if (revision_ != f.row_revision() || n_sites_ != n || h1_.empty() || sites_source_ != pairs ||
+            sites_version_ != (pairs ? pairs->version : 0))
+        {
+            revision_ = 0;
+            n_sites_ = n;
+            sites_source_ = pairs;
+            sites_version_ = (pairs ? pairs->version : 0);
+            if (static_cast<std::size_t>(n) > h1_.size())
+                throw std::runtime_error(std::string(model) + " owner count grew, rebuild the evaluator");
+            std::fill_n(is_O_.begin(), n, 0);
+
+            for (int i = 0; i < n; ++i)
+            {
+                if (i < f.nlocal())
+                {
+                    auto owner = index.find(tag[i]);
+                    if (owner == index.end() || owner->second != i)
+                        throw std::runtime_error(std::string(model) + " requires unique owned atom tags");
+                }
+                if (type[i] != type_O_)
+                    continue;
+                is_O_[i] = 1;
+                const TagInt t = tag[i];
+                if (t > std::numeric_limits<TagInt>::max() - 2)
+                    throw std::runtime_error(std::string(model) + " oxygen tag must leave room for two hydrogens");
+                auto it1 = index.find(t + 1);
+                auto it2 = index.find(t + 2);
+                if (it1 == index.end() || it2 == index.end())
+                {
+                    throw std::runtime_error(std::string(model) + " hydrogen missing for oxygen tag "
+                                                                  "(need consecutive tags t, t+1, t+2)");
+                }
+                const int iH1 = it1->second;
+                const int iH2 = it2->second;
+                if (iH1 >= n || iH2 >= n || type[iH1] != type_H_ || type[iH2] != type_H_)
+                {
+                    throw std::runtime_error(std::string(model) + " hydrogen "
+                                                                  "has incorrect atom type");
+                }
+                h1_[i] = iH1;
+                h2_[i] = iH2;
+            }
+            revision_ = f.row_revision();
+        }
+    }
+};
+
+struct Tip4pSites : WaterTags
+{
+    std::vector<StorageReal> mx_, my_, mz_;
+    std::vector<AccReal> fx, fy, fz;
+    void resize_sites(int n)
+    {
+        resize_tags(n);
         mx_.resize(n);
         my_.resize(n);
         mz_.resize(n);
@@ -40,63 +103,11 @@ struct Tip4pSites
     }
     void refresh(const Frame& f, int n, int type_O_, int type_H_, double alpha_, const PairList* pairs)
     {
-        const int* type = f.span(kAtom_type).data();
-        const TagInt* tag = std::as_const(f).span(kAtom_tag).data();
-        const auto& index = f.meta.get(kTagIndex);
+        resolve(f, n, type_O_, type_H_, pairs, "TIP4P");
         const StorageReal* x = f.span(kAtom_x).data();
         const StorageReal* y = f.span(kAtom_y).data();
         const StorageReal* z = f.span(kAtom_z).data();
         const auto& box = f.box;
-
-        // Resolve H partners once per neighbor build: a rebuild is the only
-        // point where exchange / atom sort / borders renumber rows, and a sort
-        // keeps the row count, so the count alone cannot detect it (reset when
-        // the neighbor list was just rebuilt). M-site coordinates are always
-        // refreshed.
-        if (revision_ != f.row_revision() || n_sites_ != n || h1_.empty() || sites_source_ != pairs ||
-            sites_version_ != (pairs ? pairs->version : 0))
-        {
-            revision_ = 0;
-            n_sites_ = n;
-            sites_source_ = pairs;
-            sites_version_ = (pairs ? pairs->version : 0);
-            if (static_cast<std::size_t>(n) > h1_.size())
-                throw std::runtime_error("TIP4P owner count grew, rebuild the evaluator");
-            std::fill_n(is_O_.begin(), n, 0);
-
-            for (int i = 0; i < n; ++i)
-            {
-                if (i < f.nlocal())
-                {
-                    auto owner = index.find(tag[i]);
-                    if (owner == index.end() || owner->second != i)
-                        throw std::runtime_error("TIP4P requires unique owned atom tags");
-                }
-                if (type[i] != type_O_)
-                    continue;
-                is_O_[i] = 1;
-                const TagInt t = tag[i];
-                if (t > std::numeric_limits<TagInt>::max() - 2)
-                    throw std::runtime_error("TIP4P oxygen tag must leave room for two hydrogens");
-                auto it1 = index.find(t + 1);
-                auto it2 = index.find(t + 2);
-                if (it1 == index.end() || it2 == index.end())
-                {
-                    throw std::runtime_error("TIP4P hydrogen missing for oxygen tag "
-                                             "(need consecutive tags t, t+1, t+2)");
-                }
-                const int iH1 = it1->second;
-                const int iH2 = it2->second;
-                if (iH1 >= n || iH2 >= n || type[iH1] != type_H_ || type[iH2] != type_H_)
-                {
-                    throw std::runtime_error("TIP4P hydrogen "
-                                             "has incorrect atom type");
-                }
-                h1_[i] = iH1;
-                h2_[i] = iH2;
-            }
-            revision_ = f.row_revision();
-        }
 
         for (int i = 0; i < n; ++i)
         {

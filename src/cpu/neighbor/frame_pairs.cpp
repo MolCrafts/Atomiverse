@@ -26,6 +26,8 @@ struct FramePairs::State
 
     NeighborList<>* provider = nullptr;
 
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
     State(const Frame& frame, double reach) : positions(frame.nlocal())
     {
         if (!(reach > 0))

@@ -178,3 +178,151 @@ def test_set_middle_evaluators_retains_both_borrowed_objects():
     del term
     gc.collect()
     assert (sys.getrefcount(intermediate), sys.getrefcount(model)) == before
+
+
+@needs("ATV_BUILD_HF")
+@pytest.mark.parametrize("image", ["wrapped", "whole", "partner", "both", 1, -1, 2, -2, 3, -3])
+def test_run_periodic_oniom(image):
+    # PySCF 2.15.1, neutral singlet RHF/STO-3G, MINAO, 100 cycles, 1e-11 Eh,
+    # conv_tol_grad=1e-8. Input in bohr from whole H, O and O + 0.709 (C - O).
+    # kernel() and -grad.kernel(), distributing the cap force to O and C.
+    # OpenMM 8.6.1.dev-b399af4 Reference, CutoffPeriodic on all six and on H,O.
+    # Dielectric 1, no exceptions, switch or tail. Match metal Coulomb constant
+    # by scaling charges. Add Kqiqj/rc - LJ(rc) per included pair to State energy.
+    # Total = high + real - model, including State forces with the same signs.
+    lattice = np.array([[16.0, 0, 0], [3.0, 17, 0], [-2.0, 2, 18]])
+    xyz = np.array(
+        [
+            [0.69, 0.76, 0.46],
+            [-0.15, 0.4, 0.12],
+            [-0.90, 1.43, -0.35],
+            [1.65, -1.55, 1.8],
+            [-2.3, -0.6, 0.8],
+            [6.0, 4.0, 2.0],
+        ]
+    )
+    if image == "wrapped":
+        xyz = ((xyz @ np.linalg.inv(lattice)) % 1) @ lattice
+    elif image == "partner":
+        xyz[2] += lattice[2]
+    elif image == "both":
+        xyz[1] -= lattice[1]
+        xyz[2] += lattice[0] + lattice[2]
+    elif image != "whole":
+        xyz[1] += np.sign(image) * lattice[abs(image) - 1]
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.from_lengths_tilts([16.0, 17.0, 18.0], [3.0, -2.0, 2.0])
+    atoms = molpy.Block()
+    for axis, column in zip("xyz", xyz.T, strict=True):
+        atoms.insert(axis, column.copy())
+    atoms.insert("tag", np.arange(1, 7, dtype=np.int32))
+    atoms.insert("atomic_number", np.array([1, 8, 6, 18, 18, 18], np.uint64))
+    atoms.insert("type_id", np.array([1, 2, 3, 4, 4, 4], np.uint64))
+    atoms.insert("qm", np.array([1, 1, 0, 0, 0, 0], np.uint64))
+    atoms.insert("charge", np.array([0.24, -0.41, 0.19, -0.15, 0.09, 0.04]))
+    frame["atoms"] = atoms
+    bonds = molpy.Block()
+    for key, value in {"atomi": 1, "atomj": 2, "type_id": 1}.items():
+        bonds.insert(key, np.array([value], np.uint64))
+    frame["bonds"] = bonds
+    coeff = atv.potentials.pair.LJTypeCoeff
+    lj = [coeff(1, 1, 0.006, 0.68), coeff(2, 2, 0.011, 0.92), coeff(3, 3, 0.009, 1.12), coeff(4, 4, 0.014, 1.45)]
+    rhf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=100)
+    rhf.set_convergence(1e-11, residual=1e-8)
+    term = atv.semiempirical.QmmmOniom(lj, 5.5, with_coulomb=True).set_evaluator(rhf)
+    driver = atv.Evaluate(units="metal").set_evaluator(term)
+    driver.set_neighbor(atv.neighbor.NeighborList(5.5, 0.3)).run(frame)
+    assert term.last_n_links() == 1
+    assert term.last_low_real_energy() == pytest.approx(-2.0187962751743926, rel=1e-8)
+    assert term.last_low_model_energy() == pytest.approx(-1.4600106023998118, rel=1e-8)
+    hartree = 27.211386245988
+    assert term.last_high_energy() / hartree == pytest.approx(-74.962189177245, abs=1e-8)
+    assert frame.meta["energy"] / hartree == pytest.approx(-74.98272417196092, abs=1e-8)
+    order = np.argsort(frame["atoms"]["tag"])
+    forces = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])[order]
+    forces /= hartree * 1.8897261245650618
+    expected = [
+        [0.00730076118009214, 0.021095885955659296, 0.0007571195133316464],
+        [-0.01217704349887632, -0.038435001389164045, -0.00010160495791219915],
+        [0.0038498284523522403, 0.017126067415299366, -0.0006469496200847808],
+        [0.00013832782292255236, 0.00025766865936836, 0.00009355663694707544],
+        [0.0008881260435078276, -0.00004462064116553295, -0.00010212157228143639],
+        [0, 0, 0],
+    ]
+    np.testing.assert_allclose(forces, expected, atol=1e-6, rtol=0)
+    np.testing.assert_allclose(forces[3:], expected[3:], atol=1e-14, rtol=1e-8)
+
+
+@needs("ATV_BUILD_MINIMIZER")
+def test_minimize_rejects_oniom_stress():
+    frame = hydrogen(np.ones(2, np.uint64))
+    frame.box = molpy.Box.cube(16.0)
+    term = coupling().set_evaluator(atv.semiempirical.AM1())
+    driver = atv.minimizer.Minimize(units="metal")
+    driver.set_evaluator(term)
+    driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+    driver.set_optimizer(atv.minimizer.LBFGS())
+    driver.add_criterion(atv.minimizer.StressConverged())
+    with pytest.raises(RuntimeError, match=r"QmmmOniom.*virial"):
+        driver.run(frame, 0)
+
+
+@needs("ATV_BUILD_MINIMIZER", "ATV_BUILD_HF")
+@pytest.mark.parametrize("n,lock_x", [(2, False), (5, False), (2, True)])
+def test_minimize_imports_both_oniom_masks(n, lock_x):
+    # Two H2 molecules, the first across the face, and an outer classical H.
+    # The two-site case retains exact cancellation of the middle layers.
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.cube(16.0)
+    atoms = molpy.Block()
+    atoms.insert("x", np.array([0.0, 15.22, 3.0, 2.22, 5.0][:n]))
+    for axis in "yz":
+        atoms.insert(axis, np.zeros(n))
+    for key in ("atomic_number", "type_id"):
+        atoms.insert(key, np.ones(n, np.uint64))
+    atoms.insert("tag", np.arange(1, n + 1, dtype=np.int32))
+    atoms.insert("qm", (np.arange(n) < 2).astype(np.uint64))
+    atoms.insert("qm_intermediate", (np.arange(n) < 4).astype(np.uint64))
+    frame["atoms"] = atoms
+    term = coupling().set_evaluator(atv.scf.RHF("STO-3G"))
+    driver = atv.minimizer.Minimize(units="metal").set_optimizer(atv.minimizer.LBFGS())
+    driver.set_evaluator(term)
+    term.set_middle_evaluators(atv.scf.RHF("STO-3G"), atv.scf.RHF("STO-3G"))
+    driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+    if lock_x:
+        axes = molpy.Block()
+        for key, value in {"tag": 1, "fixed_x": 1, "fixed_y": 0, "fixed_z": 0}.items():
+            axes.insert(key, np.array([value], np.int32))
+        frame["fixed_axes"] = axes
+    driver.run(frame, 1 if lock_x else 0)
+    assert term.last_high_energy() < 0
+    if n == 2:
+        assert frame.meta["energy"] == pytest.approx(term.last_high_energy(), abs=1e-10)
+    else:
+        # Six minimum-image pairs in the intermediate layer, LJ shifted at 6 Å.
+        r = np.array([0.78, 0.78, 2.22, 3.0, 3.0, 3.78])
+        s6 = (0.69 / r) ** 6
+        cut6 = (0.69 / 6) ** 6
+        expected = 4 * 0.016 * np.sum(s6**2 - s6 - (cut6**2 - cut6))
+        assert term.last_low_intermediate_energy() == pytest.approx(expected, rel=1e-8)
+    order = np.argsort(frame["atoms"]["tag"])
+    if lock_x:
+        x = frame["atoms"]["x"][order]
+        assert x[0] == 0.0
+        assert x[1] != 15.22
+    np.testing.assert_array_equal(frame["atoms"]["qm"][order], [1, 1, 0, 0, 0][:n])
+    np.testing.assert_array_equal(frame["atoms"]["qm_intermediate"][order], [1, 1, 1, 1, 0][:n])
+
+
+@needs("ATV_BUILD_MINIMIZER")
+def test_minimize_requires_oniom_charges():
+    term = coupling(True).set_evaluator(atv.semiempirical.AM1())
+    driver = atv.minimizer.Minimize(units="metal").set_optimizer(atv.minimizer.LBFGS())
+    driver.set_evaluator(term)
+    with pytest.raises(ValueError, match="only once"):
+        driver.set_evaluator(coupling())
+    driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+    with pytest.raises(RuntimeError, match="charge"):
+        driver.run(hydrogen(np.ones(2, np.uint64)), 0)

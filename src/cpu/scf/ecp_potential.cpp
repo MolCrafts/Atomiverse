@@ -1,5 +1,5 @@
 /// @file src/cpu/scf/ecp_potential.cpp
-/// @brief EcpPotential lookup constructor over the in-tree def2-ECP table.
+/// @brief EcpPotential lookup constructor over the in-tree ECP tables.
 
 #include "atomiverse/cpu/scf/ecp_potential.h"
 
@@ -7,6 +7,7 @@
 #include <string>
 
 #include "atomiverse/cpu/scf/basis_data/ecp_def2.h"
+#include "atomiverse/cpu/scf/basis_data/ecp_def2_mtzvp.h"
 
 namespace ATV::cpu::scf
 {
@@ -14,13 +15,14 @@ namespace ATV::cpu::scf
 namespace
 {
 
-/// IUPAC symbols indexed by Z, covering the basis_data tables (Z <= 86).
+/// IUPAC symbols indexed by Z, covering the basis_data tables (Z <= 103).
 constexpr const char* kSymbols[] = {
     "X",  "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si", "P",  "S",  "Cl",
     "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge", "As", "Se", "Br",
     "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd", "In", "Sn", "Sb", "Te", "I",
     "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd", "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu",
-    "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi", "Po", "At", "Rn"};
+    "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg", "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac",
+    "Th", "Pa", "U",  "Np", "Pu", "Am", "Cm", "Bk", "Cf", "Es", "Fm", "Md", "No", "Lr"};
 constexpr int kMaxSymbolZ = sizeof(kSymbols) / sizeof(kSymbols[0]) - 1;
 
 } // namespace
@@ -39,7 +41,10 @@ const std::vector<basis_data::AtomEcp>& EcpPotential::family_table(std::string_v
 {
     if (name == "def2-ECP")
         return basis_data::ecp_def2();
-    throw std::runtime_error("EcpPotential: unknown ECP family '" + std::string(name) + "'. Supported: def2-ECP");
+    if (name == "def2-ECP+Stuttgart-RSC")
+        return basis_data::ecp_def2_mtzvp();
+    throw std::runtime_error("EcpPotential: unknown ECP family '" + std::string(name) +
+                             "'. Supported: def2-ECP, def2-ECP+Stuttgart-RSC");
 }
 
 EcpPotential::EcpPotential(molrs::Element owner, std::string_view family) : element(owner), name(family)
@@ -60,7 +65,7 @@ EcpPotential::EcpPotential(molrs::Element owner, std::string_view family) : elem
             supported += " " + element_symbol(Z);
     }
     throw std::runtime_error("EcpPotential: no in-tree '" + std::string(name) + "' entry for Z=" + std::to_string(z) +
-                             " (all-electron element in this family). Supported:" + supported);
+                             ". Supported:" + supported);
 }
 
 } // namespace ATV::cpu::scf

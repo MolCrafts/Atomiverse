@@ -74,19 +74,21 @@ def test_run_rejects_inadequate_list(model):
         driver.run(_frame())
 
 
-def test_run_contained_neutral_screener(model):
-    frame = _frame(distance=0.7)
-    frame["atoms"].insert("type_id", np.array([0, 1], dtype=np.uint64))
-    frame["atoms"].insert("charge", np.array([1.0, 0.0]))
-    host_model = atv.potentials.GbObc1 if model is cuda.GbObc1 else atv.potentials.GbObc2
-    host = host_model([1.2, 2.4], [0.85, 0.92])
-    gpu = model([1.2, 2.4], [0.85, 0.92])
-    atv.single_point(frame, host)
-    expected = np.array(frame["atoms"]["fx"])
-    atv.single_point(frame, gpu, device="cuda")
-    # 1/B = 1/(rho - 0.09) - tanh(psi)/rho: each of the two terms rounds, and
-    # so do the reciprocal lengths of the descreening sum below them (five).
-    amplification = np.max(np.asarray(host.born_radii) / (np.array([1.2, 2.4]) - 0.09))
-    rtol = tolerance("cuda", 1e-9, (2 + 5) * amplification)
-    np.testing.assert_allclose(gpu.born_radii, host.born_radii, rtol=rtol)
-    np.testing.assert_allclose(frame["atoms"]["fx"], expected, rtol=rtol)
+if hasattr(_cpp._Evaluate, "set_neighbor"):
+
+    def test_run_contained_neutral_screener(model):
+        frame = _frame(distance=0.7)
+        frame["atoms"].insert("type_id", np.array([0, 1], dtype=np.uint64))
+        frame["atoms"].insert("charge", np.array([1.0, 0.0]))
+        host_model = atv.potentials.GbObc1 if model is cuda.GbObc1 else atv.potentials.GbObc2
+        host = host_model([1.2, 2.4], [0.85, 0.92])
+        gpu = model([1.2, 2.4], [0.85, 0.92])
+        atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(2, 0.5)).set_evaluator(host).run(frame)
+        expected = np.array(frame["atoms"]["fx"])
+        atv.single_point(frame, gpu, device="cuda")
+        # 1/B = 1/(rho - 0.09) - tanh(psi)/rho: each of the two terms rounds, and
+        # so do the reciprocal lengths of the descreening sum below them (five).
+        amplification = np.max(np.asarray(host.born_radii) / (np.array([1.2, 2.4]) - 0.09))
+        rtol = tolerance("cuda", 1e-9, (2 + 5) * amplification)
+        np.testing.assert_allclose(gpu.born_radii, host.born_radii, rtol=rtol)
+        np.testing.assert_allclose(frame["atoms"]["fx"], expected, rtol=rtol)

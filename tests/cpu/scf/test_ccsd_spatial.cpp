@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
 
+#include <array>
 #include <limits>
 #include <stdexcept>
 
@@ -63,6 +64,43 @@ TEST(CcsdSpatialCycle, UpdateContractsCC2SinglesAndDoubles)
     cycle.t1(0, 0) = 1.;
     cycle.update();
     EXPECT_DOUBLE_EQ(cycle.t1new(0, 0), 4. / cycle.eia(0, 0));
+}
+
+TEST(CcsdSpatialCycle, UpdateRemovesDoublesForAnEmptyPair)
+{
+    internal::IntegralWorkspace ints;
+    ints.ERI = xt::ones<double>({2, 2, 2, 2});
+    SlaterDeterminant det(xt::eye<double>(2), {-1, 1}, {1, 0}, 1);
+    // M = -1/4 gives occupation 1/16. With P = 0 the bare doubles
+    // numerator is projected out and canonical singles have zero driving term.
+    CcsdSpatialCycle cycle(ints.view(), det, 0., 0, false, 0, 0.1);
+    cycle.update();
+    EXPECT_DOUBLE_EQ(cycle.t2new(0, 0, 0, 0), 0.);
+    EXPECT_DOUBLE_EQ(cycle.projected_residual()[1], 0.);
+    EXPECT_DOUBLE_EQ(cycle.residual(), 0.);
+}
+
+TEST(CcsdSpatialCycle, UpdateKeepsTheFirstEquationNormAndReusesTheProposals)
+{
+    internal::IntegralWorkspace ints;
+    ints.ERI = xt::ones<double>({2, 2, 2, 2});
+    SlaterDeterminant det(xt::eye<double>(2), {-1, 1}, {1, 0}, 1);
+    CcsdSpatialCycle cycle(ints.view(), det, 0., 0, false, 0, 0.);
+    const auto* singles = cycle.t1new.data();
+    const auto* doubles = cycle.t2new.data();
+    // One pair, all ERIs unity. With t1 = 0 the T2 numerator is
+    // 1 - t² and D = -4. At MP2 (t = -1/4), |R2| = 1/16.
+    cycle.update();
+    constexpr std::array<double, 2> first{0., 1. / 16.};
+    EXPECT_EQ(cycle.first_residual(), first);
+    EXPECT_DOUBLE_EQ(cycle.residual(), 1. / 64.);
+    cycle.mix();
+    cycle.update();
+    EXPECT_EQ(cycle.t1new.data(), singles);
+    EXPECT_EQ(cycle.t2new.data(), doubles);
+    EXPECT_EQ(cycle.first_residual(), first);
+    constexpr double t = -15. / 64.;
+    EXPECT_DOUBLE_EQ(cycle.projected_residual()[1], 1. + 4. * t - t * t);
 }
 
 TEST(CcsdSpatialCycle, EnergyRejectsNonfiniteCorrelationBeforeCaching)

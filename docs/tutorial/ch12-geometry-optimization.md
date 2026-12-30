@@ -430,6 +430,75 @@ is re-taken from $x_k$ along the same direction. The $(s, y)$ history is
 updated only on accepted steps. `min_alpha` is the smallest Armijo multiplier
 tried, and `max_ls` caps the trials of one search.
 
+## Hold selected Cartesian components fixed
+
+Use `fixed_axes` when an atom should slide along a line or across a plane.
+For example, let the second bead relax along x while holding its y and z
+coordinates fixed. The first bead is a whole-atom anchor.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(32)
+atoms = molpy.Block()
+for key, values in {"x": [1.0, 3.0], "y": [2.0, 6.0], "z": [3.0, 3.0], "mass": [1.0, 1.0]}.items():
+    atoms.insert(key, np.array(values))
+atoms.insert("tag", np.array([41, 7], dtype=np.int32))
+atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in {"atomi": 0, "atomj": 1, "type_id": 0}.items():
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+axes = molpy.Block()
+for key, value in {"tag": 7, "fixed_x": 0, "fixed_y": 1, "fixed_z": 1}.items():
+    axes.insert(key, np.array([value], dtype=np.int32))
+frame["fixed_axes"] = axes
+
+opt = atv.minimizer.Minimize(device="cpu", units="lj")
+opt.set_optimizer(atv.minimizer.SteepestDescent(0.25, device="cpu"))
+opt.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
+opt.add_criterion(atv.minimizer.ForceConverged(1e-10, 1e-10, 1e-10, 1e-10, 1e-12))
+assert opt.run(frame, 1000).converged
+assert abs(frame["atoms"]["x"][1] - 1) < 1e-8
+assert abs(frame["atoms"]["fy"][1] + 4) < 1e-8
+```
+
+The spring pulls the second bead down with force −4. An external support
+must exert +4 to keep it there. The Frame reports the spring force.
+Only the free components enter the search and convergence test.
+
+With locked coordinates, the spring energy can stay large even when the
+remaining motion changes it by less than one floating-point increment.
+The default CG search uses the slopes at the start and at a trial point
+to estimate where the slope vanishes. For a quadratic energy this gives
+the line minimum. CG checks the proposed step against the displacement
+cap and the usual Wolfe conditions. A measured energy rise still fails
+the decrease test.
+
+Supply all four scalar int32 columns. A 1 locks a component. A 0 leaves it
+free unless `atoms.fixed` locks the whole atom. Use unique `atoms.tag`
+values and list each selected tag once, in any order. Unlisted atoms
+keep just their whole-atom settings. Bond endpoints still use row indices.
+
+Use a single rank, matching Frame and run units, and fixed-cell CG,
+L-BFGS, FIRE or steepest descent. Steepest descent needs positive finite
+masses on partially mobile atoms. For partial locks use an orthorhombic
+box whenever steepest descent or a neighbor list wraps positions.
+
+With a neighbor list, wrapping must leave every locked coordinate
+unchanged bit for bit, including all three coordinates of an atom held
+by `atoms.fixed`. The driver checks this even for zero iterations.
+Use `+0.0` on a periodic lower face at zero because wrapping can turn
+`-0.0` into `+0.0`.
+
+Omit `fixed_axes` for cell relaxation, internal coordinates, distance
+projection, hopping and MPI launcher runs.
+
 ## Relax a bond with a fixed anchor
 
 `InternalCoordinates` uses the bonds, angles and proper torsions in the
@@ -741,8 +810,47 @@ minima enter history.
 
 Start near a candidate transition state. The dimer samples forces on either
 side of the current geometry, rotates toward a direction of low curvature
-and reverses the force along that direction. This example searches the
-surface \(V=(x^2-y^2)/2\) from (0.35, 0.25) Å. Build with
+and reverses the force along that direction. The search is local. Different starting
+geometries and initial modes can lead to different saddles. Check the
+vibrational modes independently if you need to establish the saddle order.
+
+Here the surface \(V=(x^2-y^2)/2\) has an unstable direction along \(y\).
+Start at (0.35, 0.25, 0) Å. In Python the evaluator receives a private copy
+of the Frame at each midpoint and endpoint. Fill its energy and all three
+physical force columns, including the zero force along \(z\).
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+
+def ridge(point):
+    atoms = point["atoms"]
+    x, y = atoms["x"], atoms["y"]
+    point.meta["energy"] = float(0.5 * (x[0] ** 2 - y[0] ** 2))
+    atoms["fx"] = -x
+    atoms["fy"] = y.copy()
+    atoms["fz"] = np.zeros_like(x)
+
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for axis, value in zip("xyz", [0.35, 0.25, 0.0]):
+    atoms.insert(axis, np.array([value]))
+frame["atoms"] = atoms
+search = atv.path.Dimer(delta=0.01, dR=0.03, max_rotations=12, f_tol=0.02, seed=42)
+search.set_evaluator(ridge)
+iterations = search.run(frame, max_iter=300)
+assert search.converged and search.stop_reason == "dimer_saddle"
+print(iterations, frame.meta["energy"], search.max_force)
+```
+
+Read the final midpoint from `frame` even if the iteration limit was reached.
+The [Dimer API](../api/dynamics.md#dimer-saddle-search) describes the two
+force tests and how to restart. For the same calculation in C++, build with
 `ATV_BUILD_PATH=ON` and link against `atomiverse`.
 
 ```cpp
@@ -806,6 +914,55 @@ The iteration count includes the accepting midpoint. Check `converged()`
 even if the count equals the budget. The returned Frame holds the physical
 midpoint energy and forces, including after a final translation. Calling
 `run` again starts from that geometry with a fresh initial mode.
+
+### Fixing Cartesian coordinates in a dimer search
+
+On the surface \(V=-x^2+y^2-3z^2+3z\), the most negative curvature
+is along \(z\). Fixing \(z=0\) leaves just one unstable direction,
+\(x\). The search rotates and translates in the free plane. The evaluator
+still sees every coordinate and returns all three forces.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([7], dtype=np.int32))
+for key, value in zip("xyz", (0.15, 0.20, 0.0), strict=True):
+    atoms.insert(key, np.array([value]))
+frame["atoms"] = atoms
+
+mask = molpy.Block()
+for key, value in zip(("tag", "fixed_x", "fixed_y", "fixed_z"), (7, 0, 0, 1), strict=True):
+    mask.insert(key, np.array([value], dtype=np.int32))
+frame["fixed_axes"] = mask
+
+
+def ridge(image):
+    sites = image["atoms"]
+    x, y, z = (sites[k] for k in "xyz")
+    assert z[0] == 0
+    image.meta["energy"] = float((-x * x + y * y - 3 * z * z + 3 * z)[0])
+    sites["fx"] = 2 * x
+    sites["fy"] = -2 * y
+    sites["fz"] = 6 * z - 3
+
+
+search = atv.path.Dimer(seed=42, rot_tol=1e-10, f_tol=1e-10)
+search.set_evaluator(ridge)
+iterations = search.run(frame, max_iter=20)
+assert search.converged and search.max_force < 1e-10
+assert frame["atoms"]["fz"][0] == -3.0
+```
+
+The midpoint reaches the origin. The force of −3 eV/Å along the locked
+axis remains on the Frame. A support would have to supply +3 eV/Å.
+To hold an entire atom, set its entry in the int32 `atoms.fixed` column
+to 1. The [Dimer API](../api/dynamics.md#dimer-saddle-search) describes
+how the masks combine and which norms control convergence.
 
 ## Finding a minimum-energy crossing
 

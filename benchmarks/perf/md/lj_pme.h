@@ -9,11 +9,10 @@ namespace atv_perf
 {
 using namespace ATV;
 
-ATV_PERF_CASE(s, {lj_pme_backend == Backend::cpu ? "md.lj-pme-cpu" : "md.lj-pme-cuda",
-                  lj_pme_backend,
-                  Scope::steady_loop,
-                  "Binary LJ-PME with energy and virial on a 96^3 mesh",
-                  {"arithmetic"}})
+ATV_PERF_CASE(s, {lj_pme_backend == Backend::cpu ? "md.lj-pme-cpu" : "md.lj-pme-cuda", lj_pme_backend,
+                  Scope::steady_loop, "Binary LJ-PME with energy and virial on a 96^3 mesh",
+                  lj_pme_backend == Backend::cpu ? std::vector<std::string>{"arithmetic", "tilted"}
+                                                 : std::vector<std::string>{"arithmetic"}})
 {
     const int side = s.size(37);
     if (side < 8 || side > 1290)
@@ -22,7 +21,17 @@ ATV_PERF_CASE(s, {lj_pme_backend == Backend::cpu ? "md.lj-pme-cpu" : "md.lj-pme-
     const BigInt steps = s.steps(10);
     const double spacing = std::cbrt(1.0 / .8);
     cpu::Frame frame(n);
-    frame.box = cpu::Box::cubic(side * spacing);
+    const double length = side * spacing;
+    frame.box = cpu::Box::cubic(length);
+    const bool tilted = s.variant() == "tilted";
+    if (tilted)
+    {
+        auto cell = frame.box.cell();
+        cell(0, 1) = .14 * length;
+        cell(0, 2) = -.08 * length;
+        cell(1, 2) = .06 * length;
+        frame.box.set_cell(cell);
+    }
     std::mt19937 rng(42);
     std::uniform_real_distribution<double> jitter(-.05, .05);
     for (int i = 0; i < n; ++i)
@@ -34,6 +43,14 @@ ATV_PERF_CASE(s, {lj_pme_backend == Backend::cpu ? "md.lj-pme-cpu" : "md.lj-pme-
         frame.span(kAtom_x)[i] = (i % side + .5) * spacing + jitter(rng);
         frame.span(kAtom_y)[i] = (i / side % side + .5) * spacing + jitter(rng);
         frame.span(kAtom_z)[i] = (layer + .5) * spacing + jitter(rng);
+        if (tilted)
+        {
+            const Vec3 r{frame.span(kAtom_x)[i], frame.span(kAtom_y)[i], frame.span(kAtom_z)[i]};
+            const auto position = frame.box.to_cartesian(r / length);
+            frame.span(kAtom_x)[i] = position[0];
+            frame.span(kAtom_y)[i] = position[1];
+            frame.span(kAtom_z)[i] = position[2];
+        }
         frame.span(kAtom_vx)[i] = frame.span(kAtom_vy)[i] = frame.span(kAtom_vz)[i] = 0;
     }
     backend::md::MD md;

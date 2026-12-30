@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -25,11 +26,13 @@
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cpu/vibration/hessian.h"
 #include "atomiverse/cpu/vibration/hessian_accumulator.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
+#include "support/model_surfaces.h"
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
@@ -291,6 +294,64 @@ TEST(Hessian, RunPreservesInputAcrossFailureAndRetry)
     }
 }
 
+TEST(Hessian, RunPartialDisplacesOnlyFreeAxesAndPreservesCallerOnFailure)
+{
+    using namespace ATV;
+    auto frame = atom_at_origin();
+    frame.span(kAtom_y)[0] = 3;
+    frame.span(kAtom_fx)[0] = 7;
+    frame.meta.get(kEnergy) = 42;
+    frame.blocks.emplace("fixed_axes", cpu::Block(1));
+    const auto& columns = cpu::internal::axis_columns;
+    for (auto key : columns)
+        frame.block("fixed_axes").insert(key.key, {.dtype = ColDType::Int});
+    for (int i = 0; i < 4; ++i)
+        frame.span(columns[i])[0] = static_cast<int>(i == 0 || i == 2);
+
+    int calls = 0;
+    bool fail = true;
+    atv_test::FrameFunction record{[&](cpu::Frame& f) {
+        const double shift = calls % 2 == 0 ? 0.001 : -0.001;
+        EXPECT_EQ(f.span(kAtom_y)[0], 3);
+        EXPECT_EQ(f.span(kAtom_x)[0], static_cast<StorageReal>(calls < 2 ? shift : 0));
+        EXPECT_EQ(f.span(kAtom_z)[0], static_cast<StorageReal>(calls >= 2 && calls < 4 ? shift : 0));
+        EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+        EXPECT_EQ(f.span(kAtom_fy)[0], 0);
+        EXPECT_EQ(f.span(kAtom_fz)[0], 0);
+        EXPECT_EQ(f.meta.get(kEnergy), 0);
+        ++calls;
+        f.span(kAtom_fx)[0] -= kSpring * f.span(kAtom_x)[0];
+        f.span(kAtom_fy)[0] += 17;
+        f.span(kAtom_fz)[0] -= 2 * kSpring * f.span(kAtom_z)[0];
+        f.meta.get(kEnergy) += 1;
+        if (fail)
+            throw std::runtime_error("force evaluation failed");
+    }};
+    cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
+    driver.set_evaluator_ref(record);
+    auto check_input = [&] {
+        EXPECT_EQ(frame.span(kAtom_x)[0], 0);
+        EXPECT_EQ(frame.span(kAtom_y)[0], 3);
+        EXPECT_EQ(frame.span(kAtom_z)[0], 0);
+        EXPECT_EQ(frame.span(kAtom_fx)[0], 7);
+        EXPECT_EQ(frame.meta.get(kEnergy), 42);
+        EXPECT_FALSE(units::has_frame_units(frame));
+    };
+    EXPECT_THROW(driver.run_partial(frame), std::runtime_error);
+    EXPECT_EQ(calls, 1);
+    check_input();
+    fail = false;
+    calls = 0;
+    auto result = driver.run_partial(frame);
+    EXPECT_EQ(calls, 5);
+    check_input();
+    EXPECT_EQ(result.mobile_coordinates, (std::vector<std::size_t>{0, 2}));
+    EXPECT_NEAR(result.hessian(0, 0), kSpring, kSpring * 1e-8);
+    EXPECT_NEAR(result.hessian(1, 1), 2 * kSpring, 2 * kSpring * 1e-8);
+    EXPECT_EQ(result.normal_modes(1, 0), 0);
+    EXPECT_EQ(result.normal_modes(1, 1), 0);
+}
+
 TEST(Hessian, RunRejectsEmptyFrame)
 {
     ATV::cpu::Frame frame(0);
@@ -298,6 +359,21 @@ TEST(Hessian, RunRejectsEmptyFrame)
     driver.on(ATV::vib::Phase::force).add(AccumulatingHarmonic{kSpring});
     driver.build();
     EXPECT_THROW(driver.run(frame), std::invalid_argument);
+}
+
+TEST(Hessian, RunFromCartesianRejectsInvalidCurvature)
+{
+    ATV::cpu::Frame frame(1);
+    frame.span(ATV::kAtom_atomic_number)[0] = 6;
+    ATV::cpu::vib::Hessian driver;
+    xt::xtensor<double, 2> h = xt::zeros<double>({3, 3});
+    h(0, 2) = 1;
+    EXPECT_THROW(driver.run_from_cartesian(frame, h), std::invalid_argument);
+    h(2, 0) = h(0, 2) = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(driver.run_from_cartesian(frame, h), std::invalid_argument);
+    h(2, 0) = h(0, 2) = 0;
+    h(2, 2) = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(driver.run_from_cartesian(frame, h), std::invalid_argument);
 }
 
 TEST(Hessian, RunFromCartesianResolvesSoftModesBesideStiffStretch)
@@ -330,6 +406,25 @@ TEST(Hessian, RunFromCartesianResolvesSoftModesBesideStiffStretch)
         EXPECT_NEAR(result.frequencies(0), soft, soft * 1e-9);
         EXPECT_NEAR(result.frequencies(1), soft * std::sqrt(1 + extra * 7 / 12), soft * 1e-9);
     }
+}
+
+TEST(Hessian, RunFromCartesianSnapshotsProjectionMassesInAtomOrder)
+{
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(50);
+    frame.span(kAtom_x)[1] = 1;
+    frame.span(kAtom_atomic_number)[0] = 8;
+    frame.span(kAtom_atomic_number)[1] = 1;
+    cpu::vib::Hessian driver;
+    const xt::xtensor<double, 2> flat = xt::zeros<double>({6, 6});
+    const auto first = driver.run_from_cartesian(frame, flat);
+    frame.span(kAtom_atomic_number)[0] = 6;
+    const auto second = driver.run_from_cartesian(frame, flat);
+    // IUPAC 2013 conventional atomic weights, in amu.
+    EXPECT_EQ(first.mass_amu, (std::vector<double>{15.999, 1.008}));
+    EXPECT_EQ(second.mass_amu, (std::vector<double>{12.011, 1.008}));
+    EXPECT_EQ(driver.last_result().mass_amu, second.mass_amu);
 }
 
 TEST(Hessian, RunFromCartesianRetainsObliqueDimerStretch)

@@ -5,18 +5,38 @@
 #include "atomiverse/cpu/linalg/matrix.h"
 #include <cstddef>
 #include <deque>
+#include <span>
 #include <utility>
 #include <vector>
 
 namespace ATV::cpu::linalg::internal
 {
 
+/// Bordered Gram solve with reusable LAPACK storage, including the
+/// divide-and-conquer fallback for clustered near-zero eigenvalues.
+class CdiisWorkspace
+{
+  public:
+    explicit CdiisWorkspace(std::size_t depth);
+    /// Scale only the leading count-by-count Gram block. The result lasts until the next solve.
+    std::span<const double> solve(const RealMatrix& gram, std::size_t count, double scale = 1.);
+    [[nodiscard]] std::span<const double> spectrum() const { return spectrum_; }
+    [[nodiscard]] bool projected() const { return projected_; }
+
+  private:
+    std::vector<double> h_, a_, v_, spectrum_, rhs_, work_;
+    std::vector<int> support_, iwork_;
+    bool projected_ = false;
+};
+
 /// @brief Gaussian CDIIS coefficient policy; other Pulay callers are unchanged.
 /// @param gram Physical-slot residual Gram matrix.
 /// @param eigenvalues Optional bordered-system spectrum output.
 /// @param projected Optional output: true when any abs(eigenvalue)<1e-14.
+/// @param scale Uniform factor for the Gram block only.
 /// @return Physical-slot coefficients, without renormalization.
-RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* eigenvalues = nullptr, bool* projected = nullptr);
+RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* eigenvalues = nullptr, bool* projected = nullptr,
+                              double scale = 1.);
 
 /// @brief Joint-spin Fock extrapolation with a rule for singular subspaces.
 class DIISMixer
@@ -31,7 +51,8 @@ class DIISMixer
     /// @param max_vectors History depth, positive.
     /// @param rollback Retained bookkeeping entries at capacity; 0 disables.
     /// @param damp CDIIS Fock-history damping; errors always remain physical.
-    DIISMixer(int max_vectors, int rollback, double damp);
+    /// @param max_gram_scale Maximum uniform rescaling of small Gram matrices, at least one.
+    DIISMixer(int max_vectors, int rollback, double damp, double max_gram_scale = 1.);
 
     /// @brief Build A^T-A with A=X^T S P F X (or S P F without X).
     /// @param F Unshifted physical AO Fock, Hartree, n by n.
@@ -111,6 +132,7 @@ class DIISMixer
     std::deque<RealMatrix> legacy_fa_, legacy_fb_, legacy_ea_, legacy_eb_;
     int max_vectors_, rollback_;
     double damp_;
+    double max_gram_scale_;
     double relative_shift_ = 0.;
     int head_ = 0, count_ = 0, channels_ = 0;
     std::vector<int> slots_;

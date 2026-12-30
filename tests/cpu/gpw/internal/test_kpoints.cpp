@@ -40,6 +40,7 @@ using ATV::cpu::gpw::internal::KDiis;
 using ATV::cpu::gpw::internal::KOrth;
 using ATV::cpu::gpw::internal::KpointBasisGrid;
 using ATV::cpu::gpw::internal::natural_orbitals_k;
+using ATV::cpu::gpw::internal::SpinMatrices;
 
 namespace thr = atv_test::gpw;
 
@@ -416,6 +417,27 @@ TEST(Kpoints, CollocateDensityKMatchesDenseAlgebraAtOneAndEightThreads)
     }
 }
 
+TEST(Kpoints, CollocateDensityKCountsCrossTermsAcrossRealAndImaginaryBlocks)
+{
+    // P = c c^H with c = (1, ..., 1, i). The last basis value is 1+2i,
+    // so chi^T c = 66(1+i) + i(1+2i) = 64+67i.
+    constexpr int nb = 67;
+    KpointBasisGrid grid;
+    grid.nb = nb;
+    grid.npts = 1;
+    grid.chi = {std::vector<Cplx>(nb, Cplx(1, 1))};
+    grid.chi[0].back() = Cplx(1, 2);
+    CplxMatrix P = xt::ones<Cplx>({nb, nb});
+    for (int u = 0; u < nb - 1; ++u)
+    {
+        P(u, nb - 1) = Cplx(0, -1);
+        P(nb - 1, u) = Cplx(0, 1);
+    }
+    std::vector<double> rho(1);
+    collocate_density_k(grid, 0, P, 1.0, rho);
+    EXPECT_DOUBLE_EQ(rho[0], 64 * 64 + 67 * 67);
+}
+
 TEST(Kpoints, IntegratePotentialKMatchesDenseAlgebraAtOneAndEightThreads)
 {
     const thr::WidthRestorer restorer;
@@ -430,6 +452,58 @@ TEST(Kpoints, IntegratePotentialKMatchesDenseAlgebraAtOneAndEightThreads)
         {
             EXPECT_NEAR(std::abs(V_one(u, t) - c.expected_V(u, t)), 0.0, 2e-14);
             EXPECT_EQ(V_one(u, t), V_eight(u, t));
+        }
+    }
+}
+
+TEST(Kpoints, CollocateDensityKCouplesDisjointRealAndImaginarySupport)
+{
+    KpointBasisGrid grid;
+    grid.nb = 2;
+    grid.npts = 1;
+    grid.chi = {{Cplx(1), Cplx(0, 2)}};
+    const CplxMatrix P = {{Cplx(3), Cplx(0, 1)}, {Cplx(0, -1), Cplx(2)}};
+    std::vector<double> rho(1);
+    collocate_density_k(grid, 0, P, 1.0, rho);
+    // (1, 2i) P (1, -2i)^T = 3 + 8 + 2 + 2.
+    EXPECT_DOUBLE_EQ(rho[0], 15.0);
+}
+
+TEST(Kpoints, IntegratePotentialKCouplesDisjointRealAndImaginarySupport)
+{
+    KpointBasisGrid grid;
+    grid.nb = 2;
+    grid.npts = 1;
+    grid.weight = 0.5;
+    grid.chi = {{Cplx(1), Cplx(0, 2)}};
+    const auto V = integrate_potential_k(grid, 0, {-2.0});
+    // Minus the outer product (1, -2i)^T (1, 2i).
+    EXPECT_EQ(V(0, 0), Cplx(-1));
+    EXPECT_EQ(V(0, 1), Cplx(0, -2));
+    EXPECT_EQ(V(1, 0), Cplx(0, 2));
+    EXPECT_EQ(V(1, 1), Cplx(-4));
+}
+
+TEST(Kpoints, IntegratePotentialKCombinesOverlappingSupportsAcrossBlocks)
+{
+    KpointBasisGrid grid;
+    grid.nb = 71;
+    grid.npts = 2;
+    grid.weight = 0.5;
+    grid.chi.resize(1);
+    for (int u = 0; u < grid.nb; ++u)
+        grid.chi[0].emplace_back(u % 3, u % 5);
+    for (int u = 0; u < grid.nb; ++u)
+        grid.chi[0].emplace_back(u % 3, -(u % 5));
+
+    // The two rows are conjugates. Weights 2 and -1 give Re(a* b) + 3i Im(a* b).
+    const auto V = integrate_potential_k(grid, 0, {4.0, -2.0});
+    for (int u = 0; u < grid.nb; ++u)
+    {
+        for (int v = 0; v < grid.nb; ++v)
+        {
+            const auto product = std::conj(grid.chi[0][u]) * grid.chi[0][v];
+            EXPECT_EQ(V(u, v), Cplx(product.real(), 3 * product.imag()));
         }
     }
 }
@@ -475,6 +549,76 @@ TEST(Kpoints, IntegratePotentialKKeepsTinySupportAndExactZeros)
         EXPECT_EQ(x, Cplx(0));
 }
 
+namespace
+{
+// Unit spacing and exp(-40) < 1e-12 leave just two points on the partial tile.
+// The image at z = -1 contributes at z = 6. The factor exp(10) cancels
+// exp(-40 * 0.5^2) at y = 4 and 5. At k_z = 1/4 the rows are (i,2) and (i,0).
+constexpr long edge = (4 * 6 + 4) * 7 + 6;
+constexpr long corner = (4 * 6 + 5) * 7 + 6;
+
+KpointBasisGrid partial_tile_grid()
+{
+    using namespace ATV::cpu::gpw::internal;
+    const ATV::cpu::gpw::UniformGrid grid{{5, 6, 7}, {5, 6, 7}};
+    const GridPrimitive image{40, {4, 4.5, -1}, {}, std::exp(10.0)};
+    const GridPrimitive home{40, {4, 4, 6}, {}, 2};
+    const std::vector<KPoint> ks = {{{0, 0, 0.25}, 0.5}, {{0, 0, -0.5}, 0.5}};
+    return build_kpoint_basis_grid(grid, {{image}, {home}, {}}, ks, 1e-12, BlochLayout::panels);
+}
+} // namespace
+
+TEST(KpointBasisGrid, UnpackRestoresImagePhaseAtPartialTileCorner)
+{
+    const auto table = partial_tile_grid();
+    ASSERT_TRUE(table.chi.empty());
+    for (std::size_t k = 0; k < 2; ++k)
+    {
+        const auto values = table.unpack(k);
+        ASSERT_EQ(values.size(), 630u);
+        const Cplx phase = k == 0 ? Cplx(0, 1) : Cplx(-1);
+        for (long g = 0; g < table.npts; ++g)
+        {
+            EXPECT_NEAR(std::abs(values[3 * g] - (g == edge || g == corner ? phase : Cplx{})), 0, 1e-15);
+            EXPECT_EQ(values[3 * g + 1], g == edge ? Cplx(2) : Cplx{});
+            EXPECT_EQ(values[3 * g + 2], Cplx{});
+        }
+    }
+}
+
+TEST(Kpoints, CollocateDensityKScattersPartialTileToGrid)
+{
+    const auto table = partial_tile_grid();
+    CplxMatrix P = xt::eye<Cplx>(3);
+    P(0, 1) = Cplx(0, -0.5);
+    P(1, 0) = std::conj(P(0, 1));
+    std::vector<double> rho(table.npts, 0.25);
+    collocate_density_k(table, 0, P, 0.5, rho);
+    // Half the quadratic form is (1 + 4 + 2) / 2 at the edge and 1/2 at the corner.
+    for (long g = 0; g < table.npts; ++g)
+        EXPECT_NEAR(rho[g], 0.25 + (g == edge ? 3.5 : g == corner ? 0.5 : 0.0), 1e-15) << "grid point " << g;
+}
+
+TEST(Kpoints, IntegratePotentialKGathersPartialTileFromGrid)
+{
+    const auto table = partial_tile_grid();
+    std::vector<double> potential(table.npts, 1.0);
+    potential[edge] = -2;
+    potential[corner] = 3;
+    const auto V = integrate_potential_k(table, 0, potential);
+    // Unit volume per point gives -2 conj(i,2)^T (i,2) + 3 conj(i,0)^T (i,0).
+    CplxMatrix expected = xt::zeros<Cplx>({3, 3});
+    expected(0, 0) = 1;
+    expected(0, 1) = Cplx(0, 4);
+    expected(1, 0) = Cplx(0, -4);
+    expected(1, 1) = -8;
+    for (int u = 0; u < table.nb; ++u)
+    {
+        for (int v = 0; v < table.nb; ++v)
+            EXPECT_NEAR(std::abs(V(u, v) - expected(u, v)), 0, 1e-15) << u << "," << v;
+    }
+}
+
 // The multi-k KS block (the GW / k-point path) on a real Bloch basis grid,
 // bitwise at every width.
 TEST(Kpoints, IntegratePotentialKIsThreadIndependent)
@@ -488,21 +632,26 @@ TEST(Kpoints, IntegratePotentialKIsThreadIndependent)
     kpts[0].weight = 1.0;
     const std::vector<double> V_r = thr::pseudo_field(grid);
 
-    const KpointBasisGrid kbg = ATV::cpu::gpw::internal::build_kpoint_basis_grid(grid, basis, kpts, 1e-10);
-    const CplxMatrix ref = integrate_potential_k(kbg, 0, V_r);
-
-    for (int w : thr::kWidths)
+    using ATV::cpu::gpw::internal::BlochLayout;
+    const thr::WidthRestorer restore;
+    for (auto layout : {BlochLayout::dense, BlochLayout::panels})
     {
-        thr::set_width(w);
-        const CplxMatrix got = integrate_potential_k(kbg, 0, V_r);
-        ASSERT_EQ(got.shape(0), ref.shape(0)) << "thread count " << w;
-        for (std::size_t u = 0; u < ref.shape(0); ++u)
+        thr::set_width(1);
+        const KpointBasisGrid kbg = ATV::cpu::gpw::internal::build_kpoint_basis_grid(grid, basis, kpts, 1e-10, layout);
+        const CplxMatrix ref = integrate_potential_k(kbg, 0, V_r);
+
+        for (int w : thr::kWidths)
         {
-            for (std::size_t t = 0; t < ref.shape(1); ++t)
-                ASSERT_EQ(got(u, t), ref(u, t)) << "thread count " << w << " at (" << u << "," << t << ")";
+            thr::set_width(w);
+            const CplxMatrix got = integrate_potential_k(kbg, 0, V_r);
+            ASSERT_EQ(got.shape(0), ref.shape(0)) << "thread count " << w;
+            for (std::size_t u = 0; u < ref.shape(0); ++u)
+            {
+                for (std::size_t t = 0; t < ref.shape(1); ++t)
+                    ASSERT_EQ(got(u, t), ref(u, t)) << "thread count " << w << " at (" << u << "," << t << ")";
+            }
         }
     }
-    thr::set_width(1);
 }
 
 TEST(KOrth, ConstructorRejectsEmptyRetainedSubspace)
@@ -578,8 +727,8 @@ TEST(Kpoints, NaturalOrbitalsKRecoverDensityInNonOrthogonalBasis)
 
 TEST(KDiis, ConstructorRejectsNonPositiveHistoryDepth)
 {
-    EXPECT_THROW((KDiis(0, {1.0})), std::invalid_argument);
-    EXPECT_THROW((KDiis(-1, {1.0})), std::invalid_argument);
+    EXPECT_THROW((KDiis(0, {1.0}, {}, {})), std::invalid_argument);
+    EXPECT_THROW((KDiis(-1, {1.0}, {}, {})), std::invalid_argument);
 }
 
 // The cross-owner residual reduction runs only through the explicit reducer,
@@ -587,26 +736,29 @@ TEST(KDiis, ConstructorRejectsNonPositiveHistoryDepth)
 TEST(KDiis, StepReducesResidualBlockThroughExplicitReducer)
 {
     int reductions = 0;
-    KDiis local(2, {1.0});
-    KDiis distributed(2, {1.0}, [&](double* block, int count) {
+    const CplxMatrix h1 = {{1.0, 0.0}, {0.0, 2.0}};
+    const CplxMatrix h2 = {{3.0, 0.0}, {0.0, 4.0}};
+    const CplxMatrix e1 = {{2.0, 0.0}, {0.0, 0.0}};
+    const CplxMatrix e2 = {{0.0, 0.0}, {0.0, 1.0}};
+    SpinMatrices a{{h1}};
+    SpinMatrices b = a;
+    KDiis local(2, {1.0}, a, {{e1}});
+    KDiis distributed(2, {1.0}, b, {{e1}}, [&](double* block, int count) {
         ++reductions;
         ASSERT_EQ(count, 4); // residual block only, no constraint row
         EXPECT_DOUBLE_EQ(block[0], 4.0);
         EXPECT_DOUBLE_EQ(block[3], 1.0);
         block[3] += 3.0; // another owner's independent residual contribution
     });
-    const CplxMatrix h1 = {{1.0, 0.0}, {0.0, 2.0}};
-    const CplxMatrix h2 = {{3.0, 0.0}, {0.0, 4.0}};
-    const CplxMatrix e1 = {{2.0, 0.0}, {0.0, 0.0}};
-    const CplxMatrix e2 = {{0.0, 0.0}, {0.0, 1.0}};
-    local.step({h1}, {e1});
-    distributed.step({h1}, {e1});
+    local.step(a, {{e1}});
+    distributed.step(b, {{e1}});
     EXPECT_EQ(reductions, 0);
-    const auto a = local.step({h2}, {e2});
-    const auto b = distributed.step({h2}, {e2});
+    a[0][0] = b[0][0] = h2;
+    local.step(a, {{e2}});
+    distributed.step(b, {{e2}});
     EXPECT_EQ(reductions, 1);
-    EXPECT_NEAR(a[0](0, 0).real(), 2.6, 1e-14);
-    EXPECT_NEAR(b[0](0, 0).real(), 2.0, 1e-14);
+    EXPECT_NEAR(a[0][0](0, 0).real(), 2.6, 1e-14);
+    EXPECT_NEAR(b[0][0](0, 0).real(), 2.0, 1e-14);
 }
 
 TEST(KDiis, StepKeepsResidualMetricNonnegativeForSignedWeights)
@@ -614,13 +766,64 @@ TEST(KDiis, StepKeepsResidualMetricNonnegativeForSignedWeights)
     const CplxMatrix zero = xt::zeros<std::complex<double>>({1, 1});
     const CplxMatrix one = xt::ones<std::complex<double>>({1, 1});
     const CplxMatrix four = 4.0 * one;
-    KDiis diis(2, {-0.5, 1.5});
+    SpinMatrices mixed{{zero, zero}};
+    KDiis diis(2, {-0.5, 1.5}, mixed, mixed);
 
     // Minimize 0.5 c1² + 1.5 c2² with c1+c2=1: c2=1/4.
-    diis.step({zero, zero}, {one, zero});
-    const auto mixed = diis.step({four, four}, {zero, one});
-    for (const auto& h : mixed)
+    diis.step(mixed, {{one, zero}});
+    mixed = {{four, four}};
+    diis.step(mixed, {{zero, one}});
+    for (const auto& h : mixed[0])
         EXPECT_NEAR(h(0, 0).real(), 1.0, 1e-14);
+}
+
+TEST(KDiis, StepExtrapolatesSmallIndependentResiduals)
+{
+    // Orthogonal residuals minimize 1e-20 (4 c1² + c2²) at (1/5, 4/5)
+    // subject to c1 + c2 = 1, even below the absolute scale of roundoff.
+    const CplxMatrix h1 = xt::eye<Cplx>(2);
+    const CplxMatrix h2 = 6.0 * h1;
+    const CplxMatrix e1 = {{2e-10, 0.0}, {0.0, 0.0}};
+    const CplxMatrix e2 = {{0.0, 0.0}, {0.0, 1e-10}};
+    SpinMatrices mixed{{h1}};
+    KDiis diis(2, {1.0}, mixed, {{e1}});
+    diis.step(mixed, {{e1}});
+    mixed[0][0] = h2;
+    diis.step(mixed, {{e2}});
+    EXPECT_NEAR(mixed[0][0](0, 0).real(), 5.0, 1e-14);
+}
+
+TEST(KDiis, StepSharesSmallResidualPivotAndFallbackAcrossSpins)
+{
+    // In units of 1e-10 the two spin errors are (2,0) and (0,1).
+    // Minimize 4 c1² + c2² with c1+c2=1. Separate solves would select
+    // different iterations, whereas the joint minimum gives c2=4/5.
+    const CplxMatrix zero = xt::zeros<Cplx>({1, 1});
+    const CplxMatrix one = xt::ones<Cplx>({1, 1});
+    const CplxMatrix small = 1e-10 * one;
+    SpinMatrices mixed{{zero}, {one}};
+    KDiis diis(2, {1.0}, mixed, mixed);
+    const auto* alpha = mixed[0][0].data();
+    const auto* beta = mixed[1][0].data();
+    diis.step(mixed, {{2.0 * small}, {zero}});
+    EXPECT_EQ(mixed[0][0](0, 0), Cplx(0));
+    EXPECT_EQ(mixed[1][0](0, 0), Cplx(1));
+    mixed[0][0](0, 0) = 1;
+    mixed[1][0](0, 0) = 0;
+    diis.step(mixed, {{zero}, {small}});
+    EXPECT_EQ(alpha, mixed[0][0].data());
+    EXPECT_EQ(beta, mixed[1][0].data());
+    EXPECT_NEAR(mixed[0][0](0, 0).real(), 0.8, 1e-14);
+    EXPECT_NEAR(mixed[1][0](0, 0).real(), 0.2, 1e-14);
+
+    // An identical pair of residuals makes the bordered system singular.
+    mixed[0][0](0, 0) = 0;
+    mixed[1][0](0, 0) = 1;
+    diis.step(mixed, {{zero}, {small}});
+    EXPECT_EQ(alpha, mixed[0][0].data());
+    EXPECT_EQ(beta, mixed[1][0].data());
+    EXPECT_EQ(mixed[0][0](0, 0), Cplx(0));
+    EXPECT_EQ(mixed[1][0](0, 0), Cplx(1));
 }
 
 TEST(KDiis, StepDropsOldestHistoryAndKeepsLatestHamiltonianOnSingularity)
@@ -629,18 +832,21 @@ TEST(KDiis, StepDropsOldestHistoryAndKeepsLatestHamiltonianOnSingularity)
     const CplxMatrix two = 2.0 * one;
     const CplxMatrix four = 4.0 * one;
     const CplxMatrix zero = xt::zeros<Cplx>({2, 2});
-    KDiis diis(2, {1.0, 0.0});
-    diis.step({one, zero}, {one, zero});
-    const auto singular = diis.step({two, zero}, {one, zero});
-    EXPECT_EQ(singular[0](0, 0), Cplx(2));
+    SpinMatrices mixed{{one, zero}};
+    KDiis diis(2, {1.0, 0.0}, mixed, mixed);
+    diis.step(mixed, {{one, zero}});
+    mixed[0][0] = two;
+    diis.step(mixed, {{one, zero}});
+    EXPECT_EQ(mixed[0][0](0, 0), Cplx(2));
 
     // The active residuals are 1 and 2, giving coefficients (2, -1).
     // The zero-weight point has a different retained rank and must not
     // enter the metric, but its Hamiltonian uses the same coefficients.
     const CplxMatrix identity = xt::eye<Cplx>(2);
-    const auto mixed = diis.step({four, identity}, {two, identity});
-    EXPECT_NEAR(std::abs(mixed[0](0, 0)), 0, 1e-14);
-    EXPECT_NEAR(std::abs(mixed[1](1, 1) + Cplx(1)), 0, 1e-14);
+    mixed = {{four, identity}};
+    diis.step(mixed, {{two, identity}});
+    EXPECT_NEAR(std::abs(mixed[0][0](0, 0)), 0, 1e-14);
+    EXPECT_NEAR(std::abs(mixed[0][1](1, 1) + Cplx(1)), 0, 1e-14);
 }
 
 TEST(Kpoints, OccupiedDensityKRetainsConjugatePhaseAcrossEmptyBands)
@@ -683,13 +889,16 @@ TEST(Kpoints, ForEachKPropagatesFirstLocalFailureInMeshOrder)
 
 TEST(KDiis, StepEvictsOldestResidualBeforeReusingLocalProducts)
 {
-    KDiis diis(2, {1.});
     const CplxMatrix a = {{2., 0.}, {0., 0.}};
     const CplxMatrix b = {{0., 0.}, {0., 1.}};
     const CplxMatrix c = {{3., 0.}, {0., 0.}};
-    diis.step({a}, {a});
-    diis.step({b}, {b});
-    const auto out = diis.step({c}, {c});
-    EXPECT_NEAR(out[0](0, 0).real(), .3, 1e-14);
-    EXPECT_NEAR(out[0](1, 1).real(), .9, 1e-14);
+    SpinMatrices out{{a}};
+    KDiis diis(2, {1.}, out, out);
+    diis.step(out, {{a}});
+    out[0][0] = b;
+    diis.step(out, {{b}});
+    out[0][0] = c;
+    diis.step(out, {{c}});
+    EXPECT_NEAR(out[0][0](0, 0).real(), .3, 1e-14);
+    EXPECT_NEAR(out[0][0](1, 1).real(), .9, 1e-14);
 }

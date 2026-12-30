@@ -13,6 +13,9 @@
 #include <array>
 #include <cassert>
 #include <cmath>
+#include <iterator>
+#include <numbers>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -30,16 +33,16 @@ namespace ATV::cpu::scf
 /// radii for the noble gases up to Kr. The radii enter the partition of space,
 /// so another table shifts total energies by up to mHa.
 ///
-/// Throws std::invalid_argument for Z < 1 or Z > 86.
+/// Throws std::invalid_argument for Z < 1 or Z > 103.
 ///
-/// @param Z Atomic number (1 <= Z <= 86).
+/// @param Z Atomic number (1 <= Z <= 103).
 /// @return Bragg-Slater radius in Bohr.
 double bragg_slater_radius(int Z)
 {
     static constexpr double kA2B = units::kAngstromInBohr;
-    static constexpr int kMaxZ = 86;
+    constexpr int kMaxZ = std::tuple_size_v<internal::BeckeGrid::AtomicTemplates> - 1;
     // clang-format off
-    static constexpr double radii[kMaxZ + 1] = {
+    static constexpr double radii[] = {
         0.00 * kA2B,  //  0  placeholder (unused)
         // ── Z = 1..36 ─────────────────────────────────────────────
         0.35 * kA2B,  //  1  H   [non-bonded value; Slater gives 0.25 A]
@@ -130,34 +133,38 @@ double bragg_slater_radius(int Z)
         1.90 * kA2B,  // 84  Po                [Slater 1964]
         1.50 * kA2B,  // 85  At                [Cordero 2008]
         1.20 * kA2B,  // 86  Rn                [Clementi 1967]
+        // Extended Bragg radii [Å] for the seventh-period quadrature.
+        1.80 * kA2B, 2.15 * kA2B, 1.95 * kA2B,  // Fr, Ra, Ac
+        1.80 * kA2B, 1.80 * kA2B,                // Th, Pa
+        1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B,  // U–Am
+        1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B,  // Cm–Es
+        1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B,  // Fm–Lr
     };
     // clang-format on
+    static_assert(std::size(radii) == kMaxZ + 1);
     if (Z < 1 || Z > kMaxZ)
     {
         throw std::invalid_argument("bragg_slater_radius: unsupported element Z=" + std::to_string(Z) +
-                                    ". Supported range: Z=1..86");
+                                    ". Supported range: Z=1..103");
     }
     return radii[Z];
 }
 
-// ── Lebedev angular quadrature ──────────────────────────────────────────
-//
-// All angular grids come from the tabulated Lebedev-Laikov data in
-// lebedev_data.h. See the `MolecularGrid` constructor below for the dispatch.
-
 namespace
 {
 
-// Treutler-Ahlrichs ξ (H through Rn).
+// Treutler-Ahlrichs ξ (H through Lr).
 double treutler_ahlrichs_xi(int Z, GridLevel level)
 {
-    static constexpr double xi[] = {1.0,  0.8, 0.9, 1.8, 1.4, 1.3, 1.1, 0.9,  0.9,  0.9,  0.9, 1.4,  1.3,  1.3,  1.2,
-                                    1.1,  1.0, 1.0, 1.0, 1.5, 1.4, 1.3, 1.2,  1.2,  1.2,  1.2, 1.2,  1.2,  1.1,  1.1,
-                                    1.1,  1.1, 1.0, 0.9, 0.9, 0.9, 0.9, 2.0,  1.7,  1.5,  1.5, 1.35, 1.35, 1.25, 1.2,
-                                    1.25, 1.3, 1.5, 1.5, 1.3, 1.2, 1.2, 1.15, 1.15, 1.15, 2.5, 2.2,  2.5,  1.5,  1.5,
-                                    1.5,  1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5,  1.5,  1.5,  1.5, 1.5,  1.5,  1.5,  1.5,
-                                    1.5,  1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5,  1.5,  1.5,  1.5, 1.5};
-    static_assert(sizeof(xi) / sizeof(*xi) == 87);
+    static constexpr double xi[] = {
+        1.0,  0.8, 0.9, 1.8, 1.4, 1.3,  1.1,  0.9,  0.9, 0.9,  0.9, 1.4, 1.3, 1.3, 1.2, 1.1, 1.0,  1.0,
+        1.0,  1.5, 1.4, 1.3, 1.2, 1.2,  1.2,  1.2,  1.2, 1.2,  1.1, 1.1, 1.1, 1.1, 1.0, 0.9, 0.9,  0.9,
+        0.9,  2.0, 1.7, 1.5, 1.5, 1.35, 1.35, 1.25, 1.2, 1.25, 1.3, 1.5, 1.5, 1.3, 1.2, 1.2, 1.15, 1.15,
+        1.15, 2.5, 2.2, 2.5, 1.5, 1.5,  1.5,  1.5,  1.5, 1.5,  1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5,  1.5,
+        1.5,  1.5, 1.5, 1.5, 1.5, 1.5,  1.5,  1.5,  1.5, 1.5,  1.5, 1.5, 1.5, 1.5, 1.5, 2.5, 2.1,  3.685, // Fr, Ra, Ac
+        1.5,  1.5, 1.5, 1.5, 1.5, 1.5,  1.5,                                                              // Th–Cm
+        1.5,  1.5, 1.5, 1.5, 1.5, 1.5,  1.5};                                                             // Bk–Lr
+    static_assert(std::size(xi) == std::tuple_size_v<internal::BeckeGrid::AtomicTemplates>);
     // The uniform grids use an unscaled transform beyond Kr.
     return Z > 36 && level != GridLevel::Fine ? 1.0 : xi[Z];
 }
@@ -376,74 +383,74 @@ double becke_raw_weights(const native::Atom* atoms, int natm, double rx, double 
     return 1.0 / total;
 }
 
-// ── Angular-order dispatch ──────────────────────────────────────────────
-//
-// Resolve a requested Lebedev order to the tabulated grid pointer and its
-// point count. Recognizes {6, 38, 50, 86, 110, 194, 266, 302, 350, 434,
-// 590, 770}; non-tabulated values round DOWN to the next supported order.
-void resolve_lebedev_grid(int order, const lebedev::Point*& pts, int& n_pts)
-{
-    if (order >= 770)
+// Lebedev–Laikov degree 65, Dokl. Math. 59, 477 (1999). Each sorted
+// representative generates its octahedral orbit by permutations and sign
+// changes. Store weights per point, normalized to unit surface measure.
+constexpr auto kLebedev1454 = [] {
+    constexpr lebedev::Point orbits[] = {
+        {0, 0, 1, 0.00007777160743261247},
+        {0, 0.09418598501386242, 0.9955546194091857, 0.00040216804478749164},
+        {0, 0.22906303958598634, 0.9734115901794209, 0.0005804871793945964},
+        {0, 0.3736509839800554, 0.9275693732388626, 0.0006792151955945159},
+        {0, 0.5156451470001471, 0.8568022422795103, 0.0007336741211286294},
+        {0, 0.6471654776208398, 0.7623495553719372, 0.0007581866300989608},
+        {0.03229290663413854, 0.03229290663413854, 0.9989566238642384, 0.0002841633806090617},
+        {0.0459864291067551, 0.1564696098650355, 0.9866116305450149, 0.0005095708849247346},
+        {0.05251989784120085, 0.2990189057758436, 0.9528007946676823, 0.0006380941145604121},
+        {0.05611522095882537, 0.4438729938312456, 0.8943309495505728, 0.0007110120527658119},
+        {0.05797589531445219, 0.5817218061802611, 0.8113190098702621, 0.0007489908329079235},
+        {0.05855536302878518, 0.7058935009831749, 0.7058935009831749, 0.0007608261832033028},
+        {0.08036733271462222, 0.08036733271462222, 0.993520097262594, 0.0004374419127053555},
+        {0.09892878979686097, 0.219768202292533, 0.9705230712406773, 0.0005897558896594636},
+        {0.1086964901822169, 0.3664108182313672, 0.9240823476861179, 0.0006817022032112776},
+        {0.1140238465390513, 0.5096360901960365, 0.8528010424419851, 0.000733591872060122},
+        {0.1164174423140873, 0.6419978471082389, 0.7578164312242328, 0.0007571363978689501},
+        {0.1354289960531653, 0.1354289960531653, 0.9814876331651171, 0.0005417174740872172},
+        {0.1555922309786647, 0.2831395121050332, 0.9463736441511913, 0.0006480105801792886},
+        {0.1666224723456479, 0.4309422998598483, 0.8868628337578075, 0.0007130871582177445},
+        {0.17230806070938, 0.5707324144834607, 0.8028539364494963, 0.0007478646640144802},
+        {0.17407511799995667, 0.6963109410648741, 0.6963109410648741, 0.000758799180851873},
+        {0.1938963861114426, 0.1938963861114426, 0.9616695809402753, 0.0006148000891358593},
+        {0.213951023749525, 0.3456329466643087, 0.9136535588595259, 0.0006895815529822191},
+        {0.224863234259254, 0.4921707755234567, 0.8409544896123137, 0.0007343017132279698},
+        {0.2297523657550023, 0.6268724013144998, 0.7444762205068556, 0.000755038137792031},
+        {0.2537343715011275, 0.2537343715011275, 0.9334011664005224, 0.0006664394485800704},
+        {0.2725423573563777, 0.4063901697557691, 0.8721053224080826, 0.0007183448895756934},
+        {0.2822301309727988, 0.5496032320255096, 0.7863093796453089, 0.0007472505965575118},
+        {0.2852366729313007, 0.677731525168736, 0.677731525168736, 0.0007564767653292296},
+        {0.313525143475257, 0.313525143475257, 0.8963280475460081, 0.000702503935692322},
+        {0.3301937372343854, 0.4646337531215351, 0.8216371287565978, 0.0007371763661112059},
+        {0.3376625140173426, 0.6027356673721295, 0.7229756163972347, 0.0007536906428909755},
+        {0.3721558339375338, 0.3721558339375338, 0.8502941082546188, 0.0007268511789249627},
+        {0.3858908414762617, 0.5196463388403083, 0.7622702545650107, 0.0007483517247053123},
+        {0.39015504359588543, 0.6510679849127481, 0.6510679849127481, 0.0007553147174442808},
+        {0.4286809575195696, 0.4286809575195696, 0.795276853253136, 0.0007422637534208629},
+        {0.4387028039889501, 0.5707522908892223, 0.6941049432304436, 0.0007538257859800743},
+        {0.4822510128282994, 0.4822510128282994, 0.7313466491699806, 0.0007509545035841214},
+        {0.48773134571522136, 0.6172998195394274, 0.6172998195394274, 0.0007554088969774002},
+        {0.5320679333566263, 0.5320679333566263, 0.6586405913601268, 0.0007548535057718401},
+        {std::numbers::inv_sqrt3, std::numbers::inv_sqrt3, std::numbers::inv_sqrt3, 0.0007557646413004701},
+    };
+    std::array<lebedev::Point, 1454> points{};
+    std::size_t index = 0;
+    for (const auto& p : orbits)
     {
-        pts = lebedev::grid_770;
-        n_pts = lebedev::n_770;
+        std::array v{p.x, p.y, p.z};
+        do
+        {
+            for (int i = 1; i >= (v[0] == 0 ? 1 : -1); i -= 2)
+            {
+                for (int j = 1; j >= (v[1] == 0 ? 1 : -1); j -= 2)
+                {
+                    for (int k = 1; k >= (v[2] == 0 ? 1 : -1); k -= 2)
+                        points[index++] = {i * v[0], j * v[1], k * v[2], p.w};
+                }
+            }
+        } while (std::ranges::next_permutation(v).found);
     }
-    else if (order >= 590)
-    {
-        pts = lebedev::grid_590;
-        n_pts = lebedev::n_590;
-    }
-    else if (order >= 434)
-    {
-        pts = lebedev::grid_434;
-        n_pts = lebedev::n_434;
-    }
-    else if (order >= 350)
-    {
-        pts = lebedev::grid_350;
-        n_pts = lebedev::n_350;
-    }
-    else if (order >= 302)
-    {
-        pts = lebedev::grid_302;
-        n_pts = lebedev::n_302;
-    }
-    else if (order >= 266)
-    {
-        pts = lebedev::grid_266;
-        n_pts = lebedev::n_266;
-    }
-    else if (order >= 194)
-    {
-        pts = lebedev::grid_194;
-        n_pts = lebedev::n_194;
-    }
-    else if (order >= 110)
-    {
-        pts = lebedev::grid_110;
-        n_pts = lebedev::n_110;
-    }
-    else if (order >= 86)
-    {
-        pts = lebedev::grid_86;
-        n_pts = lebedev::n_86;
-    }
-    else if (order >= 50)
-    {
-        pts = lebedev::grid_50;
-        n_pts = lebedev::n_50;
-    }
-    else if (order >= 38)
-    {
-        pts = lebedev::grid_38;
-        n_pts = lebedev::n_38;
-    }
-    else
-    {
-        pts = lebedev::grid_6;
-        n_pts = lebedev::n_6;
-    }
-}
+    return points;
+}();
+static_assert(kLebedev1454.back().w > 0);
 
 // SG-1 pruning alpha-quadruple (Gill-Johnson-Pople 1993). The four entries
 // are alpha_1..alpha_4: the radial fractions r/R that delimit the 5
@@ -471,6 +478,20 @@ double sg1_atom_radius(int Z)
 }
 
 } // namespace
+
+std::span<const lebedev::Point> internal::lebedev_grid(int count)
+{
+    static constexpr std::span<const lebedev::Point> rules[] = {
+        lebedev::grid_6,   lebedev::grid_38,  lebedev::grid_50,  lebedev::grid_86,  lebedev::grid_110,
+        lebedev::grid_194, lebedev::grid_266, lebedev::grid_302, lebedev::grid_350, lebedev::grid_434,
+        lebedev::grid_590, lebedev::grid_770, kLebedev1454};
+    for (const auto rule : rules)
+    {
+        if (std::ssize(rule) == count)
+            return rule;
+    }
+    throw std::invalid_argument("Unsupported Lebedev point count " + std::to_string(count));
+}
 
 // ── lebedev_order_for_shell ─────────────────────────────────────────────
 
@@ -554,7 +575,7 @@ int radial_count(GridLevel level, int z, int uniform_count)
         return uniform_count;
     if (level == GridLevel::SG1)
         return 50;
-    return z <= 2 ? 50 : z <= 10 ? 75 : z <= 18 ? 80 : z <= 36 ? 90 : z <= 54 ? 95 : 100;
+    return z <= 2 ? 50 : z <= 10 ? 75 : z <= 18 ? 80 : z <= 36 ? 90 : z <= 54 ? 95 : z <= 86 ? 100 : 105;
 }
 
 std::vector<GridPoint> atomic_points(GridLevel level, int z, int n_radial, int n_angular)
@@ -566,17 +587,18 @@ std::vector<GridPoint> atomic_points(GridLevel level, int z, int n_radial, int n
     const auto radial =
         level == GridLevel::SG1 ? radial_grid_euler_maclaurin(nr, radius) : radial_grid_treutler_ahlrichs(nr, z, level);
     std::vector<GridPoint> points;
-    points.reserve(static_cast<std::size_t>(nr) * (level == GridLevel::Fine ? 434 : n_angular));
+    const auto uniform =
+        level == GridLevel::SG0 ? internal::lebedev_grid(n_angular) : std::span<const lebedev::Point>{};
+    points.reserve(static_cast<std::size_t>(nr) *
+                   (uniform.empty() ? (level == GridLevel::Fine ? 434 : 194) : uniform.size()));
     for (int ir = 0; ir < nr; ++ir)
     {
         const auto& r = radial[ir];
-        const int order = lebedev_order_for_shell(level, z, r.r, radius, ir, nr, n_angular);
-        const lebedev::Point* angular = nullptr;
-        int na = 0;
-        resolve_lebedev_grid(order, angular, na);
-        for (int ia = 0; ia < na; ++ia)
+        const auto angular =
+            uniform.empty() ? internal::lebedev_grid(lebedev_order_for_shell(level, z, r.r, radius, ir, nr, n_angular))
+                            : uniform;
+        for (const auto& p : angular)
         {
-            const auto& p = angular[ia];
             const double volume = (level == GridLevel::Fine ? r.w : 4.0 * units::pi * r.w) * p.w;
             points.push_back({r.r * p.x, r.r * p.y, r.r * p.z, 0.0, 0, volume});
         }
@@ -799,6 +821,197 @@ std::vector<GridPoint> internal::BeckeGrid::raw_points(int n_radial, int n_angul
         }
     }
     return result;
+}
+
+namespace
+{
+// Coordinates are center positions relative to the moving point. Each
+// Becke factor then has only six active variables, even in a large grid.
+struct Radius
+{
+    double r;
+    std::array<double, 3> normal;
+
+    void evaluate(const native::Atom& atom, const GridPoint& point)
+    {
+        normal = {atom.pos[0] - point.x, atom.pos[1] - point.y, atom.pos[2] - point.z};
+        r = std::sqrt(std::inner_product(normal.begin(), normal.end(), normal.begin(), 0.));
+        const double inv = response_inverse(r);
+        for (double& x : normal)
+            x *= inv;
+    }
+};
+
+struct Switch
+{
+    double value;
+    std::array<double, 6> grad;
+    std::array<std::array<double, 6>, 6> hess;
+
+    void evaluate(const internal::BeckeGrid::Pair& pair, const Radius& a, const Radius& b)
+    {
+        const double inv = pair.inverse;
+        const double mu = (a.r - b.r) * inv;
+        const double adjust = pair.adjustment;
+        value = mu + adjust * (1 - mu * mu);
+        double first = 1 - 2 * adjust * mu;
+        double second = -2 * adjust;
+        for (int step = 0; step < 3; ++step)
+        {
+            const double slope = 1.5 * (1 - value * value);
+            second = slope * second - 3 * value * first * first;
+            first *= slope;
+            value = becke_step(value);
+        }
+        value *= 0.5;
+        first *= 0.5;
+        second *= 0.5;
+        // Differentiate R*mu = ra-rb twice.
+        std::array<double, 6> dir{};
+        std::array<double, 6> dmu{};
+        for (int i = 0; i < 6; ++i)
+        {
+            const double sign = i < 3 ? 1. : -1.;
+            dir[i] = sign * pair.delta[i % 3] * inv;
+            dmu[i] = inv * (sign * (i < 3 ? a : b).normal[i % 3] - mu * dir[i]);
+            grad[i] = first * dmu[i];
+        }
+        for (int i = 0; i < 6; ++i)
+        {
+            const auto& radius = i < 3 ? a : b;
+            for (int j = 0; j < 6; ++j)
+            {
+                const bool same = i / 3 == j / 3;
+                const double diagonal = i % 3 == j % 3 ? 1. : 0.;
+                const double rr = inv * ((same ? diagonal : -diagonal) - dir[i] * dir[j]);
+                const double dr = same ? (i < 3 ? 1. : -1.) * response_inverse(radius.r) *
+                                             (diagonal - radius.normal[i % 3] * radius.normal[j % 3])
+                                       : 0.;
+                const double d2mu = inv * (dr - mu * rr - dir[i] * dmu[j] - dir[j] * dmu[i]);
+                hess[i][j] = second * dmu[i] * dmu[j] + first * d2mu;
+            }
+        }
+    }
+
+    // Differentiate prefix * (1/2 + sign * value) before advancing the prefix.
+    void multiply(const internal::BeckeGrid::Pair& pair, double sign, double suffix, double& prefix,
+                  std::span<double> gradient, std::span<double> curvature) const
+    {
+        const int dim = static_cast<int>(gradient.size());
+        const auto index = [&](int i) { return 3 * (i < 3 ? pair.a : pair.b) + i % 3; };
+        for (int i = 0; i < 6; ++i)
+        {
+            const int x = index(i);
+            const double factor = sign * suffix;
+            for (int j = 0; j < 6; ++j)
+                curvature[x * dim + index(j)] += factor * prefix * hess[i][j];
+            for (int y = 0; y < dim; ++y)
+            {
+                const double cross = factor * grad[i] * gradient[y];
+                curvature[x * dim + y] += cross;
+                curvature[y * dim + x] += cross;
+            }
+        }
+        const double s = 0.5 + sign * value;
+        for (double& v : gradient)
+            v *= s;
+        for (int i = 0; i < 6; ++i)
+            gradient[index(i)] += prefix * sign * grad[i];
+        prefix *= s;
+    }
+};
+} // namespace
+
+void internal::BeckeGrid::accumulate_curvature(std::span<const GridPoint> points, const double* energy,
+                                               const double* dw, double* hessian) const
+{
+    const int n = static_cast<int>(atoms_.size());
+    const int dim = 3 * n;
+    std::vector<Radius> radii(n);
+    std::vector<Switch> switches(pairs_.size());
+    std::vector<std::vector<std::size_t>> cells(n);
+    for (std::size_t k = 0; k < pairs_.size(); ++k)
+    {
+        cells[pairs_[k].a].push_back(k);
+        cells[pairs_[k].b].push_back(k);
+    }
+    std::vector<double> product(n);
+    std::vector<double> suffix(n + 1);
+    std::vector<double> gradient(dim);
+    std::vector<double> sum_grad(dim);
+    std::vector<double> curvature(static_cast<std::size_t>(dim) * dim);
+    for (std::size_t g = 0; g < points.size(); ++g)
+    {
+        const auto& p = points[g];
+        if (energy[g] == 0 || p.volume == 0)
+            continue;
+        for (int a = 0; a < n; ++a)
+        {
+            radii[a].evaluate(atoms_[a], p);
+            product[a] = 1.;
+        }
+        for (std::size_t k = 0; k < pairs_.size(); ++k)
+        {
+            const auto& pair = pairs_[k];
+            switches[k].evaluate(pair, radii[pair.a], radii[pair.b]);
+            product[pair.a] *= 0.5 - switches[k].value;
+            product[pair.b] *= 0.5 + switches[k].value;
+        }
+        const double sum = std::accumulate(product.begin(), product.end(), 0.);
+        const double weight = product[p.parent_atom] / sum;
+        std::ranges::fill(curvature, 0.);
+        std::ranges::fill(sum_grad, 0.);
+        for (int a = 0; a < n; ++a)
+        {
+            const auto& cell = cells[a];
+            // Prefix and suffix products keep the derivatives valid at zero
+            // factors. Contract d²P directly with d(weight)/dP in O(N³).
+            const double scale = ((a == p.parent_atom ? 1. : 0.) - weight) * p.volume;
+            suffix[cell.size()] = scale;
+            for (auto i = cell.size(); i > 0; --i)
+            {
+                const auto k = cell[i - 1];
+                suffix[i - 1] = suffix[i] * (0.5 + (pairs_[k].a == a ? -1. : 1.) * switches[k].value);
+            }
+            double prefix = 1;
+            std::ranges::fill(gradient, 0.);
+            for (std::size_t f = 0; f < cell.size(); ++f)
+            {
+                const auto k = cell[f];
+                const auto& pair = pairs_[k];
+                const auto& t = switches[k];
+                const double sign = pair.a == a ? -1. : 1.;
+                t.multiply(pair, sign, suffix[f + 1], prefix, gradient, curvature);
+            }
+            for (int i = 0; i < dim; ++i)
+                sum_grad[i] += gradient[i];
+        }
+        // Pull back relative coordinates and differentiate w sum = volume P.
+        std::array<double, 3> parent_grad{};
+        for (int i = 0; i < dim; ++i)
+        {
+            if (i / 3 != p.parent_atom)
+                parent_grad[i % 3] -= sum_grad[i];
+        }
+        std::ranges::copy(parent_grad, sum_grad.begin() + std::ptrdiff_t{3} * p.parent_atom);
+        for (int i = 0; i < dim; ++i)
+        {
+            const int x = 3 * p.parent_atom + i % 3;
+            for (int j = 0; j < dim; ++j)
+            {
+                const int y = 3 * p.parent_atom + j % 3;
+                const double c = energy[g] / sum;
+                hessian[i * dim + j] -= c * (dw[g * dim + i] * sum_grad[j] + sum_grad[i] * dw[g * dim + j]);
+                if (i == x || j == y)
+                    continue;
+                const double z = c * curvature[i * dim + j];
+                hessian[i * dim + j] += z;
+                hessian[x * dim + j] -= z;
+                hessian[i * dim + y] -= z;
+                hessian[x * dim + y] += z;
+            }
+        }
+    }
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one tile loop over atom pairs, in vector lanes

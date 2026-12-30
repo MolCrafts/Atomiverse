@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/scf/xc_grid_engine.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <exception>
@@ -159,6 +160,7 @@ XCGridResult evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& gr
 
     // A functional from outside may throw; no exception can leave the parallel region.
     std::exception_ptr failure;
+    std::atomic_flag failed{};
 
 #pragma omp parallel
     { // NOLINT(openmp-exception-escape): a failed allocation ends the program
@@ -172,6 +174,8 @@ XCGridResult evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& gr
 #pragma omp for schedule(static)
         for (int b = 0; b < nblk; ++b)
         {
+            if (failed.test(std::memory_order_relaxed))
+                continue;
             const auto& blk = aog.blocks[static_cast<std::size_t>(b)];
             const int m = static_cast<int>(blk.ao.size());
             const int ng = blk.ng;
@@ -268,8 +272,9 @@ XCGridResult evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& gr
             }
             catch (...)
             {
-#pragma omp critical(atv_xc_functional_failure)
-                failure = std::current_exception();
+                // Only the first worker owns failure. The barrier publishes it to the caller.
+                if (!failed.test_and_set(std::memory_order_relaxed))
+                    failure = std::current_exception();
                 continue;
             }
 

@@ -6,7 +6,6 @@
 #include <stdexcept>
 #include <type_traits>
 #include <typeinfo>
-#include <utility>
 #include <vector>
 
 #include "../../core/bias/geometry.h"
@@ -196,6 +195,55 @@ struct Tuple
     }
 };
 
+// All CVs on this thread share the atom columns. Row revisions guard Frame
+// lifetime and reordering, Block generations guard storage replacements.
+class CVColumns
+{
+  public:
+    struct Positions
+    {
+        const StorageReal *x, *y, *z;
+    };
+
+    Positions positions(const Frame& frame, const Block* block = nullptr)
+    {
+        bind(frame, block);
+        if (!positions_.x)
+            positions_ = {owner_->span(kAtom_x).data(), owner_->span(kAtom_y).data(), owner_->span(kAtom_z).data()};
+        return positions_;
+    }
+
+    const TagInt* tags(const Frame& frame)
+    {
+        bind(frame, nullptr);
+        if (!tags_)
+            tags_ = owner_->span(kAtom_tag).data();
+        return tags_;
+    }
+
+  private:
+    void bind(const Frame& frame, const Block* block)
+    {
+        const auto* atoms = block ? block : &frame.block(kAtom_x.block);
+        if (revision_ != frame.row_revision() || owner_ != atoms || generation_ != atoms->generation())
+        {
+            revision_ = frame.row_revision();
+            owner_ = atoms;
+            generation_ = atoms->generation();
+            positions_ = {};
+            tags_ = nullptr;
+        }
+    }
+
+    std::uint64_t revision_ = 0;
+    const Block* owner_ = nullptr;
+    std::uint64_t generation_ = 0;
+    Positions positions_{};
+    const TagInt* tags_ = nullptr;
+};
+
+inline thread_local CVColumns columns;
+
 // A halo rebuild can advance row_revision without changing any owned
 // tags. Compare the whole sequence once per revision across all tuple
 // sizes. Only tuples resolved at the matching predecessor can skip the
@@ -216,7 +264,7 @@ struct OwnedTagSnapshot
         // execution thread can always use the ordinary resolution path.
         if (previous && n > tags.capacity())
             return false;
-        const auto* ids = std::as_const(frame).span(kAtom_tag).data();
+        const auto* ids = columns.tags(frame);
         if (previous && n == tags.size() && std::equal(tags.begin(), tags.end(), ids))
         {
             identical_predecessor = current;
@@ -241,7 +289,7 @@ void resolve(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N], std::u
         revision = frame.row_revision();
         return;
     }
-    const auto* ids = std::as_const(frame).span(kAtom_tag).data();
+    const auto* ids = columns.tags(frame);
     const int n = frame.nlocal();
     // Frame indices may be partial, stale or include ghosts. Even a valid
     // hit needs a uniqueness check: rebuild_tag_index uses emplace.
@@ -265,41 +313,12 @@ void resolve(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N], std::u
     revision = frame.row_revision();
 }
 
-// All tuple sizes read the same three columns. The process-unique row
-// revision guards Frame lifetime, while the Block generation also catches
-// column replacements that leave the tags and row numbering intact.
-struct TuplePositions
-{
-    std::uint64_t revision;
-    const Block* owner;
-    std::uint64_t generation;
-    const StorageReal *x, *y, *z;
-};
-
-inline thread_local TuplePositions tuple_positions{};
-
+// The caller has resolved the N rows and checked the column generation.
 template <int N>
-[[gnu::always_inline]] inline Tuple compact(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
-                                            std::uint64_t& revision, bool derivatives, const Block* block = nullptr)
+[[gnu::always_inline]] inline Tuple compact(const Frame& frame, CVColumns::Positions positions, const int* rows,
+                                            bool derivatives)
 {
-    if (!revision)
-        throw std::runtime_error("CV: build() not called");
-    if (revision != frame.row_revision())
-        resolve(frame, tags, rows, revision);
-    const auto& atoms = block ? *block : frame.block(kAtom_x.block);
-    auto& columns = tuple_positions;
-    if (columns.revision != revision || columns.owner != &atoms || columns.generation != atoms.generation())
-    {
-        columns = {revision,
-                   &atoms,
-                   atoms.generation(),
-                   atoms.span(kAtom_x).data(),
-                   atoms.span(kAtom_y).data(),
-                   atoms.span(kAtom_z).data()};
-    }
-    const auto* x = columns.x;
-    const auto* y = columns.y;
-    const auto* z = columns.z;
+    const auto [x, y, z] = positions;
     Tuple result{};
     result.count = N;
     double r[N][3];
@@ -320,6 +339,17 @@ template <int N>
                                           : "DihedralCV: collinear dihedral (undefined φ)");
     }
     return result;
+}
+
+template <int N>
+[[gnu::always_inline]] inline Tuple compact(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
+                                            std::uint64_t& revision, bool derivatives, const Block* block = nullptr)
+{
+    if (!revision)
+        throw std::runtime_error("CV: build() not called");
+    if (revision != frame.row_revision())
+        resolve(frame, tags, rows, revision);
+    return compact<N>(frame, columns.positions(frame, block), rows, derivatives);
 }
 
 // Select once at setup. Subclasses may override evaluate() and must not

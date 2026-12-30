@@ -51,7 +51,7 @@ void CG::set_line_search(LineSearchMode mode, double c1, double c2, double max_s
 
 void CG::build(const cpu::BuildContext& ctx)
 {
-    mobile_ = internal::mobile_count(ctx.frame, multi_rank_dd(ctx.runtime));
+    mask_.build(ctx.frame, ctx.runtime.mpi_size > 1 || multi_rank_dd(ctx.runtime));
     // Capacity-sized buffers (atoms.size() ≥ n_local under multi-rank) —
     // all per-step work happens here, no allocation in launch().
     const int dim = ctx.frame.nlocal() * 3;
@@ -59,7 +59,8 @@ void CG::build(const cpu::BuildContext& ctx)
     g_prev_.assign(dim, 0.0);
     d_prev_.assign(dim, 0.0);
     x_ws_.assign(dim, 0.0);
-    reactions_.force.resize(mobile_ ? dim : 0);
+    reactions_.force.resize(mask_.data() ? dim : 0);
+    reactions_.images.resize(mask_.data() ? dim : 0);
     g_ws_.assign(dim, 0.0);
     d_ws_.assign(dim, 0.0);
     has_prev_ = false;
@@ -84,7 +85,7 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
     // Fixed mode (or no re-eval handle): single step x + alpha0*d.
     if (ls_mode_ == LineSearchMode::Fixed || !ctx.runtime.opt.reeval_forces)
     {
-        rows.move(x_prev_.data(), d_prev_.data(), alpha0_);
+        rows.move(x_prev_.data(), d_prev_.data(), alpha0_, reactions_);
         return;
     }
     if (!(ls_gd0_ < 0))
@@ -93,16 +94,18 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
     // Last trial evaluated with forces (see LBFGS: trial-force reuse).
     double last_alpha = 0;
     bool last_valid = false;
+    LsSample last_sample;
     auto phi = [&](double alpha, bool need_slope) -> LsSample {
+        if (last_valid && alpha == last_alpha)
+            return last_sample;
         last_valid = false;
-        rows.move(x_prev_.data(), d_prev_.data(), alpha);
+        rows.move(x_prev_.data(), d_prev_.data(), alpha, reactions_);
         ctx.runtime.opt.reeval_forces(need_slope);
         if (need_slope)
             require_finite_forces(ctx, fx, fy, fz);
         last_alpha = alpha;
         last_valid = need_slope;
-        LsSample s;
-        s.f = f.meta.get(kEnergy);
+        last_sample.f = f.meta.get(kEnergy);
         double gd_local = 0;
         const double* __restrict dir = d_prev_.data();
 #pragma omp parallel for simd schedule(static) reduction(+ : gd_local) if (parallel : n >= kParallelMinElements)
@@ -110,8 +113,8 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
         {
             gd_local += -fx[i] * dir[i * 3 + 0] + -fy[i] * dir[i * 3 + 1] + -fz[i] * dir[i * 3 + 2];
         }
-        s.dphi = global_sum(ctx, gd_local);
-        return s;
+        last_sample.dphi = global_sum(ctx, gd_local);
+        return last_sample;
     };
 
     auto search = [&]() -> LineSearchResult {
@@ -120,16 +123,34 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
         const double alpha_init = std::min(1.0, alpha_max);
         if (ls_mode_ == LineSearchMode::StrongWolfe)
         {
-            return detail::optimizer_wolfe(phi, mobile_.value_or(n) < n, ls_phi0_, ls_gd0_, alpha_init, ls_c1_, ls_c2_,
-                                           /*budget=*/20, alpha_max);
+            const bool projected = mask_.free_count(n) < dim;
+            double initial = alpha_init;
+            int budget = 20;
+            if (projected)
+            {
+                // Locked coordinates can leave a large constant energy. Locate the zero of the
+                // directional derivative by a secant step before energy differences round away.
+                // This is exact on a quadratic and preserves CG conjugacy. Limit extrapolation
+                // to one bracket expansion and check the candidate with the usual Wolfe search.
+                const auto trial = phi(alpha_init, true);
+                const double change = trial.dphi - ls_gd0_;
+                if (std::isfinite(trial.f) && change > 0)
+                {
+                    const double estimate = alpha_init * (-ls_gd0_ / change);
+                    if (estimate >= 0.1 * alpha_init && estimate < alpha_max && estimate <= 2 * alpha_init)
+                        initial = estimate;
+                }
+                --budget;
+            }
+            return detail::optimizer_wolfe(phi, projected, ls_phi0_, ls_gd0_, initial, ls_c1_, ls_c2_, budget,
+                                           alpha_max);
         }
         return armijo_backtrack(phi, ls_phi0_, ls_gd0_, alpha_init, ls_c1_, ls_contract_, /*max_evals=*/20,
                                 ls_min_alpha_);
     };
     // Trials never own the accepted geometry.
     auto restore_origin = [&] {
-        rows.restore(x_prev_.data(), g_prev_.data(), reactions_, f);
-        f.meta.get(kEnergy) = ls_phi0_;
+        rows.restore(x_prev_.data(), g_prev_.data(), reactions_);
         last_valid = false;
     };
     LineSearchResult lr;
@@ -190,26 +211,16 @@ void CG::line_search_(const cpu::LaunchContext& ctx, const internal::TrialRows& 
         ctx.runtime.opt.forces_current = true;
         return;
     }
-    rows.move(x_prev_.data(), d_prev_.data(), alpha);
+    rows.move(x_prev_.data(), d_prev_.data(), alpha, reactions_);
 }
 
 void CG::launch(const cpu::LaunchContext& ctx)
 {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
-    const int* fixed = mobile_ ? f.span(internal::kAtomFixed).data() : nullptr;
     const int dim = n * 3;
-
-    // Hoisted once for all three phases below (convergence_check, line_search,
-    // search_direction) -- the launch-boundary rule.
-    StorageReal* __restrict sp_x = f.span(kAtom_x);
-    StorageReal* __restrict sp_y = f.span(kAtom_y);
-    StorageReal* __restrict sp_z = f.span(kAtom_z);
-    AccReal* __restrict sp_fx = f.span(kAtom_fx);
-    AccReal* __restrict sp_fy = f.span(kAtom_fy);
-    AccReal* __restrict sp_fz = f.span(kAtom_fz);
-    const internal::TrialRows rows{n, fixed, sp_x, sp_y, sp_z, sp_fx, sp_fy, sp_fz};
-    require_finite_forces(ctx, sp_fx, sp_fy, sp_fz);
+    const internal::TrialRows rows{f, n, mask_.data()};
+    require_finite_forces(ctx, rows.fx, rows.fy, rows.fz);
 
     // Capacity growth is the one legal re-allocation point.
     if (dim > static_cast<int>(x_ws_.size()))
@@ -238,7 +249,7 @@ void CG::launch(const cpu::LaunchContext& ctx)
     if (ctx.at(ATV::minimizer::Phase::convergence_check))
     {
         const double* previous = step_ > 0 && x_prev_valid_ ? x_prev_.data() : nullptr;
-        const auto rec = internal::measure_step(ctx, step_, mobile_, previous,
+        const auto rec = internal::measure_step(ctx, step_, mask_, previous,
                                                 trace_.empty() ? std::nullopt : std::optional(energy_prev_));
         trace_.push_back(rec);
         max_force_ = rec.max_force;
@@ -260,7 +271,7 @@ void CG::launch(const cpu::LaunchContext& ctx)
     // ── Search direction ──────────────────────────────
     auto& g = g_ws_;
     auto& x = x_ws_;
-    rows.capture(x.data(), g.data(), reactions_, f);
+    rows.capture(x.data(), g.data(), reactions_);
 
     auto& d = d_ws_;
     if (!has_prev_)

@@ -17,11 +17,11 @@ post-SCF call on the converged orbitals — `mp2()` → `Mp2Result`
 `g0w0()` → `G0W0Result` (`cpu/gpw/g0w0.h`). The spin branch follows the SCF
 (`set_spin` selects UKS) and the k branch follows `set_k_points`.
 
-## Direct RPA from Python
+## MP2 and direct RPA from Python
 
 Use a converged canonical reference with virtual orbitals and fixed
-occupations (no smearing). Direct RPA rejects smeared references because
-it partitions the orbitals into occupied and empty states. If `calc_energy(frame)` fails,
+occupations (no smearing). MP2 and direct RPA reject smeared references because
+they partition the orbitals into occupied and empty states. If `calc_energy(frame)` fails,
 even during frame validation, correct the input and run to convergence again
 before requesting correlation. Call `build(frame)` first if the species changed.
 
@@ -31,35 +31,66 @@ Coordinates and box lengths enter molpy in Å.
 ```python
 import molpy
 import numpy as np
-from atomiverse.gpw import GpwDft, Kind
+import atomiverse as atv
 
 xyz = np.array([[5.45, 5.15, 4.4], [6.55, 5.65, 4.8]])
 bohr = 0.52917721092
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
-frame.box = molpy.Box.ortho((np.array([12, 11, 10]) * bohr).tolist())
+frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12, 11, 10]) * bohr))
 atoms = molpy.Block()
 atoms.insert("atomic_number", np.ones(len(xyz), dtype=np.uint32))
 atoms.insert("mass", np.full(len(xyz), 1.008))
 for axis, values in zip("xyz", xyz.T):
     atoms.insert(axis, values * bohr)
 frame["atoms"] = atoms
-method = GpwDft([Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 320, "PBE")
+method = atv.gpw.GpwDft([atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 320, "PBE")
 method.set_convergence(1e-11, residual=1e-11)
 method.set_eps_default(1e-10)
 method.build(frame)
 if not method.calc_energy(frame).converged:
     raise RuntimeError("PBE did not converge")
+mp2 = method.mp2(os_scale=1.2, ss_scale=1 / 3)
+print(mp2.e_corr_os, mp2.e_corr_ss, mp2.e_corr, mp2.e_total)
 rpa = method.direct_rpa()
 print(rpa.e_scf, rpa.e_corr, rpa.e_total, rpa.omega_ha)
 ```
+
+`method.mp2(max_virt=None, ri=True, os_scale=1.0, ss_scale=1.0)`
+returns a read-only `atv.gpw.GpwMp2Result` snapshot. It survives later MP2
+calls, new SCF solves and deletion of the method. All energies are in
+Hartree per primitive cell. The Frame keeps the SCF energy.
+
+- `e_corr_os` and `e_corr_ss` are the unscaled opposite-spin and same-spin
+  doubles contributions on the converged KS orbitals. With one occupied
+  spatial orbital at real Γ in this example, the same-spin term vanishes.
+- `e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss`. Both scales
+  must be finite. Use the defaults for ordinary MP2 or set either to zero
+  to isolate the other channel. The example uses SCS-MP2 factors.
+- `e_total = e_scf + e_corr` includes no singles or exchange replacement.
+  This is an energy correction only.
+
+For UMP2, call `method.set_spin(n_alpha, n_beta)` before building.
+`n_occ` and `n_virt` count orbitals per k point, summed over both spins
+for UMP2. A positive `max_virt` keeps at most that many virtual orbitals
+per spin at each point. The default keeps the common available space.
+Each spin needs virtual orbitals and a direct gap of at least 1e-6 Ha
+where occupied levels are present.
+
+The real Γ path reports `n_kpts == 0` and also accepts `ri=False` for
+direct Poisson assembly. For a full mesh, set
+`method.set_k_points(atv.gpw.MonkhorstPack((3, 1, 1), time_reversal=False))`
+before building. Use equal weights and include all points, including
+both members of each time-reversed pair. Explicit sampling requires
+`ri=True`, even for a single explicit Γ point. The snapshot reports the
+actual mesh size and assembly in `n_kpts` and `ri`.
 
 Water with four occupied and 19 virtual orbitals agrees with
 CP2K RI-RPA within 1e-6 Ha at 600 Ry. Keep the SCF grid fixed when
 refining the correlation grid to avoid changing the reference orbitals.
 
 After changing the cell, rebuild and rerun the SCF before calling
-`direct_rpa()`. Use fixed occupations throughout. A smeared reference
+`mp2()` or `direct_rpa()`. Use fixed occupations throughout. A smeared reference
 requires a fresh fixed-occupation solve even if smearing is later disabled.
 
 The read-only `GpwRpaResult` snapshot survives later calls. Energies,
@@ -284,7 +315,7 @@ and \(W\) from the converged KS solution, no self-consistency. \(W\) is the
 dRPA screening above; the diagonal correlation self-energy
 \(\mathrm{Re}\,\Sigma_c(\omega)\) is the frequency-exact sum over RPA poles and
 transition densities (same form as the molecular [G0W0](scf-green-function.md#g0w0-h2-sto3g) / PySCF
-`GWExact`), without broadening. Exact-exchange diagonals \(\Sigma_{x,p}\) use
+`GWExact`), without broadening. By default, exact-exchange diagonals \(\Sigma_{x,p}\) use
 the Coulomb interaction cut off at the boundary of the crystal of the mesh
 (\(N_1\times N_2\times N_3\) cells, Martyna–Tuckerman kernel), so
 \(q+G=0\) is finite and the sum converges fast with the mesh. They sum the
@@ -305,13 +336,18 @@ satellites.
 
 A finite KS HOMO–LUMO gap (\(\ge 10^{-6}\) Ha) keeps \((A-B)\) non-singular.
 Multi-k uses finite-\(q\) inter-\(k\) \(W\); UKS uses same-spin
-\(G_\sigma W\), per-spin MT \(\Sigma_x^\sigma\) and spin-resolved
+\(G_\sigma W\), per-spin \(\Sigma_x^\sigma\) and spin-resolved
 \(v_{\mathrm{xc}}^\sigma\), and reports the α channel. MT exchange together
 with a tiny virtual space can place absolute QP levels above zero, so compare
 the **gap**, not the absolute HOMO/LUMO positions.
 
 | `G0W0Result` field | Meaning | Unit |
 | ------------------ | ------- | ---- |
+| `k_frac` / `k_indices` / `direct_k` | reciprocal coordinates, SCF row indices and direct-gap row | fractional / indices |
+| `qp_energy_k_ha` / `mf_energy_k_ha` | all QP / KS energies | Ha |
+| `sigma_x_k_ha` / `vxc_k_ha` | all exchange / local XC diagonals | Ha |
+| `indirect_gap_ev` | signed gap across the mesh | eV |
+| `vbm_k`, `vbm_band`, `cbm_k`, `cbm_band` | occupied maximum and empty minimum | indices |
 | `qp_energy_ha` / `mf_energy_ha` | QP / KS orbital energies (every MO of the reported spectrum; report \(k\) = that of the minimum direct QP gap) | Ha |
 | `sigma_x_ha` / `vxc_ha` | \(\Sigma_{x,p}\) / \(v_{\mathrm{xc},p}\) | Ha |
 | `gap_ev` / `mf_gap_ev` | (minimum direct) QP / KS HOMO→LUMO gap | eV |
@@ -323,6 +359,69 @@ the **gap**, not the absolute HOMO/LUMO positions.
 roots, ascending; multi-k roots of all \(q\) blocks concatenated). `Mp2Result`
 carries `e_corr`, unscaled `e_corr_os` / `e_corr_ss`, `e_scf`, `e_total`,
 `n_occ`, `n_virt`, `ri`, `n_kpts`.
+
+### Reading a k-resolved quasiparticle spectrum
+
+Use a converged, fixed-occupation, canonical reference with a positive
+occupied-to-empty gap across the mesh. Supply every point of a uniform
+axis-aligned mesh with equal weights and leave `ri=True`. The default
+`G0W0Exchange.crystal` truncates exchange as above.
+`G0W0Exchange.periodic` drops \(q+G=0\) in exchange as in screening, with
+no finite-size correction. It requires a periodic cell. The choice matters
+at finite mesh size.
+
+This two-hydrogen example uses one normalized Gaussian per atom. The Frame
+takes lengths in Å. The resulting indirect gap is about 26.69 eV and the
+minimum direct gap about 27.05 eV for this small basis.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+bohr = 1 / 1.8897261245650618
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(6 * bohr)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+for axis, pos in zip("xyz", ([2.3, 3.7], [3, 3], [3, 3]), strict=True):
+    atoms.insert(axis, np.array(pos) * bohr)
+frame["atoms"] = atoms
+shell = atv.gpw.GaussianBasisSet(1, 0, [1], [0.32], [[1.0]])
+kind = atv.gpw.Kind(1, atv.gpw.GaussianBasis(1, "H-s", [shell]), "GTH-PBE-q1")
+method = atv.gpw.GpwDft([kind], 550, "PBE")
+method.set_eps_default(1e-11)
+method.set_convergence(1e-11, 1e-10)
+method.set_max_iter(200)
+points = [(0, 0, 0), (0, 1 / 3, 0), (0, -1 / 3, 0)]
+method.set_k_points(atv.gpw.KPointList(points, [1, 1, 1]))
+method.build(frame)
+assert method.calc_energy(frame).converged
+gw = method.g0w0(exchange=atv.gpw.G0W0Exchange.periodic)
+assert gw.converged
+shifts_ev = (np.array(gw.qp_energy_k_ha) - gw.mf_energy_k_ha) * 27.211386245988
+print(gw.k_frac, shifts_ev)
+print(gw.indirect_gap_ev, gw.gap_ev)
+print(gw.vbm_k, gw.vbm_band, gw.cbm_k, gw.cbm_band)
+```
+
+Python returns an independent snapshot. Read each table as
+`[k][band]` in zero-based SCF order, even when corrections reorder bands.
+`max_virt` limits screening per spin. Every band up to the common orbital
+rank across k points is reported, for α only in UKS. Real Γ has one row at
+the origin and retains `n_kpts == 0`. Match fractional coordinates modulo
+reciprocal lattice integers one-to-one. Compare shifts of the same KS
+orbital within each occupation sector, using overlaps near crossings and
+matching whole subspaces at degeneracies.
+
+`direct_k` minimizes the separation of the KS HOMO and LUMO after correction.
+The one-dimensional arrays, IP and EA use that row. The signed indirect gap
+subtracts the highest occupied QP energy anywhere from the lowest empty one
+anywhere, scanning all bands in their original sectors. Exact ties retain
+the first row and then the first band. In the example the two nonzero k
+points are equivalent valence maxima and Γ is the conduction minimum.
 
 ### Reference values
 
@@ -342,7 +441,6 @@ carries `e_corr`, unscaled `e_corr_os` / `e_corr_ss`, `e_scf`, `e_total`,
 
 ### Shared limitations
 
-- **CPU only**.
 - **@KS references only** — no periodic exact exchange, so no MP2@HF and no
   EXX-based RPA totals.
 - **Energy / QP levels only** — no analytic forces or stress for MP2, RPA or GW.
@@ -789,7 +887,7 @@ const G0W0Result& gw = mk.g0w0(/*max_virt=*/2);   // gw.gap_ev, gw.mf_gap_ev, gw
 
 Unrestricted spectral \(G_0W_0\) on a Γ UKS PBE reference with closed-shell
 occupations \(n_\alpha = n_\beta = 4\): spin-conserving dRPA over α→α ⊕ β→β
-(same ovov tensors as Γ UMP2), same-spin \(G_\sigma W\), per-spin MT
+(same ovov tensors as Γ UMP2), same-spin \(G_\sigma W\), per-spin
 \(\Sigma_x^\sigma\), spin-resolved PBE \(v_{\mathrm{xc}}^\sigma\); α-channel
 report. When \(C^\alpha \approx C^\beta\), **UGW ≡ RGW** to numerical noise
 ([periodic-gw-si](#periodic-gw-si)). The β spectrum is used in the

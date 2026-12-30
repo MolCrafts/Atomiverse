@@ -313,7 +313,7 @@ The [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d7
 
 Use `RESPCharges` when you have an electrostatic potential and want to
 limit large fitted charges on poorly sampled atoms. In atomic units, set
-\(A_{ki}=1/|r_k-R_i|\). The fit minimizes
+\(A_{ki}=1/|r_k-R_i|\). The hyperbolic RESP objective is
 
 \[
 \tfrac12\|Aq-V\|_2^2 + \sum_i a_i(\sqrt{q_i^2+0.01}-0.1)
@@ -322,9 +322,8 @@ limit large fitted charges on poorly sampled atoms. In atomic units, set
 
 The default weight is 0.0005 on heavy atoms and zero on hydrogen.
 Set `ihfree=False` to restrain all atoms or `qwt=0` for ordinary ESP.
-The width is fixed at 0.1 e. Supply one molecule with independent sites.
-Equivalence groups, frozen charges, multiple conformers and a second
-fitting stage are outside this model.
+The width is fixed at 0.1 e. Use `fit_potential` for one molecule
+with independent sites and `fit_two_stage` for stage-specific constraints.
 
 This two-site example uses synthetic samples. The `electron` unit style
 takes positions in bohr, potentials in **volts** and charges in e.
@@ -332,7 +331,7 @@ takes positions in bohr, potentials in **volts** and charges in e.
 ```python
 import molpy
 import numpy as np
-from atomiverse.scf import RESPCharges
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electron"
@@ -344,13 +343,13 @@ atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.zeros(2))
 frame["atoms"] = atoms
 probes = [[-3.0, 0.0, 0.0], [4.8, 0.0, 0.0]]
-q = RESPCharges().fit_potential([-1.1, 1.1], probes, frame, q_tot=0.0)
+q = atv.scf.RESPCharges().fit_potential([-1.1, 1.1], probes, frame, q_tot=0.0)
 print(q)
 ```
 
 The fit returns a list in atom order and leaves the Frame unchanged.
-Use the Frame's length, potential and charge units. For an unannotated
-Frame use Å, Hartree/e and e. In C++ include
+Use the Frame's length, potential and charge units. Declare `units_style` in Python.
+An unannotated C++ Frame uses Å, Hartree/e and e. In C++ include
 `atomiverse/cpu/observe/resp_charges.h` and call
 `ATV::cpu::RESPCharges{}.fit_potential(values, probes, frame, total)`.
 Optional trailing potential and grid units override the sample units.
@@ -360,6 +359,78 @@ four exempt hydrogens require at least three independent probes. A singular
 restrained system or failure to converge in 24 updates raises a runtime error.
 The C++ header `atomiverse/cpu/observe/resp_charges.h` is installed with
 `ATV_BUILD_HF=ON`.
+
+#### Two stages with equivalent and frozen sites
+
+Use `fit_two_stage` for one molecule and one set of samples. This example
+first fits three independent charges, then freezes oxygen and ties the
+two hydrogens. The unequal first-stage hydrogen charges show why the
+second stage can change the fit even when both stages use the same probes.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"  # Å, volts and e
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.76, -0.76]))
+atoms.insert("z", np.array([0.0, 0.59, 0.59]))
+frame["atoms"] = atoms
+resp = molpy.Block()
+resp.insert("group_1", np.array([0, 0, 0], dtype=np.int32))
+resp.insert("frozen_1", np.array([0, 0, 0], dtype=np.int32))
+resp.insert("group_2", np.array([0, 7, 7], dtype=np.int32))
+resp.insert("frozen_2", np.array([1, 0, 0], dtype=np.int32))
+frame["resp"] = resp
+
+grid = [[0.0, 2.0, 0.6], [0.0, -2.0, 0.6], [0.0, 0.0, -2.0]]
+values = [1.22, 1.31, -1.58]
+first, second = atv.scf.RESPCharges().fit_two_stage(values, grid, frame, q_tot=0.0)
+assert second[0] == round(first[0], 6)
+assert second[1] == second[2]
+```
+
+Supply the four scalar int32 columns in atom order and permute their rows
+whenever you permute atoms. In each stage, zero means an independent site.
+Equal positive labels share a charge. A freeze flag of 1 holds a site at
+its starting charge and 0 lets it vary. All members of a group must agree
+on freezing and, if fixed, on their charge. Fully frozen charges must
+already sum to the requested total within 10⁻¹⁰ e.
+
+Stage one starts from `atoms.charge` if supplied and zero otherwise.
+Supply the column explicitly to freeze any site in stage one. Stage two
+starts from the first fit rounded to six decimal places in e, including
+sites that remain free. Both returned lists retain full precision in Frame
+charge units. The constructor sets the first weight and the hydrogen
+exemption for both stages. Pass `second_qwt` to change the second weight
+(default 0.001). Hydrogen exemption affects only the restraint.
+No chemical equivalences are inferred. Multiple molecules and joint fits
+over conformers are outside this interface.
+
+The weight rule applies separately to `qwt` and `second_qwt`, even when
+all group labels are zero. A zero weight gives an unrestrained ESP fit
+subject to the stage constraints. For \(0 < w \le 10^{-11}\) in atomic
+units, the stage stops after the initial harmonic solve. Each restrained
+site contributes \(w(q_i-q_i^{\mathrm{start}})^2/2\), so sites the probes
+cannot distinguish can retain unequal starting charges. Above this cutoff,
+the stage iterates to minimize the hyperbolic objective above, following
+[Bayly et al. (1993)](https://doi.org/10.1021/j100142a004).
+The independent single-stage `fit_potential` uses hyperbolic updates for
+any positive weight on a restrained site and ignores `atoms.charge`.
+In Python, pass a Frame without the `resp` block to `fit_potential`.
+
+To impose the constraints, write \(q=P x+f\)
+with one variable per free group and fixed contributions \(f\). The fit
+forms \(G=A^T A\) and \(b=A^T V\) once, then uses \(P^T G P\) and
+\(P^T(b-G f)\) in each stage. The charge constraint counts every atom
+in its group. Each update solves a dense system of order the number of
+free groups plus one. Unrestrained free groups must be independently
+determined by the probes and the charge constraint.
 
 ### QEq charges at fixed geometry
 
@@ -427,6 +498,74 @@ Omitting `units` selects `atv.units.units_style()`. Repeat the call after editin
 the geometry. A zero-row Frame clears the population and energy when
 the target is zero. A nonzero target requires at least one site.
 The call evaluates neither forces nor an MD step.
+
+### Neutral shielded QEq
+
+For a reactive charge model, give every type a positive `gamma` in inverse
+run length. In metal units the columns are type, χ (eV/e), η (eV/e²) and
+γ (Å⁻¹). Use the full hardness diagonal. Double the hardness entry from a
+reactive force-field file once, or use the full value from a standalone
+charge table directly.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(32)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([1, 2, 2], dtype=np.uint64))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+atoms.insert("x", np.array([16.05, 16.03, 15.94]))
+atoms.insert("y", np.array([16.02, 16.80, 15.28]))
+atoms.insert("z", np.array([16.11, 15.53, 15.49]))
+for axis in "xyz":
+    atoms.insert("v" + axis, np.zeros(3))
+frame["atoms"] = atoms
+
+model = atv.md.QEq(10.0)
+model.set_type(1, chi=8.5, eta=17.9978, gamma=1.0503)
+model.set_type(2, chi=5.32, eta=14.8732, gamma=1.0206)
+model.run(frame, units="metal")
+print(frame["atoms"]["charge"])  # approximately -0.511784, 0.255748, 0.256036 e
+
+# Keep the geometry fixed with zero acceleration for this example.
+sim = atv.md.MD(units="metal")
+sim.set_neighbor(atv.neighbor.NeighborList(10.0, 2.0))
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.00025))
+sim.set_evaluator(atv.md.FixGravity(0, 0, 0, 1))
+sim.set_observer(model)
+sim.run(frame, 1)
+print(model.qeq_energy)  # eV
+```
+
+The solve includes every atom on one process and enforces zero total
+charge even if the initial charges sum to a nonzero value. There is no
+external field. The taper starts at zero radius. For $x=r/r_c$ up to
+one, the nearest-image matrix element in metal units is
+
+$$
+H_{ij}=14.4\,\frac{(1-x)^4(1+4x+10x^2+20x^3)}
+{\left[r^3+(\gamma_i\gamma_j)^{-3/2}\right]^{1/3}}.
+$$
+
+Beyond the cutoff it vanishes. The coefficient is in eV Å/e², so reduced
+units require physical reference scales. Paired Jacobi-preconditioned
+conjugate gradients solve the two charge equations at every system size.
+Each residual must satisfy $\sqrt{r^T D^{-1}r}\le10^{-12}\|b\|_2$ in
+eV and e, with $D$ the diagonal hardness. A breakdown or failed residual
+check after 499 updates raises an error before writing charges.
+See [Aktulga et al. (2012)](https://doi.org/10.1016/j.parco.2011.08.005).
+
+In MD supply an initial charge column and a half list covering the cutoff.
+The observer refreshes charges before the first force and each subsequent
+force evaluation. Use a separate model for standalone calls during a live
+trajectory. QEq supplies charges and its minimized objective. Choose force
+evaluators separately for the desired interactions. The example includes
+no reactive forces.
 
 ### Hirshfeld charges from a density grid
 

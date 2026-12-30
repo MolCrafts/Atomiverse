@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/basis_data/gfn1_tables.h
-/// @brief Static GFN1-xTB organic (H/C/N/O) parameters.
+/// @brief Static GFN1-xTB molecular parameters.
 ///
 /// Grimme, Bannwarth, Shushkov, JCTC 2017, DOI 10.1021/acs.jctc.7b00118. No
 /// runtime parser.
@@ -14,31 +14,32 @@ namespace cpu {
 namespace semiempirical {
 namespace basis_data {
 
-/// @brief One GFN1 element row (organic CHNO).
+/// @brief One GFN1 element row.
 struct Gfn1Element {
     int z = 0;            ///< Atomic number.
-    int n_shell = 0;      ///< Number of AO shells (2 for H/C/N/O).
-    int ang[2] = {0, 0};  ///< Angular momentum per shell (0=s, 1=p).
-    int pqn[2] = {0, 0};  ///< Principal quantum number per shell.
-    int nprim[2] = {0, 0};///< Stewart STO-nG primitive count per shell.
-    double level[2] = {0, 0};   ///< Onsite energy h_l [Hartree].
-    double zeta[2] = {0, 0};    ///< Slater exponent [1/Bohr].
-    double kcn[2] = {0, 0};     ///< CN shift subtracted from h_l [Hartree].
-    double shpoly[2] = {0, 0};  ///< Distance polynomial k_poly (dimensionless).
-    double refocc[2] = {0, 0};  ///< Reference shell occupation [e].
-    double lgam[2] = {1, 1};    ///< Shell hardness scale (dimensionless).
-    bool valence[2] = {true, true}; ///< False = polarization (H 2s).
+    int n_shell = 0;      ///< Number of AO shells.
+    int ang[3] = {};  ///< Angular momentum per shell (0=s, 1=p, 2=d).
+    int pqn[3] = {};  ///< Principal quantum number per shell.
+    int nprim[3] = {};///< Stewart STO-nG primitive count per shell.
+    double level[3] = {};   ///< Onsite energy h_l [Hartree].
+    double zeta[3] = {};    ///< Slater exponent [1/Bohr].
+    double shpoly[3] = {};  ///< Distance polynomial k_poly (dimensionless).
+    double refocc[3] = {};  ///< Reference shell occupation [e].
+    double lgam[3] = {1, 1, 1};    ///< Shell hardness scale (dimensionless).
+    bool valence[3] = {true, true, true}; ///< False = polarization (H 2s).
     double gam = 0;     ///< Atomic chemical hardness η [Hartree].
     double gam3 = 0;    ///< Third-order Γ [Hartree].
     double zeff = 0;    ///< Repulsive effective charge (dimensionless).
     double alpha = 0;   ///< Repulsive exponent α [1/Bohr].
     double en = 0;      ///< Pauling electronegativity (dimensionless).
-    double rad = 0;     ///< Pyykkö covalent radius [Å]; converted to Bohr in Π.
+    double rad = 0;     ///< Hamiltonian radius [Å]; converted to Bohr in Π.
     int n_val = 0;      ///< Valence electron count (refocc sum).
-    int n_ao = 0;       ///< AO count (s=1, p=3 per shell).
+    int n_ao = 0;       ///< AO count (s=1, p=3, d=5 per shell).
+    // CN shift subtracted from the level [Hartree]. H has two s shells.
+    double kcn[3] = {-0.006 * level[0], (ang[1] == 0 ? -0.006 : 0.003) * level[1], 0.005 * level[2]};
 };
 
-/// @brief H, C, N, O in Z order.
+/// @brief H, C, N, O, P, S in Z order.
 inline constexpr Gfn1Element kGfn1Elements[] = {
     // H: 1s (valence) + 2s (polarization). shpoly s = 0.
     {1,
@@ -48,7 +49,6 @@ inline constexpr Gfn1Element kGfn1Elements[] = {
      {4, 3},
      {-10.923452 * kXtbEvInHartree, -2.171902 * kXtbEvInHartree},
      {1.207940, 1.993207},
-     {6.5540712 * 0.01 * kXtbEvInHartree, 1.3031412 * 0.01 * kXtbEvInHartree},
      {0.0, 0.0},
      {1.0, 0.0},
      {1.0, 1.0},
@@ -69,7 +69,6 @@ inline constexpr Gfn1Element kGfn1Elements[] = {
      {6, 6},
      {-13.587210 * kXtbEvInHartree, -10.052785 * kXtbEvInHartree},
      {1.960324, 1.832096},
-     {8.1523260 * 0.01 * kXtbEvInHartree, -3.0158355 * 0.01 * kXtbEvInHartree},
      {-7.082170 * 0.01, 0.812216 * 0.01},
      {2.0, 2.0},
      {1.0, 1.0 - 0.0471181},
@@ -90,7 +89,6 @@ inline constexpr Gfn1Element kGfn1Elements[] = {
      {6, 6},
      {-20.058000 * kXtbEvInHartree, -12.889326 * kXtbEvInHartree},
      {2.050067, 2.113682},
-     {12.0348000 * 0.01 * kXtbEvInHartree, -3.8667978 * 0.01 * kXtbEvInHartree},
      {-12.745585 * 0.01, -1.428367 * 0.01},
      {2.0, 3.0},
      {1.0, 1.0 + 0.0315090},
@@ -111,7 +109,6 @@ inline constexpr Gfn1Element kGfn1Elements[] = {
      {6, 6},
      {-23.398376 * kXtbEvInHartree, -17.886554 * kXtbEvInHartree},
      {2.345365, 2.153060},
-     {14.0390256 * 0.01 * kXtbEvInHartree, -5.3659662 * 0.01 * kXtbEvInHartree},
      {-13.729047 * 0.01, -4.453341 * 0.01},
      {2.0, 4.0},
      {1.0, 1.0 + 0.0374608},
@@ -124,11 +121,51 @@ inline constexpr Gfn1Element kGfn1Elements[] = {
      0.64,
      6,
      4},
+    // P and S: 3s + 3p + 3d. The empty d shell uses valence scaling.
+    {15,
+     3,
+     {0, 1, 2},
+     {3, 3, 3},
+     {6, 6, 4},
+     {-18.865587 * kXtbEvInHartree, -9.386464 * kXtbEvInHartree, -0.673989 * kXtbEvInHartree},
+     {1.993165, 1.826973, 1.293345},
+     {-0.16118985, -0.02241189, 0.30984577},
+     {2, 3, 0},
+     {1, 0.7469125, 1},
+     {true, true, true},
+     0.798319,
+     0.15,
+     15.249559,
+     1.067197,
+     2.19,
+     1.09,
+     5,
+     9},
+    {16,
+     3,
+     {0, 1, 2},
+     {3, 3, 3},
+     {6, 6, 4},
+     {-23.819013 * kXtbEvInHartree, -12.120136 * kXtbEvInHartree, -1.711261 * kXtbEvInHartree},
+     {2.506934, 1.992775, 1.964867},
+     {-0.16989922, -0.06067779, 0.16248395},
+     {2, 4, 0},
+     {1, 0.8321853, 1},
+     {true, true, true},
+     0.643959,
+     0.15,
+     15.100323,
+     1.200803,
+     2.58,
+     1.04,
+     6,
+     9},
 };
 
 /// @brief Global GFN1 Hamiltonian / D3 / repulsion numbers.
 inline constexpr double kGfn1Ks = 1.85;
 inline constexpr double kGfn1Kp = 2.25;
+inline constexpr double kGfn1Kd = 2.00;
 inline constexpr double kGfn1Ksp = 2.08;
 inline constexpr double kGfn1Kdiff = 2.85;      ///< Polarization-shell k.
 inline constexpr double kGfn1KEn = -7.0e-3;     ///< Electronegativity scale.

@@ -26,15 +26,39 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::
 
 struct PWKMesh;
 
+/// Pair opposite momenta only when the kinetic and projector terms respect conjugation.
+std::vector<int> conjugate_indices(const PWWorkspace& ws);
+
 /// Packed nonlocal operator and scratch for one fixed k-sphere.
+struct PawBlock
+{
+    int size = 0;
+    std::vector<double> d, q;
+};
+
 struct ProjectorPanel
 {
     std::vector<std::complex<AccReal>> beta;
     std::vector<double> coupling;
     std::vector<double> overlaps;
 
-    void prepare(PWKPointView point, int bands);
+    std::span<const PawBlock> blocks;
+    using Scalar = std::complex<double>;
+    std::vector<Scalar> coefficients, weighted, ritz;
+    void prepare(PWKPointView point, int bands, std::span<const PawBlock> onsite = {});
+    void project(const Scalar* vectors, int ng, int first, int count);
+    void add(Scalar* images, int ng, int first, int count, bool metric);
+    int orthogonalize(std::vector<Scalar>& basis, std::vector<Scalar>& metric, int ng, int first, int end,
+                      bool real_bloch = false, std::vector<int>* dropped = nullptr);
 };
+
+/// @brief Apply the bound Hamiltonian to contiguous bands, with one FFT grid per worker.
+/// The panel and Fourier indices belong to this k-sphere. A nonempty partner map
+/// permits packing pairs of Bloch-real bands in a single complex transform.
+/// For PAW, first selects the matching columns of the cached projector coefficients.
+void apply_hamiltonian(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::complex<AccReal>* Hpsi_g,
+                       fftw_complex* work_buf, int columns, const WaveFFT& fft, ProjectorPanel& panel,
+                       std::span<const int> partner = {}, int workers = 1, int first = 0);
 
 /// @brief Block Davidson with FFT-based H·ψ and KB non-local potential.
 ///
@@ -59,7 +83,8 @@ class DavidsonSolver
     /// @brief Size FFT and block scratch for the solve.
     /// @param ws Workspace with the FFT grid.
     /// @param mesh All k-spheres visited by the staged solver.
-    void prepare(const PWWorkspace& ws, const PWKMesh* mesh = nullptr);
+    /// @param paw Reserve the overlap images of the basis and Ritz vectors.
+    void prepare(const PWWorkspace& ws, const PWKMesh* mesh = nullptr, bool paw = false);
 
     /// @brief Prepare the independent starting pool before SCF launch.
     /// @param ws Workspace bound to one local k point.
@@ -70,6 +95,20 @@ class DavidsonSolver
     /// @param tol Residual tolerance in the workspace's energy units.
     void set_tolerance(AccReal tol) noexcept { tol_ = tol; }
 
+    /// @brief Which trial starts may return an improved, unconverged Ritz block.
+    enum class TrialRefinement
+    {
+        warm_only,
+        fixed_warm,    ///< Fixed filling, refine independent starts fully.
+        include_seeds, ///< Fixed filling, allow improved seeded starts too.
+        full
+    };
+
+    /// @brief Diagonalize a frozen norm-conserving Hamiltonian and certify
+    /// each requested Ritz pair, retrying a split cluster with extra states.
+    /// @param ws Bound k-point and potential. The first n_bands rows are the result.
+    void solve_frozen(PWWorkspace& ws);
+
     /// @brief Diagonalize at the workspace's current k-point G-sphere.
     /// @param ws Plane-wave workspace (bound to the current k-point).
     /// @param seeds Optional orthonormal seed pool owned by one fixed
@@ -77,10 +116,10 @@ class DavidsonSolver
     /// @param predict Permit a trial-only start for an intermediate SCF
     /// density. An accepting sweep must always include independent seeds.
     /// @param panel Prepacked operator for the current SCF k-point.
-    /// @param converge_trial Require the scheduled residual even on a warm
-    /// fixed-occupation trial, where all bands contribute to the density.
+    /// @param refinement Use include_seeds only for unaccepted fixed-occupation
+    /// predictions. Full refinement always requires the scheduled residual.
     void step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds = nullptr, bool predict = false,
-              ProjectorPanel* panel = nullptr, bool converge_trial = false);
+              ProjectorPanel* panel = nullptr, TrialRefinement refinement = TrialRefinement::warm_only);
 
   private:
     struct Start
@@ -111,6 +150,8 @@ class DavidsonSolver
     std::vector<int> bands_, dropped_;
     std::vector<std::complex<AccReal>> basis_, applied_, residuals_;
     std::vector<AccReal> residual_norm2_;
+    std::vector<std::complex<double>> metric_, ritz_metric_;
+    ProjectorPanel* paw_ = nullptr;
 };
 
 } // namespace ATV::cpu::pw::internal

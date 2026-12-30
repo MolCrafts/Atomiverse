@@ -20,6 +20,7 @@ class AngleClass2 final : public Angle
     void destroy(const DestroyContext& /*ctx*/) override { cache_.clear(); }
 
   private:
+    friend class ATV::cpu::internal::BondedTypes;
     void compute(const LaunchContext& ctx) override;
     std::vector<AngleClass2Coeff> rows_;
     md::BondedTupleCache cache_;

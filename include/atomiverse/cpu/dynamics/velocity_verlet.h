@@ -32,7 +32,7 @@ class VelocityVerlet : public cpu::Integrator, public cpu::TimestepProvider
     ///        level also drifts.
     [[nodiscard]] bool supports_respa() const override { return true; }
     [[nodiscard]] const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
-    /// @brief Published nuclear timestep [run time units] (the constructor `dt`).
+    /// @brief Published nuclear timestep [run time units] for the upcoming step.
     [[nodiscard]] double timestep() const override { return dt_; }
     /* role via Integrator base */
     /// @brief Write-set: half-kick (v) + drift (x).
@@ -47,7 +47,11 @@ class VelocityVerlet : public cpu::Integrator, public cpu::TimestepProvider
     void invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx) override { build(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;
 
+    void destroy(const DestroyContext& /*ctx*/) override { dt_ = initial_dt_; }
+
   private:
+    friend class AdaptiveTimestep;
+    double initial_dt_;
     double dt_;
 };
 

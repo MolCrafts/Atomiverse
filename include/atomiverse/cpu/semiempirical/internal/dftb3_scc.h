@@ -150,6 +150,11 @@ class Dftb3Scc
     /// Write the molecular potential into preallocated SCC storage.
     void molecular_potential(const std::vector<double>& q, std::vector<double>& v) const;
 
+    /// @brief Charge Hessian of the molecular SCC energy at fixed geometry.
+    /// @param q Electron excess per atom [e].
+    /// @return Symmetric row-major atom matrix [Ha/e²].
+    [[nodiscard]] std::vector<double> molecular_hessian(const std::vector<double>& q) const;
+
     static double screening_cutoff(double ua, double ub);
 
   private:

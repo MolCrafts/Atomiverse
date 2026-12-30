@@ -39,6 +39,7 @@ class DihedralFourier : public Dihedral
     void compute(const LaunchContext& ctx) override;
 
   private:
+    friend class ATV::cpu::internal::BondedTypes;
     md::PeriodicTorsionSet set_;
 };
 

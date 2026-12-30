@@ -1,18 +1,20 @@
 /// @file cpu/dynamics/dipole_electrode_joint.h
 /// @brief Coupled PIM induced dipoles ⊕ constant-potential electrode \(Q\).
 ///
-/// Alternating BO electrode solve and Thole-damped induced-dipole SCC until
-/// joint residual converges. Component on `cpu::md::MD` at `pre_force` —
+/// Alternating finite-cell iteration or direct neutral Ewald solve. Component on `cpu::md::MD` at `pre_force` —
 /// **not** a Driver category and **not** inside `KSpace*`. Writes electrode
 /// charges to `kAtom_charge`. Parameters are ctor args and setters (no
 /// Config bag).
 #pragma once
 
+#include "atomiverse/core/ewald_2d.h"
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/longrange/ewald_sum.h"
 #include <complex>
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/core/binding.h"
@@ -24,9 +26,11 @@
 
 namespace ATV::cpu
 {
+struct PairList;
 class Box; // frame/box.h — Spans holds a non-owning pointer
 namespace md
 {
+struct ForceRows;
 struct PairTotals;
 
 /// @brief Joint electrode \(Q\) + electrolyte induced-dipole Component.
@@ -39,9 +43,15 @@ struct PairTotals;
 /// joint.set_thole(0.39);
 /// sim.on(md::Phase::pre_force).add(std::move(joint));
 /// @endcode
-class DipoleElectrodeJoint : public cpu::Component
+class DipoleElectrodeJoint : public cpu::Component, public cpu::NeighborConsumer
 {
   public:
+    /// @brief Electrostatic boundary for the neutral direct solve.
+    enum class Boundary
+    {
+        conducting, ///< Conducting 3D periodic Ewald.
+        slab        ///< Periodic xy and open z, requiring a half neighbor list.
+    };
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
     [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
@@ -50,16 +60,41 @@ class DipoleElectrodeJoint : public cpu::Component
     ///        index. Electrode types should have \(\alpha=0\). Types outside
     ///        the vector → \(\alpha=0\).
     DipoleElectrodeJoint(double eta, std::vector<double> alpha_by_type);
-    /// @brief Fully periodic conducting-boundary solve including forces and charging work.
+    /// @brief Neutral Ewald solve including forces and charging work.
     /// @param eta Gaussian width [1/Å].
     /// @param alpha_by_type Polarizabilities [Å³], zero for electrodes.
     /// @param beta Ewald split [1/Å].
     /// @param cutoff Real image radius [Å].
     /// @param accuracy Reciprocal Gaussian truncation factor.
-    DipoleElectrodeJoint(double eta, std::vector<double> alpha_by_type, double beta, double cutoff, double accuracy);
+    /// @param boundary Conducting 3D (default) or slab with open z.
+    DipoleElectrodeJoint(double eta, std::vector<double> alpha_by_type, double beta, double cutoff, double accuracy,
+                         Boundary boundary = Boundary::conducting);
+    /// @brief Electrostatic boundary of the direct solve.
+    /// @return The Ewald boundary, or `std::nullopt` for the finite-cell iteration.
+    [[nodiscard]] std::optional<Boundary> boundary() const noexcept
+    {
+        if (std::holds_alternative<std::monostate>(waves_))
+            return std::nullopt;
+        return std::holds_alternative<Slab>(waves_) ? Boundary::slab : Boundary::conducting;
+    }
     /// @brief Does this mode tally electrostatic forces?
     /// @return True for the periodic constructor.
-    [[nodiscard]] bool provides_force() const override { return waves_.has_value(); }
+    [[nodiscard]] bool provides_force() const override { return boundary().has_value(); }
+    /// @brief Ewald uses a global matrix on one process.
+    /// @return True for either Ewald boundary.
+    [[nodiscard]] bool requires_full_frame() const override { return provides_force(); }
+    /// @brief Request a half list only for open-z electrostatics.
+    /// @return This consumer in slab mode, otherwise null.
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
+    {
+        return boundary() == Boundary::slab ? this : nullptr;
+    }
+    /// @brief Required real-space list coverage.
+    /// @return Image cutoff [Å].
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return cutoff_; }
+    /// @brief Read the shifted positions of periodic images.
+    /// @return Per-step coordinate requirements of the slab sum.
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
     /// @brief Last applied potential work.
     /// @return Minus potential times charge in run energy units (periodic mode).
     [[nodiscard]] double charging_work() const { return work_; }
@@ -124,7 +159,7 @@ class DipoleElectrodeJoint : public cpu::Component
     ///        The periodic solve is always neutral.
     /// @param neutral Whether the projection runs.
     void set_electroneutrality(bool neutral);
-    /// @brief Whether the electrode charges sum to zero.
+    /// @brief Whether neutrality is enforced (including permanent charges for Ewald).
     [[nodiscard]] bool electroneutrality() const noexcept { return electroneutrality_; }
 
     /// @brief Half-range of the explicit 2D \(xy\) image sum.
@@ -179,13 +214,23 @@ class DipoleElectrodeJoint : public cpu::Component
     double dipole_tol_ = 1e-10;
     int max_iter_ = 50;
     int dipole_max_iter_ = 100;
-    std::optional<longrange::EwaldSum> waves_;
+    using Phase = std::complex<double>;
+    struct Slab
+    {
+        explicit Slab(double tolerance) : accuracy(tolerance) {}
+        double accuracy, span = 0;
+        std::optional<longrange::SlabQuadrature> grid;
+        std::vector<double> height, zero_real;
+        std::vector<Phase> planar, normal;
+    };
+    std::variant<std::monostate, longrange::EwaldSum, Slab> waves_;
+    std::array<bool, 3> periodic_axes_{};
     double beta_ = 0, cutoff_ = 0, permanent_ = 0, work_ = 0;
     using Vec = std::array<double, 3>;
     Vec cell_{};
     std::vector<int> qi_, mi_;
     std::vector<double> state_, batch_;
-    std::vector<std::complex<double>> phases_;
+    std::vector<Phase> phases_;
     int dimension_ = 0;
     units::Conversion potential_units_;
     units::Conversion field_units_;
@@ -222,6 +267,9 @@ class DipoleElectrodeJoint : public cpu::Component
         const int* type = nullptr;
         int n = 0;
         const cpu::Box* box = nullptr;
+        const PairList* list = nullptr;
+        const int* owner = nullptr;
+        const double* height = nullptr;
 
         [[nodiscard]] Vec position(int i) const { return {x[i], y[i], z[i]}; }
     };
@@ -237,8 +285,12 @@ class DipoleElectrodeJoint : public cpu::Component
     [[nodiscard]] double add_dipole_potential_(const Spans& s, const std::vector<double>& mu, int ia, double bi) const;
     void solve_Q_();
     void write_charges_(const Spans& s) const;
-    void prepare_periodic_(const BuildContext& ctx, longrange::EwaldSum& waves);
-    void periodic_(const LaunchContext& ctx, const longrange::EwaldSum& waves);
+    void prepare_periodic_(const BuildContext& ctx);
+    void periodic_(const LaunchContext& ctx);
+    void prepare_slab_(const Frame& frame, Slab& slab) const;
+    void refresh_slab_(const LaunchContext& ctx, Slab& slab, Spans& s) const;
+    template <class Visit>
+    void for_each_wave_(const Spans& s, bool reuse, Visit&& visit);
     /// @brief Gives every electrode charge and dipole its row in the joint matrix.
     void index_unknowns_(const Spans& s);
     /// @brief Element of the symmetric joint matrix, of which A_ holds the lower half.
@@ -246,14 +298,15 @@ class DipoleElectrodeJoint : public cpu::Component
     [[nodiscard]] Vec moment_(int i) const;
     template <class Visit>
     void for_each_real_pair_(const Spans& s, Visit&& visit) const;
+    template <class Visit>
+    void for_each_bulk_image_(Vec r, bool self, Visit&& visit) const;
     void real_curvature_(const Spans& s);
-    void wave_curvature_(const Spans& s, const longrange::EwaldSum& waves, double scale);
+    void wave_curvature_(const Spans& s);
     void solve_periodic_();
     /// @brief Stores charges, group totals and residuals of the solution; returns its energy.
     double stationary_energy_();
-    void real_forces_(const LaunchContext& ctx, const Spans& s, PairTotals& totals) const;
-    void wave_forces_(const LaunchContext& ctx, const Spans& s, const longrange::EwaldSum& waves, double scale,
-                      PairTotals& totals);
+    void real_forces_(const ForceRows* forces, const Spans& s, PairTotals& totals) const;
+    void wave_forces_(const ForceRows* forces, const Spans& s, PairTotals& totals);
     /// @brief Inner PIM SCC; updates `last_mu_`. Returns max |\(\Delta\mu\)|.
     double scc_mu_(const Spans& s);
     /// @brief Field of all charges on the polarizable rows.

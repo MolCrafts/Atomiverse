@@ -3,12 +3,18 @@
 
 #include "atomiverse/cpu/scf/internal/sap_guess.h"
 
+#include <array>
+#include <cmath>
 #include <stdexcept>
 
+#include <omp.h>
+
+#include <xsimd/xsimd.hpp>
 #include <xtensor-blas/xlinalg.hpp>
 
-#include "atomiverse/cpu/scf/basis_eval.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/sap_data.h"
+#include "atomiverse/cpu/scf/xc_grid_engine.h"
 
 namespace ATV::cpu::scf::internal
 {
@@ -36,41 +42,96 @@ SapGuess::SapGuess(const std::vector<native::Shell>& shells, const RealMatrix& T
     for (const auto& at : atoms)
         pots.emplace_back(at.Z);
 
-    // Quadrature: V_μν = Σ_g w_g φ_μ(r_g) V_SAP(r_g) φ_ν(r_g), Cartesian AOs.
-    RealMatrix V_cart = xt::zeros<double>({static_cast<std::size_t>(n_cart), static_cast<std::size_t>(n_cart)});
-    std::vector<double> phi(static_cast<std::size_t>(n_cart));
-    std::vector<int> nz;
-    nz.reserve(static_cast<std::size_t>(n_cart));
-    for (const auto& gp : grid.points)
-    {
-        double v = 0.0;
-        for (std::size_t a = 0; a < atoms.size(); ++a)
-        {
-            const double dx = gp.x - atoms[a].pos[0];
-            const double dy = gp.y - atoms[a].pos[1];
-            const double dz = gp.z - atoms[a].pos[2];
-            v += pots[a].value(std::sqrt(dx * dx + dy * dy + dz * dz));
-        }
-        const double wv = gp.weight * v;
-        nz.clear();
-        for (int i = 0; i < n_cart; ++i)
-        {
-            const double p = eval_basis(shells[static_cast<std::size_t>(i)], gp.x, gp.y, gp.z);
-            phi[static_cast<std::size_t>(i)] = p;
-            if (p != 0.0)
-                nz.push_back(i);
-        }
-        for (std::size_t ii = 0; ii < nz.size(); ++ii)
-        {
-            const int i = nz[ii];
-            const double wvp = wv * phi[static_cast<std::size_t>(i)];
-            for (std::size_t jj = ii; jj < nz.size(); ++jj)
+    // Each compact block contributes Φᵀ diag(w V) Φ in O(ng m²) for m active
+    // Cartesian AOs. Scale one factor only, since the weights can be signed.
+    XCGridBasis basis;
+    basis.build(grid, shells, n_cart, false);
+    const auto n = static_cast<std::size_t>(n_cart);
+    RealMatrix V_cart = xt::zeros<double>({n, n});
+    std::vector<RealMatrix> partial(omp_get_max_threads(), V_cart);
+#pragma omp parallel
+    { // NOLINT(openmp-exception-escape): a failed allocation ends the program
+        auto& local = partial[omp_get_thread_num()];
+        std::array<double, XCGridBasis::kBlockSize> weights{};
+        std::vector<double> scaled;
+        std::vector<double> product;
+#pragma omp for schedule(static)
+        for (const auto& block : basis.blocks)
+        { // NOLINT(openmp-exception-escape): a failed allocation ends the program
+            const int m = static_cast<int>(block.ao.size());
+            if (m == 0)
+                continue;
+            const int ng = block.ng;
+            // Independent grid points occupy SIMD lanes. Each lane retains
+            // the atom and term order of SapAtomicPotential::value, including
+            // the nuclear clamp. Only the last block can have a scalar tail.
+            using Batch = xsimd::batch<double>;
+            constexpr int width = Batch::size;
+            int offset = 0;
+            for (; offset + width <= ng; offset += width)
             {
-                const int j = nz[jj];
-                V_cart(i, j) += wvp * phi[static_cast<std::size_t>(j)];
+                std::array<double, width> x{};
+                std::array<double, width> y{};
+                std::array<double, width> z{};
+                std::array<double, width> w{};
+                for (int lane = 0; lane < width; ++lane)
+                {
+                    const auto& gp = grid.points[block.g0 + offset + lane];
+                    x[lane] = gp.x;
+                    y[lane] = gp.y;
+                    z[lane] = gp.z;
+                    w[lane] = gp.weight;
+                }
+                Batch v(0.0);
+                for (std::size_t a = 0; a < atoms.size(); ++a)
+                {
+                    const Batch dx = Batch::load_unaligned(x.data()) - atoms[a].pos[0];
+                    const Batch dy = Batch::load_unaligned(y.data()) - atoms[a].pos[1];
+                    const Batch dz = Batch::load_unaligned(z.data()) - atoms[a].pos[2];
+                    const Batch r = xsimd::max(xsimd::sqrt(dx * dx + dy * dy + dz * dz), Batch(1e-12));
+                    const auto& pot = pots[a];
+                    Batch q(static_cast<double>(pot.Z));
+                    for (int k = 0; k < pot.n; ++k)
+                    {
+                        const Batch t = std::sqrt(pot.alpha[k]) * r;
+                        // erfc(6) < exp(-36)/(6 sqrt(pi)) < 2^-54, so erf rounds to one.
+                        q += pot.coeff[k] * (xsimd::all(t >= Batch(6.0)) ? Batch(1.0) : xsimd::erf(t));
+                    }
+                    v -= q / r;
+                }
+                (Batch::load_unaligned(w.data()) * v).store_unaligned(weights.data() + offset);
+            }
+            for (int g = offset; g < ng; ++g)
+            {
+                const auto& gp = grid.points[block.g0 + g];
+                double v = 0.0;
+                for (std::size_t a = 0; a < atoms.size(); ++a)
+                {
+                    const double dx = gp.x - atoms[a].pos[0];
+                    const double dy = gp.y - atoms[a].pos[1];
+                    const double dz = gp.z - atoms[a].pos[2];
+                    v += pots[a].value(std::sqrt(dx * dx + dy * dy + dz * dz));
+                }
+                weights[g] = gp.weight * v;
+            }
+            scaled.resize(block.phi.size());
+            product.resize(block.ao.size() * block.ao.size());
+            const double* phi = block.phi.data();
+            for (int k = 0; k < m; ++k)
+            {
+                for (int g = 0; g < ng; ++g)
+                    scaled[k * ng + g] = weights[g] * phi[k * ng + g];
+            }
+            linalg::internal::gemm('T', 'N', m, m, ng, 1.0, phi, ng, scaled.data(), ng, 0.0, product.data(), m);
+            for (int j = 0; j < m; ++j)
+            {
+                for (int i = 0; i <= j; ++i)
+                    local(block.ao[i], block.ao[j]) += product[j * m + i];
             }
         }
     }
+    for (const auto& local : partial)
+        V_cart += local;
     for (int i = 0; i < n_cart; ++i)
     {
         for (int j = 0; j < i; ++j)

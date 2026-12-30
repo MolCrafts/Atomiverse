@@ -173,7 +173,7 @@ void MeanFieldMethod<D>::ensure_driver_built_()
     // RI (density fitting) covers the RHF/UHF and RKS/UKS Fock builds only. ROHF with RI is not
     // validated, GHF uses the exact spin-block J/K engine, and the SOSCF stepper builds an exact Fock
     // matrix that would not match a fitted loop.
-    if (ri_ != RI::None)
+    if (ri_ != RI::None || coulomb_ == Coulomb::RI)
     {
         if (rohf)
         {
@@ -183,7 +183,7 @@ void MeanFieldMethod<D>::ensure_driver_built_()
         if (generalized)
         {
             throw std::runtime_error("MeanFieldMethod: RI (density fitting) is not wired for "
-                                     "GHF (generalized spinor Fock uses exact J/K) — use "
+                                     "GHF — use direct or CFMM J with "
                                      "set_density_fitting(RI::None).");
         }
         if (soscf_)
@@ -198,11 +198,6 @@ void MeanFieldMethod<D>::ensure_driver_built_()
     {
         throw std::runtime_error("MeanFieldMethod: Coulomb::CFMM is mutually exclusive with "
                                  "RI::J/JK — pick one J route (CFMM multipole or density fitting).");
-    }
-    if (coulomb_ == Coulomb::CFMM && generalized)
-    {
-        throw std::runtime_error("MeanFieldMethod: Coulomb::CFMM is not wired for GHF — use "
-                                 "set_coulomb(Coulomb::Direct) with GHF.");
     }
     fock_stage_ = std::make_unique<FockStage>(
         restricted_, is_hf_, xc_type_, grid_level_, n_radial_, n_angular_, exact_exchange_.value_or(-1.0),
@@ -224,9 +219,12 @@ void MeanFieldMethod<D>::ensure_driver_built_()
                                             std::max(diis_history_, 1), level_shift_, mixer_, mixer_switch_tol_, soscf_,
                                             soscf_start_, S_, X_, rohf ? P_total_ : P_alpha_, P_beta_, iter_, e_total_,
                                             F_alpha_, F_beta_, err_alpha_, err_beta_, soscf_active_);
+    internal::RhfSymmetry* symmetry = nullptr;
+    if constexpr (std::is_same_v<D, RHF>)
+        symmetry = static_cast<D*>(this)->symmetry_.get();
     diag_stage_ = std::make_unique<DiagonalizeStage>(restricted_ || rohf || generalized, F_alpha_, F_beta_, S_, X_,
                                                      n_dropped_, C_alpha_, C_beta_, eig_alpha_, eig_beta_,
-                                                     soscf_stepper_.get(), soscf_active_);
+                                                     soscf_stepper_.get(), soscf_active_, symmetry);
     density_stage_ = std::make_unique<DensityStage>(
         restricted_, is_hf_, damping_, C_alpha_, C_beta_,
         rohf ? F_alpha_uncoupled_ : (is_hf_ ? fock_stage_->physical_alpha_ : F_alpha_),
@@ -264,8 +262,17 @@ void MeanFieldMethod<D>::ensure_driver_built_()
 }
 
 template <typename D>
-void MeanFieldMethod<D>::check_vv10_(const DriveOpts& opts) const
+void MeanFieldMethod<D>::check_drive_options_(const DriveOpts& opts) const
 {
+    if (frozen_polarization_ && opts.forces)
+        throw std::invalid_argument("Nonequilibrium C-PCM is energy only, forces are unavailable");
+    if constexpr (std::is_same_v<D, RHF>)
+    {
+        if (frozen_polarization_ && static_cast<const D*>(this)->periodic())
+            throw std::invalid_argument("Nonequilibrium C-PCM requires molecular RHF");
+    }
+    if (!vv10_)
+        return;
     if (opts.forces)
         refuse_with_vv10("analytic forces");
     if (opts.nested)
@@ -290,8 +297,7 @@ void MeanFieldMethod<D>::drive_scf_(Frame& frame, const SCFInitialGuess* guess, 
     // A failed/retried solve must not expose an accepted result.
     *has_result_sp_ = false;
     e_nlc_ = 0;
-    if (vv10_)
-        check_vv10_(opts);
+    check_drive_options_(opts);
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) {
@@ -480,6 +486,49 @@ int MeanFieldMethod<D>::run_loop_(Frame& frame, cpu::Runtime* host, int budget)
 }
 
 template <typename D>
+void MeanFieldMethod<D>::cold_start_(const MeanFieldMethod& source, const Frame& frame, RealMatrix* overlap)
+{
+    copy_settings_(source);
+    Frame whole = units::needs_conversion(frame, "electronic") ? units::convert(frame, "electronic") : Frame(frame);
+    DriveOpts opts;
+    opts.seed_only = true;
+    drive_scf_core_(whole, nullptr, opts);
+    if (overlap)
+        *overlap = std::move(S_);
+}
+
+template <typename D>
+void MeanFieldMethod<D>::initialize_orbitals_(const internal::IntegralView& ints, const SCFInitialGuess* guess,
+                                              internal::RhfSymmetry* symmetry, bool projection_only, bool seed_only)
+{
+    // Symmetry uses canonical orthogonalization in every block.
+    // Ordinary solves switch to the canonical basis only after rank loss.
+    n_dropped_ = 0;
+    if (symmetry)
+    {
+        X_ = symmetry->prepare(ints, lindep_threshold_);
+        n_dropped_ = n_basis_ - static_cast<int>(X_.shape(1));
+        if (guess && (!guess->has_alpha || guess->P_alpha.shape() != S_.shape()))
+            throw std::invalid_argument("RHF symmetry requires an AO density for this basis");
+    }
+    else if (!projection_only)
+    {
+        X_ = orthogonalizer_(S_, &n_dropped_);
+    }
+
+    if (spin_ == SpinType::Generalized)
+    {
+        seed_spinor_density_(ints, guess);
+    }
+    else
+    {
+        seed_density_(ints, guess, seed_only);
+        if (symmetry)
+            symmetry->check_seed(P_alpha_, S_);
+    }
+}
+
+template <typename D>
 void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* guess, const DriveOpts& opts)
 {
     if (requested_threads_ > 0)
@@ -503,7 +552,11 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
                                     "only in this link. Use RHF/UHF, or clear ghost_atoms.");
     }
 
-    const bool projection_only = opts.seed_only && guess == nullptr && prepare_projection_(frame);
+    internal::RhfSymmetry* symmetry = nullptr;
+    if constexpr (std::is_same_v<D, RHF>)
+        symmetry = static_cast<D*>(this)->symmetry_.get();
+    const bool projection_only =
+        symmetry == nullptr && opts.seed_only && guess == nullptr && prepare_projection_(frame);
     const internal::IntegralView ints =
         projection_only ? integral_view_() : rebuild_integrals_(frame, /*compute_pvp=*/x2c_);
     // x2c-1e: replace the non-relativistic core Hamiltonian with the
@@ -559,24 +612,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     int_n_alpha_ = 0;
     int_n_beta_ = 0;
 
-    // Orthogonalization matrix X + linear-dependence handling —
-    // canonical-orth path only when columns drop.
-    n_dropped_ = 0;
-    // Projection solves with S directly. A diagonal entry bounds the
-    // largest eigenvalue from below, so retain the all-dropped check
-    // whenever the threshold could remove the entire basis.
-    if (!projection_only || n == 0 || !(S_(0, 0) > lindep_threshold_))
-        X_ = orthogonalizer_(S_, &n_dropped_);
-
-    if (generalized)
-    {
-        seed_spinor_density_(ints, guess);
-    }
-    else
-    {
-        seed_density_(ints, guess, opts.seed_only);
-    }
-
+    initialize_orbitals_(ints, guess, symmetry, projection_only, opts.seed_only);
     if (opts.seed_only)
         return;
 
@@ -591,13 +627,15 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     fock_stage_->mpi_ = mpi_;
     fock_stage_->vv10_ = vv10_;
 
-    mix_stage_->reset(diis_history_ > 0, diis_start_, std::max(diis_history_, 1));
+    bool at_accepted_density = false;
     if constexpr (std::is_same_v<D, RHF>)
     {
+        at_accepted_density = pcm_ && solvent_model_ == SolventModel::CPCM && !static_cast<const D*>(this)->periodic();
         (*converged_stage_).reset(&P_alpha_, static_cast<const D*>(this)->density_tol().value_or(0.0));
     }
     else
     {
+        at_accepted_density = !pcm_ && (vv10_ || (std::is_same_v<D, RKS> && xc_type_ == xc::XCType::LSDA));
         (*converged_stage_).reset();
     }
     soscf_active_ = false; // per-run SOSCF latch + stepper state
@@ -617,6 +655,16 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
             std::any_of(ints.shells.begin(), ints.shells.end(), [](const auto& shell) { return shell.l == 4; }))
             eff_grad = std::min(eff_grad, 1e-11);
     }
+    // Tight UHF references need to resolve differences below the absolute
+    // 1e-14 cutoff of the bordered solve. Aim for 1e-12 at the squared target.
+    const double gram_scale = std::is_same_v<D, UHF> ? std::clamp(1e-12 / (eff_grad * eff_grad), 1., 1e12) : 1.;
+    mix_stage_->reset(diis_history_ > 0, diis_start_, std::max(diis_history_, 1), gram_scale);
+    // A nearby spin-density seed can leave small open-shell rotations
+    // unresolved when the CDIIS Gram modes fall below its absolute 1e-14
+    // cutoff. A common scale preserves the Pulay minimizer. Aim for 1e-5
+    // at convergence (Gram scale 1e-10), bounded for very tight requests.
+    if (std::is_same_v<D, ROHF> && guess && guess->has_alpha && guess->has_beta)
+        mix_stage_->restricted_error_scale_ = std::clamp(1e-5 / eff_grad, 1., 1e5);
     converged_stage_->set_tolerances(eff_tol, eff_grad);
 
     // ── Loop: fock → mix → diagonalize → density → check ──────────────────────
@@ -646,10 +694,9 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
 
     // ── Epilogue: physical orbitals, wavefunction publish, energy / forces ──
     // DensityStage advances P after the last physical build. Reuse the
-    // prepared grid and J engine so the standalone LSDA and VV10 totals,
-    // moments and semicanonical orbitals all refer to that accepted density.
-    const bool at_accepted_density = vv10_ || (std::is_same_v<D, RKS> && xc_type_ == xc::XCType::LSDA);
-    if (at_accepted_density && did_converge && !opts.nested && !opts.forces && !pcm_)
+    // prepared engines so the reported energy and the frozen reaction
+    // field refer to the same accepted density.
+    if (at_accepted_density && did_converge && !opts.nested && !opts.forces)
     {
         fock_stage_->build_physical_fock_();
         e_nlc_ = fock_stage_->e_nlc_;
@@ -792,8 +839,18 @@ void MeanFieldMethod<D>::reset_history()
 {
     aspc_alpha_.reset();
     aspc_beta_.reset();
-    has_last_density_ = false;
     use_predictor_ = false;
+    clear_density_history_();
+}
+
+template <typename D>
+void MeanFieldMethod<D>::clear_density_history_()
+{
+    has_last_density_ = false;
+    if (aspc_alpha_)
+        aspc_alpha_->reset();
+    if (aspc_beta_)
+        aspc_beta_->reset();
     // XL / CPMD state is owned by AIMD wrappers; clear any residual seed flags
     // that would warm-start a second evaluate after reset.
     xl_alpha_.reset();

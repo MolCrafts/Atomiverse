@@ -109,7 +109,6 @@ TEST(Component, ProvidesEnergyAndForceMatchesTheClass)
     expect_provides("FixLangevin", cpu::md::FixLangevin{300.0, 300.0, 100.0, 1.0, 1}, false, true);
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
-    expect_provides("Semiempirical", ProbeStub<cpu::Semiempirical>{}, true, true);
     using namespace cpu::semiempirical;
     expect_provides("Semiempirical", ProbeStub<cpu::Semiempirical>{}, true, true);
     expect_provides("DFTB0", DFTB0{}, true, true);
@@ -130,9 +129,9 @@ TEST(Component, ProvidesEnergyAndForceMatchesTheClass)
     using namespace cpu::scf;
     constexpr auto basis = BasisSet::STO3G;
     RHF rhf{basis};
-    expect_provides("KRHF", KRHF{basis, 0, 1e-9, 40}, true, false);
-    expect_provides("KUHF", KUHF{basis, 3, 1, 0, 1e-9, 40}, true, false);
-    expect_provides("DHF", DHF{basis, 0, 1e-10, 80}, true, false);
+    expect_provides("KRHF", KRHF{basis, 0, 1e-9, 40}, true, true);
+    expect_provides("KUHF", KUHF{basis, 3, 1, 0, 1e-9, 40}, true, true);
+    expect_provides("DHF", DHF{basis, 0, 1e-10, 80}, true, true);
     expect_provides("ComplexGHF", ComplexGHF{basis, 0, 1e-10, 80, true}, true, false);
     expect_provides("CASSCF", CASSCF<RHF>{rhf, 2, 4}, true, false);
     expect_provides("CCSD", CCSD<RHF>{rhf}, true, true);

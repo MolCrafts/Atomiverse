@@ -39,11 +39,10 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals, bool i
     exact_ = ExactJK{};
     exact_lr_ = ExactJK{};
 
-    coulomb_ = coulomb;
     // Coulomb::RI with ri==None is treated as RI-J (member-driven seam).
-    if (coulomb_ == Coulomb::RI && ri == RI::None)
+    if (coulomb == Coulomb::RI && ri == RI::None)
         ri = RI::J;
-    if (coulomb_ == Coulomb::CFMM && ri != RI::None)
+    if (coulomb == Coulomb::CFMM && ri != RI::None)
     {
         throw std::runtime_error("HamiltonianBuilder: Coulomb::CFMM is mutually exclusive with "
                                  "RI::J/JK — pick one J route (CFMM multipole or density fitting).");
@@ -81,7 +80,7 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals, bool i
         df_.reset();
     }
 
-    if (coulomb_ == Coulomb::CFMM)
+    if (coulomb == Coulomb::CFMM)
     {
         if (integrals.shells.empty())
         {
@@ -90,7 +89,7 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals, bool i
         }
         const auto t_cfmm = LogClock::now();
         cfmm_ = std::make_unique<CfmmJ>(integrals.shells, cfmm_order, cfmm_threshold);
-        cfmm_->prepare();
+        cfmm_->prepare(integrals.c2s);
         ATV_INFO("[scf] CFMM-J workspace built n_ao={} n_dist={} order={} "
                  "thr={:.1e} ms={:.1f}",
                  integrals.shells.size(), cfmm_->n_distributions(), cfmm_order, cfmm_threshold, elapsed_ms(t_cfmm));
@@ -127,16 +126,28 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals, bool i
     }
 }
 
+void HamiltonianBuilder::step_jk(std::span<const JKRequest> requests) const
+{
+    exact_.step(requests);
+    if (!cfmm_)
+        return;
+    for (const auto& request : requests)
+    {
+        if (request.J)
+            cfmm_->apply_far_correction(*request.P, *request.J);
+    }
+}
+
 FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, bool restricted, const RealMatrix& P_alpha,
                                     const RealMatrix& P_beta, const ATV::electronic::XcFunctional* functional) const
 {
     FockResult out;
     const RealMatrix& Hcore = integrals.Hcore;
 
-    // Spherical-basis bridge: density fitting, CFMM and the XC grid work in
+    // Spherical-basis bridge: density fitting and the XC grid work in
     // the Cartesian engine space (they walk pack.shells). Their densities are
     // converted to engine space and their operators sandwiched back with
-    // `c2s`; the exact J/K engine takes and returns working-basis matrices.
+    // `c2s`; J/K including CFMM uses working-basis matrices.
     const bool sph = integrals.spherical();
     const auto& Csp = integrals.c2s;
     const auto to_eng = [&](const RealMatrix& M) { return sph ? transform_ao_matrix(M, Csp) : M; };
@@ -183,25 +194,15 @@ FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, boo
         }
     }
     if (!requests.empty())
-        exact_.step(requests);
+        step_jk(requests);
 
     if (shared_exchange)
         K_beta = K_alpha;
 
-    // ── Fitted / multipole replacements (engine space, bridged back).
-    if (ri_ != RI::None || coulomb_ == Coulomb::CFMM || (want_k && !exact_k))
+    if (ri_ != RI::None)
     {
         const RealMatrix Pt_eng = to_eng(P_total);
-        if (ri_ != RI::None)
-            J = to_ao(df_->j_fitted(Pt_eng));
-        if (coulomb_ == Coulomb::CFMM)
-        {
-            // Exact near field above; replace the far pairs' ERI scatter by
-            // their multipole interaction (no-op when the far list is empty).
-            RealMatrix far = xt::zeros<double>(Pt_eng.shape());
-            cfmm_->apply_far_correction(Pt_eng, far);
-            J += to_ao(far);
-        }
+        J = to_ao(df_->j_fitted(Pt_eng));
         if (want_k && !exact_k)
         {
             if (restricted)

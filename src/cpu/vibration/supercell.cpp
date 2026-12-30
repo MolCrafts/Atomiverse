@@ -3,21 +3,30 @@
 
 #include "atomiverse/cpu/vibration/supercell.h"
 
+#include <limits>
+
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
+#include "atomiverse/core/pw_species.h"
 
 namespace ATV::cpu::vib
 {
 
-cpu::Frame expand_supercell(const cpu::Frame& unit, int na, int nb, int nc)
+int internal::supercell_atoms(int n_unit, int na, int nb, int nc)
 {
     if (na < 1 || nb < 1 || nc < 1)
-        throw std::invalid_argument("expand_supercell: na, nb, nc must each be ≥ 1");
-    const int n_unit = unit.nlocal();
+        throw std::invalid_argument("Phonon: supercell factors na,nb,nc must be ≥ 1");
     if (n_unit <= 0)
-        throw std::invalid_argument("expand_supercell: unit cell has no atoms");
+        throw std::invalid_argument("Phonon: unit cell has no atoms");
+    if (n_unit > std::numeric_limits<int>::max() / 6 / na / nb / nc)
+        throw std::invalid_argument("Phonon: supercell exceeds the displacement index range");
+    return n_unit * na * nb * nc;
+}
 
-    const int n_sc = n_unit * na * nb * nc;
+cpu::Frame expand_supercell(const cpu::Frame& unit, int na, int nb, int nc)
+{
+    const int n_unit = unit.nlocal();
+    const int n_sc = internal::supercell_atoms(n_unit, na, nb, nc);
     cpu::Frame sc(n_sc);
 
     const Mat3& cell = unit.box.cell();
@@ -51,12 +60,16 @@ cpu::Frame expand_supercell(const cpu::Frame& unit, int na, int nb, int nc)
     // leaves out stays out of the supercell too.
     const bool has_type = unit.has("atoms", kAtom_type.key);
     const bool has_species = unit.has("atoms", kAtom_atomic_number.key);
+    const bool has_slots = unit.has("atoms", kAtomPwSpecies.key);
     if (!has_type)
         sc.block("atoms").erase(kAtom_type.key);
     if (!has_species)
         sc.block("atoms").erase(kAtom_atomic_number.key);
+    if (has_slots)
+        sc.block("atoms").insert(kAtomPwSpecies.key, unit.block("atoms").columns().at(kAtomPwSpecies.key).spec());
     const int* ut = has_type ? unit.span(kAtom_type).data() : nullptr;
     const int* uz_species = has_species ? unit.span(kAtom_atomic_number).data() : nullptr;
+    const int* unit_slots = has_slots ? unit.span(kAtomPwSpecies).data() : nullptr;
     const auto um = unit.span(kAtom_mass);
 
     auto sx = sc.span(kAtom_x);
@@ -64,6 +77,7 @@ cpu::Frame expand_supercell(const cpu::Frame& unit, int na, int nb, int nc)
     auto sz = sc.span(kAtom_z);
     int* st = has_type ? sc.span(kAtom_type).data() : nullptr;
     int* sz_species = has_species ? sc.span(kAtom_atomic_number).data() : nullptr;
+    int* sc_slots = has_slots ? sc.span(kAtomPwSpecies).data() : nullptr;
     auto sm = sc.span(kAtom_mass);
     auto stag = sc.span(kAtom_tag);
 
@@ -86,6 +100,8 @@ cpu::Frame expand_supercell(const cpu::Frame& unit, int na, int nb, int nc)
                         st[out] = ut[i];
                     if (sz_species)
                         sz_species[out] = uz_species[i];
+                    if (sc_slots)
+                        sc_slots[out] = unit_slots[i];
                     sm[out] = um[i];
                     stag[out] = static_cast<TagInt>(out) + 1;
                     ++out;

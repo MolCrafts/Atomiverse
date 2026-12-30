@@ -12,6 +12,7 @@
 #include <complex>
 #include <string>
 #include <utility>
+#include <xsimd/xsimd.hpp>
 
 namespace ATV::cpu
 {
@@ -27,10 +28,25 @@ struct RealKernel
     double alpha;
     [[nodiscard]] double cutoff_sq() const { return table.cutoff() * table.cutoff(); }
     [[nodiscard]] int row(int i) const { return i; }
-    md::PairTerm operator()(int i, const md::PairSite& p, const md::PairChunk& /*unused*/) const
+
+    // PairLoop pads the compacted distances past the final SIMD batch.
+    void prepare(int /*unused*/, const double* r2, int n, md::PairChunk& chunk) const
+    {
+        using B = xsimd::batch<double>;
+        const B alpha_sq(alpha * alpha);
+        for (int k = 0; k < n; k += B::size)
+        {
+            const auto damping = lj_damping(alpha_sq * B::load_aligned(r2 + k));
+            damping.quadratic.store_aligned(chunk.a + k);
+            damping.cubic.store_aligned(chunk.b + k);
+        }
+    }
+
+    md::PairTerm operator()(int i, const md::PairSite& p, const md::PairChunk& chunk) const
     {
         const double scale = tag ? special.scale(tag[i], tag[p.j]) : 1.;
-        const auto term = lj_screened(p.r2, alpha, scale, table(type[i], type[p.j]));
+        const LJDamping<double> damping{chunk.a[p.k], chunk.b[p.k]};
+        const auto term = lj_screened(p.r2, damping, scale, table(type[i], type[p.j]));
         return {term.fpair, term.energy};
     }
 };
@@ -69,7 +85,8 @@ struct PairLJPME::State
     std::vector<Stencil> stencil;
     std::vector<int> counts, current;
     int points = 0, modes = 0;
-    std::array<double, 3> lengths{};
+    const Box* box_identity = nullptr;
+    std::uint64_t cell_revision = 0;
     std::vector<longrange::PppmHalfMode> spectral;
     std::vector<double> field;
     std::vector<std::complex<double>> rho, gradient;
@@ -103,28 +120,55 @@ struct PairLJPME::State
             throw std::runtime_error("PairLJPME: FFT planning failed");
     }
 
-    void refresh(const Box& box, const PairLJPME& pair)
+    template <bool Tilted>
+    void fill_modes(const PairLJPME& pair, const double* geometry)
     {
-        const std::array<double, 3> next = {box.length(0), box.length(1), box.length(2)};
-        if (!box.is_orthorhombic() || !(box.volume() > 0) || !std::isfinite(box.volume()) ||
-            *std::ranges::min_element(next) <= 2 * pair.table_.cutoff())
-        {
-            throw std::invalid_argument("PairLJPME: use a periodic orthorhombic box with each length > "
-                                        "twice the cutoff");
-        }
-        if (next == lengths || !modes)
-            return;
-        lengths = next;
         const auto& mesh = pair.mesh_;
         const int nz = mesh[2] / 2 + 1;
-        double gf[7];
-        longrange::pppm_gf_b_fill(pair.order_, gf);
+        const int order = pair.order_;
+        double gf[7]{};
+        longrange::pppm_gf_b_fill(order, gf);
 #pragma omp parallel for if (modes > 32768)
         for (int j = 0; j < modes; ++j)
         {
             const int m[] = {j / nz / mesh[1], j / nz % mesh[1], j % nz};
-            spectral[j] = lj_half_mode(m, mesh.data(), lengths.data(), pair.alpha_, pair.order_, gf);
+            spectral[j] = lj_half_mode<Tilted>(m, mesh.data(), geometry, pair.alpha_, order, gf);
         }
+    }
+
+    void refresh(const Box& box, const PairLJPME& pair)
+    {
+        if (box_identity == &box && cell_revision == box.revision())
+            return;
+        if (!(box.volume() > 0) || !std::isfinite(box.volume()))
+            throw std::invalid_argument("PairLJPME: supply a finite positive cell volume");
+        for (int d = 0; d < 3; ++d)
+        {
+            const double height = box.face_height(d);
+            if (!std::isfinite(height) || height <= 2 * pair.table_.cutoff())
+                throw std::invalid_argument("PairLJPME: each face height must exceed twice the cutoff");
+        }
+        if (modes)
+        {
+            require_periodicity(box);
+            if (box.is_orthorhombic())
+            {
+                const double lengths[] = {box.length(0), box.length(1), box.length(2)};
+                fill_modes<false>(pair, lengths);
+            }
+            else
+            {
+                double inv[9];
+                for (int d = 0; d < 3; ++d)
+                {
+                    for (int r = 0; r < 3; ++r)
+                        inv[3 * d + r] = box.inv_cell()(d, r);
+                }
+                fill_modes<true>(pair, inv);
+            }
+        }
+        box_identity = &box;
+        cell_revision = box.revision();
     }
 
     void assign(const Frame& f, const std::array<int, 3>& mesh, int order)
@@ -138,11 +182,11 @@ struct PairLJPME::State
         std::fill_n(field.begin(), static_cast<std::size_t>(channels) * points, 0.);
         for (int i = 0; i < f.nlocal(); ++i)
         {
-            const double r[] = {x[i], y[i], z[i]};
+            const auto fractional = f.box.to_fractional({x[i], y[i], z[i]});
             auto& site = stencil[i];
             for (int d = 0; d < 3; ++d)
             {
-                const double s = r[d] / lengths[d];
+                const double s = fractional[d];
                 if (!std::isfinite(s))
                 {
                     throw std::invalid_argument("PairLJPME: supply a finite coordinate for atom " + std::to_string(i) +
@@ -276,8 +320,6 @@ PairLJPME::PairLJPME(const std::vector<LJTypeCoeff>& rows, double cutoff, double
 
 void PairLJPME::build(const BuildContext& ctx)
 {
-    if (part_ != longrange::LJPart::real)
-        longrange::internal::require_periodicity(ctx.frame.box);
     if (multi_rank_dd(ctx.runtime))
         throw std::invalid_argument("PairLJPME: single rank required");
     state_ = std::make_unique<State>();

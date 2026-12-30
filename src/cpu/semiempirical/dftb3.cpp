@@ -644,28 +644,54 @@ void DFTB3::set_hubbard_derivatives(const std::array<double, 96>& derivatives_ha
     hubbard_du_ha_ = derivatives_ha;
 }
 
-void DFTB3::launch(const LaunchContext& ctx)
-{
-    evaluate_(ctx.frame, ctx.forces_requested, true, ctx.runtime.exec.runtime);
-}
+void DFTB3::launch(const LaunchContext& ctx) { evaluate_(ctx.frame, ctx.forces_requested, &ctx); }
 
 ATV::electronic::EnergyResult DFTB3::calc_energy(Frame& frame)
 {
-    evaluate_(frame, false, false, nullptr);
+    evaluate_(frame, false, nullptr);
     return result_();
 }
 
-void DFTB3::calc_forces(Frame& frame) { evaluate_(frame, true, false, nullptr); }
+void DFTB3::calc_forces(Frame& frame) { evaluate_(frame, true, nullptr); }
 
-void DFTB3::evaluate_(Frame& f, bool want_forces, bool accumulate, Runtime* host)
+const std::array<double, 96>& DFTB3::require_derivatives_(const Frame& f) const
 {
+    const int n_at = f.nlocal();
+    if (n_at < 1)
+        throw std::invalid_argument("DFTB3: empty frame");
+
+    const auto type = f.span(kAtom_atomic_number);
+    const auto missing = [](int z) {
+        return std::invalid_argument(std::string("DFTB3: no Hubbard derivative for Z=") + std::to_string(z) +
+                                     "; call set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa)");
+    };
+    if (!hubbard_du_ha_)
+        throw missing(type[0]);
+    const auto& table = *hubbard_du_ha_;
+    const bool second_order = sk_set_ == DftbSkSet::ThreeOb && boundary_ == DftbBoundary::cluster &&
+                              std::ranges::all_of(table, [](double value) { return value == 0; });
+    // Check completeness before element lookup so a missing derivative identifies Z.
+    for (int a = 0; a < n_at; ++a)
+    {
+        const int z = type[a];
+        if (z < 0 || z >= static_cast<int>(table.size()) ||
+            (!second_order && table[static_cast<std::size_t>(z)] == 0.0))
+            throw missing(z);
+    }
+    return table;
+}
+
+void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ctx)
+{
+    const bool accumulate = launch_ctx != nullptr;
+    auto* host = launch_ctx ? launch_ctx->runtime.exec.runtime : nullptr;
     if (sk_set_ != DftbSkSet::ThreeOb && units::needs_conversion(f, "electronic"))
     {
         units::evaluate_in(f, "electronic", [&](Frame& native) {
             std::optional<Runtime::ScopedFrame> binding;
             if (host)
                 binding.emplace(*host, native);
-            evaluate_(native, want_forces, accumulate, host);
+            evaluate_(native, want_forces, launch_ctx);
         });
         accept_results_(f);
         return;
@@ -675,23 +701,7 @@ void DFTB3::evaluate_(Frame& f, bool want_forces, bool accumulate, Runtime* host
     if (boundary_ == DftbBoundary::cluster)
         open.emplace(f);
     clear_results_();
-    const int n_at = f.nlocal();
-    if (n_at < 1)
-        throw std::invalid_argument("DFTB3: empty frame");
-
-    const auto type = f.span(kAtom_atomic_number);
-    // U^d completeness before element_row so unsupported Z (e.g. 9) still
-    // reports the missing derivative rather than "unsupported element".
-    for (int a = 0; a < n_at; ++a)
-    {
-        const int z = type[a];
-        if (z < 0 || z >= static_cast<int>(hubbard_du_ha_.size()) || hubbard_du_ha_[static_cast<std::size_t>(z)] == 0.0)
-        {
-            throw std::invalid_argument(std::string("DFTB3: no Hubbard derivative for Z=") + std::to_string(z) +
-                                        "; call set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa)");
-        }
-    }
-
+    const auto& derivatives = require_derivatives_(f);
     auto publish_energy = [&](double value) {
         auto& energy = f.meta.get(kEnergy);
         auto& electronic = f.meta.get(kEnergyElectronic);
@@ -700,14 +710,16 @@ void DFTB3::evaluate_(Frame& f, bool want_forces, bool accumulate, Runtime* host
     };
     if (sk_set_ == DftbSkSet::ThreeOb)
     {
-        publish_energy(molecular(f, want_forces, accumulate));
+        publish_energy(molecular(f, derivatives, want_forces, launch_ctx));
         accept_results_(f);
         return;
     }
 
+    const int n_at = f.nlocal();
+    const auto type = f.span(kAtom_atomic_number);
     std::vector<double> hubbard_du_ev(n_at);
     for (int a = 0; a < n_at; ++a)
-        hubbard_du_ev[a] = hubbard_du_ha_[type[a]] * units::kHartreeInEv;
+        hubbard_du_ev[a] = derivatives[type[a]] * units::kHartreeInEv;
     if (!warned_mixed_set_)
     {
         ATV_WARN("[dftb3] 3ob-3-1 README: 3ob supersedes the MIO parameter "

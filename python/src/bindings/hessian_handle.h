@@ -1,12 +1,12 @@
 #pragma once
 
+#include "atomiverse/cpu/frame/internal/search_frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "atomiverse/cpu/vibration/hessian_result.h"
+#include "cartesian_hessian.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
-#include <cmath>
-#include <nanobind/ndarray.h>
 #include <nanobind/stl/string.h>
 
 namespace ATV::python
@@ -31,46 +31,61 @@ struct HessianHandle
     /// @brief Refuse a Frame that has no charge column.
     void require_charge() { requires_charge_ = true; }
 
-    cpu::vib::HessianResult run(const nb::object& frame_obj)
+    cpu::vib::HessianResult run(const nb::object& frame_obj) { return finite_difference_<false>(frame_obj); }
+
+    cpu::vib::PartialHessianResult run_partial(const nb::object& frame_obj)
+        requires requires(Driver& d, cpu::Frame& f) { d.run_partial(f); }
+    {
+        return finite_difference_<true>(frame_obj);
+    }
+
+  private:
+    cpu::Frame molecular_frame_(const molrs::FrameRef& ref)
+    {
+        if constexpr (requires(Driver& d, cpu::Frame& f) { d.run_partial(f); })
+        {
+            if (has_molpy_column(ref, "atoms", "fixed") || molrs::frame_has_block(ref, "fixed_axes"))
+                return cpu::internal::import_search_frame(ref);
+        }
+        return cpu::from_molpy_for_run(ref, driver_.units().name());
+    }
+
+    template <bool Partial>
+    auto finite_difference_(const nb::object& frame_obj)
     {
         auto fref = borrow_molpy_frame(frame_obj);
         if (requires_charge_ && !has_molpy_column(*fref, "atoms", "charge"))
             throw std::runtime_error("Coulomb Hessian requires atoms.charge");
-        auto work = cpu::from_molpy_for_run(*fref, driver_.units().name());
+        auto work = Partial ? cpu::internal::import_search_frame(*fref) : molecular_frame_(*fref);
         nb::gil_scoped_release release;
         if (!built_)
         {
             driver_.build();
             built_ = true;
         }
-        auto result = driver_.run(work);
-        ran_ = true;
-        return result;
+        if constexpr (Partial)
+        {
+            return driver_.run_partial(work);
+        }
+        else
+        {
+            auto result = driver_.run(work);
+            ran_ = true;
+            return result;
+        }
     }
 
+  public:
     /// @brief Project and diagonalize supplied curvature without building the force plan.
     /// @param frame_obj Geometry and atomic numbers on a molpy.Frame.
     /// @param input Symmetric Cartesian Hessian [eV/Å²], xyz per atom.
-    /// @return Modes and signed frequencies with zero thermochemistry fields.
-    cpu::vib::HessianResult run_from_cartesian(
-        const nb::object& frame_obj, const nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::device::cpu>& input)
+    /// @return Modes and signed frequencies with zero energy and entropy fields.
+    cpu::vib::HessianResult run_from_cartesian(const nb::object& frame_obj, const CartesianInput& input)
     {
         auto fref = borrow_molpy_frame(frame_obj);
-        auto frame = cpu::from_molpy_for_run(*fref, driver_.units().name());
-        const std::size_t dim = 3 * frame.nlocal();
-        if (input.shape(0) != dim || input.shape(1) != dim)
-            throw std::invalid_argument("Expected a [3N,3N] Cartesian Hessian");
-        auto h = xt::xtensor<double, 2>::from_shape({dim, dim});
-        for (std::size_t i = 0; i < dim; ++i)
-        {
-            for (std::size_t j = 0; j < dim; ++j)
-            {
-                const double value = input(i, j);
-                if (!std::isfinite(value) || (j < i && value != h(j, i)))
-                    throw std::invalid_argument("Cartesian Hessian must be finite and symmetric");
-                h(i, j) = value;
-            }
-        }
+        auto frame = molecular_frame_(*fref);
+        const std::size_t dim = std::size_t{3} * frame.nlocal();
+        auto h = copy_cartesian_hessian(input, dim);
         cpu::vib::HessianResult result;
         {
             nb::gil_scoped_release release;
@@ -90,22 +105,15 @@ struct HessianHandle
         return driver_.last_result();
     }
 
-    /// @brief Refuse a configuration change once the analysis has run.
-    ///
-    /// `Driver::build()` consumes its pending list, so the plan is compiled
-    /// exactly once (on the first `run()`); a setter called afterwards could
-    /// not reach it. Failing loud beats silently doing nothing.
-    ///
+    /// @brief Lock setters when a finite-difference call builds the force plan.
     /// @param setter Name of the setter being refused, for the message.
-    /// @throws std::runtime_error once `run()` has completed.
+    /// @throws std::runtime_error after plan construction, even if later validation failed.
     void require_configurable_(const char* setter) const
     {
         if (built_)
         {
-            throw std::runtime_error(std::string(setter) + ": this Hessian has already run and the execution plan is "
-                                                           "compiled once, so the change would silently do nothing. "
-                                                           "Configure the driver fully before the first run(); a "
-                                                           "different configuration means a new Hessian object.");
+            throw std::runtime_error(std::string(setter) + ": force plan setup has already run. "
+                                                           "Use a new Hessian to change the configuration.");
         }
     }
 
@@ -114,7 +122,7 @@ struct HessianHandle
     bool requires_charge_ = false;
     bool built_ = false; ///< Has the execution plan been compiled?
 
-    bool ran_ = false; ///< Has either analysis completed successfully?
+    bool ran_ = false; ///< Has a molecular analysis populated last_result()?
 };
 
 template <class Handle>
@@ -162,6 +170,8 @@ void bind_hessian_ewald(nb::class_<Handle>& cls)
         "set_evaluator",
         [](Handle& self, const cpu::task::KSpaceEwaldParams& p) {
             self.require_configurable_("set_evaluator");
+            if (p.slab_factor)
+                throw nb::value_error("Slab Ewald requires local CPU Evaluate or MD");
             self.driver().set_evaluator(Ewald{p.alpha, p.accuracy});
             self.require_charge();
         },

@@ -21,6 +21,11 @@ inline int n_m_for_l(int l) { return 2 * l + 1; }
 /// @param out Array of size 2l+1 (m = -l..l).
 void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l, AccReal* out);
 
+/// Fill a zeroed column with i^l Y_lm(q̂) χ(q) exp(-iq·R), q = k+G.
+/// The component index is m+l. No Davidson perturbation is added.
+void fill_atomic_orbital(const GVectorList& modes, std::span<const AccReal> chi_G, int l, int m, const Vec3& position,
+                         std::span<std::complex<AccReal>> column);
+
 /// @brief Reorthogonalize new columns against an orthonormal prefix.
 /// @param sub_vectors Contiguous columns of Fourier coefficients.
 /// @param ng Number of modes per column.
@@ -30,10 +35,13 @@ void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l, AccReal* out
 /// @param real_bloch All columns obey the same conjugate reflection.
 /// @param min_norm2 Drop projected columns below this squared norm.
 /// @param dropped If supplied, append the original indices of rejected columns.
+/// @param metric Optional S times each input column, updated alongside it.
+/// @param projected Optional B† times each input column, updated alongside it.
 /// @return Rank after compacting independent directions in place.
 int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int kept, int n_sub,
                    std::vector<double>& overlaps, bool real_bloch = false, AccReal min_norm2 = 1e-12,
-                   std::vector<int>* dropped = nullptr);
+                   std::vector<int>* dropped = nullptr, std::span<std::complex<AccReal>> metric = {},
+                   std::span<std::complex<AccReal>> projected = {});
 
 /// @brief Build the initial Davidson subspace for the current k-point.
 ///

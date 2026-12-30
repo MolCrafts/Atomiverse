@@ -2,7 +2,7 @@
 /// @brief Unit tests of core/sllod_flow.h: the `SllodFlow` state and the
 ///        free functions of LAMMPS ERATE / SLLOD / PBC / NHC / box-flip
 ///        (`sllod_erate_rates`, `sllod_box_at`, `sllod_refresh`,
-///        `sllod_nve_x`, `sllod_pbc`, `sllod_nhc_half`, `sllod_advance_box`, ...).
+///        `sllod_drift`, `sllod_pbc`, `sllod_nhc_half`, `sllod_advance_box`, ...).
 ///
 /// These numbers are transcribed from `fix_deform`, `fix_nvt_sllod`,
 /// `compute_temp_deform`, `fix_nh`, `domain` and `neighbor` (LAMMPS
@@ -28,6 +28,7 @@ using ATV::md::sllod_apply_flip;
 using ATV::md::sllod_box_at;
 using ATV::md::sllod_chain_masses;
 using ATV::md::sllod_deform_bias;
+using ATV::md::sllod_drift;
 using ATV::md::sllod_edge_shift;
 using ATV::md::sllod_erate_rates;
 using ATV::md::sllod_flip_pending;
@@ -35,7 +36,6 @@ using ATV::md::sllod_image_flip;
 using ATV::md::sllod_invert;
 using ATV::md::sllod_multiply_shape_shape;
 using ATV::md::sllod_nhc_half;
-using ATV::md::sllod_nve_x;
 using ATV::md::sllod_pbc;
 using ATV::md::sllod_refresh;
 using ATV::md::SllodFlow;
@@ -152,15 +152,15 @@ TEST(SllodFlow, SllodApplyBiasAddsStreamingVelocity)
     double vx = 0;
     double vy = 0;
     double vz = 0;
-    sllod_apply_bias(vx, vy, vz, 10, 0, 0, uni.h, uni.grad_u, 0);
+    sllod_apply_bias(vx, vy, vz, 10, 0, 0, uni);
     EXPECT_NEAR(vx, 0.05, 1e-15);
 
     const SllodFlow shear = shear_xy_flow();
     vx = vy = vz = 0;
-    sllod_apply_bias(vx, vy, vz, 0, 0, 0, shear.h, shear.grad_u, 0);
+    sllod_apply_bias(vx, vy, vz, 0, 0, 0, shear);
     EXPECT_NEAR(vx, 0.0, 1e-15);
     vx = vy = vz = 0;
-    sllod_apply_bias(vx, vy, vz, 0, 8, 0, shear.h, shear.grad_u, 0);
+    sllod_apply_bias(vx, vy, vz, 0, 8, 0, shear);
     EXPECT_NEAR(vx, 0.16, 1e-15);
 }
 
@@ -195,45 +195,41 @@ TEST(SllodFlow, SllodInvertInvertsTiltedCellAndRejectsSingularOne)
     EXPECT_FALSE(sllod_invert(bad, h_inv));
 }
 
-TEST(SllodFlow, SllodNveXKeepsCentreAtomFixed)
+TEST(SllodFlow, SllodDriftKeepsCentreAtomFixed)
 {
-    SllodFlow flow{};
-    flow.h[0] = flow.h[1] = flow.h[2] = 10;
-    sllod_erate_rates(flow.h, 0.01, kFlowX, flow.h_rate, flow.h_ratelo);
-    ASSERT_TRUE(sllod_refresh(flow));
+    const double h[6] = {10, 10, 10, 0, 0, 0};
+    const auto flow = make_flow(h, .01, .1, kFlowX);
     double x = 5;
     double y = 1;
     double z = 2;
     double vx = 0;
     double vy = 0;
     double vz = 0;
-    sllod_nve_x(x, y, z, vx, vy, vz, flow.h, flow.grad_u, 0.1);
+    sllod_apply_bias(vx, vy, vz, x, y, z, flow);
+    sllod_drift(flow, x, y, z, vx, vy, vz);
     EXPECT_NEAR(x, 5.0, 1e-12);
     EXPECT_NEAR(y, 1.0, 1e-12);
     EXPECT_NEAR(z, 2.0, 1e-12);
     EXPECT_NEAR(vx, 0.0, 1e-15);
 }
 
-TEST(SllodFlow, SllodNveXMatchesUniaxialStep)
+TEST(SllodFlow, SllodDriftMatchesUniaxialStep)
 {
-    SllodFlow flow{};
-    flow.h[0] = flow.h[1] = flow.h[2] = 10;
-    sllod_erate_rates(flow.h, 0.01, kFlowX, flow.h_rate, flow.h_ratelo);
-    ASSERT_TRUE(sllod_refresh(flow));
+    const double h[6] = {10, 10, 10, 0, 0, 0};
+    const auto flow = make_flow(h, .01, .1, kFlowX);
     double x = 7;
     double y = 1;
     double z = 2;
     double vx = 0.2;
     double vy = 0.1;
     double vz = -0.05;
-    sllod_nve_x(x, y, z, vx, vy, vz, flow.h, flow.grad_u, 0.1);
-    const double xfac = std::exp(0.0005);
-    const double vfac = std::exp(-0.0005);
-    const double x_after_drift = 5.0 + 2.0 * xfac + 0.1 * 0.2 * vfac;
-    EXPECT_NEAR(x, 5.0 + (x_after_drift - 5.0) * xfac, 1e-12);
+    sllod_apply_bias(vx, vy, vz, x, y, z, flow);
+    sllod_drift(flow, x, y, z, vx, vy, vz);
+    // Laboratory vx = 0.2 + 0.01 * (7 - 5), constant during the drift.
+    EXPECT_NEAR(x, 7.022, 1e-12);
     EXPECT_NEAR(y, 1.01, 1e-12);
     EXPECT_NEAR(z, 1.995, 1e-12);
-    EXPECT_NEAR(vx, 0.2 * vfac * vfac, 1e-12);
+    EXPECT_NEAR(vx, 0.22, 1e-12);
     EXPECT_NEAR(vy, 0.1, 1e-12);
     EXPECT_NEAR(vz, -0.05, 1e-12);
 }
@@ -335,7 +331,7 @@ TEST(SllodFlow, SllodApplyBiasRestoresVelocityRemovedByDeformBias)
     vx -= bx;
     vy -= by;
     vz -= bz;
-    sllod_apply_bias(vx, vy, vz, x, y, z, flow.h, flow.grad_u, 0);
+    sllod_apply_bias(vx, vy, vz, x, y, z, flow);
     EXPECT_NEAR(vx, vx0, 1e-12);
     EXPECT_NEAR(vy, vy0, 1e-12);
     EXPECT_NEAR(vz, vz0, 1e-12);
@@ -558,6 +554,19 @@ TEST(SllodFlow, SllodImageFlipKeepsUnwrappedPositions)
     EXPECT_GT(moved, 0);
 }
 
+TEST(SllodFlow, SllodVelocityHalfUsesUnscaledLabVelocityForPsllod)
+{
+    const double h[6] = {8, 8, 8, 0, 0, 0};
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const auto flow = make_flow(h, .25, .5, axis);
+        double v[3] = {2., 2., 2.};
+        ATV::md::sllod_velocity_half<true>(flow, .75, 6., 6., 6., v[0], v[1], v[2]);
+        // u + a*c - dt/2 Gv = .5 + .75*1.5 - .25*.25*2.
+        EXPECT_DOUBLE_EQ(v[axis], 1.5);
+    }
+}
+
 TEST(SllodFlow, SllodVelocityHalfUsesUnscaledPeculiarVelocity)
 {
     // A nonzero yz tilt makes Gxz nonzero even for pure xy deformation.
@@ -567,6 +576,13 @@ TEST(SllodFlow, SllodVelocityHalfUsesUnscaledPeculiarVelocity)
     double vy = 2.;
     double vz = -4.;
     ATV::md::sllod_velocity_half(flow, .75, 2., 3., 4., vx, vy, vz);
+    double px = 1.;
+    double py = 2.;
+    double pz = -4.;
+    ATV::md::sllod_velocity_half<true>(flow, .75, 2., 3., 4., px, py, pz);
+    EXPECT_DOUBLE_EQ(px, vx);
+    EXPECT_DOUBLE_EQ(py, vy);
+    EXPECT_DOUBLE_EQ(pz, vz);
     // b_x = (3 - 4/4)/4, (Gc)_x = (2 + 4/4)/4.
     EXPECT_DOUBLE_EQ(vx, .5 + .75 * .5 - .25 * .75);
     EXPECT_DOUBLE_EQ(vy, 1.5);
@@ -584,5 +600,35 @@ TEST(SllodFlow, SllodAdvanceBoxDefersFlipAtExactHalfLength)
         EXPECT_FALSE(sllod_flip_pending(flow));
         sllod_advance_box(flow, 2);
         EXPECT_EQ(flow.flip[0], -sign);
+    }
+}
+
+TEST(SllodFlow, SllodVelocityHalfCouplesDiagonalBeforeScaling)
+{
+    const double h[6] = {8, 8, 8, 0, 0, 0};
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const auto flow = make_flow(h, .25, .5, axis);
+        double v[3] = {2., 2., 2.};
+        ATV::md::sllod_velocity_half(flow, .75, 6., 6., 6., v[0], v[1], v[2]);
+        // u = (6 - 4)/4, c = 2 - u, Gc = c/4 along the extending axis.
+        for (int j = 0; j < 3; ++j)
+            EXPECT_DOUBLE_EQ(v[j], j == axis ? .5 + (.75 - .25 * .25) * 1.5 : 1.5);
+    }
+}
+
+TEST(SllodFlow, SllodDriftUsesLaboratoryVelocityForEveryDirection)
+{
+    const double h[6] = {10, 8, 6, 0, 0, 0};
+    for (int direction = 0; direction < 6; ++direction)
+    {
+        const auto flow = make_flow(h, -.25, .5, direction);
+        double x = 1.;
+        double y = 2.;
+        double z = 3.;
+        sllod_drift(flow, x, y, z, 2., -1., .5);
+        EXPECT_DOUBLE_EQ(x, 2.);
+        EXPECT_DOUBLE_EQ(y, 1.5);
+        EXPECT_DOUBLE_EQ(z, 3.25);
     }
 }

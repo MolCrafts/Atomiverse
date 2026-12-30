@@ -40,6 +40,7 @@
 namespace ATV::cpu
 {
 
+class Bias;
 class NeighborProvider;
 class DriverNode;
 
@@ -136,6 +137,9 @@ class Runtime
     /// Dispatch a normal phase with cadence and timing, allowing a workflow
     /// to commit/rollback between evaluation and observation. MD must use step().
     void step_stage(int slot, BigInt step_idx);
+    /// @brief Reserve each bias's maximum production launches for this MD block.
+    /// @param steps Nonnegative number of requested MD steps.
+    void reserve_bias_history(BigInt steps);
     /// Establish initial MD forces once, without advancing the clock.
     /// @throws std::logic_error without a bound frame and plan.
     void prepare_run(BigInt step_idx = 0);
@@ -245,6 +249,7 @@ class Runtime
     struct VerletComm
     {
         cpu::NeighborProvider* neighbor = nullptr;
+        std::vector<const NeighborConsumer*> consumers;
         cpu::Component* neighbor_comp = nullptr;
         int neighbor_slot = -1;
         int neighbor_op = -1;
@@ -338,6 +343,8 @@ class Runtime
     bool forces_ready_ = false;
     std::uint64_t force_box_revision_ = 0;
     std::vector<StageSlot<cpu::Component>> force_bindings_;
+    // Only the root MD plan reserves history, once per block.
+    std::unordered_map<Bias*, BigInt> bias_bindings_;
     bool components_built_ = false;
     bool contracts_ready_ = false;
 

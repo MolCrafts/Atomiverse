@@ -1,9 +1,11 @@
 /// @file src/cpu/semiempirical/xtb_basis.h
 /// @brief Minimal basis shared by the extended tight-binding methods: Stewart
-///        expansions, contracted s/p shells and covalent radii (H/C/N/O).
+///        expansions, contracted s/p/d shells and covalent radii.
 #pragma once
+#include "atomiverse/core/dispersion/dftd3_tables.h"
 #include "atomiverse/core/unit_constants.h"
 #include <cmath>
+#include <iterator>
 #include <numbers>
 #include <stdexcept>
 #include <string>
@@ -53,12 +55,39 @@ inline constexpr StewartRow kStewart[] = {
      {5.868285913, 1.530329631, 5.475665231e-1, 2.288932733e-1, 1.046655969e-1, 4.948220127e-2},
      {7.924233646e-3, 5.144104825e-2, 1.898400060e-1, 4.049863191e-1, 4.012362861e-1, 1.051855189e-1}},
     {3, 3, 0, {5.641487709e-1, 6.924421391e-2, 3.269529097e-2}, {-1.782577972e-1, 8.612761663e-1, 2.261841969e-1}},
+    {4,
+     3,
+     0,
+     {1.513265591, 0.4262497508, 0.07643320863, 0.03760545063},
+     {-0.03295496352, -0.1724516959, 0.7518511194, 0.3589627317}},
+    {6,
+     3,
+     0,
+     {3.273031938, 0.9200611311, 0.3593349765, 0.08636686991, 0.04797373812, 0.02724741144},
+     {-0.006775596947, -0.05639325779, -0.1587856086, 0.5534527651, 0.501535102, 0.07223633674}},
+    {3, 3, 1, {2.692880368, 0.1489359592, 0.0573958504}, {-0.01061945788, 0.5218564264, 0.5450015143}},
+    {4,
+     3,
+     1,
+     {1.853180239, 0.1915075719, 0.08655487938, 0.04184253862},
+     {-0.01434249391, 0.2755177589, 0.5846750879, 0.2144986514}},
+    {6,
+     3,
+     1,
+     {5.077973607, 1.340786940, 0.2248434849, 0.1131741848, 0.06076408893, 0.03315424265},
+     {-0.003329929840, -0.01419488340, 0.1639395770, 0.4485358256, 0.3908813050, 0.07411456232}},
+    {3, 3, 2, {0.5229112225, 0.1639595876, 0.06386630021}, {0.1686596060, 0.5847984817, 0.4056779523}},
+    {4,
+     3,
+     2,
+     {0.9185846715, 0.2920461109, 0.1187568890, 0.05286755896},
+     {0.05799057705, 0.3045581349, 0.5601358038, 0.2432423313}},
 };
 
-/// @brief Expand a Slater s or p orbital in `ng` normalized Gaussians.
+/// @brief Expand a Slater s, p or d orbital in `ng` normalized Gaussians.
 /// @param ng Number of primitives.
 /// @param n Principal quantum number.
-/// @param l Angular momentum, 0 or 1.
+/// @param l Angular momentum, 0, 1 or 2.
 /// @param zeta Slater exponent [1/Bohr].
 /// @param alpha Output, `ng` exponents [1/Bohr^2].
 /// @param coeff Output, `ng` coefficients including the primitive norms.
@@ -72,8 +101,9 @@ inline void sto_ng(int ng, int n, int l, double zeta, double* alpha, double* coe
         for (int i = 0; i < ng; ++i)
         {
             const double a = alpha[i] = row.alpha[i] * (zeta * zeta);
-            // Cartesian norm (2a/pi)^(3/4) (4a)^(l/2), with (2l-1)!! = 1.
-            const double norm = std::pow(2.0 * a / kPi, 0.75) * (l ? std::sqrt(4.0 * a) : 1.0);
+            // Cartesian norm (2a/pi)^(3/4) (4a)^(l/2), divided by sqrt((2l-1)!!).
+            const double norm =
+                std::pow(2.0 * a / kPi, 0.75) * (l == 2 ? 4 * a / std::numbers::sqrt3 : (l ? std::sqrt(4.0 * a) : 1.0));
             coeff[i] = row.coeff[i] * norm;
         }
         return;
@@ -86,19 +116,10 @@ inline void sto_ng(int ng, int n, int l, double zeta, double* alpha, double* coe
 ///        4/3 of the Pyykkö–Atsumi single-bond radius.
 inline double d3_rcov_bohr(int z)
 {
-    switch (z)
-    {
-    case 1:
-        return (4.0 / 3.0) * 0.32 * kA2Bohr;
-    case 6:
-        return (4.0 / 3.0) * 0.75 * kA2Bohr;
-    case 7:
-        return (4.0 / 3.0) * 0.71 * kA2Bohr;
-    case 8:
-        return (4.0 / 3.0) * 0.63 * kA2Bohr;
-    default:
-        throw std::runtime_error("xTB basis: no covalent radius for Z=" + std::to_string(z) + " (H/C/N/O only)");
-    }
+    using dispersion::tables::kRcovPyykko;
+    if (z < 1 || z > std::ssize(kRcovPyykko))
+        throw std::runtime_error("xTB basis: no covalent radius for Z=" + std::to_string(z));
+    return (4.0 / 3.0) * kRcovPyykko[z - 1] * kA2Bohr;
 }
 
 struct Prim

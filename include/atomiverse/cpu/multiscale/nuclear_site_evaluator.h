@@ -6,7 +6,7 @@
 
 namespace ATV::cpu
 {
-/// @brief Cross Coulomb term for QmmmElectrostatic, with no electrons,
+/// @brief Cross Coulomb term for embedded QM/MM, with no electrons,
 /// nuclear repulsion within the QM region or site self-energy.
 /// Use set_evaluator(NuclearSiteEvaluator{}) on the coupling.
 class NuclearSiteEvaluator final : public QmEvaluator, public EmbeddingEvaluator
@@ -22,6 +22,7 @@ class NuclearSiteEvaluator final : public QmEvaluator, public EmbeddingEvaluator
     /// @param ctx Private capped QM frame and runtime.
     void prepare(const BuildContext& ctx) override;
     /// @brief Compute cross energy [eV] and requested forces [eV/Å].
+    /// Publishes nuclear charges Z [e] on the private QM frame even for energy-only calls.
     /// @param ctx Prepared QM geometry in Å and evaluation flags.
     void evaluate(const LaunchContext& ctx) override;
     /// @brief Reserve site and reaction force storage.

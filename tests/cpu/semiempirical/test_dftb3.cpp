@@ -1,22 +1,25 @@
 /// @file tests/cpu/semiempirical/test_dftb3.cpp
 /// @brief Unit tests of `cpu::semiempirical::DFTB3` (cpu/semiempirical/dftb3.h):
-///        the force capability switch and the refusals and the mixed-set
-///        warning of `launch()`, and the Hubbard derivatives U^d.
+///        k-point validation, launch errors and Hubbard derivatives.
 ///        Table pins: basis_data/test_dftb_3ob_hubbard_derivs.cpp.
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_hubbard_derivs.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
 
@@ -52,6 +55,16 @@ TEST(DFTB3, BuildRejectsOddMolecularOccupation)
     qm::expect_throw_has<std::invalid_argument>([&] { method.build({ctx, frame}); }, {"even electron count"});
 }
 
+TEST(DFTB3, BuildRejectsMissingDerivativesBeforeLatticeSetup)
+{
+    auto f = qm::make_h2();
+    cpu::Context ctx;
+    DFTB3 d3{DftbSkSet::ThreeOb, DftbBoundary::lattice};
+    qm::expect_throw_has<std::invalid_argument>([&] { d3.build({ctx, f}); }, {"Z=1", "set_hubbard_derivatives"});
+    d3.set_k_points(electronic::MonkhorstPack{{3, 1, 1}});
+    qm::expect_throw_has<std::invalid_argument>([&] { d3.build({ctx, f}); }, {"Z=1", "set_hubbard_derivatives"});
+}
+
 // ── launch(): Hubbard derivatives ──────────────────────────────────────
 
 TEST(DFTB3, LaunchRejectsUnsetHubbardDerivatives)
@@ -82,7 +95,16 @@ TEST(DFTB3, SetHubbardDerivativesRejectsNonfiniteValue)
     auto derivatives = basis_data::k3obHubbardDerivsHa;
     derivatives[1] = std::numeric_limits<double>::infinity();
     EXPECT_THROW(d3.set_hubbard_derivatives(derivatives), std::invalid_argument);
-    EXPECT_EQ(d3.hubbard_du_ha()[1], 0);
+    EXPECT_FALSE(d3.hubbard_du_ha().has_value());
+}
+
+TEST(DFTB3, HubbardDuHaDistinguishesAnExplicitSecondOrderTable)
+{
+    DFTB3 d3{DftbSkSet::ThreeOb};
+    EXPECT_FALSE(d3.hubbard_du_ha().has_value());
+    const std::array<double, 96> zeros{};
+    d3.set_hubbard_derivatives(zeros);
+    EXPECT_EQ(d3.hubbard_du_ha(), zeros);
 }
 
 TEST(DFTB3, ConstructorDerivesBoundaryAndMixingFromSkSet)
@@ -158,4 +180,34 @@ TEST(DFTB3, SetHydrogenDampingRejectsInvalidExponentBeforeMutation)
         EXPECT_THROW(method.set_hydrogen_damping(bad), std::invalid_argument);
         EXPECT_EQ(method.hydrogen_damping(), 4.);
     }
+}
+
+TEST(DFTB3, SetKPointsRequiresPeriodicThreeObAndNonnegativeWeights)
+{
+    DFTB3 cluster{DftbSkSet::ThreeOb};
+    DFTB3 mio{DftbSkSet::MioSketch};
+    const electronic::MonkhorstPack points{{3, 1, 1}};
+    EXPECT_THROW(cluster.set_k_points(points), std::invalid_argument);
+    EXPECT_THROW(mio.set_k_points(points), std::invalid_argument);
+    DFTB3 method{DftbSkSet::ThreeOb, DftbBoundary::lattice};
+    EXPECT_EQ(method.as_neighbor_consumer(), nullptr);
+    method.set_k_points(points);
+    EXPECT_GT(method.neighbor_cutoff(), 0.);
+    EXPECT_EQ(method.neighbor_list_mode(), cpu::NeighborListMode::Full);
+    const electronic::KPointList negative{{{0, 0, 0}, {.25, 0, 0}}, {-1., -2.}};
+    EXPECT_THROW(method.set_k_points(negative), std::invalid_argument);
+    EXPECT_EQ(std::get<electronic::MonkhorstPack>(method.k_points()).mesh, points.mesh);
+    const electronic::KPointList valid{{{.25, 0, 0}, {-.25, 0, 0}}, {1., 2.}};
+    method.set_k_points(valid);
+    for (const auto& weights :
+         std::vector<std::vector<double>>{{-1., 2.}, {0., 0.}, {1.}, {1., std::numeric_limits<double>::infinity()}})
+    {
+        qm::expect_throw_has<std::invalid_argument>(
+            [&] { method.set_k_points(electronic::KPointList{negative.points, weights}); }, {"weight"});
+        const auto& saved = std::get<electronic::KPointList>(method.k_points());
+        EXPECT_EQ(saved.points, valid.points);
+        EXPECT_EQ(saved.weights, valid.weights);
+    }
+    method.set_k_points(electronic::KPointList{{{0., 0., 0.}}, {5.}});
+    EXPECT_EQ(method.as_neighbor_consumer(), nullptr);
 }

@@ -30,4 +30,15 @@ TEST(MeanFieldEnergy, MeanFieldEnergyAtDensityRetainsDiffuseTermsInHalfTrace)
     EXPECT_EQ(energy.total, 0x1p-44);
 }
 
+TEST(MeanFieldEnergy, MeanFieldEnergyAtDensityRetainsDiffuseTermsAcrossSpinTraces)
+{
+    const RealMatrix p = {{1., 1.}, {1., 1.}};
+    const RealMatrix h = {{-1024., 0x1p-45}, {0x1p-45, 1024.}};
+    const RealMatrix f = xt::zeros<double>({2, 2});
+    // Each spin contributes two small off-diagonal terms to the core trace.
+    const auto energy = mean_field_energy_at_density(false, true, h, f, f, {}, p, p, 0., 0., 0., 0., 0.);
+    EXPECT_EQ(energy.one_electron, 0x1p-43);
+    EXPECT_EQ(energy.total, 0x1p-44);
+}
+
 } // namespace ATV::cpu::scf::internal

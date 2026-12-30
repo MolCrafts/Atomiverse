@@ -19,6 +19,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/iteration_status.h"
 #include "atomiverse/core/precision.h"
@@ -36,6 +37,123 @@ namespace atv_test::minimize
 {
 
 // ── Contract checks on a bare optimizer component ─────────────────────────
+
+inline void lock_y(ATV::cpu::Frame& frame)
+{
+    using namespace ATV;
+    using cpu::internal::axis_columns;
+    frame.span(kAtom_tag)[0] = 41;
+    frame.blocks.emplace("fixed_axes", cpu::Block(1));
+    for (const auto& key : axis_columns)
+        frame.block("fixed_axes").insert(key.key, {.dtype = key.dtype});
+    frame.span(axis_columns[0])[0] = 41;
+    frame.span(axis_columns[2])[0] = 1;
+    frame.span(kAtom_y)[0] = -0.;
+    frame.span(kAtom_fy)[0] = 1000;
+}
+
+template <class Optimizer>
+void expect_axis_step(Optimizer& optimizer, double length, bool displacement)
+{
+    using namespace ATV;
+    using cpu::internal::axis_columns;
+    cpu::Context ctx;
+    ctx.units = units::from_style("lj");
+    ConvergenceMetrics metrics;
+    ctx.loop.metrics = &metrics;
+    cpu::Frame f(1);
+    f.box = cpu::Box::cubic(10);
+    lock_y(f);
+    f.span(kAtom_mass)[0] = 1;
+    f.span(kAtom_fx)[0] = 3;
+    f.span(kAtom_fz)[0] = 4;
+    for (int all : {0, 1})
+    {
+        f.span(axis_columns[1])[0] = all;
+        f.span(axis_columns[3])[0] = all;
+        f.span(kAtom_x)[0] = f.span(kAtom_z)[0] = 0;
+        optimizer.build({ctx, f});
+        for (auto phase :
+             {minimizer::Phase::search_direction, minimizer::Phase::line_search, minimizer::Phase::convergence_check})
+            optimizer.launch({ctx, f, slot_of(phase), 0});
+        // Project (3,1000,4) to (3,0,4) before measuring or clipping the step.
+        const double step = all ? 0 : length;
+        EXPECT_NEAR(f.span(kAtom_x)[0], 0.6 * step, 1e-8);
+        EXPECT_NEAR(f.span(kAtom_z)[0], 0.8 * step, 1e-8);
+        EXPECT_EQ(f.span(kAtom_y)[0], 0.);
+        EXPECT_TRUE(std::signbit(f.span(kAtom_y)[0]));
+        EXPECT_EQ(f.span(kAtom_fy)[0], 1000);
+        EXPECT_EQ(metrics.max_force, all ? 0 : 5);
+        EXPECT_DOUBLE_EQ(metrics.rms_force, all ? 0. : std::sqrt(12.5));
+        EXPECT_EQ(metrics.has_displacement, displacement);
+        if (displacement)
+        {
+            EXPECT_NEAR(metrics.max_displacement, 0.8 * step, 1e-8);
+            EXPECT_NEAR(metrics.rms_displacement, step / std::sqrt(2.), 1e-8);
+        }
+        optimizer.destroy({ctx, f});
+    }
+}
+
+template <class Optimizer>
+void expect_axis_rollback(bool throws, bool unset)
+{
+    using namespace ATV;
+    cpu::Context ctx;
+    IterationStatus status;
+    ctx.loop.status = &status;
+    cpu::Frame f(1);
+    lock_y(f);
+    f.span(kAtom_fx)[0] = 1;
+    if (unset)
+    {
+        f.block("atoms").mark_unset("image");
+    }
+    else
+    {
+        f.span(kAtom_image)[0] = 2;
+    }
+    f.meta.get(kStress)[1] = 4;
+    f.meta.get(kEnergy) = f.meta.get(kEnergyBond) = 3;
+    Optimizer optimizer;
+    optimizer.build({ctx, f});
+    int calls = 0;
+    ctx.opt.reeval_forces = [&](bool) {
+        ++calls;
+        EXPECT_EQ(f.span(kAtom_y)[0], 0.);
+        EXPECT_TRUE(std::signbit(f.span(kAtom_y)[0]));
+        EXPECT_EQ(f.block("atoms").unset("image"), unset);
+        EXPECT_EQ(std::as_const(f).span(kAtom_image)[0], unset ? 0 : 2);
+        f.span(kAtom_image)[0] = 3;
+        f.span(kAtom_fx)[0] = f.span(kAtom_fy)[0] = -8;
+        f.meta.get(kEnergy) = f.meta.get(kEnergyBond) = 9;
+        f.meta.get(kStress)[1] = 0;
+        if (throws)
+            throw std::runtime_error("trial failed");
+    };
+    optimizer.launch({ctx, f, slot_of(minimizer::Phase::search_direction), 0});
+    auto search = [&] { optimizer.launch({ctx, f, slot_of(minimizer::Phase::line_search), 0}); };
+    if (throws)
+    {
+        EXPECT_THROW(search(), std::runtime_error);
+    }
+    else
+    {
+        search();
+        EXPECT_TRUE(status.stop_requested);
+    }
+    EXPECT_GT(calls, 0);
+    EXPECT_TRUE(std::signbit(f.span(kAtom_y)[0]));
+    EXPECT_EQ(f.span(kAtom_y)[0], 0.);
+    EXPECT_EQ(f.span(kAtom_x)[0], 0.);
+    EXPECT_EQ(f.block("atoms").unset("image"), unset);
+    EXPECT_EQ(std::as_const(f).span(kAtom_image)[0], unset ? 0 : 2);
+    EXPECT_EQ(f.span(kAtom_fx)[0], 1);
+    EXPECT_EQ(f.span(kAtom_fy)[0], 1000);
+    EXPECT_EQ(f.meta.get(kEnergy), 3);
+    EXPECT_EQ(f.meta.get(kEnergyBond), 3);
+    EXPECT_EQ(f.meta.get(kStress)[1], 4);
+}
 
 template <class Optimizer>
 void expect_projected_step()

@@ -67,6 +67,8 @@
 namespace ATV::cpu::semiempirical::internal
 {
 
+class DftbImages;
+
 /// @brief Dense geometry-fixed SCC charge kernel \f$\gamma_{AB}\f$ [eV].
 class GammaLattice
 {
@@ -90,9 +92,17 @@ class GammaLattice
     GammaLattice(int n_at, const double* u_eV, const double* x, const double* y, const double* z, const cpu::Box& box,
                  bool periodic, double real_cutoff, double accuracy);
 
-    /// Periodic point charges in atomic units, with no onsite or screening.
-    GammaLattice(int atoms, double cutoff_bohr, double accuracy);
-    void refresh_points(const double* x, const double* y, const double* z, const Box& box);
+    /// Periodic kernel. Point charges use Bohr. For screened charges pass
+    /// the cutoff in Å and call prepare_screened before refresh_points.
+    GammaLattice(int atoms, double cutoff, double accuracy);
+    /// Range [Å] of the exponential screening for the smallest Hubbard U [eV].
+    static double short_range_cutoff(double u_min_eV);
+    /// Reserve storage for the given cell and atomic Hubbard energies [eV].
+    void prepare_screened(const double* u_eV, const Box& box);
+    /// Rebuild reciprocal storage at the neighbor boundary, before force launch.
+    void prepare_cell(const Box& box);
+    void refresh_points(const double* x, const double* y, const double* z, const Box& box,
+                        const DftbImages* images = nullptr);
 
     /// @brief Atom count.
     [[nodiscard]] int size() const noexcept { return n_; }
@@ -137,7 +147,9 @@ class GammaLattice
     ///               off-diagonal entries carry both \f$ij\f$ and \f$ji\f$,
     ///               matching the caller's pair-virial convention
     ///               \f$\sigma=-\mathrm{d}E/\mathrm{d}\varepsilon/\Omega\f$.
-    void add_gradient(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const;
+    /// @param images Full image rows used for refresh_points, if supplied.
+    void add_gradient(const double* dq, double* fx, double* fy, double* fz, double* dE_de,
+                      const DftbImages* images = nullptr) const;
 
     /// @brief Ewald splitting parameter \f$\alpha\f$ [1/Å]; 0 in cluster mode.
     [[nodiscard]] double alpha() const noexcept { return alpha_; }
@@ -146,6 +158,9 @@ class GammaLattice
     [[nodiscard]] bool periodic() const noexcept { return periodic_; }
 
   private:
+    template <class Visit>
+    void walk_row(int a, const DftbImages* images, double cutoff_sq, Visit&& visit) const;
+    [[nodiscard]] bool same_cell(const Box& box) const;
     void add_reciprocal_(double recip_pref);
     void add_cluster_gradient_(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const;
     void add_reciprocal_gradient_(double coulomb, const double* dq, double* fx, double* fy, double* fz,

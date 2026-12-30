@@ -16,6 +16,7 @@
 ///   Guénolé et al., Comput. Mater. Sci. 175, 109584 (2020),
 ///     DOI 10.1016/j.commatsci.2020.109584 (FIRE 2.0 context; not this class)
 #pragma once
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 
 #include <cstdint>
 #include <optional>
@@ -107,7 +108,7 @@ class FIRE : public cpu::Optimizer
     double f_alpha_ = 0.99;
     std::optional<double> max_step_ = 0.2;
 
-    std::optional<int> mobile_;
+    cpu::internal::SearchAxes mask_;
     // Runtime FIRE state (reset in build / on migration).
     double dt_ = 0.1;    ///< Current pseudo-timestep (dt²: length/force).
     double alpha_ = 0.1; ///< Current mixing α (dimensionless).

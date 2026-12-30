@@ -6,11 +6,6 @@
 
 namespace ATV::cpu
 {
-namespace md
-{
-class MD;
-}
-
 /// @brief Collective-variable or external bias (energy + forces).
 class Bias : public Component
 {
@@ -23,7 +18,6 @@ class Bias : public Component
 
   private:
     friend class Runtime;
-    friend class md::MD;
     // Only MD budgets production launches before each run.
     [[nodiscard]] virtual bool requires_md_history() const { return false; }
     // Reserve history before each chunk, including continued runs.

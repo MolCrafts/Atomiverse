@@ -1610,7 +1610,7 @@ TEST(Driver, PollCriteriaRunsOncePerIterationAfterStages)
     probe.add_criterion_ref(watcher);
     probe.build();
 
-    const int iters = probe.run(frame, /*budget=*/3);
+    const auto iters = probe.run(frame, /*budget=*/3);
 
     EXPECT_EQ(stage.launches, iters);
     EXPECT_EQ(watcher.polls, iters);
@@ -1632,7 +1632,7 @@ TEST(Driver, PollCriteriaSetsConvergedAndStopReason)
     probe.add_criterion_ref(crit);
     probe.build();
 
-    const int iters = probe.run(frame, /*budget=*/10);
+    const auto iters = probe.run(frame, /*budget=*/10);
 
     EXPECT_EQ(iters, 3) << "budget was not exhausted; the criterion ended the loop";
     EXPECT_EQ(crit.polls, 3);
@@ -1645,7 +1645,7 @@ TEST(Driver, PollCriteriaSetsConvergedAndStopReason)
     ScfPhaseProbe probe2;
     probe2.add_criterion_ref(never);
     probe2.build();
-    const int iters2 = probe2.run(frame, /*budget=*/4);
+    const auto iters2 = probe2.run(frame, /*budget=*/4);
     EXPECT_EQ(iters2, 4);
     EXPECT_FALSE(probe2.converged());
     EXPECT_TRUE(probe2.stop_reason().empty());
@@ -1743,7 +1743,7 @@ TEST(Driver, PollCriteriaLetsStopOverrideConverged)
         probe.add_criterion_ref(converged_vote);
         probe.add_criterion_ref(stop_vote);
         probe.build();
-        const int iters = probe.run(frame, /*budget=*/5);
+        const auto iters = probe.run(frame, /*budget=*/5);
         EXPECT_EQ(iters, 1) << "the loop ended on the first iteration";
         EXPECT_FALSE(probe.converged());
         EXPECT_EQ(probe.stop_reason(), "always_stop");
@@ -2243,7 +2243,7 @@ TEST(Driver, RunNestedKeepsConvergenceOnTheChild)
     outer.add_criterion(cpu::ForceConverged{});
     outer.build();
 
-    const int outer_iters = outer.run(frame, /*budget=*/5);
+    const auto outer_iters = outer.run(frame, /*budget=*/5);
 
     EXPECT_EQ(outer_iters, 5) << "the inner loop stopped the outer loop — the bug that "
                                  "shipped in probe 2 and again in probe 3";

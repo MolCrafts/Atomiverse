@@ -28,8 +28,8 @@ m_Ar = 39.948 amu with the CODATA-2014 constants of
 ``include/atomiverse/cpu/vibration/nist_constants.h``. The Hessian of every
 other method against its forces is ``regressions/test_vibration.py``.
 
-This domain reads the atom's **atomic number** and looks the mass up per Z
-(``mass_weighting.cpp:26-28``); the ``mass`` column is ignored here.
+This domain looks up the mass by **atomic number**
+and ignores the ``mass`` column.
 
 Units: frequencies [cm^-1]; Hessian [eV/Å^2]; energies [Hartree];
 entropies [Hartree/K]; positions [Å]; masses [amu].
@@ -51,6 +51,8 @@ import atomiverse as atv
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.pair import LJCut
 from atomiverse.vibration import Hessian, HessianResult
+from test_vibration_partial import chain
+from test_vibration_partial import driver as chain_driver
 
 # ── Ar dimer fixture parameters ───────────────────────────────────────
 # The LJ parameters and the cutoff are the verified conftest values
@@ -61,8 +63,9 @@ _SIGMA_A: float = 3.4  # LJ sigma [Å]
 _CUTOFF_A: float = 8.5  # pair cutoff [Å]
 _SKIN_A: float = 1.0  # neighbor-list skin [Å]
 _BOX_A: float = 40.0  # cubic cell edge [Å] (isolation: > 2 * cutoff)
+_SHEARED_CELL = [[_BOX_A, 1.0, 0.0], [0.0, _BOX_A, 0.0], [0.0, 0.0, _BOX_A]]
 _Z_AR: int = 18  # argon atomic number
-#: IUPAC-2013 standard atomic weight of Ar — atomic_masses.h:68. This is
+#: IUPAC-2013 standard atomic weight of Ar. This is
 #: what the domain looks up from Z; the frame's `mass` column is ignored.
 _MASS_AR_AMU: float = 39.948
 
@@ -102,7 +105,7 @@ def _ar_dimer_frame(atomic_number: int = _Z_AR) -> molpy.Frame:
     atoms.insert("y", np.zeros(2, dtype=np.float64))
     atoms.insert("z", np.array([0.0, _R_MIN_A], dtype=np.float64))
     # Present because MD-style frames carry it; the vibration domain reads
-    # masses from Z (mass_weighting.cpp:26-28) and never touches this.
+    # masses from Z and never touches this.
     atoms.insert("mass", np.full(2, _MASS_AR_AMU, dtype=np.float64))
     atoms.insert("atomic_number", np.full(2, atomic_number, dtype=np.uint32))
     frame["atoms"] = atoms
@@ -196,16 +199,83 @@ class TestFileOutputs:
 # ── Frame contract: fail loud on an element the mass table lacks ──────
 
 
-class TestUnsupportedElement:
-    def test_unsupported_z_raises(self) -> None:
-        """The mass lookup covers Z = 1..18 (``atomic_masses.h:69-73``) and
-        has no fallback. Z = 99 must surface as a ``ValueError`` that names
-        the atomic number, not as the bare ``IndexError`` nanobind produces
-        from an untranslated ``std::out_of_range``.
-        """
-        frame = _ar_dimer_frame(atomic_number=99)
-        with pytest.raises(ValueError, match=r"(?i)atomic number"):
-            _lj_hessian().run(frame)
+@pytest.mark.parametrize("z", [43, 61, *range(84, 90), 93, 99])
+@pytest.mark.parametrize("supplied", [False, True])
+def test_unsupported_z_raises(z, supplied):
+    frame = _ar_dimer_frame(atomic_number=z)
+    message = rf"unsupported atomic number Z={z}\b"
+    if supplied:
+        with pytest.raises(ValueError, match=message):
+            atv.vibration.Hessian(device="cpu").run_from_cartesian(frame, np.eye(6))
+    else:
+        with pytest.raises(ValueError, match=message):
+            _lj_hessian(device="cpu").run(frame)
+
+
+def _spring_dimer(a, b):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.cube(_BOX_A)
+    atoms = molpy.Block()
+    atoms.insert("x", np.array([0.0, 2.0]))
+    atoms.insert("y", np.zeros(2))
+    atoms.insert("z", np.zeros(2))
+    atoms.insert("atomic_number", np.array([a, b], dtype=np.uint32))
+    atoms.insert("mass", np.ones(2))  # Deliberately inconsistent with Z.
+    frame["atoms"] = atoms
+    bonds = molpy.Block()
+    for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+        bonds.insert(key, np.array([value], dtype=np.uint32))
+    frame["bonds"] = bonds
+    return frame
+
+
+# Meija et al., doi:10.1515/pac-2015-0305 (2013 weights, conventional Br).
+# CODATA 2014, doi:10.1103/RevModPhys.88.035009. For V = 2(r-2)^2 eV,
+# omega^2 = 4 e 1e20 N_A 1e3 (1/m1 + 1/m2). Pins are omega/(2 pi c 100).
+@pytest.mark.parametrize("supplied", [False, True], ids=["run", "run_from_cartesian"])
+@pytest.mark.parametrize(
+    "a, b, stretch_cm",
+    [
+        (26, 26, 197.37081040813828),
+        (29, 29, 185.0252342715337),
+        (35, 35, 165.00260913919124),
+        (53, 53, 130.92922950622037),
+        (79, 79, 105.09421534918584),
+        (26, 79, 158.113931867224),
+        (29, 35, 175.3000261551273),
+        (35, 53, 148.9434861983451),
+        (53, 79, 118.71658948721863),
+    ],
+)
+def test_heavy_dimer_stretch(a, b, stretch_cm, supplied):
+    frame = _spring_dimer(a, b)
+    driver = atv.vibration.Hessian(device="cpu")
+    if supplied:
+        s = np.array([1.0, 0, 0, -1, 0, 0])
+        h = 4.0 * np.outer(s, s)
+        result = driver.run_from_cartesian(frame, h)
+        np.testing.assert_array_equal(result.hessian, h)
+    else:
+        driver.set_evaluator(atv.potentials.bond.Harmonic([2.0], [2.0]))
+        result = driver.run(frame)
+        assert result.hessian[0, 0] == pytest.approx(4.0, rel=1e-12)
+    assert result.is_linear and result.n_imaginary == 0
+    assert result.frequencies.shape == (1,)
+    np.testing.assert_allclose(result.frequencies, [stretch_cm], rtol=1e-8, atol=0)
+    if a == b:
+        mass, digits = {26: (55.845, 3), 29: (63.546, 3), 35: (79.904, 3), 53: (126.90447, 5), 79: (196.966569, 6)}[a]
+        omega = 2 * np.pi * 299792458 * 100 * result.frequencies[0]
+        inferred = 8 * 1.6021766208e-19 * 1e20 * 6.022140857e23 * 1e3 / omega**2
+        assert round(float(inferred), digits) == mass
+
+
+def test_heavy_dimer_xyz_symbols(tmp_path):
+    driver = atv.vibration.Hessian(device="cpu", mode_xyz_prefix=str(tmp_path / "heavy"))
+    driver.set_evaluator(atv.potentials.bond.Harmonic([2.0], [2.0]))
+    driver.run(_spring_dimer(26, 79))
+    lines = (tmp_path / "heavy_mode0.xyz").read_text(encoding="utf-8").splitlines()
+    assert [line.split()[0] for line in lines[2:4]] == ["Fe", "Au"]
 
 
 # ── The force slot takes any bound evaluator ──────────────────────────
@@ -231,6 +301,54 @@ def test_hessian_device_preserves_frame(device: str, ar_dimer_frame: molpy.Frame
     assert ar_dimer_frame.meta["units_style"] == "electronic"
     with pytest.raises(RuntimeError, match="already run"):
         driver.set_neighbor(NeighborList(_CUTOFF_A, _SKIN_A))
+
+
+def test_run_partial_rejects_wrapping_a_fixed_atom():
+    h = chain_driver()
+    h.set_neighbor(NeighborList(2.0, 0.2))
+    f = chain(1)
+    f["atoms"]["x"] = np.array([-1.0, 2.0, 3.0])
+    with pytest.raises(ValueError, match="wrapping"):
+        h.run_partial(f)
+    assert f["atoms"]["x"][0] == -1
+
+
+def test_run_partial_preserves_interior_triclinic_anchor(ar_dimer_frame):
+    frame = ar_dimer_frame
+    frame.meta["units_style"] = "metal"
+    atoms = frame["atoms"]
+    atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
+    atoms["x"] = np.full(2, 8.1)
+    atoms["y"] = np.full(2, 4.2)
+    atoms["z"] = np.array([6.0, 6.0 + _R_MIN_A])
+    driver = _lj_hessian(device="cpu")
+    cubic = driver.run_partial(frame)
+    frame.box = molpy.Box(molpy.core.Cell.matrix(_SHEARED_CELL))
+    skew = driver.run_partial(frame)
+    # LJ at r = r_min with one Ar fixed, h = 0.001 Å. The central difference gives
+    # transverse V'(t)/t at t = sqrt(r²+h²) and axial [V'(r+h)-V'(r-h)]/(2h).
+    # Python 3.12.3 decimal (50 digits), CODATA 2014, m = 39.948 u.
+    expected = [0.003466164919209842, 0.003466164919209842, 18.70750261667969]
+    np.testing.assert_allclose(skew.frequencies, expected, rtol=1e-8, atol=0)
+    np.testing.assert_array_equal(skew.frequencies, cubic.frequencies)
+    np.testing.assert_array_equal(skew.hessian, cubic.hessian)
+
+
+def test_run_partial_rejects_shear_of_locked_axis(ar_dimer_frame):
+    frame = ar_dimer_frame
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box(molpy.core.Cell.matrix(_SHEARED_CELL))
+    atoms = frame["atoms"]
+    atoms.insert("tag", np.array([7, 8], dtype=np.int32))
+    atoms["x"] = np.full(2, 8.1)
+    atoms["y"] = np.full(2, 0.0005)
+    axes = molpy.Block()
+    for key, value in (("tag", 7), ("fixed_x", 1), ("fixed_y", 0), ("fixed_z", 0)):
+        axes.insert(key, np.array([value], dtype=np.int32))
+    frame["fixed_axes"] = axes
+    # The negative y displacement crosses the lower face and adds (1, 40, 0) Å.
+    with pytest.raises(ValueError, match="wrapping"):
+        _lj_hessian(device="cpu").run_partial(frame)
 
 
 @pytest.mark.parametrize("device", _DEVICES)
@@ -285,6 +403,64 @@ def test_run_from_cartesian_owns_result_without_building_plan(ar_dimer_frame, de
     np.testing.assert_array_equal(driver.last_result().hessian, after.hessian)
 
 
+# Internal gradients x, y and z annihilate rigid motions and are mutually
+# orthogonal in the inverse mass metric. For H = sum K g g^T, set
+# S = sum g_i²/m_i and T = sum g_i²/m_i². Then λ = K S, μ = S/T, k = K S²/T.
+# Pins from 65-digit decimal sums with IUPAC 2013 masses and CODATA 2014
+# (Mohr et al., Rev. Mod. Phys. 88, 035009), ν = sign(λ) sqrt(|λ| e 1e20 / amu_kg)/(2π c_cm/s).
+@pytest.mark.parametrize("n", [2, 3])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_mode_properties_of_orthogonal_springs(n, reverse):
+    xyz = np.array([[0.0, 0, 0], [1.0, 0, 0], [0.0, 1, 0]])[:n]
+    numbers = np.array([8, 1, 6], dtype=np.uint32)[:n]
+    oxygen, hydrogen, carbon = 15.999, 1.008, 12.011
+    x = np.array([-1, 0, 0, 1, 0, 0, 0, 0, 0])
+    y = np.array([0, -1, 0, 0, 0, 0, 0, 1, 0])
+    t = np.array([1, 1, 0, 0, -1, 0, -1, 0, 0])
+    z = t + hydrogen / (oxygen + hydrogen) * x + carbon / (oxygen + carbon) * y
+    count = 1 if n == 2 else 3
+    gradients = np.array([z, y, x])[-count:, : 3 * n]
+    order = np.arange(n)[::-1] if reverse else np.arange(n)
+    gradients = gradients.reshape(count, n, 3)[:, order].reshape(count, 3 * n)
+    h = sum(k * np.outer(g, g) for k, g in zip([-2, 3, 4][-count:], gradients, strict=True))
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    atoms = molpy.Block()
+    for axis, column in zip("xyz", xyz[order].T, strict=True):
+        atoms.insert(axis, column.copy())
+    atoms.insert("atomic_number", numbers[order])
+    atoms.insert("mass", np.full(n, 99.0))  # Deliberately inconsistent with Z.
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(_BOX_A)
+    result = atv.vibration.Hessian(device="cpu").run_from_cartesian(frame, h)
+    masses = np.array([oxygen, hydrogen, carbon])[order]
+    modes = gradients.T / np.sqrt(np.repeat(masses, 3))[:, None]
+    modes /= np.linalg.norm(modes, axis=0)
+    overlap = np.sum(result.normal_modes * modes, axis=0)
+    np.testing.assert_allclose(abs(overlap), 1.0, rtol=1e-8, atol=0)
+    for values, pins in (
+        (result.frequencies, [-797.6361888020112, 344.8349350783096, 1071.0191711771556]),
+        (result.reduced_masses, [1.169136687937213, 13.44847911005504, 1.067271439355588]),
+        (result.force_constants, [-2.735362139590429, 5.880788099262058, 4.502038661424396]),
+    ):
+        assert values.dtype == np.float64 and values.shape == (count,)
+        np.testing.assert_allclose(values, pins[-count:], rtol=1e-8, atol=0)
+
+
+def test_mode_properties_are_independent_snapshots(ar_dimer_frame):
+    driver = atv.vibration.Hessian(device="cpu")
+    flat = driver.run_from_cartesian(ar_dimer_frame, np.zeros((6, 6)))
+    last = driver.last_result()
+    driver.run_from_cartesian(_ar_dimer_frame(1), np.eye(6))
+    for name, expected in (("reduced_masses", _MASS_AR_AMU), ("force_constants", 0.0)):
+        with pytest.raises(AttributeError):
+            setattr(flat, name, np.ones(1))
+        getattr(flat, name)[:] = -1
+        for result in (flat, last):
+            np.testing.assert_allclose(getattr(result, name), [expected], rtol=1e-8, atol=0)
+    np.testing.assert_allclose(driver.last_result().reduced_masses, [1.008], rtol=1e-8, atol=0)
+
+
 # Ideal-gas RRHO closed form evaluated with 70-digit Decimal arithmetic
 # (Python 3.12.3, CODATA-2014). For m = 1.008 amu and longitudinal springs
 # of stiffness k [eV/Å²], the bond Gram matrix has diagonal 2 and triangle
@@ -325,6 +501,8 @@ def test_heat_capacities_from_hydrogen_springs(n, k, temperature, cv, cp):
     result = atv.vibration.Hessian(temperature=temperature).run_from_cartesian(frame, h)
     np.testing.assert_allclose((result.cv_tot, result.cp_tot), (cv, cp), rtol=1e-8, atol=0)
     np.testing.assert_allclose(result.heat_capacities(temperature=temperature), (cv, cp), rtol=1e-8, atol=0)
+    if n == 1:
+        assert result.reduced_masses.shape == result.force_constants.shape == (0,)
     assert result.n_imaginary == int(k < 0)
     assert result.zpe == result.g_tot == result.s_tot == 0
 
@@ -342,6 +520,11 @@ def test_heat_capacities_of_connected_springs(bonded_frame):
     driver = atv.vibration.Hessian(temperature=temperature)
     driver.set_evaluator(atv.potentials.bond.Harmonic([2.0], [0.0]))
     result = driver.run(bonded_frame)
+    # With equal masses each mode is already a unit Cartesian direction.
+    modes = result.normal_modes
+    np.testing.assert_allclose(result.reduced_masses, 12.011, rtol=1e-8, atol=0)
+    curvature = np.sum(modes * (result.hessian @ modes), axis=0)
+    np.testing.assert_allclose(result.force_constants, curvature, rtol=1e-8, atol=0)
     kb = (result.h_tot - result.u_tot) / temperature
     cv, cp = result.heat_capacities(temperature)
     assert (result.cv_tot, result.cp_tot) == (cv, cp)

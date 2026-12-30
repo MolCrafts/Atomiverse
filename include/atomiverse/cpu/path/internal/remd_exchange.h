@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/cpu/replica/replica_set.h"
@@ -18,7 +19,8 @@ void collapse_cold(ReplicaSet& band, const IdentityReplication& expansion, Frame
 
 // Draw once per edge, including certain exchanges, to keep streams reproducible.
 template <class Draw>
-void exchange_round(ReplicaSet& band, double kb, bool even, Draw draw, BigInt& attempts, BigInt& accepts)
+void exchange_round(ReplicaSet& band, double kb, bool even, Draw draw, BigInt& attempts, BigInt& accepts,
+                    std::vector<int>& assignment)
 {
     // Validate even unpaired slots before any draws or state changes.
     for (int i = 0; i < band.size(); ++i)
@@ -41,6 +43,8 @@ void exchange_round(ReplicaSet& band, double kb, bool even, Draw draw, BigInt& a
         if (draw(i) < p)
         {
             swap_replicas(left, right, ti, tj);
+            // A' = A composed with the accepted slot transposition.
+            std::swap(assignment[i], assignment[i + 1]);
             ++accepts;
         }
     }

@@ -46,7 +46,9 @@ class RmsdCV final : public CollectiveVariable
   private:
     /// @cond
     friend class HarmonicBias;
+    friend class Metadynamics;
     friend class Metadynamics1D;
+    friend class OPES1D;
     friend class ATV::cuda::bias::HarmonicBias;
     /// @endcond
     double residuals(const Frame& frame, double* grad, bool packed = false) const;

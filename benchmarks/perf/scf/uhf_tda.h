@@ -13,15 +13,13 @@
 namespace atv_perf::uhf_tda
 {
 
-inline ATV::cpu::Frame geometry(std::string_view variant)
+inline ATV::cpu::Frame hydrogen_chain(int atoms)
 {
     using namespace ATV;
-    if (variant == "cold")
-        return water_chain::make(1);
-    if (variant != "h32")
-        throw std::invalid_argument("expected cold or h32");
-    cpu::Frame frame(32);
-    for (int i = 0; i < 32; ++i)
+    if (atoms < 4 || atoms % 2 != 0)
+        throw std::invalid_argument("expected an even number of hydrogen atoms, at least four");
+    cpu::Frame frame(atoms);
+    for (int i = 0; i < atoms; ++i)
     {
         frame.span(kAtom_atomic_number)[i] = 1;
         frame.span(kAtom_mass)[i] = 1.008;
@@ -30,8 +28,17 @@ inline ATV::cpu::Frame geometry(std::string_view variant)
         frame.span(kAtom_y)[i] = 0.;
         frame.span(kAtom_z)[i] = i % 2 * (i < 2 ? 1.10 : 0.74);
     }
-    frame.box = cpu::Box::cubic(70.);
+    frame.box = cpu::Box::cubic(std::max({70., 1.5 * atoms + 20., 2. * atoms}));
     return frame;
+}
+
+inline ATV::cpu::Frame geometry(std::string_view variant)
+{
+    if (variant == "cold")
+        return water_chain::make(1);
+    if (variant != "h32")
+        throw std::invalid_argument("expected cold or h32");
+    return hydrogen_chain(32);
 }
 
 inline void require_spectrum(const ATV::cpu::scf::ExcitedStatesResult& r, std::size_t roots)

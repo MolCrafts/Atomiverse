@@ -97,6 +97,16 @@ def test_run_rejects_coincident_images(water):
         method.calc_energy(water)
 
 
+def test_calc_energy_rejects_coincident_atoms_on_k_mesh():
+    frame = _molecule([1, 1], [[0.0, 0.0, 0.0]] * 2)
+    se = atv.semiempirical
+    method = se.DFTB3(se.DftbSkSet.threeob, se.DftbBoundary.lattice)
+    method.set_hubbard_derivatives(se.k3obHubbardDerivsHa)
+    method.set_k_points(se.MonkhorstPack((3, 1, 1)))
+    with pytest.raises(ValueError, match="coincident periodic atoms"):
+        method.calc_energy(frame)
+
+
 def test_hydrogen_damping_contract():
     method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
     assert method.hydrogen_damping == 4.0

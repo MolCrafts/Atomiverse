@@ -17,6 +17,7 @@
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/finite_element/assembly.h"
 #include "atomiverse/cpu/finite_element/weak_form.h"
+#include "internal/tie_geometry.h"
 
 namespace ATV::cpu
 {
@@ -63,11 +64,6 @@ void over_ranks(const Context& runtime, std::span<T> values, bool sum)
 #else
     (void)runtime, (void)values, (void)sum;
 #endif
-}
-
-[[noreturn]] void reject(int tie, const std::string& reason)
-{
-    throw std::invalid_argument("ContinuumTie: tie " + std::to_string(tie) + " " + reason);
 }
 
 } // namespace
@@ -129,7 +125,6 @@ std::vector<DefaultBinding> ContinuumTie::default_bindings() const
 
 void ContinuumTie::build(const BuildContext& ctx)
 {
-    constexpr double kWeightSlack = 1e-9; // for weights read from text
     const Frame& frame = ctx.frame;
     axis_.clear();
     for (int d = 0; d < 3; ++d)
@@ -141,15 +136,10 @@ void ContinuumTie::build(const BuildContext& ctx)
             (void)frame.span(kNodeTieForce[d]);
         }
     }
+    internal::validate_ties(frame);
     const auto atom = frame.span(kTieAtom);
-    const auto node = frame.span(kTieNodes);
-    const auto weight = frame.span(kTieWeights);
     const int ties = frame.block("ties").rows();
     const int nodes = frame.block("nodes").rows();
-    if (ties == 0)
-        throw std::invalid_argument("ContinuumTie: the block 'ties' is empty; add a row per tied atom");
-    if (node.cols() != weight.cols())
-        throw std::invalid_argument("ContinuumTie: 'nodes' and 'weights' of the ties differ in width");
     const TagInt* tag = std::as_const(frame).span(kAtom_tag).data();
     const std::unordered_set<TagInt> owned(tag, tag + frame.nlocal());
     std::vector<int> exists(ties);
@@ -159,16 +149,7 @@ void ContinuumTie::build(const BuildContext& ctx)
     for (int t = 0; t < ties; ++t)
     {
         if (!exists[t])
-            reject(t, "names atom " + std::to_string(atom[t]) + ", which does not exist");
-        double sum = 0;
-        for (int a = 0; a < node.cols(); ++a)
-        {
-            if (node(t, a) < 0 || node(t, a) >= nodes)
-                reject(t, "names node " + std::to_string(node(t, a)) + ", which does not exist");
-            sum += weight(t, a);
-        }
-        if (!(std::abs(sum - 1) <= kWeightSlack))
-            reject(t, "has weights that add up to " + std::to_string(sum) + " instead of 1");
+            internal::reject_tie(t, "names atom " + std::to_string(atom[t]) + ", which does not exist");
     }
     wire_.assign(axis_.size() * nodes + 2, 0.0);
 }

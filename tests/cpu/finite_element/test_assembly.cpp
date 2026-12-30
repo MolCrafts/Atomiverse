@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <numeric>
 #include <stdexcept>
@@ -59,6 +60,105 @@ TEST(Assembly, StiffnessMatchesUniformStrainEnergy)
     }
 }
 
+TEST(Assembly, StiffnessCouplesOppositeApicesByNodalPressure)
+{
+    using namespace ATV;
+    cpu::Frame frame;
+    frame.blocks.emplace("nodes", cpu::Block(5));
+    frame.blocks.emplace("elements", cpu::Block(2));
+    const std::array<Vec3, 5> points{{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, -2}}};
+    for (int d = 0; d < 3; ++d)
+    {
+        frame.block("nodes").insert(kNodePosition[d].key, {.dtype = ColDType::Acc});
+        for (int n = 0; n < 5; ++n)
+            frame.span(kNodePosition[d])[n] = points[n][d];
+    }
+    frame.block("elements").insert(kElementNodes.key, {.dtype = ColDType::Int, .cols = 4});
+    const auto nodes = frame.span(kElementNodes);
+    const std::array<int, 4> second{0, 2, 1, 4};
+    for (int i = 0; i < 4; ++i)
+    {
+        nodes(0, i) = i;
+        nodes(1, i) = second[i];
+    }
+
+    // Volumes 1/6 and 1/3. For the two apex z DOFs each shared vertex
+    // has W=1/8, q=(1,-1)/24. Private weights are 1/24 and 1/12.
+    // Add diag(2/9,1/9) from μ=1 to B Σ qᵀq/W, B=1499/3.
+    const auto k = stiffness(frame, LinearTetrahedron{}, Elasticity(2.998, 0.499, VolumetricStrain::Nodal));
+    const auto entry = [](const SparseMatrix& matrix, int row, int column) {
+        double result = 0;
+        matrix.for_row(row, [&](int c, double value) {
+            if (c == column)
+                result = value;
+        });
+        return result;
+    };
+    EXPECT_NEAR(entry(k, 11, 11), 1507.0 / 36, 1e-12 * (1507.0 / 36));
+    EXPECT_NEAR(entry(k, 14, 14), 4513.0 / 144, 1e-12 * (4513.0 / 144));
+    EXPECT_NEAR(entry(k, 11, 14), -1499.0 / 72, 1e-12 * (1499.0 / 72));
+    EXPECT_EQ(entry(k, 14, 11), entry(k, 11, 14));
+    const auto local = stiffness(frame, LinearTetrahedron{}, Elasticity(2.998, 0.499));
+    EXPECT_EQ(entry(local, 11, 14), 0);
+}
+
+TEST(Assembly, StiffnessPreservesMixedAffineEnergy)
+{
+    const LinearTetrahedron element;
+    const auto frame = fem_test::cube(element, Elasticity::kUnknowns);
+    const auto k = stiffness(frame, element, Elasticity(2.998, 0.499, VolumetricStrain::Nodal));
+    const auto x = frame.span(kNodePosition[0]);
+    const auto y = frame.span(kNodePosition[1]);
+    const auto z = frame.span(kNodePosition[2]);
+    const auto u = [&](int row) {
+        const int n = row / 3;
+        return 0.001 * std::array{x[n] + y[n], 2 * y[n], -z[n]}[row % 3];
+    };
+    double energy = 0;
+    for (int r = 0; r < k.size(); ++r)
+        k.for_row(r, [&](int c, double value) { energy += 0.5 * u(r) * value * u(c); });
+    // μ ε:ε + λ tr(ε)²/2 = (6.5 + 2 × 499) × 10⁻⁶ on the unit cube.
+    EXPECT_NEAR(energy, 0.0010045, 1e-8 * 0.0010045);
+}
+
+TEST(Assembly, StiffnessAnnihilatesRigidMotion)
+{
+    const LinearTetrahedron element;
+    const auto frame = fem_test::cube(element, Elasticity::kUnknowns);
+    const auto k = stiffness(frame, element, Elasticity(2.998, 0.499, VolumetricStrain::Nodal));
+    // Translation plus infinitesimal rotation about z has zero strain.
+    const auto u = [&](int row) {
+        const int n = row / 3;
+        return std::array{1 - frame.span(kNodePosition[1])[n], 2 + frame.span(kNodePosition[0])[n], 3.0}[row % 3];
+    };
+    for (int r = 0; r < k.size(); ++r)
+    {
+        double force = 0;
+        k.for_row(r, [&](int c, double value) { force += value * u(c); });
+        EXPECT_NEAR(force, 0, 1e-12 * 499);
+    }
+}
+
+TEST(Assembly, StiffnessIsSymmetricWithNodalStrain)
+{
+    const LinearTetrahedron element;
+    const auto frame = fem_test::cube(element, Elasticity::kUnknowns);
+    const auto k = stiffness(frame, element, Elasticity(2.998, 0.499, VolumetricStrain::Nodal));
+    std::vector<double> dense(static_cast<std::size_t>(k.size()) * k.size());
+    for (int r = 0; r < k.size(); ++r)
+        k.for_row(r, [&](int c, double value) { dense[r * k.size() + c] = value; });
+    for (int r = 0; r < k.size(); ++r)
+        k.for_row(r, [&](int c, double value) { EXPECT_DOUBLE_EQ(value, dense[c * k.size() + r]); });
+}
+
+TEST(Assembly, StiffnessRejectsNodalStrainOnQuadraticTetrahedra)
+{
+    const QuadraticTetrahedron element;
+    const auto frame = fem_test::cube(element, Elasticity::kUnknowns);
+    const Elasticity material(2.998, 0.499, VolumetricStrain::Nodal);
+    EXPECT_THROW(stiffness(frame, element, material), std::invalid_argument);
+}
+
 TEST(Assembly, LumpedMassIsPositiveAndComplete)
 {
     for (const auto& element : kSolids)
@@ -96,6 +196,13 @@ TEST(Assembly, StiffnessSupportsStandardHexahedronConduction)
 {
     const LinearHexahedron element;
     EXPECT_EQ(stiffness(unit_brick(element), element, Conduction(1)).size(), 8);
+}
+
+TEST(Assembly, StiffnessRejectsNodalStrainOnEnhancedHexahedra)
+{
+    const LinearHexahedron element(HexahedronStrain::Enhanced);
+    const Elasticity material(2.998, 0.499, VolumetricStrain::Nodal);
+    EXPECT_THROW(stiffness(unit_brick(element), element, material), std::invalid_argument);
 }
 
 TEST(Assembly, StiffnessRejectsNonelasticFormsForEnhancedHexahedron)

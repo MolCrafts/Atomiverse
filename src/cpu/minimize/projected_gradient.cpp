@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/minimize/projected_gradient.h"
+#include "angle_components.h"
 #include "atomiverse/core/iteration_status.h"
 #include "atomiverse/cpu/minimize/internal/distance_components.h"
 #include "atomiverse/cpu/minimize/internal/optimizer_step.h"
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <utility>
 
@@ -22,11 +24,17 @@ DistanceConverged::DistanceConverged(double force, double tolerance) : threshold
 Verdict DistanceConverged::verdict(const LoopState& s) { return thresholds_.verdict(s.metrics); }
 
 ProjectedGradient::ProjectedGradient(std::map<int, double> targets, double scale, double max_step, double tolerance,
-                                     int projections, int trials)
-    : targets_(std::move(targets)), scale_(scale), cap_(max_step), tol_(tolerance), projections_(projections),
-      trials_(trials)
+                                     int projections, int trials, std::map<int, double> angle_targets)
+    : targets_(std::move(targets)), angle_targets_(std::move(angle_targets)), scale_(scale), cap_(max_step),
+      tol_(tolerance), projections_(projections), trials_(trials)
 {
-    internal::validate_distance_parameters(targets_, scale, max_step, tolerance, projections, trials);
+    internal::validate_distance_parameters(targets_, scale, max_step, tolerance, projections, trials,
+                                           !angle_targets_.empty());
+    for (auto [type, theta] : angle_targets_)
+    {
+        if (type < 0 || !(theta > 0 && theta < std::numbers::pi))
+            throw std::invalid_argument("Use nonnegative angle types and targets strictly between 0 and pi radians");
+    }
 }
 
 std::vector<DefaultBinding> ProjectedGradient::default_bindings() const
@@ -36,12 +44,21 @@ std::vector<DefaultBinding> ProjectedGradient::default_bindings() const
 
 void ProjectedGradient::build(const BuildContext& ctx)
 {
+    if (ctx.frame.blocks.contains("fixed_axes"))
+    {
+        throw std::invalid_argument(
+            "ProjectedGradient cannot preserve fixed_axes. Use fixed-cell Cartesian minimization.");
+    }
     auto& f = ctx.frame;
     if (ctx.runtime.mpi_size != 1)
         throw std::invalid_argument("ProjectedGradient requires a single rank");
     previous_energy_.reset();
     revision_ = f.box.revision();
     internal::distance_components(f, targets_, tol_, mobile_, x_, edges_, ends_, fixed_residual_);
+    if (!angle_targets_.empty())
+        internal::angle_components(f, angle_targets_, tol_, mobile_, x_, edges_, bends_, ends_, fixed_residual_);
+    if (f.has(kAngleReaction.block, kAngleReaction.key) && f.span(kAngleReaction).cols() != 3)
+        throw std::invalid_argument("Use a three-component angle reaction column");
     const int n = f.nlocal();
     const auto x = f.span(kAtom_x);
     const auto y = f.span(kAtom_y);
@@ -53,7 +70,7 @@ void ProjectedGradient::build(const BuildContext& ctx)
     reaction_.resize(n);
     work_.resize(n);
     if (!project(f.box, false))
-        throw std::runtime_error("Initial distance projection exhausted its correction budget");
+        throw std::runtime_error("Initial constraint projection exhausted its correction budget");
     for (int i = 0; i < n; ++i)
     {
         x[i] = x_[i][0];
@@ -61,6 +78,11 @@ void ProjectedGradient::build(const BuildContext& ctx)
         z[i] = x_[i][2];
     }
     internal::declare_distance_outputs(f);
+    if (!angle_targets_.empty() && !f.has(kAngleReaction.block, kAngleReaction.key))
+    {
+        f.block(kAngleReaction.block)
+            .insert(kAngleReaction.key, {ColDType::Acc, 3, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    }
 }
 
 namespace
@@ -78,6 +100,24 @@ void store(Vec3& x)
     }
 }
 } // namespace
+
+// Only shared mobile atoms contribute to an off-diagonal Gram entry.
+double ProjectedGradient::gram(const Edge& a, const Edge& b) const
+{
+    if (&a == &b)
+        return a.diag;
+    double v = 0;
+    gradients(a, [&](int u, const Vec3& ga) {
+        if (mobile_[u])
+        {
+            gradients(b, [&](int w, const Vec3& gb) {
+                if (u == w)
+                    v += dot(ga, gb);
+            });
+        }
+    });
+    return v;
+}
 
 // Solve JWJ^T lambda = residual. The small component factorization also
 // detects dependent constraints when the right-hand side happens to vanish.
@@ -100,15 +140,13 @@ bool ProjectedGradient::solve(std::span<Edge> edges)
             for (int j = 0; j <= i; ++j)
             {
                 auto& b = edges[j];
-                const int sign = mobile_[a.i] * (static_cast<int>(a.i == b.i) - static_cast<int>(a.i == b.j)) +
-                                 mobile_[a.j] * (static_cast<int>(a.j == b.j) - static_cast<int>(a.j == b.i));
-                double v = sign * dot(a.r, b.r);
+                double v = gram(a, b);
                 for (int k = 0; k < j; ++k)
                     v = std::fma(-L[i][k], L[j][k], v);
                 if (i == j)
                 {
                     if (!(v > 1e-14 * a.diag))
-                        throw std::domain_error("Rank-deficient distance Jacobian");
+                        throw std::domain_error("Rank-deficient constraint Jacobian");
                     L[i][i] = std::sqrt(v);
                     a.lambda /= L[i][i];
                 }
@@ -170,13 +208,33 @@ bool ProjectedGradient::solve(std::span<Edge> edges)
     return std::isfinite(rr) && rr <= threshold;
 }
 
-// Bond vectors, diagonal and residuals of one component. Returns whether every
-// length is within the tolerance.
+// Distance rows use (r^2-d^2)/2 and angle rows use theta-theta_target.
+// J W F replaces the constraint residual for the tangent solve.
 bool ProjectedGradient::measure(std::span<Edge> group, const Box& box, bool tangent)
 {
     bool feasible = true;
     for (auto& e : group)
     {
+        if (e.bend)
+        {
+            auto& bend = bends_[*e.bend];
+            const double theta = internal::measure_angle(box, x_[e.i], x_[e.j], x_[bend.k], bend);
+            e.diag = e.residual = 0;
+            gradients(e, [&](int i, const Vec3& g) {
+                if (mobile_[i])
+                {
+                    e.diag += dot(g, g);
+                    if (tangent)
+                        e.residual += dot(g, force_[i]);
+                }
+            });
+            if (!positive(e.diag))
+                throw std::domain_error("Singular angle constraint direction");
+            feasible &= std::abs(theta - e.target) <= tol_;
+            if (!tangent)
+                e.residual = theta - e.target;
+            continue;
+        }
         auto& r = e.r;
         r = x_[e.i] - x_[e.j];
         box.min_image(r[0], r[1], r[2]);
@@ -196,67 +254,87 @@ bool ProjectedGradient::measure(std::span<Edge> group, const Box& box, bool tang
 void ProjectedGradient::correct(std::span<const Edge> group)
 {
     for (const auto& e : group)
-        work_[e.i] = work_[e.j] = {0, 0, 0};
+        gradients(e, [&](int i, const Vec3&) { work_[i] = {0, 0, 0}; });
     for (const auto& e : group)
     {
-        for (int a = 0; a < 3; ++a)
-        {
-            work_[e.i][a] = std::fma(e.r[a], e.lambda, work_[e.i][a]);
-            work_[e.j][a] = std::fma(e.r[a], -e.lambda, work_[e.j][a]);
-        }
+        gradients(e, [&](int i, const Vec3& g) {
+            for (int a = 0; a < 3; ++a)
+                work_[i][a] = std::fma(g[a], e.lambda, work_[i][a]);
+        });
     }
     for (const auto& e : group)
     {
-        for (int i : {e.i, e.j})
-        {
+        gradients(e, [&](int i, const Vec3&) {
             if (mobile_[i])
+            {
                 x_[i] = x_[i] - work_[i];
+                store(x_[i]);
+            }
             work_[i] = {0, 0, 0};
-            store(x_[i]);
+        });
+    }
+}
+
+bool ProjectedGradient::project_group(std::span<Edge> group, const Box& box, bool tangent)
+{
+    for (int iter = 0;; ++iter)
+    {
+        const bool feasible = measure(group, box, tangent);
+        if (tangent && !feasible)
+            throw std::domain_error("Force evaluation changed a constrained coordinate");
+        if (!tangent && group.size() == 1 && !group.front().bend)
+        {
+            if (feasible)
+                return true;
+            auto& e = group.front();
+            e.lambda = (1 - e.target / std::sqrt(dot(e.r, e.r))) / (mobile_[e.i] + mobile_[e.j]);
         }
+        else
+        {
+            if (!solve(group))
+                return false;
+            if (tangent || feasible)
+                return true;
+        }
+        if (iter == projections_)
+            return false;
+        correct(group);
     }
 }
 
 bool ProjectedGradient::project(const Box& box, bool tangent)
 {
-    // The geometry judged feasible must be the one the evaluator reads.
     if (!tangent)
     {
         for (auto& v : x_)
             store(v);
     }
-    int start = 0;
-    for (int end : ends_)
+    const int count = static_cast<int>(ends_.size());
+    int failed = count;
+    bool ok = true;
+    auto group = [&](int c) {
+        const int start = c ? ends_[c - 1] : 0;
+        return std::span(edges_).subspan(start, ends_[c] - start);
+    };
+    // Replay the first singular component outside the team at its failing
+    // coordinates to preserve a deterministic exception and diagnostic.
+#pragma omp parallel for schedule(static) reduction(min : failed)                                                      \
+    reduction(&& : ok) if (count >= kParallelMinElements / 3)
+    for (int c = 0; c < count; ++c)
     {
-        auto group = std::span(edges_).subspan(start, end - start);
-        start = end;
-        for (int iter = 0;; ++iter)
+        try
         {
-            const bool feasible = measure(group, box, tangent);
-            if (tangent && !feasible)
-                throw std::domain_error("Force evaluation changed a constrained length");
-            if (!tangent && group.size() == 1)
-            {
-                if (feasible)
-                    break;
-                if (iter == projections_)
-                    return false;
-                auto& e = group.front();
-                e.lambda = (1 - e.target / std::sqrt(dot(e.r, e.r))) / (mobile_[e.i] + mobile_[e.j]);
-            }
-            else
-            {
-                if (!solve(group))
-                    return false;
-                if (tangent || feasible)
-                    break;
-                if (iter == projections_)
-                    return false;
-            }
-            correct(group);
+            if (!project_group(group(c), box, tangent))
+                ok = false;
+        }
+        catch (const std::domain_error&)
+        {
+            failed = std::min(failed, c);
         }
     }
-    return true;
+    if (failed < count)
+        return project_group(group(failed), box, tangent) && ok;
+    return ok;
 }
 
 void ProjectedGradient::launch(const LaunchContext& ctx)
@@ -272,6 +350,64 @@ void ProjectedGradient::launch(const LaunchContext& ctx)
     setup_output(ctx);
 }
 
+// Publish the individual reactions before combining them for the tangent.
+// The solve has finished, so its atom workspace can hold the bend forces.
+double ProjectedGradient::write_reactions(Frame& f)
+{
+    std::ranges::fill(reaction_, Vec3{});
+    const bool angles = f.has(kAngleReaction.block, kAngleReaction.key);
+    if (angles)
+        std::ranges::fill(work_, Vec3{});
+    md::Voigt6 virial;
+    double residual = fixed_residual_;
+    for (const auto& e : edges_)
+    {
+        if (e.bend)
+        {
+            const auto& b = bends_[*e.bend];
+            gradients(e, [&](int i, const Vec3& g) {
+                for (int d = 0; d < 3; ++d)
+                    work_[i][d] = std::fma(g[d], -e.lambda, work_[i][d]);
+            });
+            for (std::size_t a = 0; a < 2; ++a)
+            {
+                const auto& r = b.leg[a];
+                const auto v = b.gradient[2 * a] * (-e.lambda);
+                virial.add_pair(r[0], r[1], r[2], v[0], v[1], v[2]);
+            }
+            residual = std::max(residual, std::abs(b.value - e.target));
+            continue;
+        }
+        auto v = e.r * (-e.lambda);
+        for (int a = 0; a < 3; ++a)
+        {
+            reaction_[e.i][a] = std::fma(e.r[a], -e.lambda, reaction_[e.i][a]);
+            reaction_[e.j][a] = std::fma(e.r[a], e.lambda, reaction_[e.j][a]);
+        }
+        virial.add_pair(e.r[0], e.r[1], e.r[2], v[0], v[1], v[2]);
+        residual = std::max(residual, std::abs(std::sqrt(dot(e.r, e.r)) / e.target - 1));
+    }
+    virial.flush_to(f.meta.get(kStress));
+    const int n = f.nlocal();
+    const auto distance = f.span(kDistanceReaction);
+    for (int i = 0; i < n; ++i)
+    {
+        for (int d = 0; d < 3; ++d)
+            distance(i, d) = reaction_[i][d];
+    }
+    if (angles)
+    {
+        const auto angle = f.span(kAngleReaction);
+        for (int i = 0; i < n; ++i)
+        {
+            for (int d = 0; d < 3; ++d)
+                angle(i, d) = work_[i][d];
+            reaction_[i] = reaction_[i] + work_[i];
+        }
+    }
+    return residual;
+}
+
 // Both the zero-step output hook and convergence_check see the physical
 // forces after chunk reduction and reverse ghost communication.
 void ProjectedGradient::setup_output(const LaunchContext& ctx)
@@ -285,16 +421,16 @@ void ProjectedGradient::setup_output(const LaunchContext& ctx)
     const auto fx = f.span(kAtom_fx);
     const auto fy = f.span(kAtom_fy);
     const auto fz = f.span(kAtom_fz);
-    const auto reaction = f.span(kDistanceReaction);
     const auto gradient = f.span(kProjectedGradient);
     const double energy = f.meta.get(kEnergy);
     if (!std::isfinite(energy))
         throw std::runtime_error("Nonfinite constrained energy");
+    const int n = f.nlocal();
     const auto image = std::as_const(f).span(kAtom_image);
     double sum_d2 = 0;
     double max_d = 0;
     int mobile = 0;
-    for (int i = 0; i < f.nlocal(); ++i)
+    for (int i = 0; i < n; ++i)
     {
         mobile += mobile_[i];
         x_[i] = {x[i], y[i], z[i]};
@@ -321,33 +457,18 @@ void ProjectedGradient::setup_output(const LaunchContext& ctx)
         force_[i] = {fx[i], fy[i], fz[i]};
         if (!std::isfinite(force_[i].norm_squared()))
             throw std::runtime_error("Nonfinite physical force");
-        reaction_[i] = {0, 0, 0};
     }
     if (!project(f.box, true))
-        throw std::runtime_error("Distance tangent solve failed");
-    md::Voigt6 virial;
-    double residual = fixed_residual_;
-    for (const auto& e : edges_)
-    {
-        auto v = e.r * (-e.lambda);
-        for (int a = 0; a < 3; ++a)
-        {
-            reaction_[e.i][a] = std::fma(e.r[a], -e.lambda, reaction_[e.i][a]);
-            reaction_[e.j][a] = std::fma(e.r[a], e.lambda, reaction_[e.j][a]);
-        }
-        virial.add_pair(e.r[0], e.r[1], e.r[2], v[0], v[1], v[2]);
-        residual = std::max(residual, std::abs(std::sqrt(dot(e.r, e.r)) / e.target - 1));
-    }
-    virial.flush_to(f.meta.get(kStress));
+        throw std::runtime_error("Constraint tangent solve failed");
+    const double residual = write_reactions(f);
     slope_ = max_force_ = 0;
-    for (int i = 0; i < f.nlocal(); ++i)
+    for (int i = 0; i < n; ++i)
     {
         step_[i] = (force_[i] + reaction_[i]) * mobile_[i];
         slope_ += dot(step_[i], step_[i]);
         max_force_ = std::max(max_force_, std::sqrt(dot(step_[i], step_[i])));
         for (int d = 0; d < 3; ++d)
         {
-            reaction(i, d) = reaction_[i][d];
             gradient(i, d) = -step_[i][d];
         }
     }
@@ -375,14 +496,18 @@ void ProjectedGradient::search(const LaunchContext& ctx)
     auto& opt = ctx.runtime.opt;
     if (!opt.reeval_forces)
         throw std::logic_error("Use ProjectedGradient with Minimize");
+    const int n = f.nlocal();
     const double base = f.meta.get(kEnergy);
+    std::array<double, std::size(kEnergyAccumulators)> energies{};
+    for (std::size_t i = 0; i < energies.size(); ++i)
+        energies[i] = f.meta.get(*kEnergyAccumulators[i]);
     const auto stress = f.meta.get(kStress);
     auto place = [&](const std::vector<Vec3>& coords) {
         const auto x = f.span(kAtom_x);
         const auto y = f.span(kAtom_y);
         const auto z = f.span(kAtom_z);
         const auto im = f.span(kAtom_image);
-        for (int i = 0; i < f.nlocal(); ++i)
+        for (int i = 0; i < n; ++i)
         {
             x[i] = coords[i][0];
             y[i] = coords[i][1];
@@ -396,18 +521,19 @@ void ProjectedGradient::search(const LaunchContext& ctx)
         const auto fx = f.span(kAtom_fx);
         const auto fy = f.span(kAtom_fy);
         const auto fz = f.span(kAtom_fz);
-        for (int i = 0; i < f.nlocal(); ++i)
+        for (int i = 0; i < n; ++i)
         {
             fx[i] = force_[i][0];
             fy[i] = force_[i][1];
             fz[i] = force_[i][2];
         }
-        f.meta.get(kEnergy) = base;
+        for (std::size_t i = 0; i < energies.size(); ++i)
+            f.meta.get(*kEnergyAccumulators[i]) = energies[i];
         f.meta.get(kStress) = stress;
     };
     const internal::TrialScope scope(ctx.runtime);
     const auto trial = [&](double alpha, bool) -> LsSample {
-        for (int i = 0; i < f.nlocal(); ++i)
+        for (int i = 0; i < n; ++i)
         {
             for (int a = 0; a < 3; ++a)
                 x_[i][a] = std::fma(step_[i][a], alpha, origin_[i][a]);

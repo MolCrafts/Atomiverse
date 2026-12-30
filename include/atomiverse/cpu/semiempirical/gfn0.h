@@ -1,8 +1,9 @@
 /// @file cpu/semiempirical/gfn0.h
-/// @brief GFN0-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O).
+/// @brief GFN0-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O/P/S).
 #pragma once
 
 #include <array>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -13,7 +14,7 @@
 namespace ATV::cpu::semiempirical
 {
 
-/// @brief GFN0-xTB non-SCC energy, EEQ charges and analytic forces for H/C/N/O.
+/// @brief GFN0-xTB non-SCC energy, EEQ charges and analytic forces for H/C/N/O/P/S.
 ///
 /// Each evaluation replaces kAtom_charge with the Hamiltonian EEQ charges
 /// [e], including energy-only calls. D4 uses its own internal charges.
@@ -23,7 +24,7 @@ namespace ATV::cpu::semiempirical
 /// equilibration charges, one extended-Hückel diagonalization of a
 /// CN- and charge-shifted Hamiltonian, classical repulsion, two-body D4(BJ)
 /// and the polar-bond short-range correction. Not SCC-DFTB; not GFN1/GFN2.
-/// Static tables: `basis_data/gfn0_tables.h` (H/C/N/O). Unsupported Z throws.
+/// Static tables: `basis_data/gfn0_tables.h` (H/C/N/O/P/S). Unsupported Z throws.
 ///
 /// Units on the public surface: energy [eV], positions [Å], forces [eV/Å].
 ///
@@ -63,7 +64,9 @@ class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator
     std::vector<double> eeq_lu_;
     std::vector<int> eeq_pivots_;
     std::vector<std::array<double, 3>> residual_derivative_;
-    std::vector<double> extent_, gradient_, cn_gradient_, lambda_;
+    struct Basis;
+    std::shared_ptr<Basis> basis_;
+    std::vector<double> gradient_, cn_gradient_, lambda_;
     int charge_;
     int multiplicity_;
 };
