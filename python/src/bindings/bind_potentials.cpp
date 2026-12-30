@@ -1841,6 +1841,17 @@ void bind_list_and_angles(nb::module_& m)
 
     bind_angle_cosine_shift(m);
 
+    nb::class_<cpu::AngleCosineShiftExp, cpu::Component>(
+        m, "AngleCosineShiftExp",
+        "Exponentially shaped cosine bend for Evaluate or MD. Supply per-type Umin (energy), "
+        "theta0 (radians) and signed dimensionless a. Uses the linear expansion for abs(a) < 0.001 "
+        "and a sine floor of 0.001 in both energy and force.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("Umin"),
+             nb::arg("theta0"), nb::arg("a"))
+        .def_prop_ro("Umin", &cpu::AngleCosineShiftExp::Umin)
+        .def_prop_ro("theta0", &cpu::AngleCosineShiftExp::theta0)
+        .def_prop_ro("a", &cpu::AngleCosineShiftExp::a);
+
     nb::class_<cpu::AngleCosineSquared, cpu::Component>(
         m, "AngleCosineSquared",
         "K (cos(theta) - cos(theta0))^2. Supply K in run energy units and "

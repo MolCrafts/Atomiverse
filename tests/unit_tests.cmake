@@ -411,6 +411,7 @@ atv_unit_test(cpu/potentials/test_agni.cpp REQUIRES EVALUATE MOLPY NEIGHBOR POTE
 atv_unit_test(cpu/potentials/test_angle_charmm.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_angle_cosine.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_angle_cosine_shift.cpp REQUIRES POTENTIALS)
+atv_unit_test(cpu/potentials/test_angle_cosine_shift_exp.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_angle_cosine_squared.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_angle_fourier.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_angle_harmonic.cpp REQUIRES POTENTIALS)
