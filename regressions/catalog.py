@@ -1973,6 +1973,39 @@ def _cation_response(system):
 
 POLARIZABILITIES = [Polarizability("uhf-polarizability", water, _cation_response, (_HF,))]
 
+
+@dataclass(frozen=True)
+class ChargeFit(Case):
+    name: str
+    system: Callable[[], System]
+    probes: np.ndarray
+    charges: Callable[[System, np.ndarray], np.ndarray]
+    needs: tuple[str, ...]
+
+
+def _resp_two_stage(system, probes):
+    frame = system.frame()
+    maps = molpy.Block()
+    independent = np.zeros(len(system.numbers), dtype=np.int32)
+    maps.insert("group_1", independent)
+    maps.insert("frozen_1", independent)
+    maps.insert("group_2", np.where(system.numbers == 1, 9, 0).astype(np.int32))
+    maps.insert("frozen_2", (system.numbers == 8).astype(np.int32))
+    frame["resp"] = maps
+    values = [0.2, 0.7, 0.65, -0.6]
+    return np.array(atv.scf.RESPCharges().fit_two_stage(values, probes.tolist(), frame, 0.0))
+
+
+CHARGE_FITS = [
+    ChargeFit(
+        "resp-two-stage",
+        water,
+        np.array([[3.0, 0.4, 0.0], [-1.0, -2.0, 0.3], [0.5, 2.5, -0.1], [0.2, 0.0, 2.9]]),
+        _resp_two_stage,
+        (_HF,),
+    )
+]
+
 # fmt: off
 METHODS = [
     Method("anisotropic-targets", lambda: rigid_waters(side=2), _cell_pressure((100, -50, None)), frozenset({SYMMETRY}), ("ATV_BUILD_MINIMIZER",)),
