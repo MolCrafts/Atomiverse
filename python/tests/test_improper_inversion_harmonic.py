@@ -21,9 +21,11 @@ _PINS = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/impr
 _CASES = list(product((1, -1), permutations((1, 2, 3)), ("flat_target", "offset", "mixed")))
 
 
-@pytest.mark.parametrize("index", range(len(_CASES)))
+# Repeat the same mixed pair five times to exercise shared atoms within a
+# vector batch and across its tail. All observables add linearly.
+@pytest.mark.parametrize("index, copies", [(i, 1) for i in range(len(_CASES))] + [(2, 5)])
 @pytest.mark.parametrize("driver", ["evaluate", pytest.param("md", marks=needs("ATV_BUILD_MD"))])
-def test_inversion(index, driver):
+def test_inversion(index, copies, driver):
     mirror, outer, mode = _CASES[index]
     legs = np.array([[0, 0, 0], [1.25, 0.375, -0.25], [-0.5, 1.125, 0.5], [0.25, -0.875, 0.75]])
     legs[:, 2] *= mirror
@@ -45,9 +47,9 @@ def test_inversion(index, driver):
     if mode == "mixed":
         tuples.append((1, 0, 2, 3))
     impropers = molpy.Block()
-    for key, values in zip("ijkl", np.argsort(order)[tuples].astype(np.uint64).T, strict=True):
+    for key, values in zip("ijkl", np.argsort(order)[tuples * copies].astype(np.uint64).T, strict=True):
         impropers.insert("atom" + key, values.copy())
-    impropers.insert("type_id", np.arange(len(tuples), dtype=np.uint64))
+    impropers.insert("type_id", np.tile(np.arange(len(tuples), dtype=np.uint64), copies))
     frame["impropers"] = impropers
     term = atv.potentials.improper.InversionHarmonic(
         K=[3.75, 1.625], omega0=np.deg2rad([0 if mode == "flat_target" else 17, 41])
@@ -66,7 +68,7 @@ def test_inversion(index, driver):
     forces = forces[by_id]
     stress = frame.meta["stress"]
     actual = np.r_[frame.meta["energy"], frame.meta["energy_improper"], forces.ravel(), stress]
-    np.testing.assert_allclose(actual, _PINS[index], rtol=1e-8, atol=0)
+    np.testing.assert_allclose(actual, copies * _PINS[index], rtol=1e-8, atol=0)
     np.testing.assert_allclose(forces.sum(axis=0), 0, atol=1e-12)
     np.testing.assert_allclose(np.cross(legs, forces).sum(axis=0), 0, atol=1e-12)
     assert abs(sum(stress[:3])) < 1e-12
