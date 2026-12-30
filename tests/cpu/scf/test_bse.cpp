@@ -23,10 +23,16 @@ TEST(BSE, SingletBlocksScreenBothExchangeTerms)
     const RealMatrix factor = {{2., 1.}, {1., 3.}};
     xt::xtensor<double, 4> eri = xt::zeros<double>({2, 2, 2, 2});
     for (int p = 0; p < 2; ++p)
+    {
         for (int q = 0; q < 2; ++q)
+        {
             for (int r = 0; r < 2; ++r)
+            {
                 for (int s = 0; s < 2; ++s)
                     eri(p, q, r, s) = factor(p, q) * factor(r, s);
+            }
+        }
+    }
     const auto [plus, minus] = internal::singlet_blocks(eri, {-2., 2.}, 1, false);
     EXPECT_NEAR(plus(0, 0), 4.5, 1e-14);
     EXPECT_NEAR(minus(0, 0), 1.5, 1e-14);

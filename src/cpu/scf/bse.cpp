@@ -135,8 +135,9 @@ TDHFPack::Roots bse_roots(const RealMatrix& plus, const RealMatrix& minus, int r
 // for the smaller packed pair space and, in full BSE, OV.
 // O(m^3) time and O(m^2) scratch for m = occupied * virtual.
 std::pair<RealMatrix, RealMatrix> singlet_blocks(const xt::xtensor<double, 4>& eri, const std::vector<double>& eps,
-                                                 int o, bool tda)
+                                                 int n_occ, bool tda)
 {
+    const int o = n_occ;
     const int v = static_cast<int>(eps.size()) - o;
     const int m = o * v;
     RealMatrix lower = RealMatrix::from_shape(std::array{m, m});
@@ -173,9 +174,13 @@ std::pair<RealMatrix, RealMatrix> singlet_blocks(const xt::xtensor<double, 4>& e
     const int start = o < v ? 0 : o;
     RealMatrix rhs = RealMatrix::from_shape(std::array{m, ns});
     for (int a = 0; a < small; ++a)
+    {
         for (int b = 0; b <= a; ++b)
+        {
             for (int u = 0; u < m; ++u)
                 rhs(u, symmetric_pair(a, b)) = eri(start + a, start + b, o + u / o, u % o);
+        }
+    }
     screen(rhs);
     // Stream the larger pair space in panels to bound memory for v >> o.
     const int width = std::min(m, nl);
@@ -206,16 +211,21 @@ std::pair<RealMatrix, RealMatrix> singlet_blocks(const xt::xtensor<double, 4>& e
         screen(crossed);
         minus = std::move(lower);
         for (int u = 0; u < m; ++u)
+        {
             for (int t = u; t < m; ++t)
                 crossed(t, u) = crossed(u, t) = 0.5 * (gaps(t) * crossed(t, u) + gaps(u) * crossed(u, t));
+        }
     }
     for (int u = 0; u < m; ++u)
     {
-        const int i = u % o, a = u / o;
+        const int i = u % o;
+        const int a = u / o;
         for (int t = u; t < m; ++t)
         {
-            const int j = t % o, b = t / o;
-            const int ij = symmetric_pair(i, j), ab = symmetric_pair(a, b);
+            const int j = t % o;
+            const int b = t / o;
+            const int ij = symmetric_pair(i, j);
+            const int ab = symmetric_pair(a, b);
             const double direct = eri(i, j, o + a, o + b) - (o < v ? correction(ij, ab) : correction(ab, ij));
             const double diagonal = (u == t ? gaps(u) : 0.) - direct;
             const double exchange = tda ? 0. : crossed(b * o + i, a * o + j);
