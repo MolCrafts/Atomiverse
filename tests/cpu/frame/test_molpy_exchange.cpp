@@ -30,6 +30,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/frame/point_dipole.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/molpy.hpp"
@@ -60,6 +61,35 @@ auto tagged_chain()
 void column(molrs::FrameRef& fr, const char* block, const char* key, std::initializer_list<std::uint64_t> rows)
 {
     molrs::frame_set_column_u64(fr, block, key, {rows.begin(), rows.size()});
+}
+
+TEST(MolpyExchange, FromMolpyRejectsIncompleteMomentComponents)
+{
+    auto fr = tagged_chain();
+    const double data[]{1, 2, 3, 4};
+    for (const char* key : {"muy", "muz"})
+        molrs::frame_set_column_f64(*fr, "atoms", key, {data, 4});
+    EXPECT_THROW(from_molpy(*fr), std::runtime_error);
+}
+
+TEST(MolpyExchange, ToMolpyPreservesPointVectorsByTagAfterSorting)
+{
+    using namespace ATV::cpu;
+    auto fr = tagged_chain();
+    const double data[] = {1, 2, 3, 4};
+    for (const char* key : {"mux", "muy", "muz", "tqx", "tqy", "tqz"})
+        molrs::frame_set_column_f64(*fr, "atoms", key, {data, 4});
+    auto work = from_molpy(*fr);
+    const ATV::TagInt order[] = {17, 91, 4, 80};
+    ASSERT_TRUE(work.restore_import_order(order, 4));
+    to_molpy(work, *fr);
+    for (const char* key : {"mux", "muy", "muz", "tqx", "tqy", "tqz"})
+    {
+        const auto values = molrs::frame_column_f64(*fr, "atoms", key);
+        ASSERT_EQ(values.size(), 4u);
+        for (int i = 0; i < 4; ++i)
+            EXPECT_EQ(values[i], 4 - i);
+    }
 }
 
 TEST(MolpyExchange, RefreshGeometryStagesCoordinatesWithoutReplacingPositions)
@@ -175,7 +205,7 @@ TEST(MolpyExchange, MaterializeOmitsOnlySpecialShellsForBondedForces)
     EXPECT_EQ(f.span(kAtom_bond_type)(0, 0), 5);
 }
 
-TEST(MolpyExchange, FromMolpyPreservesDihedralOrderWithinEachOwner)
+TEST(MolpyExchange, FromMolpyPreservesQuartetOrderWithinEachOwner)
 {
     using namespace ATV;
     auto fr = tagged_chain();
@@ -184,6 +214,11 @@ TEST(MolpyExchange, FromMolpyPreservesDihedralOrderWithinEachOwner)
     column(*fr, "dihedrals", "atomk", {0, 2, 3});
     column(*fr, "dihedrals", "atoml", {2, 3, 2});
     column(*fr, "dihedrals", "type_id", {9, 7, 5});
+    column(*fr, "impropers", "atomi", {2, 0, 1});
+    column(*fr, "impropers", "atomj", {0, 3, 0});
+    column(*fr, "impropers", "atomk", {1, 1, 3});
+    column(*fr, "impropers", "atoml", {3, 2, 2});
+    column(*fr, "impropers", "type_id", {8, 6, 4});
     const auto f = cpu::from_molpy(*fr);
     ASSERT_TRUE(f.has_bonded());
     ASSERT_EQ(f.span(kAtom_num_dihedral)[0], 1);
@@ -194,6 +229,14 @@ TEST(MolpyExchange, FromMolpyPreservesDihedralOrderWithinEachOwner)
     const std::array<TagInt, 6> partners{17, 80, 91, 80, 17, 91};
     for (int i = 0; i < 6; ++i)
         EXPECT_EQ(f.span(kAtom_dihedral_atom)(1, i), partners[i]);
+    ASSERT_EQ(f.span(kAtom_num_improper)[0], 2);
+    ASSERT_EQ(f.span(kAtom_num_improper)[3], 1);
+    EXPECT_EQ(f.span(kAtom_improper_type)(0, 0), 8);
+    EXPECT_EQ(f.span(kAtom_improper_type)(0, 1), 4);
+    EXPECT_EQ(f.span(kAtom_improper_type)(3, 0), 6);
+    const std::array<TagInt, 6> improper_partners{91, 4, 17, 4, 17, 91};
+    for (int i = 0; i < 6; ++i)
+        EXPECT_EQ(f.span(kAtom_improper_atom)(0, i), improper_partners[i]);
 }
 
 TEST(MolpyExchange, FromMolpyResolvesSparseTags)

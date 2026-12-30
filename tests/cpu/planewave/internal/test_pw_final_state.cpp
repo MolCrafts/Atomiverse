@@ -318,6 +318,21 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
     ASSERT_EQ(state.orbital_density_G.size(), problem.gv0.g.size());
     EXPECT_NEAR(state.orbital_density_G[0].real() * ws.omega, 8, 1e-7);
     expect_spin_density(c, state, electrons, ws.omega);
+    if (c.smearing == electronic::Smearing::none && c.style && c.padded && c.mesh == 1)
+    {
+        // Fixed spins have a separate seed per occupied channel. An empty
+        // minority has no trial and must still integrate to zero electrons.
+        std::vector<xt::xarray<Complex>> trials(2);
+        for (const auto& block : state.local_blocks)
+        {
+            if (!block.occupations.empty())
+                trials[block.spin] = block.coefficients;
+        }
+        const auto seeded = extract_final_bands(problem.grid(), problem.ions, problem.mesh, ws.density(), ws.wfc,
+                                                method, reference, c.style == 2 ? 10 : 6, trials);
+        EXPECT_EQ(seeded.local_band_solves, c.style == 2 ? 1 : 2);
+        expect_spin_density(c, seeded, electrons, ws.omega);
+    }
     if (c.smearing == electronic::Smearing::methfessel_paxton && c.style == 2)
     {
         std::vector<xt::xarray<Complex>> seeds(2 * static_cast<std::size_t>(nk));

@@ -7,8 +7,8 @@ cluster wavefunction. Each channel is a method on the concrete ground-state
 cluster type, which drives the SCF reference itself:
 `cpu::scf::CCSD<RHF>::eom_ee_ccsd` / `eom_ip_ccsd` / `eom_ea_ccsd` (closed-shell
 excitation, ionization, attachment), `cvs_eom_ip_ccsd` (core ionization),
-`cpu::scf::CCSD<UHF>::eom_sf_ccsd`
-(open-shell spin-flip) and `cpu::scf::CC2<RHF>::eom_cc2` (EOM-EE at CC2
+`cpu::scf::CCSD<UHF>::eom_sf_ccsd` / `eom_ea_ccsd`
+(open-shell spin-flip and attachment) and `cpu::scf::CC2<RHF>::eom_cc2` (EOM-EE at CC2
 amplitudes). Every call runs SCF and the ground-state
 amplitudes, refuses a non-converged reference (no silent fallback), then
 solves the EOM eigenproblem. CVS-IP restricts the space to configurations
@@ -31,8 +31,9 @@ Ground state: cluster operator \(T = T_1 + T_2\) on a reference determinant
 
 The projected commutator \([\bar{H},R_k]\lvert\Phi_0\rangle\) gives
 \(\omega_k R_k\lvert\Phi_0\rangle\), with a channel-specific right operator
-\(R_k = R_1 + R_2\). Singlet EE-CCSD, IP, CVS-IP and EA use restricted spatial
-orbitals and block Davidson. CC2 and SF diagonalize dense spin-orbital Jacobians.
+\(R_k = R_1 + R_2\). Singlet EE-CCSD, IP, CVS-IP and restricted EA use block
+Davidson in spatial orbitals. Unrestricted EA uses block Davidson in spin
+orbitals. CC2 and SF diagonalize dense spin-orbital Jacobians.
 The result reports \(\omega\)
 in eV via the \(E_{\mathrm{h}}\rightarrow\mathrm{eV}\) conversion in
 `core/units.h` (CODATA \(1\,\mathrm{Ha}=27.211386245988\,\mathrm{eV}\),
@@ -71,7 +72,7 @@ Build with `-DATV_BUILD_HF=ON`. For the Python examples also enable
 
 PySCF 2.14.0 and 2.15.1; see [External References](../appendix-pyscf-oracle.md). Common settings:
 STO-3G with `cart=True` (engine-neutral for these
-shells), SCF `conv_tol=1e-12`. Unless specified below, tolerances are ground-state CC
+shells), SCF `conv_tol=1e-12`. Unless stated otherwise, the tolerances are ground-state CC
 energy \(10^{-6}\) Ha, EOM roots \(10^{-4}\) eV.
 
 ### Shared limitations
@@ -295,6 +296,59 @@ neutral CCSD; lowest root ≈ 18.82 eV). LUMO Koopmans estimate ~18.26 eV.
   electron attachment*, *J. Chem. Phys.* **102**, 3629 (1995).
   DOI [10.1063/1.468591](https://doi.org/10.1063/1.468591)
 - PySCF `eom_rccsd.eaccsd_matvec` (Nooijen–Bartlett Eqs. (30)–(31) σ equations).
+
+## Vertical attachment to an open shell
+
+Use the charge and spin populations of the **parent** molecule. At fixed
+nuclei the signed attachment energy is \(\omega_k=E_k(N+1)-E_{\rm UCCSD}(N)\).
+A negative value means a bound attachment. For example, the lowest root
+of the water cation below is about −8.605357 eV.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-11, max_iter=200)
+mf.set_init_guess("minao")
+mf.set_convergence(mf.tol, residual=1e-8)
+cc = atv.scf.UCCSD(mf)
+cc.set_max_iter(200)
+ea = cc.eom_ea_ccsd(frame, n_states=4)
+for omega, residual in zip(ea.energy_ev, ea.residual_norm_ha, strict=True):
+    print(f"{omega:.6f} eV   {residual:.2e} Ha")
+```
+
+Each call converges a fresh molecular UHF reference and all-electron UCCSD
+with exact integrals. The right eigenproblem uses one-particle and
+two-particle–one-hole determinants in those orbitals. It includes both
+\(\Delta M_s=+1/2\) and \(-1/2\), retaining ties. The daughter orbitals
+remain fixed. There is no left solve or triples correction.
+
+`n_states` defaults to one and counts the lowest real roots across both
+channels. For occupied and virtual spin counts \(o_s,v_s\), the space has
+\(v_\alpha+v_\beta+\sum_s o_s v_s(v_s-1)/2+(o_\alpha+o_\beta)v_\alpha v_\beta\)
+determinants. Both occupied and virtual orbitals are required. A request
+outside this space or failure to converge enough real roots raises an error.
+Each reported residual is the norm of the right eigenvalue equation for a
+unit vector, below \(10^{-9}\) Ha. Only a successful call writes the parent
+UCCSD total to the Frame in run units.
+
+The first four roots here and for neutral OH at 0.96966 Å agree with
+PySCF 2.15.1 to an absolute tolerance of \(10^{-5}\) eV. Both use the
+settings above and UCCSD energy and increment tolerances of \(10^{-12}\) Ha
+and \(10^{-10}\), respectively, with eight DIIS vectors.
 
 ## eom-sf-ccsd-o2 — EOM-SF-CCSD, triplet O₂ / STO-3G {#eom-sf-ccsd-o2}
 

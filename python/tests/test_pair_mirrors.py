@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import os
 from itertools import product
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -13,6 +14,7 @@ from _precision import motion_tolerance, tolerance
 
 skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")
 
+import atomiverse as atv
 import molpy
 from atomiverse._binding import _cpp
 from atomiverse.driver import Evaluate
@@ -593,3 +595,130 @@ def test_ewald_tilted_cell_retains_cancelling_modes():
         # Self energy alpha q^2 / sqrt(pi) and the pair q q / r at r^2 = 29, three roundings each.
         size = 3 * (alpha * (1 + 0.75**2) / math.sqrt(math.pi) + 0.75 / math.sqrt(29))
         np.testing.assert_allclose(cuda, cpu, rtol=1e-9, atol=tolerance("cuda", 0.0, size))
+
+
+# OpenMM 8.6.1.dev-b399af4, Reference CustomNonbondedForce, CutoffPeriodic,
+# 8 nm cube, rc=3, alpha=0.5, k=1, no switch, tails or exclusions. Interaction
+# groups (1,1) and (2,2) use the hard shifted potential. (1,2) uses the
+# one-leg Beutler law with the same hard shift and parameter derivative.
+# Axes are p, lambda, force group (LJ, Coulomb, both), then U, dU, F by tag,
+# and W = unwrapped X.T @ F in xx, yy, zz, xy, xz, yz order.
+@pytest.fixture(params=[1, 2])
+def soft_cross_deck(request):
+    power = request.param
+    pins = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/soft_cross.npy")[power - 1]
+    xyz = np.array([[0.25, 0.5, 0.75], [1.5, 0.75, 1], [7.125, 1.125, 0.5], [0.875, 2, 1.625], [4, 4, 4]])
+    charges = np.array([0.75, -0.5, -0.625, 0.375, 0])
+    labels = np.array([1, 1, 2, 2, 2], dtype=np.uint64)
+    terms = [LJSoft(0.8, 1, 3, p=power, cross_only=True), CoulSoft(3, 0.875, p=power, cross_only=True)]
+    return pins, terms, xyz, charges, labels
+
+
+@pytest.mark.parametrize("style", [0, 1])
+def test_soft_cross_endpoint_difference(soft_cross_deck, style):
+    pins, terms, xyz, charges, labels = soft_cross_deck
+    frame = _frame(xyz - 10, [0] * 5, charges)
+    frame.box = molpy.Box.cube(8.0)
+    frame["atoms"].insert("group_mask", labels)
+    window = atv.perturbation.SoftCorePerturbation(terms[style], NeighborList(3, 0.3), units="lj")
+    for index, (a, b) in enumerate(((0, 0.375), (0.375, 1))):
+        ua, da = pins[index, style, :2]
+        ub, db = pins[index + 1, style, :2]
+        np.testing.assert_allclose(window.run(frame, a, b), [ua, ub, ub - ua, da, db], rtol=1e-8, atol=0)
+
+
+@pytest.mark.parametrize("driver", [Evaluate, MD])
+@pytest.mark.parametrize("mask", [1, 2, 3])
+def test_soft_cross_reference(driver, soft_cross_deck, mask):
+    pins, terms, xyz, charges, labels = soft_cross_deck
+    selected = [i for i in range(2) if mask & (1 << i)]
+    sim = _soft_driver(driver, "cpu", *(terms[i] for i in selected))
+    steps = (0,) if driver is MD else ()
+    for order in (np.arange(5), np.array([3, 0, 4, 2, 1])):
+        # Move each site by a different lattice vector in the permuted deck.
+        coords = xyz if order[0] == 0 else xyz + 8 * (np.arange(15).reshape(5, 3) % 5 - 2)
+        for ref, coupling in zip(pins, (0, 0.375, 1), strict=True):
+            frame = _frame(coords[order] - 10, [0] * 5, charges[order])
+            frame.box = molpy.Box.cube(8.0)
+            frame["atoms"].insert("tag", (order + 1).astype(np.int32))
+            frame["atoms"].insert("group_mask", labels[order])
+            for i in selected:
+                terms[i].set_lambda(coupling)
+            sim.run(frame, *steps)
+            atoms = frame["atoms"]
+            forces = np.column_stack([atoms["f" + axis] for axis in "xyz"])[np.argsort(atoms["tag"])]
+            derivatives = [terms[i].dU_dlambda() for i in selected]
+            actual = np.r_[
+                frame.meta["energy"],
+                sum(derivatives),
+                forces.ravel(),
+                frame.meta["stress"],
+                frame.meta["energy_pair"],
+                derivatives,
+            ]
+            expected = np.r_[ref[mask - 1], ref[mask - 1, 0], ref[selected, 1]]
+            assert np.all(np.abs(actual - expected) <= np.where(expected == 0, 1e-10, 1e-8 * abs(expected))), (
+                actual,
+                expected,
+            )
+
+
+@pytest.mark.parametrize("style,args", [(LJSoft, (1, 1, 3)), (CoulSoft, (3, 1))])
+def test_soft_cross_selection_and_recovery(style, args):
+    term = style(*args, p=0.5, lambda_=0, cross_only=True)
+    assert term.cross_only
+    with pytest.raises(AttributeError):
+        term.cross_only = False
+    sim = _soft_driver(Evaluate, "cpu", term)
+
+    def frame(groups):
+        result = _frame([(0, 0, 0), (1, 0, 0)], [0, 0], [1, -1])
+        if groups is not None:
+            result["atoms"].insert("group_mask", np.array(groups, dtype=np.uint64))
+        return result
+
+    for invalid in (None, [0, 2], [1, 3], [4, 1]):
+        hard = frame([2, 2])
+        sim.run(hard)
+        assert term.dU_dlambda() == 0
+        assert hard.meta["energy"] == pytest.approx(-_lj(3, 1, 1) if style is LJSoft else -2 / 3, rel=1e-8, abs=0)
+        with pytest.raises((ValueError, RuntimeError), match="group_mask"):
+            sim.run(frame(invalid))
+        with pytest.raises(RuntimeError, match="successful run"):
+            term.dU_dlambda()
+    cross = frame([1, 2])
+    sim.run(cross)
+    assert cross.meta["energy"] == 0
+    assert term.dU_dlambda() != 0
+    all_pairs = style(*args, lambda_=0)
+    assert not all_pairs.cross_only
+    unrelated = frame([3, 3])
+    _soft_driver(Evaluate, "cpu", all_pairs).run(unrelated)
+    assert unrelated.meta["energy"] == 0
+
+
+@pytest.mark.parametrize("style,args", [(LJSoft, (1, 1, 3)), (CoulSoft, (3, 1))])
+def test_soft_cross_contact_and_cutoff(style, args):
+    term = style(*args, lambda_=0, cross_only=True)
+    sim = _soft_driver(Evaluate, "cpu", term)
+
+    def evaluate(distance, groups, charges=(1, -1)):
+        frame = _frame([(0, 0, 0), (distance, 0, 0)], [0, 0], charges)
+        frame["atoms"].insert("group_mask", np.array(groups, dtype=np.uint64))
+        sim.run(frame)
+        assert frame.meta["energy"] == 0
+        for axis in "xyz":
+            np.testing.assert_array_equal(frame["atoms"]["f" + axis], 0)
+        return term.dU_dlambda()
+
+    # At contact S=1/2, so the derivative at zero is the shifted V(S).
+    expected = 8 - _lj(3, 1, 1) if style is LJSoft else 1 / 3 - 2 ** (1 / 6)
+    assert evaluate(0, [1, 2]) == pytest.approx(expected, rel=1e-8, abs=0)
+    assert evaluate(3, [1, 2]) == 0
+    if style is CoulSoft:
+        assert evaluate(0, [1, 1], (1, 0)) == 0
+    with pytest.raises(RuntimeError, match="singular"):
+        evaluate(0, [1, 1])
+    term.set_lambda(1)
+    with pytest.raises(RuntimeError, match="singular"):
+        evaluate(0, [1, 2])

@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include <cmath>
 #include <gtest/gtest.h>
 
@@ -155,3 +156,48 @@ TEST(D3MolecularWorkspace, EvaluateRejectsCoincidentAtoms)
     EXPECT_THROW(w.evaluate(d3_molecular_reference(), 1, 1, .4, 4, 40, 60, energy, forces), std::invalid_argument);
 }
 } // namespace ATV::cpu::gpw
+
+TEST(D3PeriodicWorkspace, EvaluateCountsRotatedSelfImagesAndRepeatedOwners)
+{
+    using namespace ATV;
+    using namespace ATV::cpu;
+    // Grimme D3 He-He has one reference, C6 = 1.5583. With R0 set to
+    // zero the collinear ATM law gives -2 C6^(3/2)/(2*2*4)^3 per site.
+    // Only consecutive triples fit. W = 9 E u (x) u along u=(3,4,0)/5.
+    dispersion::D3Params params;
+    params.r0ab[2][2] = 0.;
+    constexpr double bohr = units::kBohrInAngstrom;
+    constexpr double cutoff = 4.1;
+    for (const int n : {1, 2, 3})
+    {
+        Frame f(n);
+        auto cell = Mat3::diagonal(1.2 * n, 6., 10.);
+        cell(1, 0) = 1.6 * n;
+        cell(0, 1) = -8.;
+        f.box.set_cell(cell * bohr);
+        for (int i = 0; i < n; ++i)
+        {
+            f.span(kAtom_x)[i] = 1.2 * i * bohr;
+            f.span(kAtom_y)[i] = 1.6 * i * bohr;
+            f.span(kAtom_z)[i] = 0;
+        }
+        FramePairs rows(f, cutoff * bohr, NeighborListMode::Full);
+        const double heights[]{2. * n, 10., 10.};
+        ATV::cpu::gpw::AtmWorkspace atm;
+        atm.resize(n, heights, cutoff);
+        ATV::cpu::gpw::D3PeriodicWorkspace work;
+        work.resize(n);
+        const std::vector<int> helium(n, 2);
+        const auto& answer = work.evaluate(rows.context(), helium, params, cutoff, 0, 0, 0, 1, &atm, true);
+        const double energy = -2. * n * std::pow(1.5583, 1.5) / 4096.;
+        EXPECT_NEAR(answer.energy, energy, 1e-15);
+        EXPECT_NEAR(answer.virial[0], 9 * energy * .36, 1e-15);
+        EXPECT_NEAR(answer.virial[1], 9 * energy * .64, 1e-15);
+        EXPECT_NEAR(answer.virial[3], 9 * energy * .96, 1e-15);
+        for (const auto& force : answer.forces)
+        {
+            for (double component : force)
+                EXPECT_NEAR(component, 0., 1e-15);
+        }
+    }
+}
