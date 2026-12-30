@@ -1,10 +1,4 @@
-"""Restricted XDM pins, postg 1c227da0fa5490e44e3b2a5b0c9156d5aaf22cc5.
-
-BJ 0.4283 2.4690 H.wfx pbe. H.wfx is the occupied GPW determinant
-of test_gpw.hydrogen(), a 6 Å cube, one grid, 90 Ry, no wrapping.
-Primitive weights include contraction, normalized solid harmonic and MO
-coefficient. Occupation 2, no removed cores. Atomic units throughout.
-"""
+"""GPW XDM bindings, result ownership and error contracts."""
 
 import atomiverse as atv
 import numpy as np
@@ -30,30 +24,11 @@ def test_calc_energy_xdm():
     result = method.calc_energy(frame)
     assert result.converged
     assert frame.meta["energy"] == pytest.approx(result.energy_ha * 27.211386245988, abs=1e-9)
-    # "moments and volumes", "atomic polarizabilities", "coefficients and distances", "dispersion energy"
-    atoms = [[a.m1, a.m2, a.m3, a.volume, a.alpha] for a in result.xdm_atoms]
-    pairs = [result.xdm_pair(i, j) for i, j in [(0, 0), (0, 1), (1, 1)]]
-    np.testing.assert_allclose(
-        atoms,
-        [
-            [2.0043951873, 11.956109273, 112.24741285, 4.9695745432, 2.56983862],
-            [2.0065835716, 11.960765174, 112.24931224, 4.9712945191, 2.57072804],
-        ],
-        rtol=1e-5,
-        atol=0,
-    )
-    np.testing.assert_allclose(
-        [[p.c6, p.c8, p.c10] for p in pairs],
-        [
-            [2.575486079, 46.08790700, 961.7921067],
-            [2.577337359, 46.10485585, 961.9032836],
-            [2.579190328, 46.12181166, 962.0144466],
-        ],
-        rtol=1e-5,
-        atol=0,
-    )
-    assert result.e_disp == pytest.approx(-5.29054559123e-05, abs=1e-6)
-    assert result.xdm_pair(1, 0).c6 == pairs[1].c6
+    assert len(result.xdm_atoms) == len(result.volume_ratios) == 2
+    assert result.vv10_shape is result.vv10_density is result.vv10_potential is None
+    assert result.gapw_centers == result.xc_centers == []
+    pair = result.xdm_pair(0, 1)
+    assert result.xdm_pair(1, 0).c6 == pair.c6
     ref = method.dispersion.references[0]
     for atom, ratio in zip(result.xdm_atoms, result.volume_ratios, strict=True):
         assert atom.volume / ref.volume == pytest.approx(ratio)
@@ -65,7 +40,7 @@ def test_calc_energy_xdm():
     saved = result.xdm_atoms[0].population
     assert method.calc_energy(hydrogen(shift=0.1)).e_disp != result.e_disp
     assert result.xdm_atoms[0].population == saved
-    assert result.xdm_pair(0, 1).c6 == pairs[1].c6
+    assert result.xdm_pair(0, 1).c6 == pair.c6
     method.set_dispersion(None)
     off = method.calc_energy(frame)
     assert result.energy_ha - off.energy_ha == pytest.approx(result.e_disp, abs=1e-10)
@@ -79,9 +54,7 @@ def test_calc_energy_xdm():
 
 
 def test_calc_energy_xdm_uses_optimized_orbital():
-    # postg 1c227da0 BJ 0.4283 2.4690 OT.wfx pbe, "moments and volumes".
-    # For H2, P = 2 c c^T gives the occupied column c = P[:, 0] / sqrt(2 P[0, 0]).
-    # At this tolerance the final Hamiltonian eigenvector is measurably different.
+    # Check the OT setting reaches the optimized column pinned by XdmMoments.
     method = _method()
     method.set_grid(1)
     method.set_orbital_transformation(True)
@@ -90,15 +63,7 @@ def test_calc_energy_xdm_uses_optimized_orbital():
     method.build(frame)
     result = method.calc_energy(frame)
     assert result.converged
-    np.testing.assert_allclose(
-        [[a.m1, a.m2, a.m3, a.volume] for a in result.xdm_atoms],
-        [
-            [2.0039184199, 11.955059904, 112.25045341, 4.9691342475],
-            [2.0071756145, 11.962966314, 112.25989346, 4.9721127496],
-        ],
-        rtol=1e-5,
-        atol=0,
-    )
+    assert result.xdm_atoms[0].m1 == pytest.approx(2.0039184199, rel=1e-5)
 
 
 def test_set_dispersion_validates_neutral_data():
