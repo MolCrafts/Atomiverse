@@ -57,11 +57,7 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
     {
         return !has_input_change(changes, InputChange::Cell | InputChange::Identity);
     }
-    void invalidate_inputs(InputChange changes, const cpu::BuildContext& /*unused*/) override
-    {
-        if (has_input_change(changes, InputChange::Geometry | InputChange::Velocity))
-            ke_valid_ = false;
-    }
+    void invalidate_inputs(InputChange changes, const cpu::BuildContext& ctx) override;
 
     [[nodiscard]] std::string name() const override { return "nvt_sllod"; }
     [[nodiscard]] const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
@@ -88,7 +84,7 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
     [[nodiscard]] double peculiar_ke_(const cpu::LaunchContext& ctx) const;
     void nve_v_(const cpu::LaunchContext& ctx) const;
     void nve_x_(const cpu::LaunchContext& ctx);
-    void pre_exchange_(const cpu::LaunchContext& ctx);
+    void wrap_(cpu::Frame& frame, bool flip);
     void end_of_step_(const cpu::LaunchContext& ctx);
 
     double T_;

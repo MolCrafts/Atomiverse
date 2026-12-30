@@ -901,8 +901,17 @@ class MdHandle
                     langevin->set_run_span(0, n_steps);
             }
         }
-        else if (written_back_.changes(incoming, cpu::FrameInputSnapshot::state_input) != InputChange::None)
+        else if (auto changes = written_back_.changes(incoming, cpu::FrameInputSnapshot::state_input);
+                 changes != InputChange::None)
         {
+            // Reject incompatible edits before replacing the live frame. A
+            // permutation of the same tags alone is not an identity change.
+            if (has_input_change(changes, InputChange::Identity) &&
+                incoming.restore_import_order(import_tags_.data(), static_cast<int>(import_tags_.size())))
+                changes = written_back_.changes(incoming, cpu::FrameInputSnapshot::state_input);
+            if (!driver_.supports_input_changes(changes))
+                throw std::runtime_error("MD: cannot refresh changed inputs. Restore them or use a fresh Frame.");
+
             // The engine's row order, so the edit reads as the edit (a
             // velocity edit is a velocity change, not a new population).
             const std::vector<TagInt> engine(work_->span(kAtom_tag).data(),

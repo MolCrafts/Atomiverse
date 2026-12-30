@@ -3791,9 +3791,15 @@ $u+a c-(\Delta t/2)\dot H H^{-1}c$, where $a$ is the thermostat scale.
 All directions drift with the half-step laboratory velocity.
 
 Editing positions or laboratory velocities between blocks refreshes the
-peculiar kinetic energy. To change the cell, masses or atom identities,
-start a new trajectory with a different Frame and supply peculiar velocities
-again.
+peculiar kinetic energy. If an atom crossed a periodic face while the
+neighbor list was reused, rebuilding after an edit wraps its position and
+adjusts its laboratory velocity together. This preserves its unwrapped
+position and peculiar velocity even on a zero-step call.
+
+To change the cell, masses or atom identities, start a new trajectory with
+a different Frame and supply peculiar velocities again. If a live edit is
+rejected, restore the original inputs and retry on the same Frame to
+continue the trajectory.
 
 Each row gives the step, strain, six values of −P* in xx, yy, zz, yz,
 xz, xy order, then lx, ly, lz, yz, xz, xy. The recorder uses the
