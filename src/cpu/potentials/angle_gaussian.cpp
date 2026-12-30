@@ -89,7 +89,9 @@ void AngleGaussian::compute(const LaunchContext& ctx)
             }
         }();
         auto contribution = [&](std::size_t i) {
-            T height, inverse, center;
+            T height;
+            T inverse;
+            T center;
             if constexpr (std::is_same_v<T, double>)
             {
                 const auto& peak = coefficients_[rows_[type].begin + i];
@@ -100,7 +102,9 @@ void AngleGaussian::compute(const LaunchContext& ctx)
             else
             {
                 // Short rows contribute exactly zero beyond their last peak.
-                alignas(T) double h[T::size], w[T::size], x[T::size];
+                alignas(T) double h[T::size];
+                alignas(T) double w[T::size];
+                alignas(T) double x[T::size];
                 for (std::size_t lane = 0; lane < T::size; ++lane)
                 {
                     const auto& row = rows_[type[lane]];

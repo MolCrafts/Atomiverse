@@ -1,6 +1,10 @@
 // atv_perf run --case component.angle.gaussian-cpu --size 36 --steps 200 --threads 1
 // 46,656 beads at density 0.8, 44,064 alternating two- and three-peak bends in chains of length 36.
 // Unshifted LJ cutoff 2.5, skin 0.3, all special weights one. Freeze after 100 steps.
+// Use --warmup 1 --repeats 1 --artifacts snapshots. Best of five alternating samples
+// on one AMD EPYC 9655 thread against LAMMPS 22 Jul 2025 Update 4. With global energy
+// and virial, 200 launches took 0.391101 s vs 0.933906 s for AngleGaussian::compute(1, 1).
+// Five Python Evaluate.run calls took 0.232952 s vs 0.735389 s for five run 0 pre yes post no calls.
 #include "../md/snapshot.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/potentials/angle_gaussian.h"

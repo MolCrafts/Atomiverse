@@ -3,6 +3,7 @@ component.angle.charmm,cpu,,,,,LAMMPS,,1.57,,2026-12-28
 component.angle.charmm,cuda,,,,,LAMMPS,,4.18,,2026-12-28
 component.angle.cosine-squared,cpu,"50,653 atoms",1,,,LAMMPS 20250722,,1.00,,2026-12-27
 component.angle.fourier,cpu,"46,656 atoms",8,,,LAMMPS,,1.58,,2026-12-27
+component.angle.gaussian,cpu,"46656 beads, 44064 Gaussian mixture angles, LJ melt, 200 angle kernel calls",1,AMD EPYC 9655 96-Core Processor,0.391101,LAMMPS 22 Jul 2025 Update 4,0.933906,2.39,cc72acc85,2026-12-30
 component.angle.harmonic,cpu,"50,001 atoms",,,,LAMMPS 20250722,,1.63,,2026-12-27
 component.angle.mm3,cpu,"50653 beads, 47915 MM3 angles, LJ melt, 100 angle kernel calls",1,AMD EPYC 9655 96-Core Processor,0.363177,LAMMPS 22 Jul 2025 Update 4,0.245571,0.68,c0268c1de,2026-12-29
 component.barostat.berendsen,cpu,"50,000 atoms",,,,LAMMPS,,1.69,,2026-12-27
