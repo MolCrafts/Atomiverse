@@ -131,7 +131,7 @@ TEST_F(ImproperInversionHarmonic, LaunchMatchesAsymmetricInversion)
             check_inversion(mixed, mirror, outer, 17, true);
             // Repeat the mixed pair to exercise shared atoms in a vector batch and its tail.
             check_inversion(mixed, mirror, outer, 17, true, 5);
-        } while (std::next_permutation(outer.begin(), outer.end()));
+        } while (std::ranges::next_permutation(outer).found);
     }
     EXPECT_EQ(index, pins.size());
 }
@@ -161,8 +161,10 @@ void expect_planar(const cpu::Frame& sample, double expected)
     EXPECT_NEAR(sample.meta.get(kEnergy), expected, 1e-12 * expected);
     EXPECT_NEAR(sample.meta.get(kEnergyImproper), expected, 1e-12 * expected);
     for (const auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < 4; ++i)
             EXPECT_EQ(sample.span(key)[i], 0);
+    }
     for (int i = 0; i < 6; ++i)
         EXPECT_EQ(sample.meta.get(kStress)[i], 0);
 }
@@ -205,7 +207,7 @@ TEST_F(ImproperInversionHarmonic, LaunchAtPlaneUsesZeroSlope)
             planar.destroy({ctx, sample});
             expect_planar(sample, expected);
         }
-    } while (std::next_permutation(outer.begin(), outer.end()));
+    } while (std::ranges::next_permutation(outer).found);
 }
 
 TEST_F(ImproperInversionHarmonic, LaunchRejectsMissingType)
