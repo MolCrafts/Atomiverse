@@ -94,9 +94,10 @@ Frame bonded_waters(int count)
 {
     auto frame = molecule(count);
     const int first_water = frame.nlocal() - 3 * count;
-    for (int i = first_water; i < frame.nlocal(); i += 3)
+    for (int water = 0; water < count; ++water)
     {
-        const double x = 2.8 * ((i - first_water) / 3);
+        const int i = first_water + 3 * water;
+        const double x = 2.8 * water;
         frame.span(kAtom_x)[i] = x;
         frame.span(kAtom_x)[i + 1] = x + 0.9572;
         frame.span(kAtom_x)[i + 2] = x - 0.2399872;
