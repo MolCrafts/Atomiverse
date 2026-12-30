@@ -1,5 +1,10 @@
 /// @file Frozen Γ UKS Hubbard bands of a periodic chain of H3 doublets.
 /// One sample includes build and Bands::compute from a fresh PBE method.
+/// 18 H atoms, 12 points, 8 threads on AMD EPYC 9655, best of five alternating
+/// rounds after warm-up. atv_perf run --case gpw.bands-cpu --threads 8
+/// --warmup 0 --repeats 1 took 43.2165 s. Python build + Bands.compute took
+/// 36.3323 s. CP2K 2026.2 cp2k.psmp ENERGY + BAND_STRUCTURE took 64.8672 s
+/// with an explicit 1×1×1 Γ mesh and ATOMIC guess.
 #include <array>
 #include <stdexcept>
 #include <utility>
