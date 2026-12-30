@@ -89,6 +89,8 @@ use reduced units, density 0.8 and `--size`³ atoms. The water case counts
 molecules and the cylindrical pore takes the number of axial layers.
 For `md.wall-region-cpu`, every sample starts a fresh trajectory from the
 same pore. The timer includes neighbor construction and the full Verlet run.
+With `--timing components`, the JSON profile covers all measured repeats
+and excludes warm-up. For example, `--steps 10 --repeats 3` reports 30 steps.
 Use `component.wall.region-cpu` for the wall force alone.
 
 - For a shared case, include the component headers in
