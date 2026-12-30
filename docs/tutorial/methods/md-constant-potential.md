@@ -177,12 +177,18 @@ bo.add_electrode(2, 0.6, 1.9)
 bo.set_solver("cg")
 bo.set_convergence(1e-13)
 bo.set_max_iter(50)
+bo.set_predictor(2)
 bo.set_thomas_fermi(l_tf=0.5, site_volume=[12.0, 24.0, 0.0])  # last row is an ion
 sim = atv.md.MD(units="metal").set_integrator(atv.md.integrator.VelocityVerlet(0.0001))
 sim.set_observer(bo)
 sim.run(frame, 0)
 print(frame["atoms"]["charge"], frame.meta["energy"])
 print(bo.last_iters, bo.potential_offset, bo.constrained_residual)
+sim.run(frame, 3)
+assert bo.predictor_history_size == 3 and not bo.last_used_predictor
+sim.run(frame, 1)
+assert bo.last_used_predictor
+print(bo.last_slab_guess, bo.last_iters)
 ```
 
 Here eta and alpha are inverse Å. The real sum includes at least
@@ -190,8 +196,7 @@ Here eta and alpha are inverse Å. The real sum includes at least
 `accuracy` between zero and one controls the Gaussian tails in both sums.
 Use a complete Frame and fixed planar lengths. Moving electrode sites
 automatically refresh the matrix. Both solvers require applied potentials
-(V) and global neutrality. Leave finite-image, partial-force and
-predictor options disabled.
+(V) and global neutrality. Leave finite-image and partial-force options disabled.
 
 Choose `"cholesky"` (default) to reuse a factorization on fixed plates,
 or `"cg"` to avoid factoring the dense matrix. For \(m\) sites, first
@@ -203,8 +208,24 @@ with zero sum. Both methods solve
 (Z^T A Z)y = Z^T(\Psi + E_z z - b - A Q_0), \qquad Q=Q_0+Zy.
 \]
 
-The reduced matrix takes \(O(m^2)\) storage and work to form. CG starts
-from zero and costs \(O(m^2)\) per iteration. The relative residual
+The reduced matrix takes \(O(m^2)\) storage and work to form. A cold CG
+solve starts at \(y=0\), giving \(Q_0\) in physical coordinates. With
+[ASPC](#electrode-charge-predictor) enabled, the solver extrapolates the
+last \(K+1\) physical charge vectors in ascending atom tag order. For the
+result \(u\) and current target \(T=-\sum q_{\rm ion}\), it starts at
+
+\[
+g = u + \mathbf 1 (T-\mathbf 1^Tu)/m,\qquad y_0=Z^T(g-Q_0).
+\]
+
+The uniform shift gives the closest charge vector with sum \(T\).
+Prediction and projection cost \(O((K+1)m)\) using the same reflection.
+Read `bo.last_slab_guess` for a copy of \(g\) in e, ordered by tag.
+`bo.total_charge(i)` follows electrode registration order. The guess is
+empty when ASPC did not seed slab CG, including Cholesky, a single site
+and an exactly zero reduced right-hand side.
+
+CG costs \(O(m^2)\) per iteration. The relative residual
 tolerance (`bo.tol`, default `1e-10`) applies to the reduced right-hand
 side. The residual 2-norm must also be at most `1e-12` in run potential
 units. When the recurrence meets both bounds, CG recomputes the residual
@@ -1174,9 +1195,9 @@ function MetalWalls uses, with \(k_e=\) `units::coulomb`.
 
 With fixed electrodes, the matrix \(A\) stays constant while moving ions
 change \(h=\Psi-b\). Both finite cells and [open-z Ewald slabs](#open-z-ewald-cell)
-support `set_solver("cg")` and default to `"cholesky"`. Slab CG starts
-from zero in the neutral subspace. Only finite cells support ASPC, so
-leave `set_predictor(0)` in effect for slabs.
+support `set_solver("cg")` and default to `"cholesky"`. Use
+`bo.set_predictor(2)` to start extrapolating on the fourth physical step.
+A slab projects each guess onto the current compensating charge before CG.
 
 In a finite cell, CG solves \(Av=h\) and stops at \(\lVert h-Av\rVert_2 \leq \mathrm{tol}\,\lVert h\rVert_2\).
 The default tolerance is \(10^{-10}\). Exceeding the iteration cap (default
@@ -1199,7 +1220,8 @@ use run energy per charge, volts in metal units.
 
 ### Method
 
-With order \(K>0\), the last \(K+1\) converged **unconstrained** vectors (each \(Q_m=v_m\) here)
+With order \(K>0\), the last \(K+1\) converged vectors (unconstrained
+\(v_m\) in finite cells, physical \(Q_m\) in slabs)
 \(\{Q_{n-K},\ldots,Q_n\}\) (oldest → newest) predict
 
 \[
@@ -1288,17 +1310,20 @@ assert history.predict() == [3, 8]
 history.reset()
 ```
 
-Both `bo.set_predictor(K)` in a finite cell and `atv.md.ChargeASPC(K)`
+Both `bo.set_predictor(K)` and `atv.md.ChargeASPC(K)`
 accept integer orders from 0 through 30. Higher orders raise `OverflowError`
 because the binomial products for the Kolafa weights exceed 64 bits.
 Order zero disables prediction and recording on `ConstPotBO`. A standalone
 `ChargeASPC(0)` needs one sample and repeats the latest charge vector.
 
-At positive order both finite-cell solvers record the converged unconstrained
-vector after each successful physical step. Initialization and trial
+At positive order CG and Cholesky both record the converged vector
+after each successful physical step. Initialization and trial
 evaluations leave the history alone. Consecutive runs on the same unedited
 Frame continue the history. A new Frame or a different order clears it.
-Setting the same order preserves it. To restart prediction in place,
+Setting the same order preserves it. In slabs, external edits to the
+trajectory (including positions, charges or cell) restart prediction.
+Sorting and matrix refresh during integration preserve the history.
+To restart prediction in place,
 call `bo.set_predictor(0)` and then restore the desired order.
 
 The standalone `ChargeASPC` defaults to order 2 and has independent history.
@@ -1372,9 +1397,8 @@ also A. Coretti et al., *J. Chem. Phys.* **157**, 184801 (2022).
   the predictor for iteration counts (`last_iters()` is 0 on dense).
 - **History fill latency.** Prediction needs \(K+1\) successful `record`
   calls. The first \(K+1\) physical steps use a cold start. Order zero disables prediction in `ConstPotBO`.
-- **Unconstrained record.** History stores the unconstrained CG solution used
-  for warm-start; the electroneutrality projection still applies to the
-  written-back charges.
+- **Finite-cell neutrality.** The solver records the unconstrained solution
+  before projecting the charges written to the Frame.
 
 ## freeze-electrode-atoms — Freeze wall atoms (`FixFreeze`), LJ NVE {#freeze-electrode-atoms}
 

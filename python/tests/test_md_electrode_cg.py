@@ -131,9 +131,13 @@ def test_solver_controls():
     slab.set_solver("cg")
     assert slab.solver == "cg"
     slab.set_predictor(0)
-    with pytest.raises(ValueError, match="slab"):
-        slab.set_predictor(2)
-    assert slab.predictor_order == 0
+    slab.set_predictor(2)
+    with pytest.raises(ValueError, match="order"):
+        slab.set_predictor(-1)
+    with pytest.raises(OverflowError):
+        slab.set_predictor(31)
+    assert slab.predictor_order == 2
+    assert bo.last_slab_guess == []
 
 
 def test_predictor_order_limits():

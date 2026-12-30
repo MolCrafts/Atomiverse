@@ -293,10 +293,9 @@ std::vector<double> uniform_volumes(std::size_t rows = 6) { return std::vector<d
 /// @brief A force replay flagged by `flag` neither consumes nor extends the
 ///        ASPC charge history: the predictor still starts on the third
 ///        production launch, and a flagged replay in between leaves it armed.
-void expect_flagged_replay_keeps_charge_history(bool cpu::ExecServices::* flag)
+void expect_flagged_replay_keeps_charge_history(cpu::md::ConstPotBO& solver, bool cpu::ExecServices::* flag)
 {
     auto frame = madelung_primary();
-    cpu::md::ConstPotBO solver(2.0);
     solver.add_electrode(1, 0.0);
     solver.add_electrode(2, 1.0);
     solver.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);
@@ -574,7 +573,10 @@ TEST(ConstPotBO, SettersRejectFiniteCellOptionsInSlab)
     EXPECT_THROW(bo.set_neutrality(ElectrodeNeutrality::Electrodes), std::invalid_argument);
     EXPECT_THROW(bo.set_write_electrode_forces(true), std::invalid_argument);
     EXPECT_THROW(bo.set_xy_image_range(1), std::invalid_argument);
-    EXPECT_THROW(bo.set_predictor(2), std::invalid_argument);
+    bo.set_predictor(2);
+    EXPECT_THROW(bo.set_predictor(-1), std::invalid_argument);
+    EXPECT_THROW(bo.set_predictor(31), std::overflow_error);
+    EXPECT_EQ(bo.predictor_order(), 2);
     EXPECT_EQ(bo.solver(), cpu::md::ConstPotBO::Solver::Cholesky);
     bo.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);
     EXPECT_EQ(bo.solver(), cpu::md::ConstPotBO::Solver::ConjugateGradient);
@@ -1285,12 +1287,18 @@ TEST(ConstPotBO, LaunchSubtractsElectrolytePotentialFromFiniteFieldRhs)
 
 TEST(ConstPotBO, InitializeForcesDoesNotPredictOrRecordChargeHistory)
 {
-    expect_flagged_replay_keeps_charge_history(&cpu::ExecServices::initializing_forces);
+    cpu::md::ConstPotBO finite(2.0);
+    cpu::md::ConstPotBO slab(2.0, 0.5, 10, 1e-20);
+    expect_flagged_replay_keeps_charge_history(finite, &cpu::ExecServices::initializing_forces);
+    expect_flagged_replay_keeps_charge_history(slab, &cpu::ExecServices::initializing_forces);
 }
 
 TEST(ConstPotBO, InitializeForcesDoesNotPredictOrRecordChargeHistoryInTrialEvaluation)
 {
-    expect_flagged_replay_keeps_charge_history(&cpu::ExecServices::trial_evaluation);
+    cpu::md::ConstPotBO finite(2.0);
+    cpu::md::ConstPotBO slab(2.0, 0.5, 10, 1e-20);
+    expect_flagged_replay_keeps_charge_history(finite, &cpu::ExecServices::trial_evaluation);
+    expect_flagged_replay_keeps_charge_history(slab, &cpu::ExecServices::trial_evaluation);
 }
 
 TEST(ConstPotBO, BuildRejectsAmbiguousOrUnmatchedTypes)
@@ -1534,6 +1542,92 @@ TEST(ConstPotBO, LaunchSwitchesSlabSolverWithoutAllocating)
     }
 }
 
+TEST(ConstPotBO, LaunchProjectsSlabPredictionOntoChangedIonTotalWithoutAllocating)
+{
+    auto f = madelung_primary();
+    f.box = cpu::Box::orthorhombic(6, 6, 20);
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1.4, 0.5, 10, 1e-20);
+    bo.add_electrode(1, 0);
+    bo.add_electrode(2, 0);
+    bo.set_predictor(2);
+    bo.build({ctx, f});
+    // The Cholesky solutions are antisymmetric by reflection and charge inversion.
+    for (int step = 1; step <= 3; ++step)
+    {
+        bo.launch({ctx, f, 0, step});
+        EXPECT_FALSE(bo.last_used_predictor());
+        EXPECT_EQ(bo.predictor_history_size(), step);
+    }
+    const double lower = bo.total_charge(0);
+    ASSERT_LT(lower, 0.0);
+    bo.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);
+    // A physical change of ion charge during a step changes the target to -0.25 e.
+    f.span(kAtom_charge)[3] = -0.25;
+    const auto before = allocations;
+    bo.launch({ctx, f, 0, 4});
+    const auto count = allocations - before;
+    EXPECT_EQ(count, 0u);
+    ASSERT_TRUE(bo.last_used_predictor());
+    const auto guess = bo.last_slab_guess();
+    ASSERT_EQ(guess.size(), 2u);
+    EXPECT_NEAR(guess[0], lower - 0.125, 1e-12);
+    EXPECT_NEAR(guess[1], -lower - 0.125, 1e-12);
+    EXPECT_NEAR(bo.total_charge(0) + bo.total_charge(1), -0.25, 1e-12);
+    EXPECT_LE(bo.constrained_residual(), 1e-12);
+    bo.invalidate_inputs(InputChange::Cell, {ctx, f});
+    EXPECT_EQ(bo.predictor_history_size(), 0);
+    EXPECT_FALSE(bo.last_used_predictor());
+    EXPECT_TRUE(bo.last_slab_guess().empty());
+}
+
+TEST(ConstPotBO, LaunchStationarySlabNeedsNoWarmUpdates)
+{
+    auto f = two_site_vacuum(4);
+    f.box = cpu::Box::orthorhombic(6, 6, 18);
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1.4, 0.5, 10, 1e-20);
+    bo.add_electrode(1, 0);
+    bo.add_electrode(2, 1);
+    bo.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);
+    bo.set_predictor(2);
+    bo.build({ctx, f});
+    for (int step = 1; step <= 4; ++step)
+    {
+        bo.launch({ctx, f, 0, step});
+        EXPECT_EQ(bo.last_iters(), step == 4 ? 0 : 1);
+        EXPECT_EQ(bo.last_used_predictor(), step == 4);
+        EXPECT_GT(bo.total_charge(1), 0);
+    }
+    // Cancel the voltage difference exactly. The reduced RHS now vanishes.
+    bo.set_field(0, 0, -0.25);
+    bo.launch({ctx, f, 0, 5});
+    EXPECT_EQ(bo.last_iters(), 0);
+    EXPECT_FALSE(bo.last_used_predictor());
+    EXPECT_DOUBLE_EQ(bo.total_charge(1), 0);
+}
+
+TEST(ConstPotBO, LaunchFailedSlabSolveLeavesHistoryUnchanged)
+{
+    auto f = multi_site_plates();
+    f.box = cpu::Box::orthorhombic(6, 6, 20);
+    cpu::Context ctx;
+    cpu::md::ConstPotBO bo(1.4, 0.5, 10, 1e-20);
+    bo.add_electrode(1, 0);
+    bo.add_electrode(2, 1);
+    bo.set_predictor(1);
+    bo.build({ctx, f});
+    bo.launch({ctx, f, 0, 1});
+    bo.launch({ctx, f, 0, 2});
+    bo.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);
+    bo.set_max_iter(1);
+    f.span(kAtom_x)[8] += 0.25;
+    EXPECT_THROW(bo.launch({ctx, f, 0, 3}), std::runtime_error);
+    EXPECT_EQ(bo.predictor_history_size(), 2);
+    EXPECT_FALSE(bo.last_used_predictor());
+    EXPECT_TRUE(bo.last_slab_guess().empty());
+}
+
 TEST(ConstPotBO, LaunchSlabCgBalancesSingleSiteWithoutIterations)
 {
     auto f = two_site_vacuum(4);
@@ -1543,8 +1637,13 @@ TEST(ConstPotBO, LaunchSlabCgBalancesSingleSiteWithoutIterations)
     cpu::md::ConstPotBO bo(1.4, 0.5, 10, 1e-20);
     bo.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);
     bo.add_electrode(1, 0.6);
+    bo.set_predictor(1);
     bo.build({ctx, f});
-    bo.launch({ctx, f, 0, 0});
+    for (int step = 1; step <= 3; ++step)
+        bo.launch({ctx, f, 0, step});
+    EXPECT_EQ(bo.predictor_history_size(), 3);
+    EXPECT_FALSE(bo.last_used_predictor());
+    EXPECT_TRUE(bo.last_slab_guess().empty());
     EXPECT_EQ(bo.last_iters(), 0);
     EXPECT_DOUBLE_EQ(bo.total_charge(0), -0.25);
     EXPECT_DOUBLE_EQ(f.span(kAtom_charge)[1], 0.25);
