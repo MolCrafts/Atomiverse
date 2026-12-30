@@ -611,6 +611,13 @@ std::optional<double> ExactJK::coulomb_cache_frobenius_bound() const
 void ExactJK::unpack_coulomb_cache_row(std::size_t pair, double* ao) const
 {
     const auto n = static_cast<std::size_t>(n_);
+    // A screened-out bra has no stored quartets. Clear the reused AO
+    // buffer without gathering zeros from the packed pair triangle.
+    if (!screened_.bounds.empty() && screened_.bounds[pair] == 0.)
+    {
+        std::fill_n(ao, n * n, 0.);
+        return;
+    }
     const double* const eri = eri_.get();
     std::size_t other = 0;
     for (std::size_t a = 0; a < n; ++a)
@@ -761,8 +768,8 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
     std::vector<std::vector<double>> ks(nt);
     if (!screened_.contract(n_, rank_, ranks_, {eri_.get(), eri_count_}, mj, mk, dj_in.data(), dk_in.data(),
                             scale.data(), js, ks) &&
-        !exact_jk_detail::try_contract_dense_cache(n_, rank_, ranks_, {eri_.get(), eri_count_}, mj, mk, dj_in.data(),
-                                                   dk_in.data(), scale.data(), js, ks))
+        !exact_jk_detail::try_contract_dense_cache(n_, rank_, ranks_, {eri_.get(), eri_count_}, screened_.bounds, mj,
+                                                   mk, dj_in.data(), dk_in.data(), scale.data(), js, ks))
     {
         contract_packed_rows(n_, rank_, ranks_, eri_.get(), mj, mk, dj_in.data(), dk_in.data(), scale.data(), js, ks);
     }

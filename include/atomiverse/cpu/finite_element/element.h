@@ -18,7 +18,7 @@ namespace ATV::cpu::fem
 struct QuadraturePoint
 {
     Vec3 at;         ///< reference position
-    double weight{}; ///< the weights add up to the reference volume
+    double weight{}; ///< the weights add up to the reference measure
 };
 
 /// @brief A node of a flat face and its share of a uniform flux.
@@ -42,7 +42,7 @@ struct Side
 /// @brief All that tells one element from another.
 struct ElementTable
 {
-    int dimension;           ///< number of reference coordinates: 1 or 3
+    int dimension;           ///< number of reference coordinates: 1, 2 or 3
     int order;               ///< degree up to which every polynomial is reproduced
     std::vector<Vec3> nodes; ///< reference positions; the corners come first
     /// The shape functions span these monomials x^i y^j z^k, one per node.
@@ -71,11 +71,11 @@ class Element
   public:
     /// @throws std::invalid_argument if the monomials do not determine one
     ///         shape function per node, the points or sides are missing, or
-    ///         the dimension is not 1 or 3.
+    ///         the dimension is outside 1–3 or lacks enough nodes.
     explicit Element(ElementTable table);
     virtual ~Element() = default;
 
-    /// @return Number of reference coordinates: 1 for a line, 3 for a solid.
+    /// @return Number of reference coordinates: 1 for a line, 2 for a surface, 3 for a solid.
     [[nodiscard]] int dimension() const { return table_.dimension; }
     /// @return Degree up to which every polynomial is reproduced.
     [[nodiscard]] int order() const { return table_.order; }
@@ -116,6 +116,14 @@ class LinearSegment final : public Element
     LinearSegment();
 };
 
+/// @brief Three corners of a triangle with constant surface gradients.
+///        The reference corners are (0,0), (1,0) and (0,1).
+class LinearTriangle final : public Element
+{
+  public:
+    LinearTriangle();
+};
+
 /// @brief Four nodes; the gradient is constant.
 class LinearTetrahedron final : public Element
 {
@@ -131,14 +139,30 @@ class QuadraticTetrahedron final : public Element
     QuadraticTetrahedron();
 };
 
+/// @brief Strain interpolation for an eight-node hexahedron.
+enum class HexahedronStrain
+{
+    Standard, ///< Trilinear displacements, also suitable for conduction.
+    Enhanced  ///< Nine local strain modes for bending with Elasticity.
+};
+
 /// @brief Eight nodes: around the bottom face, then around the top face (the
 ///        order of VTK). Linear along each edge. The shares of a face are
-///        those of a parallelogram. Too stiff in bending; use
-///        `QuadraticHexahedron` there.
+///        those of a parallelogram. Enhanced strain relieves shear locking
+///        in bending without adding nodes.
 class LinearHexahedron final : public Element
 {
   public:
-    LinearHexahedron();
+    /// @brief Choose the strain interpolation without changing the nodal basis.
+    /// @param strain Standard by default. Enhanced requires Elasticity.
+    explicit LinearHexahedron(HexahedronStrain strain = HexahedronStrain::Standard);
+
+    /// @brief Inspect the strain interpolation.
+    /// @return The formulation chosen at construction.
+    [[nodiscard]] HexahedronStrain strain() const { return strain_; }
+
+  private:
+    HexahedronStrain strain_;
 };
 
 /// @brief Twenty nodes: those of a `LinearHexahedron`, then the edge middles
@@ -155,10 +179,10 @@ class QuadraticHexahedron final : public Element
 /// @param element  The reference element.
 /// @param position Position of each node [m].
 /// @param visit    Called with the shape-function gradients in space [1/m]
-///                 and the measure the point stands for: a volume [m³], or a
-///                 length [m] for a segment.
-/// @return false, without visiting the point, once the element is flat or
-///         inverted there.
+///                 and the measure the point stands for: a volume [m³],
+///                 surface area [m²] or length [m].
+/// @return false, without visiting the point, for degenerate geometry
+///         or an inverted solid.
 [[nodiscard]] bool integrate(const Element& element, std::span<const Vec3> position,
                              const std::function<void(std::span<const Vec3>, double)>& visit);
 

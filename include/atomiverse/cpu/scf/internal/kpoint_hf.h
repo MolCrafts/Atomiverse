@@ -3,15 +3,17 @@
 ///
 /// Coulomb and exchange come from densities on an FFT mesh, with the Ewald
 ///   correction of the exchange divergence. RHF uses vhf = J − ½K; UHF uses J =
-///   Ja+Jb and vhf = J−K per spin. k-points are Γ-centered and not wrapped.
+///   Ja+Jb and vhf = J−K per spin. The full mesh may be shifted or Γ-centered.
 ///
-/// All-electron s functions on an orthorhombic cell; l > 0 throws. KUHF uses the same FFT J/K; only the
+/// All-electron s and p functions on an orthorhombic cell; l > 1 throws. KUHF uses the same FFT J/K; only the
 /// spin assembly differs. The iteration lives on `cpu::scf::KUHF` (`Driver<scf::Phase>`), not here.
 #pragma once
 
+#include "atomiverse/cpu/scf/gradient_result.h"
 #include <array>
 #include <complex>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -50,7 +52,12 @@ double lattice_rcut(const PgtoSpec* prims, int nprim, double precision);
 /// @param natm    Atom count.
 /// @param L_bohr  Orthorhombic edges [Bohr].
 /// @param precision Relative cutoff.
-double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const double L_bohr[3], double precision);
+/// @param gradient Optional additive energy gradient [Ha/Bohr], xyz per atom.
+double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const double L_bohr[3], double precision,
+                     std::span<double> gradient = {});
+
+/// @brief Check positive odd dimensions and return the representable grid size.
+int fft_grid_size(std::array<int, 3> mesh);
 
 /// @brief Refuse a mesh that the exchange cannot use.
 ///
@@ -58,9 +65,11 @@ double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const doub
 /// that of the crystal cell repeated by the mesh. Both need every point.
 /// @param mesh Mesh given by the user.
 /// @param owner Class named in the message.
-/// @throws std::invalid_argument when `time_reversal` is set or an axis has
-///         less than one point.
-void require_full_mesh(const ATV::electronic::MonkhorstPack& mesh, const char* owner);
+/// @param fft_mesh Fixed or computed FFT dimensions, if known.
+/// @return Checked grid size, or its lower bound of one until the grid is known.
+/// @throws std::invalid_argument for folded, invalid or unindexable meshes.
+int require_full_mesh(const ATV::electronic::MonkhorstPack& mesh, const char* owner,
+                      std::optional<std::array<int, 3>> fft_mesh = {});
 
 /// @brief In-place 3D FFT, NumPy `fftn` / `ifftn` normalization and
 ///        C-order index `iz + nz*(iy + ny*ix)`.
@@ -155,17 +164,20 @@ using KrhfCycleOwner = std::unique_ptr<KrhfCycle, void (*)(KrhfCycle*)>;
 
 /// @brief Assemble the cell and the core-Hamiltonian density guess.
 /// @param frame Orthorhombic geometry [Å].
-/// @param basis Gaussian basis (s functions).
+/// @param basis Gaussian basis (s and p functions for CPU cycles).
 /// @param k_points Full mesh (`require_full_mesh`).
 /// @param charge Cell charge [e].
 /// @param sigma Fermi width [Ha], zero for integer filling.
+/// @param mesh Optional fixed quadrature dimensions.
+/// @param forces Retain the fixed-cell derivatives and the evaluated density.
 KrhfCycleOwner krhf_cycle_open(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
-                               int charge, double sigma = 0);
+                               int charge, double sigma = 0, std::optional<std::array<int, 3>> mesh = {},
+                               bool forces = false);
 
 /// Occupations used for the most recent energy trace.
 const KrhfFilling& krhf_cycle_filling(const KrhfCycle& cycle);
 
-/// Largest change in spin-summed occupations, zero for integer filling.
+/// Occupation change for smearing, orbital gradient norm for integer filling.
 double krhf_cycle_residual(const KrhfCycle& cycle);
 
 /// @brief `KSCF.get_fock` + `energy_elec` for the current density.
@@ -203,14 +215,17 @@ using KuhfCycleOwner = std::unique_ptr<KuhfCycle, void (*)(KuhfCycle*)>;
 
 /// @brief Assemble the cell and the core-Hamiltonian density guess.
 /// @param frame Orthorhombic geometry [Å].
-/// @param basis Gaussian basis (s functions).
+/// @param basis Gaussian basis (s and p functions for CPU cycles).
 /// @param k_points Full mesh (`require_full_mesh`).
 /// @param n_alpha α electrons across the mesh (`KUHF.nelec`).
 /// @param n_beta β electrons across the mesh (`KUHF.nelec`).
 /// @param charge Cell charge [e]. `n_alpha + n_beta` must equal
 ///        `(ΣZ)*nk − charge`.
+/// @param mesh Optional fixed quadrature dimensions.
+/// @param forces Retain the fixed-cell derivatives and the evaluated density.
 KuhfCycleOwner kuhf_cycle_open(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
-                               int n_alpha, int n_beta, int charge);
+                               int n_alpha, int n_beta, int charge, std::optional<std::array<int, 3>> mesh = {},
+                               bool forces = false);
 
 /// @brief `KUHF.get_veff` + `energy_elec` for the current spin densities.
 ///        J = Ja+Jb, vhf = J−K per spin. Stores the total energy
@@ -232,5 +247,13 @@ double kuhf_cycle_energy(const KuhfCycle& cycle);
 ///        first call. Records the current energy as the next baseline.
 ///        Does not decide convergence.
 double kuhf_cycle_delta(KuhfCycle& cycle);
+/// @brief Combined orbital gradient norm for both spins.
+double kuhf_cycle_residual(const KuhfCycle& cycle);
+/// @brief Analytic nuclear forces of the evaluated restricted density.
+GradientResult krhf_cycle_forces(KrhfCycle& cycle);
+/// @brief Analytic nuclear forces of the evaluated unrestricted densities.
+GradientResult kuhf_cycle_forces(KuhfCycle& cycle);
+/// @brief Publish the force contribution in electronic units.
+void publish_kpoint_forces(Frame& frame, const GradientResult& result, bool accumulate);
 
 } // namespace ATV::cpu::scf::internal
