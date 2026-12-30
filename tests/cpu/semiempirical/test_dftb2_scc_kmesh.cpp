@@ -189,7 +189,9 @@ TEST_F(ThermalGraphite, CalcEnergySharesOneChemicalPotentialAcrossTheMesh)
         EXPECT_NEAR(electrons / std::accumulate(row.weights.begin(), row.weights.end(), 0), 144., 1e-9);
         EXPECT_NEAR(method.last_electron_count(), 144., 1e-9);
         if (row.weights.size() == 2)
+        {
             EXPECT_GT(deviation, 1e-3);
+        }
     }
     EXPECT_NEAR(energies[1], energies[2], 1e-9);
     EXPECT_NEAR(energies[3], energies[4], 1e-9);
