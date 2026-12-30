@@ -13,6 +13,7 @@ struct GapwSpecies
     linalg::RealMatrix onsite, diffuse;
     std::vector<std::vector<double>> radii;
     std::vector<GridBasisFunction> projectors;
+    std::vector<std::vector<double>> projector_radii;
     std::vector<GridBasisFunction> soft;
 
     void dualize(std::span<const int> offsets);

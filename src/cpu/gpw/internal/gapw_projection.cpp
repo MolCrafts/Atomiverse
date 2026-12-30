@@ -41,6 +41,7 @@ GapwSpecies::GapwSpecies(const GpwAtom& atom, double compensation)
     onsite = xt::zeros<double>({n, nb});
     diffuse = xt::zeros<double>({n, nb});
     projectors.resize(n);
+    projector_radii.resize(n);
     radii.resize(nb);
     for (int i = 0; i < nb; ++i)
     {
@@ -128,10 +129,12 @@ void GapwSpecies::dualize(std::span<const int> offsets)
                         weight += vt(k, j) * u(i, k) / sigma(k);
                     }
                 }
+                const double support = gaussian_tail_radius(1., exponents[i], l, 1e-6);
                 for (int m = 0; m <= 2 * l; ++m)
                 {
                     for (const auto& t : harmonics[m])
                     {
+                        projector_radii[offsets[active[j]] + m].push_back(support);
                         projectors[offsets[active[j]] + m].push_back(
                             {exponents[i], {0, 0, 0}, {t.lx, t.ly, t.lz}, t.coeff * weight});
                     }

@@ -140,7 +140,7 @@ void project_image(const GpwAtom& atom, const GpwAtom& other, const GapwSpecies&
     {
         const int nu = first + b;
         const auto limit = GapwSpecies::threshold(other.z, other.basis_l[b], 1e-12);
-        GridBasisFunction translated;
+        const double distance = std::sqrt(r2);
         std::size_t k = 0;
         for (auto p : other.basis[b])
         {
@@ -150,20 +150,24 @@ void project_image(const GpwAtom& atom, const GpwAtom& other, const GapwSpecies&
             {
                 images.push_back({p, nu, r2, radius});
             }
-            if (offsite && p.alpha < limit && std::sqrt(r2) <= radius + GapwSpecies::radius(atom.z))
+            if (offsite && p.alpha < limit && distance <= radius + GapwSpecies::radius(atom.z))
             {
-                translated.push_back(p);
+                // Dualization can amplify a distant primitive. Apply the
+                // individual radial supports before summing each dual.
+                for (int a = 0; a < kind.local->count; ++a)
+                {
+                    double value = 0;
+                    for (std::size_t u = 0; u < kind.projectors[a].size(); ++u)
+                    {
+                        if (distance <= radius + kind.projector_radii[a][u])
+                        {
+                            value += prim_overlap(kind.projectors[a][u], p);
+                        }
+                    }
+                    center.hard(a, nu) += value;
+                    center.soft(a, nu) += value;
+                }
             }
-        }
-        if (translated.empty())
-        {
-            continue;
-        }
-        for (int a = 0; a < kind.local->count; ++a)
-        {
-            const double c = overlap(kind.projectors[a], translated);
-            center.hard(a, nu) += c;
-            center.soft(a, nu) += c;
         }
     }
 }

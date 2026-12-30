@@ -57,16 +57,19 @@ class RestrictedLoop final : public cpu::Driver<Phase>
         double change = std::numeric_limits<double>::infinity();
         bool skip = false;
         const bool trace = ATV::detail::environment("ATV_GPW_TRACE") != nullptr;
+        if (trace)
+            ATV_INFO_CAT("gpw", "GAPW minimum overlap eigenvalue {:.4e}", orth.s_min);
         GpwConverged stop(previous, result.energy_ha, residual, tol, tol, false);
         on(Phase::ks_build).add(KsBuildStage([&] {
             previous = result.energy_ha;
             result.energy_ha = problem.evaluate(p, fock);
             mixer.error_into(fock, p, s, &transform, error);
-            residual = change;
+            residual = 0;
             for (double v : error)
             {
                 residual = std::max(residual, std::abs(v));
             }
+            residual = std::max(residual, change);
             if (trace)
             {
                 ATV_INFO_CAT("gpw", "GAPW step {} E={:.13f} N={:.12f} dP={:.3e} residual={:.3e}", result.iterations + 1,
@@ -87,11 +90,15 @@ class RestrictedLoop final : public cpu::Driver<Phase>
                     {
                         change = std::max(change, std::abs(p.data()[i] - next.data()[i]));
                     }
-                    // Under-relax a large density displacement. Retain the
-                    // unmixed displacement for the convergence criterion.
-                    if (change > 0.05)
+                    // Under-relax large displacements. In a nearly dependent
+                    // basis suppress cancellation noise in the AO backtransform
+                    // once the change is below the roundoff amplified by S^-1.
+                    const double floor = std::numeric_limits<double>::epsilon() * nb / orth.s_min;
+                    const double fraction = change > 0.05 ? 0.5 : (change < floor ? 0.125 : 1.);
+                    if (fraction < 1.)
                     {
-                        next = 0.5 * (next + p);
+                        next = p + fraction * (next - p);
+                        change *= fraction;
                     }
                     p = std::move(next);
                 },
