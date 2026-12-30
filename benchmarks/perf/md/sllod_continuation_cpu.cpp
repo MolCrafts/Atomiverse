@@ -3,8 +3,8 @@
 // 46,656 atoms at density 0.8, centered y layers, affine xy tilt. Shifted LJ 1/1/2.5,
 // skin .3, check yes, dt .002, T 1, damping .1, tchain 3, xy erate .01, remap v.
 // Add .01*y to reference vx. One warm-up then five alternating samples, one AMD EPYC 9655 thread.
-// Best native 50+50 steps 0.825976 s, Python MD.run 50+50 0.894887 s and 100 0.913827 s.
-// LAMMPS 2025.7.22.4.0 run 100 post no 1.587053 s.
+// Best native 50+50 steps 0.743787 s, Python MD.run 50+50 0.804382 s and 100 0.820924 s.
+// LAMMPS 2025.7.22.4.0 run 100 post no 1.494089 s.
 #include "../components/host.h"
 #include "atomiverse/cpu/dynamics/nvt_sllod.h"
 
