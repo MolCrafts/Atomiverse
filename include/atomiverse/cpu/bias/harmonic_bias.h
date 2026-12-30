@@ -35,7 +35,7 @@ class HarmonicBias : public cpu::Bias
 
     /// @brief Inspect the coordinate owned by this window.
     /// @return A read-only pointer valid for the lifetime of the window.
-    [[nodiscard]] std::variant<const CollectiveVariable*, const CoordinationCV*> cv() const noexcept
+    [[nodiscard]] std::variant<const CollectiveVariable*, const CoordinationCV*> cv() const
     {
         if (const auto* contacts = std::get_if<CoordinationCV>(&cv_))
             return contacts;
