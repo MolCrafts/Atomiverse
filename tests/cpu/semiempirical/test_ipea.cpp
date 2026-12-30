@@ -38,7 +38,7 @@ TEST(IPEA, BuildRejectsUnsupportedElement)
     }
 }
 
-TEST(IPEA, ConstructorRejectsOpenShell) { EXPECT_THROW(IPEA(0, 3), std::invalid_argument); }
+TEST(IPEA, ConstructorRejectsNonpositiveMultiplicity) { EXPECT_THROW(IPEA(0, 0), std::invalid_argument); }
 
 TEST(IPEA, LaunchConvergesSccOnWater)
 {
