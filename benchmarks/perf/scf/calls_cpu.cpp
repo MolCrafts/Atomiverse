@@ -860,8 +860,10 @@ ATV_PERF_CASE(s, {"scf.ueom-ip-ccsd-cpu",
         {
             constexpr double roots[] = {8.830492624597817, 8.830492624654415, 9.423793153478936, 9.423793153486454};
             for (int k = 0; k < 4; ++k)
+            {
                 session.check_oracle("ip_" + std::to_string(k + 1), e.at(k), roots[k], 1e-5, 0., "eV",
                                      "PySCF 2.15.1, (H2O)5+");
+            }
         }
     });
 }
