@@ -3,7 +3,7 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/scf/dhf.h"
 #include "basis_names.h"
-#include "molpy_frame_bridge.h"
+#include "method_entry.h"
 #include "owned_buffer.h"
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
@@ -15,9 +15,10 @@ inline void bind_dhf(nb::module_& m)
     using Exponents = std::map<int, double>;
     nb::class_<DHF, ATV::cpu::DriverNode>(
         m, "DHF",
-        "Four-component Dirac–Coulomb HF with s and p shells. Includes LL|LL and SS|LL. "
+        "Four-component Dirac–Coulomb HF with s and p shells. Point nuclei include SS|SS by default. "
+        "Gaunt or a nonempty nuclear_exponents map omits SS|SS and disables forces. "
         "nuclear_exponents maps atomic numbers to positive Gaussian exponents in Bohr^-2. "
-        "Unlisted elements are point nuclei. residual optionally bounds the occupied–virtual Fock norm in Hartree.")
+        "Unlisted elements are point nuclei. residual bounds the occupied–virtual Fock norm in Hartree.")
         .def(
             "__init__",
             [](DHF* self, const std::string& basis, int charge, double tol, int max_iter, Exponents exponents,
@@ -32,20 +33,18 @@ inline void bind_dhf(nb::module_& m)
         .def_prop_ro("max_iter", &DHF::max_iter)
         .def_prop_ro("nuclear_exponents", &DHF::nuclear_exponents)
         .def_prop_ro("residual", &DHF::residual)
+        .def("set_convergence", &DHF::set_convergence, nb::arg("tol"), nb::arg("residual") = nb::none(),
+             "Set energy change and orbital residual thresholds in Hartree. The residual defaults to sqrt(tol).")
+        .def_prop_ro("gaunt", &DHF::gaunt, "Whether the next solve includes the Gaunt interaction (default False).")
+        .def("set_gaunt", &DHF::set_gaunt, nb::arg("enabled"),
+             "Toggle instantaneous magnetic direct and exchange terms between solves. The last energy is retained.")
         .def("energy", &DHF::energy, "Last total energy in Hartree.")
-        .def(
-            "calc_energy",
-            [](DHF& self, nb::handle frame) {
-                auto ref = borrow_molpy_frame(frame);
-                auto work = ATV::cpu::from_molpy(*ref);
-                nb::gil_scoped_release release;
-                auto result = self.calc_energy(work);
-                ATV::cpu::to_molpy(work, *ref);
-                return result;
-            },
-            nb::arg("frame"),
-            "Return the converged EnergyResult and write total energy in Frame units. Raises RuntimeError on "
-            "nonconvergence.")
+        .def("calc_energy", &frame_energy<DHF>, nb::arg("frame"),
+             "Solve locally and return the converged EnergyResult. Write energy in Frame units and preserve existing "
+             "forces. Raises RuntimeError on nonconvergence.")
+        .def("calc_forces", &method_forces<DHF>, nb::arg("frame"),
+             "Solve locally for point nuclei and return forces (N,3) in Frame units. Publish energy and forces after "
+             "convergence. Gaunt or a nonempty nuclear_exponents map raises RuntimeError.")
         .def(
             "nuclear_attraction",
             [](const DHF& self, nb::handle frame) {

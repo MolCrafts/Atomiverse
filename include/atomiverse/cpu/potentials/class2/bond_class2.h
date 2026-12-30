@@ -20,6 +20,7 @@ class BondClass2 final : public Bond
     void destroy(const DestroyContext& /*ctx*/) override { cache_.clear(); }
 
   private:
+    friend class ATV::cpu::internal::BondedTypes;
     void compute(const LaunchContext& ctx) override;
     std::vector<BondClass2Coeff> rows_;
     md::BondedTupleCache cache_;

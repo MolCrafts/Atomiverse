@@ -14,7 +14,16 @@ namespace ATV::cpu::scf
 namespace internal
 {
 class ExactJK;
-}
+
+/// @brief All-electron canonical MP2 on real generalized spinors.
+/// @param ints Spatial working-basis integrals.
+/// @param det Occupied-first GHF spinors.
+/// @param e_scf_ha Reference total energy [Hartree].
+/// @param cached_jk Optional spatial Coulomb cache for this geometry and basis.
+/// @return Correlation and total energies [Hartree], with no spin decomposition.
+MP2Result gmp2_energy(const IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+                      const ExactJK* cached_jk = nullptr);
+} // namespace internal
 
 /// @brief Closed-shell canonical MP2 energy from a converged reference.
 /// @param ints     Integral pack with the ERI tensor or shells for a dense fallback.
@@ -106,5 +115,16 @@ MP2Result romp2_energy(const internal::IntegralView& ints, const SlaterDetermina
 /// @return MP2Result with RI (ia|jb)≈Σ_P B_ia^P B_jb^P [Hartree].
 MP2Result ri_mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
                         const RealMatrix& B, int n_frozen = 0, double os_scale = 1.0, double ss_scale = 1.0);
+
+/// @brief All-electron canonical UMP2 using the current SCF Coulomb-metric fit.
+/// @param ints Integral view with the Cartesian-to-spherical map, if needed.
+/// @param det Converged unrestricted determinant.
+/// @param e_scf_ha Reference energy [Hartree].
+/// @param B Whitened Cartesian AO pairs by auxiliary function.
+/// @param os_scale Opposite-spin scale (dimensionless).
+/// @param ss_scale Same-spin scale (dimensionless).
+/// @return Raw spin contributions, scaled correlation and total energy [Hartree].
+MP2Result ri_ump2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
+                         const RealMatrix& B, double os_scale = 1., double ss_scale = 1.);
 
 } // namespace ATV::cpu::scf

@@ -83,12 +83,10 @@ bonds per line of 37, 24,642 bonds). In metal units use
 (best of five fresh ladders after one warm-up, excluding setup of the input).
 The canonical weight ratio has a closed form with no executable to time.
 
-One component timed inside a stock driver, one row of
-[`components/catalog.h`](components/catalog.h) each; the row builds
-`component.<name>-cpu` and `component.<name>-cuda`. The time of a sample is the
-time the engine's profile attributes to that component, in every phase it runs
-in. [`components/host.h`](components/host.h) chooses the driver around it and
-the checks from what the component declares:
+Each `ATV_COMPONENT` row times one component inside a stock driver. A sample
+sums the profile time for that component across all its phases.
+[`components/host.h`](components/host.h) chooses the driver and checks
+from what the component declares.
 
 | Component | Driver | Checks |
 | --- | --- | --- |
@@ -96,10 +94,25 @@ the checks from what the component declares:
 | integrator, thermostat, observer, ... | MD of a Lennard-Jones liquid | the state stays finite |
 | optimizer | Minimize on a Lennard-Jones crystal, restarted per sample | the energy does not rise |
 
-Reduced units, density 0.8, `--size`³ atoms (32, even). `atv_perf list` shows
-the rows. To add a component, include its header in `catalog_cpu.cpp` and
-`catalog_cuda.cu` and write one `ATV_COMPONENT` row in `catalog.h`. A component
-that runs on one backend only has its row in the file of that backend.
+Use `atv_perf list` to see the compiled cases. Most liquid and lattice cases
+use reduced units, density 0.8 and `--size`³ atoms. The water case counts
+molecules and the cylindrical pore takes the number of axial layers.
+For `md.wall-region-cpu`, every sample starts a fresh trajectory from the
+same pore. The timer includes neighbor construction and the full Verlet run.
+With `--timing components`, the JSON profile covers all measured repeats
+and excludes warm-up. For example, `--steps 10 --repeats 3` reports 30 steps.
+Use `component.wall.region-cpu` for the wall force alone.
+
+- For a shared case, include the component headers in
+  [`catalog_cpu.cpp`](components/catalog_cpu.cpp) and
+  [`catalog_cuda.cu`](components/catalog_cuda.cu). Add one `ATV_COMPONENT` row
+  to [`catalog.h`](components/catalog.h) for both `component.<name>-cpu`
+  and `component.<name>-cuda`.
+- For a CPU-only case, add a source under [`catalog_cpu/`](components/catalog_cpu/)
+  with `#include "../case_cpu.h"`, the component header and its row.
+  Add one sorted `atv_perf_cases` line with the required domains to
+  [`cases.cmake`](cases.cmake). Including `catalog.h` here would register
+  the shared cases twice.
 
 ### md
 
@@ -292,6 +305,17 @@ The reference is the closed form in Frenkel & Smit (2002), §5.6.1.
 
 ### scf
 
+For 14 waters 4 Å apart (42 atoms, 98 STO-3G AOs), run
+`atv_perf run --case scf.mp4-cpu --size 14 --threads 1 --warmup 0 --repeats 1 --json -`.
+Alternate fresh RHF plus MP4(SDTQ) calls with PySCF 2.15.1, discarding the first
+round. Use hcore, DIIS(8, 1), no damping, at most 200 cycles, energy 1e-12 Ha
+and residual 1e-8. The reference contracts RCCSD updates at ±MP2 doubles with
+zero singles and the leading triples moment. On one AMD EPYC 9655 thread,
+the best of five native calls took 42.2549 s versus 49.3129 s for PySCF.
+A separate run selected the least busy physical core over the preceding
+second before each call. The best of five calls to
+`atv.scf.MP4(rhf).calc_energy(frame)` took 39.3686 s versus 43.2937 s for PySCF.
+
 [`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,
 functionals, correlated ground states, excited states, charges and solvent. Each
 sample starts from a fresh Frame and method. `--size` normally counts waters.
@@ -300,24 +324,53 @@ singlet TDHF roots, including the spin-block metric check). The metric
 `value` is the number to compare with another program. Check: the same number after
 x, y and z are exchanged.
 
+For 11 waters 4 Å apart (33 atoms, 330 spherical AOs), alternate
+`atv_perf run --case scf.rks-cpu --variant def2-mtzvp --size 11 --threads 1 --warmup 0 --repeats 1`
+with fresh Python RKS calls and PySCF 2.15.1. Use PBE, Hcore, Fine
+(level 3 Treutler), 4000 MB, 1e-11 Ha and 1e-8 residual tolerance.
+On AMD EPYC 9655 with one thread, the best of five after one warm-up was
+23.9446 s native, 23.2309 s via Python and 66.2656 s for PySCF.
+
 For the def2-SVP Hessian norm in eV/Å², run
 `atv_perf run --case scf.rhf-hessian-svp-cpu --size 2 --threads 4 --warmup 1 --repeats 1 --json -`
 or use `scf.uhf-hessian-svp-cpu` for the OH doublet beside two asymmetric waters.
 Alternate five calls with PySCF 2.15.1 using MINAO, damping 0.15, DIIS history 12
 from step 1, SCF thresholds 1e-11 and 1e-8, and response tolerance 1e-12.
-For both methods, time PySCF's Krylov solver on the stacked response vectors,
+Time PySCF's Krylov solver on the RHF response vectors,
 including residual refinement to the same tolerance. The unrefined UHF result
 violated translation invariance by 1.3e-5 Ha/Bohr².
-On four AMD EPYC 9655 threads, the best native and PySCF times were
-0.63814 s and 2.87867 s for RHF (6 atoms), and 6.33792 s and 15.4533 s
-for UHF (8 atoms). The one-minute load average ranged from 147 to 332.
+On four AMD EPYC 9655 threads, the best native and PySCF times for RHF
+(6 atoms) were 0.63814 s and 2.87867 s at one-minute loads of 147 to 332.
 
 With the same settings and four active threads, five alternating fresh
 Python calls to `atv.scf.RHFHessian(ref).run(frame)` and the corresponding
 PySCF SCF and Hessian kernels gave best times of 67.9283 s and 72.0926 s
-for six waters (18 atoms). For `atv.scf.UHFHessian(ref).run(frame)` with
-OH and three waters (11 atoms), the best times were 27.1657 s and 41.8628 s.
-The one-minute load average ranged from 121 to 204 across these trials.
+for six waters (18 atoms) at one-minute loads of 121 to 204.
+
+For UHF, set `OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1`
+for both programs. Alternate each native case with PySCF 2.15.1 UHF and
+Hessian kernels on an AMD EPYC 9655. After one warm-up pair, take the best
+of five. Include SCF and refine the PySCF Krylov solution until each coupled
+residual norm is at most 1e-12.
+
+- `atv_perf run --case scf.uhf-hessian-svp-cpu --size 2 --warmup 0 --repeats 1 --json -`
+  uses the def2-SVP settings above (8 atoms). Refine each right-hand side
+  separately because the shared Krylov subspace became singular.
+  Atomiverse took 1.10160 s and PySCF 12.6880 s at one-minute loads of 69 to 118.
+- `atv_perf run --case scf.uhf-hessian-sto3g-cpu --size 10 --warmup 0 --repeats 1 --json -`
+  adds ten waters around OH (32 atoms). Use Cartesian STO-3G, MINAO,
+  DIIS history 8 from step 1, zero damping, SCF thresholds of 1e-12 Ha
+  and 1e-10, at most 200 cycles and batched response refinement.
+  Atomiverse took 9.79288 s and PySCF 70.8029 s at one-minute loads of 104 to 206.
+
+For `scf.gcp`, time Python `Evaluate.run(frame)` with `GCP.Method.HF3c`
+and `NeighborList(60, 0.3)` in electron units on an isolated 180 × 180
+graphene rhombus (64,800 atoms, C–C 2.683 Bohr). Alternate with simple-dftd3
+1.7.0 `dftd3_get_counterpoise` (HF/MINIX, 60 Bohr, energy and gradient).
+One AMD EPYC 9655 thread took 0.958521 s and 25.5811 s respectively
+(best of three after warm-up, unchanged over five).
+Rounding the carbon Slater exponents to single precision in the analytic
+2s overlap explains the 8.9853e-6 Ha difference to within 5.4e-9 Ha.
 
 `atv_perf run --case scf.dmet-cpu --size 92 --threads 1 --json scf.dmet-cpu.json`
 times one-shot molecular DMET including RHF/STO-3G (energy tolerance 1e-12 Ha,
@@ -348,6 +401,10 @@ For `scf.romp2-cpu`, `--size` counts oxygen atoms (default 8) in a neutral doubl
 OH·(H₂O)ₙ₋₁ spaced 4 Å along the dipoles. The call returns the STO-3G ROHF plus
 semicanonical ROMP2 total energy in Ha and checks both doubles components and singles.
 
+For `scf.romp2-gradient-cpu`, `--size` counts oxygen atoms in the same chain
+(default 5). The result is the Euclidean norm of the diagonal ROMP2 forces
+in eV/Å. Both signs of every displacement use the central spin densities.
+
 For `scf.td-amplitudes-cpu`, run
 `OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 atv_perf run --case scf.td-amplitudes-cpu --size 2 --warmup 0 --repeats 1`.
 Use neutral planar naphthalene (18 atoms, C–C 1.40 Å and C–H 1.08 Å), Cartesian 6-31G*,
@@ -360,7 +417,7 @@ native TDHF took 2.5839 s. Python `mf.calc_energy(frame)`, `solve(3)` and readin
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
-| `scf.rhf-cpu`, `scf.uhf-cpu`, `scf.rohf-cpu`, `scf.ghf-cpu` | `scf/hf_cpu.cpp` | HF | RHF `water-sto3g\|def2svp`, `fluoroalkane-sto3g`, `chloroalkane-sto3g`, UHF and ROHF `o2-sto3g\|def2svp`, GHF `h2\|h3-sto3g` or `cfmm-631g` (even `--size` H₃ fragments, default 16, 1.4 Å sides, 40 Å apart, streaming by default, π/3 spin rotation per AO, DIIS 8 from cycle 0, no damping, energy 1e-11 Ha, residual 1e-8). GHF `--timing components` reports the last fresh solve | one complete CPU HF call on a fresh Frame and method; RHF `--size` counts waters or CH₂ units in X–(CH₂)n–X (4). `--param cache_mb` (0 for CFMM, 4000 otherwise, 0 streams J/K), `forces=1`, `mpi=1` (collective J/K under `mpiexec`). Checks: energy and forces against the PySCF 2.15.1 pins in `scf/pyscf_pins.h` at tabulated sizes, including both halogenated chains at `--size 6` and the chlorinated chain at `--size 13`. Artifact `samples.jsonl`. |
+| `scf.rhf-cpu`, `scf.uhf-cpu`, `scf.rohf-cpu`, `scf.ghf-cpu` | `scf/hf_cpu.cpp` | HF | RHF `huckel-631g` and `sap-631g` (all-trans alkane, `--size` carbons, energy 1e-11 Ha, residual 1e-8, PySCF energy checks at `--size 8` and `--size 18` within 1e-8 Ha), `water-sto3g\|def2svp`, `fluoroalkane-sto3g`, `chloroalkane-sto3g`, UHF and ROHF `o2-sto3g\|def2svp`, GHF `h2\|h3-sto3g` or `cfmm-631g` (even `--size` H₃ fragments, default 16, 1.4 Å sides, 40 Å apart, streaming by default, π/3 spin rotation per AO, DIIS 8 from cycle 0, no damping, energy 1e-11 Ha, residual 1e-8). GHF `--timing components` reports the last fresh solve | one complete CPU HF call on a fresh Frame and method; RHF `--size` counts waters or CH₂ units in X–(CH₂)n–X (4). `--param cache_mb` (0 for CFMM, 4000 otherwise, 0 streams J/K), `forces=1`, `mpi=1` (collective J/K under `mpiexec`). Checks: energy and forces against the PySCF 2.15.1 pins in `scf/pyscf_pins.h` at tabulated sizes, including both halogenated chains at `--size 6` and the chlorinated chain at `--size 13`. Artifact `samples.jsonl`. |
 | `scf.hf-diis-cpu` | `scf/calls_cpu.cpp` | HF | `default intact plus minus` | RHF/STO-3G, MINAO, eight CDIIS slots from cycle 1. The default checks axis exchange on 16 waters. The other variants report the energy, iterations and commutator norm on 12 waters unless `--size` is given. The signed variants move the second oxygen by ±0.0001 Bohr along z. |
 | `scf.hf-guess-cpu` | `scf/hf_guess_cpu.cpp` | HF | `seed-def2svp`, `seed-631gs`, `energy-def2svp`, `energy-631gs` | One fresh RHF density or cold solve on hydrated chloride. `--size` counts waters and `--param guess=minao` or `guess=hcore` selects the start. Seeds check density symmetry. Converged energies must agree within 1e-8 Ha with an untimed fresh solve after cycling the coordinate axes. |
 | `scf.uhf-stability-cpu` | `scf/uhf_stability_cpu.cpp` | HF | `polyenyl` | Three lowest orbital curvatures on a converged 6-31G radical with an odd number of carbons (`--size`). The SCF is outside the samples. |
@@ -372,6 +429,7 @@ native TDHF took 2.5839 s. Python `mf.calc_energy(frame)`, `solve(3)` and readin
 | `scf.xdm-cpu`, `scf.xdm-cuda` | `scf/xdm_cpu.cpp` | HF, FP64 | `bj` | One XDM call on a STO-3G chain of `--size` waters with five occupied Löwdin orbitals per water. Supply `--param atoms=PATH`, the free-atom densities (format: `read_atoms` in the source). Reports orbital preparation separately and checks net force. |
 | `scf.mp2-cpu` | `scf/mp2_cpu.cpp` | HF | `cold warm` | one complete CPU RHF + canonical MP2 call, STO-3G water chain, `--size` waters (4). Checks: E_tot, E_corr, E_os, E_ss against the PySCF pins (1, 2, 4, 8 waters). |
 | `scf.mp2-cuda` | `scf/mp2.cu` | CUDA, HF | `cold warm` | the same call on CUDA; `--param workspace_mb` (4096). Checks: the CPU call and the PySCF pins. Metrics: device free memory before and after (not peaks). |
+| `scf.mp4-cpu` | `scf/calls_cpu.cpp` | HF | `default` | Fresh RHF and all-electron MP4(SDTQ) on a STO-3G water chain. `--size` counts waters (8). Checks the energy sum and axis permutation at every size and the 14-water total against PySCF tensor contractions. |
 | `scf.tdhf-cuda` | `scf/tdhf.cu` | CUDA, HF | `warm` | Alternate CPU and GPU RHF plus lowest singlet TDHF for a STO-3G chain of `--size` waters (7 by default). Reports response and total seconds separately. |
 | `scf.ccsd-cuda` | `scf/ccsd.cu` | CUDA, HF | `diis` | Public RHF + CCSD energy on a STO-3G chain of `--size` waters (4). Checks correlation and total energies against CPU. For a device capacity run use `--size 22 --param twin=0 --warmup 0 --repeats 1` (unverified timing). |
 
@@ -399,6 +457,7 @@ highest excitation and total oscillator strength.
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
+| `pw.berry-cpu` | `pw/berry_cpu.cpp` | PW | `pbe` | `atv_perf run --case pw.berry-cpu --size 2 --threads 1` runs a Γ-point SCF and four eight-link strings along z. Stack one or two eight-atom 3C-SiC cells along z with `--size` (default 2). The first carbon moves by 0.0436 Å along z. Check the total polarization against Quantum ESPRESSO 7.6 modulo 2 e. |
 | `pw.dfpt-cpu` | `pw/dfpt.cpp` | PW | `lsda` | Ground state and direct phonons at fractional (0.13, 0.21, 0). Check convergence and Hermiticity before projection. `atv_perf run --case pw.dfpt-cpu --threads 1` uses eight Si atoms, Γ sampling, 16 occupied bands, 10/40 Ry, a 24³ grid and Si_lda_nc.upf. |
 | `pw.si-supercell-cpu` | `pw/pw_cpu.cpp` | PW | `lsda` | one plane-wave LSDA SCF `run(frame)` on the 8-atom diamond-Si cube replicated `--size` per axis (1). `--param upf` (`tests/data/pw/Si_lda_nc.upf`), `ecut_ry` (15), `k_mesh` (1), `tol` (1e-6), `max_iter` (100). Check: energy per atom inside the PseudoDojo E_min band. |
 | `pw.si-supercell-cuda` | `pw/pw.cu` | CUDA, PW | `lsda` | the same on `cuda::pw::PW`; checks: the band and `cpu::pw::PW` with the same settings. |
@@ -448,16 +507,25 @@ thread).
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
+| `semiempirical.gfn1-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `formamide polyene` | SCC and analytic forces. The suite uses 88 formamide molecules on both backends. |
+| `semiempirical.gfn1-orbitals-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `polyene` | SCC and analytic forces. `--size` counts double bonds. Check the level count, shell residual and frontier gap. |
 | `semiempirical.nddo-forces-cold-cuda` | `semiempirical/nddo_forces.cu` | CUDA, SEMIEMPIRICAL, EVALUATE, FP64 | `am1 rm1 mndo pm3` | fresh CUDA method, `forces()`; CPU twin, monomer OpenMOPAC pins |
 | `semiempirical.nddo-forces-resident-cuda` | `semiempirical/nddo_forces.cu` | as above | `<method>-fixed|moving` | `--steps` (20) resident Evaluate steps; CPU twin at the final geometry |
 | `semiempirical.nddo-energy-cold-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | fresh CUDA method, `run()` (energy, charges); CPU twin, net charge, monomer pins |
 | `semiempirical.nddo-energy-warm-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | `--steps` (20) `run()` calls on one CUDA method; same checks |
 | `semiempirical.nddo-energy-resident-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | `--steps` (20) resident Evaluate steps requesting energy only; same checks |
+| `semiempirical.dftb0-3ob-cpu` | `semiempirical/dftb0_3ob_cpu.cpp` | SEMIEMPIRICAL | `urea` | Non-SCC molecular 3ob-3-1 forces and net charge check. `--size` counts molecules in a finite cut of a tetragonal crystal. |
 | `semiempirical.dftb0-periodic-cpu` | `semiempirical/dftb0_periodic_cpu.cpp` | SEMIEMPIRICAL | `forces diamond` | Neutral mio-1-1 forces and net charge check. Default `forces` uses `--size` waters (128) on a 3×1×1 mesh. For `--variant diamond --size 4`, the size is the number of conventional cells per axis and must divide 8. The mesh has 8/size points per axis before time-reversal folding. |
 | `semiempirical.nddo-forces-cold-cpu` | `semiempirical/nddo_forces_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1 mndo pm3` | fresh CPU method, `forces()`; net force, finite-difference force, monomer pins |
 | `semiempirical.nddo-forces-warm-cpu` | `semiempirical/nddo_forces_cpu.cpp` | SEMIEMPIRICAL | `<method>-fixed|moving` | `--steps` (20) calls on one CPU method; cold restart at the final geometry |
 | `semiempirical.nddo-energy-cold-cpu` | `semiempirical/nddo_energy_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1` | fresh CPU method, `run()`; net charge, monomer pins |
 | `semiempirical.nddo-energy-warm-cpu` | `semiempirical/nddo_energy_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1` | `--steps` (20) `run()` calls on one CPU method; cold restart, net charge, monomer pins |
+
+For all-trans C560H562 (1122 atoms, 3364 spatial levels), alternate
+`atv_perf run --case semiempirical.gfn1-orbitals-cpu --variant polyene --size 280 --threads 1 --warmup 0 --repeats 1`
+with `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --etemp 300 --acc 0.0001 --iterations 500 --norestart --grad --json`.
+The maximum shell residual target is 2e-9 e. On AMD EPYC 9655 with one thread each,
+the best of five after warm-up was 68.8326 s for Atomiverse and 72.4271 s for xtb 6.8.0.
 
 See [`semiempirical/nddo_forces/README.md`](semiempirical/nddo_forces/README.md)
 and [`semiempirical/nddo_energy/README.md`](semiempirical/nddo_energy/README.md)
@@ -467,6 +535,20 @@ Python package.
 
 How to measure, compare and capture is in
 [docs/developer/profiling.md](../../docs/developer/profiling.md).
+
+### vibration
+
+`vibration.phonon-polarizations-cpu` measures a 201-point path from
+−½ to ½ along an alternating C/Si chain (32 basis sites, 64 and 68 Å
+bonds). Eight repeats give a 256-site supercell. The LJ Hessian is
+prepared before warm-up. The default `modes` variant retains both
+complex arrays and checks Hermiticity and column orthonormality after
+timing. Use `--variant frequencies` for eigenvalues only. For a shorter
+profile, `--size 16` keeps the same path with 128 supercell sites.
+
+```bash
+atv_perf run --case vibration.phonon-polarizations-cpu --variant modes --size 32 --threads 1 --warmup 1 --repeats 5 --json -
+```
 
 ## Separate executables
 

@@ -533,9 +533,10 @@ namespace internal
 {
 
 ScfGradient::ScfGradient(MeanFieldType method, SpinType spin, xc::XCType xc_type, GridLevel grid_level, int n_radial,
-                         int n_angular, std::optional<D4> dispersion, const ATV::electronic::XcFunctional* functional)
+                         int n_angular, std::optional<D4> dispersion, const ATV::electronic::XcFunctional* functional,
+                         std::optional<double> exact_exchange)
     : method_(method), spin_(spin), xc_type_(xc_type), functional_(functional), grid_level_(grid_level),
-      n_radial_(n_radial), n_angular_(n_angular), dispersion_(dispersion)
+      n_radial_(n_radial), n_angular_(n_angular), dispersion_(dispersion), exact_exchange_(exact_exchange)
 {
 }
 
@@ -606,9 +607,9 @@ GradientResult ScfGradient::compute(const Frame& frame, const internal::Integral
         // wrong for ROHF and likewise wrong for ROKS), and O_a/O_b are the
         // occupied-α / doubly-occupied MO projectors. Rebuild spin Focks
         // here: HF for ROHF, KS (J + Vxc_σ ± hybrid K) for ROKS.
-        // hybrid_alpha_override = -1 → method default exchange fraction.
         HamiltonianBuilder hb;
-        hb.prepare(integrals, /*is_hf=*/!is_ks, xc_type_, -1.0, grid_level_, n_radial_, n_angular_,
+        hb.prepare(integrals, /*is_hf=*/!is_ks, xc_type_, exact_exchange_.value_or(-1.0), grid_level_, n_radial_,
+                   n_angular_,
                    /*fixed_grid=*/nullptr);
         const FockResult fock = hb.step(integrals, /*restricted=*/false, Pa, Pb, functional_);
         // Occupied-MO projector O = Σ_{i<nocc} c_i c_iᵀ (C_a is the shared
@@ -1045,7 +1046,8 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
     }
     else
     {
-        accumulate_two_electron_gradient(grad_two_e, integrals, P, Pa, Pb, method_, spin_, xc_type_);
+        accumulate_two_electron_gradient(grad_two_e, integrals, P, Pa, Pb, method_, spin_, xc_type_, nullptr,
+                                         exact_exchange_);
     }
     grad += grad_two_e;
     const auto [two_e_max_abs, two_e_max_atom_norm] = gradient_metrics(grad_two_e);

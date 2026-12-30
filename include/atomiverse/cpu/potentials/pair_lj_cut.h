@@ -52,11 +52,10 @@ class PairLJCut : public Pair
     /// Use this whenever the system has more than one element. It takes no system-wide epsilon/sigma.
     ///
     /// The table is completed by the rules of `core/lj_type_table.h`: a pair
-    /// you do NOT give is mixed from the diagonal by **Lorentz-Berthelot**
-    /// (geometric epsilon, arithmetic sigma) and gets the arithmetic mean of
-    /// the two diagonal cutoffs; an explicit (i,j) row overrides the mix and
-    /// uses its own `cutoff` (unset = `cutoff` below). A type with **no
-    /// explicit row gets epsilon = 0 and does not interact (e.g. the hydrogens of TIP3P). With the
+    /// without a row mixes from the diagonals (Lorentz–Berthelot by default);
+    /// an explicit (i,j) row overrides the mix and
+    /// uses its own `cutoff` (unset = `cutoff` below). A type without a
+    /// diagonal row in an unlisted pair gets epsilon = 0 and does not interact (e.g. the hydrogens of TIP3P). With the
     /// energy shift on (the default, `set_energy_shift`) every pair is shifted to zero at its own
     /// cutoff.
     /// The neighbor cutoff this style reports is the largest
@@ -72,16 +71,20 @@ class PairLJCut : public Pair
     /// @endcode
     ///
     /// **Performance.** The single-type constructor keeps the hoisted SIMD ket
-    /// loop. Per-type coefficients cannot hoist out of the inner loop, so this
-    /// constructor runs the gathered SIMD loop (each lane's table record packed
-    /// next to its coordinates); a table with r⁻⁴ rows runs the scalar per-pair
-    /// kernel.
+    /// loop. The typed SIMD loop broadcasts identical resolved coefficients
+    /// or gathers them by neighbor type when they vary. A table with r⁻⁴
+    /// rows runs the scalar per-pair kernel.
     ///
     /// @param coeffs Type-pair coefficients; must not be empty.
     /// @param cutoff Global LJ cutoff [Å] for rows that name none.
+    /// @param mix Rule for missing LJ pairs.
     /// @throws std::invalid_argument if `coeffs` is empty, a type is negative,
     ///         epsilon < 0, or a sigma/cutoff is <= 0.
-    PairLJCut(std::vector<LJTypeCoeff> coeffs, double cutoff);
+    PairLJCut(std::vector<LJTypeCoeff> coeffs, double cutoff, LJCutMix mix = LJCutMix::arithmetic);
+
+    /// @brief Mixing rule for unlisted LJ pairs.
+    /// @return Rule selected at construction.
+    [[nodiscard]] LJCutMix mix() const { return mix_; }
 
     /// @brief Change ONE entry of the coefficient table after construction.
     ///
@@ -177,11 +180,13 @@ class PairLJCut : public Pair
 
     double epsilon_, sigma_;
 
+    LJCutMix mix_ = LJCutMix::arithmetic;
     /// Per-type coefficient table (`core/lj_type_table.h`). Empty = the
     /// single-epsilon fast path. Resolved at `build()` over every type the
     /// Frame carries.
     std::optional<LJTypeTable> table_;
     int n_types_ = 0; ///< Types the resolved table covers (0 before build).
+    bool constant_lj_ = false;
     std::vector<std::uint8_t> active_lj_types_;
     // Neighbor build whose row types were last checked against the table.
     const PairList* types_source_ = nullptr;

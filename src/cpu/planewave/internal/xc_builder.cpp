@@ -539,8 +539,11 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc, Quadrature quadrature)
 
 void XCBuilder::configure_spin(const PW& method)
 {
+    // Even fixed occupations can give signed grid samples. In an empty
+    // minority channel only the Fourier-truncated core contributes.
     signed_spin_ = (method.smearing() == electronic::Smearing::methfessel_paxton && method.mp_order() == 1) ||
-                   (rounded_pw92_ && method.smearing() == electronic::Smearing::gaussian);
+                   (rounded_pw92_ && (method.smearing() == electronic::Smearing::gaussian ||
+                                      method.smearing() == electronic::Smearing::none));
 }
 
 namespace

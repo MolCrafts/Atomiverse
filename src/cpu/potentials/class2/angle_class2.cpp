@@ -1,4 +1,4 @@
-/// @brief Class2 angle: quartic angle, bond-bond and bond-angle terms.
+/// @brief Class2 angle: bend through sixth order, bond-bond and bond-angle terms.
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
 #include "bonded_walk.h"
 
@@ -8,7 +8,11 @@ AngleClass2::AngleClass2(std::vector<AngleClass2Coeff> rows)
     : rows_(potentials::class2::prepare_rows(std::move(rows), "AngleClass2"))
 {
 }
-void AngleClass2::build(const BuildContext& ctx) { internal::reserve_bonded_forces(ctx); }
+void AngleClass2::build(const BuildContext& ctx)
+{
+    cache_.flat.reserve(4ULL * ctx.frame.capacity() * ctx.frame.meta.get(kAnglePerAtom));
+    internal::reserve_bonded_forces(ctx);
+}
 void AngleClass2::compute(const LaunchContext& ctx)
 {
     const auto partner = ctx.frame.span(kAtom_angle_atom);

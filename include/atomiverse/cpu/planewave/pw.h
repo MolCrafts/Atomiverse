@@ -149,7 +149,8 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     /// @brief Resolved charge-density cutoff [Ry].
     [[nodiscard]] double ecutrho_ry() const { return ecutrho_ry_; }
     /// @brief Whether PBE correlation uses the rounded PW92 coefficients.
-    ///        Gaussian spin smearing then uses the signed spin endpoint.
+    ///        With fixed or Gaussian occupations, PBE, PBEsol, RevPBE and RPBE
+    ///        then retain signed spin densities. PW86PBE still projects them to nonnegative values.
     [[nodiscard]] bool rounded_pw92() const { return rounded_pw92_; }
 
     /// @brief Allocate step helpers and validate Frame species against the
@@ -274,6 +275,7 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
     const PWResult& last_result() const { return result_; }
 
   private:
+    friend class ProjectedBands;
     friend class internal::Derivatives;
     friend PW internal::copy_pw_params(const PW& /*method*/);
     friend internal::GroundState internal::solve_ground_state(const Frame& /*frame*/, const PW& /*method*/);

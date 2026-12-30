@@ -11,19 +11,38 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
 
 namespace ATV::cpu::internal
 {
 // A chunk owns its scalar and SIMD partial sums. Laws accepting a batch of
 // cosines and a lane-wise type array can use the orthorhombic image kernel.
-template <bool Force, bool Virial, class Law>
+template <bool Force, bool Virial, bool Restricted, class Law, class Endpoint>
 class AngleChunk
 {
     using Batch = xsimd::batch<double>;
     static constexpr int width = Batch::size;
+    // A law that requests the endpoint sine also needs the same bending
+    // plane for the projection. Cosine-only laws retain their product order.
+    static constexpr bool uses_sine =
+        requires(const Law& potential, int type, double cosine, std::optional<double> sine) {
+            potential.template operator()<true>(type, cosine, sine);
+        };
+    static constexpr bool coupled = requires(const Law& potential, int type, double cosine, double r, double s) {
+        potential.template operator()<true>(type, cosine, r, s);
+    };
+    static_assert(!(uses_sine && coupled), "The sine projection handles only angular forces");
+    // Reconstructing sin θ from cos θ amplifies rounding by 1/sin²θ.
+    // For laws requesting the sine, limit that amplification to 5.1e5.
+    // Parallel legs can round a few ulps inside the interval. Check the
+    // bending plane there without imposing a floor on the restricted law.
+    static constexpr double margin = Restricted ? 8 * std::numeric_limits<double>::epsilon() : 0.;
+    static constexpr double interior = uses_sine ? 1. - 1e-6 : 1. - margin;
     const Box& box;
     const int* tup;
     const StorageReal* x_ptr;
@@ -31,6 +50,8 @@ class AngleChunk
     const StorageReal* z_ptr;
     md::ForceRows tf;
     const Law& law;
+    const Endpoint& endpoint;
+    double pair_energy = 0;
     bool invalid = false;
     double energy_total = 0;
     md::Voigt6 vir_local;
@@ -54,19 +75,92 @@ class AngleChunk
         tf.fz[j] -= iz + kz;
     }
 
+    // Resolve the normal for force projection and, near collinearity,
+    // the sine needed by the scalar angle law and the virial.
     template <class T>
-    void gradient(std::ptrdiff_t t, const T* d1, const T* d2, T cosine, T aa, T bb, T ab, T a)
+    static std::optional<double> bending_plane(const T* d1, const T* d2, T* normal, T ab, T& cosine)
+    {
+        if constexpr (std::is_same_v<T, double>)
+        {
+            if (std::abs(cosine) >= interior)
+            {
+                // Kahan's determinant recovers the rounded product's error.
+                // A single fused subtraction can give nonzero u × (-u).
+                for (int l = 0; l < 3; ++l)
+                {
+                    const int m = (l + 1) % 3;
+                    const int n = (l + 2) % 3;
+                    const double product = d1[n] * d2[m];
+                    normal[l] = std::fma(d1[m], d2[n], -product) + std::fma(-d1[n], d2[m], product);
+                }
+                const double sine = std::hypot(normal[0], normal[1], normal[2]) / ab;
+                if (sine == 0.)
+                    cosine = std::copysign(1., cosine);
+                return sine;
+            }
+        }
+        for (int l = 0; l < 3; ++l)
+        {
+            const int m = (l + 1) % 3;
+            const int n = (l + 2) % 3;
+            normal[l] = d1[m] * d2[n] - d1[n] * d2[m];
+        }
+        return std::nullopt;
+    }
+
+    static bool valid_cosine(const double* d1, const double* d2, double ab, double& cosine)
+    {
+        cosine = std::clamp(cosine, -1., 1.);
+        if constexpr (Restricted)
+        {
+            if (std::abs(cosine) >= interior)
+            {
+                // Restore the exact endpoint for parallel legs before dividing by sin² θ.
+                double normal[3];
+                bending_plane(d1, d2, normal, ab, cosine);
+            }
+            return std::abs(cosine) < 1.;
+        }
+        return std::isfinite(cosine);
+    }
+
+    template <class T>
+    void gradient(std::ptrdiff_t t, const T* d1, const T* d2, const T* normal, T cosine, T aa, T bb, T ab,
+                  const auto& result, std::optional<double> endpoint_sine)
     {
         constexpr bool vectorized = std::is_same_v<T, Batch>;
         T fi[3];
         T fk[3];
-        const T a11 = a * cosine / aa;
-        const T a22 = a * cosine / bb;
-        const T a12 = -a / ab;
-        for (int l = 0; l < 3; ++l)
+        const T a = std::get<1>(result);
+        if constexpr (uses_sine)
         {
-            fi[l] = a11 * d1[l] + a12 * d2[l];
-            fk[l] = a22 * d2[l] + a12 * d1[l];
+            // With w = u × v, u × w = (u·v)u - |u|²v.
+            const T factor = a / ab;
+            const T left_scale = factor / aa;
+            const T right_scale = factor / bb;
+            for (int l = 0; l < 3; ++l)
+            {
+                const int m = (l + 1) % 3;
+                const int n = (l + 2) % 3;
+                fi[l] = left_scale * (d1[m] * normal[n] - d1[n] * normal[m]);
+                fk[l] = right_scale * (d2[n] * normal[m] - d2[m] * normal[n]);
+            }
+        }
+        else
+        {
+            T a11 = a * cosine / aa;
+            T a22 = a * cosine / bb;
+            if constexpr (coupled)
+            {
+                a11 += std::get<2>(result);
+                a22 += std::get<3>(result);
+            }
+            const T a12 = -a / ab;
+            for (int l = 0; l < 3; ++l)
+            {
+                fi[l] = a11 * d1[l] + a12 * d2[l];
+                fk[l] = a22 * d2[l] + a12 * d1[l];
+            }
         }
         if constexpr (Force && vectorized)
         {
@@ -96,8 +190,38 @@ class AngleChunk
         }
         else if constexpr (Virial)
         {
+            if (endpoint_sine)
+            {
+                // Avoid subtracting O(1) terms for a nearly straight fractional bend.
+                // u ⊗ fi + v ⊗ fk = fi ⊗ (v × w)/|v|² - (a/ab) sin²θ u ⊗ v.
+                const Vec3 v{d2[0], d2[1], d2[2]};
+                const auto tangent = v.cross({normal[0], normal[1], normal[2]}) / bb;
+                const double sine = *endpoint_sine;
+                const double radial = -(a / ab) * sine * sine;
+                vir_local.add_pair(fi[0], fi[1], fi[2], tangent.x(), tangent.y(), tangent.z());
+                vir_local.add_pair(d1[0], d1[1], d1[2], radial * d2[0], radial * d2[1], radial * d2[2]);
+                return;
+            }
             vir_local.add_pair(d1[0], d1[1], d1[2], fi[0], fi[1], fi[2]);
             vir_local.add_pair(d2[0], d2[1], d2[2], fk[0], fk[1], fk[2]);
+        }
+    }
+
+    template <class T>
+    [[nodiscard]] auto evaluate(auto type, T cosine, T r, T s, std::optional<double> endpoint_sine) const
+    {
+        constexpr bool gradient_requested = Force || Virial;
+        if constexpr (coupled)
+        {
+            return law.template operator()<gradient_requested>(type, cosine, r, s);
+        }
+        else if constexpr (uses_sine && std::is_same_v<T, double>)
+        {
+            return law.template operator()<gradient_requested>(type, cosine, endpoint_sine);
+        }
+        else
+        {
+            return law.template operator()<gradient_requested>(type, cosine);
         }
     }
 
@@ -156,23 +280,28 @@ class AngleChunk
             return true;
         }
         using std::sqrt;
-        const T ab = sqrt(aa) * sqrt(bb);
+        const T r = sqrt(aa);
+        const T s = sqrt(bb);
+        const T ab = r * s;
         T cosine = (d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2]) / ab;
+        T normal[3]{};
+        std::optional<double> endpoint_sine;
         if constexpr (vectorized)
         {
             // Leave invalid and collinear rows to the scalar checks before any tally.
-            if (!xsimd::all(xsimd::abs(cosine) < T(1.)))
+            if (!xsimd::all(xsimd::abs(cosine) < T(interior)))
                 return false;
         }
         else
         {
-            cosine = std::clamp(cosine, -1., 1.);
-            if (!std::isfinite(cosine))
+            if (!valid_cosine(d1, d2, ab, cosine))
             {
                 invalid = true;
                 return true;
             }
         }
+        if constexpr (uses_sine)
+            endpoint_sine = bending_plane(d1, d2, normal, ab, cosine);
         auto type = [&] {
             if constexpr (vectorized)
             {
@@ -183,7 +312,8 @@ class AngleChunk
                 return tup[4 * t + 3];
             }
         };
-        const auto [energy, a] = law.template operator() < Force || Virial > (type(), cosine);
+        auto result = evaluate(type(), cosine, r, s, endpoint_sine);
+        const auto& energy = std::get<0>(result);
         if constexpr (vectorized)
         {
             alignas(Batch) double values[width];
@@ -194,28 +324,44 @@ class AngleChunk
         else
         {
             energy_total += energy;
-            if constexpr (Force || Virial)
+            if constexpr (!std::is_same_v<Endpoint, std::nullptr_t>)
             {
-                // A nonzero bend can round to ±1. Skip only exactly parallel legs.
+                // The endpoint pair uses these same two images even at a straight bend.
+                // Scatter independently so its force never enters the centre sum.
+                pair_energy +=
+                    endpoint.template operator()<Force, Virial>(t, tup[4 * t], tup[4 * t + 2], d1, d2, tf, vir_local);
+            }
+            if constexpr (uses_sine)
+            {
+                if (endpoint_sine == 0.)
+                    return true;
+            }
+            else if constexpr (Force || Virial)
+            {
+                // A nonzero bend can round to ±1. Parallel legs still transmit radial forces.
                 if (std::abs(cosine) == 1.0)
                 {
                     const Vec3 u{d1[0], d1[1], d1[2]};
                     const Vec3 v{d2[0], d2[1], d2[2]};
-                    const auto normal = u.cross(v);
-                    if (normal.x() == 0 && normal.y() == 0 && normal.z() == 0)
-                        return true;
+                    const auto cross = u.cross(v);
+                    if (cross.x() == 0 && cross.y() == 0 && cross.z() == 0)
+                    {
+                        if constexpr (!coupled)
+                            return true;
+                        std::get<1>(result) = 0.;
+                    }
                 }
             }
         }
         if constexpr (Force || Virial)
-            gradient(t, d1, d2, cosine, aa, bb, ab, a);
+            gradient(t, d1, d2, normal, cosine, aa, bb, ab, result, endpoint_sine);
         return true;
     }
 
   public:
     AngleChunk(const Box& cell, const int* tuples, const StorageReal* x, const StorageReal* y, const StorageReal* z,
-               md::ForceRows rows, const Law& potential)
-        : box(cell), tup(tuples), x_ptr(x), y_ptr(y), z_ptr(z), tf(rows), law(potential)
+               md::ForceRows rows, const Law& potential, const Endpoint& pair)
+        : box(cell), tup(tuples), x_ptr(x), y_ptr(y), z_ptr(z), tf(rows), law(potential), endpoint(pair)
     {
     }
 
@@ -223,9 +369,11 @@ class AngleChunk
     {
         constexpr bool batched = requires(const int* types_in_batch, Batch cosine) {
             law.template operator()<true>(types_in_batch, cosine);
+        } || requires(const int* types_in_batch, Batch cosine, Batch r, Batch s) {
+            law.template operator()<true>(types_in_batch, cosine, r, s);
         };
         int t = t_begin;
-        if constexpr (batched)
+        if constexpr (batched && std::is_same_v<Endpoint, std::nullptr_t>)
         {
             if (box.is_orthorhombic())
             {
@@ -248,16 +396,21 @@ class AngleChunk
         }
         for (; t < t_end; ++t)
             bend<double>(t);
-        forces.store(c, energy_total, vir_local);
+        forces.store(c, energy_total, vir_local, pair_energy);
         return !invalid;
     }
 };
 
 // Law<need_gradient>(type, cosine) returns energy and the force
 // multiplier q/sin(theta), where q is the signed angular force.
-template <class Law>
+// A law taking both leg lengths also returns -dE/dr / r and -dE/ds / s.
+// Scalar laws may also take the cross-product sine near either endpoint.
+// An optional scalar endpoint law returns pair energy and accumulates
+// its own forces and virial in the same chunk as the bend.
+template <bool Restricted = false, class Law, class Endpoint = std::nullptr_t>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one parallel loop over the angles, with one law per call
-void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types, const char* style, Law law)
+void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types, const char* style, Law law,
+                Endpoint endpoint = nullptr)
 {
     auto& f = ctx.frame;
     if (cache.stale(ctx))
@@ -320,7 +473,8 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size
     std::atomic<bool> invalid{false};
     auto evaluate = [&]<bool Force, bool Virial> {
         forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end, md::ForceRows tf) {
-            AngleChunk<Force, Virial, Law> chunk(f.box, tup, x_ptr, y_ptr, z_ptr, tf, law);
+            AngleChunk<Force, Virial, Restricted, Law, Endpoint> chunk(f.box, tup, x_ptr, y_ptr, z_ptr, tf, law,
+                                                                       endpoint);
             if (!chunk.accumulate(t_begin, t_end, forces, c))
                 invalid.store(true, std::memory_order_relaxed);
         });
@@ -342,11 +496,21 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size
         evaluate.template operator()<false, false>();
     }
     if (invalid.load(std::memory_order_relaxed))
+    {
+        if constexpr (Restricted)
+            throw std::runtime_error(std::string(style) + ": singular bend, require nonzero legs and |cos(theta)| < 1");
         throw std::runtime_error(std::string(style) + ": zero-length or invalid minimum-image angle leg");
+    }
     const double energy_total = forces.energy();
 
     f.meta.get(kEnergy) += energy_total;
     f.meta.get(kEnergyAngle) += energy_total;
+    if constexpr (!std::is_same_v<Endpoint, std::nullptr_t>)
+    {
+        const double pair_energy = forces.extra();
+        f.meta.get(kEnergy) += pair_energy;
+        f.meta.get(kEnergyPair) += pair_energy;
+    }
     if (do_virial)
         forces.virial().flush_to(f.meta.get(kStress));
 }

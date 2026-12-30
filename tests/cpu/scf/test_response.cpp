@@ -3,19 +3,25 @@
 
 #ifdef ATV_HAS_HF
 
+#include <array>
 #include <cmath>
 #include <memory>
+#include <numbers>
 #include <stdexcept>
 #include <string_view>
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/scf/post_hf.h"
 #include "atomiverse/cpu/scf/response.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rks.h"
+#include "atomiverse/cpu/scf/rohf.h"
 #include "atomiverse/cpu/scf/solvent.h"
 #include "atomiverse/cpu/scf/uhf.h"
+#include "atomiverse/cpu/scf/uks.h"
+#include "support/reference.h"
 
 using namespace ATV;
 
@@ -32,16 +38,17 @@ namespace
 // Seed only the two flags read by the response guard. The last loop stays
 // converged when a setter withdraws its result, so convergence alone cannot
 // explain the rejection. No integrals or SCF iterations are needed.
-class RetainedUhf : public cpu::scf::UHF
+template <typename Method>
+class RetainedReference : public Method
 {
   public:
-    RetainedUhf() : UHF{cpu::scf::BasisSet::STO3G, 1, 0, 1} {}
+    RetainedReference() : Method{cpu::scf::BasisSet::STO3G, 1, 0, 1} {}
 
     void mark_ready()
     {
-        mutable_outer_status().converged = true;
+        this->mutable_outer_status().converged = true;
         // The method owns a mutable bool and shares a read-only view with observers.
-        *std::const_pointer_cast<bool>(result_handle().ready) = true;
+        *std::const_pointer_cast<bool>(this->result_handle().ready) = true;
     }
 };
 } // namespace
@@ -49,7 +56,7 @@ class RetainedUhf : public cpu::scf::UHF
 TEST(Polarizability, RunRejectsUhfAfterDisablingX2c)
 {
     using namespace cpu::scf;
-    RetainedUhf uhf;
+    RetainedReference<UHF> uhf;
     uhf.set_x2c(true);
     uhf.mark_ready();
     ASSERT_TRUE(uhf.has_result());
@@ -69,7 +76,7 @@ TEST(Polarizability, RunRejectsUhfAfterDisablingX2c)
 TEST(Polarizability, RunRejectsUhfAfterDisablingDensityFitting)
 {
     using namespace cpu::scf;
-    RetainedUhf uhf;
+    RetainedReference<UHF> uhf;
     uhf.set_density_fitting(RI::JK);
     uhf.mark_ready();
     ASSERT_TRUE(uhf.has_result());
@@ -82,7 +89,7 @@ TEST(Polarizability, RunRejectsUhfAfterDisablingDensityFitting)
 TEST(Polarizability, RunRejectsUhfAfterClearingMom)
 {
     using namespace cpu::scf;
-    RetainedUhf uhf;
+    RetainedReference<UHF> uhf;
     const RealMatrix c = {{1., 0.}, {0., 1.}};
     const RealVector eps = {-0.5, 0.5};
     uhf.mark_ready();
@@ -102,6 +109,21 @@ TEST(Stability, RunRejectsReferenceThatHasNotRun)
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     using Stab = cpu::scf::Stability<cpu::scf::RHF>;
     EXPECT_THROW(static_cast<void>(Stab{rhf}.run()), std::runtime_error);
+}
+
+TEST(Stability, RunRejectsRohfAfterSwitchingFromCfmmToDirect)
+{
+    using namespace cpu::scf;
+    RetainedReference<ROHF> rohf;
+    rohf.set_coulomb(Coulomb::CFMM);
+    rohf.mark_ready();
+    Stability<ROHF> analysis{rohf};
+    rohf.set_coulomb(Coulomb::CFMM);
+    ASSERT_TRUE(rohf.has_result());
+    rohf.set_coulomb(Coulomb::Direct);
+    ASSERT_TRUE(rohf.converged());
+    ASSERT_FALSE(rohf.has_result());
+    EXPECT_THROW(static_cast<void>(analysis.run()), std::runtime_error);
 }
 
 TEST(Hessian, RunRejectsDensityFittedRHFBeforeSCF)
@@ -156,6 +178,32 @@ TEST(Hessian, RunRejectsUnsupportedMP2ReferencesBeforeSCF)
     }
 }
 
+TEST(Hessian, RunRejectsUnsupportedUMP2ReferencesBeforeSCF)
+{
+    using namespace cpu::scf;
+    cpu::Frame frame(1);
+    UHF uhf{BasisSet::STO3G, 5, 4};
+    MP2 mp{uhf};
+    Hessian h{mp};
+    mp.set_frozen(1);
+    EXPECT_THROW(h.run(frame), std::invalid_argument);
+    mp.set_frozen(0);
+    mp.set_spin_scaling(1.2, 1);
+    EXPECT_THROW(h.run(frame), std::invalid_argument);
+    mp.set_spin_scaling(1, 1);
+    uhf.set_density_fitting(RI::JK);
+    EXPECT_THROW(h.run(frame), std::invalid_argument);
+    uhf.set_density_fitting(RI::None);
+    uhf.set_external_field({0., 0., 0.1});
+    EXPECT_THROW(h.run(frame), std::invalid_argument);
+    uhf.set_external_field({});
+    uhf.set_ghost_atoms({0});
+    EXPECT_THROW(h.run(frame), std::invalid_argument);
+    UHF spherical{BasisSet::Def2SVP, 5, 4};
+    MP2 spherical_mp{spherical};
+    EXPECT_THROW(Hessian{spherical_mp}.run(frame), std::invalid_argument);
+}
+
 // The displaced solves must see the settings of the reference.
 TEST(Hessian, RunDifferentiatesForcesOfTheConfiguredMethod)
 {
@@ -184,6 +232,105 @@ TEST(Hessian, RunDifferentiatesForcesOfTheConfiguredMethod)
     auto frame = h2(bond);
     const auto result = Hessian{method}.run(frame);
     EXPECT_NEAR(result.hessian(5, 5), expected, 1e-3 * std::abs(expected));
+}
+
+TEST(Hessian, GridResponseReportsConstructorChoice)
+{
+    using namespace cpu::scf;
+    UKS ks{BasisSet::STO3G, 5, 4};
+    const Hessian moving{ks};
+    const Hessian fixed{ks, false};
+    EXPECT_TRUE(moving.grid_response());
+    EXPECT_FALSE(fixed.grid_response());
+}
+
+namespace
+{
+constexpr double to_atomic_curvature = units::kBohrInAngstrom * units::kBohrInAngstrom / units::kHartreeInEv;
+
+// O at the origin. OH (doublet) along [1,1,0] and O2 (triplet) along [2,-3,6], lengths in Å.
+void prepare_uks_dimer(cpu::Frame& frame, cpu::scf::UKS& ks, int second_z)
+{
+    const bool oh = second_z == 1;
+    frame.box = cpu::Box::cubic(20.);
+    frame.span(kAtom_atomic_number)[0] = 8;
+    frame.span(kAtom_atomic_number)[1] = second_z;
+    frame.span(kAtom_mass)[0] = 15.999;
+    frame.span(kAtom_mass)[1] = oh ? 1.008 : 15.999;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0.;
+    frame.span(kAtom_x)[1] = oh ? 0.96966 / std::numbers::sqrt2 : 2. * 1.2075 / 7.;
+    frame.span(kAtom_y)[1] = oh ? 0.96966 / std::numbers::sqrt2 : -3. * 1.2075 / 7.;
+    frame.span(kAtom_z)[1] = oh ? 0. : 6. * 1.2075 / 7.;
+    ks.set_init_guess(cpu::scf::InitGuess::MINAO);
+    ks.set_grid(cpu::scf::GridLevel::Fine);
+    ks.set_convergence(1e-11, 1e-9);
+    if (oh)
+        ks.set_level_shift(0.2);
+}
+} // namespace
+
+// PySCF 2.15.1 UKS, neutral Cartesian STO-3G, MINAO, LDA_X,LDA_C_VWN.
+// Level 3 Treutler, original Becke with Treutler radii, NWChem pruning,
+// small_rho_cutoff=0, conv_tol=1e-11 and conv_tol_grad=1e-10.
+// e_tot [Ha], spin_square()[0] and two row-major 6x6 matrices (OH, O2) [Ha/Bohr²].
+// Raw columns from grad.uks with grid_response=True at ±0.001 Bohr, differenced
+// over 0.002 Bohr and seeded with the central density. OH retains the in-plane
+// occupied beta pi orbital via a 0.2 Ha virtual shift and subspace canonicalization.
+// Halving the step changed each entry by <6e-7. Minimum occupied overlap >0.99.
+TEST(Hessian, RunMatchesMovingGridUksLsdaGradients)
+{
+    using namespace cpu::scf;
+    const auto matrices = atv_test::Reference::load<std::array<std::array<double, 36>, 2>>("uks_lsda_hessian");
+    const auto check = [](int z, int na, int nb, double energy, double spin_square, const auto& expected) {
+        SCOPED_TRACE(z);
+        cpu::Frame frame(2);
+        UKS ks{BasisSet::STO3G, na, nb, cpu::xc::XCType::LSDA};
+        prepare_uks_dimer(frame, ks, z);
+        ks.set_max_iter(300);
+        const auto result = Hessian{ks}.run(frame);
+        ASSERT_TRUE(ks.converged());
+        EXPECT_NEAR(ks.energy(), energy, 1e-8);
+        const double spin = 0.5 * (na - nb);
+        EXPECT_NEAR(spin * (spin + 1) + ks.determinant().spin_contamination(), spin_square, 1e-7);
+        const auto& h = result.hessian;
+        ASSERT_EQ(h.shape()[0], 6u);
+        ASSERT_EQ(h.shape()[1], 6u);
+        for (int i = 0; i < 6; ++i)
+        {
+            for (int j = 0; j < 6; ++j)
+            {
+                EXPECT_NEAR(h(i, j) * to_atomic_curvature, expected[6 * i + j], 2e-5) << i << ", " << j;
+                EXPECT_EQ(h(i, j), h(j, i));
+            }
+            for (int j = 0; j < 3; ++j)
+                EXPECT_NEAR((h(i, j) + h(i, j + 3)) * to_atomic_curvature, 0., 1e-9);
+        }
+    };
+    check(1, 5, 4, -74.07389697844809, 0.7509516526914095, matrices[0]);
+    check(8, 9, 7, -147.19381073495967, 2.0002018408523004, matrices[1]);
+}
+
+TEST(Hessian, RunMatchesFixedGridUksLsdaWithDenseAndMatrixFreeResponse)
+{
+    using namespace cpu::scf;
+    // PySCF 2.15.1 UKS Hessian.kernel(), grid_response=False, same O2 input as above.
+    // Row for the first oxygen's z coordinate, atom-major xyz order [Ha/Bohr²].
+    constexpr double expected[] = {0.34164770351,  -0.51196422495, 0.95300803227,
+                                   -0.34120708207, 0.51181163952,  -0.95225400123};
+    for (bool matrix_free : {false, true})
+    {
+        SCOPED_TRACE(matrix_free);
+        cpu::Frame frame(2);
+        UKS ks{BasisSet::STO3G, 9, 7, cpu::xc::XCType::LSDA};
+        prepare_uks_dimer(frame, ks, 8);
+        ks.set_max_iter(200);
+        if (matrix_free)
+            ks.set_max_memory_mb(0);
+        const auto result = Hessian{ks, false}.run(frame);
+        ASSERT_TRUE(ks.converged());
+        for (int j = 0; j < 6; ++j)
+            EXPECT_NEAR(result.hessian(2, j) * to_atomic_curvature, expected[j], 2e-5) << j;
+    }
 }
 
 #endif // ATV_HAS_HF

@@ -14,6 +14,7 @@
 /// @see cpu::scf::internal::ScfGradient for the gradient assembly
 #pragma once
 
+#include <optional>
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/cpu/frame/frame.h"
@@ -116,11 +117,13 @@ struct ResponseDerivative;
 /// @param spin      Restricted or unrestricted spin treatment.
 /// @param xc_type   XC functional (KS hybrid exact-exchange fraction).
 /// @param response Optional extra densities for a response gradient.
+/// @param exact_exchange Full-range KS exchange coefficient, or the functional default.
 /// @throws std::invalid_argument when `spin == SpinType::Generalized`.
 void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
                                       const xt::xtensor<double, 2>& P_total, const xt::xtensor<double, 2>& P_alpha,
                                       const xt::xtensor<double, 2>& P_beta, MeanFieldType method, SpinType spin,
-                                      xc::XCType xc_type, const internal::ResponseDerivative* response = nullptr);
+                                      xc::XCType xc_type, const internal::ResponseDerivative* response = nullptr,
+                                      std::optional<double> exact_exchange = std::nullopt);
 
 // ── Second derivatives ──────────────────
 

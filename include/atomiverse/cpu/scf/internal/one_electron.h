@@ -22,6 +22,12 @@
 namespace ATV::cpu::scf
 {
 
+namespace internal
+{
+/// Dimensionless target-by-source overlap in each basis's own angular convention.
+xt::xtensor<double, 2> cross_overlap(const ShellList& target, const ShellList& source);
+} // namespace internal
+
 /// @brief Classical nucleus-nucleus repulsion energy
 ///        V_nuc = Σ_{A<B} Z_A Z_B / |R_A - R_B|, in Hartree.
 /// @param atoms AtomList with positions in Bohr.

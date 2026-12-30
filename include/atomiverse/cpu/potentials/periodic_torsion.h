@@ -2,20 +2,22 @@
 /// @brief `PeriodicTorsionSet` — the shared kernel of every periodic 4-body
 ///        style: V = Σ_m K_m (1 + cos(n_m φ − δ_m)).
 ///
-/// Three styles are this one sum with different parameter shapes:
+/// These styles are this one sum with different parameter shapes:
 ///
 /// | Style | Terms per type | Topology |
 /// |---|---|---|
 /// | CHARMM dihedral (optional 1–4) | one `{K, n, δ}` | dihedrals |
 /// | Fourier dihedral | `m` × `{K, n, δ}` | dihedrals |
+/// | Helix dihedral | three fixed harmonics, regularized cosine projection | dihedrals |
 /// | CVFF improper | one `{K, n, δ ∈ {0, π}}` (`d = ±1`) | impropers |
 ///
 /// Each concrete component owns one set as a member; the set owns the
-/// resolved-tuple cache, thread force scratch and drop tally, so the three
+/// resolved-tuple cache, thread force scratch and drop tally, so the
 /// styles share one loop without an intermediate base class (Kind depth
 /// stays `Concrete → Dihedral/Improper → Component`).
 #pragma once
 
+#include <string_view>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -28,6 +30,7 @@
 namespace ATV::cpu
 {
 class DihedralCharmm;
+class DihedralHelix;
 
 using ATV::TorsionTerm;
 
@@ -70,14 +73,23 @@ class PeriodicTorsionSet
     void destroy();
 
   private:
-    void rebuild_tuples_(const LaunchContext& ctx);
+    friend class ATV::cpu::internal::BondedTypes;
+    std::string_view rebuild_tuples_(const LaunchContext& ctx);
 
+    enum class Projection
+    {
+        Standard,
+        Helix
+    };
+
+    friend DihedralHelix;
     friend DihedralCharmm;
     friend struct ATV::internal::Charmm14;
     ATV::internal::Charmm14 endpoint_;
     TorsionTable table_;
 
     Topology topology_;
+    Projection projection_ = Projection::Standard;
     const char* style_;
     bool compute_stress_ = true;
 

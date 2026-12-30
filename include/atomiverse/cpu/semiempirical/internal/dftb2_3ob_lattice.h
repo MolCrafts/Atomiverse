@@ -12,9 +12,9 @@ namespace ATV::cpu::semiempirical::internal
 class DftbImages
 {
   public:
-    DftbImages(const LaunchContext& ctx, double cutoff);
+    DftbImages(const LaunchContext& ctx, double cutoff, double length_scale = 1.);
 
-    // A directed displacement in Å already includes the translation. Map only
+    // A directed displacement in the requested length unit already includes the translation. Map only
     // the orbital and charge indices back to the owning atom, including B=A.
     template <class Visit>
     void for_each(int a, double cutoff_sq, Visit&& visit) const
@@ -23,9 +23,9 @@ class DftbImages
         for (int j = 0; j < list_->numneigh[a]; ++j)
         {
             const int row = list_->neighbors[offset + j];
-            const double dx = x_[row] - x_[a];
-            const double dy = y_[row] - y_[a];
-            const double dz = z_[row] - z_[a];
+            const double dx = scale_ * (x_[row] - x_[a]);
+            const double dy = scale_ * (y_[row] - y_[a]);
+            const double dz = scale_ * (z_[row] - z_[a]);
             const double r2 = dx * dx + dy * dy + dz * dz;
             if (r2 <= cutoff_sq)
                 visit(row < local_ ? row : owner_[row], dx, dy, dz, r2);
@@ -51,6 +51,7 @@ class DftbImages
     const PairList* list_;
     const int* owner_;
     int local_;
+    double scale_;
     const StorageReal* x_;
     const StorageReal* y_;
     const StorageReal* z_;
