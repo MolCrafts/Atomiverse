@@ -17,6 +17,10 @@ identity parameter is a constructor argument — the identity
 
 ``DHF("6-31G", nuclear_exponents={17: 4e8}, residual=1e-8)`` uses a Gaussian
 chlorine nucleus and point charges for other species. Exponents are in Bohr⁻².
+Point nuclei without Gaunt include the pure small-component term by default.
+Gaussian nuclei or Gaunt omit it by default. Set ``with_ssss=True`` to include
+it or ``False`` to omit it without correction. Analytic forces require the full
+point-nucleus interaction without Gaunt.
 The optional residual bounds the occupied–virtual Fock norm in Hartree.
 ``nuclear_attraction(frame)`` returns independent complex V and raw W arrays.
 

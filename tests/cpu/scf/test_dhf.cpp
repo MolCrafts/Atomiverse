@@ -57,11 +57,17 @@ TEST(DHF, ProvidesForceOnlyForPointNuclei)
 {
     cpu::scf::DHF point{cpu::scf::BasisSet::STO3G};
     cpu::scf::DHF finite{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80, {{1, 2e9}}};
+    cpu::scf::DHF truncated{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80, {}, {}, false};
+    EXPECT_TRUE(point.with_ssss());
+    EXPECT_FALSE(finite.with_ssss());
     EXPECT_TRUE(point.provides_force());
     EXPECT_FALSE(finite.provides_force());
+    EXPECT_FALSE(truncated.provides_force());
     cpu::Frame frame;
+    EXPECT_THROW(truncated.calc_forces(frame), std::runtime_error);
     EXPECT_THROW(finite.calc_forces(frame), std::runtime_error);
     point.set_gaunt(true);
+    EXPECT_FALSE(point.with_ssss());
     EXPECT_FALSE(point.provides_force());
     EXPECT_THROW(point.calc_forces(frame), std::runtime_error);
     point.set_gaunt(false);

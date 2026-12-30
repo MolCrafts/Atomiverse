@@ -1,0 +1,52 @@
+#pragma once
+#include "atomiverse/cpu/scf/internal/dhf_jk.h"
+#include "atomiverse/cpu/scf/internal/x2c.h"
+#include "atomiverse/cpu/scf/rys_eri.h"
+#include "rys_pair.h"
+#include <cmath>
+
+namespace ATV::cpu::scf::internal
+{
+namespace dhf_pair
+{
+constexpr double scale = .25 / (kLightSpeedAU * kLightSpeedAU);
+
+// Each derivative of an s or p component is one raised function plus
+// a lower s term only for a matching p axis. The original primitive
+// normalization stays in both contractions.
+inline int shifted(int l, int component, int axis, bool lower)
+{
+    if (lower)
+        return component == axis ? 0 : -1;
+    if (!l)
+        return axis;
+    constexpr int index[3][3] = {{0, 1, 2}, {1, 3, 4}, {2, 4, 5}};
+    return index[component][axis];
+}
+
+// Coulomb norm of the largest shifted AO product. Sum the four
+// raised/lowered bounds by the triangle inequality before screening.
+inline double product_bound(const native::ShellBlock& a, const native::ShellBlock& b)
+{
+    constexpr int largest = n_cart_of(2) * n_cart_of(2);
+    double values[largest * largest]{};
+    native::rys_eri_block(a, b, a, b, values);
+    double maximum = 0;
+    const int width = a.n_cart * b.n_cart;
+    for (int i = 0; i < width; ++i)
+        maximum = std::max(maximum, std::abs(values[static_cast<std::size_t>(i) * (width + 1)]));
+    return std::sqrt(maximum);
+}
+
+} // namespace dhf_pair
+
+// Each shift changes the primitive weights and angular momentum. Prepare
+// its Gaussian products once for all kets, using its own Coulomb norm
+// for the same roundoff screening as the undifferentiated pair.
+struct DhfJK::Bra
+{
+    ShellBlockPair pair;
+    std::vector<RysPair> shifts;
+};
+
+} // namespace ATV::cpu::scf::internal

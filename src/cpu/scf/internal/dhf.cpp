@@ -1,8 +1,7 @@
 /// @file cpu/scf/internal/dhf.cpp
 /// @brief Dirac–Hartree–Fock for l ≤ 1.
 ///
-/// Point nuclei use all Coulomb blocks unless Gaunt is enabled.
-/// Gaussian nuclei and Gaunt energies omit (SS|SS).
+/// The driver selects the Coulomb blocks and optional magnetic terms.
 
 #include "atomiverse/cpu/scf/internal/dhf.h"
 
@@ -25,7 +24,7 @@ using linalg::c_dagger_mul;
 using linalg::c_mul;
 
 DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents, bool forces,
-                   bool gaunt)
+                   bool with_ssss, bool gaunt)
     : pack(frame, basis, charge, false, {}, {}, false, true), n2(2 * pack.n_basis)
 {
     auto u = dhf_spinors(pack.view());
@@ -76,9 +75,7 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::ma
     left.resize(occupied.shape());
     right.resize(occupied.shape());
     density();
-    using Interaction = DhfJK::Interaction;
-    const auto coulomb = exponents.empty() ? Interaction::FullCoulomb : Interaction::SSLL;
-    jk = std::make_unique<DhfJK>(pack.view(), std::move(u), gaunt ? Interaction::SSLLGaunt : coulomb);
+    jk = std::make_unique<DhfJK>(pack.view(), std::move(u), with_ssss, gaunt);
 }
 
 void DhfCycle::build_fock(const ComplexMatrix& density)
