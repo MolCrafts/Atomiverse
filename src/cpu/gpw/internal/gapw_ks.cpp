@@ -380,7 +380,7 @@ double GapwKs::evaluate(const linalg::RealMatrix& density, linalg::RealMatrix& h
 {
     const int nb = static_cast<int>(density.shape(0));
     const auto& fine = grids.levels.front();
-    std::copy(density.begin(), density.end(), rows.begin());
+    std::ranges::copy(density, rows.begin());
     rho = multigrid_collocate_rho(grids, products, nb, rows, eps, std::move(rho));
     double smooth_charge = std::inner_product(overlap_.begin(), overlap_.end(), density.begin(), 0.);
     population_ = 0;

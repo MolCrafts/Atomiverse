@@ -87,7 +87,8 @@ GapwResult GapwRks::calc_energy(Frame& frame) const
         throw std::invalid_argument("GapwRks: basis exceeds the diagonalization workspace limit");
     const int lw = static_cast<int>(work_size);
     const int liw = 3 + 5 * nb;
-    std::vector<double> work(lw), levels(nb);
+    std::vector<double> work(lw);
+    std::vector<double> levels(nb);
     std::vector<int> iwork(liw);
     // The next KS build overwrites the eigenvectors in mixed.
     const auto diagonalize = [&] {

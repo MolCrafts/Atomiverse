@@ -1140,7 +1140,8 @@ std::vector<double> multigrid_collocate_rho(const MultiGrid& mg, const ProductSe
     if (mg.levels.empty())
         return {};
     // The bare-nucleus evaluation primes these grow-only buffers before SCF.
-    static thread_local std::vector<double> coarse, up;
+    static thread_local std::vector<double> coarse;
+    static thread_local std::vector<double> up;
     for (std::size_t l = 0; l < mg.levels.size(); ++l)
     {
         auto& level = l == 0 ? rho : coarse;
@@ -1186,7 +1187,8 @@ std::vector<double> multigrid_integrate_veff(const MultiGrid& mg, const ProductS
                                              const std::vector<double>& veff, double eps, std::vector<double> V_ks)
 {
     V_ks.assign(static_cast<std::size_t>(nb) * nb, 0.);
-    static thread_local std::vector<double> coarse, Vl_ks;
+    static thread_local std::vector<double> coarse;
+    static thread_local std::vector<double> Vl_ks;
     for (std::size_t l = 0; l < mg.levels.size(); ++l)
     {
         if (l != 0)
