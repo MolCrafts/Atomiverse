@@ -159,11 +159,14 @@ TEST(StdaXtb, SolveExcludesHighEnergyDiffuseOrbitals)
     constexpr double x = std::numbers::sqrt2 / std::numbers::sqrt3;
     constexpr double y = 1. / std::numbers::sqrt3;
     std::vector<Atom> chain;
+    chain.reserve(38);
     for (int i = 0; i < 12; ++i)
         chain.push_back({6, i * 1.53 * x, (i % 2) * 1.53 * y, 0});
     for (int i = 0; i < 12; ++i)
+    {
         for (int sign : {-1, 1})
             chain.push_back({1, chain[i].x, chain[i].y + (i % 2 ? 1.09 : -1.09) * y, sign * 1.09 * x});
+    }
     chain.push_back({1, -1.09 * x, 1.09 * y, 0});
     chain.push_back({1, chain[11].x + 1.09 * x, chain[11].y - 1.09 * y, 0});
     const auto sticks = StdaXtb(geometry(chain, 1.), 12.).solve(1);
