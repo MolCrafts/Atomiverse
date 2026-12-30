@@ -2089,6 +2089,30 @@ void bind_scf(nb::module_& m)
              "ExcitedStatesResult. Dense limit of 512 singles across both "
              "spins.");
 
+    using ATV::cpu::scf::CCSDDensityResult;
+    nb::class_<CCSDDensityResult>(m, "CCSDDensityResult", "Fixed-orbital CCSD densities and energies in Hartree.")
+        .def_ro("e_tot", &CCSDDensityResult::e_tot)
+        .def_ro("e_corr", &CCSDDensityResult::e_corr)
+        .def_ro("t_residual", &CCSDDensityResult::t_residual, "Packed norm of the final unmixed T increment.")
+        .def_ro("lambda_residual", &CCSDDensityResult::lambda_residual,
+                "Packed norm of the final unmixed Lambda increment.")
+        .def_prop_ro(
+            "rdm1",
+            [](const CCSDDensityResult& r) {
+                const auto n = r.rdm1.shape(0);
+                return to_matrix_array({r.rdm1.data(), r.rdm1.size()}, n, n);
+            },
+            nb::rv_policy::move, "Owned spin-summed AO density D[p,q], including frozen electrons.")
+        .def_prop_ro(
+            "rdm2",
+            [](const CCSDDensityResult& r) {
+                const auto n = r.rdm1.shape(0);
+                if (r.rdm2.shape() != std::array<std::size_t, 4>{n, n, n, n})
+                    throw std::invalid_argument("Inconsistent two-body density dimensions");
+                using Array = nb::ndarray<nb::numpy, double, nb::ndim<4>>;
+                return to_owned_array<Array, double>({r.rdm2.data(), r.rdm2.size()}, {n, n, n, n});
+            },
+            nb::rv_policy::move, "Owned spin-summed AO pair density in chemist order (pq|rs).");
     using SfTDA = ATV::cpu::scf::SfTDA<UHF>;
     nb::class_<SfTDA>(m, "SfTDA", "Majority-to-minority spin-flip CIS on a retained, converged UHF reference.")
         .def(
@@ -2161,6 +2185,15 @@ void bind_scf(nb::module_& m)
             "set_frozen", [](RestrictedCCSD& self, int frozen) { self.solver.set_frozen(frozen); }, nb::arg("frozen"),
             "Exclude the lowest occupied orbitals from the correlation (>= 0, 0). EOM needs 0.")
         .def_prop_ro("frozen", [](const RestrictedCCSD& self) { return self.solver.frozen(); })
+        .def(
+            "calc_density",
+            [](RestrictedCCSD& self, const nb::object& frame) {
+                return self.invoke(frame, [&](auto& work) { return self.solver.calc_density(work); });
+            },
+            nb::arg("frame"),
+            "Solve restricted CCSD and Lambda at fixed molecular RHF orbitals. Return both full AO densities "
+            "and energies in Ha. Publish the total in Frame units only on success. Requires quartic storage "
+            "and disabled pair domains (set_pno_threshold(None)).")
         .def(
             "ccsd_t",
             [](RestrictedCCSD& self, const nb::object& frame) {

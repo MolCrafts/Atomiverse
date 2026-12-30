@@ -598,6 +598,11 @@ def _rhf_cdiis(frame, want):
     assert method.converged() and 0 <= method.diis_error < method.residual_tol
 
 
+def _ccsd_density(frame):
+    method = atv.scf.CCSD(atv.scf.RHF("STO-3G", tol=1e-12))
+    return method.calc_density(frame).e_tot * HARTREE
+
+
 def _counterpoise(frame):
     method = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
     method.set_convergence(method.tol, residual=1e-8)
@@ -2199,6 +2204,7 @@ METHODS = [
     Method("wb97x", water, evaluator(_wb97x), _ISOLATED, (_HF,), grid=3e-4),
     Method("uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("ccsd-density", water, energy_only(_ccsd_density), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("krhf", _periodic_dimer, evaluator(_krhf), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("kuhf", _periodic_dimer, evaluator(lambda: atv.scf.KUHF("STO-3G", 2, 0, tol=1e-11)), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("rks-ts", water, energy_only(_rks_ts), frozenset({SYMMETRY}), (_HF,), grid=3e-4),

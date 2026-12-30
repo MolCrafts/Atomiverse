@@ -291,3 +291,4 @@ vibration.mass-weighting,molecular-dynamics/normal-modes,IUPAC 2013 and harmonic
 component.pair.dispersion-d3,force-fields/classical-two-body-d3-dispersion-pbe,LAMMPS,--threads 1
 md.pppm-tip4p-slab,force-fields/implicit-tip4p-with-screened-coulomb-and-ik-pppm,LAMMPS,--threads 1
 scf.ri-ump2,post-hf/ri-mp2,PySCF,--size 9
+scf.ccsd-density,post-hf/ccsd-one-and-two-body-densities,PySCF,--size 9 --threads 1

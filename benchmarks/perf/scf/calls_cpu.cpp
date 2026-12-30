@@ -590,6 +590,20 @@ ATV_CALL("ccsd", waters, 4, {
     auto hf = rhf();
     return CCSD{hf}.calc_energy(frame).e_tot;
 });
+// Nine STO-3G waters 4 Å apart (27 atoms, 63 AOs), fresh RHF through both AO densities.
+// atv_perf run --case scf.ccsd-density-cpu --size 9 --threads 1 --warmup 0 --repeats 1
+// AMD EPYC 9655, best of five alternating trials after warm-up, one busy thread each.
+// Native 17.0381 s, Python including NumPy copies 17.7957 s, PySCF 2.15.1 39.9279 s.
+ATV_CALL("ccsd-density", waters, 4, {
+    RHF hf{BasisSet::STO3G, 0, 1e-12, water_chain::kMaxIterations};
+    hf.set_init_guess(InitGuess::Hcore);
+    hf.set_convergence(1e-12, 1e-9);
+    CCSD method{hf};
+    method.set_convergence(1e-11);
+    method.set_max_iter(100);
+    method.set_diis(8);
+    return method.calc_density(frame).e_tot;
+});
 ATV_CALL("ccsd-t", waters, 4, {
     auto hf = rhf();
     return CCSD{hf}.ccsd_t(frame).e_tot;

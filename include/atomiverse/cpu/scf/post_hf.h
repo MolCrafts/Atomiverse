@@ -24,6 +24,7 @@
 #include "atomiverse/cpu/scf/casscf.h"
 #include "atomiverse/cpu/scf/cc2.h"
 #include "atomiverse/cpu/scf/ccsd.h"
+#include "atomiverse/cpu/scf/ccsd_density.h"
 #include "atomiverse/cpu/scf/eom_cc2.h"
 #include "atomiverse/cpu/scf/eom_ea_ccsd.h"
 #include "atomiverse/cpu/scf/eom_ee_ccsd.h"
@@ -579,6 +580,13 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     /// @return Correlation and total energy [Hartree].
     CCSDResult calc_energy(Frame& frame);
 
+    /// @brief Solve both sides of restricted CCSD at fixed RHF orbitals.
+    /// @param frame Molecular geometry in run units. Receives the total energy on success.
+    /// @return Spin-summed AO densities (including frozen orbitals), energies [Ha] and increment norms.
+    /// @throws std::invalid_argument for unsupported references or a failed solve.
+    CCSDDensityResult calc_density(Frame& frame)
+        requires std::is_same_v<Method, RHF>;
+
     /// @brief Same solve, without writing `frame`.
     /// @param frame Geometry [Å], read only.
     /// @return Correlation and total energy [Hartree].
@@ -684,7 +692,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     ///        already converged the reference SCF.
     CCSDResult solve_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap, cpu::Context* nested);
     /// @brief Run the open cycle on this driver's runtime.
-    CCSDResult walk_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap);
+    CCSDResult walk_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap, double* packed = nullptr);
     /// @brief Read the cycle the criterion accepted and write energy if asked.
     CCSDResult finish(Frame& frame, int executed, int cap, Write write, const PriorEnergy& prior);
     /// @brief Reference SCF plus finite-difference forces.

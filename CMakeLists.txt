@@ -1044,6 +1044,8 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/uccsd_cycle.cpp
             src/cpu/scf/internal/unrestricted_gw.cpp
             src/cpu/scf/ccsd_spatial.cpp
+            src/cpu/scf/internal/ccsd_density.cpp
+            src/cpu/scf/internal/ccsd_lambda.cpp
             src/cpu/scf/ccsd_triples.cpp
             src/cpu/scf/eom_ee_ccsd.cpp
             src/cpu/scf/eom_ea_ccsd.cpp

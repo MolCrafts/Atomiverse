@@ -48,6 +48,7 @@ CIS excitation energies live under
 | UCCSD | ✓ | ✓ | CUDA uses `cuda::scf::CCSD<UHF>` or `scf.CudaUCCSD(uhf)` in the STO-3G s/p envelope. All-electron ground-state energy via `cpu::scf::CCSD<UHF>` or `scf.UCCSD(uhf)`. Use MINAO for the pinned O₂ triplet. The returned amplitudes expose packed L2 and maximum increments. See [`scf/coupled-cluster/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/coupled-cluster/REFERENCE.md) for PySCF controls. No frozen core, triples or gradients. |
 | CCSD(T) | ✓ | ○ | Non-iterative triples [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/coupled-cluster) |
 | CCSD nuclear gradient | ✓ | ○ | FD of CCSD energy (no Lagrangian/Z-vector) |
+| CCSD one- and two-body densities | ✓ | ○ | [evidence](../../python/tests/test_ccsd_density.py) |
 | CCSD(T) gradient / CCSD Hessian | ○ | ○ | |
 | Open-shell / DF / F12 / local CC | ◐ | ○ | [evidence](../../python/tests/test_local_cc.py) |
 
