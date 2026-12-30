@@ -1,5 +1,7 @@
 #pragma once
 
+#include <utility>
+
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/scf/mbd.h"
 #include "molpy_frame_bridge.h"
@@ -17,8 +19,15 @@ inline void bind_mbd(nb::module_& m)
             [](MBD& self, const nb::object& frame) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy_for_run(*ref, "electronic");
-                nb::gil_scoped_release release;
-                return self.calc_energy(work);
+                MBD result(self.beta(), self.damping());
+                double energy;
+                {
+                    nb::gil_scoped_release release;
+                    energy = result.calc_energy(work);
+                }
+                // Publish the complete snapshot while readers hold the same GIL.
+                self = std::move(result);
+                return energy;
             },
             nb::arg("frame"),
             "Dispersion only [Ha]. Supply an unboxed Frame with atomic numbers, positions [Å] "
@@ -27,5 +36,5 @@ inline void bind_mbd(nb::module_& m)
             "screened_alpha", [](const MBD& self) { return to_vector_array(self.screened_alpha()); },
             nb::rv_policy::move,
             "Copy of static screened polarizabilities [Bohr³] in Frame order from the "
-            "last successful call, initially empty.");
+            "last successfully completed call, initially empty.");
 }

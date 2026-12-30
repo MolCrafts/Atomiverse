@@ -118,6 +118,7 @@ scf.ip-adc2,excited-states/ip-adc-2,PySCF,
 scf.ks-hessian,dft/rks-uks-hessian,PySCF,
 scf.lowdin,multiscale/löwdin-charge-and-spin,PySCF,
 scf.mbd,dft/molecular-mbd-rsscs,libMBD,--size 420 --threads 1
+scf.mbd-density,dft/molecular-mbd-rsscs,PySCF,--size 4 --threads 1
 scf.mp2-frozen-core,post-hf/frozen-core-mp2,PySCF,
 scf.mp2-hessian,post-hf/mp2-hessian,PySCF,
 scf.mulliken,multiscale/mulliken,PySCF,

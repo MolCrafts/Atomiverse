@@ -351,7 +351,8 @@ print(mbd.screened_alpha)  # Bohr³ in Frame order
 
 The default damping follows the PBE convention even for ratios obtained
 from RHF. The read-only `screened_alpha` property returns a copy from the
-last successful call and is empty before the first one. For an interaction
+last successful call and is empty before the first one. Concurrent Python
+calls on one model publish complete snapshots in completion order. For an interaction
 energy subtract the energies of the individual fragments at their frozen
 ratios. At large separation the interaction vanishes while each polyatomic
 fragment retains its internal dispersion.

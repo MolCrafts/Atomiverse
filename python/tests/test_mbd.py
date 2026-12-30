@@ -4,6 +4,9 @@ OHH atoms and ratios from the molecular-ts dimer at b8e7e3a61c, PySCF
 2.15.1 RHF/STO-3G level 3 and HORTON 2.3.5. Coordinates in Bohr.
 """
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 import atomiverse as atv
 import molpy
 import numpy as np
@@ -157,3 +160,21 @@ def test_unstable_hamiltonian():
     # libMBD 0.16.0 finds three negative eigenvalues at half scale, beta=0.05.
     with pytest.raises(RuntimeError, match="unstable coupled mode"):
         atv.scf.MBD(beta=0.05).calc_energy(_water(0.5 * _OHH, _VOLUME))
+
+
+def test_concurrent_snapshot():
+    method = atv.scf.MBD()
+    start = Barrier(2)
+
+    def evaluate(order):
+        frame = _water(_OHH, _VOLUME, order)
+        start.wait()
+        energy = method.calc_energy(frame)
+        return energy, method.screened_alpha
+
+    orders = [[0, 1, 2], [2, 0, 1]]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for energy, snapshot in pool.map(evaluate, orders):
+            assert energy == pytest.approx(-0.00020826906952864377, abs=1e-8, rel=0)
+            # Another call may have finished before this reader acquired the GIL.
+            assert any(np.allclose(snapshot, np.array(_ALPHA)[order], rtol=1e-6, atol=0) for order in orders)
