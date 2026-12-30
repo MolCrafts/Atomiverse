@@ -206,7 +206,7 @@ sampling.ti-window-records,cpu,"50653 atoms, 12 windows x 8 LJSoft snapshots, cu
 pw.paw,cpu,"16 displaced diamond Si, PBE PAW, Gamma, 32 bands, 20/180 Ry, 64^3 FFT",1,AMD EPYC 9655 96-Core Processor,12.6504,Quantum ESPRESSO 7.6,17.2795,1.37,a96aa07d5,2026-12-29
 scf.local-cc,cpu,"4 waters, STO-3G, projected RCCSD at 1e-5",1,AMD EPYC 9655 96-Core Processor,0.141337,PySCF 2.15.1,0.39374,2.79,0adad8264,2026-12-29
 gpw.gapw-augmentation,cpu,"16384 waters (256 periodic images of 64), frozen DZVP-ALL",1,AMD EPYC 9655 96-Core Processor,0.149262,CP2K 2026.2,18.0757,121.10,3ca844f83,2026-12-29
-gpw.gapw-rks,cpu,"27 waters (81 atoms), Gamma GAPW PBE DZVP-ALL, 600/60 Ry, SCF 1e-8",8,AMD EPYC 9655 96-Core Processor,14.0787,CP2K 2026.2,73.3263,5.21,ab7ecc12e,2026-12-30
+gpw.gapw-rks,cpu,"27 waters (81 atoms), Gamma GAPW PBE DZVP-ALL, 600/60 Ry, SCF 1e-8",8,AMD EPYC 9655 96-Core Processor,14.1144,CP2K 2026.2,73.6186,5.22,a1d18be72,2026-12-30
 gpw.rpa,cpu,"16 H atoms, 320 Ry, 192 transitions after PBE",16,AMD EPYC 9655 96-Core Processor,1.86773,CP2K 2026.2,42.855,22.94,88ba79695,2026-12-29
 scf.hf-guess,cpu,"Cl-(H2O)120, 2898 AOs, def2-SVP RHF MINAO seed",1,AMD EPYC 9655 96-Core Processor,0.88955,PySCF 2.15.1,7.8348,8.81,07467d5dc,2026-12-29
 scf.uhf-stability,cpu,"C15H17 doublet, 32 atoms, 169 Cartesian 6-31G AOs, three roots, SCF excluded",1,AMD EPYC 9655 96-Core Processor,10.9864,PySCF 2.15.1,94.9846,8.65,580dd6e7f,2026-12-29

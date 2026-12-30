@@ -6,8 +6,8 @@
 /// AMD EPYC 9655 96-Core Processor, eight threads, best of five after warm-up.
 /// OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 for both.
 /// Alternate atv_perf run --case gpw.gapw-rks-cpu --warmup 0
-/// --repeats 1 (14.0787 s) with CP2K 2026.2 cp2k.psmp -i matched.inp
-/// (73.3263 s), atomic guess, standard diagonalization, Broyden alpha 0.3.
+/// --repeats 1 (14.1144 s) with CP2K 2026.2 cp2k.psmp -i matched.inp
+/// (73.6186 s), atomic guess, standard diagonalization, Broyden alpha 0.3.
 #include "../core/perf.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/gpw/gapw_rks.h"
