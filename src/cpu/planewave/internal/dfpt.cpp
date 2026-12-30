@@ -592,6 +592,7 @@ std::vector<std::vector<int>> gamma_translations(const cpu::Box& box_bohr, const
 {
     const int atoms = static_cast<int>(ions.positions.size());
     std::vector<Vec3> sites;
+    sites.reserve(ions.positions.size());
     for (const auto& position : ions.positions)
         sites.push_back(box_bohr.to_fractional(position));
 
@@ -1183,8 +1184,10 @@ class FrozenGroundState
         box.set_cell(frame.box.cell() * static_cast<AccReal>(units::kAngstromInBohr));
         const Vec3 q = cartesian_q(box, q_frac);
         if (at_gamma && channels == 1 && ground.scf.converged)
+        {
             translations = gamma_translations(box, ground.setup->ions, modes(), cpu::xc::is_gga(method.xc()),
                                               ws.density().total, method.tol());
+        }
         // Δψ at q = 0 also stands for its time-reversed partner. At finite q
         // the partner is the separate perturbation −q.
         partner = q.norm_squared() < static_cast<AccReal>(1e-20) ? 2 : 1;
