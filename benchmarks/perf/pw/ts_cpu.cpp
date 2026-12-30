@@ -13,6 +13,11 @@ ATV_PERF_CASE(s, {"pw.si-ts-cpu",
     pw_si::measure_ts<ATV::cpu::pw::PW>(s, "pw.si-ts-cpu");
 }
 
+// Generate Si_compact.upf with write_compact_si(Path("Si_compact.upf")) from python/tests/test_pw_ts_ensembles.py.
+// OMP_NUM_THREADS=24 OPENBLAS_NUM_THREADS=1 atv_perf run --case pw.si-ts-kpoints-cpu --variant tetragonal
+//     --size 2 --warmup 0 --repeats 1. Alternate with Quantum ESPRESSO 7.6 (mpiexec -n 24 pw.x -ndiag 1,
+// one thread per rank). Discard one pair. Best of five on AMD EPYC 9655 for 32 Si, 64 bands, 72x72x96 FFT:
+// 48.7972 s for calc_energy and 53.4094 s for pw.x. One-minute load averages ranged from 140 to 227.
 ATV_PERF_CASE(s, {"pw.si-ts-kpoints-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
