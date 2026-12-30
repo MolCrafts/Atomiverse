@@ -4,6 +4,7 @@
 #include "local_partner.h"
 
 #include <algorithm>
+#include <span>
 #include <utility>
 
 namespace ATV::cpu::internal
@@ -11,7 +12,7 @@ namespace ATV::cpu::internal
 // Resolve the three partners of each j-owned tuple once per row revision.
 // Leave the cache unbound if any rank fails, even on a retry with the old Frame.
 inline void resolve_dihedrals(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types,
-                              const char* style)
+                              const char* style, std::span<const std::size_t> offsets = {})
 {
     if (!cache.stale(ctx))
     {
@@ -43,7 +44,7 @@ inline void resolve_dihedrals(const LaunchContext& ctx, md::BondedTupleCache& ca
         for (int m = 0; m < count[j]; ++m)
         {
             const int t = type(j, m);
-            if (t < 0 || static_cast<std::size_t>(t) >= types)
+            if (t < 0 || static_cast<std::size_t>(t) >= types || (!offsets.empty() && offsets[t] == offsets[t + 1]))
             {
                 issue = "supply coefficients for every zero-based dihedral type";
                 break;
