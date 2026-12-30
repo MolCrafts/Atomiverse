@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/scf/orbital_projection.h"
 
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/basis_lookup.h"
@@ -21,8 +22,9 @@ ShellList projection_shells(const Frame& frame, BasisSet basis)
 {
     if (frame.nlocal() == 0)
         throw std::invalid_argument("OrbitalProjection needs at least one atom per Frame");
-    AtomList atoms =
-        units::needs_conversion(frame, "electronic") ? AtomList(units::convert(frame, "electronic")) : AtomList(frame);
+    Frame whole = units::needs_conversion(frame, "electronic") ? units::convert(frame, "electronic") : Frame(frame);
+    const cpu::internal::OpenPositions open(whole);
+    AtomList atoms{whole};
     for (const auto& atom : atoms.atoms)
     {
         for (const double r : atom.pos)

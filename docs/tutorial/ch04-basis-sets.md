@@ -318,7 +318,9 @@ phase.
 To express orbitals at a new geometry or in a different basis, supply two
 molecular Frames in the same laboratory axes. Each Frame supplies its own
 length units (Å for `electronic`), atomic numbers and atom order. The centers
-can differ in number. There is no alignment, atom matching or periodic sum.
+can differ in number. As in molecular SCF, each Frame's image flags
+(`ix`, `iy`, `iz`) unwrap its centers without changing the input.
+There is no alignment, atom matching or periodic sum.
 
 ```python
 import atomiverse as atv
@@ -377,7 +379,10 @@ columns with per-spin occupation above one half. RHF returns one matrix.
 UHF returns an alpha/beta pair, including an empty channel when applicable,
 and converts normalized STO-3G orbitals to the raw contraction convention.
 Pass the pair directly to `project` for a list of two result triples.
-Both blocks share the same metric factorization.
+Both blocks share the same metric factorization. For a ghost center,
+call `mf.set_ghost_atoms([1])` before the RHF or UHF solve to keep the
+second atom's basis functions while excluding its charge and electrons.
+Keep its original atomic number in the Frame for projection.
 
 ## Cartesian and spherical shells
 

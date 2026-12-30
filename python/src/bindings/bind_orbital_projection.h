@@ -42,9 +42,9 @@ void bind_orbital_projection(nb::module_& m, nb::class_<R, ATV::cpu::DriverNode>
         "Owned alpha and beta AO by occupied matrices after converged UHF, in projection coordinates (occupation > "
         "0.5).");
 
-    nb::class_<OrbitalProjection>(
-        m, "OrbitalProjection",
-        "Least-squares transfer in common laboratory axes. Frame positions use their declared units.")
+    nb::class_<OrbitalProjection>(m, "OrbitalProjection",
+                                  "Least-squares transfer in common laboratory axes. Each Frame supplies its units and "
+                                  "image flags for unwrapping.")
         .def(
             "__init__",
             [](OrbitalProjection* self, const std::string& source, const std::string& target, double threshold) {

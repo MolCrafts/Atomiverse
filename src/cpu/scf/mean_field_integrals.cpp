@@ -120,6 +120,14 @@ internal::IntegralView MeanFieldMethod<D>::rebuild_integrals_(const Frame& frame
     ints_solvent_radii_scale_ = fill.solvent_radii_scale;
     ints_solvent_x_ = fill.solvent_x;
     ints_solvent_model_ = fill.solvent_model;
+    if constexpr (std::is_same_v<D, UHF>)
+    {
+        if (basis_ == BasisSet::STO3G)
+        {
+            const int* z = frame.span(kAtom_atomic_number);
+            static_cast<UHF*>(this)->sto3g_basis_z_.assign(z, z + frame.nlocal());
+        }
+    }
     ints_atoms_ = std::move(fill.atoms);
     ints_shell_data_ = std::move(fill.shell_data);
     ints_shell_atom_ = std::move(fill.shell_atom);

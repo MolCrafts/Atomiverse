@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import atomiverse as atv
+import molpy
 import numpy as np
 import pytest
 from _domains import needs
@@ -77,6 +78,39 @@ def test_occupied_coefficients_spin_blocks_use_raw_sto3g_coordinates(spins):
     np.testing.assert_allclose(a[0], alpha, atol=1e-13, rtol=0)
     assert a[1:] == (1, 1) and b[1:] == (1, 0)
     assert b[0].shape == beta.shape
+
+
+@pytest.mark.parametrize("source_wrapped,target_wrapped", [(True, False), (False, True), (True, True)])
+def test_project_restores_molecular_centers_from_images(source_wrapped, target_wrapped):
+    whole = _make_frame([1, 1], [1, 1], [(9.7, 0, 0), (10.4, 0, 0)])
+    wrapped = _make_frame([1, 1], [1, 1], [(9.7, 0, 0), (0.4, 0, 0)])
+    wrapped.box = molpy.Box.cube(10.0)
+    for axis in "xyz":
+        wrapped["atoms"].insert("i" + axis, np.array([0, int(axis == "x")], np.int32))
+    source = wrapped if source_wrapped else whole
+    target = wrapped if target_wrapped else whole
+    transfer = atv.scf.OrbitalProjection("STO-3G", "STO-3G")
+    metric = transfer.cross_overlap(whole, whole)
+    np.testing.assert_allclose(transfer.cross_overlap(source, target), metric, atol=1e-13, rtol=0)
+    # Identical full-rank AO spaces map each basis vector to itself.
+    y, rank, columns = transfer.project(source, target, np.eye(2))
+    np.testing.assert_allclose(y, np.eye(2), atol=1e-13, rtol=0)
+    assert (rank, columns) == (2, 2)
+    np.testing.assert_array_equal(wrapped["atoms"]["x"], [9.7, 0.4])
+    np.testing.assert_array_equal(wrapped["atoms"]["ix"], [0, 1])
+
+
+def test_occupied_coefficients_include_ghost_basis_in_raw_metric():
+    pair = _make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (0, 0, 0.74)])
+    uhf = atv.scf.UHF("STO-3G", 1, 0)
+    uhf.set_ghost_atoms([1])
+    uhf.calc_energy(pair)
+    assert uhf.converged()
+    alpha, beta = uhf.occupied_coefficients()
+    assert alpha.shape == (2, 1) and beta.shape == (2, 0)
+    metric = atv.scf.OrbitalProjection("STO-3G", "STO-3G").cross_overlap(pair, pair)
+    # A single occupied spin orbital carries one electron, including its ghost-center amplitude.
+    np.testing.assert_allclose(alpha.T @ metric @ alpha, [[1.0]], atol=1e-13, rtol=0)
 
 
 def test_project_preserves_dependent_and_zero_columns_at_coincident_centers():

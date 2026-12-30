@@ -3,6 +3,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "atomiverse/cpu/scf/delta_scf.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
@@ -73,6 +74,12 @@ class UHF : public MeanFieldMethod<UHF>
     /// @throws std::runtime_error when either SCF does not converge.
     DeltaScfResult delta_scf(Frame& frame, int from, int to, MomStyle style = MomStyle::IMOM,
                              const SCFInitialGuess* guess = nullptr);
+
+  private:
+    friend class MeanFieldMethod<UHF>;
+    // Nuclear charges lose the element of a ghost. Keep the basis elements
+    // of the solved geometry for conversion to raw STO-3G contractions.
+    std::vector<int> sto3g_basis_z_;
 };
 
 } // namespace ATV::cpu::scf

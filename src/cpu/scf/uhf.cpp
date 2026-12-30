@@ -46,6 +46,7 @@ RealMatrix UHF::occupied_coefficients(SlaterDeterminant::Spin spin) const
         // coefficient of chi_i is C_i / sqrt(<chi_i|chi_i>).
         AtomList atoms;
         atoms.atoms = ints_atoms_;
+        atoms.basis_z = sto3g_basis_z_;
         const ShellList raw(atoms, basis_);
         for (size_t i = 0; i < raw.shells.size(); ++i)
         {

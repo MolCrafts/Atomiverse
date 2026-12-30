@@ -501,6 +501,16 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF> || std::is_same_v<Method, ATV::cpu::scf::UHF>)
     {
         bind_density_fitting(cls);
+        cls.def_prop_ro(
+               "ghost_atoms", [](const Handle& self) { return self.method.ghost_atoms(); },
+               "Zero-based indices of the atoms that carry only basis functions, as a copy.")
+            .def(
+                "set_ghost_atoms",
+                [](Handle& self, std::vector<int> indices) {
+                    self.completed = false;
+                    self.method.set_ghost_atoms(std::move(indices));
+                },
+                nb::arg("indices"), "Keep only the basis functions of these atoms (zero-based indices).");
         cls.def("initial_density", &Handle::initial_density, nb::arg("frame"), nb::kw_only(),
                 nb::arg("with_overlap") = false,
                 "Return the owned cold-start AO density (RHF) or (alpha, beta) densities (UHF). "
@@ -985,16 +995,6 @@ void bind_scf(nb::module_& m)
     rhf.def_prop_ro(
         "x2c", [](const MethodHandle<RHF>& self) { return self.method.x2c(); },
         "Whether the core Hamiltonian uses spin-free X2C-1e.");
-    rhf.def_prop_ro(
-           "ghost_atoms", [](const MethodHandle<RHF>& self) { return self.method.ghost_atoms(); },
-           "Zero-based indices of the atoms that carry only basis functions, as a copy.")
-        .def(
-            "set_ghost_atoms",
-            [](MethodHandle<RHF>& self, std::vector<int> indices) {
-                self.completed = false;
-                self.method.set_ghost_atoms(std::move(indices));
-            },
-            nb::arg("indices"), "Keep only the basis functions of these atoms (zero-based indices).");
 
     using ATV::cpu::scf::Counterpoise;
     using ATV::cpu::scf::CounterpoiseResult;
