@@ -9,6 +9,8 @@ namespace ATV::cpu
 {
 /// @brief For each (A,B,C,D), add K2 d² + K4 d⁴ for A's distance d to plane BCD.
 /// B, C and D must span a finite plane after minimum imaging relative to B.
+/// In a spatially decomposed run, an invalid plane or nonfinite energy on
+/// any rank raises std::runtime_error on every rank before energy and virial are added.
 class ImproperDistance final : public Improper
 {
   public:

@@ -160,7 +160,13 @@ void ImproperDistance::compute(const LaunchContext& ctx)
         }
         pass.store(chunk, energy, virial);
     });
-    if (pass.extra() != 0 || !std::isfinite(pass.energy()))
+    int invalid = pass.extra() != 0 || !std::isfinite(pass.energy());
+#ifdef ATV_HAS_MPI
+    // Ranks without local tuples must also reject a plane that failed elsewhere.
+    if (multi_rank_dd(ctx.runtime))
+        MPI_Allreduce(MPI_IN_PLACE, &invalid, 1, MPI_INT, MPI_MAX, ctx.runtime.md.dd->cart_comm);
+#endif
+    if (invalid)
         throw std::runtime_error("ImproperDistance: supply finite coordinates and a noncollinear B,C,D plane");
     f.meta.get(kEnergy) += pass.energy();
     f.meta.get(kEnergyImproper) += pass.energy();
