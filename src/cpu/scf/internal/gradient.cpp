@@ -527,9 +527,10 @@ namespace internal
 {
 
 ScfGradient::ScfGradient(MeanFieldType method, SpinType spin, xc::XCType xc_type, GridLevel grid_level, int n_radial,
-                         int n_angular, std::optional<D4> dispersion, const ATV::electronic::XcFunctional* functional)
+                         int n_angular, std::optional<D4> dispersion, const ATV::electronic::XcFunctional* functional,
+                         std::optional<double> exact_exchange)
     : method_(method), spin_(spin), xc_type_(xc_type), functional_(functional), grid_level_(grid_level),
-      n_radial_(n_radial), n_angular_(n_angular), dispersion_(dispersion)
+      n_radial_(n_radial), n_angular_(n_angular), dispersion_(dispersion), exact_exchange_(exact_exchange)
 {
 }
 
@@ -600,9 +601,9 @@ GradientResult ScfGradient::compute(const Frame& frame, const internal::Integral
         // wrong for ROHF and likewise wrong for ROKS), and O_a/O_b are the
         // occupied-α / doubly-occupied MO projectors. Rebuild spin Focks
         // here: HF for ROHF, KS (J + Vxc_σ ± hybrid K) for ROKS.
-        // hybrid_alpha_override = -1 → method default exchange fraction.
         HamiltonianBuilder hb;
-        hb.prepare(integrals, /*is_hf=*/!is_ks, xc_type_, -1.0, grid_level_, n_radial_, n_angular_,
+        hb.prepare(integrals, /*is_hf=*/!is_ks, xc_type_, exact_exchange_.value_or(-1.0), grid_level_, n_radial_,
+                   n_angular_,
                    /*fixed_grid=*/nullptr);
         const FockResult fock = hb.step(integrals, /*restricted=*/false, Pa, Pb, functional_);
         // Occupied-MO projector O = Σ_{i<nocc} c_i c_iᵀ (C_a is the shared
@@ -636,8 +637,8 @@ GradientResult ScfGradient::compute(const Frame& frame, const internal::Integral
 
 GradientResult ScfGradient::compute_at_density(const Frame& frame, const internal::IntegralView& integrals,
                                                const RealMatrix& C_occ_alpha, const RealMatrix& F_alpha,
-                                               const RealMatrix& C_occ_beta, const RealMatrix& F_beta,
-                                               double e_ha) const
+                                               const RealMatrix& C_occ_beta, const RealMatrix& F_beta, double e_ha,
+                                               const xt::xtensor<double, 2>* fitted) const
 {
     const int n = integrals.n_basis;
     const bool restricted = (spin_ == SpinType::Restricted);
@@ -723,7 +724,7 @@ GradientResult ScfGradient::compute_at_density(const Frame& frame, const interna
     }
 
     return assemble_(frame, integrals, P, Pa, Pb, W, e_ha,
-                     /*generalized_det=*/nullptr);
+                     /*generalized_det=*/nullptr, fitted);
 }
 
 xt::xtensor<double, 2> ScfGradient::xc_contribution(const internal::IntegralView& integrals,
@@ -954,7 +955,8 @@ void add_solvent_gradient(xt::xtensor<double, 2>& grad, const internal::Integral
 GradientResult ScfGradient::assemble_(const Frame& frame, const internal::IntegralView& integrals,
                                       const xt::xtensor<double, 2>& P, const xt::xtensor<double, 2>& Pa,
                                       const xt::xtensor<double, 2>& Pb, const xt::xtensor<double, 2>& W,
-                                      double e_scf_ha, const SlaterDeterminant* generalized_det) const
+                                      double e_scf_ha, const SlaterDeterminant* generalized_det,
+                                      const xt::xtensor<double, 2>* fitted) const
 {
     // Spherical-convention packs (def2 family) are supported: the derivative
     // integrals are sandwiched through the stored c2s in IntegralDerivPack, and
@@ -1028,13 +1030,18 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
     // needs P^{αβ}/P^{βα}, which the two spin densities do not carry.
     const auto t_two_e = LogClock::now();
     xt::xtensor<double, 2> grad_two_e = xt::zeros<double>({natm, 3});
-    if (generalized)
+    if (fitted)
+    {
+        grad_two_e = *fitted;
+    }
+    else if (generalized)
     {
         accumulate_two_electron_gradient(grad_two_e, integrals, P, *generalized_det, method_, spin_, xc_type_);
     }
     else
     {
-        accumulate_two_electron_gradient(grad_two_e, integrals, P, Pa, Pb, method_, spin_, xc_type_);
+        accumulate_two_electron_gradient(grad_two_e, integrals, P, Pa, Pb, method_, spin_, xc_type_, nullptr,
+                                         exact_exchange_);
     }
     grad += grad_two_e;
     const auto [two_e_max_abs, two_e_max_atom_norm] = gradient_metrics(grad_two_e);

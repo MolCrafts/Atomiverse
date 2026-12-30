@@ -160,6 +160,72 @@ quadratic storage per thread and cubic diagonalization cost. The orbital
 integral transform still uses the full reference. Selecting every pair
 uses the ordinary `solve` path.
 
+For a water doublet cation, reuse the geometry above with five alpha
+and four beta electrons. The oxygen 1s hole has two alpha and three beta
+virtual partners. The beta space includes the empty partner of the
+singly occupied alpha orbital.
+
+```python
+import atomiverse as atv
+
+ion = atv.scf.UKS("STO-3G", 5, 4, "LSDA", charge=1, max_iter=200)
+ion.set_init_guess("minao")
+ion.set_convergence(1e-11, 1e-9)
+ion.set_grid(99, 770)
+ion.calc_energy(frame)
+if not ion.converged():
+    raise RuntimeError("The water cation did not converge")
+td = atv.scf.TDDFT(ion)
+core = td.cvs(n_states=5, n_core=1)
+band = td.rew(n_states=5, min_ev=200, max_ev=800)
+np.testing.assert_allclose(core.energy_ev, band.energy_ev, rtol=0, atol=1e-8)
+print(core.energy_ev, core.oscillator_strength)
+```
+
+For `TDDFT<UKS>`, select the pairs independently in each spin and keep
+the complete ground-state densities in the LSDA kernel. Let \(P\) contain
+the selected columns of the identity, ordered by spin, occupied orbital
+and virtual orbital. The gap matrix \(D'=P^T D P\) is diagonal.
+With \(K'=P^T(J+F_{\rm xc})P\), the projected equations are
+
+\[
+ A'=D'+K',\qquad B'=K',\qquad
+ \sqrt{D'}(D'+2K')\sqrt{D'}z=\omega^2z .
+\]
+
+The mixed block \(P_\alpha^T K_{\alpha\beta}P_\beta\) couples the two
+spins. Both contribute to the same transition dipole with amplitudes
+\(X+Y=\sqrt{D'/\omega}\,z\). Diagonal gap scaling commutes with selection,
+so forming only the retained transition columns gives the projected
+spectrum. Filtering full-space roots would keep couplings to excluded pairs.
+The dense diagonalization costs \(O(m^3)\) for \(m\) retained pairs.
+
+### Isolated UKS forces
+
+For an isolated root \(I\), [`calc_forces(frame, state=I)`](../../user-guide/python.md#total-forces-on-an-excited-radical)
+returns \(-\nabla_R(E_{\rm UKS}+\omega_I)\). The calculation follows
+Furche and Ahlrichs, *J. Chem. Phys.* **117**, 7433 (2002). With orbital
+gaps \(D\) and \(H=A+B\), pure LSDA has \(A-B=D\). Diagonalizing
+\(D^{1/2} H D^{1/2}=U\Omega^2U^T\) gives both amplitudes, normalized
+so that \((X+Y)^T(X-Y)=1\) over both spins. The orbital adjoint for
+right hand side \(-b\) is \(-D^{1/2}U\Omega^{-2}U^TD^{1/2}b\).
+Applying these factors takes quadratic work in the number of singles
+after the cubic diagonalization.
+
+The XC derivative includes motion of the atom-centered grid and the
+Becke weights. The integrated energy density is \(e+v^Tr+t^T f t\),
+where \(r\) is the relaxed difference density, \(t\) the transition
+density and \(f\) the spin Hessian of \(e\). This requires third density
+derivatives of Slater exchange and VWN5 correlation.
+
+Use a direct, all-electron vacuum calculation with integer occupations,
+both spins occupied and at most 512 singles. Modified Hamiltonians,
+level shifts, noncanonical occupations, unstable modes and failed
+solves raise errors. Each adjacent root must be farther than
+\(10^{-7}\) Ha from the selected root. The spectrum alone may contain
+degeneracies. The index follows energy order at each geometry, so
+check state identity before following a root through a crossing.
+
 ### Shared limitations
 
 - Closed-shell RKS singlets and triplets include the adiabatic \(f^{xc}\) kernel.
@@ -179,8 +245,9 @@ uses the ordinary `solve` path.
   TDA requires a residual norm below 1e-9 Ha per root.
 - Custom functionals and VV10 throw. Range-separated hybrids throw except
   CAM-B3LYP with `TDA`. UKS and spin-flip response are dense-only.
-- Analytic CIS/TDA forces and NACs live on `TDA<RHF>`; no analytic gradients/NACs
-  for the hybrid, UKS or spin-flip response paths here.
+- Analytic CIS forces and derivative couplings use `TDA<RHF>`.
+  Full LSDA response has the [isolated-root force](#isolated-uks-forces).
+  Hybrid and spin-flip response do not provide these derivatives.
 - See the [excited-state roadmap](../../roadmap/excited-states.md) for backend coverage.
 
 ### References

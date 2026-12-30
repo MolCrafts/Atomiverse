@@ -144,14 +144,15 @@ struct IntegralWorkspace
     ///   - Correlated methods and FCI
     ///   - Tests that verify ERI values directly
     ///
-    /// When `ecp` names a supported family ("def2-ECP"), atoms present in
+    /// When `ecp` names a supported family, atoms present in
     /// that table switch to the valence-only description: nuclear attraction
     /// and nuclear repulsion use Z_val = Z − n_core, `n_electrons` drops by
     /// n_core per atom, and the semi-local ECP matrix U is added into the
     /// nuclear-attraction block of Hcore (before any spherical sandwich).
     /// Atoms absent from the table stay all-electron (def2 convention:
-    /// Z ≤ 36). S/T/ERI are untouched by the ECP. Def2TZVPPD selects
-    /// def2-ECP by default; other orbital bases default to all-electron.
+    /// Z ≤ 36). S/T/ERI are untouched by the ECP. MINIX, Def2MSVP and both
+    /// Def2TZVPPD variants select def2-ECP. Def2mTZVP also includes
+    /// Stuttgart RSC small cores on Ce–Yb and Th–Lr.
     ///
     /// @param frame       CPU Frame with atom positions and types (atoms.atomic_number = Z).
     /// @param basis       Which basis set to resolve (STO3G, 6-31G, ...).

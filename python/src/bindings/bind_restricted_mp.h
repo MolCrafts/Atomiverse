@@ -1,6 +1,7 @@
 /// @brief Shared Python bindings for MP methods.
 #pragma once
 
+#include "force_array.h"
 #include "reference_run.h"
 
 template <class Solver, class Reference, void (*Check)() = nullptr>
@@ -11,6 +12,15 @@ void bind_restricted_mp(nb::module_& m, const char* name, const char* descriptio
     if constexpr (requires(Solver& solver) { solver.set_semicanonical(true); })
     {
         method
+            .def(
+                "calc_forces",
+                [](Method& self, const nb::object& frame) {
+                    const auto result = self.invoke(frame, [&](auto& work) { return self.solver.calc_forces(work); });
+                    return to_force_array({result.forces.data(), result.forces.size()});
+                },
+                nb::arg("frame"),
+                "Return unscaled diagonal ROMP2 forces in eV/Å by central differences at ±1e-4 Bohr. "
+                "Write forces and total energy in Frame units.")
             .def(
                 "set_semicanonical", [](Method& self, bool enabled) { self.solver.set_semicanonical(enabled); },
                 nb::arg("enabled"), "Rotate occupied and virtual spin orbitals and include unscaled singles.")
@@ -33,6 +43,17 @@ void bind_restricted_mp(nb::module_& m, const char* name, const char* descriptio
                 "os_scale", [](const Method& self) { return self.solver.os_scale(); }, "Opposite-spin coefficient.")
             .def_prop_ro(
                 "ss_scale", [](const Method& self) { return self.solver.ss_scale(); }, "Same-spin coefficient.");
+    }
+    if constexpr (requires(Solver& solver, ATV::cpu::Frame& work) { solver.calc_density(work, 1); })
+    {
+        method.def(
+            "calc_density",
+            [](Method& self, const nb::object& frame, int order) {
+                return self.invoke(frame, [&](auto& work) { return self.solver.calc_density(work, order); });
+            },
+            nb::arg("frame"), nb::arg("order") = 1,
+            "Run molecular all-electron HF and canonical MP2. Return energies and unrelaxed AO densities. "
+            "Order 2 includes dense (pq|rs) pair blocks, 8 n_AO^4 bytes each. No RI, MOM or spin scaling.");
     }
     method.def(nb::init<Reference&>(), nb::arg(reference), nb::keep_alive<1, 2>())
         .def(

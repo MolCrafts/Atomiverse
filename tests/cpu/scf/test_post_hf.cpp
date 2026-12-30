@@ -1,6 +1,6 @@
 /// @file tests/cpu/scf/test_post_hf.cpp
 /// @brief Unit tests of the post-Hartree–Fock products of cpu/scf/post_hf.h:
-///        `MP2`, `CASSCF`, `CCSD` and `CC2`.
+///        `MP2`, `FCI`, `CASCI`, `CASSCF`, `CCSD` and `CC2`.
 ///
 /// Driver shape and argument handling only: what the constructors store and
 /// reject, the plan each
@@ -42,6 +42,48 @@ using Cc2 = cpu::scf::CC2<cpu::scf::RHF>;
 
 // ── MP2 ───────────────────────────────────────────────────────────────────
 
+TEST(MP2, CalcDensityRefusesPeriodicReferencesBeforeSolving)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    rhf.set_periodic(true);
+    cpu::Frame frame;
+    cpu::scf::MP2 mp2(rhf);
+    EXPECT_THROW(mp2.calc_density(frame), std::invalid_argument);
+}
+
+TEST(MP2, CalcForcesRefusesUnsupportedRomp2BeforeSolving)
+{
+    cpu::scf::ROHF ref{cpu::scf::BasisSet::STO3G, 5, 4};
+    cpu::Frame frame;
+    cpu::scf::MP2 mp2(ref);
+    const auto expect_refused = [&](const char* reason) {
+        try
+        {
+            mp2.calc_forces(frame);
+            FAIL() << "Expected ROMP2 forces to reject " << reason;
+        }
+        catch (const std::invalid_argument& error)
+        {
+            EXPECT_NE(std::string(error.what()).find(reason), std::string::npos) << error.what();
+        }
+    };
+
+    mp2.set_semicanonical(true);
+    expect_refused("set_semicanonical(false)");
+    mp2.set_semicanonical(false);
+    mp2.set_frozen(1);
+    expect_refused("frozen-core MP2 gradients");
+    mp2.set_frozen(0);
+    mp2.set_spin_scaling(1.2, 1.0 / 3);
+    expect_refused("spin-component-scaled MP2 gradients");
+    mp2.set_spin_scaling(1, 1);
+    ref.set_density_fitting(cpu::scf::RI::JK);
+    expect_refused("RI-MP2 gradients");
+    ref.set_density_fitting(cpu::scf::RI::None);
+    ref.set_predictor();
+    expect_refused("density predictor");
+}
+
 TEST(MP2, RunPropagatesRefusalOfReferenceRun)
 {
     // Public wrapper configures CP; standalone reference run refuses it before
@@ -51,6 +93,28 @@ TEST(MP2, RunPropagatesRefusalOfReferenceRun)
     cpu::scf::MP2<cpu::scf::RHF> mp2(method);
     cpu::Frame frame;
     EXPECT_THROW(mp2.calc_energy(frame), std::logic_error);
+}
+
+TEST(FCI, SetNStatesValidatesBeforeChangingCount)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    cpu::scf::FCI ci{rhf};
+    EXPECT_EQ(ci.n_states(), 1);
+    ci.set_n_states(3);
+    EXPECT_THROW(ci.set_n_states(0), std::invalid_argument);
+    EXPECT_THROW(ci.set_n_states(2001), std::invalid_argument);
+    EXPECT_EQ(ci.n_states(), 3);
+}
+
+TEST(CASCI, SetNStatesValidatesBeforeChangingCount)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    cpu::scf::CASCI ci{rhf};
+    EXPECT_EQ(ci.n_states(), 1);
+    ci.set_n_states(3);
+    EXPECT_THROW(ci.set_n_states(0), std::invalid_argument);
+    EXPECT_THROW(ci.set_n_states(2001), std::invalid_argument);
+    EXPECT_EQ(ci.n_states(), 3);
 }
 
 // ── CASSCF ────────────────────────────────────────────────────────────────
@@ -121,6 +185,23 @@ TEST(CASSCF, CalcForcesRejectsOpenShellBeforeScf)
     cpu::scf::CASSCF method{ref, 2, 1};
     cpu::Frame frame;
     EXPECT_THROW(method.calc_forces(frame), std::invalid_argument);
+    EXPECT_FALSE(ref.has_result());
+}
+
+TEST(NEVPT2, CalcEnergyRejectsOpenShellBeforeScf)
+{
+    cpu::scf::ROHF ref{cpu::scf::BasisSet::STO3G, 2, 1};
+    cpu::scf::NEVPT2 method{ref};
+    cpu::Frame frame;
+    try
+    {
+        method.calc_energy(frame, 2, 1);
+        FAIL() << "NEVPT2 must reject an open-shell reference before SCF";
+    }
+    catch (const std::invalid_argument& e)
+    {
+        EXPECT_NE(std::string(e.what()).find("closed-shell RHF"), std::string::npos);
+    }
     EXPECT_FALSE(ref.has_result());
 }
 

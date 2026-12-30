@@ -236,3 +236,88 @@ TEST(QmmmOniom, AsNeighborConsumerRequestsHalfList)
     EXPECT_EQ(oniom.neighbor_cutoff(), 6);
     EXPECT_EQ(oniom.neighbor_list_mode(), cpu::NeighborListMode::Half);
 }
+
+TEST(QmmmOniom, LaunchReconstructsBothCappedLayersForEnergyOnly)
+{
+    // Chain at x = 1, 0, -1, -2. Change the inner host across a face
+    // between preparation and evaluation, within the skin of the list.
+    struct Probe : cpu::QmEvaluator
+    {
+        explicit Probe(int count) : real(count) {}
+        int real;
+        [[nodiscard]] std::string qm_evaluator_name() const override { return "geometry"; }
+        void check(const cpu::Frame& frame, double shift) const
+        {
+            ASSERT_EQ(frame.nlocal(), real + 1);
+            const auto x = frame.span(kAtom_x);
+            for (int i = 0; i < real; ++i)
+                EXPECT_DOUBLE_EQ(x[i], 1. - i + (i == 1 ? shift : 0.));
+            const double q = 2. - real + (real == 2 ? shift : 0.);
+            EXPECT_DOUBLE_EQ(x[real], .75 * q + .25 * (1. - real));
+        }
+        void prepare(const cpu::BuildContext& ctx) override { check(ctx.frame, 0.); }
+        void evaluate(const cpu::LaunchContext& ctx) override
+        {
+            check(ctx.frame, -.015625);
+            EXPECT_FALSE(ctx.forces_requested);
+            ctx.frame.meta.get(kEnergy) = real;
+        }
+    };
+    for (bool periodic : {false, true})
+    {
+        Probe high(2);
+        Probe model(2);
+        Probe intermediate(3);
+        cpu::Frame f(4);
+        if (periodic)
+            f.box = cpu::Box::cubic(16);
+        for (auto key : {cpu::kAtomQm, cpu::kAtomQmIntermediate})
+        {
+            f.block("atoms").insert(key.key,
+                                    cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
+        }
+        for (int i = 0; i < 4; ++i)
+        {
+            f.span(kAtom_tag)[i] = i + 1;
+            f.span(kAtom_x)[i] = 1 - i + (periodic && i > 1 ? 16 : 0);
+            f.span(kAtom_atomic_number)[i] = f.span(kAtom_type)[i] = 1;
+            f.span(cpu::kAtomQm)[i] = static_cast<int>(i < 2);
+            f.span(cpu::kAtomQmIntermediate)[i] = static_cast<int>(i < 3);
+        }
+        f.rebuild_tag_index(0, 4);
+        f.add_bond(2, 3, 1);
+        f.add_bond(3, 4, 1);
+        test::ListedFrame fixture(f, 5);
+        auto& ctx = fixture.context;
+        cpu::QmmmOniom term{{{1, 1, 0, 1}}, 5};
+        term.set_link_scale(.25);
+        term.set_evaluator_ref(high);
+        term.set_middle_evaluators_ref(intermediate, model);
+        term.build({ctx, f});
+        f.span(kAtom_x)[1] = periodic ? 15.984375 : -.015625;
+        term.launch({ctx, f, 0, 0, false});
+        EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 3.);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_x)[1], periodic ? 15.984375 : -.015625);
+        EXPECT_EQ(f.span(kAtom_fx)[1], 0);
+    }
+}
+
+TEST(QmmmOniom, BuildRejectsZeroMinimumImageLink)
+{
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(16);
+    f.block("atoms").insert("qm", cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
+    for (int i = 0; i < 2; ++i)
+    {
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_x)[i] = 16 * i;
+        f.span(kAtom_atomic_number)[i] = f.span(kAtom_type)[i] = 1;
+        f.span(cpu::kAtomQm)[i] = static_cast<int>(i == 0);
+    }
+    f.rebuild_tag_index(0, 2);
+    f.add_bond(1, 2, 1);
+    cpu::Context ctx;
+    cpu::QmmmOniom term{{{1, 1, 0, 1}}, 5};
+    term.set_evaluator(cpu::semiempirical::DFTB2{cpu::semiempirical::DftbSkSet::MioSketch});
+    EXPECT_THROW(term.build({ctx, f}), std::invalid_argument);
+}

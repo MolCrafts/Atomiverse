@@ -2,6 +2,7 @@
 #include "atomiverse/core/dispersion/internal/xdm.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/scf/basis_data/xdm_neutral.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
 #include <algorithm>
@@ -55,23 +56,19 @@ void panels(const native::Shell& s, const Vec& point, double max_c, double* out)
     }
 }
 
-double neutral(const XDM::Reference& ref, double scale, double r)
-{
-    const auto n = ref.spline.size();
-    const double q = r / (r + scale);
-    const auto i = std::min(n - 1, static_cast<std::size_t>(q * n));
-    const double u = q - static_cast<double>(i) / n;
-    const auto& c = ref.spline[i];
-    return std::abs(c[0] + u * (c[1] + u * (c[2] + u * c[3]))) / (r * r);
-}
-
 constexpr int angular = std::size(lebedev::grid_194);
 } // namespace
 
-XDM::XDM(BasisSet basis, double a1, double a2, std::vector<Reference> references)
-    : basis_(basis), a1_(a1), a2_(a2), references_(std::move(references))
+XDM::XDM(BasisSet basis, double a1, double a2) : basis_(basis), a1_(a1), a2_(a2), references_(internal::xdm_neutral())
 {
-    internal::validate_xdm(basis, a1, a2, references_);
+    internal::validate_xdm(basis, a1, a2, *references_);
+}
+
+XDM::XDM(BasisSet basis, double a1, double a2, std::vector<Reference> references)
+    : basis_(basis), a1_(a1), a2_(a2),
+      references_(std::make_shared<const std::vector<Reference>>(std::move(references)))
+{
+    internal::validate_xdm(basis, a1, a2, *references_);
 }
 
 void internal::validate_xdm(BasisSet basis, double a1, double a2, std::span<const XDM::Reference> references)
@@ -81,6 +78,13 @@ void internal::validate_xdm(BasisSet basis, double a1, double a2, std::span<cons
         throw std::invalid_argument("XDM requires STO-3G, finite a1 >= 0, a2 > "
                                     "0 and neutral atom data");
     }
+    validate_references(references);
+}
+
+void internal::validate_references(std::span<const XDM::Reference> references)
+{
+    if (references.empty())
+        throw std::invalid_argument("XDM requires neutral references");
     for (const auto& ref : references)
     {
         if ((ref.z != 1 && ref.z != 8) || ref.spline.empty() || !(ref.volume > 0 && ref.alpha > 0) ||
@@ -103,7 +107,29 @@ void internal::validate_xdm(BasisSet basis, double a1, double a2, std::span<cons
 
 XDM::Pair XDM::pair(std::size_t i, std::size_t j) const
 {
+    // Use the lower triangle as in pair_energy_ so reversed queries round identically.
+    if (i < j)
+        std::swap(i, j);
     return math::xdm_pair<Pair>(atoms_.at(i), atoms_.at(j), a1_, a2_);
+}
+
+std::vector<const XDM::Reference*> internal::xdm_references(std::span<const native::Atom> centers,
+                                                            std::span<const XDM::Reference> references)
+{
+    std::vector<const XDM::Reference*> refs;
+    for (const auto& a : centers)
+    {
+        const auto it = std::ranges::find_if(references, [&](const auto& ref) { return ref.z == a.Z; });
+        if (it == references.end())
+            throw std::invalid_argument("XDM missing neutral reference for Z=" + std::to_string(a.Z));
+        refs.push_back(&*it);
+        for (double v : a.pos)
+        {
+            if (!std::isfinite(v))
+                throw std::invalid_argument("XDM nonfinite position");
+        }
+    }
+    return refs;
 }
 
 internal::XDMInput::XDMInput(const Frame& frame, const SlaterDeterminant& det, BasisSet basis,
@@ -116,20 +142,7 @@ internal::XDMInput::XDMInput(const Frame& frame, const SlaterDeterminant& det, B
                                     "and restricted determinant");
     }
     mol = AtomList(frame);
-    const auto& centers = mol.atoms;
-    for (int i = 0; i < n; ++i)
-    {
-        const auto& a = centers[i];
-        const auto it = std::ranges::find_if(references, [&](const auto& ref) { return ref.z == a.Z; });
-        if (it == references.end())
-            throw std::invalid_argument("XDM missing neutral reference for Z=" + std::to_string(a.Z));
-        refs.push_back(&*it);
-        for (double v : a.pos)
-        {
-            if (!std::isfinite(v))
-                throw std::invalid_argument("XDM nonfinite position");
-        }
-    }
+    refs = xdm_references(mol.atoms, references);
     shells = ShellList(mol, basis);
     const int nao = shells.n_basis;
     constexpr auto spin = SlaterDeterminant::Spin::alpha;
@@ -151,12 +164,9 @@ internal::XDMInput::XDMInput(const Frame& frame, const SlaterDeterminant& det, B
     if (col != no)
         throw std::invalid_argument("XDM occupied count mismatch");
 }
-internal::XDMQuadrature::XDMQuadrature(const XDMInput& input, const SlaterDeterminant& det)
+internal::XDMQuadrature::XDMQuadrature(std::span<const native::Atom> centers)
 {
-    const auto& [mol, shells, refs, columns, no] = input;
-    const auto& centers = mol.atoms;
     const int n = static_cast<int>(centers.size());
-    const int nao = shells.n_basis;
     scale.resize(n);
     sep.resize(static_cast<std::size_t>(n) * n);
     for (int i = 0; i < n; ++i)
@@ -178,6 +188,12 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input, const SlaterDeterm
             nodes.push_back({i, r, 4 * std::numbers::pi * r * r * scale[i] / ((nr + 1) * (1 - q) * (1 - q))});
         }
     }
+}
+internal::XDMQuadrature::XDMQuadrature(const XDMInput& input, const SlaterDeterminant& det)
+    : XDMQuadrature(input.mol.atoms)
+{
+    const auto& [mol, shells, refs, columns, no] = input;
+    const int nao = shells.n_basis;
     occupied.resize(static_cast<std::size_t>(nao) * no);
     max_c.resize(nao);
     const auto& c = det.coefficients(SlaterDeterminant::Spin::alpha);
@@ -195,26 +211,33 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input, const SlaterDeterm
     det.validate(internal::IntegralWorkspace::overlap(shells));
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): one pass over the radial shells, their points and the atom pairs
 double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
 {
     // The same image of each atom as in the SCF that made the determinant.
     Frame whole(frame);
     const cpu::internal::OpenPositions open(whole);
-    const auto input = internal::XDMInput(whole, det, basis_, references_);
+    const auto input = internal::XDMInput(whole, det, basis_, *references_);
     const auto quadrature = internal::XDMQuadrature(input, det);
-    // Plain names: Apple clang cannot capture a structured binding in OpenMP.
-    const auto& shells = input.shells;
-    const auto& refs = input.refs;
-    const int no = input.no;
-    const auto& scale = quadrature.scale;
-    const auto& sep = quadrature.sep;
-    const auto& occupied = quadrature.occupied;
-    const auto& max_c = quadrature.max_c;
-    const auto& nodes = quadrature.nodes;
-    const auto& centers = input.mol.atoms;
-    const int n = frame.nlocal();
-    const int nao = shells.n_basis;
+    auto atoms = quadrature.integrate(
+        input.mol.atoms, input.refs, input.no, [&](std::span<const Vec> points, double* out, std::vector<double>&) {
+            for (int i = 0; i < input.shells.n_basis; ++i)
+            {
+                for (std::size_t g = 0; g < points.size(); ++g)
+                    panels(input.shells.shells[i], points[g], quadrature.max_c[i], out + 5 * (points.size() * i + g));
+            }
+            return std::span<const double>(quadrature.occupied);
+        });
+    return pair_energy_(std::move(atoms), input, quadrature);
+}
+
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): fused quadrature and partition reduction
+std::vector<XDM::Atom> internal::XDMQuadrature::integrate(std::span<const native::Atom> centers,
+                                                          std::span<const XDM::Reference* const> refs, int no,
+                                                          const Panel& panel) const
+{
+    using Atom = XDM::Atom;
+    const int n = static_cast<int>(centers.size());
+    const int nao = static_cast<int>(occupied.size() / no);
     // One radial shell per tile. Fixed tile ownership of sums makes the
     // final reduction independent of OpenMP scheduling and team size.
     // Bound partial moment storage independently of the number of shells.
@@ -224,6 +247,7 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
     {
         std::vector<double> ao(static_cast<std::size_t>(angular) * 5 * nao);
         std::vector<double> mo(static_cast<std::size_t>(angular) * 5 * no);
+        std::vector<double> scratch;
         std::vector<double> r(n);
         std::vector<double> partition(n);
         std::vector<double> density(n);
@@ -239,14 +263,13 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
                 {
                     const auto& p = lebedev::grid_194[g];
                     points[g] = {origin[0] + radius * p.x, origin[1] + radius * p.y, origin[2] + radius * p.z};
-                    for (int i = 0; i < nao; ++i)
-                    {
-                        panels(shells.shells[i], points[g], max_c[i],
-                               ao.data() + std::ptrdiff_t{5} * (i * angular + g));
-                    }
                 }
-                linalg::internal::gemm('N', 'T', no, 5 * angular, nao, 1, occupied.data(), no, ao.data(), 5 * angular,
-                                       0, mo.data(), no);
+                const auto coefficients = panel(points, ao.data(), scratch);
+                if (coefficients.empty())
+                    continue;
+                const int active = static_cast<int>(coefficients.size() / no);
+                linalg::internal::gemm('N', 'T', no, 5 * angular, active, 1, coefficients.data(), no, ao.data(),
+                                       5 * angular, 0, mo.data(), no);
                 for (int g = 0; g < angular; ++g)
                 {
                     const double* psi = mo.data() + std::ptrdiff_t{5} * g * no;
@@ -276,7 +299,7 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
                             at_nucleus = true;
                             break;
                         }
-                        density[i] = neutral(*refs[i], scale[i], r[i]);
+                        density[i] = internal::xdm_density(*refs[i], scale[i], r[i]);
                         total += density[i];
                         // Evaluate each pair once. Each lane owns a different
                         // partner and a partial product for the current center.
@@ -326,7 +349,15 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
         a.volume += p.volume;
         a.population += p.population;
     }
-    return pair_energy_(std::move(result), input, quadrature);
+    for (int i = 0; i < n; ++i)
+    {
+        auto& a = result[i];
+        a.alpha = a.volume * refs[i]->alpha / refs[i]->volume;
+        if (!(a.m1 > 0 && a.m2 > 0 && a.m3 > 0 && a.alpha > 0 && a.population > 0) ||
+            !std::isfinite(a.m1 + a.m2 + a.m3 + a.alpha + a.volume + a.population))
+            throw std::runtime_error("XDM invalid integrated atom or hole root");
+    }
+    return result;
 }
 
 double XDM::pair_energy_(std::vector<Atom> atoms, const internal::XDMInput& input,
@@ -339,9 +370,6 @@ double XDM::pair_energy_(std::vector<Atom> atoms, const internal::XDMInput& inpu
     for (std::size_t i = 0; i < n; ++i)
     {
         auto& a = atoms[i];
-        a.alpha = a.volume * input.refs[i]->alpha / input.refs[i]->volume;
-        if (!(a.m1 > 0 && a.m2 > 0 && a.m3 > 0 && a.alpha > 0) || !std::isfinite(a.m1 + a.m2 + a.m3 + a.alpha))
-            throw std::runtime_error("XDM invalid integrated atom or hole root");
         for (std::size_t j = 0; j < i; ++j)
         {
             const auto p = math::xdm_pair<Pair>(a, atoms[j], a1_, a2_);
