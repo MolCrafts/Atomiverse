@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <vector>
@@ -36,7 +37,8 @@ class Dftb2Filling
         std::ranges::copy(energies, energies_.data() + k * bands_);
     }
 
-    void fill(int pairs)
+    /// Return the chemical potential [eV] when the electron count sets one.
+    std::optional<double> fill(int pairs)
     {
         constexpr auto fd = ATV::electronic::Smearing::fermi_dirac;
         const double target = 2. * pairs;
@@ -97,9 +99,11 @@ class Dftb2Filling
         }
         entropy_ = static_cast<double>(entropy);
         band_ = static_cast<double>(band);
+        return saturated ? std::nullopt : std::optional{mu};
     }
 
     [[nodiscard]] const auto& points() const { return points_; }
+    [[nodiscard]] double width() const { return width_; }
     [[nodiscard]] int bands() const { return bands_; }
     [[nodiscard]] int active_columns(std::size_t k) const { return active_[k]; }
     // Traverse the contiguous dimension of the real Gamma and complex Bloch matrices.

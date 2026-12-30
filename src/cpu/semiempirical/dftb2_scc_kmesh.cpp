@@ -6,9 +6,13 @@
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 #include <vector>
+
+#include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/cpu/electronic/k_points.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
@@ -172,7 +176,8 @@ CplxMatrix overlap_factor_k(const CplxMatrix& S)
     return L;
 }
 
-std::pair<std::vector<double>, CplxMatrix> diagonalize_fock_k(CplxMatrix& H, const CplxMatrix& L)
+std::pair<std::vector<double>, CplxMatrix> diagonalize_fock_k(CplxMatrix& H, const CplxMatrix& L,
+                                                              CplxMatrix* orthogonal = nullptr)
 {
     // Reduce H in place to L⁻¹ H L⁻†. The upper triangle in Fortran
     // storage is the logical lower triangle read by eigh_hermitian.
@@ -186,6 +191,8 @@ std::pair<std::vector<double>, CplxMatrix> diagonalize_fock_k(CplxMatrix& H, con
     std::vector<double> eps;
     CplxMatrix C;
     linalg::eigh_hermitian(H, eps, C);
+    if (orthogonal)
+        *orthogonal = C;
     // Solve L† C = C' as Cᵀ U† = C'ᵀ.
     const Cplx one(1, 0);
     ztrsm_("R", "U", "C", "N", &n, &n, reinterpret_cast<const double*>(&one), reinterpret_cast<const double*>(L.data()),
@@ -205,6 +212,90 @@ void occupied_product_k(const CplxMatrix& L, const CplxMatrix& R, int n_occ, Cpl
     zgemm_("C", "N", &n, &n, &n_occ, reinterpret_cast<const double*>(&two), reinterpret_cast<const double*>(R.data()),
            &n, reinterpret_cast<const double*>(L.data()), &n, reinterpret_cast<const double*>(&zero),
            reinterpret_cast<double*>(P.data()), &n);
+}
+
+/// Frozen independent-particle response for the Anderson residual only.
+/// Approximate each atomic population by its projector in the Cholesky
+/// basis. For x=(epsilon-mu)/kT and g_t(x)=exp(tx)/(1+exp(x)), the negative
+/// divided difference of the spin-summed Fermi function is
+/// 2/kT integral_0^1 g_t(x_i) g_(1-t)(x_j) dt, also at degeneracy.
+/// With G_t = U diag(g_t) U†, summing Re[G_t(a,b) G_(1-t)(b,a)] over
+/// AO blocks costs O(n^2) per node after two O(n^3) products. No transition
+/// tensor is needed. The physical populations still use Mulliken charges.
+linalg::RealMatrix charge_screening(const internal::Dftb2Filling& filling, double mu,
+                                    const std::vector<CplxMatrix>& basis, const std::vector<std::vector<double>>& eps,
+                                    const std::vector<int>& ao0, const internal::GammaLattice& gam)
+{
+    const int n = filling.bands();
+    const auto atoms = static_cast<std::size_t>(gam.size());
+    const double width = filling.width();
+    linalg::RealMatrix response = xt::zeros<double>({atoms, atoms});
+    std::vector<double> slope(atoms);
+    CplxMatrix scaled = xt::empty<Cplx>({n, n});
+    CplxMatrix left, right;
+    std::vector<double> factors(n);
+    for (std::size_t k = 0; k < basis.size(); ++k)
+    {
+        const double weight = filling.points()[k].weight;
+        const auto& u = basis[k];
+        const auto* occ = filling.occupations().data() + k * n;
+        for (std::size_t a = 0; a < atoms; ++a)
+            for (int i = ao0[a]; i < ao0[a + 1]; ++i)
+                for (int j = 0; j < n; ++j)
+                    slope[a] += weight * std::norm(u(i, j)) * occ[j] * (1 - 0.5 * occ[j]) / width;
+
+        auto propagate = [&](double t, CplxMatrix& result) {
+            for (int j = 0; j < n; ++j)
+            {
+                const double x = (eps[k][j] - mu) / width;
+                // occupied_product_k supplies the factor two.
+                factors[j] = 0.5 * std::exp(x > 0 ? (t - 1) * x : t * x) / (1 + std::exp(-std::abs(x)));
+            }
+            for (int i = 0; i < n; ++i)
+                for (int j = 0; j < n; ++j)
+                    scaled(i, j) = factors[j] * u(i, j);
+            occupied_product_k(scaled, u, n, result);
+        };
+
+        // Fold t about 1/2 and use t=s²/2 to resolve the low-temperature
+        // endpoint. Six-point Gauss-Legendre on s in [0,1].
+        constexpr double nodes[] = {0.033765242898424, 0.169395306766868, 0.380690406958402,
+                                    0.619309593041598, 0.830604693233132, 0.966234757101576};
+        constexpr double weights[] = {0.085662246189585, 0.180380786524069, 0.233956967286346,
+                                      0.233956967286346, 0.180380786524069, 0.085662246189585};
+        for (std::size_t q = 0; q < std::size(nodes); ++q)
+        {
+            const double t = 0.5 * nodes[q] * nodes[q];
+            propagate(t, left);
+            propagate(1 - t, right);
+            const double scale = 4 * weight * weights[q] * nodes[q] / width;
+            for (std::size_t a = 0; a < atoms; ++a)
+                for (std::size_t b = 0; b < a; ++b)
+                    for (int i = ao0[a]; i < ao0[a + 1]; ++i)
+                        for (int j = ao0[b]; j < ao0[b + 1]; ++j)
+                            response(a, b) += scale * (left(i, j) * std::conj(right(i, j))).real();
+        }
+    }
+
+    // Eliminate the common chemical potential at fixed electron count:
+    // R_N = R_mu - slope slopeᵀ / sum(slope). Set the diagonal by the
+    // constant-potential null mode, including the insulating limit.
+    const double total = std::accumulate(slope.begin(), slope.end(), 0.);
+    linalg::RealMatrix gamma = xt::empty<double>({atoms, atoms});
+    for (std::size_t a = 0; a < atoms; ++a)
+    {
+        for (std::size_t b = 0; b < a; ++b)
+        {
+            if (total > 0)
+                response(a, b) -= (slope[a] / total) * slope[b];
+            response(b, a) = response(a, b);
+            response(a, a) -= response(a, b);
+            response(b, b) -= response(a, b);
+        }
+        for (std::size_t b = 0; b < atoms; ++b)
+            gamma(a, b) = gam.pair(static_cast<int>(a), static_cast<int>(b));
+    }
+    return xt::linalg::inv(xt::eye<double>(atoms) + xt::linalg::dot(response, gamma));
 }
 
 /// P += Σ_o C_o C_o† over the lowest n_occ orbitals.
@@ -304,6 +395,9 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     std::vector<CplxMatrix> Pk(nk);
     std::vector<CplxMatrix> Ck(nk);
     std::vector<std::vector<double>> eps_k(nk);
+    std::vector<CplxMatrix> basis(periodic_filling && n_occ > 0 && n_occ < n_ao ? nk : 0);
+    std::optional<double> mu_ev;
+    std::optional<linalg::RealMatrix> screening;
     std::vector<double> atom_shift;
     std::vector<double> q_ao;
 
@@ -321,14 +415,14 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
             {
                 CplxMatrix Hk;
                 apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], atom_shift, Hk);
-                auto sol = diagonalize_fock_k(Hk, Lk[ik]);
+                auto sol = diagonalize_fock_k(Hk, Lk[ik], basis.empty() ? nullptr : &basis[ik]);
                 eps_k[ik] = std::move(sol.first);
                 Ck[ik] = std::move(sol.second);
                 if (periodic_filling)
                     periodic_filling->set_spectrum(ik, eps_k[ik]);
             }
             if (periodic_filling)
-                periodic_filling->fill(n_occ);
+                mu_ev = periodic_filling->fill(n_occ);
             for (std::size_t ik = 0; ik < nk; ++ik)
             {
                 int active = n_occ;
@@ -364,7 +458,28 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
             }
             scc.set_residual(scc_residual);
         },
-        [&] { dq = dq_out; }, [&] { dq = mixer.next(dq, dq_out); });
+        [&] { dq = dq_out; },
+        [&] {
+            if (!basis.empty())
+            {
+                screening = charge_screening(*periodic_filling, mu_ev.value(), basis, eps_k, ao0, gam);
+                basis.clear();
+            }
+            if (screening)
+            {
+                // Only the trial update sees (I + R_N gamma)^-1. The criterion
+                // has already tested the full, unscreened Mulliken residual.
+                for (std::size_t a = 0; a < n; ++a)
+                    atom_shift[a] = dq_out[a] - dq[a];
+                for (std::size_t a = 0; a < n; ++a)
+                {
+                    dq_out[a] = dq[a];
+                    for (std::size_t b = 0; b < n; ++b)
+                        dq_out[a] += (*screening)(a, b) * atom_shift[b];
+                }
+            }
+            dq = mixer.next(dq, dq_out);
+        });
     iterations = outcome.iterations;
     scc_residual = outcome.residual;
     require_scc_converged(outcome.converged, scc_residual, tol, max_iter);

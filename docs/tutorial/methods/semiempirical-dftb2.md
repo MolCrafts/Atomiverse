@@ -889,6 +889,13 @@ weights, so the example retains −1/3 and Γ with weights 2/3 and 1/3.
 With `time_reversal=False`, all three points have weight 1/3.
 Only the weighted count \(N=\sum_k w_k\sum_i n_{ki}\) is fixed.
 
+For a thermal mesh beyond Γ, Anderson mixing screens trial charge
+updates with an estimate of the static response from the first spectrum.
+This estimate uses atomic projectors in the Cholesky basis and a common
+chemical potential. The convergence test still uses the largest unscreened
+Mulliken charge residual. Energies and derivatives use the full eigensystem
+of the accepted iteration.
+
 At positive electronic temperature, changing the mesh or its time-reversal
 setting clears the method's previous results, including stress and SCC
 diagnostics. Evaluate the frame again to get results for the new mesh.

@@ -20,7 +20,7 @@ TEST(Dftb2Filling, FillSharesChemicalPotentialAcrossUnequalWeights)
     Dftb2Filling fill({.mesh = {3, 1, 1}}, 2, 1.);
     fill.set_spectrum(0, std::array{-gap, 0.});
     fill.set_spectrum(1, std::array{gap, gap});
-    fill.fill(1);
+    EXPECT_NEAR(fill.fill(1).value(), 0., 1e-12);
     const std::array expected{1.5, 1., .5, .5};
     for (std::size_t i = 0; i < expected.size(); ++i)
         EXPECT_NEAR(fill.occupations()[i], expected[i], 1e-12);
@@ -36,7 +36,8 @@ TEST(Dftb2Filling, FillHandlesDegenerateGammaAndSaturation)
     fill.set_spectrum(0, std::array{-1., -1.});
     for (int pairs : {1, 0, 2})
     {
-        fill.fill(pairs);
+        const auto mu = fill.fill(pairs);
+        EXPECT_EQ(mu.has_value(), pairs == 1);
         EXPECT_EQ(fill.active_columns(0), pairs == 0 ? 0 : 2);
         EXPECT_DOUBLE_EQ(fill.electron_count(), 2. * pairs);
         EXPECT_DOUBLE_EQ(fill.entropy(), pairs == 1 ? 4 * std::log(2.) : 0.);
