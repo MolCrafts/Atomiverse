@@ -37,7 +37,8 @@ if has_domain("hf"):
         # Point nuclei, STO-3G, SSLL, no SSSS correction or Breit, metric cutoff 1e-9,
         # two changes < 1e-11 Ha and orbital norm < 1e-8 Ha, conv_check=False.
         frame = _diatomic(9, [0.35, 0.48, 1.62])
-        method = atv.scf.DHF("STO-3G", tol=1e-11, residual=1e-8, max_iter=200)
+        # Select SSLL for both solves. Neither F nor H is listed, so both nuclei stay point charges.
+        method = atv.scf.DHF("STO-3G", tol=1e-11, residual=1e-8, max_iter=200, nuclear_exponents={17: 4e8})
         assert method.gaunt is False
         with pytest.raises(AttributeError):
             method.gaunt = True

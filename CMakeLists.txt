@@ -1060,6 +1060,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/dhf.cpp
             src/cpu/scf/internal/dhf_attraction.cpp
             src/cpu/scf/internal/dhf_gaunt.cpp
+            src/cpu/scf/internal/dhf_gradient.cpp
             src/cpu/scf/internal/dhf_jk.cpp
             src/cpu/scf/rks.cpp
             src/cpu/scf/uks.cpp

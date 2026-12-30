@@ -411,3 +411,4 @@ component.improper.inversion-harmonic,force-fields/harmonic-inversion-improper,L
 scf.ccsd-t-gradient,post-hf/ccsd-t-gradient-ccsd-hessian,PySCF,--size 9 --threads 1
 component.angle.cosine-squared-restricted,force-fields/restricted-squared-cosine-bend,LAMMPS,--size 36 --steps 600 --threads 1 --warmup 1 --repeats 5
 scf.gmp2,post-hf/gmp2,PySCF,--size 48 --threads 1
+scf.dhf-forces,hartree-fock/dhf-point-nucleus-analytic-forces,PySCF,--threads 1 --size 11

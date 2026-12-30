@@ -3155,6 +3155,10 @@ METHODS = [
     Method("ipea-open-shell", water, evaluator(lambda: atv.semiempirical.IPEA(charge=1, multiplicity=2)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     # molecular orbitals and densities
     Method("ghf-direct-spinor", water, energy_only(lambda frame: atv.scf.ComplexGHF("STO-3G", tol=1e-11, residual=1e-8).calc_energy(frame).energy_ha * HARTREE), frozenset({SYMMETRY}), (_HF,)),
+    Method("dhf-forces", lambda: System(
+        np.array([9, 1, 9, 1]),
+        np.array([[0., 0., 0.], [.31, -.42, .79], [2.96, .32, -.12], [3.2, .98, .52]])),
+        evaluator(lambda: atv.scf.DHF("STO-3G", tol=1e-11, residual=1e-8, max_iter=200)), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("dhf", hydrogen, energy_only(_dhf), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("dhf-gaunt", water, energy_only(_dhf_gaunt), frozenset({SYMMETRY}), (_HF,)),
     Method("periodic-oniom", _wrapped_oniom, classical(5.5, _periodic_oniom), frozenset({FORCE, SYMMETRY}), (_HF, _SQM, *_PAIRS)),
