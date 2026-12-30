@@ -1,17 +1,25 @@
 /// @file tests/cpu/semiempirical/test_dftb0.cpp
 /// @brief Unit tests of `cpu::semiempirical::DFTB0` (cpu/semiempirical/dftb0.h):
-///        input rejection and the layout the Python binding
+///        parameter sets, molecular results, input rejection and the layout the Python binding
 ///        relies on.
 
+#include <array>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/semiempirical/dftb0.h"
+#ifdef ATV_HAS_EVALUATE
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/units/frame.h"
+#endif
 #include "cpu/semiempirical/qm_molecule_helpers.h"
+#include "support/reference.h"
 #include "support/wrapped_molecule.h"
 
 using namespace ATV;
@@ -178,3 +186,128 @@ TEST(DFTB0, LaunchRejectsInsufficientThreeObCutoff)
     method.build({ctx.runtime, ctx.frame});
     EXPECT_THROW(method.launch(ctx), std::runtime_error);
 }
+
+namespace
+{
+// Formamide, then a distorted second molecule in the stacked dimer (Å).
+constexpr std::array<int, 6> elements{6, 8, 7, 1, 1, 1};
+constexpr std::array<std::array<double, 3>, 12> positions{{
+    {0., 0., 0.},
+    {1.21, 0.04, -0.03},
+    {-0.68, 1.17, 0.10},
+    {-0.55, -0.93, 0.04},
+    {-0.21, 2.02, 0.36},
+    {-1.67, 1.13, -0.11},
+    {0.45, 0.21, 3.26},
+    {-0.713, 0.149, 3.313},
+    {1.13, -0.96, 3.36},
+    {1., 1.14, 3.30},
+    {0.688, -1.774, 3.568},
+    {2.12, -0.92, 3.15},
+}};
+
+cpu::Frame formamide(int count, bool reverse = false)
+{
+    cpu::Frame frame(count);
+    frame.box = cpu::Box::cubic(40.);
+    for (int i = 0; i < count; ++i)
+    {
+        const int row = reverse ? count - 1 - i : i;
+        frame.span(kAtom_atomic_number)[i] = elements[row % 6];
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_x)[i] = positions[row][0];
+        frame.span(kAtom_y)[i] = positions[row][1];
+        frame.span(kAtom_z)[i] = positions[row][2];
+    }
+    return frame;
+}
+
+// DFTB+ 26.1 library, coordinates above (1.8897261245650618 Bohr/Å).
+// SCC=No, neutral, H:s C/O/N:p, RelativelyRobust, Fermi 0 K, FiniteDiff
+// delta=2^-13 Bohr, no dispersion or field. get_energy (27.211386245988 eV/Ha).
+// Rows of get_gross_charges (e) and -get_gradients (eV/Å) in order:
+// 3ob-3-1 monomer, 3ob-3-1 dimer, mio-1-1 monomer.
+constexpr double three_ob_energy = -233.74859746690154;
+using FormamideRows = std::array<std::array<double, 4>, 24>;
+
+void check_formamide(const cpu::Frame& frame, int offset, bool reverse = false)
+{
+    const auto rows = atv_test::Reference::load<FormamideRows>("dftb0_formamide");
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        SCOPED_TRACE(i);
+        const auto& ref = rows[offset + (reverse ? frame.nlocal() - 1 - i : i)];
+        EXPECT_NEAR(frame.span(kAtom_charge)[i], ref[0], 1e-5);
+        EXPECT_NEAR(frame.span(kAtom_fx)[i], ref[1], 1e-4);
+        EXPECT_NEAR(frame.span(kAtom_fy)[i], ref[2], 1e-4);
+        EXPECT_NEAR(frame.span(kAtom_fz)[i], ref[3], 1e-4);
+    }
+}
+} // namespace
+
+TEST(DFTB0, CalcForcesMatchesFormamideInEitherOrder)
+{
+    DFTB0 method(DftbBoundary::cluster, DftbSkSet::ThreeOb);
+    for (const bool reverse : {false, true})
+    {
+        auto monomer = formamide(6, reverse);
+        method.calc_forces(monomer);
+        EXPECT_NEAR(method.last_energy(), three_ob_energy, 1e-5);
+        check_formamide(monomer, 0, reverse);
+        auto dimer = formamide(12, reverse);
+        method.calc_forces(dimer);
+        EXPECT_NEAR(method.last_energy(), -467.0512425109384, 1e-5);
+        check_formamide(dimer, 6, reverse);
+    }
+}
+
+TEST(DFTB0, CalcForcesUsesMioByDefault)
+{
+    DFTB0 implicit;
+    DFTB0 explicit_mio(DftbBoundary::cluster, DftbSkSet::MioSketch);
+    for (auto* method : {&implicit, &explicit_mio})
+    {
+        auto frame = formamide(6);
+        method->calc_forces(frame);
+        EXPECT_NEAR(method->last_energy(), -233.30185588590453, 1e-5);
+        check_formamide(frame, 18);
+    }
+}
+
+TEST(DFTB0, CalcEnergyPublishesThreeObFormamideSpectrumAndCharges)
+{
+    auto frame = formamide(6);
+    DFTB0 method(DftbBoundary::cluster, DftbSkSet::ThreeOb);
+    method.calc_energy(frame);
+    EXPECT_NEAR(frame.meta.get(kEnergy), three_ob_energy, 1e-5);
+    const auto rows = atv_test::Reference::load<FormamideRows>("dftb0_formamide");
+    for (int i = 0; i < frame.nlocal(); ++i)
+        EXPECT_NEAR(frame.span(kAtom_charge)[i], rows[i][0], 1e-5);
+    // DFTB+ 26.1 band.out, 3ob-3-1 monomer, bands 9 and 10 printed to four decimals in eV.
+    const auto bands = method.last_eigenvalues();
+    ASSERT_EQ(bands.size(), 1u);
+    ASSERT_EQ(bands.front().size(), 15u);
+    EXPECT_NEAR(bands.front()[8], -7.3745, 5e-5);
+    EXPECT_NEAR(bands.front()[9], -0.7237, 5e-5);
+}
+
+#ifdef ATV_HAS_EVALUATE
+TEST(DFTB0, LaunchUsesParentLengthForThreeObNeighbors)
+{
+    auto frame = formamide(6);
+    units::annotate(frame, "electronic");
+    for (const auto& [style, reach] : {std::pair{"electron", 14.0}, std::pair{"nano", 0.75}})
+    {
+        auto parent = units::convert(frame, style);
+        cpu::Evaluate driver;
+        driver.set_units(style);
+        driver.set_neighbor(cpu::NeighborList<>{reach, 0.3});
+        driver.set_evaluator(DFTB0{DftbBoundary::cluster, DftbSkSet::ThreeOb});
+        driver.build();
+        driver.run(parent);
+        const auto result = units::convert(parent, "electronic");
+        EXPECT_NEAR(result.meta.get(kEnergy), three_ob_energy, 1e-5);
+        check_formamide(result, 0);
+    }
+}
+#endif

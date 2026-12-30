@@ -20,7 +20,6 @@ md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale
 montecarlo.grand-canonical,sampling/gcmc-μvt
 montecarlo.isobaric,sampling/npt-mc
 montecarlo.metropolis,sampling/nvt-metropolis-with-shifted-pairljcut
-montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
 montecarlo.widom-mixtures,sampling/widom-insertion-in-lj-mixtures
 path.fixed-neb,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
@@ -37,6 +36,7 @@ potentials.class2,force-fields/class2-dihedral-with-all-five-cross-groups
 potentials.colloid,force-fields/integrated-colloid-interactions
 potentials.dihedral-charmm,force-fields/charmm-torsion
 potentials.dihedral-multi-harmonic,force-fields/multi-harmonic-torsion-rb
+potentials.dihedral-table-cut,force-fields/angle-tapered-tabulated-dihedral
 potentials.displacement-field,electrodes/constant-d-polarization-feedback
 potentials.dpd,force-fields/dpd
 potentials.e3b,force-fields/e3b-explicit-three-body-water-correction
@@ -72,6 +72,7 @@ scf.basis,hartree-fock/rhf-molecular-energy
 scf.configurations,post-hf/casscf
 scf.d3,
 scf.d4,
+scf.df-uccsd,post-hf/open-shell-df-f12-local-cc
 scf.excited-state,excited-states/cis-tda-analytic-forces
 scf.mp2,post-hf/rmp2
 scf.mp2-analytic,post-hf/mp2-hessian
@@ -118,6 +119,7 @@ scf.romp2,post-hf/romp2
 potentials.lj-phonon-asr,dft/translational-acoustic-sum-rule-for-supercell-ifcs
 potentials.rpmd-triclinic,molecular-dynamics/periodic-lennard-jones-rpmd
 scf.rhf-sto3g-hcl,hartree-fock/molecular-sto-3g-h-through-ar
+scf.rhf-symmetry,hartree-fock/rhf-symmetry-occupations
 md.electrode-xy-images,electrodes/const-pot-bo-cholesky
 potentials.ewald-group-group,force-fields/ewald-group-interaction-energy-and-force
 potentials.pppm-charge-subset,force-fields/pppm-with-charge-threshold-mesh-assignment
@@ -185,6 +187,8 @@ potentials.bond-harmonic-restrain,force-fields/restrained-harmonic-bonds
 scf.uhf-polarizability,hartree-fock/uhf-static-polarizability
 scf.rks-provider,dft/external-cpu-xc-provider
 scf.uks-provider,dft/external-cpu-xc-provider
+montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
+potentials.angle-mm3,force-fields/mm3-anharmonic-angle
 potentials.aim,electrodes/aim-daim
 md.pressure-series,observables/pressureseries-sllod-p
 potentials.pppm-absolute,force-fields/pppm-hockney-eastwood-ik
@@ -256,10 +260,6 @@ semiempirical.dftb2-d3-atm,semiempirical/dftb-d3-triclinic-cell
 semiempirical.dftb2-d3-bj,semiempirical/dftb-d3-triclinic-cell
 scf.periodic-oniom,multiscale/periodic-pme-qm-mm
 scf.uadc-cvs-ip,excited-states/unrestricted-cvs-ip-adc-2
-potentials.dihedral-table-cut,force-fields/angle-tapered-tabulated-dihedral
-scf.df-uccsd,post-hf/open-shell-df-f12-local-cc
-scf.rhf-symmetry,hartree-fock/rhf-symmetry-occupations
-potentials.angle-mm3,force-fields/mm3-anharmonic-angle
 potentials.mbar-reduced,sampling/mbar-absolute-solvation-bar-campaigns
 scf.dhf,hartree-fock/dhf-gaussian-nuclei
 semiempirical.gfn2-stress,semiempirical/gfn2-periodic-stress
