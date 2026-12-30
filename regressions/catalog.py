@@ -2446,6 +2446,9 @@ METHODS = [
     Method("dispersion-d3", lambda: replace(water_box(), units="metal"), classical(5.4, lambda: atv.potentials.DispersionD3("zerom", cutoff=5.4, cn_cutoff=3.6)), frozenset({FORCE, STRESS, SYMMETRY}), _PAIRS),
     Method("reaxff-bonds", lambda: replace(water_box(), units="metal"), classical(5.0, lambda: atv.potentials.ReaxFFBonds((Path(__file__).resolve().parents[1] / "tests/data/reaxff_cho.txt").read_text(), {1: "H", 8: "O"})), _CRYSTAL, _PAIRS),
     Method("sw", silicon, classical(3.8, lambda: atv.potentials.StillingerWeber("Si")), _CRYSTAL, _PAIRS),
+    Method("bond-gaussian", chain, classical(None, lambda: atv.potentials.bond.Gaussian([
+        (300., [(1., 0.4, 1.5)]), (350., [(0.75, 0.375, 1.0), (0.3125, 0.5, 1.625)]),
+    ])), _ISOLATED, (_FF,)),
     Method("bond-harmonic-restrain", lambda: replace(
         chain(), cell=np.diag([12., 13., 14.]), xyz=chain().xyz * [1.1, 0.9, 1.2] + 2,
     ), _bond_harmonic_restrain, frozenset({FORCE, STRESS}), (_FF,)),

@@ -25,6 +25,7 @@
 ::: ATV::cpu::bias::MetadynamicsHistory1D
 ::: ATV::cpu::bias::OPES1D
 ::: ATV::cpu::BondFeneExpand
+::: ATV::cpu::BondGaussian
 ::: ATV::cpu::BondHarmonic
 ::: ATV::cpu::BondHarmonicRestrain
 ::: ATV::cpu::BondMM3

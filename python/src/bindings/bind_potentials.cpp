@@ -1421,6 +1421,15 @@ void bind_bonds_and_torsions(nb::module_& m)
         .def(nb::init<std::vector<double>>(), nb::arg("K"))
         .def_prop_ro("K", &cpu::BondHarmonicRestrain::K, "Per-type energy/length**2 including the half factor.");
 
+    nb::class_<cpu::BondGaussian, cpu::Component>(
+        m, "BondGaussian",
+        "Gaussian-mixture bond free energy -kBT log(sum A exp(-2((r-r0)/w)**2)/(w sqrt(pi/2))). "
+        "Supply rows=[(T, [(A, w, r0), ...]), ...] by zero-based bond type. All parameters must be "
+        "finite and positive. T is fixed in run temperature units. A, w and r0 are lengths. "
+        "Weights are absolute. Coincident atoms have zero force.")
+        .def(nb::init<std::vector<cpu::BondGaussian::Row>>(), nb::arg("rows"))
+        .def_prop_ro("rows", &cpu::BondGaussian::rows, "Original temperatures and peak triples by bond type.");
+
     nb::class_<cpu::BondSquaredDistance, cpu::Component>(
         m, "BondSquaredDistance",
         "Bond energy K*(r**2-r0**2)**2. Supply finite K [energy/length**4] including any quarter "

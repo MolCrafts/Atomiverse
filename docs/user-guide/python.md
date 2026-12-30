@@ -4458,6 +4458,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `pair.WCA(epsilon, sigma)` | Purely repulsive LJ, cut and shifted at `2^(1/6)·σ` — the cutoff is **derived**, not an argument. `epsilon` [eV], `sigma` [Å] |
 | `set_evaluator` | `pair.Dpd(a, gamma, temperature, cutoff, dt, seed=1)` | Groot-Warren DPD supplies a pairwise thermostat for `gamma > 0`. Set `gamma=0` to disable drag and noise. Stress carries the conservative virial only and the random force is redrawn every step. `a` [eV/Å] (a force), `gamma` [eV·ps/Å²], `temperature` [K], `cutoff` [Å], `dt` [ps] and must equal the integrator's |
 | `set_evaluator` | `bond.Harmonic(K, r0)` | Bond stretching `K(r − r₀)²`. `K` [eV/Å²], `r0` [Å], per bond type |
+| `set_evaluator` | `bond.Gaussian(rows)` | Bond free energy from a fitted mixture of Gaussian peaks. Each row holds a temperature and a list of peak triples. |
 | `set_evaluator` | `bond.SquaredDistance(K, r0)` | Harmonic in squared distance, `K(r² − r₀²)²`. Supply one coefficient [energy/length⁴] and one equilibrium length per bond type. |
 | `set_evaluator` | [`bond.MM3(K, r0)`](#mm3-bond-stretching) | Anharmonic stretch with per-type stiffness [energy/length²] and equilibrium distance [length]. Requires a physical length scale. |
 | `set_evaluator` | `bond.Morse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
@@ -6271,6 +6272,64 @@ frame["atoms"].insert("x", np.array([3.0, 4.375]))
 driver.run(frame)
 assert frame.meta["energy_bond"] == 0.03125
 ```
+
+#### Gaussian-mixture bonds
+
+Use `atv.potentials.bond.Gaussian(rows)` in `Evaluate` or `MD` when a
+coarse-grained bond samples several preferred lengths. Each zero-based
+`bonds.type_id` selects a row `(T, [(A, w, r0), ...])`. Supply at least one
+row and at least one peak in each row. All four numbers must be finite
+and positive. The fit assumes a positive temperature `T` in the run's
+temperature units, held fixed even as the atoms heat or cool. The area
+`A`, width `w` and center `r0` all have length units. Read the input
+parameters back with `bond.rows`.
+
+For the minimum-image distance $r$, the free energy is
+
+$$
+U(r)=-k_B T\log\left[\sum_p \frac{A_p}{w_p\sqrt{\pi/2}}
+\exp\left(-2\left(\frac{r-r_{0p}}{w_p}\right)^2\right)\right].
+$$
+
+The weights are absolute. Doubling every area lowers each bond's energy
+by $k_BT\log 2$ and leaves forces and virials unchanged. The mixture
+minimum can lie between centers. A coincident pair retains its energy
+with zero force and virial.
+
+In this example the bond crosses the boundary. Its length is exactly
+the first center, yet the second peak pulls the atoms apart.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.25, 11.25]))
+atoms.insert("y", np.full(2, 1.125))
+atoms.insert("z", np.full(2, 2.25))
+atoms.insert("mass", np.ones(2))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+bond = atv.potentials.bond.Gaussian(rows=[(0.75, [(0.75, 0.375, 1.0), (0.3125, 0.5, 1.625)])])
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(bond)
+driver.run(frame)
+print(frame.meta["energy_bond"])  # -0.3607445349
+print(np.asarray(frame["atoms"]["fx"]))  # [ 0.10158243 -0.10158243]
+```
+
+Each bond contributes once to `energy_bond` and `energy`. The six entries
+in `stress` accumulate the extensive configurational virial in
+`xx, yy, zz, xy, xz, yz` order. Add a neighbor list when combining this
+topology term with a pair evaluator.
 
 #### Bonds harmonic in squared distance
 
