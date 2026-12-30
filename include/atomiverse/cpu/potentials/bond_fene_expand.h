@@ -22,6 +22,14 @@ namespace ATV::cpu
 class BondFeneExpand final : public Bond
 {
   public:
+    /// @brief FENE with a bonded WCA core and zero radial offset per type.
+    /// @param K Positive stiffness [energy/length²].
+    /// @param R0 Positive extension scale [length].
+    /// @param epsilon Nonnegative core energy [energy].
+    /// @param sigma Positive LJ diameter [length].
+    BondFeneExpand(const std::vector<double>& K, const std::vector<double>& R0, const std::vector<double>& epsilon,
+                   const std::vector<double>& sigma);
+
     /// @brief Supply one coefficient of each kind per bond type.
     /// @param K Positive stiffness [energy/length²].
     /// @param R0 Positive extension scale [length].

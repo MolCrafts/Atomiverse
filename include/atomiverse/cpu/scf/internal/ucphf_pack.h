@@ -44,6 +44,8 @@
 namespace ATV::cpu::scf::internal
 {
 
+class ExactJK;
+
 /// @brief Unrestricted CPHF for all 3N nuclear perturbations + analytic
 ///        UHF Hessian assembly. Constructor-wired private workspace: all
 ///        inputs are borrowed const references the caller keeps alive.
@@ -53,14 +55,14 @@ class UCphfPack
     /// @brief Wire the solver to a converged unrestricted reference.
     /// @param det    Converged unrestricted determinant (C^σ, ε^σ [Hartree]).
     /// @param pack   Integral pack of the same geometry (S, Hcore [Hartree]).
-    /// @param eri_ao Dense AO ERI tensor (μν|λσ) [Hartree], working AO dim.
+    /// @param jk Bare Coulomb/exchange engine for this reference geometry.
     /// @param dS_ao  Skeleton overlap derivatives [n_atoms, 3, n, n] [1/Bohr].
     /// @param dFa_ao Skeleton α Fock derivatives F^{α(x)} [n_atoms,3,n,n]
     ///               [Hartree/Bohr] = h^{(x)} + J^{(x)}[P] − K^{(x)}[P^α].
     /// @param dFb_ao Skeleton β Fock derivatives (same layout).
     /// @throws std::invalid_argument on a restricted determinant, a missing
     ///         virtual space on either spin, or dimension mismatches.
-    UCphfPack(const SlaterDeterminant& det, const internal::IntegralView& pack, const xt::xtensor<double, 4>& eri_ao,
+    UCphfPack(const SlaterDeterminant& det, const internal::IntegralView& pack, const ExactJK& jk,
               const xt::xtensor<double, 4>& dS_ao, const xt::xtensor<double, 4>& dFa_ao,
               const xt::xtensor<double, 4>& dFb_ao);
 
@@ -81,7 +83,8 @@ class UCphfPack
     [[nodiscard]] RealVector apply_lhs(const RealVector& v) const;
 
     /// @brief Solve (A+B) U^x = −B^x for every nuclear coordinate x.
-    /// @throws std::runtime_error when CG fails to reach `cg_tol`.
+    /// @throws std::runtime_error on breakdown or if any recomputed coupled
+    /// residual is nonfinite or exceeds cg_tol * max(1, norm(B^x)).
     void solve();
 
     /// @brief RHS B^x [3·n_atoms, n_rot] [Hartree/Bohr], α block then β.
@@ -91,10 +94,7 @@ class UCphfPack
     /// @pre `solve()` has run.
     [[nodiscard]] const xt::xtensor<double, 2>& response() const { return U_; }
 
-    /// @brief Number of right-hand sides solved by the iterative (PCG) path
-    ///        (0 for the dense path). The shared `linalg::solve_pcg` returns
-    ///        only the solution, so this counts iteratively-solved
-    ///        perturbations rather than summed CG iterations.
+    /// @brief Nonzero perturbations solved iteratively (zero for a dense solve).
     [[nodiscard]] int iterations() const { return iterations_; }
 
     /// @brief Spin-α AO density response ∂P^α/∂x (dimensionless).
@@ -109,27 +109,26 @@ class UCphfPack
 
     /// @brief Assemble the analytic Hessian E^{xy} [Hartree/Bohr²], shape
     ///        [3N, 3N], symmetrized.
-    /// @pre `solve()` has run.
+    /// @throws std::runtime_error if unsolved, nonfinite or asymmetric
+    /// by more than 1e-6 Hartree/Bohr² before averaging.
     [[nodiscard]] xt::xtensor<double, 2> hessian() const;
 
   private:
-    /// @brief AO Fock response F^{σ(x)} + G^σ[P^{α,x}, P^{β,x}].
-    void fock_response_(int x, const RealMatrix& dPa, const RealMatrix& dPb, RealMatrix& dFa, RealMatrix& dFb) const;
+    /// Pack consecutive rows of (A+B) as columns.
+    void pack_lhs_(RealMatrix& panel, int first, int count) const;
+
+    void multiply_(RealMatrix& panel, const RealMatrix& trial, RealMatrix& result, int count) const;
+    void iterate_(RealMatrix& panel, const RealVector& diag, const RealVector& limit, RealMatrix& solution,
+                  RealMatrix& residual, RealMatrix& product, int& steps) const;
 
     /// @brief Right-hand side of coordinate x for one spin, written from `offset` on.
     void set_rhs_block_(int x, int offset, const RealMatrix& F_vo, const RealMatrix& S_vo, const RealMatrix& S_same,
                         const RealMatrix& S_other, const RealVector& eps_o, const xt::xtensor<double, 4>& vooo_same,
                         const xt::xtensor<double, 4>& vooo_other);
 
-    /// @brief Diagonal of (A+B) for CG preconditioning [Hartree].
-    [[nodiscard]] RealVector diagonal_lhs_() const;
-
-    /// @brief Dense (A+B) matrix [n_rot, n_rot] [Hartree].
-    [[nodiscard]] RealMatrix dense_lhs_() const;
-
     const SlaterDeterminant& det_;
     internal::IntegralView pack_;
-    const xt::xtensor<double, 4>& eri_;
+    const ExactJK& jk_;
     const xt::xtensor<double, 4>& dS_ao_;
     const xt::xtensor<double, 4>& dFa_ao_;
     const xt::xtensor<double, 4>& dFb_ao_;
@@ -149,10 +148,8 @@ class UCphfPack
 
     /// MO-ERI blocks [Hartree]: ovov = (ai|bj), oovv = (ij|ab).
     xt::xtensor<double, 4> ovov_aa_, oovv_aa_, ovov_bb_, oovv_bb_, ovov_ab_;
-    /// (ai|kl) for RHS occ–occ contractions [nv, no, no, no].
-    xt::xtensor<double, 4> vooo_aa_, vooo_ab_, vooo_bb_, vooo_ba_;
 
-    xt::xtensor<double, 3> S_vo_a_, S_oo_a_, S_vo_b_, S_oo_b_;
+    xt::xtensor<double, 3> S_oo_a_, S_oo_b_;
     xt::xtensor<double, 2> B_;
     xt::xtensor<double, 2> U_;
     bool solved_ = false;

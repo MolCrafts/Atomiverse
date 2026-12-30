@@ -367,8 +367,10 @@ struct PW::ScfRun
             paw = std::make_unique<internal::PawAugmentation>(prob, pw.result_, pw.rounded_pw92());
         pw.davidson_->prepare(band_ws, &prob.mesh, paw != nullptr);
         for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
+        {
             panels[ik].prepare(prob.mesh.point(ik), n_bands,
                                paw ? paw->blocks() : std::span<const internal::PawBlock>{});
+        }
         // Share independent Davidson seeds across smeared spins at each
         // k point, with fresh pools for each geometry. Ritz vectors stay separate.
         const auto initial_point = band_ws.point();

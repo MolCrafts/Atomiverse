@@ -13,14 +13,39 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
 #include <variant>
 
+#ifdef ATV_HAS_MD
+#include "atomiverse/cpu/dynamics/fix_wall_harmonic.h"
+#include "atomiverse/cpu/dynamics/fix_wall_lj.h"
+#endif
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "atomiverse/molpy.hpp"
+
+#ifdef ATV_HAS_MD
+/// MD registers concrete faces. Evaluate inspects the same types through Component.
+template <typename... Walls>
+struct WallTypes
+{
+    template <typename T>
+    static constexpr bool contains = (std::is_same_v<T, Walls> || ...);
+
+    static void open_axis(const ATV::cpu::Component* component, std::array<bool, 3>& axes)
+    {
+        const auto mark = [&axes](const auto* wall) {
+            if (wall)
+                axes[wall->axis()] = true;
+        };
+        (mark(dynamic_cast<const Walls*>(component)), ...);
+    }
+};
+using ConfiningWalls = WallTypes<ATV::cpu::md::FixWallHarmonic, ATV::cpu::md::FixWallLJ93>;
+#endif
 
 /// An installed direct slab sum permits open z without a wall.
 inline bool is_slab_ewald(const ATV::cpu::Component* component)

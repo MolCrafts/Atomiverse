@@ -336,19 +336,32 @@ For the def2-SVP Hessian norm in eV/Å², run
 or use `scf.uhf-hessian-svp-cpu` for the OH doublet beside two asymmetric waters.
 Alternate five calls with PySCF 2.15.1 using MINAO, damping 0.15, DIIS history 12
 from step 1, SCF thresholds 1e-11 and 1e-8, and response tolerance 1e-12.
-For both methods, time PySCF's Krylov solver on the stacked response vectors,
+Time PySCF's Krylov solver on the RHF response vectors,
 including residual refinement to the same tolerance. The unrefined UHF result
 violated translation invariance by 1.3e-5 Ha/Bohr².
-On four AMD EPYC 9655 threads, the best native and PySCF times were
-0.63814 s and 2.87867 s for RHF (6 atoms), and 6.33792 s and 15.4533 s
-for UHF (8 atoms). The one-minute load average ranged from 147 to 332.
+On four AMD EPYC 9655 threads, the best native and PySCF times for RHF
+(6 atoms) were 0.63814 s and 2.87867 s at one-minute loads of 147 to 332.
 
 With the same settings and four active threads, five alternating fresh
 Python calls to `atv.scf.RHFHessian(ref).run(frame)` and the corresponding
 PySCF SCF and Hessian kernels gave best times of 67.9283 s and 72.0926 s
-for six waters (18 atoms). For `atv.scf.UHFHessian(ref).run(frame)` with
-OH and three waters (11 atoms), the best times were 27.1657 s and 41.8628 s.
-The one-minute load average ranged from 121 to 204 across these trials.
+for six waters (18 atoms) at one-minute loads of 121 to 204.
+
+For UHF, set `OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1`
+for both programs. Alternate each native case with PySCF 2.15.1 UHF and
+Hessian kernels on an AMD EPYC 9655. After one warm-up pair, take the best
+of five. Include SCF and refine the PySCF Krylov solution until each coupled
+residual norm is at most 1e-12.
+
+- `atv_perf run --case scf.uhf-hessian-svp-cpu --size 2 --warmup 0 --repeats 1 --json -`
+  uses the def2-SVP settings above (8 atoms). Refine each right-hand side
+  separately because the shared Krylov subspace became singular.
+  Atomiverse took 1.10160 s and PySCF 12.6880 s at one-minute loads of 69 to 118.
+- `atv_perf run --case scf.uhf-hessian-sto3g-cpu --size 10 --warmup 0 --repeats 1 --json -`
+  adds ten waters around OH (32 atoms). Use Cartesian STO-3G, MINAO,
+  DIIS history 8 from step 1, zero damping, SCF thresholds of 1e-12 Ha
+  and 1e-10, at most 200 cycles and batched response refinement.
+  Atomiverse took 9.79288 s and PySCF 70.8029 s at one-minute loads of 104 to 206.
 
 For `scf.gcp`, time Python `Evaluate.run(frame)` with `GCP.Method.HF3c`
 and `NeighborList(60, 0.3)` in electron units on an isolated 180 × 180
@@ -444,6 +457,7 @@ highest excitation and total oscillator strength.
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
+| `pw.berry-cpu` | `pw/berry_cpu.cpp` | PW | `pbe` | `atv_perf run --case pw.berry-cpu --size 2 --threads 1` runs a Γ-point SCF and four eight-link strings along z. Stack one or two eight-atom 3C-SiC cells along z with `--size` (default 2). The first carbon moves by 0.0436 Å along z. Check the total polarization against Quantum ESPRESSO 7.6 modulo 2 e. |
 | `pw.dfpt-cpu` | `pw/dfpt.cpp` | PW | `lsda` | Ground state and direct phonons at fractional (0.13, 0.21, 0). Check convergence and Hermiticity before projection. `atv_perf run --case pw.dfpt-cpu --threads 1` uses eight Si atoms, Γ sampling, 16 occupied bands, 10/40 Ry, a 24³ grid and Si_lda_nc.upf. |
 | `pw.si-supercell-cpu` | `pw/pw_cpu.cpp` | PW | `lsda` | one plane-wave LSDA SCF `run(frame)` on the 8-atom diamond-Si cube replicated `--size` per axis (1). `--param upf` (`tests/data/pw/Si_lda_nc.upf`), `ecut_ry` (15), `k_mesh` (1), `tol` (1e-6), `max_iter` (100). Check: energy per atom inside the PseudoDojo E_min band. |
 | `pw.si-supercell-cuda` | `pw/pw.cu` | CUDA, PW | `lsda` | the same on `cuda::pw::PW`; checks: the band and `cpu::pw::PW` with the same settings. |

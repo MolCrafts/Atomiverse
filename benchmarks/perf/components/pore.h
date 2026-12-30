@@ -17,9 +17,13 @@ inline cpu::Frame pore(int layers)
         throw UsageError("the pore needs --size >= 6 for the neighbor cutoff");
     std::vector<std::array<int, 2>> sites;
     for (int y = -19; y <= 19; ++y)
+    {
         for (int x = -19; x <= 19; ++x)
+        {
             if (x * x + y * y <= 19.75 * 19.75)
                 sites.push_back({x, y});
+        }
+    }
     const int count = static_cast<int>(sites.size());
     if (layers > std::numeric_limits<int>::max() / count)
         throw UsageError("too many pore layers");
@@ -28,12 +32,13 @@ inline cpu::Frame pore(int layers)
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         const auto [x, y] = sites[i % count];
+        const int layer = i / count;
         frame.span(kAtom_tag)[i] = i + 1;
         frame.span(kAtom_type)[i] = 1;
         frame.span(kAtom_mass)[i] = 1;
         frame.span(kAtom_x)[i] = pore_center + x * pore_spacing;
         frame.span(kAtom_y)[i] = pore_center + y * pore_spacing;
-        frame.span(kAtom_z)[i] = (i / count + 0.5) * pore_spacing;
+        frame.span(kAtom_z)[i] = (layer + 0.5) * pore_spacing;
     }
     std::minstd_rand rng(37291); // NOLINT(bugprone-random-generator-seed): fixed thermal start
     // Fixed Box-Muller transform so the input is reproducible across standard libraries.

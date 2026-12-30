@@ -50,7 +50,7 @@ PairColloid::PairColloid(const std::map<std::pair<int, int>, Coefficient>& coeff
 }
 
 PairColloid::Entry::Entry(const Coefficient& coeff, double radius, bool shift)
-    : cutoff_sq(radius * radius), contact_sq(0), hamaker(coeff.hamaker), sigma_sq(coeff.sigma * coeff.sigma)
+    : cutoff_sq(radius * radius), hamaker(coeff.hamaker), sigma_sq(coeff.sigma * coeff.sigma)
 {
     const double a = coeff.diameter_i / 2;
     const double b = coeff.diameter_j / 2;

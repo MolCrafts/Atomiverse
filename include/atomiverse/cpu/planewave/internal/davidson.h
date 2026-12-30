@@ -29,7 +29,7 @@ struct PWKMesh;
 /// Packed nonlocal operator and scratch for one fixed k-sphere.
 struct PawBlock
 {
-    int size;
+    int size = 0;
     std::vector<double> d, q;
 };
 

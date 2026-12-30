@@ -12,12 +12,55 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/internal/excited_states_result.h"
+#include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
+#include "cpu/scf/mean_field_helpers.h"
+#include "support/reference.h"
 
 #include "../../../examples/extensions/xc/scaled_slater.h"
 
 using namespace ATV;
+
+TEST(ExcitedStatesResult, ConvertsNormalizedWaterSinglets)
+{
+    using namespace cpu::scf;
+    // PySCF 2.15.1, make_h2o(), Cartesian STO-3G, RKS(HF) 1e-11/1e-9.
+    // GWExact, all dRPA poles, eta=1e-8, MO ERI Cholesky at 1e-13.
+    // BSE.kernel("s"), init_ntri=10, residue_thresh=1e-18: exci [Ha], X,Y
+    // in a*n_occ+i order. get_oscillator_strength() returns dipoles and f.
+    atv_test::Reference pins("water_bse_moments");
+    RealMatrix coefficients;
+    RealMatrix orbital;
+    pins(coefficients, orbital);
+    const SlaterDeterminant det(coefficients, xt::view(orbital, xt::all(), 0), {1., 1., 1., 1., 1., 0., 0.}, 5);
+    const cpu::scf::internal::IntegralWorkspace ints{atv_test::scf::make_h2o(), BasisSet::STO3G};
+    for (bool tda : {false, true})
+    {
+        cpu::scf::internal::TDHFPack::Roots roots;
+        RealMatrix omega;
+        RealMatrix moments;
+        RealMatrix strengths;
+        pins(omega, roots.X, roots.Y, moments, strengths);
+        roots.omega = xt::view(omega, xt::all(), 0);
+        const auto result =
+            cpu::scf::internal::excited_states_result(det, ints.view(), roots, ExcitationChannel::singlet, tda);
+        for (int k = 0; k < 5; ++k)
+        {
+            double norm2 = 0.;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                const double mu = result.transition_dipole_au(k, axis);
+                EXPECT_NEAR(mu, moments(k, axis), 1e-6);
+                norm2 += mu * mu;
+            }
+            EXPECT_NEAR(result.oscillator_strength[k], strengths(k, 0), 1e-6);
+            EXPECT_NEAR(result.oscillator_strength[k], 2. / 3. * roots.omega(k) * norm2, 1e-14);
+        }
+    }
+}
+
 TEST(TDA, NacVectorsRejectsInvalidPairBeforeSolve)
 {
     cpu::scf::RHF rhf(cpu::scf::BasisSet::STO3G);

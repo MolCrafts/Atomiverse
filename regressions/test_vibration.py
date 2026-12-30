@@ -12,6 +12,7 @@ from catalog import (
     ElasticVibration,
     Method,
     PolarSpectrum,
+    _methylene,
     cases,
     differenced,
     energy_only,
@@ -35,6 +36,19 @@ def _rhf_svp(system):
 
 def _uhf_svp(system):
     return atv.scf.UHFHessian(spherical_hf(True)).run(system.frame())
+
+
+def _triplet():
+    ref = atv.scf.UHF("STO-3G", 5, 3, max_iter=200)
+    ref.set_init_guess("minao")
+    ref.set_convergence(1e-12, 1e-10)
+    ref.set_diis(8, 1)
+    ref.set_damping(0.0)
+    return ref
+
+
+def _uhf_triplet(system):
+    return atv.scf.UHFHessian(_triplet()).run(system.frame())
 
 
 def _mp2(system):
@@ -210,6 +224,14 @@ ROWS = [
     Curvature("rhf-analytic", water, _rhf, method("rhf"), (), 1e-4),
     Curvature("rhf-svp-analytic", water, _rhf_svp, method("rhf-svp"), (), 1e-4),
     Curvature("uhf-svp-analytic", water, _uhf_svp, method("uhf-svp"), (), 1e-4),
+    Curvature(
+        "uhf-triplet-analytic",
+        _methylene,
+        _uhf_triplet,
+        replace(method("uhf-svp"), name="uhf-triplet", system=_methylene, solve=evaluator(_triplet)),
+        (),
+        1e-4,
+    ),
     Curvature("mp2-analytic", water, _mp2, method("mp2"), (), 1e-4),
     Curvature("ump2-hessian", water, _ump2, method("ump2"), (), 1e-4),
     Curvature("am1-displacements", water, _am1, method("am1"), ("ATV_BUILD_VIB",), 1e-3),

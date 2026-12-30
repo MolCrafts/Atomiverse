@@ -48,6 +48,7 @@
 #include "bind_dhf.h"
 #include "bind_gks.h"
 #include "bind_kpoint_hf.h"
+#include "bind_mbd.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
@@ -831,6 +832,7 @@ void bind_open_shell_ks(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& 
     bind_ks_grid(cls);
 }
 
+void bind_kohn_sham(nb::module_& m);
 } // namespace
 
 void mount_rhf_multipoles(ATV::cpu::Evaluate& driver, ATV::cpu::DriverNode& node)
@@ -2134,6 +2136,43 @@ void bind_scf(nb::module_& m)
         .def_ro("gap_ev", &G0W0Result::gap_ev)
         .def_ro("ip_ev", &G0W0Result::ip_ev)
         .def_ro("ea_ev", &G0W0Result::ea_ev);
+    using ATV::cpu::scf::BSEResult;
+    nb::class_<BSEResult>(m, "BSEResult", "Singlet BSE spectrum with length-gauge transition properties.")
+        .def_ro("tda", &BSEResult::tda)
+        .def_ro("channel", &BSEResult::channel)
+        .def_ro("gw", &BSEResult::gw, "Spectral G0W0 result used for the gaps and static screening.")
+        .def_prop_ro(
+            "energy_ev", [](const BSEResult& r) { return to_vector_array(r.energy_ev); }, nb::rv_policy::move,
+            "Ascending excitation energies in eV.")
+        .def_prop_ro(
+            "oscillator_strength", [](const BSEResult& r) { return to_vector_array(r.oscillator_strength); },
+            nb::rv_policy::move, "Dimensionless oscillator strengths in energy order.")
+        .def_prop_ro(
+            "transition_dipole_au",
+            [](const BSEResult& r) {
+                const auto& mu = r.transition_dipole_au;
+                return to_matrix_array({mu.data(), mu.size()}, r.energy_ev.size(), 3);
+            },
+            nb::rv_policy::move, "Cartesian moments in e Bohr, shape (n_states, 3), arbitrary sign per state.");
+    struct BSE
+    {
+        const MethodHandle<RHF>& rhf;
+    };
+    nb::class_<BSE>(
+        m, "BSE",
+        "Static singlet BSE on a retained RHF reference with integer Aufbau occupations after calc_energy(frame).")
+        .def(nb::init<const MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def(
+            "solve",
+            [](const BSE& self, int n_states, bool tda) {
+                if (!self.rhf.completed)
+                    throw std::runtime_error("BSE: no SCF result — call calc_energy(frame) first");
+                return ATV::cpu::scf::BSE<RHF>{self.rhf.method}.solve(n_states, tda);
+            },
+            nb::arg("n_states") = 1, nb::arg("tda") = false, nb::call_guard<nb::gil_scoped_release>(),
+            "Return the lowest n_states singlets with spectral G0W0 and exact static screening. "
+            "Use tda=True to omit de-excitations.");
+
     nb::class_<GW>(m, "G0W0", "Spectral or contour-deformation G0W0 on a closed-shell RHF reference.")
         .def(nb::init<MethodHandle<RHF>&, bool>(), nb::arg("rhf"), nb::arg("linearized") = false,
              nb::keep_alive<1, 2>())
@@ -2259,7 +2298,9 @@ void bind_scf(nb::module_& m)
             nb::arg("frame"),
             "Run fresh UHF and nuclear UCPHF. Return an independent float64 "
             "(3N, 3N) array in eV/Å², atom-major xyz order. Write the UHF "
-            "energy to frame.meta['energy'] in the Frame units.");
+            "energy to frame.meta['energy'] in the Frame units. Forces are unchanged. "
+            "RuntimeError on SCF or response failure, coupled residual norm above "
+            "1e-12 * max(1, norm(rhs)), nonfinite results or raw asymmetry above 1e-6 Ha/Bohr².");
 
     using ATV::cpu::scf::ADC3Result;
     using Uadc = ATV::cpu::scf::ADC<UHF>;
@@ -2813,6 +2854,25 @@ void bind_scf(nb::module_& m)
             return info;
         },
         "Actual CPU HF compiler and OpenMP runtime configuration.");
+    bind_kohn_sham(m);
+#else
+    (void)m;
+#endif
+}
+
+#ifdef ATV_HAS_HF
+namespace
+{
+/// The Kohn-Sham methods, their response and their embedding.
+void bind_kohn_sham(nb::module_& m)
+{
+    using ATV::cpu::scf::DeltaScfResult;
+    using ATV::cpu::scf::ExcitationChannel;
+    using ATV::cpu::scf::ExcitedStatesResult;
+    using ATV::cpu::scf::RHF;
+    using ATV::cpu::scf::RKS;
+    using ATV::cpu::scf::UHF;
+    using ATV::cpu::scf::UKS;
 
     nb::class_<PythonXc>(
         m, "XcFunctional", nb::type_slots(ATV::python::path_gc_slots<PythonXc>()),
@@ -2846,6 +2906,7 @@ void bind_scf(nb::module_& m)
     bind_exact_exchange(rks);
     bind_dispersion(rks);
     bind_vv10(rks);
+    bind_mbd<MethodHandle<RHF>>(m);
     bind_tkatchenko_scheffler<MethodHandle<RHF>, MethodHandle<RKS>>(m);
     bind_xdm<MethodHandle<RKS>>(m);
     rks.def(
@@ -2899,6 +2960,8 @@ void bind_scf(nb::module_& m)
     bind_ks_grid(rks);
 
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+    using ATV::cpu::QmmmMechanical;
+    auto mechanical = nb::borrow<nb::class_<QmmmMechanical, ATV::cpu::Component>>(m.attr("QmmmMechanical"));
     mechanical.def(
         "set_evaluator", [](QmmmMechanical& self, MethodHandle<RKS>& engine) { self.set_evaluator_ref(engine.method); },
         nb::arg("engine"), nb::keep_alive<1, 2>(), "Borrow an RKS method and retain it for the coupling lifetime.");
@@ -3209,7 +3272,6 @@ void bind_scf(nb::module_& m)
                                       "Full spin-conserving TDDFT on a UKS reference. Retains mf and "
                                       "uses its latest converged LSDA solve. See TDDFT.solve for limits.")
         .def(nb::init<MethodHandle<UKS>&>(), nb::arg("mf"), nb::keep_alive<1, 2>());
-#else
-    (void)m;
-#endif
 }
+} // namespace
+#endif

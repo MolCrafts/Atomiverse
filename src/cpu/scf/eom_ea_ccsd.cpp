@@ -42,8 +42,10 @@ void ChargedIntermediates::particles(const Tensor& e, const Matrix& s, const Ten
                 {
                     double z = e(o + virt, o + c, o + particle, o + d);
                     for (int k = 0; k < o; ++k)
+                    {
                         z -= s(k, particle) * e(k, o + d, o + virt, o + c) +
                              s(k, virt) * e(k, o + c, o + particle, o + d);
+                    }
                     w(virt, particle, c, d) += z;
                 }
             }
