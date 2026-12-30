@@ -1,6 +1,16 @@
+#include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/ip_adc.h"
+#include "atomiverse/cpu/scf/slater_determinant.h"
+#include "cpu/scf/mean_field_helpers.h"
+#include "support/reference.h"
+#include <array>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <utility>
+#include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/containers/xadapt.hpp>
+#include <xtensor/views/xview.hpp>
 
 using ATV::cpu::scf::internal::ip_adc_matrix;
 
@@ -95,5 +105,62 @@ TEST(IpAdc, IpAdcRootsPreservesIndependentColumnsAtRepeatedPoles)
                 gram += x(i, k) * x(j, k);
             EXPECT_NEAR(gram, i == j ? 1. : 0., 1e-13);
         }
+    }
+}
+
+TEST(IpAdc, IpAdcSpectrumMatchesWaterDensitiesAndIonizations)
+{
+    using namespace ATV::cpu::scf;
+    // PySCF 2.15.1, neutral singlet make_h2o() in Angstrom, Cartesian STO-3G,
+    // MINAO RHF (1e-11 Ha, gradient 1e-10), all-electron IP-ADC(2),
+    // approx_trans_moments=False, compute_properties=False. RADCIP.gen_matvec
+    // Davidson (1e-11 Ha, residual 1e-9), two lowest roots, make_rdm1(ao_repr=False).
+    // Five row-major matrices: C, S, energies (rows 0 and 1 are MOs and IPs in Ha), D0, D1.
+    const auto data = atv_test::Reference::load<std::array<double, 5 * 7 * 7>>("ip_adc2_water");
+    const auto pin = xt::adapt(data, std::array<std::size_t, 3>{5, 7, 7});
+    const RealMatrix coeff = xt::view(pin, 0, xt::all(), xt::all());
+    const RealMatrix overlap = xt::view(pin, 1, xt::all(), xt::all());
+    RealVector eps = xt::view(pin, 2, 0, xt::all());
+
+    // Change a phase and exchange the two virtuals to exercise alignment without an SCF solve.
+    RealMatrix orbitals = coeff;
+    for (int i = 0; i < 7; ++i)
+    {
+        orbitals(i, 1) *= -1.;
+        std::swap(orbitals(i, 5), orbitals(i, 6));
+    }
+    std::swap(eps(5), eps(6));
+    const SlaterDeterminant det(orbitals, eps, {1., 1., 1., 1., 1., 0., 0.}, 5);
+    const internal::IntegralWorkspace ints(atv_test::scf::make_h2o(), BasisSet::STO3G, 0, true, {}, {}, false, true);
+    IPADC2DensityResult result;
+    const auto spectrum = internal::ip_adc_spectrum(ints.view(), nullptr, det, {5, 2, 5}, 2, &result);
+    ASSERT_EQ(spectrum.energy_ev.size(), 2u);
+    ASSERT_EQ(result.residual_norm_ha.size(), 2u);
+    ASSERT_EQ(result.mo_coeff.shape(), coeff.shape());
+    ASSERT_EQ(result.density_mo.shape(), (std::array<std::size_t, 3>{2, 7, 7}));
+
+    const RealMatrix q = xt::linalg::dot(xt::transpose(coeff), xt::linalg::dot(overlap, result.mo_coeff));
+    constexpr std::array<int, 7> order{0, 1, 2, 3, 4, 6, 5};
+    for (int i = 0; i < 7; ++i)
+        EXPECT_NEAR(q(i, order[i]), i == 1 ? -1. : 1., 1e-7);
+    for (int root = 0; root < 2; ++root)
+    {
+        SCOPED_TRACE(root);
+        EXPECT_NEAR(spectrum.energy_ev[root], pin(2, 1, root) * ATV::units::kHartreeInEv, 1e-4);
+        EXPECT_GE(result.residual_norm_ha[root], 0.);
+        EXPECT_LE(result.residual_norm_ha[root], 1e-9);
+        const RealMatrix dm = xt::view(result.density_mo, root, xt::all(), xt::all());
+        const RealMatrix aligned = xt::linalg::dot(q, xt::linalg::dot(dm, xt::transpose(q)));
+        double trace = 0.;
+        for (int i = 0; i < 7; ++i)
+        {
+            trace += dm(i, i);
+            for (int j = 0; j < 7; ++j)
+            {
+                EXPECT_NEAR(dm(i, j), dm(j, i), 1e-10);
+                EXPECT_NEAR(aligned(i, j), pin(3 + root, i, j), 1e-6) << i << ", " << j;
+            }
+        }
+        EXPECT_NEAR(trace, 9., 1e-10);
     }
 }

@@ -1384,13 +1384,22 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core, IPADC2DensityResult
         if (n_vir > std::numeric_limits<int>::max() / n_occ / n_vir)
             throw std::overflow_error("IP-ADC amplitude panel exceeds BLAS integer range");
     }
-    const internal::IntegralView pack = mf.integral_view_();
+    return internal::ip_adc_spectrum(mf.integral_view_(), mf.post_hf_coulomb_cache_(), det, space, n_states, density);
+}
+
+IPADC2Result internal::ip_adc_spectrum(const IntegralView& pack, const ExactJK* cache, const SlaterDeterminant& det,
+                                       ATV::scf::internal::IpAdcSpace space, int n_states, IPADC2DensityResult* density)
+{
+    const auto& C = det.coefficients(SlaterDeterminant::Spin::alpha);
+    const auto& eps = det.orbital_energies(SlaterDeterminant::Spin::alpha);
+    const int n_mo = static_cast<int>(C.shape(1));
+    const int n_occ = space.occupied();
+    const int n_vir = n_mo - n_occ;
     // Reuse the bare RHF cache only if the omitted integrals cannot move
     // either MP2 or an eigenvalue by more than 1e-8 Ha.
     using Block = xt::xtensor<double, 4>;
     Block integrals;
     const auto [ovvo, ovoo] = [&]() -> std::pair<Block, Block> {
-        const auto* cache = mf.post_hf_coulomb_cache_();
         if (density)
         {
             integrals = charged_integrals(pack, cache, C, n_occ, n_mo);

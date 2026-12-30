@@ -1,11 +1,22 @@
 #pragma once
 
 #include "atomiverse/core/scf/internal/ip_adc_space.h"
+#include "atomiverse/cpu/scf/adc.h"
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV::cpu::scf::internal
+namespace ATV::cpu::scf
 {
+class SlaterDeterminant;
+
+namespace internal
+{
+class ExactJK;
+struct IntegralView;
+
+/// IP spectrum and optional state densities on a validated canonical determinant.
+IPADC2Result ip_adc_spectrum(const IntegralView& pack, const ExactJK* cache, const SlaterDeterminant& det,
+                             ATV::scf::internal::IpAdcSpace space, int n_states, IPADC2DensityResult* density);
 
 /// Dense, signed IP operator in the exchange-closed packed space.
 xt::xtensor<double, 2> ip_adc_matrix(ATV::scf::internal::IpAdcSpace space, const xt::xtensor<double, 2>& mij,
@@ -23,4 +34,5 @@ std::vector<double> ip_adc_roots(ATV::scf::internal::IpAdcSpace space, const xt:
                                  const xt::xtensor<double, 4>& ovoo, const xt::xtensor<double, 1>& eps, int count,
                                  IpAdcVectors* vectors = nullptr);
 
-} // namespace ATV::cpu::scf::internal
+} // namespace internal
+} // namespace ATV::cpu::scf
