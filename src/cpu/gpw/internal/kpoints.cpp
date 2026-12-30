@@ -1013,8 +1013,12 @@ void pack_spatial_panels(KpointBasisGrid& kbg, const UniformGrid& grid, const st
                          const std::vector<electronic::KPoint>& kpts, double eps)
 {
     constexpr long side = 4;
-    const long nx = grid.n[0], ny = grid.n[1], nz = grid.n[2];
-    const long bx = (nx + side - 1) / side, by = (ny + side - 1) / side, bz = (nz + side - 1) / side;
+    const long nx = grid.n[0];
+    const long ny = grid.n[1];
+    const long nz = grid.n[2];
+    const long bx = (nx + side - 1) / side;
+    const long by = (ny + side - 1) / side;
+    const long bz = (nz + side - 1) / side;
     struct Orbital
     {
         int index;
@@ -1036,26 +1040,35 @@ void pack_spatial_panels(KpointBasisGrid& kbg, const UniformGrid& grid, const st
 #pragma omp parallel
     {
         PanelWork work;
+        std::vector<long> offsets(nz);
         std::vector<double> line;
-        std::vector<Cplx> sums(kpts.size() * nz), strip;
+        std::vector<Cplx> sums(kpts.size() * nz);
+        std::vector<Cplx> strip;
 #pragma omp for schedule(dynamic, 1)
         for (long tile = 0; tile < bx * by; ++tile)
         {
-            const long x0 = tile / by * side, y0 = tile % by * side;
-            const long dx = std::min(side, nx - x0), dy = std::min(side, ny - y0);
+            const long x0 = tile / by * side;
+            const long y0 = tile % by * side;
+            const long dx = std::min(side, nx - x0);
+            const long dy = std::min(side, ny - y0);
+            // All complete x strips precede this strip, then y strips of width dx.
             const long base = (x0 * ny + dx * y0) * nz;
             const long area = dx * dy;
             const auto stride = static_cast<std::size_t>(area * nz) * kbg.nb;
             strip.assign(kpts.size() * stride, Cplx{});
             for (long row = 0; row < area; ++row)
             {
-                const long i = x0 + row / dy, j = y0 + row % dy;
+                const long i = x0 + row / dy;
+                const long j = y0 + row % dy;
                 for (long z = 0; z < nz; z += side)
                 {
                     const long depth = std::min(side, nz - z);
                     const long first = base + z * area + row * depth;
                     for (long h = 0; h < depth; ++h)
+                    {
+                        offsets[z + h] = first + h - base;
                         kbg.gidx[first + h] = (i * ny + j) * nz + z + h;
+                    }
                 }
                 for (const auto& [u, win, phases] : orbitals)
                 {
@@ -1067,13 +1080,8 @@ void pack_spatial_panels(KpointBasisGrid& kbg, const UniformGrid& grid, const st
                     sum_line_images(basis[u], win, grid, win.lo[0] + x, win.lo[1] + y, phases, eps, line, sums);
                     for (std::size_t k = 0; k < kpts.size(); ++k)
                     {
-                        for (long z = 0; z < nz; z += side)
-                        {
-                            const long depth = std::min(side, nz - z);
-                            const long first = z * area + row * depth;
-                            for (long h = 0; h < depth; ++h)
-                                strip[k * stride + (first + h) * kbg.nb + u] = sums[k * nz + z + h];
-                        }
+                        for (long z = 0; z < nz; ++z)
+                            strip[k * stride + offsets[z] * kbg.nb + u] = sums[k * nz + z];
                     }
                 }
             }
