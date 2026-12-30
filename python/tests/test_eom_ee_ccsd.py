@@ -72,6 +72,23 @@ def test_eom_ee_ccsd(geometry, corr, total, omega):
     assert frame.meta["energy"] == pytest.approx(first.e_ccsd_ha * 27.211386245988 * 23.060547830619, abs=1e-8, rel=0)
 
 
+def test_eom_ee_ccsd_preserves_lowest_doublet():
+    # PySCF 2.15.1, N2 along z at 1.0977 Å, same basis and thresholds as above.
+    # Lowest eigenvalues (Ha) of the full EOMEESinglet.matvec matrix.
+    omega = [0.35104910615582946, 0.3510491061558505, 0.4471387405020677, 0.4654544364095252]
+    frame = diatomic_frame(1.0977, element=7, mass=14.007)
+    mf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
+    mf.set_convergence(1e-11, residual=1e-9)
+    cc = atv.scf.CCSD(mf)
+    cc.set_convergence(1e-10)
+    for count in (2, 3, 4):
+        result = cc.eom_ee_ccsd(frame, n_states=count)
+        assert result.converged
+        assert len(result.energy_ev) == len(result.residual_norm_ha) == count
+        assert all(0 <= r <= 1e-9 for r in result.residual_norm_ha)
+        np.testing.assert_allclose(np.asarray(result.energy_ev) / 27.211386245988, omega[:count], atol=1e-7, rtol=0)
+
+
 def test_eom_ee_ccsd_rejects_invalid_space():
     frame = h2_frame()
     mf = atv.scf.RHF("STO-3G")

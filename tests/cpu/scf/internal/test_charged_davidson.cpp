@@ -52,6 +52,10 @@ TEST(ChargedDavidson, ChargedDavidsonRejectsComplexPair)
 {
     EXPECT_THROW(charged_davidson<EOMEACCSDResult>({0, 0}, 1, [](const Vector& x) { return Vector{-x[1], x[0]}; }),
                  std::runtime_error);
+    // The exact eigenvalue 2 cannot replace the unresolved lower pair ±i.
+    EXPECT_THROW(
+        charged_davidson<EOMEACCSDResult>({0, 0, 2}, 1, [](const Vector& x) { return Vector{-x[1], x[0], 2 * x[2]}; }),
+        std::runtime_error);
 }
 } // namespace
 } // namespace ATV::cpu::scf::internal

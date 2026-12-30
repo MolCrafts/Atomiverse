@@ -157,26 +157,28 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
     for (int step = 0; step < 150; ++step)
     {
         const int m = basis.size();
+        if (m < roots)
+            break;
         const linalg::RealMatrix matrix = basis.project(projected);
         linalg::RealMatrix right;
         linalg::RealVector wr;
         linalg::RealVector wi;
         linalg::eig_nonsymmetric(matrix, wr, wi, &right, "EOM");
-        std::vector<int> real;
-        for (int k = 0; k < m; ++k)
-        {
-            if (wi(k) == 0)
-                real.push_back(k);
-        }
-        std::ranges::sort(real, [&](int i, int j) { return wr(i) < wr(j); });
-        if (static_cast<int>(real.size()) < roots)
-            throw std::runtime_error("Insufficient real EOM roots");
+        // A real doublet can appear as a conjugate pair in a truncated basis.
+        // Keep the adjacent real and imaginary columns together, even when
+        // the requested range ends on the first column of the pair.
+        order.resize(m);
+        std::iota(order.begin(), order.end(), 0);
+        std::ranges::stable_sort(order, [&](int i, int j) { return wr(i) < wr(j); });
+        const int targets = roots + (wi(order[roots - 1]) > 0 ? 1 : 0);
         Result result;
         std::vector<Vector> corrections;
-        for (int r = 0; r < roots; ++r)
+        for (int r = 0; r < targets; ++r)
         {
-            const int k = real[r];
+            const int k = order[r];
             auto [x, res] = basis.combine(xt::view(right, xt::all(), k));
+            // For z = x + i y, expand with both (J - Re w)x and (J - Re w)y.
+            // Each column must independently pass the normalized real residual.
             subtract_scaled(res, wr(k), x);
             double norm = std::sqrt(dot(res, res));
             if (norm <= 1e-9)
@@ -190,8 +192,11 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
             }
             if (!std::isfinite(norm))
                 throw std::runtime_error("Nonfinite EOM residual");
-            result.energy_ev.push_back(wr(k) * units::kHartreeInEv);
-            result.residual_norm_ha.push_back(norm);
+            if (r < roots)
+            {
+                result.energy_ev.push_back(wr(k) * units::kHartreeInEv);
+                result.residual_norm_ha.push_back(norm);
+            }
             if (norm > 1e-9)
             {
                 precondition(res, wr(k), diagonal);
@@ -209,7 +214,8 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         {
             // Dropping close neighbours can repeatedly interchange the
             // target roots after a restart in a dense excitation band.
-            basis.restart(right, real, std::min(guesses, static_cast<int>(real.size())));
+            const int keep = guesses + (wi(order[guesses - 1]) > 0 ? 1 : 0);
+            basis.restart(right, order, keep);
         }
         const int before = basis.size();
         for (auto& x : corrections)

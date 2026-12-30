@@ -146,13 +146,18 @@ the occupied minus virtual energy denominator. The solver forms the dressed
 integrals once, applies the two ladders in \((ij,ab)\) order and evaluates
 the direct and exchange terms in \((ia,jb)\) order. Each application costs
 \(O(n_o^4n_v^2+n_o^3n_v^3+n_o^2n_v^4)\). Only the projected Davidson
-matrix is diagonalized. Every returned root satisfies
+matrix is diagonalized. A degenerate pair can temporarily appear as a
+complex conjugate pair in this matrix. Davidson retains both directions
+and tests each at the real part of the excitation energy. If a lower pair
+remains unresolved, the solve raises an exception. Every returned root satisfies
 \(\lVert JR-\omega R\rVert/\lVert R\rVert\le 10^{-9}\) Ha.
 
 For the water above and formaldehyde with the same settings, the three
 gaps agree with PySCF 2.15.1 `EOMEESinglet.kernel` within \(10^{-7}\) Ha
 and the correlation energy within \(10^{-8}\) Ha. Both calculations use
 Cartesian STO-3G and a CCSD amplitude threshold of \(10^{-10}\).
+For N₂ at 1.0977 Å, requests for two, three and four states all start
+with the same two singlets at 0.35104911 Ha.
 
 ### Two-electron check
 
