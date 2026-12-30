@@ -100,7 +100,8 @@ TEST(KpointHfStress, CollocateSumsComplexBlochWeights)
     const double alpha = .5;
     const double coeff = 1.;
     const cpu::scf::native::Shell sh{1, &alpha, &coeff, {-3, 0, 0}, 0, 0};
-    const std::array<double, 3> zero{}, image{4, 0, 0};
+    const std::array<double, 3> zero{};
+    const std::array<double, 3> image{4, 0, 0};
     const std::array<double, 3> kpts[] = {{std::numbers::pi / 8, 0, 0}, {-std::numbers::pi / 8, 0, 0}};
     const GridPanel adjoints[] = {{{3., 2.}}, {{1., -1.}}};
     GridPanel ao;
