@@ -1,16 +1,19 @@
 /// @file benchmarks/perf/gpw/g0w0_cpu.cpp
 /// @brief One spectral G0W0 call after a converged fixed-occupation PBE reference.
 ///
-/// The periodic variant uses twelve hydrogen dimers spaced 6 Bohr apart on a 3 × 2 × 2 lattice.
-/// All 24 bands at each of three k points, including GW factor construction.
-/// AMD EPYC 9655, one thread each, best of five alternating calls after warm-up.
-/// atv_perf run --case gpw.g0w0-cpu --threads 1 --warmup 0 --repeats 1 took 38.0245 s.
-/// Python GpwDft.g0w0 took 35.6759 s and PySCF 2.15.1 GDF.build + KRGWAC.kernel
-/// took 17.6130 s with the grid and fitting parameters given below.
+/// AMD EPYC 9655, one active thread each, best of five alternating samples after warm-up.
+/// Timed GpwDft.g0w0 and PySCF 2.15.1 GDF.build + KRGWAC.kernel on converged PBE
+/// orbitals, including screening and exchange integrals. Both used the full mesh,
+/// periodic exchange, all bands and the grids and fitting parameters below.
 ///
-/// The silicon variant doubles the tetragonal diamond cell along z (5.43 Å lattice
-/// constant) and uses all 32 SZV-GTH bands at both points of a full 2 × 1 × 1 mesh.
-/// Both variants include construction of the screening and exchange integrals.
+/// silicon: 8 Si, two tetragonal diamond cells along z (lattice constant 5.43 Å),
+/// 32 SZV-GTH bands per point on a 2 × 1 × 1 mesh. Python 13.2965 s, PySCF 67.6009 s.
+/// atv_perf run --case gpw.g0w0-cpu --variant silicon --threads 1 --warmup 0 --repeats 1
+/// took 13.0265 s. The gap check uses the band edges. Away from the gap, Padé
+/// continuation can select a different root from the strongest spectral pole.
+///
+/// periodic: 24 H in twelve dimers spaced 6 Bohr apart on a 3 × 2 × 2 lattice,
+/// 24 bands at each of three k points. Python 43.9649 s, PySCF 19.5083 s.
 
 #include <numbers>
 #include <stdexcept>
