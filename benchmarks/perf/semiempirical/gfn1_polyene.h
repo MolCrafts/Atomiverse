@@ -25,7 +25,8 @@ inline void gfn1_polyene(Session& s)
         ++row;
     };
     const double cos30 = std::sqrt(0.75);
-    double x = 0, y = 0;
+    double x = 0;
+    double y = 0;
     for (int i = 0; i < 2 * pairs; ++i)
     {
         const double sign = i % 2 == 0 ? 1. : -1.;

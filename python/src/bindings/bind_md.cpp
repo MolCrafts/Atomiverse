@@ -88,6 +88,7 @@
 #include "atomiverse/cpu/dynamics/fix_settle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/fix_smd_cvel.h"
+#include "atomiverse/cpu/dynamics/fix_spring_couple.h"
 #include "atomiverse/cpu/dynamics/fix_spring_self.h"
 #include "atomiverse/cpu/dynamics/fix_spring_tether.h"
 #include "atomiverse/cpu/dynamics/fix_viscous.h"
@@ -259,7 +260,7 @@ class MdHandle
     // span, exactly as the launcher path gets it from the task materializer.
     // Declared BEFORE `driver_`: members are destroyed in reverse declaration
     // order, so a borrowed component outlives the driver that references it.
-    std::optional<cpu::md::NoseHooverNH> npt_owned_;
+    std::unique_ptr<cpu::md::NoseHooverNH> npt_owned_;
     std::unique_ptr<cpu::md::Berendsen> berendsen_;
     std::vector<std::unique_ptr<cpu::md::TempRescale>> rescale_owned_;
     std::vector<std::unique_ptr<cpu::md::FixLangevin>> langevin_owned_;
@@ -345,6 +346,13 @@ class MdHandle
             unmirrored_coulomb_ = true;
         unmirrored_.emplace_back(name);
         driver_.set_evaluator(std::move(comp));
+    }
+
+    double barostat_reference_temperature() const
+    {
+        if (!work_ || !npt_owned_ || !npt_owned_->barostat())
+            throw std::runtime_error("Run MD with a local NoseHooverNH barostat first (zero steps suffice)");
+        return npt_owned_->reference_temperature();
     }
 
     /// @brief Install a local selector outside the MPI task payload.
@@ -437,12 +445,12 @@ class MdHandle
         require_configurable_("set_evaluator");
         requires_velocity_ |= std::is_same_v<Wall, cpu::md::FixViscous>;
         if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf> || std::is_same_v<Wall, cpu::md::FixSmdCvel> ||
-                      std::is_same_v<Wall, cpu::md::FixSpringTether>)
+                      std::is_same_v<Wall, cpu::md::FixSpringCouple> || std::is_same_v<Wall, cpu::md::FixSpringTether>)
         {
             attach_exclusive_(wall, wall.name());
         }
         driver_.on(ATV::md::Phase::post_force).add_ref(wall, wall.default_bindings().front().order);
-        if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
+        if constexpr (ConfiningWalls::contains<Wall>)
             open_axes_[wall.axis()] = true;
         unmirrored_.push_back(wall.name());
     }
@@ -515,16 +523,18 @@ class MdHandle
         require_configurable_("set_observer");
         constexpr bool solver_observer =
             std::is_same_v<Observer, cpu::ChargeChargeAutocorr> || std::is_same_v<Observer, cpu::ElastanceObserver>;
-        if constexpr (std::is_same_v<Observer, cpu::md::ConstPotBO> ||
+        if constexpr (std::is_same_v<Observer, cpu::md::QEq> || std::is_same_v<Observer, cpu::md::ConstPotBO> ||
                       std::is_same_v<Observer, cpu::md::DipoleElectrodeJoint>)
         {
             if (electrode_solver_)
-                throw std::invalid_argument("MD already has a ConstPotBO or joint charge solver");
+                throw std::invalid_argument("MD already has a charge solver (QEq, ConstPotBO or joint charge solver)");
             if (!attached_solvers_.insert(&observer).second)
-                throw std::invalid_argument("electrode solver already attached to another MD driver");
+                throw std::invalid_argument("charge solver already attached to another MD driver");
             electrode_solver_ = &observer;
             if constexpr (std::is_same_v<Observer, cpu::md::DipoleElectrodeJoint>)
                 charge_reader_ = "DipoleElectrodeJoint";
+            if constexpr (std::is_same_v<Observer, cpu::md::QEq>)
+                charge_reader_ = "QEq";
             unmirrored_coulomb_ = true;
         }
         else if constexpr (std::is_same_v<Observer, cpu::ElectrodeChargeObserver>)
@@ -699,13 +709,11 @@ class MdHandle
         }
         else if constexpr (std::is_same_v<P, cpu::task::NoseHooverNhParams>)
         {
-            // Borrowed, not transferred: `run()` re-installs the `[0,
-            // n_steps]` span before every launch. A second NPT replaces the
-            // first in place (setters are refused once the driver has run,
-            // so nothing is built from the old one yet); the slot then
-            // already holds this address.
-            npt_owned_.emplace(std::forward<Component>(comp));
-            driver_.set_integrator_ref(*npt_owned_);
+            // Keep the old instance alive until the driver has registered the
+            // replacement's mode-dependent phase order at a distinct address.
+            auto owned = std::make_unique<cpu::md::NoseHooverNH>(std::forward<Component>(comp));
+            driver_.set_integrator_ref(*owned);
+            npt_owned_ = std::move(owned);
         }
         else if constexpr (std::is_same_v<P, cpu::task::NoseHooverParams> ||
                            std::is_same_v<P, cpu::task::FixCsvrParams>)
@@ -1130,6 +1138,14 @@ nb::tuple recenter_axes(const cpu::md::FixRecenter& fix)
         }
     }
     return nb::tuple(axes);
+}
+
+nb::object wall_ramp(const cpu::md::FixWallLJ93& face)
+{
+    const auto& ramp = face.ramp();
+    if (!ramp)
+        return nb::none();
+    return nb::make_tuple(ramp->stop, ramp->first, ramp->last);
 }
 
 nb::object spring_ramp(const cpu::md::FixSpringSelf& spring)
@@ -1619,15 +1635,23 @@ void bind_md(nb::module_& m)
              "Set the CG iteration limit. Failure raises RuntimeError before charge write-back.")
         .def_prop_ro("tol", &BO::tol, "Relative CG residual tolerance.")
         .def_prop_ro("max_iter", &BO::max_iter, "Maximum iterations per CG solve.")
-        .def_prop_ro("last_iters", &BO::last_iters, "Last primary CG iteration count, zero for Cholesky.")
+        .def_prop_ro("last_iters", &BO::last_iters,
+                     "Last primary CG iteration count, zero for Cholesky. Changing the predictor order preserves it.")
         .def("set_predictor", &BO::set_predictor, nb::arg("order"),
-             "Use K+1 converged steps to seed finite-cell CG for orders K from 1 to 30. "
-             "Changing K clears history. Zero disables prediction and is the only slab setting. "
-             "Finite-cell orders above 30 raise OverflowError.")
+             "Use K+1 converged physical steps to seed CG for orders K from 1 to 30. "
+             "Cold slab CG shares the compensating charge equally. Warm guesses match the current total. "
+             "Changing K, including disabling prediction with zero, immediately clears history, "
+             "last_used_predictor and last_slab_guess but preserves last_iters. Setting the same K "
+             "preserves history and all diagnostics. Orders above 30 raise OverflowError.")
         .def_prop_ro("predictor_order", &BO::predictor_order, "ASPC order K, zero by default.")
         .def_prop_ro("predictor_history_size", &BO::predictor_history_size,
-                     "Stored unconstrained solutions, up to K+2 including the spare slot.")
-        .def_prop_ro("last_used_predictor", &BO::last_used_predictor, "Whether ASPC seeded the last primary CG solve.")
+                     "Stored physical slab or unconstrained finite-cell solutions, up to K+2 including the spare slot.")
+        .def_prop_ro("last_used_predictor", &BO::last_used_predictor,
+                     "Whether ASPC seeded the last primary CG solve. Changing the predictor order "
+                     "immediately resets this flag to False.")
+        .def_prop_ro("last_slab_guess", &BO::last_slab_guess,
+                     "Copy of the projected ASPC charges [e] in ascending tag order, empty unless ASPC seeded slab CG. "
+                     "Changing the predictor order immediately clears the guess.")
         .def("set_thomas_fermi", nb::overload_cast<double, double>(&BO::set_thomas_fermi), nb::arg("l_tf"),
              nb::arg("site_density"),
              "Set Thomas–Fermi screening length [Å] and common site density [1/Å³]. "
@@ -2314,6 +2338,29 @@ void bind_md(nb::module_& m)
         .def_prop_ro("ramp", &spring_ramp, "Configured (K_stop, first, last) or None for constant stiffness.")
         .def_prop_ro("last_energy", &Spring::last_energy, "Spring energy in run units.");
     md.def("set_evaluator", &MdHandle::set_wall<Spring>, nb::arg("spring"), nb::keep_alive<1, 2>());
+    using Couple = cpu::md::FixSpringCouple;
+    nb::class_<Couple>(
+        m, "FixSpringCouple",
+        "Couple unwrapped centers of mass in single-rank Verlet. Use two distinct positive bits of "
+        "atoms.group_mask. Shared atoms receive both mass-weighted loads. Subtract offset from B minus A, "
+        "omitting None axes. K is energy/length², offset and r0 are lengths. The radius has a floor of "
+        "1e-10. No virial is added. Attach once per live MD driver with set_evaluator. "
+        "If all components accept edits, Verlet refreshes membership and masses before the next half-kick.")
+        .def(nb::init<double, int, int, std::array<std::optional<double>, 3>, double>(), nb::arg("K"),
+             nb::arg("group_a"), nb::arg("group_b"), nb::arg("offset"), nb::arg("r0") = 0.)
+        .def_prop_ro("device", [](const Couple&) { return "cpu"; })
+        .def_prop_ro("K", &Couple::stiffness)
+        .def_prop_ro("group_a", &Couple::group_a)
+        .def_prop_ro("group_b", &Couple::group_b)
+        .def_prop_ro("offset", &Couple::offset)
+        .def_prop_ro("r0", &Couple::r0)
+        .def_prop_ro("com_a", &Couple::com_a, "Unwrapped center of mass of A [length].")
+        .def_prop_ro("com_b", &Couple::com_b, "Unwrapped center of mass of B [length].")
+        .def_prop_ro("force", &Couple::force, "Load on A [energy/length].")
+        .def_prop_ro("reaction", &Couple::reaction, "Load on B [energy/length].")
+        .def_prop_ro("signed_force", &Couple::signed_force, "Force magnitude, negative in compression [energy/length].")
+        .def_prop_ro("last_energy", &Couple::last_energy, "Spring energy in run units.");
+    md.def("set_evaluator", &MdHandle::set_wall<Couple>, nb::arg("spring"), nb::keep_alive<1, 2>());
     using Tether = cpu::md::FixSpringTether;
     nb::class_<Tether>(m, "FixSpringTether",
                        "Restrain the unwrapped center of mass in single-rank Verlet. "
@@ -2361,7 +2408,7 @@ void bind_md(nb::module_& m)
     md.def("set_evaluator", &MdHandle::set_wall<Region>, nb::arg("wall"), nb::keep_alive<1, 2>());
     auto bind_wall = [&]<typename Wall>(const char* name) {
         nb::class_<Wall> wall(m, name,
-                              "Fixed planar wall in run units. Axis 0/1/2, "
+                              "Planar wall in run units. Axis 0/1/2, "
                               "side -1 low or +1 high.");
         if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
         {
@@ -2369,7 +2416,6 @@ void bind_md(nb::module_& m)
                      nb::arg("wall_pos"), nb::arg("epsilon"), nb::arg("cutoff"),
                      "Repel atoms with energy epsilon * (cutoff - d)^2 for 0 < d < cutoff. "
                      "Use lengths for wall_pos and cutoff and energy/length² for epsilon.")
-                .def_prop_ro("axis", &Wall::axis, "Normal axis (0=x, 1=y, 2=z).")
                 .def_prop_ro("side", &Wall::side, "Low (-1) or high (+1) face.")
                 .def_prop_ro("wall_pos", &Wall::wall_pos, "Plane coordinate in run length units.")
                 .def_prop_ro("epsilon", &Wall::epsilon, "Quadratic coefficient in energy/length².")
@@ -2397,17 +2443,24 @@ void bind_md(nb::module_& m)
             wall.def_prop_ro("device", [](const Wall&) { return "cpu"; });
             md.def("set_evaluator", &MdHandle::set_wall<Wall>, nb::arg("wall"), nb::keep_alive<1, 2>());
         }
-        if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
+        if constexpr (ConfiningWalls::contains<Wall>)
         {
+            wall.def_prop_ro("axis", &Wall::axis, "Normal axis (0=x, 1=y, 2=z).");
             md.def("set_observer", &MdHandle::set_wall<Wall>, nb::arg("comp"), nb::keep_alive<1, 2>());
         }
         else
         {
             md.def("set_observer", &MdHandle::set_local_observer_<Wall>, nb::arg("comp"), nb::keep_alive<1, 2>());
         }
+        return wall;
     };
     bind_wall.operator()<cpu::md::FixWallHarmonic>("FixWallHarmonic");
-    bind_wall.operator()<cpu::md::FixWallLJ93>("FixWallLJ93");
+    bind_wall.operator()<cpu::md::FixWallLJ93>("FixWallLJ93")
+        .def(nb::init<int, int, double, double, double, double, double, BigInt, BigInt>(), nb::arg("axis"),
+             nb::arg("side"), nb::arg("wall_pos"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
+             nb::arg("stop"), nb::arg("first"), nb::arg("last"),
+             "Move the face to stop over inclusive Verlet steps [first, last].")
+        .def_prop_ro("ramp", &wall_ramp, "Prescribed (stop, first, last) or None for a fixed face.");
     bind_wall.operator()<cpu::md::FixWallLJ126>("FixWallLJ126");
     bind_wall.operator()<cpu::md::FixWallMorse>("FixWallMorse");
     bind_wall.operator()<cpu::md::FixWallLJ1043>("FixWallLJ1043");
@@ -2434,6 +2487,7 @@ void bind_md(nb::module_& m)
         .def_prop_ro(
             "adaptive_timestep", [](const MdHandle& self) { return self.driver().adaptive_timestep(); },
             nb::rv_policy::reference_internal)
+        .def_prop_ro("barostat_reference_temperature", &MdHandle::barostat_reference_temperature)
         .def_prop_ro("timestep", [](const MdHandle& self) { return self.driver().timestep(); })
         .def_prop_ro("time", [](const MdHandle& self) { return self.driver().time(); })
         .def(
@@ -2464,9 +2518,7 @@ void bind_md(nb::module_& m)
                                                            p.mtchain, p.mpchain, p.couple_axis, ramp_end(p.T_stop)});
             },
             nb::arg("comp"),
-            "Set the integrator. NoseHooverNH is integrator + thermostat + "
-            "barostat in one Trotter step, so it takes the integrator slot "
-            "and no separate thermostat or barostat is added with it.")
+            "Install NoseHooverNH in place of VelocityVerlet. With tau_T=0 an external bath is optional.")
         .def(
             "set_integrator",
             [](MdHandle& self, const cpu::task::ParrinelloRahmanNptParams& p) {
@@ -2546,6 +2598,7 @@ void bind_md(nb::module_& m)
         .def("set_observer", &MdHandle::set_local_observer_<PotentialProfile>, nb::arg("comp"), nb::keep_alive<1, 2>(),
              "Borrow a planar potential profile for local MD.")
         .def("set_observer", &MdHandle::set_local_observer_<Joint>, nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_observer", &MdHandle::set_local_observer_<cpu::md::QEq>, nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<BO>, nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Corr>, nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Cap>, nb::arg("comp"), nb::keep_alive<1, 2>())
@@ -2631,6 +2684,9 @@ void bind_md(nb::module_& m)
         "set_evaluator", [](MdHandle& self, cpu::ADP& term) { self.set_local_evaluator(term, "adp"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
+        "set_evaluator", [](MdHandle& self, cpu::EAM& term) { self.set_local_evaluator(term, "eam"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
         "set_evaluator", [](MdHandle& self, cpu::ReaxFFBonds& term) { self.set_local_evaluator(term, "reaxff/bonds"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
@@ -2654,6 +2710,10 @@ void bind_md(nb::module_& m)
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::PairSDK& pair) { self.set_local_evaluator(pair, "lj/spica"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::PairBuffered147& pair) { self.set_local_evaluator(pair, "buffered/14-7"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::PairE3B& pair) { self.set_local_evaluator(pair, "e3b"); },

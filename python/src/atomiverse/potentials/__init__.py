@@ -20,11 +20,13 @@ from atomiverse.potentials import angle, bond, dihedral, improper, pair
 DispersionD3 = _cpp.DispersionD3
 ADP = _cpp.ADP
 AGNI = _cpp.AGNI
+EAM = _cpp.EAM
 GbHct = _cpp.GbHct
 GbN = _cpp.GbN
 GbN2 = _cpp.GbN2
 GbObc1 = _cpp.GbObc1
 GbObc2 = _cpp.GbObc2
+PbMolecular = _cpp.PbMolecular
 PbSphere = _cpp.PbSphere
 REBO = _cpp.REBO
 ReaxFFBonds = _cpp.ReaxFFBonds
@@ -36,6 +38,7 @@ UF3 = _cpp.UF3
 __all__ = [
     "ADP",
     "AGNI",
+    "EAM",
     "REBO",
     "UF3",
     "DispersionD3",
@@ -44,6 +47,7 @@ __all__ = [
     "GbN2",
     "GbObc1",
     "GbObc2",
+    "PbMolecular",
     "PbSphere",
     "ReaxFFBonds",
     "StillingerWeber",

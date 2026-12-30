@@ -7,9 +7,12 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "electronic-symbols.txt"
 
-For [molecular TS dispersion](../tutorial/methods/scf-dispersion.md#pbe-energy-in-python),
+For [molecular TS dispersion](../tutorial/methods/scf-dispersion.md#pbe-energy-and-relaxed-forces-in-python),
 `atv.scf.TkatchenkoScheffler(ks, sr, damping)` retains a PBE/STO-3G RKS reference.
 `calc_energy(frame)` returns the corrected `EnergyResult` in Hartree.
+`calc_forces(frame)` returns the relaxed total forces in eV/Å and writes
+the energy and forces in Frame units. Read `correction.forces` in eV/Å
+and `correction.fixed_forces` in Ha/Bohr after a force calculation.
 Read `sr` and `damping` from construction onward. After a successful call,
 `correction_ha`, `volume_ratios`, `c6` (Ha Bohr⁶) and `volume_derivatives_ha`
 are available until the next call on the same TS object.
@@ -59,6 +62,10 @@ The [Python RHFHessian and UHFHessian example](../user-guide/python.md#gaussian-
 uses `Hessian<RHF>::run(frame)` and `Hessian<UHF>::run(frame)` for the
 unweighted nuclear Hessian in eV/Å². Cartesian and real spherical atomic
 orbitals give the same nuclear indexing, with three rows per atom.
+UHF holds the spin populations fixed. Both dense and iterative solves check
+the coupled residual for each coordinate against `1e-12 * max(1, norm(rhs))`.
+A failed solve, nonfinite matrix or raw asymmetry above 1e-6 Ha/Bohr²
+raises `std::runtime_error` before returning the symmetrized Hessian.
 
 After `rhf.calc_energy(frame)`, use `Stability<RHF>{rhf}.run()` for real orbital
 stability. The [RHF tutorial](../tutorial/ch02-rhf.md#check-whether-a-converged-rhf-state-is-stable)
@@ -185,8 +192,12 @@ unconverged solve raises `RuntimeError`. See the
 
 ## Vertical UKS excitations
 
-`UKS.delta_scf(frame, from_mo, to_mo)` promotes one alpha electron
-between zero-based ground-state MO indices using frozen IMOM.
+`UKS.delta_scf(frame, from_mo, to_mo, *, spin="alpha")` promotes one
+electron within the chosen spin channel using frozen IMOM. Both indices
+are zero-based in that channel's ground-state spectrum. For example,
+`method.delta_scf(frame, 3, 4, spin="beta")` promotes the fourth beta
+electron of the water cation. IMOM requires at least one occupied alpha
+orbital even for a beta promotion. VV10 and spin flips are unsupported.
 `DeltaScfResult` reports `e_ground` and `e_excited` in Hartree,
 `delta_e_ev` in eV, `ground_iterations`, excited `iterations` and
 dimensionless particle and hole projections. Successful calls publish
@@ -258,6 +269,21 @@ int main() {
 
 ::: ATV::cpu::scf::kNpaSpin
 
+## Singlet BSE on RHF
+
+After `rhf.calc_energy(frame)`, call `atv.scf.BSE(rhf).solve(n_states=1, tda=False)`
+or `BSE<RHF>{rhf}.solve(1, false)` in C++. The solver retains the Python
+reference. In C++, keep the reference alive for the solver's lifetime.
+Use integer Aufbau occupations with all occupied orbitals first.
+Choose one through the number of occupied–virtual pairs. Set `tda=True`
+to omit de-excitations. The [water example](../tutorial/methods/scf-green-function.md#bse-intensities)
+shows the two spectra.
+
+`BSEResult` gives ascending `energy_ev`, dimensionless `oscillator_strength`
+and Cartesian `transition_dipole_au` in e·Bohr with one row per root.
+The `gw` field contains the spectral quasiparticle energies used for
+static screening. The RHF energy stays on the Frame.
+
 ## Spin-conserving UHF excitations
 
 For [neutral ADC(3)](../tutorial/methods/scf-adc.md#neutral-adc3-on-uhf),
@@ -305,7 +331,7 @@ print(np.sum(xa[0] ** 2 - ya[0] ** 2) + np.sum(xb[0] ** 2 - yb[0] ** 2))  # 1
 
 for solver in (atv.scf.SfTDA, atv.scf.SfTDHF):
     flips = solver(mf).solve(n_states=5)
-    print(solver.__name__, flips.energy_ev)
+    print(solver.__name__, flips.energy_ev, flips.residual_norm_ha)
 ```
 
 ## Spin-flip UHF excitations
@@ -313,7 +339,11 @@ for solver in (atv.scf.SfTDA, atv.scf.SfTDHF):
 Both solvers retain `mf`. On this oxygen reference, flipping an alpha
 electron to beta lowers the spin projection by one. Reversing the populations
 reverses the flip. See the [spin-flip equations](../tutorial/methods/scf-tddft.md#sf-tddft-o2)
-for the root selection rules and reference energies.
+for the root selection rules and reference energies. For a few roots in a
+large space, the solvers project the exchange action onto a Davidson basis.
+Each call returns the full residual norm in Hartree for every reported root.
+Reading `residual_norm_ha` gives an independent array, empty when a solver
+does not provide diagnostics.
 
 ::: ATV::cpu::scf::SfTDA
 

@@ -36,7 +36,8 @@ minus beta electrons. An unavailable result raises ``RuntimeError``.
 For neutral isolated H/C/O molecules, use a Fine-grid PBE/STO-3G RKS
 reference with ``ts = atv.scf.TkatchenkoScheffler(ks, 0.94, 20.)``.
 ``ts.calc_energy(frame).energy_ha`` includes the post-SCF correction.
-``ks.energy()`` retains the bare total. Read ``ts.correction_ha``,
+``ts.calc_forces(frame)`` returns relaxed total forces in eV/Å and
+publishes them in Frame units. ``ks.energy()`` retains the bare total. Read ``ts.correction_ha``,
 ``ts.volume_ratios`` and ``ts.c6`` (Hartree Bohr⁶) after convergence.
 
 By default CPU HF uses automatic exact J/K with eightfold integral caching
@@ -44,7 +45,7 @@ within ``max_memory_mb`` (4000 MB by default). OpenMP uses the runtime thread
 count by default; ``set_threads(n)`` overrides it. Other controls include
 ``set_convergence(tol, residual=None)``, ``set_max_iter(n)``,
 ``set_diis(history, start=1)``, ``set_damping(fraction)``,
-``set_level_shift(shift)`` and ``set_init_guess`` (``"hcore"`` or ``"minao"``).
+``set_level_shift(shift)`` and ``set_init_guess`` (``"hcore"``, ``"minao"``, ``"huckel"`` or ``"sap"``).
 Read-only properties return the current values. A value out of range raises
 ``ValueError`` in the setter; unsupported method/control combinations raise in
 the native solver. CUDA controls retain their native
@@ -58,6 +59,14 @@ retain full rank. Unsupported projections use the core Hamiltonian.
 RHF defaults to MINAO and UHF to Hcore. Set ``method.set_init_guess("hcore")``
 to request the latter explicitly.
 
+For a fresh molecular calculation, ``method.set_init_guess("huckel")``
+diagonalizes an extended Hückel matrix in the full AO basis (H through Ar,
+s, p and d functions). ``method.set_init_guess("sap")`` uses a superposition
+of atomic potentials on the molecular grid (Z up to 86). Use
+``method.set_grid(150, 770)`` for an unpruned SAP grid. Both guesses require
+real, all-electron centers. GHF accepts only Hcore. A compatible saved
+density takes priority over the selected cold start.
+
 ``method.initial_density(frame)`` returns an owned total AO density for
 RHF and an (alpha, beta) pair for UHF. With ``with_overlap=True`` it returns
 ``(density, S)`` or ``(alpha, beta, S)``. Inspection ignores solve history and
@@ -65,9 +74,13 @@ leaves the Frame and previous result unchanged. Projection preserves
 neutral atomic occupations even for ions, without rescaling the trace.
 
 For RHF, UHF, ROHF, GHF, RKS and UKS, call ``method.set_ecp("def2-ECP")``
-before ``calc_energy(frame)`` to replace the tabulated cores. Atoms without an
-entry keep all electrons. The default empty string uses the orbital
-basis default (automatic def2-ECP for MINIX, def2-mSVP and both def2-TZVPPD variants).
+before ``calc_energy(frame)`` to replace the tabulated cores. The empty string
+restores the basis default. MINIX, def2-mSVP and both def2-TZVPPD variants select def2-ECP.
+Spherical ``def2-mTZVP`` selects ``def2-ECP+Stuttgart-RSC``. H–Kr retain all
+electrons, Rb–La and Hf–Rn use def2-ECP, Ce–Yb and Th–Lr use Stuttgart
+RSC 1997 cores of 28 and 60 electrons. Lu and Fr–Ac are unavailable.
+A real heavy center requires its core even with an explicit override.
+``RKS("def2-mTZVP", "PBE")`` uses the orbitals alone from B97-3c.
 ``method.electron_count`` is zero before the first solve and reports
 the last determinant's electron count, including the effect of charge.
 
@@ -251,7 +264,14 @@ Constructors
 ``Hessian(ks).run(frame)``
     Keep an RKS or UKS reference and return its symmetric Cartesian energy
     Hessian as a (3N, 3N) float64 array in eV/Å². Only the reference energy
-    is written to the frame. Both signs of every displacement inherit
+    is written to the frame. Pure Cartesian all-electron UKS LSDA in vacuum
+    with direct Coulomb uses analytic moving-grid response. Only this case
+    accepts ``Hessian(ks, grid_response=False)`` to hold the points and weights
+    fixed. The read-only property ``grid_response`` reports the constructor
+    setting (default ``True``). For gaps below 0.001 Hartree the analytic response requires dense
+    workspace. If it exceeds 5% of ``ks.max_memory_mb``, a ``RuntimeError``
+    reports the required bytes. Raise the budget with ``ks.set_max_memory_mb(mb)``.
+    On the finite-difference path, both signs of each displacement inherit
     the core potential ``ks.ecp`` and the orbital shift ``ks.level_shift``
     (default zero Hartree). An unconverged SCF raises ``RuntimeError``. For UKS, both spin diagnostics describe the restored
     reference after success and raise ``RuntimeError`` after a failed call.
@@ -300,6 +320,9 @@ Constructors
     positive norm above 1e-8 Hartree. The retained reference must converge.
     Both return ``ExcitedStatesResult`` with energies in eV. The triplet
     tag indicates zero transition moments and strengths for either direction.
+    Large spaces use block Davidson. Each entry of ``residual_norm_ha``
+    is the norm of the full eigenpair residual in Hartree, below 1e-9.
+    This array is empty for solvers that omit residual diagnostics.
 
 ``Stability(rhf).run()``
     Read the latest converged RHF determinant. The returned ``StabilityResult``
@@ -386,6 +409,9 @@ Constructors
     (``IPADC2Result``). Both result types expose ascending ``energy_ev`` and
     all-electron ``e_corr_mp2_ha``. ADC retains the reference and leaves the
     Frame energy unchanged.
+    Use ``ip_adc2_density(n_states=1)`` for the paired ``spectrum``, full
+    ``residual_norm_ha``, reference ``mo_coeff`` and unrelaxed spin-summed
+    N-1 state densities ``density_mo[root, p, q]`` on converged integer RHF.
     Use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
     spin-summed pole strengths in ``EAADC2Result.spec_factor``.
 
@@ -404,6 +430,13 @@ Constructors
     or beta) and ``residual_norm_ha``. Repeat the UHF calculation after
     changing settings. The ionization calculation leaves the Frame unchanged.
 
+``CCSD(rhf).eom_ee_ccsd(frame, n_states=1)``
+    Run all-electron molecular RHF with exact integrals and solve CCSD.
+    The lowest real singlet excitations are in ``EOMEECCSDResult.energy_ev``.
+    Normalized right residuals and ground-state energies are in Hartree.
+    Success writes the neutral CCSD total in Frame units. An invalid count,
+    unsupported reference or failure to converge raises an exception.
+
 ``CC2(rhf)``
     Each ``calc_energy(frame)`` repeats closed-shell RHF and returns a ``CC2Result``
     with ``e_corr`` and ``e_tot`` in Hartree, ``iterations`` and ``converged``.
@@ -418,6 +451,14 @@ Constructors
     total correlation energy and its second- and third-order contributions
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
     in eV. ``set_frozen(n)`` excludes the lowest occupied orbitals as in ``MP2``.
+
+``MP4(rhf)``
+    Run fresh closed-shell RHF and canonical MP4(SDTQ) with ``calc_energy(frame)``.
+    Use full integrals. ``set_frozen(n)`` excludes the lowest n occupied spatial
+    orbitals after RHF (default 0). The read-only ``MP4Result`` reports total,
+    correlation, order increments and S, D, T, Q channels in Hartree. Q includes
+    normalization. The Frame receives the correlated total in its own units.
+    ``rhf.energy()`` retains the reference energy. No gradients are computed.
 
 ``CASSCF(rhf, ncas, nelecas[, weights])``
     Optimize common spatial orbitals and active-space CI coefficients.
@@ -452,6 +493,15 @@ Constructors
     orbital order. It requires converged unfitted molecular RHF and nonlinear roots.
     Screening uses all orbitals and spherical def2-universal-jkfit. A failed
     RHF call invalidates both routes until the next successful solve.
+
+``BSE(rhf).solve(n_states=1, tda=False)``
+    After ``rhf.calc_energy(frame)``, solve for the lowest closed-shell
+    singlets with spectral G0W0 and exact static screening. Use ``tda=True``
+    to omit de-excitations. ``BSEResult`` gives ``energy_ev``, dimensionless
+    ``oscillator_strength``, and ``transition_dipole_au`` in e Bohr with
+    shape (n_states, 3). The overall sign of each moment is arbitrary.
+    Read the quasiparticle spectrum from ``result.gw.qp_energy_ha``.
+    Use integer Aufbau occupations and repeat RHF after changing its settings.
 
 ``UBSE(uhf).solve(n_states, tda=False)``
     Call ``uhf.calc_energy(frame)`` with direct Coulomb, no density fitting
@@ -529,7 +579,7 @@ Cartesian ``STO-3G`` covers H through Ar (Z = 1–18). See the
 `HCl example <https://molcrafts.github.io/Atomiverse/tutorial/ch04-basis-sets/#hcl-in-sto-3g>`_.
 
 ``basis`` is one of ``MINIX``, ``STO-3G``, ``6-31G``, ``6-31G*``, ``6-31+G*``,
-``def2-SVP``, ``def2-mSVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
+``def2-SVP``, ``def2-mSVP``, ``def2-mTZVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
 ``aug-cc-pVDZ``, ``cc-pVDZ``. Spherical ``def2-mSVP`` covers H–Kr with all electrons
 and Rb–La and Hf–Rn with def2-ECP. It selects only the orbital basis and
 its core treatment. The functional and dispersion are separate choices.
@@ -540,6 +590,17 @@ its core treatment. The functional and dispersion are separate choices.
 also accept ``PW86PBE``, ``WB97X`` and ``WB97M`` (without dispersion corrections; ``set_vv10(True)`` adds the VV10 term of the complete functional). An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
+
+On molecular ``RKS`` and ``UKS``, ``set_exact_exchange(fraction)`` changes
+the full-range HF exchange coefficient in energies and analytic forces.
+For example, ``ks = atv.scf.RKS("STO-3G", "PBE0")`` followed by
+``ks.set_exact_exchange(0.40)`` gives 0.40 HF exchange + 0.75 PBE exchange
++ full PBE correlation. Zero removes full-range HF exchange. Semilocal
+weights and any additional long-range term stay fixed. The dimensionless
+fraction must be finite and nonnegative. ``ks.set_exact_exchange(None)``
+restores the functional default and clears the read-only override
+``ks.exact_exchange``. VV10 rejects any override at solve time and custom
+XC providers reject positive overrides.
 
 For the original 2008 range-separated hybrid use
 ``atv.scf.RKS("def2-SVP", xc="WB97X")`` or pass ``xc="WB97X"`` to UKS.
@@ -662,6 +723,9 @@ class MP2(_cpp.MP2):
 
     On ROHF, call set_semicanonical(True) for rotated doubles and unscaled
     singles. The default uses diagonal spin-Fock energies and zero singles.
+    With that default and unit spin scales, calc_forces(frame) returns
+    central-difference forces in eV/Å and writes the correlated total
+    and forces in Frame units.
     """
 
     def __new__(cls, rhf):

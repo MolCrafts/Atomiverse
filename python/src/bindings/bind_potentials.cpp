@@ -29,11 +29,14 @@
 #include <vector>
 
 #include "atomiverse/core/internal/lj_force_switch.h"
+#include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/potentials/tersoff_modified.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "bind_modules.h"
 #include "damped_coulomb_setters.h"
+#include "frame_guards.h"
+#include "molpy_frame_bridge.h"
 #include "obc_bindings.h"
 #include "potential_headers.h"
 #include "radial_setters.h"
@@ -50,12 +53,9 @@
 #endif
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/core/pppm_accuracy.h"
-#include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/longrange/multilevel_summation.h"
 #include "atomiverse/cpu/longrange/pppm.h"
-#include "frame_guards.h"
 #include "lj_pme_params.h"
-#include "molpy_frame_bridge.h"
 #endif
 
 namespace nb = nanobind;
@@ -120,6 +120,20 @@ void bind_angle_cosine_shift(nb::module_& m)
         .def_prop_ro("theta0", &Shift::theta0)
         .def_prop_ro("convention",
                      [](const Shift& p) { return p.convention() == Shift::Convention::shift ? "shift" : "delta"; });
+}
+
+void bind_eam(nb::module_& m)
+{
+    nb::class_<cpu::EAM>(m, "EAM",
+                         "One-site concentration-dependent EAM for Evaluate and MD in metal units. "
+                         "Pass complete cdeam text, an atomic_number to label mapping including the first "
+                         "two labels A and B, and format='cdeam'. The B density fraction weights A-B pairs "
+                         "only when both densities are nonzero. Embedding continues linearly above the density grid. "
+                         "Donor densities and r*phi stay constant beyond the last radial knot up to the cutoff.")
+        .def(nb::init<const std::string&, const std::map<int, std::string>&, std::string_view>(), nb::arg("text"),
+             nb::arg("mapping"), nb::arg("format"))
+        .def_prop_ro("neighbor_cutoff", &cpu::EAM::neighbor_cutoff, "Interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::EAM&) { return "cpu"; });
 }
 
 void bind_rebo(nb::module_& m)
@@ -424,6 +438,7 @@ void bind_manybody_and_solvent(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &cpu::ADP::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const cpu::ADP&) { return "cpu"; });
+    bind_eam(m);
     nb::class_<cpu::ReaxFFBonds>(m, "ReaxFFBonds",
                                  "Corrected reactive bond orders and bond energy only. Supply real parameter text "
                                  "and an atomic number to label mapping. Use real or metal units on one rank.")
@@ -455,7 +470,9 @@ void bind_manybody_and_solvent(nb::module_& m)
     nb::class_<cpu::TersoffModified, cpu::Component>(
         m, "TersoffModified",
         "Kumagai modified Tersoff in metal units. Supply table text with 17 coefficients per ordered "
-        "triple, an atomic_number to label mapping and an optional radial shift in angstrom.")
+        "triple, an atomic_number to label mapping and an optional radial shift in angstrom. "
+        "For MODC append a signed offset c0 (eV) to every triple. It adds c0 times the cutoff per pair. "
+        "The reader rejects tables that fit both widths. Use nonnumeric labels to avoid ambiguity.")
         .def(nb::init<const std::string&, const std::map<int, std::string>&, double>(), nb::arg("text"),
              nb::arg("mapping"), nb::arg("shift") = 0.0)
         .def_prop_ro("neighbor_cutoff", &cpu::TersoffModified::neighbor_cutoff,
@@ -510,17 +527,67 @@ void bind_manybody_and_solvent(nb::module_& m)
         .def_prop_ro("include_self", &Gaussian::include_self);
 
     using Gb = cpu::GbObc2;
-    auto gb = nb::class_<Gb>(m, "GbObc2",
-                             "OBC-II solvent with ACE for Evaluate. Index radii (run lengths) and "
-                             "screening scales by type_id. Cutoff uses run lengths, solute and "
-                             "solvent are relative permittivities, gamma is always kJ/mol/nm². "
-                             "Cutoff modes include the boundary. Use a half list with cutoff plus "
-                             "skin strictly greater than the OBC-II cutoff. "
-                             "Read results after a successful run and before the next evaluation.");
+    auto gb =
+        nb::class_<Gb>(m, "GbObc2",
+                       "OBC-II with ACE for Evaluate. NoCutoff needs a half list spanning all pairs. "
+                       "Kappa is nonnegative in inverse run lengths (default zero). Index radii (run lengths) and "
+                       "screening scales by type_id. Cutoff uses run lengths, solute and "
+                       "solvent are relative permittivities, gamma is always kJ/mol/nm². "
+                       "Cutoff modes include the boundary. Use a half list with cutoff plus "
+                       "skin strictly greater than the OBC-II cutoff. "
+                       "Read results after a successful run and before the next evaluation.");
     nb::enum_<Gb::Mode>(gb, "Mode")
         .value("NoCutoff", Gb::Mode::NoCutoff)
         .value("CutoffNonPeriodic", Gb::Mode::CutoffNonPeriodic)
         .value("CutoffPeriodic", Gb::Mode::CutoffPeriodic);
+    using Pb = cpu::PbMolecular;
+    auto pb =
+        nb::class_<Pb>(m, "PbMolecular",
+                       "Linear molecular Poisson-Boltzmann polar energy on a fixed, isolated grid. "
+                       "Index radii by type_id. Supply radii, both probes, origin and spacing in the "
+                       "frame's length unit for calc_energy and single_point. Evaluate uses the driver's length unit. "
+                       "Supply kappa in the corresponding inverse length unit. Match the driver and frame "
+                       "unit styles to reuse the same instance. Permittivities are relative. "
+                       "Origin is the lower halo corner. Shape counts interior nodes. "
+                       "All settings are read-only. Evaluate adds energy only. Use separate instances "
+                       "for concurrent solves and read diagnostics after the call returns.");
+    nb::enum_<Pb::Boundary>(pb, "Boundary")
+        .value("Grounded", Pb::Boundary::Grounded)
+        .value("Screened", Pb::Boundary::Screened);
+    pb.def(nb::init<std::vector<double>, std::array<int, 3>, std::array<double, 3>, double, double, double, double,
+                    double, double, Pb::Boundary, double, int>(),
+           nb::arg("radii"), nb::arg("shape"), nb::arg("origin"), nb::arg("spacing"), nb::kw_only(),
+           nb::arg("solute_dielectric"), nb::arg("solvent_dielectric"), nb::arg("solvent_probe"), nb::arg("ion_probe"),
+           nb::arg("kappa"), nb::arg("boundary") = Pb::Boundary::Grounded, nb::arg("tolerance") = 1e-12,
+           nb::arg("max_iterations") = 500)
+        .def_prop_ro("radii", &Pb::radii, "Intrinsic radii by type in run lengths.")
+        .def_prop_ro("shape", &Pb::shape, "Interior node counts.")
+        .def_prop_ro("origin", &Pb::origin, "Lower halo corner in run lengths.")
+        .def_prop_ro("spacing", &Pb::spacing, "Mesh spacing in run lengths.")
+        .def_prop_ro("solute_dielectric", &Pb::solute_dielectric, "Relative permittivity of the solute.")
+        .def_prop_ro("solvent_dielectric", &Pb::solvent_dielectric, "Relative permittivity of the solvent.")
+        .def_prop_ro("solvent_probe", &Pb::solvent_probe, "Solvent probe radius in run lengths.")
+        .def_prop_ro("ion_probe", &Pb::ion_probe, "Ion probe radius in run lengths.")
+        .def_prop_ro("kappa", &Pb::kappa, "Inverse screening length in inverse run lengths.")
+        .def_prop_ro("boundary", &Pb::boundary, "Exterior potential rule.")
+        .def_prop_ro("tolerance", &Pb::tolerance, "Maximum relative L1 residual per solve.")
+        .def_prop_ro("max_iterations", &Pb::max_iterations, "Iteration limit per solve.")
+        .def_prop_ro("iterations", &Pb::iterations, "Maximum iterations of either solve.")
+        .def_prop_ro("residual", &Pb::residual, "Maximum relative L1 residual of either solve.")
+        .def(
+            "calc_energy",
+            [](Pb& self, nb::handle frame) {
+                auto ref = borrow_molpy_frame(frame);
+                if (!has_molpy_column(*ref, "atoms", "charge") || !has_molpy_column(*ref, "atoms", "type_id"))
+                    throw nb::value_error("PbMolecular requires atoms.charge and atoms.type_id");
+                auto work = cpu::from_molpy(*ref);
+                {
+                    nb::gil_scoped_release release;
+                    self.calc_energy(work);
+                }
+                cpu::to_molpy(work, *ref);
+            },
+            nb::arg("frame"), "Write the polar reaction to frame.meta['energy'] without computing forces.");
     nb::class_<cpu::PbSphere>(m, "PbSphere",
                               "Linearized Poisson-Boltzmann reaction energy and forces for an "
                               "isolated fixed sphere. Center and radius use run lengths, kappa "
@@ -553,7 +620,8 @@ void bind_manybody_and_solvent(nb::module_& m)
     neck2.def_prop_ro("mode", &cpu::GbN2::mode, "Pair displacement convention.");
     python::bind_born_results(neck2);
     auto first = nb::class_<cpu::GbObc1>(m, "GbObc1",
-                                         "Zero-salt OBC-I (Amber igb=2) with ACE for Evaluate. Index intrinsic "
+                                         "OBC-I with ACE for Evaluate. NoCutoff needs a half list spanning all pairs. "
+                                         "Kappa is nonnegative in inverse run lengths (default zero). Index intrinsic "
                                          "radii (run lengths) and screening scales by type_id. Cutoff uses run "
                                          "lengths and excludes the boundary. The half-list interaction cutoff "
                                          "must cover the OBC-I cutoff even with a skin. Zero skin is allowed. "
@@ -634,6 +702,31 @@ void bind_type_coefficients(nb::module_& m)
         .def_ro("sigma", &R4TypeCoeff::sigma)
         .def_ro("cutoff", &R4TypeCoeff::cutoff);
 
+    using Distance = cpu::ImproperDistanceHarmonic;
+    nb::class_<Distance, cpu::Component>(
+        m, "ImproperDistanceHarmonic",
+        "Ordered I,J,K,L improper with energy K (q - target)^2. The distance coordinate is the signed "
+        "height of I above JKL along JK cross KL. For squared_distance supply the target in length^2. "
+        "Index both tables by zero-based improper type. K has units of energy per q squared.")
+        .def(
+            "__init__",
+            [](Distance* p, std::vector<double> K, std::vector<double> target, const std::string& coordinate) {
+                if (coordinate != "distance" && coordinate != "squared_distance")
+                {
+                    throw std::invalid_argument(
+                        "DistanceHarmonic: coordinate must be 'distance' or 'squared_distance'");
+                }
+                new (p) Distance(std::move(K), std::move(target),
+                                 coordinate == "distance" ? Distance::Coordinate::distance
+                                                          : Distance::Coordinate::squared_distance);
+            },
+            nb::arg("K"), nb::arg("target"), nb::arg("coordinate") = "distance")
+        .def_prop_ro("K", &Distance::K)
+        .def_prop_ro("target", &Distance::target)
+        .def_prop_ro("coordinate", [](const Distance& p) {
+            return p.coordinate() == Distance::Coordinate::distance ? "distance" : "squared_distance";
+        });
+
     nb::class_<cpu::ImproperUmbrella, cpu::Component>(
         m, "ImproperUmbrella",
         "Ordered I,J,K,L umbrella for local Evaluate and MD. IL is measured against plane IJK. "
@@ -655,10 +748,14 @@ void bind_type_coefficients(nb::module_& m)
     nb::class_<cpu::BondClass2, cpu::Component>(m, "BondClass2")
         .def(nb::init<std::vector<BondClass2Coeff>>(), nb::arg("rows"))
         .def_prop_ro("rows", &cpu::BondClass2::rows);
-    nb::class_<AngleClass2Coeff>(m, "AngleClass2Coeff")
-        .def(nb::init<int, double, double, double, double, double, double, double, double, double, double, double>(),
+    nb::class_<AngleClass2Coeff>(m, "AngleClass2Coeff",
+                                 "Ordered class-II bend. Supply theta0 in radians, lengths in run units and k2 through "
+                                 "k6 in run energy per radian to each power.")
+        .def(nb::init<int, double, double, double, double, double, double, double, double, double, double, double,
+                      double, double>(),
              nb::arg("type_id"), nb::arg("theta0"), nb::arg("k2"), nb::arg("k3"), nb::arg("k4"), nb::arg("bb_m"),
-             nb::arg("bb_r1"), nb::arg("bb_r2"), nb::arg("ba_n1"), nb::arg("ba_n2"), nb::arg("ba_r1"), nb::arg("ba_r2"))
+             nb::arg("bb_r1"), nb::arg("bb_r2"), nb::arg("ba_n1"), nb::arg("ba_n2"), nb::arg("ba_r1"), nb::arg("ba_r2"),
+             nb::kw_only(), nb::arg("k5") = 0.0, nb::arg("k6") = 0.0)
         .def_ro("type_id", &AngleClass2Coeff::type_id)
         .def_ro("theta0", &AngleClass2Coeff::theta0)
         .def_ro("k2", &AngleClass2Coeff::k2)
@@ -670,8 +767,11 @@ void bind_type_coefficients(nb::module_& m)
         .def_ro("ba_n1", &AngleClass2Coeff::ba_n1)
         .def_ro("ba_n2", &AngleClass2Coeff::ba_n2)
         .def_ro("ba_r1", &AngleClass2Coeff::ba_r1)
-        .def_ro("ba_r2", &AngleClass2Coeff::ba_r2);
-    nb::class_<cpu::AngleClass2, cpu::Component>(m, "AngleClass2")
+        .def_ro("ba_r2", &AngleClass2Coeff::ba_r2)
+        .def_ro("k5", &AngleClass2Coeff::k5)
+        .def_ro("k6", &AngleClass2Coeff::k6);
+    nb::class_<cpu::AngleClass2, cpu::Component>(
+        m, "AngleClass2", "Bend through sixth order with bond-bond and bond-angle couplings, keyed by angle type ID.")
         .def(nb::init<std::vector<AngleClass2Coeff>>(), nb::arg("rows"))
         .def_prop_ro("rows", &cpu::AngleClass2::rows);
     using Harmonics = std::array<double, 3>;
@@ -837,6 +937,9 @@ void bind_pairs(nb::module_& m)
         .def_prop_ro("special", &Cubic::special, "Weights for 1-2, 1-3 and 1-4 neighbors.")
         .def_prop_ro("cutoff", &Cubic::pair_cutoff, "Largest interaction radius in run length units.");
 
+    nb::class_<cpu::PairMartini3, cpu::Component>(m, "_PairMartini3")
+        .def(nb::init<std::vector<LJTypeCoeff>, double, double, double>());
+
     using CutSoft = cpu::PairLJCutSoft;
     nb::class_<CutSoft, cpu::Component>(
         m, "PairLJCutSoft",
@@ -970,6 +1073,27 @@ void bind_pairs(nb::module_& m)
         .def_prop_ro(
             "cutoff", [](const Table& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
+
+    using Buffered = cpu::PairBuffered147;
+    using Overrides = std::map<std::pair<int, int>, std::array<double, 2>>;
+    nb::class_<Buffered>(
+        m, "PairBuffered147",
+        "Buffered 14-7 van der Waals energy. Map each type to (R-min diameter, well depth[, reduction]) "
+        "in run units. A reduction in (0,1) moves a singly bonded site towards its parent. "
+        "Supply Frame bonds and a bound on reduced bond lengths. Import builds the special list "
+        "automatically. The switch starts at taper "
+        "(default 0.9 cutoff). Special scales cover 1-2 through 1-5. Pair overrides give (R, depth).")
+        .def(nb::init<const std::map<int, std::vector<double>>&, double, double, std::optional<double>,
+                      std::array<double, 4>, const Overrides&>(),
+             nb::arg("coeffs"), nb::arg("cutoff"), nb::kw_only(), nb::arg("bond_bound"), nb::arg("taper") = nb::none(),
+             nb::arg("special") = std::array<double, 4>{0, 0, 1, 1}, nb::arg("overrides") = Overrides{})
+        .def_prop_ro("coeffs", &Buffered::coeffs, "Supplied diameter, depth and optional reduction by type ID.")
+        .def_prop_ro("overrides", &Buffered::overrides, "Supplied pair distances and depths by type pair.")
+        .def_prop_ro("bond_bound", &Buffered::bond_bound, "Maximum reduced bond length in run length units.")
+        .def_prop_ro("taper", &Buffered::taper, "Resolved switch onset in run length units.")
+        .def_prop_ro("special", &Buffered::special, "Weights for 1-2 through 1-5 pairs.")
+        .def_prop_ro("cutoff", &Buffered::cutoff, "Outer site cutoff in run length units.")
+        .def_prop_ro("neighbor_cutoff", &Buffered::neighbor_cutoff, "Required atomic list reach before skin.");
 
     using Density = cpu::PairLocalDensity;
     nb::class_<Density, cpu::Component>(
@@ -1360,10 +1484,39 @@ void bind_bonds_and_torsions(nb::module_& m)
                                                     "(energy/length²), R0 (length), epsilon (energy), sigma and delta "
                                                     "(length). Exclude bonded LJ pairs. Clamps q below 0.1 and rejects "
                                                     "q <= -3, r = 0 or r = delta. Local Evaluate and MD only. Device "
-                                                    "clamp warnings are reported at retrieval.")
+                                                    "clamp warnings are reported at retrieval. "
+                                                    "Omit delta for zero offset.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>>(),
+             nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"))
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>,
                       std::vector<double>>(),
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"));
+
+    nb::class_<cpu::DihedralCosineShiftExp, cpu::Component>(
+        m, "DihedralCosineShiftExp",
+        "Exponential shifted-cosine torsion. Supply umin (run energy), phi0 (radians) and a (dimensionless) "
+        "per zero-based type. At a=0 the energy is -umin*(1+cos(phi-phi0))/2. Requires defined planes.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("umin"),
+             nb::arg("phi0"), nb::arg("a"))
+        .def_prop_ro("umin", &cpu::DihedralCosineShiftExp::umin)
+        .def_prop_ro("phi0", &cpu::DihedralCosineShiftExp::phi0)
+        .def_prop_ro("a", &cpu::DihedralCosineShiftExp::a);
+
+    nb::class_<cpu::BondFeneNM, cpu::Component>(
+        m, "BondFeneNM",
+        "FENE with an unshifted n-m core for r < r0. Supply K [energy/length²], R0 [length], "
+        "E0 [energy], r0 [length] and distinct positive exponents n, m per zero-based bond type. "
+        "Clamps q = 1 - (r/R0)**2 below 0.02 and rejects q <= -0.21 or coincidence. "
+        "Exclude directly bonded LJ pairs on the pair evaluator.")
+        .def(nb::init<const std::vector<double>&, const std::vector<double>&, const std::vector<double>&,
+                      const std::vector<double>&, const std::vector<double>&, const std::vector<double>&>(),
+             nb::arg("K"), nb::arg("R0"), nb::arg("E0"), nb::arg("r0"), nb::arg("n"), nb::arg("m"))
+        .def_prop_ro("K", &cpu::BondFeneNM::K)
+        .def_prop_ro("R0", &cpu::BondFeneNM::R0)
+        .def_prop_ro("E0", &cpu::BondFeneNM::E0)
+        .def_prop_ro("r0", &cpu::BondFeneNM::r0)
+        .def_prop_ro("n", &cpu::BondFeneNM::n)
+        .def_prop_ro("m", &cpu::BondFeneNM::m);
 
     nb::class_<cpu::DihedralHelix, cpu::Component>(
         m, "DihedralHelix",
@@ -1385,6 +1538,35 @@ void bind_bonds_and_torsions(nb::module_& m)
         .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("phi0"))
         .def_prop_ro("K", &cpu::DihedralCosineSquaredRestricted::K)
         .def_prop_ro("phi0", &cpu::DihedralCosineSquaredRestricted::phi0);
+    nb::class_<cpu::DihedralQuadratic, cpu::Component>(
+        m, "DihedralQuadratic",
+        "Signed proper torsion K*(phi-phi0)^2. Supply K (energy/rad^2) and phi0 (rad) per zero-based type. "
+        "Correct differences strictly outside [-pi, pi] by one turn.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("phi0"))
+        .def_prop_ro("K", &cpu::DihedralQuadratic::K, "Copy of the per-type stiffnesses in run energy/rad².")
+        .def_prop_ro("phi0", &cpu::DihedralQuadratic::phi0, "Copy of the supplied per-type angles in radians.");
+    nb::class_<cpu::SphericalTerm>(
+        m, "SphericalTerm",
+        "C times three offset-minus-cosine factors for torsion and bends. Shifts a, b, c in radians.")
+        .def(nb::init<double, double, double, double, double, double, double, double, double, double>(), nb::arg("C"),
+             nb::arg("K"), nb::arg("a"), nb::arg("u"), nb::arg("L"), nb::arg("b"), nb::arg("v"), nb::arg("M"),
+             nb::arg("c"), nb::arg("w"))
+        .def_ro("C", &cpu::SphericalTerm::C)
+        .def_ro("K", &cpu::SphericalTerm::K)
+        .def_ro("a", &cpu::SphericalTerm::a)
+        .def_ro("u", &cpu::SphericalTerm::u)
+        .def_ro("L", &cpu::SphericalTerm::L)
+        .def_ro("b", &cpu::SphericalTerm::b)
+        .def_ro("v", &cpu::SphericalTerm::v)
+        .def_ro("M", &cpu::SphericalTerm::M)
+        .def_ro("c", &cpu::SphericalTerm::c)
+        .def_ro("w", &cpu::SphericalTerm::w);
+    nb::class_<cpu::DihedralSpherical, cpu::Component>(
+        m, "DihedralSpherical",
+        "Couple the ordered torsion in [0, 2*pi) and both interior bends. Supply one sequence of "
+        "SphericalTerm per type_id. Only unused types may have empty rows.")
+        .def(nb::init<std::vector<std::vector<cpu::SphericalTerm>>>(), nb::arg("terms"))
+        .def_prop_ro("terms", &cpu::DihedralSpherical::terms);
     nb::class_<cpu::DihedralTable, cpu::Component>(m, "DihedralTable",
                                                    "Periodic linear or cubic spline tables per type (rad, energy, "
                                                    "energy/rad). "
@@ -1392,6 +1574,18 @@ void bind_bonds_and_torsions(nb::module_& m)
                                                    "(centered for linear).")
         .def(nb::init<Samples, Samples, Samples, int, bool>(), nb::arg("angles"), nb::arg("energies"),
              nb::arg("torques"), nb::arg("points"), nb::arg("spline") = false);
+    nb::class_<cpu::DihedralTableCut, cpu::DihedralTable>(
+        m, "DihedralTableCut",
+        "Periodic Table times two quadratic bend weights. Supply dimensionless K per bend, "
+        "onset theta_lo and zero theta_hi in radians per type. The quadratic continues above theta_hi. "
+        "The torsional force scales by min(1, abs(sin(phi)) / 1e-7) near planar tuples.")
+        .def(nb::init<Samples, Samples, Samples, int, std::vector<double>, std::vector<double>, std::vector<double>,
+                      bool>(),
+             nb::arg("angles"), nb::arg("energies"), nb::arg("torques"), nb::arg("points"), nb::arg("K"),
+             nb::arg("theta_lo"), nb::arg("theta_hi"), nb::arg("spline") = false)
+        .def_prop_ro("K", &cpu::DihedralTableCut::K)
+        .def_prop_ro("theta_lo", &cpu::DihedralTableCut::theta_lo)
+        .def_prop_ro("theta_hi", &cpu::DihedralTableCut::theta_hi);
     nb::class_<cpu::BondTable, cpu::Component>(
         m, "BondTable",
         "Independent linear or clamped spline lookup of energy and outward force in distance. "
@@ -1408,6 +1602,15 @@ void bind_bonds_and_torsions(nb::module_& m)
         "cell. Reuse this object across runs to retain the reference.")
         .def(nb::init<std::vector<double>>(), nb::arg("K"))
         .def_prop_ro("K", &cpu::BondHarmonicRestrain::K, "Per-type energy/length**2 including the half factor.");
+
+    nb::class_<cpu::BondGaussian, cpu::Component>(
+        m, "BondGaussian",
+        "Gaussian-mixture bond free energy -kBT log(sum A exp(-2((r-r0)/w)**2)/(w sqrt(pi/2))). "
+        "Supply rows=[(T, [(A, w, r0), ...]), ...] by zero-based bond type. All parameters must be "
+        "finite and positive. T is fixed in run temperature units. A, w and r0 are lengths. "
+        "Weights are absolute. Coincident atoms have zero force.")
+        .def(nb::init<std::vector<cpu::BondGaussian::Row>>(), nb::arg("rows"))
+        .def_prop_ro("rows", &cpu::BondGaussian::rows, "Original temperatures and peak triples by bond type.");
 
     nb::class_<cpu::BondSquaredDistance, cpu::Component>(
         m, "BondSquaredDistance",
@@ -1444,25 +1647,23 @@ void bind_bonds_and_torsions(nb::module_& m)
         "a physical unit scale. The force is zero at overlap.")
         .def(nb::init<const std::vector<cpu::BondNanotubeStretch::Row>&>(), nb::arg("rows"));
 
-    nb::class_<cpu::task::BondFeneParams>(m, "BondFene",
-                                          "Kremer-Grest FENE bond U = -K R0^2 ln(1 - (r/R0)^2) / 2.\n\n"
-                                          "FENE is Finitely Extensible Nonlinear Elastic: the energy diverges "
-                                          "as the bond length approaches the maximum extension R0, so unlike a "
-                                          "harmonic spring the bond cannot be stretched arbitrarily far. And it "
-                                          "says so — a bond at or beyond R0 raises RuntimeError from run() "
-                                          "rather than reporting an infinite energy.\n\n"
-                                          "The standard coarse-grained polymer bond, and the reason it is "
-                                          "standard: paired with a repulsive WCA pair style, the hard ceiling "
-                                          "on bond length plus the hard floor on non-bonded approach makes it "
-                                          "geometrically impossible for two chains to pass through each other.")
+    // Keep the pure spring on its two-vector task wire. The bonded core
+    // uses the local expanded component at zero offset, including its stretch limits.
+    nb::class_<cpu::task::BondFeneParams>(
+        m, "BondFene",
+        "Fene(K, R0) is a pure spring with energy -K R0^2 ln(1 - (r/R0)^2) / 2. "
+        "It raises RuntimeError at r >= R0. Supply K [energy/length^2] and R0 [length] per bond type.\n\n"
+        "Fene(K, R0, epsilon, sigma) constructs FeneExpand at zero offset for local Evaluate and MD. "
+        "The bonded WCA core uses epsilon [energy] and sigma [length] per type. Exclude bonded LJ pairs. "
+        "This form clamps 1 - (r/R0)^2 below 0.1 and rejects r = 0 or r >= 2 R0.")
+        .def(nb::new_([](std::vector<double> K, std::vector<double> R0) {
+                 return cpu::task::BondFeneParams{std::move(K), std::move(R0)};
+             }),
+             nb::arg("K"), nb::arg("R0"))
         .def(
-            "__init__",
-            [](cpu::task::BondFeneParams* p, std::vector<double> K, std::vector<double> R0) {
-                new (p) cpu::task::BondFeneParams{std::move(K), std::move(R0)};
-            },
-            nb::arg("K"), nb::arg("R0"),
-            "Construct with spring constants K [energy/length^2] and maximum "
-            "extensions R0 [length] per bond type.");
+            nb::new_([](const std::vector<double>& K, const std::vector<double>& R0, const std::vector<double>& epsilon,
+                        const std::vector<double>& sigma) { return cpu::BondFeneExpand{K, R0, epsilon, sigma}; }),
+            nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"));
 
     nb::class_<TorsionTerm>(m, "TorsionTerm", "One K [energy], n (0..6), delta [rad] Fourier term.")
         .def(nb::init<double, int, double>(), nb::arg("K"), nb::arg("n"), nb::arg("delta"))
@@ -1510,6 +1711,14 @@ void bind_bonds_and_torsions(nb::module_& m)
             "rows (epsilon in run energy units, sigma in run length units). "
             "Positive weights require charges and a three-bond path. The "
             "total weight for each endpoint pair must be at most one.");
+
+    nb::class_<cpu::ImproperDistance, cpu::Component>(
+        m, "ImproperDistance",
+        "K2*d^2 + K4*d^4 for the distance from A to the plane BCD. Supply finite coefficients by raw type in run "
+        "energy/length^2 and energy/length^4.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K2"), nb::arg("K4"))
+        .def_prop_ro("K2", &cpu::ImproperDistance::K2)
+        .def_prop_ro("K4", &cpu::ImproperDistance::K4);
 
     nb::class_<cpu::task::ImproperHarmonicParams>(m, "ImproperHarmonic",
                                                   "Harmonic improper torsion V = K(chi - chi0)^2 with signed chi in "
@@ -1926,13 +2135,61 @@ void bind_list_and_angles(nb::module_& m)
             "finite tables. K includes the half factor. Forces use the "
             "minimum image of each leg and a sine floor of 0.001.");
 
+    using Buck6D = cpu::AngleCosineBuck6D;
+    nb::class_<Buck6D, cpu::Component>(
+        m, "AngleCosineBuck6D",
+        "K (1 + cos(n theta - phase)) per angle type (phase in radians). Supply coeffs as a full "
+        "unordered type-pair map to (A, kappa, C, D, cutoff) in run units. Register a NeighborList "
+        "covering every cutoff and exclude ordinary 1-3 dispersion. Each replica needs a complete Frame. "
+        "Use a single rank or run serially per replica with spatial decomposition disabled. "
+        "smooth < 1 selects a nonconservative "
+        "switch starting at smooth times cutoff. energy_shift applies only at smooth=1.")
+        .def(nb::init<std::vector<double>, std::vector<int>, std::vector<double>, Buck6D::TypePairs, double, bool>(),
+             nb::arg("K"), nb::arg("n"), nb::arg("phase"), nb::arg("coeffs"), nb::arg("smooth") = 1.,
+             nb::arg("energy_shift") = false)
+        .def_prop_ro("K", &Buck6D::K)
+        .def_prop_ro("n", &Buck6D::n)
+        .def_prop_ro("phase", &Buck6D::phase)
+        .def_prop_ro("coeffs", &Buck6D::coeffs)
+        .def_prop_ro("smooth", &Buck6D::smooth)
+        .def_prop_ro("energy_shift", &Buck6D::energy_shift)
+        .def_prop_ro("cutoff", &Buck6D::neighbor_cutoff);
+
+    nb::class_<cpu::AngleCosinePeriodic, cpu::Component>(
+        m, "AngleCosinePeriodic",
+        "2 C [1 - B (-1)^n cos(n theta)] / n^2 on nonzero minimum-image legs. "
+        "Supply finite C in run energy units, signs B (+1 or -1) and positive integer n per raw angle type_id.")
+        .def(nb::init<std::vector<double>, std::vector<int>, std::vector<int>>(), nb::arg("C"), nb::arg("B"),
+             nb::arg("n"))
+        .def_prop_ro("C", &cpu::AngleCosinePeriodic::C)
+        .def_prop_ro("B", &cpu::AngleCosinePeriodic::B)
+        .def_prop_ro("n", &cpu::AngleCosinePeriodic::n);
+
     bind_angle_cosine_shift(m);
+
+    nb::class_<cpu::AngleCosineShiftExp, cpu::Component>(
+        m, "AngleCosineShiftExp",
+        "Exponentially shaped cosine bend for Evaluate or MD. Supply per-type Umin (energy), "
+        "theta0 (radians) and signed dimensionless a. Uses the linear expansion for abs(a) < 0.001 "
+        "and a sine floor of 0.001 in both energy and force.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("Umin"),
+             nb::arg("theta0"), nb::arg("a"))
+        .def_prop_ro("Umin", &cpu::AngleCosineShiftExp::Umin)
+        .def_prop_ro("theta0", &cpu::AngleCosineShiftExp::theta0)
+        .def_prop_ro("a", &cpu::AngleCosineShiftExp::a);
 
     nb::class_<cpu::AngleCosineSquared, cpu::Component>(
         m, "AngleCosineSquared",
         "K (cos(theta) - cos(theta0))^2. Supply K in run energy units and "
         "theta0 in radians per angle type.")
         .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("theta0"));
+    nb::class_<cpu::AngleDipole, cpu::Component>(
+        m, "AngleDipole",
+        "Ordered (dipole, reference, dummy) angles. K in energy units and gamma0 in radians per raw type. "
+        "Fixed laboratory moments, zero angle virial and no energy for a vanishing force couple.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("gamma0"))
+        .def_prop_ro("K", &cpu::AngleDipole::K)
+        .def_prop_ro("gamma0", &cpu::AngleDipole::gamma0);
     nb::class_<cpu::AngleCharmm, cpu::Component>(
         m, "AngleCharmm",
         "Local CHARMM angle for Evaluate or MD. Supply K (energy/rad²), theta0 "
@@ -1970,6 +2227,25 @@ void bind_list_and_angles(nb::module_& m)
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("C0"), nb::arg("C1"), nb::arg("C2"));
 
+    nb::class_<cpu::AngleFourierSimple, cpu::Component>(
+        m, "AngleFourierSimple",
+        "Local Evaluate or MD bend K(1 + C cos(n theta)). Give one finite triple per zero-based angle type. "
+        "K uses run energy units, C and n are dimensionless. Active noninteger modes have no gradient at pi.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("C"),
+             nb::arg("n"))
+        .def_prop_ro("rows", &cpu::AngleFourierSimple::rows, "Signed (K, C, n) triples in angle type order.");
+
+    nb::class_<cpu::AngleGaussian, cpu::Component>(
+        m, "AngleGaussian",
+        "Gaussian mixture bending energy -kBT log(sum of densities). For each zero-based angle type "
+        "supply a fixed positive temperature in run units and one or more (area, width, center) triples "
+        "in radians. Area and width must be positive. The standard deviation is width/2. "
+        "Forces use a sine floor of 0.001.")
+        .def(nb::init<std::vector<double>, std::vector<std::vector<std::array<double, 3>>>>(), nb::arg("temperature"),
+             nb::arg("peaks"))
+        .def_prop_ro("temperature", &cpu::AngleGaussian::temperature)
+        .def_prop_ro("peaks", &cpu::AngleGaussian::peaks);
+
     nb::class_<cpu::AngleMM3, cpu::Component>(
         m, "AngleMM3",
         "MM3 bend with independent energy and force polynomials. Supply K (energy/rad², half factor included) "
@@ -1978,6 +2254,16 @@ void bind_list_and_angles(nb::module_& m)
         .def_prop_ro("K", &cpu::AngleMM3::K,
                      "Copy of the coefficients by raw type (energy/rad², half factor included).")
         .def_prop_ro("theta0", &cpu::AngleMM3::theta0, "Copy of the equilibrium angles by raw type (rad).");
+
+    using Bend = cpu::AngleNanotubeBend;
+    auto bend = nb::class_<Bend, cpu::Component>(
+        m, "AngleNanotubeBend",
+        "Nanotube bending about a straight chain. Per zero-based type supply (n,m,L,Mode) "
+        "in physical run lengths, harmonic H, or (H,B,beta) in run energy and radians. "
+        "At and beyond beta the moment is B. Forces use a sine floor of 0.001.");
+    nb::enum_<Bend::Mode>(bend, "Mode").value("harmonic", Bend::Mode::harmonic).value("buckling", Bend::Mode::buckling);
+    bend.def(nb::init<std::vector<Bend::Row>>(), nb::arg("rows"))
+        .def_prop_ro("rows", &Bend::rows, "Copy of the input coefficient rows.");
 
     nb::class_<cpu::AngleTable, cpu::Component>(m, "AngleTable",
                                                 "Tabulated bending for local Evaluate and MD. Supply one row per "

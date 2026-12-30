@@ -591,15 +591,18 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
             // half stencil. Mask off its tail and compact in bin order.
             if (use_half && cj != ci)
             {
-                const auto within = [&](int pos) {
-                    const auto dx = Positions(xi) - Positions::load_unaligned(packed + pos);
-                    const auto dy = Positions(yi) - Positions::load_unaligned(packed + stride + pos);
-                    const auto dz = Positions(zi) - Positions::load_unaligned(packed + 2 * stride + pos);
-                    return (dx * dx + dy * dy + dz * dz < Positions(rc_sq)).mask();
-                };
                 for (int idx = start; idx < end; idx += kBatch)
                 {
-                    const auto bits = within(idx) | (within(idx + kBatch / 2) << (kBatch / 2));
+                    // Form both halves inline so the centre and cutoff stay in registers.
+                    std::uint64_t bits = 0;
+                    for (int lane = 0; lane < kBatch; lane += kBatch / 2)
+                    {
+                        const auto* pos = packed + idx + lane;
+                        const auto dx = Positions(xi) - Positions::load_unaligned(pos);
+                        const auto dy = Positions(yi) - Positions::load_unaligned(pos + stride);
+                        const auto dz = Positions(zi) - Positions::load_unaligned(pos + 2 * stride);
+                        bits |= (dx * dx + dy * dy + dz * dz < Positions(rc_sq)).mask() << lane;
+                    }
                     const int count = std::min(kBatch, end - idx);
                     append_batch(binned_ptr + idx, bits & ((std::uint64_t{1} << count) - 1));
                 }

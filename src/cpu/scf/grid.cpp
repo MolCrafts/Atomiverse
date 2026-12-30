@@ -15,6 +15,7 @@
 #include <cmath>
 #include <iterator>
 #include <numbers>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -32,16 +33,16 @@ namespace ATV::cpu::scf
 /// radii for the noble gases up to Kr. The radii enter the partition of space,
 /// so another table shifts total energies by up to mHa.
 ///
-/// Throws std::invalid_argument for Z < 1 or Z > 86.
+/// Throws std::invalid_argument for Z < 1 or Z > 103.
 ///
-/// @param Z Atomic number (1 <= Z <= 86).
+/// @param Z Atomic number (1 <= Z <= 103).
 /// @return Bragg-Slater radius in Bohr.
 double bragg_slater_radius(int Z)
 {
     static constexpr double kA2B = units::kAngstromInBohr;
-    static constexpr int kMaxZ = 86;
+    constexpr int kMaxZ = std::tuple_size_v<internal::BeckeGrid::AtomicTemplates> - 1;
     // clang-format off
-    static constexpr double radii[kMaxZ + 1] = {
+    static constexpr double radii[] = {
         0.00 * kA2B,  //  0  placeholder (unused)
         // ── Z = 1..36 ─────────────────────────────────────────────
         0.35 * kA2B,  //  1  H   [non-bonded value; Slater gives 0.25 A]
@@ -132,12 +133,19 @@ double bragg_slater_radius(int Z)
         1.90 * kA2B,  // 84  Po                [Slater 1964]
         1.50 * kA2B,  // 85  At                [Cordero 2008]
         1.20 * kA2B,  // 86  Rn                [Clementi 1967]
+        // Extended Bragg radii [Å] for the seventh-period quadrature.
+        1.80 * kA2B, 2.15 * kA2B, 1.95 * kA2B,  // Fr, Ra, Ac
+        1.80 * kA2B, 1.80 * kA2B,                // Th, Pa
+        1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B,  // U–Am
+        1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B,  // Cm–Es
+        1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B, 1.75 * kA2B,  // Fm–Lr
     };
     // clang-format on
+    static_assert(std::size(radii) == kMaxZ + 1);
     if (Z < 1 || Z > kMaxZ)
     {
         throw std::invalid_argument("bragg_slater_radius: unsupported element Z=" + std::to_string(Z) +
-                                    ". Supported range: Z=1..86");
+                                    ". Supported range: Z=1..103");
     }
     return radii[Z];
 }
@@ -145,16 +153,18 @@ double bragg_slater_radius(int Z)
 namespace
 {
 
-// Treutler-Ahlrichs ξ (H through Rn).
+// Treutler-Ahlrichs ξ (H through Lr).
 double treutler_ahlrichs_xi(int Z, GridLevel level)
 {
-    static constexpr double xi[] = {1.0,  0.8, 0.9, 1.8, 1.4, 1.3, 1.1, 0.9,  0.9,  0.9,  0.9, 1.4,  1.3,  1.3,  1.2,
-                                    1.1,  1.0, 1.0, 1.0, 1.5, 1.4, 1.3, 1.2,  1.2,  1.2,  1.2, 1.2,  1.2,  1.1,  1.1,
-                                    1.1,  1.1, 1.0, 0.9, 0.9, 0.9, 0.9, 2.0,  1.7,  1.5,  1.5, 1.35, 1.35, 1.25, 1.2,
-                                    1.25, 1.3, 1.5, 1.5, 1.3, 1.2, 1.2, 1.15, 1.15, 1.15, 2.5, 2.2,  2.5,  1.5,  1.5,
-                                    1.5,  1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5,  1.5,  1.5,  1.5, 1.5,  1.5,  1.5,  1.5,
-                                    1.5,  1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5,  1.5,  1.5,  1.5, 1.5};
-    static_assert(sizeof(xi) / sizeof(*xi) == 87);
+    static constexpr double xi[] = {
+        1.0,  0.8, 0.9, 1.8, 1.4, 1.3,  1.1,  0.9,  0.9, 0.9,  0.9, 1.4, 1.3, 1.3, 1.2, 1.1, 1.0,  1.0,
+        1.0,  1.5, 1.4, 1.3, 1.2, 1.2,  1.2,  1.2,  1.2, 1.2,  1.1, 1.1, 1.1, 1.1, 1.0, 0.9, 0.9,  0.9,
+        0.9,  2.0, 1.7, 1.5, 1.5, 1.35, 1.35, 1.25, 1.2, 1.25, 1.3, 1.5, 1.5, 1.3, 1.2, 1.2, 1.15, 1.15,
+        1.15, 2.5, 2.2, 2.5, 1.5, 1.5,  1.5,  1.5,  1.5, 1.5,  1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5,  1.5,
+        1.5,  1.5, 1.5, 1.5, 1.5, 1.5,  1.5,  1.5,  1.5, 1.5,  1.5, 1.5, 1.5, 1.5, 1.5, 2.5, 2.1,  3.685, // Fr, Ra, Ac
+        1.5,  1.5, 1.5, 1.5, 1.5, 1.5,  1.5,                                                              // Th–Cm
+        1.5,  1.5, 1.5, 1.5, 1.5, 1.5,  1.5};                                                             // Bk–Lr
+    static_assert(std::size(xi) == std::tuple_size_v<internal::BeckeGrid::AtomicTemplates>);
     // The uniform grids use an unscaled transform beyond Kr.
     return Z > 36 && level != GridLevel::Fine ? 1.0 : xi[Z];
 }
@@ -565,7 +575,7 @@ int radial_count(GridLevel level, int z, int uniform_count)
         return uniform_count;
     if (level == GridLevel::SG1)
         return 50;
-    return z <= 2 ? 50 : z <= 10 ? 75 : z <= 18 ? 80 : z <= 36 ? 90 : z <= 54 ? 95 : 100;
+    return z <= 2 ? 50 : z <= 10 ? 75 : z <= 18 ? 80 : z <= 36 ? 90 : z <= 54 ? 95 : z <= 86 ? 100 : 105;
 }
 
 std::vector<GridPoint> atomic_points(GridLevel level, int z, int n_radial, int n_angular)
@@ -811,6 +821,197 @@ std::vector<GridPoint> internal::BeckeGrid::raw_points(int n_radial, int n_angul
         }
     }
     return result;
+}
+
+namespace
+{
+// Coordinates are center positions relative to the moving point. Each
+// Becke factor then has only six active variables, even in a large grid.
+struct Radius
+{
+    double r;
+    std::array<double, 3> normal;
+
+    void evaluate(const native::Atom& atom, const GridPoint& point)
+    {
+        normal = {atom.pos[0] - point.x, atom.pos[1] - point.y, atom.pos[2] - point.z};
+        r = std::sqrt(std::inner_product(normal.begin(), normal.end(), normal.begin(), 0.));
+        const double inv = response_inverse(r);
+        for (double& x : normal)
+            x *= inv;
+    }
+};
+
+struct Switch
+{
+    double value;
+    std::array<double, 6> grad;
+    std::array<std::array<double, 6>, 6> hess;
+
+    void evaluate(const internal::BeckeGrid::Pair& pair, const Radius& a, const Radius& b)
+    {
+        const double inv = pair.inverse;
+        const double mu = (a.r - b.r) * inv;
+        const double adjust = pair.adjustment;
+        value = mu + adjust * (1 - mu * mu);
+        double first = 1 - 2 * adjust * mu;
+        double second = -2 * adjust;
+        for (int step = 0; step < 3; ++step)
+        {
+            const double slope = 1.5 * (1 - value * value);
+            second = slope * second - 3 * value * first * first;
+            first *= slope;
+            value = becke_step(value);
+        }
+        value *= 0.5;
+        first *= 0.5;
+        second *= 0.5;
+        // Differentiate R*mu = ra-rb twice.
+        std::array<double, 6> dir{};
+        std::array<double, 6> dmu{};
+        for (int i = 0; i < 6; ++i)
+        {
+            const double sign = i < 3 ? 1. : -1.;
+            dir[i] = sign * pair.delta[i % 3] * inv;
+            dmu[i] = inv * (sign * (i < 3 ? a : b).normal[i % 3] - mu * dir[i]);
+            grad[i] = first * dmu[i];
+        }
+        for (int i = 0; i < 6; ++i)
+        {
+            const auto& radius = i < 3 ? a : b;
+            for (int j = 0; j < 6; ++j)
+            {
+                const bool same = i / 3 == j / 3;
+                const double diagonal = i % 3 == j % 3 ? 1. : 0.;
+                const double rr = inv * ((same ? diagonal : -diagonal) - dir[i] * dir[j]);
+                const double dr = same ? (i < 3 ? 1. : -1.) * response_inverse(radius.r) *
+                                             (diagonal - radius.normal[i % 3] * radius.normal[j % 3])
+                                       : 0.;
+                const double d2mu = inv * (dr - mu * rr - dir[i] * dmu[j] - dir[j] * dmu[i]);
+                hess[i][j] = second * dmu[i] * dmu[j] + first * d2mu;
+            }
+        }
+    }
+
+    // Differentiate prefix * (1/2 + sign * value) before advancing the prefix.
+    void multiply(const internal::BeckeGrid::Pair& pair, double sign, double suffix, double& prefix,
+                  std::span<double> gradient, std::span<double> curvature) const
+    {
+        const int dim = static_cast<int>(gradient.size());
+        const auto index = [&](int i) { return 3 * (i < 3 ? pair.a : pair.b) + i % 3; };
+        for (int i = 0; i < 6; ++i)
+        {
+            const int x = index(i);
+            const double factor = sign * suffix;
+            for (int j = 0; j < 6; ++j)
+                curvature[x * dim + index(j)] += factor * prefix * hess[i][j];
+            for (int y = 0; y < dim; ++y)
+            {
+                const double cross = factor * grad[i] * gradient[y];
+                curvature[x * dim + y] += cross;
+                curvature[y * dim + x] += cross;
+            }
+        }
+        const double s = 0.5 + sign * value;
+        for (double& v : gradient)
+            v *= s;
+        for (int i = 0; i < 6; ++i)
+            gradient[index(i)] += prefix * sign * grad[i];
+        prefix *= s;
+    }
+};
+} // namespace
+
+void internal::BeckeGrid::accumulate_curvature(std::span<const GridPoint> points, const double* energy,
+                                               const double* dw, double* hessian) const
+{
+    const int n = static_cast<int>(atoms_.size());
+    const int dim = 3 * n;
+    std::vector<Radius> radii(n);
+    std::vector<Switch> switches(pairs_.size());
+    std::vector<std::vector<std::size_t>> cells(n);
+    for (std::size_t k = 0; k < pairs_.size(); ++k)
+    {
+        cells[pairs_[k].a].push_back(k);
+        cells[pairs_[k].b].push_back(k);
+    }
+    std::vector<double> product(n);
+    std::vector<double> suffix(n + 1);
+    std::vector<double> gradient(dim);
+    std::vector<double> sum_grad(dim);
+    std::vector<double> curvature(static_cast<std::size_t>(dim) * dim);
+    for (std::size_t g = 0; g < points.size(); ++g)
+    {
+        const auto& p = points[g];
+        if (energy[g] == 0 || p.volume == 0)
+            continue;
+        for (int a = 0; a < n; ++a)
+        {
+            radii[a].evaluate(atoms_[a], p);
+            product[a] = 1.;
+        }
+        for (std::size_t k = 0; k < pairs_.size(); ++k)
+        {
+            const auto& pair = pairs_[k];
+            switches[k].evaluate(pair, radii[pair.a], radii[pair.b]);
+            product[pair.a] *= 0.5 - switches[k].value;
+            product[pair.b] *= 0.5 + switches[k].value;
+        }
+        const double sum = std::accumulate(product.begin(), product.end(), 0.);
+        const double weight = product[p.parent_atom] / sum;
+        std::ranges::fill(curvature, 0.);
+        std::ranges::fill(sum_grad, 0.);
+        for (int a = 0; a < n; ++a)
+        {
+            const auto& cell = cells[a];
+            // Prefix and suffix products keep the derivatives valid at zero
+            // factors. Contract d²P directly with d(weight)/dP in O(N³).
+            const double scale = ((a == p.parent_atom ? 1. : 0.) - weight) * p.volume;
+            suffix[cell.size()] = scale;
+            for (auto i = cell.size(); i > 0; --i)
+            {
+                const auto k = cell[i - 1];
+                suffix[i - 1] = suffix[i] * (0.5 + (pairs_[k].a == a ? -1. : 1.) * switches[k].value);
+            }
+            double prefix = 1;
+            std::ranges::fill(gradient, 0.);
+            for (std::size_t f = 0; f < cell.size(); ++f)
+            {
+                const auto k = cell[f];
+                const auto& pair = pairs_[k];
+                const auto& t = switches[k];
+                const double sign = pair.a == a ? -1. : 1.;
+                t.multiply(pair, sign, suffix[f + 1], prefix, gradient, curvature);
+            }
+            for (int i = 0; i < dim; ++i)
+                sum_grad[i] += gradient[i];
+        }
+        // Pull back relative coordinates and differentiate w sum = volume P.
+        std::array<double, 3> parent_grad{};
+        for (int i = 0; i < dim; ++i)
+        {
+            if (i / 3 != p.parent_atom)
+                parent_grad[i % 3] -= sum_grad[i];
+        }
+        std::ranges::copy(parent_grad, sum_grad.begin() + std::ptrdiff_t{3} * p.parent_atom);
+        for (int i = 0; i < dim; ++i)
+        {
+            const int x = 3 * p.parent_atom + i % 3;
+            for (int j = 0; j < dim; ++j)
+            {
+                const int y = 3 * p.parent_atom + j % 3;
+                const double c = energy[g] / sum;
+                hessian[i * dim + j] -= c * (dw[g * dim + i] * sum_grad[j] + sum_grad[i] * dw[g * dim + j]);
+                if (i == x || j == y)
+                    continue;
+                const double z = c * curvature[i * dim + j];
+                hessian[i * dim + j] += z;
+                hessian[x * dim + j] -= z;
+                hessian[i * dim + y] -= z;
+                hessian[x * dim + y] += z;
+            }
+        }
+    }
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one tile loop over atom pairs, in vector lanes

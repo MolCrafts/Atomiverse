@@ -11,8 +11,7 @@
 namespace ATV::cpu::bias
 {
 
-CoordinationCV::CoordinationCV(double switch_distance, double cutoff)
-    : onset_(switch_distance), cutoff_(cutoff), inverse_width_(0)
+CoordinationCV::CoordinationCV(double switch_distance, double cutoff) : onset_(switch_distance), cutoff_(cutoff)
 {
     if (cutoff_ > onset_)
         inverse_width_ = 1 / (cutoff_ - onset_);
