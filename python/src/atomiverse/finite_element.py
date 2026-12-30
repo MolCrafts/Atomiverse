@@ -14,9 +14,16 @@ parts, each replaceable on its own::
                       ``LinearTetrahedron``, ``QuadraticTetrahedron``,
                       ``LinearHexahedron``, ``QuadraticHexahedron``
 ``set_weak_form``     ``AxialBar``, ``Elasticity``, ``ThinShell``,
-                      ``Conduction``
-``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``
+                      ``EulerBernoulliBeam``, ``Conduction``
+``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``,
+                      ``SparseCholesky``
 ====================  ========================================================
+
+For frictionless contact use ``problem.set_contact(RigidPlane((1, 0, 0), -0.01))``
+and mark candidates with ``nodes.contact_candidate`` (int32, 1 or 0). The plane
+constrains their displaced positions to the positive side of the unit normal.
+Read ``contact_gap`` [m], ``contact_fx``, ``contact_fy``, ``contact_fz`` and the
+corresponding ``support_fx``, ``support_fy``, ``support_fz`` [N] from the nodes.
 
 For free vibrations, set the element and elastic weak form on
 ``ElasticModes(density)``. Its ``run(frame)`` returns angular frequencies and
@@ -42,7 +49,14 @@ block         column        dtype    content
 ``temperature`` [K] with a heat flow [W] for ``Conduction``. For ``ThinShell`` on xy
 triangles, supply all three displacements with forces and the positive
 derivatives of ``uz``, ``slope_x`` and ``slope_y``, with moments [N m].
+For ``EulerBernoulliBeam`` on xy segments, supply ``ux``, ``uy`` [m] with forces [N]
+and ``rotation_z`` [rad] with moments [N m], positive counterclockwise about +z.
 Every column of the chosen weak form is required. Any consistent unit system works.
+
+Use ``add_brick_mesh(frame, element, counts, lower, upper)`` to add positions
+and connectivity to a frame without either mesh block. It returns None.
+Give three positive cell counts and increasing bounds in xyz order for a
+uniform box of linear or quadratic hexahedra.
 
 ``element.faces()`` gives the share of a uniform flux that each node of a face
 carries, which turns a pressure into node loads.
@@ -52,7 +66,7 @@ For nearly incompressible materials with ``LinearTetrahedron``, use
 This averages volume change at vertices and keeps shear local. The default
 ``VolumetricStrain.Element`` integrates the full energy in each element.
 
-For bending, check mesh convergence and consider quadratic elements or
+For solid bending, check mesh convergence and consider quadratic elements or
 ``LinearHexahedron(strain=HexahedronStrain.Enhanced)`` with ``Elasticity``.
 The default ``HexahedronStrain.Standard`` also supports conduction.
 
@@ -68,7 +82,9 @@ from atomiverse._binding import _cpp, require_domain
 require_domain(__name__, "fem")
 
 #: Mesh problems.
+add_brick_mesh = _cpp.add_brick_mesh
 StaticProblem = _cpp.StaticProblem
+RigidPlane = _cpp.RigidPlane
 ElasticModes = _cpp.ElasticModes
 
 #: Elements — ``cpu::fem::Element``.
@@ -82,6 +98,7 @@ QuadraticHexahedron = _cpp.QuadraticHexahedron
 
 #: Weak forms — ``cpu::fem::WeakForm``.
 AxialBar = _cpp.AxialBar
+EulerBernoulliBeam = _cpp.EulerBernoulliBeam
 Elasticity = _cpp.Elasticity
 VolumetricStrain = _cpp.VolumetricStrain
 ThinShell = _cpp.ThinShell
@@ -90,6 +107,7 @@ Conduction = _cpp.Conduction
 #: Linear solvers — ``cpu::fem::LinearSolver``.
 ConjugateGradient = _cpp.ConjugateGradient
 BandCholesky = _cpp.BandCholesky
+SparseCholesky = _cpp.SparseCholesky
 
 __all__ = [
     "AxialBar",
@@ -98,6 +116,7 @@ __all__ = [
     "ConjugateGradient",
     "ElasticModes",
     "Elasticity",
+    "EulerBernoulliBeam",
     "HexahedronStrain",
     "LinearHexahedron",
     "LinearSegment",
@@ -105,7 +124,10 @@ __all__ = [
     "LinearTriangle",
     "QuadraticHexahedron",
     "QuadraticTetrahedron",
+    "RigidPlane",
+    "SparseCholesky",
     "StaticProblem",
     "ThinShell",
     "VolumetricStrain",
+    "add_brick_mesh",
 ]

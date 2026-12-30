@@ -1156,6 +1156,103 @@ class TestIPEA:
             atv.single_point(frame, atv.semiempirical.IPEA())
 
 
+def _gfn_frame(numbers, xyz):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box.cube(60.0)
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array(numbers, dtype=np.uint32))
+    for key, column in zip("xyz", xyz.T, strict=True):
+        atoms.insert(key, column.copy())
+    frame["atoms"] = atoms
+    return frame
+
+
+# xtb 6.8.0 (103e542), neutral singlets, XYZ in Å in the data file.
+# --gfn 1 --grad --chrg 0 --uhf 0 --etemp 300 --acc 0.0001 --iterations 500 --norestart --json
+# xtbout.json total energy (Eh), partial charges, fractional occupation and
+# gradient file (-Eh/Bohr), converted with 27.211386245988 eV/Eh and 1.8897261245650618 Bohr/Å.
+_GFN1_PS = [json.loads(line) for line in (Path(__file__).parent / "data/gfn1_ps.jsonl").read_text().splitlines()]
+
+
+def _gfn_ps_geometry(pin, operation):
+    numbers = pin["Z"]
+    xyz = np.array(pin["xyz_A"])
+    charges = pin["charges"]
+    forces = np.array(pin["forces_eV_A"])
+    if operation == "reordered":
+        numbers, xyz, charges, forces = numbers[::-1], xyz[::-1], charges[::-1], forces[::-1]
+    elif operation == "rotated":
+        rotation = np.array([[0.36, -0.8, 0.48], [0.48, 0.6, 0.64], [-0.8, 0, 0.6]])
+        xyz = xyz @ rotation.T + [2.2, -0.42, 1.81]
+        forces = forces @ rotation.T
+    frame = _gfn_frame(numbers, xyz)
+    return frame, charges, forces
+
+
+# xtb 6.8.0, XYZ in Å, --gfn 0 --grad --chrg Q --uhf (M-1) --etemp 0 --acc 1 --json --norestart.
+# gradient SCF energy and negative derivatives converted with 27.211386245988 eV/Eh
+# and 1.8897261245650618 Bohr/Å. Charges are xtbout.json partial charges.
+_GFN0_PS = [json.loads(line) for line in (Path(__file__).parent / "data/gfn0_ps.jsonl").read_text().splitlines()]
+
+
+@pytest.mark.parametrize("pin", _GFN0_PS, ids=lambda p: p["case"])
+@pytest.mark.parametrize("operation", ["energy", "forces", "reordered", "rotated"])
+def test_gfn0_phosphorus_sulfur(pin, operation):
+    frame, charges, forces = _gfn_ps_geometry(pin, operation)
+    frame["atoms"]["charge"] = np.full(len(charges), 42.0)
+    method = atv.semiempirical.GFN0(charge=pin["charge"], multiplicity=pin["multiplicity"])
+    if operation == "energy":
+        result = method.calc_energy(frame)
+        assert result.energy_ha * 27.211386245988 == pytest.approx(pin["energy_eV"], abs=1e-4, rel=0)
+    else:
+        actual = method.calc_forces(frame)
+        np.testing.assert_allclose(actual, forces, atol=1e-3, rtol=0)
+        np.testing.assert_array_equal(actual, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    assert frame.meta["energy"] == pytest.approx(pin["energy_eV"], abs=1e-4, rel=0)
+    np.testing.assert_allclose(frame["atoms"]["charge"], charges, atol=1e-6, rtol=0)
+    assert np.sum(frame["atoms"]["charge"]) == pytest.approx(pin["charge"], abs=1e-6, rel=0)
+
+
+@pytest.mark.parametrize("z", [9, 14, 17])
+@pytest.mark.parametrize("entry", ["calc_energy", "calc_forces"])
+def test_gfn0_unsupported_species(z, entry):
+    frame = _gfn_frame([15, 16, z], np.arange(9, dtype=float).reshape(-1, 3))
+    with pytest.raises(RuntimeError, match=f"unsupported element Z={z}"):
+        getattr(atv.semiempirical.GFN0(), entry)(frame)
+
+
+@pytest.mark.parametrize("pin", _GFN1_PS, ids=lambda p: p["case"])
+@pytest.mark.parametrize("operation", ["energy", "forces", "reordered", "rotated"])
+def test_gfn1_phosphorus_sulfur(pin, operation):
+    frame, charges, forces = _gfn_ps_geometry(pin, operation)
+    method = atv.semiempirical.GFN1(0, 1, 300, device="cpu")
+    method.set_convergence(2e-9)  # maximum shell error vs 2e-9 e RMS in the reference
+    method.set_max_iter(500)
+    if operation == "energy":
+        result = method.calc_energy(frame)
+        assert result.converged
+        assert result.energy_ha * 27.211386245988 == pytest.approx(pin["energy_eV"], abs=1e-5, rel=0)
+    else:
+        actual = method.calc_forces(frame)
+        np.testing.assert_allclose(actual, forces, atol=1e-4, rtol=0)
+        np.testing.assert_array_equal(actual, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    assert method.last_scc_residual() < 2e-9
+    assert method.last_energy() == pytest.approx(pin["energy_eV"], abs=1e-5, rel=0)
+    assert frame.meta["energy"] == method.last_energy()
+    np.testing.assert_allclose(method.last_charges(), charges, atol=1e-6, rtol=0)
+    np.testing.assert_allclose(frame["atoms"]["charge"], charges, atol=1e-6, rtol=0)
+    np.testing.assert_allclose(method.last_occupations(), pin["occupations"], atol=1e-6, rtol=0)
+    assert method.last_electron_count() == pytest.approx(sum(pin["occupations"]), abs=1e-9, rel=0)
+
+
+@pytest.mark.parametrize("numbers", [[9], [17], [15, 16, 9], [16, 15, 17]])
+def test_gfn1_unsupported_species(numbers):
+    frame = _gfn_frame(numbers, np.arange(3 * len(numbers), dtype=float).reshape(-1, 3))
+    with pytest.raises(RuntimeError, match=f"unsupported element Z={numbers[-1]}"):
+        atv.semiempirical.GFN1().calc_energy(frame)
+
+
 _GFN1_OPEN_SHELL = [
     json.loads(line) for line in (Path(__file__).parent / "data/gfn1_open_shell.jsonl").read_text().splitlines()
 ]
@@ -1166,14 +1263,7 @@ def test_gfn1_open_shell(pin):
     """Energy, forces, occupations and charges of xtb 6.8.0."""
     hartree, bohr = 27.211386245988, 1 / 1.8897261245650618  # eV, Å
     xyz = np.array(pin["xyz_A"]).reshape(-1, 3)
-    frame = molpy.Frame()
-    frame.meta["units_style"] = "electronic"
-    frame.box = molpy.Box.cube(60.0)
-    atoms = molpy.Block()
-    atoms.insert("atomic_number", np.array(pin["Z"], dtype=np.uint32))
-    for key, column in zip("xyz", xyz.T, strict=True):
-        atoms.insert(key, column.copy())
-    frame["atoms"] = atoms
+    frame = _gfn_frame(pin["Z"], xyz)
     kelvin, unpaired = pin["temperature_K"], pin["uhf"]
     method = atv.semiempirical.GFN1(pin["charge"], unpaired + 1, kelvin)
     method.set_convergence(1e-11)

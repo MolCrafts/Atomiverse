@@ -24,6 +24,7 @@
 #include "atomiverse/cpu/scf/casscf.h"
 #include "atomiverse/cpu/scf/cc2.h"
 #include "atomiverse/cpu/scf/ccsd.h"
+#include "atomiverse/cpu/scf/ccsd_density.h"
 #include "atomiverse/cpu/scf/eom_cc2.h"
 #include "atomiverse/cpu/scf/eom_ea_ccsd.h"
 #include "atomiverse/cpu/scf/eom_ee_ccsd.h"
@@ -36,6 +37,7 @@
 #include "atomiverse/cpu/scf/mp3.h"
 #include "atomiverse/cpu/scf/mp4.h"
 #include "atomiverse/cpu/scf/nevpt2.h"
+#include "atomiverse/cpu/scf/qd_nevpt2.h"
 #include "atomiverse/cpu/scf/scf_guess.h"
 #include <type_traits>
 
@@ -48,8 +50,9 @@ class UHF;
 /// @brief Canonical MP2 on a mean-field reference.
 ///
 /// `set_frozen` and `set_spin_scaling` choose what the correlation sum counts.
-/// Closed-shell `RHF`/`RKS` → RMP2 or RI-MP2; `UHF` → UMP2; `ROHF` → ROMP2.
-/// `forces` is the nuclear gradient of E_HF + E_corr.
+/// Closed-shell `RHF`/`RKS` → RMP2 or RI-MP2; `UHF` → UMP2 or RI-UMP2; `ROHF` → ROMP2.
+/// Fitted UHF uses all electrons and reuses the J or JK fit for the energy [Hartree].
+/// `calc_forces` requires unfitted, unscaled, all-electron RHF or UHF.
 /// @tparam Method Concrete mean-field type (`RHF`, `UHF`, `ROHF`, `RKS`, …).
 template <typename Method>
 class MP2
@@ -108,6 +111,14 @@ class MP2
     /// @param guess Optional density guess for the reference SCF.
     /// @return Correlation and total energy [Hartree].
     MP2Result calc_energy(Frame& frame, const SCFInitialGuess* guess = nullptr);
+
+    /// @brief Solve molecular HF and unscaled all-electron canonical MP2 once.
+    /// @param frame Geometry in run units. Receives the correlated total in run units.
+    /// @param order 1 for the one-body density, 2 to include dense pair blocks (8 n_AO⁴ bytes each).
+    /// @param guess Optional starting density for HF.
+    /// @return MP2 energies [Hartree] and unrelaxed AO densities (dimensionless).
+    MP2DensityResult calc_density(Frame& frame, int order = 1, const SCFInitialGuess* guess = nullptr)
+        requires(std::is_same_v<Method, RHF> || std::is_same_v<Method, UHF>);
 
     /// @brief Analytic nuclear forces on E_HF + E_corr [eV/Å].
     /// @param frame Geometry; forces written to fx/fy/fz, energy to meta.
@@ -181,13 +192,27 @@ template <typename Method>
 class FCI
 {
   public:
+    /// @brief Borrow a closed-shell RHF reference.
+    /// @param mf Reference that must outlive this calculation.
     explicit FCI(Method& mf);
+    /// @brief Choose the lowest roots to retain on subsequent calls.
+    /// @param n_states Root count including the ground state (1 to 2000, default 1).
+    void set_n_states(int n_states)
+    {
+        internal::check_ci_states(n_states);
+        n_states_ = n_states;
+    }
+    /// @brief Configured number of roots, including the ground state.
+    [[nodiscard]] int n_states() const { return n_states_; }
+    /// @brief Determine the lowest full-CI roots on fixed RHF orbitals.
     /// @param frame Geometry [Å]. Drives a fresh SCF, then the CI.
-    /// @return Full-CI total and correlation energy [Hartree].
-    FCIResult calc_energy(Frame& frame);
+    /// @param n_states Optional one-call override. The count cannot exceed the number of determinants.
+    /// @return Total energies [Hartree], multiplicities and ground-state correlation [Hartree].
+    FCIResult calc_energy(Frame& frame, std::optional<int> n_states = std::nullopt);
 
   private:
     Method* mf_ = nullptr;
+    int n_states_ = 1;
 };
 
 /// @brief Closed-shell CASCI.
@@ -198,15 +223,26 @@ class CASCI
     /// @brief Borrow a closed-shell RHF reference.
     /// @param mf Reference that must outlive this calculation.
     explicit CASCI(Method& mf);
+    /// @brief Choose the lowest roots to retain on subsequent calls.
+    /// @param n_states Root count including the ground state (1 to 2000, default 1).
+    void set_n_states(int n_states)
+    {
+        internal::check_ci_states(n_states);
+        n_states_ = n_states;
+    }
+    /// @brief Configured number of roots, including the ground state.
+    [[nodiscard]] int n_states() const { return n_states_; }
     /// @brief Converge RHF and diagonalize at fixed orbitals.
     /// @param frame Geometry [Å]. Energy remains the RHF total in Frame units.
     /// @param ncas Active spatial orbitals.
     /// @param nelecas Active electrons (even, closed-shell).
-    /// @return CASCI active, total and correlation energies [Hartree].
-    CASCIResult calc_energy(Frame& frame, int ncas, int nelecas);
+    /// @param n_states Optional one-call override. The count cannot exceed the number of determinants.
+    /// @return Total energies [Hartree], multiplicities and ground-state active and correlation energies [Hartree].
+    CASCIResult calc_energy(Frame& frame, int ncas, int nelecas, std::optional<int> n_states = std::nullopt);
 
   private:
     Method* mf_ = nullptr;
+    int n_states_ = 1;
 };
 
 /// @brief Restricted CASSCF at the reference spin projection.
@@ -327,6 +363,10 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
   private:
     template <typename>
     friend class NEVPT2;
+    template <typename>
+    friend class QDNEVPT2;
+    template <typename Result, typename Action>
+    Result perturb(Frame& frame, Action contract);
     enum class Write
     {
         None,
@@ -387,6 +427,32 @@ class NEVPT2
 
   private:
     Method* mf_ = nullptr;
+};
+
+/// @brief Hermitian quasi-degenerate strongly contracted NEVPT2 on common orbitals.
+template <typename Method>
+class QDNEVPT2
+{
+  public:
+    /// @brief Optimize the ensemble of the lowest Ms=0 roots on each call.
+    /// @param mf Closed-shell RHF reference that outlives this method.
+    /// @param ncas Number of active spatial orbitals.
+    /// @param nelecas Even number of active electrons.
+    /// @param weights Nonnegative orbital weights summing to one. Zero excludes a root from the model.
+    QDNEVPT2(Method& mf, int ncas, int nelecas, std::vector<double> weights);
+    /// @brief Number of active spatial orbitals.
+    [[nodiscard]] int ncas() const { return reference_.ncas(); }
+    /// @brief Number of active electrons.
+    [[nodiscard]] int nelecas() const { return reference_.nelecas(); }
+    /// @brief Orbital weights in CAS root order, including zeros for omitted roots.
+    [[nodiscard]] const std::vector<double>& weights() const { return reference_.weights(); }
+    /// @brief Solve the reference and mix the positive-weight roots.
+    /// @param frame Geometry in run units. Retains the RHF energy in Frame units.
+    /// @return CAS energies, effective Hamiltonian and corrected totals [Hartree].
+    QDNEVPT2Result calc_energy(Frame& frame);
+
+  private:
+    CASSCF<Method> reference_;
 };
 
 /// @brief CCSD on RHF or all-electron UHF (energy only).
@@ -514,6 +580,13 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     /// @return Correlation and total energy [Hartree].
     CCSDResult calc_energy(Frame& frame);
 
+    /// @brief Solve both sides of restricted CCSD at fixed RHF orbitals.
+    /// @param frame Molecular geometry in run units. Receives the total energy on success.
+    /// @return Spin-summed AO densities (including frozen orbitals), energies [Ha] and increment norms.
+    /// @throws std::invalid_argument for unsupported references or a failed solve.
+    CCSDDensityResult calc_density(Frame& frame)
+        requires std::is_same_v<Method, RHF>;
+
     /// @brief Same solve, without writing `frame`.
     /// @param frame Geometry [Å], read only.
     /// @return Correlation and total energy [Hartree].
@@ -562,10 +635,11 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     EOMIPCCSDResult cvs_eom_ip_ccsd(Frame& frame, int n_core, int n_states = 1)
         requires std::is_same_v<Method, RHF>;
 
-    /// @brief Restricted all-electron EOM-EA with spatial multiplicities.
-    /// @param frame Geometry in run units, receives the neutral CCSD total.
-    /// @param n_states Lowest real roots, from 1 through v + ov² for o occupied and v virtual orbitals.
-    /// @return E(N+1) − E(N) [eV], neutral energies and right residuals [Ha].
+    /// @brief Vertical electron attachment with all-electron molecular RHF or UHF and exact integrals.
+    /// @param frame Geometry in run units. Receives the parent CCSD total only on success.
+    /// @param n_states Positive number of lowest real roots. RHF counts spatial multiplicities.
+    ///        UHF counts both spin channels in the 1p and 2p1h space, retaining ties.
+    /// @return Signed E(N+1) − E(N) [eV], parent energies and normalized right residuals [Ha].
     EOMEACCSDResult eom_ea_ccsd(Frame& frame, int n_states = 1);
 
     /// @brief EOM-SF-CCSD spin-flip excitations. Not a member of `UHF`.
@@ -619,7 +693,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     ///        already converged the reference SCF.
     CCSDResult solve_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap, cpu::Context* nested);
     /// @brief Run the open cycle on this driver's runtime.
-    CCSDResult walk_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap);
+    CCSDResult walk_amplitudes(Frame& frame, Write write, const PriorEnergy& prior, int cap, double* packed = nullptr);
     /// @brief Read the cycle the criterion accepted and write energy if asked.
     CCSDResult finish(Frame& frame, int executed, int cap, Write write, const PriorEnergy& prior);
     /// @brief Reference SCF plus finite-difference forces.

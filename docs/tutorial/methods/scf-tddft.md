@@ -160,6 +160,32 @@ quadratic storage per thread and cubic diagonalization cost. The orbital
 integral transform still uses the full reference. Selecting every pair
 uses the ordinary `solve` path.
 
+### Isolated UKS forces
+
+For an isolated root \(I\), [`calc_forces(frame, state=I)`](../../user-guide/python.md#total-forces-on-an-excited-radical)
+returns \(-\nabla_R(E_{\rm UKS}+\omega_I)\). The calculation follows
+Furche and Ahlrichs, *J. Chem. Phys.* **117**, 7433 (2002). With orbital
+gaps \(D\) and \(H=A+B\), pure LSDA has \(A-B=D\). Diagonalizing
+\(D^{1/2} H D^{1/2}=U\Omega^2U^T\) gives both amplitudes, normalized
+so that \((X+Y)^T(X-Y)=1\) over both spins. The orbital adjoint for
+right hand side \(-b\) is \(-D^{1/2}U\Omega^{-2}U^TD^{1/2}b\).
+Applying these factors takes quadratic work in the number of singles
+after the cubic diagonalization.
+
+The XC derivative includes motion of the atom-centered grid and the
+Becke weights. The integrated energy density is \(e+v^Tr+t^T f t\),
+where \(r\) is the relaxed difference density, \(t\) the transition
+density and \(f\) the spin Hessian of \(e\). This requires third density
+derivatives of Slater exchange and VWN5 correlation.
+
+Use a direct, all-electron vacuum calculation with integer occupations,
+both spins occupied and at most 512 singles. Modified Hamiltonians,
+level shifts, noncanonical occupations, unstable modes and failed
+solves raise errors. Each adjacent root must be farther than
+\(10^{-7}\) Ha from the selected root. The spectrum alone may contain
+degeneracies. The index follows energy order at each geometry, so
+check state identity before following a root through a crossing.
+
 ### Shared limitations
 
 - Closed-shell RKS singlets and triplets include the adiabatic \(f^{xc}\) kernel.
@@ -179,8 +205,9 @@ uses the ordinary `solve` path.
   TDA requires a residual norm below 1e-9 Ha per root.
 - Custom functionals and VV10 throw. Range-separated hybrids throw except
   CAM-B3LYP with `TDA`. UKS and spin-flip response are dense-only.
-- Analytic CIS/TDA forces and NACs live on `TDA<RHF>`; no analytic gradients/NACs
-  for the hybrid, UKS or spin-flip response paths here.
+- Analytic CIS forces and derivative couplings use `TDA<RHF>`.
+  Full LSDA response has the [isolated-root force](#isolated-uks-forces).
+  Hybrid and spin-flip response do not provide these derivatives.
 - See the [excited-state roadmap](../../roadmap/excited-states.md) for backend coverage.
 
 ### References

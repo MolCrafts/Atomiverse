@@ -6,6 +6,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <stdexcept>
 #include <utility>
@@ -158,7 +159,9 @@ class ChunkForces
     /// @param frame Frame whose force columns receive the flush.
     /// @param forces_requested The launch's force request; a pass opened
     ///        without it is discarded by `flush()`.
-    void bind(cpu::Frame& frame, bool forces_requested)
+    /// @param keys Cartesian output fields for this arena (force or torque).
+    void bind(cpu::Frame& frame, bool forces_requested,
+              const std::array<ColKey<AccReal>, 3>& keys = {kAtom_fx, kAtom_fy, kAtom_fz})
     {
         if (frame_ != nullptr && frame_ != &frame)
             flush();
@@ -166,9 +169,9 @@ class ChunkForces
         // schema change) between launches invalidates the previous spans.
         frame_ = &frame;
         nlocal_ = frame.nlocal();
-        fx_frame_ = frame.span(kAtom_fx);
-        fy_frame_ = frame.span(kAtom_fy);
-        fz_frame_ = frame.span(kAtom_fz);
+        fx_frame_ = frame.span(keys[0]);
+        fy_frame_ = frame.span(keys[1]);
+        fz_frame_ = frame.span(keys[2]);
         discard_ = !forces_requested;
     }
 

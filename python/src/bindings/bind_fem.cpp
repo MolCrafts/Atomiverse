@@ -11,15 +11,23 @@
 #include "molpy_frame_bridge.h"
 #include "result_array.h"
 
+#include <nanobind/stl/array.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/vector.h>
 
+#include <array>
+#include <cstdint>
 #include <memory>
+#include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
+#include "atomiverse/cpu/finite_element/brick_mesh.h"
 #include "atomiverse/cpu/finite_element/elastic_modes.h"
+#include "atomiverse/cpu/finite_element/euler_bernoulli_beam.h"
 #include "atomiverse/cpu/finite_element/molpy_exchange.h"
 #include "atomiverse/cpu/finite_element/static_problem.h"
 #include "atomiverse/cpu/finite_element/thin_shell.h"
@@ -83,6 +91,36 @@ void bind_fem(nb::module_& m)
         .def(nb::init<fem::HexahedronStrain>(), nb::arg("strain") = fem::HexahedronStrain::Standard)
         .def_prop_ro("strain", &fem::LinearHexahedron::strain, "Strain interpolation chosen at construction.");
 
+    m.def(
+        "add_brick_mesh",
+        [](const nb::object& frame, const fem::Element& element, std::array<int, 3> counts, std::array<double, 3> lower,
+           std::array<double, 3> upper) {
+            const auto ref = borrow_molpy_frame(frame);
+            if (molrs::frame_has_block(*ref, "nodes") || molrs::frame_has_block(*ref, "elements"))
+                throw std::invalid_argument("add_brick_mesh requires a frame without nodes or elements");
+            ATV::cpu::Frame mesh;
+            fem::add_brick_mesh(mesh, element, counts, lower, upper);
+            const nb::object block = nb::module_::import_("molpy").attr("Block");
+            nb::object nodes = block();
+            const auto size = static_cast<std::size_t>(mesh.block("nodes").rows());
+            for (const auto& key : fem::kNodePosition)
+                nodes[key.key] = to_vector_array({mesh.span(key).data(), size});
+
+            nb::object elements = block();
+            const auto ids = mesh.span(fem::kElementNodes);
+            const auto rows = static_cast<std::size_t>(mesh.block("elements").rows());
+            const auto width = static_cast<std::size_t>(ids.cols());
+            using Connectivity = nb::ndarray<nb::numpy, std::uint64_t, nb::ndim<2>>;
+            elements[fem::kElementNodes.key] =
+                to_owned_array<Connectivity>(std::span<const int>(ids.data(), rows * width), {rows, width});
+            frame["nodes"] = nodes;
+            frame["elements"] = elements;
+        },
+        nb::arg("frame"), nb::arg("element"), nb::arg("counts"), nb::arg("lower"), nb::arg("upper"),
+        "Add a uniform axis-aligned LinearHexahedron or QuadraticHexahedron mesh in place and return None. "
+        "Give positive cell counts and finite increasing bounds [m] in xyz order. Both nodes and elements "
+        "must be absent. Supply loads, unknowns and constraints separately.");
+
     nb::class_<fem::WeakForm>(m, "_WeakForm");
     nb::enum_<fem::VolumetricStrain>(m, "VolumetricStrain")
         .value("Element", fem::VolumetricStrain::Element)
@@ -112,6 +150,15 @@ void bind_fem(nb::module_& m)
                                              "Unknown: ux [m]; load: force [N]. axial_stiffness is Young's modulus "
                                              "times cross-section [N].")
         .def(nb::init<double>(), nb::arg("axial_stiffness"));
+    nb::class_<fem::EulerBernoulliBeam, fem::WeakForm>(
+        m, "EulerBernoulliBeam",
+        "Small-rotation bending and extension on LinearSegment parallel to xy. "
+        "Supply positive finite EA [N] and EI [N m²]. Apply forces [N] to ux, uy [m] "
+        "and moments [N m] to rotation_z [rad], positive counterclockwise about +z. "
+        "Connected segments share rotation_z. Hold each field at least once.")
+        .def(nb::init<double, double>(), nb::arg("axial_stiffness"), nb::arg("flexural_rigidity"))
+        .def_prop_ro("axial_stiffness", &fem::EulerBernoulliBeam::axial_stiffness, "Axial stiffness EA [N].")
+        .def_prop_ro("flexural_rigidity", &fem::EulerBernoulliBeam::flexural_rigidity, "Flexural rigidity EI [N m²].");
     nb::class_<fem::Conduction, fem::WeakForm>(m, "Conduction",
                                                "Steady heat conduction. Unknown: temperature [K]; load: heat flow "
                                                "[W].")
@@ -125,6 +172,12 @@ void bind_fem(nb::module_& m)
         m, "BandCholesky",
         "Direct band Cholesky factorization. Memory grows with the bandwidth, "
         "so number the nodes along the longest side.")
+        .def(nb::init<>());
+
+    nb::class_<fem::SparseCholesky, fem::LinearSolver>(
+        m, "SparseCholesky",
+        "Sparse direct LDLᵀ with automatic reordering. Requires a positive-definite reduced stiffness. "
+        "Rejects numerically singular pivots even for zero load.")
         .def(nb::init<>());
 
     nb::class_<fem::ElasticModes>(
@@ -151,28 +204,51 @@ void bind_fem(nb::module_& m)
             "omega has shape (f,) in rad/s and modes has shape (f, D) in kg^(-1/2) with SI inputs. "
             "Rows follow ascending frequency, including zeros. Columns follow node then component.");
 
-    nb::class_<fem::StaticProblem>(m, "StaticProblem", "A linear static problem K u = f on the mesh of a molpy.Frame.")
+    nb::class_<fem::RigidPlane>(m, "RigidPlane", "Frictionless half-space n·x >= offset [m]. The normal is normalized.")
+        .def(
+            "__init__",
+            [](fem::RigidPlane* self, const std::array<double, 3>& normal, double offset) {
+                new (self) fem::RigidPlane({normal[0], normal[1], normal[2]}, offset);
+            },
+            nb::arg("normal"), nb::arg("offset"))
+        .def_prop_ro(
+            "normal",
+            [](const fem::RigidPlane& plane) {
+                const auto& n = plane.normal();
+                return std::array{n.x(), n.y(), n.z()};
+            },
+            "Unit direction of the force on the body.")
+        .def_prop_ro("offset", &fem::RigidPlane::offset, "Signed distance from the origin [m].");
+
+    nb::class_<fem::StaticProblem>(m, "StaticProblem",
+                                   "Static equilibrium on a molpy.Frame mesh, optionally with rigid contact.")
         .def(nb::init<double>(), nb::arg("tol") = 1e-6, "tol is the largest relative residual accepted from a solver.")
         .def("set_element", &fem::StaticProblem::set_element, nb::arg("element"))
         .def("set_weak_form", &fem::StaticProblem::set_weak_form, nb::arg("weak_form"))
         .def("set_linear_solver", &fem::StaticProblem::set_linear_solver, nb::arg("linear_solver"))
+        .def("set_contact", &fem::StaticProblem::set_contact, nb::arg("plane").none(),
+             "Constrain nodes.contact_candidate (int32, 0 or 1) against a RigidPlane. None disables contact.")
+        .def_prop_ro("contact", &fem::StaticProblem::contact, nb::rv_policy::copy, "The current RigidPlane or None.")
         .def(
             "run",
-            [](const fem::StaticProblem& self, nb::object frame_obj) {
+            // NOLINTNEXTLINE(performance-unnecessary-value-param): snapshot plane and components before releasing the GIL
+            [](fem::StaticProblem self, nb::object frame_obj) {
                 auto frame = borrow_molpy_frame(std::move(frame_obj));
                 const auto unknowns = self.unknowns();
-                auto work = fem::from_molpy(*frame, unknowns);
+                const bool contact = self.contact().has_value();
+                auto work = fem::from_molpy(*frame, unknowns, contact);
                 double residual = 0;
                 {
                     nb::gil_scoped_release release;
                     residual = self.run(work);
                 }
-                fem::to_molpy(work, *frame, unknowns);
+                fem::to_molpy(work, *frame, unknowns, contact);
                 return residual;
             },
             nb::arg("frame"),
             "Solve for every unknown that is not held and write it to the "
-            "frame. Returns the relative residual.");
+            "frame. Returns the relative residual. With contact, write contact_gap [m], contact_f{x,y,z} and "
+            "support_f{x,y,z} [N] and return the maximum scaled contact and equilibrium error.");
 }
 
 #endif // ATV_HAS_FEM

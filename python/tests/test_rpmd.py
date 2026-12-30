@@ -1,5 +1,7 @@
 """Physical-mass bead initialization and continuation."""
 
+from pathlib import Path
+
 import molpy
 import numpy as np
 import pytest
@@ -11,7 +13,6 @@ import atomiverse as atv
 from atomiverse import units
 from atomiverse.neighbor import NeighborList
 from atomiverse.path import Rpmd
-from atomiverse.semiempirical import AM1
 
 
 def pair(offset):
@@ -239,7 +240,10 @@ def hydrogen(shift=0.0):
     return f
 
 
+@needs("ATV_BUILD_SEMIEMPIRICAL")
 def test_electronic_method_needs_one_object_per_bead():
+    from atomiverse.semiempirical import AM1
+
     ring = Rpmd(3, 300.0, 1e-4, units="metal")
     with pytest.raises(ValueError, match="one evaluator per bead"):
         ring.set_evaluator(AM1())
@@ -288,6 +292,101 @@ def test_periodic_ring_sums_the_forces_of_every_term():
     assert ring.potential == pytest.approx(3 * f.meta["energy"], rel=1e-12)
     for axis in ("fx", "fy", "fz"):
         np.testing.assert_allclose(ring.bead(2)["atoms"][axis], f["atoms"][axis], rtol=0, atol=1e-11)
+
+
+# Ceriotti et al., JCP 133, 124104 (2010), Eqs. 26-36. Two-bead analytic
+# solution in LJ units (h = k_B = 1). Drift the sum and rotate the difference
+# at 8 pi T between kicks from the K r^2 bonds. Only the centroid sees
+# the slow bond. SplitMix64/Box-Muller seed 41 fixes the two sets of OU
+# draws in mode, axis, atom order. Rows group fast, slow and combined forces, first without PILE, then with it.
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("case, fast, slow", [(0, 1, 0), (1, 0, 2), (2, 1, 2)])
+def test_run_two_bead_analytic_step(enabled, case, fast, slow):
+    frame, other = pair(0.0), pair(0.2)
+    for axis in "xyz":
+        other["atoms"][axis][1] = 1.3
+    ring = Rpmd(2, 0.8, 0.002, units="lj")
+    if enabled:
+        ring.set_local_pile(0.04, seed=41)
+    if fast:
+        ring.set_evaluator(atv.potentials.bond.Harmonic([float(fast)], [0.0]))
+    if slow:
+        ring.set_slow_evaluator(atv.potentials.bond.Harmonic([float(slow)], [0.0]), 1)
+    ring.initialize([frame, other])
+    ring.run(frame, 1)
+
+    cases = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/rpmd_pile.npy")
+    pin = cases[3 * enabled + case]
+    copies = [ring.bead(0), ring.bead(1), frame]
+    for j, prefix in enumerate(("", "v", "f")):
+        for copy, row in zip(copies, (2 * j, 2 * j + 1, 6 + j), strict=True):
+            actual = np.concatenate([copy["atoms"][prefix + axis] for axis in "xyz"])
+            np.testing.assert_allclose(actual, pin[row], rtol=1e-8, atol=0)
+    energies = [copy.meta["energy"] for copy in copies]
+    np.testing.assert_allclose([*energies, ring.potential, ring.spring, ring.kinetic], pin[9], rtol=1e-8, atol=0)
+    assert ring.total_energy == pytest.approx(pin[9, 3:].sum(), rel=1e-8, abs=0)
+
+
+@pytest.mark.parametrize("contracted", [1, 3, 5])
+def test_local_pile_preserves_all_modes_across_blocks(contracted):
+    def trajectory(seed, blocks):
+        frame = pair(0.0)
+        ring = atv.path.Pimd(5, 0.8, 0.002, steps_per_block=2, units="lj", mode="rpmd")
+        ring.set_evaluator(atv.potentials.bond.Harmonic([1.0], [0.0]))
+        ring.set_slow_evaluator(atv.potentials.bond.Harmonic([2.0], [0.0]), contracted)
+        ring.set_local_pile(tau_centroid=0.04, seed=seed)
+        assert (ring.tau_centroid, ring.pile_seed) == (0.04, seed)
+        for count in blocks:
+            ring.run(frame, n_blocks=count)
+        assert ring.steps == 6
+        with pytest.raises(RuntimeError, match="before the first run"):
+            ring.set_local_pile(0.02)
+        atoms = [ring.bead(b)["atoms"] for b in range(5)]
+        x = np.stack([a["x"] for a in atoms])
+        # Zero-rest harmonic slow forces keep exactly the lowest M modes.
+        stretch = x[:, 1] - x[:, 0]
+        spectrum = np.fft.rfft(stretch)
+        spectrum[contracted // 2 + 1 :] = 0
+        expected = 2 * stretch + 4 * np.fft.irfft(spectrum, n=5)
+        np.testing.assert_allclose([a["fx"][0] for a in atoms], expected, rtol=1e-8, atol=0)
+        assert abs(np.fft.rfft(x[:, 0])[-1]) > 1e-10
+        return np.stack([a[prefix + axis] for a in atoms for prefix in ("", "v", "f") for axis in "xyz"])
+
+    whole = trajectory(41, [3])
+    np.testing.assert_array_equal(whole, trajectory(41, [0, 1, 0, 2]))
+    assert not np.array_equal(whole, trajectory(42, [3]))
+
+
+def test_local_pile_conditional_centroid_momentum():
+    # Each bond conserves its own momentum, even under centroid contraction.
+    # Thus the two OU half-steps give exact damping exp(-dt/tau) and variance
+    # (1-exp(-2 dt/tau)) k_B T / (m1+m2) for each pair's centroid COM velocity.
+    pairs = 4096
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "lj"
+    atoms = molpy.Block()
+    for axis in "xyz":
+        atoms.insert(axis, np.tile([0.0, 1.0], pairs))
+        atoms.insert("v" + axis, np.tile([0.5, -0.1], pairs))
+    atoms.insert("mass", np.tile([1.0, 2.0], pairs))
+    atoms.insert("tag", np.arange(1, 2 * pairs + 1, dtype=np.int32))
+    frame["atoms"] = atoms
+    bonds = molpy.Block()
+    bonds.insert("atomi", np.arange(0, 2 * pairs, 2, dtype=np.uint32))
+    bonds.insert("atomj", np.arange(1, 2 * pairs, 2, dtype=np.uint32))
+    bonds.insert("type_id", np.zeros(pairs, np.uint32))
+    frame["bonds"] = bonds
+    ring = Rpmd(4, 0.8, 0.002, units="lj")
+    ring.set_evaluator(atv.potentials.bond.Harmonic([1.0], [0.0]))
+    ring.set_slow_evaluator(atv.potentials.bond.Harmonic([2.0], [0.0]), 1)
+    ring.set_local_pile(0.04, seed=41)
+    ring.run(frame, 1)
+    velocities = np.stack([frame["atoms"]["v" + axis] for axis in "xyz"])
+    com = (velocities[:, ::2] + 2 * velocities[:, 1::2]) / 3
+    damping = np.exp(-0.002 / 0.04)
+    variance = (1 - damping**2) * 0.8 / 3
+    assert abs(com.mean() - damping * 0.1) <= 5 * np.sqrt(variance / com.size)
+    assert abs(com.var(ddof=1) - variance) <= 5 * variance * np.sqrt(2 / (com.size - 1))
 
 
 def skew_frame(q, tilt=3.0, image=None, reverse=False):

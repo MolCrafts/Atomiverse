@@ -53,14 +53,9 @@ void DFTB2::Workspace::hubbard_forces(const Frame& f, const std::vector<double>&
     AccReal* fx = force[0].data();
     AccReal* fy = force[1].data();
     AccReal* fz = force[2].data();
-    const auto source_x = f.span(kAtom_x);
-    probe_positions[0].assign(source_x.data(), source_x.data() + n_at);
+    copy_positions(f);
     StorageReal* x = probe_positions[0].data();
-    const auto source_y = f.span(kAtom_y);
-    probe_positions[1].assign(source_y.data(), source_y.data() + n_at);
     StorageReal* y = probe_positions[1].data();
-    const auto source_z = f.span(kAtom_z);
-    probe_positions[2].assign(source_z.data(), source_z.data() + n_at);
     StorageReal* z = probe_positions[2].data();
     for (int a = 0; a < n_at; ++a)
     {
