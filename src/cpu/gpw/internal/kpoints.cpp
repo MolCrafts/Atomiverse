@@ -1230,7 +1230,7 @@ std::vector<double> pulay_weights(const linalg::RealMatrix& gram)
 }
 } // namespace
 
-std::vector<CplxMatrix> KDiis::step(const std::vector<CplxMatrix>& H, const std::vector<CplxMatrix>& e)
+SpinMatrices KDiis::step(const SpinMatrices& H, const SpinMatrices& e)
 {
     h_hist_.push_back(H);
     e_hist_.push_back(e);
@@ -1245,7 +1245,6 @@ std::vector<CplxMatrix> KDiis::step(const std::vector<CplxMatrix>& H, const std:
     const int m = static_cast<int>(h_hist_.size());
     local_gram_.emplace_back(m);
 
-    const int nk = static_cast<int>(H.size());
     // Only the newest residual has changed. Keep the rank-local triangle
     // so the reducer still receives the same unreduced block at each step.
     const int newest = m - 1;
@@ -1253,21 +1252,20 @@ std::vector<CplxMatrix> KDiis::step(const std::vector<CplxMatrix>& H, const std:
     for (int j = 0; j < m; ++j)
     {
         double val = 0.0;
-        for (int ik = 0; ik < nk; ++ik)
+        for (std::size_t spin = 0; spin < e.size(); ++spin)
         {
-            const CplxMatrix& ei = e_hist_[newest][static_cast<std::size_t>(ik)];
-            const CplxMatrix& ej = e_hist_[static_cast<std::size_t>(j)][static_cast<std::size_t>(ik)];
-            // Empty (zero-size) slots are non-owned k under MPI RR —
-            // their contribution is Allreduced in from the owner rank.
-            if (ei.size() == 0 || ej.size() == 0)
-                continue;
-            double s = 0.0;
-            const std::size_t nn = ei.size();
-            const Cplx* pi = ei.data();
-            const Cplx* pj = ej.data();
-            for (std::size_t t = 0; t < nn; ++t)
-                s += (std::conj(pi[t]) * pj[t]).real();
-            val += std::abs(weights_[static_cast<std::size_t>(ik)]) * s;
+            for (std::size_t ik = 0; ik < weights_.size(); ++ik)
+            {
+                const CplxMatrix& ei = e_hist_[newest][spin][ik];
+                const CplxMatrix& ej = e_hist_[j][spin][ik];
+                // Non-owned k points are empty and contribute on the owning rank.
+                if (ei.size() == 0 || ej.size() == 0)
+                    continue;
+                double product = 0.0;
+                for (std::size_t t = 0; t < ei.size(); ++t)
+                    product += (std::conj(ei.data()[t]) * ej.data()[t]).real();
+                val += std::abs(weights_[ik]) * product;
+            }
         }
         local_gram_[newest][j] = val;
     }
@@ -1286,14 +1284,17 @@ std::vector<CplxMatrix> KDiis::step(const std::vector<CplxMatrix>& H, const std:
     if (c.empty())
         return h_hist_.back();
 
-    std::vector<CplxMatrix> out;
-    out.reserve(static_cast<std::size_t>(nk));
-    for (int ik = 0; ik < nk; ++ik)
+    SpinMatrices out(H.size());
+    for (std::size_t spin = 0; spin < H.size(); ++spin)
     {
-        CplxMatrix Hd = xt::zeros<Cplx>(h_hist_.back()[static_cast<std::size_t>(ik)].shape());
-        for (int i = 0; i < m; ++i)
-            Hd += c[static_cast<std::size_t>(i)] * h_hist_[static_cast<std::size_t>(i)][static_cast<std::size_t>(ik)];
-        out.push_back(std::move(Hd));
+        out[spin].reserve(H[spin].size());
+        for (std::size_t ik = 0; ik < H[spin].size(); ++ik)
+        {
+            CplxMatrix mixed = xt::zeros<Cplx>(H[spin][ik].shape());
+            for (std::size_t i = 0; i < c.size(); ++i)
+                mixed += c[i] * h_hist_[i][spin][ik];
+            out[spin].push_back(std::move(mixed));
+        }
     }
     return out;
 }

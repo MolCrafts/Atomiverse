@@ -599,14 +599,14 @@ TEST(KDiis, StepReducesResidualBlockThroughExplicitReducer)
     const CplxMatrix h2 = {{3.0, 0.0}, {0.0, 4.0}};
     const CplxMatrix e1 = {{2.0, 0.0}, {0.0, 0.0}};
     const CplxMatrix e2 = {{0.0, 0.0}, {0.0, 1.0}};
-    local.step({h1}, {e1});
-    distributed.step({h1}, {e1});
+    local.step({{h1}}, {{e1}});
+    distributed.step({{h1}}, {{e1}});
     EXPECT_EQ(reductions, 0);
-    const auto a = local.step({h2}, {e2});
-    const auto b = distributed.step({h2}, {e2});
+    const auto a = local.step({{h2}}, {{e2}});
+    const auto b = distributed.step({{h2}}, {{e2}});
     EXPECT_EQ(reductions, 1);
-    EXPECT_NEAR(a[0](0, 0).real(), 2.6, 1e-14);
-    EXPECT_NEAR(b[0](0, 0).real(), 2.0, 1e-14);
+    EXPECT_NEAR(a[0][0](0, 0).real(), 2.6, 1e-14);
+    EXPECT_NEAR(b[0][0](0, 0).real(), 2.0, 1e-14);
 }
 
 TEST(KDiis, StepKeepsResidualMetricNonnegativeForSignedWeights)
@@ -617,9 +617,9 @@ TEST(KDiis, StepKeepsResidualMetricNonnegativeForSignedWeights)
     KDiis diis(2, {-0.5, 1.5});
 
     // Minimize 0.5 c1² + 1.5 c2² with c1+c2=1: c2=1/4.
-    diis.step({zero, zero}, {one, zero});
-    const auto mixed = diis.step({four, four}, {zero, one});
-    for (const auto& h : mixed)
+    diis.step({{zero, zero}}, {{one, zero}});
+    const auto mixed = diis.step({{four, four}}, {{zero, one}});
+    for (const auto& h : mixed[0])
         EXPECT_NEAR(h(0, 0).real(), 1.0, 1e-14);
 }
 
@@ -632,9 +632,29 @@ TEST(KDiis, StepExtrapolatesSmallIndependentResiduals)
     const CplxMatrix e1 = {{2e-10, 0.0}, {0.0, 0.0}};
     const CplxMatrix e2 = {{0.0, 0.0}, {0.0, 1e-10}};
     KDiis diis(2, {1.0});
-    diis.step({h1}, {e1});
-    const auto mixed = diis.step({h2}, {e2});
-    EXPECT_NEAR(mixed[0](0, 0).real(), 5.0, 1e-14);
+    diis.step({{h1}}, {{e1}});
+    const auto mixed = diis.step({{h2}}, {{e2}});
+    EXPECT_NEAR(mixed[0][0](0, 0).real(), 5.0, 1e-14);
+}
+
+TEST(KDiis, StepSharesSmallResidualPivotAndFallbackAcrossSpins)
+{
+    // In units of 1e-10 the two spin errors are (2,0) and (0,1).
+    // Minimize 4 c1² + c2² with c1+c2=1. Separate solves would select
+    // different iterations, whereas the joint minimum gives c2=4/5.
+    const CplxMatrix zero = xt::zeros<Cplx>({1, 1});
+    const CplxMatrix one = xt::ones<Cplx>({1, 1});
+    const CplxMatrix small = 1e-10 * one;
+    KDiis diis(2, {1.0});
+    diis.step({{zero}, {one}}, {{2.0 * small}, {zero}});
+    const auto mixed = diis.step({{one}, {zero}}, {{zero}, {small}});
+    EXPECT_NEAR(mixed[0][0](0, 0).real(), 0.8, 1e-14);
+    EXPECT_NEAR(mixed[1][0](0, 0).real(), 0.2, 1e-14);
+
+    // An identical pair of residuals makes the bordered system singular.
+    const auto latest = diis.step({{zero}, {one}}, {{zero}, {small}});
+    EXPECT_EQ(latest[0][0](0, 0), Cplx(0));
+    EXPECT_EQ(latest[1][0](0, 0), Cplx(1));
 }
 
 TEST(KDiis, StepDropsOldestHistoryAndKeepsLatestHamiltonianOnSingularity)
@@ -644,17 +664,17 @@ TEST(KDiis, StepDropsOldestHistoryAndKeepsLatestHamiltonianOnSingularity)
     const CplxMatrix four = 4.0 * one;
     const CplxMatrix zero = xt::zeros<Cplx>({2, 2});
     KDiis diis(2, {1.0, 0.0});
-    diis.step({one, zero}, {one, zero});
-    const auto singular = diis.step({two, zero}, {one, zero});
-    EXPECT_EQ(singular[0](0, 0), Cplx(2));
+    diis.step({{one, zero}}, {{one, zero}});
+    const auto singular = diis.step({{two, zero}}, {{one, zero}});
+    EXPECT_EQ(singular[0][0](0, 0), Cplx(2));
 
     // The active residuals are 1 and 2, giving coefficients (2, -1).
     // The zero-weight point has a different retained rank and must not
     // enter the metric, but its Hamiltonian uses the same coefficients.
     const CplxMatrix identity = xt::eye<Cplx>(2);
-    const auto mixed = diis.step({four, identity}, {two, identity});
-    EXPECT_NEAR(std::abs(mixed[0](0, 0)), 0, 1e-14);
-    EXPECT_NEAR(std::abs(mixed[1](1, 1) + Cplx(1)), 0, 1e-14);
+    const auto mixed = diis.step({{four, identity}}, {{two, identity}});
+    EXPECT_NEAR(std::abs(mixed[0][0](0, 0)), 0, 1e-14);
+    EXPECT_NEAR(std::abs(mixed[0][1](1, 1) + Cplx(1)), 0, 1e-14);
 }
 
 TEST(Kpoints, OccupiedDensityKRetainsConjugatePhaseAcrossEmptyBands)
@@ -701,9 +721,9 @@ TEST(KDiis, StepEvictsOldestResidualBeforeReusingLocalProducts)
     const CplxMatrix a = {{2., 0.}, {0., 0.}};
     const CplxMatrix b = {{0., 0.}, {0., 1.}};
     const CplxMatrix c = {{3., 0.}, {0., 0.}};
-    diis.step({a}, {a});
-    diis.step({b}, {b});
-    const auto out = diis.step({c}, {c});
-    EXPECT_NEAR(out[0](0, 0).real(), .3, 1e-14);
-    EXPECT_NEAR(out[0](1, 1).real(), .9, 1e-14);
+    diis.step({{a}}, {{a}});
+    diis.step({{b}}, {{b}});
+    const auto out = diis.step({{c}}, {{c}});
+    EXPECT_NEAR(out[0][0](0, 0).real(), .3, 1e-14);
+    EXPECT_NEAR(out[0][0](1, 1).real(), .9, 1e-14);
 }

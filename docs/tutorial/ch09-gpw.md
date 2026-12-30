@@ -226,6 +226,13 @@ request takes precedence, and all convergence requirements must agree.
 If another requirement needs another iteration, it starts from the same
 density. The final energy uses the physical KS matrix at that density.
 
+For a CPU k-point calculation, both spin channels contribute to a single
+Pulay residual norm. Each channel uses the same coefficients because both
+Hamiltonians depend on the total density. The solver divides the Gram
+matrix by its largest diagonal entry before testing pivots. If the matrix
+is zero or a scaled pivot is below $10^{-14}$, both channels keep their
+latest physical Hamiltonians.
+
 Only multigrid Γ-point RKS regularizes the DIIS residual Gram matrix
 $B$. Both backends solve $(B + 2^{-26} \operatorname{diag}(B))c =
 \lambda \mathbf{1}$ with $\sum_i c_i = 1$. The diagonal shift limits
