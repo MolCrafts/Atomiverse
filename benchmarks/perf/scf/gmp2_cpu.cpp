@@ -12,24 +12,32 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-// Neutral equilateral H3 triangles in parallel planes. Fresh real GHF
+// Neutral equilateral H3 triangles around a ring. Fresh real GHF
 // with a 120 degree spin seed, then all-electron spinor MP2, STO-3G.
 ATV_PERF_CASE(
-    s, {"scf.gmp2-cpu", Backend::cpu, Scope::warm_e2e, "Real GHF and canonical GMP2 on stacked hydrogen triangles", {}})
+    s,
+    {"scf.gmp2-cpu", Backend::cpu, Scope::warm_e2e, "Real GHF and canonical GMP2 on a ring of hydrogen triangles", {}})
 {
-    const int count = s.size(8);
-    if (count < 1)
-        throw UsageError("--size must be positive");
+    const int count = s.size(52);
+    if (count < 3)
+        throw UsageError("--size needs at least three triangles");
+    // Adjacent base midpoints are 8 Å apart. The radial bases have length 1.4 Å.
+    const double radius = 4. / std::sin(std::numbers::pi / count);
     cpu::Frame prototype(3 * count);
-    prototype.box = cpu::Box::cubic(20. + 5. * count);
-    for (int i = 0; i < prototype.nlocal(); ++i)
+    prototype.box = cpu::Box::cubic(20. + 2. * radius);
+    for (int k = 0; k < count; ++k)
     {
-        prototype.span(kAtom_atomic_number)[i] = 1;
-        prototype.span(kAtom_mass)[i] = 1.008;
-        prototype.span(kAtom_x)[i] = i % 3 == 2 ? 0.7 : 1.4 * (i % 3);
-        prototype.span(kAtom_y)[i] = i % 3 == 2 ? 0.7 * std::numbers::sqrt3 : 0.;
-        const int layer = i / 3;
-        prototype.span(kAtom_z)[i] = 5. * layer;
+        const double angle = 2. * std::numbers::pi * k / count;
+        for (int site = 0; site < 3; ++site)
+        {
+            const int i = 3 * k + site;
+            const double r = radius + (site == 2 ? 0. : 1.4 * site - 0.7);
+            prototype.span(kAtom_atomic_number)[i] = 1;
+            prototype.span(kAtom_mass)[i] = 1.008;
+            prototype.span(kAtom_x)[i] = r * std::cos(angle);
+            prototype.span(kAtom_y)[i] = r * std::sin(angle);
+            prototype.span(kAtom_z)[i] = site == 2 ? 0.7 * std::numbers::sqrt3 : 0.;
+        }
     }
     cpu::scf::MP2Result result;
     double reference = 0.;
@@ -50,6 +58,9 @@ ATV_PERF_CASE(
     };
     s.warmup(call);
     s.measure(1, "call", call);
+    if (count == 52)
+        s.check_oracle("total_energy", result.e_tot, -72.81276150285105, 1e-8, 0., "Ha",
+                       "PySCF 2.15.1 real GHF and GMP2 on 52 H3 triangles");
     s.metric("nao", prototype.nlocal(), "count");
     s.metric("energy", result.e_tot, "Ha");
     s.metric("correlation", result.e_corr, "Ha");
