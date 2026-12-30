@@ -1000,7 +1000,6 @@ struct PanelWork
         }
         const auto& panel = grid.panels.empty() ? scratch : grid.panels[ik][t];
         y.resize(panel.x.size());
-        matrix.resize(panel.active.size() * panel.active.size());
         return panel;
     }
 };
@@ -1182,6 +1181,7 @@ void collocate_density_k(const KpointBasisGrid& kbg, int ik, const CplxMatrix& P
             const int n = static_cast<int>(panel.active.size());
             if (n == 0)
                 continue;
+            work.matrix.resize(panel.active.size() * panel.active.size());
             // Re(chi^T P conj(chi)) = X^T [[Re P, Im P], [-Im P, Re P]] X.
             // BLAS reads the row-major block as its transpose.
             for (int j = 0; j < n; ++j)
@@ -1253,25 +1253,26 @@ CplxMatrix integrate_potential_k(const KpointBasisGrid& kbg, int ik, const std::
                     work.y[p] = vg * panel.x[p];
                 }
             }
-            linalg::internal::gemm('N', 'T', n, n, count, 1, work.y.data(), n, panel.x.data(), n, 0, work.matrix.data(),
-                                   n);
-            for (int j = 0; j < n; ++j)
+            // For X = [R; I] and signed D = diag(w V), X D X^T is symmetric.
+            // Each GEMM covers a diagonal block and the rows below it, so
+            // off-block pairs are computed only once. Both supports are sorted.
+            constexpr int block = 48;
+            work.matrix.resize(panel.active.size() * std::min(n, block));
+            for (int first = 0; first < n; first += block)
             {
-                Cplx* row = Vloc + static_cast<std::size_t>(panel.active[j]) * nb;
-                const double* src = work.matrix.data() + static_cast<std::size_t>(j) * n;
-                if (j < panel.nr)
+                const int rows = n - first;
+                const int cols = std::min(rows, block);
+                linalg::internal::gemm('N', 'T', rows, cols, count, 1, work.y.data() + first, n, panel.x.data() + first,
+                                       n, 0, work.matrix.data(), rows);
+                for (int j = first; j < first + cols; ++j)
                 {
-                    for (int i = 0; i < panel.nr; ++i)
-                        row[panel.active[i]] += src[i];
-                    for (int i = panel.nr; i < n; ++i)
-                        row[panel.active[i]] += Cplx(0, src[i]);
-                }
-                else
-                {
-                    for (int i = 0; i < panel.nr; ++i)
-                        row[panel.active[i]] -= Cplx(0, src[i]);
-                    for (int i = panel.nr; i < n; ++i)
-                        row[panel.active[i]] += src[i];
+                    Cplx* row = Vloc + static_cast<std::size_t>(panel.active[j]) * nb;
+                    const double* src = work.matrix.data() + static_cast<std::size_t>(j - first) * rows;
+                    const int end = j < panel.nr ? panel.nr : n;
+                    for (int i = j; i < end; ++i)
+                        row[panel.active[i]] += src[i - first];
+                    for (int i = end; i < n; ++i)
+                        row[panel.active[i]] += Cplx(0, src[i - first]);
                 }
             }
         }
@@ -1281,6 +1282,17 @@ CplxMatrix integrate_potential_k(const KpointBasisGrid& kbg, int ik, const std::
         const Cplx* block = part.data() + static_cast<std::size_t>(c) * nn;
         for (std::size_t i = 0; i < nn; ++i)
             V.data()[i] += block[i];
+    }
+    // The real upper triangle holds R D R^T + I D I^T. Antisymmetrize
+    // R D I^T once after the fold to recover Im(conj(chi) D chi^T).
+    for (int u = 0; u < nb; ++u)
+    {
+        V(u, u).imag(0);
+        for (int v = u + 1; v < nb; ++v)
+        {
+            V(u, v).imag(V(u, v).imag() - V(v, u).imag());
+            V(v, u) = std::conj(V(u, v));
+        }
     }
     return V;
 }

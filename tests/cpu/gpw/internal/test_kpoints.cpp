@@ -462,6 +462,30 @@ TEST(Kpoints, IntegratePotentialKCouplesDisjointRealAndImaginarySupport)
     EXPECT_EQ(V(1, 1), Cplx(-4));
 }
 
+TEST(Kpoints, IntegratePotentialKCombinesOverlappingSupportsAcrossBlocks)
+{
+    KpointBasisGrid grid;
+    grid.nb = 71;
+    grid.npts = 2;
+    grid.weight = 0.5;
+    grid.chi.resize(1);
+    for (int u = 0; u < grid.nb; ++u)
+        grid.chi[0].emplace_back(u % 3, u % 5);
+    for (int u = 0; u < grid.nb; ++u)
+        grid.chi[0].emplace_back(u % 3, -(u % 5));
+
+    // The two rows are conjugates. Weights 2 and -1 give Re(a* b) + 3i Im(a* b).
+    const auto V = integrate_potential_k(grid, 0, {4.0, -2.0});
+    for (int u = 0; u < grid.nb; ++u)
+    {
+        for (int v = 0; v < grid.nb; ++v)
+        {
+            const auto product = std::conj(grid.chi[0][u]) * grid.chi[0][v];
+            EXPECT_EQ(V(u, v), Cplx(product.real(), 3 * product.imag()));
+        }
+    }
+}
+
 TEST(Kpoints, CollocateDensityKKeepsTinySupportAndSkipsZeroWeight)
 {
     const KpointBasisGrid grid = tiny_support_grid();
