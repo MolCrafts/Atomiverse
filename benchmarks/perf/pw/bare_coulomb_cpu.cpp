@@ -76,6 +76,8 @@ ATV_PERF_CASE(s, {"pw.bare-coulomb-ions-cpu",
         s.check_oracle("energy", energy, -30.89142729593657, 1e-5, 0, "Ha", "QE 7.6");
         constexpr std::array<double, 6> forces{-0.003067623466475464, -0.001160226294745866, -0.0008992364652855596,
                                                0.003067842244117572,  0.00116027206576337,   0.000899273521704272};
+        // Tightening conv_thr from 1e-8 to 1e-10 Ry changed stress by at most
+        // 1.88e-7 eV/Å³. The bound must resolve even the smallest shear (1.67e-5).
         constexpr std::array<double, 6> tensor{-0.007439137801201287,  -0.0071283272934326005,
                                                -0.007118558835125337,  -5.3989132985680954e-05,
                                                -3.631265137931552e-05, -1.6702546107551023e-05};
@@ -84,7 +86,7 @@ ATV_PERF_CASE(s, {"pw.bare-coulomb-ions-cpu",
         {
             const auto component = frame.span(keys[i % 3])[i / 3] * units::kEvPerAngstromInHartreePerBohr;
             s.check_oracle("force_" + std::to_string(i), component, forces[i], 1e-4, 0, "Ha/Bohr", "QE 7.6");
-            s.check_oracle("stress_" + std::to_string(i), stress[i], tensor[i], 2e-3, 0, "eV/A^3", "QE 7.6");
+            s.check_oracle("stress_" + std::to_string(i), stress[i], tensor[i], 1e-6, 0, "eV/A^3", "QE 7.6");
         }
     }
     s.metric("atoms", frame.nlocal(), "count");
