@@ -124,7 +124,7 @@ class CphfPack
     ///        the two-electron direct contraction, V_nuc^{xy}, −Tr[W S^{xy}])
     ///        and adds the CPHF response coupling.
     /// @pre `solve()` has run.
-    /// @param x2c Mixed core response when using spin-free decoupling.
+    /// @param x2c Mixed core response, required exactly when the integral pack contains pVp.
     [[nodiscard]] xt::xtensor<double, 2> hessian(const X2cHessian* x2c = nullptr) const;
 
   private:

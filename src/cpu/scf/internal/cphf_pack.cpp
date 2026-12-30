@@ -282,6 +282,8 @@ xt::xtensor<double, 2> CphfPack::hessian(const X2cHessian* x2c) const
 {
     if (!solved_)
         throw std::runtime_error("CphfPack::hessian: call solve() first");
+    if ((x2c != nullptr) != (pack_.W.size() != 0))
+        throw std::invalid_argument("CphfPack::hessian: X2C workspace and pVp integrals must be supplied together");
     const int n3 = 3 * natm_;
 
     // Converged density, Fock, and energy-weighted density.

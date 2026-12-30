@@ -62,15 +62,6 @@ MultipoleIntegrals field_moments(const internal::IntegralView& pack)
     return MultipoleIntegrals{pack.shells.data(), static_cast<int>(pack.shells.size()), origin};
 }
 
-void refuse_x2c_hessian(bool x2c)
-{
-    if (!x2c)
-        return;
-    throw std::runtime_error("Hessian::run: the analytic CPHF Hessian is not implemented for "
-                             "x2c=true (second derivatives of the one-electron X2C Hamiltonian). "
-                             "This path still differentiates T+V.");
-}
-
 } // namespace
 
 template <typename Method>
@@ -453,7 +444,10 @@ vib::HessianResult Hessian<UHF>::run(Frame& frame, const SCFInitialGuess* guess)
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) { return run(native, guess); });
     UHF& mf = *mf_;
-    refuse_x2c_hessian(mf.x2c());
+    if (mf.x2c())
+        throw std::runtime_error("Hessian::run: the analytic CPHF Hessian is not implemented for "
+                                 "x2c=true (second derivatives of the one-electron X2C Hamiltonian). "
+                                 "This path still differentiates T+V.");
     if (mf.density_fitting() != RI::None)
     {
         throw std::runtime_error("Hessian::run: the analytic Hessian is not wired for density "

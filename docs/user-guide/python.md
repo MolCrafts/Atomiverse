@@ -2182,10 +2182,11 @@ print(neutral_h.shape, ion_h.shape, frame.meta["energy"])  # (9, 9) twice, then 
 
 Only the last reference energy is written back in the Frame's units. Force
 columns stay unchanged. Use an isolated all-electron molecule with occupied
-and virtual orbitals, without density fitting or X2C. For UHF, each spin
-channel (alpha and beta) must have at least one occupied and one virtual
-orbital. A failed SCF raises an exception. The basis selects Cartesian or
-real spherical atomic orbitals.
+and virtual orbitals. Both analytic Hessians exclude density fitting.
+For contracted spin-free X2C-1e, pass `x2c=True` to `atv.scf.RHF`.
+The UHF Hessian rejects X2C and requires at least one occupied and one
+virtual orbital in each spin channel. A failed SCF raises an exception.
+The basis selects Cartesian or real spherical atomic orbitals.
 Nuclear coordinates remain Cartesian in both cases. This matrix is unweighted
 and includes translations and rotations.
 Frequency analysis is a separate operation.
