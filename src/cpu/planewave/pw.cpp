@@ -22,6 +22,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/log.h"
+#include "atomiverse/core/pw_species.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
@@ -58,6 +59,7 @@
 #include <cmath>
 #include <complex>
 #include <limits>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -315,6 +317,7 @@ PWResult& PW::calc_energy(const cpu::Frame& frame)
 /// paths. The stages borrow it, so it outlives `drive_stage_loop_`.
 struct PW::ScfRun
 {
+    using TrialRefinement = internal::DavidsonSolver::TrialRefinement;
     PW& pw;
     const Frame& frame;
     MpiLayout layout = mpi_layout();
@@ -436,6 +439,7 @@ struct PW::ScfRun
     void smeared();
     void fixed_spin();
     void fixed();
+    void seed_translations();
 };
 
 void PW::ScfRun::smeared_spin()
@@ -656,7 +660,8 @@ void PW::ScfRun::smeared()
                 // Swap the stored orbitals in and out instead of copying.
                 auto& orbitals = wfc_k[ik];
                 std::swap(band_ws.wfc, orbitals);
-                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik], paw != nullptr);
+                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik],
+                                   paw ? TrialRefinement::full : TrialRefinement::warm_only);
                 std::swap(band_ws.wfc, orbitals);
 
                 bands.store(ik, {band_ws.eigenvalues.data(), band_ws.eigenvalues.size()}, n_bands);
@@ -777,7 +782,7 @@ void PW::ScfRun::fixed_spin()
                     auto& orbitals = ws.wfc_k[s * n_kpts + ik];
                     std::swap(band_ws.wfc, orbitals);
                     pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik],
-                                       /*converge_trial=*/band_tol.at_target());
+                                       band_tol.at_target() ? TrialRefinement::full : TrialRefinement::warm_only);
 
                     const AccReal weight = prob.mesh.kg.weights[ik];
                     for (int b = 0; b < occupied[s]; ++b)
@@ -824,6 +829,135 @@ void PW::ScfRun::fixed_spin()
     pw.drive_stage_loop_(pw.max_iter(), pw.result_, frame);
 }
 
+// Block-diagonalize the initial problem by lattice translations. For M
+// copies each block has G/M modes and B/M occupied bands, reducing the
+// O(G B²) Davidson products by M² over the M sectors. The resulting trial
+// space need not have the right filling across sectors. Always restore
+// independent seeds and solve on the original cell before acceptance.
+void PW::ScfRun::seed_translations()
+{
+    if (paw || layout.active)
+        return;
+    std::vector<int> rows;
+    const auto repeats = internal::translation_periods(frame, prob.ions.atom_species, rows);
+    const int copies = repeats[0] * repeats[1] * repeats[2];
+    if (copies == 1 || n_bands % copies)
+        return;
+
+    auto sampling = pw.k_points();
+    sampling.time_reversal = false;
+    // An odd mesh is already centred. Mixed half-shifts that cannot
+    // be represented by one centring flag keep the ordinary seed.
+    sampling.gamma_centered |= std::ranges::all_of(sampling.mesh, [](int n) { return n % 2 != 0; });
+    auto cell = frame.box.cell();
+    std::array grid{ws.fft_nx, ws.fft_ny, ws.fft_nz};
+    for (int d = 0; d < 3; ++d)
+    {
+        if (grid[d] % (2LL * repeats[d]) || sampling.mesh[d] > std::numeric_limits<int>::max() / repeats[d] ||
+            (!sampling.gamma_centered && sampling.mesh[d] % 2 && repeats[d] % 2 == 0))
+            return;
+        grid[d] /= repeats[d];
+        sampling.mesh[d] *= repeats[d];
+        for (int j = 0; j < 3; ++j)
+            cell(j, d) /= repeats[d];
+    }
+
+    Frame motif(frame);
+    motif.set_nlocal(static_cast<int>(rows.size()));
+    const auto select = [&](auto key) {
+        const auto source = frame.span(key);
+        auto dest = motif.span(key);
+        for (int i = 0; i < motif.nlocal(); ++i)
+            dest[i] = source[rows[i]];
+    };
+    select(kAtom_x);
+    select(kAtom_y);
+    select(kAtom_z);
+    select(kAtom_atomic_number);
+    if (frame.has("atoms", kAtomPwSpecies.key))
+        select(kAtomPwSpecies);
+    motif.box.set_cell(cell);
+    PW reduced = internal::copy_pw_params(pw);
+    reduced.set_grid(grid);
+    reduced.set_k_points(sampling);
+    try
+    {
+        if (!reduced.calc_energy(motif).converged)
+            return;
+    }
+    catch (const std::invalid_argument& error)
+    {
+        // A legal full grid can lose the FFT guard plane on division,
+        // or a sector can have fewer modes than its nominal filling.
+        ATV_DEBUG("[pw] translation seed unavailable: {}", error.what());
+        return;
+    }
+
+    // q + g in motif coordinates maps to k + G, G = repeats * (q + g) - k.
+    // Volume-normalized plane-wave coefficients transfer unchanged.
+    const auto& small = *reduced.setup_;
+    const auto& trial = *reduced.workspace_;
+    const auto indices = [](const internal::GVectorList& modes) {
+        std::map<std::array<int, 3>, int> lookup;
+        for (int i = 0; i < modes.count(); ++i)
+            lookup.emplace(std::array{modes.h[i], modes.k[i], modes.l[i]}, i);
+        return lookup;
+    };
+    const int occupied_per_sector = n_bands / copies;
+    auto folded = ws.wfc_k;
+    for (int ik = 0; ik < n_kpts; ++ik)
+    {
+        const auto& modes = prob.mesh.gv_k[ik];
+        const auto lookup = indices(modes);
+        const auto& k = prob.mesh.kg.kpoints[ik];
+        auto& vectors = folded[ik];
+        vectors = xt::zeros<std::complex<AccReal>>({n_bands, modes.count()});
+        int first = 0;
+        for (std::size_t iq = 0; iq < small.mesh.gv_k.size(); ++iq)
+        {
+            const auto& q = small.mesh.kg.kpoints[iq];
+            std::array<int, 3> shift{};
+            bool matches = true;
+            for (int d = 0; d < 3; ++d)
+            {
+                const double delta = repeats[d] * q[d] - k[d];
+                shift[d] = static_cast<int>(std::lround(delta));
+                matches = matches && std::abs(delta - shift[d]) < 1e-12;
+            }
+            if (!matches)
+                continue;
+            const auto& g = small.mesh.gv_k[iq];
+            if (first > n_bands - occupied_per_sector)
+                return;
+            for (int j = 0; j < g.count(); ++j)
+            {
+                const auto it = lookup.find(
+                    {repeats[0] * g.h[j] + shift[0], repeats[1] * g.k[j] + shift[1], repeats[2] * g.l[j] + shift[2]});
+                if (it == lookup.end())
+                    return;
+                for (int b = 0; b < occupied_per_sector; ++b)
+                    vectors(first + b, it->second) = trial.wfc_k[iq](b, j);
+            }
+            first += occupied_per_sector;
+        }
+        if (first != n_bands)
+            return;
+    }
+
+    // Only reciprocal vectors of the motif carry charge. Density is
+    // intensive, so no additional factor of the number of copies enters.
+    const auto lookup = indices(prob.gv0);
+    const auto& g = small.gv0;
+    ws.rho_G.fill(0.);
+    for (int i = 0; i < g.count(); ++i)
+    {
+        const auto it = lookup.find({repeats[0] * g.h[i], repeats[1] * g.k[i], repeats[2] * g.l[i]});
+        if (it != lookup.end())
+            ws.rho_G[it->second] = trial.rho_G[i];
+    }
+    ws.wfc_k = std::move(folded);
+}
+
 void PW::ScfRun::fixed()
 {
     AccReal e_band = 0;
@@ -832,6 +966,9 @@ void PW::ScfRun::fixed()
     ws.wfc_k.resize(n_kpts);
     internal::BandTolerance band_tol{pw.tol()};
     bool trial_only = !band_tol.at_target() && pw.max_iter() > 1;
+    bool converge_trial = false;
+    if (trial_only)
+        seed_translations();
     pw.ensure_driver_built_(
         /*veff=*/
         [&] {
@@ -853,6 +990,9 @@ void PW::ScfRun::fixed()
                                     ? internal::band_residual_target(density_target)
                                     : pw.sweep_.band_tolerance;
             pw.davidson_->set_tolerance(internal::fixed_band_solve_target(target));
+            const auto refinement = !trial_only || converge_trial ? TrialRefinement::full
+                                    : paw                         ? TrialRefinement::warm_only
+                                                                  : TrialRefinement::include_seeds;
             const auto saved_point = ws.point();
             const auto band_point = band_ws.point();
             pw.density_->begin(ws);
@@ -865,11 +1005,7 @@ void PW::ScfRun::fixed()
                     compact.bind(prob.mesh.point(ik));
                 auto& orbitals = ws.wfc_k[ik];
                 std::swap(band_ws.wfc, orbitals);
-                // Bound corrections on improving warm predictors. Once
-                // the band schedule reaches its target, fully converge
-                // even trial bands before feeding them to Pulay.
-                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik],
-                                   /*converge_trial=*/band_tol.at_target());
+                pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik], refinement);
                 // Accumulate density on the requested grid.
                 if (compact.fft)
                 {
@@ -914,6 +1050,11 @@ void PW::ScfRun::fixed()
             // decade of convergence and on the last allowed iteration.
             band_tol.tighten(residual);
             trial_only = residual > 10 * density_target && iter_log + 2 < pw.max_iter();
+            // The band schedule can reach its floor several decades before
+            // the guarded density. Keep the two-correction Davidson predictor
+            // while the density residual falls. Resolve stalled trials and
+            // PAW on-site populations fully at the band target.
+            converge_trial = band_tol.at_target() && (paw || (iter_log > 0 && residual >= pw.metrics_.residual));
             publish_metrics(terms.total, residual, iter_log);
             pw.result_.energy_ha = static_cast<double>(terms.total);
             pw.result_.energy = pw.result_.energy_ha / rounded_units::rydberg_to_hartree;

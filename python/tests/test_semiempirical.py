@@ -1053,10 +1053,11 @@ def test_gfn2_hydrogen_fluoride(order):
     assert frame["atoms"]["fx"][h] > 0 > frame["atoms"]["fx"][f]
 
 
-def test_gfn2_single_point_rejects_neon():
+@pytest.mark.parametrize("number", [10, 14, 17])
+def test_gfn2_single_point_rejects_unsupported_element(number):
     frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
-    frame["atoms"]["atomic_number"] = np.array([10, 1, 1], dtype=np.uint32)
-    with pytest.raises(RuntimeError, match="unsupported element Z=10"):
+    frame["atoms"]["atomic_number"] = np.array([number, 1, 1], dtype=np.uint32)
+    with pytest.raises(RuntimeError, match=f"unsupported element Z={number}"):
         atv.single_point(frame, atv.semiempirical.GFN2())
 
 
@@ -1221,11 +1222,21 @@ class TestIPEA:
             driver.set_evaluator(method)
 
     @needs("ATV_BUILD_VIB")
-    def test_hessian_rejects_open_shell(self, ch4_frame):
+    def test_hessian_rejects_wrong_parity(self, ch4_frame):
         driver = atv.vibration.Hessian()
         driver.set_evaluator(atv.semiempirical.IPEA(charge=1))
-        with pytest.raises(RuntimeError, match=r"closed.shell"):
+        with pytest.raises(RuntimeError, match="parity"):
             driver.run(ch4_frame)
+
+    @needs("ATV_BUILD_VIB")
+    def test_hessian_preserves_doublet(self):
+        frame = _gfn_frame([7, 1, 1], np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.0]]))
+        driver = atv.vibration.Hessian()
+        driver.set_evaluator(atv.semiempirical.IPEA(multiplicity=2))
+        matrix = driver.run(frame).hessian
+        assert matrix.shape == (9, 9)
+        assert np.isfinite(matrix).all()
+        np.testing.assert_allclose(matrix, matrix.T, atol=1e-8, rtol=0)
 
     @needs("ATV_BUILD_VIB")
     def test_hessian_respects_scc_limit(self, ch4_frame):
@@ -1257,11 +1268,45 @@ class TestIPEA:
         method.calc_energy(ch4_frame)
         assert method.last_vip() > 0 > method.last_vea()
 
-    def test_open_shell_is_rejected(self, ch4_frame):
-        with pytest.raises(ValueError, match="multiplicity must be 1"):
-            atv.semiempirical.IPEA(multiplicity=3)
-        with pytest.raises(RuntimeError, match=r"closed.shell"):
+    def test_open_shell_daughter_settings_and_frame_results(self, ch4_frame):
+        method = atv.semiempirical.IPEA(charge=1, multiplicity=2)
+        method.set_compute_vip(True)
+        method.set_compute_vea(True, daughter_multiplicity=3)
+        forces = method.calc_forces(ch4_frame)
+        assert (method.vip_multiplicity, method.vea_multiplicity) == (1, 3)
+        assert np.isfinite([method.last_vip(), method.last_vea()]).all()
+        # Same electronic-unit methane cation as IPEA.CalcEnergyMatchesMethaneRedox.
+        assert method.last_energy() == pytest.approx(-109.23506057136008, abs=1e-4, rel=0)
+        assert ch4_frame.meta["energy"] == method.last_energy()
+        assert forces.shape == (5, 3)
+        atoms = ch4_frame["atoms"]
+        np.testing.assert_array_equal(np.column_stack([atoms["f" + k] for k in "xyz"]), forces)
+        np.testing.assert_array_equal(atoms["charge"], method.last_charges())
+        method.set_compute_vip(True, daughter_multiplicity=3)
+        assert np.isnan(method.last_vip()) and np.isfinite(method.last_vea())
+        method.set_compute_vea(True)
+        assert np.isnan(method.last_vea())
+        assert (method.vip_multiplicity, method.vea_multiplicity) == (3, 1)
+
+    def test_invalid_parent_and_daughter_counts(self, ch4_frame):
+        with pytest.raises(ValueError, match="multiplicity must be positive"):
+            atv.semiempirical.IPEA(multiplicity=0)
+        with pytest.raises(RuntimeError, match="parity"):
             atv.single_point(ch4_frame, atv.semiempirical.IPEA(charge=1))
+        method = atv.semiempirical.IPEA(multiplicity=2)
+        for switch in (method.set_compute_vip, method.set_compute_vea):
+            with pytest.raises(ValueError, match="disabled"):
+                switch(False, daughter_multiplicity=1)
+            with pytest.raises(ValueError, match="differ by one"):
+                switch(True, daughter_multiplicity=2)
+        h = _gfn_frame([1], np.zeros((1, 3)))
+        method.set_compute_vip(True)
+        method.calc_energy(h)
+        assert np.isfinite(method.last_vip()) and np.isnan(method.last_vea())
+        method.set_compute_vip(True, 3)
+        with pytest.raises(RuntimeError, match="too few electrons"):
+            method.calc_energy(h)
+        assert np.isnan(method.last_vip())
 
     def test_single_point_rejects_unsupported_species(self):
         frame = molpy.Frame()
@@ -1286,6 +1331,22 @@ def _gfn_frame(numbers, xyz):
         atoms.insert(key, column.copy())
     frame["atoms"] = atoms
     return frame
+
+
+def test_gfn2_phosphorus_sulfur():
+    xyz = np.array(
+        [[0, 0, 0], [0.08, -0.06, 1.94], [1.36, 0.035, -0.47], [-0.695, 1.153, -0.51], [-0.635, -1.201, -0.44]]
+    )
+    frame = _gfn_frame([15, 16, 1, 1, 1], xyz)
+    method = atv.semiempirical.GFN2(charge=0)
+    method.set_max_iter(250)
+    forces = method.calc_forces(frame)
+    assert forces.shape == (5, 3)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+    assert frame.meta["energy"] == method.last_energy()
+    # H3PS in the GFN2 C++ reference test, in eV.
+    assert method.last_energy() == pytest.approx(-198.2969876962123, abs=1e-4, rel=0)
 
 
 # xtb 6.8.0 (103e542), neutral singlets, XYZ in Å in the data file.

@@ -4,7 +4,9 @@
 #include "atomiverse/cpu/potentials/angle_cosine_shift.h"
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
 #include "atomiverse/cpu/potentials/angle_cosine_squared_restricted.h"
+#include "atomiverse/cpu/potentials/angle_dipole.h"
 #include "atomiverse/cpu/potentials/angle_fourier.h"
+#include "atomiverse/cpu/potentials/angle_fourier_simple.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_fene_expand.h"
 #include "atomiverse/cpu/potentials/bond_morse.h"
@@ -15,13 +17,25 @@
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
 #endif
+#include "dipolar_liquid.h"
 #include "samples.h"
 #include <cmath>
 #include <numbers>
 
+namespace atv_perf::component
+{
 namespace
 {
-using namespace ATV;
+constexpr Workload kDipoleAngles{[](int side) {
+                                     auto frame = kDipolarLiquid.make(side);
+                                     frame.rebuild_tag_index(0, frame.nlocal());
+                                     for_each_chain(side, [&](const auto& atom) {
+                                         frame.add_angle(atom[0], atom[1], atom[2], 0);
+                                         frame.add_angle(atom[1], atom[2], atom[3], 0);
+                                     });
+                                     return frame;
+                                 },
+                                 36, 100, 1e-5};
 
 cpu::BondTable tabulated_bond()
 {
@@ -65,7 +79,19 @@ ATV_COMPONENT("angle.cosine-squared", kChains, backend::AngleCosineSquared{{5.},
 // Best component time 0.162702 s. LAMMPS 22 Jul 2025 Update 4 took 0.34642 s (Bond timer, angle energy and virial each step).
 ATV_COMPONENT("angle.cosine-squared-restricted", kChains,
               backend::AngleCosineSquaredRestricted{{5.}, {107 * std::numbers::pi / 180}});
+// atv_perf run --case component.angle.dipole-cpu --size 36 --steps 100 --threads 4 --warmup 1 --repeats 1
+// AMD EPYC 9655, 46656 sites, 23328 angles, dt 1e-5. Best of five alternating warmed trials.
+// Four threads: 0.0104273 s vs LAMMPS 22 Jul 2025 Update 4 Bond 0.028228 s (-sf omp -pk omp 4, zero 2.5, nve).
+// One thread: 0.0233029 s vs 0.047600 s without the suffix. Skin 0.3 throughout.
+// Same snapshot with unshifted LJ (1,1,2.5), four threads: Evaluate.run(frame) 0.0148402 s vs run 0 0.00971726 s.
+ATV_COMPONENT("angle.dipole", kDipoleAngles, backend::AngleDipole{{2.1}, {63 * std::numbers::pi / 180}});
 ATV_COMPONENT("angle.fourier", kChains, backend::AngleFourier{{5.}, {1.}, {0.5}, {0.2}});
+// 46,656 atoms, 23,328 bends, LJ density 0.8, cutoff 2.5, skin 0.3, Verlet dt 1e-5.
+// atv_perf run --case component.angle.fourier-simple-cpu --size 36 --steps 400 --threads 1 --warmup 1 --repeats 1
+// AMD EPYC 9655, best of five alternating pairs on one thread. Component 0.118137 s,
+// LAMMPS 2025.7.22.4.0 cosine/periodic (25 1 5) Bond 0.185580 s. MD loops 0.305491 s and 0.314093 s.
+ATV_COMPONENT("angle.fourier-simple", kChains, backend::AngleFourierSimple{{2.}, {1.}, {5.}});
 ATV_COMPONENT("dihedral.multi-harmonic", kChains, backend::DihedralMultiHarmonic{{{1., -1., 0.5, 0.2, 0.1}}});
 ATV_COMPONENT("dihedral.table", kNoGradientChains, tabulated_dihedral());
 } // namespace
+} // namespace atv_perf::component

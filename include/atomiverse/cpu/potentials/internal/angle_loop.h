@@ -1,5 +1,6 @@
 /// @brief Bending on two minimum-image legs.
 #pragma once
+#include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/frame/box_simd.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
@@ -11,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -24,6 +26,15 @@ class AngleChunk
 {
     using Batch = xsimd::batch<double>;
     static constexpr int width = Batch::size;
+    // A law that requests the endpoint sine also needs the same bending
+    // plane for the projection. Cosine-only laws retain their product order.
+    static constexpr bool uses_sine =
+        requires(const Law& potential, int type, double cosine, std::optional<double> sine) {
+            potential.template operator()<true>(type, cosine, sine);
+        };
+    // Reconstructing sin θ from cos θ amplifies rounding by 1/sin²θ.
+    // For laws requesting the sine, limit that amplification to 5.1e5.
+    static constexpr double interior = uses_sine ? 1. - 1e-6 : 1.;
     const Box& box;
     const int* tup;
     const StorageReal* x_ptr;
@@ -54,19 +65,70 @@ class AngleChunk
         tf.fz[j] -= iz + kz;
     }
 
+    // Resolve the normal for force projection and, near collinearity,
+    // the sine needed by the scalar angle law and the virial.
     template <class T>
-    void gradient(std::ptrdiff_t t, const T* d1, const T* d2, T cosine, T aa, T bb, T ab, T a)
+    static std::optional<double> bending_plane(const T* d1, const T* d2, T* normal, T ab, T& cosine)
+    {
+        if constexpr (std::is_same_v<T, double>)
+        {
+            if (std::abs(cosine) >= interior)
+            {
+                // Kahan's determinant recovers the rounded product's error.
+                // A single fused subtraction can give nonzero u × (-u).
+                for (int l = 0; l < 3; ++l)
+                {
+                    const int m = (l + 1) % 3;
+                    const int n = (l + 2) % 3;
+                    const double product = d1[n] * d2[m];
+                    normal[l] = std::fma(d1[m], d2[n], -product) + std::fma(-d1[n], d2[m], product);
+                }
+                const double sine = std::hypot(normal[0], normal[1], normal[2]) / ab;
+                if (sine == 0.)
+                    cosine = std::copysign(1., cosine);
+                return sine;
+            }
+        }
+        for (int l = 0; l < 3; ++l)
+        {
+            const int m = (l + 1) % 3;
+            const int n = (l + 2) % 3;
+            normal[l] = d1[m] * d2[n] - d1[n] * d2[m];
+        }
+        return std::nullopt;
+    }
+
+    template <class T>
+    void gradient(std::ptrdiff_t t, const T* d1, const T* d2, const T* normal, T cosine, T aa, T bb, T ab, T a,
+                  std::optional<double> endpoint_sine)
     {
         constexpr bool vectorized = std::is_same_v<T, Batch>;
         T fi[3];
         T fk[3];
-        const T a11 = a * cosine / aa;
-        const T a22 = a * cosine / bb;
-        const T a12 = -a / ab;
-        for (int l = 0; l < 3; ++l)
+        if constexpr (uses_sine)
         {
-            fi[l] = a11 * d1[l] + a12 * d2[l];
-            fk[l] = a22 * d2[l] + a12 * d1[l];
+            // With w = u × v, u × w = (u·v)u - |u|²v.
+            const T factor = a / ab;
+            const T left_scale = factor / aa;
+            const T right_scale = factor / bb;
+            for (int l = 0; l < 3; ++l)
+            {
+                const int m = (l + 1) % 3;
+                const int n = (l + 2) % 3;
+                fi[l] = left_scale * (d1[m] * normal[n] - d1[n] * normal[m]);
+                fk[l] = right_scale * (d2[n] * normal[m] - d2[m] * normal[n]);
+            }
+        }
+        else
+        {
+            const T a11 = a * cosine / aa;
+            const T a22 = a * cosine / bb;
+            const T a12 = -a / ab;
+            for (int l = 0; l < 3; ++l)
+            {
+                fi[l] = a11 * d1[l] + a12 * d2[l];
+                fk[l] = a22 * d2[l] + a12 * d1[l];
+            }
         }
         if constexpr (Force && vectorized)
         {
@@ -96,6 +158,18 @@ class AngleChunk
         }
         else if constexpr (Virial)
         {
+            if (endpoint_sine)
+            {
+                // Avoid subtracting O(1) terms for a nearly straight fractional bend.
+                // u ⊗ fi + v ⊗ fk = fi ⊗ (v × w)/|v|² - (a/ab) sin²θ u ⊗ v.
+                const Vec3 v{d2[0], d2[1], d2[2]};
+                const auto tangent = v.cross({normal[0], normal[1], normal[2]}) / bb;
+                const double sine = *endpoint_sine;
+                const double radial = -(a / ab) * sine * sine;
+                vir_local.add_pair(fi[0], fi[1], fi[2], tangent.x(), tangent.y(), tangent.z());
+                vir_local.add_pair(d1[0], d1[1], d1[2], radial * d2[0], radial * d2[1], radial * d2[2]);
+                return;
+            }
             vir_local.add_pair(d1[0], d1[1], d1[2], fi[0], fi[1], fi[2]);
             vir_local.add_pair(d2[0], d2[1], d2[2], fk[0], fk[1], fk[2]);
         }
@@ -176,7 +250,9 @@ class AngleChunk
         T cosine = (d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2]) / ab;
         // Dot product and norm rounding can move parallel legs a few ulps inside
         // the interval. This bound selects a cross check, never a sine floor.
-        constexpr double limit = Restricted ? 1. - 8 * std::numeric_limits<double>::epsilon() : 1.;
+        constexpr double limit = Restricted ? 1. - 8 * std::numeric_limits<double>::epsilon() : interior;
+        T normal[3]{};
+        std::optional<double> endpoint_sine;
         if constexpr (vectorized)
         {
             // Leave invalid and collinear rows to the scalar checks before any tally.
@@ -193,17 +269,27 @@ class AngleChunk
                 return true;
             }
         }
-        auto type = [&] {
+        if constexpr (uses_sine)
+            endpoint_sine = bending_plane(d1, d2, normal, ab, cosine);
+        auto evaluate = [&]<bool Gradient> {
             if constexpr (vectorized)
             {
-                return indices[3];
+                return law.template operator()<Gradient>(indices[3], cosine);
             }
             else
             {
-                return tup[4 * t + 3];
+                const int type = tup[4 * t + 3];
+                if constexpr (uses_sine)
+                {
+                    return law.template operator()<Gradient>(type, cosine, endpoint_sine);
+                }
+                else
+                {
+                    return law.template operator()<Gradient>(type, cosine);
+                }
             }
         };
-        const auto [energy, a] = law.template operator() < Force || Virial > (type(), cosine);
+        const auto [energy, a] = evaluate.template operator()<Force || Virial>();
         if constexpr (vectorized)
         {
             alignas(Batch) double values[width];
@@ -214,7 +300,12 @@ class AngleChunk
         else
         {
             energy_total += energy;
-            if constexpr (!Restricted && (Force || Virial))
+            if constexpr (uses_sine)
+            {
+                if (endpoint_sine == 0.)
+                    return true;
+            }
+            else if constexpr (!Restricted && (Force || Virial))
             {
                 // A nonzero bend can round to ±1. Skip only exactly parallel legs.
                 if (std::abs(cosine) == 1.0 && parallel(d1, d2))
@@ -222,7 +313,7 @@ class AngleChunk
             }
         }
         if constexpr (Force || Virial)
-            gradient(t, d1, d2, cosine, aa, bb, ab, a);
+            gradient(t, d1, d2, normal, cosine, aa, bb, ab, a, endpoint_sine);
         return true;
     }
 
@@ -269,6 +360,7 @@ class AngleChunk
 
 // Law<need_gradient>(type, cosine) returns energy and the force
 // multiplier q/sin(theta), where q is the signed angular force.
+// Scalar laws may also take the cross-product sine near either endpoint.
 template <bool Restricted = false, class Law>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one parallel loop over the angles, with one law per call
 void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types, const char* style, Law law)
