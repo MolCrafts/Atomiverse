@@ -928,6 +928,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/integrals.cpp
             src/cpu/scf/ecp_potential.cpp
             src/cpu/scf/internal/ecp_integrals.cpp
+            src/cpu/scf/internal/f12_integrals.cpp
             src/cpu/scf/native_integrals.cpp
             src/cpu/scf/rys_roots.cpp
             src/cpu/scf/rys_roots_iterative.cpp
@@ -1013,6 +1014,8 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/uadc_ip.cpp
             src/cpu/scf/uadc3.cpp
             src/cpu/scf/internal/uadc3.cpp
+            src/cpu/scf/uadc_ip.cpp
+            src/cpu/scf/internal/uadc3_ip.cpp
             src/cpu/scf/internal/ea_adc.cpp
             src/cpu/scf/g0w0.cpp
             src/cpu/scf/g0w0_cd.cpp
@@ -1049,6 +1052,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/ucphf_pack.cpp
             src/cpu/scf/internal/uhf_polarizability.cpp
             src/cpu/scf/internal/gradient.cpp
+            src/cpu/scf/f12.cpp
             src/cpu/scf/mp2.cpp
             src/cpu/scf/npa.cpp
             src/cpu/scf/mp3.cpp
@@ -1067,6 +1071,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/fci.cpp
             src/cpu/scf/dmet.cpp
             src/cpu/scf/casscf.cpp
+            src/cpu/scf/internal/casci_gradient.cpp
             src/cpu/scf/internal/casscf_gradient.cpp
             src/cpu/scf/nevpt2.cpp
             src/cpu/scf/qd_nevpt2.cpp

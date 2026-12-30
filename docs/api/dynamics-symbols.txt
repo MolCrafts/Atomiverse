@@ -17,6 +17,7 @@
 ::: ATV::cpu::bias::HarmonicWindows
 ::: ATV::cpu::bias::Metadynamics
 ::: ATV::cpu::bias::Metadynamics1D
+::: ATV::cpu::bias::MetadynamicsHistory1D
 ::: ATV::cpu::bias::OPES1D
 ::: ATV::cpu::BondFeneExpand
 ::: ATV::cpu::BondHarmonic
@@ -60,6 +61,7 @@
 ::: ATV::cpu::ImproperUmbrella
 ::: ATV::cpu::IonLigand
 ::: ATV::cpu::IonRadial
+::: ATV::cpu::KSpaceEwald
 ::: ATV::cpu::KSpacePPPM
 ::: ATV::cpu::mc::AtomIdentityExchangeMove
 ::: ATV::cpu::mc::ConRotMove
@@ -160,6 +162,7 @@
 ::: ATV::cpu::PairLJDipoleCut
 ::: ATV::cpu::PairLJExpand
 ::: ATV::cpu::PairLJPirani
+::: ATV::cpu::PairLJSFDipoleSF
 ::: ATV::cpu::PairLJSmooth
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::PairLocalDensity
@@ -167,6 +170,7 @@
 ::: ATV::cpu::PairMorseSmoothLinear
 ::: ATV::cpu::PairSDK
 ::: ATV::cpu::PairSDK::Coefficient
+::: ATV::cpu::PairSolvationWindows
 ::: ATV::cpu::PairTable
 ::: ATV::cpu::PairTable::interpolation
 ::: ATV::cpu::PairUhlenbeckFord
@@ -239,6 +243,7 @@
 ::: ATV::cuda::PairLJCutCoulLong
 ::: ATV::cuda::path::Dimer
 ::: ATV::cuda::PimInducedDipole
+::: ATV::longrange::EwaldSum
 ::: ATV::longrange::PppmAccuracyKind
 ::: ATV::longrange::PppmAccuracyRequest
 ::: ATV::longrange::PppmAccuracyResult

@@ -380,6 +380,13 @@ Constructors
     ascending ``energy_ev`` across both spins, including satellites, and
     all-electron ``e_corr_mp2_ha``. The Frame retains its UHF energy.
 
+``UADC(uhf).ip_adc3(n_states=1)``
+    Compute signed ionization energies after ``uhf.calc_energy(frame)`` with
+    all-electron direct UHF and integer Aufbau occupations. The result
+    ``UIPADC3Result`` owns ascending ``energy_ev``, ``removed_spin`` (alpha
+    or beta) and ``residual_norm_ha``. Repeat the UHF calculation after
+    changing settings. The ionization calculation leaves the Frame unchanged.
+
 ``CCSD(rhf).eom_ee_ccsd(frame, n_states=1)``
     Run all-electron molecular RHF with exact integrals and solve CCSD.
     The lowest real singlet excitations are in ``EOMEECCSDResult.energy_ev``.

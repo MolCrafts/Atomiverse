@@ -1064,6 +1064,30 @@ cpu::md::GaussKind gauss_kind(const std::string& name)
         ("GaussThermostat: kind must be 'kinetic', 'flow' or 'transverse', got '" + name + "'").c_str());
 }
 
+cpu::md::FixSmdCvel::Direction smd_direction(const std::array<nb::object, 3>& direction)
+{
+    using Pull = cpu::md::FixSmdCvel;
+    Pull::Direction axes{};
+    for (int j = 0; j < 3; ++j)
+    {
+        const auto& value = direction[j];
+        if (value.is_none())
+            continue;
+        if (nb::isinstance<nb::str>(value))
+        {
+            if (nb::cast<std::string>(value) != "auto")
+                throw std::invalid_argument("FixSMD: the only direction keyword is 'auto'");
+            axes[j] = Pull::Axis::automatic;
+            continue;
+        }
+        double coordinate = 0;
+        if (nb::isinstance<nb::bool_>(value) || !nb::try_cast(value, coordinate))
+            throw std::invalid_argument("FixSMD: use a number, 'auto' or None per axis");
+        axes[j] = coordinate;
+    }
+    return axes;
+}
+
 cpu::md::FixRecenter::Target recenter_target(const std::array<nb::object, 3>& target)
 {
     using Recenter = cpu::md::FixRecenter;
@@ -2245,19 +2269,31 @@ void bind_md(nb::module_& m)
                      "type_id for one type, or neither for all atoms. K is "
                      "energy/length², velocity is signed length/time and anchor "
                      "and r0 are lengths. None excludes an axis. Setup advances "
-                     "the target once. Continued runs preserve accumulated work.")
+                     "the target once. Continued runs preserve accumulated work. "
+                     "For two disjoint groups replace anchor with couple_mask and direction. "
+                     "Each component is an initial length, 'auto' to follow the separation, "
+                     "or None to disable. Coupling adds spring energy without a virial.")
         .def(nb::init<double, double, std::array<std::optional<double>, 3>, double, std::optional<int>,
                       std::optional<int>, const std::string&>(),
              nb::arg("K"), nb::arg("velocity"), nb::arg("anchor"), nb::arg("r0") = 0., nb::arg("type_id") = nb::none(),
              nb::arg("group_mask") = nb::none(), nb::arg("mode") = "cvel")
+        .def(
+            "__init__",
+            [](Pull* self, double K, double velocity, int group_mask, int couple_mask,
+               const std::array<nb::object, 3>& direction, double r0, const std::string& mode) {
+                new (self) Pull(K, velocity, group_mask, couple_mask, smd_direction(direction), r0, mode);
+            },
+            nb::arg("K"), nb::arg("velocity"), nb::kw_only(), nb::arg("group_mask"), nb::arg("couple_mask"),
+            nb::arg("direction"), nb::arg("r0") = 0., nb::arg("mode") = "cvel")
+        .def_prop_ro("com2", &Pull::com2, "Unwrapped second center of mass [length], or None for a tether.")
         .def_prop_ro("device", [](const Pull&) { return "cpu"; })
         .def_prop_ro("com", &Pull::com, "Unwrapped center of mass [length].")
         .def_prop_ro("force", &Pull::force, "Total applied force [energy/length].")
         .def_prop_ro("projected_force", &Pull::projected_force,
-                     "Applied force along the initial direction [energy/length].")
+                     "Force along the current coupling or initial tether direction [energy/length].")
         .def_prop_ro("current_target", &Pull::current_target, "Target R used for this force [length].")
         .def_prop_ro("next_target", &Pull::next_target, "Advanced target R [length].")
-        .def_prop_ro("distance", &Pull::distance, "Full anchor distance with omitted coordinates zero [length].")
+        .def_prop_ro("distance", &Pull::distance, "Full group separation or distance to the anchor [length].")
         .def_prop_ro("last_energy", &Pull::last_energy, "Spring energy [energy].")
         .def_prop_ro("accumulated_work", &Pull::accumulated_work, "Signed pulling work since setup [energy].");
     md.def("set_evaluator", &MdHandle::set_wall<Pull>, nb::arg("pull"), nb::keep_alive<1, 2>());
@@ -2621,6 +2657,10 @@ void bind_md(nb::module_& m)
     md.def(
         "set_evaluator",
         [](MdHandle& self, cpu::PairLJDipoleCut& pair) { self.set_local_evaluator(pair, "lj/cut/dipole/cut", true); },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::PairLJSFDipoleSF& pair) { self.set_local_evaluator(pair, "lj/sf/dipole/sf", true); },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator",

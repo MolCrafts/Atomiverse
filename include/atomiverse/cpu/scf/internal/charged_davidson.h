@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <random>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 #include <vector>
 #include <xtensor/views/xview.hpp>
@@ -28,6 +30,22 @@ class DavidsonBasis
             return;
         images_.push_back(apply_(x));
         vectors_.push_back(std::move(x));
+    }
+    // Probe the complement with a reproducible block Krylov space. append()
+    // projects out the coordinate seeds and drops dependent directions.
+    void explore_complement(int roots, int limit)
+    {
+        const int first = size();
+        std::minstd_rand generator;
+        std::uniform_real_distribution<double> sample(-1., 1.);
+        for (int r = 0; r < roots && size() < limit; ++r)
+        {
+            Vector x(vectors_.front().size());
+            std::ranges::generate(x, [&] { return sample(generator); });
+            append(std::move(x));
+        }
+        for (int j = first; j < size() && size() < limit; ++j)
+            append(images_[j]);
     }
     /// @brief Keep neighbouring Ritz vectors and their images across restarts.
     /// Orthonormalize the nonorthogonal right eigenvectors in the smaller
@@ -132,25 +150,67 @@ inline void precondition(std::vector<double>& residual, double value, const std:
     }
 }
 
+// An invariant satellite subspace can be invisible from one-hole guesses alone.
+inline std::vector<int> charged_seeds(const std::vector<double>& diagonal, int roots, int limit, int singles)
+{
+    const int n = static_cast<int>(diagonal.size());
+    std::vector<int> order(n);
+    std::iota(order.begin(), order.end(), 0);
+    std::ranges::sort(order, [&](int i, int j) { return diagonal[i] < diagonal[j]; });
+    if (n <= limit)
+        return order;
+    if (singles == 0)
+    {
+        order.resize(std::min<long long>(limit / 2, 2LL * roots + 8));
+        return order;
+    }
+    int holes = 0;
+    int satellites = 0;
+    std::vector<int> seeds;
+    for (int index : order)
+    {
+        int& count = index < singles ? holes : satellites;
+        if (count++ < roots + 2)
+            seeds.push_back(index);
+    }
+    return seeds;
+}
+
+template <bool Hermitian>
+std::vector<int> charged_ritz(const linalg::RealMatrix& matrix, linalg::RealVector& wr, linalg::RealVector& wi,
+                              linalg::RealMatrix& right)
+{
+    std::vector<int> order(matrix.shape(0));
+    std::iota(order.begin(), order.end(), 0);
+    if constexpr (Hermitian)
+    {
+        std::tie(wr, right) = xt::linalg::eigh(matrix);
+    }
+    else
+    {
+        linalg::eig_nonsymmetric(matrix, wr, wi, &right, "EOM");
+        std::ranges::stable_sort(order, [&](int i, int j) { return wr(i) < wr(j); });
+    }
+    return order;
+}
+
 // Block Davidson with cached images. Both borders are independent for J != J^T.
-template <class Result, class Action>
-Result charged_davidson(const std::vector<double>& diagonal, int roots, Action apply)
+template <class Result, bool Hermitian = false, class Action>
+Result charged_davidson(const std::vector<double>& diagonal, int roots, Action apply, int singles = 0)
 {
     using Vector = std::vector<double>;
     const int n = static_cast<int>(diagonal.size());
     if (roots < 1 || roots > n)
         throw std::invalid_argument("Invalid EOM root count");
-    const int limit = static_cast<int>(std::min<long long>(n, std::max(80LL, 8LL * roots)));
+    const int limit = static_cast<int>(std::min<long long>(n, std::max(Hermitian ? 48LL : 80LL, 8LL * roots)));
     DavidsonBasis<Action> basis(apply);
     constexpr auto dot = DavidsonBasis<Action>::dot;
-    std::vector<int> order(n);
-    std::iota(order.begin(), order.end(), 0);
-    std::ranges::sort(order, [&](int i, int j) { return diagonal[i] < diagonal[j]; });
-    const int guesses = n <= limit ? n : static_cast<int>(std::min<long long>(limit / 2, 2LL * roots + 8));
-    for (int k = 0; k < guesses; ++k)
+    const auto seeds = charged_seeds(diagonal, roots, limit, singles);
+    const int guesses = Hermitian ? roots : static_cast<int>(seeds.size());
+    for (int index : seeds)
     {
         Vector x(n);
-        x[order[k]] = 1;
+        x[index] = 1;
         basis.append(std::move(x));
     }
     linalg::RealMatrix projected = xt::zeros<double>({limit, limit});
@@ -163,14 +223,10 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         linalg::RealMatrix right;
         linalg::RealVector wr;
         linalg::RealVector wi;
-        linalg::eig_nonsymmetric(matrix, wr, wi, &right, "EOM");
+        const auto order = charged_ritz<Hermitian>(matrix, wr, wi, right);
         // A real doublet can appear as a conjugate pair in a truncated basis.
-        // Keep the adjacent real and imaginary columns together, even when
-        // the requested range ends on the first column of the pair.
-        order.resize(m);
-        std::iota(order.begin(), order.end(), 0);
-        std::ranges::stable_sort(order, [&](int i, int j) { return wr(i) < wr(j); });
-        const int targets = roots + (wi(order[roots - 1]) > 0 ? 1 : 0);
+        // Keep both columns even when the requested range ends on the first.
+        const int targets = roots + (!Hermitian && wi(order[roots - 1]) > 0 ? 1 : 0);
         Result result;
         std::vector<Vector> corrections;
         for (int r = 0; r < targets; ++r)
@@ -181,7 +237,7 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
             // Each column must independently pass the normalized real residual.
             subtract_scaled(res, wr(k), x);
             double norm = std::sqrt(dot(res, res));
-            if (norm <= 1e-9)
+            if (norm <= 1e-9 && (!Hermitian || corrections.empty()))
             {
                 double length = std::sqrt(dot(x, x));
                 for (auto& value : x)
@@ -205,7 +261,16 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         }
         if (corrections.empty())
         {
-            result.converged = true;
+            if constexpr (!Hermitian)
+            {
+                result.converged = true;
+            }
+            else if (step == 0 && m < n)
+            {
+                // An exact seed can miss a lower, disconnected satellite block.
+                basis.explore_complement(roots, limit);
+                continue;
+            }
             return result;
         }
         if (m == n)
@@ -214,7 +279,7 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         {
             // Dropping close neighbours can repeatedly interchange the
             // target roots after a restart in a dense excitation band.
-            const int keep = guesses + (wi(order[guesses - 1]) > 0 ? 1 : 0);
+            const int keep = guesses + (!Hermitian && wi(order[guesses - 1]) > 0 ? 1 : 0);
             basis.restart(right, order, keep);
         }
         const int before = basis.size();

@@ -75,6 +75,18 @@ def GFN1(
     open shells use separate Fermi levels on shared orbitals and the
     thermal constant of the reference data (3.166808578545117e-6 Hartree/K).
     CUDA requires a singlet.
+    On CPU, last_orbital_energies() copies all accepted spatial levels in ascending
+    order, aligned with last_occupations(). last_homo_lumo_gap() uses the integer
+    alpha count before smearing. Both use eV regardless of Frame units.
+    A missing frontier level gives a NaN gap even with a valid spectrum.
+
+    On CPU, SCC failure or a change to the convergence tolerance, mixing
+    fraction or iteration limit restores the initial result state. Orbital
+    energies, occupations and charges are empty. The gap, free energy and
+    internal energy are NaN. Electron count, entropy, SCC iterations and
+    residual are zero. Rejected or unchanged settings preserve the result.
+    Failed calc_energy and calc_forces calls leave the Frame unchanged.
+
     CPU iteration counts include any initial block charge estimates.
     Convergence always requires the full molecular shell residual.
     calc_energy(frame) writes free energy. calc_forces(frame) also returns analytic forces.
