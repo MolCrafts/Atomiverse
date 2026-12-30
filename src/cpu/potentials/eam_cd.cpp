@@ -69,7 +69,7 @@ struct EAM::AlloyRows
 
     static bool weighted(int a, int b, int i, int j, const Response* sites)
     {
-        return a + b == 1 && (!sites || (sites[i][3] != 0 && sites[j][3] != 0));
+        return a + b == 1 && (sites == nullptr || (sites[i][3] != 0 && sites[j][3] != 0));
     }
 };
 
