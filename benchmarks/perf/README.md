@@ -330,7 +330,7 @@ For all-trans C560H562 (1122 atoms, 3364 spatial levels), alternate
 `atv_perf run --case semiempirical.gfn1-orbitals-cpu --variant polyene --size 280 --threads 1 --warmup 0 --repeats 1`
 with `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --etemp 300 --acc 0.0001 --iterations 500 --norestart --grad --json`.
 The maximum shell residual target is 2e-9 e. On AMD EPYC 9655 with one thread each,
-the best of five after warm-up was 56.5938 s for Atomiverse and 63.6317 s for xtb 6.8.0.
+the best of five after warm-up was 68.8326 s for Atomiverse and 72.4271 s for xtb 6.8.0.
 
 See [`semiempirical/nddo_forces/README.md`](semiempirical/nddo_forces/README.md)
 and [`semiempirical/nddo_energy/README.md`](semiempirical/nddo_energy/README.md)
