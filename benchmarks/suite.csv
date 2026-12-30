@@ -304,6 +304,8 @@ semiempirical.dftb2-3ob-charge,semiempirical/dftb2-scc,DFTB+,--size 460 --thread
 md.ewald-slab,force-fields/direct-ewald-pme-spme,LAMMPS,--threads 1
 md.gb-hct,multiscale/hct-generalized-born-with-ace,OpenMM,--size 37 --threads 1
 component.improper.umbrella,force-fields/umbrella-improper,LAMMPS,--size 36 --steps 100 --threads 1
+md.improper-distance-harmonic,force-fields/signed-distance-harmonic-improper,LAMMPS,--size 37 --steps 10 --threads 1
+md.improper-squared-distance-harmonic,force-fields/squared-distance-harmonic-improper,LAMMPS,--size 37 --steps 10 --threads 1
 md.improper-umbrella,force-fields/umbrella-improper,LAMMPS,--size 37 --steps 10 --threads 1
 scf.ueom-ea-ccsd,excited-states/unrestricted-eom-ea-ccsd,PySCF,--size 23 --threads 1
 scf.rohf-stability,hartree-fock/hf-stability-analysis,PySCF,--size 8 --threads 1

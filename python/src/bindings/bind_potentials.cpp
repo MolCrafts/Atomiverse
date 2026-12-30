@@ -609,6 +609,29 @@ void bind_type_coefficients(nb::module_& m)
         .def_ro("sigma", &R4TypeCoeff::sigma)
         .def_ro("cutoff", &R4TypeCoeff::cutoff);
 
+    using Distance = cpu::ImproperDistanceHarmonic;
+    nb::class_<Distance, cpu::Component>(
+        m, "ImproperDistanceHarmonic",
+        "Ordered I,J,K,L improper with energy K (q - target)^2. The distance coordinate is the signed "
+        "height of I above JKL along JK cross KL. For squared_distance supply the target in length^2. "
+        "Index both tables by zero-based improper type. K has units of energy per q squared.")
+        .def(
+            "__init__",
+            [](Distance* p, std::vector<double> K, std::vector<double> target, const std::string& coordinate) {
+                if (coordinate != "distance" && coordinate != "squared_distance")
+                    throw std::invalid_argument(
+                        "DistanceHarmonic: coordinate must be 'distance' or 'squared_distance'");
+                new (p) Distance(std::move(K), std::move(target),
+                                 coordinate == "distance" ? Distance::Coordinate::distance
+                                                          : Distance::Coordinate::squared_distance);
+            },
+            nb::arg("K"), nb::arg("target"), nb::arg("coordinate") = "distance")
+        .def_prop_ro("K", &Distance::K)
+        .def_prop_ro("target", &Distance::target)
+        .def_prop_ro("coordinate", [](const Distance& p) {
+            return p.coordinate() == Distance::Coordinate::distance ? "distance" : "squared_distance";
+        });
+
     nb::class_<cpu::ImproperUmbrella, cpu::Component>(
         m, "ImproperUmbrella",
         "Ordered I,J,K,L umbrella for local Evaluate and MD. IL is measured against plane IJK. "

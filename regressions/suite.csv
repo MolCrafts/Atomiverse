@@ -46,6 +46,7 @@ potentials.ewald,force-fields/direct-ewald-pme-spme
 potentials.ewald-slab,force-fields/open-z-point-charge-ewald
 potentials.gaussian-charges,force-fields/gaussian-charge-coulomb
 potentials.improper-cvff,force-fields/cvff-improper-amber-gaff
+potentials.improper-distance-harmonic,force-fields/signed-distance-harmonic-improper
 potentials.improper-harmonic,force-fields/harmonic-improper
 potentials.lj,force-fields/lj-12-6
 potentials.lj-class2-soft,force-fields/soft-core-class-ii-lj-9-6
@@ -291,6 +292,7 @@ potentials.ewald-direct-slab,force-fields/direct-ewald-pme-spme
 potentials.born-solvent-hct,multiscale/hct-generalized-born-with-ace
 md.electrode-aspc,electrodes/charge-aspc-predictor
 md.electrode-cg,electrodes/const-pot-cg
+potentials.improper-squared-distance-harmonic,force-fields/squared-distance-harmonic-improper
 potentials.improper-umbrella,force-fields/umbrella-improper
 scf.ueom-ea-ccsd,excited-states/unrestricted-eom-ea-ccsd
 scf.rohf-stability,hartree-fock/hf-stability-analysis

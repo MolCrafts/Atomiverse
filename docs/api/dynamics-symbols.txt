@@ -57,6 +57,7 @@
 ::: ATV::cpu::FramePairs
 ::: ATV::cpu::GbObc1
 ::: ATV::cpu::GbObc2
+::: ATV::cpu::ImproperDistanceHarmonic
 ::: ATV::cpu::ImproperUmbrella
 ::: ATV::cpu::IonLigand
 ::: ATV::cpu::IonRadial
