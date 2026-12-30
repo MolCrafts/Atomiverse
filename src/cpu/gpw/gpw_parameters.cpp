@@ -234,8 +234,7 @@ void GpwParameters::set_smearing(ATV::electronic::Smearing kind, double width_ry
 
 void GpwParameters::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
 {
-    for (const int points : mesh.mesh)
-        at_least("each axis of the k mesh", 1, points);
+    (void)mesh.validate();
     k_points_ = mesh;
     ++revision_;
 }
@@ -250,7 +249,7 @@ void GpwParameters::set_k_points(ATV::electronic::KPointList list)
 bool GpwParameters::uses_kpath() const
 {
     const auto* mesh = std::get_if<ATV::electronic::MonkhorstPack>(&k_points_);
-    return smearing_ != ATV::electronic::Smearing::none || mesh == nullptr || mesh->mesh != std::array{1, 1, 1};
+    return smearing_ != ATV::electronic::Smearing::none || mesh == nullptr || !mesh->is_gamma_only();
 }
 
 void GpwParameters::set_dispersion(ATV::gpw::Dispersion dispersion)

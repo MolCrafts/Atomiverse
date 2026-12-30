@@ -17,11 +17,6 @@
 namespace ATV::cpu::semiempirical::internal::dftb2
 {
 
-bool beyond_gamma(const ATV::electronic::MonkhorstPack& k_points)
-{
-    return std::ranges::any_of(k_points.mesh, [](int n) { return n > 1; });
-}
-
 Occupancy resolve_occupancy(double n_elec, int multiplicity)
 {
     if (multiplicity < 1)
@@ -73,7 +68,6 @@ using internal::weighted_density;
 using internal::dftb2::analytic_forces_kmesh;
 using internal::dftb2::analytic_forces_stress;
 using internal::dftb2::apply_shift;
-using internal::dftb2::beyond_gamma;
 using internal::dftb2::build_gamma;
 using internal::dftb2::build_h0_s;
 using internal::dftb2::element_row;
@@ -384,7 +378,7 @@ SccResult DFTB2::Workspace::scc_total(int n_at, int n_ao, const Occupancy& occ,
                                       const ATV::electronic::MonkhorstPack& k_points,
                                       const std::vector<double>& spin_w_ev, Runtime* host)
 {
-    const bool multi_k = beyond_gamma(k_points);
+    const bool multi_k = !k_points.is_gamma_only();
     if (multi_k)
     {
         if (occ.unrestricted)
@@ -431,7 +425,7 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
     AccReal* fz = force[2].data();
     out_stress.fill(0.0);
 
-    const bool multi_k = beyond_gamma(k_points);
+    const bool multi_k = !k_points.is_gamma_only();
 
     std::vector<const DftbElementRow*> el(static_cast<std::size_t>(n_at));
     std::vector<int> ao0(static_cast<std::size_t>(n_at) + 1, 0);

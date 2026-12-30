@@ -2222,7 +2222,7 @@ def pw_mp3():
     return method
 
 
-def silicon_pw(volume, nx=2, *, density_factor=None, xc="PBE"):
+def silicon_pw(volume, nx=2, *, density_factor=None, xc="PBE", offsets=None):
     """Scale the cutoff with volume so uniform strain leaves the plane-wave basis unchanged."""
     cutoff = 20 * (silicon_cell().volume / volume) ** (2 / 3)
     pw = atv.pw.PW(
@@ -2231,7 +2231,10 @@ def silicon_pw(volume, nx=2, *, density_factor=None, xc="PBE"):
         ecutrho_ry=None if density_factor is None else density_factor * cutoff,
         xc=xc,
     )
-    pw.set_k_points(atv.pw.MonkhorstPack((nx, 2, 2), gamma_centered=True))
+    if offsets is None:
+        pw.set_k_points(atv.pw.MonkhorstPack((nx, 2, 2), gamma_centered=True))
+    else:
+        pw.set_k_points(atv.pw.MonkhorstPack((nx, 2, 3), offsets=offsets))
     pw.set_convergence(1e-10)
     pw.set_max_iter(100)
     return pw
@@ -2248,8 +2251,8 @@ def _bare_coulomb_ions():
     return pw
 
 
-def _pw(frame, want, *, xc="PBE"):
-    evaluator(lambda: silicon_pw(frame.box.volume(), xc=xc))(frame, want)
+def _pw(frame, want, *, xc="PBE", offsets=None):
+    evaluator(lambda: silicon_pw(frame.box.volume(), xc=xc, offsets=offsets))(frame, want)
 
 
 _TS_GRID = 32
@@ -3453,6 +3456,7 @@ METHODS = [
     Method("projected-bands", silicon_cell, energy_only(_projected_bands), frozenset({SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5),
     Method("mp3", silicon_cell, evaluator(pw_mp3), frozenset({FORCE}), ("ATV_BUILD_PW",)),
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
+    Method("pw-offsets", silicon_cell, partial(_pw, offsets=(1, 0, 1)), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("pw-blyp", silicon_cell, partial(_pw, xc="BLYP"), frozenset({STRESS}), ("ATV_BUILD_PW",), strain="volume"),
     Method("ts", _ts_cell, _pw_ts, frozenset({FORCE, STRESS}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),

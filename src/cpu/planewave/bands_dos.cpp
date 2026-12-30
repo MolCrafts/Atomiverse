@@ -211,7 +211,7 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const
 
 void Dos::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
 {
-    (void)cpu::electronic::sample_kpoints(mesh);
+    (void)mesh.validate();
     k_points_ = mesh;
 }
 

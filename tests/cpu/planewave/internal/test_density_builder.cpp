@@ -84,6 +84,39 @@ TEST(DensityBuilder, FinishReturnsUnmixedResidualAndMixesLinearly)
     }
 }
 
+TEST(DensityBuilder, FinishScreensPulayHistoryButMeasuresBareDensityError)
+{
+    // 2 + cos(x/2) + cos(x) on a 4π Bohr cell. The Fourier amplitudes
+    // 1/2 at |G| = 1/2 and 1 acquire Kerker factors 1/2 and 4/5.
+    GVectorList modes;
+    modes.h = {0, 1, 2};
+    modes.k = modes.l = {0, 0, 0};
+    modes.g = {{0, 0, 0}, {.5, 0, 0}, {1, 0, 0}};
+    PWWorkspace ws;
+    ws.gvec = &modes;
+    ws.n_g = 3;
+    ws.nr = ws.fft_nx = 8;
+    ws.fft_ny = ws.fft_nz = 1;
+    ws.nc = 5;
+    ws.fft = std::make_unique<FFTPlan3D>(8, 1, 1);
+    ws.mix_beta = .5;
+    ws.rho_G = xt::xarray<Complex>{1., 0., 0.};
+    DensityBuilder builder;
+    builder.prepare(ws);
+    for (int i = 0; i < ws.nr; ++i)
+    {
+        const double phase = 2 * M_PI * i / ws.nr;
+        builder.accumulation()[i] = 2 + std::cos(phase) + std::cos(2 * phase);
+    }
+    EXPECT_NEAR(builder.finish(ws, DensityBuilder::Preconditioner::kerker), std::sqrt(1.5), 1e-14);
+    ASSERT_EQ(ws.pulay_res.size(), 1u);
+    EXPECT_NEAR(std::abs(ws.pulay_res.front()[1] - .25), 0, 1e-14);
+    EXPECT_NEAR(std::abs(ws.pulay_res.front()[2] - .4), 0, 1e-14);
+    EXPECT_NEAR(std::abs(ws.rho_G[0] - 1.5), 0, 1e-14);
+    EXPECT_NEAR(std::abs(ws.rho_G[1] - .125), 0, 1e-14);
+    EXPECT_NEAR(std::abs(ws.rho_G[2] - .2), 0, 1e-14);
+}
+
 TEST(DensityBuilder, MixSpinMeasuresJointResidualThatTotalDensityHides)
 {
     for (double damping : {0.25, 0.8})

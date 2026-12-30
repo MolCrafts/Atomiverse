@@ -112,6 +112,10 @@ TEST(GpwParameters, UsesKpathForEveryCaseWithBlochOrbitals)
 {
     auto m = method();
     EXPECT_FALSE(m.uses_kpath());
+    m.set_k_points(MonkhorstPack{{1, 1, 1}, false, true, std::array{0, 0, 1}});
+    EXPECT_TRUE(m.uses_kpath());
+    m.set_k_points(MonkhorstPack{{1, 1, 1}, false, true, std::array{0, 0, 0}});
+    EXPECT_FALSE(m.uses_kpath());
     m.set_k_points(MonkhorstPack{{1, 2, 1}});
     EXPECT_TRUE(m.uses_kpath());
     m.set_k_points(KPointList{{{0.0, 0.0, 0.0}}, {1.0}});

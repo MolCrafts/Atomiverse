@@ -40,8 +40,8 @@ class PWParameters
     /// @brief Sample a regular k mesh. The default is Γ alone.
     /// @param mesh Mesh, centering and time-reversal folding, which leaves the
     ///        energy, forces and stress as they are and saves up to half the
-    ///        work. An even axis avoids Γ unless the mesh is centered on it.
-    /// @throws std::invalid_argument when an axis has less than one point.
+    ///        work. Explicit offsets select each axis origin in half steps.
+    /// @throws std::invalid_argument for invalid dimensions, offsets or centering.
     void set_k_points(const ATV::electronic::MonkhorstPack& mesh);
     /// @brief The sampled k mesh.
     [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }

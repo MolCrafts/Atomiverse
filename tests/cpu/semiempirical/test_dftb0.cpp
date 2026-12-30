@@ -34,6 +34,15 @@ TEST(DFTB0, ComponentBaseSharesObjectAddress)
     EXPECT_EQ(static_cast<const void*>(static_cast<cpu::Component*>(&dftb0)), static_cast<const void*>(&dftb0));
 }
 
+TEST(DFTB0, SetKPointsRejectsInvalidOffsetsOnLattice)
+{
+    DFTB0 method(DftbBoundary::lattice);
+    const electronic::MonkhorstPack shifted{.offsets = std::array{1, 0, 0}};
+    method.set_k_points(shifted);
+    EXPECT_THROW(method.set_k_points({.offsets = std::array{0, 2, 0}}), std::invalid_argument);
+    EXPECT_EQ(method.k_points(), shifted);
+}
+
 TEST(DFTB0, RunRejectsUnsupportedSpeciesAndOddValence)
 {
     DFTB0 method;

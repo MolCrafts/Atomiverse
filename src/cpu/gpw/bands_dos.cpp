@@ -63,7 +63,7 @@ class KPointLoan
 bool is_gamma_mesh(const GpwDft& method)
 {
     const auto* mesh = std::get_if<ATV::electronic::MonkhorstPack>(&method.k_points());
-    return mesh != nullptr && mesh->mesh == std::array{1, 1, 1};
+    return mesh != nullptr && mesh->is_gamma_only();
 }
 
 /// The points of a path. Their weights do not matter for a spectrum.
@@ -380,7 +380,7 @@ void broaden_spectrum(DosResult& out, double emin, double emax, int bins, double
 void Dos::set_k_points(std::optional<ATV::electronic::MonkhorstPack> mesh)
 {
     if (mesh)
-        (void)electronic::sample_kpoints(*mesh);
+        (void)mesh->validate();
     k_points_ = mesh;
 }
 

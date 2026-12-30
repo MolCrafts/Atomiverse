@@ -3,7 +3,6 @@
 
 #include "atomiverse/cpu/planewave/pw_parameters.h"
 
-#include "atomiverse/cpu/electronic/k_points.h"
 #include "atomiverse/cpu/planewave/internal/dispersion_term.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 
@@ -34,7 +33,7 @@ PWParameters::PWParameters(const char* owner, double ecut_ry, cpu::xc::XCType xc
 
 void PWParameters::set_k_points(const ATV::electronic::MonkhorstPack& mesh)
 {
-    (void)electronic::sample_kpoints(mesh);
+    (void)mesh.validate();
     k_points_ = mesh;
 }
 

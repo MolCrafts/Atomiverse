@@ -53,11 +53,19 @@ class DensityBuilder
     ///        `finish()`.
     AccReal* accumulation() { return rho_r_accum_.data(); }
 
+    enum class Preconditioner
+    {
+        none,
+        kerker
+    };
+
     /// @brief Save ρ_old, extract the new ρ(G) on the density G-sphere,
     ///        and Pulay-mix toward self-consistency.
+    /// @param ws Workspace bound to the density sphere.
+    /// @param preconditioner Screening applied to the Pulay history and update.
     /// @return The unmixed ||rho_out-rho_in||_2, independent of damping
     ///         and Pulay history. Only this residual measures self-consistency.
-    AccReal finish(PWWorkspace& ws);
+    AccReal finish(PWWorkspace& ws, Preconditioner preconditioner = Preconditioner::none);
 
     /// @brief Mix both spin densities and return their unmixed joint residual.
     /// @param ws Collinear workspace; reads live Pulay controls.

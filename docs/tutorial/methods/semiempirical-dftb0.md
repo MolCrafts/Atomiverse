@@ -26,6 +26,7 @@ frame.box = molpy.Box.cube(30.0)
 
 s = atv.semiempirical
 method = s.DFTB0(sk_set=s.DftbSkSet.threeob)
+method.set_k_points(s.MonkhorstPack(offsets=(0, 0, 0)))
 forces = method.calc_forces(frame)
 print(method.last_energy(), method.last_charges(), forces)
 ```
@@ -67,6 +68,11 @@ frame's length units.
 
 With mio-1-1, choose `DftbBoundary.lattice` explicitly, including for Γ alone.
 The default `DFTB0()` treats a boxed molecule with minimum-image bonds.
+It accepts only Γ, the default 1×1×1 mesh with no shift. The explicit
+`offsets=(0, 0, 0)` above is optional. Even a single shifted point needs
+`DftbBoundary.lattice`. If `set_k_points` rejects a mesh, it raises
+`ValueError` and preserves the current mesh and results.
+
 The lattice calculation needs three periodic directions and an even number
 of valence electrons. It fills the same number of bands at every sampled k.
 The lowest unoccupied energy across the mesh must exceed the highest

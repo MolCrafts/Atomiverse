@@ -601,7 +601,7 @@ class SubspaceHamiltonian
                reinterpret_cast<const double*>(vectors_.data() + first), &size_, zero, out, &stride);
     }
 
-    /// Converged low roots may defer rotation only when the next
+    /// Inactive low roots may defer rotation only when the next
     /// expansion cannot require a compressed or restarted basis.
     [[nodiscard]] int deferred_prefix(std::span<const AccReal> norms2, AccReal tolerance2, int capacity,
                                       int sphere) const
@@ -609,7 +609,7 @@ class SubspaceHamiltonian
         const int bands = static_cast<int>(norms2.size());
         if (capacity < sphere && (can_compress(bands) || size_ + bands > capacity))
             return 0;
-        const auto active = std::ranges::find_if(norms2, [&](AccReal r2) { return r2 > tolerance2; });
+        const auto active = std::ranges::find_if(norms2, [&](AccReal r2) { return r2 >= tolerance2; });
         return static_cast<int>(active - norms2.begin());
     }
 
@@ -620,23 +620,26 @@ class SubspaceHamiltonian
     /// clustered roots. Retain one adjacent Ritz vector per active root
     /// so the retained block and the next corrections fit in
     /// two band blocks. Rotate both V and HV before replacing the prefix.
-    int retain_neighbors(int bands, int active, std::vector<Complex>& basis, std::vector<Complex>& applied,
-                         std::vector<Complex>& residuals)
+    int retain_neighbors(int bands, int active, bool on_track, std::vector<Complex>& basis,
+                         std::vector<Complex>& applied, std::vector<Complex>& residuals)
     {
         if (!can_compress(bands) || active > restart_width_.value_or(bands) / 2)
             return 0;
+        // On track, limit the independent solve to a quarter block of
+        // extra rotations. Keep the entire cluster when progress lags.
+        const int extra = on_track ? std::min(active, std::max(1, bands / 4)) : active;
         const auto block = residuals.size();
-        const auto count = static_cast<std::size_t>(active) * ng_;
+        const auto count = static_cast<std::size_t>(extra) * ng_;
         residuals.resize(block + count);
         auto* scratch = residuals.data() + block;
         for (auto* rows : {&basis, &applied})
         {
-            rotate(*rows, active, scratch, bands);
+            rotate(*rows, extra, scratch, bands);
             std::copy_n(scratch, count, rows->data() + block);
         }
         residuals.resize(block);
         restart_width_ = active;
-        return active;
+        return extra;
     }
 
     /// Continue from the lowest @p bands Ritz vectors as the basis: the
@@ -738,20 +741,42 @@ class TrialProgress
         reseed
     };
 
-    TrialProgress(Refinement refinement, bool warm, bool first_density, std::span<const AccReal> occupations)
-        : refinement_(refinement), warm_(warm), first_density_(first_density), occupations_(occupations)
+    TrialProgress(Refinement refinement, bool warm, bool first_density, std::span<const AccReal> occupations,
+                  const TrialImage* image)
+        : refinement_(refinement), warm_(warm), first_density_(first_density && image == nullptr),
+          occupations_(occupations), track_block_(warm && image != nullptr && refinement == Refinement::warm_only)
     {
     }
 
     [[nodiscard]] bool needs_all(int sweep) const
     {
-        return refinement_ == Refinement::include_seeds || (refinement_ != Refinement::full && sweep <= 2);
+        return refinement_ == Refinement::include_seeds ||
+               (!track_block_ && refinement_ != Refinement::full && sweep <= 2);
+    }
+
+    [[nodiscard]] AccReal correction_share(int bands) const { return target2_ / bands; }
+
+    [[nodiscard]] bool can_keep(std::span<const AccReal> norms2) const
+    {
+        return track_block_ && std::accumulate(norms2.begin(), norms2.end(), AccReal{}) < target2_;
     }
 
     Action assess(int sweep, AccReal worst, std::span<const AccReal> norms2, bool last)
     {
         if (sweep == 0)
             initial_worst_ = worst;
+        if (track_block_)
+        {
+            // Keep Hψ paired with the Ritz vectors. A density-only update
+            // would invalidate the image before measuring any improvement.
+            // Include empty bands since the next filling can change.
+            if (sweep == 0)
+            {
+                target2_ = std::accumulate(norms2.begin(), norms2.end(), AccReal{}) / 2;
+                return worst > kPoorWarmStart2 ? Action::reseed : Action::expand;
+            }
+            return can_keep(norms2) ? Action::keep : Action::expand;
+        }
         if (refinement_ == Refinement::warm_only && (first_density_ || (warm_ && !occupations_.empty())))
         {
             if (sweep > 2)
@@ -779,6 +804,8 @@ class TrialProgress
     Refinement refinement_;
     bool warm_, first_density_;
     std::span<const AccReal> occupations_;
+    bool track_block_;
+    AccReal target2_ = 0;
     AccReal initial_worst_ = 0;
     std::optional<AccReal> initial_block2_;
 };
@@ -828,14 +855,17 @@ void normalize(Complex* v, int ng)
 } // namespace
 
 DavidsonSolver::Start DavidsonSolver::start_basis_(const PWWorkspace& ws, std::vector<Complex>* seeds, bool predict,
-                                                   ProjectorPanel* panel)
+                                                   ProjectorPanel* panel, const TrialImage* image)
 {
+    paw_ = panel && !panel->blocks.empty() ? panel : nullptr;
+    if (image && (!predict || paw_))
+        throw std::invalid_argument("PW: image reuse requires a norm-conserving trial");
     auto partner = conjugate_indices(ws);
     const int ng = ws.n_g;
     const int nb = n_bands_;
     basis_.clear();
     // Only a fixed-geometry SCF predictor may omit the independent pool.
-    // Check the retained block after packing and always recompute H(V).
+    // A cached image belongs to the unchanged orthonormal Ritz block.
     int count = 0;
     if (predict && seeds && !seeds->empty() && ws.wfc.dimension() == 2 &&
         ws.wfc.shape()[0] == static_cast<std::size_t>(nb) && ws.wfc.shape()[1] == static_cast<std::size_t>(ng))
@@ -866,10 +896,14 @@ DavidsonSolver::Start DavidsonSolver::start_basis_(const PWWorkspace& ws, std::v
     }
     pack_basis_(ws, paw_ ? std::span<const int>{} : std::span<const int>(partner), count, panel ? *panel : panel_);
     const int width = pairs_.empty() ? ng : static_cast<int>(pairs_.size());
-    if (warm && !prepare_trial(basis_, width, nb, panel_.overlaps, !pairs_.empty()))
+    const bool matched = image != nullptr && !image->applied.empty();
+    if (matched &&
+        (image->applied.size() != static_cast<std::size_t>(nb) * width || image->potential.size() != ws.V_eff_r.size()))
+        throw std::invalid_argument("PW: trial image dimensions changed");
+    if (warm && !matched && !prepare_trial(basis_, width, nb, panel_.overlaps, !pairs_.empty()))
     {
         // The original trial is still in ws, so enrich it with independent seeds.
-        return start_basis_(ws, seeds, false, panel);
+        return start_basis_(ws, seeds, false, panel, nullptr);
     }
     return {count, warm, std::move(partner)};
 }
@@ -904,13 +938,74 @@ void DavidsonSolver::restart_basis_(const PWWorkspace& ws, std::span<const doubl
         metric_ = ritz_metric_;
         paw_->coefficients = paw_->ritz;
     }
+    restore_images_(ws, eigenvalues, width, applied_);
+}
+
+void DavidsonSolver::restore_images_(const PWWorkspace& ws, std::span<const double> eigenvalues, int width,
+                                     std::span<Complex> images) const
+{
     for (int b = 0; b < n_bands_; ++b)
     {
         const auto first = static_cast<std::ptrdiff_t>(b) * width;
         const auto* residual = residuals_.data() + first;
-        auto* image = applied_.data() + first;
+        auto* image = images.data() + first;
         for (int ig = 0; ig < width; ++ig)
             image[ig] = residual[ig] + eigenvalues[b] * (paw_ ? ritz_metric_[first + ig] : ws.wfc.data()[first + ig]);
+    }
+}
+
+void DavidsonSolver::apply_block_(PWWorkspace& ws, int first, int end, ProjectorPanel& panel,
+                                  std::span<const int> partner, std::span<const AccReal> kinetic, int workers,
+                                  TrialImage* previous)
+{
+    const int width = static_cast<int>(kinetic.size());
+    if (!previous || previous->applied.empty())
+    {
+        const auto offset = static_cast<std::size_t>(first) * width;
+        auto* work = work_buf_.data();
+        if (pairs_.empty())
+        {
+            apply_hamiltonian(ws, basis_.data() + offset, applied_.data() + offset, work, end - first, wave_fft_, panel,
+                              partner, workers, first);
+        }
+        else
+        {
+            apply_packed_hamiltonian(ws, basis_.data() + offset, applied_.data() + offset, work, end - first, wave_fft_,
+                                     panel, pairs_, workers, ws.wfc.data(), panel_.beta.data());
+        }
+        return;
+    }
+
+    // H_new ψ = H_old ψ + (V_new - V_old) ψ at fixed geometry. The local
+    // FFT also adds Tψ, so subtract it in the stored basis. This O(ng·nb)
+    // update around the FFTs saves both nonlocal projector contractions.
+    auto& image = *previous;
+    image.potential = ws.V_eff_r - image.potential;
+    std::swap(image.potential, ws.V_eff_r);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1 && n_bands_ > 1)
+#endif
+    for (int b = 0; b < n_bands_; ++b)
+    {
+        auto* column = ws.wfc.data() + static_cast<std::ptrdiff_t>(b) * ws.n_g;
+        wave_fft_.apply_local(ws, column, column, worker_grid(work_buf_.data(), ws.nr));
+        const auto start = static_cast<std::ptrdiff_t>(b) * width;
+        for (int i = 0; i < width; ++i)
+        {
+            const auto local = pairs_.empty() ? column[i] : pairs_[i].pack(column);
+            applied_[start + i] = image.applied[start + i] + local - kinetic[i] * basis_[start + i];
+        }
+    }
+    std::swap(image.potential, ws.V_eff_r);
+}
+
+void DavidsonSolver::select_corrections_(AccReal share)
+{
+    bands_.clear();
+    for (int b = 0; b < n_bands_; ++b)
+    {
+        if (residual_norm2_[b] > tol_ * tol_ && residual_norm2_[b] >= share)
+            bands_.push_back(b);
     }
 }
 
@@ -919,12 +1014,8 @@ int DavidsonSolver::append_corrections_(std::span<const AccReal> kinetic, std::s
 {
     const bool real = !partner.empty();
     const int ng = static_cast<int>(kinetic.size());
-    bands_.clear();
-    for (int b = 0; b < n_bands_ && count + static_cast<int>(bands_.size()) < capacity; ++b)
-    {
-        if (residual_norm2_[b] > tol_ * tol_)
-            bands_.push_back(b);
-    }
+    if (static_cast<int>(bands_.size()) > capacity - count)
+        bands_.resize(capacity - count);
     dropped_.clear();
     // A diagonal H can send the correction back into the Ritz space. Retry
     // just the rejected columns with raw residuals.
@@ -1103,7 +1194,8 @@ void DavidsonSolver::solve_frozen(PWWorkspace& ws)
 }
 
 void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds, bool predict,
-                          ProjectorPanel* panel, TrialRefinement refinement, std::span<const AccReal> occupations)
+                          ProjectorPanel* panel, TrialRefinement refinement, std::span<const AccReal> occupations,
+                          TrialImage* image)
 {
     const int ng = ws.n_g;
     const int nb = n_bands_;
@@ -1122,18 +1214,16 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     const int workers = fft_workers(nb, nr);
     if (work_buf_.size() < static_cast<std::size_t>(nr) * workers)
         work_buf_.resize(static_cast<std::size_t>(nr) * workers);
-    auto* work_buf = work_buf_.data();
     wave_fft_.bind(ws);
 
     // Atomic wavefunctions, the lowest-T(G) plane waves, or the last Ritz block.
-    paw_ = panel && !panel->blocks.empty() ? panel : nullptr;
-    auto [n_sub, warm, partner] = start_basis_(ws, seeds, predict, panel);
+    auto [n_sub, warm, partner] = start_basis_(ws, seeds, predict, panel, image);
     // The first density is also provisional. Test progress in the full
     // Ritz block from the independent pool before investing in more H·V
     // and cubic diagonalizations of a potential about to change. A failed
     // warm start still needs the full enriched solve.
     const bool first_density = predict && paw_ == nullptr && ws.wfc.dimension() != 2;
-    TrialProgress trial(refinement, warm, first_density, occupations);
+    TrialProgress trial(refinement, warm, first_density, occupations, image);
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
     auto& projectors = panel ? *panel : panel_;
     const std::span<const AccReal> kinetic = pairs_.empty() ? ws.gvec->ekin : kinetic_;
@@ -1157,6 +1247,8 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     SubspaceHamiltonian subspace(width, !partner.empty());
     const AccReal tolerance2 = tol_ * tol_;
     bool reseed = warm;
+    bool retain = false;
+    auto* previous = warm ? image : nullptr;
     residual_norm2_.resize(nb);
     const auto rotate = [&](int first, int end) {
         const auto start = static_cast<std::size_t>(first) * width;
@@ -1171,32 +1263,25 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     };
     for (int idavid = 0; idavid < max_iter_; ++idavid)
     {
-        const auto offset = static_cast<std::size_t>(subspace.size()) * width;
-        const int added = n_sub - subspace.size();
-        if (pairs_.empty())
-        {
-            apply_hamiltonian(ws, basis_.data() + offset, applied_.data() + offset, work_buf, added, wave_fft_,
-                              projectors, partner, workers, subspace.size());
-        }
-        else
-        {
-            apply_packed_hamiltonian(ws, basis_.data() + offset, applied_.data() + offset, work_buf, added, wave_fft_,
-                                     projectors, pairs_, workers, ws.wfc.data(), panel_.beta.data());
-        }
+        apply_block_(ws, subspace.size(), n_sub, projectors, partner, kinetic, workers, previous);
+        previous = nullptr;
         subspace.extend(basis_, applied_, n_sub);
-        // Keep the entire Ritz problem, but defer lifting an already
-        // converged prefix through V and HV. With p deferred roots this
+        // Keep the entire Ritz problem, but defer lifting an inactive
+        // prefix through V and HV. With p deferred roots this
         // costs O(width * n_sub * (nb - p)) instead of two full rotations.
-        // Predictors, possible restarts and the last sweep need every column.
+        // The first correction uses every unconverged root. Later trial
+        // sweeps only correct roots above their share of the block budget.
+        const auto share = trial.correction_share(nb);
         int first = 0;
         if (idavid > 0 && idavid + 1 < max_iter_ && paw_ == nullptr && !trial.needs_all(idavid))
         {
-            first = subspace.deferred_prefix(residual_norm2_, tolerance2, capacity, ng);
+            first = subspace.deferred_prefix(residual_norm2_, std::max(tolerance2, share), capacity, ng);
         }
         auto worst = rotate(first, nb);
         // A crossing or a rotation within a cluster can reactivate a
-        // deferred root. Recheck the prefix before declaring convergence.
-        if (first && worst <= tolerance2)
+        // deferred root. Old norms may guide expansion, but only fresh
+        // residuals can certify convergence or a reusable trial image.
+        if (first && (worst <= tolerance2 || trial.can_keep(residual_norm2_)))
         {
             worst = rotate(0, first);
             first = 0;
@@ -1204,11 +1289,13 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         if (worst <= tolerance2)
         {
             reseed = false;
+            retain = true;
             break;
         }
         const auto action = trial.assess(idavid, worst, residual_norm2_, idavid == max_iter_ - 1);
         if (action != TrialProgress::Action::expand)
         {
+            retain = action == TrialProgress::Action::keep;
             reseed = action == TrialProgress::Action::reseed ||
                      (action == TrialProgress::Action::update && !predict_density_(ws, kinetic));
             break;
@@ -1216,16 +1303,16 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         if (idavid == max_iter_ - 1)
             break;
 
-        const int unconverged =
-            static_cast<int>(std::ranges::count_if(residual_norm2_, [&](AccReal r2) { return r2 > tolerance2; }));
+        select_corrections_(std::min(worst, share));
+        const int unconverged = static_cast<int>(bands_.size());
         // A thin restart can repeatedly discard the nearby roots needed
         // to resolve a cluster. If progress lags the geometric path to tol,
         // retain those directions through the remaining sweeps. The basis remains
         // bounded by the sphere and the original sweep budget.
         const bool needs_restart = capacity < ng && n_sub + unconverged > capacity;
         const AccReal fraction = static_cast<AccReal>(idavid) / (max_iter_ - 1);
-        if (needs_restart && adaptive_restart_ &&
-            worst >= trial.initial_worst() * std::pow(tolerance2 / trial.initial_worst(), fraction))
+        const bool on_track = worst < trial.initial_worst() * std::pow(tolerance2 / trial.initial_worst(), fraction);
+        if (needs_restart && adaptive_restart_ && !on_track)
         {
             capacity = ng;
         }
@@ -1233,7 +1320,9 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         // projection diag(ε) need no new H·ψ.
         if (capacity < ng)
         {
-            const int extra = paw_ ? 0 : subspace.retain_neighbors(nb, unconverged, basis_, applied_, residuals_);
+            const int extra = paw_ ? 0
+                                   : subspace.retain_neighbors(nb, unconverged, !warm && !adaptive_restart_ && on_track,
+                                                               basis_, applied_, residuals_);
             if (needs_restart || extra > 0)
             {
                 restart_basis_(ws, subspace.eigenvalues(), width);
@@ -1250,6 +1339,16 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             // Rank loss also returns the complete current Ritz block.
             rotate(0, first);
             break;
+        }
+    }
+    if (image)
+    {
+        image->applied.clear();
+        if (retain)
+        {
+            image->potential = ws.V_eff_r;
+            image->applied.resize(residuals_.size());
+            restore_images_(ws, subspace.eigenvalues(), width, image->applied);
         }
     }
     expand_orbitals_(ws);

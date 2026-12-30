@@ -155,7 +155,7 @@ void DensityBuilder::accumulate(const PWWorkspace& ws, AccReal weight, int bands
     }
 }
 
-AccReal DensityBuilder::finish(PWWorkspace& ws)
+AccReal DensityBuilder::finish(PWWorkspace& ws, Preconditioner preconditioner)
 {
     if (ws.nr <= 0 || !ws.fft)
         throw std::logic_error("PW density mix: no prepared FFT grid");
@@ -170,6 +170,20 @@ AccReal DensityBuilder::finish(PWWorkspace& ws)
     const AccReal residual = std::sqrt(residual2);
     if (!std::isfinite(residual))
         throw std::invalid_argument("PW density mix: nonfinite residual");
+    if (preconditioner == Preconditioner::kerker)
+    {
+        // Kerker, Phys. Rev. B 23, 3082 (1981). The Hartree response
+        // amplifies long waves as 1/G². Screen the residual in O(n_G)
+        // before Pulay forms both its Gram matrix and its density step.
+        // Leave the mean charge and the convergence test above unchanged.
+        constexpr AccReal q = 0.5; // inverse screening length [Bohr⁻¹]
+        for (int ig = 0; ig < ws.n_g; ++ig)
+        {
+            const auto g2 = ws.gvec->g[ig].norm_squared();
+            if (g2 > 0)
+                ws.rho_G[ig] = ws.rho_G_old[ig] + (ws.rho_G[ig] - ws.rho_G_old[ig]) * (g2 / (g2 + q * q));
+        }
+    }
     internal::pulay_mix(ws.rho_G, ws.rho_G_old, ws.pulay_res, ws.pulay_rho, ws.mix_beta, ws.pulay_depth);
     return residual;
 }

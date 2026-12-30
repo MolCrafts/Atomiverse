@@ -176,11 +176,11 @@ struct DFTB2::Workspace
             if (!periodic_filling || periodic_filling->bands() != n)
             {
                 // At Gamma the Pulay contraction can need every band as the geometry changes.
-                if (!internal::dftb2::beyond_gamma(owner->k_points_))
+                if (owner->k_points_.is_gamma_only())
                     scaled.reserve(static_cast<std::size_t>(n) * n);
                 periodic_filling.emplace(owner->k_points_, n, owner->electronic_temperature_ * units::kB_ev_per_k);
             }
-            if (internal::dftb2::beyond_gamma(owner->k_points_) && occupied > 0 && occupied < n)
+            if (!owner->k_points_.is_gamma_only() && occupied > 0 && occupied < n)
             {
                 trial.prepare(periodic_filling->points().size(), n, frame.nlocal());
             }

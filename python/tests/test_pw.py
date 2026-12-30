@@ -1236,3 +1236,46 @@ class TestPeriodicWannier:
             mlwf.set_k_points(MonkhorstPack((2, 0, 2), time_reversal=False))
         with pytest.raises(ValueError, match="time_reversal"):
             mlwf.set_k_points(MonkhorstPack((2, 2, 2)))
+
+
+@pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
+class TestPwMeshOffsets:
+    def test_constructor_rejects_conflicts_and_bad_flags(self):
+        with pytest.raises(ValueError, match="gamma_centered"):
+            MonkhorstPack(gamma_centered=True, offsets=(0, 0, 0))
+        with pytest.raises(ValueError, match="offsets"):
+            MonkhorstPack(offsets=(0, -1, 1))
+        with pytest.raises(TypeError):
+            MonkhorstPack(offsets=(1, 0))
+        with pytest.raises(TypeError):
+            MonkhorstPack((2, 2, 3), False, True, (1, 0, 1))
+        assert MonkhorstPack().offsets is None
+
+    def test_sample_returns_copies_of_folded_fractions_and_weights(self):
+        mesh = atv.pw.MonkhorstPack((2, 2, 3), offsets=(1, 0, 1))
+        assert mesh.offsets == [1, 0, 1]
+        with pytest.raises(AttributeError):
+            mesh.offsets = (0, 0, 0)
+        points, weights = mesh.sample()
+        assert np.shape(points) == (6, 3)
+        assert np.shape(weights) == (6,)
+        np.testing.assert_allclose(points[0], (0.25, 0, 1 / 6), rtol=0, atol=1e-12)
+        assert weights[0] == pytest.approx(1 / 6, abs=1e-12)
+        points.clear()
+        weights.clear()
+        copied_points, copied_weights = mesh.sample()
+        assert len(copied_points) == len(copied_weights) == 6
+
+    def test_calc_forces_with_independent_offsets(self):
+        frame = _si2_frame(_STRETCH)
+        method = _si2_method()
+        method.set_k_points(atv.pw.MonkhorstPack((2, 2, 3), offsets=(1, 0, 1)))
+        assert method.k_points.offsets == [1, 0, 1]
+        forces = method.calc_forces(frame)
+        assert forces.shape == (2, 3)
+        assert method.last_result.converged
+        assert method.last_result.n_kpts == 6
+        assert frame.meta["energy"] == pytest.approx(method.last_result.energy_ha * _HARTREE_EV)
+        stress = method.calc_stress(frame)
+        assert stress.shape == (6,)
+        np.testing.assert_allclose(frame.meta["stress"], stress * frame.box.volume())

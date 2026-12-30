@@ -119,8 +119,10 @@ TEST(DFTB2, SetKPointsRejectsEmptyAxisAndClusterMesh)
     EXPECT_EQ(lattice.k_points().mesh, (std::array<int, 3>{1, 1, 1}));
     DFTB2 cluster{DftbSkSet::MioSketch, DftbBoundary::cluster};
     EXPECT_THROW(cluster.set_k_points({.mesh = {1, 2, 1}}), std::invalid_argument);
+    EXPECT_THROW(cluster.set_k_points({.offsets = std::array{1, 0, 0}}), std::invalid_argument);
     DFTB2 threeob{DftbSkSet::ThreeOb};
     EXPECT_THROW(threeob.set_k_points({.mesh = {2, 1, 1}}), std::invalid_argument);
+    EXPECT_THROW(threeob.set_k_points({.offsets = std::array{0, 0, 1}}), std::invalid_argument);
 }
 
 TEST(DFTB2, SetKPointsClearsThermalConvergenceOnlyOnChange)

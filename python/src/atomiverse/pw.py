@@ -30,6 +30,15 @@ Compute forces and stress for a periodic silicon pair at Gamma::
     stress = pw.calc_stress(frame)
     print(pw.last_result.energy_ha, forces, stress)
 
+Shift the first and third axes by half a mesh step on the next solve.
+The keyword-only offsets replace ordinary centering. Each flag is 0 or 1::
+
+    import atomiverse as atv
+
+    pw.set_k_points(atv.pw.MonkhorstPack((2, 2, 3), offsets=(1, 0, 1)))
+    points, weights = pw.k_points.sample()
+    assert len(points) == 6  # time reversal combines opposite points
+
 Set ``rounded_pw92=True`` at construction for the published
 rounding of PW92 correlation in the PBE family and ``xc="PW86PBE"``.
 For closed-shell PBE this also omits gradient corrections on the FFT grid

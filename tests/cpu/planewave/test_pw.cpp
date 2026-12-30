@@ -1,8 +1,8 @@
 /// @file tests/cpu/planewave/test_pw.cpp
-/// @brief Unit tests of `cpu::pw::PW` (cpu/planewave/pw.h) as a
-///        Driver node: nested mounting on one Runtime and constructor
-///        refusals. The only SCF is H2 in a small basis.
+/// @brief Unit tests of `cpu::pw::PW` (cpu/planewave/pw.h) covering nested
+///        mounting, constructor refusals and derivatives on small cells.
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -12,10 +12,12 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 #include "atomiverse/cpu/planewave/pw.h"
 #include "internal/pw_test_helpers.h"
+#include "support/data_path.h"
 
 using ATV::cpu::pw::GthPseudopotential;
 using ATV::cpu::pw::PW;
@@ -46,6 +48,62 @@ ATV::cpu::Frame hydrogen_molecule()
     frame.box = ATV::cpu::Box::cubic(4.0);
     frame.meta.get(ATV::kEnergy) = 3.25;
     return frame;
+}
+
+ATV::cpu::Frame silicon_pair(double half_cell, std::array<double, 3> second)
+{
+    ATV::cpu::Frame frame(2);
+    ATV::Mat3 cell;
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int j = 0; j < 3; ++j)
+            cell(i, j) = i == j ? 0.0 : half_cell;
+    }
+    frame.box = ATV::cpu::Box(cell);
+    frame.span(ATV::kAtom_atomic_number)[0] = frame.span(ATV::kAtom_atomic_number)[1] = 14;
+    frame.span(ATV::kAtom_x)[1] = second[0];
+    frame.span(ATV::kAtom_y)[1] = second[1];
+    frame.span(ATV::kAtom_z)[1] = second[2];
+    return frame;
+}
+
+// QE 7.6, Si_no_f.upf, PBE, 40/160 Ry, 48³ FFT, Fermi–Dirac width 0.02 Ry,
+// nbnd=10, mixing_beta=0.5, conv_thr=1e-12 Ry, diago_thr_init=1e-10,
+// diago_full_acc=true, nosym=true, noinv=false, K_POINTS automatic 2 2 3 + offsets.
+// XML etot [Ha], forces [Ha/Bohr] and compression-positive stress [Ha/Bohr³
+// converted to eV/Å³ in xx, yy, zz, xy, xz, yz order].
+void check_offset_derivatives(std::array<int, 3> offsets, int count, double energy, std::array<double, 3> force,
+                              std::array<double, 6> stress)
+{
+    constexpr double bohr = 0.529177210903; // Å in the reference geometry
+    auto frame = silicon_pair(5.13 * bohr, {2.84 * bohr, 2.39 * bohr, 2.65 * bohr});
+    const auto path = atv_test::data_path("pw/Si_no_f.upf");
+    PW method{{std::make_shared<ATV::cpu::pw::UpfPseudopotential>(path.string())},
+              40.0,
+              ATV::cpu::xc::XCType::PBE,
+              {},
+              true,
+              160.0};
+    method.set_grid({48, 48, 48});
+    method.set_smearing(ATV::electronic::Smearing::fermi_dirac, 0.02);
+    method.set_extra_bands(6);
+    method.set_mixing(0.5);
+    method.set_max_iter(200);
+    method.set_convergence(1e-10);
+    method.set_k_points({{2, 2, 3}, false, true, offsets});
+    const auto& result = method.calc_forces(frame);
+    ASSERT_TRUE(result.converged);
+    EXPECT_EQ(result.n_kpts, count);
+    EXPECT_NEAR(result.energy_ha, energy, 1e-5);
+    const std::array forces{frame.span(ATV::kAtom_fx), frame.span(ATV::kAtom_fy), frame.span(ATV::kAtom_fz)};
+    for (std::size_t axis = 0; axis < force.size(); ++axis)
+    {
+        EXPECT_NEAR(forces[axis][0] * bohr / ATV::units::kHartreeInEv, force[axis], 1e-4) << axis;
+        EXPECT_NEAR(forces[axis][1] * bohr / ATV::units::kHartreeInEv, -force[axis], 1e-4) << axis;
+    }
+    const auto actual = method.calc_stress(frame);
+    for (std::size_t i = 0; i < stress.size(); ++i)
+        EXPECT_NEAR(actual[i], stress[i], 2e-3) << i;
 }
 
 /// Accepts every iterate.
@@ -123,6 +181,46 @@ TEST(PW, SetKPointsFoldsByTimeReversalWithoutChangingTheResult)
         const auto full = solve(false, spin);
         for (std::size_t i = 0; i < full.size(); ++i)
             EXPECT_NEAR(folded[i], full[i], 1e-7) << "spin " << spin << " value " << i;
+    }
+}
+
+TEST(PW, CalcForcesAndStressAtExplicitZeroOffsets)
+{
+    check_offset_derivatives(
+        {0, 0, 0}, 8, -7.822576448469448, {0.03477754181, -0.02493366262, 0.02111985696},
+        {0.04998173373, 0.03707698501, 0.02799349059, -0.05089385355, 0.06718847500, -0.02262022394});
+}
+
+TEST(PW, CalcForcesAndStressAtIndependentHalfSteps)
+{
+    check_offset_derivatives(
+        {1, 0, 1}, 6, -7.882889207127261, {0.04110495792, -0.02503083824, 0.02601786038},
+        {0.01486538175, -0.01735728639, 0.04742907984, -0.01585155836, 0.04813168817, -0.05597829018});
+}
+
+TEST(PW, CalcStressRecomputesAfterOffsetChange)
+{
+    constexpr double a = 5.43; // Å
+    auto frame = silicon_pair(a / 2, {a / 4 + 0.08, a / 4, a / 4});
+    const auto potential = std::make_shared<GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4");
+    PW method{{potential}, 8.0};
+    method.set_convergence(1e-6);
+    method.set_max_iter(40);
+    for (const int shift : {0, 1, 0})
+    {
+        const ATV::electronic::MonkhorstPack mesh{{2, 2, 3}, false, true, std::array{shift, 0, shift}};
+        PW fresh{{potential}, 8.0};
+        fresh.set_convergence(method.tol());
+        fresh.set_max_iter(method.max_iter());
+        fresh.set_k_points(mesh);
+        method.set_k_points(mesh);
+        const auto expected = fresh.calc_stress(frame);
+        const auto actual = method.calc_stress(frame);
+        ASSERT_TRUE(method.last_result().converged);
+        ASSERT_TRUE(fresh.last_result().converged);
+        EXPECT_EQ(method.last_result().n_kpts, fresh.last_result().n_kpts);
+        for (std::size_t i = 0; i < expected.size(); ++i)
+            EXPECT_NEAR(actual[i], expected[i], 1e-10) << i;
     }
 }
 

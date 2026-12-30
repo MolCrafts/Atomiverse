@@ -111,6 +111,61 @@ TEST(KPoints, SampleKpointsKeepsPointsWithZeroAndSignedWeights)
     EXPECT_THROW(sample_kpoints(KPointList{points, {-1.0, 1.0}}), std::invalid_argument);
 }
 
+TEST(KPoints, SampleKpointsFoldsIndependentHalfStepsInFirstEncounterOrder)
+{
+    // QE 7.6, K_POINTS automatic 2 2 3 0 0 0 and 2 2 3 1 0 1, nosym,
+    // noinv on/off. XML k_point in reciprocal fractions modulo G,
+    // weights divided by their spin sum. Third axis varies fastest.
+    for (const bool fold : {false, true})
+    {
+        for (const int shift : {0, 1})
+        {
+            const auto points = sample_kpoints(MonkhorstPack{{2, 2, 3}, false, fold, std::array{shift, 0, shift}});
+            const std::array z = shift ? std::array{1. / 6, .5, -1. / 6} : std::array{0., 1. / 3, -1. / 3};
+            const std::size_t nz = fold && !shift ? 2 : 3;
+            ASSERT_EQ(points.size(), fold ? (shift ? 6u : 8u) : 12u);
+            double total = 0;
+            for (std::size_t i = 0; i < points.size(); ++i)
+            {
+                const auto& p = points[i];
+                EXPECT_NEAR(p.frac[0], shift ? (i < 6 ? .25 : -.25) : (i < 2 * nz ? 0 : .5), 1e-12);
+                EXPECT_NEAR(p.frac[1], (i / nz) % 2 == 0 ? 0 : .5, 1e-12);
+                EXPECT_NEAR(p.frac[2], z[i % nz], 1e-12);
+                EXPECT_NEAR(p.weight, fold && (shift || i % nz != 0) ? 1. / 6 : 1. / 12, 1e-12);
+                total += p.weight;
+            }
+            EXPECT_NEAR(total, 1., 1e-12);
+        }
+    }
+}
+
+TEST(KPoints, SampleKpointsKeepsShiftedSingletonAtZoneBoundary)
+{
+    for (int d = 0; d < 3; ++d)
+    {
+        std::array flags{0, 0, 0};
+        flags[d] = 1;
+        const MonkhorstPack mesh{{1, 1, 1}, false, true, flags};
+        EXPECT_FALSE(mesh.is_gamma_only());
+        const auto points = sample_kpoints(mesh);
+        ASSERT_EQ(points.size(), 1u);
+        EXPECT_EQ(points.front().weight, 1.);
+        for (int axis = 0; axis < 3; ++axis)
+            EXPECT_EQ(points.front().frac[axis], axis == d ? .5 : 0.);
+    }
+}
+
+TEST(KPoints, SampleKpointsRejectsConflictingOrInvalidOffsetsAndExcessPointCounts)
+{
+    for (int flag : {-1, 2})
+    {
+        EXPECT_THROW(sample_kpoints(MonkhorstPack{{1, 2, 3}, false, true, std::array{0, flag, 0}}),
+                     std::invalid_argument);
+    }
+    EXPECT_THROW(sample_kpoints(MonkhorstPack{{1, 2, 3}, true, false, std::array{0, 0, 0}}), std::invalid_argument);
+    EXPECT_THROW(sample_kpoints(MonkhorstPack{{std::numeric_limits<int>::max(), 2, 2}}), std::invalid_argument);
+}
+
 TEST(KPoints, SampleKpointsRetainsSmallWeightBetweenCancellingTerms)
 {
     // Exact sum = 1 even when the unit term is below the accumulator spacing.

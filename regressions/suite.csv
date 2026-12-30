@@ -69,6 +69,7 @@ potentials.yukawa,force-fields/wca-yukawa
 potentials.zbl,force-fields/zbl-screened-nuclear-repulsion
 pw.cutoff,dft/plane-wave-dft
 pw.pw,dft/plane-wave-dft
+pw.pw-offsets,dft/pw-independent-half-step-mesh-offsets
 scf.basis,hartree-fock/rhf-molecular-energy
 scf.configurations,post-hf/casscf
 scf.d3,

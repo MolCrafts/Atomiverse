@@ -186,3 +186,46 @@ TEST(PwSubspace, OrthonormalizeEmptyPanelPreservesCachedProjection)
     EXPECT_EQ(orthonormalize(basis, 1, 0, 0, scratch, false, 1e-12, nullptr, {}, projected), 0);
     EXPECT_DOUBLE_EQ(projected[0].real(), 2.);
 }
+
+TEST(PwSubspace, OrthonormalizeRecoversDirectionAfterLateCancellation)
+{
+    using Complex = std::complex<ATV::AccReal>;
+    // q = (3,4,0)/5. Both new columns project to (-4,3,0)/5
+    // except for a tiny independent imaginary component of the last one.
+    // After removing the second direction only i e_z can remain.
+    std::vector<Complex> basis{.6, .8, 0, -.65, .8, 0, -.65, .8, Complex{0, 1e-9}};
+    std::vector<double> overlaps;
+    ASSERT_EQ(orthonormalize(basis, 3, 1, 3, overlaps, false, 1e-24), 3);
+    EXPECT_NEAR(std::abs(basis[6]), 0, 1e-14);
+    EXPECT_NEAR(std::abs(basis[7]), 0, 1e-14);
+    EXPECT_NEAR(std::abs(basis[8] - Complex(0, 1)), 0, 1e-14);
+}
+
+TEST(PwSubspace, OrthonormalizeRemovesComplexUpperTriangleAfterPrefixProjection)
+{
+    using Complex = std::complex<ATV::AccReal>;
+    const Complex i{0, 1};
+    // The two projected columns are 2 e₂ and i e₂ + 3i e₃.
+    // Positive diagonal QR leaves e₂ and i e₃.
+    std::vector<Complex> basis{1, 0, 0, 0, 0, 1, 0, 0, i, 1, 2, 0, 1, 0, i, 3. * i};
+    std::vector<double> overlaps(12);
+    const auto* storage = overlaps.data();
+    ASSERT_EQ(orthonormalize(basis, 4, 2, 4, overlaps), 4);
+    EXPECT_EQ(storage, overlaps.data());
+    const std::array<Complex, 16> expected{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, i};
+    for (int j = 0; j < 16; ++j)
+        EXPECT_LT(std::abs(basis[j] - expected[j]), 1e-14);
+}
+
+TEST(PwSubspace, OrthonormalizeRecoversSmallDirectionInProjectedPanel)
+{
+    using Complex = std::complex<ATV::AccReal>;
+    // Reflection swaps the last two rows. The last column differs from
+    // its predecessor by a sine mode below Gram-matrix resolution.
+    const Complex i{0, 1};
+    std::vector<Complex> basis{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1. + 1e-9 * i, 1. - 1e-9 * i};
+    std::vector<double> overlaps;
+    ASSERT_EQ(orthonormalize(basis, 4, 2, 4, overlaps, true, 1e-24), 4);
+    EXPECT_LT(std::abs(basis[14] - i / std::sqrt(2.)), 1e-14);
+    EXPECT_LT(std::abs(basis[15] + i / std::sqrt(2.)), 1e-14);
+}

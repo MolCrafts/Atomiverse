@@ -9148,6 +9148,28 @@ print(result.energy)  # [Ry]
 print(result.converged, result.iterations)
 ```
 
+### Independent k-point offsets
+
+Choose each reciprocal axis separately with the keyword-only `offsets`.
+Each flag is 0 for an unshifted axis or 1 for half a mesh spacing.
+The flags replace ordinary Monkhorst–Pack centering, so leave
+`gamma_centered=False`. To use the silicon calculation above with six
+representatives of twelve points, set the mesh before calling `calc_energy`.
+
+```python
+import atomiverse as atv
+
+pw = atv.pw.PW(potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=30)
+pw.set_k_points(atv.pw.MonkhorstPack((2, 2, 3), offsets=(1, 0, 1)))
+points, weights = pw.k_points.sample()
+assert len(points) == 6
+```
+
+`sample()` returns copies of the fractional triples in (−½, ½] and their
+normalized weights. Use `time_reversal=False` for all twelve points.
+With `offsets=(0, 0, 0)` four points map to themselves under inversion,
+so the folded mesh has eight representatives.
+
 ### Charge density cutoff
 
 ```python

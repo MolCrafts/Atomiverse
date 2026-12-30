@@ -677,3 +677,37 @@ TEST(PwSetup, CollinearOccupationsSplitsByMultiplicity)
     for (const auto& [electrons, multiplicity] : {Pair{8, 0}, Pair{8, 2}, Pair{1, 1}, Pair{1, 4}})
         EXPECT_THROW(collinear_occupations(electrons, multiplicity, "x"), std::invalid_argument);
 }
+
+TEST(PwSetup, SetupPwProblemFixedBasisKeepsOffsetsAndTransformsWavevectors)
+{
+    const std::shared_ptr<const electronic::NormConservingPotential> provider = std::make_shared<pwt::SampledNc>();
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 2;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
+    frame.box = cpu::Box::cubic(4);
+    PWSetup base;
+    PWSetup strained;
+    PWWorkspace ws;
+    PWWorkspace strained_ws;
+    setup_pw_problem(frame, std::span{&provider, 1}, 5, {{2, 2, 3}, false, true, std::array{1, 0, 1}}, base, ws);
+    // H^T k = 2π κ. Stretching x alone divides k_x by the stretch.
+    auto cell = frame.box.cell();
+    cell(0, 0) *= 1.01;
+    frame.box.set_cell(cell);
+    setup_pw_problem_fixed_basis(frame, base.strain_reference(), 5, strained, strained_ws);
+    ASSERT_EQ(strained.mesh.gv_k.size(), 6u);
+    EXPECT_EQ(strained.mesh.kg.weights, base.mesh.kg.weights);
+    for (std::size_t i = 0; i < strained.mesh.gv_k.size(); ++i)
+    {
+        const auto& a = base.mesh.gv_k[i];
+        const auto& b = strained.mesh.gv_k[i];
+        EXPECT_EQ(a.h, b.h);
+        EXPECT_EQ(a.k, b.k);
+        EXPECT_EQ(a.l, b.l);
+        for (int d = 0; d < 3; ++d)
+        {
+            EXPECT_EQ(strained.mesh.kg.kpoints[i][d], base.mesh.kg.kpoints[i][d]);
+            EXPECT_NEAR(b.kvec[d], a.kvec[d] / (d == 0 ? 1.01 : 1.), 1e-13);
+        }
+    }
+}

@@ -393,7 +393,8 @@ void bind_method(nb::module_& m, const char* name)
             "The immutable potentials shared by this method.")
         .def_prop_ro("ecut_ry", &PW::ecut_ry, "Wavefunction cutoff [Ry] fixed at construction (read-only).")
         .def("set_k_points", &PW::set_k_points, nb::arg("mesh"),
-             "Sample a MonkhorstPack mesh (default Gamma alone). Folding by time reversal leaves the energy, "
+             "Sample a MonkhorstPack mesh (default Gamma alone). Use offsets=(1, 0, 1) for half steps on "
+             "axes one and three. Folding by time reversal leaves the energy, "
              "forces and stress as they are and saves up to half the work.")
         .def_prop_ro("k_points", &PW::k_points, "The sampled mesh.")
         .def_prop_ro(
