@@ -12,7 +12,6 @@
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
-#include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/bse.h"
 #include "atomiverse/cpu/scf/internal/excited_states_result.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
@@ -282,14 +281,16 @@ BSEResult BSE<Method>::solve(int n_states, bool tda) const
                                     " outside [1, n_ov = " + std::to_string(n_ov) + "]");
     }
 
-    G0W0Result gw = G0W0<Method>{mf}.run();
+    // Avoid a second O(n^5) AO-to-MO transform. Screening reads (ia|jb)
+    // with j < b and the OO and VV bra blocks, all untouched by G0W0.
+    xt::xtensor<double, 4> eri;
+    G0W0Result gw = G0W0<Method>{mf}.spectral_(eri);
     if (!gw.converged)
         throw std::runtime_error("BSE::solve: G0W0 quasiparticle solve did not converge");
     if (static_cast<int>(gw.qp_energy_ha.size()) != n_mo)
         throw std::runtime_error("BSE::solve: QP energy dimension mismatch");
 
     const internal::IntegralView pack = mf.integral_view_();
-    const auto eri = pack.ERI.size() ? ao2mo_full(pack.ERI, C, n_mo) : ao2mo_full(pack.eri_working(), C, n_mo);
     const auto [plus, minus] = internal::singlet_blocks(eri, gw.qp_energy_ha, n_occ, tda);
     if (!tda)
     {

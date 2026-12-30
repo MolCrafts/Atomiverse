@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/scf/rhf.h"
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include <gtest/gtest.h>
@@ -45,6 +46,8 @@ TEST(BSE, SingletBlocksScreenBothExchangeTerms)
             }
         }
     }
+    // G0W0 uses the lower ket triangle of the OV bra block as scratch.
+    eri(0, 1, 1, 0) = std::numeric_limits<double>::quiet_NaN();
     const auto [plus, minus] = internal::singlet_blocks(eri, {-2., 2.}, 1, false);
     EXPECT_NEAR(plus(0, 0), 4.5, 1e-14);
     EXPECT_NEAR(minus(0, 0), 1.5, 1e-14);
