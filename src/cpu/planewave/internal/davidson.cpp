@@ -825,53 +825,29 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             if (warm && converge_trial && worst > kPoorWarmStart2)
                 break;
         }
-        // Near a stationary subspace, use one preconditioned gradient
-        // step for the trial density: Q = qr(Ψ − D⁻¹(HΨ − ΨΛ)).
-        // The Rayleigh quotients change only to second order in the
-        // residual, so keep Λ for trial occupations. This avoids applying
-        // H to a second block and diagonalizing the doubled Ritz space.
-        // A rank loss triggers the independent solve below.
-        if (warm && !converge_trial && idavid == 0 && worst <= kPoorWarmStart2 && max_iter_ > 1)
-        {
-            for (int b = 0; b < nb; ++b)
-            {
-                const auto offset_b = static_cast<std::ptrdiff_t>(b) * width;
-                auto* trial = applied_.data() + offset_b;
-                precondition(kinetic, residuals_.data() + offset_b, ws.eigenvalues[b], trial);
-                for (int ig = 0; ig < width; ++ig)
-                    trial[ig] += ws.wfc.data()[offset_b + ig];
-            }
-            if (orthonormalize(applied_, width, 0, nb, panel_.overlaps, !pairs_.empty()) == nb)
-            {
-                std::copy_n(applied_.data(), residuals_.size(), ws.wfc.data());
-                reseed = false;
-            }
-            break;
-        }
-        // A rotation within a cluster can concentrate the residual in
-        // one band. Measure progress of the whole trial subspace with
-        // ||HΨ − ΨΛ||²_F, invariant under rotations of degenerate bands.
-        // Only a predictor may stop here. Convergence still requires the
-        // worst-band test above and a sweep with independent seeds.
-        // Once the block improves, feed it back to the density mixer.
-        // This avoids another H application and a larger Ritz solve when
-        // the first correction already suffices for a trial density.
-        if (warm && !converge_trial && idavid <= 2)
+        // For a near-stationary predictor take a single block Davidson
+        // correction. The augmented space contains the old Ritz space,
+        // so each ordered Ritz value can only decrease (min-max). The
+        // residual need not decrease, especially near a crossing of
+        // virtual bands. Chasing it to convergence here would solve the
+        // wrong potential. Acceptance still requires independent seeds.
+        // For a poor start require progress in the whole residual block
+        // within two corrections before trusting the predictor.
+        if (warm && !converge_trial)
         {
             const auto block2 = std::accumulate(residual_norm2_.begin(), residual_norm2_.end(), AccReal{});
             if (idavid == 0)
             {
                 initial_block2 = block2;
             }
-            else
+            else if (initial_worst <= kPoorWarmStart2 || block2 < initial_block2)
             {
-                if (block2 < initial_block2)
-                {
-                    reseed = false;
-                    break;
-                }
-                if (idavid == 2 && initial_worst > kPoorWarmStart2)
-                    break;
+                reseed = false;
+                break;
+            }
+            else if (idavid == 2)
+            {
+                break;
             }
         }
         if (idavid == max_iter_ - 1)
