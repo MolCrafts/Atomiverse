@@ -137,7 +137,7 @@ scf.ks-hessian,cpu,,,,,PySCF,,6.39,,2026-12-27
 scf.lowdin,cpu,,,,,PySCF,,6.89,,2026-12-27
 scf.mp2-frozen-core,cpu,33 atoms,,,,PySCF,,1.89,,2026-12-27
 scf.mp2-hessian,cpu,24 atoms,,,,PySCF,,3.16,,2026-12-27
-scf.mp4,cpu,"14 waters, 42 atoms, 98 Cartesian STO-3G AOs, RHF + MP4(SDTQ)",1,AMD EPYC 9655 96-Core Processor,36.7934,PySCF 2.15.1 (RCCSD moments),43.2937,1.18,d04526af2,2026-12-30
+scf.mp4,cpu,"14 waters, 42 atoms, 98 Cartesian STO-3G AOs, RHF + MP4(SDTQ)",1,AMD EPYC 9655 96-Core Processor,44.5731,PySCF 2.15.1 (RCCSD moments),41.441,0.93,1d50b90ac,2026-12-29
 scf.mulliken,cpu,40 waters,,,,PySCF,,8.14,,2026-12-27
 scf.nevpt2,cpu,,,,,PySCF,,1.18,,2026-12-27
 scf.npa,cpu,30 waters,,,,PySCF,,4.26,,2026-12-28
