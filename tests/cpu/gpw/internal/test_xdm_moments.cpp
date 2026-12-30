@@ -37,7 +37,7 @@ struct Determinant
     ATV::cpu::linalg::RealMatrix occupied;
     std::array<std::array<double, 5>, N> atoms;
     std::array<std::array<double, 3>, N*(N + 1) / 2> coefficients;
-    double energy;
+    double energy{};
     void read(atv_test::Reference& in) { in(positions, occupied, atoms, coefficients, energy); }
 
     void expect_result(const GpwResult& r, double actual_energy) const
@@ -129,9 +129,12 @@ TEST(XdmMoments, XdmEnergyDistinguishesOptimizedAndDiagonalizedOrbitals)
           {2.580375956, 46.13789209, 962.2553075}}},
         -5.290854125295e-05};
     std::vector<internal::GpwAtom> atoms;
+    atoms.reserve(positions.size());
     for (const auto& pos : positions)
+    {
         atoms.emplace_back(pos.data(), GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
                            GthPotential(molrs::Element::H, "GTH-PBE-q1"), 1);
+    }
     const internal::GpwGeometry geometry(std::move(atoms), {edge, edge, edge}, 90, 1e-8, false,
                                          internal::GpwGridTables::none);
     const auto refs = ATV::cpu::scf::internal::xdm_neutral();
