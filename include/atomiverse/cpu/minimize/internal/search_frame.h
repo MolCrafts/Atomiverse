@@ -16,13 +16,14 @@ namespace ATV::cpu::minimizer::internal
 /// Import the Frame of a search over free coordinates, with its optional
 /// `atoms.fixed` column and `fixed_axes` block.
 inline cpu::Frame import_search_frame(const molrs::FrameRef& input, TagIndex index = {},
-                                      std::optional<std::string_view> profile = {}, bool qm_mask = false)
+                                      std::optional<std::string_view> profile = {}, bool qm_mask = false,
+                                      const cpu::internal::AtomViews& views = {})
 {
     constexpr std::array<std::string_view, 1> extra{"fixed_axes"};
     const bool axes = molrs::frame_has_block(input, "fixed_axes");
     auto frame = cpu::internal::materialize(
         input, cpu::internal::EmptyHost::reject, std::move(index), axes ? std::nullopt : profile, extra,
-        cpu::internal::FixedAtoms::import_mask, cpu::internal::SpecialList::build, qm_mask);
+        cpu::internal::FixedAtoms::import_mask, cpu::internal::SpecialList::build, qm_mask, views);
     if (!axes)
         return frame;
     if (profile && units::frame_profile(frame) != *profile)

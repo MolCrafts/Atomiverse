@@ -98,6 +98,10 @@ LJCutSoft = _cpp.PairLJCutSoft
 #: Implicit M site for local Evaluate. See PairLJCutTip4pCut for tag requirements.
 LJCutTip4pCut = _cpp.PairLJCutTip4pCut
 LJCutTip4pLong = _cpp.PairLJCutTip4pLong
+
+#: Fixed permanent point moments and LJ interactions with independent cutoffs.
+LJDipoleCut = _cpp.PairLJDipoleCut
+
 #: LJ at r − delta, with physical cutoff cutoff + delta.
 LJExpand = _cpp.PairLJExpand
 #: Uniform LJ with a cubic radial force from inner to cutoff. Energy shift defaults to off.
@@ -155,6 +159,8 @@ Colloid = _cpp.PairColloid
 E3B = _cpp.PairE3B
 #: Linear or cubic spline lookup of energy and F/r on a squared-distance grid.
 Table = _cpp.PairTable
+#: Ordered triplet grids with nearest-sample energy and six independent force coefficients.
+ThreeBodyTable = _cpp.ThreeBodyTable
 
 #: Scaled Uhlenbeck–Ford reference fluid with a strict cutoff.
 UhlenbeckFord = _cpp.PairUhlenbeckFord
@@ -163,6 +169,10 @@ UhlenbeckFord = _cpp.PairUhlenbeckFord
 #: ``cpu::PairMorse(D [energy], alpha [1/length], r0 [length], cutoff [length])``. Install a neighbor
 #: list covering the cutoff for bulk systems.
 Morse = _cpp.PairMorse
+
+#: Morse well with the tangent subtracted at each cutoff. Supply D, alpha, r0 and cutoff
+#: or a complete table of zero-based type pairs and a default cutoff.
+MorseSmoothLinear = _cpp.PairMorseSmoothLinear
 
 #: Buckingham U = A e^{−r/ρ} − C/r⁶, shifted at the cutoff —
 #: ``cpu::PairBuck(A [energy], rho [length], C [energy·length⁶],
@@ -209,11 +219,13 @@ WCA = _cpp.PairWCA
 #: then dimensionless alpha=0.5, p=1 and lambda_=1. Change it with
 #: set_lambda(value) between local MD or Evaluate runs. dU_dlambda() returns the last successful run's
 #: extensive derivative in run energy units. For p < 1, lambda_ must be < 1.
+#: With cross_only=True, only unlike atoms.group_mask labels (1 and 2)
+#: couple. Within either group interactions stay hard at all couplings.
 LJSoft = _cpp.PairLJSoft
 
 #: One-leg Beutler Coulomb. Supply cutoff and sigma_c [length], then
 #: dimensionless alpha=0.5, p=1 and lambda_=1. Requires atoms.charge.
-#: set_lambda() and dU_dlambda() follow the same rules as LJSoft.
+#: cross_only, set_lambda() and dU_dlambda() follow the same rules as LJSoft.
 CoulSoft = _cpp.PairCoulSoft
 
 #: Single-amplitude pair evaluator. See ``potentials.pair.Dpd`` for units and thermostat semantics.
@@ -246,6 +258,7 @@ __all__ = [
     "LJCutSoft",
     "LJCutTip4pCut",
     "LJCutTip4pLong",
+    "LJDipoleCut",
     "LJExpand",
     "LJPirani",
     "LJSmooth",
@@ -253,9 +266,11 @@ __all__ = [
     "LJTypeCoeff",
     "MieCut",
     "Morse",
+    "MorseSmoothLinear",
     "PimInducedDipole",
     "R4TypeCoeff",
     "Table",
+    "ThreeBodyTable",
     "UhlenbeckFord",
     "Yukawa",
 ]

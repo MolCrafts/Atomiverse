@@ -60,7 +60,7 @@ enum class DftbBoundary
 ///        DFTB3-D3(BJ) damping as the default.
 struct DftbD3
 {
-    /// @brief Sum over the images of an orthorhombic box. False treats the
+    /// @brief Sum over the images of a fully periodic cell, including triclinic cells. False treats the
     ///        atoms as an isolated cluster.
     bool periodic = false;
     /// @brief Include the Axilrod–Teller–Muto triples (s9 = 1).
@@ -121,8 +121,8 @@ struct DftbD3
 /// stress, so \(F = -\nabla E\) and
 /// \(\sigma = -(1/\Omega)\partial E/\partial\varepsilon\) hold for the total.
 /// Three-body ATM is opt-in through `DftbD3::three_body`. By default
-/// the sum covers the isolated cluster; `DftbD3::periodic` sums the images of an
-/// orthorhombic box.
+/// the sum covers the isolated cluster; `DftbD3::periodic` sums the images of a
+/// fully periodic cell. Mounted periodic D3 requires a full neighbor list.
 ///
 /// Open shell uses `charge` and `multiplicity` to set nα, nβ. Units: energy
 /// [eV], positions [Å], forces [eV/Å], stress [eV/Å³] Voigt
@@ -168,16 +168,16 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return False for +U, whose cell derivative is not implemented.
     bool provides_system_stress() const override;
 
-    /// @brief Only periodic 3ob consumes the full image list.
+    /// @brief Periodic 3ob and periodic D3 share one full image list.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
-        return sk_set_ == DftbSkSet::ThreeOb && boundary_ == DftbBoundary::lattice ? this : nullptr;
+        return neighbor_cutoff() > 0 ? this : nullptr;
     }
-    /// @return Required range of periodic 3ob interactions [Å].
+    /// @return Maximum range of periodic 3ob and D3 interactions [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
     /// @return Both orientations of each image bond.
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
-    /// @return Image coordinates and stable identity for periodic 3ob.
+    /// @return Image coordinates, plus stable identity for periodic 3ob.
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
 
     /// @brief SCC-DFTB2.
@@ -539,8 +539,7 @@ class DFTB2 : public cpu::Semiempirical,
     }
     void prepare_neighbor_cell(const Frame& frame) const override;
     /// Solves @p frame, which is in the electronic unit profile. A cluster is made whole meanwhile.
-    void compute(Frame& frame, bool forces, bool stress, bool history_step, Runtime* host,
-                 const LaunchContext* launch_ctx = nullptr);
+    void compute(Frame& frame, bool forces, bool stress, bool history_step, const LaunchContext* mounted);
     void publish(Frame& frame, bool forces, bool stress, bool accumulate) const;
     void accept_units(const Frame& frame);
     [[nodiscard]] bool has_hubbard_u() const;
