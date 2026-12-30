@@ -9,7 +9,6 @@
 #include <cmath>
 #include <tuple>
 #include <type_traits>
-#include <xtensor-blas/xlinalg.hpp>
 
 namespace ATV::cpu::scf
 {
@@ -46,21 +45,9 @@ class Advance final : public Component
     void launch(const LaunchContext& /*ctx*/) override
     {
         if (impulse_.frozen)
-        {
-            for (auto& spin : rt_.channels)
-            {
-                for (std::size_t j = 0; j < spin.q.shape()[1]; ++j)
-                {
-                    for (std::size_t i = 0; i < spin.q.shape()[0]; ++i)
-                        spin.q(i, j) *= spin.h(i, i);
-                }
-                spin.density(spin.q);
-            }
-        }
+            rt_.advance_frozen();
         else
-        {
             rt_.midpoint(impulse_.dt);
-        }
     }
 };
 
@@ -68,18 +55,18 @@ class Observe final : public Component
 {
     internal::RTPropagator& rt_;
     const internal::IntegralView& ints_;
-    std::array<double, 3> nuclear_{};
+    const internal::RTDipoles& dipoles_;
     ATV::scf::RTTrajectory& trace_;
     std::size_t index_ = 0;
 
   public:
     Observe(internal::RTPropagator& rt, const internal::IntegralView& ints, ATV::scf::RTTrajectory& trace,
-            const std::array<double, 3>& nuclear)
-        : rt_(rt), ints_(ints), nuclear_(nuclear), trace_(trace)
+            const internal::RTDipoles& dipoles)
+        : rt_(rt), ints_(ints), dipoles_(dipoles), trace_(trace)
     {
     }
     [[nodiscard]] std::string name() const override { return "rt_tdhf_observe"; }
-    void record() { rt_.sample(trace_.samples[index_++], ints_.S, nuclear_); }
+    void record() { rt_.sample(trace_.samples[index_++], ints_.S, dipoles_.position, dipoles_.nuclear); }
     void launch(const LaunchContext& /*ctx*/) override { record(); }
 };
 
@@ -164,7 +151,6 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const
     };
     const auto [ints, determinant, cache, budget] = std::visit(prepare, reference_);
     const auto& det = *determinant;
-    using Spin = SlaterDeterminant::Spin;
     require_aufbau(ints, det);
 
     const double cart = ints.n_ao_cart();
@@ -185,33 +171,9 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const
         eri = ints.eri_working();
     internal::RTPropagator rt(det, ints.Hcore, ints.ERI.size() ? ints.ERI : eri, impulse_.frozen ? nullptr : cache);
     const internal::RTDipoles dipoles(ints.atoms, ints.shells, ints.c2s);
-    for (std::size_t a = 0; a < rt.channels.size(); ++a)
-    {
-        auto& spin = rt.channels[a];
-        const auto& c = det.coefficients(a == 0 ? Spin::alpha : Spin::beta);
-        spin.h.fill(0.);
-        for (int axis = 0; axis < 3; ++axis)
-        {
-            const RealMatrix temp = xt::linalg::dot(dipoles.position[axis], c);
-            spin.position[axis] = xt::linalg::dot(xt::transpose(c), temp);
-            spin.h += impulse_.kick[axis] * spin.position[axis];
-        }
-    }
-    Observe observe(rt, ints, trace, dipoles.nuclear);
+    Observe observe(rt, ints, trace, dipoles);
     observe.record();
-    for (std::size_t a = 0; a < rt.channels.size(); ++a)
-    {
-        auto& spin = rt.channels[a];
-        spin.action(spin.h, 1., spin.q);
-        spin.density(spin.q);
-        if (impulse_.frozen)
-        {
-            const auto& eps = det.orbital_energies(a == 0 ? Spin::alpha : Spin::beta);
-            spin.h.fill(0.);
-            for (std::size_t i = 0; i < eps.size(); ++i)
-                spin.h(i, i) = std::polar(1., -eps(i) * impulse_.dt);
-        }
-    }
+    rt.impulse(dipoles.position, impulse_);
     observe.record();
     Advance advance(rt, impulse_);
     Propagation{}.run(frame, advance, observe, snapshots.steps);
