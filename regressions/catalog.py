@@ -339,6 +339,29 @@ def _solvation_windows(frame, want):
         frame["atoms"] = result["atoms"]
 
 
+def _martini3_beads():
+    system = charged_chain()
+    return replace(
+        system,
+        xyz=(system.xyz * 2.8 - 1.0) % 32,
+        cell=np.eye(3) * 32,
+        topology={key: system.topology[key] for key in ("bonds", "angles")},
+    )
+
+
+def _martini3(frame, want):
+    model = atv.forcefield.compile_martini3(
+        frame, pairs={(0, 0): (0.47, 3.39)}, bonds={1: (0.47, 3800)}, angles={1: (139.1, 31.2)}, units="metal"
+    )
+    driver = atv.Evaluate(units=model.units)
+    driver.set_neighbor(atv.neighbor.NeighborList(model.cutoff, 2.75))
+    for term in model.evaluators:
+        driver.set_evaluator(term)
+    driver.run(model.frame)
+    frame.meta["energy"] = model.frame.meta["energy"]
+    frame["atoms"] = model.frame["atoms"]
+
+
 def _mbar_reduced(frame, want):
     frame.meta["trajectory_id"] = "chain"
     source, target = (
@@ -2681,6 +2704,7 @@ METHODS = [
         np.full(3, 6), np.array([[3., 5., 6.], [16.5, 7., 9.], [30., 8., 10.]]),
         cell=np.diag([72., 80., 96.]), units="metal", topology={"bonds": np.array([[0, 1], [1, 2]])},
     ), classical(18., lambda: atv.potentials.bond.NanotubeStretch([(32., 14.), (10, 10, 14.)])), _CRYSTAL, _PAIRS),
+    Method("martini3", _martini3_beads, _martini3, frozenset({FORCE, SYMMETRY}), _PAIRS),
     Method("molecule", charged_chain, classical(
         12.0,
         lambda: atv.potentials.pair.LJCut(0.005, 3.3, 12.0, s12=0, s13=0, s14=0.5),

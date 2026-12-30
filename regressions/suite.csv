@@ -371,3 +371,4 @@ semiempirical.stda-xtb,excited-states/stda-stddft-stda-xtb
 potentials.bond-fene-nm,force-fields/generalized-fene-bond-fene-nm
 semiempirical.dftb0-3ob,semiempirical/dftb0
 scf.rt-tdhf-uhf,excited-states/real-time-tdhf-uhf
+potentials.martini3,force-fields/martini-ibi

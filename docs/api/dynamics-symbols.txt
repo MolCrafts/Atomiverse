@@ -184,6 +184,7 @@
 ::: ATV::cpu::PairLJSmooth
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::PairLocalDensity
+::: ATV::cpu::PairMartini3
 ::: ATV::cpu::PairMieCut
 ::: ATV::cpu::PairMorseSmoothLinear
 ::: ATV::cpu::PairSDK

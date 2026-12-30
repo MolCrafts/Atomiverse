@@ -864,6 +864,9 @@ void bind_pairs(nb::module_& m)
         .def_prop_ro("special", &Cubic::special, "Weights for 1-2, 1-3 and 1-4 neighbors.")
         .def_prop_ro("cutoff", &Cubic::pair_cutoff, "Largest interaction radius in run length units.");
 
+    nb::class_<cpu::PairMartini3, cpu::Component>(m, "_PairMartini3")
+        .def(nb::init<std::vector<LJTypeCoeff>, double, double, double>());
+
     using CutSoft = cpu::PairLJCutSoft;
     nb::class_<CutSoft, cpu::Component>(
         m, "PairLJCutSoft",
