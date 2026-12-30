@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/gfn1.h
-/// @brief GFN1-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O).
+/// @brief GFN1-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O/P/S).
 #pragma once
 
 #include <memory>
@@ -15,7 +15,7 @@
 namespace ATV::cpu::semiempirical
 {
 
-/// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces for H/C/N/O.
+/// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces for H/C/N/O/P/S.
 ///
 /// First-generation Grimme extended tight-binding (Grimme, Bannwarth,
 /// Shushkov, *J. Chem. Theory Comput.* **13**, 1989 (2017), DOI
@@ -23,7 +23,8 @@ namespace ATV::cpu::semiempirical
 /// shell-resolved Klopman–Ohno SCC, on-site third-order \(\Gamma q^3\),
 /// exponential pair repulsion, and D3(BJ) dispersion with the GFN1 damping
 /// set. Hydrogen is double-ζ (1s+2s, 2s orthogonalized). Static tables in
-/// `basis_data/gfn1_tables.h` cover Z = 1, 6, 7, 8 only.
+/// `basis_data/gfn1_tables.h` cover Z = 1, 6, 7, 8, 15, 16.
+/// P and S each contribute nine orbitals (3s, 3p and five real 3d).
 ///
 /// Closed-form \(F=-\nabla A\) (Hellmann–Feynman + Pulay, CN/shell-poly
 /// chains, \(\partial\gamma/\partial R\), pair repulsion, D3). Shared orbitals

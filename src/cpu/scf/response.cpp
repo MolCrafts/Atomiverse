@@ -4,6 +4,7 @@
 ///        `RHF`; the algebra is unchanged.
 
 #include "atomiverse/cpu/scf/response.h"
+#include "internal/derivative_basis.h"
 
 #include <algorithm>
 #include <cmath>
@@ -97,12 +98,15 @@ vib::HessianResult Hessian<Method>::run(Frame& frame, const SCFInitialGuess* gue
 
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
-    // Shared guard: non-convergence, spherical-harmonic pack, ECP pack.
+    // Shared guard: non-convergence and ECP packs.
     check_hessian_preconditions("Hessian::run", mf.converged(), mf.stop_reason(), pack);
 
     // Dense working-dimension ERI (stability() precedent): reuse the
     // materialized tensor when the run kept one, else rebuild.
-    const xt::xtensor<double, 4> eri = (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
+    xt::xtensor<double, 4> working;
+    if (!pack.ERI.size())
+        working = pack.eri_working();
+    const auto& eri = pack.ERI.size() ? pack.ERI : working;
 
     // The shared kernel throws std::invalid_argument when
     // n_virt = 0 (no occ→virt response exists, e.g. He/STO-3G).
@@ -111,7 +115,7 @@ vib::HessianResult Hessian<Method>::run(Frame& frame, const SCFInitialGuess* gue
     // Skeleton first derivatives: dS plus the derivative Fock
     // F^{(x)} = dT + dV + G^{(x)}[P].
     const IntegralDerivPack dpack{pack};
-    const RealMatrix P = det.density_total();
+    const xt::xtensor<double, 2> P = det.density_total();
     xt::xtensor<double, 4> dF = dpack.dT + dpack.dV;
     accumulate_two_electron_fock_derivative(dF, pack, P);
 
@@ -128,40 +132,40 @@ vib::HessianResult Hessian<Method>::run(Frame& frame, const SCFInitialGuess* gue
     // Reuses the CPHF density response ∂P/∂x (solved above); the dipole-
     // integral derivative ∂⟨μ|r_a|ν⟩/∂R is central-differenced (the dipole
     // matrix is a cheap 1e block — same semi-numerical pattern as the ECP
-    // gradient). Cartesian-only, matching the analytic Hessian's own scope.
-    // ponytail: FD of the dipole 1e block; analytic ∂⟨μ|r|ν⟩/∂R only if hot.
+    // gradient). Contract in Cartesian space using the dual density map.
     xt::xtensor<double, 2> apt = xt::zeros<double>({3 * natm, 3});
     {
-        const int n = pack.n_basis;
+        const int n = pack.n_ao_cart();
+        xt::xtensor<double, 2> pc;
+        const auto& density = internal::cartesian_density(pack, P, pc);
         const double origin[3] = {0.0, 0.0, 0.0}; // origin-free for neutral dμ/dR
         const MultipoleIntegrals mp0{pack.shells.data(), n, origin};
         const double h = 1e-4; // Bohr
         for (int A = 0; A < natm; ++A)
         {
-            const double* ap = pack.atoms[A].pos;
-            const auto on_A = [&](const double* c) { return c[0] == ap[0] && c[1] == ap[1] && c[2] == ap[2]; };
             for (int j = 0; j < 3; ++j)
             {
                 const int x = 3 * A + j;
-                const RealMatrix dP = cphf.density_response(x);
+                const xt::xtensor<double, 2> dP = cphf.density_response(x);
                 std::vector<native::Shell> shp = pack.shells;
                 std::vector<native::Shell> shm = pack.shells;
-                for (auto& s : shp)
+                xt::xtensor<double, 2> dpc;
+                const auto& response = internal::cartesian_density(pack, dP, dpc);
+                for (int k = 0; k < n; ++k)
                 {
-                    if (on_A(s.center))
-                        s.center[j] += h;
-                }
-                for (auto& s : shm)
-                {
-                    if (on_A(s.center))
-                        s.center[j] -= h;
+                    if (pack.shell_atom[k] == A)
+                    {
+                        shp[k].center[j] += h;
+                        shm[k].center[j] -= h;
+                    }
                 }
                 const MultipoleIntegrals mpp{shp.data(), n, origin};
                 const MultipoleIntegrals mpm{shm.data(), n, origin};
                 for (int a = 0; a < 3; ++a)
                 {
                     const xt::xtensor<double, 2> dr = (mpp.dipole(a) - mpm.dipole(a)) / (2.0 * h);
-                    apt(x, a) = -xt::sum(dP * mp0.dipole(a))() - xt::sum(P * dr)() + (a == j ? pack.atoms[A].Z : 0.0);
+                    apt(x, a) = -xt::sum(response * mp0.dipole(a))() - xt::sum(density * dr)() +
+                                (a == j ? pack.atoms[A].Z : 0.0);
                 }
             }
         }
@@ -187,7 +191,10 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const
 
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
-    const xt::xtensor<double, 4> eri = (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
+    xt::xtensor<double, 4> working;
+    if (!pack.ERI.size())
+        working = pack.eri_working();
+    const auto& eri = pack.ERI.size() ? pack.ERI : working;
 
     // Singlet (A+B) — throws std::invalid_argument when n_virt = 0.
     const internal::OrbitalHessian oh{det, eri};
@@ -448,7 +455,10 @@ vib::HessianResult Hessian<UHF>::run(Frame& frame, const SCFInitialGuess* guess)
     const internal::IntegralView pack = mf.integral_view_();
     check_hessian_preconditions("Hessian::run", mf.converged(), mf.stop_reason(), pack);
 
-    const xt::xtensor<double, 4> eri = (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
+    xt::xtensor<double, 4> working;
+    if (!pack.ERI.size())
+        working = pack.eri_working();
+    const auto& eri = pack.ERI.size() ? pack.ERI : working;
 
     using Spin = SlaterDeterminant::Spin;
     const RealMatrix Pa = det.density(Spin::alpha);

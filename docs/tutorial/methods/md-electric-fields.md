@@ -546,8 +546,8 @@ print(bo.total_charge(0), bo.neutrality_residual)  # both zero to roundoff
   fresh driver and solver for a different field.
 - The zero-step example keeps the electrode geometry and box fixed. The
   solver caches the Gaussian matrix and uses minimum-image distances
-  with no extra image sums. The [open-z slab solver](md-constant-potential.md)
-  rejects a nonzero field.
+  with no extra image sums. The [open-z slab solver](md-constant-potential.md#normal-electric-field)
+  accepts a field along z and uses unwrapped heights.
 - The example isolates the applied energy and force. It omits Gaussian
   self and interaction energies and the ion–electrode forces. Using
   `FixEfield(0, 0, 0)` leaves the induced charges intact and removes the

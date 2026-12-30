@@ -13,6 +13,7 @@
 
 #ifdef ATV_HAS_MD
 #include "atomiverse/cpu/dynamics/barostat.h"
+#include "atomiverse/cpu/dynamics/brownian.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_efield.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
@@ -462,6 +463,10 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64
                     throw_kspace_not_built();
 #endif
                 }
+                else if constexpr (std::is_same_v<P, BrownianParams>)
+                {
+                    bind(cpu::md::Brownian{p.dt, p.D, p.temperature, p.seed});
+                }
                 else if constexpr (std::is_same_v<P, VelocityVerletParams>)
                 {
                     bind(cpu::md::VelocityVerlet{p.dt});
@@ -651,6 +656,10 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64
 #else
                 throw_kspace_not_built();
 #endif
+            }
+            else if constexpr (std::is_same_v<P, BrownianParams>)
+            {
+                driver.set_integrator(cpu::md::Brownian{p.dt, p.D, p.temperature, p.seed});
             }
             else if constexpr (std::is_same_v<P, VelocityVerletParams>)
             {

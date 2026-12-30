@@ -8,7 +8,9 @@ Select the device on the driver, for example
 ``atv.Evaluate(device="cuda", units="lj")`` or
 ``atv.md.MD(device="cuda", units="lj", dt=1e-5)``. The same parameters can
 be shared across drivers. Keep the mesh and atom types fixed in a
-periodic orthorhombic box. See the Python guide for a two-type example.
+fully periodic cell. During shear or dilation, every perpendicular distance
+between opposite faces must stay above twice the cutoff. See the Python
+guide for a tilted two-type example.
 
 ``EwaldGroupGroup(alpha, cutoff, accuracy=1e-5, *, boundary=True, screening="exact")``
 measures the 3D periodic interaction of atoms.group_mask bits 1 and 2.
@@ -52,7 +54,13 @@ boundary between them falls:
     Reciprocal space — the direct Ewald k-space sum (``cpu::KSpaceEwald``)
     with a spherical cutoff set by
     ``accuracy``, conducting boundary. O(N·k) and FFT-free, so it is part
-    of every build; it is also the reciprocal half that supplies the
+    of every build. For an orthorhombic box periodic only in x and y,
+    use ``slab_factor=3.0`` with local Evaluate or MD. A finite factor above
+    one pads the reciprocal z period and adds the charged slab correction.
+    The neighbor list uses the original box. The read-only ``slab_factor``
+    defaults to ``None``. Call ``set_slab_factor(None)`` to restore fully
+    periodic 3D for future registrations. Drivers copy the settings when
+    you register the evaluator. Only the 3D sum supplies the
     second derivatives the configurational temperature and thermostat need
     (``ConfigurationalTemperature``, ``GearPC`` with
     ``ConfigurationalThermostat``). ``KSpaceEwald.recommend_alpha(cutoff,
@@ -124,7 +132,7 @@ require_domain(__name__, "potentials")
 CoulLong = _cpp.CoulLong
 
 #: Direct reciprocal Ewald half —
-#: ``cpu::KSpaceEwald(alpha [1/Å], accuracy = 1e-5)``. Not carried by the MPI
+#: ``KSpaceEwald(alpha, accuracy=1e-5, *, slab_factor=None)``. Not carried by the MPI
 #: task wire.
 KSpaceEwald = _cpp.KSpaceEwald
 EwaldGroupGroup = _cpp.EwaldGroupGroup
@@ -145,7 +153,7 @@ def Ewald2D(alpha: float, cutoff: float, accuracy: float = 1e-16, *, device: str
 
 
 __all__ = ["CoulLong", "Ewald2D", "EwaldGroupGroup", "KSpaceEwald", "PeriodicFMM"]
-_KSPACE_EXPORTS = ("KSpacePME", "KSpacePPPM", "KSpacePPPMTip4p", "LJMix", "LJPart", "PairLJPME")
+_KSPACE_EXPORTS = ("KSpacePME", "KSpacePPPM", "KSpacePPPMTip4p", "LJMix", "LJPart", "MultilevelSummation", "PairLJPME")
 
 if has_domain("kspace"):
     #: Reciprocal-space Ewald/PME half —
@@ -163,6 +171,7 @@ if has_domain("kspace"):
     #: ``charge_threshold`` limits mesh assignment.
     KSpacePPPM = _cpp.KSpacePPPM
     KSpacePPPMTip4p = _cpp.KSpacePPPMTip4p
+    MultilevelSummation = _cpp.MultilevelSummation
     LJMix = _cpp.LJMix
     LJPart = _cpp.LJPart
     PairLJPME = _cpp.PairLJPME
