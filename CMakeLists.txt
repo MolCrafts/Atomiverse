@@ -2095,6 +2095,10 @@ if(ATV_BUILD_TESTS OR (ATV_BUILD_BENCHMARKS AND ATV_BUILD_MD AND ATV_BUILD_IO))
         SYSTEM
     )
     FetchContent_MakeAvailable(googletest)
+    # Its own sources get the options of this directory, and a newer compiler warns about them.
+    foreach(target IN ITEMS gtest gtest_main gmock gmock_main)
+        target_compile_options(${target} PRIVATE "$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-error>")
+    endforeach()
 endif()
 
 if(ATV_BUILD_TESTS OR ATV_BUILD_BENCHMARKS)
