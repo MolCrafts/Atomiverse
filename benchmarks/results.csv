@@ -132,7 +132,7 @@ scf.hf-ecp,cpu,12 atoms,,,,PySCF 2.15.1,,1.40,,2026-12-27
 scf.hf-level-shift,cpu,30 atoms,,,,PySCF,,1.13,,2026-12-27
 scf.hf-stability,cpu,32 waters,,,,PySCF,,4.12,,2026-12-27
 scf.hf-x2c,cpu,"16, 32 atoms",8,,,PySCF 11.918,,1.63,,2026-12-27
-scf.hf-x2c-hessian,cpu,"5 HCl, 10 atoms, 75 Cartesian 6-31G AOs, contracted X2C-1e",1,AMD EPYC 9655 96-Core Processor,28.6643,PySCF 2.15.1,73.0217,2.55,b03f33ef4,2026-12-30
+scf.hf-x2c-hessian,cpu,"5 HCl, 10 atoms, 75 Cartesian 6-31G AOs, contracted X2C-1e",1,AMD EPYC 9655 96-Core Processor,18.2088,PySCF 2.15.1,57.9975,3.19,06e30da30,2026-12-30
 scf.ip-adc2,cpu,126 orbitals,,,,PySCF 2.15.1,,1.24,,2026-12-27
 scf.ks-hessian,cpu,,,,,PySCF,,6.39,,2026-12-27
 scf.lowdin,cpu,,,,,PySCF,,6.89,,2026-12-27
