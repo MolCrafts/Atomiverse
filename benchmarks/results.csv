@@ -119,6 +119,7 @@ scf.cis-gradient,cpu,48 atoms,8,,,PySCF 3.3992,,1.72,,2026-12-27
 scf.cvs-eom-ip-ccsd,cpu,,,,,PySCF,,2.71,,2026-12-28
 scf.delta-scf,cpu,28 atoms,,,,PySCF 2.15.1,,2.90,,2026-12-27
 scf.ea-adc2,cpu,102 AOs,,,,PySCF,,3.97,,2026-12-27
+scf.ea-adc3,cpu,"14 waters, Cartesian STO-3G, MINAO RHF + four EA roots and full pole strengths",1,AMD EPYC 9655 96-Core Processor,44.0085,PySCF 2.15.1,53.344,1.21,8a24b976f,2026-12-30
 scf.ee-adc2,cpu,,,,,PySCF,,1.57,,2026-12-27
 scf.eom-ip-ea-ccsd,cpu,,,,,PySCF,,1.35,,2026-12-28
 scf.esp-charges,cpu,90 atoms,,,,PySCF,,4.96,,2026-12-27

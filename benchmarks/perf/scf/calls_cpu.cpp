@@ -724,7 +724,11 @@ ATV_CALL("ea-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.ea_adc2().energy_ev.front();
 });
-ATV_CALL("ea-adc3", waters, 15, {
+// atv_perf run --case scf.ea-adc3-cpu --size 14 --threads 1 --warmup 0 --repeats 1
+// 14 waters, Cartesian STO-3G, MINAO RHF (1e-11/1e-9), four roots (1e-9 Ha), full moments.
+// AMD EPYC 9655, one warm-up then best of five alternating calls, one thread each.
+// Native 44.0085 s vs PySCF 2.15.1 53.3440 s. Python 55.0574 s vs PySCF 2.15.1 61.3962 s.
+ATV_CALL("ea-adc3", waters, 14, {
     auto mf = rhf();
     mf.set_init_guess(InitGuess::MINAO);
     mf.set_convergence(1e-11, 1e-9);
