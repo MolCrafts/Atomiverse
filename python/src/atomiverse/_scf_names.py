@@ -79,6 +79,7 @@ MP4 = _cpp.MP4
 MP4Result = _cpp.MP4Result
 NEVPT2 = _cpp.NEVPT2
 NEVPT2Result = _cpp.NEVPT2Result
+OrbitalProjection = _cpp.OrbitalProjection
 QDNEVPT2 = _cpp.QDNEVPT2
 QDNEVPT2Result = _cpp.QDNEVPT2Result
 NuclearSiteEvaluator = _cpp.NuclearSiteEvaluator

@@ -939,6 +939,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/ecp_integrals.cpp
             src/cpu/scf/internal/f12_integrals.cpp
             src/cpu/scf/native_integrals.cpp
+            src/cpu/scf/orbital_projection.cpp
             src/cpu/scf/rys_roots.cpp
             src/cpu/scf/rys_roots_iterative.cpp
             src/cpu/scf/rys_eri.cpp

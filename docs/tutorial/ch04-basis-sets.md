@@ -363,6 +363,77 @@ stale pack. That rebuild-from-Frame contract is the same one the dynamics
 and optimization chapters rely on when the method is bound at a `force`
 phase.
 
+## Projecting occupied orbitals onto another basis
+
+To express orbitals at a new geometry or in a different basis, supply two
+molecular Frames in the same laboratory axes. Each Frame supplies its own
+length units (Å for `electronic`), atomic numbers and atom order. The centers
+can differ in number. As in molecular SCF, each Frame's image flags
+(`ix`, `iy`, `iz`) unwrap its centers without changing the input.
+There is no alignment, atom matching or periodic sum.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+
+def water(xyz):
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+    atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+    for axis, column in zip("xyz", np.array(xyz, dtype=float).T, strict=True):
+        atoms.insert(axis, column.copy())
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(20.0)
+    return frame
+
+
+a = water([[0, 0, 0], [0.9572, 0, 0], [-0.239, 0.927, 0]])
+b = water([[0.012, -0.018, 0.033], [0.973, 0.031, -0.022], [-0.211, 0.946, 0.059]])
+mf = atv.scf.RHF("6-31G", tol=1e-11, max_iter=200)
+mf.set_convergence(1e-11, residual=1e-8)
+mf.calc_energy(a)
+c = mf.occupied_coefficients()
+transfer = atv.scf.OrbitalProjection("6-31G", "def2-SVP")
+t = transfer.cross_overlap(a, b)
+y, target_rank, projected_rank = transfer.project(a, b, c)
+assert t.shape == (24, 13) and y.shape == (24, 5)
+assert (target_rank, projected_rank) == (24, 5)
+```
+
+For source functions \(A\) and target functions \(B\), `cross_overlap` gives
+\(T=\langle B|A\rangle\) with **target rows and source columns**. Each side
+uses its own basis convention, including raw Cartesian contractions for
+6-31G and normalized real spherical functions for def2-SVP. The overlaps
+and coefficient matrices are dimensionless.
+
+`project` minimizes \(\|AC-BY\|^2\) in the retained target space.
+For \(S=\langle B|B\rangle\), the normal equations are \(SY=TC\).
+Only eigenvalues strictly greater than `threshold` (default `1e-6`) count
+toward `target_rank`. With retained eigenpairs \((V,\Lambda)\), the
+minimum-norm solution is \(Y=X(X^T TC)\), where \(X=V\Lambda^{-1/2}\).
+An empty retained basis raises an error. The result keeps every input
+column, without renormalization or another SCF calculation.
+
+`projected_rank` counts eigenvalues of \(Y^T S Y\) above
+\(\epsilon_{64}\max(\text{target_rank},k)\lambda_{\max}\), where \(k\)
+is the number of columns and \(\lambda_{\max}\) is the largest Gram
+eigenvalue. A zero block has rank zero. Check this rank before treating
+the columns as independent orbitals.
+
+After a converged molecular solve, `occupied_coefficients()` copies the
+columns with per-spin occupation above one half. RHF returns one matrix.
+UHF returns an alpha/beta pair, including an empty channel when applicable,
+and converts normalized STO-3G orbitals to the raw contraction convention.
+Pass the pair directly to `project` for a list of two result triples.
+Both blocks share the same metric factorization. For a ghost center,
+call `mf.set_ghost_atoms([1])` before the RHF or UHF solve to keep the
+second atom's basis functions while excluding its charge and electrons.
+Keep its original atomic number in the Frame for projection.
+
 ## Cartesian and spherical shells
 
 A d shell can be written in two angular bases. **Cartesian** functions use all

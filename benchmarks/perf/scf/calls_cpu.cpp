@@ -20,6 +20,8 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
+#include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/io/xnpy.hpp>
 
 #include "acene.h"
 #include "atomiverse/core/unit_constants.h"
@@ -40,6 +42,7 @@
 #include "atomiverse/cpu/scf/tkatchenko_scheffler.h"
 #include "atomiverse/cpu/scf/uhf.h"
 #include "pentadienyl.h"
+#include "polyglycine.h"
 #include "uhf_tda.h"
 #include "water_chain.h"
 
@@ -595,6 +598,60 @@ ATV_PERF_CASE(
 }
 
 // Hartree-Fock and its options
+// atv_perf run --case scf.ao-cross-overlap-cpu --size 128 --threads 1 --warmup 0 --repeats 1 --param occupied=C.npy
+// H-(Gly)128-OH, 899 atoms, 5389 to 9112 AOs. Both programs use the same 1925 occupied
+// 6-31G RHF columns (energy tolerance 1e-11 Ha, residual 1e-8 Ha). Omit occupied and pass
+// --artifacts DIR to solve once and save occupied.npy for replay and projected.npy for comparison.
+// One warm-up pair then five alternating pairs with PySCF 2.15.1 project_mo_nr2nr.
+// AMD EPYC 9655, one thread each, best times 11.9991 s here and 71.0011 s for PySCF.
+ATV_PERF_CASE(s, {"scf.ao-cross-overlap-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Project occupied polyglycine RHF orbitals from 6-31G to distorted def2-SVP",
+                  {"default"}})
+{
+    const int residues = s.size(128);
+    auto [source, target] = polyglycine::chain(residues);
+    const OrbitalProjection transfer(BasisSet::Pople631G, BasisSet::Def2SVP);
+    RealMatrix occupied;
+    const auto path = s.param("occupied", "");
+    if (path.empty())
+    {
+        auto hf = rhf(transfer.source_basis());
+        hf.set_convergence(1e-11, 1e-8);
+        const auto reference = solved(std::move(hf), source);
+        occupied = cpu::scf::internal::gather_occupied_columns(reference.determinant(), SlaterDeterminant::Spin::alpha);
+    }
+    else
+    {
+        const auto columns = xt::load_npy<double>(path);
+        if (columns.dimension() != 2)
+            throw UsageError("Expected a matrix of occupied RHF orbitals");
+        occupied = columns;
+    }
+    const OrbitalProjection square(transfer.source_basis(), transfer.source_basis());
+    const int count = 15 * residues + 5;
+    if (occupied.shape(1) != static_cast<size_t>(count))
+        throw UsageError("Expected all occupied neutral RHF orbitals");
+    {
+        using xt::linalg::dot;
+        const auto metric = square.cross_overlap(source, source);
+        if (occupied.shape(0) != metric.shape(0))
+            throw UsageError("Expected one row per source AO");
+        const auto gram = dot(xt::transpose(occupied), dot(metric, occupied));
+        s.check_invariant("orthonormality", xt::amax(xt::abs(gram - xt::eye<double>(count)))(), 1e-9, "1",
+                          "C^T S C = I");
+    }
+    OrbitalProjection::Result result{};
+    const auto run = [&] { result = transfer.project(source, target, occupied); };
+    s.warmup(run);
+    s.measure(1, "call", run);
+    polyglycine::check(s, transfer, source, target, occupied, result);
+    if (path.empty())
+        s.artifact("occupied.npy", [&](std::ostream& out) { out << xt::dump_npy(occupied); });
+    s.artifact("projected.npy", [&](std::ostream& out) { out << xt::dump_npy(result.coefficients); });
+}
+
 ATV_CALL("hf-damping", waters, 16, {
     auto hf = rhf();
     hf.set_damping(0.2);
