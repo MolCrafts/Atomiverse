@@ -80,27 +80,18 @@ class Roadmap extends HTMLElement {
   }
 
   draw() {
-    const { chapters, symbol } = this.data;
-    const step = 17;
-    const turn = (2 * Math.PI) / chapters.length;
+    const { chapters, symbol, box } = this.data;
     this.dots = [];
     this.names = [];
-    const map = make("svg", { viewBox: "-400 -350 800 700", role: "img", "aria-label": "One petal per chapter, one dot per capability" });
+    const map = make("svg", { viewBox: box.join(" "), role: "img", "aria-label": "One petal per chapter, one dot per capability" });
     chapters.forEach((chapter, i) => {
-      const middle = turn * i - Math.PI / 2;
-      let radius = Math.max(100, 8 * chapters.length);
-      for (let from = 0; from < chapter.items.length; radius += step) {
-        const ring = chapter.items.slice(from, from + Math.floor((radius * (turn - Math.PI / 30)) / step) + 1);
-        ring.forEach((item, j) => {
-          const angle = middle + ((j - (ring.length - 1) / 2) * step) / radius;
-          const node = make("circle", { cx: radius * Math.cos(angle), cy: radius * Math.sin(angle), r: 6, class: `l${item.level}`, onpointerenter: () => this.tell(item), onpointerleave: () => this.tell(), onclick: () => this.set({ chosen: i }) });
-          this.dots.push([node, item]);
-          map.append(node);
-        });
-        from += ring.length;
+      for (const item of chapter.items) {
+        const node = make("circle", { cx: item.at[0], cy: item.at[1], r: 6, class: `l${item.level}`, onpointerenter: () => this.tell(item), onpointerleave: () => this.tell(), onclick: () => this.set({ chosen: i }) });
+        this.dots.push([node, item]);
+        map.append(node);
       }
-      const [x, y] = [Math.cos(middle), Math.sin(middle)];
-      const name = make("text", { x: (radius + 6) * x, y: (radius + 6) * y + (y > 0.5 ? 14 : y < -0.5 ? -4 : 5), "text-anchor": x > 0.2 ? "start" : x < -0.2 ? "end" : "middle" }, chapter.name);
+      const [x, y, anchor] = chapter.label;
+      const name = make("text", { x, y, "text-anchor": anchor }, chapter.name);
       this.names.push(name);
       map.append(name);
     });
