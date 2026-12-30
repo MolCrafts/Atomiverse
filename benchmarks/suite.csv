@@ -60,6 +60,7 @@ md.gb-obc1,multiscale/obc-i-generalized-born-with-ace,OpenMM,
 md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--size 37
 md.lj-pme,force-fields/lj-pme,LAMMPS,
 md.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality,LAMMPS,--size 36 --steps 100 --threads 1
+md.pair-colloid,force-fields/integrated-colloid-interactions,LAMMPS,--threads 1
 md.sw,force-fields/stillinger-weber,LAMMPS,
 md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale,LAMMPS,--size 36 --steps 100 --threads 1
 md.virtual-sites,molecular-dynamics/virtual-sites,LAMMPS,--size 37
@@ -123,6 +124,7 @@ scf.rhf-hessian,hartree-fock/rhf-analytic-hessian,PySCF,
 scf.rhf-high-l,hartree-fock/native-rys-eri,PySCF,
 scf.rhf-multipole,hartree-fock/rhf-dipole-and-traceless-quadrupole-via-python-evaluate,PySCF,
 scf.rhf-polarizability,hartree-fock/rhf-static-polarizability,PySCF,
+scf.rhf-symmetry,hartree-fock/rhf-symmetry-occupations,PySCF,--size 5 --param b1u=6 --threads 1
 scf.ri-mp2,post-hf/ri-mp2,PySCF,
 scf.rks-b2plyp,dft/b2plyp,PySCF,
 scf.rks-optb88,dft/optb88,PySCF,
@@ -211,8 +213,6 @@ md.rpmd-pile,molecular-dynamics/rpmd-pile-contraction,Closed form,--size 37 --st
 md.pair-ufm,force-fields/uhlenbeck-ford-reference-fluid,LAMMPS,--size 37 --threads 1
 component.pair.lj-cut-soft,force-fields/pair-specific-soft-core-lennard-jones-lj-cut-soft,LAMMPS,--threads 1
 scf.uks-tddft-forces,excited-states/uks-lsda-tddft-total-forces,PySCF,--threads 1
-md.pair-colloid,force-fields/integrated-colloid-interactions,LAMMPS,--threads 1
-scf.rhf-symmetry,hartree-fock/rhf-symmetry-occupations,PySCF,--size 5 --param b1u=6 --threads 1
 md.berendsen,molecular-dynamics/periodic-temperature-rescaling-temprescale,LAMMPS,--size 36 --steps 100 --threads 1
 md.deform-wiggle,molecular-dynamics/sinusoidal-cell-deformation-wiggle-flip-free,LAMMPS,--size 36 --steps 100 --threads 1
 sampling.gibbs,sampling/gibbs,Closed form (Panagiotopoulos 1987),--threads 1 --warmup 1 --repeats 5
