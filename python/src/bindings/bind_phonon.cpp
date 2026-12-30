@@ -256,6 +256,6 @@ void bind_phonon(nb::module_& m)
             nb::arg("unit"), nb::arg("supercell"), nb::arg("hessian").noconvert(), nb::arg("na"), nb::arg("nb"),
             nb::arg("nc"), nb::kw_only(), nb::arg("hessian_units"),
             "Interpolate a full symmetric float64 Cartesian Hessian in eV/Angstrom^2. "
-            "Supply periodic frames with atomic_number (1..18), ordered by ia, ib, ic, basis, then xyz. "
+            "Supply periodic frames with atomic_number as for Phonon, ordered by ia, ib, ic, basis, then xyz. "
             "Return all signed branches in cm^-1 without forces or acoustic correction.");
 }

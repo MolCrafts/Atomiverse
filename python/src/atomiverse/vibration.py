@@ -196,7 +196,7 @@ harmonic Helmholtz energies and heat capacities per unit cell.
 With a full symmetric float64 Hessian in eV/Å², use
 ``path.compute_from_cartesian(unit, supercell, hessian, na, nb, nc, hessian_units="eV/Angstrom^2")``.
 Supply periodic frames in image (ia, ib, ic) then basis order with xyz per atom.
-Masses follow atomic numbers 1–18. The method checks translated blocks, shares
+Masses follow the same IUPAC 2013 table. The method checks translated blocks, shares
 force constants among shortest images and keeps all signed branches in cm⁻¹.
 
 For a 3D insulator with analytic zero-field force constants, call

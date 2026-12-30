@@ -232,7 +232,7 @@ run and leave the evaluator idle while the driver uses it. PW needs a
 periodic box and no neighbor list. If more than one potential describes
 one element, supply zero-based `pw_species` indices as a uint64 atom
 column. The driver repeats those indices with the basis. Mass weighting
-uses `atomic_number` (Z = 1–18).
+uses the same IUPAC 2013 weights as the supercell calculation above.
 
 Choose the electronic k points and FFT grid for the **expanded cell**.
 The grid above doubles along the replicated direction. Every displaced
@@ -286,8 +286,8 @@ limits = path.gamma_frequencies_cm(
 print(limits[:, 3:])  # two optical triplets in cm⁻¹
 ```
 
-Supply one Born tensor per unit atom in the original order (atomic numbers
-1–18). In elementary charges, \(Z_{\kappa,\alpha\beta}=\Omega\,\partial
+Supply one Born tensor per unit atom in the original order.
+In elementary charges, \(Z_{\kappa,\alpha\beta}=\Omega\,\partial
 P_\alpha/\partial u_{\kappa\beta}\) has polarization along rows and
 displacement along columns. Use the symmetric positive definite **relative
 electronic** permittivity \(\epsilon_\infty\). All vectors and tensors are
@@ -359,7 +359,7 @@ bands = path.compute_from_cartesian(unit, supercell, hessian, 2, 1, 1, hessian_u
 print(bands.frequencies_cm)
 ```
 
-Supply periodic frames with nonsingular cells and `atomic_number` (Z = 1–18).
+Supply periodic frames with nonsingular cells and `atomic_number`.
 The method uses IUPAC-2013 masses from these numbers. For a unit cell
 with n atoms, repeat its lattice columns by the positive integers
 `na, nb, nc`. Number the supercell atoms from zero as

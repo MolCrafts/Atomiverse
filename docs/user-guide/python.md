@@ -3202,8 +3202,8 @@ rotations are projected out. For a crystal use `atv.vibration.Phonon` and
 
 Pass a configured `atv.pw.PW` to `atv.vibration.Phonon(na, nb, nc).set_evaluator`
 before the first run. The driver keeps the evaluator alive. Use a periodic
-frame with atomic numbers 1–18 and choose the FFT grid and electronic k
-mesh for the repeated cell. The lattice stays fixed. All 6N displaced
+frame with `atomic_number` and matching pseudopotentials. Choose the FFT grid
+and electronic k mesh for the repeated cell. The lattice stays fixed. All 6N displaced
 SCFs must converge. The [silicon example](../tutorial/methods/response-phonons.md#plane-wave-forces-in-python)
 returns force constants in eV/Å² and all supercell Γ frequencies in cm⁻¹,
 including translations.
@@ -3249,7 +3249,7 @@ to omit exactly three translations at each Γ. See the
 
 Call `path.compute_from_cartesian(unit, supercell, hessian, na, nb, nc, hessian_units="eV/Angstrom^2")`
 on an `atv.vibration.PhononDispersion` path. Use fully periodic frames
-with atomic numbers 1–18 and a dense symmetric `float64` energy Hessian.
+with `atomic_number` as for `Phonon` and a dense symmetric `float64` energy Hessian.
 Order atoms by image then basis, with xyz together for each atom.
 The [carbon chain example](../tutorial/methods/response-phonons.md#supplying-cartesian-force-constants)
 shows the diagonal repeats, units and shortest-image convention.
