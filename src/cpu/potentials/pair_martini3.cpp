@@ -8,7 +8,7 @@
 
 namespace ATV::cpu
 {
-PairMartini3::PairMartini3(std::vector<LJTypeCoeff> coeffs, double cutoff, double coulomb, double ratio)
+PairMartini3::PairMartini3(const std::vector<LJTypeCoeff>& coeffs, double cutoff, double coulomb, double ratio)
     : PairPotential(cutoff), table_(coeffs, cutoff), coulomb_(coulomb)
 {
     if (!(coulomb > 0 && std::isfinite(coulomb) && ratio > 0))
@@ -16,8 +16,10 @@ PairMartini3::PairMartini3(std::vector<LJTypeCoeff> coeffs, double cutoff, doubl
     const auto n = static_cast<std::size_t>(table_.named_types());
     std::set<std::pair<int, int>> seen;
     for (const auto& c : coeffs)
+    {
         if (c.cutoff.value_or(cutoff) != cutoff || !seen.emplace(std::minmax(c.type_i, c.type_j)).second)
             throw std::invalid_argument("Martini 3 needs one common cutoff and distinct pairs");
+    }
     if (seen.size() != n * (n + 1) / 2)
         throw std::invalid_argument("Martini 3 needs every pair including unlike beads");
     table_.build(0, true);
@@ -33,8 +35,10 @@ void PairMartini3::build(const BuildContext& ctx)
     const int* types = f.span(kAtom_type);
     const StorageReal* charges = f.span(kAtom_charge);
     for (int i = 0; i < f.nlocal(); ++i)
+    {
         if (types[i] < 0 || types[i] >= table_.n_types() || !std::isfinite(charges[i]))
             throw std::invalid_argument("Supply a tabulated type and finite charge for every Martini 3 bead");
+    }
     special_.build(f, 0, 1, 1);
     loop_.build(ctx);
 }
@@ -51,9 +55,9 @@ struct MartiniKernel
     double coulomb, krf, crf;
     [[nodiscard]] double cutoff_sq() const { return table.cutoff() * table.cutoff(); }
     [[nodiscard]] int row(int i) const { return i; }
-    [[nodiscard]] bool singular_at_zero(int, int) const { return true; }
+    [[nodiscard]] bool singular_at_zero(int /*i*/, int /*j*/) const { return true; }
 
-    [[nodiscard]] md::PairTerm term(int i, int j, double, double r2) const
+    [[nodiscard]] md::PairTerm term(int i, int j, double /*weight*/, double r2) const
     {
         const auto& c = table(type[i], type[j]);
         const double inv2 = 1 / r2;
@@ -69,7 +73,10 @@ struct MartiniKernel
         }
         return {force, energy};
     }
-    md::PairTerm operator()(int i, const md::PairSite& p, const md::PairChunk&) const { return term(i, p.j, 1, p.r2); }
+    md::PairTerm operator()(int i, const md::PairSite& p, const md::PairChunk& /*chunk*/) const
+    {
+        return term(i, p.j, 1, p.r2);
+    }
 };
 } // namespace
 
@@ -85,7 +92,7 @@ void PairMartini3::compute(const LaunchContext& ctx)
     totals.flush_to(ctx);
 }
 
-void PairMartini3::destroy(const DestroyContext&)
+void PairMartini3::destroy(const DestroyContext& /*ctx*/)
 {
     special_ = {};
     loop_.reset();

@@ -1668,6 +1668,72 @@ atom kind is the force-field type, so the XYZ recorder, which spells a kind as
 an element, does not apply to it; write structures with molpy's writers from
 the typed frame.
 
+## Martini 3 beads
+
+`atv.forcefield.compile_martini3` translates explicit bead parameters into a
+shifted 12–6 and reaction-field pair evaluator, harmonic stretches and
+squared-cosine bends. Supply a fully periodic box wider than twice the cutoff
+in each direction, positions, masses, fixed charges (including zeros), and
+either `type` labels or integer `type_id` values. Labels take precedence when
+both columns occur. The compiler renumbers active types on a copy and
+preserves atom tags and order.
+
+Here are two W beads from the [Martini 3.0.0 tables](https://github.com/marrink-lab/martini-forcefields/tree/main/martini_forcefields/regular/v3.0.0/gmx_files).
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "real"
+frame.box = molpy.Box.cube(32.0)
+atoms = molpy.Block()
+atoms["type"] = np.array(["W", "W"])
+atoms["mass"] = np.array([72.0, 72.0])
+atoms["charge"] = np.zeros(2)
+atoms["x"] = np.array([1.0, 6.0])
+atoms["y"] = np.zeros(2)
+atoms["z"] = np.zeros(2)
+frame["atoms"] = atoms
+
+model = atv.forcefield.compile_martini3(frame, pairs={("W", "W"): (0.47, 4.65)})
+driver = atv.Evaluate(units=model.units)
+driver.set_neighbor(atv.neighbor.NeighborList(model.cutoff, 2.75))
+for term in model.evaluators:
+    driver.set_evaluator(term)
+driver.run(model.frame)
+print(model.frame.meta["energy"], model.frame["atoms"]["fx"])
+```
+
+Pass every unordered pair as `(sigma_nm, epsilon_kJ_mol)`, including unlike
+pairs. For example, Q5–C1 uses 0.620 nm. Supply `bonds` and `angles` mappings
+keyed by the topology types. Bond rows give equilibrium length in nm and
+stiffness in kJ/mol/nm². Angle rows give degrees and stiffness in kJ/mol.
+Bonds contribute $k(r-r_0)^2/2$ and angles contribute
+$k(\cos\theta-\cos\theta_0)^2/2$. Endpoints `atomi`, `atomj`, and `atomk`
+index zero-based rows. Only direct bonds are excluded (`nrexcl=1`).
+Independent exclusions, constraints and torsions are unsupported.
+
+Both pair terms vanish at `cutoff_nm=1.1`. The 12–6 energy shift leaves
+forces unchanged. With $D = \epsilon_{\rm out}/\epsilon_{\rm in}$, the electrostatic
+energy for charges in elementary charge units and distances in nm is
+
+$$
+\frac{138.93545764438198\,q_i q_j}{\epsilon_{\rm in}}
+\left(\frac{1}{r} + \frac{(D-1)r^2}{(2D+1)r_c^3}
+- \frac{3D}{(2D+1)r_c}\right)\quad\text{kJ/mol}.
+$$
+
+The defaults are `dielectric_in=15` and a conducting exterior
+(`dielectric_out=math.inf`). There is no self energy, switching or tail
+correction. One neighbor walk adds both terms to `energy_pair`. The default
+`units="real"` converts nm to Å and divides kJ/mol by 4.184. Other run
+styles use the same scales as `atv.units.convert`. Recompile after changing
+bead types, topology or parameters. Run `python examples/python/martini3.py`
+from the repository root for a complete DPPC and water example based on
+[Souza et al. (2021)](https://doi.org/10.1038/s41592-021-01098-3).
+
 ## AM1 semiempirical single point, forces and BOMD
 
 The examples below use CPU AM1, which defaults to a singlet. For an isolated

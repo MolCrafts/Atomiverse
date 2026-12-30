@@ -22,7 +22,7 @@ class PairMartini3 final : public PairPotential
     /// @param cutoff Common truncation radius [run length].
     /// @param coulomb Coulomb constant divided by the interior dielectric [energy length / charge²].
     /// @param ratio Exterior to interior dielectric ratio, positive or infinity.
-    PairMartini3(std::vector<LJTypeCoeff> coeffs, double cutoff, double coulomb, double ratio);
+    PairMartini3(const std::vector<LJTypeCoeff>& coeffs, double cutoff, double coulomb, double ratio);
     [[nodiscard]] std::string name() const override { return "martini3"; }
     [[nodiscard]] bool trial_invariant() const override { return true; }
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
@@ -32,7 +32,7 @@ class PairMartini3 final : public PairPotential
         return fields;
     }
     void build(const BuildContext& ctx) override;
-    void destroy(const DestroyContext&) override;
+    void destroy(const DestroyContext& ctx) override;
 
   private:
     void compute(const LaunchContext& ctx) override;
