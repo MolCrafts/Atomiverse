@@ -99,6 +99,10 @@ TranslationPredictor::TranslationPredictor(PWGridView grid, const PWWorkspace& f
     prepare_grid(small_, bands);
     prepare_grid(tile_, full);
     small_.V_eff_r.resize({static_cast<std::size_t>(small_.nr)});
+    // Both workspaces receive the eigenvalue buffer in turn.
+    const auto bands_per_sector = static_cast<std::size_t>(filled_);
+    small_.eigenvalues.resize({bands_per_sector});
+    tile_.eigenvalues.resize({bands_per_sector});
     density_.prepare(tile_);
     solver_.emplace(filled_, 0., 40);
     for (auto& sector : sectors_)
@@ -106,6 +110,9 @@ TranslationPredictor::TranslationPredictor(PWGridView grid, const PWWorkspace& f
         if (sector.multiplicity == 0)
             continue;
         small_.bind({sector.modes});
+        // Davidson treats a matrix as a trial even when adding independent
+        // seeds. Keep the storage flat until the first solve shapes it in place.
+        sector.orbitals.resize({bands_per_sector * small_.n_g});
         solver_->prepare(small_);
         solver_->prepare_seeds(small_, sector.seeds);
     }
@@ -163,7 +170,8 @@ bool TranslationPredictor::step(PWWorkspace& bands, const PWWorkspace& full, Acc
             continue;
         small_.bind({sector.modes});
         std::swap(small_.wfc, sector.orbitals);
-        solver_->step(small_, &sector.seeds, true, nullptr, trial);
+        const bool warm = small_.wfc.dimension() == 2;
+        solver_->step(small_, &sector.seeds, warm, nullptr, trial);
         tile_.bind(small_.point());
         std::swap(tile_.wfc, small_.wfc);
         std::swap(tile_.eigenvalues, small_.eigenvalues);

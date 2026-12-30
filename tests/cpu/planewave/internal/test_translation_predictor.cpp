@@ -82,14 +82,20 @@ TEST(TranslationPredictor, StepPreservesDisplacedKineticEnergies)
     ws.fft_nx = ws.nr = 12;
     ws.V_eff_G = {0., 0., -.5, 0.};
     ws.V_eff_r.resize({12});
-    ws.V_eff_r.fill(-.5);
     const std::array<Complex, 4> potential{0, 0, -.5, 0};
     TranslationPredictor guess({g, potential, 2}, ws, ws, 2);
     std::array<double, 12> rho{};
-    ASSERT_TRUE(guess.step(ws, ws, 1, 1e-11, DavidsonSolver::Trial::fixed, rho.data()));
-    EXPECT_NEAR(ws.eigenvalues[0], .03125 - .5, 1e-13);
-    EXPECT_NEAR(ws.eigenvalues[1], .28125 - .5, 1e-13);
-    for (double r : rho)
-        EXPECT_NEAR(r, 2, 1e-12);
+    // A constant shift on the warm sweep moves both eigenvalues equally.
+    for (double shift : {-.5, -.375})
+    {
+        ws.V_eff_G[2] = shift;
+        ws.V_eff_r.fill(shift);
+        rho.fill(0);
+        ASSERT_TRUE(guess.step(ws, ws, 1, 1e-11, DavidsonSolver::Trial::fixed, rho.data()));
+        EXPECT_NEAR(ws.eigenvalues[0], .03125 + shift, 1e-13);
+        EXPECT_NEAR(ws.eigenvalues[1], .28125 + shift, 1e-13);
+        for (double r : rho)
+            EXPECT_NEAR(r, 2, 1e-12);
+    }
 }
 } // namespace
