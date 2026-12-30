@@ -160,8 +160,8 @@ GapwProjection::GapwProjection(const GapwSpecies& species, int nb, int offset) :
             soft(i, offset + j) = species.diffuse(i, j);
         }
     }
-    product.resize({n, nb});
-    op.resize({n, n});
+    product.resize(hard.shape());
+    op.resize({hard.shape(0), hard.shape(0)});
     h.resize(n * (n + 1) / 2);
     s.resize(h.size());
     vh.resize(h.size());
