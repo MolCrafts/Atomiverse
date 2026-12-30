@@ -11,8 +11,8 @@ using namespace atv_perf;
 // 46,656 ions in an open 108 Å cube, metal units, cutoff 10 Å, skin 1 Å, order 6 on 32³.
 // atv_perf run --case component.kspace.multilevel-summation-cpu --size 36 --threads 1 --warmup 1 --repeats 1
 // Best of five alternating runs on AMD EPYC 9655, one active thread each.
-// Component 0.0658364 s vs LAMMPS 2025.7.22.4.0 Pair + Kspace 0.198004 s
-// (run 1 pre no, fixed ions). Evaluate.run 0.138614 s vs run 0 post no 0.272046 s.
+// Component 0.0374953 s vs LAMMPS 2025.7.22.4.0 Pair + Kspace 0.116734 s
+// (run 1 pre no, fixed ions). Evaluate.run 0.0723676 s vs run 0 post no 0.170682 s.
 ATV_PERF_CASE(s, {"component.kspace.multilevel-summation-cpu",
                   Backend::cpu,
                   Scope::kernel,

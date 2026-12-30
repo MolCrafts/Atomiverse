@@ -81,29 +81,38 @@ struct Weights
     std::array<double, 10> w{}, derivative{};
 };
 
-// Blend the two degree p-2 cardinal interpolants centred at 0 and 1.
-// The product rule avoids quotients by t-node at exact grid points.
+// Blend the two degree m = p-2 cardinal interpolants centred at 0 and 1.
+// At node i in either stencil, L_i(u) = prod_{j<i}(u-j) prod_{j>i}(j-u)
+// / (i! (m-i)!). Prefix and suffix products and their derivatives give
+// all p weights in O(p), without dividing by a distance at a grid point.
 Weights cardinal(double t, int p)
 {
+    static constexpr std::array inverse_factorial{1.,       1.,       .5,        1. / 6,    1. / 24,
+                                                  1. / 120, 1. / 720, 1. / 5040, 1. / 40320};
     Weights result;
-    const int margin = p / 2 - 1;
+    const int m = p - 2;
     for (int side = 0; side < 2; ++side)
     {
-        for (int i = side; i < side + p - 1; ++i)
+        const int origin = m / 2 - side;
+        Weights prefix;
+        prefix.w[0] = side == 0 ? 1 - t : t;
+        prefix.derivative[0] = side == 0 ? -1. : 1.;
+        for (int i = 0; i < m; ++i)
         {
-            double value = side == 0 ? 1 - t : t;
-            double slope = side == 0 ? -1. : 1.;
-            for (int j = side; j < side + p - 1; ++j)
-            {
-                if (j == i)
-                    continue;
-                const double inv = 1. / (i - j);
-                const double term = (t + (margin - j)) * inv;
-                slope = slope * term + value * inv;
-                value *= term;
-            }
-            result.w[i] += value;
-            result.derivative[i] += slope;
+            const double term = t + (origin - i);
+            prefix.w[i + 1] = prefix.w[i] * term;
+            prefix.derivative[i + 1] = prefix.derivative[i] * term + prefix.w[i];
+        }
+        double suffix = 1.;
+        double slope = 0.;
+        for (int i = m; i >= 0; --i)
+        {
+            const double scale = inverse_factorial[i] * inverse_factorial[m - i];
+            result.w[side + i] += scale * (prefix.w[i] * suffix);
+            result.derivative[side + i] += scale * (prefix.derivative[i] * suffix + prefix.w[i] * slope);
+            const double term = (i - origin) - t;
+            slope = slope * term - suffix;
+            suffix *= term;
         }
     }
     return result;
