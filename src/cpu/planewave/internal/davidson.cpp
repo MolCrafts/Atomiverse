@@ -825,6 +825,29 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             if (warm && converge_trial && worst > kPoorWarmStart2)
                 break;
         }
+        // Near a stationary subspace, use one preconditioned gradient
+        // step for the trial density: Q = qr(Ψ − D⁻¹(HΨ − ΨΛ)).
+        // The Rayleigh quotients change only to second order in the
+        // residual, so keep Λ for trial occupations. This avoids applying
+        // H to a second block and diagonalizing the doubled Ritz space.
+        // A rank loss triggers the independent solve below.
+        if (warm && !converge_trial && idavid == 0 && worst <= kPoorWarmStart2 && max_iter_ > 1)
+        {
+            for (int b = 0; b < nb; ++b)
+            {
+                const auto offset_b = static_cast<std::ptrdiff_t>(b) * width;
+                auto* trial = applied_.data() + offset_b;
+                precondition(kinetic, residuals_.data() + offset_b, ws.eigenvalues[b], trial);
+                for (int ig = 0; ig < width; ++ig)
+                    trial[ig] += ws.wfc.data()[offset_b + ig];
+            }
+            if (orthonormalize(applied_, width, 0, nb, panel_.overlaps, !pairs_.empty()) == nb)
+            {
+                std::copy_n(applied_.data(), residuals_.size(), ws.wfc.data());
+                reseed = false;
+            }
+            break;
+        }
         // A rotation within a cluster can concentrate the residual in
         // one band. Measure progress of the whole trial subspace with
         // ||HΨ − ΨΛ||²_F, invariant under rotations of degenerate bands.
