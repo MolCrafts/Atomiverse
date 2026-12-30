@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/potentials/bond_nonlinear.h"
+#include "atomiverse/cpu/frame/box_simd.h"
 #include "internal/radial_bonds.h"
 
 #include <algorithm>
@@ -77,25 +78,125 @@ void BondNonlinear::compute(const LaunchContext& ctx)
     }
     const bool gradient = ctx.forces_requested || ctx.stress_requested;
     std::atomic<bool> invalid{false};
-    internal::radial_bonds(ctx, cache_, epsilon_.size(), "BondNonlinear", [&](int type, double rsq) {
+    // Factoring q keeps an exact pole at s = ±λ even with fused arithmetic.
+    const auto spring = [gradient](auto r, auto s, auto q, auto epsilon, auto square) {
+        using T = decltype(r);
+        const T inv = 1. / q;
+        const T p = epsilon * s * inv;
+        const T energy = p * s;
+        const T g = gradient ? -2 * p * (square * inv) / r : T(0.);
+        return std::pair{energy, g};
+    };
+    const auto scalar = [&](int type, double rsq) {
         const double r = std::sqrt(rsq);
         const double s = r - r0_[type];
         if (s == 0 && r > 0) // Even a representable λ² can have an overflowing reciprocal.
             return std::pair{0., 0.};
-        // Factoring q keeps an exact pole at s = ±λ even with fused arithmetic.
         const double q = (lambda_[type] - s) * (lambda_[type] + s);
         if (r > 0 && q != 0 && std::isfinite(q))
         {
-            const double inv = 1 / q;
-            const double p = epsilon_[type] * s * inv;
-            const double energy = p * s;
-            const double g = gradient ? -2 * p * (lambda_sq_[type] * inv) / r : 0;
-            if (std::isfinite(energy) && std::isfinite(g))
-                return std::pair{energy, g};
+            const auto result = spring(r, s, q, epsilon_[type], lambda_sq_[type]);
+            if (std::isfinite(result.first) && std::isfinite(result.second))
+                return result;
         }
         invalid.store(true, std::memory_order_relaxed);
         return std::pair{0., 0.};
-    });
+    };
+    const auto batches = [&](const int* tuples, const StorageReal* x, const StorageReal* y, const StorageReal* z,
+                             int begin, int end, md::ForceRows rows, double& energy, md::Voigt6& virial) {
+        using B = xsimd::batch<double>;
+        constexpr int width = B::size;
+        if (!frame.box.is_orthorhombic() || end - begin < width)
+            return begin;
+
+        // Separate irregular reads, independent vector arithmetic and ordered
+        // scatter. Eight vectors per column keep the temporary block in L1.
+        constexpr int block = 8 * width;
+        alignas(B) double dx[block];
+        alignas(B) double dy[block];
+        alignas(B) double dz[block];
+        alignas(B) double rest[block];
+        alignas(B) double limit[block];
+        alignas(B) double square[block];
+        alignas(B) double eps[block];
+        B sum(0.);
+        B stress[6] = {B(0.), B(0.), B(0.), B(0.), B(0.), B(0.)};
+        while (end - begin >= width)
+        {
+            const int count = std::min(block, (end - begin) / width * width);
+            const int* bonds = tuples + 3 * std::ptrdiff_t{begin};
+            for (int k = 0; k < count; ++k)
+            {
+                const int i = bonds[3 * k];
+                const int j = bonds[3 * k + 1];
+                const int type = bonds[3 * k + 2];
+                dx[k] = static_cast<double>(x[i]) - x[j];
+                dy[k] = static_cast<double>(y[i]) - y[j];
+                dz[k] = static_cast<double>(z[i]) - z[j];
+                rest[k] = r0_[type];
+                limit[k] = lambda_[type];
+                square[k] = lambda_sq_[type];
+                eps[k] = epsilon_[type];
+            }
+            int done = 0;
+            for (; done < count; done += width)
+            {
+                B bx = B::load_aligned(dx + done);
+                B by = B::load_aligned(dy + done);
+                B bz = B::load_aligned(dz + done);
+                frame.box.min_image_batch(bx, by, bz);
+                const B r = xsimd::sqrt(bx * bx + by * by + bz * bz);
+                const B s = r - B::load_aligned(rest + done);
+                const B length = B::load_aligned(limit + done);
+                const B q = (length - s) * (length + s);
+                // Leave exceptional lanes and their neighbours to the scalar law.
+                if (!xsimd::all((r > 0.) & (q != 0.) & xsimd::isfinite(q)))
+                    break;
+                const auto [value, g] = spring(r, s, xsimd::select(s == 0., B(1.), q), B::load_aligned(eps + done),
+                                               B::load_aligned(square + done));
+                if (!xsimd::all(xsimd::isfinite(value) & xsimd::isfinite(g)))
+                    break;
+                sum += value;
+                const B fx = g * bx;
+                const B fy = g * by;
+                const B fz = g * bz;
+                stress[0] += bx * fx;
+                stress[1] += by * fy;
+                stress[2] += bz * fz;
+                stress[3] += bx * fy;
+                stress[4] += bx * fz;
+                stress[5] += by * fz;
+                fx.store_aligned(dx + done);
+                fy.store_aligned(dy + done);
+                fz.store_aligned(dz + done);
+            }
+            if (ctx.forces_requested)
+            {
+                for (int k = 0; k < done; ++k)
+                {
+                    const int i = bonds[3 * k];
+                    const int j = bonds[3 * k + 1];
+                    rows.fx[i] += dx[k];
+                    rows.fx[j] -= dx[k];
+                    rows.fy[i] += dy[k];
+                    rows.fy[j] -= dy[k];
+                    rows.fz[i] += dz[k];
+                    rows.fz[j] -= dz[k];
+                }
+            }
+            begin += done;
+            if (done != count)
+                break;
+        }
+        // Lane reduction within each ordered chunk. Energy and virial use
+        // the same 1e-8 relative reference tolerance as scalar tuples.
+        energy = xsimd::reduce_add(sum);
+        if (ctx.stress_requested)
+            for (int k = 0; k < 6; ++k)
+                virial.v[k] = xsimd::reduce_add(stress[k]);
+        return begin;
+    };
+    internal::radial_bonds(ctx, cache_, epsilon_.size(), "BondNonlinear", scalar, batches);
     if (save_entries && !cache_.flat.empty() && cache_.rows <= frame.nlocal())
     {
         const auto* counts = frame.span(kAtom_num_bond).data();

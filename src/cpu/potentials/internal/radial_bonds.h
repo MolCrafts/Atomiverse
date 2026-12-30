@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace ATV::cpu::internal
@@ -20,8 +21,11 @@ inline void reserve_bonds(const BuildContext& ctx, md::BondedTupleCache& cache)
 
 // The radial law returns (energy, -U'(r)/r) given the raw type and squared distance.
 // The engine halo provides positions and tags and reduces the partner forces.
-template <class Law>
-void radial_bonds(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types, const char* name, Law law)
+// A batch kernel may consume a prefix of each chunk and return the first
+// remaining tuple. The scalar law handles the rest, including partial batches.
+template <class Law, class Batches = std::nullptr_t>
+void radial_bonds(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types, const char* name, Law law,
+                  Batches batches = nullptr)
 {
     const bool rebuild = cache.stale(ctx);
     const auto invalid =
@@ -61,6 +65,8 @@ void radial_bonds(const LaunchContext& ctx, md::BondedTupleCache& cache, std::si
         [&](int chunk, int begin, int end, md::ForceRows rows) {
             double energy = 0;
             md::Voigt6 virial;
+            if constexpr (!std::is_same_v<Batches, std::nullptr_t>)
+                begin = batches(tuples, x, y, z, begin, end, rows, energy, virial);
             for (std::ptrdiff_t t = begin; t < end; ++t)
             {
                 const int i = tuples[3 * t];
