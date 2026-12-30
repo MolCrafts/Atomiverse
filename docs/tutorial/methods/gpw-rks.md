@@ -23,6 +23,16 @@ Record of the comparison with the reference program: [`regressions/gpw/rks/`](ht
 
 ## Common setup
 
+### Periodic electron count
+
+For a [charged cell](../ch09-gpw.md#charged-periodic-cells), `set_charge(Q)`
+sets \(N = \sum_i Z_i^{\mathrm{val}} - Q\). The restricted method requires
+positive even \(N\) and fills \(N/2\) spatial orbitals. With electron density
+positive and the Gaussian cores negative, the Poisson source integrates to
+\(-Q\). Setting \(V_{G=0}=0\) projects out the mean, equivalent to adding
+\(Q/\Omega\) to this source. The electronic XC density is unchanged.
+The energy contains no isolated-defect correction.
+
 ### GPW SCF cycle
 
 Density matrix \(P\) in a small contracted Gaussian basis \(\{\chi_\mu\}\).
@@ -182,6 +192,16 @@ points come from a `KPointList` with relative weights. Matrices
 are complex and Bloch-phased (phased lattice sums, Kleinman–Bylander nonlocal,
 per-k DIIS); \(E = \sum_{\mathbf{k}} w_{\mathbf{k}} E_{\mathbf{k}}\). With k points
 `build()` rejects `set_nonperiodic(true)` and a level shift.
+
+With explicit k points and fixed occupations, DIIS starts from atomic
+valence populations when no density is supplied. The first radial
+contractions fill in order of angular momentum, with equal populations
+across each shell's magnetic sublevels. The initial diagonal density
+divides each population by its Bloch overlap \(S_{\mu\mu}(\mathbf{k})\)
+and scales the sum to the requested electron count in each spin channel.
+This gives \(\mathrm{Tr}(PS)=N\) at every k point, including charged cells.
+If the basis lacks shell labels or room for the neutral populations, or
+the overlap loses rank, the initial orbitals come from the core Hamiltonian.
 
 ### Cell stress convention
 
@@ -1029,7 +1049,7 @@ numbers change. Use a periodic orthorhombic cell and a single density grid.
 Energy and forces also support spin populations (`set_spin`),
 k-point sampling (`set_k_points`) and smearing (`set_smearing`).
 
-For `calc_stress`, use a closed shell with even valence, fixed occupations and
+For `calc_stress`, use a closed shell with an even electron count, fixed occupations and
 the default Γ mesh, without explicit k points. The method runs one SCF
 and evaluates opposite strains along each cell axis at fixed density matrix.
 Compression is positive. The independent float64 array has shape `(6,)`

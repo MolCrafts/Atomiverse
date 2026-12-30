@@ -3,8 +3,8 @@
 ///        phased (complex) Bloch lattice sums of the analytic one-electron and
 ///        GTH nonlocal matrices, per-k pre-summed complex basis-on-grid values
 ///        for density collocation / potential integration, and the per-k
-///        generalized eigensolve `diagonalize_k` (built on the shared complex
-///        Hermitian eigensolver in `cpu/linalg/eigensolve.h`).
+///        generalized eigensolve `diagonalize_k` (real symmetric or complex
+///        Hermitian, using the shared solvers in `cpu/linalg/eigensolve.h`).
 ///
 /// Internal to the GPW SCF.
 ///
@@ -27,7 +27,6 @@
 #include <complex>
 #include <exception>
 #include <functional>
-#include <map>
 #include <span>
 #include <stdexcept>
 #include <variant>
@@ -128,12 +127,31 @@ CplxMatrix phase_bloch_potential(int nb, const std::vector<std::vector<double>>&
                                  std::span<const std::complex<double>> phases);
 
 /// Primitive radii shared by analytic Bloch integrals and their derivatives.
-struct OrbitalSupport
+class OrbitalSupport
 {
-    std::map<std::array<double, 4>, double> radii;
-    OrbitalSupport(const std::vector<GridBasisFunction>& basis, double eps_default);
-    [[nodiscard]] double radius(const GridPrimitive& p) const;
+  public:
+    OrbitalSupport(const std::vector<GridBasisFunction>& basis, double eps_default,
+                   std::span<const std::array<GridBasisFunction, 3>> derivatives = {});
+
+    /// Radii [Bohr] in primitive order. Empty spans disable screening.
+    [[nodiscard]] std::span<const double> basis(std::size_t mu) const
+    {
+        return basis_.empty() ? std::span<const double>{} : basis_[mu];
+    }
+    [[nodiscard]] std::span<const double> derivative(std::size_t mu, int axis) const
+    {
+        return derivatives_.empty() ? std::span<const double>{} : derivatives_[mu][axis];
+    }
+
+  private:
+    std::vector<std::vector<double>> basis_;
+    std::vector<std::array<std::vector<double>, 3>> derivatives_;
 };
+
+/// Add the overlap and kinetic integrals of one image with the supplied primitive supports.
+void supported_ST_shift(const GridBasisFunction& a, const GridBasisFunction& b, const std::array<double, 3>& T,
+                        double r2, std::span<const double> ra, std::span<const double> rb, double& s_sum,
+                        double& t_sum);
 
 /// @brief Build S_k and T_k for every k in ONE lattice-image sweep.
 ///
@@ -162,9 +180,8 @@ void add_local_k(std::vector<CplxMatrix>& matrices, const std::vector<GridBasisF
                  double eps);
 
 /// Differentiate the screened local operator using translation invariance.
-void add_local_k_forces(const GpwGeometry& geometry, const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
-                        std::span<const int> owner, std::span<const CplxMatrix> density, double eps,
-                        std::vector<std::array<double, 3>>& force);
+void add_local_k_forces(const GpwGeometry& geometry, std::span<const int> owner, std::span<const CplxMatrix> density,
+                        double eps, std::vector<std::array<double, 3>>& force);
 
 /// @brief Phased Kleinman-Bylander GTH nonlocal matrices V_nl^k (adds onto
 ///        `V_k`, which must be pre-sized nb × nb per k).

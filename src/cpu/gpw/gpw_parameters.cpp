@@ -204,6 +204,13 @@ void GpwParameters::set_orbital_transformation(bool on)
     ++revision_;
 }
 
+void GpwParameters::set_charge(int charge)
+{
+    charge_ = charge;
+    n_occ_ = 0;
+    ++revision_;
+}
+
 void GpwParameters::set_spin(int n_alpha, int n_beta, std::vector<double> atom_guess)
 {
     at_least("n_alpha", 0, n_alpha);
@@ -352,6 +359,10 @@ void GpwParameters::set_stress_axes(std::array<bool, 3> axes)
 
 void GpwParameters::validate_combination() const
 {
+    if (charge_ != 0 && nonperiodic_)
+        throw std::invalid_argument("GpwDft: nonzero charge requires periodic boundaries");
+    if (charge_ != 0 && std::holds_alternative<ATV::gpw::D4>(dispersion_))
+        throw std::invalid_argument("GpwDft: D4 requires zero cell charge");
     if (ATV::gpw::xdm_references(dispersion_) &&
         (!nonperiodic_ || mt_wrap_products_ || uses_kpath() || is_uks() || xc_ != xc::XCType::PBE || max_iter_ == 0))
     {
@@ -403,27 +414,37 @@ void GpwParameters::require_plus_u_shells(const std::vector<internal::GpwAtom>& 
     }
 }
 
-void GpwParameters::derive_occupation(const std::vector<internal::GpwAtom>& atoms)
+void GpwParameters::derive_occupation(const std::vector<internal::GpwAtom>& atoms, bool validate_spin)
 {
-    if (is_uks())
+    if (is_uks() && !validate_spin)
         return;
-    double valence = 0.0;
+    long long electrons = -static_cast<long long>(charge_);
     const auto* refs = ATV::gpw::xdm_references(dispersion_);
     for (const auto& atom : atoms)
     {
         if (refs && std::ranges::find(*refs, atom.z, &dispersion::XDMReference::z) == refs->end())
             throw std::invalid_argument("XDM missing neutral reference for Z=" + std::to_string(atom.z));
-        valence += atom.z_val;
+        electrons += std::llround(atom.z_val);
     }
-    const long electrons = std::lround(valence);
+    if (electrons < 1 || electrons > std::numeric_limits<int>::max())
+    {
+        reject("electron count after applying charge", "positive and representable as an int",
+               std::to_string(electrons));
+    }
+    if (is_uks())
+    {
+        if (n_alpha() + n_beta() != electrons)
+        {
+            throw std::invalid_argument("GpwDft: n_alpha + n_beta must equal the valence count minus charge (" +
+                                        std::to_string(electrons) + ")");
+        }
+        return;
+    }
     if (electrons % 2 != 0)
     {
-        throw std::invalid_argument("GpwDft: a closed-shell calculation needs an even valence electron count, but "
-                                    "the Frame carries " +
-                                    std::to_string(electrons) + "; call set_spin(n_alpha, n_beta)");
+        throw std::invalid_argument("GpwDft: a closed shell needs an even electron count after applying charge (got " +
+                                    std::to_string(electrons) + "), call set_spin(n_alpha, n_beta)");
     }
-    if (electrons < 2)
-        throw std::invalid_argument("GpwDft: the Frame carries no valence electrons");
     n_occ_ = static_cast<int>(electrons / 2);
 }
 

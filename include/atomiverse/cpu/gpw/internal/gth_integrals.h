@@ -29,7 +29,6 @@
 ///   - Obara, Saika, J. Chem. Phys. 84, 3963 (1986) — Gaussian product recursions.
 #pragma once
 
-#include <span>
 #include <vector>
 
 #include "atomiverse/cpu/gpw/gth_potential.h" // GthNonlocalChannel
@@ -56,16 +55,6 @@ struct Prim
 /// @param c        Local coefficients C_1..C_nexp.
 /// @return The integral over R^3 [Hartree-consistent].
 double gth_local_sr(const Prim& a, const Prim& b, const double pp_center[3], double rloc, const std::vector<double>& c);
-
-/// @brief Integrate a Cartesian shell pair against the local short-range potential.
-/// @param bra Primitives with one center [Bohr] and exponent [Bohr^-2].
-/// @param ket Primitives with one center [Bohr] and exponent [Bohr^-2].
-/// @param pp_center Potential center [Bohr].
-/// @param rloc Local radius [Bohr].
-/// @param c Local polynomial coefficients [Hartree].
-/// @param values Row-major bra by ket integral block [Hartree-consistent].
-void gth_local_sr_block(std::span<const Prim> bra, std::span<const Prim> ket, const double pp_center[3], double rloc,
-                        const std::vector<double>& c, std::span<double> values);
 
 /// @brief Overlap <g | P_{i l m}> of a primitive Gaussian with one GTH projector.
 ///

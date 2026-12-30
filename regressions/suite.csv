@@ -436,3 +436,4 @@ pw.bare-coulomb-ions,dft/pw-bare-coulomb-ions
 gpw.gapw-rks,dft/self-consistent-gapw-γ-rks-pbe-energy
 pw.pw-blyp,dft/pw-blyp-rks-and-uks-fixed-gaussian-and-mp1-stress
 scf.ueom-ip-ccsd,excited-states/unrestricted-eom-ip-ccsd
+gpw.gpw-charged,dft/charged-periodic-gpw-cells

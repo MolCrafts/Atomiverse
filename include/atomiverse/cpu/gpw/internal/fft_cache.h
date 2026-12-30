@@ -13,12 +13,13 @@
 /// Single plans use FFTW_MEASURE. Forward r2c is created at first shape touch;
 /// backward c2r is created on first use, so forward-only MT auxiliary grids
 /// skip its planning cost. Lazy backward planning uses temporary aligned
-/// buffers and cannot overwrite live scratch or caller data. GGA howmany=3
-/// multi-out plans are lazy on first many_* use.
+/// buffers and cannot overwrite live scratch or caller data. The buffers of the
+/// GGA components are allocated on first use.
 #pragma once
 
 #include "atomiverse/cpu/device/fft_buffer.h"
 
+#include <array>
 #include <cstddef>
 #include <fftw3.h>
 
@@ -29,8 +30,8 @@ namespace ATV::cpu::gpw
 ///
 /// Layout matches existing GPW callers: `fftw_plan_dft_r2c_3d(n0,n1,n2,…)` with
 /// real length `n0*n1*n2` and Hermitian length `n0*n1*(n2/2+1)`. Extra `r2`/`c2`
-/// slots support the GGA gradient path (separate work arrays). Multi-out
-/// (`howmany=3`) buffers/plans fuse Cartesian gradient/divergence FFTs.
+/// slots support the GGA gradient path (separate work arrays), whose three
+/// Cartesian components have buffers of their own.
 class R2cFft
 {
   public:
@@ -54,12 +55,10 @@ class R2cFft
     /// @brief Second complex buffer (lazy); used as spectral work in gradient.
     fftw_complex* c2();
 
-    /// @brief Contiguous howmany=3 real batch: layout `[d][i]` with
-    ///        `idist = ntot`. Allocated on first multi-out use.
-    double* r_many();
-    /// @brief Contiguous howmany=3 complex batch: layout `[d][k]` with
-    ///        `odist = ncplx`.
-    fftw_complex* c_many();
+    /// @brief Real buffer of Cartesian component @p d (lazy).
+    double* r_component(int d);
+    /// @brief Complex buffer of Cartesian component @p d (lazy).
+    fftw_complex* c_component(int d);
 
     /// @brief Forward r2c on the primary buffers: `r` → `c`.
     void execute_r2c() { fftw_execute_dft_r2c(fwd_, r(), c()); }
@@ -79,15 +78,15 @@ class R2cFft
         ensure_backward_plan();
         fftw_execute_dft_c2r(bwd_, in, out);
     }
-    /// @brief howmany=3 forward: `r_many` → `c_many` (divergence inputs).
-    void execute_many_r2c();
-    /// @brief howmany=3 backward: `c_many` → `r_many` (gradient outputs).
-    void execute_many_c2r();
+    /// @brief Forward r2c of all three components (divergence inputs).
+    void execute_components_r2c();
+    /// @brief Backward c2r of all three components (gradient outputs).
+    void execute_components_c2r();
 
-    /// @brief Build the howmany=3 plans and their 3×-sized buffers (idempotent).
-    /// Call during SCF setup for GGA so the first KS does not pay the cold
-    /// buffer allocation inside the OT/DIIS wall.
-    void ensure_many_plans();
+    /// @brief Allocate the component buffers and the backward plan (idempotent).
+    /// Call during SCF setup for GGA so the first KS does not pay for them
+    /// inside the OT/DIIS wall.
+    void ensure_components();
     /// @brief Prepare the inverse transform before concurrent new-array execution.
     void ensure_backward_plan();
 
@@ -99,14 +98,12 @@ class R2cFft
     long ntot_ = 0, ncplx_ = 0;
     fftw_plan fwd_ = nullptr;
     fftw_plan bwd_ = nullptr;
-    fftw_plan many_fwd_ = nullptr;
-    fftw_plan many_bwd_ = nullptr;
     device::FftBuffer<double> r_;
     device::FftBuffer<fftw_complex> c_;
     device::FftBuffer<double> r2_;
     device::FftBuffer<fftw_complex> c2_;
-    device::FftBuffer<double> r_many_;
-    device::FftBuffer<fftw_complex> c_many_;
+    std::array<device::FftBuffer<double>, 3> r_components_;
+    std::array<device::FftBuffer<fftw_complex>, 3> c_components_;
 };
 
 /// @brief Cached out-of-place c2c forward/backward plans for multigrid DFT.

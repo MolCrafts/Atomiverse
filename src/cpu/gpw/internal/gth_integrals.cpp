@@ -15,11 +15,10 @@
 
 #include "atomiverse/cpu/gpw/internal/gth_integrals.h"
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <numbers>
-#include <stdexcept>
+#include <span>
 #include <vector>
 #include <xtensor/containers/xstorage.hpp>
 
@@ -187,87 +186,7 @@ double local_product(const Prim& a, const Prim& b, const double pp_center[3], do
 
     return std::exp(-separation / gamma);
 }
-
-/// Local moments indexed by the two powers on one Cartesian axis.
-/// Each additional angular pair needs only three lookups per radial term.
-class LocalAxis
-{
-    int first_a = 0;
-    int first_b = 0;
-    int width = 0;
-    std::size_t terms = 0;
-    xt::svector<double, 64> table;
-
-    [[nodiscard]] std::size_t index(int a, int b) const { return ((a - first_a) * width + b - first_b) * terms; }
-
-  public:
-    [[nodiscard]] const double* row(int a, int b) const { return table.data() + index(a, b); }
-
-    void fill(std::span<const Prim> bra, std::span<const Prim> ket, int d, double qa, double qb, double qd,
-              double variance, double norm, std::size_t count)
-    {
-        const auto power = [d](const Prim& p) { return p.l[d]; };
-        const auto a = std::ranges::minmax_element(bra, {}, power);
-        const auto b = std::ranges::minmax_element(ket, {}, power);
-        first_a = power(*a.min);
-        first_b = power(*b.min);
-        width = power(*b.max) - first_b + 1;
-        terms = count;
-        table.resize(terms * width * (power(*a.max) - first_a + 1));
-        for (int i = first_a; i <= power(*a.max); ++i)
-        {
-            for (int j = first_b; j <= power(*b.max); ++j)
-                local_moments(i, j, qa, qb, qd, variance, norm, {table.data() + index(i, j), terms});
-        }
-    }
-};
 } // namespace
-
-void gth_local_sr_block(std::span<const Prim> bra, std::span<const Prim> ket, const double pp_center[3], double rloc,
-                        const std::vector<double>& c, std::span<double> values)
-{
-    if (values.size() != bra.size() * ket.size())
-        throw std::invalid_argument("GTH local shell pair: incorrect integral block size");
-    if (values.empty() || c.empty())
-    {
-        std::ranges::fill(values, 0.0);
-        return;
-    }
-    LocalAxis axes[3];
-    const double factor = local_product(bra.front(), ket.front(), pp_center, rloc,
-                                        [&](int d, double qa, double qb, double qd, double variance, double norm) {
-                                            axes[d].fill(bra, ket, d, qa, qb, qd, variance, norm, c.size());
-                                        });
-
-    // The radial multinomial depends only on the potential. Expand it
-    // once per block, outside the Cartesian pair loop.
-    struct Term
-    {
-        int x, y, z;
-        double weight;
-    };
-    xt::svector<Term, 20> terms;
-    for (std::size_t i = 0; i < c.size(); ++i)
-    {
-        const int k = static_cast<int>(i);
-        const double coeff = c[i] / std::pow(rloc, 2 * k);
-        radial_terms(k, [&](int x, int y, int z, double mult) { terms.push_back({x, y, z, coeff * mult}); });
-    }
-    std::size_t pos = 0;
-    for (const auto& u : bra)
-    {
-        for (const auto& v : ket)
-        {
-            const double* x = axes[0].row(u.l[0], v.l[0]);
-            const double* y = axes[1].row(u.l[1], v.l[1]);
-            const double* z = axes[2].row(u.l[2], v.l[2]);
-            double total = 0;
-            for (const auto& term : terms)
-                total += term.weight * (x[term.x] * y[term.y] * z[term.z]);
-            values[pos++] = factor * total;
-        }
-    }
-}
 
 double gth_local_sr(const Prim& a, const Prim& b, const double pp_center[3], double rloc, const std::vector<double>& c)
 {

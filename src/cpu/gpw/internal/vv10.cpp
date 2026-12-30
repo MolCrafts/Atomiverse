@@ -134,8 +134,7 @@ Vv10::Vv10(const UniformGrid& grid) : grid_(grid)
             s[k] = fft.c()[k][0];
     }
 
-    fft.ensure_backward_plan();
-    fft.ensure_many_plans();
+    fft.ensure_components();
     fft.r2();
     fft.c2();
     const auto size = static_cast<std::size_t>(grid.npts());

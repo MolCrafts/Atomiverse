@@ -145,7 +145,10 @@ class PathHamiltonian
         const auto integrate = [&](const MultiGrid& grid, const ProductSet& products) {
             phases_ = internal::build_bloch_cell_phases(path, products.cells);
             for (const auto* potential : potentials_)
-                cells_.push_back(multigrid_integrate_veff_cells(grid, products, nb_, *potential, eps));
+            {
+                cells_.push_back(
+                    multigrid_integrate_veff_cells(grid, products, nb_, *potential, eps, ImageResolution::individual));
+            }
         };
         if (!geometry_.product_grid.levels.empty())
         {

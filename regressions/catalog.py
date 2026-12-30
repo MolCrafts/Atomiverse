@@ -2336,10 +2336,19 @@ def spherical_hf(ion):
     return reference
 
 
-def _gpw(dispersion=None):
-    method = atv.gpw.GpwDft([atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 400, "PBE")
+def _gpw(dispersion=None, *, cutoff_ry=400):
+    method = atv.gpw.GpwDft([atv.gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], cutoff_ry, "PBE")
     method.set_convergence(1e-9, residual=1e-8)
     method.set_dispersion(dispersion)
+    return method
+
+
+def _gpw_h2_plus():
+    method = _gpw(cutoff_ry=600)
+    method.set_local_pp_on_grid(False)
+    method.set_eps_default(1e-12)
+    method.set_charge(1)
+    method.set_spin(1, 0)
     return method
 
 
@@ -3463,6 +3472,7 @@ METHODS = [
     Method("gapw-rks", hydrogen_cell, energy_only(_gapw_rks), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gapw-xc", water, energy_only(lambda f: _gapw(f, pbe_xc=True)), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
+    Method("gpw-charged", hydrogen_cell, evaluator(_gpw_h2_plus), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-xdm", hydrogen_cell, energy_only(_gpw_xdm), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-custom-kind", hydrogen_cell, evaluator(_gpw_custom_kind), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("pdos", hydrogen_cell, energy_only(_gpw_pdos), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),

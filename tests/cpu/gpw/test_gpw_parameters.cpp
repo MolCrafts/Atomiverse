@@ -80,6 +80,18 @@ TEST(GpwParameters, ScfSettersRejectValuesOutsideTheirRange)
     EXPECT_THROW(m.set_level_shift(kNan), std::invalid_argument);
 }
 
+TEST(GpwParameters, SetChargeRetainsSignedCellCharge)
+{
+    auto m = method();
+    EXPECT_EQ(m.charge(), 0);
+    for (int charge : {1, -1, 0})
+    {
+        m.set_charge(charge);
+        EXPECT_EQ(m.charge(), charge);
+        EXPECT_FALSE(m.is_uks());
+    }
+}
+
 TEST(GpwParameters, SetSpinSelectsUks)
 {
     auto m = method();

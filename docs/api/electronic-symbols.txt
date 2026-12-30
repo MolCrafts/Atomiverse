@@ -24,6 +24,8 @@
 ::: ATV::cpu::gpw::GpwDft::g0w0
 ::: ATV::cpu::gpw::GpwDft::set_gapw_augmentation
 ::: ATV::cpu::gpw::GpwParameters
+::: ATV::cpu::gpw::GpwParameters::charge
+::: ATV::cpu::gpw::GpwParameters::set_charge
 ::: ATV::gpw::D3
 ::: ATV::gpw::D4
 ::: ATV::gpw::MBD

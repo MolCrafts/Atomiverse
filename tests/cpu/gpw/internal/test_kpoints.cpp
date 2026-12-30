@@ -172,6 +172,104 @@ TEST(Kpoints, AddLocalKFoldsBothGaussianImagesWithConjugatePhases)
     EXPECT_EQ(v[1](0, 1), std::conj(v[0](0, 1)));
 }
 
+TEST(Kpoints, AddLocalKContractsAngularTermsSharingAnImage)
+{
+    using namespace ATV::cpu::gpw::internal;
+    const double L[3] = {20, 20, 20};
+    GpwAtom atom;
+    atom.rloc = 0.5;
+    atom.cloc = {1};
+    const GridPrimitive px{1, {}, {1, 0, 0}};
+    const GridPrimitive py{1, {}, {0, 1, 0}, 2};
+    std::vector<CplxMatrix> v(1, CplxMatrix(xt::zeros<Cplx>({2, 2})));
+    add_local_k(v, {{px, py}, {px}}, {atom}, L, {{{0, 0, 0}, 1}}, 1e-12);
+    // Under exp(-4 r²), <xy> vanishes and <x²> = <y²> = 1/8.
+    const double moment = std::pow(M_PI / 4, 1.5) / 8;
+    EXPECT_NEAR(v[0](0, 0).real(), 5 * moment, 1e-14);
+    EXPECT_NEAR(v[0](0, 1).real(), moment, 1e-14);
+    EXPECT_NEAR(v[0](1, 1).real(), moment, 1e-14);
+}
+
+TEST(Kpoints, AddLocalKForcesContractsImagePhasesAndRadialPowers)
+{
+    namespace gpw = ATV::cpu::gpw::internal;
+    gpw::GpwAtom a;
+    gpw::GpwAtom b;
+    a.rloc = 0.5;
+    a.cloc = {1, 1, 1};
+    a.basis = {{GridPrimitive{1}}};
+    b.pos[0] = 21;
+    b.basis = {{GridPrimitive{1, {21, 0, 0}}}};
+    gpw::GpwGeometry geometry({a, b}, {20, 20, 20}, 5, 1e-10, true, gpw::GpwGridTables::none);
+    geometry.kpoints = {{{0.25, 0, 0}, 0.5}, {{-0.25, 0, 0}, 0.5}};
+    std::vector<CplxMatrix> density(2, CplxMatrix(xt::zeros<Cplx>({2, 2})));
+    density[0](1, 0) = density[1](0, 1) = Cplx(0, 1);
+    density[0](0, 1) = density[1](1, 0) = Cplx(0, -1);
+    std::vector<std::array<double, 3>> force(2);
+    gpw::add_local_k_forces(geometry, std::array{0, 1}, density, 1e-12, force);
+
+    // The -1 image puts the second Gaussian at x=1. Its bra phase ±i
+    // cancels the conjugate density. For Q=x/4 and variance 1/8 the
+    // expectation of 1+4r²+16r⁴ is 25/4 + 3x²/2 + x⁴/16.
+    // Differentiate twice the cross integral (pi/4)^1.5 exp(-3x²/4) E[V].
+    const double expected = 2 * std::pow(M_PI / 4, 1.5) * std::exp(-0.75) * (1.5 * (6.25 + 1.5 + 0.0625) - 3.25);
+    EXPECT_NEAR(force[1][0], expected, 1e-13);
+    EXPECT_DOUBLE_EQ(force[1][1], 0);
+    EXPECT_DOUBLE_EQ(force[1][2], 0);
+    EXPECT_DOUBLE_EQ(force[0][0], -force[1][0]);
+}
+
+TEST(Kpoints, AddLocalKForcesDifferentiatesAngularAndGaussianFactors)
+{
+    namespace gpw = ATV::cpu::gpw::internal;
+    gpw::GpwAtom a;
+    gpw::GpwAtom b;
+    a.rloc = 0.5;
+    a.cloc = {1};
+    a.basis = {{GridPrimitive{1}}};
+    b.pos[0] = 1;
+    b.pos[1] = 2;
+    b.basis = {{GridPrimitive{1, {1, 2, 0}, {1, 0, 0}}}};
+    gpw::GpwGeometry geometry({a, b}, {20, 20, 20}, 5, 1e-10, true, gpw::GpwGridTables::none);
+    geometry.kpoints = {{{0, 0, 0}, 1}};
+    std::vector<CplxMatrix> density(1, CplxMatrix(xt::zeros<Cplx>({2, 2})));
+    density[0](1, 0) = density[0](0, 1) = 1;
+    std::vector<std::array<double, 3>> force(2);
+    gpw::add_local_k_forces(geometry, std::array{0, 1}, density, 1e-12, force);
+
+    // The s-px integral at R is -3 Rx/4 (pi/4)^1.5 exp(-3 |R|^2/4).
+    // Both off-diagonal entries contribute to the negative derivative.
+    const double norm = std::pow(M_PI / 4, 1.5) * std::exp(-3.75);
+    EXPECT_NEAR(force[1][0], -0.75 * norm, 1e-14);
+    EXPECT_NEAR(force[1][1], -4.5 * norm, 1e-14);
+    EXPECT_DOUBLE_EQ(force[1][2], 0);
+}
+
+TEST(OrbitalSupport, ConstructorPreservesShellRadiiInDerivativeOrder)
+{
+    using namespace ATV::cpu::gpw::internal;
+    // At threshold exp(-4), exp(-alpha*r^2) reaches it at 2/sqrt(alpha).
+    // A weaker s term at the same center still uses the larger shell radius.
+    const GridPrimitive weak{1, {}, {}, 0.5};
+    const GridPrimitive tight{4};
+    const GridPrimitive diffuse{1};
+    const std::vector<GridBasisFunction> basis{{tight, weak}, {diffuse}};
+    std::vector<std::array<GridBasisFunction, 3>> derivatives(basis.size());
+    auto raised = weak;
+    raised.l[0] = 1;
+    derivatives[0][0] = {raised, tight, weak};
+    const OrbitalSupport support(basis, std::exp(-8.), derivatives);
+    const auto row = support.basis(0);
+    ASSERT_EQ(row.size(), 2u);
+    EXPECT_NEAR(row[0], 1., 1e-14);
+    EXPECT_NEAR(row[1], 2., 1e-14);
+    const auto dx = support.derivative(0, 0);
+    ASSERT_EQ(dx.size(), 3u);
+    EXPECT_NEAR(dx[0], 2., 1e-14);
+    EXPECT_NEAR(dx[1], 1., 1e-14);
+    EXPECT_NEAR(dx[2], 2., 1e-14);
+}
+
 TEST(Kpoints, AddLocalKContractsAngularShellsAndPhasesAtEveryWidth)
 {
     using namespace ATV::cpu::gpw::internal;
@@ -729,6 +827,50 @@ TEST(Kpoints, DiagonalizeKOrdersComplexSpectrumAfterRankTruncation)
     {
         EXPECT_NEAR(std::abs(c(2, i)), 0, 1e-12);
         EXPECT_NEAR(std::abs(h(0, 1) * c(1, i) - eps[i] * c(0, i)), 0, 1e-12);
+    }
+}
+
+// S = diag(1,4,0) retains two directions. In that basis H is the
+// exchange matrix with eigenvalues ±1 and equal orbital weights.
+TEST(Kpoints, DiagonalizeKRetainsRealSubspace)
+{
+    CplxMatrix overlap = xt::zeros<Cplx>({3, 3});
+    overlap(0, 0) = 1;
+    overlap(1, 1) = 4;
+    CplxMatrix h = xt::zeros<Cplx>({3, 3});
+    h(0, 1) = h(1, 0) = 2;
+    h(2, 2) = -10;
+    const auto [eps, c] = ATV::cpu::gpw::internal::diagonalize_k(h, KOrth(overlap, 1e-10));
+    ASSERT_EQ(eps.size(), 2u);
+    for (int i = 0; i < 2; ++i)
+    {
+        EXPECT_NEAR(eps[i], 2 * i - 1, 1e-12);
+        EXPECT_NEAR(std::norm(c(0, i)), 0.5, 1e-12);
+        EXPECT_NEAR(std::abs(2.0 * c(1, i) - eps[i] * c(0, i)), 0, 1e-12);
+        EXPECT_NEAR(std::abs(c(2, i)), 0, 1e-12);
+    }
+}
+
+// With P = |0><0| and X = diag(1,1/2), the upper residual is -H01/2.
+TEST(Kpoints, KDiisErrorPreservesSmallImaginaryPart)
+{
+    CplxMatrix overlap = xt::zeros<Cplx>({2, 2});
+    overlap(0, 0) = 1;
+    overlap(1, 1) = 4;
+    CplxMatrix x = xt::zeros<Cplx>({2, 2});
+    x(0, 0) = 1;
+    x(1, 1) = 0.5;
+    CplxMatrix p = xt::zeros<Cplx>({2, 2});
+    p(0, 0) = 1;
+    CplxMatrix h = xt::zeros<Cplx>({2, 2});
+    for (double phase : {0.0, 1e-15})
+    {
+        h(0, 1) = Cplx(2, phase);
+        h(1, 0) = std::conj(h(0, 1));
+        const auto error = ATV::cpu::gpw::internal::k_diis_error(h, p, overlap, x);
+        EXPECT_DOUBLE_EQ(error(0, 1).real(), -1);
+        EXPECT_DOUBLE_EQ(error(0, 1).imag(), -phase / 2);
+        EXPECT_EQ(error(1, 0), -std::conj(error(0, 1)));
     }
 }
 

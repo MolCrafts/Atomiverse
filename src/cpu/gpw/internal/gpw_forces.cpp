@@ -497,7 +497,8 @@ struct BlochPair
     std::vector<Cplx> phases;
 
     void evaluate(const GridBasisFunction& a, const GridBasisFunction& b, const double L[3], const int m[3],
-                  double reach, const std::vector<electronic::KPoint>& kpoints, const OrbitalSupport& support)
+                  double reach, const std::vector<electronic::KPoint>& kpoints, std::span<const double> ra,
+                  std::span<const double> rb)
     {
         s.assign(kpoints.size(), Cplx(0, 0));
         t.assign(kpoints.size(), Cplx(0, 0));
@@ -507,41 +508,20 @@ struct BlochPair
         {
             double s_image = 0.0;
             double t_image = 0.0;
-            add_image_(a, b, image, L, support, s_image, t_image);
+            std::array<double, 3> shift{};
+            double r2 = 0.0;
+            for (int d = 0; d < 3; ++d)
+            {
+                shift[d] = image[d] * L[d];
+                const double x = a[0].center[d] - b[0].center[d] - shift[d];
+                r2 += x * x;
+            }
+            supported_ST_shift(a, b, shift, r2, ra, rb, s_image, t_image);
             bloch_phases(kpoints, image, phases);
             for (std::size_t k = 0; k < kpoints.size(); ++k)
             {
                 s[k] += phases[k] * s_image;
                 t[k] += phases[k] * t_image;
-            }
-        }
-    }
-
-  private:
-    static void add_image_(const GridBasisFunction& a, const GridBasisFunction& b, const std::array<int, 3>& image,
-                           const double L[3], const OrbitalSupport& support, double& s_sum, double& t_sum)
-    {
-        double r2 = 0.0;
-        for (int d = 0; d < 3; ++d)
-        {
-            const double x = a[0].center[d] - b[0].center[d] - image[d] * L[d];
-            r2 += x * x;
-        }
-        for (const GridPrimitive& pa : a)
-        {
-            for (const GridPrimitive& pb : b)
-            {
-                if (!support.radii.empty())
-                {
-                    const double r = support.radius(pa) + support.radius(pb);
-                    if (r2 > r * r)
-                        continue;
-                }
-                double s_pair = 0.0;
-                double t_pair = 0.0;
-                prim_ST(pa, shifted(pb, image, L), s_pair, t_pair);
-                s_sum += s_pair;
-                t_sum += t_pair;
             }
         }
     }
@@ -587,37 +567,48 @@ void add_bloch_pulay_forces(const GpwGeometry& geometry, const GpwDft& cfg, cons
     const auto& radii = geometry.ao.radii;
     const auto& kpoints = geometry.kpoints;
     const int nb = geometry.ao.nb();
-    const OrbitalSupport support(basis, cfg.local_pp_on_grid() ? 0 : cfg.eps_default());
-    const auto force_of = [&](int mu, int d, BlochPair& pair) {
-        const double radius = cfg.local_pp_on_grid() ? gradient.radii[mu][d] : radii[mu];
-        double f = 0.0;
-        for (int nu = 0; nu < nb; ++nu)
-        {
-            pair.evaluate(gradient.functions[mu][d], basis[nu], geometry.cell.data(), gradient.images,
-                          radius + radii[nu], kpoints, support);
-            for (std::size_t k = 0; k < kpoints.size(); ++k)
-            {
-                f += 2.0 * kpoints[k].weight * std::real(std::conj(W[k](mu, nu)) * pair.s[k]);
-                f -= 2.0 * kpoints[k].weight * std::real(std::conj(P[k](mu, nu)) * pair.t[k]);
-            }
-        }
-        return f;
-    };
-    Forces of_function(nb);
+    const OrbitalSupport support(basis, cfg.local_pp_on_grid() ? 0 : cfg.eps_default(), gradient.functions);
+    // Both centers of a pair feel opposite forces and the density matrices are
+    // Hermitian. Pairs of one atom cancel, the others are visited once.
+    const std::size_t n_atoms = forces.size();
+    std::vector<Forces> rows(nb);
 #pragma omp parallel
     {
         BlochPair pair;
-#pragma omp for collapse(2) schedule(dynamic)
+#pragma omp for schedule(dynamic)
         for (int mu = 0; mu < nb; ++mu)
         {
-            for (int d = 0; d < 3; ++d)
-                of_function[mu][d] = force_of(mu, d, pair);
+            const int own = gradient.owner[mu];
+            auto& row = rows[mu];
+            row.assign(n_atoms, {0.0, 0.0, 0.0});
+            for (int nu = mu + 1; nu < nb; ++nu)
+            {
+                if (gradient.owner[nu] == own)
+                    continue;
+                for (int d = 0; d < 3; ++d)
+                {
+                    const double radius = cfg.local_pp_on_grid() ? gradient.radii[mu][d] : radii[mu];
+                    pair.evaluate(gradient.functions[mu][d], basis[nu], geometry.cell.data(), gradient.images,
+                                  radius + radii[nu], kpoints, support.derivative(mu, d), support.basis(nu));
+                    double f = 0.0;
+                    for (std::size_t k = 0; k < kpoints.size(); ++k)
+                    {
+                        f += 2.0 * kpoints[k].weight * std::real(std::conj(W[k](mu, nu)) * pair.s[k]);
+                        f -= 2.0 * kpoints[k].weight * std::real(std::conj(P[k](mu, nu)) * pair.t[k]);
+                    }
+                    row[own][d] += f;
+                    row[gradient.owner[nu]][d] -= f;
+                }
+            }
         }
     }
-    for (int mu = 0; mu < nb; ++mu)
+    for (const auto& row : rows)
     {
-        for (int d = 0; d < 3; ++d)
-            forces[gradient.owner[mu]][d] += of_function[mu][d];
+        for (std::size_t atom = 0; atom < n_atoms; ++atom)
+        {
+            for (int d = 0; d < 3; ++d)
+                forces[atom][d] += row[atom][d];
+        }
     }
 }
 
@@ -700,7 +691,7 @@ Forces bloch_forces(const GpwGeometry& geometry, const GpwDft& cfg, const GpwRes
 
     Forces forces(geometry.atoms.size(), {0.0, 0.0, 0.0});
     if (!cfg.local_pp_on_grid())
-        add_local_k_forces(geometry, gradient.functions, gradient.owner, densities.total(), eps, forces);
+        add_local_k_forces(geometry, gradient.owner, densities.total(), eps, forces);
     add_nonlocal_kb_k_forces(geometry, gradient.functions, gradient.owner, std::span(densities.total()), kBuildScreen,
                              forces, cfg.local_pp_on_grid() ? 0 : eps);
     add_bloch_pulay_forces(geometry, cfg, gradient, densities.total(), W, forces);

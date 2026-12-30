@@ -175,8 +175,8 @@ class GpwParameters
 
     // ── Occupations ───────────────────────────────────────────────────
     /// @brief Collinear spin-polarized Kohn–Sham (UKS). Without this call the
-    ///        method is closed-shell and fills half of the valence electrons of
-    ///        the Frame.
+    ///        method fills one spatial orbital per pair of electrons. The spin
+    ///        counts must sum to the valence count minus the cell charge.
     /// @param n_alpha Valence electrons with spin up, >= 0.
     /// @param n_beta Valence electrons with spin down, >= 0. High-spin O₂ with
     ///        GTH-q6 has (7, 5).
@@ -193,8 +193,10 @@ class GpwParameters
     [[nodiscard]] int n_beta() const { return spin_ ? spin_->n_beta : 0; }
     /// @brief Starting moment of each atom (units-free); empty for none.
     [[nodiscard]] const std::vector<double>& atom_spin_guess() const { return atom_spin_guess_; }
-    /// @brief Doubly occupied orbitals of a closed-shell method, from the
-    ///        valence electrons at the last `build()`; 0 before it and for UKS.
+    /// @brief Number of electron pairs in a closed shell.
+    /// @return Half the electron count from the latest build or solve. Zero
+    ///         before the first build, after `set_charge()` until the next
+    ///         build or solve, and always for UKS.
     [[nodiscard]] int n_occ() const { return n_occ_; }
 
     /// @brief Metallic occupation of the bands around the Fermi level. The
@@ -333,6 +335,13 @@ class GpwParameters
     GpwParameters(GpwParameters&&) = default;
     ~GpwParameters() = default;
 
+    /// @brief Set the net charge of a periodic cell with a uniform compensating background.
+    /// @param charge Elementary charges. Positive values remove electrons. Default zero.
+    void set_charge(int charge);
+    /// @brief Net cell charge before compensation.
+    /// @return Signed charge in units of the elementary charge.
+    [[nodiscard]] int charge() const { return charge_; }
+
     /// @brief Check the parameters that only make sense together.
     /// @throws std::invalid_argument naming the pair that is not supported.
     void validate_combination() const;
@@ -341,9 +350,10 @@ class GpwParameters
     /// @throws std::invalid_argument when no atom carries the shell.
     void require_plus_u_shells(const std::vector<internal::GpwAtom>& atoms) const;
 
-    /// @brief Fill the closed-shell occupation from the valence electrons.
-    /// @throws std::invalid_argument when a closed-shell count is odd.
-    void derive_occupation(const std::vector<internal::GpwAtom>& atoms);
+    /// @brief Fill paired orbitals or check spin counts against the requested charge.
+    /// @param atoms Valence cores of the current Frame.
+    /// @param validate_spin Check that the UKS spin sum matches the electron count.
+    void derive_occupation(const std::vector<internal::GpwAtom>& atoms, bool validate_spin = false);
 
     /// @brief Changes when a setter disqualifies earlier results.
     [[nodiscard]] unsigned long revision() const { return revision_; }
@@ -372,6 +382,7 @@ class GpwParameters
 
     std::optional<SpinCounts> spin_;
     std::vector<double> atom_spin_guess_;
+    int charge_ = 0;
     int n_occ_ = 0;
     ATV::electronic::Smearing smearing_ = ATV::electronic::Smearing::none;
     double degauss_ = 0.02;

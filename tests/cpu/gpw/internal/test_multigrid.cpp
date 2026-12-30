@@ -564,6 +564,28 @@ TEST(Multigrid, ProlongFftRetainsHighestSineModeOfOddCoarseGrid)
     EXPECT_LT(up_error, 1e-12);
 }
 
+// The z Nyquist cosine splits into two traveling waves. In the packed
+// transform the negative z branch is stored at the opposite x frequency.
+TEST(Multigrid, RestrictFftGathersBothNyquistBranches)
+{
+    const UniformGrid coarse{{5, 3, 6}, {5, 3, 6}};
+    const UniformGrid fine{{5, 3, 11}, {5, 3, 6}};
+    std::vector<double> wave(fine.npts());
+    for (long i = 0; i < fine.npts(); ++i)
+    {
+        double r[3];
+        fine.point(i, r);
+        wave[i] = std::sin(2 * M_PI * r[0] / 5 + M_PI * r[2]);
+    }
+    const auto restricted = restrict_fft(fine, coarse, wave, true);
+    for (long i = 0; i < coarse.npts(); ++i)
+    {
+        double r[3];
+        coarse.point(i, r);
+        EXPECT_NEAR(restricted[i], 0.5 * std::sin(2 * M_PI * r[0] / 5) * std::cos(M_PI * r[2]), 1e-12);
+    }
+}
+
 TEST(Multigrid, RestrictFftRetainsHighestSineModeOfOddCoarseGrid)
 {
     const UniformGrid coarse{{4, 4, 15}, {4, 4, 9.4}};
@@ -670,8 +692,10 @@ TEST(Multigrid, IntegrateProductsCellsSummedOverCellsReducesToGamma)
         const auto V_r = cells_rand(static_cast<std::size_t>(mg.levels[l].npts()), 11u);
         const auto V_gamma = integrate_products(mg.levels[l], ps.by_level[l], ps.tasks_by_level[l], ps.prims,
                                                 ps.contribs, nb, V_r, 1e-12);
-        const auto V_cells = integrate_products_cells(mg.levels[l], ps.by_level[l], ps.tasks_by_level[l], ps.prims,
-                                                      ps.contribs, nb, V_r, ps.cells.size(), 1e-12);
+        std::vector<std::vector<double>> V_cells(ps.cells.size(),
+                                                 std::vector<double>(static_cast<std::size_t>(nb) * nb));
+        integrate_products_cells(mg.levels[l], ps.by_level[l], ps.tasks_by_level[l], ps.prims, ps.contribs, nb, V_r,
+                                 V_cells, 1e-12);
         for (std::size_t e = 0; e < V_gamma.size(); ++e)
         {
             double s = 0.0;
@@ -712,8 +736,10 @@ TEST(Multigrid, IntegrateProductsCellsIsAdjointOfCollocateProductsCells)
                                                       ps.contribs, nb, D, 1e-12);
             for (std::size_t g = 0; g < rho.size(); ++g)
                 lhs += mg.levels[l].weight() * V_r[g] * rho[g];
-            const auto Vt = integrate_products_cells(mg.levels[l], ps.by_level[l], ps.tasks_by_level[l], ps.prims,
-                                                     ps.contribs, nb, V_r, ps.cells.size(), 1e-12);
+            std::vector<std::vector<double>> Vt(ps.cells.size(),
+                                                std::vector<double>(static_cast<std::size_t>(nb) * nb));
+            integrate_products_cells(mg.levels[l], ps.by_level[l], ps.tasks_by_level[l], ps.prims, ps.contribs, nb, V_r,
+                                     Vt, 1e-12);
             if (screened)
             {
                 auto full = ps.tasks_by_level[l];
@@ -722,8 +748,10 @@ TEST(Multigrid, IntegrateProductsCellsIsAdjointOfCollocateProductsCells)
                     task.transposed = false;
                     task.transpose_cell = -1;
                 }
-                const auto unfolded = integrate_products_cells(mg.levels[l], ps.by_level[l], full, ps.prims,
-                                                               ps.contribs, nb, V_r, ps.cells.size(), 1e-12);
+                std::vector<std::vector<double>> unfolded(ps.cells.size(),
+                                                          std::vector<double>(static_cast<std::size_t>(nb) * nb));
+                integrate_products_cells(mg.levels[l], ps.by_level[l], full, ps.prims, ps.contribs, nb, V_r, unfolded,
+                                         1e-12);
                 for (std::size_t c = 0; c < ps.cells.size(); ++c)
                 {
                     for (std::size_t e = 0; e < nn; ++e)
@@ -738,6 +766,49 @@ TEST(Multigrid, IntegrateProductsCellsIsAdjointOfCollocateProductsCells)
         }
         EXPECT_NEAR(lhs, rhs, 1e-8 * (std::abs(lhs) + 1.0))
             << "per-cell integrate is not the transpose of per-cell collocate";
+    }
+}
+
+// For k along x, all transverse translations have the same phase.
+// Distinct longitudinal phases in the second row must survive even when
+// the first row is constant. The adjoint adds every member exactly once.
+TEST(Multigrid, GroupImagesPreservesTheBlochPhaseSum)
+{
+    using namespace ATV::cpu::gpw;
+    const double cell[3] = {7, 8, 9};
+    const auto mg = make_multigrid(cell, 60, 2);
+    const std::vector<GridBasisFunction> basis{s_gauss(0.6, 0.6, 4, 4), s_gauss(0.9, 6.1, 4, 4)};
+    auto ps = build_products(mg, basis, cell, 20, 1e-12, true, true);
+    const std::vector<KPoint> points{{{0, 0, 0}, 0.5}, {{0.23, 0, 0}, 0.5}};
+    const auto original = internal::build_bloch_cell_phases(points, ps.cells);
+    auto phases = original;
+    ps.group_images(phases, basis);
+    ASSERT_GT(ps.matrix_count(), 1u);
+    ASSERT_LT(ps.matrix_count(), ps.cells.size());
+    for (std::size_t k = 0; k < points.size(); ++k)
+    {
+        ASSERT_EQ(phases[k].size(), ps.matrix_count());
+        for (std::size_t c = 0; c < ps.cells.size(); ++c)
+            EXPECT_EQ(phases[k][ps.image_group[c]], original[k][c]);
+    }
+    const auto potential = cells_rand(mg.levels.front().npts(), 31u);
+    const auto full = multigrid_integrate_veff_cells(mg, ps, 2, potential, 1e-12, ImageResolution::individual);
+    const thr::WidthRestorer restore;
+    thr::set_width(1);
+    const auto grouped = multigrid_integrate_veff_cells(mg, ps, 2, potential, 1e-12);
+    for (const int width : thr::kWidths)
+    {
+        thr::set_width(width);
+        EXPECT_EQ(grouped, multigrid_integrate_veff_cells(mg, ps, 2, potential, 1e-12));
+    }
+    ASSERT_EQ(full.size(), ps.cells.size());
+    ASSERT_EQ(grouped.size(), ps.matrix_count());
+    for (std::size_t k = 0; k < points.size(); ++k)
+    {
+        const auto expected = internal::phase_bloch_potential(2, full, original[k]);
+        const auto actual = internal::phase_bloch_potential(2, grouped, phases[k]);
+        for (std::size_t i = 0; i < expected.size(); ++i)
+            EXPECT_NEAR(std::abs(expected.data()[i] - actual.data()[i]), 0, 1e-12);
     }
 }
 
@@ -810,8 +881,8 @@ TEST(Multigrid, IntegrateProductsCellsPhaseSumMatchesIntegratePotentialK)
     const auto& ps = k.ps;
     const int nb = k.nb;
     const auto V_r = cells_rand(static_cast<std::size_t>(grid.npts()), 29u);
-    const auto Vt = integrate_products_cells(grid, ps.by_level[0], ps.tasks_by_level[0], ps.prims, ps.contribs, nb, V_r,
-                                             ps.cells.size(), 1e-12);
+    std::vector<std::vector<double>> Vt(ps.cells.size(), std::vector<double>(static_cast<std::size_t>(nb) * nb));
+    integrate_products_cells(grid, ps.by_level[0], ps.tasks_by_level[0], ps.prims, ps.contribs, nb, V_r, Vt, 1e-12);
     const auto Vk = ATV::cpu::gpw::internal::phase_bloch_potential(nb, Vt, k.phase);
     const CplxMatrix Vk_ref = ATV::cpu::gpw::internal::integrate_potential_k(k.kbg, 0, V_r);
     for (int i = 0; i < nb; ++i)
@@ -988,6 +1059,35 @@ TEST(Multigrid, CollocateProductsIsThreadIndependent)
             << "thread count " << w;
     }
     thr::set_width(1);
+}
+
+TEST(Multigrid, IntegrateProductsCellsAccumulatesIndependentlyOfThreadCount)
+{
+    thr::WidthRestorer restore;
+    const double cell[3] = {6, 6, 6};
+    const auto mg = make_multigrid(cell, 60, 2);
+    const auto basis = cells_toy_basis(cell[0]);
+    const int nb = static_cast<int>(basis.size());
+    const auto ps = build_products(mg, basis, cell, 12, 1e-12, true, true);
+    ASSERT_GT(ps.cells.size(), 1u);
+    const auto field = thr::pseudo_field(mg.levels.front());
+    const auto integrate = [&](int width, double initial) {
+        thr::set_width(width);
+        std::vector<std::vector<double>> result(ps.cells.size(),
+                                                std::vector<double>(basis.size() * basis.size(), initial));
+        integrate_products_cells(mg.levels.front(), ps.by_level.front(), ps.tasks_by_level.front(), ps.prims,
+                                 ps.contribs, nb, field, result, 1e-12);
+        return result;
+    };
+    const auto one = integrate(1, 0.0);
+    const auto shifted = integrate(1, 0.25);
+    for (std::size_t c = 0; c < one.size(); ++c)
+    {
+        for (std::size_t i = 0; i < one[c].size(); ++i)
+            EXPECT_NEAR(shifted[c][i], 0.25 + one[c][i], 1e-12);
+    }
+    for (int width : thr::kWidths)
+        EXPECT_EQ(integrate(width, 0.25), shifted);
 }
 
 TEST(Multigrid, IntegrateProductsIsThreadIndependent)

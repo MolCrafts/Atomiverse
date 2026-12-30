@@ -101,7 +101,7 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference)
         throw std::invalid_argument("GpwDft::build: empty atom set (nothing to solve)");
     validate_combination();
     require_plus_u_shells(reference);
-    derive_occupation(reference);
+    derive_occupation(reference, /*validate_spin=*/true);
     for (std::size_t d = 0; d < 3; ++d)
     {
         if (!(cell_[d] > 0.0))
@@ -168,7 +168,7 @@ GpwResult& GpwDft::run_atoms_(const Frame* source_frame, std::vector<GpwAtom> at
     }
     validate_combination();
     require_plus_u_shells(atoms);
-    derive_occupation(atoms);
+    derive_occupation(atoms, /*validate_spin=*/true);
     check_guesses_({guess_C, guess_P, guess_P_beta}, {guess_P_k, guess_P_k_beta});
     const bool kpath = uses_kpath();
     const bool multigrid = ngrids() > 1;
@@ -194,6 +194,7 @@ GpwResult& GpwDft::run_atoms_(const Frame* source_frame, std::vector<GpwAtom> at
     {
         geometry->assemble_bloch_grid(electronic::sample_kpoints(k_points()), eps_default(),
                                       internal::BlochLayout::panels);
+        geometry->products.group_images(geometry->bloch_cell_phases, geometry->ao.basis);
     }
     internal::GpwWorkspace workspace;
     auto result = run_impl_(*geometry, workspace, {guess_C, guess_P, guess_P_beta}, {guess_P_k, guess_P_k_beta});
@@ -251,7 +252,7 @@ GpwResult GpwDft::run_impl_(const internal::GpwGeometry& geometry, internal::Gpw
     const auto& [atoms, cell, grid] = std::tie(geometry.atoms, geometry.cell, geometry.grid);
     // The first gradient on the grid would otherwise pay for these buffers.
     if (is_gga(xc()))
-        R2cFft::for_shape(grid.n[0], grid.n[1], grid.n[2]).ensure_many_plans();
+        R2cFft::for_shape(grid.n[0], grid.n[1], grid.n[2]).ensure_components();
 
     internal::StageTimer timer("[gpw setup]");
     internal::IonicTerms ions;

@@ -175,6 +175,51 @@ def test_rebuild_infers_occupations(h):
         method.calc_forces(frame)
 
 
+def test_charge_invalidates_occupation_and_reference(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE")
+    method.build(frame)
+    assert method.calc_energy(frame).converged
+    assert method.n_occ == 1
+    method.set_charge(-2)
+    assert method.charge == -2 and method.n_occ == 0
+    with pytest.raises(AttributeError):
+        method.charge = 0
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
+    method.build(frame)
+    assert method.n_occ == 2
+
+
+def test_calc_forces_charged_periodic_h3(h):
+    # The 12 Bohr cation is pinned in GpwDft.RunAtFixedDensityChargedPeriodicH3CationIn12BohrCell.
+    bohr = 1 / 1.8897261245650618
+    xyz = np.array([[4.2, 5.1, 5.3], [5.61, 5.22, 5.46], [7.74, 5.92, 5.05]])
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box.cube(12 * bohr)
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.ones(3, dtype=np.uint32))
+    atoms.insert("mass", np.full(3, 1.008))
+    for axis, values in zip("xyz", xyz.T, strict=True):
+        atoms.insert(axis, values * bohr)
+    frame["atoms"] = atoms
+    method = GpwDft([h], 600, "PBE")
+    method.set_charge(1)
+    method.set_grid(1, 60)
+    method.set_local_pp_on_grid(False)
+    method.set_eps_default(1e-12)
+    method.set_convergence(1e-10, residual=1e-10)
+    method.set_max_iter(200)
+    method.build(frame)
+    assert method.charge == 1 and method.n_occ == 1
+    forces = method.calc_forces(frame)
+    assert forces.shape == (3, 3)
+    assert method.last_result.converged
+    assert method.last_result.energy_ha == pytest.approx(-1.359751231854113, abs=1e-5)
+    assert forces[0, 0] * bohr / 27.211386245988 == pytest.approx(-0.0329358899120635, abs=1e-5)
+
+
 def test_build_validates_neutral_spin_counts_before_caching(h):
     method = GpwDft([h], 80, "PBE")
     method.set_spin(1, 0)
