@@ -13,6 +13,7 @@
 
 #include <xtensor/containers/xtensor.hpp>
 #include <xtensor/generators/xbuilder.hpp>
+#include <xtensor/misc/xcomplex.hpp>
 
 #include "atomiverse/cpu/device/chunked_range.h"
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
@@ -1130,7 +1131,19 @@ std::pair<std::vector<double>, CplxMatrix> diagonalize_k(const CplxMatrix& H_k, 
     const CplxMatrix Hp = linalg::c_dagger_mul(orth.X, linalg::c_mul(H_k, orth.X));
     std::vector<double> eps;
     CplxMatrix Cp;
-    linalg::eigh_hermitian(Hp, eps, Cp);
+    // Test the reduced operator, independent of the mesh or the rank of X.
+    // An O(m²) scan avoids complex arithmetic in the O(m³) symmetric solve.
+    // Even a tiny imaginary coupling can split a degenerate pair.
+    if (std::ranges::all_of(Hp.storage(), [](Cplx z) { return z.imag() == 0.0; }))
+    {
+        const auto [levels, rotation] = xt::linalg::eigh(xt::real(Hp), 'L');
+        eps.assign(levels.begin(), levels.end());
+        Cp = rotation;
+    }
+    else
+    {
+        linalg::eigh_hermitian(Hp, eps, Cp);
+    }
     return {std::move(eps), linalg::c_mul(orth.X, Cp)};
 }
 
