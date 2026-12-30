@@ -1,9 +1,10 @@
-/// @brief Bond, angle and dihedral terms.
+/// @brief Bond, angle, dihedral and improper terms.
 #include "../case_cpu.h"
 #include "atomiverse/cpu/potentials/angle_charmm.h"
 #include "atomiverse/cpu/potentials/angle_cosine_buck6d.h"
 #include "atomiverse/cpu/potentials/angle_cosine_shift.h"
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
+#include "atomiverse/cpu/potentials/angle_cosine_squared_restricted.h"
 #include "atomiverse/cpu/potentials/angle_dipole.h"
 #include "atomiverse/cpu/potentials/angle_fourier.h"
 #include "atomiverse/cpu/potentials/angle_fourier_simple.h"
@@ -15,6 +16,7 @@
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
 #include "atomiverse/cpu/potentials/dihedral_quadratic.h"
 #include "atomiverse/cpu/potentials/dihedral_table.h"
+#include "atomiverse/cpu/potentials/improper_cosine_squared.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
 #endif
@@ -63,6 +65,18 @@ constexpr Workload kDipoleAngles{[](int side) {
                                      return frame;
                                  },
                                  36, 100, 1e-5};
+
+// The outer bonds point along x and back across the next row, near 135 degrees.
+constexpr Workload kImpropers{[](int side) {
+                                  auto frame = lattice(side);
+                                  for (int i = 0; i < frame.nlocal(); ++i)
+                                  {
+                                      if (i % side < side - 2 && i / side % side < side - 1)
+                                          frame.add_improper(i, i + 1, i + 2, i + side + 1, 0);
+                                  }
+                                  return frame;
+                              },
+                              36, 200, 1e-5};
 
 constexpr Workload kMixedChains{[](int side) {
                                     auto frame = chains(side);
@@ -147,6 +161,11 @@ ATV_COMPONENT("angle.cosine-buck6d", kBuck6DChains,
 // Best times were 0.185119 s here and 0.2389 s for LAMMPS 22 Jul 2025 Update 4 (Bond timer, only angles active).
 ATV_COMPONENT("angle.cosine-shift", kChains, backend::AngleCosineShift{{5.}, {107 * std::numbers::pi / 180}});
 ATV_COMPONENT("angle.cosine-squared", kChains, backend::AngleCosineSquared{{5.}, {1.8}});
+// atv_perf run --case component.angle.cosine-squared-restricted-cpu --size 36 --steps 600 --threads 1 --warmup 1 --repeats 5
+// 46,656 atoms, 23,328 bends. Five alternating groups of five on one AMD EPYC 9655 thread.
+// Best component time 0.166679 s. LAMMPS 22 Jul 2025 Update 4 took 0.36186 s (Bond timer, angle energy and virial each step).
+ATV_COMPONENT("angle.cosine-squared-restricted", kChains,
+              backend::AngleCosineSquaredRestricted{{5.}, {107 * std::numbers::pi / 180}});
 // atv_perf run --case component.angle.dipole-cpu --size 36 --steps 100 --threads 4 --warmup 1 --repeats 1
 // AMD EPYC 9655, 46656 sites, 23328 angles, dt 1e-5. Best of five alternating warmed trials.
 // Four threads: 0.0104273 s vs LAMMPS 22 Jul 2025 Update 4 Bond 0.028228 s (-sf omp -pk omp 4, zero 2.5, nve).
@@ -166,5 +185,6 @@ ATV_COMPONENT("dihedral.multi-harmonic", kChains, backend::DihedralMultiHarmonic
 // LAMMPS 22 Jul 2025 Update 4 Bond 0.43311 s (dihedral_style quadratic, run 600).
 ATV_COMPONENT("dihedral.quadratic", kMixedChains, backend::DihedralQuadratic{{1.75, 0.62}, {0.65, -1.2}});
 ATV_COMPONENT("dihedral.table", kNoGradientChains, tabulated_dihedral());
+ATV_COMPONENT("improper.cosine-squared", kImpropers, backend::ImproperCosineSquared{{2.}, {0.}});
 } // namespace
 } // namespace atv_perf::component

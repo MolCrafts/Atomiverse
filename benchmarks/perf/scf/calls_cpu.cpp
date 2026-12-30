@@ -31,6 +31,7 @@
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/bse.h"
 #include "atomiverse/cpu/scf/counterpoise.h"
+#include "atomiverse/cpu/scf/dhf.h"
 #include "atomiverse/cpu/scf/dmet.h"
 #include "atomiverse/cpu/scf/f12.h"
 #include "atomiverse/cpu/scf/g0w0.h"
@@ -306,6 +307,19 @@ Frame hydrated_oh(int count)
         atom(2 + 3 * j, 8, 2.66 + dx, 0.69, 0.41);
         atom(3 + 3 * j, 1, 3.03 + dx, 1.55, 0.63);
         atom(4 + 3 * j, 1, 3.20 + dx, 0.03, 0.85);
+    }
+    return frame;
+}
+
+Frame hydrogen_fluoride_chain(int count)
+{
+    Frame frame(2 * count);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = i % 2 ? 1 : 9;
+        const int molecule = i / 2;
+        frame.span(kAtom_x)[i] = 3.5 * molecule + .917 * (i % 2);
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0.;
     }
     return frame;
 }
@@ -613,6 +627,18 @@ ATV_PERF_CASE(
 }
 
 // Hartree-Fock and its options
+// atv_perf run --case scf.dhf-forces-cpu --size 11 --threads 1 --warmup 0 --repeats 1
+// 11 HF (22 atoms), STO-3G, point nuclei, core guess, full Coulomb, 1e-11 Ha and 1e-8 orbital residual.
+// AMD EPYC 9655, one thread each, best of five alternating calls after warmup at load 82–220.
+// Native 7.00015 s, PySCF 2.15.1 DHF kernel plus analytic gradient 85.5166 s.
+ATV_CALL("dhf-forces", hydrogen_fluoride_chain, 11, {
+    DHF method{BasisSet::STO3G, 0, 1e-11, 200, {}, 1e-8};
+    const double norm = magnitude(method.calc_forces(frame).forces);
+    if (!std::isfinite(norm) || norm == 0.)
+        throw std::runtime_error("Invalid DHF force norm");
+    return norm;
+});
+
 // atv_perf run --case scf.ao-cross-overlap-cpu --size 128 --threads 1 --warmup 0 --repeats 1 --param occupied=C.npy
 // H-(Gly)128-OH, 899 atoms, 5389 to 9112 AOs. Both programs use the same 1925 occupied
 // 6-31G RHF columns (energy tolerance 1e-11 Ha, residual 1e-8 Ha). Omit occupied and pass
@@ -913,6 +939,23 @@ ATV_CALL("uhf-polarizability", hydrated_oh, 1, {
 });
 
 // Density functionals
+void set_triangle_density(GKS& method, const Frame& frame, double azimuth)
+{
+    const std::size_t n = 3 + 7 * ((frame.nlocal() - 3) / 3);
+    cpu::linalg::CplxMatrix seed({2 * n, 2 * n});
+    seed.fill(0.);
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        seed(i, i) = seed(i + n, i + n) = 0.5;
+        seed(i, i + n) = std::polar(0.5, -azimuth - 2 * std::numbers::pi * i / 3);
+        seed(i + n, i) = std::conj(seed(i, i + n));
+    }
+    constexpr std::array occupations{1., 1., 2. / 3., 2. / 3., 2. / 3., 0.5, 0.5};
+    for (std::size_t i = 3; i < n; ++i)
+        seed(i, i) = seed(i + n, i + n) = occupations[(i - 3) % occupations.size()];
+    method.set_initial_density(seed);
+}
+
 // atv_perf run --case scf.gks-cpu --size 8 --threads 1 --warmup 1 --repeats 1 (27 atoms, 59 spatial AOs).
 // AMD EPYC 9655, one busy thread each, one-minute load 111–195. Five alternating warm rounds with
 // PySCF 2.15.1 GKS.kernel. Best times were 3.83129 s for the driver, 3.70487 s for calc_energy
@@ -921,20 +964,20 @@ ATV_CALL("uhf-polarizability", hydrated_oh, 1, {
 // Equilateral H3 (side 4 Bohr), with one xy spin per hydrogen at
 // azimuths 0, 120 and 240 degrees. Neutral, unpolarized atoms in the waters.
 ATV_CALL("gks", hydrogen_triangle, 8, {
-    const std::size_t n = 3 + 7 * ((frame.nlocal() - 3) / 3);
-    cpu::linalg::CplxMatrix seed({2 * n, 2 * n});
-    seed.fill(0.);
-    for (std::size_t i = 0; i < 3; ++i)
-    {
-        seed(i, i) = seed(i + n, i + n) = 0.5;
-        seed(i, i + n) = std::polar(0.5, -2 * std::numbers::pi * i / 3);
-        seed(i + n, i) = std::conj(seed(i, i + n));
-    }
-    constexpr std::array occupations{1., 1., 2. / 3., 2. / 3., 2. / 3., 0.5, 0.5};
-    for (std::size_t i = 3; i < n; ++i)
-        seed(i, i) = seed(i + n, i + n) = occupations[(i - 3) % occupations.size()];
     GKS method(BasisSet::STO3G);
-    method.set_initial_density(seed);
+    set_triangle_density(method, frame, 0.);
+    return method.calc_energy(frame).energy_ha;
+});
+// OMP_NUM_THREADS=24 OPENBLAS_NUM_THREADS=1 atv_perf run --case scf.gks-multicollinear-pbe-cpu
+//   --size 1 --warmup 1 --repeats 1
+// H3 (azimuth offset 15 degrees) + H2O, 6 atoms, 10 STO-3G AOs, multi-collinear PBE, Fine/level 3,
+// 770 spin directions, no density pruning, energy 1e-11 Ha, gradient 1e-8 Ha, at most 200 steps.
+// AMD EPYC 9655, 24 workers each, one-minute load 96–179. OMP_WAIT_POLICY=PASSIVE, GOMP_SPINCOUNT=0.
+// Best of five alternating warm rounds, calc_energy 0.465258 s and PySCF 2.15.1 GKS.kernel 47.8447 s
+// (lib.num_threads(24), OMP_NUM_THREADS=1 for mcfun 0.3.0 workers, LibXC 7.2.2).
+ATV_CALL("gks-multicollinear-pbe", hydrogen_triangle, 1, {
+    GKS method(BasisSet::STO3G, 0, 1e-11, 200, XCType::PBE, 770);
+    set_triangle_density(method, frame, std::numbers::pi / 12);
     return method.calc_energy(frame).energy_ha;
 });
 // atv_perf run --case scf.rks-cpu --variant def2-msvp --size 32 --threads 8
@@ -1284,6 +1327,20 @@ ATV_CALL("ccsd-density", waters, 4, {
 ATV_CALL("ccsd-t", waters, 4, {
     auto hf = rhf();
     return CCSD{hf}.ccsd_t(frame).e_tot;
+});
+// Nine waters 4 Å apart (27 atoms, 63 STO-3G AOs), fresh RHF, CCSD(T) energy and analytic forces.
+// atv_perf run --case scf.ccsd-t-gradient-cpu --size 9 --threads 1 --warmup 0 --repeats 1
+// AMD EPYC 9655, one busy thread each, best of five alternating trials after warm-up.
+// Native 23.5461 s, Python calc_forces(triples=True) 23.3247 s, PySCF 2.15.1 (async_io=False) 56.2724 s.
+ATV_CALL("ccsd-t-gradient", waters, 4, {
+    auto hf = rhf();
+    hf.set_init_guess(InitGuess::Hcore);
+    hf.set_convergence(1e-12, 1e-10);
+    hf.set_diis(8, 1);
+    hf.set_damping(0.);
+    CCSD method{hf};
+    method.set_convergence(1e-10);
+    return magnitude(method.calc_forces(frame, true).forces);
 });
 ATV_CALL("fci", waters, 1, {
     auto hf = rhf();

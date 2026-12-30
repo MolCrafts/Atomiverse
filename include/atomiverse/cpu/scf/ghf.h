@@ -36,8 +36,9 @@ namespace ATV::cpu::scf
 /// Real algebra only (planar noncollinear spin; no complex
 /// coefficients, no spin–orbit coupling). Analytic nuclear gradients are
 /// supported via the spinor energy-weighted density and the unsymmetrized
-/// four-block exchange contraction (`calc_forces()`). Not supported (throws):
-/// `mp2()`, `fci()`, SOSCF, a level shift, EDIIS/ADIIS mixers,
+/// four-block exchange contraction (`calc_forces()`). Use `MP2{ghf}.calc_energy(frame)`
+/// for all-electron canonical correlation. Unsupported options include
+/// FCI, SOSCF, a level shift, EDIIS/ADIIS mixers,
 /// the ASPC predictor, density fitting and non-Hcore initial guesses.
 /// Direct J is the default. Coulomb::CFMM corrects the spin-summed J only.
 /// Exchange remains exact, including nonsymmetric spin blocks. Analytic

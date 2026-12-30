@@ -2587,6 +2587,16 @@ void bind_scf(nb::module_& m)
             "and energies in Ha. Publish the total in Frame units only on success. Requires quartic storage "
             "and disabled pair domains (set_pno_threshold(None)).")
         .def(
+            "calc_forces",
+            [](RestrictedCCSD& self, const nb::object& frame, bool triples) {
+                auto result = self.invoke(frame, [&](auto& work) { return self.solver.calc_forces(work, triples); });
+                return to_force_array(std::span<const double>(result.forces.data(), result.forces.size()));
+            },
+            nb::arg("frame"), nb::kw_only(), nb::arg("triples") = false,
+            "Return N by 3 forces in eV/Å and publish energy and forces in Frame units. "
+            "Default CCSD uses central differences. triples=True gives analytic CCSD(T) forces "
+            "for isolated canonical all-electron Cartesian RHF with exact integrals.")
+        .def(
             "ccsd_t",
             [](RestrictedCCSD& self, const nb::object& frame) {
                 return self.invoke(frame, [&](auto& work) { return self.solver.ccsd_t(work); });
@@ -2914,6 +2924,9 @@ void bind_scf(nb::module_& m)
             "Owned AO spin-density block from the converged real spinor "
             "determinant.");
     bind_single_point(ghf);
+    bind_restricted_mp<ATV::cpu::scf::MP2<GHF>, MethodHandle<GHF>>(
+        m, "GMP2", "Canonical all-electron MP2 energy on real GHF spinors. No fitting or spin scaling.", "ghf",
+        "GMP2 accepts only (1, 1). SCS and SOS are unsupported.");
 
     m.def(
         "hf_backend_info",

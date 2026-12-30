@@ -5,6 +5,7 @@
 ::: ATV::cpu::ADP
 ::: ATV::cpu::AGNI
 ::: ATV::cpu::AngleCharmm
+::: ATV::cpu::AngleCross
 ::: ATV::cpu::AngleDipole
 ::: ATV::cpu::AngleFourier
 ::: ATV::cpu::AngleFourierSimple
@@ -34,8 +35,10 @@
 ::: ATV::cpu::BondGaussian
 ::: ATV::cpu::BondHarmonic
 ::: ATV::cpu::BondHarmonicRestrain
+::: ATV::cpu::BondHarmonicShift
 ::: ATV::cpu::BondMM3
 ::: ATV::cpu::BondMorse
+::: ATV::cpu::BondNonlinear
 ::: ATV::cpu::BondSquaredDistance
 ::: ATV::cpu::BondNanotubeStretch
 ::: ATV::cpu::BondTable

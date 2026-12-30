@@ -1,9 +1,10 @@
 /// @brief Contract spin-AO densities before transforming the two-index result.
 /// For U mapping j-spinors to spin AOs, multilinearity gives U† G[U P U†] U.
-/// Only the differentiated pair carries Pauli matrices. This avoids any
+/// Each small-component pair carries Pauli matrices. This avoids any
 /// four-index spin transformation or complex ERI tensor.
 #include "atomiverse/cpu/scf/internal/dhf_jk.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
+#include "atomiverse/cpu/scf/internal/dhf_gradient.h"
 #include "atomiverse/cpu/scf/internal/x2c.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "dhf_gaunt.h"
@@ -92,9 +93,11 @@ void DhfJK::large_pair()
     }
 }
 
-DhfJK::DhfJK(const IntegralView& ints, Matrix u, bool gaunt, std::size_t cache_bytes)
+DhfJK::DhfJK(const IntegralView& ints, Matrix u, Interaction interaction, std::size_t cache_bytes)
     : u_(std::move(u)), pairs_(ints, 0.)
 {
+    if (interaction == Interaction::FullCoulomb)
+        small_ = std::make_unique<DhfSmall>(ints);
     ll_.prepare(ints);
     ll_.reserve_contraction(coulomb_.size(), exchange_.size());
     const auto m = u_.shape(1);
@@ -107,6 +110,8 @@ DhfJK::DhfJK(const IntegralView& ints, Matrix u, bool gaunt, std::size_t cache_b
         j.resize({n, n});
     for (auto* block : {&work_, &pll_, &ss_, &sl_, &jl_, &kl_, &js_, &jc_, &ks_})
         block->resize({m, m});
+    if (small_)
+        ks_small_.resize({m, m});
     jl_.fill(0.);
     result_.first.resize({2 * m, 2 * m});
     result_.second.resize({2 * m, 2 * m});
@@ -167,7 +172,7 @@ DhfJK::DhfJK(const IntegralView& ints, Matrix u, bool gaunt, std::size_t cache_b
             }
         }
     }
-    if (gaunt)
+    if (interaction == Interaction::SSLLGaunt)
         gaunt_ = std::make_unique<Gaunt>(*this, cache_bytes - std::min(cache_bytes, bytes));
     if (bra_.empty())
     {
@@ -260,6 +265,8 @@ const std::pair<Matrix, Matrix>& DhfJK::compute(const Matrix& density)
     js_.fill(0.);
     jc_.fill(0.);
     ks_.fill(0.);
+    if (small_)
+        ks_small_.fill(0.);
     // With Q = s I + i σ·v, swapping the bra gives Q†. The ket
     // contributes only the spin trace to J and both columns to K.
     auto contract = [&](int a, int b, int c, int d, C aa, C ab) {
@@ -312,11 +319,15 @@ const std::pair<Matrix, Matrix>& DhfJK::compute(const Matrix& density)
         spinor_product(out, u, work_, 'C', 'N', accumulate);
     };
     auto& [j, k] = result_;
+    if (small_)
+        small_->add(ss_, js_, ks_small_);
     back(xt::view(j, large, large), u_, jl_);
     back(xt::view(j, large, large), basis, jc_, 1.);
     back(xt::view(j, small, small), basis, js_);
     back(xt::view(k, large, large), u_, kl_);
     back(xt::view(k, small, large), basis, ks_);
+    if (small_)
+        back(xt::view(k, small, small), basis, ks_small_);
     if (gaunt_)
     {
         back(xt::view(j, large, small), basis, gaunt_->jls);

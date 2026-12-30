@@ -26,6 +26,7 @@
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb2_filling.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_spin.h"
@@ -43,6 +44,31 @@ inline constexpr const char* kDftbSpinHowto = "; call set_spin(basis_data::kDftb
 
 /// Retained iterates in the Anderson charge mixer (dimensionless).
 inline constexpr int kSccMixDepth = 6;
+
+/// Storage persists across launches. The first rejected iterate of each
+/// geometry supplies the spectrum for its frozen charge response.
+class TrialCharges
+{
+  public:
+    void prepare(std::size_t nk, std::size_t bands, std::size_t atoms);
+    void reset() { factored_ = false; }
+    CplxMatrix* orbitals(std::size_t k) { return basis_.empty() || factored_ ? nullptr : &basis_[k]; }
+
+    void screen(const Dftb2Filling& filling, double mu, const std::vector<std::vector<double>>& eps,
+                const std::vector<int>& ao0, const GammaLattice& gam, const std::vector<double>& dq,
+                std::vector<double>& dq_out);
+
+  private:
+    void factor(const Dftb2Filling& filling, double mu, const std::vector<std::vector<double>>& eps,
+                const std::vector<int>& ao0, const GammaLattice& gam);
+
+    std::vector<CplxMatrix> basis_;
+    CplxMatrix scaled_, left_, right_;
+    linalg::RealMatrix response_, lu_;
+    std::vector<double> slope_, factors_;
+    std::vector<int> pivots_;
+    bool factored_ = false;
+};
 
 /// Converged solution of the 3ob charge loop.
 struct Scc3obResult
@@ -124,6 +150,8 @@ struct DFTB2::Workspace
     }
 
     std::optional<internal::Gfn1Filling> filling;
+    std::optional<internal::Dftb2Filling> periodic_filling;
+    internal::dftb2::TrialCharges trial;
     std::vector<double> scaled;
     int pairs = -1;
     template <class Lookup>
@@ -143,6 +171,26 @@ struct DFTB2::Workspace
         if (electrons < 0 || electrons > 2. * n || electrons > std::numeric_limits<int>::max())
             throw std::runtime_error("DFTB2: electron count outside orbital capacity");
         const int occupied = internal::dftb2::resolve_occupancy(electrons, 1).n_alpha;
+        if (owner->electronic_temperature_ > 0 && owner->boundary_ == DftbBoundary::lattice)
+        {
+            if (!periodic_filling || periodic_filling->bands() != n)
+            {
+                // At Gamma the Pulay contraction can need every band as the geometry changes.
+                if (!internal::dftb2::beyond_gamma(owner->k_points_))
+                    scaled.reserve(static_cast<std::size_t>(n) * n);
+                periodic_filling.emplace(owner->k_points_, n, owner->electronic_temperature_ * units::kB_ev_per_k);
+            }
+            if (internal::dftb2::beyond_gamma(owner->k_points_) && occupied > 0 && occupied < n)
+            {
+                trial.prepare(periodic_filling->points().size(), n, frame.nlocal());
+            }
+            else
+            {
+                trial = {};
+            }
+            owner->occupations_.reserve(periodic_filling->occupations().size());
+            return;
+        }
         if (owner->electronic_temperature_ > 0 &&
             (!filling || pairs != occupied || filling->occupations().size() != static_cast<std::size_t>(n)))
         {
@@ -154,7 +202,16 @@ struct DFTB2::Workspace
     }
     void restricted_density(int n, int occupied, double to_ha)
     {
-        if (filling)
+        if (periodic_filling)
+        {
+            periodic_filling->set_spectrum(0, {eps.data(), eps.size()});
+            periodic_filling->fill(occupied);
+            const int active = periodic_filling->active_columns(0);
+            eigen->backtransform(H, active);
+            periodic_filling->scale_columns(0, H);
+            internal::build_density(H, n, active, 2., P);
+        }
+        else if (filling)
         {
             filling->fill(eps, to_ha);
             eigen->backtransform(H, filling->active_columns());

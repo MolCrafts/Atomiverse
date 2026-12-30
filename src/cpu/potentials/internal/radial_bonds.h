@@ -18,9 +18,10 @@ inline void reserve_bonds(const BuildContext& ctx, md::BondedTupleCache& cache)
 
 // The radial law returns (energy, -U'(r)/r) given the raw type and squared distance.
 // The engine halo provides positions and tags and reduces the partner forces.
-template <class Law>
+template <class Law, class Batches = std::nullptr_t>
 void radial_bonds(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types, const char* name, Law law,
-                  std::string_view type_error = "supply K and r0 for every zero-based bond type")
+                  std::string_view type_error = "supply K and r0 for every zero-based bond type",
+                  Batches batches = nullptr)
 {
     const bool rebuild = cache.stale(ctx);
     const auto invalid = rebuild ? internal::resolve_bonds(ctx, cache, types, type_error) : std::string_view{};
@@ -28,6 +29,6 @@ void radial_bonds(const LaunchContext& ctx, md::BondedTupleCache& cache, std::si
     cache.require_complete(ctx, name, invalid);
     if (rebuild)
         cache.mark_built(ctx);
-    bond_loop(ctx, cache, law);
+    bond_loop(ctx, cache, law, batches);
 }
 } // namespace ATV::cpu::internal

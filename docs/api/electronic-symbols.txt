@@ -37,8 +37,6 @@
 ::: ATV::cpu::gpw::GthNonlocalChannel
 ::: ATV::cpu::gpw::GthPotential
 ::: ATV::cpu::gpw::Kind
-::: ATV::cpu::gpw::PeriodicWannier
-::: ATV::cpu::gpw::PeriodicWannierResult
 ::: ATV::cpu::gpw::Mp2Result
 ::: ATV::cpu::gpw::RpaResult
 ::: ATV::cpu::gpw::PlusU
@@ -142,6 +140,8 @@
 ::: ATV::cpu::scf::GHF
 ::: ATV::cpu::scf::GHF::coulomb_matrix
 ::: ATV::cpu::scf::GKS
+::: ATV::cpu::scf::GKS::spin_samples
+::: ATV::cpu::scf::GKS::xc
 ::: ATV::cpu::scf::GradientResult
 ::: ATV::cpu::scf::HF3c
 ::: ATV::cpu::scf::HF3cResult
