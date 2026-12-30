@@ -71,6 +71,7 @@
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/deform_wiggle.h"
 #include "atomiverse/cpu/dynamics/dipole_electrode_joint.h"
+#include "atomiverse/cpu/dynamics/fix_addforce.h"
 #include "atomiverse/cpu/dynamics/fix_aveforce.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_dfield.h"
@@ -2171,6 +2172,24 @@ void bind_md(nb::module_& m)
                         "Fully periodic reciprocal solvers cannot use reflecting walls.")
         .def(nb::init<int, int, double>(), nb::arg("axis"), nb::arg("side"), nb::arg("wall_pos"));
     md.def("set_observer", &MdHandle::set_local_observer_<Reflect>, nb::arg("comp"), nb::keep_alive<1, 2>());
+    using AddForce = cpu::md::FixAddForce;
+    nb::class_<AddForce, cpu::Component>(
+        m, "FixAddForce",
+        "Add a constant force in run units to atoms of type_id in Evaluate or MD. "
+        "With R = r + H image, the bias is -sum(F dot R) and delivered work is U(0) - U(t). "
+        "virial=True adds the summed outer product F ⊗ R in xx, yy, zz, xy, xz, yz order "
+        "to stress in run energy units.")
+        .def(nb::init<double, double, double, int, bool>(), nb::arg("Fx"), nb::arg("Fy"), nb::arg("Fz"),
+             nb::arg("type_id"), nb::arg("virial") = false)
+        .def("set_force", &AddForce::set_force, nb::arg("Fx"), nb::arg("Fy"), nb::arg("Fz"),
+             "Replace the three components in run force units.")
+        .def_prop_ro("Fx", &AddForce::Fx)
+        .def_prop_ro("Fy", &AddForce::Fy)
+        .def_prop_ro("Fz", &AddForce::Fz)
+        .def_prop_ro("type_id", &AddForce::type_id)
+        .def_prop_ro("virial", &AddForce::virial)
+        .def_prop_ro("last_energy", &AddForce::last_energy, "Latest bias contribution in run energy units.");
+    md.def("set_evaluator", &MdHandle::set_wall<AddForce>, nb::arg("pull"), nb::keep_alive<1, 2>());
     using Ave = cpu::md::FixAveForce;
     nb::class_<Ave>(m, "FixAveForce",
                     "Single-rank Verlet group mean plus constant offsets in "

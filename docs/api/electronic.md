@@ -36,6 +36,12 @@ after an explicit residual threshold.
 After `calc_energy(frame)` converges, `energy()` gives the total and `e_solvent()`
 gives its electrostatic solvent contribution in Hartree.
 
+For [vertical RHF energies](../tutorial/molecular-environment.md#vertical-c-pcm-energies),
+call `target.set_nonequilibrium(reference, eps_optical)` with a converged
+equilibrium `CPCM`. The read-only `target.eps_optical` gives the optical
+dielectric or `None` at equilibrium. Solve again after reconfiguration.
+A frozen target accepts only energy requests at the reference geometry.
+
 The [GPW Python example](../tutorial/methods/gpw-uks.md#python-spin-populations)
 calls `set_spin(n_alpha=2, n_beta=1)` and reads the signed per-atom
 `mulliken_spin` in electrons from `last_result` after `calc_forces(frame)`.

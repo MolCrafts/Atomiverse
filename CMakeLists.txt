@@ -971,6 +971,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/cc_pair_domains.cpp
             src/cpu/scf/internal/ci_engine.cpp
             src/cpu/scf/internal/ci_roots.cpp
+            src/cpu/scf/internal/fitted_casci.cpp
             src/cpu/scf/internal/selected_ci.cpp
             src/cpu/scf/internal/external_field.cpp
             src/cpu/scf/internal/level_shift.cpp

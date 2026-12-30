@@ -826,6 +826,29 @@ ATV_CALL("casci", waters, 8, {
     auto hf = rhf();
     return CASCI{hf}.calc_energy(frame, kActive, kActive).e_casci;
 });
+// Alternate five atv_perf run --case scf.df-casci-cpu --size 36 --threads 1 --repeats 1
+// calls with PySCF 2.15.1 DFCASCI. Each uses a fresh MINAO RHF, DIIS 8 from cycle 1,
+// no damping and one CAS(4e,4o) root. On 36 waters (108 atoms), AMD EPYC 9655,
+// one thread, best of five alternating calls per comparison (seconds):
+// Native 35.712 vs PySCF 80.257. Same protocol, Python CASCI(rhf).calc_energy(frame, 6, 6)
+// on 176 H in 6-31G, 32.128 vs PySCF 87.508. For zero-based i, positions in Å are
+// (2.63 floor(i/2) + (i mod 2)(0.755 + 0.024 sin(1.49i)), 0.047 sin(0.49i), 0.032 cos(1.14i)).
+ATV_CALL(
+    "df-casci", waters, 16,
+    {
+        auto hf = rhf();
+        hf.set_init_guess(InitGuess::MINAO);
+        hf.set_diis(8, 1);
+        hf.set_damping(0);
+        hf.set_convergence(1e-12, 1e-10);
+        hf.set_density_fitting(RI::JK);
+        return CASCI{hf}.calc_energy(frame, kActive, kActive).e_casci;
+    },
+    [](Session& session, int count, double value) {
+        if (count == 36)
+            session.check_oracle("total", value, -2698.624203989855, 1e-8, 0., "Ha",
+                                 "PySCF 2.15.1 STO-3G/def2-universal-jkfit RHF + DFCASCI(4e,4o), 1e-12/1e-10");
+    });
 ATV_CALL("casscf", waters, 1, {
     auto hf = rhf();
     return CASSCF{hf, kActive, kActive}.calc_energy(frame).e_casscf;
@@ -1204,6 +1227,25 @@ ATV_PERF_CASE(s, {"scf.counterpoise-cpu",
 ATV_CALL("cpcm", waters, 4, {
     WithSolvent hf{rhf(), SolventModel::CPCM, 78.3553};
     return hf.calc_energy(frame).energy_ha;
+});
+// atv_perf run --case scf.vertical-cpcm-cpu --threads 1 --repeats 5, five waters (15 atoms), STO-3G to 6-31G.
+// AMD EPYC 9655, one thread, native best of five 0.736458 s. Alternating best of three after warm-up:
+// Python 0.760710 s, PySCF 2.15.1 PCM with frozen slow charges in the core Hamiltonian 45.1608 s.
+ATV_CALL("vertical-cpcm", waters, 5, {
+    WithSolvent reference{RHF{BasisSet::STO3G, 0, 1e-10, 150}, SolventModel::CPCM, 78.4};
+    WithSolvent target{RHF{BasisSet::Pople631G, 0, 1e-10, 150}, SolventModel::CPCM, 78.4};
+    for (auto* method : {&reference, &target})
+    {
+        method->mf().set_convergence(1e-10, 1e-8);
+        method->mf().set_diis(8, 1);
+    }
+    if (!reference.calc_energy(frame).converged)
+        throw std::runtime_error("Equilibrium C-PCM did not converge");
+    target.set_nonequilibrium(reference, 1.78);
+    const auto result = target.calc_energy(frame);
+    if (!result.converged)
+        throw std::runtime_error("Vertical C-PCM did not converge");
+    return result.energy_ha;
 });
 // atv_perf run --case scf.cpcm-rks-cpu --threads 1, 10 waters (30 atoms), PBE/STO-3G, Fine.
 // AMD EPYC 9655, one thread each, alternating after warm-up with PySCF 2.15.1 solvent.PCM(mf).kernel().

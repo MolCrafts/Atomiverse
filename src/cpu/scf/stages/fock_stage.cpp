@@ -154,7 +154,7 @@ void FockStage::build_physical_fock_()
         e_solvent_ = pcm.delta_g_el;
         // ½ Tr[V_pcm P_total] is the piece already present in the HF
         // ½ Tr[(H+F)P] energy once V_pcm sits on F; DensityStage peels it off
-        // and replaces it with the free-energy ΔG_el = ½ q·V.
+        // and replaces it with the complete solvent free energy.
         e_pcm_fock_half_ = 0.5 * xt::sum(pcm.V_pcm * P_tot)();
     }
     physical_alpha_ = F_alpha_;

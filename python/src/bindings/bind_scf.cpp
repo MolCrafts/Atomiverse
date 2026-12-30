@@ -286,7 +286,7 @@ void bind_density_fitting(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>
            "Fitted matrices: 'none', 'J' or 'JK'.")
         .def_prop_ro(
             "aux_basis", [](const Handle& self) { return aux_basis_name(self.method.aux_basis()); },
-            "Auxiliary basis of fitted HF, RI-MP2 and DF-UCCSD.")
+            "Auxiliary basis of fitted HF, RI-MP2, restricted DF-CASCI and DF-UCCSD.")
         .def(
             "set_density_fitting",
             [](Handle& self, const std::string& mode, const std::string& aux_basis) {
@@ -315,8 +315,9 @@ void bind_density_fitting(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>
             nb::arg("mode"), nb::arg("aux_basis") = aux_basis_name(AuxBasis::Def2JKFIT),
             "Use exact integrals ('none', default), fit Coulomb ('J') or fit "
             "Coulomb and exchange ('JK'). Analytic fitted forces require 'JK'. Both fits enable RI-MP2 energies "
-            "for RHF and UHF. For UHF, 'JK' selects fitted ground-state UCCSD. After changing the fit, "
-            "repeat calc_energy(frame) before using the UHF reference for response calculations.");
+            "for RHF and UHF and DF-CASCI energies for RHF. For UHF, 'JK' selects fitted ground-state UCCSD. "
+            "After changing the fit, repeat calc_energy(frame) before using the UHF reference for response "
+            "calculations.");
 }
 
 /// @brief Bind the concrete methods' shared single-point surface.
@@ -1172,16 +1173,17 @@ void bind_scf(nb::module_& m)
     });
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
     using ATV::cpu::QmmmMechanical;
-    nb::class_<QmmmMechanical, ATV::cpu::Component>(
+    auto mechanical = nb::class_<QmmmMechanical, ATV::cpu::Component>(
         m, "QmmmMechanical",
-        "Vacuum RHF plus shifted LJ and bare Coulomb across atoms.qm. "
+        "Vacuum RHF or RKS plus shifted LJ and bare Coulomb across atoms.qm. "
         "Use with Evaluate and a NeighborList that covers lj_cutoff. "
         "Energies and cutoff follow run units. "
         "Coordinates and classical charges must be finite on every row. "
         "Periodic QM regions must fit in the nearest images around the first "
         "QM atom. Each link uses the nearest MM image to its QM host. "
-        "Link bonds must have nonzero length after imaging.")
-        .def(nb::init<std::vector<ATV::LJTypeCoeff>, double>(), nb::arg("cross_lj"), nb::arg("lj_cutoff"))
+        "Link bonds must have nonzero length after imaging. "
+        "Each vacuum evaluation clears embedding sites on the retained engine.");
+    mechanical.def(nb::init<std::vector<ATV::LJTypeCoeff>, double>(), nb::arg("cross_lj"), nb::arg("lj_cutoff"))
         .def(
             "set_evaluator",
             [](QmmmMechanical& self, MethodHandle<RHF>& engine) { self.set_evaluator_ref(engine.method); },
@@ -1261,6 +1263,18 @@ void bind_scf(nb::module_& m)
                    },
                    nb::arg("basis"), nb::arg("eps") = 78.4, nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
                    nb::arg("max_iter") = 100)
+                .def_prop_ro(
+                    "eps_optical", [](const CPCM& self) { return self.solvent.eps_optical(); },
+                    "Optical dielectric constant (dimensionless), or None at equilibrium.")
+                .def(
+                    "set_nonequilibrium",
+                    [](CPCM& self, const CPCM& reference, double eps_optical) {
+                        self.solvent.set_nonequilibrium(reference.result(), eps_optical);
+                        self.completed = false;
+                    },
+                    nb::arg("reference"), nb::arg("eps_optical"),
+                    "Freeze slow polarization from a converged equilibrium CPCM. Match static eps, radii scale "
+                    "and ordered geometry. Require 1 <= eps_optical <= eps. Solve again for energies only.")
                 .def(
                     "calc_forces",
                     [](CPCM& self, const nb::object& frame) {
@@ -1424,7 +1438,7 @@ void bind_scf(nb::module_& m)
                 "exception.");
     };
     bind_cpcm.operator()<RHF>(
-        "CPCM", "Molecular RHF energies and forces in an equilibrium C-PCM dielectric (x=0). "
+        "CPCM", "Molecular RHF with C-PCM (x=0). Equilibrium energies and forces or vertical energies. "
                 "Each scaled modified Bondi sphere has 302 smoothly switched Gaussian charges. "
                 "The cavity supports H, He, C, N, O, F, Ne, P, S, Cl and Br. Other elements raise ValueError.");
     bind_cpcm.operator()<UHF>(
@@ -1767,7 +1781,9 @@ void bind_scf(nb::module_& m)
         .def_ro("ncas", &CASCIResult::ncas)
         .def_ro("nelecas", &CASCIResult::nelecas)
         .def_ro("ncore", &CASCIResult::ncore);
-    nb::class_<RestrictedCASCI>(m, "CASCI", "Dense active-space CI on fixed RHF orbitals.")
+    nb::class_<RestrictedCASCI>(m, "CASCI",
+                                "Dense active-space CI on fixed RHF orbitals. With RHF fitting mode J or JK, "
+                                "reuse its factors for both Coulomb and exchange in the core and active space.")
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def(
             "set_n_states", [](RestrictedCASCI& self, int n_states) { self.solver.set_n_states(n_states); },
@@ -2709,6 +2725,12 @@ void bind_scf(nb::module_& m)
         "e_tot in its own units. Requires xc='B2PLYP' and SCF convergence.");
     bind_single_point(rks);
     bind_ks_grid(rks);
+
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+    mechanical.def(
+        "set_evaluator", [](QmmmMechanical& self, MethodHandle<RKS>& engine) { self.set_evaluator_ref(engine.method); },
+        nb::arg("engine"), nb::keep_alive<1, 2>(), "Borrow an RKS method and retain it for the coupling lifetime.");
+#endif
 
     using ATV::cpu::NuclearSiteEvaluator;
     using ATV::cpu::QmmmElectrostatic;
