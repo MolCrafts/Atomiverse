@@ -46,11 +46,13 @@ namespace ATV::cpu::scf
 class RHF;
 class ROHF;
 class UHF;
+class GHF;
 
 /// @brief Canonical MP2 on a mean-field reference.
 ///
 /// `set_frozen` and `set_spin_scaling` choose what the correlation sum counts.
 /// Closed-shell `RHF`/`RKS` → RMP2 or RI-MP2; `UHF` → UMP2 or RI-UMP2; `ROHF` → ROMP2.
+/// Real canonical GHF gives an all-electron GMP2 energy without fitting or spin scaling.
 /// Fitted UHF uses all electrons and reuses the J or JK fit for the energy [Hartree].
 /// `calc_forces` requires unfitted, unscaled, all-electron RHF, UHF or diagonal ROHF.
 /// @tparam Method Concrete mean-field type (`RHF`, `UHF`, `ROHF`, `RKS`, …).
@@ -67,6 +69,11 @@ class MP2
     void set_frozen(int frozen)
     {
         internal::check_frozen("MP2", frozen);
+        if constexpr (std::is_same_v<Method, GHF>)
+        {
+            if (frozen != 0)
+                throw std::invalid_argument("GMP2 requires all electrons (frozen=0)");
+        }
         frozen_ = frozen;
     }
 
@@ -94,6 +101,11 @@ class MP2
     void set_spin_scaling(double opposite, double same)
     {
         internal::check_spin_scaling("MP2", opposite, same);
+        if constexpr (std::is_same_v<Method, GHF>)
+        {
+            if (opposite != 1. || same != 1.)
+                throw std::invalid_argument("GMP2 requires unit spin scaling");
+        }
         os_scale_ = opposite;
         ss_scale_ = same;
     }

@@ -413,3 +413,4 @@ semiempirical.dftb3-kmesh,semiempirical/multi-k-periodic-dftb3
 potentials.improper-inversion-harmonic,force-fields/harmonic-inversion-improper
 scf.ccsd-t-gradient,post-hf/ccsd-t-gradient-ccsd-hessian
 potentials.angle-cosine-squared-restricted,force-fields/restricted-squared-cosine-bend
+scf.gmp2,post-hf/gmp2

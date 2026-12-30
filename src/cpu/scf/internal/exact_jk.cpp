@@ -677,6 +677,25 @@ bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 3>& eri, bool spheri
     }
     for (const auto& pair : pairs_.pairs)
         all.pairs[pair_index(pair.si, pair.sj)] = pair;
+    // The cache already supplied zeros for absent pairs. The Gaussian
+    // product exponent ab/(a+b) increases in both arguments. If even the
+    // most diffuse product underflows, every quartet with this pair is
+    // zero. Test once per missing pair before the quadratic quartet walk.
+    std::erase_if(all.pairs, [&](const ShellBlockPair& pair) {
+        if (pair.schwarz != 0.)
+            return false;
+        const auto& a = all.blocks[pair.si];
+        const auto& b = all.blocks[pair.sj];
+        const double alpha = *std::min_element(a.alpha, a.alpha + a.n_prim);
+        const double beta = *std::min_element(b.alpha, b.alpha + b.n_prim);
+        double r2 = 0.;
+        for (int d = 0; d < 3; ++d)
+        {
+            const double dx = a.center[d] - b.center[d];
+            r2 += dx * dx;
+        }
+        return std::exp(-alpha * beta / (alpha + beta) * r2) == 0.;
+    });
     const auto omitted = [&](const ShellBlockPair& a, const ShellBlockPair& b) {
         return a.schwarz == 0 || b.schwarz == 0 || a.schwarz * b.schwarz < pairs_.threshold;
     };

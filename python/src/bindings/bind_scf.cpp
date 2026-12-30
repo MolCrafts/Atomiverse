@@ -2923,6 +2923,9 @@ void bind_scf(nb::module_& m)
             "Owned AO spin-density block from the converged real spinor "
             "determinant.");
     bind_single_point(ghf);
+    bind_restricted_mp<ATV::cpu::scf::MP2<GHF>, MethodHandle<GHF>>(
+        m, "GMP2", "Canonical all-electron MP2 energy on real GHF spinors. No fitting or spin scaling.", "ghf",
+        "GMP2 accepts only (1, 1). SCS and SOS are unsupported.");
 
     m.def(
         "hf_backend_info",

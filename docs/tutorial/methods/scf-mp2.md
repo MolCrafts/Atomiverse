@@ -11,7 +11,7 @@ on it (`cpu/scf/post_hf.h`, mirroring `pyscf.mp.MP2(mf)`):
   `calc_energy(frame, guess)` → `MP2Result` (`e_corr_os`, `e_corr_ss`, `e_corr_singles`, `e_corr`,
   `e_tot` [Ha], `frozen`, `ri`); `calc_forces(frame, guess)` → `GradientResult`
   [eV/Å] on \(E_{\mathrm{HF}}+E_{\mathrm{corr}}\). `RHF`/`RKS` → RMP2,
-  `UHF` → UMP2, `ROHF` → ROMP2.
+  `UHF` → UMP2, `ROHF` → ROMP2, real `GHF` → GMP2 (energy only).
 - `cpu::scf::MP3<RHF>{rhf}` / `cpu::scf::MP4<RHF>{rhf}` — `set_frozen(n)`;
   `calc_energy(frame)` → `MP3Result` / `MP4Result`.
 
@@ -20,6 +20,61 @@ Record of the comparison with the reference program: [`regressions/scf/mp2/`](ht
 The double-hybrid use of `MP2<RKS>` is [`b2plyp-h2o`](scf-rks.md#b2plyp-h2o).
 Background: [Ch. 7 Correlation](../ch07-correlation.md),
 [Ch. 3 Open shell](../ch03-open-shell.md).
+
+## GMP2 with noncollinear spins
+
+Use `atv.scf.GMP2(ghf)` or `atv.scf.MP2(ghf)` for a real, canonical
+GHF determinant. In an equilateral H₃ triangle, seed the local moments
+120° apart to reach the noncollinear solution. A collinear guess can
+converge to a different stationary point.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(3, dtype=np.uint32))
+atoms.insert("mass", np.full(3, 1.008))
+atoms.insert("x", np.array([0.0, 1.0, 0.5]))
+atoms.insert("y", np.array([0.0, 0.0, np.sqrt(3) / 2]))
+atoms.insert("z", np.zeros(3))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+ghf = atv.scf.GHF("STO-3G", 3, max_iter=2500, spin_rotation=2 * np.pi / 3)
+ghf.set_damping(0.0)
+ghf.set_diis(8, start=0)
+ghf.set_convergence(1e-12, residual=1e-10)
+result = atv.scf.MP2(ghf).calc_energy(frame)
+print(ghf.energy(), result.e_corr, result.e_tot)  # Hartree
+print(frame.meta["energy"])  # eV
+```
+
+For occupied spinors \(i,j\) and virtual spinors \(a,b\), sum both
+spin components of each transition density before transforming the
+spatial Coulomb integrals \(V\).
+
+\[
+X_{\mu\nu,ia}=\sum_{s=\alpha,\beta}C^s_{\mu i} C^s_{\nu a},\qquad
+G=X^\mathsf{T} V X,\qquad
+E_\mathrm{corr}=\sum_{i<j,\ a<b}
+\frac{(G_{ia,jb}-G_{ib,ja})^2}
+{\epsilon_i+\epsilon_j-\epsilon_a-\epsilon_b}.
+\]
+
+Each distinct double excitation occurs once. Canonical singles vanish.
+The two half transformations include both cross-spin terms and take
+\(O(n^5)\) work for \(n\) spatial basis functions. Keeping one occupied
+index fixed during the second half avoids storing doubles amplitudes.
+For collinear spinors the sum reduces to UMP2.
+
+Each call solves GHF afresh and adds the correlation to its energy.
+Use integer Aufbau occupations, all electrons, exact integrals and unit
+spin scales. GMP2 provides energies only. The `e_corr_os` and `e_corr_ss`
+fields remain zero because mixed spinors have no fixed spin labels.
+Read the full correction from `e_corr`.
 
 ## Unrelaxed MP2 densities
 

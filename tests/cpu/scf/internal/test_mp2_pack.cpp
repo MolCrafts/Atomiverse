@@ -1,6 +1,9 @@
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/mp2_pack.h"
+#include "support/reference.h"
 
+#include <algorithm>
+#include <array>
 #include <limits>
 #include <stdexcept>
 
@@ -10,6 +13,124 @@
 namespace
 {
 using namespace ATV::cpu::scf;
+
+TEST(Mp2Pack, Gmp2EnergyMatchesNoncollinearAndLinearHydrogenTrimers)
+{
+    // PySCF 2.15.1, neutral H3, spin=1, STO-3G, symmetry off. Coordinates in Å:
+    // (0,0,0), (1,0,0), (0.5,sqrt(3)/2,0), then x = 0, 0.74, 2.8 on the x axis.
+    // GHF with core-guess moments 120° apart (cyclically averaged charge) or parallel,
+    // conv_tol=1e-12, conv_tol_grad=1e-10. Each record holds row-major mo_coeff,
+    // mo_energy and int2e (s1). Energies are mf.e_tot, e_corr and e_tot [Ha]
+    // from mp.GMP2(mf).kernel(with_t2=False).
+    atv_test::Reference pins("gmp2_h3");
+    internal::IntegralWorkspace ints;
+    ints.n_basis = 3;
+    ints.ERI.resize({3, 3, 3, 3});
+    const auto read_orbitals = [&](xt::xtensor<double, 2>& c, RealVector& eps) {
+        pins(c);
+        eps.resize({c.shape(1)});
+        for (double& e : eps)
+            pins(e);
+    };
+    for (const auto& [hf, corr, total] : {std::array{-1.3404403435411953, -0.00917622888107391, -1.3496165724222693},
+                                          std::array{-1.5817318488156902, -0.013098062187764896, -1.5948299110034552}})
+    {
+        xt::xtensor<double, 2> c;
+        RealVector eps;
+        read_orbitals(c, eps);
+        for (double& v : ints.ERI)
+            pins(v);
+        const SlaterDeterminant det(SlaterDeterminant::Generalized{}, c, eps, {1, 1, 1, 0, 0, 0}, 3);
+        const auto result = internal::gmp2_energy(ints.view(), det, hf);
+        EXPECT_NEAR(result.e_corr, corr, 1e-8);
+        EXPECT_NEAR(result.e_tot, total, 1e-8);
+    }
+
+    // The linear case also has independent UHF(2,1) alpha and beta orbitals.
+    // PySCF 2.15.1 mp.UMP2.kernel(with_t2=False) gives the same collinear limit.
+    xt::xtensor<double, 2> alpha;
+    xt::xtensor<double, 2> beta;
+    RealVector ea;
+    RealVector eb;
+    read_orbitals(alpha, ea);
+    read_orbitals(beta, eb);
+    const SlaterDeterminant uhf(alpha, ea, {1, 1, 0}, 2, beta, eb, {1, 0, 0}, 1);
+    const auto linear = ump2_energy(ints.view(), uhf, -1.581731848815691);
+    EXPECT_NEAR(linear.e_corr, -0.013098062187764858, 1e-8);
+    EXPECT_NEAR(linear.e_tot, -1.5948299110034558, 1e-8);
+}
+
+TEST(Mp2Pack, Gmp2EnergyPreservesSpinRotationAndSeparateOrbitalPermutations)
+{
+    internal::IntegralWorkspace ints;
+    ints.n_basis = 3;
+    ints.ERI = xt::zeros<double>({3, 3, 3, 3});
+    // Both spins on AO 0 are occupied, both on AO 1 are virtual, and
+    // AO 2 lies outside the MO space. (01|01) = 2 is the only excitation.
+    for (int p : {0, 1})
+    {
+        for (int q : {0, 1})
+            ints.ERI(p, 1 - p, q, 1 - q) = 2.;
+    }
+    // Rotating both spins together leaves |A|=2. Exchanging just the
+    // occupied or virtual pair changes only its sign.
+    for (double sine : {0., 0.8})
+    {
+        for (bool swap_occ : {false, true})
+        {
+            for (bool swap_vir : {false, true})
+            {
+                RealMatrix c = xt::zeros<double>({6, 4});
+                RealVector eps = {-2., -1., 1., 4.};
+                for (int p : {0, 1})
+                {
+                    const int a = 2 * p + static_cast<int>(p ? swap_vir : swap_occ);
+                    const int b = a ^ 1;
+                    c(p, a) = c(p + 3, b) = sine == 0. ? 1. : 0.6;
+                    c(p + 3, a) = sine;
+                    c(p, b) = -sine;
+                    if (a > b)
+                        std::swap(eps(a), eps(b));
+                }
+                SlaterDeterminant det(SlaterDeterminant::Generalized{}, c, eps, {1, 1, 0, 0}, 2);
+                const auto result = internal::gmp2_energy(ints.view(), det, -9.);
+                EXPECT_NEAR(result.e_corr, 4. / (-2. - 1. - 1. - 4.), 1e-14);
+                EXPECT_NEAR(result.e_tot, -9.5, 1e-14);
+            }
+        }
+    }
+}
+
+TEST(Mp2Pack, Gmp2EnergyHasNoDoublesWithoutTwoPairs)
+{
+    internal::IntegralWorkspace ints;
+    ints.n_basis = 2;
+    for (int n : {1, 3})
+    {
+        RealVector occ = xt::zeros<double>({4});
+        std::fill_n(occ.begin(), n, 1.);
+        SlaterDeterminant det(SlaterDeterminant::Generalized{}, xt::eye<double>(4), {-2, -1, 1, 2}, occ, n);
+        const auto result = internal::gmp2_energy(ints.view(), det, -3.);
+        EXPECT_DOUBLE_EQ(result.e_corr, 0.);
+        EXPECT_DOUBLE_EQ(result.e_tot, -3.);
+    }
+}
+
+TEST(Mp2Pack, Gmp2EnergyRejectsInvalidSpinorReferenceBeforeTransform)
+{
+    internal::IntegralWorkspace ints;
+    ints.n_basis = 2;
+    const auto evaluate = [&](const RealVector& eps, const RealVector& occ) {
+        SlaterDeterminant det(SlaterDeterminant::Generalized{}, xt::eye<double>(4), eps, occ, 2);
+        return internal::gmp2_energy(ints.view(), det, -1.);
+    };
+    EXPECT_THROW(evaluate({0, 0, 0, 0}, {1, 1, 0, 0}), std::invalid_argument);
+    EXPECT_THROW(evaluate({-1, 0, 1, std::numeric_limits<double>::infinity()}, {1, 1, 0, 0}), std::invalid_argument);
+    EXPECT_THROW(evaluate({-2, -1, 1, 2}, {1, 0, 1, 0}), std::invalid_argument);
+    EXPECT_THROW(evaluate({-2, -1, 1, 2}, {1, 0.5, 0.5, 0}), std::invalid_argument);
+    const SlaterDeterminant rhf(xt::eye<double>(2), {-1, 1}, {1, 0}, 1);
+    EXPECT_THROW(internal::gmp2_energy(ints.view(), rhf, -1.), std::invalid_argument);
+}
 
 TEST(Mp2Pack, Mp2EnergyReturnsTheSignedDoublesOfTheActiveSpace)
 {

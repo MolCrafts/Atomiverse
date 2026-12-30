@@ -938,6 +938,18 @@ def _ip_adc2_density(frame):
     return state.spectrum.energy_ev[0]
 
 
+def _gmp2(frame):
+    mf = atv.scf.GHF("STO-3G", 3, max_iter=2500, spin_rotation=2 * np.pi / 3)
+    mf.set_damping(0.0)
+    mf.set_diis(8, start=0)
+    mf.set_convergence(1e-12, residual=1e-10)
+    result = atv.scf.MP2(mf).calc_energy(frame)
+    z = mf.spin_density_block("alpha", "alpha") - mf.spin_density_block("beta", "beta")
+    moments = np.stack([2 * mf.spin_density_block().diagonal(), z.diagonal()])
+    assert np.linalg.svd(moments, compute_uv=False)[1] > 1e-3
+    return result.e_tot * HARTREE
+
+
 def _mp4(frame):
     return atv.scf.MP4(atv.scf.RHF("STO-3G", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
@@ -3210,6 +3222,7 @@ METHODS = [
     Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("ip-adc2-density", water, energy_only(_ip_adc2_density), frozenset({SYMMETRY}), (_HF,)),
+    Method("gmp2", lambda: System(np.array([1, 1, 1]), np.array([[0., 0., 0.], [1., 0., 0.], [0.5, np.sqrt(3) / 2, 0.]])), energy_only(_gmp2), frozenset({SYMMETRY}), (_HF,)),
     Method("mp4", water, energy_only(_mp4), frozenset({SYMMETRY, SIZE}), (_HF,)),
     # Halving the displacement twice reduces the excited-state force truncation error by two orders.
     Method("eom-ee-ccsd", water, differenced(_eom_ee_ccsd, step=0.00125), frozenset({SYMMETRY}), (_HF,)),

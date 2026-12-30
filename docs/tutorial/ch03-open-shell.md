@@ -738,7 +738,8 @@ lands on the former; PySCF’s MINAO often lands on the latter. The non-collinea
 GHF minimum lies below both ([record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/ghf)).
 
 `ghf.calc_forces(frame)` gives analytic nuclear forces; see the
-[GHF page](methods/scf-ghf.md#ghf-grad-h3-sto3g). MP2, FCI, SOSCF, MOM, a level shift,
+[GHF page](methods/scf-ghf.md#ghf-grad-h3-sto3g). Use [GMP2](methods/scf-mp2.md#gmp2-with-noncollinear-spins)
+for a correlated energy. FCI, SOSCF, MOM, a level shift,
 EDIIS/ADIIS and guesses other than Hcore throw for GHF.
 
 | System | Quantity | Engine | PySCF 2.14.0 |

@@ -401,3 +401,4 @@ semiempirical.dftb3-kmesh,cpu,"384 C diamond, folded 3×1×1, SCC 1e-10, forces"
 component.improper.inversion-harmonic,cpu,"46,656 beads, 22,032 inversions, 300 kernel calls",1,AMD EPYC 9655 96-Core Processor,0.201062,LAMMPS 22 Jul 2025 Update 4,1.58184,7.87,e9e0052a4,2026-12-30
 scf.ccsd-t-gradient,cpu,"9 waters, 27 atoms, 63 AOs, STO-3G",1,AMD EPYC 9655 96-Core Processor,23.5461,PySCF 2.15.1,56.2724,2.39,62ca312a2,2026-12-30
 component.angle.cosine-squared-restricted,cpu,"46,656 atoms, 23,328 angles, 600 steps",1,AMD EPYC 9655 96-Core Processor,0.166679,LAMMPS 2025.7.22.4.0,0.36186,2.17,ac0583e19,2026-12-30
+scf.gmp2,cpu,"48 H3 triangles in a ring, STO-3G",1,AMD EPYC 9655 96-Core Processor,14.0774,PySCF 2.15.1,77.7064,5.52,292fd852e,2026-12-30
