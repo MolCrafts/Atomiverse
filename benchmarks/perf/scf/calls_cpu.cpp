@@ -662,6 +662,10 @@ ATV_CALL("romp2", hydroxyl_chain, 8, {
         throw std::runtime_error("inconsistent semicanonical ROMP2 energy");
     return result.e_tot;
 });
+// atv_perf run --case scf.romp2-gradient-cpu --size 10 --threads 1 (OH + 9 waters, 29 atoms, STO-3G).
+// AMD EPYC 9655, one thread each, best of five after warm-up. Native 23.269856 s.
+// Alternating Python ROMP2.calc_forces (20.026082 s) and PySCF 2.15.1 ROHF + UMP2.set(exclude_t1=True)
+// (83.563609 s). Shared orbitals, ±1e-4 Bohr, central spin seeds, displaced CDIIS errors scaled by 1e5.
 ATV_CALL("romp2-gradient", hydroxyl_chain, 5, {
     const int alpha = 5 * ((frame.nlocal() + 1) / 3);
     ROHF hf{BasisSet::STO3G, alpha, alpha - 1};
