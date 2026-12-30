@@ -91,7 +91,7 @@ if _HAS_NEIGHBOR:
 def _run(term, frame, device):
     """Energy [eV] and forces [eV/Å] of a term mounted on ``Evaluate``."""
     driver = atv.Evaluate(device=device, units="metal")
-    if device == "cpu" and isinstance(term, (atv.potentials.GbObc1, atv.potentials.GbObc2)):
+    if device == "cpu" and _HAS_NEIGHBOR and isinstance(term, (atv.potentials.GbObc1, atv.potentials.GbObc2)):
         driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
     driver.set_evaluator(term)
     driver.run(frame)
