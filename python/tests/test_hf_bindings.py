@@ -122,12 +122,13 @@ def test_rhf_x2c_force_and_energy_roundtrip():
     assert energy < ordinary.energy() - 1e-5
 
 
-def test_rhf_x2c_rejects_iodine_ecp_before_frame_writeback():
+@pytest.mark.parametrize("method, counts", [(scf.RHF, ()), (scf.UHF, (25, 25))])
+def test_x2c_rejects_iodine_ecp_before_frame_writeback(method, counts):
     frame = diatomic_frame(2.67, element=53, mass=126.90447)
     keys = ("x", "y", "z", "atomic_number", "mass", "fx", "fy", "fz")
     before = {key: np.array(frame["atoms"][key], copy=True) for key in keys}
     with pytest.raises(RuntimeError, match=r"x2c.*I \(Z=53\)"):
-        scf.RHF("def2-TZVPPD", x2c=True).calc_energy(frame)
+        method("def2-TZVPPD", *counts, x2c=True).calc_energy(frame)
     assert frame.meta["energy"] == -314.15
     for key, values in before.items():
         np.testing.assert_array_equal(frame["atoms"][key], values)
@@ -1153,6 +1154,117 @@ def test_cpu_direct_rpa_rejects_stale_reference_and_recovers():
         response.run()
     rhf.calc_energy(water_frame())
     assert len(response.run().omega_ha) == 10
+
+
+# PySCF 2.15.1, neutral singlets, Cartesian STO-3G, exact integrals. Coordinates in Å
+# below (1 Å = 1.8897261245650618 bohr). RHF conv_tol=1e-11, conv_tol_grad=1e-9.
+# ragf2_slow.RAGF2(nmom=(None,None)), build_se(init_gf()), unit spin factors,
+# weight_tol=1e-11. se.eig(diag(mo_energy)) gives all poles. On each side of
+# binsearch_chempot, maximize squared MO amplitude over roots of weight >=1e-11
+# except for the get_ip/get_ea edges. Energies from energy_mp2 and RHF e_tot.
+# fmt: off
+_GF2 = [
+    (
+        2, [-0.5785538598315291, 0.6711434919142518],
+        [-1.841320941483636, -0.5916235897378552, 0.684213221820578, 1.9339105735663589],
+        [1, 2], 16.09889801259472, 18.61839025357161, 34.717288266166335,
+        -0.013138073589533011, -1.1298973809859583, 2.220446049250313e-16,
+    ),
+    (
+        4, [-0.624264100474681, -0.4702456154014707, 0.5276091226831016, 0.7085330131731928],
+        [
+            -1.9619376438831901, -1.80987403137746, -1.803412307233803, -1.7785895860217262,
+            -1.6534167579281638, -1.6287387198302439, -1.6231847150055834, -1.47540335456301,
+            -0.6359738652069367, -0.4861164421732131, 0.5430793585232567, 0.7205632712801957,
+            1.533647497118037, 1.6831567523237407, 1.7078418790143737, 1.7122704677754785,
+            1.8604715492779291, 1.864462188562214, 1.892193176244402, 2.047123383004417,
+        ],
+        [8, 9, 10, 11], 13.227902268500792, 14.777942186999734, 28.005844455500526,
+        -0.03095010784037707, -2.215471865043357, -3.2175888460272972e-6,
+    ),
+]
+# fmt: on
+@pytest.mark.parametrize("size,mf,poles,indices,ip,ea,gap,corr,total,error", _GF2, ids=["H2", "H4"])
+def test_cpu_gf2_uncompressed_spectrum(size, mf, poles, indices, ip, ea, gap, corr, total, error):
+    if size == 2:
+        frame = h2_frame(0.74)
+    else:
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        frame.box = molpy.Box.cube(20.0)
+        atoms = molpy.Block()
+        atoms.insert("atomic_number", np.ones(4, dtype=np.uint32))
+        atoms.insert("mass", np.full(4, 1.008))
+        atoms.insert("x", np.array([0.0, 0.0, 1.65, 1.91]))
+        atoms.insert("y", np.array([0.0, 0.0, 0.12, 0.43]))
+        atoms.insert("z", np.array([0.0, 0.74, 0.18, 0.96]))
+        frame["atoms"] = atoms
+    rhf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
+    rhf.set_convergence(1e-11, residual=1e-9)
+    rhf.calc_energy(frame)
+    assert rhf.converged()
+    energy = frame.meta["energy"]
+    solver = atv.scf.GF2(rhf)
+    del rhf
+    gc.collect()
+    for _ in range(2):
+        result = solver.solve()
+        assert isinstance(result, atv.scf.GF2Result)
+        assert result.converged is (abs(error) < 1e-6)
+        assert frame.meta["energy"] == energy
+        assert result.n_occ == size // 2
+        assert result.mf_energy_ha == pytest.approx(mf, abs=1e-7, rel=0)
+        spectrum = result.pole_energy_ha
+        assert spectrum == sorted(spectrum) and len(spectrum) == len(poles)
+        assert spectrum == pytest.approx(poles, abs=1e-7, rel=0)
+        assert result.qp_energy_ha == [spectrum[i] for i in indices]
+        assert result.qp_energy_ha == pytest.approx([poles[i] for i in indices], abs=1e-7, rel=0)
+        assert (result.ip_ev, result.ea_ev, result.gap_ev) == pytest.approx((ip, ea, gap), abs=1e-5, rel=0)
+        assert (result.e_corr, result.e_tot) == pytest.approx((corr, total), abs=1e-7, rel=0)
+        assert result.electron_count_error == pytest.approx(error, abs=1e-9, rel=0)
+        spectrum.clear()
+        assert len(result.pole_energy_ha) == len(poles)
+    for name in (
+        "mf_energy_ha",
+        "qp_energy_ha",
+        "pole_energy_ha",
+        "n_occ",
+        "converged",
+        "ip_ev",
+        "ea_ev",
+        "gap_ev",
+        "e_corr",
+        "e_tot",
+        "electron_count_error",
+    ):
+        with pytest.raises(AttributeError):
+            setattr(result, name, getattr(result, name))
+
+
+def test_cpu_gf2_requires_converged_rhf():
+    with pytest.raises(TypeError):
+        atv.scf.GF2(atv.scf.UHF("STO-3G", n_alpha=1, n_beta=1))
+    rhf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=1)
+    solver = atv.scf.GF2(rhf)
+    with pytest.raises(RuntimeError, match="completed RHF"):
+        solver.solve()
+    rhf.calc_energy(water_frame())
+    assert not rhf.converged()
+    with pytest.raises(RuntimeError, match="converge RHF"):
+        solver.solve()
+
+
+def test_cpu_gf2_rejects_stale_reference_and_recovers():
+    rhf = atv.scf.RHF("STO-3G", tol=1e-11)
+    solver = atv.scf.GF2(rhf)
+    rhf.calc_energy(h2_frame())
+    assert solver.solve().n_occ == 1
+    with pytest.raises(RuntimeError, match="from_molpy"):
+        rhf.calc_energy(molpy.Frame())
+    with pytest.raises(RuntimeError, match="completed RHF"):
+        solver.solve()
+    rhf.calc_energy(water_frame())
+    assert solver.solve().n_occ == 5
 
 
 # PySCF 2.15.1, Cartesian STO-3G neutral singlets at h2_frame (0.74 Å) and

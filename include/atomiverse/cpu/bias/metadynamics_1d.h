@@ -38,10 +38,11 @@ class MetadynamicsHistory1D
     /// @param tags Ordered atom tags defining the CV.
     /// @param units_style Prepared unit profile.
     /// @param reference Optional reduced-unit identity and SI mass, length and energy.
+    /// @param periodic Use nearest-image differences for dihedral hills.
     MetadynamicsHistory1D(std::vector<double> centers, std::vector<double> heights, double sigma, double height,
                           double temperature, double bias_factor, int pace, BigInt production_calls,
                           std::string cv_kind, std::vector<TagInt> tags, std::string units_style,
-                          std::optional<units::ReducedReference> reference = std::nullopt);
+                          std::optional<units::ReducedReference> reference = std::nullopt, bool periodic = false);
 
     /// @return Ordered hill coordinates in CV units.
     [[nodiscard]] const std::vector<double>& centers() const { return centers_; }
@@ -69,6 +70,8 @@ class MetadynamicsHistory1D
     [[nodiscard]] const std::vector<TagInt>& tags() const { return tags_; }
     /// @return Coordinate units for the centers and width.
     [[nodiscard]] const char* cv_units() const { return cv_kind_ == "distance" ? "length" : "radians"; }
+    /// @return Whether torsion differences wrap at a half turn.
+    [[nodiscard]] bool periodic() const { return periodic_; }
     /// @return Prepared unit profile.
     [[nodiscard]] const std::string& units_style() const { return units_style_; }
     /// @return Optional LJ identity and SI reference scales.
@@ -83,6 +86,7 @@ class MetadynamicsHistory1D
     std::vector<TagInt> tags_;
     std::string units_style_;
     std::optional<units::ReducedReference> reference_;
+    bool periodic_;
 };
 
 /// @brief History-dependent bias \(V(s)=\sum_k h_k e^{-(s-s_k)^2/2\sigma^2}\).
@@ -99,9 +103,12 @@ class Metadynamics1D : public cpu::Bias
     /// @param temperature T [run units] for well-tempered factor.
     /// @param bias_factor γ ≥ 1 (well-tempered; γ=1 → non-WT constant height).
     /// @param pace Deposit one hill every this many launches (≥ 1).
+    /// @param periodic For DihedralCV only, use the nearest displacement in (−π, π] radians.
     Metadynamics1D(std::unique_ptr<CollectiveVariable> cv, double height, double sigma, double temperature,
-                   double bias_factor = 10.0, int pace = 10);
+                   double bias_factor = 10.0, int pace = 10, bool periodic = false);
 
+    /// @brief Whether the bias wraps torsion differences. The measured CV stays signed.
+    [[nodiscard]] bool periodic() const { return periodic_; }
     [[nodiscard]] std::string name() const override { return "metadynamics_1d"; }
 
     void build(const BuildContext& ctx) override;
@@ -112,7 +119,7 @@ class Metadynamics1D : public cpu::Bias
     [[nodiscard]] MetadynamicsHistory1D history() const;
     /// @brief Queue a single restart before the first build. The build checks the run units.
     /// The restart stays pending until the first successful CV evaluation.
-    /// @param history Checkpoint with identical CV and bias parameters.
+    /// @param history Checkpoint with identical CV, periodicity and bias parameters.
     void set_history(const MetadynamicsHistory1D& history);
     /// @return Number of hills including imported hills.
     [[nodiscard]] std::size_t n_hills() const { return centers_.size(); }
@@ -135,6 +142,7 @@ class Metadynamics1D : public cpu::Bias
     double temperature_ = 300;
     double gamma_ = 10;
     int pace_ = 10;
+    bool periodic_;
     bool built_ = false;
     bool restart_pending_ = false;
     std::string units_style_;

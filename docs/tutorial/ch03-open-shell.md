@@ -646,25 +646,46 @@ cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G}; // charge 0, tol 1e-10, max
 ghf.calc_energy(frame);   // kEnergy and kEnergyElectronic [eV]; ghf.energy() [Ha]
 ```
 
-Four-component Dirac–Hartree–Fock is `cpu::scf::DHF` :
-`cpu::Driver<scf::Phase>` + `cpu::HF`, not a `MeanFieldMethod` and not a
-member of `ComplexGHF`. The SCF stages are fock, mix (CDIIS),
-diagonalize, density, and check. A Criterion judges two successive
-energy changes; the method does not assign convergence. It follows
-PySCF `scf.DHF`: complex j-adapted spinors, a kinetically balanced
-large/small metric, and Dirac–Coulomb (LL|LL)+(SS|LL). The (SS|SS)
-block is not assembled, and there is no Gaunt or Breit term. Shells
-with l > 1 throw. `provides_force()` is false; `calc_forces`
-throws. There is no device path.
-The CPU call is Frame in / Frame out. `calc_energy(Frame&)` overwrites
-`kEnergy` and `kEnergyElectronic` [eV]; `calc_energy(const Frame&)` writes
-nothing; `energy()` is the total in Hartree.
+### Dirac–Hartree–Fock with Gaussian nuclei
 
-```cpp
-cpu::Frame frame(1); // positions [Å], species in kAtom_atomic_number
-cpu::scf::DHF dhf{cpu::scf::BasisSet::CcPVDZ}; // hydrogen example, charge 0, tol 1e-10, max_iter 80
-dhf.calc_energy(frame);   // kEnergy and kEnergyElectronic [eV]; dhf.energy() [Ha]
+Use `atv.scf.DHF` or `ATV::cpu::scf::DHF` for four-component Dirac–Coulomb
+energies in an all-electron s and p basis. This example places hydrogen
+1.2746 Å from chlorine.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([17, 1], dtype=np.uint32))
+for axis, distance in zip("xyz", (0.0, 0.0, 1.2746)):
+    atoms.insert(axis, np.array([0.0, distance]))
+frame["atoms"] = atoms
+
+dhf = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, nuclear_exponents={17: 4e8, 1: 2e9})
+v, w = dhf.nuclear_attraction(frame)
+print(dhf.calc_energy(frame).energy_ha)
 ```
+
+Each key is an atomic number. Its positive exponent \(\zeta\) in Bohr⁻²
+gives the electronic potential \(-Z\,\mathrm{erf}(\sqrt{\zeta}r)/r\).
+Omitted elements retain point charges. Nuclear repulsion always uses
+\(Z_A Z_B/R_{AB}\). The independent complex matrices are the attraction
+\(V\) in Hartree and raw \(W=\sigma\cdot p\,V\,\sigma\cdot p\) in Hartree/Bohr².
+Both use normalized j-spinors in shell order. For N spatial functions
+each has shape (2N, 2N). Restricted kinetic balance gives the small
+Hamiltonian block \(W/(4c^2)-T\).
+
+The core guess and CDIIS iterations retain all four components. Two successive
+energy changes must fall below `tol`. If supplied, `residual` also bounds the
+Frobenius norm of the unmixed virtual–occupied Fock block in Hartree,
+including negative-energy virtuals. The calculation uses (LL|LL) and
+(SS|LL), omitting (SS|SS), its energy correction, Gaunt and Breit terms.
+There are no analytic forces. The returned energy is in Hartree and the
+Frame receives the energy in its own units.
 
 ### When the extra freedom matters
 

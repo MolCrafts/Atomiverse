@@ -109,6 +109,21 @@ def _pair_on_a_spring():
     ).frame()
 
 
+def _rigid_dimer():
+    """Independent uniform centre and isotropic unit bond each contribute U(0,1)."""
+    frame = _pair_on_a_spring()
+    mc = atv.montecarlo
+    chain = mc.MC(1.0, 23, units="lj")
+    chain.set_mover(mc.MoveSelector().add(mc.RigidTranslateMove(10.0), 1).add(mc.RigidRotateMove(np.pi), 1))
+    chain.set_evaluator(atv.potentials.bond.Harmonic([0.0, 1.0], [0.0, 0.0]))
+    chain.run(frame, 100)
+    while True:
+        chain.run(frame, 20)
+        x, y = frame["atoms"]["x"]
+        dx = (y - x + 10) % 20 - 10
+        yield (x + dx / 2) % 20 / 20 + (1 + dx / 0.5) / 2
+
+
 def _spring():
     """Potential energy of two atoms on a spring, U = r^2."""
     frame = _pair_on_a_spring()
@@ -200,6 +215,23 @@ def _open_gas():
     while True:
         chain.run(frame, 40)
         yield len(frame["atoms"]["x"])
+
+
+def _mixture_gas():
+    """Ideal guest counts are Poisson(zV) independent of the fixed host population."""
+    frame = System(
+        np.full(8, 18), np.indices((2, 2, 2)).reshape(3, -1).T * 4.0, 8 * np.eye(3), "lj", types=np.ones(8)
+    ).frame()
+    mass = frame["atoms"]["mass"][0]
+    wavelength = 1 / np.sqrt(2 * np.pi * mass)
+    chain = atv.montecarlo.GCMC(1, np.log(4 * wavelength**3 / 8**3), mass, 29, units="lj")
+    chain.set_mover(atv.montecarlo.InsertDeleteMove(2, 18, mass, allow_hosts=True))
+    chain.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    chain.set_evaluator(atv.potentials.pair.LJCut(0, 1, 2.5))
+    chain.run(frame, 500)
+    while True:
+        chain.run(frame, 20)
+        yield np.count_nonzero(np.asarray(frame["atoms"]["type_id"]) == 2)
 
 
 def _barostat():
@@ -310,6 +342,35 @@ def _exchange():
         yield from STIFFNESS * (np.linalg.norm(arms - 60 * np.round(arms / 60), axis=1) - 1) ** 2
 
 
+# Type 0 beside the probe costs one k_B T more than type 1.
+_IDENTITY_P = 1 / (1 + np.exp(1.0))
+
+
+def _identity_exchange():
+    """Only the closer terminal is within the probe cutoff, at the LJ minimum."""
+    xyz = np.array([[4, 5, 5], [5, 6, 5], [5, 5, 5], [5, 5, 6], [6, 5, 6], [5, 4, 5], [4 - 2 ** (1 / 6), 5, 5]])
+    topology = {
+        "bonds": [[0, 2], [1, 2], [2, 3], [3, 4], [2, 5]],
+        "angles": [[0, 2, 1], [0, 2, 3], [1, 2, 3]],
+        "dihedrals": [[0, 2, 3, 4], [1, 2, 3, 4]],
+        "impropers": [[0, 2, 3, 5], [1, 2, 3, 5]],
+    }
+    frame = System(np.full(7, 18), xyz, np.eye(3) * 10, "lj", types=[0, 1, 3, 3, 3, 3, 2], topology=topology).frame()
+    chain = atv.montecarlo.MC(1.0, 42, units="lj")
+    chain.set_mover(atv.montecarlo.AtomIdentityExchangeMove(pairs=[(1, 2)]))
+    p = atv.potentials
+    chain.set_evaluator(p.bond.Harmonic([0, 1], [1, 1]))
+    chain.set_evaluator(p.angle.Harmonic([0, 1], [1, 1]))
+    chain.set_evaluator(p.dihedral.Charmm([0, 1], [1, 3], [0, 0.37]))
+    chain.set_evaluator(p.improper.Cvff([0, 1], [1, -1], [1, 2]))
+    coeff = [p.pair.LJTypeCoeff(0, 2, 1, 1), p.pair.LJTypeCoeff(1, 2, 2, 1)]
+    chain.set_evaluator(p.pair.LJCut(coeff, 1.5, energy_shift=False))
+    chain.set_neighbor(atv.neighbor.NeighborList(1.5, 0.3))
+    while True:
+        chain.run(frame, 1)
+        yield frame["atoms"]["x"][0] == 4
+
+
 def _composite_exchange():
     """Cold kinetic energy of a bound LJ dimer with the three COM modes removed."""
     xyz = np.array([[5.4, 6, 6], [6.6, 6, 6]])
@@ -336,6 +397,23 @@ def _gibbs():
     while True:
         a, b = chain.run(a, b, 5)
         yield len(a["atoms"]["tag"])
+
+
+def _gibbs_volume():
+    """At fixed counts, the ideal-gas volume fraction has law Beta(4 + 1, 8 + 1)."""
+    a, b = _gas(4, 8.0), _gas(8, 1024.0 ** (1 / 3))
+    b["atoms"].insert("tag", np.arange(5, 13, dtype=np.int32))
+    total = 1536.0
+    chain = atv.montecarlo.Gibbs(1.0, 19, units="lj", dv_max=0.3 * total, volume_probability=1.0)
+    for box in (0, 1):
+        chain.set_neighbor(box, atv.neighbor.NeighborList(1.0, 0.1))
+        chain.set_evaluator(box, atv.potentials.pair.LJCut(0.0, 1.0, 1.0))
+    a, b = chain.run(a, b, 200)
+    while True:
+        a, b = chain.run(a, b, 5)
+        assert (len(a["atoms"]["tag"]), len(b["atoms"]["tag"])) == (4, 8)
+        assert abs(a.box.volume() + b.box.volume() - total) <= 1e-8 * total
+        yield a.box.volume() / total
 
 
 def _semigrand():
@@ -431,9 +509,13 @@ ROWS = [
     Sampler("rpmd-pile", _rpmd_pile, 1.0, 2 / 3, (_MD, _PATH), 640),
     Sampler("replica-exchange", _exchange, _BOND[0], _BOND[1] - _BOND[0] ** 2, (_MD, _PATH)),
     Sampler("replica-exchange-composite", _composite_exchange, 1.5, 1.5, (_MD, _PATH)),
+    Sampler("rigid-dimer", _rigid_dimer, 1.0, 1 / 6, (_MC,)),
     Sampler("metropolis", _spring, 1.5, 1.5, (_MC,)),
     Sampler("gibbs", _gibbs, 2.0, 4 / 3, (_MC,)),
+    Sampler("gibbs-volume", _gibbs_volume, 5 / 14, 3 / 196, (_MC,)),
     Sampler("grand-canonical", _open_gas, 20.0, 20.0, (_MC,)),
+    Sampler("mixture-gcmc", _mixture_gas, 4.0, 4.0, (_MC,)),
+    Sampler("identity-exchange", _identity_exchange, _IDENTITY_P, _IDENTITY_P * (1 - _IDENTITY_P), (_MC,)),
     Sampler("interphase-rotation", _interphase_rotation, 0.5, 0.25, (_MC,), 32),
     # Sum exp(-U)/D over axial signs per path. The products of these sums
     # are 0.000762271184560268 (straight) and 0.000511302313488706 (crossed).
@@ -456,3 +538,34 @@ def test_sampler_draws_its_ensemble(row, check):
         error = values.std(ddof=1) / np.sqrt(BLOCKS)
         check(f"{what}_statistical_error", error, 0.05 * exact, "1")  # else too few samples to tell
         check(what, abs(values.mean() - exact), 4 * error, "1")
+
+
+@cases("row", [catalog.ConfigTemperatureEquilibrium()])
+def test_configurational_and_kinetic_temperatures_agree(row, check):
+    """Each independent replica contributes one block of paired samples."""
+    replicas = 16
+    blocks = []
+    max_momentum = 0.0
+    for seed in range(37, 37 + replicas):
+        samples = []
+        for frame, observer in row.samples(seed):
+            atoms = frame["atoms"]
+            kinetic = 2 * _kinetic_energy(frame) / (3 * len(atoms["mass"]) - 3)
+            samples.append((observer.force_sq, observer.laplacian, observer.temperature, kinetic))
+            max_momentum = max(max_momentum, *(abs(np.sum(atoms["v" + c])) for c in "xyz"))
+        blocks.append(np.mean(samples, axis=0))
+    check("total_momentum", max_momentum, 1e-8, "lj")
+    force_sq, trace, instant, kinetic = np.transpose(blocks)
+    # Delete a whole replica from both temperatures to preserve their covariance.
+    ratio = force_sq.sum() / trace.sum()
+    deleted = (force_sq.sum() - force_sq) / (trace.sum() - trace) - (kinetic.sum() - kinetic) / (replicas - 1)
+    jackknife = np.sqrt((replicas - 1) * np.var(deleted))
+    paired = instant - kinetic
+    for name, delta, error in (
+        ("ratio", ratio - kinetic.mean(), jackknife),
+        ("instantaneous", paired.mean(), paired.std(ddof=1) / np.sqrt(replicas)),
+        ("kinetic", kinetic.mean() - 1, kinetic.std(ddof=1) / np.sqrt(replicas)),
+    ):
+        assert error > 0
+        check(f"{name}_statistical_error", error, 0.01, "lj")
+        check(name, abs(delta), 5 * error, "lj")

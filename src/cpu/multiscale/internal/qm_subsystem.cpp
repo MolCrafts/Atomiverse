@@ -564,6 +564,9 @@ void QmSubsystem::launch(const LaunchContext& ctx, double& e_qm, bool accumulate
 
     cpu::LaunchContext lctx{ctx.runtime, *qm_frame_,       ctx.stage,
                             ctx.step,    forces_requested, ctx.stress_requested && ctx.runtime.exec.stress_requested};
+    // A neutral region can have exactly zero charges. Distinguish this from missing or stale output.
+    if (embedding_)
+        qm_frame_->block("atoms").mark_unset(kAtom_charge.key);
     engine_->evaluate(lctx);
     e_qm = energy_from_qm_(qm_frame_->meta.get(kEnergy));
     if (accumulate)

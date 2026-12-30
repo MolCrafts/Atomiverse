@@ -568,6 +568,60 @@ forget specials when topology is present, bonded atoms clash through the
 nonbonded wall and the trajectory will explode. `cpu::DihedralFourier` holds the
 multi-term torsions of Amber and GAFF.
 
+## Drive one atom type at constant velocity
+
+Use `atv.md.FixMove(vx, vy, vz, type_id)` to translate a group without
+a spring. All three Cartesian components use the run's length and time
+units. A zero component holds that coordinate fixed. In this example
+the first atom passes through the upper x face while the second feels
+its Lennard–Jones force.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+for axis, values in zip("xyz", ([9.999, 1.1], [3.0, 3.3], [4.0, 4.2])):
+    atoms.insert(axis, np.array(values))
+    atoms.insert("v" + axis, np.zeros(2))
+    atoms.insert("i" + axis, np.zeros(2, dtype=np.int32))
+frame["atoms"] = atoms
+
+sim = atv.md.MD(units="lj")
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.005))
+sim.set_neighbor(atv.neighbor.NeighborList(3.0, 0.001))
+sim.set_evaluator(atv.potentials.pair.LJCut(0.8, 1.0, 3.0, energy_shift=True))
+sim.set_observer(atv.md.FixMove(0.4, -0.2, 0.0, type_id=1))
+sim.run(frame, 0)
+sim.run(frame, 1)
+sim.run(frame, 9)
+atoms = frame["atoms"]
+np.testing.assert_allclose(atoms["x"][0] + 10 * atoms["ix"][0], 10.019)
+assert atoms["fx"][0] == 0
+```
+
+Setup records unwrapped positions by tag and zeros the driven forces.
+A zero-step run leaves the velocities unchanged. The first drift sets
+the prescribed velocities. After \(n\) steps the driven positions satisfy
+\(x + H i = R_0 + n\,\Delta t\,v\), where \(H\) contains the cell vectors
+and \(i\) holds the signed `ix`, `iy`, `iz` image counts. Preserve these
+columns across crossings. Consecutive calls on the same unchanged frame
+keep the origins. A new frame starts a new trajectory.
+
+Choose a nonnegative `type_id` that occurs in the frame and supply unique
+tags. Register one motion per driven type. Use ordinary Velocity Verlet
+with a fixed cell on one rank. Avoid constraints, velocity rescaling,
+barostats and force updates after projection. Only mobile atoms receive
+Verlet kicks and drift. All atoms contribute to the interaction energy
+and virial. The prescribed motion can do work on the mobile atoms.
+
 ## Restrain a group at a fixed point
 
 Use `FixSpringTether` to hold the center of mass near a point, a line or a
@@ -800,16 +854,15 @@ $$
 The driver forms Rodrigues' rotation matrix once per step and applies it to
 each selected atom. This keeps the cost linear in the number of atoms and
 avoids accumulating angular errors. The `axis` property returns the unit
-direction. For straight motion use `atv.md.FixMove(vx, vy, vz, type_id, dt)`
+direction. For straight motion use `atv.md.FixMove(vx, vy, vz, type_id)`
 instead. Only that form has constant velocity properties.
 
 Both forms clear the selected atoms' forces during `post_force`. Other
 atoms still feel their interactions, and energy and virial include them.
 External driving can change the total energy.
 
-Do not combine `FixMove` with `Langevin`. The thermostat runs after
-`FixMove` and adds drag and noise to every atom. Even at zero target
-temperature, drag changes the prescribed velocity in the final Verlet kick.
+MD rejects `Langevin` with `FixMove` because its drag and noise would
+change the forces after projection.
 
 Attach each instance to one live driver and use a full Frame on one rank. The
 [roadmap](../roadmap/molecular-dynamics.md#4-nonequilibrium) lists backend support.
