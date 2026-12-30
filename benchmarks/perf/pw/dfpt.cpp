@@ -39,7 +39,9 @@ ATV_PERF_CASE(s, {"pw.dfpt-cpu",
     cpu::pw::DfptPhonon phonon;
     phonon.set_mixing(.7);
     if (direct)
+    {
         phonon.set_q({.13, .21, 0});
+    }
     else
     {
         method.set_smearing(electronic::Smearing::methfessel_paxton, .15, s.variant() == "mp2" ? 2 : 3);
