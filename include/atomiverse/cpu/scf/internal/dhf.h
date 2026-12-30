@@ -40,6 +40,11 @@ class DhfCycle
     /// @brief Stationary nuclear gradient of the last tested iterate [Hartree/Bohr].
     [[nodiscard]] RealMatrix nuclear_gradient() const;
 
+    /// @brief Form the unmixed Fock matrix and total energy [Hartree] at a fixed density.
+    /// When forces are enabled, retain this density and Fock matrix for nuclear_gradient().
+    /// @param density Hermitian four-component density in the normalized spinor basis.
+    void build_fock(const ComplexMatrix& density);
+
     /// @brief `get_jk_coulomb` and `energy_elec` + `energy_tot` for the
     ///        current density. Stores the total energy [Hartree].
     void fock();

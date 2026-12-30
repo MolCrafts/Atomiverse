@@ -79,26 +79,33 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::ma
     jk = std::make_unique<DhfJK>(pack.view(), std::move(u), exponents.empty());
 }
 
-void DhfCycle::fock()
+void DhfCycle::build_fock(const ComplexMatrix& density)
 {
-    const auto& [j, k] = jk->compute(P);
+    if (density.shape() != H.shape())
+        throw std::invalid_argument("DHF: density shape must match the four-component Hamiltonian");
+    const auto& [j, k] = jk->compute(density);
     // A long naive trace can lose more than the energy gate between
     // successive iterates. Hermiticity makes P_ji = conj(P_ij).
     EnergySum total;
     total.add(v_nuc);
-    for (std::size_t i = 0; i < P.size(); ++i)
+    for (std::size_t i = 0; i < density.size(); ++i)
     {
         const auto v = j.data()[i] - k.data()[i];
-        total.add(std::real((H.data()[i] + .5 * v) * std::conj(P.data()[i])));
+        total.add(std::real((H.data()[i] + .5 * v) * std::conj(density.data()[i])));
         F.data()[i] = H.data()[i] + v;
     }
     energy_ = total.value();
     hermitize(F);
     if (tested_p.size())
     {
-        std::ranges::copy(P, tested_p.begin());
+        std::ranges::copy(density, tested_p.begin());
         std::ranges::copy(F, tested_f.begin());
     }
+}
+
+void DhfCycle::fock()
+{
+    build_fock(P);
     // Both the residual and the following CDIIS step need F Cocc.
     spinor_product(f_occ, F, occupied);
     spinor_product(left, orbitals.V, f_occ, 'C');
