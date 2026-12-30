@@ -2,6 +2,7 @@
 /// @brief Steele wall math shared by the two FixWallLJ1043 components.
 #pragma once
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 

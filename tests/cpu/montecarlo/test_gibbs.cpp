@@ -105,7 +105,8 @@ TEST(Gibbs, RunTransfersOneParticleWithTheVolumeRatio)
     a.span(kAtom_mass)[0] = 2;
     a.span(kAtom_type)[0] = 1;
     a.span(kAtom_image)(0, 0) = 4;
-    Gibbs chain(1, 1);
+    // Seed 12 moves the particle there and back with libstdc++ and libc++.
+    Gibbs chain(1, 12);
     configure(chain);
     chain.run(a, b, 1);
     ASSERT_TRUE(chain.last().has_value());

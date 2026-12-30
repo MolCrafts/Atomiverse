@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/potentials/gaussian_charge.h"
 
 #include <algorithm>
+#include <numbers>
 
 namespace ATV::cpu::electrodes::internal
 {

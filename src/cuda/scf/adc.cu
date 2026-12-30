@@ -9,6 +9,7 @@
 #include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
 #include <atomiverse/cuda/device/compat/cuda/functional.h>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 
 namespace ATV::cuda::scf

@@ -1,6 +1,8 @@
 #include "../../../src/cpu/semiempirical/xtb_multipoles.h"
 #include <gtest/gtest.h>
 
+#include <numbers>
+
 namespace
 {
 using namespace ATV::cpu::semiempirical::internal;

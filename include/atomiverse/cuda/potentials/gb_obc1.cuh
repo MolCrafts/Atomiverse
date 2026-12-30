@@ -4,6 +4,7 @@
 #include "atomiverse/cuda/component/potential.cuh"
 #include "atomiverse/potentials/internal/gb_obc2.h"
 #include <memory>
+#include <numbers>
 #include <span>
 #include <vector>
 

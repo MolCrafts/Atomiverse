@@ -5,9 +5,6 @@
 
 #include "energy_sum.h"
 
-#include <xtensor/core/xmath.hpp>
-#include <xtensor/reducers/xreducer.hpp>
-
 namespace ATV::cpu::scf::internal
 {
 
@@ -33,36 +30,33 @@ MeanFieldEnergy mean_field_energy_at_density(bool restricted, bool is_hf, const 
         return {core.value(), one, repulsion};
     }
 
+    // The traces of both spins cancel to a small remainder. Summation noise
+    // can exceed the SCF energy threshold without compensation.
+    EnergySum core;
+    core.add_products(Hcore.data(), P_alpha.data(), P_alpha.size());
+    if (!restricted)
+    {
+        core.add_products(Hcore.data(), P_beta.data(), P_beta.size());
+    }
+    const double one = core.value();
+
     if (!is_hf)
     {
-        // Unrestricted KS keeps separate extended-precision spin traces.
-        long double one_trace = xt::sum<long double>(Hcore * P_alpha)();
-        one_trace += xt::sum<long double>(Hcore * P_beta)();
-        const auto one = static_cast<double>(one_trace);
-        const auto coulomb = static_cast<double>(0.5L * xt::sum<long double>(J * (P_alpha + P_beta))());
+        EnergySum twice_coulomb;
+        twice_coulomb.add_products(J.data(), P_alpha.data(), P_alpha.size());
+        twice_coulomb.add_products(J.data(), P_beta.data(), P_beta.size());
+        const double coulomb = 0.5 * twice_coulomb.value();
         // KS does not use the Fock half-trace, so add the full solvent term.
         const double total = one + coulomb + e_exact_exchange + e_xc_grid + v_nuc + e_solvent;
         return {total, one, coulomb};
     }
 
-    double E_total = 0.0;
-    double E_one = 0.0;
-    if (restricted)
+    core.add_products(F_alpha.data(), P_alpha.data(), P_alpha.size());
+    if (!restricted)
     {
-        E_total = 0.5 * static_cast<double>(xt::sum<long double>((Hcore + F_alpha) * P_alpha)()) + v_nuc -
-                  e_pcm_fock_half + e_solvent;
-        E_one = xt::sum(Hcore * P_alpha)();
+        core.add_products(F_beta.data(), P_beta.data(), P_beta.size());
     }
-    else
-    {
-        // Keep both spin traces in extended precision until after cancellation.
-        // Otherwise summation noise can exceed the SCF energy threshold.
-        const long double trace =
-            xt::sum<long double>((Hcore + F_alpha) * P_alpha)() + xt::sum<long double>((Hcore + F_beta) * P_beta)();
-        E_total = static_cast<double>(0.5L * trace + v_nuc - e_pcm_fock_half + e_solvent);
-        E_one = static_cast<double>(xt::sum<long double>(Hcore * P_alpha)() + xt::sum<long double>(Hcore * P_beta)());
-    }
-    return {E_total, E_one, 0.0};
+    return {0.5 * core.value() + v_nuc - e_pcm_fock_half + e_solvent, one, 0.0};
 }
 
 } // namespace ATV::cpu::scf::internal

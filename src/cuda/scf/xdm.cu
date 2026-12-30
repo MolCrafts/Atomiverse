@@ -12,6 +12,7 @@
 #include <cublas_v2.h>
 #include <limits>
 #include <memory>
+#include <numbers>
 
 namespace ATV::cuda::scf
 {

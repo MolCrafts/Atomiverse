@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cublas_v2.h>
 #include <cusolverDn.h>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 namespace ATV::cuda::scf::internal

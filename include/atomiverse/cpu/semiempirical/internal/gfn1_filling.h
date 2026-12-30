@@ -2,6 +2,7 @@
 /// @brief Restricted GFN1 occupations and density contractions.
 #pragma once
 
+#include "atomiverse/core/path/internal/compensated_sum.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/electronic/internal/gfn1_fermi.h"
@@ -155,7 +156,7 @@ class Gfn1Filling
         ATV::electronic::internal::Gfn1Fermi fermi(eps_.data(), static_cast<int>(eps_.size()), count, width_);
         for (int step = 0; step < 64; ++step)
         {
-            long double residual = 0;
+            ATV::path::internal::CompensatedSum residual{};
             double slope = 0;
             double spin_entropy = 0;
             for (std::size_t i = 0; i < occ_.size(); ++i)
@@ -168,9 +169,9 @@ class Gfn1Filling
                 spin_entropy += degeneracy == 2 ? ATV::electronic::smear_entropy_band(x, 0, 1, fd)
                                                 : ATV::electronic::smear_entropy_spinor(x, 0, 1, fd);
             }
-            if (std::abs(residual) <= 1e-13)
+            if (std::abs(residual.high) <= 1e-13)
                 return spin_entropy;
-            fermi.advance(static_cast<double>(residual), slope);
+            fermi.advance(residual.high, slope);
         }
         throw std::runtime_error("GFN1: Fermi electron count did not converge");
     }

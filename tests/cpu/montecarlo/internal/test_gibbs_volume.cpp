@@ -75,7 +75,7 @@ TEST(GibbsVolumeMove, LaunchRejectsEitherNonpositiveVolumeWithoutRedrawing)
         const auto second = b.frame.box.revision();
         a.rng.seed(seed);
         auto reference = a.rng;
-        std::uniform_real_distribution<double>{}(reference);
+        static_cast<void>(std::uniform_real_distribution<double>{}(reference));
         std::optional<double> delta;
         // Same uniform rule as above with half-width 2048.
         GibbsVolumeMove move(b.frame, delta, 2048);

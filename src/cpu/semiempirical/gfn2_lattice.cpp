@@ -1,4 +1,5 @@
 #include "gfn2_lattice.h"
+#include "atomiverse/core/internal/special_functions.h"
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -13,7 +14,7 @@ Wave Gfn2Lattice::wave(Triple g, double alpha, double volume)
     const double x = k2 / (4 * alpha * alpha);
     const double pref = 4 * units::pi / volume;
     const double w = 2 * pref * std::exp(-x) / k2;
-    return {g, w, -pref * std::expint(-x), w * (2 / k2 + 0.5 / (alpha * alpha))};
+    return {g, w, pref * detail::exponential_integral_e1(x), w * (2 / k2 + 0.5 / (alpha * alpha))};
 }
 
 Gfn2Lattice::Gfn2Lattice(const Box& box, int atoms, double angstrom) : angstrom_(angstrom), n_(atoms) { prepare(box); }

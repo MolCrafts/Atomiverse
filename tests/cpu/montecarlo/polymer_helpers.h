@@ -27,7 +27,7 @@ inline double limit_for_angle(std::mt19937_64& rng, double angle, std::size_t ro
     {
         rng.seed(seed);
         auto copy = rng;
-        std::uniform_int_distribution<std::size_t>(0, 0)(copy);
+        static_cast<void>(std::uniform_int_distribution<std::size_t>(0, 0)(copy));
         const double limit = angle / std::uniform_real_distribution<double>(-1, 1)(copy);
         if (roots != 0 && std::uniform_int_distribution<std::size_t>(0, roots - 1)(copy) != target)
             continue;

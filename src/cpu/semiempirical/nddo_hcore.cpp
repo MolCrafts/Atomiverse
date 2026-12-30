@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/semiempirical/internal/nddo_derivative.h"
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 

@@ -25,6 +25,7 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "atomiverse/core/internal/special_functions.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
@@ -43,44 +44,7 @@ constexpr double kFourPi = 4.0 * units::pi;
 // A first derivative raises the bra by one shell before pair integration.
 constexpr int kMaxDerivativeCart = n_cart_of(kMaxLOrbital + 1);
 
-/// Gauss–Legendre nodes/weights on [-1, 1], computed once by Newton
-/// iteration on P_n (standard textbook scheme, ~1e-15 node accuracy).
-struct GaussLegendre
-{
-    double x[kNRad];
-    double w[kNRad];
-    GaussLegendre()
-    {
-        const int n = kNRad;
-        for (int i = 0; i < (n + 1) / 2; ++i)
-        {
-            double z = std::cos(units::pi * (i + 0.75) / (n + 0.5));
-            double pp = 0.0;
-            for (int it = 0; it < 100; ++it)
-            {
-                double p0 = 1.0;
-                double p1 = 0.0;
-                for (int j = 0; j < n; ++j)
-                {
-                    const double p2 = p1;
-                    p1 = p0;
-                    p0 = ((2.0 * j + 1.0) * z * p1 - j * p2) / (j + 1.0);
-                }
-                pp = n * (z * p0 - p1) / (z * z - 1.0);
-                const double dz = p0 / pp;
-                z -= dz;
-                if (std::abs(dz) < 1e-15)
-                    break;
-            }
-            x[i] = -z;
-            x[n - 1 - i] = z;
-            w[i] = 2.0 / ((1.0 - z * z) * pp * pp);
-            w[n - 1 - i] = w[i];
-        }
-    }
-};
-
-const GaussLegendre gauss_legendre;
+const detail::GaussLegendre gauss_legendre(kNRad);
 
 // Both ECP channels integrate the same Gaussian envelope.
 template <class Accumulate>

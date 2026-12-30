@@ -3,6 +3,7 @@
 ///        Steele 10-4-3): constructor checks and the energy and force of one
 ///        `launch()`.
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 

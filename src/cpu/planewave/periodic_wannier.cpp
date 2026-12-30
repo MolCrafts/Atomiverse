@@ -20,6 +20,7 @@
 #include <cmath>
 #include <complex>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <string>

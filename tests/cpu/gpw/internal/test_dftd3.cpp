@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include <cmath>
 #include <gtest/gtest.h>
+#include <numbers>
 
 using ATV::cpu::gpw::dftd3_pbe_bj;
 

@@ -1,3 +1,4 @@
+#include "atomiverse/core/path/internal/compensated_sum.h"
 #include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 #include <gtest/gtest.h>
 #include <limits>
@@ -82,7 +83,12 @@ TEST(Gfn1Filling, FillConservesCountAcrossDegenerateAndSplitSpectra)
     auto levels = ATV::cpu::linalg::RealVector::from_shape({864});
     levels.fill(-1.);
     large.fill(levels);
-    EXPECT_NEAR(std::accumulate(large.occupations().begin(), large.occupations().end(), 0.L), 640., 1e-13);
+    // A plain sum of 864 values has rounding errors above the tolerance.
+    ATV::path::internal::CompensatedSum excess{};
+    for (const double n : large.occupations())
+        excess += n;
+    excess += -640.;
+    EXPECT_NEAR(excess.high, 0., 1e-13);
     Gfn1Filling uneven(4, 1, 10000);
     uneven.fill({-0.12, -0.08, 0.01, 0.05});
     EXPECT_NEAR(std::accumulate(uneven.occupations().begin(), uneven.occupations().end(), 0.), 2, 1e-13);

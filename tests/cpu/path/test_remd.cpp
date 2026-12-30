@@ -187,8 +187,9 @@ TEST(Remd, CollapseColdRestoresInputOrderAndRejectsUnknownTags)
 
 TEST(Remd, RunRefreshesIndependentListsAcrossAcceptedCutoffCrossing)
 {
-    // Free drift from r=2.52. At seed 7 only the hot dimer enters r<2.5,
-    // so U_cold=0 > U_hot and the first proposal must be accepted.
+    // Free drift from r=2.52. At seed 12 only the hot dimer enters r<2.5,
+    // so U_cold=0 > U_hot and the first proposal must be accepted. The normal
+    // numbers depend on the standard library: 12 holds for libstdc++ and libc++.
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(12.);
     for (int i = 0; i < 2; ++i)
@@ -203,7 +204,7 @@ TEST(Remd, RunRefreshesIndependentListsAcrossAcceptedCutoffCrossing)
     cpu::NeighborList<> hot(2.5, .01);
     std::array lists{&cold, &hot};
     constexpr double dt = .02;
-    cpu::path::Remd driver({1, 2}, dt, 1, 7);
+    cpu::path::Remd driver({1, 2}, dt, 1, 12);
     driver.set_thermostat_tau(1e30);
     driver.set_program_builder(
         [](cpu::md::MD& md, double t, void* data) {

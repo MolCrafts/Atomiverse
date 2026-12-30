@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <numbers>
 
 #include <gtest/gtest.h>
 #include <xsimd/xsimd.hpp>

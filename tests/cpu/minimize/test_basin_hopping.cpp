@@ -4,6 +4,8 @@
 #include "cpu/driver/driver_test_helpers.h"
 #include <gtest/gtest.h>
 
+#include <numbers>
+
 namespace ATV::cpu::minimizer
 {
 TEST(BasinHopping, ConstructorRejectsInvalidParameters)

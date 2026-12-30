@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/scf/internal/ea_adc.h"
 #include <cmath>
 #include <gtest/gtest.h>
+#include <numbers>
 
 using ATV::cpu::scf::internal::EaAdc;
 

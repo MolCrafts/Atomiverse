@@ -7,6 +7,7 @@
 #include <atomiverse/cuda/device/compat/thrust/device_vector.h>
 #include <cstring>
 #include <gtest/gtest.h>
+#include <numbers>
 namespace
 {
 using namespace ATV::cuda::minimizer::internal;

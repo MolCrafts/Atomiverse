@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/planewave/internal/paw_augmentation.h"
+#include "atomiverse/core/internal/special_functions.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
 #include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
@@ -43,7 +44,7 @@ std::vector<double> transform(const NcPotentialData& data, const PawOneCenter& c
         RadialTable radial([&](double k) {
             for (std::size_t i = 0; i < support; ++i)
             {
-                samples[i] = (*channel.charge)[i] * std::sph_bessel(l, k * data.r[i]);
+                samples[i] = (*channel.charge)[i] * detail::spherical_bessel(l, k * data.r[i]);
             }
             return 4 * std::numbers::pi * data.integrate_radial(samples);
         });

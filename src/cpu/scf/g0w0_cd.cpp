@@ -15,6 +15,7 @@
 
 #include <xtensor-blas/xlinalg.hpp>
 
+#include "atomiverse/core/internal/special_functions.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/scf/internal/contour_screening.h"
@@ -41,24 +42,12 @@ struct Node
 // Positive half-axis, ν = (1+x)/(2(1-x)). The Jacobian is 1/(1-x)².
 std::vector<Node> frequencies(int nw)
 {
+    const ATV::detail::GaussLegendre rule(nw);
     std::vector<Node> grid(nw);
-    for (int i = 0; i < nw / 2 + nw % 2; ++i)
+    for (int i = 0; i < nw; ++i)
     {
-        double x = std::cos(std::numbers::pi * (i + 0.75) / (nw + 0.5));
-        double slope = 0;
-        for (int step = 0;; ++step)
-        {
-            if (step == 32)
-                throw std::runtime_error("G0W0: Legendre node did not converge");
-            const double p = std::legendre(nw, x);
-            slope = nw * (std::legendre(nw - 1, x) - x * p) / (1 - x * x);
-            if (std::abs(p / slope) < 1e-15)
-                break;
-            x -= p / slope;
-        }
-        const double w = 2 / ((1 - x * x) * slope * slope);
-        grid[i] = {0.5 * (1 - x) / (1 + x), w / ((1 + x) * (1 + x))};
-        grid[nw - 1 - i] = {0.5 * (1 + x) / (1 - x), w / ((1 - x) * (1 - x))};
+        const double x = rule.x[i];
+        grid[i] = {0.5 * (1 + x) / (1 - x), rule.w[i] / ((1 - x) * (1 - x))};
     }
     return grid;
 }

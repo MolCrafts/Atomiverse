@@ -53,10 +53,14 @@ int WangLandau::bin_(double energy) const
     // Compare (bins-k)*lower + k*upper - bins*energy with zero. Only
     // resolve roundoff when cancellation could change the sign.
     const auto below_edge = [&](int k) {
+        // One type for every product: libc++ evaluates an FMA of mixed types in double.
         const long double bins = last + 1;
-        const long double a = (bins - k) * lower_;
-        const long double b = k * static_cast<long double>(upper_);
-        const long double c = -bins * energy;
+        const long double lower = lower_;
+        const long double upper = upper_;
+        const long double value = energy;
+        const long double a = (bins - k) * lower;
+        const long double b = k * upper;
+        const long double c = -bins * value;
         const long double delta = a + b + c;
         const auto scale = std::abs(a) + std::abs(b) + std::abs(c);
         if (std::abs(delta) > 4 * std::numeric_limits<long double>::epsilon() * scale)
@@ -68,9 +72,9 @@ int WangLandau::bin_(double energy) const
         long double terms[6]{a,
                              b,
                              c,
-                             std::fma(bins - k, lower_, -a),
-                             std::fma(static_cast<long double>(k), upper_, -b),
-                             std::fma(-bins, energy, -c)};
+                             std::fma(bins - k, lower, -a),
+                             std::fma(static_cast<long double>(k), upper, -b),
+                             std::fma(-bins, value, -c)};
         for (int n = 1; n < 6; ++n)
         {
             long double sum = terms[n];

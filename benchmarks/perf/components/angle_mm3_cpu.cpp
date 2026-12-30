@@ -10,6 +10,8 @@
 #include "atomiverse/cpu/potentials/angle_mm3.h"
 #include "bead_melt.h"
 
+#include <numbers>
+
 namespace
 {
 using namespace ATV;
