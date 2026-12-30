@@ -83,11 +83,18 @@ print(metal.frequencies[3:])  # optical triplet near 415 cm⁻¹
 
 Omitting `order` selects MP1. Change it to 3 for MP3. All three orders
 retain signed occupation tails and signed derivatives. The chemical potential
-shifts once per perturbation across the entire k mesh to conserve charge.
+shift is shared across the entire k mesh at each response iteration to conserve charge.
 If positive and negative weights cancel, change the width or refine the mesh.
 Spin-polarized MP, orders above 3 and finite-q MP (including supercells)
 are excluded. Gaussian and MP require every
 inner CG solve to succeed for `response_converged` to be true.
+
+The example compares implementations at the same finite cutoff and k mesh.
+It does not give a converged material spectrum. When comparing results,
+check which empty bands enter the response. An energy cutoff on those
+bands can discard a small signed derivative even when the corresponding
+occupation is nearly zero. This matters especially for acoustic modes
+without a sum rule.
 
 For fixed occupations, check the log for `CG not converged` warnings even
 when both flags are true. The flag covers the outer density iteration. If you see one, increase
@@ -202,7 +209,10 @@ response, the projector removes all computed bands. Within that space
 the density matrix responds with the divided difference
 \((f_j-f_i)/(\varepsilon_j-\varepsilon_i)\) multiplying the screened
 perturbation, including the chemical-potential shift. Coincident levels
-use the analytic derivative. The signed MP occupations may exceed two
+use the analytic derivative. At fixed charge the chemical-potential shift
+is the mean diagonal perturbation weighted by the k weights and
+\(\partial f_i/\partial\mu\). The same weights enter the denominator
+with their signs. The signed MP occupations may exceed two
 or fall below zero. Fermi–Dirac occupations have the longest tail, so converge
 the force constants with `extra_bands`. For a displaced two-atom Al cell
 (14 Ry, 2×2×2, `degauss = 0.05` Ry) the Γ force constants with 16 extra bands

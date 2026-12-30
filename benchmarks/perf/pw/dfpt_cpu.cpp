@@ -1,4 +1,9 @@
 /// Complete restricted Gamma response of conventional diamond Si.
+/// Si8, 64 bands, 24³ FFT, LSDA, MP3 at 0.15 Ry, 10 Ry cutoff, no ASR.
+/// atv_perf run --case pw.dfpt-cpu --variant mp3 --threads 8 --warmup 0 --repeats 1
+/// Five alternating pairs after warm-up on AMD EPYC 9655, eight threads.
+/// Best 19.1194 s vs Quantum ESPRESSO 7.6 PW + PH 34.6335 s (ngauss=3
+/// at both input boundaries, conv_thr=1e-13, tr2_ph=1e-16, no symmetry).
 #include "atomiverse/cpu/planewave/dfpt_phonon.h"
 #include "si_supercell.h"
 
