@@ -9,6 +9,17 @@
 // AMD EPYC 9655, one thread, 46,656 atoms at density 0.8. Best times in seconds
 // (native, Python MD.run, LAMMPS) were (1.11980, 1.09916, 2.49422) for LJ
 // and (3.49002, 3.81360, 8.81894) for LJ with screened Coulomb and PPPM.
+//
+// Single points on the same 46,656 atoms, with the same cutoffs, skin, PPPM mesh and CPU.
+// atv_perf run --case md.lj-mixing-evaluate-cpu --variant sixthpower --size 36 --threads 1
+// Use md.lj-mixing-long-evaluate-cpu for the charged system. Alternate five warmed
+// Evaluate.run(frame) and LAMMPS 22 Jul 2025 Update 4 run 0 pre yes post no calls,
+// including pair and neighbor setup. One busy thread each, one-minute load 174–183.
+// Best seconds (native, Python, LAMMPS) were (0.031024, 0.037976, 0.069782) for LJ
+// and (0.087954, 0.097174, 0.208906) with PPPM. Time the fused table 12 command above.
+// For force accuracy replay the charged case with analytic erfc and full-precision 4π
+// as in python/tests/test_pppm.py (0.5 Coulomb cutoff plus Lepton to 2.75, alpha 0.9).
+
 #include "../components/host.h"
 #ifdef ATV_HAS_EVALUATE
 #include "atomiverse/cpu/evaluate/evaluate.h"
