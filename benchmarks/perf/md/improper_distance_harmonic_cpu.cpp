@@ -16,7 +16,7 @@ using namespace ATV;
 using namespace atv_perf;
 using Coordinate = cpu::ImproperDistanceHarmonic::Coordinate;
 
-void distance_melt(Session& s, Coordinate coordinate)
+void distance_melt(Session& s, Coordinate coordinate, Scope scope)
 {
     const int side = s.size(37);
     if (side < 8 || side > 1290)
@@ -45,13 +45,15 @@ void distance_melt(Session& s, Coordinate coordinate)
             frame.add_improper(i, i + 1, i + 2, i + 3, i % 2);
     }
 
+    const bool squared = coordinate == Coordinate::squared_distance;
+    cpu::ImproperDistanceHarmonic improper{
+        {1.75, 2.25}, {squared ? .140625 : .375, squared ? .0625 : -.25}, coordinate};
     cpu::Evaluate eval;
     attach_lj(eval);
-    const bool squared = coordinate == Coordinate::squared_distance;
-    eval.set_evaluator(
-        cpu::ImproperDistanceHarmonic{{1.75, 2.25}, {squared ? .140625 : .375, squared ? .0625 : -.25}, coordinate});
+    eval.set_evaluator_ref(improper);
     eval.build();
-    Timer timer(s, eval, frame, s.steps(10));
+    auto timer =
+        scope == Scope::kernel ? Timer(s, eval, improper, frame, s.steps(100)) : Timer(s, eval, frame, s.steps(10));
     timer.warmup();
     timer.measure();
     s.artifact("melt.csv", [&](std::ostream& out) { write_snapshot(out, frame); });
@@ -71,13 +73,29 @@ void distance_melt(Session& s, Coordinate coordinate)
     }
 }
 
+ATV_PERF_CASE(s, {"component.improper.distance-harmonic-cpu",
+                  Backend::cpu,
+                  Scope::kernel,
+                  "Signed height improper term in a chain melt",
+                  {"periodic"}})
+{
+    distance_melt(s, Coordinate::distance, Scope::kernel);
+}
+ATV_PERF_CASE(s, {"component.improper.squared-distance-harmonic-cpu",
+                  Backend::cpu,
+                  Scope::kernel,
+                  "Squared height improper term in a chain melt",
+                  {"periodic"}})
+{
+    distance_melt(s, Coordinate::squared_distance, Scope::kernel);
+}
 ATV_PERF_CASE(s, {"md.improper-distance-harmonic-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "Signed height impropers in a chain melt",
                   {"periodic"}})
 {
-    distance_melt(s, Coordinate::distance);
+    distance_melt(s, Coordinate::distance, Scope::warm_e2e);
 }
 ATV_PERF_CASE(s, {"md.improper-squared-distance-harmonic-cpu",
                   Backend::cpu,
@@ -85,6 +103,6 @@ ATV_PERF_CASE(s, {"md.improper-squared-distance-harmonic-cpu",
                   "Squared height impropers in a chain melt",
                   {"periodic"}})
 {
-    distance_melt(s, Coordinate::squared_distance);
+    distance_melt(s, Coordinate::squared_distance, Scope::warm_e2e);
 }
 } // namespace

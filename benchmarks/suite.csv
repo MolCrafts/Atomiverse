@@ -303,6 +303,8 @@ observe.resp-two-stage,multiscale/two-stage-resp-with-equivalent-and-frozen-site
 semiempirical.dftb2-3ob-charge,semiempirical/dftb2-scc,DFTB+,--size 460 --threads 1
 md.ewald-slab,force-fields/direct-ewald-pme-spme,LAMMPS,--threads 1
 md.gb-hct,multiscale/hct-generalized-born-with-ace,OpenMM,--size 37 --threads 1
+component.improper.distance-harmonic,force-fields/signed-distance-harmonic-improper,LAMMPS,--size 37 --steps 100 --threads 1
+component.improper.squared-distance-harmonic,force-fields/squared-distance-harmonic-improper,LAMMPS,--size 37 --steps 100 --threads 1
 component.improper.umbrella,force-fields/umbrella-improper,LAMMPS,--size 36 --steps 100 --threads 1
 md.improper-distance-harmonic,force-fields/signed-distance-harmonic-improper,LAMMPS,--size 37 --steps 10 --threads 1
 md.improper-squared-distance-harmonic,force-fields/squared-distance-harmonic-improper,LAMMPS,--size 37 --steps 10 --threads 1
