@@ -81,9 +81,13 @@ void BondNonlinear::compute(const LaunchContext& ctx)
         using T = decltype(rsq);
         auto coefficient = [&](const std::vector<double>& table) {
             if constexpr (std::is_same_v<T, double>)
+            {
                 return table[type];
+            }
             else
+            {
                 return T::gather(table.data(), type);
+            }
         };
         const T r = xsimd::sqrt(rsq);
         const T s = r - coefficient(r0_);

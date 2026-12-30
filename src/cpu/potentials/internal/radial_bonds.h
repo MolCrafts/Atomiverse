@@ -41,8 +41,10 @@ int radial_batches(const LaunchContext& ctx, const StorageReal* x, const Storage
     for (; end - t >= width; t += width)
     {
         const int* batch = tuples + 3 * std::ptrdiff_t{t};
-        alignas(Id) std::int64_t owners[width], partners[width], types[width];
-        for (int k = 0; k < width; ++k)
+        alignas(Id) std::int64_t owners[width];
+        alignas(Id) std::int64_t partners[width];
+        alignas(Id) std::int64_t types[width];
+        for (std::ptrdiff_t k = 0; k < width; ++k)
         {
             owners[k] = batch[3 * k];
             partners[k] = batch[3 * k + 1];
@@ -64,11 +66,13 @@ int radial_batches(const LaunchContext& ctx, const StorageReal* x, const Storage
         const B fz = g * dz;
         if (ctx.forces_requested)
         {
-            alignas(B) double ax[width], ay[width], az[width];
+            alignas(B) double ax[width];
+            alignas(B) double ay[width];
+            alignas(B) double az[width];
             fx.store_aligned(ax);
             fy.store_aligned(ay);
             fz.store_aligned(az);
-            for (int k = 0; k < width; ++k)
+            for (std::ptrdiff_t k = 0; k < width; ++k)
             {
                 const int a = batch[3 * k];
                 const int b = batch[3 * k + 1];
@@ -91,8 +95,10 @@ int radial_batches(const LaunchContext& ctx, const StorageReal* x, const Storage
     // Energy and virial are checked to 1e-8 relative to the reference.
     energy = xsimd::reduce_add(sum);
     if (ctx.stress_requested)
+    {
         for (int k = 0; k < 6; ++k)
             virial.v[k] = xsimd::reduce_add(stress[k]);
+    }
     return t;
 }
 
