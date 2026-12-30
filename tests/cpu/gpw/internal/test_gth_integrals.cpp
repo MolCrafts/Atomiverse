@@ -71,6 +71,19 @@ TEST(GthIntegrals, GthLocalSrMatchesMomentTermClosedForm)
     EXPECT_NEAR(got, expected, 1e-11);
 }
 
+// On the unit sphere <x²y²> = 1/15. With gamma=4 and rloc=1/2 the
+// Gaussian integral of x²y² is (pi/4)^(3/2)/64. Each extra (r/rloc)²
+// multiplies the preceding radial moment by (7/2 + k), starting at k=0.
+TEST(GthIntegrals, GthLocalSrContractsMixedAngularAndRadialPowers)
+{
+    Prim a = s_prim(1.0, 0, 0, 0);
+    Prim b = a;
+    a.l[0] = 2;
+    b.l[1] = 2;
+    const double expected = std::pow(kPi / 4, 1.5) / 64 * (1 + 3.5 * (-2 + 4.5 * (3 - 5.5)));
+    EXPECT_NEAR(gth_local_sr(a, b, kOrigin, 0.5, {1, -2, 3, -1}), expected, 1e-12);
+}
+
 // Gaussian-product symmetry: <a|V_sr|b> == <b|V_sr|a>, off-center, mixed l.
 TEST(GthIntegrals, GthLocalSrIsSymmetric)
 {

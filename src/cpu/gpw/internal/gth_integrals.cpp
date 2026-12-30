@@ -73,75 +73,28 @@ double gauss_moment(int m, double gamma)
     return dfact(m - 1) / std::pow(2.0 * gamma, m / 2) * std::sqrt(kPi / gamma);
 }
 
-/// int_{-inf}^{inf} prod_k (x-c_k)^{l_k} exp(-a_k (x-c_k)^2) dx, exact.
-template <std::size_t N>
-double integral_1d(const std::array<G1, N>& gs)
+/// One axis of a nonlocal projector overlap.
+double integral_1d(const G1& a, const G1& b)
 {
-    double gamma = 0.0;
-    double wc = 0.0;
-    for (const auto& g : gs)
+    const double gamma = a.alpha + b.alpha;
+    const double Q = (a.alpha * a.c + b.alpha * b.c) / gamma;
+    const double s = a.alpha * b.alpha * (a.c - b.c) * (a.c - b.c);
+    double sum = 0.0;
+    for (int m = 0; m <= a.l + b.l; m += 2)
     {
-        gamma += g.alpha;
-        wc += g.alpha * g.c;
+        double coeff = 0.0;
+        for (int i = std::max(0, m - b.l); i <= std::min(a.l, m); ++i)
+            coeff += shifted_coeff(Q - a.c, a.l, i) * shifted_coeff(Q - b.c, b.l, m - i);
+        sum += coeff * gauss_moment(m, gamma);
     }
-    const double Q = wc / gamma;
-
-    double s = 0.0;
-    for (std::size_t j = 0; j < gs.size(); ++j)
-    {
-        for (std::size_t k = j + 1; k < gs.size(); ++k)
-            s += gs[j].alpha * gs[k].alpha * (gs[j].c - gs[k].c) * (gs[j].c - gs[k].c);
-    }
-    const double pref = std::exp(-s / gamma);
-
-    // A nonlocal projector has only two factors. Contract each even
-    // coefficient directly with its moment.
-    if constexpr (N == 2)
-    {
-        const auto& [a, b] = gs;
-        double sum = 0.0;
-        for (int m = 0; m <= a.l + b.l; m += 2)
-        {
-            double coeff = 0.0;
-            for (int i = std::max(0, m - b.l); i <= std::min(a.l, m); ++i)
-                coeff += shifted_coeff(Q - a.c, a.l, i) * shifted_coeff(Q - b.c, b.l, m - i);
-            sum += coeff * gauss_moment(m, gamma);
-        }
-        return pref * sum;
-    }
-
-    // Local potential: multiply by each (t + Q - c) in descending
-    // degree order. Inline storage grows for higher angular momenta.
-    xt::svector<double, 16> poly{1.0};
-    for (const auto& g : gs)
-    {
-        const double shift = Q - g.c;
-        for (int power = 0; power < g.l; ++power)
-        {
-            const double leading = poly.back();
-            poly.push_back(leading);
-            for (std::size_t j = poly.size() - 2; j > 0; --j)
-                poly[j] = poly[j - 1] + shift * poly[j];
-            poly[0] *= shift;
-        }
-    }
-    // Even Gaussian moments obey M_m = (m - 1) M_{m-2} / (2 gamma).
-    double moment = std::sqrt(kPi / gamma);
-    double res = poly[0] * moment;
-    for (std::size_t m = 2; m < poly.size(); m += 2)
-    {
-        moment *= (m - 1) / (2.0 * gamma);
-        res += poly[m] * moment;
-    }
-    return pref * res;
+    return std::exp(-s / gamma) * sum;
 }
 
-/// 3D integral of g_a * g_b * (extra D-centered moment |r-D|^{2k}) * exp(-beta|r-D|^2).
-/// `extra_dim` adds an extra power to the D-centered factor in that dimension
-/// (used for l=1 solid-harmonic component); pass {0,0,0} for pure local/s.
-double moment3d(const Prim& a, const Prim* b, const double D[3], double beta, int k, const int extra_dim[3])
+/// Expand |r-D|^{2k} by the multinomial theorem. Each factor supplies
+/// its integral for the corresponding even power about D.
+template <class AxisMoment>
+double moment3d(int k, AxisMoment axis)
 {
-    // |r-D|^{2k} = sum_{p+q+s=k} k!/(p!q!s!) (x-Dx)^{2p}(y-Dy)^{2q}(z-Dz)^{2s}.
     double total = 0.0;
     for (int p = 0; p <= k; ++p)
     {
@@ -149,23 +102,7 @@ double moment3d(const Prim& a, const Prim* b, const double D[3], double beta, in
         {
             const int r = k - p - q;
             const double mult = factorial(k) / (factorial(p) * factorial(q) * factorial(r));
-            const int dpow[3] = {2 * p, 2 * q, 2 * r};
-            double prod = 1.0;
-            for (int dim = 0; dim < 3; ++dim)
-            {
-                const G1 orbital{a.l[dim], a.alpha, a.center[dim]};
-                const G1 potential{dpow[dim] + extra_dim[dim], beta, D[dim]};
-                if (b)
-                {
-                    const G1 ket{b->l[dim], b->alpha, b->center[dim]};
-                    prod *= integral_1d(std::array{orbital, ket, potential});
-                }
-                else
-                {
-                    prod *= integral_1d(std::array{orbital, potential});
-                }
-            }
-            total += mult * prod;
+            total += mult * (axis(0, p) * axis(1, q) * axis(2, r));
         }
     }
     return total;
@@ -196,15 +133,58 @@ const std::vector<std::vector<RealHarmonic>>& normalized_harmonics()
 
 double gth_local_sr(const Prim& a, const Prim& b, const double pp_center[3], double rloc, const std::vector<double>& c)
 {
+    if (c.empty())
+        return 0.0;
     const double beta = 1.0 / (2.0 * rloc * rloc);
-    const int no_extra[3] = {0, 0, 0};
+    const double gamma = a.alpha + b.alpha + beta;
+    const double variance = 0.5 / gamma;
+    const double norm = std::sqrt(kPi / gamma);
+    double separation = 0.0;
+
+    // Build each of the 3n axis moments once for all O(n^3) multinomial
+    // terms. M[j] integrates t^j times the factors already applied, t=x-Q.
+    // Multiplication by (x-C) replaces M[j] by M[j+1] + (Q-C) M[j].
+    xt::svector<std::array<double, 3>, 4> axes(c.size());
+    for (int d = 0; d < 3; ++d)
+    {
+        const double A = a.center[d];
+        const double B = b.center[d];
+        const double D = pp_center[d];
+        const double Q = (a.alpha * A + b.alpha * B + beta * D) / gamma;
+        separation += a.alpha * b.alpha * (A - B) * (A - B) + a.alpha * beta * (A - D) * (A - D) +
+                      b.alpha * beta * (B - D) * (B - D);
+
+        std::size_t degree = a.l[d] + b.l[d] + 2 * (c.size() - 1);
+        xt::svector<double, 16> moments(degree + 1, 0.0);
+        moments[0] = norm;
+        for (std::size_t j = 2; j <= degree; j += 2)
+            moments[j] = (j - 1) * variance * moments[j - 2];
+        const auto multiply = [&](double shift) {
+            for (std::size_t j = 0; j < degree; ++j)
+                moments[j] = moments[j + 1] + shift * moments[j];
+            --degree;
+        };
+        for (int i = 0; i < a.l[d]; ++i)
+            multiply(Q - A);
+        for (int i = 0; i < b.l[d]; ++i)
+            multiply(Q - B);
+        axes[0][d] = moments[0];
+        for (std::size_t k = 1; k < c.size(); ++k)
+        {
+            multiply(Q - D);
+            multiply(Q - D);
+            axes[k][d] = moments[0];
+        }
+    }
+
     double total = 0.0;
     for (std::size_t i = 0; i < c.size(); ++i)
     {
-        const int k = static_cast<int>(i); // term i (0-based) carries moment 2k, k=i-? -> here power 2*i
+        const int k = static_cast<int>(i);
         const double coeff = c[i] / std::pow(rloc, 2 * k);
-        total += coeff * moment3d(a, &b, pp_center, beta, k, no_extra);
+        total += coeff * moment3d(k, [&](int d, int power) { return axes[power][d]; });
     }
+    total *= std::exp(-separation / gamma);
     return total;
 }
 
@@ -221,7 +201,9 @@ double gth_projector_overlap(const Prim& g, const double pp_center[3], int l, in
     for (const auto& t : harm)
     {
         const int extra[3] = {t.lx, t.ly, t.lz};
-        total += t.coeff * moment3d(g, nullptr, pp_center, beta, k, extra);
+        total += t.coeff * moment3d(k, [&](int d, int power) {
+                     return integral_1d({g.l[d], g.alpha, g.center[d]}, {2 * power + extra[d], beta, pp_center[d]});
+                 });
     }
     return N * total;
 }
