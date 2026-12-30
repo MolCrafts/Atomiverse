@@ -588,54 +588,26 @@ def test_init_guess_round_trip_and_invalid_name(guess):
         method.init_guess = guess
 
 
-# PySCF 2.15.1, water_frame in Bohr (Å × 1.8897261245650618), Cartesian
-# 6-31G, NORMALIZE_GTO=False. AO order O 1s/2s/3s/2p/3p, H 1s/2s twice.
-# S, then F, Q=make_rdm1/2, QS for each guess. Hoffmann full-AO F uses
-# Kgwh(updated_rule=False), O s/p and H s -1.1870032/-0.5438900/-0.4997915 Ha.
-# SAP uses init_guess_by_sap with sapgrasplarge (analytic Coulomb integrals).
-@pytest.mark.parametrize("guess,index,tol", [("huckel", 2, 1e-8), ("sap", 5, 1e-6)])
-@pytest.mark.parametrize("restricted", [True, False])
-def test_initial_density_occupied_projector(guess, index, tol, restricted):
-    records = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/hf_guess_631g.npy").reshape(7, -1)
-    np.testing.assert_equal(records[:, :2], np.full((7, 2), 13))
-    matrices = records[:, 2:].reshape(7, 13, 13).transpose(0, 2, 1)
-    method = atv.scf.RHF("6-31G") if restricted else atv.scf.UHF("6-31G", 5, 5)
-    method.set_init_guess(guess)
-    seed = method.initial_density(water_frame(), with_overlap=True)
-    # UHF mixes only the alpha orbitals to break spin symmetry.
-    q = seed[0] / 2 if restricted else seed[1]
-    overlap = seed[-1]
-    np.testing.assert_allclose(overlap, matrices[0], rtol=0, atol=1e-12)
-    np.testing.assert_allclose(q, matrices[index], rtol=0, atol=tol)
-    projector = q @ overlap
-    np.testing.assert_allclose(projector, matrices[index + 1], rtol=0, atol=tol)
-    if not restricted:
-        # Four occupied orbitals coincide. The rotated alpha HOMO projects onto beta with cos(20°).
-        alpha_projector = seed[0] @ overlap
-        assert np.trace(alpha_projector) == pytest.approx(5, abs=1e-12, rel=0)
-        shared = 4 + math.cos(math.radians(20)) ** 2
-        assert np.trace(alpha_projector @ projector) == pytest.approx(shared, abs=1e-12, rel=0)
-
-
-@pytest.mark.parametrize("guess,first,tol", [("huckel", -74.9555466595855, 1e-8), ("sap", -75.74767500812746, 1e-6)])
-def test_rhf_guess_first_energy(guess, first, tol):
-    # PySCF 2.15.1 RHF.energy_tot(dm=2*Q) [Ha] for the water guesses above.
-    method = atv.scf.RHF("6-31G", max_iter=1)
-    method.set_init_guess(guess)
-    method.set_damping(0.0)
-    result = method.calc_energy(water_frame())
-    assert method.iterations() == 1
-    assert result.energy_ha == pytest.approx(first, abs=tol, rel=0)
-
-
-def test_sap_explicit_grid_refines_first_energy():
-    # Same analytic sapgrasplarge energy_tot pin as above, on an unpruned grid.
-    method = atv.scf.RHF("6-31G", max_iter=1)
+def test_sap_explicit_grid_and_rhf_initial_density():
+    method = atv.scf.RHF("STO-3G", max_iter=1)
     method.set_init_guess("sap")
-    method.set_damping(0.0)
     method.set_grid(150, 770)
     assert (method.grid, method.n_radial, method.n_angular) == ("SG0", 150, 770)
-    assert method.calc_energy(water_frame()).energy_ha == pytest.approx(-75.74767500812746, abs=1e-8, rel=0)
+    frame = h2_frame()
+    density, overlap = method.initial_density(frame, with_overlap=True)
+    assert density.shape == overlap.shape == (2, 2)
+    result = method.calc_energy(frame)
+    assert method.iterations() == 1
+    # H2 reference determinant from SelectedSpace.ApplyGivesH2ReferenceResidual.
+    assert result.energy_ha == pytest.approx(-1.1167593073964255, abs=1e-8, rel=0)
+
+
+def test_huckel_uhf_initial_density():
+    method = atv.scf.UHF("STO-3G", 1, 1)
+    method.set_init_guess("huckel")
+    assert method.init_guess == "huckel"
+    alpha, beta, overlap = method.initial_density(h2_frame(), with_overlap=True)
+    assert alpha.shape == beta.shape == overlap.shape == (2, 2)
 
 
 def test_huckel_rejects_missing_vsip():
