@@ -502,6 +502,9 @@ class SubspaceHamiltonian
                &size_, zero, out, &ng_);
     }
 
+    /// Is the subspace large enough for a thick restart on this sweep?
+    [[nodiscard]] bool can_compress(int bands) const { return size_ > 2 * (bands + restart_width_.value_or(0)); }
+
     /// Once most roots have converged, even a narrow correction would
     /// cost a cubic diagonalization and two full Ritz rotations. Compress
     /// again only after the active count halves and the retained space
@@ -512,7 +515,7 @@ class SubspaceHamiltonian
     int retain_neighbors(int bands, int active, std::vector<Complex>& basis, std::vector<Complex>& applied,
                          std::vector<Complex>& residuals)
     {
-        if (size_ <= 2 * (bands + restart_width_.value_or(0)) || active > restart_width_.value_or(bands) / 2)
+        if (!can_compress(bands) || active > restart_width_.value_or(bands) / 2)
             return 0;
         const auto block = residuals.size();
         const auto count = static_cast<std::size_t>(active) * ng_;
@@ -648,11 +651,11 @@ DavidsonSolver::Start DavidsonSolver::start_basis_(const PWWorkspace& ws, std::v
     return {count, warm};
 }
 
-AccReal DavidsonSolver::form_residuals_(PWWorkspace& ws, std::span<const double> eigenvalues, int width)
+AccReal DavidsonSolver::form_residuals_(PWWorkspace& ws, std::span<const double> eigenvalues, int width, int first)
 {
-    residual_norm2_.assign(n_bands_, 0);
-    for (int b = 0; b < n_bands_; ++b)
+    for (int b = first; b < static_cast<int>(eigenvalues.size()); ++b)
     {
+        residual_norm2_[b] = 0;
         auto* residual = residuals_.data() + static_cast<std::ptrdiff_t>(b) * width;
         for (int ig = 0; ig < width; ++ig)
         {
@@ -824,15 +827,39 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     AccReal initial_worst = 0;
     AccReal initial_block2 = 0;
     bool reseed = warm;
+    residual_norm2_.resize(nb);
+    const auto rotate = [&](int first, int end) {
+        const auto start = static_cast<std::size_t>(first) * width;
+        subspace.rotate(basis_, end - first, ws.wfc.data() + start, first);
+        subspace.rotate(applied_, end - first, residuals_.data() + start, first);
+        return form_residuals_(ws, std::span(subspace.eigenvalues()).first(end), width, first);
+    };
     for (int idavid = 0; idavid < max_iter_; ++idavid)
     {
         const auto offset = static_cast<std::size_t>(subspace.size()) * width;
         apply_hamiltonian(ws, basis_.data() + offset, applied_.data() + offset, work_buf, n_sub - subspace.size(),
                           wave_fft_, projectors, pairs_, workers, ws.wfc.data(), panel_.beta.data());
         subspace.extend(basis_, applied_, n_sub);
-        subspace.rotate(basis_, nb, ws.wfc.data());
-        subspace.rotate(applied_, nb, residuals_.data());
-        const auto worst = form_residuals_(ws, subspace.eigenvalues(), width);
+        // Keep the entire Ritz problem, but defer lifting an already
+        // converged prefix through V and HV. With p deferred roots this
+        // costs O(width * n_sub * (nb - p)) instead of two full rotations.
+        // Predictors, possible restarts and the last sweep need every column.
+        int first = 0;
+        const bool check_trial = warm && !converge_trial && idavid <= 2;
+        if (idavid > 0 && idavid + 1 < max_iter_ && !check_trial &&
+            (capacity == ng || (!subspace.can_compress(nb) && n_sub + nb <= capacity)))
+        {
+            const auto active = std::ranges::find_if(residual_norm2_, [&](AccReal r2) { return r2 > tolerance2; });
+            first = static_cast<int>(active - residual_norm2_.begin());
+        }
+        auto worst = rotate(first, nb);
+        // A crossing or a rotation within a cluster can reactivate a
+        // deferred root. Recheck the prefix before declaring convergence.
+        if (first && worst <= tolerance2)
+        {
+            worst = rotate(0, first);
+            first = 0;
+        }
         if (worst <= tolerance2)
         {
             reseed = false;
@@ -850,7 +877,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         // Only a density predictor may stop on progress in the occupied
         // block. Acceptance still requires independent seeds and the
         // worst-band test above, including every virtual band.
-        if (warm && !converge_trial && idavid <= 2)
+        if (check_trial)
         {
             const auto block2 = trial_residual2(residual_norm2_, occupations);
             if (idavid == 0)
@@ -900,7 +927,14 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         const int start = n_sub;
         n_sub = append_corrections_(kinetic, subspace.eigenvalues(), n_sub, capacity, !pairs_.empty());
         if (n_sub == start)
-            break; // all bands converged / spanned — done
+        {
+            // Rank loss also returns the complete current Ritz block.
+            if (first)
+            {
+                rotate(0, first);
+            }
+            break;
+        }
     }
     expand_orbitals_(ws);
     if (reseed)

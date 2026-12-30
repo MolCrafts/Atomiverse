@@ -528,6 +528,33 @@ TEST(DavidsonSolver, StepRetainsAdjacentRootWhenCorrectionBlockShrinks)
     EXPECT_NEAR(std::abs((a - ws.eigenvalues[1]) * ws.wfc(1, 7) + Complex(0, .2) * ws.wfc(1, 16)), 0., 1e-11);
 }
 
+TEST(DavidsonSolver, StepRefreshesConvergedPrefixAfterRootCrossing)
+{
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    ws.V_eff_r.fill(0.);
+    // The kinetic pool contains h=0 and -1 but not -8. Its lowest
+    // root h=0 is exact. Adding -8 in the first correction moves the
+    // lower root of diag(T_-1,T_-8) - 0.2 (1,10)^T (1,10) below it.
+    KBProjectors projectors(1);
+    projectors[0].push_back({0, -.2, {}, xt::zeros<Complex>({1, ws.n_g})});
+    auto& beta = projectors[0][0].beta_G;
+    beta(0, 7) = 1.;
+    beta(0, 0) = 10.;
+    ws.bind({modes, projectors, {}});
+    DavidsonSolver solver(2, 1e-11, 4);
+    solver.prepare(ws);
+    solver.step(ws);
+    const double a = modes.ekin[7] - .2;
+    const double b = modes.ekin[0] - 20.;
+    const double lower = .5 * (a + b - std::hypot(a - b, 4.));
+    EXPECT_NEAR(ws.eigenvalues[0], lower, 1e-12);
+    EXPECT_NEAR(ws.eigenvalues[1], modes.ekin[8], 1e-12);
+    EXPECT_NEAR(std::abs(ws.wfc(1, 8)), 1., 1e-12);
+    EXPECT_NEAR(std::abs((a - lower) * ws.wfc(0, 7) - 2. * ws.wfc(0, 0)), 0., 1e-11);
+}
+
 TEST(DavidsonSolver, StepRetainsComplexRitzPairAcrossCapacityRestart)
 {
     GVectorList modes;

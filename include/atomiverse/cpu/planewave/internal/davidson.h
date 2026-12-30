@@ -107,8 +107,9 @@ class DavidsonSolver
     /// Restore the full Fourier columns for the caller or a reseeded solve.
     void expand_orbitals_(PWWorkspace& ws);
     /// Turn the images H ψ in `residuals_` into Hψ − εψ and store the energies.
-    /// @return Largest squared residual norm.
-    AccReal form_residuals_(PWWorkspace& ws, std::span<const double> eigenvalues, int width);
+    /// @param first First band to refresh, through the end of eigenvalues.
+    /// @return Largest squared residual norm including deferred bands.
+    AccReal form_residuals_(PWWorkspace& ws, std::span<const double> eigenvalues, int width, int first);
     /// Replace the basis and its images by the Ritz block.
     void restart_basis_(const PWWorkspace& ws, std::span<const double> eigenvalues, int width);
     /// Append orthonormal corrections for the unconverged bands.
