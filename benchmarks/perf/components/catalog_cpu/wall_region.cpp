@@ -28,7 +28,9 @@ ATV_PERF_CASE(s, {"md.wall-region-cpu", Backend::cpu, Scope::warm_e2e, "LJ fluid
     timer.set_reset([&] {
         // Switching frames ends the trajectory without discarding earlier profile samples.
         if (restart)
+        {
             md.run(*restart, 0);
+        }
         else
         {
             md.shutdown();
