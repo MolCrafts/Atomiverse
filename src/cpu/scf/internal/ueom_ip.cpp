@@ -76,44 +76,7 @@ UeomIp::UeomIp(const EomImds& im, int occupied_alpha, int virtual_alpha, Spin re
         }
     }
 
-    // With spectator j fixed, W_maei - delta_ae F_mi conserves spin(i)-spin(a).
-    // Batch all spectators of that spin into one product per trial vector.
-    for (int p = 0; p < 2; ++p)
-    {
-        auto& block = exchange_[p];
-        block.spectators = o[p + 1] - o[p];
-        std::vector<std::pair<int, int>> rows;
-        for (int i = 0; i < no; ++i)
-        {
-            for (int a = 0; a < nv; ++a)
-            {
-                if (static_cast<int>(i >= occupied_alpha) + p - static_cast<int>(a >= virtual_alpha) == spin)
-                {
-                    rows.emplace_back(i, a);
-                }
-            }
-        }
-        block.width = static_cast<int>(rows.size());
-        block.interaction.resize({rows.size(), rows.size()});
-        block.input = xt::zeros<double>({block.spectators, block.width});
-        block.output.resize(block.input.shape());
-        for (int j = o[p]; j < o[p + 1]; ++j)
-        {
-            for (auto [i, a] : rows)
-            {
-                block.address.push_back(index(i, j, a));
-            }
-        }
-        for (size_t x = 0; x < rows.size(); ++x)
-        {
-            const auto [i, a] = rows[x];
-            for (size_t y = 0; y < rows.size(); ++y)
-            {
-                const auto [m, e] = rows[y];
-                block.interaction(x, y) = im.Wovvo(m, a, e, i) - (a == e ? im.Foo(m, i) : 0.);
-            }
-        }
-    }
+    pack_exchange(im, index, occupied_alpha, virtual_alpha, spin);
 
     const int n = static_cast<int>(triples.size());
     single_ = xt::zeros<double>({holes_, holes_});
@@ -148,6 +111,50 @@ UeomIp::UeomIp(const EomImds& im, int occupied_alpha, int virtual_alpha, Spin re
             d += doubles_(k, e) * integral_(e, k);
         }
         diagonal_.push_back(d);
+    }
+}
+
+void UeomIp::pack_exchange(const EomImds& im, const xt::xtensor<int, 3>& index, int occupied_alpha, int virtual_alpha,
+                           int spin)
+{
+    const int o[] = {0, occupied_alpha, im.no};
+    // With spectator j fixed, W_maei - delta_ae F_mi conserves spin(i)-spin(a).
+    // Batch all spectators of that spin into one product per trial vector.
+    for (int p = 0; p < 2; ++p)
+    {
+        auto& block = exchange_[p];
+        block.spectators = o[p + 1] - o[p];
+        std::vector<std::pair<int, int>> rows;
+        for (int i = 0; i < im.no; ++i)
+        {
+            for (int a = 0; a < im.nv; ++a)
+            {
+                if (static_cast<int>(i >= occupied_alpha) + p - static_cast<int>(a >= virtual_alpha) == spin)
+                {
+                    rows.emplace_back(i, a);
+                }
+            }
+        }
+        block.width = static_cast<int>(rows.size());
+        block.interaction.resize({rows.size(), rows.size()});
+        block.input = xt::zeros<double>({block.spectators, block.width});
+        block.output.resize(block.input.shape());
+        for (int j = o[p]; j < o[p + 1]; ++j)
+        {
+            for (auto [i, a] : rows)
+            {
+                block.address.push_back(index(i, j, a));
+            }
+        }
+        for (size_t x = 0; x < rows.size(); ++x)
+        {
+            const auto [i, a] = rows[x];
+            for (size_t y = 0; y < rows.size(); ++y)
+            {
+                const auto [m, e] = rows[y];
+                block.interaction(x, y) = im.Wovvo(m, a, e, i) - (a == e ? im.Foo(m, i) : 0.);
+            }
+        }
     }
 }
 

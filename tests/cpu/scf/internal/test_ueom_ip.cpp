@@ -12,6 +12,9 @@ using Vector = Operator::Vector;
 class UeomIp : public testing::Test
 {
   protected:
+    const CCSDSolution& solution() const { return s; }
+
+  private:
     // Noninteracting determinant with two alpha holes and one beta hole.
     CCSDSolution s;
     void SetUp() override
@@ -28,7 +31,7 @@ class UeomIp : public testing::Test
 
 TEST_F(UeomIp, ApplyCountsBothHoleEnergiesOnce)
 {
-    const EomImds im(s, EomImds::Sector::Ionization);
+    const EomImds im(solution(), EomImds::Sector::Ionization);
     Operator alpha(im, 2, 1, Spin::Alpha);
     Operator beta(im, 2, 1, Spin::Beta);
     // -eps_i and eps_a-eps_i-eps_j. Mixed pairs have the particle fastest.
@@ -38,7 +41,7 @@ TEST_F(UeomIp, ApplyCountsBothHoleEnergiesOnce)
 
 TEST_F(UeomIp, ApplyReversesTheMixedPairInExchange)
 {
-    EomImds im(s, EomImds::Sector::Ionization);
+    EomImds im(solution(), EomImds::Sector::Ionization);
     // For sigma_10^0 with j=0, W_2011 r_20^1 = -W_2011 r_02^1.
     im.Wovvo(2, 0, 1, 1) = 7;
     im.Fov(2, 1) = 3;
@@ -49,7 +52,7 @@ TEST_F(UeomIp, ApplyReversesTheMixedPairInExchange)
 
 TEST_F(UeomIp, ApplyAntisymmetrizesEqualSpinHoles)
 {
-    EomImds im(s, EomImds::Sector::Ionization);
+    EomImds im(solution(), EomImds::Sector::Ionization);
     im.Fov(1, 0) = 2;
     im.Fov(0, 0) = 3;
     im.Wooov(1, 0, 0, 0) = 5;
@@ -60,7 +63,7 @@ TEST_F(UeomIp, ApplyAntisymmetrizesEqualSpinHoles)
 
 TEST_F(UeomIp, DiagonalIncludesPairExchangeAndThreeBodyTerm)
 {
-    EomImds im(s, EomImds::Sector::Ionization);
+    EomImds im(solution(), EomImds::Sector::Ionization);
     im.Woooo(2, 0, 2, 0) = 2;
     im.Wovvo(2, 0, 0, 2) = 3;
     im.Wovvo(0, 0, 0, 0) = 5;
@@ -74,21 +77,22 @@ TEST_F(UeomIp, DiagonalIncludesPairExchangeAndThreeBodyTerm)
 
 TEST_F(UeomIp, ApplyRejectsWrongDimension)
 {
-    const EomImds im(s, EomImds::Sector::Ionization);
+    const EomImds im(solution(), EomImds::Sector::Ionization);
     Operator beta(im, 2, 1, Spin::Beta);
     EXPECT_THROW(static_cast<void>(beta.apply({1, 2})), std::invalid_argument);
 }
 
 TEST_F(UeomIp, ConstructorRejectsEmptyRemovalSector)
 {
-    const EomImds im(s, EomImds::Sector::Ionization);
+    const EomImds im(solution(), EomImds::Sector::Ionization);
     EXPECT_THROW(Operator(im, 3, 1, Spin::Beta), std::invalid_argument);
 }
 
 TEST_F(UeomIp, CheckCountRejectsAbsentVirtualSpace)
 {
-    s.nv = s.n_vir_a = s.n_vir_b = 0;
-    EXPECT_THROW(Operator::check_count(s, 1), std::invalid_argument);
+    CCSDSolution empty;
+    empty.no = empty.n_alpha = 1;
+    EXPECT_THROW(Operator::check_count(empty, 1), std::invalid_argument);
 }
 } // namespace
 } // namespace ATV::cpu::scf::internal

@@ -24,6 +24,8 @@ class UeomIp
     static EOMIPCCSDResult solve(const CCSDSolution& solution, int roots);
 
   private:
+    void pack_exchange(const EomImds& im, const xt::xtensor<int, 3>& index, int occupied_alpha, int virtual_alpha,
+                       int spin);
     using Matrix = xt::xtensor<double, 2>;
     struct Pairs
     {
