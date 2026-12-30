@@ -397,3 +397,4 @@ scf.mbd,dft/molecular-mbd-rsscs
 scf.uhf-triplet-analytic,hartree-fock/uhf-analytic-hessian
 scf.krhf-stress,hartree-fock/k-point-rhf
 scf.kuhf-stress,hartree-fock/k-point-uhf
+pw.berry,dft/berry-polarization
