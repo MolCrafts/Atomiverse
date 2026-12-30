@@ -244,16 +244,22 @@ TEST_F(RTPropagator, SampleMatchesUnrestrictedImpulse)
         for (bool frozen : {true, false})
         {
             internal::RTPropagator response(ground, in.hcore, integrals);
-            const auto& pin = pins[2 * i + !frozen];
+            const auto& pin = pins[2 * i + (frozen ? 0 : 1)];
             for (std::size_t k = 0; k < pin.size(); ++k)
             {
                 SCOPED_TRACE(k);
                 if (k == 1)
+                {
                     response.impulse(in.position, {.02, 20, {.003, -.002, .004}, frozen, 6});
+                }
                 else if (k > 1 && frozen)
+                {
                     response.advance_frozen();
+                }
                 else if (k > 1)
+                {
                     response.midpoint(.02);
+                }
                 ATV::scf::RTSample sample;
                 response.sample(sample, in.overlap, in.position, in.nuclear);
                 ASSERT_TRUE(sample.spin_electrons);
@@ -268,9 +274,13 @@ TEST_F(RTPropagator, SampleMatchesUnrestrictedImpulse)
                 {
                     EXPECT_NEAR(sample.dipole[axis], pin[k][axis], 1e-6);
                     if (frozen)
+                    {
                         fixed[k][axis] = sample.dipole[axis];
+                    }
                     else if (k > 1)
+                    {
                         difference = std::max(difference, std::abs(sample.dipole[axis] - fixed[k][axis]));
+                    }
                 }
             }
         }
@@ -310,7 +320,8 @@ TEST_F(RTPropagator, MidpointMatchesRestrictedLimitInNormalizedBasis)
             restricted.midpoint(field.dt);
             unrestricted.midpoint(field.dt);
         }
-        ATV::scf::RTSample rs, us;
+        ATV::scf::RTSample rs;
+        ATV::scf::RTSample us;
         rs.density.resize(4);
         us.density.resize(4);
         restricted.sample(rs, r.S, dr.position, dr.nuclear);
