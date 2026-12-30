@@ -810,7 +810,9 @@ void PW::ScfRun::fixed()
     internal::BandTolerance band_tol{pw.tol()};
     bool trial_only = !band_tol.at_target() && pw.max_iter() > 1;
     std::vector<std::optional<internal::TranslationPredictor>> translations(n_kpts);
-    if (trial_only && !paw)
+    bool allow_translation = trial_only && !paw;
+    bool used_translation = false;
+    if (allow_translation)
     {
         const auto saved = band_ws.point();
         for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
@@ -843,8 +845,8 @@ void PW::ScfRun::fixed()
             pw.davidson_->set_tolerance(tolerance);
             // After the independent pool has tested the filling, never
             // impose sector occupations again, even if bands have crossed.
-            if (!trial_only)
-                translations.clear();
+            allow_translation = allow_translation && trial_only;
+            used_translation = false;
             const auto saved_point = ws.point();
             const auto band_point = band_ws.point();
             pw.density_->begin(ws);
@@ -863,9 +865,9 @@ void PW::ScfRun::fixed()
                 using Trial = internal::DavidsonSolver::Trial;
                 const auto trial = band_tol.at_target() ? Trial::converge : Trial::fixed;
                 const AccReal weight = prob.mesh.kg.weights[ik];
-                const bool folded =
-                    !translations.empty() && translations[ik] &&
-                    translations[ik]->step(band_ws, ws, weight, tolerance, trial, pw.density_->accumulation());
+                const bool folded = allow_translation && translations[ik]->step(band_ws, ws, weight, tolerance, trial,
+                                                                                pw.density_->accumulation());
+                used_translation = used_translation || folded;
                 if (!folded)
                     pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik], trial);
                 // Accumulate density on the requested grid.
@@ -893,7 +895,11 @@ void PW::ScfRun::fixed()
             {
                 MPI_Allreduce(MPI_IN_PLACE, pw.density_->accumulation(), ws.nr, mpi_real_type(), MPI_SUM,
                               MPI_COMM_WORLD);
-                MPI_Allreduce(MPI_IN_PLACE, &e_band, 1, mpi_real_type(), MPI_SUM, MPI_COMM_WORLD);
+                // Every rank must take the same predictor decision.
+                std::array<AccReal, 2> totals{e_band, static_cast<AccReal>(used_translation)};
+                MPI_Allreduce(MPI_IN_PLACE, totals.data(), 2, mpi_real_type(), MPI_SUM, MPI_COMM_WORLD);
+                e_band = totals[0];
+                used_translation = totals[1] > 0;
             }
 #endif
         },
@@ -907,11 +913,13 @@ void PW::ScfRun::fixed()
             // before finish() saves it and applies the Pulay update.
             auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
             const auto residual = paw ? paw->finish(ws, *pw.density_, terms.total) : pw.density_->finish(ws);
-            // As for smeared spins, a crossing calls for an independent
-            // seed pool before accepting a sweep. Restore it within one
-            // decade of convergence and on the last allowed iteration.
+            // Finish the cheaper sector prediction to the density target
+            // before transferring to the full space. Ordinary warm starts
+            // restore the independent pool one decade earlier. Always
+            // test for crossings on the last allowed sweep.
             band_tol.tighten(residual);
-            trial_only = residual > 10 * density_target && iter_log + 2 < pw.max_iter();
+            const auto transfer = used_translation ? density_target : 10 * density_target;
+            trial_only = residual > transfer && iter_log + 2 < pw.max_iter();
             publish_metrics(terms.total, residual, iter_log);
             pw.result_.energy_ha = static_cast<double>(terms.total);
             pw.result_.energy = pw.result_.energy_ha / rounded_units::rydberg_to_hartree;

@@ -131,7 +131,7 @@ bool TranslationPredictor::step(PWWorkspace& bands, const PWWorkspace& full, Acc
     // Checking the forbidden coefficients before transforming avoids
     // mistaking accumulated FFT roundoff for a physical coupling.
     small_.V_eff_r.fill(0);
-    for (int z = 0; z < bands.fft_nz; ++z)
+    for (std::ptrdiff_t z = 0; z < bands.fft_nz; ++z)
     {
         for (std::ptrdiff_t y = 0; y < bands.fft_ny; ++y)
         {
@@ -195,7 +195,7 @@ bool TranslationPredictor::step(PWWorkspace& bands, const PWWorkspace& full, Acc
         }
         std::swap(tile_.wfc, sector.orbitals);
     }
-    for (int z = 0; z < full.fft_nz; ++z)
+    for (std::ptrdiff_t z = 0; z < full.fft_nz; ++z)
     {
         for (std::ptrdiff_t y = 0; y < full.fft_ny; ++y)
         {
