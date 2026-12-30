@@ -7,13 +7,15 @@ from ._binding import backend_type, has_domain, require_cpp, require_domain
 
 require_domain(__name__, "path")
 
+Dimer = require_cpp().Dimer
 EigenvectorFollowing = require_cpp().EigenvectorFollowing
 Irc = require_cpp().Irc
 MECP = require_cpp().MECP
 NEB = require_cpp().NEB
 SaddleConverged = require_cpp().SaddleConverged
+GrowingString = require_cpp().GrowingString
 StringMethod = require_cpp().StringMethod
-__all__ = ["MECP", "NEB", "EigenvectorFollowing", "Irc", "SaddleConverged", "StringMethod"]
+__all__ = ["MECP", "NEB", "Dimer", "EigenvectorFollowing", "GrowingString", "Irc", "SaddleConverged", "StringMethod"]
 
 if has_domain("md"):
     HRemd = require_cpp().HRemd
@@ -39,7 +41,7 @@ if has_domain("md"):
             super().__init__(n_beads, temperature, dt, k_external, units)
 
         def run(self, frame, n_blocks):
-            """Advance n_blocks deterministic blocks on the same centroid Frame."""
+            """Advance n_blocks blocks on the same centroid Frame."""
             super().run(frame, n_blocks * self._block)
 
     class Rest2(require_cpp().Rest2):
@@ -131,8 +133,9 @@ if has_domain("md"):
     class Pimd(require_cpp().Pimd):
         """Propagate equal-mass free or trapped ring polymers in run units.
 
-        Physical-mass microcanonical RPMD production (mode="rpmd") currently
-        requires device="cpu".
+        Physical-mass RPMD (mode="rpmd") requires device="cpu". It runs
+        microcanonically by default. With an evaluator, enable canonical
+        sampling via set_local_pile(tau_centroid, seed=1) before run.
         Initialize with distinct bead Frames or start with identical copies of
         the centroid. For RPMD, omit the box for a nonperiodic ring or use
         the same fixed, fully periodic box on every bead.

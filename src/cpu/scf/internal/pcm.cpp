@@ -2,6 +2,7 @@
 /// @brief C-PCM / COSMO / IEF-PCM cavity + continuum solve + AO reaction field.
 
 #include "atomiverse/cpu/scf/internal/pcm.h"
+#include "rys_pair.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,8 @@
 #include <xtensor/generators/xbuilder.hpp>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
@@ -139,9 +142,6 @@ double exposed_fraction(const std::array<double, 3>& point, int parent, const st
     return exposed;
 }
 
-/// Points with a smaller exposed fraction carry no charge: the energy each one adds is below 1e-14 Hartree.
-constexpr double kNegligibleExposure = 1e-14;
-
 } // namespace
 
 double bondi_radius_ang(int Z)
@@ -210,8 +210,13 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
     }
     else
     {
-        // Conductor (C-PCM / COSMO): cache S^{-1} once.
-        S_inv_ = xt::linalg::inv(S_);
+        // S is a Gaussian Coulomb Gram matrix plus a nonnegative exposure correction.
+        // Its row-major lower triangle is the upper triangle seen by LAPACK.
+        const int nt = n_tesserae();
+        int info = 0;
+        dpotrf_("U", &nt, S_.data(), &nt, &info);
+        if (info != 0)
+            throw std::runtime_error("Pcm: cavity Cholesky factorization failed, info=" + std::to_string(info));
     }
 }
 
@@ -240,10 +245,10 @@ void Pcm::place_tesserae_(double radii_scale, int lebedev_n)
             const std::array<double, 3> point{A.pos[0] + Ra * leb[g].x, A.pos[1] + Ra * leb[g].y,
                                               A.pos[2] + Ra * leb[g].z};
             const double exposed = exposed_fraction(point, a, atoms_, R, n_leb);
-            if (exposed < kNegligibleExposure)
-                continue;
             // Weights sum to 1 over the unit sphere → area = w * 4π R² F.
             const double w4pi = leb[g].w * (4.0 * units::pi);
+            if (w4pi * exposed <= 1e-16)
+                continue;
             pos_.push_back(point);
             // Outward unit normal = Lebedev direction on the parent sphere.
             nrm_.push_back({leb[g].x, leb[g].y, leb[g].z});
@@ -272,9 +277,8 @@ void Pcm::set_nuclear_potential_()
             const double dy = A.pos[1] - pos_[static_cast<std::size_t>(k)][1];
             const double dz = A.pos[2] - pos_[static_cast<std::size_t>(k)][2];
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            if (r < 1e-12)
-                throw std::runtime_error("Pcm: tessera coincides with a nucleus (singular 1/r)");
-            vn += static_cast<double>(A.Z) / r;
+            const double xi = xi_[static_cast<std::size_t>(k)];
+            vn += A.Z * (r == 0.0 ? 2.0 * xi / std::sqrt(units::pi) : std::erf(xi * r) / r);
         }
         v_nuc_[static_cast<std::size_t>(k)] = vn;
     }
@@ -310,9 +314,9 @@ xt::xtensor<double, 2> Pcm::surface_matrices_()
             const bool close = x < 1e-3;
             const double s_kl = close ? two_over_sqrt_pi * xi * (1.0 - x * x / 3.0) : std::erf(x) / r;
             S_(k, l) = s_kl;
-            S_(l, k) = s_kl;
             if (need_D)
             {
+                S_(l, k) = s_kl;
                 // −(d/dr)[erf(ξr)/r]/r, to be multiplied by (r_i − r_j)·n_j.
                 const double slope = close ? two_over_sqrt_pi * xi * xi * xi * (2.0 / 3.0 - 2.0 * x * x / 5.0)
                                            : (s_kl - two_over_sqrt_pi * xi * std::exp(-x * x)) / (r * r);
@@ -353,38 +357,55 @@ void Pcm::set_iefpcm_kernel_(const xt::xtensor<double, 2>& D)
 
 void Pcm::prepare(const std::vector<native::Shell>& shells, const xt::xtensor<double, 2>& c2s)
 {
-    V_unit_.clear();
-    n_ao_ = static_cast<int>(shells.size());
-    if (n_ao_ == 0)
+    const auto n = c2s.size() == 0 ? shells.size() : c2s.shape(1);
+    n_ao_ = static_cast<int>(n);
+    V_unit_.assign(pos_.size() * n * n, 0.0);
+    if (n == 0)
         return;
 
     const auto blocks = blocks_from_shells(shells);
-    const int n_blocks = static_cast<int>(blocks.size());
-    const int nt = static_cast<int>(pos_.size());
-    V_unit_.resize(static_cast<std::size_t>(nt));
-    const auto n = static_cast<std::size_t>(n_ao_);
-    for (auto& V : V_unit_)
-        V.resize({n, n});
-
-    // Each worker owns complete tesserae, including the symmetric scatter.
-#pragma omp parallel for schedule(static)
-    for (int k = 0; k < nt; ++k)
+    // Prepare molecular Gaussian products once for all surface points. The Coulomb
+    // norm of a normalized probe is sqrt(ξ sqrt(2/π)). By Cauchy-Schwarz, limiting
+    // the discarded product norm to ε / max_probe_norm costs at most ε per AO
+    // potential. RysPair divides this budget among the primitive products.
+    const double max_probe_norm = std::sqrt(std::ranges::max(xi_) * std::sqrt(2.0 / units::pi));
+    std::vector<RysPair> pairs;
+    for (std::size_t i = 0; i < blocks.size(); ++i)
     {
-        auto& V = V_unit_[static_cast<std::size_t>(k)];
-        V.fill(0.0);
-        double buf[kMaxNCart * kMaxNCart];
-        const native::Atom probe{1,
-                                 {pos_[static_cast<std::size_t>(k)][0], pos_[static_cast<std::size_t>(k)][1],
-                                  pos_[static_cast<std::size_t>(k)][2]}};
-        for (int i = 0; i < n_blocks; ++i)
+        for (std::size_t j = 0; j <= i; ++j)
         {
-            for (int j = 0; j <= i; ++j)
+            pairs.emplace_back(blocks[i], blocks[j], 1.0 / max_probe_norm);
+            if (pairs.back().products.empty())
+                pairs.pop_back();
+        }
+    }
+    const int nt = n_tesserae();
+    // One contiguous column per surface charge for both BLAS contractions.
+#pragma omp parallel
+    {
+        xt::xtensor<double, 2> cart;
+        if (c2s.size() != 0)
+            cart = xt::zeros<double>({shells.size(), shells.size()});
+        double buf[kMaxNCart * kMaxNCart];
+#pragma omp for schedule(static)
+        for (int k = 0; k < nt; ++k)
+        {
+            const auto ku = static_cast<std::size_t>(k);
+            double* column = V_unit_.data() + ku * n * n;
+            double* V = c2s.size() == 0 ? column : cart.data();
+            // The square of this normalized s primitive is the unit SWIG charge
+            // (ξ²/π)^(3/2) exp(−ξ²|r−s|²). Thus (AB|ss) is its AO potential.
+            const double alpha = 0.5 * xi_[ku] * xi_[ku];
+            const double norm = native::phys_norm(alpha);
+            const auto& point = pos_[ku];
+            const native::ShellBlock probe{1, &alpha, &norm, {point[0], point[1], point[2]}, 0, 1, 0};
+            const RysPair charge(probe, probe, 0.0);
+            for (const auto& pair : pairs)
             {
-                const auto& A = blocks[static_cast<std::size_t>(i)];
-                const auto& B = blocks[static_cast<std::size_t>(j)];
-                const int nab = A.n_cart * B.n_cart;
-                std::fill_n(buf, nab, 0.0);
-                native::nuclear_block(A, B, &probe, 1, buf);
+                const auto& A = pair.a;
+                const auto& B = pair.b;
+                std::fill_n(buf, A.n_cart * B.n_cart, 0.0);
+                pair.accumulate(charge, buf, 0.0);
                 for (int ia = 0; ia < A.n_cart; ++ia)
                 {
                     for (int ib = 0; ib < B.n_cart; ++ib)
@@ -392,21 +413,18 @@ void Pcm::prepare(const std::vector<native::Shell>& shells, const xt::xtensor<do
                         const double v = buf[static_cast<std::size_t>(ia * B.n_cart + ib)];
                         const int row = A.ao_start + ia;
                         const int col = B.ao_start + ib;
-                        V(row, col) += v;
-                        if (i != j)
-                            V(col, row) += v;
+                        V[row * shells.size() + col] = -v;
+                        if (A.ao_start != B.ao_start)
+                            V[col * shells.size() + row] = -v;
                     }
                 }
             }
+            if (c2s.size() != 0)
+            {
+                const auto transformed = xt::linalg::dot(xt::transpose(c2s), xt::linalg::dot(cart, c2s));
+                std::copy_n(transformed.data(), n * n, column);
+            }
         }
-    }
-    // Keep threaded BLAS outside the OpenMP team.
-    if (c2s.size() > 0)
-    {
-        const auto ct = xt::transpose(c2s);
-        for (auto& V : V_unit_)
-            V = xt::linalg::dot(ct, xt::linalg::dot(V, c2s));
-        n_ao_ = static_cast<int>(c2s.shape(1));
     }
 }
 
@@ -431,11 +449,13 @@ Pcm::Result Pcm::solve_and_contract_(const std::vector<double>& V) const
     }
     else
     {
-        // Conductor: q = S^{-1} (−f V)
-        xt::xtensor<double, 1> rhs = xt::zeros<double>({static_cast<std::size_t>(nt)});
-        for (int k = 0; k < nt; ++k)
-            rhs(k) = -f_eps_ * v(k);
-        q_sym = xt::linalg::dot(S_inv_, rhs);
+        // S is symmetric and R = −f I, so the adjoint gives the same charge.
+        q_sym = -f_eps_ * v;
+        constexpr int one = 1;
+        int info = 0;
+        dpotrs_("U", &nt, &one, S_.data(), &nt, q_sym.data(), &nt, &info);
+        if (info != 0)
+            throw std::runtime_error("Pcm: cavity solve failed, info=" + std::to_string(info));
     }
 
     last_q_.resize(static_cast<std::size_t>(nt));
@@ -452,8 +472,11 @@ Pcm::Result Pcm::solve_and_contract_(const std::vector<double>& V) const
     if (n_ao_ > 0 && !V_unit_.empty())
     {
         out.V_pcm = xt::zeros<double>({static_cast<std::size_t>(n_ao_), static_cast<std::size_t>(n_ao_)});
-        for (int k = 0; k < nt; ++k)
-            out.V_pcm += q_sym(k) * V_unit_[static_cast<std::size_t>(k)];
+        const int rows = n_ao_ * n_ao_;
+        constexpr int inc = 1;
+        constexpr double one = 1;
+        constexpr double zero = 0;
+        dgemv_("N", &rows, &nt, &one, V_unit_.data(), &rows, q_sym.data(), &inc, &zero, out.V_pcm.data(), &inc);
     }
     else
     {
@@ -476,13 +499,11 @@ Pcm::Result Pcm::update(const xt::xtensor<double, 2>& P_total) const
                                         "dimension n_ao=" +
                                         std::to_string(n_ao_));
         }
-        for (int k = 0; k < nt; ++k)
-        {
-            // V_unit = −⟨1/r⟩ ⇒ Tr[P V_unit] = −v_e; total V = v_nuc − v_e
-            // = v_nuc + Tr[P V_unit].
-            const double tr = xt::sum(P_total * V_unit_[static_cast<std::size_t>(k)])();
-            V[static_cast<std::size_t>(k)] += tr;
-        }
+        // V_unit contains the electron sign: V = v_nuc + V_unitᵀ P.
+        const int rows = n_ao_ * n_ao_;
+        constexpr int inc = 1;
+        constexpr double one = 1;
+        dgemv_("T", &rows, &nt, &one, V_unit_.data(), &rows, P_total.data(), &inc, &one, V.data(), &inc);
     }
     return solve_and_contract_(V);
 }

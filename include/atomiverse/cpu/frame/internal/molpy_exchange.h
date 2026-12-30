@@ -35,14 +35,22 @@ struct AtomViews
     // Local direct bonded passes only read positions and topology. Existing
     // spectator columns can stay on the caller's Frame in the same units.
     bool qm_intermediate = false;
+    // Axes allowed to be open by a wall potential or a slab solver.
+    std::array<bool, 3> open_axes{};
     bool direct_bonded = false;
     // A topology-free evaluation may need only proof of tag uniqueness.
     bool defer_tag_index = false;
+    // An open solute may use a finite nonperiodic cell for neighbor bins.
+    bool open_solute = false;
     GeometryStorage* storage = nullptr;
     std::unordered_map<std::string_view, std::span<const std::uint64_t>> bonds;
     std::unordered_map<std::string_view, std::span<const double>> real;
     std::unordered_map<std::string_view, std::span<const std::int32_t>> integer;
 };
+
+/// Convert once for all exported fields, including immutable columns of replaced rows.
+/// An empty result means the source already has the destination units.
+std::optional<Frame> converted_for_export(const Frame& src, const molrs::FrameRef& dst);
 
 /// Export to the same Frame from which the validated input views came.
 void write_back(const Frame& src, molrs::FrameRef& dst, bool restore_original_units, const AtomViews& views);

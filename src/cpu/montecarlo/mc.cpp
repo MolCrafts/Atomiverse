@@ -9,6 +9,8 @@
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/montecarlo/gcmc.h"
 #include "atomiverse/cpu/montecarlo/npt_mc.h"
+#include "atomiverse/cpu/montecarlo/transmutation_move.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
 namespace ATV::cpu::mc
 {
@@ -27,6 +29,17 @@ MC::MC(AccReal temperature_K, std::uint64_t seed) : MC(seed) { set_nvt(temperatu
 MC::~MC() { this->flush_live_(); }
 
 void MC::set_nvt(AccReal temperature_K) { this->set_outcome(cpu::Metropolis{temperature_K, rng_}); }
+
+void MC::set_semigrand(AccReal temperature, AccReal delta_mu)
+{
+    this->set_outcome(cpu::Metropolis{temperature, rng_, delta_mu});
+}
+
+bool MC::semigrand_(const cpu::OutcomePolicy* outcome)
+{
+    const auto* policy = dynamic_cast<const cpu::Metropolis*>(outcome);
+    return policy != nullptr && policy->delta_mu().has_value();
+}
 
 void MC::set_npt(AccReal temperature_K, AccReal pressure)
 {
@@ -107,27 +120,37 @@ void MC::install_defaults()
 void MC::validate_components() const
 {
     this->require_mover();
-    const auto& bindings = this->mounted();
-    const auto generators = std::count_if(bindings.begin(), bindings.end(), [](const auto& binding) {
-        return binding.phase == ATV::slot_of(Phase::propose) &&
-               dynamic_cast<const cpu::Mover*>(binding.component) != nullptr;
-    });
+    const bool semigrand = semigrand_(this->outcome_.get());
+    int generators = 0;
+    for (const auto& binding : this->mounted())
+    {
+        const auto& component = *binding.component;
+        if (binding.phase == ATV::slot_of(Phase::energy) && component.frequency() > 1)
+            throw std::runtime_error("MC energy components must run at every trial: " + component.name());
+        if (semigrand && (component.provides_energy() || component.provides_force()))
+        {
+            const auto* lj = dynamic_cast<const cpu::PairLJCut*>(&component);
+            if (!lj || lj->tail_correction())
+                throw std::invalid_argument("Semigrand MC requires LJCut without tail correction");
+        }
+        if (binding.phase == ATV::slot_of(Phase::propose) && dynamic_cast<const cpu::Mover*>(&component) != nullptr)
+        {
+            ++generators;
+            if (semigrand != (dynamic_cast<const TransmutationMove*>(&component) != nullptr))
+                throw std::invalid_argument("MC requires set_semigrand and a direct TransmutationMove together");
+        }
+    }
     if (generators != 1)
         throw std::runtime_error("MC requires exactly one proposer; use MoveSelector to mix movers");
-    for (const auto& binding : bindings)
-    {
-        if (binding.phase == ATV::slot_of(Phase::energy) && binding.component->frequency() > 1)
-            throw std::runtime_error("MC energy components must run at every trial: " + binding.component->name());
-    }
     this->require_energy();
     if (!this->outcome_)
     {
         throw std::runtime_error("MC requires an equilibrium outcome policy (set_nvt, set_npt, "
-                                 "set_gcmc or set_outcome)");
+                                 "set_gcmc, set_semigrand or set_outcome)");
     }
 }
 
-bool MC::phase_wants_forces(Phase phase) const { return phase != Phase::energy; }
+bool MC::phase_wants_forces(Phase phase) const { return phase != Phase::energy || semigrand_(this->outcome_.get()); }
 
 BigInt MC::advance_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt budget)
 {
@@ -159,6 +182,11 @@ void MC::prepare_sampling_(cpu::Runtime& runtime, cpu::Frame& frame)
     if (bootstrapped_)
         return;
     score_(runtime, -1);
+    // Periodic ghosts can grow the atoms block during the first score. Refresh the mover's
+    // full reservation on that layout. Semigrand flips need one row.
+    const int rows = std::max(proposal_.patch().capacity(), semigrand_(this->outcome_.get()) ? 1 : 0);
+    if (rows > 0)
+        proposal_.reserve_rows(frame, rows);
     this->start_outcome_(frame, runtime.context());
     current_energy_ = frame.meta.get(kEnergy);
     bootstrapped_ = true;
@@ -199,6 +227,10 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step)
         if (derived_index && !reuse)
             frame.rebuild_tag_index(0, frame.nlocal());
     };
+    // A previous trial's ghost rebuild can invalidate the patch layout. Refresh the
+    // largest mover reservation before launching the next proposal.
+    if (const int rows = proposal_.patch().capacity(); rows > 0)
+        proposal_.reserve_rows(frame, rows);
     proposal_.begin(Transaction::Verb::None, frame);
     auto outcome = Outcome::Rollback;
     try
