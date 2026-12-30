@@ -26,6 +26,7 @@ Dftb3KMesh::Point::Point(std::size_t n, const cpu::electronic::KPoint& k, Image 
     else
     {
         lower.resize(n * n);
+        tau.resize(n);
         matrices.emplace<Matrices<Complex>>(n);
     }
     for (int i = -extent[0]; i <= extent[0]; ++i)
@@ -62,7 +63,7 @@ Dftb3KMesh::Dftb3KMesh(int n, int occupied, const std::vector<cpu::electronic::K
     {
         // Share divide-and-conquer scratch across points, with space for
         // a blocked reflector application after the tridiagonal solve.
-        work_.resize(n * n + 65 * n);
+        work_.resize(64 * n);
         rwork_.resize(1 + 5 * n + 2 * n * n);
         iwork_.resize(3 + 5 * n);
     }
@@ -214,6 +215,8 @@ void Dftb3KMesh::fill()
 
 void Dftb3KMesh::solve(const std::vector<double>& half_shift)
 {
+    const int lw = static_cast<int>(work_.size());
+    auto* work = reinterpret_cast<double*>(work_.data());
     for (auto& k : points_)
     {
         std::visit(
@@ -232,7 +235,8 @@ void Dftb3KMesh::solve(const std::vector<double>& half_shift)
             k.real->diagonalize(std::get<Matrices<double>>(k.matrices).c, k.eps);
             continue;
         }
-        auto* c = reinterpret_cast<double*>(std::get<Matrices<Complex>>(k.matrices).c.data());
+        auto& m = std::get<Matrices<Complex>>(k.matrices);
+        auto* c = reinterpret_cast<double*>(m.c.data());
         int info = 0;
         constexpr int type = 1;
         zhegst_(&type, "L", &n_, c, &n_, reinterpret_cast<double*>(k.lower.data()), &n_, &info);
@@ -240,11 +244,18 @@ void Dftb3KMesh::solve(const std::vector<double>& half_shift)
         {
             throw std::runtime_error("DFTB3: overlap transformation failed");
         }
-        const int lw = static_cast<int>(work_.size());
-        const int lr = static_cast<int>(rwork_.size());
+        // Split the Hermitian solve at T = Q† H' Q. Keep Q in c and tau,
+        // and the eigenvectors of T in the still unused density buffer.
+        // All energies are needed to decide occupations across points.
+        auto* off = rwork_.data();
+        const int lr = static_cast<int>(rwork_.size()) - n_;
         const int li = static_cast<int>(iwork_.size());
-        zheevd_("V", "L", &n_, c, &n_, k.eps.data(), reinterpret_cast<double*>(work_.data()), &lw, rwork_.data(), &lr,
-                iwork_.data(), &li, &info);
+        zhetrd_("L", &n_, c, &n_, k.eps.data(), off, reinterpret_cast<double*>(k.tau.data()), work, &lw, &info);
+        if (!info)
+        {
+            zstedc_("I", &n_, k.eps.data(), off, reinterpret_cast<double*>(m.p.data()), &n_, work, &lw, off + n_, &lr,
+                    iwork_.data(), &li, &info);
+        }
         if (info || !std::ranges::all_of(k.eps, [](double x) { return std::isfinite(x); }))
         {
             throw std::runtime_error("DFTB3: complex diagonalization failed");
@@ -257,11 +268,22 @@ void Dftb3KMesh::solve(const std::vector<double>& half_shift)
         {
             k.real->backtransform(std::get<Matrices<double>>(k.matrices).c, k.count);
         }
-        else
+        else if (k.count)
         {
+            // C = L^-† Q Z. Applying Q only to occupied columns costs
+            // O(n² count), including any fractionally filled Fermi group.
+            auto& m = std::get<Matrices<Complex>>(k.matrices);
+            auto* c = reinterpret_cast<double*>(m.p.data());
+            int info = 0;
+            zunmtr_("L", "L", "N", &n_, &k.count, reinterpret_cast<double*>(m.c.data()), &n_,
+                    reinterpret_cast<double*>(k.tau.data()), c, &n_, work, &lw, &info);
+            if (info)
+            {
+                throw std::runtime_error("DFTB3: complex orbital transformation failed");
+            }
             constexpr double one[] = {1., 0.};
-            auto* c = reinterpret_cast<double*>(std::get<Matrices<Complex>>(k.matrices).c.data());
             ztrsm_("L", "L", "C", "N", &n_, &k.count, one, reinterpret_cast<double*>(k.lower.data()), &n_, c, &n_);
+            std::swap(m.c, m.p);
         }
         k.density(n_, false);
     }

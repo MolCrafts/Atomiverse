@@ -68,4 +68,37 @@ TEST(Dftb3KMesh, PopulationsShareOneFermiGroupAcrossUnequalWeights)
     EXPECT_NEAR(diag[1], 1., 1e-12);
     EXPECT_NEAR(mesh.band_energy(), 0., 1e-12);
 }
+
+TEST(Dftb3KMesh, SolveRedistributesOccupiedColumnsAcrossComplexPoints)
+{
+    // Self hopping -1 gives -2 cos(2πk) = -1 and +1. With equal weights
+    // the first point fills both orbitals and the second stays empty.
+    const KPointList list{{{1. / 6, 0, 0}, {1. / 3, 0, 0}}, {1, 1}};
+    Dftb3KMesh mesh(2, 1, sample_kpoints(list), ATV::cpu::Box(ATV::Mat3::diagonal(4., 4., 4.)), 5.);
+    RealMatrix h;
+    h.resize({8, 8});
+    h.fill(0.);
+    RealMatrix s = h;
+    mesh.reset(h);
+    h(0, 4) = -1.;
+    for (int a = 0; a < 2; ++a)
+    {
+        for (int t : {-1, 1})
+        {
+            mesh.add_block({t, 0, 0}, a, a, 1, 1, h, s);
+        }
+    }
+    mesh.factor();
+    mesh.solve({0., 0.});
+    EXPECT_NEAR(mesh.band_energy(), -2., 1e-12);
+
+    // Raising orbital 1 by 2 ties it at +1 with orbital 0 of the other
+    // point. Each gets half a pair locally, even after an empty solve.
+    mesh.solve({0., 1.});
+    std::vector<double> diag(2);
+    mesh.populations(diag);
+    EXPECT_NEAR(diag[0], 1.5, 1e-12);
+    EXPECT_NEAR(diag[1], .5, 1e-12);
+    EXPECT_NEAR(mesh.band_energy(), -1., 1e-12);
+}
 } // namespace

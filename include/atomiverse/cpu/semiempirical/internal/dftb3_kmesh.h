@@ -39,7 +39,7 @@ class Dftb3KMesh
         std::vector<Complex> phases;
         std::variant<Matrices<double>, Matrices<Complex>> matrices;
         std::optional<FactoredOrbitals> real;
-        std::vector<Complex> lower;
+        std::vector<Complex> lower, tau;
         linalg::RealVector eps;
         std::vector<double> filling;
         int count = 0;
