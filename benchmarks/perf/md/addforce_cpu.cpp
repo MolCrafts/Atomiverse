@@ -1,5 +1,10 @@
 /// @brief Constant load and its virial on alternate atoms of a sheared LJ liquid.
 /// atv_perf run --case md.addforce-cpu --size 37 --steps 100 --threads 1 --warmup 1 --repeats 5
+/// AMD EPYC 9655, one busy thread, 50,653 atoms, type 1 load (0.001, -0.0005, 0.00025) eV/Å.
+/// Best of five alternating 100-step runs after 100 warm-up steps with the exported input,
+/// shifted lj/cut and energy and virial every step. Native 0.483912 s, Python MD.run 0.546539 s,
+/// LAMMPS 22 Jul 2025 Update 4 (nve, addforce, fix_modify energy yes virial yes) 1.785133 s.
+/// Python and reference used common reduced units (Å, amu, eV) for a 1 fs step.
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/fix_addforce.h"
 #include "atomiverse/cpu/dynamics/md.h"

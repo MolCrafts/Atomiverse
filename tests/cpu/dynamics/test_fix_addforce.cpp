@@ -158,6 +158,28 @@ TEST(FixAddForce, LaunchUsesSignedImagesInTiltedBox)
     EXPECT_EQ(f.meta.get(kStress), MetaF64x6{});
 }
 
+TEST(FixAddForce, LaunchCancelsOppositeLargeImageOffsets)
+{
+    auto f = two_atoms();
+    f.span(kAtom_type)[1] = 1;
+    Mat3 cell = Mat3::diagonal(20, 18, 16);
+    cell(0, 1) = 3;
+    cell(1, 2) = -2;
+    f.box = cpu::Box(cell);
+    f.span(kAtom_image)(0, 1) = 100000;
+    f.span(kAtom_image)(1, 1) = -100000;
+    cpu::Context ctx;
+    // The lattice shifts cancel exactly, leaving sum R = (20,20,20).
+    for (const bool enabled : {false, true})
+    {
+        cpu::md::FixAddForce pull(0.5, -0.25, 0.125, 1, enabled);
+        pull.launch({ctx, f, 0, 0});
+        EXPECT_EQ(pull.last_energy(), -7.5);
+        const MetaF64x6 expected{10, -5, 2.5, 10, 10, -5};
+        EXPECT_EQ(f.meta.get(kStress), enabled ? expected : MetaF64x6{});
+    }
+}
+
 TEST(FixAddForce, LaunchAddsForceFirstVirialToExistingStress)
 {
     auto f = two_atoms();
