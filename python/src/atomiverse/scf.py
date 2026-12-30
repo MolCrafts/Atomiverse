@@ -621,6 +621,9 @@ class MP2(_cpp.MP2):
 
     On ROHF, call set_semicanonical(True) for rotated doubles and unscaled
     singles. The default uses diagonal spin-Fock energies and zero singles.
+    With that default and unit spin scales, calc_forces(frame) returns
+    central-difference forces in eV/Å and writes the correlated total
+    and forces in Frame units.
     """
 
     def __new__(cls, rhf):

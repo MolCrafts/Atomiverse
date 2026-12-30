@@ -51,6 +51,27 @@ TEST(MP2, CalcDensityRefusesPeriodicReferencesBeforeSolving)
     EXPECT_THROW(mp2.calc_density(frame), std::invalid_argument);
 }
 
+TEST(MP2, CalcForcesRefusesUnsupportedRomp2BeforeSolving)
+{
+    cpu::scf::ROHF ref{cpu::scf::BasisSet::STO3G, 5, 4};
+    cpu::Frame frame;
+    cpu::scf::MP2 mp2(ref);
+    mp2.set_semicanonical(true);
+    EXPECT_THROW(mp2.calc_forces(frame), std::invalid_argument);
+    mp2.set_semicanonical(false);
+    mp2.set_frozen(1);
+    EXPECT_THROW(mp2.calc_forces(frame), std::invalid_argument);
+    mp2.set_frozen(0);
+    mp2.set_spin_scaling(1.2, 1.0 / 3);
+    EXPECT_THROW(mp2.calc_forces(frame), std::invalid_argument);
+    mp2.set_spin_scaling(1, 1);
+    ref.set_density_fitting(cpu::scf::RI::JK);
+    EXPECT_THROW(mp2.calc_forces(frame), std::invalid_argument);
+    ref.set_density_fitting(cpu::scf::RI::None);
+    ref.set_predictor();
+    EXPECT_THROW(mp2.calc_forces(frame), std::invalid_argument);
+}
+
 TEST(MP2, RunPropagatesRefusalOfReferenceRun)
 {
     // Public wrapper configures CP; standalone reference run refuses it before

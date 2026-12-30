@@ -116,6 +116,7 @@ potentials.lj-smooth,force-fields/force-smoothed-lennard-jones-lj-smooth
 path.rest2-typed,sampling/rest2-solute-tempering
 md.spring-tether,molecular-dynamics/fixed-point-center-of-mass-spring-tether
 scf.romp2,post-hf/romp2
+scf.romp2-gradient,post-hf/romp2-gradient
 potentials.lj-phonon-asr,dft/translational-acoustic-sum-rule-for-supercell-ifcs
 potentials.rpmd-triclinic,molecular-dynamics/periodic-lennard-jones-rpmd
 scf.rhf-sto3g-hcl,hartree-fock/molecular-sto-3g-h-through-ar
