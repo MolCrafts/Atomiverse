@@ -415,6 +415,11 @@ ATV_CALL("ks-hessian", waters, 2, {
     return magnitude(Hessian{ks}.run(frame).hessian);
 });
 
+// atv_perf run --case scf.uks-lsda-hessian-cpu --size 2 --threads 1 (triplet O2 + 2 waters, 8 atoms, 24 AOs).
+// AMD EPYC 9655, one busy thread each, MINAO, STO-3G, Fine, thresholds below. Native best of five 6.47870 s.
+// Fresh Python SCF + Hessian, best of five alternating calls after warm-up: 6.80452 s vs PySCF 2.15.1
+// UKS LDA_X,LDA_C_VWN level 3 moving-grid gradient differences (±0.001 Bohr) 64.7449 s.
+// Its analytic fixed-grid Hessian took 6.70998 s and omits the moving-grid terms.
 ATV_CALL("uks-lsda-hessian", oxygen, 2, {
     auto ks = uks(frame, XCType::LSDA);
     ks.set_convergence(1e-11, 1e-9);
