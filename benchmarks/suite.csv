@@ -281,3 +281,5 @@ sampling.mixture-gcmc,sampling/gcmc-μvt,Closed form (Frenkel and Smit 2002 §5.
 multiscale.qmmm-opt-electrostatic,multiscale/qm-mm-geometry-opt,PySCF,--threads 1
 md.rmsd-metadynamics,sampling/well-tempered-metad-1d,Closed form,--variant short-blocks --size 37 --steps 100 --threads 1
 scf.rks-ts,dft/molecular-pbe-rks-tkatchenko-scheffler-energy,PySCF,--size 28 --threads 1
+scf.cpcm-rks,multiscale/c-pcm-cosmo-ief-pcm,PySCF,--threads 1
+scf.cpcm-uks,multiscale/c-pcm-cosmo-ief-pcm,PySCF,--threads 1

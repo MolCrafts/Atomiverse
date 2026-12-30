@@ -109,8 +109,8 @@ Its exposure decreases smoothly inside neighbouring spheres
 ([Lange and Herbert, 2010](https://doi.org/10.1063/1.3511297)).
 Both nuclei and electrons interact with the same Gaussian.
 With \(B_{k,\mu\nu}=(\mu\nu|\rho_k)\), the potential is
-\(V=v_{\rm nuc}-B:P\). RHF already includes both spins in \(P\).
-UHF uses \(P=P_\alpha+P_\beta\) and adds the same reaction field
+\(V=v_{\rm nuc}-B:P\). RHF or RKS already includes both spins in \(P\).
+UHF or UKS uses \(P=P_\alpha+P_\beta\) and adds the same reaction field
 \(-B^Tq\) to both Fock matrices before mixing.
 
 C-PCM solves \(S q=-f V\) with \(f=(\varepsilon-1)/(\varepsilon+x)\)
@@ -195,6 +195,29 @@ if not result.converged:
     raise RuntimeError("Water cation did not converge")
 print("Cation total (Ha)", result.energy_ha)
 print("Electrostatic contribution (Ha)", ion.e_solvent())
+```
+
+For Kohn–Sham energies, use the same `frame` and choose a molecular
+functional. Here PBE treats neutral water with doubly occupied orbitals
+and the doublet cation with separate spin densities. The XC grid defaults
+to `Fine`. Select `SG0` or `SG1` by name, or use `set_grid(50, 302)`
+for 50 radial shells with 302 angular points each. This changes the XC
+quadrature only. Both methods use the same cavity limits as `CPCM` and
+provide energies only. With a partially occupied degenerate shell, UKS
+orients the initial core orbitals consistently in vacuum and in solution.
+Later iterations can relax freely. Compare the same orbital occupation
+when several open-shell solutions exist.
+
+```python
+neutral = atv.scf.RKSCPCM("6-31G*", "PBE")
+cation = atv.scf.UKSCPCM("6-31G*", 5, 4, "PBE", charge=1)
+for method in (neutral, cation):
+    method.set_grid("Fine")
+    method.set_convergence(1e-11, residual=1e-9)
+    if not method.calc_energy(frame).converged:
+        raise RuntimeError("Solvated PBE did not converge")
+    print(method.charge, method.xc, method.grid)
+    print("Total (Ha)", method.energy(), "Charging energy (Ha)", method.e_solvent())
 ```
 
 Changing a setting clears the last result. When reusing a C-PCM solver, check `converged()` after each run. Before the

@@ -122,12 +122,26 @@ Constructors
     ``CPCM``. Both spins see the reaction field of the total density.
     The nonnegative spin counts must sum to the molecular electron count.
     Use ``calc_energy(frame)`` and read ``energy()`` and ``e_solvent()``
-    in Hartree after convergence. Forces are unavailable. Both C-PCM
+    in Hartree after convergence. Forces are unavailable. All C-PCM
     methods accept ``set_convergence(tol, residual=None)``, ``set_damping(fraction)``
     and ``set_diis(history, start=1)``. Changing a setting clears the result.
-    Both expose the constructor arguments and ``radii_scale``, ``residual_tol``,
+    All expose the constructor arguments and ``radii_scale``, ``residual_tol``,
     ``damping``, ``diis_history`` and ``diis_start`` as read-only properties.
     Omitting ``residual`` restores ``residual_tol = sqrt(tol)``.
+
+``RKSCPCM(basis, xc, eps=78.4, charge=0, tol=1e-11, max_iter=200)``
+``UKSCPCM(basis, n_alpha, n_beta, xc, eps=78.4, charge=0, tol=1e-11, max_iter=200)``
+    Restricted and unrestricted Kohn-Sham energies with the same cavity,
+    settings and result accessors as ``CPCM``. Use an even electron count
+    for ``RKSCPCM``. For ``UKSCPCM`` the spin counts must sum to the
+    molecular electron count. Both spin channels see the field of the total density.
+    Select a molecular functional such as ``"PBE"``. The read-only
+    ``xc`` and ``grid`` report the functional and XC grid. Use
+    ``set_grid(level)`` with ``"Fine"`` (default), ``"SG0"`` or ``"SG1"``.
+    For an unpruned grid, call ``set_grid(n_radial, n_angular)``. After a
+    grid change, repeat ``calc_energy(frame)`` before reading ``energy()``
+    and ``e_solvent()`` in Hartree.
+    Neither Kohn-Sham solvent method provides forces.
 
 ``RHF(basis, charge=0, tol=1e-9, max_iter=100, x2c=False)``
     Closed-shell Hartree-Fock. Set ``x2c=True`` for the contracted spin-free

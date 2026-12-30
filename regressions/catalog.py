@@ -1381,6 +1381,17 @@ def _rpmd(frame, want):
     ring.run(frame, 0)
 
 
+def cpcm_ks_basis(charge):
+    """Polarize water or its doublet cation with a fixed cavity and XC grid."""
+    for basis in ("6-31G", "6-31G*"):
+        method = atv.scf.UKSCPCM(basis, 5, 4, "PBE", charge=charge) if charge else atv.scf.RKSCPCM(basis, "PBE")
+        method.set_grid("Fine")
+        method.set_convergence(1e-11, residual=1e-9)
+        frame = water().frame()
+        assert method.calc_energy(frame).converged
+        yield basis, frame.meta["energy"]
+
+
 def paw_cutoff():
     """Nested plane-wave spaces with fixed PAW augmentation and XC grids."""
     cell = System(np.array([2]), np.zeros((1, 3)), np.eye(3) * (4.5 / 1.8897261245650618))
