@@ -1410,6 +1410,22 @@ def _sdk_mixture():
     return replace(system, types=np.arange(len(system.numbers)) % 3)
 
 
+def _gpw_pdos(frame):
+    """First moment of the occupied hydrogen s spectrum, in eV per cell."""
+    method = _gpw()
+    method.set_k_points(atv.gpw.KPointList([(0, 0, 0)], weights=[1]))
+    method.build(frame)
+    dos = atv.gpw.Dos()
+    dos.set_k_points(None)
+    dos.set_shell_projection(True)
+    dos.set_n_bands(method.n_occ)
+    result = dos.compute(method, frame)
+    assert result.shell_channels == [[1, 0]]
+    np.testing.assert_allclose(result.shell_weights, 1, atol=1e-10, rtol=0)
+    assert np.all(abs(np.array(result.shell_dos[0][0]) - result.dos) <= 1e-10 * np.maximum(1, result.dos))
+    return 2 * HARTREE * float(np.dot(result.eigenvalues_ha[0][0], np.array(result.shell_weights[0][0])[:, 0]))
+
+
 def _gpw_rpa(frame):
     method = _gpw()
     method.build(frame)
@@ -1820,6 +1836,7 @@ METHODS = [
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-custom-kind", hydrogen_cell, evaluator(_gpw_custom_kind), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
+    Method("pdos", hydrogen_cell, energy_only(_gpw_pdos), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-rpa", hydrogen_cell, energy_only(_gpw_rpa), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-d2", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.pw.D2())), frozenset({FORCE, STRESS}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-vv10", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.gpw.NonlocalCorrelation.vv10)), frozenset({FORCE}), ("ATV_BUILD_GPW",)),

@@ -520,6 +520,52 @@ this case says nothing about metallicity.
 energy grid. It integrates each linear segment through the cutoff.
 For example, `gpw.integrate_dos_to([0, 1, 3], [0, 2, 6], 3)` returns 9.
 
+### Which shells contribute to a band?
+
+Use the silicon Frame and kind above. An explicit one-point list keeps
+the Bloch coefficients at Γ. For a full mesh, pass a `MonkhorstPack` or
+a weighted `KPointList` to the method instead.
+
+```python
+import atomiverse as atv
+
+method = atv.gpw.GpwDft([si], 150, "PBE")
+method.set_k_points(atv.gpw.KPointList([(0, 0, 0)], weights=[1]))
+method.build(frame)
+dos = atv.gpw.Dos()
+dos.set_k_points(None)
+dos.set_shell_projection(True)
+dos.set_n_bands(12)
+result = dos.compute(method, frame)
+p = result.shell_channels.index([14, 1])
+print(result.eigenvalues_ha[0][0][0], result.shell_weights[0][0][0][p])
+print(result.energy_ha[0], result.shell_dos[0][p][0])
+```
+
+The first line gives the lowest energy in Ha and its silicon p weight.
+The second gives the first bin energy in Ha and its silicon p density in
+states per Ha per cell. Projection is off by default and requires a
+converged SCF. The result owns its data after you reuse the method.
+
+Each channel combines all atoms of one atomic number, all radial
+contractions and all harmonics of one angular momentum (0 for s, 1 for
+p, 2 for d). The symmetric Löwdin projection uses individually normalized
+isolated atomic orbitals. With the overlap and coefficients in this
+basis, the weight is the sum of \(|(S_k^{1/2}C_k)_{\mu b}|^2\) over the
+channel. Weights sum to one per band. For degenerate levels compare
+the channel sum over the whole block, since the orbitals can rotate
+within it. Keep the entire block when setting a band cap.
+
+Index `shell_weights` by spin, k point, band and channel. These numbers
+exclude occupations, spin factors and k weights. The lengths of
+`eigenvalues_ha[spin][k]` give the retained counts after the cap at each
+point. `None` keeps all independent bands and `result.n_bands` gives the
+largest count. The Gaussian curves in `shell_dos[spin][channel]` use
+`result.k_weights` and the same grid and width as `result.dos`.
+Restricted curves include both spins in row 0. With `set_spin`, rows
+0 and 1 give alpha and beta separately. Summing over channels and spin
+reproduces the total DOS.
+
 ## Frozen GAPW one-center electrostatics
 
 Use `atv.gpw.GpwDft` with `density_treatment="GAPW"` to evaluate the local Hartree correction

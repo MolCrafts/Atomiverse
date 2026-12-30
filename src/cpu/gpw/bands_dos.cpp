@@ -356,7 +356,7 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const
         mesh.emplace(method, *k_points_);
     if (is_gamma_mesh(method))
     {
-        throw std::invalid_argument("gpw::Dos::compute: needs more than one k point, from Dos::set_k_points or "
+        throw std::invalid_argument("gpw::Dos::compute: needs a multi-point mesh or an explicit list from "
                                     "GpwDft::set_k_points");
     }
     internal::GpwDftAccess::require_built(method, "gpw::Dos::compute");

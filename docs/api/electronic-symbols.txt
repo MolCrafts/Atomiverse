@@ -2,6 +2,8 @@
 ::: ATV::cpu::gpw::Bands
 ::: ATV::cpu::gpw::BandsResult
 ::: ATV::cpu::gpw::Dos
+::: ATV::cpu::gpw::Dos::set_shell_projection
+::: ATV::cpu::gpw::Dos::shell_projection
 ::: ATV::cpu::gpw::DosResult
 ::: ATV::cpu::gpw::GaussianBasis
 ::: ATV::cpu::gpw::GaussianBasisSet
