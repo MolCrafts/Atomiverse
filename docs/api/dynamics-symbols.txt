@@ -223,6 +223,8 @@
 ::: ATV::cpu::UF3
 ::: ATV::cpu::VoronoiVolume
 ::: ATV::cpu::vib::Hessian::run_from_cartesian
+::: ATV::cpu::vib::Hessian::run_partial
+::: ATV::cpu::vib::PartialHessianResult
 ::: ATV::cpu::vib::ir_intensities
 ::: ATV::cpu::vib::HessianResult
 ::: ATV::cpu::vib::Phonon::acoustic_sum_rule

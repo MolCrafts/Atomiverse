@@ -208,6 +208,7 @@ atv_perf_cases(SOURCES semiempirical/nddo_uhf.cu REQUIRES CUDA SEMIEMPIRICAL EVA
 atv_perf_cases(SOURCES semiempirical/nddo_uhf_cpu.cpp REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES vibration/hessian_cpu.cpp REQUIRES VIB POTENTIALS FP64)
 atv_perf_cases(SOURCES vibration/hessian_lj_cpu.cpp REQUIRES VIB POTENTIALS NEIGHBOR EVALUATE FP64)
+atv_perf_cases(SOURCES vibration/partial_hessian_cpu.cpp REQUIRES VIB POTENTIALS FP64)
 atv_perf_cases(SOURCES vibration/phonon_asr_cpu.cpp REQUIRES VIB FP64)
 atv_perf_cases(SOURCES vibration/phonon_polar_cpu.cpp REQUIRES VIB FP64)
 atv_perf_cases(SOURCES vibration/phonon_harmonic_thermodynamics_cpu.cpp REQUIRES VIB PYTHON)

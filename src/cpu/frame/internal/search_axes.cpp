@@ -1,29 +1,50 @@
-#include "atomiverse/cpu/minimize/internal/search_axes.h"
-#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
+#include "atomiverse/core/fixed_atoms.h"
 
 #include <algorithm>
 #include <bit>
 #include <stdexcept>
 
-namespace ATV::cpu::minimizer::internal
+namespace ATV::cpu::internal
 {
+std::optional<Span<const int>> fixed_atoms(const Frame& f, bool migrating)
+{
+    using ATV::minimizer::kAtomFixed;
+    if (!f.has(kAtomFixed.block, kAtomFixed.key))
+        return std::nullopt;
+    if (migrating)
+    {
+        throw std::invalid_argument("atoms.fixed cannot migrate. Use a single "
+                                    "rank or omit the column.");
+    }
+    const auto& column = f.block(kAtomFixed.block).columns().at(kAtomFixed.key);
+    if (column.dtype() != ColDType::Int || column.cols() != 1)
+        throw std::invalid_argument("Insert atoms.fixed with ColDType::Int and width 1.");
+    const auto fixed = f.span(kAtomFixed);
+    for (int i = 0; i < f.nlocal(); ++i)
+        ATV::minimizer::internal::require_fixed_value(fixed[i]);
+    return fixed;
+}
+
 void SearchAxes::build(const Frame& f, bool migrating)
 {
     bits_.clear();
-    const auto mobile = mobile_count(f, migrating);
+    const auto fixed = fixed_atoms(f, migrating);
     const bool axes = f.blocks.contains("fixed_axes");
-    if (!mobile && !axes)
+    if (!fixed && !axes)
         return;
 
     const int n = f.nlocal();
     bits_.assign(n, 0);
-    if (mobile)
+    free_ = 3 * n;
+    if (fixed)
     {
-        const auto fixed = f.span(kAtomFixed);
         for (int i = 0; i < n; ++i)
-            bits_[i] = fixed[i] ? 7 : 0;
+        {
+            bits_[i] = (*fixed)[i] ? 7 : 0;
+            free_ -= 3 * (*fixed)[i];
+        }
     }
-    free_ = 3 * mobile.value_or(n);
     if (!axes)
         return;
     if (migrating)
@@ -92,4 +113,4 @@ std::vector<std::size_t> free_axes(const Frame& f)
     }
     return axes;
 }
-} // namespace ATV::cpu::minimizer::internal
+} // namespace ATV::cpu::internal

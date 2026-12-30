@@ -350,3 +350,4 @@ component.angle.gaussian,force-fields/gaussian-mixture-angle,LAMMPS,--size 36 --
 scf.rks-pbe0,dft/rks-uks-exact-exchange-override,PySCF,--variant exchange --size 15 --threads 1
 scf.uks-pbe0,dft/rks-uks-exact-exchange-override,PySCF,--size 8 --threads 1
 semiempirical.gfn2-field,semiempirical/gfn2-static-electric-field,tblite,--size 448 --threads 1
+vibration.partial-hessian,molecular-dynamics/fixed-environment-partial-hessian-and-normal-modes,Closed-form Dirichlet chain,--size 4096 --threads 1

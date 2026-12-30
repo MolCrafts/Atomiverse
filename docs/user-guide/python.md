@@ -3551,7 +3551,7 @@ stationary point; on a non-stationary geometry the driver does not fail, it
 silently returns the curvature of a slope, usually with spurious imaginary
 modes.
 
-The mode count is the **projected** one: `frequencies` has exactly 3N−6
+For a free molecule, `frequencies` has exactly 3N−6
 entries (3N−5 for a linear molecule, and none at all for a lone atom), never
 3N with five near-zero values to filter out. Imaginary modes — directions in
 which the energy curves *down*, so the geometry is a saddle point — come back
@@ -3594,8 +3594,6 @@ print(result.zpe, result.g_thermal)  # [Hartree]
 print(result.s_tot)  # [Hartree/K]
 ```
 
-`run()` evaluates forces on a private copy and leaves the input frame unchanged.
-
 Both molecular Hessian calls return fresh float64 arrays for
 `reduced_masses` (amu) and `force_constants` (eV/Å²). Each entry follows
 the corresponding column of `normal_modes` and the same index in
@@ -3610,6 +3608,13 @@ In the bond-length coordinate, the well curvature is
 stretch is `ν̃ = √(k/μ) / (2πc) = 26.456348 cm⁻¹`. The only error budget
 between that closed form and the printed number is the central-difference
 truncation at h = 1e-3 Å, which is 2.1 × 10⁻⁶ relative.
+
+For a [fixed environment](../tutorial/ch14-vibrations.md#vibrations-against-a-fixed-environment),
+use `run_partial(frame)` with `atoms.fixed` or tagged `fixed_axes`. Leave at
+least one coordinate fixed and one mobile. The result keeps every mobile
+mode, including zero and imaginary frequencies. It omits gas-phase
+thermochemistry and leaves `last_result()` unchanged. Both `run(frame)` and
+`run_partial(frame)` displace a private copy and leave the input frame unchanged.
 
 **Masses come from atomic numbers.** The driver uses isotope-averaged
 [IUPAC 2013](https://doi.org/10.1515/pac-2015-0305) weights for
@@ -3652,14 +3657,13 @@ If you already have a Cartesian Hessian, pass it directly to
 or omit `device` for the default driver. Supply a finite,
 symmetric float64 NumPy array of shape (3N, 3N) in eV/Å², ordered by atom
 with x, y, z together. This call needs no evaluator and leaves the force
-plan unchanged. You can configure forces until the first `run(frame)`.
-The stored energy and entropy fields are zero placeholders. Heat capacities
-`cv_tot` and `cp_tot` remain available at positive temperature. See the [spring example](../tutorial/ch14-vibrations.md#using-a-supplied-cartesian-hessian).
+plan unchanged. Energy and entropy fields are zero placeholders.
+You can still read `cv_tot` and `cp_tot` at a positive temperature.
+See the [spring example](../tutorial/ch14-vibrations.md#using-a-supplied-cartesian-hessian).
 
-For `run(frame)`, the force slot takes any bound source and has **no default** — a run with
-nothing registered raises `RuntimeError`, because the Hessian of no potential
-is not a physical zero. Every pair style in `atv.potentials.pair` needs a `NeighborList`; the
-electronic-structure evaluators do not:
+Both finite-difference calls require a force source. Without one, the
+driver raises `RuntimeError`. Every pair style in `atv.potentials.pair`
+needs a `NeighborList`. An electronic evaluator can run without one.
 
 ```python
 h2 = molpy.Frame()
@@ -3672,13 +3676,14 @@ atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
 h2["atoms"] = atoms
 
 driver = atv.vibration.Hessian()
-driver.set_evaluator(atv.semiempirical.AM1())  # 6N SCF solves, no neighbor list
+driver.set_evaluator(atv.semiempirical.AM1())  # no neighbor list
 result = driver.run(h2)
 ```
 
-Configure the driver fully before the first `run()`: the execution plan is
-compiled exactly once, so every setter raises `RuntimeError` afterwards, and
-a different configuration means a new `Hessian` object.
+Configure the driver before calling `run(frame)` or `run_partial(frame)`.
+Once either call builds the force plan, every setter raises `RuntimeError`,
+even if a later mask check fails. You can fix the mask and retry with the
+same driver. To change the configuration, create a new `Hessian`.
 
 **File output is opt-in.** `frequency_tsv` and `mode_xyz_prefix` default to
 the empty string, which writes nothing at all — pass a path to opt in:
@@ -3694,19 +3699,24 @@ driver = atv.vibration.Hessian(
 )
 ```
 
-The TSV is one row per mode (`index`, `frequency_cm-1`, `type`) with a `#`
-trailer carrying the mode counts, the ZPE and the Gibbs terms; one XYZ
-animation is written per **real** mode (imaginary modes are not animated),
-named `<prefix>_mode<k>.xyz` after that mode's index in `frequencies`. Each
-animation is one sinusoidal period in 20 frames with a 0.5 Å peak
-displacement — C++ defaults, not exposed on the Python constructor.
+The TSV has one row per mode (`index`, `frequency_cm-1`, `type`). For
+`run_partial(frame)`, the `#` trailer contains only `n_modes` and
+`n_imaginary`. For `run(frame)`, it also includes the zero-point energy,
+Gibbs terms and total entropy.
+
+The TSV labels zero frequencies as `real`. Only **strictly positive**
+frequencies produce XYZ animations. The file name `<prefix>_mode<k>.xyz`
+uses the mode's index in `frequencies`. Each animation covers one sinusoidal
+period in 20 frames with a 0.5 Å peak displacement.
+
 Nothing derives `symmetry_number` for you — leaving it at 1 for a symmetric
 molecule overestimates the rotational entropy by R ln σ, and so
 under-estimates `g_tot`.
 
-Units on the result: frequencies [cm⁻¹]; Hessian [eV/Å²]; `zpe`, `u_tot`,
-`h_tot`, `g_tot`, `g_thermal` [Hartree]; `s_tot`, `s_trans`, `s_rot`,
-`s_vib`, `s_elec` [Hartree/K]; 1 Hartree = 27.211386 eV.
+Both results give frequencies in cm⁻¹ and the Hessian in eV/Å².
+The molecular result also reports `zpe`, `u_tot`, `h_tot`, `g_tot` and
+`g_thermal` in Hartree and `s_tot`, `s_trans`, `s_rot`, `s_vib` and `s_elec`
+in Hartree/K. One Hartree equals 27.211386 eV.
 
 The electronic energy `E0` is taken as **zero**, so
 `u_tot`, `h_tot` and `g_tot` are the *thermal* parts of U, H and G — add
