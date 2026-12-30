@@ -46,8 +46,10 @@ class DimerFragments
         for (const auto count : electrons)
         {
             if (count <= 0 || count % 2 != 0)
+            {
                 throw std::invalid_argument(std::string(method) +
                                             ": both fragments require positive even electron counts");
+            }
         }
         if (electrons[0] + electrons[1] > std::numeric_limits<int>::max())
             throw std::invalid_argument(std::string(method) + ": total electron count exceeds the supported range");
@@ -58,7 +60,7 @@ class DimerFragments
     /// @brief Build a sub-Frame from selected dimer rows (public Frame API).
     /// @param fragment Zero for A, one for B.
     /// @return New Frame with `idx.size()` atoms and the dimer's box.
-    Frame monomer(int fragment) const
+    [[nodiscard]] Frame monomer(int fragment) const
     {
         const auto& dimer = dimer_;
         const auto& idx = rows_.at(fragment);

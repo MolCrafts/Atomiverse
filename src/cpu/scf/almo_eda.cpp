@@ -39,9 +39,11 @@ void normalize(RealMatrix& gram, double* columns, int n, int k)
     if (info != 0)
         throw std::runtime_error("AlmoEDA: singular occupied overlap");
     for (int i = 0; i < k; ++i)
-        if (!(gram.data()[i * (k + 1)] > std::sqrt(std::numeric_limits<double>::epsilon())) ||
-            !std::isfinite(gram.data()[i * (k + 1)]))
+    {
+        const double pivot = gram.data()[static_cast<std::size_t>(i) * (k + 1)];
+        if (!(pivot > std::sqrt(std::numeric_limits<double>::epsilon())) || !std::isfinite(pivot))
             throw std::runtime_error("AlmoEDA: rank-deficient occupied overlap");
+    }
     constexpr double one = 1;
     dtrsm_("R", "L", "T", "N", &n, &k, &one, gram.data(), &k, columns, &n);
 }
@@ -56,7 +58,8 @@ const RealMatrix& AlmoProjector::density(const RealMatrix& c, const RealMatrix& 
 {
     if (c.shape() != dual_.shape() || s.shape() != density_.shape())
         throw std::invalid_argument("AlmoEDA: inconsistent occupied dimensions");
-    const int n = c.shape(0), k = c.shape(1);
+    const int n = static_cast<int>(c.shape(0));
+    const int k = static_cast<int>(c.shape(1));
     gemm('N', 'N', n, k, n, 1, s.data(), n, c.data(), n, 0, sc_.data(), n);
     gemm('T', 'N', k, k, n, 1, c.data(), n, sc_.data(), n, 0, gram_.data(), k);
     std::copy_n(c.data(), c.size(), dual_.data());
@@ -70,7 +73,8 @@ const RealMatrix& AlmoProjector::density(const RealMatrix& c, const RealMatrix& 
 const RealMatrix& AlmoProjector::gradient(const RealMatrix& f)
 {
     // dE/dC = 4 (I - S C D^T) F D. Reuse the occupied square buffer.
-    const int n = dual_.shape(0), k = dual_.shape(1);
+    const int n = static_cast<int>(dual_.shape(0));
+    const int k = static_cast<int>(dual_.shape(1));
     gemm('N', 'N', n, k, n, 4, f.data(), n, dual_.data(), n, 0, gradient_.data(), n);
     gemm('T', 'N', k, k, n, 1, dual_.data(), n, gradient_.data(), n, 0, gram_.data(), k);
     gemm('N', 'N', n, k, k, -1, sc_.data(), n, gram_.data(), k, 1, gradient_.data(), n);
@@ -78,24 +82,26 @@ const RealMatrix& AlmoProjector::gradient(const RealMatrix& f)
 }
 
 AlmoBlock::AlmoBlock(RealMatrix local, int start, int count)
-    : local_(std::move(local)), start_(start), count_(count), solver_(local_.shape(1)), w_(local_.shape()),
-      work_(local_.shape()), metric_({local_.shape(1), local_.shape(1)}), h_(metric_.shape()),
+    : local_(std::move(local)), start_(start), count_(count), solver_(static_cast<int>(local_.shape(1))),
+      w_(local_.shape()), work_(local_.shape()), metric_({local_.shape(1), local_.shape(1)}), h_(metric_.shape()),
       coefficients_({local_.shape(1), static_cast<std::size_t>(count)})
 {
 }
 
 void AlmoBlock::update(const RealMatrix& c, const RealMatrix& s, const RealMatrix& f, RealMatrix& next)
 {
-    const int n = c.shape(0), m = local_.shape(1), other = c.shape(1) - count_;
-    double* out = next.data() + n * start_;
+    const int n = static_cast<int>(c.shape(0));
+    const int m = static_cast<int>(local_.shape(1));
+    const int other = static_cast<int>(c.shape(1)) - count_;
+    double* out = next.data() + static_cast<std::size_t>(n) * start_;
     if (count_ == m)
     {
-        std::copy_n(c.data() + n * start_, n * count_, out);
+        std::copy_n(c.data() + static_cast<std::size_t>(n) * start_, static_cast<std::size_t>(n) * count_, out);
         return;
     }
     // B is locally normalized. W = (I - B B^T S) T spans the same union
     // with B as T does. Apply the projector as two low-rank products.
-    const double* b = c.data() + (start_ == 0 ? n * count_ : 0);
+    const double* b = c.data() + (start_ == 0 ? static_cast<std::size_t>(n) * count_ : 0);
     gemm('N', 'N', n, m, n, 1, s.data(), n, local_.data(), n, 0, w_.data(), n);
     gemm('T', 'N', other, m, n, 1, b, n, w_.data(), n, 0, work_.data(), other);
     std::copy_n(local_.data(), local_.size(), w_.data());
@@ -116,8 +122,10 @@ void AlmoBlock::update(const RealMatrix& c, const RealMatrix& s, const RealMatri
 
 void AlmoBlock::restrict_gradient(const RealMatrix& gradient, double* out) const
 {
-    const int n = local_.shape(0), m = local_.shape(1);
-    gemm('T', 'N', m, count_, n, 1, local_.data(), n, gradient.data() + n * start_, n, 0, out, m);
+    const int n = static_cast<int>(local_.shape(0));
+    const int m = static_cast<int>(local_.shape(1));
+    gemm('T', 'N', m, count_, n, 1, local_.data(), n, gradient.data() + static_cast<std::size_t>(n) * start_, n, 0, out,
+         m);
 }
 
 namespace
@@ -136,7 +144,8 @@ class Polarization final : public cpu::Component
         : jk_(jk), s_(ints.S), core_(ints.Hcore), nuclear_(ints.V_nuc), c_(std::move(c)), next_(c_.shape()),
           projector_(c_.shape(0), c_.shape(1)), offset_(local[0].shape(1) * split),
           error_({offset_ + local[1].shape(1) * (c_.shape(1) - split), std::size_t{1}}),
-          a_(std::move(local[0]), 0, split), b_(std::move(local[1]), split, c_.shape(1) - split), f_(s_.shape())
+          a_(std::move(local[0]), 0, split), b_(std::move(local[1]), split, static_cast<int>(c_.shape(1)) - split),
+          f_(s_.shape())
     {
         const auto& p = projector_.density(c_, s_);
         jk_.compute(std::array{JKRequest{&p, &j_, &k_}, JKRequest{&pb, &jb}});
@@ -147,7 +156,7 @@ class Polarization final : public cpu::Component
     [[nodiscard]] const double& energy() const { return energy_; }
     [[nodiscard]] const RealMatrix& error() const { return error_; }
 
-    void launch(const LaunchContext&) override
+    void launch(const LaunchContext& /*ctx*/) override
     {
         a_.update(c_, s_, f_, next_);
         b_.update(c_, s_, f_, next_);
@@ -185,7 +194,7 @@ class Polarization final : public cpu::Component
 class BlockSCF final : public cpu::Driver<ATV::scf::Phase>
 {
     bool uses_electronic_frame() const override { return true; }
-    bool phase_wants_forces(ATV::scf::Phase) const override { return false; }
+    bool phase_wants_forces(ATV::scf::Phase /*phase*/) const override { return false; }
     void validate_components() const override {}
 
   public:
@@ -245,8 +254,9 @@ AlmoEDAResult AlmoEDA::calc_energy(const Frame& frame) const
     RHF dimer(basis_, 0, tol_, max_iter_);
     solve(dimer, frame, "dimer");
     const auto ints = dimer.integral_view_();
-    const int n = ints.n_basis, occupied = ints.n_occ();
-    const int split = fragments[0].occupied.shape(1);
+    const int n = ints.n_basis;
+    const int occupied = ints.n_occ();
+    const int split = static_cast<int>(fragments[0].occupied.shape(1));
     if (split + fragments[1].occupied.shape(1) != static_cast<std::size_t>(occupied))
         throw std::invalid_argument("AlmoEDA: inconsistent occupied ranks");
 
@@ -269,7 +279,8 @@ AlmoEDAResult AlmoEDA::calc_energy(const Frame& frame) const
     internal::EnergySum electrostatic;
     electrostatic.add(ints.V_nuc);
     RealMatrix c = xt::zeros<double>({n, occupied});
-    std::array<RealMatrix, 2> local, density;
+    std::array<RealMatrix, 2> local;
+    std::array<RealMatrix, 2> density;
     for (int x = 0; x < 2; ++x)
     {
         const auto& mon = fragments[x];
@@ -287,23 +298,25 @@ AlmoEDAResult AlmoEDA::calc_energy(const Frame& frame) const
                 c(idx[i], first + j) = mon.occupied(i, j);
         }
         density[x].resize({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
-        const auto* block = c.data() + first * n;
-        linalg::internal::gemm('N', 'T', n, n, mon.occupied.shape(1), 2, block, n, block, n, 0, density[x].data(), n);
+        const auto* block = c.data() + static_cast<std::size_t>(first) * n;
+        linalg::internal::gemm('N', 'T', n, n, static_cast<int>(mon.occupied.shape(1)), 2, block, n, block, n, 0,
+                               density[x].data(), n);
         for (std::size_t i = 0; i < idx.size(); ++i)
+        {
             for (std::size_t j = 0; j < idx.size(); ++j)
                 electrostatic.add(density[x](idx[i], idx[j]) * (ints.Hcore(idx[i], idx[j]) - mon.core(i, j)));
+        }
     }
 
-    constexpr double cutoff = 1e-13;
-    auto* jk = dimer.post_hf_coulomb_cache_();
+    // Ordinary RHF prepares ExactJK with its default 1e-13 Schwarz cutoff.
+    // Reuse the same integrals at every level, including the relaxed dimer.
+    const auto* jk = dimer.post_hf_coulomb_cache_();
     std::optional<internal::ExactJK> owned;
     if (!jk)
     {
         jk = &owned.emplace();
         owned->prepare(ints);
     }
-    else if (jk->coulomb_cache_screening_bound().value_or(1.) > cutoff)
-        jk = &owned.emplace(ints, *jk, cutoff);
 
     RealMatrix jb;
     internal::Polarization step(ints, *jk, std::move(c), std::move(local), split, density[1], jb);

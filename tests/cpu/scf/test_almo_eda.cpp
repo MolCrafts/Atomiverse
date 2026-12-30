@@ -36,14 +36,27 @@ TEST(AlmoProjector, DensityNormalizesOverlappingOccupiedOrbitals)
 
 TEST(AlmoProjector, DensityIsInvariantUnderFragmentRotation)
 {
-    const RealMatrix s = {{1, 0, .3}, {0, 1, .1}, {.3, .1, 1}};
-    const RealMatrix c = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-    const RealMatrix rotated = {{.8, -.6, 0}, {.6, .8, 0}, {0, 0, 1}};
-    AlmoProjector projector(3, 3);
+    const RealMatrix s = {{1, 0, .3, 0}, {0, 1, .1, 0}, {.3, .1, 1, .2}, {0, 0, .2, 1}};
+    const RealMatrix c = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0}};
+    const RealMatrix rotated = {{.8, -.6, 0}, {.6, .8, 0}, {0, 0, 1}, {0, 0, 0}};
+    AlmoProjector projector(4, 3);
     const RealMatrix p = projector.density(c, s);
     const auto& q = projector.density(rotated, s);
     for (std::size_t i = 0; i < p.size(); ++i)
         EXPECT_NEAR(q.data()[i], p.data()[i], 1e-10);
+}
+
+TEST(AlmoProjector, GradientRemovesOccupiedResponse)
+{
+    // For c=e1 and S12=1/2, dE/dc2 = 4(F21 - F11/2).
+    const RealMatrix s = {{1, .5}, {.5, 1}};
+    const RealMatrix f = {{2, .25}, {.25, 3}};
+    const RealMatrix c = {{1.}, {0.}};
+    AlmoProjector projector(2, 1);
+    projector.density(c, s);
+    const auto& gradient = projector.gradient(f);
+    EXPECT_NEAR(gradient(0, 0), 0, 1e-14);
+    EXPECT_NEAR(gradient(1, 0), -3, 1e-14);
 }
 
 TEST(AlmoProjector, DensityRejectsDependentColumns)
