@@ -388,3 +388,4 @@ pw.projected-bands,dft/pw-projected-bands-and-löwdin-populations,Quantum ESPRES
 multiscale.pb-molecular,multiscale/molecular-linearized-poisson-boltzmann-polar-energy,AmberTools,--threads 1
 component.improper.distance,force-fields/distance-dependent-improper-restraint,LAMMPS,--size 37 --threads 1 --steps 100
 component.pair.buffered-147,force-fields/amoeba-buffered-14-7-van-der-waals,LAMMPS,--size 26 --threads 1 --repeats 5
+md.wall-lj93-moving,molecular-dynamics/linearly-moving-lj-9-3-wall,LAMMPS,--threads 1

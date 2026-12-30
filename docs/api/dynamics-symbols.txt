@@ -138,6 +138,9 @@
 ::: ATV::cpu::md::FixViscous
 ::: ATV::cpu::md::FixWallHarmonic
 ::: ATV::cpu::md::FixWallLJ
+::: ATV::cpu::md::FixWallLJ::Ramp
+::: ATV::cpu::md::FixWallLJ::axis
+::: ATV::cpu::md::FixWallLJ::ramp
 ::: ATV::cpu::md::FixWallLJ1043
 ::: ATV::cpu::md::FixWallLJ126
 ::: ATV::cpu::md::FixWallLJ93

@@ -387,3 +387,4 @@ potentials.pb-molecular,multiscale/molecular-linearized-poisson-boltzmann-polar-
 potentials.improper-distance,force-fields/distance-dependent-improper-restraint
 fem.heat-flux,finite-elements/steady-heat-conduction
 potentials.buffered-147,force-fields/amoeba-buffered-14-7-van-der-waals
+md.wall-lj93-moving,molecular-dynamics/linearly-moving-lj-9-3-wall

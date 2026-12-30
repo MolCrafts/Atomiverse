@@ -2944,6 +2944,10 @@ METHODS = [
     Method("smd-couple", alchemical_argon, _smd_couple, frozenset({FORCE}), ("ATV_BUILD_MD",)),
     Method("spring-tether", salt, _spring_tether, frozenset({FORCE}), ("ATV_BUILD_MD", _FF)),
     Method("fix-move", lambda: replace(three_atoms(), types=np.array([1, 2, 2])), _fix_move, frozenset({SIZE}), ("ATV_BUILD_MD", *_PAIRS)),
+    # Outside cutoff at rest, the first drift preserves the displaced coordinates.
+    Method("wall-lj93-moving", three_atoms, lambda frame, want: _start(
+        frame, atv.md.FixWallLJ93(0, -1, 0, 1, 1, 2.5, ramp=(3, 0, 1)), units="lj", steps=1,
+    ), frozenset({FORCE}), ("ATV_BUILD_MD",)),
     Method("wall-region", three_atoms, lambda frame, want: _start(
         frame, atv.md.FixWallRegion((6, 5, 5), 2.5, "in", 1, 1.5),
         atv.md.FixWallRegion((6, 3, 5), 1, "out", 1, 1.5, axis=2), units="lj",
