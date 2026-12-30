@@ -12,8 +12,10 @@ BondMM3::BondMM3(std::vector<double> K, std::vector<double> r0) : K_(std::move(K
     if (K_.empty() || K_.size() != r0_.size())
         throw std::invalid_argument("BondMM3: supply matching nonempty K and r0 tables");
     for (std::size_t t = 0; t < K_.size(); ++t)
+    {
         if (!std::isfinite(K_[t]) || !std::isfinite(r0_[t]) || r0_[t] < 0)
             throw std::invalid_argument("BondMM3: K and r0 must be finite and r0 nonnegative");
+    }
 }
 
 void BondMM3::build(const BuildContext& ctx)

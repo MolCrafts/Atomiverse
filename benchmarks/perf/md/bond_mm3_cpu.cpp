@@ -10,6 +10,7 @@
 #include "snapshot.h"
 
 #include <cmath>
+#include <numbers>
 #include <random>
 
 namespace
@@ -29,24 +30,27 @@ ATV_PERF_CASE(
     cpu::Frame beads(n);
     beads.box = cpu::Box::cubic(edge);
     std::mt19937_64 rng(20261029);
-    std::normal_distribution<double> velocity(0, std::sqrt(2.));
+    std::normal_distribution<double> velocity(0, std::numbers::sqrt2);
     for (int i = 0; i < n; ++i)
     {
         const int chain = i / side;
+        const int layer = chain / side;
         beads.span(kAtom_tag)[i] = i;
         beads.span(kAtom_type)[i] = 0;
         beads.span(kAtom_mass)[i] = 1;
         beads.span(kAtom_x)[i] = ((i % side + chain) % side + .5) * spacing;
         beads.span(kAtom_y)[i] = (chain % side + .5) * spacing;
-        beads.span(kAtom_z)[i] = (chain / side + .5) * spacing;
+        beads.span(kAtom_z)[i] = (layer + .5) * spacing;
         for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
             beads.span(key)[i] = velocity(rng);
     }
     const auto connect = [n, side](cpu::Frame& chain) {
         chain.rebuild_tag_index(0, n);
         for (int i = 0; i < n; ++i)
+        {
             if (i % side != side - 1)
                 chain.add_bond(i, i + 1, i % side % 2);
+        }
     };
     connect(beads);
 
@@ -91,8 +95,9 @@ ATV_PERF_CASE(
     {
         double sum = 0;
         for (int i = 0; i < n; ++i)
+        {
             sum += frame.span(key)[i];
-        s.check_invariant(key.key, sum / n, 1e-10, "eV/Å", "Zero net force per atom");
+            s.check_invariant(key.key, sum / n, 1e-10, "eV/Å", "Zero net force per atom");
+        }
     }
-}
 } // namespace

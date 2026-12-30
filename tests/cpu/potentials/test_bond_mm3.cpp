@@ -149,8 +149,10 @@ TEST_F(BondMM3, BuildUsesTheReducedLengthReference)
     ctx.units.bind_reference({"two angstroms", 1., 2.e-10, 1.});
     f.box = cpu::Box::orthorhombic(6, 6.5, 7);
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
         for (int i = 0; i < 3; ++i)
             f.span(key)[i] *= 0.5;
+    }
     cpu::BondMM3 reduced({8., 14.}, {0.375, 0.625});
     reduced.build({ctx, f});
     reduced.launch({ctx, f, 0, 0});
