@@ -168,6 +168,7 @@
 ::: ATV::cpu::PairMorseSmoothLinear
 ::: ATV::cpu::PairSDK
 ::: ATV::cpu::PairSDK::Coefficient
+::: ATV::cpu::PairSolvationWindows
 ::: ATV::cpu::PairTable
 ::: ATV::cpu::PairTable::interpolation
 ::: ATV::cpu::PairUhlenbeckFord

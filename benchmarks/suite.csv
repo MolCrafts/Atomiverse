@@ -321,3 +321,4 @@ md.addforce,molecular-dynamics/constant-force-pull,LAMMPS,--size 37 --steps 100 
 scf.vertical-cpcm,multiscale/vertical-nonequilibrium-c-pcm-free-energy,PySCF,
 md.ewald-per-atom,force-fields/direct-ewald-per-atom-energy-and-virial,LAMMPS,--threads 1
 scf.f12-pairs,post-hf/occupied-slater-geminal-and-yukawa-matrix-elements,PySCF,--size 7 --threads 1
+sampling.solvation-windows,sampling/mbar-absolute-solvation-bar-campaigns,OpenMM,--threads 1
