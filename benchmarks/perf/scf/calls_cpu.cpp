@@ -434,6 +434,11 @@ ATV_CALL("rks-ts", waters, 28, {
     TkatchenkoScheffler ts(ks, 0.94, 20.);
     return ts.calc_energy(frame).energy_ha;
 });
+// atv_perf run --case scf.rks-ts-forces-cpu --size 2 --threads 1
+// Two waters 4 Å apart, PBE/STO-3G Fine. Best of five on one AMD EPYC 9655 thread
+// (load 113–292): 0.753679 s in C++, 0.747021 s in Python, 97.3464 s for PySCF 2.15.1
+// with HORTON 2.3.5 and libMBD 0.16.0 (moving-grid gradient plus four-point TS
+// energies at h = 0.0005 Bohr, displaced solves seeded with the central density).
 ATV_CALL("rks-ts-forces", waters, 2, {
     frame.box = {};
     RKS ks(BasisSet::STO3G, XCType::PBE);
