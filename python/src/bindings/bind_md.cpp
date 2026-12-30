@@ -450,7 +450,7 @@ class MdHandle
             attach_exclusive_(wall, wall.name());
         }
         driver_.on(ATV::md::Phase::post_force).add_ref(wall, wall.default_bindings().front().order);
-        if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
+        if constexpr (ConfiningWalls::contains<Wall>)
             open_axes_[wall.axis()] = true;
         unmirrored_.push_back(wall.name());
     }
@@ -523,16 +523,18 @@ class MdHandle
         require_configurable_("set_observer");
         constexpr bool solver_observer =
             std::is_same_v<Observer, cpu::ChargeChargeAutocorr> || std::is_same_v<Observer, cpu::ElastanceObserver>;
-        if constexpr (std::is_same_v<Observer, cpu::md::ConstPotBO> ||
+        if constexpr (std::is_same_v<Observer, cpu::md::QEq> || std::is_same_v<Observer, cpu::md::ConstPotBO> ||
                       std::is_same_v<Observer, cpu::md::DipoleElectrodeJoint>)
         {
             if (electrode_solver_)
-                throw std::invalid_argument("MD already has a ConstPotBO or joint charge solver");
+                throw std::invalid_argument("MD already has a charge solver (QEq, ConstPotBO or joint charge solver)");
             if (!attached_solvers_.insert(&observer).second)
-                throw std::invalid_argument("electrode solver already attached to another MD driver");
+                throw std::invalid_argument("charge solver already attached to another MD driver");
             electrode_solver_ = &observer;
             if constexpr (std::is_same_v<Observer, cpu::md::DipoleElectrodeJoint>)
                 charge_reader_ = "DipoleElectrodeJoint";
+            if constexpr (std::is_same_v<Observer, cpu::md::QEq>)
+                charge_reader_ = "QEq";
             unmirrored_coulomb_ = true;
         }
         else if constexpr (std::is_same_v<Observer, cpu::ElectrodeChargeObserver>)
@@ -1136,6 +1138,14 @@ nb::tuple recenter_axes(const cpu::md::FixRecenter& fix)
         }
     }
     return nb::tuple(axes);
+}
+
+nb::object wall_ramp(const cpu::md::FixWallLJ93& face)
+{
+    const auto& ramp = face.ramp();
+    if (!ramp)
+        return nb::none();
+    return nb::make_tuple(ramp->stop, ramp->first, ramp->last);
 }
 
 nb::object spring_ramp(const cpu::md::FixSpringSelf& spring)
@@ -2398,7 +2408,7 @@ void bind_md(nb::module_& m)
     md.def("set_evaluator", &MdHandle::set_wall<Region>, nb::arg("wall"), nb::keep_alive<1, 2>());
     auto bind_wall = [&]<typename Wall>(const char* name) {
         nb::class_<Wall> wall(m, name,
-                              "Fixed planar wall in run units. Axis 0/1/2, "
+                              "Planar wall in run units. Axis 0/1/2, "
                               "side -1 low or +1 high.");
         if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
         {
@@ -2406,7 +2416,6 @@ void bind_md(nb::module_& m)
                      nb::arg("wall_pos"), nb::arg("epsilon"), nb::arg("cutoff"),
                      "Repel atoms with energy epsilon * (cutoff - d)^2 for 0 < d < cutoff. "
                      "Use lengths for wall_pos and cutoff and energy/length² for epsilon.")
-                .def_prop_ro("axis", &Wall::axis, "Normal axis (0=x, 1=y, 2=z).")
                 .def_prop_ro("side", &Wall::side, "Low (-1) or high (+1) face.")
                 .def_prop_ro("wall_pos", &Wall::wall_pos, "Plane coordinate in run length units.")
                 .def_prop_ro("epsilon", &Wall::epsilon, "Quadratic coefficient in energy/length².")
@@ -2434,17 +2443,24 @@ void bind_md(nb::module_& m)
             wall.def_prop_ro("device", [](const Wall&) { return "cpu"; });
             md.def("set_evaluator", &MdHandle::set_wall<Wall>, nb::arg("wall"), nb::keep_alive<1, 2>());
         }
-        if constexpr (std::is_same_v<Wall, cpu::md::FixWallHarmonic>)
+        if constexpr (ConfiningWalls::contains<Wall>)
         {
+            wall.def_prop_ro("axis", &Wall::axis, "Normal axis (0=x, 1=y, 2=z).");
             md.def("set_observer", &MdHandle::set_wall<Wall>, nb::arg("comp"), nb::keep_alive<1, 2>());
         }
         else
         {
             md.def("set_observer", &MdHandle::set_local_observer_<Wall>, nb::arg("comp"), nb::keep_alive<1, 2>());
         }
+        return wall;
     };
     bind_wall.operator()<cpu::md::FixWallHarmonic>("FixWallHarmonic");
-    bind_wall.operator()<cpu::md::FixWallLJ93>("FixWallLJ93");
+    bind_wall.operator()<cpu::md::FixWallLJ93>("FixWallLJ93")
+        .def(nb::init<int, int, double, double, double, double, double, BigInt, BigInt>(), nb::arg("axis"),
+             nb::arg("side"), nb::arg("wall_pos"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
+             nb::arg("stop"), nb::arg("first"), nb::arg("last"),
+             "Move the face to stop over inclusive Verlet steps [first, last].")
+        .def_prop_ro("ramp", &wall_ramp, "Prescribed (stop, first, last) or None for a fixed face.");
     bind_wall.operator()<cpu::md::FixWallLJ126>("FixWallLJ126");
     bind_wall.operator()<cpu::md::FixWallMorse>("FixWallMorse");
     bind_wall.operator()<cpu::md::FixWallLJ1043>("FixWallLJ1043");
@@ -2582,6 +2598,7 @@ void bind_md(nb::module_& m)
         .def("set_observer", &MdHandle::set_local_observer_<PotentialProfile>, nb::arg("comp"), nb::keep_alive<1, 2>(),
              "Borrow a planar potential profile for local MD.")
         .def("set_observer", &MdHandle::set_local_observer_<Joint>, nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_observer", &MdHandle::set_local_observer_<cpu::md::QEq>, nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<BO>, nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Corr>, nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Cap>, nb::arg("comp"), nb::keep_alive<1, 2>())
@@ -2693,6 +2710,10 @@ void bind_md(nb::module_& m)
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::PairSDK& pair) { self.set_local_evaluator(pair, "lj/spica"); },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::PairBuffered147& pair) { self.set_local_evaluator(pair, "buffered/14-7"); },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator", [](MdHandle& self, cpu::PairE3B& pair) { self.set_local_evaluator(pair, "e3b"); },

@@ -88,8 +88,8 @@ const TkatchenkoScheffler::Correction& TkatchenkoScheffler::correction() const
     return *correction_;
 }
 
-template <bool forces, class Method>
-auto TkatchenkoScheffler::calculate_(Method& method, Frame& frame)
+template <class Method>
+void TkatchenkoScheffler::validate_reference(const Method& method, const Frame& frame, std::span<std::size_t> index)
 {
     if constexpr (std::is_same_v<Method, RKS>)
     {
@@ -108,14 +108,14 @@ auto TkatchenkoScheffler::calculate_(Method& method, Frame& frame)
         !method.ecp().empty() || !method.point_charges().empty() ||
         method.external_field() != std::array<double, 3>{} || method.solvent_eps_ != 0)
         throw std::invalid_argument("TS requires isolated vacuum STO-3G without other corrections");
-    const auto z = static_cast<const Frame&>(frame).span(kAtom_atomic_number);
-    std::vector<size_t> index(n);
+    const auto z = frame.span(kAtom_atomic_number);
     for (int a = 0; a < n; ++a)
     {
         const auto* it = std::ranges::find(species, z[a]);
         if (it == species.end())
             throw std::invalid_argument("Molecular TS requires H, C or O");
-        index[a] = it - species.begin();
+        if (!index.empty())
+            index[a] = it - species.begin();
     }
     if constexpr (std::is_same_v<Method, RKS>)
     {
@@ -123,6 +123,27 @@ auto TkatchenkoScheffler::calculate_(Method& method, Frame& frame)
         if (std::count(z.data(), z.data() + n, 1) % 2 != 0)
             throw std::invalid_argument("TS requires a closed-shell RKS reference");
     }
+}
+
+std::vector<double> TkatchenkoScheffler::calc_volumes(Frame& frame)
+{
+    if (!std::holds_alternative<RHF*>(reference_))
+        throw std::invalid_argument("TS calc_volumes requires RHF");
+    auto& hf = *std::get<RHF*>(reference_);
+    validate_reference(hf, frame);
+    hf.calc_energy(frame);
+    if (!hf.converged() || !hf.has_result())
+        throw std::runtime_error("Hirshfeld volumes require a converged RHF density");
+    const auto density = hf.determinant().density_total();
+    return internal::TsGrid(hf.integral_view_(), density).volumes();
+}
+
+template <bool forces, class Method>
+auto TkatchenkoScheffler::calculate_(Method& method, Frame& frame)
+{
+    const int n = frame.nlocal();
+    std::vector<std::size_t> index(n);
+    validate_reference(method, frame, index);
     const double reach = molecular_reach(frame);
     NeighborList<> neighbor(reach, 0.);
     FramePairs snapshot(frame, neighbor);

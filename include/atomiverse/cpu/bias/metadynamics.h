@@ -38,6 +38,9 @@ class Metadynamics : public cpu::Bias
     Metadynamics(std::vector<std::unique_ptr<CollectiveVariable>> cvs, double height, std::vector<double> sigma,
                  double temperature, double bias_factor = 10.0, BigInt pace = 10);
     Metadynamics(Metadynamics&&) noexcept;
+    Metadynamics(const Metadynamics&) = delete;
+    Metadynamics& operator=(const Metadynamics&) = delete;
+    Metadynamics& operator=(Metadynamics&&) = delete;
     ~Metadynamics() override;
 
     /// @return Diagnostic name.

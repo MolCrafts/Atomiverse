@@ -12,6 +12,7 @@ from catalog import (
     ElasticVibration,
     Method,
     PolarSpectrum,
+    _methylene,
     cases,
     differenced,
     energy_only,
@@ -20,6 +21,7 @@ from catalog import (
     pw_mp3,
     silicon_pw,
     spherical_hf,
+    uks_lsda,
     ump2,
 )
 from systems import MASS, System, argon_crystal, chain, silicon_cell, water
@@ -35,6 +37,19 @@ def _rhf_svp(system):
 
 def _uhf_svp(system):
     return atv.scf.UHFHessian(spherical_hf(True)).run(system.frame())
+
+
+def _triplet():
+    ref = atv.scf.UHF("STO-3G", 5, 3, max_iter=200)
+    ref.set_init_guess("minao")
+    ref.set_convergence(1e-12, 1e-10)
+    ref.set_diis(8, 1)
+    ref.set_damping(0.0)
+    return ref
+
+
+def _uhf_triplet(system):
+    return atv.scf.UHFHessian(_triplet()).run(system.frame())
 
 
 def _mp2(system):
@@ -187,6 +202,7 @@ class Curvature(Case):
     extra: tuple[str, ...]  # Hessian requirements in addition to those of the force calculation
     error: float  # [eV/Å²]
     mobile: tuple[int, ...] | None = None  # Frame rows, all axes
+    shift_error: float | None = None  # tighter bound for a co-moving grid [eV/Å²]
 
     @property
     def needs(self) -> tuple[str, ...]:
@@ -196,7 +212,10 @@ class Curvature(Case):
         # A shift of the whole system changes no force: the acoustic sum rule.
         n = hessian.shape[0] // 3
         shifts = np.tile(np.eye(3), (n, 1))
-        return abs(hessian @ shifts), self.error * np.sqrt(n), "eV/A^2"
+        bound = self.error * np.sqrt(n)
+        if self.shift_error is not None:
+            bound = min(bound, self.shift_error)
+        return abs(hessian @ shifts), bound, "eV/A^2"
 
 
 _dfpt_forces = replace(method("pw"), system=_silicon_pair, solve=evaluator(partial(_dfpt_pw, _silicon_pair().volume)))
@@ -204,12 +223,31 @@ _dfpt_forces = replace(method("pw"), system=_silicon_pair, solve=evaluator(parti
 
 ROWS = [
     PolarSpectrum(),
+    # The level-3 angular rule gives a ~0.035 eV/Å transverse rotation
+    # residual in triplet O2. Translations carry the entire grid exactly.
+    Curvature(
+        "uks-lsda-hessian",
+        method("uks-lsda-hessian").system,
+        lambda s: atv.scf.Hessian(uks_lsda()).run(s.frame()),
+        method("uks-lsda-hessian"),
+        (),
+        2e-2,
+        shift_error=1e-7,
+    ),
     # Force noise from the XC grid and a 1e-3 Å central difference.
     Curvature("dfpt", _silicon_pair, _dfpt, _dfpt_forces, (), 1e-3),
     Curvature("phonon", _phonon_silicon, _pw_phonon, method("pw"), ("ATV_BUILD_VIB",), 1e-3),
     Curvature("rhf-analytic", water, _rhf, method("rhf"), (), 1e-4),
     Curvature("rhf-svp-analytic", water, _rhf_svp, method("rhf-svp"), (), 1e-4),
     Curvature("uhf-svp-analytic", water, _uhf_svp, method("uhf-svp"), (), 1e-4),
+    Curvature(
+        "uhf-triplet-analytic",
+        _methylene,
+        _uhf_triplet,
+        replace(method("uhf-svp"), name="uhf-triplet", system=_methylene, solve=evaluator(_triplet)),
+        (),
+        1e-4,
+    ),
     Curvature("mp2-analytic", water, _mp2, method("mp2"), (), 1e-4),
     Curvature("ump2-hessian", water, _ump2, method("ump2"), (), 1e-4),
     Curvature("am1-displacements", water, _am1, method("am1"), ("ATV_BUILD_VIB",), 1e-3),

@@ -34,7 +34,7 @@ class DfUccsd
     static constexpr int tile = 12;
     struct Channel
     {
-        int o, v, first_o, first_v;
+        int o = 0, v = 0, first_o = 0, first_v = 0;
         RealMatrix vv;
     };
     std::array<Channel, 2> spin_;

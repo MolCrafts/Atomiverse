@@ -50,8 +50,8 @@ struct FixedReactions
 struct TrialRows
 {
     Frame& frame;
-    int n;
-    const unsigned char* axes;
+    int n = 0;
+    const unsigned char* axes = nullptr;
     const int* fixed = nullptr;
     StorageReal* x = frame.span(kAtom_x);
     StorageReal* y = frame.span(kAtom_y);

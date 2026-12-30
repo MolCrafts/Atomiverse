@@ -103,7 +103,7 @@ ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints, doubl
             }
 
             const double schwarz = std::sqrt(std::max(0.0, max_sq));
-            if (schwarz > thr)
+            if (thr == 0 || schwarz > thr)
             {
                 sbl.pairs.push_back({si, sj, schwarz});
             }

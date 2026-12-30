@@ -27,6 +27,16 @@ TEST(TkatchenkoScheffler, ConstructorRejectsInvalidRksDamping)
     EXPECT_THROW(TkatchenkoScheffler(ks, 0.94, INFINITY), std::invalid_argument);
 }
 
+TEST(TkatchenkoScheffler, CalcVolumesRejectsRksReference)
+{
+    RKS ks(BasisSet::STO3G, ATV::cpu::xc::XCType::PBE);
+    TkatchenkoScheffler ts(ks, 0.94, 20);
+    ATV::cpu::Frame frame(1);
+    frame.span(ATV::kAtom_atomic_number)[0] = 8;
+    EXPECT_THROW(ts.calc_volumes(frame), std::invalid_argument);
+    EXPECT_FALSE(ks.has_result());
+}
+
 TEST(TkatchenkoScheffler, CalcForcesRejectsRksHybridOverride)
 {
     RKS ks(BasisSet::STO3G, ATV::cpu::xc::XCType::PBE);

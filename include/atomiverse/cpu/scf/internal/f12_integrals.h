@@ -51,8 +51,8 @@ class F12Pair
     };
     struct Product
     {
-        double exponent;
-        std::array<double, 3> center;
+        double exponent = 0;
+        std::array<double, 3> center{};
         std::vector<int> start;
         std::vector<Term> terms;
     };

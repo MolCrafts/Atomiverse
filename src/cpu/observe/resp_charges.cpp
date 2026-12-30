@@ -111,8 +111,10 @@ void require_independent(const std::vector<double>& gram, std::size_t dim, const
     {
         const auto offset = static_cast<std::size_t>(exempt[i]) * dim;
         for (std::size_t j = i; j < h; ++j)
+        {
             constrained(j, i) = constrained(i, j) =
                 gram[offset + exempt[j]] + gram[offset + dim - 1] * gram[(dim - 1) * dim + exempt[j]];
+        }
     }
     const auto eigenvalues = xt::linalg::eigvalsh(constrained);
     const double tolerance = (probes + 1) * std::numeric_limits<double>::epsilon() * eigenvalues(h - 1);

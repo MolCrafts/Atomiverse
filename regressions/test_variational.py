@@ -6,7 +6,7 @@ from itertools import pairwise
 
 import atomiverse as atv
 import numpy as np
-from catalog import HARTREE, Case, cases, cpcm_ks_basis, paw_cutoff, uks_selection
+from catalog import HARTREE, Case, cases, cpcm_ks_basis, paw_cutoff, pb_dielectric, uks_selection
 from systems import System, silicon_cell, water
 
 
@@ -78,6 +78,7 @@ ROWS = [
     Ladder("uks-rew", lambda: uks_selection("rew"), ("ATV_BUILD_HF",)),
     Ladder("cutoff", _cutoff, ("ATV_BUILD_PW",)),
     Ladder("paw", paw_cutoff, ("ATV_BUILD_PW",)),
+    Ladder("pb-molecular", pb_dielectric, ("ATV_BUILD_POTENTIALS",)),
 ]
 
 

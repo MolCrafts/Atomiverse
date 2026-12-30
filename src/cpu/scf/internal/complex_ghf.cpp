@@ -576,9 +576,8 @@ struct ComplexGhfCycle
                /*compute_pvp=*/x2c),
           // Budget at most one CDIIS history for reuse across Fock builds.
           // Each pair holds two complex (2n x 2n) matrices for n spatial AOs.
-          jk(pack.view(), sizeof(Cplx) * HermitianDiis::window * 2 * 4 * pack.S.size())
+          jk(pack.view(), sizeof(Cplx) * HermitianDiis::window * 2 * 4 * pack.S.size()), n_elec(pack.n_electrons)
     {
-        n_elec = pack.n_electrons;
         const int nao = pack.n_basis;
         if (n_elec <= 0 || n_elec > 2 * nao)
         {

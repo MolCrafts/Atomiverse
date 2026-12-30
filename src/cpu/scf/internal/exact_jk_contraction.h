@@ -89,7 +89,7 @@ static inline void contract_k_n(int n, int m, const double* p, double* k, const 
 }
 
 bool try_contract_dense_cache(int n, int rank, int ranks, std::span<const double> eri, std::span<const double> bounds,
-                              int mj, int mk, const double* pj, const double* pk, const double* sk,
+                              int mj, int mk, std::span<const double> p, const double* pk, const double* sk,
                               std::vector<std::vector<double>>& js, std::vector<std::vector<double>>& ks);
 
 } // namespace ATV::cpu::scf::internal::exact_jk_detail

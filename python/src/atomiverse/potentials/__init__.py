@@ -26,6 +26,7 @@ GbN = _cpp.GbN
 GbN2 = _cpp.GbN2
 GbObc1 = _cpp.GbObc1
 GbObc2 = _cpp.GbObc2
+PbMolecular = _cpp.PbMolecular
 PbSphere = _cpp.PbSphere
 REBO = _cpp.REBO
 ReaxFFBonds = _cpp.ReaxFFBonds
@@ -46,6 +47,7 @@ __all__ = [
     "GbN2",
     "GbObc1",
     "GbObc2",
+    "PbMolecular",
     "PbSphere",
     "ReaxFFBonds",
     "StillingerWeber",
