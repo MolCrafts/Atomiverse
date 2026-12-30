@@ -434,6 +434,15 @@ ATV_CALL("rks-ts", waters, 28, {
     TkatchenkoScheffler ts(ks, 0.94, 20.);
     return ts.calc_energy(frame).energy_ha;
 });
+ATV_CALL("rks-ts-forces", waters, 2, {
+    frame.box = {};
+    RKS ks(BasisSet::STO3G, XCType::PBE);
+    ks.set_grid(GridLevel::Fine);
+    ks.set_convergence(1e-11, 1e-10);
+    ks.set_max_iter(150);
+    TkatchenkoScheffler ts(ks, 0.94, 20.);
+    return magnitude(ts.calc_forces(frame).forces);
+});
 ATV_CALL("rks-wb97m", waters, 4, { return energy(rks(XCType::WB97M), frame); });
 ATV_CALL("wb97x", waters, 4, {
     RKS ks(BasisSet::Def2SVP, XCType::WB97X);

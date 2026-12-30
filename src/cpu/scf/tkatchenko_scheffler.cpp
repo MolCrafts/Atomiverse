@@ -8,6 +8,7 @@
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 #include "atomiverse/cpu/scf/internal/ts_grid.h"
 #include "atomiverse/cpu/scf/internal/ts_host.h"
+#include "atomiverse/cpu/scf/internal/ts_rks_response.h"
 #include "atomiverse/cpu/scf/nuclear_hessian.h"
 #include "atomiverse/cpu/scf/rks.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -87,10 +88,18 @@ const TkatchenkoScheffler::Correction& TkatchenkoScheffler::correction() const
     return *correction_;
 }
 
-template <class Method>
+template <bool forces, class Method>
 auto TkatchenkoScheffler::calculate_(Method& method, Frame& frame)
 {
-    constexpr bool forces = std::is_same_v<Method, RHF>;
+    if constexpr (std::is_same_v<Method, RKS>)
+    {
+        if (method.xc() != xc::XCType::PBE || method.grid_level() != GridLevel::Fine || method.charge() != 0 ||
+            method.exact_exchange() || method.vv10() || method.coulomb() != Coulomb::Direct ||
+            method.mom() != MomStyle::Off)
+            throw std::invalid_argument("TS requires neutral PBE RKS with conventional Coulomb and the Fine grid");
+    }
+    else if (method.periodic())
+        throw std::invalid_argument("TS requires isolated RHF");
     const int n = frame.nlocal();
     if (n < 1 || frame.nghost() || frame.box.volume() != 0 || method.basis() != BasisSet::STO3G ||
         method.density_fitting() != RI::None || method.x2c() || method.dispersion() || !method.ghost_atoms().empty() ||
@@ -106,7 +115,7 @@ auto TkatchenkoScheffler::calculate_(Method& method, Frame& frame)
             throw std::invalid_argument("Molecular TS requires H, C or O");
         index[a] = it - species.begin();
     }
-    if constexpr (!forces)
+    if constexpr (std::is_same_v<Method, RKS>)
     {
         // H is the only supported species with odd nuclear charge.
         if (std::count(z.data(), z.data() + n, 1) % 2 != 0)
@@ -192,17 +201,24 @@ auto TkatchenkoScheffler::calculate_(Method& method, Frame& frame)
         std::vector<double> lambda(n);
         std::ranges::transform(atoms, lambda.begin(), &Atom::adjoint);
         const auto potential = grid.reverse(lambda, grad);
-        // RHF nuclear skeleton and overlap response as in Hessian<RHF>::run.
-        xt::xtensor<double, 4> rebuilt;
-        if (!pack.ERI.size())
-            rebuilt = pack.eri_working();
-        const auto& eri = pack.ERI.size() ? pack.ERI : rebuilt;
-        const internal::OrbitalHessian oh{det, eri};
-        const IntegralDerivPack derivatives{pack};
-        xt::xtensor<double, 4> df = derivatives.dT + derivatives.dV;
-        accumulate_two_electron_fock_derivative(df, pack, density);
-        internal::CphfPack cphf{det, oh, pack, eri, derivatives.dS, df};
-        grad += cphf.contract_density_response(potential);
+        if constexpr (std::is_same_v<Method, RKS>)
+        {
+            grad += internal::TsRksResponse(det, pack).contract_density_response(frame, method, potential);
+        }
+        else
+        {
+            // RHF nuclear skeleton and overlap response as in Hessian<RHF>::run.
+            xt::xtensor<double, 4> rebuilt;
+            if (!pack.ERI.size())
+                rebuilt = pack.eri_working();
+            const auto& eri = pack.ERI.size() ? pack.ERI : rebuilt;
+            const internal::OrbitalHessian oh{det, eri};
+            const IntegralDerivPack derivatives{pack};
+            xt::xtensor<double, 4> df = derivatives.dT + derivatives.dV;
+            accumulate_two_electron_fock_derivative(df, pack, density);
+            internal::CphfPack cphf{det, oh, pack, eri, derivatives.dS, df};
+            grad += cphf.contract_density_response(potential);
+        }
         ts.total = GradientResult{FromHartreeBohr{}, grad, energy};
         internal::apply_ts_correction(frame, result, ts.total);
     }
@@ -214,25 +230,22 @@ ATV::electronic::EnergyResult TkatchenkoScheffler::calc_energy(Frame& frame)
 {
     if (!std::holds_alternative<RKS*>(reference_))
         throw std::invalid_argument("TS calc_energy requires RKS");
-    correction_.reset();
     auto& ks = *std::get<RKS*>(reference_);
-    if (ks.xc() != xc::XCType::PBE || ks.grid_level() != GridLevel::Fine || ks.charge() != 0 || ks.exact_exchange() ||
-        ks.vv10() || ks.coulomb() != Coulomb::Direct || ks.mom() != MomStyle::Off)
-        throw std::invalid_argument("TS requires neutral PBE RKS with conventional Coulomb and the Fine grid");
+    correction_.reset();
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& f) { return calculate_(ks, f); });
-    return calculate_(ks, frame);
+        return units::evaluate_in(frame, "electronic", [&](Frame& f) { return calculate_<false>(ks, f); });
+    return calculate_<false>(ks, frame);
 }
 
 GradientResult TkatchenkoScheffler::calc_forces(Frame& frame)
 {
-    if (!std::holds_alternative<RHF*>(reference_))
-        throw std::invalid_argument("TS forces require RHF");
-    auto& hf = *std::get<RHF*>(reference_);
-    if (hf.periodic())
-        throw std::invalid_argument("TS requires isolated RHF");
+    if (std::holds_alternative<RKS*>(reference_))
+        correction_.reset();
+    const auto compute = [&](Frame& f) {
+        return std::visit([&](auto* method) { return calculate_<true>(*method, f); }, reference_);
+    };
     if (units::needs_conversion(frame, "electronic"))
-        return units::evaluate_in(frame, "electronic", [&](Frame& f) { return calculate_(hf, f); });
-    return calculate_(hf, frame);
+        return units::evaluate_in(frame, "electronic", compute);
+    return compute(frame);
 }
 } // namespace ATV::cpu::scf
