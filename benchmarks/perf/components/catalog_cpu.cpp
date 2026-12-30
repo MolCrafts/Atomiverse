@@ -95,7 +95,7 @@ constexpr Workload kMixedChains{[](int side) {
                                     }
                                     return frame;
                                 },
-                                36, 200, 1e-5};
+                                36, 600, 1e-5};
 constexpr Workload kSdkLiquid{[](int side) {
                                   auto frame = liquid(side);
                                   auto types = values(frame, kAtom_type);
@@ -190,10 +190,7 @@ ATV_COMPONENT("angle.cosine-squared", kChains, backend::AngleCosineSquared{{5.},
 ATV_COMPONENT("angle.fourier", kChains, backend::AngleFourier{{5.}, {1.}, {0.5}, {0.2}});
 ATV_COMPONENT("dihedral.multi-harmonic", kChains, backend::DihedralMultiHarmonic{{{1., -1., 0.5, 0.2, 0.1}}});
 // atv_perf run --case component.dihedral.quadratic-cpu --threads 1 --repeats 1 (five alternating runs).
-// AMD EPYC 9655, 46,656 atoms at density 0.8, 11,664 mixed torsions, 200 Verlet steps of 1e-5.
-// Best component 0.0455325 s vs LAMMPS 22 Jul 2025 Update 4 Bond 0.147770 s after 200 warm-up steps.
-// At 19e92fa51, one thread, MD.run(frame, 200) 0.124373 s vs run 200 0.216074 s after a five-step warm-up.
-// Warm Evaluate.run(frame) 0.0123700 s vs run 0 0.0155728 s, cutoff 2.5 and skin 0.3.
+// 46,656 atoms at density 0.8, 11,664 mixed torsions, 600 Verlet steps of 1e-5.
 ATV_COMPONENT("dihedral.quadratic", kMixedChains, backend::DihedralQuadratic{{1.75, 0.62}, {0.65, -1.2}});
 ATV_COMPONENT("dihedral.table", kNoGradientChains, tabulated_dihedral());
 

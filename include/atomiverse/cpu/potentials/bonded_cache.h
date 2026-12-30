@@ -105,12 +105,6 @@ struct BondedTupleCache : BondedTuples
         flat.shrink_to_fit();
         rows = 0;
         dropped_at_build = 0;
-        invalidate();
-    }
-
-    /// @brief Forget the old identity before overwriting tuples in reserved storage.
-    void invalidate()
-    {
         built_ = false;
         frame_ = nullptr;
     }

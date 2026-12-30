@@ -2,6 +2,7 @@
 // linear lookup on a uniform grid.
 #include "atomiverse/cpu/potentials/dihedral_table.h"
 #include "internal/dihedral_tuples.h"
+#include "internal/resolve_dihedrals.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -266,8 +267,8 @@ template <bool Spline>
 void DihedralTable::accumulate(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
-    internal::resolve_dihedrals(ctx, cache_, (Spline ? cubic_.size() : grid_.size()) / points_, "DihedralTable",
-                                "supply a table for every zero-based dihedral type");
+    const auto table_count = (Spline ? cubic_.size() : grid_.size()) / points_;
+    internal::resolve_dihedrals(ctx, cache_, table_count, "DihedralTable");
     const int n_tuples = static_cast<int>(cache_.flat.size()) / 5;
     std::atomic<bool> invalid{false};
     const int* __restrict tup = cache_.flat.data();

@@ -4,13 +4,10 @@
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
-#include "local_partner.h"
 
-#include <algorithm>
 #include <limits>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 
 namespace ATV::cpu::internal
 {
@@ -23,58 +20,6 @@ inline void reserve_dihedrals(const BuildContext& ctx, md::BondedTupleCache& cac
     cache.flat.reserve(5 * capacity * width);
     if (auto* arena = ctx.runtime.md.chunk_forces)
         arena->reserve(device::max_team(), ctx.frame.capacity());
-}
-
-// The second atom owns each tuple. Check all ranks before publishing a new identity.
-inline void resolve_dihedrals(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types,
-                              const char* kernel, std::string_view missing_type)
-{
-    const auto& f = ctx.frame;
-    const bool rebuild = cache.stale(ctx);
-    std::string_view issue;
-    if (rebuild)
-    {
-        const auto count = f.span(kAtom_num_dihedral);
-        const auto atom = f.span(kAtom_dihedral_atom);
-        const auto type = f.span(kAtom_dihedral_type);
-        const md::ResolveView rv(ctx);
-        const auto partner = local_partner(ctx, rv);
-        cache.invalidate();
-        cache.flat.clear();
-        cache.dropped_at_build = 0;
-        cache.rows = 0;
-        for (int j = 0; j < rv.n_local(); ++j)
-        {
-            if (count[j] < 0 || count[j] > f.meta.get(kDihedralPerAtom) ||
-                static_cast<std::size_t>(count[j]) > (cache.flat.capacity() - cache.flat.size()) / 5)
-            {
-                issue = "invalid tuple count or topology exceeds setup capacity";
-                continue;
-            }
-            for (int m = 0; m < count[j]; ++m)
-            {
-                const int t = type(j, m);
-                if (t < 0 || static_cast<std::size_t>(t) >= types)
-                {
-                    issue = missing_type;
-                    continue;
-                }
-                const int i = partner(atom(j, 3 * m));
-                const int k = partner(atom(j, 3 * m + 1));
-                const int l = partner(atom(j, 3 * m + 2));
-                if (i < 0 || k < 0 || l < 0)
-                {
-                    ++cache.dropped_at_build;
-                    continue;
-                }
-                cache.flat.insert(cache.flat.end(), {i, j, k, l, t});
-                cache.rows = std::max({cache.rows, i + 1, j + 1, k + 1, l + 1});
-            }
-        }
-    }
-    cache.require_complete(ctx, kernel, issue);
-    if (rebuild)
-        cache.mark_built(ctx);
 }
 
 template <auto Project = dihedral_geom::forces_from_dE_dphi>

@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/potentials/dihedral_quadratic.h"
 #include "atomiverse/cpu/frame/box_simd.h"
 #include "internal/dihedral_tuples.h"
+#include "internal/resolve_dihedrals.h"
 
 #include <algorithm>
 #include <array>
@@ -226,8 +227,7 @@ void DihedralQuadratic::build(const BuildContext& ctx)
 
 void DihedralQuadratic::compute(const LaunchContext& ctx)
 {
-    internal::resolve_dihedrals(ctx, cache_, coefficients_.size(), "DihedralQuadratic",
-                                "supply K and phi0 for every zero-based dihedral type");
+    internal::resolve_dihedrals(ctx, cache_, coefficients_.size(), "DihedralQuadratic");
     auto& frame = ctx.frame;
     const auto x = frame.span(kAtom_x);
     const auto y = frame.span(kAtom_y);
