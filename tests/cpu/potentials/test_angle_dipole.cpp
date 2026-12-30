@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/potentials/angle_dipole.h"
 #include "support/reference.h"
 #include <gtest/gtest.h>
+#include <limits>
 #include <numbers>
 
 namespace
@@ -50,5 +51,71 @@ TEST_F(AngleDipole, LaunchUsesOnlyTheFirstArmForEnergy)
     EXPECT_NEAR(frame.meta.get(kEnergyAngle), pe, 1e-8 * pe);
     EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 0);
     EXPECT_DOUBLE_EQ(frame.span(cpu::kPointTorques[2])[0], 0);
+}
+
+TEST_F(AngleDipole, ConstructorRejectsInvalidTables)
+{
+    constexpr auto inf = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(cpu::AngleDipole({}, {}), std::invalid_argument);
+    EXPECT_THROW(cpu::AngleDipole({1}, {0, 1}), std::invalid_argument);
+    EXPECT_THROW(cpu::AngleDipole({inf}, {0}), std::invalid_argument);
+    EXPECT_THROW(cpu::AngleDipole({1}, {inf}), std::invalid_argument);
+}
+
+TEST_F(AngleDipole, LaunchRejectsMissingPartners)
+{
+    for (int k = 0; k < 2; ++k)
+    {
+        auto& partner = frame.span(kAtom_angle_atom)(1, k);
+        const auto saved = partner;
+        partner = 42;
+        EXPECT_THROW(angle.launch({context, frame, 0, 0, true, true}), std::runtime_error);
+        partner = saved;
+        frame.rebuild_tag_index(0, 3);
+    }
+}
+
+TEST_F(AngleDipole, LaunchRequiresDistinctSites)
+{
+    frame.span(kAtom_angle_atom)(1, 1) = 1;
+    EXPECT_THROW(angle.launch({context, frame, 0, 0, true, true}), std::runtime_error);
+}
+
+TEST_F(AngleDipole, LaunchRejectsBadType)
+{
+    for (int type : {-1, 1})
+    {
+        frame.span(kAtom_angle_type)(1, 0) = type;
+        EXPECT_THROW(angle.launch({context, frame, 0, 0, true, true}), std::runtime_error);
+    }
+}
+
+TEST_F(AngleDipole, LaunchRejectsMalformedCount)
+{
+    frame.span(kAtom_num_angle)[1] = -1;
+    EXPECT_THROW(angle.launch({context, frame, 0, 0, true, true}), std::runtime_error);
+}
+
+TEST_F(AngleDipole, LaunchRechecksActiveMoment)
+{
+    angle.launch({context, frame, 0, 0, false, false});
+    for (auto key : cpu::kPointMoments)
+        frame.span(key)[0] = 0;
+    EXPECT_THROW(angle.launch({context, frame, 0, 0, false, false}), std::runtime_error);
+    frame.span(cpu::kPointMoments[1])[0] = std::numeric_limits<StorageReal>::quiet_NaN();
+    EXPECT_THROW(angle.launch({context, frame, 0, 0, false, false}), std::runtime_error);
+}
+
+TEST_F(AngleDipole, LaunchSkipsVanishingArmsAndCouples)
+{
+    frame.span(kAtom_y)[1] = frame.span(kAtom_y)[0];
+    frame.span(kAtom_z)[1] = frame.span(kAtom_z)[0];
+    frame.span(cpu::kPointMoments[1])[0] = frame.span(cpu::kPointMoments[2])[0] = 0;
+    for (double dx : {0., 1.})
+    {
+        frame.span(kAtom_x)[1] = frame.span(kAtom_x)[0] + dx;
+        angle.launch({context, frame, 0, 0, false, false});
+        EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyAngle), 0.);
+    }
 }
 } // namespace
