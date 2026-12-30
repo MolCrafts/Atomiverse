@@ -867,7 +867,9 @@ void bind_potentials(nb::module_& m)
         m, "DihedralQuadratic",
         "Signed proper torsion K*(phi-phi0)^2. Supply K (energy/rad^2) and phi0 (rad) per zero-based type. "
         "Correct differences strictly outside [-pi, pi] by one turn.")
-        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("phi0"));
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("phi0"))
+        .def_prop_ro("K", &cpu::DihedralQuadratic::K, "Copy of the per-type stiffnesses in run energy/rad².")
+        .def_prop_ro("phi0", &cpu::DihedralQuadratic::phi0, "Copy of the supplied per-type angles in radians.");
     nb::class_<cpu::DihedralTable, cpu::Component>(m, "DihedralTable",
                                                    "Periodic linear or cubic spline tables per type (rad, energy, "
                                                    "energy/rad). "

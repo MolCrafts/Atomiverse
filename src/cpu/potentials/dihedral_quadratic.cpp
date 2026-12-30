@@ -47,6 +47,20 @@ DihedralQuadratic::DihedralQuadratic(const std::vector<double>& K, const std::ve
     }
 }
 
+std::vector<double> DihedralQuadratic::K() const
+{
+    std::vector<double> values(coefficients_.size());
+    std::ranges::transform(coefficients_, values.begin(), &Coefficient::stiffness);
+    return values;
+}
+
+std::vector<double> DihedralQuadratic::phi0() const
+{
+    std::vector<double> values(coefficients_.size());
+    std::ranges::transform(coefficients_, values.begin(), &Coefficient::phi0);
+    return values;
+}
+
 void DihedralQuadratic::build(const BuildContext& ctx)
 {
     internal::reserve_dihedrals(ctx, cache_, "DihedralQuadratic");

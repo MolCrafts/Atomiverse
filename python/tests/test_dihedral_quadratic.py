@@ -219,6 +219,18 @@ def test_run_signed_torsions(driver, xyz, coefficients, energy, force, stress):
     np.testing.assert_array_equal(actual[~(nonzero | cancellation)], 0)
 
 
+@pytest.mark.parametrize("name", ["K", "phi0"])
+def test_coefficients_are_read_only_snapshots(name):
+    tables = {"K": [1.5, 0.0, 2.0], "phi0": [-0.25, 4.0, 1.5]}
+    term = atv.potentials.dihedral.Quadratic(**tables)
+    values = getattr(term, name)
+    assert values == tables[name]
+    values[1] = 42.0
+    assert getattr(term, name) == tables[name]
+    with pytest.raises(AttributeError):
+        setattr(term, name, values)
+
+
 @pytest.mark.parametrize("stiffness, target", [([], []), ([1], []), ([-1], [0]), ([np.inf], [0]), ([0], [np.nan])])
 def test_constructor_rejects_invalid_coefficients(stiffness, target):
     with pytest.raises(ValueError, match="DihedralQuadratic"):

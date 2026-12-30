@@ -32,6 +32,19 @@ struct DihedralQuadratic : testing::Test
     void TearDown() override { term.destroy({ctx, frame}); }
 };
 
+TEST_F(DihedralQuadratic, KReturnsStiffnessesInTypeOrder)
+{
+    const auto& torsion = term;
+    EXPECT_EQ(torsion.K(), (std::vector<double>{1.5, 0}));
+}
+
+TEST_F(DihedralQuadratic, Phi0PreservesUnwrappedTargetsForDisabledTypes)
+{
+    const std::vector<double> targets{-pi / 2, 4 * pi, pi};
+    const cpu::DihedralQuadratic torsion({1.5, 0, 2}, targets);
+    EXPECT_EQ(torsion.phi0(), targets);
+}
+
 TEST_F(DihedralQuadratic, ConstructorRejectsInvalidCoefficients)
 {
     const auto inf = std::numeric_limits<double>::infinity();

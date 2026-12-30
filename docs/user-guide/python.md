@@ -3893,6 +3893,8 @@ Each zero-based dihedral `type_id` selects a finite, nonnegative stiffness
 in run energy units per radian squared and a finite target angle in radians.
 The two arrays must have the same nonzero length. A zero stiffness disables
 the energy and force for that type. All four atoms must still be present.
+The read-only properties `term.K` and `term.phi0` return copies in type
+order, including the original target angle for each disabled type.
 
 The right-handed torsion $\phi$ about the central bond $j\to k$ is zero
 at cis and $+\pi$ at exact trans. Start with $\Delta=\phi-\phi_0$.
@@ -3922,6 +3924,7 @@ torsions.insert("type_id", np.array([0], dtype=np.uint32))
 frame["dihedrals"] = torsions
 
 term = atv.potentials.dihedral.Quadratic(K=[1.5], phi0=[pi / 3])
+assert term.K == [1.5] and term.phi0 == [pi / 3]
 atv.Evaluate(device="cpu", units="lj").set_evaluator(term).run(frame)
 print(frame.meta["energy_dihedral"])  # 1.5 * (pi / 6)**2
 ```
