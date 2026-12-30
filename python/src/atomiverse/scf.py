@@ -200,6 +200,16 @@ Constructors
     and ``energy()`` gives the same solve's total in Hartree. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
+``ComplexGHF(basis, charge=0, tol=1e-10, max_iter=80, x2c=True, residual=None)``
+    Direct complex spinor energy with a contracted all-electron X2C-1e
+    core or a nonrelativistic core with ``x2c=False``. The X2C integral
+    accepts shells through g (l=4). Total energies with g shells have
+    not been validated. Two successive energy changes and the current
+    occupied–virtual Fock norm must meet
+    ``tol`` and ``residual`` (default sqrt(tol)) in Hartree. Read the total
+    from ``calc_energy(frame).energy_ha`` or the ``energy`` property. The Frame
+    holds the energy in its own units. No nuclear forces.
+
 ``RHFHessian(rhf).run(frame, *, return_dipole_derivatives=False)`` and ``UHFHessian(uhf).run(frame)``
     Run a fresh RHF or UHF calculation and solve nuclear CPHF. The owned float64
     Cartesian matrix has shape (3N, 3N) in eV/Å² with atom-major xyz order.

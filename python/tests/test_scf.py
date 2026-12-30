@@ -2029,3 +2029,45 @@ def test_uks_delta_scf_recovers_after_invalid_target():
     assert repeat.delta_e_ev == pytest.approx(first.delta_e_ev, abs=1e-9)
     np.testing.assert_array_equal(snapshot, method.occupations_alpha)
     assert method.occupations_beta.sum() == 5
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestComplexGHF:
+    def test_constructor_read_only_settings(self):
+        method = atv.scf.ComplexGHF("6-31G*", charge=1, tol=1e-12, max_iter=15, x2c=False)
+        assert method.basis == "6-31G*"
+        assert method.charge == 1
+        assert method.tol == 1e-12
+        assert method.residual_tol == 1e-6
+        assert method.max_iter == 15
+        assert not method.x2c
+        with pytest.raises(AttributeError):
+            method.x2c = True
+        with pytest.raises(ValueError, match="residual"):
+            atv.scf.ComplexGHF("STO-3G", residual=0.0)
+
+    def test_calc_energy_requires_unmixed_residual(self):
+        # Neutral HCl, Cartesian 6-31G*, contracted X2C-1e. With a loose
+        # energy threshold both changes pass by step three. Only the
+        # occupied–virtual threshold differs between the two solves.
+        frame = _make_frame([17, 1], [35.45, 1.008], [(0.0, 0.0, 0.0), (0.0, 0.0, 1.275)])
+        loose = atv.scf.ComplexGHF("6-31G*", tol=10.0, max_iter=3, residual=10.0)
+        assert loose.calc_energy(frame).iterations == 3
+        strict = atv.scf.ComplexGHF("6-31G*", tol=10.0, max_iter=3, residual=1e-8)
+        with pytest.raises(RuntimeError, match="did not converge in 3 iterations"):
+            strict.calc_energy(frame)
+
+    def test_calc_energy_publishes_result(self):
+        # PySCF 2.15.1 direct GHF, neutral HCl 1.275 Å, Cartesian 6-31G*,
+        # contracted X2C-1e, hcore guess, conv_tol=1e-11, conv_tol_grad=1e-8.
+        frame = _make_frame([17, 1], [35.45, 1.008], [(0.0, 0.0, 0.0), (0.0, 0.0, 1.275)])
+        method = atv.scf.ComplexGHF("6-31G*", tol=1e-11, max_iter=100, residual=1e-8)
+        assert method.residual_tol == 1e-8
+        result = method.calc_energy(frame)
+        assert isinstance(result, atv.scf.EnergyResult)
+        assert result.converged
+        assert method.iterations == result.iterations > 0
+        assert method.energy == result.energy_ha
+        assert abs(result.energy_ha + 461.51187816282436) < 1e-8
+        assert abs(frame.meta["energy"] / _HARTREE_IN_EV - result.energy_ha) < 1e-10
+        assert "fx" not in frame["atoms"]

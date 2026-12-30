@@ -91,6 +91,7 @@
 ::: ATV::cpu::scf::CCSD::calc_density
 ::: ATV::cpu::scf::CCSDDensityResult
 ::: ATV::cpu::scf::CCSDResult
+::: ATV::cpu::scf::ComplexGHF
 ::: ATV::cpu::scf::Counterpoise
 ::: ATV::cpu::scf::CounterpoiseResult
 ::: ATV::cpu::scf::CCSDTResult
