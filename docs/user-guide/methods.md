@@ -229,6 +229,50 @@ uks.calc_energy(frame);
 Chapters [2](../tutorial/ch02-rhf.md)–[7](../tutorial/ch07-correlation.md)
 cover this arc, from a bare fixed-point loop to hybrid functionals.
 
+### Molecular geometrical counterpoise
+
+Use `atv.scf.GCP` to compute the [geometrical counterpoise correction](https://doi.org/10.1063/1.3700154)
+for basis set superposition error. Select `GCP.Method.HF3c` for the undamped
+[HF/MINIX fit](https://doi.org/10.1002/jcc.23317) or `GCP.Method.PBEh3c` for
+the damped [modified def2-mSVP fit](https://doi.org/10.1063/1.4927476).
+The example evaluates the correction on two carbon atoms 3 Bohr apart.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+atoms = {
+    "atomic_number": np.array([6, 6], dtype=np.uint32),
+    "x": np.array([0.0, 3.0]),
+    "y": np.zeros(2),
+    "z": np.zeros(2),
+}
+frame = molpy.Frame({"atoms": atoms}, meta={"units_style": "electron"}, box=molpy.Box.cube(150))
+term = atv.scf.GCP(atv.scf.GCP.Method.PBEh3c)
+driver = atv.Evaluate(units="electron")
+driver.set_neighbor(atv.neighbor.NeighborList(60.0, 0.3))
+driver.set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+The energy and Cartesian forces use the run's physical units (Hartree and
+Hartree/Bohr here). The neighbor cutoff must cover 60 Bohr in run units
+with positive skin or extra reach. For `metal`, for example, use a 32 Å
+cutoff and 0.3 Å skin. Only the original molecular separations count,
+even across a cell face. No lattice sum or stress is evaluated.
+
+Supply real nuclei with distinct positions. The fit tabulates H through Kr.
+For heavier elements it uses lower homologues, subtracting 18 from Z for
+Rb–Xe, 36 for Cs–La and 50 for Hf–Rn. Ce–Lu and Th–Pu use Sc.
+Fr–Ac and elements above Pu have no valid table index.
+
+Mount the term once alongside an electronic evaluator to add its energy
+and forces. It needs no SCF solution or ghost basis functions and excludes
+dispersion and the HF-3c short-range correction. It covers both intra-
+and intermolecular pairs. For an interaction correction, subtract the
+two isolated fragment energies from the combined energy at fixed geometry.
+
 ### HF-3c molecular energies
 
 [Sure and Grimme's HF-3c](https://doi.org/10.1002/jcc.23317) adds three
@@ -542,8 +586,11 @@ PM3, DFTB0, GFN0 and GFN1.
   [periodic DFTB0 and bands](../tutorial/methods/semiempirical-dftb0.md#periodic-cells-and-bands).
   DFTB2 supports mio-1-1 and
   [3ob-3-1 for molecules and crystals](../tutorial/methods/semiempirical-dftb2.md#periodic-3ob).
-  Choose a neutral closed shell for 3ob and use Γ at 0 K for its periodic
-  energy, charges, analytic forces and cell stress. Use mio for open
+  For [3ob molecular ions](../tutorial/methods/semiempirical-dftb2.md#ionic-3ob),
+  use the cluster boundary and an integer `charge` that leaves an even electron
+  count. Positive values remove electrons. At positive electronic temperature
+  the forces follow the free energy. Periodic 3ob requires a neutral closed
+  shell and Γ at 0 K for energy, charges, analytic forces and cell stress. Use mio for open
   shells or a k mesh. Additional capabilities include two-body D3 dispersion,
   DFTB+U (forces by finite differences, no stress), and
   [TD-DFTB excitation energies and oscillator strengths](../tutorial/methods/semiempirical-td-dftb.md)
@@ -562,7 +609,9 @@ PM3, DFTB0, GFN0 and GFN1.
   damping. Read `method.hydrogen_damping` to check the setting. The
   mixed-set MioSketch calculation accepts only `None`.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
-  analytic forces and an FD Hessian. For an isolated H/C/N/O radical with one
+  analytic forces and an FD Hessian. GFN0 accepts isolated molecules containing H, C, N, O, P and S.
+  See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn0-xtb.md#phosphine-sulfide).
+  For a radical with one
   unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
   [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
   For an isolated closed-shell H/C/N/O
@@ -572,11 +621,16 @@ PM3, DFTB0, GFN0 and GFN1.
   redistribution between shells uses a fraction `1 - (1 - mix_beta)²`.
   The stopping test still uses the largest unmixed shell residual.
   Pair `cuda::semiempirical::GFN1` with `cuda::Evaluate` for a device-resident SCC loop.
-  Read free energy from the Frame and internal energy
-  in eV from `last_internal_energy()`. See the [thermal example](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature).
+  Read free energy from the Frame and internal energy from `last_internal_energy()`
+  in the same units. For the [GFN1 orbital spectrum](../tutorial/methods/semiempirical-gfn1-xtb.md#open-shells),
+  call `last_orbital_energies()` and `last_homo_lumo_gap()` after evaluation.
+  Both use eV even when the Frame uses another energy unit.
   GFN2 also accepts fluorine in isolated, closed-shell molecules with
   integer occupations. See the [hydrogen fluoride example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
-  for energy, charges and signed forces in input order.
+  for energy, charges and signed forces in input order. For isolated molecules, apply a
+  [static electric field](../tutorial/methods/semiempirical-gfn2-xtb.md#static-electric-field)
+  with `method.set_electric_field((0.001, 0.0, 0.0))` in atomic units.
+  The origin is the input coordinate origin. Pass `(0, 0, 0)` to remove the field.
   For a neutral three-dimensional periodic cell, select
   `boundary=atv.semiempirical.DftbBoundary.lattice` and call
   `method.calc_stress(frame)`. See the [triclinic example](../tutorial/methods/semiempirical-gfn2-xtb.md#periodic-stress).
@@ -759,6 +813,82 @@ stationary point requires further refinement.
 `BondHarmonic` and the device evaluators of a CUDA build that support graph
 capture. Python functions require the CPU class. The product of image and
 particle counts must fit within 715827882 entries on CUDA.
+
+## Growing a string from both ends
+
+Use `atv.path.GrowingString` when you know a useful distance between new
+images but want the path to determine the image count. This example needs
+`ATV_BUILD_PATH`. In metal units the potential is
+$V=(x^2-1)^2+(y^2+z^2)/2$. Any continuous path between the minima must
+cross $x=0$, where $V$ is at least 1 eV. The straight string passes through
+the origin and reaches exactly that barrier.
+
+```python
+import molpy
+import numpy as np
+
+import atomiverse as atv
+
+
+def endpoint(x):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    atoms = molpy.Block()
+    atoms.insert("x", np.array([x], dtype=float))
+    for key in ("y", "z"):
+        atoms.insert(key, np.zeros(1))
+    frame["atoms"] = atoms
+    return frame
+
+
+def well(frame):
+    atoms = frame["atoms"]
+    x, y, z = (np.asarray(atoms[k]) for k in "xyz")
+    frame.meta["energy"] = float(np.sum((x**2 - 1) ** 2 + (y**2 + z**2) / 2))
+    atoms["fx"], atoms["fy"], atoms["fz"] = 4 * x * (1 - x**2), -y, -z
+
+
+band = atv.path.GrowingString(spacing=0.3, step=0.01, max_iter=100, f_tol=1e-9)
+band.set_evaluator(well)
+sweeps = band.run(endpoint(-1), endpoint(1))
+if not band.joined or not band.converged:
+    raise RuntimeError("Increase the sweep budget or inspect the images")
+print(sweeps, band.n_images, band.max_energy() - band.energy(0))  # 4, 9, 1 eV
+```
+
+This Cartesian variant of the double-ended growing string (Peters, Heyden,
+Bell and Chakraborty, *J. Chem. Phys.* **120**, 7877, 2004) works on mobile
+coordinates. Supply distinct endpoints in the same continuous Cartesian
+coordinate system and row order. To lock whole atoms, give both Frames
+the same int32 `atoms.fixed` flags and bit-identical locked positions.
+For pair interactions, register a neighbor list with `set_neighbor`.
+
+Let $h$ be `spacing`, $L,R$ the current tips, $d=\|R-L\|$ and $t=(R-L)/d$.
+While $d>2h$, each sweep inserts $L+ht$ and $R-ht$ using the same tips.
+Only the new images relax, once each. For normal force
+$P=F-t(t\cdot F)$, the displacement is
+$P\min(\mathrm{step},h/(2\|P\|))$ or zero when $P=0$.
+Together the two relaxations can restore at most $h$ of the $2h$ closed
+by insertion. Earlier images stay frozen during growth.
+
+The next sweep joins the chains with one midpoint and redistributes
+the images at equal arc intervals along the polyline. As in the simplified
+string method (E, Ren and Vanden-Eijnden, *J. Chem. Phys.* **126**, 164103,
+2007), all interior images then use the same snapshot. Each tangent follows
+the chord between neighboring images. A step along the normal force is
+limited to a quarter of the chord length. A zero chord retains the whole
+mobile force without that limit. Each update redistributes and reevaluates
+the string. The growth distance need not equal the final chord lengths.
+For $M$ images of $N$ atoms the band uses $O(MN)$ storage. Each joined
+force check costs $M$ evaluations plus $O(MN)$ work for the geometry.
+
+`max_iter` counts paired insertions and joined sweeps. The first joined
+sweep checks the redistributed band and takes one step if needed.
+Convergence requires every interior normal force norm strictly below
+`f_tol` on the returned images. Zero disables early convergence. If the
+budget expires during growth, `joined` and `converged` are both false.
+The images then describe two evaluated chains in path order, with a gap
+between their tips. Their maximum energy can miss the barrier.
 
 ## Finding a barrier with climbing-image NEB
 

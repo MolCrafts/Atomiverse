@@ -21,7 +21,8 @@ def baseline():
     @cache
     def evaluate(method: Method) -> State:
         state = method(method.system(), FORCE)
-        state.forces.setflags(write=False)
+        if state.forces is not None:
+            state.forces.setflags(write=False)
         return state
 
     return evaluate

@@ -26,7 +26,7 @@ class BeckeGrid
     BeckeGrid(const native::Atom* atoms, int natm, GridLevel level);
 
     // Untranslated, unpartitioned quadrature indexed by atomic number.
-    using AtomicTemplates = std::array<std::vector<GridPoint>, 87>;
+    using AtomicTemplates = std::array<std::vector<GridPoint>, 104>;
     [[nodiscard]] AtomicTemplates atomic_templates(int n_radial = 50, int n_angular = 110) const;
 
     // Includes every signed/zero point in parent/radial/Lebedev order.
