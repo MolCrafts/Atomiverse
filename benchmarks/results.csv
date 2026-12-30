@@ -82,7 +82,7 @@ minimize.internal-coordinates,cpu,24 sites,1,,,OpenMM,,1.65,,2026-12-28
 multiscale.qeq,cpu,,,,,LAMMPS,,1.88,,2026-12-28
 multiscale.qeq,cuda,,,,,LAMMPS,,18.53,,2026-12-28
 multiscale.qmmm-mechanical,cpu,"32,768 MM atoms",,,,OpenMM,,1.06,,2026-12-27
-pw.blyp-occupation-stress,cpu,"64 Si, sheared diamond, Gamma BLYP, GTH-PBE-q4, 12/48 Ry, 50^3 grid, 160 bands, Gaussian 0.02 Ry, tol 1e-8",1,AMD EPYC 9655 96-Core Processor,7.54377,Quantum ESPRESSO 7.6,7.64826,1.01,f4e007915,2026-12-30
+pw.blyp-occupation-stress,cpu,"64 Si, sheared diamond, Gamma BLYP, GTH-PBE-q4, 12/48 Ry, 50^3 grid, 160 bands, Gaussian 0.02 Ry, tol 1e-8",1,AMD EPYC 9655 96-Core Processor,7.07924,Quantum ESPRESSO 7.6,7.39859,1.05,cc6da0639,2026-12-30
 pw.blyp-stress,cpu,,,,,Quantum ESPRESSO,,2.85,,2026-12-28
 pw.d2,cpu,,,,,Quantum ESPRESSO,,1.27,,2026-12-27
 pw.empty-minority-bands,cpu,36 H atoms,,,,Quantum ESPRESSO,,10.02,,2026-12-28
