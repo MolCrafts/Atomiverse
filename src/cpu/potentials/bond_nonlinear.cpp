@@ -3,7 +3,9 @@
 
 #include <atomic>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 
 namespace ATV::cpu
@@ -75,24 +77,50 @@ void BondNonlinear::compute(const LaunchContext& ctx)
         cache_.mark_built(ctx);
     const bool gradient = ctx.forces_requested || ctx.stress_requested;
     std::atomic<bool> invalid{false};
-    internal::radial_bonds(ctx, cache_, epsilon_.size(), "BondNonlinear", [&](int type, double rsq) {
-        const double r = std::sqrt(rsq);
-        const double s = r - r0_[type];
-        if (s == 0 && r > 0) // Even a representable λ² can have an overflowing reciprocal.
-            return std::pair{0., 0.};
+    internal::radial_bonds(ctx, cache_, epsilon_.size(), "BondNonlinear", [&](auto type, auto rsq) {
+        using T = decltype(rsq);
+        auto coefficient = [&](const std::vector<double>& table) {
+            if constexpr (std::is_same_v<T, double>)
+                return table[type];
+            else
+                return T::gather(table.data(), type);
+        };
+        const T r = xsimd::sqrt(rsq);
+        const T s = r - coefficient(r0_);
+        const T limit = coefficient(lambda_);
         // Factoring q keeps an exact pole at s = ±λ even with fused arithmetic.
-        const double q = (lambda_[type] - s) * (lambda_[type] + s);
-        if (r > 0 && q != 0 && std::isfinite(q))
+        const T q = (limit - s) * (limit + s);
+        auto evaluate = [&] {
+            const T inv = 1. / q;
+            const T p = coefficient(epsilon_) * s * inv;
+            const T g = gradient ? -2. * p * (coefficient(lambda_sq_) * inv) / r : T(0.);
+            return std::pair{p * s, g};
+        };
+        if constexpr (std::is_same_v<T, double>)
         {
-            const double inv = 1 / q;
-            const double p = epsilon_[type] * s * inv;
-            const double energy = p * s;
-            const double g = gradient ? -2 * p * (lambda_sq_[type] * inv) / r : 0;
-            if (std::isfinite(energy) && std::isfinite(g))
-                return std::pair{energy, g};
+            if (s == 0 && r > 0) // Even a representable λ² can have an overflowing reciprocal.
+                return std::pair{0., 0.};
+            if (r > 0 && q != 0 && std::isfinite(q))
+            {
+                const auto result = evaluate();
+                if (std::isfinite(result.first) && std::isfinite(result.second))
+                    return result;
+            }
+            invalid.store(true, std::memory_order_relaxed);
+            return std::pair{0., 0.};
         }
-        invalid.store(true, std::memory_order_relaxed);
-        return std::pair{0., 0.};
+        else
+        {
+            // Retry exceptional lanes in scalar order before writing any force.
+            std::optional<std::pair<T, T>> result;
+            if (xsimd::all((r > 0.) & (q != 0.) & xsimd::isfinite(q)))
+            {
+                const auto values = evaluate();
+                if (xsimd::all(xsimd::isfinite(values.first) & xsimd::isfinite(values.second)))
+                    result = values;
+            }
+            return result;
+        }
     });
     // Even ranks with no local bonds participate after the force team joins.
     int bad = static_cast<int>(invalid.load(std::memory_order_relaxed));
