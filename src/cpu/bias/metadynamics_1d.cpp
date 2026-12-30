@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
@@ -40,11 +41,10 @@ const char* kind(std::size_t count)
     }
 }
 
-std::vector<TagInt> history_tags(const CollectiveVariable& cv)
+std::span<const TagInt> history_tags(const CollectiveVariable& cv)
 {
-    std::vector<TagInt> tags;
-    if (!internal::BuiltinCV::visit(cv,
-                                    [&tags](const auto& ids, auto) { tags.assign(std::begin(ids), std::end(ids)); }))
+    std::span<const TagInt> tags;
+    if (!internal::BuiltinCV::visit(cv, [&tags](const auto& ids, auto) { tags = ids; }))
         throw std::invalid_argument("Metadynamics1D: history requires a built-in distance, angle or dihedral");
     return tags;
 }
@@ -99,18 +99,28 @@ MetadynamicsHistory1D Metadynamics1D::history() const
 {
     if (!built_)
         throw std::logic_error("Metadynamics1D: run MD before exporting history");
-    auto tags = history_tags(*cv_);
-    const auto* cv_kind = kind(tags.size());
-    return {centers_, heights_, sigma_,          h0_,          temperature_, gamma_, pace_,
-            step_,    cv_kind,  std::move(tags), units_style_, reference_};
+    const auto tags = history_tags(*cv_);
+    return {centers_,
+            heights_,
+            sigma_,
+            h0_,
+            temperature_,
+            gamma_,
+            pace_,
+            step_,
+            kind(tags.size()),
+            {tags.begin(), tags.end()},
+            units_style_,
+            reference_};
 }
 
 void Metadynamics1D::set_history(const MetadynamicsHistory1D& history)
 {
     if (built_ || restart_pending_)
         throw std::logic_error("Metadynamics1D: set history once on a fresh bias");
-    if (history.tags() != history_tags(*cv_) || history.height() != h0_ || history.sigma() != sigma_ ||
-        history.temperature() != temperature_ || history.bias_factor() != gamma_ || history.pace() != pace_)
+    if (!std::ranges::equal(history.tags(), history_tags(*cv_)) || history.height() != h0_ ||
+        history.sigma() != sigma_ || history.temperature() != temperature_ || history.bias_factor() != gamma_ ||
+        history.pace() != pace_)
         throw std::invalid_argument("Metadynamics1D: history CV or bias parameters differ");
     centers_.reserve(history.centers().size());
     heights_.reserve(history.heights().size());
