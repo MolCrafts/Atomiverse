@@ -11,9 +11,11 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-// atv_perf run --case semiempirical.gfn2-field-cpu --size 320 --threads 1
+// atv_perf run --case semiempirical.gfn2-field-cpu --size 448 --threads 1
 // Distorted waters on a 4 Å grid, F = (0.001, 0, 0) a.u. Compare with
 // tblite 0.8.0 GFN2-xTB singlepoint, 0 K, accuracy 0.0005, max-iter 250.
+// AMD EPYC 9655, one thread, best of five alternating calls after warm-up
+// on 448 waters (1344 atoms). Atomiverse 31.0326 s, tblite 39.9361 s.
 ATV_PERF_CASE(s, {"semiempirical.gfn2-field-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
@@ -22,7 +24,7 @@ ATV_PERF_CASE(s, {"semiempirical.gfn2-field-cpu",
                   0.03,
                   1e-5})
 {
-    auto frame = nddo_water::water_cluster(s.size(320));
+    auto frame = nddo_water::water_cluster(s.size(448));
     const BigInt calls = s.steps(1);
     cpu::semiempirical::GFN2 method;
     method.set_external_field({0.001, 0, 0});
