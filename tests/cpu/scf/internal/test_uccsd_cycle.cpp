@@ -54,6 +54,29 @@ TEST_F(UccsdCycle, UpdateCountsOneMixedDoubleAndTwoSingles)
     EXPECT_DOUBLE_EQ(cycle.residual(), 13.);
 }
 
+TEST_F(UccsdCycle, UpdateContractsOneHolePairAgainstFourParticlePairs)
+{
+    RealMatrix orbitals = xt::eye<double>(3);
+    SlaterDeterminant two{orbitals, {-1., 1., 1.}, {1., 0., 0.}, 1, orbitals, {-1., 1., 1.}, {1., 0., 0.}, 1};
+    ints.Hcore = {{-1., 0., 0.}, {0., 1., 0.}, {0., 0., 1.}};
+    ints.ERI = xt::zeros<double>({3, 3, 3, 3});
+    for (int p = 0; p < 2; ++p)
+    {
+        for (int r = 0; r < 2; ++r)
+            ints.ERI(p, 1 - p, r, 1 - r) = 0.5;
+    }
+    internal::UccsdCycle cycle(ints.view(), two, 0., 0);
+    cycle.update();
+    // Gauss and Stanton, JCP 103, 3561 (1995), Table III. Bare hole
+    // and particle ladders vanish. Only tau(0,1;0,2) = -1/6 survives,
+    // so the sum of their quadratic terms is (-1/6)^2 * 1/2.
+    ASSERT_EQ(cycle.ladder.size(), 8u);
+    EXPECT_DOUBLE_EQ(cycle.ladder[4], 1. / 72.);
+    EXPECT_DOUBLE_EQ(cycle.ladder[5], 0.);
+    EXPECT_DOUBLE_EQ(cycle.ladder[6], 0.);
+    EXPECT_DOUBLE_EQ(cycle.ladder[7], 0.);
+}
+
 TEST_F(UccsdCycle, EnergyCountsCoulombOnceWithExchangeSigns)
 {
     for (int p = 0; p < 2; ++p)

@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/correlation_controls.h"
 #include <array>
+#include <utility>
 
 namespace ATV::cpu::scf::internal
 {
@@ -28,7 +29,17 @@ struct UccsdCycle
 
     std::vector<Excitation> excitations;
     xt::xtensor<double, 2> Fvv, Foo, Fme;
-    xt::xtensor<double, 4> tau, tau_h, Wmnij, Wabef, ladder, left, right, ring, interaction;
+    xt::xtensor<double, 4> tau_h, left, right, ring, interaction;
+
+    // Independent occupied and virtual pairs in the order of the doubles.
+    struct Ladder
+    {
+        std::vector<std::pair<int, int>> holes, particles;
+        std::size_t offset;
+        xt::xtensor<double, 2> integrals, tau, Wmnij, Wabef;
+    };
+    std::array<Ladder, 3> ladders{}; // alpha-alpha, beta-beta, alpha-beta
+    std::vector<double> ladder;
     static constexpr int depth = AmplitudeIteration::max_diis_history;
     int history; ///< Vectors in the extrapolation, 1 without DIIS.
     int count = 0;

@@ -120,7 +120,8 @@ void build_fock(const SpinOrbitalIntegrals& g, const xt::xtensor<double, 2>& ha,
 }
 
 /// @brief Every independent single and double that conserves the spin, with its denominator.
-std::vector<UccsdCycle::Excitation> spin_conserving_excitations(const CCSDSolution& s)
+std::vector<UccsdCycle::Excitation> spin_conserving_excitations(const CCSDSolution& s,
+                                                                std::array<UccsdCycle::Ladder, 3>& ladders)
 {
     const int no = s.no;
     const int na = s.n_alpha;
@@ -134,37 +135,46 @@ std::vector<UccsdCycle::Excitation> spin_conserving_excitations(const CCSDSoluti
             throw std::invalid_argument("UCCSD: invalid spin-conserving denominator");
         return d;
     };
-    for (int spin = 0; spin < 2; ++spin)
+    const int occ[] = {0, na, na + nb};
+    const int vir[] = {0, nva, nva + nvb};
+    for (int sector = 0; sector < 3; ++sector)
     {
-        int oi = spin ? na : 0;
-        int oe = spin ? na + nb : na;
-        int vi = spin ? nva : 0;
-        int ve = spin ? nva + nvb : nva;
-        for (int i = oi; i < oe; ++i)
+        const int first = sector == 2 ? 0 : sector;
+        const int second = sector == 2 ? 1 : sector;
+        if (first == second)
         {
-            for (int a = vi; a < ve; ++a)
-                list.push_back({i, -1, a, -1, gap(i, a)});
-        }
-        for (int i = oi; i < oe; ++i)
-        {
-            for (int j = oi; j < i; ++j)
+            for (int i = occ[first]; i < occ[first + 1]; ++i)
             {
-                for (int a = vi; a < ve; ++a)
-                {
-                    for (int b = vi; b < a; ++b)
-                        list.push_back({i, j, a, b, gap(i, a) + gap(j, b)});
-                }
+                for (int a = vir[first]; a < vir[first + 1]; ++a)
+                    list.push_back({i, -1, a, -1, gap(i, a)});
             }
         }
-    }
-    for (int i = 0; i < na; ++i)
-    {
-        for (int j = na; j < na + nb; ++j)
-        {
-            for (int a = 0; a < nva; ++a)
+        auto& block = ladders[sector];
+        auto pairs = [&](auto& indices, const int* starts) {
+            for (int i = starts[first]; i < starts[first + 1]; ++i)
             {
-                for (int b = nva; b < nva + nvb; ++b)
-                    list.push_back({i, j, a, b, gap(i, a) + gap(j, b)});
+                const int end = first == second ? i : starts[second + 1];
+                for (int j = starts[second]; j < end; ++j)
+                    indices.emplace_back(i, j);
+            }
+        };
+        pairs(block.holes, occ);
+        pairs(block.particles, vir);
+        block.offset = list.size();
+        const auto o = block.holes.size();
+        const auto v = block.particles.size();
+        if (o == 0 || v == 0)
+            continue;
+        block.Wmnij.resize({o, o});
+        block.Wabef.resize({v, v});
+        block.tau.resize({o, v});
+        block.integrals.resize({o, v});
+        for (const auto& [i, j] : block.holes)
+        {
+            for (const auto& [a, b] : block.particles)
+            {
+                block.integrals.data()[list.size() - block.offset] = s.oovv(i, j, a, b);
+                list.push_back({i, j, a, b, gap(i, a) + gap(j, b)});
             }
         }
     }
@@ -247,7 +257,7 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     const auto ha = mo_hcore(ints.Hcore, Ca, n_mo);
     const auto hb = mo_hcore(ints.Hcore, Cb, n_mo);
     build_fock(g, ha, hb, solution);
-    excitations = spin_conserving_excitations(solution);
+    excitations = spin_conserving_excitations(solution, ladders);
     for (int k = 0; k < history; ++k)
     {
         amplitudes[k].resize(excitations.size());
@@ -258,10 +268,8 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     Fvv.resize(solution.fvv.shape());
     Foo.resize(solution.foo.shape());
     Fme.resize(solution.fov.shape());
-    for (auto* block : {&tau, &tau_h, &ladder})
-        block->resize(solution.t2.shape());
-    Wmnij.resize(solution.oooo.shape());
-    Wabef.resize(solution.vvvv.shape());
+    tau_h.resize(solution.t2.shape());
+    ladder.resize(excitations.size());
     for (auto* block : {&left, &right, &ring, &interaction})
         block->resize(solution.ovov.shape());
     for (int m = 0; m < no; ++m)
@@ -317,7 +325,6 @@ void UccsdCycle::update()
                 for (int b = 0; b < nv; ++b)
                 {
                     double v = t1(i, a) * t1(j, b) - t1(i, b) * t1(j, a);
-                    tau(i, j, a, b) = t2(i, j, a, b) + v;
                     tau_h(i, j, a, b) = t2(i, j, a, b) + 0.5 * v;
                 }
             }
@@ -391,49 +398,66 @@ void UccsdCycle::update()
 
     // ── W intermediates ──────────────────────────────────────────
 
-    for (int m = 0; m < no; ++m)
+    // Both ladders conserve pair spin. Summing one orientation cancels
+    // each 1/2 from a contracted antisymmetric pair. For O hole and V
+    // particle pairs this costs O(OV(O+V)) for the matrix products.
+    for (auto& block : ladders)
     {
-        for (int n = 0; n < no; ++n)
+        const int o = static_cast<int>(block.holes.size());
+        const int v = static_cast<int>(block.particles.size());
+        if (o == 0 || v == 0)
+            continue;
+        auto& tau = block.tau;
+        auto& Wmnij = block.Wmnij;
+        auto& Wabef = block.Wabef;
+        for (int x = 0; x < o; ++x)
         {
-            for (int i = 0; i < no; ++i)
+            const auto [m, n] = block.holes[x];
+            for (int y = 0; y < v; ++y)
             {
-                for (int j = 0; j < no; ++j)
+                const auto [a, b] = block.particles[y];
+                tau(x, y) = t2(m, n, a, b) + (t1(m, a) * t1(n, b) - t1(m, b) * t1(n, a));
+            }
+            for (int y = 0; y < o; ++y)
+            {
+                const auto [i, j] = block.holes[y];
+                double s = oooo(m, n, i, j);
+                for (int e = 0; e < nv; ++e)
                 {
-                    double s = oooo(m, n, i, j);
-                    for (int e = 0; e < nv; ++e)
-                    {
-                        s += t1(j, e) * ooov(m, n, i, e);
-                        s -= t1(i, e) * ooov(m, n, j, e);
-                    }
-                    Wmnij(m, n, i, j) = s;
+                    s += t1(j, e) * ooov(m, n, i, e);
+                    s -= t1(i, e) * ooov(m, n, j, e);
                 }
+                Wmnij(x, y) = s;
             }
         }
-    }
+        for (int x = 0; x < v; ++x)
+        {
+            const auto [a, b] = block.particles[x];
+            for (int y = 0; y < v; ++y)
+            {
+                const auto [e, f] = block.particles[y];
+                double s = vvvv(a, b, e, f);
+                for (int m = 0; m < no; ++m)
+                {
+                    s -= t1(m, b) * ovvv(m, a, f, e);
+                    s += t1(m, a) * ovvv(m, b, f, e);
+                }
+                Wabef(x, y) = s;
+            }
+        }
 
-    for (int a = 0; a < nv; ++a)
-    {
-        for (int b = 0; b < nv; ++b)
-        {
-            for (int e = 0; e < nv; ++e)
-            {
-                for (int f = 0; f < nv; ++f)
-                {
-                    double s = vvvv(a, b, e, f);
-                    // tmp = einsum('mb,mafe->bafe', t1, ovvv)
-                    // W = vvvv - tmp + tmp.transpose(1,0,2,3)
-                    double tmp_baef = 0.0;
-                    double tmp_abef = 0.0;
-                    for (int m = 0; m < no; ++m)
-                    {
-                        tmp_baef += t1(m, b) * ovvv(m, a, f, e);
-                        tmp_abef += t1(m, a) * ovvv(m, b, f, e);
-                    }
-                    s += -tmp_baef + tmp_abef;
-                    Wabef(a, b, e, f) = s;
-                }
-            }
-        }
+        // Each ladder contributes half of tau * <oo||vv>^T * tau.
+        // Add it once through the smaller square intermediate.
+        const auto* g = block.integrals.data();
+        if (o < v)
+            cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, o, o, v, 1., g, v, tau.data(), v, 1., Wmnij.data(), o);
+        else
+            cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, v, v, o, 1., tau.data(), v, g, v, 1., Wabef.data(), v);
+        auto* result = ladder.data() + block.offset;
+        cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, o, v, o, 1., Wmnij.data(), o, tau.data(), v, 0., result,
+                    v);
+        cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, o, v, v, 1., tau.data(), v, Wabef.data(), v, 1., result,
+                    v);
     }
 
     // Wmbej: eris_ovvo(m,b,e,j) = -ovov(m,b,j,e)
@@ -458,18 +482,7 @@ void UccsdCycle::update()
             }
         }
     }
-    const int oo = no * no;
-    const int vv = nv * nv;
     const int ov = no * nv;
-    // Call BLAS directly: the generic cxxblas path decomposes GEMM into GEMVs.
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, oo, vv, 0.25, oovv.data(), vv, tau.data(), vv, 1.,
-                Wmnij.data(), oo);
-    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, vv, vv, oo, 0.25, tau.data(), vv, oovv.data(), vv, 1.,
-                Wabef.data(), vv);
-    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, oo, vv, oo, 0.5, Wmnij.data(), oo, tau.data(), vv, 0.,
-                ladder.data(), vv);
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, vv, vv, 0.5, tau.data(), vv, Wabef.data(), vv, 1.,
-                ladder.data(), vv);
     // W[me,jb] -= <mn||ef> (t2[jn,fb]/2 + t1[jf] t1[nb]).
     for (int j = 0; j < no; ++j)
     {
@@ -559,7 +572,7 @@ void UccsdCycle::update()
         }
         else
         {
-            s = oovv(i, j, a, b) + ladder(i, j, a, b);
+            s = oovv(i, j, a, b) + ladder[k];
             // P(ab) Σ_e t2_ijae Ftmp_be
             for (int e = 0; e < nv; ++e)
             {
