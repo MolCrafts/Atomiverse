@@ -1,10 +1,9 @@
 /// @brief Contract spin-AO densities before transforming the two-index result.
 /// For U mapping j-spinors to spin AOs, multilinearity gives U† G[U P U†] U.
-/// Each small-component pair carries Pauli matrices. This avoids any
+/// Each differentiated pair carries Pauli matrices. This avoids any
 /// four-index spin transformation or complex ERI tensor.
 #include "atomiverse/cpu/scf/internal/dhf_jk.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
-#include "atomiverse/cpu/scf/internal/dhf_gradient.h"
 #include "atomiverse/cpu/scf/internal/x2c.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "dhf_gaunt.h"
@@ -45,15 +44,6 @@ struct GradientPair
 
 } // namespace
 
-// Each shift changes the primitive weights and angular momentum. Prepare
-// its Gaussian products once for all kets, using its own Coulomb norm
-// for the same roundoff screening as the undifferentiated pair.
-struct DhfJK::Bra
-{
-    ShellBlockPair pair;
-    std::vector<RysPair> shifts;
-};
-
 DhfJK::~DhfJK() = default;
 
 void DhfJK::large_pair()
@@ -93,11 +83,9 @@ void DhfJK::large_pair()
     }
 }
 
-DhfJK::DhfJK(const IntegralView& ints, Matrix u, Interaction interaction, std::size_t cache_bytes)
+DhfJK::DhfJK(const IntegralView& ints, Matrix u, bool with_ssss, bool gaunt, std::size_t cache_bytes)
     : u_(std::move(u)), pairs_(ints, 0.)
 {
-    if (interaction == Interaction::FullCoulomb)
-        small_ = std::make_unique<DhfSmall>(ints);
     ll_.prepare(ints);
     ll_.reserve_contraction(coulomb_.size(), exchange_.size());
     const auto m = u_.shape(1);
@@ -110,8 +98,6 @@ DhfJK::DhfJK(const IntegralView& ints, Matrix u, Interaction interaction, std::s
         j.resize({n, n});
     for (auto* block : {&work_, &pll_, &ss_, &sl_, &jl_, &kl_, &js_, &jc_, &ks_})
         block->resize({m, m});
-    if (small_)
-        ks_small_.resize({m, m});
     jl_.fill(0.);
     result_.first.resize({2 * m, 2 * m});
     result_.second.resize({2 * m, 2 * m});
@@ -159,22 +145,21 @@ DhfJK::DhfJK(const IntegralView& ints, Matrix u, Interaction interaction, std::s
                 add_shift(a.lowered, b.lowered);
             // Three dot products plus six cross products.
             bra.pair.schwarz *= 9 * scale;
-            // Keep primitive products only for rows outside the integral cache.
-            if (bytes >= cache_bytes)
-            {
-                bra_.push_back(std::move(bra));
-            }
-            else
+            if (bytes < cache_bytes)
             {
                 auto& row = cache_.emplace_back();
                 mixed_row(bra, row);
                 bytes += row.capacity() * sizeof(Mixed);
+                if (!with_ssss)
+                    continue;
             }
+            // Pure small-component quartets need both pairs, even for cached mixed rows.
+            bra_.push_back(std::move(bra));
         }
     }
-    if (interaction == Interaction::SSLLGaunt)
+    if (gaunt)
         gaunt_ = std::make_unique<Gaunt>(*this, cache_bytes - std::min(cache_bytes, bytes));
-    if (bra_.empty())
+    if (with_ssss ? cache_.size() == bra_.size() : bra_.empty())
     {
         ket_.reset();
     }
@@ -185,6 +170,20 @@ DhfJK::DhfJK(const IntegralView& ints, Matrix u, Interaction interaction, std::s
         for (const auto& ket : pairs_.pairs)
             ket_width += static_cast<std::size_t>(pairs_.blocks[ket.si].n_cart) * pairs_.blocks[ket.sj].n_cart;
         scratch_.reserve(static_cast<std::size_t>(n_cart_of(1)) * n_cart_of(1) * ket_width);
+    }
+    if (with_ssss)
+    {
+        kss_.resize({m, m});
+        // Pure small-component rows have a separate cache of the same size.
+        bytes = 0;
+        for (std::size_t i = 0; i < bra_.size() && bytes < cache_bytes; ++i)
+        {
+            auto& row = small_cache_.emplace_back();
+            small_row(i, row);
+            bytes += row.capacity() * sizeof(Small);
+        }
+        if (small_cache_.size() < bra_.size())
+            small_scratch_.reserve(81 * bra_.size());
     }
 }
 
@@ -265,8 +264,6 @@ const std::pair<Matrix, Matrix>& DhfJK::compute(const Matrix& density)
     js_.fill(0.);
     jc_.fill(0.);
     ks_.fill(0.);
-    if (small_)
-        ks_small_.fill(0.);
     // With Q = s I + i σ·v, swapping the bra gives Q†. The ket
     // contributes only the spin trace to J and both columns to K.
     auto contract = [&](int a, int b, int c, int d, C aa, C ab) {
@@ -302,9 +299,9 @@ const std::pair<Matrix, Matrix>& DhfJK::compute(const Matrix& density)
     };
     for (const auto& row : cache_)
         contract_row(row);
-    for (const auto& bra : bra_)
+    for (std::size_t i = kss_.size() ? cache_.size() : 0; i < bra_.size(); ++i)
     {
-        mixed_row(bra, scratch_);
+        mixed_row(bra_[i], scratch_);
         contract_row(scratch_);
     }
     for (int i = 0; i < n; ++i)
@@ -319,20 +316,21 @@ const std::pair<Matrix, Matrix>& DhfJK::compute(const Matrix& density)
         spinor_product(out, u, work_, 'C', 'N', accumulate);
     };
     auto& [j, k] = result_;
-    if (small_)
-        small_->add(ss_, js_, ks_small_);
     back(xt::view(j, large, large), u_, jl_);
     back(xt::view(j, large, large), basis, jc_, 1.);
+    if (kss_.size())
+    {
+        small_pair();
+        back(xt::view(k, small, small), basis, kss_);
+    }
     back(xt::view(j, small, small), basis, js_);
     back(xt::view(k, large, large), u_, kl_);
     back(xt::view(k, small, large), basis, ks_);
-    if (small_)
-        back(xt::view(k, small, small), basis, ks_small_);
     if (gaunt_)
     {
         back(xt::view(j, large, small), basis, gaunt_->jls);
         back(xt::view(k, large, large), basis, gaunt_->kll, 1.);
-        back(xt::view(k, small, small), basis, gaunt_->kss);
+        back(xt::view(k, small, small), basis, gaunt_->kss, kss_.size() ? 1. : 0.);
         for (int a = 0; a < m; ++a)
         {
             for (int b = 0; b < m; ++b)

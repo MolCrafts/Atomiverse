@@ -414,3 +414,4 @@ scf.ea-adc3,cpu,"14 waters, Cartesian STO-3G, MINAO RHF + three EA roots and ful
 scf.hf-x2c-hessian,cpu,"5 HCl, 10 atoms, 75 Cartesian 6-31G AOs, contracted X2C-1e",1,AMD EPYC 9655 96-Core Processor,18.2088,PySCF 2.15.1,57.9975,3.19,06e30da30,2026-12-30
 scf.rks-m06-2x,cpu,"18 waters, M06-2X/def2-SVP forces, level 3",8,AMD EPYC 9655 96-Core Processor,7.80363,PySCF 2.15.1,82.9246,10.63,84ad050a8,2026-12-30
 scf.uks-m06-2x,cpu,"OH + 14 waters, M06-2X/def2-SVP forces, level 3",8,AMD EPYC 9655 96-Core Processor,8.72833,PySCF 2.15.1,72.5907,8.32,84ad050a8,2026-12-30
+scf.dhf-point,cpu,"10 HF (20 atoms), 6-31G, point nuclei",1,AMD EPYC 9655 96-Core Processor,8.95478,PySCF 2.15.1,67.4508,7.53,324b27954,2026-12-30

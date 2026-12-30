@@ -2961,7 +2961,7 @@ The returned array has one row per atom. Its columns also appear as
 rank and require the full molecule. A nonempty `nuclear_exponents` map
 selects the Gaussian-nucleus energy model, which rejects force requests.
 Keep the [Gaunt interaction](../tutorial/ch03-open-shell.md#magnetic-interaction)
-disabled for analytic forces.
+disabled and retain `with_ssss=True` for analytic forces.
 See the [Dirac–Coulomb derivative](../tutorial/ch03-open-shell.md#point-nucleus-forces)
 for the Hamiltonian and convergence conditions.
 

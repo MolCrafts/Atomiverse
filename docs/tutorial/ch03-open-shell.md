@@ -635,11 +635,13 @@ The convergence criterion checks two successive energy changes and
 the current occupied–virtual Fock norm before mixing. Only energies
 are available for complex spinors.
 
-### Dirac–Hartree–Fock with Gaussian nuclei
+### Dirac–Hartree–Fock with point or Gaussian nuclei
 
 Use `atv.scf.DHF` or `ATV::cpu::scf::DHF` for four-component Dirac–Coulomb
 energies in an all-electron s and p basis. This example places hydrogen
-1.2746 Å from chlorine.
+1.2746 Å from chlorine. The first solve uses point nuclei and all Coulomb
+blocks. The second uses Gaussian nuclei and explicitly truncates the
+two-electron interaction after the mixed block.
 
 ```python
 import atomiverse as atv
@@ -654,12 +656,22 @@ for axis, distance in zip("xyz", (0.0, 0.0, 1.2746)):
     atoms.insert(axis, np.array([0.0, distance]))
 frame["atoms"] = atoms
 
-dhf = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, nuclear_exponents={17: 4e8, 1: 2e9})
+point = atv.scf.DHF("6-31G", tol=1e-11, residual=1e-8, max_iter=200)
+print(point.calc_energy(frame).energy_ha)
+
+dhf = atv.scf.DHF(
+    "6-31G",
+    tol=1e-11,
+    residual=1e-8,
+    max_iter=200,
+    nuclear_exponents={17: 4e8, 1: 2e9},
+    with_ssss=False,
+)
 v, w = dhf.nuclear_attraction(frame)
 print(dhf.calc_energy(frame).energy_ha)
 ```
 
-Each key is an atomic number. Its positive exponent \(\zeta\) in Bohr⁻²
+Each key in `nuclear_exponents` is an atomic number. Its positive exponent \(\zeta\) in Bohr⁻²
 gives the electronic potential \(-Z\,\mathrm{erf}(\sqrt{\zeta}r)/r\).
 Omitted elements retain point charges. Nuclear repulsion always uses
 \(Z_A Z_B/R_{AB}\). The independent complex matrices are the attraction
@@ -672,16 +684,21 @@ The core guess and CDIIS iterations retain all four components. Two successive
 energy changes must fall below `tol`. The `residual` threshold bounds the
 Frobenius norm of the unmixed virtual–occupied Fock block in Hartree,
 including negative-energy virtuals. It defaults to the square root of
-`tol`. A nonempty nuclear exponent map selects
-the energy model with (LL|LL) and (SS|LL) only. It omits the (SS|SS)
-correction and has no analytic forces.
-The returned energy is in Hartree and the Frame receives the energy in its
-own units.
+`tol`. By default, point nuclei without Gaunt include (LL|LL), (SS|LL)
+and (SS|SS). A nonempty exponent map or enabling Gaunt omits (SS|SS).
+Pass `with_ssss=True` to include it in either model or `with_ssss=False`
+to omit it without an energy correction. The read-only `with_ssss`
+property reports the choice for the next solve.
+
+`result.energy_ha` is the total energy in Hartree. On convergence, the
+Frame receives the same total in `energy` and `energy_electronic`.
+Use `electronic` for Å and eV or `electron` for Bohr and Hartree.
+If the iteration cap is reached without convergence, `calc_energy`
+raises `RuntimeError` and leaves the Frame energies unchanged.
 
 ### Point-nucleus forces
 
-Leave the exponent map empty and Gaunt disabled for the full Dirac–Coulomb interaction,
-including (SS|SS). The [hydrogen fluoride example](../user-guide/python.md#four-component-forces-on-point-nuclei)
+Analytic forces require an empty exponent map, Gaunt disabled and (SS|SS) included. The [hydrogen fluoride example](../user-guide/python.md#four-component-forces-on-point-nuclei)
 uses `calc_forces(frame)` to solve once and publish both energy and forces.
 Use a tight orbital residual because energy changes alone can conceal
 orbital errors that affect the force.
@@ -726,10 +743,8 @@ dhf.set_gaunt(False)
 The read-only property `dhf.gaunt` defaults to `False`. Change it between
 solves with `set_gaunt`. Each solve starts from the core guess. Changing
 the setting leaves the last energy and the Frame untouched. Gaunt calculations
-omit (SS|SS) and reject force requests. For point nuclei with an empty
-exponent map, switching Gaunt off restores (SS|SS) and analytic forces.
-The HCl example keeps the same Coulomb blocks in both solves because its
-exponent map is nonempty.
+reject force requests. To isolate the magnetic contribution, set `with_ssss`
+explicitly so both solves use the same Coulomb blocks, as in the HCl example.
 
 ### When the extra freedom matters
 

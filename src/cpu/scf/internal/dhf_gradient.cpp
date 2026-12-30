@@ -156,7 +156,7 @@ double compress(const double* values, int order, double p, std::vector<Term>& te
 }
 
 Expansion expand(const Hermite& h, const Block& block, const Pair& pair, const IntegralView& ints, double alpha,
-                 double beta, bool derivatives)
+                 double beta)
 {
     const auto& a = ints.shells[pair.a];
     const auto& b = ints.shells[pair.b];
@@ -165,7 +165,7 @@ Expansion expand(const Hermite& h, const Block& block, const Pair& pair, const I
     i[a.cart] = a.l;
     j[b.cart] = b.l;
     Expansion out;
-    const bool split = derivatives && block.first != block.second;
+    const bool split = block.first != block.second;
     for (int d = -1; d < (split ? 3 : 0); ++d)
     {
         double v[5][501]{};
@@ -177,19 +177,17 @@ Expansion expand(const Hermite& h, const Block& block, const Pair& pair, const I
         {
             displaced(i, d, alpha, [&](Powers shifted, double f) { h.expand(v, shifted, j, alpha, beta, f); });
         }
-        for (int k = derivatives ? 0 : 1; k < 5; ++k)
+        for (int k = 0; k < 5; ++k)
         {
             auto& c = out.channels[k];
             auto& terms = d < 0 ? c.value : c.derivative[d];
-            out.bound = std::max(
-                out.bound, compress(v[k], block.order + (d >= 0 ? 1 : 0), alpha + beta, terms, d < 0 && derivatives));
+            out.bound = std::max(out.bound, compress(v[k], block.order + (d >= 0 ? 1 : 0), alpha + beta, terms, d < 0));
         }
     }
     return out;
 }
 
-void products(Block& block, const native::ShellBlock& a, const native::ShellBlock& b, const IntegralView& ints,
-              bool derivatives)
+void products(Block& block, const native::ShellBlock& a, const native::ShellBlock& b, const IntegralView& ints)
 {
     double r2 = 0;
     for (int d = 0; d < 3; ++d)
@@ -213,7 +211,7 @@ void products(Block& block, const native::ShellBlock& a, const native::ShellBloc
             const Hermite hermite(a, b, t);
             for (const auto& pair : block.pairs)
             {
-                const auto& ao = t.ao.emplace_back(expand(hermite, block, pair, ints, alpha, beta, derivatives));
+                const auto& ao = t.ao.emplace_back(expand(hermite, block, pair, ints, alpha, beta));
                 t.bound = std::max(t.bound, ao.bound);
             }
             t.bound *= std::abs(w) * std::sqrt(2 * pi * pi * std::sqrt(pi / (2 * p)));
@@ -223,7 +221,7 @@ void products(Block& block, const native::ShellBlock& a, const native::ShellBloc
     }
 }
 
-std::vector<Block> expansion_blocks(const IntegralView& ints, bool derivatives)
+std::vector<Block> expansion_blocks(const IntegralView& ints)
 {
     std::vector<Block> blocks;
     const auto shells = blocks_from_shells(ints.shells);
@@ -239,7 +237,7 @@ std::vector<Block> expansion_blocks(const IntegralView& ints, bool derivatives)
                 for (int j = b.ao_start; j < b.ao_start + b.n_cart && j <= i; ++j)
                     block.pairs.push_back({i, j});
             }
-            products(block, a, b, ints, derivatives);
+            products(block, a, b, ints);
             if (block.bound > 0)
                 blocks.push_back(std::move(block));
         }
@@ -293,7 +291,7 @@ void coulomb(double* r, int order, const Vec& p, const double* q, double rho, do
 }
 
 template <class Visit>
-void quartets(const Block& a, const Block& b, int extra, Visit visit)
+void quartets(const Block& a, const Block& b, Visit visit)
 {
     for (const auto& u : a.primitives)
     {
@@ -305,7 +303,7 @@ void quartets(const Block& a, const Block& b, int extra, Visit visit)
                 continue;
             const double sum = u.p + v.p;
             double r[901];
-            coulomb(r, a.order + b.order + extra, u.center, v.center.data(), u.p * v.p / sum,
+            coulomb(r, a.order + b.order + 1, u.center, v.center.data(), u.p * v.p / sum,
                     2 * pi * pi * std::sqrt(pi / sum) * u.weight * v.weight);
             for (std::size_t i = 0; i < u.ao.size(); ++i)
             {
@@ -414,7 +412,7 @@ void two_body(RealMatrix& grad, const Block& a, const Block& b, const ComplexMat
             w[i][j] = weights(a.pairs[i], b.pairs[j], density, n);
     }
     Derivatives result;
-    quartets(a, b, 1, [&](std::size_t i, std::size_t j, const Expansion& u, const Expansion& v, const double* r) {
+    quartets(a, b, [&](std::size_t i, std::size_t j, const Expansion& u, const Expansion& v, const double* r) {
         for (int h = 0; h < 5; ++h)
         {
             for (int k = 0; k < 5; ++k)
@@ -469,23 +467,6 @@ void attraction(RealMatrix& grad, const Block& block, const IntegralView& ints, 
     }
 }
 
-// Contract both kinetic-balance pairs without a spinor ERI tensor.
-void small_integrals(double (&g)[4][4], const Expansion& u, const Expansion& v, const double* r)
-{
-    for (int k = 1; k < 5; ++k)
-    {
-        for (const auto& t : v.channels[k].value)
-        {
-            const double f = parity(t.index) * t.value;
-            for (int h = 1; h < 5; ++h)
-            {
-                for (const auto& s : u.channels[h].value)
-                    g[h - 1][k - 1] += f * s.value * r[s.index + t.index];
-            }
-        }
-    }
-}
-
 ComplexMatrix rotate(const ComplexMatrix& u, const ComplexMatrix& p)
 {
     const int n = static_cast<int>(u.shape(0));
@@ -532,7 +513,7 @@ DhfGradient::DhfGradient(const IntegralView& ints, const ComplexMatrix& density,
     }
     if (ints.spherical())
         p = rotate(block_diag_real(ints.c2s), p);
-    const auto blocks = expansion_blocks(ints, true);
+    const auto blocks = expansion_blocks(ints);
     for (const auto& a : blocks)
     {
         attraction(core, a, ints, p);
@@ -543,73 +524,6 @@ DhfGradient::DhfGradient(const IntegralView& ints, const ComplexMatrix& density,
             if (&a == &b)
                 break;
         }
-    }
-}
-
-DhfSmall::DhfSmall(const IntegralView& ints)
-{
-    const auto blocks = expansion_blocks(ints, false);
-    for (const auto& a : blocks)
-    {
-        for (const auto& b : blocks)
-        {
-            if (a.bound * b.bound >= 1e-17)
-            {
-                const auto offset = cache_.size();
-                for (std::size_t i = 0; i < a.pairs.size(); ++i)
-                {
-                    for (std::size_t j = 0; j < b.pairs.size() && (&a != &b || j <= i); ++j)
-                        cache_.push_back({a.pairs[i].a, a.pairs[i].b, b.pairs[j].a, b.pairs[j].b});
-                }
-                quartets(a, b, 0,
-                         [&](std::size_t i, std::size_t j, const Expansion& u, const Expansion& v, const double* r) {
-                             auto& q = cache_[offset + (&a == &b ? i * (i + 1) / 2 : i * b.pairs.size()) + j];
-                             small_integrals(q.g, u, v, r);
-                         });
-            }
-            if (&a == &b)
-                break;
-        }
-    }
-}
-
-void DhfSmall::add(const ComplexMatrix& ss, ComplexMatrix& j, ComplexMatrix& k) const
-{
-    const int n = static_cast<int>(ss.shape(0)) / 2;
-    for (const auto& q : cache_)
-    {
-        const bool distinct = q.a != q.c || q.b != q.d;
-        orientations({q.a, q.b}, {q.c, q.d}, [&](int a, int b, int c, int d, int x, int y) {
-            for (int h = 1; h < 5; ++h)
-            {
-                for (int g = 1; g < 5; ++g)
-                {
-                    double f = q.g[h - 1][g - 1];
-                    if (f == 0.)
-                        continue;
-                    if ((x && h >= 2) != (y && g >= 2))
-                        f = -f;
-                    for (int s = 0; s < 2; ++s)
-                    {
-                        const int u = a + s * n;
-                        const int v = b + spin(h, s) * n;
-                        for (int t = 0; t < 2; ++t)
-                        {
-                            const int r = c + t * n;
-                            const int l = d + spin(g, t) * n;
-                            const Z z = f * phase[h][s] * phase[g][t];
-                            j(u, v) += z * ss(l, r);
-                            k(u, l) += z * ss(v, r);
-                            if (distinct)
-                            {
-                                j(r, l) += z * ss(v, u);
-                                k(r, v) += z * ss(l, u);
-                            }
-                        }
-                    }
-                }
-            }
-        });
     }
 }
 } // namespace ATV::cpu::scf::internal

@@ -668,6 +668,48 @@ ATV_CALL("mbd-forces", methanols, 9, {
 });
 
 // Hartree-Fock and its options
+// Ten HF molecules (20 atoms), 6-31G. Alternate the following call and PySCF once to warm up,
+// then five times, pooling the five native JSON samples for suite.py add.
+// atv_perf run --case scf.dhf-point-cpu --size 10 --threads 1 --warmup 0 --repeats 1 --json sample.json
+// PySCF 2.15.1 DHF.kernel(dm0=init_guess_by_1e()), full metric at 1e-9, direct_scf_tol=1e-15,
+// conv_check=False, energy/gradient thresholds 1e-11/1e-8 Ha. AMD EPYC 9655, one thread each.
+// Best times including the core guess were 8.95478 s for Atomiverse and 67.4508 s for PySCF.
+ATV_PERF_CASE(s, {"scf.dhf-point-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Dirac–Coulomb energy of a 6-31G HF chain with point nuclei",
+                  {"hf-chain"},
+                  0.03,
+                  1e-4})
+{
+    measure(
+        s,
+        [](int count) {
+            Frame frame(2 * count);
+            for (int i = 0; i < 2 * count; ++i)
+            {
+                frame.span(kAtom_atomic_number)[i] = i % 2 ? 1 : 9;
+                const int molecule = i / 2;
+                frame.span(kAtom_x)[i] = 7.5 * molecule * units::kBohrInAngstrom;
+                frame.span(kAtom_y)[i] = 0.;
+                frame.span(kAtom_z)[i] = 1.73 * (i % 2) * units::kBohrInAngstrom;
+            }
+            return frame;
+        },
+        10,
+        [](Frame& frame, bool) {
+            DHF method{BasisSet::Pople631G, 0, 1e-11, 200, {}, 1e-8};
+            return method.calc_energy(frame).energy_ha;
+        },
+        [](Session& session, int count, double value) {
+            if (count == 10)
+            {
+                session.check_oracle("energy", value, -1000.721272551297, 1e-8, 0., "Ha",
+                                     "PySCF 2.15.1 full Dirac–Coulomb, full metric at 1e-9, core guess");
+            }
+        });
+}
+
 // atv_perf run --case scf.dhf-forces-cpu --size 11 --threads 1 --warmup 0 --repeats 1
 // 11 HF (22 atoms), STO-3G, point nuclei, core guess, full Coulomb, 1e-11 Ha and 1e-8 orbital residual.
 // AMD EPYC 9655, one thread each, best of five alternating calls after warmup at load 82–220.

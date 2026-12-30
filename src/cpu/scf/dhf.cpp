@@ -160,11 +160,13 @@ struct DHF::Loop
         {
             if (forces && method.gaunt())
                 throw std::runtime_error("DHF: forces require the Gaunt interaction to be disabled");
-            if (forces && !method.provides_force())
+            if (forces && !method.nuclear_exponents().empty())
                 throw std::runtime_error("DHF: forces require point nuclei");
+            if (forces && !method.with_ssss())
+                throw std::runtime_error("DHF: forces require the (SS|SS) interaction");
             loop->criterion.reset_history(method);
             loop->cycle = std::make_unique<Cycle>(frame, method.basis(), method.charge(), method.nuclear_exponents(),
-                                                  forces, method.gaunt());
+                                                  forces, method.with_ssss(), method.gaunt());
         }
 
         ~Hold()
@@ -193,9 +195,9 @@ struct DHF::Loop
 };
 
 DHF::DHF(BasisSet basis_in, int charge_in, double tol_in, int max_iter_in, std::map<int, double> nuclear_exponents_in,
-         std::optional<double> residual_in)
+         std::optional<double> residual_in, std::optional<bool> with_ssss_in)
     : basis_(basis_in), charge_(charge_in), max_iter_(max_iter_in), nuclear_exponents_(std::move(nuclear_exponents_in)),
-      loop_(std::make_unique<Loop>())
+      with_ssss_(with_ssss_in), loop_(std::make_unique<Loop>())
 {
     if (max_iter_ < 1)
         throw std::invalid_argument("DHF: max_iter must be at least 1");
