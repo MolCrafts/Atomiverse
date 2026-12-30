@@ -66,12 +66,20 @@ void alkanal(Session& s, Selection selection)
                    "PySCF 2.15.1 UKS LSDA 99 x 770, projected get_ab on the alkanal cation above");
 }
 
+// AMD EPYC 9655, one thread, best of five after warm-up. Fresh UKS and four
+// roots, alternating Python calls with PySCF 2.15.1 UKS and frozen get_ab.
+// Pentanal cation (16 atoms): TDDFT.cvs(4, 1) 38.6684 s, PySCF 81.6230 s.
+// atv_perf run --case scf.uks-cvs-cpu --threads 1 --repeats 5 took 38.1135 s.
 ATV_PERF_CASE(
     s, {"scf.uks-cvs-cpu", Backend::cpu, Scope::warm_e2e, "Pentanal cation, 16 atoms, one core per spin", {"pentanal"}})
 {
     alkanal(s, Selection::Core);
 }
 
+// AMD EPYC 9655, one thread, best of five after warm-up. Fresh UKS and four
+// roots, alternating Python calls with PySCF 2.15.1 UKS and projected get_ab.
+// Butanal cation (13 atoms): TDDFT.rew(4, 275, 292) 24.0392 s, PySCF 41.2890 s.
+// atv_perf run --case scf.uks-rew-cpu --threads 1 --repeats 5 took 21.6074 s.
 ATV_PERF_CASE(s, {"scf.uks-rew-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,

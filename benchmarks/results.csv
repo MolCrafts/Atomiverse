@@ -169,6 +169,8 @@ scf.tdhf,cpu,30 waters,,,,PySCF,,4.59,,2026-12-28
 scf.uhf,cpu,,,,,PySCF,,13.19,,2026-12-28
 scf.uhf,cuda,,,,,PySCF,,25.15,,2026-12-28
 scf.uhf-tda,cpu,,,,,PySCF,,9.37,,2026-12-27
+scf.uks-cvs,cpu,"Pentanal cation, 16 atoms, STO-3G LSDA 99x770, one core per spin, four roots",1,AMD EPYC 9655 96-Core Processor,38.1135,PySCF 2.15.1,81.623,2.14,461a854dd,2026-12-30
+scf.uks-rew,cpu,"Butanal cation, 13 atoms, STO-3G LSDA 99x770, 275-292 eV, four roots",1,AMD EPYC 9655 96-Core Processor,21.6074,PySCF 2.15.1,41.289,1.91,7242607a4,2026-12-30
 scf.uks-tda,cpu,,,,,PySCF,,6.06,,2026-12-27
 scf.uks-tddft,cpu,,,,,PySCF,,19.36,,2026-12-27
 scf.ump2,cpu,39 atoms,2,,,PySCF 2.15.1,,1.70,,2026-12-27
