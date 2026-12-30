@@ -288,7 +288,7 @@ ATV_CALL("ks-hessian", waters, 2, {
 // PySCF 2.15.1 find_cabs and int2e_yp/stg with explicit amplitude contractions. For ssss primitives
 // beyond T=19682.99 replace the saturated contribution with the Gaussian limit in the MP2 tutorial.
 // Seven waters on AMD EPYC 9655, one thread each, best of five alternating samples after warm-up.
-// Native 10.0683 s, Python 9.73007 s, PySCF 2.15.1 with the distant Gaussian correction 93.7667 s.
+// Native 8.52319 s, Python 9.31198 s, PySCF 2.15.1 with the distant Gaussian correction 97.1753 s.
 ATV_CALL(
     "f12-pairs", waters, 7,
     {
