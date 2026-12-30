@@ -1,0 +1,73 @@
+#include <Python.h>
+
+#include "atomiverse/core/internal/scope_exit.h"
+#include "build_info.h"
+#include "perf.h"
+
+#include <stdexcept>
+#include <string>
+
+namespace
+{
+using namespace atv_perf;
+
+// atv_perf run --case component.martini3-python-cpu --size 32 --threads 1 --warmup 1 --repeats 5
+// 2048 DPPC and 24576 W, periodic, rc = 1.1 nm and skin = 0.275 nm.
+ATV_PERF_CASE(s, {"component.martini3-python-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Evaluate.run on hydrated Martini 3 DPPC snapshots",
+                  {"bilayer"}})
+{
+    const int side = s.size(32);
+    if (side < 4)
+        throw UsageError("Use at least four lipids per lateral edge");
+
+    PyConfig config;
+    PyConfig_InitPythonConfig(&config);
+    auto status = PyConfig_SetBytesString(&config, &config.executable, build_info::kPythonExecutable);
+    if (!PyStatus_Exception(status))
+        status = Py_InitializeFromConfig(&config);
+    PyConfig_Clear(&config);
+    if (PyStatus_Exception(status))
+        throw std::runtime_error("Could not initialize the configured Python interpreter");
+    const ATV::detail::ScopeExit finalize([] { Py_FinalizeEx(); });
+
+    auto* globals = PyModule_GetDict(PyImport_AddModule("__main__"));
+    auto* path = PyUnicode_DecodeFSDefault(build_info::kSourceDir);
+    if (!path || PyDict_SetItemString(globals, "source", path) != 0)
+        throw std::runtime_error("Cannot locate Martini 3 input");
+    Py_DECREF(path);
+    const auto setup = "import runpy\ncase = runpy.run_path(source + '/benchmarks/perf/components/martini3.py', "
+                       "init_globals={'side': " +
+                       std::to_string(side) + "})\n";
+    if (PyRun_SimpleString(setup.c_str()) != 0)
+        throw std::runtime_error("Could not prepare Martini 3 snapshots");
+    auto* data = PyDict_GetItemString(globals, "case");
+    auto* call = PyDict_GetItemString(data, "run");
+    auto run = [&] {
+        auto* result = PyObject_CallNoArgs(call);
+        if (!result)
+        {
+            PyErr_Print();
+            throw std::runtime_error("Martini 3 evaluation failed");
+        }
+        Py_DECREF(result);
+    };
+    s.warmup(run);
+    s.measure(1, "snapshot", run);
+    if (PyRun_SimpleString(R"py(
+import numpy as np
+def residual(f):
+    forces=np.column_stack([f["atoms"]["f"+axis] for axis in "xyz"])
+    assert np.isfinite(f.meta["energy"])
+    return np.linalg.norm(forces.sum(axis=0))/np.linalg.norm(forces)
+error=max(residual(f) for f in case["snapshots"] if "energy" in f.meta)
+)py") != 0)
+        throw std::runtime_error("Could not inspect Martini 3 forces");
+    s.metric("beads", 48.0 * side * side, "count");
+    s.metric("compile", PyFloat_AsDouble(PyDict_GetItemString(data, "setup_s")), "s");
+    s.check_invariant("net force", PyFloat_AsDouble(PyDict_GetItemString(globals, "error")), 1e-10, "relative",
+                      "Internal forces cancel in a periodic bilayer");
+}
+} // namespace
