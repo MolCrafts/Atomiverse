@@ -20,6 +20,7 @@
 #include "atomiverse/cpu/gpw/internal/one_electron.h"  // prim_overlap, prim_kinetic
 #include "atomiverse/cpu/gpw/internal/periodic.h"
 #include "atomiverse/cpu/gpw/internal/product_collint.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h" // c_mul, c_dagger_mul (zgemm)
 
 #include <omp.h>
@@ -978,48 +979,84 @@ KpointBasisGrid build_kpoint_basis_grid(const UniformGrid& grid, const std::vect
     return kbg;
 }
 
+namespace
+{
+// A panel of neighbouring grid points as columns of X. Only orbitals that
+// vanish exactly throughout the panel are absent. Both contractions cost
+// O(points * active²) and use the same column-major view of the Bloch sums.
+struct BlochPanel
+{
+    static constexpr int width = 64;
+    std::vector<int> active;
+    std::vector<unsigned char> present;
+    std::vector<Cplx> x, y, matrix;
+
+    int pack(const Cplx* values, int nb, int count)
+    {
+        present.assign(nb, 0);
+        for (int g = 0; g < count; ++g)
+        {
+            const Cplx* row = values + static_cast<std::size_t>(g) * nb;
+            for (int u = 0; u < nb; ++u)
+                present[u] |= row[u] != Cplx{};
+        }
+        active.clear();
+        for (int u = 0; u < nb; ++u)
+        {
+            if (present[u])
+                active.push_back(u);
+        }
+        const auto n = active.size();
+        x.resize(n * count);
+        y.resize(n * count);
+        matrix.resize(n * n);
+        for (int g = 0; g < count; ++g)
+        {
+            const Cplx* row = values + static_cast<std::size_t>(g) * nb;
+            for (std::size_t i = 0; i < n; ++i)
+                x[g * n + i] = row[active[i]];
+        }
+        return static_cast<int>(n);
+    }
+};
+constexpr double kOne[2] = {1, 0};
+constexpr double kZero[2] = {0, 0};
+} // namespace
+
 void collocate_density_k(const KpointBasisGrid& kbg, int ik, const CplxMatrix& P_k, double wk, std::vector<double>& rho)
 {
     const int nb = kbg.nb;
-    const long npts = kbg.npts;
-    const std::vector<Cplx>& chi = kbg.chi[static_cast<std::size_t>(ik)];
+    const auto& chi = kbg.chi[ik];
 #pragma omp parallel
     {
-        std::vector<Cplx> y(static_cast<std::size_t>(nb));
-        std::vector<int> active(static_cast<std::size_t>(nb));
+        BlochPanel panel;
 #pragma omp for schedule(static)
-        for (long g = 0; g < npts; ++g)
+        for (long first = 0; first < kbg.npts; first += BlochPanel::width)
         {
-            const Cplx* v = chi.data() + static_cast<std::size_t>(g) * nb;
-            int nactive = 0;
-            for (int u = 0; u < nb; ++u)
+            const int count = static_cast<int>(std::min<long>(BlochPanel::width, kbg.npts - first));
+            const int n = panel.pack(chi.data() + first * nb, nb, count);
+            if (n == 0)
+                continue;
+            // Y = P^T X, so Re diag(X^H Y) = Re diag(X^T P conj(X)).
+            for (int j = 0; j < n; ++j)
             {
-                if (v[u] != Cplx(0, 0))
-                    active[static_cast<std::size_t>(nactive++)] = u;
+                const Cplx* row = &P_k(panel.active[j], 0);
+                for (int i = 0; i < n; ++i)
+                    panel.matrix[static_cast<std::size_t>(j) * n + i] = row[panel.active[i]];
             }
-            // rho_k(g) = sum_uv P_uv v_u conj(v_v). Exactly zero basis
-            // values contribute nothing for finite inputs. This temporary
-            // view retains ascending AO indices and the original sums; it
-            // introduces no screening threshold or persistent representation.
-            for (int au = 0; au < nactive; ++au)
+            zgemm_("N", "N", &n, &count, &n, kOne, reinterpret_cast<const double*>(panel.matrix.data()), &n,
+                   reinterpret_cast<const double*>(panel.x.data()), &n, kZero,
+                   reinterpret_cast<double*>(panel.y.data()), &n);
+            for (int g = 0; g < count; ++g)
             {
-                const int u = active[static_cast<std::size_t>(au)];
-                Cplx s(0, 0);
-                const Cplx* Pu = &P_k(u, 0);
-                for (int aw = 0; aw < nactive; ++aw)
+                double acc = 0;
+                for (int i = 0; i < n; ++i)
                 {
-                    const int w = active[static_cast<std::size_t>(aw)];
-                    s += Pu[w] * std::conj(v[w]);
+                    const auto p = static_cast<std::size_t>(g) * n + i;
+                    acc += panel.x[p].real() * panel.y[p].real() + panel.x[p].imag() * panel.y[p].imag();
                 }
-                y[static_cast<std::size_t>(u)] = s;
+                rho[first + g] += wk * acc;
             }
-            double acc = 0.0;
-            for (int au = 0; au < nactive; ++au)
-            {
-                const int u = active[static_cast<std::size_t>(au)];
-                acc += (v[u] * y[static_cast<std::size_t>(u)]).real();
-            }
-            rho[static_cast<std::size_t>(g)] += wk * acc;
         }
     }
 }
@@ -1027,60 +1064,53 @@ void collocate_density_k(const KpointBasisGrid& kbg, int ik, const CplxMatrix& P
 CplxMatrix integrate_potential_k(const KpointBasisGrid& kbg, int ik, const std::vector<double>& V_r)
 {
     const int nb = kbg.nb;
-    const long npts = kbg.npts;
-    const double w = kbg.weight;
-    const std::vector<Cplx>& chi = kbg.chi[static_cast<std::size_t>(ik)];
+    const auto& chi = kbg.chi[ik];
     CplxMatrix V = xt::zeros<Cplx>({nb, nb});
-    // Reproducible reduction: a FIXED partition of the grid into chunks, one
-    // nb² accumulator each, folded in ascending chunk order. The per-thread
-    // block merged under `#pragma omp critical` this replaces mixed partials in
-    // thread-completion order, so S_k-metric quantities built from V_k differed
-    // run to run — which is what made the multi-k GW Newton QP solve
-    // intermittently miss its root. See cpu/device/chunked_range.h.
+    // Keep panel boundaries and the final fold independent of thread count.
     const std::size_t nn = static_cast<std::size_t>(nb) * nb;
-    const device::ChunkedRange range(npts, device::block_reduce_chunks(nn * sizeof(Cplx)));
+    const long panels = (kbg.npts + BlochPanel::width - 1) / BlochPanel::width;
+    const device::ChunkedRange range(panels, device::block_reduce_chunks(nn * sizeof(Cplx)));
     const long nc = range.chunks();
-    std::vector<Cplx> part(static_cast<std::size_t>(nc) * nn, Cplx(0, 0));
+    std::vector<Cplx> part(static_cast<std::size_t>(nc) * nn);
 #pragma omp parallel for schedule(dynamic, 1)
     for (long c = 0; c < nc; ++c)
     {
-        Cplx* Vloc = &part[static_cast<std::size_t>(c) * nn];
-        std::vector<int> active(static_cast<std::size_t>(nb));
-        const long glo = range.begin(c);
-        const long ghi = range.end(c);
-        for (long g = glo; g < ghi; ++g)
+        Cplx* Vloc = part.data() + static_cast<std::size_t>(c) * nn;
+        BlochPanel panel;
+        for (long t = range.begin(c); t < range.end(c); ++t)
         {
-            const double vg = w * V_r[static_cast<std::size_t>(g)];
-            if (vg == 0.0)
+            const long first = t * BlochPanel::width;
+            const int count = static_cast<int>(std::min<long>(BlochPanel::width, kbg.npts - first));
+            const int n = panel.pack(chi.data() + first * nb, nb, count);
+            if (n == 0)
                 continue;
-            const Cplx* v = chi.data() + static_cast<std::size_t>(g) * nb;
-            int nactive = 0;
-            for (int u = 0; u < nb; ++u)
+            // Column-major Y X^H with Y = X diag(w V) gives the transpose
+            // of the row-major potential matrix, including its complex phase.
+            for (int g = 0; g < count; ++g)
             {
-                if (v[u] != Cplx(0, 0))
-                    active[static_cast<std::size_t>(nactive++)] = u;
-            }
-            for (int au = 0; au < nactive; ++au)
-            {
-                const int u = active[static_cast<std::size_t>(au)];
-                const Cplx cu = vg * std::conj(v[u]);
-                Cplx* row = Vloc + static_cast<std::size_t>(u) * nb;
-                for (int at = 0; at < nactive; ++at)
+                const double vg = kbg.weight * V_r[first + g];
+                for (int i = 0; i < n; ++i)
                 {
-                    const int t = active[static_cast<std::size_t>(at)];
-                    row[t] += cu * v[t];
+                    const auto p = static_cast<std::size_t>(g) * n + i;
+                    panel.y[p] = vg * panel.x[p];
                 }
+            }
+            zgemm_("N", "C", &n, &n, &count, kOne, reinterpret_cast<const double*>(panel.y.data()), &n,
+                   reinterpret_cast<const double*>(panel.x.data()), &n, kZero,
+                   reinterpret_cast<double*>(panel.matrix.data()), &n);
+            for (int j = 0; j < n; ++j)
+            {
+                Cplx* row = Vloc + static_cast<std::size_t>(panel.active[j]) * nb;
+                for (int i = 0; i < n; ++i)
+                    row[panel.active[i]] += panel.matrix[static_cast<std::size_t>(j) * n + i];
             }
         }
     }
     for (long c = 0; c < nc; ++c)
     {
-        const Cplx* Vloc = &part[static_cast<std::size_t>(c) * nn];
-        for (int u = 0; u < nb; ++u)
-        {
-            for (int t = 0; t < nb; ++t)
-                V(u, t) += Vloc[static_cast<std::size_t>(u) * nb + t];
-        }
+        const Cplx* block = part.data() + static_cast<std::size_t>(c) * nn;
+        for (std::size_t i = 0; i < nn; ++i)
+            V.data()[i] += block[i];
     }
     return V;
 }

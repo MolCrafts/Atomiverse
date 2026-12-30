@@ -58,6 +58,7 @@ ATV_PERF_CASE(s, {"gpw.berry-cpu",
     s.warmup(call);
     s.measure(1, "call", call);
     s.metric("atoms", frame.nlocal(), "count");
+    s.check_invariant("missing_direction", result.computed[2] ? 0 : 1, 0, "flag", "The z string must be evaluated.");
     s.check_oracle("polarization", std::remainder(result.p_frac[2], result.quantum), 0.0, 1e-5, 0.0, "e",
                    "CP2K 2026.2, complex SCF Wannier90 occupied links along z, 64 filled bands.");
 }
