@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -170,10 +171,14 @@ class AngleChunk
         using std::sqrt;
         const T ab = sqrt(aa) * sqrt(bb);
         T cosine = (d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2]) / ab;
+        // Separate square roots can move a collinear cosine a few ulps into
+        // the interior. Resolve it before calling a law with a singular endpoint.
+        constexpr double interior = 1. - 8 * std::numeric_limits<double>::epsilon();
+        bool collinear = false;
         if constexpr (vectorized)
         {
             // Leave invalid and collinear rows to the scalar checks before any tally.
-            if (!xsimd::all(xsimd::abs(cosine) < T(1.)))
+            if (!xsimd::all(xsimd::abs(cosine) < T(interior)))
                 return false;
         }
         else
@@ -183,6 +188,15 @@ class AngleChunk
             {
                 invalid = true;
                 return true;
+            }
+            if (std::abs(cosine) >= interior)
+            {
+                const Vec3 u{d1[0], d1[1], d1[2]};
+                const Vec3 v{d2[0], d2[1], d2[2]};
+                const auto normal = u.cross(v);
+                collinear = normal.x() == 0 && normal.y() == 0 && normal.z() == 0;
+                if (collinear)
+                    cosine = std::copysign(1., cosine);
             }
         }
         auto type = [&] {
@@ -206,18 +220,8 @@ class AngleChunk
         else
         {
             energy_total += energy;
-            if constexpr (Force || Virial)
-            {
-                // A nonzero bend can round to ±1. Skip only exactly parallel legs.
-                if (std::abs(cosine) == 1.0)
-                {
-                    const Vec3 u{d1[0], d1[1], d1[2]};
-                    const Vec3 v{d2[0], d2[1], d2[2]};
-                    const auto normal = u.cross(v);
-                    if (normal.x() == 0 && normal.y() == 0 && normal.z() == 0)
-                        return true;
-                }
-            }
+            if (collinear)
+                return true;
         }
         if constexpr (Force || Virial)
             gradient(t, d1, d2, aa, bb, ab, a);

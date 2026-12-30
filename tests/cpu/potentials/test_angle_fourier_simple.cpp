@@ -104,6 +104,11 @@ TEST_F(AngleFourierSimple, LaunchFractionalModeDistinguishesEndpointsAndRequests
     EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 2);
     EXPECT_THROW(angle.launch({ctx, f, 2, 0, true, false}), std::runtime_error);
     EXPECT_THROW(angle.launch({ctx, f, 3, 0, false, true}), std::runtime_error);
+
+    // sqrt(2) * sqrt(8) can exceed 4 even for exactly opposite legs.
+    f.span(kAtom_y)[0] = 1;
+    f.span(kAtom_y)[2] = -2;
+    EXPECT_THROW(angle.launch({ctx, f, 4, 0, true, true}), std::runtime_error);
 }
 
 TEST_F(AngleFourierSimple, LaunchRejectsUnknownType)

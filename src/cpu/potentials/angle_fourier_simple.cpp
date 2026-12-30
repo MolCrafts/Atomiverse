@@ -21,8 +21,10 @@ std::pair<T, T> harmonic(double order, T x)
 {
     int bits = 0;
     double digits = 2 * std::frexp(order, &bits) - 1.;
-    T a = x, b = 2. * x * x - 1.;
-    T da = T(1.), db = 4. * x;
+    T a = x;
+    T b = 2. * x * x - 1.;
+    T da(1.);
+    T db = 4. * x;
     while (--bits > 0)
     {
         digits *= 2;
@@ -93,8 +95,10 @@ void AngleFourierSimple::compute(const LaunchContext& ctx)
                 if (x == -1)
                     singular.store(true, std::memory_order_relaxed);
                 if (std::abs(x) == 1)
+                {
                     return std::pair{scale * (1 + amplitude * cos(phase)),
                                      x == 1 ? scale * amplitude * order * order : 0.};
+                }
             }
             slope = order * sin(phase) / sqrt((1. - x) * (1. + x));
         }
@@ -111,7 +115,8 @@ void AngleFourierSimple::compute(const LaunchContext& ctx)
             // keep vector geometry and evaluate each lane's own order.
             if (std::all_of(type + 1, type + T::size, [type](int t) { return t == type[0]; }))
                 return mode.template operator()<Gradient>(type[0], x);
-            alignas(T) double values[T::size], slopes[T::size];
+            alignas(T) double values[T::size];
+            alignas(T) double slopes[T::size];
             x.store_aligned(values);
             for (std::size_t lane = 0; lane < T::size; ++lane)
             {
@@ -123,8 +128,10 @@ void AngleFourierSimple::compute(const LaunchContext& ctx)
         }
     });
     if (singular.load(std::memory_order_relaxed))
+    {
         throw std::runtime_error(
             "AngleFourierSimple: a noninteger mode has no gradient at pi, bend the angle or use an integer order");
+    }
 }
 
 void AngleFourierSimple::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
