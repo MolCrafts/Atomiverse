@@ -1165,6 +1165,16 @@ GpwResult solve_gamma(const GpwGeometry& geometry, const GpwDft& cfg, const Ioni
     }
     if (!p.has_physical_fillings())
         warn_unphysical_fillings();
+    if (!p.net_blocks.empty())
+    {
+        workspace.plus_u.assign(p.spins, RealMatrix(xt::zeros<double>({p.nb, p.nb})));
+        for (std::size_t k = 0; k < p.net_blocks.size(); ++k)
+        {
+            const auto& q = p.result.plus_u_occupations[k];
+            p.net_blocks[k].add_potential(workspace.plus_u[0], q.alpha);
+            p.net_blocks[k].add_potential(workspace.plus_u[1], q.beta);
+        }
+    }
     return std::move(p.result);
 }
 
