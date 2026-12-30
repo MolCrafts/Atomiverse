@@ -53,6 +53,25 @@ def test_calc_fixed_energy_and_complex_potentials(offset, positions):
         assert np.max(abs(actual - actual.conj().T)) < 1e-12
 
 
+@pytest.mark.parametrize("scf", [False, True], ids=["fixed", "scf"])
+def test_polarized_hydrogen_potentials_rotate_with_spin(scf):
+    # PySCF 2.15.1, same GKS settings as above. H at the origin with spin +z,
+    # dm=diag(1,0). Rotate the diagonals of get_veff - vj and get_veff (Ha).
+    vxc = np.diag([-0.4705086539439917, -0.1941118528336514])
+    veff = np.diag([0.30409728997590607, 0.5804940910862464])
+    a, b = np.cos(0.55), np.sin(0.55) * np.exp(0.7j)
+    rotation = np.array([[a, -b.conjugate()], [b, a]])
+    frame = _make_frame([1], [1.008], [(0, 0, 0)])
+    method = atv.scf.GKS("STO-3G")
+    method.set_initial_density(np.outer(rotation[:, 0], rotation[:, 0].conj()))
+    if scf:
+        assert method.calc_energy(frame).converged
+    else:
+        method.calc_fixed_energy(frame)
+    for actual, reference in [(method.vxc, vxc), (method.veff, veff)]:
+        assert np.max(abs(actual - rotation @ reference @ rotation.conj().T)) < 1e-7
+
+
 def test_set_initial_density_copies_and_invalidates():
     frame = _make_frame([2], [4.0], [(0, 0, 0)])
     method = atv.scf.GKS("STO-3G")

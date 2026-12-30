@@ -358,7 +358,10 @@ $(m_x+i m_y)/2$. Contracting four real symmetric AO matrices suffices
 because the antisymmetric part cancels between real basis functions.
 Each block of $g$ points and $b$ active AOs costs $O(gb^2)$.
 Slater exchange and VWN5 correlation on the Fine grid use the eigenvalues
-$(n\pm |\mathbf m|)/2$. With $v_\pm$ the two density derivatives,
+$(n\pm |\mathbf m|)/2$. For a fully polarized spinor, $|\mathbf m|=n$.
+GKS treats a minority eigenvalue within roundoff of zero as empty so
+that rotating the spin rotates the potential without changing its eigenvalues.
+With $v_\pm$ the two density derivatives,
 
 $$
 V_{\rm xc}=\tfrac12(v_++v_-)I+

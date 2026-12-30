@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <omp.h>
 #include <xsimd/xsimd.hpp>
 
@@ -140,6 +141,9 @@ void GksCycle::integrate_block(const XCGridBasis::Block& block, Workspace& w, En
     namespace xc = ATV::electronic::internal;
     using Batch = xsimd::batch<double>;
     constexpr int width = Batch::size;
+    // For a pure spinor, n and |m| agree up to rounding in the contractions
+    // and norm. Exchange amplifies a spurious minority density by its cube root.
+    constexpr double spin_roundoff = 4 * std::numeric_limits<double>::epsilon();
     for (int g = 0; g < ng;)
     {
         // Evaluate the same three VWN channels across independent grid points.
@@ -153,7 +157,8 @@ void GksCycle::integrate_block(const XCGridBasis::Block& block, Workspace& w, En
             const auto norm = xsimd::sqrt(x * x + y * y + z * z);
             const auto up = 0.5 * (n + norm);
             const auto down = 0.5 * (n - norm);
-            if (xsimd::all((down >= Batch(xc::kSpinDensityFloor)) & (up + down >= Batch(xc::kXcVacuumDensity))))
+            if (xsimd::all((down > spin_roundoff * up) & (down >= Batch(xc::kSpinDensityFloor)) &
+                           (up + down >= Batch(xc::kXcVacuumDensity))))
             {
                 Batch va;
                 Batch vb;
@@ -184,8 +189,13 @@ void GksCycle::integrate_block(const XCGridBasis::Block& block, Workspace& w, En
             }
         }
         const double s = std::sqrt(v[1][g] * v[1][g] + v[2][g] * v[2][g] + v[3][g] * v[3][g]);
-        const double a = 0.5 * (v[0][g] + s);
-        const double beta = 0.5 * (v[0][g] - s);
+        double a = 0.5 * (v[0][g] + s);
+        double beta = 0.5 * (v[0][g] - s);
+        if (std::abs(beta) <= spin_roundoff * a)
+        {
+            a = v[0][g];
+            beta = 0.;
+        }
         const double weight = grid_.points[block.g0 + g].weight;
         xc::LsdaPoint point{};
         if (!xc::ProjectedSpinDensity(a, beta).vacuum())
