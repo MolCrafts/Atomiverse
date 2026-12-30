@@ -1,5 +1,11 @@
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/angle_cosine_buck6d.h"
+#if defined(ATV_HAS_EVALUATE) && defined(ATV_HAS_NEIGHBOR)
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#include "core/typed_lj_cases.h"
+#endif
 #include <array>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -63,33 +69,36 @@ TEST_F(AngleCosineBuck6D, NeighborCutoffIncludesEveryType)
     EXPECT_EQ(angle.neighbor_cutoff(), 7);
 }
 
+// LAMMPS 22 Jul 2025 Update 4, units lj, periodic cube 10, full, zero charges,
+// zero bonds 1-2-3, special_bonds lj 0 0 1 coul 0 0 1. cosine/buck6d K 3 37,
+// buck6d/coul/gauss/dsf smooth 3.2, widths .608. run 0, thermo_modify norm no,
+// pe, eangle, epair, gathered f, volume times compute pressure NULL angle pair.
+struct Deck
+{
+    double k, a, c, smooth;
+    bool shift;
+    double energy, bend, pair;
+    std::array<double, 9> force;
+    std::array<double, 6> stress;
+};
+constexpr Deck kCombined{2.75,
+                         1030,
+                         457.179,
+                         1,
+                         false,
+                         4.164595265965403,
+                         4.901345052417739,
+                         -0.7367497864523355,
+                         {-0.0045043909371276225, -3.394709040161823, -0.30118014659121783, 0.5950127259149114,
+                          6.62890143317565, 0.2206399120989202, -0.5905083349777838, -3.234192393013827,
+                          0.08054023449229764},
+                         {-0.7330679789179615, -2.9101766674610965, -0.2862902858126366, -0.22369282108523295,
+                          0.43950295803049233, -0.1203874853609973}};
+
 TEST_F(AngleCosineBuck6D, LaunchMatchesPeriodicBendAndEndpointTerms)
 {
-    // LAMMPS 22 Jul 2025 Update 4, units lj, periodic cube 10, full, zero charges,
-    // zero bonds 1-2-3, special_bonds lj 0 0 1 coul 0 0 1. cosine/buck6d K 3 37,
-    // buck6d/coul/gauss/dsf smooth 3.2, widths .608. run 0, thermo_modify norm no,
-    // pe, eangle, epair, gathered f, volume times compute pressure NULL angle pair.
-    struct Deck
-    {
-        double k, a, c, smooth;
-        bool shift;
-        double energy, bend, pair;
-        std::array<double, 9> force;
-        std::array<double, 6> stress;
-    };
     const Deck decks[] = {
-        {2.75,
-         1030,
-         457.179,
-         1,
-         false,
-         4.164595265965403,
-         4.901345052417739,
-         -0.7367497864523355,
-         {-0.0045043909371276225, -3.394709040161823, -0.30118014659121783, 0.5950127259149114, 6.62890143317565,
-          0.2206399120989202, -0.5905083349777838, -3.234192393013827, 0.08054023449229764},
-         {-0.7330679789179615, -2.9101766674610965, -0.2862902858126366, -0.22369282108523295, 0.43950295803049233,
-          -0.1203874853609973}},
+        kCombined,
         {2.75,
          0,
          0,
@@ -193,6 +202,76 @@ TEST_F(AngleCosineBuck6D, LaunchMatchesPeriodicBendAndEndpointTerms)
         }
     }
 }
+
+#if defined(ATV_HAS_EVALUATE) && defined(ATV_HAS_NEIGHBOR)
+TEST_F(AngleCosineBuck6D, RunPreservesEndpointsAcrossSpecialBondWeightsAndSkewCells)
+{
+    // The same pinned legs across cube faces or translated into a skew cell.
+    constexpr double periodic[][3] = {{9.125, 0.25, 1.25}, {0.25, 9.75, 0.5}, {1.5, 0.125, 9.75}};
+    constexpr double interior[][3] = {{3.875, 5.5, 5.75}, {5, 5, 5}, {6.25, 5.375, 4.25}};
+    constexpr double d[] = {-2.375, 0.125, 1.5};
+    const double r = std::hypot(d[0], d[1], d[2]);
+    for (bool skew : {false, true})
+    {
+        for (double weight : {0., 1.})
+        {
+            SCOPED_TRACE(skew);
+            SCOPED_TRACE(weight);
+            auto f = frame;
+            auto cell = Mat3::cubic(10);
+            if (skew)
+                cell(0, 1) = cell(1, 2) = 1;
+            f.box = cpu::Box(cell);
+            const auto* xyz = skew ? interior : periodic;
+            for (int i = 0; i < 3; ++i)
+            {
+                f.span(kAtom_mass)[i] = 1;
+                f.span(kAtom_x)[i] = xyz[i][0];
+                f.span(kAtom_y)[i] = xyz[i][1];
+                f.span(kAtom_z)[i] = xyz[i][2];
+            }
+            f.span(kAtom_type)[2] = 1;
+            f.add_bond(0, 1, 0);
+            f.add_bond(1, 2, 0);
+            f.build_special_list();
+            cpu::Evaluate eval;
+            eval.set_units("lj");
+            eval.set_neighbor(cpu::NeighborList<>{3.2, 0.3});
+            cpu::PairLJCut pair(1, 1, 3.2);
+            pair.set_special_bonds(0, weight, 1);
+            pair.set_energy_shift(false);
+            eval.set_evaluator(std::move(pair));
+            eval.set_evaluator(Bend({kCombined.k}, {3}, {37 * std::numbers::pi / 180},
+                                    {{{0, 0}, {71, 2.1, 5, 2, 3.2}},
+                                     {{1, 0}, {kCombined.a, 3.061, kCombined.c, 4.521, 3.2}},
+                                     {{1, 1}, {71, 2.1, 5, 2, 3.2}}}));
+            eval.build();
+            eval.run(f);
+
+            // Only the ordinary 12-6 term is scaled by the 1-3 weight.
+            const double u = weight * typed_lj_cases::lj(1, 1, r);
+            const double scale = weight * typed_lj_cases::lj_force(1, 1, 3.2, r) / r;
+            const auto check = [](double value, double ref) { EXPECT_NEAR(value, ref, 1e-8 * std::abs(ref)); };
+            check(f.meta.get(kEnergy), kCombined.energy + u);
+            check(f.meta.get(kEnergyAngle), kCombined.bend);
+            check(f.meta.get(kEnergyPair), kCombined.pair + u);
+            const std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
+            for (int i = 0; i < 3; ++i)
+            {
+                const auto tag = f.span(kAtom_tag)[i];
+                ASSERT_GE(tag, 0);
+                ASSERT_LT(tag, 3);
+                for (int axis = 0; axis < 3; ++axis)
+                    check(f.span(forces[axis])[i],
+                          kCombined.force[3 * tag + axis] + static_cast<double>(1 - tag) * scale * d[axis]);
+            }
+            constexpr int axes[][2] = {{0, 0}, {1, 1}, {2, 2}, {0, 1}, {0, 2}, {1, 2}};
+            for (int i = 0; i < 6; ++i)
+                check(f.meta.get(kStress)[i], kCombined.stress[i] + scale * d[axes[i][0]] * d[axes[i][1]]);
+        }
+    }
+}
+#endif
 
 TEST_F(AngleCosineBuck6D, LaunchRegularizesOnlyTheForceDenominator)
 {
