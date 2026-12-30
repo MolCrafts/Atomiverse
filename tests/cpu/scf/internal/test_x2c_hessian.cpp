@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/x2c_hessian.h"
+#include "hessian_helpers.h"
 #include "support/reference.h"
 #include <algorithm>
 #include <cmath>
@@ -22,15 +23,7 @@ using namespace ATV::cpu::scf;
 // gradient (0.002 bohr) confirm this ordering to 3e-11 Ha/bohr².
 double compare_core(int element, const std::vector<std::array<double, 3>>& xyz, const std::string& name, double c)
 {
-    cpu::Frame frame(static_cast<int>(xyz.size()));
-    for (int i = 0; i < frame.nlocal(); ++i)
-    {
-        frame.span(kAtom_atomic_number)[i] = i == 0 ? element : 1;
-        frame.span(kAtom_x)[i] = xyz[i][0];
-        frame.span(kAtom_y)[i] = xyz[i][1];
-        frame.span(kAtom_z)[i] = xyz[i][2];
-    }
-    frame.box = cpu::Box::cubic(20.);
+    const auto frame = atv_test::x2c_hessian_frame(element, xyz);
     const cpu::scf::internal::IntegralWorkspace p{frame, BasisSet::Pople631G, 0, false, {}, {}, true};
     const IntegralDerivPack first{p};
     const IntegralSecondDerivPack second{p};
